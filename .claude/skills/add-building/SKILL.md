@@ -37,6 +37,18 @@ Follow the guide: route the type in `src/render3d/buildings/registry.ts` (and `S
 
 Several sessions edit building files at once: keep 3D edits to your family file plus the registry lines.
 
+## 2b. A new look for an existing building (casino resort designs, per-tile variants)
+
+Most "make it look like the real X" requests add a **look**, not a type. The casino is the worked example (`neon_casino`, `Tile.casinoTheme`, `src/render3d/buildings/nightlife.ts`). Steps:
+
+1. **Research the real thing first** (WebSearch, standard mode, one query per landmark, run in parallel). Write down what is verifiable (height or floors, shape, materials, signature features, what stands where) and say which details were not confirmed. Cite the sources in your reply.
+2. **Add the id** to the `CasinoTheme` union (`src/types.ts`), `CASINO_THEMES` and `CASINO_THEME_DEFS` (`src/sim/nightlife.ts`, picker order), a `case` in `buildNeonCasino`, and a `data-casino-theme` button in `index.html`. The picker, engine placement, `cas` save extra and `hud.syncCasinoThemeSelection` are generic and need no change. A new per-tile visual field is a different job: it must touch engine save/load, `tileShape.ts` and the chunk signature in `renderer3d.ts`.
+3. **Random pool vs player pick.** `CASINO_VARIANTS` (the `lot.r` roll pool) must keep its length and slot order, or every existing city's random casinos change look on reload. A new design that should not disturb old cities is a **player pick only** (in `CASINO_THEMES`, not in `CASINO_VARIANTS`). To retire a design, replace it in the same slot and migrate the old id when loading (`engine.ts` deserialize maps `volcano` to `resorts_world`).
+4. **Model it from the kit** (`windowedBlock`, `rbox`, `glowBox`, `resortFrontage`, `lightBeam`, `detail`/`farOnly`). Reuse what exists: `casinoSphere` shows the LED-screen trick (cells tagged with `lcdEmisTag(row, col)` are animated on the GPU by the chunk shader with zero CPU cost, and work on any flat face via `ledWall` in `casinoResortsWorld`); `casinoGuitar` shows a silhouette built from stacked floor slabs whose width follows a profile function. Recognisability at the 45-degree iso angle comes from lit outline edges and signature props, not from fine dark detail.
+5. **Pitfalls found the hard way.** A glow slab whose top face is level with the floor top below it is a coplanar overlap and fails the z-fight guard: sink it 0.01 to 0.02 under the roof. Keep everything inside the lot (about +/-1.45 local u and v). Unpowered or boarded lots must emit nothing emissive. Budget under about 12,000 triangles.
+6. **Tests** (in `src/__tests__/nightlife.test.ts`): overlap-free, inside the lot, finite, dark when unpowered, glows when powered, different triangle count from every other design, plus a save round trip and any id migration. `CASINO_VARIANTS` loops do not cover a player-pick design, so give it its own test. A static `index.html` check (`?raw` import with `// @ts-ignore`) is how to test markup in this repo: the node env has no DOM.
+7. **A picker for a variant must be a floating panel** in `.viewport-wrap` (class `picker-float`, like `#district-brush-card` and the casino and park cards), never a card inside a `.rail-flyout` popover: picking a tool closes the flyout and hides it.
+
 ## 3. Tests
 
 - Coverage tests hard-code type counts (`render3d_e2e_matrix.test.ts`, `graphicsMeshAndCache.test.ts`); bump them.
@@ -52,4 +64,4 @@ In a Claude cloud session (claude.ai/code) there is no preview browser and `play
 
 ## Summary for the user
 
-Say whether it is placeable, whether it grows on its own, which sibling lists you skipped and why, and the test counts.
+Say whether it is placeable, whether it grows on its own, which sibling lists you skipped and why, and the test counts. For a real-world design, name the real building, what you modelled from it, and what you could not verify.

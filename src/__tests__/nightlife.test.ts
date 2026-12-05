@@ -7,7 +7,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { CASINO_VARIANTS, casinoVariantAt } from '../render3d/buildings/nightlife.ts';
+import { CASINO_VARIANTS, GUITAR_FLOORS, casinoVariantAt, guitarHalfWidth } from '../render3d/buildings/nightlife.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { STRUCTURE_DEFS, TOOL_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -492,6 +492,60 @@ describe('nightlife venues: 3D models', () => {
     expect(new Set(trisByVariant).size).toBe(CASINO_VARIANTS.length);
   });
 
+  it('the Hard Rock guitar tower (player pick) is overlap-free, inside its lot, finite, dark when unpowered and its own design', () => {
+    const failures: string[] = [];
+    const triCount = (b: ReturnType<typeof build>): number => [b.solid, b.emissive, b.glass, b.metal].reduce((n, x) => n + x.pos.length / 9, 0);
+    for (const era of [1, 3, 5]) {
+      for (const powered of [true, false]) {
+        setup('neon_casino', era, powered);
+        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) world.tiles[OY + dy][OX + dx].casinoTheme = 'guitar';
+        const b = build(world, mesh);
+        const label = `guitar era ${era} powered=${powered}`;
+        const all = [b.solid, b.emissive, b.glass, b.metal];
+        const tris = triCount(b);
+        if (tris < 300 || tris > 12000) failures.push(`${label}: ${tris} triangles`);
+        const hits = findCoplanarOverlaps(all);
+        if (hits.length) failures.push(`${label}: ${hits.map((h) => `n=${h.normal.map((n) => n.toFixed(2))} d=${h.planeDist.toFixed(3)}`).join(' | ')}`);
+        for (const batch of all) if (countDegenerate(batch) > 0) failures.push(`${label}: degenerate triangles`);
+        if (!powered && maxEmis(b) > 0) failures.push(`${label}: emissive on a dark lot`);
+        if (powered && maxEmis(b) < 0.9) failures.push(`${label}: no neon glow`);
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const batch of all) {
+          for (let i = 0; i < batch.pos.length; i += 3) {
+            if (!Number.isFinite(batch.pos[i]) || !Number.isFinite(batch.pos[i + 1]) || !Number.isFinite(batch.pos[i + 2])) failures.push(`${label}: non-finite vertex`);
+            minX = Math.min(minX, batch.pos[i]);
+            maxX = Math.max(maxX, batch.pos[i]);
+            minZ = Math.min(minZ, batch.pos[i + 2]);
+            maxZ = Math.max(maxZ, batch.pos[i + 2]);
+          }
+        }
+        if (minX < OX - 0.03 || maxX > OX + 3 + 0.03 || minZ < OY - 0.03 || maxZ > OY + 3 + 0.03) failures.push(`${label}: outside lot`);
+      }
+    }
+    expect(failures).toEqual([]);
+    // different from every random-roll resort
+    setup('neon_casino', 3, true);
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) world.tiles[OY + dy][OX + dx].casinoTheme = 'guitar';
+    const guitarTris = triCount(build(world, mesh));
+    for (const theme of CASINO_VARIANTS) {
+      setup('neon_casino', 3, true);
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) world.tiles[OY + dy][OX + dx].casinoTheme = theme;
+      expect(triCount(build(world, mesh)), theme).not.toBe(guitarTris);
+    }
+  });
+
+  it('the guitar silhouette has a wide body, a waist, a thin neck and a flared headstock, and stays out of the random roll', () => {
+    expect(GUITAR_FLOORS).toBeGreaterThan(10);
+    const body = guitarHalfWidth(0.12);
+    const waist = guitarHalfWidth(0.27);
+    const neck = guitarHalfWidth(0.7);
+    const head = guitarHalfWidth(0.95);
+    expect(waist).toBeLessThan(body);
+    expect(neck).toBeLessThan(waist * 0.4);
+    expect(head).toBeGreaterThan(neck);
+    expect((CASINO_VARIANTS as readonly string[]).includes('guitar')).toBe(false);
+  });
+
   it('a casino built with a chosen theme shows that design regardless of where it stands', () => {
     const tris = new Map<string, number>();
     for (const theme of CASINO_VARIANTS) {
@@ -529,6 +583,16 @@ describe('casino theme picker', () => {
     const back = WorldState.deserialize(w.serialize());
     expect(back.tiles[38][40].casinoTheme).toBe('sphere');
     expect(back.tiles[38][48].casinoTheme).toBeUndefined();
+  });
+
+  it('a save that still carries the retired Mirage design loads as Resorts World', () => {
+    const w = arena();
+    powerGrid(w);
+    w.setCasinoTheme('resorts_world');
+    w.applyToolToTiles('civ_neon_casino', [{ x: 40, y: 38 }]);
+    (w.tiles[38][40] as { casinoTheme?: string }).casinoTheme = 'volcano';
+    const back = WorldState.deserialize(w.serialize());
+    expect(back.tiles[38][40].casinoTheme).toBe('resorts_world');
   });
 
   it('only casinos carry a theme', () => {

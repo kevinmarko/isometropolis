@@ -347,6 +347,7 @@ export class ModalsController {
   private valTransit = document.getElementById('val-transit')!;
   private districtSelect = document.getElementById('city-district-select') as HTMLSelectElement;
   private btnNewDistrict = document.getElementById('btn-new-district') as HTMLButtonElement;
+  private btnPaintDistrict = document.getElementById('btn-paint-district') as HTMLButtonElement | null;
   private districtEmpty = document.getElementById('city-district-empty')!;
   private districtEditor = document.getElementById('city-district-editor')!;
   private districtNameInput = document.getElementById('city-district-name') as HTMLInputElement;
@@ -468,8 +469,17 @@ export class ModalsController {
     this.btnNewDistrict.addEventListener('click', () => {
       const state = this.deps.getState();
       const d = state.createDistrict(state.chosenCivId);
-      this.renderCityHall();
-      this.deps.onStateMutated(`Created district "${d.name}".`, 'place');
+      state.selectActiveDistrict(d.id);
+      this.deps.onStateMutated(`Created district "${d.name}". Drag on the map to paint it.`, 'place');
+      this.startPaintingDistrict();
+    });
+
+    this.btnPaintDistrict?.addEventListener('click', () => {
+      const state = this.deps.getState();
+      const id = Number(this.districtSelect.value);
+      if (Number.isFinite(id) && id > 0) state.selectActiveDistrict(id);
+      this.deps.onUiFeedback?.('District brush ready: drag on the map to paint.', 'click');
+      this.startPaintingDistrict();
     });
 
     if (this.cityTourismBody && typeof this.cityTourismBody.addEventListener === 'function') {
@@ -1306,6 +1316,12 @@ export class ModalsController {
   public openPantheon(): void {
     this.renderPantheon();
     if (!this.pantheonDialog.open) this.pantheonDialog.showModal();
+  }
+
+  /** Close City Hall and arm the District+ brush so the player can paint the active district on the map. */
+  private startPaintingDistrict(): void {
+    if (this.cityDialog.open) this.cityDialog.close();
+    this.deps.selectTool?.('paint_district');
   }
 
   public openCityHall(): void {

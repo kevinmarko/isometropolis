@@ -3584,6 +3584,10 @@ body.photo-mode .invasion-alert-bar {
 .district-brush-grid #district-brush-spec,
 .district-brush-grid #district-brush-theme { grid-column: 1 / -1; }
 .district-brush-grid #district-brush-more { grid-column: 1 / -1; }
-.district-brush-float { position: absolute; top: 10px; right: 64px; z-index: 3; width: 268px; padding: 8px 10px; border-radius: 10px; background: rgba(14, 22, 40, 0.96); border: 1px solid var(--border-subtle); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
-.district-brush-float[hidden] { display: none; }
-body.photo-mode .district-brush-float { display: none; }
+/* Floating picker panels (park style, casino design, district brush) live over the map so they stay open while a tool is active. */
+.picker-float { position: absolute; top: 10px; right: 64px; z-index: 3; width: 268px; max-width: calc(100% - 80px); padding: 8px 10px; border-radius: 10px; background: rgba(14, 22, 40, 0.96); border: 1px solid var(--border-subtle); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
+.picker-float[hidden] { display: none; }
+.picker-float .road-style-btns { flex-wrap: wrap; }
+body.photo-mode .picker-float { display: none; }
+
+.district-header-actions { display: flex; gap: 6px; flex-wrap: wrap; }

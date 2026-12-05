@@ -47,6 +47,32 @@ const m = await import('/src/sim/smartFixTarget.ts');
 
 `MAX_ERA` lives in `src/sim/constants.ts`, not `src/constants.ts`.
 
+## Putting a building into the test city
+
+`loadShowcase()` has no nightlife venues and few free lots, so place what you need through the engine, then force the lot to render the way a finished, working building does:
+
+```js
+const D = window.__isoDebug, s = D.getState(), civ = s.chosenCivId;
+const co = (x0, y0, w, h) => { const a = []; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a.push({ x: x0 + x, y: y0 + y }); return a; };
+// 1. find a free site: empty tiles are structure === 'none' and zone === 'none' (not falsy); owner must be your civ
+// 2. the engine only builds at elevation 1 or 2 on flat ground, so set tile.elevation = 2 (and terrain 'grass') under the footprint
+s.setCasinoTheme('guitar');                       // pick the design first, if the building has one
+const r = s.applyToolToTiles('civ_neon_casino', co(x, y, 3, 3));   // r.reason says why it refused
+// 3. a fresh lot is buildProgress 25 and draws as a pad; an unconnected lot (missingUtility 'road') draws UNLIT
+for (const t of footprintTiles) { t.buildProgress = 100; t.roadConnected = true; t.missingUtility = undefined; t.powered = true; t.watered = true; }
+// 4. the sim recomputes these flags, so re-apply them before every screenshot, then force a chunk rebuild
+D.setQuality3D('medium'); await sleep(600); D.setQuality3D('high');
+D.setDayTime(0.97); D.freezeTime(600); D.shotMode(true); D.focusTile(x + 1, y + 1, 3.3);
+```
+
+`D.ux.rotate(1)` shows the other sides; screenshot with `computer` `zoom` on the map region to crop out the HUD. HMR full-reloads on every source edit but the game restores from autosave (edits you made to tiles survive, harness settings do not).
+
+## Preview tab and port gotchas
+
+- Use `http://127.0.0.1:5190/`, not `localhost`. Other sessions share the browser pane: if `tabs_context` shows your tab gone or on another port, open your own with `tabs_create` (`foreground: true`) and `navigate` it, and pass its `tabId` to every call.
+- A page navigation or reload inside `javascript_tool` cuts the script off: reload with the tool, then run the harness in a fresh call.
+- Do not run a second dev server for a worktree: the `isometropolis-agent` preview serves the worktree it was started from (check `cwd` with `preview_list`).
+
 ## Report
 
 Say what was checked, where (tile coords, renderer, time of day), and what you saw. Send the key screenshot with SendUserFile when the look is the point of the change.

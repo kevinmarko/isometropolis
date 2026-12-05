@@ -9,14 +9,15 @@ import { STRUCTURE_DEFS } from './constants.ts';
 import type { CasinoTheme, StructureType, ToolId } from '../types.ts';
 
 /** Casino resort designs the player can pick (the casino tool's theme row), in toolbar order. */
-export const CASINO_THEMES: readonly CasinoTheme[] = ['pyramid', 'fountain_tower', 'paris', 'caesars', 'volcano', 'sphere'];
+export const CASINO_THEMES: readonly CasinoTheme[] = ['pyramid', 'fountain_tower', 'paris', 'caesars', 'resorts_world', 'sphere', 'guitar'];
 export const CASINO_THEME_DEFS: Record<CasinoTheme, { icon: string; label: string; summary: string }> = {
   pyramid: { icon: '🔺', label: 'Pyramid', summary: 'Luxor-style black glass pyramid with a sky beam and sphinx' },
   fountain_tower: { icon: '⛲', label: 'Fountains', summary: 'Bellagio-style tower over a dancing fountain lake' },
   paris: { icon: '🗼', label: 'Paris', summary: 'Eiffel tower and a balloon over a Parisian casino' },
   caesars: { icon: '🏛️', label: 'Caesars', summary: 'Roman palace with a colonnade, statues and a gilded tower' },
-  volcano: { icon: '🌋', label: 'Mirage', summary: 'Mirage-style resort with an erupting volcano, palms and a lagoon' },
+  resorts_world: { icon: '📺', label: 'Resorts World', summary: 'Twin bronze-glass towers wrapped in giant LED screens over a gold-pavilion gaming podium' },
   sphere: { icon: '🔮', label: 'Sphere', summary: 'A giant LCD orb scrolling emoji over a dark resort' },
+  guitar: { icon: '🎸', label: 'Hard Rock', summary: 'Hard Rock-style guitar tower: a glowing Les Paul body, fretted neck and headstock over a rock casino' },
 };
 
 export const NIGHTLIFE_VENUES = [

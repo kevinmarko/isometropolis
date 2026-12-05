@@ -52,7 +52,7 @@ Painting a district gave no way to name it or set its specialization/theme (the 
 
 ## 4. Open follow-ups (none started)
 
-1. **Park style and Casino design pickers still hide when a tool is picked** (same flyout flaw the District Brush fixed). Move them into floating panels in `.viewport-wrap` like `#district-brush-card`. Small, UI-only.
+1. **(Done in the follow-up PR: both are floating panels now.) Park style and Casino design pickers still hid when a tool was picked** (same flyout flaw the District Brush fixed). Move them into floating panels in `.viewport-wrap` like `#district-brush-card`. Small, UI-only.
 2. **Playtest the night visuals** (queues, Mirage volcano, LCD sphere) and capture screenshots for `docs/features/`.
 3. **Fork session** "Waste transit scaling plan (fork)" (`local_d7517ea1-f5ef-4048-839a-f12d184179f8`) was spun off earlier; it had not reported back. Check it before assuming that work is untouched. The earlier waste/scaling plan lives in `docs/plans/HANDOVER_WASTE_SCALING_CURVES_ELEVATED_CAMPUS.md`.
 4. Two remote branches are not merged into `main` and belong to Claude cloud sessions (do not touch): `callingallships/bold-einstein-o7e9kg`, `callingallships/determined-hawking-rd1rau-test-timeouts`. Older local branches such as `ages-review-fixes`, `highway-junctions*`, `gameplay/wave4-systems`, `gameplay/sc3k-zoning-lots` still exist on `origin`; confirm with the `sync-check` skill before deleting anything.
