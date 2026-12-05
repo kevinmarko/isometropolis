@@ -57,6 +57,7 @@ export function withCanonicalTileShape(t: Tile): Tile {
     tunnelTube: t.tunnelTube,
     hasRailCrossing: t.hasRailCrossing,
     hasSubwayStation: t.hasSubwayStation,
+    viaductHalt: t.viaductHalt,
     waterPipe: t.waterPipe,
     onFire: t.onFire,
     blessedTimer: t.blessedTimer,

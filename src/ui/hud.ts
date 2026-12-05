@@ -39,6 +39,7 @@ import {
   isWaterPipeEra,
   eraWeight,
   SERVICE_RADIUS_GROWTH_PER_LEVEL,
+  isViaductStation,
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
@@ -2101,6 +2102,7 @@ export class HudView {
       serviceBadges.push(pipeModern ? '🚰Water Pipe' : '🏛️Aqueduct');
     }
     if (tile.hasSubwayStation && tile.structure !== 'metro_station') serviceBadges.push('🚇Subway Stn');
+    if (isViaductStation(tile)) serviceBadges.push('🚉Viaduct Stn');
     if (tile.subwayTunnel) serviceBadges.push('🕳️Subway');
     // Service capacity: an overloaded station shows its strength here ("🚓Safe 17%"); a full one stays plain.
     const pctTag = (kind: 'police' | 'fire'): string => {

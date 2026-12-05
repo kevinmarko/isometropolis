@@ -31,6 +31,7 @@ import {
   getStructureDensityTier,
   getStructureZoneCategory,
   hasSubwayStation,
+  isViaductStation,
   hasWaterConduit,
   isHighwayTile,
   isMegaWonder,
@@ -3185,6 +3186,12 @@ export function evaluateCitySystems(
       }
       if (roadPassable || st === 'pedestrian_street') {
         driveableTiles.push(t);
+      }
+      // A Viaduct Station is a train station on a viaduct deck tile, whatever runs beneath it (even bare ground)
+      if (oid !== null && deck !== undefined && isViaductStation(t)) {
+        const arr = trainStationsByCiv.get(oid) ?? [];
+        arr.push(t);
+        trainStationsByCiv.set(oid, arr);
       }
       if (st === 'none') continue;
       const bp = t.buildProgress;

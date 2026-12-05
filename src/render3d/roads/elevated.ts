@@ -7,7 +7,8 @@
  * and join without seams. Loop ramps may bank (inner edge lower) via per-frame `bank`.
  */
 import { CardinalDir8, type CurveTileGeom, MAP_SIZE, Tile, getElRailCurveGeom } from '../../types.ts';
-import { isMultiTilePrimary } from '../../sim/constants.ts';
+import { getEffectiveRoadStyle, isMultiTilePrimary } from '../../sim/constants.ts';
+import { emitViaductHaltTopside } from '../buildings/viaductHalt.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import {
   RAIL_HEAD_Y,
@@ -33,6 +34,7 @@ import {
   getCloverleafPaths,
   getRampHeightAt,
   getRoadDeckHeightAt,
+  roadWidthSpec,
 } from './splines.ts';
 import { emitSlopedCurb } from './surfaceRoads.ts';
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
@@ -1762,6 +1764,8 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
   const hasPrev = beyond(from);
   const hasNext = beyond(to);
   const branches = shape === 'junction' ? [0, 1, 2, 3].filter((k) => k !== from && k !== to && profile.arms[k]) : [];
+  // Viaduct Station (tile flag `viaductHalt`): straight tiles only; the -offset parapet makes room for the platform.
+  const haltOn = t.viaductHalt === true && shape === 'straight' && branches.length === 0;
 
   const W = (a: number, o: number, y: number): V3 => {
     const q = path(a);
@@ -1783,7 +1787,7 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
   const F = buildDeckFrames(pts, 0, 0.12, [q0.dx, q0.dz], [q1.dx, q1.dz]);
   // The +offset side of the run faces (-dz, dx): no parapet across the mouth of a branch on that side.
   const open = (side: number): boolean => branches.some((k) => (-q0.dz * ARM_STEPS[k][0] + q0.dx * ARM_STEPS[k][1]) * side > 0);
-  const deck = elRailDeckProfile(!open(-1), !open(1));
+  const deck = elRailDeckProfile(!open(-1) && !haltOn, !open(1) && !haltOn);
   emitProfile(gSolid, F, deck.prof, deck.cols);
   emitProfileEdge(gGround, F, [EL_HW_DECK - EL_PAR_T, 0], [-EL_HW_DECK + EL_PAR_T, 0], C.ballast);
   for (const atEnd of [false, true]) {
@@ -1820,9 +1824,24 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
     const fEdge = railEdgeFactor(tiles, tx, ty, k as 0 | 1 | 2 | 3);
     emitDoubleTrackAlong(ctx, arm.map(([x, y, z]): V3 => [x, y + 0.002, z]), (u) => 1 + (fEdge - 1) * u, true, false);
   }
-  if (!branches.length && (tx + ty) % 2 === 1) {
+  if (!branches.length && !haltOn && (tx + ty) % 2 === 1) {
     const m = path(0.5);
     emitCatenaryPortal(gMetal, [m.x, m.y, m.z], m.dx, m.dz, EL_HW_DECK - EL_PAR_T * 0.5, m.y + EL_PAR_H, m.y + 0.004 + RAIL_HEAD_Y + RAIL_WIRE_H);
+  }
+
+  if (haltOn) {
+    const fam = elRailUnderFamily(t);
+    const neighbourFam = (k: number): boolean => elRailUnderFamily(tiles[ty + ARM_STEPS[k][1]]?.[tx + ARM_STEPS[k][0]]) === fam;
+    const q = path(0.5);
+    emitViaductHaltTopside(ctx, tx, ty, t, {
+      dirX: q.dx,
+      dirZ: q.dz,
+      deckY: q.y,
+      under: fam ?? (isWaterTile(t) ? 'water' : null),
+      along: fam !== null && [from, to].some(neighbourFam),
+      cross: fam !== null && [0, 1, 2, 3].some((k) => k !== from && k !== to && neighbourFam(k)),
+      laneHalf: fam === 'road' ? roadWidthSpec(getEffectiveRoadStyle(t), t.level).kRoad + 0.012 : fam === 'rail' ? 0.17 : 0,
+    });
   }
 
   // --- Brick arcade underneath -------------------------------------------------------------
@@ -1846,7 +1865,7 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
       const beam = W(a, 0, deckBot(a) - 0.05);
       gSolid.box(beam[0], beam[1], beam[2], 0.075, 0.05, EL_COLUMN_OFFSET * 2 + 0.07, C.stoneMid, { rotY });
     }
-    emitElRailLantern(ctx, tx, ty, branches.length > 0, W, deckY(0.5));
+    emitElRailLantern(ctx, tx, ty, branches.length > 0 || haltOn, W, deckY(0.5));
     return;
   }
   const underRoad = family !== null;
@@ -1935,7 +1954,7 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
     }
   }
 
-  emitElRailLantern(ctx, tx, ty, branches.length > 0, W, deckY(0.5));
+  emitElRailLantern(ctx, tx, ty, branches.length > 0 || haltOn, W, deckY(0.5));
 }
 
 /** Warm viaduct lanterns every 2 tiles (ref4_night_station.jpg). */

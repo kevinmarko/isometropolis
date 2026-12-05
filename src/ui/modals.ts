@@ -23,6 +23,7 @@ import {
   WAR_RELIC_ORDER,
   createDefaultBudget,
   getUnitVeterancyRank,
+  isViaductStation,
 } from '../sim/constants.ts';
 import {
   DISTRICT_POLICY_DEFS,
@@ -499,6 +500,7 @@ export class ModalsController {
               t.structure === 'dock' ||
               t.structure === 'freight_depot' ||
               t.hasSubwayStation ||
+              isViaductStation(t) ||
               t.manualStopKind
             ) {
               hubs.push({ x, y });
@@ -515,6 +517,8 @@ export class ModalsController {
         const isWaterHub = (st: string | undefined) => st === 'ferry_terminal' || st === 'dock';
         const isRailHub = (st: string | undefined) =>
           st === 'train_station' || st === 'grand_central' || st === 'freight_depot' || st === 'transit_portal';
+        const isRailHubTile = (t: (typeof state.tiles)[number][number] | undefined) =>
+          Boolean(t && (isRailHub(t.structure) || isViaductStation(t)));
         const isMetroHub = (t: (typeof state.tiles)[number][number] | undefined) =>
           Boolean(t && (t.structure === 'metro_station' || t.structure === 'transit_portal' || t.hasSubwayStation));
 
@@ -527,12 +531,12 @@ export class ModalsController {
           }
           if (
             (at?.structure === 'freight_depot' || bt?.structure === 'freight_depot') &&
-            (isRailHub(at?.structure) || at?.structure === 'rail_track') &&
-            (isRailHub(bt?.structure) || bt?.structure === 'rail_track')
+            (isRailHubTile(at) || at?.structure === 'rail_track') &&
+            (isRailHubTile(bt) || bt?.structure === 'rail_track')
           ) {
             modes.push('freight_rail');
           }
-          if (isRailHub(at?.structure) && isRailHub(bt?.structure)) {
+          if (isRailHubTile(at) && isRailHubTile(bt)) {
             modes.push('rail');
           }
           if (isMetroHub(at) && isMetroHub(bt)) {
