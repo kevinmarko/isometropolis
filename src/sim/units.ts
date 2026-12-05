@@ -12,6 +12,7 @@ import {
   isMegaWonder,
   isMultiTile,
   isMunicipalVehicleRole,
+  isViaductStation,
   eraWeight,
 } from './constants.ts';
 import { isTransitPriority } from './roadSpec.ts';
@@ -2258,7 +2259,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               reachable[y * MAP_SIZE + x] === 0 &&
               (qt.structure === 'train_station' ||
                 qt.structure === 'grand_central' ||
-                qt.structure === 'freight_depot')
+                qt.structure === 'freight_depot' ||
+                isViaductStation(qt))
             ) {
               stations.push(qt);
             }

@@ -5,6 +5,7 @@ import {
   isMegaWonder,
   isMultiTile,
   isMultiTilePrimary,
+  isViaductStation,
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { computeActiveDealsEffects } from './deals.ts';
@@ -1098,6 +1099,7 @@ export function evaluateCivTourism(
       internalHighwayTiles++;
     }
     if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
+    if (isViaductStation(t)) trainStationCount++;
 
     switch (t.structure) {
       case 'museum':

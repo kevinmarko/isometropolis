@@ -2239,6 +2239,17 @@ export function isDiagonalOverpass(t: Tile | undefined): boolean {
   return t.roadDir === 1 || t.roadDir === 3 || t.roadDir === 5 || t.roadDir === 7;
 }
 
+/**
+ * True when `t` carries a Viaduct Station: a straight Elevated Rail deck tile with the `viaductHalt` marker. It counts as
+ * a train station wherever the sim looks for one, whatever is beneath the deck (a street, a plaza, track or open ground).
+ */
+export function isViaductStation(
+  t: { viaductHalt?: boolean; elevatedDeck?: { kind: string; isRamp?: boolean; curveGeom?: unknown; diagEdges?: number } } | undefined
+): boolean {
+  const d = t?.elevatedDeck;
+  return Boolean(t?.viaductHalt && d && d.kind === 'el_rail' && !d.isRamp && !d.curveGeom && !d.diagEdges);
+}
+
 export function hasSubwayStation(
   t: { structure: StructureType; buildProgress: number; hasSubwayStation?: boolean } | undefined
 ): boolean {
@@ -3527,6 +3538,22 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: true,
     shortcut: '',
     description: 'Builds a Train Station (Age II+) that dispatches multi-car Passenger & Freight Trains along connected Rail Tracks.',
+  },
+  civ_viaduct_station: {
+    id: 'civ_viaduct_station',
+    label: 'Decree: Viaduct Station',
+    shortLabel: 'Viaduct Stn',
+    icon: '🚉',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      'Builds an open-air Train Station on top of an Elevated Rail viaduct tile (Age II+): a platform with a canopy and a stair down to the street. Works exactly like a Train Station, but only on a straight viaduct tile.',
   },
   civ_subway: {
     id: 'civ_subway',

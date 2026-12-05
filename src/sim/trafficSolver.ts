@@ -20,6 +20,7 @@ import {
   hasSubwayStation,
   isDiagonalOverpass,
   isMultiTilePrimary,
+  isViaductStation,
   lotRadiusMult,
   overpassAxis,
 } from './constants.ts';
@@ -1772,6 +1773,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     if (
       t.structure === 'metro_station' ||
       hasSubwayStation(t) ||
+      isViaductStation(t) ||
       t.structure === 'train_station' ||
       t.structure === 'grand_central' ||
       t.structure === 'ferry_terminal' ||

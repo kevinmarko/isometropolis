@@ -232,7 +232,8 @@ export function tileSig(t: Tile): number {
     (t.hasRailCrossing ? 8 : 0) +
     (t.historic ? 16 : 0) +
     (t.hasOverpass ? 32 : 0) +
-    (t.isTunnel ? 64 : 0);
+    (t.isTunnel ? 64 : 0) +
+    (t.viaductHalt ? 128 : 0);
   h = (Math.imul(h, 31) + flags) | 0;
   h = (Math.imul(h, 31) + ((t.bridgeGroupId ?? -1) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.ownerCivId ?? -1) | 0)) | 0;

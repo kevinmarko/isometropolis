@@ -902,7 +902,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
     return t.elevation === 0 ? 'bridge' : 'road';
   }
   if (tool === 'civ_rail') return t.elevation === 0 ? 'rail_bridge' : 'rail_track';
-  if (tool === 'civ_train_station') return 'train_station';
+  if (tool === 'civ_train_station' || tool === 'civ_viaduct_station') return 'train_station';
   if (tool === 'civ_house') return 'house';
   if (tool === 'civ_townhouse') return 'townhouse';
   if (tool === 'civ_villa') return 'villa';
@@ -2086,7 +2086,8 @@ export function renderWorld(
     state.transitLines.length > 0 &&
     (interaction.overlay === 'traffic' ||
       interaction.activeTool === 'civ_rail' ||
-      interaction.activeTool === 'civ_train_station')
+      interaction.activeTool === 'civ_train_station' ||
+      interaction.activeTool === 'civ_viaduct_station')
   ) {
     ctx.save();
     ctx.setLineDash([7 * z, 5 * z]);

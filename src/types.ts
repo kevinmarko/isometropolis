@@ -305,6 +305,7 @@ export type ToolId =
   | 'civ_biodome'
   | 'civ_rail'
   | 'civ_train_station'
+  | 'civ_viaduct_station'
   | 'civ_subway'
   | 'civ_manor'
   | 'civ_grand_central'
@@ -557,6 +558,12 @@ export interface Tile {
   parkStyle?: ParkStyle;
   subwayTunnel?: boolean;
   hasSubwayStation?: boolean;
+  /**
+   * Viaduct Station (`civ_viaduct_station`): this tile's straight Elevated Rail deck carries an open-air platform halt
+   * with stairs down to the street. A marker, not a building: what is under the deck (open ground, a street, a plaza,
+   * track) stays as it is. Only meaningful while `elevatedDeck.kind === 'el_rail'`; see `isViaductStation`.
+   */
+  viaductHalt?: boolean;
   waterPipe?: boolean;
   hasRailCrossing?: boolean;
   hasOverpass?: boolean;
