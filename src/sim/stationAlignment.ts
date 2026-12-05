@@ -545,7 +545,7 @@ export function stationAcceptsRailStep(
 /**
  * Whether `stationTile` accepts an elevated `el_rail` viaduct deck connection from `(fromX, fromY)` at `HIGHWAY_DECK_H`.
  * - `train_station`, `grand_central`, `transit_portal`: same in-line mouth rules as `stationAcceptsRailFromDir`.
- * - `freight_depot`: accepts `el_rail` along its long lead-track axis (`±L`: E/W when `w > h`, N/S when `h > w`).
+ * - `freight_depot`: accepts `el_rail` on every side, as on the ground (lead track on the long axis, spur sidings on the flanks).
  */
 export function stationAcceptsElRailFromDir(
   tiles: Tile[][],
@@ -556,10 +556,9 @@ export function stationAcceptsElRailFromDir(
   if (!fp) return false;
   const st = fp.primary.structure;
   if (st === 'freight_depot') {
-    if (fp.w > fp.h) return fromDir === 1 || fromDir === 3;
-    if (fp.h > fp.w) return fromDir === 0 || fromDir === 2;
-    const rot = resolvePlacedBuildingRot(tiles, fp);
-    return rot === 0 || rot === 2 ? fromDir === 1 || fromDir === 3 : fromDir === 0 || fromDir === 2;
+    // Like the ground depot: the lead track on the long axis and spur sidings on the flanks, so a viaduct may come in
+    // on any side (the flank ones join the lead track through a short curve on the deck).
+    return true;
   }
   if (st === 'train_station' || st === 'grand_central' || st === 'transit_portal') {
     return stationAcceptsRailFromDir(tiles, fp.primary, fromDir);

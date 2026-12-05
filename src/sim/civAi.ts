@@ -19,6 +19,7 @@ import {
   createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
+  isViaductStation,
   getAiDefaultMultiTileDims,
   getMultiTileSize,
   getStructureDensityTier,
@@ -52,6 +53,14 @@ import { isAltPowerPlant, pickAiPowerSource } from './utilities/power.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
 import { getDistrictForTile } from './districts.ts';
+import { NIGHTLIFE_GROWTH_EVERY, planNightlifeQuarterGrowth } from './nightlifeGrowth.ts';
+import {
+  NIGHTLIFE_VENUES,
+  isNightlifeVenue,
+  nightlifeZoneTiers,
+  nightlifeZoneVenue,
+  nightlifeZoneWeight,
+} from './nightlife.ts';
 import {
   computeSeaportExportReport,
   findCargoShipTargets,
@@ -561,11 +570,14 @@ function pickArchetypeForZone(
       return roll < 0.72 ? 'emporium' : 'tavern';
     }
     const nightlife = civ?.ordinances?.night_markets ? 0.4 : 0;
+    // Zoned land only grows the 1x1 venues; clubs, markets and casinos are placed by hand or by the computer civs.
+    const nl = nightlifeZoneWeight(era, tier, spec === 'nightlife_quarter' ? 4 : nightlife > 0 ? 0.35 : 0.08, transit);
     if (tier === 1) {
       // Taverns live on passing trade, markets on the households around them.
       return weightedPick(roll, [
         ['tavern', 0.7 + transit * 0.8 + nightlife],
         ['market', 0.7 + cust * 0.8],
+        [nightlifeZoneVenue(era, tier, roll), nl],
       ]);
     }
     if (tier === 2) {
@@ -576,6 +588,7 @@ function pickArchetypeForZone(
         ['market', 0.6 + cust * 0.6],
         ['bank', 0.45 + prime * 0.6],
         ['emporium', era >= 2 ? 0.15 + cust * 0.3 + prime * 0.2 : 0],
+        [nightlifeZoneVenue(era, tier, roll), nl],
       ]);
     }
     // Tier 3 Commercial: downtown offices, department-store/shop-row emporiums, and grand banks
@@ -670,6 +683,7 @@ function isArchetypeValidForZoneTier(
       if (tier === 2) return st === 'tavern' || st === 'market' || st === 'emporium';
       return st === 'emporium' || st === 'tavern';
     }
+    if (isNightlifeVenue(st) && nightlifeZoneTiers(st).includes(tier)) return true;
     if (tier === 1) return st === 'tavern' || st === 'market';
     if (tier === 2) {
       if (techDistrict && st === 'office_tower') return true;
@@ -908,6 +922,30 @@ function isHabitBlockTileForCiv(t: Tile, civId: number): boolean {
         t.structure !== 'rail_track' &&
         t.structure !== 'rail_bridge'))
   );
+}
+
+/**
+ * Painted Nightlife & Neon Quarters fill their commercial-zoned land with venues (clubs, pool halls, casinos...),
+ * one per quarter every few ticks, clustered so the strip becomes a neon district. See nightlifeGrowth.ts.
+ */
+export function growNightlifeQuarters(ctx: WorldContext, civ: Civilization, zoned: readonly Tile[] | undefined): void {
+  if (!zoned || zoned.length === 0 || ctx.districts.length === 0) return;
+  if ((ctx.totalTicks + civ.id) % NIGHTLIFE_GROWTH_EVERY !== 0) return;
+  const quarterIds = new Set<number>();
+  for (const d of ctx.districts) {
+    if (d.civId === civ.id && d.specialization === 'nightlife_quarter') quarterIds.add(d.id);
+  }
+  if (quarterIds.size === 0) return;
+  const pick = planNightlifeQuarterGrowth({
+    tiles: ctx.tiles,
+    zonedTiles: zoned,
+    quarterIds,
+    civId: civ.id,
+    era: civ.era,
+    pop: civ.population,
+    tick: ctx.totalTicks,
+  });
+  if (pick) placeAiStructure(ctx, civ, ctx.tiles[pick.y][pick.x], pick.kind);
 }
 
 function processZonesForCiv(
@@ -1218,6 +1256,9 @@ function processZonesForCiv(
     if (built >= maxNewZoneBuilds) break;
     const t = item.tile;
     if (t.zone === 'none' || (t.structure !== 'none' && t.structure !== 'ruins') || isMultiTile(t)) continue;
+    // Empty commercial lots in a Nightlife & Neon Quarter are filled by growNightlifeQuarters (one varied venue at a
+    // time, big ones included) instead of by ordinary shopfront growth.
+    if (t.zone === 'commercial' && getDistrictForTile(ctx, t)?.specialization === 'nightlife_quarter') continue;
     const effectiveTier: ZoneDensity = item.targetTier;
     const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des);
     const def = STRUCTURE_DEFS[nextStruct];
@@ -1602,12 +1643,20 @@ export function recalculateTerritories(ctx: WorldContext): void {
     const row = tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      const hasBuilding = t.structure !== 'none' && t.structure !== 'ruins';
+      // A Viaduct Station is a marker, not a building, but it claims land like a train station so it never drops out
+      // of the rail network when it stands between stations (see isViaductStation).
+      const halt = t.viaductHalt === true;
+      const hasBuilding = (t.structure !== 'none' && t.structure !== 'ruins') || halt;
       const hasZone = t.zone !== 'none';
       if ((!hasBuilding && !hasZone) || t.ownerCivId === null || deadCivIds.has(t.ownerCivId)) {
         continue;
       }
-      const rad = hasBuilding ? STRUCTURE_DEFS[t.structure].territoryRadius : 2;
+      const rad = hasBuilding
+        ? Math.max(
+            t.structure !== 'none' && t.structure !== 'ruins' ? STRUCTURE_DEFS[t.structure].territoryRadius : 0,
+            halt ? STRUCTURE_DEFS.train_station.territoryRadius : 0
+          )
+        : 2;
       if (rad <= 0) continue;
 
       const kernel = getTerrKernel(rad);
@@ -1640,7 +1689,7 @@ export function recalculateTerritories(ctx: WorldContext): void {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       if (
-        ((t.structure !== 'none' && t.structure !== 'ruins') || t.zone !== 'none') &&
+        ((t.structure !== 'none' && t.structure !== 'ruins') || t.zone !== 'none' || t.viaductHalt === true) &&
         t.ownerCivId !== null &&
         !deadCivIds.has(t.ownerCivId)
       ) {
@@ -2174,6 +2223,8 @@ export interface CivStructureCounts {
   courthouses: number;
   postOffices: number;
   museums: number;
+  /** Powered or not, completed nightlife venues (jazz cellars, clubs, markets, casinos), area-weighted. */
+  nightlifeVenues: number;
   lighthouses: number;
   cathedrals: number;
   skyNeedles: number;
@@ -2289,6 +2340,7 @@ export function createEmptyCounts(): CivStructureCounts {
     courthouses: 0,
     postOffices: 0,
     museums: 0,
+    nightlifeVenues: 0,
     lighthouses: 0,
     cathedrals: 0,
     skyNeedles: 0,
@@ -2556,6 +2608,9 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (t.structure === 'museum') {
     c.museums++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
+  } else if (isNightlifeVenue(t.structure)) {
+    c.nightlifeVenues += yieldWt;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.9 * yieldWt;
   } else if (t.structure === 'lighthouse') c.lighthouses++;
   else if (t.structure === 'cathedral') c.cathedrals++;
   else if (t.structure === 'observation_tower') {
@@ -2839,6 +2894,7 @@ function computeRawYields(
       stat.tourismGoldBonus * heritageTourismMult +
       postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
+      stat.nightlifeVenues * 1.2 +
       stat.skyNeedles * 5.0 +
       stat.servicePlazaGold +
       borderTourismGold * heritageTourismMult) *
@@ -4481,6 +4537,14 @@ export function chooseAiBuild(
     () => cpu && own('service_plaza', stat.servicePlazas) < 1 && era >= 2 && !!siteFor('service_plaza')
   );
   pick('observation_tower', cpu && own('observation_tower', stat.skyNeedles) < 1 && era >= 3 && pop >= 56);
+  // Computer civs grow a nightlife strip of their own, one kind per turn so the neon district gets some variety
+  const aiNightlifeKinds = NIGHTLIFE_VENUES.filter((v) => STRUCTURE_DEFS[v].minEra <= era);
+  const aiNightlifeHave =
+    Math.round(stat.nightlifeVenues) +
+    NIGHTLIFE_VENUES.reduce((n, v) => n + (pend[v] ?? 0) + (stat.unfinished[v] ?? 0), 0);
+  if (cpu && era >= 2 && pop >= 60 && aiNightlifeKinds.length > 0 && aiNightlifeHave < Math.min(8, Math.floor(pop / 90))) {
+    pick(aiNightlifeKinds[(o.tick + civ.id) % aiNightlifeKinds.length], true);
+  }
   pick('forge', have('forge', stat.forges) < tgt('forge') && pop >= 10);
   pick('factory', have('factory', stat.factories) < tgt('factory') && era >= 2 && (cpu || civ.stone >= 28));
   pick('emporium', have('emporium', stat.emporiums) < tgt('emporium') && era >= 2 && (cpu || civ.gold >= 38));
@@ -4790,6 +4854,11 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       const ownerId = t.ownerCivId;
       if (ownerId !== null) {
         hasOwnedTiles.add(ownerId);
+        // A Viaduct Station earns, costs and counts like a 1x1 train station
+        if (t.viaductHalt === true && isViaductStation(t)) {
+          const hc = counts.get(ownerId);
+          if (hc) hc.trainStations++;
+        }
         if (
           t.zone !== 'none' &&
           t.elevation > 0 &&
@@ -5400,6 +5469,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       habitTilesByCiv.get(civ.id),
       zonedTilesByCiv.get(civ.id)
     );
+    growNightlifeQuarters(ctx, civ, zonedTilesByCiv.get(civ.id));
 
     // Phase 1, 2 & 5 Municipal Transit, Dispatch & Freight Fleet Spawning
     const spawnFleetVehicle = (

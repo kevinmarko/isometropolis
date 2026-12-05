@@ -1,4 +1,4 @@
-import { ZONE_META, getEffectiveRoadStyle, hasSubwayStation, isMegaWonder } from '../sim/constants.ts';
+import { ZONE_META, getEffectiveRoadStyle, hasSubwayStation, isMegaWonder, isViaductStation } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import { CameraState, MAP_SIZE, OverlayMode } from '../types.ts';
 import { screenToTile } from './isoMath.ts';
@@ -136,6 +136,7 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
       t.structure === 'transit_depot' ||
       hasSubwayStation(t) ||
       t.structure === 'train_station' ||
+      isViaductStation(t) ||
       t.structure === 'ferry_terminal' ||
       t.structure === 'parking_garage' ||
       t.structure === 'transit_portal'
@@ -221,7 +222,7 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
   if (t.structure === 'rail_track' || t.structure === 'rail_bridge') {
     return '#78350f';
   }
-  if (t.structure === 'train_station' || t.structure === 'freight_depot') {
+  if (t.structure === 'train_station' || t.structure === 'freight_depot' || isViaductStation(t)) {
     return state.getCiv(t.ownerCivId)?.color ?? '#38bdf8';
   }
   if (t.structure === 'canal') return '#0284c7';

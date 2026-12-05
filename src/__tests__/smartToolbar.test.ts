@@ -46,7 +46,7 @@ function makeBaseTile(overrides: Partial<Tile> = {}): Tile {
 
 describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
   // The budget is 37: Elevated Rail sits up front beside Rail Track (players could not find it in a drawer).
-  it('collapses 127 tools into 7 smart categories with <= 37 primary upfront buttons and 100% ToolId parity', () => {
+  it('collapses 128 tools into 7 smart categories with <= 37 primary upfront buttons and 100% ToolId parity', () => {
     expect(SMART_CATEGORY_ORDER).toEqual([
       'inspect',
       'zones',
@@ -60,7 +60,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(PRIMARY_SMART_TOOLS.length).toBeGreaterThanOrEqual(20);
 
     const allDefIds = Object.keys(TOOL_DEFS) as ToolId[];
-    expect(allDefIds.length).toBe(133); // +2 waste, +1 terra_beach, +1 library, +4 campus
+    expect(allDefIds.length).toBe(144); // +2 waste, +1 terra_beach, +1 library, +4 campus, +1 viaduct station, +10 nightlife venues
     expect(ALL_SMART_TOOLS.length).toBe(allDefIds.length);
     expect(new Set(ALL_SMART_TOOLS).size).toBe(allDefIds.length);
 
@@ -196,7 +196,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(searchTools('hospital', 1)[0]?.tool).toBe('civ_hospital');
   });
 
-  it('index.html exposes 7 rail categories, keeps all 127 data-tool buttons, and houses secondary tools inside .smart-subpalette drawers', async () => {
+  it('index.html exposes 7 rail categories, keeps all 128 data-tool buttons, and houses secondary tools inside .smart-subpalette drawers', async () => {
     const fsMod = (await import('node:fs' as string)) as {
       readFileSync(filePath: string, encoding: string): string;
     };
@@ -212,11 +212,11 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     const railCats = [...toolbarHtml.matchAll(/data-rail-cat="([^"]+)"/g)].map((m) => m[1]);
     expect(railCats).toEqual(SMART_CATEGORY_ORDER);
 
-    // All 127 data-tool buttons present inside #build-toolbar with no duplicates
+    // All 128 data-tool buttons present inside #build-toolbar with no duplicates
     const htmlTools = [...toolbarHtml.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1] as ToolId);
     // Demolish (smite_clear) is listed twice on purpose: in Inspect and in Roads. Every other tool appears once.
-    expect(htmlTools.length).toBe(134);
-    expect(new Set(htmlTools).size).toBe(133);
+    expect(htmlTools.length).toBe(145);
+    expect(new Set(htmlTools).size).toBe(144);
     expect(htmlTools.filter((t) => t === 'smite_clear')).toHaveLength(2);
     for (const tid of Object.keys(TOOL_DEFS) as ToolId[]) {
       expect(htmlTools).toContain(tid);

@@ -3,7 +3,7 @@
  * Pure (no three.js / DOM). The road builder draws zebras from these sites; walkers can use isWalkableRoad.
  */
 import { roadWidthSpec } from '../render3d/roads/splines.ts';
-import { isDiagonalOverpass, overpassAxis } from './constants.ts';
+import { isDiagonalOverpass, isViaductStation, overpassAxis } from './constants.ts';
 import { MAP_SIZE } from '../types.ts';
 import type { Tile } from '../types.ts';
 
@@ -211,6 +211,8 @@ export function pedestrianWalkClass(t: Tile | undefined): number {
   if (t.tunnelTube || t.isTunnel) return PED_BLOCKED;
   if (t.elevatedDeck) {
     if (t.elevatedDeck.isRamp) return PED_BLOCKED;
+    // Viaduct Station: its stair comes down to the ground here, so riders can reach it from any side
+    if (t.structure !== 'road' && isViaductStation(t)) return PED_ANY;
     // The street under a viaduct keeps its sidewalks
     if (t.structure !== 'road') return PED_BLOCKED;
     const st = t.roadStyle ?? 'cobble';

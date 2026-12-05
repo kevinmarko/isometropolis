@@ -323,7 +323,14 @@ import {
   transitLineUpgradeCost,
 } from './transitEconomics.ts';
 import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
-import { isElRailRaisedEnd, isElRailRamp, syncElRailRamps, touchesElRail, type ElRailRampSyncSource } from './elRailRamps.ts';
+import {
+  isElRailRaisedEnd,
+  isElRailRamp,
+  isPlayerElRail,
+  syncElRailRamps,
+  touchesElRail,
+  type ElRailRampSyncSource,
+} from './elRailRamps.ts';
 import { type RailLevel, findRailRoute, isBranchUnderElRail } from './railRouting.ts';
 import {
   EL_RAIL_INLINE_STOPS,
@@ -590,6 +597,17 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'science_hall',
   'campus_quad',
   'campus_field',
+  // Nightlife districts (appended; never reorder)
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'nightclub',
+  'cabaret_theater',
+  'night_market',
+  'neon_casino',
+  'pool_hall',
+  'card_room',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -2503,6 +2521,7 @@ export class WorldState implements WorldContext {
       t.underCanal = undefined;
       t.drawbridgeOpen = undefined;
       t.elevatedDeck = undefined;
+      t.viaductHalt = undefined;
       t.tunnelTube = undefined;
       t.roadStyle = undefined;
       t.roadDir = undefined;
@@ -2547,6 +2566,7 @@ export class WorldState implements WorldContext {
       t.retailStock = 0;
       t.hasSubwayStation = false;
       t.elevatedDeck = undefined;
+      t.viaductHalt = undefined;
       t.tunnelTube = undefined;
       t.roadStyle = undefined;
       t.roadDir = undefined;
@@ -4120,7 +4140,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_rail') {
       return t.elevation === 0 ? 'rail_bridge' : 'rail_track';
     }
-    if (tool === 'civ_train_station') return 'train_station';
+    if (tool === 'civ_train_station' || tool === 'civ_viaduct_station') return 'train_station';
     if (tool === 'civ_house') return 'house';
     if (tool === 'civ_townhouse') return 'townhouse';
     if (tool === 'civ_villa') return 'villa';
@@ -4211,6 +4231,16 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_courthouse') return 'courthouse';
     if (tool === 'civ_post_office') return 'post_office';
     if (tool === 'civ_museum') return 'museum';
+    if (tool === 'civ_jazz_club') return 'jazz_club';
+    if (tool === 'civ_izakaya_alley') return 'izakaya_alley';
+    if (tool === 'civ_rooftop_bar') return 'rooftop_bar';
+    if (tool === 'civ_karaoke_tower') return 'karaoke_tower';
+    if (tool === 'civ_nightclub') return 'nightclub';
+    if (tool === 'civ_cabaret_theater') return 'cabaret_theater';
+    if (tool === 'civ_night_market') return 'night_market';
+    if (tool === 'civ_neon_casino') return 'neon_casino';
+    if (tool === 'civ_pool_hall') return 'pool_hall';
+    if (tool === 'civ_card_room') return 'card_room';
     if (tool === 'civ_lighthouse') return 'lighthouse';
     if (tool === 'civ_cathedral') return 'cathedral';
     if (tool === 'civ_observation_tower') return 'observation_tower';
@@ -4788,8 +4818,8 @@ export class WorldState implements WorldContext {
       const t = this.tiles[c.y]?.[c.x];
       if (!t) continue;
       const st = this.resolveDecreeStructure(tool, t);
-      if (!this.canPlaceDecreeAt(t, st)) {
-        underViaduct ||= this.viaductInTheWay(t, st);
+      if (tool === 'civ_viaduct_station' ? !this.canPlaceViaductStation(t) : !this.canPlaceDecreeAt(t, st)) {
+        underViaduct ||= tool !== 'civ_viaduct_station' && this.viaductInTheWay(t, st);
         continue;
       }
       valid++;
@@ -5193,6 +5223,25 @@ export class WorldState implements WorldContext {
       }
     }
     return false;
+  }
+
+  /**
+   * The Viaduct Station (`civ_viaduct_station`) goes on a straight, level el-rail deck tile of the player's line. What
+   * is beneath stays: open ground, a street, a plaza or track all pass under it, as under the New York els.
+   */
+  private canPlaceViaductStation(t: Tile): boolean {
+    const chosen = this.getChosenCiv();
+    if (!this.eraAllows('train_station') || t.viaductHalt) return false;
+    if (t.ownerCivId !== null && t.ownerCivId !== chosen.id) return false;
+    const deck = t.elevatedDeck;
+    if (!deck || deck.kind !== 'el_rail' || !isPlayerElRail(t, this.tiles)) return false;
+    if (deck.isRamp || deck.curveGeom || deck.diagEdges) return false;
+    return (
+      t.structure === 'none' ||
+      t.structure === 'road' ||
+      t.structure === 'pedestrian_street' ||
+      t.structure === 'rail_track'
+    );
   }
 
   /** True when a viaduct stands in the way of putting `st` on `t` (anywhere on the footprint of a 2x2 building). */
@@ -7209,6 +7258,7 @@ export class WorldState implements WorldContext {
         // goes with the track below.
         if (t.structure !== 'none' && isViaductOverhead(t, this.tiles)) {
           t.elevatedDeck = undefined;
+          t.viaductHalt = undefined;
           this.markTileDirty(c.x, c.y);
           viaductsRemoved.push(t);
           deckTaken.set(t, true);
@@ -7219,6 +7269,7 @@ export class WorldState implements WorldContext {
         if (isHighwayOverpass(t)) {
           const lane = t.elevatedDeck!;
           t.elevatedDeck = undefined;
+          t.viaductHalt = undefined;
           this.markTileDirty(c.x, c.y);
           deckTaken.set(t, true);
           cleared++;
@@ -7248,6 +7299,7 @@ export class WorldState implements WorldContext {
           t.zoneDensity = 1;
         } else if (t.elevatedDeck || t.tunnelTube || t.isTunnel) {
           t.elevatedDeck = undefined;
+          t.viaductHalt = undefined;
           t.tunnelTube = undefined;
           t.isTunnel = false;
           this.markTileDirty(c.x, c.y);
@@ -8148,7 +8200,10 @@ export class WorldState implements WorldContext {
             this.clearCellForOverwrite(ox + dx, oy + dy);
             if (EL_RAIL_INLINE_STOPS.has(st)) {
               const oc = this.tiles[oy + dy][ox + dx];
-              if (oc.elevatedDeck?.kind === 'el_rail') oc.elevatedDeck = undefined;
+              if (oc.elevatedDeck?.kind === 'el_rail') {
+                oc.elevatedDeck = undefined;
+                oc.viaductHalt = undefined;
+              }
             }
           }
         }
@@ -8271,8 +8326,34 @@ export class WorldState implements WorldContext {
         }
         const st = this.resolveDecreeStructure(tool, t);
         if (st !== 'bridge') activeBridgeGroupId = null;
-        if (!this.canPlaceDecreeAt(t, st)) {
+        if (tool === 'civ_viaduct_station' ? !this.canPlaceViaductStation(t) : !this.canPlaceDecreeAt(t, st)) {
           if (st === 'bridge') activeBridgeGroupId = null;
+          continue;
+        }
+
+        if (tool === 'civ_viaduct_station') {
+          // A halt is a marker on the viaduct tile: the street (or track) beneath and the deck above stay exactly as they are
+          const stDef = STRUCTURE_DEFS.train_station;
+          if (!this.infiniteMana) {
+            if (chosen.wood < stDef.woodCost || chosen.stone < stDef.stoneCost || chosen.gold < stDef.goldCost) {
+              if (placed === 0) {
+                return {
+                  appliedCount: 0,
+                  faithSpent: 0,
+                  sound: 'click',
+                  reason: `${chosen.name} needs ${stDef.woodCost}🪵 ${stDef.stoneCost}🪨 ${stDef.goldCost}🪙 for a Viaduct Station.`,
+                };
+              }
+              break;
+            }
+            chosen.wood -= stDef.woodCost;
+            chosen.stone -= stDef.stoneCost;
+            chosen.gold -= stDef.goldCost;
+          }
+          t.ownerCivId = chosen.id;
+          t.viaductHalt = true;
+          this.markTileDirty(t.x, t.y);
+          placed++;
           continue;
         }
 
@@ -8637,6 +8718,7 @@ export class WorldState implements WorldContext {
         }
         if (EL_RAIL_INLINE_STOPS.has(st) && t.elevatedDeck?.kind === 'el_rail') {
           t.elevatedDeck = undefined;
+          t.viaductHalt = undefined;
         }
         t.resourceNode = 'none';
         t.resourceAmount = 0;
@@ -9601,6 +9683,7 @@ export class WorldState implements WorldContext {
         if (t.lavaAge !== 0) setExtra('la', t.lavaAge);
         if (t.subwayTunnel) setExtra('st', 1);
         if (t.hasSubwayStation) setExtra('ss', 1);
+        if (t.viaductHalt) setExtra('vh', 1);
         if (t.waterPipe) setExtra('wp', 1);
         if (t.hasRailCrossing) setExtra('rcx', 1);
         if (t.hasOverpass) setExtra('ov', 1);
@@ -9830,6 +9913,7 @@ export class WorldState implements WorldContext {
         if (ex) {
           if (ex.st) t.subwayTunnel = true;
           if (ex.ss) t.hasSubwayStation = true;
+          if (ex.vh) t.viaductHalt = true;
           if (ex.wp) t.waterPipe = true;
           if (ex.rcx) t.hasRailCrossing = true;
           if (ex.ov) t.hasOverpass = true;

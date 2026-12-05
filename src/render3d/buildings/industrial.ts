@@ -2043,7 +2043,35 @@ export function buildElevatedFreightViaduct(lot: Lot, mode: Exclude<StationEleva
 
   const railSidePos = longU ? lot.railSides[0] : lot.railSides[1];
   const railSideNeg = longU ? lot.railSides[2] : lot.railSides[3];
-  const shedSide = railSidePos && !railSideNeg ? -1 : 1;
+
+  // Flank spurs: a viaduct that comes in across the long axis (`|s| = hS`). Local (l, s) position of each one's edge.
+  const flankSpurs: Array<{ l: number; sSign: 1 | -1 }> = [];
+  {
+    const edges: Array<{ x: number; y: number; wx: number; wz: number }> = [];
+    for (let i = 0; i < lot.w; i++) {
+      edges.push({ x: lot.tx + i, y: lot.ty + lot.h, wx: lot.tx + i + 0.5, wz: lot.ty + lot.h });
+      edges.push({ x: lot.tx + i, y: lot.ty - 1, wx: lot.tx + i + 0.5, wz: lot.ty });
+    }
+    for (let j = 0; j < lot.h; j++) {
+      edges.push({ x: lot.tx + lot.w, y: lot.ty + j, wx: lot.tx + lot.w, wz: lot.ty + j + 0.5 });
+      edges.push({ x: lot.tx - 1, y: lot.ty + j, wx: lot.tx, wz: lot.ty + j + 0.5 });
+    }
+    for (const e of edges) {
+      if (lot.tiles?.[e.y]?.[e.x]?.elevatedDeck?.kind !== 'el_rail') continue;
+      const du = e.wx - f.cx;
+      const dz = e.wz - f.cz;
+      const lu = du * f.Ux + dz * f.Uz;
+      const lv = du * f.Vx + dz * f.Vz;
+      const l = longU ? lu : lv;
+      const sv = longU ? lv : lu;
+      if (Math.abs(sv) < 0.45) continue; // an end of the long axis: the lead track, not a flank
+      flankSpurs.push({ l, sSign: sv > 0 ? 1 : -1 });
+    }
+  }
+  const hasFlank = (sg: 1 | -1): boolean => flankSpurs.some((k) => k.sSign === sg);
+  // The sorting platform and hoist tower take the side without a spur
+  let shedSide: 1 | -1 = railSidePos && !railSideNeg ? -1 : 1;
+  if (hasFlank(shedSide) && !hasFlank((shedSide * -1) as 1 | -1)) shedSide = (shedSide * -1) as 1 | -1;
 
   const lbox = (
     bat: typeof s,
@@ -2181,6 +2209,27 @@ export function buildElevatedFreightViaduct(lot: Lot, mode: Exclude<StationEleva
         3
       );
     }
+  }
+
+  // Flank spurs onto the lead track: a deck stub from the lot edge and a curve joining the lead track, on the side
+  // without the sorting platform (a spur arriving on the platform side ends at the stub, under the platform)
+  for (const k of flankSpurs) {
+    const sEdge = k.sSign * hS;
+    lbox(s, k.l - 0.13, k.sSign * 0.385, k.l + 0.13, sEdge, deckBot, HIGHWAY_DECK_H - deckBot, capCol, {
+      top: wc(P.concrete[1]),
+    });
+    if (k.sSign === shedSide) continue;
+    const dirL = k.l >= 0 ? -1 : 1;
+    const joinL = Math.max(-hL + 0.16, Math.min(hL - 0.16, k.l + dirL * 0.42));
+    emitLotRailCurve(
+      f,
+      uv(k.l, sEdge),
+      uv(k.l, 0),
+      uv(joinL, 0),
+      HIGHWAY_DECK_H,
+      { headY: elevHeadY, ballastCol, tieCol, sleepers: false },
+      4
+    );
   }
 
   // 6. Raised upper sorting platform (`s = 0.13..0.38 * shedSide`) & freight hoist tower down to street truck bay

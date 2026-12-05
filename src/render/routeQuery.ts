@@ -1,7 +1,8 @@
 import { findShortestGridPath, isRailTile } from '../sim/citySystems.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
-import { STRUCTURE_DEFS, getMultiTileSize, hasSubwayStation } from '../sim/constants.ts';
+import { STRUCTURE_DEFS, getMultiTileSize, hasSubwayStation, isViaductStation } from '../sim/constants.ts';
 import { roadSpec } from '../sim/roadSpec.ts';
+import { NIGHTLIFE_VENUES } from '../sim/nightlife.ts';
 import {
   findCargoShipTargets,
   isNavigableWater,
@@ -42,6 +43,14 @@ const WORK_STRUCTS = new Set<StructureType>([
   'emporium',
   'market',
   'tavern',
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'nightclub',
+  'cabaret_theater',
+  'night_market',
+  'neon_casino',
   'farm',
   'lumber_camp',
   'mine',
@@ -54,7 +63,7 @@ const WORK_STRUCTS = new Set<StructureType>([
   'ferry_terminal',
   'cargo_seaport',
 ]);
-const SHOP_STRUCTS = new Set<StructureType>(['market', 'tavern', 'emporium', 'bank']);
+const SHOP_STRUCTS = new Set<StructureType>(['market', 'tavern', 'emporium', 'bank', ...NIGHTLIFE_VENUES]);
 const FREIGHT_SRC_STRUCTS = new Set<StructureType>([
   'farm',
   'granary',
@@ -441,7 +450,7 @@ export function computeRouteQueryLinks(
   const isRes = RES_STRUCTS.has(st);
   const isShop = SHOP_STRUCTS.has(st);
   const isFreightSrc = FREIGHT_SRC_STRUCTS.has(st);
-  const isTransit = TRANSIT_STRUCTS.has(st) || hasSubwayStation(root);
+  const isTransit = TRANSIT_STRUCTS.has(st) || hasSubwayStation(root) || isViaductStation(root);
   const isWaterCorridor = isNavigableWater(root);
   const isRoadCorridor =
     isRoadPassableForQuery(root) || st === 'rail_track' || st === 'rail_bridge';
@@ -486,7 +495,7 @@ export function computeRouteQueryLinks(
       }
     }
 
-    if ((TRANSIT_STRUCTS.has(cst) || hasSubwayStation(ct)) && transitCount < 2 && !isTransit && !isCrossCiv) {
+    if ((TRANSIT_STRUCTS.has(cst) || hasSubwayStation(ct) || isViaductStation(ct)) && transitCount < 2 && !isTransit && !isCrossCiv) {
       transitCount++;
       pushLink(
         coord,
@@ -875,7 +884,7 @@ const STATION_STRUCTS = new Set<StructureType>([
 ]);
 
 function isStopCandidateTile(t: Tile | undefined): boolean {
-  return Boolean(t && (t.hasBusStop || t.manualStopKind || STATION_STRUCTS.has(t.structure)));
+  return Boolean(t && (t.hasBusStop || t.manualStopKind || STATION_STRUCTS.has(t.structure) || isViaductStation(t)));
 }
 
 type LineGeom = { path?: Coord[]; from: Coord; to: Coord; stops?: Coord[]; mode?: TransitMode; loop?: boolean };

@@ -165,8 +165,9 @@ describe('rail connects to stations only through track mouths (sim)', () => {
         }
       });
 
-      it(`${label}: el_rail deck is connected at the mouth only`, () => {
-        const mouths = mouthSides(c.st, rot, fw, fh);
+      it(`${label}: el_rail deck is connected ${c.st === 'freight_depot' ? 'on every side (lead track and flank spurs)' : 'at the mouth only'}`, () => {
+        // Like the ground depot, an elevated one takes a viaduct on its long axis and on its flanks.
+        const mouths: WorldSide[] = c.st === 'freight_depot' ? [0, 1, 2, 3] : mouthSides(c.st, rot, fw, fh);
         for (const cell of ringCells(fw, fh)) {
           const w = cleanWorld();
           const stn = building(w, c.st, rot, fw, fh);

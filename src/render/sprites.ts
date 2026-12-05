@@ -919,7 +919,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
     return t.elevation === 0 ? 'bridge' : 'road';
   }
   if (tool === 'civ_rail') return t.elevation === 0 ? 'rail_bridge' : 'rail_track';
-  if (tool === 'civ_train_station') return 'train_station';
+  if (tool === 'civ_train_station' || tool === 'civ_viaduct_station') return 'train_station';
   if (tool === 'civ_house') return 'house';
   if (tool === 'civ_townhouse') return 'townhouse';
   if (tool === 'civ_villa') return 'villa';
@@ -1010,6 +1010,16 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_courthouse') return 'courthouse';
   if (tool === 'civ_post_office') return 'post_office';
   if (tool === 'civ_museum') return 'museum';
+  if (tool === 'civ_jazz_club') return 'jazz_club';
+  if (tool === 'civ_izakaya_alley') return 'izakaya_alley';
+  if (tool === 'civ_rooftop_bar') return 'rooftop_bar';
+  if (tool === 'civ_karaoke_tower') return 'karaoke_tower';
+  if (tool === 'civ_nightclub') return 'nightclub';
+  if (tool === 'civ_cabaret_theater') return 'cabaret_theater';
+  if (tool === 'civ_night_market') return 'night_market';
+  if (tool === 'civ_neon_casino') return 'neon_casino';
+  if (tool === 'civ_pool_hall') return 'pool_hall';
+  if (tool === 'civ_card_room') return 'card_room';
   if (tool === 'civ_lighthouse') return 'lighthouse';
   if (tool === 'civ_cathedral') return 'cathedral';
   if (tool === 'civ_observation_tower') return 'observation_tower';
@@ -2276,7 +2286,8 @@ export function renderWorld(
     state.transitLines.length > 0 &&
     (interaction.overlay === 'traffic' ||
       interaction.activeTool === 'civ_rail' ||
-      interaction.activeTool === 'civ_train_station')
+      interaction.activeTool === 'civ_train_station' ||
+      interaction.activeTool === 'civ_viaduct_station')
   ) {
     ctx.save();
     ctx.setLineDash([7 * z, 5 * z]);

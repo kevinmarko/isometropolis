@@ -67,6 +67,13 @@ function targetConstructionHeight(st: StructureType, level: number, area: number
     case 'titan_foundry':
     case 'world_tree_sanctum':
       return 0.85;
+    case 'karaoke_tower':
+      return FLOOR_H * (5 + level);
+    case 'rooftop_bar':
+      return FLOOR_H * (3 + level);
+    case 'card_room':
+      return FLOOR_H * (2 + level);
+    case 'neon_casino':
     case 'stadium':
     case 'opera_house':
     case 'botanical_dome':

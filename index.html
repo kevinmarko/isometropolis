@@ -450,11 +450,11 @@
                 <button type="button" data-tool="civ_train_station" aria-pressed="false" title="Passenger Rail Station (Age II+)">
                   <span class="t-ico" aria-hidden="true">🚉</span><span class="t-lbl">Train Stn</span>
                 </button>
+                <button type="button" data-tool="civ_viaduct_station" aria-pressed="false" title="Viaduct Station: an open-air platform station on top of an Elevated Rail viaduct tile, with a stair down to the street (Age II+)">
+                  <span class="t-ico" aria-hidden="true">🚉</span><span class="t-lbl">Viaduct Stn</span>
+                </button>
                 <button type="button" data-tool="civ_metro" aria-pressed="false" title="Sidewalk Subway Station (Age II+)">
                   <span class="t-ico" aria-hidden="true">🚇</span><span class="t-lbl">Subway Stn</span>
-                </button>
-                <button type="button" data-tool="civ_parking" aria-pressed="false" title="Park-and-Ride Garage (Age II+)">
-                  <span class="t-ico" aria-hidden="true">🅿️</span><span class="t-lbl">Park &amp; Ride</span>
                 </button>
                 <button type="button" data-tool="civ_ferry_terminal" aria-pressed="false" title="Passenger Ferry Terminal (Age II+)">
                   <span class="t-ico" aria-hidden="true">⛴️</span><span class="t-lbl">Ferry Pier</span>
@@ -479,8 +479,11 @@
                 </button>
               </div>
               <details class="smart-subpalette">
-                <summary>⚓ Depots, Canals &amp; Specialist Transit (8)</summary>
+                <summary>⚓ Depots, Canals &amp; Specialist Transit (9)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Depots, canals and specialist transit" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_parking" aria-pressed="false" title="Park-and-Ride Garage (Age II+)">
+                    <span class="t-ico" aria-hidden="true">🅿️</span><span class="t-lbl">Park &amp; Ride</span>
+                  </button>
                   <button type="button" data-tool="civ_transit_portal" aria-pressed="false" title="Subway-to-Rail Portal Ramp (Age II+)">
                     <span class="t-ico" aria-hidden="true">⛩️</span><span class="t-lbl">Rail Portal</span>
                   </button>
@@ -654,6 +657,21 @@
                   <button type="button" data-tool="civ_poseidon_harbor" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🔱</span><span class="t-lbl">Poseidon 3×3</span></button>
                   <button type="button" data-tool="civ_titan_foundry" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">⚒️</span><span class="t-lbl">Foundry 3×3</span></button>
                   <button type="button" data-tool="civ_world_tree_sanctum" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🌳</span><span class="t-lbl">World-Tree 4×4</span></button>
+                </div>
+              </details>
+              <details class="smart-subpalette">
+                <summary>🌃 Nightlife &amp; Neon Districts (10)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Nightlife venues and neon districts" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_jazz_club" aria-pressed="false" title="Jazz Cellar — New Orleans / Harlem (Age II+)"><span class="t-ico">🎷</span><span class="t-lbl">Jazz Club</span></button>
+                  <button type="button" data-tool="civ_izakaya_alley" aria-pressed="false" title="Izakaya Lantern Alley — Tokyo Golden Gai (Age II+)"><span class="t-ico">🏮</span><span class="t-lbl">Izakaya</span></button>
+                  <button type="button" data-tool="civ_cabaret_theater" aria-pressed="false" title="2×1 Cabaret Revue — Paris Pigalle (Age II+)"><span class="t-ico">💃</span><span class="t-lbl">Cabaret 2×1</span></button>
+                  <button type="button" data-tool="civ_night_market" aria-pressed="false" title="2×2 Night Market — Taipei / Bangkok (Age II+)"><span class="t-ico">🍢</span><span class="t-lbl">Night Mkt 2×2</span></button>
+                  <button type="button" data-tool="civ_rooftop_bar" aria-pressed="false" title="Rooftop Sky Bar — Bangkok / New York (Age III+)"><span class="t-ico">🍸</span><span class="t-lbl">Sky Lounge</span></button>
+                  <button type="button" data-tool="civ_karaoke_tower" aria-pressed="false" title="Neon Karaoke Tower — Seoul / Tokyo / Hong Kong (Age III+)"><span class="t-ico">🎤</span><span class="t-lbl">Karaoke</span></button>
+                  <button type="button" data-tool="civ_nightclub" aria-pressed="false" title="2×1 Warehouse Dance Club — Berlin / Ibiza (Age III+)"><span class="t-ico">🪩</span><span class="t-lbl">Dance Club 2×1</span></button>
+                  <button type="button" data-tool="civ_pool_hall" aria-pressed="false" title="Billiard Pool Hall — Hong Kong / Manila / Brooklyn (Age II+)"><span class="t-ico">🎱</span><span class="t-lbl">Pool Hall</span></button>
+                  <button type="button" data-tool="civ_card_room" aria-pressed="false" title="Card Room &amp; Mahjong Parlour — Macau / Reno gambling (Age II+)"><span class="t-ico">🎲</span><span class="t-lbl">Card Room</span></button>
+                  <button type="button" data-tool="civ_neon_casino" aria-pressed="false" title="3×3 Grand Casino Resort — Las Vegas mega-resort (Age III+)"><span class="t-ico">🎰</span><span class="t-lbl">Casino 3×3</span></button>
                 </div>
               </details>
               <details class="smart-subpalette">
@@ -1409,6 +1427,7 @@
                   <option value="agri_food">Fertile Farming Greenbelt (+30% Food)</option>
                   <option value="tech_office">High-Tech Office Park (Office Towers +25%)</option>
                   <option value="tourism_leisure">Tourism &amp; Leisure Quarter (+30% Commerce)</option>
+                  <option value="nightlife_quarter">🌃 Nightlife &amp; Neon Quarter (zoned commercial fills with venues)</option>
                   <option value="university_campus">🎓 University &amp; College Campus (+25% Lore &amp; Campus Synergy)</option>
                 </select>
               </div>

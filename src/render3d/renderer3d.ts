@@ -232,7 +232,8 @@ export function tileSig(t: Tile): number {
     (t.hasRailCrossing ? 8 : 0) +
     (t.historic ? 16 : 0) +
     (t.hasOverpass ? 32 : 0) +
-    (t.isTunnel ? 64 : 0);
+    (t.isTunnel ? 64 : 0) +
+    (t.viaductHalt ? 128 : 0);
   h = (Math.imul(h, 31) + flags) | 0;
   h = (Math.imul(h, 31) + ((t.bridgeGroupId ?? -1) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.ownerCivId ?? -1) | 0)) | 0;
@@ -646,6 +647,17 @@ const COMMERCIAL_PLAZA_LAMP_STRUCTS = new Set<string>([
   'market',
   'tavern',
   'bank',
+  // nightlife venues light their forecourts like the tavern does
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'nightclub',
+  'cabaret_theater',
+  'night_market',
+  'neon_casino',
+  'pool_hall',
+  'card_room',
 ]);
 
 const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([

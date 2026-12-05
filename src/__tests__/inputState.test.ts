@@ -88,8 +88,8 @@ describe('input state: loading a world', () => {
       expect(reset, line).toContain(line);
     }
     const swaps: [string, string][] = [
-      ['replaceState: (nextState) => {', 'state = nextState;'],
-      ['loadFromLocalStorage: () => {', 'state = WorldState.deserialize(raw);'],
+      ['replaceState: (nextState, presetUsed, mapLabel) => {', 'state = nextState;'],
+      ['function loadWorldFromSlot(id: string): boolean {', 'state = WorldState.deserialize(raw);'],
       ['loadShowcase: () => {', 'state = next;'],
     ];
     for (const [entry, assign] of swaps) {

@@ -5,10 +5,17 @@ import {
   isMegaWonder,
   isMultiTile,
   isMultiTilePrimary,
+  isViaductStation,
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { getNightModifiers } from './seasons.ts';
+import {
+  NIGHTLIFE_VENUE_DEFS,
+  isNightlifeVenue,
+  neonDistrictSummary,
+  type NightlifeSite,
+} from './nightlife.ts';
 import {
   ArchaeologicalArtifact,
   ArtifactTheme,
@@ -133,6 +140,8 @@ export function createDefaultTourismReport(): TourismReport {
     heritageBoostMult: 1,
     leisureDistrictGold: 0,
     nightlifeGold: 0,
+    nightlifeVenueCount: 0,
+    neonDistricts: 0,
     totalTourismGold: 0,
     isNightlifeActive: false,
     crimeNightlifeDamping: 1,
@@ -1085,6 +1094,8 @@ export function evaluateCivTourism(
   let leisureTavernCount = 0;
   let operaCount = 0;
   let stadiumCount = 0;
+  const nightlifeSites: NightlifeSite[] = [];
+  let quarterVenueBonus = 0;
   let eventSurgeCongestionTiles = 0;
 
   for (let i = 0; i < ownedTiles.length; i++) {
@@ -1098,6 +1109,12 @@ export function evaluateCivTourism(
       internalHighwayTiles++;
     }
     if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
+    if (isViaductStation(t)) trainStationCount++;
+    if (isNightlifeVenue(t.structure)) {
+      landmarkAppeal += NIGHTLIFE_VENUE_DEFS[t.structure].appeal;
+      // Dark venues (no power) draw no crowd and earn nothing.
+      if (t.powered) nightlifeSites.push({ x: t.x, y: t.y, structure: t.structure });
+    }
 
     switch (t.structure) {
       case 'museum':
@@ -1190,7 +1207,10 @@ export function evaluateCivTourism(
     }
 
     const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
-    if (district?.specialization === 'tourism_leisure') {
+    if (district?.specialization === 'nightlife_quarter' && isNightlifeVenue(t.structure)) {
+      quarterVenueBonus += NIGHTLIFE_VENUE_DEFS[t.structure].nightlifeGold * 0.15;
+    }
+    if (district?.specialization === 'tourism_leisure' || district?.specialization === 'nightlife_quarter') {
       const { w: mw, h: mh } = getMultiTileSize(t);
       const yieldWt = 1 + (mw * mh - 1) * 0.45;
       switch (t.structure) {
@@ -1233,6 +1253,11 @@ export function evaluateCivTourism(
           break;
         case 'observation_tower':
           leisureVenuePower += 1.6 * yieldWt;
+          break;
+        default:
+          if (isNightlifeVenue(t.structure)) {
+            leisureVenuePower += NIGHTLIFE_VENUE_DEFS[t.structure].nightlifeGold * 0.45 * yieldWt;
+          }
           break;
       }
     }
@@ -1379,7 +1404,10 @@ export function evaluateCivTourism(
   );
   const hasCasinoStrip = dealsEff.activeIds.includes('grand_casino_strip');
 
+  const neon = neonDistrictSummary(nightlifeSites);
   let rawNightlife =
+    neon.rawGold +
+    quarterVenueBonus +
     tavernCount * 1.6 +
     leisureTavernCount * 0.8 +
     operaCount * 3.2 +
@@ -1415,6 +1443,8 @@ export function evaluateCivTourism(
   tourism.heritageBoostMult = heritageBoostMult;
   tourism.leisureDistrictGold = leisureDistrictGold;
   tourism.nightlifeGold = nightlifeGold;
+  tourism.nightlifeVenueCount = neon.venues;
+  tourism.neonDistricts = neon.districts;
   tourism.totalTourismGold = totalTourismGold;
   tourism.isNightlifeActive = isNightlifeActive;
   tourism.crimeNightlifeDamping = crimeNightlifeDamping;

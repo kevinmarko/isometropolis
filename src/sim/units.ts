@@ -12,6 +12,7 @@ import {
   isMegaWonder,
   isMultiTile,
   isMunicipalVehicleRole,
+  isViaductStation,
   eraWeight,
 } from './constants.ts';
 import { isTransitPriority } from './roadSpec.ts';
@@ -26,6 +27,7 @@ import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
 import { excavateRuinsTile } from './tourism.ts';
+import { isNightlifeVenue } from './nightlife.ts';
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -2258,7 +2260,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               reachable[y * MAP_SIZE + x] === 0 &&
               (qt.structure === 'train_station' ||
                 qt.structure === 'grand_central' ||
-                qt.structure === 'freight_depot')
+                qt.structure === 'freight_depot' ||
+                isViaductStation(qt))
             ) {
               stations.push(qt);
             }
@@ -2720,7 +2723,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             (t.structure === 'market' ||
               t.structure === 'tavern' ||
               t.structure === 'emporium' ||
-              t.structure === 'office_tower') &&
+              t.structure === 'office_tower' ||
+              isNightlifeVenue(t.structure)) &&
             (t.retailStock ?? 0) < 92
         ) ??
           findNearestTile(

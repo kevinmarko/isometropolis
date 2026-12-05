@@ -155,6 +155,16 @@ const UPGRADABLE_CONTAGION_STRUCTURES: ReadonlySet<StructureType> = new Set<Stru
   'workshop',
   'warehouse',
   'factory',
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'nightclub',
+  'cabaret_theater',
+  'night_market',
+  'neon_casino',
+  'pool_hall',
+  'card_room',
 ]);
 
 function isGridCascadeFireStructure(st: StructureType): boolean {
