@@ -521,6 +521,11 @@ export const SPLINE_TILE_FIELDS = [
   'diagEdges',
   'curveGeom',
   'railCurveGeom',
+  'subwayTunnel',
+  'hasSubwayStation',
+  'viaductHalt',
+  'hasOverpass',
+  'buildingRot',
 ] as const satisfies ReadonlyArray<keyof Tile>;
 
 function splineFieldKey(v: unknown): string {

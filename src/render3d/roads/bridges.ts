@@ -1155,7 +1155,7 @@ function emitRailHellGateArchTile(ctx: ChunkBuildContext, tx: number, ty: number
   const deckRef = Math.max(deckRef0, deckRef1);
   const mainSpan = hasTowers ? (sT1 - sT0) * L : L;
   // Sweeping Hell Gate arch crown: scales naturally with span length, always clearing catenary overhead
-  const archCrownH = Math.min(1.85, Math.max(0.68, 0.23 * mainSpan));
+  const archCrownH = Math.min(1.95, Math.max(0.92, 0.25 * mainSpan));
   const springDrop = hasTowers ? 0.16 : 0.02;
   const towerH = archCrownH + 0.36;
   const towerTopY = deckRef + towerH;

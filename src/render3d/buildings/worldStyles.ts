@@ -199,15 +199,15 @@ export function buildNycPreWarTower(lot: Lot): void {
     },
     seed
   );
-  plinth(f, u0, v0, u1, v1, yBaseTop, 0.018, shade(limestone, 1.05), 0.008);
+  plinth(f, u0, v0, u1, v1, yBaseTop + 0.002, 0.018, shade(limestone, 1.05), 0.008);
 
   const yShaftTop = windowedBlock(
     f,
-    u0 + 0.01,
-    v0 + 0.01,
-    u1 - 0.01,
-    v1 - 0.01,
-    yBaseTop + 0.018,
+    u0 + 0.012,
+    v0 + 0.012,
+    u1 - 0.012,
+    v1 - 0.012,
+    yBaseTop + 0.022,
     shaftFloors,
     {
       wall: brick,
@@ -215,25 +215,26 @@ export function buildNycPreWarTower(lot: Lot): void {
       roof: roofCol,
       lit: boarded ? 0 : lit,
       boarded,
-      parapet: true,
+      parapet: false,
     },
     seed + 3
   );
+  cornice(f, u0 + 0.012, v0 + 0.012, u1 - 0.012, v1 - 0.012, yShaftTop + 0.002, limestone, 0.018, 0.018);
 
   // Iconic Manhattan wrought-iron fire escape balconies on the street front
   detail(f, () => {
     const feW = Math.min(0.28, w * 0.42);
     for (let fl = 0; fl < Math.min(shaftFloors, 5); fl++) {
-      const fy = yBaseTop + 0.022 + fl * FLOOR_H + 0.01;
+      const fy = yBaseTop + 0.026 + fl * FLOOR_H + 0.01;
       f.box(m, 0, fy, v1 + 0.016, feW, 0.010, 0.024, IRON_DARK);
       f.box(m, 0, fy + 0.026, v1 + 0.026, feW, 0.008, 0.008, IRON_DARK);
     }
   });
 
   // Pre-War upper setback penthouse & iconic NYC wooden rooftop water tower!
-  const setU = Math.min(0.12, w * 0.18);
-  const setV = Math.min(0.12, d * 0.18);
-  let crownTop = yShaftTop;
+  const setU = Math.min(0.14, w * 0.20);
+  const setV = Math.min(0.14, d * 0.20);
+  let crownTop = yShaftTop + 0.022;
   if (w - setU * 2 >= 0.24 && d - setV * 2 >= 0.24) {
     crownTop = windowedBlock(
       f,
@@ -241,7 +242,7 @@ export function buildNycPreWarTower(lot: Lot): void {
       v0 + setV,
       u1 - setU,
       v1 - setV,
-      yShaftTop + 0.006,
+      yShaftTop + 0.024,
       lot.level >= 3 ? 2 : 1,
       {
         wall: shade(brick, 1.06),
@@ -249,14 +250,14 @@ export function buildNycPreWarTower(lot: Lot): void {
         roof: roofCol,
         lit: boarded ? 0 : lit,
         boarded,
-        parapet: true,
+        parapet: false,
       },
       seed + 7
     );
     // Wooden NYC rooftop water tank standing on the setback corner
-    waterTank(f, u1 - setU - 0.08, v0 + setV + 0.08, crownTop + 0.008, Math.min(1.25, Math.max(0.85, Math.min(w, d) * 0.9)));
+    waterTank(f, u1 - setU - 0.08, v0 + setV + 0.08, crownTop + 0.004, Math.min(1.25, Math.max(0.85, Math.min(w, d) * 0.9)));
   } else {
-    waterTank(f, u1 - 0.12, v0 + 0.12, yShaftTop + 0.008, 0.85);
+    waterTank(f, u1 - 0.12, v0 + 0.12, yShaftTop + 0.024, 0.85);
   }
 
   // Green striped Manhattan doorman lobby awning on street front
@@ -264,8 +265,8 @@ export function buildNycPreWarTower(lot: Lot): void {
 
   if (on && lot.level >= 3) {
     // Subtle rooftop mechanical finial lantern (strictly gated on lit > 0)
-    f.box(s, 0, crownTop + 0.008, 0, 0.05, 0.05, 0.05, limestone);
-    f.box(f.b.e, 0, crownTop + 0.058, 0, 0.032, 0.024, 0.032, WARM_LANTERN, { e: 1.1 });
+    f.box(s, 0, crownTop + 0.004, 0, 0.05, 0.05, 0.05, limestone);
+    f.box(f.b.e, 0, crownTop + 0.056, 0, 0.032, 0.024, 0.032, WARM_LANTERN, { e: 1.1 });
   }
 }
 
@@ -325,8 +326,8 @@ export function buildParisianMansard(lot: Lot): void {
   }
 
   // Steep blue-grey zinc Haussmann mansard roof with dormer windows & terracotta chimney pairs
-  cornice(f, u0, v0, u1, v1, yTop, trim, 0.022, 0.020);
-  const mansTop = mansard(f, u0, v0, u1, v1, yTop + 0.022, 0.115, zinc, boarded ? 0 : lit, seed);
+  cornice(f, u0, v0, u1, v1, yTop + 0.002, trim, 0.022, 0.020);
+  const mansTop = mansard(f, u0, v0, u1, v1, yTop + 0.024, 0.115, zinc, boarded ? 0 : lit, seed);
   detail(f, () => {
     chimneyStack(f, u0 + Math.min(0.14, w * 0.22), v0 + 0.14, mansTop + 0.004, 0.065, wc(rgb('#b86b4b')));
     if (w >= 0.6) {
@@ -383,9 +384,9 @@ export function buildBeauxArtsPavilion(lot: Lot): void {
 
   // Decorative front stone pediment over the central entrance bay
   const pedW = Math.min(0.28, w * 0.42);
-  f.box(s, 0, yTop - 0.01, v1 + 0.012, pedW, 0.055, 0.020, trim);
-  cornice(f, u0, v0, u1, v1, yTop, trim, 0.020, 0.018);
-  const roofTop = pitchedRoof(f, u0, v0, u1, v1, yTop + 0.020, 0.13, slate, {
+  f.box(s, 0, yTop - 0.01, v1 + 0.014, pedW, 0.055, 0.020, trim);
+  cornice(f, u0, v0, u1, v1, yTop + 0.002, trim, 0.020, 0.018);
+  const roofTop = pitchedRoof(f, u0, v0, u1, v1, yTop + 0.024, 0.13, slate, {
     kind: 'hip',
     overhang: 0.016,
     lit: boarded ? 0 : lit,
@@ -540,13 +541,13 @@ export function buildTokyoPencilTower(lot: Lot): void {
     f.box(f.b.g, 0, by + 0.012, v1 + 0.037, w * 0.86, 0.028, 0.006, P.winDay);
   }
 
-  // Rooftop steel mechanical penthouse & slim Tokyo rooftop antenna mast
+  // Rooftop steel mechanical penthouse & slim Tokyo rooftop antenna mast (mast in main batch so far LOD retains skyline silhouette)
   const mechW = Math.min(0.28, w * 0.44);
   f.box(s, -w * 0.14, yTop + 0.006, -0.04, mechW, 0.075, Math.min(0.26, (v1 - v0) * 0.42), shade(tileWall, 0.84), {
     top: roofCol,
   });
+  f.box(m, w * 0.16, yTop + 0.006, 0.02, 0.014, 0.18, 0.014, steel);
   detail(f, () => {
-    f.box(m, w * 0.16, yTop + 0.006, 0.02, 0.014, 0.18, 0.014, steel);
     f.box(m, w * 0.16, yTop + 0.12, 0.02, 0.06, 0.008, 0.008, steel);
   });
 
@@ -668,7 +669,7 @@ export function buildNordicMassTimber(lot: Lot): void {
       roof: sedum,
       lit: boarded ? 0 : lit,
       boarded,
-      parapet: true,
+      parapet: false,
       shop: true,
     },
     seed
