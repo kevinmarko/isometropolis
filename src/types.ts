@@ -39,7 +39,7 @@ export type ViewLayerMode = 'surface' | 'underground';
 export type ParkStyle = 'classic' | 'garden' | 'town_square' | 'playground' | 'sports' | 'market_square' | 'beach_boardwalk';
 
 /** Resort design of a `neon_casino` tile. Undefined = the lot's own roll (the old random look), so old saves are unchanged. */
-export type CasinoTheme = 'pyramid' | 'fountain_tower' | 'paris' | 'caesars' | 'volcano' | 'sphere';
+export type CasinoTheme = 'pyramid' | 'fountain_tower' | 'paris' | 'caesars' | 'resorts_world' | 'sphere' | 'guitar';
 
 export type RoadStyle =
   | 'street'

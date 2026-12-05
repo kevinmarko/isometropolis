@@ -604,36 +604,6 @@
                 <button type="button" data-tool="civ_school" aria-pressed="false" title="Schoolhouse"><span class="t-ico">🏫</span><span class="t-lbl">School</span></button>
                 <button type="button" data-tool="civ_university" aria-pressed="false" title="Grand University"><span class="t-ico">🎓</span><span class="t-lbl">University</span></button>
               </div>
-              <div id="park-style-card" class="road-picker-card" hidden>
-                <div class="road-picker-head">
-                  <span id="park-picker-label" class="density-picker-lbl">Park &amp; Plaza Style</span>
-                  <span id="park-picker-meta" class="road-picker-meta"></span>
-                </div>
-                <div id="park-style-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="park-picker-label" aria-controls="city-canvas">
-                  <button type="button" data-park-style="classic" aria-pressed="true">🌳 Classic</button>
-                  <button type="button" data-park-style="garden" aria-pressed="false">🌷 Garden</button>
-                  <button type="button" data-park-style="town_square" aria-pressed="false">⛲ Square</button>
-                  <button type="button" data-park-style="playground" aria-pressed="false">🛝 Playground</button>
-                  <button type="button" data-park-style="sports" aria-pressed="false">🏀 Courts</button>
-                  <button type="button" data-park-style="market_square" aria-pressed="false">🎪 Market</button>
-                  <button type="button" data-park-style="beach_boardwalk" aria-pressed="false">🏖️ Beachfront</button>
-                </div>
-              </div>
-              <div id="casino-theme-card" class="road-picker-card" hidden>
-                <div class="road-picker-head">
-                  <span id="casino-picker-label" class="density-picker-lbl">Casino Resort Design</span>
-                  <span id="casino-picker-meta" class="road-picker-meta"></span>
-                </div>
-                <div id="casino-theme-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="casino-picker-label" aria-controls="city-canvas">
-                  <button type="button" data-casino-theme="random" aria-pressed="true">🎲 Surprise me</button>
-                  <button type="button" data-casino-theme="pyramid" aria-pressed="false">🔺 Pyramid</button>
-                  <button type="button" data-casino-theme="fountain_tower" aria-pressed="false">⛲ Fountains</button>
-                  <button type="button" data-casino-theme="paris" aria-pressed="false">🗼 Paris</button>
-                  <button type="button" data-casino-theme="caesars" aria-pressed="false">🏛️ Caesars</button>
-                  <button type="button" data-casino-theme="volcano" aria-pressed="false">🌋 Mirage</button>
-                  <button type="button" data-casino-theme="sphere" aria-pressed="false">🔮 Sphere</button>
-                </div>
-              </div>
               <details class="smart-subpalette">
                 <summary>🎓 Education &amp; Campus (5)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Education and college campus" aria-controls="city-canvas" class="tool-group">
@@ -784,7 +754,38 @@
               title="Toggle Curved Road / Rail Mode — drag or click Start → Bend → End (Tab/R flips bend)"
             >〰️ Curve</button>
           </div>
-              <div id="district-brush-card" class="road-picker-card district-brush-float" hidden>
+              <div id="park-style-card" class="road-picker-card picker-float" hidden>
+                <div class="road-picker-head">
+                  <span id="park-picker-label" class="density-picker-lbl">Park &amp; Plaza Style</span>
+                  <span id="park-picker-meta" class="road-picker-meta"></span>
+                </div>
+                <div id="park-style-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="park-picker-label" aria-controls="city-canvas">
+                  <button type="button" data-park-style="classic" aria-pressed="true">🌳 Classic</button>
+                  <button type="button" data-park-style="garden" aria-pressed="false">🌷 Garden</button>
+                  <button type="button" data-park-style="town_square" aria-pressed="false">⛲ Square</button>
+                  <button type="button" data-park-style="playground" aria-pressed="false">🛝 Playground</button>
+                  <button type="button" data-park-style="sports" aria-pressed="false">🏀 Courts</button>
+                  <button type="button" data-park-style="market_square" aria-pressed="false">🎪 Market</button>
+                  <button type="button" data-park-style="beach_boardwalk" aria-pressed="false">🏖️ Beachfront</button>
+                </div>
+              </div>
+              <div id="casino-theme-card" class="road-picker-card picker-float" hidden>
+                <div class="road-picker-head">
+                  <span id="casino-picker-label" class="density-picker-lbl">Casino Resort Design</span>
+                  <span id="casino-picker-meta" class="road-picker-meta"></span>
+                </div>
+                <div id="casino-theme-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="casino-picker-label" aria-controls="city-canvas">
+                  <button type="button" data-casino-theme="random" aria-pressed="true">🎲 Surprise me</button>
+                  <button type="button" data-casino-theme="pyramid" aria-pressed="false">🔺 Pyramid</button>
+                  <button type="button" data-casino-theme="fountain_tower" aria-pressed="false">⛲ Fountains</button>
+                  <button type="button" data-casino-theme="paris" aria-pressed="false">🗼 Paris</button>
+                  <button type="button" data-casino-theme="caesars" aria-pressed="false">🏛️ Caesars</button>
+                  <button type="button" data-casino-theme="resorts_world" aria-pressed="false">📺 Resorts World</button>
+                  <button type="button" data-casino-theme="sphere" aria-pressed="false">🔮 Sphere</button>
+                  <button type="button" data-casino-theme="guitar" aria-pressed="false">🎸 Hard Rock</button>
+                </div>
+              </div>
+              <div id="district-brush-card" class="road-picker-card picker-float" hidden>
                 <div class="road-picker-head">
                   <span id="district-brush-label" class="density-picker-lbl">District Brush</span>
                   <span id="district-brush-meta" class="road-picker-meta"></span>
@@ -1433,14 +1434,17 @@
         <section class="modal-section">
           <div class="district-header-row">
             <h3>Named Neighborhood Districts</h3>
-            <button type="button" id="btn-new-district" class="secondary-btn">+ New District</button>
+            <div class="district-header-actions">
+              <button type="button" id="btn-paint-district" class="secondary-btn" title="Close City Hall and paint this district onto the map">🖌️ Paint on Map</button>
+              <button type="button" id="btn-new-district" class="secondary-btn" title="Create a district, then paint it onto the map">+ New District</button>
+            </div>
           </div>
           <div class="district-select-row">
             <label for="city-district-select" class="insp-k">Active District</label>
             <select id="city-district-select" class="select-input"></select>
           </div>
           <p id="city-district-empty" class="city-subhint">
-            Use the <strong>🗺️ District+</strong> brush in the left palette or click <strong>+ New District</strong> to paint named neighborhoods with local policies and specializations.
+            No districts yet. Click <strong>+ New District</strong> (or <strong>🖌️ Paint on Map</strong>) to close this window and paint a named neighborhood straight onto the map, then come back here for its policies and specialization.
           </p>
           <div id="city-district-editor" hidden>
             <div class="district-fields-grid">

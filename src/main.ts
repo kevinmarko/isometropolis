@@ -2330,6 +2330,17 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-inspector-action]');
   if (!btn) return;
   const action = btn.dataset.inspectorAction;
+  if (action === 'district-manage') {
+    const did = Number(btn.dataset.districtId);
+    if (Number.isFinite(did) && did > 0) {
+      state.selectActiveDistrict(did);
+      selectTool('paint_district');
+      hud.syncDistrictBrush(state);
+      hud.announce('District brush ready: paint to extend it, or edit its settings.');
+      sound.playClick();
+    }
+    return;
+  }
   if (action === 'route-query') {
     routeQueryActive = !routeQueryActive;
     refreshInspector();
