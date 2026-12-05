@@ -830,18 +830,10 @@ export class TransitManager {
       // Underground-only metro lines render in X-Ray; NYC-style hybrid metro lines that emerge through a
       // transit_portal onto surface rail or elevated viaducts ALSO render live 3D stainless-steel subway cars!
       if (line.mode === 'metro') {
+        // Only a path that actually uses a portal emerges onto the surface; a plain tunnel that merely passes
+        // beneath a surface rail tile must stay underground-only (no ghost cars riding the track above it).
         const hasSurfaceRailSection = Boolean(
-          line.path?.some((p) => {
-            const pt = tiles[p.y]?.[p.x];
-            return Boolean(
-              pt &&
-                (pt.structure === 'transit_portal' ||
-                  pt.structure === 'rail_track' ||
-                  pt.structure === 'rail_bridge' ||
-                  pt.elevatedDeck?.kind === 'el_rail' ||
-                  Boolean(pt.hasRailCrossing))
-            );
-          })
+          line.path?.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')
         );
         if (!hasSurfaceRailSection) continue;
       }
