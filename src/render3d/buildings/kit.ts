@@ -582,6 +582,14 @@ export function resolveStyle(theme: DistrictArchTheme, era: number): Style {
       return 'glass';
     case 'living_pantheon':
       return 'pantheon';
+    case 'nyc_brownstone':
+      return 'brick';
+    case 'parisian_haussmann':
+      return 'classical';
+    case 'tokyo_modern':
+      return 'glass';
+    case 'nordic_timber':
+      return 'medieval';
     default:
       if (era <= 2) return 'medieval';
       if (era === 3) return 'classical';

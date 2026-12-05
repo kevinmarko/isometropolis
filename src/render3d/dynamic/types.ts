@@ -83,7 +83,9 @@ export type ArchetypeId =
   | 'freight_loco'
   | 'tank_car'
   | 'hopper_car'
-  | 'bus_trailer';
+  | 'bus_trailer'
+  | 'subway_cab'
+  | 'subway_car';
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'sedan',
@@ -165,6 +167,8 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'tank_car',
   'hopper_car',
   'bus_trailer',
+  'subway_cab',
+  'subway_car',
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -247,6 +251,8 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   tank_car: 64,
   hopper_car: 64,
   bus_trailer: 48,
+  subway_cab: 96,
+  subway_car: 128,
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -330,6 +336,8 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   tank_car: true,
   hopper_car: true,
   bus_trailer: true,
+  subway_cab: true,
+  subway_car: true,
 };
 
 /** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
@@ -413,6 +421,8 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   tank_car: false,
   hopper_car: false,
   bus_trailer: false,
+  subway_cab: false,
+  subway_car: false,
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';

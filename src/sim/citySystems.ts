@@ -3087,6 +3087,7 @@ export function evaluateCitySystems(
   const transitRoadQueue: { x: number; y: number; dist: number; maxDist: number; civId: number }[] = [];
   const metroStationsByCiv = new Map<number, Tile[]>();
   const trainStationsByCiv = new Map<number, Tile[]>();
+  const portalsByCiv = new Set<number>();
   const transitDepotsByCiv = new Map<number, Tile[]>();
   const ferryTerminalsByCiv = new Map<number, Tile[]>();
   const fireStationsByCiv = new Map<number, Tile[]>();
@@ -3368,6 +3369,9 @@ export function evaluateCitySystems(
         waterRoadDist[idx] = 0;
         waterRoadQueue.push({ x, y, dist: 0, civId: oid });
         pushWaterSeed(x, y, oid, waterSourceSeedRadius(st));
+      }
+      if (oid !== null && st === 'transit_portal' && bp >= 80) {
+        portalsByCiv.add(oid);
       }
       if (isMultiTilePrimary(t)) {
         if (isMultiTile(t)) {
@@ -4157,7 +4161,17 @@ export function evaluateCitySystems(
 
   // Metro: decompose the connected station graph into full multi-stop corridor lines (trunk + branches) instead of
   // isolated 2-station shuttles. Stations with no tunnel connection get no line at all (no ghost service).
-  for (const [civId, metros] of metroStationsByCiv) {
+  // NYC-style through-running: when a civ has a `transit_portal`, underground subway tunnels connect seamlessly onto
+  // surface rail & elevated viaducts, so one continuous Metro line can serve both underground Subway Stations and
+  // connected surface Train Stations / Viaduct Stations!
+  const portalServedRailPairs = new Set<string>();
+  const portalPairKey = (civId: number, a: Coord, b: Coord): string => {
+    const ka = `${a.x},${a.y}`;
+    const kb = `${b.x},${b.y}`;
+    return ka < kb ? `${civId}:${ka}|${kb}` : `${civId}:${kb}|${ka}`;
+  };
+  for (const [civId, baseMetros] of metroStationsByCiv) {
+    const hasPortal = portalsByCiv.has(civId);
     const findMetroPath = (a: Coord, b: Coord): Coord[] | null => {
       const tunnelPath = findShortestGridPath(
         a,
@@ -4178,6 +4192,7 @@ export function evaluateCitySystems(
         { mode: 'subway' }
       );
       if (tunnelPath) return tunnelPath;
+      if (!hasPortal) return null;
       const portalBridgePath = findShortestGridPath(
         a,
         b,
@@ -4189,17 +4204,22 @@ export function evaluateCitySystems(
                 hasSubwayStation(pt) ||
                 pt.structure === 'transit_portal' ||
                 pt.structure === 'grand_central' ||
+                pt.structure === 'train_station' ||
+                isViaductStation(pt) ||
                 isRailTile(pt))
           );
         },
-        360,
+        380,
         tiles,
         {
           mode: 'subway',
           // Surface rail joins a portal only through its +V mouth (never a flank); the -V bore side is subway, not rail.
           allowStep: (ct, nt) => {
             const isSurfaceRail = (t: Tile): boolean =>
-              isRailTile(t) && !t.subwayTunnel && !hasSubwayStation(t) && t.structure !== 'transit_portal';
+              (isRailTile(t) || t.structure === 'train_station' || isViaductStation(t)) &&
+              !t.subwayTunnel &&
+              !hasSubwayStation(t) &&
+              t.structure !== 'transit_portal';
             if (nt.structure === 'transit_portal' && isSurfaceRail(ct)) return !railStopRefusesStep(tiles, ct, nt);
             if (ct.structure === 'transit_portal' && isSurfaceRail(nt)) return !railStopRefusesStep(tiles, ct, nt);
             return true;
@@ -4211,6 +4231,30 @@ export function evaluateCitySystems(
       }
       return null;
     };
+
+    // When this civ has a Rail <-> Subway Portal, include surface Train Stations & Viaduct Stations that connect to
+    // the subway network through a portal so trains run continuously underground -> portal -> surface/viaduct!
+    const metros: Tile[] = [...baseMetros];
+    const baseMetroKeys = new Set<string>(baseMetros.map((m) => `${m.x},${m.y}`));
+    if (hasPortal && baseMetros.length > 0) {
+      const civTrains = trainStationsByCiv.get(civId) ?? [];
+      for (const ts of civTrains) {
+        const k = `${ts.x},${ts.y}`;
+        if (baseMetroKeys.has(k)) continue;
+        // Include surface/elevated station only if it actually connects to an underground subway station via a portal
+        let reachesSubwayViaPortal = false;
+        for (let mi = 0; mi < baseMetros.length; mi++) {
+          if (findMetroPath(baseMetros[mi], ts)) {
+            reachesSubwayViaPortal = true;
+            break;
+          }
+        }
+        if (reachesSubwayViaPortal) {
+          metros.push(ts);
+        }
+      }
+    }
+
     const customMetroStops = customStationsForMode(civId, ['metro']);
     const rawEdges = buildStationNetworkEdges(metros, findMetroPath).filter((e) => {
       if (customMetroStops.size === 0) return true;
@@ -4222,6 +4266,14 @@ export function evaluateCitySystems(
     for (let ci = 0; ci < metroChains.length; ci++) {
       const ch = metroChains[ci];
       const palIdx = ci % AUTO_METRO_PALETTE.length;
+      const allChainStops: Coord[] = [ch.from, ...ch.stops, ch.to];
+      if (hasPortal && ch.path.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
+        for (let si = 0; si < allChainStops.length; si++) {
+          for (let sj = si + 1; sj < allChainStops.length; sj++) {
+            portalServedRailPairs.add(portalPairKey(civId, allChainStops[si], allChainStops[sj]));
+          }
+        }
+      }
       transitLines.push({
         id: `metro-${civId}-${endpointKey(ch.from, ch.to)}`,
         civId,
@@ -4241,6 +4293,7 @@ export function evaluateCitySystems(
       findRailRoute(tiles, a, b, { maxSteps: 380, passable: (px, py) => isRailTile(tiles[py]?.[px]) })?.path ?? null;
     const customRailStops = customStationsForMode(civId, ['rail', 'el_rail']);
     const rawEdges = buildStationNetworkEdges(stations, findRailPath).filter((e) => {
+      if (portalServedRailPairs.has(portalPairKey(civId, stations[e.i], stations[e.j]))) return false;
       if (customRailStops.size === 0) return true;
       const ka = `${stations[e.i].x},${stations[e.i].y}`;
       const kb = `${stations[e.j].x},${stations[e.j].y}`;

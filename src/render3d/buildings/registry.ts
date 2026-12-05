@@ -64,6 +64,7 @@ import { pickWorkshopVariant } from './workshopVariants.ts';
 import { pickShopVariant } from './shopVariants.ts';
 import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
+import { pickExplicitWorldStyleVariant, pickOrganicWorldStyleVariant } from './worldStyles.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -281,10 +282,13 @@ const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistr
   pickHomeVariant, // house, villa, early townhouse / apartment (431-439)
   pickShopVariant, // market, bank, tavern, early emporium (441-449)
   pickSc3kVariant, // SimCity 3000 mid/late-era collectible archetypes (451-459)
+  pickOrganicWorldStyleVariant, // NYC, Parisian, Tokyo & Nordic architectural styles (461-469)
 ];
 
-/** districtVariant first, then the round-8 pickers, for a lot that districtVariant leaves on the base design. */
+/** Explicit world style theme first (if painted on the district), then districtVariant, then round-8 pickers. */
 export function pickVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
+  const explicit = pickExplicitWorldStyleVariant(st, lot);
+  if (explicit) return explicit;
   let v = districtVariant(st, lot, d);
   for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, lot, d);
   return v;

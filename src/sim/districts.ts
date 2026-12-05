@@ -34,6 +34,22 @@ export const DISTRICT_THEME_DEFS: Record<
     label: 'Living Pantheon Solarpunk',
     summary: 'Hanging terraced gardens, biophilic timber fins, and skylight domes.',
   },
+  nyc_brownstone: {
+    label: 'NYC Brownstone & Pre-War',
+    summary: 'Brooklyn sandstone stoops, SoHo brick lofts, iron fire escapes, and rooftop wooden water towers.',
+  },
+  parisian_haussmann: {
+    label: 'Parisian Haussmann',
+    summary: 'Cream limestone boulevard blocks, blue-grey zinc mansard roofs, wrought-iron balconies, and street cafes.',
+  },
+  tokyo_modern: {
+    label: 'Tokyo Contemporary & Machiya',
+    summary: 'Cedar machiya townhouses with Kawara tiled roofs, slim glass-balcony pencil towers, and vertical street signs.',
+  },
+  nordic_timber: {
+    label: 'Nordic Timber & Gable',
+    summary: 'Steep-gabled Falun red & fjord-blue townhouses with crisp white trim and green-roof mass-timber blocks.',
+  },
 };
 
 export const DISTRICT_PALETTE = [

@@ -822,8 +822,24 @@ export class TransitManager {
       const line = state.transitLines[i];
       const tintHex = transitLineColorHex(line);
       this.lineTint.set(line.id, tintHex);
-      // Underground metro lines are drawn in the underground view only
-      if (line.mode === 'metro') continue;
+      // Underground-only metro lines render in X-Ray; NYC-style hybrid metro lines that emerge through a
+      // transit_portal onto surface rail or elevated viaducts ALSO render live 3D stainless-steel subway cars!
+      if (line.mode === 'metro') {
+        const hasSurfaceRailSection = Boolean(
+          line.path?.some((p) => {
+            const pt = tiles[p.y]?.[p.x];
+            return Boolean(
+              pt &&
+                (pt.structure === 'transit_portal' ||
+                  pt.structure === 'rail_track' ||
+                  pt.structure === 'rail_bridge' ||
+                  pt.elevatedDeck?.kind === 'el_rail' ||
+                  Boolean(pt.hasRailCrossing))
+            );
+          })
+        );
+        if (!hasSurfaceRailSection) continue;
+      }
       // Avoid flooding the bay with duplicate auto-generated dock-to-dock ferry lines
       if (line.mode === 'ferry' && !line.customEdited) {
         autoFerryCount++;
@@ -846,9 +862,10 @@ export class TransitManager {
         // AD9: routed, contiguous path only (no straight lines through buildings), endpoint buildings trimmed
         const route = planLineRoute(line, tiles);
         if (!route) continue;
+        const railRunning = isRailMode(line.mode) || line.mode === 'metro';
         const under = railUnderDeckTiles(line.mode, tiles, route.pts);
         const expandedPts: Array<[number, number]> = [];
-        expandCurveTilePoints(tiles, route.pts, expandedPts, 4, isRailMode(line.mode), under);
+        expandCurveTilePoints(tiles, route.pts, expandedPts, 4, railRunning, under);
         pts = expandedPts;
         stopTiles = route.stopIdx.map((k) => route.pts[k]);
         if (under) this.lineUnderDeck.set(line.id, under);
@@ -868,7 +885,8 @@ export class TransitManager {
       }
       const routeKey = `${line.mode}|${ea[0]},${ea[1]}|${eb[0]},${eb[1]}|${pts.length}|${shape}`;
 
-      const layerHint: LayerHint = line.mode === 'ferry' ? 'water' : isRailMode(line.mode) ? 'rail' : 'surface';
+      const layerHint: LayerHint =
+        line.mode === 'ferry' ? 'water' : isRailMode(line.mode) || line.mode === 'metro' ? 'rail' : 'surface';
 
       const spl = buildFilletedSpline(pts, mesh, tiles, layerHint, false, line.mode === 'ferry' ? 0.35 : 0.28, undefined, 'auto');
       if (spl.totalLen < 0.5) continue;
@@ -1406,7 +1424,7 @@ export class TransitManager {
       if (remaining <= 0) continue;
 
       const mode = line.mode;
-      const rail = isRailMode(mode);
+      const rail = isRailMode(mode) || mode === 'metro';
       const cycle = ts.profile.cycle;
       // Even headway: vehicles share one timetable offset by cycle / fleet (never bunch); lines are de-synced.
       // A reversed line on the same corridor runs half a cycle behind so the two directions never bunch
@@ -1580,7 +1598,13 @@ export class TransitManager {
             const bTile = tiles[Math.floor(bz)]?.[Math.floor(bx)];
             const fLift = railHeadLiftAt(tiles, fx, fz);
             const bLift = railHeadLiftAt(tiles, bx, bz);
-            if (isElRailRamp(fTile) || isElRailRamp(bTile) || Math.abs(fLift - bLift) > 1e-4) {
+            if (
+              isElRailRamp(fTile) ||
+              isElRailRamp(bTile) ||
+              fTile?.structure === 'transit_portal' ||
+              bTile?.structure === 'transit_portal' ||
+              Math.abs(fLift - bLift) > 1e-4
+            ) {
               const fHint = underLine ? railHintAt(fx, fz, underLine) : ts.layerHint;
               const bHint = underLine ? railHintAt(bx, bz, underLine) : ts.layerHint;
               sampleWorldHeight(mesh, tiles, fx, fz, fHint, this.heightScratch, [hx, hz]);

@@ -207,7 +207,14 @@ export function metroRunFor(line: TransitLine, tiles: Tile[][], version: number)
   const mid: number[] = [];
   for (let i = 1; i < path.length - 1; i++) {
     const t = tiles[path[i].y]?.[path[i].x];
-    let isStop = Boolean(t && (hasSubwayStation(t) || t.structure === 'metro_station' || t.structure === 'grand_central'));
+    let isStop = Boolean(
+      t &&
+        (hasSubwayStation(t) ||
+          t.structure === 'metro_station' ||
+          t.structure === 'grand_central' ||
+          t.structure === 'train_station' ||
+          Boolean(t.viaductHalt))
+    );
     if (!isStop && line.stops) {
       for (let q = 0; q < line.stops.length; q++) {
         if (line.stops[q].x === path[i].x && line.stops[q].y === path[i].y) {
@@ -858,7 +865,15 @@ export function renderUndergroundView(
     const sharedTileLines = new Map<number, string[]>();
     for (let li = 0; li < state.transitLines.length; li++) {
       const line = state.transitLines[li];
-      if (line.mode !== 'metro') continue;
+      const isPortalRail =
+        (line.mode === 'rail' || line.mode === 'el_rail') &&
+        Boolean(
+          line.path?.some((p) => {
+            const pt = state.tiles[p.y]?.[p.x];
+            return Boolean(pt && (pt.subwayTunnel || pt.structure === 'transit_portal'));
+          })
+        );
+      if (line.mode !== 'metro' && !isPortalRail) continue;
       const col = transitLineColor(line);
       const run = metroRunFor(line, state.tiles, linesVersion);
       const samplePts: ReadonlyArray<SubwaySamplePoint> = run
@@ -892,6 +907,61 @@ export function renderUndergroundView(
       if (idx < 0) return 0;
       return (idx - (arr.length - 1) / 2) * 2.8 * z;
     };
+    /** Depth Y offset in X-Ray: underground subway sits at subwayY (-54*z), portals rise halfway, surface/el rail sits near surface crust. */
+    const depthOffsetAtCoord = (txF: number, tyF: number): number => {
+      const txk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(txF)));
+      const tyk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(tyF)));
+      const t = state.tiles[tyk]?.[txk];
+      if (!t) return subwayY;
+      if (t.structure === 'transit_portal') return subwayY * 0.45;
+      if (
+        !t.subwayTunnel &&
+        !hasSubwayStation(t) &&
+        t.structure !== 'metro_station' &&
+        (t.structure === 'rail_track' ||
+          t.structure === 'rail_bridge' ||
+          t.structure === 'train_station' ||
+          t.elevatedDeck?.kind === 'el_rail')
+      ) {
+        return t.elevatedDeck?.kind === 'el_rail' ? -6 * z : 2 * z;
+      }
+      return subwayY;
+    };
+
+    // Highlight NYC Rail <-> Subway Portal Ramps connecting the underground bore up to surface/elevated tracks
+    for (let sum = bounds.minRx + bounds.minRy; sum <= bounds.maxRx + bounds.maxRy; sum++) {
+      const startRx = Math.max(bounds.minRx, sum - bounds.maxRy);
+      const endRx = Math.min(bounds.maxRx, sum - bounds.minRy);
+      for (let rx = startRx; rx <= endRx; rx++) {
+        const ry = sum - rx;
+        const { tx, ty } = unrotateTileIndex(rx, ry, rot);
+        const t = state.tiles[ty]?.[tx];
+        if (!t || t.structure !== 'transit_portal') continue;
+        const sp = tileToScreenElevated(tx, ty, t.elevation, cam, vw, vh);
+        const cx = sp.x;
+        const surfY = sp.y + hh;
+        const deepY = surfY + subwayY;
+        if (cx < -60 || cx > vw + 60 || deepY < -60 || surfY > vh + 80) continue;
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+        ctx.lineWidth = Math.max(2.2, 4.4 * z);
+        ctx.beginPath();
+        ctx.moveTo(cx, surfY);
+        ctx.lineTo(cx, deepY);
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = Math.max(1.2, 1.8 * z);
+        ctx.beginPath();
+        ctx.arc(cx, surfY + subwayY * 0.45, Math.max(3.5, 5.8 * z), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(cx, surfY + subwayY * 0.45, Math.max(1.6, 2.5 * z), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     const pt = { x: 0, y: 0, elev: 1, dx: 1, dy: 0 };
     const ptAhead = { x: 0, y: 0, elev: 1, dx: 1, dy: 0 };
     for (let lIdx = 0; lIdx < metroEntries.length; lIdx++) {
@@ -899,7 +969,8 @@ export function renderUndergroundView(
 
       const screenRibbon = samplePts.map((spPt) => {
         const sp = tileToScreenElevated(spPt.x, spPt.y, spPt.elev, cam, vw, vh);
-        return { x: sp.x, y: sp.y + hh + subwayY };
+        const dY = depthOffsetAtCoord(spPt.x, spPt.y);
+        return { x: sp.x, y: sp.y + hh + dY };
       });
       const offsetScreenPt = (idx: number): { x: number; y: number } => {
         const cur = screenRibbon[idx];
@@ -933,15 +1004,18 @@ export function renderUndergroundView(
         const screenWithLaneAt = (sVal: number, dirSign: number): { x: number; y: number; ang: number } => {
           metroPointAt(run, sVal, state.tiles, pt);
           const sp0 = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
+          const dY0 = depthOffsetAtCoord(pt.x, pt.y);
           const eps = 0.08;
           const sA = clamp(sVal - eps, 0, total);
           const sB = clamp(sVal + eps, 0, total);
           metroPointAt(run, sA, state.tiles, ptAhead);
           const spA = tileToScreenElevated(ptAhead.x, ptAhead.y, ptAhead.elev, cam, vw, vh);
+          const dYA = depthOffsetAtCoord(ptAhead.x, ptAhead.y);
           metroPointAt(run, sB, state.tiles, ptAhead);
           const spB = tileToScreenElevated(ptAhead.x, ptAhead.y, ptAhead.elev, cam, vw, vh);
+          const dYB = depthOffsetAtCoord(ptAhead.x, ptAhead.y);
           let tdx = spB.x - spA.x;
-          let tdy = spB.y - spA.y;
+          let tdy = spB.y + dYB - (spA.y + dYA);
           const tl = Math.hypot(tdx, tdy) || 1;
           tdx /= tl;
           tdy /= tl;
@@ -949,7 +1023,7 @@ export function renderUndergroundView(
           const ny = tdx;
           const lane = laneOffsetAtTile(line.id, pt.x, pt.y);
           const ang = Math.atan2(tdy * dirSign, tdx * dirSign);
-          return { x: sp0.x + nx * lane, y: sp0.y + hh + subwayY + ny * lane, ang };
+          return { x: sp0.x + nx * lane, y: sp0.y + hh + dY0 + ny * lane, ang };
         };
 
         // Station roundels: white disc, dark rim, line-colour ring (plus interchange glow when 2+ lines share hub)
@@ -976,46 +1050,125 @@ export function renderUndergroundView(
           ctx.arc(cx, cy, Math.max(2, 3.4 * z), 0, Math.PI * 2);
           ctx.stroke();
         }
-        // Trains: fleet evenly spaced in time on one timetable, 3 articulated cars oriented along curved tunnel
+        // Detailed 4-car stainless-steel articulated subway trains with glowing windows, roof AC pods,
+        // line-colour stripes, headlight beam cones, tail lamps & platform boarding glow!
         const fleet = Math.max(1, line.fleetSize ?? 1);
-        const carLen = Math.max(3.8, 7.2 * z);
-        const carWid = Math.max(2.4, 4.4 * z);
+        const carCount = total >= 2.2 ? 4 : total >= 1.2 ? 3 : 2;
+        const carSpacing = 0.42;
+        const carLen = Math.max(6.4, 12.2 * z);
+        const carWid = Math.max(3.3, 6.0 * z);
         for (let v = 0; v < fleet; v++) {
           sampleServiceProfile(run.profile, timeSec + lIdx * 3.1 + (v / fleet) * run.profile.cycle, ugSample);
           const reverseLoop = run.loop && fleet >= 2 && v % 2 === 1;
           const dirSign = reverseLoop ? -1 : ugSample.dir >= 0 ? 1 : -1;
           const headS = reverseLoop ? total - ugSample.s : ugSample.s;
-          for (let car = 2; car >= 0; car--) {
-            let cs = headS - dirSign * car * 0.42;
+          const carPts: Array<{ x: number; y: number; ang: number }> = [];
+          for (let car = 0; car < carCount; car++) {
+            let cs = headS - dirSign * car * carSpacing;
             if (run.loop && total > 0.1) {
               cs = ((cs % total) + total) % total;
             } else {
               cs = clamp(cs, 0, total);
             }
-            const cp = screenWithLaneAt(cs, dirSign);
-            if (cp.x < -40 || cp.x > vw + 40 || cp.y < -40 || cp.y > vh + 40) continue;
+            carPts.push(screenWithLaneAt(cs, dirSign));
+          }
+          // Lead cab headlight cone projecting down the dark subway bore ahead of the train
+          const leadPt = carPts[0];
+          if (leadPt.x >= -70 && leadPt.x <= vw + 70 && leadPt.y >= -70 && leadPt.y <= vh + 70) {
+            ctx.save();
+            ctx.translate(leadPt.x, leadPt.y);
+            ctx.rotate(leadPt.ang);
+            const beamLen = Math.max(10, 22 * z);
+            const beamGrad = ctx.createLinearGradient(carLen * 0.45, 0, carLen * 0.45 + beamLen, 0);
+            beamGrad.addColorStop(0, 'rgba(254, 249, 195, 0.36)');
+            beamGrad.addColorStop(1, 'rgba(254, 249, 195, 0.0)');
+            ctx.fillStyle = beamGrad;
+            ctx.beginPath();
+            ctx.moveTo(carLen * 0.46, -carWid * 0.34);
+            ctx.lineTo(carLen * 0.46 + beamLen, -carWid * 1.15);
+            ctx.lineTo(carLen * 0.46 + beamLen, carWid * 1.15);
+            ctx.lineTo(carLen * 0.46, carWid * 0.34);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+          // Dark articulated rubber gangway bellows between cars
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = Math.max(2.2, carWid * 0.66);
+          for (let car = 0; car < carCount - 1; car++) {
+            const a = carPts[car];
+            const b = carPts[car + 1];
+            if (Math.hypot(a.x - b.x, a.y - b.y) > carLen * 2.4) continue;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+          // Draw cars rear-to-front so lead cab sits cleanly on top
+          for (let car = carCount - 1; car >= 0; car--) {
+            const cp = carPts[car];
+            if (cp.x < -50 || cp.x > vw + 50 || cp.y < -50 || cp.y > vh + 50) continue;
+            const isLead = car === 0;
+            const isRear = car === carCount - 1;
             ctx.save();
             ctx.translate(cp.x, cp.y);
             ctx.rotate(cp.ang);
-            ctx.fillStyle = car === 0 ? '#fef08a' : col;
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = Math.max(0.8, 1.05 * z);
+            // Soft drop shadow inside the tunnel bore
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
             ctx.beginPath();
-            ctx.roundRect(-carLen * 0.5, -carWid * 0.5, carLen, carWid, carWid * 0.42);
+            ctx.roundRect(-carLen * 0.5, -carWid * 0.44 + 1.4 * z, carLen, carWid, carWid * 0.34);
+            ctx.fill();
+            // Brushed stainless-steel NYC carbody shell
+            ctx.fillStyle = '#cbd5e1';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = Math.max(0.85, 1.1 * z);
+            ctx.beginPath();
+            ctx.roundRect(-carLen * 0.5, -carWid * 0.5, carLen, carWid, carWid * 0.34);
             ctx.fill();
             ctx.stroke();
-            // Illuminated passenger window band
-            ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-            ctx.fillRect(-carLen * 0.28, -carWid * 0.2, carLen * 0.56, carWid * 0.4);
+            // Bold line-colour livery flank stripes along both sides
+            ctx.fillStyle = col;
+            ctx.fillRect(-carLen * 0.46, -carWid * 0.46, carLen * 0.92, Math.max(1.0, carWid * 0.22));
+            ctx.fillRect(-carLen * 0.46, carWid * 0.24, carLen * 0.92, Math.max(1.0, carWid * 0.22));
+            // Roof stainless spine & twin dark HVAC equipment pods
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillRect(-carLen * 0.42, -carWid * 0.22, carLen * 0.84, carWid * 0.44);
+            ctx.fillStyle = '#64748b';
+            ctx.fillRect(-carLen * 0.27, -carWid * 0.16, carLen * 0.16, carWid * 0.32);
+            ctx.fillRect(carLen * 0.11, -carWid * 0.16, carLen * 0.16, carWid * 0.32);
+            // Warm glowing passenger windows along both flanks (3 windows per car)
+            ctx.fillStyle = ugSample.dwelling ? '#fef08a' : '#fffbeb';
+            const winW = carLen * 0.17;
+            const winH = Math.max(0.9, carWid * 0.15);
+            for (const wx of [-0.30, -0.02, 0.24]) {
+              ctx.fillRect(carLen * wx - winW * 0.5, -carWid * 0.39, winW, winH);
+              ctx.fillRect(carLen * wx - winW * 0.5, carWid * 0.24, winW, winH);
+            }
+            // Black front cab mask + twin bright warm LED headlights on lead car
+            if (isLead) {
+              ctx.fillStyle = '#0f172a';
+              ctx.fillRect(carLen * 0.36, -carWid * 0.42, carLen * 0.13, carWid * 0.84);
+              ctx.fillStyle = '#fef9c3';
+              ctx.fillRect(carLen * 0.45, -carWid * 0.34, Math.max(1.2, 1.8 * z), Math.max(1.0, carWid * 0.20));
+              ctx.fillRect(carLen * 0.45, carWid * 0.14, Math.max(1.2, 1.8 * z), Math.max(1.0, carWid * 0.20));
+            }
+            // Twin glowing red tail lights on rear car
+            if (isRear) {
+              ctx.fillStyle = '#ef4444';
+              ctx.fillRect(-carLen * 0.49, -carWid * 0.34, Math.max(1.1, 1.6 * z), Math.max(1.0, carWid * 0.20));
+              ctx.fillRect(-carLen * 0.49, carWid * 0.14, Math.max(1.1, 1.6 * z), Math.max(1.0, carWid * 0.20));
+            }
             ctx.restore();
           }
           if (ugSample.dwelling) {
-            // Doors-open glow while it waits at the platform
-            const hp = screenWithLaneAt(headS, dirSign);
-            ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
-            ctx.beginPath();
-            ctx.arc(hp.x, hp.y, Math.max(4, 8 * z), 0, Math.PI * 2);
-            ctx.fill();
+            // Doors-open golden boarding glow along the train while waiting at the platform
+            for (let car = 0; car < carCount; car++) {
+              const dp = carPts[car];
+              ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
+              ctx.beginPath();
+              ctx.arc(dp.x, dp.y, Math.max(4.5, 8.5 * z), 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
       }

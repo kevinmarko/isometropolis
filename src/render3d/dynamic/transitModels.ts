@@ -26,6 +26,11 @@ const ROOF_LIGHT = rgb('#8b939e');
 const BELLOWS = rgb('#2a2e35');
 const PANTO = rgb('#9aa4b1');
 const EMU_BODY = rgb('#eef1f4');
+const SUBWAY_STEEL = rgb('#cfd6df');
+const SUBWAY_FLUTE = rgb('#aeb8c4');
+const SUBWAY_DOOR = rgb('#dde3ea');
+const SUBWAY_MASK = rgb('#1b2028');
+const SUBWAY_ROOF = rgb('#434b56');
 const SAFETY_YELLOW = rgb('#e2b23a');
 
 type B = VehicleGeoBuilder;
@@ -172,6 +177,62 @@ export function buildEmuCab(b: B): void {
 
 export function buildEmuCar(b: B): void {
   emuBody(b, 0.34, 0.104, false);
+}
+
+// ------------------------------------------------------------------ NYC stainless-steel subway stock
+
+function subwayBody(b: B, L: number, W: number, cab: boolean): void {
+  const zBody = cab ? -L * 0.03 : 0;
+  const lBody = cab ? L * 0.94 : L;
+  b.box(0, 0.005, 0, W * 0.84, 0.013, L * 0.94, CHASSIS);
+  bogie(b, -L * 0.32, W * 0.39, 0.01, 0.02);
+  bogie(b, L * 0.31, W * 0.39, 0.01, 0.02);
+  // Third-rail collector shoe beams on both bogies (no overhead pantograph)
+  b.box(0, 0.009, -L * 0.32, W * 0.94, 0.005, 0.036, SAFETY_YELLOW);
+  b.box(0, 0.009, L * 0.31, W * 0.94, 0.005, 0.036, SAFETY_YELLOW);
+  // Brushed stainless-steel carbody with fluted lower skirt
+  b.box(0, 0.018, zBody, W, 0.074, lBody, SUBWAY_STEEL);
+  b.box(0, 0.018, zBody, W + 0.002, 0.022, lBody * 0.995, SUBWAY_FLUTE);
+  // Bold line-colour livery belt stripe & thin cant-rail stripe (aTint = 1)
+  b.box(0, 0.041, zBody, W + 0.003, 0.010, lBody * 0.995, WHITE, { t: 1 });
+  b.box(0, 0.085, zBody, W + 0.002, 0.005, lBody * 0.995, WHITE, { t: 1 });
+  // Wide warm-lit passenger windows along both flanks
+  windowRow(b, W, zBody - lBody * 0.42, zBody + lBody * 0.40, 4, 0.056, 0.023, 0.62);
+  // Three pairs of bright stainless sliding subway doors per side
+  for (const dz of [-0.30, 0, 0.30]) {
+    doorPair(b, W, zBody + dz * lBody, 0.021, 0.064, SUBWAY_DOOR, 0);
+  }
+  // Curved charcoal subway roof with twin stainless HVAC pods
+  b.taperedBox(0, 0.092, zBody, W * 0.96, lBody * 0.98, W * 0.76, lBody * 0.94, 0.011, 0, SUBWAY_ROOF);
+  b.box(0, 0.103, zBody - lBody * 0.22, W * 0.46, 0.008, 0.052, ROOF_LIGHT);
+  b.box(0, 0.103, zBody + lBody * 0.22, W * 0.46, 0.008, 0.052, ROOF_LIGHT);
+  if (cab) {
+    // Iconic NYC black front cab mask, storm door, glowing route bullet & LED headlights
+    b.taperedBox(0, 0.018, L * 0.46, W, L * 0.08, W * 0.92, L * 0.04, 0.074, -0.008, SUBWAY_MASK);
+    b.box(0, 0.056, L * 0.486, W * 0.80, 0.024, 0.010, GLASS, { e: 0.95 });
+    // Front route colour stripe & glowing circular route bullet emblem (tinted to line colour)
+    b.box(0, 0.040, L * 0.494, W * 0.94, 0.009, 0.008, WHITE, { t: 1 });
+    b.box(0, 0.082, L * 0.494, 0.026, 0.012, 0.008, WHITE, { t: 1, e: 1.9 });
+    // Glowing destination header & twin warm LED headlamps + red marker lamps
+    b.box(0, 0.088, L * 0.478, W * 0.56, 0.008, 0.007, SIGN_COL, { e: 1.8 });
+    b.box(-W * 0.30, 0.028, L * 0.498, 0.016, 0.010, 0.008, HL_COL, { e: 2.8 });
+    b.box(W * 0.30, 0.028, L * 0.498, 0.016, 0.010, 0.008, HL_COL, { e: 2.8 });
+    b.box(-W * 0.38, 0.074, L * 0.492, 0.010, 0.008, 0.007, TL_COL, { e: 1.6 });
+    b.box(W * 0.38, 0.074, L * 0.492, 0.010, 0.008, 0.007, TL_COL, { e: 1.6 });
+    // Rear gangway bellows connecting to the next subway car
+    b.box(0, 0.022, -L * 0.5 - 0.004, W * 0.54, 0.068, 0.009, BELLOWS);
+  } else {
+    b.box(0, 0.022, -L * 0.5 - 0.004, W * 0.54, 0.068, 0.009, BELLOWS);
+    b.box(0, 0.022, L * 0.5 + 0.004, W * 0.54, 0.068, 0.009, BELLOWS);
+  }
+}
+
+export function buildSubwayCab(b: B): void {
+  subwayBody(b, 0.35, 0.104, true);
+}
+
+export function buildSubwayCar(b: B): void {
+  subwayBody(b, 0.34, 0.104, false);
 }
 
 // ------------------------------------------------------------------ freight

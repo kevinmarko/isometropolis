@@ -47,10 +47,16 @@ const C = {
   ggHanger: rgb('#b02f1c'),
   ggCable: rgb('#a8321f'),
   beaconRed: rgb('#ef4444'),
-  // Steel truss
+  // Steel truss & real-world railroad bridges (Hell Gate arch / Pratt-Warren truss)
   steelLight: rgb('#a8b3bf'),
   steelMid: rgb('#8e9aa8'),
   steelDark: rgb('#7a8694'),
+  trussSteel: rgb('#525e6b'),
+  trussSteelLight: rgb('#768596'),
+  trussSteelDark: rgb('#3b444f'),
+  graniteTower: rgb('#928e84'),
+  graniteCap: rgb('#bbb5a7'),
+  graniteDark: rgb('#6c6860'),
   // Stone arch / causeway / drawbridge
   stoneAbut: rgb('#bfb8a8'),
   stoneLight: rgb('#c9bfa9'),
@@ -987,60 +993,82 @@ function emitRailSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number, 
   const F = buildDeckFrames(pts, 0, 0, cg?.tIn, cg?.tOut);
   const { rotY } = lineTangent(pts);
 
-  emitSlopedBoxSoffit(gSolid, pts, 0.76, 0.07, C.steelDark, -0.005);
+  emitSlopedBoxSoffit(gSolid, pts, 0.78, 0.085, C.trussSteelDark, -0.005);
+  emitSlopedCurb(gSolid, pts, 0.37, 0.045, -0.005, 0.055, C.trussSteelDark, C.trussSteelLight, cg?.tIn, cg?.tOut, Boolean(cg));
+  emitSlopedCurb(gSolid, pts, -0.37, 0.045, -0.005, 0.055, C.trussSteelDark, C.trussSteelLight, cg?.tIn, cg?.tOut, Boolean(cg));
   emitRailBridgeTrackAndCatenary(ctx, tx, ty, t, info, pts, false);
 
-  // Side Warren truss girders clearing contact wire (trussH = 0.34 > RAIL_HEAD_Y + RAIL_WIRE_H = 0.24)
-  const trussH = 0.34;
-  const halfTruss = 0.35;
+  // Heavy riveted Pratt/Warren railroad through-truss clearing contact wire (trussH = 0.36 > RAIL_HEAD_Y + RAIL_WIRE_H = 0.24)
+  const trussH = 0.36;
+  const halfTruss = 0.36;
   const wireYOffset = RAIL_HEAD_Y + RAIL_WIRE_H;
+  const isStartTile = info.indexInSpan === 0;
+  const isEndTile = info.indexInSpan === info.spanLen - 1;
   for (let i = 0; i < F.length - 1; i++) {
     const a = F[i];
     const b = F[i + 1];
-    const aL: V3 = [a.x - a.nx * halfTruss, a.y + trussH, a.z - a.nz * halfTruss];
-    const aR: V3 = [a.x + a.nx * halfTruss, a.y + trussH, a.z + a.nz * halfTruss];
-    const bL: V3 = [b.x - b.nx * halfTruss, b.y + trussH, b.z - b.nz * halfTruss];
-    const bR: V3 = [b.x + b.nx * halfTruss, b.y + trussH, b.z + b.nz * halfTruss];
-    const aBotL: V3 = [a.x - a.nx * halfTruss, a.y + 0.01, a.z - a.nz * halfTruss];
-    const aBotR: V3 = [a.x + a.nx * halfTruss, a.y + 0.01, a.z + a.nz * halfTruss];
+    // Iconic sloped portal end-posts (Parker/Pratt railroad truss silhouette) at span entrances
+    const hA = isStartTile && i === 0 ? 0.06 : trussH;
+    const hB = isEndTile && i === F.length - 2 ? 0.06 : trussH;
+    const aL: V3 = [a.x - a.nx * halfTruss, a.y + hA, a.z - a.nz * halfTruss];
+    const aR: V3 = [a.x + a.nx * halfTruss, a.y + hA, a.z + a.nz * halfTruss];
+    const bL: V3 = [b.x - b.nx * halfTruss, a.y + (b.y - a.y) + hB, b.z - b.nz * halfTruss];
+    const bR: V3 = [b.x + b.nx * halfTruss, a.y + (b.y - a.y) + hB, b.z + b.nz * halfTruss];
+    const aBotL: V3 = [a.x - a.nx * halfTruss, a.y + 0.015, a.z - a.nz * halfTruss];
+    const aBotR: V3 = [a.x + a.nx * halfTruss, a.y + 0.015, a.z + a.nz * halfTruss];
+    const bBotL: V3 = [b.x - b.nx * halfTruss, b.y + 0.015, b.z - b.nz * halfTruss];
+    const bBotR: V3 = [b.x + b.nx * halfTruss, b.y + 0.015, b.z + b.nz * halfTruss];
 
-    emitStrut3D(gMetal, aL, bL, 0.018, C.steelLight);
-    emitStrut3D(gMetal, aR, bR, 0.018, C.steelLight);
-    emitStrut3D(gMetal, aBotL, aL, 0.015, C.steelMid);
-    emitStrut3D(gMetal, aBotR, aR, 0.015, C.steelMid);
-    emitStrut3D(gMetal, aBotL, bL, 0.012, C.steelDark);
-    emitStrut3D(gMetal, aBotR, bR, 0.012, C.steelDark);
+    // Heavy riveted top chord & bottom chord flanges
+    emitStrut3D(gMetal, aL, bL, 0.022, C.trussSteelLight);
+    emitStrut3D(gMetal, aR, bR, 0.022, C.trussSteelLight);
+    emitStrut3D(gMetal, aBotL, bBotL, 0.018, C.trussSteelDark);
+    emitStrut3D(gMetal, aBotR, bBotR, 0.018, C.trussSteelDark);
+    // Vertical web posts
+    if (hA > 0.12) {
+      emitStrut3D(gMetal, aBotL, aL, 0.016, C.trussSteel);
+      emitStrut3D(gMetal, aBotR, aR, 0.016, C.trussSteel);
+    }
+    // Alternating Warren/Pratt web diagonals
+    if ((info.indexInSpan + i) % 2 === 0) {
+      emitStrut3D(gMetal, aBotL, bL, 0.013, C.trussSteelDark);
+      emitStrut3D(gMetal, aBotR, bR, 0.013, C.trussSteelDark);
+    } else {
+      emitStrut3D(gMetal, aL, bBotL, 0.013, C.trussSteelDark);
+      emitStrut3D(gMetal, aR, bBotR, 0.013, C.trussSteelDark);
+    }
 
     // Overhead lateral cross-portal & wind bracing above contact wire
-    if (i % 2 === 0) {
-      emitStrut3D(gMetal, aL, aR, 0.014, C.steelLight);
-      emitStrut3D(gMetal, aL, bR, 0.009, C.steelMid);
+    if (hA > 0.28 && hB > 0.28 && i % 2 === 0) {
+      emitStrut3D(gMetal, aL, aR, 0.016, C.trussSteelLight);
+      emitStrut3D(gMetal, aL, bR, 0.010, C.trussSteel);
+      emitStrut3D(gMetal, aR, bL, 0.010, C.trussSteel);
       for (const tOff of [-RAIL_TRACK_OFFSET, RAIL_TRACK_OFFSET]) {
         emitStrut3D(
           gMetal,
           [a.x + a.nx * tOff, a.y + wireYOffset, a.z + a.nz * tOff],
           [a.x + a.nx * tOff, a.y + trussH, a.z + a.nz * tOff],
           0.006,
-          C.steelDark
+          C.trussSteelDark
         );
       }
     }
   }
-  if (F.length >= 2) {
+  if (F.length >= 2 && !isEndTile) {
     const lastF = F[F.length - 1];
     emitStrut3D(
       gMetal,
-      [lastF.x - lastF.nx * halfTruss, lastF.y + 0.01, lastF.z - lastF.nz * halfTruss],
+      [lastF.x - lastF.nx * halfTruss, lastF.y + 0.015, lastF.z - lastF.nz * halfTruss],
       [lastF.x - lastF.nx * halfTruss, lastF.y + trussH, lastF.z - lastF.nz * halfTruss],
-      0.015,
-      C.steelMid
+      0.016,
+      C.trussSteel
     );
     emitStrut3D(
       gMetal,
-      [lastF.x + lastF.nx * halfTruss, lastF.y + 0.01, lastF.z + lastF.nz * halfTruss],
+      [lastF.x + lastF.nx * halfTruss, lastF.y + 0.015, lastF.z + lastF.nz * halfTruss],
       [lastF.x + lastF.nx * halfTruss, lastF.y + trussH, lastF.z + lastF.nz * halfTruss],
-      0.015,
-      C.steelMid
+      0.016,
+      C.trussSteel
     );
   }
 
@@ -1065,7 +1093,13 @@ function emitRailSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number, 
   }
 }
 
-function emitRailSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile, info: BridgeSpanInfo): void {
+/**
+ * Real-world heavy railroad through-arch bridge inspired by NYC's Hell Gate Bridge (and Sydney Harbour / Bayonne
+ * steel arch rail spans): monumental dressed-granite masonry abutment towers flanking a sweeping riveted steel
+ * spandrel-braced parabolic through-arch with vertical steel tension hangers, overhead wind-bracing portals, and
+ * stone approach viaduct piers — replacing the Golden Gate suspension look that railroads do not use in real life.
+ */
+function emitRailHellGateArchTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile, info: BridgeSpanInfo): void {
   const { tiles, mesh } = ctx;
   const gSolid = ctx.batches.solid;
   const gMetal = ctx.batches.metal;
@@ -1079,12 +1113,13 @@ function emitRailSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number, 
   const deckPts = sampleBridgeTileLine(ctx, tx, ty, info, latCenter, cg ? 20 : 4);
   const deckF = buildDeckFrames(deckPts, 0, 0, cg?.tIn, cg?.tOut);
   const deckW = latCount >= 2 ? latCount - 0.14 : 0.82;
-  const cableHalfOff = deckW * 0.5 - 0.02;
+  const archHalfOff = deckW * 0.5 - 0.015;
   const { rotY } = lineTangent(deckPts);
 
-  emitSlopedBoxSoffit(gSolid, deckPts, deckW, 0.08, C.girder, -0.005);
-  emitSlopedCurb(gSolid, deckPts, deckW * 0.5 - 0.03, 0.065, -0.005, 0.06, C.ggRed, C.ggEdge, cg?.tIn, cg?.tOut, Boolean(cg));
-  emitSlopedCurb(gSolid, deckPts, -(deckW * 0.5 - 0.03), 0.065, -0.005, 0.06, C.ggRed, C.ggEdge, cg?.tIn, cg?.tOut, Boolean(cg));
+  // Heavy riveted steel plate deck girder & flange curbs (gunmetal bridge steel, never Golden Gate red)
+  emitSlopedBoxSoffit(gSolid, deckPts, deckW, 0.095, C.trussSteelDark, -0.005);
+  emitSlopedCurb(gSolid, deckPts, deckW * 0.5 - 0.03, 0.06, -0.005, 0.068, C.trussSteelDark, C.trussSteelLight, cg?.tIn, cg?.tOut, Boolean(cg));
+  emitSlopedCurb(gSolid, deckPts, -(deckW * 0.5 - 0.03), 0.06, -0.005, 0.068, C.trussSteelDark, C.trussSteelLight, cg?.tIn, cg?.tOut, Boolean(cg));
 
   const L = Math.max(1, info.spanLen);
   const stepX = info.diagAxis ? 1 : info.axis === 'EW' ? 1 : 0;
@@ -1093,14 +1128,20 @@ function emitRailSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number, 
     info.spanCoords?.[i]
       ? [info.spanCoords[i].x, info.spanCoords[i].y]
       : [info.startCoord.x + stepX * i, info.startCoord.y + stepY * i];
+
+  // Long spans (L >= 5) frame the main steel arch between two monumental Hell Gate granite abutment towers;
+  // shorter spans (L < 5) span end-to-end as a single riveted steel tied-arch (bowstring) railroad bridge.
   const hasTowers = L >= 5;
-  const sT0 = hasTowers ? SUSP_TOWER_FRAC[0] : 0.5;
-  const sT1 = hasTowers ? SUSP_TOWER_FRAC[1] : 0.5;
-  const towerTileIdx = [Math.min(L - 1, Math.floor(sT0 * L))];
-  if (hasTowers) towerTileIdx.push(Math.min(L - 1, Math.floor(sT1 * L)));
-  const deckAtTower = (k: number): number => {
-    const [ttx, tty] = tileAt(towerTileIdx[k]);
-    const f = Math.min(0.9999, Math.max(0, (k === 0 ? sT0 : sT1) * L - towerTileIdx[k]));
+  const sT0 = hasTowers ? SUSP_TOWER_FRAC[0] : 0.0;
+  const sT1 = hasTowers ? SUSP_TOWER_FRAC[1] : 1.0;
+  const towerTileIdx: number[] = hasTowers
+    ? [Math.min(L - 1, Math.floor(sT0 * L)), Math.min(L - 1, Math.floor(sT1 * L))]
+    : [];
+
+  const deckAtFrac = (sFrac: number): number => {
+    const idx = Math.min(L - 1, Math.max(0, Math.floor(sFrac * L)));
+    const [ttx, tty] = tileAt(idx);
+    const f = Math.min(0.9999, Math.max(0, sFrac * L - idx));
     if (info.spanCoords) {
       return getRoadDeckHeightAt(mesh, tiles, ttx + 0.5, tty + 0.5, 'bridge');
     }
@@ -1108,29 +1149,34 @@ function emitRailSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number, 
     const wz = info.diagAxis ? (info.diagAxis === 'NW_SE' ? tty + f : tty + 1 - f) : info.axis === 'NS' ? tty + f : latCenter;
     return getRoadDeckHeightAt(mesh, tiles, wx, wz, 'bridge');
   };
-  const deckRef = deckAtTower(0);
-  const deckRef1 = hasTowers ? deckAtTower(1) : deckRef;
-  const towerH = Math.min(2.2, Math.max(1.25, 0.2 * L));
-  const towerTopY = Math.max(deckRef, deckRef1) + towerH;
-  const mainSpan = hasTowers ? (sT1 - sT0) * L : L;
-  const sag = Math.max(0.32, towerTopY - deckRef - 0.15 * mainSpan);
-  const anchor0 = (info.startElevY ?? deckRef) + 0.09;
-  const anchor1 = (info.endElevY ?? deckRef) + 0.09;
 
-  const cableYAtS = (s: number): number => {
-    if (!hasTowers) {
-      const u = (s - 0.5) / 0.5;
-      return deckRef + sag + (towerTopY - deckRef - sag) * u * u;
-    }
-    if (s < sT0) return anchor0 + (towerTopY - anchor0) * (s / sT0);
-    if (s > sT1) return anchor1 + (towerTopY - anchor1) * ((1 - s) / (1 - sT1));
+  const deckRef0 = deckAtFrac(hasTowers ? sT0 : 0.5);
+  const deckRef1 = hasTowers ? deckAtFrac(sT1) : deckRef0;
+  const deckRef = Math.max(deckRef0, deckRef1);
+  const mainSpan = hasTowers ? (sT1 - sT0) * L : L;
+  // Sweeping Hell Gate arch crown: scales naturally with span length, always clearing catenary overhead
+  const archCrownH = Math.min(1.85, Math.max(0.68, 0.23 * mainSpan));
+  const springDrop = hasTowers ? 0.16 : 0.02;
+  const towerH = archCrownH + 0.36;
+  const towerTopY = deckRef + towerH;
+
+  // Lower parabolic steel arch rib & upper Hell Gate reverse-curved spandrel chord (parameterized by uArch in [-1, 1])
+  const archLowerY = (s: number): number => {
     const mid = (sT0 + sT1) * 0.5;
-    const half = (sT1 - sT0) * 0.5;
-    const u = (s - mid) / half;
-    return deckRef + sag + (towerTopY - deckRef - sag) * u * u;
+    const half = Math.max(0.05, (sT1 - sT0) * 0.5);
+    const u = Math.max(-1, Math.min(1, (s - mid) / half));
+    return deckRef - springDrop + (archCrownH + springDrop) * (1 - u * u);
+  };
+  const archUpperY = (s: number): number => {
+    const mid = (sT0 + sT1) * 0.5;
+    const half = Math.max(0.05, (sT1 - sT0) * 0.5);
+    const u = Math.max(-1, Math.min(1, (s - mid) / half));
+    const low = archLowerY(s);
+    // Hell Gate hallmark: deep truss depth near the stone towers (~0.42), sleek crown depth (~0.18), slight upward flare at tower portal
+    const depth = 0.18 + 0.24 * u * u + (hasTowers ? 0.14 * Math.pow(Math.abs(u), 4) : 0);
+    return low + depth;
   };
 
-  const CSEG = 12;
   const ptAlong = (u: number): { x: number; y: number; z: number; nx: number; nz: number } => {
     const clamped = Math.max(0, Math.min(1, u));
     const fMax = deckF.length - 1;
@@ -1152,39 +1198,91 @@ function emitRailSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number, 
       nz,
     };
   };
-  const cableAt = (u: number, side: number, y: number): V3 => {
+  const archPt = (u: number, side: number, y: number): V3 => {
     const base = ptAlong(u);
-    return [base.x + base.nx * side * cableHalfOff, y, base.z + base.nz * side * cableHalfOff];
+    return [base.x + base.nx * side * archHalfOff, y, base.z + base.nz * side * archHalfOff];
   };
-  for (const side of [-1, 1]) {
-    let prev: V3 | null = null;
-    for (let i = 0; i <= CSEG; i++) {
-      const u = i / CSEG;
-      const s = (info.indexInSpan + u) / L;
-      const p = cableAt(u, side, cableYAtS(s));
-      if (prev) emitStrut3D(gMetal, prev, p, 0.024, C.ggCable);
-      prev = p;
-    }
-  }
 
-  const HANGER = 0.2;
-  for (let k = Math.ceil(info.indexInSpan / HANGER - 1e-6); k * HANGER < info.indexInSpan + 1 - 1e-6; k++) {
-    const u = k * HANGER - info.indexInSpan;
-    if (u < 0) continue;
-    const s = (info.indexInSpan + u) / L;
-    if (hasTowers && (Math.abs(s - sT0) < 0.02 || Math.abs(s - sT1) < 0.02)) continue;
-    const bp = ptAlong(u);
-    const dy = bp.y;
-    const cy = cableYAtS(s);
-    if (cy < dy + 0.12) continue;
+  // Emit twin spandrel-braced riveted steel arch ribs + web truss posts/diagonals + hangers on the main span [sT0, sT1]
+  const tileS0 = info.indexInSpan / L;
+  const tileS1 = (info.indexInSpan + 1) / L;
+  const spanOverlap0 = Math.max(tileS0, sT0);
+  const spanOverlap1 = Math.min(tileS1, sT1);
+  if (spanOverlap1 - spanOverlap0 > 1e-4) {
+    const ASEG = 6;
+    const u0 = (spanOverlap0 - tileS0) * L;
+    const u1 = (spanOverlap1 - tileS0) * L;
+    for (let i = 0; i < ASEG; i++) {
+      const f0 = i / ASEG;
+      const f1 = (i + 1) / ASEG;
+      const ua = u0 + (u1 - u0) * f0;
+      const ub = u0 + (u1 - u0) * f1;
+      const sa = (info.indexInSpan + ua) / L;
+      const sb = (info.indexInSpan + ub) / L;
+      const lowA = archLowerY(sa);
+      const lowB = archLowerY(sb);
+      const upA = archUpperY(sa);
+      const upB = archUpperY(sb);
+      const deckA = ptAlong(ua).y;
+      const deckB = ptAlong(ub).y;
+
+      for (const side of [-1, 1]) {
+        const pLowA = archPt(ua, side, lowA);
+        const pLowB = archPt(ub, side, lowB);
+        const pUpA = archPt(ua, side, upA);
+        const pUpB = archPt(ub, side, upB);
+        // Heavy main parabolic arch rib & upper spandrel chord
+        emitStrut3D(gMetal, pLowA, pLowB, 0.030, C.trussSteelDark);
+        emitStrut3D(gMetal, pUpA, pUpB, 0.022, C.trussSteelLight);
+        // Spandrel vertical post & alternating diagonal web strut
+        emitStrut3D(gMetal, pLowA, pUpA, 0.013, C.trussSteel);
+        if ((info.indexInSpan * ASEG + i) % 2 === 0) {
+          emitStrut3D(gMetal, pLowA, pUpB, 0.011, C.trussSteel);
+        } else {
+          emitStrut3D(gMetal, pUpA, pLowB, 0.011, C.trussSteel);
+        }
+        // Vertical steel tension hanger suspending the deck girder where the arch rises above the deck
+        if (i % 2 === 0 && lowA > deckA + 0.10) {
+          emitStrut3D(gMetal, archPt(ua, side, deckA + 0.055), pLowA, 0.010, C.trussSteel);
+        }
+        // Under-deck spandrel strut where the arch rib springs below deck near the granite towers
+        if (i % 2 === 0 && lowA < deckA - 0.06) {
+          emitStrut3D(gMetal, pLowA, archPt(ua, side, deckA - 0.02), 0.012, C.trussSteelDark);
+        }
+      }
+
+      // Overhead arched lateral cross-bracing & wind portals clearing the catenary wire
+      const minClear = Math.max(deckA, deckB) + RAIL_HEAD_Y + RAIL_WIRE_H + 0.14;
+      if (i % 2 === 0 && upA > minClear) {
+        const uL = archPt(ua, -1, upA);
+        const uR = archPt(ua, 1, upA);
+        emitStrut3D(gMetal, uL, uR, 0.016, C.trussSteelLight);
+        if (upB > minClear) {
+          emitStrut3D(gMetal, uL, archPt(ub, 1, upB), 0.010, C.trussSteel);
+          emitStrut3D(gMetal, uR, archPt(ub, -1, upB), 0.010, C.trussSteel);
+        }
+      }
+      if (i % 2 === 0 && lowA > minClear) {
+        emitStrut3D(gMetal, archPt(ua, -1, lowA), archPt(ua, 1, lowA), 0.014, C.trussSteelDark);
+      }
+    }
+  } else {
+    // Approach viaduct spans outside the stone towers: classic riveted deck-girder steel safety railings
     for (const side of [-1, 1]) {
-      const a = cableAt(u, side, dy + 0.06);
-      const b = cableAt(u, side, cy);
-      emitStrut3D(gMetal, a, b, 0.0085, C.ggHanger);
-      gEmis.box(b[0], b[1] + 0.016, b[2], 0.032, 0.032, 0.032, C.cableLight, { e: 1.0 });
+      for (let i = 0; i < deckF.length - 1; i++) {
+        const a = deckF[i];
+        const b = deckF[i + 1];
+        const pA: V3 = [a.x + a.nx * side * archHalfOff, a.y + 0.11, a.z + a.nz * side * archHalfOff];
+        const pB: V3 = [b.x + b.nx * side * archHalfOff, b.y + 0.11, b.z + b.nz * side * archHalfOff];
+        emitStrut3D(gMetal, pA, pB, 0.010, C.trussSteelLight);
+        if (i % 2 === 0) {
+          emitStrut3D(gMetal, [pA[0], a.y + 0.04, pA[2]], pA, 0.008, C.trussSteel);
+        }
+      }
     }
   }
 
+  // Monumental Hell Gate dressed-granite masonry abutment towers flanking the main steel arch
   let hasTowerHere = false;
   for (let k = 0; k < towerTileIdx.length; k++) {
     if (towerTileIdx[k] !== info.indexInSpan) continue;
@@ -1195,34 +1293,37 @@ function emitRailSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number, 
     const tzC = tc.z;
     const deckY = tc.y;
     const tRot = Math.atan2(tc.nx, -tc.nz);
-    const legs: [number, number][] = [-1, 1].map((s) => [txC + tc.nx * s * cableHalfOff, tzC + tc.nz * s * cableHalfOff]);
+    const pylonOff = archHalfOff + 0.09;
+    const pylons: [number, number][] = [-1, 1].map((s) => [txC + tc.nx * s * pylonOff, tzC + tc.nz * s * pylonOff]);
 
-    for (const [lx, lz] of legs) {
+    // Heavy stepped granite caisson piers rising from riverbed to deck
+    for (const [lx, lz] of pylons) {
       const baseY = bridgeFootingBottomY(mesh, tiles, t, lx, lz);
-      gSolid.box(lx, baseY, lz, 0.36, 0.2, 0.36, shade(C.caisson, 0.86), { rotY: tRot });
-      gSolid.box(lx, baseY + 0.2, lz, 0.26, Math.max(0.05, deckY - 0.10 - baseY - 0.2), 0.26, C.caisson, { top: C.concreteLight, rotY: tRot });
+      gSolid.box(lx, baseY, lz, 0.44, 0.24, 0.40, C.graniteDark, { rotY: tRot, noBottom: true });
+      const shaftH = Math.max(0.06, deckY - 0.08 - (baseY + 0.24));
+      gSolid.box(lx, baseY + 0.24, lz, 0.34, shaftH, 0.32, C.graniteTower, { top: C.graniteCap, rotY: tRot, noBottom: true });
     }
-    gSolid.box(txC, deckY - 0.2, tzC, 0.30, 0.11, deckW + 0.30, C.concrete, { top: C.concreteCap, rotY: tRot });
+    // Granite cross-pier beam supporting the rail deck between the twin pylons
+    gSolid.box(txC, deckY - 0.24, tzC, 0.36, 0.15, deckW + 0.38, C.graniteTower, { top: C.graniteCap, rotY: tRot });
 
-    const legH = towerTopY - deckY;
-    for (const [lx, lz] of legs) {
-      gMetal.box(lx, deckY - 0.1, lz, 0.14, legH * 0.34 + 0.1, 0.14, C.ggTower, { rotY: tRot });
-      gMetal.box(lx, deckY + legH * 0.34, lz, 0.12, legH * 0.34, 0.12, C.ggTower, { rotY: tRot });
-      gMetal.box(lx, deckY + legH * 0.68, lz, 0.095, legH * 0.32, 0.095, C.ggTower, { rotY: tRot });
-      gMetal.box(lx, towerTopY, lz, 0.12, 0.03, 0.12, shade(C.ggTower, 0.85), { rotY: tRot });
-      gEmis.box(lx, towerTopY + 0.03, lz, 0.04, 0.04, 0.04, C.beaconRed, { e: 1.0 });
+    // Twin monumental granite masonry tower pylons rising above the arch springings
+    const upperH = Math.max(0.75, towerTopY - deckY);
+    for (const [lx, lz] of pylons) {
+      gSolid.box(lx, deckY - 0.08, lz, 0.30, upperH * 0.48 + 0.08, 0.26, C.graniteTower, { top: C.graniteCap, rotY: tRot });
+      gSolid.box(lx, deckY + upperH * 0.48, lz, 0.26, upperH * 0.34, 0.22, C.graniteTower, { top: C.graniteCap, rotY: tRot });
+      gSolid.box(lx, deckY + upperH * 0.82, lz, 0.22, upperH * 0.18, 0.19, shade(C.graniteTower, 1.05), { top: C.graniteCap, rotY: tRot });
+      // Stepped Beaux-Arts granite cornice cap & architectural lantern
+      gSolid.box(lx, towerTopY, lz, 0.26, 0.055, 0.23, C.graniteCap, { rotY: tRot });
+      gSolid.box(lx, towerTopY + 0.055, lz, 0.18, 0.05, 0.16, C.graniteDark, { rotY: tRot });
+      gEmis.box(lx, towerTopY + 0.105, lz, 0.042, 0.042, 0.042, C.warmLamp, { e: 0.9 });
     }
-    const ys = [deckY + 0.12, deckY + legH * 0.36, deckY + legH * 0.68, towerTopY - 0.07];
-    const L0 = legs[0];
-    const L1 = legs[1];
-    for (const sy of ys) {
-      gMetal.box(txC, sy - 0.035, tzC, 0.085, 0.07, cableHalfOff * 2, C.ggTower, { rotY: tRot });
-    }
-    for (let i = 0; i < 2; i++) {
-      const y0 = ys[i] + 0.035;
-      const y1 = ys[i + 1] - 0.035;
-      emitStrut3D(gMetal, [L0[0], y0, L0[1]], [L1[0], y1, L1[1]], 0.012, C.ggTower);
-      emitStrut3D(gMetal, [L1[0], y0, L1[1]], [L0[0], y1, L0[1]], 0.010, C.ggTower);
+
+    // Dressed-granite overhead portal lintel & parapet cornice clearing the rail catenary (deckY + 0.42)
+    const portalClearY = deckY + 0.42;
+    if (towerTopY > portalClearY + 0.14) {
+      gSolid.box(txC, portalClearY, tzC, 0.26, 0.11, pylonOff * 2 - 0.14, C.graniteTower, { top: C.graniteCap, rotY: tRot });
+      // Subtle keystone & cornice band on the masonry portal
+      gSolid.box(txC, portalClearY + 0.11, tzC, 0.28, 0.03, pylonOff * 2 - 0.10, C.graniteCap, { rotY: tRot });
     }
   }
 
@@ -1237,17 +1338,16 @@ function emitRailSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number, 
     emitRailBridgeTrackAndCatenary(ctx, laneTx, laneTy, laneTile, laneInfo, lanePts, !hasTowerHere, 0.34);
   }
 
+  // Stone approach viaduct piers outside the main arch towers (or shore abutments on short bowstring arches)
   if (!hasTowerHere && !t.underCanal) {
-    if (info.indexInSpan === info.spanLen - 1 && !info.isEndElevated) {
-      const p = deckPts[Math.floor(deckPts.length / 2)];
-      const bot = bridgeFootingBottomY(mesh, tiles, t, p[0], p[2]);
-      emitBridgePier(gSolid, p[0], p[2], p[1] - 0.09, 0.24, deckW * 0.75, bot, rotY);
+    const p = deckPts[Math.floor(deckPts.length / 2)];
+    const bot = bridgeFootingBottomY(mesh, tiles, t, p[0], p[2]);
+    if (!hasTowers && (info.indexInSpan === 0 || info.indexInSpan === L - 1) && !info.isEndElevated) {
+      emitBridgePier(gSolid, p[0], p[2], p[1] - 0.095, 0.28, deckW * 0.85, bot, rotY);
     } else if (hasTowers) {
       const s = (info.indexInSpan + 0.5) / L;
-      if (s < sT0 - 0.04 || s > sT1 + 0.04) {
-        const p = deckPts[Math.floor(deckPts.length / 2)];
-        const bot = bridgeFootingBottomY(mesh, tiles, t, p[0], p[2]);
-        if (p[1] - bot > 0.55) emitBridgePier(gSolid, p[0], p[2], p[1] - 0.09, 0.20, deckW * 0.7, bot, rotY);
+      if ((s < sT0 - 0.04 || s > sT1 + 0.04) && p[1] - bot > 0.32) {
+        emitBridgePier(gSolid, p[0], p[2], p[1] - 0.095, 0.24, deckW * 0.78, bot, rotY);
       }
     }
   }
@@ -1263,7 +1363,7 @@ function emitRailBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
   }
 
   if (kind === 'suspension') {
-    emitRailSuspensionTile(ctx, tx, ty, t, info);
+    emitRailHellGateArchTile(ctx, tx, ty, t, info);
     return;
   }
 

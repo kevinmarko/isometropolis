@@ -118,6 +118,57 @@ export function sampleWorldHeight(
     return res;
   }
 
+  // Underground subway tunnels (without surface/elevated rail on top): hide 3D subway cars while underground
+  if (
+    layerHint === 'rail' &&
+    t.subwayTunnel &&
+    t.structure !== 'rail_track' &&
+    t.structure !== 'transit_portal' &&
+    t.structure !== 'train_station' &&
+    t.structure !== 'grand_central' &&
+    t.elevatedDeck?.kind !== 'el_rail' &&
+    !t.hasRailCrossing
+  ) {
+    res.y = tileBaseY(t);
+    res.hidden = true;
+    return res;
+  }
+
+  // NYC-style Subway-to-Rail / Viaduct Portal Ramp: pitch smoothly down into the portal mouth and hide inside the bore
+  if (layerHint === 'rail' && t.structure === 'transit_portal') {
+    const rot = t.buildingRot ?? 0;
+    const vLocal =
+      rot === 0
+        ? z - (ty + 0.5)
+        : rot === 1
+          ? x - (tx + 0.5)
+          : rot === 2
+            ? ty + 0.5 - z
+            : tx + 0.5 - x;
+    const fp = resolveBuildingFootprint(tiles, t);
+    const mode = fp ? resolveStationElevationMode(tiles, fp.ox, fp.oy, fp.w, fp.h) : 'ground';
+    const baseY = tileBaseY(t);
+    if (mode === 'elevated') {
+      if (vLocal < 0.0) {
+        res.y = baseY + 0.21;
+        res.hidden = true;
+        return res;
+      }
+      const frac = clamp((vLocal - 0.03) / (0.38 - 0.03), 0, 1);
+      res.y = baseY + 0.21 + (HIGHWAY_DECK_H - 0.21) * frac;
+      return res;
+    }
+    if (vLocal < 0.04) {
+      res.y = baseY + 0.01;
+      res.hidden = true;
+      return res;
+    }
+    const surfY = getRoadDeckHeightAt(mesh, tiles, x, z, 'surface');
+    const frac = clamp((vLocal - 0.04) / (0.44 - 0.04), 0, 1);
+    res.y = baseY + 0.01 + (surfY - (baseY + 0.01)) * frac;
+    return res;
+  }
+
   // Elevated highway or el-rail deck (only when traversing elevated network on an elevated/interchange tile)
   if (
     layerHint === 'elevated' &&

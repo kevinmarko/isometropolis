@@ -209,6 +209,10 @@ const ARCH_THEME_EXHAUSTIVE: Record<DistrictArchTheme, true> = {
   brick_art_deco: true,
   glass_metropolis: true,
   living_pantheon: true,
+  nyc_brownstone: true,
+  parisian_haussmann: true,
+  tokyo_modern: true,
+  nordic_timber: true,
 };
 const ALL_ARCH_THEMES = Object.keys(ARCH_THEME_EXHAUSTIVE) as DistrictArchTheme[];
 
@@ -956,9 +960,9 @@ describe('Tier 1 — RoadStyle × 10, BridgeKind × 6, Elevated Decks & Tunnel P
   });
 });
 
-describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, renderWorld Modes, FollowCam & Minimap × 14', () => {
+describe('Tier 1 — DistrictArchTheme × 9, buildProgress, DynamicLayer3D, renderWorld Modes, FollowCam & Minimap × 14', () => {
   it.each(ALL_ARCH_THEMES)('DistrictArchTheme "%s" emits finite multi-batch building geometry', (theme) => {
-    expect(ALL_ARCH_THEMES).toHaveLength(5);
+    expect(ALL_ARCH_THEMES).toHaveLength(9);
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
     const dist = world.createDistrict(1, `Theme-${theme}`);

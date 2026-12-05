@@ -13,6 +13,8 @@ import {
   buildEmuCar,
   buildFreightLoco,
   buildHopperCar,
+  buildSubwayCab,
+  buildSubwayCar,
   buildTankCar,
   buildTrainCab,
   buildTrainCoach,
@@ -1197,5 +1199,7 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     tank_car: transitGeometry(() => new VehicleGeoBuilder(), buildTankCar),
     hopper_car: transitGeometry(() => new VehicleGeoBuilder(), buildHopperCar),
     bus_trailer: transitGeometry(() => new VehicleGeoBuilder(), buildBusTrailer),
+    subway_cab: transitGeometry(() => new VehicleGeoBuilder(), buildSubwayCab),
+    subway_car: transitGeometry(() => new VehicleGeoBuilder(), buildSubwayCar),
   };
 }

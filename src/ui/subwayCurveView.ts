@@ -15,7 +15,7 @@ export function subwayCurveViewAction(
   autoApplied: boolean
 ): SubwayCurveViewAction {
   const wantsUnderground = tool === 'civ_subway';
-  const keepsUnderground = tool === 'civ_subway' || tool === 'civ_metro' || tool === 'smite_clear';
+  const keepsUnderground = tool === 'civ_subway' || tool === 'civ_metro' || tool === 'civ_transit_portal' || tool === 'smite_clear';
   if (wantsUnderground && view === 'surface') return 'enter';
   if (!keepsUnderground && autoApplied && view === 'underground') return 'leave';
   return null;

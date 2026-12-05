@@ -417,7 +417,11 @@ export type DistrictArchTheme =
   | 'classical_mediterranean'
   | 'brick_art_deco'
   | 'glass_metropolis'
-  | 'living_pantheon';
+  | 'living_pantheon'
+  | 'nyc_brownstone'
+  | 'parisian_haussmann'
+  | 'tokyo_modern'
+  | 'nordic_timber';
 
 export type CongestionPricingTier = 'off' | 'standard' | 'peak_surge';
 export type TransitScheduleMode = 'all_day' | 'rush_express' | 'night_owl';
