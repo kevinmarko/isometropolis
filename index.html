@@ -468,6 +468,15 @@
                 <button type="button" id="btn-flyout-transit-rotate" class="flyout-action-btn" title="Rotate station or building 90° clockwise (R) — Auto-aligns to tracks/roads by default">
                   <span class="t-ico" aria-hidden="true">↻</span><span class="t-lbl">Rotate (R)</span>
                 </button>
+                <button type="button" id="btn-flyout-new-line" class="flyout-action-btn" title="Build a custom multi-stop or Circle Loop Metro / Rail / Tram / Bus line by clicking stations on the map">
+                  <span class="t-ico" aria-hidden="true">🗺️</span><span class="t-lbl">New Line</span>
+                </button>
+                <button type="button" id="btn-flyout-manage-lines" class="flyout-action-btn" title="Open City Hall Transit Lines manager to edit routes, colors, fleets, loops &amp; transfers">
+                  <span class="t-ico" aria-hidden="true">📋</span><span class="t-lbl">All Lines</span>
+                </button>
+                <button type="button" id="btn-flyout-erase-subway" class="flyout-action-btn" title="Open Subway-Only X-Ray mode to erase subway tunnels without harming surface buildings or roads">
+                  <span class="t-ico" aria-hidden="true">🗑️</span><span class="t-lbl">Erase Tunnels</span>
+                </button>
               </div>
               <details class="smart-subpalette">
                 <summary>⚓ Depots, Canals &amp; Specialist Transit (9)</summary>
@@ -760,6 +769,28 @@
               title="Toggle Curved Road / Rail Mode — drag or click Start → Bend → End (Tab/R flips bend)"
             >〰️ Curve</button>
           </div>
+          <div id="line-builder-bar" class="line-builder-bar" role="region" aria-label="Metro and Rail Line Builder" hidden>
+            <div class="lb-row">
+              <strong id="lb-title">🗺️ Build Transit Line</strong>
+              <div id="lb-mode-group" class="lb-modes" role="group" aria-label="Transit mode">
+                <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="metro" aria-pressed="true">🚇 Metro</button>
+                <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="rail" aria-pressed="false">🚆 Rail</button>
+                <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="el_rail" aria-pressed="false">🚝 El-Rail</button>
+                <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="tram" aria-pressed="false">🚋 Tram</button>
+                <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="bus" aria-pressed="false">🚌 Bus</button>
+              </div>
+              <input id="lb-name-input" type="text" class="lb-name-input" maxlength="32" placeholder="Line name (e.g. M1 Red Line)" aria-label="Transit line name" />
+              <div id="lb-color-swatches" class="lb-swatches" role="group" aria-label="Line color"></div>
+              <button type="button" id="lb-loop-btn" class="mini-btn" aria-pressed="false" title="Close the route back to Stop 1 as a continuous Circle / Loop line">⇄ End-to-End</button>
+              <button type="button" id="lb-undo-btn" class="mini-btn" title="Remove last added stop">↩ Undo</button>
+              <button type="button" id="lb-save-btn" class="mini-btn lb-save-btn" disabled title="Save this line and start running trains/vehicles along all stops">✓ Save Line</button>
+              <button type="button" id="lb-cancel-btn" class="mini-btn" title="Cancel Line Builder (Esc)">✕</button>
+            </div>
+            <div class="lb-row lb-row-stops">
+              <div id="lb-stops-list" class="lb-stops-list"></div>
+              <span id="lb-status" class="lb-status">Click stations on the map in order (1 → 2 → 3...). Click Stop 1 again with 3+ stops to close a Circle Loop.</span>
+            </div>
+          </div>
           <div id="scenario-objectives-pill" class="scenario-objectives-pill" hidden></div>
           <div id="photo-mode-bar" class="photo-mode-bar" hidden>
             <strong>📷 Postcard Photo Mode</strong>
@@ -967,12 +998,23 @@
 
     <!-- Non-Modal Underground X-Ray Cutaway HUD Bar (opened via showPopover()) -->
     <dialog id="underground-bar" popover="manual" class="underground-bar" aria-label="Underground X-Ray Cutaway Controls">
-      <strong>🕳️ Underground X-Ray Cutaway</strong>
-      <label class="switch-pill"><input type="checkbox" id="ug-filter-pipes" checked /> Water Pipes</label>
-      <label class="switch-pill"><input type="checkbox" id="ug-filter-subway" checked /> Subway Tunnels</label>
-      <label class="switch-pill"><input type="checkbox" id="ug-filter-tunnels" checked /> Road/Rail Bores</label>
-      <label class="switch-pill"><input type="checkbox" id="ug-filter-power" checked /> Power Conduits</label>
-      <button type="button" id="btn-ug-close" class="mini-btn">Return to Surface (\)</button>
+      <div class="ug-row">
+        <strong>🕳️ Underground X-Ray</strong>
+        <span id="ug-safe-pill" class="ug-safe-pill" title="Bulldoze in X-Ray mode ONLY removes checked underground layers — surface buildings &amp; roads are protected">🛡️ Surface Safe</span>
+        <button type="button" id="btn-ug-subway-only" class="mini-btn ug-tool-btn" aria-pressed="false" title="Isolate ONLY Subway Tunnels and dim surface buildings">🚇 Subway Only</button>
+        <label class="switch-pill"><input type="checkbox" id="ug-filter-subway" checked /> Subway</label>
+        <label class="switch-pill"><input type="checkbox" id="ug-filter-pipes" checked /> Water</label>
+        <label class="switch-pill"><input type="checkbox" id="ug-filter-tunnels" checked /> Bores</label>
+        <label class="switch-pill"><input type="checkbox" id="ug-filter-power" checked /> Power</label>
+        <button type="button" id="btn-ug-close" class="mini-btn">Surface (\)</button>
+      </div>
+      <div class="ug-row ug-tools-row">
+        <button type="button" id="btn-ug-bore-subway" class="mini-btn ug-tool-btn" aria-pressed="false" title="Drag directly on the subway plane to bore tunnels beneath buildings &amp; rivers">🚇 Bore Tunnel</button>
+        <button type="button" id="btn-ug-curve-subway" class="mini-btn ug-tool-btn" aria-pressed="false" title="Toggle smooth curved subway tunnel mode (Tab/R flips bend)">➰ Curve</button>
+        <button type="button" id="btn-ug-metro-station" class="mini-btn ug-tool-btn" aria-pressed="false" title="Place a Subway Station (with vertical shaft preview to align with tunnels below)">📍 Station</button>
+        <button type="button" id="btn-ug-new-line" class="mini-btn ug-tool-btn" title="Create a custom color-coded or Circle Loop Metro Line">🗺️ New Line</button>
+        <button type="button" id="btn-ug-erase" class="mini-btn ug-tool-btn ug-erase-btn" aria-pressed="false" title="Erase ONLY checked underground layers (Subway Tunnels, Water Pipes, or Bores) without touching surface buildings">🗑️ Erase Tunnels</button>
+      </div>
     </dialog>
 
     <!-- Non-Modal Follow-Cam Commute Telemetry Bar (opened via showPopover()) -->

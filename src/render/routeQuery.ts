@@ -16,6 +16,7 @@ import {
   StructureType,
   TILE_H,
   Tile,
+  TransitMode,
   WorldContext,
 } from '../types.ts';
 import { topFlowsByTrips } from '../sim/trafficThresholds.ts';
@@ -886,13 +887,80 @@ function isStopCandidateTile(t: Tile | undefined): boolean {
   return Boolean(t && (t.hasBusStop || t.manualStopKind || STATION_STRUCTS.has(t.structure) || isViaductStation(t)));
 }
 
-type LineGeom = { path?: Coord[]; from: Coord; to: Coord; stops?: Coord[] };
+type LineGeom = { path?: Coord[]; from: Coord; to: Coord; stops?: Coord[]; mode?: TransitMode; loop?: boolean };
 
-/** Bus stops / stations within 2 tiles of the line path that are not already an anchor of the line. */
+function isModeStationTile(t: Tile | undefined, mode?: TransitMode): boolean {
+  if (!t) return false;
+  if (!mode) return isStopCandidateTile(t);
+  if (mode === 'metro') {
+    return Boolean(t.hasSubwayStation || t.structure === 'metro_station' || t.structure === 'grand_central' || t.structure === 'transit_portal');
+  }
+  if (mode === 'rail' || mode === 'el_rail') {
+    return t.structure === 'train_station' || t.structure === 'grand_central' || t.structure === 'transit_portal';
+  }
+  if (mode === 'freight_rail') {
+    return t.structure === 'freight_depot' || t.structure === 'cargo_seaport' || t.structure === 'train_station';
+  }
+  if (mode === 'ferry') {
+    return t.structure === 'ferry_terminal' || t.structure === 'dock';
+  }
+  if (mode === 'tram') {
+    return t.manualStopKind === 'tram' || t.structure === 'transit_depot' || t.structure === 'train_station' || t.structure === 'grand_central';
+  }
+  return Boolean(t.hasBusStop || t.manualStopKind === 'bus' || STATION_STRUCTS.has(t.structure));
+}
+
+function stationStopLabel(t: Tile | undefined, c: Coord): string {
+  const coord = `(${c.x},${c.y})`;
+  if (!t) return coord;
+  if (t.structure === 'grand_central') return `Grand Central ${coord}`;
+  if (t.structure === 'metro_station' || t.hasSubwayStation) return `Subway Stn ${coord}`;
+  if (t.structure === 'train_station') return `Train Stn ${coord}`;
+  if (t.structure === 'transit_portal') return `Rail Portal ${coord}`;
+  if (t.structure === 'freight_depot') return `Freight Depot ${coord}`;
+  if (t.structure === 'ferry_terminal') return `Ferry Pier ${coord}`;
+  if (t.structure === 'transit_depot') return `Transit Depot ${coord}`;
+  if (t.manualStopKind === 'tram') return `Tram Stop ${coord}`;
+  if (t.manualStopKind === 'bus' || t.hasBusStop) return `Bus Stop ${coord}`;
+  return coord;
+}
+
+/**
+ * Candidate stops that can be added to a line.
+ * For Metro, Rail, El-Rail, Freight & Ferry: scans all matching stations across the map (sorted by distance to the line)
+ * so players can extend a line to any station on the network. For Bus/Tram (or untyped lines): scans within 2 tiles of the path.
+ */
 export function candidateStopsForLine(line: LineGeom, tiles: Tile[][]): Coord[] {
   const taken = new Set<string>([line.from, line.to, ...(line.stops ?? [])].map((c) => `${c.x},${c.y}`));
   const out: Coord[] = [];
   const seen = new Set<string>();
+  if (
+    line.mode === 'metro' ||
+    line.mode === 'rail' ||
+    line.mode === 'el_rail' ||
+    line.mode === 'freight_rail' ||
+    line.mode === 'ferry'
+  ) {
+    const anchors = [line.from, ...(line.stops ?? []), line.to];
+    const scored: Array<{ c: Coord; d: number }> = [];
+    for (let y = 0; y < tiles.length; y++) {
+      const row = tiles[y];
+      for (let x = 0; x < row.length; x++) {
+        const t = row[x];
+        if (!t || (t.multiTileOrigin && (t.multiTileOrigin.x !== x || t.multiTileOrigin.y !== y))) continue;
+        const k = `${x},${y}`;
+        if (taken.has(k) || !isModeStationTile(t, line.mode)) continue;
+        let bestD = Infinity;
+        for (const a of anchors) {
+          const d = Math.hypot(x - a.x, y - a.y);
+          if (d < bestD) bestD = d;
+        }
+        scored.push({ c: { x, y }, d: bestD });
+      }
+    }
+    scored.sort((a, b) => a.d - b.d || a.c.y - b.c.y || a.c.x - b.c.x);
+    return scored.slice(0, 24).map((s) => s.c);
+  }
   for (const p of line.path ?? []) {
     for (let dy = -2; dy <= 2; dy++) {
       for (let dx = -2; dx <= 2; dx++) {
@@ -902,7 +970,7 @@ export function candidateStopsForLine(line: LineGeom, tiles: Tile[][]): Coord[] 
         if (seen.has(k)) continue;
         seen.add(k);
         if (taken.has(k)) continue;
-        if (isStopCandidateTile(tiles[y]?.[x])) out.push({ x, y });
+        if (isModeStationTile(tiles[y]?.[x], line.mode)) out.push({ x, y });
       }
     }
   }
@@ -965,7 +1033,7 @@ export function renderStopEditorHtml(
 ): string {
   const stops = line.stops ?? [];
   const id = escHtml(line.id);
-  const fmt = (c: Coord) => `(${c.x},${c.y})`;
+  const fmt = (c: Coord) => stationStopLabel(tiles[c.y]?.[c.x], c);
   const bd = (c: Coord) => {
     const v = line.stopBoardings?.find((b) => b.x === c.x && b.y === c.y)?.boardings;
     return v === undefined ? '' : ` · <span data-stop-boardings>${v} boardings/day</span>`;
@@ -973,7 +1041,7 @@ export function renderStopEditorHtml(
   const stopRows = stops
     .map(
       (s, i) => `<li data-stop-index="${i}">
-        <span>Stop ${i + 1} ${fmt(s)}${bd(s)}</span>
+        <span>Stop ${i + 2} · ${escHtml(fmt(s))}${bd(s)}</span>
         <button type="button" class="mini-btn" data-transit-op="stop-up" data-line-id="${id}" data-stop-index="${i}" aria-label="Move stop ${i + 1} earlier"${i === 0 ? ' disabled' : ''}>↑</button>
         <button type="button" class="mini-btn" data-transit-op="stop-down" data-line-id="${id}" data-stop-index="${i}" aria-label="Move stop ${i + 1} later"${i === stops.length - 1 ? ' disabled' : ''}>↓</button>
         <button type="button" class="mini-btn" data-transit-op="stop-remove" data-line-id="${id}" data-stop-index="${i}" aria-label="Remove stop ${i + 1} at ${s.x},${s.y}">✕</button>
@@ -981,21 +1049,23 @@ export function renderStopEditorHtml(
     )
     .join('');
   const candidates = candidateStopsForLine(line, tiles);
-  const options = candidates.map((c) => `<option value="${c.x},${c.y}">${fmt(c)}</option>`).join('');
+  const options = candidates.map((c) => `<option value="${c.x},${c.y}">${escHtml(fmt(c))}</option>`).join('');
   const dis = candidates.length === 0 ? ' disabled' : '';
   const riders =
     line.tripRiders !== undefined ? `<span class="insp-k" data-trip-riders>${line.tripRiders} trip riders/day</span>` : '';
+  const loopNote = line.loop ? `<li><span>🔄 Returns to Stop 1 · ${escHtml(fmt(line.from))}</span></li>` : '';
   return `<details class="stop-editor" data-line-id="${id}">
-    <summary>Stops (${stops.length + 2})</summary>
+    <summary>Stops (${stops.length + 2}${line.loop ? ' · 🔄 Loop' : ''})</summary>
     ${riders}
     <ul aria-label="Line stops">
-      <li><span>Start ${fmt(line.from)}${bd(line.from)}</span></li>
+      <li><span>Stop 1 · ${escHtml(fmt(line.from))}${bd(line.from)}</span></li>
       ${stopRows}
-      <li><span>End ${fmt(line.to)}${bd(line.to)}</span></li>
+      <li><span>Stop ${stops.length + 2} · ${escHtml(fmt(line.to))}${bd(line.to)}</span></li>
+      ${loopNote}
     </ul>
     <div class="stop-add">
       <select data-stop-pick data-line-id="${id}" aria-label="Stop to add"${dis}>
-        ${options || '<option value="">No stops within 2 tiles</option>'}
+        ${options || '<option value="">No additional stations available</option>'}
       </select>
       <button type="button" class="mini-btn" data-transit-op="stop-add" data-line-id="${id}" aria-label="Add selected stop to line"${dis}>+ Add stop</button>
     </div>

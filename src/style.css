@@ -3024,23 +3024,65 @@ dialog[popover='manual'].underground-bar {
   right: 252px;
   margin-inline: auto;
   margin-block: 0;
-  width: min(620px, calc(100vw - 360px));
+  width: min(740px, calc(100vw - 340px));
   max-height: none;
   padding: 8px 12px;
   border-radius: 10px;
-  border: 1px solid var(--accent-soft);
-  background: rgba(21, 23, 26, 0.94);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(12, 18, 30, 0.95);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
   z-index: 40;
   contain: layout style paint;
 }
 
 dialog[popover='manual'].underground-bar:is(:popover-open, .\:popover-open) {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ug-row {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   justify-content: space-between;
+}
+
+.ug-tools-row {
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  justify-content: flex-start;
+}
+
+.ug-safe-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+  white-space: nowrap;
+}
+
+.ug-tool-btn[aria-pressed='true'] {
+  background: rgba(14, 165, 233, 0.28);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.ug-erase-btn {
+  margin-left: auto;
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.ug-erase-btn[aria-pressed='true'] {
+  background: rgba(220, 38, 38, 0.36);
+  border-color: #f87171;
+  color: #fff1f2;
+  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.35);
 }
 
 dialog[popover='manual'].follow-cam-card {
@@ -3339,6 +3381,129 @@ body.photo-mode .invasion-alert-bar {
   .util-table-landfill td:nth-child(3)::before {
     content: 'Status: ';
   }
+}
+
+/* Interactive Metro & Rail Line Builder Bar */
+.line-builder-bar {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: min(960px, calc(100% - 24px));
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(11, 18, 30, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  color: #e2e8f0;
+  font-size: 12px;
+}
+.line-builder-bar[hidden] {
+  display: none;
+}
+.lb-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lb-modes {
+  display: flex;
+  gap: 3px;
+}
+.lb-mode-btn[aria-pressed="true"] {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+.lb-name-input {
+  width: 155px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  font-size: 12px;
+}
+.lb-swatches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.lb-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  padding: 0;
+}
+.lb-swatch[aria-pressed="true"] {
+  border-color: #f8fafc;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.75);
+  transform: scale(1.12);
+}
+.lb-save-btn:not(:disabled) {
+  background: rgba(22, 163, 74, 0.38);
+  border-color: #4ade80;
+  color: #f0fdf4;
+  font-weight: 600;
+}
+.lb-stops-list {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.lb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font-size: 11px;
+  color: #f1f5f9;
+}
+.lb-chip-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 10px;
+  color: #fff;
+}
+.lb-chip-rm {
+  background: none;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 1;
+}
+.lb-chip-rm:hover {
+  color: #fca5a5;
+}
+.lb-status {
+  color: #94a3b8;
+  font-size: 11px;
+}
+.lb-status.lb-err {
+  color: #fca5a5;
+}
+.lb-status.lb-ok {
+  color: #86efac;
 }
 
 

@@ -411,6 +411,8 @@ import {
   UtilityShortage,
   VictoryProgress,
   VictoryRecord,
+  ToolApplyOptions,
+  UndergroundClearMask,
   WarfarePacingMode,
   CrisisSettings,
   WarRelicId,
@@ -2373,8 +2375,28 @@ export class WorldState implements WorldContext {
   /**
    * The single "can the Demolish tool clear this tile" rule, shared by the preview count and the apply loop.
    * Keeps the last Town Hall, and leaves structures that belong to another civ alone.
+   * When `undergroundOnly` is set (Underground X-Ray mode), ONLY matching underground layers are clearable and
+   * surface buildings, roads, zones, elevated decks, and trees are strictly protected.
    */
-  private makeSmiteClearPredicate(chosenId: number): (t: Tile | undefined) => boolean {
+  private makeSmiteClearPredicate(
+    chosenId: number,
+    undergroundOnly?: UndergroundClearMask
+  ): (t: Tile | undefined) => boolean {
+    if (undergroundOnly) {
+      return (t) => {
+        if (!t) return false;
+        if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
+        if (
+          undergroundOnly.subway &&
+          (t.subwayTunnel || t.hasSubwayStation || t.structure === 'metro_station')
+        ) {
+          return true;
+        }
+        if (undergroundOnly.tunnels && (t.tunnelTube || t.isTunnel)) return true;
+        if (undergroundOnly.water && t.waterPipe) return true;
+        return false;
+      };
+    }
     return (t) => {
       if (!t) return false;
       if (t.structure !== 'none') {
@@ -2917,14 +2939,22 @@ export class WorldState implements WorldContext {
     return true;
   }
 
-  /** Shortest connected path through the anchors (from, ...stops, to) over the mode's own network. */
-  private routeTransitPath(mode: TransitMode, anchors: Coord[]): Coord[] {
+  /** Shortest connected path through the anchors (from, ...stops, to[, from if loop]) over the mode's own network. */
+  private routeTransitPathDetailed(
+    mode: TransitMode,
+    anchors: readonly Coord[],
+    loop = false
+  ): { path: Coord[]; legPaths: Coord[][]; failedLeg: number } {
     const fullPath: Coord[] = [];
+    const legPaths: Coord[][] = [];
+    let failedLeg = -1;
+    if (anchors.length < 2) return { path: fullPath, legPaths, failedLeg };
+    const seq: Coord[] = loop ? [...anchors, anchors[0]] : [...anchors];
     // The level the train arrives on at an intermediate stop; the next leg leaves on the same one.
     let railLevel: RailLevel | undefined;
-    for (let i = 0; i < anchors.length - 1; i++) {
-      const a = anchors[i];
-      const b = anchors[i + 1];
+    for (let i = 0; i < seq.length - 1; i++) {
+      const a = seq[i];
+      const b = seq[i + 1];
       const passable = (px: number, py: number): boolean => {
         if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
         const pt = this.tiles[py]?.[px];
@@ -2953,7 +2983,14 @@ export class WorldState implements WorldContext {
           );
         }
         if (mode === 'metro') {
-          return Boolean(pt.subwayTunnel || pt.hasSubwayStation || pt.structure === 'metro_station' || pt.structure === 'transit_portal');
+          return Boolean(
+            pt.subwayTunnel ||
+              pt.hasSubwayStation ||
+              pt.structure === 'metro_station' ||
+              pt.structure === 'transit_portal' ||
+              pt.structure === 'grand_central' ||
+              pt.tunnelTube?.kind === 'rail'
+          );
         }
         return Boolean(
           pt.structure === 'road' ||
@@ -2971,19 +3008,86 @@ export class WorldState implements WorldContext {
       };
       let seg: Coord[] | null;
       if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
-        const route = findRailRoute(this.tiles, a, b, { maxSteps: 200, passable, startLevel: railLevel });
+        const route = findRailRoute(this.tiles, a, b, { maxSteps: 420, passable, startLevel: railLevel });
         seg = route?.path ?? null;
         railLevel = route?.levels[route.levels.length - 1];
+      } else if (mode === 'metro') {
+        seg = findShortestGridPath(a, b, passable, 420, this.tiles, { mode: 'subway' });
       } else {
-        seg = findShortestGridPath(a, b, passable, 200);
+        seg = findShortestGridPath(a, b, passable, 420, this.tiles);
       }
       if (seg && seg.length >= 2) {
+        legPaths.push(seg);
         for (let k = fullPath.length > 0 ? 1 : 0; k < seg.length; k++) {
           fullPath.push(seg[k]);
         }
+      } else {
+        legPaths.push([]);
+        if (failedLeg === -1) failedLeg = i;
       }
     }
-    return fullPath;
+    return { path: fullPath, legPaths, failedLeg };
+  }
+
+  private routeTransitPath(mode: TransitMode, anchors: Coord[], loop = false): Coord[] {
+    return this.routeTransitPathDetailed(mode, anchors, loop).path;
+  }
+
+  /**
+   * Live route preview & connectivity validator for the interactive Metro & Rail Line Builder.
+   */
+  public previewTransitLineRoute(
+    mode: TransitMode,
+    orderedStops: readonly Coord[],
+    loop = false
+  ): {
+    valid: boolean;
+    path: Coord[];
+    legPaths: Coord[][];
+    failedLeg: number;
+    totalTiles: number;
+    reason?: string;
+  } {
+    if (orderedStops.length < 2) {
+      return {
+        valid: false,
+        path: [],
+        legPaths: [],
+        failedLeg: -1,
+        totalTiles: 0,
+        reason: 'Click at least 2 stations on the map to build a line.',
+      };
+    }
+    const effectiveLoop = loop && orderedStops.length >= 2;
+    const { path, legPaths, failedLeg } = this.routeTransitPathDetailed(mode, orderedStops, effectiveLoop);
+    if (failedLeg >= 0) {
+      const isClosingLeg = effectiveLoop && failedLeg === orderedStops.length - 1;
+      const fromLbl = `Stop ${failedLeg + 1}`;
+      const toLbl = isClosingLeg ? 'Stop 1 (Loop)' : `Stop ${failedLeg + 2}`;
+      const infra =
+        mode === 'metro'
+          ? 'subway tunnel'
+          : mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail'
+            ? 'rail track / viaduct'
+            : mode === 'ferry'
+              ? 'navigable waterway'
+              : 'road';
+      return {
+        valid: false,
+        path,
+        legPaths,
+        failedLeg,
+        totalTiles: path.length,
+        reason: `No connected ${infra} between ${fromLbl} and ${toLbl}.`,
+      };
+    }
+    return {
+      valid: path.length >= 2,
+      path,
+      legPaths,
+      failedLeg: -1,
+      totalTiles: path.length,
+    };
   }
 
   public createTransitLine(opts: {
@@ -2992,6 +3096,7 @@ export class WorldState implements WorldContext {
     from: Coord;
     to: Coord;
     stops?: Coord[];
+    loop?: boolean;
     name?: string;
     color?: string;
     fleetSize?: number;
@@ -3003,19 +3108,38 @@ export class WorldState implements WorldContext {
     const toTile = this.tiles[opts.to.y]?.[opts.to.x];
     if (!fromTile || !toTile) return null;
 
-    const palette: Record<TransitMode, string> = {
-      bus: '#fb7185',
-      tram: '#34d399',
-      metro: '#22d3ee',
-      el_rail: '#a78bfa',
-      rail: '#f59e0b',
-      freight_rail: '#ea580c',
-      ferry: '#38bdf8',
+    const modePalettes: Record<TransitMode, readonly string[]> = {
+      metro: ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#ea580c', '#ec4899'],
+      rail: ['#f59e0b', '#2563eb', '#16a34a', '#a83a2f', '#7c5cc4', '#0891b2'],
+      el_rail: ['#a78bfa', '#0891b2', '#ea580c', '#16a34a', '#e11d48'],
+      tram: ['#34d399', '#e6b333', '#b8382f'],
+      bus: ['#fb7185', '#1d6fb8', '#d9480f', '#15803d'],
+      freight_rail: ['#ea580c', '#3b5b7a', '#4d7c0f'],
+      ferry: ['#38bdf8', '#0ea5e9'],
     };
+    const existingOfMode = this.transitLines.filter((l) => l.civId === civId && l.mode === opts.mode);
+    const usedColors = new Set(existingOfMode.map((l) => (l.color ?? '').toLowerCase()));
+    const modePal = modePalettes[opts.mode] ?? modePalettes.metro;
+    const autoColor = modePal.find((c) => !usedColors.has(c.toLowerCase())) ?? modePal[existingOfMode.length % modePal.length];
+    const prefix =
+      opts.mode === 'metro'
+        ? 'M'
+        : opts.mode === 'rail'
+          ? 'R'
+          : opts.mode === 'el_rail'
+            ? 'E'
+            : opts.mode === 'tram'
+              ? 'T'
+              : opts.mode === 'ferry'
+                ? 'F'
+                : opts.mode === 'freight_rail'
+                  ? 'FR'
+                  : 'B';
 
     const stops = (opts.stops ?? []).map((s) => ({ x: s.x, y: s.y }));
+    const isLoop = Boolean(opts.loop);
     const anchors: Coord[] = [{ x: opts.from.x, y: opts.from.y }, ...stops, { x: opts.to.x, y: opts.to.y }];
-    const fullPath = this.routeTransitPath(opts.mode, anchors);
+    const fullPath = this.routeTransitPath(opts.mode, anchors, isLoop);
 
     const lineId = `custom-${opts.mode}-${civId}-${this.nextId()}`;
     const dist = Math.hypot(opts.to.x - opts.from.x, opts.to.y - opts.from.y);
@@ -3023,8 +3147,8 @@ export class WorldState implements WorldContext {
     const newLine: TransitLine = {
       id: lineId,
       civId,
-      name: opts.name?.trim() || `${opts.mode.toUpperCase()} Custom #${this.transitLines.length + 1}`,
-      color: opts.color || palette[opts.mode],
+      name: opts.name?.trim() || `${prefix}${existingOfMode.length + 1} ${isLoop ? 'Circle' : 'Line'}`,
+      color: opts.color || autoColor,
       from: { x: opts.from.x, y: opts.from.y },
       to: { x: opts.to.x, y: opts.to.y },
       mode: opts.mode,
@@ -3034,6 +3158,7 @@ export class WorldState implements WorldContext {
       fleetUserSet: opts.fleetSize !== undefined,
       fareTier: opts.fareTier ?? 'standard',
       customEdited: true,
+      loop: isLoop || undefined,
       riders: Math.max(12, Math.round((fullPath.length || dist) * 1.8 + stops.length * 6)),
       path: fullPath.length >= 2 ? fullPath : anchors,
       stops,
@@ -3046,7 +3171,12 @@ export class WorldState implements WorldContext {
 
   public updateTransitLine(
     lineId: string,
-    patch: Partial<Pick<TransitLine, 'name' | 'color' | 'fleetSize' | 'fareTier' | 'stops' | 'schedule' | 'capacityLevel'>>
+    patch: Partial<
+      Pick<
+        TransitLine,
+        'name' | 'color' | 'fleetSize' | 'fareTier' | 'from' | 'to' | 'stops' | 'loop' | 'schedule' | 'capacityLevel'
+      >
+    >
   ): boolean {
     const line = this.transitLines.find((l) => l.id === lineId);
     if (!line) return false;
@@ -3069,12 +3199,28 @@ export class WorldState implements WorldContext {
     if (patch.schedule !== undefined) {
       line.schedule = patch.schedule;
     }
+    let routeChanged = false;
+    if (patch.from !== undefined) {
+      line.from = { x: patch.from.x, y: patch.from.y };
+      routeChanged = true;
+    }
+    if (patch.to !== undefined) {
+      line.to = { x: patch.to.x, y: patch.to.y };
+      routeChanged = true;
+    }
     if (patch.stops !== undefined) {
       line.stops = patch.stops.map((s) => ({ x: s.x, y: s.y }));
+      routeChanged = true;
+    }
+    if (patch.loop !== undefined) {
+      line.loop = patch.loop ? true : undefined;
+      routeChanged = true;
+    }
+    if (routeChanged) {
       // Re-route through the new stops, then mark the line edited: a customEdited line is authoritative over the
       // auto-generated line with the same id, so these stops/path survive every network rebuild.
-      const anchors: Coord[] = [{ ...line.from }, ...line.stops, { ...line.to }];
-      const rerouted = this.routeTransitPath(line.mode, anchors);
+      const anchors: Coord[] = [{ ...line.from }, ...(line.stops ?? []), { ...line.to }];
+      const rerouted = this.routeTransitPath(line.mode, anchors, Boolean(line.loop));
       if (rerouted.length >= 2) line.path = rerouted;
       line.customEdited = true;
     }
@@ -4127,7 +4273,7 @@ export class WorldState implements WorldContext {
     return { totalFaith: d.totalFaith, validTiles: d.validTiles, label: d.label };
   }
 
-  public previewToolDetails(tool: ToolId, coords: Coord[]): ToolPreviewDetails {
+  public previewToolDetails(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolPreviewDetails {
     const def = TOOL_DEFS[tool];
     const emptyDetails = (label = '', totalFaith = 0, validTiles = 0): ToolPreviewDetails => ({
       totalFaith,
@@ -4165,10 +4311,50 @@ export class WorldState implements WorldContext {
     }
 
     if (tool === 'smite_clear') {
+      const ugMask = opts?.undergroundOnly;
       // Preview and apply share one predicate, so the count is exactly what a click will clear. Apply costs no Faith.
-      const isClearable = this.makeSmiteClearPredicate(this.getChosenCiv().id);
+      const isClearable = this.makeSmiteClearPredicate(this.getChosenCiv().id, ugMask);
       const hits = coords.map((c) => this.tiles[c.y]?.[c.x]).filter((t) => isClearable(t));
       const clearable = hits.length;
+      if (ugMask) {
+        const onlySubway = Boolean(ugMask.subway && !ugMask.water && !ugMask.tunnels);
+        if (clearable === 0) {
+          return emptyDetails(
+            onlySubway ? 'No Subway Tunnel here · Surface Safe' : 'No underground layer here · Surface Safe',
+            0,
+            0
+          );
+        }
+        let subwayHits = 0;
+        let boreHits = 0;
+        let pipeHits = 0;
+        for (const t of hits) {
+          if (ugMask.subway && (t!.subwayTunnel || t!.hasSubwayStation || t!.structure === 'metro_station')) {
+            subwayHits++;
+          } else if (ugMask.tunnels && (t!.tunnelTube || t!.isTunnel)) {
+            boreHits++;
+          } else if (ugMask.water && t!.waterPipe) {
+            pipeHits++;
+          }
+        }
+        const unit =
+          subwayHits === clearable
+            ? clearable === 1
+              ? 'Subway Tunnel'
+              : 'Subway Tunnels'
+            : pipeHits === clearable
+              ? clearable === 1
+                ? 'Water Pipe'
+                : 'Water Pipes'
+              : boreHits === clearable
+                ? clearable === 1
+                  ? 'Road/Rail Bore'
+                  : 'Road/Rail Bores'
+                : clearable === 1
+                  ? 'Underground Tile'
+                  : 'Underground Tiles';
+        return emptyDetails(`Erase ${clearable} ${unit} · Surface Safe`, 0, clearable);
+      }
       const viaducts = hits.filter((t) => t!.structure !== 'none' && isViaductOverhead(t, this.tiles)).length;
       const decks = hits.filter((t) => isHighwayOverpass(t)).length;
       // When every hit only loses its raised deck, say so, so the player sees the ground is safe
@@ -5709,7 +5895,7 @@ export class WorldState implements WorldContext {
     return aborted ? undefined : scope;
   }
 
-  public applyToolToTiles(tool: ToolId, coords: Coord[]): ToolApplyOutcome {
+  public applyToolToTiles(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolApplyOutcome {
     if (coords.length === 0 || tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };
     }
@@ -5750,7 +5936,7 @@ export class WorldState implements WorldContext {
         break;
       }
     }
-    const outcome = this.applyToolInner(tool, coords);
+    const outcome = this.applyToolInner(tool, coords, opts);
     if (outcome.appliedCount > 0 && tool === 'civ_road' && this.activeRoadStyle === 'highway') {
       this.noteJunctions(outcome, this.gradeSeparateExpressways(coords));
     }
@@ -6939,7 +7125,7 @@ export class WorldState implements WorldContext {
     return outcome;
   }
 
-  private applyToolInner(tool: ToolId, coords: Coord[]): ToolApplyOutcome {
+  private applyToolInner(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolApplyOutcome {
     const def = TOOL_DEFS[tool];
     const center = coords[coords.length - 1];
     const chosen = this.getChosenCiv();
@@ -6970,9 +7156,88 @@ export class WorldState implements WorldContext {
     }
 
     if (tool === 'smite_clear') {
+      const ugMask = opts?.undergroundOnly;
       let cleared = 0;
-      const isClearable = this.makeSmiteClearPredicate(chosen.id);
+      const isClearable = this.makeSmiteClearPredicate(chosen.id, ugMask);
       const tunnelHits: Array<{ x: number; y: number; groupId: number }> = [];
+      if (ugMask) {
+        let subwayCleared = 0;
+        let stationCleared = 0;
+        let boreCleared = 0;
+        let pipeCleared = 0;
+        for (const c of coords) {
+          const t = this.tiles[c.y]?.[c.x];
+          if (!t || !isClearable(t)) continue;
+          if (ugMask.subway && t.subwayTunnel) {
+            t.subwayTunnel = false;
+            t.subwayCurveGeom = undefined;
+            t.subwayDiagEdges = undefined;
+            t.subwayLevel = undefined;
+            t.subwayStationRot = undefined;
+            this.markTileDirty(c.x, c.y);
+            subwayCleared++;
+            cleared++;
+            continue;
+          }
+          if (ugMask.subway && t.hasSubwayStation) {
+            t.hasSubwayStation = false;
+            t.subwayLevel = undefined;
+            t.subwayStationRot = undefined;
+            this.markTileDirty(c.x, c.y);
+            stationCleared++;
+            cleared++;
+            continue;
+          }
+          if (ugMask.subway && t.structure === 'metro_station') {
+            this.destroyStructureAt(c.x, c.y, false, true);
+            stationCleared++;
+            cleared++;
+            continue;
+          }
+          if (ugMask.tunnels && (t.tunnelTube || t.isTunnel)) {
+            if (t.tunnelTube) tunnelHits.push({ x: c.x, y: c.y, groupId: t.tunnelTube.groupId });
+            t.tunnelTube = undefined;
+            t.isTunnel = false;
+            this.markTileDirty(c.x, c.y);
+            boreCleared++;
+            cleared++;
+            continue;
+          }
+          if (ugMask.water && t.waterPipe) {
+            t.waterPipe = false;
+            this.markTileDirty(c.x, c.y);
+            pipeCleared++;
+            cleared++;
+            continue;
+          }
+        }
+        if (cleared > 0) {
+          if (tunnelHits.length > 0) this.tidyTunnelsAfterClear(tunnelHits);
+          evaluateCitySystems(this);
+          this.recalculatePopAndCap();
+          this.rebuildTradeRoutes();
+          const parts: string[] = [];
+          if (subwayCleared > 0) parts.push(`${subwayCleared} subway tunnel${subwayCleared === 1 ? '' : 's'}`);
+          if (stationCleared > 0) parts.push(`${stationCleared} subway station${stationCleared === 1 ? '' : 's'}`);
+          if (boreCleared > 0) parts.push(`${boreCleared} road/rail bore${boreCleared === 1 ? '' : 's'}`);
+          if (pipeCleared > 0) parts.push(`${pipeCleared} water pipe${pipeCleared === 1 ? '' : 's'}`);
+          return {
+            appliedCount: cleared,
+            faithSpent: 0,
+            sound: 'bulldoze',
+            reason: `Erased ${parts.join(', ')} (surface protected).`,
+          };
+        }
+        const onlySubway = Boolean(ugMask.subway && !ugMask.water && !ugMask.tunnels);
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: onlySubway
+            ? 'No Subway Tunnel here (surface buildings protected).'
+            : 'No visible underground infrastructure here (surface protected).',
+        };
+      }
       const landfillClears: LandfillFootprint[] = [];
       const viaductsRemoved: Tile[] = [];
       // Tiles whose raised deck this drag has already taken down, and whether each is in the cleared count yet. The
@@ -9150,6 +9415,7 @@ export class WorldState implements WorldContext {
             typeof tl.stationTransferBonus === 'number' ? tl.stationTransferBonus : 0,
           serviceKind: tl.serviceKind ?? (tl.mode === 'freight_rail' ? 'freight' : 'passenger'),
           customEdited: Boolean(tl.customEdited),
+          loop: tl.loop ? true : undefined,
           eventSurgeRiders:
             typeof tl.eventSurgeRiders === 'number' && Number.isFinite(tl.eventSurgeRiders) && tl.eventSurgeRiders > 0
               ? tl.eventSurgeRiders

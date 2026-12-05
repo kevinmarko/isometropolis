@@ -3,18 +3,20 @@ import type { ToolId } from '../types.ts';
 export type SubwayCurveViewAction = 'enter' | 'leave' | null;
 
 /**
- * Drawing a curved subway happens underground, so selecting the subway tool in curve mode flips the view to the
- * underground X-ray cutaway, and leaving that combination flips it back, but only if this auto-switch did the
- * flip (a player who opened the underground view themselves stays there).
+ * Boring a subway tunnel happens underground, so selecting `civ_subway` (in straight, bend, or curve mode) flips the
+ * view to the underground X-ray cutaway. While inside an auto-opened underground view, switching to companion
+ * underground tools (`civ_metro` stations or `smite_clear` surface-safe underground erase) keeps X-ray open;
+ * leaving to any surface tool flips back, and only if this auto-switch opened the view.
  */
 export function subwayCurveViewAction(
   tool: ToolId,
-  curveMode: boolean,
+  _curveMode: boolean,
   view: 'surface' | 'underground',
   autoApplied: boolean
 ): SubwayCurveViewAction {
-  const wantsUnderground = tool === 'civ_subway' && curveMode;
+  const wantsUnderground = tool === 'civ_subway';
+  const keepsUnderground = tool === 'civ_subway' || tool === 'civ_metro' || tool === 'smite_clear';
   if (wantsUnderground && view === 'surface') return 'enter';
-  if (!wantsUnderground && autoApplied && view === 'underground') return 'leave';
+  if (!keepsUnderground && autoApplied && view === 'underground') return 'leave';
   return null;
 }

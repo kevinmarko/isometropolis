@@ -46,30 +46,32 @@ function setup(): { world: WorldState; civId: number } {
 const linesOf = (world: WorldState, mode: string): TransitLine[] => world.transitLines.filter((l) => l.mode === mode);
 
 describe('transit lines: per-network lines, stable ids, edits', () => {
-  it('connects 8 metro stations on one network with a tree of segments, not 28 pair lines', () => {
+  it('connects 8 metro stations on one linear corridor into a single full-route multi-stop line', () => {
     const { world } = setup();
     const stations = laySubway(world, 20, 20, 76, 8); // x = 20,28,...,76 -> 8 stations
     expect(stations.length).toBe(8);
     evaluateCitySystems(world);
     const metro = linesOf(world, 'metro');
-    expect(metro.length).toBeGreaterThan(0);
-    expect(metro.length).toBeLessThanOrEqual(7);
-    // Every station is reachable through the segments.
+    expect(metro.length).toBe(1);
+    // Every station along the corridor is served (endpoints + intermediate stops).
     const touched = new Set<string>();
     for (const l of metro) {
       touched.add(`${l.from.x},${l.from.y}`);
+      for (const s of l.stops ?? []) touched.add(`${s.x},${s.y}`);
       touched.add(`${l.to.x},${l.to.y}`);
     }
     expect(touched.size).toBe(8);
+    expect(metro[0].stops?.length).toBe(6);
   });
 
-  it('keeps existing line ids, names and fares when a station is added elsewhere on the network', () => {
+  it('keeps existing line id, name, fare and fleet when a corridor is extended with a new station', () => {
     const { world } = setup();
     laySubway(world, 20, 20, 52, 8); // x = 20,28,36,44,52
     evaluateCitySystems(world);
     const before = linesOf(world, 'metro');
-    expect(before.length).toBe(4);
-    const target = before.find((l) => Math.min(l.from.x, l.to.x) === 20)!;
+    expect(before.length).toBe(1);
+    const target = before[0];
+    expect(target.stops?.length).toBe(3);
     expect(world.updateTransitLine(target.id, { name: 'Blue Line', fareTier: 'premium', fleetSize: 3 })).toBe(true);
 
     // Extend the tunnel and add a station at the far end.
@@ -82,12 +84,15 @@ describe('transit lines: per-network lines, stable ids, edits', () => {
     world.tiles[20][60].hasSubwayStation = true;
     evaluateCitySystems(world);
     const after = linesOf(world, 'metro');
-    expect(after.length).toBe(5);
-    for (const l of before) expect(after.some((a) => a.id === l.id)).toBe(true);
-    const kept = after.find((l) => l.id === target.id)!;
+    expect(after.length).toBe(1);
+    const kept = after[0];
+    expect(kept.id).toBe(target.id);
     expect(kept.name).toBe('Blue Line');
     expect(kept.fareTier).toBe('premium');
     expect(kept.fleetSize).toBe(3);
+    expect(kept.stops?.length).toBe(4);
+    const endpoints = [kept.from.x, kept.to.x].sort((a, b) => a - b);
+    expect(endpoints).toEqual([20, 60]);
   });
 
   it('keeps edited stops and path across evaluateCitySystems', () => {
