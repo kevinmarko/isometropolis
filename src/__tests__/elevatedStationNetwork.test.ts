@@ -56,14 +56,14 @@ describe('elevated stations in the rail network', () => {
     expect(w.tiles[43][40].ownerCivId).toBe(civ.id);
   });
 
-  it('a mid-line Viaduct Station splits the line into two hops', () => {
+  it('a mid-line Viaduct Station is a stop on one through line, not a dead end', () => {
     const w = lineWithMidHalt();
     const civ = w.getChosenCiv();
     recalculateTerritories(w);
     evaluateCitySystems(w);
-    const spans = w.transitLines
-      .filter((l) => l.civId === civ.id && (l.mode === 'el_rail' || l.mode === 'rail'))
-      .map((l) => [l.from.x, l.to.x].sort((a, b) => a - b).join('-'));
-    expect(spans.sort()).toEqual(['24-40', '40-55']);
+    const lines = w.transitLines.filter((l) => l.civId === civ.id && (l.mode === 'el_rail' || l.mode === 'rail'));
+    // Multi-stop corridor chaining: the two end stations form one line and the Viaduct Station is a stop on it.
+    expect(lines.map((l) => [l.from.x, l.to.x].sort((a, b) => a - b).join('-'))).toEqual(['24-55']);
+    expect((lines[0].stops ?? []).map((s) => `${s.x},${s.y}`)).toEqual(['40,40']);
   });
 });

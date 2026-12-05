@@ -465,6 +465,8 @@ export interface TransitLine {
   operatingCost?: number;
   path?: Coord[];
   stops?: Coord[];
+  /** True when the line closes back from `to` to `from` as a continuous Circle / Loop route. */
+  loop?: boolean;
   isTransferHub?: boolean;
 }
 
@@ -1958,6 +1960,17 @@ export interface WorldSnapshot {
   macroCycle?: MacroCycleState;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
+}
+
+export interface UndergroundClearMask {
+  subway?: boolean;
+  water?: boolean;
+  tunnels?: boolean;
+}
+
+export interface ToolApplyOptions {
+  /** When set on `smite_clear`, only deletes matching underground layers and never touches surface structures/roads/zones. */
+  undergroundOnly?: UndergroundClearMask;
 }
 
 export interface WorldContext {

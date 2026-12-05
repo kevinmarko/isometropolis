@@ -883,7 +883,7 @@ export class TransitManager {
         stopS.push(projectOntoPolyline(spl.xs, spl.zs, spl.cumS, spl.count, st.x + 0.5, st.y + 0.5));
       }
       const stops = buildStopList(stopS, minS, maxS, Math.max(0.6, half));
-      const profile = buildServiceProfile(stops, TRANSIT_MODE_SPECS[line.mode]);
+      const profile = buildServiceProfile(stops, TRANSIT_MODE_SPECS[line.mode], Boolean(line.loop));
       let holds: BusHold[] = [];
       if (line.mode === 'bus') {
         holds = this.busHolds.get(line.id) ?? [];

@@ -43,6 +43,17 @@ export const TRANSIT_MODE_SPECS: Record<TransitMode, TransitModeSpec> = {
 
 // ------------------------------------------------------------------ colours
 
+export const TRANSIT_LINE_COLOR_SWATCHES: ReadonlyArray<{ hex: string; name: string }> = [
+  { hex: '#e11d48', name: 'Red' },
+  { hex: '#2563eb', name: 'Blue' },
+  { hex: '#16a34a', name: 'Green' },
+  { hex: '#f59e0b', name: 'Gold' },
+  { hex: '#9333ea', name: 'Purple' },
+  { hex: '#0891b2', name: 'Cyan' },
+  { hex: '#ea580c', name: 'Orange' },
+  { hex: '#ec4899', name: 'Pink' },
+];
+
 /**
  * Per-mode default liveries for lines without a colour of their own (auto-generated lines). Rail opens with the
  * AD2 item 11 red stripe; trams with the ref2 yellow and ref4 red streetcars; metro uses classic subway colours.
@@ -124,6 +135,9 @@ export function chordIsRunnable(mode: TransitMode, tiles: Tile[][], p: Coord, q:
   const dx = q.x - p.x;
   const dy = q.y - p.y;
   if (Math.abs(dx) + Math.abs(dy) <= 1) return true;
+  if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && (mode === 'metro' || mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail')) {
+    return true;
+  }
   const steps = Math.ceil(Math.hypot(dx, dy) * 3);
   for (let k = 1; k < steps; k++) {
     const u = k / steps;
@@ -180,6 +194,7 @@ export function planLineRoute(line: Pick<TransitLine, 'mode' | 'path' | 'stops'>
     const t = tiles[p.y]?.[p.x];
     if (!t) return false;
     if (mode === 'rail' || mode === 'el_rail') {
+      if (line.stops?.some((s) => s.x === p.x && s.y === p.y)) return true;
       if (isStationTile(t)) return true;
       return (
         isStationTile(tiles[p.y - 1]?.[p.x]) ||
@@ -187,6 +202,10 @@ export function planLineRoute(line: Pick<TransitLine, 'mode' | 'path' | 'stops'>
         isStationTile(tiles[p.y]?.[p.x - 1]) ||
         isStationTile(tiles[p.y]?.[p.x + 1])
       );
+    }
+    if (mode === 'metro') {
+      if (line.stops?.some((s) => s.x === p.x && s.y === p.y)) return true;
+      return Boolean(t.hasSubwayStation || t.structure === 'metro_station' || t.structure === 'grand_central');
     }
     if (mode === 'bus' || mode === 'tram') {
       if (line.stops?.some((s) => s.x === p.x && s.y === p.y)) return true;
@@ -343,13 +362,19 @@ export function legTiming(L: number, cruise: number, accel: number): { T: number
 }
 
 /**
- * Builds the out-and-back profile over sorted stop positions (the first and last are the termini):
- * leg 0->1, dwell 1, ..., leg ->n-1, terminus dwell n-1, leg back ..., leg ->0, terminus dwell 0.
+ * Builds the out-and-back (or continuous circular `loop`) profile over sorted stop positions:
+ * - Out-and-back (`loop = false`): leg 0->1, dwell 1, ..., leg ->n-1, terminus dwell n-1, leg back ..., leg ->0, terminus dwell 0.
+ * - Circle / Loop (`loop = true`): leg 0->1, dwell 1, ..., leg (n-2)->(n-1), dwell (n-1) wrapping continuously to 0.
  */
-export function buildServiceProfile(stops: readonly number[], spec: TransitModeSpec): ServiceProfile {
+export function buildServiceProfile(
+  stops: readonly number[],
+  spec: TransitModeSpec,
+  loop = false
+): ServiceProfile {
   const st = stops.length >= 2 ? stops : [stops[0] ?? 0, stops[0] ?? 0];
   const n = st.length;
-  const phases = 4 * n - 4;
+  const isLoop = loop && n >= 2;
+  const phases = isLoop ? 2 * (n - 1) : 4 * n - 4;
   const start = new Float64Array(phases);
   const dur = new Float64Array(phases);
   const kind = new Uint8Array(phases);
@@ -386,6 +411,13 @@ export function buildServiceProfile(stops: readonly number[], spec: TransitModeS
     t += lt.T;
     p++;
   };
+  if (isLoop) {
+    for (let i = 0; i < n - 1; i++) {
+      pushLeg(st[i], st[i + 1]);
+      pushDwell(st[i + 1], spec.dwell > 0 ? spec.dwell : spec.terminusDwell * 0.6, 1, 1);
+    }
+    return { start, dur, kind, from, to, vPeak, tAcc, dir, arriveDir, cycle: Math.max(1e-3, t), phases };
+  }
   for (let i = 0; i < n - 1; i++) {
     pushLeg(st[i], st[i + 1]);
     if (i + 1 < n - 1) pushDwell(st[i + 1], spec.dwell, 1, 1);

@@ -1,5 +1,5 @@
 import { applyStopEdit, renderStopEditorHtml, type StopEdit } from '../render/routeQuery.ts';
-import { TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
+import { TRANSIT_LINE_COLOR_SWATCHES, TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { CitySystemsReport, ORDINANCE_DEFS, findShortestGridPath } from '../sim/citySystems.ts';
@@ -281,6 +281,7 @@ export interface ModalsDependencies {
   replaceState: (nextState: WorldState, presetUsed?: MapPreset, mapLabel?: string) => void;
   focusTile: (coord: Coord) => void;
   selectTool?: (tool: ToolId) => void;
+  onOpenLineBuilder?: (opts: { mode?: TransitMode; editLineId?: string | null }) => void;
   onStateMutated: (announcement?: string, sound?: 'click' | 'place' | 'blessing' | 'thunder' | 'era' | 'roar') => void;
   onUiFeedback?: (announcement?: string, sound?: 'click' | 'alert') => void;
   saveToLocalStorage: () => void;
@@ -504,6 +505,12 @@ export class ModalsController {
         return;
       }
 
+      if (op === 'open-builder') {
+        closeTopLayer(this.cityDialog);
+        this.deps.onOpenLineBuilder?.({ mode: (btn.dataset.lineMode as TransitMode | undefined) ?? 'metro', editLineId: null });
+        return;
+      }
+
       if (op === 'auto-line') {
         const modeMinEra: Record<TransitMode, EraId> = {
           bus: 2,
@@ -680,6 +687,51 @@ export class ModalsController {
       const line = state.transitLines.find((l) => l.id === lineId);
       if (!line) return;
 
+      if (op === 'edit-on-map') {
+        closeTopLayer(this.cityDialog);
+        this.deps.onOpenLineBuilder?.({ mode: line.mode, editLineId: line.id });
+        return;
+      }
+      if (op === 'color-cycle') {
+        const curHex = transitLineColor(line).toLowerCase();
+        const curIdx = TRANSIT_LINE_COLOR_SWATCHES.findIndex((s) => s.hex.toLowerCase() === curHex);
+        const nextSwatch = TRANSIT_LINE_COLOR_SWATCHES[(curIdx + 1) % TRANSIT_LINE_COLOR_SWATCHES.length];
+        if (state.updateTransitLine(lineId, { color: nextSwatch.hex })) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`${line.name ?? line.id} color set to ${nextSwatch.name}.`, 'click');
+        }
+        return;
+      }
+      if (op === 'toggle-loop') {
+        const nextLoop = !line.loop;
+        const stops = [line.from, ...(line.stops ?? []), line.to];
+        const preview = state.previewTransitLineRoute(line.mode, stops, nextLoop);
+        if (nextLoop && !preview.valid) {
+          const msg = preview.reason ?? 'Cannot close loop: no tunnel/track returning to Stop 1.';
+          if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+          else this.deps.onStateMutated(msg, 'click');
+          return;
+        }
+        if (state.updateTransitLine(lineId, { loop: nextLoop })) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `${line.name ?? line.id} set to ${nextLoop ? '🔄 Circle Loop' : '⇄ End-to-End'}.`,
+            'click'
+          );
+        }
+        return;
+      }
+      if (op === 'rename') {
+        const nextName =
+          typeof window !== 'undefined' && typeof window.prompt === 'function'
+            ? window.prompt('Rename transit line:', line.name ?? '')
+            : null;
+        if (nextName && nextName.trim() && state.updateTransitLine(lineId, { name: nextName.trim() })) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`Renamed line to ${nextName.trim()}.`, 'click');
+        }
+        return;
+      }
       if (op === 'fleet-up' || op === 'fleet-down') {
         const curFleet = line.fleetSize ?? 1;
         const nextFleet =
@@ -1442,10 +1494,29 @@ export class ModalsController {
               <span class="insp-k">Build Roads, Transit Depots, Rail Stations, Tram Stops, or Ferry Terminals to track OD Mode Split.</span>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${surgeBtnHtml}
-                <button type="button" class="mini-btn" data-transit-op="auto-line">+ Connect Line</button>
+                <button type="button" class="mini-btn" data-transit-op="open-builder" data-line-mode="metro" title="Click subway stations on the map to build a custom Metro line">🗺️ + New Metro Line</button>
+                <button type="button" class="mini-btn" data-transit-op="open-builder" data-line-mode="rail" title="Click train stations on the map to build a custom Rail line">🚆 + New Rail Line</button>
+                <button type="button" class="mini-btn" data-transit-op="auto-line" title="Auto-connect the next unlinked corridor">+ Quick Auto-Link</button>
               </div>
             </div>
           </div>`;
+      // Map each stop coordinate to all passenger lines serving it so cards show real Transfer Interchanges
+      const linesAtStop = new Map<string, TransitLine[]>();
+      for (const cl of civLines) {
+        if (cl.serviceKind === 'freight' || cl.mode === 'freight_rail') continue;
+        const seen = new Set<string>();
+        for (const pt of [cl.from, ...(cl.stops ?? []), cl.to]) {
+          const k = `${pt.x},${pt.y}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          let arr = linesAtStop.get(k);
+          if (!arr) {
+            arr = [];
+            linesAtStop.set(k, arr);
+          }
+          arr.push(cl);
+        }
+      }
       const linesHtml =
         civLines.length > 0
           ? `<div class="regional-grid" style="max-height:420px;overflow-y:auto;">${civLines
@@ -1468,6 +1539,22 @@ export class ModalsController {
                 const hasHubBonus = (l.stationTransferBonus ?? 0) > 0 || Boolean(l.isTransferHub);
                 const label = l.name ?? `${l.mode.toUpperCase()} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
                 const lineCol = transitLineColor(l);
+                const transfers = new Map<string, TransitLine>();
+                for (const pt of [l.from, ...(l.stops ?? []), l.to]) {
+                  for (const other of linesAtStop.get(`${pt.x},${pt.y}`) ?? []) {
+                    if (other.id !== l.id) transfers.set(other.id, other);
+                  }
+                }
+                const transferHtml =
+                  transfers.size > 0
+                    ? ` · ⇄ ${[...transfers.values()]
+                        .slice(0, 3)
+                        .map(
+                          (o) =>
+                            `<span style="display:inline-flex;align-items:center;gap:3px;"><span class="civ-dot" style="background:${transitLineColor(o)};width:7px;height:7px;"></span>${esc(o.name ?? o.mode.toUpperCase())}</span>`
+                        )
+                        .join(' ')}`
+                    : '';
                 // Per-line economics from the traffic solver (trafficSolver.ts): fares in, running cost out.
                 const lineNet = (l.fareRevenue ?? 0) - (l.operatingCost ?? 0);
                 const lineEconHtml =
@@ -1479,16 +1566,20 @@ export class ModalsController {
                   l.mode === 'ferry' ? Boolean(l.path && l.path.length >= 2) : isLineRoutedCached(l, state.tiles);
                 const stopCount = countLineStops(l);
                 const routeInfo = routed
-                  ? `${l.path!.length} tiles · ${stopCount} stops`
+                  ? `${l.path!.length} tiles · ${stopCount} stops${l.loop ? ' · 🔄 Loop' : ''}`
                   : l.mode === 'ferry'
                     ? 'open water'
                     : '⚠️ not routed: no connected track or road';
                 return `<div class="regional-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <strong><span class="civ-dot" style="background:${lineCol}"></span>${TRANSIT_MODE_ICON[l.mode] ?? ''} ${esc(label)}</strong>
-                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${capLv > 1 ? ` · Cap Lv.${capLv} (${capMultPct}%)` : ''}${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}</span>
+                    <strong><span class="civ-dot" style="background:${lineCol}"></span>${TRANSIT_MODE_ICON[l.mode] ?? ''} ${esc(label)}${l.loop ? ' 🔄' : ''}</strong>
+                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${capLv > 1 ? ` · Cap Lv.${capLv} (${capMultPct}%)` : ''}${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}${transferHtml}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                    <button type="button" class="mini-btn" data-transit-op="edit-on-map" data-line-id="${esc(l.id)}" title="Edit this line's stops, color &amp; loop directly on the map">🗺️ Edit Route</button>
+                    <button type="button" class="mini-btn" data-transit-op="color-cycle" data-line-id="${esc(l.id)}" title="Cycle line color">🎨 Color</button>
+                    <button type="button" class="mini-btn" data-transit-op="rename" data-line-id="${esc(l.id)}" title="Rename line">✏️</button>
+                    <button type="button" class="mini-btn" data-transit-op="toggle-loop" data-line-id="${esc(l.id)}" title="Toggle Circle Loop vs End-to-End route">${l.loop ? '🔄 Loop' : '⇄ Line'}</button>
                     <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>
                     <span class="insp-k"><strong>${fleet}</strong>/${MAX_TRANSIT_FLEET} veh</span>
                     <button type="button" class="mini-btn" data-transit-op="fleet-up" data-line-id="${esc(l.id)}" title="Increase fleet (up to ${MAX_TRANSIT_FLEET})">+ Fleet</button>
