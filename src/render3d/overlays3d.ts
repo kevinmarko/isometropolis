@@ -15,6 +15,7 @@ import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache } from '../render/te
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
 import { ROAD_LIFT, isWaterTile } from './coords3d.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD } from '../sim/trafficThresholds.ts';
+import { type LensData, type PreparedLens, isAllTraffic, lensLoadFast, prepareLens } from '../sim/trafficLens.ts';
 import { findNetworkGaps } from '../sim/networkDiagnostics.ts';
 import { overpassLift } from './roads/overpassGeometry.ts';
 import { getCloverleafPaths, getRoadDeckHeightAt, type Vec3 } from './roads/splines.ts';
@@ -310,8 +311,23 @@ function emitRibbon3D(
 }
 
 /** Traffic heat ribbons: one inset quad per road tile (subdivided on curved ramps/bridges, ribboned on interchanges). */
-export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): OverlayGeometryData {
+export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache, lens?: LensData | null): OverlayGeometryData {
   const b = new Builder();
+  /** The load a tile paints: its own trafficLoad, or (with a purpose lens) that purpose's share of the road. */
+  // Resolve the lens once per build and memoise each tile's lens load (cloverleaf ribbons re-read the same tiles per vertex).
+  const prepared: PreparedLens | null = prepareLens(lens);
+  const lensMemo = prepared ? new Map<number, number>() : null;
+  const loadOf = (t: Tile | undefined, tx: number, ty: number): number | undefined => {
+    if (!t || t.trafficLoad === undefined) return undefined;
+    if (!prepared) return t.trafficLoad;
+    const idx = ty * MAP_SIZE + tx;
+    let l = lensMemo!.get(idx);
+    if (l === undefined) {
+      l = lensLoadFast(prepared, t, idx);
+      lensMemo!.set(idx, l);
+    }
+    return l;
+  };
   const loadStyle = (rawLoad: number): [RGB, number] => {
     const load = Math.max(0, Math.min(100, rawLoad)) / 100;
     return [trafficColor(load), ROAD_ALPHA * (0.55 + 0.45 * Math.min(1, load * 2.2 + 0.25))];
@@ -332,16 +348,18 @@ export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): O
           for (let dy = 0; dy < h; dy++) {
             for (let dx = 0; dx < w; dx++) {
               const ct = tiles[ty + dy]?.[tx + dx];
-              if (ct?.trafficLoad !== undefined) {
-                maxLoad = maxLoad === undefined ? ct.trafficLoad : Math.max(maxLoad, ct.trafficLoad);
+              const cl = loadOf(ct, tx + dx, ty + dy);
+              if (cl !== undefined) {
+                maxLoad = maxLoad === undefined ? cl : Math.max(maxLoad, cl);
               }
             }
           }
           if (maxLoad === undefined) continue;
           const fallbackLoad = maxLoad;
           const colorAt = (wx: number, wz: number): [RGB, number] => {
-            const st = tiles[Math.floor(wz)]?.[Math.floor(wx)];
-            return loadStyle(st?.trafficLoad ?? fallbackLoad);
+            const sx = Math.floor(wx);
+            const sz = Math.floor(wz);
+            return loadStyle(loadOf(tiles[sz]?.[sx], sx, sz) ?? fallbackLoad);
           };
           const paths = getCloverleafPaths(t, mesh, tiles);
           emitRibbon3D(b, paths.upperDeck, paths.atGrade ? 0.39 : 0.84, DECK_OVERLAY_LIFT, colorAt);
@@ -353,7 +371,7 @@ export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): O
         }
       }
       if (!isOverlayRoadTile(t) || t.trafficLoad === undefined) continue;
-      const [c, a0] = loadStyle(t.trafficLoad);
+      const [c, a0] = loadStyle(loadOf(t, tx, ty) ?? t.trafficLoad);
       // Tunnel cells (not portals) are drawn dimmer: the load is real but the road is underground.
       const a = t.isTunnel && !t.tunnelTube?.isPortal ? a0 * TUNNEL_CELL_ALPHA : a0;
       const nW = isOverlayRoadTile(tiles[ty]?.[tx - 1]);
@@ -702,6 +720,36 @@ export class DataOverlays3D {
   /** Per-frame tint build budget (ms); see TINT_SLICE_MS. One tint row per update is built regardless, so jobs finish. */
   public tintSliceMs = TINT_SLICE_MS;
   private lastNowSec = -1;
+  private lens: LensData | null = null;
+  // Cheap change-detection fields for the lens (same equivalence as lensKey, without building a string every frame)
+  private lensPurpose = 'all';
+  private lensPeak = false;
+  private lensPhase = '';
+
+  /**
+   * Show the traffic heatmap for one trip purpose (or all traffic: null). The volumes array is reused in place by the
+   * solver, so only a change of purpose, peak mode or phase forces a rebuild; fresh numbers arrive with the usual refresh.
+   */
+  public setTrafficLens(lens: LensData | null): void {
+    this.lens = lens;
+    let purpose = 'all';
+    let peak = false;
+    let phase = '';
+    if (lens && !isAllTraffic(lens.lens)) {
+      purpose = lens.lens.purpose;
+      peak = lens.lens.atPeak;
+      phase = peak ? '' : lens.phase; // at-peak ignores the current phase
+    }
+    if (purpose === this.lensPurpose && peak === this.lensPeak && phase === this.lensPhase) return;
+    this.lensPurpose = purpose;
+    this.lensPeak = peak;
+    this.lensPhase = phase;
+    const layer = this.layers.find((l) => l.id === 'traffic');
+    if (layer) {
+      layer.lastBuildSec = -1e9;
+      layer.lastVersion = -1;
+    }
+  }
 
   constructor(scene: THREE.Scene) {
     this.group.name = 'data-overlays-3d';
@@ -799,7 +847,7 @@ export class DataOverlays3D {
           });
         } else {
           const t0 = performance.now();
-          this.apply(layer, layer.id === 'network_gaps' ? buildNetworkGapsGeometry(tiles, mesh) : buildTrafficGeometry(tiles, mesh)); // ~3 ms: not worth slicing
+          this.apply(layer, layer.id === 'network_gaps' ? buildNetworkGapsGeometry(tiles, mesh) : buildTrafficGeometry(tiles, mesh, this.lens)); // ~3 ms: not worth slicing
           buildMs += performance.now() - t0;
           built = true;
           tintProgressed = true; // this frame already paid for traffic: tints only use what budget is left

@@ -107,7 +107,7 @@ describe('one traffic truth: load = solver volume / capacity', () => {
     expect(load(w, 35, 30)).toBeGreaterThan(0);
   });
 
-  it('reads lower at night than at rush hour for the same volume', () => {
+  it('reads the same volume the same at any hour: the time of day lives in the solver volumes (trip purposes)', () => {
     const w = fixture();
     network(w);
     const cap = roadSpec(w.tiles[30][35]).capacity;
@@ -115,9 +115,9 @@ describe('one traffic truth: load = solver volume / capacity', () => {
     run(w, [[35, 30, cap]], 8);
     const rush = load(w, 35, 30);
     w.dayTime = 0.95;
-    run(w, [[35, 30, cap]], 1);
-    expect(load(w, 35, 30)).toBeLessThan(rush);
-    expect(load(w, 35, 30)).toBeGreaterThan(0);
+    run(w, [[35, 30, cap]], 8);
+    expect(rush).toBeGreaterThan(0);
+    expect(load(w, 35, 30)).toBe(rush);
   });
 
   it('does not blend with the previous map after a snapshot restore', () => {
