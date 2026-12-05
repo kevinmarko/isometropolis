@@ -9940,7 +9940,9 @@ export class WorldState implements WorldContext {
           if (ex.fou !== undefined) t.falloutUntil = ex.fou as number;
           if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
           if (typeof ex.pks === 'string' && ex.pks in PARK_STYLE_DEFS) t.parkStyle = ex.pks as ParkStyle;
-          if (typeof ex.cas === 'string' && (CASINO_THEMES as readonly string[]).includes(ex.cas)) t.casinoTheme = ex.cas as CasinoTheme;
+          // the Mirage design was replaced by Resorts World (the Mirage closed in 2024): old saves keep their slot
+          const savedCas = ex.cas === 'volcano' ? 'resorts_world' : ex.cas;
+          if (typeof savedCas === 'string' && (CASINO_THEMES as readonly string[]).includes(savedCas)) t.casinoTheme = savedCas as CasinoTheme;
           if (ex.ea !== undefined) t.educationAccess = ex.ea as number;
           if (ex.di !== undefined) t.districtId = ex.di as number;
           if (ex.rs !== undefined) t.retailStock = ex.rs as number;
