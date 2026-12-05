@@ -58,7 +58,7 @@ describe('night window hash anchor (aWinCell)', () => {
     const b = new GeoBatch();
     b.quad([0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [1, 1, 1], 0.5);
     expect(b.toGeometry(true)!.getAttribute('aWinCell')).toBeUndefined();
-    expect(getEmissiveMaterial().customProgramCacheKey()).toMatch(/^emis5-/);
+    expect(getEmissiveMaterial().customProgramCacheKey()).toMatch(/^emis6-/);
   });
 });
 

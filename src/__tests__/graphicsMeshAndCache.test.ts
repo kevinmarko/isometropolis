@@ -45,6 +45,7 @@ import {
   waterWorldSides,
   type Lot,
 } from '../render3d/buildings/kit.ts';
+import { isSmokeEmis } from '../render3d/smoke.ts';
 
 describe('Milestone 2 — SC3K Graphics Mesh, Picking, Caches & Lighting', () => {
   it('TerrainMeshCache flattens building pads and computes shoreDist BFS', () => {
@@ -362,7 +363,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
       for (let i = 0; i < emis.length; i++) {
         const e = emis[i];
         if (!Number.isFinite(e)) nonFiniteCount++;
-        if (e > maxEmis) maxEmis = e;
+        if (e > maxEmis && !isSmokeEmis(e)) maxEmis = e;
       }
 
       const geom = batch.toGeometry();
@@ -580,7 +581,9 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
         const batches = buildPatchChunk(baseWorld, baseMesh);
         const summary = validateBatches(batches, `dark:${st}:era${era}`);
         expect(summary.maxEmis, `dark ${st}:era${era} maxEmis`).toBe(0);
-        expect(batches.emissive.useEmis, `dark ${st}:era${era} useEmis`).toBe(false);
+        // smoke puffs live in the emissive batch (so the chunk shader can animate them), which turns the flag on
+        const smokeOnly = batches.emissive.emis.length > 0 && Array.from(batches.emissive.emis).every((e) => isSmokeEmis(e));
+        expect(batches.emissive.useEmis || smokeOnly, `dark ${st}:era${era} useEmis`).toBe(smokeOnly);
       }
     }
 

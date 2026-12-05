@@ -24,7 +24,7 @@ export const LCD_EMOJI_ROW = 10;
 /** Marquee chase-light rows above and below the strip. */
 export const LCD_MARQUEE_ROWS: readonly [number, number] = [8, 18];
 /** Columns scrolled per second (the picture advances in whole pixels like a real LED wall). */
-export const LCD_SCROLL_PER_SEC = 4;
+export const LCD_SCROLL_PER_SEC = 8;
 
 /** `#` = primary colour, `o` = secondary colour, `.` = dark. */
 export interface LcdSprite {
@@ -143,9 +143,13 @@ export function lcdGlslSource(): string {
     'float lcdPixel(float row, float col, float t, out vec3 outCol) {',
     `  float scroll = floor(t * ${LCD_SCROLL_PER_SEC.toFixed(1)});`,
     // background: a slow blue-violet colour wash, dim like an LCD showing "black"
-    '  float wash = 0.5 + 0.5 * sin(col * 0.25 + row * 0.55 - t * 1.4);',
+    '  float wash = 0.5 + 0.5 * sin(col * 0.25 + row * 0.55 - t * 2.6);',
     '  outCol = mix(vec3(0.04, 0.16, 1.0), vec3(0.05, 0.75, 0.85), wash);',
     '  float lit = 0.16;',
+    // a ripple sweeping up the orb and random sparkle pixels, so the whole skin is alive, not only the emoji strip
+    '  float ripple = smoothstep(0.82, 1.0, sin(row * 0.55 - t * 3.2));',
+    '  float spark = step(0.962, fract(sin(dot(vec2(row, col) + floor(t * 5.0), vec2(12.9898, 78.233))) * 43758.5453));',
+    '  lit += 0.16 * ripple + 0.5 * spark;',
     `  float sy = row - ${LCD_EMOJI_ROW.toFixed(1)};`,
     `  if (sy >= 0.0 && sy < ${LCD_SPRITE_H.toFixed(1)}) {`,
     // the strip itself sits on a darker panel so the emoji pop
@@ -164,7 +168,7 @@ export function lcdGlslSource(): string {
     `    float dir = row == ${LCD_MARQUEE_ROWS[0].toFixed(1)} ? -1.0 : 1.0;`,
     '    if (mod(col + dir * scroll * 2.0, 4.0) < 1.0) { outCol = vec3(1.0, 0.72, 0.18); lit = 0.5; }',
     '  }',
-    '  return lit;',
+    '  return lit * (0.92 + 0.08 * sin(t * 3.0));',
     '}',
   ].join('\n');
 }

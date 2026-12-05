@@ -49,6 +49,7 @@ import {
 import { WorldState } from '../sim/engine.ts';
 import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { HudView } from '../ui/hud.ts';
+import { isSmokeEmis } from '../render3d/smoke.ts';
 import {
   MAP_SIZE,
   TILE_H,
@@ -323,6 +324,7 @@ function findCoplanarOverlaps(batches: GeoBatch[]): CoplanarOverlapHit[] {
   const buckets = new Map<string, TriRec[]>();
   for (const batch of batches) {
     for (let i = 0; i < batch.pos.length; i += 9) {
+      if (isSmokeEmis(batch.emis[i / 3])) continue; // animated smoke puffs never z-fight
       const ax = batch.pos[i], ay = batch.pos[i + 1], az = batch.pos[i + 2];
       const bx = batch.pos[i + 3], by = batch.pos[i + 4], bz = batch.pos[i + 5];
       const cx = batch.pos[i + 6], cy = batch.pos[i + 7], cz = batch.pos[i + 8];
@@ -2175,6 +2177,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
       const buckets = new Map<string, Tri[]>();
       for (const bat of batches) {
         for (let i = 0; i < bat.pos.length; i += 9) {
+          if (isSmokeEmis(bat.emis[i / 3])) continue; // animated smoke puffs never z-fight
           const v = Array.from(bat.pos.subarray(i, i + 9)), nx = bat.nor[i], ny = bat.nor[i + 1], nz = bat.nor[i + 2];
           const d = nx * v[0] + ny * v[1] + nz * v[2];
           const key = `${Math.round(nx * 20)}:${Math.round(ny * 20)}:${Math.round(nz * 20)}:${Math.round(d * 200)}`;

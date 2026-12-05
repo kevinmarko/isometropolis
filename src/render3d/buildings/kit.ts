@@ -13,6 +13,7 @@ import { FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile } from '../coords3d.ts
 import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer } from '../vegetation3d.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import type { VisualDistrict } from './districtStyle.ts';
+import { smokeTag } from '../smoke.ts';
 
 export { rgb, shade, mix, FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile };
 export type { RGB, V3 };
@@ -2335,7 +2336,22 @@ export interface PitchedRoofOpts {
   chimney?: boolean | { u?: number; v?: number; col?: RGB; h?: number };
 }
 
-/** Brick/stone chimney stack with corbelled cap and clay flue pot. */
+/**
+ * Animated smoke stream above a stack mouth at (u, y, v): `n` puffs of radius ~`r` in the emissive batch, each tagged
+ * with its loop phase (smoke.ts). The chunk shader lifts them downwind and fades them out, so the plume moves
+ * without ever rebuilding the mesh. Callers skip it for boarded / abandoned lots.
+ */
+export function smokePuffs(f: Frame, u: number, y: number, v: number, r: number, n = 3, tint: RGB = rgb('#d4d1ca'), seg = 7, rings = 4): void {
+  const w = f.p(u, y, v);
+  const count = Math.max(2, n);
+  for (let i = 0; i < count; i++) {
+    const rr = r * (0.9 + 0.25 * Math.sin(i * 2.1));
+    const yc = y + rr * 0.7;
+    f.ellipsoid(f.b.e, u, yc, v, rr, rr * 0.78, rr, shade(tint, 1 - (i / Math.max(1, count - 1)) * 0.08), seg, rings, smokeTag(i, count, w[0], w[2], rr));
+  }
+}
+
+/** Brick/stone chimney stack with corbelled cap and clay flue pot. `smoky` adds a working plume (not for boarded lots). */
 export function chimneyStack(
   f: Frame,
   u: number,
@@ -2343,7 +2359,8 @@ export function chimneyStack(
   y: number,
   h = 0.14,
   col: RGB = P.bricks[0],
-  w = 0.042
+  w = 0.042,
+  smoky = false
 ): void {
   // sub-pixel at city scale: near-only LOD detail
   detail(f, () => {
@@ -2352,6 +2369,7 @@ export function chimneyStack(
     f.box(s, u, y, v, w, safeH, w, col, { top: shade(col, 0.85) });
     f.box(s, u, y + safeH, v, w + 0.012, 0.012, w + 0.012, shade(P.limestone[1], 0.92));
     f.cyl(s, u, y + safeH + 0.012, v, w * 0.24, 0.018, shade(P.terracottaDark, 0.9), 6);
+    if (smoky) smokePuffs(f, u, y + safeH + 0.03, v, Math.max(0.016, w * 0.55), 4, rgb('#bdbab4'), 6, 3);
   });
 }
 

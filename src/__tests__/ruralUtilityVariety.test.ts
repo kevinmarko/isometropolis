@@ -19,6 +19,7 @@ import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, build
 import { buildCoalStation, buildGasworks } from '../render3d/buildings/powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from '../render3d/buildings/utilityVariants.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
+import { isSmokeEmis } from '../render3d/smoke.ts';
 
 type P2 = [number, number];
 const N = 14;
@@ -140,6 +141,7 @@ function coplanarHits(bats: GeoBatch[]): number {
   const buckets = new Map<string, T[]>();
   for (const bat of bats) {
     for (let i = 0; i < bat.pos.length; i += 9) {
+      if (isSmokeEmis(bat.emis[i / 3])) continue; // animated smoke puffs never z-fight
       const v = Array.from(bat.pos.subarray(i, i + 9)), n = Array.from(bat.nor.subarray(i, i + 3));
       const d = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
       const rec: T = { n, d, v, c: Array.from(bat.col.subarray(i, i + 3)), bb: [Math.min(v[0], v[3], v[6]), Math.max(v[0], v[3], v[6]), Math.min(v[1], v[4], v[7]), Math.max(v[1], v[4], v[7]), Math.min(v[2], v[5], v[8]), Math.max(v[2], v[5], v[8])] };
@@ -195,7 +197,7 @@ function check(label: string, r: Built, expectGeometry = true): string[] {
 
 function maxEmis(bats: GeoBatch[]): number {
   let m = 0;
-  for (const bat of bats) for (const e of bat.emis) m = Math.max(m, e);
+  for (const bat of bats) for (const e of bat.emis) if (!isSmokeEmis(e)) m = Math.max(m, e);
   return m;
 }
 

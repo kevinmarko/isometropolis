@@ -38,6 +38,7 @@ import {
   chimneyStack,
   cornerSide,
   detail,
+  smokePuffs,
   fence,
   hash01,
   lawn,
@@ -150,15 +151,10 @@ function quadUp(f: Frame, bat: GeoBatch, a: V3, b: V3, cc: V3, d: V3, col: RGB, 
   else f.quad(bat, d, cc, b, a, col, e);
 }
 
-/** Hearth smoke: a few pale puffs rising and drifting (near-only). */
+/** Hearth smoke: a few pale puffs that rise and drift off downwind (shader-animated, see smoke.ts; near-only). */
 function smoke(c: Ctx, u: number, y: number, v: number, n = 3): void {
   if (c.boarded) return;
-  detail(c.f, () => {
-    for (let i = 0; i < n; i++) {
-      const k = 0.012 + i * 0.006;
-      c.f.ellipsoid(c.s, u + i * 0.012, y + 0.022 + i * 0.034, v - i * 0.008, k, k * 0.8, k, shade(SMOKE, 1 - i * 0.04), 5, 3);
-    }
-  });
+  detail(c.f, () => smokePuffs(c.f, u, y + 0.01, v, 0.016, n, SMOKE, 5, 3));
 }
 
 /** Open hearth: a ring of stones (near-only) and an ember bed that glows only on lit lots. */
