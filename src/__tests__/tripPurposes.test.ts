@@ -223,6 +223,7 @@ describe('traffic diagnosis', () => {
     w.roadVolumeVeh = veh;
     w.roadVolumeVehDeck = new Float32Array(MAP_SIZE * MAP_SIZE);
     w.roadVolumeByPurpose = parts;
+    w.roadVcRatio = undefined; // the solver's v/c belongs to the solved volumes, not these synthetic ones
     return { w, civId: w.getChosenCiv().id };
   }
 
@@ -420,5 +421,41 @@ describe('traffic lens on the 3D heatmap', () => {
     expect(work[0]).toBeGreaterThan(work[1]); // commuters fill it
     expect(night[1]).toBeGreaterThan(night[0]); // the going-out crowd does not: green
     expect(colorOf({ lens: ALL_TRAFFIC, volumes: vols, phase: 'morning_rush' })).toEqual(all);
+  });
+});
+
+describe('solver speed shortcuts', () => {
+  it('the diagnosis reads the solver v/c and finds the same spots as recomputing capacities', () => {
+    const w = city();
+    const civ = w.getChosenCiv();
+    const s = solveAt(w, MORNING);
+    expect(w.roadVcRatio).toBeDefined();
+    const fast = diagnoseTraffic(w, civ.id, s);
+    const slow = diagnoseTraffic({ ...w, tiles: w.tiles, dayTime: w.dayTime, roadVolumeVeh: w.roadVolumeVeh, roadVolumeVehDeck: w.roadVolumeVehDeck, roadVolumeByPurpose: w.roadVolumeByPurpose, roadVcRatio: undefined }, civ.id, s);
+    expect(fast.hotspots.map((h) => [h.x, h.y, h.tiles, h.level, h.cause])).toEqual(slow.hotspots.map((h) => [h.x, h.y, h.tiles, h.level, h.cause]));
+    expect(fast.headline).toBe(slow.headline);
+  });
+
+  it('an idle purpose reuses its cached route: the same figures as a fresh search, and a road change re-searches', () => {
+    const a = city();
+    solveAt(a, MORNING); // leisure is idle at the morning rush: its routes are searched and cached
+    const cached = solveAt(a, MORNING).byPurpose!;
+    const b = city(); // a new map: nothing cached
+    const fresh = solveAt(b, MORNING).byPurpose!;
+    for (const p of TRIP_PURPOSES) {
+      expect(cached[p].dailyTrips).toBe(fresh[p].dailyTrips);
+      expect(cached[p].avgMin).toBe(fresh[p].avgMin);
+      expect(cached[p].carSharePct).toBe(fresh[p].carSharePct);
+    }
+    // Cut the road between the homes and the shops: the cached routes are dropped, so no flow drives through the gap
+    const crosses = (w: WorldState): boolean =>
+      [...w.odFlowIndex.values()].some((fl) => fl.some((f) => f.purpose === 'leisure' && f.path?.some((c) => c.x === 66 && c.y === 64)));
+    expect(crosses(a)).toBe(true);
+    const t = a.tiles[64][66];
+    t.structure = 'none';
+    t.roadStyle = undefined;
+    const after = solveAt(a, MORNING).byPurpose!;
+    expect(Number.isFinite(after.leisure.avgMin)).toBe(true);
+    expect(crosses(a)).toBe(false);
   });
 });

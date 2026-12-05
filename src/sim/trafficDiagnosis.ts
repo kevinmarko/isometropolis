@@ -120,6 +120,8 @@ export interface DiagnosisInput {
   roadVolumeVeh?: Float32Array;
   roadVolumeVehDeck?: Float32Array;
   roadVolumeByPurpose?: Float32Array[];
+  /** The solver's volume / capacity per tile (-1: not judged); when present the diagnosis does not recompute capacities. */
+  roadVcRatio?: Float32Array;
 }
 
 const EVENT_SURGE_VC = 1.6;
@@ -295,6 +297,7 @@ export function diagnoseTraffic(input: DiagnosisInput, civId: number, stats?: Co
   // Road tiles of this civ with their v/c
   // Module-level scratch buffers (cleared, not reallocated) keep this pass allocation-free; results never escape.
   const vc = VC_SCRATCH;
+  const solverVc = input.roadVcRatio;
   vc.fill(0);
   let maxVc = 0;
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -304,7 +307,8 @@ export function diagnoseTraffic(input: DiagnosisInput, civId: number, stats?: Co
       const t = row[x];
       if (!isRoadTile(t) || t.ownerCivId !== civId) continue;
       const idx = y * MAP_SIZE + x;
-      const v = tileVc(t, idx, veh, deck);
+      const sv = solverVc ? solverVc[idx] : -1;
+      const v = sv >= 0 ? sv : tileVc(t, idx, veh, deck);
       vc[idx] = v;
       if (v > maxVc) maxVc = v;
     }
