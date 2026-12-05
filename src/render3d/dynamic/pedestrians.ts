@@ -7,6 +7,7 @@ import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
+import { isNightlifeVenue, nightlifeQueueSize } from '../../sim/nightlife.ts';
 import { CHUNK, WATER_Y, groundHeightAt, hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { isNaturalTile, terrainSurfaceHeightAt } from '../terrainField.ts';
 import { roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
@@ -291,9 +292,14 @@ interface AmbientWalker {
   fixedY: number;
   /** Stable keep-hash in [0,1): the lowest values stay when the crowd is thinned (companions share their leader's). */
   keep: number;
+  /** After-dark crowd (queues outside clubs and casinos): shown only at night, more of them the later it gets. */
+  nightOnly: boolean;
 }
 
-const MAX_AMBIENT_WALKERS = 960;
+/** Daytime ambient crowd cap; the after-dark venue queues are added on top of it so thinning never drops them. */
+const DAY_AMBIENT_CAP = 960;
+const MAX_QUEUE_WALKERS = 280;
+const MAX_AMBIENT_WALKERS = DAY_AMBIENT_CAP + MAX_QUEUE_WALKERS;
 const AMBIENT_REBUILD_MIN_SEC = 2.5;
 
 function parseHexColor(hex: string | undefined, fallback: number): number {
@@ -395,6 +401,7 @@ function walkerFrom(spec: PersonSpec, kind: AmbientKind, init: Partial<AmbientWa
     dirZ: 1,
     fixedY: Number.NaN,
     keep: 0,
+    nightOnly: false,
     ...init,
   };
 }
@@ -472,6 +479,7 @@ export class PedestrianManager {
 
     const tiles = state.tiles;
     const candidates: AmbientWalker[] = [];
+    const queue: AmbientWalker[] = [];
 
     // 1. Horizontal & vertical paved sidewalk runs (with companions walking beside the leader)
     const usedH = new Uint8Array(MAP_SIZE * MAP_SIZE);
@@ -624,6 +632,7 @@ export class PedestrianManager {
         const R: Rand = (s) => hash01(x, y, 400 + s);
         if (isSidewalkRoad(t)) {
           this.addShopfrontIdlers(tiles, t, x, y, R, candidates);
+          this.addVenueQueues(tiles, t, x, y, R, queue);
         } else if (st === 'pedestrian_street') {
           for (let k = 0; k < 2; k++) {
             const off = k === 0 ? -0.09 : 0.09;
@@ -679,14 +688,17 @@ export class PedestrianManager {
       }
     }
 
-    if (candidates.length <= MAX_AMBIENT_WALKERS) {
+    if (candidates.length <= DAY_AMBIENT_CAP) {
       for (let i = 0; i < candidates.length; i++) this.ambient.push(candidates[i]);
     } else {
-      const step = candidates.length / MAX_AMBIENT_WALKERS;
-      for (let i = 0; i < MAX_AMBIENT_WALKERS; i++) {
+      const step = candidates.length / DAY_AMBIENT_CAP;
+      for (let i = 0; i < DAY_AMBIENT_CAP; i++) {
         this.ambient.push(candidates[Math.floor(i * step)]);
       }
     }
+    // After-dark queues outside the clubs and casinos ride on top of the cap (evenly thinned if there are too many)
+    const queueStep = Math.max(1, queue.length / MAX_QUEUE_WALKERS);
+    for (let i = 0; i < Math.min(queue.length, MAX_QUEUE_WALKERS); i++) this.ambient.push(queue[Math.floor(i * queueStep)]);
     // Stable keep-hash: from the phase (companions share it, so groups thin together); sitters have no
     // phase, so they hash their seat position.
     for (let i = 0; i < this.ambient.length; i++) {
@@ -741,6 +753,45 @@ export class PedestrianManager {
             phase: R(250 + d),
             dirX: nx,
             dirZ: nz,
+          })
+        );
+      }
+    }
+  }
+
+  /**
+   * After dark, people line up on the sidewalk outside every lit club, bar and casino, facing the door: a short
+   * queue per road tile along the frontage (longer for the big draws). Hidden by day; see `nightOnly`.
+   */
+  private addVenueQueues(tiles: Tile[][], t: Tile, x: number, y: number, R: Rand, out: AmbientWalker[]): void {
+    const spec = roadWidthSpec(t.roadStyle ?? 'cobble', t.level);
+    const edge = 0.5 - 0.035;
+    if (edge <= spec.kRoad + 0.01) return;
+    for (let d = 0; d < 4; d++) {
+      const [nx, nz] = NEIGH4[d];
+      const vt = tiles[y + nz]?.[x + nx];
+      if (!vt || !isNightlifeVenue(vt.structure) || vt.buildProgress < 100) continue;
+      // same "lit" test the 3D lot uses: unpowered or abandoned venues have no crowd
+      if (vt.powered === false || vt.missingUtility === 'power' || vt.missingUtility === 'road' || vt.missingUtility === 'job') continue;
+      if (vt.plagueTimer > 0) continue;
+      const n = Math.round(nightlifeQueueSize(vt.structure) * (0.65 + 0.35 * R(800 + d)));
+      if (n <= 0 || R(810 + d) > 0.9) continue;
+      const step = 0.085;
+      for (let k = 0; k < n; k++) {
+        const along = (k - (n - 1) / 2) * step;
+        const arch: CivilianArch = R(820 + d * 8 + k) < 0.3 ? 'commuter' : 'pedestrian';
+        const look = arch === 'pedestrian' ? pickFrom([LOOK_CASUAL, LOOK_BAG, LOOK_HAT], R(830 + d * 8 + k)) : undefined;
+        out.push(
+          walkerFrom(makePerson(arch, (s) => R(840 + d * 40 + k * 5 + s), look), 'idle', {
+            ax: x + 0.5 + nx * edge + (nx === 0 ? along : 0),
+            az: y + 0.5 + nz * edge + (nz === 0 ? along : 0),
+            yOffset: spec.sidewalkH,
+            isRoadSurface: true,
+            // never 0: the keep-hash and the night fade both derive from the phase
+            phase: 0.05 + 0.9 * R(850 + d * 8 + k),
+            dirX: nx,
+            dirZ: nz,
+            nightOnly: true,
           })
         );
       }
@@ -1123,7 +1174,7 @@ export class PedestrianManager {
     mesh: TerrainMeshCache,
     dt: number,
     timeSec: number,
-    _nightFactor: number,
+    nightFactor: number,
     targetX: number,
     targetZ: number,
     cullR: number,
@@ -1237,11 +1288,15 @@ export class PedestrianManager {
     const bins = this._bins;
     bins.fill(0);
     const sitFrac = smoothstep01((THIN_R1 - viewR) / (THIN_R1 - SITTER_FULL_R));
+    // 0 by day, all of the queue by about midnight
+    const queueFrac = clamp((nightFactor - 0.2) / 0.7, 0, 1);
     let inView = 0;
     for (let i = 0; i < this.ambient.length; i++) {
       const w = this.ambient[i];
       this._aok[i] = 0;
       if (w.kind === 'seated' && (raining || w.keep >= sitFrac)) continue; // no benches at this LOD / in the rain
+      // the queues form as dusk falls: a stable per-person threshold so the line grows from the door outward
+      if (w.nightOnly && w.phase >= queueFrac) continue;
       let px = w.ax;
       let pz = w.az;
       let dx = w.dirX;

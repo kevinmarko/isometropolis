@@ -389,6 +389,45 @@ describe('nightlife venues: 3D models', () => {
     }
   });
 
+  it('searchlight and laser beams are tagged night-only (emissive +4) so they vanish by day; the building itself is not', () => {
+    for (const st of ['neon_casino', 'nightclub'] as const) {
+      setup(st, 3, true);
+      const b = build(world, mesh);
+      const vals = Array.from(b.emissive.emis);
+      expect(vals.some((e) => e >= 4), `${st} has beam vertices`).toBe(true);
+      expect(vals.some((e) => e > 0 && e < 4), `${st} body glow is not night-only`).toBe(true);
+      setup(st, 3, false);
+      expect(maxEmis(build(world, mesh)), `${st} unpowered`).toBe(0);
+    }
+  });
+
+  it('the Sphere casino skin is an LCD: powered cells carry grid tags in the LCD band, unpowered ones are dark panels', () => {
+    let spot: [number, number] | null = null;
+    for (let y0 = 17; y0 <= 26 && !spot; y0++) for (let x0 = 17; x0 <= 26 && !spot; x0++) if (casinoVariantAt(x0, y0) === 'sphere') spot = [x0, y0];
+    expect(spot).not.toBeNull();
+    const [x0, y0] = spot!;
+    const lcdVals = (powered: boolean): number[] => {
+      for (let y = 14; y <= 30; y++) for (let x = 14; x <= 30; x++) resetTile(world.tiles[y][x]);
+      for (let x = x0 - 1; x <= x0 + 3; x++) world.tiles[y0 + 3][x].structure = 'road';
+      for (let dy = 0; dy < 3; dy++) {
+        for (let dx = 0; dx < 3; dx++) {
+          const t = world.tiles[y0 + dy][x0 + dx];
+          t.structure = 'neon_casino';
+          t.structureEra = 3;
+          t.level = 2;
+          t.powered = powered;
+          t.multiTileOrigin = { x: x0, y: y0 };
+          t.multiTileSize = { w: 3, h: 3 };
+        }
+      }
+      return Array.from(build(world, mesh).emissive.emis).filter((e) => e >= 8 && e < 9);
+    };
+    const on = lcdVals(true);
+    // 64 x 28 cells; the two pole rows are triangles, the rest quads of two triangles (x3 vertices) each
+    expect(new Set(on.map((e) => Math.round(e * 2048))).size).toBe(64 * 28);
+    expect(lcdVals(false)).toEqual([]);
+  });
+
   it('every neon casino resort theme (3x3) is overlap-free, inside its lot, finite and glows only when powered', () => {
     const spots = new Map<string, Array<[number, number]>>();
     for (let y0 = 17; y0 <= 26; y0++) {

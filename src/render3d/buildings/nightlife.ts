@@ -17,9 +17,13 @@
  * `lit` (an unpowered, abandoned or damaged lot draws no emissive geometry at all), nothing leaves the lot,
  * and layered faces keep a millimetre apart so nothing z-fights.
  *
- * Salts 461-476 are reserved for this file's `lot.r` / hash rolls (473 picks the casino theme, 474 the Sphere's LED scheme).
+ * Salts 461-476 are reserved for this file's `lot.r` / hash rolls (473 picks the casino theme; 476 jitters the Sphere's dead panel).
+ * `c.rnd` offsets 900-999 belong to the street-venue lighting (roof boards: 910 jazz, 920 karaoke, 930 nightclub, 940 pool hall,
+ * 950 card room, 960 cabaret; 970-989 night-market stall boards); 700-799 are the resort helpers (window seeds c.seed+700..735 on the
+ * Luxor steps; `hash01` salts 741-743 for the Mirage tower panes and 751-754 for its volcano rock jitter).
  */
 import type { GeoBatch } from '../geoKit.ts';
+import { LCD_COLS, LCD_ROWS, lcdEmisTag } from '../lcdSphere.ts';
 import type { NightlifeVenue } from '../../sim/nightlife.ts';
 import {
   FLOOR_H,
@@ -45,7 +49,10 @@ import {
   shade,
   tintCol,
   weatherCol,
+  WinOpts,
   windowedBlock,
+  windowRows,
+  rowYs,
 } from './kit.ts';
 
 export type NightlifeBuilderType = NightlifeVenue;
@@ -274,7 +281,17 @@ export function buildJazzClub(lot: Lot): void {
   if (!c.boarded) {
     glowBox(c, u0 + 0.12, topY + 0.004, v1 - 0.1, 0.12, 0.012, 0.012, c.n2);
     glowBox(c, u0 + 0.12, topY + 0.016, v1 - 0.1, 0.02, 0.03, 0.012, c.n2);
+    // standing roof sign over the street, a neon band under the cornice line and a lit balcony string
+    roofBoard(c, -0.06, v1 - 0.05, topY, 0.3, 0.06, c.n1, NEON.warmWhite, 910);
+    glowRbox(c, u0 + 0.03, v1 + 0.002, u1 - 0.03, v1 + 0.01, topY - 0.032, 0.008, c.n2);
+    festoon(c, u0 + 0.1, u1 - 0.12, v1 + 0.062, Y0 + gH + 0.075, 9, 0.012, 0.008, [NEON.warmWhite, c.n1, NEON.warmWhite, c.n2]);
   }
+  // Street string lights over the queue, then the velvet-rope lane out of the door
+  if (!c.boarded) {
+    for (const pu of [-0.2, 0.2]) c.f.box(c.m, pu, Y0, v1 + 0.1, 0.006, 0.135, 0.006, P.steelDark);
+    festoon(c, -0.2, 0.2, v1 + 0.1, Y0 + 0.135, 8, 0.022, 0.009, [NEON.warmWhite, c.n1, NEON.amber, c.n2]);
+  }
+  queueLane(c, 0, v1 + 0.004, 0.085, 0.06);
   hvac(f, u1 - 0.14, v0 + 0.12, topY, 0.07, 0.05, 0.035);
   detail(f, () => {
     lampPost(f, u0 - 0.03, v1 + 0.05, 0, 0.1, c.on);
@@ -336,8 +353,23 @@ export function buildIzakayaAlley(lot: Lot): void {
     for (let k = 0; k < segs; k++) {
       glowBox(c, sx, sy0 + 0.008 + k * 0.05, v1 + 0.0265, 0.022, 0.04, 0.007, k % 2 === 0 ? c.n1 : c.n2);
     }
+    // Second lantern pair on a rail at the upper floor, a neon bar sign under the eave and a glowing roof lantern
+    f.box(c.m, um, Y0 + FLOOR_H * 1.6, v1 + 0.028, sw * 0.7, 0.004, 0.006, P.steelDark);
+    for (const k of [0, 1]) {
+      glowCyl(c, um + (k === 0 ? -1 : 1) * sw * 0.2, Y0 + FLOOR_H * 1.6 - 0.034, v1 + 0.028, 0.0105, 0.03, LANTERN_RED, 6, rgb('#a8362a'));
+    }
+    if (!c.boarded) {
+      glowRbox(c, uA + 0.012, v1 + 0.002, uB - 0.012, v1 + 0.01, topY - 0.036, 0.008, i % 2 === 0 ? c.n2 : c.n1);
+      glowCyl(c, uB - 0.04, topY, v0 + 0.1, 0.01, 0.026, LANTERN_RED, 6, rgb('#a8362a'));
+    }
     // Roof AC units and a tiny roof lantern
     hvac(f, um, v0 + 0.05, topY, 0.05, 0.035, 0.026);
+  }
+  // One long string of bulbs and lanterns slung across the alley mouth between two poles
+  if (!c.boarded) {
+    const fv = vFront + 0.056;
+    for (const pu of [-total / 2 - 0.04, total / 2 + 0.04]) f.box(c.m, pu, Y0, fv, 0.006, 0.14, 0.006, P.steelDark);
+    festoon(c, -total / 2 - 0.04, total / 2 + 0.04, fv, Y0 + 0.14, 12, 0.026, 0.008, [NEON.warmWhite, LANTERN_RED, NEON.amber]);
   }
 }
 
@@ -396,6 +428,17 @@ export function buildRooftopBar(lot: Lot): void {
   for (const pu of [u0 + 0.05, u1 - 0.05]) f.box(c.m, pu, deckTop, v1 - 0.06, 0.006, 0.075, 0.006, P.steelDark);
   bulbRowU(c, u0 + 0.06, u1 - 0.06, v1 - 0.06, fy, 7, 0.01, NEON.warmWhite);
 
+  // Neon rim on top of the glass balustrade, a second festoon across mid-deck, a neon cocktail on the bar and a lane at the lift
+  if (!c.boarded) {
+    neonRing(c, u0 + 0.012, v0 + 0.014, u1 - 0.012, v1 - 0.014, deckTop + gh, c.n2, 0.006, 0.006);
+    const mv = (v0 + v1) / 2;
+    for (const pu of [u0 + 0.05, u1 - 0.05]) f.box(c.m, pu, deckTop, mv, 0.006, 0.08, 0.006, P.steelDark);
+    festoon(c, u0 + 0.05, u1 - 0.05, mv, deckTop + 0.08, 8, 0.016, 0.009, [NEON.warmWhite, c.n1, NEON.warmWhite, c.n2]);
+    martiniNeon(c, u0 + 0.14, deckTop + 0.026, v0 + 0.065, c.n1);
+    glowRbox(c, u0 + 0.02, v1 + 0.002, u1 - 0.02, v1 + 0.01, topY - 0.012, 0.008, c.n2);
+  }
+  queueLane(c, 0, v1 + 0.004, 0.09, 0.07);
+
   // Tall "SKY" blade sign rising above the roofline on the front corner
   const bu = u1 - 0.035;
   const by = Y0 + 0.12;
@@ -436,6 +479,16 @@ export function buildKaraokeTower(lot: Lot): void {
 
   // Flat "KTV" fascia over the entrance
   frontSign(c, 0, v1, Y0 + 0.108, 0.22, 0.05, c.n1, 3, 30);
+  // Velvet-rope lane out of the lobby, glowing LED edges up both front corners and neon floor bands on the facade
+  queueLane(c, 0, v1 + 0.004, 0.11, 0.1);
+  if (!c.boarded) {
+    for (const side of [-1, 1]) {
+      glowRbox(c, side > 0 ? u1 - 0.012 : u0 + 0.002, v1 + 0.0025, side > 0 ? u1 - 0.002 : u0 + 0.012, v1 + 0.0105, Y0 + 0.1, topY - Y0 - 0.14, side > 0 ? c.n2 : c.n1);
+    }
+    for (let k = 2; k < floors; k += 2) {
+      glowRbox(c, u0 + 0.014, v1 + 0.0035, u1 - 0.014, v1 + 0.0105, Y0 + FLOOR_H * k, 0.006, k % 4 === 2 ? c.n2 : NEON.warmWhite);
+    }
+  }
 
   // Sign forest: vertical boards hanging off both front corners and flat boards on the side faces
   const cols = [c.n1, c.n2, NEON.warmWhite];
@@ -467,6 +520,8 @@ export function buildKaraokeTower(lot: Lot): void {
   glowRbox(c, u1 - ring + 0.006, v0 + ring - 0.006, u1 + 0.006, v1 - ring + 0.006, wallTop + 0.002, 0.014, c.n1);
   f.cyl(c.m, 0, topY + 0.004, 0, 0.006, 0.12, P.steelDark, 5);
   glowBox(c, 0, topY + 0.124, 0, 0.016, 0.016, 0.016, NEON.red, 1, rgb('#9a3a30'));
+  // Standing roof sign facing the street
+  if (!c.boarded) roofBoard(c, 0, v1 - 0.06, topY, 0.26, 0.06, c.n2, NEON.warmWhite, 920);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -513,16 +568,23 @@ export function buildNightclub(lot: Lot): void {
   // Club name board above the door
   frontSign(c, 0, v1, Y0 + 0.16, 0.34, 0.05, c.n1, 5, 40);
 
-  // Queue rope stanchions (near detail)
-  detail(f, () => {
-    for (let i = 0; i < 4; i++) {
-      const qu = dw + 0.07 + i * 0.07;
-      f.box(c.m, qu, Y0, v1 + 0.09, 0.006, 0.034, 0.006, P.gold);
-      f.box(c.m, -qu, Y0, v1 + 0.09, 0.006, 0.034, 0.006, P.gold);
+  // Velvet-rope lane out of the portal (red carpet, glowing runway edges, gold stanchions and ropes)
+  queueLane(c, 0, v1 + 0.024, 0.1, dw + 0.07);
+
+  // Light wall: vertical LED bars along the facade, a low LED skirt and a festoon string over the queue
+  if (!c.boarded) {
+    const nb = Math.max(4, Math.round((u1 - u0) / 0.23));
+    for (let i = 0; i < nb; i++) {
+      const bu = u0 + 0.06 + ((u1 - u0 - 0.12) * (i + 0.5)) / nb;
+      if (Math.abs(bu) < 0.2) continue;
+      glowRbox(c, bu - 0.005, v1 + 0.0025, bu + 0.005, v1 + 0.0085, Y0 + 0.045, 0.12, i % 2 === 0 ? c.n1 : c.n2);
     }
-    f.rbox(s, dw + 0.07, v1 + 0.0885, dw + 0.07 + 0.21, v1 + 0.0915, Y0 + 0.024, 0.004, wc(rgb('#7a1f2a')));
-    f.rbox(s, -dw - 0.07 - 0.21, v1 + 0.0885, -dw - 0.07, v1 + 0.0915, Y0 + 0.024, 0.004, wc(rgb('#7a1f2a')));
-  });
+    glowRbox(c, u0 + 0.04, v1 + 0.0065, -dw - 0.03, v1 + 0.0135, Y0 + 0.032, 0.006, c.n2);
+    glowRbox(c, dw + 0.03, v1 + 0.0065, u1 - 0.04, v1 + 0.0135, Y0 + 0.032, 0.006, c.n2);
+    for (const pu of [-0.5, 0.5]) f.box(c.m, pu, Y0, v1 + 0.112, 0.006, 0.2, 0.006, P.steelDark);
+    festoon(c, -0.5, 0.5, v1 + 0.112, Y0 + 0.2, 12, 0.03, 0.009, [NEON.warmWhite, c.n1, c.n2]);
+    roofBoard(c, u1 - 0.3, v1 - 0.08, roofY, 0.36, 0.07, c.n1, c.n2, 930);
+  }
 
   // Laser beams fanning out of a roof emitter (double-sided quads, only when the lot is lit)
   f.box(c.m, 0, roofY + 0.02, (v0 + v1) / 2, 0.05, 0.03, 0.04, P.steelDark);
@@ -539,8 +601,8 @@ export function buildNightclub(lot: Lot): void {
         const b: [number, number, number] = [bu + w, by, bv];
         const cc: [number, number, number] = [tu + w * 0.4, ty, bv];
         const d: [number, number, number] = [tu - w * 0.4, ty, bv];
-        if (flip) f.quad(c.e, d, cc, b, a, col, 0.95);
-        else f.quad(c.e, a, b, cc, d, col, 0.95);
+        if (flip) f.quad(c.e, d, cc, b, a, col, NIGHT_ONLY + 0.95);
+        else f.quad(c.e, a, b, cc, d, col, NIGHT_ONLY + 0.95);
       }
       // the cross-plane keeps the beam visible from the side
       for (const flip of [false, true]) {
@@ -548,8 +610,8 @@ export function buildNightclub(lot: Lot): void {
         const b: [number, number, number] = [bu, by, bv + w];
         const cc: [number, number, number] = [tu, ty, bv + w * 0.4];
         const d: [number, number, number] = [tu, ty, bv - w * 0.4];
-        if (flip) f.quad(c.e, d, cc, b, a, col, 0.95);
-        else f.quad(c.e, a, b, cc, d, col, 0.95);
+        if (flip) f.quad(c.e, d, cc, b, a, col, NIGHT_ONLY + 0.95);
+        else f.quad(c.e, a, b, cc, d, col, NIGHT_ONLY + 0.95);
       }
     }
   }
@@ -603,6 +665,18 @@ export function buildCabaretTheater(lot: Lot): void {
   frontSign(c, 0, v1, my + 0.026, mw * 0.95, 0.052, c.n1, 7, 50);
   // Neon script bar under the cornice
   glowRbox(c, u0 + 0.06, v1 + 0.004, u1 - 0.06, v1 + 0.012, topY - 0.07, 0.008, c.n2);
+  // Velvet-rope lane under the marquee, festoons on either side of it and glowing front corner tubes
+  queueLane(c, 0, v1 + 0.004, 0.1, 0.13);
+  if (!c.boarded) {
+    const fe = mw / 2 + 0.06;
+    for (const pu of [u0 + 0.05, -fe, fe, u1 - 0.05]) f.box(c.m, pu, Y0, v1 + 0.075, 0.006, 0.17, 0.006, P.steelDark);
+    festoon(c, u0 + 0.05, -fe, v1 + 0.075, Y0 + 0.17, 10, 0.024, 0.008, [NEON.warmWhite, c.n1, NEON.amber]);
+    festoon(c, fe, u1 - 0.05, v1 + 0.075, Y0 + 0.17, 10, 0.024, 0.008, [NEON.warmWhite, c.n1, NEON.amber]);
+    for (const side of [-1, 1]) {
+      glowRbox(c, side > 0 ? u1 - 0.03 : u0 + 0.018, v1 + 0.003, side > 0 ? u1 - 0.018 : u0 + 0.03, v1 + 0.0115, Y0 + 0.03, topY - Y0 - 0.14, c.n2);
+    }
+    roofBoard(c, u1 * 0.45, v1 - 0.08, topY, 0.5, 0.075, c.n1, NEON.warmWhite, 960);
+  }
 
   // Rooftop windmill: pedestal, hub and four sails outlined in glowing red
   const wu = u0 + bw * 0.28;
@@ -660,6 +734,10 @@ export function buildNightMarket(lot: Lot): void {
     // glowing lantern under the canopy, and (LED eras) a neon banner on its front lip
     glowBox(c, u, Y0 + 0.07, v, 0.02, 0.016, 0.02, NEON.warmWhite, 0.96, rgb('#e8d6a0'));
     if (!c.warm) glowBox(c, u, Y0 + 0.088, v + (faceFront ? 1 : -1) * (stallD / 2 + 0.0175), stallW * 0.7, 0.006, 0.004, idx % 2 === 0 ? c.n1 : c.n2, 0.95);
+    // standing price board above the canopy with neon lettering
+    const vb = v + (faceFront ? 1 : -1) * (stallD / 2 - 0.012);
+    f.box(s, u, Y0 + 0.097, vb, stallW * 0.58, 0.028, 0.01, wc(SIGN_BOARD));
+    glowBox(c, u, Y0 + 0.104, vb + (faceFront ? 1 : -1) * 0.0075, stallW * 0.46, 0.014 + 0.006 * c.rnd(970 + idx), 0.006, idx % 2 === 0 ? c.n2 : NEON.warmWhite);
     idx++;
   };
   for (let r = 0; r < rows; r++) {
@@ -677,6 +755,15 @@ export function buildNightMarket(lot: Lot): void {
     for (const pu of [-poleU, poleU]) f.box(c.m, pu, Y0, v, 0.006, 0.16, 0.006, P.steelDark);
     f.box(c.m, 0, Y0 + 0.155, v, poleU * 2, 0.003, 0.003, P.steelDark);
     bulbRowU(c, -poleU + 0.02, poleU - 0.02, v, Y0 + 0.144, 9, 0.008, NEON.warmWhite);
+    // a sagging festoon and a red lantern hanging off each pole, so the aisle is lit from several heights
+    festoon(c, -poleU, poleU, v + 0.024, Y0 + 0.158, 9, 0.026, 0.007, [NEON.warmWhite, r % 2 === 0 ? c.n1 : c.n2, NEON.amber]);
+    for (const pu of [-poleU, poleU]) glowCyl(c, pu * 0.86, Y0 + 0.118, v + 0.012, 0.012, 0.03, LANTERN_RED, 6, rgb('#a8362a'));
+  }
+  // a line of paper lanterns along the back edge of the market
+  {
+    const bv = -hv + 0.07;
+    f.box(c.m, 0, Y0 + 0.13, bv, hu * 1.5, 0.003, 0.003, P.steelDark);
+    for (let k = 0; k < 9; k++) glowCyl(c, -hu * 0.72 + (hu * 1.44 * k) / 8, Y0 + 0.098, bv, 0.012, 0.03, k % 2 === 0 ? LANTERN_RED : NEON.amber, 6, rgb('#a8362a'));
   }
 
   // Gateway arch (paifang): red pillars, gold beam, tiled cap and a neon name board
@@ -690,6 +777,8 @@ export function buildNightMarket(lot: Lot): void {
   f.rbox(s, -gu - 0.04, gv - 0.03, gu + 0.04, gv + 0.03, Y0 + 0.22, 0.026, pillar, { top: wc(P.gold) });
   f.gable(s, 0, Y0 + 0.246, gv, gu * 2 + 0.16, 0.08, 0.04, wc(rgb('#2f5f6a')), true, 0.012);
   frontSign(c, 0, gv + 0.03, Y0 + 0.17, gu * 1.7, 0.044, c.n1, 8, 70);
+  // A festoon strung just behind the gate beam
+  festoon(c, -gu, gu, gv - 0.036, Y0 + 0.212, 9, 0.034, 0.008, [NEON.warmWhite, c.n1, c.n2]);
   // Lantern clusters flanking the gate
   for (const side of [-1, 1]) {
     for (let k = 0; k < 3; k++) {
@@ -701,7 +790,7 @@ export function buildNightMarket(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 /* 8. Neon casino resort: a themed Las Vegas mega-resort (3x3, six designs)                    */
 /* ------------------------------------------------------------------------------------------ */
-/** `lot.r` salt that picks the resort theme (473; 474-476 colour the Sphere). */
+/** `lot.r` salt that picks the resort theme (473). */
 export const CASINO_VARIANT_SALT = 473;
 export const CASINO_VARIANTS = ['pyramid', 'fountain_tower', 'paris', 'caesars', 'volcano', 'sphere'] as const;
 export type CasinoVariant = (typeof CASINO_VARIANTS)[number];
@@ -727,25 +816,6 @@ const BEAM_WHITE = rgb('#cffaff');
 const JET_WHITE = rgb('#e8f7ff');
 const PALM_LEAF: RGB[] = [rgb('#3f8f35'), rgb('#4fa443'), rgb('#367f2f')];
 const ROCK: RGB[] = [rgb('#6b5c52'), rgb('#5a4d45'), rgb('#7a6a5c')];
-/** Two-colour LED schemes for the Sphere (contrasting hues so the banding reads through the bloom). */
-const SPHERE_LED: Array<[RGB, RGB]> = [
-  [NEON.magenta, NEON.cyan],
-  [NEON.violet, NEON.amber],
-  [NEON.blue, NEON.magenta],
-  [NEON.green, NEON.violet],
-  [NEON.red, NEON.cyan],
-  [NEON.amber, NEON.blue],
-];
-
-/** Regular n-gon, clockwise seen with u to the right and v up (the winding `polyPrism` expects). */
-function ngon(cu: number, cv: number, r: number, n: number, rot = 0): UV[] {
-  const out: UV[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = rot - (i / n) * Math.PI * 2;
-    out.push([cu + Math.cos(a) * r, cv + Math.sin(a) * r]);
-  }
-  return out;
-}
 
 /** Vertical prism over a convex clockwise polygon (no bottom). */
 function polyPrism(f: Frame, bat: GeoBatch, pts: UV[], y: number, h: number, col: RGB, top: RGB = col, e = 0): void {
@@ -818,12 +888,15 @@ function glowBar(c: Ctx, a: V3, b: V3, w0: number, w1: number, col: RGB, e = 0.8
   else skewBar(c.f, c.m, a, b, w0, w1, c.wc(P.steelDark));
 }
 
-/** A tapering beam of light: two crossed double-sided ribbons from `a` to `b`. Nothing at all when unpowered. */
+/** Emissive offset the chunk shader reads as "night-only": the geometry fades out by day (see materials3d). */
+const NIGHT_ONLY = 4;
+
+/** A tapering beam of light: two crossed double-sided ribbons from `a` to `b`. Nothing when unpowered; gone by day. */
 function lightBeam(c: Ctx, a: V3, b: V3, wa: number, wb: number, col: RGB, e = 0.9): void {
   if (!c.on) return;
   const { f } = c;
-  dq(f, c.e, [a[0] - wa, a[1], a[2]], [a[0] + wa, a[1], a[2]], [b[0] + wb, b[1], b[2]], [b[0] - wb, b[1], b[2]], col, e);
-  dq(f, c.e, [a[0], a[1], a[2] - wa], [a[0], a[1], a[2] + wa], [b[0], b[1], b[2] + wb], [b[0], b[1], b[2] - wb], col, e);
+  dq(f, c.e, [a[0] - wa, a[1], a[2]], [a[0] + wa, a[1], a[2]], [b[0] + wb, b[1], b[2]], [b[0] - wb, b[1], b[2]], col, NIGHT_ONLY + e);
+  dq(f, c.e, [a[0], a[1], a[2] - wa], [a[0], a[1], a[2] + wa], [b[0], b[1], b[2] + wb], [b[0], b[1], b[2] - wb], col, NIGHT_ONLY + e);
 }
 
 /** Sphere / balloon whose every cell is coloured by `colFn(i, j)`; `bat` decides glow vs painted. */
@@ -1030,6 +1103,118 @@ function roofBoard(c: Ctx, u: number, v: number, y: number, w: number, h: number
   }
 }
 
+/* --- Resort detailing helpers (c.rnd offsets 700-799 are reserved for them) ------------------------ */
+
+/** Hotel-room window grid on one face of a rect: dark panes by day, warm panes by night (flicker band, lit only when powered). */
+function roomWindows(c: Ctx, u0: number, v0: number, u1: number, v1: number, side: number, y0: number, floors: number, floorH: number, k: number, o: WinOpts = {}): void {
+  windowRows(c.f, u0, v0, u1, v1, side, rowYs(y0, floors, floorH, 0.02), c.seed + k, { wFrac: 0.56, winH: floorH * 0.5, lit: litFor(c), ...o });
+}
+
+/** Local u of the bay boundaries `windowedBlock` leaves between its panes (every `bayW`), filtered by `want(k, n)`. */
+function bayStops(u0: number, u1: number, bayW: number, want: (k: number, n: number) => boolean): number[] {
+  const n = Math.max(1, Math.round((u1 - u0) / bayW));
+  const out: number[] = [];
+  for (let k = 0; k <= n; k++) if (want(k, n)) out.push(u0 + ((u1 - u0) * k) / n);
+  return out;
+}
+
+/** Pilasters on the +v face of a block: a slim shaft standing 12 mm proud with a plinth and a capital. */
+function pilasters(c: Ctx, us: number[], vWall: number, y0: number, y1: number, col: RGB, w = 0.02): void {
+  const { f, s } = c;
+  const light = shade(col, 1.06);
+  for (const u of us) {
+    f.rbox(s, u - w / 2, vWall - 0.002, u + w / 2, vWall + 0.012, y0 + 0.012, y1 - y0 - 0.024, col);
+    f.rbox(s, u - w / 2 - 0.005, vWall - 0.002, u + w / 2 + 0.005, vWall + 0.016, y0, 0.012, light);
+    f.rbox(s, u - w / 2 - 0.005, vWall - 0.002, u + w / 2 + 0.005, vWall + 0.016, y1 - 0.012, 0.012, light);
+  }
+}
+
+/** Solid (never glowing) band on a polyline wall, pushed `off` outward from `centre`: spandrels, dark panes, ledges. */
+function arcPanel(c: Ctx, pts: UV[], centre: UV, y0: number, y1: number, col: RGB, off: number, closed = false): void {
+  const out = pts.map(([pu, pv]): UV => {
+    const du = pu - centre[0], dv = pv - centre[1], d = Math.hypot(du, dv) || 1;
+    return [pu + (du / d) * off, pv + (dv / d) * off];
+  });
+  const n = closed ? out.length : out.length - 1;
+  for (let i = 0; i < n; i++) {
+    const a = out[i], b = out[(i + 1) % out.length];
+    c.f.quad(c.s, [a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], col);
+  }
+}
+
+/** Slim vertical fins (thin 4-sided posts) standing `off` outside a polyline wall: curtain-wall mullions. */
+function arcFins(c: Ctx, pts: UV[], centre: UV, y0: number, h: number, col: RGB, off: number, r = 0.0065): void {
+  for (const [pu, pv] of pts) {
+    const du = pu - centre[0], dv = pv - centre[1], d = Math.hypot(du, dv) || 1;
+    c.f.cyl(c.s, pu + (du / d) * off, y0, pv + (dv / d) * off, r, h, col, 4);
+  }
+}
+
+/** Flagpole with a banner in vertical stripes (both faces) hanging toward +u from the pole top. */
+function flag(c: Ctx, u: number, v: number, y: number, h: number, cols: RGB[]): void {
+  const { f, m, wc } = c;
+  f.cyl(m, u, y, v, 0.0045, h, P.steelDark, 5);
+  f.box(m, u, y + h, v, 0.011, 0.011, 0.011, P.gold);
+  const w = 0.13, fh = 0.075, top = y + h - 0.006, n = cols.length;
+  detail(f, () => {
+    for (let i = 0; i < n; i++) {
+      const a = u + 0.005 + (w * i) / n, b = u + 0.005 + (w * (i + 1)) / n;
+      dq(f, c.s, [a, top - fh, v], [b, top - fh, v], [b, top, v], [a, top, v], wc(cols[i]), 0);
+    }
+  });
+}
+
+/** Stone urn on a roofline or plinth: a foot and a flared belly (near-only). */
+function urn(c: Ctx, u: number, v: number, y: number, k = 1): void {
+  const { f, s, wc } = c;
+  const stone = wc(P.limestone[2]);
+  detail(f, () => {
+    f.cyl(s, u, y, v, 0.011 * k, 0.012 * k, stone, 6, 0.008 * k);
+    f.cyl(s, u, y + 0.012 * k, v, 0.008 * k, 0.03 * k, stone, 6, 0.018 * k, shade(stone, 0.8));
+  });
+}
+
+/** Bronze brazier on a stem with a flickering flame (flame is emissive only on a powered lot). */
+function brazier(c: Ctx, u: number, v: number, y = Y0): void {
+  const { f, s, wc } = c;
+  const bronze = wc(rgb('#6a5236'));
+  f.cyl(s, u, y, v, 0.015, 0.05, bronze, 6, 0.007);
+  f.cyl(s, u, y + 0.05, v, 0.007, 0.018, bronze, 6, 0.026, shade(bronze, 0.6));
+  glowCone(c, u, y + 0.068, v, 0.02, 0.05, 0.004, rgb('#ff9a2a'), 6, rgb('#6e4a30'));
+}
+
+/** Tiki torch: a wooden pole topped by a flame. */
+function tikiTorch(c: Ctx, u: number, v: number): void {
+  const { f, s, wc } = c;
+  f.cyl(s, u, Y0, v, 0.0065, 0.13, wc(P.wood), 5, 0.0055);
+  glowCone(c, u, Y0 + 0.13, v, 0.016, 0.045, 0.003, rgb('#ff9a2a'), 5, rgb('#6e4a30'));
+}
+
+/** Arc de Triomphe in miniature: two piers, an attic with a glowing frieze on both faces, a cornice and an eternal flame. */
+function arcDeTriomphe(c: Ctx, cu: number, cv: number): void {
+  const { f, s, wc } = c;
+  const stone = wc(rgb('#e6dcc6')), dk = shade(stone, 0.86);
+  const w = 0.42, d = 0.2, h = 0.34, pier = 0.1, openH = 0.21;
+  for (const side of [-1, 1]) {
+    const pc = cu + side * (w / 2 - pier / 2);
+    f.rbox(s, pc - pier / 2, cv - d / 2, pc + pier / 2, cv + d / 2, Y0, openH, stone, { top: dk });
+  }
+  f.rbox(s, cu - w / 2, cv - d / 2, cu + w / 2, cv + d / 2, Y0 + openH, h - openH, stone, { top: dk });
+  f.rbox(s, cu - w / 2 - 0.012, cv - d / 2 - 0.012, cu + w / 2 + 0.012, cv + d / 2 + 0.012, Y0 + h - 0.03, 0.034, wc(P.limestone[2]), { top: dk });
+  // base plinths flush with the piers' foot
+  for (const side of [-1, 1]) {
+    const pc = cu + side * (w / 2 - pier / 2);
+    f.rbox(s, pc - pier / 2 - 0.008, cv - d / 2 - 0.008, pc + pier / 2 + 0.008, cv + d / 2 + 0.008, Y0, 0.022, dk);
+  }
+  for (const side of [-1, 1]) {
+    const vf = cv + side * (d / 2);
+    glowRbox(c, cu - w / 2 + 0.035, Math.min(vf + side * 0.003, vf + side * 0.009), cu + w / 2 - 0.035, Math.max(vf + side * 0.003, vf + side * 0.009), Y0 + openH + 0.028, 0.022, NEON.amber);
+    glowRbox(c, cu - w / 2 + 0.035, Math.min(vf + side * 0.003, vf + side * 0.009), cu + w / 2 - 0.035, Math.max(vf + side * 0.003, vf + side * 0.009), Y0 + openH + 0.07, 0.01, NEON.warmWhite, 0.9, P.white);
+  }
+  glowBox(c, cu, Y0 + openH - 0.012, cv, w - 2 * pier - 0.02, 0.012, 0.012, NEON.amber);
+  brazier(c, cu, cv);
+}
+
 /* --- 1. Pyramid: Luxor ------------------------------------------------------------------------ */
 function casinoPyramid(c: Ctx): void {
   const { f, s, g, m, wc } = c;
@@ -1045,6 +1230,17 @@ function casinoPyramid(c: Ctx): void {
     glowRbox(c, cu - h + 0.03, cv - h - 0.009, cu + h - 0.03, cv - h - 0.002, by, 0.012, band);
     glowRbox(c, cu + h + 0.002, cv - h + 0.03, cu + h + 0.009, cv + h - 0.03, by, 0.012, band);
     glowRbox(c, cu - h - 0.009, cv - h + 0.03, cu - h - 0.002, cv + h - 0.03, by, 0.012, band);
+    // hotel-room panes in the lower half of each glass step (the neon band keeps the upper half) ...
+    if (i < 9) {
+      const bays = Math.max(3, Math.round((2 * h) / 0.2));
+      for (let side = 0; side < 4; side++) {
+        roomWindows(c, cu - h, cv - h, cu + h, cv + h, side, y + 0.012, 1, tH, 700 + i * 4 + side, { bays, wFrac: 0.5, winH: 0.03 });
+      }
+    }
+    // ... and a glowing "inclinator" lamp on every step corner, climbing the four edges to the apex
+    detail(c.f, () => {
+      for (const su of [-1, 1]) for (const sv of [-1, 1]) glowBox(c, cu + su * h, y, cv + sv * h, 0.02, tH, 0.02, i % 2 === 0 ? NEON.cyan : NEON.warmWhite, 0.96, P.white);
+    });
     y += tH;
   }
   const apex = y;
@@ -1054,6 +1250,22 @@ function casinoPyramid(c: Ctx): void {
   skyBeam(c, cu, apex + 0.1, cv, 1.5);
   // glowing entrance portal at the foot of the pyramid
   glowRbox(c, cu - 0.14, cv + R + 0.004, cu + 0.14, cv + R + 0.016, Y0, 0.075, NEON.amber);
+  // Egyptian gateway: two tapering pylons with glowing glyph marks, a gold lintel and winged-sun medallion, braziers
+  {
+    const pv = cv + R + 0.07, sandDk2 = wc(shade(SAND, 0.9));
+    for (const side of [-1, 1]) {
+      skewBar(f, s, [side * 0.27, Y0, pv], [side * 0.27, Y0 + 0.3, pv], 0.12, 0.085, wc(SAND));
+      f.rbox(s, side * 0.27 - 0.05, pv - 0.05, side * 0.27 + 0.05, pv + 0.05, Y0 + 0.3, 0.018, sandDk2, { top: wc(P.gold) });
+      for (let g2 = 0; g2 < 3; g2++) {
+        const gy = Y0 + 0.07 + g2 * 0.07, half = 0.06 - ((gy - Y0) / 0.3) * 0.0175;
+        glowBox(c, side * 0.27, gy, pv + half, 0.034 - g2 * 0.004, 0.026, 0.01, g2 % 2 === 0 ? NEON.amber : NEON.cyan);
+      }
+    }
+    f.rbox(s, -0.205, pv - 0.05, 0.205, pv + 0.05, Y0 + 0.09, 0.03, wc(P.gold), { top: wc(shade(P.gold, 0.85)) });
+    glowDiamondPlate(c, 0, Y0 + 0.105, pv + 0.058, 0.04, 0.026, NEON.amber);
+    brazier(c, -0.12, cv + R + 0.22);
+    brazier(c, 0.12, cv + R + 0.22);
+  }
 
   // Sphinx, facing the street
   const sand = wc(SAND), sandDk = wc(shade(SAND, 0.86));
@@ -1094,6 +1306,16 @@ function casinoFountainTower(c: Ctx): void {
     c.seed
   );
   for (const su of [-1, 1]) f.hip(s, su * 0.85, podTop, -0.575, 0.5, 0.7, 0.1, wc(P.terracotta));
+  // villa detailing: pilasters between the arcade bays, urns on the cornice, a terrace balustrade and lakeside lamps
+  pilasters(c, bayStops(-1.2, 1.2, 0.17, (k) => k % 2 === 0), -0.15, Y0 + 0.03, podTop - 0.045, wc(rgb('#f4ead2')));
+  for (let i = 0; i < 9; i++) urn(c, -1.15 + i * 0.2875, -0.17, podTop, 1.1);
+  detail(f, () => {
+    const rail = wc(rgb('#efe6d2'));
+    f.rbox(s, -1.2, 0.035, 0.68, 0.055, Y0 + 0.045, 0.012, rail);
+    f.rbox(s, -1.2, 0.035, 0.68, 0.055, Y0, 0.012, rail);
+    for (let i = 0; i <= 12; i++) f.cyl(s, -1.2 + (1.88 * i) / 12, Y0 + 0.012, 0.045, 0.008, 0.033, rail, 6, 0.006);
+    for (let i = 0; i < 6; i++) lampPost(f, -1.3 + i * 0.34, 1.14, Y0, 0.12, c.on);
+  });
   // curved glass tower rising behind it
   const centre: UV = [0, -2.75];
   const arc = (r: number, n: number): UV[] => {
@@ -1109,12 +1331,19 @@ function casinoFountainTower(c: Ctx): void {
   const fh = FLOOR_H * 0.98;
   const towerTop = Y0 + floors * fh;
   ringPrism(f, g, outer, inner, Y0, towerTop - Y0, wc(rgb('#3d6a8c')), wc(rgb('#8aa0ae')));
+  // every floor gets a ribbon window: warm and glowing when its floor is lit, a dark pane otherwise
   for (let fl = 1; fl < floors; fl++) {
-    if (!c.on || c.rnd(60 + fl) > c.lit * 0.9 + 0.1) continue;
-    arcStrips(c, outer, centre, Y0 + fl * fh + 0.02, Y0 + fl * fh + fh * 0.55, NEON.warmWhite, 0.004);
+    if (c.on && c.rnd(60 + fl) <= c.lit * 0.9 + 0.1) arcStrips(c, outer, centre, Y0 + fl * fh + 0.02, Y0 + fl * fh + fh * 0.55, NEON.warmWhite, 0.004);
+    else arcPanel(c, outer, centre, Y0 + fl * fh + 0.02, Y0 + fl * fh + fh * 0.5, c.wc(rgb('#27394a')), 0.004);
   }
   arcStrips(c, outer, centre, towerTop - 0.05, towerTop - 0.02, GOLD_HOT, 0.004);
   arcStrips(c, outer, centre, Y0 + 0.01, Y0 + 0.03, GOLD_HOT, 0.004);
+  // curtain-wall detailing: white mullion fins, a pale spandrel ledge every third floor, rooftop plant
+  detail(f, () => {
+    arcFins(c, outer, centre, Y0 + 0.03, towerTop - Y0 - 0.09, c.wc(rgb('#d4dbe0')), 0.007);
+    for (let fl = 3; fl < floors; fl += 3) arcPanel(c, outer, centre, Y0 + fl * fh - 0.008, Y0 + fl * fh + 0.004, c.wc(rgb('#c9d1d6')), 0.011);
+    for (const [pu, pv] of [[-1.0, -1.3], [-0.5, -1.06], [0.5, -1.06], [1.0, -1.3]] as UV[]) hvac(f, pu, pv, towerTop, 0.09, 0.07, 0.03);
+  });
   roofBoard(c, 0, -0.99, towerTop, 0.7, 0.1, NEON.amber, NEON.warmWhite, 40);
 
   // great lake with coping and choreographed jets
@@ -1222,6 +1451,23 @@ function casinoParis(c: Ctx): void {
   glowRbox(c, -0.17, v1 + 0.014, 0.17, v1 + 0.022, Y0, 0.09, NEON.amber);
   f.rbox(s, -0.2, v1, 0.2, v1 + 0.012, Y0, 0.1, wc(P.gold));
   void mansTop;
+  // Haussmann detailing: pilasters between the window bays, wrought-iron balconies, chimney stacks, tricolour flags
+  {
+    const fh6 = FLOOR_H * 1.05;
+    const cream = wc(rgb('#efe6d0'));
+    const stops = bayStops(u0, u1, 0.14, (k) => k % 3 === 0);
+    pilasters(c, stops.filter((u) => Math.abs(u) >= 0.5), v1, Y0 + 0.04, roofY - 0.05, cream);
+    pilasters(c, stops.filter((u) => Math.abs(u) < 0.5), v1, Y0 + FLOOR_H * 2.15 + 0.12, roofY - 0.05, cream);
+    for (let i = 0; i + 1 < stops.length; i++) {
+      const a = stops[i] + 0.03, b = stops[i + 1] - 0.03, mid = (a + b) / 2;
+      if (Math.abs(mid) >= 0.5) balconyRow(f, a, b, v1, Y0 + 2 * fh6 + 0.012, 0.04, wc(P.limestone[2]), P.steelDark, true);
+      balconyRow(f, a, b, v1, Y0 + 4 * fh6 + 0.012, 0.04, wc(P.limestone[2]), P.steelDark, true);
+    }
+    for (const cu2 of [-0.9, -0.3, 0.3, 0.9]) f.rbox(s, cu2 - 0.035, -1.0, cu2 + 0.035, -0.96, mansTop, 0.07, wc(P.bricks[0]), { top: wc(P.slate) });
+    for (const su of [-1, 1]) flag(c, su * 1.05, -0.92, mansTop, 0.24, [rgb('#3f5fae'), rgb('#f4f7ff'), rgb('#c0392b')]);
+  }
+  arcDeTriomphe(c, 0.98, 0.12);
+  for (const [lu, lv] of [[-0.5, 1.12], [0.5, 1.12], [-1.05, 0.9], [1.05, 0.9]]) lampPost(f, lu, lv, Y0, 0.12, c.on);
 
   eiffel(c, 0, 0.4);
 
@@ -1298,6 +1544,17 @@ function casinoCaesars(c: Ctx): void {
   frontSign(c, 0, -0.75, tw - 0.22, 0.5, 0.1, GOLD_HOT, 6, 44);
   glowRbox(c, -0.43, -0.745, 0.43, -0.737, tw - 0.05, 0.02, c.n2);
   glowRbox(c, -1.2, -0.445, 1.2, -0.437, podTop - 0.05, 0.02, GOLD_HOT);
+  // Roman detailing: end pilasters, roofline urns, hotel-tower balconies and a gilded dome with a glowing drum
+  pilasters(c, bayStops(-1.25, 1.25, 0.15, (k, n) => k === 0 || k === 2 || k === n - 2 || k === n), -0.45, Y0 + 0.04, podTop - 0.045, wc(shade(MARBLE, 0.97)));
+  for (const su of [-1, 1]) for (const uu of [0.98, 1.1, 1.22]) urn(c, su * uu, -0.48, podTop, 1.1);
+  for (const su of [-1, 1]) urn(c, su * 0.38, -0.8, tw, 1.1);
+  for (let fl = 1; fl < (lot.level >= 3 ? 9 : 7) - 2; fl += 2) {
+    for (const [ua, ub] of [[-0.4, -0.16], [-0.1, 0.1], [0.16, 0.4]]) balconyRow(f, ua, ub, -0.75, podTop + fl * FLOOR_H + 0.012, 0.035, wc(MARBLE), gold, false);
+  }
+  f.dome(m, 0, tw, -1.025, 0.2, gold, 12, 4, 0.9);
+  glowCyl(c, 0, tw, -1.025, 0.205, 0.014, NEON.amber, 12, P.gold);
+  f.cyl(m, 0, tw + 0.18, -1.025, 0.014, 0.05, gold, 6, 0.006);
+  glowBox(c, 0, tw + 0.23, -1.025, 0.02, 0.02, 0.02, GOLD_HOT, 1, P.gold);
 
   // columned portico: stylobate, 8 front columns, entablature, pediment
   const pu = 0.85, pv0 = -0.45, pv1 = 0.07;
@@ -1319,6 +1576,14 @@ function casinoCaesars(c: Ctx): void {
   f.gable(s, 0, entY + 0.03, (pv0 + pv1 + 0.02) / 2, (pu + 0.02) * 2, pv1 + 0.02 - pv0, 0.17, wc(rgb('#d9cdb6')), false, 0);
   glowRbox(c, -pu, pv1 + 0.02 + 0.002, pu, pv1 + 0.02 + 0.009, entY + 0.012, 0.012, GOLD_HOT);
   glowRbox(c, -0.1, pv0 + 0.006, 0.1, pv0 + 0.014, colY, 0.2, NEON.amber);
+  // pediment: a dark tympanum carrying a glowing medallion between two lesser diamonds, torches at the steps
+  {
+    const vf = pv1 + 0.02 + 0.003, py0 = entY + 0.03;
+    f.tri(s, [-0.58, py0 + 0.012, vf], [0.58, py0 + 0.012, vf], [0, py0 + 0.012 + 0.58 * (0.17 / (pu + 0.02)), vf], wc(rgb('#3a3d4a')));
+    glowDiamond(c, 0, py0 + 0.058, vf + 0.003, 0.07, 0.048, NEON.amber);
+    for (const side of [-1, 1]) glowDiamond(c, side * 0.3, py0 + 0.036, vf + 0.003, 0.035, 0.024, GOLD_HOT);
+    for (const side of [-1, 1]) brazier(c, side * 0.34, 0.24);
+  }
 
   // statuary and cypresses
   detail(f, () => {
@@ -1343,108 +1608,215 @@ function casinoCaesars(c: Ctx): void {
 }
 
 /* --- 5. Volcano: Mirage ---------------------------------------------------------------------- */
+/** Quad on the outward side of a clockwise polygon edge a -> b, `off` proud of the wall, spanning t0..t1 along it. */
+function wallPane(f: Frame, bat: GeoBatch, a: UV, b: UV, t0: number, t1: number, y0: number, y1: number, col: RGB, e: number, off: number): void {
+  const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
+  const nx = (-dz / len) * off, nz = (dx / len) * off;
+  const A: UV = [a[0] + dx * t0 + nx, a[1] + dz * t0 + nz];
+  const B: UV = [a[0] + dx * t1 + nx, a[1] + dz * t1 + nz];
+  f.quad(bat, [A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]], col, e);
+}
+
+/**
+ * One wing of the Y-shaped gold-glass tower: a tapering slab from the hub along `ang`, bronze-gold glazing with a grid of
+ * hotel-room panes (warm and lit on a powered lot, dark otherwise) and a gold neon crown. Returns the roof height.
+ * Window rolls use hash salts 741-743.
+ */
+function mirageWing(c: Ctx, hub: UV, ang: number, len: number, w0: number, w1: number, y0: number, floors: number, k: number): number {
+  const { f, g, wc } = c;
+  const dir: UV = [Math.cos(ang), Math.sin(ang)], per: UV = [-dir[1], dir[0]];
+  const st: UV = [hub[0] - dir[0] * 0.12, hub[1] - dir[1] * 0.12];
+  const en: UV = [hub[0] + dir[0] * len, hub[1] + dir[1] * len];
+  const pts: UV[] = [
+    [st[0] + per[0] * w0, st[1] + per[1] * w0],
+    [en[0] + per[0] * w1, en[1] + per[1] * w1],
+    [en[0] - per[0] * w1, en[1] - per[1] * w1],
+    [st[0] - per[0] * w0, st[1] - per[1] * w0],
+  ];
+  const fh = FLOOR_H * 0.98, h = floors * fh, top = y0 + h;
+  polyPrism(f, g, pts, y0, h, wc(rgb('#b79a52')), wc(rgb('#8a7a52')));
+  // long faces and the end cap carry panes; the hub end is buried in the tower
+  const edges: Array<[UV, UV, number]> = [[pts[0], pts[1], 5], [pts[1], pts[2], 2], [pts[2], pts[3], 5]];
+  const dark = wc(rgb('#5c4a28'));
+  const litK = Math.min(1, c.lit / 0.7);
+  edges.forEach(([a, b, np], ei) => {
+    for (let fl = 0; fl < floors; fl++) {
+      const yb = y0 + fl * fh + fh * 0.2, yt = yb + fh * 0.55;
+      const floorP = (hash01(c.seed + k * 41 + fl, 9, 742) < 0.4 ? 0.9 : 0.2) * litK;
+      detail(f, () => {
+        for (let j = 0; j < np; j++) {
+          const t0 = (j + 0.16) / np, t1 = (j + 0.84) / np;
+          const roll = hash01(c.seed + k * 977 + fl * 13 + j * 3, ei * 29 + fl, 741);
+          if (c.on && roll < floorP) {
+            const warm = mix(rgb('#ffe2a0'), rgb('#ffcf78'), hash01(fl + j * 5, k + ei, 743));
+            wallPane(f, c.e, a, b, t0, t1, yb, yt, warm, 0.42 + 0.3 * roll, 0.004);
+          } else {
+            wallPane(f, c.s, a, b, t0, t1, yb, yt, dark, 0, 0.004);
+          }
+        }
+      });
+      // far LOD: one band per floor (lit when most of the floor is)
+      farOnly(f, () => {
+        if (c.on && floorP > 0.5) wallPane(f, c.e, a, b, 0.1, 0.9, yb, yt, rgb('#ffd890'), 0.55, 0.004);
+        else wallPane(f, c.s, a, b, 0.1, 0.9, yb, yt, dark, 0, 0.004);
+      });
+    }
+    // gold neon crown
+    wallPane(f, c.on ? c.e : c.s, a, b, 0.02, 0.98, top - 0.05, top - 0.022, c.on ? GOLD_HOT : dayNeon(c, GOLD_HOT), c.on ? 0.92 : 0, 0.008);
+  });
+  return top;
+}
+
+/** A craggy volcano cone built from jittered rock rings; returns the rim height. Jitter salts 751-754. */
+function mirageVolcano(c: Ctx, vu: number, vv: number): number {
+  const { f, s, g, wc, lot } = c;
+  const N = 14;
+  const R = [0.56, 0.46, 0.35, 0.25, 0.15];
+  const H = [0, 0.13, 0.27, 0.41, 0.53];
+  const y0 = Y0 + 0.012;
+  const wrap = (i: number): number => ((i % N) + N) % N;
+  const pt = (r: number, i: number, push = 0): V3 => {
+    const ii = wrap(i), a = (-ii / N) * Math.PI * 2;
+    const jr = r === 0 ? 1 + (hash01(ii + lot.tx * 3, 3, 751) - 0.5) * 0.12 : 1 + (hash01(ii * 7 + r * 5 + lot.tx, r + 9, 752) - 0.5) * 0.26;
+    const jy = r === 0 ? 0 : (hash01(ii * 3 + r * 11 + lot.ty, r + 2, 753) - 0.5) * 0.05;
+    const rad = R[r] * jr + push;
+    return [vu + Math.cos(a) * rad, y0 + H[r] + jy, vv + Math.sin(a) * rad];
+  };
+  // dark craggy flanks
+  for (let r = 0; r < 4; r++) {
+    for (let i = 0; i < N; i++) {
+      const col = wc(shade(ROCK[(i + r) % ROCK.length], 0.55 + 0.32 * hash01(i * 5 + r * 3 + lot.tx, 7, 754)));
+      f.quad(s, pt(r, i), pt(r, i + 1), pt(r + 1, i + 1), pt(r + 1, i), col);
+    }
+  }
+  // crater: inward-facing walls down to a glowing lava pool
+  const yRim = y0 + H[4], yPool = yRim - 0.05;
+  const inner = (i: number): V3 => {
+    const a = (-wrap(i) / N) * Math.PI * 2;
+    return [vu + Math.cos(a) * 0.112, yPool, vv + Math.sin(a) * 0.112];
+  };
+  const crater = wc(rgb('#3a2a24'));
+  for (let i = 0; i < N; i++) f.quad(s, inner(i + 1), inner(i), pt(4, i), pt(4, i + 1), crater);
+  glowCyl(c, vu, yPool - 0.004, vv, 0.108, 0.008, rgb('#ff7a1f'), 14, rgb('#7a3a22'));
+  // eruption: a tall flame cone with a few flying embers
+  glowCone(c, vu, yPool + 0.004, vv, 0.07, 0.2, 0.012, rgb('#ffb02e'), 8, rgb('#6e4a30'));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.6;
+    glowBox(c, vu + Math.cos(a) * (0.05 + 0.03 * i), yRim + 0.14 + 0.07 * i, vv + Math.sin(a) * (0.05 + 0.03 * i), 0.014, 0.014, 0.014, rgb('#ff8a1f'), 1, rgb('#6e4a30'));
+  }
+  // lava and water runs share one routine: a ribbon from the rim to the base along ridge `si`
+  const run = (si: number, wTop: number, wBot: number, push: number, bat: GeoBatch, col: RGB, e: number): void => {
+    const th = (-wrap(si) / N) * Math.PI * 2, tu = Math.sin(th), tv = -Math.cos(th);
+    for (let r = 0; r < 4; r++) {
+      const wb = wBot + ((wTop - wBot) * r) / 4, wt = wBot + ((wTop - wBot) * (r + 1)) / 4;
+      const pb = pt(r, si, push), ptp = pt(r + 1, si, push);
+      f.quad(bat, [pb[0] - tu * wb, pb[1], pb[2] - tv * wb], [pb[0] + tu * wb, pb[1], pb[2] + tv * wb], [ptp[0] + tu * wt, ptp[1], ptp[2] + tv * wt], [ptp[0] - tu * wt, ptp[1], ptp[2] - tv * wt], col, e);
+    }
+  };
+  for (const si of [1, 6, 11]) run(si, 0.012, 0.03, 0.01, c.on ? c.e : c.s, c.on ? rgb('#ff6a1a') : wc(rgb('#7a3a22')), c.on ? 0.95 : 0);
+  // cascades: a white ribbon, a rocky ledge with a glowing pool halfway down and a foam pool in the lagoon
+  for (const si of [9, 13]) {
+    run(si, 0.02, 0.034, 0.014, c.on ? c.e : c.s, c.on ? rgb('#d8f8ff') : wc(rgb('#a9cbd6')), c.on ? 0.92 : 0);
+    const lp = pt(2, si, 0.07);
+    f.cyl(s, lp[0], lp[1] - 0.025, lp[2], 0.078, 0.025, wc(shade(ROCK[1], 0.7)), 8);
+    glowCyl(c, lp[0], lp[1], lp[2], 0.064, 0.006, rgb('#9fefff'), 8, wc(P.water));
+    const bp = pt(0, si, 0.1);
+    glowCyl(c, bp[0], Y0 + 0.0125, bp[2], 0.09, 0.006, rgb('#bff3ff'), 10, wc(P.water));
+  }
+  // steam plume drifting off the crater
+  const puff = wc(rgb('#d9dce0'));
+  detail(f, () => {
+    for (let i = 0; i < 5; i++) f.dome(s, vu + 0.035 * i, yRim + 0.2 + 0.085 * i, vv - 0.02 * i, 0.05 + 0.014 * i, shade(puff, 1 - 0.04 * i), 7, 3, 0.85);
+  });
+  farOnly(f, () => f.dome(s, vu + 0.06, yRim + 0.32, vv, 0.1, puff, 6, 3, 0.9));
+  void g;
+  return yRim;
+}
+
+/** Tropical foliage clump: a fan of leaf blades and a bloom (near-only, with a cheap far stand-in). */
+function tropicalPlant(c: Ctx, u: number, v: number, k: number): void {
+  const { f, s, wc } = c;
+  const leaf = wc(PALM_LEAF[Math.floor(c.rnd(k) * PALM_LEAF.length) % PALM_LEAF.length]);
+  detail(f, () => {
+    const n = 4, rot = c.rnd(k + 1) * 6.28;
+    for (let i = 0; i < n; i++) {
+      const a = rot + (i / n) * Math.PI * 2, L = 0.05 + 0.025 * c.rnd(k + 2 + i);
+      skewBar(f, s, [u, Y0, v], [u + Math.cos(a) * L, Y0 + 0.055 + 0.03 * c.rnd(k + 8 + i), v + Math.sin(a) * L], 0.016, 0.004, shade(leaf, 0.9 + 0.2 * c.rnd(k + 13 + i)));
+    }
+    f.box(s, u, Y0 + 0.045, v, 0.012, 0.012, 0.012, c.rnd(k + 3) < 0.5 ? rgb('#ff7a3a') : rgb('#ff4f8a'));
+  });
+  farOnly(f, () => f.cyl(s, u, Y0, v, 0.03, 0.045, leaf, 5, 0.004));
+}
+
 function casinoVolcano(c: Ctx): void {
   const { f, s, g, m, wc, lot } = c;
   const gold = wc(P.gold);
   const cream = wc(tintCol(lot, rgb('#e9d9b5'), 466));
+  const pv1 = -0.42;
   const podTop = windowedBlock(
-    f, -1.35, -1.38, 1.35, -0.65, Y0, 2,
+    f, -1.35, -1.38, 1.35, pv1, Y0, 2,
     {
-      wall: cream, trim: gold, roof: wc(P.flatRoof[1]), bayW: 0.16, wFrac: 0.56, floorH: FLOOR_H * 1.1,
+      wall: cream, trim: gold, roof: wc(P.flatRoof[1]), bayW: 0.15, wFrac: 0.56, floorH: FLOOR_H * 1.1,
       shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
       lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
     },
     c.seed
   );
-  // gold-glass octagonal tower
-  const tcu = 0.5, tcv = -1.0, tr = 0.38;
-  const floors = lot.level >= 3 ? 15 : 13;
-  const fh = FLOOR_H * 0.98;
-  const oct = ngon(tcu, tcv, tr, 8, Math.PI / 8);
-  const topY = podTop + floors * fh;
-  polyPrism(f, g, oct, podTop, floors * fh, wc(rgb('#b79a52')), wc(rgb('#8a7a52')));
-  for (let fl = 0; fl < floors; fl++) {
-    if (!c.on || c.rnd(70 + fl) > c.lit * 0.85 + 0.1) continue;
-    const y = podTop + fl * fh + 0.025;
-    const o2 = ngon(tcu, tcv, tr + 0.004, 8, Math.PI / 8);
-    for (let i = 0; i < 8; i++) {
-      const a = o2[i], b = o2[(i + 1) % 8];
-      f.quad(c.e, [a[0], y, a[1]], [b[0], y, b[1]], [b[0], y + fh * 0.5, b[1]], [a[0], y + fh * 0.5, a[1]], NEON.warmWhite, 0.85);
-    }
-  }
-  const crown = ngon(tcu, tcv, tr + 0.008, 8, Math.PI / 8);
-  for (let i = 0; i < 8; i++) {
-    const a = crown[i], b = crown[(i + 1) % 8];
-    const bat = c.on ? c.e : c.s;
-    f.quad(bat, [a[0], topY - 0.055, a[1]], [b[0], topY - 0.055, b[1]], [b[0], topY - 0.025, b[1]], [a[0], topY - 0.025, a[1]], c.on ? GOLD_HOT : dayNeon(c, GOLD_HOT), c.on ? 0.95 : 0);
-  }
-  roofBoard(c, tcu, tcv + 0.1, topY, 0.4, 0.09, NEON.amber, NEON.red, 41);
-  frontSign(c, -0.45, -0.65, podTop - 0.135, 0.7, 0.1, NEON.red, 6, 50);
+  // the Y-shaped gold-glass hotel: two arms reaching toward the lagoon and a spine behind, each a few floors apart
+  const hub: UV = [0.15, -0.98];
+  const extra = lot.level >= 3 ? 1 : 0;
+  mirageWing(c, hub, (150 * Math.PI) / 180, 0.82, 0.17, 0.13, podTop, 13 + extra, 1);
+  mirageWing(c, hub, (30 * Math.PI) / 180, 0.82, 0.17, 0.13, podTop, 14 + extra, 2);
+  const spineTop = mirageWing(c, hub, (270 * Math.PI) / 180, 0.36, 0.17, 0.13, podTop, 15 + extra, 3);
+  roofBoard(c, hub[0], -1.14, spineTop, 0.4, 0.09, NEON.amber, NEON.red, 41);
+  // casino podium dressing: pilasters, a framed neon entrance under the sign, roofline flags
+  pilasters(c, bayStops(-1.35, 1.35, 0.15, (k) => k % 3 === 0).filter((u) => Math.abs(u - 0.95) > 0.22), pv1, Y0 + 0.04, podTop - 0.045, wc(rgb('#f2e6c8')));
+  glowRbox(c, 0.8, pv1 + 0.014, 1.1, pv1 + 0.024, Y0, 0.09, NEON.amber);
+  f.rbox(s, 0.77, pv1, 1.13, pv1 + 0.012, Y0, 0.1, gold);
+  frontSign(c, 0.95, pv1, podTop - 0.135, 0.6, 0.1, NEON.red, 6, 50);
+  for (const su of [-1, 1]) flag(c, su * 1.1 - 0.06 * su, pv1 - 0.1, podTop, 0.2, [NEON.red, rgb('#f5e6c8')]);
 
-  // the volcano, in rings of faux rock
-  const vu = -0.62, vv = 0.14;
-  const tiersR: Array<[number, number, number]> = [[0.62, 0.46, 0.2], [0.46, 0.31, 0.17], [0.31, 0.17, 0.15]];
-  let vy = Y0 + 0.012;
-  const seg = 12;
-  const cosS = Math.cos(Math.PI / seg);
-  const bases: number[] = [];
-  tiersR.forEach(([r0, r1, h], i) => {
-    f.cyl(s, vu, vy, vv, r0, h, c.wc(ROCK[i % ROCK.length]), seg, r1, c.wc(shade(ROCK[i % ROCK.length], 0.85)));
-    bases.push(vy);
-    vy += h;
-  });
-  // lava streaks running down the faces
-  const streaks = [0.5, 3.5, 8.5];
-  streaks.forEach((fi, si) => {
-    const a = ((fi + 0.5) / seg) * Math.PI * 2;
-    const ca = Math.cos(a), sa = Math.sin(a);
-    tiersR.forEach(([r0, r1, h], ti) => {
-      if (ti === 0 && si === 1) return;
-      const yb = bases[ti];
-      const rb = r0 * cosS + 0.006, rt = r1 * cosS + 0.006;
-      const w = 0.02 + 0.01 * si;
-      const bat = c.on ? c.e : c.s;
-      const col = c.on ? rgb('#ff6a1a') : c.wc(rgb('#7a3a22'));
-      f.quad(bat, [vu + ca * rb - sa * w, yb, vv + sa * rb + ca * w], [vu + ca * rb + sa * w, yb, vv + sa * rb - ca * w], [vu + ca * rt + sa * w * 0.7, yb + h, vv + sa * rt - ca * w * 0.7], [vu + ca * rt - sa * w * 0.7, yb + h, vv + sa * rt + ca * w * 0.7], col, c.on ? 0.95 : 0);
-    });
-  });
-  // crater glow and eruption plume
-  glowCyl(c, vu, vy + 0.002, vv, 0.15, 0.01, rgb('#ff7a1f'), 12, rgb('#7a3a22'));
-  glowCone(c, vu, vy + 0.012, vv, 0.09, 0.14, 0.012, rgb('#ffb02e'), 8, rgb('#6e4a30'));
-  // boulders around the base
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + c.rnd(80 + i) * 0.3;
-    const rr = 0.62 + 0.08 * c.rnd(90 + i);
-    const bs = 0.07 + 0.07 * c.rnd(100 + i);
-    f.box(s, vu + Math.cos(a) * rr, Y0 + 0.012, vv + Math.sin(a) * rr, bs, bs * 0.75, bs * 0.9, c.wc(ROCK[i % ROCK.length]));
-  }
-  // lagoon behind the rocks
+  // the lagoon: stone coping, water and the volcano standing in it
+  const lu0 = -1.2, lu1 = 0.42, lv0 = -0.3, lv1 = 1.08, cp = 0.04;
   const stone = wc(P.limestone[2]);
-  f.rbox(s, -1.38, -0.32, -0.04, -0.28, Y0, 0.02, stone);
-  f.rbox(s, -1.38, 1.04, -0.04, 1.08, Y0, 0.02, stone);
-  f.rbox(s, -1.38, -0.28, -1.34, 1.04, Y0, 0.02, stone);
-  f.rbox(s, -0.08, -0.28, -0.04, 1.04, Y0, 0.02, stone);
-  f.flat(g, -1.34, -0.28, -0.08, 1.04, Y0 + 0.0125, wc(P.water));
-  // ring of palms around the lagoon
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.2;
-    const pu = vu + Math.cos(a) * 0.97, pv = vv + Math.sin(a) * 0.72;
-    if (pu < -1.3 || pu > -0.16 || pv > 0.98 || pv < -0.28) continue;
-    palm(c, pu, pv, 0.22 + 0.08 * c.rnd(110 + i), 110 + i * 7);
+  f.rbox(s, lu0, lv0, lu1, lv0 + cp, Y0, 0.02, stone);
+  f.rbox(s, lu0, lv1 - cp, lu1, lv1, Y0, 0.02, stone);
+  f.rbox(s, lu0, lv0 + cp, lu0 + cp, lv1 - cp, Y0, 0.02, stone);
+  f.rbox(s, lu1 - cp, lv0 + cp, lu1, lv1 - cp, Y0, 0.02, stone);
+  f.flat(g, lu0 + cp, lv0 + cp, lu1 - cp, lv1 - cp, Y0 + 0.0125, wc(P.water));
+  const vu = -0.45, vv = 0.4;
+  mirageVolcano(c, vu, vv);
+  // boulders ringing the base
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * Math.PI * 2 + c.rnd(80 + i) * 0.3;
+    const rr = 0.46 + 0.06 * c.rnd(90 + i);
+    const bs = 0.06 + 0.05 * c.rnd(100 + i);
+    f.box(s, vu + Math.cos(a) * rr, Y0 + 0.012, vv + Math.sin(a) * rr, bs, bs * 0.75, bs * 0.9, wc(shade(ROCK[i % ROCK.length], 0.75)));
   }
+
+  // lush shoreline: palms round the lagoon, tiki torches on the promenade and tropical clumps at their feet
+  const palms: Array<[number, number]> = [];
+  for (let i = 0; i < 5; i++) palms.push([-1.3, -0.15 + i * 0.3]);
+  for (let i = 0; i < 5; i++) palms.push([-1.15 + i * 0.4, 1.15]);
+  for (let i = 0; i < 4; i++) palms.push([0.52, 0.05 + i * 0.3]);
+  palms.forEach(([pu, pv], i) => palm(c, pu, pv, 0.26 + 0.09 * c.rnd(110 + i), 110 + i * 7));
+  for (let i = 0; i < 5; i++) tikiTorch(c, -0.95 + i * 0.4, 1.22);
+  const clumps: Array<[number, number]> = [[-1.1, -0.25], [-1.3, 1.0], [-0.95, 1.15], [-0.15, 1.15], [0.48, 1.05], [0.52, -0.2], [-1.32, 0.4], [0.5, 0.65]];
+  clumps.forEach(([pu, pv], i) => tropicalPlant(c, pu, pv, 120 + i * 9));
   void m;
 
   resortFrontage(c, {
-    pcU: 0.78, pcV0: 0.64, pcV1: 1.0, pcW: 0.56, fountains: [],
-    pylonU: 1.17, pylonV: 1.22, pylonH: 0.85, colA: NEON.red, colB: NEON.amber, driveTo: -0.62,
-    lights: [[-1.4, 1.38], [1.4, 0.2]], palmSkip: [[-0.7, 0.62]],
+    pcU: 0.95, pcV0: 0.64, pcV1: 1.0, pcW: 0.56, fountains: [],
+    pylonU: 1.17, pylonV: 1.22, pylonH: 0.85, colA: NEON.red, colB: NEON.amber, driveTo: pv1 + 0.02,
+    lights: [[-1.4, 1.38], [1.4, 0.2]], palmSkip: [],
   });
 }
 
 /* --- 6. The Sphere ----------------------------------------------------------------------------- */
 function casinoSphere(c: Ctx): void {
   const { f, s, m, wc, lot } = c;
-  const [colA, colB] = SPHERE_LED[Math.min(SPHERE_LED.length - 1, Math.floor(lot.r(474) * SPHERE_LED.length))];
+  // marquee pylon / podium ring accents: cyan and amber suit the screen's blue-violet wash and gold chase lights
+  const colA = NEON.cyan, colB = NEON.amber;
   const pu = 0, pv = -0.05, podR = 1.25;
   // low plaza podium with a glowing ring
   f.cyl(s, pu, Y0, pv, podR, 0.06, wc(rgb('#3a3d46')), 24, podR, wc(rgb('#555a66')));
@@ -1463,23 +1835,29 @@ function casinoSphere(c: Ctx): void {
   // the orb on a dark cradle
   const R = 0.82, yc = Y0 + 0.14 + R;
   f.cyl(m, pu, Y0 + 0.077, pv, 0.4, 0.12, wc(P.steelDark), 16, 0.3);
-  const colFn = (i: number, j: number): RGB => {
-    const noise = hash01(i * 7 + lot.tx, j * 13 + lot.ty, 476);
-    if (c.on) {
-      if (noise < 0.05) return rgb('#ffffff');
-      return j % 4 < 2 ? colA : colB;
-    }
-    return wc(shade(mix(rgb('#43474f'), j % 2 === 0 ? colA : colB, 0.08), 0.9 + 0.1 * noise));
-  };
-  // The night shader gives every glowing cell the same strength (hue only), and a screen-sized blob of it blows out
-  // in the bloom pass, so the LED skin is a lit/dark pattern: two glowing latitude bands per cycle, dark seams between.
-  const litCell = (i: number, j: number): boolean => c.on && (j % 4 !== 1 || hash01(i * 5 + lot.tx, j * 3 + lot.ty, 477) < 0.3);
-  const cellBat = (i: number, j: number): GeoBatch => (litCell(i, j) ? c.e : c.s);
-  const cellCol = (i: number, j: number): RGB => (litCell(i, j) || !c.on ? colFn(i, j) : shade(colFn(i, j), 0.28));
-  const em = (i: number, j: number): number => (litCell(i, j) ? 0.95 : 0);
-  detail(f, () => bandedSphere(f, cellBat, pu, yc, pv, R, R, R, 24, 14, cellCol, em));
-  farOnly(f, () => bandedSphere(f, cellBat, pu, yc, pv, R, R, R, 12, 6, cellCol, em));
-  // faint halo ring and a beacon on top
+  // The skin is an LCD screen: a 64 x 28 pixel grid whose picture (a strip of pixel-art emoji scrolling around the
+  // equator, chase lights above and below, a slow colour wash behind) is drawn by the chunk emissive shader from the
+  // shared clock. Each cell only carries its grid position in the emissive tag (see lcdSphere.ts), so the geometry
+  // is static and the animation costs nothing on the CPU. Unpowered, the same cells are a dead, glossy black panel.
+  const panelDark = wc(rgb('#1d2028'));
+  const panelBat = (): GeoBatch => (c.on ? c.e : c.s);
+  detail(f, () =>
+    bandedSphere(
+      f, panelBat, pu, yc, pv, R, R, R, LCD_COLS, LCD_ROWS,
+      (i, j) => (c.on ? NEON.cyan : shade(panelDark, 0.92 + 0.08 * hash01(i * 7 + lot.tx, j * 13 + lot.ty, 476))),
+      (i, j) => (c.on ? lcdEmisTag(j, i) : 0)
+    )
+  );
+  // far away the pixel grid is unreadable: a dark orb with one lit equatorial band stands in for the screen
+  const farBand = (_i: number, j: number): boolean => c.on && (j === 2 || j === 3);
+  farOnly(f, () =>
+    bandedSphere(
+      f, (i, j) => (farBand(i, j) ? c.e : c.s), pu, yc, pv, R, R, R, 12, 6,
+      (i, j) => (farBand(i, j) ? GOLD_HOT : panelDark),
+      (i, j) => (farBand(i, j) ? 0.92 : 0)
+    )
+  );
+  // beacon on top
   if (c.on) lightBeam(c, [pu, yc + R, pv], [pu, yc + R + 0.7, pv], 0.012, 0.02, BEAM_WHITE, 0.92);
 
   resortFrontage(c, {
@@ -1572,6 +1950,15 @@ export function buildPoolHall(lot: Lot): void {
   bladeSign(c, u1 - 0.035, v1, Y0 + FLOOR_H * 1.5 + 0.06, 0.08, 0.2, NEON.green, NEON.red, 4);
   if (floors > 1) frontSign(c, -0.1, v1, Y0 + FLOOR_H * 1.5 + 0.04, 0.26, 0.05, NEON.green, 4, 100);
   hvac(f, u0 + 0.14, v0 + 0.1, topY, 0.07, 0.05, 0.03);
+
+  // Roof sign, a neon band under the cornice, an OPEN sign and a festoon over the patio
+  if (!c.boarded) {
+    roofBoard(c, 0.04, v1 - 0.06, topY, 0.32, 0.06, NEON.green, c.n1, 940);
+    glowRbox(c, u0 + 0.03, v1 + 0.002, u1 - 0.03, v1 + 0.01, topY - 0.034, 0.008, c.n2);
+    glowRbox(c, -0.27, v1 + 0.003, -0.2, v1 + 0.009, Y0 + 0.068, 0.02, NEON.red);
+    glowRbox(c, -0.272, v1 + 0.0025, -0.198, v1 + 0.0095, Y0 + 0.062, 0.004, NEON.warmWhite);
+    festoon(c, -0.34, 0.34, tv1 + 0.01, railY - 0.01, 10, 0.03, 0.008, [NEON.warmWhite, LAMP_GREEN, NEON.warmWhite, c.n1]);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1629,6 +2016,15 @@ export function buildCardRoom(lot: Lot): void {
     glowCyl(c, side * 0.17, Y0 + 0.08, v1 + 0.04, 0.014, 0.036, LANTERN_RED, 6, rgb('#a8362a'));
   }
 
+  // Velvet-rope lane out of the arch, a roof name board, a festoon over the lane and a neon band under the eave
+  queueLane(c, 0, v1 + 0.02, 0.07, 0.09);
+  if (!c.boarded) {
+    roofBoard(c, 0, v1 - 0.08, topY, 0.3, 0.06, NEON.red, NEON.amber, 950);
+    for (const pu of [-0.2, 0.2]) f.box(c.m, pu, Y0, v1 + 0.09, 0.006, 0.15, 0.006, P.steelDark);
+    festoon(c, -0.2, 0.2, v1 + 0.09, Y0 + 0.15, 8, 0.02, 0.008, [NEON.warmWhite, NEON.red, NEON.amber]);
+    glowRbox(c, u0 + 0.03, v1 + 0.004, u1 - 0.03, v1 + 0.0105, Y0 + 0.032, 0.006, strip);
+  }
+
   // Card-suit sign column on a pole beside the building: heart, spade, club, diamond in blocky neon
   const cu = Math.min(hu - 0.07, u1 + 0.1);
   const cv = v1 - 0.03;
@@ -1679,3 +2075,72 @@ export const NIGHTLIFE_BUILDERS: Record<NightlifeBuilderType, LotBuilder> = {
   pool_hall: buildPoolHall,
   card_room: buildCardRoom,
 };
+
+/* ------------------------------------------------------------------------------------------ */
+/* Street-venue lighting helpers: festoon strings, velvet-rope queue lanes, neon rings, martini  */
+/* (c.rnd offsets 900-999 belong to this section's callers: 910 jazz roof board, 920 karaoke    */
+/*  roof board, 930 nightclub roof board, 940 pool-hall roof board, 950-953 card-room name board) */
+/* ------------------------------------------------------------------------------------------ */
+const ROPE_RED = rgb('#7a1f2a');
+const CARPET_RED = rgb('#8f2433');
+
+/**
+ * A sagging string of festoon bulbs along +u at plane `v`: a thin dark wire following the sag (wire height `y` at the
+ * ends, `sag` lower mid-span) with a bulb sitting on it every span. Muted painted bulbs when the lot has no power.
+ */
+function festoon(c: Ctx, u0: number, u1: number, v: number, y: number, count: number, sag: number, size: number, cols: RGB[]): void {
+  // an odd bulb count keeps every wire segment sloped: a level skewBar along u would collapse to a zero-area sliver
+  const n = Math.max(3, count % 2 === 0 ? count + 1 : count);
+  const at = (i: number): V3 => {
+    const t = i / (n - 1);
+    return [u0 + (u1 - u0) * t, y - sag * 4 * t * (1 - t), v];
+  };
+  for (let i = 0; i < n; i++) {
+    const p = at(i);
+    if (i < n - 1) skewBar(c.f, c.m, p, at(i + 1), 0.003, 0.003, P.steelDark);
+    glowBox(c, p[0], p[1] - size, v, size, size, size, cols[i % cols.length], 0.98, P.white);
+  }
+}
+
+/**
+ * A velvet-rope entrance lane running out of a door along +v: a red carpet with glowing runway strips, gold
+ * stanchions and dark-red ropes on both sides. The crowd of queueing people stands on the sidewalk beyond it.
+ */
+function queueLane(c: Ctx, uc: number, vDoor: number, len: number, halfW: number): void {
+  if (c.boarded || len < 0.05) return;
+  const { f, s, wc } = c;
+  const vEnd = vDoor + len;
+  f.rbox(s, uc - halfW + 0.008, vDoor, uc + halfW - 0.008, vEnd, Y0, 0.003, wc(shade(CARPET_RED, 0.8)), { top: wc(CARPET_RED) });
+  for (const side of [-1, 1]) {
+    const lu = uc + side * (halfW - 0.024);
+    glowRbox(c, lu - 0.002, vDoor + 0.006, lu + 0.002, vEnd - 0.004, Y0 + 0.003, 0.002, c.n1);
+  }
+  detail(f, () => {
+    const posts = Math.max(2, Math.round(len / 0.035));
+    const step = (len - 0.03) / (posts - 1);
+    for (let i = 0; i < posts; i++) {
+      const v = vDoor + 0.015 + i * step;
+      for (const side of [-1, 1]) {
+        const pu = uc + side * halfW;
+        f.box(c.m, pu, Y0, v, 0.007, 0.034, 0.007, P.gold);
+        if (i < posts - 1) f.rbox(s, pu - 0.0025, v + 0.0045, pu + 0.0025, v + step - 0.0045, Y0 + 0.024, 0.004, wc(ROPE_RED));
+      }
+    }
+  });
+}
+
+/** Four glowing tubes round a rectangle at height `y` (roof or parapet outline). */
+function neonRing(c: Ctx, u0: number, v0: number, u1: number, v1: number, y: number, col: RGB, t = 0.01, h = 0.012): void {
+  glowRbox(c, u0, v1 - t, u1, v1, y, h, col);
+  glowRbox(c, u0, v0, u1, v0 + t, y, h, col);
+  glowRbox(c, u0, v0 + t, u0 + t, v1 - t, y, h, col);
+  glowRbox(c, u1 - t, v0 + t, u1, v1 - t, y, h, col);
+}
+
+/** A free-standing neon cocktail glass: base, stem, inverted-cone bowl and a green olive. */
+function martiniNeon(c: Ctx, u: number, y: number, v: number, col: RGB): void {
+  glowCyl(c, u, y, v, 0.018, 0.004, col, 8);
+  glowBox(c, u, y + 0.004, v, 0.006, 0.046, 0.006, col);
+  glowCone(c, u, y + 0.05, v, 0.003, 0.034, 0.026, col, 8);
+  glowBox(c, u + 0.012, y + 0.086, v + 0.004, 0.008, 0.008, 0.008, NEON.green);
+}
