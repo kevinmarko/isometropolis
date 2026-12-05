@@ -74,6 +74,8 @@ import {
   RoadAutoZoneChoice,
   ParkStyle,
   CasinoTheme,
+  DistrictSpecialization,
+  DistrictArchTheme,
   RoadStyle,
   SurveyGridMode,
   TILE_H,
@@ -1841,6 +1843,51 @@ document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => 
   sound.playClick();
 });
 
+{
+  const dsel = document.getElementById('district-brush-select') as HTMLSelectElement;
+  const dname = document.getElementById('district-brush-name') as HTMLInputElement;
+  const dspec = document.getElementById('district-brush-spec') as HTMLSelectElement;
+  const dtheme = document.getElementById('district-brush-theme') as HTMLSelectElement;
+  const activeId = (): number => Number(dsel.value) || (state.activeDistrictId ?? 0);
+  const done = (msg: string, sfx: 'click' | 'place' = 'click'): void => {
+    hud.syncDistrictBrush(state);
+    hasUnsavedChanges = true;
+    hud.announce(msg);
+    if (sfx === 'place') sound.playPlace(1);
+    else sound.playClick();
+  };
+  dsel.addEventListener('change', () => {
+    const id = Number(dsel.value);
+    state.selectActiveDistrict(id > 0 ? id : null);
+    hud.syncDistrictBrush(state);
+    sound.playClick();
+  });
+  document.getElementById('district-brush-new')!.addEventListener('click', () => {
+    const d = state.createDistrict(state.chosenCivId);
+    state.selectActiveDistrict(d.id);
+    done(`Created district "${d.name}": paint to fill it.`, 'place');
+    dname.focus();
+    dname.select();
+  });
+  dname.addEventListener('change', () => {
+    if (state.renameDistrict(activeId(), dname.value)) done('District renamed.');
+    else hud.syncDistrictBrush(state);
+  });
+  dname.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // single letters are tool hotkeys
+    if (e.key === 'Enter') dname.blur();
+  });
+  dspec.addEventListener('change', () => {
+    if (state.setDistrictSpecialization(activeId(), dspec.value as DistrictSpecialization)) done('District specialization updated.');
+  });
+  dtheme.addEventListener('change', () => {
+    if (state.setDistrictTheme(activeId(), dtheme.value as DistrictArchTheme)) done('District architectural theme updated.');
+  });
+  document.getElementById('district-brush-more')!.addEventListener('click', () => {
+    modals.openCityHall();
+  });
+}
+
 document.getElementById('casino-theme-toolbar')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-casino-theme]');
   const theme = btn?.dataset.casinoTheme as CasinoTheme | 'random' | undefined;
@@ -2994,6 +3041,7 @@ function finishPointerInteraction(e: PointerEvent): void {
     dragStraightLock = false;
     currentCorridorPlan = null;
     updatePreview();
+    if (activeTool === 'paint_district' || activeTool === 'erase_district') hud.syncDistrictBrush(state);
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   }
 }
