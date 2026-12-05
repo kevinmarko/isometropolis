@@ -2108,6 +2108,11 @@ export interface WorldContext {
    * and the traffic diagnosis. Not saved; absent until the solver has run once.
    */
   roadVolumeByPurpose?: Float32Array[];
+  /**
+   * Volume over capacity (0..3, event surge included) per tile index from the solver's last pass, -1 where the solver
+   * judged no road. The traffic diagnosis reads it instead of recomputing every road's capacity. Not saved.
+   */
+  roadVcRatio?: Float32Array;
   commuteStatsByCiv?: Map<number, CommuteStats>;
   history: HistorySample[];
   nextId(): number;

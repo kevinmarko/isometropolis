@@ -829,6 +829,8 @@ export class WorldState implements WorldContext {
   public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
   /** Peak-hour vehicles per tile by trip purpose for the current phase (set by the traffic solver; not saved). */
   public roadVolumeByPurpose?: Float32Array[];
+  /** Volume / capacity per tile from the traffic solver (-1: not judged); not saved. */
+  public roadVcRatio?: Float32Array;
   /** Peak-hour vehicles per tile on the ground road / on motorway decks (set by the traffic solver; not saved). */
   public roadVolumeVeh?: Float32Array;
   public roadVolumeVehDeck?: Float32Array;
@@ -9193,6 +9195,7 @@ export class WorldState implements WorldContext {
     // A restored map must not inherit the previous map's solver volumes or smoothed road load.
     this.roadVolumeVeh = undefined;
     this.roadVolumeByPurpose = undefined;
+    this.roadVcRatio = undefined;
     resetRoadLoadSmoothing(this);
     this.tiles = snap.tiles.map((row) =>
       row.map((t) => {

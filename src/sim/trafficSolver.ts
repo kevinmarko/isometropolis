@@ -86,6 +86,8 @@ const HWY_VOL_BUF = new Float32Array(TOTAL_TILES);
 const NOISE_BUF = new Float32Array(TOTAL_TILES);
 /** Peak-hour vehicles per tile by trip purpose (TRIP_PURPOSES order); the sum is CAR_VOL_BUF + HWY_VOL_BUF. */
 const PURPOSE_VOL_BUF: Float32Array[] = TRIP_PURPOSES.map(() => new Float32Array(TOTAL_TILES));
+/** Volume / capacity per tile (the bottleneck test's v/c, unrounded), -1 where no road was judged; shared with the diagnosis. */
+const VC_RATIO_BUF = new Float32Array(TOTAL_TILES);
 
 class BinaryMinHeap {
   private len = 0;
@@ -888,6 +890,25 @@ const BIKE_MIN_ERA = 2;
  */
 const WALK_CACHE = new Map<number, [number, number]>();
 const WALK_CACHE_MAX = 20000;
+/**
+ * Routes of trip purposes that are off the road in the current phase (leisure in the morning, errands at night),
+ * kept across solver runs. Those trips load nothing, so their route only gives a travel time and a path to draw:
+ * while the road network is unchanged (ROAD_HASH) the first slice reuses the cached route instead of searching.
+ */
+const IDLE_ROUTE_CACHE = new Map<number, RouteResult>();
+const IDLE_ROUTE_CACHE_MAX = 4000;
+let idleRouteHash = 0;
+let idleRouteTiles: Tile[][] | null = null;
+const ROAD_STR_IDS = new Map<string, number>();
+function roadStrId(s: string | undefined): number {
+  if (s === undefined) return 0;
+  let v = ROAD_STR_IDS.get(s);
+  if (v === undefined) {
+    v = ROAD_STR_IDS.size + 1;
+    ROAD_STR_IDS.set(s, v);
+  }
+  return v;
+}
 /** Structures pedestrianWalkClass can find walkable (everything else is skipped by the fingerprint without a call). */
 const PED_CANDIDATE: ReadonlySet<Tile['structure']> = new Set<Tile['structure']>([
   'road',
@@ -1737,6 +1758,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
   HWY_VOL_BUF.fill(0);
   NOISE_BUF.fill(0);
   for (let pi = 0; pi < PURPOSE_COUNT; pi++) PURPOSE_VOL_BUF[pi].fill(0);
+  VC_RATIO_BUF.fill(-1);
 
   const rushWindow = getRushHourWindow(state.dayTime);
   const nightMods = getNightModifiers(state.dayTime);
@@ -1846,6 +1868,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
   }
 
   let pedHash = 0x2545f491;
+  // Fingerprint of the drivable network (what a cached idle route depends on to stay legal)
+  let roadHash = 0x1b873593;
   const processSolverTile = (t: Tile): void => {
     if (
       t.structure === 'metro_station' ||
@@ -1865,6 +1889,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       if (ownedArr) ownedArr.push(t);
     }
     if (isDriveable(t)) {
+      const dk = t.elevatedDeck;
+      let rs = ((t.y * MAP_SIZE + t.x) << 3) ^ (roadStrId(t.structure) << 20) ^ (roadStrId(t.roadStyle) << 12);
+      rs ^= ((t.roadDir ?? -1) + 2) << 1;
+      rs ^= (t.level << 5) ^ ((t.diagEdges ?? 0) << 24) ^ (t.tunnelTube ? 0x40000000 : 0);
+      if (dk) rs ^= (roadStrId(dk.kind) << 16) ^ (((dk.roadDir ?? -1) + 2) << 9) ^ (((dk.rampConnectDir ?? -1) + 2) << 6) ^ 0x20000000;
+      roadHash = (Math.imul(roadHash ^ rs, 0x85ebca6b) + 0x27d4eb2f) | 0;
       scanDriveable.push(t);
       DRV_STAMP_BUF[t.y * MAP_SIZE + t.x] = drvStamp;
       if (!sawMotorway && (t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated' || t.elevatedDeck?.kind === 'highway' || isConnectorTile(t))) {
@@ -1981,6 +2011,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     WALK_CACHE.clear();
     walkCacheHash = pedHash;
     walkCacheTiles = tiles;
+  }
+  if (roadHash !== idleRouteHash || tiles !== idleRouteTiles) {
+    IDLE_ROUTE_CACHE.clear();
+    idleRouteHash = roadHash;
+    idleRouteTiles = tiles;
   }
 
   // Road networks (undirected connectivity): a pair on two different networks is unreachable without a search
@@ -2397,7 +2432,20 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             routes[g] = { ...r, travelTimeCost: now, totalCost: r.totalCost + (now - r.travelTimeCost), searchedTime: searched };
           }
         } else {
-          for (let g = 0; g < goalTiles.length; g++) searchSlots.push(g);
+          for (let g = 0; g < goalTiles.length; g++) {
+            // A purpose off the road this phase: reuse its route from an earlier run while the network is unchanged
+            const hit = goalIdle[g] ? IDLE_ROUTE_CACHE.get(oIdx * TOTAL_TILES + goalTiles[g]) : undefined;
+            if (hit) {
+              for (let n = 0; n < hit.nodes.length; n++) {
+                const nodeTile = hit.nodes[n] >= UNDER_LAYER ? hit.nodes[n] - UNDER_LAYER : hit.nodes[n];
+                if (RC_STAMP_BUF[nodeTile] !== roadCacheStamp) fillRoadCache(nodeTile, tiles[(nodeTile / MAP_SIZE) | 0][nodeTile % MAP_SIZE]);
+              }
+              const now = routeTimeNow(hit);
+              routes[g] = { ...hit, travelTimeCost: now, totalCost: hit.totalCost + (now - hit.travelTimeCost), searchedTime: hit.searchedTime ?? hit.travelTimeCost };
+              continue;
+            }
+            searchSlots.push(g);
+          }
         }
         if (searchSlots.length > 0) {
           if (RC_STAMP_BUF[oIdx] !== roadCacheStamp) fillRoadCache(oIdx, tiles[oa.y][oa.x]);
@@ -2416,7 +2464,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             if (searchGoals.length === 0) continue;
             const ends = searchRoutes(tiles, [groundNodeOf(oIdx)], searchGoals, searchBudget(maxGoalDist));
             for (let g = 0; g < ends.length; g++) {
-              routes[slots[g]] = ends[g] >= 0 ? buildRoute(tiles, ends[g]) : null;
+              const built = ends[g] >= 0 ? buildRoute(tiles, ends[g]) : null;
+              routes[slots[g]] = built;
+              if (built && goalIdle[slots[g]] && IDLE_ROUTE_CACHE.size < IDLE_ROUTE_CACHE_MAX) {
+                IDLE_ROUTE_CACHE.set(oIdx * TOTAL_TILES + goalTiles[slots[g]], built);
+              }
             }
           }
         }
@@ -2878,7 +2930,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         // not vehicles, so it stays out of v/c; an event surge (0..100) adds up to 1.6x capacity of crowd traffic.
         const cap = Math.max(1, roadSpec(t).capacity);
         const totalLoad = cVeh + hVeh + ((t.eventSurgeLoad ?? 0) / 100) * cap * EVENT_SURGE_VC;
-        const vcRatio = Number(Math.min(3, totalLoad / cap).toFixed(2));
+        const vcRaw = Math.min(3, totalLoad / cap);
+        VC_RATIO_BUF[idx] = vcRaw;
+        const vcRatio = Number(vcRaw.toFixed(2));
         const roundMult = t.structure === 'roundabout' ? 0.25 : getEffectiveRoadStyle(t) === 'one_way' ? 0.65 : 1.0;
         const delaySec = vcRatio > 0.72 ? Math.round(Math.min(90, Math.pow(vcRatio - 0.55, 2) * 34 * roundMult)) : 0;
         t.bottleneckDelaySec = delaySec > 0 ? delaySec : undefined;
@@ -2995,6 +3049,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     state.roadVolumeByPurpose = byPurpose;
   }
   for (let pi = 0; pi < PURPOSE_COUNT; pi++) byPurpose[pi].set(PURPOSE_VOL_BUF[pi]);
+  let vcOut = state.roadVcRatio;
+  if (!vcOut || vcOut.length !== TOTAL_TILES) {
+    vcOut = new Float32Array(TOTAL_TILES);
+    state.roadVcRatio = vcOut;
+  }
+  vcOut.set(VC_RATIO_BUF);
 }
 
 /** Per-purpose day summary from the solver's accumulators (all arrays in TRIP_PURPOSES order). */

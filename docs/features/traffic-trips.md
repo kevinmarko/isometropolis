@@ -62,3 +62,4 @@ Cause from the purpose mix: 30% or more long trips (20% on a highway) is *throug
 - Capacity ignores the Roads budget and overpass multipliers, as the solver's own bottleneck report does.
 - Trips end on one anchor road per destination zone (its shops' or venues' centre), not at an individual door.
 - Tuning: the rates and phase curves in `TRIP_PURPOSE_DEFS` are the knobs. Non-commute trips add transit riders, so line crowding is a little higher than before in cities with lines.
+- Speed: a purpose that is off the road in the current phase (intensity under 0.05) loads nothing, so its routes are cached across solver runs (`IDLE_ROUTE_CACHE`) and reused while the drivable network fingerprint is unchanged; a road edit drops the cache and the next pass searches again. The solver also publishes each tile's volume over capacity (`roadVcRatio`), which the diagnosis reads instead of recomputing every road's capacity (it falls back to recomputing when the field is absent).
