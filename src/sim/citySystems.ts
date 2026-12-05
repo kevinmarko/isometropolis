@@ -688,6 +688,11 @@ export interface StationNetworkEdge {
   path: Coord[];
 }
 
+/** Subway stations each surface station is tried against when deciding if a portal links it to the subway. */
+const PORTAL_PROBE_NEAREST = 4;
+/** Hard cap on those grid searches per civ per evaluation. */
+const PORTAL_PROBE_BUDGET = 64;
+
 /**
  * Connects stations into a spanning forest of adjacent-station segments (one tree per connected network) instead of
  * one line per station pair. Candidate pairs are each station's nearest neighbours (plus a bounded cross-network
@@ -4172,7 +4177,18 @@ export function evaluateCitySystems(
   };
   for (const [civId, baseMetros] of metroStationsByCiv) {
     const hasPortal = portalsByCiv.has(civId);
+    // Memoised per civ and evaluation: the portal inclusion probe below and the station-network builder ask for the
+    // same station pairs, and each miss costs two bounded grid searches.
+    const metroPathCache = new Map<string, Coord[] | null>();
     const findMetroPath = (a: Coord, b: Coord): Coord[] | null => {
+      const ck = `${a.x},${a.y}>${b.x},${b.y}`;
+      const hit = metroPathCache.get(ck);
+      if (hit !== undefined) return hit;
+      const res = findMetroPathUncached(a, b);
+      metroPathCache.set(ck, res);
+      return res;
+    };
+    const findMetroPathUncached = (a: Coord, b: Coord): Coord[] | null => {
       const tunnelPath = findShortestGridPath(
         a,
         b,
@@ -4238,13 +4254,22 @@ export function evaluateCitySystems(
     const baseMetroKeys = new Set<string>(baseMetros.map((m) => `${m.x},${m.y}`));
     if (hasPortal && baseMetros.length > 0) {
       const civTrains = trainStationsByCiv.get(civId) ?? [];
+      // Bounded probe: each surface station is tested against only its nearest subway stations (a connected tunnel
+      // network is reached from any of them), and a per-civ budget caps the worst case in huge networks.
+      let probeBudget = PORTAL_PROBE_BUDGET;
       for (const ts of civTrains) {
         const k = `${ts.x},${ts.y}`;
         if (baseMetroKeys.has(k)) continue;
+        if (probeBudget <= 0) break;
         // Include surface/elevated station only if it actually connects to an underground subway station via a portal
         let reachesSubwayViaPortal = false;
-        for (let mi = 0; mi < baseMetros.length; mi++) {
-          if (findMetroPath(baseMetros[mi], ts)) {
+        const nearest = baseMetros
+          .map((m) => ({ m, d: Math.abs(m.x - ts.x) + Math.abs(m.y - ts.y) }))
+          .sort((p, q) => p.d - q.d || p.m.y - q.m.y || p.m.x - q.m.x)
+          .slice(0, PORTAL_PROBE_NEAREST);
+        for (const { m } of nearest) {
+          if (probeBudget-- <= 0) break;
+          if (findMetroPath(m, ts)) {
             reachesSubwayViaPortal = true;
             break;
           }
