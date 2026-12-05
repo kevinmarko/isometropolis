@@ -389,6 +389,18 @@ describe('nightlife venues: 3D models', () => {
     }
   });
 
+  it('searchlight and laser beams are tagged night-only (emissive +4) so they vanish by day; the building itself is not', () => {
+    for (const st of ['neon_casino', 'nightclub'] as const) {
+      setup(st, 3, true);
+      const b = build(world, mesh);
+      const vals = Array.from(b.emissive.emis);
+      expect(vals.some((e) => e >= 4), `${st} has beam vertices`).toBe(true);
+      expect(vals.some((e) => e > 0 && e < 4), `${st} body glow is not night-only`).toBe(true);
+      setup(st, 3, false);
+      expect(maxEmis(build(world, mesh)), `${st} unpowered`).toBe(0);
+    }
+  });
+
   it('every neon casino resort theme (3x3) is overlap-free, inside its lot, finite and glows only when powered', () => {
     const spots = new Map<string, Array<[number, number]>>();
     for (let y0 = 17; y0 <= 26; y0++) {

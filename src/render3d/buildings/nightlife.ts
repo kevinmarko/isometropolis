@@ -539,8 +539,8 @@ export function buildNightclub(lot: Lot): void {
         const b: [number, number, number] = [bu + w, by, bv];
         const cc: [number, number, number] = [tu + w * 0.4, ty, bv];
         const d: [number, number, number] = [tu - w * 0.4, ty, bv];
-        if (flip) f.quad(c.e, d, cc, b, a, col, 0.95);
-        else f.quad(c.e, a, b, cc, d, col, 0.95);
+        if (flip) f.quad(c.e, d, cc, b, a, col, NIGHT_ONLY + 0.95);
+        else f.quad(c.e, a, b, cc, d, col, NIGHT_ONLY + 0.95);
       }
       // the cross-plane keeps the beam visible from the side
       for (const flip of [false, true]) {
@@ -548,8 +548,8 @@ export function buildNightclub(lot: Lot): void {
         const b: [number, number, number] = [bu, by, bv + w];
         const cc: [number, number, number] = [tu, ty, bv + w * 0.4];
         const d: [number, number, number] = [tu, ty, bv - w * 0.4];
-        if (flip) f.quad(c.e, d, cc, b, a, col, 0.95);
-        else f.quad(c.e, a, b, cc, d, col, 0.95);
+        if (flip) f.quad(c.e, d, cc, b, a, col, NIGHT_ONLY + 0.95);
+        else f.quad(c.e, a, b, cc, d, col, NIGHT_ONLY + 0.95);
       }
     }
   }
@@ -818,12 +818,15 @@ function glowBar(c: Ctx, a: V3, b: V3, w0: number, w1: number, col: RGB, e = 0.8
   else skewBar(c.f, c.m, a, b, w0, w1, c.wc(P.steelDark));
 }
 
-/** A tapering beam of light: two crossed double-sided ribbons from `a` to `b`. Nothing at all when unpowered. */
+/** Emissive offset the chunk shader reads as "night-only": the geometry fades out by day (see materials3d). */
+const NIGHT_ONLY = 4;
+
+/** A tapering beam of light: two crossed double-sided ribbons from `a` to `b`. Nothing when unpowered; gone by day. */
 function lightBeam(c: Ctx, a: V3, b: V3, wa: number, wb: number, col: RGB, e = 0.9): void {
   if (!c.on) return;
   const { f } = c;
-  dq(f, c.e, [a[0] - wa, a[1], a[2]], [a[0] + wa, a[1], a[2]], [b[0] + wb, b[1], b[2]], [b[0] - wb, b[1], b[2]], col, e);
-  dq(f, c.e, [a[0], a[1], a[2] - wa], [a[0], a[1], a[2] + wa], [b[0], b[1], b[2] + wb], [b[0], b[1], b[2] - wb], col, e);
+  dq(f, c.e, [a[0] - wa, a[1], a[2]], [a[0] + wa, a[1], a[2]], [b[0] + wb, b[1], b[2]], [b[0] - wb, b[1], b[2]], col, NIGHT_ONLY + e);
+  dq(f, c.e, [a[0], a[1], a[2] - wa], [a[0], a[1], a[2] + wa], [b[0], b[1], b[2] + wb], [b[0], b[1], b[2] - wb], col, NIGHT_ONLY + e);
 }
 
 /** Sphere / balloon whose every cell is coloured by `colFn(i, j)`; `bat` decides glow vs painted. */

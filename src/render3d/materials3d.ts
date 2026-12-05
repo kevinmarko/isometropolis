@@ -184,6 +184,13 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  vec3 hue = vColor.rgb / vmax;',
           '  vec3 glowCol = mix(uGlow, hue * mix(vec3(1.0), uGlow, 0.25) * 1.1, 0.62);',
           '  float vE = vEmis >= 2.0 ? vEmis - 2.0 : vEmis;',
+          // Night-only light (searchlights, laser beams): emissive + 4.0. A beam has no daytime form, so it
+          // dissolves out (screen-door) as night falls away instead of showing as a pale pole at noon.
+          '  if (vEmis >= 4.0) {',
+          '    vE = vEmis - 4.0;',
+          '    float beamFade = smoothstep(0.08, 0.55, uNight);',
+          '    if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) >= beamFade) discard;',
+          '  }',
           '  if (vEmis >= 0.12 && vEmis < 0.9 && uNight > 0.0) {',
           '    float hs = uHour < 12.0 ? uHour + 24.0 : uHour;',
           '    float isOfficeBand = 1.0 - step(0.23, vEmis);',
