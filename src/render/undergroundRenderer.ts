@@ -162,10 +162,11 @@ interface MetroRun {
   cum: Float64Array;
   stopS: number[];
   profile: ServiceProfile;
-  /** Cache key beyond the path array: transitLinesVersion, stop tiles hash, and curved bore geometry hash. */
+  /** Cache key beyond the path array: transitLinesVersion, stop tiles hash, loop flag, and curved bore geometry hash. */
   version: number;
   stopHash: number;
   curveHash: number;
+  loop: boolean;
 }
 const metroRunCache = new WeakMap<object, MetroRun>();
 const ugSample = makeServiceSample();
@@ -182,8 +183,17 @@ export function metroRunFor(line: TransitLine, tiles: Tile[][], version: number)
   if (!path) return null;
   const stopHash = metroStopHash(line);
   const curveHash = metroCurveHash(path, tiles);
+  const isLoop = Boolean(line.loop);
   const hit = metroRunCache.get(path);
-  if (hit && hit.version === version && hit.stopHash === stopHash && hit.curveHash === curveHash) return hit;
+  if (
+    hit &&
+    hit.version === version &&
+    hit.stopHash === stopHash &&
+    hit.curveHash === curveHash &&
+    hit.loop === isLoop
+  ) {
+    return hit;
+  }
 
   const { pts, cum, nodeArcS } = expandSubwayPathPoints(tiles, path, 7);
   if (pts.length < 2) return null;
@@ -191,7 +201,7 @@ export function metroRunFor(line: TransitLine, tiles: Tile[][], version: number)
   const mid: number[] = [];
   for (let i = 1; i < path.length - 1; i++) {
     const t = tiles[path[i].y]?.[path[i].x];
-    let isStop = Boolean(t && (hasSubwayStation(t) || t.structure === 'metro_station'));
+    let isStop = Boolean(t && (hasSubwayStation(t) || t.structure === 'metro_station' || t.structure === 'grand_central'));
     if (!isStop && line.stops) {
       for (let q = 0; q < line.stops.length; q++) {
         if (line.stops[q].x === path[i].x && line.stops[q].y === path[i].y) {
@@ -208,10 +218,11 @@ export function metroRunFor(line: TransitLine, tiles: Tile[][], version: number)
     pts,
     cum,
     stopS,
-    profile: buildServiceProfile(stopS, TRANSIT_MODE_SPECS.metro),
+    profile: buildServiceProfile(stopS, TRANSIT_MODE_SPECS.metro, isLoop),
     version,
     stopHash,
     curveHash,
+    loop: isLoop,
   };
   metroRunCache.set(path, run);
   return run;
@@ -829,18 +840,19 @@ export function renderUndergroundView(
       }
     }
 
-    // AD9: metro lines in their own colours (parallel lines side by side), station roundels, and 3-car trains that
-    // brake into each station and dwell there (same service model as the surface fleet, dynamic/transitService.ts).
+    // AD9: metro lines in their own colours (parallel ribbons ONLY on shared trunk tunnels, dead-center on solo
+    // tunnels so lines never sit offset from their stations!), interchange transfer rings, and 3-car trains.
     const linesVersion = (state as { transitLinesVersion?: number }).transitLinesVersion ?? 0;
-    let metroCount = 0;
-    for (let i = 0; i < state.transitLines.length; i++) if (state.transitLines[i].mode === 'metro') metroCount++;
-    const pt = { x: 0, y: 0, elev: 1, dx: 1, dy: 0 };
-    const ptAhead = { x: 0, y: 0, elev: 1, dx: 1, dy: 0 };
-    let lIdx = -1;
+    const metroEntries: Array<{
+      line: TransitLine;
+      run: MetroRun | null;
+      samplePts: ReadonlyArray<SubwaySamplePoint>;
+      col: string;
+    }> = [];
+    const sharedTileLines = new Map<number, string[]>();
     for (let li = 0; li < state.transitLines.length; li++) {
       const line = state.transitLines[li];
       if (line.mode !== 'metro') continue;
-      lIdx++;
       const col = transitLineColor(line);
       const run = metroRunFor(line, state.tiles, linesVersion);
       const samplePts: ReadonlyArray<SubwaySamplePoint> = run
@@ -849,7 +861,35 @@ export function renderUndergroundView(
             { x: line.from.x, y: line.from.y, elev: state.tiles[line.from.y]?.[line.from.x]?.elevation ?? 1 },
             { x: line.to.x, y: line.to.y, elev: state.tiles[line.to.y]?.[line.to.x]?.elevation ?? 1 },
           ];
-      const lane = (lIdx - (metroCount - 1) / 2) * 2.6 * z;
+      metroEntries.push({ line, run, samplePts, col });
+      const seenTiles = new Set<number>();
+      for (let si = 0; si < samplePts.length; si++) {
+        const txk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(samplePts[si].x)));
+        const tyk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(samplePts[si].y)));
+        const key = tyk * MAP_SIZE + txk;
+        if (seenTiles.has(key)) continue;
+        seenTiles.add(key);
+        let arr = sharedTileLines.get(key);
+        if (!arr) {
+          arr = [];
+          sharedTileLines.set(key, arr);
+        }
+        arr.push(line.id);
+      }
+    }
+    const laneOffsetAtTile = (lineId: string, tx: number, ty: number): number => {
+      const txk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(tx)));
+      const tyk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(ty)));
+      const arr = sharedTileLines.get(tyk * MAP_SIZE + txk);
+      if (!arr || arr.length <= 1) return 0;
+      const idx = arr.indexOf(lineId);
+      if (idx < 0) return 0;
+      return (idx - (arr.length - 1) / 2) * 2.8 * z;
+    };
+    const pt = { x: 0, y: 0, elev: 1, dx: 1, dy: 0 };
+    const ptAhead = { x: 0, y: 0, elev: 1, dx: 1, dy: 0 };
+    for (let lIdx = 0; lIdx < metroEntries.length; lIdx++) {
+      const { line, run, samplePts, col } = metroEntries[lIdx];
 
       const screenRibbon = samplePts.map((spPt) => {
         const sp = tileToScreenElevated(spPt.x, spPt.y, spPt.elev, cam, vw, vh);
@@ -857,6 +897,8 @@ export function renderUndergroundView(
       });
       const offsetScreenPt = (idx: number): { x: number; y: number } => {
         const cur = screenRibbon[idx];
+        const spPt = samplePts[idx];
+        const lane = laneOffsetAtTile(line.id, spPt.x, spPt.y);
         if (lane === 0 || screenRibbon.length < 2) return cur;
         const prev = screenRibbon[Math.max(0, idx - 1)];
         const next = screenRibbon[Math.min(screenRibbon.length - 1, idx + 1)];
@@ -899,21 +941,27 @@ export function renderUndergroundView(
           tdy /= tl;
           const nx = -tdy;
           const ny = tdx;
+          const lane = laneOffsetAtTile(line.id, pt.x, pt.y);
           const ang = Math.atan2(tdy * dirSign, tdx * dirSign);
           return { x: sp0.x + nx * lane, y: sp0.y + hh + subwayY + ny * lane, ang };
         };
 
-        // Station roundels: white disc, dark rim, line-colour ring
-        for (let si = 0; si < run.stopS.length; si++) {
+        // Station roundels: white disc, dark rim, line-colour ring (plus interchange glow when 2+ lines share hub)
+        const stopCount = run.loop && run.stopS.length > 1 ? run.stopS.length - 1 : run.stopS.length;
+        for (let si = 0; si < stopCount; si++) {
           const sp = screenWithLaneAt(run.stopS[si], 1);
           const cx = sp.x;
           const cy = sp.y;
           if (cx < -40 || cx > vw + 40 || cy < -40 || cy > vh + 40) continue;
+          metroPointAt(run, run.stopS[si], state.tiles, pt);
+          const txk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(pt.x)));
+          const tyk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(pt.y)));
+          const isInterchange = (sharedTileLines.get(tyk * MAP_SIZE + txk)?.length ?? 0) >= 2;
           ctx.fillStyle = '#f8fafc';
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = Math.max(1, 1.4 * z);
+          ctx.strokeStyle = isInterchange ? '#facc15' : '#0f172a';
+          ctx.lineWidth = Math.max(1, (isInterchange ? 2.0 : 1.4) * z);
           ctx.beginPath();
-          ctx.arc(cx, cy, Math.max(3, 5.2 * z), 0, Math.PI * 2);
+          ctx.arc(cx, cy, Math.max(3, (isInterchange ? 6.0 : 5.2) * z), 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
           ctx.strokeStyle = col;
@@ -928,9 +976,16 @@ export function renderUndergroundView(
         const carWid = Math.max(2.4, 4.4 * z);
         for (let v = 0; v < fleet; v++) {
           sampleServiceProfile(run.profile, timeSec + lIdx * 3.1 + (v / fleet) * run.profile.cycle, ugSample);
-          const dirSign = ugSample.dir >= 0 ? 1 : -1;
+          const reverseLoop = run.loop && fleet >= 2 && v % 2 === 1;
+          const dirSign = reverseLoop ? -1 : ugSample.dir >= 0 ? 1 : -1;
+          const headS = reverseLoop ? total - ugSample.s : ugSample.s;
           for (let car = 2; car >= 0; car--) {
-            const cs = clamp(ugSample.s - ugSample.dir * car * 0.42, 0, total);
+            let cs = headS - dirSign * car * 0.42;
+            if (run.loop && total > 0.1) {
+              cs = ((cs % total) + total) % total;
+            } else {
+              cs = clamp(cs, 0, total);
+            }
             const cp = screenWithLaneAt(cs, dirSign);
             if (cp.x < -40 || cp.x > vw + 40 || cp.y < -40 || cp.y > vh + 40) continue;
             ctx.save();
@@ -950,7 +1005,7 @@ export function renderUndergroundView(
           }
           if (ugSample.dwelling) {
             // Doors-open glow while it waits at the platform
-            const hp = screenWithLaneAt(ugSample.s, dirSign);
+            const hp = screenWithLaneAt(headS, dirSign);
             ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
             ctx.beginPath();
             ctx.arc(hp.x, hp.y, Math.max(4, 8 * z), 0, Math.PI * 2);

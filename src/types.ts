@@ -442,6 +442,8 @@ export interface TransitLine {
   operatingCost?: number;
   path?: Coord[];
   stops?: Coord[];
+  /** True when the line closes back from `to` to `from` as a continuous Circle / Loop route. */
+  loop?: boolean;
   isTransferHub?: boolean;
 }
 

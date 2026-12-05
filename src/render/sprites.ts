@@ -50,6 +50,7 @@ import {
   Tile,
   ToolId,
   ToolPreviewDetails,
+  TransitMode,
   UnitAgent,
   ViewLayerMode,
   getSubwayCurveGeom,
@@ -79,6 +80,18 @@ export function getTerrainMeshCache(): TerrainMeshCache {
   return terrainMeshCache;
 }
 
+export interface LineBuilderOverlayState {
+  mode: TransitMode;
+  color: string;
+  stops: Coord[];
+  loop: boolean;
+  previewPath: Coord[];
+  legPaths: Coord[][];
+  failedLeg: number;
+  hoverStation: Coord | null;
+  candidateStations: Coord[];
+}
+
 export interface RenderInteractionState {
   hoverTile: Coord | null;
   selectedTile: Coord | null;
@@ -101,6 +114,7 @@ export interface RenderInteractionState {
   photoDayTimeOverride?: number | null;
   corridorPlan?: CorridorDragPlan | null;
   decreeRotation?: 0 | 1 | 2 | 3;
+  lineBuilder?: LineBuilderOverlayState | null;
   /**
    * Rendered (relief-lifted/terraced) view-corner heights, so tile overlays (hover, previews, zone pads, grid) hug
    * the visible 3D surface instead of the unlifted tile elevation. Unset: overlays sit at the tile elevation.
@@ -1269,6 +1283,9 @@ export function renderWorld(
       ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
       ctx.stroke();
       ctx.restore();
+    }
+    if (interaction.lineBuilder) {
+      drawLineBuilderOverlay(ctx, state, cam, vw, vh, interaction.lineBuilder, interaction.timeSec, true);
     }
     return;
   }
@@ -2533,4 +2550,110 @@ export function renderWorld(
       ctx.restore();
     }
   }
+  if (interaction.lineBuilder) {
+    drawLineBuilderOverlay(ctx, state, cam, vw, vh, interaction.lineBuilder, interaction.timeSec, false);
+  }
+}
+
+function drawLineBuilderOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: WorldState,
+  cam: CameraState,
+  vw: number,
+  vh: number,
+  lb: LineBuilderOverlayState,
+  timeSec: number,
+  isUnderground: boolean
+): void {
+  const z = cam.zoom;
+  const hh = (TILE_H * z) / 2;
+  const depthY = isUnderground && lb.mode === 'metro' ? 54 * z : 0;
+  const toScreen = (c: Coord): { x: number; y: number } => {
+    const elev = state.tiles[c.y]?.[c.x]?.elevation ?? 1;
+    const sp = tileToScreenElevated(c.x, c.y, elev, cam, vw, vh);
+    return { x: sp.x, y: sp.y + hh + depthY };
+  };
+  const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5.2);
+
+  ctx.save();
+  // 1. Highlight all valid clickable stations for this mode with pulsing halos
+  for (const st of lb.candidateStations) {
+    const sp = toScreen(st);
+    if (sp.x < -40 || sp.x > vw + 40 || sp.y < -40 || sp.y > vh + 40) continue;
+    const isHovered = lb.hoverStation && lb.hoverStation.x === st.x && lb.hoverStation.y === st.y;
+    const r = Math.max(6, (isHovered ? 12 : 8.5 + pulse * 2.2) * z);
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = isHovered ? 'rgba(250, 204, 21, 0.35)' : 'rgba(56, 189, 248, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = isHovered ? '#fde047' : 'rgba(125, 211, 252, 0.85)';
+    ctx.lineWidth = isHovered ? 2.4 : 1.5;
+    ctx.stroke();
+  }
+
+  // 2. Draw routed preview ribbon for connected legs (curved & diagonal subways expanded cleanly!)
+  const strokePath = (pts: ReadonlyArray<{ x: number; y: number }>, col: string, dashed = false) => {
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (dashed) ctx.setLineDash([7, 6]);
+    ctx.strokeStyle = 'rgba(8, 13, 22, 0.85)';
+    ctx.lineWidth = Math.max(4.5, 8.2 * z);
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
+      else ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = Math.max(2.6, 5.0 * z);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const seq = lb.loop && lb.stops.length >= 2 ? [...lb.stops, lb.stops[0]] : lb.stops;
+  for (let i = 0; i < seq.length - 1; i++) {
+    const leg = lb.legPaths[i];
+    if (leg && leg.length >= 2) {
+      const screenPts =
+        lb.mode === 'metro'
+          ? expandSubwayPathPoints(state.tiles, leg, 6).pts.map((pt) => {
+              const sp = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
+              return { x: sp.x, y: sp.y + hh + depthY };
+            })
+          : leg.map((c) => toScreen(c));
+      strokePath(screenPts, lb.color, false);
+    } else {
+      // Disconnected leg: red dashed warning between stops
+      strokePath([toScreen(seq[i]), toScreen(seq[i + 1])], '#f87171', true);
+    }
+  }
+
+  // 3. Soft dashed preview from last selected stop to currently hovered valid station
+  if (lb.stops.length >= 1 && lb.hoverStation && !lb.loop) {
+    const last = lb.stops[lb.stops.length - 1];
+    if (last.x !== lb.hoverStation.x || last.y !== lb.hoverStation.y) {
+      strokePath([toScreen(last), toScreen(lb.hoverStation)], lb.color, true);
+    }
+  }
+
+  // 4. Numbered circular stop badges (1, 2, 3, 4...)
+  for (let i = 0; i < lb.stops.length; i++) {
+    const sp = toScreen(lb.stops[i]);
+    const rad = Math.max(8, 10.5 * z);
+    ctx.fillStyle = lb.color;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 ${Math.max(10, Math.round(11 * z))}px Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), sp.x, sp.y + 0.5);
+  }
+  ctx.restore();
 }

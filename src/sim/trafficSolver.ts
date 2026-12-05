@@ -925,6 +925,8 @@ interface LineInfo {
   stops: number[];
   /** Position of each stop along the line (tiles). */
   pos: number[];
+  /** Total circuit length (tiles) when `line.loop` is true, else 0. */
+  loopLength: number;
   /** Path index of each stop when every stop lies on line.path, else null. */
   pathIdx: number[] | null;
   catchment: number;
@@ -1255,6 +1257,17 @@ function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNi
       pos[k] = pos[k - 1] + d * 1.2;
     }
   }
+  let loopLength = 0;
+  if (line.loop && stops.length >= 3) {
+    if (pathIdx && line.path && line.path.length >= 2) {
+      loopLength = Math.max(pos[pos.length - 1], line.path.length - 1);
+    } else {
+      const a = stops[stops.length - 1];
+      const b = stops[0];
+      const closeDist = Math.hypot((a % MAP_SIZE) - (b % MAP_SIZE), ((a / MAP_SIZE) | 0) - ((b / MAP_SIZE) | 0));
+      loopLength = pos[pos.length - 1] + closeDist * 1.2;
+    }
+  }
   const baseCatchment = lineCatchment(line.mode);
   const stopCatchments = new Float64Array(stops.length);
   const stopFootprints: Array<{ ox: number; oy: number; w: number; h: number; level: number }> = new Array(stops.length);
@@ -1272,6 +1285,7 @@ function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNi
     mode: lineCommuteMode(line.mode),
     stops,
     pos,
+    loopLength,
     pathIdx,
     catchment: maxCatchment,
     stopCatchments,
@@ -1531,7 +1545,8 @@ function bestTransitOptions(
     pnrCov: 0,
   };
   const ride = (L: LineInfo, ka: number, kb: number): number => {
-    const tiles = Math.abs(L.pos[kb] - L.pos[ka]);
+    const direct = Math.abs(L.pos[kb] - L.pos[ka]);
+    const tiles = L.loopLength > direct ? Math.min(direct, L.loopLength - direct) : direct;
     return tiles * L.minPerTile * (L.express && longCommute ? 0.78 : 1);
   };
   const credit = (L: LineInfo): number => L.serviceMin + (longCommute ? L.expressMin : 0);

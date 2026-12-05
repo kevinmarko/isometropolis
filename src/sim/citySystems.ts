@@ -496,6 +496,7 @@ function transitLinesSignature(lines: readonly TransitLine[] | undefined): numbe
     mix(l.customEdited ? 1 : 0);
     mix(l.fleetSize ?? 1);
     mix(l.capacityLevel ?? 1);
+    mix(l.loop ? 1 : 0);
     mix(l.overcrowded ? 1 : 0);
     mix(l.stops?.length ?? 0);
     if (l.stops) for (const s of l.stops) mix(s.x * 997 + s.y);
@@ -765,6 +766,121 @@ function buildStationNetworkEdges(
     }
   }
   return accepted.length > maxEdges ? accepted.slice(0, maxEdges) : accepted;
+}
+
+interface ChainedStationCorridor {
+  from: Coord;
+  to: Coord;
+  stops: Coord[];
+  path: Coord[];
+}
+
+/**
+ * Decomposes a spanning tree of station-to-station edges into maximal full-corridor multi-stop lines
+ * (longest trunk first, then branch lines meeting at interchange hubs) instead of fragmented 2-station shuttles.
+ */
+function chainStationNetworkEdges(
+  stations: readonly Coord[],
+  edges: readonly StationNetworkEdge[]
+): ChainedStationCorridor[] {
+  if (edges.length === 0) return [];
+  const n = stations.length;
+  const adj: Array<Array<{ ei: number; to: number }>> = Array.from({ length: n }, () => []);
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    adj[e.i].push({ ei, to: e.j });
+    adj[e.j].push({ ei, to: e.i });
+  }
+  const usedEdge = new Uint8Array(edges.length);
+  const chains: ChainedStationCorridor[] = [];
+  const coordKeyOrd = (idx: number): number => stations[idx].y * MAP_SIZE + stations[idx].x;
+
+  const bfsFarthest = (
+    start: number
+  ): { far: number; parent: Int32Array; parentEdge: Int32Array; dist: Int32Array; visited: number[] } => {
+    const parent = new Int32Array(n).fill(-1);
+    const parentEdge = new Int32Array(n).fill(-1);
+    const dist = new Int32Array(n).fill(-1);
+    const q: number[] = [start];
+    dist[start] = 0;
+    const visited: number[] = [start];
+    let head = 0;
+    let far = start;
+    while (head < q.length) {
+      const u = q[head++];
+      if (dist[u] > dist[far] || (dist[u] === dist[far] && coordKeyOrd(u) < coordKeyOrd(far))) {
+        far = u;
+      }
+      for (const nb of adj[u]) {
+        if (usedEdge[nb.ei] || dist[nb.to] !== -1) continue;
+        dist[nb.to] = dist[u] + 1;
+        parent[nb.to] = u;
+        parentEdge[nb.to] = nb.ei;
+        q.push(nb.to);
+        visited.push(nb.to);
+      }
+    }
+    return { far, parent, parentEdge, dist, visited };
+  };
+
+  while (true) {
+    // Pick the largest remaining unused connected component so the main trunk is always Line 1.
+    const compSeen = new Uint8Array(n);
+    let bestSeed = -1;
+    let bestSize = 0;
+    for (let i = 0; i < n; i++) {
+      if (compSeen[i]) continue;
+      if (!adj[i].some((nb) => !usedEdge[nb.ei])) continue;
+      const probe = bfsFarthest(i);
+      for (const v of probe.visited) compSeen[v] = 1;
+      if (probe.visited.length > bestSize) {
+        bestSize = probe.visited.length;
+        bestSeed = i;
+      }
+    }
+    if (bestSeed === -1 || bestSize < 2) break;
+
+    const pass1 = bfsFarthest(bestSeed);
+    const pass2 = bfsFarthest(pass1.far);
+    const nodeSeq: number[] = [];
+    const edgeSeq: number[] = [];
+    let cur = pass2.far;
+    while (cur !== -1) {
+      nodeSeq.push(cur);
+      const pe = pass2.parentEdge[cur];
+      if (pe !== -1) edgeSeq.push(pe);
+      cur = pass2.parent[cur];
+    }
+    if (nodeSeq.length < 2) break;
+    // Canonical orientation: smaller coordinate order at `from` for stable IDs and route continuity.
+    if (coordKeyOrd(nodeSeq[0]) > coordKeyOrd(nodeSeq[nodeSeq.length - 1])) {
+      nodeSeq.reverse();
+      edgeSeq.reverse();
+    }
+    const fullPath: Coord[] = [];
+    for (let leg = 0; leg < edgeSeq.length; leg++) {
+      const ei = edgeSeq[leg];
+      usedEdge[ei] = 1;
+      const e = edges[ei];
+      const u = nodeSeq[leg];
+      const forward = e.i === u;
+      const len = e.path.length;
+      for (let k = 0; k < len; k++) {
+        if (leg > 0 && k === 0) continue;
+        const pt = e.path[forward ? k : len - 1 - k];
+        fullPath.push({ x: pt.x, y: pt.y });
+      }
+    }
+    if (fullPath.length >= 2) {
+      chains.push({
+        from: { x: stations[nodeSeq[0]].x, y: stations[nodeSeq[0]].y },
+        to: { x: stations[nodeSeq[nodeSeq.length - 1]].x, y: stations[nodeSeq[nodeSeq.length - 1]].y },
+        stops: nodeSeq.slice(1, -1).map((idx) => ({ x: stations[idx].x, y: stations[idx].y })),
+        path: fullPath,
+      });
+    }
+  }
+  return chains;
 }
 
 export function findShortestGridPath(
@@ -3964,8 +4080,24 @@ export function evaluateCitySystems(
       });
     }
   }
-  // Metro: one segment per adjacent station pair along the tunnel graph (a spanning tree per connected network),
-  // never one line per station pair. Stations with no tunnel connection get no line at all (no ghost service).
+  // Track stations already served by player-created custom lines so auto-corridors don't duplicate custom networks.
+  const customStationsForMode = (civId: number, modes: readonly TransitMode[]): Set<string> => {
+    const out = new Set<string>();
+    for (const c of preservedCustomLines) {
+      if (c.civId !== civId || !modes.includes(c.mode)) continue;
+      out.add(`${c.from.x},${c.from.y}`);
+      out.add(`${c.to.x},${c.to.y}`);
+      if (c.stops) for (const sp of c.stops) out.add(`${sp.x},${sp.y}`);
+    }
+    return out;
+  };
+  const AUTO_METRO_PALETTE = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2'];
+  const AUTO_METRO_NAMES = ['Red', 'Blue', 'Green', 'Gold', 'Purple', 'Cyan'];
+  const AUTO_RAIL_PALETTE = ['#f59e0b', '#2563eb', '#16a34a', '#a83a2f', '#7c5cc4', '#0891b2'];
+  const AUTO_EL_PALETTE = ['#a78bfa', '#0891b2', '#ea580c', '#16a34a', '#e11d48'];
+
+  // Metro: decompose the connected station graph into full multi-stop corridor lines (trunk + branches) instead of
+  // isolated 2-station shuttles. Stations with no tunnel connection get no line at all (no ghost service).
   for (const [civId, metros] of metroStationsByCiv) {
     const findMetroPath = (a: Coord, b: Coord): Coord[] | null => {
       const tunnelPath = findShortestGridPath(
@@ -3978,10 +4110,11 @@ export function evaluateCitySystems(
               (pt.subwayTunnel ||
                 hasSubwayStation(pt) ||
                 pt.structure === 'transit_portal' ||
+                pt.structure === 'grand_central' ||
                 pt.tunnelTube?.kind === 'rail')
           );
         },
-        260,
+        360,
         tiles,
         { mode: 'subway' }
       );
@@ -3996,10 +4129,11 @@ export function evaluateCitySystems(
               (pt.subwayTunnel ||
                 hasSubwayStation(pt) ||
                 pt.structure === 'transit_portal' ||
+                pt.structure === 'grand_central' ||
                 isRailTile(pt))
           );
         },
-        260,
+        360,
         tiles,
         {
           mode: 'subway',
@@ -4018,23 +4152,46 @@ export function evaluateCitySystems(
       }
       return null;
     };
-    for (const e of buildStationNetworkEdges(metros, findMetroPath)) {
+    const customMetroStops = customStationsForMode(civId, ['metro']);
+    const rawEdges = buildStationNetworkEdges(metros, findMetroPath).filter((e) => {
+      if (customMetroStops.size === 0) return true;
+      const ka = `${metros[e.i].x},${metros[e.i].y}`;
+      const kb = `${metros[e.j].x},${metros[e.j].y}`;
+      return !(customMetroStops.has(ka) && customMetroStops.has(kb));
+    });
+    const metroChains = chainStationNetworkEdges(metros, rawEdges);
+    for (let ci = 0; ci < metroChains.length; ci++) {
+      const ch = metroChains[ci];
+      const palIdx = ci % AUTO_METRO_PALETTE.length;
       transitLines.push({
-        id: `metro-${civId}-${endpointKey(metros[e.i], metros[e.j])}`,
+        id: `metro-${civId}-${endpointKey(ch.from, ch.to)}`,
         civId,
-        from: { x: metros[e.i].x, y: metros[e.i].y },
-        to: { x: metros[e.j].x, y: metros[e.j].y },
+        name: `M${ci + 1} ${AUTO_METRO_NAMES[palIdx]} Line`,
+        color: AUTO_METRO_PALETTE[palIdx],
+        from: ch.from,
+        to: ch.to,
+        stops: ch.stops.length > 0 ? ch.stops : undefined,
         mode: 'metro',
-        riders: Math.round(28 + e.path.length * 1.8),
-        path: e.path,
+        riders: Math.round(28 + ch.path.length * 1.8 + ch.stops.length * 6),
+        path: ch.path,
       });
     }
   }
   for (const [civId, stations] of trainStationsByCiv) {
     const findRailPath = (a: Coord, b: Coord): Coord[] | null =>
-      findRailRoute(tiles, a, b, { maxSteps: 340, passable: (px, py) => isRailTile(tiles[py]?.[px]) })?.path ?? null;
-    for (const e of buildStationNetworkEdges(stations, findRailPath)) {
-      const railPath = e.path;
+      findRailRoute(tiles, a, b, { maxSteps: 380, passable: (px, py) => isRailTile(tiles[py]?.[px]) })?.path ?? null;
+    const customRailStops = customStationsForMode(civId, ['rail', 'el_rail']);
+    const rawEdges = buildStationNetworkEdges(stations, findRailPath).filter((e) => {
+      if (customRailStops.size === 0) return true;
+      const ka = `${stations[e.i].x},${stations[e.i].y}`;
+      const kb = `${stations[e.j].x},${stations[e.j].y}`;
+      return !(customRailStops.has(ka) && customRailStops.has(kb));
+    });
+    const railChains = chainStationNetworkEdges(stations, rawEdges);
+    let railIdx = 0;
+    let elIdx = 0;
+    for (const ch of railChains) {
+      const railPath = ch.path;
       // Tiles ridden on the viaduct or its ramps (track running under a viaduct does not count).
       const levels = railPathLevels(tiles, railPath, RAIL_GROUND);
       let elDeckCount = 0;
@@ -4043,13 +4200,21 @@ export function evaluateCitySystems(
         if (deck?.kind === 'el_rail' && (deck.isRamp || levels[i] === RAIL_DECK)) elDeckCount++;
       }
       const lineMode: TransitMode = elDeckCount > railPath.length * 0.45 ? 'el_rail' : 'rail';
+      const num = lineMode === 'el_rail' ? ++elIdx : ++railIdx;
+      const color =
+        lineMode === 'el_rail'
+          ? AUTO_EL_PALETTE[(num - 1) % AUTO_EL_PALETTE.length]
+          : AUTO_RAIL_PALETTE[(num - 1) % AUTO_RAIL_PALETTE.length];
       transitLines.push({
-        id: `${lineMode}-${civId}-${endpointKey(stations[e.i], stations[e.j])}`,
+        id: `${lineMode}-${civId}-${endpointKey(ch.from, ch.to)}`,
         civId,
-        from: { x: stations[e.i].x, y: stations[e.i].y },
-        to: { x: stations[e.j].x, y: stations[e.j].y },
+        name: lineMode === 'el_rail' ? `E${num} Elevated Line` : `R${num} Rail Line`,
+        color,
+        from: ch.from,
+        to: ch.to,
+        stops: ch.stops.length > 0 ? ch.stops : undefined,
         mode: lineMode,
-        riders: Math.round(26 + railPath.length * 1.7),
+        riders: Math.round(26 + railPath.length * 1.7 + ch.stops.length * 6),
         path: railPath,
       });
     }
@@ -4392,13 +4557,40 @@ export function evaluateCitySystems(
     for (const customLine of preservedCustomLines) transitLines.push(customLine);
   }
   const prevLinesBySpan = new Map<string, TransitLine>();
+  const lineStopKeys = (l: TransitLine): Set<string> => {
+    const s = new Set<string>([`${l.from.x},${l.from.y}`, `${l.to.x},${l.to.y}`]);
+    if (l.stops) for (const sp of l.stops) s.add(`${sp.x},${sp.y}`);
+    return s;
+  };
   for (const [, prev] of prevLinesById) {
     const k = lineSpanKey(prev);
     if (!prevLinesBySpan.has(k)) prevLinesBySpan.set(k, prev);
   }
+  const claimedPrevIds = new Set<string>();
+  const findOverlappingPrevAutoLine = (line: TransitLine): TransitLine | undefined => {
+    const curKeys = lineStopKeys(line);
+    let best: TransitLine | undefined;
+    let bestOverlap = 1; // require >= 2 shared stations so an extended corridor cleanly inherits its line identity
+    for (const [, prev] of prevLinesById) {
+      if (prev.customEdited || claimedPrevIds.has(prev.id)) continue;
+      if (prev.mode !== line.mode || prev.civId !== line.civId) continue;
+      let shared = 0;
+      for (const k of lineStopKeys(prev)) if (curKeys.has(k)) shared++;
+      if (shared > bestOverlap) {
+        bestOverlap = shared;
+        best = prev;
+      }
+    }
+    return best;
+  };
   for (const line of transitLines) {
-    const prev = prevLinesById.get(line.id) ?? prevLinesBySpan.get(lineSpanKey(line));
+    const directPrev = prevLinesById.get(line.id) ?? prevLinesBySpan.get(lineSpanKey(line));
+    const overlapPrev = !directPrev && !line.customEdited ? findOverlappingPrevAutoLine(line) : undefined;
+    const prev = directPrev ?? overlapPrev;
     if (prev && !line.customEdited) {
+      claimedPrevIds.add(prev.id);
+      // Preserve stable line ID when a corridor grows by extending new stations at its end
+      if (overlapPrev && !prevLinesById.has(line.id)) line.id = prev.id;
       if (prev.name) line.name = prev.name;
       if (prev.color) line.color = prev.color;
       if (prev.fleetUserSet && prev.fleetSize) {
@@ -4509,12 +4701,23 @@ export function evaluateCitySystems(
               : m === 'el_rail'
                 ? 32
                 : 64;
+  const rapidStationLineIds = new Map<number, Set<string>>();
   for (const line of transitLines) {
     if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
     if (line.mode === 'ferry' && !isFerryLineOperational(tiles, line, civById)) continue;
     const bit = modeBit(line.mode);
+    const isRapid = line.mode === 'metro' || line.mode === 'rail' || line.mode === 'el_rail';
     const endpoints = [line.from, line.to, ...(line.stops ?? [])];
     for (const ep of endpoints) {
+      if (isRapid && ep.x >= 0 && ep.x < MAP_SIZE && ep.y >= 0 && ep.y < MAP_SIZE) {
+        const k = ep.y * MAP_SIZE + ep.x;
+        let set = rapidStationLineIds.get(k);
+        if (!set) {
+          set = new Set();
+          rapidStationLineIds.set(k, set);
+        }
+        set.add(line.id);
+      }
       for (let dy = -2; dy <= 2; dy++) {
         const ny = ep.y + dy;
         if (ny < 0 || ny >= MAP_SIZE) continue;
@@ -4536,28 +4739,33 @@ export function evaluateCitySystems(
   for (const line of transitLines) {
     if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
     if (line.mode === 'ferry' && !isFerryLineOperational(tiles, line, civById)) continue;
-    const fBits = countBits(modeMaskGrid[line.from.y * MAP_SIZE + line.from.x] ?? 0);
-    const tBits = countBits(modeMaskGrid[line.to.y * MAP_SIZE + line.to.x] ?? 0);
     // Tier III campus (campusSynergy.ts): students ride the lines that serve it. Riders are rebuilt each pass, so this
     // never compounds.
     const studentMult = campusTransitRidershipMult(tiles, line);
     if (studentMult > 1) line.riders = Math.round(line.riders * studentMult);
-    if (fBits >= 2 || tBits >= 2) {
+    const allStops = [line.from, ...(line.stops ?? []), line.to];
+    let hasHub = false;
+    for (const sp of allStops) {
+      if (sp.x < 0 || sp.x >= MAP_SIZE || sp.y < 0 || sp.y >= MAP_SIZE) continue;
+      const idx = sp.y * MAP_SIZE + sp.x;
+      const intermodal = countBits(modeMaskGrid[idx] ?? 0) >= 2;
+      const rapidInterchange = (rapidStationLineIds.get(idx)?.size ?? 0) >= 2;
+      if (intermodal || rapidInterchange) {
+        hasHub = true;
+        const st = tiles[sp.y][sp.x];
+        if (!st.transferHub) {
+          st.transferHub = true;
+          stampField(sp.x, sp.y, 5, transitGrid, 85, st.ownerCivId ?? line.civId);
+          stampField(sp.x, sp.y, 3, lvBonusGrid, 10);
+        }
+      }
+    }
+    if (hasHub) {
       line.isTransferHub = true;
       line.riders = Math.round(line.riders * 1.35);
       line.eventSurgeRiders = undefined;
-      if (fBits >= 2) {
-        const ft = tiles[line.from.y][line.from.x];
-        ft.transferHub = true;
-        stampField(line.from.x, line.from.y, 5, transitGrid, 85, ft.ownerCivId ?? line.civId);
-        stampField(line.from.x, line.from.y, 3, lvBonusGrid, 10);
-      }
-      if (tBits >= 2) {
-        const tt = tiles[line.to.y][line.to.x];
-        tt.transferHub = true;
-        stampField(line.to.x, line.to.y, 5, transitGrid, 85, tt.ownerCivId ?? line.civId);
-        stampField(line.to.x, line.to.y, 3, lvBonusGrid, 10);
-      }
+    } else {
+      line.isTransferHub = false;
     }
   }
 

@@ -2897,14 +2897,22 @@ export class WorldState implements WorldContext {
     return true;
   }
 
-  /** Shortest connected path through the anchors (from, ...stops, to) over the mode's own network. */
-  private routeTransitPath(mode: TransitMode, anchors: Coord[]): Coord[] {
+  /** Shortest connected path through the anchors (from, ...stops, to[, from if loop]) over the mode's own network. */
+  private routeTransitPathDetailed(
+    mode: TransitMode,
+    anchors: readonly Coord[],
+    loop = false
+  ): { path: Coord[]; legPaths: Coord[][]; failedLeg: number } {
     const fullPath: Coord[] = [];
+    const legPaths: Coord[][] = [];
+    let failedLeg = -1;
+    if (anchors.length < 2) return { path: fullPath, legPaths, failedLeg };
+    const seq: Coord[] = loop ? [...anchors, anchors[0]] : [...anchors];
     // The level the train arrives on at an intermediate stop; the next leg leaves on the same one.
     let railLevel: RailLevel | undefined;
-    for (let i = 0; i < anchors.length - 1; i++) {
-      const a = anchors[i];
-      const b = anchors[i + 1];
+    for (let i = 0; i < seq.length - 1; i++) {
+      const a = seq[i];
+      const b = seq[i + 1];
       const passable = (px: number, py: number): boolean => {
         if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
         const pt = this.tiles[py]?.[px];
@@ -2933,7 +2941,14 @@ export class WorldState implements WorldContext {
           );
         }
         if (mode === 'metro') {
-          return Boolean(pt.subwayTunnel || pt.hasSubwayStation || pt.structure === 'metro_station' || pt.structure === 'transit_portal');
+          return Boolean(
+            pt.subwayTunnel ||
+              pt.hasSubwayStation ||
+              pt.structure === 'metro_station' ||
+              pt.structure === 'transit_portal' ||
+              pt.structure === 'grand_central' ||
+              pt.tunnelTube?.kind === 'rail'
+          );
         }
         return Boolean(
           pt.structure === 'road' ||
@@ -2951,19 +2966,86 @@ export class WorldState implements WorldContext {
       };
       let seg: Coord[] | null;
       if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
-        const route = findRailRoute(this.tiles, a, b, { maxSteps: 200, passable, startLevel: railLevel });
+        const route = findRailRoute(this.tiles, a, b, { maxSteps: 420, passable, startLevel: railLevel });
         seg = route?.path ?? null;
         railLevel = route?.levels[route.levels.length - 1];
+      } else if (mode === 'metro') {
+        seg = findShortestGridPath(a, b, passable, 420, this.tiles, { mode: 'subway' });
       } else {
-        seg = findShortestGridPath(a, b, passable, 200);
+        seg = findShortestGridPath(a, b, passable, 420, this.tiles);
       }
       if (seg && seg.length >= 2) {
+        legPaths.push(seg);
         for (let k = fullPath.length > 0 ? 1 : 0; k < seg.length; k++) {
           fullPath.push(seg[k]);
         }
+      } else {
+        legPaths.push([]);
+        if (failedLeg === -1) failedLeg = i;
       }
     }
-    return fullPath;
+    return { path: fullPath, legPaths, failedLeg };
+  }
+
+  private routeTransitPath(mode: TransitMode, anchors: Coord[], loop = false): Coord[] {
+    return this.routeTransitPathDetailed(mode, anchors, loop).path;
+  }
+
+  /**
+   * Live route preview & connectivity validator for the interactive Metro & Rail Line Builder.
+   */
+  public previewTransitLineRoute(
+    mode: TransitMode,
+    orderedStops: readonly Coord[],
+    loop = false
+  ): {
+    valid: boolean;
+    path: Coord[];
+    legPaths: Coord[][];
+    failedLeg: number;
+    totalTiles: number;
+    reason?: string;
+  } {
+    if (orderedStops.length < 2) {
+      return {
+        valid: false,
+        path: [],
+        legPaths: [],
+        failedLeg: -1,
+        totalTiles: 0,
+        reason: 'Click at least 2 stations on the map to build a line.',
+      };
+    }
+    const effectiveLoop = loop && orderedStops.length >= 2;
+    const { path, legPaths, failedLeg } = this.routeTransitPathDetailed(mode, orderedStops, effectiveLoop);
+    if (failedLeg >= 0) {
+      const isClosingLeg = effectiveLoop && failedLeg === orderedStops.length - 1;
+      const fromLbl = `Stop ${failedLeg + 1}`;
+      const toLbl = isClosingLeg ? 'Stop 1 (Loop)' : `Stop ${failedLeg + 2}`;
+      const infra =
+        mode === 'metro'
+          ? 'subway tunnel'
+          : mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail'
+            ? 'rail track / viaduct'
+            : mode === 'ferry'
+              ? 'navigable waterway'
+              : 'road';
+      return {
+        valid: false,
+        path,
+        legPaths,
+        failedLeg,
+        totalTiles: path.length,
+        reason: `No connected ${infra} between ${fromLbl} and ${toLbl}.`,
+      };
+    }
+    return {
+      valid: path.length >= 2,
+      path,
+      legPaths,
+      failedLeg: -1,
+      totalTiles: path.length,
+    };
   }
 
   public createTransitLine(opts: {
@@ -2972,6 +3054,7 @@ export class WorldState implements WorldContext {
     from: Coord;
     to: Coord;
     stops?: Coord[];
+    loop?: boolean;
     name?: string;
     color?: string;
     fleetSize?: number;
@@ -2983,19 +3066,38 @@ export class WorldState implements WorldContext {
     const toTile = this.tiles[opts.to.y]?.[opts.to.x];
     if (!fromTile || !toTile) return null;
 
-    const palette: Record<TransitMode, string> = {
-      bus: '#fb7185',
-      tram: '#34d399',
-      metro: '#22d3ee',
-      el_rail: '#a78bfa',
-      rail: '#f59e0b',
-      freight_rail: '#ea580c',
-      ferry: '#38bdf8',
+    const modePalettes: Record<TransitMode, readonly string[]> = {
+      metro: ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#ea580c', '#ec4899'],
+      rail: ['#f59e0b', '#2563eb', '#16a34a', '#a83a2f', '#7c5cc4', '#0891b2'],
+      el_rail: ['#a78bfa', '#0891b2', '#ea580c', '#16a34a', '#e11d48'],
+      tram: ['#34d399', '#e6b333', '#b8382f'],
+      bus: ['#fb7185', '#1d6fb8', '#d9480f', '#15803d'],
+      freight_rail: ['#ea580c', '#3b5b7a', '#4d7c0f'],
+      ferry: ['#38bdf8', '#0ea5e9'],
     };
+    const existingOfMode = this.transitLines.filter((l) => l.civId === civId && l.mode === opts.mode);
+    const usedColors = new Set(existingOfMode.map((l) => (l.color ?? '').toLowerCase()));
+    const modePal = modePalettes[opts.mode] ?? modePalettes.metro;
+    const autoColor = modePal.find((c) => !usedColors.has(c.toLowerCase())) ?? modePal[existingOfMode.length % modePal.length];
+    const prefix =
+      opts.mode === 'metro'
+        ? 'M'
+        : opts.mode === 'rail'
+          ? 'R'
+          : opts.mode === 'el_rail'
+            ? 'E'
+            : opts.mode === 'tram'
+              ? 'T'
+              : opts.mode === 'ferry'
+                ? 'F'
+                : opts.mode === 'freight_rail'
+                  ? 'FR'
+                  : 'B';
 
     const stops = (opts.stops ?? []).map((s) => ({ x: s.x, y: s.y }));
+    const isLoop = Boolean(opts.loop);
     const anchors: Coord[] = [{ x: opts.from.x, y: opts.from.y }, ...stops, { x: opts.to.x, y: opts.to.y }];
-    const fullPath = this.routeTransitPath(opts.mode, anchors);
+    const fullPath = this.routeTransitPath(opts.mode, anchors, isLoop);
 
     const lineId = `custom-${opts.mode}-${civId}-${this.nextId()}`;
     const dist = Math.hypot(opts.to.x - opts.from.x, opts.to.y - opts.from.y);
@@ -3003,8 +3105,8 @@ export class WorldState implements WorldContext {
     const newLine: TransitLine = {
       id: lineId,
       civId,
-      name: opts.name?.trim() || `${opts.mode.toUpperCase()} Custom #${this.transitLines.length + 1}`,
-      color: opts.color || palette[opts.mode],
+      name: opts.name?.trim() || `${prefix}${existingOfMode.length + 1} ${isLoop ? 'Circle' : 'Line'}`,
+      color: opts.color || autoColor,
       from: { x: opts.from.x, y: opts.from.y },
       to: { x: opts.to.x, y: opts.to.y },
       mode: opts.mode,
@@ -3014,6 +3116,7 @@ export class WorldState implements WorldContext {
       fleetUserSet: opts.fleetSize !== undefined,
       fareTier: opts.fareTier ?? 'standard',
       customEdited: true,
+      loop: isLoop || undefined,
       riders: Math.max(12, Math.round((fullPath.length || dist) * 1.8 + stops.length * 6)),
       path: fullPath.length >= 2 ? fullPath : anchors,
       stops,
@@ -3026,7 +3129,12 @@ export class WorldState implements WorldContext {
 
   public updateTransitLine(
     lineId: string,
-    patch: Partial<Pick<TransitLine, 'name' | 'color' | 'fleetSize' | 'fareTier' | 'stops' | 'schedule' | 'capacityLevel'>>
+    patch: Partial<
+      Pick<
+        TransitLine,
+        'name' | 'color' | 'fleetSize' | 'fareTier' | 'from' | 'to' | 'stops' | 'loop' | 'schedule' | 'capacityLevel'
+      >
+    >
   ): boolean {
     const line = this.transitLines.find((l) => l.id === lineId);
     if (!line) return false;
@@ -3049,12 +3157,28 @@ export class WorldState implements WorldContext {
     if (patch.schedule !== undefined) {
       line.schedule = patch.schedule;
     }
+    let routeChanged = false;
+    if (patch.from !== undefined) {
+      line.from = { x: patch.from.x, y: patch.from.y };
+      routeChanged = true;
+    }
+    if (patch.to !== undefined) {
+      line.to = { x: patch.to.x, y: patch.to.y };
+      routeChanged = true;
+    }
     if (patch.stops !== undefined) {
       line.stops = patch.stops.map((s) => ({ x: s.x, y: s.y }));
+      routeChanged = true;
+    }
+    if (patch.loop !== undefined) {
+      line.loop = patch.loop ? true : undefined;
+      routeChanged = true;
+    }
+    if (routeChanged) {
       // Re-route through the new stops, then mark the line edited: a customEdited line is authoritative over the
       // auto-generated line with the same id, so these stops/path survive every network rebuild.
-      const anchors: Coord[] = [{ ...line.from }, ...line.stops, { ...line.to }];
-      const rerouted = this.routeTransitPath(line.mode, anchors);
+      const anchors: Coord[] = [{ ...line.from }, ...(line.stops ?? []), { ...line.to }];
+      const rerouted = this.routeTransitPath(line.mode, anchors, Boolean(line.loop));
       if (rerouted.length >= 2) line.path = rerouted;
       line.customEdited = true;
     }
@@ -9068,6 +9192,7 @@ export class WorldState implements WorldContext {
             typeof tl.stationTransferBonus === 'number' ? tl.stationTransferBonus : 0,
           serviceKind: tl.serviceKind ?? (tl.mode === 'freight_rail' ? 'freight' : 'passenger'),
           customEdited: Boolean(tl.customEdited),
+          loop: tl.loop ? true : undefined,
           eventSurgeRiders:
             typeof tl.eventSurgeRiders === 'number' && Number.isFinite(tl.eventSurgeRiders) && tl.eventSurgeRiders > 0
               ? tl.eventSurgeRiders

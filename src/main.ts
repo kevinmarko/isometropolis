@@ -14,7 +14,14 @@ import {
 import { renderMinimap } from './render/minimap.ts';
 import { FollowCamController } from './render/followCam.ts';
 import { clearRouteQueryCache } from './render/routeQuery.ts';
-import { getTerrainMeshCache, renderWorld, resolveAutoPreviewRotation, type SmartFixMark } from './render/sprites.ts';
+import {
+  getTerrainMeshCache,
+  renderWorld,
+  resolveAutoPreviewRotation,
+  type LineBuilderOverlayState,
+  type SmartFixMark,
+} from './render/sprites.ts';
+import { TRANSIT_LINE_COLOR_SWATCHES, transitLineColor } from './render3d/dynamic/transitService.ts';
 import { isRotateKeyBlockedTarget } from './ui/keyboardFocus.ts';
 import { subwayCurveViewAction } from './ui/subwayCurveView.ts';
 import { recommendSmartToolForTile } from './sim/smartTools.ts';
@@ -59,6 +66,7 @@ import {
   Tile,
   ToolId,
   ToolPreviewDetails,
+  TransitMode,
   ViewLayerMode,
   WarRelicId,
   ZoneDensity,
@@ -396,6 +404,7 @@ function resetUiForNewWorld(): void {
   curvePendingControl = null;
   selectedUnitIds.clear();
   clearRouteQueryCache();
+  closeLineBuilder();
   closeBuildingInspect();
   modals.resetTransientModals();
   followCam.stop();
@@ -433,6 +442,9 @@ const modals = new ModalsController({
   },
   selectTool: (tool) => {
     selectTool(tool);
+  },
+  onOpenLineBuilder: (opts) => {
+    openLineBuilder(opts);
   },
   onStateMutated: (msg, sfx) => {
     hasUnsavedChanges = true;
@@ -1036,6 +1048,366 @@ document.getElementById('btn-flyout-transit-rotate')?.addEventListener('click', 
   }
   rotateActiveBuildingTool();
   (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-flyout-new-line')?.addEventListener('click', (e) => {
+  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
+    try {
+      if (el.matches(':popover-open')) el.hidePopover();
+    } catch {
+      /* ignore */
+    }
+  }
+  const preferredMode: TransitMode =
+    activeTool === 'civ_rail' || activeTool === 'civ_train_station'
+      ? 'rail'
+      : activeTool === 'civ_el_rail'
+        ? 'el_rail'
+        : activeTool === 'civ_tram_stop'
+          ? 'tram'
+          : activeTool === 'civ_bus_stop' || activeTool === 'civ_transit'
+            ? 'bus'
+            : 'metro';
+  openLineBuilder({ mode: preferredMode, editLineId: null });
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-flyout-manage-lines')?.addEventListener('click', (e) => {
+  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
+    try {
+      if (el.matches(':popover-open')) el.hidePopover();
+    } catch {
+      /* ignore */
+    }
+  }
+  modals.openCityHall();
+  document.querySelector<HTMLButtonElement>('#city-dialog [data-city-tab="transit"]')?.click();
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+
+// ---------------- Interactive Metro & Rail Map Line Builder ----------------
+interface LineBuilderSession {
+  mode: TransitMode;
+  editLineId: string | null;
+  name: string;
+  nameUserEdited: boolean;
+  color: string;
+  stops: Coord[];
+  loop: boolean;
+  previewPath: Coord[];
+  legPaths: Coord[][];
+  failedLeg: number;
+  valid: boolean;
+  reason?: string;
+  candidateStations: Coord[];
+}
+
+let lineBuilderSession: LineBuilderSession | null = null;
+
+function isStationForBuilderMode(t: Tile | undefined, mode: TransitMode, civId: number): boolean {
+  if (!t) return false;
+  if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
+  if (mode === 'metro') {
+    return Boolean(t.hasSubwayStation || t.structure === 'metro_station' || t.structure === 'grand_central' || t.structure === 'transit_portal');
+  }
+  if (mode === 'rail' || mode === 'el_rail') {
+    return t.structure === 'train_station' || t.structure === 'grand_central' || t.structure === 'transit_portal';
+  }
+  if (mode === 'tram') {
+    return t.manualStopKind === 'tram' || t.structure === 'transit_depot' || t.structure === 'train_station' || t.structure === 'grand_central';
+  }
+  if (mode === 'bus') {
+    return Boolean(
+      t.hasBusStop ||
+        t.manualStopKind === 'bus' ||
+        t.structure === 'transit_depot' ||
+        t.structure === 'train_station' ||
+        t.structure === 'grand_central' ||
+        t.structure === 'metro_station' ||
+        t.structure === 'ferry_terminal' ||
+        t.structure === 'town_hall'
+    );
+  }
+  return false;
+}
+
+function collectBuilderCandidateStations(mode: TransitMode): Coord[] {
+  const civId = state.chosenCivId;
+  const out: Coord[] = [];
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = state.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (!t || (t.multiTileOrigin && (t.multiTileOrigin.x !== x || t.multiTileOrigin.y !== y))) continue;
+      if (isStationForBuilderMode(t, mode, civId)) out.push({ x, y });
+    }
+  }
+  return out;
+}
+
+function findBuilderStationNear(tile: Coord | null, candidates: readonly Coord[]): Coord | null {
+  if (!tile) return null;
+  let best: Coord | null = null;
+  let bestD = 1.6;
+  for (const c of candidates) {
+    const d = Math.hypot(c.x - tile.x, c.y - tile.y);
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+function suggestLineBuilderNameAndColor(mode: TransitMode): { name: string; color: string } {
+  const existing = state.transitLines.filter((l) => l.civId === state.chosenCivId && l.mode === mode);
+  const used = new Set(existing.map((l) => (l.color ?? '').toLowerCase()));
+  const swatch =
+    TRANSIT_LINE_COLOR_SWATCHES.find((s) => !used.has(s.hex.toLowerCase())) ??
+    TRANSIT_LINE_COLOR_SWATCHES[existing.length % TRANSIT_LINE_COLOR_SWATCHES.length];
+  const prefix =
+    mode === 'metro' ? 'M' : mode === 'rail' ? 'R' : mode === 'el_rail' ? 'E' : mode === 'tram' ? 'T' : 'B';
+  return { name: `${prefix}${existing.length + 1} ${swatch.name} Line`, color: swatch.hex };
+}
+
+function refreshLineBuilderPreview(): void {
+  const s = lineBuilderSession;
+  if (!s) return;
+  s.candidateStations = collectBuilderCandidateStations(s.mode);
+  const prev = state.previewTransitLineRoute(s.mode, s.stops, s.loop);
+  s.previewPath = prev.path;
+  s.legPaths = prev.legPaths;
+  s.failedLeg = prev.failedLeg;
+  s.valid = prev.valid;
+  s.reason = prev.reason;
+  syncLineBuilderDom();
+}
+
+function syncLineBuilderDom(): void {
+  const bar = document.getElementById('line-builder-bar');
+  if (!bar) return;
+  const s = lineBuilderSession;
+  bar.hidden = !s;
+  if (!s) return;
+  const titleEl = document.getElementById('lb-title');
+  if (titleEl) titleEl.textContent = s.editLineId ? '🗺️ Edit Transit Line' : '🗺️ Build Transit Line';
+  for (const btn of bar.querySelectorAll<HTMLButtonElement>('.lb-mode-btn')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.lbMode === s.mode));
+    btn.disabled = Boolean(s.editLineId);
+  }
+  const nameInput = document.getElementById('lb-name-input') as HTMLInputElement | null;
+  if (nameInput && nameInput.value !== s.name) nameInput.value = s.name;
+
+  const swWrap = document.getElementById('lb-color-swatches');
+  if (swWrap) {
+    if (swWrap.childElementCount === 0) {
+      swWrap.innerHTML = TRANSIT_LINE_COLOR_SWATCHES.map(
+        (sw) =>
+          `<button type="button" class="lb-swatch" data-lb-color="${sw.hex}" style="background:${sw.hex}" title="${sw.name}" aria-label="${sw.name}" aria-pressed="false"></button>`
+      ).join('');
+    }
+    for (const swBtn of swWrap.querySelectorAll<HTMLButtonElement>('.lb-swatch')) {
+      swBtn.setAttribute('aria-pressed', String(swBtn.dataset.lbColor?.toLowerCase() === s.color.toLowerCase()));
+    }
+  }
+
+  const loopBtn = document.getElementById('lb-loop-btn') as HTMLButtonElement | null;
+  if (loopBtn) {
+    loopBtn.setAttribute('aria-pressed', String(s.loop));
+    loopBtn.textContent = s.loop ? '🔄 Circle Loop' : '⇄ End-to-End';
+  }
+  const undoBtn = document.getElementById('lb-undo-btn') as HTMLButtonElement | null;
+  if (undoBtn) undoBtn.disabled = s.stops.length === 0;
+  const saveBtn = document.getElementById('lb-save-btn') as HTMLButtonElement | null;
+  if (saveBtn) {
+    saveBtn.disabled = !s.valid || s.stops.length < 2;
+    saveBtn.textContent = s.editLineId ? '✓ Update Line' : '✓ Save Line';
+  }
+
+  const stopsEl = document.getElementById('lb-stops-list');
+  if (stopsEl) {
+    stopsEl.innerHTML = s.stops
+      .map(
+        (st, idx) =>
+          `<span class="lb-chip"><span class="lb-chip-num" style="background:${s.color}">${idx + 1}</span>(${st.x},${st.y})<button type="button" class="lb-chip-rm" data-lb-rm="${idx}" aria-label="Remove stop ${idx + 1}">✕</button></span>`
+      )
+      .join('<span style="color:#64748b;">→</span>') +
+      (s.loop && s.stops.length >= 2
+        ? `<span style="color:#64748b;">→</span><span class="lb-chip"><span class="lb-chip-num" style="background:${s.color}">1</span>🔄 Loop</span>`
+        : '');
+  }
+
+  const statusEl = document.getElementById('lb-status');
+  if (statusEl) {
+    statusEl.classList.remove('lb-err', 'lb-ok');
+    if (s.candidateStations.length < 2) {
+      statusEl.classList.add('lb-err');
+      statusEl.textContent = `Build at least 2 ${s.mode === 'metro' ? 'Subway' : s.mode.toUpperCase()} stations connected by tunnels/tracks first.`;
+    } else if (s.stops.length < 2) {
+      statusEl.textContent =
+        s.stops.length === 0
+          ? `Click highlighted stations on the map in order (1 → 2 → 3...). ${s.candidateStations.length} stations found.`
+          : 'Click the next station along the route...';
+    } else if (!s.valid) {
+      statusEl.classList.add('lb-err');
+      statusEl.textContent = `⚠️ ${s.reason ?? 'Route disconnected'}`;
+    } else {
+      statusEl.classList.add('lb-ok');
+      statusEl.textContent = `✅ ${s.stops.length} stops · ${s.previewPath.length} tiles${s.loop ? ' (Circle Loop)' : ''} — click more stations or Save Line`;
+    }
+  }
+}
+
+function openLineBuilder(opts?: { mode?: TransitMode; editLineId?: string | null }): void {
+  const editLine = opts?.editLineId
+    ? state.transitLines.find((l) => l.id === opts.editLineId) ?? null
+    : null;
+  const mode: TransitMode = editLine?.mode ?? opts?.mode ?? 'metro';
+  const def = suggestLineBuilderNameAndColor(mode);
+  const stops: Coord[] = editLine
+    ? [{ ...editLine.from }, ...(editLine.stops ?? []).map((st) => ({ ...st })), { ...editLine.to }]
+    : [];
+  lineBuilderSession = {
+    mode,
+    editLineId: editLine?.id ?? null,
+    name: editLine?.name ?? def.name,
+    nameUserEdited: Boolean(editLine?.name),
+    color: editLine ? transitLineColor(editLine) : def.color,
+    stops,
+    loop: Boolean(editLine?.loop),
+    previewPath: [],
+    legPaths: [],
+    failedLeg: -1,
+    valid: false,
+    candidateStations: [],
+  };
+  if (mode === 'metro') {
+    toggleUndergroundMode('underground');
+  } else {
+    if (viewLayer === 'underground') toggleUndergroundMode('surface');
+    ux.setOverlays({ transit: true });
+  }
+  refreshLineBuilderPreview();
+  hud.announce(
+    editLine
+      ? `Editing ${editLine.name ?? editLine.id} — click stations on the map to add or adjust stops.`
+      : `Line Builder (${mode.toUpperCase()}) — click stations on the map in order.`,
+    true
+  );
+}
+
+function closeLineBuilder(): void {
+  if (!lineBuilderSession) return;
+  lineBuilderSession = null;
+  syncLineBuilderDom();
+}
+
+function getLineBuilderOverlayState(): LineBuilderOverlayState | null {
+  const s = lineBuilderSession;
+  if (!s) return null;
+  return {
+    mode: s.mode,
+    color: s.color,
+    stops: s.stops,
+    loop: s.loop,
+    previewPath: s.previewPath,
+    legPaths: s.legPaths,
+    failedLeg: s.failedLeg,
+    hoverStation: findBuilderStationNear(hoverTile, s.candidateStations),
+    candidateStations: s.candidateStations,
+  };
+}
+
+document.getElementById('lb-mode-group')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.lb-mode-btn');
+  const nextMode = btn?.dataset.lbMode as TransitMode | undefined;
+  if (!btn || !nextMode || !lineBuilderSession || lineBuilderSession.editLineId) return;
+  lineBuilderSession.mode = nextMode;
+  lineBuilderSession.stops = [];
+  lineBuilderSession.loop = false;
+  if (!lineBuilderSession.nameUserEdited) {
+    const def = suggestLineBuilderNameAndColor(nextMode);
+    lineBuilderSession.name = def.name;
+    lineBuilderSession.color = def.color;
+  }
+  if (nextMode === 'metro') toggleUndergroundMode('underground');
+  else if (viewLayer === 'underground') toggleUndergroundMode('surface');
+  refreshLineBuilderPreview();
+  sound.playClick();
+});
+document.getElementById('lb-name-input')?.addEventListener('input', (e) => {
+  if (!lineBuilderSession) return;
+  lineBuilderSession.name = (e.target as HTMLInputElement).value;
+  lineBuilderSession.nameUserEdited = true;
+});
+document.getElementById('lb-color-swatches')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.lb-swatch');
+  const col = btn?.dataset.lbColor;
+  if (!col || !lineBuilderSession) return;
+  lineBuilderSession.color = col;
+  syncLineBuilderDom();
+  sound.playClick();
+});
+document.getElementById('lb-loop-btn')?.addEventListener('click', () => {
+  if (!lineBuilderSession) return;
+  lineBuilderSession.loop = !lineBuilderSession.loop;
+  refreshLineBuilderPreview();
+  sound.playClick();
+});
+document.getElementById('lb-undo-btn')?.addEventListener('click', () => {
+  if (!lineBuilderSession || lineBuilderSession.stops.length === 0) return;
+  lineBuilderSession.stops.pop();
+  if (lineBuilderSession.stops.length < 3) lineBuilderSession.loop = false;
+  refreshLineBuilderPreview();
+  sound.playClick();
+});
+document.getElementById('lb-stops-list')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.lb-chip-rm');
+  if (!btn || !lineBuilderSession) return;
+  const idx = Number(btn.dataset.lbRm);
+  if (Number.isFinite(idx) && idx >= 0 && idx < lineBuilderSession.stops.length) {
+    lineBuilderSession.stops.splice(idx, 1);
+    if (lineBuilderSession.stops.length < 3) lineBuilderSession.loop = false;
+    refreshLineBuilderPreview();
+    sound.playClick();
+  }
+});
+document.getElementById('lb-save-btn')?.addEventListener('click', () => {
+  const s = lineBuilderSession;
+  if (!s || !s.valid || s.stops.length < 2) return;
+  const from = s.stops[0];
+  const to = s.stops[s.stops.length - 1];
+  const midStops = s.stops.slice(1, -1);
+  if (s.editLineId) {
+    state.updateTransitLine(s.editLineId, {
+      name: s.name.trim() || undefined,
+      color: s.color,
+      from,
+      to,
+      stops: midStops,
+      loop: s.loop,
+    });
+    hud.announce(`Updated ${s.name} (${s.stops.length} stops${s.loop ? ', Circle Loop' : ''}).`, true);
+  } else {
+    state.createTransitLine({
+      civId: state.chosenCivId,
+      mode: s.mode,
+      from,
+      to,
+      stops: midStops,
+      loop: s.loop,
+      name: s.name.trim() || undefined,
+      color: s.color,
+    });
+    hud.announce(`Created ${s.name} (${s.stops.length} stops${s.loop ? ', Circle Loop' : ''})!`, true);
+  }
+  hasUnsavedChanges = true;
+  sound.playPlace(1);
+  closeLineBuilder();
+  hud.updateMetrics(state, true);
+  refreshInspector();
+});
+document.getElementById('lb-cancel-btn')?.addEventListener('click', () => {
+  closeLineBuilder();
+  sound.playClick();
 });
 
 document.getElementById('btn-underground-toggle')?.addEventListener('click', () => toggleUndergroundMode());
@@ -1854,6 +2226,35 @@ canvas.addEventListener('pointerdown', (e) => {
 
   if (e.button === 0 && activeTool === 'inspect' && tryFollowDynamicAt(sx, sy)) return;
 
+  if (e.button === 0 && onMap && lineBuilderSession) {
+    const s = lineBuilderSession;
+    const hit = findBuilderStationNear({ x: picked.tx, y: picked.ty }, s.candidateStations);
+    if (!hit) {
+      hud.announce(`Click a highlighted ${s.mode === 'metro' ? 'Subway' : s.mode.toUpperCase()} station to add it to ${s.name}.`, true);
+      sound.playClick();
+      return;
+    }
+    const existingIdx = s.stops.findIndex((st) => st.x === hit.x && st.y === hit.y);
+    if (existingIdx === 0 && s.stops.length >= 3) {
+      s.loop = !s.loop;
+      refreshLineBuilderPreview();
+      hud.announce(s.loop ? `Closed ${s.name} into a 🔄 Circle Loop!` : `Switched ${s.name} to End-to-End.`, true);
+      sound.playPlace(1);
+      return;
+    }
+    if (existingIdx >= 0) {
+      s.stops.splice(existingIdx, 1);
+      if (s.stops.length < 3) s.loop = false;
+      refreshLineBuilderPreview();
+      sound.playClick();
+      return;
+    }
+    s.stops.push({ x: hit.x, y: hit.y });
+    refreshLineBuilderPreview();
+    sound.playPlace(1);
+    return;
+  }
+
   if (e.button === 0 && onMap) {
     hoverTile = { x: picked.tx, y: picked.ty };
     selectedTile = { x: picked.tx, y: picked.ty };
@@ -2400,6 +2801,12 @@ window.addEventListener('keydown', (e) => {
   if (e.shiftKey && keyUpper === 'C') {
     e.preventDefault();
     togglePhotoMode();
+    return;
+  }
+  if (e.key === 'Escape' && lineBuilderSession) {
+    closeLineBuilder();
+    hud.announce('Closed Line Builder.');
+    sound.playClick();
     return;
   }
   if (e.key === 'Escape') {
@@ -3020,6 +3427,7 @@ function tick(now: number): void {
     followTarget: followCam.target,
     photoModeClean: isPhotoMode,
     photoDayTimeOverride,
+    lineBuilder: isPhotoMode ? null : getLineBuilderOverlayState(),
   });
 
   minimapFrame++;
