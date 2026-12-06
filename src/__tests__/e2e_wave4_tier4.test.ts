@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { mulberry32 } from '../sim/mapGen.ts';
 import { MAP_SIZE, type Coord, type EraId, type WorldSnapshot } from '../types.ts';
 import {
   assertDemographicsInvariants,
@@ -811,6 +812,13 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
     expect(branchB.getChosenCiv().tourism).toEqual(world.getChosenCiv().tourism);
     expect(branchA.getChosenCiv().tourism?.activeEventSurges.some((s) => s.phase === 'post_event_surge')).toBe(true);
     expect(branchB.tiles[c1.roadY][44].eventSurgeLoad ?? 0).toBeGreaterThan(0);
+
+    // A restored world does not save its random stream, and each restore path starts it at a different point. Random
+    // events (the overcrowding blight outbreak rolls every tick in a city with no hospital) would then make the three
+    // branches differ for reasons that have nothing to do with what is saved, so give them the same stream.
+    for (const w of [branchA, branchSnapCopy, branchB]) {
+      (w as unknown as { randFn: () => number }).randFn = mulberry32(0x5eed);
+    }
 
     // Run deterministic twin snapshot clones & deserialized save 2 more ticks (decaying surge cleanly to idle / 0)
     await stepTicks(branchA, 2, { dayTime: 0.92, yieldEvery: 2 });
