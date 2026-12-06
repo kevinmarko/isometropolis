@@ -495,7 +495,8 @@ export class HudView {
 
   private toastEl: HTMLElement | null = null;
   private eventBannerEl: HTMLElement | null = null;
-  private eventBannerKey = '';
+  /** Last banner HTML drawn; null until the first draw, so clearing the last banner ('' ) still counts as a change. */
+  private eventBannerKey: string | null = null;
   /** City events whose banner the player closed with the x; cleared when the world is replaced. */
   private dismissedEventIds = new Set<number>();
   private lastBannerState: WorldState | null = null;
@@ -546,7 +547,7 @@ export class HudView {
     this.dismissedInvasionId = null;
     this.lastAnnouncedInvasionId = null;
     this.dismissedEventIds.clear();
-    this.eventBannerKey = '';
+    this.eventBannerKey = null;
   }
 
   public syncToolRotation(rot: 0 | 1 | 2 | 3, tool: ToolId, isAuto = false): void {
@@ -1113,7 +1114,7 @@ export class HudView {
         const id = Number(btn.dataset.eventDismiss);
         if (!Number.isFinite(id)) return;
         this.dismissedEventIds.add(id);
-        this.eventBannerKey = '';
+        this.eventBannerKey = null;
         if (this.lastBannerState) this.updateEventBanner(this.lastBannerState);
       });
       document.body.appendChild(el);
@@ -1121,6 +1122,17 @@ export class HudView {
     }
     el.innerHTML = html;
     el.classList.toggle('show', html !== '');
+    if (html !== '') this.placeEventBanner(el);
+  }
+
+  /** Sits the banner in the map's top-right corner, just below the top bar and left of the right dock. */
+  private placeEventBanner(el: HTMLElement): void {
+    const wrap = document.querySelector<HTMLElement>('.viewport-wrap');
+    if (!wrap) return;
+    const r = wrap.getBoundingClientRect();
+    if (r.width <= 0) return;
+    el.style.top = `${Math.round(r.top + 10)}px`;
+    el.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right + 12))}px`;
   }
 
   public updateMetrics(state: WorldState, force = false): void {

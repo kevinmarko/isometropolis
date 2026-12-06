@@ -3725,8 +3725,9 @@ body.photo-mode .picker-float { display: none; }
 /* ---- City events (ui/eventsView.ts): HUD banner, City Hall section, venue inspector ---- */
 .event-banner-host {
   position: fixed;
-  /* Top-right, out of the middle of the map. The right dock is 252px wide, so sit just left of it. */
-  top: 58px;
+  /* Top-right corner of the map, below the top bar. hud.ts measures the map and overrides top / right; these are the
+     fallback for the default layout (right dock 252px wide). */
+  top: 146px;
   right: 264px;
   left: auto;
   transform: none;
