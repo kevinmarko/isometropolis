@@ -96,11 +96,15 @@ import {
   maybeDiscoverTunnelArtifact,
 } from './tourism.ts';
 import {
+  businessCloseScore,
+  businessReopenScore,
   computeDesirability,
   getLastCivTone,
   isInDeclineGrace,
   noteCivDemand,
+  shouldCloseBusiness,
   shouldDecline,
+  vacantLongEnough,
   type Desirability,
 } from './desirability.ts';
 import { MOOD_DEMAND_SWING } from './happiness.ts';
@@ -111,12 +115,14 @@ import {
   shouldDensityDecline,
   tallyTierMix,
   upgradeTarget,
+  type CivTierMix,
   type LotTierDemand,
 } from './densityDemand.ts';
 import {
   CityDistrict,
   Civilization,
   EraId,
+  IndustrialNeeds,
   MAP_SIZE,
   RciDemand,
   RoadStyle,
@@ -132,6 +138,17 @@ import {
   type Coord,
 } from '../types.ts';
 import { isViaductOverhead } from './elRailPlacement.ts';
+import { computeIndustrialNeeds, scanLocalIndustrySupport } from './industrialNeeds.ts';
+import {
+  CLOSURE_CHANCE,
+  closureBudget,
+  hashedRoll,
+  isClosableBusiness,
+  isVacant,
+  renewalUpgradeBudget,
+  setVacancy,
+  vacantCap,
+} from './vacancy.ts';
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 
@@ -541,18 +558,21 @@ function weightedPick(roll: number, options: ReadonlyArray<readonly [StructureTy
  * and department stores, transit and an educated workforce grow offices, freight access grows warehouses and
  * factories. District specializations and terrain resources still override.
  */
-function pickArchetypeForZone(
+export function pickArchetypeForZone(
   ctx: WorldContext,
   t: Tile,
   zone: Exclude<ZoneCategory, 'none'>,
   tier: ZoneDensity,
-  desOpt?: Desirability
+  desOpt?: Desirability,
+  needs?: IndustrialNeeds,
+  /** Where the picker's rolls come from (default `ctx.rng`). A caller that must not move the shared stream passes a hashed one. */
+  draw?: () => number
 ): StructureType {
   const civ = ctx.getCiv(t.ownerCivId);
   const era = civ?.era ?? 1;
   const district = getDistrictForTile(ctx, t);
   const spec = district?.specialization ?? 'general';
-  const roll = ctx.rng();
+  const roll = draw ? draw() : ctx.rng();
   const i = (desOpt && desOpt.zone === zone ? desOpt : computeDesirability(ctx, t, zone)).inputs;
   const lv = i.landValue;
 
@@ -639,33 +659,80 @@ function pickArchetypeForZone(
     return tier === 1 ? 'farm' : roll < 0.55 ? 'granary' : 'workshop';
   }
 
+  // What the city is short of tilts the odds (weights only: no rng draw is added, skipped or reordered). A need counts
+  // only where the new building would serve something right here, and each pick spends one from the per-tick budget,
+  // because a pass builds 8-12 lots that all see the same food and goods numbers.
+  const tilt = needs ? industrialTilt(ctx, t, tier, needs) : NO_INDUSTRIAL_TILT;
+  const settle = (st: StructureType): StructureType => {
+    if (!needs) return st;
+    if (st === 'granary' && tilt.granary > 0) needs.granaries--;
+    else if (st === 'warehouse' && tilt.warehouse > 0) needs.warehouses--;
+    else if ((st === 'workshop' || st === 'factory') && tilt.goodsMult > 1) needs.goodsMakers--;
+    return st;
+  };
+
   if (tier === 1) {
     if (t.terrain === 'forest' || t.resourceNode === 'timber') return 'lumber_camp';
     if (t.terrain === 'hill' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') return 'mine';
     const fertile = t.terrain === 'fertile' || t.fertility >= 62 || era === 1;
-    return weightedPick(roll, [
+    const options: Array<readonly [StructureType, number]> = [
       ['farm', fertile ? 0.18 + t.fertility / 400 : 0],
       ['forge', 0.15 + freight * 0.15],
-      ['workshop', 0.5 + workers * 0.2],
-    ]);
+      ['workshop', (0.5 + workers * 0.2) * tilt.goodsMult],
+    ];
+    if (tilt.granary > 0) options.push(['granary', tilt.granary]);
+    return settle(weightedPick(roll, options));
   }
   if (tier === 2) {
     // Warehouses stay a logistics minority, but cluster where the freight is.
-    return weightedPick(roll, [
-      ['workshop', 0.4 + workers * 0.15],
+    const options: Array<readonly [StructureType, number]> = [
+      ['workshop', (0.4 + workers * 0.15) * tilt.goodsMult],
       ['forge', 0.24],
-      ['factory', era >= 2 ? 0.1 + freight * 0.12 + workers * 0.1 : 0],
-      ['warehouse', 0.06 + freight * 0.14],
-    ]);
+      ['factory', era >= 2 ? (0.1 + freight * 0.12 + workers * 0.1) * tilt.goodsMult : 0],
+      ['warehouse', 0.06 + freight * 0.14 + tilt.warehouse],
+    ];
+    if (tilt.granary > 0) options.push(['granary', tilt.granary]);
+    return settle(weightedPick(roll, options));
   }
   // Tier 3 Industrial: mills, foundries, clean factories & steelworks, warehouses at the freight hubs
   if (educatedCity && lv >= 68 && roll < 0.22) return 'office_tower';
-  const r3 = ctx.rng();
-  return weightedPick(r3, [
-    ['factory', 0.55 + workers * 0.2],
-    ['forge', 0.19],
-    ['warehouse', 0.06 + freight * 0.12],
-  ]);
+  const r3 = draw ? draw() : ctx.rng();
+  return settle(
+    weightedPick(r3, [
+      ['factory', (0.55 + workers * 0.2) * tilt.goodsMult],
+      ['forge', 0.19],
+      ['warehouse', 0.06 + freight * 0.12 + tilt.warehouse],
+    ])
+  );
+}
+
+/** Odds added to the industrial picker for one lot, from the city's open needs and what stands around the lot. */
+interface IndustrialTilt {
+  granary: number;
+  warehouse: number;
+  goodsMult: number;
+}
+
+const NO_INDUSTRIAL_TILT: IndustrialTilt = { granary: 0, warehouse: 0, goodsMult: 1 };
+/**
+ * The pool's other weights add up to about 1, so a weight of 4 sends roughly four lots in five to the needed
+ * building until the budget runs out. That is the "strong tilt" the player asked for.
+ */
+const NEEDED_BUILDING_WEIGHT = 4;
+/** A goods shortfall makes workshops and factories this many times likelier. */
+const GOODS_GAP_WEIGHT_MULT = 2.5;
+
+function industrialTilt(ctx: WorldContext, t: Tile, tier: ZoneDensity, needs: IndustrialNeeds): IndustrialTilt {
+  const wantsGranary = needs.granaries > 0 && tier <= 2;
+  const wantsWarehouse = needs.warehouses > 0 && tier >= 2;
+  const goodsMult = needs.goodsMakers > 0 ? GOODS_GAP_WEIGHT_MULT : 1;
+  if (!wantsGranary && !wantsWarehouse) return goodsMult === 1 ? NO_INDUSTRIAL_TILT : { granary: 0, warehouse: 0, goodsMult };
+  const near = scanLocalIndustrySupport(ctx, t.x, t.y, t.ownerCivId);
+  return {
+    granary: wantsGranary && near.unsuppliedFarms > 0 ? NEEDED_BUILDING_WEIGHT : 0,
+    warehouse: wantsWarehouse && (near.unsuppliedIndustry >= 2 || near.freightNode) ? NEEDED_BUILDING_WEIGHT : 0,
+    goodsMult,
+  };
 }
 
 /**
@@ -723,10 +790,14 @@ function isArchetypeValidForZoneTier(
     return tier === 1 ? st === 'farm' : st === 'granary' || st === 'workshop';
   }
   if (tier === 1) {
-    return st === 'lumber_camp' || st === 'mine' || st === 'farm' || st === 'forge' || st === 'workshop';
+    return (
+      st === 'lumber_camp' || st === 'mine' || st === 'farm' || st === 'forge' || st === 'workshop' || st === 'granary'
+    );
   }
   if (tier === 2) {
-    return st === 'workshop' || st === 'forge' || (era >= 2 && st === 'factory') || st === 'warehouse';
+    return (
+      st === 'workshop' || st === 'forge' || (era >= 2 && st === 'factory') || st === 'warehouse' || st === 'granary'
+    );
   }
   return st === 'factory' || st === 'forge' || st === 'warehouse' || st === 'office_tower';
 }
@@ -970,13 +1041,14 @@ export function growNightlifeQuarters(ctx: WorldContext, civ: Civilization, zone
   if (pick) placeAiStructure(ctx, civ, ctx.tiles[pick.y][pick.x], pick.kind);
 }
 
-function processZonesForCiv(
+export function processZonesForCiv(
   ctx: WorldContext,
   civ: Civilization,
   demand: RciDemand,
   habitTilesOpt?: Tile[],
-  zonedTilesOpt?: Tile[]
-): void {
+  zonedTilesOpt?: Tile[],
+  needs?: IndustrialNeeds
+): number | undefined {
   zoneStampCounter++;
   if (zoneStampCounter >= 0xfffffffe) {
     ZONE_ROAD_BUF.fill(0);
@@ -1164,6 +1236,27 @@ function processZonesForCiv(
   }[] = [];
   // Built lots the market no longer sustains at their tier (see desirability.ts shouldDecline).
   const declineCandidates: { tile: Tile; des: Desirability; curTier: ZoneDensity; pressure: number }[] = [];
+  // Business turnover (see vacancy.ts): unviable shops and factories that may close this tick, and closed lots that
+  // may reopen or be replaced. Both ride this walk over the zoned lots; no extra scan.
+  const closeCandidates: { tile: Tile; des: Desirability; curTier: ZoneDensity }[] = [];
+  const vacantCandidates: {
+    tile: Tile;
+    des: Desirability;
+    curTier: ZoneDensity;
+    allowedTier: ZoneDensity;
+    tierDemand?: LotTierDemand;
+  }[] = [];
+  const vacantByZone = { residential: 0, commercial: 0, industrial: 0 };
+  // Renewal: districts the neighbourhood report calls gentrifying get a larger upgrade budget (vacancy.ts).
+  const gentrifyingDistricts = new Set<number>();
+  for (const dr of civ.neighborhoodReport?.districtReports ?? []) {
+    if (dr.status === 'gentrifying') gentrifyingDistricts.add(dr.districtId);
+  }
+  const inGentrifyingDistrict = (t: Tile): boolean =>
+    gentrifyingDistricts.size > 0 && t.districtId !== null && t.districtId !== undefined && gentrifyingDistricts.has(t.districtId);
+  // Emigration reads how well the city's homes are placed: the mean market score of its finished homes this tick.
+  let homeScoreSum = 0;
+  let homeScoreCount = 0;
   /**
    * Zoning is a ceiling, desirability decides: the tallest tier utilities allow (and the painted density permits),
    * capped by the tier the market supports on this lot.
@@ -1237,6 +1330,8 @@ function processZonesForCiv(
         orthoBldgs * 6;
 
       if (t.structure === 'none' || t.structure === 'ruins') {
+        // A stamp left on cleared land (fire, bulldozer) would board up whatever is built there next.
+        if (t.vacantSince !== undefined) setVacancy(ctx, t, undefined);
         if (!blockConnected || isViaductOverhead(t, ctx.tiles)) continue;
         if (zoneDemand >= 5) {
           targetTier = pickNewLotTier(ctx, t, tierDemand, allowedTier);
@@ -1247,9 +1342,35 @@ function processZonesForCiv(
             des,
           });
         }
+      } else if (
+        isVacant(t) &&
+        t.buildProgress >= 100 &&
+        REDEVELOPABLE_RCI.has(t.structure) &&
+        getStructureZoneCategory(t.structure) === t.zone
+      ) {
+        // A closed lot keeps its structure and waits here (not in the upgrade or decline lists) until it may reopen or
+        // be replaced. Reopening needs no permission (a district may have gone under Historic Preservation since it
+        // closed); replacing it still checks canRedevelopTile.
+        vacantByZone[t.zone]++;
+        vacantCandidates.push({
+          tile: t,
+          des,
+          curTier: getStructureDensityTier(t.structure) as ZoneDensity,
+          allowedTier,
+          tierDemand,
+        });
       } else if (canRedevelopTile(ctx, t) && REDEVELOPABLE_RCI.has(t.structure) && t.buildProgress >= 100) {
         const curCat = getStructureZoneCategory(t.structure);
         const curTier = getStructureDensityTier(t.structure);
+        if (curCat === t.zone) {
+          if (t.zone === 'residential' && !isVacant(t)) {
+            homeScoreSum += des.score;
+            homeScoreCount++;
+          }
+          if (isClosableBusiness(t.structure) && shouldCloseBusiness(des, curTier as ZoneDensity, t, ctx.paceYear)) {
+            closeCandidates.push({ tile: t, des, curTier: curTier as ZoneDensity });
+          }
+        }
         // An existing building of this zone moves one tier at a time toward what the lot wants; rezoned lots start over.
         if (curCat === t.zone) targetTier = existingLotTier(tierDemand, curTier as ZoneDensity, allowedTier);
         else targetTier = pickNewLotTier(ctx, t, tierDemand, allowedTier);
@@ -1286,6 +1407,8 @@ function processZonesForCiv(
   const peakDemand = Math.max(demand.residential, demand.commercial, demand.industrial);
   const maxNewZoneBuilds = peakDemand >= 78 ? 12 : 8;
   const maxZoneUpgrades = peakDemand >= 72 ? 4 : 2;
+  // Lots in a gentrifying district may use a larger budget (+50%, vacancy.ts); everywhere else it is unchanged.
+  const gentrifyingUpgradeCap = renewalUpgradeBudget(maxZoneUpgrades, true);
   const initialZoneProgress = 100;
 
   let built = 0;
@@ -1297,7 +1420,7 @@ function processZonesForCiv(
     // time, big ones included) instead of by ordinary shopfront growth.
     if (t.zone === 'commercial' && getDistrictForTile(ctx, t)?.specialization === 'nightlife_quarter') continue;
     const effectiveTier: ZoneDensity = item.targetTier;
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des);
+    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des, needs);
     const def = STRUCTURE_DEFS[nextStruct];
 
     let chosenW = 1;
@@ -1367,6 +1490,7 @@ function processZonesForCiv(
           excavateRuinsTile(ctx, civ, cell);
         }
         cell.ruinArtifactSeed = undefined;
+        cell.vacantSince = undefined;
         cell.structure = nextStruct;
         cell.structureEra = Math.max(cell.structureEra, civ.era) as EraId;
         cell.level = startLvl;
@@ -1396,7 +1520,14 @@ function processZonesForCiv(
   let upgraded = 0;
   for (const item of upgradeCandidates) {
     // Split candidates sort first (score 1e9) and do not count against the upgrade budget.
-    if (upgraded >= maxZoneUpgrades && !item.split) break;
+    if (!item.split) {
+      const cap = inGentrifyingDistrict(item.tile) ? gentrifyingUpgradeCap : maxZoneUpgrades;
+      if (upgraded >= cap) {
+        // Keep looking only while a lot in a gentrifying district could still use the larger budget.
+        if (gentrifyingDistricts.size === 0 || upgraded >= gentrifyingUpgradeCap) break;
+        continue;
+      }
+    }
     const t = item.tile;
     if (t.historic || !isMultiTilePrimary(t)) continue;
     if (t.structure === 'none' || !REDEVELOPABLE_RCI.has(t.structure)) continue;
@@ -1453,7 +1584,7 @@ function processZonesForCiv(
     }
     if (t.zone === 'none') continue;
 
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des);
+    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des, needs);
     if ((mw > 1 || mh > 1) && !canMergeMultiTileBuilding(nextStruct)) {
       for (let dy = 0; dy < mh; dy++) {
         for (let dx = 0; dx < mw; dx++) {
@@ -1579,6 +1710,7 @@ function processZonesForCiv(
         cell.roadConnected = true;
         cell.builtYear = redevYear;
         cell.blightLevel = 0;
+        cell.vacantSince = undefined;
         cell.multiTileOrigin = isMerged ? { ...originCoord } : null;
         cell.multiTileSize = isMerged ? { ...sizeObj } : null;
         cell.buildingRot = undefined;
@@ -1596,6 +1728,18 @@ function processZonesForCiv(
     upgraded++;
   }
 
+  // Business turnover: unviable shops and factories close, closed lots reopen or are replaced (see vacancy.ts).
+  runBusinessTurnover(
+    ctx,
+    civ,
+    demand,
+    cityMix,
+    closeCandidates,
+    vacantCandidates,
+    vacantByZone,
+    needs
+  );
+
   // Market decline: a building far below what its lot can sustain steps down one tier. Slow on purpose (a small
   // chance, one building per civ per tick, the hysteresis margin in shouldDecline), so a neighbourhood that loses its
   // jobs, services or clean air fades over years instead of collapsing in one tick, and recovers when fixed.
@@ -1607,6 +1751,164 @@ function processZonesForCiv(
       if (declineBuilding(ctx, civ, item.tile, item.curTier, item.des)) break;
     }
   }
+  return homeScoreCount >= EMIGRATION_MIN_HOMES ? homeScoreSum / homeScoreCount : undefined;
+}
+
+/** Fewer finished homes than this and the city is too small for its average market score to mean anything. */
+export const EMIGRATION_MIN_HOMES = 8;
+
+/**
+ * City-wide demand (0..100, 50 = balanced) for a zone at or above which a closed lot that cannot simply reopen is
+ * replaced by a different business: the city still wants shops (or workshops) and this lot can sustain a smaller one.
+ */
+export const VACANT_REPLACEMENT_DEMAND = 55;
+
+/**
+ * Business turnover for one civ and one tick, run on the lists the zone pass already built (no extra scan).
+ *
+ *  - Closing: unviable shops, workshops, forges and factories may close, worst-off first. At most
+ *    `closureBudget(shops + factories)` close per tick for the whole civ, never beyond `vacantCap(n)` vacant in a zone,
+ *    and each needs a hashed roll (`CLOSURE_CHANCE`), so a failing district empties over many ticks, not at once.
+ *  - Reopening: a closed lot that has stood empty `VACANCY_MIN_TICKS` and now scores above its tier's reopening line
+ *    opens again as the same building, stamped new so the one-year grace protects it.
+ *  - Replacing: a closed lot that cannot reopen, in a zone the city still wants more of, gets a different business of
+ *    the size the lot can now sustain (the picker's odds, with the per-tick industrial needs). Nothing is built that the
+ *    lot could not keep open.
+ *
+ * Every roll is hashed from the lot and the tick, never `ctx.rng`, and all state is on the tile (`vacantSince`).
+ */
+export function runBusinessTurnover(
+  ctx: WorldContext,
+  civ: Civilization,
+  demand: RciDemand,
+  cityMix: CivTierMix,
+  closeCandidates: ReadonlyArray<{ tile: Tile; des: Desirability; curTier: ZoneDensity }>,
+  vacantCandidates: ReadonlyArray<{
+    tile: Tile;
+    des: Desirability;
+    curTier: ZoneDensity;
+    allowedTier: ZoneDensity;
+  }>,
+  vacantByZone: { residential: number; commercial: number; industrial: number },
+  needs?: IndustrialNeeds
+): void {
+  const tick = ctx.totalTicks;
+  const finished = {
+    commercial: cityMix.commercial[0] + cityMix.commercial[1] + cityMix.commercial[2],
+    industrial: cityMix.industrial[0] + cityMix.industrial[1] + cityMix.industrial[2],
+  };
+  // One closure budget per civ per tick, shared by shops and factories; each zone also keeps its own vacant share cap.
+  let budget = closureBudget(finished.commercial + finished.industrial);
+  const room = {
+    commercial: vacantCap(finished.commercial) - vacantByZone.commercial,
+    industrial: vacantCap(finished.industrial) - vacantByZone.industrial,
+  };
+  if (budget > 0 && closeCandidates.length > 0 && (room.commercial > 0 || room.industrial > 0)) {
+    // Worst-off first: how far each sits below its closing score (stable, so ties keep the walk order).
+    const list = closeCandidates.slice();
+    list.sort(
+      (a, b) => a.des.score - businessCloseScore(a.curTier) - (b.des.score - businessCloseScore(b.curTier))
+    );
+    for (const item of list) {
+      if (budget <= 0) break;
+      const zone = item.tile.zone;
+      if (zone !== 'commercial' && zone !== 'industrial') continue;
+      if (room[zone] <= 0) continue;
+      if (hashedRoll(item.tile.x, item.tile.y, tick, 1) >= CLOSURE_CHANCE) continue;
+      setVacancy(ctx, item.tile, tick);
+      room[zone]--;
+      budget--;
+    }
+  }
+
+  const year = Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1;
+  const replaced = { commercial: 0, industrial: 0 };
+  for (const v of vacantCandidates) {
+    const t = v.tile;
+    if (!vacantLongEnough(t, tick)) continue;
+    if (v.des.score >= businessReopenScore(v.curTier)) {
+      // The lot is worth running again as it was.
+      const ox = t.multiTileOrigin?.x ?? t.x;
+      const oy = t.multiTileOrigin?.y ?? t.y;
+      const { w, h } = getMultiTileSize(t);
+      setVacancy(ctx, t, undefined);
+      for (let dy = 0; dy < h; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          const cell = ctx.tiles[oy + dy]?.[ox + dx];
+          if (cell) cell.builtYear = year;
+        }
+      }
+      continue;
+    }
+    const zone = t.zone;
+    if (zone !== 'commercial' && zone !== 'industrial') continue;
+    if (replaced[zone] >= Math.max(1, closureBudget(finished[zone]))) continue;
+    const industryWants = zone === 'industrial' && Boolean(needs && (needs.granaries > 0 || needs.warehouses > 0 || needs.goodsMakers > 0));
+    if (demand[zone] < VACANT_REPLACEMENT_DEMAND && !industryWants) continue;
+    // Never grow through vacancy (the upgrade pass does that); build what the lot can keep open.
+    const tier = (v.allowedTier < v.curTier ? v.allowedTier : v.curTier) as ZoneDensity;
+    if (v.des.score < businessReopenScore(tier)) continue;
+    let next: StructureType | null = null;
+    for (let attempt = 0; attempt < 4 && next === null; attempt++) {
+      let k = 0;
+      const draw = (): number => hashedRoll(t.x, t.y, tick, 17 + attempt * 7 + k++);
+      const trial = needs ? { ...needs } : undefined;
+      const pick = pickArchetypeForZone(ctx, t, zone, tier, v.des, trial, draw);
+      if (pick === t.structure) continue;
+      next = pick;
+      if (needs && trial) {
+        needs.granaries = trial.granaries;
+        needs.warehouses = trial.warehouses;
+        needs.goodsMakers = trial.goodsMakers;
+      }
+    }
+    if (next !== null && rebuildClosedLot(ctx, civ, t, next)) replaced[zone]++;
+  }
+}
+
+/** Replaces a closed building with a fresh 1x1 `next` (the old footprint breaks into single lots). False if it may not be touched. */
+function rebuildClosedLot(ctx: WorldContext, civ: Civilization, t: Tile, next: StructureType): boolean {
+  const ox = t.multiTileOrigin?.x ?? t.x;
+  const oy = t.multiTileOrigin?.y ?? t.y;
+  const { w, h } = getMultiTileSize(t);
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const cell = ctx.tiles[oy + dy]?.[ox + dx];
+      if (!cell || cell.ownerCivId !== civ.id || !canRedevelopTile(ctx, cell) || cell.onFire > 0 || cell.plagueTimer > 0) {
+        return false;
+      }
+    }
+  }
+  const maxHp = Math.round(STRUCTURE_DEFS[next].maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35));
+  const year = Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1;
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const cell = ctx.tiles[oy + dy]?.[ox + dx];
+      if (!cell) continue;
+      cell.structure = next;
+      cell.structureEra = Math.max(cell.structureEra, civ.era) as EraId;
+      cell.level = 1;
+      cell.maxHp = maxHp;
+      cell.hp = maxHp;
+      cell.buildProgress = 100;
+      cell.builtYear = year;
+      cell.blightLevel = 0;
+      cell.vacantSince = undefined;
+      cell.multiTileOrigin = null;
+      cell.multiTileSize = null;
+      cell.buildingRot = undefined;
+      ctx.markTileDirty?.(ox + dx, oy + dy);
+    }
+  }
+  ctx.spawnEffect({
+    type: 'spark',
+    x: ox + w * 0.5,
+    y: oy + h * 0.5,
+    timer: 0.55,
+    maxTimer: 0.55,
+    color: '#a3e635',
+  });
+  return true;
 }
 
 /** Tier a new (or rezoned) lot builds: a seeded softmax over the per-tier net demand, never above `allowed`. */
@@ -1648,7 +1950,8 @@ function declineBuilding(
   curTier: ZoneDensity,
   des: Desirability
 ): boolean {
-  if (t.zone === 'none' || curTier <= 1 || t.historic) return false;
+  // A business that closed earlier this tick waits out its vacancy; it is not also shrunk.
+  if (t.zone === 'none' || curTier <= 1 || t.historic || t.vacantSince !== undefined) return false;
   const ox = t.multiTileOrigin?.x ?? t.x;
   const oy = t.multiTileOrigin?.y ?? t.y;
   const { w: mw, h: mh } = getMultiTileSize(t);
@@ -3461,13 +3764,57 @@ export function plagueHealthPenalty(plaguedTiles: number, totalHousing: number):
   return Math.min(40, Math.round(plaguedTiles * 8 * sizeScale));
 }
 
+/**
+ * Mean market score (0..100) of a city's homes below which people start to leave. A healthy city's homes average
+ * 40..60 (residential desirability starts at 35 and is lifted by land value, jobs and services), so 30 only trips for a
+ * city whose homes are polluted, unsafe, far from jobs and short of services together.
+ */
+export const EMIGRATION_HOME_SCORE_FLOOR = 30;
+/**
+ * Share of the city's residents that leave per tick when the homes score 0 (0.2% a tick, about 17% a pace year at the
+ * very worst, and half that at a mean score of 15). It is a drift, not a stampede: newcomers are not turned away, so a city
+ * that is growing fast keeps growing and only one whose growth has stalled (housing full, jobs short) actually shrinks.
+ */
+export const EMIGRATION_MAX_RATE = 0.002;
+
+/**
+ * 0 when the homes' mean score is at or above the floor, rising linearly to 1 at a score of 0. Only the market score
+ * of the homes drives it, so it works with every crisis switched off.
+ */
+export function emigrationPoorness(avgHomeScore: number | undefined): number {
+  if (avgHomeScore === undefined || !Number.isFinite(avgHomeScore)) return 0;
+  return clamp((EMIGRATION_HOME_SCORE_FLOOR - avgHomeScore) / EMIGRATION_HOME_SCORE_FLOOR, 0, 1);
+}
+
+/**
+ * Population change per tick. `avgHomeScore` (the mean desirability of the civ's finished homes, from the zone pass)
+ * adds a slow drift away from a city whose homes have become undesirable: up to EMIGRATION_MAX_RATE of the residents
+ * leave each tick, in proportion to how far the score sits below EMIGRATION_HOME_SCORE_FLOOR. Omitted or at or above the
+ * floor, the result is exactly the old growth rule.
+ */
 export function computeProjectedPopDelta(
   civ: Civilization,
   desirabilityScore: number,
   openJobs: number,
   plaguedTiles = 0,
   overrideVacancy?: number,
-  growthMult = 1.0
+  growthMult = 1.0,
+  avgHomeScore?: number
+): number {
+  const base = projectedGrowth(civ, desirabilityScore, openJobs, plaguedTiles, overrideVacancy, growthMult);
+  const poor = emigrationPoorness(avgHomeScore);
+  if (poor <= 0) return base;
+  const residents = Number.isFinite(civ.residents) ? civ.residents : civ.population;
+  return Number((base - residents * EMIGRATION_MAX_RATE * poor).toFixed(1));
+}
+
+function projectedGrowth(
+  civ: Civilization,
+  desirabilityScore: number,
+  openJobs: number,
+  plaguedTiles: number,
+  overrideVacancy: number | undefined,
+  growthMult: number
 ): number {
   const prevResidents = Number.isFinite(civ.residents) ? civ.residents : civ.population;
   const vacancy = overrideVacancy !== undefined ? overrideVacancy : civ.housingCap - prevResidents;
@@ -3529,6 +3876,7 @@ export function computeCityAttractiveness(
         }
         if (
           t.buildProgress >= 100 &&
+          !isVacant(t) &&
           isMultiTilePrimary(t) &&
           (t.missingUtility === 'road' ||
             t.missingUtility === 'water' ||
@@ -4971,6 +5319,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   const multiTilePrimaryList: Tile[] = [];
   const habitTilesByCiv = new Map<number, Tile[]>();
   const zonedTilesByCiv = new Map<number, Tile[]>();
+  // Mean market score of each civ's finished homes this tick (from the zone pass): the emigration signal.
+  const homeScoreByCiv = new Map<number, number>();
   const ownedStructTilesByCiv = new Map<number, Tile[]>();
   const prevCapitalByCiv = new Map<number, { x: number; y: number } | null>();
   const hasOwnedTiles = new Set<number>();
@@ -5310,7 +5660,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       continue;
     }
 
-    if (t.structure === 'road' && t.ownerCivId !== null && !widenedRoadCivs.has(t.ownerCivId)) {
+    // Traffic auto-widening is an AI-civ behaviour only: the player's roads keep the style and level they were built
+    // with, and no civ is ever given an automatic 'highway' (that stays a deliberate player/AI highway build).
+    if (
+      t.structure === 'road' &&
+      t.ownerCivId !== null &&
+      t.ownerCivId !== ctx.chosenCivId &&
+      !widenedRoadCivs.has(t.ownerCivId)
+    ) {
       const roadOwner = ctx.getCiv(t.ownerCivId);
       const tl = t.trafficLoad ?? 0;
       if (roadOwner) {
@@ -5330,7 +5687,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           ctx.rng() < 0.25
         ) {
           t.level = 3;
-          t.roadStyle = roadOwner.era >= 2 && tl >= 88 ? 'highway' : 'bus_tram';
+          t.roadStyle = 'bus_tram';
           ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 5;
           roadOwner.gold -= 6;
@@ -5350,7 +5707,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             t.roadStyle !== 'bus_lane' &&
             t.roadStyle !== 'avenue_4lane'
           ) {
-            t.roadStyle = tl >= 92 ? 'highway' : 'avenue_4lane';
+            t.roadStyle = 'avenue_4lane';
           }
           ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 7;
@@ -5604,13 +5961,17 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     // Organic RCI zoned development & density upgrades (always runs for all civs)
     const rciDemand = computeRciDemand(ctx, civ, sys);
-    processZonesForCiv(
+    // What this city's industry lacks right now (granaries, warehouses, goods makers): one budget per civ per tick.
+    const industrialNeeds = computeIndustrialNeeds(ctx, civ, sys, yields.netFood);
+    const avgHomeScore = processZonesForCiv(
       ctx,
       civ,
       rciDemand,
       habitTilesByCiv.get(civ.id),
-      zonedTilesByCiv.get(civ.id)
+      zonedTilesByCiv.get(civ.id),
+      industrialNeeds
     );
+    if (avgHomeScore !== undefined) homeScoreByCiv.set(civ.id, avgHomeScore);
     growNightlifeQuarters(ctx, civ, zonedTilesByCiv.get(civ.id));
 
     // Phase 1, 2 & 5 Municipal Transit, Dispatch & Freight Fleet Spawning
@@ -6226,6 +6587,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           if (t.structure === 'wonder') entry.wonderPresent = true;
           if (
             isMultiTilePrimary(t) &&
+            !isVacant(t) &&
             (t.missingUtility === 'road' ||
               t.missingUtility === 'water' ||
               t.missingUtility === 'power') &&
@@ -6267,7 +6629,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       attract.openJobs,
       stat.plaguedTiles,
       undefined,
-      growthMult
+      growthMult,
+      homeScoreByCiv.get(civ.id)
     );
     civ.residents = Math.max(1, prevResidents + delta);
     civ.lastPopGrowth = Math.round((civ.residents - prevResidents) * 10) / 10;

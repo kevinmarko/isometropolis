@@ -213,6 +213,9 @@ function buildFiftyKMetropolis(): MetropolisFixture {
   stampStructure(w, X0 + 36, Y0 + 1, 'incinerator', civ.id, 3);
   stampStructure(w, X0 + 51, Y0 + 31, 'incinerator', civ.id, 3);
   stampStructure(w, X0 + 52, Y0 + 52, 'incinerator', civ.id, 3);
+  // A hospital keeps the random overcrowding blight outbreak (a 3.5% roll per tick without one) out of this test, which
+  // is about plague that waste causes; without it, any change to the shared random stream can trip the plague check.
+  stampStructure(w, X0 + 31, Y0 + 1, 'hospital', civ.id, 3);
   stampStructure(w, X0 + 21, Y0 + 26, 'recycling_center', civ.id, 3);
   stampStructure(w, X0 + 41, Y0 + 41, 'recycling_center', civ.id, 3);
 

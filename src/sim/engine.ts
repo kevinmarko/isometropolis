@@ -2528,6 +2528,7 @@ export class WorldState implements WorldContext {
     const restoreCanal = preserveCanal && (t.structure === 'drawbridge' || t.structure === 'rail_bridge') && Boolean(t.underCanal);
     t.historic = false;
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
+    t.vacantSince = undefined; // a bulldozed closed building must not board up whatever is built there next
     t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical
     t.breached = false;
     t.breachedGate = undefined;
@@ -9787,6 +9788,7 @@ export class WorldState implements WorldContext {
         if (t.landfillFill !== undefined) setExtra('lff', t.landfillFill);
         if (t.waterContam !== undefined) setExtra('wct', t.waterContam);
         if (t.falloutUntil !== undefined) setExtra('fou', t.falloutUntil);
+        if (t.vacantSince !== undefined) setExtra('vs', t.vacantSince);
         if (t.crimeRisk !== undefined) setExtra('cr', t.crimeRisk);
         if (t.parkStyle !== undefined) setExtra('pks', t.parkStyle);
         if (t.casinoTheme !== undefined) setExtra('cas', t.casinoTheme);
@@ -10018,6 +10020,7 @@ export class WorldState implements WorldContext {
           if (ex.lff !== undefined) t.landfillFill = ex.lff as number;
           if (ex.wct !== undefined) t.waterContam = ex.wct as number;
           if (ex.fou !== undefined) t.falloutUntil = ex.fou as number;
+          if (ex.vs !== undefined) t.vacantSince = ex.vs as number;
           if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
           if (typeof ex.pks === 'string' && ex.pks in PARK_STYLE_DEFS) t.parkStyle = ex.pks as ParkStyle;
           // the Mirage design was replaced by Resorts World (the Mirage closed in 2024): old saves keep their slot

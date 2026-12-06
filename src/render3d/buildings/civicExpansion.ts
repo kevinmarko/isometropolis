@@ -33,6 +33,7 @@ import {
   type RGB,
   type V3,
 } from './kit.ts';
+import { isAbandonedLook } from '../../sim/vacancy.ts';
 import type { Tile } from '../../types.ts';
 import { tileBaseY } from '../coords3d.ts';
 import { BRICK, LIME_HI, LIME_LO, TEAL, TEAL_DARK, archFace, groundPlaza, pitchedRoof } from './heroKit.ts';
@@ -396,7 +397,7 @@ export function lighthouseBeacon(t: Tile, tiles: Tile[][], civEra?: number): Lig
   const era = t.structureEra || civEra || 1;
   if (era < 2) return null;
   const unpowered = t.missingUtility === 'power' || t.missingUtility === 'road' || t.powered === false;
-  const abandoned = t.missingUtility === 'road' || t.missingUtility === 'job' || t.plagueTimer > 0;
+  const abandoned = isAbandonedLook(t);
   const damaged = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
   if (unpowered || abandoned || damaged) return null;
   const seaDir =

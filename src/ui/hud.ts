@@ -52,6 +52,7 @@ import { getCachedHappiness } from '../sim/happiness.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
+import { vacantBuildingNotice } from '../sim/vacancy.ts';
 import {
   DEITY_ASPECT_DEFS,
   MEGA_WONDER_DEFS,
@@ -494,7 +495,11 @@ export class HudView {
 
   private toastEl: HTMLElement | null = null;
   private eventBannerEl: HTMLElement | null = null;
-  private eventBannerKey = '';
+  /** Last banner HTML drawn; null until the first draw, so clearing the last banner ('' ) still counts as a change. */
+  private eventBannerKey: string | null = null;
+  /** City events whose banner the player closed with the x; cleared when the world is replaced. */
+  private dismissedEventIds = new Set<number>();
+  private lastBannerState: WorldState | null = null;
   private toastTimer: number | undefined;
 
   /**
@@ -541,6 +546,8 @@ export class HudView {
   public resetInvasionDismissal(): void {
     this.dismissedInvasionId = null;
     this.lastAnnouncedInvasionId = null;
+    this.dismissedEventIds.clear();
+    this.eventBannerKey = null;
   }
 
   public syncToolRotation(rot: 0 | 1 | 2 | 3, tool: ToolId, isAuto = false): void {
@@ -1090,7 +1097,8 @@ export class HudView {
   /** A one-line banner while a city event (game, concert, parade...) is announced or on; clicking it centres the map. */
   private updateEventBanner(state: WorldState): void {
     if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.body) return;
-    const html = eventBannerHtml(state.events, state.chosenCivId);
+    this.lastBannerState = state;
+    const html = eventBannerHtml(state.events, state.chosenCivId, this.dismissedEventIds);
     if (html === this.eventBannerKey) return;
     this.eventBannerKey = html;
     let el = this.eventBannerEl;
@@ -1098,11 +1106,33 @@ export class HudView {
       if (!html) return;
       el = document.createElement('div');
       el.className = 'event-banner-host';
+      el.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-event-dismiss]');
+        if (!btn) return;
+        // Hide this event only, and keep the click from also reaching the camera-centring handler.
+        e.stopPropagation();
+        const id = Number(btn.dataset.eventDismiss);
+        if (!Number.isFinite(id)) return;
+        this.dismissedEventIds.add(id);
+        this.eventBannerKey = null;
+        if (this.lastBannerState) this.updateEventBanner(this.lastBannerState);
+      });
       document.body.appendChild(el);
       this.eventBannerEl = el;
     }
     el.innerHTML = html;
     el.classList.toggle('show', html !== '');
+    if (html !== '') this.placeEventBanner(el);
+  }
+
+  /** Sits the banner in the map's top-right corner, just below the top bar and left of the right dock. */
+  private placeEventBanner(el: HTMLElement): void {
+    const wrap = document.querySelector<HTMLElement>('.viewport-wrap');
+    if (!wrap) return;
+    const r = wrap.getBoundingClientRect();
+    if (r.width <= 0) return;
+    el.style.top = `${Math.round(r.top + 10)}px`;
+    el.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right + 12))}px`;
   }
 
   public updateMetrics(state: WorldState, force = false): void {
@@ -1859,6 +1889,10 @@ export class HudView {
                 ? '💼 Needs Workers / Open Jobs'
                 : '✅ Road · Water · Power OK'
         : '';
+    const vacantText = vacantBuildingNotice(tile);
+    const vacantHtml = vacantText
+      ? `<div class="insp-upgrade"><div class="insp-k">🔒 ${esc(vacantText)}</div></div>`
+      : '';
     const diagHtml = diag
       ? `<div class="insp-upgrade">
           <div class="insp-upgrade-flags">
@@ -2474,6 +2508,7 @@ export class HudView {
       ${staffingCardHtml}
       ${curationCardHtml}
       ${surgeCardHtml}
+      ${vacantHtml}
       ${diagHtml}
       ${marketHtml}
       ${roadHtml}

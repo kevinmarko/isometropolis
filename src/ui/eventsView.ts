@@ -3,6 +3,7 @@
  * dialog, the HUD banner while an event is on, and the venue inspector line. Pure string builders, so they are testable
  * without a DOM. Buttons carry data attributes the host wires up:
  *   data-event-jump="x,y"   close the dialog and centre the camera on the venue
+ *   data-event-dismiss="id" hide that event's HUD banner (hud.ts)
  */
 import type { CityEvent, CityEventIssue, EventSurgeVenue } from '../types.ts';
 import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from '../sim/events.ts';
@@ -32,19 +33,30 @@ export function activeEvents(events: ReadonlyArray<CityEvent> | undefined, civId
   return (events ?? []).filter((e) => e.civId === civId && e.phase !== 'done').sort((a, b) => order[a.phase] - order[b.phase]);
 }
 
-/** One-line banner for the HUD while an event is announced or on ("🏈 Friday night football at Grand Stadium - Live now"). */
-export function eventBannerHtml(events: ReadonlyArray<CityEvent> | undefined, civId: number): string {
-  const list = activeEvents(events, civId);
+/**
+ * One-line banner for the HUD while an event is announced or on ("🏈 Friday night football at Grand Stadium - Live now").
+ * `dismissedIds` are events the player closed with the x button: they are skipped, so "+N more" counts only the rest.
+ * The banner is a container holding a jump button and a dismiss button side by side (buttons cannot nest).
+ */
+export function eventBannerHtml(
+  events: ReadonlyArray<CityEvent> | undefined,
+  civId: number,
+  dismissedIds?: ReadonlySet<number>,
+): string {
+  const list = activeEvents(events, civId).filter((e) => !dismissedIds?.has(e.id));
   if (list.length === 0) return '';
   const ev = list[0];
   const worst = ev.issues[0];
   const more = list.length > 1 ? ` <span class="event-banner-more">+${list.length - 1} more</span>` : '';
   const cls = worst && worst.severity >= 70 ? ' event-banner-bad' : worst ? ' event-banner-warn' : '';
-  return `<button type="button" class="event-banner${cls}" data-event-jump="${ev.x},${ev.y}" title="Centre the map on the event">
-    <span class="event-banner-icon">${EVENT_KIND_INFO[ev.kind].icon}</span>
-    <span class="event-banner-title">${esc(ev.title)}</span>
-    <span class="event-banner-phase">${esc(EVENT_PHASE_LABEL[ev.phase])}${worst ? ` · ${ISSUE_ICON[worst.kind]} ${esc(worst.title)}` : ''}</span>${more}
-  </button>`;
+  return `<div class="event-banner${cls}">
+    <button type="button" class="event-banner-jump" data-event-jump="${ev.x},${ev.y}" title="Centre the map on the event">
+      <span class="event-banner-icon">${EVENT_KIND_INFO[ev.kind].icon}</span>
+      <span class="event-banner-title">${esc(ev.title)}</span>
+      <span class="event-banner-phase">${esc(EVENT_PHASE_LABEL[ev.phase])}${worst ? ` · ${ISSUE_ICON[worst.kind]} ${esc(worst.title)}` : ''}</span>${more}
+    </button>
+    <button type="button" class="event-banner-dismiss" data-event-dismiss="${ev.id}" aria-label="Dismiss" title="Hide this banner">×</button>
+  </div>`;
 }
 
 function issueHtml(i: CityEventIssue): string {
