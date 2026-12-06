@@ -396,6 +396,13 @@ export type ToolId =
   | 'smooth_slope'
   | 'carve_river';
 
+/** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
+export interface IndustrialNeeds {
+  granaries: number;
+  warehouses: number;
+  goodsMakers: number;
+}
+
 export type UtilityShortage = 'none' | 'road' | 'water' | 'power' | 'job';
 
 export type RushHourPhase = 'morning_rush' | 'midday_freight' | 'evening_rush' | 'quiet_night';
@@ -626,6 +633,11 @@ export interface Tile {
   landfillFill?: number;
   /** Meltdown ruins primary tile: world tick the fallout ends (saved). See src/sim/utilities/power.ts. */
   falloutUntil?: number;
+  /**
+   * Closed-down building: the `ctx.totalTicks` stamp of the closure (saved). Undefined means occupied.
+   * Helpers live in src/sim/vacancy.ts.
+   */
+  vacantSince?: number;
   /** Water tile: raw-sewage contamination, 0-100 (saved). See src/sim/utilities/water.ts. */
   waterContam?: number;
   /** Derived each citySystems pass (not saved): this building's wastewater is treated. */

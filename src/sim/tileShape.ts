@@ -73,6 +73,7 @@ export function withCanonicalTileShape(t: Tile): Tile {
     landfillFill: t.landfillFill,
     waterContam: t.waterContam,
     falloutUntil: t.falloutUntil,
+    vacantSince: t.vacantSince,
     sewered: t.sewered,
     crimeRisk: t.crimeRisk,
     multiTileSize: t.multiTileSize,
