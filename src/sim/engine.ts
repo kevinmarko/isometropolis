@@ -295,6 +295,9 @@ interface HistoryEntry {
   snapshot?: WorldSnapshot;
 }
 import { stepUnitsRealtime } from './units.ts';
+import { stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
+import { stepEventsRealtime, stepEventsTick } from './events.ts';
+import { stepHappinessTick } from './happiness.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
 import {
@@ -343,6 +346,8 @@ import {
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import { CASINO_THEMES } from './nightlife.ts';
 import {
+  type CityIncident,
+  type CityEvent,
   ActiveScenarioState,
   AdvisorPetition,
   BorderEdgeConnection,
@@ -610,6 +615,10 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'neon_casino',
   'pool_hall',
   'card_room',
+  // Venue buildings (appended; never reorder)
+  'arena',
+  'art_museum',
+  'natural_history_museum',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -792,6 +801,8 @@ export class WorldState implements WorldContext {
   public units: UnitAgent[] = [];
   public weather: WeatherCell[] = [];
   public effects: VisualEffect[] = [];
+  public incidents: CityIncident[] = [];
+  public events: CityEvent[] = [];
   public miracleHighlights: MiracleHighlight[] = [];
   public chronicle: ChronicleEntry[] = [];
   public tradeRoutes: TradeRoute[] = [];
@@ -3637,6 +3648,8 @@ export class WorldState implements WorldContext {
       }
       stepWeatherRealtime(this, step, step * visualScale);
       stepUnitsRealtime(this, step);
+      stepIncidentsRealtime(this, step);
+      stepEventsRealtime(this, step);
     }
   }
 
@@ -3690,6 +3703,9 @@ export class WorldState implements WorldContext {
     this.macroCycle = stepMacroEconomyTick(this);
     stepElementsTick(this);
     const { eraAdvanced, systemsByCiv } = stepCivilizationsTick(this);
+    stepIncidentsTick(this);
+    stepEventsTick(this);
+    stepHappinessTick(this);
     stepVassalTributeTick(this);
     stepInvasionsTick(this, true);
 
@@ -4278,6 +4294,9 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_courthouse') return 'courthouse';
     if (tool === 'civ_post_office') return 'post_office';
     if (tool === 'civ_museum') return 'museum';
+    if (tool === 'civ_arena') return 'arena';
+    if (tool === 'civ_art_museum') return 'art_museum';
+    if (tool === 'civ_natural_history_museum') return 'natural_history_museum';
     if (tool === 'civ_jazz_club') return 'jazz_club';
     if (tool === 'civ_izakaya_alley') return 'izakaya_alley';
     if (tool === 'civ_rooftop_bar') return 'rooftop_bar';

@@ -62,6 +62,7 @@ const ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   bus: 'bus',
   tram: 'tram',
   fire_engine: 'fire_engine',
+  police_car: 'police_car',
   medic_cart: 'medic_cart',
   sanitation_truck: 'sanitation_truck',
   delivery_van: 'delivery_van',
@@ -652,6 +653,7 @@ function is3DRenderedUnitRole(role: UnitRole): boolean {
     role === 'train' ||
     role === 'freight_train' ||
     role === 'fire_engine' ||
+    role === 'police_car' ||
     role === 'medic_cart' ||
     role === 'sanitation_truck' ||
     role === 'delivery_van' ||
@@ -1292,6 +1294,7 @@ export class TransitManager {
       if (
         u.role === 'bus' ||
         u.role === 'fire_engine' ||
+        u.role === 'police_car' ||
         u.role === 'medic_cart' ||
         u.role === 'sanitation_truck' ||
         u.role === 'delivery_van'
@@ -1329,6 +1332,7 @@ export class TransitManager {
         (u.role === 'bus' ||
           u.role === 'tram' ||
           u.role === 'fire_engine' ||
+          u.role === 'police_car' ||
           u.role === 'medic_cart' ||
           u.role === 'delivery_van')
       ) {
@@ -1377,8 +1381,10 @@ export class TransitManager {
           }
         }
       } else {
-        const arch = ARCH_MAP[u.role];
+        let arch = ARCH_MAP[u.role];
         if (!arch) continue;
+        // Police only run the light bar while answering a call; on patrol it stays dark.
+        if (arch === 'police_car' && u.orderTargetId !== undefined) arch = 'police_car_code3';
         const tint = unitTint ?? (u.role === 'tram' ? 0xe6b333 : civColor);
         emitter.emitVehicle(arch, px, py, pz, track.hx, 0, track.hz, tint, 1);
 

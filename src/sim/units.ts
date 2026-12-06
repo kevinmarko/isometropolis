@@ -28,6 +28,7 @@ import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
+import { advanceResponse, distanceToFootprint } from './incidents.ts';
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -357,7 +358,7 @@ function moveUnit(
         rStyle === 'cobble'
           ? Math.max(sDef.speedMult, cobbleLevelMult)
           : sDef.speedMult + (rStyle === 'dirt' ? Math.max(0, (cur.level ?? 1) - 1) * 0.1 : 0);
-      const isEmergencySiren = u.role === 'fire_engine' || u.role === 'medic_cart';
+      const isEmergencySiren = u.role === 'fire_engine' || u.role === 'police_car' || u.role === 'medic_cart';
       const isBusOrEmergency =
         u.role === 'bus' ||
         u.role === 'tram' ||
@@ -456,6 +457,7 @@ function moveUnit(
       if (!rt) continue;
       const serviceCanUsePlaza =
         (u.role === 'fire_engine' ||
+          u.role === 'police_car' ||
           u.role === 'medic_cart' ||
           u.role === 'sanitation_truck' ||
           u.role === 'parade_float') &&
@@ -1192,6 +1194,85 @@ function collectAuraStructures(census: StructureCensus): AuraStructures {
     else if (t.structure === 'sea_fort') add(out.seaFortsByCiv, t.ownerCivId, t);
   }
   return out;
+}
+
+/** Speed (tiles per second) of a fire engine or police car answering a call. */
+const EMERGENCY_RESPONSE_SPEED = 4.6;
+/** A responder this close to the building's footprint starts work even when it cannot reach the exact street tile. */
+const EMERGENCY_WORK_RANGE = 1.7;
+
+/**
+ * Drives a dispatched fire engine / police car (see sim/incidents.ts) to its incident along the streets, works there
+ * (`advanceResponse` moves the fire / arrest progress on), then sends it home. Returns true when it handled the unit
+ * this frame; false leaves the unit to its normal idle behaviour (patrol, extinguishing stray `onFire` tiles).
+ */
+function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): boolean {
+  const incs = ctx.incidents;
+  const inc =
+    u.orderTargetId !== undefined && incs
+      ? incs.find((i) => i.id === u.orderTargetId && i.responderId === u.id && i.phase !== 'resolved')
+      : undefined;
+  if (!inc) {
+    if (u.orderTargetId !== undefined) {
+      u.orderTargetId = undefined;
+      u.orderX = undefined;
+      u.orderY = undefined;
+      u.state = 'return';
+    }
+    if (u.state === 'return') {
+      u.tx = u.homeX + 0.5;
+      u.ty = u.homeY + 0.5;
+      if (moveUnit(ctx, u, dt, EMERGENCY_RESPONSE_SPEED * 0.7, 'land')) u.state = 'idle';
+      return true;
+    }
+    return false;
+  }
+  u.tx = (u.orderX ?? inc.x) + 0.5;
+  u.ty = (u.orderY ?? inc.y) + 0.5;
+  const atSpot = Math.hypot(u.tx - u.x, u.ty - u.y) <= 0.9;
+  if (!atSpot && distanceToFootprint(inc, u.x, u.y) > EMERGENCY_WORK_RANGE) {
+    moveUnit(ctx, u, dt, EMERGENCY_RESPONSE_SPEED, 'land');
+    u.state = 'move';
+    return true;
+  }
+  u.state = 'work';
+  advanceResponse(ctx, inc, dt);
+  if (inc.kind === 'fire' && ctx.rng() < dt * 5) {
+    ctx.spawnEffect({
+      type: 'steam',
+      x: inc.x + inc.w / 2 + (ctx.rng() - 0.5) * inc.w,
+      y: inc.y + inc.h / 2 + (ctx.rng() - 0.5) * inc.h,
+      timer: 0.8,
+      maxTimer: 0.8,
+      color: '#bae6fd',
+    });
+  }
+  return true;
+}
+
+/** Police cars cruise the streets around their precinct while there is nothing to answer. */
+function patrolPoliceCar(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
+  if (u.state === 'idle' || u.stateTimer <= 0) {
+    const road = findNearestTile(
+      ctx.tiles,
+      u.homeX + 0.5 + (ctx.rng() - 0.5) * 14,
+      u.homeY + 0.5 + (ctx.rng() - 0.5) * 14,
+      6,
+      (t) => t.ownerCivId === civ.id && t.buildProgress >= 100 && isRoadPassable(t)
+    );
+    if (road && Math.hypot(road.x + 0.5 - u.x, road.y + 0.5 - u.y) > 1.5) {
+      u.tx = road.x + 0.5;
+      u.ty = road.y + 0.5;
+      u.state = 'patrol';
+      u.stateTimer = 5;
+    } else {
+      u.state = 'idle';
+      u.stateTimer = 2;
+    }
+  } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
+    u.state = 'idle';
+    u.stateTimer = 1 + ctx.rng() * 2;
+  }
 }
 
 export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
@@ -2524,7 +2605,14 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       return true;
     }
 
+    if (u.role === 'police_car') {
+      if (stepEmergencyResponder(ctx, u, dt)) return true;
+      patrolPoliceCar(ctx, u, civ, dt);
+      return true;
+    }
+
     if (u.role === 'fire_engine') {
+      if (stepEmergencyResponder(ctx, u, dt)) return true;
       const fireSpot = findNearestTile(
         ctx.tiles,
         u.x,

@@ -1,3 +1,6 @@
+import { startIncident } from './sim/incidents.ts';
+import { startCityEvent } from './sim/events.ts';
+import type { CityEventKind } from './types.ts';
 import { SoundEngine } from './audio.ts';
 import { CASINO_THEME_DEFS } from './sim/nightlife.ts';
 import {
@@ -3989,6 +3992,18 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
   (window as unknown as Record<string, unknown>).__isoDebug = {
     getState: () => state,
     cam,
+    /** Starts a fire or crime at the building on (x, y) so dispatch and visuals can be watched (sim/incidents.ts). */
+    startIncident: (kind: 'fire' | 'crime', x: number, y: number, severity: 1 | 2 | 3 = 2) => {
+      const t = state.tiles[y]?.[x];
+      const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
+      return o ? startIncident(state, kind, o, severity) : null;
+    },
+    /** Starts a game, concert, parade or exhibition at the venue (or parade start road) on (x, y) (sim/events.ts). */
+    startCityEvent: (kind: CityEventKind, x: number, y: number) => {
+      const t = state.tiles[y]?.[x];
+      const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
+      return o ? startCityEvent(state, kind, o) : null;
+    },
     focusTile: (x: number, y: number, zoom?: number) => {
       centerCameraOnTile(cam, x, y);
       if (typeof zoom === 'number' && Number.isFinite(zoom)) {

@@ -10,6 +10,8 @@ import {
   evaluateWorldTension,
 } from './worldTension.ts';
 import { worstBottleneck } from './trafficThresholds.ts';
+import { protectionStatus } from './incidents.ts';
+import { isMultiTilePrimary } from './constants.ts';
 import { CommuteStats, EraId, MAP_SIZE, OracleReport, WorldContext } from '../types.ts';
 
 export function generateOracleReports(ctx: WorldContext): OracleReport[] {
@@ -33,10 +35,27 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   let firstCulturalSite: { x: number; y: number } | undefined;
   let firstRuinsSite: { x: number; y: number } | undefined;
   let firstRuinsOwned = false;
+  let exposedFire = 0;
+  let exposedPolice = 0;
+  let firstExposedFire: { x: number; y: number } | undefined;
+  let firstExposedPolice: { x: number; y: number } | undefined;
 
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = ctx.tiles[y][x];
+      if (t.ownerCivId === chosen.id && t.buildProgress >= 100 && t.structure !== 'none' && isMultiTilePrimary(t)) {
+        const prot = protectionStatus(t);
+        if (prot) {
+          if (!prot.fireOk) {
+            exposedFire++;
+            if (!firstExposedFire) firstExposedFire = { x, y };
+          }
+          if (prot.needsPolice && !prot.policeOk) {
+            exposedPolice++;
+            if (!firstExposedPolice) firstExposedPolice = { x, y };
+          }
+        }
+      }
       if (t.ownerCivId === chosen.id && t.buildProgress >= 100) {
         if (t.structure === 'shrine' || t.structure === 'wonder') chosenShrines++;
         if (t.structure === 'farm') chosenFarms++;
@@ -65,6 +84,9 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
           (t.structure === 'museum' ||
             t.structure === 'cathedral' ||
             t.structure === 'stadium' ||
+            t.structure === 'arena' ||
+            t.structure === 'art_museum' ||
+            t.structure === 'natural_history_museum' ||
             t.structure === 'opera_house')
         ) {
           firstCulturalSite = { x, y };
@@ -230,6 +252,38 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
       'Scorched earth recovers faster when watered with Rain Cloud or Bless Soil.',
     ],
     focusTile: firstHazard,
+  });
+
+  // 4b. Safety Chief (fires, crime and the shops and factories that no station protects)
+  const liveIncidents = (ctx.incidents ?? []).filter((i) => i.phase !== 'resolved' && i.civId === chosen.id);
+  const liveFires = liveIncidents.filter((i) => i.kind === 'fire');
+  const liveCrimes = liveIncidents.filter((i) => i.kind === 'crime');
+  const worstIncident = liveFires[0] ?? liveCrimes[0];
+  reports.push({
+    id: 'safety',
+    name: 'Chief Marlowe',
+    role: 'Fire & Police Chief',
+    status:
+      liveFires.length > 1 || liveIncidents.some((i) => !i.covered)
+        ? 'urgent'
+        : liveIncidents.length > 0 || exposedFire + exposedPolice > 4
+          ? 'warn'
+          : 'good',
+    summary:
+      liveIncidents.length > 0
+        ? `${liveFires.length} fire(s) and ${liveCrimes.length} crime(s) in progress.`
+        : exposedFire + exposedPolice > 0
+          ? `${exposedFire} factory/shop lot(s) have no fire cover and ${exposedPolice} shop(s) have no police cover.`
+          : 'Every shop and factory is covered by fire and police. No emergencies.',
+    details: [
+      exposedFire > 0
+        ? 'Build a Fire Station within 12 tiles of factories, workshops and warehouses: uncovered ones can burn down.'
+        : 'Fire engines roll out from your Fire Stations the moment a blaze starts.',
+      exposedPolice > 0
+        ? 'Build a Precinct within 12 tiles of shops, banks and taverns: crime risk climbs without patrols and raids retail stock.'
+        : 'Police cars patrol the streets near each Precinct and answer break-ins.',
+    ],
+    focusTile: worstIncident ? { x: worstIncident.x, y: worstIncident.y } : (firstExposedFire ?? firstExposedPolice),
   });
 
   const getCommuteStats = (c: WorldContext, civId: number): CommuteStats | undefined => {

@@ -96,11 +96,22 @@ import {
 } from './tourism.ts';
 import {
   computeDesirability,
+  getLastCivTone,
   isInDeclineGrace,
   noteCivDemand,
   shouldDecline,
   type Desirability,
 } from './desirability.ts';
+import { MOOD_DEMAND_SWING } from './happiness.ts';
+import {
+  chooseTierByDemand,
+  lotTierDemand,
+  noteCivTierMix,
+  shouldDensityDecline,
+  tallyTierMix,
+  upgradeTarget,
+  type LotTierDemand,
+} from './densityDemand.ts';
 import {
   CityDistrict,
   Civilization,
@@ -435,6 +446,9 @@ function hasCivicAuraNearby(ctx: WorldContext, civId: number, x: number, y: numb
         t.structure === 'bank' ||
         t.structure === 'emporium' ||
         t.structure === 'stadium' ||
+        t.structure === 'arena' ||
+        t.structure === 'art_museum' ||
+        t.structure === 'natural_history_museum' ||
         t.structure === 'opera_house' ||
         t.structure === 'botanical_dome' ||
         t.structure === 'mayors_manor' ||
@@ -488,7 +502,7 @@ function canSupportDensityTier(
   );
 }
 
-function highestSupportedTier(
+export function highestSupportedTier(
   ctx: WorldContext,
   civ: Civilization,
   x: number,
@@ -726,6 +740,12 @@ export interface DetailedRciDemand extends RciDemand {
   vacancy: number;
 }
 
+/** Residential demand nudge from the city's mood (sim/happiness.ts): happy cities draw newcomers, unhappy ones repel them. */
+function moodDemandPull(ctx: WorldContext, civId: number): number {
+  const tone = getLastCivTone(ctx, civId);
+  return tone ? clamp((tone.mood - 50) * 0.16, -MOOD_DEMAND_SWING, MOOD_DEMAND_SWING) : 0;
+}
+
 export function computeDetailedRciDemand(
   ctx: WorldContext,
   civ: Civilization,
@@ -758,7 +778,7 @@ export function computeDetailedRciDemand(
   const foodPull = civ.food >= 25 ? 10 : civ.food >= 10 ? 2 : -22;
   const healthPull = clamp((civ.health - 55) * 0.3, -15, 12);
   const residential = clamp(
-    Math.round(44 + occupancyPull + jobPull + foodPull + healthPull + resTaxPull + clinicBonus),
+    Math.round(44 + occupancyPull + jobPull + foodPull + healthPull + resTaxPull + clinicBonus + moodDemandPull(ctx, civ.id)),
     5,
     98
   );
@@ -1130,6 +1150,9 @@ function processZonesForCiv(
   };
 
   const emptyCandidates: { tile: Tile; score: number; targetTier: ZoneDensity; des: Desirability }[] = [];
+  // Push and pull between tiers (densityDemand.ts): painted density is the ceiling, per-tier demand picks the tier.
+  const cityMix = tallyTierMix(zonedTiles);
+  noteCivTierMix(ctx, civ.id, cityMix);
   const upgradeCandidates: {
     tile: Tile;
     score: number;
@@ -1138,7 +1161,7 @@ function processZonesForCiv(
     des?: Desirability;
   }[] = [];
   // Built lots the market no longer sustains at their tier (see desirability.ts shouldDecline).
-  const declineCandidates: { tile: Tile; des: Desirability; curTier: ZoneDensity }[] = [];
+  const declineCandidates: { tile: Tile; des: Desirability; curTier: ZoneDensity; pressure: number }[] = [];
   /**
    * Zoning is a ceiling, desirability decides: the tallest tier utilities allow (and the painted density permits),
    * capped by the tier the market supports on this lot.
@@ -1186,8 +1209,10 @@ function processZonesForCiv(
 
       const share = getShare(x, y);
       const des = computeDesirability(ctx, t, t.zone, demand);
-      const targetTier = marketTier(highestSupportedTier(ctx, civ, x, y, t.zoneDensity, share), des);
+      const allowedTier = marketTier(highestSupportedTier(ctx, civ, x, y, t.zoneDensity, share), des);
       const zoneDemand = demand[t.zone];
+      const tierDemand = allowedTier >= 2 ? lotTierDemand(ctx, t, des, allowedTier, cityMix) : undefined;
+      let targetTier: ZoneDensity = allowedTier;
       const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
       const touchesRoad = hasRoadNearby(ctx, x, y, 1);
       const blockConnected =
@@ -1212,6 +1237,7 @@ function processZonesForCiv(
       if (t.structure === 'none' || t.structure === 'ruins') {
         if (!blockConnected || isViaductOverhead(t, ctx.tiles)) continue;
         if (zoneDemand >= 5) {
+          targetTier = pickNewLotTier(ctx, t, tierDemand, allowedTier);
           emptyCandidates.push({
             tile: t,
             score: zoneDemand + infraScore + ctx.rng() * 8,
@@ -1222,6 +1248,9 @@ function processZonesForCiv(
       } else if (canRedevelopTile(ctx, t) && REDEVELOPABLE_RCI.has(t.structure) && t.buildProgress >= 100) {
         const curCat = getStructureZoneCategory(t.structure);
         const curTier = getStructureDensityTier(t.structure);
+        // An existing building of this zone moves one tier at a time toward what the lot wants; rezoned lots start over.
+        if (curCat === t.zone) targetTier = existingLotTier(tierDemand, curTier as ZoneDensity, allowedTier);
+        else targetTier = pickNewLotTier(ctx, t, tierDemand, allowedTier);
         const validHere = isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, targetTier);
         // Preserve existing collectable buildings once they are valid for their zone & supported tier!
         // Only redevelop when rezoned to an incompatible category or promoted to a higher density tier.
@@ -1236,9 +1265,15 @@ function processZonesForCiv(
           curCat === t.zone &&
           !t.historic &&
           !isInDeclineGrace(t, ctx.paceYear) &&
-          shouldDecline(des.score, curTier as ZoneDensity, des.inputs.demand)
+          (shouldDecline(des.score, curTier as ZoneDensity, des.inputs.demand) ||
+            (tierDemand !== undefined && shouldDensityDecline(tierDemand.nets, curTier as ZoneDensity, zoneDemand)))
         ) {
-          declineCandidates.push({ tile: t, des, curTier: curTier as ZoneDensity });
+          declineCandidates.push({
+            tile: t,
+            des,
+            curTier: curTier as ZoneDensity,
+            pressure: tierDemand ? densityPressureOf(tierDemand, curTier as ZoneDensity) : 0,
+          });
         }
       }
   }
@@ -1565,11 +1600,39 @@ function processZonesForCiv(
   // One roll per civ per tick (not per candidate: a city with many struggling lots, or one multi-tile building whose
   // every footprint cell is a candidate, must not decline faster), then the worst-off building that may be touched.
   if (declineCandidates.length > 0 && ctx.rng() < MARKET_DECLINE_CHANCE) {
-    declineCandidates.sort((a, b) => a.des.score - b.des.score);
+    declineCandidates.sort((a, b) => a.des.score - b.des.score - (b.pressure - a.pressure) * 0.5);
     for (const item of declineCandidates) {
       if (declineBuilding(ctx, civ, item.tile, item.curTier, item.des)) break;
     }
   }
+}
+
+/** Tier a new (or rezoned) lot builds: a seeded softmax over the per-tier net demand, never above `allowed`. */
+function pickNewLotTier(ctx: WorldContext, t: Tile, td: LotTierDemand | undefined, allowed: ZoneDensity): ZoneDensity {
+  if (!td || allowed <= 1) return allowed;
+  return chooseTierByDemand(tileTierRoll(t.x, t.y, ctx.totalTicks), td.nets, allowed);
+}
+
+/**
+ * A roll in [0, 1) for a lot's tier choice, hashed from its position and the tick instead of drawn from `ctx.rng`,
+ * so the choice is reproducible and does not shift the random stream every other system (raids, incidents) draws from.
+ */
+function tileTierRoll(x: number, y: number, tick: number): number {
+  let h = Math.imul(x + 1, 0x9e3779b1) ^ Math.imul(y + 1, 0x85ebca6b) ^ Math.imul((tick | 0) + 1, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+/** Tier to offer an existing building next: one step up only when the next tier clearly beats it. */
+function existingLotTier(td: LotTierDemand | undefined, cur: ZoneDensity, allowed: ZoneDensity): ZoneDensity {
+  if (!td || cur >= allowed) return allowed;
+  return upgradeTarget(td.nets, cur, allowed);
+}
+
+function densityPressureOf(td: LotTierDemand, cur: ZoneDensity): number {
+  return cur <= 1 ? 0 : Math.max(0, td.nets[cur - 2] - td.nets[cur - 1]);
 }
 
 /** Per-tick chance that the worst-off declining building in a civ actually steps down. */
@@ -2081,7 +2144,7 @@ export function findBuildSiteForCiv(
   let bestScore = -Infinity;
   const radius = kind === 'town_hall' ? 22 : 17;
   // Landmarks sit near the centre
-  const landmark = kind === 'museum' || kind === 'cathedral' || kind === 'observation_tower';
+  const landmark = kind === 'museum' || kind === 'art_museum' || kind === 'natural_history_museum' || kind === 'cathedral' || kind === 'observation_tower';
   const nearStreets =
     requiresRoadConnection(kind) && !!civ.capital && hasRoadNearby(ctx, civ.capital.x, civ.capital.y, 4);
   siteStampCounter = (siteStampCounter + 1) >>> 0;
@@ -2223,6 +2286,10 @@ export interface CivStructureCounts {
   courthouses: number;
   postOffices: number;
   museums: number;
+  /** Indoor arenas (also counted in `stadiums`), grand art galleries and natural history museums (also counted in `museums`). */
+  arenas: number;
+  artMuseums: number;
+  natureMuseums: number;
   /** Powered or not, completed nightlife venues (jazz cellars, clubs, markets, casinos), area-weighted. */
   nightlifeVenues: number;
   lighthouses: number;
@@ -2340,6 +2407,9 @@ export function createEmptyCounts(): CivStructureCounts {
     courthouses: 0,
     postOffices: 0,
     museums: 0,
+    arenas: 0,
+    artMuseums: 0,
+    natureMuseums: 0,
     nightlifeVenues: 0,
     lighthouses: 0,
     cathedrals: 0,
@@ -2548,8 +2618,9 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (t.structure === 'fire_station') c.fireStations++;
   else if (t.structure === 'police_station') c.policeStations++;
   else if (t.structure === 'recycling_center') c.recyclingCenters++;
-  else if (t.structure === 'stadium') {
+  else if (t.structure === 'stadium' || t.structure === 'arena') {
     c.stadiums++;
+    if (t.structure === 'arena') c.arenas++;
     c.stadiumYieldDelta += (lotAreaRatio('stadium', mw, mh) - 1) * 0.65;
   }
   else if (t.structure === 'opera_house') {
@@ -2605,8 +2676,10 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.postOffices++;
     c.postOfficeYieldDelta += (lotAreaRatio('post_office', mw, mh) - 1) * 0.65;
   }
-  else if (t.structure === 'museum') {
+  else if (t.structure === 'museum' || t.structure === 'art_museum' || t.structure === 'natural_history_museum') {
     c.museums++;
+    if (t.structure === 'art_museum') c.artMuseums++;
+    if (t.structure === 'natural_history_museum') c.natureMuseums++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
   } else if (isNightlifeVenue(t.structure)) {
     c.nightlifeVenues += yieldWt;
@@ -3125,6 +3198,9 @@ function evaluateTileUpgradeFactors(
           s.structure === 'metro_station' ||
           Boolean(s.hasSubwayStation) ||
           s.structure === 'stadium' ||
+          s.structure === 'arena' ||
+          s.structure === 'art_museum' ||
+          s.structure === 'natural_history_museum' ||
           s.structure === 'opera_house' ||
           s.structure === 'botanical_dome' ||
           s.structure === 'mayors_manor' ||
@@ -3487,13 +3563,20 @@ export function computeCityAttractiveness(
     }
   }
 
+  // Parks, biodomes and hospitals within reach of homes make a city a nicer place to live (up to +-6 here).
+  const amenityLivabilityDelta =
+    econ.counts.residential > 0 && demo
+      ? Math.max(-6, Math.min(6, (demo.parkAccessPct - 50) * 0.08 + (demo.hospitalAccessPct - 50) * 0.04))
+      : 0;
+
   const livabilityScore = clamp(
     Math.round(
       effHealth * 0.46 +
         sys.avgLandValue * 0.32 +
         sys.educationLevel * 0.14 +
         effTransit * 0.14 +
-        Math.min(BEACH_WELLBEING_CAP, civ.beachWellbeing ?? 0) -
+        Math.min(BEACH_WELLBEING_CAP, civ.beachWellbeing ?? 0) +
+        amenityLivabilityDelta -
         effPollution * 0.22 -
         sys.avgCrime * 0.18 -
         gridLivabilityDrag -
@@ -4532,6 +4615,10 @@ export function chooseAiBuild(
       pop >= 44 &&
       (cpu || (unslottedRelics > 0 && own('cathedral', stat.cathedrals) < 1 && civ.gold >= 85 && civ.stone >= 65))
   );
+  // Venue buildings: computer civs add one of each once the city is big enough to fill it
+  pick('arena', cpu && own('arena', stat.arenas) < 1 && era >= 3 && pop >= 90);
+  pick('art_museum', cpu && own('art_museum', stat.artMuseums) < 1 && era >= 3 && pop >= 80);
+  pick('natural_history_museum', cpu && own('natural_history_museum', stat.natureMuseums) < 1 && era >= 3 && pop >= 100);
   pick(
     'service_plaza',
     () => cpu && own('service_plaza', stat.servicePlazas) < 1 && era >= 2 && !!siteFor('service_plaza')
@@ -5577,6 +5664,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       Math.min(4, stat.trainStations + stat.grandCentrals)
     );
     spawnFleetVehicle('fire_engine', (t) => t.structure === 'fire_station', Math.min(2, stat.fireStations));
+    spawnFleetVehicle('police_car', (t) => t.structure === 'police_station', Math.min(2, stat.policeStations));
     spawnFleetVehicle(
       'medic_cart',
       (t) => t.structure === 'hospital',

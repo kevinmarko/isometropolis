@@ -668,7 +668,8 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
 
     // Demolishing a stadium mid-surge also clears unowned road eventSurgeLoad and restores line baseline
     world.dayTime = 0.88;
-    for (let t = 0; t < 4; t++) {
+    // City events have a cooldown between games (sim/events.ts), so give the next one time to reach its egress.
+    for (let t = 0; t < 40; t++) {
       world.stepWorldTick();
       unownedRoad.ownerCivId = null;
       const p = evaluateCitySystems(world).get(civId)!.tourism!.activeEventSurges[0]?.phase;

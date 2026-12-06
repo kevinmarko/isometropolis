@@ -51,12 +51,14 @@ export const HEAVY_TESTS = [
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/utilPowerAiSim.test.ts', // ~15 s: long computer-civ sim (utilities overhaul, workstream A)
   'src/__tests__/aiGrowth.test.ts', // ~30 s: 150-tick whole-world AI sim
+  'src/__tests__/densityDemand.test.ts', // ~28 s: eight 25-30 tick zoned-strip sims
   'src/__tests__/utilWaste.test.ts', // ~35 s: ~100 stepCivilizationsTick calls on whole worlds
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
   'src/__tests__/e2e_update_suite.test.ts', // ~54 s: update-suite E2E (render, camera, miracles, whole-map chunks)
   'src/__tests__/buildingVariety.test.ts', // ~70 s: sweeps every AD5 building / civic variant for z-fighting and bounds
   'src/__tests__/sc3kZoningAndVariety.test.ts', // ~45-55 s on CI: meshes all 16 SC3K archetypes and checks z-fighting
   'src/__tests__/spatialSupplyChainOracle.test.ts', // ~40 s: showcase + organic sims checked call-by-call vs an oracle
+  'src/__tests__/cityEvents.test.ts', // ~13 s: a dozen small towns ticked through whole games, concerts and parades
   'src/__tests__/crisisToggles.test.ts', // ~40 s: 120-tick + 2x 60-tick showcase runs with crisis switches
   'src/__tests__/neighbourhoodSig.test.ts', // ~9 s: 300+ far-ring edits, each rebuilding a showcase chunk's buildings
   // whole-showcase sim runs split out of their fast files (each passes SHOWCASE_SIM_TIMEOUT_MS)

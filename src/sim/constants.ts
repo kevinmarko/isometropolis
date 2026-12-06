@@ -1103,6 +1103,45 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 5,
     summary: '2x2 City Museum (Age II+): tourism Gold +4.5, Lore +5, education aura r=8 and +26 Land Value over r=5.',
   },
+  arena: {
+    type: 'arena',
+    label: 'Indoor Arena',
+    woodCost: 34,
+    stoneCost: 44,
+    goldCost: 40,
+    maxHp: 400,
+    housing: 4,
+    minEra: 3,
+    territoryRadius: 6,
+    summary:
+      'Black glass indoor arena (Age III+): hosts basketball, hockey and concert nights that draw big crowds, brings Gold and Health like the Grand Stadium and adds +22 Land Value. 2x2 (drag up to 4x4). Needs power and a road.',
+  },
+  art_museum: {
+    type: 'art_museum',
+    label: 'Grand Art Gallery',
+    woodCost: 22,
+    stoneCost: 46,
+    goldCost: 42,
+    maxHp: 260,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 6,
+    summary:
+      '2x2 grand art gallery (Age III+): tourism Gold, Lore and happiness from culture, a school-grade education aura r=8 and +30 Land Value over r=6. Hosts exhibitions and gala nights.',
+  },
+  natural_history_museum: {
+    type: 'natural_history_museum',
+    label: 'Natural History Museum',
+    woodCost: 24,
+    stoneCost: 48,
+    goldCost: 40,
+    maxHp: 270,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 6,
+    summary:
+      '2x2 natural history museum (Age III+): dinosaur halls that draw school trips and tourists, Lore, a strong education aura r=10 and +24 Land Value over r=5.',
+  },
   lighthouse: {
     type: 'lighthouse',
     label: 'Harbour Lighthouse',
@@ -1589,7 +1628,7 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   let dims: { w: number; h: number } | null = null;
   if (st === 'cargo_seaport') dims = { w: 2, h: 2 };
   else if (st === 'freight_depot') dims = { w: 2, h: 1 };
-  else if (st === 'museum' || st === 'cathedral') dims = { w: 2, h: 2 };
+  else if (st === 'museum' || st === 'cathedral' || st === 'art_museum' || st === 'natural_history_museum') dims = { w: 2, h: 2 };
   else if (st === 'gas_plant') dims = { w: 2, h: 1 };
   else if (st === 'nightclub' || st === 'cabaret_theater') dims = { w: 2, h: 1 };
   else if (st === 'night_market') dims = { w: 2, h: 2 };
@@ -1623,6 +1662,7 @@ export function isMultiTile2x1Base(st: StructureType): boolean {
 export function isMultiTile2x2(st: StructureType): boolean {
   return (
     st === 'stadium' ||
+    st === 'arena' ||
     st === 'opera_house' ||
     st === 'botanical_dome' ||
     st === 'grand_central' ||
@@ -1834,6 +1874,7 @@ export function isMunicipalVehicleRole(role: UnitRole): boolean {
     role === 'tram' ||
     role === 'freight_train' ||
     role === 'fire_engine' ||
+    role === 'police_car' ||
     role === 'medic_cart' ||
     role === 'sanitation_truck' ||
     role === 'delivery_van'
@@ -4114,6 +4155,51 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: '2x2 City Museum (Age II+): tourism Gold +4.5, Lore +5, education aura r=8 and +26 Land Value over r=5.',
   },
+  civ_arena: {
+    id: 'civ_arena',
+    label: 'Monument (2x2): Indoor Arena',
+    shortLabel: 'Arena 2x2',
+    icon: '🏟️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 34,
+    stoneCost: 44,
+    goldCost: 40,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: '2x2 (or drag up to 4x4) black glass indoor arena (Age III+): basketball, hockey and concert nights, Gold, Health and +22 Land Value across r=5.',
+  },
+  civ_art_museum: {
+    id: 'civ_art_museum',
+    label: 'Decree: Grand Art Gallery',
+    shortLabel: 'Art Gallery 2x2',
+    icon: '🖼️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 46,
+    goldCost: 42,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2x2 grand art gallery (Age III+): tourism Gold, Lore, culture happiness, education aura r=8 and +30 Land Value over r=6.',
+  },
+  civ_natural_history_museum: {
+    id: 'civ_natural_history_museum',
+    label: 'Decree: Natural History Museum',
+    shortLabel: 'Nat. History 2x2',
+    icon: '🦖',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 48,
+    goldCost: 40,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2x2 natural history museum (Age III+): dinosaur halls draw school trips and tourists, Lore, education aura r=10 and +24 Land Value over r=5.',
+  },
   civ_lighthouse: {
     id: 'civ_lighthouse',
     label: 'Decree: Harbour Lighthouse',
@@ -4821,6 +4907,7 @@ export function getStructureServiceRadius(
     case 'mayors_manor':
       return Math.max(7, Math.round(7 * rMult));
     case 'stadium':
+    case 'arena':
       return Math.max(8, Math.round(8 * rMult));
     case 'opera_house':
       return Math.max(10, Math.round(10 * rMult));

@@ -57,6 +57,7 @@ import {
 } from '../../sim/stationAlignment.ts';
 import { RAIL_SURFACE_HEAD_Y, collectLotRailSockets, toLocalSocket } from '../roads/railGeom.ts';
 import { buildCathedral, buildLighthouse, buildObservationTower } from './civicExpansion.ts';
+import { buildModernStadium } from './venues.ts';
 
 export type LandmarkStructureType =
   | 'grand_central'
@@ -1391,7 +1392,8 @@ function buildSpaceport(lot: Lot): void {
 export const LANDMARK_BUILDERS: Record<LandmarkStructureType, (lot: Lot) => void> = {
   grand_central: buildGrandCentral,
   cargo_seaport: buildCargoSeaport,
-  stadium: buildStadium,
+  // Age III (modern / astral look, era 4+) stadiums are the open-sided oval; Age II keeps the classical travertine bowl
+  stadium: (lot) => (lot.era >= 4 ? buildModernStadium(lot) : buildStadium(lot)),
   opera_house: buildOperaHouse,
   botanical_dome: buildBotanicalDome,
   airdock: buildAirdock,

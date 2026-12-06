@@ -414,6 +414,35 @@ function buildFireEngine(): THREE.BufferGeometry {
   return b.toGeometry();
 }
 
+/** `code3` = lights and siren on (responding to a call); patrolling cars run with the light bar dark. */
+function buildPoliceCar(code3: boolean): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.14, W = 0.062;
+  const black = rgb('#1b1f27');
+  const white = rgb('#f8fafc');
+  const red = rgb('#ff2424');
+  const blue = rgb('#2f6bff');
+  b.box(0, 0.007, 0, W * 0.92, 0.008, L * 0.95, CHASSIS);
+  addFourWheels(b, W, L * 0.28, -L * 0.28, 0.0125);
+  // Black-and-white cruiser: black lower shell, white doors, black hood and trunk
+  b.box(0, 0.013, 0, W, 0.018, L, black);
+  b.box(0, 0.015, -L * 0.02, W + 0.002, 0.014, L * 0.44, white);
+  b.box(0, 0.014, L * 0.5, W * 0.96, 0.009, 0.006, CHASSIS);
+  b.box(0, 0.014, -L * 0.5, W * 0.96, 0.009, 0.006, CHASSIS);
+  b.taperedBox(0, 0.031, L * 0.3, W * 0.96, L * 0.3, W * 0.9, L * 0.26, 0.005, 0, black);
+  b.taperedBox(0, 0.031, -L * 0.32, W * 0.96, L * 0.24, W * 0.9, L * 0.2, 0.006, 0, black);
+  b.taperedBox(0, 0.031, -0.002, W * 0.88, L * 0.5, W * 0.7, L * 0.34, 0.019, -0.002, WIN_GLASS, { e: 0.35 });
+  b.box(0, 0.049, -0.004, W * 0.68, 0.004, L * 0.3, white);
+  // Roof light bar: red and blue halves flash in antiphase (shader emissive band 3.9..4.5 is the opposite phase)
+  b.box(-0.013, 0.0545, -0.004, 0.02, 0.0085, 0.011, code3 ? red : rgb('#7f1d1d'), code3 ? { e: 3.2 } : undefined);
+  b.box(0.013, 0.0545, -0.004, 0.02, 0.0085, 0.011, code3 ? blue : rgb('#1e3a8a'), code3 ? { e: 3.95 } : undefined);
+  b.box(0, 0.0535, -0.004, 0.008, 0.006, 0.013, rgb('#e2e8f0'));
+  // Door star
+  b.box(0, 0.021, L * 0.1, W + 0.003, 0.006, 0.012, rgb('#facc15'));
+  addHeadAndTailLights(b, W, L * 0.5 + 0.002, -L * 0.5 - 0.002, 0.018, 2.1, 1.8);
+  return b.toGeometry();
+}
+
 function buildMedicCart(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
   const L = 0.165, W = 0.068;
@@ -1138,7 +1167,7 @@ function buildWildlife(): THREE.BufferGeometry {
 /** Visual scale per archetype so vehicles read against 1-tile lanes at zoom 2-3. */
 const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   sedan: 1.5, taxi: 1.5, van: 1.5, delivery_van: 1.5, cart: 1.5,
-  truck: 1.35, bus: 1.35, bus_trailer: 1.35, fire_engine: 1.35, medic_cart: 1.4, sanitation_truck: 1.35,
+  truck: 1.35, bus: 1.35, bus_trailer: 1.35, fire_engine: 1.35, police_car: 1.5, police_car_code3: 1.5, medic_cart: 1.4, sanitation_truck: 1.35,
   tram: 1.15, ferry: 1.9, cargo_ship: 1.75, boat: 1.6,
   pedestrian: 1.18, commuter: 1.18, worker: 1.18, scholar: 1.18, priest: 1.18,
 };
@@ -1172,6 +1201,8 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     truck: buildTruck(),
     bus: buildBus(),
     fire_engine: buildFireEngine(),
+    police_car: buildPoliceCar(false),
+    police_car_code3: buildPoliceCar(true),
     medic_cart: buildMedicCart(),
     sanitation_truck: buildSanitationTruck(),
     cart: buildCart(),

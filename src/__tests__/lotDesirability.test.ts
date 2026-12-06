@@ -18,10 +18,12 @@ import {
   DESIRABILITY_TIER_2,
   DESIRABILITY_TIER_3,
   computeDesirability,
+  getVenueSites,
   invalidateDesirabilityCache,
   isInDeclineGrace,
   scoreDesirability,
   shouldDecline,
+  tierMixAround,
   type DesirabilityInputs,
 } from '../sim/desirability.ts';
 import { lotDistrict } from '../render3d/buildings/districtStyle.ts';
@@ -187,6 +189,62 @@ describe('desirability on a live map', () => {
     road.roadStyle = 'tree_avenue';
     invalidateDesirabilityCache();
     expect(computeDesirability(world, lot, 'residential').score).toBe(street);
+  });
+});
+
+describe('parks, biodomes and hospitals make nearby homes more attractive', () => {
+  it('a home lot beside a park, a biodome or a hospital scores higher than the same lot far from them', () => {
+    const world = flatWorld(9601);
+    const lot = world.tiles[50][50];
+    lot.zone = 'residential';
+    lot.landValue = 50;
+    invalidateDesirabilityCache();
+    const bare = computeDesirability(world, lot, 'residential');
+    expect(bare.inputs.amenity).toBe(0);
+    for (const st of ['park', 'botanical_dome', 'hospital'] as const) {
+      const w = flatWorld(9601);
+      const l = w.tiles[50][50];
+      l.zone = 'residential';
+      l.landValue = 50;
+      put(w, 53, 50, st);
+      invalidateDesirabilityCache();
+      const near = computeDesirability(w, l, 'residential');
+      expect(near.inputs.amenity, st).toBeGreaterThan(20);
+      expect(near.score, st).toBeGreaterThan(bare.score);
+      expect(near.factors.some((f) => f.key === 'amenity' && f.points > 0), st).toBe(true);
+      // Out of walking distance it does nothing.
+      const far = w.tiles[50][75];
+      far.zone = 'residential';
+      far.landValue = 50;
+      expect(computeDesirability(w, far, 'residential').inputs.amenity, st).toBe(0);
+    }
+  });
+});
+
+describe('tier mix and venue grids', () => {
+  it('count finished zoned buildings by density tier near a lot, and list owned venues', () => {
+    const world = flatWorld(9501);
+    put(world, 50, 50, 'house');
+    put(world, 51, 50, 'townhouse');
+    put(world, 52, 50, 'apartment');
+    put(world, 53, 50, 'apartment');
+    put(world, 54, 50, 'house', { buildProgress: 40 });
+    put(world, 52, 52, 'museum');
+    put(world, 80, 80, 'house');
+    invalidateDesirabilityCache();
+    expect(tierMixAround(world, 51, 51, 4)).toEqual([1, 1, 2]);
+    expect(tierMixAround(world, 51, 51, 40)[0]).toBeGreaterThan(1);
+    const venues = getVenueSites(world);
+    expect(venues.some((v) => v.structure === 'museum' && v.x === 52 && v.y === 52)).toBe(true);
+    expect(venues.some((v) => v.structure === 'house' || v.structure === 'apartment')).toBe(false);
+  });
+
+  it('an unhappy city lowers residential desirability by a few points only', () => {
+    const base = scoreDesirability('residential', NEUTRAL).score;
+    const gloomy = scoreDesirability('residential', { ...NEUTRAL, mood: 0 });
+    expect(gloomy.score).toBeLessThan(base);
+    expect(base - gloomy.score).toBeLessThanOrEqual(5);
+    expect(gloomy.factors.some((f) => f.key === 'mood' && f.points < 0)).toBe(true);
   });
 });
 

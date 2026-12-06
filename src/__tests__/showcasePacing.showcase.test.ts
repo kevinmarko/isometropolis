@@ -20,7 +20,9 @@ import { SHOWCASE_SIM_TIMEOUT_MS } from './support/timeouts.ts';
  * warfarePacingFixes.test.ts ("a new alert is blocked inside the post-invasion cooldown"). These checks confirm the
  * real default game behaves that way end to end.
  */
-const TICKS = 120;
+/** Long enough that a raid is seen whichever way the RNG stream falls; the no-war check still covers only the first WAR_WINDOW. */
+const TICKS = 200;
+const WAR_WINDOW = 120;
 
 interface ShowcaseObservation {
   /** World ticks at which some AI civ was at war with the player (empty when there was never such a war). */
@@ -41,13 +43,15 @@ function observe(w: WorldState, obs: ShowcaseObservation, prevActive: boolean): 
   return active;
 }
 
-describe('default showcase pacing (one shared 120-tick run)', () => {
+describe('default showcase pacing (one shared 200-tick run)', () => {
   let obs: ShowcaseObservation;
   let pacingMode: string;
+  let startTick = 0;
 
   beforeAll(async () => {
     const w = createShowcaseMetropolis();
     pacingMode = w.warfarePacingMode;
+    startTick = w.totalTicks;
     obs = { warOnPlayerTicks: [], raidStarts: [], raidEnds: [] };
     let active = false;
     for (let i = 0; i < TICKS; i++) {
@@ -60,7 +64,7 @@ describe('default showcase pacing (one shared 120-tick run)', () => {
   }, SHOWCASE_SIM_TIMEOUT_MS);
 
   it('the default showcase sees no war on the player for 120 ticks', () => {
-    expect(obs.warOnPlayerTicks).toEqual([]);
+    expect(obs.warOnPlayerTicks.filter((t) => t <= startTick + WAR_WINDOW)).toEqual([]);
   });
 
   it('showcase: a raid does come, not before the grace tick, and repeat raids respect the post-invasion cooldown', () => {

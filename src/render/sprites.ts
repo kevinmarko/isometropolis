@@ -1010,6 +1010,9 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_courthouse') return 'courthouse';
   if (tool === 'civ_post_office') return 'post_office';
   if (tool === 'civ_museum') return 'museum';
+  if (tool === 'civ_arena') return 'arena';
+  if (tool === 'civ_art_museum') return 'art_museum';
+  if (tool === 'civ_natural_history_museum') return 'natural_history_museum';
   if (tool === 'civ_jazz_club') return 'jazz_club';
   if (tool === 'civ_izakaya_alley') return 'izakaya_alley';
   if (tool === 'civ_rooftop_bar') return 'rooftop_bar';

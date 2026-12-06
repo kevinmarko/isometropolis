@@ -1,0 +1,111 @@
+struct	cat	dLV	dPoll	dEdu	dTransit	dLotDes	dAppeal	mood
+town_hall	Capitol / Town Hall	8	0	-4	0	0	1	jobs+6
+house	Cottage Dwelling	8	0	0	0	0	0	jobs+1
+townhouse	Row Townhouse	0	0	0	0	0	0	jobs+1
+villa	Garden Villa	8	0	0	0	0	0	jobs+1
+apartment	Apartment High-Rise	0	0	0	0	0	0	jobs+1
+farm	Granary Farm	0	0	-4	0	0	2	jobs+3
+lumber_camp	Lumber Mill	0	0	-4	0	0	1	jobs+5
+mine	Stone & Ore Mine	-14	26	-4	0	0	1	jobs+5
+workshop	Artisan Workshop	-19	34	-4	0	0	0	jobs+5
+warehouse	Supply Warehouse	-8	14	-4	0	0	1	jobs+5
+factory	Heavy Manufactory	-34	62	-4	0	0	1	jobs+8
+shrine	Sacred Temple	19	0	-4	0	0	0	jobs+5
+market	Trade Market	5	0	-4	0	0	0	jobs+3
+tavern	Inn & Tavern	-8	0	-4	0	0	0	jobs+3
+bank	Merchant Bank	5	0	-4	0	0	0	jobs+5
+emporium	Grand Emporium	5	0	-4	0	0	1	jobs+8
+dock	Harbor Dock	0	0	-4	0	0	1	jobs+8
+barracks	Garrison Barracks	0	0	-4	0	0	0	jobs+5
+watchtower	Bastion Watchtower	0	0	-4	0	0	0	jobs+5
+citadel	Star Citadel	2	0	-4	0	2	0	safety+10,jobs+5
+sea_fort	Coastal Sea Fort	0	0	-4	0	0	0	jobs+5
+wonder	Grand Wonder	34	0	-4	0	0	0	jobs+5
+ruins	Ancient Ruins	0	0	-4	0	0	0	jobs+5
+wall	Fortified Wall	0	0	-4	0	0	0	
+academy	Lore Academy	19	0	51	0	1	0	jobs+3
+forge	War Forge	-15	28	-4	0	0	0	jobs+3
+amphitheater	Civic Amphitheater	19	0	-4	0	0	0	jobs+3,fun+55
+mage_tower	Arcane Sanctum	19	0	-4	0	0	0	jobs+3
+gate	City Gate	0	0	-4	0	0	-1	
+aqueduct	Aqueduct	14	0	-4	0	0	0	
+granary	Granary	0	0	-4	0	0	1	jobs+3
+hospital	Apothecary Hospital	18	0	-4	0	2	0	health+7,jobs+3
+airdock	Sky Harbor	6	0	-4	52	0	1	jobs+8
+park	Civic Park	28	0	-4	0	0	0	jobs+1
+power_plant	Coal Power Plant	-13	24	-4	0	0	4	jobs+8
+transit_depot	Transit Depot	0	0	-4	0	0	1	jobs+5
+metro_station	Subway Station	0	0	-4	0	0	1	jobs+5
+fire_station	Fire Station	2	0	-4	0	1	0	safety+10,jobs+3
+police_station	Precinct Watch	2	0	-4	0	2	0	safety+10,jobs+3
+recycling_center	Recycling Works	4	0	-4	0	0	0	safety+20,jobs+3
+school	Schoolhouse	12	0	41	0	1	0	jobs+3
+university	Grand University	24	0	81	0	1	1	jobs+5,culture+95
+office_tower	High-Tech Office	12	0	-4	0	0	1	jobs+8
+quay	Waterfront Quay	22	0	-4	0	0	0	
+pedestrian_street	Pedestrian Plaza	14	0	-4	0	0	0	
+stadium	Grand Stadium	18	0	-4	0	0	1	jobs+5,fun+55
+opera_house	Grand Opera House	28	0	-4	0	0	1	jobs+5,culture+100
+botanical_dome	Botanical Biodome	24	0	32	0	0	1	jobs+5,green+1
+rail_track	Railroad Track	0	0	-4	0	0	0	
+rail_bridge	Steel Rail Bridge	0	0	-4	0	0	0	
+train_station	Train Station	0	0	-4	0	0	1	jobs+8
+mayors_manor	Mayor's Manor	26	0	-4	0	0	0	jobs+3
+grand_central	Grand Central Terminal	-8	0	-4	0	0	2	jobs+12
+stock_exchange	Royal Stock Exchange	18	0	-4	0	0	0	jobs+3
+spaceport	Astral Spaceport	20	0	41	72	0	0	jobs+5
+ferry_terminal	Ferry Terminal	14	0	-4	82	0	1	jobs+8
+cargo_seaport	Deepwater Cargo Seaport	0	14	-4	45	0	1	jobs+8
+canal	Navigable Canal	10	0	-4	0	0	0	
+drawbridge	Lifting Drawbridge	4	0	-4	0	0	-1	
+solar_colossus	Solar Colossus	38	0	-4	0	0	6	jobs+14
+poseidon_harbor	Poseidon Grand Harbor	36	0	-4	64	0	5	jobs+14
+titan_foundry	Titan Forge-Pantheon	18	18	-4	0	0	6	jobs+14
+world_tree_sanctum	World-Tree Sanctum	44	0	-4	0	0	6	jobs+14,green+18
+parking_garage	Park-and-Ride Garage	4	0	-4	32	0	0	jobs+3
+freight_depot	Freight Rail Depot	-5	10	-4	40	0	0	jobs+3
+transit_portal	Subway-Rail Portal	0	0	-4	60	0	0	jobs+5
+roundabout	Traffic Roundabout	6	0	-4	0	0	-1	
+toll_booth	Toll Plaza Gate	0	0	-4	0	0	-1	
+highway_ramp	Highway On-Ramp	0	0	-4	0	0	-1	
+highway_interchange	Highway Interchange	0	0	-4	0	0	-1	
+substation	Grid Substation	0	0	-4	0	0	0	jobs+5
+courthouse	Hall of Justice	20	0	-4	0	2	0	safety+10,jobs+5
+post_office	Royal Post Office	12	0	-4	0	0	0	jobs+5
+museum	City Museum	26	0	27	0	0	0	jobs+5,culture+100
+arena	Indoor Arena	22	0	-4	0	0	1	jobs+5,fun+55
+art_museum	Grand Art Gallery	30	0	27	0	0	0	jobs+5,culture+100
+natural_history_museum	Natural History Museum	24	0	36	0	0	0	jobs+5,culture+100
+lighthouse	Harbour Lighthouse	12	0	-4	0	0	0	jobs+1
+cathedral	Grand Cathedral	30	0	-4	0	0	0	jobs+5,culture+70
+observation_tower	Sky Needle	24	0	-4	0	0	0	jobs+5
+service_plaza	Motorway Service Plaza	0	8	-4	0	0	0	jobs+3
+gas_plant	Gas-Fired Power Plant	-5	10	-4	0	0	3	jobs+3
+wind_turbine	Wind Turbine	0	0	-4	0	0	2	jobs+5
+solar_farm	Solar Farm	0	0	-4	0	0	3	jobs+3
+nuclear_plant	Nuclear Power Plant	0	0	-4	0	0	3	jobs+3
+water_well	Water Well	0	0	-4	0	0	0	jobs+5
+water_pump	Water Pumping Station	0	0	-4	0	0	0	jobs+3
+water_tower	Water Tower	0	0	-4	0	0	0	jobs+5
+water_treatment	Water Treatment Plant	0	0	-4	0	0	0	jobs+3
+sewage_outfall	Sewage Outfall	-12	0	-4	0	0	0	jobs+5
+sewage_plant	Sewage Treatment Plant	-3	6	-4	0	0	0	jobs+3
+landfill	Landfill Zone	-5	3	-4	0	0	0	safety+20,jobs+3
+incinerator	Waste Incinerator	-16	30	-4	0	0	3	safety+20,jobs+3
+compost_yard	Compost Yard	4	0	-4	0	0	1	safety+20,jobs+3
+plasma_gasifier	Plasma Waste Gasifier	-1	2	-4	0	0	4	safety+20,jobs+5
+library	Public Library	22	0	54	0	0	0	jobs+3,culture+70
+campus_dorm	Student Dormitory	14	0	-4	0	0	0	jobs+3
+science_hall	Science & Research Hall	24	0	64	0	0	0	jobs+3
+campus_quad	Collegiate Quad	34	0	-4	0	0	0	jobs+5
+campus_field	Varsity Athletic Field	26	0	-4	0	0	0	jobs+5
+jazz_club	Jazz Cellar	-8	0	-4	0	0	0	jobs+5,fun+32
+izakaya_alley	Izakaya Lantern Alley	-8	0	-4	0	0	0	jobs+5,fun+32
+cabaret_theater	Cabaret Revue Hall	-8	0	-4	0	0	1	jobs+6,fun+39
+night_market	Night Market Bazaar	-8	0	-4	0	0	1	jobs+8,fun+47
+rooftop_bar	Sky Lounge	-8	0	-4	0	0	1	jobs+5,fun+32
+karaoke_tower	Neon Karaoke Tower	-8	0	-4	0	0	1	jobs+6,fun+39
+nightclub	Warehouse Dance Club	-8	0	-4	0	0	1	jobs+6,fun+39
+pool_hall	Billiard Pool Hall	-8	0	-4	0	0	0	jobs+5,fun+24
+card_room	Card Room & Mahjong Parlour	-8	0	-4	0	0	1	jobs+5,fun+32
+neon_casino	Grand Casino Resort	-8	0	-4	0	0	7	jobs+20,fun+55

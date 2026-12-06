@@ -140,6 +140,10 @@ import {
 } from '../sim/transitEconomics.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
+import { renderSupplyChain } from './supplyChainView.ts';
+import { renderEvents } from './eventsView.ts';
+import { renderHappiness } from './happinessView.ts';
+import { computeHappiness } from '../sim/happiness.ts';
 import { CRISIS_DEFS, CRISIS_KINDS, anyCrisisDisabled, isCrisisEnabled } from '../sim/crisisSettings.ts';
 import type {
   ColonyCharterKind,
@@ -382,6 +386,16 @@ export class ModalsController {
 
   constructor(deps: ModalsDependencies) {
     this.deps = deps;
+
+    // The HUD's event banner (ui/eventsView.ts) lives outside every dialog: a click on it centres the map.
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('click', (e) => {
+        const jump = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('.event-banner-host [data-event-jump]');
+        if (!jump?.dataset.eventJump) return;
+        const [ex, ey] = jump.dataset.eventJump.split(',').map(Number);
+        if (Number.isFinite(ex) && Number.isFinite(ey)) this.deps.focusTile({ x: ex, y: ey });
+      });
+    }
 
     // Listen directly on each <dialog> because native 'command' events do not bubble
     const dialogRenders: Array<[HTMLDialogElement, () => void]> = [
@@ -946,6 +960,26 @@ export class ModalsController {
       if (!target || typeof target.closest !== 'function') return;
 
       if (this.handleCurationClick(e)) return;
+
+      const eventJump = target.closest<HTMLElement>('[data-event-jump]');
+      if (eventJump?.dataset.eventJump) {
+        const [ex, ey] = eventJump.dataset.eventJump.split(',').map(Number);
+        if (Number.isFinite(ex) && Number.isFinite(ey)) {
+          this.cityDialog.close?.();
+          this.deps.focusTile({ x: ex, y: ey });
+        }
+        return;
+      }
+
+      const supplyJump = target.closest<HTMLElement>('[data-supply-jump]');
+      if (supplyJump?.dataset.supplyJump) {
+        const [jx, jy] = supplyJump.dataset.supplyJump.split(',').map(Number);
+        if (Number.isFinite(jx) && Number.isFinite(jy)) {
+          this.cityDialog.close?.();
+          this.deps.focusTile({ x: jx, y: jy });
+        }
+        return;
+      }
 
       const emergBtn = target.closest<HTMLButtonElement>('button[data-emergency-mode]');
       if (emergBtn?.dataset.emergencyMode) {
@@ -1698,6 +1732,8 @@ export class ModalsController {
       `;
     }
 
+    this.renderCityHappinessSection(state, chosen);
+    this.renderCityEventsSection(state, chosen);
     this.renderCitySupplyChainSection(state, chosen);
 
     if (this.cityRegionalBody) {
@@ -2415,6 +2451,49 @@ export class ModalsController {
     </div>`;
   }
 
+  /** "What citizens want": overall mood, the top unmet wants with what to build and where, and what is going well. */
+  private renderCityHappinessSection(state: WorldState, chosen = state.getChosenCiv()): void {
+    let section = document.getElementById('city-happiness-section') as HTMLElement | null;
+    if (!section && typeof document.createElement === 'function') {
+      section = document.createElement('section');
+      section.id = 'city-happiness-section';
+      section.className = 'modal-section';
+      const supplySection = document.getElementById('city-supply-chain-section');
+      if (supplySection?.parentElement) {
+        supplySection.parentElement.insertBefore(section, supplySection);
+      } else {
+        const dlgBody =
+          typeof this.cityDialog?.querySelector === 'function'
+            ? this.cityDialog.querySelector('.dialog-body')
+            : null;
+        (dlgBody ?? this.cityDialog)?.appendChild(section);
+      }
+    }
+    if (!section) return;
+    section.innerHTML = renderHappiness(computeHappiness(state, chosen));
+  }
+
+  private renderCityEventsSection(state: WorldState, chosen = state.getChosenCiv()): void {
+    let section = document.getElementById('city-events-section') as HTMLElement | null;
+    if (!section && typeof document.createElement === 'function') {
+      section = document.createElement('section');
+      section.id = 'city-events-section';
+      section.className = 'modal-section';
+      const supplySection = document.getElementById('city-supply-chain-section');
+      if (supplySection?.parentElement) {
+        supplySection.parentElement.insertBefore(section, supplySection);
+      } else {
+        const dlgBody =
+          typeof this.cityDialog?.querySelector === 'function'
+            ? this.cityDialog.querySelector('.dialog-body')
+            : null;
+        (dlgBody ?? this.cityDialog)?.appendChild(section);
+      }
+    }
+    if (!section) return;
+    section.innerHTML = renderEvents(state.events, chosen.tourism?.activeEventSurges, chosen.id);
+  }
+
   private renderCitySupplyChainSection(state: WorldState, chosen = state.getChosenCiv()): void {
     let section = document.getElementById('city-supply-chain-section') as HTMLElement | null;
     if (!section && typeof document.createElement === 'function') {
@@ -2435,62 +2514,7 @@ export class ModalsController {
     if (!section) return;
 
     const sp = chosen.supplyChainReport ?? evaluateSpatialSupplyChain(state, chosen);
-    const stockoutBadge =
-      sp.stockoutBuildingCount > 0
-        ? `<strong style="color:#f87171;">⚠️ ${sp.stockoutBuildingCount} Stockout(s)</strong>`
-        : `<strong style="color:#4ade80;">✅ 0 Stockouts</strong>`;
-
-    const districtCardsHtml =
-      sp.districtStatuses.length > 0
-        ? `<div class="regional-grid" style="margin-top:8px;">
-            ${sp.districtStatuses
-              .map((d) => {
-                const statusBadge = d.stockout
-                  ? '<span style="color:#f87171;font-weight:700;">⚠️ Stockout</span>'
-                  : d.railOrPortBypassed
-                    ? '<span style="color:#38bdf8;font-weight:700;">🚆 Bypassed / Buffered</span>'
-                    : '<span style="color:#4ade80;font-weight:700;">✅ Stocked</span>';
-                const borderStyle = d.stockout
-                  ? 'border-color:#ef4444;'
-                  : d.railOrPortBypassed
-                    ? 'border-color:#38bdf8;'
-                    : '';
-                return `<div class="regional-card" data-district-supply="${d.districtId}" style="${borderStyle}">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <strong>🏘️ ${esc(d.districtName)}</strong>
-                    ${statusBadge}
-                  </div>
-                  <div class="insp-k" style="margin-top:3px;">
-                    Supply Access: <strong>${d.supplyAccessPct}%</strong> · Retail Efficiency: <strong>×${d.retailEfficiencyMult.toFixed(2)}</strong>
-                  </div>
-                  <div class="insp-k">
-                    ${d.bottleneckBlocked ? '🚧 Jammed Arterial Bottleneck' : '🛣️ Arterial Clear'}${d.railOrPortBypassed ? ' · 📦 Rail/Port/Warehouse Bypass' : ''}
-                  </div>
-                </div>`;
-              })
-              .join('')}
-          </div>`
-        : `<p class="city-subhint" style="margin-top:8px;">Paint Named Districts (🗺️ District+) to monitor neighborhood-level supply access, arterial bottlenecks, and retail efficiency.</p>`;
-
-    section.innerHTML = `
-      <div class="slider-header">
-        <h3>📦 Spatial Supply Chain &amp; District Logistics</h3>
-        <span class="insp-k">Spatial Mult <strong>×${sp.spatialSupplyMult.toFixed(2)}</strong> · Logistics Hub Bonus <strong>+${sp.logisticsHubBonusPct}%</strong></span>
-      </div>
-      <div class="regional-grid" style="margin-top:6px;">
-        <div class="regional-card">
-          <strong>🏭 Extractor → Factory → Retail Pipeline</strong>
-          <div class="insp-k">Extractors &amp; Ports: <strong>${sp.extractorCount}</strong> · Processors: <strong>${sp.processorCount}</strong> · Warehouses/Depots: <strong>${sp.warehouseAndDepotCount}</strong></div>
-          <div class="insp-k">Extractor → Factory Reach: <strong>${sp.rawToFactoryReachPct}%</strong> · Factory → Retail Reach: <strong>${sp.factoryToRetailReachPct}%</strong></div>
-        </div>
-        <div class="regional-card">
-          <strong>🚚 Freight Corridors &amp; Stockouts</strong>
-          <div class="insp-k">Jammed Freight Corridors: <strong>${sp.jammedFreightCorridors}</strong> · Logistics Hub Bonus: <strong>+${sp.logisticsHubBonusPct}%</strong></div>
-          <div class="insp-k">Commercial Stockout Status: ${stockoutBadge}</div>
-        </div>
-      </div>
-      ${districtCardsHtml}
-    `;
+    section.innerHTML = renderSupplyChain(sp);
   }
 
   private renderCityCouncilSection(state: WorldState, chosen = state.getChosenCiv()): void {

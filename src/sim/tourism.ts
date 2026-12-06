@@ -10,6 +10,7 @@ import {
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { getNightModifiers } from './seasons.ts';
+import { advanceVenueEvent, isEventVenue, paradeRoadLoads, venueSurgeLoads } from './events.ts';
 import {
   NIGHTLIFE_VENUE_DEFS,
   isNightlifeVenue,
@@ -875,11 +876,20 @@ export function prepareEventSurgesForCitySystems(
     const shouldAdvance = (tourism.lastEventTick ?? -1) !== ctx.totalTicks && ctx.totalTicks > 0;
     const nextVenues: EventSurgeVenue[] = [];
     let totalTransitBoost = 0;
+    // The chosen civ's sports and music venues run the city events of sim/events.ts (the schedule is saved right in
+    // each entry, so there is one source of truth for the road jam, the transit surge and the event itself). Rival
+    // civs keep the plain stadium / opera house cycle below.
+    const runsEvents = civ.id === ctx.chosenCivId;
+    let bigEvents = 0;
+    if (runsEvents) {
+      for (const v of tourism.activeEventSurges) if (v.eventPhase) bigEvents++;
+      for (const ev of ctx.events ?? []) if (ev.kind === 'parade' && ev.phase !== 'done') bigEvents++;
+    }
 
     for (let i = 0; i < ownedTiles.length; i++) {
       const vt = ownedTiles[i];
       if (vt.ownerCivId !== civ.id) continue;
-      if (vt.structure !== 'stadium' && vt.structure !== 'opera_house') continue;
+      if (runsEvents ? !isEventVenue(vt.structure) : vt.structure !== 'stadium' && vt.structure !== 'opera_house') continue;
       if (isMultiTile(vt) && !isMultiTilePrimary(vt)) continue;
 
       const eligible = vt.buildProgress >= 80 && Boolean(vt.powered) && Boolean(vt.roadConnected);
@@ -888,8 +898,18 @@ export function prepareEventSurgesForCitySystems(
 
       let phase: EventSurgeVenue['phase'] = prev ? prev.phase : 'idle';
       let ticksRemaining = prev ? prev.ticksRemaining : 1;
+      let eventFields: Partial<EventSurgeVenue> | null = null;
+      let eventLoads: { road: number; transit: number } | null = null;
 
-      if (!eligible) {
+      if (runsEvents) {
+        const adv = advanceVenueEvent(ctx, civ, vt, prev, eligible, shouldAdvance, bigEvents);
+        if (adv.started) bigEvents++;
+        const { phase: p, ticksRemaining: tr, x: _x, y: _y, structure: _s, ...rest } = adv.entry;
+        phase = p;
+        ticksRemaining = tr;
+        eventFields = rest;
+        eventLoads = venueSurgeLoads(ctx, civ, vt, adv.entry, transitLines);
+      } else if (!eligible) {
         phase = 'idle';
         ticksRemaining = 1;
       } else if (!prev) {
@@ -920,8 +940,9 @@ export function prepareEventSurgesForCitySystems(
         }
       }
 
-      const rawRoadSurgeLoad =
-        phase === 'post_event_surge'
+      const rawRoadSurgeLoad = eventLoads
+        ? eventLoads.road
+        : phase === 'post_event_surge'
           ? vt.structure === 'stadium'
             ? 42
             : 30
@@ -932,8 +953,9 @@ export function prepareEventSurgesForCitySystems(
             : 0;
       const roadSurgeLoad =
         ctx.crisisSettings?.enabled === false ? Math.min(12, rawRoadSurgeLoad) : rawRoadSurgeLoad;
-      const transitRidershipBoost =
-        phase === 'post_event_surge'
+      const transitRidershipBoost = eventLoads
+        ? eventLoads.transit
+        : phase === 'post_event_surge'
           ? vt.structure === 'stadium'
             ? 48
             : 34
@@ -951,6 +973,7 @@ export function prepareEventSurgesForCitySystems(
         ticksRemaining: Math.max(0, ticksRemaining),
         roadSurgeLoad,
         transitRidershipBoost,
+        ...(eventFields ?? {}),
       };
       nextVenues.push(venue);
 
@@ -1029,6 +1052,16 @@ export function prepareEventSurgesForCitySystems(
             totalTransitBoost += delta;
           }
         }
+      }
+    }
+
+    if (runsEvents) {
+      // Parades close the streets they march along (transient events, so they are rebuilt from ctx.events here).
+      for (const p of paradeRoadLoads(ctx)) {
+        const rt = tiles[p.y]?.[p.x];
+        if (!rt || !isDriveableRoadTile(rt)) continue;
+        if (rt.eventSurgeLoad === undefined) nextSurgedTiles.push(rt);
+        rt.eventSurgeLoad = Math.min(100, (rt.eventSurgeLoad ?? 0) + p.load);
       }
     }
 

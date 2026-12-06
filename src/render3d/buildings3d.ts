@@ -75,6 +75,9 @@ function targetConstructionHeight(st: StructureType, level: number, area: number
       return FLOOR_H * (2 + level);
     case 'neon_casino':
     case 'stadium':
+    case 'arena':
+    case 'art_museum':
+    case 'natural_history_museum':
     case 'opera_house':
     case 'botanical_dome':
     case 'cargo_seaport':

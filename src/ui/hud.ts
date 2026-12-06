@@ -4,6 +4,7 @@ import {
   computeCityAttractiveness,
   computeEconomyBreakdown,
   diagnoseTileUpgrade,
+  highestSupportedTier,
 } from '../sim/civAi.ts';
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
@@ -46,6 +47,8 @@ import { tileStyleEra } from '../render/styleEra.ts';
 import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
 import { computeDistrictSummaries, getDistrictForTile, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
 import { computeDesirability, isInDeclineGrace, shouldDecline } from '../sim/desirability.ts';
+import { densityHeadline, explainTierDemand, getCivTierMix } from '../sim/densityDemand.ts';
+import { getCachedHappiness } from '../sim/happiness.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
@@ -90,6 +93,9 @@ import {
   transitBuildingUpgradeCost,
   type ServiceKind,
 } from '../sim/serviceCapacity.ts';
+import { protectionStatus } from '../sim/incidents.ts';
+import { eventAtTile, isEventVenue } from '../sim/events.ts';
+import { eventBannerHtml, venueEventDetailHtml } from './eventsView.ts';
 import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
@@ -487,6 +493,8 @@ export class HudView {
   }
 
   private toastEl: HTMLElement | null = null;
+  private eventBannerEl: HTMLElement | null = null;
+  private eventBannerKey = '';
   private toastTimer: number | undefined;
 
   /**
@@ -1079,7 +1087,26 @@ export class HudView {
     this.redoBtn.title = rLabel ? `Redo ${rLabel} (Ctrl/⌘+Shift+Z)` : 'Redo action (Ctrl/⌘+Shift+Z)';
   }
 
+  /** A one-line banner while a city event (game, concert, parade...) is announced or on; clicking it centres the map. */
+  private updateEventBanner(state: WorldState): void {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.body) return;
+    const html = eventBannerHtml(state.events, state.chosenCivId);
+    if (html === this.eventBannerKey) return;
+    this.eventBannerKey = html;
+    let el = this.eventBannerEl;
+    if (!el || !el.isConnected) {
+      if (!html) return;
+      el = document.createElement('div');
+      el.className = 'event-banner-host';
+      document.body.appendChild(el);
+      this.eventBannerEl = el;
+    }
+    el.innerHTML = html;
+    el.classList.toggle('show', html !== '');
+  }
+
   public updateMetrics(state: WorldState, force = false): void {
+    this.updateEventBanner(state);
     const chosen = state.getChosenCiv();
     this.currentSearchEra = state.infiniteMana ? MAX_ERA : chosen.era;
     const rush = getRushHourPhase(state.dayTime);
@@ -1254,6 +1281,9 @@ export class HudView {
       ['civ_courthouse', 'courthouse'],
       ['civ_post_office', 'post_office'],
       ['civ_museum', 'museum'],
+      ['civ_arena', 'arena'],
+      ['civ_art_museum', 'art_museum'],
+      ['civ_natural_history_museum', 'natural_history_museum'],
       ['civ_jazz_club', 'jazz_club'],
       ['civ_izakaya_alley', 'izakaya_alley'],
       ['civ_rooftop_bar', 'rooftop_bar'],
@@ -1327,9 +1357,14 @@ export class HudView {
       { key: 'commercial', tag: 'C', val: rci.commercial, reason: rci.comReason, detail: rci.comDetail },
       { key: 'industrial', tag: 'I', val: rci.industrial, reason: rci.indReason, detail: rci.indDetail },
     ];
+    const tierMix = getCivTierMix(state, chosen.id);
+    const tierMixText = (key: 'residential' | 'commercial' | 'industrial'): string => {
+      const m = tierMix?.[key];
+      return m && m[0] + m[1] + m[2] > 0 ? ` Mix: ${m[0]} low-rise · ${m[1]} mid-rise · ${m[2]} high-rise.` : '';
+    };
     const nextRciHtml = bars
       .map(
-        (b) => `<div class="rci-pill" style="--rci-pct:${b.val}%;--rci-accent:${ZONE_META[b.key].solid}" title="${esc(ZONE_META[b.key].label)} (${b.val}%): ${esc(b.detail)}">
+        (b) => `<div class="rci-pill" style="--rci-pct:${b.val}%;--rci-accent:${ZONE_META[b.key].solid}" title="${esc(ZONE_META[b.key].label)} (${b.val}%): ${esc(b.detail)}${esc(tierMixText(b.key))}">
           <div class="rci-head"><span class="rci-tag">${b.tag}</span><span>${b.val}%</span></div>
           <div class="rci-track"><div class="rci-fill"></div></div>
           <span class="rci-sub">${esc(b.reason)}</span>
@@ -1342,7 +1377,9 @@ export class HudView {
     }
 
     // Live City Attractiveness & Actionable "What to Build Next" Advisor
-    this.growthAppealLabel.textContent = `Appeal ${attract.score}/100 · ${attract.tierLabel}`;
+    const mood = getCachedHappiness(state, chosen.id);
+    this.growthAppealLabel.textContent = `Appeal ${attract.score}/100 · ${attract.tierLabel}${mood ? ` · ${mood.face} Mood ${mood.score}` : ''}`;
+    if (mood) this.growthAppealLabel.title = `Citizen mood: ${mood.moodLabel}. Open City Hall to see what they want.`;
     if (attract.projectedGrowthPerTick < 0) {
       this.growthRateBadge.textContent = `${attract.projectedGrowthPerTick.toFixed(1)}/t`;
       this.growthRateBadge.dataset.state = 'shrinking';
@@ -1860,11 +1897,30 @@ export class HudView {
               : des.tier < tile.zoneDensity
               ? `Zoned ${romanOf(tile.zoneDensity)}, but the market only supports ${romanOf(des.tier)} here: fix the drags to grow taller.`
               : 'The market supports the zoned density here.';
+          // Push and pull between tiers: which size of building this lot actually wants (sim/densityDemand.ts).
+          const allowedTier = highestSupportedTier(state, state.getCiv(tile.ownerCivId) ?? state.getChosenCiv(), tile.x, tile.y, tile.zoneDensity);
+          const allowed = (des.tier < allowedTier ? des.tier : allowedTier) as 1 | 2 | 3;
+          const tiers = explainTierDemand(state, tile, des, allowed, getCivTierMix(state, tile.ownerCivId));
+          const tierName = (n: number): string => (n === 3 ? 'High-rise' : n === 2 ? 'Mid-rise' : 'Low-rise');
+          const tierRows = tiers
+            .filter((td) => td.tier <= allowed)
+            .map((td) => {
+              const topPulls = td.pulls.slice(0, 2).map((p) => `<span class="insp-pos">+${Math.round(p.points)} ${esc(p.label)}</span>`);
+              const topPushes = td.pushes.slice(0, 2).map((p) => `<span class="insp-neg">${Math.round(p.points)} ${esc(p.label)}</span>`);
+              return `<div class="insp-tier-row"><strong>${tierName(td.tier)}</strong> <span class="insp-k">net ${td.net >= 0 ? '+' : ''}${Math.round(td.net)}</span>
+              <div class="insp-upgrade-flags">${[...topPulls, ...topPushes].join('')}</div></div>`;
+            })
+            .join('');
+          const tierHtml =
+            allowed >= 2
+              ? `<div class="insp-k insp-tier-head">${esc(densityHeadline(tiers, allowed, tile.zoneDensity))}</div>${tierRows}`
+              : '';
           return `<div class="insp-upgrade insp-market">
           <div class="insp-k">🏙️ Market demand for this lot: <strong>${des.score}</strong>/100</div>
           ${pulls.length ? `<div class="insp-upgrade-flags">${pulls.map(fmtFactor).join('')}</div>` : ''}
           ${drags.length ? `<div class="insp-upgrade-flags">${drags.map(fmtFactor).join('')}</div>` : ''}
           <div class="insp-k">${esc(note)}</div>
+          ${tierHtml}
         </div>`;
         })()
       : '';
@@ -2150,7 +2206,7 @@ export class HudView {
           : `<div class="insp-upgrade"><div class="insp-k"><strong>🏺 Curation (0/3)</strong> — Complete construction to exhibit uncovered artifacts in City Hall.</div></div>`
         : '';
     const surgeVenue =
-      (tile.structure === 'stadium' || tile.structure === 'opera_house') && ownerCiv?.tourism?.activeEventSurges
+      isEventVenue(tile.structure) && ownerCiv?.tourism?.activeEventSurges
         ? ownerCiv.tourism.activeEventSurges.find((v) => v.x === anchorX && v.y === anchorY)
         : undefined;
     const surgeCardHtml = surgeVenue
@@ -2163,6 +2219,7 @@ export class HudView {
                 : '⏸️ Venue Idle'
           }</strong> (${surgeVenue.ticksRemaining}t left)</div>
           <div class="insp-k">Road Surge Load: +${surgeVenue.roadSurgeLoad}% · Transit Ridership Boost: +${surgeVenue.transitRidershipBoost} riders</div>
+          ${venueEventDetailHtml(eventAtTile(state, anchorX, anchorY), surgeVenue)}
         </div>`
       : '';
     const serviceBadges: string[] = [];
@@ -2188,6 +2245,20 @@ export class HudView {
         if (getServiceReach(state, kind, tile.x, tile.y) !== 'far') continue;
         serviceBadges.push(`${farIcon[kind]}Far ${getServiceStrength(state, kind, tile.x, tile.y)}%`);
       }
+    }
+    // Shops and factories that no station protects can burn or be robbed (sim/incidents.ts).
+    const protection = tile.ownerCivId === state.chosenCivId && tile.buildProgress >= 100 ? protectionStatus(tile) : null;
+    if (protection && !protection.fireOk) serviceBadges.push('⚠️No fire cover');
+    if (protection && protection.needsPolice && !protection.policeOk) serviceBadges.push('⚠️No police');
+    const liveIncident = (state.incidents ?? []).find(
+      (i) => i.phase !== 'resolved' && tile.x >= i.x && tile.x < i.x + i.w && tile.y >= i.y && tile.y < i.y + i.h
+    );
+    if (liveIncident) {
+      serviceBadges.push(
+        liveIncident.kind === 'fire'
+          ? `🔥Fire${liveIncident.phase === 'on_scene' ? ' (being fought)' : ' - no engine yet'}`
+          : `🚨Crime${liveIncident.phase === 'on_scene' ? ' (police on scene)' : ''}`
+      );
     }
     if (tile.sanitationCoverage) serviceBadges.push('♻️Clean');
     if ((tile.transitCoverage ?? 0) >= 20) serviceBadges.push(`🚌${tile.transitCoverage}%`);

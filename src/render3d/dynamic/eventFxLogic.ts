@@ -1,0 +1,697 @@
+/**
+ * Pure logic for the city event visuals (football, soccer, concerts, parades, exhibitions; see `eventFx.ts`): how
+ * strongly a venue glows in each phase, how many people stream to or from it and along which roads, where the parade
+ * train is, when and where fireworks go off, and how the searchlights sweep. No three.js import: everything here is
+ * plain numbers so it is unit-testable.
+ *
+ * Event contract (types.ts `CityEvent`): `phase` goes announced -> arriving -> live -> egress -> done. The sim only
+ * advances `phaseProgress` once per world tick, so `advanceProgress` smooths it for the renderer. Everything is
+ * deterministic from the event id, so a reload shows the same crowd and the same fireworks.
+ */
+import type { CityEvent, CityEventKind, Coord } from '../../types.ts';
+import { fxHash } from './incidentFxLogic.ts';
+
+export { fxHash };
+
+export type FxEvent = Pick<CityEvent, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' | 'phase' | 'phaseProgress' | 'fill' | 'attendance'> & {
+  doneSec?: number;
+  phaseTicksTotal?: number;
+  route?: ReadonlyArray<Coord>;
+};
+
+/** Events drawn at once (nearest first). */
+export const MAX_EVENT_FX = 3;
+/** Walkers per venue and across all venues (the shared people pool holds 512). */
+export const MAX_CROWD_PER_EVENT = 90;
+export const MAX_CROWD_TOTAL = 150;
+/** Parade train: walkers and floats per parade. */
+export const PARADE_ITEMS = 14;
+export const PARADE_SPACING = 0.46;
+/** Real seconds a finished event's lights and crowds take to fade (matches `EVENT_DONE_LINGER_SEC` in sim/events.ts). */
+export const DONE_FADE_SEC = 4;
+/** Walking speed of the crowd in tiles per second. */
+export const CROWD_SPEED = 0.95;
+export const FIREWORK_PERIOD = 2.5;
+export const FIREWORK_SLOTS = 3;
+export const FIREWORK_SPARKS = 14;
+export const FIREWORK_RISE_SEC = 0.5;
+export const FIREWORK_SPARK_LIFE = 1.5;
+/** Pennants per bunting string side (one every `BUNTING_SPACING` tiles) and the cap per parade. */
+export const BUNTING_SPACING = 0.5;
+export const MAX_BUNTING = 140;
+export const CONFETTI_PER_FLOAT = 9;
+
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smooth = (a: number, b: number, x: number): number => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
+export interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface EventStyle {
+  /** Glow colour (HDR for additive blending). */
+  glow: Rgb;
+  /** Crowd size factor (0 = no walkers to a venue). */
+  crowd: number;
+  /** Searchlight beams while it is on. */
+  beams: number;
+  /** Fireworks on the kind's own cue (concert all night, sports at kickoff and the finish, parade at the end). */
+  fireworks: boolean;
+}
+
+export const EVENT_STYLE: Readonly<Record<CityEventKind, EventStyle>> = {
+  football_game: { glow: { r: 1.5, g: 1.0, b: 0.4 }, crowd: 1, beams: 4, fireworks: true },
+  soccer_match: { glow: { r: 0.55, g: 1.4, b: 0.7 }, crowd: 0.9, beams: 4, fireworks: true },
+  concert: { glow: { r: 1.5, g: 0.45, b: 1.55 }, crowd: 0.8, beams: 6, fireworks: true },
+  parade: { glow: { r: 1.6, g: 0.75, b: 0.35 }, crowd: 0, beams: 0, fireworks: true },
+  exhibition: { glow: { r: 0.6, g: 1.2, b: 1.5 }, crowd: 0.3, beams: 2, fireworks: false },
+};
+
+/** Festive colours (HDR) for fireworks, confetti and bunting. */
+export const FESTIVE: ReadonlyArray<Rgb> = [
+  { r: 1.9, g: 0.35, b: 0.3 },
+  { r: 1.9, g: 1.5, b: 0.3 },
+  { r: 0.4, g: 1.3, b: 1.9 },
+  { r: 0.5, g: 1.9, b: 0.6 },
+  { r: 1.8, g: 0.55, b: 1.6 },
+  { r: 1.9, g: 1.0, b: 0.3 },
+];
+
+/** Coats for the crowd (hex) and which person looks to hand out (no umbrella, no seated). */
+export const CROWD_COATS: ReadonlyArray<number> = [
+  0xd9534f, 0xf0ad4e, 0x3b82c4, 0x4ea36b, 0xf4f1ea, 0x7a5aa6, 0x1f2933, 0xe8c547, 0xc2476a, 0x2f6f73,
+];
+export const CROWD_LOOKS: ReadonlyArray<number> = [0, 1, 2, 4, 5, 6];
+
+// ---- phases -----------------------------------------------------------------------------------------------------
+
+/** 0..1 fade for a finished event (1 while it is still running). */
+export function eventFade(ev: Pick<FxEvent, 'phase' | 'doneSec'>): number {
+  if (ev.phase !== 'done') return 1;
+  return clamp01(1 - (ev.doneSec ?? 0) / DONE_FADE_SEC);
+}
+
+export function isParade(ev: Pick<FxEvent, 'kind'>): boolean {
+  return ev.kind === 'parade';
+}
+
+/** How strongly a venue is lit for the event (0..1): warms up when announced, full while live, eases off at egress. */
+export function venueGlow(ev: FxEvent): number {
+  if (isParade(ev)) return 0;
+  const p = clamp01(ev.phaseProgress);
+  switch (ev.phase) {
+    case 'announced':
+      return 0.12 + 0.2 * p;
+    case 'arriving':
+      return 0.34 + 0.4 * p;
+    case 'live':
+      return 1;
+    case 'egress':
+      return 1 - 0.45 * p;
+    default:
+      return 0.55 * eventFade(ev);
+  }
+}
+
+/** Pulse of the rooftop ring that marks an announced event (it fades out while the crowd arrives). */
+export function announceRing(ev: FxEvent, timeSec: number): number {
+  if (ev.phase === 'announced') return 0.6 + 0.4 * Math.sin(timeSec * 2.6 + ev.id);
+  if (ev.phase === 'arriving') return 0.5 * (1 - clamp01(ev.phaseProgress));
+  return 0;
+}
+
+/** Event phases that draw a crowd at all. */
+export function crowdPhase(ev: Pick<FxEvent, 'phase'>): boolean {
+  return ev.phase === 'arriving' || ev.phase === 'live' || ev.phase === 'egress';
+}
+
+export interface CrowdProfile {
+  /** Walkers to draw (fractional: the last one fades in or out). */
+  count: number;
+  /** +1 toward the venue, -1 away from it. */
+  dir: 1 | -1;
+}
+
+/** How many people stream in or out, and which way. Follows attendance, fill and the phase. */
+export function crowdProfile(ev: FxEvent): CrowdProfile {
+  const style = EVENT_STYLE[ev.kind];
+  if (style.crowd <= 0 || !crowdPhase(ev)) return { count: 0, dir: 1 };
+  const size = Math.min(1, Math.sqrt(Math.max(0, ev.attendance) / 24000) * 0.8 + 0.2 * clamp01(ev.fill));
+  const full = Math.min(MAX_CROWD_PER_EVENT, (14 + 78 * size) * style.crowd);
+  const p = clamp01(ev.phaseProgress);
+  if (ev.phase === 'arriving') return { count: full * (0.45 + 0.55 * smooth(0, 0.35, p)), dir: 1 };
+  if (ev.phase === 'egress') return { count: full * (1 - 0.7 * smooth(0.2, 1, p)), dir: -1 };
+  // live: a few latecomers still hurrying in
+  return { count: full * 0.12 * (1 - p), dir: 1 };
+}
+
+/** Weight of walker `i` when `count` are wanted (the last one fades in or out instead of popping). */
+export function slotWeight(count: number, i: number): number {
+  return clamp01(count - i);
+}
+
+// ---- smoothing the per-tick progress -------------------------------------------------------------------------------
+
+export interface ProgressTrack {
+  phase: string;
+  /** Progress reported by the sim at the last change and the real time it changed. */
+  p: number;
+  at: number;
+  /** Estimated real seconds per world tick (smoothed from what we have seen). */
+  tickSec: number;
+  /** Progress at the moment of the last change before this one (so the display never jumps back). */
+  from: number;
+  shown: number;
+}
+
+export function newProgressTrack(ev: Pick<FxEvent, 'phase' | 'phaseProgress'>, now: number): ProgressTrack {
+  return { phase: ev.phase, p: ev.phaseProgress, at: now, tickSec: 1.35, from: ev.phaseProgress, shown: ev.phaseProgress };
+}
+
+/**
+ * The sim moves `phaseProgress` once per world tick. This eases the value in between: from the last reported step it
+ * glides toward the next expected one over one tick, and never goes backwards.
+ */
+export function advanceProgress(tr: ProgressTrack, ev: Pick<FxEvent, 'phase' | 'phaseProgress' | 'phaseTicksTotal'>, now: number): number {
+  if (ev.phase !== tr.phase) {
+    tr.phase = ev.phase;
+    tr.p = ev.phaseProgress;
+    tr.from = ev.phaseProgress;
+    tr.at = now;
+    tr.shown = ev.phase === 'done' ? 1 : ev.phaseProgress;
+    return tr.shown;
+  }
+  if (ev.phaseProgress !== tr.p) {
+    const dt = now - tr.at;
+    if (dt > 0.2 && dt < 20) tr.tickSec = tr.tickSec * 0.6 + dt * 0.4;
+    tr.from = Math.max(tr.shown, tr.p);
+    tr.p = ev.phaseProgress;
+    tr.at = now;
+  }
+  const step = 1 / Math.max(1, ev.phaseTicksTotal ?? 3);
+  const k = clamp01((now - tr.at) / Math.max(0.2, tr.tickSec));
+  const target = Math.min(1, tr.p + step * k);
+  const v = Math.max(tr.shown, Math.min(target, 1));
+  tr.shown = ev.phase === 'done' ? 1 : v;
+  return tr.shown;
+}
+
+// ---- polylines and crowd paths -------------------------------------------------------------------------------------
+
+export interface Pt {
+  x: number;
+  z: number;
+}
+
+export interface Polyline {
+  x: Float32Array;
+  z: Float32Array;
+  cum: Float32Array;
+  n: number;
+  length: number;
+}
+
+export function makePolyline(pts: ReadonlyArray<Pt>): Polyline {
+  const n = pts.length;
+  const x = new Float32Array(n);
+  const z = new Float32Array(n);
+  const cum = new Float32Array(n);
+  let len = 0;
+  for (let i = 0; i < n; i++) {
+    x[i] = pts[i].x;
+    z[i] = pts[i].z;
+    if (i > 0) len += Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]);
+    cum[i] = len;
+  }
+  return { x, z, cum, n, length: len };
+}
+
+export interface PolyPose {
+  x: number;
+  z: number;
+  /** Unit heading along the polyline (direction of increasing distance). */
+  hx: number;
+  hz: number;
+}
+
+/** Point and heading at `dist` tiles from the start of the polyline (clamped to its ends). */
+export function polylineAt(poly: Polyline, dist: number, out: PolyPose): PolyPose {
+  if (poly.n === 0) {
+    out.x = out.z = 0;
+    out.hx = 0;
+    out.hz = 1;
+    return out;
+  }
+  if (poly.n === 1) {
+    out.x = poly.x[0];
+    out.z = poly.z[0];
+    out.hx = 0;
+    out.hz = 1;
+    return out;
+  }
+  const d = dist < 0 ? 0 : dist > poly.length ? poly.length : dist;
+  let i = 1;
+  while (i < poly.n - 1 && poly.cum[i] < d) i++;
+  const d0 = poly.cum[i - 1];
+  const seg = Math.max(1e-6, poly.cum[i] - d0);
+  const u = clamp01((d - d0) / seg);
+  out.x = poly.x[i - 1] + (poly.x[i] - poly.x[i - 1]) * u;
+  out.z = poly.z[i - 1] + (poly.z[i] - poly.z[i - 1]) * u;
+  out.hx = (poly.x[i] - poly.x[i - 1]) / seg;
+  out.hz = (poly.z[i] - poly.z[i - 1]) / seg;
+  return out;
+}
+
+/** The venue's edge point nearest to a tile (inset so people stop at the doors instead of inside the walls). */
+export function entrancePoint(ox: number, oy: number, w: number, h: number, tx: number, ty: number): Pt {
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  const inset = 0.15;
+  return {
+    x: Math.max(ox + inset, Math.min(ox + w - inset, cx)),
+    z: Math.max(oy + inset, Math.min(oy + h - inset, cz)),
+  };
+}
+
+/**
+ * Roads leading to a venue, far end first. Breadth-first search from the road tiles next to the footprint, then the
+ * far reaches in different compass directions are picked (so a crowd comes from several sides, not one lane).
+ * `isRoad(x, y)` is a callback so this stays testable without a world. Each path is a list of tile coordinates ending
+ * at the road tile that touches the venue.
+ */
+export function findApproachPaths(
+  isRoad: (x: number, y: number) => boolean,
+  ox: number,
+  oy: number,
+  w: number,
+  h: number,
+  maxPaths = 5,
+  maxDepth = 14
+): Coord[][] {
+  const R = maxDepth + 1;
+  const gx0 = ox - R;
+  const gy0 = oy - R;
+  const gw = w + 2 * R;
+  const gh = h + 2 * R;
+  const size = gw * gh;
+  const dist = new Int16Array(size).fill(-1);
+  const parent = new Int32Array(size).fill(-1);
+  const queue = new Int32Array(size);
+  let qh = 0;
+  let qt = 0;
+  const idx = (x: number, y: number): number => (y - gy0) * gw + (x - gx0);
+  const inGrid = (x: number, y: number): boolean => x >= gx0 && y >= gy0 && x < gx0 + gw && y < gy0 + gh;
+
+  // Sources: road tiles on the ring just outside the footprint (corners excluded: a lot is entered from a side)
+  for (let x = ox; x < ox + w; x++) {
+    for (const y of [oy - 1, oy + h]) {
+      if (inGrid(x, y) && isRoad(x, y) && dist[idx(x, y)] < 0) {
+        dist[idx(x, y)] = 0;
+        queue[qt++] = idx(x, y);
+      }
+    }
+  }
+  for (let y = oy; y < oy + h; y++) {
+    for (const x of [ox - 1, ox + w]) {
+      if (inGrid(x, y) && isRoad(x, y) && dist[idx(x, y)] < 0) {
+        dist[idx(x, y)] = 0;
+        queue[qt++] = idx(x, y);
+      }
+    }
+  }
+  if (qt === 0) return [];
+  let maxFound = 0;
+  const DX = [1, -1, 0, 0];
+  const DY = [0, 0, 1, -1];
+  while (qh < qt) {
+    const cur = queue[qh++];
+    const d = dist[cur];
+    if (d > maxFound) maxFound = d;
+    if (d >= maxDepth) continue;
+    const cx = (cur % gw) + gx0;
+    const cy = Math.floor(cur / gw) + gy0;
+    for (let k = 0; k < 4; k++) {
+      const nx = cx + DX[k];
+      const ny = cy + DY[k];
+      if (!inGrid(nx, ny) || !isRoad(nx, ny)) continue;
+      const ni = idx(nx, ny);
+      if (dist[ni] >= 0) continue;
+      dist[ni] = d + 1;
+      parent[ni] = cur;
+      queue[qt++] = ni;
+    }
+  }
+
+  // Candidate far tiles, picked so their bearings around the venue differ
+  const thr = Math.max(1, Math.floor(maxFound * 0.7));
+  const vcx = ox + w / 2;
+  const vcy = oy + h / 2;
+  const cands: number[] = [];
+  for (let i = 0; i < qt; i++) if (dist[queue[i]] >= thr) cands.push(queue[i]);
+  const picked: number[] = [];
+  const angles: number[] = [];
+  const angOf = (i: number): number => Math.atan2((Math.floor(i / gw) + gy0 + 0.5) - vcy, ((i % gw) + gx0 + 0.5) - vcx);
+  while (picked.length < maxPaths && cands.length > 0) {
+    let best = -1;
+    let bestScore = -Infinity;
+    for (let c = 0; c < cands.length; c++) {
+      const i = cands[c];
+      const a = angOf(i);
+      let sep = Math.PI;
+      for (const pa of angles) {
+        let da = Math.abs(a - pa);
+        if (da > Math.PI) da = 2 * Math.PI - da;
+        if (da < sep) sep = da;
+      }
+      if (picked.length > 0 && sep < 0.55) continue;
+      const score = (picked.length === 0 ? 0 : sep) + 0.06 * dist[i];
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    if (best < 0) break;
+    picked.push(cands[best]);
+    angles.push(angOf(cands[best]));
+    cands.splice(best, 1);
+  }
+
+  const paths: Coord[][] = [];
+  for (const leaf of picked) {
+    const path: Coord[] = [];
+    let cur = leaf;
+    let guard = 0;
+    while (cur >= 0 && guard++ < 200) {
+      path.push({ x: (cur % gw) + gx0, y: Math.floor(cur / gw) + gy0 });
+      cur = parent[cur];
+    }
+    if (path.length >= 1) paths.push(path);
+  }
+  return paths;
+}
+
+/** A crowd path as a polyline: the road tile centres, then the doors of the venue. */
+export function approachPolyline(path: ReadonlyArray<Coord>, ox: number, oy: number, w: number, h: number): Polyline {
+  const pts: Pt[] = path.map((c) => ({ x: c.x + 0.5, z: c.y + 0.5 }));
+  const last = path[path.length - 1];
+  if (last) pts.push(entrancePoint(ox, oy, w, h, last.x, last.y));
+  return makePolyline(pts);
+}
+
+/** Spokes over open ground for a venue with no road next to it (so the crowd still comes from somewhere). */
+export function fallbackPolylines(ox: number, oy: number, w: number, h: number, reach = 4): Polyline[] {
+  const cx = ox + w / 2;
+  const cz = oy + h / 2;
+  const r = Math.max(w, h) / 2;
+  const dirs: Array<[number, number]> = [
+    [0, 1],
+    [1, 0],
+    [0, -1],
+    [-1, 0],
+  ];
+  return dirs.map(([dx, dz]) =>
+    makePolyline([
+      { x: cx + dx * (r + reach), z: cz + dz * (r + reach) },
+      { x: cx + dx * (r * 0.9), z: cz + dz * (r * 0.9) },
+    ])
+  );
+}
+
+export interface Walker {
+  x: number;
+  z: number;
+  hx: number;
+  hz: number;
+  swing: number;
+  scale: number;
+}
+
+/**
+ * One crowd member `slot` on `poly` at time `t`. Walkers cycle along their path (far end -> doors when `dir` is +1,
+ * doors -> far end when -1), shrinking in and out at the ends so nobody pops. They keep to alternating sides of the road.
+ */
+export function crowdWalker(id: number, slot: number, pathCount: number, t: number, dir: 1 | -1, poly: Polyline, out: Walker): Walker {
+  const len = Math.max(1.5, poly.length);
+  const k = Math.floor(slot / Math.max(1, pathCount));
+  const phase0 = (k * 0.618 + fxHash(id, slot, 5) * 0.35) % 1;
+  const speed = CROWD_SPEED * (0.85 + 0.3 * fxHash(id, slot, 6));
+  const ph = (((phase0 + (t * speed) / len) % 1) + 1) % 1;
+  const s = dir > 0 ? ph : 1 - ph;
+  const pose = _pose;
+  polylineAt(poly, s * poly.length, pose);
+  const side = fxHash(id, slot, 7) < 0.5 ? -1 : 1;
+  const lateral = side * (0.2 + 0.12 * fxHash(id, slot, 8));
+  out.x = pose.x - pose.hz * lateral;
+  out.z = pose.z + pose.hx * lateral;
+  out.hx = pose.hx * dir;
+  out.hz = pose.hz * dir;
+  out.swing = Math.sin(t * 8.5 + slot * 1.7);
+  const edge = Math.min(smooth(0, 0.06, ph), 1 - smooth(0.9, 1, ph));
+  out.scale = 0.92 + 0.16 * fxHash(id, slot, 9);
+  out.scale *= edge;
+  return out;
+}
+const _pose: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
+
+// ---- parade ---------------------------------------------------------------------------------------------------------
+
+export function routePolyline(route: ReadonlyArray<Coord>): Polyline {
+  return makePolyline(route.map((c) => ({ x: c.x + 0.5, z: c.y + 0.5 })));
+}
+
+export type ParadeKind = 'float' | 'walker';
+
+/** What marches at position `k` in the train: every fifth one is a float, the rest are marchers (a band). */
+export function paradeKind(k: number): ParadeKind {
+  return k % 5 === 2 ? 'float' : 'walker';
+}
+
+export function paradeTrainLength(): number {
+  return PARADE_ITEMS * PARADE_SPACING;
+}
+
+/** Distance the head of the parade has travelled along the route (0 before it starts, route + train when it is gone). */
+export function paradeHead(routeLen: number, progress: number): number {
+  return clamp01(progress) * (routeLen + paradeTrainLength());
+}
+
+export interface ParadeItem {
+  kind: ParadeKind;
+  /** Tiles along the route. */
+  dist: number;
+  /** 0..1 visibility (fades at both ends of the route). */
+  weight: number;
+}
+
+/** Position of item `k` of the train, or null while it is not on the route. */
+export function paradeItem(routeLen: number, progress: number, k: number, out: ParadeItem): ParadeItem | null {
+  const d = paradeHead(routeLen, progress) - k * PARADE_SPACING;
+  if (d < -0.0001 || d > routeLen + 0.0001) return null;
+  out.kind = paradeKind(k);
+  out.dist = d;
+  out.weight = Math.min(smooth(0, 0.5, d), 1 - smooth(routeLen - 0.5, routeLen, d));
+  return out;
+}
+
+/** Progress the parade train is shown at: it marches during `live`, waits at the start before and is gone after. */
+export function paradeProgress(ev: Pick<FxEvent, 'phase'>, shown: number): number {
+  if (ev.phase === 'live') return clamp01(shown);
+  if (ev.phase === 'egress' || ev.phase === 'done') return 1;
+  return 0;
+}
+
+export interface ConfettiPiece {
+  dx: number;
+  dy: number;
+  dz: number;
+  alpha: number;
+  colour: number;
+  size: number;
+}
+
+/** Confetti thrown from a float: bursts up, then flutters down, looping every second or so. */
+export function confettiPiece(id: number, floatIdx: number, k: number, t: number, out: ConfettiPiece): ConfettiPiece {
+  const h1 = fxHash(id, floatIdx * 31 + k, 61);
+  const h2 = fxHash(id, floatIdx * 31 + k, 62);
+  const h3 = fxHash(id, floatIdx * 31 + k, 63);
+  const period = 1.1 + 0.6 * h3;
+  const ph = (t / period + h1) % 1;
+  const up = Math.sin(Math.min(1, ph * 1.6) * Math.PI * 0.5);
+  out.dx = (h1 - 0.5) * 0.3 * (0.4 + ph) + Math.sin(t * 3 + h2 * 6) * 0.015;
+  out.dz = (h2 - 0.5) * 0.3 * (0.4 + ph) + Math.cos(t * 2.4 + h1 * 6) * 0.015;
+  out.dy = 0.14 + 0.2 * up - 0.16 * ph * ph;
+  out.alpha = smooth(0, 0.08, ph) * (1 - smooth(0.7, 1, ph));
+  out.colour = Math.floor(h3 * FESTIVE.length) % FESTIVE.length;
+  out.size = 0.012 + 0.008 * h2;
+  return out;
+}
+
+export interface BuntingPennant {
+  x: number;
+  z: number;
+  /** Height above the road. */
+  y: number;
+  colour: number;
+}
+
+/**
+ * Pennants on strings along both sides of the parade route: one every `BUNTING_SPACING` tiles, hung from poles every
+ * few pennants so the string sags between them. Returns `[x, z, y, colour]` quadruples (a flat array, built once).
+ */
+export function buntingLayout(poly: Polyline): Float32Array {
+  const lateral = 0.42;
+  const count = Math.min(MAX_BUNTING, Math.floor(poly.length / BUNTING_SPACING) * 2);
+  const out = new Float32Array(Math.max(0, count) * 4);
+  const pose: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
+  let n = 0;
+  for (let i = 0; n < count; i++) {
+    const d = (i + 0.5) * BUNTING_SPACING;
+    if (d > poly.length) break;
+    polylineAt(poly, d, pose);
+    const seg = i % 6; // a pole every 6 pennants
+    const sag = Math.sin(((seg + 0.5) / 6) * Math.PI);
+    for (const side of [-1, 1]) {
+      if (n >= count) break;
+      out[n * 4] = pose.x - pose.hz * lateral * side;
+      out[n * 4 + 1] = pose.z + pose.hx * lateral * side;
+      out[n * 4 + 2] = 0.2 - 0.055 * sag;
+      out[n * 4 + 3] = (i + (side > 0 ? 3 : 0)) % FESTIVE.length;
+      n++;
+    }
+  }
+  return n === count ? out : out.subarray(0, n * 4);
+}
+
+// ---- fireworks --------------------------------------------------------------------------------------------------------
+
+/**
+ * 0..1 how many fireworks are going off. A concert fires them all the way through; sports at kickoff and again for the
+ * last quarter of the game; a parade for its finale. Parades and venues show them even by day, only fainter.
+ */
+export function fireworkLevel(ev: FxEvent, shown: number): number {
+  if (!EVENT_STYLE[ev.kind].fireworks) return 0;
+  const p = clamp01(shown);
+  if (ev.kind === 'concert') {
+    if (ev.phase === 'live') return 0.55 + 0.45 * smooth(0.3, 0.9, p);
+    return 0;
+  }
+  if (ev.kind === 'parade') return ev.phase === 'live' && p > 0.85 ? 1 : ev.phase === 'egress' && p < 0.4 ? 0.7 : 0;
+  if (ev.phase === 'live') {
+    if (p < 0.06) return 0.7;
+    if (p > 0.78) return 1;
+    return 0;
+  }
+  if (ev.phase === 'egress' && p < 0.18) return 0.6;
+  return 0;
+}
+
+export interface Burst {
+  /** Offset from the anchor in tiles, and the world height of the burst above the anchor ground. */
+  dx: number;
+  dz: number;
+  top: number;
+  /** Seconds since this rocket launched. */
+  age: number;
+  colour: number;
+  seed: number;
+}
+
+/** The firework in `slot`, at `t`. Slots are staggered through the period so there is always something in the air. */
+export function burstFor(id: number, slot: number, t: number, out: Burst): Burst {
+  const shift = (slot * FIREWORK_PERIOD) / FIREWORK_SLOTS;
+  const u = (t + shift) / FIREWORK_PERIOD;
+  const cycle = Math.floor(u);
+  const n = cycle * FIREWORK_SLOTS + slot;
+  out.age = (u - cycle) * FIREWORK_PERIOD;
+  const a = fxHash(id, n, 71) * Math.PI * 2;
+  const r = 0.7 + 1.5 * fxHash(id, n, 72);
+  out.dx = Math.cos(a) * r;
+  out.dz = Math.sin(a) * r;
+  out.top = 1.15 + 0.6 * fxHash(id, n, 73);
+  out.colour = Math.floor(fxHash(id, n, 74) * FESTIVE.length) % FESTIVE.length;
+  out.seed = fxHash(id, n, 75);
+  return out;
+}
+
+export interface Spark {
+  dx: number;
+  dy: number;
+  dz: number;
+  alpha: number;
+}
+
+/** Spark `k` of `FIREWORK_SPARKS`, `age` seconds after the burst: flies out on a sphere, slows, then drops. */
+export function sparkAt(b: Pick<Burst, 'seed'>, k: number, age: number, out: Spark): Spark {
+  const yy = 1 - (2 * (k + 0.5)) / FIREWORK_SPARKS;
+  const rr = Math.sqrt(Math.max(0, 1 - yy * yy));
+  const th = k * 2.39996 + b.seed * 6.28;
+  const speed = 0.5 * (0.78 + 0.22 * (((k * 7919) % 13) / 13));
+  const reach = (1 - Math.exp(-age * 2.4)) / 2.4;
+  out.dx = Math.cos(th) * rr * speed * reach * 2;
+  out.dz = Math.sin(th) * rr * speed * reach * 2;
+  out.dy = yy * speed * reach * 2 - 0.16 * age * age;
+  const life = clamp01(1 - age / FIREWORK_SPARK_LIFE);
+  out.alpha = life * life * (0.75 + 0.25 * Math.sin(age * 40 + k * 3));
+  return out;
+}
+
+// ---- searchlights -------------------------------------------------------------------------------------------------------
+
+/** Beams on while the crowd is there. */
+export function searchlightCount(ev: FxEvent): number {
+  if (!crowdPhase(ev) && !(ev.phase === 'done' && eventFade(ev) > 0)) return 0;
+  return EVENT_STYLE[ev.kind].beams;
+}
+
+export interface Beam {
+  /** Base offset from the venue centre. */
+  dx: number;
+  dz: number;
+  /** Screen-space sway of the tip per unit of height. */
+  sway: number;
+}
+
+export function searchlightBeam(ev: Pick<FxEvent, 'id' | 'w' | 'h'>, i: number, n: number, t: number, out: Beam): Beam {
+  const a = (i / Math.max(1, n)) * Math.PI * 2 + 0.6;
+  const r = Math.max(ev.w, ev.h) / 2 + 0.25;
+  out.dx = Math.cos(a) * r;
+  out.dz = Math.sin(a) * r;
+  out.sway = Math.sin(t * (0.55 + 0.12 * (i % 3)) + i * 1.9 + ev.id) * 0.55;
+  return out;
+}
+
+// ---- picking -----------------------------------------------------------------------------------------------------------------
+
+/** Squared distance from a point to the event (a venue's centre; a parade's nearest route tile). */
+export function eventDistance2(ev: Pick<FxEvent, 'x' | 'y' | 'w' | 'h' | 'kind' | 'route'>, tx: number, tz: number): number {
+  if (ev.kind === 'parade' && ev.route && ev.route.length > 0) {
+    let best = Infinity;
+    for (let i = 0; i < ev.route.length; i += 3) {
+      const d = (ev.route[i].x + 0.5 - tx) ** 2 + (ev.route[i].y + 0.5 - tz) ** 2;
+      if (d < best) best = d;
+    }
+    const e = ev.route[ev.route.length - 1];
+    return Math.min(best, (e.x + 0.5 - tx) ** 2 + (e.y + 0.5 - tz) ** 2);
+  }
+  return (ev.x + ev.w / 2 - tx) ** 2 + (ev.y + ev.h / 2 - tz) ** 2;
+}
+
+/** Events worth drawing: running or just finished, near the camera target, nearest first, at most `MAX_EVENT_FX`. */
+export function pickVisibleEvents<T extends FxEvent>(events: ReadonlyArray<T>, tx: number, tz: number, cullR: number, out: T[]): T[] {
+  out.length = 0;
+  const lim = (cullR + 6) * (cullR + 6);
+  for (const ev of events) {
+    if (ev.phase === 'done' && eventFade(ev) <= 0) continue;
+    if (eventDistance2(ev, tx, tz) <= lim) out.push(ev);
+  }
+  if (out.length > MAX_EVENT_FX) {
+    out.sort((a, b) => eventDistance2(a, tx, tz) - eventDistance2(b, tx, tz));
+    out.length = MAX_EVENT_FX;
+  }
+  return out;
+}

@@ -1750,6 +1750,7 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'school',
   'university',
   'stadium',
+  'arena',
   'opera_house',
   'botanical_dome',
   'mayors_manor',
@@ -1761,6 +1762,8 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'courthouse',
   'post_office',
   'museum',
+  'art_museum',
+  'natural_history_museum',
   'cathedral',
   'observation_tower',
   'service_plaza',
@@ -1992,10 +1995,13 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'university':
       return 7 + level;
     case 'stadium':
+    case 'arena':
     case 'opera_house':
     case 'botanical_dome':
       return 8;
     case 'museum':
+    case 'art_museum':
+    case 'natural_history_museum':
     case 'observation_tower':
       return 6;
     case 'courthouse':
@@ -2099,6 +2105,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'office_tower':
       return 15 + level * 2;
     case 'stadium':
+    case 'arena':
     case 'cargo_seaport':
       return 18 + (st === 'cargo_seaport' ? level : 0);
     case 'opera_house':
@@ -2129,6 +2136,8 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'card_room':
     case 'botanical_dome':
     case 'museum':
+    case 'art_museum':
+    case 'natural_history_museum':
     case 'observation_tower':
     case 'service_plaza':
       return 13 + level;
@@ -2841,6 +2850,9 @@ function emitStructureStamps(
     case 'stadium':
       stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 18 * pMult);
       break;
+    case 'arena':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 22 * pMult);
+      break;
     case 'opera_house':
       stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 28 * pMult);
       break;
@@ -2864,6 +2876,14 @@ function emitStructureStamps(
     case 'museum':
       stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 26 * pMult);
       stampField(cx, cy, scaleStampRadius(8, rMult), eduGrid, 30 * pMult);
+      break;
+    case 'art_museum':
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 30 * pMult);
+      stampField(cx, cy, scaleStampRadius(8, rMult), eduGrid, 30 * pMult);
+      break;
+    case 'natural_history_museum':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 24 * pMult);
+      stampField(cx, cy, scaleStampRadius(10, rMult), eduGrid, 40 * pMult);
       break;
     case 'lighthouse':
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
@@ -2911,7 +2931,7 @@ function emitStructureStamps(
       stampField(cx, cy, 7, lvBonusGrid, 44);
       break;
     case 'hospital':
-      stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 14 * svcPeakMult);
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 18 * svcPeakMult);
       break;
     case 'aqueduct':
       stampField(x, y, 3, lvBonusGrid, 14);
