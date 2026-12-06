@@ -390,6 +390,8 @@ export class ModalsController {
     // The HUD's event banner (ui/eventsView.ts) lives outside every dialog: a click on it centres the map.
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('click', (e) => {
+        // The x button sits beside the jump button; the HUD handles it (hud.ts), so never also centre the camera.
+        if ((e.target as HTMLElement | null)?.closest?.('[data-event-dismiss]')) return;
         const jump = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('.event-banner-host [data-event-jump]');
         if (!jump?.dataset.eventJump) return;
         const [ex, ey] = jump.dataset.eventJump.split(',').map(Number);

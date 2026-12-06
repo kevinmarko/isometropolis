@@ -420,6 +420,13 @@ export type ToolId =
   | 'smooth_slope'
   | 'carve_river';
 
+/** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
+export interface IndustrialNeeds {
+  granaries: number;
+  warehouses: number;
+  goodsMakers: number;
+}
+
 export type UtilityShortage = 'none' | 'road' | 'water' | 'power' | 'job';
 
 export type RushHourPhase = 'morning_rush' | 'midday_freight' | 'evening_rush' | 'quiet_night';
@@ -650,6 +657,11 @@ export interface Tile {
   landfillFill?: number;
   /** Meltdown ruins primary tile: world tick the fallout ends (saved). See src/sim/utilities/power.ts. */
   falloutUntil?: number;
+  /**
+   * Closed-down building: the `ctx.totalTicks` stamp of the closure (saved). Undefined means occupied.
+   * Helpers live in src/sim/vacancy.ts.
+   */
+  vacantSince?: number;
   /** Water tile: raw-sewage contamination, 0-100 (saved). See src/sim/utilities/water.ts. */
   waterContam?: number;
   /** Derived each citySystems pass (not saved): this building's wastewater is treated. */
@@ -1048,6 +1060,16 @@ export interface DistrictNeighborhoodReport {
   affordabilityPct: number;
   tourismHeritageMult: number;
   laborStaffingMult: number;
+  /** Closed (vacant) shops, banks and offices among this district's finished buildings. Absent on old reports. */
+  closedShops?: number;
+  /** Closed workshops, forges and factories. Absent on old reports. */
+  closedFactories?: number;
+  /** Finished homes counted for the two averages below. */
+  homeCount?: number;
+  /** Average smog on the district's homes, 0-100. */
+  homeSmog?: number;
+  /** Share (0-100) of the district's homes with no police cover or a high crime risk. */
+  homeUnsafePct?: number;
 }
 
 export interface NeighborhoodCivReport {
@@ -1059,6 +1081,9 @@ export interface NeighborhoodCivReport {
   affordabilityPct: number;
   tourismHeritageMult: number;
   laborStaffingMult: number;
+  /** Civ-wide closed shops / factories (all districts and unassigned land). Absent on old reports. */
+  closedShops?: number;
+  closedFactories?: number;
   districtReports: DistrictNeighborhoodReport[];
 }
 

@@ -76,6 +76,7 @@ import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.ts';
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
+import { isVacant } from './vacancy.ts';
 import { evaluateHazardResilience } from './disasters.ts';
 import { NIGHTLIFE_VENUE_DEFS } from './nightlife.ts';
 import { computeSplitTaxGoldPerTick } from './macroFinance.ts';
@@ -103,6 +104,7 @@ import {
   MAP_SIZE,
   MigrationReport,
   NeighborContract,
+  RoadStyle,
   RushHourPhase,
   BridgeKind,
   Season,
@@ -1445,6 +1447,15 @@ function traceLPath(
 }
 
 /**
+ * Style for a road tile created by automatic linking. It follows a neighbouring street's look, but never copies a
+ * motorway style: a link road is an ordinary street, so a highway island must not spread highway tiles.
+ */
+function linkRoadStyle(source: RoadStyle | undefined): RoadStyle {
+  const style = source ?? 'cobble';
+  return style === 'highway' || style === 'highway_elevated' ? 'cobble' : style;
+}
+
+/**
  * Connects a new city plot cleanly to the nearest street/avenue/anchor of `civ`
  * using short L-shaped branches that avoid creating 2x2 paved road blobs.
  */
@@ -1532,7 +1543,7 @@ export function connectSiteToRoadNetwork(
     if (wouldCreateRoad2x2(ctx.tiles, p.x, p.y)) continue;
     t.ownerCivId = civ.id;
     t.structure = 'road';
-    t.roadStyle = anchor.structure === 'road' || anchor.structure === 'bridge' ? anchorStyle : 'cobble';
+    t.roadStyle = linkRoadStyle(anchor.structure === 'road' || anchor.structure === 'bridge' ? anchorStyle : undefined);
     t.structureEra = civ.era;
     t.level = 1;
     t.hp = STRUCTURE_DEFS.road.maxHp;
@@ -1882,7 +1893,7 @@ export function linkDisconnectedRoadIslands(
               }
               gt.ownerCivId = ownerId;
               gt.structure = st;
-              gt.roadStyle = t.roadStyle ?? anchor.roadStyle ?? 'cobble';
+              gt.roadStyle = linkRoadStyle(t.roadStyle ?? anchor.roadStyle);
               gt.structureEra = t.structureEra;
               gt.level = 1;
               gt.maxHp =
@@ -1927,6 +1938,61 @@ const NON_JOB_STRUCTS: ReadonlySet<StructureType> = new Set([
 ]);
 
 export { evaluateCampusSynergy } from './campusSynergy.ts';
+
+const LAND_VALUE_BUCKETS = 101;
+
+interface JobFlagQuota {
+  /** Share of this civ's unflagged homes to mark jobless (0 = none). */
+  share: number;
+  hist: Uint32Array | null;
+  total: number;
+  cutoff: number;
+  below: number;
+  atCutoff: number;
+}
+
+function landValueBucket(lv: number | undefined): number {
+  const v = Math.round(lv ?? 40);
+  return v < 0 ? 0 : v > 100 ? 100 : v;
+}
+
+/** Deterministic 0..1 value from a tile position (never draws from ctx.rng, so seeded runs are unaffected). */
+function positionHash01(x: number, y: number): number {
+  const h = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
+  return (h % 1000) / 1000;
+}
+
+/**
+ * The lowest bucket whose cumulative count reaches ceil(share * total): `below` homes sit under it and `atCutoff`
+ * sit in it. Bucket -1 means flag nothing.
+ */
+function cutoffFromHistogram(
+  hist: ArrayLike<number>,
+  total: number,
+  share: number
+): { cutoff: number; below: number; atCutoff: number } {
+  if (total <= 0 || !(share > 0)) return { cutoff: -1, below: 0, atCutoff: 0 };
+  const target = Math.min(total, Math.max(1, Math.ceil(share * total)));
+  let cum = 0;
+  for (let b = 0; b < hist.length; b++) {
+    const n = hist[b];
+    if (cum + n >= target) return { cutoff: b, below: cum, atCutoff: n };
+    cum += n;
+  }
+  return { cutoff: hist.length - 1, below: cum, atCutoff: 0 };
+}
+
+/**
+ * The land value at or below which a home is flagged jobless so that about `shareToFlag` (0..1) of `values` are
+ * flagged: the smallest value v with at least ceil(shareToFlag * n) homes at or below it (homes tied at v are all
+ * flagged). Returns -1 when nothing should be flagged. Values are bucketed to whole numbers 0..100 (a 101-bucket
+ * histogram, never a sort).
+ */
+export function worstOffLandValueCutoff(values: number[], shareToFlag: number): number {
+  const hist = new Uint32Array(LAND_VALUE_BUCKETS);
+  for (let i = 0; i < values.length; i++) hist[landValueBucket(values[i])]++;
+  return cutoffFromHistogram(hist, values.length, shareToFlag).cutoff;
+}
 
 export function jobsProvidedBy(st: StructureType, level: number): number {
   if (NON_JOB_STRUCTS.has(st)) return 0;
@@ -5413,7 +5479,8 @@ export function evaluateCitySystems(
           : areaCells * (areaCells >= 16 ? 1.25 : areaCells >= 9 ? 1.18 : 1.1);
 
       const baseJobs = Math.round(jobsProvidedBy(t.structure, t.level) * footprintMult);
-      const jobs = shortage === 'road' ? Math.max(1, Math.round(baseJobs * 0.5)) : baseJobs;
+      // A closed (vacant) shop, factory or office employs nobody, so jobs and wage tax follow.
+      const jobs = isVacant(t) ? 0 : shortage === 'road' ? Math.max(1, Math.round(baseJobs * 0.5)) : baseJobs;
       acc.jobsAvailable += jobs;
       const utilMult =
         shortage === 'road'
@@ -5428,8 +5495,11 @@ export function evaluateCitySystems(
       const zone = getStructureZoneCategory(t.structure);
       const nightIndMult =
         zone === 'industrial' || t.structure === 'titan_foundry' ? nightMods.industrialDayMult : 1.0;
-      acc.goodsProduced += goodsOutputOf(t.structure, t.level) * footprintMult * utilMult * nightIndMult;
-      acc.goodsDemanded += goodsDemandOf(t.structure, t.level) * footprintMult;
+      // A closed workshop or factory makes no goods and a closed shop asks for none.
+      if (!isVacant(t)) {
+        acc.goodsProduced += goodsOutputOf(t.structure, t.level) * footprintMult * utilMult * nightIndMult;
+        acc.goodsDemanded += goodsDemandOf(t.structure, t.level) * footprintMult;
+      }
 
       if (zone === 'residential') {
         acc.resCount++;
@@ -5501,6 +5571,38 @@ export function evaluateCitySystems(
   }
 
   // Post-Pass-4 `'job'` Shortage Pass (priority order: road > water > power > job)
+  // When a city has more workers than jobs only the worst-off homes (lowest land value) are marked jobless, a share
+  // equal to the unemployment shortfall. First sweep the job-check list into one 101-bucket land-value histogram per
+  // civ (no sort, no new map scan), then mark homes at or below that civ's cutoff.
+  const homeHist = new Map<number, JobFlagQuota>();
+  for (let i = 0; i < jobCheckTiles.length; i++) {
+    const t = jobCheckTiles[i];
+    if (t.missingUtility !== 'none' || getStructureZoneCategory(t.structure) !== 'residential') continue;
+    const acc = accumMap.get(t.ownerCivId!);
+    const owner = civById.get(t.ownerCivId!);
+    if (!acc || !owner) continue;
+    let quota = homeHist.get(owner.id);
+    if (quota === undefined) {
+      const labor = crossCivByCiv[owner.id];
+      const effectiveLocalWorkforce = Math.max(0, getCivActiveWorkforce(owner) - (labor?.residentsWorkingAbroad ?? 0));
+      const netUnemployed = Math.max(0, effectiveLocalWorkforce - acc.jobsAvailable);
+      const noJobs = acc.jobsAvailable <= 0;
+      const hot = noJobs || (effectiveLocalWorkforce > acc.jobsAvailable * 1.25 && netUnemployed >= 6);
+      const share = !hot ? 0 : noJobs || effectiveLocalWorkforce <= 0 ? 1 : Math.min(1, netUnemployed / effectiveLocalWorkforce);
+      quota = { share, hist: share > 0 ? new Uint32Array(LAND_VALUE_BUCKETS) : null, total: 0, cutoff: -1, below: 0, atCutoff: 0 };
+      homeHist.set(owner.id, quota);
+    }
+    if (quota.hist === null) continue;
+    quota.hist[landValueBucket(t.landValue)]++;
+    quota.total++;
+  }
+  for (const quota of homeHist.values()) {
+    if (quota.hist === null) continue;
+    const cut = cutoffFromHistogram(quota.hist, quota.total, quota.share);
+    quota.cutoff = cut.cutoff;
+    quota.below = cut.below;
+    quota.atCutoff = cut.atCutoff;
+  }
   for (let i = 0; i < jobCheckTiles.length; i++) {
     const t = jobCheckTiles[i];
     const x = t.x;
@@ -5510,19 +5612,21 @@ export function evaluateCitySystems(
     if (!acc || !owner) continue;
 
     if (t.missingUtility === 'none') {
-      const labor = crossCivByCiv[owner.id];
-      const workforce = getCivActiveWorkforce(owner);
-      const effectiveLocalWorkforce = Math.max(0, workforce - (labor?.residentsWorkingAbroad ?? 0));
-      const netUnemployed = Math.max(0, effectiveLocalWorkforce - acc.jobsAvailable);
       const zone = getStructureZoneCategory(t.structure);
       if (zone === 'residential') {
-        if (
-          acc.jobsAvailable <= 0 ||
-          (effectiveLocalWorkforce > acc.jobsAvailable * 1.25 && netUnemployed >= 6)
-        ) {
-          t.missingUtility = 'job';
+        const quota = homeHist.get(owner.id);
+        if (quota !== undefined && quota.hist !== null) {
+          const b = landValueBucket(t.landValue);
+          if (b < quota.cutoff) t.missingUtility = 'job';
+          else if (b === quota.cutoff) {
+            // The boundary bucket is split by a position hash (not rng) so the flagged share stays on target.
+            const need = quota.total * quota.share;
+            const keep = Math.max(0, Math.min(1, (Math.ceil(need) - quota.below) / Math.max(1, quota.atCutoff)));
+            if (keep >= 1 || positionHash01(x, y) < keep) t.missingUtility = 'job';
+          }
         }
       } else if (zone === 'commercial' || zone === 'industrial') {
+        const labor = crossCivByCiv[owner.id];
         const rawWorkers = (owner.demographics?.workingAge ?? Math.round(owner.population * 0.6)) + (labor?.foreignWorkersIn ?? 0);
         if (owner.population < 8 && rawWorkers < 6) {
           t.missingUtility = 'job';

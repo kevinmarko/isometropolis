@@ -36,6 +36,7 @@ import {
 import { campusOfficeDesirabilityPct } from './campusSynergy.ts';
 import { jobsProvidedBy } from './citySystems.ts';
 import { getServiceStrength, tileHousingCapacity } from './serviceCapacity.ts';
+import { VACANCY_MIN_TICKS, isVacant } from './vacancy.ts';
 
 export type DevZone = 'residential' | 'commercial' | 'industrial';
 
@@ -247,7 +248,8 @@ function ensureGrids(ctx: WorldContext): AccessGrids {
       const { w, h } = getMultiTileSize(t);
       const area = w * h;
       const footprintMult = area <= 1 ? 1 : area * (area >= 16 ? 1.25 : area >= 9 ? 1.18 : 1.1);
-      const j = jobsProvidedBy(st, t.level);
+      // A closed business employs nobody, so it adds nothing to the jobs a home can reach.
+      const j = isVacant(t) ? 0 : jobsProvidedBy(st, t.level);
       if (j > 0) jobs[idx] += j * footprintMult;
       const hc = tileHousingCapacity(t);
       if (hc > 0) housing[idx] += hc * (area > 1 ? area : 1);
@@ -488,4 +490,74 @@ export function shouldDecline(score: number, curTier: ZoneDensity, demand?: numb
   if (curTier <= 1) return false;
   if (demand !== undefined && demand >= DESIRABILITY_DECLINE_DEMAND_CEILING) return false;
   return score < minScoreForTier(curTier) - DESIRABILITY_DECLINE_MARGIN;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Business turnover: when a shop or factory closes, and when a closed one may open again.
+
+/**
+ * A tier I business has no tier minimum to fall below (its minimum is 0), so it closes below this score instead:
+ * a lot that earns almost nothing, with no customers, no land value and crime or smoke on top, cannot keep a shop open.
+ */
+export const BUSINESS_TIER_1_VIABILITY_FLOOR = 15;
+
+/**
+ * Even when the city as a whole still wants more of this kind of building (zone demand at or above
+ * DESIRABILITY_DECLINE_DEMAND_CEILING), a business this many points below its closing score shuts anyway: the lot is
+ * simply a bad place for it. Within that band a hot market keeps it open.
+ */
+export const BUSINESS_SEVERE_MARGIN = 10;
+
+/** A commercial lot with fewer customers than this (0..100 access) in reach has no trade to speak of. */
+export const BUSINESS_NO_CUSTOMERS = 6;
+
+/**
+ * The score below which a business of `tier` is unviable: the tier minimum minus the same 12-point margin that
+ * keeps buildings from flickering between tiers (shouldDecline), and never below the tier I floor.
+ */
+export function businessCloseScore(tier: ZoneDensity): number {
+  return Math.max(BUSINESS_TIER_1_VIABILITY_FLOOR, minScoreForTier(tier) - DESIRABILITY_DECLINE_MARGIN);
+}
+
+/**
+ * The score a closed business of `tier` needs before it may open again: the closing score plus the same margin, so
+ * a lot hovering at the line cannot open and close in turn (tier II: 40, tier III: 60, tier I: 27).
+ */
+export function businessReopenScore(tier: ZoneDensity): number {
+  return businessCloseScore(tier) + DESIRABILITY_DECLINE_MARGIN;
+}
+
+/**
+ * True when a business of `tier` on a lot with this desirability cannot sustain itself: its score is below the closing
+ * score and the city's market for this kind of building is soft (zone demand under the decline ceiling), or the score is
+ * far below it, or a shop has almost no customers in reach and the market is soft. Desirability alone decides, so this
+ * works with every crisis switched off.
+ */
+export function businessIsUnviable(des: Desirability, tier: ZoneDensity): boolean {
+  const close = businessCloseScore(tier);
+  const soft = des.inputs.demand < DESIRABILITY_DECLINE_DEMAND_CEILING;
+  if (des.score < close - BUSINESS_SEVERE_MARGIN) return true;
+  if (!soft) return false;
+  if (des.score < close) return true;
+  return des.zone === 'commercial' && des.inputs.customerAccess < BUSINESS_NO_CUSTOMERS && des.score < close + 8;
+}
+
+/**
+ * True when a finished business may be picked for closure: unviable, not Historic, and past its post-construction grace
+ * (a lot is never closed within DESIRABILITY_DECLINE_GRACE_YEARS of opening). The caller applies the per-tick budget,
+ * the vacancy cap and the hashed roll.
+ */
+export function shouldCloseBusiness(des: Desirability, tier: ZoneDensity, t: Tile, paceYear: number): boolean {
+  if (isVacant(t) || t.historic || isInDeclineGrace(t, paceYear)) return false;
+  return businessIsUnviable(des, tier);
+}
+
+/** True once a closed business has stood empty for VACANCY_MIN_TICKS and its lot scores above the reopening line. */
+export function shouldReopenBusiness(des: Desirability, tier: ZoneDensity, t: Tile, totalTicks: number): boolean {
+  return vacantLongEnough(t, totalTicks) && des.score >= businessReopenScore(tier);
+}
+
+/** True once a closed building has stood empty for VACANCY_MIN_TICKS ticks (never before, so it cannot flicker). */
+export function vacantLongEnough(t: Tile, totalTicks: number): boolean {
+  return t.vacantSince !== undefined && totalTicks - t.vacantSince >= VACANCY_MIN_TICKS;
 }
