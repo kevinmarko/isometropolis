@@ -103,6 +103,7 @@ import {
   MAP_SIZE,
   MigrationReport,
   NeighborContract,
+  RoadStyle,
   RushHourPhase,
   BridgeKind,
   Season,
@@ -1450,6 +1451,15 @@ function traceLPath(
 }
 
 /**
+ * Style for a road tile created by automatic linking. It follows a neighbouring street's look, but never copies a
+ * motorway style: a link road is an ordinary street, so a highway island must not spread highway tiles.
+ */
+function linkRoadStyle(source: RoadStyle | undefined): RoadStyle {
+  const style = source ?? 'cobble';
+  return style === 'highway' || style === 'highway_elevated' ? 'cobble' : style;
+}
+
+/**
  * Connects a new city plot cleanly to the nearest street/avenue/anchor of `civ`
  * using short L-shaped branches that avoid creating 2x2 paved road blobs.
  */
@@ -1537,7 +1547,7 @@ export function connectSiteToRoadNetwork(
     if (wouldCreateRoad2x2(ctx.tiles, p.x, p.y)) continue;
     t.ownerCivId = civ.id;
     t.structure = 'road';
-    t.roadStyle = anchor.structure === 'road' || anchor.structure === 'bridge' ? anchorStyle : 'cobble';
+    t.roadStyle = linkRoadStyle(anchor.structure === 'road' || anchor.structure === 'bridge' ? anchorStyle : undefined);
     t.structureEra = civ.era;
     t.level = 1;
     t.hp = STRUCTURE_DEFS.road.maxHp;
@@ -1884,7 +1894,7 @@ export function linkDisconnectedRoadIslands(
               }
               gt.ownerCivId = ownerId;
               gt.structure = st;
-              gt.roadStyle = t.roadStyle ?? anchor.roadStyle ?? 'cobble';
+              gt.roadStyle = linkRoadStyle(t.roadStyle ?? anchor.roadStyle);
               gt.structureEra = t.structureEra;
               gt.level = 1;
               gt.maxHp =

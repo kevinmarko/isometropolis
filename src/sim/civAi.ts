@@ -5255,7 +5255,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       continue;
     }
 
-    if (t.structure === 'road' && t.ownerCivId !== null && !widenedRoadCivs.has(t.ownerCivId)) {
+    // Traffic auto-widening is an AI-civ behaviour only: the player's roads keep the style and level they were built
+    // with, and no civ is ever given an automatic 'highway' (that stays a deliberate player/AI highway build).
+    if (
+      t.structure === 'road' &&
+      t.ownerCivId !== null &&
+      t.ownerCivId !== ctx.chosenCivId &&
+      !widenedRoadCivs.has(t.ownerCivId)
+    ) {
       const roadOwner = ctx.getCiv(t.ownerCivId);
       const tl = t.trafficLoad ?? 0;
       if (roadOwner) {
@@ -5275,7 +5282,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           ctx.rng() < 0.25
         ) {
           t.level = 3;
-          t.roadStyle = roadOwner.era >= 2 && tl >= 88 ? 'highway' : 'bus_tram';
+          t.roadStyle = 'bus_tram';
           ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 5;
           roadOwner.gold -= 6;
@@ -5295,7 +5302,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             t.roadStyle !== 'bus_lane' &&
             t.roadStyle !== 'avenue_4lane'
           ) {
-            t.roadStyle = tl >= 92 ? 'highway' : 'avenue_4lane';
+            t.roadStyle = 'avenue_4lane';
           }
           ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 7;
