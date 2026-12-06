@@ -108,3 +108,39 @@ export function setVacancy(ctx: WorldContext, t: Tile, since: number | undefined
     }
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Player text
+
+/**
+ * The inspector line for a closed building, or null when the building is open: "Closed: <why>. <what to build>. It
+ * will reopen or be replaced once the area recovers." The reason is read off the lot itself (missing road, missing
+ * workers or jobs, missing power or water) and otherwise falls back to the usual cause for its kind of business.
+ * Plain language only: it never names a field.
+ */
+export function vacantBuildingNotice(t: Tile): string | null {
+  if (t.vacantSince === undefined) return null;
+  const factory = getStructureZoneCategory(t.structure) === 'industrial';
+  let reason: string;
+  let fix: string;
+  if (t.missingUtility === 'road') {
+    reason = 'no road reaches it, so goods, workers and customers cannot get in';
+    fix = 'Connect it to a road.';
+  } else if (t.missingUtility === 'job') {
+    reason = factory ? 'not enough workers live nearby' : 'no workers or jobs nearby';
+    fix = 'Build homes close by and connect them with roads or transit.';
+  } else if (t.missingUtility === 'power') {
+    reason = 'it has no power';
+    fix = 'Connect it to a power works.';
+  } else if (t.missingUtility === 'water') {
+    reason = 'it has no water';
+    fix = 'Connect it to a water main.';
+  } else if (factory) {
+    reason = 'it cannot get supplies or workers';
+    fix = 'Check the roads to farms and mines, and build homes nearby.';
+  } else {
+    reason = 'too few customers nearby';
+    fix = 'Add homes, parks or transit stops around it.';
+  }
+  return `Closed: ${reason}. ${fix} It will reopen or be replaced once the area recovers.`;
+}

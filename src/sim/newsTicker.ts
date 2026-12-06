@@ -13,6 +13,129 @@ const SUPPLY_CAUSE_LABEL: Record<SupplyProblemCause, string> = {
   raw_cut_off: 'Factories Short Of Raw Materials',
 };
 
+// ---------------------------------------------------------------------------------------------------------------
+// Living city: closing businesses and leaving residents
+
+/** A district needs at least this many closed shops (or factories) before the ticker mentions it. */
+export const CLOSURE_LINE_MIN_CLOSED = 2;
+/** A closure or leaving line stays in the ticker for this many ticks after it first appears... */
+export const CLOSURE_LINE_SHOW_TICKS = 60;
+/** ...and may not appear again for the same place until this many ticks after it first appeared. */
+export const CLOSURE_LINE_COOLDOWN_TICKS = 480;
+/** The citizens count as leaving when the population shrinks by at least this much in a tick. */
+export const RESIDENTS_LEAVING_RATE = 0.3;
+
+/** What the ticker knows about one district (or the whole city) for the living-city lines. */
+export interface LivingCityPlace {
+  id: number | string;
+  name: string;
+  closedShops: number;
+  closedFactories: number;
+  /** Finished homes there; the leaving line needs at least one. */
+  homes?: number;
+  /** Average smog on the homes, 0-100. */
+  homeSmog?: number;
+  /** Share of homes without police cover or with high crime, 0-100. */
+  homeUnsafePct?: number;
+  /** Share of run-down buildings, 0-100. Only mentioned when the Disasters toggle is on. */
+  blightPct?: number;
+}
+
+const SMOG_COMPLAINT = 35;
+const UNSAFE_COMPLAINT = 40;
+const BLIGHT_COMPLAINT = 35;
+
+function finite(n: number | undefined): number {
+  return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+}
+
+/** True when the key may speak at `tick`: first time, or still inside its show window, or its cooldown has passed. */
+function gate(cooldown: Map<string, number>, key: string, tick: number): boolean {
+  const first = cooldown.get(key);
+  if (first === undefined || tick - first >= CLOSURE_LINE_COOLDOWN_TICKS || tick < first) {
+    cooldown.set(key, tick);
+    return true;
+  }
+  return tick - first < CLOSURE_LINE_SHOW_TICKS;
+}
+
+export function shopsClosingText(place: string): string {
+  return `🏪 Shops are closing in ${place}: too few customers and jobs nearby. Add homes, parks or transit, or fix the roads there.`;
+}
+
+export function factoriesClosingText(place: string): string {
+  return `🏭 Factories are closing in ${place}: they cannot get supplies or workers. Check roads to farms and mines.`;
+}
+
+/** The likely reason residents leave a place, from the data we have; null when we cannot tell. */
+function leavingCause(p: LivingCityPlace, disastersOn: boolean): 'crime' | 'smog' | 'blight' | null {
+  const crime = finite(p.homeUnsafePct);
+  const smog = finite(p.homeSmog);
+  const blight = disastersOn ? finite(p.blightPct) : 0;
+  const crimeOver = crime >= UNSAFE_COMPLAINT ? crime / 100 : 0;
+  const smogOver = smog >= SMOG_COMPLAINT ? smog / 100 : 0;
+  const blightOver = blight >= BLIGHT_COMPLAINT ? blight / 100 : 0;
+  const top = Math.max(crimeOver, smogOver, blightOver);
+  if (top <= 0) return null;
+  return top === crimeOver ? 'crime' : top === smogOver ? 'smog' : 'blight';
+}
+
+export function residentsLeavingText(place: string, cause: 'crime' | 'smog' | 'blight' | null): string {
+  switch (cause) {
+    case 'crime':
+      return `🧳 Residents are leaving ${place}: too much crime. Build a police station there.`;
+    case 'smog':
+      return `🧳 Residents are leaving ${place}: heavy pollution. Plant parks and keep factories and power plants away from homes.`;
+    case 'blight':
+      return `🧳 Residents are leaving ${place}: run-down, blighted buildings. Clean up the area, add police and parks, or award a District Renewal Grant.`;
+    default:
+      return `🧳 Residents are leaving ${place}: crime, pollution and missing services. Build police, a clinic or parks there.`;
+  }
+}
+
+/** Per-place state for the cooldown gate, kept off the sim: it only decides what the ticker shows. */
+const cooldownByWorld = new WeakMap<object, Map<string, number>>();
+
+/**
+ * Pure builder for the closure and leaving lines. `cooldown` remembers when each line first showed (see
+ * CLOSURE_LINE_SHOW_TICKS / CLOSURE_LINE_COOLDOWN_TICKS). Shop and factory lines need CLOSURE_LINE_MIN_CLOSED closed
+ * businesses in the place. The leaving line names the worst-off district (or the city when it has none).
+ */
+export function buildLivingCityHeadlines(input: {
+  tick: number;
+  places: LivingCityPlace[];
+  residentsLeaving: boolean;
+  disastersOn: boolean;
+  cooldown: Map<string, number>;
+}): NewsHeadline[] {
+  const { tick, places, residentsLeaving, disastersOn, cooldown } = input;
+  const out: NewsHeadline[] = [];
+  for (const p of places) {
+    if (finite(p.closedShops) >= CLOSURE_LINE_MIN_CLOSED && gate(cooldown, `shops-${p.id}`, tick)) {
+      out.push({ id: `closing-shops-${p.id}`, text: shopsClosingText(p.name), severity: 'warn' });
+    }
+    if (finite(p.closedFactories) >= CLOSURE_LINE_MIN_CLOSED && gate(cooldown, `factories-${p.id}`, tick)) {
+      out.push({ id: `closing-factories-${p.id}`, text: factoriesClosingText(p.name), severity: 'warn' });
+    }
+  }
+  if (residentsLeaving) {
+    const homesFirst = places.filter((p) => finite(p.homes) > 0);
+    const pool = homesFirst.length > 0 ? homesFirst : places;
+    const score = (p: LivingCityPlace): number =>
+      finite(p.homeUnsafePct) + finite(p.homeSmog) + (disastersOn ? finite(p.blightPct) : 0);
+    let worst: LivingCityPlace | undefined;
+    for (const p of pool) if (!worst || score(p) > score(worst)) worst = p;
+    if (worst && gate(cooldown, `leaving-${worst.id}`, tick)) {
+      out.push({
+        id: `leaving-${worst.id}`,
+        text: residentsLeavingText(worst.name, leavingCause(worst, disastersOn)),
+        severity: 'warn',
+      });
+    }
+  }
+  return out;
+}
+
 /** First clause of a fix ("Build a Road ... (details)" -> "Build a Road ..."), short enough for a ticker line. */
 function briefFix(fix: string): string {
   return fix.split(/ \(|:/)[0];
@@ -330,6 +453,50 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
 
   const neigh = chosen.neighborhoodReport;
   if (neigh) {
+    // Closing businesses and leaving residents. Read off the neighbourhood report (already built each city pass), so
+    // this adds no map scan. Shown whatever the crisis toggles say; blight is only named when Disasters is on.
+    const places: LivingCityPlace[] = neigh.districtReports.map((d) => ({
+      id: d.districtId,
+      name: d.districtName,
+      closedShops: d.closedShops ?? 0,
+      closedFactories: d.closedFactories ?? 0,
+      homes: d.homeCount,
+      homeSmog: d.homeSmog,
+      homeUnsafePct: d.homeUnsafePct,
+      blightPct: d.blightPct,
+    }));
+    const inDistricts = (key: 'closedShops' | 'closedFactories'): number =>
+      places.reduce((n, p) => n + p[key], 0);
+    const outsideShops = (neigh.closedShops ?? 0) - inDistricts('closedShops');
+    const outsideFactories = (neigh.closedFactories ?? 0) - inDistricts('closedFactories');
+    if (outsideShops > 0 || outsideFactories > 0) {
+      places.push({
+        id: 'city',
+        name: chosen.name,
+        closedShops: Math.max(0, outsideShops),
+        closedFactories: Math.max(0, outsideFactories),
+        blightPct: neigh.blightPct,
+      });
+    }
+    const food = chosen.food ?? 100;
+    const health = chosen.health ?? 100;
+    const leaving =
+      (chosen.lastPopGrowth ?? 0) <= -RESIDENTS_LEAVING_RATE && food >= 10 && health >= 30;
+    let cooldown = cooldownByWorld.get(ctx);
+    if (!cooldown) {
+      cooldown = new Map();
+      cooldownByWorld.set(ctx, cooldown);
+    }
+    for (const h of buildLivingCityHeadlines({
+      tick: ctx.totalTicks,
+      places: places.length > 0 ? places : [{ id: 'city', name: chosen.name, closedShops: 0, closedFactories: 0 }],
+      residentsLeaving: leaving,
+      disastersOn: isCrisisEnabled(ctx, 'disasters'),
+      cooldown,
+    })) {
+      headlines.push({ ...h, focusTile: cap, actionKind: 'city_hall' });
+    }
+
     const blightedDist = isCrisisEnabled(ctx, 'disasters')
       ? neigh.districtReports.find((d) => d.status === 'blighted')
       : undefined;

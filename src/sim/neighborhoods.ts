@@ -17,6 +17,7 @@ import {
   eraWeight,
 } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { isClosableBusiness, isVacant } from './vacancy.ts';
 
 export const DISTRICT_RENEWAL_GRANT_GOLD_COST = 55;
 /** Ticks an Urban Renewal Grant shields its district from new blight (and speeds recovery). */
@@ -126,6 +127,10 @@ interface NeighborhoodBucketAccum {
   totalTransitCoverage: number;
   residentialCount: number;
   multiFamilyCount: number;
+  closedShops: number;
+  closedFactories: number;
+  totalHomeSmog: number;
+  unsafeHomes: number;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -146,6 +151,10 @@ function createBucketAccum(district?: CityDistrict): NeighborhoodBucketAccum {
     totalTransitCoverage: 0,
     residentialCount: 0,
     multiFamilyCount: 0,
+    closedShops: 0,
+    closedFactories: 0,
+    totalHomeSmog: 0,
+    unsafeHomes: 0,
   };
 }
 
@@ -526,8 +535,14 @@ export function evaluateNeighborhoods(
     bucket.totalTransitCoverage += t.transitCoverage ?? 0;
 
     const zoneCat = getStructureZoneCategory(t.structure);
+    if (isVacant(t) && isClosableBusiness(t.structure)) {
+      if (zoneCat === 'commercial') bucket.closedShops++;
+      else bucket.closedFactories++;
+    }
     if (zoneCat === 'residential') {
       bucket.residentialCount++;
+      bucket.totalHomeSmog += t.pollution ?? 0;
+      if (t.safetyCoverage === false || (t.crimeRisk ?? 0) >= 50) bucket.unsafeHomes++;
       if (t.structure === 'apartment' || t.structure === 'townhouse') {
         bucket.multiFamilyCount++;
       }
@@ -558,6 +573,8 @@ export function evaluateNeighborhoods(
   let weightedAffordability = 0;
   let weightedTourismMult = 0;
   let weightedLaborMult = 0;
+  let closedShopsAll = unassignedBucket.closedShops;
+  let closedFactoriesAll = unassignedBucket.closedFactories;
 
   for (const [districtId, accum] of bucketByDistrictId.entries()) {
     const d = accum.district!;
@@ -573,7 +590,15 @@ export function evaluateNeighborhoods(
       affordabilityPct: m.affordabilityPct,
       tourismHeritageMult: m.tourismHeritageMult,
       laborStaffingMult: m.laborStaffingMult,
+      closedShops: accum.closedShops,
+      closedFactories: accum.closedFactories,
+      homeCount: accum.residentialCount,
+      homeSmog: accum.residentialCount > 0 ? Math.round(accum.totalHomeSmog / accum.residentialCount) : 0,
+      homeUnsafePct:
+        accum.residentialCount > 0 ? Math.round((accum.unsafeHomes / accum.residentialCount) * 100) : 0,
     });
+    closedShopsAll += accum.closedShops;
+    closedFactoriesAll += accum.closedFactories;
     totalHistoricAll += m.historicLotCount;
     if (accum.buildingCount > 0) {
       const w = accum.buildingCount;
@@ -610,6 +635,8 @@ export function evaluateNeighborhoods(
           affordabilityPct: clamp(Math.round(weightedAffordability / totalBuildings), 0, 100),
           tourismHeritageMult: Number((weightedTourismMult / totalBuildings).toFixed(2)),
           laborStaffingMult: Number((weightedLaborMult / totalBuildings).toFixed(2)),
+          closedShops: closedShopsAll,
+          closedFactories: closedFactoriesAll,
           districtReports,
         }
       : {

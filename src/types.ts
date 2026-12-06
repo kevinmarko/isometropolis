@@ -1036,6 +1036,16 @@ export interface DistrictNeighborhoodReport {
   affordabilityPct: number;
   tourismHeritageMult: number;
   laborStaffingMult: number;
+  /** Closed (vacant) shops, banks and offices among this district's finished buildings. Absent on old reports. */
+  closedShops?: number;
+  /** Closed workshops, forges and factories. Absent on old reports. */
+  closedFactories?: number;
+  /** Finished homes counted for the two averages below. */
+  homeCount?: number;
+  /** Average smog on the district's homes, 0-100. */
+  homeSmog?: number;
+  /** Share (0-100) of the district's homes with no police cover or a high crime risk. */
+  homeUnsafePct?: number;
 }
 
 export interface NeighborhoodCivReport {
@@ -1047,6 +1057,9 @@ export interface NeighborhoodCivReport {
   affordabilityPct: number;
   tourismHeritageMult: number;
   laborStaffingMult: number;
+  /** Civ-wide closed shops / factories (all districts and unassigned land). Absent on old reports. */
+  closedShops?: number;
+  closedFactories?: number;
   districtReports: DistrictNeighborhoodReport[];
 }
 

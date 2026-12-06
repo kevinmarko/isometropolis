@@ -52,6 +52,7 @@ import { getCachedHappiness } from '../sim/happiness.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
+import { vacantBuildingNotice } from '../sim/vacancy.ts';
 import {
   DEITY_ASPECT_DEFS,
   MEGA_WONDER_DEFS,
@@ -1873,6 +1874,10 @@ export class HudView {
                 ? '💼 Needs Workers / Open Jobs'
                 : '✅ Road · Water · Power OK'
         : '';
+    const vacantText = vacantBuildingNotice(tile);
+    const vacantHtml = vacantText
+      ? `<div class="insp-upgrade"><div class="insp-k">🔒 ${esc(vacantText)}</div></div>`
+      : '';
     const diagHtml = diag
       ? `<div class="insp-upgrade">
           <div class="insp-upgrade-flags">
@@ -2488,6 +2493,7 @@ export class HudView {
       ${staffingCardHtml}
       ${curationCardHtml}
       ${surgeCardHtml}
+      ${vacantHtml}
       ${diagHtml}
       ${marketHtml}
       ${roadHtml}
