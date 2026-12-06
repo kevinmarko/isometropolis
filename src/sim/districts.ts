@@ -20,35 +20,35 @@ export const DISTRICT_THEME_DEFS: Record<
   },
   classical_mediterranean: {
     label: 'Classical Mediterranean',
-    summary: 'Limestone colonnades, warm terracotta tiles, and arched plazas.',
+    summary: '20 Mediterranean buildings across all densities: Tuscan villas, Cycladic blue-dome houses, Florentine palazzi, Venetian canal blocks & 10 colonnaded travertine & campanile towers.',
   },
   brick_art_deco: {
     label: 'Brick & Art Deco',
-    summary: 'Warm sandstone setbacks, gilded copper crowns, and historic brownstone bays.',
+    summary: '20 bespoke Art Deco buildings plus classic Deco setbacks: terracotta bungalows, streamline cafés, gilded exchanges & 10 sandstone ziggurat, copper-fin & obsidian-gold skyscrapers.',
   },
   glass_metropolis: {
     label: 'Glass Metropolis',
-    summary: 'Reflective curtain-wall facades, sky-bridges, and sleek steel louvers.',
+    summary: '20 Glass Metropolis buildings across all densities: Miesian pavilions, vaulted glass gallerias, sky-bridge duplexes & 10 diagrid, twisting-prism, cantilevered & solar-sail skyscrapers.',
   },
   living_pantheon: {
     label: 'Living Pantheon Solarpunk',
-    summary: 'Hanging terraced gardens, biophilic timber fins, and skylight domes.',
+    summary: '20 Solarpunk biophilic buildings across all densities: cedar green-roof cottages, geodesic conservatories, hanging gardens & 10 vertical-forest, wind-turbine & botanical-dome towers.',
   },
   nyc_brownstone: {
     label: 'NYC Brownstone & Manhattan Skyline',
-    summary: '37 NYC buildings across all densities: brownstones, bodegas, diners, Dakota & SoHo lofts, plus 17 Manhattan skyscrapers (Empire State, Chrysler, One WTC, Woolworth, Seagram, Hearst, One Vanderbilt, 30 Hudson Yards, 550 Madison).',
+    summary: '57 NYC buildings across all densities: brownstones, Park Slope limestones, Dakota, Ansonia, Beresford & 27 Manhattan skyscrapers (Empire State, Chrysler, One WTC, 70 Pine, 40 Wall, Lever House, 270 Park, 53W53, The Spiral).',
   },
   parisian_haussmann: {
     label: 'Parisian Haussmann & La Défense',
-    summary: '37 Paris buildings across all densities: boulangeries, brasseries, Haussmann rotundas, Art Nouveau blocks & 17 skyscrapers (Tour First, Grande Arche, Tours Duo, Tour D2, Cœur Défense, Tour Areva, Tribunal de Paris).',
+    summary: '57 Paris buildings across all densities: boulangeries, Saint-Germain cafés, Place des Vosges, Haussmann rotundas & 27 skyscrapers (Tour First, Grande Arche, Tours Duo, Tour Alto, Tour Landscape, CB21, The Link).',
   },
   tokyo_modern: {
     label: 'Tokyo Machiya & Shinjuku Skyline',
-    summary: '37 Tokyo buildings across all densities: machiya, izakayas, konbini, Ginza boutiques, Nakagin capsules & 17 skyscrapers (Tochō, Cocoon, Azabudai, Shinjuku Park, Midtown, Shibuya Scramble, Sumitomo, Mitsui, Sunshine 60).',
+    summary: '57 Tokyo buildings across all densities: machiya, Kagurazaka & Asakusa shops, Harajuku flagships & 27 skyscrapers (Tochō, Cocoon, Azabudai, Toranomon Station, Midtown Yaesu/Hibiya, Kabukicho Tower, NEC Supertower).',
   },
   nordic_timber: {
     label: 'Nordic Timber & Scandinavian Skyline',
-    summary: '37 Nordic buildings across all densities: Nyhavn townhouses, Falun stugas, Jugendstil & Aalto blocks, plus 17 skyscrapers (Turning Torso, Karlatornet, Victoria Tower, Oslo Plaza, Cactus Towers, Bella Sky, Citygate, Treet).',
+    summary: '57 Nordic buildings across all densities: Nyhavn & Aarhus rowhouses, Ørestad 8 House, Trondheim wharves & 27 skyscrapers (Turning Torso, Karlatornet, Kineum, Sthlm 01, Lilla Bommen, Loisto, Barcode Pixel).',
   },
 };
 
