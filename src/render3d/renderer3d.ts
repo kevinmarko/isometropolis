@@ -59,6 +59,7 @@ import { STREET_RUN_REACH } from './buildings/kit.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { landfillFillBucket } from './buildings/utilityPlants.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
+import { isAbandonedLook } from '../sim/vacancy.ts';
 import { buildVegetationChunk } from './vegetation3d.ts';
 import { DynamicLayer3D } from './dynamic3d.ts';
 import { perfOn } from './perf/perfFlags.ts';
@@ -167,6 +168,8 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + (t.maxHp > 0 && t.hp < t.maxHp * 0.45 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.onFire > 0 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.plagueTimer > 0 ? 1 : 0)) | 0;
+  // Vacant (boarded-up) look: only the set/unset flag, never the drifting blightLevel (that would rebuild chunks every tick).
+  h = (Math.imul(h, 31) + (t.vacantSince !== undefined ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.breached ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.blockaded ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.manualStopKind === 'tram' ? 2 : t.manualStopKind === 'bus' ? 1 : 0)) | 0;
@@ -700,14 +703,12 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'transit_portal',
 ]);
 
-function isLotLit(t: Tile): boolean {
+export function isLotLit(t: Tile): boolean {
   return (
     (t.buildProgress ?? 100) >= 100 &&
     t.powered !== false &&
     t.missingUtility !== 'power' &&
-    t.missingUtility !== 'road' &&
-    t.missingUtility !== 'job' &&
-    !(t.plagueTimer > 0) &&
+    !isAbandonedLook(t) &&
     !(t.maxHp > 0 && t.hp < t.maxHp * 0.45)
   );
 }

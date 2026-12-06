@@ -4,6 +4,7 @@
  * leaving none + 11 M1 transport types to roads3d.ts.
  */
 import { getMultiTileSize, getStructureDensityTier, isMultiTilePrimary } from '../sim/constants.ts';
+import { isAbandonedLook } from '../sim/vacancy.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from '../sim/stationAlignment.ts';
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
@@ -236,7 +237,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         railWorld[sock.worldSide] = true;
       }
       const unpowered = t.missingUtility === 'power' || t.missingUtility === 'road' || t.powered === false;
-      const abandoned = t.missingUtility === 'road' || t.missingUtility === 'job' || t.plagueTimer > 0;
+      const abandoned = isAbandonedLook(t);
       const damaged = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
       const scorched = t.onFire > 0;
       const lit = unpowered || abandoned ? 0 : damaged ? 0.2 : 0.65 + hash01(tx, ty, 41) * 0.13;

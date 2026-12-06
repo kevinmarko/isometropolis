@@ -8,6 +8,7 @@ import { isUnitGarrisoned } from '../../sim/units.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
 import { isNightlifeVenue, nightlifeQueueSize } from '../../sim/nightlife.ts';
+import { isAbandonedLook } from '../../sim/vacancy.ts';
 import { CHUNK, WATER_Y, groundHeightAt, hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { isNaturalTile, terrainSurfaceHeightAt } from '../terrainField.ts';
 import { roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
@@ -772,8 +773,7 @@ export class PedestrianManager {
       const vt = tiles[y + nz]?.[x + nx];
       if (!vt || !isNightlifeVenue(vt.structure) || vt.buildProgress < 100) continue;
       // same "lit" test the 3D lot uses: unpowered or abandoned venues have no crowd
-      if (vt.powered === false || vt.missingUtility === 'power' || vt.missingUtility === 'road' || vt.missingUtility === 'job') continue;
-      if (vt.plagueTimer > 0) continue;
+      if (vt.powered === false || vt.missingUtility === 'power' || isAbandonedLook(vt)) continue;
       const n = Math.round(nightlifeQueueSize(vt.structure) * (0.65 + 0.35 * R(800 + d)));
       if (n <= 0 || R(810 + d) > 0.9) continue;
       const step = 0.085;
