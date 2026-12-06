@@ -495,6 +495,9 @@ export class HudView {
   private toastEl: HTMLElement | null = null;
   private eventBannerEl: HTMLElement | null = null;
   private eventBannerKey = '';
+  /** City events whose banner the player closed with the x; cleared when the world is replaced. */
+  private dismissedEventIds = new Set<number>();
+  private lastBannerState: WorldState | null = null;
   private toastTimer: number | undefined;
 
   /**
@@ -541,6 +544,8 @@ export class HudView {
   public resetInvasionDismissal(): void {
     this.dismissedInvasionId = null;
     this.lastAnnouncedInvasionId = null;
+    this.dismissedEventIds.clear();
+    this.eventBannerKey = '';
   }
 
   public syncToolRotation(rot: 0 | 1 | 2 | 3, tool: ToolId, isAuto = false): void {
@@ -1090,7 +1095,8 @@ export class HudView {
   /** A one-line banner while a city event (game, concert, parade...) is announced or on; clicking it centres the map. */
   private updateEventBanner(state: WorldState): void {
     if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.body) return;
-    const html = eventBannerHtml(state.events, state.chosenCivId);
+    this.lastBannerState = state;
+    const html = eventBannerHtml(state.events, state.chosenCivId, this.dismissedEventIds);
     if (html === this.eventBannerKey) return;
     this.eventBannerKey = html;
     let el = this.eventBannerEl;
@@ -1098,6 +1104,17 @@ export class HudView {
       if (!html) return;
       el = document.createElement('div');
       el.className = 'event-banner-host';
+      el.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-event-dismiss]');
+        if (!btn) return;
+        // Hide this event only, and keep the click from also reaching the camera-centring handler.
+        e.stopPropagation();
+        const id = Number(btn.dataset.eventDismiss);
+        if (!Number.isFinite(id)) return;
+        this.dismissedEventIds.add(id);
+        this.eventBannerKey = '';
+        if (this.lastBannerState) this.updateEventBanner(this.lastBannerState);
+      });
       document.body.appendChild(el);
       this.eventBannerEl = el;
     }
