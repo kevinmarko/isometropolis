@@ -72,8 +72,7 @@ describe('showcase city, optimisations on vs off', () => {
     expect(opt.hash).toBe(base.hash);
     expect(elementsIndexStats.listTicks - listTicksBefore).toBeGreaterThan(0);
     expect(opt.walks).toBeLessThan(base.walks * 0.75);
-    for (const m of opt.missed) {
-      expect(m.blessed && m.nearAmphitheater).toBe(true);
-    }
-  });
+    // civAi's two unsignalled writers now call noteElementsTile, so no tile that needs a step may be unflagged.
+    expect(opt.missed).toEqual([]);
+  }, 60_000);
 });

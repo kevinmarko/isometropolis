@@ -131,6 +131,14 @@ import { cameraLookTarget } from './render3d/isoCamera.ts';
 import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render3d/dynamicPicker.ts';
 import { ModalsController } from './ui/modals.ts';
 import './style.css';
+import { setElementsIndexEnabled } from './sim/elements.ts';
+import { TRUSTED_CENSUS_MAX_AGE_S, setRealtimeCensusMaxAge } from './sim/structureCensus.ts';
+
+// The shipping game opts in to two sim shortcuts that tests deliberately leave off (they write tile fields directly):
+// the flagged-tile list for the weather / fertility tick, and a longer realtime-census refresh. Both keep a safety net
+// (a full resync every few ticks / every macro tick), see sim/elements.ts and sim/structureCensus.ts.
+setElementsIndexEnabled(true);
+setRealtimeCensusMaxAge(TRUSTED_CENSUS_MAX_AGE_S);
 
 /** The single autosave older builds wrote; moved into a saved-game slot on first start (see sim/saveSlots.ts). */
 const STORAGE_KEY = 'isometropolis_autosave_v9';
@@ -3813,7 +3821,7 @@ function tick(now: number): void {
       dataOverlays.setTrafficLens(
         isAllTraffic(trafficLens) ? null : { lens: trafficLens, volumes: state.roadVolumeByPurpose, phase: phaseOfDayTime(state.dayTime) }
       );
-      dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, dataOverlayFlags, now / 1000, dt, lookAt.x, lookAt.z);
+      dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, dataOverlayFlags, now / 1000, dt, lookAt.x, lookAt.z, state);
       if (ux.flags.transit || transitOverlay) {
         if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
         transitOverlay.update(state, getTerrainMeshCache(), Boolean(ux.flags.transit), now / 1000);

@@ -6,6 +6,12 @@
  * `terrainSurfaceHeightAt`, so tints follow the lifted hills; road ribbons ride bridges/highway decks.
  * Everything is `depthWrite:false` with a polygon offset, so buildings and cars still occlude it correctly.
  *
+ * Traffic and Gaps do not scan the 65k-tile map on every rebuild: `update()` takes the WorldState as a dirty source,
+ * and those layers then walk the cached road / travel / building lists of overlayTileIndex.ts, skip a due rebuild
+ * when nothing that shapes their geometry changed, and rewrite only the colours when just road loads moved.
+ * The geometry is identical to the whole-map builders (`buildTrafficGeometry`, `buildNetworkGapsGeometry`), which stay
+ * as the reference and as the path used when no source is passed (src/__tests__/overlayIndexedBuild.test.ts).
+ *
  * Tune: OVERLAY_REFRESH_SEC (rebuild period), TERRAIN_LIFT / ROAD_LIFT_3D, ROAD_INSET, the *_ALPHA constants
  * and the colour ramps below.
  */
@@ -16,7 +22,8 @@ import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
 import { ROAD_LIFT, isWaterTile } from './coords3d.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD } from '../sim/trafficThresholds.ts';
 import { type LensData, type PreparedLens, isAllTraffic, lensLoadFast, prepareLens } from '../sim/trafficLens.ts';
-import { findNetworkGaps } from '../sim/networkDiagnostics.ts';
+import { findNetworkGaps, type NetworkGaps } from '../sim/networkDiagnostics.ts';
+import { OVERLAY_ROAD_STRUCTURES, OverlayTileIndex, findNetworkGapsIndexed, type OverlayDirtySource } from './overlayTileIndex.ts';
 import { overpassLift } from './roads/overpassGeometry.ts';
 import { getCloverleafPaths, getRoadDeckHeightAt, type Vec3 } from './roads/splines.ts';
 import { liveTileKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
@@ -34,6 +41,12 @@ export const OVERLAY_REFRESH_SEC = 1.5;
  * alone may trigger a rebuild at most this often. Toggling a layer or moving the view far still rebuilds at once.
  */
 export const OVERLAY_VERSION_MIN_SEC = 0.5;
+/**
+ * With a dirty-tile source (see `DataOverlays3D.update`) the Traffic and Gaps layers skip a due rebuild when nothing
+ * that feeds their geometry changed. Every this many seconds they re-classify the whole map:
+ * a safety net for writers that change tiles without `markTileDirty` (it rebuilds only if it finds a difference).
+ */
+export const OVERLAY_BACKSTOP_SEC = 8;
 /**
  * Land value and pollution change slowly and a tint rebuild is the expensive one, so tints refresh on their own
  * slower clock: periodically every TINT_REFRESH_SEC, on a version change at most every TINT_VERSION_MIN_SEC.
@@ -154,16 +167,7 @@ export function pollutionColor(v: number): RGB {
   return ramp([[0, [0.75, 0.85, 0.2]], [0.5, [0.7, 0.5, 0.12]], [1, [0.36, 0.14, 0.3]]], v);
 }
 
-const ROAD_STRUCTURES = new Set<string>([
-  'road',
-  'bridge',
-  'drawbridge',
-  'roundabout',
-  'toll_booth',
-  'gate',
-  'highway_ramp',
-  'highway_interchange',
-]);
+const ROAD_STRUCTURES = OVERLAY_ROAD_STRUCTURES;
 
 /** True when tile (tx, ty) of a highway_interchange carries the upper flyover deck. */
 function interchangeTileCarriesUpperDeck(t: Tile, tx: number, ty: number): boolean {
@@ -310,8 +314,52 @@ function emitRibbon3D(
   }
 }
 
-/** Traffic heat ribbons: one inset quad per road tile (subdivided on curved ramps/bridges, ribboned on interchanges). */
-export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache, lens?: LensData | null): OverlayGeometryData {
+/** Per-build state shared by every tile of one traffic geometry build. */
+interface TrafficBuildCtx {
+  b: Builder;
+  tiles: Tile[][];
+  mesh: TerrainMeshCache;
+  loadOf: (t: Tile | undefined, tx: number, ty: number) => number | undefined;
+  loadStyle: (rawLoad: number) => [RGB, number];
+  /** When set, records which vertices each tile owns so a load-only change can recolour them in place. */
+  rec: RecolorRec | null;
+}
+
+/** Per emitted tile / interchange: the vertex range its colour covers (see recolorTrafficGeometry). */
+interface RecolorRec {
+  kind: number[]; // 0 plain tile, 1 interchange
+  v0: number[]; // first vertex
+  vEnd: number[]; // end of the heat-coloured vertices (stripe vertices after it are white and load independent)
+  tile: number[]; // packed y * MAP_SIZE + x
+  dim: number[]; // 1 for tunnel cells (alpha x TUNNEL_CELL_ALPHA)
+  s0: number[]; // interchange: first entry in `samples`
+  samples: number[]; // interchange: packed tile each ribbon point read its load from (-1: footprint fallback), 2 vertices per sample
+}
+
+/** Frozen RecolorRec of one build. */
+export interface TrafficRecolorMap {
+  kind: Uint8Array;
+  v0: Int32Array;
+  vEnd: Int32Array;
+  tile: Int32Array;
+  dim: Uint8Array;
+  s0: Int32Array;
+  samples: Int32Array;
+}
+
+function freezeRec(r: RecolorRec): TrafficRecolorMap {
+  return {
+    kind: Uint8Array.from(r.kind),
+    v0: Int32Array.from(r.v0),
+    vEnd: Int32Array.from(r.vEnd),
+    tile: Int32Array.from(r.tile),
+    dim: Uint8Array.from(r.dim),
+    s0: Int32Array.from(r.s0),
+    samples: Int32Array.from(r.samples),
+  };
+}
+
+function makeTrafficCtx(tiles: Tile[][], mesh: TerrainMeshCache, lens?: LensData | null, rec: RecolorRec | null = null): TrafficBuildCtx {
   const b = new Builder();
   /** The load a tile paints: its own trafficLoad, or (with a purpose lens) that purpose's share of the road. */
   // Resolve the lens once per build and memoise each tile's lens load (cloverleaf ribbons re-read the same tiles per vertex).
@@ -332,94 +380,219 @@ export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache, le
     const load = Math.max(0, Math.min(100, rawLoad)) / 100;
     return [trafficColor(load), ROAD_ALPHA * (0.55 + 0.45 * Math.min(1, load * 2.2 + 0.25))];
   };
+  return { b, tiles, mesh, loadOf, loadStyle, rec };
+}
 
+/** Emits the heat geometry of tile (tx, ty) if it is a painted road tile; any other tile emits nothing. */
+function emitTrafficTile(c: TrafficBuildCtx, t: Tile | undefined, tx: number, ty: number): void {
+  if (!t) return;
+  const { b, tiles, mesh, loadOf, loadStyle, rec } = c;
+  if (t.structure === 'highway_interchange') {
+    const w = t.multiTileSize?.w ?? (t.multiTileOrigin ? getMultiTileSize(t).w : 1);
+    const h = t.multiTileSize?.h ?? (t.multiTileOrigin ? getMultiTileSize(t).h : 1);
+    if (w > 1 || h > 1) {
+      if (!isMultiTilePrimary(t)) return;
+      let maxLoad: number | undefined;
+      for (let dy = 0; dy < h; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          const ct = tiles[ty + dy]?.[tx + dx];
+          const cl = loadOf(ct, tx + dx, ty + dy);
+          if (cl !== undefined) {
+            maxLoad = maxLoad === undefined ? cl : Math.max(maxLoad, cl);
+          }
+        }
+      }
+      if (maxLoad === undefined) return;
+      const fallbackLoad = maxLoad;
+      const v0 = b.pos.length / 3;
+      const s0 = rec ? rec.samples.length : 0;
+      const colorAt = (wx: number, wz: number): [RGB, number] => {
+        const sx = Math.floor(wx);
+        const sz = Math.floor(wz);
+        const st = tiles[sz]?.[sx];
+        if (rec) rec.samples.push(st && st.trafficLoad !== undefined ? sz * MAP_SIZE + sx : -1);
+        return loadStyle(loadOf(st, sx, sz) ?? fallbackLoad);
+      };
+      const paths = getCloverleafPaths(t, mesh, tiles);
+      emitRibbon3D(b, paths.upperDeck, paths.atGrade ? 0.39 : 0.84, DECK_OVERLAY_LIFT, colorAt);
+      emitRibbon3D(b, paths.lowerDeck, paths.w >= 4 || paths.atGrade ? 0.37 : 0.31, DECK_OVERLAY_LIFT, colorAt);
+      for (const loop of paths.loops) emitRibbon3D(b, loop, 0.17, DECK_OVERLAY_LIFT, colorAt);
+      for (const slip of paths.slipConnectors) emitRibbon3D(b, slip, 0.24, DECK_OVERLAY_LIFT, colorAt);
+      if (rec) {
+        rec.kind.push(1);
+        rec.v0.push(v0);
+        rec.vEnd.push(b.pos.length / 3);
+        rec.tile.push(ty * MAP_SIZE + tx);
+        rec.dim.push(0);
+        rec.s0.push(s0);
+      }
+      b.tiles++;
+      return;
+    }
+  }
+  if (!isOverlayRoadTile(t) || t.trafficLoad === undefined) return;
+  const [col, a0] = loadStyle(loadOf(t, tx, ty) ?? t.trafficLoad);
+  // Tunnel cells (not portals) are drawn dimmer: the load is real but the road is underground.
+  const a = t.isTunnel && !t.tunnelTube?.isPortal ? a0 * TUNNEL_CELL_ALPHA : a0;
+  const nW = isOverlayRoadTile(tiles[ty]?.[tx - 1]);
+  const nE = isOverlayRoadTile(tiles[ty]?.[tx + 1]);
+  const nN = isOverlayRoadTile(tiles[ty - 1]?.[tx]);
+  const nS = isOverlayRoadTile(tiles[ty + 1]?.[tx]);
+  const x0 = tx + (nW ? 0 : ROAD_INSET);
+  const x1 = tx + 1 - (nE ? 0 : ROAD_INSET);
+  const z0 = ty + (nN ? 0 : ROAD_INSET);
+  const z1 = ty + 1 - (nS ? 0 : ROAD_INSET);
+  const recV0 = b.pos.length / 3;
+  const curvedProfile =
+    t.structure === 'bridge' ||
+    t.structure === 'drawbridge' ||
+    t.structure === 'highway_ramp' ||
+    Boolean(t.elevatedDeck?.isRamp && t.elevatedDeck.kind !== 'el_rail') ||
+    (t.structure === 'road' && t.roadStyle === 'highway' && overpassLift(tiles, tx + 0.5, ty + 0.5) > 0);
+  if (curvedProfile) {
+    const sub = 4;
+    const base = b.pos.length / 3;
+    for (let j = 0; j <= sub; j++) {
+      const zz = z0 + ((z1 - z0) * j) / sub;
+      for (let i = 0; i <= sub; i++) {
+        const xx = x0 + ((x1 - x0) * i) / sub;
+        b.vert(xx, roadHeight(mesh, tiles, t, xx, zz), zz, col, a);
+      }
+    }
+    const stride = sub + 1;
+    for (let j = 0; j < sub; j++) {
+      for (let i = 0; i < sub; i++) {
+        const i0 = base + j * stride + i;
+        const i1 = i0 + 1;
+        const i3 = i0 + stride;
+        const i2 = i3 + 1;
+        b.idx.push(i0, i3, i2, i0, i2, i1);
+      }
+    }
+  } else {
+    const i0 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z0), z0, col, a);
+    const i1 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z0), z0, col, a);
+    const i2 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z1), z1, col, a);
+    const i3 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z1), z1, col, a);
+    b.idx.push(i0, i3, i2, i0, i2, i1);
+  }
+  if (rec) {
+    rec.kind.push(0);
+    rec.v0.push(recV0);
+    rec.vEnd.push(b.pos.length / 3);
+    rec.tile.push(ty * MAP_SIZE + tx);
+    rec.dim.push(t.isTunnel && !t.tunnelTube?.isPortal ? 1 : 0);
+    rec.s0.push(0);
+  }
+  if (!curvedProfile && needsTransit(t)) emitStripes(b, x0, z0, x1, z1, (x, z) => roadHeight(mesh, tiles, t, x, z));
+  b.tiles++;
+}
+
+/**
+ * Traffic heat ribbons: one inset quad per road tile (subdivided on curved ramps/bridges, ribboned on interchanges).
+ * Whole-map scan: the reference the cached-list build below must match exactly.
+ */
+export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache, lens?: LensData | null): OverlayGeometryData {
+  const c = makeTrafficCtx(tiles, mesh, lens);
   for (let ty = 0; ty < MAP_SIZE; ty++) {
     const row = tiles[ty];
     if (!row) continue;
-    for (let tx = 0; tx < MAP_SIZE; tx++) {
-      const t = row[tx];
-      if (!t) continue;
-      if (t.structure === 'highway_interchange') {
-        const w = t.multiTileSize?.w ?? (t.multiTileOrigin ? getMultiTileSize(t).w : 1);
-        const h = t.multiTileSize?.h ?? (t.multiTileOrigin ? getMultiTileSize(t).h : 1);
-        if (w > 1 || h > 1) {
-          if (!isMultiTilePrimary(t)) continue;
-          let maxLoad: number | undefined;
-          for (let dy = 0; dy < h; dy++) {
-            for (let dx = 0; dx < w; dx++) {
-              const ct = tiles[ty + dy]?.[tx + dx];
-              const cl = loadOf(ct, tx + dx, ty + dy);
-              if (cl !== undefined) {
-                maxLoad = maxLoad === undefined ? cl : Math.max(maxLoad, cl);
-              }
-            }
-          }
-          if (maxLoad === undefined) continue;
-          const fallbackLoad = maxLoad;
-          const colorAt = (wx: number, wz: number): [RGB, number] => {
-            const sx = Math.floor(wx);
-            const sz = Math.floor(wz);
-            return loadStyle(loadOf(tiles[sz]?.[sx], sx, sz) ?? fallbackLoad);
-          };
-          const paths = getCloverleafPaths(t, mesh, tiles);
-          emitRibbon3D(b, paths.upperDeck, paths.atGrade ? 0.39 : 0.84, DECK_OVERLAY_LIFT, colorAt);
-          emitRibbon3D(b, paths.lowerDeck, paths.w >= 4 || paths.atGrade ? 0.37 : 0.31, DECK_OVERLAY_LIFT, colorAt);
-          for (const loop of paths.loops) emitRibbon3D(b, loop, 0.17, DECK_OVERLAY_LIFT, colorAt);
-          for (const slip of paths.slipConnectors) emitRibbon3D(b, slip, 0.24, DECK_OVERLAY_LIFT, colorAt);
-          b.tiles++;
-          continue;
+    for (let tx = 0; tx < MAP_SIZE; tx++) emitTrafficTile(c, row[tx], tx, ty);
+  }
+  return c.b.finish();
+}
+
+/**
+ * Same geometry as `buildTrafficGeometry`, from a row-major list of packed tile indices (`y * MAP_SIZE + x`) that
+ * contains every tile the whole-map scan would paint (the index's ROAD class is a superset; the emitter re-checks).
+ */
+export function buildTrafficGeometryFromList(
+  tiles: Tile[][],
+  mesh: TerrainMeshCache,
+  lens: LensData | null | undefined,
+  list: ArrayLike<number>,
+  recolorOut?: { map: TrafficRecolorMap | null }
+): OverlayGeometryData {
+  const rec: RecolorRec | null = recolorOut
+    ? { kind: [], v0: [], vEnd: [], tile: [], dim: [], s0: [], samples: [] }
+    : null;
+  const c = makeTrafficCtx(tiles, mesh, lens, rec);
+  for (let k = 0; k < list.length; k++) {
+    const p = list[k];
+    const ty = Math.floor(p / MAP_SIZE);
+    const tx = p - ty * MAP_SIZE;
+    emitTrafficTile(c, tiles[ty]?.[tx], tx, ty);
+  }
+  if (recolorOut && rec) recolorOut.map = freezeRec(rec);
+  return c.b.finish();
+}
+
+/**
+ * Rewrites the colours of geometry built by `buildTrafficGeometryFromList` after only road loads changed (positions,
+ * indices and which tiles are painted or striped are unchanged). Uses the same load and ramp functions as the build,
+ * so the colours are bit-identical to a rebuild. Returns false when a tile no longer has a load (rebuild instead).
+ */
+export function recolorTrafficGeometry(
+  tiles: Tile[][],
+  lens: LensData | null | undefined,
+  data: OverlayGeometryData,
+  map: TrafficRecolorMap
+): boolean {
+  const c = makeTrafficCtx(tiles, null as unknown as TerrainMeshCache, lens);
+  const { loadOf, loadStyle } = c;
+  const col = data.colors;
+  const styles = new Map<number, [RGB, number]>();
+  const styleOf = (load: number): [RGB, number] => {
+    let st = styles.get(load);
+    if (!st) {
+      st = loadStyle(load);
+      styles.set(load, st);
+    }
+    return st;
+  };
+  const put = (v: number, st: [RGB, number], dim: boolean): void => {
+    col[v * 4] = st[0][0];
+    col[v * 4 + 1] = st[0][1];
+    col[v * 4 + 2] = st[0][2];
+    col[v * 4 + 3] = dim ? st[1] * TUNNEL_CELL_ALPHA : st[1];
+  };
+  for (let k = 0; k < map.kind.length; k++) {
+    const p = map.tile[k];
+    const ty = Math.floor(p / MAP_SIZE);
+    const tx = p - ty * MAP_SIZE;
+    const t = tiles[ty]?.[tx];
+    if (!t) return false;
+    if (map.kind[k] === 0) {
+      if (t.trafficLoad === undefined) return false;
+      const st = styleOf(loadOf(t, tx, ty) ?? t.trafficLoad);
+      const dim = map.dim[k] === 1;
+      for (let v = map.v0[k]; v < map.vEnd[k]; v++) put(v, st, dim);
+    } else {
+      const w = t.multiTileSize?.w ?? (t.multiTileOrigin ? getMultiTileSize(t).w : 1);
+      const h = t.multiTileSize?.h ?? (t.multiTileOrigin ? getMultiTileSize(t).h : 1);
+      let maxLoad: number | undefined;
+      for (let dy = 0; dy < h; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          const cl = loadOf(tiles[ty + dy]?.[tx + dx], tx + dx, ty + dy);
+          if (cl !== undefined) maxLoad = maxLoad === undefined ? cl : Math.max(maxLoad, cl);
         }
       }
-      if (!isOverlayRoadTile(t) || t.trafficLoad === undefined) continue;
-      const [c, a0] = loadStyle(loadOf(t, tx, ty) ?? t.trafficLoad);
-      // Tunnel cells (not portals) are drawn dimmer: the load is real but the road is underground.
-      const a = t.isTunnel && !t.tunnelTube?.isPortal ? a0 * TUNNEL_CELL_ALPHA : a0;
-      const nW = isOverlayRoadTile(tiles[ty]?.[tx - 1]);
-      const nE = isOverlayRoadTile(tiles[ty]?.[tx + 1]);
-      const nN = isOverlayRoadTile(tiles[ty - 1]?.[tx]);
-      const nS = isOverlayRoadTile(tiles[ty + 1]?.[tx]);
-      const x0 = tx + (nW ? 0 : ROAD_INSET);
-      const x1 = tx + 1 - (nE ? 0 : ROAD_INSET);
-      const z0 = ty + (nN ? 0 : ROAD_INSET);
-      const z1 = ty + 1 - (nS ? 0 : ROAD_INSET);
-      const curvedProfile =
-        t.structure === 'bridge' ||
-        t.structure === 'drawbridge' ||
-        t.structure === 'highway_ramp' ||
-        Boolean(t.elevatedDeck?.isRamp && t.elevatedDeck.kind !== 'el_rail') ||
-        (t.structure === 'road' && t.roadStyle === 'highway' && overpassLift(tiles, tx + 0.5, ty + 0.5) > 0);
-      if (curvedProfile) {
-        const sub = 4;
-        const base = b.pos.length / 3;
-        for (let j = 0; j <= sub; j++) {
-          const zz = z0 + ((z1 - z0) * j) / sub;
-          for (let i = 0; i <= sub; i++) {
-            const xx = x0 + ((x1 - x0) * i) / sub;
-            b.vert(xx, roadHeight(mesh, tiles, t, xx, zz), zz, c, a);
-          }
+      if (maxLoad === undefined) return false;
+      const n = (map.vEnd[k] - map.v0[k]) >> 1;
+      for (let i = 0; i < n; i++) {
+        const sp = map.samples[map.s0[k] + i];
+        let load = maxLoad;
+        if (sp >= 0) {
+          const sy = Math.floor(sp / MAP_SIZE);
+          load = loadOf(tiles[sy]?.[sp - sy * MAP_SIZE], sp - sy * MAP_SIZE, sy) ?? maxLoad;
         }
-        const stride = sub + 1;
-        for (let j = 0; j < sub; j++) {
-          for (let i = 0; i < sub; i++) {
-            const i0 = base + j * stride + i;
-            const i1 = i0 + 1;
-            const i3 = i0 + stride;
-            const i2 = i3 + 1;
-            b.idx.push(i0, i3, i2, i0, i2, i1);
-          }
-        }
-      } else {
-        const i0 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z0), z0, c, a);
-        const i1 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z0), z0, c, a);
-        const i2 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z1), z1, c, a);
-        const i3 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z1), z1, c, a);
-        b.idx.push(i0, i3, i2, i0, i2, i1);
-        if (needsTransit(t)) emitStripes(b, x0, z0, x1, z1, (x, z) => roadHeight(mesh, tiles, t, x, z));
+        const st = styleOf(load);
+        put(map.v0[k] + i * 2, st, false);
+        put(map.v0[k] + i * 2 + 1, st, false);
       }
-      b.tiles++;
     }
   }
-  return b.finish();
+  return true;
 }
 
 const GAP_DEAD_END: RGB = [0.96, 0.62, 0.04];
@@ -430,6 +603,11 @@ const GAP_RING_LIFT = 1.1;
 
 /** Amber markers on dead-end road tiles and red footprints under buildings with no connected road. */
 export function buildNetworkGapsGeometry(tiles: Tile[][], mesh: TerrainMeshCache): OverlayGeometryData {
+  return buildGapsGeometryFrom(tiles, mesh, findNetworkGaps(tiles));
+}
+
+/** The Gaps markers for an already computed set of gaps (whole-map or index based; same geometry either way). */
+export function buildGapsGeometryFrom(tiles: Tile[][], mesh: TerrainMeshCache, gaps: NetworkGaps): OverlayGeometryData {
   const b = new Builder();
   const quad = (x0: number, z0: number, x1: number, z1: number, h: (x: number, z: number) => number, c: RGB): void => {
     const i0 = b.vert(x0, h(x0, z0), z0, c, GAP_ALPHA);
@@ -439,7 +617,6 @@ export function buildNetworkGapsGeometry(tiles: Tile[][], mesh: TerrainMeshCache
     b.idx.push(i0, i3, i2, i0, i2, i1);
     b.tiles++;
   };
-  const gaps = findNetworkGaps(tiles);
   for (const d of gaps.deadEnds) {
     const t = tiles[d.y][d.x];
     quad(d.x + ROAD_INSET, d.y + ROAD_INSET, d.x + 1 - ROAD_INSET, d.y + 1 - ROAD_INSET, (x, z) => roadHeight(mesh, tiles, t, x, z), GAP_DEAD_END);
@@ -704,11 +881,97 @@ interface Layer {
   job: Generator<void, OverlayGeometryData, void> | null;
   /** True once the layer has geometry to show (it only fades in then). */
   hasGeo: boolean;
+  /** Indexed (traffic / gaps) layers: the next due rebuild must happen (new map, lens change, layer just shown). */
+  force: boolean;
+  /** `OverlayTileIndex.epoch` and the terrain mesh of the geometry on show. */
+  epoch: number;
+  meshRef: TerrainMeshCache | null;
+  /** `mesh.blockStamp` when the geometry on show was built, and the 16x16-tile blocks (plus a 1-block ring) it read terrain from. */
+  stamps: Uint32Array | null;
+  blocks: Uint8Array | null;
+  /** Traffic: per painted road tile, the load (+1000 when striped) the geometry on show was built from. */
+  sig: Float64Array | null;
+  /** Gaps: the markers of the geometry on show, flattened [nDead, x, y..., nDisc, x, y...]. */
+  gapKey: Int32Array | null;
+  /** Traffic: the geometry on show and its recolour map (a load-only change rewrites colours in place). */
+  data: OverlayGeometryData | null;
+  rec: TrafficRecolorMap | null;
+  /** Wall-clock second of the last full re-classification backstop. */
+  backstopSec: number;
 }
 
 /** Tint layers build time-sliced; the others (traffic, gaps) rebuild synchronously. */
 function isTintLayer(id: OverlayLayerId): boolean {
   return id === 'landValue' || id === 'pollution';
+}
+
+/** True when the height field changed in any block the layer's geometry read terrain from since it was built. */
+function terrainMoved(layer: Layer, mesh: TerrainMeshCache): boolean {
+  const stamps = layer.stamps;
+  const blocks = layer.blocks;
+  if (!stamps || !blocks) return true;
+  const now = mesh.blockStamp;
+  for (let b = 0; b < now.length; b++) if (blocks[b] !== 0 && now[b] !== stamps[b]) return true;
+  return false;
+}
+
+/**
+ * Blocks (GEO_BLOCKS x GEO_BLOCKS, 16x16 tiles each) holding road / travel tiles - and, for Gaps, its markers - plus
+ * the ring of blocks around them. Road heights read the terrain under the tile and (bridges, ramps, overpasses) at
+ * the other end of a span, which is itself a road tile or its neighbour.
+ */
+function blocksNear(ix: OverlayTileIndex, withMarkers: boolean): Uint8Array {
+  const out = new Uint8Array(GEO_BLOCKS * GEO_BLOCKS);
+  const mark = (p: number): void => {
+    const by = Math.floor(p / MAP_SIZE) >> GEO_BLOCK_SHIFT;
+    const bx = (p % MAP_SIZE) >> GEO_BLOCK_SHIFT;
+    for (let y = Math.max(0, by - 1); y <= Math.min(GEO_BLOCKS - 1, by + 1); y++) {
+      for (let x = Math.max(0, bx - 1); x <= Math.min(GEO_BLOCKS - 1, bx + 1); x++) out[y * GEO_BLOCKS + x] = 1;
+    }
+  };
+  const roads = ix.roads;
+  for (let k = 0; k < roads.length; k++) mark(roads[k]);
+  const travel = ix.travel;
+  for (let k = 0; k < travel.length; k++) mark(travel[k]);
+  const interest = ix.interest;
+  if (withMarkers && interest) for (let p = 0; p < interest.length; p++) if (interest[p] !== 0) mark(p);
+  return out;
+}
+
+function gapKeyOf(g: NetworkGaps): Int32Array {
+  const out = new Int32Array(2 + 2 * (g.deadEnds.length + g.disconnected.length));
+  let i = 0;
+  out[i++] = g.deadEnds.length;
+  for (const d of g.deadEnds) {
+    out[i++] = d.x;
+    out[i++] = d.y;
+  }
+  out[i++] = g.disconnected.length;
+  for (const d of g.disconnected) {
+    out[i++] = d.x;
+    out[i++] = d.y;
+  }
+  return out;
+}
+
+/** 0: identical, 1: only loads of tiles that stay painted and keep their stripe changed, 2: anything else. */
+function compareTrafficSig(a: Float64Array, b: Float64Array): 0 | 1 | 2 {
+  if (a.length !== b.length) return 2;
+  let loadOnly = false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x === y) continue;
+    if (x < 0 || y < 0 || x >= 1000 !== y >= 1000) return 2;
+    loadOnly = true;
+  }
+  return loadOnly ? 1 : 0;
+}
+
+function sameArray(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 export class DataOverlays3D {
@@ -720,6 +983,10 @@ export class DataOverlays3D {
   /** Per-frame tint build budget (ms); see TINT_SLICE_MS. One tint row per update is built regardless, so jobs finish. */
   public tintSliceMs = TINT_SLICE_MS;
   private lastNowSec = -1;
+  /** Cached road / travel / building tile lists for the Traffic and Gaps layers (used when update() gets a dirty source). */
+  public readonly index = new OverlayTileIndex();
+  /** Indexed Traffic / Gaps layers: due rebuilds that rebuilt geometry, recoloured it in place, or were skipped (tests, tools). */
+  public readonly stats = { rebuilds: 0, recolors: 0, skips: 0 };
   private lens: LensData | null = null;
   // Cheap change-detection fields for the lens (same equivalence as lensKey, without building a string every frame)
   private lensPurpose = 'all';
@@ -748,6 +1015,7 @@ export class DataOverlays3D {
     if (layer) {
       layer.lastBuildSec = -1e9;
       layer.lastVersion = -1;
+      layer.force = true;
     }
   }
 
@@ -764,7 +1032,7 @@ export class DataOverlays3D {
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       this.group.add(mesh);
-      this.layers.push({ id, mesh, mat, lastBuildSec: -1e9, lastVersion: -1, lastTiles: null, wasOn: false, cx: -1e9, cz: -1e9, job: null, hasGeo: false });
+      this.layers.push({ id, mesh, mat, lastBuildSec: -1e9, lastVersion: -1, lastTiles: null, wasOn: false, cx: -1e9, cz: -1e9, job: null, hasGeo: false, force: true, epoch: -1, meshRef: null, stamps: null, blocks: null, sig: null, gapKey: null, data: null, rec: null, backstopSec: -1e9 });
     }
     this.updateOrder = [...this.layers].sort((a, b) => Number(!isTintLayer(b.id)) - Number(!isTintLayer(a.id)));
     scene.add(this.group);
@@ -781,7 +1049,12 @@ export class DataOverlays3D {
     layer.hasGeo = true;
   }
 
-  /** Call once per frame before rendering. `nowSec` is wall-clock seconds. */
+  /**
+   * Call once per frame before rendering. `nowSec` is wall-clock seconds.
+   * `source` (pass the WorldState) lets the Traffic and Gaps layers follow the dirty-tile stream: they then walk cached
+   * road / building lists and rebuild only when their inputs changed. Call this BEFORE the renderer's frame (which
+   * trims the stream). Without it they re-scan the whole map at every due rebuild, as before.
+   */
   public update(
     tiles: Tile[][],
     mesh: TerrainMeshCache,
@@ -790,7 +1063,8 @@ export class DataOverlays3D {
     nowSec: number,
     dtSec: number,
     centreX = MAP_SIZE / 2,
-    centreZ = MAP_SIZE / 2
+    centreZ = MAP_SIZE / 2,
+    source?: OverlayDirtySource
   ): void {
     // Fade on our own wall clock (rAF dt can be negative/clamped on slow frames): ~120 ms to full.
     const dt = this.lastNowSec < 0 ? 1 : Math.max(0, Math.min(0.5, nowSec - this.lastNowSec));
@@ -800,7 +1074,12 @@ export class DataOverlays3D {
     let built = false;
     const deadline = performance.now() + this.tintSliceMs; // shared by all tint layers this frame
     let tintProgressed = false; // one row per frame is guaranteed overall (not per layer), so jobs always finish
-    // Traffic first: its ~3 ms synchronous rebuild then counts against the frame budget the tints share.
+    // With a dirty source the Traffic / Gaps layers walk cached tile lists and skip rebuilds that cannot change
+    // anything. The index must follow the dirty stream every frame it is in use (the renderer trims it after this).
+    const useIndex = source !== undefined && (flags.traffic || flags.network_gaps === true);
+    if (useIndex) this.index.sync(tiles, source!);
+    else this.index.markStale();
+    // Traffic first: its synchronous rebuild then counts against the frame budget the tints share.
     for (const layer of this.updateOrder) {
       const on = flags[layer.id];
       // A new map (new game / load) while the tint is on: the old map's tint must fade out while the new one builds.
@@ -830,6 +1109,7 @@ export class DataOverlays3D {
       // the newest centre: restarting on every recentre starved the tint while panning (a job takes ~20 frames;
       // panning over TINT_RECENTRE tiles in that time threw it away before it ever completed).
       const mustRestart = !layer.wasOn || layer.lastTiles !== tiles;
+      if (stale && !tint && (mustRestart || layer.meshRef !== mesh)) layer.force = true;
       if (stale && (!layer.job || mustRestart)) {
         // Stamp the request now so a build in progress is not restarted every frame.
         layer.lastBuildSec = nowSec;
@@ -847,10 +1127,17 @@ export class DataOverlays3D {
           });
         } else {
           const t0 = performance.now();
-          this.apply(layer, layer.id === 'network_gaps' ? buildNetworkGapsGeometry(tiles, mesh) : buildTrafficGeometry(tiles, mesh, this.lens)); // ~3 ms: not worth slicing
-          buildMs += performance.now() - t0;
-          built = true;
-          tintProgressed = true; // this frame already paid for traffic: tints only use what budget is left
+          let rebuilt = true;
+          if (useIndex) {
+            rebuilt = this.buildIndexed(layer, tiles, mesh, nowSec);
+          } else {
+            this.apply(layer, layer.id === 'network_gaps' ? buildNetworkGapsGeometry(tiles, mesh) : buildTrafficGeometry(tiles, mesh, this.lens));
+          }
+          if (rebuilt) {
+            buildMs += performance.now() - t0;
+            built = true;
+            tintProgressed = true; // this frame already paid for traffic: tints only use what budget is left
+          }
         }
       }
       if (layer.job && (!tintProgressed || performance.now() < deadline)) {
@@ -867,6 +1154,96 @@ export class DataOverlays3D {
       }
     }
     if (built) this.lastBuildMs = buildMs;
+  }
+
+  /**
+   * Indexed rebuild of a Traffic / Gaps layer that is due. Rebuilds the geometry only when something that feeds it
+   * changed: the layer was forced (new map, lens, just shown, backstop), the index saw a tile change near the
+   * network (`epoch`), the terrain moved (`geoVersion`), or - the one input nothing signals - a painted road's load
+   * (Traffic) or the set of gap markers (Gaps) differs from what is on show. Returns true when it rebuilt.
+   */
+  private buildIndexed(layer: Layer, tiles: Tile[][], mesh: TerrainMeshCache, nowSec: number): boolean {
+    const ix = this.index;
+    if (nowSec - layer.backstopSec >= OVERLAY_BACKSTOP_SEC) {
+      layer.backstopSec = nowSec;
+      ix.rescan(tiles, true); // bumps the epoch (and so rebuilds) only if a class or a road's fingerprint differs
+    }
+    const moved = layer.force || layer.epoch !== ix.epoch || layer.meshRef !== mesh || terrainMoved(layer, mesh);
+    if (layer.id === 'network_gaps') {
+      const gaps = findNetworkGapsIndexed(tiles, ix);
+      const key = gapKeyOf(gaps);
+      if (!moved && layer.gapKey !== null && sameArray(layer.gapKey, key)) {
+        this.stats.skips++;
+        return false;
+      }
+      this.apply(layer, buildGapsGeometryFrom(tiles, mesh, gaps));
+      layer.gapKey = key;
+      this.markGapInterest(tiles, gaps);
+    } else {
+      const list = ix.roads;
+      const sig = this.trafficSignature(tiles, list);
+      if (!moved && layer.sig !== null) {
+        const diff = compareTrafficSig(layer.sig, sig);
+        if (diff === 0) {
+          this.stats.skips++;
+          return false;
+        }
+        if (diff === 1 && layer.data && layer.rec && recolorTrafficGeometry(tiles, this.lens, layer.data, layer.rec)) {
+          // Only loads moved: keep positions and indices, upload just the colours.
+          const attr = layer.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+          attr.needsUpdate = true;
+          layer.sig = sig;
+          this.stats.recolors++;
+          return true;
+        }
+      }
+      const out: { map: TrafficRecolorMap | null } = { map: null };
+      const data = buildTrafficGeometryFromList(tiles, mesh, this.lens, list, out);
+      this.apply(layer, data);
+      layer.data = data;
+      layer.rec = out.map;
+      layer.sig = sig;
+    }
+    this.stats.rebuilds++;
+    layer.force = false;
+    layer.epoch = ix.epoch;
+    layer.meshRef = mesh;
+    layer.stamps = mesh.blockStamp.slice();
+    layer.blocks = blocksNear(ix, layer.id === 'network_gaps');
+    return true;
+  }
+
+  /** What the traffic geometry reads that no dirty mark announces: each painted road's load and its transit stripe. */
+  private trafficSignature(tiles: Tile[][], list: Int32Array): Float64Array {
+    const prepared = prepareLens(this.lens);
+    const out = new Float64Array(list.length);
+    for (let k = 0; k < list.length; k++) {
+      const p = list[k];
+      const t = tiles[Math.floor(p / MAP_SIZE)]?.[p % MAP_SIZE];
+      let v = -1; // no load: not painted
+      if (t && t.trafficLoad !== undefined) {
+        v = prepared ? lensLoadFast(prepared, t, p) : t.trafficLoad;
+        if (needsTransit(t)) v += 1000;
+      }
+      out[k] = v;
+    }
+    return out;
+  }
+
+  /** Tiles whose surroundings the Gaps markers depend on, so a nearby tile change reaches the layer's epoch check. */
+  private markGapInterest(tiles: Tile[][], gaps: NetworkGaps): void {
+    const interest = (this.index.interest ??= new Uint8Array(MAP_SIZE * MAP_SIZE));
+    interest.fill(0);
+    for (const d of gaps.deadEnds) interest[d.y * MAP_SIZE + d.x] = 1;
+    for (const d of gaps.disconnected) {
+      const t = tiles[d.y][d.x];
+      const size = t.multiTileOrigin ? getMultiTileSize(t) : { w: 1, h: 1 };
+      for (let dy = 0; dy < size.h; dy++) {
+        for (let dx = 0; dx < size.w; dx++) {
+          if (d.x + dx < MAP_SIZE && d.y + dy < MAP_SIZE) interest[(d.y + dy) * MAP_SIZE + d.x + dx] = 1;
+        }
+      }
+    }
   }
 
   /** Vertex count of an overlay's current mesh (debug / tests). */

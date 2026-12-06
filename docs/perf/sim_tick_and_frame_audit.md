@@ -44,6 +44,17 @@ Tests: `idlePollThrottle.test.ts` (fast). A mutation check (throttle disabled) f
 Behaviour change to know about: a soldier or medic cart that found nothing notices plague or an
 enemy that *walks into range* up to ~0.24 s later at 60 fps (a newly spawned unit is noticed at once). At the engine's 0.25 s step there is no delay.
 
+## Round 2 (four parallel agents, same day)
+
+| Lead | Outcome |
+|---|---|
+| Skip the post-AI `evaluateCitySystems` pass (lead 1) and skip `recalculateTerritories` when unchanged (lead 3) | **Not shippable as framed.** Measured on the showcase city: in 40 of 40 ticks the AI step writes `structure`, `multiTileOrigin`, `buildProgress`, `hp` (and civ stockpiles) between the two passes, so a "nothing changed" skip never fires, and a content fingerprint of the map (~2.9 ms) costs about as much as it would save. Instead `recalculateTerritories` was made cheaper with identical output (one typed-array copy of owners in the first loop, then the second loop only visits tiles whose owner changed): 6.9 -> 4.2 ms and 3.2 -> 2.0 ms per call in-process. The tick median moves within noise. `territoryRecalcEquivalence.test.ts` (heavy) keeps the original function as the reference and compares hashes tick by tick. The real fix for the tick is slicing it across frames or the Web Worker tick (needs struct-of-arrays first). |
+| `stepElementsTick` timer walk (lead 5) | Flagged-tile list (64 KB bitmap per world, rebuilt by a full walk every 6 macro ticks). **Opt-in** (`setElementsIndexEnabled`), switched on in `main.ts`; tests keep the full walk. 1.8 -> 0.3-0.4 ms median, ~3,000 tiles visited instead of 65,536. Two writers in `civAi.ts` (amphitheater blessing, compost fertility) call `noteElementsTile`. |
+| `getRealtimeStructureCensus` (lead 8) | Most walks came from the 0.25 s age bound, not from dirty bumps. `setRealtimeCensusMaxAge(TRUSTED_CENSUS_MAX_AGE_S = 4)`, **opt-in**, on in `main.ts`: signalled changes and macro ticks still re-walk at once, an unsignalled structure write is seen within about one macro tick. Walks 252 -> 85 over 3,200 frames. |
+| Per-frame allocations (lead 7) | Done and on for everyone: paladin index rebuilt in place, closure-free `.some` replacements, `for in` war check. |
+| Traffic / Gaps overlay rebuilds (lead 4) | Cached per-class tile lists (`overlayTileIndex.ts`) kept current from `dirtyTileCoords`, with skip / recolour / rebuild outcomes and an 8 s whole-map safety net. Switched on by passing the world to `DataOverlays3D.update(..., state)` in `main.ts`. Steady-state traffic 4.7 -> 0.05 ms median, gaps 4.4 -> 0.14-0.23 ms, in a growing city a rebuild is still ~3-3.8 ms (terrain next to roads changes). Geometry is compared bit for bit against the whole-map builders in `overlayIndexedBuild.test.ts`. |
+| Chunk-build buffer pool (lead 6) | The pool already existed; the benchmark never released. See lead 6 below (corrected). |
+
 ## Not done, with the measured cost and the approach
 
 Ordered by what the player would gain.

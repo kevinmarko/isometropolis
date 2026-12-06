@@ -48,6 +48,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/r1_r3_r5_regressions.test.ts', // ~14 s
   'src/__tests__/simIndexesHash.test.ts', // ~9 s: showcase city stepped twice (index and census opt-ins on / off)
   'src/__tests__/simulation_expansion.test.ts', // ~11 s
+  'src/__tests__/territoryRecalcEquivalence.test.ts', // ~13 s: showcase city stepped twice (old / new territory recalc)
   'src/__tests__/expansionFeatures.test.ts', // ~10 s
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/utilPowerAiSim.test.ts', // ~15 s: long computer-civ sim (utilities overhaul, workstream A)
