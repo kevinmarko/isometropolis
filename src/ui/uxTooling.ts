@@ -1,5 +1,6 @@
 /**
- * ux-tooling HUD: time-of-day slider + day speed, 3D data-overlay toggles, building info card and the tour card.
+ * ux-tooling HUD: time-of-day slider + day speed, the Transit lines toggle and Replay tour (in the World Overlays card),
+ * the traffic trip chips and diagnosis card, the building info card and the tour card.
  *
  * All DOM is injected from here (and its stylesheet from UX_CSS) so index.html / style.css stay untouched and the
  * controls degrade to nothing if an anchor element is missing. main.ts wires the callbacks.
@@ -10,7 +11,7 @@ import { TRIP_PURPOSES, TRIP_PURPOSE_DEFS } from '../sim/tripPurposes.ts';
 import { ALL_TRAFFIC, type LensPurpose, type TrafficLens } from '../sim/trafficLens.ts';
 import type { TrafficDiagnosis } from '../sim/trafficDiagnosis.ts';
 import { DIAG_CSS, renderTrafficDiagnosis } from './trafficDiagnosisView.ts';
-import { DataOverlayFlags, UxOverlayId, landValueColor, pollutionColor, trafficColor } from '../render3d/overlays3d.ts';
+import type { DataOverlayFlags, UxOverlayId } from '../render3d/overlays3d.ts';
 import { transitLegendColor } from '../render3d/transitOverlay3d.ts';
 import type { TourStep } from './tour.ts';
 
@@ -22,10 +23,10 @@ export const UX_CSS = `
 .ux-time input[type=range]{width:96px;accent-color:var(--accent)}
 .ux-time select{background:#15171a;color:var(--text-main);border:1px solid var(--border-subtle);border-radius:6px;font-size:11px;padding:1px 2px}
 .ux-time-readout{min-width:38px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-main)}
-#ux-overlays-card .ux-ov-row{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
-#ux-overlays-card .ux-ov-grad{height:5px;border-radius:999px;border:1px solid var(--border-subtle);opacity:.35}
-#ux-overlays-card button[aria-pressed=true]+.ux-ov-grad{opacity:1}
-#ux-overlays-card .ux-ov-grid{display:grid;grid-template-columns:1fr;gap:2px}
+#ux-ov-extras{margin-top:6px}
+#ux-ov-extras .ux-ov-row{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
+#ux-ov-extras .ux-ov-grad{height:5px;border-radius:999px;border:1px solid var(--border-subtle);opacity:.35}
+#ux-ov-extras button[aria-pressed=true]+.ux-ov-grad{opacity:1}
 .ux-tour-replay{margin-top:4px;width:100%}
 .ux-card{position:absolute;z-index:30;min-width:190px;max-width:250px;padding:8px 10px;border-radius:10px;background:rgba(11,18,34,.95);border:1px solid var(--border-accent);box-shadow:0 8px 24px rgba(0,0,0,.45);color:var(--text-main);font-size:12px;line-height:1.4;pointer-events:auto}
 .ux-card h3{margin:0 18px 4px 0;font-size:13px;color:var(--gold)}
@@ -65,6 +66,8 @@ export interface UxDeps {
   onOverlays(flags: DataOverlayFlags): void;
   /** The traffic heatmap's purpose lens changed (all traffic, or one trip purpose). */
   onTrafficLens?(lens: TrafficLens): void;
+  /** Switch World Overlays to its Traffic view (the diagnosis's "show only these trips" needs the heatmap on). */
+  onShowTrafficOverlay?(): void;
   /** Current traffic diagnosis for the player's city (null before there is one). Called about once a second while shown. */
   getTrafficDiagnosis?(): TrafficDiagnosis | null;
   /** Centre the camera on a tile (the diagnosis's "jump to this hard spot"). */
@@ -110,6 +113,8 @@ export class UxHud {
   private anchored: Element[] = [];
   private readonly toggleBtns = new Map<UxOverlayId, HTMLButtonElement>();
   private lensEl: HTMLElement | null = null;
+  /** True while World Overlays is on its Traffic view (the heatmap is shown, so the trip chips are too). */
+  private trafficShown = false;
   private diagBody: HTMLElement | null = null;
   private diagDetails: HTMLDetailsElement | null = null;
   /** Last HTML written into the diagnosis body: skip the DOM write (which drops hover/focus) when unchanged. */
@@ -170,63 +175,42 @@ export class UxHud {
       }
     }
 
-    // ---- 3D data overlays card
+    // ---- World Overlays extras. The old "3D Data Overlays" card (traffic / land value / pollution toggles) is gone: the
+    // World Overlays buttons are how those are read now. Two things only that card offered stay reachable, so they sit
+    // at the bottom of the World Overlays card: the Transit lines toggle and Replay tour.
     const ovCard = doc.getElementById('overlay-toolbar')?.closest('.panel-card');
-    const card = doc.createElement('section');
-    card.className = 'panel-card';
-    card.id = 'ux-overlays-card';
-    card.innerHTML = `<h2 class="panel-heading">3D Data Overlays</h2>
-      <div class="ux-ov-grid">
-        ${(
-          [
-            ['traffic', 'Traffic heatmap', trafficColor, 'Road congestion painted on the roads: green free, amber busy, red jammed. White stripes: jammed with no transit nearby, a good place for a bus or tram line'],
-            ['landValue', 'Land value', landValueColor, 'Neighbourhood land value tint'],
-            ['pollution', 'Pollution', pollutionColor, 'Smog and industrial pollution tint'],
-            ['transit', 'Transit lines', transitLegendColor, 'Every bus, tram, rail, metro and ferry line in its own colour, with its stops'],
-          ] as const
-        )
-          .map(
-            ([id, label, fn, tip]) =>
-              `<div class="ux-ov-row"><div class="overlay-grid" style="grid-template-columns:1fr"><button type="button" data-ux-overlay="${id}" aria-pressed="false" title="${tip}">${label}</button></div><div class="ux-ov-grad" style="background:${gradientCss(fn)}"></div></div>`
-          )
-          .join('')}
-      </div>
-      <div class="ux-lens" id="ux-traffic-lens" hidden role="group" aria-label="Traffic heatmap: which trips">
-        <button type="button" data-ux-lens="all" aria-pressed="true" title="All traffic together">All</button>
-        ${TRIP_PURPOSES.map((p) => `<button type="button" data-ux-lens="${p}" aria-pressed="false" title="Only ${TRIP_PURPOSE_DEFS[p].plain}">${TRIP_PURPOSE_DEFS[p].icon} ${TRIP_PURPOSE_DEFS[p].label}</button>`).join('')}
-        <label class="ux-lens-peak" title="Show the chosen trips at their own busiest hour, whatever the time of day is now"><input type="checkbox" id="ux-lens-peak"> at their peak hour</label>
-      </div>
+    const extras = doc.createElement('div');
+    extras.id = 'ux-ov-extras';
+    extras.innerHTML = `<div class="ux-ov-row"><div class="overlay-grid" style="grid-template-columns:1fr"><button type="button" data-ux-overlay="transit" aria-pressed="false" title="Every bus, tram, rail, metro and ferry line in its own colour, with its stops">Transit lines</button></div><div class="ux-ov-grad" style="background:${gradientCss(transitLegendColor)}"></div></div>
       <button type="button" class="secondary-btn ux-tour-replay" id="ux-tour-replay" title="Replay the guided tour">Replay tour</button>`;
-    if (ovCard) ovCard.insertAdjacentElement('afterend', card);
-    else doc.querySelector('.side-panel, aside')?.appendChild(card);
-    card.addEventListener('click', (e) => {
+    if (ovCard) ovCard.appendChild(extras);
+    else doc.querySelector('.side-panel, aside')?.appendChild(extras);
+    extras.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-overlay]');
       if (btn) {
         const id = btn.dataset.uxOverlay as UxOverlayId;
         this.setOverlay(id, !this.flags[id]);
         return;
       }
-      const lensBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-lens]');
-      if (lensBtn) {
-        this.setLens(lensBtn.dataset.uxLens as LensPurpose);
-        return;
-      }
       if ((e.target as HTMLElement).closest('#ux-tour-replay')) this.deps.onReplayTour();
     });
-    card.addEventListener('change', (e) => {
-      if ((e.target as HTMLElement).id === 'ux-lens-peak') {
-        this.lens = { ...this.lens, atPeak: (e.target as HTMLInputElement).checked };
-        this.deps.onTrafficLens?.({ ...this.lens });
-      }
-    });
-    this.lensEl = card.querySelector('#ux-traffic-lens');
+    extras.querySelectorAll<HTMLButtonElement>('button[data-ux-overlay]').forEach((b) => this.toggleBtns.set(b.dataset.uxOverlay as UxOverlayId, b));
 
-    // ---- traffic diagnosis card (under the overlays card): hard spots, who is stuck in them, what to build
+    // ---- traffic card (under World Overlays): which trips the Traffic overlay shows, plus the diagnosis of hard spots,
+    // who is stuck in them and what to build
     const diag = doc.createElement('section');
     diag.className = 'panel-card';
     diag.id = 'ux-traffic-diag';
-    diag.innerHTML = `<details><summary class="panel-heading" style="cursor:pointer">Traffic Diagnosis</summary><div id="ux-traffic-diag-body" class="insp-k">Open to see where traffic hurts and why.</div></details>`;
-    card.insertAdjacentElement('afterend', diag);
+    diag.innerHTML = `<div class="ux-lens" id="ux-traffic-lens" hidden role="group" aria-label="Traffic overlay: which trips">
+        <div class="ux-lens-title">Show only these trips on the Traffic overlay</div>
+        <button type="button" data-ux-lens="all" aria-pressed="true" title="All traffic together">All</button>
+        ${TRIP_PURPOSES.map((p) => `<button type="button" data-ux-lens="${p}" aria-pressed="false" title="Only ${TRIP_PURPOSE_DEFS[p].plain}">${TRIP_PURPOSE_DEFS[p].icon} ${TRIP_PURPOSE_DEFS[p].label}</button>`).join('')}
+        <label class="ux-lens-peak" title="Show the chosen trips at their own busiest hour, whatever the time of day is now"><input type="checkbox" id="ux-lens-peak"> at their peak hour</label>
+      </div>
+      <details><summary class="panel-heading" style="cursor:pointer">Traffic Diagnosis</summary><div id="ux-traffic-diag-body" class="insp-k">Open to see where traffic hurts and why.</div></details>`;
+    if (ovCard) ovCard.insertAdjacentElement('afterend', diag);
+    else extras.insertAdjacentElement('afterend', diag);
+    this.lensEl = diag.querySelector('#ux-traffic-lens');
     this.diagBody = diag.querySelector('#ux-traffic-diag-body');
     this.diagDetails = diag.querySelector('details');
     this.diagDetails!.addEventListener('toggle', () => {
@@ -240,14 +224,27 @@ export class UxHud {
         this.deps.onFocusTile?.(x, y);
         return;
       }
-      const lensBtn = (e.target as HTMLElement).closest<HTMLElement>('[data-diag-lens]');
+      const lensBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-lens]');
       if (lensBtn) {
-        // Show just that kind of trip on the road heatmap (turning the heatmap on if it is off)
-        if (!this.flags.traffic) this.setOverlay('traffic', true);
-        this.setLens(lensBtn.dataset.diagLens as LensPurpose);
+        this.setLens(lensBtn.dataset.uxLens as LensPurpose);
+        return;
+      }
+      const diagLens = (e.target as HTMLElement).closest<HTMLElement>('[data-diag-lens]');
+      if (diagLens) {
+        // Show just that kind of trip on the road heatmap (switching World Overlays to Traffic if it is not showing)
+        if (!this.flags.traffic && !this.trafficShown) {
+          if (this.deps.onShowTrafficOverlay) this.deps.onShowTrafficOverlay();
+          else this.setOverlay('traffic', true);
+        }
+        this.setLens(diagLens.dataset.diagLens as LensPurpose);
       }
     });
-    card.querySelectorAll<HTMLButtonElement>('button[data-ux-overlay]').forEach((b) => this.toggleBtns.set(b.dataset.uxOverlay as UxOverlayId, b));
+    diag.addEventListener('change', (e) => {
+      if ((e.target as HTMLElement).id === 'ux-lens-peak') {
+        this.lens = { ...this.lens, atPeak: (e.target as HTMLInputElement).checked };
+        this.deps.onTrafficLens?.({ ...this.lens });
+      }
+    });
 
     // ---- floating cards live inside the viewport
     const host = (doc.querySelector('.viewport-wrap') as HTMLElement | null) ?? doc.body;
@@ -299,6 +296,12 @@ export class UxHud {
     this.deps.onOverlays({ ...this.flags });
   }
 
+  /** World Overlays moved onto (or off) its Traffic view: show or hide the trip chips to match. */
+  public setTrafficShown(shown: boolean): void {
+    this.trafficShown = shown;
+    this.syncTraffic(Date.now());
+  }
+
   /** Pick which trips the traffic heatmap shows (a trip purpose, or 'all'). */
   public setLens(purpose: LensPurpose): void {
     this.lens = { ...this.lens, purpose };
@@ -314,7 +317,7 @@ export class UxHud {
    */
   public syncTraffic(nowMs: number): void {
     if (this.lensEl) {
-      const hide = !this.flags.traffic;
+      const hide = !(this.flags.traffic || this.trafficShown);
       if (this.lensEl.hidden !== hide) this.lensEl.hidden = hide;
     }
     if (!this.diagBody || !this.diagDetails?.open || !this.deps.getTrafficDiagnosis) return;

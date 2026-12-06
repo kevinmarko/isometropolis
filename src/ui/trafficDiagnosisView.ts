@@ -127,7 +127,9 @@ export const DIAG_CSS = `
 #ux-traffic-diag .diag-heavy .diag-level{background:#eab308;color:#111}
 #ux-traffic-diag .diag-fixes{margin:4px 0 0;padding-left:0;list-style:none;font-size:11px;color:var(--text-muted)}
 #ux-traffic-diag .diag-fixes li{margin:2px 0}
-#ux-overlays-card .ux-lens{display:flex;flex-wrap:wrap;gap:3px;margin:2px 0 6px}
-#ux-overlays-card .ux-lens button{font-size:11px;padding:2px 6px}
-#ux-overlays-card .ux-lens-peak{display:flex;align-items:center;gap:4px;font-size:10px;color:var(--text-muted);width:100%}
+#ux-traffic-diag .ux-lens{display:flex;flex-wrap:wrap;gap:3px;margin:2px 0 8px}
+#ux-traffic-diag .ux-lens[hidden]{display:none}
+#ux-traffic-diag .ux-lens button{font-size:11px;padding:2px 6px}
+#ux-traffic-diag .ux-lens-title{width:100%;font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--gold)}
+#ux-traffic-diag .ux-lens-peak{display:flex;align-items:center;gap:4px;font-size:10px;color:var(--text-muted);width:100%}
 `;

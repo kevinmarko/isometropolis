@@ -90,6 +90,7 @@ import {
 } from './workforce.ts';
 import {
   autoCurateArtifactsInWorld,
+  collectCuratableLandmarkTiles,
   excavateRuinsTile,
   isFerryLineOperational,
   maybeDiscoverTunnelArtifact,
@@ -6124,9 +6125,13 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     if (ctx.recalculatePopulation) ctx.recalculatePopulation();
     else ctx.recalculatePopAndCap();
   }
+  // One whole-map pass finds every museum / cathedral for all computer civs; each used to rescan all 65k tiles on
+  // every tick, even with nothing to curate. The per-civ owner / progress checks still run on this short list.
+  let curatableLandmarks: Tile[] | null = null;
   for (const civ of ctx.civs) {
     if (civ.isAlive && civ.id !== ctx.chosenCivId) {
-      autoCurateArtifactsInWorld(ctx, civ.id);
+      curatableLandmarks ??= collectCuratableLandmarkTiles(ctx.tiles);
+      autoCurateArtifactsInWorld(ctx, civ.id, curatableLandmarks);
     }
   }
   const postSystemsByCiv = evaluateCitySystems(ctx, { reuseBorders: true });

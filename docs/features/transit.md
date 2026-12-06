@@ -71,7 +71,7 @@ The rule works both ways. Under a standing viaduct only the low works in `PASSES
 
 ## 3D line overlay (`render3d/transitOverlay3d.ts`)
 
-"Transit lines" button in the 3D Data Overlays card (`ui/uxTooling.ts`, flag `ux.flags.transit`). `TransitLineOverlay3D` is created lazily in `main.ts`, one transparent depth-tested mesh (1 draw call), rebuilt while shown when the line signature or tiles change, or at most once a second on a render version change. `buildTransitOverlayGeometry(lines, tiles, mesh)` is pure apart from height sampling.
+"Transit lines" button at the bottom of the World Overlays card (`ui/uxTooling.ts`, flag `ux.flags.transit`; the Line Builder also switches it on). `TransitLineOverlay3D` is created lazily in `main.ts`, one transparent depth-tested mesh (1 draw call), rebuilt while shown when the line signature or tiles change, or at most once a second on a render version change. `buildTransitOverlayGeometry(lines, tiles, mesh)` is pure apart from height sampling.
 
 ## Underground view (`render/undergroundRenderer.ts`)
 

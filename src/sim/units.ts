@@ -1005,6 +1005,62 @@ function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
   }
 }
 
+// ---- Idle-poll throttle ---------------------------------------------------------------------------------------------
+// Soldiers, fire engines and medic carts look for something to act on (a foe, a hostile building, a fire, plague) on
+// every frame, and almost always find nothing. A miss costs a scan of every unit or of a few thousand tiles
+// (profile: ~55% of stepRealtime), so after an empty scan a unit does not repeat the same-or-smaller scan for
+// SCAN_HOLD_BASE_S..+0.09 s of sim time. That is under one 0.25 s step, so callers stepping at the engine's largest
+// substep (most tests) still scan every step; at 60 fps a unit scans every ~9-14 frames. Only misses are held: a
+// unit that has a target keeps picking the nearest one every frame. State lives in a WeakMap, not on the unit, so it
+// is never saved, hashed or copied into a snapshot.
+//
+// A hold also ends the moment any unit is spawned (`noteUnitSpawned`, called by `WorldState.spawnUnit`): a miss only
+// says "nothing was there", and a brand-new unit (a dragon, a raiding party, a fresh garrison) is exactly the thing
+// the earlier scan could not have seen. Spawns are rare next to frames, so the throttle keeps nearly all its savings.
+const SCAN_FOE = 0;
+const SCAN_STRUCTURE = 1;
+const SCAN_COAST = 2;
+const SCAN_HAZARD = 3;
+const SCAN_KINDS = 4;
+export const SCAN_HOLD_BASE_S = 0.15;
+const SCAN_SLOTS = 3; // per kind: hold-until time, radius that came up empty, spawn epoch at the miss
+const scanMissByUnit = new WeakMap<UnitAgent, Float64Array>();
+/** Bumped on every unit spawn; a miss recorded before the latest spawn no longer holds. */
+let scanEpoch = 0;
+export function noteUnitSpawned(): void {
+  scanEpoch++;
+}
+/** Sim seconds stepped by `stepUnitsRealtime` so far (monotonic; only differences matter). */
+let scanClock = 0;
+
+function scanHeld(u: UnitAgent, kind: number, radius: number): boolean {
+  const rec = scanMissByUnit.get(u);
+  if (rec === undefined) return false;
+  const i = kind * SCAN_SLOTS;
+  return scanClock < rec[i] && radius <= rec[i + 1] && rec[i + 2] === scanEpoch;
+}
+
+function noteScanMiss(u: UnitAgent, kind: number, radius: number): void {
+  let rec = scanMissByUnit.get(u);
+  if (!rec) {
+    rec = new Float64Array(SCAN_KINDS * SCAN_SLOTS);
+    scanMissByUnit.set(u, rec);
+  }
+  // Stagger by id so a whole army does not rescan on the same frame.
+  const i = kind * SCAN_SLOTS;
+  rec[i] = scanClock + SCAN_HOLD_BASE_S + (((u.id % 4) + 4) % 4) * 0.03;
+  rec[i + 1] = radius;
+  rec[i + 2] = scanEpoch;
+}
+
+/** Runs `scan` unless this unit's last identical-or-larger scan came up empty a moment ago. */
+function throttledScan<T>(u: UnitAgent, kind: number, radius: number, scan: () => T | null): T | null {
+  if (scanHeld(u, kind, radius)) return null;
+  const hit = scan();
+  if (hit === null) noteScanMiss(u, kind, radius);
+  return hit;
+}
+
 function findNearestFoe(
   ctx: WorldContext,
   u: UnitAgent,
@@ -1020,6 +1076,7 @@ function findNearestFoe(
     u.orderTargetId = undefined;
   }
 
+  if (scanHeld(u, SCAN_FOE, maxDist)) return { foe: null, dist: maxDist };
   let foe: UnitAgent | null = null;
   let bestD = maxDist;
   for (const other of ctx.units) {
@@ -1043,6 +1100,7 @@ function findNearestFoe(
       foe = other;
     }
   }
+  if (foe === null) noteScanMiss(u, SCAN_FOE, maxDist);
   return { foe, dist: bestD };
 }
 
@@ -1277,6 +1335,7 @@ function patrolPoliceCar(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt:
 
 export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   if (dt <= 0) return;
+  scanClock += dt;
 
   // Phase 3: Evaluate real-time Naval Blockades & Logistics Supply Hubs. These, the drawbridges and the aura lookups
   // below read only the structure census (structureCensus.ts), not all MAP_SIZE² tiles every frame.
@@ -2613,12 +2672,14 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
     if (u.role === 'fire_engine') {
       if (stepEmergencyResponder(ctx, u, dt)) return true;
-      const fireSpot = findNearestTile(
-        ctx.tiles,
-        u.x,
-        u.y,
-        28,
-        (t) => t.onFire > 0 && (t.ownerCivId === civ.id || t.ownerCivId === null)
+      const fireSpot = throttledScan(u, SCAN_HAZARD, 28, () =>
+        findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          28,
+          (t) => t.onFire > 0 && (t.ownerCivId === civ.id || t.ownerCivId === null)
+        )
       );
       if (fireSpot) {
         u.tx = fireSpot.x + 0.5;
@@ -2668,12 +2729,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.role === 'medic_cart') {
-      const sickSpot = findNearestTile(
-        ctx.tiles,
-        u.x,
-        u.y,
-        26,
-        (t) => t.plagueTimer > 0 && t.ownerCivId === civ.id
+      const sickSpot = throttledScan(u, SCAN_HAZARD, 26, () =>
+        findNearestTile(ctx.tiles, u.x, u.y, 26, (t) => t.plagueTimer > 0 && t.ownerCivId === civ.id)
       );
       if (sickSpot) {
         u.tx = sickSpot.x + 0.5;
@@ -3108,7 +3165,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.orderType = undefined;
       }
       if (holdingOrder) return null;
-      return findNearestHostileStructure(ctx, civ.id, u.x, u.y, maxR, coastalOnly);
+      return throttledScan(u, coastalOnly ? SCAN_COAST : SCAN_STRUCTURE, maxR, () =>
+        findNearestHostileStructure(ctx, civ.id, u.x, u.y, maxR, coastalOnly)
+      );
     };
 
     const tryAssaultHostileStructure = (
