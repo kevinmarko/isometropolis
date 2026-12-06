@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { linkDisconnectedRoadIslands } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 import type { RoadStyle } from '../types.ts';
 
 const ALL_STYLES: RoadStyle[] = [
@@ -78,7 +79,10 @@ describe('roads never change by themselves', () => {
     }
   });
 
-  it("heavy traffic never restyles the player's roads", { timeout: 120_000 }, () => {
+  // The old widening upgraded one road per civ per tick at a 20-35% chance, so with ~30 candidate roads it fired within
+  // the first few ticks; 25 ticks is a wide margin. A full-world tick costs ~250 ms, so keep the loops short and yield
+  // between ticks (a single test that runs for a minute without yielding times out CI's worker).
+  it("heavy traffic never restyles the player's roads", { timeout: 120_000 }, async () => {
     const world = flatWorld();
     const civ = world.getChosenCiv();
     civ.era = 3;
@@ -94,10 +98,11 @@ describe('roads never change by themselves', () => {
       pinTrafficLoad(world, x, Y0 + 4, 95);
       roads.push({ x, y: Y0 + 4, style, level });
     }
-    for (let n = 0; n < 200; n++) {
+    for (let n = 0; n < 25; n++) {
       civ.stone = 100000;
       civ.gold = 100000;
       world.stepWorldTick();
+      await yieldToEventLoop();
     }
     for (const r of roads) {
       const t = world.tiles[r.y][r.x];
@@ -107,7 +112,7 @@ describe('roads never change by themselves', () => {
     }
   });
 
-  it('other civs still widen under load but are never given a highway', { timeout: 120_000 }, () => {
+  it('other civs still widen under load but are never given a highway', { timeout: 120_000 }, async () => {
     const world = flatWorld();
     const ai = world.civs.find((c) => c.id !== world.chosenCivId && c.isAlive);
     expect(ai).toBeDefined();
@@ -123,10 +128,11 @@ describe('roads never change by themselves', () => {
       xs.push(x);
     }
     let widened = 0;
-    for (let n = 0; n < 150; n++) {
+    for (let n = 0; n < 8; n++) {
       ai.stone = 100000;
       ai.gold = 100000;
       world.stepWorldTick();
+      await yieldToEventLoop();
     }
     for (const x of xs) {
       const t = world.tiles[Y0 + 4][x];
