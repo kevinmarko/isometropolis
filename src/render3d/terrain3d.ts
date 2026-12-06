@@ -7,7 +7,7 @@ import { CAMPUS_STRUCTURES, PARK_STYLE_DEFS } from '../sim/constants.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
-import { GeoBatch, RGB, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
+import { GeoBatch, RGB, hypot3, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo } from './roads/splines.ts';
 import { emitTerraceGrid } from './perf/terrainLod.ts';
@@ -165,7 +165,7 @@ function pushTri(g: GeoBatch, a: V3, b: V3, c: V3, n: V3, ca: RGB, cb: RGB, cc: 
   // Strata clipping can produce collinear/duplicate points; never emit zero-area slivers
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-  if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) <= 1e-7) return;
+  if (hypot3(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) <= 1e-7) return;
   g.pushTriRaw(
     a, b, c, n[0], n[1], n[2],
     Math.min(1, ca[0] * jit), Math.min(1, ca[1] * jit), Math.min(1, ca[2] * jit),
@@ -240,7 +240,7 @@ function faceNormalInto(a: V3, b: V3, c: V3, out: V3): boolean {
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
   const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-  const len = Math.hypot(nx, ny, nz);
+  const len = hypot3(nx, ny, nz);
   if (len < 1e-12) return false;
   out[0] = nx / len;
   out[1] = ny / len;
@@ -1305,7 +1305,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             let qn: V3 | null = null;
             if (ok0 && ok1 && Math.min(_qn0[1], _qn1[1]) < 0.93) {
               const sx = _qn0[0] + _qn1[0], sy = _qn0[1] + _qn1[1], sz = _qn0[2] + _qn1[2];
-              const l = Math.hypot(sx, sy, sz);
+              const l = hypot3(sx, sy, sz);
               if (l > 1e-6) {
                 _qn[0] = sx / l; _qn[1] = sy / l; _qn[2] = sz / l;
                 qn = _qn;
