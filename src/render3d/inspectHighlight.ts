@@ -61,15 +61,35 @@ export function measureTopY(root: THREE.Object3D, fp: Footprint, maxY = 8): { to
     if (!geo.boundingBox) geo.computeBoundingBox();
     const bb = geo.boundingBox!;
     if (bb.max.x < x0 || bb.min.x > x1 || bb.max.z < z0 || bb.min.z > z1) return;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      if (x < x0 || x > x1) continue;
-      const z = pos.getZ(i);
-      if (z < z0 || z > z1) continue;
-      const y = pos.getY(i);
-      if (y > maxY) continue;
-      if (y > top) top = y;
-      if (y < base) base = y;
+    // Scan the raw typed array (no per-vertex accessor calls); interleaved attributes use their shared buffer.
+    const ia = (pos as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (pos as THREE.InterleavedBufferAttribute) : null;
+    const arr = (ia ? ia.data.array : (pos as THREE.BufferAttribute).array) as ArrayLike<number>;
+    const stride = ia ? ia.data.stride : (pos as THREE.BufferAttribute).itemSize;
+    const off = ia ? ia.offset : 0;
+    const n = pos.count;
+    if ((pos as THREE.BufferAttribute).normalized || !ArrayBuffer.isView(arr)) {
+      // normalized integer positions need the accessor's denormalisation; rare, keep the exact path
+      for (let i = 0; i < n; i++) {
+        const x = pos.getX(i);
+        if (x < x0 || x > x1) continue;
+        const z = pos.getZ(i);
+        if (z < z0 || z > z1) continue;
+        const y = pos.getY(i);
+        if (y > maxY) continue;
+        if (y > top) top = y;
+        if (y < base) base = y;
+      }
+    } else {
+      for (let i = 0, j = off; i < n; i++, j += stride) {
+        const x = arr[j];
+        if (x < x0 || x > x1) continue;
+        const z = arr[j + 2];
+        if (z < z0 || z > z1) continue;
+        const y = arr[j + 1];
+        if (y > maxY) continue;
+        if (y > top) top = y;
+        if (y < base) base = y;
+      }
     }
   });
   if (!Number.isFinite(top)) return { top: 0.4, base: 0 };

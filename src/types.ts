@@ -1836,6 +1836,16 @@ export interface CityIncident {
   covered: boolean;
   /** Real seconds since `resolved`, for the fade-out. */
   resolvedSec?: number;
+  /**
+   * Set on a resolved crime when the culprits got away (nobody arrested them): the renderer runs the suspect off
+   * instead of walking them to a police car.
+   */
+  escaped?: boolean;
+  /**
+   * Unit id of the police car holding at the scene after an arrest (`phase` 'resolved', not escaped). The sim keeps
+   * the car parked for `ARREST_HOLD_SEC` so the suspect can be walked to it, then sends it home and clears this.
+   */
+  holdingResponderId?: number;
 }
 
 /**

@@ -28,7 +28,7 @@ import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
-import { advanceResponse, distanceToFootprint } from './incidents.ts';
+import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -1196,6 +1196,33 @@ function collectAuraStructures(census: StructureCensus): AuraStructures {
   return out;
 }
 
+/** Idle fire engines look for stray burning tiles at most this often (real seconds); they keep the found target between looks. */
+const STRAY_FIRE_SEARCH_SEC = 0.5;
+const strayFireSearch = new WeakMap<UnitAgent, { wait: number; spot: Tile | null }>();
+
+function findStrayFire(ctx: WorldContext, u: UnitAgent, civId: number, dt: number): Tile | null {
+  let st = strayFireSearch.get(u);
+  if (!st) {
+    st = { wait: 0, spot: null };
+    strayFireSearch.set(u, st);
+  }
+  st.wait -= dt;
+  if (st.spot && st.spot.onFire <= 0) {
+    st.spot = null;
+    st.wait = 0;
+  }
+  if (st.spot || st.wait > 0) return st.spot;
+  st.wait = STRAY_FIRE_SEARCH_SEC;
+  st.spot = findNearestTile(
+    ctx.tiles,
+    u.x,
+    u.y,
+    28,
+    (t) => t.onFire > 0 && (t.ownerCivId === civId || t.ownerCivId === null)
+  );
+  return st.spot;
+}
+
 /** Speed (tiles per second) of a fire engine or police car answering a call. */
 const EMERGENCY_RESPONSE_SPEED = 4.6;
 /** A responder this close to the building's footprint starts work even when it cannot reach the exact street tile. */
@@ -1219,6 +1246,7 @@ function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): bo
       u.orderY = undefined;
       u.state = 'return';
     }
+    if (u.state === 'work' && isHeld(ctx, u.id)) return true; // arrest hold: stay parked
     if (u.state === 'return') {
       u.tx = u.homeX + 0.5;
       u.ty = u.homeY + 0.5;
@@ -2613,13 +2641,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
     if (u.role === 'fire_engine') {
       if (stepEmergencyResponder(ctx, u, dt)) return true;
-      const fireSpot = findNearestTile(
-        ctx.tiles,
-        u.x,
-        u.y,
-        28,
-        (t) => t.onFire > 0 && (t.ownerCivId === civ.id || t.ownerCivId === null)
-      );
+      // Throttled: a full radius-28 scan every frame per engine is costly; keep the last target between searches.
+      const fireSpot = findStrayFire(ctx, u, civ.id, dt);
       if (fireSpot) {
         u.tx = fireSpot.x + 0.5;
         u.ty = fireSpot.y + 0.5;

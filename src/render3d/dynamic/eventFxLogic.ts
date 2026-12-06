@@ -167,10 +167,14 @@ export interface ProgressTrack {
   /** Progress at the moment of the last change before this one (so the display never jumps back). */
   from: number;
   shown: number;
+  /** How many progress changes were seen in this phase (the first one is a partial tick, so it is not timed). */
+  seen: number;
+  /** A tick length far from the estimate, waiting for a second one that agrees before it is believed. */
+  cand: number;
 }
 
 export function newProgressTrack(ev: Pick<FxEvent, 'phase' | 'phaseProgress'>, now: number): ProgressTrack {
-  return { phase: ev.phase, p: ev.phaseProgress, at: now, tickSec: 1.35, from: ev.phaseProgress, shown: ev.phaseProgress };
+  return { phase: ev.phase, p: ev.phaseProgress, at: now, tickSec: 1.35, from: ev.phaseProgress, shown: ev.phaseProgress, seen: 0, cand: 0 };
 }
 
 /**
@@ -183,12 +187,31 @@ export function advanceProgress(tr: ProgressTrack, ev: Pick<FxEvent, 'phase' | '
     tr.p = ev.phaseProgress;
     tr.from = ev.phaseProgress;
     tr.at = now;
+    tr.seen = 0;
+    tr.cand = 0;
     tr.shown = ev.phase === 'done' ? 1 : ev.phaseProgress;
     return tr.shown;
   }
   if (ev.phaseProgress !== tr.p) {
     const dt = now - tr.at;
-    if (dt > 0.2 && dt < 20) tr.tickSec = tr.tickSec * 0.6 + dt * 0.4;
+    if (tr.seen > 0 && dt > 0.2 && dt < 20) {
+      // A speed change (1x/2x/4x) shows up as a tick length far from the estimate: take it at once. Long gaps
+      // (a pause) only nudge the estimate, so the next normal tick corrects it.
+      // Two agreeing outliers in a row are a speed change; one alone may be a frame stall.
+      if (dt <= 4 && Math.abs(dt - tr.tickSec) > 0.4 * tr.tickSec) {
+        if (tr.cand > 0 && Math.abs(dt - tr.cand) < 0.25 * tr.cand) {
+          tr.tickSec = dt;
+          tr.cand = 0;
+        } else {
+          tr.cand = dt;
+          tr.tickSec = tr.tickSec * 0.6 + dt * 0.4;
+        }
+      } else {
+        if (dt <= 4) tr.cand = 0;
+        tr.tickSec = tr.tickSec * 0.6 + dt * 0.4;
+      }
+    }
+    tr.seen++;
     tr.from = Math.max(tr.shown, tr.p);
     tr.p = ev.phaseProgress;
     tr.at = now;
@@ -458,6 +481,112 @@ export function crowdWalker(id: number, slot: number, pathCount: number, t: numb
 }
 const _pose: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
 
+/**
+ * Per-event crowd bookkeeping so the crowd changes size without anyone popping. `count` is the target eased over about
+ * a second. Each slot walks one cycle at a time (far end <-> doors) and is only respawned when its cycle wraps while
+ * its index is below the count; surplus walkers finish their walk into the doors. A slot that starts walking begins at
+ * the start of a cycle, so egress walkers emerge at the doors. Typed arrays: nothing is allocated per frame.
+ */
+export interface CrowdState {
+  count: number;
+  at: number;
+  /** The `at` of the previous frame (slots start at their own staggered moment between the two). */
+  prevAt: number;
+  /** The time the state was created (walkers spawned on that frame are spread along the path). */
+  bornAt: number;
+  on: Uint8Array;
+  dir: Int8Array;
+  t0: Float64Array;
+}
+
+export const CROWD_EASE_SEC = 0.35;
+
+export function newCrowdState(now: number): CrowdState {
+  return {
+    count: -1,
+    at: now,
+    prevAt: now,
+    bornAt: now,
+    on: new Uint8Array(MAX_CROWD_PER_EVENT),
+    dir: new Int8Array(MAX_CROWD_PER_EVENT),
+    t0: new Float64Array(MAX_CROWD_PER_EVENT),
+  };
+}
+
+/** Ease the smoothed walker count toward `target` (about a second to settle); the first call snaps. */
+export function easeCrowdCount(cs: CrowdState, target: number, t: number): number {
+  const dt = t - cs.at;
+  cs.prevAt = cs.at;
+  cs.at = t;
+  if (cs.count < 0 || dt > 2 || dt < 0) {
+    cs.count = target;
+    cs.bornAt = t;
+  }
+  else cs.count += (target - cs.count) * (1 - Math.exp(-dt / CROWD_EASE_SEC));
+  return cs.count;
+}
+
+/** Is any walker still on the road (so a crowd that is shrinking to nothing keeps being stepped)? */
+export function crowdBusy(cs: CrowdState): boolean {
+  for (let i = 0; i < MAX_CROWD_PER_EVENT; i++) if (cs.on[i] !== 0) return true;
+  return false;
+}
+
+/**
+ * Walker in `slot` at `t`, or null when that slot is idle. `count` is the eased count and `dir` the crowd's current
+ * direction: a walker already on the road keeps the direction it set out with.
+ */
+export function crowdSlotWalker(
+  cs: CrowdState,
+  id: number,
+  slot: number,
+  pathCount: number,
+  count: number,
+  dir: 1 | -1,
+  t: number,
+  poly: Polyline,
+  out: Walker
+): Walker | null {
+  if (slot >= MAX_CROWD_PER_EVENT || (cs.on[slot] === 0 && slot >= count)) return null;
+  const len = Math.max(1.5, poly.length);
+  const dur = len / (CROWD_SPEED * (0.85 + 0.3 * fxHash(id, slot, 6)));
+  if (cs.on[slot] === 0) {
+    const k = Math.floor(slot / Math.max(1, pathCount));
+    const phase0 = (k * 0.618 + fxHash(id, slot, 5) * 0.35) % 1;
+    if (t === cs.bornAt) cs.t0[slot] = t - phase0 * dur;
+    else {
+      // start at the path start at this slot's own staggered moment, so the crowd is not one tight pulse
+      const a = Math.floor((cs.prevAt + phase0 * dur) / dur);
+      const b = Math.floor((t + phase0 * dur) / dur);
+      if (a === b) return null;
+      cs.t0[slot] = b * dur - phase0 * dur;
+    }
+    cs.dir[slot] = dir;
+    cs.on[slot] = 1;
+  } else if (t - cs.t0[slot] >= dur) {
+    if (slot < count) {
+      cs.t0[slot] += Math.floor((t - cs.t0[slot]) / dur) * dur;
+      cs.dir[slot] = dir;
+    } else {
+      cs.on[slot] = 0;
+      return null;
+    }
+  }
+  const d = cs.dir[slot] > 0 ? 1 : -1;
+  const ph = Math.min(0.9999, Math.max(0, (t - cs.t0[slot]) / dur));
+  const pose = _pose;
+  polylineAt(poly, (d > 0 ? ph : 1 - ph) * poly.length, pose);
+  const side = fxHash(id, slot, 7) < 0.5 ? -1 : 1;
+  const lateral = side * (0.2 + 0.12 * fxHash(id, slot, 8));
+  out.x = pose.x - pose.hz * lateral;
+  out.z = pose.z + pose.hx * lateral;
+  out.hx = pose.hx * d;
+  out.hz = pose.hz * d;
+  out.swing = Math.sin(t * 8.5 + slot * 1.7);
+  out.scale = (0.92 + 0.16 * fxHash(id, slot, 9)) * Math.min(smooth(0, 0.06, ph), 1 - smooth(0.9, 1, ph));
+  return out;
+}
+
 // ---- parade ---------------------------------------------------------------------------------------------------------
 
 export function routePolyline(route: ReadonlyArray<Coord>): Polyline {
@@ -503,6 +632,14 @@ export function paradeProgress(ev: Pick<FxEvent, 'phase'>, shown: number): numbe
   if (ev.phase === 'live') return clamp01(shown);
   if (ev.phase === 'egress' || ev.phase === 'done') return 1;
   return 0;
+}
+
+/**
+ * Where the train is once `live` is over: it keeps marching at the speed it had, from the last live progress, until
+ * every item has passed the end of the route (progress 1).
+ */
+export function paradeProgressAfterLive(lastLive: number, ratePerSec: number, elapsedSec: number): number {
+  return clamp01(lastLive + Math.max(0, ratePerSec) * Math.max(0, elapsedSec));
 }
 
 export interface ConfettiPiece {
@@ -588,6 +725,56 @@ export function fireworkLevel(ev: FxEvent, shown: number): number {
   }
   if (ev.phase === 'egress' && p < 0.18) return 0.6;
   return 0;
+}
+
+/** Shortest a display lasts in real seconds, so kickoff and finish shows do not depend on game speed. */
+export const FIREWORK_MIN_SHOW_SEC = 2.5;
+
+/** One stretch of real time during which the show was on, and how strong it was. */
+export interface ShowWindow {
+  since: number;
+  until: number;
+  level: number;
+}
+
+/** The last two shows (a kickoff display can still be bursting when the next one starts). */
+export interface FireworkShow {
+  cur: ShowWindow;
+  prev: ShowWindow;
+}
+
+export function newFireworkShow(): FireworkShow {
+  return { cur: { since: 0, until: -Infinity, level: 0 }, prev: { since: 0, until: -Infinity, level: 0 } };
+}
+
+/** Feed this frame's `fireworkLevel` (`backdate` on the first frame an event is seen): a level above zero opens (or extends) a window of at least the minimum length. */
+export function updateFireworkShow(show: FireworkShow, level: number, t: number, backdate = false): void {
+  if (level <= 0.02) return;
+  const c = show.cur;
+  if (t > c.until) {
+    show.prev.since = c.since;
+    show.prev.until = c.until;
+    show.prev.level = c.level;
+    // an event first seen mid-show: rockets already in the air count as launched during the show
+    c.since = backdate ? t - FIREWORK_RISE_SEC - FIREWORK_SPARK_LIFE : t;
+    c.level = level;
+  } else if (level > c.level) c.level = level;
+  c.until = t + FIREWORK_MIN_SHOW_SEC;
+}
+
+/** Strength of the show at the moment a rocket launched (0 when it was not on): that rocket then flies its full life. */
+export function showLevelAt(show: FireworkShow, launchT: number): number {
+  const slack = 0.05;
+  const c = show.cur;
+  if (launchT >= c.since - slack && launchT <= c.until) return c.level;
+  const p = show.prev;
+  if (launchT >= p.since - slack && launchT <= p.until) return p.level;
+  return 0;
+}
+
+/** Could any rocket of this show still be in the air at `t`? */
+export function showActive(show: FireworkShow, t: number): boolean {
+  return t <= show.cur.until + FIREWORK_RISE_SEC + FIREWORK_SPARK_LIFE;
 }
 
 export interface Burst {

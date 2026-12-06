@@ -5664,7 +5664,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       Math.min(4, stat.trainStations + stat.grandCentrals)
     );
     spawnFleetVehicle('fire_engine', (t) => t.structure === 'fire_station', Math.min(2, stat.fireStations));
-    spawnFleetVehicle('police_car', (t) => t.structure === 'police_station', Math.min(2, stat.policeStations));
+    // Incidents only exist for the player's civ, so AI police cars would patrol forever and eat the unit cap.
+    if (civ.id === ctx.chosenCivId) {
+      spawnFleetVehicle('police_car', (t) => t.structure === 'police_station', Math.min(2, stat.policeStations));
+    }
     spawnFleetVehicle(
       'medic_cart',
       (t) => t.structure === 'hospital',

@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { STRUCTURE_DEFS, getStructureDensityTier, getStructureZoneCategory } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
+  ARREST_HOLD_SEC,
   INCIDENT_RESOLVED_LINGER_SEC,
   crimeStartChance,
   distanceToFootprint,
   fireStartChance,
   incidentCategory,
   protectionStatus,
+  resetIncidentRuntime,
   startIncident,
   stepIncidentsRealtime,
   stepIncidentsTick,
@@ -200,6 +202,108 @@ describe('crime response', () => {
     expect(world.getChosenCiv().gold).toBeLessThan(gold);
     expect(market.retailStock ?? 0).toBeLessThan(90);
     expect(world.chronicle.some((c) => c.text.includes('got away'))).toBe(true);
+  });
+});
+
+describe('arrest hold, escapes, reset and spread', () => {
+  it('keeps the police car parked after an arrest, then releases it after ARREST_HOLD_SEC', () => {
+    const { world, civId } = makeTown({ fireStation: false, police: true });
+    const inc = startIncident(world, 'crime', world.tiles[69][74], 1)!;
+    let guard = 0;
+    while (inc.phase !== 'resolved' && guard++ < 1000) runRealtime(world, 0.1);
+    expect(inc.phase).toBe('resolved');
+    const car = world.units.find((u) => u.role === 'police_car' && u.civId === civId)!;
+    expect(inc.holdingResponderId).toBe(car.id);
+    const x = car.x;
+    const y = car.y;
+    runRealtime(world, ARREST_HOLD_SEC - 0.5);
+    expect(car.x).toBe(x);
+    expect(car.y).toBe(y);
+    expect(car.state).toBe('work');
+    expect(inc.holdingResponderId).toBe(car.id);
+    runRealtime(world, 0.8);
+    expect(inc.holdingResponderId).toBeUndefined();
+    expect(car.state).not.toBe('work');
+  });
+
+  it('marks crimes the culprits got away from as escaped, and not arrests', () => {
+    const { world } = makeTown({ fireStation: false, police: false });
+    const inc = startIncident(world, 'crime', world.tiles[69][74], 2)!;
+    let guard = 0;
+    while (inc.phase !== 'resolved' && guard++ < 100) {
+      world.totalTicks++;
+      stepIncidentsTick(world);
+    }
+    expect(inc.escaped).toBe(true);
+  });
+
+  it('resetIncidentRuntime clears the spawn cooldowns', () => {
+    const { world } = makeTown({ fireStation: false, police: false });
+    world.getChosenCiv().era = 3;
+    world.rng = () => 0;
+    world.totalTicks = 100;
+    const fires = () => (world.incidents ?? []).filter((i) => i.kind === 'fire').length;
+    const fullScan = MAP_SIZE / 16 + 1;
+    let guard = 0;
+    while (fires() === 0 && guard++ < fullScan * 2) {
+      world.totalTicks++;
+      stepIncidentsTick(world);
+    }
+    expect(fires()).toBeGreaterThan(0);
+    world.incidents = [];
+    for (let i = 0; i < fullScan; i++) {
+      world.totalTicks++;
+      stepIncidentsTick(world);
+    }
+    expect(fires()).toBe(0); // cooldown armed
+    resetIncidentRuntime(world);
+    for (let i = 0; i < fullScan; i++) {
+      world.totalTicks++;
+      stepIncidentsTick(world);
+    }
+    expect(fires()).toBeGreaterThan(0);
+  });
+
+  it('does not leave a held police car stuck when its incident disappears', () => {
+    const { world, civId } = makeTown({ fireStation: false, police: true });
+    const inc = startIncident(world, 'crime', world.tiles[69][74], 1)!;
+    let guard = 0;
+    while (inc.phase !== 'resolved' && guard++ < 1000) runRealtime(world, 0.1);
+    const car = world.units.find((u) => u.role === 'police_car' && u.civId === civId)!;
+    expect(inc.holdingResponderId).toBe(car.id);
+    world.incidents = [];
+    runRealtime(world, 2);
+    expect(['idle', 'patrol', 'return', 'move']).toContain(car.state);
+    expect(car.state).not.toBe('work');
+  });
+
+  it('a spreading fire posts a single chronicle line', () => {
+    const { world } = makeTown({ fireStation: false, police: false });
+    place(world, world.getChosenCiv().id, 72, 66, 'market');
+    place(world, world.getChosenCiv().id, 72, 67, 'market');
+    place(world, world.getChosenCiv().id, 68, 67, 'market');
+    const inc = startIncident(world, 'fire', world.tiles[69][70], 3)!;
+    world.chronicle.splice(0, world.chronicle.length);
+    inc.severity = 3;
+    let guard = 0;
+    while ((world.incidents ?? []).filter((i) => i.kind === 'fire').length < 2 && guard++ < 3000) {
+      world.totalTicks++;
+      stepIncidentsTick(world);
+      if (inc.phase === 'resolved') break;
+    }
+    const spread = world.chronicle.filter((c) => c.text.includes('blaze spread'));
+    const fires = world.chronicle.filter((c) => c.text.startsWith('🔥 Fire at'));
+    expect((world.incidents ?? []).filter((i) => i.kind === 'fire').length).toBeGreaterThanOrEqual(2);
+    expect(spread.length).toBe(1);
+    expect(fires.length).toBe(0);
+  });
+
+  it('startIncident with quiet posts no chronicle line', () => {
+    const { world } = makeTown({ fireStation: true, police: false });
+    const before = world.chronicle.length;
+    const quiet = startIncident(world, 'fire', world.tiles[69][74], 1, { quiet: true });
+    expect(quiet).not.toBeNull();
+    expect(world.chronicle.length).toBe(before);
   });
 });
 

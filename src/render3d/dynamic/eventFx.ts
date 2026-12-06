@@ -28,6 +28,8 @@ import { packPersonTint } from './peopleLook.ts';
 import type { DynamicEmitter } from './types.ts';
 import {
   type Beam,
+  type CrowdState,
+  type FireworkShow,
   type Burst,
   type ConfettiPiece,
   type FxEvent,
@@ -46,7 +48,9 @@ import {
   FIREWORK_SLOTS,
   FIREWORK_SPARKS,
   FIREWORK_SPARK_LIFE,
+  MAX_CROWD_PER_EVENT,
   MAX_CROWD_TOTAL,
+  crowdBusy,
   PARADE_ITEMS,
   advanceProgress,
   announceRing,
@@ -55,7 +59,14 @@ import {
   burstFor,
   confettiPiece,
   crowdProfile,
-  crowdWalker,
+  crowdSlotWalker,
+  easeCrowdCount,
+  newCrowdState,
+  newFireworkShow,
+  paradeProgressAfterLive,
+  showActive,
+  showLevelAt,
+  updateFireworkShow,
   eventFade,
   fallbackPolylines,
   findApproachPaths,
@@ -69,7 +80,6 @@ import {
   routePolyline,
   searchlightBeam,
   searchlightCount,
-  slotWeight,
   sparkAt,
   venueGlow,
 } from './eventFxLogic.ts';
@@ -297,6 +307,14 @@ interface EventInfo {
   pathsAt: number;
   route: Polyline | null;
   bunting: Float32Array | null;
+  crowd: CrowdState;
+  /** Real time this info was created (the first frame an event is seen). */
+  bornAt: number;
+  show: FireworkShow;
+  /** Parade: the progress and real time of the last frame drawn while live, and its speed (progress per second). */
+  paradeLive: number;
+  paradeLiveAt: number;
+  paradeRate: number;
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -355,6 +373,12 @@ export class EventFx {
         pathsAt: -Infinity,
         route: null,
         bunting: null,
+        crowd: newCrowdState(timeSec),
+        bornAt: timeSec,
+        show: newFireworkShow(),
+        paradeLive: 0,
+        paradeLiveAt: -1,
+        paradeRate: 0,
       };
       this.info.set(ev.id, f);
     }
@@ -510,8 +534,8 @@ export class EventFx {
     }
 
     // -- fireworks
-    const fl = fireworkLevel(ev, ev.phaseProgress) * fade;
-    if (fl > 0.02) this.drawFireworks(ev.id, cx, gy, cz, fl, t, nf);
+    updateFireworkShow(info.show, fireworkLevel(ev, ev.phaseProgress), t, t === info.bornAt);
+    if (showActive(info.show, t)) this.drawFireworks(ev.id, cx, gy, cz, info.show, fade, t, nf);
 
     // -- the crowd walking along the roads
     return this.drawCrowd(state, mesh, ev, info, t, emitter);
@@ -532,36 +556,47 @@ export class EventFx {
 
   private drawCrowd(state: WorldState, mesh: TerrainMeshCache, ev: FxEvent, info: EventInfo, t: number, emitter: DynamicEmitter): number {
     const prof = crowdProfile(ev);
-    if (prof.count < 0.05 || this.crowdLeft <= 0) return 0;
+    const cs = info.crowd;
+    const count = easeCrowdCount(cs, prof.count, t);
+    if (count < 0.05 && !crowdBusy(cs)) return 0;
     const paths = this.pathsFor(state, ev, info, t);
     if (paths.length === 0) return 0;
-    const n = Math.min(Math.ceil(prof.count), this.crowdLeft);
     const tiles = state.tiles;
     const w = this.walker;
     let drawn = 0;
-    for (let i = 0; i < n; i++) {
-      crowdWalker(ev.id, i, paths.length, t, prof.dir, paths[i % paths.length], w);
-      const sc = w.scale * slotWeight(prof.count, i);
-      if (sc < 0.03) continue;
+    // A finished event is dropped when its fade ends: walkers still out shrink away over its last quarter
+    const endK = Math.min(1, eventFade(ev) * 4);
+    // Every slot is stepped so surplus walkers can finish their walk; only the budget limits what is drawn
+    for (let i = 0; i < MAX_CROWD_PER_EVENT; i++) {
+      if (crowdSlotWalker(cs, ev.id, i, paths.length, count, prof.dir, t, paths[i % paths.length], w) === null) continue;
+      w.scale *= endK;
+      if (this.crowdLeft <= 0 || w.scale < 0.03) continue;
       const coat = CROWD_COATS[Math.floor(fxHash(ev.id, i, 21) * CROWD_COATS.length) % CROWD_COATS.length];
       const skin = Math.floor(fxHash(ev.id, i, 22) * 8);
       const hair = Math.floor(fxHash(ev.id, i, 23) * 8);
       const look = CROWD_LOOKS[Math.floor(fxHash(ev.id, i, 24) * CROWD_LOOKS.length) % CROWD_LOOKS.length];
       const y = terrainSurfaceHeightAt(mesh, tiles, w.x, w.z) + 0.014;
-      emitter.emitVehicle('pedestrian', w.x, y, w.z, w.hx, 0, w.hz, packPersonTint(coat, skin, hair, look), sc, w.swing);
+      emitter.emitVehicle('pedestrian', w.x, y, w.z, w.hx, 0, w.hz, packPersonTint(coat, skin, hair, look), w.scale, w.swing);
       drawn++;
+      this.crowdLeft--;
     }
-    this.crowdLeft -= n;
     return drawn;
   }
 
   // ---- fireworks ------------------------------------------------------------------------------------------------
 
-  private drawFireworks(id: number, ax: number, ay: number, az: number, level: number, t: number, nf: number): void {
+  /**
+   * A rocket is decided when it launches (`t - age`): if the show was on then it flies its whole climb and burst, even
+   * if the show's level has dropped since (sports windows are shorter than one rocket's life).
+   */
+  private drawFireworks(id: number, ax: number, ay: number, az: number, show: FireworkShow, fade: number, t: number, nf: number): void {
     const add = this.add;
     const day = 0.4 + 0.6 * nf;
     for (let slot = 0; slot < FIREWORK_SLOTS; slot++) {
       const b = burstFor(id, slot, t, this.burst);
+      if (b.age >= FIREWORK_RISE_SEC + FIREWORK_SPARK_LIFE) continue;
+      const level = showLevelAt(show, t - b.age) * fade;
+      if (level <= 0.02) continue;
       const c = FESTIVE[b.colour];
       if (b.age < FIREWORK_RISE_SEC) {
         // the rocket climbing, with a short tail
@@ -646,17 +681,26 @@ export class EventFx {
     }
 
     // -- fireworks over the end of the route for the finale
-    const fl = fireworkLevel(ev, ev.phaseProgress) * fade;
-    if (fl > 0.02) {
+    updateFireworkShow(info.show, fireworkLevel(ev, ev.phaseProgress), t, t === info.bornAt);
+    if (showActive(info.show, t)) {
       const end = route[route.length - 1];
       const ex = end.x + 0.5;
       const ez = end.y + 0.5;
-      this.drawFireworks(ev.id, ex, terrainSurfaceHeightAt(mesh, tiles, ex, ez), ez, fl, t, nf);
+      this.drawFireworks(ev.id, ex, terrainSurfaceHeightAt(mesh, tiles, ex, ez), ez, info.show, fade, t, nf);
     }
 
     // -- the train of marchers and floats
-    if (ev.phase !== 'live') return 0;
-    const prog = paradeProgress(ev, ev.phaseProgress);
+    let prog: number;
+    if (ev.phase === 'live') {
+      prog = paradeProgress(ev, ev.phaseProgress);
+      info.paradeLive = prog;
+      info.paradeLiveAt = t;
+      info.paradeRate = 1 / Math.max(1, ev.phaseTicksTotal ?? 3) / Math.max(0.2, info.track.tickSec);
+    } else if (ev.phase === 'egress' || ev.phase === 'done') {
+      // keep marching at the speed it had until the last item has left the route
+      prog = info.paradeLiveAt < 0 ? 1 : paradeProgressAfterLive(info.paradeLive, info.paradeRate, t - info.paradeLiveAt);
+    } else return 0;
+    if (prog >= 1) return 0;
     const item = this.item;
     const pose = this.pose;
     let drawn = 0;

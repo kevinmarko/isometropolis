@@ -19,6 +19,7 @@ import type { WorldState } from '../../sim/engine.ts';
 import type { CityIncident, UnitAgent } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { terrainSurfaceHeightAt } from '../terrainField.ts';
+import { INCIDENT_RESOLVED_LINGER_SEC } from '../../sim/incidents.ts';
 import { measureTopY } from '../inspectHighlight.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { LOOK_BACKPACK, packPersonTint } from './peopleLook.ts';
@@ -27,20 +28,24 @@ import {
   type Frontage,
   type SuspectPose,
   type Vec3,
+  MAX_FLAMES,
   MAX_INCIDENT_FX,
   MIST_PUFFS,
   SPRAY_DROPS,
   beaconRedPhase,
   chooseFrontage,
+  clampDt,
   crimeFade,
-  emberCount,
+  easeIntensity,
+  emberCountAt,
   fireIntensity,
-  flameCount,
+  flameCountAt,
   flameSize,
   fxHash,
   isSpraying,
   nearestFootprintPoint,
-  smokeCount,
+  slotWeight,
+  smokeCountAt,
   smokeIntensity,
   sprayArcHeight,
   sprayPoint,
@@ -257,8 +262,14 @@ interface IncidentInfo {
   lastMeasureSec: number;
   frontage: Frontage;
   tries: number;
-  /** Last place the responder was seen: the sim clears `responderId` on resolve, but the suspect still walks to the car. */
+  /** Where the responder stood while it was on scene (fallback if its unit is gone before the suspect is boarded). */
   lastResponder: { x: number; z: number } | null;
+  /** Smoothed flame / smoke strengths (eased toward the phase targets so severity steps and burn-down do not pop). */
+  fi: number;
+  si: number;
+  lastSec: number;
+  /** Render time at which an escaped crime was first seen resolved (-1 until then). */
+  escapeAt: number;
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -308,6 +319,10 @@ export class IncidentFx {
         frontage: chooseFrontage(state.tiles, inc),
         tries: 0,
         lastResponder: null,
+        fi: inc.kind === 'fire' && !(inc.phase === 'active' && inc.severity === 1) ? fireIntensity(inc) : 0,
+        si: inc.kind === 'fire' && !(inc.phase === 'active' && inc.severity === 1) ? smokeIntensity(inc) : 0,
+        lastSec: timeSec,
+        escapeAt: -1,
       };
       this.info.set(inc.id, f);
     }
@@ -388,14 +403,14 @@ export class IncidentFx {
     const resp = this.responders;
     resp.clear();
     let wantResp = 0;
-    for (const inc of vis) if (inc.responderId !== undefined) wantResp++;
+    for (const inc of vis) if ((inc.holdingResponderId ?? inc.responderId) !== undefined) wantResp++;
     if (wantResp > 0) {
       const units = state.units;
       for (let i = 0; i < units.length && resp.size < wantResp; i++) {
         const u = units[i] as UnitAgent;
         if (u.role !== 'fire_engine' && u.role !== 'police_car') continue;
         for (let k = 0; k < vis.length; k++) {
-          if (vis[k].responderId === u.id) {
+          if ((vis[k].holdingResponderId ?? vis[k].responderId) === u.id) {
             resp.set(u.id, { x: u.x, z: u.y });
             break;
           }
@@ -409,9 +424,33 @@ export class IncidentFx {
     for (let n = 0; n < vis.length; n++) {
       const inc = vis[n];
       const info = this.infoFor(state, inc, timeSec);
-      let responder = inc.responderId !== undefined ? (resp.get(inc.responderId) ?? null) : null;
-      if (responder) info.lastResponder = responder;
-      else responder = info.lastResponder;
+      const rid = inc.holdingResponderId ?? inc.responderId;
+      let responder = rid !== undefined ? (resp.get(rid) ?? null) : null;
+      // Remember the car only once it is parked at the scene (an en-route position is useless later)
+      if (responder && inc.phase === 'on_scene') info.lastResponder = { x: responder.x, z: responder.z };
+      else if (!responder && inc.phase !== 'active' && !inc.escaped) responder = info.lastResponder;
+      const offscreen = timeSec - info.lastSec > 1;
+      const dt = clampDt(info.lastSec, timeSec);
+      info.lastSec = timeSec;
+      if (inc.kind === 'fire') {
+        const ft = fireIntensity(inc);
+        const st = smokeIntensity(inc);
+        if (offscreen) {
+          info.fi = ft;
+          info.si = st;
+        } else {
+          info.fi = easeIntensity(info.fi, ft, dt);
+          info.si = easeIntensity(info.si, st, dt);
+        }
+        if (inc.phase === 'resolved') {
+          // the sim drops the record after its linger (sim seconds): be fully out by then, whatever the speed
+          const cap = clamp01(1 - (inc.resolvedSec ?? 0) / INCIDENT_RESOLVED_LINGER_SEC);
+          if (info.fi > cap) info.fi = cap;
+          if (info.si > cap) info.si = cap;
+        }
+      } else if (inc.phase === 'resolved' && inc.escaped && info.escapeAt < 0) {
+        info.escapeAt = timeSec - (inc.resolvedSec ?? 0);
+      }
       if (inc.kind === 'fire') this.drawFire(inc, info, timeSec, nightFactor, responder, mesh, tiles);
       else this.drawCrime(inc, info, timeSec, nightFactor, responder, mesh, tiles, emitter);
     }
@@ -437,13 +476,15 @@ export class IncidentFx {
     const { base, top } = info;
     const area = Math.max(1, inc.w * inc.h);
     const lotK = 0.8 + 0.3 * Math.sqrt(area);
-    const fi = fireIntensity(inc);
+    const fi = info.fi;
 
     // -- flames: tongues on the roof and along the outer walls, each a base-anchored teardrop (outer + hot core)
-    const nFlames = flameCount(inc);
+    const nFlamesF = flameCountAt(inc.w, inc.h, fi);
+    const nFlames = Math.ceil(nFlamesF);
     const fs = flameSize(inc);
     const roofLevel = top;
     for (let i = 0; i < nFlames; i++) {
+      const slotW = slotWeight(i, nFlamesF);
       const h1 = fxHash(inc.id, i, 1);
       const h2 = fxHash(inc.id, i, 2);
       const h3 = fxHash(inc.id, i, 3);
@@ -467,9 +508,9 @@ export class IncidentFx {
       const flick =
         0.82 + 0.2 * Math.sin(t * (7 + 5 * h3) + h4 * 6.28) + 0.1 * Math.sin(t * 19 + h1 * 6.28);
       const grow = 0.55 + 0.45 * fi;
-      const w = fs * flick * grow * (0.8 + 0.4 * h4);
+      const w = fs * flick * grow * (0.8 + 0.4 * h4) * (0.6 + 0.4 * slotW);
       const hgt = w * (1.9 + 0.5 * Math.sin(t * 11 + h2 * 6.28));
-      const a = 0.92 * smooth(0, 0.12, fi * 1.2 - (i / Math.max(1, nFlames)) * 0.1 + 0.05);
+      const a = 0.92 * smooth(0, 0.12, fi * 1.2 - (i / MAX_FLAMES) * 0.1 + 0.05) * slotW;
       add.add(x, y, z, w, hgt, a, FX_KIND.flame, h4, 1.7, 0.5, 0.06);
       add.add(x, y, z, w * 0.52, hgt * 0.62, a, FX_KIND.flame, h3, 2.0, 1.45, 0.45);
     }
@@ -483,7 +524,8 @@ export class IncidentFx {
     }
 
     // -- embers rising from the roof
-    const nEmbers = emberCount(inc);
+    const nEmbersF = emberCountAt(fi);
+    const nEmbers = Math.ceil(nEmbersF);
     for (let i = 0; i < nEmbers; i++) {
       const h1 = fxHash(inc.id, i, 11);
       const h2 = fxHash(inc.id, i, 12);
@@ -493,22 +535,23 @@ export class IncidentFx {
       const z = inc.y + inc.h * (0.1 + 0.8 * fxHash(inc.id, i, 14)) + Math.cos(t * 1.9 + h2 * 9) * 0.1 * ph + ph * 0.14;
       const y = roofLevel + ph * (0.6 + 0.5 * inc.severity);
       const s = 0.02 + 0.014 * h3;
-      add.add(x, y, z, s, s, (1 - ph) * (0.6 + 0.4 * Math.sin(t * 24 + i * 3) * Math.sin(t * 24 + i * 3)) * clamp01(fi * 1.6), FX_KIND.ember, h1, 2.2, 0.85, 0.2);
+      add.add(x, y, z, s, s, (1 - ph) * (0.6 + 0.4 * Math.sin(t * 24 + i * 3) * Math.sin(t * 24 + i * 3)) * clamp01(fi * 1.6) * slotWeight(i, nEmbersF), FX_KIND.ember, h1, 2.2, 0.85, 0.2);
     }
 
     // -- dark smoke column
-    const nSmoke = smokeCount(inc);
-    const si = smokeIntensity(inc);
+    const si = info.si;
+    const nSmokeF = smokeCountAt(si);
+    const nSmoke = Math.ceil(nSmokeF);
     const colH = 0.95 + 0.5 * inc.severity;
     for (let i = 0; i < nSmoke; i++) {
       const h1 = fxHash(inc.id, i, 21);
       const h2 = fxHash(inc.id, i, 22);
-      const ph = (t / INCIDENT_FX_CFG.smokePeriod + i / nSmoke + h1) % 1;
+      const ph = (t / INCIDENT_FX_CFG.smokePeriod + i * 0.382 + h1) % 1;
       const x = cx + (h1 - 0.5) * 0.5 * inc.w + ph * 0.42 + Math.sin(ph * 6 + h2 * 6) * 0.05;
       const z = cz + (h2 - 0.5) * 0.5 * inc.h + ph * 0.22;
       const y = roofLevel + 0.05 + ph * colH;
       const s = (0.2 + 0.4 * ph) * lotK * (0.85 + 0.3 * h2);
-      const a = 0.62 * clamp01(si * 1.3) * smooth(0, 0.1, ph) * (1 - smooth(0.5, 1, ph));
+      const a = 0.62 * clamp01(si * 1.3) * smooth(0, 0.1, ph) * (1 - smooth(0.5, 1, ph)) * slotWeight(i, nSmokeF);
       // charcoal grey; lit orange from below near the fire at night
       const dark = 0.07 + 0.06 * (1 - nf);
       const glow = (1 - ph) * nf * 0.16;
@@ -627,7 +670,7 @@ export class IncidentFx {
     this.alpha.add(inc.x + inc.w + 0.26, ty, cz, 0.05, hh, ta, FX_KIND.tape, 0, 1, 1, 1);
 
     // -- the suspect (a person from the people pool), running, held, or being taken away
-    const pose = suspectPose(inc, info.frontage, t, responder, this._pose);
+    const pose = suspectPose(inc, info.frontage, t, responder, this._pose, info.escapeAt >= 0 ? info.escapeAt : undefined);
     if (pose.scale > 0.02) {
       const y = terrainSurfaceHeightAt(mesh, tiles, pose.x, pose.z) + 0.014;
       emitter.emitVehicle('pedestrian', pose.x, y, pose.z, pose.hx, 0, pose.hz, SUSPECT_TINT, pose.scale, pose.swing);

@@ -295,8 +295,8 @@ interface HistoryEntry {
   snapshot?: WorldSnapshot;
 }
 import { stepUnitsRealtime } from './units.ts';
-import { stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
-import { stepEventsRealtime, stepEventsTick } from './events.ts';
+import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
+import { resetEventsRuntime, stepEventsRealtime, stepEventsTick } from './events.ts';
 import { stepHappinessTick } from './happiness.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
@@ -9169,6 +9169,12 @@ export class WorldState implements WorldContext {
     // Edit diffs belong to the world they were recorded in.
     this.undoStack = [];
     this.redoStack = [];
+    // Fires, crimes, parades and the schedules behind them are transient: they never carry onto another map.
+    // (Venue events are rebuilt from the saved tourism schedule on the next tick.)
+    this.incidents = [];
+    this.events = [];
+    resetIncidentRuntime(this);
+    resetEventsRuntime(this);
     this.worldName = snap.worldName ?? 'Restored World';
     this.year = snap.year ?? 1;
     this.month = typeof snap.month === 'number' && Number.isFinite(snap.month) ? snap.month : 1;
@@ -9501,6 +9507,8 @@ export class WorldState implements WorldContext {
         }))
       : [];
     this.units = (snap.units ?? []).map((u) => ({ ...u, era: eraOf(u.era) }));
+    // Older saves carry AI police cars that would patrol forever; only the player's city dispatches them now.
+    this.units = this.units.filter((u) => !(u.role === 'police_car' && u.civId !== this.chosenCivId));
     this.weather = (snap.weather ?? []).map((w) => ({ ...w }));
     const baseRelics = createInitialWarRelics();
     if (Array.isArray(snap.relics)) {
