@@ -2523,6 +2523,7 @@ export class WorldState implements WorldContext {
     const restoreCanal = preserveCanal && (t.structure === 'drawbridge' || t.structure === 'rail_bridge') && Boolean(t.underCanal);
     t.historic = false;
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
+    t.vacantSince = undefined; // a bulldozed closed building must not board up whatever is built there next
     t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical
     t.breached = false;
     t.breachedGate = undefined;

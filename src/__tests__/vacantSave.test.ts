@@ -109,4 +109,11 @@ describe('isAbandonedLook', () => {
     expect(VACANCY_MIN_TICKS).toBe(48);
     expect(VACANT_SHARE_CAP).toBe(0.08);
   });
+  it('bulldozing a closed building clears its closed stamp', () => {
+    const { w, a } = worldWithShops();
+    a.vacantSince = 77;
+    w.destroyStructureAt(a.x, a.y, false, false);
+    expect(a.structure).toBe('none');
+    expect(a.vacantSince).toBeUndefined();
+  });
 });

@@ -5472,8 +5472,11 @@ export function evaluateCitySystems(
       const zone = getStructureZoneCategory(t.structure);
       const nightIndMult =
         zone === 'industrial' || t.structure === 'titan_foundry' ? nightMods.industrialDayMult : 1.0;
-      acc.goodsProduced += goodsOutputOf(t.structure, t.level) * footprintMult * utilMult * nightIndMult;
-      acc.goodsDemanded += goodsDemandOf(t.structure, t.level) * footprintMult;
+      // A closed workshop or factory makes no goods and a closed shop asks for none.
+      if (!isVacant(t)) {
+        acc.goodsProduced += goodsOutputOf(t.structure, t.level) * footprintMult * utilMult * nightIndMult;
+        acc.goodsDemanded += goodsDemandOf(t.structure, t.level) * footprintMult;
+      }
 
       if (zone === 'residential') {
         acc.resCount++;

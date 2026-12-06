@@ -46,6 +46,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/render3d_e2e_matrix.test.ts', // ~45 s: every structure through the 3D builders
   'src/__tests__/render3d_tier5_adversarial.test.ts', // ~35 s
   'src/__tests__/r1_r3_r5_regressions.test.ts', // ~14 s
+  'src/__tests__/vacancyTurnover.test.ts', // ~60 s: multi-year seeded vacancy runs
   'src/__tests__/industrialNeedsZoning.test.ts', // ~11 s: seeded zoning runs
   'src/__tests__/roadStability.test.ts', // ~60 s: two long tick loops on the player's roads
   'src/__tests__/simulation_expansion.test.ts', // ~11 s
