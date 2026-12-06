@@ -36,19 +36,19 @@ export const DISTRICT_THEME_DEFS: Record<
   },
   nyc_brownstone: {
     label: 'NYC Brownstone & Manhattan Skyline',
-    summary: 'Brooklyn brownstones, SoHo brick lofts & iconic NYC skyscrapers (Empire State, Chrysler, One WTC, Flatiron).',
+    summary: '37 NYC buildings across all densities: brownstones, bodegas, diners, Dakota & SoHo lofts, plus 17 Manhattan skyscrapers (Empire State, Chrysler, One WTC, Woolworth, Seagram, Hearst, One Vanderbilt, 30 Hudson Yards, 550 Madison).',
   },
   parisian_haussmann: {
     label: 'Parisian Haussmann & La Défense',
-    summary: 'Haussmann zinc-mansard blocks, Galeries Lafayette cupola & Paris skyscrapers (Tour First, Grande Arche, Tour Montparnasse).',
+    summary: '37 Paris buildings across all densities: boulangeries, brasseries, Haussmann rotundas, Art Nouveau blocks & 17 skyscrapers (Tour First, Grande Arche, Tours Duo, Tour D2, Cœur Défense, Tour Areva, Tribunal de Paris).',
   },
   tokyo_modern: {
     label: 'Tokyo Machiya & Shinjuku Skyline',
-    summary: 'Cedar machiya townhouses, pencil towers & Tokyo skyscrapers (Tokyo Metro Gov., Cocoon Tower, Azabudai Hills, Mori Tower).',
+    summary: '37 Tokyo buildings across all densities: machiya, izakayas, konbini, Ginza boutiques, Nakagin capsules & 17 skyscrapers (Tochō, Cocoon, Azabudai, Shinjuku Park, Midtown, Shibuya Scramble, Sumitomo, Mitsui, Sunshine 60).',
   },
   nordic_timber: {
     label: 'Nordic Timber & Scandinavian Skyline',
-    summary: 'Steep-gabled timber townhouses, mass-timber blocks & Nordic icons (Turning Torso, Karlatornet, Mjøstårnet, Oslo Barcode).',
+    summary: '37 Nordic buildings across all densities: Nyhavn townhouses, Falun stugas, Jugendstil & Aalto blocks, plus 17 skyscrapers (Turning Torso, Karlatornet, Victoria Tower, Oslo Plaza, Cactus Towers, Bella Sky, Citygate, Treet).',
   },
 };
 

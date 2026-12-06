@@ -17,6 +17,7 @@
  */
 import type { GeoBatch, RGB, V3 } from '../geoKit.ts';
 import { mix, rgb, shade } from '../geoKit.ts';
+import { emitCurtainRingStack, emitWindowedBand } from './world/shared.ts';
 import {
   FLOOR_H,
   Frame,
@@ -26,7 +27,6 @@ import {
   cornice,
   detail,
   domeOnDrum,
-  hash01,
   lampPost,
   mansard,
   pad,
@@ -232,61 +232,6 @@ function emitStrut(f: Frame, bat: GeoBatch, a: V3, b: V3, halfThick: number, col
     const j = (i + 1) % 4;
     f.quad(bat, ra[i], ra[j], rb[j], rb[i], shade(col, i % 2 === 0 ? 1.0 : 0.9), e);
   }
-}
-
-/**
- * Emit a watertight, flush-skinned curtain-wall prism (alternating solid spandrel bands & glass/emissive window bands
- * sharing exact ring edges at `ySpTop` and `yNext` with zero vertical slits and zero radial gaps).
- * Because bands are strictly disjoint in Y and share 1D edges only, there is zero coplanar overlap and zero see-through.
- */
-function emitCurtainRingStack(
-  f: Frame,
-  ringFn: (t: number) => Pt2[],
-  yStart: number,
-  totalH: number,
-  bands: number,
-  spandrelCol: RGB,
-  glassCol: RGB,
-  litCol: RGB,
-  on: boolean,
-  seed: number,
-  topCol?: RGB
-): number {
-  const nBands = Math.max(2, bands);
-  const bandH = totalH / nBands;
-  const spH = Math.min(0.022, bandH * 0.28);
-
-  for (let b = 0; b < nBands; b++) {
-    const t0 = b / nBands;
-    const tMid = (b + spH / bandH) / nBands;
-    const t1 = (b + 1) / nBands;
-    const y0 = yStart + b * bandH;
-    const ySpTop = y0 + spH;
-    const yNext = yStart + (b + 1) * bandH;
-
-    const r0 = ringFn(t0);
-    const rMid = ringFn(tMid);
-    const r1 = ringFn(t1);
-    const isLast = b === nBands - 1;
-
-    // 1. Solid spandrel floor band [y0 .. ySpTop] (flush watertight edge at ySpTop)
-    emitLoft(f, f.b.s, r0, rMid, y0, ySpTop, spandrelCol, topCol, 0, false);
-
-    // 2. Flush glass/emissive curtain window band [ySpTop .. yNext] (exact shared edge at ySpTop and yNext -> zero gaps!)
-    const isLitBand = on && hash01(seed + b * 17, b * 31, 464) < 0.68;
-    const winBat = isLitBand ? f.b.e : f.b.g;
-    const winColor = isLitBand ? mix(glassCol, litCol, 0.72) : glassCol;
-    const eVal = isLitBand ? 0.85 : 0;
-    emitLoft(f, winBat, rMid, r1, ySpTop, yNext, winColor, topCol, eVal, false);
-
-    if (isLast) {
-      // Crisp watertight roof cap slab directly atop final window band
-      const roofTop = yNext + spH * 0.8;
-      emitLoft(f, f.b.s, r1, r1, yNext, roofTop, spandrelCol, topCol ?? spandrelCol, 0, true);
-      return roofTop;
-    }
-  }
-  return yStart + totalH;
 }
 
 /** Add a lit or dark spire beacon cleanly above `y` (never emissive when `!on`). */
@@ -897,17 +842,22 @@ export function buildParisGrandeArche(lot: Lot): void {
   const s = f.b.s;
   const met = f.b.m;
 
-  const marble = wc(ARCHE_MARBLE);
-  const marbleShade = wc(shade(ARCHE_MARBLE, 0.90));
+  void ARCHE_MARBLE;
+  const carraraBase = rgb('#f1eee7');
+  const marble = wc(carraraBase);
+  const marbleBright = wc(shade(carraraBase, 1.04));
+  const marbleShade = wc(shade(carraraBase, 0.91));
   const glass = wc(ARCHE_GLASS);
+  const skyDeckGlass = wc(rgb('#2a4664'));
   const canopyCol = wc(rgb('#d8e4ec'));
+  const dayTint = (base: RGB, litTint: RGB, amt = 0.16): RGB => (on ? mix(base, litTint, amt) : base);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
 
-  // Monumental near-cube proportions scaled to lot
+  // Monumental near-cube proportions scaled to lot (taller cap so the iconic hollow hypercube reads boldly)
   const cubeW = Math.min(w * 0.92, d * 1.15);
   const cubeD = Math.min(d * 0.86, cubeW * 0.95);
-  const cubeH = Math.max(0.76, Math.min(cubeW * 1.08, 0.92 * heightScale));
+  const cubeH = Math.max(0.84, Math.min(cubeW * 1.14, 1.12 * heightScale));
   const au0 = -cubeW * 0.5;
   const au1 = cubeW * 0.5;
   const av0 = -cubeD * 0.5;
@@ -924,12 +874,12 @@ export function buildParisGrandeArche(lot: Lot): void {
   }
 
   const yBase = 0.012 + plinthH + 0.004;
-  const legW = cubeW * 0.24;
-  const roofH = cubeH * 0.21;
+  const legW = cubeW * 0.19;
+  const roofH = cubeH * 0.20;
   const legH = cubeH - roofH;
   const legBands = Math.max(6, Math.round((legH / FLOOR_H) * 0.8));
 
-  // 2. Two massive vertical Carrara marble & smoked-glass office legs (left & right of open central void!)
+  // 2. Two slender monumental Carrara marble & smoked-glass office legs framing a bold open central void
   const rectRing = (x0: number, z0: number, x1: number, z1: number): Pt2[] => [
     [x1, z1],
     [x1, z0],
@@ -968,24 +918,52 @@ export function buildParisGrandeArche(lot: Lot): void {
 
   // Thick exterior Carrara marble chamfered portal frame ribs cleanly proud of front (+v) and back (-v) faces
   const yArchTop = Math.max(yLegL, yLegR);
-  const frameT = Math.max(0.026, legW * 0.26);
+  const frameT = Math.max(0.024, legW * 0.26);
   for (const sign of [1, -1]) {
     const fv = sign > 0 ? av1 + 0.009 : av0 - 0.009;
-    f.box(s, au0 + frameT * 0.5, yBase, fv, frameT, legH, 0.010, marble);
-    f.box(s, au1 - frameT * 0.5, yBase, fv, frameT, legH, 0.010, marble);
+    f.box(s, au0 + frameT * 0.5, yBase, fv, frameT, legH, 0.010, marbleBright);
+    f.box(s, au1 - frameT * 0.5, yBase, fv, frameT, legH, 0.010, marbleBright);
   }
 
-  // 3. Thick sky-bridging white Carrara marble roof slab spanning both legs
+  // 3. Thick sky-bridging luminous white Carrara marble roof slab spanning both legs
   const yRoof0 = yArchTop + 0.004;
-  f.rbox(s, au0, av0, au1, av1, yRoof0, roofH, marble, { top: shade(marble, 1.04) });
-  // Recessed dark-glass penthouse band on the roof slab's +v and -v brows
+  f.rbox(s, au0, av0, au1, av1, yRoof0, roofH, marble, { top: marbleShade });
+  // Recessed dark-glass penthouse band on the roof slab's +v and -v brows (sleek in day, subtle office glow at night)
   const browH = roofH * 0.42;
   const browY = yRoof0 + roofH * 0.28;
-  const browBat = on ? f.b.e : f.b.g;
-  const browCol = on ? mix(glass, WARM_LIT, 0.65) : glass;
-  const browE = on ? 0.95 : 0;
-  f.face(browBat, 0, av1, 0, 1, -(cubeW * 0.38), cubeW * 0.38, browY, browY + browH, browCol, browE, 0.005);
-  f.face(browBat, 0, av0, 0, -1, -(cubeW * 0.38), cubeW * 0.38, browY, browY + browH, browCol, browE, 0.005);
+  const browCol = dayTint(glass, WARM_LIT, 0.16);
+  const browE = on ? 0.20 : 0;
+  f.face(f.b.g, 0, av1, 0, 1, -(cubeW * 0.38), cubeW * 0.38, browY, browY + browH, browCol, browE, 0.005);
+  f.face(f.b.g, 0, av0, 0, -1, -(cubeW * 0.38), cubeW * 0.38, browY, browY + browH, browCol, browE, 0.005);
+
+  // Articulated rooftop promenade deck (yRoof0 + roofH): bright-white marble perimeter parapet framing
+  // a recessed dark-blue glazed skylight/promenade grid (strictly non-coplanar +0.003 offset)
+  const yDeck = yRoof0 + roofH;
+  const parT = Math.max(0.022, Math.min(cubeW, cubeD) * 0.065);
+  const parH = 0.028;
+  f.rbox(s, au0, av1 - parT, au1, av1, yDeck + 0.003, parH, marbleBright);
+  f.rbox(s, au0, av0, au1, av0 + parT, yDeck + 0.003, parH, marbleBright);
+  f.rbox(s, au0, av0 + parT + 0.002, au0 + parT, av1 - parT - 0.002, yDeck + 0.003, parH, marbleBright);
+  f.rbox(s, au1 - parT, av0 + parT + 0.002, au1, av1 - parT - 0.002, yDeck + 0.003, parH, marbleBright);
+
+  const inU0 = au0 + parT + 0.014;
+  const inU1 = au1 - parT - 0.014;
+  const inV0 = av0 + parT + 0.014;
+  const inV1 = av1 - parT - 0.014;
+  const inW = inU1 - inU0;
+  const inD = inV1 - inV0;
+  if (inW > 0.08 && inD > 0.08) {
+    const skyCol = dayTint(skyDeckGlass, COOL_LIT, 0.16);
+    f.rbox(f.b.g, inU0, inV0, inU1, inV1, yDeck + 0.003, 0.010, skyCol, { top: skyCol, e: on ? 0.19 : 0 });
+    // Promenade grid ribs (offset in Y between U-bars and V-bars so crossing ribs have zero coplanar faces!)
+    const ribT = Math.max(0.010, Math.min(inW, inD) * 0.045);
+    for (const frac of [-0.26, 0.26]) {
+      f.box(met, 0, yDeck + 0.015, frac * inD, inW - 0.008, 0.007, ribT, marbleBright);
+    }
+    for (const frac of [-0.26, 0.26]) {
+      f.box(met, frac * inW, yDeck + 0.016, 0, ribT, 0.009, inD - 0.008, marble);
+    }
+  }
 
   // 4. Signature suspended "Le Nuage" (The Cloud) cable-glass canopy floating inside the central arch!
   const voidW = cubeW - legW * 2;
@@ -993,9 +971,9 @@ export function buildParisGrandeArche(lot: Lot): void {
   const cloudW = voidW * 0.74;
   const cloudD = cubeD * 0.68;
   f.rbox(f.b.g, -cloudW * 0.5, -cloudD * 0.5, cloudW * 0.5, cloudD * 0.5, cloudY, 0.016, canopyCol, { top: canopyCol });
-  // Vertical exterior panoramic glass elevator shaft rising inside the void
-  const elevR = Math.max(0.018, voidW * 0.08);
-  f.cyl(on ? f.b.e : met, 0, yBase + 0.004, -cubeD * 0.08, elevR, legH - 0.008, on ? COOL_LIT : marbleShade, 6, elevR, undefined, on ? 0.9 : 0);
+  // Vertical exterior panoramic glass elevator shaft rising inside the void (sleek glass in day, cool night glow)
+  const elevR = Math.max(0.018, voidW * 0.075);
+  f.cyl(f.b.g, 0, yBase + 0.004, -cubeD * 0.08, elevR, legH - 0.008, dayTint(glass, COOL_LIT, 0.16), 6, elevR, undefined, on ? 0.21 : 0);
 }
 
 /**
@@ -1656,19 +1634,21 @@ export function buildNordicTurningTorso(lot: Lot): void {
     const slabH = cubeH * 0.22;
     emitLoft(f, s, rOuter, rOuter, yCur, yCur + slabH, white, white, 0, false);
 
-    // Mid-cube glazing band (flush shared edges at yCur+slabH and yCur+cubeH-slabH -> zero slits!)
-    const isLitCube = on && hash01(seed + i * 29, i * 17, 466) < 0.72;
-    emitLoft(
+    // Mid-cube mullioned glazing band (flush shared edges at yCur+slabH and yCur+cubeH-slabH -> zero slits!)
+    emitWindowedBand(
       f,
-      isLitCube ? f.b.e : f.b.g,
       rOuter,
       rOuter,
       yCur + slabH,
       yCur + cubeH - slabH,
-      isLitCube ? mix(glass, WARM_LIT, 0.68) : boarded ? rgb('#273038') : glass,
-      undefined,
-      isLitCube ? 0.9 : 0,
-      false
+      white,
+      boarded ? rgb('#273038') : glass,
+      WARM_LIT,
+      on,
+      i,
+      cubes,
+      seed + 11,
+      i === 0
     );
 
     // Upper white aluminum fascia slab & solid roof cap of cube

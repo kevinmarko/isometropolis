@@ -45,8 +45,11 @@ Judge in this order, at the zoom a player actually sees the thing:
    are the usual failures.
 3. **Frequency:** variation should come at several scales. Per-object randomness alone turns into speckle at
    wide zoom (5 px trees); add low-frequency per-area variation (see `forestStand` in vegetation3d.ts).
-4. **Colour:** saturation clipping, palette harmony, night temperature mix (warm sodium vs cool LED).
-5. **Life and detail** only after the above.
+4. **Colour:** saturation clipping, palette harmony, night temperature mix (warm sodium vs cool LED). Check that powered buildings do **not** show baked yellow/cream "lit" windows in broad daylight (`dayGlassTint` / `mix <= 0.16` in `f.b.g`), and verify skyscraper windows sit inside `materials3d.ts`'s real window schedule bands (`0.12–0.228` office, `0.23–0.88` residential) rather than the `0.90–2.0` neon-flicker band.
+5. **Life and detail** only after the above — including the 5th facade (rooftops, penthouses, framed green roofs that don't camouflage into grass) and clean D1 → D2 → D3 density height separation.
+
+Night-shot check: always confirm the HUD clock reads true night (**22:00–02:00**, `uNight = 1.0`), not dusk (`~17:30`), before signing off on night lighting, window temperature mix, or focal hierarchy.
+Wide-shot check: inspect `wide` (`zoom 0.55–0.60`) specifically for curtain-wall stipple/moiré and confirm towers simplify cleanly into `lodFar`.
 
 Caveat to state when reporting: SwiftShader renders the look faithfully but flatter and slower than a real GPU.
 Frame time comes from `npm run perf:bench` on the user's Mac (see /perf-profile), not from these captures.

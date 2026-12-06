@@ -49,6 +49,22 @@ Most "make it look like the real X" requests add a **look**, not a type. The cas
 6. **Tests** (in `src/__tests__/nightlife.test.ts`): overlap-free, inside the lot, finite, dark when unpowered, glows when powered, different triangle count from every other design, plus a save round trip and any id migration. `CASINO_VARIANTS` loops do not cover a player-pick design, so give it its own test. A static `index.html` check (`?raw` import with `// @ts-ignore`) is how to test markup in this repo: the node env has no DOM.
 7. **A picker for a variant must be a floating panel** in `.viewport-wrap` (class `picker-float`, like `#district-brush-card` and the casino and park cards), never a card inside a `.rail-flyout` popover: picking a tool closes the flyout and hides it.
 
+## 2c. World Architectural Styles & Multi-Density Skyscraper Catalog
+
+The 4 real-world district styles (`nyc_brownstone`, `parisian_haussmann`, `tokyo_modern`, `nordic_timber`) live in `src/render3d/buildings/worldStyles.ts`, `worldSkyscrapers.ts`, and `world/{shared,nycBuildings*,parisBuildings*,tokyoBuildings*,nordicBuildings*}.ts` (with district summaries in `src/sim/districts.ts` and Living Inspector labels via `describeExplicitWorldStyleBuilding`).
+
+Follow these art-direction and shader rules whenever adding or editing world-style buildings or skyscrapers:
+1. **Watertight gridded curtain walls + Near/Far LOD (`world/shared.ts`):** Always build curtain-wall shafts with `emitCurtainRingStack` / `emitWindowedBand` (flush shared-edge rings with discrete mullioned window panes — never unbroken horizontal glass bands without mullions, and never recessed/gapped rings that look see-through). Keep fine per-pane mullions in `lodNear` and emit clean 1-quad-per-edge ribbons in `lodFar` so zoom `0.55–0.65` never aliases into stipple/moiré.
+2. **Daytime albedo & `materials3d.ts` emissive shader bands (critical!):**
+   - `lot.lit` is true **24/7** on powered lots (night glow is driven by `uNight` in the fragment shader, not by rebuilding chunks). **Never** bake solid yellow/amber (`WARM_LIT` / `AMBER_LIT`) into daytime glass vertex colors — use `dayGlassTint(baseGlass, litTint, on, 0.14..0.16)` so facades stay sleek reflective glass by day while steering night hue.
+   - Route **both** lit and unlit glass curtain-wall panes into `f.b.g` (`getGlassMaterial()` already runs `patchEmissive` + Fresnel sky reflection) so facades never split into mismatched matte/glossy patches.
+   - Use the exact `materials3d.ts` emissive bands: **`0.12..0.228`** = Office window schedule (cool LED + warm neutral mix), **`0.23..0.88`** = Residential window schedule (warm sodium), **`0.90..2.0`** = **Neon signs & beacons ONLY** (7 Hz flicker + dropouts, never dims via `winOffFrac`). Never tag building windows `>= 0.90`.
+3. **Density height envelopes & 5th-facade silhouettes:**
+   - Keep clean non-overlapping vertical bands: **D1** `~0.22–0.42`, **D2** `~0.45–0.74`, **D3** `~1.15–2.15` (with varied heights and landmark peaks so skylines never form a flat plateau).
+   - Articulate the 5th facade (rooftops) in isometric 3/4 view: use recessed dark membranes, perimeter parapets, and mechanical penthouses rather than bare flat slabs. Frame every green/turf sky-garden roof with a crisp bright white/silver/timber parapet so it separates cleanly from grass terrain.
+   - Lift very dark obsidian/charcoal/bronze materials above ~22% luminance (with bright eave/trim accents on dark timber roofs) so lit and shaded planes separate clearly.
+   - Pass `clutter: false` to `windowedBlock` whenever placing custom rooftop gardens/decks so auto-clutter never creates coplanar overlaps.
+
 ## 3. Tests
 
 - Coverage tests hard-code type counts (`render3d_e2e_matrix.test.ts`, `graphicsMeshAndCache.test.ts`); bump them.

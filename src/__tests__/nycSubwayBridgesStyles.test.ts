@@ -250,25 +250,28 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
     expect(html).toContain('id="btn-ug-portal"');
   });
 
-  it('directly builds all 24 world-style buildings & 16 real-world skyscrapers cleanly across 1x1, 2x2, and 3x3 lots with zero z-fighting, strict bounds, LOD crown retention, and lit=0 zero-emissive', () => {
+  it('directly builds all 148 world-style buildings (9 Low + 11 Medium + 17 High per style) cleanly across 1x1, 2x2, and 3x3 lots with zero z-fighting, strict bounds, LOD crown retention, and lit=0 zero-emissive', () => {
     const w = makeFlatWorld();
     const civ = w.getChosenCiv();
     const mesh = new TerrainMeshCache();
     mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
 
     const skyscrapers = WORLD_STYLE_BUILDERS.filter((e) => e.skyscraper);
-    expect(skyscrapers.length).toBeGreaterThanOrEqual(15);
-    expect(WORLD_STYLE_BUILDERS.length).toBe(24);
+    expect(skyscrapers.length).toBe(68);
+    expect(WORLD_STYLE_BUILDERS.length).toBe(148);
 
-    // Every style has at least 3 real-world skyscrapers/landmark towers
+    // Every style has 37 buildings: 9 Low Density (D1), 11 Medium Density (D2), and 17 High Density (D3) skyscrapers
     for (const theme of WORLD_STYLE_THEMES) {
       const inTheme = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme);
-      expect(inTheme.length, `${theme} builder count`).toBe(6);
-      const tallCount = inTheme.filter((e) => e.skyscraper).length;
-      expect(tallCount, `${theme} skyscraper count`).toBeGreaterThanOrEqual(3);
+      expect(inTheme.length, `${theme} total builder count`).toBe(37);
+      expect(inTheme.filter((e) => e.density === 1).length, `${theme} D1 count`).toBe(9);
+      expect(inTheme.filter((e) => e.density === 2).length, `${theme} D2 count`).toBe(11);
+      expect(inTheme.filter((e) => e.density === 3).length, `${theme} D3 count`).toBe(17);
     }
 
     const triCounts = new Map<string, number>();
+    const overlapFailures: string[] = [];
+    const degenFailures: string[] = [];
 
     for (const entry of WORLD_STYLE_BUILDERS) {
       const sizes: Array<[number, number]> = entry.skyscraper ? [[1, 1], [2, 2], [3, 3]] : [[1, 1], [2, 2]];
@@ -310,7 +313,7 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
             f,
             era: 5,
             level: entry.skyscraper ? 3 : 2,
-            density: 3,
+            density: entry.density,
             style: 'glass',
             theme: entry.theme,
             lit: litOn ? 0.72 : 0,
@@ -346,6 +349,16 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
           for (const bat of nearBats) {
             totalVerts += bat.vertexCount;
             const pos = bat.pos;
+            let degenCount = 0;
+            for (let i = 0; i < pos.length; i += 9) {
+              const ax = pos[i + 3] - pos[i], ay = pos[i + 4] - pos[i + 1], az = pos[i + 5] - pos[i + 2];
+              const bx = pos[i + 6] - pos[i], by = pos[i + 7] - pos[i + 1], bz = pos[i + 8] - pos[i + 2];
+              const a2 = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+              if (a2 <= 1e-8) degenCount++;
+            }
+            if (degenCount > 0 && litOn) {
+              degenFailures.push(`${entry.name} ${lotW}x${lotH}: ${degenCount} degenerate tris`);
+            }
             for (let i = 0; i < pos.length; i += 3) {
               const x = pos[i];
               const y = pos[i + 1];
@@ -371,14 +384,13 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
           expect(maxFarY, `${entry.name} ${lotW}x${lotH} lodFar retains skyline crown`).toBeGreaterThanOrEqual(maxNearY - 0.09);
 
           if (entry.skyscraper && lotW === 2 && litOn) {
-            // Skyscrapers on 2x2 lots should rise visibly taller than low-rise blocks
             expect(maxNearY, `${entry.name} 2x2 skyscraper rises tall`).toBeGreaterThan(1.0);
             triCounts.set(entry.name, Math.round(totalVerts / 3));
           }
 
           if (!litOn) {
             let maxE = 0;
-            for (const eb of [b.e, b.e.lodNear!, b.e.lodFar!]) {
+            for (const eb of [b.e, b.e.lodNear!, b.e.lodFar!, b.g, b.g.lodNear!, b.g.lodFar!]) {
               for (let i = 0; i < eb.emis.length; i++) {
                 if (eb.emis[i] > maxE) maxE = eb.emis[i];
               }
@@ -386,7 +398,7 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
             expect(maxE, `${entry.name} ${lotW}x${lotH} must emit zero emissive when lit=0`).toBe(0);
           } else {
             let maxE = 0;
-            for (const eb of [b.e, b.e.lodNear!]) {
+            for (const eb of [b.e, b.e.lodNear!, b.g, b.g.lodNear!]) {
               for (let i = 0; i < eb.emis.length; i++) {
                 if (eb.emis[i] > maxE) maxE = eb.emis[i];
               }
@@ -394,27 +406,41 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
             expect(maxE, `${entry.name} ${lotW}x${lotH} glows at night when powered`).toBeGreaterThan(0);
 
             const overlaps = findCoplanarOverlaps([...coreBats, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!]);
-            expect(overlaps.length, `${entry.name} ${lotW}x${lotH} zero coplanar z-fighting`).toBe(0);
+            if (overlaps.length > 0) {
+              overlapFailures.push(`${entry.name} ${lotW}x${lotH}: ${overlaps.length} overlaps (${JSON.stringify(overlaps[0])})`);
+            }
           }
         }
       }
     }
+    expect(degenFailures, 'zero degenerate triangles across all 148 world buildings').toEqual([]);
+    expect(overlapFailures, 'zero coplanar z-fighting across all 148 world buildings').toEqual([]);
 
-    // Verify real-world buildings are dispatched on 3x3 mega-lots and described in the Living Inspector
+    // Verify all 4 themes dispatch rich variety across Low (D1), Medium (D2), and High (D3 / Age 3) densities
     for (const theme of WORLD_STYLE_THEMES) {
-      const seenLabels = new Set<string>();
-      for (let tx = 20; tx < 50; tx++) {
-        const info = describeExplicitWorldStyleBuilding('office_tower', tx, 30, 3, 3, 3, theme);
-        expect(info).not.toBeNull();
-        if (info) seenLabels.add(info.label);
+      const seenD1 = new Set<string>();
+      const seenD2 = new Set<string>();
+      const seenD3 = new Set<string>();
+      for (let tx = 5; tx < 220; tx++) {
+        for (const st of ['house', 'market', 'tavern'] as const) {
+          const info = describeExplicitWorldStyleBuilding(st, tx, 20, 1, 1, 1, theme);
+          if (info) seenD1.add(info.label);
+        }
+        for (const st of ['townhouse', 'villa', 'bank', 'apartment', 'emporium'] as const) {
+          const info = describeExplicitWorldStyleBuilding(st, tx, 25, 1, 1, 2, theme);
+          if (info) seenD2.add(info.label);
+        }
+        const info3 = describeExplicitWorldStyleBuilding('office_tower', tx, 30, 3, 3, 3, theme);
+        if (info3) seenD3.add(info3.label);
       }
-      expect(seenLabels.size, `${theme} dispatches multiple distinct real-world skyscrapers`).toBeGreaterThanOrEqual(3);
+      expect(seenD1.size, `${theme} D1 dispatched variety`).toBeGreaterThanOrEqual(9);
+      expect(seenD2.size, `${theme} D2 dispatched variety`).toBeGreaterThanOrEqual(11);
+      expect(seenD3.size, `${theme} D3 skyscraper dispatched variety`).toBe(17);
     }
 
-    // Keep civ referenced for cleanliness
     expect(civ.id).toBeGreaterThanOrEqual(0);
-    expect(triCounts.size).toBeGreaterThanOrEqual(15);
-  }, 60_000);
+    expect(triCounts.size).toBe(68);
+  }, 240_000);
 
   it('builds finite, zero-z-fighting geometry and obeys strict lit=0 zero-emissive invariant via chunk pipeline for every theme', () => {
     const w = makeFlatWorld();
@@ -470,8 +496,10 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
         }
         if (!litOn) {
           let maxE = 0;
-          for (let i = 0; i < ctx.batches.emissive.emis.length; i++) {
-            if (ctx.batches.emissive.emis[i] > maxE) maxE = ctx.batches.emissive.emis[i];
+          for (const eb of [ctx.batches.emissive, ctx.batches.glass]) {
+            for (let i = 0; i < eb.emis.length; i++) {
+              if (eb.emis[i] > maxE) maxE = eb.emis[i];
+            }
           }
           expect(maxE, `${entry.name} must have zero emissive when lit=0`).toBe(0);
         } else {
@@ -485,5 +513,5 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
         }
       }
     }
-  });
+  }, 120_000);
 });
