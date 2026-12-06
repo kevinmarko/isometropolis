@@ -241,7 +241,11 @@ export type StructureType =
   | 'night_market'
   | 'neon_casino'
   | 'pool_hall'
-  | 'card_room';
+  | 'card_room'
+  // Venue buildings (appended; see sim/venueTypes.ts)
+  | 'arena'
+  | 'art_museum'
+  | 'natural_history_museum';
 
 export type ToolId =
   | 'inspect'
@@ -385,6 +389,9 @@ export type ToolId =
   | 'civ_neon_casino'
   | 'civ_pool_hall'
   | 'civ_card_room'
+  | 'civ_arena'
+  | 'civ_art_museum'
+  | 'civ_natural_history_museum'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';
@@ -947,6 +954,40 @@ export interface DistrictSupplyStatus {
   bottleneckBlocked: boolean;
   railOrPortBypassed: boolean;
   retailEfficiencyMult: number;
+  /** Main reason the district's shops are short of stock (undefined when none are). */
+  cause?: SupplyProblemCause;
+  /** One plain-language action that fixes `cause` for this district. */
+  fix?: string;
+}
+
+/** Why a shop cannot get stock (see SupplyProblem). */
+export type SupplyProblemCause =
+  | 'no_suppliers' // nothing in the city makes goods yet
+  | 'no_road_link' // the shop is not on any street, rail or canal that reaches a supplier
+  | 'jammed_road' // the only way in is a jammed street
+  | 'blockaded_port' // the supplying port is blockaded
+  | 'cut_off' // a supplier exists but no route reaches the shop
+  | 'raw_cut_off'; // factories cannot get raw materials from extractors
+
+/**
+ * One concrete supply-chain problem spot: where it is, who is hurt, why, and what to build to fix it. Shown in the
+ * Spatial Supply Chain card (ranked worst first) with a jump-to-map button.
+ */
+export interface SupplyProblem {
+  cause: SupplyProblemCause;
+  severity: 'critical' | 'warn';
+  /** Tile to centre the camera on (the worst shop of the group, or the jammed corridor). */
+  x: number;
+  y: number;
+  /** Shops / factories affected. */
+  buildingCount: number;
+  districtName?: string;
+  /** Short plain-language headline, e.g. "3 shops cut off from deliveries". */
+  title: string;
+  /** What is wrong, in one sentence. */
+  detail: string;
+  /** Concrete things to do, best first. */
+  fixes: string[];
 }
 
 export interface SpatialSupplyChainReport {
@@ -961,6 +1002,8 @@ export interface SpatialSupplyChainReport {
   logisticsHubBonusPct: number;
   spatialSupplyMult: number;
   districtStatuses: DistrictSupplyStatus[];
+  /** Ranked problem spots with causes and fixes (worst first). Absent on reports built before this existed. */
+  problems?: SupplyProblem[];
 }
 
 export type NeighborhoodStatus =
@@ -1126,11 +1169,26 @@ export type EventSurgePhase = 'event' | 'post_event_surge' | 'idle';
 export interface EventSurgeVenue {
   x: number;
   y: number;
-  structure: 'stadium' | 'opera_house';
+  /** A sports or music venue (stadium, opera house, amphitheater, arena...). Kept as a string so new venues need no edit here. */
+  structure: StructureType;
+  /** Legacy view of the venue's event: idle (also the cooldown), event (arriving / live), post_event_surge (egress). */
   phase: EventSurgePhase;
+  /** Ticks left in the current phase (the cooldown to the next event while idle). */
   ticksRemaining: number;
   roadSurgeLoad: number;
   transitRidershipBoost: number;
+  /**
+   * The city event running at this venue (sim/events.ts). The schedule lives here, in the saved tourism report, so a
+   * game that is saved mid-event carries on after loading; `WorldState.events` is rebuilt from it every tick.
+   */
+  eventKind?: CityEventKind;
+  eventPhase?: CityEventPhase;
+  /** Length in ticks of the current event phase, for the progress bar. */
+  eventPhaseLen?: number;
+  eventStartTick?: number;
+  eventAttendance?: number;
+  /** 0..1 how full the venue is. */
+  eventFill?: number;
 }
 
 export interface TourismReport {
@@ -1736,6 +1794,7 @@ export type UnitRole =
   | 'bus'
   | 'tram'
   | 'fire_engine'
+  | 'police_car'
   | 'medic_cart'
   | 'sanitation_truck'
   | 'delivery_van'
@@ -1744,6 +1803,97 @@ export type UnitRole =
   | 'ferry'
   | 'cargo_ship'
   | 'parade_float';
+
+/** A fire or crime in progress at a commercial / industrial building (sim/incidents.ts). */
+export type IncidentKind = 'fire' | 'crime';
+
+/**
+ * - `active`: nobody is on scene (a fire burns and spreads, a crime is under way).
+ * - `on_scene`: the responder has arrived and is putting it out / making the arrest (`progress` climbs 0..1).
+ * - `resolved`: over. Kept ~`INCIDENT_RESOLVED_LINGER_SEC` so the renderer can fade smoke out / play the arrest.
+ */
+export type IncidentPhase = 'active' | 'on_scene' | 'resolved';
+
+export interface CityIncident {
+  id: number;
+  kind: IncidentKind;
+  civId: number;
+  /** Origin tile of the building (top-left for a multi-tile lot) and its footprint in tiles. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  structure: StructureType;
+  startedAtTick: number;
+  /** 1 small, 2 serious, 3 major. Fires grow 1 -> 3 while unattended; crimes are set when they start. */
+  severity: 1 | 2 | 3;
+  phase: IncidentPhase;
+  /** 0..1 response progress, 0 until a responder is on scene. */
+  progress: number;
+  /** Unit id of the dispatched fire_engine / police_car (undefined when none is on the way). */
+  responderId?: number;
+  /** True when a Fire Station / Police Precinct covers the building (radius 12, department budget scaled). */
+  covered: boolean;
+  /** Real seconds since `resolved`, for the fade-out. */
+  resolvedSec?: number;
+}
+
+/**
+ * Scheduled city events (sim/events.ts): games, concerts and parades. They draw a crowd, load the streets and
+ * transit around the venue, and leave citizens happier (and a little noisier) when they are well run.
+ */
+export type CityEventKind = 'football_game' | 'soccer_match' | 'concert' | 'parade' | 'exhibition';
+
+/**
+ * - `announced`: scheduled, nobody has arrived yet (banners go up, the venue lights warm up).
+ * - `arriving`: the crowd streams in; parking, roads and transit near the venue fill.
+ * - `live`: the event is on; the crowd is inside (a parade is moving along `route`).
+ * - `egress`: everyone leaves at once; the worst road and transit surge.
+ * - `done`: over; kept briefly so the renderer can fade lights and crowds out.
+ */
+export type CityEventPhase = 'announced' | 'arriving' | 'live' | 'egress' | 'done';
+
+/** A problem an event is causing right now, in plain words for the player (what, where, and what to build). */
+export interface CityEventIssue {
+  kind: 'traffic' | 'transit' | 'crime' | 'litter' | 'noise' | 'medical' | 'fire_risk';
+  /** 0..100 how bad. */
+  severity: number;
+  title: string;
+  /** What the player can do about it. */
+  fix: string;
+}
+
+export interface CityEvent {
+  id: number;
+  kind: CityEventKind;
+  civId: number;
+  /** Venue origin tile and footprint (a parade uses its start tile with w = h = 1). */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  venue: StructureType;
+  /** Display name, e.g. "Friday night football at Grand Stadium". */
+  title: string;
+  startedAtTick: number;
+  phase: CityEventPhase;
+  /** Ticks left in the current phase. */
+  phaseTicksLeft: number;
+  /** Length in ticks of the current phase (for countdowns). */
+  phaseTicksTotal?: number;
+  /** 0..1 progress through the current phase, for animation. */
+  phaseProgress: number;
+  /** 0..1 how full the venue is (ticket demand against capacity). */
+  fill: number;
+  /** People attending; drives the load numbers. */
+  attendance: number;
+  /** Parade only: the road tiles the parade follows, in order. */
+  route?: Coord[];
+  /** Live problems the event is causing. Empty when it is going smoothly. */
+  issues: CityEventIssue[];
+  /** Real seconds since `done`, for the fade-out. */
+  doneSec?: number;
+}
 
 export interface UnitAgent {
   id: number;
@@ -2066,6 +2216,10 @@ export interface WorldContext {
   units: UnitAgent[];
   weather: WeatherCell[];
   effects: VisualEffect[];
+  /** Fires and crimes in progress (sim/incidents.ts). Transient: fires are re-adopted from `tile.onFire` on load. */
+  incidents?: CityIncident[];
+  /** Games, concerts and parades in progress or announced (sim/events.ts). Transient, not saved. */
+  events?: CityEvent[];
   miracleHighlights?: MiracleHighlight[];
   chronicle: ChronicleEntry[];
   tradeRoutes: TradeRoute[];

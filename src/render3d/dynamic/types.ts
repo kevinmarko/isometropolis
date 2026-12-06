@@ -11,6 +11,8 @@ export type ArchetypeId =
   | 'truck'
   | 'bus'
   | 'fire_engine'
+  | 'police_car'
+  | 'police_car_code3'
   | 'medic_cart'
   | 'sanitation_truck'
   | 'cart'
@@ -95,6 +97,8 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'truck',
   'bus',
   'fire_engine',
+  'police_car',
+  'police_car_code3',
   'medic_cart',
   'sanitation_truck',
   'cart',
@@ -179,6 +183,8 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   truck: 72,
   bus: 64,
   fire_engine: 24,
+  police_car: 24,
+  police_car_code3: 24,
   medic_cart: 24,
   sanitation_truck: 24,
   cart: 64,
@@ -264,6 +270,8 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   truck: true,
   bus: true,
   fire_engine: false,
+  police_car: false,
+  police_car_code3: false,
   medic_cart: false,
   sanitation_truck: false,
   cart: true,
@@ -349,6 +357,8 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   truck: false,
   bus: false,
   fire_engine: false,
+  police_car: false,
+  police_car_code3: false,
   medic_cart: false,
   sanitation_truck: false,
   cart: false,

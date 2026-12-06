@@ -7,6 +7,8 @@ import {
   MAP_SIZE,
   SpatialSupplyChainReport,
   StructureType,
+  SupplyProblem,
+  SupplyProblemCause,
   Tile,
   WorldContext,
 } from '../types.ts';
@@ -403,6 +405,101 @@ export interface SupplyChainScanHints {
   unownedRailTiles?: ReadonlyArray<Tile>;
 }
 
+// Why a commercial building stocked out (per-building code, 0 = not stocked out). Mapped to SupplyProblemCause.
+const CAUSE_NONE = 0;
+const CAUSE_NO_SUPPLIERS = 1;
+const CAUSE_NO_ROAD_LINK = 2;
+const CAUSE_JAMMED_ROAD = 3;
+const CAUSE_BLOCKADED_PORT = 4;
+const CAUSE_CUT_OFF = 5;
+const CAUSE_BY_CODE: readonly (SupplyProblemCause | undefined)[] = [
+  undefined,
+  'no_suppliers',
+  'no_road_link',
+  'jammed_road',
+  'blockaded_port',
+  'cut_off',
+];
+/** Problems listed in the report, worst first. */
+export const MAX_SUPPLY_PROBLEMS = 6;
+/** A jammed street within this many tiles of a starved shop is named as its bottleneck. */
+const JAM_SEARCH_RADIUS = 6;
+/** Shops outside any district are grouped when they are within this many tiles of a group's first shop. */
+const PROBLEM_CELL = 8;
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Concrete things to build for a cause, best first. Names match the toolbar labels (STRUCTURE_DEFS). */
+export function supplyFixesFor(cause: SupplyProblemCause, hasHub = false): string[] {
+  switch (cause) {
+    case 'no_suppliers':
+      return [
+        'Build a Granary Farm, Lumber Mill, Stone & Ore Mine or Heavy Manufactory: nothing makes goods yet',
+        'Lay a Road up to the shop so deliveries can reach it',
+      ];
+    case 'no_road_link':
+      return [
+        'Build a Road (or Railroad Track / Navigable Canal) touching the shop and join it to your street network',
+        'Make sure that street leads to a Heavy Manufactory, Granary Farm or Deepwater Cargo Seaport',
+      ];
+    case 'jammed_road': {
+      const fixes = [
+        'Widen the jammed street or add a parallel Road so trucks can go around it',
+        'Add a Railroad Track or Navigable Canal from the factory so freight skips the street',
+      ];
+      const wh = 'Build a Supply Warehouse or Freight Rail Depot near the shop to buffer peak-hour traffic';
+      if (hasHub) fixes.push(wh);
+      else fixes.unshift(wh);
+      return fixes;
+    }
+    case 'blockaded_port':
+      return [
+        'Break the blockade around the port (clear the enemy ships or units)',
+        'Build an inland Heavy Manufactory or Granary Farm joined by Road so shops do not depend on the port',
+      ];
+    case 'cut_off':
+      return [
+        'Join the shop\'s street to the road network that reaches your Farms and Factories (look for a gap, missing bridge or one-way street)',
+        'Add a Railroad Track or Navigable Canal between the factory and the shop district',
+        'Build a Supply Warehouse or Heavy Manufactory close to the shop',
+      ];
+    case 'raw_cut_off':
+      return [
+        'Connect the Factory to your Granary Farms, Lumber Mills or Mines with a Road',
+        'Add a Railroad Track or Navigable Canal between the extractors and the factory',
+        'Widen any jammed street on that route',
+      ];
+  }
+}
+
+/** `cause` / `fix` for a district card (spread into the status; absent when the district is fine). */
+function districtCauseFields(
+  supplyCrisesOn: boolean,
+  stockout: boolean,
+  causeCode: number,
+  rawBlocked: boolean,
+  hasHub: boolean
+): { cause?: SupplyProblemCause; fix?: string } {
+  if (!supplyCrisesOn) return {};
+  const cause = stockout || causeCode === CAUSE_BLOCKADED_PORT ? CAUSE_BY_CODE[causeCode] : undefined;
+  const c = cause ?? (rawBlocked ? 'raw_cut_off' : undefined);
+  if (!c) return {};
+  return { cause: c, fix: supplyFixesFor(c, hasHub)[0] };
+}
+
+interface ProblemGroup {
+  cause: SupplyProblemCause;
+  count: number;
+  /** First building of the group (fixed, so groups do not drift). */
+  anchor: Tile;
+  worst: Tile;
+  worstScore: number;
+  districtId: number | null;
+  critical: boolean;
+}
+
 /**
  * Buffers and per-call state for {@link evaluateSpatialSupplyChain}. One module instance is reused across calls; a
  * nested (re-entrant) call gets its own. Holding the state on an object keeps the hot Dijkstra loops free of
@@ -470,7 +567,11 @@ class SupplyChainScratch {
   readonly comBottleneck: boolean[] = [];
   readonly comBypassed: boolean[] = [];
   readonly comAccessScore: number[] = [];
+  /** Per commercial: why it stocked out (CAUSE_* code), 0 when it did not. */
+  readonly comCause: number[] = [];
   readonly processorRawBlocked = new Set<Tile>();
+  /** Processors with no route at all to raw materials (the rest of `processorRawBlocked` only has a jammed one). */
+  readonly processorRawCut = new Set<Tile>();
 
   constructor(shared: boolean, totalTiles: number) {
     if (shared) {
@@ -1110,7 +1211,9 @@ class SupplyChainScratch {
     this.comBottleneck.length = 0;
     this.comBypassed.length = 0;
     this.comAccessScore.length = 0;
+    this.comCause.length = 0;
     this.processorRawBlocked.clear();
+    this.processorRawCut.clear();
     this.activeRail.fill(0, 0, this.totalTiles);
     this.waterAnchor.fill(0, 0, this.totalTiles);
   }
@@ -1130,6 +1233,7 @@ class SupplyChainScratch {
     this.fullSupplySeeds.length = 0;
     this.bypassHubSeeds.length = 0;
     this.processorRawBlocked.clear();
+    this.processorRawCut.clear();
   }
 
   evaluate(
@@ -1297,6 +1401,7 @@ class SupplyChainScratch {
           processorRawBlocked.add(proc);
         } else {
           processorRawBlocked.add(proc);
+          this.processorRawCut.add(proc);
         }
       }
       rawToFactoryReachPct = clamp(Math.round((rawScoreSum / allProcessors.length) * 100), 0, 100);
@@ -1349,7 +1454,7 @@ class SupplyChainScratch {
     let fullMultiStamp = -1;
     let bypassStampId = -1;
     const bypassHubSeeds = this.bypassHubSeeds;
-    const { comRoads, comRail, comWater, comStockout, comBottleneck, comBypassed, comAccessScore } = this;
+    const { comRoads, comRail, comWater, comStockout, comBottleneck, comBypassed, comAccessScore, comCause } = this;
 
     for (let i = 0; i < commercials.length; i++) {
       const com = commercials[i];
@@ -1363,6 +1468,7 @@ class SupplyChainScratch {
       let bottleneckBlocked = false;
       let railOrPortBypassed = false;
       let accessScore = 100;
+      let cause = CAUSE_NONE;
 
       if (!hasAnyConfiguredSuppliers) {
         // Starter/small town before farms/factories/ports are built: only isolated lots without transport stock out
@@ -1373,10 +1479,12 @@ class SupplyChainScratch {
         if (!hasLocalTransportLink) {
           stockout = true;
           accessScore = 15;
+          cause = CAUSE_NO_SUPPLIERS;
         } else if (allLocalRoadsJammed) {
           stockout = true;
           bottleneckBlocked = true;
           accessScore = 30;
+          cause = CAUSE_JAMMED_ROAD;
         } else {
           stockout = false;
           railOrPortBypassed = comRail.length > 0 || comWater.length > 0;
@@ -1387,6 +1495,7 @@ class SupplyChainScratch {
         stockout = true;
         bottleneckBlocked = false;
         accessScore = 10;
+        cause = CAUSE_BLOCKADED_PORT;
       } else {
         if (fullMultiStamp < 0) {
           // With no active hub the full seed list is the producer list, so a producer search already run is reused.
@@ -1469,11 +1578,13 @@ class SupplyChainScratch {
             stockout = true;
             bottleneckBlocked = true;
             accessScore = 28;
+            cause = CAUSE_JAMMED_ROAD;
           } else {
             // Completely disconnected from Stage 1/2 suppliers (or isolated behind a blockaded seaport)
             stockout = true;
             bottleneckBlocked = false;
             accessScore = 10;
+            cause = hasLocalTransportLink ? CAUSE_CUT_OFF : CAUSE_NO_ROAD_LINK;
           }
         }
       }
@@ -1482,6 +1593,7 @@ class SupplyChainScratch {
         stockout = false;
         bottleneckBlocked = false;
         accessScore = Math.max(accessScore, 100);
+        cause = CAUSE_NONE;
       }
 
       if (stockout) {
@@ -1535,6 +1647,7 @@ class SupplyChainScratch {
       comBottleneck.push(bottleneckBlocked);
       comBypassed.push(railOrPortBypassed);
       comAccessScore.push(accessScore);
+      comCause.push(stockout ? cause : CAUSE_NONE);
     }
 
     const factoryToRetailReachPct =
@@ -1559,13 +1672,22 @@ class SupplyChainScratch {
       let accessSum = 0;
       let sampleCount = 0;
       let indBlockadedCount = 0;
+      let worstCause = CAUSE_NONE;
+      let worstCauseScore = Infinity;
+      let rawBlockedHere = false;
 
       for (let ci = 0; ci < commercials.length; ci++) {
         if (commercials[ci].districtId !== distId) continue;
         comCount++;
         sampleCount++;
         accessSum += comAccessScore[ci];
-        if (comStockout[ci]) comStockouts++;
+        if (comStockout[ci]) {
+          comStockouts++;
+          if (comCause[ci] !== CAUSE_NONE && comAccessScore[ci] < worstCauseScore) {
+            worstCauseScore = comAccessScore[ci];
+            worstCause = comCause[ci];
+          }
+        }
         if (comBottleneck[ci]) anyBottleneck = true;
         if (comBypassed[ci]) anyBypass = true;
       }
@@ -1584,6 +1706,7 @@ class SupplyChainScratch {
         if (processorRawBlocked.has(ind)) {
           accessSum += 45;
           anyBottleneck = true;
+          rawBlockedHere = true;
         } else {
           accessSum += clamp(100 + (anyBypass ? 8 : 0) + logisticsHubBonusPct, 100, 140);
         }
@@ -1594,6 +1717,7 @@ class SupplyChainScratch {
           sampleCount++;
           indBlockadedCount++;
           accessSum += 10;
+          if (worstCause === CAUSE_NONE) worstCause = CAUSE_BLOCKADED_PORT;
         }
       }
 
@@ -1622,8 +1746,13 @@ class SupplyChainScratch {
         bottleneckBlocked: anyBottleneck,
         railOrPortBypassed: anyBypass,
         retailEfficiencyMult,
+        ...districtCauseFields(supplyCrisesOn, distStockout, worstCause, rawBlockedHere, warehouseAndDepotCount > 0),
       });
     }
+
+    const problems = supplyCrisesOn
+      ? this.buildProblems(rawToFactoryReachPct, allDistricts, warehouseAndDepotCount > 0)
+      : [];
 
     // Civ-Wide `spatialSupplyMult` in 0.72..1.18
     const hubBonus = logisticsHubBonusPct / 100;
@@ -1670,7 +1799,155 @@ class SupplyChainScratch {
       logisticsHubBonusPct,
       spatialSupplyMult,
       districtStatuses,
+      problems,
     };
+  }
+
+  /** Nearest jammed street (worst delay / load) within JAM_SEARCH_RADIUS tiles of `(cx, cy)`, or null. */
+  findWorstJam(cx: number, cy: number): Tile | null {
+    const { tiles, w, h } = this;
+    let best: Tile | null = null;
+    let bestScore = 0;
+    for (let y = Math.max(0, cy - JAM_SEARCH_RADIUS); y <= Math.min(h - 1, cy + JAM_SEARCH_RADIUS); y++) {
+      const row = tiles[y];
+      for (let x = Math.max(0, cx - JAM_SEARCH_RADIUS); x <= Math.min(w - 1, cx + JAM_SEARCH_RADIUS); x++) {
+        const t = row[x];
+        if (!isJammedFreightArterial(t) || !isRoadPassable(t)) continue;
+        const score = (t.bottleneckDelaySec ?? 0) + (t.trafficLoad ?? 0) * 0.3;
+        if (score > bestScore) {
+          bestScore = score;
+          best = t;
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Ranked problem spots from the per-building stockout causes (and factories cut off from raw materials). Only
+   * runs real work when something is wrong: a healthy city returns an empty array without allocating a map.
+   */
+  buildProblems(
+    rawToFactoryReachPct: number,
+    allDistricts: readonly CityDistrict[],
+    hasHub: boolean
+  ): SupplyProblem[] {
+    const { commercials, comStockout, comCause, comAccessScore, processorRawBlocked, processorRawCut } = this;
+    const hasRaw = rawToFactoryReachPct < 100 && processorRawBlocked.size > 0;
+    let anyStockout = false;
+    for (let i = 0; i < comStockout.length && !anyStockout; i++) anyStockout = comStockout[i];
+    if (!anyStockout && !hasRaw) return [];
+
+    const districtName = (id: number | null | undefined): string | undefined => {
+      if (id === null || id === undefined) return undefined;
+      for (let i = 0; i < allDistricts.length; i++) if (allDistricts[i].id === id) return allDistricts[i].name;
+      return undefined;
+    };
+    // Greedy clustering: a building joins the first group with the same cause that is in its district, or (for
+    // buildings outside any district) whose first building is within PROBLEM_CELL tiles.
+    const groups: ProblemGroup[] = [];
+    const place = (t: Tile, cause: SupplyProblemCause, score: number, critical: boolean): void => {
+      const dId = t.districtId ?? null;
+      for (let gi = 0; gi < groups.length; gi++) {
+        const g = groups[gi];
+        if (g.cause !== cause || g.districtId !== dId) continue;
+        if (dId === null && (Math.abs(g.anchor.x - t.x) > PROBLEM_CELL || Math.abs(g.anchor.y - t.y) > PROBLEM_CELL)) {
+          continue;
+        }
+        g.count++;
+        if (critical) g.critical = true;
+        if (score < g.worstScore) {
+          g.worstScore = score;
+          g.worst = t;
+        }
+        return;
+      }
+      groups.push({ cause, count: 1, anchor: t, worst: t, worstScore: score, districtId: dId, critical });
+    };
+
+    for (let i = 0; i < commercials.length; i++) {
+      if (!comStockout[i]) continue;
+      const code = comCause[i];
+      const cause = CAUSE_BY_CODE[code];
+      if (!cause) continue;
+      place(commercials[i], cause, comAccessScore[i], code !== CAUSE_JAMMED_ROAD);
+    }
+    if (hasRaw) {
+      for (const proc of processorRawBlocked) place(proc, 'raw_cut_off', processorRawCut.has(proc) ? 0 : 1, processorRawCut.has(proc));
+    }
+
+    const list: SupplyProblem[] = [];
+    for (let gi = 0; gi < groups.length; gi++) {
+      const g = groups[gi];
+      const t = g.worst;
+      let x = t.x;
+      let y = t.y;
+      let jamDelay = 0;
+      if (g.cause === 'jammed_road') {
+        const jam = this.findWorstJam(t.x, t.y);
+        if (jam) {
+          x = jam.x;
+          y = jam.y;
+          jamDelay = Math.round(jam.bottleneckDelaySec ?? 0);
+        }
+      } else if (g.cause === 'blockaded_port' && this.blockadedPorts.length > 0) {
+        x = this.blockadedPorts[0].x;
+        y = this.blockadedPorts[0].y;
+      }
+      const n = g.count;
+      const shops = plural(n, 'shop', 'shops');
+      const dName = districtName(g.districtId);
+      const where = dName ? ` in ${dName}` : '';
+      let title: string;
+      let detail: string;
+      switch (g.cause) {
+        case 'no_suppliers':
+          title = `${shops}${where} cannot get goods: nothing makes them yet`;
+          detail = 'Your city has no farms, mills, mines or factories, and these shops have no street, rail or canal link either.';
+          break;
+        case 'no_road_link':
+          title = `${shops}${where} not connected to any road`;
+          detail = 'Delivery trucks have no street, rail or canal touching these shops, so stock never arrives.';
+          break;
+        case 'jammed_road':
+          title = `${shops}${where} starved by a jammed street`;
+          detail = `Goods can only reach them through a congested street${jamDelay > 0 ? ` (cars lose about ${jamDelay}s there)` : ''}, and no rail, canal or warehouse bypass is nearby.`;
+          break;
+        case 'blockaded_port':
+          title = `${shops}${where} cut off by a blockaded port`;
+          detail = 'The port that supplies them is blockaded and nothing else produces goods for them.';
+          break;
+        case 'cut_off':
+          title = `${shops}${where} cannot be reached by any supplier`;
+          detail = 'Farms or factories exist, but no street, rail or canal route links them to these shops.';
+          break;
+        default:
+          title = `${plural(n, 'factory', 'factories')}${where} cannot get raw materials`;
+          detail = g.critical
+            ? 'No street, rail or canal route links these factories to a farm, mill, mine or port, so they cannot make goods.'
+            : 'Raw materials only reach these factories through a jammed street, so they run slowly.';
+      }
+      list.push({
+        cause: g.cause,
+        severity: g.critical ? 'critical' : 'warn',
+        x,
+        y,
+        buildingCount: n,
+        districtName: dName,
+        title,
+        detail,
+        fixes: supplyFixesFor(g.cause, hasHub),
+      });
+    }
+    list.sort(
+      (a, b) =>
+        (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1) ||
+        b.buildingCount - a.buildingCount ||
+        a.x - b.x ||
+        a.y - b.y
+    );
+    if (list.length > MAX_SUPPLY_PROBLEMS) list.length = MAX_SUPPLY_PROBLEMS;
+    return list;
   }
 
   /**
@@ -1725,6 +2002,7 @@ export function evaluateSpatialSupplyChain(
       logisticsHubBonusPct: 0,
       spatialSupplyMult: 1.0,
       districtStatuses: [],
+      problems: [],
     };
   }
 
@@ -1794,6 +2072,7 @@ export function evaluateSpatialSupplyChain(
       logisticsHubBonusPct: 0,
       spatialSupplyMult: 1.0,
       districtStatuses,
+      problems: [],
     };
   }
 

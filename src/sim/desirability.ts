@@ -24,7 +24,15 @@
  */
 import { MAP_SIZE } from '../types.ts';
 import type { RciDemand, StructureType, Tile, WorldContext, ZoneDensity } from '../types.ts';
-import { getMultiTileSize, isHighwayTile, isMultiTile, isMultiTilePrimary } from './constants.ts';
+import {
+  getMultiTileSize,
+  getStructureDensityTier,
+  getStructureZoneCategory,
+  isHighwayTile,
+  isMultiTile,
+  isMultiTilePrimary,
+  STRUCTURE_DEFS,
+} from './constants.ts';
 import { campusOfficeDesirabilityPct } from './campusSynergy.ts';
 import { jobsProvidedBy } from './citySystems.ts';
 import { getServiceStrength, tileHousingCapacity } from './serviceCapacity.ts';
@@ -48,6 +56,17 @@ export const ACCESS_TUNING = {
   workerHalf: 80,
   freightRadius: 4,
   freightHalf: 4,
+  /** Parks, biodomes and hospitals within this many tiles make a home lot more attractive. */
+  amenityRadius: 6,
+  amenityHalf: 2.5,
+};
+
+/** Pull a park, biodome or hospital adds to the homes around it (summed within `amenityRadius`). */
+const AMENITY_W: Partial<Record<StructureType, number>> = {
+  park: 1,
+  botanical_dome: 3,
+  world_tree_sanctum: 3,
+  hospital: 1.5,
 };
 
 /** Freight weight a tile adds within `freightRadius`. */
@@ -89,6 +108,12 @@ export interface DesirabilityInputs {
   demand: number;
   /** Commercial lots near a Tier III campus University: percent boost to the score (campusSynergy.ts). */
   campusOfficePct?: number;
+  /** 0..100 saturating pull of parks, biodomes and hospitals within walking distance (residential lots). */
+  amenity?: number;
+  /** City mood 0..100 from sim/happiness.ts (absent until the first mood reading); nudges residential demand. */
+  mood?: number;
+  /** City-wide road load 0..100 (average traffic); feeds the "crowded" push in sim/densityDemand.ts. */
+  traffic?: number;
 }
 
 export interface Desirability {
@@ -106,12 +131,57 @@ export interface Desirability {
 
 const SAT_W = MAP_SIZE + 1;
 
+/** A finished, owned structure that serves the whole city as a venue (stadium, museum, library, club...). */
+export interface VenueSite {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  structure: string;
+  civId: number;
+  level: number;
+}
+
+/** Structures `getVenueSites` reports. Plain strings so names another agent is still adding need no type change. */
+const VENUE_STRUCTURES: ReadonlySet<string> = new Set([
+  'stadium',
+  'arena',
+  'opera_house',
+  'amphitheater',
+  'museum',
+  'art_museum',
+  'natural_history_museum',
+  'library',
+  'nightclub',
+  'cabaret_theater',
+  'casino',
+  // The rest of the nightlife quarter and the civic culture buildings also lift the mood (sim/happiness.ts).
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'night_market',
+  'neon_casino',
+  'pool_hall',
+  'card_room',
+  'cathedral',
+  'university',
+  'botanical_dome',
+  'park',
+]);
+
 interface AccessGrids {
   tiles: Tile[][] | null;
   tick: number;
   jobs: Float64Array;
   housing: Float64Array;
   freight: Float64Array;
+  /** Homes (house, townhouse, villa, apartment) by density tier, footprint-weighted. */
+  tier1: Float32Array;
+  tier2: Float32Array;
+  tier3: Float32Array;
+  amenity: Float32Array;
+  venues: VenueSite[];
 }
 
 const GRIDS: AccessGrids = {
@@ -120,6 +190,11 @@ const GRIDS: AccessGrids = {
   jobs: new Float64Array(SAT_W * SAT_W),
   housing: new Float64Array(SAT_W * SAT_W),
   freight: new Float64Array(SAT_W * SAT_W),
+  tier1: new Float32Array(SAT_W * SAT_W),
+  tier2: new Float32Array(SAT_W * SAT_W),
+  tier3: new Float32Array(SAT_W * SAT_W),
+  amenity: new Float32Array(SAT_W * SAT_W),
+  venues: [],
 };
 
 /** Forget the cached access grids (tests that edit tiles within one tick). */
@@ -127,7 +202,7 @@ export function invalidateDesirabilityCache(): void {
   GRIDS.tiles = null;
 }
 
-function buildSat(sat: Float64Array): void {
+function buildSat(sat: Float64Array | Float32Array): void {
   for (let y = 1; y <= MAP_SIZE; y++) {
     let rowSum = 0;
     const base = y * SAT_W;
@@ -143,10 +218,15 @@ function ensureGrids(ctx: WorldContext): AccessGrids {
   const tick = typeof ctx.totalTicks === 'number' ? ctx.totalTicks : Number.NaN;
   // NaN never equals itself, so contexts without a tick counter rebuild on every call (tests, tools).
   if (GRIDS.tiles === ctx.tiles && GRIDS.tick === tick) return GRIDS;
-  const { jobs, housing, freight } = GRIDS;
+  const { jobs, housing, freight, tier1, tier2, tier3, amenity, venues } = GRIDS;
   jobs.fill(0);
   housing.fill(0);
   freight.fill(0);
+  tier1.fill(0);
+  tier2.fill(0);
+  tier3.fill(0);
+  amenity.fill(0);
+  venues.length = 0;
   const tiles = ctx.tiles;
   const rows = Math.min(MAP_SIZE, tiles.length);
   for (let y = 0; y < rows; y++) {
@@ -171,17 +251,66 @@ function ensureGrids(ctx: WorldContext): AccessGrids {
       if (j > 0) jobs[idx] += j * footprintMult;
       const hc = tileHousingCapacity(t);
       if (hc > 0) housing[idx] += hc * (area > 1 ? area : 1);
+      const aw = AMENITY_W[st];
+      if (aw !== undefined) amenity[idx] += aw;
+      recordTierAndVenue(GRIDS, t, st, idx, w, h);
     }
   }
   buildSat(jobs);
   buildSat(housing);
   buildSat(freight);
+  buildSat(tier1);
+  buildSat(tier2);
+  buildSat(tier3);
+  buildSat(amenity);
   GRIDS.tiles = ctx.tiles;
   GRIDS.tick = tick;
   return GRIDS;
 }
 
-function boxSum(sat: Float64Array, x: number, y: number, r: number): number {
+/** Density tier (1..3) of each structure a zone can grow, 0 for everything else; built once on first use. */
+let ZONED_TIER: Map<string, number> | null = null;
+function zonedTierOf(st: StructureType): number {
+  if (!ZONED_TIER) {
+    ZONED_TIER = new Map();
+    for (const name of Object.keys(STRUCTURE_DEFS)) {
+      const key = name as StructureType;
+      if (getStructureZoneCategory(key) !== 'none') ZONED_TIER.set(name, getStructureDensityTier(key));
+    }
+  }
+  return ZONED_TIER.get(st) ?? 0;
+}
+
+/** Tier mix and venue bookkeeping for one finished, owned building (called from the grid pass). */
+function recordTierAndVenue(g: AccessGrids, t: Tile, st: StructureType, idx: number, w: number, h: number): void {
+  const tier = zonedTierOf(st);
+  if (tier > 0) {
+    // Homes only: a residential lot compares itself with the homes around it, not with the offices next door.
+    if (getStructureZoneCategory(st) !== 'residential') return;
+    const grid = tier === 3 ? g.tier3 : tier === 2 ? g.tier2 : g.tier1;
+    grid[idx] += w * h;
+  } else if (VENUE_STRUCTURES.has(st)) {
+    g.venues.push({ x: t.x, y: t.y, w, h, structure: st, civId: t.ownerCivId as number, level: t.level });
+  }
+}
+
+/** Finished venues (and parks) in the whole map, from the per-tick grid pass. Treat as read-only. */
+export function getVenueSites(ctx: WorldContext): readonly VenueSite[] {
+  return ensureGrids(ctx).venues;
+}
+
+/** Housing capacity within `r` tiles (Chebyshev) of a tile, from the per-tick grid (all owners). */
+export function housingAround(ctx: WorldContext, x: number, y: number, r: number): number {
+  return boxSum(ensureGrids(ctx).housing, x, y, r);
+}
+
+/** Footprint-weighted counts of tier I / II / III homes within `r` tiles (Chebyshev) of a tile. */
+export function tierMixAround(ctx: WorldContext, x: number, y: number, r: number): [number, number, number] {
+  const g = ensureGrids(ctx);
+  return [boxSum(g.tier1, x, y, r), boxSum(g.tier2, x, y, r), boxSum(g.tier3, x, y, r)];
+}
+
+function boxSum(sat: Float64Array | Float32Array, x: number, y: number, r: number): number {
   const x0 = Math.max(0, x - r);
   const y0 = Math.max(0, y - r);
   const x1 = Math.min(MAP_SIZE, x + r + 1);
@@ -198,6 +327,19 @@ function saturate(v: number, half: number): number {
 // Demand memo (so the inspector can show the same demand the zoning pass used without re-evaluating the city)
 
 const LAST_DEMAND = new WeakMap<Tile[][], Map<number, RciDemand>>();
+const LAST_TONE = new WeakMap<Tile[][], Map<number, { mood: number; traffic: number }>>();
+
+/** Recorded by sim/happiness.ts each tick: the city's mood and road load, for the zoning decisions. */
+export function noteCivTone(ctx: WorldContext, civId: number, mood: number, traffic: number): void {
+  let m = LAST_TONE.get(ctx.tiles);
+  if (!m) LAST_TONE.set(ctx.tiles, (m = new Map()));
+  m.set(civId, { mood, traffic });
+}
+
+export function getLastCivTone(ctx: WorldContext, civId: number | null): { mood: number; traffic: number } | undefined {
+  if (civId === null) return undefined;
+  return LAST_TONE.get(ctx.tiles)?.get(civId);
+}
 
 /** Recorded by the zoning pass each tick. */
 export function noteCivDemand(ctx: WorldContext, civId: number, demand: RciDemand): void {
@@ -219,6 +361,7 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
   const { x, y } = t;
   const A = ACCESS_TUNING;
   const d = demand ?? getLastCivDemand(ctx, t.ownerCivId);
+  const tone = getLastCivTone(ctx, t.ownerCivId);
   return {
     landValue: t.landValue ?? 40,
     pollution: t.pollution ?? 0,
@@ -234,7 +377,9 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
     customerAccess: saturate(boxSum(g.housing, x, y, A.customerRadius), A.customerHalf),
     workerAccess: saturate(boxSum(g.housing, x, y, A.workerRadius), A.workerHalf),
     freightAccess: saturate(boxSum(g.freight, x, y, A.freightRadius), A.freightHalf),
+    ...(zone === 'residential' ? { amenity: saturate(boxSum(g.amenity, x, y, A.amenityRadius), A.amenityHalf) } : null),
     demand: d ? d[zone] : 50,
+    ...(tone ? { mood: tone.mood, traffic: tone.traffic } : null),
     ...(zone === 'commercial' ? campusOfficeInput(ctx.tiles, t) : null),
   };
 }
@@ -274,6 +419,9 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
     add('fire', 'Fire coverage', i.fire * 0.03);
     add('schools', 'Schools', i.education * 0.06);
     add('transit', 'Transit', i.transit * 0.08);
+    add('amenity', 'Parks & hospital nearby', (i.amenity ?? 0) * 0.07);
+    // A miserable city repels newcomers and a happy one draws them (sim/happiness.ts); a small swing only.
+    if (i.mood !== undefined) add('mood', 'City mood', Math.max(-5, Math.min(5, (i.mood - 50) * 0.1)));
   } else if (zone === 'commercial') {
     base = 35;
     add('landValue', 'Land value', (i.landValue - 45) * 0.4);

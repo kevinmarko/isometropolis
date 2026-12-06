@@ -1,0 +1,1205 @@
+/**
+ * City events: football and soccer games, concerts, parades and exhibitions (docs/features/city-events.md).
+ *
+ * An event draws a crowd, and a crowd needs roads, trains, parking, police and a hospital. A venue that has them earns
+ * gold; one that has not jams the whole district, gets pickpockets and annoys its neighbours. Each live problem is a
+ * `CityEventIssue` that says what is wrong and what to build.
+ *
+ * Where the state lives (one source of truth, no double counting with the old stadium "event surge"):
+ *  - Sports and music venues (stadium, arena, opera house, amphitheater): the schedule is saved in the civ's tourism report,
+ *    in `EventSurgeVenue` (`tourism.activeEventSurges`). `sim/tourism.ts` calls `advanceVenueEvent` for every venue
+ *    each tick and `venueSurgeLoads` for the road and transit load, so the road jam, the transit surge and the event
+ *    can never disagree, and a game saved mid-event carries on after loading. `WorldState.events` is rebuilt from
+ *    those entries every tick by `stepEventsTick` (which also computes the issues, the chronicle and the payout).
+ *  - Parades and museum exhibitions are transient (not saved): they live only in `WorldState.events`. A parade's road
+ *    closures are handed to tourism through `paradeRoadLoads`.
+ * Only the chosen civ has events (rivals keep the old plain surge in tourism.ts). Everything here is deterministic
+ * (hashes of the tick and the venue, never `ctx.rng`), so a loaded game plays out exactly like the original.
+ *
+ * Crisis switches: the master switch of "relaxed mode" keeps the good parts (the crowds, the gold, the announcements)
+ * and removes the pain: the road surge is capped (as tourism.ts always did), and no issues or pickpockets appear.
+ *
+ * Two clocks: `stepEventsTick` runs once per world tick (1.35 s at 1x); `stepEventsRealtime` runs every frame and
+ * only fades finished events out.
+ */
+import {
+  MAP_SIZE,
+  type Civilization,
+  type CityEvent,
+  type CityEventIssue,
+  type CityEventKind,
+  type CityEventPhase,
+  type Coord,
+  type EventSurgeVenue,
+  type StructureType,
+  type Tile,
+  type TransitLine,
+  type WorldContext,
+} from '../types.ts';
+import { STRUCTURE_DEFS, getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary } from './constants.ts';
+import { incidentCategory, startIncident } from './incidents.ts';
+import { isRoadPassable } from './maritime.ts';
+import { getNightModifiers } from './seasons.ts';
+import { getServiceStrength } from './serviceCapacity.ts';
+import { venueClassOf, type VenueClass } from './venueTypes.ts';
+
+/** Real seconds a finished event stays in `ctx.events` so the renderer can fade lights and crowds. */
+export const EVENT_DONE_LINGER_SEC = 4;
+/** Ticks of each phase (the live phase depends on the kind). */
+export const ANNOUNCE_TICKS = 2;
+export const ARRIVE_TICKS = 2;
+export const EGRESS_TICKS = 2;
+/** Most big events (announced to egress) at once. */
+export const MAX_BIG_EVENTS = 2;
+/** Ticks between two events at one venue: this plus up to `COOLDOWN_SPREAD` more. */
+export const VENUE_COOLDOWN_TICKS = 18;
+const COOLDOWN_SPREAD = 14;
+/** Parades need a route of this many connected road tiles, up to the max. */
+export const PARADE_MIN_ROUTE = 12;
+export const PARADE_MAX_ROUTE = 30;
+/** Ticks between parades / exhibitions (first one after the minimum). */
+const PARADE_GAP_TICKS = 70;
+const EXHIBITION_GAP_TICKS = 55;
+/** Cities smaller than this (agents) have no parades or exhibitions. */
+const MIN_POP_FOR_PARADE = 30;
+const MIN_POP_FOR_EXHIBITION = 12;
+/** Radius in tiles of the scan around a venue for roads, stations, garages and housing. */
+const ACCESS_RADIUS = 10;
+/** Cap on the road surge while the master crisis switch is off (the old stadium behaviour). */
+const RELAXED_ROAD_CAP = 12;
+
+export interface EventKindInfo {
+  icon: string;
+  label: string;
+}
+
+export const EVENT_KIND_INFO: Readonly<Record<CityEventKind, EventKindInfo>> = {
+  football_game: { icon: '🏈', label: 'football' },
+  soccer_match: { icon: '⚽', label: 'soccer match' },
+  concert: { icon: '🎶', label: 'concert' },
+  parade: { icon: '🎺', label: 'parade' },
+  exhibition: { icon: '🖼️', label: 'exhibition' },
+};
+
+export const EVENT_PHASE_LABEL: Readonly<Record<CityEventPhase, string>> = {
+  announced: 'Announced',
+  arriving: 'Crowds arriving',
+  live: 'Live now',
+  egress: 'Crowds leaving',
+  done: 'Over',
+};
+
+/** Seats / spots of each venue before the city's size and appeal scale the crowd. */
+const VENUE_CAPACITY: Readonly<Record<string, number>> = {
+  stadium: 24000,
+  arena: 14000,
+  opera_house: 2600,
+  amphitheater: 6500,
+  museum: 1200,
+  art_museum: 1400,
+  natural_history_museum: 1800,
+};
+
+export function eventCapacity(structure: string): number {
+  const known = VENUE_CAPACITY[structure];
+  if (known) return known;
+  const cls = venueClassOf(structure);
+  return cls === 'sports' ? 12000 : cls === 'music' ? 4000 : 1500;
+}
+
+/** Is this structure a venue that hosts scheduled sports or music events (the ones tourism.ts schedules)? */
+export function isEventVenue(structure: string): boolean {
+  const cls = venueClassOf(structure);
+  return cls === 'sports' || cls === 'music';
+}
+
+/** Is this structure a museum class venue (exhibitions)? */
+export function isMuseumVenue(structure: string): boolean {
+  return venueClassOf(structure) === 'museum';
+}
+
+function reliefOn(ctx: Pick<WorldContext, 'crisisSettings'>): boolean {
+  return ctx.crisisSettings?.enabled === false;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** Small deterministic hash of a few ints (never `ctx.rng`, so loaded games stay identical). */
+export function eventHash(a: number, b: number, c: number, d = 0): number {
+  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483647) ^ Math.imul(d | 0, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function labelOf(structure: string): string {
+  return STRUCTURE_DEFS[structure as StructureType]?.label ?? structure.replace(/_/g, ' ');
+}
+
+function fmtFans(n: number): string {
+  return Math.round(n).toLocaleString('en-US');
+}
+
+/** Stable id for an event record (no `ctx.nextId()`, so a rebuilt record keeps its id). */
+function eventId(startTick: number, x: number, y: number): number {
+  return startTick * 65536 + y * 256 + x;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Access: what serves a venue (roads, transit, parking) and what protects it (police, fire, hospital)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface VenueAccess {
+  /** 0..1 how well the streets around the venue can carry a crowd. */
+  road: number;
+  /** 0..1 how well trains, metro and buses serve it. */
+  transit: number;
+  /** 0..1 parking garages near it against what a full house needs. */
+  parking: number;
+  garages: number;
+  garagesNeeded: number;
+  stations: number;
+  hasLine: boolean;
+  /** A bus / metro / rail line that serves the venue is already packed. */
+  linePacked: boolean;
+  /** Housing within 5 tiles (neighbours who hear the crowd). */
+  homes: number;
+  hospitalNear: boolean;
+}
+
+export interface VenueProtection {
+  policeStrength: number;
+  policeCovered: boolean;
+  fireCovered: boolean;
+}
+
+function lineNearFootprint(line: TransitLine, x0: number, y0: number, x1: number, y1: number, radius: number): boolean {
+  const near = (pt: Coord): boolean => {
+    const dx = pt.x < x0 ? x0 - pt.x : pt.x > x1 ? pt.x - x1 : 0;
+    const dy = pt.y < y0 ? y0 - pt.y : pt.y > y1 ? pt.y - y1 : 0;
+    return Math.hypot(dx, dy) <= radius;
+  };
+  if (near(line.from) || near(line.to)) return true;
+  if (line.stops) for (const s of line.stops) if (near(s)) return true;
+  if (line.path) for (const p of line.path) if (near(p)) return true;
+  return false;
+}
+
+function roadWeight(t: Tile): number {
+  if (t.elevatedDeck?.kind === 'highway') return 0.5;
+  if (!isRoadPassable(t)) return 0;
+  return t.roadStyle === 'avenue_4lane' || t.roadStyle === 'highway' ? 2 : t.roadStyle === 'dirt' ? 0.6 : 1;
+}
+
+/**
+ * Scans the area around a venue (or parade start) for what serves it. Pure map reads (no service-coverage reads), so
+ * the road surge computed from it is identical on a freshly loaded game.
+ */
+export function assessVenueAccess(
+  ctx: Pick<WorldContext, 'tiles' | 'transitLines'>,
+  civId: number,
+  structure: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  transitLines?: ReadonlyArray<TransitLine>
+): VenueAccess {
+  const cls = venueClassOf(structure);
+  const x1 = x + w - 1;
+  const y1 = y + h - 1;
+  let roadTiles = 0;
+  let garages = 0;
+  let stations = 0;
+  let depots = 0;
+  let busStops = 0;
+  let homes = 0;
+  let hospitalNear = false;
+  for (let ty = Math.max(0, y - ACCESS_RADIUS); ty <= Math.min(MAP_SIZE - 1, y1 + ACCESS_RADIUS); ty++) {
+    const row = ctx.tiles[ty];
+    if (!row) continue;
+    for (let tx = Math.max(0, x - ACCESS_RADIUS); tx <= Math.min(MAP_SIZE - 1, x1 + ACCESS_RADIUS); tx++) {
+      const t = row[tx];
+      if (t.ownerCivId !== civId) continue;
+      const dx = tx < x ? x - tx : tx > x1 ? tx - x1 : 0;
+      const dy = ty < y ? y - ty : ty > y1 ? ty - y1 : 0;
+      const d = Math.hypot(dx, dy);
+      const st = t.structure as string;
+      if (d <= 4) roadTiles += roadWeight(t);
+      if (st === 'none') {
+        if (d <= 5 && t.hasBusStop) busStops++;
+        continue;
+      }
+      if (d <= 5 && t.hasBusStop) busStops++;
+      if (t.buildProgress < 80) continue;
+      if (st === 'road' || st === 'bridge') continue;
+      if (!isMultiTilePrimary(t)) continue;
+      if (st === 'parking_garage' && d <= 6) garages++;
+      else if ((st === 'metro_station' || st === 'train_station') && d <= 7) stations++;
+      else if (st === 'transit_depot' && d <= 7) depots++;
+      else if ((st === 'hospital' || st === 'clinic') && d <= ACCESS_RADIUS) hospitalNear = true;
+      else if (d <= 5 && getStructureZoneCategory(t.structure) === 'residential') homes++;
+    }
+  }
+  let hasLine = false;
+  let linePacked = false;
+  const lines = transitLines ?? ctx.transitLines ?? [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.mode === 'freight_rail') continue;
+    if (!lineNearFootprint(line, x, y, x1, y1, line.mode === 'ferry' ? 8 : 6)) continue;
+    hasLine = true;
+    if (line.overcrowded) linePacked = true;
+  }
+  const garagesNeeded = cls === 'sports' ? 2 : cls === 'music' ? 1 : 0;
+  const roadNeed = cls === 'sports' ? 14 : cls === 'music' ? 9 : 6;
+  return {
+    road: clamp(roadTiles / roadNeed, 0, 1),
+    transit: clamp(0.55 * stations + 0.25 * depots + Math.min(0.3, busStops * 0.08) + (hasLine ? 0.2 : 0), 0, 1),
+    parking: garagesNeeded > 0 ? clamp(garages / garagesNeeded, 0, 1) : 1,
+    garages,
+    garagesNeeded,
+    stations,
+    hasLine,
+    linePacked,
+    homes,
+    hospitalNear,
+  };
+}
+
+/** How badly the streets are hit by a crowd: 0 (fine) to 1.5 (gridlock). Crowd is attendance over capacity. */
+export function trafficPain(crowd: number, access: Pick<VenueAccess, 'road' | 'transit' | 'parking'>): number {
+  return clamp(crowd * (1.25 - 0.5 * access.road - 0.45 * access.transit - 0.2 * access.parking), 0, 1.5);
+}
+
+function crowdOf(structure: string, attendance: number): number {
+  return clamp(attendance / eventCapacity(structure), 0.05, 1.2);
+}
+
+function protectionAt(ctx: WorldContext, x: number, y: number): VenueProtection {
+  const t = ctx.tiles[y]?.[x];
+  const strength = clamp(getServiceStrength(ctx, 'police', x, y) / 100, 0, 1);
+  return {
+    policeStrength: strength,
+    policeCovered: Boolean(t?.safetyCoverage) || strength > 0,
+    fireCovered: Boolean(t?.fireCoverage),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Saved schedule of a venue (called by sim/tourism.ts)
+// ---------------------------------------------------------------------------------------------------------------------
+
+function liveTicksFor(kind: CityEventKind): number {
+  return kind === 'exhibition' ? 5 : kind === 'parade' ? 6 : 3;
+}
+
+/** What kind of event a venue hosts this time (stadiums mostly play sports, arenas lean towards concerts). */
+export function pickEventKind(structure: string, tick: number, x: number, y: number): CityEventKind {
+  const cls: VenueClass | null = venueClassOf(structure);
+  const r = eventHash(tick, x, y, 11) % 100;
+  if (cls === 'music') return 'concert';
+  if (structure === 'arena') return r < 55 ? 'concert' : r < 80 ? 'football_game' : 'soccer_match';
+  if (structure === 'stadium' && r < 12) return 'concert';
+  return r % 2 === 0 ? 'football_game' : 'soccer_match';
+}
+
+/** Crowd for a new event: the venue size, scaled by how big and well connected the city is. */
+export function planAttendance(
+  civ: Pick<Civilization, 'population'>,
+  structure: string,
+  tick: number,
+  x: number,
+  y: number,
+  transitScore: number
+): { attendance: number; fill: number } {
+  const capacity = eventCapacity(structure);
+  const popFactor = Math.sqrt(Math.max(0, civ.population) / 300);
+  const jitter = (eventHash(tick, x, y, 23) % 100) / 100;
+  const fill = clamp(0.3 + 0.5 * Math.min(1, popFactor) + 0.12 * transitScore + 0.1 * jitter, 0.2, 1);
+  const popCap = Math.max(400, Math.round(civ.population * 120));
+  const attendance = Math.max(100, Math.min(capacity, popCap, Math.round((capacity * fill) / 100) * 100));
+  return { attendance, fill: clamp(attendance / capacity, 0.05, 1) };
+}
+
+function legacyPhaseOf(p: CityEventPhase | undefined): EventSurgeVenue['phase'] {
+  return p === 'arriving' || p === 'live' ? 'event' : p === 'egress' ? 'post_event_surge' : 'idle';
+}
+
+export interface VenueAdvance {
+  /** The venue's new saved entry, without loads (tourism.ts fills `roadSurgeLoad` / `transitRidershipBoost`). */
+  entry: Omit<EventSurgeVenue, 'roadSurgeLoad' | 'transitRidershipBoost'>;
+  /** A new event began this tick (counts towards the cap on big events). */
+  started: boolean;
+}
+
+function startEvent(ctx: WorldContext, civ: Civilization, vt: Tile, phase: CityEventPhase, len: number): VenueAdvance {
+  const kind = pickEventKind(vt.structure, ctx.totalTicks, vt.x, vt.y);
+  const { w, h } = getMultiTileSize(vt);
+  const access = assessVenueAccess(ctx, civ.id, vt.structure, vt.x, vt.y, w, h);
+  const { attendance, fill } = planAttendance(civ, vt.structure, ctx.totalTicks, vt.x, vt.y, access.transit);
+  return {
+    entry: {
+      x: vt.x,
+      y: vt.y,
+      structure: vt.structure,
+      phase: legacyPhaseOf(phase),
+      ticksRemaining: len,
+      eventKind: kind,
+      eventPhase: phase,
+      eventPhaseLen: len,
+      eventStartTick: ctx.totalTicks,
+      eventAttendance: attendance,
+      eventFill: fill,
+    },
+    started: true,
+  };
+}
+
+/**
+ * Moves one venue's saved schedule on by one tick (`advance`) or just re-reads it. `activeBig` is the number of big
+ * events already running or starting in this pass; a new event waits while it is at the cap.
+ */
+export function advanceVenueEvent(
+  ctx: WorldContext,
+  civ: Civilization,
+  vt: Tile,
+  prev: EventSurgeVenue | undefined,
+  eligible: boolean,
+  advance: boolean,
+  activeBig: number
+): VenueAdvance {
+  const base = { x: vt.x, y: vt.y, structure: vt.structure };
+  const idle = (cooldown: number): VenueAdvance => ({
+    entry: { ...base, phase: 'idle', ticksRemaining: Math.max(1, cooldown) },
+    started: false,
+  });
+  if (!eligible) return idle(1);
+  if (!prev) {
+    // A venue seen for the first time on an evening (or in a festival) opens with the game already under way; by day
+    // its first event is announced on the next tick, so a new stadium is not silent for long.
+    const night = getNightModifiers(ctx.dayTime).nightFactor >= 0.5 || (civ.festivalTimer ?? 0) > 0;
+    if (!night || ctx.totalTicks <= 0 || activeBig >= MAX_BIG_EVENTS) return idle(1);
+    return startEvent(ctx, civ, vt, 'arriving', ARRIVE_TICKS);
+  }
+
+  const keep = (): VenueAdvance => ({
+    entry: {
+      ...base,
+      phase: legacyPhaseOf(prev.eventPhase),
+      ticksRemaining: prev.ticksRemaining,
+      ...(prev.eventPhase
+        ? {
+            eventKind: prev.eventKind,
+            eventPhase: prev.eventPhase,
+            eventPhaseLen: prev.eventPhaseLen,
+            eventStartTick: prev.eventStartTick,
+            eventAttendance: prev.eventAttendance,
+            eventFill: prev.eventFill,
+          }
+        : {}),
+    },
+    started: false,
+  });
+  if (!advance) return keep();
+
+  const left = prev.ticksRemaining - 1;
+  if (!prev.eventPhase) {
+    if (left > 0) return idle(left);
+    if (activeBig >= MAX_BIG_EVENTS) return idle(1);
+    return startEvent(ctx, civ, vt, 'announced', ANNOUNCE_TICKS);
+  }
+  const carry = {
+    eventKind: prev.eventKind,
+    eventStartTick: prev.eventStartTick,
+    eventAttendance: prev.eventAttendance,
+    eventFill: prev.eventFill,
+  };
+  if (left > 0) {
+    return {
+      entry: {
+        ...base,
+        phase: legacyPhaseOf(prev.eventPhase),
+        ticksRemaining: left,
+        eventPhase: prev.eventPhase,
+        eventPhaseLen: prev.eventPhaseLen,
+        ...carry,
+      },
+      started: false,
+    };
+  }
+  const kind = prev.eventKind ?? 'football_game';
+  const next: CityEventPhase | null =
+    prev.eventPhase === 'announced'
+      ? 'arriving'
+      : prev.eventPhase === 'arriving'
+        ? 'live'
+        : prev.eventPhase === 'live'
+          ? 'egress'
+          : null;
+  if (!next) {
+    return idle(VENUE_COOLDOWN_TICKS + (eventHash(ctx.totalTicks, vt.x, vt.y, 5) % COOLDOWN_SPREAD));
+  }
+  const len = next === 'arriving' ? ARRIVE_TICKS : next === 'live' ? liveTicksFor(kind) : EGRESS_TICKS;
+  return {
+    entry: {
+      ...base,
+      phase: legacyPhaseOf(next),
+      ticksRemaining: len,
+      eventPhase: next,
+      eventPhaseLen: len,
+      ...carry,
+    },
+    started: false,
+  };
+}
+
+/** Share of the peak load each phase puts on streets and transit. */
+const PHASE_LOAD: Readonly<Record<CityEventPhase, number>> = { announced: 0, arriving: 0.5, live: 0.25, egress: 1, done: 0 };
+
+/**
+ * Road load (percent of capacity, before falloff) and extra transit riders a venue's event puts out right now. Depends
+ * on the crowd and on the streets, stations and garages around the venue, never on police or fire cover.
+ */
+export function venueSurgeLoads(
+  ctx: WorldContext,
+  civ: Civilization,
+  vt: Tile,
+  entry: Pick<EventSurgeVenue, 'eventPhase' | 'eventAttendance' | 'structure'>,
+  transitLines?: ReadonlyArray<TransitLine>
+): { road: number; transit: number } {
+  const phase = entry.eventPhase;
+  if (!phase) return { road: 0, transit: 0 };
+  const share = PHASE_LOAD[phase];
+  if (share <= 0) return { road: 0, transit: 0 };
+  const cls = venueClassOf(entry.structure);
+  const crowd = crowdOf(entry.structure, entry.eventAttendance ?? 0);
+  const { w, h } = getMultiTileSize(vt);
+  const access = assessVenueAccess(ctx, civ.id, entry.structure, vt.x, vt.y, w, h, transitLines);
+  const pain = trafficPain(crowd, access);
+  const roadBase = cls === 'sports' ? 56 : 38;
+  const transitBase = cls === 'sports' ? 48 : 34;
+  const scale = 0.5 + 0.5 * crowd;
+  return {
+    road: Math.round(roadBase * share * scale * (0.6 + 0.7 * pain)),
+    transit: Math.round(transitBase * share * scale),
+  };
+}
+
+/** Whether tourism should cap the road surge (the master crisis switch is off). */
+export function roadSurgeCap(ctx: Pick<WorldContext, 'crisisSettings'>): number {
+  return reliefOn(ctx) ? RELAXED_ROAD_CAP : 100;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Parades and exhibitions (transient)
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface EventsRuntime {
+  nextParadeTick: number;
+  nextExhibitionTick: number;
+  /** Last tick an unpoliced event spawned a crime, per event id. */
+  lastCrime: Map<number, number>;
+}
+
+const RUNTIME = new WeakMap<object, EventsRuntime>();
+
+function runtimeOf(ctx: WorldContext): EventsRuntime {
+  let rt = RUNTIME.get(ctx);
+  if (!rt) {
+    rt = {
+      nextParadeTick: ctx.totalTicks + 30,
+      nextExhibitionTick: ctx.totalTicks + 18,
+      lastCrime: new Map(),
+    };
+    RUNTIME.set(ctx, rt);
+  }
+  return rt;
+}
+
+function isDriveRoad(t: Tile | undefined, civId: number): boolean {
+  return Boolean(t) && t!.ownerCivId === civId && isRoadPassable(t!.structure) && t!.buildProgress >= 50;
+}
+
+const DIRS: ReadonlyArray<Coord> = [
+  { x: 1, y: 0 },
+  { x: 0, y: 1 },
+  { x: -1, y: 0 },
+  { x: 0, y: -1 },
+];
+
+/**
+ * A parade route: a self-avoiding walk along connected road tiles of one civ from `start`, preferring to go straight,
+ * of `minLen` to `maxLen` tiles. Returns null when no such stretch exists from there. Deterministic from `seed`.
+ */
+export function buildParadeRoute(
+  tiles: Tile[][],
+  civId: number,
+  start: Coord,
+  minLen: number,
+  maxLen: number,
+  seed: number
+): Coord[] | null {
+  const ok = (x: number, y: number): boolean => isDriveRoad(tiles[y]?.[x], civId);
+  if (!ok(start.x, start.y)) return null;
+  const target = minLen + (seed % (maxLen - minLen + 1));
+  const route: Coord[] = [{ x: start.x, y: start.y }];
+  const seen = new Set<number>([start.y * MAP_SIZE + start.x]);
+  let budget = 900;
+  const dfs = (dirIdx: number): boolean => {
+    if (route.length >= target) return true;
+    if (budget-- <= 0) return false;
+    const cur = route[route.length - 1];
+    // Straight on first, then the two turns in a seeded order.
+    const turnFirst = (eventHash(seed, cur.x, cur.y, 41) & 1) === 0 ? 1 : 3;
+    const order = [dirIdx, (dirIdx + turnFirst) % 4, (dirIdx + 4 - turnFirst) % 4];
+    for (const di of order) {
+      const nx = cur.x + DIRS[di].x;
+      const ny = cur.y + DIRS[di].y;
+      const key = ny * MAP_SIZE + nx;
+      if (seen.has(key) || !ok(nx, ny)) continue;
+      seen.add(key);
+      route.push({ x: nx, y: ny });
+      if (dfs(di)) return true;
+      route.pop();
+      seen.delete(key);
+    }
+    return false;
+  };
+  for (let k = 0; k < 4; k++) {
+    const di = (seed + k) % 4;
+    if (dfs(di) || route.length >= minLen) {
+      if (route.length >= minLen) return route.slice(0, maxLen);
+    }
+    route.length = 1;
+    seen.clear();
+    seen.add(start.y * MAP_SIZE + start.x);
+    budget = 900;
+  }
+  return null;
+}
+
+const CIVIC_ANCHORS: ReadonlySet<string> = new Set([
+  'town_hall',
+  'city_hall',
+  'plaza',
+  'service_plaza',
+  'museum',
+  'art_museum',
+  'natural_history_museum',
+  'cathedral',
+]);
+
+interface CivicScan {
+  anchors: Tile[];
+  museums: Tile[];
+}
+
+function scanCivic(ctx: WorldContext): CivicScan {
+  const anchors: Tile[] = [];
+  const museums: Tile[] = [];
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.ownerCivId !== ctx.chosenCivId || t.buildProgress < 80) continue;
+      const st = t.structure as string;
+      if (st === 'none' || !CIVIC_ANCHORS.has(st)) continue;
+      if (!isMultiTilePrimary(t)) continue;
+      anchors.push(t);
+      if (isMuseumVenue(st) && t.powered) museums.push(t);
+    }
+  }
+  return { anchors, museums };
+}
+
+/** The road tile beside a building (nearest in a small ring) where a parade can start. */
+function roadBeside(tiles: Tile[][], civId: number, t: Tile): Coord | null {
+  const { w, h } = getMultiTileSize(t);
+  let best: Coord | null = null;
+  let bestD = Infinity;
+  for (let y = t.y - 2; y <= t.y + h + 1; y++) {
+    for (let x = t.x - 2; x <= t.x + w + 1; x++) {
+      if (!isDriveRoad(tiles[y]?.[x], civId)) continue;
+      const d = Math.hypot(x - (t.x + (w - 1) / 2), y - (t.y + (h - 1) / 2));
+      if (d < bestD) {
+        bestD = d;
+        best = { x, y };
+      }
+    }
+  }
+  return best;
+}
+
+const PARADE_NAMES = ['Founders Day parade', 'Harvest parade', 'Lantern parade', 'Victory parade', 'Spring carnival parade'];
+const WEEKDAYS = ['Friday night', 'Saturday', 'Sunday afternoon', 'Saturday night', 'Friday evening'];
+
+function venueTitle(kind: CityEventKind, structure: string, tick: number, x: number, y: number): string {
+  const name = labelOf(structure);
+  const day = WEEKDAYS[eventHash(tick, x, y, 9) % WEEKDAYS.length];
+  switch (kind) {
+    case 'football_game':
+      return `${day} football at ${name}`;
+    case 'soccer_match':
+      return `${day} soccer match at ${name}`;
+    case 'concert':
+      return `${day} concert at ${name}`;
+    case 'exhibition':
+      return `New exhibition at ${name}`;
+    case 'parade':
+      return PARADE_NAMES[eventHash(tick, x, y, 13) % PARADE_NAMES.length];
+  }
+}
+
+function activeBigCount(ctx: WorldContext): number {
+  let n = 0;
+  for (const ev of ctx.events ?? []) if (ev.civId === ctx.chosenCivId && ev.phase !== 'done' && ev.kind !== 'exhibition') n++;
+  return n;
+}
+
+/** Road load a parade puts on its route (closed streets) and the side streets that take the diverted traffic. */
+export function paradeRoadLoads(ctx: Pick<WorldContext, 'events' | 'tiles' | 'crisisSettings'>): Array<{ x: number; y: number; load: number }> {
+  const out: Array<{ x: number; y: number; load: number }> = [];
+  const cap = reliefOn(ctx) ? RELAXED_ROAD_CAP : 100;
+  for (const ev of ctx.events ?? []) {
+    if (ev.kind !== 'parade' || !ev.route || ev.phase === 'announced' || ev.phase === 'done') continue;
+    const crowd = clamp(ev.attendance / 8000, 0.1, 1.2);
+    const onRoute = ev.phase === 'live' ? 36 : ev.phase === 'arriving' ? 14 : 22;
+    const side = ev.phase === 'live' ? 14 : 6;
+    const keys = new Set<number>();
+    for (const c of ev.route) keys.add(c.y * MAP_SIZE + c.x);
+    for (const c of ev.route) {
+      out.push({ x: c.x, y: c.y, load: Math.min(cap, Math.round(onRoute * (0.6 + 0.5 * crowd))) });
+      for (const d of DIRS) {
+        const nx = c.x + d.x;
+        const ny = c.y + d.y;
+        const key = ny * MAP_SIZE + nx;
+        const nt = ctx.tiles[ny]?.[nx];
+        if (keys.has(key) || !nt || !isRoadPassable(nt.structure)) continue;
+        out.push({ x: nx, y: ny, load: Math.min(cap, Math.round(side * (0.6 + 0.5 * crowd))) });
+      }
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Issues
+// ---------------------------------------------------------------------------------------------------------------------
+
+function sevOf(v: number): number {
+  return clamp(Math.round(v), 5, 100);
+}
+
+/** The live problems of an event right now, in plain words with what to build. Pure, for tests. */
+export function computeEventIssues(
+  kind: CityEventKind,
+  phase: CityEventPhase,
+  venueName: string,
+  attendance: number,
+  crowd: number,
+  access: VenueAccess,
+  protect: VenueProtection
+): CityEventIssue[] {
+  const issues: CityEventIssue[] = [];
+  if (phase === 'announced' || phase === 'done') return issues;
+  const fans = fmtFans(attendance);
+  const crowdBig = crowd >= 0.4;
+  const pain = trafficPain(crowd, access);
+  const moving = phase === 'arriving' || phase === 'egress';
+
+  if (moving && pain >= 0.45) {
+    const fixes: string[] = [];
+    if (access.transit < 0.5) fixes.push('a Metro or Train station within 7 tiles');
+    if (access.road < 0.7) fixes.push('wider avenues or more streets around it');
+    if (fixes.length === 0) fixes.push('more roads or a second transit line');
+    issues.push({
+      kind: 'traffic',
+      severity: sevOf((pain / 1.2) * 100),
+      title: phase === 'egress' ? `Gridlock as ${fans} fans leave ${venueName}` : `Streets choke as ${fans} fans arrive at ${venueName}`,
+      fix: `Build ${fixes.join(' and ')}.`,
+    });
+  }
+  if ((phase === 'arriving' || phase === 'live') && access.garagesNeeded > 0 && access.parking < 0.5 && crowd >= 0.35) {
+    issues.push({
+      kind: 'traffic',
+      severity: sevOf((1 - access.parking) * 70 * Math.min(1, crowd + 0.2)),
+      title: `No parking near ${venueName}`,
+      fix: `Build a Parking Garage within 6 tiles (${access.garages} of ${access.garagesNeeded} nearby). Cars are left in the streets.`,
+    });
+  }
+  if (moving && crowdBig) {
+    if (access.linePacked) {
+      issues.push({
+        kind: 'transit',
+        severity: 62,
+        title: `Trains and buses near ${venueName} are packed`,
+        fix: 'Add another line or upgrade the station so more people can ride home.',
+      });
+    } else if (access.transit < 0.3 && crowd >= 0.5) {
+      issues.push({
+        kind: 'transit',
+        severity: sevOf((0.5 - access.transit) * 120 * crowd),
+        title: `No train or metro serves ${venueName}`,
+        fix: 'Build a Metro or Train station within 7 tiles, or bus stops along the nearest street.',
+      });
+    }
+  }
+  if (crowdBig && protect.policeStrength < 0.4 && phase !== 'egress') {
+    issues.push({
+      kind: 'crime',
+      severity: sevOf(15 + 55 * (1 - protect.policeStrength) * Math.min(1, crowd + 0.2)),
+      title: `Pickpockets work the crowd at ${venueName}`,
+      fix: 'Build a Police Precinct within 12 tiles of the venue. With police close by the event runs safe.',
+    });
+  }
+  if (phase === 'live' && crowd >= 0.7 && kind !== 'exhibition' && !access.hospitalNear) {
+    issues.push({
+      kind: 'medical',
+      severity: sevOf(25 + 35 * crowd),
+      title: `No hospital near ${venueName}`,
+      fix: 'Build a Hospital within 10 tiles so fans who are hurt or faint get care quickly.',
+    });
+  }
+  if (phase === 'live' && crowd >= 0.6 && !protect.fireCovered) {
+    issues.push({
+      kind: 'fire_risk',
+      severity: sevOf(20 + 30 * crowd),
+      title: `No Fire Station covers ${venueName}`,
+      fix: 'Build a Fire Station within 12 tiles; a packed venue with no cover is a fire risk.',
+    });
+  }
+  if ((phase === 'live' || phase === 'egress') && crowd >= 0.5 && access.homes >= 6) {
+    const loud = kind === 'concert' || kind === 'parade';
+    issues.push({
+      kind: loud ? 'noise' : 'litter',
+      severity: sevOf(Math.min(60, access.homes * 4) * Math.min(1, crowd + 0.2)),
+      title: loud ? `Neighbours of ${venueName} cannot sleep` : `Litter piles up around ${venueName}`,
+      fix: loud
+        ? 'Put Parks between the venue and the houses, or keep new housing further away.'
+        : 'Build Parks and a Sanitation service nearby, or keep houses further from the venue.',
+    });
+  }
+  return issues.sort((a, b) => b.severity - a.severity);
+}
+
+/** Issues of a parade: the streets it closes, and a crowd with no police. */
+function paradeIssues(ctx: WorldContext, ev: CityEvent): CityEventIssue[] {
+  if (ev.phase === 'announced' || ev.phase === 'done' || !ev.route) return [];
+  const issues: CityEventIssue[] = [];
+  const crowd = clamp(ev.attendance / 8000, 0.1, 1.2);
+  const keys = new Set<number>();
+  for (const c of ev.route) keys.add(c.y * MAP_SIZE + c.x);
+  let alt = 0;
+  for (const c of ev.route) {
+    for (const d of DIRS) {
+      const nx = c.x + d.x;
+      const ny = c.y + d.y;
+      const nt = ctx.tiles[ny]?.[nx];
+      if (!keys.has(ny * MAP_SIZE + nx) && nt && isRoadPassable(nt.structure)) alt++;
+    }
+  }
+  const altScore = clamp(alt / (ev.route.length * 1.2), 0, 1);
+  const pain = crowd * (1.1 - 0.9 * altScore);
+  if (ev.phase !== 'egress' && pain >= 0.4) {
+    issues.push({
+      kind: 'traffic',
+      severity: sevOf((pain / 1.1) * 100),
+      title: `The parade closes ${ev.route.length} street tiles`,
+      fix: 'Build a parallel avenue or bypass road so traffic can go around, or a Metro line so people skip the roads.',
+    });
+  }
+  const mid = ev.route[Math.floor(ev.route.length / 2)];
+  const protect = protectionAt(ctx, mid.x, mid.y);
+  if (crowd >= 0.4 && protect.policeStrength < 0.4 && ev.phase !== 'egress') {
+    issues.push({
+      kind: 'crime',
+      severity: sevOf(15 + 50 * (1 - protect.policeStrength) * Math.min(1, crowd + 0.2)),
+      title: 'Pickpockets work the parade crowd',
+      fix: 'Build a Police Precinct within 12 tiles of the parade route.',
+    });
+  }
+  return issues.sort((a, b) => b.severity - a.severity);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The tick
+// ---------------------------------------------------------------------------------------------------------------------
+
+function newRecord(
+  ctx: WorldContext,
+  kind: CityEventKind,
+  vt: { x: number; y: number; w: number; h: number; structure: StructureType },
+  startTick: number,
+  attendance: number,
+  fill: number
+): CityEvent {
+  return {
+    id: eventId(startTick, vt.x, vt.y),
+    kind,
+    civId: ctx.chosenCivId,
+    x: vt.x,
+    y: vt.y,
+    w: vt.w,
+    h: vt.h,
+    venue: vt.structure,
+    title: venueTitle(kind, vt.structure, startTick, vt.x, vt.y),
+    startedAtTick: startTick,
+    phase: 'announced',
+    phaseTicksLeft: ANNOUNCE_TICKS,
+    phaseTicksTotal: ANNOUNCE_TICKS,
+    phaseProgress: 0,
+    fill,
+    attendance,
+    issues: [],
+  };
+}
+
+function announce(ctx: WorldContext, ev: CityEvent): void {
+  const info = EVENT_KIND_INFO[ev.kind];
+  const what =
+    ev.kind === 'parade'
+      ? `${info.icon} ${ev.title} is announced: ${fmtFans(ev.attendance)} people expected along ${ev.route?.length ?? 0} street tiles. Traffic will be diverted.`
+      : ev.kind === 'exhibition'
+        ? `${info.icon} ${ev.title}: ${fmtFans(ev.attendance)} visitors expected.`
+        : `${info.icon} ${ev.title}: ${fmtFans(ev.attendance)} ${ev.kind === 'concert' ? 'guests' : 'fans'} expected.`;
+  ctx.addChronicle(what, 'info', { x: ev.x, y: ev.y });
+}
+
+/** Chronicle lines for issues that are new since the last tick. */
+function warnNewIssues(ctx: WorldContext, ev: CityEvent, before: ReadonlyArray<CityEventIssue>): void {
+  const had = new Set(before.map((i) => i.title));
+  for (const iss of ev.issues) {
+    if (had.has(iss.title) || iss.severity < 35) continue;
+    ctx.addChronicle(
+      `${EVENT_KIND_INFO[ev.kind].icon} ${iss.title}. ${iss.fix}`,
+      iss.severity >= 70 ? 'warn' : 'info',
+      { x: ev.x, y: ev.y }
+    );
+  }
+}
+
+/** Gold an event earns: the crowd, times how well the city served it. Pure, for tests. */
+export function eventPayout(kind: CityEventKind, attendance: number, serviceScore: number): number {
+  const per = kind === 'exhibition' ? 150 : kind === 'parade' ? 260 : 400;
+  const quality = 0.4 + 0.8 * clamp(serviceScore, 0, 1);
+  return Math.max(1, Math.round((4 + attendance / per) * quality));
+}
+
+function serviceScoreOf(access: VenueAccess, protect: VenueProtection): number {
+  return access.road * 0.3 + access.transit * 0.3 + access.parking * 0.2 + protect.policeStrength * 0.2;
+}
+
+function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
+  if (ev.phase === 'done') return;
+  const civ = ctx.getCiv(ev.civId);
+  ev.phase = 'done';
+  ev.phaseProgress = 1;
+  ev.phaseTicksLeft = 0;
+  ev.doneSec = 0;
+  const worst = ev.issues[0];
+  ev.issues = [];
+  if (cancelled || !civ) {
+    ctx.addChronicle(`${EVENT_KIND_INFO[ev.kind].icon} ${ev.title} was called off.`, 'info', { x: ev.x, y: ev.y });
+    return;
+  }
+  let score = 0.7;
+  if (ev.kind === 'parade' && ev.route) {
+    const mid = ev.route[Math.floor(ev.route.length / 2)];
+    score = 0.4 + 0.6 * protectionAt(ctx, mid.x, mid.y).policeStrength;
+  } else {
+    const access = assessVenueAccess(ctx, ev.civId, ev.venue, ev.x, ev.y, ev.w, ev.h);
+    score = serviceScoreOf(access, protectionAt(ctx, ev.x, ev.y));
+  }
+  const gold = reliefOn(ctx) ? Math.max(eventPayout(ev.kind, ev.attendance, 1), 1) : eventPayout(ev.kind, ev.attendance, score);
+  civ.gold += gold;
+  const icon = EVENT_KIND_INFO[ev.kind].icon;
+  if (worst && !reliefOn(ctx) && worst.severity >= 50) {
+    ctx.addChronicle(
+      `${icon} ${ev.title} is over: +${gold} gold, but ${worst.title.charAt(0).toLowerCase()}${worst.title.slice(1)}.`,
+      'warn',
+      { x: ev.x, y: ev.y }
+    );
+  } else {
+    ctx.addChronicle(
+      `${icon} ${ev.title} went off smoothly: ${fmtFans(ev.attendance)} attended, +${gold} gold.`,
+      'good',
+      { x: ev.x, y: ev.y }
+    );
+  }
+}
+
+/**
+ * With no police close by, a crowd now and then gets a shop nearby robbed (an ordinary crime incident, answered by
+ * police cars). The tiles' `crimeRisk` is left alone: it feeds the city-wide crime figure and would stick.
+ */
+function applyCrimeEffects(ctx: WorldContext, ev: CityEvent, crowd: number, protect: VenueProtection): void {
+  if (reliefOn(ctx) || crowd < 0.4) return;
+  if (ev.phase !== 'arriving' && ev.phase !== 'live' && ev.phase !== 'egress') return;
+  if (protect.policeStrength >= 0.4 || ev.kind === 'exhibition') return;
+  const rt = runtimeOf(ctx);
+  const last = rt.lastCrime.get(ev.id) ?? -99;
+  if (ctx.totalTicks - last < 6) return;
+  if (eventHash(ctx.totalTicks, ev.x, ev.y, 71) % 100 >= 16 + 18 * crowd) return;
+  const spots: Tile[] = [];
+  for (let y = Math.max(0, ev.y - 8); y <= Math.min(MAP_SIZE - 1, ev.y + ev.h + 7); y++) {
+    for (let x = Math.max(0, ev.x - 8); x <= Math.min(MAP_SIZE - 1, ev.x + ev.w + 7); x++) {
+      const t = ctx.tiles[y][x];
+      if (t.ownerCivId !== ev.civId || t.buildProgress < 100 || !isMultiTilePrimary(t)) continue;
+      if (incidentCategory(t.structure) === 'commercial') spots.push(t);
+    }
+  }
+  if (spots.length === 0) return;
+  const pick = spots[eventHash(ctx.totalTicks, ev.x, ev.y, 73) % spots.length];
+  if (startIncident(ctx, 'crime', pick, crowd >= 0.8 ? 2 : 1)) rt.lastCrime.set(ev.id, ctx.totalTicks);
+}
+
+function refreshVenueEvent(ctx: WorldContext, civ: Civilization, entry: EventSurgeVenue, vt: Tile): void {
+  const events = (ctx.events ??= []);
+  const start = entry.eventStartTick ?? 0;
+  const id = eventId(start, entry.x, entry.y);
+  let ev = events.find((e) => e.id === id);
+  const kind = entry.eventKind ?? 'football_game';
+  const attendance = entry.eventAttendance ?? 0;
+  const { w, h } = getMultiTileSize(vt);
+  if (!ev) {
+    ev = newRecord(ctx, kind, { x: entry.x, y: entry.y, w, h, structure: entry.structure }, start, attendance, entry.eventFill ?? 0.5);
+    events.push(ev);
+    // A game loaded mid-event rebuilds its record without announcing it again.
+    if ((entry.eventPhase === 'announced' || entry.eventPhase === 'arriving') && ctx.totalTicks - start <= 1) announce(ctx, ev);
+  }
+  const phase = entry.eventPhase ?? 'announced';
+  const len = Math.max(1, entry.eventPhaseLen ?? 1);
+  ev.phase = phase;
+  ev.phaseTicksLeft = entry.ticksRemaining;
+  ev.phaseTicksTotal = len;
+  ev.phaseProgress = clamp((len - entry.ticksRemaining) / len, 0, 1);
+  ev.attendance = attendance;
+  ev.fill = entry.eventFill ?? ev.fill;
+  const before = ev.issues;
+  if (reliefOn(ctx)) {
+    ev.issues = [];
+  } else {
+    const access = assessVenueAccess(ctx, civ.id, entry.structure, entry.x, entry.y, w, h);
+    const crowd = crowdOf(entry.structure, attendance);
+    const protect = protectionAt(ctx, entry.x, entry.y);
+    ev.issues = computeEventIssues(kind, phase, labelOf(entry.structure), attendance, crowd, access, protect);
+    applyCrimeEffects(ctx, ev, crowd, protect);
+  }
+  warnNewIssues(ctx, ev, before);
+}
+
+const NEXT_PHASE: Readonly<Record<CityEventPhase, CityEventPhase | null>> = {
+  announced: 'arriving',
+  arriving: 'live',
+  live: 'egress',
+  egress: null,
+  done: null,
+};
+
+/** Advances a transient (parade / exhibition) event by one tick. Returns false when it ended. */
+function advanceTransient(ctx: WorldContext, ev: CityEvent): void {
+  const before = ev.issues;
+  ev.phaseTicksLeft -= 1;
+  if (ev.phaseTicksLeft <= 0) {
+    const next = NEXT_PHASE[ev.phase];
+    if (!next) {
+      finish(ctx, ev, false);
+      return;
+    }
+    ev.phase = next;
+    const len =
+      next === 'arriving'
+        ? ARRIVE_TICKS
+        : next === 'live'
+          ? ev.kind === 'parade'
+            ? Math.max(4, Math.ceil((ev.route?.length ?? 12) / 3) + 2)
+            : liveTicksFor(ev.kind)
+          : ev.kind === 'parade' || ev.kind === 'exhibition'
+            ? 2
+            : EGRESS_TICKS;
+    ev.phaseTicksLeft = len;
+    ev.phaseTicksTotal = len;
+  }
+  const len = ev.phaseTicksTotal ?? ANNOUNCE_TICKS;
+  ev.phaseProgress = clamp((len - ev.phaseTicksLeft) / len, 0, 1);
+  if (ev.kind === 'parade') {
+    ev.issues = reliefOn(ctx) ? [] : paradeIssues(ctx, ev);
+    if (!reliefOn(ctx) && ev.route && ev.phase !== 'egress') {
+      const mid = ev.route[Math.floor(ev.route.length / 2)];
+      applyCrimeEffects(ctx, { ...ev, x: mid.x, y: mid.y, w: 1, h: 1 }, clamp(ev.attendance / 8000, 0.1, 1.2), protectionAt(ctx, mid.x, mid.y));
+    }
+  } else {
+    ev.issues = [];
+  }
+  warnNewIssues(ctx, ev, before);
+}
+
+function startParade(ctx: WorldContext, civ: Civilization, anchors: Tile[]): CityEvent | null {
+  if (anchors.length === 0) return null;
+  const seed = eventHash(ctx.totalTicks, anchors.length, 17, 31);
+  for (let k = 0; k < Math.min(4, anchors.length); k++) {
+    const anchor = anchors[(seed + k) % anchors.length];
+    const startRoad = roadBeside(ctx.tiles, civ.id, anchor);
+    if (!startRoad) continue;
+    const route = buildParadeRoute(ctx.tiles, civ.id, startRoad, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, seed + k);
+    if (!route) continue;
+    return makeParade(ctx, civ, anchor, route);
+  }
+  return null;
+}
+
+/** Builds and registers a parade along `route` (also used by the debug handle and tests). */
+function makeParade(ctx: WorldContext, civ: Civilization, anchor: Pick<Tile, 'structure'>, route: Coord[]): CityEvent {
+  const attendance = Math.max(200, Math.min(8000, Math.round(civ.population * 40)));
+  const ev = newRecord(
+    ctx,
+    'parade',
+    { x: route[0].x, y: route[0].y, w: 1, h: 1, structure: anchor.structure },
+    ctx.totalTicks,
+    attendance,
+    clamp(attendance / 8000, 0.05, 1)
+  );
+  ev.route = route;
+  (ctx.events ??= []).push(ev);
+  announce(ctx, ev);
+  return ev;
+}
+
+function startExhibition(ctx: WorldContext, civ: Civilization, museums: Tile[]): CityEvent | null {
+  if (museums.length === 0) return null;
+  const events = ctx.events ?? [];
+  const free = museums.filter((m) => !events.some((e) => e.kind === 'exhibition' && e.phase !== 'done' && e.x === m.x && e.y === m.y));
+  if (free.length === 0) return null;
+  const m = free[eventHash(ctx.totalTicks, free.length, 5, 7) % free.length];
+  return makeExhibition(ctx, civ, m);
+}
+
+function makeExhibition(ctx: WorldContext, civ: Civilization, m: Tile): CityEvent {
+  const { w, h } = getMultiTileSize(m);
+  const capacity = eventCapacity(m.structure);
+  const attendance = Math.max(60, Math.min(capacity, Math.round(civ.population * 10)));
+  const ev = newRecord(ctx, 'exhibition', { x: m.x, y: m.y, w, h, structure: m.structure }, ctx.totalTicks, attendance, clamp(attendance / capacity, 0.05, 1));
+  (ctx.events ??= []).push(ev);
+  announce(ctx, ev);
+  return ev;
+}
+
+/** Macro tick (1.35 s at 1x): schedule events, advance phases, apply load / crime effects, write the chronicle. */
+export function stepEventsTick(ctx: WorldContext): void {
+  const events = (ctx.events ??= []);
+  const civ = ctx.getCiv(ctx.chosenCivId);
+  if (!civ || !civ.isAlive) return;
+  const rt = runtimeOf(ctx);
+
+  // 1) Venue events: rebuilt from the saved schedule in the tourism report.
+  const entries = civ.tourism?.activeEventSurges ?? [];
+  const seen = new Set<number>();
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (!e.eventPhase) continue;
+    const vt = ctx.tiles[e.y]?.[e.x];
+    if (!vt) continue;
+    seen.add(eventId(e.eventStartTick ?? 0, e.x, e.y));
+    refreshVenueEvent(ctx, civ, e, vt);
+  }
+  for (const ev of events.slice()) {
+    if (ev.phase === 'done' || ev.kind === 'parade' || ev.kind === 'exhibition') continue;
+    if (seen.has(ev.id)) continue;
+    // Its schedule entry is gone: it ran its course (egress is its last phase), or the venue was lost.
+    finish(ctx, ev, ev.phase !== 'egress');
+  }
+
+  // 2) Parades and exhibitions.
+  for (const ev of events.slice()) {
+    if (ev.phase === 'done') continue;
+    if (ev.kind === 'parade' || ev.kind === 'exhibition') {
+      const venueGone = ev.kind === 'exhibition' && ctx.tiles[ev.y]?.[ev.x]?.structure !== ev.venue;
+      if (venueGone) finish(ctx, ev, true);
+      else advanceTransient(ctx, ev);
+    }
+  }
+  const wantParade = ctx.totalTicks >= rt.nextParadeTick;
+  const wantExhibit = ctx.totalTicks >= rt.nextExhibitionTick;
+  if ((wantParade || wantExhibit) && ctx.totalTicks > 1) {
+    const scan = scanCivic(ctx);
+    if (wantParade) {
+      if (civ.population >= MIN_POP_FOR_PARADE && activeBigCount(ctx) < MAX_BIG_EVENTS) {
+        const made = startParade(ctx, civ, scan.anchors);
+        rt.nextParadeTick = ctx.totalTicks + (made ? PARADE_GAP_TICKS + (eventHash(ctx.totalTicks, 1, 2, 3) % 30) : 25);
+      } else rt.nextParadeTick = ctx.totalTicks + 8;
+    }
+    if (wantExhibit) {
+      if (civ.population >= MIN_POP_FOR_EXHIBITION) {
+        const made = startExhibition(ctx, civ, scan.museums);
+        rt.nextExhibitionTick = ctx.totalTicks + (made ? EXHIBITION_GAP_TICKS + (eventHash(ctx.totalTicks, 4, 5, 6) % 30) : 25);
+      } else rt.nextExhibitionTick = ctx.totalTicks + 8;
+    }
+  }
+}
+
+/** Per frame: counts down finished events and drops them once the renderer has faded them out. */
+export function stepEventsRealtime(ctx: WorldContext, dt: number): void {
+  const events = ctx.events;
+  if (!events || events.length === 0) return;
+  let drop = false;
+  for (const ev of events) {
+    if (ev.phase !== 'done') continue;
+    ev.doneSec = (ev.doneSec ?? 0) + dt;
+    if (ev.doneSec >= EVENT_DONE_LINGER_SEC) drop = true;
+  }
+  if (drop) ctx.events = events.filter((ev) => ev.phase !== 'done' || (ev.doneSec ?? 0) < EVENT_DONE_LINGER_SEC);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Debug / tests
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Starts an event right now (for the debug handle and tests). For a venue kind the tile must be a sports or music
+ * venue of the chosen civ (the event is written into its saved schedule); `parade` needs a road tile (the route
+ * starts there); `exhibition` needs a museum. Returns the event record, or null when it cannot start there.
+ */
+export function startCityEvent(ctx: WorldContext, kind: CityEventKind, t: Tile): CityEvent | null {
+  const civ = ctx.getCiv(ctx.chosenCivId);
+  if (!civ) return null;
+  const events = (ctx.events ??= []);
+  if (kind === 'parade') {
+    const route = buildParadeRoute(ctx.tiles, civ.id, { x: t.x, y: t.y }, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, eventHash(ctx.totalTicks, t.x, t.y, 2));
+    if (!route) return null;
+    return makeParade(ctx, civ, t, route);
+  }
+  if (kind === 'exhibition') {
+    if (!isMuseumVenue(t.structure)) return null;
+    const o = t.multiTileOrigin ? (ctx.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t) : t;
+    return makeExhibition(ctx, civ, o);
+  }
+  const o = t.multiTileOrigin ? (ctx.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t) : t;
+  if (!isEventVenue(o.structure) || o.ownerCivId !== civ.id) return null;
+  const tourism = civ.tourism;
+  if (!tourism) return null;
+  let entry = tourism.activeEventSurges.find((e) => e.x === o.x && e.y === o.y);
+  if (!entry) {
+    entry = { x: o.x, y: o.y, structure: o.structure, phase: 'idle', ticksRemaining: 1, roadSurgeLoad: 0, transitRidershipBoost: 0 };
+    tourism.activeEventSurges.push(entry);
+  }
+  const { w, h } = getMultiTileSize(o);
+  const access = assessVenueAccess(ctx, civ.id, o.structure, o.x, o.y, w, h);
+  const { attendance, fill } = planAttendance(civ, o.structure, ctx.totalTicks, o.x, o.y, access.transit);
+  entry.eventKind = kind;
+  entry.eventPhase = 'announced';
+  entry.eventPhaseLen = ANNOUNCE_TICKS;
+  entry.eventStartTick = ctx.totalTicks;
+  entry.eventAttendance = attendance;
+  entry.eventFill = fill;
+  entry.ticksRemaining = ANNOUNCE_TICKS;
+  entry.phase = 'idle';
+  refreshVenueEvent(ctx, civ, entry, o);
+  return events.find((e) => e.id === eventId(ctx.totalTicks, o.x, o.y)) ?? null;
+}
+
+/** The event (if any) that is not over at a venue or parade start tile, for the inspector. */
+export function eventAtTile(ctx: Pick<WorldContext, 'events'>, x: number, y: number): CityEvent | undefined {
+  return (ctx.events ?? []).find((e) => e.phase !== 'done' && x >= e.x && x < e.x + e.w && y >= e.y && y < e.y + e.h);
+}

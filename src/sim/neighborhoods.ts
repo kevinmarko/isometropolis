@@ -180,6 +180,8 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'wonder':
     case 'opera_house':
     case 'museum':
+    case 'art_museum':
+    case 'natural_history_museum':
     case 'cathedral':
     case 'amphitheater':
     case 'shrine':
@@ -203,6 +205,7 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'observation_tower':
     case 'botanical_dome':
     case 'stadium':
+    case 'arena':
     case 'park':
     case 'post_office':
     case 'hospital':

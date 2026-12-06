@@ -1,7 +1,22 @@
 import { FACTION_DEFS, FACTION_ORDER } from './factions.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
-import { NewsHeadline, WorldContext } from '../types.ts';
+import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from './events.ts';
+import { NewsHeadline, SupplyProblemCause, WorldContext } from '../types.ts';
 import { scenarioTimeLeftLabel } from './scenarios.ts';
+
+const SUPPLY_CAUSE_LABEL: Record<SupplyProblemCause, string> = {
+  no_suppliers: 'Nothing Makes Goods Yet',
+  no_road_link: 'Shop Not On A Road',
+  jammed_road: 'Freight Arterial Jam',
+  blockaded_port: 'Blockaded Port',
+  cut_off: 'Severed Supply Route',
+  raw_cut_off: 'Factories Short Of Raw Materials',
+};
+
+/** First clause of a fix ("Build a Road ... (details)" -> "Build a Road ..."), short enough for a ticker line. */
+function briefFix(fix: string): string {
+  return fix.split(/ \(|:/)[0];
+}
 
 export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
   const headlines: NewsHeadline[] = [];
@@ -138,15 +153,20 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     // Stockout headlines are suppressed while supply-chain crises are switched off (a stale report may linger).
     const stockoutsOn = isCrisisEnabled(ctx, 'supplyChain');
     const stockoutDist = stockoutsOn ? spReport.districtStatuses.find((d) => d.stockout) : undefined;
+    // The worst problem spot names the cause and where to go; older reports without `problems` keep the generic text.
+    const worstProblem = stockoutsOn
+      ? spReport.problems?.find((p) => p.cause !== 'raw_cut_off') ?? spReport.problems?.[0]
+      : undefined;
+    const problemFocus = worstProblem ? { x: worstProblem.x, y: worstProblem.y } : cap;
     if (stockoutDist) {
-      const cause = stockoutDist.bottleneckBlocked
-        ? 'Freight Arterial Jam'
-        : 'Severed/Blockaded Supply';
+      const cause = SUPPLY_CAUSE_LABEL[stockoutDist.cause ?? worstProblem?.cause ?? 'cut_off'] ??
+        (stockoutDist.bottleneckBlocked ? 'Freight Arterial Jam' : 'Severed/Blockaded Supply');
+      const fixText = (stockoutDist.fix ? briefFix(stockoutDist.fix) : undefined) ?? 'Build Freight Rail, Warehouse, or Canal bypass';
       headlines.push({
         id: `supply-dist-stockout-${stockoutDist.districtId}-${spReport.stockoutBuildingCount}`,
-        text: `📦 District Stockout in ${stockoutDist.districtName} (${cause} · ${stockoutDist.supplyAccessPct}% access) — Build Freight Rail, Warehouse, or Canal bypass!`,
+        text: `📦 District Stockout in ${stockoutDist.districtName} (${cause} · ${stockoutDist.supplyAccessPct}% access) — ${fixText}!`,
         severity: spReport.stockoutBuildingCount >= 3 ? 'urgent' : 'warn',
-        focusTile: cap,
+        focusTile: problemFocus,
         actionKind: 'city_hall',
       });
     } else if (stockoutsOn && spReport.stockoutBuildingCount > 0) {
@@ -156,9 +176,11 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
           : 'disconnected or blockaded suppliers';
       headlines.push({
         id: `supply-stockout-${spReport.stockoutBuildingCount}`,
-        text: `📦 Supply Stockout: ${spReport.stockoutBuildingCount} commercial building(s) out of goods (${jamDetail}) — Add Warehouses or Freight Rail!`,
+        text: worstProblem
+          ? `📦 Supply Stockout: ${spReport.stockoutBuildingCount} commercial building(s) out of goods (${SUPPLY_CAUSE_LABEL[worstProblem.cause]}) — ${briefFix(worstProblem.fixes[0])}!`
+          : `📦 Supply Stockout: ${spReport.stockoutBuildingCount} commercial building(s) out of goods (${jamDetail}) — Add Warehouses or Freight Rail!`,
         severity: spReport.stockoutBuildingCount >= 3 ? 'urgent' : 'warn',
-        focusTile: cap,
+        focusTile: problemFocus,
         actionKind: 'city_hall',
       });
     }
@@ -431,6 +453,22 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
             actionKind: 'city_hall',
           }
     );
+  }
+
+  // City events (sim/events.ts): what is on now, and the worst problem it is causing.
+  for (const ev of (ctx.events ?? []).filter((e) => e.civId === chosen.id && e.phase !== 'done').slice(0, 2)) {
+    const info = EVENT_KIND_INFO[ev.kind];
+    const worst = ev.issues[0];
+    headlines.push({
+      id: `event-${ev.id}-${ev.phase}-${worst ? worst.kind : 'ok'}`,
+      text: worst
+        ? `${info.icon} ${ev.title}: ${worst.title} - ${briefFix(worst.fix)}!`
+        : ev.phase === 'announced'
+          ? `${info.icon} ${ev.title} is coming up: ${ev.attendance.toLocaleString('en-US')} expected.`
+          : `${info.icon} ${ev.title}: ${EVENT_PHASE_LABEL[ev.phase].toLowerCase()}.`,
+      severity: worst && worst.severity >= 70 ? 'warn' : 'info',
+      focusTile: { x: ev.x, y: ev.y },
+    });
   }
 
   // The newest chronicle events (discoveries, rival news, warnings) are what just happened: they always get their

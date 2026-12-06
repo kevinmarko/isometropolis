@@ -116,6 +116,21 @@ function firstDiff(a: TileWrites, b: TileWrites, width: number): string | null {
   return null;
 }
 
+/**
+ * The report without the fields added after the oracle was written (`problems`, per-district `cause` / `fix`). They
+ * are purely additive explanations, so everything else must still match the oracle exactly.
+ */
+function withoutAdditiveFields(r: SpatialSupplyChainReport): SpatialSupplyChainReport {
+  const { problems: _problems, ...rest } = r;
+  return {
+    ...rest,
+    districtStatuses: r.districtStatuses.map((d) => {
+      const { cause: _cause, fix: _fix, ...dRest } = d;
+      return dRest;
+    }),
+  };
+}
+
 /** Runs the oracle and the optimised function on the same state; leaves the optimised function's writes in place. */
 function compareOnce(label: string, args: Parameters<EvalFn>): SpatialSupplyChainReport {
   const [ctx, civ, hints] = args;
@@ -135,8 +150,10 @@ function compareOnce(label: string, args: Parameters<EvalFn>): SpatialSupplyChai
   }
   if (expected.districtStatuses.length > 0 || expected.stockoutBuildingCount > 0) probe.withCommercials++;
 
-  if (!deepEqualExact(actual, expected)) {
+  if (!deepEqualExact(withoutAdditiveFields(actual), expected)) {
     probe.mismatches.push(`${label} civ ${civ.id}: report\n  oracle    ${JSON.stringify(expected)}\n  optimised ${JSON.stringify(actual)}`);
+  } else if (actual.stockoutBuildingCount > 0 && (actual.problems?.length ?? 0) === 0) {
+    probe.mismatches.push(`${label} civ ${civ.id}: ${actual.stockoutBuildingCount} stockouts but no problem was reported`);
   } else {
     const diff = firstDiff(afterOracle, afterOptimised, tiles[0]?.length ?? 0);
     if (diff) probe.mismatches.push(`${label} civ ${civ.id}: tile state ${diff}`);

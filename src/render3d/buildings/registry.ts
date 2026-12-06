@@ -11,6 +11,7 @@ import { LANDMARK_BUILDERS, LandmarkStructureType } from './landmarks.ts';
 import { WONDER_BUILDERS, WonderStructureType } from './wonders.ts';
 import { UTILITY_PLANT_BUILDERS, UtilityPlantStructureType } from './utilityPlants.ts';
 import { NIGHTLIFE_BUILDERS, NightlifeBuilderType } from './nightlife.ts';
+import { VENUE_BUILDERS, VenueStructureType } from './venues.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -76,7 +77,8 @@ export type M2BuildingStructureType =
   | LandmarkStructureType
   | WonderStructureType
   | UtilityPlantStructureType
-  | NightlifeBuilderType;
+  | NightlifeBuilderType
+  | VenueStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -86,6 +88,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...WONDER_BUILDERS,
   ...UTILITY_PLANT_BUILDERS,
   ...NIGHTLIFE_BUILDERS,
+  ...VENUE_BUILDERS,
 };
 
 /**
@@ -170,7 +173,8 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     // AD5 round 3: alternative civic / landmark designs (types the AD6 civic pass does not vary). Each keeps
     // the original design about half the time so cities differ; modern designs need era 4+.
     case 'stadium':
-      return lot.era >= 4 && v2 < 0.5 ? buildFootballGround : null;
+      // the modern oval bowl is the stadium; a four-stand football ground is the occasional alternative
+      return lot.era >= 4 && v2 < 0.2 ? buildFootballGround : null;
     case 'opera_house':
       return v2 < 0.5 ? buildBeauxArtsOpera : null;
     case 'botanical_dome':
@@ -415,6 +419,9 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   grand_central: 'building',
   cargo_seaport: 'building',
   stadium: 'building',
+  arena: 'building',
+  art_museum: 'building',
+  natural_history_museum: 'building',
   opera_house: 'building',
   botanical_dome: 'building',
   airdock: 'building',

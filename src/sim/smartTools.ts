@@ -200,7 +200,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-landmarks-wonders',
-        summary: '🏛️ Culture, Landmarks & Wonders (25)',
+        summary: '🏛️ Culture, Landmarks & Wonders (28)',
         tools: [
           'civ_plaza',
           'civ_academy',
@@ -215,6 +215,9 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_courthouse',
           'civ_post_office',
           'civ_museum',
+          'civ_arena',
+          'civ_art_museum',
+          'civ_natural_history_museum',
           'civ_lighthouse',
           'civ_cathedral',
           'civ_observation_tower',
@@ -401,6 +404,9 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_courthouse: 'courthouse',
   civ_post_office: 'post_office',
   civ_museum: 'museum',
+  civ_arena: 'arena',
+  civ_art_museum: 'art_museum',
+  civ_natural_history_museum: 'natural_history_museum',
   civ_jazz_club: 'jazz_club',
   civ_izakaya_alley: 'izakaya_alley',
   civ_rooftop_bar: 'rooftop_bar',

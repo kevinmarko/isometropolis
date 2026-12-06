@@ -1,6 +1,6 @@
 import { ZONE_META, getEffectiveRoadStyle, hasSubwayStation, isMegaWonder, isViaductStation } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
-import { CameraState, MAP_SIZE, OverlayMode } from '../types.ts';
+import { CameraState, CityIncident, MAP_SIZE, OverlayMode } from '../types.ts';
 import { screenToTile } from './isoMath.ts';
 import { getServiceOverlayKind, serviceOverlayTint } from './serviceOverlay.ts';
 import { getUtilityLayer, utilityLayerMinimapHex } from './utilityOverlay.ts';
@@ -267,6 +267,21 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
   return '#5e9444';
 }
 
+/** How a live incident is drawn on the minimap: null once it is over (resolved) so the dot disappears with the fire. */
+export function incidentMinimapMark(
+  inc: Pick<CityIncident, 'kind' | 'phase' | 'severity'>,
+  nowMs: number
+): { color: string; radius: number; alpha: number } | null {
+  if (inc.phase === 'resolved') return null;
+  const pulse = 0.5 + 0.5 * Math.sin(nowMs * (inc.kind === 'fire' ? 0.009 : 0.014));
+  const onScene = inc.phase === 'on_scene';
+  const radius = 2.2 + inc.severity * 0.5 + pulse * 1.6;
+  if (inc.kind === 'fire') return { color: onScene ? '#fdba74' : '#f97316', radius, alpha: 0.75 + 0.25 * pulse };
+  // Crime: alternates red / blue like a light bar; steady blue once police are on scene
+  const flip = Math.sin(nowMs * 0.012) > 0;
+  return { color: onScene ? '#3b82f6' : flip ? '#ef4444' : '#3b82f6', radius, alpha: 0.85 };
+}
+
 export function renderMinimap(
   canvas: HTMLCanvasElement,
   state: WorldState,
@@ -378,6 +393,28 @@ export function renderMinimap(
     } else if (u.role === 'parade_float') {
       ctx.fillStyle = '#f472b6';
       ctx.fillRect(u.x * cell - 1.5, u.y * cell - 1.5, 3, 3);
+    }
+  }
+
+  // Fires (orange) and crimes (red / blue) in progress: a pulsing dot per live incident, nothing when there are none.
+  const incidents = state.incidents;
+  if (incidents && incidents.length > 0) {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    for (let i = 0; i < incidents.length; i++) {
+      const inc = incidents[i];
+      const m = incidentMinimapMark(inc, nowMs);
+      if (!m) continue;
+      const cx = (inc.x + inc.w * 0.5) * cell;
+      const cy = (inc.y + inc.h * 0.5) * cell;
+      ctx.fillStyle = m.color;
+      ctx.globalAlpha = m.alpha;
+      ctx.beginPath();
+      ctx.arc(cx, cy, m.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
     }
   }
 

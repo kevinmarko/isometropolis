@@ -32,6 +32,7 @@ import type {
 import { HudView } from '../../ui/hud.ts';
 import { ModalsController, type ModalsDependencies } from '../../ui/modals.ts';
 import { yieldToEventLoop } from './eventLoop.ts';
+import { isEventVenue } from '../../sim/events.ts';
 
 // ---------------------------------------------------------------------------
 // Opaque-Box Contract Interfaces (mirrored from PROJECT.md § Interface Contracts)
@@ -1809,7 +1810,8 @@ export function assertTourismInvariants(
 
   expect(Array.isArray(t.activeEventSurges)).toBe(true);
   for (const venue of t.activeEventSurges) {
-    expect(venue.structure === 'stadium' || venue.structure === 'opera_house').toBe(true);
+    // Sports and music venues run city events (sim/events.ts), so amphitheaters and arenas have entries too.
+    expect(isEventVenue(venue.structure)).toBe(true);
     expect(
       venue.phase === 'event' || venue.phase === 'post_event_surge' || venue.phase === 'idle'
     ).toBe(true);

@@ -30,6 +30,8 @@ import { PedestrianManager } from './dynamic/pedestrians.ts';
 import { BirdFlocks } from './dynamic/birds.ts';
 import { BoatFleet } from './dynamic/boats.ts';
 import { LighthouseBeams } from './dynamic/lighthouseBeams.ts';
+import { IncidentFx } from './dynamic/incidentFx.ts';
+import { EventFx } from './dynamic/eventFx.ts';
 import { markUsedRange } from './instanceUpload.ts';
 
 export class DynamicLayer3D {
@@ -49,6 +51,8 @@ export class DynamicLayer3D {
   private readonly birds: BirdFlocks;
   private readonly boats: BoatFleet;
   private readonly beams: LighthouseBeams;
+  private readonly incidentFx: IncidentFx;
+  private readonly eventFx: EventFx;
 
   private lastTimeSec = -1;
   private lastStateRef: WorldState | null = null;
@@ -119,6 +123,8 @@ export class DynamicLayer3D {
     this.birds = new BirdFlocks(this.root);
     this.boats = new BoatFleet(this.root);
     this.beams = new LighthouseBeams(this.root);
+    this.incidentFx = new IncidentFx(this.root, scene);
+    this.eventFx = new EventFx(this.root, scene);
 
     this.emitter = {
       emitVehicle: (id, x, y, z, dx, dy, dz, tintHex, scale = 1, swing = 0) => {
@@ -235,6 +241,8 @@ export class DynamicLayer3D {
       this.birds.invalidate();
       this.boats.invalidate();
       this.beams.invalidate();
+      this.incidentFx.invalidate();
+      this.eventFx.invalidate();
     }
     mesh.rebuildIfNeeded(
       state.tiles,
@@ -248,6 +256,10 @@ export class DynamicLayer3D {
     // Cars see last frame's buses (transit updates after traffic, reading this frame's cars)
     this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy, deferRebuild);
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy);
+    // Fires / crimes before the people so the suspect always gets a slot in the shared pedestrian pool
+    this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    // City events (crowds, parade, glow, fireworks) also before the people, for the same reason
+    this.eventFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild);
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
@@ -296,6 +308,8 @@ export class DynamicLayer3D {
     this.birds.dispose();
     this.boats.dispose();
     this.beams.dispose();
+    this.incidentFx.dispose();
+    this.eventFx.dispose();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.root.removeFromParent();

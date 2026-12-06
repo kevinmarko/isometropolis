@@ -3591,3 +3591,204 @@ body.photo-mode .invasion-alert-bar {
 body.photo-mode .picker-float { display: none; }
 
 .district-header-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ---- City Hall: Supply Chain section (ui/supplyChainView.ts) ---- */
+#city-supply-chain-section .supply-headline {
+  margin: 6px 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+#city-supply-chain-section .supply-headline-ok { color: #4ade80; }
+#city-supply-chain-section .supply-headline-bad { color: #fbbf24; }
+#city-supply-chain-section .supply-problem {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+}
+#city-supply-chain-section .supply-problem.supply-critical { border-color: #ef4444; }
+#city-supply-chain-section .supply-problem.supply-warn { border-color: #eab308; }
+#city-supply-chain-section .supply-problem-head,
+#city-supply-chain-section .supply-district-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+#city-supply-chain-section .supply-problem-head strong { flex: 1; min-width: 160px; }
+#city-supply-chain-section .supply-chip {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+#city-supply-chain-section .supply-critical .supply-chip { background: #ef4444; color: #fff; }
+#city-supply-chain-section .supply-warn .supply-chip { background: #eab308; color: #111; }
+#city-supply-chain-section .supply-fix-title {
+  margin-top: 6px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+#city-supply-chain-section .supply-fixes {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--text-main);
+}
+#city-supply-chain-section .supply-fixes li { margin: 2px 0; list-style: '☐ '; }
+#city-supply-chain-section .supply-flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+#city-supply-chain-section .supply-stat {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
+}
+#city-supply-chain-section .supply-stat-v { font-size: 16px; font-weight: 700; }
+#city-supply-chain-section .supply-stat-l { font-size: 11px; color: var(--text-main); }
+#city-supply-chain-section .supply-districts { margin-top: 8px; }
+#city-supply-chain-section .supply-bad-card { border-color: #ef4444; }
+#city-supply-chain-section .supply-info-card { border-color: #38bdf8; }
+#city-supply-chain-section .supply-badge { font-size: 11px; font-weight: 700; }
+#city-supply-chain-section .supply-bad { color: #f87171; }
+#city-supply-chain-section .supply-info { color: #38bdf8; }
+#city-supply-chain-section .supply-ok { color: #4ade80; }
+#city-supply-chain-section .supply-cause { margin: 3px 0; }
+
+/* Density demand rows in the lot Market card (push and pull between low-, mid- and high-rise) */
+.insp-tier-head {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+.insp-tier-row {
+  margin-top: 3px;
+  font-size: 11px;
+}
+
+/* ---- City Hall: What citizens want (ui/happinessView.ts) ---- */
+#city-happiness-section .want-headline {
+  margin: 6px 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+#city-happiness-section .want-ecstatic,
+#city-happiness-section .want-happy { color: #4ade80; }
+#city-happiness-section .want-content { color: #e2e8f0; }
+#city-happiness-section .want-uneasy { color: #fbbf24; }
+#city-happiness-section .want-unhappy,
+#city-happiness-section .want-furious { color: #f87171; }
+#city-happiness-section .want-card {
+  border: 1px solid #eab308;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 6px 0;
+  background: rgba(15, 23, 42, 0.5);
+}
+#city-happiness-section .want-card.want-bad { border-color: #ef4444; }
+#city-happiness-section .want-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#city-happiness-section .want-head strong { flex: 1; min-width: 160px; }
+#city-happiness-section .want-score { font-size: 11px; opacity: 0.8; }
+#city-happiness-section .want-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.25);
+  margin: 5px 0;
+  overflow: hidden;
+}
+#city-happiness-section .want-fill { height: 100%; background: #eab308; }
+#city-happiness-section .want-bad .want-fill { background: #ef4444; }
+#city-happiness-section .want-title {
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+#city-happiness-section .happy-list { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
+#city-happiness-section .happy-list li { margin: 2px 0; }
+
+/* ---- City events (ui/eventsView.ts): HUD banner, City Hall section, venue inspector ---- */
+.event-banner-host {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: none;
+  max-width: min(92vw, 720px);
+}
+.event-banner-host.show { display: block; }
+.event-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #38bdf8;
+  background: rgba(10, 18, 32, 0.88);
+  color: var(--text-main);
+  font-size: 12px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.event-banner-warn { border-color: #fbbf24; }
+.event-banner-bad { border-color: #ef4444; }
+.event-banner-icon { font-size: 16px; }
+.event-banner-title { font-weight: 700; }
+.event-banner-phase, .event-banner-more { opacity: 0.85; }
+#city-events-section .event-headline { margin: 4px 0 8px; font-weight: 600; }
+#city-events-section .event-headline-ok { color: #4ade80; }
+#city-events-section .event-headline-bad { color: #fbbf24; }
+#city-events-section .event-list { display: grid; gap: 8px; }
+#city-events-section .event-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
+}
+#city-events-section .event-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+}
+#city-events-section .event-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+}
+#city-events-section .event-phase-bar {
+  height: 4px;
+  margin: 6px 0;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+#city-events-section .event-phase-bar > div { height: 100%; background: #38bdf8; }
+#city-events-section .event-issues { margin: 4px 0 0; padding-left: 0; list-style: none; }
+#city-events-section .event-issue { margin: 4px 0; padding-left: 8px; border-left: 3px solid #fbbf24; }
+#city-events-section .event-issue-bad { border-left-color: #ef4444; }
+#city-events-section .event-issue-mild { border-left-color: #38bdf8; }
+#city-events-section .event-upcoming { margin: 8px 0 0; padding-left: 18px; font-size: 12px; }
+.event-ok { color: #4ade80; }
+.event-insp-issue { color: #fbbf24; }

@@ -664,6 +664,8 @@ const COMMERCIAL_PLAZA_LAMP_STRUCTS = new Set<string>([
 const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'courthouse',
   'museum',
+  'art_museum',
+  'natural_history_museum',
   'cathedral',
   'service_plaza',
   'amphitheater',
@@ -674,6 +676,7 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'ferry_terminal',
   'cargo_seaport',
   'stadium',
+  'arena',
   'post_office',
   'hospital',
   'school',
