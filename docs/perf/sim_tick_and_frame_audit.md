@@ -63,9 +63,10 @@ Ordered by what the player would gain.
    emit ~2,400 triangles from ~430 road tiles. Iterate a cached road-tile list and rebuild only when a load bucket
    changed (`overlays3d.ts` `buildTrafficGeometry`, `update`).
 5. **`stepElementsTick` walks every tile for timers (~4.7 ms per tick).** Keep a list of tiles with a running timer.
-6. **Chunk builds: GC is 9.4% of a whole-map build** (3.8-4.3 s, 15.4M vertices; terrain ~1.5 s, vegetation ~1.2 s,
-   worst chunk 156-187 ms) from fresh zero-filled `Float64Array` slabs (`geoKit.ts` `allocSlab3`, `ensureCap`). The
-   buffer-pool lead already listed in the perf-profile skill; verify with `abCompare.mjs` that the hash stays identical.
+6. **Chunk builds: GC share (corrected).** The buffer pool already existed; the 9.4% GC in the profile came from
+   `chunkBuildBench.ts` not releasing its batches (fixed, plus a first-allocation size hint and a leak in
+   `lotScale.ts`'s scratch batches). Remaining garbage is boxed doubles (`Math.hypot` in `quad` / `dome` / `cylinder`),
+   the terrain / vegetation `emit*` functions, and the `toGeometry` Float32 arrays (~560 MB per whole-map pass).
 7. **Per-frame `Map` / array rebuilds in `stepUnitsRealtime`** (`paladinsByCiv`, `Object.values(c.relations)` in the
    volley block, `pals.some` per soldier). Small, but they allocate every frame.
 8. **`getRealtimeStructureCensus` walks the map every ~15th frame** (~3 ms each, now 18% of the realtime step): it is

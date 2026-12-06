@@ -580,16 +580,16 @@ function tagLod(m: THREE.Mesh | null, lod: 'near' | 'far'): THREE.Mesh | null {
 export function makeBatches(): ChunkBatches {
   return {
     // Building LOD: near-only detail / far-only substitutes packed into the same meshes (see BLDG_LOD_ZOOM).
-    solid: new GeoBatch().enableLod(),
-    emissive: new GeoBatch().enableLod(),
-    glass: new GeoBatch().enableLod(),
-    metal: new GeoBatch().enableLod(),
+    solid: new GeoBatch('solid').enableLod(),
+    emissive: new GeoBatch('emissive').enableLod(),
+    glass: new GeoBatch('glass').enableLod(),
+    metal: new GeoBatch('metal').enableLod(),
     // Terrain far LOD: full terraced grid near, merged coplanar grid far (perf/terrainLod.ts, TERRAIN_LOD_ZOOM).
-    ground: new GeoBatch().enableLod(),
+    ground: new GeoBatch('ground').enableLod(),
     // Water far LOD: open water merged, shelf tiles 2x2 (water3d.ts, `__perfAB.farWater`); switches with terrain.
-    water: new GeoBatch().enableLod(),
-    treeNear: new GeoBatch(),
-    treeFar: new GeoBatch(),
+    water: new GeoBatch('water').enableLod(),
+    treeNear: new GeoBatch('treeNear'),
+    treeFar: new GeoBatch('treeFar'),
   };
 }
 

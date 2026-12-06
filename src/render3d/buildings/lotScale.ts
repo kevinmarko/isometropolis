@@ -50,5 +50,7 @@ export function buildScaled(lot: Lot, k: number, fn: (lot: Lot) => void): void {
     // a LOD child goes to the matching child; a lot drawn without LOD batches gets near detail in its core (as detail() does)
     if (a.lodNear) appendScaled(a.lodNear, b.lodNear ?? b, cx, y0, cz, k);
     if (a.lodFar && b.lodFar) appendScaled(a.lodFar, b.lodFar, cx, y0, cz, k);
+    // The scratch batch is fully copied into the lot's batch (append copies, never aliases): hand its slabs back.
+    a.release();
   }
 }

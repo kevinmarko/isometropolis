@@ -141,6 +141,14 @@ function freeSlab1(arr: Float64Array): void {
   }
 }
 
+/**
+ * First-allocation size hints per named chunk batch (`new GeoBatch('solid')`): the vertex count the same kind of
+ * batch reached the last time it was released (decayed, so one huge chunk does not size every later one). A hinted
+ * batch takes a pooled slab of about the right size on its first append instead of doubling 64 -> ... -> N and
+ * copying the data at every step. Capacity never changes what is written, so output is identical.
+ */
+const SIZE_HINT = new Map<string, number>();
+
 let _cylCap = 0;
 let _cylBx = EMPTY_F64;
 let _cylBz = EMPTY_F64;
@@ -179,11 +187,21 @@ export class GeoBatch {
   private _cv: Float64Array = EMPTY_F64;
   private _ev: Float64Array = EMPTY_F64;
   public useEmis = false;
+  /** Names the batch for the first-allocation size hint (see `SIZE_HINT`); unnamed batches just double from 64. */
+  private readonly _tag: string | null;
+
+  constructor(tag: string | null = null) {
+    this._tag = tag;
+  }
 
   private ensureCap(addVerts: number): void {
     const need = this._vc + addVerts;
     if (need <= this._cap) return;
     let cap = this._cap < POOL_MIN_CAP ? POOL_MIN_CAP : this._cap * 2;
+    if (this._cap === 0 && this._tag !== null) {
+      const hint = SIZE_HINT.get(this._tag);
+      if (hint !== undefined && hint > cap) cap = hint;
+    }
     while (cap < need) cap *= 2;
     const b = bucketForCap(cap);
     const realCap = POOL_MIN_CAP << b;
@@ -215,6 +233,11 @@ export class GeoBatch {
   /** Releases pooled attribute buffers after `toMesh` / `toGeometry` (or job cancellation). */
   release(): void {
     if (this._cap > 0) {
+      if (this._tag !== null) {
+        const prev = SIZE_HINT.get(this._tag) ?? 0;
+        const decayed = prev - (prev >> 2);
+        SIZE_HINT.set(this._tag, this._vc > decayed ? this._vc : decayed);
+      }
       freeSlab3(this._p);
       freeSlab3(this._n);
       freeSlab3(this._c);
@@ -368,8 +391,9 @@ export class GeoBatch {
 
   /** Attaches near/far LOD child batches (idempotent). */
   enableLod(): this {
-    if (!this.lodNear) this.lodNear = new GeoBatch();
-    if (!this.lodFar) this.lodFar = new GeoBatch();
+    const t = this._tag;
+    if (!this.lodNear) this.lodNear = new GeoBatch(t === null ? null : t + '.near');
+    if (!this.lodFar) this.lodFar = new GeoBatch(t === null ? null : t + '.far');
     return this;
   }
 

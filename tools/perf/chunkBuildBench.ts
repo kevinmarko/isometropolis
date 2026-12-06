@@ -8,19 +8,21 @@
  *
  * Run (from the repo root, or the root of any checkout; vite-node only serves files under its root):
  *   node node_modules/vite-node/vite-node.mjs tools/perf/chunkBuildBench.ts
- * Env: PASSES (default 3; pass 0 is a JIT warm-up), SEASON (default Summer).
+ * Env: PASSES (default 3; pass 0 is a JIT warm-up), SEASON (default Summer), RELEASE=0 (skip releaseBatches, so every
+ * chunk allocates fresh slabs).
  * Output: one human line and one `BENCH {json}` line per pass (tools/perf/abCompare.mjs parses the JSON).
  * Used by the /perf-profile skill (.claude/skills/perf-profile/SKILL.md).
  */
 import { createShowcaseMetropolis } from '/src/sim/showcaseCity.ts';
 import { getTerrainMeshCache } from '/src/render/sprites.ts';
 import { CHUNK, CHUNKS_PER_SIDE } from '/src/render3d/coords3d.ts';
-import { BUILDERS, makeBatches } from '/src/render3d/renderer3d.ts';
+import { BUILDERS, makeBatches, releaseBatches } from '/src/render3d/renderer3d.ts';
 
 const STEP_NAMES = ['terrain', 'water', 'roads', 'buildings', 'vegetation'];
 const BATCH_KEYS = ['ground', 'solid', 'emissive', 'glass', 'metal', 'water', 'treeNear', 'treeFar'] as const;
 
 const passes = Number(process.env.PASSES ?? 3);
+const releaseOn = process.env.RELEASE !== '0';
 const season = (process.env.SEASON ?? 'Summer') as 'Spring' | 'Summer' | 'Autumn' | 'Winter';
 const t0 = performance.now();
 const state = createShowcaseMetropolis();
@@ -69,6 +71,9 @@ for (let pass = 0; pass < passes; pass++) {
           hash = Math.imul(hash ^ u.length, 16777619);
         }
       }
+      // The renderer hands the batch buffers back to the slab pool once the meshes exist (releaseBatches); RELEASE=0
+      // measures the old allocate-fresh-per-chunk behaviour.
+      if (releaseOn) releaseBatches(batches);
       toGeometryMs += performance.now() - s;
       const cm = performance.now() - c0;
       if (cm > worstMs) { worstMs = cm; worstChunk = cy * CHUNKS_PER_SIDE + cx; }

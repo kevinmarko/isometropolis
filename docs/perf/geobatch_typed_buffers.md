@@ -42,6 +42,8 @@ Micro-benchmark of the pattern alone: `number[]`+push 4.0–4.9 s vs Float64 buf
 
 ## Next
 
-`growF64` is now the top self-time entry (8.5%): fresh zero-filled buffers per chunk. A buffer pool released
-after the renderer's mesh stage (no zero-fill needed, counts are explicit) is the next step; it needs a clear
-`release()` point in `renderer3d.ts`'s meshStage so no view outlives its buffer.
+The buffer pool this section asked for exists (`allocSlab*` / `freeSlab*` in `geoKit.ts`, released by
+`renderer3d.releaseBatches` after the last `toMesh`). The ~9% GC seen in whole-map profiles came from
+`tools/perf/chunkBuildBench.ts` never releasing its batches; it now does (`RELEASE=0` restores the old behaviour). The
+remaining GC is short-lived garbage: boxed doubles from non-inlined `quad` / `dome` / `cylinder`, the `emit*` functions
+in `terrainLod.ts` / `vegetation3d.ts`, and the `toGeometry` Float32 arrays.
