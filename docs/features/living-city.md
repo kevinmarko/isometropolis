@@ -76,6 +76,20 @@ Multi-year check (seed 4101, 10 years, crises off): vacancy reaches the 8% cap i
 factories 4/50), population 792 to 853, food 49,655 to 49,097. No spiral. The default world (seed 2026) shows no
 vacancy in 144 ticks.
 
+## Playtest (headless Chromium on port 5190, showcase city)
+
+- **Banner:** started a concert; the banner sits in the map's top-right corner (below the top bar, left of the right
+  dock), and the x hides it. This found two bugs the unit tests could not: the x did nothing when it was the last
+  banner (the HUD's change check treated "now empty" as "unchanged"), and at the first position it covered the Pop
+  counter and the Sky & Audio buttons. `hud.ts` now measures the map and places the banner inside its corner.
+- **Roads:** 38 highways before, 38 after 400 ticks and after `serialize` + `deserialize`; the only new road tiles
+  were the street and cobble connectors the industrial zoning built.
+- **Industrial zoning:** 34 lots zoned beside the road: 12 workshops, 10 farms, 4 granaries, 4 forges, 3 lumber camps,
+  1 mine, 6 still empty after 100 ticks.
+- **Closed look:** closed buildings lose their lit crown and dull at midday and go dark at night among lit neighbours;
+  the inspector reads "🔒 Closed: too few customers nearby. Add homes, parks or transit stops around it. It will
+  reopen or be replaced once the area recovers." A healthy city does not close anything on its own in 400 ticks.
+
 ## Known limits
 
 - A permanently bad lot stays boarded up at the cap; nothing demolishes it yet.
