@@ -12,8 +12,9 @@ Hall section, venue inspector), tests in `src/__tests__/cityEvents.test.ts`.
 - **Chronicle and news ticker:** "Friday night football at Grand Stadium: 18,000 fans expected", a warning the moment a
   problem appears ("Gridlock as 18,000 fans leave Grand Stadium. Build a Metro or Train station within 7 tiles..."), and a
   result line when it ends ("went off smoothly: ... +54 gold" or "+23 gold, but ...").
-- **HUD banner** (top centre) while an event is announced, arriving, live or leaving: kind icon, title, phase and the worst
-  problem. Click it to centre the map. It turns amber / red with the problem's severity.
+- **HUD banner** (top right, beside the minimap column, so it stays off the map) while an event is announced, arriving, live
+  or leaving: kind icon, title, phase and the worst problem. Click it to centre the map; the x button hides it until the
+  next event starts. It turns amber / red with the problem's severity.
 - **Venue inspector:** the stadium / arena / opera house / amphitheater card now lists the running event with its
   problems and what to build, or "Next event in about N ticks".
 - **City Hall > Events:** every event that is not over, with a phase bar, the crowd, each problem with a "What to do"
