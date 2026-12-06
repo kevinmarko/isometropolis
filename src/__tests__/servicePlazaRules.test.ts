@@ -97,9 +97,10 @@ describe('service plaza placement matches road utility', () => {
     w.tiles[55][55].ownerCivId = civ.id;
     const control = computeEconomyBreakdown(w, civ).goldPerTick;
     // The plaza's own income (servicePlazaGoldAt) would be >= ~2.7 Gold here (1 base + 100 load / 60). The control sits
-    // elsewhere, and location-dependent economy terms (water reach, jobs, spatial supply) shift the total by ~0.1, so
-    // compare with a tolerance far below one plaza's income instead of exact equality.
-    expect(Math.abs(closed - control)).toBeLessThan(0.5);
+    // elsewhere, and location-dependent economy terms (water reach, jobs, spatial supply, and the neighbourhood
+    // staffing step that flips 0.90 / 0.93 with the job count) shift the total by up to ~0.7, so compare with a
+    // tolerance well below one plaza's income instead of exact equality.
+    expect(Math.abs(closed - control)).toBeLessThan(1.2);
     expect(closed).toBeGreaterThanOrEqual(base);
   });
 });
