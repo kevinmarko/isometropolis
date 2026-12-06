@@ -66,6 +66,7 @@ export const SERVICE_BASE_CAPACITY: Partial<Record<StructureType, number>> = {
   fire_station: 1500,
   school: 900,
   library: 1100,
+  lecture_hall: 1250,
   science_hall: 1400,
   academy: 1800,
   university: 3500,
@@ -106,6 +107,8 @@ export const CAMPUS_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'campus_dorm',
   'campus_quad',
   'campus_field',
+  'student_union',
+  'campus_chapel',
 ]);
 
 export function isUpgradeableCampusBuilding(st: StructureType): boolean {
@@ -844,6 +847,7 @@ export function serviceKindOf(st: StructureType): ServiceKind | null {
       return 'fire';
     case 'school':
     case 'library':
+    case 'lecture_hall':
     case 'science_hall':
     case 'academy':
     case 'university':

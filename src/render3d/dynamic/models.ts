@@ -433,7 +433,7 @@ function buildPoliceCar(code3: boolean): THREE.BufferGeometry {
   b.taperedBox(0, 0.031, -L * 0.32, W * 0.96, L * 0.24, W * 0.9, L * 0.2, 0.006, 0, black);
   b.taperedBox(0, 0.031, -0.002, W * 0.88, L * 0.5, W * 0.7, L * 0.34, 0.019, -0.002, WIN_GLASS, { e: 0.35 });
   b.box(0, 0.049, -0.004, W * 0.68, 0.004, L * 0.3, white);
-  // Roof light bar: red and blue halves flash in antiphase (shader emissive band 3.9..4.5 is the opposite phase)
+  // Roof light bar: red and blue halves flash in antiphase (shader emissive band 3.7..4.5 is the opposite phase)
   b.box(-0.013, 0.0545, -0.004, 0.02, 0.0085, 0.011, code3 ? red : rgb('#7f1d1d'), code3 ? { e: 3.2 } : undefined);
   b.box(0.013, 0.0545, -0.004, 0.02, 0.0085, 0.011, code3 ? blue : rgb('#1e3a8a'), code3 ? { e: 3.95 } : undefined);
   b.box(0, 0.0535, -0.004, 0.008, 0.006, 0.013, rgb('#e2e8f0'));

@@ -659,12 +659,7 @@ function isNavigableWaterFast(t: Tile | undefined): boolean {
   if (t.elevation !== 0) return false;
   if (t.terrain !== 'water' && t.terrain !== 'deep_water') return false;
   if (t.structure === 'bridge') {
-    return (
-      t.bridgeKind === 'steel_truss' ||
-      t.bridgeKind === 'suspension' ||
-      t.bridgeKind === 'drawbridge' ||
-      t.bridgeKind === 'stone_arch'
-    );
+    return Boolean(t.bridgeKind && BRIDGE_KIND_DEFS[t.bridgeKind]?.shipClearance !== 'none');
   }
   if (t.structure === 'rail_bridge') {
     return !t.bridgeKind || BRIDGE_KIND_DEFS[t.bridgeKind]?.shipClearance !== 'none';
@@ -1737,6 +1732,9 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'library',
   'campus_dorm',
   'science_hall',
+  'lecture_hall',
+  'student_union',
+  'campus_chapel',
   'forge',
   'amphitheater',
   'mage_tower',
@@ -2030,7 +2028,10 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'hospital':
     case 'academy':
     case 'library':
+    case 'lecture_hall':
     case 'science_hall':
+    case 'student_union':
+    case 'campus_chapel':
     case 'amphitheater':
     case 'forge':
     case 'mage_tower':
@@ -2153,7 +2154,10 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'hospital':
     case 'academy':
     case 'library':
+    case 'lecture_hall':
     case 'science_hall':
+    case 'student_union':
+    case 'campus_chapel':
     case 'amphitheater':
     case 'plasma_gasifier':
       return 9 + level;
@@ -2820,6 +2824,25 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 24 * svcPeakMult);
       break;
     }
+    case 'lecture_hall': {
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      eduStations.push({
+        t,
+        cx,
+        cy,
+        civId: oid,
+        radius: getStructureServiceRadius('lecture_hall', owner, lv, sz.w, sz.h) ?? 14,
+        peak: 64 * eduMult * svcPeakMult,
+      });
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 22 * svcPeakMult);
+      break;
+    }
+    case 'student_union':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 28 * pMult * campusLevelScale(lv));
+      break;
+    case 'campus_chapel':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 32 * pMult * campusLevelScale(lv));
+      break;
     case 'campus_dorm':
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 14 * pMult * campusLevelScale(lv));
       break;

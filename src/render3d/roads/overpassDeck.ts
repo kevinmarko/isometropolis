@@ -250,7 +250,7 @@ export function emitRailOverpassSpan(ctx: ChunkBuildContext, tx: number, ty: num
 
   const [f0, f1] = rcg ? railCurveEdgeFactors(tiles, tx, ty, rcg) : [railArmFactor(tiles, tx, ty, span.armA), railArmFactor(tiles, tx, ty, span.armB)];
   const hasOverheadElRail = Boolean(t.elevatedDeck);
-  const kind: BridgeKind = t.bridgeKind === 'drawbridge' ? 'steel_truss' : (t.bridgeKind ?? 'steel_truss');
+  const kind: BridgeKind = t.bridgeKind === 'drawbridge' || t.bridgeKind === 'covered_bridge' ? 'steel_truss' : (t.bridgeKind ?? 'steel_truss');
 
   emitDoubleTrackAlong(
     ctx,

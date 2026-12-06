@@ -9,7 +9,22 @@ import { STRUCTURE_DEFS } from './constants.ts';
 import type { CasinoTheme, StructureType, ToolId } from '../types.ts';
 
 /** Casino resort designs the player can pick (the casino tool's theme row), in toolbar order. */
-export const CASINO_THEMES: readonly CasinoTheme[] = ['pyramid', 'fountain_tower', 'paris', 'caesars', 'resorts_world', 'sphere', 'guitar'];
+export const CASINO_THEMES: readonly CasinoTheme[] = [
+  'pyramid',
+  'fountain_tower',
+  'paris',
+  'caesars',
+  'resorts_world',
+  'sphere',
+  'guitar',
+  'venetian',
+  'mgm_grand',
+  'wynn',
+  'excalibur',
+  'strat',
+  'nyny',
+  'flamingo',
+];
 export const CASINO_THEME_DEFS: Record<CasinoTheme, { icon: string; label: string; summary: string }> = {
   pyramid: { icon: '🔺', label: 'Pyramid', summary: 'Luxor-style black glass pyramid with a sky beam and sphinx' },
   fountain_tower: { icon: '⛲', label: 'Fountains', summary: 'Bellagio-style tower over a dancing fountain lake' },
@@ -18,6 +33,13 @@ export const CASINO_THEME_DEFS: Record<CasinoTheme, { icon: string; label: strin
   resorts_world: { icon: '📺', label: 'Resorts World', summary: 'Twin bronze-glass towers wrapped in giant LED screens over a gold-pavilion gaming podium' },
   sphere: { icon: '🔮', label: 'Sphere', summary: 'A giant LCD orb scrolling emoji over a dark resort' },
   guitar: { icon: '🎸', label: 'Hard Rock', summary: 'Hard Rock-style guitar tower: a glowing Les Paul body, fretted neck and headstock over a rock casino' },
+  venetian: { icon: '🛶', label: 'Venetian', summary: 'Venetian Renaissance palace with St. Mark’s Campanile, Rialto Bridge and gondolas on a Grand Canal' },
+  mgm_grand: { icon: '🦁', label: 'MGM Grand', summary: 'Emerald-green cruciform glass tower outlined in glowing green neon with a colossal bronze lion' },
+  wynn: { icon: '🌊', label: 'Wynn', summary: 'Sweeping curved bronze-gold crescent tower behind a pine-covered mountain waterfall and Lake of Dreams' },
+  excalibur: { icon: '🏰', label: 'Excalibur', summary: 'Fairytale white castle with royal-blue, crimson and gold turrets over a moat and drawbridge' },
+  strat: { icon: '📡', label: 'The STRAT', summary: 'Three-legged observation tower soaring to a glowing circular SkyPod, thrill arm and tall red-white spire' },
+  nyny: { icon: '🗽', label: 'NY-NY', summary: 'Miniature Manhattan skyline with Empire State, Chrysler crown, Statue of Liberty, Brooklyn Bridge and a red coaster' },
+  flamingo: { icon: '🦩', label: 'Flamingo', summary: 'Vintage Strip glamour with hot-pink neon feather plumes and a tropical flamingo lagoon habitat' },
 };
 
 export const NIGHTLIFE_VENUES = [
@@ -114,7 +136,7 @@ export const NIGHTLIFE_VENUE_DEFS: Record<NightlifeVenue, NightlifeVenueDef> = {
   },
   neon_casino: {
     tool: 'civ_neon_casino',
-    inspiredBy: 'Las Vegas Strip mega-resorts (Luxor, Bellagio, Paris, Caesars, Mirage, the Sphere) and Macau',
+    inspiredBy: 'Las Vegas Strip mega-resorts (Luxor, Bellagio, Paris, Caesars, Resorts World, the Sphere, Hard Rock, Venetian, MGM Grand, Wynn, Excalibur, The STRAT, New York-New York, Flamingo) and Macau',
     nightlifeGold: 9.5,
     appeal: 26,
     jobs: 32,

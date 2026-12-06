@@ -34,6 +34,7 @@ export const CAMPUS_EDU_STATIONS: ReadonlySet<StructureType> = new Set<Structure
   'university',
   'library',
   'science_hall',
+  'lecture_hall',
   'academy',
 ]);
 

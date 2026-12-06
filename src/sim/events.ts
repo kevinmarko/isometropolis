@@ -505,6 +505,11 @@ interface EventsRuntime {
 
 const RUNTIME = new WeakMap<object, EventsRuntime>();
 
+/** Forget the parade/exhibition schedule and crime cooldowns of a world (a new map, a scenario, an undo). */
+export function resetEventsRuntime(ctx: object): void {
+  RUNTIME.delete(ctx);
+}
+
 function runtimeOf(ctx: WorldContext): EventsRuntime {
   let rt = RUNTIME.get(ctx);
   if (!rt) {
@@ -667,19 +672,22 @@ export function paradeRoadLoads(ctx: Pick<WorldContext, 'events' | 'tiles' | 'cr
     const crowd = clamp(ev.attendance / 8000, 0.1, 1.2);
     const onRoute = ev.phase === 'live' ? 36 : ev.phase === 'arriving' ? 14 : 22;
     const side = ev.phase === 'live' ? 14 : 6;
-    const keys = new Set<number>();
-    for (const c of ev.route) keys.add(c.y * MAP_SIZE + c.x);
+    const routeLoad = Math.min(cap, Math.round(onRoute * (0.6 + 0.5 * crowd)));
+    const sideLoad = Math.min(cap, Math.round(side * (0.6 + 0.5 * crowd)));
+    // One entry per tile: a side street beside several route tiles is not loaded several times.
+    const loads = new Map<number, number>();
+    for (const c of ev.route) loads.set(c.y * MAP_SIZE + c.x, routeLoad);
     for (const c of ev.route) {
-      out.push({ x: c.x, y: c.y, load: Math.min(cap, Math.round(onRoute * (0.6 + 0.5 * crowd))) });
       for (const d of DIRS) {
         const nx = c.x + d.x;
         const ny = c.y + d.y;
         const key = ny * MAP_SIZE + nx;
         const nt = ctx.tiles[ny]?.[nx];
-        if (keys.has(key) || !nt || !isRoadPassable(nt.structure)) continue;
-        out.push({ x: nx, y: ny, load: Math.min(cap, Math.round(side * (0.6 + 0.5 * crowd))) });
+        if (loads.has(key) || !nt || !isRoadPassable(nt.structure)) continue;
+        loads.set(key, sideLoad);
       }
     }
+    for (const [key, load] of loads) out.push({ x: key % MAP_SIZE, y: Math.floor(key / MAP_SIZE), load });
   }
   return out;
 }
@@ -900,6 +908,7 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
   ev.doneSec = 0;
   const worst = ev.issues[0];
   ev.issues = [];
+  runtimeOf(ctx).lastCrime.delete(ev.id);
   if (cancelled || !civ) {
     ctx.addChronicle(`${EVENT_KIND_INFO[ev.kind].icon} ${ev.title} was called off.`, 'info', { x: ev.x, y: ev.y });
     return;
@@ -1123,15 +1132,18 @@ export function stepEventsTick(ctx: WorldContext): void {
   const wantParade = ctx.totalTicks >= rt.nextParadeTick;
   const wantExhibit = ctx.totalTicks >= rt.nextExhibitionTick;
   if ((wantParade || wantExhibit) && ctx.totalTicks > 1) {
-    const scan = scanCivic(ctx);
+    // Check the cheap gates first; the full-map civic scan only runs when something can actually start.
+    const paradeOk = wantParade && civ.population >= MIN_POP_FOR_PARADE && activeBigCount(ctx) < MAX_BIG_EVENTS;
+    const exhibitOk = wantExhibit && civ.population >= MIN_POP_FOR_EXHIBITION;
+    const scan = paradeOk || exhibitOk ? scanCivic(ctx) : { anchors: [], museums: [] };
     if (wantParade) {
-      if (civ.population >= MIN_POP_FOR_PARADE && activeBigCount(ctx) < MAX_BIG_EVENTS) {
+      if (paradeOk) {
         const made = startParade(ctx, civ, scan.anchors);
         rt.nextParadeTick = ctx.totalTicks + (made ? PARADE_GAP_TICKS + (eventHash(ctx.totalTicks, 1, 2, 3) % 30) : 25);
       } else rt.nextParadeTick = ctx.totalTicks + 8;
     }
     if (wantExhibit) {
-      if (civ.population >= MIN_POP_FOR_EXHIBITION) {
+      if (exhibitOk) {
         const made = startExhibition(ctx, civ, scan.museums);
         rt.nextExhibitionTick = ctx.totalTicks + (made ? EXHIBITION_GAP_TICKS + (eventHash(ctx.totalTicks, 4, 5, 6) % 30) : 25);
       } else rt.nextExhibitionTick = ctx.totalTicks + 8;

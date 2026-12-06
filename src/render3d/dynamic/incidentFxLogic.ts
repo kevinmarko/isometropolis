@@ -17,7 +17,8 @@ export const RESOLVED_FADE_SEC = 3.2;
 export const SPRAY_DROPS = 44;
 export const MIST_PUFFS = 7;
 
-export type FxIncident = Pick<CityIncident, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' | 'severity' | 'phase' | 'progress' | 'resolvedSec'>;
+export type FxIncident = Pick<CityIncident, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' | 'severity' | 'phase' | 'progress' | 'resolvedSec'> &
+  Partial<Pick<CityIncident, 'escaped' | 'holdingResponderId' | 'responderId'>>;
 
 const SEV_FIRE = [0, 0.4, 0.72, 1] as const;
 const SEV_SMOKE = [0, 0.5, 0.8, 1] as const;
@@ -95,6 +96,50 @@ export function steamCount(inc: FxIncident): number {
 export function emberCount(inc: FxIncident): number {
   const i = fireIntensity(inc);
   return i < 0.03 ? 0 : Math.min(10, Math.ceil(10 * i));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Smoothed intensity: severity steps, a lost responder and the burn-down all change the *target* instantly, the
+// drawn strength eases toward it so flames grow and die back instead of popping.
+
+/** Per-second approach rate of the drawn intensity toward its target (about 1 / rate seconds to settle). */
+export const INTENSITY_RATE = 1.3;
+/** Longest frame step the smoother accepts (a stalled tab must not snap everything). */
+export const INTENSITY_MAX_DT = 0.1;
+
+/** Real dt (seconds) between two `timeSec` readings, clamped to [0, INTENSITY_MAX_DT]. */
+export function clampDt(prevSec: number, nowSec: number): number {
+  const d = nowSec - prevSec;
+  return d > 0 ? (d < INTENSITY_MAX_DT ? d : INTENSITY_MAX_DT) : 0;
+}
+
+/** Exponential approach of `prev` toward `target` over `dt` seconds (frame-rate independent). */
+export function easeIntensity(prev: number, target: number, dt: number, rate = INTENSITY_RATE): number {
+  if (dt <= 0) return prev;
+  const v = prev + (target - prev) * (1 - Math.exp(-rate * dt));
+  return Math.abs(target - v) < 0.002 ? target : v;
+}
+
+/** Fractional flame count for a smoothed intensity (the last flame is drawn at weight = the fraction). */
+export function flameCountAt(w: number, h: number, intensity: number): number {
+  if (intensity < 0.015) return 0;
+  return Math.min(MAX_FLAMES, Math.max(0.2, maxFlamesFor(w, h) * intensity));
+}
+
+/** Fractional ember count for a smoothed intensity. */
+export function emberCountAt(intensity: number): number {
+  return intensity < 0.03 ? 0 : Math.min(10, 10 * intensity);
+}
+
+/** Fractional smoke puff count for a smoothed smoke intensity. */
+export function smokeCountAt(intensity: number): number {
+  return intensity < 0.015 ? 0 : Math.min(8, Math.max(0.2, 7 * intensity));
+}
+
+/** Weight (0..1) of flame number `i` out of a fractional `count`: whole flames are 1, the last one fades in. */
+export function slotWeight(i: number, count: number): number {
+  const w = count - i;
+  return w >= 1 ? 1 : w <= 0 ? 0 : w;
 }
 
 /** True while the fire engine should be spraying: it is on scene and there is still something to put out. */
@@ -260,17 +305,32 @@ export interface SuspectPose {
 
 export const SUSPECT_RUN_SPEED = 1.7; // tiles / s
 export const SUSPECT_WALK_SPEED = 1.1;
+/** The walk to the police car never takes longer than this (the walker speeds up when the car is far). */
+export const SUSPECT_WALK_MAX_SEC = 1.2;
+/** Time to duck into the car, once there. Walk + duck stays inside the car's ~1.6 s hold and the 3 s linger. */
+export const SUSPECT_DUCK_SEC = 0.3;
+/** A suspect who got away sprints off and is out of sight (faded) by this time after the crime resolves. */
+export const SUSPECT_ESCAPE_FADE_SEC = 2.4;
+export const SUSPECT_ESCAPE_SPEED = 2.4;
+
+/** Seconds the arrest walk takes for a car `dist` tiles away (capped), and whether the walker had to speed up. */
+export function arrestWalkSec(dist: number): number {
+  return Math.min(SUSPECT_WALK_MAX_SEC, dist / SUSPECT_WALK_SPEED);
+}
 
 /**
  * The suspect's pose. Active: sprints back and forth along the frontage. On scene: stands still, facing the police car.
- * Resolved: is walked to the police car (or just fades out when it is gone) and vanishes into it.
+ * Resolved and arrested: is walked to the (live) police car and vanishes into it. Resolved and `escaped`: runs off
+ * down the street away from the building and fades out. `responder` is the live car position, or null when unknown.
  */
 export function suspectPose(
   inc: FxIncident,
   fr: Frontage,
   timeSec: number,
   responder: { x: number; z: number } | null,
-  out: SuspectPose
+  out: SuspectPose,
+  /** Render-clock time (`timeSec`) at which the incident resolved; anchors the escape start point (resolvedSec runs on the sim clock). */
+  escapeFromSec?: number
 ): SuspectPose {
   const dx = fr.x1 - fr.x0;
   const dz = fr.z1 - fr.z0;
@@ -279,17 +339,40 @@ export function suspectPose(
   const az = dz / len;
   const phase = fxHash(inc.id, 0, 7);
   const lane = (u: number): { x: number; z: number } => ({ x: fr.x0 + dx * u, z: fr.z0 + dz * u });
+  const pace = (ts: number): { u: number; forward: number } => {
+    const q = phase + (ts * SUSPECT_RUN_SPEED) / (2 * len);
+    return { u: pingPong(q), forward: ((q % 1) + 1) % 1 < 0.5 ? 1 : -1 };
+  };
 
   if (inc.phase === 'active') {
-    const u = pingPong(phase + (timeSec * SUSPECT_RUN_SPEED) / (2 * len));
+    const { u, forward } = pace(timeSec);
     const p = lane(u);
-    const forward = (((phase + (timeSec * SUSPECT_RUN_SPEED) / (2 * len)) % 1) + 1) % 1 < 0.5 ? 1 : -1;
     out.x = p.x;
     out.z = p.z;
     out.hx = ax * forward;
     out.hz = az * forward;
     out.swing = Math.sin(timeSec * 15 + inc.id);
     out.scale = 1;
+    return out;
+  }
+
+  const t = inc.resolvedSec ?? 0;
+
+  if (inc.phase === 'resolved' && inc.escaped) {
+    // bolt from wherever the pacing left them, away from the building and down the street
+    const { u, forward } = pace(escapeFromSec ?? timeSec - t);
+    const p0 = lane(u);
+    let hx = ax * forward * 0.75 + fr.nx * 0.55;
+    let hz = az * forward * 0.75 + fr.nz * 0.55;
+    const hl = Math.hypot(hx, hz) || 1;
+    hx /= hl;
+    hz /= hl;
+    out.x = p0.x + hx * SUSPECT_ESCAPE_SPEED * t;
+    out.z = p0.z + hz * SUSPECT_ESCAPE_SPEED * t;
+    out.hx = hx;
+    out.hz = hz;
+    out.swing = Math.sin(timeSec * 15 + inc.id);
+    out.scale = clamp01(1 - t / SUSPECT_ESCAPE_FADE_SEC);
     return out;
   }
 
@@ -316,20 +399,19 @@ export function suspectPose(
     return out;
   }
 
-  // resolved: walk to the car, then duck into it
-  const t = inc.resolvedSec ?? 0;
+  // resolved, arrested: walk to the car, then duck into it
   if (responder) {
     const rx = responder.x - stand.x;
     const rz = responder.z - stand.z;
     const dist = Math.hypot(rx, rz);
-    const walkT = dist / SUSPECT_WALK_SPEED;
+    const walkT = arrestWalkSec(dist);
     const k = walkT < 1e-3 ? 1 : clamp01(t / walkT);
     out.x = stand.x + rx * k;
     out.z = stand.z + rz * k;
     out.hx = fx;
     out.hz = fz;
     out.swing = k < 1 ? Math.sin(timeSec * 10 + inc.id) * 0.8 : 0;
-    out.scale = k < 1 ? 1 : clamp01(1 - (t - walkT) / 0.35);
+    out.scale = k < 1 ? 1 : clamp01(1 - (t - walkT) / SUSPECT_DUCK_SEC);
   } else {
     out.x = stand.x;
     out.z = stand.z;

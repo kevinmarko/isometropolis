@@ -598,7 +598,7 @@ export function evaluateCivWorkforceAndDemographics(
   let campusScienceHalls = 0;
   for (let i = 0; i < ownedTiles.length; i++) {
     const ot = ownedTiles[i];
-    if (ot.buildProgress < 80 || (ot.structure !== 'library' && ot.structure !== 'science_hall')) continue;
+    if (ot.buildProgress < 80 || (ot.structure !== 'library' && ot.structure !== 'science_hall' && ot.structure !== 'lecture_hall')) continue;
     if (isMultiTile(ot) && !isMultiTilePrimary(ot)) continue;
     if (ot.structure === 'library') campusLibraries++;
     else campusScienceHalls++;

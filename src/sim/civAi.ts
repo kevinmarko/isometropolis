@@ -2584,6 +2584,16 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   } else if (t.structure === 'campus_field') {
     c.campusFields++;
     if (spec === 'university_campus') c.campusDistrictLoreBonus += 0.6;
+  } else if (t.structure === 'lecture_hall') {
+    c.scienceHalls++;
+    c.scienceHallYieldDelta += (lotAreaRatio('lecture_hall', mw, mh) - 1) * 0.55;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 1.8;
+  } else if (t.structure === 'student_union') {
+    c.campusQuads++;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 1.1;
+  } else if (t.structure === 'campus_chapel') {
+    c.campusQuads++;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 1.3;
   }
   else if (t.structure === 'school') c.schools++;
   else if (t.structure === 'university') c.universities++;
@@ -5665,7 +5675,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       Math.min(4, stat.trainStations + stat.grandCentrals)
     );
     spawnFleetVehicle('fire_engine', (t) => t.structure === 'fire_station', Math.min(2, stat.fireStations));
-    spawnFleetVehicle('police_car', (t) => t.structure === 'police_station', Math.min(2, stat.policeStations));
+    // Incidents only exist for the player's civ, so AI police cars would patrol forever and eat the unit cap.
+    if (civ.id === ctx.chosenCivId) {
+      spawnFleetVehicle('police_car', (t) => t.structure === 'police_station', Math.min(2, stat.policeStations));
+    }
     spawnFleetVehicle(
       'medic_cart',
       (t) => t.structure === 'hospital',

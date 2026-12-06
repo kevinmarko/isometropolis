@@ -481,3 +481,72 @@ describe('news and views', () => {
     expect(renderEvents([], [], civId)).toContain('No events on right now');
   });
 });
+
+describe('review fixes', () => {
+  it('restoreFromSnapshot clears events and incidents and their schedules', () => {
+    const { world } = makeTown();
+    startCityEvent(world, 'parade', world.tiles[58][50]);
+    expect(world.events!.length).toBeGreaterThan(0);
+    world.incidents = [{ id: 1 } as never];
+    const snap = world.toSnapshot();
+    world.restoreFromSnapshot(snap, true);
+    expect(world.events).toEqual([]);
+    expect(world.incidents).toEqual([]);
+    tick(world, 5);
+    expect((world.events ?? []).filter((e) => e.kind === 'parade' || e.kind === 'exhibition')).toEqual([]);
+  });
+
+  it('drops AI police cars from an old save on restore', () => {
+    const { world, civId } = makeTown();
+    const mk = (id: number, civ: number) => ({ ...(world.units[0] ?? {}), id, civId: civ, role: 'police_car' }) as never;
+    const snap = world.toSnapshot();
+    snap.units = [mk(9001, civId), mk(9002, civId + 7)];
+    world.restoreFromSnapshot(snap, true);
+    const cars = world.units.filter((u) => u.role === 'police_car');
+    expect(cars.map((u) => u.civId)).toEqual([civId]);
+  });
+
+  it('with the crisis switch off, stacked parade and venue surges never pass the relaxed cap', () => {
+    const { world } = makeTown();
+    startCityEvent(world, 'football_game', world.tiles[56][60]);
+    runUntil(world, 'egress');
+    const parade = startCityEvent(world, 'parade', world.tiles[58][50])!;
+    parade.phase = 'live';
+    parade.attendance = 20000;
+    world.setCrisisSettings({ enabled: false });
+    tick(world);
+    let max = 0;
+    let surged = 0;
+    for (const row of world.tiles) for (const t of row) {
+      const v = t.eventSurgeLoad ?? 0;
+      if (v > 0) surged++;
+      max = Math.max(max, v);
+    }
+    expect(surged).toBeGreaterThan(0);
+    expect(max).toBeLessThanOrEqual(12);
+  });
+
+  it('paradeRoadLoads lists each tile once and never exceeds the relaxed cap', () => {
+    const { world } = makeTown();
+    const ev = startCityEvent(world, 'parade', world.tiles[58][50])!;
+    expect(ev).not.toBeNull();
+    ev.phase = 'live';
+    ev.attendance = 20000;
+    const keyOf = (p: { x: number; y: number }) => p.y * MAP_SIZE + p.x;
+    const full = paradeRoadLoads(world);
+    expect(new Set(full.map(keyOf)).size).toBe(full.length);
+    world.setCrisisSettings({ enabled: false });
+    const relaxed = paradeRoadLoads(world);
+    expect(new Set(relaxed.map(keyOf)).size).toBe(relaxed.length);
+    expect(relaxed.length).toBeGreaterThan(0);
+    for (const p of relaxed) expect(p.load).toBeLessThanOrEqual(12);
+  });
+
+  it('a city below the population gates starts no parade or exhibition', () => {
+    const { world } = makeTown({ population: 5 });
+    const civ = world.getChosenCiv();
+    Object.defineProperty(civ, 'population', { get: () => 5, set: () => {}, configurable: true });
+    tick(world, 40);
+    expect((world.events ?? []).some((e) => e.kind === 'parade' || e.kind === 'exhibition')).toBe(false);
+  });
+});

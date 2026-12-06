@@ -1,5 +1,5 @@
 /**
- * Idle polls: soldiers, fire engines and medic carts used to scan every unit or a few thousand tiles on EVERY frame to
+ * Idle polls: soldiers and medic carts used to scan every unit or a few thousand tiles on EVERY frame to
  * look for something to act on, and almost always found nothing (profile: ~55% of stepRealtime). After an empty scan a
  * unit now holds off repeating it for SCAN_HOLD_BASE_S..+0.09 s of sim time (units.ts, "Idle-poll throttle").
  *
@@ -143,27 +143,8 @@ describe('idle-poll throttle: soldiers looking for a foe', () => {
   });
 });
 
-describe('idle-poll throttle: fire engines and medic carts', () => {
+describe('idle-poll throttle: medic carts', () => {
   beforeEach(resetArena);
-
-  it('a fire engine notices a new fire within the hold, and at once on a 0.25 s step', () => {
-    const [civ1] = world.civs;
-    const engine = spawn('fire_engine', civ1.id, CX + 0.5, CY + 0.5);
-    stepUnitsRealtime(world, DT); // no fire: miss
-    world.tiles[CY][CX + 5].onFire = 6;
-    for (let i = 0; i < 4; i++) stepUnitsRealtime(world, DT);
-    expect(engine.state).not.toBe('work'); // still inside the hold
-    for (let i = 0; i < 14; i++) stepUnitsRealtime(world, DT);
-    expect(engine.state === 'work' || world.tiles[CY][CX + 5].onFire === 0).toBe(true);
-
-    // Same again at the engine's largest step: no delay at all.
-    resetArena();
-    const engine2 = spawn('fire_engine', civ1.id, CX + 0.5, CY + 0.5);
-    stepUnitsRealtime(world, 0.25);
-    world.tiles[CY][CX + 5].onFire = 6;
-    stepUnitsRealtime(world, 0.25);
-    expect(engine2.state === 'work' || world.tiles[CY][CX + 5].onFire === 0).toBe(true);
-  });
 
   it('a medic cart notices plague within the hold, and at once on a 0.25 s step', () => {
     const [civ1] = world.civs;

@@ -795,7 +795,7 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
         nt.elevatedDeck?.kind === 'highway' ||
         nt.structure === 'highway_ramp' ||
         nt.structure === 'highway_interchange' ||
-        (nt.structure === 'bridge' && (nt.bridgeKind === 'suspension' || nt.roadStyle === 'highway' || nt.roadStyle === 'highway_elevated')) ||
+        (nt.structure === 'bridge' && (nt.bridgeKind === 'suspension' || nt.bridgeKind === 'cable_stayed' || nt.roadStyle === 'highway' || nt.roadStyle === 'highway_elevated')) ||
         Boolean(nt.tunnelTube?.isPortal && nt.tunnelTube.kind === 'road');
       if (nDeck) deckMask |= bit;
     } else if (selfDeckKind === 'el_rail') {

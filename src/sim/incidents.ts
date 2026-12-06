@@ -33,6 +33,8 @@ import { getServiceStrength } from './serviceCapacity.ts';
 
 /** Real seconds a resolved incident stays in `ctx.incidents` so the renderer can fade smoke and play the arrest. */
 export const INCIDENT_RESOLVED_LINGER_SEC = 3;
+/** After an arrest the police car stays parked this long (real seconds) so the suspect animation has someone to walk to. */
+export const ARREST_HOLD_SEC = 1.6;
 /** Ticks of grace at the start of a game before anything catches fire or gets robbed. */
 export const INCIDENT_WARMUP_TICKS = 90;
 /** Chance per scan visit that an unprotected building (factory-grade risk 2) catches fire, before the multipliers. */
@@ -69,7 +71,7 @@ interface IncidentRuntime {
   nextFireTick: number;
   nextCrimeTick: number;
   dispatchClock: number;
-  stations: { tick: number; fire: Tile[]; police: Tile[] } | null;
+  stations: { tick: number; tiles: Tile[][]; fire: Tile[]; police: Tile[] } | null;
 }
 
 const RUNTIME = new WeakMap<object, IncidentRuntime>();
@@ -81,6 +83,11 @@ function runtimeOf(ctx: WorldContext): IncidentRuntime {
     RUNTIME.set(ctx, rt);
   }
   return rt;
+}
+
+/** Drops the cached incident runtime (station cache, spawn cooldowns). Call when the world is replaced or restored. */
+export function resetIncidentRuntime(ctx: object): void {
+  RUNTIME.delete(ctx);
 }
 
 export function responderRoleFor(kind: IncidentKind): EmergencyRole {
@@ -184,7 +191,8 @@ export function startIncident(
   ctx: WorldContext,
   kind: IncidentKind,
   t: Tile,
-  severity: 1 | 2 | 3 = 1
+  severity: 1 | 2 | 3 = 1,
+  opts?: { quiet?: boolean }
 ): CityIncident | null {
   const incs = (ctx.incidents ??= []);
   if (incs.some((i) => i.phase !== 'resolved' && i.kind === kind && i.x === t.x && i.y === t.y)) return null;
@@ -193,7 +201,7 @@ export function startIncident(
   incs.push(inc);
   const civ = ctx.getCiv(inc.civId);
   const where = `${labelOf(inc.structure)} at (${inc.x}, ${inc.y})`;
-  if (civ && civ.id === ctx.chosenCivId) {
+  if (civ && civ.id === ctx.chosenCivId && !opts?.quiet) {
     if (kind === 'fire') {
       ctx.addChronicle(
         covered
@@ -250,7 +258,16 @@ export function resolveIncident(ctx: WorldContext, inc: CityIncident): void {
     if (civ) civ.gold += 2 * inc.severity;
     if (mine) ctx.addChronicle(`🚓 Police arrested the culprits at ${where}.`, 'good', { x: inc.x, y: inc.y });
   }
+  const responderId = inc.responderId;
   finishIncident(ctx, inc);
+  if (inc.kind === 'crime' && responderId !== undefined) {
+    const u = ctx.units.find((o) => o.id === responderId);
+    if (u && u.hp > 0) {
+      // Keep the car parked while the arrest plays out; stepIncidentsRealtime releases it after ARREST_HOLD_SEC.
+      u.state = 'work';
+      inc.holdingResponderId = u.id;
+    }
+  }
 }
 
 /**
@@ -302,7 +319,14 @@ export function distanceToFootprint(inc: Pick<CityIncident, 'x' | 'y' | 'w' | 'h
 
 function stationsOf(ctx: WorldContext): { fire: Tile[]; police: Tile[] } {
   const rt = runtimeOf(ctx);
-  if (rt.stations && ctx.totalTicks - rt.stations.tick < 6) return rt.stations;
+  if (
+    rt.stations &&
+    rt.stations.tiles === ctx.tiles &&
+    ctx.totalTicks >= rt.stations.tick &&
+    ctx.totalTicks - rt.stations.tick < 6
+  ) {
+    return rt.stations;
+  }
   const fire: Tile[] = [];
   const police: Tile[] = [];
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -314,7 +338,7 @@ function stationsOf(ctx: WorldContext): { fire: Tile[]; police: Tile[] } {
       else if (t.structure === 'police_station') police.push(t);
     }
   }
-  rt.stations = { tick: ctx.totalTicks, fire, police };
+  rt.stations = { tick: ctx.totalTicks, tiles: ctx.tiles, fire, police };
   return rt.stations;
 }
 
@@ -334,6 +358,14 @@ function assignResponder(ctx: WorldContext, inc: CityIncident, u: UnitAgent): vo
   u.stateTimer = 70;
 }
 
+/** True while a resolved incident keeps this responder parked (arrest hold). */
+export function isHeld(ctx: WorldContext, unitId: number): boolean {
+  const incs = ctx.incidents;
+  if (!incs) return false;
+  for (const i of incs) if (i.holdingResponderId === unitId) return true;
+  return false;
+}
+
 function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
   const role = responderRoleFor(inc.kind);
   const cx = inc.x + inc.w / 2;
@@ -345,6 +377,7 @@ function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
     if (u.role !== role || u.civId !== inc.civId || u.hp <= 0) continue;
     fleet++;
     if (u.orderTargetId !== undefined) continue;
+    if (isHeld(ctx, u.id)) continue;
     const d = Math.hypot(u.x - cx, u.y - cy);
     if (d < bestD) {
       bestD = d;
@@ -403,6 +436,11 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
     const inc = incs[i];
     if (inc.phase === 'resolved') {
       inc.resolvedSec = (inc.resolvedSec ?? 0) + dt;
+      if (inc.holdingResponderId !== undefined && inc.resolvedSec >= ARREST_HOLD_SEC) {
+        const held = ctx.units.find((o) => o.id === inc.holdingResponderId);
+        if (held && held.hp > 0 && held.orderTargetId === undefined) held.state = 'return';
+        inc.holdingResponderId = undefined;
+      }
       if (inc.resolvedSec >= INCIDENT_RESOLVED_LINGER_SEC) incs.splice(i, 1);
       continue;
     }
@@ -450,9 +488,10 @@ function igniteNeighbour(ctx: WorldContext, inc: CityIncident, active: ReadonlyS
   }
   if (candidates.length === 0) return;
   const victim = candidates[Math.floor(ctx.rng() * candidates.length)];
-  const started = startIncident(ctx, 'fire', victim, 1);
+  const started = startIncident(ctx, 'fire', victim, 1, { quiet: true });
   if (started) {
-    ctx.addChronicle(`🔥 The blaze spread to the neighbouring ${labelOf(victim.structure)}!`, 'urgent', {
+    const tail = started.covered ? 'A fire engine is on its way.' : 'No Fire Station covers it - build one within 12 tiles.';
+    ctx.addChronicle(`🔥 The blaze spread to the neighbouring ${labelOf(victim.structure)}! ${tail}`, 'urgent', {
       x: victim.x,
       y: victim.y,
     });
@@ -506,6 +545,7 @@ function advanceIncident(ctx: WorldContext, inc: CityIncident, active: ReadonlyS
           { x: inc.x, y: inc.y }
         );
       }
+      inc.escaped = true;
       finishIncident(ctx, inc);
     }
   }

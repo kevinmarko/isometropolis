@@ -295,8 +295,8 @@ interface HistoryEntry {
   snapshot?: WorldSnapshot;
 }
 import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
-import { stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
-import { stepEventsRealtime, stepEventsTick } from './events.ts';
+import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
+import { resetEventsRuntime, stepEventsRealtime, stepEventsTick } from './events.ts';
 import { stepHappinessTick } from './happiness.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
@@ -619,6 +619,10 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'arena',
   'art_museum',
   'natural_history_museum',
+  // College campus expansion (appended; never reorder)
+  'student_union',
+  'lecture_hall',
+  'campus_chapel',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -4231,6 +4235,9 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_science_hall') return 'science_hall';
     if (tool === 'civ_campus_quad') return 'campus_quad';
     if (tool === 'civ_campus_field') return 'campus_field';
+    if (tool === 'civ_student_union') return 'student_union';
+    if (tool === 'civ_lecture_hall') return 'lecture_hall';
+    if (tool === 'civ_campus_chapel') return 'campus_chapel';
     if (tool === 'civ_forge') return 'forge';
     if (tool === 'civ_culture') return 'amphitheater';
     if (tool === 'civ_arcane') return 'mage_tower';
@@ -9170,6 +9177,12 @@ export class WorldState implements WorldContext {
     // Edit diffs belong to the world they were recorded in.
     this.undoStack = [];
     this.redoStack = [];
+    // Fires, crimes, parades and the schedules behind them are transient: they never carry onto another map.
+    // (Venue events are rebuilt from the saved tourism schedule on the next tick.)
+    this.incidents = [];
+    this.events = [];
+    resetIncidentRuntime(this);
+    resetEventsRuntime(this);
     this.worldName = snap.worldName ?? 'Restored World';
     this.year = snap.year ?? 1;
     this.month = typeof snap.month === 'number' && Number.isFinite(snap.month) ? snap.month : 1;
@@ -9502,6 +9515,8 @@ export class WorldState implements WorldContext {
         }))
       : [];
     this.units = (snap.units ?? []).map((u) => ({ ...u, era: eraOf(u.era) }));
+    // Older saves carry AI police cars that would patrol forever; only the player's city dispatches them now.
+    this.units = this.units.filter((u) => !(u.role === 'police_car' && u.civId !== this.chosenCivId));
     this.weather = (snap.weather ?? []).map((w) => ({ ...w }));
     const baseRelics = createInitialWarRelics();
     if (Array.isArray(snap.relics)) {

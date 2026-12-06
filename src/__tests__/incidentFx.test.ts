@@ -3,6 +3,15 @@ import { Vector3 } from 'three';
 import {
   MAX_FLAMES,
   RESOLVED_FADE_SEC,
+  SUSPECT_DUCK_SEC,
+  SUSPECT_WALK_MAX_SEC,
+  arrestWalkSec,
+  clampDt,
+  easeIntensity,
+  emberCountAt,
+  flameCountAt,
+  slotWeight,
+  smokeCountAt,
   chooseFrontage,
   crimeFade,
   emberCount,
@@ -276,5 +285,96 @@ describe('minimap marks', () => {
     const big = incidentMinimapMark({ kind: 'fire', phase: 'active', severity: 3 }, 0)!;
     const small = incidentMinimapMark({ kind: 'fire', phase: 'active', severity: 1 }, 0)!;
     expect(big.radius).toBeGreaterThan(small.radius);
+  });
+});
+
+describe('smoothed fire intensity', () => {
+  it('eases toward the target without overshoot and is frame-rate independent', () => {
+    let v = 1;
+    const seen: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      v = easeIntensity(v, 0.05, 1 / 60);
+      seen.push(v);
+    }
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeLessThanOrEqual(seen[i - 1]);
+    expect(seen[0]).toBeGreaterThan(0.9); // no snap on the first frame
+    let w = 1;
+    for (let i = 0; i < 30; i++) w = easeIntensity(w, 0.05, 1 / 30);
+    expect(w).toBeCloseTo(v, 2);
+    expect(easeIntensity(0.3, 0.9, 0)).toBe(0.3);
+    expect(easeIntensity(0, 1, 100)).toBe(1);
+  });
+
+  it('clamps stalled frame times', () => {
+    expect(clampDt(1, 5)).toBeCloseTo(0.1);
+    expect(clampDt(5, 1)).toBe(0);
+    expect(clampDt(1, 1.016)).toBeCloseTo(0.016);
+  });
+
+  it('fractional counts grow smoothly, the last flame fades in', () => {
+    const a = flameCountAt(1, 1, 0.5);
+    const b = flameCountAt(1, 1, 0.55);
+    expect(b).toBeGreaterThan(a);
+    expect(b - a).toBeLessThan(1);
+    expect(flameCountAt(1, 1, 0)).toBe(0);
+    expect(flameCountAt(3, 3, 1)).toBeLessThanOrEqual(MAX_FLAMES);
+    expect(emberCountAt(0.01)).toBe(0);
+    expect(smokeCountAt(1)).toBeLessThanOrEqual(8);
+    expect(slotWeight(0, 2.4)).toBe(1);
+    expect(slotWeight(2, 2.4)).toBeCloseTo(0.4);
+    expect(slotWeight(3, 2.4)).toBe(0);
+  });
+
+  it('a severity step 1->3 changes the drawn count a little per frame, not at once', () => {
+    let v = fireIntensity(inc({ severity: 1 }));
+    const target = fireIntensity(inc({ severity: 3 }));
+    const before = flameCountAt(1, 1, v);
+    v = easeIntensity(v, target, 1 / 60);
+    expect(flameCountAt(1, 1, v) - before).toBeLessThan(0.5);
+  });
+});
+
+describe('suspect arrest and escape', () => {
+  const crime = (over: Partial<FxIncident> = {}) => inc({ kind: 'crime', w: 2, h: 1, ...over });
+  const fr = chooseFrontage(undefined, crime());
+  const pose = (i: FxIncident, t: number, r: { x: number; z: number } | null): SuspectPose =>
+    suspectPose(i, fr, t, r, { x: 0, z: 0, hx: 0, hz: 1, swing: 0, scale: 1 });
+  const stand = { x: (fr.x0 + fr.x1) / 2, z: (fr.z0 + fr.z1) / 2 };
+
+  it('an escaped suspect runs away from the building and is gone within the linger', () => {
+    const car = { x: stand.x, z: stand.z + 1 };
+    const dist = (t: number) => {
+      const p = pose(crime({ phase: 'resolved', resolvedSec: t, escaped: true }), 10 + t, car);
+      return { d: Math.hypot(p.x - stand.x, p.z - stand.z), p };
+    };
+    expect(dist(1.5).d).toBeGreaterThan(dist(0.3).d);
+    // the car position must not attract the suspect
+    const far = pose(crime({ phase: 'resolved', resolvedSec: 1, escaped: true }), 11, { x: stand.x - 30, z: stand.z - 30 });
+    const near = pose(crime({ phase: 'resolved', resolvedSec: 1, escaped: true }), 11, car);
+    expect(far.x).toBeCloseTo(near.x);
+    expect(pose(crime({ phase: 'resolved', resolvedSec: 3, escaped: true }), 13, null).scale).toBe(0);
+    expect(pose(crime({ phase: 'resolved', resolvedSec: 0.2, escaped: true }), 10.2, null).scale).toBeGreaterThan(0.8);
+  });
+
+  it('escape start point depends on escapeFromSec, not the render clock', () => {
+    const i = crime({ phase: 'resolved', resolvedSec: 0, escaped: true });
+    const o = { x: 0, z: 0, hx: 0, hz: 1, swing: 0, scale: 1 };
+    const a = { ...suspectPose(i, fr, 50, null, { ...o }, 40) };
+    const b = { ...suspectPose(i, fr, 77, null, { ...o }, 40) };
+    expect(b.x).toBeCloseTo(a.x);
+    expect(b.z).toBeCloseTo(a.z);
+  });
+
+  it('the arrest walk reaches even a far car and boards it inside the hold', () => {
+    for (const d of [0.5, 2, 6, 15]) {
+      const car = { x: stand.x, z: stand.z + d };
+      const walk = arrestWalkSec(d);
+      expect(walk).toBeLessThanOrEqual(SUSPECT_WALK_MAX_SEC);
+      const arrived = pose(crime({ phase: 'resolved', resolvedSec: walk }), 5, car);
+      expect(Math.hypot(arrived.x - car.x, arrived.z - car.z)).toBeLessThan(1e-6);
+      const done = pose(crime({ phase: 'resolved', resolvedSec: walk + SUSPECT_DUCK_SEC + 0.01 }), 5, car);
+      expect(done.scale).toBe(0);
+      expect(walk + SUSPECT_DUCK_SEC).toBeLessThan(1.6);
+    }
   });
 });

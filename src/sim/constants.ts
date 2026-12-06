@@ -1418,6 +1418,42 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 4,
     summary: 'Collegiate Turf & Bleachers (Age II+, 1x1–4x4): varsity field with floodlights & scoreboard (+26 Land Value, Tourism & Campus Spirit).',
   },
+  student_union: {
+    type: 'student_union',
+    label: 'Student Union & Commons',
+    woodCost: 11,
+    stoneCost: 15,
+    goldCost: 20,
+    maxHp: 230,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Collegiate Social Commons (Age II+, 1x1–4x4, Lv 1–4): sunlit dining atrium, cafe patio & clock cupola (+28 Land Value, Lore & Campus Tourism).',
+  },
+  lecture_hall: {
+    type: 'lecture_hall',
+    label: 'Lecture Hall & Auditorium',
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 22,
+    maxHp: 240,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Academic Rotunda & Lecture Hall (Age II+, 1x1–4x4, Lv 1–4): serves 1,250 base Education (r=14), boosts Lore & Scholar training, and strengthens Campus Synergy.',
+  },
+  campus_chapel: {
+    type: 'campus_chapel',
+    label: 'Collegiate Chapel & Bell Tower',
+    woodCost: 10,
+    stoneCost: 18,
+    goldCost: 22,
+    maxHp: 260,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Gothic Campus Chapel & Carillon (Age I+, 1x1–4x4, Lv 1–4): stained-glass nave and soaring pinnacled bell tower (+32 Land Value, Lore & Campus Appeal).',
+  },
   jazz_club: {
     type: 'jazz_club',
     label: 'Jazz Cellar',
@@ -1536,7 +1572,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 3,
     territoryRadius: 7,
-    summary: '3x3 Las Vegas mega-resort (Age III+): a themed pyramid, fountain tower, Eiffel replica, Roman palace, volcano or giant glowing sphere with searchlights and a blazing marquee. The biggest nightlife income, tourist magnet and job source.',
+    summary: '3x3 Las Vegas mega-resort (Age III+, 14 real-world designs): Luxor, Bellagio, Paris, Caesars, Resorts World, Sphere, Hard Rock, Venetian, MGM Grand, Wynn, Excalibur, The STRAT, New York-New York, or Flamingo. The biggest nightlife income, tourist magnet and job source.',
   },
 
 };
@@ -1549,6 +1585,9 @@ export const CAMPUS_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureTy
   'science_hall',
   'campus_quad',
   'campus_field',
+  'student_union',
+  'lecture_hall',
+  'campus_chapel',
 ]);
 
 export type MegaWonderId =
@@ -1831,6 +1870,9 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_science_hall',
   'civ_campus_quad',
   'civ_campus_field',
+  'civ_student_union',
+  'civ_lecture_hall',
+  'civ_campus_chapel',
 ]);
 
 export function isSizableDecreeTool(tool: ToolId): boolean {
@@ -1902,11 +1944,15 @@ export interface BridgeKindDef {
 
 export const BRIDGE_KIND_ORDER: readonly BridgeKind[] = [
   'wooden_trestle',
+  'covered_bridge',
   'causeway',
   'stone_arch',
   'drawbridge',
   'steel_truss',
+  'steel_arch',
+  'cantilever_truss',
   'suspension',
+  'cable_stayed',
 ];
 
 export const BRIDGE_KIND_DEFS: Record<BridgeKind, BridgeKindDef> = {
@@ -1927,6 +1973,24 @@ export const BRIDGE_KIND_DEFS: Record<BridgeKind, BridgeKindDef> = {
     allowRoad: true,
     allowRail: true,
     summary: 'Economical shallow-water timber trestle (max 6 tiles, blocks ship passage underneath).',
+  },
+  covered_bridge: {
+    id: 'covered_bridge',
+    label: 'Timber Covered Bridge',
+    shortLabel: 'Covered',
+    icon: '🏚️',
+    minEra: 1,
+    allowDeepWater: false,
+    maxSpan: 8,
+    shipClearance: 'none',
+    speedMult: 0.95,
+    capMult: 0.95,
+    woodCost: 5,
+    stoneCost: 3,
+    goldCost: 1,
+    allowRoad: true,
+    allowRail: false,
+    summary: 'Charming barn-red timber covered bridge with pitched cedar roof & warm lantern windows (shallow water, max 8 tiles).',
   },
   causeway: {
     id: 'causeway',
@@ -2000,6 +2064,42 @@ export const BRIDGE_KIND_DEFS: Record<BridgeKind, BridgeKindDef> = {
     allowRail: true,
     summary: 'High-clearance riveted Warren truss spanning deep water for heavy roads & railways.',
   },
+  steel_arch: {
+    id: 'steel_arch',
+    label: 'Harbour Steel Arch',
+    shortLabel: 'Steel Arch',
+    icon: '🌈',
+    minEra: 2,
+    allowDeepWater: true,
+    maxSpan: 24,
+    shipClearance: 'all',
+    speedMult: 1.1,
+    capMult: 1.3,
+    woodCost: 3,
+    stoneCost: 10,
+    goldCost: 8,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'Monumental Sydney/Bayonne-style twin-chord steel through-arch with granite pylons for deep harbors & rail.',
+  },
+  cantilever_truss: {
+    id: 'cantilever_truss',
+    label: 'Forth Cantilever Truss',
+    shortLabel: 'Cantilever',
+    icon: '🏗️',
+    minEra: 2,
+    allowDeepWater: true,
+    maxSpan: 28,
+    shipClearance: 'all',
+    speedMult: 1.08,
+    capMult: 1.35,
+    woodCost: 3,
+    stoneCost: 11,
+    goldCost: 9,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'Iconic oxide-crimson diamond steel cantilever bridge built for heavy rail corridors & deep straits.',
+  },
   suspension: {
     id: 'suspension',
     label: 'Golden-Gate Suspension',
@@ -2017,6 +2117,24 @@ export const BRIDGE_KIND_DEFS: Record<BridgeKind, BridgeKindDef> = {
     allowRoad: true,
     allowRail: true,
     summary: 'Monumental tower-and-cable express span crossing deep straits with top capacity & full shipping clearance.',
+  },
+  cable_stayed: {
+    id: 'cable_stayed',
+    label: 'Cable-Stayed Harp Span',
+    shortLabel: 'Cable-Stayed',
+    icon: '⛵',
+    minEra: 3,
+    allowDeepWater: true,
+    maxSpan: 44,
+    shipClearance: 'all',
+    speedMult: 1.2,
+    capMult: 1.55,
+    woodCost: 2,
+    stoneCost: 12,
+    goldCost: 14,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'Sleek modern white diamond-pylon cable-stayed landmark with fan stay cables & express capacity (Age III).',
   },
 };
 
@@ -4545,6 +4663,51 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'Collegiate Varsity Athletic Field (Age II+, drag 1×1–4×4): turf pitch, bleachers, scoreboard & night floodlights (+26 LV & Campus Appeal).',
   },
+  civ_student_union: {
+    id: 'civ_student_union',
+    label: 'Decree: Student Union & Commons',
+    shortLabel: 'Student Union',
+    icon: '☕',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 11,
+    stoneCost: 15,
+    goldCost: 20,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Collegiate Student Union (Age II+, drag 1×1–4×4, Lv 1–4): glazed dining commons, cafe patio & cupola (+28 LV, Lore & Campus Life).',
+  },
+  civ_lecture_hall: {
+    id: 'civ_lecture_hall',
+    label: 'Decree: Lecture Hall & Auditorium',
+    shortLabel: 'Lecture Hall',
+    icon: '🎙️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 22,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Academic Rotunda & Lecture Hall (Age II+, drag 1×1–4×4, Lv 1–4): serves 1,250 Education (r=14), boosts Lore & Scholar training.',
+  },
+  civ_campus_chapel: {
+    id: 'civ_campus_chapel',
+    label: 'Decree: Collegiate Chapel',
+    shortLabel: 'Campus Chapel',
+    icon: '🔔',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 18,
+    goldCost: 22,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Gothic Campus Chapel & Carillon Bell Tower (Age I+, drag 1×1–4×4, Lv 1–4): stained glass, buttresses & spire (+32 LV, Lore & Appeal).',
+  },
   civ_jazz_club: {
     id: 'civ_jazz_club',
     label: 'Decree: Jazz Cellar',
@@ -4887,8 +5050,14 @@ export function getStructureServiceRadius(
       return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'science_hall':
       return Math.max(9, Math.round(15 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'lecture_hall':
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'campus_dorm':
       return Math.max(5, Math.round(8 * rMult));
+    case 'student_union':
+      return Math.max(5, Math.round(7 * rMult));
+    case 'campus_chapel':
+      return Math.max(5, Math.round(7 * rMult));
     case 'campus_quad':
       return Math.max(4, Math.round(5 * rMult));
     case 'campus_field':

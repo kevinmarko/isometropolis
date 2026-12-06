@@ -260,7 +260,7 @@ export class DynamicLayer3D {
     this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     // City events (crowds, parade, glow, fireworks) also before the people, for the same reason
     this.eventFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
-    this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild);
+    this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, this.activeCounts.pedestrian);
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
     this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter);
