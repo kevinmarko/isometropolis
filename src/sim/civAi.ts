@@ -2583,6 +2583,16 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   } else if (t.structure === 'campus_field') {
     c.campusFields++;
     if (spec === 'university_campus') c.campusDistrictLoreBonus += 0.6;
+  } else if (t.structure === 'lecture_hall') {
+    c.scienceHalls++;
+    c.scienceHallYieldDelta += (lotAreaRatio('lecture_hall', mw, mh) - 1) * 0.55;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 1.8;
+  } else if (t.structure === 'student_union') {
+    c.campusQuads++;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 1.1;
+  } else if (t.structure === 'campus_chapel') {
+    c.campusQuads++;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 1.3;
   }
   else if (t.structure === 'school') c.schools++;
   else if (t.structure === 'university') c.universities++;

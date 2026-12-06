@@ -74,27 +74,42 @@ export function buildTrainLoco(b: B): void {
   const L = 0.38;
   const W = 0.108;
   b.box(0, 0.006, 0, W * 0.84, 0.014, L * 0.94, CHASSIS);
+  // Sculpted front snowplow / cowcatcher skirt & twin silver buffers + central coupler
+  b.taperedBox(0, 0.005, L * 0.465, W * 0.86, 0.036, W * 0.56, 0.014, 0.015, 0.01, CHASSIS);
+  b.box(-W * 0.32, 0.016, L * 0.498, 0.014, 0.01, 0.012, ROOF_LIGHT);
+  b.box(W * 0.32, 0.016, L * 0.498, 0.014, 0.01, 0.012, ROOF_LIGHT);
+  b.box(0, 0.015, L * 0.496, 0.016, 0.009, 0.012, CHASSIS);
   bogie(b, -L * 0.3, W * 0.4);
   bogie(b, L * 0.3, W * 0.4);
+  // Underbody traction transformer box between bogies
+  b.box(0, 0.007, 0, W * 0.74, 0.013, L * 0.34, rgb('#343a44'));
   // Cream carbody with a line-colour lower band and a line-colour nose
   b.box(0, 0.02, -0.02, W, 0.072, L * 0.82, CREAM);
   b.box(0, 0.02, -0.02, W + 0.002, 0.022, L * 0.82, WHITE, { t: 1 });
   b.taperedBox(0, 0.02, L * 0.42, W, L * 0.14, W * 0.84, L * 0.07, 0.07, -0.02, WHITE, { t: 1 });
-  // Thin cream pinstripe between band and body
+  // Thin cream pinstripe & chrome cab door grab rails
   b.box(0, 0.042, -0.02, W + 0.003, 0.004, L * 0.82, rgb('#f6f1e4'));
-  // Cab windscreen (raked) and crew windows
+  b.box(0, 0.024, L * 0.19, W + 0.004, 0.06, 0.005, ROOF_LIGHT);
+  // Cab windscreen (raked), dark glare brow and crew windows
   b.taperedBox(0, 0.058, L * 0.405, W * 0.86, L * 0.08, W * 0.76, L * 0.045, 0.024, -0.012, GLASS, { e: 0.95 });
   b.box(0, 0.06, L * 0.27, W + 0.002, 0.022, L * 0.1, GLASS, { e: 0.95 });
   // Engine-room louvres along the sides
   for (let i = 0; i < 4; i++) b.box(0, 0.052, -L * 0.3 + i * 0.05, W + 0.002, 0.024, 0.032, rgb('#4a4f57'));
-  // Roof, equipment and pantograph
+  // Roof, cooling fan shrouds, horn pods, insulators and pantograph
   b.box(0, 0.092, -0.02, W * 0.86, 0.01, L * 0.8, ROOF);
-  b.box(0, 0.102, -0.1, W * 0.5, 0.012, 0.07, ROOF_LIGHT);
+  b.box(0, 0.102, -0.1, W * 0.56, 0.012, 0.085, ROOF_LIGHT);
+  b.cylinderY(0, 0.114, -0.12, 0.018, 0.018, 0.005, CHASSIS, 8);
+  b.cylinderY(0, 0.114, -0.075, 0.018, 0.018, 0.005, CHASSIS, 8);
+  // Twin brass air horns on the cab roof brow
+  b.box(-0.016, 0.102, L * 0.26, 0.007, 0.007, 0.022, SAFETY_YELLOW);
+  b.box(0.016, 0.102, L * 0.26, 0.007, 0.007, 0.022, SAFETY_YELLOW);
   pantograph(b, 0.03, 0.102, RAIL_WIRE_H);
-  // Headlamps, marker lamps and a lit number board
+  // Headlamps, high-beam crown lamp, rear red marker lamps and lit number board
   b.box(-W * 0.3, 0.032, L * 0.49, 0.016, 0.011, 0.008, HL_COL, { e: 2.6 });
   b.box(W * 0.3, 0.032, L * 0.49, 0.016, 0.011, 0.008, HL_COL, { e: 2.6 });
   b.box(0, 0.088, L * 0.455, 0.03, 0.009, 0.006, SIGN_COL, { e: 1.9 });
+  b.box(-W * 0.32, 0.034, -L * 0.435, 0.012, 0.009, 0.006, TL_COL, { e: 1.8 });
+  b.box(W * 0.32, 0.034, -L * 0.435, 0.012, 0.009, 0.006, TL_COL, { e: 1.8 });
 }
 
 export function buildTrainCoach(b: B): void {
@@ -103,20 +118,25 @@ export function buildTrainCoach(b: B): void {
   b.box(0, 0.006, 0, W * 0.82, 0.014, L * 0.94, CHASSIS);
   bogie(b, -L * 0.33, W * 0.39, 0.011, 0.022);
   bogie(b, L * 0.33, W * 0.39, 0.011, 0.022);
+  // Underbody battery & air-brake equipment pods between bogies
+  b.box(0, 0.007, -0.035, W * 0.72, 0.013, 0.065, rgb('#343a44'));
+  b.box(0, 0.007, 0.045, W * 0.68, 0.013, 0.055, rgb('#2e343d'));
   b.box(0, 0.02, 0, W, 0.072, L, CREAM);
-  // Line-colour lower band + sill stripe
+  // Line-colour lower band + sill stripe + roof cant-rail accent
   b.box(0, 0.02, 0, W + 0.002, 0.02, L * 0.995, WHITE, { t: 1 });
   b.box(0, 0.05, 0, W + 0.002, 0.005, L * 0.995, WHITE, { t: 1 });
+  b.box(0, 0.087, 0, W + 0.002, 0.004, L * 0.995, ROOF_LIGHT);
   // Seven passenger windows each side, doors at both ends
   windowRow(b, W, -L * 0.36, L * 0.36, 7, 0.058, 0.022);
   doorPair(b, W, -L * 0.44, 0.024, 0.06, CREAM_DOOR);
   doorPair(b, W, L * 0.44, 0.024, 0.06, CREAM_DOOR);
-  // Gangway ends and a rounded roof with AC pods
+  // Gangway ends, corrugated roof spine and twin AC pods
   b.box(0, 0.024, -L * 0.5 - 0.004, W * 0.5, 0.064, 0.008, BELLOWS);
   b.box(0, 0.024, L * 0.5 + 0.004, W * 0.5, 0.064, 0.008, BELLOWS);
   b.taperedBox(0, 0.092, 0, W * 0.96, L * 0.98, W * 0.7, L * 0.94, 0.013, 0, ROOF);
-  b.box(0, 0.105, -0.07, W * 0.42, 0.007, 0.05, ROOF_LIGHT);
-  b.box(0, 0.105, 0.07, W * 0.42, 0.007, 0.05, ROOF_LIGHT);
+  b.box(0, 0.105, -0.07, W * 0.46, 0.008, 0.058, ROOF_LIGHT);
+  b.box(0, 0.105, 0.07, W * 0.46, 0.008, 0.058, ROOF_LIGHT);
+  b.box(0, 0.105, 0, W * 0.16, 0.004, L * 0.88, shade(ROOF, 0.85));
 }
 
 /** Driving trailer: coach body with a raked cab at +Z, so a push-pull train has a cab at each end. */
@@ -124,8 +144,12 @@ export function buildTrainCab(b: B): void {
   const L = 0.37;
   const W = 0.105;
   b.box(0, 0.006, 0, W * 0.82, 0.014, L * 0.94, CHASSIS);
+  b.taperedBox(0, 0.005, L * 0.468, W * 0.84, 0.034, W * 0.54, 0.014, 0.014, 0.01, CHASSIS);
+  b.box(-W * 0.31, 0.016, L * 0.498, 0.013, 0.009, 0.01, ROOF_LIGHT);
+  b.box(W * 0.31, 0.016, L * 0.498, 0.013, 0.009, 0.01, ROOF_LIGHT);
   bogie(b, -L * 0.32, W * 0.39, 0.011, 0.022);
   bogie(b, L * 0.3, W * 0.39, 0.011, 0.022);
+  b.box(0, 0.007, 0, W * 0.7, 0.013, L * 0.3, rgb('#343a44'));
   b.box(0, 0.02, -0.025, W, 0.072, L * 0.86, CREAM);
   b.box(0, 0.02, -0.025, W + 0.002, 0.02, L * 0.86, WHITE, { t: 1 });
   b.box(0, 0.05, -0.025, W + 0.002, 0.005, L * 0.86, WHITE, { t: 1 });
@@ -135,6 +159,7 @@ export function buildTrainCab(b: B): void {
   doorPair(b, W, -L * 0.45, 0.024, 0.06, CREAM_DOOR);
   b.box(0, 0.024, -L * 0.5 - 0.004, W * 0.5, 0.064, 0.008, BELLOWS);
   b.taperedBox(0, 0.092, -0.02, W * 0.96, L * 0.86, W * 0.7, L * 0.82, 0.013, 0, ROOF);
+  b.box(0, 0.105, -0.05, W * 0.44, 0.007, 0.06, ROOF_LIGHT);
   b.box(-W * 0.3, 0.032, L * 0.495, 0.015, 0.011, 0.008, HL_COL, { e: 2.6 });
   b.box(W * 0.3, 0.032, L * 0.495, 0.015, 0.011, 0.008, HL_COL, { e: 2.6 });
   b.box(0, 0.088, L * 0.46, 0.03, 0.009, 0.006, SIGN_COL, { e: 1.9 });
@@ -148,6 +173,8 @@ function emuBody(b: B, L: number, W: number, cab: boolean): void {
   b.box(0, 0.006, 0, W * 0.82, 0.014, L * 0.94, CHASSIS);
   bogie(b, -L * 0.32, W * 0.39, 0.01, 0.02);
   bogie(b, L * 0.3, W * 0.39, 0.01, 0.02);
+  // Aerodynamic underbody traction inverter fairings between bogies
+  b.box(0, 0.007, zBody, W * 0.84, 0.012, lBody * 0.38, rgb('#363d47'));
   b.box(0, 0.018, zBody, W, 0.078, lBody, EMU_BODY);
   // Continuous dark glazing band (lit at night) framed by a line-colour skirt and cant rail
   b.box(0, 0.05, zBody, W + 0.002, 0.026, lBody * 0.96, GLASS, { e: 0.95 });
@@ -157,17 +184,21 @@ function emuBody(b: B, L: number, W: number, cab: boolean): void {
   for (const dz of [-0.3, 0, 0.3]) doorPair(b, W, zBody + dz * lBody, 0.022, 0.066, WHITE, 1);
   b.taperedBox(0, 0.096, zBody, W * 0.96, lBody * 0.98, W * 0.76, lBody * 0.94, 0.01, 0, ROOF_LIGHT);
   if (cab) {
-    // Wedge nose in line colour with a wide dark windscreen
-    b.taperedBox(0, 0.018, L * 0.44, W, L * 0.12, W * 0.86, L * 0.04, 0.078, -0.022, WHITE, { t: 1 });
-    b.taperedBox(0, 0.05, L * 0.43, W * 0.9, L * 0.07, W * 0.8, L * 0.035, 0.03, -0.016, GLASS, { e: 0.95 });
-    b.box(-W * 0.32, 0.03, L * 0.496, 0.016, 0.009, 0.008, HL_COL, { e: 2.6 });
-    b.box(W * 0.32, 0.03, L * 0.496, 0.016, 0.009, 0.008, HL_COL, { e: 2.6 });
-    b.box(0, 0.084, L * 0.46, 0.036, 0.009, 0.006, SIGN_COL, { e: 1.9 });
+    // Sleek aerodynamic high-speed bullet/Shinkansen nose cone with wrap-around dark glass visor & LED headlight blades
+    b.taperedBox(0, 0.018, L * 0.445, W, L * 0.135, W * 0.78, L * 0.036, 0.078, -0.028, WHITE, { t: 1 });
+    b.taperedBox(0, 0.012, L * 0.475, W * 0.88, 0.044, W * 0.56, 0.016, 0.012, 0.008, CHASSIS);
+    b.taperedBox(0, 0.05, L * 0.435, W * 0.92, L * 0.08, W * 0.78, L * 0.032, 0.03, -0.018, GLASS, { e: 0.95 });
+    b.box(-W * 0.33, 0.03, L * 0.498, 0.02, 0.008, 0.008, HL_COL, { e: 2.8 });
+    b.box(W * 0.33, 0.03, L * 0.498, 0.02, 0.008, 0.008, HL_COL, { e: 2.8 });
+    b.box(0, 0.084, L * 0.46, 0.038, 0.009, 0.006, SIGN_COL, { e: 1.9 });
+    // Aerodynamic rooftop pantograph fairing shroud & insulator busbar
+    b.box(0, 0.106, -L * 0.05, W * 0.56, 0.009, 0.065, ROOF);
     pantograph(b, -L * 0.18, 0.106, RAIL_WIRE_H);
   } else {
     b.box(0, 0.022, -L * 0.5 - 0.004, W * 0.52, 0.07, 0.008, BELLOWS);
     b.box(0, 0.022, L * 0.5 + 0.004, W * 0.52, 0.07, 0.008, BELLOWS);
-    b.box(0, 0.106, 0, W * 0.44, 0.007, 0.07, ROOF);
+    b.box(0, 0.106, -0.06, W * 0.48, 0.008, 0.06, ROOF);
+    b.box(0, 0.106, 0.06, W * 0.48, 0.008, 0.06, ROOF);
   }
 }
 
@@ -241,37 +272,52 @@ export function buildFreightLoco(b: B): void {
   const L = 0.34;
   const W = 0.104;
   b.box(0, 0.006, 0, W * 0.9, 0.016, L * 0.96, CHASSIS);
+  // Heavy angled front snowplow pilot & fuel tank slung between bogies
+  b.taperedBox(0, 0.005, L * 0.48, W * 0.9, 0.032, W * 0.58, 0.012, 0.016, 0.01, CHASSIS);
+  b.box(0, 0.006, -0.01, W * 0.72, 0.015, L * 0.34, rgb('#2e333c'));
   bogie(b, -L * 0.3, W * 0.4);
   bogie(b, L * 0.3, W * 0.4);
-  // Running board with a yellow safety edge
+  // Running board with a yellow safety edge & side handrail stanchions
   b.box(0, 0.022, 0, W, 0.008, L * 0.98, CHASSIS);
   b.box(0, 0.022, 0, W + 0.003, 0.004, L * 0.98, SAFETY_YELLOW);
+  for (const sx of [-1, 1]) {
+    b.box(sx * (W * 0.48), 0.048, -L * 0.1, 0.003, 0.003, L * 0.72, SAFETY_YELLOW);
+    for (const sz of [-0.42, -0.2, 0.04, 0.24]) b.box(sx * (W * 0.48), 0.03, L * sz, 0.003, 0.019, 0.003, SAFETY_YELLOW);
+  }
   // Long hood (line colour) and a full-width cab at the front
   b.box(0, 0.03, -L * 0.1, W * 0.72, 0.062, L * 0.66, WHITE, { t: 1 });
   b.box(0, 0.03, L * 0.32, W * 0.94, 0.078, L * 0.2, WHITE, { t: 1 });
   b.box(0, 0.075, L * 0.32, W * 0.95, 0.02, L * 0.17, GLASS, { e: 0.95 });
   b.box(0, 0.075, L * 0.42, W * 0.8, 0.02, 0.006, GLASS, { e: 0.95 });
   b.box(0, 0.108, L * 0.32, W * 0.96, 0.006, L * 0.21, ROOF);
-  // Short nose, exhaust stacks and radiator grille
+  // Glowing amber warning beacon & illuminated cab number board
+  b.box(0, 0.114, L * 0.32, 0.012, 0.01, 0.012, SIGN_COL, { e: 2.2 });
+  b.box(0, 0.098, L * 0.422, 0.034, 0.009, 0.006, SIGN_COL, { e: 1.8 });
+  // Short nose, twin exhaust stacks, dynamic-brake cooling fans and radiator grille
   b.box(0, 0.03, L * 0.455, W * 0.6, 0.045, L * 0.07, WHITE, { t: 1 });
   b.box(0, 0.092, -L * 0.02, 0.012, 0.014, 0.012, BELLOWS);
   b.box(0, 0.092, -L * 0.12, 0.012, 0.014, 0.012, BELLOWS);
+  b.cylinderY(0, 0.092, -L * 0.24, 0.022, 0.022, 0.008, ROOF_LIGHT, 8);
+  b.cylinderY(0, 0.092, -L * 0.36, 0.022, 0.022, 0.008, ROOF_LIGHT, 8);
   b.box(0, 0.06, -L * 0.36, W * 0.74, 0.03, 0.03, rgb('#4a4f57'));
   b.box(-W * 0.22, 0.05, L * 0.494, 0.014, 0.01, 0.007, HL_COL, { e: 2.6 });
   b.box(W * 0.22, 0.05, L * 0.494, 0.014, 0.01, 0.007, HL_COL, { e: 2.6 });
 }
 
-/** Tank wagon: 8-sided barrel along Z (tinted by the wagon colour) with a dome and walkway. */
+/** Tank wagon: 8-sided barrel along Z (tinted by the wagon colour) with dome, catwalk grating, handrails & end sills. */
 export function buildTankCar(b: B): void {
   const L = 0.3;
   const W = 0.1;
   b.box(0, 0.006, 0, W * 0.8, 0.016, L * 0.96, CHASSIS);
+  // Steel end sill walkways & safety yellow end rails
+  b.box(0, 0.022, -L * 0.46, W * 0.94, 0.005, 0.022, CHASSIS);
+  b.box(0, 0.022, L * 0.46, W * 0.94, 0.005, 0.022, CHASSIS);
   bogie(b, -L * 0.34, W * 0.39, 0.01, 0.02);
   bogie(b, L * 0.34, W * 0.39, 0.01, 0.02);
   const r = W * 0.44;
   const cy = 0.024 + r;
-  const z0 = -L * 0.46;
-  const z1 = L * 0.46;
+  const z0 = -L * 0.44;
+  const z1 = L * 0.44;
   const seg = 8;
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI * 2 + Math.PI / seg;
@@ -284,20 +330,30 @@ export function buildTankCar(b: B): void {
     b.tri([0, cy, z1], [x1, y1, z1], [x0, y0, z1], shade(WHITE, 0.85), 0, 1);
     b.tri([0, cy, z0], [x0, y0, z0], [x1, y1, z0], shade(WHITE, 0.85), 0, 1);
   }
-  b.cylinderY(0, cy + r * 0.85, 0, 0.016, 0.014, 0.018, rgb('#c9ced6'), 8);
+  // Top pressure-relief dome, steel catwalk spine & side access ladder
+  b.cylinderY(0, cy + r * 0.85, 0, 0.018, 0.015, 0.02, rgb('#c9ced6'), 8);
+  b.box(0, cy + r + 0.002, 0, 0.024, 0.004, L * 0.72, ROOF_LIGHT);
+  b.box(r + 0.003, 0.028, 0, 0.004, 0.056, 0.016, ROOF_LIGHT);
   b.box(0, 0.022, 0, W * 0.96, 0.006, L * 0.5, CHASSIS);
 }
 
-/** Open hopper wagon: sloped-sided bin (tinted) with dark ribs and a coal / ore load. */
+/** Open hopper wagon: sloped-sided bin (tinted) with dark ribs, underbody discharge chutes, end platform and coal / ore load. */
 export function buildHopperCar(b: B): void {
   const L = 0.3;
   const W = 0.1;
   b.box(0, 0.006, 0, W * 0.8, 0.016, L * 0.96, CHASSIS);
   bogie(b, -L * 0.34, W * 0.39, 0.01, 0.02);
   bogie(b, L * 0.34, W * 0.39, 0.01, 0.02);
+  // Twin underbody hopper discharge chutes between bogies
+  b.taperedBox(0, 0.007, -0.036, W * 0.44, 0.032, W * 0.68, 0.058, 0.014, 0, shade(CHASSIS, 1.2));
+  b.taperedBox(0, 0.007, 0.036, W * 0.44, 0.032, W * 0.68, 0.058, 0.014, 0, shade(CHASSIS, 1.2));
   b.taperedBox(0, 0.02, 0, W * 0.7, L * 0.8, W, L * 0.94, 0.066, 0, WHITE, { t: 1 });
+  // Reinforced vertical structural side ribs & top rim cap
   for (const dz of [-0.09, -0.03, 0.03, 0.09]) b.box(0, 0.03, dz, W + 0.004, 0.056, 0.008, shade(CHASSIS, 1.3));
-  b.taperedBox(0, 0.086, 0, W * 0.9, L * 0.88, W * 0.5, L * 0.6, 0.016, 0, rgb('#3a352f'));
+  b.box(0, 0.084, 0, W + 0.003, 0.005, L * 0.95, shade(CHASSIS, 1.25));
+  // Layered faceted coal / iron-ore mound
+  b.taperedBox(0, 0.086, -0.045, W * 0.88, L * 0.44, W * 0.46, L * 0.24, 0.019, 0, rgb('#36322d'));
+  b.taperedBox(0, 0.086, 0.045, W * 0.88, L * 0.44, W * 0.46, L * 0.24, 0.017, 0, rgb('#3f3a34'));
 }
 
 // ------------------------------------------------------------------ street running
@@ -329,9 +385,13 @@ export function buildTramSection(b: B): void {
   b.box(W * 0.32, 0.026, L * 0.49, 0.012, 0.009, 0.006, HL_COL, { e: 2.2 });
   // Articulation bellows at the rear joint
   b.box(0, 0.016, -L * 0.5, W * 0.8, 0.064, 0.022, BELLOWS);
-  // Roof pods and a pantograph near the joint (the two sections' pantographs meet mid-tram)
+  // Roof pods, sleek lower bogie skirt fairing, side mirrors and pantograph near the joint
+  b.box(0, 0.009, -0.01, W * 0.96, 0.008, L * 0.88, CHASSIS);
+  b.box(-W * 0.54, 0.062, L * 0.39, 0.007, 0.012, 0.006, CHASSIS);
+  b.box(W * 0.54, 0.062, L * 0.39, 0.007, 0.012, 0.006, CHASSIS);
   b.taperedBox(0, 0.08, -0.01, W * 0.92, L * 0.9, W * 0.74, L * 0.82, 0.01, 0, rgb('#d6d3cb'));
-  b.box(0, 0.09, L * 0.12, W * 0.45, 0.009, 0.07, ROOF);
+  b.box(0, 0.09, L * 0.12, W * 0.52, 0.01, 0.085, ROOF);
+  b.box(0, 0.09, -L * 0.08, W * 0.44, 0.008, 0.055, ROOF_LIGHT);
   pantograph(b, -L * 0.28, 0.09, TRAM_WIRE_H / k);
 }
 

@@ -39,7 +39,21 @@ export type ViewLayerMode = 'surface' | 'underground';
 export type ParkStyle = 'classic' | 'garden' | 'town_square' | 'playground' | 'sports' | 'market_square' | 'beach_boardwalk';
 
 /** Resort design of a `neon_casino` tile. Undefined = the lot's own roll (the old random look), so old saves are unchanged. */
-export type CasinoTheme = 'pyramid' | 'fountain_tower' | 'paris' | 'caesars' | 'resorts_world' | 'sphere' | 'guitar';
+export type CasinoTheme =
+  | 'pyramid'
+  | 'fountain_tower'
+  | 'paris'
+  | 'caesars'
+  | 'resorts_world'
+  | 'sphere'
+  | 'guitar'
+  | 'venetian'
+  | 'mgm_grand'
+  | 'wynn'
+  | 'excalibur'
+  | 'strat'
+  | 'nyny'
+  | 'flamingo';
 
 export type RoadStyle =
   | 'street'
@@ -56,11 +70,15 @@ export type RoadStyle =
 
 export type BridgeKind =
   | 'wooden_trestle'
+  | 'covered_bridge'
   | 'causeway'
   | 'stone_arch'
   | 'drawbridge'
   | 'steel_truss'
-  | 'suspension';
+  | 'steel_arch'
+  | 'cantilever_truss'
+  | 'suspension'
+  | 'cable_stayed';
 
 export type TransitMode =
   | 'bus'
@@ -231,6 +249,9 @@ export type StructureType =
   | 'science_hall'
   | 'campus_quad'
   | 'campus_field'
+  | 'student_union'
+  | 'lecture_hall'
+  | 'campus_chapel'
   // Nightlife districts (appended, never reorder: see PACKED_STRUCTURES)
   | 'jazz_club'
   | 'izakaya_alley'
@@ -379,6 +400,9 @@ export type ToolId =
   | 'civ_science_hall'
   | 'civ_campus_quad'
   | 'civ_campus_field'
+  | 'civ_student_union'
+  | 'civ_lecture_hall'
+  | 'civ_campus_chapel'
   | 'civ_jazz_club'
   | 'civ_izakaya_alley'
   | 'civ_rooftop_bar'

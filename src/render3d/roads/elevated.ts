@@ -654,7 +654,7 @@ function isElevHwy(t: Tile | undefined): boolean {
 function isElevHwyOrBridge(t: Tile | undefined): boolean {
   if (!t) return false;
   if (isElevHwy(t)) return true;
-  return t.structure === 'bridge' && (t.bridgeKind === 'suspension' || t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated');
+  return t.structure === 'bridge' && (t.bridgeKind === 'suspension' || t.bridgeKind === 'cable_stayed' || t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated');
 }
 
 /** Tiles a full-width highway deck runs straight into (no abutment end cap needed). */

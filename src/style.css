@@ -3588,6 +3588,9 @@ body.photo-mode .invasion-alert-bar {
 .picker-float { position: absolute; top: 10px; right: 64px; z-index: 3; width: 268px; max-width: calc(100% - 80px); padding: 8px 10px; border-radius: 10px; background: rgba(14, 22, 40, 0.96); border: 1px solid var(--border-subtle); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
 .picker-float[hidden] { display: none; }
 .picker-float .road-style-btns { flex-wrap: wrap; }
+#casino-theme-card { width: 348px; }
+#casino-theme-toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#casino-theme-toolbar button:last-child:nth-child(odd) { grid-column: auto; }
 body.photo-mode .picker-float { display: none; }
 
 .district-header-actions { display: flex; gap: 6px; flex-wrap: wrap; }

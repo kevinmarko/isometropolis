@@ -459,6 +459,9 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   science_hall: 'building',
   campus_quad: 'building',
   campus_field: 'building',
+  student_union: 'building',
+  lecture_hall: 'building',
+  campus_chapel: 'building',
   // Nightlife districts: neon late-night venues (buildings/nightlife.ts)
   jazz_club: 'building',
   izakaya_alley: 'building',

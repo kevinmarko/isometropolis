@@ -1177,6 +1177,12 @@ export function evaluateCivTourism(
       case 'campus_field':
         landmarkAppeal += 6;
         break;
+      case 'student_union':
+        landmarkAppeal += 6;
+        break;
+      case 'campus_chapel':
+        landmarkAppeal += 8;
+        break;
       case 'campus_quad':
         parkAppeal = Math.min(20, parkAppeal + 4);
         break;

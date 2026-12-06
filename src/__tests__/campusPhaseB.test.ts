@@ -299,6 +299,100 @@ describe('Gothic university quadrangle (3x3 / 4x4)', () => {
       setCivicVariantOverride(null);
     }
   });
+
+  it('composes the modern research university (era 4+, variant 2) cleanly across 2x2..4x4 lots', () => {
+    const mesh = getTerrainMeshCache();
+    try {
+      setCivicVariantOverride(2);
+      for (const size of [2, 3, 4]) {
+        const world = new WorldState('living_pantheon', 2026);
+        resetPatch(world);
+        for (let dy = 0; dy < size; dy++) {
+          for (let dx = 0; dx < size; dx++) {
+            const t = world.tiles[OY + dy][OX + dx];
+            t.structure = 'university';
+            t.structureEra = 3;
+            t.buildProgress = 100;
+            t.powered = true;
+            t.level = 3;
+            t.multiTileOrigin = { x: OX, y: OY };
+            t.multiTileSize = { w: size, h: size };
+          }
+        }
+        const lit = build(world, mesh);
+        expect(outsideLot(lit, size, size), `modern uni ${size}x${size} escapes`).toBe(0);
+        expect(findCoplanarOverlaps([lit.solid, lit.emissive, lit.glass, lit.metal]), `modern uni ${size}x${size}`).toEqual([]);
+        for (const b of [lit.solid, lit.emissive, lit.glass, lit.metal]) expect(countDegenerate(b)).toBe(0);
+        for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) world.tiles[OY + dy][OX + dx].powered = false;
+        expect(maxEmis(build(world, mesh)), `modern uni dark ${size}x${size}`).toBe(0);
+      }
+    } finally {
+      setCivicVariantOverride(null);
+    }
+  });
+});
+
+describe('new college campus halls (student_union, lecture_hall, campus_chapel)', () => {
+  it('place via tools, upgrade Lv1->4, participate in campus synergy, and survive save/load', () => {
+    const { world } = setup();
+    const civ = world.getChosenCiv();
+    civ.era = 2;
+    expect(world.applyToolToTiles('civ_student_union', [{ x: OX, y: OY }]).appliedCount).toBe(1);
+    expect(world.applyToolToTiles('civ_lecture_hall', [{ x: OX + 2, y: OY }]).appliedCount).toBe(1);
+    expect(world.applyToolToTiles('civ_campus_chapel', [{ x: OX + 4, y: OY }]).appliedCount).toBe(1);
+    expect(world.tiles[OY][OX].structure).toBe('student_union');
+    expect(world.tiles[OY][OX + 2].structure).toBe('lecture_hall');
+    expect(world.tiles[OY][OX + 4].structure).toBe('campus_chapel');
+
+    for (const x of [OX, OX + 2, OX + 4]) {
+      world.tiles[OY][x].buildProgress = 100;
+      world.tiles[OY][x].powered = true;
+      world.infiniteMana = false;
+      expect(world.upgradeServiceBuilding(x, OY).ok, `upgrade ${world.tiles[OY][x].structure}`).toBe(true);
+      expect(world.tiles[OY][x].level).toBe(2);
+      world.infiniteMana = true;
+    }
+
+    evaluateCitySystems(world);
+    expect(civ.campusSynergy?.tier).toBeGreaterThanOrEqual(2);
+    expect(getStationLoad(world, OX + 2, OY)?.capacity).toBeGreaterThan(1250);
+
+    const back = WorldState.deserialize(world.serialize());
+    expect(back.tiles[OY][OX].structure).toBe('student_union');
+    expect(back.tiles[OY][OX + 2].structure).toBe('lecture_hall');
+    expect(back.tiles[OY][OX + 4].structure).toBe('campus_chapel');
+  });
+
+  for (const st of ['student_union', 'lecture_hall', 'campus_chapel', 'science_hall'] as const) {
+    it(`${st} renders cleanly across 1x1..3x3 and Lv1..4 with zero overlaps, inside lot, and dark when unpowered`, () => {
+      const mesh = getTerrainMeshCache();
+      const world = new WorldState('living_pantheon', 2026);
+      for (const size of [1, 2, 3]) {
+        for (const level of [1, 2, 3, 4]) {
+          resetPatch(world);
+          for (let dy = 0; dy < size; dy++) {
+            for (let dx = 0; dx < size; dx++) {
+              const t = world.tiles[OY + dy][OX + dx];
+              t.structure = st;
+              t.structureEra = 3;
+              t.buildProgress = 100;
+              t.powered = true;
+              t.level = level as Tile['level'];
+              t.multiTileOrigin = size > 1 ? { x: OX, y: OY } : null;
+              t.multiTileSize = size > 1 ? { w: size, h: size } : null;
+            }
+          }
+          const tag = `${st} ${size}x${size} Lv${level}`;
+          const lit = build(world, mesh);
+          expect(outsideLot(lit, size, size), `${tag} escapes the lot`).toBe(0);
+          expect(findCoplanarOverlaps([lit.solid, lit.emissive, lit.glass, lit.metal]), tag).toEqual([]);
+          for (const b of [lit.solid, lit.emissive, lit.glass, lit.metal]) expect(countDegenerate(b), tag).toBe(0);
+          for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) world.tiles[OY + dy][OX + dx].powered = false;
+          expect(maxEmis(build(world, mesh)), `dark ${tag}`).toBe(0);
+        }
+      }
+    }, 20000);
+  }
 });
 
 describe('beaches', () => {

@@ -389,11 +389,15 @@
                 <span id="bridge-kind-label" class="density-picker-lbl">Bridge</span>
                 <div id="bridge-kind-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="bridge-kind-label" aria-controls="city-canvas">
                   <button type="button" data-bridge-kind="wooden_trestle" aria-pressed="false" title="Wooden Trestle (shallow, max 6 tiles)">🪵 Trestle</button>
+                  <button type="button" data-bridge-kind="covered_bridge" aria-pressed="false" title="Timber Covered Bridge (shallow, max 8 tiles, road only)">🏚️ Covered</button>
                   <button type="button" data-bridge-kind="causeway" aria-pressed="false" title="Stone Causeway (shallow, max 10 tiles)">🪨 Causeway</button>
                   <button type="button" data-bridge-kind="stone_arch" aria-pressed="true" title="Cut-Stone Arch Bridge (shallow, max 12 tiles)">🏛️ Stone Arch</button>
                   <button type="button" data-bridge-kind="drawbridge" aria-pressed="false" title="Bascule Drawbridge (Age II+, road only)">🌉 Drawbridge</button>
                   <button type="button" data-bridge-kind="steel_truss" aria-pressed="false" title="Steel Truss (Age II+, deep water)">🔩 Steel Truss</button>
+                  <button type="button" data-bridge-kind="steel_arch" aria-pressed="false" title="Harbour Steel Through-Arch (Age II+, deep water, road &amp; rail)">🌈 Steel Arch</button>
+                  <button type="button" data-bridge-kind="cantilever_truss" aria-pressed="false" title="Forth Cantilever Steel Truss (Age II+, deep water, road &amp; rail)">🏗️ Cantilever</button>
                   <button type="button" data-bridge-kind="suspension" aria-pressed="false" title="Suspension Bridge (Age II+, deep water)">🌁 Suspension</button>
+                  <button type="button" data-bridge-kind="cable_stayed" aria-pressed="false" title="Cable-Stayed Harp Span (Age III, deep water, road &amp; rail)">⛵ Cable-Stayed</button>
                 </div>
                 <span id="road-autozone-label" class="density-picker-lbl">Roadside Auto-Zone</span>
                 <div id="road-autozone-toolbar" class="hud-toolbar road-autozone-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="road-autozone-label" aria-controls="city-canvas">
@@ -605,11 +609,14 @@
                 <button type="button" data-tool="civ_university" aria-pressed="false" title="Grand University"><span class="t-ico">🎓</span><span class="t-lbl">University</span></button>
               </div>
               <details class="smart-subpalette">
-                <summary>🎓 Education &amp; Campus (5)</summary>
+                <summary>🎓 Education &amp; Campus (8)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Education and college campus" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_library" aria-pressed="false" title="Public Library (drag 1×1–4×4, Lv 1–4)"><span class="t-ico">📖</span><span class="t-lbl">Library</span></button>
                   <button type="button" data-tool="civ_campus_dorm" aria-pressed="false" title="Student Dormitory (Age II+, drag 1×1–4×4)"><span class="t-ico">🏠</span><span class="t-lbl">Dorm Hall</span></button>
                   <button type="button" data-tool="civ_science_hall" aria-pressed="false" title="Science &amp; Research Hall (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🔬</span><span class="t-lbl">Science Hall</span></button>
+                  <button type="button" data-tool="civ_lecture_hall" aria-pressed="false" title="Lecture Hall &amp; Auditorium (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🎙️</span><span class="t-lbl">Lecture Hall</span></button>
+                  <button type="button" data-tool="civ_student_union" aria-pressed="false" title="Student Union &amp; Commons (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">☕</span><span class="t-lbl">Student Union</span></button>
+                  <button type="button" data-tool="civ_campus_chapel" aria-pressed="false" title="Collegiate Chapel &amp; Bell Tower (Age I+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🔔</span><span class="t-lbl">Chapel</span></button>
                   <button type="button" data-tool="civ_campus_quad" aria-pressed="false" title="Collegiate Quad &amp; Green (drag 1×1–4×4)"><span class="t-ico">🏛️</span><span class="t-lbl">Campus Quad</span></button>
                   <button type="button" data-tool="civ_campus_field" aria-pressed="false" title="Varsity Athletic Field (Age II+, drag 1×1–4×4)"><span class="t-ico">🏈</span><span class="t-lbl">Varsity Field</span></button>
                 </div>
@@ -786,6 +793,13 @@
                   <button type="button" data-casino-theme="resorts_world" aria-pressed="false">📺 Resorts World</button>
                   <button type="button" data-casino-theme="sphere" aria-pressed="false">🔮 Sphere</button>
                   <button type="button" data-casino-theme="guitar" aria-pressed="false">🎸 Hard Rock</button>
+                  <button type="button" data-casino-theme="venetian" aria-pressed="false">🛶 Venetian</button>
+                  <button type="button" data-casino-theme="mgm_grand" aria-pressed="false">🦁 MGM Grand</button>
+                  <button type="button" data-casino-theme="wynn" aria-pressed="false">🌊 Wynn</button>
+                  <button type="button" data-casino-theme="excalibur" aria-pressed="false">🏰 Excalibur</button>
+                  <button type="button" data-casino-theme="strat" aria-pressed="false">📡 The STRAT</button>
+                  <button type="button" data-casino-theme="nyny" aria-pressed="false">🗽 NY-NY</button>
+                  <button type="button" data-casino-theme="flamingo" aria-pressed="false">🦩 Flamingo</button>
                 </div>
               </div>
               <div id="district-brush-card" class="road-picker-card picker-float" hidden>
