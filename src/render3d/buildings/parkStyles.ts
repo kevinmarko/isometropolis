@@ -558,7 +558,7 @@ export function buildBeachBoardwalk(lot: Lot): void {
     }
   });
   if (lit > 0 && !boarded) {
-    f.box(f.b.e, kioskU, 0.118, kioskV + 0.056, 0.11, 0.01, 0.006, rgb('#ffd98a'));
+    f.box(f.b.e, kioskU, 0.118, kioskV + 0.056, 0.11, 0.01, 0.006, rgb('#ffd98a'), { e: 1.0 });
   }
 
   // Lifeguard tower overlooking the water on the right sand corner

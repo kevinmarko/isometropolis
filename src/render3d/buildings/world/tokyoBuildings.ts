@@ -388,8 +388,9 @@ export function buildTokyoCapsuleBlock(lot: Lot): void {
         f.box(s, cu, cy, cv, su, capH, sv, col, { top: shade(col, 1.04) });
         // Iconic circular/square capsule porthole window on the front-facing capsule face
         const isLit = on && ((i + k) % 3 !== 0);
+        const capE = isLit ? 0.56 + ((i * 7 + k * 13) % 11) * 0.028 : 0;
         f.box(f.b.g, cu, cy + capH * 0.28, cv + sv * 0.5 + 0.004, su * 0.36, capH * 0.42, 0.006, dayGlassTint(P.winDay, WARM_LIT, isLit, 0.16), {
-          e: isLit ? 0.68 : 0,
+          e: capE,
         });
       }
     }

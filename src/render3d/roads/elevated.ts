@@ -637,13 +637,17 @@ export function emitSlopedBoxSoffit(
   g.quad(rBot[last], rTop[last], lTop[last], lBot[last], sideCol);
 }
 
-/** Twin-arm median lamp (both carriageways). */
-function emitMedianLamp(ctx: ChunkBuildContext, x: number, y: number, z: number, lx: number, lz: number): void {
+/** Twin-arm median lamp (both carriageways; electric: off when unpowered). */
+function emitMedianLamp(ctx: ChunkBuildContext, x: number, y: number, z: number, lx: number, lz: number, powered = true): void {
   const gM = ctx.batches.metal;
   gM.cylinder(x, y, z, 0.013, 0.28, C.pole, 6);
   gM.box(x, y + 0.27, z, Math.abs(lx) * 0.34 + 0.018, 0.012, Math.abs(lz) * 0.34 + 0.018, C.pole);
   for (const s of [-1, 1]) {
-    ctx.batches.emissive.box(x + lx * 0.16 * s, y + 0.256, z + lz * 0.16 * s, 0.05, 0.014, 0.05, C.coolLamp, { e: 1.0 });
+    if (powered) {
+      ctx.batches.emissive.box(x + lx * 0.16 * s, y + 0.256, z + lz * 0.16 * s, 0.05, 0.014, 0.05, C.coolLamp, { e: 2.75 });
+    } else {
+      ctx.batches.solid.box(x + lx * 0.16 * s, y + 0.256, z + lz * 0.16 * s, 0.05, 0.014, 0.05, C.pole);
+    }
   }
 }
 
@@ -855,7 +859,7 @@ export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: 
       emitBent(ctx, f.x, f.z, f.nx, f.nz, f.y - HWY2.depth, [-0.48, 0.48], 1.62);
     }
     const mid = F[8];
-    emitMedianLamp(ctx, mid.x, mid.y + 0.07, mid.z, mid.nx, mid.nz);
+    emitMedianLamp(ctx, mid.x, mid.y + 0.07, mid.z, mid.nx, mid.nz, t.powered !== false);
     return;
   }
 
@@ -934,7 +938,7 @@ export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: 
       }
     }
     if ((tx + ty) % 2 === 0) {
-      emitMedianLamp(ctx, seamX, deckY + 0.07, seamZ, isNS ? 1 : 0, isNS ? 0 : 1);
+      emitMedianLamp(ctx, seamX, deckY + 0.07, seamZ, isNS ? 1 : 0, isNS ? 0 : 1, t.powered !== false);
     }
     return;
   }
@@ -2531,6 +2535,6 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
   }
   for (const off of atGrade ? [-0.62, 0.62] : w >= 4 ? [-0.82, 0.82] : [-0.95, 0.95]) {
     const [lx, lz] = toWorld(0, off);
-    emitMedianLamp(ctx, lx, (atGrade ? deckYAt(lx, lz) : upperY) + 0.07, lz, fU.nx, fU.nz);
+    emitMedianLamp(ctx, lx, (atGrade ? deckYAt(lx, lz) : upperY) + 0.07, lz, fU.nx, fU.nz, t.powered !== false);
   }
 }

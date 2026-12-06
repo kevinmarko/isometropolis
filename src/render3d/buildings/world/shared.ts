@@ -230,10 +230,11 @@ export function emitWindowedBand(
 
   // Coherent per-floor occupancy so skyscrapers display realistic lit/unlit window clusters at night
   let floorLitProb = 0;
+  let fullFloor = false;
   if (on) {
     const fk = hash01(seed * 3 + bandIdx * 7, 55, 733);
-    const fullFloor = hash01(seed * 5 + bandIdx * 13, 31, 707) < 0.18;
-    floorLitProb = fullFloor ? 0.86 : fk < (office ? 0.60 : 0.56) ? 0.68 : 0.18;
+    fullFloor = hash01(seed * 5 + bandIdx * 13, 31, 707) < 0.28;
+    floorLitProb = fullFloor ? 0.90 : fk < (office ? 0.72 : 0.68) ? 0.78 : 0.30;
   }
 
   const useLod = hasLod(f) && !f.b.s.sink;
@@ -245,9 +246,12 @@ export function emitWindowedBand(
   const targetBayW = n >= 10 ? 0.15 : 0.132;
   const lerpPt = (a: Pt2, b: Pt2, s: number): Pt2 => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
 
-  // Window schedule emissive helper: strictly inside [0.152..0.194] (office, baseE 0.32..0.74 — never clips white!)
-  // or [0.42..0.68] (residential warm sodium)
-  const windowEmis = (h: number): number => (office ? 0.152 + h * 0.042 : 0.42 + h * 0.26);
+  // Window schedule emissive helper: strictly inside [0.158..0.214] (office) or [0.48..0.86] (residential).
+  // Full/late-shift floors cross decoded baseE > 0.78 so materials3d.ts retains 65% of their lights through midnight.
+  const windowEmis = (h: number, keepLate = false): number => {
+    if (office) return keepLate ? 0.200 + h * 0.014 : 0.158 + h * 0.036;
+    return keepLate ? 0.80 + h * 0.06 : 0.48 + h * 0.26;
+  };
 
   // Neutralize strong blue cast on warm residential/heritage lit panes in linear space so materials3d.ts renders
   // genuine golden 2700-3000K warmth at night without turning yellow in daylight.
@@ -328,7 +332,7 @@ export function emitWindowedBand(
         const baseForPane = isWarmPane ? warmGlassBase : glassCol;
         // Subtle 14-15% daytime tint keeps glass sleek & reflective in daylight while steering night hue
         const paneCol = shade(mix(baseForPane, tint, isWarmPane && !office ? 0.15 : 0.14), sideShade * grad);
-        emitSeg(glassNear, win0, win1, paneCol, windowEmis(hTint));
+        emitSeg(glassNear, win0, win1, paneCol, windowEmis(hTint, fullFloor || mustLit));
       } else {
         const hDay = hash01(seed + i * 37 + k * 19, bandIdx * 53 + 11, 467);
         let paneCol: RGB;
@@ -354,7 +358,7 @@ export function emitWindowedBand(
       // Blend glass slightly toward mullionCol to match visual average of piers + panes at wide zoom
       const baseFar = mix(office ? glassCol : warmGlassBase, effectiveMul, 0.18);
       const farCol = shade(farLit ? mix(baseFar, farTint, 0.13) : baseFar, sideShade * grad);
-      const farE = farLit ? windowEmis(hFar * 0.85) : 0;
+      const farE = farLit ? windowEmis(hFar * 0.85, fullFloor) : 0;
       f.quad(glassFar, [b0[0], y0, b0[1]], [b1[0], y0, b1[1]], [t1[0], y1, t1[1]], [t0[0], y1, t0[1]], farCol, farE);
     }
   }

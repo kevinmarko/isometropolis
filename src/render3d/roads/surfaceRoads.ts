@@ -49,6 +49,8 @@ const C = {
   // AD round 3 V1 / AD6: cast-iron slate poles, small dark heads over an always-lit warm lens
   lampPole: rgb('#4b535d'),
   lampHead: rgb('#2f343a'),
+  oilLamp: rgb('#f59e0b'),
+  unlitBulb: rgb('#2c3540'),
   shelterFrame: rgb('#5a6470'),
   shelterRoof: rgb('#9fc4d8'),
   advert: rgb('#eef3f6'),
@@ -198,8 +200,8 @@ function emitLampPool(
   col: RGB = C.lampPool
 ): void {
   const yFn = typeof y === 'function' ? y : () => y;
-  emitDisc(g, cx, yFn, cz, r, 10, col, 2.025);
-  emitDisc(g, cx, (px, pz) => yFn(px, pz) + 0.0004, cz, r * 0.55, 10, col, 2.05);
+  emitDisc(g, cx, yFn, cz, r, 10, col, 2.012);
+  emitDisc(g, cx, (px, pz) => yFn(px, pz) + 0.0004, cz, r * 0.55, 10, col, 2.026);
 }
 
 /** Emits a flat annular ring in XZ plane. */
@@ -617,20 +619,26 @@ function emitStreetLamp(
   armDirZ = 0,
   poolY?: number | ((px: number, pz: number) => number),
   skipPole = false,
-  poleCol?: RGB
+  poleCol?: RGB,
+  powered = true
 ): void {
   const solid = ctx.batches.solid;
   const metal = ctx.batches.metal;
   const emis = ctx.batches.emissive;
 
   if (style === 'vintage') {
-    // Cast-iron lantern: plinth, slim shaft, glowing lantern body under a small pointed cap and finial
+    // Cast-iron lantern: plinth, slim shaft, glowing lantern body under a small pointed cap and finial.
+    // Powered tiles burn bright gas/electric; unpowered historic streets glow softly as dim oil lanterns.
     solid.cylinder(x, y, z, 0.018, 0.035, C.lampPole, 6);
     metal.cylinder(x, y + 0.035, z, 0.009, height - 0.06, C.lampPole, 6);
-    emis.box(x, y + height - 0.045, z, 0.016, 0.024, 0.016, C.warmLamp, { e: 1.0 });
+    if (powered) {
+      emis.box(x, y + height - 0.045, z, 0.016, 0.024, 0.016, C.warmLamp, { e: 2.75 });
+    } else {
+      emis.box(x, y + height - 0.045, z, 0.016, 0.024, 0.016, C.oilLamp, { e: 2.48 });
+    }
     solid.cylinder(x, y + height - 0.021, z, 0.014, 0.016, C.lampHead, 4, 0);
     solid.box(x, y + height - 0.049, z, 0.019, 0.004, 0.019, C.lampHead);
-    if (poolY !== undefined) {
+    if (powered && poolY !== undefined) {
       emitLampPool(emis, x, poolY, z, 0.16);
     }
     return;
@@ -645,17 +653,21 @@ function emitStreetLamp(
     for (const s of [-1, 1]) {
       const hx = x + lx * span * s;
       const hz = z + lz * span * s;
-      // Lens body (lit sides read from the iso camera) under a thin dark cap
-      emis.box(hx, y + height - 0.03, hz, 0.012, 0.009, 0.012, C.warmLamp, { e: 1.0 });
+      // Electric lens body: lit when powered, dark unlit glass during a blackout
+      if (powered) {
+        emis.box(hx, y + height - 0.03, hz, 0.012, 0.009, 0.012, C.warmLamp, { e: 2.75 });
+      } else {
+        solid.box(hx, y + height - 0.03, hz, 0.012, 0.009, 0.012, C.unlitBulb);
+      }
       solid.box(hx, y + height - 0.021, hz, 0.016, 0.004, 0.016, C.lampHead);
     }
-    if (poolY !== undefined) {
+    if (powered && poolY !== undefined) {
       emitLampPool(emis, x, poolY, z, 0.20);
     }
     return;
   }
 
-  // modern / highway single arm: slim cobra head, about 0.6x the old glowing slab
+  // modern / highway single arm: slim cobra head, about 0.6x the old glowing slab (electric: off when unpowered)
   const col = poleCol ?? (style === 'highway' ? C.catenaryMetal : C.lampPole);
   const bulbCol = style === 'highway' ? C.coolLamp : C.warmLamp;
   if (!skipPole) metal.cylinder(x, y, z, 0.012, height, col, 6);
@@ -664,9 +676,13 @@ function emitStreetLamp(
   metal.box((x + ax) * 0.5, y + height - 0.012, (z + az) * 0.5, Math.abs(armDirX) * 0.14 + 0.012, 0.007, Math.abs(armDirZ) * 0.14 + 0.012, col);
   const hl = 0.022, hw = 0.013;
   const hsx = Math.abs(armDirX) > 0 ? hl : hw, hsz = Math.abs(armDirX) > 0 ? hw : hl;
-  emis.box(ax, y + height - 0.021, az, hsx * 0.8, 0.007, hsz * 0.8, bulbCol, { e: 1.0 });
+  if (powered) {
+    emis.box(ax, y + height - 0.021, az, hsx * 0.8, 0.007, hsz * 0.8, bulbCol, { e: 2.75 });
+  } else {
+    solid.box(ax, y + height - 0.021, az, hsx * 0.8, 0.007, hsz * 0.8, C.unlitBulb);
+  }
   solid.box(ax, y + height - 0.014, az, hsx, 0.005, hsz, C.lampHead);
-  if (poolY !== undefined) {
+  if (powered && poolY !== undefined) {
     emitLampPool(emis, ax, poolY, az, 0.18, style === 'highway' ? C.asphaltHwy : C.lampPool);
   }
 }
@@ -1556,7 +1572,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         const lx = midPt[0] + mNx * (spec.kRoad + 0.055);
         const lz = midPt[2] + mNz * (spec.kRoad + 0.055);
         const ly = yAt(lx, lz) + spec.sidewalkH;
-        emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', -mNx, -mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+        emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', -mNx, -mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002, false, undefined, t.powered !== false);
       }
     } else if (style === 'tree_avenue') {
       emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.016, C.white, 0.0025, 0.21, 0.14, 0.12, phase0);
@@ -1569,7 +1585,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
           emitBroadleafTree(gSolid, midPt[0], midPt[1] + 0.021, midPt[2], 0.62, C.leaf);
         }
       } else if (!underOverpass) {
-        emitStreetLamp(ctx, midPt[0], midPt[1] + 0.021, midPt[2], 0.24, 'double', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
+        emitStreetLamp(ctx, midPt[0], midPt[1] + 0.021, midPt[2], 0.24, 'double', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225, false, undefined, t.powered !== false);
       }
       if (!underOverhead && seq % 2 === 1) {
         const side = seq % 4 === 1 ? 1 : -1;
@@ -1585,7 +1601,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         if (underOverhead) gSolid.dome(midPt[0], midPt[1] + 0.021, midPt[2], 0.065, C.shrub, 7, 3, 0.85);
         else emitBroadleafTree(gSolid, midPt[0], midPt[1] + 0.021, midPt[2], 0.58, C.leaf);
       } else if (!underOverpass) {
-        emitStreetLamp(ctx, midPt[0], midPt[1] + 0.021, midPt[2], 0.25, 'double', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
+        emitStreetLamp(ctx, midPt[0], midPt[1] + 0.021, midPt[2], 0.25, 'double', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225, false, undefined, t.powered !== false);
       }
     } else if (style === 'one_way') {
       emitConformingRibbon(gGround, hi, spline.centerline, 0.016, C.white, 0.0025, spec.kRoad - 0.02, 0, false, sTan, eTan);
@@ -1629,7 +1645,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       if (seq % 2 === 0 && !underOverpass) {
         const lx = midPt[0] + mNx * (spec.kRoad + 0.055);
         const lz = midPt[2] + mNz * (spec.kRoad + 0.055);
-        emitStreetLamp(ctx, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.22, 'modern', -mNx, -mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+        emitStreetLamp(ctx, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.22, 'modern', -mNx, -mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002, false, undefined, t.powered !== false);
       }
     } else if (style === 'bike_green') {
       emitConformingRibbon(gGround, hi, spline.centerline, 0.018, C.white, 0.0025, spec.kRoad - 0.015, 0, false, sTan, eTan);
@@ -1665,14 +1681,14 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         emitSlopedCurb(gSolid, spline.centerline, spec.kRoad + 0.03, 0.044, -0.01, 0.055, C.jerseyBase, C.jerseyCap, sTan, eTan, true);
         emitSlopedCurb(gSolid, spline.centerline, -(spec.kRoad + 0.03), 0.044, -0.01, 0.055, C.jerseyBase, C.jerseyCap, sTan, eTan, true);
         if (seq % 2 === 0) {
-          emitStreetLamp(ctx, midPt[0], midPt[1] + 0.048, midPt[2], 0.28, 'highway', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.004);
+          emitStreetLamp(ctx, midPt[0], midPt[1] + 0.048, midPt[2], 0.28, 'highway', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.004, false, undefined, t.powered !== false);
         }
       }
     } else if (style === 'cobble' && seq % 2 === 0 && !underOverpass) {
       for (const s of [-1, 1]) {
         const lx = midPt[0] + mNx * s * (spec.kRoad + 0.055);
         const lz = midPt[2] + mNz * s * (spec.kRoad + 0.055);
-        emitStreetLamp(ctx, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.22, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+        emitStreetLamp(ctx, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.22, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002, false, undefined, t.powered !== false);
       }
     }
   } else if (topo.isBend) {
@@ -1845,7 +1861,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         const lx = tx + cxOff;
         const lz = ty + czOff;
         const ly = yAt(lx, lz) + spec.sidewalkH;
-        emitStreetLamp(ctx, lx, ly, lz, 0.22, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+        emitStreetLamp(ctx, lx, ly, lz, 0.22, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002, false, undefined, t.powered !== false);
       }
     }
     if (isTrueStraight && !t.tramRouteMask && !hasPropBlocker) {
@@ -1880,7 +1896,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     if ((tx + ty) % 2 === 0 && !underOverpass) {
       const lx = tx + 0.11, lz = ty + 0.11;
       const ly = yAt(lx, lz) + spec.sidewalkH;
-      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', 1, 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', 1, 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002, false, undefined, t.powered !== false);
     }
     // Sidewalk street tree (in a tree pit) or bench on straight blocks; deterministic and sparse
     const hv = hash01(tx, ty, 91);
@@ -2031,7 +2047,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     if ((tx + ty) % 2 === 0 && !underOverpass) {
       const lx = tx + 0.89, lz = ty + 0.11;
       const ly = yAt(lx, lz) + spec.sidewalkH;
-      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', -1, 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', -1, 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002, false, undefined, t.powered !== false);
     }
     if (isTrueStraight && !hasPropBlocker) {
       const sgn = hash01(tx, ty, 315) < 0.5 ? -1 : 1;
@@ -2095,7 +2111,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     }
     if ((tx + ty) % 2 === 0 && !underOverpass) {
       const ly = yMid + 0.021;
-      emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.24, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
+      emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.24, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225, false, undefined, t.powered !== false);
     }
   } else if (style === 'bus_lane') {
     if (!topo.isBend) {
@@ -2149,7 +2165,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       // Longitudinal contact wire
       gMetal.box(tx + 0.5, wireY - 0.012, ty + 0.5, isNS ? 0.012 : 1.0, 0.009, isNS ? 1.0 : 0.012, C.catenaryMetal);
       if ((tx + ty) % 2 === 0) {
-        emitStreetLamp(ctx, p0x, yFoot0, p0z, 0.22, 'modern', isNS ? 1 : 0, isNS ? 0 : 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002, true, C.catenaryMetal);
+        emitStreetLamp(ctx, p0x, yFoot0, p0z, 0.22, 'modern', isNS ? 1 : 0, isNS ? 0 : 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002, true, C.catenaryMetal, t.powered !== false);
       }
     }
     // Grounded transit sidewalk furniture (clear of [0.40..0.60] catenary/shelter zone; emits even with tramRouteMask)
@@ -2237,7 +2253,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     }
     if ((tx + ty) % 2 === 1 && !underOverpass) {
       const ly = yMid + 0.021;
-      emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.25, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
+      emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.25, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225, false, undefined, t.powered !== false);
     }
     // Slim avenue sidewalk furniture inside [0.023..0.087] / [0.913..0.977] (half-width <= 0.028)
     if (!hasPropBlocker) {
@@ -2298,7 +2314,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitSlopedCurb(gSolid, splitPolylineAtTileDiag(hi, bc.outerArc), 0, 0.044, -0.01, 0.055, C.jerseyBase, C.jerseyCap);
     }
     if ((tx + ty) % 2 === 0 && !underRamp && !topo.isBend) {
-      emitStreetLamp(ctx, tx + 0.5, yMid + 0.048, ty + 0.5, 0.28, 'highway', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.004);
+      emitStreetLamp(ctx, tx + 0.5, yMid + 0.048, ty + 0.5, 0.28, 'highway', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.004, false, undefined, t.powered !== false);
     }
   }
   }
@@ -2410,8 +2426,14 @@ export function emitRoundaboutTile(ctx: ChunkBuildContext, tx: number, ty: numbe
   gSolid.cylinder(cx, baseY + 0.05, cz, 0.028, 0.06, C.stone, 8);
   gSolid.cylinder(cx, baseY + 0.105, cz, 0.055, 0.02, C.stone, 10);
   gSolid.cylinder(cx, baseY + 0.125, cz, 0.012, 0.04, C.fountainWater);
-  // Make sure emissive vertex has e > 0 by adding a subtle glowing finial orb on top
-  gEmis.box(cx, baseY + 0.165, cz, 0.022, 0.022, 0.022, C.warmLamp, { e: 2.75 });
+  // Glowing finial orb: warm electric when powered, soft oil lantern on unpowered cobble roundabouts, dark otherwise
+  if (t.powered !== false) {
+    gEmis.box(cx, baseY + 0.165, cz, 0.022, 0.022, 0.022, C.warmLamp, { e: 2.75 });
+  } else if ((t.roadStyle ?? 'cobble') === 'cobble') {
+    gEmis.box(cx, baseY + 0.165, cz, 0.022, 0.022, 0.022, C.oilLamp, { e: 2.48 });
+  } else {
+    gSolid.box(cx, baseY + 0.165, cz, 0.022, 0.022, 0.022, C.unlitBulb);
+  }
 }
 
 export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
@@ -2461,9 +2483,14 @@ export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number
   }
   gSolid.box(cx, baseY + 0.19, cz, isNS ? 0.94 : 0.24, 0.05, isNS ? 0.24 : 0.94, C.tollCanopy, { top: shade(C.tollCanopy, 1.12) });
 
-  // Glowing green toll status beacons
-  gEmis.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 1.0 });
-  gEmis.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 1.0 });
+  // Glowing green toll status beacons (electric: off when unpowered)
+  if (t.powered !== false) {
+    gEmis.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 1.0 });
+    gEmis.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 1.0 });
+  } else {
+    gSolid.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.unlitBulb);
+    gSolid.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.unlitBulb);
+  }
 }
 
 export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
@@ -2513,7 +2540,7 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
   }
   // Bench & warm pedestrian streetlamp (pool sampled at lamp's own XZ so sloped tiles stay grounded)
   emitBench(gSolid, tx + 0.25, yAt(tx + 0.25, ty + 0.76), ty + 0.76, 0);
-  emitStreetLamp(ctx, tx + 0.82, yAt(tx + 0.82, ty + 0.18), ty + 0.18, 0.20, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.002);
+  emitStreetLamp(ctx, tx + 0.82, yAt(tx + 0.82, ty + 0.18), ty + 0.18, 0.20, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.002, false, undefined, t.powered !== false);
 
   emitRoadOverlays(ctx, tx, ty, t, hi, 0, 0.35, 0);
 }
@@ -2558,12 +2585,15 @@ export function emitCanalTile(ctx: ChunkBuildContext, tx: number, ty: number, t:
     gSolid.cylinder(tx + 0.92, wallTop, ty + 0.92, 0.022, 0.045, C.iron, 6);
   }
   if ((tx + ty) % 2 === 0) {
+    const canalLit = t.powered !== false;
+    const lampCol = canalLit ? C.warmLamp : C.oilLamp;
+    const lampE = canalLit ? 1.0 : 2.48;
     if ((m & 1) === 0) {
       gSolid.cylinder(tx + 0.5, wallTop, ty + 0.06, 0.011, 0.16, C.iron, 6);
-      gEmis.box(tx + 0.5, wallTop + 0.16, ty + 0.06, 0.032, 0.032, 0.032, C.warmLamp, { e: 1.0 });
+      gEmis.box(tx + 0.5, wallTop + 0.16, ty + 0.06, 0.032, 0.032, 0.032, lampCol, { e: lampE });
     } else if ((m & 8) === 0) {
       gSolid.cylinder(tx + 0.06, wallTop, ty + 0.5, 0.011, 0.16, C.iron, 6);
-      gEmis.box(tx + 0.06, wallTop + 0.16, ty + 0.5, 0.032, 0.032, 0.032, C.warmLamp, { e: 1.0 });
+      gEmis.box(tx + 0.06, wallTop + 0.16, ty + 0.5, 0.032, 0.032, 0.032, lampCol, { e: lampE });
     }
   }
 }

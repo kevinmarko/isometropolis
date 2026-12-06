@@ -827,7 +827,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
       }
       if (tx === 18 && ty === 20) {
         // Explicit guard against roofGarden bollard/bench emissive & metal bloat on (18,20)
-        expect(b.e.pos.length / 3, 'pinned (18,20) emissive verts invariant (no roofGarden bollard)').toBe(504);
+        expect(b.e.pos.length / 3, 'pinned (18,20) emissive verts invariant (no roofGarden bollard)').toBe(714);
         expect(b.m.pos.length / 3, 'pinned (18,20) metal verts invariant (no roofGarden bollard)').toBe(36);
       }
       pinnedOfficeVerts.add((b.s.pos.length + b.e.pos.length + b.g.pos.length + b.m.pos.length) / 3);

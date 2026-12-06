@@ -346,6 +346,7 @@ describe('M5a F15.2 & F15.3: Distinct 3D rail bridges, portals & overpass cleara
       const waterEnd = kind === 'steel_truss' || kind === 'suspension' ? 25 : 23;
       const ctx = makeCtx(w, mesh, 22, y);
       for (let x = 20; x <= waterEnd; x++) {
+        w.tiles[y][x].powered = true;
         emitBridgeTile(ctx, x, y, w.tiles[y][x]);
       }
 

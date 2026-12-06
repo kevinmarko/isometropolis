@@ -279,7 +279,7 @@ function buildFarm(lot: Lot): void {
       0.09,
       boarded ? rgb('#232a33') : wc(SAGE_GLASS),
       10,
-      0,
+      lit > 0 && !boarded ? 0.56 : 0,
       wc(P.steel)
     );
     const nRibs = Math.max(3, Math.round((ghU1 - ghU0) / 0.12) + 1);
@@ -832,6 +832,9 @@ function buildWarehouse(lot: Lot): void {
     }
     f.face(s, 0, v1, 0, 1, -0.072, 0.072, bBase, bBase + lowH * 0.85, timb, 0, 0.004);
     f.face(s, 0, v1, 0, 1, -0.056, 0.056, bBase, bBase + lowH * 0.78, P.door, 0, 0.007);
+    if (lit > 0 && !boarded) {
+      f.box(f.b.e, 0, bBase + lowH * 0.89, v1 + 0.012, 0.022, 0.020, 0.014, WARM_LANTERN, { e: 0.96 });
+    }
     const roofBase = bBase + lowH + 0.006 + upH;
     const rk = r(6);
     if (rk < 0.45) {
@@ -1291,6 +1294,9 @@ function buildGranary(lot: Lot): void {
       f.box(s, bu, bBase, v1 + 0.004, 0.024, h - 0.02, 0.012, wc(P.limestone[3]));
     }
     f.face(s, 0, v1, 0, 1, -0.05, 0.05, bBase, bBase + 0.095, wc(P.timber), 0, 0.006);
+    if (lit > 0 && !boarded) {
+      f.box(f.b.e, 0, bBase + 0.104, v1 + 0.012, 0.022, 0.020, 0.014, WARM_LANTERN, { e: 0.96 });
+    }
     pitchedRoof(f, u0, v0, u1, v1, bBase + h, 0.11, wc(P.terracotta), {
       kind: 'clipped_gable',
       ridgeU: true,
@@ -2982,6 +2988,9 @@ function buildWall(lot: Lot): void {
   f.box(s, 0, 0, 0, th * 1.54, 0.026, th * 1.54, trimCol);
   f.box(s, 0, 0.026, 0, th * 1.40, wH + 0.016, th * 1.40, trimCol);
   f.box(s, 0, wH + 0.042, 0, th * 1.48, 0.014, th * 1.48, shade(trimCol, 1.06));
+  if (lit > 0 && !abandoned && !damaged) {
+    f.box(f.b.e, 0, wH + 0.056, 0, 0.026, 0.024, 0.026, WARM_LANTERN, { e: 0.95 });
+  }
 
   const emitSeg = (u0: number, v0: number, u1: number, v1: number, alongU: boolean): void => {
     // Grounded plinth stopping flush at tile edge

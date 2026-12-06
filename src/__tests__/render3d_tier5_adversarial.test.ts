@@ -2091,6 +2091,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
         t.roadStyle = kind === 'pedestrian_street' ? undefined : kind;
         t.level = 2;
         t.roadDir = 2;
+        t.powered = true;
       }
       world.markAllRenderDirty();
       mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
