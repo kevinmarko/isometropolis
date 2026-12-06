@@ -774,6 +774,7 @@ export function buildTokyoNakaginBlock(lot: Lot): void {
       // Iconic dark round porthole rim + glowing circular porthole pane on +v face
       const pZ = pv + sv * 0.5;
       const isLit = on && ((i + k) % 3 !== 2 || (i === 0 && k === 0));
+      const podE = isLit ? 0.56 + ((i * 7 + k * 13) % 11) * 0.028 : 0;
       f.hcylV(s, pZ + 0.002, pZ + 0.009, pu, cy + podH * 0.52, portR * 1.18, IRON_DARK, 8, true);
       f.box(
         f.b.g,
@@ -784,7 +785,7 @@ export function buildTokyoNakaginBlock(lot: Lot): void {
         portR * 1.4,
         0.004,
         dayGlassTint(P.winDay, WARM_LIT, isLit, 0.16),
-        { e: isLit ? 0.68 : 0 }
+        { e: podE }
       );
     }
   }

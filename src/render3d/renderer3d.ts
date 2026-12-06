@@ -624,6 +624,8 @@ export const LAMP_POOL_REBUILD_MIN_MS = 250;
 export const LAMP_WARM: readonly [number, number, number] = [1.0, 0.55, 0.18];
 export const LAMP_WARM_SOFT: readonly [number, number, number] = [0.65, 0.36, 0.12];
 export const LAMP_COOL: readonly [number, number, number] = [0.62, 0.76, 0.96];
+/** Dim, warm amber oil/gas-lantern spill for unpowered historic cobblestone streets, canals & wooden bridges. */
+export const LAMP_OIL: readonly [number, number, number] = [0.48, 0.22, 0.06];
 
 export interface LampPoolPlacement {
   x: number;
@@ -738,30 +740,33 @@ function forEachLampPoolCandidate(
       if (!t) continue;
       if (t.isTunnel || (t.tunnelTube && !t.tunnelTube.isPortal)) continue;
       const st = t.structure;
+      const powered = t.powered !== false;
 
-      // Elevated highways, ramps & interchanges (including decks passing over surface roads)
+      // Elevated highways, ramps & interchanges (electric lighting: off when unpowered)
       if (st === 'highway_interchange') {
-        if (isMultiTilePrimary(t)) {
+        if (powered && isMultiTilePrimary(t)) {
           const { w, h } = getMultiTileSize(t);
           emit(1, tx + w * 0.5, ty + h * 0.5, 2.6, 'fixed', LAMP_COOL, tileBaseY(t) + HIGHWAY_DECK_H + 0.04);
         }
         continue;
       }
       if (st === 'highway_ramp' || (t.elevatedDeck?.isRamp && t.elevatedDeck.kind !== 'el_rail')) {
-        emit(1, tx + 0.5, ty + 0.5, 1.75, 'highway', LAMP_COOL);
+        if (powered) emit(1, tx + 0.5, ty + 0.5, 1.75, 'highway', LAMP_COOL);
         continue;
       }
       if (t.elevatedDeck?.kind === 'highway') {
-        const pOff = t.elevatedDeck.partnerOffset;
-        if (pOff && (pOff.x !== 0 || pOff.y !== 0)) {
-          if (pOff.x >= 0 && pOff.y >= 0 && (tx + ty) % 2 === 0) {
-            const isNS = pOff.x !== 0;
-            const seamX = isNS ? tx + 1.0 : tx + 0.5;
-            const seamZ = isNS ? ty + 0.5 : ty + 1.0;
-            emit(1, seamX, seamZ, 2.35, 'highway', LAMP_COOL);
+        if (powered) {
+          const pOff = t.elevatedDeck.partnerOffset;
+          if (pOff && (pOff.x !== 0 || pOff.y !== 0)) {
+            if (pOff.x >= 0 && pOff.y >= 0 && (tx + ty) % 2 === 0) {
+              const isNS = pOff.x !== 0;
+              const seamX = isNS ? tx + 1.0 : tx + 0.5;
+              const seamZ = isNS ? ty + 0.5 : ty + 1.0;
+              emit(1, seamX, seamZ, 2.35, 'highway', LAMP_COOL);
+            }
+          } else if ((tx + ty) % 2 === 0) {
+            emit(1, tx + 0.5, ty + 0.5, 1.95, 'highway', LAMP_COOL);
           }
-        } else if ((tx + ty) % 2 === 0) {
-          emit(1, tx + 0.5, ty + 0.5, 1.95, 'highway', LAMP_COOL);
         }
       }
 
@@ -769,8 +774,15 @@ function forEachLampPoolCandidate(
       if (st === 'road') {
         const rs = t.roadStyle ?? 'cobble';
         if (rs === 'cobble') {
-          emit(1, tx + 0.16, ty + 0.16, 1.65, 'ground', LAMP_WARM);
-          emit(2, tx + 0.84, ty + 0.84, 1.65, 'ground', LAMP_WARM);
+          if (powered) {
+            emit(1, tx + 0.16, ty + 0.16, 1.15, 'ground', LAMP_WARM);
+            emit(2, tx + 0.84, ty + 0.84, 1.15, 'ground', LAMP_WARM);
+          } else if ((tx + ty) % 2 === 0) {
+            // Unpowered historic cobblestone streets run on dim, intimate oil lanterns
+            emit(2, tx + 0.16, ty + 0.16, 0.88, 'ground', LAMP_OIL);
+          }
+        } else if (!powered) {
+          // Modern electric streets/avenues/highways go dark without grid power
         } else if (rs === 'street') {
           if ((tx + ty) % 2 === 0) {
             emit(1, tx + 0.18, ty + 0.18, 1.85, 'ground', LAMP_WARM);
@@ -794,48 +806,63 @@ function forEachLampPoolCandidate(
           }
         }
       } else if (st === 'pedestrian_street') {
-        emit(1, tx + 0.78, ty + 0.22, 1.85, 'ground', LAMP_WARM);
+        if (powered) {
+          emit(1, tx + 0.78, ty + 0.22, 1.85, 'ground', LAMP_WARM);
+        } else if ((tx + ty) % 2 === 0) {
+          emit(2, tx + 0.78, ty + 0.22, 0.9, 'ground', LAMP_OIL);
+        }
       } else if (st === 'roundabout') {
-        emit(1, tx + 0.5, ty + 0.5, 2.3, 'ground', LAMP_WARM);
+        if (powered) {
+          emit(1, tx + 0.5, ty + 0.5, 2.3, 'ground', LAMP_WARM);
+        } else if ((t.roadStyle ?? 'cobble') === 'cobble') {
+          emit(2, tx + 0.5, ty + 0.5, 1.05, 'ground', LAMP_OIL);
+        }
       } else if (st === 'toll_booth') {
-        emit(1, tx + 0.5, ty + 0.5, 2.1, 'ground', LAMP_COOL);
+        if (powered) emit(1, tx + 0.5, ty + 0.5, 2.1, 'ground', LAMP_COOL);
       } else if (st === 'canal' && (tx + ty) % 2 === 0) {
         const m = computeRoadTileTopology(tiles, tx, ty).canalMask;
         if ((m & 1) === 0 || (m & 8) === 0) {
-          emit(1, tx + 0.18, ty + 0.18, 1.7, 'fixed', LAMP_WARM, tileBaseY(t) + 0.062);
+          emit(powered ? 1 : 2, tx + 0.18, ty + 0.18, powered ? 1.7 : 0.9, 'fixed', powered ? LAMP_WARM : LAMP_OIL, tileBaseY(t) + 0.062);
         }
       } else if (st === 'drawbridge' || (st === 'bridge' && t.bridgeKind === 'drawbridge')) {
-        const info = getBridgeSpanInfo(tiles, tx, ty);
-        const latCount = info.latMax - info.latMin + 1;
-        if (latCount < 2 || info.isLatPrimary) {
-          const latCenter =
-            latCount >= 2 ? (info.latMin + info.latMax + 1) * 0.5 : info.axis === 'EW' ? ty + 0.5 : tx + 0.5;
-          const lx = info.axis === 'EW' ? tx + 0.5 : latCenter;
-          const lz = info.axis === 'EW' ? latCenter : ty + 0.5;
-          const isHwyBridge = t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated';
-          const col = isHwyBridge ? LAMP_COOL : LAMP_WARM;
-          if (t.drawbridgeOpen) {
-            if (info.spanLen >= 3 && (info.indexInSpan === 0 || info.indexInSpan === info.spanLen - 1)) {
-              emit(1, lx, lz, 1.75, 'bridge', col);
+        if (powered) {
+          const info = getBridgeSpanInfo(tiles, tx, ty);
+          const latCount = info.latMax - info.latMin + 1;
+          if (latCount < 2 || info.isLatPrimary) {
+            const latCenter =
+              latCount >= 2 ? (info.latMin + info.latMax + 1) * 0.5 : info.axis === 'EW' ? ty + 0.5 : tx + 0.5;
+            const lx = info.axis === 'EW' ? tx + 0.5 : latCenter;
+            const lz = info.axis === 'EW' ? latCenter : ty + 0.5;
+            const isHwyBridge = t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated';
+            const col = isHwyBridge ? LAMP_COOL : LAMP_WARM;
+            if (t.drawbridgeOpen) {
+              if (info.spanLen >= 3 && (info.indexInSpan === 0 || info.indexInSpan === info.spanLen - 1)) {
+                emit(1, lx, lz, 1.75, 'bridge', col);
+              }
+            } else {
+              emit(1, lx, lz, 1.85, 'bridge', col);
             }
-          } else {
-            emit(1, lx, lz, 1.85, 'bridge', col);
           }
         }
       } else if (st === 'bridge') {
-        const info = getBridgeSpanInfo(tiles, tx, ty);
-        const latCount = info.latMax - info.latMin + 1;
-        const isHwyBridge = t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated';
-        const col = isHwyBridge ? LAMP_COOL : LAMP_WARM;
-        if (t.bridgeKind === 'suspension' && latCount >= 2) {
-          if (info.isLatPrimary && info.indexInSpan % 2 === 0) {
-            const latCenter = (info.latMin + info.latMax + 1) * 0.5;
-            const lx = info.axis === 'EW' ? tx + 0.5 : latCenter;
-            const lz = info.axis === 'EW' ? latCenter : ty + 0.5;
-            emit(1, lx, lz, 2.4, 'bridge', col);
+        const isHistoricBridge = t.bridgeKind === 'stone_arch' || t.bridgeKind === 'covered_bridge';
+        if (powered) {
+          const info = getBridgeSpanInfo(tiles, tx, ty);
+          const latCount = info.latMax - info.latMin + 1;
+          const isHwyBridge = t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated';
+          const col = isHwyBridge ? LAMP_COOL : LAMP_WARM;
+          if (t.bridgeKind === 'suspension' && latCount >= 2) {
+            if (info.isLatPrimary && info.indexInSpan % 2 === 0) {
+              const latCenter = (info.latMin + info.latMax + 1) * 0.5;
+              const lx = info.axis === 'EW' ? tx + 0.5 : latCenter;
+              const lz = info.axis === 'EW' ? latCenter : ty + 0.5;
+              emit(1, lx, lz, 2.4, 'bridge', col);
+            }
+          } else if ((tx + ty) % 2 === 0) {
+            emit(1, tx + 0.5, ty + 0.5, 1.85, 'bridge', col);
           }
-        } else if ((tx + ty) % 2 === 0) {
-          emit(1, tx + 0.5, ty + 0.5, 1.85, 'bridge', col);
+        } else if (isHistoricBridge && (tx + ty) % 2 === 0) {
+          emit(2, tx + 0.5, ty + 0.5, 0.95, 'bridge', LAMP_OIL);
         }
       } else if (st === 'park') {
         if ((tx + ty) % 2 === 0 && isLotLit(t)) {
@@ -855,8 +882,9 @@ function forEachLampPoolCandidate(
 }
 
 const LAMP_SURFACES: readonly LampPoolSurface[] = ['ground', 'bridge', 'highway', 'overpass', 'fixed'];
-const LAMP_COLORS: readonly (readonly [number, number, number])[] = [LAMP_WARM, LAMP_WARM_SOFT, LAMP_COOL];
-const lampColorIndex = (c: readonly [number, number, number]): number => (c === LAMP_WARM ? 0 : c === LAMP_WARM_SOFT ? 1 : 2);
+const LAMP_COLORS: readonly (readonly [number, number, number])[] = [LAMP_WARM, LAMP_WARM_SOFT, LAMP_COOL, LAMP_OIL];
+const lampColorIndex = (c: readonly [number, number, number]): number =>
+  c === LAMP_WARM ? 0 : c === LAMP_WARM_SOFT ? 1 : c === LAMP_COOL ? 2 : 3;
 
 /**
  * Reusable struct-of-arrays candidate buffer: one map walk fills it (tier, x, z, diameter, surface, colour index,
@@ -2674,13 +2702,12 @@ varying vec3 vColor;
 void main() {
   float d = length(vUv * 2.0 - 1.0);
   if (d >= 1.0) discard;
-  // Bright core + soft tail (closer to a lamp's inverse-square spill than a flat-topped disc). The old single
-  // pow(1-d, 1.8) * 0.8 disc summed additively along a street into a clipped amber blanket at night; with most
-  // energy in the core, overlapping tails now add up to a gentle fill and each lamp still reads on its own.
+  // Subtle inverse-square core + restrained tail so powered street lamps cast grounded pools on pavement
+  // without washing out roads or competing with lit building windows.
   float r = 1.0 - d;
-  float core = r * r * r * r;
-  float tail = r * r;
-  float falloff = (core * 0.62 + tail * 0.16) * smoothstep(1.0, 0.7, d);
+  float core = r * r * r * r * r;
+  float tail = r * r * r;
+  float falloff = (core * 0.16 + tail * 0.042) * smoothstep(1.0, 0.55, d);
   float visFade = smoothstep(0.05, 0.15, uNight);
   vec3 col = vColor * (falloff * uNight * visFade);
   gl_FragColor = vec4(col, 1.0);
@@ -2710,7 +2737,7 @@ void main() {
       this._tmpNorm.set(p.nx[i], p.ny[i], p.nz[i]);
       this._tmpQuat.setFromUnitVectors(_UP, this._tmpNorm);
       this._tmpPos.set(p.x[i], p.y[i], p.z[i]);
-      const d = p.diameter[i] * 1.2;
+      const d = p.diameter[i] * 0.74;
       this._tmpScale.set(d, 1, d);
       this._tmpMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
       this.lampPoolMesh.setMatrixAt(i, this._tmpMat);

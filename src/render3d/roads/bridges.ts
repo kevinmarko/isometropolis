@@ -421,8 +421,10 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
       const a = cableAt(u, side, dy + 0.06);
       const b = cableAt(u, side, cy);
       emitStrut3D(gMetal, a, b, 0.0085, C.ggHanger);
-      // String of small warm lights along the main cable (night glow, `aEmis` 1.0 so the window schedule leaves it lit).
-      gEmis.box(b[0], b[1] + 0.016, b[2], 0.032, 0.032, 0.032, C.cableLight, { e: 1.0 });
+      // String of small warm lights along the main cable (electric: off when unpowered).
+      if (t?.powered !== false) {
+        gEmis.box(b[0], b[1] + 0.016, b[2], 0.032, 0.032, 0.032, C.cableLight, { e: 1.0 });
+      }
     }
   }
 
@@ -747,8 +749,12 @@ function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
     gSolid.box(px, bot, pz, 0.18, pierH, 0.18, C.stoneDark, { top: C.stoneLight });
     gSolid.box(px, deckY, pz, 0.14, 0.36, 0.14, C.stoneMid, { top: C.stoneLight });
     gSolid.hipRoof(px, deckY + 0.36, pz, 0.17, 0.17, 0.10, C.slateRoof);
-    gEmis.box(px, deckY + 0.24, pz, 0.15, 0.06, 0.08, C.warmLamp, { e: 0.9 });
-    gEmis.box(px, deckY + 0.47, pz, 0.032, 0.032, 0.032, isOpen ? C.beaconRed : C.warmLamp, { e: 1.0 });
+    if (t.powered !== false) {
+      gEmis.box(px, deckY + 0.24, pz, 0.15, 0.06, 0.08, C.warmLamp, { e: 0.9 });
+      gEmis.box(px, deckY + 0.47, pz, 0.032, 0.032, 0.032, isOpen ? C.beaconRed : C.warmLamp, { e: 1.0 });
+    } else {
+      gSolid.box(px, deckY + 0.24, pz, 0.15, 0.06, 0.08, C.slateRoof);
+    }
   };
 
   if (info.indexInSpan === 0 || info.spanLen === 1) {
@@ -1334,7 +1340,9 @@ function emitRailHellGateArchTile(ctx: ChunkBuildContext, tx: number, ty: number
       // Stepped Beaux-Arts granite cornice cap & architectural lantern
       gSolid.box(lx, towerTopY, lz, 0.26, 0.055, 0.23, C.graniteCap, { rotY: tRot });
       gSolid.box(lx, towerTopY + 0.055, lz, 0.18, 0.05, 0.16, C.graniteDark, { rotY: tRot });
-      gEmis.box(lx, towerTopY + 0.105, lz, 0.042, 0.042, 0.042, C.warmLamp, { e: 0.9 });
+      if (t?.powered !== false) {
+        gEmis.box(lx, towerTopY + 0.105, lz, 0.042, 0.042, 0.042, C.warmLamp, { e: 0.9 });
+      }
     }
 
     // Dressed-granite overhead portal lintel & parapet cornice clearing the rail catenary (deckY + 0.42)
@@ -1442,7 +1450,11 @@ function emitCoveredBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number): 
       const wx = f.x + f.nx * side * (wallHalf + 0.008);
       const wz = f.z + f.nz * side * (wallHalf + 0.008);
       gSolid.box(wx, f.y + 0.145, wz, 0.13, 0.09, 0.018, C.white, { rotY });
-      gEmis.box(wx + f.nx * side * 0.005, f.y + 0.155, wz + f.nz * side * 0.005, 0.095, 0.068, 0.012, C.warmLamp, { e: 0.85, rotY });
+      if (t?.powered !== false) {
+        gEmis.box(wx + f.nx * side * 0.005, f.y + 0.155, wz + f.nz * side * 0.005, 0.095, 0.068, 0.012, C.warmLamp, { e: 0.85, rotY });
+      } else {
+        gEmis.box(wx + f.nx * side * 0.005, f.y + 0.155, wz + f.nz * side * 0.005, 0.095, 0.068, 0.012, C.warmLamp, { e: 2.42, rotY });
+      }
     }
   }
 
@@ -1465,8 +1477,8 @@ function emitCoveredBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number): 
     // Triangular barn-red gable tympanum above the roadway clearance portal
     gSolid.tri(fL, fR, fTop, C.barnRed);
     gSolid.tri(fR, fL, fTop, C.barnRedDark);
-    // Hanging warm brass portal lantern
-    gEmis.box(ef.x, ef.y + wallH - 0.03, ef.z, 0.036, 0.036, 0.036, C.warmLamp, { e: 0.92 });
+    // Hanging warm brass portal lantern (electric when powered, dim oil flame when unpowered)
+    gEmis.box(ef.x, ef.y + wallH - 0.03, ef.z, 0.036, 0.036, 0.036, C.warmLamp, { e: t?.powered !== false ? 0.92 : 2.48 });
   }
 
   // Cut-stone river piers every 2 tiles & shore abutments at ends
@@ -1599,8 +1611,10 @@ function emitSteelArchTile(ctx: ChunkBuildContext, tx: number, ty: number, isRai
         // Vertical tension hangers suspending the deck
         if (i % 2 === 0 && lA > dA + 0.09) {
           emitStrut3D(gMetal, archPt(ua, side, dA + 0.055), pLA, 0.01, C.archBlueHi);
-          // Warm architectural arch rib accent lamp
-          gEmis.box(pUA[0], pUA[1] + 0.022, pUA[2], 0.028, 0.028, 0.028, C.cableLight, { e: 0.95 });
+          // Warm architectural arch rib accent lamp (electric: off when unpowered)
+          if (t?.powered !== false) {
+            gEmis.box(pUA[0], pUA[1] + 0.022, pUA[2], 0.028, 0.028, 0.028, C.cableLight, { e: 0.95 });
+          }
         }
       }
       // Overhead K/X wind bracing where arch clears vehicles/catenary
@@ -1636,7 +1650,9 @@ function emitSteelArchTile(ctx: ChunkBuildContext, tx: number, ty: number, isRai
       gSolid.box(px, tc.y - 0.08, pz, 0.30, uH * 0.6 + 0.08, 0.28, C.graniteTower, { top: C.graniteCap, rotY: tRot });
       gSolid.box(px, tc.y + uH * 0.6, pz, 0.24, uH * 0.4, 0.22, shade(C.graniteTower, 1.06), { top: C.graniteCap, rotY: tRot });
       gSolid.box(px, pyTop, pz, 0.28, 0.05, 0.26, C.graniteCap, { rotY: tRot });
-      gEmis.box(px, pyTop + 0.05, pz, 0.045, 0.045, 0.045, C.warmLamp, { e: 0.95 });
+      if (t?.powered !== false) {
+        gEmis.box(px, pyTop + 0.05, pz, 0.045, 0.045, 0.045, C.warmLamp, { e: 0.95 });
+      }
     }
     gSolid.box(tc.x, tc.y - 0.22, tc.z, 0.34, 0.13, deckW + 0.38, C.graniteTower, { top: C.graniteCap, rotY: tRot });
   }

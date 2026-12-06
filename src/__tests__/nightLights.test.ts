@@ -5,6 +5,7 @@ import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { groundHeightAt } from '../render3d/coords3d.ts';
 import {
   LAMP_COOL,
+  LAMP_OIL,
   LAMP_WARM,
   LAMP_WARM_SOFT,
   MAX_LAMP_POOLS,
@@ -318,6 +319,87 @@ describe('instanced lamp pool coverage & truncation resilience', () => {
     const openRes = collectLampPoolPlacements(tiles, mesh);
     expect(openRes.pools.filter((p) => Math.abs(p.x - 11.5) < 0.2 && Math.abs(p.z - 16.5) < 0.2).length).toBe(0);
     expect(openRes.pools.filter((p) => Math.abs(p.x - 10.5) < 0.2 && Math.abs(p.z - 16.5) < 0.2).length).toBe(1);
+  });
+
+  it('turns off electric street lights & pools when unpowered while keeping dim oil lanterns on historic cobble/canals', () => {
+    const tiles = makeFlatGrid(1);
+    const mesh = new TerrainMeshCache();
+
+    // Unpowered electric streets, highway, ramp, toll booth, and modern bridge -> 0 pools & 0 bulb emissives
+    const darkRoads: Array<[number, number, string, string?]> = [
+      [10, 10, 'road', 'street'],
+      [11, 10, 'road', 'street'],
+      [12, 10, 'road', 'one_way'],
+      [14, 10, 'road', 'tree_avenue'],
+      [15, 10, 'road', 'avenue_4lane'],
+      [16, 10, 'road', 'highway'],
+      [18, 10, 'toll_booth', 'street'],
+    ];
+    for (const [x, y, st, rs] of darkRoads) {
+      tiles[y][x].structure = st as Tile['structure'];
+      if (rs) tiles[y][x].roadStyle = rs as Tile['roadStyle'];
+      tiles[y][x].powered = false;
+    }
+    tiles[12][10].structure = 'highway_ramp';
+    tiles[12][10].elevatedDeck = { kind: 'highway', isRamp: true, rampConnectDir: 2 };
+    tiles[12][10].powered = false;
+
+    // Unpowered historic cobble (even tile) & canal -> dim oil-lamp pool (LAMP_OIL), never bright LAMP_WARM
+    tiles[14][10].structure = 'road';
+    tiles[14][10].roadStyle = 'cobble';
+    tiles[14][10].powered = false;
+    tiles[14][12].structure = 'canal';
+    tiles[14][12].powered = false;
+
+    mesh.rebuildIfNeeded(tiles, 1);
+    const res = collectLampPoolPlacements(tiles, mesh);
+    const near = (x: number, z: number, eps = 0.6) =>
+      res.pools.filter((p) => Math.abs(p.x - x) < eps && Math.abs(p.z - z) < eps);
+
+    // Zero pools on every unpowered electric road/highway/ramp/toll booth
+    for (const [x, y] of darkRoads) {
+      expect(near(x + 0.5, y + 0.5, 0.5).length, `unpowered electric (${x},${y})`).toBe(0);
+    }
+    expect(near(10.5, 12.5, 0.5).length).toBe(0);
+
+    // Historic cobble & canal emit dim oil-lamp pools (LAMP_OIL)
+    const cobbleOil = near(10.5, 14.5, 0.6);
+    expect(cobbleOil.length).toBe(1);
+    expect(cobbleOil[0].color).toBe(LAMP_OIL);
+    expect(LAMP_OIL[0]).toBeLessThan(LAMP_WARM[0] * 0.5);
+
+    const canalOil = near(12.5, 14.5, 0.6);
+    expect(canalOil.length).toBe(1);
+    expect(canalOil[0].color).toBe(LAMP_OIL);
+
+    // 3D road geometry: unpowered electric street emits 0 emissive lamp bulbs; unpowered cobble emits oil-lamp e=2.48
+    const mkCtx = (x0: number, y0: number) => ({
+      state: {} as never,
+      tiles,
+      mesh,
+      x0,
+      y0,
+      x1: x0 + 1,
+      y1: y0 + 1,
+      season: 'Summer' as const,
+      batches: {
+        solid: new GeoBatch(),
+        emissive: new GeoBatch(),
+        glass: new GeoBatch(),
+        metal: new GeoBatch(),
+        ground: new GeoBatch(),
+        water: new GeoBatch(),
+      },
+    });
+    const ctxElec = mkCtx(10, 10);
+    emitSurfaceRoadTile(ctxElec, 10, 10, tiles[10][10]);
+    expect(ctxElec.batches.emissive.emis.filter((v) => v > 0.001).length).toBe(0);
+
+    const ctxCobble = mkCtx(10, 14);
+    emitSurfaceRoadTile(ctxCobble, 10, 14, tiles[14][10]);
+    const cobbleEmis = ctxCobble.batches.emissive.emis.filter((v) => v > 0.001);
+    expect(cobbleEmis.length).toBeGreaterThan(0);
+    expect(cobbleEmis.every((v) => Math.abs(v - 2.48) < 0.01)).toBe(true);
   });
 
   it('caps cleanly at MAX_LAMP_POOLS >= 12288 and avoids southern district blackout on dense 256x256 maps', () => {
