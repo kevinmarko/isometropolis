@@ -10,7 +10,7 @@ import {
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { getNightModifiers } from './seasons.ts';
-import { advanceVenueEvent, isEventVenue, paradeRoadLoads, venueSurgeLoads } from './events.ts';
+import { advanceVenueEvent, isEventVenue, paradeRoadLoads, roadSurgeCap, venueSurgeLoads } from './events.ts';
 import {
   NIGHTLIFE_VENUE_DEFS,
   isNightlifeVenue,
@@ -880,6 +880,7 @@ export function prepareEventSurgesForCitySystems(
     // each entry, so there is one source of truth for the road jam, the transit surge and the event itself). Rival
     // civs keep the plain stadium / opera house cycle below.
     const runsEvents = civ.id === ctx.chosenCivId;
+    const surgeCap = roadSurgeCap(ctx);
     let bigEvents = 0;
     if (runsEvents) {
       for (const v of tourism.activeEventSurges) if (v.eventPhase) bigEvents++;
@@ -996,7 +997,7 @@ export function prepareEventSurgesForCitySystems(
               nextSurgedTiles.push(rt);
             }
             rt.eventSurgeLoad = Math.min(
-              100,
+              surgeCap,
               (rt.eventSurgeLoad ?? 0) + Math.round(roadSurgeLoad * falloff)
             );
           }
@@ -1061,7 +1062,7 @@ export function prepareEventSurgesForCitySystems(
         const rt = tiles[p.y]?.[p.x];
         if (!rt || !isDriveableRoadTile(rt)) continue;
         if (rt.eventSurgeLoad === undefined) nextSurgedTiles.push(rt);
-        rt.eventSurgeLoad = Math.min(100, (rt.eventSurgeLoad ?? 0) + p.load);
+        rt.eventSurgeLoad = Math.min(surgeCap, (rt.eventSurgeLoad ?? 0) + p.load);
       }
     }
 

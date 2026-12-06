@@ -28,7 +28,14 @@ import {
   burstFor,
   confettiPiece,
   crowdProfile,
+  crowdSlotWalker,
   crowdWalker,
+  easeCrowdCount,
+  newCrowdState,
+  newFireworkShow,
+  paradeProgressAfterLive,
+  showLevelAt,
+  updateFireworkShow,
   entrancePoint,
   eventFade,
   fallbackPolylines,
@@ -482,6 +489,145 @@ describe('fireworks and searchlights', () => {
       }
     }
     expect(swayed.size).toBeGreaterThan(6);
+  });
+});
+
+describe('review fixes: fireworks, crowd and parade continuity', () => {
+  it('a rocket launched inside a short kickoff window still bursts after the window closes', () => {
+    const show = newFireworkShow();
+    const b: Burst = { dx: 0, dz: 0, top: 1, age: 0, colour: 0, seed: 0 };
+    const spark: Spark = { dx: 0, dy: 0, dz: 0, alpha: 0 };
+    let burstingAfterClose = 0;
+    let launchedAfterShow = 0;
+    const dt = 1 / 60;
+    for (let t = 0; t < 8; t += dt) {
+      // level is only above zero for the first 0.24 s (live p < 0.06 at 1x)
+      updateFireworkShow(show, t < 0.24 ? 0.7 : 0, t);
+      for (let slot = 0; slot < FIREWORK_SLOTS; slot++) {
+        burstFor(4, slot, t, b);
+        const lvl = showLevelAt(show, t - b.age);
+        const bursting = b.age > FIREWORK_RISE_SEC && b.age < FIREWORK_RISE_SEC + FIREWORK_SPARK_LIFE;
+        if (bursting && lvl > 0 && t > 0.4) {
+          burstingAfterClose++;
+          sparkAt(b, 0, b.age - FIREWORK_RISE_SEC, spark);
+          expect(lvl).toBeCloseTo(0.7, 5);
+        }
+        if (t - b.age > 3 && lvl > 0) launchedAfterShow++;
+      }
+    }
+    expect(burstingAfterClose).toBeGreaterThan(20);
+    expect(launchedAfterShow).toBe(0);
+  });
+
+  it('draws kickoff fireworks in the renderer after the level has dropped back to zero', () => {
+    const world = new WorldState();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+    const run = (kickoff: boolean): number => {
+      const fx = new EventFx(new THREE.Group(), new THREE.Group());
+      const { emitter } = fakeEmitter();
+      world.events = [cityEvent({ id: 41, phase: 'live', phaseProgress: kickoff ? 0.01 : 0.4, phaseTicksTotal: 3 })];
+      fx.update(world, mesh, 10, 1, 140, 140, 40, emitter);
+      world.events = [cityEvent({ id: 41, phase: 'live', phaseProgress: 0.4, phaseTicksTotal: 3 })];
+      let best = 0;
+      for (let t = 10.25; t < 12.5; t += 0.05) {
+        fx.update(world, mesh, t, 1, 140, 140, 40, emitter);
+        best = Math.max(best, fx.lastParticles);
+      }
+      fx.dispose();
+      return best;
+    };
+    expect(run(true)).toBeGreaterThan(run(false) + 20);
+  });
+
+  it('the crowd shrinks and grows smoothly across arriving -> live -> egress, and egress walkers start at the doors', () => {
+    const poly = makePolyline([
+      { x: 0, z: 0 },
+      { x: 12, z: 0 },
+    ]);
+    const cs = newCrowdState(0);
+    const w: Walker = { x: 0, z: 0, hx: 0, hz: 0, swing: 0, scale: 1 };
+    const target = (t: number): { n: number; dir: 1 | -1 } => (t < 10 ? { n: 60, dir: 1 } : t < 25 ? { n: 7, dir: 1 } : { n: 60, dir: -1 });
+    let prevVisible = -1;
+    let prevSlots = new Set<number>();
+    let maxDrop = 0;
+    let maxRise = 0;
+    let minLive = Infinity;
+    let spawned = 0;
+    let spawnedAtDoors = 0;
+    for (let t = 0; t < 45; t += 1 / 30) {
+      const tg = target(t);
+      const count = easeCrowdCount(cs, tg.n, t);
+      const now = new Set<number>();
+      for (let i = 0; i < MAX_CROWD_PER_EVENT; i++) {
+        if (crowdSlotWalker(cs, 5, i, 2, count, tg.dir, t, poly, w) === null || w.scale < 0.03) continue;
+        now.add(i);
+        if (t > 25 && !prevSlots.has(i) && prevVisible >= 0) {
+          spawned++;
+          if (w.x > 12 - 1.2) spawnedAtDoors++;
+        }
+      }
+      if (t > 1 && prevVisible >= 0) {
+        maxDrop = Math.max(maxDrop, prevVisible - now.size);
+        maxRise = Math.max(maxRise, now.size - prevVisible);
+      }
+      if (t > 20 && t < 25) minLive = Math.min(minLive, now.size);
+      prevVisible = now.size;
+      prevSlots = now;
+    }
+    expect(maxDrop).toBeLessThanOrEqual(4);
+    expect(maxRise).toBeLessThanOrEqual(6);
+    expect(minLive).toBeLessThan(25);
+    expect(spawned).toBeGreaterThan(20);
+    expect(spawnedAtDoors / spawned).toBeGreaterThan(0.9);
+  });
+
+  it('a parade keeps marching early in egress instead of vanishing', () => {
+    const world = new WorldState();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+    const fx = new EventFx(new THREE.Group(), new THREE.Group());
+    const { emitter, got } = fakeEmitter();
+    const route: Coord[] = Array.from({ length: 25 }, (_, i) => ({ x: 125 + i, y: 142 }));
+    const mk = (phase: CityEventPhase, p: number): CityEvent[] => [
+      cityEvent({ id: 51, kind: 'parade', venue: 'road', x: 125, y: 142, w: 1, h: 1, phase, phaseProgress: p, phaseTicksTotal: 10, route, attendance: 800 } as Partial<CityEvent>),
+    ];
+    world.events = mk('live', 0.6);
+    for (let t = 8; t < 9; t += 0.1) fx.update(world, mesh, t, 0.2, 138, 142, 40, emitter);
+    got.length = 0;
+    world.events = mk('egress', 0);
+    fx.update(world, mesh, 9.1, 0.2, 138, 142, 40, emitter);
+    expect(got.length).toBeGreaterThan(0);
+    // and eventually the whole train has passed the end
+    for (let t = 9.2; t < 60; t += 0.5) {
+      got.length = 0;
+      fx.update(world, mesh, t, 0.2, 138, 142, 40, emitter);
+    }
+    expect(got.length).toBe(0);
+    expect(paradeProgressAfterLive(0.5, 0.1, 3)).toBeCloseTo(0.8, 5);
+    expect(paradeProgressAfterLive(0.9, 0.1, 30)).toBe(1);
+    fx.dispose();
+  });
+
+  it('the tick estimate adapts within two ticks of a speed change and ignores a pause', () => {
+    const e = { phase: 'live' as CityEventPhase, phaseProgress: 0, phaseTicksTotal: 100 };
+    const tr = newProgressTrack(e, 0);
+    let t = 0;
+    const tick = (dt: number): void => {
+      t += dt;
+      e.phaseProgress += 0.01;
+      advanceProgress(tr, e, t);
+    };
+    for (let i = 0; i < 4; i++) tick(1.35);
+    expect(tr.tickSec).toBeCloseTo(1.35, 1);
+    tick(0.3375);
+    tick(0.3375);
+    expect(Math.abs(tr.tickSec - 0.3375)).toBeLessThan(0.05);
+    // a long pause nudges the estimate but the next normal tick brings it back
+    tick(12);
+    tick(0.3375);
+    tick(0.3375);
+    expect(Math.abs(tr.tickSec - 0.3375)).toBeLessThan(0.1);
   });
 });
 

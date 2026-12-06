@@ -13,7 +13,7 @@ import { isNaturalTile, terrainSurfaceHeightAt } from '../terrainField.ts';
 import { roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
 import { frontRot } from '../buildings/kit.ts';
 import { precipitationAt } from '../fx/weather3d.ts';
-import { ArchetypeId, DynamicEmitter } from './types.ts';
+import { ArchetypeId, DynamicEmitter, POOL_CAPS } from './types.ts';
 import { clamp } from './paths.ts';
 import { WalkTripManager } from './walkTrips.ts';
 import {
@@ -227,6 +227,40 @@ export function ambientBudgetFor(viewR: number): number {
   return AMBIENT_BUDGET_FAR;
 }
 
+/** Pre-used pool slots are rounded up to this step; the manager holds the value (hysteresis) against wobble. */
+export const RESERVE_STEP = 16;
+/**
+ * Share of ambient / walk-trip walkers that emit into the shared 'pedestrian' pool; the rest are commuters
+ * (separate 'commuter' pool, ~30-40% of the mix in the generators), workers and scholars. Slightly above the
+ * typical share so the pool is not overrun in park-heavy views, but without over-thinning.
+ */
+export const PEDESTRIAN_POOL_SHARE = 0.7;
+
+/**
+ * Next held reserve for this frame's pre-used slot count: rounded up to `RESERVE_STEP`, follows a rise at once and
+ * a drop only once it is more than two steps below, so a crowd wobbling by a walker never toggles the thinning.
+ */
+export function holdPedestrianReserve(held: number, reserved: number): number {
+  const q = Math.ceil(Math.max(0, reserved) / RESERVE_STEP) * RESERVE_STEP;
+  return q > held || q < held - 2 * RESERVE_STEP ? q : held;
+}
+
+/**
+ * Splits the shared 'pedestrian' instance pool between the walk-trip and ambient walkers. `reserved` is what
+ * event crowds, parade marchers, suspects and unit people already took (callers pass a held, step-rounded
+ * value). With spare room both budgets come back unchanged; otherwise both shrink by the same factor (the
+ * keep-hash cutoffs then drop the same people every frame).
+ */
+export function splitPedestrianPool(
+  cap: number, reserved: number, ambient: number, trips: number, share = PEDESTRIAN_POOL_SHARE
+): { ambient: number; trips: number } {
+  const wanted = (ambient + trips) * share;
+  const avail = Math.max(0, cap - Math.max(0, reserved));
+  if (wanted <= avail) return { ambient, trips };
+  const f = avail / wanted;
+  return { ambient: Math.floor(ambient * f), trips: Math.floor(trips * f) };
+}
+
 /** Fraction of in-view walkers kept in sparse views when zoomed out (replaces the old 1/2, 1/3 strides). */
 function zoomKeepFor(viewR: number): number {
   if (viewR <= THIN_R1) return 1;
@@ -438,6 +472,7 @@ export class PedestrianManager {
   private readonly _bins = new Uint16Array(KEEP_BINS);
   /** Eligible walkers inside the view last frame, before thinning (for tests / debugging). */
   public lastAmbientInView = 0;
+  private reserveHeld = 0;
   /** Seated people emitted last frame (for tests / debugging). */
   public lastAmbientSeated = 0;
 
@@ -1179,8 +1214,11 @@ export class PedestrianManager {
     targetZ: number,
     cullR: number,
     emitter: DynamicEmitter,
-    deferRebuild = false
+    deferRebuild = false,
+    /** 'pedestrian' pool slots other systems (event crowds, suspects) already filled this frame. */
+    reservedPedestrianSlots = 0
   ): void {
+    let reservedPed = reservedPedestrianSlots;
     this.rebuildAmbientIfNeeded(state, timeSec, deferRebuild);
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
@@ -1263,7 +1301,11 @@ export class PedestrianManager {
         : 0;
       const tint = this.getUnitTint(state, u, raining);
       emitter.emitVehicle(arch, u.x, sampled.y + bounce, u.y, track.hx, 0, track.hz, tint, 1, swing);
+      if (arch === 'pedestrian') reservedPed++;
     }
+    const rawAmbient = ambientBudgetFor(viewR);
+    this.reserveHeld = holdPedestrianReserve(this.reserveHeld, reservedPed);
+    const split = splitPedestrianPool(POOL_CAPS.pedestrian, this.reserveHeld, rawAmbient, Math.round(rawAmbient * 0.5));
 
     // Prune stale tracks
     if (this.tracks.size > state.units.length + 16 || stamp % 120 === 0) {
@@ -1276,7 +1318,7 @@ export class PedestrianManager {
     if (cullR2 >= 0) {
       this.walkTrips.update(
         state, mesh, timeSec, targetX, targetZ, viewR,
-        Math.round(ambientBudgetFor(viewR) * 0.5), zoomKeepFor(viewR), raining, emitter, deferRebuild
+        split.trips, zoomKeepFor(viewR), raining, emitter, deferRebuild
       );
     }
 
@@ -1354,7 +1396,7 @@ export class PedestrianManager {
       bins[(w.keep * KEEP_BINS) | 0]++;
     }
     this.lastAmbientInView = inView;
-    const limit = Math.min(ambientBudgetFor(viewR), Math.ceil(inView * zoomKeepFor(viewR)));
+    const limit = Math.min(split.ambient, Math.ceil(inView * zoomKeepFor(viewR)));
     this.lastAmbientSeated = 0;
     let cutoff = 0; // keep-bins below this stay
     for (let acc = 0; cutoff < KEEP_BINS && acc + bins[cutoff] <= limit; cutoff++) acc += bins[cutoff];
