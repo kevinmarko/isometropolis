@@ -25,6 +25,21 @@ import { MAP_SIZE, StructureType, Tile, WorldContext } from '../types.ts';
 export const CENSUS_MAX_AGE_S = 0.25;
 
 /**
+ * Age bound in force. Defaults to CENSUS_MAX_AGE_S. The age bound only exists to catch structures written straight into
+ * a tile (tests; no `markTileDirty`, no tick), and at 60 fps it makes about 50 of every 62 realtime walks (~1.5 ms
+ * each). The shipping game can opt in to `setRealtimeCensusMaxAge(TRUSTED_CENSUS_MAX_AGE_S)`: placement, demolition,
+ * capture and every AI build still invalidate at once (`renderDirtyVersion`, `totalTicks`), and a structure written
+ * without either signal is noticed within one macro tick (1.35 s at 1x; the end-of-tick census is walked fresh) or
+ * this bound, whichever comes first. Tests keep the default.
+ */
+export const TRUSTED_CENSUS_MAX_AGE_S = 4;
+let censusMaxAgeS = CENSUS_MAX_AGE_S;
+
+export function setRealtimeCensusMaxAge(seconds: number): void {
+  censusMaxAgeS = Math.max(CENSUS_MAX_AGE_S, seconds);
+}
+
+/**
  * Every structure some realtime consumer filters for: supply hubs (warfare.collectSupplyHubsByCiv), naval blockade
  * ports and escorts (warfare.evaluateNavalBlockades), aura / healing lookups (units.stepUnitsRealtime) and drawbridges.
  */
@@ -112,7 +127,7 @@ export function getRealtimeStructureCensus(ctx: WorldContext, dt: number): Struc
     entry.tiles === ctx.tiles &&
     entry.dirtyVersion === dirtyVersion &&
     entry.totalTicks === totalTicks &&
-    entry.age + dt < CENSUS_MAX_AGE_S
+    entry.age + dt < censusMaxAgeS
   ) {
     entry.age += dt;
     entry.fresh = false;

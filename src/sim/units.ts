@@ -26,6 +26,7 @@ import { getDeityModifiers } from './pantheon.ts';
 import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
+import { noteElementsTile } from './elements.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
@@ -1361,6 +1362,53 @@ function patrolPoliceCar(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt:
   }
 }
 
+/**
+ * Living paladins by civ for the Paladin Valor aura, rebuilt each frame into the same Map and arrays (the frame used to
+ * allocate a Map and one array per civ with a paladin). A civ without a paladin has no entry or an empty array, which
+ * `hasOtherPaladinNear` treats alike. The arrays keep references to units until the next frame rebuilds them.
+ */
+const paladinIndex = new Map<number, UnitAgent[]>();
+function rebuildPaladinIndex(units: UnitAgent[]): Map<number, UnitAgent[]> {
+  for (const arr of paladinIndex.values()) arr.length = 0;
+  for (const pu of units) {
+    if (pu.hp > 0 && pu.role === 'paladin' && pu.civId !== null && !pu.isRaider) {
+      let arr = paladinIndex.get(pu.civId);
+      if (!arr) {
+        arr = [];
+        paladinIndex.set(pu.civId, arr);
+      }
+      arr.push(pu);
+    }
+  }
+  return paladinIndex;
+}
+
+/** True when a paladin other than `u` stands within the Valor aura radius (3.8 tiles) of it. */
+function hasOtherPaladinNear(pals: UnitAgent[] | undefined, u: UnitAgent): boolean {
+  if (pals === undefined) return false;
+  for (let i = 0; i < pals.length; i++) {
+    const p = pals[i];
+    if (p.id !== u.id && Math.hypot(p.x - u.x, p.y - u.y) <= 3.8) return true;
+  }
+  return false;
+}
+
+/** True when any of `tiles` (a structure's top-left tile; its centre is +0.5) is within `r` of (x, y). */
+function anyTileWithin(tiles: Tile[] | undefined, x: number, y: number, r: number): boolean {
+  if (tiles === undefined) return false;
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    if (Math.hypot(t.x + 0.5 - x, t.y + 0.5 - y) <= r) return true;
+  }
+  return false;
+}
+
+/** True when this civ is at war with anyone (what `Object.values(relations).includes('war')` answered, no array). */
+function hasWarRelation(relations: Record<number, string>): boolean {
+  for (const k in relations) if (relations[k] === 'war') return true;
+  return false;
+}
+
 export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   if (dt <= 0) return;
   scanClock += dt;
@@ -1376,19 +1424,11 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   // Identify completed War Forges, Granaries, Hospitals, Barracks, Citadels, Sea Forts, and Paladins for aura lookups
   const { forgedCivs, granariesByCiv, hospitalsByCiv, barracksByCiv, citadelsByCiv, seaFortsByCiv } =
     collectAuraStructures(census);
-  const paladinsByCiv = new Map<number, UnitAgent[]>();
-
-  for (const pu of ctx.units) {
-    if (pu.hp > 0 && pu.role === 'paladin' && pu.civId !== null && !pu.isRaider) {
-      const arr = paladinsByCiv.get(pu.civId) ?? [];
-      arr.push(pu);
-      paladinsByCiv.set(pu.civId, arr);
-    }
-  }
+  const paladinsByCiv = rebuildPaladinIndex(ctx.units);
 
   // 1. Star Citadel, Coastal Sea Fort, Watchtower, Arcane Sanctum & Town Hall Defensive Volleys
   if (ctx.rng() < dt * 2.2) {
-    const hasWar = ctx.civs.some((c) => c.isAlive && Object.values(c.relations).includes('war'));
+    const hasWar = ctx.civs.some((c) => c.isAlive && hasWarRelation(c.relations));
     const hasRaiders = ctx.units.some((u) => u.hp > 0 && u.isRaider);
     for (const target of ctx.units) {
       if (target.hp <= 0) continue;
@@ -1515,22 +1555,21 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
     // Hospital, Barracks, Citadel, Sea Fort, Paladin Valor & Relic healing/resupply for wounded friendly units
     if (civ && u.hp < u.maxHp) {
-      const hospitals = hospitalsByCiv.get(civ.id);
-      if (hospitals && hospitals.some((h) => Math.hypot(h.x + 0.5 - u.x, h.y + 0.5 - u.y) <= 5.2)) {
+      if (anyTileWithin(hospitalsByCiv.get(civ.id), u.x, u.y, 5.2)) {
         u.hp = Math.min(u.maxHp, u.hp + 9 * dt);
       }
-      const garrisons = [...(barracksByCiv.get(civ.id) ?? []), ...(citadelsByCiv.get(civ.id) ?? [])];
-      if (garrisons.some((g) => Math.hypot(g.x + 0.5 - u.x, g.y + 0.5 - u.y) <= 4.5)) {
+      if (
+        anyTileWithin(barracksByCiv.get(civ.id), u.x, u.y, 4.5) ||
+        anyTileWithin(citadelsByCiv.get(civ.id), u.x, u.y, 4.5)
+      ) {
         u.hp = Math.min(u.maxHp, u.hp + 5.5 * dt);
       }
       if (u.role === 'warship' || u.role === 'boat' || u.role === 'ferry' || u.role === 'cargo_ship') {
-        const forts = seaFortsByCiv.get(civ.id) ?? [];
-        if (forts.some((f) => Math.hypot(f.x + 0.5 - u.x, f.y + 0.5 - u.y) <= 6.0)) {
+        if (anyTileWithin(seaFortsByCiv.get(civ.id), u.x, u.y, 6.0)) {
           u.hp = Math.min(u.maxHp, u.hp + 7.0 * dt);
         }
       }
-      const pals = paladinsByCiv.get(civ.id) ?? [];
-      if (pals.some((p) => p.id !== u.id && Math.hypot(p.x - u.x, p.y - u.y) <= 3.8)) {
+      if (hasOtherPaladinNear(paladinsByCiv.get(civ.id), u)) {
         u.hp = Math.min(u.maxHp, u.hp + 4.0 * dt);
       }
       if (relicMods.regenPerSec > 0 && u.inSupply !== false) {
@@ -1599,6 +1638,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         });
         if (isFly && under && under.elevation > 0 && under.blessedTimer <= 0) {
           under.onFire = Math.max(under.onFire, 4);
+          noteElementsTile(ctx, under.x, under.y);
         }
       } else {
         if (u.stateTimer <= 0) {
@@ -1635,7 +1675,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if ((arrived || nearHit) && hitTile && hitTile.structure !== 'none' && hitTile.structure !== 'ruins' && u.cooldown <= 0) {
           u.cooldown = 1.4;
           hitTile.hp -= (u.attack * 1.45) / getFortHpMult(ctx, hitTile.ownerCivId);
-          if (isFly && hitTile.blessedTimer <= 0) hitTile.onFire = Math.max(hitTile.onFire, 5);
+          if (isFly && hitTile.blessedTimer <= 0) {
+            hitTile.onFire = Math.max(hitTile.onFire, 5);
+            noteElementsTile(ctx, hitTile.x, hitTile.y);
+          }
           ctx.spawnEffect({
             type: isFly ? 'fire_breath' : 'shockwave',
             x: u.x,
@@ -2021,6 +2064,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             }
             if (site.structure === 'none' && site.resourceAmount > 0) {
               site.resourceAmount = Math.max(0, site.resourceAmount - 5);
+              noteElementsTile(ctx, site.x, site.y);
               if (site.resourceAmount === 0) {
                 site.resourceNode = 'none';
                 if (site.terrain === 'forest') site.terrain = 'grass';
@@ -3126,8 +3170,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     deityMods: DeityMods
   ): void => {
     const forgeMult = forgedCivs.has(civ.id) ? 1.25 : 1.0;
-    const pals = paladinsByCiv.get(civ.id) ?? [];
-    const valorMult = pals.some((p) => p.id !== u.id && Math.hypot(p.x - u.x, p.y - u.y) <= 3.8) ? 1.15 : 1.0;
+    const valorMult = hasOtherPaladinNear(paladinsByCiv.get(civ.id), u) ? 1.15 : 1.0;
     const supplyMult = u.inSupply === false ? 0.8 : 1.0;
     const relicAtkMult = u.role === 'warship' ? relicMods.navalAtkMult : relicMods.landAtkMult;
     const combatMult =
