@@ -238,10 +238,11 @@ describe('3D Subway Rolling Stock & NYC Subway-to-Rail Portal Through-Running', 
   });
 });
 
-describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordic)', () => {
-  it('registers all 4 new DistrictArchTheme entries in DISTRICT_THEME_DEFS and index.html', async () => {
+describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Classic Themes)', () => {
+  it('registers all 8 DistrictArchTheme entries in DISTRICT_THEME_DEFS and index.html', async () => {
     const fsMod = (await import('node:fs' as string)) as { readFileSync(p: string, enc: string): string };
     const html = fsMod.readFileSync(new URL('../../index.html', import.meta.url).pathname, 'utf-8');
+    expect(WORLD_STYLE_THEMES.size).toBe(8);
     for (const theme of WORLD_STYLE_THEMES) {
       expect(DISTRICT_THEME_DEFS[theme]).toBeDefined();
       expect(DISTRICT_THEME_DEFS[theme].label.length).toBeGreaterThan(4);
@@ -250,23 +251,24 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
     expect(html).toContain('id="btn-ug-portal"');
   });
 
-  it('directly builds all 148 world-style buildings (9 Low + 11 Medium + 17 High per style) cleanly across 1x1, 2x2, and 3x3 lots with zero z-fighting, strict bounds, LOD crown retention, and lit=0 zero-emissive', () => {
+  it('directly builds all 308 style buildings (57 per real-world style + 20 per classic style) cleanly across 1x1, 2x2, and 3x3 lots with zero z-fighting, strict bounds, LOD crown retention, and lit=0 zero-emissive', () => {
     const w = makeFlatWorld();
     const civ = w.getChosenCiv();
     const mesh = new TerrainMeshCache();
     mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
 
     const skyscrapers = WORLD_STYLE_BUILDERS.filter((e) => e.skyscraper);
-    expect(skyscrapers.length).toBe(68);
-    expect(WORLD_STYLE_BUILDERS.length).toBe(148);
+    expect(skyscrapers.length).toBe(148);
+    expect(WORLD_STYLE_BUILDERS.length).toBe(308);
 
-    // Every style has 37 buildings: 9 Low Density (D1), 11 Medium Density (D2), and 17 High Density (D3) skyscrapers
+    const realWorldThemes = new Set(['nyc_brownstone', 'parisian_haussmann', 'tokyo_modern', 'nordic_timber']);
     for (const theme of WORLD_STYLE_THEMES) {
       const inTheme = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme);
-      expect(inTheme.length, `${theme} total builder count`).toBe(37);
-      expect(inTheme.filter((e) => e.density === 1).length, `${theme} D1 count`).toBe(9);
-      expect(inTheme.filter((e) => e.density === 2).length, `${theme} D2 count`).toBe(11);
-      expect(inTheme.filter((e) => e.density === 3).length, `${theme} D3 count`).toBe(17);
+      const isWorld = realWorldThemes.has(theme);
+      expect(inTheme.length, `${theme} total builder count`).toBe(isWorld ? 57 : 20);
+      expect(inTheme.filter((e) => e.density === 1).length, `${theme} D1 count`).toBe(isWorld ? 13 : 4);
+      expect(inTheme.filter((e) => e.density === 2).length, `${theme} D2 count`).toBe(isWorld ? 17 : 6);
+      expect(inTheme.filter((e) => e.density === 3).length, `${theme} D3 count`).toBe(isWorld ? 27 : 10);
     }
 
     const triCounts = new Map<string, number>();
@@ -413,15 +415,17 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
         }
       }
     }
-    expect(degenFailures, 'zero degenerate triangles across all 148 world buildings').toEqual([]);
-    expect(overlapFailures, 'zero coplanar z-fighting across all 148 world buildings').toEqual([]);
+    expect(degenFailures, 'zero degenerate triangles across all 308 style buildings').toEqual([]);
+    expect(overlapFailures, 'zero coplanar z-fighting across all 308 style buildings').toEqual([]);
 
-    // Verify all 4 themes dispatch rich variety across Low (D1), Medium (D2), and High (D3 / Age 3) densities
+    // Verify all 8 themes dispatch rich variety across Low (D1), Medium (D2), and High (D3 / Age 3) densities
     for (const theme of WORLD_STYLE_THEMES) {
+      const isWorld = realWorldThemes.has(theme);
       const seenD1 = new Set<string>();
       const seenD2 = new Set<string>();
       const seenD3 = new Set<string>();
-      for (let tx = 5; tx < 220; tx++) {
+      const d3Level = theme === 'brick_art_deco' ? 4 : 3;
+      for (let tx = 5; tx < 320; tx++) {
         for (const st of ['house', 'market', 'tavern'] as const) {
           const info = describeExplicitWorldStyleBuilding(st, tx, 20, 1, 1, 1, theme);
           if (info) seenD1.add(info.label);
@@ -430,17 +434,17 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
           const info = describeExplicitWorldStyleBuilding(st, tx, 25, 1, 1, 2, theme);
           if (info) seenD2.add(info.label);
         }
-        const info3 = describeExplicitWorldStyleBuilding('office_tower', tx, 30, 3, 3, 3, theme);
+        const info3 = describeExplicitWorldStyleBuilding('office_tower', tx, 30, 3, 3, d3Level, theme);
         if (info3) seenD3.add(info3.label);
       }
-      expect(seenD1.size, `${theme} D1 dispatched variety`).toBeGreaterThanOrEqual(9);
-      expect(seenD2.size, `${theme} D2 dispatched variety`).toBeGreaterThanOrEqual(11);
-      expect(seenD3.size, `${theme} D3 skyscraper dispatched variety`).toBe(17);
+      expect(seenD1.size, `${theme} D1 dispatched variety`).toBeGreaterThanOrEqual(isWorld ? 13 : 4);
+      expect(seenD2.size, `${theme} D2 dispatched variety`).toBeGreaterThanOrEqual(isWorld ? 17 : 6);
+      expect(seenD3.size, `${theme} D3 skyscraper dispatched variety`).toBe(isWorld ? 27 : 10);
     }
 
     expect(civ.id).toBeGreaterThanOrEqual(0);
-    expect(triCounts.size).toBe(68);
-  }, 240_000);
+    expect(triCounts.size).toBe(148);
+  }, 420_000);
 
   it('builds finite, zero-z-fighting geometry and obeys strict lit=0 zero-emissive invariant via chunk pipeline for every theme', () => {
     const w = makeFlatWorld();
