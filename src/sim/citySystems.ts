@@ -2166,6 +2166,11 @@ function goodsDemandOf(st: StructureType, level: number): number {
   }
 }
 
+/** Road traffic a finished tile loads onto its frontage. A closed (vacant) business sends no customers, staff or freight. */
+export function tileTrafficWeight(t: Tile): number {
+  return isVacant(t) ? 0 : trafficWeightOf(t.structure, t.level);
+}
+
 function trafficWeightOf(st: StructureType, level: number): number {
   switch (st) {
     case 'apartment':
@@ -5120,7 +5125,7 @@ export function evaluateCitySystems(
         if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
         const { w: mw, h: mh } = getMultiTileSize(t);
         const areaScale = Math.min(6.5, 1 + (mw * mh - 1) * 0.42);
-        const tw = trafficWeightOf(st, t.level) * areaScale;
+        const tw = tileTrafficWeight(t) * areaScale;
         if (tw > 0) {
           // The building loads its NEAREST connected road (ties split the weight), so the total stamped equals its
           // weight however many roads happen to be nearby. Its own civ's (or unclaimed) roads win; a road claimed by

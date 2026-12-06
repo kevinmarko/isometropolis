@@ -6,7 +6,7 @@ import { MAP_SIZE, Tile, TransitLine, UnitAgent, UnitRole } from '../../types.ts
 import type { WorldState } from '../../sim/engine.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { hash01, isWaterTile } from '../coords3d.ts';
-import { getBridgeSpanInfo, roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
+import { bridgeTowerLayout, getBridgeSpanInfo, roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
 import { ArchetypeId, DynamicEmitter, LayerHint } from './types.ts';
 import {
   HeightSample,
@@ -107,7 +107,10 @@ function isBlockedWaterBridge(
     if (strictTowers) {
       if (t.bridgeKind === 'stone_arch') return true;
       const info = getBridgeSpanInfo(tiles, tx, ty);
-      if (info.towerIndices.includes(info.indexInSpan)) return true;
+      // Tower-bearing kinds (suspension, steel arch, cantilever, cable-stayed) block exactly the tiles their emitter
+      // stands a tower / pylon / river pier on; other kinds keep the generic span-info tower slots.
+      const layout = bridgeTowerLayout(t.bridgeKind, info.spanLen, t.structure === 'rail_bridge');
+      if ((layout ? layout.pierTiles : info.towerIndices).includes(info.indexInSpan)) return true;
       if ((info.isStartShore && info.indexInSpan === 0) || (info.isEndShore && info.indexInSpan === info.spanLen - 1)) {
         return true;
       }

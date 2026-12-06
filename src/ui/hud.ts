@@ -495,6 +495,7 @@ export class HudView {
 
   private toastEl: HTMLElement | null = null;
   private eventBannerEl: HTMLElement | null = null;
+  private eventBannerResizeObserver: ResizeObserver | null = null;
   /** Last banner HTML drawn; null until the first draw, so clearing the last banner ('' ) still counts as a change. */
   private eventBannerKey: string | null = null;
   /** City events whose banner the player closed with the x; cleared when the world is replaced. */
@@ -1119,6 +1120,15 @@ export class HudView {
       });
       document.body.appendChild(el);
       this.eventBannerEl = el;
+      // Re-place when the map area changes size (window resize, side dock collapsing or expanding);
+      // otherwise the banner keeps a stale position and can sit over the right panel.
+      const wrap = document.querySelector<HTMLElement>('.viewport-wrap');
+      if (wrap && typeof ResizeObserver !== 'undefined') {
+        this.eventBannerResizeObserver = new ResizeObserver(() => {
+          if (this.eventBannerEl?.classList.contains('show')) this.placeEventBanner(this.eventBannerEl);
+        });
+        this.eventBannerResizeObserver.observe(wrap);
+      }
     }
     el.innerHTML = html;
     el.classList.toggle('show', html !== '');

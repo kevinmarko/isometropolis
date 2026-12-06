@@ -596,7 +596,7 @@ export class TrafficManager {
       Boolean(
         isElevHwyOnly(t) ||
           (t?.structure === 'bridge' &&
-            (t.bridgeKind === 'suspension' || t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated'))
+            (t.bridgeKind === 'suspension' || t.bridgeKind === 'cable_stayed' || t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated'))
       );
 
     interface CornerElbow {
@@ -934,7 +934,8 @@ export class TrafficManager {
         t.roadStyle === 'highway' ||
         t.roadStyle === 'highway_elevated' ||
         t.roadStyle === 'one_way' ||
-        t.bridgeKind === 'suspension'
+        t.bridgeKind === 'suspension' ||
+        t.bridgeKind === 'cable_stayed'
       ) {
         return false;
       }
