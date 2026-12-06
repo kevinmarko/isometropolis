@@ -4034,7 +4034,7 @@ function buildCampusQuad(lot: Lot): void {
   f.box(s, 0, 0.064, 0, 0.054, 0.052, 0.054, trim);
   f.cyl(m, 0, 0.116, 0, 0.018, 0.076, wc(P.copperDark), 6, 0.009);
   if (on) {
-    f.cyl(f.b.e, 0, 0.018, 0, cr * 0.72, 0.005, WARM_LAMP, 8);
+    f.cyl(f.b.e, 0, 0.018, 0, cr * 0.72, 0.005, WARM_LAMP, 8, cr * 0.72, WARM_LAMP, 0.95);
   }
 
   // Study pergolas with timber trellises flanking the quad on 2x2+ lots
@@ -4265,7 +4265,7 @@ function buildCampusField(lot: Lot): void {
   f.box(m, sbU, 0.004, sbV, 0.018, 0.125, 0.018, wc(P.steelDark));
   f.box(s, sbU, 0.129, sbV, 0.12, 0.062, 0.02, wc(P.steelDark));
   if (on) {
-    f.box(f.b.e, sbU, 0.14, sbV + 0.013, 0.098, 0.038, 0.005, WARM_GLOW);
+    f.box(f.b.e, sbU, 0.14, sbV + 0.013, 0.098, 0.038, 0.005, WARM_GLOW, { e: 1.0 });
   }
   // Level grows the stadium: Lv 2+ press box above canopy, Lv 3 team dugouts & mid-sideline floodlights, Lv 4 second scoreboard
   if (fLv >= 2) {
@@ -4285,7 +4285,7 @@ function buildCampusField(lot: Lot): void {
     const sb2U = trackU0 + 0.055;
     f.box(m, sb2U, 0.004, sbV, 0.018, 0.125, 0.018, wc(P.steelDark));
     f.box(s, sb2U, 0.129, sbV, 0.12, 0.062, 0.02, wc(P.steelDark));
-    if (on) f.box(f.b.e, sb2U, 0.14, sbV + 0.013, 0.098, 0.038, 0.005, WARM_GLOW);
+    if (on) f.box(f.b.e, sb2U, 0.14, sbV + 0.013, 0.098, 0.038, 0.005, WARM_GLOW, { e: 1.0 });
   }
   const mastH = 0.26;
   const masts: Array<[number, number]> = [
@@ -4300,7 +4300,7 @@ function buildCampusField(lot: Lot): void {
     f.box(s, mu, mastH, mv, 0.052, 0.01, 0.012, wc(P.steelDark));
     f.box(s, mu, mastH + 0.012, mv, 0.044, 0.022, 0.014, wc(P.steelDark));
     if (on) {
-      f.box(f.b.e, mu, mastH + 0.014, mv + (mv < fMidV ? 0.01 : -0.01), 0.04, 0.016, 0.005, WARM_LAMP);
+      f.box(f.b.e, mu, mastH + 0.014, mv + (mv < fMidV ? 0.01 : -0.01), 0.04, 0.016, 0.005, WARM_LAMP, { e: 1.15 });
     }
   }
   // Corner collegiate brick stadium entrance piers flanking the street front

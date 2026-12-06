@@ -388,7 +388,7 @@ export function buildGlassAtriumCafe(lot: Lot): void {
     on,
     seed,
     alum,
-    true
+    false
   );
   framedRoofCap(f, bU0, bV0, bU1, splitV, yRearTop, 0.020, 0.016, alum, ROOF_MEMBRANE);
 
@@ -548,7 +548,7 @@ export function buildGlassLoftStudio(lot: Lot): void {
     on,
     seed,
     alum,
-    true
+    false
   );
 
   // Cantilevered mezzanine timber terrace balcony projecting cleanly on street front (+v)
@@ -573,7 +573,7 @@ export function buildGlassLoftStudio(lot: Lot): void {
   const toothH = 0.092;
   const rY = yTop + 0.004;
   const glCol = boarded ? rgb('#353e47') : dayGlassTint(glass, COOL_LIT, on, 0.14);
-  const glE = on ? 0.158 : 0;
+  const glE = on ? 0.58 : 0;
 
   for (let i = 0; i < bays; i++) {
     const bv0 = wv0 + i * bayD + 0.002;

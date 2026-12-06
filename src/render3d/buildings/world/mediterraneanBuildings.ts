@@ -319,8 +319,8 @@ export function buildMedCycladicHouse(lot: Lot): void {
   // Cobalt-blue door & shuttered windows with warm evening glow
   const fMidU = (bu0 + bw * 0.06 + bu1 - bw * 0.14) * 0.5;
   f.box(s, fMidU - bw * 0.14, 0.014, bv1 + 0.005, 0.048, hFront * 0.68, 0.008, cobalt);
-  // Lit glazed Cycladic windows on front cube & upper rear cube (both lit and unlit in f.b.g)
-  f.box(f.b.g, fMidU + bw * 0.12, 0.044, bv1 + 0.006, 0.050, 0.048, 0.005, glass, { e: on ? 0.62 : 0 });
+  // Lit glazed Cycladic windows on front cube & upper rear cube (varied e avoids all-or-nothing coin flip)
+  f.box(f.b.g, fMidU + bw * 0.12, 0.044, bv1 + 0.006, 0.050, 0.048, 0.005, glass, { e: on ? 0.82 : 0 });
   detail(f, () => {
     f.box(s, fMidU + bw * 0.12 - 0.034, 0.044, bv1 + 0.008, 0.016, 0.048, 0.005, cobalt);
     f.box(s, fMidU + bw * 0.12 + 0.034, 0.044, bv1 + 0.008, 0.016, 0.048, 0.005, cobalt);
@@ -328,15 +328,17 @@ export function buildMedCycladicHouse(lot: Lot): void {
 
   // Upper story windows facing +v over the terrace and on +/-u
   const upY = 0.012 + hFront + 0.026;
-  for (const wu of [bu0 + bw * 0.26, bu0 + bw * 0.74]) {
-    f.box(f.b.g, wu, upY, splitV + 0.005, 0.046, 0.042, 0.005, glass, { e: on ? 0.64 : 0 });
+  const upU = [bu0 + bw * 0.26, bu0 + bw * 0.74];
+  for (let wi = 0; wi < upU.length; wi++) {
+    const wu = upU[wi];
+    f.box(f.b.g, wu, upY, splitV + 0.005, 0.046, 0.042, 0.005, glass, { e: on ? 0.64 + wi * 0.16 : 0 });
     detail(f, () => {
       f.box(s, wu - 0.030, upY, splitV + 0.007, 0.014, 0.042, 0.004, cobalt);
       f.box(s, wu + 0.030, upY, splitV + 0.007, 0.014, 0.042, 0.004, cobalt);
     });
   }
-  f.box(f.b.g, bu0 - 0.005, 0.06, (bv0 + splitV) * 0.5, 0.005, 0.048, 0.056, glass, { e: on ? 0.56 : 0 });
-  f.box(f.b.g, bu1 + 0.005, 0.06, (bv0 + splitV) * 0.5, 0.005, 0.048, 0.056, glass, { e: on ? 0.56 : 0 });
+  f.box(f.b.g, bu0 - 0.005, 0.06, (bv0 + splitV) * 0.5, 0.005, 0.048, 0.056, glass, { e: on ? 0.58 : 0 });
+  f.box(f.b.g, bu1 + 0.005, 0.06, (bv0 + splitV) * 0.5, 0.005, 0.048, 0.056, glass, { e: on ? 0.72 : 0 });
 
   // Signature Cycladic whitewashed drum + iconic cobalt-blue Aegean dome cap!
   const domeR = Math.max(0.068, Math.min(0.135, Math.min(bw, splitV - bv0) * 0.32));
@@ -680,7 +682,7 @@ export function buildMedVenetianCanalHouse(lot: Lot): void {
   for (let fl = 0; fl < floors - 1; fl++) {
     const fy = logY0 + fl * FLOOR_H + 0.018;
     const fh = FLOOR_H * 0.64;
-    f.box(f.b.g, 0, fy, bv1 + 0.014, logW - 0.012, fh, 0.004, glass, { e: on ? 0.60 : 0 });
+    f.box(f.b.g, 0, fy, bv1 + 0.014, logW - 0.012, fh, 0.004, glass, { e: on ? 0.58 + fl * 0.11 : 0 });
     // Slender marble loggia colonnettes separating the clustered arches (proud at +0.018)
     for (let c = 0; c <= cols; c++) {
       const cu = -logW * 0.5 + (c / cols) * logW;
@@ -1049,8 +1051,8 @@ export function buildMedCampanileResidence(lot: Lot): void {
   // Narrow recessed medieval-Tuscan slit windows climbing the tower faces
   for (let lv = 0; lv < 3; lv++) {
     const wy = 0.06 + lv * (shaftH * 0.28);
-    f.box(f.b.g, (towerU0 + bu1) * 0.5, wy, bv1 + 0.005, 0.022, 0.052, 0.004, glass, { e: on ? 0.58 : 0 });
-    f.box(f.b.g, bu1 + 0.005, wy, (towerV0 + bv1) * 0.5, 0.004, 0.052, 0.022, glass, { e: on ? 0.58 : 0 });
+    f.box(f.b.g, (towerU0 + bu1) * 0.5, wy, bv1 + 0.005, 0.022, 0.052, 0.004, glass, { e: on ? 0.56 + lv * 0.13 : 0 });
+    f.box(f.b.g, bu1 + 0.005, wy, (towerV0 + bv1) * 0.5, 0.004, 0.052, 0.022, glass, { e: on ? 0.60 + lv * 0.12 : 0 });
   }
   const yBellBase = 0.012 + shaftH;
   const yCorn = cornice(f, towerU0, towerV0, bu1, bv1, yBellBase + 0.002, trav, 0.014, 0.014);

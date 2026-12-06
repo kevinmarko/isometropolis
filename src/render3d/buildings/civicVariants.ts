@@ -176,7 +176,7 @@ export function buildBeauxArtsOpera(lot: Lot): void {
   const seed = lot.tx * 157 + lot.ty;
   const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 3, {
     wall: stone, trim, roof: wc(P.flatRoof[1]), bayW: 0.13, wFrac: 0.5, winH: FLOOR_H * 0.7, lit, boarded,
-    piers: true, cornice: true, parapet: true, clutter: false, entrance: false, office: true,
+    piers: true, cornice: true, parapet: true, clutter: false, entrance: false,
   }, seed);
   // loggia + steps
   const aTop = arcadeFront(f, u0 + 0.08, u1 - 0.08, v1, 0.008, FLOOR_H * 1.7, 0.12, 7, trim, wc(P.limestone[1]));

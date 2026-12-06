@@ -701,15 +701,18 @@ export function windowRows(
   for (let r = 0; r < rows; r++) {
     const y = rowYs[r];
     // Floor-level lighting mode (side independent so a whole floor lights up around the tower).
-    // Coherent floors: a floor is mostly on or mostly off (office 55% on, residential 35%), plus a
-    // few fully-lit floors per tower, so towers read as distinct lit slabs instead of a uniform grid.
+    // Coherent floors: active floors stay well lit (office 72%, residential 62%), a healthy share of
+    // fully-lit floors keep late-shift glow past midnight (baseE > 0.78 -> shader retains 65%), and
+    // quiet floors keep a low baseline so powered buildings never turn into black monoliths at night.
     const fk = hash01(seed * 3 + r * 7, 55, 733);
     let p = 0;
     if (lit > 0) {
-      if (o.noFloors) p = Math.min(1, lit * 0.82);
-      else if (hash01(seed * 5 + r * 13, 31, 707) < Math.min(0.2, 1.5 / Math.max(rows, 8))) p = 1;
-      else if (fk < (o.office ? 0.55 : 0.35) * k) p = 0.82;
-      else p = 0.05;
+      if (o.noFloors) p = Math.min(1, lit * 0.88);
+      else if (!o.office && rows <= 2) {
+        p = hash01(seed * 5 + r * 13, 31, 707) < 0.36 ? 1 : Math.max(0.58, Math.min(0.9, lit * 0.88));
+      } else if (hash01(seed * 5 + r * 13, 31, 707) < Math.min(0.32, (o.office ? 2.6 : 2.2) / Math.max(rows, 8))) p = 1;
+      else if (fk < (o.office ? 0.72 : 0.62) * k) p = 0.85;
+      else p = Math.min(0.35, 0.24 * k);
     }
     const fcol = litColor(hash01(seed + r * 5, 77, 811), o.office);
     const dayRow = o.rowCol ? o.rowCol(r, rows) : shade(base, 0.94 + 0.12 * (rows > 1 ? r / (rows - 1) : 0.5));
