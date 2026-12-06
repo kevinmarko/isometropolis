@@ -103,7 +103,7 @@ function isBlockedWaterBridge(
   if (t.structure === 'drawbridge' && !t.drawbridgeOpen) return true;
   if (allowCanal && t.structure === 'rail_bridge' && Boolean(t.underCanal)) return false;
   if (t.structure === 'bridge' || t.structure === 'rail_bridge') {
-    if (t.bridgeKind === 'causeway' || t.bridgeKind === 'wooden_trestle') return true;
+    if (t.bridgeKind === 'causeway' || t.bridgeKind === 'wooden_trestle' || t.bridgeKind === 'covered_bridge') return true;
     if (strictTowers) {
       if (t.bridgeKind === 'stone_arch') return true;
       const info = getBridgeSpanInfo(tiles, tx, ty);

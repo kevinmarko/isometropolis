@@ -163,6 +163,9 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   science_hall: true,
   campus_quad: true,
   campus_field: true,
+  student_union: true,
+  lecture_hall: true,
+  campus_chapel: true,
   jazz_club: true,
   izakaya_alley: true,
   rooftop_bar: true,
@@ -198,11 +201,15 @@ const ALL_ROAD_STYLES = Object.keys(ROAD_STYLE_EXHAUSTIVE) as RoadStyle[];
 
 const BRIDGE_KIND_EXHAUSTIVE: Record<BridgeKind, true> = {
   wooden_trestle: true,
+  covered_bridge: true,
   causeway: true,
   stone_arch: true,
   drawbridge: true,
   steel_truss: true,
+  steel_arch: true,
+  cantilever_truss: true,
   suspension: true,
+  cable_stayed: true,
 };
 const ALL_BRIDGE_KINDS = Object.keys(BRIDGE_KIND_EXHAUSTIVE) as BridgeKind[];
 
@@ -699,9 +706,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 95 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 113 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(113); // +2 waste, +1 library, +4 campus, +10 nightlife, +3 venues
-    expect(NON_NONE_STRUCTURES).toHaveLength(112);
+  it('enforces exact 116 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(116); // +2 waste, +1 library, +4 campus, +10 nightlife, +3 venues, +3 campus halls
+    expect(NON_NONE_STRUCTURES).toHaveLength(115);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
@@ -840,7 +847,7 @@ describe('Tier 1 — RoadStyle × 10, BridgeKind × 6, Elevated Decks & Tunnel P
   });
 
   it.each(ALL_BRIDGE_KINDS)('BridgeKind "%s" emits finite non-empty bridge geometry at BRIDGE_DECK_Y', (kind) => {
-    expect(BRIDGE_KIND_ORDER).toHaveLength(6);
+    expect(BRIDGE_KIND_ORDER).toHaveLength(10);
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
     for (let dx = 0; dx < 3; dx++) {

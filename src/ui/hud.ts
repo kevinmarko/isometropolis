@@ -1304,6 +1304,9 @@ export class HudView {
       ['civ_science_hall', 'science_hall'],
       ['civ_campus_quad', 'campus_quad'],
       ['civ_campus_field', 'campus_field'],
+      ['civ_student_union', 'student_union'],
+      ['civ_lecture_hall', 'lecture_hall'],
+      ['civ_campus_chapel', 'campus_chapel'],
     ];
     for (const [tid, st] of civicExpansionBtns) {
       const btn = this.getBuildToolbarBtn(tid);

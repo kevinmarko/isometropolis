@@ -200,6 +200,9 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'campus_dorm':
     case 'campus_quad':
     case 'campus_field':
+    case 'student_union':
+    case 'lecture_hall':
+    case 'campus_chapel':
     case 'grand_central':
     case 'lighthouse':
     case 'observation_tower':

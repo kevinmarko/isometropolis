@@ -91,9 +91,17 @@ export function buildCourthouse(lot: Lot): void {
   // Fixed column height: a taller portico on 3-floor halls would land its entablature on a facade ledge
   portico(f, -ph, ph, v1 + 0.08, 0.08, plazaY, FLOOR_H * 1.8, 6, trim, true, wc(P.slate));
   archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.035, plazaY, plazaY + 0.1, wc(P.door), 0, 0.007);
-  // Copper dome over the courtroom
+  // Copper dome over the courtroom + classical balustrade posts, pediment medallion & grand ceremonial steps
   const dr = Math.min(0.085, (u1 - u0) * 0.2);
   domeOnDrum(f, 0, (v0 + v1) / 2, topY, dr, 0.05, stone, wc(era >= 5 ? TEAL_DARK : TEAL), false, boarded ? 0 : lit);
+  detail(f, () => {
+    // Gilded Scales-of-Justice medallion on portico pediment & ceremonial stone steps
+    f.cyl(f.b.m, 0, plazaY + FLOOR_H * 1.8 + 0.042, v1 + 0.084, 0.016, 0.006, P.gold, 8);
+    f.box(f.b.s, 0, plazaY + 0.002, Math.min(hv - 0.035, v1 + 0.104), ph * 1.85, 0.012, 0.032, shade(trim, 0.92));
+    if (isOn(lot)) {
+      f.box(f.b.e, 0, plazaY + FLOOR_H * 1.76, v1 + 0.04, ph * 1.4, 0.006, 0.014, WARM, { e: 0.78 });
+    }
+  });
   flagPole(f, -ph - 0.06, v1 + 0.1, plazaY, 0.17, lot.civCol);
   flagPole(f, ph + 0.06, v1 + 0.1, plazaY, 0.17, rgb('#e9e4d6'));
   lampPost(f, -hu + 0.07, hv - 0.06, plazaY, 0.09, isOn(lot));
@@ -138,10 +146,16 @@ export function buildPostOffice(lot: Lot): void {
     f.box(on ? f.b.e : s, 0, topY - 0.05, v1 + 0.009, (u1 - u0) * 0.62, 0.024, 0.01, red, { e: on ? 0.95 : 0 });
   }
   detail(f, () => {
-    // Two red pillar boxes by the door and a mail van at the kerb
+    // Two red pillar boxes by the door, gilded postal emblem & warm porch lantern sconces
     for (const pu of [-0.2, 0.2]) {
       f.cyl(s, pu, plazaY, v1 + 0.07, 0.012, 0.042, red, 8);
       f.dome(s, pu, plazaY + 0.042, v1 + 0.07, 0.012, red, 8, 2, 0.6);
+    }
+    f.box(f.b.m, 0, plazaY + FLOOR_H * 1.05, v1 + 0.01, 0.048, 0.02, 0.008, P.gold);
+    if (isOn(lot)) {
+      for (const side of [-1, 1]) {
+        f.box(f.b.e, side * 0.085, plazaY + 0.095, v1 + 0.012, 0.012, 0.016, 0.012, WARM, { e: 0.88 });
+      }
     }
   });
   car(f, hu - 0.14, hv - 0.06, true, red, plazaY);
@@ -205,10 +219,28 @@ export function buildMuseum(lot: Lot): void {
   const ph = Math.min(0.36, (u1 - u0) * 0.3);
   portico(f, -ph, ph, v1 + 0.16, 0.16, plazaY, FLOOR_H * 2.0, 8, trim, true, wc(TEAL_DARK));
   archFace(f, s, 0, v1, 0, 1, 0, 0.045, plazaY, plazaY + 0.13, wc(P.door), 0, 0.007);
-  // Exhibition banners in the civ colour between the portico and the wings
+  // Exhibition banners in the civ colour, classical roof parapet urns & forecourt bronze sculptures
   detail(f, () => {
     for (const bu of [-ph - 0.1, -ph - 0.22, ph + 0.1, ph + 0.22]) {
       f.box(s, bu, plazaY + 0.06, v1 + 0.006, 0.036, 0.11, 0.004, lot.civCol);
+    }
+    // Limestone corner balustrade urns crowning the main museum facade
+    for (const xu of [u0 + 0.06, u1 - 0.06]) {
+      f.box(s, xu, topY + 0.002, v1 - 0.04, 0.026, 0.022, 0.026, trim);
+      f.cyl(s, xu, topY + 0.024, v1 - 0.04, 0.013, 0.024, shade(trim, 1.04), 6, 0.007);
+    }
+    // Flanking forecourt bronze museum sculptures on marble plinths
+    if (!boarded) {
+      for (const side of [-1, 1]) {
+        const su = side * (ph + 0.16);
+        const sv = hv - 0.2;
+        f.box(s, su, plazaY + 0.002, sv, 0.068, 0.042, 0.068, trim);
+        f.cyl(f.b.m, su, plazaY + 0.044, sv, 0.016, 0.088, wc(P.copper), 6, 0.006);
+        f.box(f.b.m, su, plazaY + 0.095, sv, 0.048, 0.014, 0.014, P.gold);
+      }
+      if (isOn(lot)) {
+        f.box(f.b.e, 0, plazaY + FLOOR_H * 1.96, v1 + 0.08, ph * 1.5, 0.008, 0.02, WARM, { e: 0.78 });
+      }
     }
   });
   fountain(f, 0, hv - 0.15, 0.08, plazaY, isOn(lot));

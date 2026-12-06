@@ -619,6 +619,10 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'arena',
   'art_museum',
   'natural_history_museum',
+  // College campus expansion (appended; never reorder)
+  'student_union',
+  'lecture_hall',
+  'campus_chapel',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -4230,6 +4234,9 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_science_hall') return 'science_hall';
     if (tool === 'civ_campus_quad') return 'campus_quad';
     if (tool === 'civ_campus_field') return 'campus_field';
+    if (tool === 'civ_student_union') return 'student_union';
+    if (tool === 'civ_lecture_hall') return 'lecture_hall';
+    if (tool === 'civ_campus_chapel') return 'campus_chapel';
     if (tool === 'civ_forge') return 'forge';
     if (tool === 'civ_culture') return 'amphitheater';
     if (tool === 'civ_arcane') return 'mage_tower';

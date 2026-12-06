@@ -1200,25 +1200,20 @@ function arcDeTriomphe(c: Ctx, cu: number, cv: number): void {
   brazier(c, cu, cv);
 }
 
-/** Luxor's stepped hotel towers: five setback tiers of bronze glass with lit room bands and a gold cap (22-storey East / West towers). */
+/** Luxor's stepped hotel towers: five setback tiers of bronze glass with discrete guest-room windows and a gold cap (22-storey East / West towers). */
 function luxorTower(c: Ctx, u: number, v: number, k: number): void {
-  const { f, g, wc } = c;
+  const { f, g, m, wc } = c;
   const tierH = 0.21;
   let y = Y0;
   for (let i = 0; i < 5; i++) {
     const half = 0.22 - i * 0.032;
-    f.rbox(g, u - half, v - half, u + half, v + half, y, tierH, wc(shade(rgb('#6d5a3a'), 0.94 + 0.03 * i)), { top: wc(rgb('#cdb784')) });
-    const by = y + tierH * 0.4;
-    const lit = c.on && c.rnd(k + i) <= c.lit * 0.9 + 0.1;
-    for (const sd of [-1, 1]) {
-      if (lit) {
-        glowBox(c, u, by, v + sd * (half + 0.005), half * 1.7, tierH * 0.34, 0.006, NEON.warmWhite, 0.93, P.white);
-        glowBox(c, u + sd * (half + 0.005), by, v, 0.006, tierH * 0.34, half * 1.7, NEON.warmWhite, 0.93, P.white);
-      } else {
-        f.box(c.s, u, by, v + sd * (half + 0.005), half * 1.7, tierH * 0.34, 0.006, wc(rgb('#27323f')));
-        f.box(c.s, u + sd * (half + 0.005), by, v, 0.006, tierH * 0.34, half * 1.7, wc(rgb('#27323f')));
-      }
+    f.rbox(g, u - half, v - half, u + half, v + half, y, tierH, wc(shade(rgb('#5b4a30'), 0.94 + 0.03 * i)), { top: wc(rgb('#cdb784')) });
+    // Discrete hotel guest-room windows (sleek bronze glass by day, warm twinkling rooms at night)
+    for (let side = 0; side < 4; side++) {
+      roomWindows(c, u - half, v - half, u + half, v + half, side, y + 0.03, 2, tierH * 0.44, k + i * 7 + side, { bays: Math.max(2, 4 - Math.floor(i / 2)), wFrac: 0.52, winH: 0.036 });
     }
+    // Crisp gold setback trim band crowning each ziggurat step
+    f.rbox(m, u - half - 0.004, v - half - 0.004, u + half + 0.004, v + half + 0.004, y + tierH - 0.012, 0.01, wc(P.gold));
     y += tierH;
   }
   if (c.on) pyr(f, c.e, u, v, y, 0.06, 0.07, GOLD_HOT, 0.95);
@@ -1280,14 +1275,37 @@ function casinoPyramid(c: Ctx): void {
     brazier(c, 0.12, cv + R + 0.22);
   }
 
-  // Sphinx, facing the street
+  // Great Sphinx facing the street: carved limestone body, striped blue-and-gold Nemes headdress, uraeus cobra crest & oasis reflecting pool
   const sand = wc(SAND), sandDk = wc(shade(SAND, 0.86));
   const su = -0.5, sv0 = 0.52;
-  f.rbox(s, su - 0.11, sv0, su + 0.11, sv0 + 0.3, Y0, 0.1, sand, { top: sandDk });
-  f.rbox(s, su - 0.05, sv0 + 0.24, su + 0.05, sv0 + 0.33, Y0 + 0.1, 0.1, sand, { top: sandDk });
-  f.rbox(s, su - 0.075, sv0 + 0.235, su + 0.075, sv0 + 0.335, Y0 + 0.15, 0.045, wc(rgb('#2f5fa8')), { top: sandDk });
-  f.rbox(s, su - 0.09, sv0 + 0.3, su - 0.05, sv0 + 0.44, Y0, 0.03, sand, { top: sandDk });
-  f.rbox(s, su + 0.05, sv0 + 0.3, su + 0.09, sv0 + 0.44, Y0, 0.03, sand, { top: sandDk });
+  // Stepped sandstone pedestal & turquoise oasis reflecting moat framing the Sphinx
+  f.rbox(s, su - 0.18, sv0 - 0.05, su + 0.18, sv0 + 0.48, Y0, 0.016, sandDk);
+  f.flat(g, su - 0.155, sv0 - 0.025, su + 0.155, sv0 + 0.455, Y0 + 0.0175, wc(P.water));
+  const spY = Y0 + 0.018;
+  f.rbox(s, su - 0.11, sv0, su + 0.11, sv0 + 0.3, spY, 0.1, sand, { top: sandDk });
+  f.rbox(s, su - 0.05, sv0 + 0.24, su + 0.05, sv0 + 0.33, spY + 0.1, 0.1, sand, { top: sandDk });
+  // Royal blue-and-gold striped Nemes headdress + uraeus cobra brow crest
+  f.rbox(s, su - 0.078, sv0 + 0.235, su + 0.078, sv0 + 0.335, spY + 0.148, 0.048, wc(rgb('#265296')), { top: wc(P.gold) });
+  detail(f, () => {
+    f.box(m, su, spY + 0.168, sv0 + 0.34, 0.148, 0.012, 0.008, wc(P.gold));
+    f.box(m, su, spY + 0.196, sv0 + 0.336, 0.022, 0.032, 0.014, wc(P.gold));
+    // Pharaoh ceremonial beard & Sphinx chest shrine
+    f.box(m, su, spY + 0.105, sv0 + 0.338, 0.02, 0.042, 0.014, wc(P.gold));
+    f.box(s, su, spY, sv0 + 0.34, 0.06, 0.045, 0.04, sandDk, { top: wc(P.gold) });
+    if (c.on) {
+      glowBox(c, su - 0.12, spY + 0.005, sv0 + 0.36, 0.018, 0.014, 0.018, NEON.amber, 0.9, P.gold);
+      glowBox(c, su + 0.12, spY + 0.005, sv0 + 0.36, 0.018, 0.014, 0.018, NEON.amber, 0.9, P.gold);
+    }
+  });
+  f.rbox(s, su - 0.09, sv0 + 0.3, su - 0.05, sv0 + 0.44, spY, 0.032, sand, { top: sandDk });
+  f.rbox(s, su + 0.05, sv0 + 0.3, su + 0.09, sv0 + 0.44, spY, 0.032, sand, { top: sandDk });
+  // Avenue of miniature Sandstone Sphinx pedestals leading from the obelisk to the pylon gate
+  detail(f, () => {
+    for (const av of [0.58, 0.78]) {
+      f.box(s, 0.08, Y0, av, 0.055, 0.042, 0.08, sandDk, { top: wc(P.gold) });
+      f.box(s, 0.08, Y0 + 0.042, av + 0.01, 0.036, 0.032, 0.048, sand);
+    }
+  });
   // Obelisk with a glowing cap
   const ou = -1.1, ov = 0.75;
   f.rbox(s, ou - 0.07, ov - 0.07, ou + 0.07, ov + 0.07, Y0, 0.03, sandDk);
@@ -1319,6 +1337,16 @@ function casinoFountainTower(c: Ctx): void {
     c.seed
   );
   for (const su of [-1, 1]) f.hip(s, su * 0.85, podTop, -0.575, 0.5, 0.7, 0.1, wc(P.terracotta));
+  // Dressed Tuscan Pool Courtyard & Vaulted Gallery Skylight on the central Bellagio podium roof
+  f.rbox(s, -0.52, -0.82, 0.52, -0.26, podTop + 0.002, 0.018, wc(rgb('#efe6d2')));
+  f.flat(g, -0.46, -0.76, 0.46, -0.32, podTop + 0.022, wc(rgb('#3899b5')));
+  detail(f, () => {
+    for (const cu2 of [-0.52, 0.52]) {
+      f.box(s, cu2, podTop + 0.02, -0.54, 0.05, 0.038, 0.16, wc(rgb('#f4ead2')), { top: wc(P.terracotta) });
+    }
+    f.cyl(s, -0.34, podTop + 0.02, -0.28, 0.028, 0.05, wc(rgb('#356638')), 6, 0.008);
+    f.cyl(s, 0.34, podTop + 0.02, -0.28, 0.028, 0.05, wc(rgb('#356638')), 6, 0.008);
+  });
   // villa detailing: pilasters between the arcade bays, urns on the cornice, a terrace balustrade and lakeside lamps
   pilasters(c, bayStops(-1.2, 1.2, 0.17, (k) => k % 2 === 0), -0.15, Y0 + 0.03, podTop - 0.045, wc(rgb('#f4ead2')));
   for (let i = 0; i < 9; i++) urn(c, -1.15 + i * 0.2875, -0.17, podTop, 1.1);
@@ -1344,14 +1372,30 @@ function casinoFountainTower(c: Ctx): void {
   const fh = FLOOR_H * 0.98;
   const towerTop = Y0 + floors * fh;
   ringPrism(f, g, outer, inner, Y0, towerTop - Y0, wc(rgb('#bfa882')), wc(rgb('#d8c9a8')));
-  // every floor gets a ribbon window: warm and glowing when its floor is lit, a dark pane otherwise
+  // Curved Tuscan-glass tower window bands: sleek dark tinted glass by day (no baked cream stripes), warm champagne hotel glow at night
   for (let fl = 1; fl < floors; fl++) {
-    if (c.on && c.rnd(60 + fl) <= c.lit * 0.9 + 0.1) arcStrips(c, outer, centre, Y0 + fl * fh + 0.02, Y0 + fl * fh + fh * 0.55, NEON.warmWhite, 0.004);
-    else arcPanel(c, outer, centre, Y0 + fl * fh + 0.02, Y0 + fl * fh + fh * 0.5, c.wc(rgb('#27394a')), 0.004);
+    const y0f = Y0 + fl * fh + 0.02, y1f = Y0 + fl * fh + fh * 0.52;
+    const isLit = c.on && c.rnd(60 + fl) <= c.lit * 0.85 + 0.12;
+    if (isLit) {
+      for (let i = 0; i < outer.length - 1; i++) {
+        const [au, av] = outer[i], [bu, bv] = outer[i + 1];
+        const segLit = c.rnd(90 + fl * 11 + i) < 0.68;
+        const mu = (au + bu) / 2, mv = (av + bv) / 2;
+        const du = mu - centre[0], dv = mv - centre[1], d = Math.hypot(du, dv) || 1;
+        const pu = (du / d) * 0.004, pv = (dv / d) * 0.004;
+        if (segLit) {
+          f.quad(g, [au + pu, y0f, av + pv], [bu + pu, y0f, bv + pv], [bu + pu, y1f, bv + pv], [au + pu, y1f, av + pv], wc(rgb('#4d5863')), 0.62);
+        } else {
+          f.quad(g, [au + pu, y0f, av + pv], [bu + pu, y0f, bv + pv], [bu + pu, y1f, bv + pv], [au + pu, y1f, av + pv], wc(rgb('#253545')), 0);
+        }
+      }
+    } else {
+      arcPanel(c, outer, centre, y0f, y1f, c.wc(rgb('#253545')), 0.004);
+    }
   }
   arcStrips(c, outer, centre, towerTop - 0.05, towerTop - 0.02, GOLD_HOT, 0.004);
   arcStrips(c, outer, centre, Y0 + 0.01, Y0 + 0.03, GOLD_HOT, 0.004);
-  // curtain-wall detailing: white mullion fins, a pale spandrel ledge every third floor, rooftop plant
+  // curtain-wall detailing: white mullion fins, a pale spandrel ledge every third floor, terracotta penthouse & rooftop plant
   detail(f, () => {
     arcFins(c, outer, centre, Y0 + 0.03, towerTop - Y0 - 0.09, c.wc(rgb('#d4dbe0')), 0.007);
     for (let fl = 3; fl < floors; fl += 3) arcPanel(c, outer, centre, Y0 + fl * fh - 0.008, Y0 + fl * fh + 0.004, c.wc(rgb('#c9d1d6')), 0.011);
@@ -1359,7 +1403,7 @@ function casinoFountainTower(c: Ctx): void {
   });
   roofBoard(c, 0, -0.99, towerTop, 0.7, 0.1, NEON.amber, NEON.warmWhite, 40);
 
-  // great lake with coping and choreographed jets
+  // great lake with coping and choreographed multi-tier fan fountain plumes
   const lu0 = -1.38, lu1 = 0.62, lv0 = 0.12, lv1 = 1.08, cp = 0.05;
   const stone = wc(P.limestone[2]);
   f.rbox(s, lu0, lv0, lu1, lv0 + cp, Y0, 0.02, stone);
@@ -1367,23 +1411,31 @@ function casinoFountainTower(c: Ctx): void {
   f.rbox(s, lu0, lv0 + cp, lu0 + cp, lv1 - cp, Y0, 0.02, stone);
   f.rbox(s, lu1 - cp, lv0 + cp, lu1, lv1 - cp, Y0, 0.02, stone);
   f.flat(g, lu0 + cp, lv0 + cp, lu1 - cp, lv1 - cp, Y0 + 0.0125, wc(P.water));
-  if (c.on) {
-    for (let row = 0; row < 2; row++) {
-      for (let i = 0; i < 9; i++) {
-        const ju = lu0 + 0.2 + ((lu1 - lu0 - 0.4) * i) / 8;
-        const jh = 0.07 + 0.11 * (0.5 + 0.5 * Math.sin(i * 0.9 + row * 1.7));
-        f.box(c.e, ju, Y0 + 0.0125, 0.42 + row * 0.36, 0.012, jh, 0.012, JET_WHITE, { e: 0.9 });
+  for (let row = 0; row < 2; row++) {
+    for (let i = 0; i < 9; i++) {
+      const ju = lu0 + 0.2 + ((lu1 - lu0 - 0.4) * i) / 8;
+      const jv = 0.42 + row * 0.36;
+      const jh = 0.08 + 0.14 * (0.5 + 0.5 * Math.sin(i * 0.9 + row * 1.7));
+      // Sculpted tapering water plumes visible by day, brilliantly illuminated at night
+      f.cyl(c.on ? c.e : s, ju, Y0 + 0.014, jv, 0.022, jh, c.on ? JET_WHITE : wc(rgb('#d8e8f0')), 6, 0.004, undefined, c.on ? 0.92 : 0);
+      if (c.on && i % 2 === 0) {
+        f.cyl(c.e, ju, Y0 + 0.014, jv, 0.036, 0.008, NEON.warmWhite, 6, 0.03, undefined, 0.85);
       }
     }
   }
   for (let i = 0; i < 6; i++) f.cyl(s, lu0 + 0.2 + ((lu1 - lu0 - 0.4) * i) / 5, Y0 + 0.02, lv1 - 0.025, 0.012, 0.05, stone, 6);
 
-  // the Conservatory & Botanical Gardens: a glass pavilion with a pitched roof and a bed of flowers, beside the entrance
+  // the Conservatory & Botanical Gardens: a glass pavilion with copper ridge trusses and lush blooming gardens
   {
     const cu0 = 0.78, cu1 = 1.3, cv0 = -0.08, cv1 = 0.4;
     f.rbox(s, cu0, cv0, cu1, cv1, Y0, 0.02, wc(rgb('#efe6d2')));
-    f.rbox(g, cu0 + 0.02, cv0 + 0.02, cu1 - 0.02, cv1 - 0.02, Y0 + 0.02, 0.15, wc(rgb('#a9c9c4')), { top: wc(rgb('#c8e0dc')) });
+    f.rbox(g, cu0 + 0.02, cv0 + 0.02, cu1 - 0.02, cv1 - 0.02, Y0 + 0.02, 0.15, wc(rgb('#a9c9c4')), { top: wc(rgb('#c8e0dc')), e: c.on ? 0.48 : 0 });
     f.gable(g, (cu0 + cu1) / 2, Y0 + 0.17, (cv0 + cv1) / 2, cu1 - cu0 - 0.02, cv1 - cv0 - 0.02, 0.09, wc(rgb('#bcd8d2')), true, 0);
+    detail(f, () => {
+      for (const ribU of [cu0 + 0.1, (cu0 + cu1) / 2, cu1 - 0.1]) {
+        f.box(m, ribU, Y0 + 0.02, cv1 - 0.015, 0.008, 0.15, 0.01, wc(P.copperDark));
+      }
+    });
     const flowers: RGB[] = [NEON.magenta, NEON.amber, NEON.red, NEON.violet];
     for (let i = 0; i < 8; i++) {
       const fu = cu0 + 0.06 + ((cu1 - cu0 - 0.12) * i) / 7;
@@ -1450,6 +1502,12 @@ function eiffel(c: Ctx, cu: number, cv: number): void {
       }
     }
   });
+  // Glowing Eiffel Tower restaurant glass pod on the 2nd observation deck (Jules Verne / Eiffel Tower Restaurant)
+  detail(f, () => {
+    const rHalf = lv[2].h * 0.72;
+    f.rbox(c.g, cu - rHalf, cv - rHalf, cu + rHalf, cv + rHalf, Y0 + lv[2].y + 0.02, 0.055, c.wc(rgb('#4d5866')), { e: c.on ? 0.72 : 0 });
+    f.rbox(m, cu - rHalf - 0.006, cv - rHalf - 0.006, cu + rHalf + 0.006, cv + rHalf + 0.006, Y0 + lv[2].y + 0.075, 0.01, iron);
+  });
   f.cyl(m, cu, Y0 + top.y, cv, 0.01, 0.2, iron, 5, 0.003);
   glowBox(c, cu, Y0 + top.y + 0.2, cv, 0.016, 0.016, 0.016, NEON.red, 1, rgb('#9a3a30'));
   void s;
@@ -1493,11 +1551,25 @@ function casinoParis(c: Ctx): void {
     for (const su of [-1, 1]) flag(c, su * 1.18, -0.92, mansTop, 0.24, [rgb('#3f5fae'), rgb('#f4f7ff'), rgb('#c0392b')]);
   }
   arcDeTriomphe(c, 0.98, 0.12);
+  // Mon Ami Gabi Parisian boulevard bistro terrace: striped red-and-cream awnings, bistro tables & warm string lights
+  detail(f, () => {
+    const deckU0 = -0.82, deckU1 = -0.22, deckV0 = 0.04, deckV1 = 0.42;
+    f.rbox(s, deckU0, deckV0, deckU1, deckV1, Y0, 0.014, wc(rgb('#8c6848')));
+    for (let i = 0; i < 3; i++) {
+      const tu = deckU0 + 0.1 + i * 0.2;
+      f.box(s, tu, Y0 + 0.082, deckV0 + 0.06, 0.16, 0.012, 0.1, i % 2 === 0 ? wc(rgb('#a83232')) : wc(rgb('#f0e8d4')));
+      f.cyl(m, tu, Y0 + 0.014, deckV0 + 0.24, 0.018, 0.026, wc(P.limestone[2]), 6);
+      f.cyl(s, tu, Y0 + 0.068, deckV0 + 0.24, 0.052, 0.016, i % 2 === 0 ? wc(rgb('#b83834')) : wc(rgb('#efe6d2')), 6, 0.008);
+      if (c.on) {
+        f.box(c.e, tu, Y0 + 0.095, deckV0 + 0.2, 0.012, 0.012, 0.012, NEON.amber, { e: 0.9 });
+      }
+    }
+  });
   for (const [lu, lv] of [[-0.5, 1.12], [0.5, 1.12], [-1.05, 0.9], [1.05, 0.9]]) lampPost(f, lu, lv, Y0, 0.12, c.on);
 
   // the half-scale Eiffel Tower stands astride the casino: its back legs pass down through the roof, as in the real resort
   eiffel(c, 0, -0.55);
-  // the 34-storey hotel tower, with a clock face under its mansard
+  // the 34-storey hotel tower, with an ornate clock surround and gilded finial under its mansard
   {
     const tt = windowedBlock(
       f, 0.52, -1.36, 1.1, -0.96, mansTop, 8,
@@ -1508,7 +1580,9 @@ function casinoParis(c: Ctx): void {
       },
       c.seed + 17
     );
-    mansard(f, 0.52, -1.36, 1.1, -0.96, tt, 0.09, wc(P.slate), litFor(c), c.seed + 19);
+    const mt2 = mansard(f, 0.52, -1.36, 1.1, -0.96, tt, 0.09, wc(P.slate), litFor(c), c.seed + 19);
+    f.cyl(m, 0.81, mt2, -1.16, 0.007, 0.08, wc(P.gold), 5, 0.001);
+    f.box(s, 0.81, tt - 0.255, -0.955, 0.125, 0.125, 0.014, wc(P.limestone[2]));
     glowCyl(c, 0.81, tt - 0.2, -0.945, 0.05, 0.006, NEON.warmWhite, 12, rgb('#e8e0c8'));
   }
 
@@ -1594,6 +1668,28 @@ function casinoCaesars(c: Ctx): void {
       c.seed + 23
     );
     glowRbox(c, -1.19, -0.925, -0.73, -0.917, tw2 - 0.05, 0.02, GOLD_HOT);
+    // Classical Roman rooftop mechanical pavilion & urns crowning the second tower
+    f.rbox(s, -1.12, -1.22, -0.8, -1.0, tw2 + 0.002, 0.045, marble, { top: shade(marble, 0.9) });
+    urn(c, -1.14, -0.96, tw2, 0.95);
+    urn(c, -0.78, -0.96, tw2, 0.95);
+  }
+  // Garden of the Gods Pool Oasis on the east podium terrace: circular colonnaded turquoise Temple Pool & Roman cabanas
+  {
+    const poolU = 0.84, poolV = -0.92;
+    f.cyl(s, poolU, podTop + 0.002, poolV, 0.29, 0.02, marble, 14);
+    f.cyl(c.g, poolU, podTop + 0.016, poolV, 0.24, 0.01, wc(rgb('#3899b5')), 14);
+    detail(f, () => {
+      // Swim-up Roman rotunda temple pavilion rising at the center of the turquoise pool
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        f.cyl(s, poolU + Math.cos(a) * 0.085, podTop + 0.024, poolV + Math.sin(a) * 0.085, 0.011, 0.078, marble, 6);
+      }
+      f.cyl(m, poolU, podTop + 0.102, poolV, 0.105, 0.016, gold, 10);
+      f.dome(m, poolU, podTop + 0.118, poolV, 0.088, gold, 10, 4, 0.8);
+      if (c.on) {
+        f.cyl(c.e, poolU, podTop + 0.026, poolV, 0.055, 0.014, NEON.amber, 8, 0.05, undefined, 0.88);
+      }
+    });
   }
   frontSign(c, 0, -0.75, tw - 0.22, 0.5, 0.1, GOLD_HOT, 6, 44);
   glowRbox(c, -0.43, -0.745, 0.43, -0.737, tw - 0.05, 0.02, c.n2);
@@ -1702,10 +1798,10 @@ function ledWall(
   });
 }
 
-/** One bronze-glass tower: stacked slabs that step in slightly, lit room ribbons on the sides and back, a gold crown. Returns its roof height. */
+/** One bronze-glass tower: stacked slabs that step in slightly, sleek discrete guest-room windows on the sides and back, and an architectural gold fin crown. Returns its roof height. */
 function rwTower(c: Ctx, u0: number, v0: number, u1: number, v1: number, floors: number, fh: number, y0: number, k: number): number {
-  const { f, g, s, wc } = c;
-  const glass = wc(rgb('#6b5638')), glassHi = wc(rgb('#86703f'));
+  const { f, g, s, m, wc } = c;
+  const glass = wc(rgb('#58472e')), glassHi = wc(rgb('#705c38'));
   let y = y0;
   for (let i = 0; i < floors; i++) {
     const inset = 0.012 * Math.floor(i / 7);
@@ -1713,24 +1809,23 @@ function rwTower(c: Ctx, u0: number, v0: number, u1: number, v1: number, floors:
     y += fh;
   }
   const top = y;
-  // room ribbons on the back and both ends (the street face is the LED screen)
+  // Sleek discrete guest-room windows on back and sides (glossy bronze glass by day, twinkling rooms at night)
   detail(f, () => {
-    for (let i = 1; i < floors; i++) {
-      const wy = y0 + i * fh + 0.015;
-      const inset = 0.012 * Math.floor(i / 7);
-      const litFloor = c.on && c.rnd(k + i) <= c.lit * 0.9 + 0.1;
-      const mu = (u0 + u1) / 2, mv = (v0 + v1) / 2;
-      const du = (u1 - u0) / 2 - inset, dv = (v1 - v0) / 2 - inset;
-      const put = (bu: number, bv: number, su: number, sv: number): void => {
-        if (litFloor) glowBox(c, bu, wy, bv, su, fh * 0.42, sv, NEON.warmWhite, 0.93, P.white);
-        else f.box(s, bu, wy, bv, su, fh * 0.42, sv, c.wc(rgb('#27323f')));
-      };
-      put(mu, mv - dv - 0.0045, (u1 - u0) * 0.8, 0.006);
-      for (const sd of [-1, 1]) put(mu + sd * (du + 0.0045), mv, 0.006, (v1 - v0) * 0.8);
+    for (let side of [1, 2, 3]) {
+      roomWindows(c, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, side, y0 + fh, floors - 2, fh, k + side * 19, {
+        bays: side === 2 ? 5 : 3, wFrac: 0.56, winH: fh * 0.44,
+      });
     }
   });
   glowRbox(c, u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008, top - 0.02, 0.016, GOLD_HOT, 0.95, P.gold);
-  f.rbox(s, u0 + 0.05, v0 + 0.05, u1 - 0.05, v1 - 0.05, top, 0.03, wc(rgb('#3a3d46')), { top: wc(P.flatRoof[1]) });
+  // Crown penthouse, twin architectural gold fins & rooftop mechanical chillers
+  f.rbox(s, u0 + 0.06, v0 + 0.06, u1 - 0.06, v1 - 0.06, top, 0.042, wc(rgb('#3a3d46')), { top: wc(P.flatRoof[1]) });
+  detail(f, () => {
+    const mu = (u0 + u1) / 2, mv = (v0 + v1) / 2;
+    f.box(m, u0 + 0.04, top, mv, 0.014, 0.09, (v1 - v0) * 0.72, wc(P.gold));
+    f.box(m, u1 - 0.04, top, mv, 0.014, 0.09, (v1 - v0) * 0.72, wc(P.gold));
+    hvac(f, mu, mv, top + 0.042, 0.12, 0.09, 0.032);
+  });
   return top;
 }
 
@@ -1757,13 +1852,22 @@ function casinoResortsWorld(c: Ctx): void {
   const bbY0 = podTop + 0.07;
   for (const su of [-1, 1]) f.box(m, su * 0.6 - 0.12, podTop, -0.05, 0.016, 0.07, 0.016, P.steelDark);
   ledWall(c, 0, -0.05, 0, 1, -0.78, 0.54, bbY0, bbY0 + 0.3, 8, 19, 0, 40);
-  // Asian-inspired gold-roofed pavilions on the podium corners, with glowing ridge lines
+  // Asian-inspired gold-roofed pavilions & Resorts World Infinity Pool Deck dressing the podium roof
+  f.rbox(s, -0.82, -0.68, 0.56, -0.22, podTop + 0.002, 0.018, wc(rgb('#d8d4cc')));
+  f.flat(c.g, -0.76, -0.62, 0.5, -0.28, podTop + 0.022, wc(rgb('#3899b5')));
   detail(f, () => {
     for (const [pu, pv] of [[-1.15, 0.0], [0.88, 0.0]] as UV[]) {
       f.rbox(s, pu - 0.1, pv - 0.1, pu + 0.1, pv + 0.1, podTop, 0.07, wc(rgb('#7a1f26')), { top: wc(P.gold) });
       f.hip(m, pu, podTop + 0.07, pv, 0.26, 0.26, 0.1, wc(P.gold));
       glowBox(c, pu, podTop + 0.17, pv, 0.02, 0.02, 0.02, GOLD_HOT, 1, P.gold);
+      if (c.on) glowRbox(c, pu - 0.11, pv - 0.11, pu + 0.11, pv + 0.11, podTop + 0.068, 0.008, NEON.red, 0.92, P.gold);
     }
+    // Poolside luxury cabanas, skylight atrium & rooftop HVAC
+    for (const cu2 of [-0.54, -0.14, 0.26]) {
+      f.box(s, cu2, podTop + 0.02, -0.71, 0.12, 0.04, 0.07, wc(rgb('#ece6da')), { top: wc(P.gold) });
+    }
+    if (c.on) glowRbox(c, -0.76, -0.29, 0.5, -0.275, podTop + 0.022, 0.008, colB, 0.88, P.white);
+    hvac(f, 0.86, -0.56, podTop, 0.16, 0.14, 0.036);
   });
   // a lit ring for the arrival plaza and a globe-like fountain
   glowCyl(c, 0.2, Y0, 0.78, 0.5, 0.006, colB, 20, rgb('#4a4f5a'));
@@ -1788,8 +1892,8 @@ function casinoSphere(c: Ctx): void {
   f.cyl(s, pu, Y0, pv, podR, 0.06, wc(rgb('#3a3d46')), 24, podR, wc(rgb('#555a66')));
   glowCyl(c, pu, Y0 + 0.06, pv, podR - 0.14, 0.005, colB, 24, rgb('#4a4f5a'));
   f.cyl(s, pu, Y0 + 0.065, pv, podR - 0.26, 0.012, wc(rgb('#262932')), 24, podR - 0.26, wc(rgb('#30343e')));
-  // low entertainment hall behind
-  windowedBlock(
+  // low entertainment hall behind, dressed with silver acoustic skylight louvers & elevated pedestrian skybridge to the Sphere
+  const hallTop = windowedBlock(
     f, -1.3, -1.4, 1.3, -1.12, Y0, 2,
     {
       wall: wc(rgb('#cfd2d8')), trim: wc(rgb('#8d939e')), roof: wc(P.flatRoof[2]), bayW: 0.16, wFrac: 0.6,
@@ -1798,6 +1902,27 @@ function casinoSphere(c: Ctx): void {
     },
     c.seed
   );
+  detail(f, () => {
+    // Silver acoustic louver fins & rooftop plant on the rear entertainment hall
+    for (let i = 0; i < 6; i++) {
+      const lu = -1.05 + i * 0.42;
+      f.box(m, lu, hallTop + 0.004, -1.26, 0.26, 0.024, 0.16, wc(P.steel));
+    }
+    // Elevated futuristic glass pedestrian skybridge linking rear hall to the Sphere podium (Venetian-Sphere bridge)
+    f.rbox(c.g, -0.14, -1.12, 0.14, -0.78, Y0 + FLOOR_H * 1.15, 0.075, wc(rgb('#4d6278')), { e: c.on ? 0.56 : 0 });
+    f.rbox(m, -0.15, -1.12, 0.15, -0.78, Y0 + FLOOR_H * 1.15 - 0.012, 0.012, P.steelDark);
+    f.rbox(m, -0.15, -1.12, 0.15, -0.78, Y0 + FLOOR_H * 1.15 + 0.075, 0.012, wc(P.steel));
+    // Radial futuristic LED paving spokes & illuminated perimeter bollards ringing the Sphere plaza
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const bu = pu + Math.cos(a) * (podR - 0.06);
+      const bv = pv + Math.sin(a) * (podR - 0.06);
+      f.cyl(m, bu, Y0 + 0.06, bv, 0.012, 0.055, P.steelDark, 6);
+      if (c.on) {
+        f.cyl(c.e, bu, Y0 + 0.115, bv, 0.014, 0.016, i % 2 === 0 ? colA : colB, 6, 0.014, undefined, 0.92);
+      }
+    }
+  });
   // the orb on a dark cradle
   const R = 0.82, yc = Y0 + 0.14 + R;
   f.cyl(m, pu, Y0 + 0.077, pv, 0.4, 0.12, wc(P.steelDark), 16, 0.3);
@@ -1876,6 +2001,16 @@ function casinoGuitar(c: Ctx): void {
     c.seed
   );
   roofBoard(c, -0.7, 0.0, podTop, 0.7, 0.12, colA, colB, 40);
+  // Bora Bora Lagoon Pool Deck & Rock Stage dressing the Hard Rock podium roof
+  f.rbox(s, -1.15, -0.44, -0.12, -0.06, podTop + 0.002, 0.016, wc(rgb('#d8d0c2')));
+  f.flat(g, -1.09, -0.39, -0.18, -0.11, podTop + 0.02, wc(rgb('#3899b5')));
+  detail(f, () => {
+    for (const cu2 of [-0.95, -0.62, -0.3]) {
+      f.box(s, cu2, podTop + 0.018, -0.42, 0.11, 0.036, 0.055, wc(rgb('#f0e8d8')), { top: wc(rgb('#b8343c')) });
+    }
+    hvac(f, 1.0, -0.3, podTop, 0.16, 0.14, 0.036);
+    if (c.on) glowRbox(c, -1.09, -0.125, -0.18, -0.11, podTop + 0.02, 0.008, NEON.cyan, 0.88, P.white);
+  });
   // guitar-pick sign on the podium front: a rounded triangle of glowing plates pointing down
   glowDiamondPlate(c, 0.55, podTop + 0.2, 0.1, 0.13, 0.16, colA);
   glowDiamondPlate(c, 0.55, podTop + 0.2, 0.1 + 0.006, 0.075, 0.1, colB);
@@ -1897,17 +2032,16 @@ function casinoGuitar(c: Ctx): void {
     const edge = t < GUITAR_NECK_T ? NEON.red : t < GUITAR_HEAD_T ? NEON.amber : NEON.warmWhite;
     for (const side of [-1, 1]) glowBox(c, side * hw, y + 0.003, vMid, 0.016, GUITAR_FLOOR_H * 0.94, d * 2 * 0.96, edge, 0.94, P.gold);
   }
-  // window ribbons on both broad faces and the ends: warm and glowing on lit floors, dark panes otherwise
+  // Sleek dark glass guest-room ribbons on both broad faces (rich crimson glass by day, warm twinkling suites at night)
   detail(f, () => {
     for (let i = 1; i < GUITAR_FLOORS; i++) {
       const y = Y0 + i * GUITAR_FLOOR_H + 0.018;
       const t = tOf(y);
       if (t >= GUITAR_HEAD_T) break;
       const hw = guitarHalfWidth(t) - 0.04, d = depthAt(t);
-      const litFloor = c.on && c.rnd(60 + i) <= c.lit * 0.9 + 0.1;
+      const litFloor = c.on && c.rnd(60 + i) <= c.lit * 0.85 + 0.12;
       for (const side of [-1, 1]) {
-        if (litFloor) glowBox(c, 0, y, vMid + side * (d + 0.0045), hw * 2 * 0.7, GUITAR_FLOOR_H * 0.4, 0.006, NEON.warmWhite, 0.93, P.white);
-        else f.box(s, 0, y, vMid + side * (d + 0.0045), hw * 2 * 0.7, GUITAR_FLOOR_H * 0.4, 0.006, c.wc(rgb('#27323f')));
+        f.box(g, 0, y, vMid + side * (d + 0.0045), hw * 2 * 0.7, GUITAR_FLOOR_H * 0.4, 0.006, wc(litFloor ? rgb('#464e58') : rgb('#242f3b')), litFloor ? { e: 0.65 } : {});
       }
     }
   });
@@ -1937,12 +2071,18 @@ function casinoGuitar(c: Ctx): void {
       for (const side of [-1, 1]) glowBox(c, 0, ty, vMid + side * (0.2 + 0.0095), 0.2, 0.012, 0.004, NEON.cyan, 0.9, P.white);
     }
   });
-  // headstock: tuning pegs on both edges and a beacon above
+  // headstock: tuning pegs on both edges and the signature 6 vertical "guitar string" sky-beams shooting upward at night
   const yh = yAt(GUITAR_HEAD_T);
   const hh = top - yh;
   for (const side of [-1, 1]) for (let k = 0; k < 3; k++) glowBox(c, side * 0.225, yh + hh * (0.2 + 0.28 * k), vMid, 0.05, 0.035, 0.05, GOLD_HOT, 0.95, P.gold);
-  if (c.on) lightBeam(c, [0, top, vMid], [0, top + 0.6, vMid], 0.012, 0.02, NEON.red, 0.92);
-  else f.cyl(m, 0, top, vMid, 0.01, 0.12, c.wc(P.steelDark), 5, 0.005);
+  if (c.on) {
+    for (let k = 0; k < 6; k++) {
+      const su = -0.1 + (0.2 * k) / 5;
+      lightBeam(c, [su, top, vMid], [su, top + 0.72, vMid], 0.007, 0.011, k === 0 || k === 5 ? NEON.red : BEAM_WHITE, 0.92);
+    }
+  } else {
+    f.cyl(m, 0, top, vMid, 0.01, 0.12, c.wc(P.steelDark), 5, 0.005);
+  }
   // far away the windows and strings are unreadable: one lit spine up the middle and a bright body band stand in
   farOnly(f, () => {
     glowBox(c, 0, Y0, vMid + 0.372, 0.16, top - Y0, 0.012, NEON.warmWhite, 0.9, P.white);
@@ -1953,6 +2093,912 @@ function casinoGuitar(c: Ctx): void {
     pcU: 0.95, pcV0: 0.55, pcV1: 0.93, pcW: 0.56, fountains: [[-0.4, 0.85, 0.12]],
     pylonU: -1.17, pylonV: 1.22, pylonH: 0.9, colA, colB, driveTo: 0.2,
     lights: [[-1.4, 0.55], [1.4, 0.55]], palmSkip: [[-0.4, 0.2]],
+  });
+}
+
+/* --- 8. The Venetian: Campanile, Doge's Palace, Rialto Bridge & Grand Canal --------------------- */
+function casinoVenetian(c: Ctx): void {
+  const { f, s, g, m, wc, lot } = c;
+  const colA = NEON.amber, colB = GOLD_HOT;
+  const cream = wc(tintCol(lot, rgb('#efe2c6'), 466));
+  const dogePink = wc(rgb('#e6b8ad'));
+  const terra = wc(P.terracotta);
+  const gold = wc(P.gold);
+  const marble = wc(MARBLE);
+  const darkRoof = wc(rgb('#54504a'));
+
+  // Rear 36-storey Renaissance hotel tower: central block + two stepped flanking wings (0.04 gap avoids coplanar faces)
+  const coreFloors = lot.level >= 3 ? 14 : 12;
+  const wingFloors = lot.level >= 3 ? 11 : 9;
+  const coreTop = windowedBlock(
+    f, -0.84, -1.36, 0.84, -0.78, Y0, coreFloors,
+    {
+      wall: cream, trim: gold, roof: darkRoof, bayW: 0.14, wFrac: 0.56, floorH: FLOOR_H * 0.96,
+      shop: false, entrance: false, cornice: true, parapet: false, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed
+  );
+  f.hip(s, 0, coreTop, -1.07, 1.68, 0.58, 0.13, terra);
+  // Classical Venetian pilasters & gold cornice band on main tower
+  pilasters(c, bayStops(-0.84, 0.84, 0.14, (k) => k % 3 === 0), -0.78, Y0 + 0.24, coreTop - 0.045, marble, 0.018);
+  glowRbox(c, -0.84, -0.778, 0.84, -0.77, coreTop - 0.03, 0.012, GOLD_HOT, 0.92, P.gold);
+  roofBoard(c, 0, -0.88, coreTop + 0.08, 0.68, 0.1, colA, NEON.warmWhite, 760);
+
+  for (const side of [-1, 1]) {
+    const wu0 = side < 0 ? -1.26 : 0.88;
+    const wu1 = side < 0 ? -0.88 : 1.26;
+    const wt = windowedBlock(
+      f, wu0, -1.22, wu1, -0.84, Y0, wingFloors,
+      {
+        wall: wc(shade(cream, 0.96)), trim: gold, roof: darkRoof, bayW: 0.13, wFrac: 0.54, floorH: FLOOR_H * 0.96,
+        shop: false, entrance: false, cornice: true, parapet: false, clutter: false,
+        lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+      },
+      c.seed + (side < 0 ? 11 : 19)
+    );
+    f.hip(s, (wu0 + wu1) / 2, wt, -1.03, wu1 - wu0, 0.38, 0.09, terra);
+    glowRbox(c, wu0 + 0.01, -0.838, wu1 - 0.01, -0.83, wt - 0.025, 0.01, GOLD_HOT, 0.9, P.gold);
+    urn(c, side < 0 ? wu0 + 0.04 : wu1 - 0.04, -0.86, wt, 1.0);
+  }
+
+  // Doge's Palace Venetian-Gothic arcade frontage (pink-white stone, open ground colonnade, dressed terrace roof & urns)
+  const podTop = windowedBlock(
+    f, -1.2, -0.68, 0.66, -0.18, Y0, 2,
+    {
+      wall: dogePink, trim: marble, roof: wc(rgb('#786c60')), bayW: 0.16, wFrac: 0.52, floorH: FLOOR_H * 1.15,
+      shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed + 31
+  );
+  // White marble loggia columns & pointed Gothic arcade spandrels along Doge's Palace street face
+  for (let i = 0; i < 10; i++) {
+    const cu = -1.14 + (1.74 * i) / 9;
+    f.cyl(s, cu, Y0, -0.13, 0.016, 0.15, marble, 6);
+  }
+  f.rbox(s, -1.2, -0.16, 0.66, -0.105, Y0 + 0.15, 0.024, marble, { top: shade(marble, 0.92) });
+  glowRbox(c, -1.18, -0.102, 0.64, -0.095, Y0 + 0.154, 0.012, colA);
+  // Dressed Doge's Palace 5th facade: vaulted Grand Canal Shoppes skylight barrel + rooftop terrace urns & HVAC
+  f.rbox(s, -0.96, -0.56, 0.34, -0.32, podTop + 0.002, 0.026, marble);
+  f.gable(g, -0.31, podTop + 0.028, -0.44, 1.24, 0.2, 0.072, wc(rgb('#9ec2cc')), true, 0);
+  if (c.on) glowBox(c, -0.31, podTop + 0.032, -0.44, 1.12, 0.04, 0.12, NEON.warmWhite, 0.72, P.white);
+  detail(f, () => {
+    for (let i = 0; i < 12; i++) {
+      const mu = -1.14 + (1.74 * i) / 11;
+      f.box(s, mu, podTop + 0.002, -0.19, 0.024, 0.034, 0.016, marble);
+    }
+    for (const uu of [-1.1, -0.6, -0.1, 0.42]) urn(c, uu, -0.22, podTop + 0.002, 0.95);
+    hvac(f, 0.48, -0.52, podTop + 0.002, 0.09, 0.07, 0.03);
+  });
+
+  // St. Mark's Campanile (315-ft Venetian brick bell tower with marble loggia belfry & golden winged-lion column beside it)
+  {
+    const cu = 0.98, cv = 0.08;
+    const brick = wc(rgb('#b8543d'));
+    f.rbox(s, cu - 0.13, cv - 0.13, cu + 0.13, cv + 0.13, Y0, 0.04, marble);
+    f.rbox(s, cu - 0.105, cv - 0.105, cu + 0.105, cv + 0.105, Y0 + 0.04, 1.06, brick, { top: marble });
+    detail(f, () => {
+      for (const sd of [-1, 1]) {
+        f.box(s, cu + sd * 0.055, Y0 + 0.06, cv + 0.109, 0.014, 1.0, 0.008, shade(brick, 0.88));
+        f.box(s, cu + sd * 0.055, Y0 + 0.06, cv - 0.109, 0.014, 1.0, 0.008, shade(brick, 0.88));
+        f.box(s, cu + 0.109, Y0 + 0.06, cv + sd * 0.055, 0.008, 1.0, 0.014, shade(brick, 0.88));
+        f.box(s, cu - 0.109, Y0 + 0.06, cv + sd * 0.055, 0.008, 1.0, 0.014, shade(brick, 0.88));
+      }
+    });
+    const belfryY = Y0 + 1.1;
+    f.rbox(s, cu - 0.125, cv - 0.125, cu + 0.125, cv + 0.125, belfryY, 0.024, marble);
+    const by = belfryY + 0.024;
+    for (const su of [-1, 1]) for (const sv of [-1, 1]) f.box(s, cu + su * 0.09, by, cv + sv * 0.09, 0.028, 0.17, 0.028, marble);
+    glowBox(c, cu, by + 0.01, cv, 0.12, 0.15, 0.12, NEON.amber, 0.92, rgb('#363945'));
+    const capY = by + 0.17;
+    f.rbox(s, cu - 0.13, cv - 0.13, cu + 0.13, cv + 0.13, capY, 0.028, marble);
+    glowRbox(c, cu - 0.134, cv + 0.132, cu + 0.134, cv + 0.138, capY + 0.006, 0.014, GOLD_HOT);
+    pyr(f, s, cu, cv, capY + 0.028, 0.11, 0.3, wc(P.copper));
+    f.cyl(m, cu, capY + 0.328, cv, 0.008, 0.055, gold, 6, 0.003);
+    glowBox(c, cu, capY + 0.383, cv, 0.022, 0.022, 0.022, GOLD_HOT, 0.98, P.gold);
+
+    // Piazzetta San Marco column topped with the golden Winged Lion of Venice
+    const lu = 0.72, lv = 0.16;
+    f.rbox(s, lu - 0.045, lv - 0.045, lu + 0.045, lv + 0.045, Y0, 0.04, marble);
+    f.cyl(s, lu, Y0 + 0.04, lv, 0.02, 0.24, marble, 8);
+    f.box(m, lu, Y0 + 0.28, lv, 0.048, 0.036, 0.028, gold);
+  }
+
+  // Grand Canal waterway with marble coping, Rialto Bridge, mooring poles and Venetian gondolas
+  {
+    const lu0 = -1.3, lu1 = 0.64, lv0 = 0.24, lv1 = 0.78, cp = 0.045;
+    f.rbox(s, lu0, lv0, lu1, lv0 + cp, Y0, 0.02, marble);
+    f.rbox(s, lu0, lv1 - cp, lu1, lv1, Y0, 0.02, marble);
+    f.rbox(s, lu0, lv0 + cp, lu0 + cp, lv1 - cp, Y0, 0.02, marble);
+    f.rbox(s, lu1 - cp, lv0 + cp, lu1, lv1 - cp, Y0, 0.02, marble);
+    f.flat(g, lu0 + cp, lv0 + cp, lu1 - cp, lv1 - cp, Y0 + 0.0125, wc(P.water));
+
+    // Rialto Bridge spanning the canal at u = -0.34 .. 0.12 with terracotta roof & recessed arch shadow
+    const bu = -0.11;
+    f.rbox(s, bu - 0.24, lv0 + 0.04, bu + 0.24, lv0 + 0.14, Y0 + 0.02, 0.06, marble);
+    f.rbox(s, bu - 0.24, lv1 - 0.14, bu + 0.24, lv1 - 0.04, Y0 + 0.02, 0.06, marble);
+    f.rbox(s, bu - 0.22, lv0 + 0.08, bu + 0.22, lv1 - 0.08, Y0 + 0.08, 0.04, marble);
+    f.rbox(s, bu - 0.14, lv0 + 0.12, bu + 0.14, lv1 - 0.12, Y0 + 0.12, 0.085, cream);
+    f.gable(s, bu, Y0 + 0.205, (lv0 + lv1) / 2, 0.3, lv1 - lv0 - 0.22, 0.075, terra, false, 0);
+    glowBox(c, bu, Y0 + 0.14, lv1 - 0.112, 0.22, 0.036, 0.008, NEON.warmWhite, 0.9, P.white);
+
+    // Striped Venetian mooring poles (pali da casada), gondolas with bow lanterns & canalside street lamps
+    detail(f, () => {
+      for (const [mu, mv, col] of [[-1.12, 0.36, rgb('#2050a8')], [-0.56, 0.68, rgb('#b82a2a')], [0.24, 0.36, rgb('#2050a8')], [0.5, 0.68, rgb('#b82a2a')]] as Array<[number, number, RGB]>) {
+        f.cyl(s, mu, Y0 + 0.013, mv, 0.01, 0.085, wc(col), 6);
+        f.cyl(s, mu, Y0 + 0.098, mv, 0.012, 0.014, gold, 6);
+      }
+      for (const [gu, gv] of [[-0.84, 0.51], [0.34, 0.51]] as UV[]) {
+        f.box(s, gu, Y0 + 0.013, gv, 0.22, 0.016, 0.042, wc(rgb('#1d2028')));
+        f.box(m, gu + 0.105, Y0 + 0.029, gv, 0.014, 0.026, 0.01, gold);
+        glowBox(c, gu - 0.095, Y0 + 0.032, gv, 0.014, 0.016, 0.014, NEON.amber, 0.95, P.gold);
+      }
+      for (const lu of [-1.18, -0.52, 0.42]) lampPost(f, lu, lv1 + 0.04, Y0, 0.11, c.on);
+    });
+  }
+
+  resortFrontage(c, {
+    pcU: 0.92, pcV0: 0.78, pcV1: 1.12, pcW: 0.56, fountains: [[-0.7, 0.98, 0.11]],
+    pylonU: -1.16, pylonV: 1.22, pylonH: 0.92, colA, colB, driveTo: 0.22,
+    lights: [[-1.4, 0.5], [1.4, 0.5]], palmSkip: [[-0.7, 0.2]],
+  });
+}
+
+/* --- 9. MGM Grand: emerald-green cruciform glass tower, rooftop pool deck & colossal bronze lion --- */
+function casinoMgmGrand(c: Ctx): void {
+  const { f, s, g, m, wc, lot } = c;
+  const emeraldNeon = rgb('#1eff78');
+  const colA = emeraldNeon, colB = GOLD_HOT;
+  const emGlass = wc(rgb('#166846'));
+  const emGlassHi = wc(rgb('#1f8258'));
+  const emRoof = wc(rgb('#18362a'));
+  const gold = wc(P.gold);
+
+  // Helper: stepped emerald-glass hotel wing — sleek reflective emerald glass by day (NO baked white bars!),
+  // discrete warm hotel windows & blazing emerald-green neon vertical corner ribs & crown strips at night!
+  const emeraldWing = (u0: number, v0: number, u1: number, v1: number, floors: number, k: number): number => {
+    const fh = 0.092;
+    let y = Y0;
+    for (let i = 0; i < floors; i++) {
+      f.rbox(g, u0, v0, u1, v1, y, fh, i % 2 === 0 ? emGlass : emGlassHi, { top: emRoof });
+      y += fh;
+    }
+    const top = y;
+    // Discrete gridded hotel windows (sleek dark emerald-slate panes by day, warm twinkling guest rooms at night!)
+    const baysU = Math.max(3, Math.round((u1 - u0) / 0.14));
+    const baysV = Math.max(2, Math.round((v1 - v0) / 0.15));
+    roomWindows(c, u0, v0, u1, v1, 0, Y0 + 0.18, floors - 2, fh, k, { bays: baysU, wFrac: 0.56, winH: fh * 0.48 });
+    roomWindows(c, u0, v0, u1, v1, 2, Y0 + 0.18, floors - 2, fh, k + 7, { bays: baysU, wFrac: 0.56, winH: fh * 0.48 });
+    roomWindows(c, u0, v0, u1, v1, 1, Y0 + 0.18, floors - 2, fh, k + 13, { bays: baysV, wFrac: 0.52, winH: fh * 0.48 });
+    roomWindows(c, u0, v0, u1, v1, 3, Y0 + 0.18, floors - 2, fh, k + 19, { bays: baysV, wFrac: 0.52, winH: fh * 0.48 });
+
+    // Signature glowing emerald-green vertical neon ribs on all 4 corners + recessed crown band (sunk below roof top)
+    for (const cu of [u0 - 0.005, u1 + 0.005]) {
+      for (const cv of [v0 - 0.005, v1 + 0.005]) {
+        glowBox(c, cu, Y0 + 0.26, cv, 0.017, top - Y0 - 0.28, 0.017, emeraldNeon, 0.98, rgb('#1e884e'));
+      }
+    }
+    glowRbox(c, u0 - 0.01, v1 + 0.003, u1 + 0.01, v1 + 0.015, top - 0.038, 0.02, emeraldNeon, 0.98);
+    glowRbox(c, u0 - 0.01, v0 - 0.015, u1 + 0.01, v0 - 0.003, top - 0.038, 0.02, emeraldNeon, 0.98);
+    glowRbox(c, u0 - 0.015, v0, u0 - 0.003, v1, top - 0.038, 0.02, emeraldNeon, 0.98);
+    glowRbox(c, u1 + 0.003, v0, u1 + 0.015, v1, top - 0.038, 0.02, emeraldNeon, 0.98);
+    // Dressed 5th facade: dark penthouse mechanical enclosure & chillers
+    const mu = (u0 + u1) / 2, mv = (v0 + v1) / 2;
+    const pw = (u1 - u0) * 0.46, pd = (v1 - v0) * 0.42;
+    f.rbox(s, mu - pw / 2, mv - pd / 2, mu + pw / 2, mv + pd / 2, top + 0.002, 0.036, wc(rgb('#264236')), { top: emRoof });
+    return top;
+  };
+
+  const cTop = emeraldWing(-0.42, -1.04, 0.42, -0.44, lot.level >= 3 ? 19 : 16, 700);
+  emeraldWing(-1.26, -0.94, -0.46, -0.54, lot.level >= 3 ? 15 : 13, 725);
+  emeraldWing(0.46, -0.94, 1.26, -0.54, lot.level >= 3 ? 15 : 13, 745);
+  emeraldWing(-0.34, -1.38, 0.34, -1.08, lot.level >= 3 ? 16 : 14, 765);
+  roofBoard(c, 0, -0.54, cTop + 0.038, 0.68, 0.11, GOLD_HOT, emeraldNeon, 780);
+
+  // Dark emerald-stone gaming podium with gold fascia, glowing green marquee band & dressed Grand Pool rooftop deck!
+  const podTop = windowedBlock(
+    f, -1.28, -0.38, 1.18, 0.24, Y0, 3,
+    {
+      wall: wc(rgb('#1e3d32')), trim: gold, roof: wc(rgb('#38443f')), bayW: 0.18, wFrac: 0.56, floorH: FLOOR_H * 1.05,
+      shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed
+  );
+  glowRbox(c, -1.24, 0.244, 1.14, 0.256, podTop - 0.055, 0.018, emeraldNeon, 0.98);
+  frontSign(c, 0.18, 0.24, Y0 + 0.14, 0.72, 0.095, GOLD_HOT, 7, 790);
+  // Dressed podium roof: Grand Pool turquoise water terrace, skylight gallery, cabanas & chillers
+  f.rbox(s, -1.12, -0.26, -0.18, 0.1, podTop + 0.002, 0.012, wc(rgb('#cfc8b4')));
+  glowRbox(c, -1.04, -0.2, -0.26, 0.04, podTop + 0.014, 0.006, NEON.pool, 0.85, P.water);
+  f.rbox(s, 0.12, -0.24, 0.88, 0.08, podTop + 0.002, 0.024, wc(rgb('#2a4a3c')));
+  f.gable(g, 0.5, podTop + 0.026, -0.08, 0.7, 0.26, 0.065, wc(rgb('#78b4a0')), true, 0);
+  detail(f, () => {
+    for (const cu of [-1.06, -0.65, -0.24]) {
+      f.box(s, cu, podTop + 0.014, 0.14, 0.075, 0.042, 0.055, wc(P.white), { top: gold });
+    }
+    hvac(f, 1.02, -0.2, podTop + 0.002, 0.1, 0.08, 0.032);
+  });
+
+  // Colossal 45-ft Bronze Leo the Lion statue on a 25-ft dark emerald marble pedestal & illuminated pool basin
+  {
+    const lu = -0.82, lv = 0.68;
+    const ped = wc(rgb('#17382b'));
+    const bronze = wc(rgb('#c8933a'));
+    const bronzeDk = wc(rgb('#9b6d22'));
+    // Ornamental stone surround basin
+    f.rbox(s, lu - 0.28, lv - 0.22, lu + 0.28, lv + 0.22, Y0, 0.02, ped, { top: gold });
+    f.rbox(s, lu - 0.2, lv - 0.15, lu + 0.2, lv + 0.15, Y0 + 0.02, 0.12, ped, { top: gold });
+    f.rbox(s, lu - 0.16, lv - 0.12, lu + 0.16, lv + 0.12, Y0 + 0.14, 0.055, shade(ped, 1.15), { top: gold });
+    glowRbox(c, lu - 0.18, lv + 0.152, lu + 0.18, lv + 0.16, Y0 + 0.032, 0.014, emeraldNeon, 0.96);
+    glowBox(c, lu, Y0 + 0.082, lv + 0.156, 0.16, 0.032, 0.006, GOLD_HOT, 0.92, P.gold);
+    const ly = Y0 + 0.195;
+    f.box(m, lu, ly, lv - 0.02, 0.12, 0.12, 0.18, bronze);
+    f.box(m, lu, ly + 0.06, lv + 0.06, 0.15, 0.14, 0.11, bronzeDk);
+    f.box(m, lu, ly + 0.09, lv + 0.12, 0.095, 0.09, 0.075, bronze);
+    f.box(m, lu - 0.045, ly, lv + 0.1, 0.036, 0.038, 0.11, bronze);
+    f.box(m, lu + 0.045, ly, lv + 0.1, 0.036, 0.038, 0.11, bronze);
+    f.box(m, lu, ly + 0.02, lv - 0.12, 0.03, 0.09, 0.03, bronzeDk);
+  }
+
+  resortFrontage(c, {
+    pcU: 0.24, pcV0: 0.64, pcV1: 1.0, pcW: 0.6, fountains: [[0.92, 0.64, 0.12]],
+    pylonU: 1.17, pylonV: 1.22, pylonH: 0.96, colA, colB, driveTo: 0.26,
+    lights: [[-1.4, 0.4], [1.4, 0.4]], palmSkip: [[-0.82, 0.34]],
+  });
+}
+
+/* --- 10. Wynn Las Vegas: curved bronze-gold crescent, forested alpine mountain & Lake of Dreams --- */
+function casinoWynn(c: Ctx): void {
+  const { f, s, g, wc, lot } = c;
+  const colA = GOLD_HOT, colB = NEON.warmWhite;
+  const bronze = wc(rgb('#6b4728'));
+  const bronzeTop = wc(rgb('#4d3b2b'));
+  const creamBand = wc(rgb('#eee4ce'));
+
+  // Low curved-luxury bronze & cream arrival podium behind the mountain, with skylight atrium roof
+  const podTop = windowedBlock(
+    f, -1.24, -0.78, 1.22, -0.22, Y0, 2,
+    {
+      wall: wc(rgb('#d8c7a6')), trim: wc(rgb('#8c6538')), roof: wc(rgb('#5a4e42')), bayW: 0.18, wFrac: 0.56, floorH: FLOOR_H * 1.05,
+      shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed
+  );
+  f.rbox(s, 0.32, -0.64, 1.08, -0.34, podTop + 0.002, 0.02, wc(rgb('#8c6538')));
+  f.gable(g, 0.7, podTop + 0.022, -0.49, 0.7, 0.24, 0.06, wc(rgb('#b8c8cc')), true, 0);
+  detail(f, () => {
+    hvac(f, -0.95, -0.5, podTop + 0.002, 0.12, 0.09, 0.032);
+    hvac(f, -0.68, -0.5, podTop + 0.002, 0.1, 0.08, 0.03);
+  });
+
+  // Sweeping 45-storey curved dark-bronze glass crescent tower (12 arc segments)
+  const centre: UV = [0, -3.28];
+  const arc = (r: number, n: number): UV[] => {
+    const out: UV[] = [];
+    for (let i = 0; i <= n; i++) {
+      const a = Math.PI / 2 + (0.52 - (1.04 * i) / n);
+      out.push([centre[0] + Math.cos(a) * r, centre[1] + Math.sin(a) * r]);
+    }
+    return out;
+  };
+  const outer = arc(2.4, 12), inner = arc(2.04, 12);
+  const floors = lot.level >= 3 ? 22 : 19;
+  const fh = 0.088;
+  const towerTop = Y0 + floors * fh;
+  ringPrism(f, g, outer, inner, Y0, towerTop - Y0, bronze, bronzeTop);
+
+  // Signature Wynn white horizontal banding every 2 floors (glowing warm-white at night) + lit hotel ribbons
+  for (let fl = 2; fl < floors; fl += 2) {
+    if (c.on) arcStrips(c, outer, centre, Y0 + fl * fh - 0.008, Y0 + fl * fh + 0.008, NEON.warmWhite, 0.005);
+    else arcPanel(c, outer, centre, Y0 + fl * fh - 0.008, Y0 + fl * fh + 0.008, creamBand, 0.005);
+  }
+  for (let fl = 1; fl < floors; fl += 2) {
+    if (c.on && c.rnd(710 + fl) <= c.lit * 0.85 + 0.15) {
+      arcStrips(c, outer, centre, Y0 + fl * fh + 0.015, Y0 + fl * fh + fh * 0.55, NEON.amber, 0.004);
+    } else {
+      arcPanel(c, outer, centre, Y0 + fl * fh + 0.015, Y0 + fl * fh + fh * 0.55, wc(rgb('#2a1f16')), 0.004);
+    }
+  }
+  arcStrips(c, outer, centre, towerTop - 0.05, towerTop - 0.018, GOLD_HOT, 0.006);
+  detail(f, () => {
+    arcFins(c, outer, centre, Y0 + 0.04, towerTop - Y0 - 0.08, wc(rgb('#8e6c44')), 0.008);
+    for (const [pu, pv] of [[-0.6, -1.16], [-0.15, -1.04], [0.68, -1.18]] as UV[]) hvac(f, pu, pv, towerTop + 0.002, 0.1, 0.07, 0.032);
+  });
+  roofBoard(c, 0.36, -1.08, towerTop, 0.58, 0.11, GOLD_HOT, NEON.warmWhite, 740);
+
+  // 140-ft Organic Man-Made Pine Mountain, Cascading Waterfall & Lake of Dreams lagoon (front-left to center)
+  {
+    const rock = wc(rgb('#6b6356'));
+    const rockDk = wc(rgb('#544e44'));
+    const moss = wc(rgb('#356132'));
+    const pineA = wc(rgb('#1e4926'));
+    const pineB = wc(rgb('#2b5e30'));
+    // Sculpted overlapping organic hillocks (cylindrical rock-and-moss mounds instead of blocky stairs!)
+    const mounds: Array<[number, number, number, number, number, RGB]> = [
+      [-0.84, 0.16, 0.42, 0.24, 0.24, moss],
+      [-0.44, 0.1, 0.44, 0.38, 0.22, rock],
+      [-0.12, 0.18, 0.36, 0.26, 0.18, moss],
+      [-0.64, 0.08, 0.34, 0.48, 0.14, moss],
+      [-0.52, 0.02, 0.26, 0.58, 0.1, rockDk],
+      [-1.04, 0.28, 0.24, 0.16, 0.14, rock],
+      [0.12, 0.26, 0.24, 0.15, 0.14, moss],
+    ];
+    for (const [mu, mv, rB, h, rT, col] of mounds) {
+      f.cyl(s, mu, Y0, mv, rB, h, col, 8, rT, moss);
+    }
+
+    // Lush alpine pine forest (22 multi-tier evergreen trees blanketing the mountain ridges!)
+    const pines: Array<[number, number, number, number]> = [
+      [-1.16, 0.28, Y0 + 0.12, 0.17], [-1.02, 0.16, Y0 + 0.22, 0.2], [-0.9, 0.32, Y0 + 0.14, 0.16],
+      [-0.84, 0.06, Y0 + 0.28, 0.22], [-0.74, 0.22, Y0 + 0.34, 0.2], [-0.66, 0.04, Y0 + 0.46, 0.23],
+      [-0.56, -0.02, Y0 + 0.56, 0.22], [-0.46, 0.06, Y0 + 0.52, 0.21], [-0.36, -0.02, Y0 + 0.44, 0.2],
+      [-0.24, 0.1, Y0 + 0.34, 0.2], [-0.12, 0.04, Y0 + 0.28, 0.19], [-0.04, 0.22, Y0 + 0.22, 0.17],
+      [0.08, 0.14, Y0 + 0.18, 0.18], [0.18, 0.28, Y0 + 0.12, 0.16], [-1.08, 0.02, Y0 + 0.16, 0.18],
+      [-0.94, -0.04, Y0 + 0.22, 0.19], [-0.76, -0.04, Y0 + 0.36, 0.21], [-0.28, 0.26, Y0 + 0.24, 0.16],
+      [-0.18, 0.34, Y0 + 0.16, 0.15], [-0.8, 0.36, Y0 + 0.12, 0.15],
+    ];
+    detail(f, () => {
+      for (let i = 0; i < pines.length; i++) {
+        const [pu, pv, py, ph] = pines[i];
+        const col = i % 2 === 0 ? pineA : pineB;
+        f.cyl(s, pu, py, pv, 0.062, ph * 0.62, col, 6, 0.015);
+        f.cyl(s, pu, py + ph * 0.44, pv, 0.046, ph * 0.56, shade(col, 1.14), 6, 0.004);
+      }
+    });
+    farOnly(f, () => {
+      for (let i = 0; i < pines.length; i += 2) {
+        const [pu, pv, py, ph] = pines[i];
+        f.cyl(s, pu, py, pv, 0.075, ph, pineA, 5, 0.008);
+      }
+    });
+
+    // Multi-tier illuminated performance waterfall + foam splash pool into the Lake of Dreams
+    glowBox(c, -0.46, Y0 + 0.28, 0.34, 0.22, 0.16, 0.016, NEON.pool, 0.88, rgb('#80c0d0'));
+    glowBox(c, -0.46, Y0 + 0.14, 0.4, 0.28, 0.15, 0.016, JET_WHITE, 0.9, rgb('#96d0de'));
+    glowBox(c, -0.46, Y0 + 0.02, 0.46, 0.34, 0.125, 0.016, NEON.pool, 0.92, rgb('#80c0d0'));
+    glowCyl(c, -0.46, Y0 + 0.013, 0.5, 0.2, 0.012, JET_WHITE, 10, P.white);
+
+    // Lake of Dreams shimmering basin with sleek illuminated fountain jets & Parasol Down umbrellas
+    const lu0 = -1.3, lu1 = 0.36, lv0 = 0.48, lv1 = 1.02, cp = 0.045;
+    const rim = wc(rgb('#5c554a'));
+    f.rbox(s, lu0, lv0, lu1, lv0 + cp, Y0, 0.02, rim);
+    f.rbox(s, lu0, lv1 - cp, lu1, lv1, Y0, 0.02, rim);
+    f.rbox(s, lu0, lv0 + cp, lu0 + cp, lv1 - cp, Y0, 0.02, rim);
+    f.rbox(s, lu1 - cp, lv0 + cp, lu1, lv1 - cp, Y0, 0.02, rim);
+    f.flat(g, lu0 + cp, lv0 + cp, lu1 - cp, lv1 - cp, Y0 + 0.0125, wc(P.water));
+    if (c.on) {
+      const showCols: RGB[] = [NEON.cyan, NEON.magenta, GOLD_HOT, NEON.violet, NEON.pool];
+      for (let i = 0; i < 5; i++) {
+        glowCone(c, -1.04 + i * 0.28, Y0 + 0.013, 0.76 + (i % 2 === 0 ? -0.05 : 0.05), 0.012, 0.095, 0.026, showCols[i], 6);
+      }
+    }
+    // Signature Parasol Down lakeside terrace umbrellas on the right bank
+    detail(f, () => {
+      for (const [pu, pv, col] of [[0.46, 0.62, rgb('#d94b3d')], [0.46, 0.84, rgb('#e0a630')]] as Array<[number, number, RGB]>) {
+        f.cyl(c.m, pu, Y0, pv, 0.005, 0.06, P.steelDark, 5);
+        f.cyl(s, pu, Y0 + 0.052, pv, 0.046, 0.02, wc(col), 8, 0.004);
+      }
+    });
+  }
+
+  resortFrontage(c, {
+    pcU: 0.92, pcV0: 0.54, pcV1: 0.94, pcW: 0.56, fountains: [],
+    pylonU: 1.17, pylonV: 1.22, pylonH: 0.92, colA, colB, driveTo: -0.2,
+    lights: [[-1.4, 1.38], [1.4, 0.35]], palmSkip: [[-0.45, 0.85]],
+  });
+}
+
+/* --- 11. Excalibur: fairytale white medieval castle, colorful turrets, drawbridge chains & moat --- */
+function casinoExcalibur(c: Ctx): void {
+  const { f, s, g, m, wc, lot } = c;
+  const colA = NEON.blue, colB = NEON.red;
+  const castleWhite = wc(tintCol(lot, rgb('#f0ece2'), 466));
+  const royalBlue = wc(rgb('#1f56c8'));
+  const crimson = wc(rgb('#cc2936'));
+  const gold = wc(P.gold);
+  const slateMem = wc(rgb('#585e68'));
+
+  const turret = (u: number, v: number, yBase: number, r: number, bodyH: number, coneH: number, roofCol: RGB, glowCol: RGB): void => {
+    f.cyl(s, u, yBase, v, r, bodyH, castleWhite, 10);
+    f.cyl(s, u, yBase + bodyH, v, r * 1.09, 0.022, shade(castleWhite, 0.93), 10);
+    glowCyl(c, u, yBase + bodyH + 0.005, v, r * 1.11, 0.012, glowCol, 10, P.gold);
+    f.cyl(s, u, yBase + bodyH + 0.022, v, r * 1.18, coneH, roofCol, 10, 0.005);
+    f.cyl(m, u, yBase + bodyH + 0.022 + coneH, v, 0.006, 0.055, gold, 5, 0.002);
+    glowBox(c, u, yBase + bodyH + 0.077 + coneH, v, 0.016, 0.016, 0.016, GOLD_HOT, 0.98, P.gold);
+  };
+
+  // Two 28-storey white crenellated castle hotel towers with dressed central castle keep gables & battlements
+  for (const side of [-1, 1]) {
+    const tu0 = side < 0 ? -1.3 : 0.28;
+    const tu1 = side < 0 ? -0.28 : 1.3;
+    const midU = (tu0 + tu1) / 2;
+    const tTop = windowedBlock(
+      f, tu0, -1.36, tu1, -0.84, Y0, lot.level >= 3 ? 13 : 11,
+      {
+        wall: castleWhite, trim: gold, roof: slateMem, bayW: 0.14, wFrac: 0.52, floorH: FLOOR_H * 0.96,
+        shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+        lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+      },
+      c.seed + (side < 0 ? 15 : 27)
+    );
+    turret(tu0 + 0.09, -0.92, tTop, 0.09, 0.14, 0.24, side < 0 ? royalBlue : crimson, side < 0 ? NEON.cyan : NEON.amber);
+    turret(tu1 - 0.09, -0.92, tTop, 0.09, 0.14, 0.24, side < 0 ? crimson : royalBlue, side < 0 ? NEON.amber : NEON.cyan);
+    // Central castle penthouse gable & crenellations dressing the tower roof
+    f.rbox(s, midU - 0.24, -1.2, midU + 0.24, -0.98, tTop + 0.002, 0.08, castleWhite);
+    f.hip(s, midU, tTop + 0.082, -1.09, 0.5, 0.24, 0.095, side < 0 ? royalBlue : crimson);
+    detail(f, () => {
+      for (let i = 0; i < 7; i++) {
+        const mu = tu0 + 0.22 + ((tu1 - tu0 - 0.44) * i) / 6;
+        f.box(s, mu, tTop + 0.002, -0.855, 0.044, 0.032, 0.022, castleWhite);
+      }
+    });
+    glowRbox(c, tu0 + 0.02, -0.838, tu1 - 0.02, -0.83, tTop - 0.04, 0.014, side < 0 ? NEON.cyan : NEON.amber);
+  }
+
+  // Central fairytale castle keep & battlemented curtain wall
+  const keepTop = windowedBlock(
+    f, -1.06, -0.68, 1.06, 0.18, Y0, 3,
+    {
+      wall: castleWhite, trim: gold, roof: slateMem, bayW: 0.16, wFrac: 0.46, floorH: FLOOR_H * 1.1,
+      shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed + 41
+  );
+  // Central castle pitched great-hall roof & crenellated merlons
+  f.gable(s, 0, keepTop + 0.002, -0.25, 1.38, 0.46, 0.14, royalBlue, true, 0);
+  detail(f, () => {
+    for (let i = 0; i < 15; i++) {
+      const mu = -1.02 + (2.04 * i) / 14;
+      f.box(s, mu, keepTop + 0.002, 0.165, 0.055, 0.038, 0.025, castleWhite);
+    }
+  });
+  turret(0, -0.26, keepTop + 0.08, 0.16, 0.4, 0.46, royalBlue, GOLD_HOT);
+  turret(-0.52, -0.18, keepTop, 0.12, 0.28, 0.34, crimson, NEON.amber);
+  turret(0.52, -0.18, keepTop, 0.12, 0.28, 0.34, crimson, NEON.amber);
+  turret(-0.98, 0.12, Y0, 0.11, keepTop - Y0 + 0.16, 0.28, royalBlue, NEON.cyan);
+  turret(0.98, 0.12, Y0, 0.11, keepTop - Y0 + 0.16, 0.28, royalBlue, NEON.cyan);
+  turret(-0.34, 0.18, Y0, 0.095, keepTop - Y0 + 0.08, 0.24, gold, NEON.amber);
+  turret(0.34, 0.18, Y0, 0.095, keepTop - Y0 + 0.08, 0.24, gold, NEON.amber);
+  glowRbox(c, -0.18, 0.182, 0.18, 0.194, Y0, 0.19, NEON.amber, 0.9);
+  for (const su of [-1, 1]) flag(c, su * 0.52, 0.16, keepTop + 0.02, 0.24, [royalBlue, gold, crimson]);
+
+  // Blue castle moat with stone coping, drawbridge & angled golden drawbridge chains!
+  {
+    const lv0 = 0.28, lv1 = 0.72, cp = 0.04;
+    const stone = wc(P.limestone[2]);
+    for (const [mu0, mu1] of [[-1.22, -0.26], [0.26, 1.22]] as Array<[number, number]>) {
+      f.rbox(s, mu0, lv0, mu1, lv0 + cp, Y0, 0.02, stone);
+      f.rbox(s, mu0, lv1 - cp, mu1, lv1, Y0, 0.02, stone);
+      f.rbox(s, mu0, lv0 + cp, mu0 + cp, lv1 - cp, Y0, 0.02, stone);
+      f.rbox(s, mu1 - cp, lv0 + cp, mu1, lv1 - cp, Y0, 0.02, stone);
+      f.flat(g, mu0 + cp, lv0 + cp, mu1 - cp, lv1 - cp, Y0 + 0.0125, wc(P.water));
+    }
+    f.rbox(s, -0.25, lv0, 0.25, lv1, Y0, 0.024, wc(P.wood), { top: wc(P.woodLight) });
+    for (const side of [-1, 1]) {
+      f.rbox(s, side * 0.23 - 0.014, lv0, side * 0.23 + 0.014, lv1, Y0 + 0.024, 0.03, gold);
+      // Angled drawbridge chains running from gatehouse towers down to the bridge rail
+      skewBar(f, m, [side * 0.24, Y0 + 0.24, 0.2], [side * 0.23, Y0 + 0.055, lv1 - 0.04], 0.008, 0.008, gold);
+      brazier(c, side * 0.23, lv1 + 0.05);
+    }
+  }
+
+  resortFrontage(c, {
+    pcU: 0.84, pcV0: 0.86, pcV1: 1.2, pcW: 0.56, fountains: [],
+    pylonU: -1.16, pylonV: 1.22, pylonH: 0.94, colA, colB, driveTo: 0.74,
+    lights: [[-1.4, 0.45], [1.4, 0.45]], palmSkip: [[0, 0.3]],
+  });
+}
+
+/* --- 12. The STRAT: 1,149-ft tripod observation tower, circular SkyPod, thrill arms & pool deck --- */
+function casinoStrat(c: Ctx): void {
+  const { f, s, g, m, wc, lot } = c;
+  const colA = NEON.cyan, colB = NEON.red;
+  const white = wc(rgb('#eae6dc'));
+  const slateBlue = wc(rgb('#2c3c52'));
+  const darkRoof = wc(rgb('#464e5a'));
+  const gold = wc(P.gold);
+
+  // Rear casino podium + side hotel wing with dressed pool terrace & mechanical penthouses
+  const podTop = windowedBlock(
+    f, -1.24, -1.36, 1.24, -0.58, Y0, 3,
+    {
+      wall: white, trim: slateBlue, roof: darkRoof, bayW: 0.16, wFrac: 0.56, floorH: FLOOR_H * 1.05,
+      shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed
+  );
+  // Dressed STRAT podium roof: rooftop Elation Pool deck on the right + skylights
+  f.rbox(s, 0.08, -1.22, 1.06, -0.7, podTop + 0.002, 0.012, wc(rgb('#d2ccc0')));
+  glowRbox(c, 0.18, -1.14, 0.96, -0.78, podTop + 0.014, 0.006, NEON.pool, 0.86, P.water);
+  detail(f, () => {
+    for (const pu of [0.22, 0.57, 0.92]) {
+      f.box(s, pu, podTop + 0.014, -1.19, 0.07, 0.038, 0.05, white, { top: slateBlue });
+    }
+    hvac(f, -0.25, -1.18, podTop + 0.002, 0.12, 0.09, 0.032);
+  });
+
+  const hwTop = windowedBlock(
+    f, -1.2, -1.32, -0.5, -0.86, podTop + 0.004, lot.level >= 3 ? 8 : 6,
+    {
+      wall: wc(shade(white, 0.95)), trim: slateBlue, roof: darkRoof, bayW: 0.13, wFrac: 0.58,
+      shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed + 13
+  );
+  f.rbox(s, -1.04, -1.2, -0.66, -0.98, hwTop + 0.002, 0.035, slateBlue);
+  glowRbox(c, -1.2, -0.858, -0.5, -0.85, hwTop - 0.036, 0.014, colA);
+
+  // Iconic 1,149-ft STRAT Observation Tower centred at (0.14, 0.06)
+  {
+    const tu = 0.14, tv = 0.06;
+    const baseY = Y0 + 0.04;
+    f.cyl(s, tu, Y0, tv, 0.52, 0.04, slateBlue, 18, 0.5, wc(rgb('#40526a')));
+    glowCyl(c, tu, Y0 + 0.04, tv, 0.48, 0.008, colA, 18, rgb('#48586a'));
+
+    const podBase = Y0 + 1.98;
+    f.cyl(s, tu, baseY + 0.008, tv, 0.145, podBase - baseY - 0.008, white, 12, 0.108);
+
+    for (let i = 0; i < 3; i++) {
+      const a = Math.PI / 2 + (i * Math.PI * 2) / 3;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const bPt: V3 = [tu + ca * 0.42, baseY + 0.008, tv + sa * 0.42];
+      const midPt: V3 = [tu + ca * 0.22, Y0 + 0.72, tv + sa * 0.22];
+      const topPt: V3 = [tu + ca * 0.125, Y0 + 1.24, tv + sa * 0.125];
+      skewBar(f, s, bPt, midPt, 0.11, 0.075, white);
+      skewBar(f, s, midPt, topPt, 0.075, 0.05, white);
+      glowBar(c, [tu + ca * 0.45, baseY + 0.02, tv + sa * 0.45], [tu + ca * 0.145, Y0 + 1.24, tv + sa * 0.145], 0.014, 0.012, colA, 0.94);
+      glowBar(c, [tu + ca * 0.132, Y0 + 1.24, tv + sa * 0.132], [tu + ca * 0.115, podBase, tv + sa * 0.115], 0.012, 0.012, colA, 0.94);
+    }
+
+    // Multi-level circular SkyPod + mullioned window ribs + twin thrill arms (X-Scream & Insanity!)
+    f.cyl(s, tu, podBase, tv, 0.12, 0.12, white, 18, 0.36);
+    const restY = podBase + 0.12;
+    if (c.on) f.cyl(c.e, tu, restY, tv, 0.36, 0.075, NEON.amber, 18, 0.38, undefined, 0.9);
+    else f.cyl(g, tu, restY, tv, 0.36, 0.075, wc(rgb('#263648')), 18, 0.38);
+    const deckY = restY + 0.075;
+    f.cyl(s, tu, deckY, tv, 0.43, 0.055, white, 18, 0.43, wc(rgb('#6b7788')));
+    glowCyl(c, tu, deckY + 0.016, tv, 0.438, 0.018, colA, 18, rgb('#4c6074'));
+    glowCyl(c, tu, deckY + 0.042, tv, 0.436, 0.01, NEON.magenta, 18, rgb('#664a5c'));
+    // SkyPod vertical observation mullions & railing posts
+    detail(f, () => {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        f.cyl(m, tu + Math.cos(a) * 0.385, restY, tv + Math.sin(a) * 0.385, 0.005, 0.075, P.steelDark, 4);
+      }
+    });
+    const crownY = deckY + 0.055;
+    f.cyl(g, tu, crownY, tv, 0.31, 0.09, wc(rgb('#2b3c4e')), 16, 0.22);
+    f.cyl(s, tu, crownY + 0.09, tv, 0.22, 0.035, white, 16, 0.16);
+
+    // Twin thrill ride arms: X-Scream (+u) & Insanity claw (-u)
+    const armY = crownY + 0.02;
+    const red = wc(rgb('#cc2a34'));
+    f.rbox(m, tu + 0.26, tv - 0.025, tu + 0.62, tv + 0.025, armY, 0.028, red);
+    glowBox(c, tu + 0.62, armY + 0.004, tv, 0.032, 0.032, 0.032, GOLD_HOT, 0.98, P.gold);
+    f.rbox(m, tu - 0.56, tv - 0.02, tu - 0.26, tv + 0.02, armY + 0.015, 0.024, slateBlue);
+    glowCyl(c, tu - 0.56, armY - 0.02, tv, 0.048, 0.02, NEON.cyan, 8, P.steel);
+
+    const spireY = crownY + 0.125;
+    f.cyl(m, tu, spireY, tv, 0.065, 0.16, red, 8, 0.048);
+    f.cyl(m, tu, spireY + 0.16, tv, 0.048, 0.16, white, 8, 0.034);
+    f.cyl(m, tu, spireY + 0.32, tv, 0.034, 0.16, red, 8, 0.022);
+    f.cyl(m, tu, spireY + 0.48, tv, 0.022, 0.18, white, 8, 0.008);
+    glowCyl(c, tu, spireY + 0.2, tv, 0.072, 0.024, GOLD_HOT, 10, gold);
+    glowBox(c, tu, spireY + 0.66, tv, 0.028, 0.028, 0.028, NEON.red, 1, rgb('#9a3a30'));
+    skyBeam(c, tu, spireY + 0.69, tv, 0.9);
+  }
+
+  resortFrontage(c, {
+    pcU: -0.78, pcV0: 0.72, pcV1: 1.08, pcW: 0.56, fountains: [[0.72, 0.72, 0.12]],
+    pylonU: 1.17, pylonV: 1.22, pylonH: 0.95, colA, colB, driveTo: -0.56,
+    lights: [[-1.4, 0.35], [1.4, 0.35]], palmSkip: [[0.14, 0.3]],
+  });
+}
+
+/* --- 13. New York-New York: Manhattan skyline, Statue of Liberty, Brooklyn Bridge & coaster ----- */
+function casinoNyNy(c: Ctx): void {
+  const { f, s, g, m, wc, lot } = c;
+  const taxiYellow = rgb('#ffd433');
+  const colA = taxiYellow, colB = NEON.red;
+  const lime = wc(rgb('#dfd8c8'));
+  const silver = wc(rgb('#cfd6de'));
+  const darkRoof = wc(rgb('#4d4b4a'));
+  const gold = wc(P.gold);
+
+  // Greenwich Village red-brick casino podium with dressed NYC rooftop water tanks & skylight atrium
+  const podTop = windowedBlock(
+    f, -1.26, -0.44, 1.12, 0.16, Y0, 2,
+    {
+      wall: wc(P.bricks[0]), trim: lime, roof: darkRoof, bayW: 0.15, wFrac: 0.54, floorH: FLOOR_H * 1.05,
+      shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed
+  );
+  frontSign(c, -0.08, 0.16, Y0 + 0.09, 0.66, 0.085, taxiYellow, 7, 730);
+  // Times Square-style glowing corner micro-billboards flanking the marquee
+  glowBox(c, -0.78, Y0 + 0.1, 0.17, 0.24, 0.075, 0.012, NEON.cyan, 0.92);
+  glowBox(c, 0.64, Y0 + 0.1, 0.17, 0.24, 0.075, 0.012, NEON.magenta, 0.92);
+  // Iconic NYC wooden rooftop water tower, Central Park glass skylight & HVAC on podium roof
+  f.rbox(s, -0.42, -0.34, 0.34, 0.04, podTop + 0.002, 0.02, wc(rgb('#585e64')));
+  f.gable(g, -0.04, podTop + 0.022, -0.15, 0.7, 0.32, 0.062, wc(rgb('#9ab6c2')), true, 0);
+  detail(f, () => {
+    for (const [wu, wv] of [[-1.06, -0.22], [-0.94, 0.0]] as UV[]) {
+      f.cyl(m, wu, podTop + 0.002, wv, 0.024, 0.032, P.steelDark, 4);
+      f.cyl(s, wu, podTop + 0.034, wv, 0.036, 0.052, wc(P.wood), 8);
+      f.cyl(s, wu, podTop + 0.086, wv, 0.04, 0.028, wc(P.slateDark), 8, 0.004);
+    }
+    hvac(f, 0.62, -0.22, podTop + 0.002, 0.12, 0.09, 0.032);
+  });
+
+  // 1. Empire State Building replica (47-storey limestone setbacks + spire + red/white/blue crown rings)
+  {
+    const eu = -0.14, ev = -0.96;
+    const t1 = windowedBlock(f, eu - 0.27, ev - 0.22, eu + 0.27, ev + 0.22, Y0, 9, {
+      wall: lime, trim: shade(lime, 0.9), roof: darkRoof, bayW: 0.1, wFrac: 0.52, floorH: 0.095,
+      shop: false, entrance: false, cornice: true, parapet: false, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    }, c.seed + 5);
+    const t2 = windowedBlock(f, eu - 0.18, ev - 0.15, eu + 0.18, ev + 0.15, t1, 5, {
+      wall: shade(lime, 0.97), trim: silver, roof: darkRoof, bayW: 0.09, wFrac: 0.54, floorH: 0.092,
+      shop: false, entrance: false, cornice: false, parapet: false, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    }, c.seed + 7);
+    const t3 = windowedBlock(f, eu - 0.1, ev - 0.09, eu + 0.1, ev + 0.09, t2, 3, {
+      wall: lime, trim: silver, roof: darkRoof, bayW: 0.08, wFrac: 0.5, floorH: 0.085,
+      shop: false, entrance: false, cornice: false, parapet: false, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    }, c.seed + 9);
+    glowRbox(c, eu - 0.106, ev - 0.096, eu + 0.106, ev + 0.096, t3 - 0.04, 0.016, NEON.blue);
+    f.cyl(m, eu, t3, ev, 0.068, 0.14, silver, 8, 0.045);
+    glowCyl(c, eu, t3 + 0.05, ev, 0.064, 0.022, NEON.warmWhite, 8, P.white);
+    glowCyl(c, eu, t3 + 0.1, ev, 0.052, 0.02, NEON.red, 8, rgb('#b03a3a'));
+    f.cyl(m, eu, t3 + 0.14, ev, 0.018, 0.34, silver, 6, 0.004);
+    glowBox(c, eu, t3 + 0.48, ev, 0.02, 0.02, 0.02, NEON.red, 1, rgb('#9a3a30'));
+  }
+
+  // 2. Chrysler Building replica (warm brick/cream shaft + terraced metallic silver sunburst crown + spire)
+  {
+    const cu = 0.62, cv = -0.94;
+    const ct = windowedBlock(f, cu - 0.2, cv - 0.19, cu + 0.2, cv + 0.19, Y0, 11, {
+      wall: wc(rgb('#ddd2be')), trim: silver, roof: darkRoof, bayW: 0.1, wFrac: 0.52, floorH: 0.092,
+      shop: false, entrance: false, cornice: true, parapet: false, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    }, c.seed + 21);
+    let cy = ct;
+    const tiers: Array<[number, number]> = [[0.18, 0.085], [0.14, 0.085], [0.1, 0.08], [0.065, 0.075]];
+    for (const [hw, h] of tiers) {
+      f.rbox(m, cu - hw, cv - hw, cu + hw, cv + hw, cy, h, silver, { top: shade(silver, 1.08) });
+      glowRbox(c, cu - hw * 0.72, cv + hw + 0.002, cu + hw * 0.72, cv + hw + 0.008, cy + h * 0.35, h * 0.28, NEON.warmWhite, 0.92, P.white);
+      glowRbox(c, cu - hw * 0.72, cv - hw - 0.008, cu + hw * 0.72, cv - hw - 0.002, cy + h * 0.35, h * 0.28, NEON.warmWhite, 0.92, P.white);
+      cy += h;
+    }
+    f.cyl(m, cu, cy, cv, 0.02, 0.24, silver, 6, 0.003);
+  }
+
+  // 3. Companion Manhattan towers (dark bronze Seagram slab + teal glass Lever House)
+  {
+    const st = windowedBlock(f, -1.16, -1.24, -0.64, -0.78, Y0, 12, {
+      wall: wc(rgb('#3a3532')), trim: wc(rgb('#6b5a44')), roof: darkRoof, bayW: 0.11, wFrac: 0.62, floorH: 0.092,
+      shop: false, entrance: false, cornice: false, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    }, c.seed + 33);
+    f.rbox(s, -1.02, -1.12, -0.78, -0.9, st + 0.002, 0.036, wc(rgb('#2a2624')));
+    glowRbox(c, -1.14, -0.778, -0.66, -0.77, st - 0.04, 0.012, NEON.amber);
+    const lt = windowedBlock(f, -0.84, -0.66, -0.46, -0.46, Y0, 8, {
+      wall: wc(rgb('#356e78')), trim: silver, roof: darkRoof, bayW: 0.1, wFrac: 0.64, floorH: 0.092,
+      shop: false, entrance: false, cornice: false, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    }, c.seed + 45);
+    glowRbox(c, -0.82, -0.458, -0.48, -0.45, lt - 0.036, 0.012, NEON.cyan);
+  }
+
+  // 4. Miniature Statue of Liberty in New York Harbor (front-left) with 7-ray crown & star-fort parapet
+  {
+    const su = -0.86, sv = 0.62;
+    const stone = wc(P.limestone[2]);
+    const verdigris = wc(rgb('#53ad98'));
+    f.rbox(s, -1.24, 0.34, -0.48, 0.38, Y0, 0.02, stone);
+    f.rbox(s, -1.24, 0.86, -0.48, 0.9, Y0, 0.02, stone);
+    f.rbox(s, -1.24, 0.38, -1.2, 0.86, Y0, 0.02, stone);
+    f.rbox(s, -0.52, 0.38, -0.48, 0.86, Y0, 0.02, stone);
+    f.flat(g, -1.2, 0.38, -0.52, 0.86, Y0 + 0.0125, wc(P.water));
+    f.cyl(s, su, Y0 + 0.014, sv, 0.16, 0.055, shade(stone, 0.9), 8);
+    f.cyl(s, su, Y0 + 0.069, sv, 0.105, 0.115, stone, 8, 0.08);
+    const ly = Y0 + 0.184;
+    f.cyl(s, su, ly, sv, 0.055, 0.24, verdigris, 8, 0.034);
+    f.cyl(s, su, ly + 0.24, sv, 0.024, 0.042, verdigris, 8, 0.022);
+    // 7-ray crown halo
+    detail(f, () => {
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        f.box(s, su + Math.cos(a) * 0.028, ly + 0.275, sv + Math.sin(a) * 0.028, 0.008, 0.018, 0.008, verdigris);
+      }
+    });
+    f.box(s, su - 0.042, ly + 0.14, sv + 0.012, 0.022, 0.05, 0.018, verdigris);
+    skewBar(f, s, [su + 0.034, ly + 0.2, sv], [su + 0.058, ly + 0.34, sv], 0.018, 0.014, verdigris);
+    glowBox(c, su + 0.058, ly + 0.34, sv, 0.028, 0.042, 0.028, GOLD_HOT, 0.98, P.gold);
+  }
+
+  // 5. Brooklyn Bridge pedestrian replica across the front plaza
+  {
+    const bv = 0.54;
+    const bridgeStone = wc(rgb('#c8bfa8'));
+    f.rbox(s, -0.34, bv - 0.06, 0.62, bv + 0.06, Y0 + 0.075, 0.022, wc(P.wood), { top: wc(P.woodLight) });
+    for (const tu of [-0.14, 0.42]) {
+      f.rbox(s, tu - 0.05, bv - 0.085, tu + 0.05, bv + 0.085, Y0, 0.32, bridgeStone, { top: shade(bridgeStone, 0.9) });
+      glowBox(c, tu, Y0 + 0.32, bv, 0.02, 0.02, 0.02, NEON.warmWhite, 0.95, P.white);
+    }
+    detail(f, () => {
+      for (const sd of [-1, 1]) {
+        const cv2 = bv + sd * 0.062;
+        skewBar(f, m, [-0.34, Y0 + 0.097, cv2], [-0.14, Y0 + 0.305, cv2], 0.006, 0.006, silver);
+        skewBar(f, m, [-0.14, Y0 + 0.305, cv2], [0.14, Y0 + 0.13, cv2], 0.006, 0.006, silver);
+        skewBar(f, m, [0.14, Y0 + 0.13, cv2], [0.42, Y0 + 0.305, cv2], 0.006, 0.006, silver);
+        skewBar(f, m, [0.42, Y0 + 0.305, cv2], [0.62, Y0 + 0.097, cv2], 0.006, 0.006, silver);
+      }
+    });
+  }
+
+  // 6. Bright Red Big Apple Coaster weaving along the right perimeter with a 2-car NYC yellow taxi train!
+  {
+    const redTrack = wc(rgb('#d92632'));
+    const pts: V3[] = [
+      [0.92, Y0 + 0.42, -1.16],
+      [1.22, Y0 + 0.92, -0.82],
+      [1.26, Y0 + 0.54, -0.36],
+      [1.24, Y0 + 0.82, 0.08],
+      [1.06, Y0 + 0.42, 0.46],
+      [0.78, Y0 + 0.24, 0.52],
+    ];
+    for (let i = 0; i < pts.length; i++) {
+      const [pu, py, pv] = pts[i];
+      f.cyl(m, pu, Y0, pv, 0.014, py - Y0, wc(P.white), 6);
+      if (i < pts.length - 1) {
+        skewBar(f, m, pts[i], pts[i + 1], 0.038, 0.038, redTrack);
+        glowBar(c, [pu, py + 0.024, pv], [pts[i + 1][0], pts[i + 1][1] + 0.024, pts[i + 1][2]], 0.012, 0.012, NEON.red, 0.92);
+      }
+    }
+    // Two-car NYC yellow taxicab coaster train cresting the front hill
+    f.box(s, 1.24, Y0 + 0.85, 0.04, 0.056, 0.036, 0.11, wc(taxiYellow));
+    f.box(s, 1.25, Y0 + 0.77, -0.1, 0.054, 0.034, 0.1, wc(taxiYellow));
+    glowBox(c, 1.24, Y0 + 0.86, 0.1, 0.044, 0.016, 0.008, NEON.warmWhite, 0.95, P.white);
+  }
+
+  resortFrontage(c, {
+    pcU: 0.14, pcV0: 0.86, pcV1: 1.2, pcW: 0.58, fountains: [],
+    pylonU: 1.17, pylonV: 1.22, pylonH: 0.94, colA, colB, driveTo: 0.18,
+    lights: [[-1.4, 0.45], [1.4, 0.45]], palmSkip: [[-0.86, 0.38]],
+  });
+  void gold;
+}
+
+/* --- 14. Flamingo Las Vegas: hot-pink neon feather plumes, Go-Pool deck & flamingo habitat ------ */
+function casinoFlamingo(c: Ctx): void {
+  const { f, s, g, wc, lot } = c;
+  const hotPink = rgb('#ff1f8a');
+  const coral = rgb('#ff5c42');
+  const colA = hotPink, colB = coral;
+  const white = wc(rgb('#f4efe8'));
+  const blush = wc(rgb('#f0b6c4'));
+  const salmon = wc(rgb('#e6828e'));
+  // Cool charcoal-slate roof membranes (eliminates simultaneous-contrast green cast next to pink walls!)
+  const coolRoof = wc(rgb('#4c515c'));
+
+  // Rear 28-storey white & blush-pink hotel towers (central core + two stepped wings with 0.04 gap)
+  const cTop = windowedBlock(
+    f, -0.56, -1.36, 0.56, -0.78, Y0, lot.level >= 3 ? 16 : 14,
+    {
+      wall: white, trim: blush, roof: coolRoof, bayW: 0.13, wFrac: 0.56, floorH: FLOOR_H * 0.96,
+      shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed
+  );
+  // Mechanical penthouse & pink neon roof crown on central tower
+  f.rbox(s, -0.34, -1.24, 0.34, -0.96, cTop + 0.002, 0.042, wc(rgb('#3a3e48')), { top: coolRoof });
+  glowRbox(c, -0.56, -0.778, 0.56, -0.77, cTop - 0.04, 0.018, hotPink, 0.98);
+  for (const side of [-1, 1]) {
+    const wu0 = side < 0 ? -1.22 : 0.6;
+    const wu1 = side < 0 ? -0.6 : 1.22;
+    const wt = windowedBlock(
+      f, wu0, -1.26, wu1, -0.84, Y0, lot.level >= 3 ? 12 : 10,
+      {
+        wall: blush, trim: white, roof: coolRoof, bayW: 0.13, wFrac: 0.54, floorH: FLOOR_H * 0.96,
+        shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+        lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+      },
+      c.seed + (side < 0 ? 11 : 23)
+    );
+    f.rbox(s, (wu0 + wu1) / 2 - 0.16, -1.16, (wu0 + wu1) / 2 + 0.16, -0.94, wt + 0.002, 0.032, wc(rgb('#3a3e48')));
+    glowRbox(c, wu0 + 0.01, -0.838, wu1 - 0.01, -0.83, wt - 0.036, 0.016, coral, 0.96);
+    glowBox(c, side < 0 ? wu0 - 0.005 : wu1 + 0.005, Y0 + 0.25, -0.84, 0.016, wt - Y0 - 0.3, 0.016, hotPink, 0.98);
+  }
+  roofBoard(c, 0, -0.86, cTop + 0.044, 0.68, 0.11, hotPink, coral, 750);
+
+  // Iconic vintage pink-neon feather-plume casino facade + retro Vegas Go-Pool rooftop sun deck!
+  const podTop = windowedBlock(
+    f, -1.16, -0.66, 1.16, 0.08, Y0, 2,
+    {
+      wall: salmon, trim: white, roof: coolRoof, bayW: 0.16, wFrac: 0.54, floorH: FLOOR_H * 1.1,
+      shop: false, entrance: false, cornice: true, parapet: true, clutter: false,
+      lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
+    },
+    c.seed + 37
+  );
+  // Retro Vegas Go-Pool deck on the casino podium roof (sun-bleached stone deck, glowing turquoise pool & pink cabanas!)
+  f.rbox(s, -1.04, -0.58, 1.04, -0.04, podTop + 0.002, 0.01, wc(rgb('#ebe4d6')));
+  glowRbox(c, -0.78, -0.48, 0.52, -0.14, podTop + 0.012, 0.006, NEON.pool, 0.88, P.water);
+  detail(f, () => {
+    for (const cu of [-0.92, 0.72, 0.9]) {
+      f.box(s, cu, podTop + 0.012, -0.32, 0.095, 0.046, 0.08, white, { top: wc(rgb('#ff5c98')) });
+    }
+    for (const cu of [-0.45, -0.1, 0.25]) {
+      f.box(s, cu, podTop + 0.012, -0.53, 0.075, 0.036, 0.055, white, { top: wc(rgb('#ff7e60')) });
+    }
+  });
+  glowRbox(c, -1.14, 0.082, 1.14, 0.094, podTop - 0.04, 0.016, hotPink, 0.98);
+  glowRbox(c, -1.12, 0.082, 1.12, 0.092, podTop - 0.068, 0.012, coral, 0.95);
+  frontSign(c, 0, 0.08, Y0 + 0.08, 0.78, 0.095, hotPink, 8, 765);
+
+  // Signature two-tier layered glowing hot-pink & coral flamingo feather plumes fanning above the casino roofline!
+  for (let i = -4; i <= 4; i++) {
+    const pu = i * 0.23;
+    const h = 0.46 - Math.abs(i) * 0.048;
+    const col = Math.abs(i) % 2 === 0 ? hotPink : coral;
+    glowDiamondPlate(c, pu, podTop + h * 0.54, 0.044, 0.098, h * 0.52, col);
+    glowBox(c, pu, podTop + 0.004, 0.062, 0.018, h * 0.88, 0.012, NEON.warmWhite, 0.92, P.white);
+  }
+
+  // Lush Tropical Flamingo Wildlife Habitat lagoon, wooden footbridge & Flamingo Island (front-left)
+  {
+    const lu0 = -1.28, lu1 = 0.24, lv0 = 0.24, lv1 = 0.94, cp = 0.045;
+    const stone = wc(P.limestone[2]);
+    f.rbox(s, lu0, lv0, lu1, lv0 + cp, Y0, 0.02, stone);
+    f.rbox(s, lu0, lv1 - cp, lu1, lv1, Y0, 0.02, stone);
+    f.rbox(s, lu0, lv0 + cp, lu0 + cp, lv1 - cp, Y0, 0.02, stone);
+    f.rbox(s, lu1 - cp, lv0 + cp, lu1, lv1 - cp, Y0, 0.02, stone);
+    f.flat(g, lu0 + cp, lv0 + cp, lu1 - cp, lv1 - cp, Y0 + 0.0125, wc(rgb('#2c9eb0')));
+
+    // Mossy green Flamingo Island + rocky waterfall grotto + wooden footbridge + tropical palms
+    const iu = -0.54, iv = 0.58;
+    f.cyl(s, iu, Y0 + 0.013, iv, 0.27, 0.032, wc(rgb('#40803c')), 12);
+    f.cyl(s, iu - 0.14, Y0 + 0.045, iv - 0.1, 0.11, 0.13, wc(rgb('#786c5e')), 8, 0.065);
+    f.cyl(s, iu - 0.04, Y0 + 0.045, iv - 0.14, 0.08, 0.08, wc(rgb('#6b6256')), 7, 0.05);
+    glowBox(c, iu - 0.14, Y0 + 0.045, iv - 0.01, 0.075, 0.11, 0.012, NEON.pool, 0.9, rgb('#78c0cc'));
+    // Timber footbridge connecting Flamingo Island to the right bank
+    f.rbox(s, iu + 0.22, iv - 0.055, lu1 - 0.03, iv + 0.055, Y0 + 0.024, 0.016, wc(P.wood), { top: wc(P.woodLight) });
+    palm(c, iu + 0.12, iv - 0.1, 0.28, 770, Y0 + 0.045);
+
+    // Flock of bright-pink Chilean flamingos & tropical hibiscus shrubs on Flamingo Island
+    detail(f, () => {
+      const flamPink = wc(rgb('#ff4492'));
+      const spots: UV[] = [
+        [iu - 0.02, iv + 0.06], [iu + 0.1, iv + 0.08], [iu - 0.12, iv + 0.1],
+        [iu + 0.04, iv - 0.02], [iu + 0.16, iv + 0.01], [iu - 0.18, iv + 0.04],
+      ];
+      for (const [fu, fv] of spots) {
+        f.cyl(s, fu, Y0 + 0.045, fv, 0.004, 0.04, white, 4);
+        f.box(s, fu, Y0 + 0.085, fv, 0.026, 0.02, 0.036, flamPink);
+        f.cyl(s, fu, Y0 + 0.105, fv + 0.012, 0.005, 0.032, flamPink, 5);
+      }
+      // Blooming hibiscus bushes around the grotto
+      for (const [bu, bv] of [[iu - 0.22, iv - 0.04], [iu + 0.06, iv - 0.16]] as UV[]) {
+        f.cyl(s, bu, Y0 + 0.045, bv, 0.04, 0.035, wc(rgb('#2c6a32')), 6);
+        f.box(s, bu, Y0 + 0.08, bv, 0.024, 0.014, 0.024, flamPink);
+      }
+    });
+  }
+
+  resortFrontage(c, {
+    pcU: 0.78, pcV0: 0.56, pcV1: 0.96, pcW: 0.58, fountains: [],
+    pylonU: 1.17, pylonV: 1.22, pylonH: 0.94, colA, colB, driveTo: 0.1,
+    lights: [[-1.4, 0.45], [1.4, 0.45]], palmSkip: [[-0.52, 0.8]],
   });
 }
 
@@ -1981,6 +3027,27 @@ export function buildNeonCasino(lot: Lot): void {
       break;
     case 'guitar':
       casinoGuitar(c);
+      break;
+    case 'venetian':
+      casinoVenetian(c);
+      break;
+    case 'mgm_grand':
+      casinoMgmGrand(c);
+      break;
+    case 'wynn':
+      casinoWynn(c);
+      break;
+    case 'excalibur':
+      casinoExcalibur(c);
+      break;
+    case 'strat':
+      casinoStrat(c);
+      break;
+    case 'nyny':
+      casinoNyNy(c);
+      break;
+    case 'flamingo':
+      casinoFlamingo(c);
       break;
   }
 }

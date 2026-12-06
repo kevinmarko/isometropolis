@@ -12,6 +12,8 @@ import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { STRUCTURE_DEFS, TOOL_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
+  CASINO_THEMES,
+  CASINO_THEME_DEFS,
   NIGHTLIFE_VENUES,
   NIGHTLIFE_VENUE_DEFS,
   isNightlifeVenue,
@@ -21,6 +23,8 @@ import {
   nightlifeZoneWeight,
   type NightlifeVenue,
 } from '../sim/nightlife.ts';
+// @ts-ignore vite ?raw import (no vite/client types in this tsconfig)
+import indexHtml from '../../index.html?raw';
 import { getSmartCategoryForTool } from '../sim/smartTools.ts';
 import type { StructureType, Tile, ToolId } from '../types.ts';
 import {
@@ -601,5 +605,88 @@ describe('casino theme picker', () => {
     w.setCasinoTheme('paris');
     w.applyToolToTiles('civ_jazz_club', [{ x: 40, y: 41 }]);
     expect(w.tiles[41][40].casinoTheme).toBeUndefined();
+  });
+
+  it('every real-world Las Vegas casino theme (all 14) is overlap-free, inside its lot, finite, dark when unpowered, uniquely built, saveable, and wired in the picker', () => {
+    const NEW_VEGAS_THEMES = ['venetian', 'mgm_grand', 'wynn', 'excalibur', 'strat', 'nyny', 'flamingo'] as const;
+    expect(CASINO_THEMES.length).toBe(14);
+    for (const theme of CASINO_THEMES) {
+      expect(CASINO_THEME_DEFS[theme], theme).toBeDefined();
+      expect(indexHtml, `picker button for ${theme}`).toContain(`data-casino-theme="${theme}"`);
+    }
+    for (const theme of NEW_VEGAS_THEMES) {
+      expect((CASINO_VARIANTS as readonly string[]).includes(theme), `${theme} stays out of random pool`).toBe(false);
+    }
+
+    const w = new WorldState();
+    for (const row of w.tiles) for (const t of row) resetTile(t);
+    w.districts = [];
+    const mesh = new TerrainMeshCache();
+    const failures: string[] = [];
+    const trisByTheme = new Map<string, number>();
+
+    for (const theme of CASINO_THEMES) {
+      const eras = (NEW_VEGAS_THEMES as readonly string[]).includes(theme) ? [1, 3, 5] : [3];
+      for (const era of eras) {
+        for (const powered of [true, false]) {
+          resetPatch(w);
+          for (let x = OX - 1; x <= OX + 3; x++) w.tiles[OY + 3][x].structure = 'road';
+          for (let dy = 0; dy < 3; dy++) {
+            for (let dx = 0; dx < 3; dx++) {
+              const t = w.tiles[OY + dy][OX + dx];
+              t.structure = 'neon_casino';
+              t.structureEra = era as Tile['structureEra'];
+              t.level = 3;
+              t.powered = powered;
+              t.casinoTheme = theme;
+              t.multiTileOrigin = { x: OX, y: OY };
+              t.multiTileSize = { w: 3, h: 3 };
+            }
+          }
+          const b = build(w, mesh);
+          const label = `vegas ${theme} era=${era} powered=${powered}`;
+          const all = [b.solid, b.emissive, b.glass, b.metal];
+          const tris = all.reduce((n, x) => n + x.pos.length / 9, 0);
+          if (era === 3 && powered) trisByTheme.set(theme, tris);
+          if (tris < 300 || tris > 12000) failures.push(`${label}: ${tris} triangles`);
+          const hits = findCoplanarOverlaps(all);
+          if (hits.length) failures.push(`${label}: ${hits.map((h) => `n=${h.normal.map((n) => n.toFixed(2))} d=${h.planeDist.toFixed(3)} a=${h.area.toFixed(4)}`).join(' | ')}`);
+          for (const batch of all) if (countDegenerate(batch) > 0) failures.push(`${label}: degenerate triangles`);
+          if (!powered && maxEmis(b) > 0) failures.push(`${label}: emissive on a dark lot`);
+          if (powered && maxEmis(b) < 0.9) failures.push(`${label}: no neon glow (${maxEmis(b)})`);
+          let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+          for (const batch of all) {
+            for (let i = 0; i < batch.pos.length; i += 3) {
+              if (!Number.isFinite(batch.pos[i]) || !Number.isFinite(batch.pos[i + 1]) || !Number.isFinite(batch.pos[i + 2])) {
+                failures.push(`${label}: non-finite vertex`);
+                break;
+              }
+              minX = Math.min(minX, batch.pos[i]);
+              maxX = Math.max(maxX, batch.pos[i]);
+              minZ = Math.min(minZ, batch.pos[i + 2]);
+              maxZ = Math.max(maxZ, batch.pos[i + 2]);
+            }
+          }
+          if (minX < OX - 0.03 || maxX > OX + 3 + 0.03 || minZ < OY - 0.03 || maxZ > OY + 3 + 0.03) {
+            failures.push(`${label}: outside lot x ${minX.toFixed(3)}..${maxX.toFixed(3)} z ${minZ.toFixed(3)}..${maxZ.toFixed(3)}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(new Set(trisByTheme.values()).size).toBe(CASINO_THEMES.length);
+
+    // Save/load round trip for every new Vegas theme
+    const sw = arena();
+    powerGrid(sw);
+    NEW_VEGAS_THEMES.forEach((theme, idx) => {
+      sw.setCasinoTheme(theme);
+      sw.applyToolToTiles('civ_neon_casino', [{ x: 32 + idx * 4, y: 36 }]);
+      expect(sw.tiles[36][32 + idx * 4].casinoTheme).toBe(theme);
+    });
+    const back = WorldState.deserialize(sw.serialize());
+    NEW_VEGAS_THEMES.forEach((theme, idx) => {
+      expect(back.tiles[36][32 + idx * 4].casinoTheme).toBe(theme);
+    });
   });
 });

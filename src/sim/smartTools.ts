@@ -195,8 +195,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'civic-education-campus',
-        summary: '🎓 Education & Campus (5)',
-        tools: ['civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_campus_quad', 'civ_campus_field'],
+        summary: '🎓 Education & Campus (8)',
+        tools: ['civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_lecture_hall', 'civ_student_union', 'civ_campus_chapel', 'civ_campus_quad', 'civ_campus_field'],
       },
       {
         id: 'civic-landmarks-wonders',
@@ -358,6 +358,9 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_science_hall: 'science_hall',
   civ_campus_quad: 'campus_quad',
   civ_campus_field: 'campus_field',
+  civ_student_union: 'student_union',
+  civ_lecture_hall: 'lecture_hall',
+  civ_campus_chapel: 'campus_chapel',
   civ_forge: 'forge',
   civ_culture: 'amphitheater',
   civ_arcane: 'mage_tower',
@@ -737,6 +740,9 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_science_hall: 'science research lab observatory engineering stem campus university',
   civ_campus_quad: 'collegiate quad campus green courtyard statue lawn university park',
   civ_campus_field: 'varsity athletic field stadium sports turf football campus university',
+  civ_student_union: 'student union commons cafe dining atrium college campus university social',
+  civ_lecture_hall: 'lecture hall auditorium rotunda classroom academic college campus university',
+  civ_campus_chapel: 'collegiate chapel bell tower carillon gothic spire college campus university',
   civ_university: 'college campus research education high-tech',
   civ_wonder: 'ziggurat monument marvel prestige',
   civ_solar_colossus: 'wonder mega-wonder sun monument colossus',
