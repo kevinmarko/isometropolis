@@ -116,6 +116,7 @@ import {
   CityDistrict,
   Civilization,
   EraId,
+  IndustrialNeeds,
   MAP_SIZE,
   RciDemand,
   RoadStyle,
@@ -131,6 +132,7 @@ import {
   type Coord,
 } from '../types.ts';
 import { isViaductOverhead } from './elRailPlacement.ts';
+import { computeIndustrialNeeds, scanLocalIndustrySupport } from './industrialNeeds.ts';
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 
 function inBounds(x: number, y: number): boolean {
@@ -539,12 +541,13 @@ function weightedPick(roll: number, options: ReadonlyArray<readonly [StructureTy
  * and department stores, transit and an educated workforce grow offices, freight access grows warehouses and
  * factories. District specializations and terrain resources still override.
  */
-function pickArchetypeForZone(
+export function pickArchetypeForZone(
   ctx: WorldContext,
   t: Tile,
   zone: Exclude<ZoneCategory, 'none'>,
   tier: ZoneDensity,
-  desOpt?: Desirability
+  desOpt?: Desirability,
+  needs?: IndustrialNeeds
 ): StructureType {
   const civ = ctx.getCiv(t.ownerCivId);
   const era = civ?.era ?? 1;
@@ -637,33 +640,80 @@ function pickArchetypeForZone(
     return tier === 1 ? 'farm' : roll < 0.55 ? 'granary' : 'workshop';
   }
 
+  // What the city is short of tilts the odds (weights only: no rng draw is added, skipped or reordered). A need counts
+  // only where the new building would serve something right here, and each pick spends one from the per-tick budget,
+  // because a pass builds 8-12 lots that all see the same food and goods numbers.
+  const tilt = needs ? industrialTilt(ctx, t, tier, needs) : NO_INDUSTRIAL_TILT;
+  const settle = (st: StructureType): StructureType => {
+    if (!needs) return st;
+    if (st === 'granary' && tilt.granary > 0) needs.granaries--;
+    else if (st === 'warehouse' && tilt.warehouse > 0) needs.warehouses--;
+    else if ((st === 'workshop' || st === 'factory') && tilt.goodsMult > 1) needs.goodsMakers--;
+    return st;
+  };
+
   if (tier === 1) {
     if (t.terrain === 'forest' || t.resourceNode === 'timber') return 'lumber_camp';
     if (t.terrain === 'hill' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') return 'mine';
     const fertile = t.terrain === 'fertile' || t.fertility >= 62 || era === 1;
-    return weightedPick(roll, [
+    const options: Array<readonly [StructureType, number]> = [
       ['farm', fertile ? 0.18 + t.fertility / 400 : 0],
       ['forge', 0.15 + freight * 0.15],
-      ['workshop', 0.5 + workers * 0.2],
-    ]);
+      ['workshop', (0.5 + workers * 0.2) * tilt.goodsMult],
+    ];
+    if (tilt.granary > 0) options.push(['granary', tilt.granary]);
+    return settle(weightedPick(roll, options));
   }
   if (tier === 2) {
     // Warehouses stay a logistics minority, but cluster where the freight is.
-    return weightedPick(roll, [
-      ['workshop', 0.4 + workers * 0.15],
+    const options: Array<readonly [StructureType, number]> = [
+      ['workshop', (0.4 + workers * 0.15) * tilt.goodsMult],
       ['forge', 0.24],
-      ['factory', era >= 2 ? 0.1 + freight * 0.12 + workers * 0.1 : 0],
-      ['warehouse', 0.06 + freight * 0.14],
-    ]);
+      ['factory', era >= 2 ? (0.1 + freight * 0.12 + workers * 0.1) * tilt.goodsMult : 0],
+      ['warehouse', 0.06 + freight * 0.14 + tilt.warehouse],
+    ];
+    if (tilt.granary > 0) options.push(['granary', tilt.granary]);
+    return settle(weightedPick(roll, options));
   }
   // Tier 3 Industrial: mills, foundries, clean factories & steelworks, warehouses at the freight hubs
   if (educatedCity && lv >= 68 && roll < 0.22) return 'office_tower';
   const r3 = ctx.rng();
-  return weightedPick(r3, [
-    ['factory', 0.55 + workers * 0.2],
-    ['forge', 0.19],
-    ['warehouse', 0.06 + freight * 0.12],
-  ]);
+  return settle(
+    weightedPick(r3, [
+      ['factory', (0.55 + workers * 0.2) * tilt.goodsMult],
+      ['forge', 0.19],
+      ['warehouse', 0.06 + freight * 0.12 + tilt.warehouse],
+    ])
+  );
+}
+
+/** Odds added to the industrial picker for one lot, from the city's open needs and what stands around the lot. */
+interface IndustrialTilt {
+  granary: number;
+  warehouse: number;
+  goodsMult: number;
+}
+
+const NO_INDUSTRIAL_TILT: IndustrialTilt = { granary: 0, warehouse: 0, goodsMult: 1 };
+/**
+ * The pool's other weights add up to about 1, so a weight of 4 sends roughly four lots in five to the needed
+ * building until the budget runs out. That is the "strong tilt" the player asked for.
+ */
+const NEEDED_BUILDING_WEIGHT = 4;
+/** A goods shortfall makes workshops and factories this many times likelier. */
+const GOODS_GAP_WEIGHT_MULT = 2.5;
+
+function industrialTilt(ctx: WorldContext, t: Tile, tier: ZoneDensity, needs: IndustrialNeeds): IndustrialTilt {
+  const wantsGranary = needs.granaries > 0 && tier <= 2;
+  const wantsWarehouse = needs.warehouses > 0 && tier >= 2;
+  const goodsMult = needs.goodsMakers > 0 ? GOODS_GAP_WEIGHT_MULT : 1;
+  if (!wantsGranary && !wantsWarehouse) return goodsMult === 1 ? NO_INDUSTRIAL_TILT : { granary: 0, warehouse: 0, goodsMult };
+  const near = scanLocalIndustrySupport(ctx, t.x, t.y, t.ownerCivId);
+  return {
+    granary: wantsGranary && near.unsuppliedFarms > 0 ? NEEDED_BUILDING_WEIGHT : 0,
+    warehouse: wantsWarehouse && (near.unsuppliedIndustry >= 2 || near.freightNode) ? NEEDED_BUILDING_WEIGHT : 0,
+    goodsMult,
+  };
 }
 
 /**
@@ -721,10 +771,14 @@ function isArchetypeValidForZoneTier(
     return tier === 1 ? st === 'farm' : st === 'granary' || st === 'workshop';
   }
   if (tier === 1) {
-    return st === 'lumber_camp' || st === 'mine' || st === 'farm' || st === 'forge' || st === 'workshop';
+    return (
+      st === 'lumber_camp' || st === 'mine' || st === 'farm' || st === 'forge' || st === 'workshop' || st === 'granary'
+    );
   }
   if (tier === 2) {
-    return st === 'workshop' || st === 'forge' || (era >= 2 && st === 'factory') || st === 'warehouse';
+    return (
+      st === 'workshop' || st === 'forge' || (era >= 2 && st === 'factory') || st === 'warehouse' || st === 'granary'
+    );
   }
   return st === 'factory' || st === 'forge' || st === 'warehouse' || st === 'office_tower';
 }
@@ -973,7 +1027,8 @@ function processZonesForCiv(
   civ: Civilization,
   demand: RciDemand,
   habitTilesOpt?: Tile[],
-  zonedTilesOpt?: Tile[]
+  zonedTilesOpt?: Tile[],
+  needs?: IndustrialNeeds
 ): void {
   zoneStampCounter++;
   if (zoneStampCounter >= 0xfffffffe) {
@@ -1295,7 +1350,7 @@ function processZonesForCiv(
     // time, big ones included) instead of by ordinary shopfront growth.
     if (t.zone === 'commercial' && getDistrictForTile(ctx, t)?.specialization === 'nightlife_quarter') continue;
     const effectiveTier: ZoneDensity = item.targetTier;
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des);
+    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des, needs);
     const def = STRUCTURE_DEFS[nextStruct];
 
     let chosenW = 1;
@@ -1451,7 +1506,7 @@ function processZonesForCiv(
     }
     if (t.zone === 'none') continue;
 
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des);
+    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des, needs);
     if ((mw > 1 || mh > 1) && !canMergeMultiTileBuilding(nextStruct)) {
       for (let dy = 0; dy < mh; dy++) {
         for (let dx = 0; dx < mw; dx++) {
@@ -5556,12 +5611,15 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     // Organic RCI zoned development & density upgrades (always runs for all civs)
     const rciDemand = computeRciDemand(ctx, civ, sys);
+    // What this city's industry lacks right now (granaries, warehouses, goods makers): one budget per civ per tick.
+    const industrialNeeds = computeIndustrialNeeds(ctx, civ, sys, yields.netFood);
     processZonesForCiv(
       ctx,
       civ,
       rciDemand,
       habitTilesByCiv.get(civ.id),
-      zonedTilesByCiv.get(civ.id)
+      zonedTilesByCiv.get(civ.id),
+      industrialNeeds
     );
     growNightlifeQuarters(ctx, civ, zonedTilesByCiv.get(civ.id));
 
