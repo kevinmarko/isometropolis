@@ -389,6 +389,23 @@ function computeThemedSetBonus(
   }
 }
 
+/**
+ * Every museum / cathedral tile on the map, whoever owns it and however far built. One whole-map pass that several
+ * civs can share: pass the result as `ownedTiles` to `autoCurateArtifactsInWorld` / `recomputeCurationState`, which
+ * re-apply the owner, primary-tile and build-progress checks per civ, so the answer is the same as a scan of their own.
+ */
+export function collectCuratableLandmarkTiles(tiles: Tile[][]): Tile[] {
+  const out: Tile[] = [];
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.structure === 'museum' || t.structure === 'cathedral') out.push(t);
+    }
+  }
+  return out;
+}
+
 function collectCuratableLandmarks(
   ctx: WorldContext,
   civId: number,

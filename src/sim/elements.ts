@@ -82,6 +82,7 @@ export function applyTerraformTool(
   tool: ToolId,
   coords: Coord[]
 ): { changed: number; kind: 'raise' | 'lower' | 'nature' | 'ore' } {
+  requestElementsResync(ctx);
   let changed = 0;
   let kind: 'raise' | 'lower' | 'nature' | 'ore' = 'nature';
 
@@ -355,6 +356,7 @@ export function castDivinePower(
   tool: ToolId,
   center: Coord
 ): { triggered: boolean; sound: 'blessing' | 'thunder' | 'roar' | 'click'; message?: string } {
+  requestElementsResync(ctx);
   if (!inBounds(center.x, center.y)) {
     return { triggered: false, sound: 'click' };
   }
@@ -1026,6 +1028,7 @@ export function stepWeatherRealtime(ctx: WorldContext, dt: number, highlightDt =
         const t = ctx.tiles[ry][rx];
         t.moisture = Math.min(100, t.moisture + 15);
         t.fertility = Math.min(100, t.fertility + 4);
+        noteElementsTile(ctx, rx, ry);
         if (t.onFire > 0) t.onFire = 0;
         if (t.terrain === 'lava') coolLavaTile(ctx, t, 0.5);
       }
@@ -1060,6 +1063,7 @@ export function stepWeatherRealtime(ctx: WorldContext, dt: number, highlightDt =
       const ty = Math.round(w.y + (ctx.rng() - 0.5) * w.radius);
       if (inBounds(tx, ty)) {
         ctx.tiles[ty][tx].blessedTimer = Math.max(ctx.tiles[ty][tx].blessedTimer, 6);
+        noteElementsTile(ctx, tx, ty);
       }
     }
 
@@ -1078,143 +1082,342 @@ export function stepWeatherRealtime(ctx: WorldContext, dt: number, highlightDt =
   stepMiracleHighlightsRealtime(ctx, highlightDt);
 }
 
-export function stepElementsTick(ctx: WorldContext): void {
-  const newLavaCoords: Array<{ x: number; y: number; elev: ElevationLevel; age: number }> = [];
-  const newFireCoords: Coord[] = [];
-  const burningIndustrialTiles: Tile[] = [];
-  const disastersOn = isCrisisEnabled(ctx, 'disasters');
-  let structureDamaged = false;
+/** What one pass of `stepElementsTick` collects while it walks the tiles. */
+interface ElementsAcc {
+  newLavaCoords: Array<{ x: number; y: number; elev: ElevationLevel; age: number }>;
+  newFireCoords: Coord[];
+  burningIndustrialTiles: Tile[];
+  structureDamaged: boolean;
+  disastersOn: boolean;
+}
 
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = ctx.tiles[y];
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = row[x];
-      if (t.blessedTimer > 0) {
-        t.blessedTimer = Math.max(0, t.blessedTimer - 1);
-      }
-      if ((t.floodTimer ?? 0) > 0) {
-        t.floodTimer = disastersOn ? Math.max(0, (t.floodTimer ?? 0) - 1) : 0;
-        ctx.markTileDirty?.(x, y);
-      }
+/**
+ * The per-tile part of the elements tick: timers count down, fire burns and spreads, lava spreads and cools, scorched
+ * land recovers, forests and resource nodes regrow. Every branch is guarded by one of the conditions in
+ * `tileNeedsElementsStep`, so a tile that fails all of them is a no-op (no write, no random draw).
+ */
+function stepElementsTile(ctx: WorldContext, t: Tile, x: number, y: number, acc: ElementsAcc): void {
+  if (t.blessedTimer > 0) {
+    t.blessedTimer = Math.max(0, t.blessedTimer - 1);
+  }
+  if ((t.floodTimer ?? 0) > 0) {
+    t.floodTimer = acc.disastersOn ? Math.max(0, (t.floodTimer ?? 0) - 1) : 0;
+    ctx.markTileDirty?.(x, y);
+  }
 
-      if (t.onFire > 0) {
-        t.onFire--;
-        if (t.structure !== 'none' && t.structure !== 'ruins' && t.blessedTimer <= 0) {
-          t.hp -= 28;
-          if (t.hp <= 0) {
-            ctx.destroyStructureAt(x, y, true);
-            structureDamaged = true;
-          }
-        }
+  if (t.onFire > 0) {
+    t.onFire--;
+    if (t.structure !== 'none' && t.structure !== 'ruins' && t.blessedTimer <= 0) {
+      t.hp -= 28;
+      if (t.hp <= 0) {
+        ctx.destroyStructureAt(x, y, true);
+        acc.structureDamaged = true;
+      }
+    }
+    if (
+      t.onFire > 0 &&
+      (t.structure === 'factory' ||
+        t.structure === 'power_plant' ||
+        t.structure === 'substation')
+    ) {
+      acc.burningIndustrialTiles.push(t);
+    }
+    if (t.onFire === 0 && t.terrain === 'forest') {
+      t.terrain = 'scorched';
+      t.resourceNode = 'none';
+      t.resourceAmount = 0;
+      ctx.markTileDirty?.(x, y);
+    }
+    // Small chance to spread to dry adjacent woods/structures
+    if (t.onFire > 1 && ctx.rng() < 0.24) {
+      const dirs = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ];
+      const [dx, dy] = dirs[Math.floor(ctx.rng() * 4)];
+      const nx = x + dx;
+      const ny = y + dy;
+      if (inBounds(nx, ny)) {
+        const nt = ctx.tiles[ny][nx];
         if (
-          t.onFire > 0 &&
-          (t.structure === 'factory' ||
-            t.structure === 'power_plant' ||
-            t.structure === 'substation')
+          nt.elevation > 0 &&
+          nt.moisture < 75 &&
+          nt.blessedTimer <= 0 &&
+          (nt.terrain === 'forest' || nt.structure !== 'none')
         ) {
-          burningIndustrialTiles.push(t);
-        }
-        if (t.onFire === 0 && t.terrain === 'forest') {
-          t.terrain = 'scorched';
-          t.resourceNode = 'none';
-          t.resourceAmount = 0;
-          ctx.markTileDirty?.(x, y);
-        }
-        // Small chance to spread to dry adjacent woods/structures
-        if (t.onFire > 1 && ctx.rng() < 0.24) {
-          const dirs = [
-            [1, 0],
-            [-1, 0],
-            [0, 1],
-            [0, -1],
-          ];
-          const [dx, dy] = dirs[Math.floor(ctx.rng() * 4)];
-          const nx = x + dx;
-          const ny = y + dy;
-          if (inBounds(nx, ny)) {
-            const nt = ctx.tiles[ny][nx];
-            if (
-              nt.elevation > 0 &&
-              nt.moisture < 75 &&
-              nt.blessedTimer <= 0 &&
-              (nt.terrain === 'forest' || nt.structure !== 'none')
-            ) {
-              newFireCoords.push({ x: nx, y: ny });
-            }
-          }
-        }
-      }
-
-      if (t.terrain === 'lava') {
-        const dirs = [
-          [1, 0],
-          [-1, 0],
-          [0, 1],
-          [0, -1],
-        ];
-        let touchedWater = false;
-        for (const [dx, dy] of dirs) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (!inBounds(nx, ny)) continue;
-          const nt = ctx.tiles[ny][nx];
-          if (nt.terrain === 'water' || nt.terrain === 'deep_water') {
-            touchedWater = true;
-            if (ctx.rng() < 0.45) {
-              nt.elevation = 1;
-              coolLavaTile(ctx, nt, 0.55);
-            }
-          } else if (
-            t.lavaAge > 3 &&
-            nt.terrain !== 'lava' &&
-            nt.elevation <= t.elevation &&
-            ctx.rng() < 0.16
-          ) {
-            newLavaCoords.push({
-              x: nx,
-              y: ny,
-              elev: Math.max(1, nt.elevation) as ElevationLevel,
-              age: t.lavaAge - 3,
-            });
-          } else if (nt.terrain === 'forest' || nt.structure !== 'none') {
-            if (ctx.rng() < 0.25 && nt.blessedTimer <= 0) {
-              newFireCoords.push({ x: nx, y: ny });
-            }
-          }
-        }
-
-        if (touchedWater) {
-          t.lavaAge = Math.max(0, t.lavaAge - 5);
-        } else {
-          t.lavaAge = Math.max(0, t.lavaAge - 1);
-        }
-        if (t.lavaAge <= 0) {
-          coolLavaTile(ctx, t, 0.6);
-        }
-      } else {
-        // Ecosystem recovery on scorched land once fires go out (faster with high moisture)
-        if (t.terrain === 'scorched' && t.onFire <= 0 && ctx.rng() < (t.moisture > 55 ? 0.16 : 0.08)) {
-          t.terrain = 'grass';
-          t.fertility = Math.max(t.fertility, 48);
-          ctx.markTileDirty?.(x, y);
-        } else if (t.terrain === 'grass' && t.fertility > 70 && t.structure === 'none' && ctx.rng() < 0.008) {
-          t.terrain = 'forest';
-          t.resourceNode = 'timber';
-          t.resourceAmount = 70;
-          ctx.markTileDirty?.(x, y);
-        }
-        // Slowly regenerate timber/berries on natural tiles
-        if (
-          t.structure === 'none' &&
-          (t.resourceNode === 'timber' || t.resourceNode === 'berries') &&
-          t.resourceAmount < 90 &&
-          ctx.rng() < 0.06
-        ) {
-          t.resourceAmount += 5;
+          acc.newFireCoords.push({ x: nx, y: ny });
         }
       }
     }
   }
+
+  if (t.terrain === 'lava') {
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    let touchedWater = false;
+    for (const [dx, dy] of dirs) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!inBounds(nx, ny)) continue;
+      const nt = ctx.tiles[ny][nx];
+      if (nt.terrain === 'water' || nt.terrain === 'deep_water') {
+        touchedWater = true;
+        if (ctx.rng() < 0.45) {
+          nt.elevation = 1;
+          coolLavaTile(ctx, nt, 0.55);
+        }
+      } else if (
+        t.lavaAge > 3 &&
+        nt.terrain !== 'lava' &&
+        nt.elevation <= t.elevation &&
+        ctx.rng() < 0.16
+      ) {
+        acc.newLavaCoords.push({
+          x: nx,
+          y: ny,
+          elev: Math.max(1, nt.elevation) as ElevationLevel,
+          age: t.lavaAge - 3,
+        });
+      } else if (nt.terrain === 'forest' || nt.structure !== 'none') {
+        if (ctx.rng() < 0.25 && nt.blessedTimer <= 0) {
+          acc.newFireCoords.push({ x: nx, y: ny });
+        }
+      }
+    }
+
+    if (touchedWater) {
+      t.lavaAge = Math.max(0, t.lavaAge - 5);
+    } else {
+      t.lavaAge = Math.max(0, t.lavaAge - 1);
+    }
+    if (t.lavaAge <= 0) {
+      coolLavaTile(ctx, t, 0.6);
+    }
+  } else {
+    // Ecosystem recovery on scorched land once fires go out (faster with high moisture)
+    if (t.terrain === 'scorched' && t.onFire <= 0 && ctx.rng() < (t.moisture > 55 ? 0.16 : 0.08)) {
+      t.terrain = 'grass';
+      t.fertility = Math.max(t.fertility, 48);
+      ctx.markTileDirty?.(x, y);
+    } else if (t.terrain === 'grass' && t.fertility > 70 && t.structure === 'none' && ctx.rng() < 0.008) {
+      t.terrain = 'forest';
+      t.resourceNode = 'timber';
+      t.resourceAmount = 70;
+      ctx.markTileDirty?.(x, y);
+    }
+    // Slowly regenerate timber/berries on natural tiles
+    if (
+      t.structure === 'none' &&
+      (t.resourceNode === 'timber' || t.resourceNode === 'berries') &&
+      t.resourceAmount < 90 &&
+      ctx.rng() < 0.06
+    ) {
+      t.resourceAmount += 5;
+    }
+  }
+
+}
+
+/**
+ * True when `stepElementsTile` would do anything for this tile: exactly the guards of its branches (a timer running,
+ * fire, lava, scorched land, fertile bare grass, or a regrowing resource node), nothing more. The elements index
+ * below keeps this set; a tile outside it is skipped without being read again.
+ */
+function tileNeedsElementsStep(t: Tile): boolean {
+  if (t.blessedTimer > 0 || (t.floodTimer ?? 0) > 0 || t.onFire > 0) return true;
+  const terrain = t.terrain;
+  if (terrain === 'lava' || terrain === 'scorched') return true;
+  if (t.structure !== 'none') return false;
+  if (terrain === 'grass' && t.fertility > 70) return true;
+  return (t.resourceNode === 'timber' || t.resourceNode === 'berries') && t.resourceAmount < 90;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Elements index (opt-in). The elements tick used to read all 65,536 tiles every macro tick (~2.5-4.7 ms) although only
+// a few thousand have anything to do (a running timer, fire, lava, scorched or regrowing land). With the index
+// enabled, the tick visits only the tiles flagged in a per-world bitmap, in the same row-major order, so random draws
+// happen in the same order and the result is identical.
+//
+// It cannot go stale silently, by construction:
+//   - The bitmap is a SUPERSET of the tiles that need a step. A tile is flagged when it is registered (below) and is
+//     re-evaluated with `tileNeedsElementsStep` every time it is visited; a tile that no longer needs a step is cleared.
+//   - Registration: `noteElementsTile` (exported), and a wrapper the index installs on the world's `markTileDirty`
+//     (every terrain / structure / flood / lava edit already calls it for the renderer), so those writers need no
+//     change. `markAllRenderDirty` (bulk edit, load) forces a full walk. The wrapper is installed per world instance as
+//     a non-enumerable own property, so saves, JSON and structuredClone do not see it.
+//   - Tile writes that never call markTileDirty (an amphitheater's blessing, a compost yard's fertility, a unit
+//     setting a tile on fire) must call `noteElementsTile`; the ones in this file and units.ts do.
+//   - Safety net: a full walk (which also rebuilds the bitmap) runs every ELEMENTS_RESYNC_TICKS macro ticks, when the
+//     tiles array is replaced, and when the tick counter goes backwards (load / restore). A missed registration is
+//     therefore bounded to that many ticks of delay on that one tile, never permanent.
+// Off by default (`setElementsIndexEnabled`): code and tests that write tile fields directly and then call
+// `stepElementsTick` keep the full walk they have always had.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Macro ticks between full walks while the elements index is enabled. */
+export const ELEMENTS_RESYNC_TICKS = 6;
+
+interface ElementsIndex {
+  tiles: Tile[][];
+  active: Uint8Array;
+  words: Uint32Array;
+  lastResyncTick: number;
+  lastTick: number;
+  resyncNext: boolean;
+}
+
+let elementsIndexEnabled = false;
+const ELEMENTS_INDEX = new WeakMap<object, ElementsIndex>();
+
+/** Diagnostics for tests: tiles visited by list walks and by full walks since the module loaded. */
+export const elementsIndexStats = { listTicks: 0, fullTicks: 0, listVisited: 0 };
+
+export function setElementsIndexEnabled(on: boolean): void {
+  elementsIndexEnabled = on;
+}
+
+export function isElementsIndexEnabled(): boolean {
+  return elementsIndexEnabled;
+}
+
+/** A bulk edit that writes many tile fields without per-tile registration: the next tick walks the whole map once. */
+export function requestElementsResync(ctx: WorldContext): void {
+  const ix = ELEMENTS_INDEX.get(ctx);
+  if (ix !== undefined) ix.resyncNext = true;
+}
+
+/** Marks a tile whose timer / fire / terrain / resource fields were written without `markTileDirty`. Cheap; always safe. */
+export function noteElementsTile(ctx: WorldContext, x: number, y: number): void {
+  const ix = ELEMENTS_INDEX.get(ctx);
+  if (ix !== undefined && x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE) ix.active[y * MAP_SIZE + x] = 1;
+}
+
+function defineHidden(target: object, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, writable: true, configurable: true, enumerable: false });
+}
+
+/** The world's index, created (and its hooks installed) on first use; undefined when the world cannot be hooked. */
+function getElementsIndex(ctx: WorldContext): ElementsIndex | undefined {
+  const existing = ELEMENTS_INDEX.get(ctx);
+  if (existing) return existing;
+  const hooked = ctx as unknown as {
+    markTileDirty?: (x: number, y: number, ...rest: unknown[]) => void;
+    markAllRenderDirty?: () => void;
+  };
+  if (typeof hooked.markTileDirty !== 'function') return undefined;
+  const active = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  const ix: ElementsIndex = {
+    tiles: ctx.tiles,
+    active,
+    words: new Uint32Array(active.buffer),
+    lastResyncTick: Number.NEGATIVE_INFINITY,
+    lastTick: ctx.totalTicks,
+    resyncNext: true,
+  };
+  const origMark = hooked.markTileDirty.bind(ctx);
+  defineHidden(ctx, 'markTileDirty', (x: number, y: number, ...rest: unknown[]) => {
+    if (x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE) active[y * MAP_SIZE + x] = 1;
+    origMark(x, y, ...rest);
+  });
+  if (typeof hooked.markAllRenderDirty === 'function') {
+    const origAll = hooked.markAllRenderDirty.bind(ctx);
+    defineHidden(ctx, 'markAllRenderDirty', () => {
+      ix.resyncNext = true;
+      origAll();
+    });
+  }
+  ELEMENTS_INDEX.set(ctx, ix);
+  return ix;
+}
+
+function elementsIndexNeedsFullWalk(ctx: WorldContext, ix: ElementsIndex): boolean {
+  const ticks = ctx.totalTicks;
+  return (
+    ix.resyncNext ||
+    ix.tiles !== ctx.tiles ||
+    ticks < ix.lastTick ||
+    ticks - ix.lastResyncTick >= ELEMENTS_RESYNC_TICKS
+  );
+}
+
+/**
+ * Diagnostics for tests: the tiles that need an elements step but are not flagged in the world's index (a missed
+ * registration), as packed `y * MAP_SIZE + x`. Empty when the index is off, not yet built, or complete.
+ */
+export function findUnregisteredElementsTiles(ctx: WorldContext): number[] {
+  const ix = ELEMENTS_INDEX.get(ctx);
+  if (ix === undefined || ix.resyncNext || ix.tiles !== ctx.tiles) return [];
+  const missed: number[] = [];
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      if (ix.active[y * MAP_SIZE + x] === 0 && tileNeedsElementsStep(row[x])) missed.push(y * MAP_SIZE + x);
+    }
+  }
+  return missed;
+}
+
+export function stepElementsTick(ctx: WorldContext): void {
+  const acc: ElementsAcc = {
+    newLavaCoords: [],
+    newFireCoords: [],
+    burningIndustrialTiles: [],
+    structureDamaged: false,
+    disastersOn: isCrisisEnabled(ctx, 'disasters'),
+  };
+
+  const ix = elementsIndexEnabled ? getElementsIndex(ctx) : undefined;
+  if (ix === undefined) {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = ctx.tiles[y];
+      for (let x = 0; x < MAP_SIZE; x++) stepElementsTile(ctx, row[x], x, y, acc);
+    }
+  } else if (elementsIndexNeedsFullWalk(ctx, ix)) {
+    elementsIndexStats.fullTicks++;
+    const active = ix.active;
+    ix.tiles = ctx.tiles;
+    ix.resyncNext = false;
+    ix.lastResyncTick = ctx.totalTicks;
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = ctx.tiles[y];
+      const base = y * MAP_SIZE;
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = row[x];
+        stepElementsTile(ctx, t, x, y, acc);
+        active[base + x] = tileNeedsElementsStep(t) ? 1 : 0;
+      }
+    }
+  } else {
+    elementsIndexStats.listTicks++;
+    const active = ix.active;
+    const words = ix.words;
+    let visited = 0;
+    for (let w = 0; w < words.length; w++) {
+      if (words[w] === 0) continue;
+      const base = w * 4;
+      for (let idx = base; idx < base + 4; idx++) {
+        if (active[idx] === 0) continue;
+        const y = Math.floor(idx / MAP_SIZE);
+        const x = idx - y * MAP_SIZE;
+        const t = ctx.tiles[y][x];
+        stepElementsTile(ctx, t, x, y, acc);
+        active[idx] = tileNeedsElementsStep(t) ? 1 : 0;
+        visited++;
+      }
+    }
+    elementsIndexStats.listVisited += visited;
+  }
+  if (ix !== undefined) ix.lastTick = ctx.totalTicks;
+
+  const { newLavaCoords, newFireCoords, burningIndustrialTiles } = acc;
+  let structureDamaged = acc.structureDamaged;
+  const disastersOn = acc.disastersOn;
 
   for (const nl of newLavaCoords) {
     const t = ctx.tiles[nl.y][nl.x];
@@ -1227,11 +1430,13 @@ export function stepElementsTick(ctx: WorldContext): void {
     t.lavaAge = Math.max(t.lavaAge, nl.age);
     t.onFire = 0;
     ctx.markTileDirty?.(nl.x, nl.y);
+    if (ix !== undefined) ix.active[nl.y * MAP_SIZE + nl.x] = 1;
   }
 
   for (const nf of newFireCoords) {
     const t = ctx.tiles[nf.y][nf.x];
     t.onFire = Math.max(t.onFire, 5);
+    if (ix !== undefined) ix.active[nf.y * MAP_SIZE + nf.x] = 1;
     if (
       t.structure === 'factory' ||
       t.structure === 'power_plant' ||

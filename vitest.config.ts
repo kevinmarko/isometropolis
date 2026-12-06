@@ -46,10 +46,12 @@ export const HEAVY_TESTS = [
   'src/__tests__/render3d_e2e_matrix.test.ts', // ~45 s: every structure through the 3D builders
   'src/__tests__/render3d_tier5_adversarial.test.ts', // ~35 s
   'src/__tests__/r1_r3_r5_regressions.test.ts', // ~14 s
+  'src/__tests__/simIndexesHash.test.ts', // ~9 s: showcase city stepped twice (index and census opt-ins on / off)
   'src/__tests__/vacancyTurnover.test.ts', // ~60 s: multi-year seeded vacancy runs
   'src/__tests__/industrialNeedsZoning.test.ts', // ~11 s: seeded zoning runs
   'src/__tests__/roadStability.test.ts', // ~60 s: two long tick loops on the player's roads
   'src/__tests__/simulation_expansion.test.ts', // ~11 s
+  'src/__tests__/territoryRecalcEquivalence.test.ts', // ~13 s: showcase city stepped twice (old / new territory recalc)
   'src/__tests__/expansionFeatures.test.ts', // ~10 s
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/utilPowerAiSim.test.ts', // ~15 s: long computer-civ sim (utilities overhaul, workstream A)

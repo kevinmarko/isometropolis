@@ -12,10 +12,10 @@ Code: `src/sim/tripPurposes.ts` (definitions), `src/sim/trafficSolver.ts` (gener
   - 🌃 **Going out**: clubs, bars, casinos, cafes and parks. Medium reach. Builds through the evening and peaks at night.
   - 🧭 **Long trips**: a day across the city. Nearly flat in distance, a small share of trips, on the road all day. They load the arterials and highways.
 - **The traffic map changes through the day.** Scrub the time-of-day slider: the morning is commuters, midday is shoppers (and long trips), the evening is everything at once, and the night is the going-out crowd.
-- **Traffic Diagnosis card** (right panel, under "3D Data Overlays"; open it to refresh it every second):
+- **Traffic Diagnosis card** (right panel, under "World Overlays"; open it to refresh it every second; the trip chips at its top, "All / Commute / ...", appear while World Overlays is on Traffic):
   - *Why people travel*: trips per day, average distance and minutes, and the car / walk-bike / transit split for each purpose, plus the short-trip and long-trip share of all trips.
   - *Through the day*: the four phases as stacked bars, the current phase marked.
-  - *Hard spots*: each connected stretch of overloaded road with its level (Jammed / Heavy / Busiest), who is in it (purpose mix), the likely cause and up to three fixes. "(x,y)" centres the map on it; "💼 only" shows just that kind of trip on the heatmap.
+  - *Hard spots*: each connected stretch of overloaded road with its level (Jammed / Heavy / Busiest), who is in it (purpose mix), the likely cause and up to three fixes. "(x,y)" centres the map on it; "💼 only" shows just that kind of trip on the heatmap (it switches World Overlays to Traffic if it is not showing).
 - **Traffic heatmap lens.** With the Traffic heatmap on, chips appear: All, Commute, Errands, Going out, Long trips. A lens paints that purpose's share of each road against its capacity (red means that purpose alone fills the road). "At their peak hour" shows the purpose at its own busiest hour whatever time it is now, to answer "where do commuters pile up?" at noon.
 
 ## How it works

@@ -26,6 +26,7 @@ import { getDeityModifiers } from './pantheon.ts';
 import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
+import { noteElementsTile } from './elements.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
@@ -1005,6 +1006,62 @@ function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
   }
 }
 
+// ---- Idle-poll throttle ---------------------------------------------------------------------------------------------
+// Soldiers and medic carts look for something to act on (a foe, a hostile building, plague) on
+// every frame, and almost always find nothing. A miss costs a scan of every unit or of a few thousand tiles
+// (profile: ~55% of stepRealtime), so after an empty scan a unit does not repeat the same-or-smaller scan for
+// SCAN_HOLD_BASE_S..+0.09 s of sim time. That is under one 0.25 s step, so callers stepping at the engine's largest
+// substep (most tests) still scan every step; at 60 fps a unit scans every ~9-14 frames. Only misses are held: a
+// unit that has a target keeps picking the nearest one every frame. State lives in a WeakMap, not on the unit, so it
+// is never saved, hashed or copied into a snapshot.
+//
+// A hold also ends the moment any unit is spawned (`noteUnitSpawned`, called by `WorldState.spawnUnit`): a miss only
+// says "nothing was there", and a brand-new unit (a dragon, a raiding party, a fresh garrison) is exactly the thing
+// the earlier scan could not have seen. Spawns are rare next to frames, so the throttle keeps nearly all its savings.
+const SCAN_FOE = 0;
+const SCAN_STRUCTURE = 1;
+const SCAN_COAST = 2;
+const SCAN_HAZARD = 3;
+const SCAN_KINDS = 4;
+export const SCAN_HOLD_BASE_S = 0.15;
+const SCAN_SLOTS = 3; // per kind: hold-until time, radius that came up empty, spawn epoch at the miss
+const scanMissByUnit = new WeakMap<UnitAgent, Float64Array>();
+/** Bumped on every unit spawn; a miss recorded before the latest spawn no longer holds. */
+let scanEpoch = 0;
+export function noteUnitSpawned(): void {
+  scanEpoch++;
+}
+/** Sim seconds stepped by `stepUnitsRealtime` so far (monotonic; only differences matter). */
+let scanClock = 0;
+
+function scanHeld(u: UnitAgent, kind: number, radius: number): boolean {
+  const rec = scanMissByUnit.get(u);
+  if (rec === undefined) return false;
+  const i = kind * SCAN_SLOTS;
+  return scanClock < rec[i] && radius <= rec[i + 1] && rec[i + 2] === scanEpoch;
+}
+
+function noteScanMiss(u: UnitAgent, kind: number, radius: number): void {
+  let rec = scanMissByUnit.get(u);
+  if (!rec) {
+    rec = new Float64Array(SCAN_KINDS * SCAN_SLOTS);
+    scanMissByUnit.set(u, rec);
+  }
+  // Stagger by id so a whole army does not rescan on the same frame.
+  const i = kind * SCAN_SLOTS;
+  rec[i] = scanClock + SCAN_HOLD_BASE_S + (((u.id % 4) + 4) % 4) * 0.03;
+  rec[i + 1] = radius;
+  rec[i + 2] = scanEpoch;
+}
+
+/** Runs `scan` unless this unit's last identical-or-larger scan came up empty a moment ago. */
+function throttledScan<T>(u: UnitAgent, kind: number, radius: number, scan: () => T | null): T | null {
+  if (scanHeld(u, kind, radius)) return null;
+  const hit = scan();
+  if (hit === null) noteScanMiss(u, kind, radius);
+  return hit;
+}
+
 function findNearestFoe(
   ctx: WorldContext,
   u: UnitAgent,
@@ -1020,6 +1077,7 @@ function findNearestFoe(
     u.orderTargetId = undefined;
   }
 
+  if (scanHeld(u, SCAN_FOE, maxDist)) return { foe: null, dist: maxDist };
   let foe: UnitAgent | null = null;
   let bestD = maxDist;
   for (const other of ctx.units) {
@@ -1043,6 +1101,7 @@ function findNearestFoe(
       foe = other;
     }
   }
+  if (foe === null) noteScanMiss(u, SCAN_FOE, maxDist);
   return { foe, dist: bestD };
 }
 
@@ -1303,8 +1362,56 @@ function patrolPoliceCar(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt:
   }
 }
 
+/**
+ * Living paladins by civ for the Paladin Valor aura, rebuilt each frame into the same Map and arrays (the frame used to
+ * allocate a Map and one array per civ with a paladin). A civ without a paladin has no entry or an empty array, which
+ * `hasOtherPaladinNear` treats alike. The arrays keep references to units until the next frame rebuilds them.
+ */
+const paladinIndex = new Map<number, UnitAgent[]>();
+function rebuildPaladinIndex(units: UnitAgent[]): Map<number, UnitAgent[]> {
+  for (const arr of paladinIndex.values()) arr.length = 0;
+  for (const pu of units) {
+    if (pu.hp > 0 && pu.role === 'paladin' && pu.civId !== null && !pu.isRaider) {
+      let arr = paladinIndex.get(pu.civId);
+      if (!arr) {
+        arr = [];
+        paladinIndex.set(pu.civId, arr);
+      }
+      arr.push(pu);
+    }
+  }
+  return paladinIndex;
+}
+
+/** True when a paladin other than `u` stands within the Valor aura radius (3.8 tiles) of it. */
+function hasOtherPaladinNear(pals: UnitAgent[] | undefined, u: UnitAgent): boolean {
+  if (pals === undefined) return false;
+  for (let i = 0; i < pals.length; i++) {
+    const p = pals[i];
+    if (p.id !== u.id && Math.hypot(p.x - u.x, p.y - u.y) <= 3.8) return true;
+  }
+  return false;
+}
+
+/** True when any of `tiles` (a structure's top-left tile; its centre is +0.5) is within `r` of (x, y). */
+function anyTileWithin(tiles: Tile[] | undefined, x: number, y: number, r: number): boolean {
+  if (tiles === undefined) return false;
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    if (Math.hypot(t.x + 0.5 - x, t.y + 0.5 - y) <= r) return true;
+  }
+  return false;
+}
+
+/** True when this civ is at war with anyone (what `Object.values(relations).includes('war')` answered, no array). */
+function hasWarRelation(relations: Record<number, string>): boolean {
+  for (const k in relations) if (relations[k] === 'war') return true;
+  return false;
+}
+
 export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   if (dt <= 0) return;
+  scanClock += dt;
 
   // Phase 3: Evaluate real-time Naval Blockades & Logistics Supply Hubs. These, the drawbridges and the aura lookups
   // below read only the structure census (structureCensus.ts), not all MAP_SIZE² tiles every frame.
@@ -1317,19 +1424,11 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   // Identify completed War Forges, Granaries, Hospitals, Barracks, Citadels, Sea Forts, and Paladins for aura lookups
   const { forgedCivs, granariesByCiv, hospitalsByCiv, barracksByCiv, citadelsByCiv, seaFortsByCiv } =
     collectAuraStructures(census);
-  const paladinsByCiv = new Map<number, UnitAgent[]>();
-
-  for (const pu of ctx.units) {
-    if (pu.hp > 0 && pu.role === 'paladin' && pu.civId !== null && !pu.isRaider) {
-      const arr = paladinsByCiv.get(pu.civId) ?? [];
-      arr.push(pu);
-      paladinsByCiv.set(pu.civId, arr);
-    }
-  }
+  const paladinsByCiv = rebuildPaladinIndex(ctx.units);
 
   // 1. Star Citadel, Coastal Sea Fort, Watchtower, Arcane Sanctum & Town Hall Defensive Volleys
   if (ctx.rng() < dt * 2.2) {
-    const hasWar = ctx.civs.some((c) => c.isAlive && Object.values(c.relations).includes('war'));
+    const hasWar = ctx.civs.some((c) => c.isAlive && hasWarRelation(c.relations));
     const hasRaiders = ctx.units.some((u) => u.hp > 0 && u.isRaider);
     for (const target of ctx.units) {
       if (target.hp <= 0) continue;
@@ -1456,22 +1555,21 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
     // Hospital, Barracks, Citadel, Sea Fort, Paladin Valor & Relic healing/resupply for wounded friendly units
     if (civ && u.hp < u.maxHp) {
-      const hospitals = hospitalsByCiv.get(civ.id);
-      if (hospitals && hospitals.some((h) => Math.hypot(h.x + 0.5 - u.x, h.y + 0.5 - u.y) <= 5.2)) {
+      if (anyTileWithin(hospitalsByCiv.get(civ.id), u.x, u.y, 5.2)) {
         u.hp = Math.min(u.maxHp, u.hp + 9 * dt);
       }
-      const garrisons = [...(barracksByCiv.get(civ.id) ?? []), ...(citadelsByCiv.get(civ.id) ?? [])];
-      if (garrisons.some((g) => Math.hypot(g.x + 0.5 - u.x, g.y + 0.5 - u.y) <= 4.5)) {
+      if (
+        anyTileWithin(barracksByCiv.get(civ.id), u.x, u.y, 4.5) ||
+        anyTileWithin(citadelsByCiv.get(civ.id), u.x, u.y, 4.5)
+      ) {
         u.hp = Math.min(u.maxHp, u.hp + 5.5 * dt);
       }
       if (u.role === 'warship' || u.role === 'boat' || u.role === 'ferry' || u.role === 'cargo_ship') {
-        const forts = seaFortsByCiv.get(civ.id) ?? [];
-        if (forts.some((f) => Math.hypot(f.x + 0.5 - u.x, f.y + 0.5 - u.y) <= 6.0)) {
+        if (anyTileWithin(seaFortsByCiv.get(civ.id), u.x, u.y, 6.0)) {
           u.hp = Math.min(u.maxHp, u.hp + 7.0 * dt);
         }
       }
-      const pals = paladinsByCiv.get(civ.id) ?? [];
-      if (pals.some((p) => p.id !== u.id && Math.hypot(p.x - u.x, p.y - u.y) <= 3.8)) {
+      if (hasOtherPaladinNear(paladinsByCiv.get(civ.id), u)) {
         u.hp = Math.min(u.maxHp, u.hp + 4.0 * dt);
       }
       if (relicMods.regenPerSec > 0 && u.inSupply !== false) {
@@ -1540,6 +1638,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         });
         if (isFly && under && under.elevation > 0 && under.blessedTimer <= 0) {
           under.onFire = Math.max(under.onFire, 4);
+          noteElementsTile(ctx, under.x, under.y);
         }
       } else {
         if (u.stateTimer <= 0) {
@@ -1576,7 +1675,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if ((arrived || nearHit) && hitTile && hitTile.structure !== 'none' && hitTile.structure !== 'ruins' && u.cooldown <= 0) {
           u.cooldown = 1.4;
           hitTile.hp -= (u.attack * 1.45) / getFortHpMult(ctx, hitTile.ownerCivId);
-          if (isFly && hitTile.blessedTimer <= 0) hitTile.onFire = Math.max(hitTile.onFire, 5);
+          if (isFly && hitTile.blessedTimer <= 0) {
+            hitTile.onFire = Math.max(hitTile.onFire, 5);
+            noteElementsTile(ctx, hitTile.x, hitTile.y);
+          }
           ctx.spawnEffect({
             type: isFly ? 'fire_breath' : 'shockwave',
             x: u.x,
@@ -1962,6 +2064,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             }
             if (site.structure === 'none' && site.resourceAmount > 0) {
               site.resourceAmount = Math.max(0, site.resourceAmount - 5);
+              noteElementsTile(ctx, site.x, site.y);
               if (site.resourceAmount === 0) {
                 site.resourceNode = 'none';
                 if (site.terrain === 'forest') site.terrain = 'grass';
@@ -2691,12 +2794,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.role === 'medic_cart') {
-      const sickSpot = findNearestTile(
-        ctx.tiles,
-        u.x,
-        u.y,
-        26,
-        (t) => t.plagueTimer > 0 && t.ownerCivId === civ.id
+      const sickSpot = throttledScan(u, SCAN_HAZARD, 26, () =>
+        findNearestTile(ctx.tiles, u.x, u.y, 26, (t) => t.plagueTimer > 0 && t.ownerCivId === civ.id)
       );
       if (sickSpot) {
         u.tx = sickSpot.x + 0.5;
@@ -3071,8 +3170,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     deityMods: DeityMods
   ): void => {
     const forgeMult = forgedCivs.has(civ.id) ? 1.25 : 1.0;
-    const pals = paladinsByCiv.get(civ.id) ?? [];
-    const valorMult = pals.some((p) => p.id !== u.id && Math.hypot(p.x - u.x, p.y - u.y) <= 3.8) ? 1.15 : 1.0;
+    const valorMult = hasOtherPaladinNear(paladinsByCiv.get(civ.id), u) ? 1.15 : 1.0;
     const supplyMult = u.inSupply === false ? 0.8 : 1.0;
     const relicAtkMult = u.role === 'warship' ? relicMods.navalAtkMult : relicMods.landAtkMult;
     const combatMult =
@@ -3131,7 +3229,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.orderType = undefined;
       }
       if (holdingOrder) return null;
-      return findNearestHostileStructure(ctx, civ.id, u.x, u.y, maxR, coastalOnly);
+      return throttledScan(u, coastalOnly ? SCAN_COAST : SCAN_STRUCTURE, maxR, () =>
+        findNearestHostileStructure(ctx, civ.id, u.x, u.y, maxR, coastalOnly)
+      );
     };
 
     const tryAssaultHostileStructure = (

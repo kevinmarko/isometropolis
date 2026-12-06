@@ -294,7 +294,7 @@ interface HistoryEntry {
   patch?: EditPatch;
   snapshot?: WorldSnapshot;
 }
-import { stepUnitsRealtime } from './units.ts';
+import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
 import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
 import { resetEventsRuntime, stepEventsRealtime, stepEventsTick } from './events.ts';
 import { stepHappinessTick } from './happiness.ts';
@@ -2325,6 +2325,7 @@ export class WorldState implements WorldContext {
   public spawnUnit(unit: Omit<UnitAgent, 'id'>): UnitAgent {
     const full: UnitAgent = { ...unit, id: this.nextId() };
     this.units.push(full);
+    noteUnitSpawned(); // idle units re-scan for foes at once instead of waiting out a hold (units.ts)
     return full;
   }
 

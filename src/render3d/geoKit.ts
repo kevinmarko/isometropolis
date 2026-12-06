@@ -96,6 +96,68 @@ export function fillWindowCells(
   }
 }
 
+/**
+ * Allocation-free `Math.hypot(x, y, z)` that returns the SAME double, bit for bit.
+ *
+ * Why not `Math.hypot` itself: V8's builtin is a variadic call, so every call allocates a FixedDoubleArray for the
+ * absolute values and boxes each argument and the result as a heap number (about 890 MB per two whole-map chunk
+ * builds, almost all of it from `triXYZ`, one call per triangle). Why not `Math.sqrt(x*x + y*y + z*z)`: that is a
+ * different algorithm and differs in the last bit for some inputs. V8's `MathHypot` (src/builtins/math.tq) is:
+ * the largest absolute value `max` (NaN arguments are skipped; max === Infinity returns Infinity first, then any
+ * NaN returns NaN, then max === 0 returns 0), then a Kahan-compensated sum of (|v| / max)^2, then
+ * `sqrt(sum) * max`. This reproduces those exact IEEE operations in that order, with scalars only, so the result is
+ * identical (V8 never fuses a multiply-add). `geoKitHypot.test.ts` compares it with `Math.hypot` over random and
+ * adversarial inputs (huge, tiny, subnormal, equal, zero, NaN, Infinity, negative zero).
+ */
+export function hypot3(x: number, y: number, z: number): number {
+  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+  let max = 0;
+  if (ax > max) max = ax;
+  if (ay > max) max = ay;
+  if (az > max) max = az;
+  if (max === Infinity) return Infinity;
+  if (x !== x || y !== y || z !== z) return NaN;
+  if (max === 0) return 0;
+  let sum = 0, comp = 0;
+  let n = ax / max;
+  let summand = n * n - comp;
+  let prelim = sum + summand;
+  comp = (prelim - sum) - summand;
+  sum = prelim;
+  n = ay / max;
+  summand = n * n - comp;
+  prelim = sum + summand;
+  comp = (prelim - sum) - summand;
+  sum = prelim;
+  n = az / max;
+  summand = n * n - comp;
+  prelim = sum + summand;
+  sum = prelim;
+  return Math.sqrt(sum) * max;
+}
+
+/** Allocation-free `Math.hypot(x, y)`, bit-identical to the builtin (see `hypot3`). */
+export function hypot2(x: number, y: number): number {
+  const ax = Math.abs(x), ay = Math.abs(y);
+  let max = 0;
+  if (ax > max) max = ax;
+  if (ay > max) max = ay;
+  if (max === Infinity) return Infinity;
+  if (x !== x || y !== y) return NaN;
+  if (max === 0) return 0;
+  let sum = 0, comp = 0;
+  let n = ax / max;
+  let summand = n * n - comp;
+  let prelim = sum + summand;
+  comp = (prelim - sum) - summand;
+  sum = prelim;
+  n = ay / max;
+  summand = n * n - comp;
+  prelim = sum + summand;
+  sum = prelim;
+  return Math.sqrt(sum) * max;
+}
+
 const EMPTY_F64 = new Float64Array(0);
 const POOL_MIN_CAP = 64;
 const POOL_BUCKETS = 24;
@@ -141,19 +203,33 @@ function freeSlab1(arr: Float64Array): void {
   }
 }
 
-let _cylCap = 0;
-let _cylBx = EMPTY_F64;
-let _cylBz = EMPTY_F64;
-let _cylTx = EMPTY_F64;
-let _cylTz = EMPTY_F64;
+/**
+ * First-allocation size hints per named chunk batch (`new GeoBatch('solid')`): the vertex count the same kind of
+ * batch reached the last time it was released (decayed, so one huge chunk does not size every later one). A hinted
+ * batch takes a pooled slab of about the right size on its first append instead of doubling 64 -> ... -> N and
+ * copying the data at every step. Capacity never changes what is written, so output is identical.
+ */
+const SIZE_HINT = new Map<string, number>();
+
+/**
+ * Scratch tables for the primitives (`box`, `cylinder`, `dome`, roofs, `tri` / `quad`). Doubles passed as arguments to
+ * a function TurboFan does not inline are boxed into heap numbers, one per argument per call (a 16-argument `quadXYZ`
+ * call is ~250 bytes of garbage, and a whole-map build makes millions of them). So the primitives write their
+ * vertices and colours into these Float64Arrays and call `emitTri` / `emitQuad` with small integer offsets, which
+ * pass in registers and never allocate. `_V` holds xyz triples (a vertex is addressed by `3 * slot`), `_K` two
+ * colour blocks of [r, g, b, emis] at offsets 0 and 4. Nothing re-enters between filling the tables and emitting.
+ */
+let _V = new Float64Array(768);
+const _K = new Float64Array(8);
+
+/** Grows `_V` to at least `n` doubles (contents are not kept: callers fill it after calling this). */
+function ensureScratchV(n: number): void {
+  if (_V.length < n) _V = new Float64Array(Math.max(n, _V.length * 2));
+}
 
 let _domeTrigCap = 0;
 let _domeCos = EMPTY_F64;
 let _domeSin = EMPTY_F64;
-let _domeGridCap = 0;
-let _domeX = EMPTY_F64;
-let _domeY = EMPTY_F64;
-let _domeZ = EMPTY_F64;
 
 /**
  * Vertex storage (perf, 2026-11-30): the four attribute streams live in growable Float64Arrays with explicit
@@ -179,11 +255,21 @@ export class GeoBatch {
   private _cv: Float64Array = EMPTY_F64;
   private _ev: Float64Array = EMPTY_F64;
   public useEmis = false;
+  /** Names the batch for the first-allocation size hint (see `SIZE_HINT`); unnamed batches just double from 64. */
+  private readonly _tag: string | null;
+
+  constructor(tag: string | null = null) {
+    this._tag = tag;
+  }
 
   private ensureCap(addVerts: number): void {
     const need = this._vc + addVerts;
     if (need <= this._cap) return;
     let cap = this._cap < POOL_MIN_CAP ? POOL_MIN_CAP : this._cap * 2;
+    if (this._cap === 0 && this._tag !== null) {
+      const hint = SIZE_HINT.get(this._tag);
+      if (hint !== undefined && hint > cap) cap = hint;
+    }
     while (cap < need) cap *= 2;
     const b = bucketForCap(cap);
     const realCap = POOL_MIN_CAP << b;
@@ -215,6 +301,11 @@ export class GeoBatch {
   /** Releases pooled attribute buffers after `toMesh` / `toGeometry` (or job cancellation). */
   release(): void {
     if (this._cap > 0) {
+      if (this._tag !== null) {
+        const prev = SIZE_HINT.get(this._tag) ?? 0;
+        const decayed = prev - (prev >> 2);
+        SIZE_HINT.set(this._tag, this._vc > decayed ? this._vc : decayed);
+      }
       freeSlab3(this._p);
       freeSlab3(this._n);
       freeSlab3(this._c);
@@ -284,24 +375,13 @@ export class GeoBatch {
     a: V3, b: V3, c: V3, nx: number, ny: number, nz: number,
     r0: number, g0: number, b0: number, r1: number, g1: number, b1: number, r2: number, g2: number, b2: number, e: number
   ): void {
-    this.writeTriXYZ(
-      a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2],
-      nx, ny, nz, r0, g0, b0, r1, g1, b1, r2, g2, b2, e
-    );
-  }
-
-  private writeTriXYZ(
-    ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number,
-    nx: number, ny: number, nz: number,
-    r0: number, g0: number, b0: number, r1: number, g1: number, b1: number, r2: number, g2: number, b2: number, e: number
-  ): void {
     this.ensureCap(3);
     const vc = this._vc;
     const n = vc * 3;
     const p = this._p;
-    p[n] = ax; p[n + 1] = ay; p[n + 2] = az;
-    p[n + 3] = bx; p[n + 4] = by; p[n + 5] = bz;
-    p[n + 6] = cx; p[n + 7] = cy; p[n + 8] = cz;
+    p[n] = a[0]; p[n + 1] = a[1]; p[n + 2] = a[2];
+    p[n + 3] = b[0]; p[n + 4] = b[1]; p[n + 5] = b[2];
+    p[n + 6] = c[0]; p[n + 7] = c[1]; p[n + 8] = c[2];
     const q = this._n;
     q[n] = nx; q[n + 1] = ny; q[n + 2] = nz;
     q[n + 3] = nx; q[n + 4] = ny; q[n + 5] = nz;
@@ -368,8 +448,9 @@ export class GeoBatch {
 
   /** Attaches near/far LOD child batches (idempotent). */
   enableLod(): this {
-    if (!this.lodNear) this.lodNear = new GeoBatch();
-    if (!this.lodFar) this.lodFar = new GeoBatch();
+    const t = this._tag;
+    if (!this.lodNear) this.lodNear = new GeoBatch(t === null ? null : t + '.near');
+    if (!this.lodFar) this.lodFar = new GeoBatch(t === null ? null : t + '.far');
     return this;
   }
 
@@ -382,29 +463,98 @@ export class GeoBatch {
     return this._vc + (this.lodNear ? this.lodNear._vc : 0) + (this.lodFar ? this.lodFar._vc : 0);
   }
 
-  /** Zero-alloc triangle from scalar coordinates with a computed flat normal. */
+  /**
+   * Emits the triangle of scratch vertices at `_V[ia]`, `_V[ib]`, `_V[ic]` (xyz triples) with a computed flat normal
+   * and the colour block `_K[co..co+3]` (r, g, b, emis). Takes only integers, so no call here boxes a double.
+   * Redirects to `sink` like every triangle path (the sink then sets its own `useEmis`).
+   */
+  private emitTri(ia: number, ib: number, ic: number, co: number): void {
+    if (this.sink) {
+      this.sink.emitTri(ia, ib, ic, co);
+      return;
+    }
+    const V = _V, K = _K;
+    const ax = V[ia], ay = V[ia + 1], az = V[ia + 2];
+    const bx = V[ib], by = V[ib + 1], bz = V[ib + 2];
+    const cx = V[ic], cy = V[ic + 1], cz = V[ic + 2];
+    const r = K[co], gg = K[co + 1], bb = K[co + 2], e = K[co + 3];
+    const ux = bx - ax, uy = by - ay, uz = bz - az;
+    const vx = cx - ax, vy = cy - ay, vz = cz - az;
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    // `hypot3(nx, ny, nz) || 1`, written out: a non-inlined call would box its result (and three arguments).
+    const hx = Math.abs(nx), hy = Math.abs(ny), hz = Math.abs(nz);
+    let hm = 0;
+    if (hx > hm) hm = hx;
+    if (hy > hm) hm = hy;
+    if (hz > hm) hm = hz;
+    let len: number;
+    if (hm === Infinity) len = Infinity;
+    else if (nx !== nx || ny !== ny || nz !== nz) len = NaN;
+    else if (hm === 0) len = 0;
+    else {
+      let sum = 0, comp = 0;
+      let h = hx / hm;
+      let summand = h * h - comp;
+      let prelim = sum + summand;
+      comp = (prelim - sum) - summand;
+      sum = prelim;
+      h = hy / hm;
+      summand = h * h - comp;
+      prelim = sum + summand;
+      comp = (prelim - sum) - summand;
+      sum = prelim;
+      h = hz / hm;
+      summand = h * h - comp;
+      sum += summand;
+      len = Math.sqrt(sum) * hm;
+    }
+    len = len || 1;
+    nx /= len; ny /= len; nz /= len;
+    this.ensureCap(3);
+    const vc = this._vc;
+    const n = vc * 3;
+    const p = this._p;
+    p[n] = ax; p[n + 1] = ay; p[n + 2] = az;
+    p[n + 3] = bx; p[n + 4] = by; p[n + 5] = bz;
+    p[n + 6] = cx; p[n + 7] = cy; p[n + 8] = cz;
+    const q = this._n;
+    q[n] = nx; q[n + 1] = ny; q[n + 2] = nz;
+    q[n + 3] = nx; q[n + 4] = ny; q[n + 5] = nz;
+    q[n + 6] = nx; q[n + 7] = ny; q[n + 8] = nz;
+    const col = this._c;
+    col[n] = r; col[n + 1] = gg; col[n + 2] = bb;
+    col[n + 3] = r; col[n + 4] = gg; col[n + 5] = bb;
+    col[n + 6] = r; col[n + 7] = gg; col[n + 8] = bb;
+    const em = this._e;
+    em[vc] = e; em[vc + 1] = e; em[vc + 2] = e;
+    this._vc = vc + 3;
+    if (e > 0) this.useEmis = true;
+  }
+
+  /** Quad a-b-c-d of scratch vertices as the triangles a-b-c and a-c-d (see `emitTri`). */
+  private emitQuad(ia: number, ib: number, ic: number, id: number, co: number): void {
+    this.emitTri(ia, ib, ic, co);
+    this.emitTri(ia, ic, id, co);
+  }
+
+  /** Triangle from scalar coordinates with a computed flat normal (callers that inline pass no boxed doubles). */
   triXYZ(
     ax: number, ay: number, az: number,
     bx: number, by: number, bz: number,
     cx: number, cy: number, cz: number,
     r: number, gg: number, bb: number, e = 0
   ): void {
-    if (this.sink) {
-      this.sink.triXYZ(ax, ay, az, bx, by, bz, cx, cy, cz, r, gg, bb, e);
-      return;
-    }
-    const ux = bx - ax, uy = by - ay, uz = bz - az;
-    const vx = cx - ax, vy = cy - ay, vz = cz - az;
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    this.writeTriXYZ(ax, ay, az, bx, by, bz, cx, cy, cz, nx, ny, nz, r, gg, bb, r, gg, bb, r, gg, bb, e);
-    if (e > 0) this.useEmis = true;
+    const V = _V, K = _K;
+    V[0] = ax; V[1] = ay; V[2] = az;
+    V[3] = bx; V[4] = by; V[5] = bz;
+    V[6] = cx; V[7] = cy; V[8] = cz;
+    K[0] = r; K[1] = gg; K[2] = bb; K[3] = e;
+    this.emitTri(0, 3, 6, 0);
   }
 
-  /** Zero-alloc quad a-b-c-d from scalar coordinates. */
+  /** Quad a-b-c-d from scalar coordinates. */
   quadXYZ(
     ax: number, ay: number, az: number,
     bx: number, by: number, bz: number,
@@ -412,19 +562,34 @@ export class GeoBatch {
     dx: number, dy: number, dz: number,
     r: number, gg: number, bb: number, e = 0
   ): void {
-    this.triXYZ(ax, ay, az, bx, by, bz, cx, cy, cz, r, gg, bb, e);
-    this.triXYZ(ax, ay, az, cx, cy, cz, dx, dy, dz, r, gg, bb, e);
+    const V = _V, K = _K;
+    V[0] = ax; V[1] = ay; V[2] = az;
+    V[3] = bx; V[4] = by; V[5] = bz;
+    V[6] = cx; V[7] = cy; V[8] = cz;
+    V[9] = dx; V[10] = dy; V[11] = dz;
+    K[0] = r; K[1] = gg; K[2] = bb; K[3] = e;
+    this.emitQuad(0, 3, 6, 9, 0);
   }
 
   /** Adds a triangle with a computed flat normal. */
   tri(a: V3, b: V3, c: V3, color: RGB, e = 0): void {
-    this.triXYZ(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], color[0], color[1], color[2], e);
+    const V = _V, K = _K;
+    V[0] = a[0]; V[1] = a[1]; V[2] = a[2];
+    V[3] = b[0]; V[4] = b[1]; V[5] = b[2];
+    V[6] = c[0]; V[7] = c[1]; V[8] = c[2];
+    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = e;
+    this.emitTri(0, 3, 6, 0);
   }
 
   /** Quad a-b-c-d (counter-clockwise when viewed from the front face). */
   quad(a: V3, b: V3, c: V3, d: V3, color: RGB, e = 0): void {
-    this.triXYZ(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], color[0], color[1], color[2], e);
-    this.triXYZ(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], color[0], color[1], color[2], e);
+    const V = _V, K = _K;
+    V[0] = a[0]; V[1] = a[1]; V[2] = a[2];
+    V[3] = b[0]; V[4] = b[1]; V[5] = b[2];
+    V[6] = c[0]; V[7] = c[1]; V[8] = c[2];
+    V[9] = d[0]; V[10] = d[1]; V[11] = d[2];
+    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = e;
+    this.emitQuad(0, 3, 6, 9, 0);
   }
 
   /**
@@ -450,45 +615,53 @@ export class GeoBatch {
     const x01 = cx + -hx * cr - hz * sr, z01 = cz + -hx * sr + hz * cr;
     const side = opts.sides ?? color;
     const top = opts.top ?? color;
-    const tr = top[0], tg = top[1], tb = top[2];
-    const srr = side[0], sg = side[1], sb = side[2];
     const e = opts.e ?? 0;
-    this.quadXYZ(x00, y1, z00, x01, y1, z01, x11, y1, z11, x10, y1, z10, tr, tg, tb, e); // top (+Y)
-    this.quadXYZ(x01, y0, z01, x11, y0, z11, x11, y1, z11, x01, y1, z01, srr, sg, sb, e); // +Z
-    this.quadXYZ(x10, y0, z10, x00, y0, z00, x00, y1, z00, x10, y1, z10, srr, sg, sb, e); // -Z
-    this.quadXYZ(x11, y0, z11, x10, y0, z10, x10, y1, z10, x11, y1, z11, srr, sg, sb, e); // +X
-    this.quadXYZ(x00, y0, z00, x01, y0, z01, x01, y1, z01, x00, y1, z00, srr, sg, sb, e); // -X
-    if (!opts.noBottom) this.quadXYZ(x00, y0, z00, x10, y0, z10, x11, y0, z11, x01, y0, z01, srr, sg, sb, e);
+    const V = _V, K = _K;
+    // Corner slots (offset 3 * slot): bottom 0 (-x,-z) 3 (+x,-z) 6 (+x,+z) 9 (-x,+z); top 12 15 18 21 likewise.
+    V[0] = x00; V[1] = y0; V[2] = z00;
+    V[3] = x10; V[4] = y0; V[5] = z10;
+    V[6] = x11; V[7] = y0; V[8] = z11;
+    V[9] = x01; V[10] = y0; V[11] = z01;
+    V[12] = x00; V[13] = y1; V[14] = z00;
+    V[15] = x10; V[16] = y1; V[17] = z10;
+    V[18] = x11; V[19] = y1; V[20] = z11;
+    V[21] = x01; V[22] = y1; V[23] = z01;
+    K[0] = top[0]; K[1] = top[1]; K[2] = top[2]; K[3] = e;
+    K[4] = side[0]; K[5] = side[1]; K[6] = side[2]; K[7] = e;
+    this.emitQuad(12, 21, 18, 15, 0); // top (+Y)
+    this.emitQuad(9, 6, 18, 21, 4); // +Z
+    this.emitQuad(3, 0, 12, 15, 4); // -Z
+    this.emitQuad(6, 3, 15, 18, 4); // +X
+    this.emitQuad(0, 9, 21, 12, 4); // -X
+    if (!opts.noBottom) this.emitQuad(0, 3, 6, 9, 4);
   }
 
   /** Vertical cylinder / prism with `seg` sides. */
   cylinder(cx: number, y0: number, cz: number, r: number, h: number, color: RGB, seg = 8, topR = r, capColor?: RGB): void {
     const y1 = y0 + h;
-    if (seg + 1 > _cylCap) {
-      _cylCap = Math.max(seg + 1, 32);
-      _cylBx = new Float64Array(_cylCap);
-      _cylBz = new Float64Array(_cylCap);
-      _cylTx = new Float64Array(_cylCap);
-      _cylTz = new Float64Array(_cylCap);
-    }
-    const bx = _cylBx, bz = _cylBz, tx = _cylTx, tz = _cylTz;
+    const ring = seg + 1;
+    ensureScratchV(3 * (2 * ring + 1));
+    const V = _V, K = _K;
+    // Slots: bottom ring 0..seg, top ring ring..ring+seg, cap centre 2 * ring.
+    const tb = 3 * ring, cc = 6 * ring;
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2;
       const ca = Math.cos(a), sa = Math.sin(a);
-      bx[i] = cx + ca * r;
-      bz[i] = cz + sa * r;
-      tx[i] = cx + ca * topR;
-      tz[i] = cz + sa * topR;
+      const o = 3 * i;
+      V[o] = cx + ca * r; V[o + 1] = y0; V[o + 2] = cz + sa * r;
+      V[tb + o] = cx + ca * topR; V[tb + o + 1] = y1; V[tb + o + 2] = cz + sa * topR;
     }
-    const cr = color[0], cg = color[1], cb = color[2];
+    V[cc] = cx; V[cc + 1] = y1; V[cc + 2] = cz;
     const capC = capColor ?? color;
-    const cpr = capC[0], cpg = capC[1], cpb = capC[2];
+    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = 0;
+    K[4] = capC[0]; K[5] = capC[1]; K[6] = capC[2]; K[7] = 0;
     for (let i = 0; i < seg; i++) {
+      const b0 = 3 * i, b1 = b0 + 3, t0 = tb + b0, t1 = t0 + 3;
       if (topR <= 0.0001) {
-        this.triXYZ(bx[i], y0, bz[i], tx[i], y1, tz[i], bx[i + 1], y0, bz[i + 1], cr, cg, cb, 0);
+        this.emitTri(b0, t0, b1, 0);
       } else {
-        this.quadXYZ(bx[i], y0, bz[i], tx[i], y1, tz[i], tx[i + 1], y1, tz[i + 1], bx[i + 1], y0, bz[i + 1], cr, cg, cb, 0);
-        this.triXYZ(cx, y1, cz, tx[i + 1], y1, tz[i + 1], tx[i], y1, tz[i], cpr, cpg, cpb, 0);
+        this.emitQuad(b0, t0, t1, b1, 0);
+        this.emitTri(cc, t1, t0, 4);
       }
     }
   }
@@ -500,44 +673,34 @@ export class GeoBatch {
       _domeCos = new Float64Array(_domeTrigCap);
       _domeSin = new Float64Array(_domeTrigCap);
     }
-    const gridN = (rings + 1) * (seg + 1);
-    if (gridN > _domeGridCap) {
-      _domeGridCap = Math.max(gridN, 256);
-      _domeX = new Float64Array(_domeGridCap);
-      _domeY = new Float64Array(_domeGridCap);
-      _domeZ = new Float64Array(_domeGridCap);
-    }
+    ensureScratchV(3 * (rings + 1) * (seg + 1));
     const cosA = _domeCos, sinA = _domeSin;
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2;
       cosA[i] = Math.cos(a);
       sinA[i] = Math.sin(a);
     }
-    const gx = _domeX, gy = _domeY, gz = _domeZ;
+    const V = _V, K = _K;
     for (let j = 0; j <= rings; j++) {
       const p = (j / rings) * Math.PI * 0.5;
       const cp = Math.cos(p), y = y0 + Math.sin(p) * r * hScale;
       const rowOff = j * (seg + 1);
       for (let i = 0; i <= seg; i++) {
-        const idx = rowOff + i;
-        gx[idx] = cx + cosA[i] * cp * r;
-        gy[idx] = y;
-        gz[idx] = cz + sinA[i] * cp * r;
+        const o = 3 * (rowOff + i);
+        V[o] = cx + cosA[i] * cp * r;
+        V[o + 1] = y;
+        V[o + 2] = cz + sinA[i] * cp * r;
       }
     }
-    const cr = color[0], cg = color[1], cb = color[2];
+    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = 0;
     for (let j = 0; j < rings; j++) {
       const r0 = j * (seg + 1), r1 = r0 + seg + 1;
       for (let i = 0; i < seg; i++) {
-        const i00 = r0 + i, i10 = r1 + i, i01 = r0 + i + 1;
+        const i00 = 3 * (r0 + i), i10 = 3 * (r1 + i), i01 = 3 * (r0 + i + 1);
         if (j === rings - 1) {
-          this.triXYZ(gx[i00], gy[i00], gz[i00], gx[i10], gy[i10], gz[i10], gx[i01], gy[i01], gz[i01], cr, cg, cb, 0);
+          this.emitTri(i00, i10, i01, 0);
         } else {
-          const i11 = r1 + i + 1;
-          this.quadXYZ(
-            gx[i00], gy[i00], gz[i00], gx[i10], gy[i10], gz[i10],
-            gx[i11], gy[i11], gz[i11], gx[i01], gy[i01], gz[i01], cr, cg, cb, 0
-          );
+          this.emitQuad(i00, i10, 3 * (r1 + i + 1), i01, 0);
         }
       }
     }
@@ -546,55 +709,65 @@ export class GeoBatch {
   /** Gable roof over an axis-aligned rectangle; ridge along X if `ridgeX` else along Z. */
   gableRoof(cx: number, y0: number, cz: number, sx: number, sz: number, h: number, color: RGB, ridgeX = true, overhang = 0.02): void {
     const hx = sx / 2 + overhang, hz = sz / 2 + overhang, y1 = y0 + h;
-    const gable = shade(color, 0.82);
-    const cr = color[0], cg = color[1], cb = color[2];
-    const gr = gable[0], gg = gable[1], gb = gable[2];
-    const ax = cx - hx, az = cz - hz;
-    const bx = cx + hx, bz = cz - hz;
-    const cxx = cx + hx, czx = cz + hz;
-    const dx = cx - hx, dz = cz + hz;
+    const V = _V, K = _K;
+    // Eave corners: A slot 0, B 3, C 6, D 9; ridge ends: slots 12 and 15. Colour 0 = roof, colour 4 = gable ends
+    // (`shade(color, 0.82)`, written out so no array is allocated).
+    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = 0;
+    K[4] = Math.min(1, color[0] * 0.82); K[5] = Math.min(1, color[1] * 0.82); K[6] = Math.min(1, color[2] * 0.82); K[7] = 0;
+    V[0] = cx - hx; V[1] = y0; V[2] = cz - hz;
+    V[3] = cx + hx; V[4] = y0; V[5] = cz - hz;
+    V[6] = cx + hx; V[7] = y0; V[8] = cz + hz;
+    V[9] = cx - hx; V[10] = y0; V[11] = cz + hz;
     if (ridgeX) {
-      this.quadXYZ(bx, y0, bz, ax, y0, az, cx - hx, y1, cz, cx + hx, y1, cz, cr, cg, cb, 0);
-      this.quadXYZ(dx, y0, dz, cxx, y0, czx, cx + hx, y1, cz, cx - hx, y1, cz, cr, cg, cb, 0);
-      this.triXYZ(ax, y0, az, dx, y0, dz, cx - hx, y1, cz, gr, gg, gb, 0);
-      this.triXYZ(cxx, y0, czx, bx, y0, bz, cx + hx, y1, cz, gr, gg, gb, 0);
+      V[12] = cx - hx; V[13] = y1; V[14] = cz;
+      V[15] = cx + hx; V[16] = y1; V[17] = cz;
+      this.emitQuad(3, 0, 12, 15, 0);
+      this.emitQuad(9, 6, 15, 12, 0);
+      this.emitTri(0, 9, 12, 4);
+      this.emitTri(6, 3, 15, 4);
     } else {
-      this.quadXYZ(ax, y0, az, dx, y0, dz, cx, y1, cz + hz, cx, y1, cz - hz, cr, cg, cb, 0);
-      this.quadXYZ(cxx, y0, czx, bx, y0, bz, cx, y1, cz - hz, cx, y1, cz + hz, cr, cg, cb, 0);
-      this.triXYZ(bx, y0, bz, ax, y0, az, cx, y1, cz - hz, gr, gg, gb, 0);
-      this.triXYZ(dx, y0, dz, cxx, y0, czx, cx, y1, cz + hz, gr, gg, gb, 0);
+      V[12] = cx; V[13] = y1; V[14] = cz + hz;
+      V[15] = cx; V[16] = y1; V[17] = cz - hz;
+      this.emitQuad(0, 9, 12, 15, 0);
+      this.emitQuad(6, 3, 15, 12, 0);
+      this.emitTri(3, 0, 15, 4);
+      this.emitTri(9, 6, 12, 4);
     }
   }
 
   /** Hip / pyramid roof. */
   hipRoof(cx: number, y0: number, cz: number, sx: number, sz: number, h: number, color: RGB): void {
     const hx = sx / 2, hz = sz / 2, y1 = y0 + h;
-    const side = shade(color, 0.9);
-    const cr = color[0], cg = color[1], cb = color[2];
-    const sr = side[0], sg = side[1], sb = side[2];
-    const ax = cx - hx, az = cz - hz;
-    const bx = cx + hx, bz = cz - hz;
-    const cxx = cx + hx, czx = cz + hz;
-    const dx = cx - hx, dz = cz + hz;
+    const V = _V, K = _K;
+    // Eave corners A 0, B 3, C 6, D 9; apex / ridge ends 12 and 15. Colour 0 = roof, colour 4 = `shade(color, 0.9)`.
+    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = 0;
+    K[4] = Math.min(1, color[0] * 0.9); K[5] = Math.min(1, color[1] * 0.9); K[6] = Math.min(1, color[2] * 0.9); K[7] = 0;
+    V[0] = cx - hx; V[1] = y0; V[2] = cz - hz;
+    V[3] = cx + hx; V[4] = y0; V[5] = cz - hz;
+    V[6] = cx + hx; V[7] = y0; V[8] = cz + hz;
+    V[9] = cx - hx; V[10] = y0; V[11] = cz + hz;
     if (Math.abs(sx - sz) < 1e-5) {
-      this.triXYZ(bx, y0, bz, ax, y0, az, cx, y1, cz, cr, cg, cb, 0);
-      this.triXYZ(dx, y0, dz, cxx, y0, czx, cx, y1, cz, cr, cg, cb, 0);
-      this.triXYZ(ax, y0, az, dx, y0, dz, cx, y1, cz, sr, sg, sb, 0);
-      this.triXYZ(cxx, y0, czx, bx, y0, bz, cx, y1, cz, sr, sg, sb, 0);
+      V[12] = cx; V[13] = y1; V[14] = cz;
+      this.emitTri(3, 0, 12, 0);
+      this.emitTri(9, 6, 12, 0);
+      this.emitTri(0, 9, 12, 4);
+      this.emitTri(6, 3, 12, 4);
     } else if (sx > sz) {
       const inset = (sx - sz) / 2;
-      const r0x = cx - inset, r1x = cx + inset;
-      this.quadXYZ(bx, y0, bz, ax, y0, az, r0x, y1, cz, r1x, y1, cz, cr, cg, cb, 0); // -Z
-      this.quadXYZ(dx, y0, dz, cxx, y0, czx, r1x, y1, cz, r0x, y1, cz, cr, cg, cb, 0); // +Z
-      this.triXYZ(ax, y0, az, dx, y0, dz, r0x, y1, cz, sr, sg, sb, 0); // -X
-      this.triXYZ(cxx, y0, czx, bx, y0, bz, r1x, y1, cz, sr, sg, sb, 0); // +X
+      V[12] = cx - inset; V[13] = y1; V[14] = cz; // r0x
+      V[15] = cx + inset; V[16] = y1; V[17] = cz; // r1x
+      this.emitQuad(3, 0, 12, 15, 0); // -Z
+      this.emitQuad(9, 6, 15, 12, 0); // +Z
+      this.emitTri(0, 9, 12, 4); // -X
+      this.emitTri(6, 3, 15, 4); // +X
     } else {
       const inset = (sz - sx) / 2;
-      const r0z = cz - inset, r1z = cz + inset;
-      this.quadXYZ(ax, y0, az, dx, y0, dz, cx, y1, r1z, cx, y1, r0z, sr, sg, sb, 0); // -X
-      this.quadXYZ(cxx, y0, czx, bx, y0, bz, cx, y1, r0z, cx, y1, r1z, sr, sg, sb, 0); // +X
-      this.triXYZ(bx, y0, bz, ax, y0, az, cx, y1, r0z, cr, cg, cb, 0); // -Z
-      this.triXYZ(dx, y0, dz, cxx, y0, czx, cx, y1, r1z, cr, cg, cb, 0); // +Z
+      V[12] = cx; V[13] = y1; V[14] = cz - inset; // r0z
+      V[15] = cx; V[16] = y1; V[17] = cz + inset; // r1z
+      this.emitQuad(0, 9, 15, 12, 4); // -X
+      this.emitQuad(6, 3, 12, 15, 4); // +X
+      this.emitTri(3, 0, 12, 0); // -Z
+      this.emitTri(9, 6, 15, 0); // +Z
     }
   }
 
@@ -607,7 +780,7 @@ export class GeoBatch {
     const clean: V3[] = [pts[0]];
     for (let i = 1; i < pts.length; i++) {
       const prev = clean[clean.length - 1];
-      if (Math.hypot(pts[i][0] - prev[0], pts[i][2] - prev[2]) > 1e-6) {
+      if (hypot2(pts[i][0] - prev[0], pts[i][2] - prev[2]) > 1e-6) {
         clean.push(pts[i]);
       }
     }
@@ -617,7 +790,7 @@ export class GeoBatch {
       const p = clean[i];
       const pPrev = clean[Math.max(0, i - 1)], pNext = clean[Math.min(clean.length - 1, i + 1)];
       let dx = pNext[0] - pPrev[0], dz = pNext[2] - pPrev[2];
-      const l = Math.hypot(dx, dz) || 1;
+      const l = hypot2(dx, dz) || 1;
       dx /= l; dz /= l;
       const nx = -dz, nz = dx;
       const hw = width / 2;
@@ -634,7 +807,7 @@ export class GeoBatch {
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1];
       let dx = b[0] - a[0], dz = b[2] - a[2];
-      const l = Math.hypot(dx, dz) || 1;
+      const l = hypot2(dx, dz) || 1;
       dx /= l; dz /= l;
       const nx = -dz, nz = dx;
       const cx = (a[0] + b[0]) / 2 + nx * offset, cz = (a[2] + b[2]) / 2 + nz * offset;
@@ -716,7 +889,7 @@ export class GeoBatch {
       new THREE.Vector3(maxX, maxY, maxZ)
     );
     const cx = (minX + maxX) * 0.5, cy = (minY + maxY) * 0.5, cz = (minZ + maxZ) * 0.5;
-    const r = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5;
+    const r = hypot3(maxX - minX, maxY - minY, maxZ - minZ) * 0.5;
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), r);
     return g;
   }

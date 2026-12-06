@@ -69,7 +69,9 @@ struct-of-arrays tiles in docs/perf/struct_of_arrays.md, or the chunk Web Worker
 
 ## Known open leads (check docs/perf for updates first)
 
-- `growF64` (fresh zero-filled buffers per chunk) is the top self-time entry after the typed-buffer change: a
-  buffer pool released after renderer3d's meshStage.
+- Chunk-build buffer pool is DONE (`geoKit.ts` `allocSlab*`/`freeSlab*`, released by `renderer3d.releaseBatches`;
+  `chunkBuildBench.ts` now releases like the renderer). What is left is short-lived garbage: boxed doubles from
+  non-inlined `quad`/`dome`/`cylinder` (`Math.hypot`; changing it risks last-bit hash changes), the `emit*` functions in
+  `terrainLod.ts` / `vegetation3d.ts`, and the `toGeometry` Float32 arrays (~560 MB per whole-map pass).
 - `stepElementsTick` walks every tile for active timers (docs/perf/service_capacity_census.md).
 - Struct-of-arrays tiles (parked on purpose; needs the user's go-ahead).
