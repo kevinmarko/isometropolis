@@ -53,35 +53,41 @@ enemy that *walks into range* up to ~0.24 s later at 60 fps (a newly spawned uni
 | `getRealtimeStructureCensus` (lead 8) | Most walks came from the 0.25 s age bound, not from dirty bumps. `setRealtimeCensusMaxAge(TRUSTED_CENSUS_MAX_AGE_S = 4)`, **opt-in**, on in `main.ts`: signalled changes and macro ticks still re-walk at once, an unsignalled structure write is seen within about one macro tick. Walks 252 -> 85 over 3,200 frames. |
 | Per-frame allocations (lead 7) | Done and on for everyone: paladin index rebuilt in place, closure-free `.some` replacements, `for in` war check. |
 | Traffic / Gaps overlay rebuilds (lead 4) | Cached per-class tile lists (`overlayTileIndex.ts`) kept current from `dirtyTileCoords`, with skip / recolour / rebuild outcomes and an 8 s whole-map safety net. Switched on by passing the world to `DataOverlays3D.update(..., state)` in `main.ts`. Steady-state traffic 4.7 -> 0.05 ms median, gaps 4.4 -> 0.14-0.23 ms, in a growing city a rebuild is still ~3-3.8 ms (terrain next to roads changes). Geometry is compared bit for bit against the whole-map builders in `overlayIndexedBuild.test.ts`. **A finer per-tile terrain check was investigated and not shipped:** in the real sim (showcase, 60 ticks x 4 frames, traffic only) 60 of 60 due checks rebuilt; 31 were terrain-only, and for those the nearest changed pad tile was 1 tile from a listed road in 21 cases (2 in 7, 3 in 3), so any provable radius (natural-surface smoothing window plus the ~9-12 tile shore field) rebuilds anyway. An exact check would need a recorded read set across `splines.ts` / `terrainField.ts` / `coords3d.ts` (Proxy tracing costs more than the ~1.9 ms traffic / ~0.5 ms gaps rebuild it would save), for about 1 ms per second at best. `overlayTerrainEdits.test.ts` (27 tests) pins the coarse `blockStamp` check as exact for streets, bridges, decks, interchanges, ramps, tunnels and overpasses. Known pre-existing gap: a neighbour's natural flag flipping without an `isPad` / elevation change (zone or structure -> park) never stamps the terrain mesh, so a tunnel-interior road tile next to it can stay stale until a network change; the 8 s backstop does not catch it either. |
-| Chunk-build buffer pool (lead 6) | The pool already existed; the benchmark never released. See lead 6 below (corrected). |
+| Chunk-build GC share (lead 6) | The buffer pool already existed; the 9.4% GC in the profile came from `chunkBuildBench.ts` not releasing its batches. Fixed there, plus a first-allocation size hint and a leak of `lotScale.ts`'s scratch batches. The remaining boxed-double garbage (`Math.hypot` in `quad` / `dome` / `cylinder`) went later with an exact copy of V8's `hypot` (`hypot3` / `hypot2` in `geoKit.ts`), output hash unchanged. What is left is the terrain / vegetation `emit*` functions and the `toGeometry` Float32 arrays (~560 MB per whole-map pass). |
 
-## Not done, with the measured cost and the approach
+## Still open, with the measured cost and the approach
 
-Ordered by what the player would gain.
+Re-profiled after round 2 (40 macro ticks x 20 frames, showcase city, shared 4-core VM): `stepWorldTick` median
+188 ms, p90 288 ms, p99 452 ms; `stepRealtime` median 0.9 ms, p99 12 ms. The per-frame step is no longer the problem.
+The macro tick is: it is a hitch of roughly 11 frames at 60 fps once every 1.35 s at 1x.
 
-1. **The macro tick's two full `evaluateCitySystems` passes (~66% of 130-330 ms).** Skip or narrow the post-AI pass
-   (`civAi.ts` ~6132) when the AI step changed no tile, owner or territory, and reuse the first report. Needs a dirty
-   signal that every writer sets (tests and some code paths write tiles directly, see `structureCensus.ts`'s notes) and
-   the usual bit-identity hash check, so it is its own piece of work. Longer term: slice the tick across frames, or the
-   parked Web Worker tick (do struct-of-arrays first: `struct_of_arrays.md`).
+The tick's profile is flat. Self time under `stepWorldTick`, largest first: `evaluateCitySystems` 9.3%,
+`seedEmittersPass` 8.6%, `trafficAndFieldsPass` 7.7%, `stepCivilizationsTick` 4.4%, `stampField` 3.4%,
+`computeFarStrength` 2.9%, `scanBorderConnections` 2.9%, `fillOwnerRowsThrough` 2.8%, `runMultiModalTrafficSolver`
+2.7%, `recalculateTerritories` 2.7%. No remaining function is a cheap win on its own.
+
+**Do not chase the `get src/types.ts` / `get sim/maritime.ts` rows (4.8% under the tick).** They sit at line 0-1,
+column ~100 of the transformed module: they are vite-node's `Object.defineProperty(exports, 'MAP_SIZE', { get() {...} })`
+wrappers around exported constants, called from `stampField`, `inBounds` and friends. The production Rollup build
+inlines those constants, so the cost exists only in this benchmark.
+
+Shipped since this list was first written (details in the table above): the territory recompute made cheaper (lead 3,
+the skip itself is not possible), the traffic / gaps overlay index (4), the elements flagged-tile list (5), the
+`Math.hypot` boxing and the chunk-build size hint (6), the allocation-free paladin index (7) and the trusted census age
+(8).
+
+1. **The macro tick's two full `evaluateCitySystems` passes (~66% of the tick).** A "nothing changed, reuse the first
+   report" skip never fires: the AI step writes `structure`, `multiTileOrigin`, `buildProgress`, `hp` and civ stockpiles
+   between the passes in 40 of 40 ticks (measured above). What is left is structural:
+   - *Slice the tick across frames.* Not safe as it stands: `seedEmittersPass` resets `powered`, `watered`,
+     `fireCoverage`, `safetyCoverage` and other flags on every tile and later passes set them again, so a frame drawn
+     between slices would see half-reset tiles (buildings flickering unpowered). It needs a double buffer for those
+     flags first.
+   - *The parked Web Worker tick.* Needs struct-of-arrays first (`struct_of_arrays.md`); tiles are megamorphic
+     objects, which is also why every pass here is slow per tile.
 2. **`findNearestFoe` is still O(soldiers x units) when a unit has a target or after a hold expires.** A tile-bucketed
-   unit grid built once per `stepUnitsRealtime` would make it O(soldiers x nearby). Not done here because units move
-   during the frame and the current code reads live positions, so a grid changes who is "nearest" in edge cases and
-   needs a combat-outcome review.
-3. **`recalculateTerritories` runs unconditionally every tick (~8 ms).** Skip it unless a structure, zone or owner
-   changed (a territory revision bumped by place / demolish / capture / zoning).
-4. **Traffic and Gaps overlays rebuild with a full-map scan (3.9 ms and 2.5 + 3.5 ms) every >= 0.5 s while shown**, to
-   emit ~2,400 triangles from ~430 road tiles. Iterate a cached road-tile list and rebuild only when a load bucket
-   changed (`overlays3d.ts` `buildTrafficGeometry`, `update`).
-5. **`stepElementsTick` walks every tile for timers (~4.7 ms per tick).** Keep a list of tiles with a running timer.
-6. **Chunk builds: GC share (corrected).** The buffer pool already existed; the 9.4% GC in the profile came from
-   `chunkBuildBench.ts` not releasing its batches (fixed, plus a first-allocation size hint and a leak in
-   `lotScale.ts`'s scratch batches). Remaining garbage is boxed doubles (`Math.hypot` in `quad` / `dome` / `cylinder`),
-   the terrain / vegetation `emit*` functions, and the `toGeometry` Float32 arrays (~560 MB per whole-map pass).
-7. **Per-frame `Map` / array rebuilds in `stepUnitsRealtime`** (`paladinsByCiv`, `Object.values(c.relations)` in the
-   volley block, `pals.some` per soldier). Small, but they allocate every frame.
-8. **`getRealtimeStructureCensus` walks the map every ~15th frame** (~3 ms each, now 18% of the realtime step): it is
-   invalidated by every `renderDirtyVersion` bump and every tick. Keep a per-structure index updated where structures
-   are placed and removed.
+   unit grid built once per `stepUnitsRealtime` would make it O(soldiers x nearby). Not done because units move during
+   the frame and the current code reads live positions, so a grid changes who is "nearest" in edge cases and needs a
+   combat-outcome review. Low priority: the realtime step is 0.9 ms median.
 
 Numbers are from a shared 4-core VM (about +-10% on the tick median). Compare back-to-back runs only.
