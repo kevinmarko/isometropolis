@@ -48,6 +48,7 @@ import {
   lotCapacityMult,
   withinFootprintRadius,
 } from './constants.ts';
+import { isVacant } from './vacancy.ts';
 import { MAP_SIZE } from '../types.ts';
 import type { Civilization, StructureType, Tile, UtilityShortage, WorldContext } from '../types.ts';
 
@@ -275,6 +276,8 @@ export function countsTowardHousing(t: Tile): boolean {
  */
 export function tileHousingCapacity(t: Tile, missing: UtilityShortage | undefined = t.missingUtility): number {
   if (!countsTowardHousing(t)) return 0;
+  // A closed (vacant) home houses nobody: the civ's cap drops and the existing rule sheds the residents.
+  if (isVacant(t)) return 0;
   const def = STRUCTURE_DEFS[t.structure];
   let houseCap = def.housing;
   if (t.structure === 'house') {
