@@ -82,7 +82,11 @@ export function regularRing(n: number, ru: number, rv: number, rotRad = 0, cu = 
   return pts;
 }
 
-/** Emit a lofted frustum between two matching 2D rings (decreasing-theta order -> outward normals). */
+/**
+ * Emit a lofted frustum between two matching 2D rings (decreasing-theta order -> outward normals).
+ * Top caps default to `capE = 0` and route opaque roof lids onto `f.b.s` when the sides are glazed
+ * (`bat === f.b.g`) so opaque roofs never glow solid white at night.
+ */
 export function emitLoft(
   f: Frame,
   bat: GeoBatch,
@@ -93,7 +97,8 @@ export function emitLoft(
   sideCol: RGB,
   topCol?: RGB,
   e = 0,
-  capTop = true
+  capTop = true,
+  capE = 0
 ): void {
   const n = bot.length;
   for (let i = 0; i < n; i++) {
@@ -115,9 +120,10 @@ export function emitLoft(
     cu /= n;
     cv /= n;
     const cap = topCol ?? shade(sideCol, 1.06);
+    const capBat = bat === f.b.g && capE === 0 ? f.b.s : bat;
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
-      f.tri(bat, [cu, y1, cv], [top[i][0], y1, top[i][1]], [top[j][0], y1, top[j][1]], cap, e);
+      f.tri(capBat, [cu, y1, cv], [top[i][0], y1, top[i][1]], [top[j][0], y1, top[j][1]], cap, capE);
     }
   }
 }
@@ -176,6 +182,21 @@ export function dayGlassTint(baseGlass: RGB, litTint: RGB, on: boolean, amt = 0.
   return on ? mix(baseGlass, litTint, amt) : baseGlass;
 }
 
+/** Linear-RGB luminance helper calibrated for `geoKit.rgb()` linear colors. */
+function linLum(c: RGB): number {
+  return c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+}
+
+/** Ensure crisp architectural separation between spandrels/mullions and glass in linear RGB. */
+function contrastSpandrel(spandrelCol: RGB, glassCol: RGB): RGB {
+  const mulLum = linLum(spandrelCol);
+  const glLum = linLum(glassCol);
+  if (Math.abs(mulLum - glLum) < 0.045) {
+    return mulLum < 0.16 ? shade(spandrelCol, 1.42) : shade(spandrelCol, 0.68);
+  }
+  return spandrelCol;
+}
+
 /**
  * Watertight flush-skinned windowed facade band between two matching 2D rings `bot` (at `y0`)
  * and `top` (at `y1`).
@@ -183,7 +204,7 @@ export function dayGlassTint(baseGlass: RGB, litTint: RGB, on: boolean, amt = 0.
  *   separated by solid vertical mullions & corner piers sharing exact vertices (zero gaps, zero z-fighting).
  * - Far LOD (`lodFar`): emits a clean 1-quad-per-edge ribbon band so zoom 0.58 never aliases into stipple.
  * - Routes BOTH lit and unlit panes to `f.b.g` (uniform Fresnel glass + `patchEmissive`) using real
- *   `materials3d.ts` window schedule bands (`0.165..0.220` office, `0.46..0.76` residential — never `>= 0.90` neon).
+ *   `materials3d.ts` window schedule bands (`0.152..0.194` office, `0.42..0.68` residential — never `>= 0.90` neon).
  */
 export function emitWindowedBand(
   f: Frame,
@@ -205,21 +226,14 @@ export function emitWindowedBand(
   const grad = 0.94 + 0.10 * (totalBands > 1 ? bandIdx / (totalBands - 1) : 0.5);
 
   // Ensure crisp architectural contrast between mullions/spandrels and glass panes even on dark/monochrome towers
-  const mulLum = mullionCol[0] * 0.299 + mullionCol[1] * 0.587 + mullionCol[2] * 0.114;
-  const glLum = glassCol[0] * 0.299 + glassCol[1] * 0.587 + glassCol[2] * 0.114;
-  const effectiveMul =
-    Math.abs(mulLum - glLum) < 0.09
-      ? mulLum < 0.45
-        ? shade(mullionCol, 1.38)
-        : shade(mullionCol, 0.68)
-      : mullionCol;
+  const effectiveMul = contrastSpandrel(mullionCol, glassCol);
 
   // Coherent per-floor occupancy so skyscrapers display realistic lit/unlit window clusters at night
   let floorLitProb = 0;
   if (on) {
     const fk = hash01(seed * 3 + bandIdx * 7, 55, 733);
-    const fullFloor = hash01(seed * 5 + bandIdx * 13, 31, 707) < 0.16;
-    floorLitProb = fullFloor ? 0.88 : fk < (office ? 0.58 : 0.46) ? 0.68 : 0.14;
+    const fullFloor = hash01(seed * 5 + bandIdx * 13, 31, 707) < 0.18;
+    floorLitProb = fullFloor ? 0.86 : fk < (office ? 0.60 : 0.56) ? 0.68 : 0.18;
   }
 
   const useLod = hasLod(f) && !f.b.s.sink;
@@ -231,8 +245,17 @@ export function emitWindowedBand(
   const targetBayW = n >= 10 ? 0.15 : 0.132;
   const lerpPt = (a: Pt2, b: Pt2, s: number): Pt2 => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
 
-  // Window schedule emissive helper: strictly inside [0.12..0.228] (office) or [0.42..0.78] (residential)
-  const windowEmis = (h: number): number => (office ? 0.168 + h * 0.054 : 0.46 + h * 0.30);
+  // Window schedule emissive helper: strictly inside [0.152..0.194] (office, baseE 0.32..0.74 — never clips white!)
+  // or [0.42..0.68] (residential warm sodium)
+  const windowEmis = (h: number): number => (office ? 0.152 + h * 0.042 : 0.42 + h * 0.26);
+
+  // Neutralize strong blue cast on warm residential/heritage lit panes in linear space so materials3d.ts renders
+  // genuine golden 2700-3000K warmth at night without turning yellow in daylight.
+  const warmGlassBase: RGB = [
+    Math.max(glassCol[0], glassCol[2] * 0.92),
+    Math.min(glassCol[1], Math.max(glassCol[0], glassCol[2] * 0.88)),
+    glassCol[2] * 0.72,
+  ];
 
   let emittedAnyLit = false;
 
@@ -289,7 +312,8 @@ export function emitWindowedBand(
         emittedAnyLit = true;
         edgeLitCount++;
         const hTint = hash01(seed + i * 19 + k * 43, bandIdx * 17 + 9, 468);
-        // Office towers mix ~55% cool LED + 45% warm neutral; residential favors warm sodium
+        // Office towers mix ~55% cool LED + 45% warm neutral; residential favors golden warm sodium
+        const isWarmPane = office ? hTint >= 0.55 : hTint < 0.88;
         const tint = office
           ? hTint < 0.55
             ? COOL_LIT
@@ -298,11 +322,12 @@ export function emitWindowedBand(
               : WARM_LIT
           : hTint < 0.65
             ? WARM_LIT
-            : hTint < 0.90
-              ? litCol
+            : hTint < 0.88
+              ? AMBER_LIT
               : COOL_LIT;
-        // Subtle 14% daytime tint keeps glass sleek & reflective in daylight while steering night hue
-        const paneCol = shade(mix(glassCol, tint, 0.14), sideShade * grad);
+        const baseForPane = isWarmPane ? warmGlassBase : glassCol;
+        // Subtle 14-15% daytime tint keeps glass sleek & reflective in daylight while steering night hue
+        const paneCol = shade(mix(baseForPane, tint, isWarmPane && !office ? 0.15 : 0.14), sideShade * grad);
         emitSeg(glassNear, win0, win1, paneCol, windowEmis(hTint));
       } else {
         const hDay = hash01(seed + i * 37 + k * 19, bandIdx * 53 + 11, 467);
@@ -327,8 +352,8 @@ export function emitWindowedBand(
       const farLit = on && (edgeLitCount > 0 && (floorLitProb > 0.45 || hFar < floorLitProb));
       const farTint = office ? (hFar < 0.55 ? COOL_LIT : litCol) : WARM_LIT;
       // Blend glass slightly toward mullionCol to match visual average of piers + panes at wide zoom
-      const baseFar = mix(glassCol, effectiveMul, 0.18);
-      const farCol = shade(farLit ? mix(baseFar, farTint, 0.12) : baseFar, sideShade * grad);
+      const baseFar = mix(office ? glassCol : warmGlassBase, effectiveMul, 0.18);
+      const farCol = shade(farLit ? mix(baseFar, farTint, 0.13) : baseFar, sideShade * grad);
       const farE = farLit ? windowEmis(hFar * 0.85) : 0;
       f.quad(glassFar, [b0[0], y0, b0[1]], [b1[0], y0, b1[1]], [t1[0], y1, t1[1]], [t0[0], y1, t0[1]], farCol, farE);
     }
@@ -362,6 +387,7 @@ export function emitCurtainRingStack(
   const nBands = Math.max(2, Math.min(bands, maxBandsByH));
   const bandH = totalH / nBands;
   const spH = Math.max(0.020, Math.min(0.034, bandH * 0.33));
+  const effectiveSpandrel = contrastSpandrel(spandrelCol, glassCol);
 
   let anyLit = false;
 
@@ -378,7 +404,7 @@ export function emitCurtainRingStack(
     const r1 = ringFn(t1);
     const isLast = b === nBands - 1;
 
-    emitLoft(f, f.b.s, r0, rMid, y0, ySpTop, spandrelCol, topCol, 0, false);
+    emitLoft(f, f.b.s, r0, rMid, y0, ySpTop, effectiveSpandrel, topCol, 0, false);
 
     const bandLit = emitWindowedBand(
       f,
@@ -386,7 +412,7 @@ export function emitCurtainRingStack(
       r1,
       ySpTop,
       yNext,
-      spandrelCol,
+      effectiveSpandrel,
       glassCol,
       litCol,
       on,
@@ -400,7 +426,7 @@ export function emitCurtainRingStack(
 
     if (isLast) {
       const roofTop = yNext + spH * 0.8;
-      emitLoft(f, f.b.s, r1, r1, yNext, roofTop, spandrelCol, topCol ?? spandrelCol, 0, true);
+      emitLoft(f, f.b.s, r1, r1, yNext, roofTop, effectiveSpandrel, topCol ?? effectiveSpandrel, 0, true);
       return roofTop;
     }
   }

@@ -187,6 +187,182 @@ import {
   buildNordicTreet,
   buildNordicVictoriaTower,
 } from './world/nordicBuildings2.ts';
+import {
+  buildNyc220CentralParkSouth,
+  buildNyc270ParkAve,
+  buildNyc40WallStreet,
+  buildNyc53W53,
+  buildNyc70Pine,
+  buildNycAnsoniaHotel,
+  buildNycBeresfordApt,
+  buildNycBrooklynWarehouse,
+  buildNycChinatownTenement,
+  buildNycFlatironLoft,
+  buildNycGEBuilding570Lex,
+  buildNycGramercyClub,
+  buildNycHudsonSquareLoft,
+  buildNycLeverHouse,
+  buildNycOne57,
+  buildNycOneWorldwidePlaza,
+  buildNycParkSlopeLimestone,
+  buildNycQueensBungalow,
+  buildNycRedHookRowhouse,
+  buildNycSpiralHudsonYards,
+} from './world/nycBuildings3.ts';
+import {
+  buildParisAuteuilVilla,
+  buildParisBastilleLoft,
+  buildParisBeaubourgLoft,
+  buildParisBellevilleRowhouse,
+  buildParisGrandsMoulins,
+  buildParisIleSaintLouisHouse,
+  buildParisMontparnasseStudio,
+  buildParisPlaceVosgesPavilion,
+  buildParisSaintGermainCafe,
+  buildParisTourAdria,
+  buildParisTourAlto,
+  buildParisTourAriane,
+  buildParisTourAurore,
+  buildParisTourCB21,
+  buildParisTourEgee,
+  buildParisTourLandscape,
+  buildParisTourLink,
+  buildParisTourManhattan,
+  buildParisTourSequana,
+  buildParisTrocaderoBlock,
+} from './world/parisBuildings3.ts';
+import {
+  buildTokyoAsakusaShopHouse,
+  buildTokyoEbisuBrickBlock,
+  buildTokyoGrandTokyoNorth,
+  buildTokyoHarajukuFlagship,
+  buildTokyoJiyugaokaTerrace,
+  buildTokyoKabukichoTower,
+  buildTokyoKagurazakaTownhouse,
+  buildTokyoKichijojiBakery,
+  buildTokyoMidtownHibiya,
+  buildTokyoMidtownYaesu,
+  buildTokyoNECSupertower,
+  buildTokyoNakameguroHouse,
+  buildTokyoOtemachiOne,
+  buildTokyoRoppongiGallery,
+  buildTokyoShimbashiOffice,
+  buildTokyoShinMarunouchi,
+  buildTokyoShinjukuILand,
+  buildTokyoShinjukuNomura,
+  buildTokyoToranomonStation,
+  buildTokyoUenoCultureBlock,
+} from './world/tokyoBuildings3.ts';
+import {
+  buildNordicAarhusRowhouse,
+  buildNordicBohrsTarn,
+  buildNordicCopenhagen8House,
+  buildNordicDomusVista,
+  buildNordicGothiaEastTower,
+  buildNordicHelsinkiWoodenVilla,
+  buildNordicHotelTorniTampere,
+  buildNordicKineum,
+  buildNordicLillaBommen,
+  buildNordicLoisto,
+  buildNordicLumoOne,
+  buildNordicMalmoBo01Block,
+  buildNordicOsloBrickCourtyard,
+  buildNordicOsloKLP,
+  buildNordicStavangerWhiteHouse,
+  buildNordicStockholmBakery,
+  buildNordicStockholmOne,
+  buildNordicStockholmWaterfront,
+  buildNordicTrondheimWharf,
+  buildNordicUppsalaTimberHall,
+} from './world/nordicBuildings3.ts';
+import {
+  buildMedAcropolisCrownTower,
+  buildMedCampanileResidence,
+  buildMedCampanileTower,
+  buildMedCatalanModernista,
+  buildMedCatalanTownhouse,
+  buildMedCycladicHouse,
+  buildMedGenoeseLanterna,
+  buildMedMarseilleLimestone,
+  buildMedMediterraneanBelvedere,
+  buildMedMilaneseVelasca,
+  buildMedNeoclassicArcade,
+  buildMedOsteriaCorner,
+  buildMedPalazzoLoggia,
+  buildMedPantheonRotundaTower,
+  buildMedRomanInsula,
+  buildMedRomanTravertineTower,
+  buildMedSevillePatioBlock,
+  buildMedSolsticePalazzoTower,
+  buildMedTuscanVilla,
+  buildMedVenetianCanalHouse,
+} from './world/mediterraneanBuildings.ts';
+import {
+  buildDecoAmberLanternTower,
+  buildDecoBrickTownhouse,
+  buildDecoChevronCourt,
+  buildDecoCopperMansardLoft,
+  buildDecoEmeraldSpire,
+  buildDecoGildedZiggurat,
+  buildDecoGrandDecoExchange,
+  buildDecoMarqueeShop,
+  buildDecoOctagonCrown,
+  buildDecoPylonGallery,
+  buildDecoRadiatorSpire,
+  buildDecoRedBrickCitadel,
+  buildDecoStreamlineApt,
+  buildDecoStreamlineCafe,
+  buildDecoStreamlineSlab,
+  buildDecoSunburstBeacon,
+  buildDecoSunburstCottage,
+  buildDecoSunburstHotel,
+  buildDecoTerracottaExchange,
+  buildDecoTwinPylonTower,
+} from './world/artDecoBuildings.ts';
+import {
+  buildGlassAtriumCafe,
+  buildGlassBauhausTownhouse,
+  buildGlassBladeMonolith,
+  buildGlassCantileverCrown,
+  buildGlassCantileverLoft,
+  buildGlassCrystalTerrace,
+  buildGlassDiagridSpire,
+  buildGlassExoskeletonTower,
+  buildGlassGalleriaBlock,
+  buildGlassHelixPortal,
+  buildGlassLoftStudio,
+  buildGlassLouverExchange,
+  buildGlassPavilionVilla,
+  buildGlassSkybridgeDuplex,
+  buildGlassSlopedSolarSail,
+  buildGlassStackedCubes,
+  buildGlassSteppedCrystal,
+  buildGlassTwinSkybridge,
+  buildGlassTwistingPrism,
+  buildGlassWaveFacadeBlock,
+} from './world/glassMetropolisBuildings.ts';
+import {
+  buildSolarBambooCafe,
+  buildSolarBiophilicTwin,
+  buildSolarBotanicArcade,
+  buildSolarCascadingOasis,
+  buildSolarEarthshipVilla,
+  buildSolarEmeraldSpire,
+  buildSolarGeodesicHall,
+  buildSolarGreenhouseMarket,
+  buildSolarHangingArcology,
+  buildSolarHangingGardenBlock,
+  buildSolarHelixTimberTower,
+  buildSolarLotusCrownTower,
+  buildSolarPantheonDomeTower,
+  buildSolarSolarCanopyTower,
+  buildSolarTerraceCommons,
+  buildSolarTimberCoop,
+  buildSolarTimberCottage,
+  buildSolarVerticalForest,
+  buildSolarWaterGardenLoft,
+  buildSolarWindSpire,
+} from './world/solarpunkBuildings.ts';
 
 export {
   buildNordicAaltoBrick,
@@ -329,6 +505,166 @@ export {
   buildTokyoSompoTower,
   buildTokyoTeaHouse,
   buildTokyoToranomonTower,
+  buildNyc220CentralParkSouth,
+  buildNyc270ParkAve,
+  buildNyc40WallStreet,
+  buildNyc53W53,
+  buildNyc70Pine,
+  buildNycAnsoniaHotel,
+  buildNycBeresfordApt,
+  buildNycBrooklynWarehouse,
+  buildNycChinatownTenement,
+  buildNycFlatironLoft,
+  buildNycGEBuilding570Lex,
+  buildNycGramercyClub,
+  buildNycHudsonSquareLoft,
+  buildNycLeverHouse,
+  buildNycOne57,
+  buildNycOneWorldwidePlaza,
+  buildNycParkSlopeLimestone,
+  buildNycQueensBungalow,
+  buildNycRedHookRowhouse,
+  buildNycSpiralHudsonYards,
+  buildParisAuteuilVilla,
+  buildParisBastilleLoft,
+  buildParisBeaubourgLoft,
+  buildParisBellevilleRowhouse,
+  buildParisGrandsMoulins,
+  buildParisIleSaintLouisHouse,
+  buildParisMontparnasseStudio,
+  buildParisPlaceVosgesPavilion,
+  buildParisSaintGermainCafe,
+  buildParisTourAdria,
+  buildParisTourAlto,
+  buildParisTourAriane,
+  buildParisTourAurore,
+  buildParisTourCB21,
+  buildParisTourEgee,
+  buildParisTourLandscape,
+  buildParisTourLink,
+  buildParisTourManhattan,
+  buildParisTourSequana,
+  buildParisTrocaderoBlock,
+  buildTokyoAsakusaShopHouse,
+  buildTokyoEbisuBrickBlock,
+  buildTokyoGrandTokyoNorth,
+  buildTokyoHarajukuFlagship,
+  buildTokyoJiyugaokaTerrace,
+  buildTokyoKabukichoTower,
+  buildTokyoKagurazakaTownhouse,
+  buildTokyoKichijojiBakery,
+  buildTokyoMidtownHibiya,
+  buildTokyoMidtownYaesu,
+  buildTokyoNECSupertower,
+  buildTokyoNakameguroHouse,
+  buildTokyoOtemachiOne,
+  buildTokyoRoppongiGallery,
+  buildTokyoShimbashiOffice,
+  buildTokyoShinMarunouchi,
+  buildTokyoShinjukuILand,
+  buildTokyoShinjukuNomura,
+  buildTokyoToranomonStation,
+  buildTokyoUenoCultureBlock,
+  buildNordicAarhusRowhouse,
+  buildNordicBohrsTarn,
+  buildNordicCopenhagen8House,
+  buildNordicDomusVista,
+  buildNordicGothiaEastTower,
+  buildNordicHelsinkiWoodenVilla,
+  buildNordicHotelTorniTampere,
+  buildNordicKineum,
+  buildNordicLillaBommen,
+  buildNordicLoisto,
+  buildNordicLumoOne,
+  buildNordicMalmoBo01Block,
+  buildNordicOsloBrickCourtyard,
+  buildNordicOsloKLP,
+  buildNordicStavangerWhiteHouse,
+  buildNordicStockholmBakery,
+  buildNordicStockholmOne,
+  buildNordicStockholmWaterfront,
+  buildNordicTrondheimWharf,
+  buildNordicUppsalaTimberHall,
+  buildMedAcropolisCrownTower,
+  buildMedCampanileResidence,
+  buildMedCampanileTower,
+  buildMedCatalanModernista,
+  buildMedCatalanTownhouse,
+  buildMedCycladicHouse,
+  buildMedGenoeseLanterna,
+  buildMedMarseilleLimestone,
+  buildMedMediterraneanBelvedere,
+  buildMedMilaneseVelasca,
+  buildMedNeoclassicArcade,
+  buildMedOsteriaCorner,
+  buildMedPalazzoLoggia,
+  buildMedPantheonRotundaTower,
+  buildMedRomanInsula,
+  buildMedRomanTravertineTower,
+  buildMedSevillePatioBlock,
+  buildMedSolsticePalazzoTower,
+  buildMedTuscanVilla,
+  buildMedVenetianCanalHouse,
+  buildDecoAmberLanternTower,
+  buildDecoBrickTownhouse,
+  buildDecoChevronCourt,
+  buildDecoCopperMansardLoft,
+  buildDecoEmeraldSpire,
+  buildDecoGildedZiggurat,
+  buildDecoGrandDecoExchange,
+  buildDecoMarqueeShop,
+  buildDecoOctagonCrown,
+  buildDecoPylonGallery,
+  buildDecoRadiatorSpire,
+  buildDecoRedBrickCitadel,
+  buildDecoStreamlineApt,
+  buildDecoStreamlineCafe,
+  buildDecoStreamlineSlab,
+  buildDecoSunburstBeacon,
+  buildDecoSunburstCottage,
+  buildDecoSunburstHotel,
+  buildDecoTerracottaExchange,
+  buildDecoTwinPylonTower,
+  buildGlassAtriumCafe,
+  buildGlassBauhausTownhouse,
+  buildGlassBladeMonolith,
+  buildGlassCantileverCrown,
+  buildGlassCantileverLoft,
+  buildGlassCrystalTerrace,
+  buildGlassDiagridSpire,
+  buildGlassExoskeletonTower,
+  buildGlassGalleriaBlock,
+  buildGlassHelixPortal,
+  buildGlassLoftStudio,
+  buildGlassLouverExchange,
+  buildGlassPavilionVilla,
+  buildGlassSkybridgeDuplex,
+  buildGlassSlopedSolarSail,
+  buildGlassStackedCubes,
+  buildGlassSteppedCrystal,
+  buildGlassTwinSkybridge,
+  buildGlassTwistingPrism,
+  buildGlassWaveFacadeBlock,
+  buildSolarBambooCafe,
+  buildSolarBiophilicTwin,
+  buildSolarBotanicArcade,
+  buildSolarCascadingOasis,
+  buildSolarEarthshipVilla,
+  buildSolarEmeraldSpire,
+  buildSolarGeodesicHall,
+  buildSolarGreenhouseMarket,
+  buildSolarHangingArcology,
+  buildSolarHangingGardenBlock,
+  buildSolarHelixTimberTower,
+  buildSolarLotusCrownTower,
+  buildSolarPantheonDomeTower,
+  buildSolarSolarCanopyTower,
+  buildSolarTerraceCommons,
+  buildSolarTimberCoop,
+  buildSolarTimberCottage,
+  buildSolarVerticalForest,
+  buildSolarWaterGardenLoft,
+  buildSolarWindSpire,
 };
 
 const NYC_BROWNSTONE: RGB[] = [rgb('#7c5642'), rgb('#8c624b'), rgb('#6e4c3a'), rgb('#946e54')];
@@ -1025,6 +1361,10 @@ export const WORLD_STYLE_THEMES: ReadonlySet<DistrictArchTheme> = new Set<Distri
   'parisian_haussmann',
   'tokyo_modern',
   'nordic_timber',
+  'classical_mediterranean',
+  'brick_art_deco',
+  'glass_metropolis',
+  'living_pantheon',
 ]);
 
 export interface WorldStyleBuilderEntry {
@@ -1039,7 +1379,7 @@ export interface WorldStyleBuilderEntry {
 }
 
 export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
-  // ======================== 1. NYC Brownstone, Pre-War & Manhattan Skyline (37: 9 D1 + 11 D2 + 17 D3)
+  // ======================== 1. NYC Brownstone, Pre-War & Manhattan Skyline (57: 13 D1 + 17 D2 + 27 D3)
   // Low Density (D1)
   { name: 'nycBrownstone', label: 'Brooklyn Brownstone Rowhouse', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycBrownstone, st: 'house' },
   { name: 'nycQueensRowhouse', label: 'Queens Brick Rowhouse', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycQueensRowhouse, st: 'house' },
@@ -1050,6 +1390,10 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'nycBronxRowhouse', label: 'Bronx Limestone Rowhouse', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycBronxRowhouse, st: 'house' },
   { name: 'nycCornerPub', label: 'Irish Brick Corner Tavern', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycCornerPub, st: 'tavern' },
   { name: 'nycAutoGarage', label: 'Art Deco Corner Garage & Deli', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycAutoGarage, st: 'market' },
+  { name: 'nycParkSlopeLimestone', label: 'Park Slope Bow-Front Limestone', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycParkSlopeLimestone, st: 'house' },
+  { name: 'nycChinatownTenement', label: 'Chinatown Brick Tenement & Noodle Shop', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycChinatownTenement, st: 'tavern' },
+  { name: 'nycRedHookRowhouse', label: 'Red Hook Federal Brick Rowhouse', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycRedHookRowhouse, st: 'house' },
+  { name: 'nycQueensBungalow', label: 'Astoria Brick Two-Family Porch House', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycQueensBungalow, st: 'house' },
   // Medium Density (D2)
   { name: 'nycPreWarTower', label: 'Manhattan Pre-War Brick Loft', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycPreWarTower, st: 'apartment' },
   { name: 'nycSohoCastIron', label: 'SoHo Cast-Iron Loft Building', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycSohoCastIron, st: 'townhouse' },
@@ -1062,6 +1406,12 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'nycTribecaCastIron', label: 'TriBeCa Cast-Iron Arcade Loft', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycTribecaCastIron, st: 'townhouse' },
   { name: 'nycHarlemRenaissance', label: 'Harlem Renaissance Limestone Block', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycHarlemRenaissance, st: 'apartment' },
   { name: 'nycMeatpackingStudio', label: 'Meatpacking Glass-over-Brick Studio', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycMeatpackingStudio, st: 'bank' },
+  { name: 'nycGramercyClub', label: 'Gramercy Park Brick Townhouse Club', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycGramercyClub, st: 'townhouse' },
+  { name: 'nycFlatironLoft', label: "Ladies' Mile Beaux-Arts Storefront Loft", city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycFlatironLoft, st: 'emporium' },
+  { name: 'nycAnsoniaHotel', label: 'Upper West Side Turret Block (The Ansonia)', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycAnsoniaHotel, st: 'villa' },
+  { name: 'nycBeresfordApt', label: 'Central Park West Twin-Tower (The Beresford)', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycBeresfordApt, st: 'apartment' },
+  { name: 'nycBrooklynWarehouse', label: 'Navy Yard Sawtooth Brick Loft', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycBrooklynWarehouse, st: 'emporium' },
+  { name: 'nycHudsonSquareLoft', label: 'Hudson Square Industrial Print Loft', city: 'New York City', density: 2, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycHudsonSquareLoft, st: 'bank' },
   // High Density (D3 — Age 3 Skyline)
   { name: 'nycEmpireState', label: 'Empire State Building', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNycEmpireState, st: 'office_tower' },
   { name: 'nycChrysler', label: 'Chrysler Building', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNycChrysler, st: 'office_tower' },
@@ -1080,8 +1430,18 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'nyc111West57', label: '111 West 57th St (Steinway Tower)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNyc111West57, st: 'apartment' },
   { name: 'nycBankOfAmerica', label: 'Bank of America Tower (One Bryant Park)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNycBankOfAmerica, st: 'office_tower' },
   { name: 'nyc550Madison', label: '550 Madison Avenue (AT&T / Sony)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNyc550Madison, st: 'office_tower' },
+  { name: 'nyc70Pine', label: '70 Pine Street (Cities Service)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNyc70Pine, st: 'office_tower' },
+  { name: 'nyc40WallStreet', label: '40 Wall Street', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNyc40WallStreet, st: 'office_tower' },
+  { name: 'nycOneWorldwidePlaza', label: 'One Worldwide Plaza', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNycOneWorldwidePlaza, st: 'office_tower' },
+  { name: 'nycLeverHouse', label: 'Lever House (390 Park Ave)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNycLeverHouse, st: 'office_tower' },
+  { name: 'nyc270ParkAve', label: '270 Park Avenue (JPMorgan Chase)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNyc270ParkAve, st: 'office_tower' },
+  { name: 'nyc53W53', label: '53W53 (MoMA Tower)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNyc53W53, st: 'apartment' },
+  { name: 'nyc220CentralParkSouth', label: '220 Central Park South', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNyc220CentralParkSouth, st: 'apartment' },
+  { name: 'nycSpiralHudsonYards', label: 'The Spiral (66 Hudson Blvd)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNycSpiralHudsonYards, st: 'office_tower' },
+  { name: 'nycOne57', label: 'One57 (Billionaires Row)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNycOne57, st: 'apartment' },
+  { name: 'nycGEBuilding570Lex', label: '570 Lexington Ave (GE Building)', city: 'New York City', density: 3, skyscraper: true, theme: 'nyc_brownstone', fn: buildNycGEBuilding570Lex, st: 'office_tower' },
 
-  // ======================== 2. Parisian Haussmann & La Défense (37: 9 D1 + 11 D2 + 17 D3)
+  // ======================== 2. Parisian Haussmann & La Défense (57: 13 D1 + 17 D2 + 27 D3)
   // Low Density (D1)
   { name: 'beauxArtsPavilion', label: 'Beaux-Arts Townhouse Pavilion', city: 'Paris', density: 1, skyscraper: false, theme: 'parisian_haussmann', fn: buildBeauxArtsPavilion, st: 'house' },
   { name: 'parisBoulangerie', label: 'Parisian Corner Boulangerie', city: 'Paris', density: 1, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisBoulangerie, st: 'market' },
@@ -1092,6 +1452,10 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'parisBookshop', label: 'Left Bank Librairie & Café', city: 'Paris', density: 1, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisBookshop, st: 'market' },
   { name: 'parisButteCottage', label: 'Butte-aux-Cailles Town Cottage', city: 'Paris', density: 1, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisButteCottage, st: 'house' },
   { name: 'parisBrasserie', label: 'Belle Époque Corner Brasserie', city: 'Paris', density: 1, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisBrasserie, st: 'tavern' },
+  { name: 'parisSaintGermainCafe', label: 'Saint-Germain-des-Prés Corner Café', city: 'Paris', density: 1, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisSaintGermainCafe, st: 'tavern' },
+  { name: 'parisBellevilleRowhouse', label: 'Belleville Ochre Courtyard House', city: 'Paris', density: 1, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisBellevilleRowhouse, st: 'house' },
+  { name: 'parisIleSaintLouisHouse', label: 'Île Saint-Louis Limestone Townhouse', city: 'Paris', density: 1, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisIleSaintLouisHouse, st: 'house' },
+  { name: 'parisMontparnasseStudio', label: 'Montparnasse Glass-Roof Studio', city: 'Paris', density: 1, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisMontparnasseStudio, st: 'market' },
   // Medium Density (D2)
   { name: 'parisianMansard', label: 'Boulevard Haussmann Block', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisianMansard, st: 'apartment' },
   { name: 'parisGrandMagasin', label: 'Galeries Lafayette Haussmann', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisGrandMagasin, st: 'emporium' },
@@ -1104,6 +1468,12 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'parisArtNouveau', label: '16th Arrondissement Art Nouveau Block', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisArtNouveau, st: 'villa' },
   { name: 'parisBercyBrick', label: 'Bercy Polychrome Brick Loft', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisBercyBrick, st: 'townhouse' },
   { name: 'parisRiveGaucheModern', label: 'Paris Rive Gauche Modern Block', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisRiveGaucheModern, st: 'apartment' },
+  { name: 'parisPlaceVosgesPavilion', label: 'Place des Vosges Brick-Stone Arcade', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisPlaceVosgesPavilion, st: 'townhouse' },
+  { name: 'parisBastilleLoft', label: 'Faubourg Saint-Antoine Courtyard Loft', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisBastilleLoft, st: 'apartment' },
+  { name: 'parisTrocaderoBlock', label: 'Trocadéro Curved Limestone Immeuble', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisTrocaderoBlock, st: 'apartment' },
+  { name: 'parisBeaubourgLoft', label: 'Marais Exposed-Steel Gallery Block', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisBeaubourgLoft, st: 'emporium' },
+  { name: 'parisAuteuilVilla', label: 'Auteuil Modernist Stucco Villa Block', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisAuteuilVilla, st: 'villa' },
+  { name: 'parisGrandsMoulins', label: 'Paris Rive Gauche Stone Mill Loft', city: 'Paris', density: 2, skyscraper: false, theme: 'parisian_haussmann', fn: buildParisGrandsMoulins, st: 'bank' },
   // High Density (D3 — Age 3 Skyline)
   { name: 'parisTourFirst', label: 'Tour First (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourFirst, st: 'office_tower' },
   { name: 'parisGrandeArche', label: 'La Grande Arche de la Défense', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisGrandeArche, st: 'office_tower' },
@@ -1122,8 +1492,18 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'parisTourGranite', label: 'Tour Granite (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourGranite, st: 'office_tower' },
   { name: 'parisTourT1', label: 'Tour T1 (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourT1, st: 'office_tower' },
   { name: 'parisTribunal', label: 'Tribunal de Paris (Renzo Piano)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTribunal, st: 'office_tower' },
+  { name: 'parisTourAlto', label: 'Tour Alto (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourAlto, st: 'office_tower' },
+  { name: 'parisTourLandscape', label: 'Tour Landscape (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourLandscape, st: 'office_tower' },
+  { name: 'parisTourAurore', label: 'Tour Aurore (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourAurore, st: 'office_tower' },
+  { name: 'parisTourCB21', label: 'Tour CB21 (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourCB21, st: 'office_tower' },
+  { name: 'parisTourAriane', label: 'Tour Ariane (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourAriane, st: 'office_tower' },
+  { name: 'parisTourAdria', label: 'Tour Adria (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourAdria, st: 'office_tower' },
+  { name: 'parisTourEgee', label: 'Tour Égée (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourEgee, st: 'office_tower' },
+  { name: 'parisTourSequana', label: 'Tour Sequana (Issy)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourSequana, st: 'office_tower' },
+  { name: 'parisTourManhattan', label: 'Tour Manhattan (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourManhattan, st: 'office_tower' },
+  { name: 'parisTourLink', label: 'The Link (La Défense)', city: 'Paris', density: 3, skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourLink, st: 'office_tower' },
 
-  // ======================== 3. Tokyo Machiya & Shinjuku Skyline (37: 9 D1 + 11 D2 + 17 D3)
+  // ======================== 3. Tokyo Machiya & Shinjuku Skyline (57: 13 D1 + 17 D2 + 27 D3)
   // Low Density (D1)
   { name: 'tokyoMachiya', label: 'Kyoto / Tokyo Machiya', city: 'Tokyo', density: 1, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoMachiya, st: 'house' },
   { name: 'tokyoMicroHouse', label: 'Tokyo Concrete Micro-House', city: 'Tokyo', density: 1, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoMicroHouse, st: 'house' },
@@ -1134,6 +1514,10 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'tokyoKonbini', label: 'Corner Konbini & Apartment', city: 'Tokyo', density: 1, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoKonbini, st: 'market' },
   { name: 'tokyoYanakaHouse', label: 'Yanaka Traditional Tile House', city: 'Tokyo', density: 1, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoYanakaHouse, st: 'house' },
   { name: 'tokyoKissaten', label: 'Showa Retro Kissaten Café', city: 'Tokyo', density: 1, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoKissaten, st: 'tavern' },
+  { name: 'tokyoKagurazakaTownhouse', label: 'Kagurazaka Black-Cedar Townhouse', city: 'Tokyo', density: 1, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoKagurazakaTownhouse, st: 'house' },
+  { name: 'tokyoKichijojiBakery', label: 'Kichijoji Timber-Trim Bakery', city: 'Tokyo', density: 1, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoKichijojiBakery, st: 'market' },
+  { name: 'tokyoAsakusaShopHouse', label: 'Asakusa Kawara-Roof Shop House', city: 'Tokyo', density: 1, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoAsakusaShopHouse, st: 'tavern' },
+  { name: 'tokyoNakameguroHouse', label: 'Nakameguro Riverfront Concrete House', city: 'Tokyo', density: 1, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoNakameguroHouse, st: 'house' },
   // Medium Density (D2)
   { name: 'tokyoPencilTower', label: 'Shinjuku Pencil Tower', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoPencilTower, st: 'apartment' },
   { name: 'tokyoOmotesandoBoutique', label: 'Omotesando Glass Boutique', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoOmotesandoBoutique, st: 'bank' },
@@ -1146,6 +1530,12 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'tokyoDaikanyamaLoft', label: 'Daikanyama Concrete Loft', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoDaikanyamaLoft, st: 'villa' },
   { name: 'tokyoAoyamaTimber', label: 'Aoyama Timber-Screen Block', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoAoyamaTimber, st: 'townhouse' },
   { name: 'tokyoKandaOffice', label: 'Kanda Narrow Mid-Rise Office', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoKandaOffice, st: 'bank' },
+  { name: 'tokyoRoppongiGallery', label: 'Roppongi Louvered Glass Gallery', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoRoppongiGallery, st: 'emporium' },
+  { name: 'tokyoHarajukuFlagship', label: 'Harajuku Cedar-Lattice Flagship', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoHarajukuFlagship, st: 'bank' },
+  { name: 'tokyoEbisuBrickBlock', label: 'Ebisu Garden Red-Brick Residence', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoEbisuBrickBlock, st: 'apartment' },
+  { name: 'tokyoUenoCultureBlock', label: 'Ueno Brutalist Cantilever Hall', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoUenoCultureBlock, st: 'emporium' },
+  { name: 'tokyoShimbashiOffice', label: 'Shimbashi Neon-Sign Mid-Rise Office', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoShimbashiOffice, st: 'bank' },
+  { name: 'tokyoJiyugaokaTerrace', label: 'Jiyugaoka Stepped-Balcony Block', city: 'Tokyo', density: 2, skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoJiyugaokaTerrace, st: 'townhouse' },
   // High Density (D3 — Age 3 Skyline)
   { name: 'tokyoMetroGov', label: 'Tokyo Metropolitan Gov. Building', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoMetroGov, st: 'office_tower' },
   { name: 'tokyoCocoonTower', label: 'Mode Gakuen Cocoon Tower', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoCocoonTower, st: 'office_tower' },
@@ -1164,8 +1554,18 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'tokyoMarunouchi', label: 'Marunouchi Building', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoMarunouchi, st: 'office_tower' },
   { name: 'tokyoTokiwabashi', label: 'Tokiwabashi Tower (Tokyo Torch)', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoTokiwabashi, st: 'office_tower' },
   { name: 'tokyoSunshine60', label: 'Sunshine 60 (Ikebukuro)', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoSunshine60, st: 'office_tower' },
+  { name: 'tokyoToranomonStation', label: 'Toranomon Hills Station Tower', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoToranomonStation, st: 'office_tower' },
+  { name: 'tokyoMidtownYaesu', label: 'Tokyo Midtown Yaesu', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoMidtownYaesu, st: 'office_tower' },
+  { name: 'tokyoMidtownHibiya', label: 'Tokyo Midtown Hibiya', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoMidtownHibiya, st: 'office_tower' },
+  { name: 'tokyoOtemachiOne', label: 'Otemachi One Twin Towers', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoOtemachiOne, st: 'office_tower' },
+  { name: 'tokyoShinMarunouchi', label: 'Shin-Marunouchi Building', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoShinMarunouchi, st: 'office_tower' },
+  { name: 'tokyoShinjukuNomura', label: 'Shinjuku Nomura Building', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoShinjukuNomura, st: 'office_tower' },
+  { name: 'tokyoShinjukuILand', label: 'Shinjuku I-Land Tower', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoShinjukuILand, st: 'office_tower' },
+  { name: 'tokyoKabukichoTower', label: 'Tokyu Kabukicho Tower', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoKabukichoTower, st: 'office_tower' },
+  { name: 'tokyoNECSupertower', label: 'NEC Supertower (Minato)', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoNECSupertower, st: 'office_tower' },
+  { name: 'tokyoGrandTokyoNorth', label: 'GranTokyo Crystal Tower', city: 'Tokyo', density: 3, skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoGrandTokyoNorth, st: 'office_tower' },
 
-  // ======================== 4. Nordic Timber & Scandinavian Skyline (37: 9 D1 + 11 D2 + 17 D3)
+  // ======================== 4. Nordic Timber & Scandinavian Skyline (57: 13 D1 + 17 D2 + 27 D3)
   // Low Density (D1)
   { name: 'nordicGableHouse', label: 'Nordic Steep-Gable Townhouse', city: 'Scandinavia', density: 1, skyscraper: false, theme: 'nordic_timber', fn: buildNordicGableHouse, st: 'house' },
   { name: 'nordicNyhavnHouse', label: 'Nyhavn Canal Townhouse', city: 'Copenhagen, Denmark', density: 1, skyscraper: false, theme: 'nordic_timber', fn: buildNordicNyhavnHouse, st: 'house' },
@@ -1176,6 +1576,10 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'nordicFishermanRorbu', label: 'Lofoten Coastal Rorbu House', city: 'Norway', density: 1, skyscraper: false, theme: 'nordic_timber', fn: buildNordicFishermanRorbu, st: 'house' },
   { name: 'nordicIcelandCorrugated', label: 'Reykjavik Corrugated Townhouse', city: 'Reykjavik, Iceland', density: 1, skyscraper: false, theme: 'nordic_timber', fn: buildNordicIcelandCorrugated, st: 'house' },
   { name: 'nordicSaunaPavilion', label: 'Nordic Cedar Sauna & Bakery', city: 'Finland', density: 1, skyscraper: false, theme: 'nordic_timber', fn: buildNordicSaunaPavilion, st: 'market' },
+  { name: 'nordicAarhusRowhouse', label: 'Aarhus Half-Timber Yellow Rowhouse', city: 'Aarhus, Denmark', density: 1, skyscraper: false, theme: 'nordic_timber', fn: buildNordicAarhusRowhouse, st: 'house' },
+  { name: 'nordicStavangerWhiteHouse', label: 'Old Stavanger White Clapboard Cottage', city: 'Stavanger, Norway', density: 1, skyscraper: false, theme: 'nordic_timber', fn: buildNordicStavangerWhiteHouse, st: 'house' },
+  { name: 'nordicStockholmBakery', label: 'Södermalm Ochre Timber Bakery', city: 'Stockholm, Sweden', density: 1, skyscraper: false, theme: 'nordic_timber', fn: buildNordicStockholmBakery, st: 'tavern' },
+  { name: 'nordicHelsinkiWoodenVilla', label: 'Käpylä Wooden Garden Villa', city: 'Helsinki, Finland', density: 1, skyscraper: false, theme: 'nordic_timber', fn: buildNordicHelsinkiWoodenVilla, st: 'house' },
   // Medium Density (D2)
   { name: 'nordicMassTimber', label: 'Scandinavian Mass-Timber Block', city: 'Scandinavia', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicMassTimber, st: 'apartment' },
   { name: 'nordicBrickKarre', label: 'Copenhagen Red-Brick Karré', city: 'Copenhagen, Denmark', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicBrickKarre, st: 'townhouse' },
@@ -1188,6 +1592,12 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'nordicOsloFjordApt', label: 'Aker Brygge Harbor Apartment', city: 'Oslo, Norway', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicOsloFjordApt, st: 'apartment' },
   { name: 'nordicGothenburgLandshovding', label: 'Gothenburg Landshövdingehus', city: 'Gothenburg, Sweden', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicGothenburgLandshovding, st: 'townhouse' },
   { name: 'nordicCopenhagenSilo', label: 'Nordhavn Converted Silo Loft', city: 'Copenhagen, Denmark', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicCopenhagenSilo, st: 'emporium' },
+  { name: 'nordicOsloBrickCourtyard', label: 'Grünerløkka Red-Brick Corner Block', city: 'Oslo, Norway', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicOsloBrickCourtyard, st: 'apartment' },
+  { name: 'nordicCopenhagen8House', label: 'Ørestad Sloped-Roof Terrace Block', city: 'Copenhagen, Denmark', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicCopenhagen8House, st: 'villa' },
+  { name: 'nordicStockholmWaterfront', label: 'Hammarby Sjöstad Timber-Balcony Block', city: 'Stockholm, Sweden', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicStockholmWaterfront, st: 'apartment' },
+  { name: 'nordicMalmoBo01Block', label: 'Malmö Bo01 Eco-Townhouse Block', city: 'Malmö, Sweden', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicMalmoBo01Block, st: 'townhouse' },
+  { name: 'nordicTrondheimWharf', label: 'Trondheim Colorful Timber Wharf', city: 'Trondheim, Norway', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicTrondheimWharf, st: 'emporium' },
+  { name: 'nordicUppsalaTimberHall', label: 'Uppsala Glulam & Glass Studio', city: 'Uppsala, Sweden', density: 2, skyscraper: false, theme: 'nordic_timber', fn: buildNordicUppsalaTimberHall, st: 'bank' },
   // High Density (D3 — Age 3 Skyline)
   { name: 'nordicTurningTorso', label: 'Turning Torso', city: 'Malmö, Sweden', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicTurningTorso, st: 'office_tower' },
   { name: 'nordicKarlatornet', label: 'Karlatornet', city: 'Gothenburg, Sweden', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicKarlatornet, st: 'office_tower' },
@@ -1206,6 +1616,116 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'nordicBellaSky', label: 'Bella Sky Towers', city: 'Copenhagen, Denmark', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicBellaSky, st: 'office_tower' },
   { name: 'nordicCitygate', label: 'Citygate Tower', city: 'Gothenburg, Sweden', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicCitygate, st: 'office_tower' },
   { name: 'nordicTreet', label: 'Treet Timber Tower', city: 'Bergen, Norway', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicTreet, st: 'apartment' },
+  { name: 'nordicBohrsTarn', label: 'Bohrs Tårn (Carlsberg Byen)', city: 'Copenhagen, Denmark', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicBohrsTarn, st: 'office_tower' },
+  { name: 'nordicKineum', label: 'Kineum Diamond Tower', city: 'Gothenburg, Sweden', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicKineum, st: 'office_tower' },
+  { name: 'nordicGothiaEastTower', label: 'Gothia Towers', city: 'Gothenburg, Sweden', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicGothiaEastTower, st: 'office_tower' },
+  { name: 'nordicStockholmOne', label: 'Sthlm 01 Star Tower', city: 'Stockholm, Sweden', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicStockholmOne, st: 'office_tower' },
+  { name: 'nordicLillaBommen', label: 'Lilla Bommen (The Lipstick)', city: 'Gothenburg, Sweden', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicLillaBommen, st: 'office_tower' },
+  { name: 'nordicLoisto', label: 'Loisto Tower (Kalasatama)', city: 'Helsinki, Finland', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicLoisto, st: 'apartment' },
+  { name: 'nordicLumoOne', label: 'Lumo One Tower', city: 'Helsinki, Finland', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicLumoOne, st: 'apartment' },
+  { name: 'nordicDomusVista', label: 'Domus Vista', city: 'Copenhagen, Denmark', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicDomusVista, st: 'apartment' },
+  { name: 'nordicHotelTorniTampere', label: 'Hotel Torni Tampere', city: 'Tampere, Finland', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicHotelTorniTampere, st: 'office_tower' },
+  { name: 'nordicOsloKLP', label: 'Barcode Pixel Brick Tower', city: 'Oslo, Norway', density: 3, skyscraper: true, theme: 'nordic_timber', fn: buildNordicOsloKLP, st: 'office_tower' },
+
+  // ======================== 5. Classical Mediterranean (20: 4 D1 + 6 D2 + 10 D3)
+  // Low Density (D1)
+  { name: 'medTuscanVilla', label: 'Tuscan Terracotta & Cypress Villa', city: 'Classical Mediterranean', density: 1, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedTuscanVilla, st: 'house' },
+  { name: 'medCycladicHouse', label: 'Cycladic Whitewashed Blue-Dome House', city: 'Classical Mediterranean', density: 1, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedCycladicHouse, st: 'house' },
+  { name: 'medOsteriaCorner', label: 'Ochre Stucco Pergola Osteria', city: 'Classical Mediterranean', density: 1, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedOsteriaCorner, st: 'tavern' },
+  { name: 'medCatalanTownhouse', label: 'Barcelona Terracotta-Balcony Townhouse', city: 'Classical Mediterranean', density: 1, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedCatalanTownhouse, st: 'market' },
+  // Medium Density (D2)
+  { name: 'medPalazzoLoggia', label: 'Florentine Rusticated Stone Palazzo', city: 'Classical Mediterranean', density: 2, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedPalazzoLoggia, st: 'villa' },
+  { name: 'medVenetianCanalHouse', label: 'Venetian Arched-Loggia Canal Block', city: 'Classical Mediterranean', density: 2, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedVenetianCanalHouse, st: 'townhouse' },
+  { name: 'medRomanInsula', label: 'Roman Travertine Courtyard Insula', city: 'Classical Mediterranean', density: 2, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedRomanInsula, st: 'apartment' },
+  { name: 'medSevillePatioBlock', label: 'Andalusian Tiled-Patio Mansion Block', city: 'Classical Mediterranean', density: 2, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedSevillePatioBlock, st: 'villa' },
+  { name: 'medNeoclassicArcade', label: 'Limestone Colonnade Market Gallery', city: 'Classical Mediterranean', density: 2, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedNeoclassicArcade, st: 'emporium' },
+  { name: 'medCampanileResidence', label: 'Tuscan Corner-Bell-Tower Residence', city: 'Classical Mediterranean', density: 2, skyscraper: false, theme: 'classical_mediterranean', fn: buildMedCampanileResidence, st: 'bank' },
+  // High Density (D3 — Age 3 Skyline)
+  { name: 'medCampanileTower', label: 'Grand Venetian Limestone Campanile', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedCampanileTower, st: 'office_tower' },
+  { name: 'medRomanTravertineTower', label: 'Colonnaded Roman Travertine Tower', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedRomanTravertineTower, st: 'office_tower' },
+  { name: 'medPantheonRotundaTower', label: 'Domed Neo-Classical Rotunda Tower', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedPantheonRotundaTower, st: 'office_tower' },
+  { name: 'medCatalanModernista', label: 'Barcelona Sculpted-Stone Modernista', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedCatalanModernista, st: 'office_tower' },
+  { name: 'medMediterraneanBelvedere', label: 'Tiered Terracotta-Loggia Belvedere', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedMediterraneanBelvedere, st: 'apartment' },
+  { name: 'medAcropolisCrownTower', label: 'Fluted-Limestone Peristyle Crown Tower', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedAcropolisCrownTower, st: 'office_tower' },
+  { name: 'medGenoeseLanterna', label: 'Two-Stage Stone Lighthouse-Crown Tower', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedGenoeseLanterna, st: 'office_tower' },
+  { name: 'medMarseilleLimestone', label: 'Sunlit Limestone & Terracotta-Fin Tower', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedMarseilleLimestone, st: 'office_tower' },
+  { name: 'medMilaneseVelasca', label: 'Cantilevered Upper-Loggia Stone Tower', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedMilaneseVelasca, st: 'apartment' },
+  { name: 'medSolsticePalazzoTower', label: 'Terraced Arched-Colonnade Grand Tower', city: 'Classical Mediterranean', density: 3, skyscraper: true, theme: 'classical_mediterranean', fn: buildMedSolsticePalazzoTower, st: 'office_tower' },
+
+  // ======================== 6. Brick & Art Deco (20: 4 D1 + 6 D2 + 10 D3)
+  // Low Density (D1)
+  { name: 'decoSunburstCottage', label: 'Terracotta Art Deco Corner Bungalow', city: 'Brick & Art Deco', density: 1, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoSunburstCottage, st: 'house' },
+  { name: 'decoStreamlineCafe', label: 'Chrome & Glass-Block Streamline Café', city: 'Brick & Art Deco', density: 1, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoStreamlineCafe, st: 'tavern' },
+  { name: 'decoBrickTownhouse', label: 'Stepped-Parapet Brownstone Rowhouse', city: 'Brick & Art Deco', density: 1, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoBrickTownhouse, st: 'house' },
+  { name: 'decoMarqueeShop', label: 'Jazz-Age Copper-Marquee Corner Shop', city: 'Brick & Art Deco', density: 1, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoMarqueeShop, st: 'market' },
+  // Medium Density (D2)
+  { name: 'decoChevronCourt', label: 'Chevron-Frieze Brick Courtyard Block', city: 'Brick & Art Deco', density: 2, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoChevronCourt, st: 'apartment' },
+  { name: 'decoStreamlineApt', label: 'Rounded-Corner Streamline Apartment', city: 'Brick & Art Deco', density: 2, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoStreamlineApt, st: 'townhouse' },
+  { name: 'decoTerracottaExchange', label: 'Gilded Terracotta Commercial Exchange', city: 'Brick & Art Deco', density: 2, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoTerracottaExchange, st: 'bank' },
+  { name: 'decoCopperMansardLoft', label: 'Brick & Verdigris-Copper Loft Hall', city: 'Brick & Art Deco', density: 2, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoCopperMansardLoft, st: 'emporium' },
+  { name: 'decoSunburstHotel', label: 'Sandstone & Brass Art Deco Hotel', city: 'Brick & Art Deco', density: 2, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoSunburstHotel, st: 'villa' },
+  { name: 'decoPylonGallery', label: 'Fluted-Pylon Limestone Arcade Block', city: 'Brick & Art Deco', density: 2, skyscraper: false, theme: 'brick_art_deco', fn: buildDecoPylonGallery, st: 'emporium' },
+  // High Density (D3 — Age 3 Skyline)
+  { name: 'decoGildedZiggurat', label: 'Gilded-Crown Sandstone Ziggurat Tower', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoGildedZiggurat, st: 'office_tower' },
+  { name: 'decoRadiatorSpire', label: 'Obsidian-Brick & Gold Crown Tower', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoRadiatorSpire, st: 'office_tower' },
+  { name: 'decoSunburstBeacon', label: 'Sunburst Copper-Fin Setback Skyscraper', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoSunburstBeacon, st: 'office_tower' },
+  { name: 'decoTwinPylonTower', label: 'Twin-Pylon Limestone Art Deco Spire', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoTwinPylonTower, st: 'office_tower' },
+  { name: 'decoEmeraldSpire', label: 'Terracotta & Verdigris Cathedral Tower', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoEmeraldSpire, st: 'office_tower' },
+  { name: 'decoStreamlineSlab', label: 'Curved-Prow Streamline Moderne Tower', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoStreamlineSlab, st: 'office_tower' },
+  { name: 'decoOctagonCrown', label: 'Stepped Octagonal Limestone & Brass Tower', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoOctagonCrown, st: 'office_tower' },
+  { name: 'decoRedBrickCitadel', label: 'Crimson-Brick Buttressed Deco Tower', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoRedBrickCitadel, st: 'apartment' },
+  { name: 'decoAmberLanternTower', label: 'Tiered Amber-Lantern Deco Spire', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoAmberLanternTower, st: 'office_tower' },
+  { name: 'decoGrandDecoExchange', label: 'Monumental Setback Art Deco Pinnacle', city: 'Brick & Art Deco', density: 3, skyscraper: true, theme: 'brick_art_deco', fn: buildDecoGrandDecoExchange, st: 'office_tower' },
+
+  // ======================== 7. Glass Metropolis (20: 4 D1 + 6 D2 + 10 D3)
+  // Low Density (D1)
+  { name: 'glassPavilionVilla', label: 'Miesian Cantilevered Glass Pavilion', city: 'Glass Metropolis', density: 1, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassPavilionVilla, st: 'house' },
+  { name: 'glassAtriumCafe', label: 'Corner Skylight-Atrium Espresso Bar', city: 'Glass Metropolis', density: 1, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassAtriumCafe, st: 'tavern' },
+  { name: 'glassBauhausTownhouse', label: 'Bauhaus Ribbon-Window Cube Townhouse', city: 'Glass Metropolis', density: 1, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassBauhausTownhouse, st: 'house' },
+  { name: 'glassLoftStudio', label: 'Double-Height Steel & Glass Studio', city: 'Glass Metropolis', density: 1, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassLoftStudio, st: 'market' },
+  // Medium Density (D2)
+  { name: 'glassGalleriaBlock', label: 'Vaulted Glass-Atrium Commercial Galleria', city: 'Glass Metropolis', density: 2, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassGalleriaBlock, st: 'emporium' },
+  { name: 'glassCantileverLoft', label: 'Offset Cantilevered Glass Condo Block', city: 'Glass Metropolis', density: 2, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassCantileverLoft, st: 'apartment' },
+  { name: 'glassLouverExchange', label: 'Brushed-Steel Louvered Tech Office', city: 'Glass Metropolis', density: 2, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassLouverExchange, st: 'bank' },
+  { name: 'glassSkybridgeDuplex', label: 'Twin Mid-Rise Glass Sky-Bridge Blocks', city: 'Glass Metropolis', density: 2, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassSkybridgeDuplex, st: 'townhouse' },
+  { name: 'glassCrystalTerrace', label: 'Faceted Curtain-Wall Terraced Block', city: 'Glass Metropolis', density: 2, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassCrystalTerrace, st: 'villa' },
+  { name: 'glassWaveFacadeBlock', label: 'Stepped-Ribbon Glass Media Center', city: 'Glass Metropolis', density: 2, skyscraper: false, theme: 'glass_metropolis', fn: buildGlassWaveFacadeBlock, st: 'emporium' },
+  // High Density (D3 — Age 3 Skyline)
+  { name: 'glassDiagridSpire', label: 'Silver-Steel Diagrid Crystalline Spire', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassDiagridSpire, st: 'office_tower' },
+  { name: 'glassTwinSkybridge', label: 'Twin Glass Megatowers with Sky-Bridge', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassTwinSkybridge, st: 'office_tower' },
+  { name: 'glassTwistingPrism', label: 'Twisting Chamfered Glass Prism Tower', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassTwistingPrism, st: 'office_tower' },
+  { name: 'glassCantileverCrown', label: 'Cantilevered Observation Skyscraper', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassCantileverCrown, st: 'office_tower' },
+  { name: 'glassBladeMonolith', label: 'Razor-Beveled Azure Glass Blade', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassBladeMonolith, st: 'office_tower' },
+  { name: 'glassStackedCubes', label: 'Shifted Floating Glass-Cube Tower', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassStackedCubes, st: 'apartment' },
+  { name: 'glassSteppedCrystal', label: 'Cascading Faceted Crystal Setback Tower', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassSteppedCrystal, st: 'office_tower' },
+  { name: 'glassExoskeletonTower', label: 'Exposed White-Steel Exoskeleton Tower', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassExoskeletonTower, st: 'office_tower' },
+  { name: 'glassSlopedSolarSail', label: 'Swept Angled-Crown Solar Sail Tower', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassSlopedSolarSail, st: 'office_tower' },
+  { name: 'glassHelixPortal', label: 'Monumental Split-Atrium Portal Tower', city: 'Glass Metropolis', density: 3, skyscraper: true, theme: 'glass_metropolis', fn: buildGlassHelixPortal, st: 'office_tower' },
+
+  // ======================== 8. Living Pantheon Solarpunk (20: 4 D1 + 6 D2 + 10 D3)
+  // Low Density (D1)
+  { name: 'solarTimberCottage', label: 'Biophilic Cedar & Green-Roof Cottage', city: 'Living Pantheon Solarpunk', density: 1, skyscraper: false, theme: 'living_pantheon', fn: buildSolarTimberCottage, st: 'house' },
+  { name: 'solarGreenhouseMarket', label: 'Arched Glass-Conservatory Farm Market', city: 'Living Pantheon Solarpunk', density: 1, skyscraper: false, theme: 'living_pantheon', fn: buildSolarGreenhouseMarket, st: 'market' },
+  { name: 'solarBambooCafe', label: 'Pergola-Canopy Solar Garden Café', city: 'Living Pantheon Solarpunk', density: 1, skyscraper: false, theme: 'living_pantheon', fn: buildSolarBambooCafe, st: 'tavern' },
+  { name: 'solarEarthshipVilla', label: 'Terraced Limestone & Planter Solar Villa', city: 'Living Pantheon Solarpunk', density: 1, skyscraper: false, theme: 'living_pantheon', fn: buildSolarEarthshipVilla, st: 'house' },
+  // Medium Density (D2)
+  { name: 'solarHangingGardenBlock', label: 'Cascading Hanging-Garden Timber Block', city: 'Living Pantheon Solarpunk', density: 2, skyscraper: false, theme: 'living_pantheon', fn: buildSolarHangingGardenBlock, st: 'apartment' },
+  { name: 'solarGeodesicHall', label: 'Glulam & Geodesic Skylight Atrium Hall', city: 'Living Pantheon Solarpunk', density: 2, skyscraper: false, theme: 'living_pantheon', fn: buildSolarGeodesicHall, st: 'emporium' },
+  { name: 'solarBotanicArcade', label: 'Limestone Colonnade & Vine Galleria', city: 'Living Pantheon Solarpunk', density: 2, skyscraper: false, theme: 'living_pantheon', fn: buildSolarBotanicArcade, st: 'emporium' },
+  { name: 'solarTerraceCommons', label: 'Stepped Amphitheater-Roof Eco-Block', city: 'Living Pantheon Solarpunk', density: 2, skyscraper: false, theme: 'living_pantheon', fn: buildSolarTerraceCommons, st: 'villa' },
+  { name: 'solarTimberCoop', label: 'Cross-Laminated Timber Solar Co-op', city: 'Living Pantheon Solarpunk', density: 2, skyscraper: false, theme: 'living_pantheon', fn: buildSolarTimberCoop, st: 'townhouse' },
+  { name: 'solarWaterGardenLoft', label: 'Rooftop Pond & Glass-Pavilion Loft', city: 'Living Pantheon Solarpunk', density: 2, skyscraper: false, theme: 'living_pantheon', fn: buildSolarWaterGardenLoft, st: 'bank' },
+  // High Density (D3 — Age 3 Skyline)
+  { name: 'solarVerticalForest', label: 'Vertical Forest Mass-Timber Tower', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarVerticalForest, st: 'apartment' },
+  { name: 'solarPantheonDomeTower', label: 'Skylight-Oculus Pantheon Skyscraper', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarPantheonDomeTower, st: 'office_tower' },
+  { name: 'solarWindSpire', label: 'Split-Portal Wind-Turbine Eco-Spire', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarWindSpire, st: 'office_tower' },
+  { name: 'solarHangingArcology', label: 'Terraced Hanging-Garden Arcology', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarHangingArcology, st: 'office_tower' },
+  { name: 'solarHelixTimberTower', label: 'Rotating Biophilic Timber-Fin Tower', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarHelixTimberTower, st: 'apartment' },
+  { name: 'solarLotusCrownTower', label: 'Petaled Glass-Conservatory Crown Tower', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarLotusCrownTower, st: 'office_tower' },
+  { name: 'solarSolarCanopyTower', label: 'Flared Photovoltaic-Canopy Tower', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarSolarCanopyTower, st: 'office_tower' },
+  { name: 'solarCascadingOasis', label: 'Asymmetric Green-Terrace Oasis Tower', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarCascadingOasis, st: 'apartment' },
+  { name: 'solarBiophilicTwin', label: 'Twin Mass-Timber Sky-Forest Towers', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarBiophilicTwin, st: 'office_tower' },
+  { name: 'solarEmeraldSpire', label: 'Glulam-Diagrid & Botanical Dome Spire', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarEmeraldSpire, st: 'office_tower' },
 ];
 
 const ENTRY_BY_NAME: Readonly<Record<string, WorldStyleBuilderEntry>> = Object.fromEntries(
@@ -1229,36 +1749,63 @@ function selectEntryForTheme(
   switch (theme) {
     case 'nyc_brownstone':
       if (st === 'house') {
-        return pickFromNames(['nycBrownstone', 'nycQueensRowhouse', 'nycCarriageHouse', 'nycVictorianFlatbush', 'nycBronxRowhouse'], r463);
+        return pickFromNames(
+          [
+            'nycBrownstone', 'nycQueensRowhouse', 'nycCarriageHouse', 'nycVictorianFlatbush', 'nycBronxRowhouse',
+            'nycParkSlopeLimestone', 'nycRedHookRowhouse', 'nycQueensBungalow',
+          ],
+          r463
+        );
       }
       if (st === 'market' || st === 'tavern') {
-        return pickFromNames(['nycBodega', 'nycDiner', 'nycCornerPub', 'nycAutoGarage', 'nycCarriageHouse', 'nycBrownstone'], r463);
+        return pickFromNames(
+          ['nycBodega', 'nycDiner', 'nycCornerPub', 'nycAutoGarage', 'nycChinatownTenement', 'nycCarriageHouse', 'nycBrownstone'],
+          r463
+        );
       }
       if (st === 'townhouse' || st === 'villa') {
         return pickFromNames(
-          ['nycSohoCastIron', 'nycUwsLimestone', 'nycDakotaMansion', 'nycTribecaCastIron', 'nycHarlemRenaissance', 'nycMidtownHotel', 'nycBrownstone'],
+          [
+            'nycSohoCastIron', 'nycUwsLimestone', 'nycDakotaMansion', 'nycTribecaCastIron', 'nycHarlemRenaissance',
+            'nycMidtownHotel', 'nycGramercyClub', 'nycAnsoniaHotel', 'nycBeresfordApt', 'nycBrownstone',
+          ],
           r463
         );
       }
       if (st === 'bank') {
         return pickFromNames(
-          ['nycFlatiron', 'nycMidtownHotel', 'nycMeatpackingStudio', 'nycSohoCastIron', 'nycTribecaCastIron', 'nycSeagram', 'nyc550Madison'],
+          [
+            'nycFlatiron', 'nycMidtownHotel', 'nycMeatpackingStudio', 'nycSohoCastIron', 'nycTribecaCastIron',
+            'nycHudsonSquareLoft', 'nycSeagram', 'nyc550Madison', 'nycLeverHouse', 'nyc70Pine',
+          ],
           r463
         );
       }
       if (st === 'emporium') {
         return pickFromNames(
           tall
-            ? ['nycFlatiron', 'nyc30Rock', 'nycHearstTower', 'nycOneVanderbilt', 'nyc30HudsonYards', 'nycWoolworth', 'nyc550Madison', 'nycDumboLoft', 'nycChelseaBrick']
-            : ['nycDumboLoft', 'nycChelseaBrick', 'nycSohoCastIron', 'nycTribecaCastIron', 'nycMeatpackingStudio', 'nycMidtownHotel', 'nycPreWarTower'],
+            ? [
+                'nycFlatiron', 'nyc30Rock', 'nycHearstTower', 'nycOneVanderbilt', 'nyc30HudsonYards', 'nycWoolworth',
+                'nyc550Madison', 'nycOneWorldwidePlaza', 'nycSpiralHudsonYards', 'nycDumboLoft', 'nycFlatironLoft', 'nycBrooklynWarehouse',
+              ]
+            : [
+                'nycDumboLoft', 'nycChelseaBrick', 'nycSohoCastIron', 'nycTribecaCastIron', 'nycMeatpackingStudio',
+                'nycMidtownHotel', 'nycFlatironLoft', 'nycBrooklynWarehouse', 'nycHudsonSquareLoft', 'nycPreWarTower',
+              ],
           r463
         );
       }
       if (st === 'apartment') {
         return pickFromNames(
           tall
-            ? ['nyc432Park', 'nycCentralParkTower', 'nyc111West57', 'nycPreWarTower', 'nycArtDecoApt', 'nycDakotaMansion', 'nycHarlemRenaissance', 'nycChrysler', 'nyc30Rock']
-            : ['nycPreWarTower', 'nycArtDecoApt', 'nycHarlemRenaissance', 'nycDakotaMansion', 'nycUwsLimestone', 'nycSohoCastIron', 'nycChelseaBrick'],
+            ? [
+                'nyc432Park', 'nycCentralParkTower', 'nyc111West57', 'nyc53W53', 'nyc220CentralParkSouth', 'nycOne57',
+                'nycPreWarTower', 'nycArtDecoApt', 'nycDakotaMansion', 'nycAnsoniaHotel', 'nycBeresfordApt', 'nycChrysler', 'nyc30Rock',
+              ]
+            : [
+                'nycPreWarTower', 'nycArtDecoApt', 'nycHarlemRenaissance', 'nycDakotaMansion', 'nycUwsLimestone',
+                'nycSohoCastIron', 'nycChelseaBrick', 'nycGramercyClub', 'nycAnsoniaHotel', 'nycBeresfordApt',
+              ],
           r463
         );
       }
@@ -1268,6 +1815,8 @@ function selectEntryForTheme(
             'nycEmpireState', 'nycChrysler', 'nycOneWtc', 'nycFlatiron', 'nyc30Rock', 'nycCitigroupCenter', 'nyc432Park',
             'nycWoolworth', 'nycSeagram', 'nycMetLife', 'nycHearstTower', 'nycOneVanderbilt', 'nyc30HudsonYards',
             'nycCentralParkTower', 'nyc111West57', 'nycBankOfAmerica', 'nyc550Madison',
+            'nyc70Pine', 'nyc40WallStreet', 'nycOneWorldwidePlaza', 'nycLeverHouse', 'nyc270ParkAve',
+            'nyc53W53', 'nyc220CentralParkSouth', 'nycSpiralHudsonYards', 'nycOne57', 'nycGEBuilding570Lex',
           ],
           r463
         );
@@ -1276,36 +1825,66 @@ function selectEntryForTheme(
 
     case 'parisian_haussmann':
       if (st === 'house') {
-        return pickFromNames(['beauxArtsPavilion', 'parisMontmartreAtelier', 'parisStonePavillon', 'parisMaraisTownhouse', 'parisButteCottage'], r463);
+        return pickFromNames(
+          [
+            'beauxArtsPavilion', 'parisMontmartreAtelier', 'parisStonePavillon', 'parisMaraisTownhouse', 'parisButteCottage',
+            'parisBellevilleRowhouse', 'parisIleSaintLouisHouse',
+          ],
+          r463
+        );
       }
       if (st === 'market' || st === 'tavern') {
-        return pickFromNames(['parisBoulangerie', 'parisCanalBistro', 'parisBookshop', 'parisBrasserie', 'parisMontmartreAtelier', 'beauxArtsPavilion'], r463);
+        return pickFromNames(
+          [
+            'parisBoulangerie', 'parisCanalBistro', 'parisBookshop', 'parisBrasserie',
+            'parisSaintGermainCafe', 'parisMontparnasseStudio', 'parisMontmartreAtelier', 'beauxArtsPavilion',
+          ],
+          r463
+        );
       }
       if (st === 'townhouse' || st === 'villa') {
         return pickFromNames(
-          ['parisianMansard', 'parisCornerRotunda', 'parisHotelParticulier', 'parisArtDecoImmeuble', 'parisOperaImmeuble', 'parisArtNouveau', 'parisBercyBrick'],
+          [
+            'parisianMansard', 'parisCornerRotunda', 'parisHotelParticulier', 'parisArtDecoImmeuble', 'parisOperaImmeuble',
+            'parisArtNouveau', 'parisBercyBrick', 'parisPlaceVosgesPavilion', 'parisAuteuilVilla', 'parisTrocaderoBlock',
+          ],
           r463
         );
       }
       if (st === 'bank') {
         return pickFromNames(
-          ['parisBeauxArtsBank', 'parisGrandMagasin', 'parisArtDecoImmeuble', 'parisCornerRotunda', 'parisRiveGaucheModern', 'parisGrandeArche', 'parisTourAreva'],
+          [
+            'parisBeauxArtsBank', 'parisGrandMagasin', 'parisArtDecoImmeuble', 'parisCornerRotunda', 'parisRiveGaucheModern',
+            'parisGrandsMoulins', 'parisGrandeArche', 'parisTourAreva', 'parisTourAurore',
+          ],
           r463
         );
       }
       if (st === 'emporium') {
         return pickFromNames(
           tall
-            ? ['parisGrandMagasin', 'parisPassageArcade', 'parisGrandeArche', 'parisCoeurDefense', 'parisTourCarpeDiem', 'parisTourSaintGobain', 'parisTribunal']
-            : ['parisGrandMagasin', 'parisPassageArcade', 'parisCornerRotunda', 'parisBercyBrick', 'parisBeauxArtsBank', 'parisOperaImmeuble', 'parisRiveGaucheModern'],
+            ? [
+                'parisGrandMagasin', 'parisPassageArcade', 'parisBeaubourgLoft', 'parisGrandeArche', 'parisCoeurDefense',
+                'parisTourCarpeDiem', 'parisTourSaintGobain', 'parisTribunal', 'parisTourLandscape', 'parisTourLink',
+              ]
+            : [
+                'parisGrandMagasin', 'parisPassageArcade', 'parisCornerRotunda', 'parisBercyBrick', 'parisBeauxArtsBank',
+                'parisOperaImmeuble', 'parisRiveGaucheModern', 'parisBeaubourgLoft', 'parisGrandsMoulins', 'parisPlaceVosgesPavilion',
+              ],
           r463
         );
       }
       if (st === 'apartment') {
         return pickFromNames(
           tall
-            ? ['parisianMansard', 'parisOperaImmeuble', 'parisArtNouveau', 'parisRiveGaucheModern', 'parisTourMajunga', 'parisTourTrinity', 'parisTourD2', 'parisTribunal']
-            : ['parisianMansard', 'parisOperaImmeuble', 'parisArtNouveau', 'parisRiveGaucheModern', 'parisCornerRotunda', 'parisHotelParticulier', 'parisBercyBrick'],
+            ? [
+                'parisianMansard', 'parisOperaImmeuble', 'parisArtNouveau', 'parisRiveGaucheModern', 'parisBastilleLoft',
+                'parisTrocaderoBlock', 'parisTourMajunga', 'parisTourTrinity', 'parisTourD2', 'parisTribunal', 'parisTourAlto',
+              ]
+            : [
+                'parisianMansard', 'parisOperaImmeuble', 'parisArtNouveau', 'parisRiveGaucheModern', 'parisCornerRotunda',
+                'parisHotelParticulier', 'parisBercyBrick', 'parisBastilleLoft', 'parisTrocaderoBlock', 'parisAuteuilVilla',
+              ],
           r463
         );
       }
@@ -1315,6 +1894,8 @@ function selectEntryForTheme(
             'parisTourFirst', 'parisGrandeArche', 'parisTourMontparnasse', 'parisTourHekla', 'parisTourMajunga', 'parisTourTotal', 'parisTourSaintGobain',
             'parisTourDuo', 'parisTourD2', 'parisTourCarpeDiem', 'parisTourTrinity', 'parisCoeurDefense', 'parisTourAreva',
             'parisTourEqho', 'parisTourGranite', 'parisTourT1', 'parisTribunal',
+            'parisTourAlto', 'parisTourLandscape', 'parisTourAurore', 'parisTourCB21', 'parisTourAriane',
+            'parisTourAdria', 'parisTourEgee', 'parisTourSequana', 'parisTourManhattan', 'parisTourLink',
           ],
           r463
         );
@@ -1323,36 +1904,66 @@ function selectEntryForTheme(
 
     case 'tokyo_modern':
       if (st === 'house') {
-        return pickFromNames(['tokyoMachiya', 'tokyoMicroHouse', 'tokyoSetagayaHome', 'tokyoYanakaHouse', 'tokyoTeaHouse'], r463);
+        return pickFromNames(
+          [
+            'tokyoMachiya', 'tokyoMicroHouse', 'tokyoSetagayaHome', 'tokyoYanakaHouse', 'tokyoTeaHouse',
+            'tokyoKagurazakaTownhouse', 'tokyoNakameguroHouse',
+          ],
+          r463
+        );
       }
       if (st === 'market' || st === 'tavern') {
-        return pickFromNames(['tokyoRamenShop', 'tokyoTeaHouse', 'tokyoIzakaya', 'tokyoKonbini', 'tokyoKissaten', 'tokyoMachiya'], r463);
+        return pickFromNames(
+          [
+            'tokyoRamenShop', 'tokyoTeaHouse', 'tokyoIzakaya', 'tokyoKonbini', 'tokyoKissaten',
+            'tokyoKichijojiBakery', 'tokyoAsakusaShopHouse', 'tokyoMachiya',
+          ],
+          r463
+        );
       }
       if (st === 'townhouse' || st === 'villa') {
         return pickFromNames(
-          ['tokyoManshon', 'tokyoCapsuleBlock', 'tokyoDaikanyamaLoft', 'tokyoAoyamaTimber', 'tokyoNakaginBlock', 'tokyoSetagayaHome', 'tokyoMachiya'],
+          [
+            'tokyoManshon', 'tokyoCapsuleBlock', 'tokyoDaikanyamaLoft', 'tokyoAoyamaTimber', 'tokyoNakaginBlock',
+            'tokyoEbisuBrickBlock', 'tokyoJiyugaokaTerrace', 'tokyoSetagayaHome', 'tokyoMachiya',
+          ],
           r463
         );
       }
       if (st === 'bank') {
         return pickFromNames(
-          ['tokyoOmotesandoBoutique', 'tokyoGinzaBoutique', 'tokyoKandaOffice', 'tokyoPencilTower', 'tokyoMarunouchi', 'tokyoMoriTower', 'tokyoToranomonTower'],
+          [
+            'tokyoOmotesandoBoutique', 'tokyoGinzaBoutique', 'tokyoKandaOffice', 'tokyoHarajukuFlagship', 'tokyoShimbashiOffice',
+            'tokyoPencilTower', 'tokyoMarunouchi', 'tokyoMoriTower', 'tokyoToranomonTower', 'tokyoShinMarunouchi',
+          ],
           r463
         );
       }
       if (st === 'emporium') {
         return pickFromNames(
           tall
-            ? ['tokyoShibuyaDept', 'tokyoAkihabaraArcade', 'tokyoGinzaBoutique', 'tokyoShibuyaScramble', 'tokyoMidtownTower', 'tokyoMarunouchi', 'tokyoAzabudaiTower']
-            : ['tokyoShibuyaDept', 'tokyoAkihabaraArcade', 'tokyoOmotesandoBoutique', 'tokyoGinzaBoutique', 'tokyoAoyamaTimber', 'tokyoKandaOffice', 'tokyoPencilTower'],
+            ? [
+                'tokyoShibuyaDept', 'tokyoAkihabaraArcade', 'tokyoGinzaBoutique', 'tokyoRoppongiGallery', 'tokyoUenoCultureBlock',
+                'tokyoShibuyaScramble', 'tokyoMidtownTower', 'tokyoMarunouchi', 'tokyoAzabudaiTower', 'tokyoKabukichoTower',
+              ]
+            : [
+                'tokyoShibuyaDept', 'tokyoAkihabaraArcade', 'tokyoOmotesandoBoutique', 'tokyoGinzaBoutique', 'tokyoAoyamaTimber',
+                'tokyoKandaOffice', 'tokyoRoppongiGallery', 'tokyoHarajukuFlagship', 'tokyoUenoCultureBlock', 'tokyoPencilTower',
+              ],
           r463
         );
       }
       if (st === 'apartment') {
         return pickFromNames(
           tall
-            ? ['tokyoPencilTower', 'tokyoManshon', 'tokyoNakaginBlock', 'tokyoCapsuleBlock', 'tokyoAzabudaiTower', 'tokyoToranomonTower', 'tokyoShinjukuPark', 'tokyoSunshine60']
-            : ['tokyoPencilTower', 'tokyoManshon', 'tokyoNakaginBlock', 'tokyoCapsuleBlock', 'tokyoDaikanyamaLoft', 'tokyoAoyamaTimber', 'tokyoKandaOffice'],
+            ? [
+                'tokyoPencilTower', 'tokyoManshon', 'tokyoNakaginBlock', 'tokyoCapsuleBlock', 'tokyoEbisuBrickBlock',
+                'tokyoJiyugaokaTerrace', 'tokyoAzabudaiTower', 'tokyoToranomonTower', 'tokyoShinjukuPark', 'tokyoSunshine60',
+              ]
+            : [
+                'tokyoPencilTower', 'tokyoManshon', 'tokyoNakaginBlock', 'tokyoCapsuleBlock', 'tokyoDaikanyamaLoft',
+                'tokyoAoyamaTimber', 'tokyoKandaOffice', 'tokyoEbisuBrickBlock', 'tokyoJiyugaokaTerrace', 'tokyoShimbashiOffice',
+              ],
           r463
         );
       }
@@ -1362,6 +1973,8 @@ function selectEntryForTheme(
             'tokyoMetroGov', 'tokyoCocoonTower', 'tokyoAzabudaiTower', 'tokyoMoriTower', 'tokyoSompoTower', 'tokyoDocomoTower', 'tokyoToranomonTower',
             'tokyoShinjukuPark', 'tokyoMidtownTower', 'tokyoShibuyaScramble', 'tokyoSumitomo', 'tokyoMitsui', 'tokyoCenterBldg',
             'tokyoBunkyoCivic', 'tokyoMarunouchi', 'tokyoTokiwabashi', 'tokyoSunshine60',
+            'tokyoToranomonStation', 'tokyoMidtownYaesu', 'tokyoMidtownHibiya', 'tokyoOtemachiOne', 'tokyoShinMarunouchi',
+            'tokyoShinjukuNomura', 'tokyoShinjukuILand', 'tokyoKabukichoTower', 'tokyoNECSupertower', 'tokyoGrandTokyoNorth',
           ],
           r463
         );
@@ -1370,36 +1983,66 @@ function selectEntryForTheme(
 
     case 'nordic_timber':
       if (st === 'house') {
-        return pickFromNames(['nordicGableHouse', 'nordicNyhavnHouse', 'nordicFunkisVilla', 'nordicTurfTimber', 'nordicRedStuga', 'nordicFishermanRorbu', 'nordicIcelandCorrugated'], r463);
+        return pickFromNames(
+          [
+            'nordicGableHouse', 'nordicNyhavnHouse', 'nordicFunkisVilla', 'nordicTurfTimber', 'nordicRedStuga',
+            'nordicFishermanRorbu', 'nordicIcelandCorrugated', 'nordicAarhusRowhouse', 'nordicStavangerWhiteHouse', 'nordicHelsinkiWoodenVilla',
+          ],
+          r463
+        );
       }
       if (st === 'market' || st === 'tavern') {
-        return pickFromNames(['nordicFikaCafe', 'nordicSaunaPavilion', 'nordicBryggenRow', 'nordicNyhavnHouse', 'nordicFishermanRorbu', 'nordicRedStuga'], r463);
+        return pickFromNames(
+          [
+            'nordicFikaCafe', 'nordicSaunaPavilion', 'nordicStockholmBakery', 'nordicBryggenRow',
+            'nordicNyhavnHouse', 'nordicFishermanRorbu', 'nordicRedStuga',
+          ],
+          r463
+        );
       }
       if (st === 'townhouse' || st === 'villa') {
         return pickFromNames(
-          ['nordicBrickKarre', 'nordicSteppedTerrace', 'nordicJugendBlock', 'nordicMalmoCourtyard', 'nordicGothenburgLandshovding', 'nordicOsloFjordApt', 'nordicNyhavnHouse'],
+          [
+            'nordicBrickKarre', 'nordicSteppedTerrace', 'nordicJugendBlock', 'nordicMalmoCourtyard', 'nordicGothenburgLandshovding',
+            'nordicOsloFjordApt', 'nordicCopenhagen8House', 'nordicMalmoBo01Block', 'nordicNyhavnHouse',
+          ],
           r463
         );
       }
       if (st === 'bank') {
         return pickFromNames(
-          ['nordicWaterfrontOffice', 'nordicAaltoBrick', 'nordicCopenhagenSilo', 'nordicJugendBlock', 'nordicBarcodeRow', 'nordicPosthuset', 'nordicCitygate'],
+          [
+            'nordicWaterfrontOffice', 'nordicAaltoBrick', 'nordicCopenhagenSilo', 'nordicUppsalaTimberHall', 'nordicJugendBlock',
+            'nordicBarcodeRow', 'nordicPosthuset', 'nordicCitygate', 'nordicBohrsTarn',
+          ],
           r463
         );
       }
       if (st === 'emporium') {
         return pickFromNames(
           tall
-            ? ['nordicBarcodeRow', 'nordicCopenhagenSilo', 'nordicSaraKulturhus', 'nordicVictoriaTower', 'nordicBellaSky', 'nordicLighthouseAarhus', 'nordicCitygate']
-            : ['nordicCopenhagenSilo', 'nordicBryggenRow', 'nordicAaltoBrick', 'nordicWaterfrontOffice', 'nordicSteppedTerrace', 'nordicMalmoCourtyard', 'nordicGothenburgLandshovding'],
+            ? [
+                'nordicBarcodeRow', 'nordicCopenhagenSilo', 'nordicTrondheimWharf', 'nordicSaraKulturhus',
+                'nordicVictoriaTower', 'nordicBellaSky', 'nordicLighthouseAarhus', 'nordicCitygate', 'nordicKineum',
+              ]
+            : [
+                'nordicCopenhagenSilo', 'nordicBryggenRow', 'nordicTrondheimWharf', 'nordicAaltoBrick', 'nordicWaterfrontOffice',
+                'nordicUppsalaTimberHall', 'nordicSteppedTerrace', 'nordicMalmoCourtyard', 'nordicGothenburgLandshovding',
+              ],
           r463
         );
       }
       if (st === 'apartment') {
         return pickFromNames(
           tall
-            ? ['nordicMassTimber', 'nordicTurningTorso', 'nordicMjostarnet', 'nordicNorraTornen', 'nordicMajakka', 'nordicCactusTowers', 'nordicTreet', 'nordicLighthouseAarhus']
-            : ['nordicMassTimber', 'nordicBrickKarre', 'nordicSteppedTerrace', 'nordicOsloFjordApt', 'nordicMalmoCourtyard', 'nordicGothenburgLandshovding', 'nordicJugendBlock'],
+            ? [
+                'nordicMassTimber', 'nordicTurningTorso', 'nordicMjostarnet', 'nordicNorraTornen', 'nordicMajakka',
+                'nordicCactusTowers', 'nordicTreet', 'nordicLighthouseAarhus', 'nordicLoisto', 'nordicLumoOne', 'nordicDomusVista',
+              ]
+            : [
+                'nordicMassTimber', 'nordicBrickKarre', 'nordicSteppedTerrace', 'nordicOsloFjordApt', 'nordicMalmoCourtyard',
+                'nordicGothenburgLandshovding', 'nordicJugendBlock', 'nordicOsloBrickCourtyard', 'nordicStockholmWaterfront', 'nordicCopenhagen8House',
+              ],
           r463
         );
       }
@@ -1409,6 +2052,194 @@ function selectEntryForTheme(
             'nordicTurningTorso', 'nordicKarlatornet', 'nordicMjostarnet', 'nordicBarcodeRow', 'nordicNorraTornen', 'nordicSaraKulturhus', 'nordicLighthouseAarhus',
             'nordicVictoriaTower', 'nordicKistaScience', 'nordicOsloPlaza', 'nordicPosthuset', 'nordicMajakka', 'nordicCactusTowers',
             'nordicPasteursTarn', 'nordicBellaSky', 'nordicCitygate', 'nordicTreet',
+            'nordicBohrsTarn', 'nordicKineum', 'nordicGothiaEastTower', 'nordicStockholmOne', 'nordicLillaBommen',
+            'nordicLoisto', 'nordicLumoOne', 'nordicDomusVista', 'nordicHotelTorniTampere', 'nordicOsloKLP',
+          ],
+          r463
+        );
+      }
+      return null;
+
+    case 'classical_mediterranean':
+      if (st === 'house') {
+        return pickFromNames(['medTuscanVilla', 'medCycladicHouse', 'medCatalanTownhouse', 'medOsteriaCorner'], r463);
+      }
+      if (st === 'market' || st === 'tavern') {
+        return pickFromNames(['medOsteriaCorner', 'medCatalanTownhouse', 'medTuscanVilla', 'medCycladicHouse'], r463);
+      }
+      if (st === 'townhouse' || st === 'villa') {
+        return pickFromNames(
+          ['medPalazzoLoggia', 'medVenetianCanalHouse', 'medRomanInsula', 'medSevillePatioBlock', 'medCampanileResidence', 'medNeoclassicArcade'],
+          r463
+        );
+      }
+      if (st === 'bank') {
+        return pickFromNames(
+          ['medCampanileResidence', 'medNeoclassicArcade', 'medPalazzoLoggia', 'medRomanTravertineTower', 'medPantheonRotundaTower'],
+          r463
+        );
+      }
+      if (st === 'emporium') {
+        return pickFromNames(
+          tall
+            ? ['medNeoclassicArcade', 'medRomanTravertineTower', 'medPantheonRotundaTower', 'medCatalanModernista', 'medSolsticePalazzoTower']
+            : ['medNeoclassicArcade', 'medVenetianCanalHouse', 'medPalazzoLoggia', 'medSevillePatioBlock', 'medCampanileResidence'],
+          r463
+        );
+      }
+      if (st === 'apartment') {
+        return pickFromNames(
+          tall
+            ? ['medMediterraneanBelvedere', 'medMilaneseVelasca', 'medRomanTravertineTower', 'medCatalanModernista', 'medSolsticePalazzoTower', 'medAcropolisCrownTower', 'medMarseilleLimestone']
+            : ['medRomanInsula', 'medVenetianCanalHouse', 'medPalazzoLoggia', 'medSevillePatioBlock', 'medCampanileResidence', 'medNeoclassicArcade'],
+          r463
+        );
+      }
+      if (st === 'office_tower' || st === 'stock_exchange') {
+        return pickFromNames(
+          [
+            'medCampanileTower', 'medRomanTravertineTower', 'medPantheonRotundaTower', 'medCatalanModernista', 'medMediterraneanBelvedere',
+            'medAcropolisCrownTower', 'medGenoeseLanterna', 'medMarseilleLimestone', 'medMilaneseVelasca', 'medSolsticePalazzoTower',
+          ],
+          r463
+        );
+      }
+      return null;
+
+    case 'brick_art_deco':
+      // Preserve pinned level-3 modular.ts silhouettes tested by graphicsMeshAndCache & sc3kZoningAndVariety
+      if (level === 3 && (st === 'office_tower' || st === 'apartment')) return null;
+      if (st === 'house') {
+        return pickFromNames(['decoSunburstCottage', 'decoBrickTownhouse', 'decoStreamlineCafe', 'decoMarqueeShop'], r463);
+      }
+      if (st === 'market' || st === 'tavern') {
+        return pickFromNames(['decoStreamlineCafe', 'decoMarqueeShop', 'decoSunburstCottage', 'decoBrickTownhouse'], r463);
+      }
+      if (st === 'townhouse' || st === 'villa') {
+        return pickFromNames(
+          ['decoChevronCourt', 'decoStreamlineApt', 'decoSunburstHotel', 'decoCopperMansardLoft', 'decoTerracottaExchange', 'decoPylonGallery'],
+          r463
+        );
+      }
+      if (st === 'bank') {
+        return pickFromNames(
+          ['decoTerracottaExchange', 'decoPylonGallery', 'decoGildedZiggurat', 'decoRadiatorSpire', 'decoGrandDecoExchange', 'decoTwinPylonTower'],
+          r463
+        );
+      }
+      if (st === 'emporium') {
+        return pickFromNames(
+          tall
+            ? ['decoCopperMansardLoft', 'decoPylonGallery', 'decoGildedZiggurat', 'decoSunburstBeacon', 'decoEmeraldSpire', 'decoGrandDecoExchange']
+            : ['decoCopperMansardLoft', 'decoPylonGallery', 'decoTerracottaExchange', 'decoSunburstHotel', 'decoChevronCourt', 'decoStreamlineApt'],
+          r463
+        );
+      }
+      if (st === 'apartment') {
+        return pickFromNames(
+          tall
+            ? ['decoRedBrickCitadel', 'decoStreamlineSlab', 'decoOctagonCrown', 'decoAmberLanternTower', 'decoEmeraldSpire', 'decoTwinPylonTower']
+            : ['decoChevronCourt', 'decoStreamlineApt', 'decoSunburstHotel', 'decoCopperMansardLoft', 'decoPylonGallery', 'decoTerracottaExchange'],
+          r463
+        );
+      }
+      if (st === 'office_tower' || st === 'stock_exchange') {
+        return pickFromNames(
+          [
+            'decoGildedZiggurat', 'decoRadiatorSpire', 'decoSunburstBeacon', 'decoTwinPylonTower', 'decoEmeraldSpire',
+            'decoStreamlineSlab', 'decoOctagonCrown', 'decoRedBrickCitadel', 'decoAmberLanternTower', 'decoGrandDecoExchange',
+          ],
+          r463
+        );
+      }
+      return null;
+
+    case 'glass_metropolis':
+      if (st === 'house') {
+        return pickFromNames(['glassPavilionVilla', 'glassBauhausTownhouse', 'glassLoftStudio', 'glassAtriumCafe'], r463);
+      }
+      if (st === 'market' || st === 'tavern') {
+        return pickFromNames(['glassAtriumCafe', 'glassLoftStudio', 'glassPavilionVilla', 'glassBauhausTownhouse'], r463);
+      }
+      if (st === 'townhouse' || st === 'villa') {
+        return pickFromNames(
+          ['glassSkybridgeDuplex', 'glassCrystalTerrace', 'glassCantileverLoft', 'glassGalleriaBlock', 'glassLouverExchange', 'glassWaveFacadeBlock'],
+          r463
+        );
+      }
+      if (st === 'bank') {
+        return pickFromNames(
+          ['glassLouverExchange', 'glassGalleriaBlock', 'glassDiagridSpire', 'glassBladeMonolith', 'glassExoskeletonTower'],
+          r463
+        );
+      }
+      if (st === 'emporium') {
+        return pickFromNames(
+          tall
+            ? ['glassGalleriaBlock', 'glassWaveFacadeBlock', 'glassTwinSkybridge', 'glassCantileverCrown', 'glassHelixPortal', 'glassSteppedCrystal']
+            : ['glassGalleriaBlock', 'glassWaveFacadeBlock', 'glassLouverExchange', 'glassSkybridgeDuplex', 'glassCantileverLoft', 'glassCrystalTerrace'],
+          r463
+        );
+      }
+      if (st === 'apartment') {
+        return pickFromNames(
+          tall
+            ? ['glassStackedCubes', 'glassTwistingPrism', 'glassSteppedCrystal', 'glassCantileverCrown', 'glassSlopedSolarSail', 'glassTwinSkybridge']
+            : ['glassCantileverLoft', 'glassCrystalTerrace', 'glassSkybridgeDuplex', 'glassWaveFacadeBlock', 'glassGalleriaBlock', 'glassLouverExchange'],
+          r463
+        );
+      }
+      if (st === 'office_tower' || st === 'stock_exchange') {
+        return pickFromNames(
+          [
+            'glassDiagridSpire', 'glassTwinSkybridge', 'glassTwistingPrism', 'glassCantileverCrown', 'glassBladeMonolith',
+            'glassStackedCubes', 'glassSteppedCrystal', 'glassExoskeletonTower', 'glassSlopedSolarSail', 'glassHelixPortal',
+          ],
+          r463
+        );
+      }
+      return null;
+
+    case 'living_pantheon':
+      if (st === 'house') {
+        return pickFromNames(['solarTimberCottage', 'solarEarthshipVilla', 'solarGreenhouseMarket', 'solarBambooCafe'], r463);
+      }
+      if (st === 'market' || st === 'tavern') {
+        return pickFromNames(['solarGreenhouseMarket', 'solarBambooCafe', 'solarTimberCottage', 'solarEarthshipVilla'], r463);
+      }
+      if (st === 'townhouse' || st === 'villa') {
+        return pickFromNames(
+          ['solarTimberCoop', 'solarTerraceCommons', 'solarHangingGardenBlock', 'solarWaterGardenLoft', 'solarGeodesicHall', 'solarBotanicArcade'],
+          r463
+        );
+      }
+      if (st === 'bank') {
+        return pickFromNames(
+          ['solarWaterGardenLoft', 'solarGeodesicHall', 'solarPantheonDomeTower', 'solarLotusCrownTower', 'solarSolarCanopyTower'],
+          r463
+        );
+      }
+      if (st === 'emporium') {
+        return pickFromNames(
+          tall
+            ? ['solarBotanicArcade', 'solarGeodesicHall', 'solarHangingArcology', 'solarSolarCanopyTower', 'solarBiophilicTwin', 'solarEmeraldSpire']
+            : ['solarBotanicArcade', 'solarGeodesicHall', 'solarWaterGardenLoft', 'solarTerraceCommons', 'solarHangingGardenBlock', 'solarTimberCoop'],
+          r463
+        );
+      }
+      if (st === 'apartment') {
+        return pickFromNames(
+          tall
+            ? ['solarVerticalForest', 'solarHelixTimberTower', 'solarCascadingOasis', 'solarHangingArcology', 'solarBiophilicTwin', 'solarLotusCrownTower']
+            : ['solarHangingGardenBlock', 'solarTimberCoop', 'solarTerraceCommons', 'solarWaterGardenLoft', 'solarGeodesicHall', 'solarBotanicArcade'],
+          r463
+        );
+      }
+      if (st === 'office_tower' || st === 'stock_exchange') {
+        return pickFromNames(
+          [
+            'solarVerticalForest', 'solarPantheonDomeTower', 'solarWindSpire', 'solarHangingArcology', 'solarHelixTimberTower',
+            'solarLotusCrownTower', 'solarSolarCanopyTower', 'solarCascadingOasis', 'solarBiophilicTwin', 'solarEmeraldSpire',
           ],
           r463
         );
@@ -1421,7 +2252,7 @@ function selectEntryForTheme(
 }
 
 /**
- * Explicit District Theme override (runs first when a district has selected one of the 4 real-world styles).
+ * Explicit District Theme override (runs first when a district has selected any of the 8 architectural styles).
  * Supports all footprints from 1×1 townhouses up to 4×4 landmark skyscrapers.
  */
 export function pickExplicitWorldStyleVariant(st: StructureType, lot: Lot): LotBuilder | null {
@@ -1432,7 +2263,7 @@ export function pickExplicitWorldStyleVariant(st: StructureType, lot: Lot): LotB
 
 /**
  * Organic city variety picker (runs at the end of AD5_R8_PICKERS for `auto_era` lots left on base design,
- * mixing ~22% of eligible Era 3+ RCI & downtown skyscraper lots into NYC, Parisian, Tokyo & Nordic icons).
+ * mixing ~22% of eligible Era 3+ RCI & downtown skyscraper lots across all 8 architectural styles).
  * Leaves `stock_exchange` untouched in `auto_era` to preserve DISTRICT_FREE_TYPES visual-district invariance.
  */
 export function pickOrganicWorldStyleVariant(st: StructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
@@ -1446,14 +2277,28 @@ export function pickOrganicWorldStyleVariant(st: StructureType, lot: Lot, d: Vis
   if (gate >= 0.22) return null;
   const r = lot.r(462);
   const chosen: DistrictArchTheme =
-    r < 0.28 ? 'nyc_brownstone' : r < 0.54 ? 'parisian_haussmann' : r < 0.78 ? 'tokyo_modern' : 'nordic_timber';
+    r < 0.16
+      ? 'nyc_brownstone'
+      : r < 0.31
+        ? 'parisian_haussmann'
+        : r < 0.46
+          ? 'tokyo_modern'
+          : r < 0.60
+            ? 'nordic_timber'
+            : r < 0.70
+              ? 'classical_mediterranean'
+              : r < 0.80
+                ? 'brick_art_deco'
+                : r < 0.90
+                  ? 'glass_metropolis'
+                  : 'living_pantheon';
   const entry = selectEntryForTheme(chosen, st, r, lot.r(463), lot.level, area);
   return entry ? entry.fn : null;
 }
 
 /**
- * Deterministic architectural descriptor for the Living Inspector UI when a lot belongs to one of
- * the 4 real-world district themes (matches `pickExplicitWorldStyleVariant` salt math exactly).
+ * Deterministic architectural descriptor for the Living Inspector UI when a lot belongs to any of
+ * the 8 explicit architectural district themes (matches `pickExplicitWorldStyleVariant` salt math exactly).
  */
 export function describeExplicitWorldStyleBuilding(
   st: StructureType,

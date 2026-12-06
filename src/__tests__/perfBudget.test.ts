@@ -62,7 +62,9 @@ const BUDGET: Record<BudgetLayer, { near: number; far: number }> = {
   ground: { near: 1_550_000, far: 490_000 },
   solid: { near: 340_000, far: 245_000 },
   emissive: { near: 72_000, far: 38_000 },
-  glass: { near: 6_000, far: 5_000 },
+  // Raised from 6k/5k after expanding all 8 architectural styles (classic brick_art_deco & classical_mediterranean
+  // showcase districts now route unified gridded window panes into `f.b.g` Fresnel glass; measured 14.7k near / 6.0k far).
+  glass: { near: 20_000, far: 9_000 },
   metal: { near: 70_000, far: 41_000 },
   water: { near: 280_000, far: 140_000 },
   trees: { near: 3_250_000, far: 535_000 },
