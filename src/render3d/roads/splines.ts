@@ -7,7 +7,7 @@
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
 import { stationAcceptsElRailStep, stationAcceptsRailStep } from '../../sim/stationAlignment.ts';
 import { elRailArms, elRailDeckHeightAt, elRailDiagMask, elRailNodeY } from './elRailProfile.ts';
-import { CardinalDir8, CurveTileGeom, MAP_SIZE, RoadStyle, Tile, getElRailCurveGeom, getRailCurveGeom } from '../../types.ts';
+import { BridgeKind, CardinalDir8, CurveTileGeom, MAP_SIZE, RoadStyle, Tile, getElRailCurveGeom, getRailCurveGeom } from '../../types.ts';
 import { getMultiTileSize } from '../../sim/constants.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import {
@@ -1642,6 +1642,72 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
     cornerArms,
     diagAxis,
   };
+}
+
+/** Main tower positions (fraction of span length) of a suspension / Hell Gate rail arch bridge. */
+export const SUSP_TOWER_FRAC: [number, number] = [0.22, 0.78];
+/** Granite abutment pylons at the feet of a steel through-arch (Sydney Harbour look): a long main arch. */
+export const STEEL_ARCH_PYLON_FRAC: [number, number] = [0.14, 0.86];
+/** Cantilever-truss peaks and cable-stayed pylons on spans of 5+ tiles. */
+export const TWIN_TOWER_FRAC: [number, number] = [0.24, 0.76];
+
+export interface BridgeTowerLayout {
+  /** Position of each main tower / pylon as a fraction (0..1) of the span length; drives the art. */
+  fracs: number[];
+  /** `indexInSpan` of the tile each tower stands in (parallel to `fracs`). */
+  tiles: number[];
+  /**
+   * Every `indexInSpan` whose tile may stand a tower, pylon or pier in the water (a superset of `tiles`; some
+   * approach piers are only drawn when the deck is high enough). Boats must treat all of these as blocked.
+   */
+  pierTiles: number[];
+}
+
+/**
+ * Single source of truth for where tower-bearing bridge kinds put their towers and river piers, shared by the
+ * bridge emitters (`bridges.ts`) and boat navigation (`dynamic/transit.ts`). Returns null for kinds whose piers
+ * are not laid out by tower fractions (steel truss, stone arch, trestle, causeway, covered, drawbridge).
+ */
+export function bridgeTowerLayout(kind: BridgeKind | undefined, spanLen: number, isRail: boolean): BridgeTowerLayout | null {
+  const L = Math.max(1, Math.floor(spanLen));
+  const tileOf = (f: number): number => Math.min(L - 1, Math.floor(f * L));
+  const sideSpanTiles = (s0: number, s1: number, margin: number): number[] => {
+    const out: number[] = [];
+    for (let i = 0; i < L; i++) {
+      const s = (i + 0.5) / L;
+      if (s < s0 - margin || s > s1 + margin) out.push(i);
+    }
+    return out;
+  };
+  const build = (fracs: number[], extra: number[]): BridgeTowerLayout => {
+    const tiles = fracs.map(tileOf);
+    const pierTiles = [...new Set([...tiles, ...extra])].sort((a, b) => a - b);
+    return { fracs, tiles, pierTiles };
+  };
+  const ends = L > 1 ? [0, L - 1] : [0];
+  switch (kind) {
+    case 'suspension': {
+      const hasTowers = L >= 5;
+      if (isRail) {
+        // Hell Gate rail arch: granite towers only on long spans; short spans are a bowstring with end piers.
+        return hasTowers
+          ? build([...SUSP_TOWER_FRAC], sideSpanTiles(SUSP_TOWER_FRAC[0], SUSP_TOWER_FRAC[1], 0.04))
+          : build([], ends);
+      }
+      return hasTowers
+        ? build([...SUSP_TOWER_FRAC], [...sideSpanTiles(SUSP_TOWER_FRAC[0], SUSP_TOWER_FRAC[1], 0.04), L - 1])
+        : build([0.5], [L - 1]);
+    }
+    case 'steel_arch':
+      return L >= 5
+        ? build([...STEEL_ARCH_PYLON_FRAC], sideSpanTiles(STEEL_ARCH_PYLON_FRAC[0], STEEL_ARCH_PYLON_FRAC[1], 0.03))
+        : build([], ends);
+    case 'cantilever_truss':
+    case 'cable_stayed':
+      return build(L >= 5 ? [...TWIN_TOWER_FRAC] : [0.5], ends);
+    default:
+      return null;
+  }
 }
 
 /**

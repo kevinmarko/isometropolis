@@ -23,6 +23,8 @@ import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
 import { buildDeckFrames, emitSlopedBoxSoffit } from './elevated.ts';
 import {
   type BridgeSpanInfo,
+  SUSP_TOWER_FRAC,
+  bridgeTowerLayout,
   computeRoadTileTopology,
   getBridgeDeckHeightWithInfo,
   getBridgeSpanInfo,
@@ -272,8 +274,8 @@ function emitDashedBridge(g: GeoBatch, pts: V3[], width: number, col: RGB, lift:
   }
 }
 
-/** Fractions of the whole span (0..1) where the two Golden Gate-style towers stand. */
-export const SUSP_TOWER_FRAC: [number, number] = [0.22, 0.78];
+/** Fractions of the whole span (0..1) where the two Golden Gate-style towers stand (defined beside `bridgeTowerLayout`). */
+export { SUSP_TOWER_FRAC };
 
 function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): void {
   const { tiles, mesh } = ctx;
@@ -321,11 +323,12 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
       : EW
         ? [tx - info.indexInSpan + i, ty]
         : [tx, ty - info.indexInSpan + i];
+  // Tower tiles come from the shared layout so boats (dynamic/transit.ts) steer around exactly these piers.
+  const layout = bridgeTowerLayout('suspension', L, false)!;
   const hasTowers = L >= 5;
-  const sT0 = hasTowers ? SUSP_TOWER_FRAC[0] : 0.5;
-  const sT1 = hasTowers ? SUSP_TOWER_FRAC[1] : 0.5;
-  const towerTileIdx = [Math.min(L - 1, Math.floor(sT0 * L))];
-  if (hasTowers) towerTileIdx.push(Math.min(L - 1, Math.floor(sT1 * L)));
+  const sT0 = layout.fracs[0];
+  const sT1 = layout.fracs[layout.fracs.length - 1];
+  const towerTileIdx = layout.tiles;
   const deckAtTower = (k: number): number => {
     const [ttx, tty] = tileAt(towerTileIdx[k]);
     const f = Math.min(0.9999, Math.max(0, (k === 0 ? sT0 : sT1) * L - towerTileIdx[k]));
@@ -485,8 +488,7 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
     emitBridgePier(gSolid, p[0], p[2], p[1] - 0.09, 0.24, deckW * 0.75, undefined, rotY);
   } else if (hasTowers) {
     // Slender approach piers in the side spans where the deck stands well above the water
-    const s = (info.indexInSpan + 0.5) / L;
-    if (s < sT0 - 0.04 || s > sT1 + 0.04) {
+    if (layout.pierTiles.includes(info.indexInSpan)) {
       const p = pts[Math.floor(pts.length / 2)];
       if (p[1] - WATER_Y > 0.45) emitBridgePier(gSolid, p[0], p[2], p[1] - 0.09, 0.2, deckW * 0.7, undefined, rotY);
     }
@@ -1158,9 +1160,8 @@ function emitRailHellGateArchTile(ctx: ChunkBuildContext, tx: number, ty: number
   const hasTowers = L >= 5;
   const sT0 = hasTowers ? SUSP_TOWER_FRAC[0] : 0.0;
   const sT1 = hasTowers ? SUSP_TOWER_FRAC[1] : 1.0;
-  const towerTileIdx: number[] = hasTowers
-    ? [Math.min(L - 1, Math.floor(sT0 * L)), Math.min(L - 1, Math.floor(sT1 * L))]
-    : [];
+  const layout = bridgeTowerLayout('suspension', L, true)!;
+  const towerTileIdx = layout.tiles;
 
   const deckAtFrac = (sFrac: number): number => {
     const idx = Math.min(L - 1, Math.max(0, Math.floor(sFrac * L)));
@@ -1368,11 +1369,11 @@ function emitRailHellGateArchTile(ctx: ChunkBuildContext, tx: number, ty: number
   if (!hasTowerHere && !t.underCanal) {
     const p = deckPts[Math.floor(deckPts.length / 2)];
     const bot = bridgeFootingBottomY(mesh, tiles, t, p[0], p[2]);
-    if (!hasTowers && (info.indexInSpan === 0 || info.indexInSpan === L - 1) && !info.isEndElevated) {
+    const isPierTile = layout.pierTiles.includes(info.indexInSpan);
+    if (!hasTowers && isPierTile && !info.isEndElevated) {
       emitBridgePier(gSolid, p[0], p[2], p[1] - 0.095, 0.28, deckW * 0.85, bot, rotY);
     } else if (hasTowers) {
-      const s = (info.indexInSpan + 0.5) / L;
-      if ((s < sT0 - 0.04 || s > sT1 + 0.04) && p[1] - bot > 0.32) {
+      if (isPierTile && p[1] - bot > 0.32) {
         emitBridgePier(gSolid, p[0], p[2], p[1] - 0.095, 0.24, deckW * 0.78, bot, rotY);
       }
     }
@@ -1459,9 +1460,13 @@ function emitCoveredBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number): 
 
   // White timber entrance portal gable frames & hanging brass lantern at span ends
   const L = Math.max(1, info.spanLen);
-  for (const isStart of [info.indexInSpan === 0, info.indexInSpan === L - 1]) {
-    if (!isStart) continue;
-    const endIdx = isStart && info.indexInSpan === 0 ? 0 : deckF.length - 1;
+  // One portal per span end: the start portal on tile 0's near edge, the end portal on tile L-1's far edge
+  // (a one-tile bridge gets both).
+  for (const [isEndHere, endIdx] of [
+    [info.indexInSpan === 0, 0],
+    [info.indexInSpan === L - 1, deckF.length - 1],
+  ] as const) {
+    if (!isEndHere) continue;
     const ef = deckF[endIdx];
     const fL: V3 = [ef.x - ef.nx * eaveHalf, ef.y + wallH - 0.01, ef.z - ef.nz * eaveHalf];
     const fR: V3 = [ef.x + ef.nx * eaveHalf, ef.y + wallH - 0.01, ef.z + ef.nz * eaveHalf];
@@ -1535,10 +1540,12 @@ function emitSteelArchTile(ctx: ChunkBuildContext, tx: number, ty: number, isRai
   }
 
   const L = Math.max(1, info.spanLen);
+  // Pylon / pier tiles come from the shared layout so boats (dynamic/transit.ts) steer around exactly these piers.
+  const layout = bridgeTowerLayout('steel_arch', L, isRail)!;
   const hasPylons = L >= 5;
-  const sT0 = hasPylons ? 0.14 : 0.0;
-  const sT1 = hasPylons ? 0.86 : 1.0;
-  const pylonTileIdx = hasPylons ? [Math.floor(sT0 * L), Math.min(L - 1, Math.floor(sT1 * L))] : [];
+  const sT0 = hasPylons ? layout.fracs[0] : 0.0;
+  const sT1 = hasPylons ? layout.fracs[1] : 1.0;
+  const pylonTileIdx = layout.tiles;
   const deckRef = pts[Math.floor(pts.length / 2)][1];
   const archRise = Math.min(1.85, Math.max(0.85, 0.17 * L));
   const crownDepth = 0.19;
@@ -1653,8 +1660,7 @@ function emitSteelArchTile(ctx: ChunkBuildContext, tx: number, ty: number, isRai
   // Approach piers outside main arch
   if (!hasPylonHere && !(t?.underCanal)) {
     const midP = pts[Math.floor(pts.length / 2)];
-    const s = (info.indexInSpan + 0.5) / L;
-    if ((hasPylons && (s < sT0 - 0.03 || s > sT1 + 0.03)) || (!hasPylons && (info.indexInSpan === 0 || info.indexInSpan === L - 1))) {
+    if (layout.pierTiles.includes(info.indexInSpan)) {
       const bot = t ? bridgeFootingBottomY(mesh, tiles, t, midP[0], midP[2]) : WATER_Y - 0.18;
       emitBridgePier(gSolid, midP[0], midP[2], midP[1] - 0.095, 0.24, deckW * 0.82, bot, rotY);
     }
@@ -1717,9 +1723,11 @@ function emitCantileverTrussTile(ctx: ChunkBuildContext, tx: number, ty: number,
   }
 
   const L = Math.max(1, info.spanLen);
+  // Tower / pier tiles come from the shared layout so boats (dynamic/transit.ts) steer around exactly these piers.
+  const layout = bridgeTowerLayout('cantilever_truss', L, isRail)!;
   const twoTowers = L >= 5;
-  const towerSs = twoTowers ? [0.24, 0.76] : [0.5];
-  const towerTileIdx = towerSs.map((s) => Math.min(L - 1, Math.floor(s * L)));
+  const towerSs = layout.fracs;
+  const towerTileIdx = layout.tiles;
   const peakH = Math.min(1.65, Math.max(0.95, 0.18 * L));
   const minH = isRail ? 0.36 : 0.30;
 
@@ -1811,7 +1819,7 @@ function emitCantileverTrussTile(ctx: ChunkBuildContext, tx: number, ty: number,
     }
     gSolid.box(f.x, f.y - 0.24, f.z, 0.30, 0.14, deckW + 0.26, C.graniteTower, { top: C.graniteCap, rotY });
   }
-  if (!hasTowerHere && !(t?.underCanal) && (info.indexInSpan === 0 || info.indexInSpan === L - 1)) {
+  if (!hasTowerHere && !(t?.underCanal) && layout.pierTiles.includes(info.indexInSpan)) {
     const midP = pts[Math.floor(pts.length / 2)];
     const bot = t ? bridgeFootingBottomY(mesh, tiles, t, midP[0], midP[2]) : WATER_Y - 0.18;
     emitBridgePier(gSolid, midP[0], midP[2], midP[1] - 0.095, 0.28, deckW * 0.86, bot, rotY);
@@ -1877,9 +1885,11 @@ function emitCableStayedTile(ctx: ChunkBuildContext, tx: number, ty: number, isR
   }
 
   const L = Math.max(1, info.spanLen);
+  // Tower / pier tiles come from the shared layout so boats (dynamic/transit.ts) steer around exactly these piers.
+  const layout = bridgeTowerLayout('cable_stayed', L, isRail)!;
   const twoTowers = L >= 5;
-  const towerSs = twoTowers ? [0.24, 0.76] : [0.5];
-  const towerTileIdx = towerSs.map((s) => Math.min(L - 1, Math.floor(s * L)));
+  const towerSs = layout.fracs;
+  const towerTileIdx = layout.tiles;
   const tileAt = (i: number): [number, number] =>
     info.spanCoords?.[i]
       ? [info.spanCoords[i].x, info.spanCoords[i].y]
@@ -1992,7 +2002,7 @@ function emitCableStayedTile(ctx: ChunkBuildContext, tx: number, ty: number, isR
     gEmis.box(tb.x, topY + 0.06, tb.z, 0.044, 0.044, 0.044, C.beaconRed, { e: 1.0 });
   }
 
-  if (!hasTowerHere && !(t?.underCanal) && (info.indexInSpan === 0 || info.indexInSpan === L - 1)) {
+  if (!hasTowerHere && !(t?.underCanal) && layout.pierTiles.includes(info.indexInSpan)) {
     const midP = pts[Math.floor(pts.length / 2)];
     const bot = t ? bridgeFootingBottomY(mesh, tiles, t, midP[0], midP[2]) : WATER_Y - 0.18;
     emitBridgePier(gSolid, midP[0], midP[2], midP[1] - 0.085, 0.24, deckW * 0.82, bot, rotY);
