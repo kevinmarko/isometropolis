@@ -188,6 +188,9 @@ function cloneTileField(k: string, v: object): unknown {
       const o = v as { w: number; h: number };
       return { w: o.w, h: o.h };
     }
+    case 'customCoaster': {
+      return { ...(v as Record<string, unknown>) };
+    }
     case 'elevatedDeck': {
       const d = v as NonNullable<Tile['elevatedDeck']>;
       const cg = d.curveGeom;

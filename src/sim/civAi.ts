@@ -3644,13 +3644,18 @@ function computeRawYields(
     ? eco.b2bMatchedProcessors * 0.65 + eco.anchorStoreHalos * 0.55 + Math.round((eco.hospitalityFootfallBonusPct / 100) * 3)
     : 0;
   const tpAttendanceMult = civ.themeParkSynergy?.attendanceMult ?? 1.0;
+  const tpSpilloverMult =
+    civ.themeParkSynergy && civ.themeParkSynergy.attractionsCount > 0
+      ? 1 + Math.min(0.25, (civ.themeParkSynergy.commercialSpilloverPct ?? 0) * 0.0025)
+      : 1.0;
   const commercialGold =
-    (stat.marketLevels * 2.6 +
+    ((stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
       stat.banks * 4.5 +
       stat.emporiums * 6.5 +
       stat.specialtyComGoldBonus +
-      ecoBonusGold +
+      ecoBonusGold) *
+      tpSpilloverMult +
       stat.leisureGoldBonus * tpAttendanceMult +
       stat.offices * 5.8 * macroOfficeMult * officeMult +
       trainStationWt * 3.4 +
@@ -4340,6 +4345,7 @@ export function computeCityAttractiveness(
       ? Math.max(-6, Math.min(6, (demo.parkAccessPct - 50) * 0.08 + (demo.hospitalAccessPct - 50) * 0.04))
       : 0;
 
+  const themeParkHappinessBoost = Math.min(8, (civ.themeParkSynergy?.happinessBonus ?? 0) * 0.4);
   const livabilityScore = clamp(
     Math.round(
       effHealth * 0.46 +
@@ -4347,6 +4353,7 @@ export function computeCityAttractiveness(
         sys.educationLevel * 0.14 +
         effTransit * 0.14 +
         Math.min(BEACH_WELLBEING_CAP, civ.beachWellbeing ?? 0) +
+        themeParkHappinessBoost +
         amenityLivabilityDelta -
         effPollution * 0.22 -
         sys.avgCrime * 0.18 -

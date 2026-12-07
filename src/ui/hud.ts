@@ -428,6 +428,25 @@ export class HudView {
       this.sfxMutedSwitch.checked = sound.sfxMuted;
     }
     this.syncEnvironmentReadouts(state);
+    this.syncThemeParkFlyoutButton(state);
+  }
+
+  private lastTpBtnText = '';
+
+  private syncThemeParkFlyoutButton(state: WorldState): void {
+    const btn = document.getElementById('btn-flyout-theme-park-studio');
+    if (!btn) return;
+    const mini = state.getChosenCiv()?.themeParkMiniGame;
+    const nextText =
+      mini && mini.stars > 0
+        ? `🎨 Mini-Park Studio (★${mini.stars} · ${mini.rating}/100)`
+        : '🎨 Mini-Park Builder Minigame';
+    if (nextText !== this.lastTpBtnText) {
+      this.lastTpBtnText = nextText;
+      const span = btn.querySelector('span');
+      if (span) span.textContent = nextText;
+      else btn.textContent = nextText;
+    }
   }
 
   public syncEnvironmentReadouts(state: WorldState): void {
@@ -2299,11 +2318,20 @@ export class HudView {
     const hasNearbyUnit = state.units.some(
       (u) => u.hp > 0 && Math.hypot(u.x - (tile.x + 0.5), u.y - (tile.y + 0.5)) <= 2.2
     );
+    const customizeCoasterBtn =
+      tile.structure === 'roller_coaster' && tile.ownerCivId === state.chosenCivId
+        ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="open-coaster-designer" title="Customize this 3D Roller Coaster's archetype, layout, colors, scenery &amp; night lighting">🛠️ Customize Track</button>`
+        : '';
+    const themeParkBtn =
+      THEME_PARK_STRUCTURES.has(tile.structure) && tile.ownerCivId === state.chosenCivId
+        ? `${customizeCoasterBtn}<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="open-theme-park-minigame" title="Open Mini-Park Builder Minigame &amp; customize 3D coaster/Ferris wheel theme">🎢 Mini-Park Studio</button>`
+        : '';
     const actionsHtml =
       upgradeServiceBtn ||
       upgradeTransitBtn ||
       upgradeCorridorBtn ||
       curateActionBtn ||
+      themeParkBtn ||
       canQueryRoutes ||
       canToggleHistoric ||
       canQuickMuster ||
@@ -2311,6 +2339,7 @@ export class HudView {
       isTollBooth ||
       hasNearbyUnit
         ? `<div class="insp-actions" data-tile-x="${tile.x}" data-tile-y="${tile.y}">
+            ${themeParkBtn}
             ${upgradeServiceBtn}
             ${upgradeTransitBtn}
             ${upgradeCorridorBtn}

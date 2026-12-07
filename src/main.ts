@@ -1,6 +1,7 @@
 import { startIncident } from './sim/incidents.ts';
 import { startCityEvent } from './sim/events.ts';
-import type { CityEventKind } from './types.ts';
+import type { CityEventKind, CustomCoasterDesign, ThemeParkMiniGameData } from './types.ts';
+import { CoasterDesignerModal } from './ui/coasterDesignerModal.ts';
 import { SoundEngine } from './audio.ts';
 import { CASINO_THEME_DEFS } from './sim/nightlife.ts';
 import {
@@ -53,6 +54,7 @@ import {
   ROAD_STYLE_DEFS,
   PARK_STYLE_DEFS,
   ROAD_STYLE_ORDER,
+  STRUCTURE_DEFS,
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   isCombatUnitRole,
@@ -130,6 +132,12 @@ import { OrthographicCamera, Vector3, type Object3D } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
 import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render3d/dynamicPicker.ts';
 import { ModalsController } from './ui/modals.ts';
+import { ThemeParkMinigameStudio } from './ui/themeParkMinigameModal.ts';
+import {
+  compileMiniParkBlueprint,
+  type CompiledParkBlueprint,
+  type MiniParkCellKind,
+} from './sim/themeParkMinigame.ts';
 import './style.css';
 import { setElementsIndexEnabled } from './sim/elements.ts';
 import { TRUSTED_CENSUS_MAX_AGE_S, setRealtimeCensusMaxAge } from './sim/structureCensus.ts';
@@ -180,6 +188,197 @@ setCloseZoomAllowed(true);
 
 const sound = new SoundEngine();
 const hud = new HudView();
+let activeThemeParkStamp: {
+  design: ThemeParkMiniGameData;
+  grid: MiniParkCellKind[][];
+  rot: 0 | 1 | 2 | 3;
+  plan: CompiledParkBlueprint;
+} | null = null;
+
+let activeCustomCoasterStamp: {
+  design: CustomCoasterDesign;
+  rot: 0 | 1 | 2 | 3;
+} | null = null;
+
+function syncCustomCoasterStampBanner(): void {
+  if (!activeCustomCoasterStamp) return;
+  const { design, rot } = activeCustomCoasterStamp;
+  const nameEl = document.getElementById('banner-tool-name');
+  const descEl = document.getElementById('banner-tool-desc');
+  const def = STRUCTURE_DEFS.roller_coaster;
+  const costText = state.infiniteMana ? 'Free (Inf. Mana)' : `${def.woodCost}🪵 ${def.stoneCost}🪨 ${def.goldCost}🪙`;
+  if (nameEl) nameEl.textContent = `🎢 Place Custom Coaster: ${design.name} (4×4 · ${rot * 90}°)`;
+  if (descEl) {
+    descEl.textContent = `Custom 3D Roller Coaster (${costText}) — Click flat open land to construct · Press R to rotate · Esc or Right-click to cancel`;
+  }
+}
+
+function armCustomCoasterStamp(design: CustomCoasterDesign): void {
+  if (isPlacingDrag || isBoxSelecting) cancelPointerGestures(false);
+  if (lineBuilderSession) closeLineBuilder();
+  activeThemeParkStamp = null;
+  activeCustomCoasterStamp = { design: { ...design }, rot: 0 };
+  syncCustomCoasterStampBanner();
+  canvas.style.cursor = 'crosshair';
+  const clearBtnFocus = () => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && el !== document.body && el !== canvas) el.blur();
+  };
+  clearBtnFocus();
+  requestAnimationFrame(clearBtnFocus);
+  updatePreview();
+  hud.announce(`Armed Custom 3D Coaster "${design.name}" (4×4). Click flat land to build, or press R to rotate.`);
+  sound.playClick();
+}
+
+function cancelCustomCoasterStamp(silent = false): void {
+  if (!activeCustomCoasterStamp) return;
+  activeCustomCoasterStamp = null;
+  hud.syncToolSelection(activeTool, state);
+  canvas.style.cursor = toolCursor();
+  updatePreview();
+  if (!silent) {
+    hud.announce('Cancelled Custom Coaster placement.');
+    sound.playClick();
+  }
+}
+
+function rotateCustomCoasterStamp(): void {
+  if (!activeCustomCoasterStamp) return;
+  const nextRot = (((activeCustomCoasterStamp.rot + 1) % 4) as 0 | 1 | 2 | 3);
+  activeCustomCoasterStamp.rot = nextRot;
+  syncCustomCoasterStampBanner();
+  updatePreview();
+  hud.announce(`Rotated Custom Coaster (${nextRot * 90}°)`);
+  sound.playClick();
+}
+
+function syncThemeParkStampBanner(): void {
+  if (!activeThemeParkStamp) return;
+  const { plan, rot } = activeThemeParkStamp;
+  const nameEl = document.getElementById('banner-tool-name');
+  const descEl = document.getElementById('banner-tool-desc');
+  const costText = state.infiniteMana
+    ? 'Free (Inf. Mana)'
+    : `${plan.woodCost}🪵 ${plan.stoneCost}🪨 ${plan.goldCost}🪙`;
+  if (nameEl) nameEl.textContent = `🏗️ Place Mini-Park Blueprint (${plan.width}×${plan.height} · ${rot * 90}°)`;
+  if (descEl) {
+    descEl.textContent = `${plan.attractionsLabel} (${costText}) — Click flat open land to construct · Press R to rotate · Esc or Right-click to cancel`;
+  }
+}
+
+function armThemeParkStamp(design: ThemeParkMiniGameData, grid: MiniParkCellKind[][]): void {
+  if (isPlacingDrag || isBoxSelecting) cancelPointerGestures(false);
+  if (lineBuilderSession) closeLineBuilder();
+  const plan = compileMiniParkBlueprint(grid, 0);
+  activeThemeParkStamp = { design, grid, rot: 0, plan };
+  syncThemeParkStampBanner();
+  canvas.style.cursor = 'crosshair';
+  // Native <dialog>.close() returns focus to the button that opened it; clear it so R / WASD / Esc work right away.
+  const clearBtnFocus = () => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && el !== document.body && el !== canvas) el.blur();
+  };
+  clearBtnFocus();
+  requestAnimationFrame(clearBtnFocus);
+  updatePreview();
+  hud.announce(`Armed Mini-Park Blueprint (${plan.width}×${plan.height}). Click open flat land to build, or press R to rotate.`);
+  sound.playClick();
+}
+
+function cancelThemeParkStamp(silent = false): void {
+  if (!activeThemeParkStamp) return;
+  activeThemeParkStamp = null;
+  hud.syncToolSelection(activeTool, state);
+  canvas.style.cursor = toolCursor();
+  updatePreview();
+  if (!silent) {
+    hud.announce('Cancelled Mini-Park Blueprint placement.');
+    sound.playClick();
+  }
+}
+
+function rotateThemeParkStamp(): void {
+  if (!activeThemeParkStamp) return;
+  const nextRot = (((activeThemeParkStamp.rot + 1) % 4) as 0 | 1 | 2 | 3);
+  activeThemeParkStamp.rot = nextRot;
+  activeThemeParkStamp.plan = compileMiniParkBlueprint(activeThemeParkStamp.grid, nextRot);
+  syncThemeParkStampBanner();
+  updatePreview();
+  hud.announce(`Rotated Mini-Park Blueprint (${nextRot * 90}°)`);
+  sound.playClick();
+}
+
+const coasterDesigner = new CoasterDesignerModal({
+  getState: () => state,
+  onUpdateExisting: (coord, design) => {
+    const res = state.applyCustomCoasterDesign(coord.x, coord.y, design);
+    if (!res.ok) return { ok: false, reason: res.reason };
+    hasUnsavedChanges = true;
+    pendingInteractiveCommit = true;
+    hud.updateMetrics(state, true);
+    refreshInspector();
+    modals.renderCityHall();
+    const msg = `🎢 Updated 3D Coaster to "${design.name}"!`;
+    hud.announce(msg);
+    hud.showToast(msg, 3400);
+    return { ok: true, summary: msg };
+  },
+  onStartPlaceOnMap: (design) => {
+    armCustomCoasterStamp(design);
+  },
+  playClick: () => sound.playClick(),
+  playSuccess: () => sound.playBlessing(),
+  playAlert: () => sound.playAlert(),
+});
+
+const themeParkStudio = new ThemeParkMinigameStudio({
+  getState: () => state,
+  onApplied: (design) => {
+    hasUnsavedChanges = true;
+    hud.updateMetrics(state, true);
+    refreshInspector();
+    modals.renderCityHall();
+    hud.announce(`Mini-Park Blueprint (★${design.stars} · ${design.rating}/100) applied to 3D city!`);
+  },
+  onStartMapPlace: (design, grid) => {
+    armThemeParkStamp(design, grid);
+  },
+  onAutoBuild: (design) => {
+    const civ = state.getChosenCiv();
+    const res = state.autoBuildThemeParkBlueprint(civ.id, design);
+    if (!res.ok) {
+      return { ok: false, reason: res.reason };
+    }
+    activeThemeParkStamp = null;
+    hasUnsavedChanges = true;
+    pendingInteractiveCommit = true;
+    if (res.center) {
+      centerCameraOnTile(cam, res.center.x + 0.5, res.center.y + 0.5);
+      cam.zoom = Math.max(cam.zoom, 1.5);
+    }
+    if (res.focusTile) {
+      selectedTile = { ...res.focusTile };
+    }
+    hud.updateMetrics(state, true);
+    refreshInspector();
+    modals.renderCityHall();
+    updatePreview();
+    requestAnimationFrame(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el && el !== document.body && el !== canvas) el.blur();
+    });
+    sound.playBlessing();
+    const roadNote = res.roadConnectedTiles > 0 ? ' + street link' : '';
+    const msg = `⚡ Built Mini-Park Blueprint (${res.placedCount} structures${roadNote}) in ${civ.name}!`;
+    hud.announce(msg);
+    hud.showToast(msg, 3800);
+    return { ok: true, summary: msg };
+  },
+  playClick: () => sound.playClick(),
+  playSuccess: () => sound.playBlessing(),
+  playAlert: () => sound.playAlert(),
+});
 
 let startedFreshShowcase = false; // set by loadInitialWorld (function hoisting) when no autosave exists
 /** Browser storage for saved games; a blocked/unavailable localStorage degrades to "saving fails with a message". */
@@ -691,6 +890,8 @@ function scheduleBackgroundAutosave(): void {
  */
 function resetUiForNewWorld(): void {
   pendingInteractiveCommit = false;
+  activeThemeParkStamp = null;
+  activeCustomCoasterStamp = null;
   cancelPointerGestures(true);
   hoverTile = null;
   selectedTile = null;
@@ -1036,10 +1237,13 @@ function maybeOpenPendingDilemma(): void {
 /** The canvas cursor for the armed tool (a held Space shows the pan hand over any tool). */
 function toolCursor(): string {
   if (spacePan.held || activeTool === 'pan') return 'grab';
+  if (activeThemeParkStamp || activeCustomCoasterStamp) return 'crosshair';
   return activeTool === 'inspect' ? 'help' : 'crosshair';
 }
 
 function selectTool(tool: ToolId): void {
+  if (activeThemeParkStamp) activeThemeParkStamp = null;
+  if (activeCustomCoasterStamp) activeCustomCoasterStamp = null;
   if (smartFixMark && tool !== smartFixMark.tool) smartFixMark = null;
   // A shortcut pressed mid-drag must not hand the dragged path to the new tool (X would demolish a road drag).
   if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
@@ -1155,6 +1359,86 @@ function performRedo(): void {
 }
 
 function updatePreview(): void {
+  if (activeCustomCoasterStamp) {
+    currentCorridorPlan = null;
+    if (!hoverTile) {
+      previewTiles = [];
+      previewCostFaith = 0;
+      previewLabel = '';
+      previewDetails = null;
+      return;
+    }
+    const { design } = activeCustomCoasterStamp;
+    const ox = hoverTile.x - 2;
+    const oy = hoverTile.y - 2;
+    const tilesOut: Coord[] = [];
+    for (let dy = 0; dy < 4; dy++) {
+      for (let dx = 0; dx < 4; dx++) {
+        const tx = ox + dx;
+        const ty = oy + dy;
+        if (inBounds(tx, ty)) tilesOut.push({ x: tx, y: ty });
+      }
+    }
+    const check = state.validateCustomCoasterPlacement(state.chosenCivId, ox, oy);
+    previewTiles = tilesOut;
+    previewCostFaith = 0;
+    const lbl = check.ok
+      ? `🎢 Build ${design.name} (4×4 · R: Rotate)`
+      : `⚠️ ${check.reason ?? 'Blocked'}`;
+    previewLabel = lbl;
+    previewDetails = {
+      totalFaith: 0,
+      woodCost: state.infiniteMana ? 0 : check.woodCost,
+      stoneCost: state.infiniteMana ? 0 : check.stoneCost,
+      goldCost: state.infiniteMana ? 0 : check.goldCost,
+      housingDelta: 0,
+      jobsDelta: 0,
+      validTiles: check.ok ? tilesOut.length : 0,
+      label: lbl,
+    };
+    return;
+  }
+  if (activeThemeParkStamp) {
+    currentCorridorPlan = null;
+    if (!hoverTile) {
+      previewTiles = [];
+      previewCostFaith = 0;
+      previewLabel = '';
+      previewDetails = null;
+      return;
+    }
+    const { design, rot, plan } = activeThemeParkStamp;
+    const ox = hoverTile.x - Math.floor(plan.width / 2);
+    const oy = hoverTile.y - Math.floor(plan.height / 2);
+    const tilesOut: Coord[] = [];
+    for (const p of plan.pieces) {
+      for (let dy = 0; dy < p.h; dy++) {
+        for (let dx = 0; dx < p.w; dx++) {
+          const tx = ox + p.dx + dx;
+          const ty = oy + p.dy + dy;
+          if (inBounds(tx, ty)) tilesOut.push({ x: tx, y: ty });
+        }
+      }
+    }
+    const check = state.validateThemeParkBlueprintPlacement(state.chosenCivId, design, ox, oy, rot, plan);
+    previewTiles = tilesOut;
+    previewCostFaith = 0;
+    const lbl = check.ok
+      ? `🏗️ Build ${plan.attractionsLabel} (${plan.width}×${plan.height} · R: Rotate)`
+      : `⚠️ ${check.reason ?? 'Blocked'}`;
+    previewLabel = lbl;
+    previewDetails = {
+      totalFaith: 0,
+      woodCost: state.infiniteMana ? 0 : plan.woodCost,
+      stoneCost: state.infiniteMana ? 0 : plan.stoneCost,
+      goldCost: state.infiniteMana ? 0 : plan.goldCost,
+      housingDelta: 0,
+      jobsDelta: 0,
+      validTiles: check.ok ? tilesOut.length : 0,
+      label: lbl,
+    };
+    return;
+  }
   if (!hoverTile || activeTool === 'inspect' || activeTool === 'pan' || activeTool === 'command_units') {
     previewTiles = [];
     previewCostFaith = 0;
@@ -1420,6 +1704,50 @@ document.getElementById('btn-flyout-erase-subway')?.addEventListener('click', (e
   selectTool('smite_clear');
   hud.announce('Subway-Only X-Ray Erase — drag over tunnels to delete them (surface buildings protected).', true);
   (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-flyout-theme-park-studio')?.addEventListener('click', (e) => {
+  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
+    try {
+      if (el.matches(':popover-open')) el.hidePopover();
+    } catch {
+      /* ignore */
+    }
+  }
+  themeParkStudio.open();
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-flyout-coaster-designer')?.addEventListener('click', (e) => {
+  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
+    try {
+      if (el.matches(':popover-open')) el.hidePopover();
+    } catch {
+      /* ignore */
+    }
+  }
+  coasterDesigner.open(null);
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('tp-mg-open-coaster-btn')?.addEventListener('click', () => {
+  const mini = state.getChosenCiv()?.themeParkMiniGame;
+  themeParkStudio.close();
+  coasterDesigner.open(
+    null,
+    mini?.coasterClosed && mini.gridCode
+      ? {
+          name: 'Mini-Park Signature Coaster',
+          archetype: 'steel_looper',
+          preset: 'mini_park_custom',
+          gridCode: mini.gridCode,
+        }
+      : undefined
+  );
+  sound.playClick();
+});
+document.getElementById('city-dialog')?.addEventListener('click', (e) => {
+  const openBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-open-theme-park-minigame]');
+  if (!openBtn) return;
+  themeParkStudio.open();
+  sound.playClick();
 });
 
 // ---------------- Interactive Metro & Rail Map Line Builder ----------------
@@ -2357,6 +2685,21 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     }
     return;
   }
+  if (action === 'open-coaster-designer') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    coasterDesigner.open(
+      tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty) ? { x: tx, y: ty } : null
+    );
+    sound.playClick();
+    return;
+  }
+  if (action === 'open-theme-park-minigame') {
+    themeParkStudio.open();
+    sound.playClick();
+    return;
+  }
   if (action === 'route-query') {
     routeQueryActive = !routeQueryActive;
     refreshInspector();
@@ -2659,10 +3002,81 @@ function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number
 
 canvas.addEventListener('pointerdown', (e) => {
   flight = null;
+  if (e.button === 2 && activeCustomCoasterStamp) {
+    cancelCustomCoasterStamp(false);
+    return;
+  }
+  if (e.button === 2 && activeThemeParkStamp) {
+    cancelThemeParkStamp(false);
+    return;
+  }
   if (e.button === 2 && cancelDragOnRightClick()) return;
   const { sx, sy } = getCanvasCoords(e);
   const picked = pickTileAtScreen(sx, sy);
   const onMap = inBounds(picked.tx, picked.ty);
+
+  if (e.button === 0 && onMap && activeCustomCoasterStamp && !photoMode && !spacePan.held) {
+    const stamp = activeCustomCoasterStamp;
+    const ox = picked.tx - 2;
+    const oy = picked.ty - 2;
+    const res = state.buildCustomCoasterAt(state.chosenCivId, stamp.design, ox, oy, stamp.rot);
+    if (!res.ok) {
+      hud.announceFailure(res.reason ?? 'Cannot build Custom Roller Coaster here.');
+      sound.playAlert();
+      return;
+    }
+    activeCustomCoasterStamp = null;
+    hasUnsavedChanges = true;
+    pendingInteractiveCommit = true;
+    if (res.origin) selectedTile = { ...res.origin };
+    hud.syncToolSelection(activeTool, state);
+    canvas.style.cursor = toolCursor();
+    hud.updateMetrics(state, true);
+    refreshInspector();
+    modals.renderCityHall();
+    updatePreview();
+    sound.playBlessing();
+    const msg = `🎢 Built Custom 3D Coaster "${stamp.design.name}"!`;
+    hud.announce(msg);
+    hud.showToast(msg, 3600);
+    return;
+  }
+
+  if (e.button === 0 && onMap && activeThemeParkStamp && !photoMode && !spacePan.held) {
+    const stamp = activeThemeParkStamp;
+    const ox = picked.tx - Math.floor(stamp.plan.width / 2);
+    const oy = picked.ty - Math.floor(stamp.plan.height / 2);
+    const res = state.buildThemeParkBlueprintAt(state.chosenCivId, stamp.design, ox, oy, stamp.rot, {
+      connectRoad: true,
+    });
+    if (!res.ok) {
+      hud.announceFailure(res.reason ?? 'Cannot build Mini-Park Blueprint here.');
+      sound.playAlert();
+      return;
+    }
+    activeThemeParkStamp = null;
+    hasUnsavedChanges = true;
+    pendingInteractiveCommit = true;
+    if (res.focusTile) {
+      selectedTile = { ...res.focusTile };
+    }
+    hud.syncToolSelection(activeTool, state);
+    canvas.style.cursor = toolCursor();
+    hud.updateMetrics(state, true);
+    refreshInspector();
+    modals.renderCityHall();
+    updatePreview();
+    requestAnimationFrame(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el && el !== document.body && el !== canvas) el.blur();
+    });
+    sound.playBlessing();
+    const roadNote = res.roadConnectedTiles > 0 ? ' + street link' : '';
+    const msg = `🎢 Built Mini-Park Blueprint (${res.placedCount} structures${roadNote})!`;
+    hud.announce(msg);
+    hud.showToast(msg, 3600);
+    return;
+  }
 
   // Photo Mode hides the banner and every ghost preview, so a left drag frames the shot instead of building blind
   // with whatever tool was armed before it.
@@ -3265,6 +3679,26 @@ window.addEventListener('keydown', (e) => {
     updatePreview();
     hud.announce('Flipped corner bend');
     sound.playClick();
+    return;
+  }
+  if (!focusOnControl && activeCustomCoasterStamp && e.key.toUpperCase() === 'R' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    rotateCustomCoasterStamp();
+    return;
+  }
+  if (e.key === 'Escape' && activeCustomCoasterStamp) {
+    e.preventDefault();
+    cancelCustomCoasterStamp(false);
+    return;
+  }
+  if (!focusOnControl && activeThemeParkStamp && e.key.toUpperCase() === 'R' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    rotateThemeParkStamp();
+    return;
+  }
+  if (e.key === 'Escape' && activeThemeParkStamp) {
+    e.preventDefault();
+    cancelThemeParkStamp(false);
     return;
   }
   if (rotateBuildingKey && !isRotateKeyBlockedTarget(activeEl)) {
@@ -4050,6 +4484,11 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       viewport: () => ({ w: viewportW, h: viewportH }),
       inspectBuilding: (x: number, y: number) => openBuildingInspect(x, y),
       closeInspect: () => closeBuildingInspect(),
+      openThemeParkStudio: () => themeParkStudio.open(),
+      openCoasterDesigner: (x?: number, y?: number) =>
+        coasterDesigner.open(x !== undefined && y !== undefined ? { x, y } : null),
+      applyCustomCoaster: (x: number, y: number, design: Partial<CustomCoasterDesign>) =>
+        state.applyCustomCoasterDesign(x, y, design),
       followAtScreen: (sx: number, sy: number) => tryFollowDynamicAt(sx, sy),
       followState: () => (followCam.procedural ? { ...followCam.procedural } : null),
       overlayTris: () => (dataOverlays ? { traffic: dataOverlays.triangleCount('traffic'), landValue: dataOverlays.triangleCount('landValue'), pollution: dataOverlays.triangleCount('pollution'), buildMs: dataOverlays.lastBuildMs } : null),

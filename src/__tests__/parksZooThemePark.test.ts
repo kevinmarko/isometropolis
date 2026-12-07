@@ -4,7 +4,8 @@ import { WorldState } from '../sim/engine.ts';
 import { THEME_PARK_STRUCTURES, getFixedMultiTileDims } from '../sim/constants.ts';
 import { collectThemeParkLots, evaluateThemeParkSynergy } from '../sim/themeParkSynergy.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
-import type { ParkStyle, StructureType } from '../types.ts';
+import { createPresetGrid, encodeMiniParkGrid } from '../sim/themeParkMinigame.ts';
+import type { CustomCoasterDesign, ParkStyle, StructureType } from '../types.ts';
 import { OX, OY, build, countDegenerate, findCoplanarOverlaps, maxEmis, place, resetPatch } from './helpers/render3dProbe.ts';
 
 const NEW_ATTRACTIONS: readonly StructureType[] = [
@@ -197,5 +198,132 @@ describe('Parks Spruce-Up, Beach Resort, Campsite, Zoo & Theme Park Suite', () =
       const dark = build(w, mesh);
       expect(maxEmis(dark), `${st} dark glow`).toBe(0);
     }
+  });
+
+  it('renders all 4 custom 3D coaster archetypes + Mini-Park compiled spline cleanly and persists through save & Undo/Redo', () => {
+    const w = new WorldState('living_pantheon', 5155);
+    w.infiniteMana = true;
+    const civ = w.getChosenCiv();
+    civ.era = 3;
+    const mesh = new TerrainMeshCache();
+    const proCode = encodeMiniParkGrid(createPresetGrid('pro_loop'));
+
+    const designs: CustomCoasterDesign[] = [
+      {
+        name: 'Twin Loop Hyper',
+        archetype: 'steel_looper',
+        preset: 'twin_loop_hyper',
+        heightScale: 1.15,
+        trackHex: '#d9382e',
+        supportHex: '#e6dfd3',
+        trainHex: '#f2c037',
+        lightingMode: 'kinetic_neon',
+        hasTunnel: true,
+        hasSplashPool: true,
+        hasHeadchopper: true,
+      },
+      {
+        name: 'Boardwalk Woodie',
+        archetype: 'wooden_cyclone',
+        preset: 'woodie_twister',
+        heightScale: 1.0,
+        trackHex: '#b85c2c',
+        supportHex: '#efe6d5',
+        trainHex: '#d93c32',
+        lightingMode: 'vintage_bulbs',
+        hasTunnel: true,
+        hasSplashPool: true,
+        hasHeadchopper: true,
+      },
+      {
+        name: 'Strata Launch Spire',
+        archetype: 'lsm_launch',
+        preset: 'strata_tophat',
+        heightScale: 1.2,
+        trackHex: '#1888c8',
+        supportHex: '#dce4ec',
+        trainHex: '#ff427a',
+        lightingMode: 'launch_surge',
+        hasTunnel: true,
+        hasSplashPool: true,
+        hasHeadchopper: true,
+      },
+      {
+        name: 'Abyss Dive Drop',
+        archetype: 'dive_drop',
+        preset: 'valravn_dive',
+        heightScale: 1.1,
+        trackHex: '#d9721e',
+        supportHex: '#46586e',
+        trainHex: '#f4c63c',
+        lightingMode: 'spotlight_crown',
+        hasTunnel: true,
+        hasSplashPool: true,
+        hasHeadchopper: true,
+      },
+      {
+        name: 'Mini-Park Compiled Coaster',
+        archetype: 'steel_looper',
+        preset: 'mini_park_custom',
+        gridCode: proCode,
+        heightScale: 1.05,
+        trackHex: '#1f9e6c',
+        supportHex: '#e6dfd3',
+        trainHex: '#f2c037',
+        lightingMode: 'kinetic_neon',
+        hasTunnel: true,
+        hasSplashPool: true,
+        hasHeadchopper: true,
+      },
+    ];
+
+    for (const d of designs) {
+      resetPatch(w);
+      placeBlock(w, OX, OY, 4, 4, 'roller_coaster', true);
+      w.tiles[OY][OX].customCoaster = { ...d };
+      const lit = build(w, mesh);
+      expect(countDegenerate(lit.solid), `${d.name} solid degen`).toBe(0);
+      expect(findCoplanarOverlaps([lit.solid, lit.emissive, lit.glass, lit.metal]), `${d.name} coplanar`).toEqual([]);
+      expect(maxEmis(lit), `${d.name} lit glow`).toBeGreaterThan(0);
+
+      resetPatch(w);
+      placeBlock(w, OX, OY, 4, 4, 'roller_coaster', false);
+      w.tiles[OY][OX].customCoaster = { ...d };
+      const dark = build(w, mesh);
+      expect(maxEmis(dark), `${d.name} dark glow`).toBe(0);
+    }
+
+    // Build custom coaster at open flat pad -> update -> binary save/load -> Undo/Redo
+    for (let y = 14; y < 28; y++) {
+      for (let x = 14; x < 28; x++) {
+        const t = w.tiles[y][x];
+        t.terrain = 'grass';
+        t.elevation = 1;
+        t.ownerCivId = civ.id;
+        t.structure = 'none';
+        t.multiTileOrigin = null;
+        t.multiTileSize = null;
+      }
+    }
+    const placed = w.buildCustomCoasterAt(civ.id, designs[1], 16, 16, 2);
+    expect(placed.ok).toBe(true);
+    expect(w.tiles[16][16].structure).toBe('roller_coaster');
+    expect(w.tiles[16][16].buildingRot).toBe(2);
+    expect(w.tiles[16][16].customCoaster?.archetype).toBe('wooden_cyclone');
+
+    const updated = w.applyCustomCoasterDesign(17, 17, designs[2]);
+    expect(updated.ok).toBe(true);
+    expect(w.tiles[16][16].customCoaster?.archetype).toBe('lsm_launch');
+
+    const w2 = WorldState.deserialize(w.serialize());
+    expect(w2.tiles[16][16].customCoaster?.name).toBe('Strata Launch Spire');
+    expect(w2.tiles[16][16].customCoaster?.archetype).toBe('lsm_launch');
+    expect(w2.tiles[16][16].customCoaster?.preset).toBe('strata_tophat');
+
+    // Undo reverts LSM Launch back to Wooden Cyclone; Redo restores LSM Launch!
+    expect(w.undo().restored).toBe(true);
+    expect(w.tiles[16][16].customCoaster?.archetype).toBe('wooden_cyclone');
+    expect(w.redo().restored).toBe(true);
+    expect(w.tiles[16][16].customCoaster?.archetype).toBe('lsm_launch');
   });
 });

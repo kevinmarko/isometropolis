@@ -103,7 +103,8 @@ export function emitSweptProfile(
   colTop: RGB,
   closedPath: boolean,
   e = 0,
-  closedProfile = true
+  closedProfile = true,
+  precomputed?: { rights: readonly V3[]; ups: readonly V3[] }
 ): void {
   const nPts = pts.length;
   const m = profile.length;
@@ -117,9 +118,10 @@ export function emitSweptProfile(
     tangents[i] = v3Norm(v3Sub(next, prev));
   }
 
-  // Parallel-transport Bishop frames (twist-free through vertical loops & helices!)
-  const rights: V3[] = new Array(nPts);
-  const ups: V3[] = new Array(nPts);
+  // Parallel-transport Bishop frames (or use precomputed vertical-loop-locked frames)
+  const rights: V3[] = precomputed ? [...precomputed.rights] : new Array(nPts);
+  const ups: V3[] = precomputed ? [...precomputed.ups] : new Array(nPts);
+  if (!precomputed) {
   {
     const t0 = tangents[0];
     const worldUp: V3 = Math.abs(t0[1]) < 0.92 ? [0, 1, 0] : [1, 0, 0];
@@ -173,11 +175,12 @@ export function emitSweptProfile(
       }
     }
   }
+  }
 
-  // Build swept rings (applying optional banking angle per point)
+  // Build swept rings (applying optional banking angle per point when not precomputed)
   const rings: V3[][] = new Array(nPts);
   for (let i = 0; i < nPts; i++) {
-    const bank = banks ? banks[i] ?? 0 : 0;
+    const bank = !precomputed && banks ? banks[i] ?? 0 : 0;
     let rVec = rights[i];
     let uVec = ups[i];
     if (Math.abs(bank) > 1e-5) {
