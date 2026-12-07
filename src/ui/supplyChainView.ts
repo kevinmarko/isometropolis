@@ -6,7 +6,14 @@
  * "how goods flow" strip and the per-district cards. Buttons carry data attributes the host wires up:
  *   data-supply-jump="x,y"   close the dialog and centre the camera on the spot
  */
-import type { DistrictSupplyStatus, SpatialSupplyChainReport, SupplyProblem, SupplyProblemCause } from '../types.ts';
+import type {
+  BusinessEcosystemReport,
+  DistrictSupplyStatus,
+  SpatialSupplyChainReport,
+  SupplyProblem,
+  SupplyProblemCause,
+} from '../types.ts';
+import { COMMODITY_META } from '../sim/businessEcosystem.ts';
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -91,7 +98,30 @@ function pipelineHtml(sp: SpatialSupplyChainReport): string {
   </div>`;
 }
 
-export function renderSupplyChain(sp: SpatialSupplyChainReport): string {
+function ecosystemHtml(eco: BusinessEcosystemReport): string {
+  const activeFlows = eco.commodityFlows.filter((f) => f.supplierCount > 0 || f.buyerCount > 0);
+  const flowCells =
+    activeFlows.length > 0
+      ? activeFlows
+          .map((f) => {
+            const meta = COMMODITY_META[f.commodity];
+            const status = f.b2bSynergyActive
+              ? `✅ ${f.linkedBuyers}/${f.buyerCount} linked`
+              : f.supplierCount > 0
+                ? `${f.supplierCount} maker(s)`
+                : `needs ${meta.shortLabel} maker`;
+            return `<div class="supply-cell"><span class="supply-cell-n">${meta.icon} ${esc(meta.shortLabel)}</span> <strong>${f.supplierCount} → ${f.buyerCount}</strong> <span class="supply-cell-d">${esc(status)}</span></div>`;
+          })
+          .join('')
+      : '<p class="city-subhint">Build specialized processors (Food Plant, Brewery, Furniture Mill, Textile Mill, Tech Plant) &amp; shops (Bistro, Grocer, Taproom, Boutique, Department Store) to activate commodity trade links.</p>';
+  return `<div class="slider-header" style="margin-top:10px;">
+      <h4>🏪 Business Ecosystem &amp; Specialty Commodities</h4>
+      <span class="insp-k">Diversity <strong>${eco.diversityScore}/100</strong> · Variety <strong>×${eco.commodityVarietyMult.toFixed(2)}</strong> · B2B Linked <strong>${eco.b2bMatchedProcessors}/${eco.b2bProcessorCount}</strong> · Anchor Halos <strong>${eco.anchorStoreHalos}</strong> · Hospitality Footfall <strong>+${eco.hospitalityFootfallBonusPct}%</strong></span>
+    </div>
+    <div class="supply-grid">${flowCells}</div>`;
+}
+
+export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEcosystemReport): string {
   const problems = sp.problems ?? [];
   const ok = sp.stockoutBuildingCount === 0 && problems.length === 0;
   const headCls = ok ? 'supply-headline supply-headline-ok' : 'supply-headline supply-headline-bad';
@@ -105,6 +135,7 @@ export function renderSupplyChain(sp: SpatialSupplyChainReport): string {
     sp.districtStatuses.length > 0
       ? `<div class="regional-grid supply-districts">${sp.districtStatuses.map(districtHtml).join('')}</div>`
       : '<p class="city-subhint">Paint Named Districts (🗺️ District+) to see supply status for each neighborhood.</p>';
+  const ecoBlock = eco ? ecosystemHtml(eco) : '';
   return `<div class="slider-header">
       <h3>📦 Spatial Supply Chain: are my shops stocked?</h3>
       <span class="insp-k">Supply score <strong>×${sp.spatialSupplyMult.toFixed(2)}</strong></span>
@@ -112,5 +143,6 @@ export function renderSupplyChain(sp: SpatialSupplyChainReport): string {
     <p class="${headCls}">${ok ? '✅' : '⚠️'} ${esc(supplyHeadline(sp))}</p>
     ${problemBlock}
     ${pipelineHtml(sp)}
+    ${ecoBlock}
     ${districts}`;
 }

@@ -22,6 +22,7 @@ import {
   ROAD_STYLE_DEFS,
   PARK_STYLE_DEFS,
   STRUCTURE_DEFS,
+  THEME_PARK_STRUCTURES,
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   WAR_RELIC_ORDER,
@@ -99,6 +100,7 @@ import { protectionStatus } from '../sim/incidents.ts';
 import { eventAtTile, isEventVenue } from '../sim/events.ts';
 import { eventBannerHtml, venueEventDetailHtml } from './eventsView.ts';
 import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
+import { themeParkSynergyInspectorText } from '../sim/themeParkSynergy.ts';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
@@ -2454,6 +2456,17 @@ export class HudView {
           esc(campusSynergyInspectorText(campusInfo))
         )
       : '';
+    const themeParkInfo =
+      THEME_PARK_STRUCTURES.has(tile.structure) && ownerCiv?.themeParkSynergy
+        ? ownerCiv.themeParkSynergy
+        : null;
+    const themeParkInspectorRow = themeParkInfo
+      ? row('🎢 Theme Park', esc(themeParkSynergyInspectorText(themeParkInfo)))
+      : '';
+    const ecoNote = isBuilt
+      ? ownerCiv?.businessEcosystem?.buildingNotes[`${anchorX},${anchorY}`]
+      : undefined;
+    const ecoInspectorRow = ecoNote ? row('🏪 Supply Link', esc(ecoNote)) : '';
     const worldArchInfo =
       district?.archTheme && isBuilt
         ? describeExplicitWorldStyleBuilding(tile.structure, anchorX, anchorY, mt.w, mt.h, tile.level, district.archTheme)
@@ -2474,6 +2487,8 @@ export class HudView {
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       worldArchRow,
       campusInspectorRow,
+      themeParkInspectorRow,
+      ecoInspectorRow,
       cohortInspectorRow,
       ruinsInspectorRow,
       nonRoadSurgeRow,

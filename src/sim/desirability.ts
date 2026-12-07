@@ -65,6 +65,14 @@ export const ACCESS_TUNING = {
 /** Pull a park, biodome or hospital adds to the homes around it (summed within `amenityRadius`). */
 const AMENITY_W: Partial<Record<StructureType, number>> = {
   park: 1,
+  campsite: 1.5,
+  beach_resort: 3,
+  zoo: 3,
+  theme_park_gate: 2.5,
+  roller_coaster: 2.5,
+  ferris_wheel: 2.5,
+  water_park: 2.5,
+  theme_plaza: 2,
   botanical_dome: 3,
   world_tree_sanctum: 3,
   hospital: 1.5,
@@ -169,6 +177,17 @@ const VENUE_STRUCTURES: ReadonlySet<string> = new Set([
   'university',
   'botanical_dome',
   'park',
+  'campsite',
+  'beach_resort',
+  'zoo',
+  'theme_park_gate',
+  'roller_coaster',
+  'ferris_wheel',
+  'water_park',
+  'theme_plaza',
+  'taproom',
+  'cocktail_bar',
+  'bistro',
 ]);
 
 interface AccessGrids {

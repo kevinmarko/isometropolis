@@ -179,6 +179,25 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   arena: true,
   art_museum: true,
   natural_history_museum: true,
+  bistro: true,
+  grocer: true,
+  taproom: true,
+  cocktail_bar: true,
+  boutique_arcade: true,
+  department_store: true,
+  food_plant: true,
+  brewery: true,
+  furniture_mill: true,
+  textile_plant: true,
+  electronics_plant: true,
+  campsite: true,
+  beach_resort: true,
+  zoo: true,
+  theme_park_gate: true,
+  roller_coaster: true,
+  ferris_wheel: true,
+  water_park: true,
+  theme_plaza: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -705,10 +724,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 95 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 116 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(116); // +2 waste, +1 library, +4 campus, +10 nightlife, +3 venues, +3 campus halls
-    expect(NON_NONE_STRUCTURES).toHaveLength(115);
+describe('Tier 1 — StructureType × 135 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 135 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(135); // +11 businesses, +8 parks/resorts/zoo/theme park
+    expect(NON_NONE_STRUCTURES).toHaveLength(134);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

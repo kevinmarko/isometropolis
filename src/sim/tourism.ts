@@ -1255,6 +1255,54 @@ export function evaluateCivTourism(
         if (t.powered) spaceportPoweredCount++;
         else spaceportUnpoweredCount++;
         break;
+      case 'campsite': {
+        const scenic =
+          t.terrain === 'forest' ||
+          t.terrain === 'sand' ||
+          [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+            const nt = ctx.tiles[t.y + dy]?.[t.x + dx];
+            return Boolean(nt && (nt.elevation === 0 || nt.terrain === 'forest'));
+          });
+        landmarkAppeal += scenic ? 9 : 6;
+        parkAppeal = Math.min(24, parkAppeal + 4);
+        break;
+      }
+      case 'beach_resort': {
+        const coastal =
+          t.terrain === 'sand' ||
+          [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+            const nt = ctx.tiles[t.y + dy]?.[t.x + dx];
+            return Boolean(nt && (nt.elevation === 0 || nt.terrain === 'sand'));
+          });
+        landmarkAppeal += coastal ? 26 : 16;
+        parkAppeal = Math.min(26, parkAppeal + 5);
+        leisureVenuePower += (coastal ? 2.4 : 1.5);
+        break;
+      }
+      case 'zoo':
+        landmarkAppeal += 22;
+        parkAppeal = Math.min(26, parkAppeal + 5);
+        leisureVenuePower += 2.0;
+        break;
+      case 'theme_park_gate':
+      case 'roller_coaster':
+      case 'ferris_wheel':
+      case 'water_park':
+      case 'theme_plaza': {
+        const tpMult = civ.themeParkSynergy?.attendanceMult ?? 1.0;
+        const baseTp = t.structure === 'theme_park_gate' || t.structure === 'roller_coaster' ? 18 : t.structure === 'theme_plaza' ? 10 : 16;
+        landmarkAppeal += Math.round(baseTp * tpMult);
+        parkAppeal = Math.min(28, parkAppeal + 4);
+        if (t.structure === 'ferris_wheel' || t.structure === 'roller_coaster' || t.structure === 'theme_plaza') {
+          quarterVenueBonus += 1.4 * tpMult;
+        }
+        break;
+      }
+      case 'taproom':
+      case 'cocktail_bar':
+        tavernCount++;
+        quarterVenueBonus += t.structure === 'cocktail_bar' ? 1.8 : 1.5;
+        break;
       case 'tavern':
         tavernCount++;
         break;
@@ -1275,14 +1323,30 @@ export function evaluateCivTourism(
           leisureVenuePower += 0.8 * yieldWt;
           break;
         case 'tavern':
-          leisureVenuePower += 0.9 * yieldWt;
+        case 'bistro':
+        case 'taproom':
+        case 'cocktail_bar':
+          leisureVenuePower += (t.structure === 'cocktail_bar' ? 1.3 : 1.0) * yieldWt;
           leisureTavernCount++;
           break;
+        case 'grocer':
+        case 'boutique_arcade':
+          leisureVenuePower += (t.structure === 'boutique_arcade' ? 1.5 : 0.85) * yieldWt;
+          break;
         case 'emporium':
+        case 'department_store':
           leisureVenuePower += 2.1 * yieldWt;
           break;
         case 'park':
-          leisureVenuePower += 0.7 * yieldWt;
+        case 'campsite':
+        case 'beach_resort':
+        case 'zoo':
+        case 'theme_park_gate':
+        case 'roller_coaster':
+        case 'ferris_wheel':
+        case 'water_park':
+        case 'theme_plaza':
+          leisureVenuePower += (t.structure === 'park' || t.structure === 'campsite' ? 0.75 : 1.8) * yieldWt;
           break;
         case 'pedestrian_street':
           leisureVenuePower += 0.35;
@@ -1484,8 +1548,9 @@ export function evaluateCivTourism(
   const nightlifeGold = Number((rawNightlife * ordMult * timeFactor * crimeNightlifeDamping).toFixed(2));
 
   const curationTourismGold = Number((arch.totalTourismBonus * 0.22).toFixed(2));
+  const themeParkSynergyGold = civ.themeParkSynergy?.tourismGoldBonus ?? 0;
   const totalTourismGold = Number(
-    (visitorsTotal * 0.025 + leisureDistrictGold + nightlifeGold + curationTourismGold).toFixed(2)
+    (visitorsTotal * 0.025 + leisureDistrictGold + nightlifeGold + curationTourismGold + themeParkSynergyGold).toFixed(2)
   );
 
   tourism.visitorsTotal = visitorsTotal;

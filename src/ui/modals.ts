@@ -2246,6 +2246,7 @@ export class ModalsController {
         <div class="regional-card">
           <strong>🌙 Leisure, Nightlife &amp; Event Surges</strong>
           <div class="insp-k">Tourism Revenue: <strong>+${(tour?.totalTourismGold ?? 0).toFixed(1)}🪙/t</strong> (Leisure +${(tour?.leisureDistrictGold ?? 0).toFixed(1)} · Nightlife +${(tour?.nightlifeGold ?? 0).toFixed(1)})</div>
+          ${chosen.themeParkSynergy && chosen.themeParkSynergy.attractionsCount > 0 ? `<div class="insp-k">🎢 Theme Park: <strong>Tier ${chosen.themeParkSynergy.tier} (${esc(chosen.themeParkSynergy.tierLabel)})</strong> · ${chosen.themeParkSynergy.attractionsCount} attractions · ×${chosen.themeParkSynergy.attendanceMult.toFixed(2)} attendance (+${chosen.themeParkSynergy.tourismGoldBonus}🪙/t)</div>` : ''}
           <div class="insp-k">Nightlife: <strong>${tour?.isNightlifeActive ? '🌙 Active' : '☀️ Daytime'}</strong> · Crime/Blight Damping: <strong>×${(tour?.crimeNightlifeDamping ?? 1).toFixed(2)}</strong></div>
           <div class="insp-k">Event Transit Boost: <strong>+${tour?.eventTransitRidershipBoost ?? 0}</strong> riders · Surge Roads: <strong>${tour?.eventSurgeCongestionTiles ?? 0}</strong></div>
           ${surgeLinesHtml}
@@ -2516,7 +2517,7 @@ export class ModalsController {
     if (!section) return;
 
     const sp = chosen.supplyChainReport ?? evaluateSpatialSupplyChain(state, chosen);
-    section.innerHTML = renderSupplyChain(sp);
+    section.innerHTML = renderSupplyChain(sp, chosen.businessEcosystem);
   }
 
   private renderCityCouncilSection(state: WorldState, chosen = state.getChosenCiv()): void {

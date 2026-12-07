@@ -266,7 +266,28 @@ export type StructureType =
   // Venue buildings (appended; see sim/venueTypes.ts)
   | 'arena'
   | 'art_museum'
-  | 'natural_history_museum';
+  | 'natural_history_museum'
+  // Diverse commercial & specialty industrial businesses
+  | 'bistro'
+  | 'grocer'
+  | 'taproom'
+  | 'cocktail_bar'
+  | 'boutique_arcade'
+  | 'department_store'
+  | 'food_plant'
+  | 'brewery'
+  | 'furniture_mill'
+  | 'textile_plant'
+  | 'electronics_plant'
+  // Parks, resorts, zoo & modular theme park structures
+  | 'campsite'
+  | 'beach_resort'
+  | 'zoo'
+  | 'theme_park_gate'
+  | 'roller_coaster'
+  | 'ferris_wheel'
+  | 'water_park'
+  | 'theme_plaza';
 
 export type ToolId =
   | 'inspect'
@@ -416,6 +437,25 @@ export type ToolId =
   | 'civ_arena'
   | 'civ_art_museum'
   | 'civ_natural_history_museum'
+  | 'civ_bistro'
+  | 'civ_grocer'
+  | 'civ_taproom'
+  | 'civ_cocktail_bar'
+  | 'civ_boutique_arcade'
+  | 'civ_department_store'
+  | 'civ_food_plant'
+  | 'civ_brewery'
+  | 'civ_furniture_mill'
+  | 'civ_textile_plant'
+  | 'civ_electronics_plant'
+  | 'civ_campsite'
+  | 'civ_beach_resort'
+  | 'civ_zoo'
+  | 'civ_theme_park_gate'
+  | 'civ_roller_coaster'
+  | 'civ_ferris_wheel'
+  | 'civ_water_park'
+  | 'civ_theme_plaza'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';
@@ -980,7 +1020,12 @@ export type CommodityKind =
   | 'raw_stone'
   | 'raw_ore'
   | 'grain_food'
-  | 'manufactured_goods';
+  | 'manufactured_goods'
+  | 'processed_food'
+  | 'brewed_goods'
+  | 'furniture_goods'
+  | 'apparel_goods'
+  | 'tech_goods';
 
 export interface DistrictSupplyStatus {
   districtId: number;
@@ -1637,6 +1682,49 @@ export interface CampusSynergySummary {
   transitRidershipPct: number;
 }
 
+export interface ThemeParkSynergySummary {
+  tier: 0 | 1 | 2 | 3;
+  tierLabel: string;
+  attractionsCount: number;
+  distinctKinds: number;
+  clustersCount: number;
+  attendanceMult: number;
+  tourismGoldBonus: number;
+  landValueBonus: number;
+  happinessBonus: number;
+  transitRidershipPct: number;
+  commercialSpilloverPct: number;
+}
+
+export interface BusinessSectorStats {
+  hospitalityCount: number;
+  retailCount: number;
+  financeCount: number;
+  specialtyIndustryCount: number;
+}
+
+export interface BusinessSupplyEdgeSummary {
+  commodity: CommodityKind;
+  supplierCount: number;
+  buyerCount: number;
+  linkedBuyers: number;
+  b2bSynergyActive: boolean;
+}
+
+export interface BusinessEcosystemReport {
+  civId: number;
+  diversityScore: number;
+  distinctCommoditiesProduced: number;
+  commodityVarietyMult: number;
+  b2bMatchedProcessors: number;
+  b2bProcessorCount: number;
+  anchorStoreHalos: number;
+  hospitalityFootfallBonusPct: number;
+  sectors: BusinessSectorStats;
+  commodityFlows: BusinessSupplyEdgeSummary[];
+  buildingNotes: Record<string, string>;
+}
+
 export interface Civilization {
   id: number;
   name: string;
@@ -1730,6 +1818,8 @@ export interface Civilization {
   archaeology?: CurationState;
   tourism?: TourismReport;
   campusSynergy?: CampusSynergySummary;
+  themeParkSynergy?: ThemeParkSynergySummary;
+  businessEcosystem?: BusinessEcosystemReport;
   /** Citizen well-being from coastal Beach Boardwalks, rebuilt every city-systems pass (sim/citySystems.ts); livability reads it. */
   beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */

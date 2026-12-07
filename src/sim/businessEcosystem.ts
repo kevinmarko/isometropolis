@@ -1,0 +1,597 @@
+/**
+ * Business Diversity, B2B Supply Chains & Commercial Ecosystem Synergy Engine.
+ *
+ * Complements `src/sim/supplyChain.ts` (spatial road/rail/canal freight reach) with real
+ * commodity specialization and neighborhood business interactions:
+ *   - Upstream extractors feed specialized midstream processors (`farm` -> `food_plant` / `brewery` / `textile_plant`;
+ *     `lumber_camp` -> `furniture_mill`; `mine` / `forge` -> `electronics_plant`).
+ *   - Specialized goods supply distinct commercial storefronts (`bistro`, `grocer`, `taproom`, `cocktail_bar`,
+ *     `boutique_arcade`, `department_store`, `tavern`, `market`, `emporium`).
+ *   - Department Stores & Emporiums act as Retail Anchors lifting nearby shops and dining; Parks, Beach Resorts,
+ *     Zoos, Theme Parks, Offices & Homes drive Hospitality Footfall into cafés, taverns & cocktail lounges.
+ *
+ * Results attach per tick to `civ.businessEcosystem` so Tile Inspector and City Hall Supply Chain panels
+ * explain every business's supply chain without mutating the packed `Tile` schema.
+ */
+import type {
+  BusinessEcosystemReport,
+  BusinessSupplyEdgeSummary,
+  Civilization,
+  CommodityKind,
+  StructureType,
+  Tile,
+} from '../types.ts';
+import {
+  DIVERSE_COMMERCIAL_STRUCTURES,
+  SPECIALTY_INDUSTRIAL_STRUCTURES,
+  THEME_PARK_STRUCTURES,
+  isMultiTilePrimary,
+} from './constants.ts';
+import { isNightlifeVenue } from './nightlife.ts';
+import { isRoadPassable } from './maritime.ts';
+import { isVacant } from './vacancy.ts';
+
+export interface CommodityMeta {
+  kind: CommodityKind;
+  icon: string;
+  label: string;
+  shortLabel: string;
+}
+
+export const COMMODITY_META: Record<CommodityKind, CommodityMeta> = {
+  grain_food: { kind: 'grain_food', icon: '🌾', label: 'Grain & Harvest', shortLabel: 'Grain' },
+  raw_timber: { kind: 'raw_timber', icon: '🪵', label: 'Raw Timber', shortLabel: 'Timber' },
+  raw_stone: { kind: 'raw_stone', icon: '🪨', label: 'Quarry Stone', shortLabel: 'Stone' },
+  raw_ore: { kind: 'raw_ore', icon: '⛏️', label: 'Iron & Gold Ore', shortLabel: 'Ore' },
+  manufactured_goods: {
+    kind: 'manufactured_goods',
+    icon: '📦',
+    label: 'Manufactured Goods',
+    shortLabel: 'Goods',
+  },
+  processed_food: {
+    kind: 'processed_food',
+    icon: '🥖',
+    label: 'Bakery & Processed Food',
+    shortLabel: 'Bakery/Food',
+  },
+  brewed_goods: {
+    kind: 'brewed_goods',
+    icon: '🍺',
+    label: 'Craft Brews & Spirits',
+    shortLabel: 'Craft Brews',
+  },
+  furniture_goods: {
+    kind: 'furniture_goods',
+    icon: '🪑',
+    label: 'Fine Furniture & Joinery',
+    shortLabel: 'Furniture',
+  },
+  apparel_goods: {
+    kind: 'apparel_goods',
+    icon: '👗',
+    label: 'Apparel & Textiles',
+    shortLabel: 'Apparel',
+  },
+  tech_goods: {
+    kind: 'tech_goods',
+    icon: '🔌',
+    label: 'Tech & Appliances',
+    shortLabel: 'Tech Goods',
+  },
+};
+
+const ALL_COMMODITIES: readonly CommodityKind[] = [
+  'grain_food',
+  'raw_timber',
+  'raw_stone',
+  'raw_ore',
+  'manufactured_goods',
+  'processed_food',
+  'brewed_goods',
+  'furniture_goods',
+  'apparel_goods',
+  'tech_goods',
+];
+
+const SPECIALTY_COMMODITIES: readonly CommodityKind[] = [
+  'processed_food',
+  'brewed_goods',
+  'furniture_goods',
+  'apparel_goods',
+  'tech_goods',
+];
+
+/** What raw commodity an upstream producer needs to earn a B2B processing bonus. */
+const UPSTREAM_INPUT_NEEDED: Partial<Record<StructureType, readonly CommodityKind[]>> = {
+  food_plant: ['grain_food'],
+  brewery: ['grain_food'],
+  textile_plant: ['grain_food'],
+  furniture_mill: ['raw_timber'],
+  workshop: ['raw_timber', 'raw_stone'],
+  forge: ['raw_ore', 'raw_stone'],
+  factory: ['raw_ore', 'raw_timber', 'raw_stone'],
+  electronics_plant: ['raw_ore', 'manufactured_goods'],
+};
+
+/** What commodities a commercial business buys/stocks to maximize retail margins. */
+export const COMMERCIAL_SOUGHT_COMMODITIES: Partial<Record<StructureType, readonly CommodityKind[]>> = {
+  market: ['grain_food', 'processed_food', 'manufactured_goods'],
+  grocer: ['grain_food', 'processed_food'],
+  bistro: ['grain_food', 'processed_food', 'brewed_goods'],
+  tavern: ['brewed_goods', 'grain_food', 'processed_food'],
+  taproom: ['brewed_goods', 'processed_food'],
+  cocktail_bar: ['brewed_goods', 'apparel_goods'],
+  boutique_arcade: ['apparel_goods', 'furniture_goods', 'tech_goods'],
+  department_store: ['apparel_goods', 'furniture_goods', 'processed_food', 'tech_goods', 'manufactured_goods'],
+  emporium: ['manufactured_goods', 'furniture_goods', 'apparel_goods', 'tech_goods'],
+  bank: ['manufactured_goods', 'tech_goods'],
+  office_tower: ['tech_goods', 'processed_food', 'manufactured_goods'],
+};
+
+const HOSPITALITY_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'tavern',
+  'bistro',
+  'taproom',
+  'cocktail_bar',
+]);
+
+const RETAIL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'market',
+  'grocer',
+  'boutique_arcade',
+  'department_store',
+  'emporium',
+]);
+
+const FINANCE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'bank',
+  'office_tower',
+]);
+
+const ANCHOR_STORE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'department_store',
+  'emporium',
+]);
+
+const MAGNET_ATTRACTION_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'park',
+  'campsite',
+  'beach_resort',
+  'zoo',
+  'botanical_dome',
+  'stadium',
+  'arena',
+  'opera_house',
+  'museum',
+  'art_museum',
+  'natural_history_museum',
+  ...THEME_PARK_STRUCTURES,
+]);
+
+export function isHospitalityBusiness(st: StructureType): boolean {
+  return HOSPITALITY_STRUCTURES.has(st) || isNightlifeVenue(st);
+}
+
+export function isAnchorCommercial(st: StructureType): boolean {
+  return ANCHOR_STORE_STRUCTURES.has(st);
+}
+
+export function isSpecialtyBusiness(st: StructureType): boolean {
+  return SPECIALTY_INDUSTRIAL_STRUCTURES.has(st) || DIVERSE_COMMERCIAL_STRUCTURES.has(st);
+}
+
+export function getCommercialSoughtCommodities(st: StructureType): readonly CommodityKind[] {
+  if (COMMERCIAL_SOUGHT_COMMODITIES[st]) return COMMERCIAL_SOUGHT_COMMODITIES[st]!;
+  if (isNightlifeVenue(st)) return ['brewed_goods', 'processed_food'];
+  return [];
+}
+
+/** Tile commodity emissions shared across `supplyChain.ts`, `businessEcosystem.ts`, and `units.ts`. */
+export function getBusinessTileCommodities(
+  t: Pick<Tile, 'structure' | 'resourceNode' | 'blockaded'>
+): CommodityKind[] {
+  switch (t.structure) {
+    case 'farm':
+    case 'granary':
+      return ['grain_food'];
+    case 'lumber_camp':
+      return ['raw_timber'];
+    case 'mine':
+      return t.resourceNode === 'gold_ore'
+        ? ['raw_ore']
+        : t.resourceNode === 'stone'
+          ? ['raw_stone']
+          : ['raw_stone', 'raw_ore'];
+    case 'dock':
+    case 'cargo_seaport':
+      return t.blockaded ? [] : ['grain_food', 'manufactured_goods'];
+    case 'food_plant':
+      return ['processed_food'];
+    case 'brewery':
+      return ['brewed_goods'];
+    case 'furniture_mill':
+      return ['furniture_goods', 'manufactured_goods'];
+    case 'textile_plant':
+      return ['apparel_goods', 'manufactured_goods'];
+    case 'electronics_plant':
+      return ['tech_goods', 'manufactured_goods'];
+    case 'workshop':
+    case 'forge':
+    case 'factory':
+    case 'warehouse':
+    case 'freight_depot':
+    case 'titan_foundry':
+      return ['manufactured_goods'];
+    default:
+      return [];
+  }
+}
+
+export interface TileBusinessBonus {
+  /** Multiplier applied directly to this tile's commercial gold / industrial output. */
+  outputMult: number;
+  /** Plain-language summary line for the Tile Inspector. */
+  note: string;
+}
+
+export interface BusinessEcosystemEvaluation {
+  report: BusinessEcosystemReport;
+  tileBonuses: Map<Tile, TileBusinessBonus>;
+}
+
+function tileHasDeliveryAccess(tiles: Tile[][], t: Tile): boolean {
+  if (t.roadConnected) return true;
+  const h = tiles.length;
+  const w = tiles[0]?.length ?? 0;
+  for (const [dx, dy] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const) {
+    const nx = t.x + dx;
+    const ny = t.y + dy;
+    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+    const nt = tiles[ny][nx];
+    if (isRoadPassable(nt.structure) || nt.structure === 'pedestrian_street' || nt.structure === 'rail_track') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Evaluates B2B upstream input matching, B2C commodity variety, anchor-store halos, and park/office
+ * footfall synergies for one civilization. Safe to call both from `citySystems.ts` and standalone tests.
+ */
+export function evaluateBusinessEcosystem(
+  tiles: Tile[][],
+  civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport'>,
+  ownedTiles?: readonly Tile[]
+): BusinessEcosystemEvaluation {
+  const civTiles: Tile[] = [];
+  if (ownedTiles) {
+    for (let i = 0; i < ownedTiles.length; i++) {
+      const t = ownedTiles[i];
+      if (t.ownerCivId === civ.id) civTiles.push(t);
+    }
+  } else {
+    for (let y = 0; y < tiles.length; y++) {
+      const row = tiles[y];
+      for (let x = 0; x < row.length; x++) {
+        const t = row[x];
+        if (t.ownerCivId === civ.id) civTiles.push(t);
+      }
+    }
+  }
+
+  const tileBonuses = new Map<Tile, TileBusinessBonus>();
+  const commoditySupplierCounts = new Map<CommodityKind, number>();
+  const commoditySuppliersList = new Map<CommodityKind, Tile[]>();
+  const activeDistinctCommercialTypes = new Set<StructureType>();
+  const activeDistinctIndustrialTypes = new Set<StructureType>();
+
+  const processors: Tile[] = [];
+  const commercials: Tile[] = [];
+  const anchors: Tile[] = [];
+  const anchorsAndOffices: Tile[] = [];
+  const homes: Tile[] = [];
+  const magnets: Tile[] = [];
+  let hasLogisticsHub = false;
+
+  let hospitalityCount = 0;
+  let retailCount = 0;
+  let financeCount = 0;
+  let specialtyIndustryCount = 0;
+
+  for (let i = 0; i < civTiles.length; i++) {
+    const t = civTiles[i];
+    if (t.structure === 'none' || t.buildProgress < 80 || !isMultiTilePrimary(t)) continue;
+    const st = t.structure;
+    const vac = isVacant(t);
+
+    if (!vac) {
+      const em = getBusinessTileCommodities(t);
+      if (em.length > 0) {
+        for (let k = 0; k < em.length; k++) {
+          const c = em[k];
+          commoditySupplierCounts.set(c, (commoditySupplierCounts.get(c) ?? 0) + 1);
+          let arr = commoditySuppliersList.get(c);
+          if (!arr) {
+            arr = [];
+            commoditySuppliersList.set(c, arr);
+          }
+          arr.push(t);
+        }
+      }
+    }
+
+    if (st === 'warehouse' || st === 'freight_depot') hasLogisticsHub = true;
+
+    if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment') {
+      homes.push(t);
+      continue;
+    }
+
+    if (MAGNET_ATTRACTION_STRUCTURES.has(st)) {
+      magnets.push(t);
+    }
+
+    if (st in UPSTREAM_INPUT_NEEDED) {
+      if (!vac) processors.push(t);
+      if (SPECIALTY_INDUSTRIAL_STRUCTURES.has(st)) {
+        specialtyIndustryCount++;
+        activeDistinctIndustrialTypes.add(st);
+      } else if (st === 'workshop' || st === 'forge' || st === 'factory') {
+        activeDistinctIndustrialTypes.add(st);
+      }
+    }
+
+    const isCom =
+      DIVERSE_COMMERCIAL_STRUCTURES.has(st) ||
+      st === 'market' ||
+      st === 'tavern' ||
+      st === 'bank' ||
+      st === 'emporium' ||
+      st === 'office_tower' ||
+      isNightlifeVenue(st);
+
+    if (isCom && !vac) {
+      commercials.push(t);
+      if (HOSPITALITY_STRUCTURES.has(st)) hospitalityCount++;
+      if (RETAIL_STRUCTURES.has(st)) retailCount++;
+      if (FINANCE_STRUCTURES.has(st)) financeCount++;
+      if (ANCHOR_STORE_STRUCTURES.has(st)) anchors.push(t);
+      if (ANCHOR_STORE_STRUCTURES.has(st) || st === 'office_tower' || st === 'bank') {
+        anchorsAndOffices.push(t);
+      }
+      activeDistinctCommercialTypes.add(st);
+    }
+  }
+
+  const hasSupplyBlockage = (civ.supplyChainReport?.stockoutBuildingCount ?? 0) > commercials.length * 0.5;
+  const maxFreightDist = hasLogisticsHub ? 36 : 24;
+
+  // Evaluate Stage 2 B2B upstream input matching
+  let b2bMatchedProcessors = 0;
+  for (let i = 0; i < processors.length; i++) {
+    const p = processors[i];
+    const needed = UPSTREAM_INPUT_NEEDED[p.structure] ?? [];
+    const connected = tileHasDeliveryAccess(tiles, p);
+    const matchedKinds: string[] = [];
+    if (connected) {
+      for (const rawKind of needed) {
+        const srcs = commoditySuppliersList.get(rawKind);
+        if (!srcs) continue;
+        let withinReach = false;
+        for (let si = 0; si < srcs.length; si++) {
+          const s = srcs[si];
+          const dist = Math.abs(s.x - p.x) + Math.abs(s.y - p.y);
+          if (dist <= maxFreightDist || hasLogisticsHub) {
+            withinReach = true;
+            break;
+          }
+        }
+        if (withinReach) matchedKinds.push(COMMODITY_META[rawKind].shortLabel);
+      }
+    }
+    const produced = getBusinessTileCommodities(p).map((c) => COMMODITY_META[c].shortLabel);
+    const waterBrewBonus = p.structure === 'brewery' && p.watered ? 0.08 : 0;
+    let mult = 1.0 + waterBrewBonus;
+    if (matchedKinds.length > 0) {
+      b2bMatchedProcessors++;
+      mult += 0.16 + Math.min(0.12, (matchedKinds.length - 1) * 0.06);
+    }
+    if (p.structure === 'electronics_plant' && matchedKinds.length >= 2) {
+      mult += 0.06;
+    }
+    const pct = Math.round((mult - 1) * 100);
+    const note =
+      matchedKinds.length > 0
+        ? `B2B Linked: receives ${matchedKinds.join(' + ')} → makes ${produced.join(' & ')} (+${pct}% output)`
+        : !connected
+          ? `No street/rail delivery dock connected yet (makes ${produced.join(' & ')})`
+          : `Needs upstream ${needed.map((k) => COMMODITY_META[k].shortLabel).join(' or ')} supplier for +16–28% B2B boost`;
+    tileBonuses.set(p, { outputMult: Number(mult.toFixed(2)), note });
+  }
+
+  // Evaluate Stage 3 commercial businesses: commodity matching + anchor halos + footfall
+  let anchorHalosHit = 0;
+  let totalHospitalityFootfallPct = 0;
+  let hospitalityEvaluated = 0;
+  const commodityBuyerCounts = new Map<CommodityKind, number>();
+  const commodityLinkedBuyers = new Map<CommodityKind, number>();
+
+  for (let i = 0; i < commercials.length; i++) {
+    const c = commercials[i];
+    const st = c.structure;
+    const sought = getCommercialSoughtCommodities(st);
+    const connected = tileHasDeliveryAccess(tiles, c) && !c.stockout;
+    const stockedLabels: string[] = [];
+
+    for (const want of sought) {
+      commodityBuyerCounts.set(want, (commodityBuyerCounts.get(want) ?? 0) + 1);
+      const count = commoditySupplierCounts.get(want) ?? 0;
+      if (count > 0 && connected && !hasSupplyBlockage) {
+        commodityLinkedBuyers.set(want, (commodityLinkedBuyers.get(want) ?? 0) + 1);
+        stockedLabels.push(COMMODITY_META[want].shortLabel);
+      }
+    }
+
+    let mult = 1.0;
+    const parts: string[] = [];
+
+    if (stockedLabels.length > 0) {
+      const supplyBoost =
+        st === 'department_store' || st === 'emporium'
+          ? Math.min(0.32, stockedLabels.length * 0.07)
+          : Math.min(0.24, stockedLabels.length * 0.08);
+      mult += supplyBoost;
+      parts.push(`Stocked: ${stockedLabels.slice(0, 3).join(', ')}${stockedLabels.length > 3 ? ` +${stockedLabels.length - 3}` : ''} (+${Math.round(supplyBoost * 100)}%)`);
+    } else if (sought.length > 0) {
+      parts.push(`Seeking ${sought.slice(0, 2).map((k) => COMMODITY_META[k].shortLabel).join(' / ')}`);
+    }
+
+    // Anchor Store Halo: Department Store / Emporium boosts non-anchor shops/dining within 5 tiles
+    let hasAnchorHalo = false;
+    if (!ANCHOR_STORE_STRUCTURES.has(st)) {
+      for (let ai = 0; ai < anchors.length; ai++) {
+        const a = anchors[ai];
+        if (Math.max(Math.abs(a.x - c.x), Math.abs(a.y - c.y)) <= 5) {
+          hasAnchorHalo = true;
+          break;
+        }
+      }
+    } else {
+      // Count nearby shops boosted by this anchor
+      let neighborShops = 0;
+      for (let oi = 0; oi < commercials.length; oi++) {
+        const o = commercials[oi];
+        if (o === c || ANCHOR_STORE_STRUCTURES.has(o.structure)) continue;
+        if (Math.max(Math.abs(o.x - c.x), Math.abs(o.y - c.y)) <= 5) neighborShops++;
+      }
+      if (neighborShops > 0) {
+        parts.push(`Anchor Halo: lifting ${neighborShops} nearby shop${neighborShops === 1 ? '' : 's'}`);
+      }
+    }
+    if (hasAnchorHalo) {
+      mult += 0.14;
+      anchorHalosHit++;
+      parts.push('Anchor Halo (+14%)');
+    }
+
+    // Footfall / Walkability Synergy for hospitality & street retail
+    let footfallPct = 0;
+    let nearbyHomes = 0;
+    for (let hi = 0; hi < homes.length; hi++) {
+      const h = homes[hi];
+      if (Math.max(Math.abs(h.x - c.x), Math.abs(h.y - c.y)) <= 4) {
+        nearbyHomes++;
+        if (nearbyHomes >= 4) break;
+      }
+    }
+    let nearbyMagnet = false;
+    for (let mi = 0; mi < magnets.length; mi++) {
+      const m = magnets[mi];
+      if (Math.max(Math.abs(m.x - c.x), Math.abs(m.y - c.y)) <= 6) {
+        nearbyMagnet = true;
+        break;
+      }
+    }
+    let nearbyOffice = false;
+    for (let oi = 0; oi < anchorsAndOffices.length; oi++) {
+      const ao = anchorsAndOffices[oi];
+      if (ao !== c && Math.max(Math.abs(ao.x - c.x), Math.abs(ao.y - c.y)) <= 5) {
+        nearbyOffice = true;
+        break;
+      }
+    }
+
+    if (HOSPITALITY_STRUCTURES.has(st) || isNightlifeVenue(st)) {
+      hospitalityEvaluated++;
+      if (nearbyHomes >= 2) footfallPct += 8;
+      if (nearbyMagnet) footfallPct += 12;
+      if (nearbyOffice) footfallPct += 10;
+      if (footfallPct > 0) {
+        mult += footfallPct / 100;
+        totalHospitalityFootfallPct += footfallPct;
+        const sources: string[] = [];
+        if (nearbyHomes >= 2) sources.push('Homes');
+        if (nearbyOffice) sources.push('Offices');
+        if (nearbyMagnet) sources.push('Parks/Attractions');
+        parts.push(`${sources.join('+')} Footfall (+${footfallPct}%)`);
+      }
+    } else if (st === 'grocer' && nearbyHomes >= 2) {
+      mult += 0.12;
+      parts.push('Neighborhood Pantry (+12%)');
+    } else if (st === 'boutique_arcade' && nearbyMagnet) {
+      mult += 0.1;
+      parts.push('Tourist Stroll (+10%)');
+    }
+
+    tileBonuses.set(c, {
+      outputMult: Number(Math.min(1.85, mult).toFixed(2)),
+      note: parts.join(' · ') || 'Active neighborhood business',
+    });
+  }
+
+  let distinctProduced = 0;
+  let specialtyActiveCount = 0;
+  for (const kind of ALL_COMMODITIES) {
+    if ((commoditySupplierCounts.get(kind) ?? 0) > 0) distinctProduced++;
+  }
+  for (const kind of SPECIALTY_COMMODITIES) {
+    if ((commoditySupplierCounts.get(kind) ?? 0) > 0) specialtyActiveCount++;
+  }
+
+  const comVariety = Math.min(45, activeDistinctCommercialTypes.size * 6);
+  const indVariety = Math.min(30, activeDistinctIndustrialTypes.size * 5);
+  const goodVariety = Math.min(25, distinctProduced * 3);
+  const diversityScore = Math.min(100, comVariety + indVariety + goodVariety);
+
+  // Diverse cities & stocked specialty goods make flagship retail and commercial districts thrive
+  const commodityVarietyMult = Number(
+    (1.0 + Math.min(0.2, specialtyActiveCount * 0.032 + (distinctProduced >= 6 ? 0.04 : 0))).toFixed(2)
+  );
+
+  const commodityFlows: BusinessSupplyEdgeSummary[] = ALL_COMMODITIES.map((commodity) => {
+    const supplierCount = commoditySupplierCounts.get(commodity) ?? 0;
+    const buyerCount = commodityBuyerCounts.get(commodity) ?? 0;
+    const linkedBuyers = commodityLinkedBuyers.get(commodity) ?? 0;
+    return {
+      commodity,
+      supplierCount,
+      buyerCount,
+      linkedBuyers,
+      b2bSynergyActive: supplierCount > 0 && linkedBuyers > 0,
+    };
+  });
+
+  const buildingNotes: Record<string, string> = {};
+  for (const [t, info] of tileBonuses.entries()) {
+    buildingNotes[`${t.x},${t.y}`] = info.note;
+  }
+
+  const report: BusinessEcosystemReport = {
+    civId: civ.id,
+    diversityScore,
+    distinctCommoditiesProduced: distinctProduced,
+    commodityVarietyMult,
+    b2bMatchedProcessors,
+    b2bProcessorCount: processors.length,
+    anchorStoreHalos: anchorHalosHit,
+    hospitalityFootfallBonusPct:
+      hospitalityEvaluated > 0 ? Math.round(totalHospitalityFootfallPct / hospitalityEvaluated) : 0,
+    sectors: {
+      hospitalityCount,
+      retailCount,
+      financeCount,
+      specialtyIndustryCount,
+    },
+    commodityFlows,
+    buildingNotes,
+  };
+
+  return { report, tileBonuses };
+}

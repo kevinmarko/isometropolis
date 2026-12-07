@@ -17,6 +17,14 @@ import {
   type CampusEvaluation,
   type CampusTechZone,
 } from './campusSynergy.ts';
+import {
+  applyThemeParkLandValue,
+  evaluateThemeParkSynergy,
+  themeParkTransitRidershipMult,
+  type ThemeParkEvaluation,
+  type ThemeParkLotInfo,
+} from './themeParkSynergy.ts';
+import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels, railStopRefusesStep } from './railRouting.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
@@ -25,6 +33,7 @@ import {
   CAMPUS_STRUCTURES,
   ROAD_STYLE_DEFS,
   STRUCTURE_DEFS,
+  THEME_PARK_STRUCTURES,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
   getMultiTileSize,
@@ -1787,6 +1796,25 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'incinerator',
   'compost_yard',
   'plasma_gasifier',
+  // Diverse commercial & specialty industrial businesses
+  'bistro',
+  'grocer',
+  'taproom',
+  'cocktail_bar',
+  'boutique_arcade',
+  'department_store',
+  'food_plant',
+  'brewery',
+  'furniture_mill',
+  'textile_plant',
+  'electronics_plant',
+  // Parks, resorts, zoo & theme park attractions
+  'beach_resort',
+  'zoo',
+  'theme_park_gate',
+  'roller_coaster',
+  'ferris_wheel',
+  'water_park',
 ]);
 
 export function requiresRoadConnection(st: StructureType): boolean {
@@ -2015,6 +2043,36 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'market':
     case 'tavern':
       return 3 + level;
+    case 'bistro':
+    case 'grocer':
+      return 4 + level;
+    case 'taproom':
+    case 'cocktail_bar':
+      return 6 + level;
+    case 'boutique_arcade':
+      return 7 + level;
+    case 'department_store':
+      return 11 + level * 2;
+    case 'food_plant':
+    case 'brewery':
+    case 'furniture_mill':
+      return 6 + level;
+    case 'textile_plant':
+      return 8 + level;
+    case 'electronics_plant':
+      return 10 + level * 2;
+    case 'campsite':
+      return 2;
+    case 'beach_resort':
+    case 'zoo':
+      return 9 + level;
+    case 'theme_park_gate':
+    case 'roller_coaster':
+    case 'ferris_wheel':
+    case 'water_park':
+      return 8 + level;
+    case 'theme_plaza':
+      return 3;
     case 'jazz_club':
       return NIGHTLIFE_VENUE_DEFS.jazz_club.jobs + level;
     case 'izakaya_alley':
@@ -2117,6 +2175,15 @@ function goodsOutputOf(st: StructureType, level: number): number {
       return 14 + level * 2;
     case 'workshop':
       return 10 + level * 2;
+    case 'food_plant':
+    case 'brewery':
+      return 10 + level * 2;
+    case 'furniture_mill':
+      return 11 + level * 2;
+    case 'textile_plant':
+      return 13 + level * 2;
+    case 'electronics_plant':
+      return 16 + level * 3;
     case 'warehouse':
       return 8 + level * 2;
     case 'cargo_seaport':
@@ -2144,6 +2211,22 @@ function goodsDemandOf(st: StructureType, level: number): number {
   switch (st) {
     case 'emporium':
       return 15 + level * 2;
+    case 'department_store':
+      return 16 + level * 2;
+    case 'boutique_arcade':
+      return 9 + level * 1.5;
+    case 'grocer':
+      return 8 + level * 1.5;
+    case 'taproom':
+      return 7 + level;
+    case 'bistro':
+    case 'cocktail_bar':
+      return 6 + level;
+    case 'beach_resort':
+    case 'zoo':
+    case 'theme_park_gate':
+    case 'theme_plaza':
+      return 4 + level;
     case 'bank':
       return 8 + level;
     case 'market':
@@ -2187,8 +2270,30 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'world_tree_sanctum':
       return 14;
     case 'emporium':
+    case 'department_store':
     case 'factory':
       return 20 + level * 2;
+    case 'boutique_arcade':
+    case 'taproom':
+    case 'cocktail_bar':
+    case 'electronics_plant':
+    case 'beach_resort':
+    case 'zoo':
+    case 'theme_park_gate':
+    case 'roller_coaster':
+    case 'ferris_wheel':
+    case 'water_park':
+      return 14 + level;
+    case 'food_plant':
+    case 'brewery':
+    case 'furniture_mill':
+    case 'textile_plant':
+    case 'bistro':
+    case 'grocer':
+    case 'theme_plaza':
+      return 10 + level;
+    case 'campsite':
+      return 4;
     case 'market':
     case 'bank':
     case 'warehouse':
@@ -2811,6 +2916,78 @@ function emitStructureStamps(
     case 'warehouse':
       stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 14 * cleanAirMult);
       break;
+    case 'food_plant':
+      stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 6 * cleanAirMult);
+      stampField(cx, cy, scaleStampRadius(2, rMult), lvBonusGrid, 4 * pMult);
+      break;
+    case 'brewery':
+      stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 8 * cleanAirMult);
+      stampField(cx, cy, scaleStampRadius(2, rMult), lvBonusGrid, 5 * pMult);
+      break;
+    case 'furniture_mill':
+      stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 12 * cleanAirMult);
+      stampField(cx, cy, scaleStampRadius(2, rMult), lvBonusGrid, 3 * pMult);
+      break;
+    case 'textile_plant':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 14 * cleanAirMult);
+      break;
+    case 'electronics_plant':
+      stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 4 * cleanAirMult);
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 8 * pMult);
+      break;
+    case 'bistro':
+    case 'grocer':
+    case 'taproom':
+      stampField(cx, cy, scaleStampRadius(2, rMult), lvBonusGrid, 10 * pMult);
+      break;
+    case 'cocktail_bar':
+    case 'boutique_arcade':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 14 * pMult);
+      break;
+    case 'department_store':
+      stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 20 * pMult);
+      break;
+    case 'campsite':
+      stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, -14 * pMult);
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
+      if (owner) owner.beachWellbeing = (owner.beachWellbeing ?? 0) + 0.35;
+      break;
+    case 'beach_resort': {
+      let coastal = t.terrain === 'sand';
+      if (!coastal) {
+        for (let by = y - 1; by <= y + sz.h && !coastal; by++) {
+          for (let bx = x - 1; bx <= x + sz.w && !coastal; bx++) {
+            const nt = tiles[by]?.[bx];
+            if (nt && (nt.elevation === 0 || nt.terrain === 'sand')) coastal = true;
+          }
+        }
+      }
+      stampField(cx, cy, scaleStampRadius(6, rMult), pollGrid, -18 * pMult);
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, (coastal ? 34 : 24) * pMult);
+      if (owner && (!t.multiTileOrigin || (t.multiTileOrigin.x === t.x && t.multiTileOrigin.y === t.y))) {
+        owner.beachWellbeing = (owner.beachWellbeing ?? 0) + (coastal ? 1.1 : 0.6) * Math.sqrt(lotCapacityMult('park', sz.w, sz.h));
+      }
+      break;
+    }
+    case 'zoo':
+      stampField(cx, cy, scaleStampRadius(6, rMult), pollGrid, -24 * pMult);
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 26 * pMult);
+      stampField(cx, cy, scaleStampRadius(10, rMult), eduGrid, 28 * pMult);
+      break;
+    case 'theme_park_gate':
+    case 'roller_coaster':
+    case 'ferris_wheel':
+    case 'water_park':
+    case 'theme_plaza':
+      stampField(cx, cy, scaleStampRadius(5, rMult), pollGrid, -12 * pMult);
+      stampField(
+        cx,
+        cy,
+        scaleStampRadius(st === 'theme_plaza' ? 4 : 6, rMult),
+        lvBonusGrid,
+        (st === 'theme_park_gate' ? 28 : st === 'theme_plaza' ? 16 : 24) * pMult
+      );
+      break;
     case 'park': {
       const ps = PARK_STYLE_DEFS[t.parkStyle ?? 'classic'];
       let beachBonus = 0;
@@ -3215,8 +3392,10 @@ export function evaluateCitySystems(
   const eduStations: EduStationEntry[] = [];
   // Finished campus lots per civ, rated for synergy in Pass 2D (campusSynergy.ts)
   const campusTilesByCiv = new Map<number, Tile[]>();
+  const themeParkLotsByCiv = new Map<number, ThemeParkLotInfo[]>();
   for (const c of ctx.civs) c.beachWellbeing = 0;
   const campusEvalByCiv = new Map<number, CampusEvaluation>();
+  const themeParkEvalByCiv = new Map<number, ThemeParkEvaluation>();
   const housingByCiv = new Map<number, HousingEntry[]>();
   const substationsByCiv = new Map<number, Tile[]>();
   const freightDepotsByCiv = new Map<number, Tile[]>();
@@ -3498,6 +3677,13 @@ export function evaluateCitySystems(
           const campusList = campusTilesByCiv.get(oid);
           if (campusList) campusList.push(t);
           else campusTilesByCiv.set(oid, [t]);
+        }
+        if (oid !== null && bp >= 80 && THEME_PARK_STRUCTURES.has(st)) {
+          const { w: tw, h: th } = getMultiTileSize(t);
+          const entry: ThemeParkLotInfo = { t, x0: t.x, y0: t.y, x1: t.x + tw - 1, y1: t.y + th - 1, st };
+          const tpList = themeParkLotsByCiv.get(oid);
+          if (tpList) tpList.push(entry);
+          else themeParkLotsByCiv.set(oid, [entry]);
         }
         if (oid !== null && bp >= 100 && requiresRoadConnection(st)) {
           jobCheckTiles.push(t);
@@ -4114,6 +4300,9 @@ export function evaluateCitySystems(
       campusEvalByCiv.set(civ.id, ev);
       civ.campusSynergy = ev.summary;
       for (const z of ev.techZones) techZones.push(z);
+      const tpEv = evaluateThemeParkSynergy(themeParkLotsByCiv.get(civ.id) ?? []);
+      themeParkEvalByCiv.set(civ.id, tpEv);
+      civ.themeParkSynergy = tpEv.summary;
     }
     setCampusTechZones(tiles, techZones);
     for (const e of eduStations) {
@@ -4991,7 +5180,9 @@ export function evaluateCitySystems(
     // Tier III campus (campusSynergy.ts): students ride the lines that serve it. Riders are rebuilt each pass, so this
     // never compounds.
     const studentMult = campusTransitRidershipMult(tiles, line);
-    if (studentMult > 1) line.riders = Math.round(line.riders * studentMult);
+    const tpMult = themeParkTransitRidershipMult(line, themeParkEvalByCiv.get(line.civId)?.zones);
+    const totalTransitBoostMult = studentMult * tpMult;
+    if (totalTransitBoostMult > 1) line.riders = Math.round(line.riders * totalTransitBoostMult);
     const allStops = [line.from, ...(line.stops ?? []), line.to];
     let hasHub = false;
     for (const sp of allStops) {
@@ -5710,12 +5901,16 @@ export function evaluateCitySystems(
             unownedRailTiles,
           });
     civ.supplyChainReport = spReport;
+    const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles);
+    civ.businessEcosystem = ecoEval.report;
+    const varietyRetailBoost = 1 + Math.max(0, ecoEval.report.commodityVarietyMult - 1) * 0.5;
     const retailMult = Number(
       clamp(
         (0.72 + Math.min(1.3, acc.goodsProduced / goodsDemanded) * 0.28 + nightBoost + deliveryStockBoost) *
           crimeDrag *
           nightMods.commercialNightMult *
-          spReport.spatialSupplyMult,
+          spReport.spatialSupplyMult *
+          varietyRetailBoost,
         0.55,
         maxRetailCap
       ).toFixed(2)
@@ -5816,6 +6011,10 @@ export function evaluateCitySystems(
     const campusEval = campusEvalByCiv.get(civ.id);
     if (campusEval && campusEval.summary.landValueBonus > 0) {
       applyCampusLandValue(tiles, campusEval, civ.id);
+    }
+    const tpEval = themeParkEvalByCiv.get(civ.id);
+    if (tpEval && tpEval.zones.length > 0) {
+      applyThemeParkLandValue(tiles, tpEval.zones);
     }
 
     const tourismReport = evaluateCivTourism(ctx, civ, {

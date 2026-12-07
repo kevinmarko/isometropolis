@@ -195,12 +195,13 @@ export class Frame {
     bat.hipRoof(q[0], q[1], q[2], this.odd ? sv : su, this.odd ? su : sv, h, col);
   }
   cyl(bat: GeoBatch, u: number, y: number, v: number, r: number, h: number, col: RGB, seg = 8, topR = r, cap?: RGB, e = 0): void {
-    const start = bat.emis.length;
+    const dst = bat.sink ?? bat;
+    const start = dst.emis.length;
     const q = this.p(u, y, v);
     bat.cylinder(q[0], q[1], q[2], r, h, col, seg, topR, cap);
     if (e > 0) {
-      for (let i = start; i < bat.emis.length; i++) bat.emis[i] = e;
-      bat.useEmis = true;
+      for (let i = start; i < dst.emis.length; i++) dst.emis[i] = e;
+      dst.useEmis = true;
     }
   }
   dome(bat: GeoBatch, u: number, y: number, v: number, r: number, col: RGB, seg = 10, rings = 4, hScale = 1): void {

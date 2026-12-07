@@ -687,7 +687,19 @@ export class PedestrianManager {
             );
           }
           if (R(50) < 0.3) this.pushChatPair(x + 0.3 + R(51) * 0.4, y + 0.5 + (R(52) < 0.5 ? -0.2 : 0.2), 0, true, R, candidates);
-        } else if (st === 'park' && isMultiTilePrimary(t) && t.buildProgress >= 100) {
+        } else if (
+          (st === 'park' ||
+            st === 'campsite' ||
+            st === 'beach_resort' ||
+            st === 'zoo' ||
+            st === 'theme_park_gate' ||
+            st === 'roller_coaster' ||
+            st === 'ferris_wheel' ||
+            st === 'water_park' ||
+            st === 'theme_plaza') &&
+          isMultiTilePrimary(t) &&
+          t.buildProgress >= 100
+        ) {
           this.addParkLife(tiles, t, x, y, R, candidates);
         } else if (st === 'quay' || st === 'ferry_terminal' || st === 'grand_central' || st === 'train_station') {
           const isQuay = st === 'quay' || st === 'ferry_terminal';

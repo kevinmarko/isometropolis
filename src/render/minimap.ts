@@ -115,6 +115,12 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
       t.structure === 'market' ||
       t.structure === 'bank' ||
       t.structure === 'emporium' ||
+      t.structure === 'department_store' ||
+      t.structure === 'boutique_arcade' ||
+      t.structure === 'grocer' ||
+      t.structure === 'bistro' ||
+      t.structure === 'taproom' ||
+      t.structure === 'cocktail_bar' ||
       t.structure === 'warehouse' ||
       t.structure === 'town_hall' ||
       t.structure === 'dock' ||
