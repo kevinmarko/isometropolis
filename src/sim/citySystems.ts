@@ -3349,6 +3349,14 @@ function applyCivicCoveragePass(
   }
 }
 
+function syncCellBuildProgress(ctx: WorldContext, cell: Tile, maxBp: number): void {
+  const prev = cell.buildProgress;
+  cell.buildProgress = maxBp;
+  if (((prev / 10) | 0) !== ((maxBp / 10) | 0) || (prev < 100 && maxBp >= 100)) {
+    ctx.markTileDirty?.(cell.x, cell.y, false, 'progress');
+  }
+}
+
 /**
  * Evaluates spatial fields (road connectivity, Aqueduct water mains, Power Works conduction,
  * industrial pollution, Civic Parks, Land Value, traffic, shortages) and aggregates per-civ metrics.
@@ -4472,7 +4480,7 @@ export function evaluateCitySystems(
         cell.safetyCoverage = anySafe;
         cell.sanitationCoverage = anySan;
         cell.recycleCoverage = anyRecycle;
-        cell.buildProgress = maxBuildProgress;
+        if (cell.buildProgress !== maxBuildProgress) syncCellBuildProgress(ctx, cell, maxBuildProgress);
         cell.level = maxLevel;
       }
     }

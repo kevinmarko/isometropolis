@@ -355,7 +355,8 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(world.applyToolToTiles('civ_culture', [spots[2]]).appliedCount).toBe(1);
     expect(world.applyToolToTiles('civ_arcane', [spots[3]]).appliedCount).toBe(1);
 
-    for (let i = 0; i < 80; i++) world.stepRealtime(0.25);
+    // Tier-scaled builder progress: 3 medium buildings + 1 large Arcane Sanctum complete within ~30s realtime
+    for (let i = 0; i < 120; i++) world.stepRealtime(0.25);
     expect(world.tiles[spots[0].y][spots[0].x].structure).toBe('academy');
     expect(world.tiles[spots[0].y][spots[0].x].buildProgress).toBe(100);
     expect(world.tiles[spots[1].y][spots[1].x].buildProgress).toBe(100);
@@ -995,8 +996,11 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     world.applyToolToTiles('zone_com', [cSpot]);
     world.applyToolToTiles('zone_ind', [iSpot]);
 
-    for (let i = 0; i < 6; i++) {
+    // Allow gradual construction of the initial zoned building plus density promotion & completion
+    for (let i = 0; i < 28; i++) {
       world.stepWorldTick();
+      const rt = world.tiles[rSpot.y][rSpot.x];
+      if (getStructureDensityTier(rt.structure) >= 2 && rt.buildProgress === 100) break;
     }
 
     const resTile = world.tiles[rSpot.y][rSpot.x];
@@ -4495,11 +4499,14 @@ describe('Economic, Desirability & Rapid Population Simulator Overhaul', () => {
       world.tiles[cap.y][x].buildProgress = 100;
     }
 
-    // Place a manual non-zoned Power Works with infiniteMana = false -> finishes in <= 3 ticks via municipal contractors!
+    // Place a manual non-zoned Power Works (medium tier) with infiniteMana = false -> rises gradually and completes
     expect(world.applyToolToTiles('civ_power', [{ x: cap.x + 1, y: cap.y - 1 }]).appliedCount).toBe(1);
     expect(world.tiles[cap.y - 1][cap.x + 1].buildProgress).toBeLessThan(100);
     world.stepWorldTick();
     world.stepWorldTick();
+    expect(world.tiles[cap.y - 1][cap.x + 1].buildProgress).toBeGreaterThan(30);
+    expect(world.tiles[cap.y - 1][cap.x + 1].buildProgress).toBeLessThan(100);
+    for (let i = 0; i < 6; i++) world.stepWorldTick();
     expect(world.tiles[cap.y - 1][cap.x + 1].buildProgress).toBe(100);
 
     // Add strong job & food anchors (Farms + 3x3 Office) and turn on infiniteMana to place a 3x3 Apartment

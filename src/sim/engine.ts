@@ -55,6 +55,7 @@ import {
   recalculateTerritories,
   stepCivilizationsTick,
 } from './civAi.ts';
+import { initialConstructionProgress } from './construction.ts';
 import {
   compileMiniParkBlueprint,
   decodeMiniParkGrid,
@@ -696,7 +697,7 @@ interface PackedSnapshotPayload extends Omit<WorldSnapshot, 'tiles'> {
   tiles?: Tile[][];
 }
 
-export type DirtyTileKind = 'road' | 'rail' | 'full';
+export type DirtyTileKind = 'road' | 'rail' | 'full' | 'progress';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -877,6 +878,8 @@ export class WorldState implements WorldContext {
    * Unlisted/trimmed tiles default to `2` (`full`). Upgrades monotonically on duplicate marks.
    */
   public dirtyTileKind: Uint8Array | null = null;
+  /** Bumped on every tile edit except pure `buildProgress` ticks; keys `structureCensus.ts`. */
+  public structureDirtyVersion = 0;
   /** True when a fast road/rail/zone commit deferred whole-map `evaluateCitySystems`. */
   public pendingCitySystemsSync = false;
   /**
@@ -2433,9 +2436,11 @@ export class WorldState implements WorldContext {
   public markTileDirty(x: number, y: number, topology = true, kind: DirtyTileKind = 'full'): void {
     if (!inBounds(x, y)) return;
     this.renderDirtyVersion++;
-    if (topology && touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
+    if (kind !== 'progress') this.structureDirtyVersion++;
+    if (topology && kind !== 'progress' && touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
     const packed = y * MAP_SIZE + x;
-    const kindCode = !topology && kind === 'full' ? 3 : kind === 'road' ? 0 : kind === 'rail' ? 1 : 2;
+    const kindCode =
+      kind === 'progress' ? 2 : !topology && kind === 'full' ? 3 : kind === 'road' ? 0 : kind === 'rail' ? 1 : 2;
     let kinds = this.dirtyTileKind;
     if (!kinds) {
       kinds = new Uint8Array(MAP_SIZE * MAP_SIZE);
@@ -2465,6 +2470,7 @@ export class WorldState implements WorldContext {
 
   public markAllRenderDirty(): void {
     this.renderDirtyVersion++;
+    this.structureDirtyVersion++;
     this.renderFullDirtyVersion++;
     // Skip one stream position so every reader, wherever it was, sees that it missed something and redraws in full.
     this.dirtyTileSeqBase += this.dirtyTileCoords.length + 1;
@@ -9177,8 +9183,7 @@ export class WorldState implements WorldContext {
             cell.level = 1;
             cell.maxHp = Math.round(stDef.maxHp * (1 + (eraWeight(chosen.era) - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35) * fortMult);
             cell.hp = cell.maxHp;
-            cell.buildProgress =
-              monument || st === 'park' || st === 'campsite' || st === 'theme_plaza' || this.infiniteMana ? 100 : 25;
+            cell.buildProgress = initialConstructionProgress('player_multi', st, this.infiniteMana);
             // Park style (classic stays undefined, as parks were before styles existed)
             cell.parkStyle = st === 'park' && this.activeParkStyle !== 'classic' ? this.activeParkStyle : undefined;
             cell.casinoTheme = st === 'neon_casino' && this.activeCasinoTheme !== 'random' ? this.activeCasinoTheme : undefined;
@@ -9654,33 +9659,17 @@ export class WorldState implements WorldContext {
             : 1.0;
         t.maxHp = Math.round(stDef.maxHp * (1 + (eraWeight(chosen.era) - 1) * 0.35) * fortMult);
         t.hp = t.maxHp;
+        const sandboxInstantSpecial =
+          this.infiniteMana &&
+          (st === 'ferry_terminal' ||
+            st === 'mayors_manor' ||
+            st === 'grand_central' ||
+            st === 'stock_exchange' ||
+            st === 'spaceport');
         t.buildProgress =
-          st === 'wall' ||
-          st === 'gate' ||
-          st === 'sea_fort' ||
-          st === 'aqueduct' ||
-          st === 'park' ||
-          st === 'campsite' ||
-          st === 'theme_plaza' ||
-          st === 'quay' ||
-          st === 'pedestrian_street' ||
-          st === 'rail_track' ||
-          st === 'rail_bridge' ||
-          st === 'canal' ||
-          st === 'drawbridge' ||
-          st === 'ferry_terminal' ||
-          st === 'mayors_manor' ||
-          st === 'grand_central' ||
-          st === 'stock_exchange' ||
-          st === 'spaceport' ||
-          st === 'roundabout' ||
-          st === 'toll_booth' ||
-          st === 'highway_ramp' ||
-          st === 'transit_portal' ||
-          st === 'substation' ||
-          tool === 'civ_outpost'
+          tool === 'civ_outpost' || sandboxInstantSpecial
             ? 100
-            : 12;
+            : initialConstructionProgress('player_single', st, this.infiniteMana);
         if (st === 'metro_station' || st === 'transit_portal') {
           t.subwayTunnel = true;
           maybeDiscoverTunnelArtifact(this, chosen, t, 'subway');

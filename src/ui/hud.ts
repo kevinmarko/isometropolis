@@ -54,6 +54,7 @@ import { getCachedHappiness } from '../sim/happiness.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
+import { computeConstructionRate, formatConstructionInspectorSummary } from '../sim/construction.ts';
 import { vacantBuildingNotice } from '../sim/vacancy.ts';
 import {
   DEITY_ASPECT_DEFS,
@@ -2452,6 +2453,10 @@ export class HudView {
       : realWorldInfo
         ? row('🏛️ Architecture', esc(`${realWorldInfo.label}, after ${realWorldInfo.inspiredBy}`))
         : '';
+    const constructionInspectorRow =
+      isBuilt && tile.buildProgress < 100
+        ? row('🏗️ Construction', esc(formatConstructionInspectorSummary(tile, computeConstructionRate(state, ownerCiv, tile))))
+        : '';
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       worldArchRow,
@@ -2466,6 +2471,7 @@ export class HudView {
       serviceLoadRow,
       supplyInspectorRow,
       utilityRow ? row(esc(utilityRow.label), esc(utilityRow.value)) : '',
+      constructionInspectorRow,
       isBuilt
         ? row('Build / HP', `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`)
         : '',

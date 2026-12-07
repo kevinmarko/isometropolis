@@ -119,7 +119,9 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
  * cached one may be missing a newly placed structure (see the file comment).
  */
 export function getRealtimeStructureCensus(ctx: WorldContext, dt: number): StructureCensus {
-  const dirtyVersion = (ctx as { renderDirtyVersion?: number }).renderDirtyVersion;
+  const dirtyVersion =
+    (ctx as { structureDirtyVersion?: number; renderDirtyVersion?: number }).structureDirtyVersion ??
+    (ctx as { renderDirtyVersion?: number }).renderDirtyVersion;
   const totalTicks = ctx.totalTicks;
   const entry = CENSUS.get(ctx);
   if (
@@ -152,7 +154,9 @@ export function getRealtimeStructureCensus(ctx: WorldContext, dt: number): Struc
 export function getFreshStructureCensus(ctx: WorldContext, cache = false): StructureCensus {
   const walked = walk(ctx.tiles);
   if (!cache) return walked;
-  const dirtyVersion = (ctx as { renderDirtyVersion?: number }).renderDirtyVersion;
+  const dirtyVersion =
+    (ctx as { structureDirtyVersion?: number; renderDirtyVersion?: number }).structureDirtyVersion ??
+    (ctx as { renderDirtyVersion?: number }).renderDirtyVersion;
   const next: CensusEntry = { ...walked, tiles: ctx.tiles, dirtyVersion, totalTicks: ctx.totalTicks, age: 0 };
   CENSUS.set(ctx, next);
   return next;

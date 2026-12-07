@@ -108,6 +108,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/transitSplineCache.test.ts', // ~9 s
   'src/__tests__/streamChunkInvalidation.test.ts', // ~8 s
   'src/__tests__/editUndo.test.ts', // ~8 s
+  'src/__tests__/constructionRender.test.ts', // ~9 s: strict coplanar sweeps across 10 structures x 4 stages x 4 rots x 5 themes
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

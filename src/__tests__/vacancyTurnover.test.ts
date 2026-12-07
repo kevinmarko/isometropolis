@@ -455,7 +455,7 @@ describe('reopening and replacing a closed lot', () => {
     expect(getStructureDensityTier(t.structure)).toBe(1);
     expect(t.builtYear).toBe(9);
     expect(t.blightLevel).toBe(0);
-    expect(t.buildProgress).toBe(100);
+    expect(t.buildProgress).toBe(12);
     expect(t.level).toBe(1);
   });
 

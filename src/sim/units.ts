@@ -23,6 +23,7 @@ import {
   isRoadPassable,
 } from './maritime.ts';
 import { getDeityModifiers } from './pantheon.ts';
+import { builderProgressPerSecond } from './construction.ts';
 import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
@@ -692,14 +693,51 @@ function completeBlueprintTile(ctx: WorldContext, bp: Tile): void {
         const sib = ctx.tiles[bp.multiTileOrigin.y + sy]?.[bp.multiTileOrigin.x + sx];
         if (sib && sib.structure === bp.structure) {
           sib.buildProgress = 100;
-          ctx.markTileDirty?.(sib.x, sib.y);
+          ctx.markTileDirty?.(sib.x, sib.y, false, 'progress');
         }
       }
     }
   } else {
-    ctx.markTileDirty?.(bp.x, bp.y);
+    ctx.markTileDirty?.(bp.x, bp.y, false, 'progress');
   }
   ctx.recalculatePopAndCap();
+}
+
+/**
+ * Advances a realtime construction site by `delta`, keeping multi-tile siblings synced and marking tiles dirty
+ * whenever progress crosses a 10% visual stage bucket or finishes at 100%.
+ */
+function advanceBlueprintTile(ctx: WorldContext, bp: Tile, delta: number): boolean {
+  const orig =
+    isMultiTile(bp) && bp.multiTileOrigin
+      ? ctx.tiles[bp.multiTileOrigin.y]?.[bp.multiTileOrigin.x]
+      : undefined;
+  const target = orig && orig.structure === bp.structure ? orig : bp;
+  const prev = Math.max(target.buildProgress, bp.buildProgress);
+  const next = Math.min(100, prev + delta);
+  target.buildProgress = next;
+  bp.buildProgress = next;
+  if (next >= 100) {
+    completeBlueprintTile(ctx, target);
+    return true;
+  }
+  if (((prev / 10) | 0) !== ((next / 10) | 0)) {
+    if (isMultiTile(target) && target.multiTileOrigin) {
+      const { w: mw, h: mh } = getMultiTileSize(target);
+      for (let sy = 0; sy < mh; sy++) {
+        for (let sx = 0; sx < mw; sx++) {
+          const sib = ctx.tiles[target.multiTileOrigin.y + sy]?.[target.multiTileOrigin.x + sx];
+          if (sib && sib.structure === target.structure) {
+            sib.buildProgress = next;
+            ctx.markTileDirty?.(sib.x, sib.y, false, 'progress');
+          }
+        }
+      }
+    } else {
+      ctx.markTileDirty?.(target.x, target.y, false, 'progress');
+    }
+  }
+  return false;
 }
 
 function tryVillagerFerryCrossing(ctx: WorldContext, civ: Civilization, u: UnitAgent): boolean {
@@ -1837,11 +1875,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         (t) => t.ownerCivId === civ.id && t.structure !== 'none' && t.buildProgress < 100
       );
       if (nearBp) {
-        const prevProg = nearBp.buildProgress;
-        nearBp.buildProgress = Math.min(100, nearBp.buildProgress + 20 * dt);
-        if (prevProg < 100 && nearBp.buildProgress >= 100) {
-          completeBlueprintTile(ctx, nearBp);
-        }
+        advanceBlueprintTile(ctx, nearBp, 20 * dt);
       }
 
       // Engage nearby bosses or war enemies
@@ -1928,13 +1962,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (!bp || bp.structure === 'none' || bp.buildProgress >= 100 || Math.hypot(u.tx - u.x, u.ty - u.y) > 2.2) {
           u.state = 'idle';
         } else {
-          const boost = bp.blessedTimer > 0 ? 2 : 1;
-          bp.buildProgress = Math.min(
-            100,
-            bp.buildProgress + 36 * boost * deityMods.buildSpeedMult * dt
-          );
-          if (bp.buildProgress >= 100) {
-            completeBlueprintTile(ctx, bp);
+          const gain = builderProgressPerSecond(bp, bp.blessedTimer > 0, deityMods.buildSpeedMult) * dt;
+          if (advanceBlueprintTile(ctx, bp, gain)) {
             ctx.spawnEffect({
               type: 'spark',
               x: bp.x + 0.5,

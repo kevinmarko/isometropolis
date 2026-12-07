@@ -20,8 +20,8 @@ import { SHOWCASE_SIM_TIMEOUT_MS } from './support/timeouts.ts';
  * warfarePacingFixes.test.ts ("a new alert is blocked inside the post-invasion cooldown"). These checks confirm the
  * real default game behaves that way end to end.
  */
-/** Long enough that a raid is seen whichever way the RNG stream falls; the no-war check still covers only the first WAR_WINDOW. */
-const TICKS = 200;
+/** Long enough that a raid is seen whichever way the RNG stream falls (past the 4th 54-tick periodic check at 216+2); the no-war check still covers only the first WAR_WINDOW. */
+const TICKS = 230;
 const WAR_WINDOW = 120;
 
 interface ShowcaseObservation {
@@ -43,7 +43,7 @@ function observe(w: WorldState, obs: ShowcaseObservation, prevActive: boolean): 
   return active;
 }
 
-describe('default showcase pacing (one shared 200-tick run)', () => {
+describe('default showcase pacing (one shared 230-tick run)', () => {
   let obs: ShowcaseObservation;
   let pacingMode: string;
   let startTick = 0;
