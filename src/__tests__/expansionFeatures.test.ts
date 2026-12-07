@@ -287,8 +287,14 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
     const popBeforeZones = civ.population;
     const jobsBeforeZones = beforeEcon.systems.jobsAvailable;
 
+    // Tick 1 spawns zoned buildings under construction (< 100); subsequent ticks build them up to 100%
     world.stepWorldTick();
-    world.stepWorldTick();
+    for (const c of [...resLots, ...comLots, ...indLots]) {
+      expect(world.tiles[c.y][c.x].structure).not.toBe('none');
+      expect(world.tiles[c.y][c.x].buildProgress).toBeGreaterThan(0);
+      expect(world.tiles[c.y][c.x].buildProgress).toBeLessThan(100);
+    }
+    for (let i = 0; i < 10; i++) world.stepWorldTick();
 
     for (const c of resLots) {
       expect(world.tiles[c.y][c.x].structure).not.toBe('none');

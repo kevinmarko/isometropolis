@@ -11,6 +11,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
 import { collectLotRailSockets } from './roads/railGeom.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
+import { buildConstructionSite3D } from './buildings/constructionSite3d.ts';
 import {
   buildBeachBoardwalk,
   buildFormalGarden,
@@ -20,14 +21,12 @@ import {
   buildTownSquare,
 } from './buildings/parkStyles.ts';
 import {
-  FLOOR_H,
   Frame,
   Lot,
   P,
   RGB,
   abandonedAccents,
   bench,
-  constructionSite,
   damagedAccents,
   detail,
   fireAccents,
@@ -38,7 +37,6 @@ import {
   pad,
   parapet,
   railWorldSides,
-  towerCrane,
   resolveStyle,
   rgb,
   waterWorldSides,
@@ -69,64 +67,6 @@ const WATERFRONT_NO_DECAY_ACCENTS: ReadonlySet<StructureType> = new Set([
   'beach_resort',
   'water_park',
 ]);
-
-function targetConstructionHeight(st: StructureType, level: number, area: number): number {
-  switch (st) {
-    case 'office_tower':
-    case 'stock_exchange':
-    case 'department_store':
-      return FLOOR_H * (8 + level * 3 + (area >= 4 ? 4 : 0));
-    case 'apartment':
-      return FLOOR_H * (4 + level * 2 + (area >= 4 ? 3 : 0));
-    case 'theme_park_gate':
-    case 'roller_coaster':
-    case 'ferris_wheel':
-      return 0.9;
-    case 'water_park':
-    case 'beach_resort':
-    case 'zoo':
-      return 0.65;
-    case 'cocktail_bar':
-    case 'electronics_plant':
-    case 'business_park':
-    case 'showroom':
-    case 'data_center':
-    case 'logistics_hub':
-    case 'pharma_lab':
-    case 'auto_plant':
-      return FLOOR_H * (3 + level);
-    case 'grand_central':
-    case 'spaceport':
-    case 'solar_colossus':
-    case 'poseidon_harbor':
-    case 'titan_foundry':
-    case 'world_tree_sanctum':
-      return 0.85;
-    case 'karaoke_tower':
-      return FLOOR_H * (5 + level);
-    case 'rooftop_bar':
-      return FLOOR_H * (3 + level);
-    case 'card_room':
-      return FLOOR_H * (2 + level);
-    case 'neon_casino':
-    case 'stadium':
-    case 'arena':
-    case 'art_museum':
-    case 'natural_history_museum':
-    case 'opera_house':
-    case 'botanical_dome':
-    case 'cargo_seaport':
-    case 'power_plant':
-    case 'town_hall':
-    case 'hospital':
-    case 'citadel':
-    case 'mage_tower':
-      return 0.62;
-    default:
-      return FLOOR_H * (1.5 + level);
-  }
-}
-
 function buildParkFurniture(lot: Lot): void {
   const { f, hu, hv, r, lit, abandoned, damaged, scorched } = lot;
   const s = f.b.s;
@@ -356,13 +296,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       }
 
       if (t.buildProgress < 100) {
-        const targetH = targetConstructionHeight(t.structure, t.level, sz.w * sz.h);
-        constructionSite(f, hu, hv, targetH, t.buildProgress, tx * 131 + ty, lit > 0);
-        // Low-rise sites get a small tower crane too (constructionSite adds one only for tall targets)
-        if (targetH <= 0.5) {
-          const ch = 0.2 + targetH * 0.8;
-          towerCrane(f, -hu + 0.1, hv - 0.1, ch, Math.min(0.5, hu * 2 - 0.2), true, lit > 0);
-        }
+        buildConstructionSite3D(lot);
         continue;
       }
 

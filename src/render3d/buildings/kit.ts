@@ -1958,7 +1958,11 @@ export function fountain(f: Frame, u: number, v: number, r: number, y = 0, lit =
   }
 }
 
-/** Tower crane: mast at (u,v), jib along +u. */
+/**
+ * Legacy static tower crane helper (mast at `(u, v)`, jib along `+u`).
+ * Active under-construction lots now route through `constructionSite3d.ts` (`buildConstructionSite3D`),
+ * which pairs stationary lattice crane masts with the live slewing jibs in `dynamic/constructionAnim.ts`.
+ */
 export function towerCrane(f: Frame, u: number, v: number, h: number, jib: number, rotJibU = true, isLit = true): void {
   const m = f.b.m;
   const Y = P.yellow;
@@ -2072,8 +2076,9 @@ export function abandonedAccents(f: Frame, hu: number, hv: number, seed: number)
 }
 
 /**
- * Construction site: partial concrete frame with slabs and columns up to `progress` of the
- * target height, scaffolding around it, a fence and (for tall targets) a tower crane.
+ * Legacy generic construction site helper (kept exported for backwards compatibility).
+ * Active under-construction lots now route through `constructionSite3d.ts` (`buildConstructionSite3D`)
+ * for tier- and stage-aware static geometry aligned with `constructionLayout.ts`.
  */
 export function constructionSite(f: Frame, hu: number, hv: number, targetH: number, progress: number, seed: number, isLit = true): void {
   const s = f.b.s, m = f.b.m;

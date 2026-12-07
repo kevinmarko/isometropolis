@@ -2510,8 +2510,8 @@ export interface WorldContext {
   spawnEffect(effect: Omit<VisualEffect, 'id'>): void;
   spawnUnit(unit: Omit<UnitAgent, 'id'>): UnitAgent;
   destroyStructureAt(x: number, y: number, leaveRuins?: boolean): void;
-  /** `topology: false` (internal): the change cannot alter rail topology, so skip the el-rail ramp gate bump. */
-  markTileDirty?(x: number, y: number, topology?: boolean): void;
+  /** `topology: false` skips el-rail ramp gate bump; `kind: 'progress'` only updates buildProgress without invalidating structure census. */
+  markTileDirty?(x: number, y: number, topology?: boolean, kind?: 'road' | 'rail' | 'full' | 'progress'): void;
   recalculatePopAndCap(): void;
   /** Population only (agents and residents); valid when no tile changed since the last recalculatePopAndCap. */
   recalculatePopulation?(): void;

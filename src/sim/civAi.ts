@@ -153,6 +153,7 @@ import {
 } from './vacancy.ts';
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
+import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
 
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
@@ -411,8 +412,12 @@ function syncMultiTileProgressAndLevels(ctx: WorldContext, primariesOpt?: Tile[]
       for (let dx = 0; dx < mw; dx++) {
         const cell = ctx.tiles[y + dy]?.[x + dx];
         if (!cell) continue;
+        const prev = cell.buildProgress;
         cell.buildProgress = maxProg;
         cell.level = maxLvl;
+        if (((prev / 10) | 0) !== ((maxProg / 10) | 0) || (prev < 100 && maxProg >= 100)) {
+          ctx.markTileDirty?.(x + dx, y + dy);
+        }
       }
     }
   };
@@ -429,6 +434,56 @@ function syncMultiTileProgressAndLevels(ctx: WorldContext, primariesOpt?: Tile[]
       if (!isMultiTile(t) || !isMultiTilePrimary(t)) continue;
       syncOne(t);
     }
+  }
+}
+
+/**
+ * Advances construction progress for a primary building tile (or entire multi-tile footprint) on one macro tick.
+ * Only marks tiles dirty when crossing a 10% visual progress bucket or completing at 100%.
+ */
+function advanceConstructionSite(ctx: WorldContext, civ: Civilization, t: Tile): void {
+  if (isMultiTile(t)) {
+    const ox = t.multiTileOrigin?.x ?? t.x;
+    const oy = t.multiTileOrigin?.y ?? t.y;
+    const { w, h } = getMultiTileSize(t);
+    let hasRoad = Boolean(t.roadConnected);
+    let baseProg = t.buildProgress;
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const cell = ctx.tiles[oy + dy]?.[ox + dx];
+        if (!cell || cell.structure !== t.structure) continue;
+        if (cell.buildProgress > baseProg) baseProg = cell.buildProgress;
+        if (!hasRoad && (cell.roadConnected || hasRoadNearby(ctx, ox + dx, oy + dy, 1))) {
+          hasRoad = true;
+        }
+      }
+    }
+    const prevProg = baseProg;
+    if (baseProg !== t.buildProgress) t.buildProgress = baseProg;
+    const rate = computeConstructionRate(ctx, civ, t, hasRoad);
+    const nextProg = Math.min(100, prevProg + rate.gainPerTick);
+    const crossedBucket = ((prevProg / 10) | 0) !== ((nextProg / 10) | 0) || nextProg >= 100;
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const cell = ctx.tiles[oy + dy]?.[ox + dx];
+        if (!cell || cell.structure !== t.structure) continue;
+        const cellPrev = cell.buildProgress;
+        cell.buildProgress = nextProg;
+        if (crossedBucket || ((cellPrev / 10) | 0) !== ((nextProg / 10) | 0)) {
+          ctx.markTileDirty?.(ox + dx, oy + dy, false, 'progress');
+        }
+      }
+    }
+    return;
+  }
+
+  const prevProg = t.buildProgress;
+  const hasRoad = Boolean(t.roadConnected) || hasRoadNearby(ctx, t.x, t.y, 1);
+  const rate = computeConstructionRate(ctx, civ, t, hasRoad);
+  const nextProg = Math.min(100, prevProg + rate.gainPerTick);
+  t.buildProgress = nextProg;
+  if (((prevProg / 10) | 0) !== ((nextProg / 10) | 0) || nextProg >= 100) {
+    ctx.markTileDirty?.(t.x, t.y, false, 'progress');
   }
 }
 
@@ -1635,7 +1690,6 @@ export function processZonesForCiv(
   const maxZoneUpgrades = peakDemand >= 72 ? 4 : 2;
   // Lots in a gentrifying district may use a larger budget (+50%, vacancy.ts); everywhere else it is unchanged.
   const gentrifyingUpgradeCap = renewalUpgradeBudget(maxZoneUpgrades, true);
-  const initialZoneProgress = 100;
 
   let built = 0;
   for (const item of emptyCandidates) {
@@ -1709,6 +1763,7 @@ export function processZonesForCiv(
     const multHp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (chosenW * chosenH - 1) * 0.35));
     const startLvl: 1 | 2 =
       t.watered && t.powered && (t.landValue ?? 40) >= 58 && ctx.rng() < 0.28 ? 2 : 1;
+    const initialZoneProgress = initialConstructionProgress('zone_new', nextStruct, Boolean(ctx.infiniteMana));
     for (let dy = 0; dy < chosenH; dy++) {
       for (let dx = 0; dx < chosenW; dx++) {
         const cell = ctx.tiles[t.y + dy][t.x + dx];
@@ -1923,6 +1978,7 @@ export function processZonesForCiv(
     const sizeObj = { w: mw, h: mh };
     const nextMaxHp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35));
     const redevYear = Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1;
+    const upgradeProgress = initialConstructionProgress('zone_upgrade', nextStruct, Boolean(ctx.infiniteMana));
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
         const cell = ctx.tiles[oy + dy]?.[ox + dx];
@@ -1932,7 +1988,7 @@ export function processZonesForCiv(
         cell.level = 1;
         cell.maxHp = nextMaxHp;
         cell.hp = nextMaxHp;
-        cell.buildProgress = 100;
+        cell.buildProgress = upgradeProgress;
         cell.roadConnected = true;
         cell.builtYear = redevYear;
         cell.blightLevel = 0;
@@ -2107,6 +2163,7 @@ function rebuildClosedLot(ctx: WorldContext, civ: Civilization, t: Tile, next: S
   }
   const maxHp = Math.round(STRUCTURE_DEFS[next].maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35));
   const year = Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1;
+  const replaceProgress = initialConstructionProgress('zone_replace', next, Boolean(ctx.infiniteMana));
   for (let dy = 0; dy < h; dy++) {
     for (let dx = 0; dx < w; dx++) {
       const cell = ctx.tiles[oy + dy]?.[ox + dx];
@@ -2116,7 +2173,7 @@ function rebuildClosedLot(ctx: WorldContext, civ: Civilization, t: Tile, next: S
       cell.level = 1;
       cell.maxHp = maxHp;
       cell.hp = maxHp;
-      cell.buildProgress = 100;
+      cell.buildProgress = replaceProgress;
       cell.builtYear = year;
       cell.blightLevel = 0;
       cell.vacantSince = undefined;
@@ -2876,6 +2933,8 @@ export interface CivStructureCounts {
   roads: number;
   plaguedTiles: number;
   blueprints: number;
+  /** Non-zoned (municipal/AI) buildings still under construction; private zoned lots must not block AI planning. */
+  municipalBlueprints: number;
   /** Buildings still under construction, by kind (one per footprint). The "one of each" wishes count these too. */
   unfinished: Partial<Record<StructureType, number>>;
   resLotCells: number;
@@ -3005,6 +3064,7 @@ export function createEmptyCounts(): CivStructureCounts {
     roads: 0,
     plaguedTiles: 0,
     blueprints: 0,
+    municipalBlueprints: 0,
     unfinished: {},
     resLotCells: 0,
     comLotCells: 0,
@@ -5773,21 +5833,19 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (!c || !civ) continue;
 
       if (t.buildProgress < 100) {
-        const roadStepBonus = t.roadConnected || hasRoadNearby(ctx, x, y, 1) ? 10 : 0;
-        const baseContractorGain = t.zone !== 'none' ? 46 : 38;
-        const deityMods = getDeityModifiers(
-          civ.deityAspect,
-          civ.deityPerkTier ?? 1,
-          (civ.festivalTimer ?? 0) > 0
-        );
-        t.buildProgress = Math.min(
-          100,
-          t.buildProgress + Math.round((baseContractorGain + roadStepBonus) * deityMods.buildSpeedMult)
-        );
-        ctx.markTileDirty?.(x, y);
+        if (isMultiTilePrimary(t)) {
+          advanceConstructionSite(ctx, civ, t);
+        } else {
+          const orig = t.multiTileOrigin ? ctx.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : undefined;
+          if (orig && orig.structure === t.structure && orig.buildProgress >= 100) {
+            t.buildProgress = 100;
+            ctx.markTileDirty?.(x, y, false, 'progress');
+          }
+        }
         if (t.buildProgress < 100) {
           if (isMultiTilePrimary(t)) {
             c.blueprints++;
+            if (t.zone === 'none') c.municipalBlueprints++;
             c.unfinished[t.structure] = (c.unfinished[t.structure] ?? 0) + 1;
           }
           continue;
@@ -6656,7 +6714,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       const rc = (r: UnitRole): number => roleCounts[r] ?? 0;
 
       let role: UnitRole = 'villager';
-      if (rc('builder') < 2 + Math.min(civ.id === ctx.chosenCivId ? 2 : 4, stat.blueprints)) {
+      if (rc('builder') < 2 + Math.min(civ.id === ctx.chosenCivId ? 2 : 4, stat.municipalBlueprints)) {
         role = 'builder';
       } else if (rc('priest') < Math.max(1, stat.shrines)) {
         role = 'priest';
@@ -6775,9 +6833,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     const isComputer = civ.id !== ctx.chosenCivId;
     const planEvery = isComputer ? AI_GROWTH_CFG.planEveryTicks : AI_GROWTH_CFG.playerPlanEveryTicks;
+    // Gradual multi-stage construction keeps each building active for ~4-14 ticks (vs 1-2 previously),
+    // so scale the municipal pipeline allowance proportionally while keeping `aiMaxBlueprints(...)` as the base.
+    const blueprintCap = isComputer
+      ? aiMaxBlueprints(civ.population, true) * 3
+      : aiMaxBlueprints(civ.population, false) + 4;
     const shouldPlan =
       (civ.id !== ctx.chosenCivId || civ.autoBuild) &&
-      stat.blueprints < aiMaxBlueprints(civ.population, isComputer) &&
+      stat.municipalBlueprints < blueprintCap &&
       ctx.totalTicks % planEvery === 0;
 
     if (shouldPlan) {
@@ -6789,7 +6852,6 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           : civ.gold >= AI_GROWTH_CFG.doubleBuildGold
             ? 2
             : 1;
-      const blueprintCap = aiMaxBlueprints(civ.population, isComputer);
       const pending: Partial<Record<StructureType, number>> = {};
       const skip = new Set<StructureType>();
       // Site searches are whole-territory scans: remember each result until something is placed, and a miss
@@ -6818,7 +6880,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       // (Every skipped pick joins `skip`, so the walk ends; site misses are memoised, so it stays cheap.)
       const maxAttempts = isComputer ? maxBuilds + 2 : 64;
       for (let attempt = 0; attempt < maxAttempts && built < maxBuilds; attempt++) {
-        if (stat.blueprints + built >= blueprintCap) break;
+        if (stat.municipalBlueprints + built >= blueprintCap) break;
         const desired = chooseAiBuild(ctx, civ, stat, sys, totalHousing, {
           computer: isComputer,
           pending,

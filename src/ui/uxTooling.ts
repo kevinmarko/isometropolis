@@ -5,7 +5,8 @@
  * All DOM is injected from here (and its stylesheet from UX_CSS) so index.html / style.css stay untouched and the
  * controls degrade to nothing if an anchor element is missing. main.ts wires the callbacks.
  */
-import { STRUCTURE_DEFS } from '../sim/constants.ts';
+import { getMultiTileSize, STRUCTURE_DEFS } from '../sim/constants.ts';
+import { classifyConstructionTier, getConstructionStage } from '../sim/construction.ts';
 import type { Tile } from '../types.ts';
 import { TRIP_PURPOSES, TRIP_PURPOSE_DEFS } from '../sim/tripPurposes.ts';
 import { ALL_TRAFFIC, type LensPurpose, type TrafficLens } from '../sim/trafficLens.ts';
@@ -88,6 +89,12 @@ export interface BuildingCardInfo {
 export function buildingCardRows(t: Tile): Array<[string, string]> {
   const def = STRUCTURE_DEFS[t.structure];
   const rows: Array<[string, string]> = [];
+  if (t.buildProgress < 100) {
+    const sz = getMultiTileSize(t);
+    const tier = classifyConstructionTier(t.structure, sz.w, sz.h, t.level, t.zoneDensity);
+    const { label } = getConstructionStage(t.buildProgress, tier);
+    rows.push(['Build', `${Math.round(t.buildProgress)}% · ${label}`]);
+  }
   rows.push(['Level', `${t.level}`]);
   if (def && t.maxHp > 0) rows.push(['Condition', `${Math.round((t.hp / Math.max(1, t.maxHp)) * 100)}%`]);
   if (t.zone && t.zone !== 'none') rows.push(['Zone', `${t.zone}${t.zoneDensity ? ' / ' + t.zoneDensity : ''}`]);
