@@ -2055,6 +2055,11 @@ export interface CityIncident {
    */
   escaped?: boolean;
   /**
+   * Set on a resolved fire when the building actually burned down (`hp <= 0`) rather than being put out by a fire
+   * engine: the renderer plays an ash-collapse and rising-ember burst instead of extinguishing steam.
+   */
+  burnedDown?: boolean;
+  /**
    * Unit id of the police car holding at the scene after an arrest (`phase` 'resolved', not escaped). The sim keeps
    * the car parked for `ARREST_HOLD_SEC` so the suspect can be walked to it, then sends it home and clears this.
    */
