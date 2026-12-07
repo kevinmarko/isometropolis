@@ -113,7 +113,7 @@ describe('roads never change by themselves', () => {
     }
   });
 
-  it('other civs still widen under load but are never given a highway', { timeout: 120_000 }, async () => {
+  it('other civs still widen under load, keeping the road type', { timeout: 120_000 }, async () => {
     const world = flatWorld();
     const ai = world.civs.find((c) => c.id !== world.chosenCivId && c.isAlive);
     expect(ai).toBeDefined();
@@ -138,9 +138,8 @@ describe('roads never change by themselves', () => {
     for (const x of xs) {
       const t = world.tiles[Y0 + 4][x];
       if (t.structure !== 'road') continue;
-      expect(t.roadStyle).not.toBe('highway');
-      expect(t.roadStyle).not.toBe('highway_elevated');
-      if (t.roadStyle !== 'street') widened++;
+      expect(t.roadStyle).toBe('street');
+      if (t.level > (x % 2 === 0 ? 2 : 3)) widened++;
     }
     expect(widened).toBeGreaterThan(0);
   });

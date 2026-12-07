@@ -314,7 +314,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   const hardShortage = Boolean(sys && (sys.unroadedBuildings > 0 || sys.unwateredBuildings > 0 || sys.unpoweredBuildings > 0));
   const congestionLeads = congestionTop && !hardShortage;
   const congestionAdvice = worstJam
-    ? `Worst bottleneck at (${worstJam.x},${worstJam.y}): +${Math.round(worstJam.delaySec)}s delay, v/c ${worstJam.vcRatio.toFixed(2)} — widen it into an Avenue or add a Transit Depot 🚌 / Metro Station 🚇.`
+    ? `Worst bottleneck at (${worstJam.x},${worstJam.y}): +${Math.round(worstJam.delaySec)}s delay, v/c ${worstJam.vcRatio.toFixed(2)} — widen it, build a second route, or add a Transit Depot 🚌 / Metro Station 🚇.`
     : 'Widen congested streets into Lv.2/3 Avenues or add a Transit Depot 🚌 / Metro Station 🚇.';
   reports.push({
     id: 'treasury',

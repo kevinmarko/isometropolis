@@ -53,6 +53,8 @@ billing and is not a merge gate).
 - Rendering: keep the vertex-colour, merged-batch / instancing approach. Do not add per-object meshes per building,
   flame or person. Respect the LOD ranges (`detail()` / `farOnly()` in `kit.ts`) and the perf budget test.
 - Do not reintroduce music (removed on purpose).
+- A road keeps the type it was built as. Nothing (brush, corridor drag, quick fix, AI) may turn a street or avenue into
+  another type; widening only raises its `level` (`roadTypeStays.test.ts`).
 - A new building type has a checklist: use the `add-building` skill (and `docs/guides/adding-a-building.md`).
 - Add player-visible text in plain language: say what is wrong and what to build, not the internal variable.
 - Commit messages say what the player sees change, not which functions moved.

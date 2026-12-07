@@ -107,13 +107,13 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     );
     expect(steepHillRec.tool).toBe('civ_road');
 
-    // Congested street (Era 2) -> widen to avenue_4lane
+    // Congested street -> widen it, keeping its type
     const congestedStreet = recommendSmartToolForTile(
       makeBaseTile({ structure: 'road', roadStyle: 'street', trafficLoad: 72 }),
       2
     );
     expect(congestedStreet.tool).toBe('civ_road');
-    expect(congestedStreet.roadStyle).toBe('avenue_4lane');
+    expect(congestedStreet.roadStyle).toBe('street');
 
     // Severe gridlock in Era 3+ -> Subway relief
     const gridlockEra3 = recommendSmartToolForTile(

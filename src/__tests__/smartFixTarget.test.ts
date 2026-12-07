@@ -51,7 +51,8 @@ describe('Smart Fix target', () => {
     for (let x = 2; x <= 8; x++) road(g, x, 5, 75);
     for (let x = 9; x <= 14; x++) road(g, x, 5, 20);
     const rec = recommendSmartToolForTile(g[5][4], 2);
-    expect(rec.roadStyle).toBe('avenue_4lane');
+    // widening keeps the road's type (a road with no style set is cobble)
+    expect(rec.roadStyle).toBe('cobble');
     const t = locateSmartFixTarget(g, 4, 5, rec)!;
     // The corridor is where to drag the wider road, so it is the spot.
     expect(keys(t.spot)).toEqual(keys([2, 3, 4, 5, 6, 7, 8].map((x) => ({ x, y: 5 }))));

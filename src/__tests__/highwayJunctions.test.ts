@@ -188,11 +188,12 @@ describe('expressway junctions', () => {
       for (const pt of all) for (const v of pt) expect(Number.isFinite(v)).toBe(true);
       const ox = p.origin.x;
       const oy = p.origin.y;
-      // Loops keep their 0.19 half width inside the footprint
+      // Loops keep their 0.19 half width inside the footprint. A T's ramps also reach the edge the joining road
+      // comes in by (north here), end on, to meet it.
       for (const pt of p.loops.flat()) {
         expect(pt[0]).toBeGreaterThanOrEqual(ox + 0.19 - 1e-6);
         expect(pt[0]).toBeLessThanOrEqual(ox + p.w - 0.19 + 1e-6);
-        expect(pt[2]).toBeGreaterThanOrEqual(oy + 0.19 - 1e-6);
+        expect(pt[2]).toBeGreaterThanOrEqual(oy + (kind === 'T' ? 0 : 0.19) - 1e-6);
         expect(pt[2]).toBeLessThanOrEqual(oy + p.h - 0.19 + 1e-6);
       }
       const gradeY = p.baseY + ROAD_LIFT;
@@ -220,6 +221,36 @@ describe('expressway junctions', () => {
       // The lower road runs on the other road's centre line
       for (const q of p.lowerDeck) expect(upperNS ? q[2] : q[0]).toBeCloseTo(upperNS ? 44.5 : 45.5, 5);
       expect(p.loops.length).toBe(kind === 'X' ? 4 : 2);
+    }
+  }, 60000);
+
+  it('a T has no dead end: both ramps start on the joining road and end up on the flyover', () => {
+    for (const from of ['north', 'south', 'east', 'west'] as const) {
+      const w = arena();
+      const ns = from === 'east' || from === 'west'; // the through road, which flies over
+      drag(w, ns ? { x: 45, y: 36 } : { x: 36, y: 44 }, ns ? { x: 45, y: 54 } : { x: 54, y: 44 });
+      const start = { north: { x: 45, y: 36 }, south: { x: 45, y: 54 }, east: { x: 54, y: 44 }, west: { x: 36, y: 44 } }[from];
+      drag(w, start, { x: 45 + (from === 'east' ? 1 : from === 'west' ? -1 : 0), y: 44 + (from === 'south' ? 1 : from === 'north' ? -1 : 0) });
+      const p = getCloverleafPaths(w.tiles[44][45], mesh, w.tiles);
+      expect(p.loops.length, from).toBe(2);
+      // the edge of the footprint the joining road arrives at
+      const edge = {
+        north: { x: 45.5, z: p.origin.y },
+        south: { x: 45.5, z: p.origin.y + p.h },
+        west: { x: p.origin.x, z: 44.5 },
+        east: { x: p.origin.x + p.w, z: 44.5 },
+      }[from];
+      for (const ramp of p.loops) {
+        const ends = [ramp[0], ramp[ramp.length - 1]].sort((a, b) => a[1] - b[1]);
+        const [low, high] = ends;
+        expect(low[1], from).toBeCloseTo(p.baseY + ROAD_LIFT, 3);
+        expect(Math.hypot(low[0] - edge.x, low[2] - edge.z), from).toBeLessThan(0.25);
+        expect(high[1], from).toBeCloseTo(p.baseY + HIGHWAY_DECK_H, 2);
+        expect(Math.hypot(high[0] - 45.5, high[2] - 44.5), from).toBeLessThan(0.45);
+      }
+      // the lower road stops at the fork, well short of the flyover
+      for (const q of p.lowerDeck) expect(Math.hypot(q[0] - 45.5, q[2] - 44.5), from).toBeGreaterThan(0.9);
+      expect(p.lowerCapStart || p.lowerCapEnd).toBe(false);
     }
   }, 60000);
 

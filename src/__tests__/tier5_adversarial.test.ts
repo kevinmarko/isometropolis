@@ -1641,16 +1641,18 @@ describe('M7-T5 Phase 2 Iteration 2 White-Box Adversarial Hardening (Findings 1â
       outPt: [...t2.curveGeom!.outPt],
     };
 
-    // Restyle t1 via applyToolToTiles('civ_road', ...)
+    // Widen t1 via applyToolToTiles('civ_road', ...); another style would leave it alone
     w.setRoadStyle('street');
+    expect(w.applyToolToTiles('civ_road', [c1]).appliedCount).toBe(0);
+    w.setRoadStyle('cobble');
     expect(w.applyToolToTiles('civ_road', [c1]).appliedCount).toBe(1);
-    expect(t1.roadStyle).toBe('street');
+    expect(t1.roadStyle).toBe('cobble');
     expect(t1.curveGeom).toBeDefined();
     expect(t1.curveGeom!.inPt).toEqual(snap1.inPt);
     expect(t1.curveGeom!.ctrlPt).toEqual(snap1.ctrlPt);
     expect(t1.curveGeom!.outPt).toEqual(snap1.outPt);
 
-    // Restyle t2 via straight applyCorridorPlan('civ_road', ...)
+    // Cross t2 with a straight street via applyCorridorPlan('civ_road', ...): t2 stays cobble
     const straightRestyle = planCorridorDrag(w, {
       tool: 'civ_road',
       start: { x: c2.x, y: c2.y - 1 },
@@ -1658,7 +1660,7 @@ describe('M7-T5 Phase 2 Iteration 2 White-Box Adversarial Hardening (Findings 1â
       straightLock: true,
     });
     expect(w.applyCorridorPlan(straightRestyle, { tool: 'civ_road', roadStyle: 'street' }).appliedCount).toBeGreaterThanOrEqual(1);
-    expect(t2.roadStyle).toBe('street');
+    expect(t2.roadStyle).toBe('cobble');
     expect(t2.curveGeom).toBeDefined();
     expect(t2.curveGeom!.inPt).toEqual(snap2.inPt);
     expect(t2.curveGeom!.ctrlPt).toEqual(snap2.ctrlPt);
@@ -1775,10 +1777,9 @@ describe('M7-T5 Phase 2 Iteration 3 White-Box Adversarial Hardening (Findings 1â
     const origDiag = curvedBridgeTile.diagEdges;
 
     w.setRoadStyle('street');
-    const restyleRes = w.applyToolToTiles('civ_road', [{ x: curvedBridgeTile.x, y: curvedBridgeTile.y }]);
-    expect(restyleRes.appliedCount).toBe(1);
+    expect(w.applyToolToTiles('civ_road', [{ x: curvedBridgeTile.x, y: curvedBridgeTile.y }]).appliedCount).toBe(0);
     expect(curvedBridgeTile.structure).toBe('bridge');
-    expect(curvedBridgeTile.roadStyle).toBe('street');
+    expect(curvedBridgeTile.roadStyle).toBe('cobble');
     expect(curvedBridgeTile.curveGeom).toBeDefined();
     expect(curvedBridgeTile.curveGeom!.inPt).toEqual(origCurve.inPt);
     expect(curvedBridgeTile.curveGeom!.ctrlPt).toEqual(origCurve.ctrlPt);
@@ -1997,11 +1998,12 @@ describe('M7-T5 Phase 2 Iteration 3 White-Box Adversarial Hardening (Findings 1â
     expect(roadInterior.hasRailCrossing).toBeFalsy();
     expect(roadInterior.hasOverpass).toBeFalsy();
 
-    // Same-kind road restyle over road tunnel bore remains allowed
-    w.setRoadStyle('cobble');
-    expect(w.applyToolToTiles('civ_road', [{ x: 33, y: 30 }]).appliedCount).toBe(1);
+    // Another road style over a road tunnel bore leaves it as built
+    const builtAs = roadInterior.tunnelTube!.roadStyle;
+    w.setRoadStyle(builtAs === 'cobble' ? 'street' : 'cobble');
+    expect(w.applyToolToTiles('civ_road', [{ x: 33, y: 30 }]).appliedCount).toBe(0);
     expect(roadInterior.tunnelTube?.kind).toBe('road');
-    expect(roadInterior.tunnelTube?.roadStyle).toBe('cobble');
+    expect(roadInterior.tunnelTube?.roadStyle).toBe(builtAs);
   });
 });
 
@@ -2027,7 +2029,7 @@ describe('M7-T5 Phase 2 Iteration 4 White-Box Adversarial Hardening (Findings 1â
     }
   };
 
-  it('Finding 1: curved corridor restyle (tree_avenue and highway) over existing road tunnel bore preserves tunnelTube, isTunnel, falsy hasOverpass, and clean undo/redo', () => {
+  it('Finding 1: curved corridors (tree_avenue and highway) over an existing road tunnel bore leave it as built, with clean undo/redo', () => {
     const w = makeM7CleanArena(3, 18, 42, 20, 40);
     clearTunnelTestPatch(w, 18, 42, 20, 40);
 
@@ -2083,20 +2085,20 @@ describe('M7-T5 Phase 2 Iteration 4 White-Box Adversarial Hardening (Findings 1â
 
     expect(
       w.applyCorridorPlan(treeCurve, { tool: 'civ_road', approveTunnel: false, roadStyle: 'tree_avenue' }).appliedCount
-    ).toBeGreaterThanOrEqual(treeCurve.coords.length);
+    ).toBeGreaterThanOrEqual(treeCurve.coords.length - treeTouchedBoreTiles.length);
 
     for (const bt of treeTouchedBoreTiles) {
       expect(bt.isTunnel).toBe(true);
       expect(bt.tunnelTube?.kind).toBe('road');
       expect(bt.tunnelTube?.groupId).toBe(origGroupId);
-      expect(bt.tunnelTube?.roadStyle).toBe('tree_avenue');
+      expect(bt.tunnelTube?.roadStyle).toBe('street');
       expect(bt.hasOverpass).toBeFalsy();
     }
     expect(westPortal.tunnelTube?.isPortal).toBe(true);
     expect(interior28.tunnelTube?.isPortal).toBe(false);
     expect(interior29.tunnelTube?.isPortal).toBe(false);
 
-    // 2. Curved 'highway' drag across portal (27,30) and interior with approveTunnel: false
+    // 2. A highway curve along the same bore is refused whole: it would take over the street
     const hwyCurve = planCorridorDrag(w, {
       tool: 'civ_road',
       start: { x: 27, y: 33 },
@@ -2105,52 +2107,26 @@ describe('M7-T5 Phase 2 Iteration 4 White-Box Adversarial Hardening (Findings 1â
       mode: 'curve',
       roadStyle: 'highway',
     });
-    expect(hwyCurve.valid).toBe(true);
-    const hwyTouchedBoreTiles = hwyCurve.coords
-      .filter((c) => c.y === 30 && c.x >= 27 && c.x <= 32)
-      .map((c) => w.tiles[c.y][c.x]);
-    expect(hwyTouchedBoreTiles.length).toBeGreaterThanOrEqual(3);
+    expect(hwyCurve.valid).toBe(false);
+    expect(w.applyCorridorPlan(hwyCurve, { tool: 'civ_road', approveTunnel: false, roadStyle: 'highway' }).appliedCount).toBe(0);
 
-    expect(
-      w.applyCorridorPlan(hwyCurve, { tool: 'civ_road', approveTunnel: false, roadStyle: 'highway' }).appliedCount
-    ).toBeGreaterThanOrEqual(hwyCurve.coords.length);
-
-    for (const bt of hwyTouchedBoreTiles) {
-      expect(bt.isTunnel).toBe(true);
-      expect(bt.tunnelTube?.kind).toBe('road');
-      expect(bt.tunnelTube?.groupId).toBe(origGroupId);
-      expect(bt.tunnelTube?.roadStyle).toBe('highway');
-      expect(bt.hasOverpass).toBeFalsy();
-    }
+    // 3. Clean undo() / redo() of the avenue drag: the bore is the same street throughout
+    const boreAsBuilt = (): void => {
+      for (let x = 27; x <= 33; x++) {
+        expect(w.tiles[30][x].isTunnel).toBe(true);
+        expect(w.tiles[30][x].tunnelTube?.kind).toBe('road');
+        expect(w.tiles[30][x].tunnelTube?.groupId).toBe(origGroupId);
+        expect(w.tiles[30][x].tunnelTube?.roadStyle).toBe('street');
+        expect(w.tiles[30][x].hasOverpass).toBeFalsy();
+      }
+    };
+    boreAsBuilt();
     expect(westPortal.tunnelTube?.isPortal).toBe(true);
-    expect(westPortal.hasOverpass).toBeFalsy();
-    expect(eastPortal.tunnelTube?.roadStyle).toBe('street');
-
-    // 3. Clean undo() / redo() across both corridor restyles
+    expect(eastPortal.tunnelTube?.isPortal).toBe(true);
     expect(w.undo().restored).toBe(true);
-    for (const bt of treeTouchedBoreTiles) {
-      expect(bt.isTunnel).toBe(true);
-      expect(bt.tunnelTube?.kind).toBe('road');
-      expect(bt.tunnelTube?.roadStyle).toBe('tree_avenue');
-      expect(bt.hasOverpass).toBeFalsy();
-    }
-    expect(w.undo().restored).toBe(true);
-    for (let x = 27; x <= 33; x++) {
-      expect(w.tiles[30][x].isTunnel).toBe(true);
-      expect(w.tiles[30][x].tunnelTube?.kind).toBe('road');
-      expect(w.tiles[30][x].tunnelTube?.roadStyle).toBe('street');
-      expect(w.tiles[30][x].hasOverpass).toBeFalsy();
-    }
-
+    boreAsBuilt();
     expect(w.redo().restored).toBe(true);
-    expect(w.redo().restored).toBe(true);
-    for (const bt of hwyTouchedBoreTiles) {
-      expect(bt.isTunnel).toBe(true);
-      expect(bt.tunnelTube?.kind).toBe('road');
-      expect(bt.tunnelTube?.groupId).toBe(origGroupId);
-      expect(bt.tunnelTube?.roadStyle).toBe('highway');
-      expect(bt.hasOverpass).toBeFalsy();
-    }
+    boreAsBuilt();
   });
 
   it('Finding 2: approved tunnel bores do not absorb existing opposite-kind surface mountain road/rail or portal intersections', () => {

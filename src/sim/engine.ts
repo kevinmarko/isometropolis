@@ -155,6 +155,8 @@ import {
 import {
   canStampElevatedDeckTile,
   elRailInHighwayPath,
+  streetInHighwayPath,
+  streetInHighwayReason,
   isHighwayOverpass,
   chooseRampConnectDir,
   partnerOffsetFor,
@@ -694,6 +696,18 @@ function corridorMakesOverpass(t: Tile, roadStyle: RoadStyle): boolean {
   const crossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
   return crossRoad || t.structure === 'rail_track' || t.structure === 'rail_bridge' || Boolean(t.hasRailCrossing);
 }
+
+/**
+ * A road keeps the type it was built as: dragging another type over it leaves it alone (demolish it to change it).
+ * The one write allowed is an expressway crossing a street, which carries the expressway over that tile.
+ */
+function roadKeepsType(t: Tile, roadStyle: RoadStyle): boolean {
+  if (t.structure !== 'road' && t.structure !== 'bridge' && t.structure !== 'drawbridge') return false;
+  if (getEffectiveRoadStyle(t) === roadStyle) return false;
+  return !(t.structure === 'road' && corridorMakesOverpass(t, roadStyle));
+}
+
+const ROAD_KEEPS_TYPE_REASON = 'Roads keep the type they were built as. Demolish this one first to change it.';
 
 export class WorldState implements WorldContext {
   public static readonly WARFARE_PACING_DEFS = WARFARE_PACING_DEFS;
@@ -4877,6 +4891,10 @@ export class WorldState implements WorldContext {
       };
     }
 
+    if (tool === 'civ_road' && this.activeRoadStyle === 'highway' && streetInHighwayPath(this.tiles, coords)) {
+      return emptyDetails("A highway can't replace a street");
+    }
+
     let valid = 0;
     let woodCost = 0;
     let stoneCost = 0;
@@ -4884,17 +4902,27 @@ export class WorldState implements WorldContext {
     let housingDelta = 0;
     let jobsDelta = 0;
     let widenCount = 0;
-    let convertCount = 0;
+    let keptType = 0;
     let sidewalkSubwayCount = 0;
     let underViaduct = false;
     const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
 
-    for (const c of coords) {
+    for (let i = 0; i < coords.length; i++) {
+      const c = coords[i];
       const t = this.tiles[c.y]?.[c.x];
       if (!t) continue;
       const st = this.resolveDecreeStructure(tool, t);
       if (tool === 'civ_viaduct_station' ? !this.canPlaceViaductStation(t) : !this.canPlaceDecreeAt(t, st)) {
         underViaduct ||= tool !== 'civ_viaduct_station' && this.viaductInTheWay(t, st);
+        continue;
+      }
+      if (
+        tool === 'civ_road' &&
+        (st === 'road' || st === 'bridge') &&
+        roadKeepsType(t, this.activeRoadStyle) &&
+        !this.passesUnderExpressway(t, this.activeRoadStyle, coords[i - 1], coords[i + 1])
+      ) {
+        keptType++;
         continue;
       }
       valid++;
@@ -4922,9 +4950,6 @@ export class WorldState implements WorldContext {
       }
 
       if (st === 'road' || st === 'bridge') {
-        if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'pedestrian_street') {
-          convertCount++;
-        }
         if (!this.infiniteMana) {
           const isBridge = st === 'bridge';
           const isTunnel = !isBridge && t.elevation >= 3;
@@ -5001,9 +5026,7 @@ export class WorldState implements WorldContext {
             : `${valid} Subway Stn(s)`
           : widenCount > 0 && widenCount === valid
             ? `Widen ${widenCount} road(s)`
-            : convertCount > 0 && convertCount === valid
-              ? `Convert ${convertCount} → ${styleDef.shortLabel}`
-              : widenCount > 0 || convertCount > 0
+            : widenCount > 0
                 ? `${valid} ${styleDef.shortLabel} ops`
                 : tool === 'civ_aqueduct'
                   ? isWaterPipeEra(chosen.era)
@@ -5014,9 +5037,11 @@ export class WorldState implements WorldContext {
                     : valid === 1
                       ? STRUCTURE_DEFS[sampleSt]?.label || `${valid} blueprint(s)`
                       : `${valid} blueprint(s)`
-        : blockedEra
-          ? `Requires ${ERA_DEFS[styleDef.minEra].name}`
-          : underViaduct && this.eraAllows(sampleSt)
+        : keptType > 0
+          ? 'Roads keep their type'
+          : blockedEra
+            ? `Requires ${ERA_DEFS[styleDef.minEra].name}`
+            : underViaduct && this.eraAllows(sampleSt)
             ? VIADUCT_BLOCK_REASON
             : 'Blocked';
 
@@ -5279,6 +5304,21 @@ export class WorldState implements WorldContext {
     return this.activeRoadStyle === 'highway'
       ? Math.min(3, ROAD_STYLE_DEFS.highway.defaultLevel)
       : MAX_UPGRADE_LEVEL;
+  }
+
+  /** A street drawn straight across an expressway passes under it, so the expressway stays whole. */
+  private passesUnderExpressway(t: Tile, roadStyle: RoadStyle, prev: Coord | undefined, next: Coord | undefined): boolean {
+    if (roadStyle === 'highway' || !prev || !next) return false;
+    if (t.structure !== 'road' || getEffectiveRoadStyle(t) !== 'highway') return false;
+    if (t.hasOverpass || t.hasRailCrossing || t.tunnelTube || t.elevatedDeck || t.elevation >= 3) return false;
+    const dx = t.x - prev.x;
+    const dy = t.y - prev.y;
+    if (next.x - t.x !== dx || next.y - t.y !== dy || Math.abs(dx) + Math.abs(dy) !== 1) return false;
+    const expressway = (x: number, y: number): boolean => {
+      const n = this.tiles[y]?.[x];
+      return n?.structure === 'road' && getEffectiveRoadStyle(n) === 'highway';
+    };
+    return expressway(t.x + dy, t.y + dx) && expressway(t.x - dy, t.y - dx);
   }
 
   /** True when the chosen civ's age (or Inf. Mana) allows `st`. */
@@ -6193,7 +6233,7 @@ export class WorldState implements WorldContext {
         groupId,
         kind,
         axis,
-        roadStyle: kind === 'road' ? roadStyle : undefined,
+        roadStyle: kind === 'road' ? (t.structure === 'road' ? getEffectiveRoadStyle(t) : roadStyle) : undefined,
         roadDir: travelDir,
         ownerCivId: civId,
         isPortal,
@@ -6752,6 +6792,11 @@ export class WorldState implements WorldContext {
       return { appliedCount: laid, faithSpent: 0, sound: 'place' };
     }
 
+    if (!isRail && roadStyle === 'highway' && (toolOverride === undefined || toolOverride === 'civ_road')) {
+      const street = streetInHighwayPath(this.tiles, plan.coords);
+      if (street) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: streetInHighwayReason(street) };
+    }
+
     // The placement checks (canPlaceDecreeAt, bridge era gate) read the active road style, so run them with the
     // style this corridor is laying.
     const prevStyle = this.activeRoadStyle;
@@ -6807,6 +6852,8 @@ export class WorldState implements WorldContext {
     const addDefCost = (d: { woodCost: number; stoneCost: number; goldCost: number }) =>
       addCost({ wood: d.woodCost, stone: d.stoneCost, gold: d.goldCost });
     let blocked = 0;
+    let keptType = 0;
+    const underpasses: Tile[] = [];
 
     // Bridge spans: every deck tile must pass the same check as a plain bridge drag, or the span is left out.
     const deckSt: StructureType = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
@@ -6899,7 +6946,13 @@ export class WorldState implements WorldContext {
         } else blocked++;
         continue;
       }
-      if (t.structure === 'road' && getEffectiveRoadStyle(t) === roadStyle) {
+      const i = plan.coords.indexOf(c);
+      if (this.passesUnderExpressway(t, roadStyle, plan.coords[i - 1], plan.coords[i + 1])) {
+        underpasses.push(t);
+        actions.set(k, 'keep');
+        addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
+      } else if (t.structure === 'road' && (getEffectiveRoadStyle(t) === roadStyle || roadKeepsType(t, roadStyle))) {
+        if (roadKeepsType(t, roadStyle)) keptType++;
         actions.set(k, 'keep');
       } else if (this.resolveDecreeStructure('civ_road', t) === 'road' && this.canPlaceDecreeAt(t, 'road')) {
         actions.set(k, 'road');
@@ -6912,7 +6965,8 @@ export class WorldState implements WorldContext {
     let buildCount = boreKeys.size;
     for (const sp of spansToBuild) buildCount += sp.coords.length;
     for (const a of actions.values()) if (a !== 'keep') buildCount++;
-    if (buildCount === 0) {
+    if (buildCount === 0 && underpasses.length === 0) {
+      if (blocked === 0 && keptType > 0) return fail(ROAD_KEEPS_TYPE_REASON);
       return fail(
         blocked > 0
           ? `Nothing built: ${blocked} tile${blocked === 1 ? ' is' : 's are'} blocked (other civs' land, protected buildings or impassable ground).`
@@ -6932,6 +6986,12 @@ export class WorldState implements WorldContext {
     let overwroteBuildingOrPad = false;
     let lostLargerTerrRadius = false;
     const touchedCoords: Coord[] = [];
+    for (const t of underpasses) {
+      t.hasOverpass = true;
+      this.markTileDirty(t.x, t.y, true, 'road');
+      touchedCoords.push({ x: t.x, y: t.y });
+      applied++;
+    }
     const newlyPlacedAnchorKeys = new Set<number>();
     const notePreTile = (pre: Tile | undefined, newRad = 1): void => {
       if (!pre) return;
@@ -7208,6 +7268,11 @@ export class WorldState implements WorldContext {
     const def = TOOL_DEFS[tool];
     const center = coords[coords.length - 1];
     const chosen = this.getChosenCiv();
+
+    if (tool === 'civ_road' && this.activeRoadStyle === 'highway') {
+      const street = streetInHighwayPath(this.tiles, coords);
+      if (street) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: streetInHighwayReason(street) };
+    }
 
     if (tool === 'rally_banner') {
       const t = this.tiles[center.y]?.[center.x];
@@ -8369,6 +8434,8 @@ export class WorldState implements WorldContext {
 
       if (tool === 'civ_highway_ramp') coords = this.withTwinRamps(coords);
       let placed = 0;
+      /** Road tiles left alone because they are another type. */
+      let keptType = 0;
       let activeBridgeGroupId: number | null = null;
       const newlyPlacedRoads: Coord[] = [];
       let overwroteBuildingOrPad = false;
@@ -8479,7 +8546,7 @@ export class WorldState implements WorldContext {
                   appliedCount: 0,
                   faithSpent: 0,
                   sound: 'click',
-                  reason: `${chosen.name} needs ${stoneCost}🪨 ${goldCost}🪙 to widen to Lv.${nextLevel} ${nextLevel === 2 ? 'Avenue' : nextLevel === 3 ? 'Boulevard' : 'Grand Arterial'}.`,
+                  reason: `${chosen.name} needs ${stoneCost}🪨 ${goldCost}🪙 to widen this road to Lv.${nextLevel}.`,
                 };
               }
               break;
@@ -8495,6 +8562,28 @@ export class WorldState implements WorldContext {
           t.buildProgress = 100;
           touchedCoords.push({ x: t.x, y: t.y });
           placed++;
+          continue;
+        }
+
+        if ((st === 'road' || st === 'bridge') && this.passesUnderExpressway(t, this.activeRoadStyle, coords[cIdx - 1], coords[cIdx + 1])) {
+          const d = ROAD_STYLE_DEFS[this.activeRoadStyle];
+          if (!this.infiniteMana) {
+            if (chosen.wood < d.woodCost || chosen.stone < d.stoneCost || chosen.gold < d.goldCost) {
+              if (placed > 0) break;
+              return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `${chosen.name} needs ${d.woodCost}🪵 ${d.stoneCost}🪨 ${d.goldCost}🪙 for ${d.label}.` };
+            }
+            chosen.wood -= d.woodCost;
+            chosen.stone -= d.stoneCost;
+            chosen.gold -= d.goldCost;
+          }
+          t.hasOverpass = true;
+          touchedCoords.push({ x: t.x, y: t.y });
+          this.markTileDirty(t.x, t.y);
+          placed++;
+          continue;
+        }
+        if ((st === 'road' || st === 'bridge') && roadKeepsType(t, this.activeRoadStyle)) {
+          keptType++;
           continue;
         }
 
@@ -8907,6 +8996,7 @@ export class WorldState implements WorldContext {
         this.pendingCitySystemsSync = false;
         return { appliedCount: placed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
       }
+      if (keptType > 0) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: ROAD_KEEPS_TYPE_REASON };
       const sampleTile = this.tiles[center.y]?.[center.x];
       const sampleSt = sampleTile ? this.resolveDecreeStructure(tool, sampleTile) : 'none';
       const roadStyleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];

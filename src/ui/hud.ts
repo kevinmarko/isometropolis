@@ -2149,7 +2149,7 @@ export class HudView {
                                   : tile.structure === 'substation'
                                     ? '🔌 Municipal Grid Substation — silent 6-tile power transformer relay (zero smog)'
                                     : tile.structure === 'road' && roadStyleDef
-                                      ? `${roadStyleDef.label} · Lv ${tile.level} · ${roadStyleDef.speedMult}× speed · ${roadStyleDef.capacityCap}× cap${tile.manualStopKind ? ` · ${tile.manualStopKind === 'tram' ? '🚋 Tram Stop' : '🚌 Manual Bus Stop'}` : tile.hasSubwayStation ? ' · 🚇 Sidewalk Subway Station active' : ''} — switch Road Type to convert in place${tile.level < MAX_UPGRADE_LEVEL ? ' or widen/upgrade up to Lv 4' : ''}`
+                                      ? `${roadStyleDef.label} · Lv ${tile.level} · ${roadStyleDef.speedMult}× speed · ${roadStyleDef.capacityCap}× cap${tile.manualStopKind ? ` · ${tile.manualStopKind === 'tram' ? '🚋 Tram Stop' : '🚌 Manual Bus Stop'}` : tile.hasSubwayStation ? ' · 🚇 Sidewalk Subway Station active' : ''}${tile.level < MAX_UPGRADE_LEVEL ? ' — paint the same road type over it to widen, up to Lv 4' : ''}. Demolish it first to change its type`
                                       : tile.structure === 'bridge' && roadStyleDef
                                         ? `${BRIDGE_KIND_DEFS[tile.bridgeKind ?? 'stone_arch']?.label ?? roadStyleDef.bridgeLabel} · ${roadStyleDef.speedMult}× speed`
                                         : tile.structure === 'rail_track'
