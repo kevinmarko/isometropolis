@@ -50,9 +50,9 @@ const MAX_ACTIVE_CRIMES = 3;
 const FIRE_COOLDOWN_TICKS = 20;
 const CRIME_COOLDOWN_TICKS = 10;
 /** Unattended fires reach severity 2 and 3 after this many ticks each. */
-const FIRE_GROW_TICKS = 14;
+const FIRE_GROW_TICKS = 7;
 /** Hit points a burning building loses per tick, as a share of its max, per severity step. */
-const FIRE_DAMAGE_PER_SEVERITY = 0.012;
+const FIRE_DAMAGE_PER_SEVERITY = 0.025;
 /** A crime nobody answers ends (the culprits get away) after this many ticks plus the per-severity extra. */
 const CRIME_ESCAPE_TICKS = 30;
 /** Responders further than this from an incident are not dispatched. */
@@ -463,7 +463,16 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
 }
 
 function burnDown(ctx: WorldContext, inc: CityIncident): void {
+  inc.burnedDown = true;
   ctx.destroyStructureAt(inc.x, inc.y, true);
+  // Clear onFire & scorch the burned footprint so freshly collapsed buildings hand off cleanly to collapse burst + smoldering charred rubble.
+  eachFootprintTile(ctx, inc, (ft) => {
+    ft.onFire = 0;
+    if (ft.terrain === 'grass' || ft.terrain === 'fertile' || ft.terrain === 'forest') {
+      ft.terrain = 'scorched';
+    }
+    ctx.markTileDirty?.(ft.x, ft.y);
+  });
   const civ = ctx.getCiv(inc.civId);
   if (civ && civ.id === ctx.chosenCivId) {
     ctx.addChronicle(
@@ -523,7 +532,7 @@ function advanceIncident(ctx: WorldContext, inc: CityIncident, active: ReadonlyS
       burnDown(ctx, inc);
       return;
     }
-    if (inc.phase === 'active' && inc.severity === 3 && age % 6 === 0 && ctx.rng() < 0.35) {
+    if (inc.phase === 'active' && inc.severity === 3 && age % 3 === 0 && ctx.rng() < 0.35) {
       const fires = countActive(ctx, 'fire');
       if (fires < MAX_ACTIVE_FIRES + 1) igniteNeighbour(ctx, inc, active);
     }

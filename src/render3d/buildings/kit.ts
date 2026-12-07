@@ -2004,6 +2004,74 @@ export function fireAccents(f: Frame, hu: number, hv: number, y: number, seed: n
 }
 
 /**
+ * Structural decay accents for heavily damaged / broken-down buildings (`hp < 45% maxHp`, not on fire):
+ * spilled masonry rubble at the front corners + a matte yellow/charcoal condemned hazard sawhorse on the street apron.
+ * Zero emissives (`f.b.s` only) and elevated cleanly above standard `0.008..0.010` lot pads to avoid coplanar overlap.
+ */
+export function damagedAccents(f: Frame, hu: number, hv: number, seed: number): void {
+  const s = f.b.s;
+  const base = 0.013;
+  const conc = rgb('#6e685f');
+  const brick = rgb('#6c483d');
+  const dust = rgb('#857c70');
+  const hazY = rgb('#c49a2c');
+  const hazK = rgb('#2b2927');
+  const wood = rgb('#5b4632');
+
+  // Street-front condemned hazard sawhorse barricade (matte, zero emissives)
+  const bv = hv - 0.052;
+  const bu = (hash01(seed, 1, 720) - 0.5) * Math.min(0.18, hu * 0.5);
+  f.box(s, bu - 0.068, base, bv, 0.014, 0.046, 0.014, wood);
+  f.box(s, bu + 0.068, base, bv, 0.014, 0.046, 0.014, wood);
+  // Alternating matte yellow / charcoal hazard rail segments
+  f.box(s, bu - 0.045, base + 0.032, bv, 0.045, 0.018, 0.016, hazY);
+  f.box(s, bu, base + 0.032, bv, 0.045, 0.018, 0.016, hazK);
+  f.box(s, bu + 0.045, base + 0.032, bv, 0.045, 0.018, 0.016, hazY);
+
+  // Spilled masonry rubble piles at front-left & front-right corners
+  const cu = -hu + 0.085;
+  const cv = hv - 0.075;
+  f.box(s, cu, base, cv, 0.062, 0.026, 0.052, conc, { rotY: 0.35 });
+  f.box(s, cu + 0.046, base, cv - 0.018, 0.044, 0.019, 0.038, brick, { rotY: -0.45 });
+  f.box(s, cu + 0.012, base + 0.026, cv - 0.005, 0.036, 0.016, 0.03, dust, { rotY: 0.7 });
+  const ru = hu - 0.085;
+  f.box(s, ru, base, cv + 0.01, 0.052, 0.022, 0.042, brick, { rotY: -0.28 });
+  f.box(s, ru - 0.038, base, cv - 0.012, 0.036, 0.015, 0.032, conc, { rotY: 0.52 });
+}
+
+/**
+ * Neglect accents for abandoned / boarded-up lots (`isAbandonedLook(t)`, not on fire):
+ * overgrown curb weed tufts, stacked weathered boarding planks, and matte dark refuse bags along the front apron.
+ * Zero emissives (`f.b.s` only) and elevated cleanly above standard `0.008..0.010` lot pads.
+ */
+export function abandonedAccents(f: Frame, hu: number, hv: number, seed: number): void {
+  const s = f.b.s;
+  const base = 0.013;
+  const weedA = rgb('#4a5c2f');
+  const weedB = rgb('#5d6536');
+  const plank = rgb('#7a6042');
+  const plankDark = rgb('#5e4831');
+  const bag = rgb('#35383c');
+  const crate = rgb('#6a553e');
+
+  // Overgrown curb weeds along the front edge
+  for (let i = 0; i < 4; i++) {
+    const u = -hu + 0.09 + (i / 3) * Math.max(0.12, hu * 2 - 0.18) + (hash01(seed, i, 731) - 0.5) * 0.05;
+    const v = hv - 0.045 - hash01(seed, i, 732) * 0.035;
+    const h = 0.028 + hash01(seed, i, 733) * 0.022;
+    f.cyl(s, u, base, v, 0.024, h, i % 2 === 0 ? weedA : weedB, 5, 0.004);
+  }
+  // Leaning / stacked weathered boarding planks & refuse bags by the front stoop
+  const pu = hu - 0.095;
+  const pv = hv - 0.068;
+  f.box(s, pu, base, pv, 0.072, 0.014, 0.024, plank, { rotY: 0.18 });
+  f.box(s, pu - 0.005, base + 0.014, pv + 0.002, 0.064, 0.012, 0.022, plankDark, { rotY: -0.14 });
+  const bu = -hu + 0.09;
+  f.box(s, bu, base, pv, 0.04, 0.028, 0.036, bag, { rotY: 0.3 });
+  f.box(s, bu + 0.044, base, pv + 0.008, 0.034, 0.024, 0.03, crate, { rotY: -0.22 });
+}
+
+/**
  * Construction site: partial concrete frame with slabs and columns up to `progress` of the
  * target height, scaffolding around it, a fence and (for tall targets) a tower crane.
  */

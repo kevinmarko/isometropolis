@@ -18,7 +18,7 @@ export const SPRAY_DROPS = 44;
 export const MIST_PUFFS = 7;
 
 export type FxIncident = Pick<CityIncident, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' | 'severity' | 'phase' | 'progress' | 'resolvedSec'> &
-  Partial<Pick<CityIncident, 'escaped' | 'holdingResponderId' | 'responderId'>>;
+  Partial<Pick<CityIncident, 'escaped' | 'burnedDown' | 'holdingResponderId' | 'responderId'>>;
 
 const SEV_FIRE = [0, 0.4, 0.72, 1] as const;
 const SEV_SMOKE = [0, 0.5, 0.8, 1] as const;
@@ -53,13 +53,13 @@ export function smokeIntensity(inc: FxIncident): number {
   const base = SEV_SMOKE[inc.severity] ?? SEV_SMOKE[1];
   if (inc.phase === 'active') return base;
   if (inc.phase === 'on_scene') return base * (0.25 + 0.75 * (1 - clamp01(inc.progress)));
-  return base * 0.25 * resolvedFade(inc);
+  return base * (inc.burnedDown ? 0.7 : 0.25) * resolvedFade(inc);
 }
 
 /** 0..1 strength of the white steam: starts as soon as water hits, fades over `RESOLVED_FADE_SEC` once resolved. */
 export function steamIntensity(inc: FxIncident): number {
   if (inc.kind !== 'fire') return 0;
-  if (inc.phase === 'active') return 0;
+  if (inc.phase === 'active' || inc.burnedDown) return 0;
   if (inc.phase === 'on_scene') return 0.8 * clamp01(inc.progress * 2);
   return 0.8 * resolvedFade(inc);
 }
