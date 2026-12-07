@@ -622,17 +622,24 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     );
   }
 
-  // City events (sim/events.ts): what is on now, and the worst problem it is causing.
-  for (const ev of (ctx.events ?? []).filter((e) => e.civId === chosen.id && e.phase !== 'done').slice(0, 2)) {
+  // City events (sim/events.ts): live/leaving/arriving/announced events go straight into the bottom Gazette ticker
+  // (no floating pop-up banner over the map). Soonest/most active phase first, clicking focuses the venue.
+  const eventPhaseOrder = { live: 0, egress: 1, arriving: 2, announced: 3, done: 4 } as const;
+  const activeCityEvents = (ctx.events ?? [])
+    .filter((e) => e.civId === chosen.id && e.phase !== 'done')
+    .sort((a, b) => eventPhaseOrder[a.phase] - eventPhaseOrder[b.phase]);
+  for (let i = 0; i < Math.min(2, activeCityEvents.length); i++) {
+    const ev = activeCityEvents[i];
     const info = EVENT_KIND_INFO[ev.kind];
     const worst = ev.issues[0];
+    const more = i === 0 && activeCityEvents.length > 2 ? ` (+${activeCityEvents.length - 2} more)` : '';
     headlines.push({
       id: `event-${ev.id}-${ev.phase}-${worst ? worst.kind : 'ok'}`,
       text: worst
-        ? `${info.icon} ${ev.title}: ${worst.title} - ${briefFix(worst.fix)}!`
+        ? `${info.icon} ${ev.title} (${EVENT_PHASE_LABEL[ev.phase]}): ${worst.title} — ${briefFix(worst.fix)}!${more}`
         : ev.phase === 'announced'
-          ? `${info.icon} ${ev.title} is coming up: ${ev.attendance.toLocaleString('en-US')} expected.`
-          : `${info.icon} ${ev.title}: ${EVENT_PHASE_LABEL[ev.phase].toLowerCase()}.`,
+          ? `${info.icon} ${ev.title} — ${EVENT_PHASE_LABEL[ev.phase]} (${ev.attendance.toLocaleString('en-US')} expected)${more}`
+          : `${info.icon} ${ev.title} — ${EVENT_PHASE_LABEL[ev.phase]}${more}`,
       severity: worst && worst.severity >= 70 ? 'warn' : 'info',
       focusTile: { x: ev.x, y: ev.y },
     });
@@ -657,11 +664,19 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
   }
 
   // Most severe first (stable within a severity) so warnings are not the ones the cap drops.
+  // Active city events keep up to 2 reserved slots in the bottom ticker since there is no map pop-up banner.
   const rank = (sev: NewsHeadline['severity']): number =>
     sev === 'urgent' ? 0 : sev === 'warn' ? 1 : sev === 'deal' ? 2 : 3;
-  const standing = headlines
-    .map((h, i) => ({ h, i }))
-    .sort((a, b) => rank(a.h.severity) - rank(b.h.severity) || a.i - b.i)
-    .map((e) => e.h);
-  return [...standing.slice(0, 10 - chronicleHeadlines.length), ...chronicleHeadlines];
+  const sortByRank = (list: NewsHeadline[]): NewsHeadline[] =>
+    list
+      .map((h, i) => ({ h, i }))
+      .sort((a, b) => rank(a.h.severity) - rank(b.h.severity) || a.i - b.i)
+      .map((e) => e.h);
+  const standingBudget = Math.max(0, 10 - chronicleHeadlines.length);
+  const eventStanding = sortByRank(headlines.filter((h) => h.id.startsWith('event-'))).slice(0, Math.min(2, standingBudget));
+  const otherStanding = sortByRank(headlines.filter((h) => !h.id.startsWith('event-'))).slice(
+    0,
+    Math.max(0, standingBudget - eventStanding.length)
+  );
+  return [...sortByRank([...otherStanding, ...eventStanding]), ...chronicleHeadlines];
 }

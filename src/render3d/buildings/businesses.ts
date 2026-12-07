@@ -56,7 +56,13 @@ export type BusinessStructureType =
   | 'brewery'
   | 'furniture_mill'
   | 'textile_plant'
-  | 'electronics_plant';
+  | 'electronics_plant'
+  | 'business_park'
+  | 'showroom'
+  | 'data_center'
+  | 'logistics_hub'
+  | 'pharma_lab'
+  | 'auto_plant';
 
 /** Emits a steady warm mill/flagship clock dial without neon-band flicker (`e = 2.86` when lit). */
 function steadyClockDial(
@@ -1988,6 +1994,457 @@ function buildElectronicsPlant(lot: Lot): void {
   });
 }
 
+// ============================================================================
+// COMMERCIAL PARKS, TECH COMPANIES & MODERN INDUSTRIAL PARKS (6 new types)
+// ============================================================================
+
+/**
+ * 12. Corporate Business Park (`business_park`): Landscaped U-shaped low/mid-rise
+ * commercial-park headquarters framing a front entry courtyard with fountain, timber canopy,
+ * ribbon-glass corporate wings, and framed rooftop pergola terrace.
+ */
+function buildBusinessPark(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
+  const boarded = abandoned || damaged || scorched;
+  const activeLit = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 97 + lot.ty * 53;
+
+  const y0 = 0.008;
+  // Landscaped business-park lawn margin + clean central paved campus apron (non-overlapping bands)
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6b8f5e')), 0, y0);
+  const u0 = -hu * 0.84, u1 = hu * 0.84;
+  const v0 = -hv * 0.82, v1 = hv * 0.82;
+  f.rbox(f.b.s, u0, v0, u1, v1, y0, 0.006, wc(rgb('#c5bfb2')));
+  const y1 = y0 + 0.006;
+
+  const wallPal = [rgb('#d8d2c6'), rgb('#c8b6a2'), rgb('#ccd6dc'), rgb('#b87458')];
+  const glassPal = [rgb('#487694'), rgb('#3d6a78'), rgb('#547e96')];
+  const wall = wc(pick(wallPal, lot.r(71)));
+  const glass = wc(pick(glassPal, lot.r(72)));
+  const trim = wc(rgb('#e6e2da'));
+  const roofMem = wc(rgb('#4f575f'));
+
+  // Main rear corporate spine (2–3 floors) + two projecting side office wings forming a courtyard
+  const fl = Math.min(3, 1 + lot.level);
+  const spineV1 = -hv * 0.08;
+  const spineTop = windowedBlock(f, u0 + 0.03, v0 + 0.03, u1 - 0.03, spineV1, y1, fl, {
+    wall,
+    trim,
+    roof: roofMem,
+    win: glass,
+    bayW: 0.14,
+    wFrac: 0.72,
+    office: true,
+    piers: true,
+    lit: activeLit,
+    boarded,
+    clutter: false,
+  }, seed);
+
+  // Two lower flanking wings projecting forward on left and right
+  const wingFl = Math.max(1, fl - 1);
+  const wingW = (u1 - u0) * 0.28;
+  const wingV0 = spineV1 + 0.008;
+  const wingV1 = hv * 0.56;
+  const leftTop = windowedBlock(f, u0 + 0.03, wingV0, u0 + 0.03 + wingW, wingV1, y1, wingFl, {
+    wall: shade(wall, 0.96),
+    trim,
+    roof: roofMem,
+    win: glass,
+    bayW: 0.14,
+    wFrac: 0.7,
+    office: true,
+    lit: activeLit,
+    boarded,
+    clutter: false,
+  }, seed + 19);
+  windowedBlock(f, u1 - 0.03 - wingW, wingV0, u1 - 0.03, wingV1, y1, wingFl, {
+    wall: shade(wall, 0.96),
+    trim,
+    roof: roofMem,
+    win: glass,
+    bayW: 0.14,
+    wFrac: 0.7,
+    office: true,
+    lit: activeLit,
+    boarded,
+    clutter: false,
+  }, seed + 37);
+
+  // Glazed central lobby drum + cantilevered entry canopy between wings
+  const lobW = (u1 - u0) * 0.24;
+  const lobH = FLOOR_H * 1.15;
+  f.rbox(f.b.g, -lobW * 0.5, spineV1 + 0.008, lobW * 0.5, spineV1 + 0.14, y1, lobH, glass, {
+    e: activeLit > 0 ? 0.18 : 0,
+  });
+  f.rbox(f.b.m, -lobW * 0.62, spineV1 + 0.008, lobW * 0.62, spineV1 + 0.18, y1 + lobH + 0.003, 0.016, trim);
+
+  // Framed rooftop green sky-deck on left wing & mechanical penthouse on main spine
+  const pU0 = -hu * 0.36, pU1 = hu * 0.36;
+  const pV0 = v0 + 0.12, pV1 = spineV1 - 0.1;
+  if (pU1 - pU0 > 0.12 && pV1 - pV0 > 0.08) {
+    f.rbox(f.b.s, pU0, pV0, pU1, pV1, spineTop + 0.004, 0.055, wc(rgb('#6b757e')), { top: trim });
+  }
+  // Crisp white-parapet green terrace on left wing
+  parapet(f, u0 + 0.05, wingV0 + 0.02, u0 + 0.01 + wingW, wingV1 - 0.02, leftTop + 0.004, 0.018, 0.014, trim);
+  f.rbox(f.b.s, u0 + 0.068, wingV0 + 0.038, u0 - 0.008 + wingW, wingV1 - 0.038, leftTop + 0.004, 0.008, wc(rgb('#5b8c52')));
+
+  // Courtyard water feature + steady corporate monument sign
+  const courtV = (wingV0 + wingV1) * 0.5 + 0.04;
+  f.cyl(f.b.s, 0, y1, courtV, 0.075, 0.018, trim, 10);
+  f.cyl(f.b.g, 0, y1 + 0.019, courtV, 0.058, 0.005, rgb('#3cb8d4'), 10, 0.058, undefined, activeLit > 0 ? 3.2 : 0);
+
+  // Monument entrance sign by curb
+  f.rbox(f.b.s, -hu * 0.42, hv * 0.66, -hu * 0.12, hv * 0.72, y1, 0.055, wc(rgb('#3c4650')));
+  if (activeLit > 0) {
+    f.face(f.b.e, -hu * 0.27, hv * 0.72, 0, 1, -hu * 0.12, hu * 0.12, y1 + 0.018, y1 + 0.042, rgb('#86e0f7'), 2.75, 0.004);
+  }
+
+  detail(f, () => {
+    if (!boarded) {
+      car(f, hu * 0.42, hv * 0.68, true, wc(rgb('#d8dde4')), y1);
+      lampPost(f, -hu * 0.52, hv * 0.72, y1, 0.11, activeLit > 0);
+      lampPost(f, hu * 0.52, hv * 0.72, y1, 0.11, activeLit > 0);
+      flagPole(f, hu * 0.24, hv * 0.68, y1, 0.18, lot.civCol);
+    }
+  });
+}
+
+/**
+ * 13. Retail & Auto Showroom (`showroom`): Double-height glazed corner commercial-park
+ * showroom with curved/cantilevered forecourt canopy, illuminated branding pylon, and display plaza.
+ */
+function buildShowroom(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
+  const boarded = abandoned || damaged || scorched;
+  const activeLit = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+
+  const y0 = 0.008;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#525860')), 0, y0);
+  // Display apron in lighter concrete
+  f.rbox(f.b.s, -hu * 0.88, hv * 0.14, hu * 0.88, hv * 0.86, y0, 0.005, wc(rgb('#c8c4bc')));
+  const y1 = y0 + 0.005;
+
+  const accentPal = [rgb('#c83e36'), rgb('#2b6cb0'), rgb('#d68b28'), rgb('#2d8a68')];
+  const accent = wc(pick(accentPal, lot.r(73)));
+  const silver = wc(rgb('#e0e6ec'));
+  const cladding = wc(rgb('#b8c2cc')); // lifted architectural aluminum cladding (art-director contrast polish)
+  const slate = wc(rgb('#5c6672'));
+  const glass = wc(rgb('#5c8ea8'));
+
+  // Rear service & office solid box + front double-height glazed gallery pavilion
+  const u0 = -hu * 0.82, u1 = hu * 0.82;
+  const vBack = -hv * 0.82, vMid = -hv * 0.14, vFront = hv * 0.34;
+  const hHall = FLOOR_H * 1.95;
+
+  f.rbox(f.b.s, u0, vBack, u1, vMid, y0, hHall, cladding, { top: wc(rgb('#6b747e')) });
+  // Articulated 5th-facade parapet + skylight lantern on rear showroom block
+  parapet(f, u0 + 0.01, vBack + 0.01, u1 - 0.01, vMid - 0.01, y0 + hHall + 0.004, 0.022, 0.016, silver);
+  f.rbox(f.b.g, u0 + 0.12, vBack + 0.12, u1 - 0.12, vMid - 0.12, y0 + hHall + 0.006, 0.026, glass, {
+    e: activeLit > 0 ? 0.18 : 0,
+  });
+  // Glazed showroom hall cleanly forward of service block
+  f.rbox(f.b.g, u0 + 0.02, vMid + 0.008, u1 - 0.02, vFront, y0, hHall * 0.92, glass, {
+    e: activeLit > 0 ? 0.2 : 0,
+  });
+  // Crisp metallic mullions + dramatic cantilevered showroom roof fascia
+  const roofY = y0 + hHall * 0.92 + 0.004;
+  f.rbox(f.b.m, u0 - 0.02, vMid + 0.004, u1 + 0.02, vFront + 0.16, roofY, 0.032, silver);
+  // Brand accent stripe along fascia edge (offset slightly above fascia bottom, proud of +v)
+  f.rbox(f.b.s, u0 - 0.02, vFront + 0.162, u1 + 0.02, vFront + 0.174, roofY + 0.005, 0.018, accent);
+
+  // Cantilever support columns on display apron
+  for (const cu of [u0 + 0.08, 0, u1 - 0.08]) {
+    f.cyl(f.b.m, cu, y1, vFront + 0.12, 0.014, roofY - y1, silver, 8);
+  }
+
+  // Tall corner illuminated showroom pylon sign
+  const pU = hu * 0.72, pV = hv * 0.7;
+  f.rbox(f.b.s, pU - 0.04, pV - 0.028, pU + 0.04, pV + 0.028, y1, 0.28, slate);
+  f.rbox(f.b.s, pU - 0.044, pV - 0.032, pU + 0.044, pV + 0.032, y1 + 0.282, 0.024, accent);
+  if (activeLit > 0) {
+    f.face(f.b.e, pU, pV + 0.029, 0, 1, -0.032, 0.032, y1 + 0.16, y1 + 0.26, rgb('#fff2c4'), 2.85, 0.004);
+  }
+
+  detail(f, () => {
+    if (!boarded) {
+      // Display vehicles / showcase items on forecourt
+      car(f, -hu * 0.44, hv * 0.62, true, accent, y1);
+      car(f, -hu * 0.06, hv * 0.62, true, silver, y1);
+      car(f, hu * 0.3, hv * 0.62, true, wc(rgb('#2f6494')), y1);
+      hvac(f, -hu * 0.35, -hv * 0.48, y0 + hHall + 0.004, 0.14, 0.12, 0.045);
+      hvac(f, hu * 0.28, -hv * 0.48, y0 + hHall + 0.004, 0.14, 0.12, 0.045);
+    }
+  });
+}
+
+/**
+ * 14. Tech Hub & Data Center (`data_center`): Sleek clean-tech hyperscale cloud & R&D
+ * campus with ribbed silver-slate server block, glazed front innovation bridge, rooftop chiller
+ * bank + solar PV array, and cool cyan architectural status strip.
+ */
+function buildDataCenter(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
+  const boarded = abandoned || damaged || scorched;
+  const activeLit = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+
+  const y0 = 0.008;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#58626c')), 0, y0);
+
+  const shell = wc(rgb('#c8d2dc'));
+  const darkRib = wc(rgb('#4d5866'));
+  const glass = wc(rgb('#3c728c'));
+  const cyan = rgb('#4ce0ff');
+
+  // Main fortified windowless server hall
+  const u0 = -hu * 0.84, u1 = hu * 0.84;
+  const v0 = -hv * 0.8, v1 = hv * 0.28;
+  const hallH = FLOOR_H * (1.8 + Math.min(2, lot.level) * 0.55);
+  f.rbox(f.b.s, u0, v0, u1, v1, y0, hallH, shell, { top: wc(rgb('#5a6470')) });
+
+  // Vertical ribbed cooling louver fins on outer walls
+  const ribN = Math.max(4, Math.round((u1 - u0) / 0.14));
+  for (let i = 0; i < ribN; i++) {
+    const ru = u0 + 0.05 + (i + 0.5) * ((u1 - u0 - 0.1) / ribN);
+    f.box(f.b.m, ru, y0 + 0.02, v1 + 0.012, 0.018, hallH - 0.05, 0.016, darkRib);
+  }
+
+  // Front glazed R&D & network operations wing
+  const opsH = FLOOR_H * 1.45;
+  const opsV0 = v1 + 0.025, opsV1 = hv * 0.66;
+  f.rbox(f.b.g, -hu * 0.58, opsV0, hu * 0.58, opsV1, y0, opsH, glass, {
+    e: activeLit > 0 ? 0.19 : 0,
+  });
+  f.rbox(f.b.m, -hu * 0.62, opsV0 - 0.01, hu * 0.62, opsV1 + 0.02, y0 + opsH + 0.004, 0.02, shell);
+
+  // Cool cyan steady architectural accent line along upper parapet (e = 3.1, zero flicker)
+  if (activeLit > 0) {
+    f.rbox(f.b.e, u0 + 0.04, v1 + 0.014, u1 - 0.04, v1 + 0.026, y0 + hallH - 0.036, 0.014, cyan, { e: 3.1 });
+  }
+
+  // Rooftop chiller row + solar panel array cleanly elevated on roof
+  const roofY = y0 + hallH + 0.005;
+  parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, roofY, 0.024, 0.018, shell);
+  for (let i = 0; i < 3; i++) {
+    const cu = u0 + 0.16 + i * ((u1 - u0 - 0.32) / 2);
+    f.rbox(f.b.m, cu - 0.06, v0 + 0.08, cu + 0.06, v0 + 0.24, roofY, 0.055, wc(rgb('#7c8894')));
+  }
+  // Solar PV panel bank on front half of roof
+  f.rbox(f.b.g, u0 + 0.08, v0 + 0.3, u1 - 0.08, v1 - 0.08, roofY + 0.006, 0.014, wc(rgb('#264266')));
+
+  detail(f, () => {
+    // Perimeter security fence + fiber generator box
+    fence(f, -hu + 0.04, -hv + 0.04, hu - 0.04, hv - 0.04, 0.035, darkRib, 0.24, y0);
+    if (!boarded) {
+      lampPost(f, -hu * 0.72, hv * 0.78, y0, 0.11, activeLit > 0);
+      lampPost(f, hu * 0.72, hv * 0.78, y0, 0.11, activeLit > 0);
+    }
+  });
+}
+
+/**
+ * 15. Fulfillment & Cold-Storage Hub (`logistics_hub`): Wide modern industrial-park
+ * fulfillment warehouse with insulated concrete walls, color-coded logistics band, multi-bay
+ * dock levelers, backed-in semi trailers, cold-chain condenser row, and glass dispatch office.
+ */
+function buildLogisticsHub(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
+  const boarded = abandoned || damaged || scorched;
+  const activeLit = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+
+  const y0 = 0.008;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#545a60')), 0, y0);
+
+  const stripePal = [rgb('#d97724'), rgb('#2968a8'), rgb('#2b7d5e'), rgb('#b83c32')];
+  const stripe = wc(pick(stripePal, lot.r(74)));
+  const wall = wc(rgb('#d8dce0'));
+  const roofCol = wc(rgb('#6b737c'));
+  const dockDark = wc(rgb('#2a3036'));
+
+  // Main fulfillment warehouse box sitting on rear 62% of parcel; front 38% is truck court
+  const u0 = -hu * 0.88, u1 = hu * 0.88;
+  const v0 = -hv * 0.86, v1 = hv * 0.2;
+  const whH = FLOOR_H * 1.9;
+  f.rbox(f.b.s, u0, v0, u1, v1, y0, whH, wall, { top: roofCol });
+
+  // Signature logistics horizontal fascia band proud of +v wall
+  f.rbox(f.b.s, u0, v1 + 0.002, u1, v1 + 0.012, y0 + whH - 0.048, 0.032, stripe);
+
+  // Loading dock doors + yellow bumper seals + cantilevered rain canopy
+  const bays = Math.max(3, Math.round((u1 - u0) / 0.28));
+  const baySpan = (u1 - u0 - 0.28) / bays;
+  const dockStartU = u0 + 0.22;
+  for (let i = 0; i < bays; i++) {
+    const bu = dockStartU + (i + 0.5) * baySpan;
+    f.face(f.b.s, bu, v1, 0, 1, -baySpan * 0.32, baySpan * 0.32, y0 + 0.01, y0 + 0.095, dockDark, 0, 0.006);
+  }
+  f.rbox(f.b.m, dockStartU - 0.02, v1 + 0.008, u1 - 0.04, v1 + 0.075, y0 + 0.11, 0.012, wc(rgb('#4d555e')));
+
+  // Corner glazed dispatch office mezzanine on left front corner
+  f.rbox(f.b.g, u0 + 0.02, v1 + 0.014, u0 + 0.2, v1 + 0.11, y0, FLOOR_H * 1.15, wc(rgb('#4c7a96')), {
+    e: activeLit > 0 ? 0.19 : 0,
+  });
+  f.rbox(f.b.s, u0 + 0.01, v1 + 0.01, u0 + 0.21, v1 + 0.12, y0 + FLOOR_H * 1.15 + 0.003, 0.014, stripe);
+
+  // Rooftop skylights + framed perimeter parapet + cold-storage chiller units (5th-facade polish)
+  const roofY = y0 + whH + 0.005;
+  parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, roofY, 0.022, 0.016, wc(rgb('#e2e6ea')));
+  for (let i = 0; i < 3; i++) {
+    const su = u0 + 0.18 + i * ((u1 - u0 - 0.36) / 2);
+    f.rbox(f.b.g, su - 0.055, v0 + 0.12, su + 0.055, v1 - 0.12, roofY, 0.022, wc(rgb('#88b2cc')));
+  }
+
+  // Far-LOD readable yard floodlight beacon
+  if (activeLit > 0) {
+    f.box(f.b.e, u0 + 0.08, y0 + 0.18, hv * 0.78, 0.028, 0.014, 0.028, rgb('#fff0c2'), { e: 2.8 });
+  }
+
+  detail(f, () => {
+    f.cyl(f.b.m, u0 + 0.08, y0, hv * 0.78, 0.008, 0.175, wc(rgb('#788088')), 6);
+    if (!boarded) {
+      lorry(f, dockStartU + baySpan * 0.5, v1 + 0.19, y0, false, stripe, wc(rgb('#dce2e8')));
+      if (bays >= 3) lorry(f, dockStartU + baySpan * 2.5, v1 + 0.19, y0, false, wc(rgb('#dce2e8')), stripe);
+      propPallet(f, u1 - 0.12, hv * 0.7, y0, wc(rgb('#c49658')));
+      propForklift(f, -hu * 0.25, hv * 0.68, y0, 1, wc(rgb('#e2a628')));
+    }
+  });
+}
+
+/**
+ * 16. Biotech & Pharma Lab (`pharma_lab`): Crisp white aluminum & glass life-sciences
+ * cleanroom campus with twin stainless bioreactor tanks, arched glass research wing, and
+ * landscaped industrial-park buffer.
+ */
+function buildPharmaLab(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
+  const boarded = abandoned || damaged || scorched;
+  const activeLit = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 83 + lot.ty * 47;
+
+  const y0 = 0.008;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6b9468')), 0, y0);
+  f.rbox(f.b.s, -hu * 0.84, -hv * 0.82, hu * 0.84, hv * 0.82, y0, 0.006, wc(rgb('#cfd4d8')));
+  const y1 = y0 + 0.006;
+
+  const white = wc(rgb('#eef2f6'));
+  const teal = wc(rgb('#2c9492'));
+  const glass = wc(rgb('#528ea6'));
+  const steel = wc(rgb('#bfc8d2'));
+
+  // Main 2-storey white lab block on left/center
+  const u0 = -hu * 0.8, u1 = hu * 0.26;
+  const v0 = -hv * 0.76, v1 = hv * 0.44;
+  const labTop = windowedBlock(f, u0, v0, u1, v1, y1, Math.min(3, 1 + lot.level), {
+    wall: white,
+    trim: teal,
+    roof: wc(rgb('#5e6b74')),
+    win: glass,
+    bayW: 0.14,
+    wFrac: 0.72,
+    office: true,
+    lit: activeLit,
+    boarded,
+    clutter: false,
+  }, seed);
+
+  // Rooftop air-handling unit & glass skylight atrium
+  f.rbox(f.b.s, u0 + 0.08, v0 + 0.08, u1 - 0.08, v0 + 0.28, labTop + 0.004, 0.06, wc(rgb('#d4dce2')), { top: white });
+  f.rbox(f.b.g, u0 + 0.1, v0 + 0.34, u1 - 0.1, v1 - 0.1, labTop + 0.004, 0.032, glass, {
+    e: activeLit > 0 ? 0.18 : 0,
+  });
+
+  // East sterile bioreactor tank pad (3 gleaming stainless vessels + overhead pipe bridge)
+  const tankU = hu * 0.56;
+  f.rbox(f.b.s, hu * 0.32, -hv * 0.68, hu * 0.8, hv * 0.32, y1, 0.016, wc(rgb('#8c96a0')));
+  for (const tv of [-hv * 0.46, -hv * 0.12, hv * 0.16]) {
+    f.cyl(f.b.m, tankU, y1 + 0.017, tv, 0.064, 0.22, steel, 10);
+    f.dome(f.b.m, tankU, y1 + 0.237, tv, 0.064, white, 10, 4, 0.7);
+  }
+  f.hcylU(f.b.m, u1 - 0.01, tankU, -hv * 0.12, y1 + 0.17, 0.018, teal, 8);
+
+  // Clean glass entrance vestibule + steady green-teal bio accent
+  f.rbox(f.b.g, -hu * 0.48, v1 + 0.008, hu * 0.06, hv * 0.66, y1, FLOOR_H * 1.1, glass, {
+    e: activeLit > 0 ? 0.2 : 0,
+  });
+  f.rbox(f.b.s, -hu * 0.52, v1 + 0.006, hu * 0.1, hv * 0.68, y1 + FLOOR_H * 1.1 + 0.003, 0.018, teal);
+  if (activeLit > 0) {
+    f.face(f.b.e, -hu * 0.21, hv * 0.68, 0, 1, -0.1, 0.1, y1 + FLOOR_H * 1.1 + 0.006, y1 + FLOOR_H * 1.1 + 0.018, rgb('#78f2e4'), 2.9, 0.004);
+  }
+
+  detail(f, () => {
+    if (!boarded) {
+      car(f, hu * 0.48, hv * 0.66, true, white, y1);
+      lampPost(f, -hu * 0.68, hv * 0.72, y1, 0.11, activeLit > 0);
+      lampPost(f, hu * 0.68, hv * 0.72, y1, 0.11, activeLit > 0);
+    }
+  });
+}
+
+/**
+ * 17. Auto & Machinery Assembly Plant (`auto_plant`): Wide-span industrial assembly hall
+ * with twin north-light monitor ridges, steel stamping bay, dual paint-shop vent stacks,
+ * glazed engineering office, and finished vehicle staging rows on the front apron.
+ */
+function buildAutoPlant(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
+  const boarded = abandoned || damaged || scorched;
+  const activeLit = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+
+  const y0 = 0.008;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#4d535a')), 0, y0);
+
+  const bodyCol = wc(pick([rgb('#6d7c8a'), rgb('#7d6c5d'), rgb('#5e7278')], lot.r(75)));
+  const trim = wc(rgb('#d2d8de'));
+  const accent = wc(pick([rgb('#c94a34'), rgb('#d69324'), rgb('#2e6ea6')], lot.r(76)));
+
+  // Expansive main assembly hall
+  const u0 = -hu * 0.88, u1 = hu * 0.88;
+  const v0 = -hv * 0.86, v1 = hv * 0.24;
+  const hallH = FLOOR_H * 2.15;
+  f.rbox(f.b.s, u0, v0, u1, v1, y0, hallH, bodyCol, { top: wc(rgb('#586068')) });
+
+  // Twin elevated rooftop clerestory monitors running along U
+  const roofY = y0 + hallH + 0.004;
+  for (const mv of [v0 + (v1 - v0) * 0.28, v0 + (v1 - v0) * 0.72]) {
+    f.rbox(f.b.s, u0 + 0.06, mv - 0.08, u1 - 0.06, mv + 0.08, roofY, 0.052, trim, { top: wc(rgb('#4a525a')) });
+    f.face(f.b.g, 0, mv + 0.08, 0, 1, -(u1 - u0) * 0.44, (u1 - u0) * 0.44, roofY + 0.01, roofY + 0.044, wc(rgb('#78a6c4')), activeLit > 0 ? 0.2 : 0, 0.004);
+  }
+
+  // Dual paint-shop exhaust stacks at rear corners
+  for (const su of [u0 + 0.14, u0 + 0.34]) {
+    chimneyStack(f, su, v0 + 0.12, roofY, 0.22, wc(rgb('#8b939c')), 0.045, !boarded && activeLit > 0);
+  }
+
+  // High-visibility safety stripe + wide overhead roll-up assembly bay doors
+  f.rbox(f.b.s, u0, v1 + 0.002, u1, v1 + 0.012, y0 + hallH - 0.045, 0.028, accent);
+  for (const du of [-hu * 0.48, 0, hu * 0.48]) {
+    f.face(f.b.s, du, v1, 0, 1, -0.1, 0.1, y0 + 0.01, y0 + 0.12, wc(rgb('#2b3138')), 0, 0.005);
+  }
+
+  // Front glazed engineering office annex on right side
+  f.rbox(f.b.g, hu * 0.32, v1 + 0.02, hu * 0.84, hv * 0.56, y0, FLOOR_H * 1.25, wc(rgb('#4d7d99')), {
+    e: activeLit > 0 ? 0.19 : 0,
+  });
+  f.rbox(f.b.s, hu * 0.3, v1 + 0.016, hu * 0.86, hv * 0.58, y0 + FLOOR_H * 1.25 + 0.003, 0.016, trim);
+
+  detail(f, () => {
+    if (!boarded) {
+      // Finished vehicles staged on the front delivery apron
+      car(f, -hu * 0.64, hv * 0.66, true, accent, y0);
+      car(f, -hu * 0.34, hv * 0.66, true, trim, y0);
+      car(f, -hu * 0.04, hv * 0.66, true, wc(rgb('#366fa1')), y0);
+      lampPost(f, -hu * 0.8, hv * 0.8, y0, 0.12, activeLit > 0);
+      lampPost(f, hu * 0.8, hv * 0.8, y0, 0.12, activeLit > 0);
+    }
+  });
+}
+
 export const BUSINESS_BUILDERS: Record<BusinessStructureType, (lot: Lot) => void> = {
   bistro: buildBistro,
   grocer: buildGrocer,
@@ -2000,4 +2457,10 @@ export const BUSINESS_BUILDERS: Record<BusinessStructureType, (lot: Lot) => void
   furniture_mill: buildFurnitureMill,
   textile_plant: buildTextilePlant,
   electronics_plant: buildElectronicsPlant,
+  business_park: buildBusinessPark,
+  showroom: buildShowroom,
+  data_center: buildDataCenter,
+  logistics_hub: buildLogisticsHub,
+  pharma_lab: buildPharmaLab,
+  auto_plant: buildAutoPlant,
 };

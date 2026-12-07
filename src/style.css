@@ -3725,67 +3725,7 @@ body.photo-mode .picker-float { display: none; }
 #city-happiness-section .happy-list { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
 #city-happiness-section .happy-list li { margin: 2px 0; }
 
-/* ---- City events (ui/eventsView.ts): HUD banner, City Hall section, venue inspector ---- */
-.event-banner-host {
-  position: fixed;
-  /* Top-right corner of the map, below the top bar. hud.ts measures the map and overrides top / right; these are the
-     fallback for the default layout (right dock 252px wide). */
-  top: 146px;
-  right: 264px;
-  left: auto;
-  transform: none;
-  z-index: 40;
-  display: none;
-  max-width: min(92vw, 520px);
-}
-.event-banner-host.show { display: block; }
-.event-banner {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px 2px 2px;
-  border-radius: 999px;
-  border: 1px solid #38bdf8;
-  background: rgba(10, 18, 32, 0.88);
-  color: var(--text-main);
-  font-size: 12px;
-  backdrop-filter: blur(6px);
-}
-.event-banner-jump {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-  padding: 4px 6px 4px 10px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  font-size: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.event-banner-dismiss {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  font-size: 16px;
-  line-height: 1;
-  opacity: 0.7;
-  cursor: pointer;
-}
-.event-banner-dismiss:hover { opacity: 1; background: rgba(255, 255, 255, 0.12); }
-.event-banner-warn { border-color: #fbbf24; }
-.event-banner-bad { border-color: #ef4444; }
-.event-banner-icon { font-size: 16px; }
-.event-banner-title { font-weight: 700; }
-.event-banner-phase, .event-banner-more { opacity: 0.85; }
+/* ---- City events (ui/eventsView.ts): City Hall section & venue inspector (live notices appear in the bottom Gazette ticker) ---- */
 #city-events-section .event-headline { margin: 4px 0 8px; font-weight: 600; }
 #city-events-section .event-headline-ok { color: #4ade80; }
 #city-events-section .event-headline-bad { color: #fbbf24; }

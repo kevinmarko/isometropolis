@@ -90,7 +90,6 @@ export type ModularStructureType =
   | 'stock_exchange';
 
 const MUTED_GLASS = rgb('#86a2b4');
-const MUTED_SOLAR = rgb('#36414c');
 const BRONZE = shade(P.gold, 0.72);
 
 const SHRUBS = [rgb('#3f7c35'), rgb('#4f8f3a'), rgb('#5c9a42'), rgb('#2f6f3a')];
@@ -770,8 +769,12 @@ function buildHouse(lot: Lot): void {
   if (!boarded) {
     fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, 0.028, wc(style === 'medieval' ? P.timber : P.woodLight), 0.16);
   }
-  const u0 = -hu + 0.1, u1 = hu - 0.1, v0 = -hv + 0.12, v1 = hv - 0.14;
-  // Front walkway (ends short of front fence rail at hv - 0.03)
+  // Cap detached house footprint so wide/deep lots keep visible green lawns & front/side gardens instead of barracks slabs
+  const capW = Math.min((hu - 0.1) * 2, 0.78);
+  const capD = Math.min((hv - 0.13) * 2, 0.64);
+  const u0 = -capW / 2, u1 = capW / 2;
+  const v1 = Math.min(hv - 0.15, capD / 2), v0 = v1 - capD;
+  // Front stone walkway (ends short of front fence rail at hv - 0.03)
   f.rbox(s, -0.04, v1, 0.04, hv - 0.036, 0.008, 0.006, wc(P.paving));
 
   // AD5: one of several house types per style (was one massing per style)
@@ -870,17 +873,21 @@ function buildHouse(lot: Lot): void {
     const mr = r(217);
     if (mr < 0.35) {
       parapet(f, u0 + 0.04, v0 + 0.02, u1 + 0.01, v1 - 0.02, roofY, 0.018, 0.012, wc(P.concrete[2]));
-      // Muted dark-charcoal solar array framed by steel rails
-      f.rbox(f.b.m, u0 + 0.075, v0 + 0.075, u1 - 0.035, v1 - 0.075, roofY + 0.002, 0.006, P.steel);
-      f.rbox(f.b.g, u0 + 0.082, v0 + 0.082, u1 - 0.042, v1 - 0.082, roofY + 0.008, 0.007, boarded ? rgb('#232a33') : MUTED_SOLAR);
+      // Opaque matte dark-slate photovoltaic array framed by slim steel rails (never dark-blue flat f.b.g pool)
+      const pw = (u1 - 0.035) - (u0 + 0.075);
+      const pd = (v1 - 0.075) - (v0 + 0.075);
+      const su0 = u0 + 0.075 + pw * 0.12, su1 = u1 - 0.035 - pw * 0.12;
+      const sv0 = v0 + 0.075 + pd * 0.14, sv1 = v1 - 0.075 - pd * 0.14;
+      f.rbox(f.b.m, su0, sv0, su1, sv1, roofY + 0.002, 0.006, P.steel);
+      f.rbox(s, su0 + 0.006, sv0 + 0.006, su1 - 0.006, sv1 - 0.006, roofY + 0.008, 0.006, boarded ? rgb('#363d44') : wc(rgb('#4c5968')));
     } else if (mr < 0.70) {
-      // Sloped solar clerestory roof
+      // Sloped standing-seam shed roof with warm cedar fascia overhang
       parapet(f, u0 + 0.04, v0 + 0.02, u1 + 0.01, v1 - 0.02, roofY, 0.014, 0.012, wc(P.concrete[2]));
-      const su0 = u0 + 0.07, su1 = u1 - 0.02, sv0 = v0 + 0.05, sv1 = v1 - 0.05;
-      const yL = roofY + 0.014, yH = roofY + 0.056;
-      const sCol = boarded ? rgb('#232a33') : MUTED_SOLAR;
-      f.quad(f.b.g, [su0, yL, sv1], [su1, yL, sv1], [su1, yH, sv0], [su0, yH, sv0], sCol);
-      f.quad(s, [su1, roofY + 0.002, sv0], [su0, roofY + 0.002, sv0], [su0, yH, sv0], [su1, yH, sv0], wall);
+      const su0 = u0 + 0.06, su1 = u1 - 0.01, sv0 = v0 + 0.04, sv1 = v1 - 0.04;
+      const yL = roofY + 0.014, yH = roofY + 0.062;
+      const sCol = boarded ? rgb('#3d454c') : wc(rgb('#556473'));
+      f.quad(s, [su0, yL, sv1], [su1, yL, sv1], [su1, yH, sv0], [su0, yH, sv0], sCol);
+      f.quad(s, [su1, roofY + 0.002, sv0], [su0, roofY + 0.002, sv0], [su0, yH, sv0], [su1, yH, sv0], trim);
       f.tri(s, [su1, roofY + 0.002, sv1], [su1, roofY + 0.002, sv0], [su1, yH, sv0], shade(wall, 0.92));
       f.tri(s, [su0, roofY + 0.002, sv0], [su0, roofY + 0.002, sv1], [su0, yH, sv0], shade(wall, 0.92));
     } else {
@@ -932,28 +939,35 @@ function buildHouse(lot: Lot): void {
       parapet: false,
       entrance: false,
     }, lot.tx * 73 + lot.ty);
-    pitchedRoof(f, u0, v0, bu1, bv1, topY, 0.1, roof, {
+    pitchedRoof(f, u0, v0, bu1, bv1, topY, 0.14, roof, {
       kind: r(5) > 0.68 ? 'clipped_gable' : r(5) > 0.35 ? 'hip' : 'gable',
       ridgeU: true,
-      overhang: 0.024,
+      overhang: 0.032,
       gableWall: wall,
       trim,
-      dormers: floors >= 2 ? 1 : 0,
+      dormers: floors >= 2 ? 2 : bu1 - u0 > 0.44 ? 1 : 0,
       lit: boarded ? 0 : lit,
       seed: lot.tx * 73 + lot.ty,
       chimney: { u: bu1 - 0.07, v: v0 + 0.06, col: wc(P.bricks[0]) },
     });
-    // Front door & grounded porch with supporting columns
+    // Front door & grounded porch with supporting columns, 2-step stair & sloped porch canopy
     const pu0 = u0 + 0.06, pu1 = u1 - 0.1;
     const porchFloorTop = 0.028;
     const porchRoofY = 0.008 + FLOOR_H * 0.85;
     f.rbox(s, pu0, bv1, pu1, v1 + 0.03, 0.008, 0.02, wc(P.limestone[1]));
+    f.rbox(s, (pu0 + pu1) / 2 - 0.045, v1 + 0.03, (pu0 + pu1) / 2 + 0.045, v1 + 0.052, 0.008, 0.011, wc(P.limestone[2]));
     f.face(s, (pu0 + pu1) / 2, bv1, 0, 1, -0.022, 0.022, porchFloorTop, porchFloorTop + 0.056, wc(P.door), 0, 0.008);
     const colH = porchRoofY - porchFloorTop;
     for (const cu of [pu0 + 0.015, (pu0 + pu1) / 2, pu1 - 0.015]) {
       f.box(s, cu, porchFloorTop, v1 + 0.018, 0.014, colH, 0.014, trim);
     }
-    f.rbox(s, pu0 - 0.006, bv1 + 0.015, pu1 + 0.006, v1 + 0.04, porchRoofY, 0.012, roof, { top: shade(roof, 1.06) });
+    // Sloped lean-to porch roof (eave at v1 + 0.042, ledger at bv1 + 0.012)
+    const prU0 = pu0 - 0.008, prU1 = pu1 + 0.008, prV0 = bv1 + 0.012, prV1 = v1 + 0.044;
+    const prYLo = porchRoofY, prYHi = porchRoofY + 0.032;
+    f.quad(s, [prU0, prYLo, prV1], [prU1, prYLo, prV1], [prU1, prYHi, prV0], [prU0, prYHi, prV0], shade(roof, 1.05));
+    f.tri(s, [prU1, prYLo, prV1], [prU1, prYLo, prV0], [prU1, prYHi, prV0], trim);
+    f.tri(s, [prU0, prYLo, prV0], [prU0, prYLo, prV1], [prU0, prYHi, prV0], trim);
+    f.rbox(s, prU0, prV1 - 0.008, prU1, prV1, prYLo - 0.008, 0.008, trim);
     if (!boarded && r(6) > 0.35) {
       pad(f, u1 - 0.085, v1 - 0.075, u1 + 0.005, v1 + 0.035, wc(P.paving), 0.008, 0.006);
       car(f, u1 - 0.04, v1 - 0.02, false, pick(P.cars, r(7)), 0.014);
@@ -971,8 +985,12 @@ function buildHouse(lot: Lot): void {
     // back and side yard: firewood and washing for the older streets
     if (oldAge && r(611) < 0.75) woodpile(lot, -hu + 0.064, 0.008, -hv + 0.2 + r(612) * 0.08, false, -1);
     if (!modern && r(613) < (oldAge ? 0.7 : 0.3)) washingLine(lot, -0.22, 0.04, -hv + 0.072);
-    f.tree(-hu + 0.1, hv - 0.1, 0.5, r(8));
-    if (hu > 0.6) f.tree(hu - 0.1, -hv + 0.1, 0.54, r(9), r(10) > 0.7);
+    // Place front-corner and rear/side yard trees cleanly outside the capped house footprint
+    const frontTreeU = Math.min(-hu + 0.09, u0 - 0.04);
+    f.tree(Math.max(-hu + 0.08, frontTreeU), hv - 0.09, 0.48, r(8));
+    if (hu > 0.6 || hv - v1 > 0.16) {
+      f.tree(hu - 0.09, -hv + 0.09, 0.50, r(9), r(10) > 0.7);
+    }
     if (style !== 'glass' && lot.era > 2) gardenBeds(lot, u0 + 0.02, u1 - 0.02, v1 + 0.065, (u0 + u1) / 2 - 0.02, avoidFront);
   }
 }
@@ -1624,11 +1642,11 @@ function buildTownhouse(lot: Lot): void {
   const adjTown = neighborLocalSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, f.rot, (nt) => nt.structure === 'townhouse');
   const uStart = adjTown[3] ? -hu + 0.01 : -hu + MARGIN;
   const uEnd = adjTown[1] ? hu - 0.01 : hu - MARGIN;
-  const v1 = hv - MARGIN - 0.04;
-  // Cap rowhouse depth so deep (2x2+) lots form realistic street-front terraces with leafy back gardens,
-  // never long self-storage-warehouse sheds extruded across the entire depth of the block.
-  const v0 = Math.max(-hv + MARGIN, v1 - 0.88);
-  const hasRearGarden = v0 - (-hv + MARGIN) > 0.16;
+  const v1 = hv - MARGIN - 0.055;
+  // Cap rowhouse depth so even 1x1 & 2x1 lots form crisp street-front terraces with leafy back gardens,
+  // never long boxy sheds extruded across the entire depth of the block.
+  const v0 = Math.max(-hv + MARGIN, v1 - 0.62);
+  const hasRearGarden = v0 - (-hv + MARGIN) > 0.14;
   if (hasRearGarden) {
     pad(f, -hu + 0.02, v0 - 0.014, hu - 0.02, hv - 0.02, wc(P.paving));
     lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, v0 - 0.022, wc(P.lawn));
@@ -1652,7 +1670,7 @@ function buildTownhouse(lot: Lot): void {
   // keyed on a 3x3-tile block (not the lot) so neighbouring lots along one street share the palette family
   const pastelRow = !oldTown && style !== 'medieval' && style !== 'glass' && hash01(Math.floor(lot.tx / 3), Math.floor(lot.ty / 3), 170) < 0.3;
   // Old town: narrow 3-bay-wide burgher houses, each its own colour and gable (district identity)
-  const bays = Math.max(2, Math.round((uEnd - uStart) / (oldTown ? 0.29 : 0.42)));
+  const bays = Math.max(2, Math.round((uEnd - uStart) / (oldTown ? 0.29 : 0.33)));
   const bayW = (uEnd - uStart) / bays;
   const baseFloors = Math.min(4, 2 + level);
   // corner shop: the end unit on a street corner gets a shopfront ground floor
@@ -1665,7 +1683,7 @@ function buildTownhouse(lot: Lot): void {
     const pal = oldTown ? P.oldTown : pastelRow ? PASTEL_ROW : style === 'brick' ? P.brownstone : style === 'glass' ? P.modern : style === 'classical' ? P.stucco : i % 2 === 0 ? P.stucco : P.bricks;
     const wall = wc(tintCol(lot, pick(pal, oldTown || pastelRow ? hb(205) : r(20 + i)), 200 + i * 2));
     const trim = wc(oldTown ? pick(P.limestone, r(30 + i)) : pastelRow ? P.white : style === 'medieval' ? P.timber : pick(P.limestone, r(30 + i)));
-    const roofCol = wc(oldTown ? pick(P.oldTownRoof, hb(206)) : style === 'medieval' ? P.terracotta : style === 'classical' ? pick(P.roofTiles.slice(4), r(60 + i)) : pick(P.roofTones, r(60 + i)));
+    const roofCol = wc(oldTown ? pick(P.oldTownRoof, hb(206)) : style === 'medieval' ? P.terracotta : style === 'glass' ? pick(P.roofTones, r(60 + i)) : pick(P.roofTiles, r(60 + i)));
     const fl = oldTown ? Math.max(2, Math.min(4, baseFloors - 1 + Math.floor(hb(207) * 3))) : baseFloors + (i % 2 === 0 && r(40 + i) > 0.6 ? 1 : 0);
     const blind: number[] = [];
     if (i > 0 || adjTown[3]) blind.push(3);
@@ -1673,16 +1691,16 @@ function buildTownhouse(lot: Lot): void {
     // AD5 roof per unit: medieval/old town = gable; classical = flat (12% bay roll) or lot-coherent mansard / clerestory / stepped balustrade / conservatory / terrace; others mix
     const rk = hb(208);
     const crk = r(208);
-    const roofKind: 'gable' | 'mansard' | 'flat' | 'frontGable' | 'deck' | 'hip' | 'gambrel' | 'steppedDeco' | 'butterfly' | 'shedClerestory' | 'glassConservatory' =
+    const roofKind: 'gable' | 'mansard' | 'flat' | 'frontGable' | 'deck' | 'hip' | 'gambrel' | 'steppedDeco' | 'butterfly' | 'shedClerestory' =
       style === 'medieval' || oldTown ? 'gable'
-        : style === 'classical' ? (rk >= 0.88 ? 'flat' : crk < 0.25 ? 'mansard' : crk < 0.45 ? 'shedClerestory' : crk < 0.68 ? 'steppedDeco' : crk < 0.85 ? 'glassConservatory' : 'deck')
-          : style === 'brick' ? (rk < 0.16 ? 'flat' : rk < 0.36 ? 'frontGable' : rk < 0.52 ? 'gambrel' : rk < 0.68 ? 'mansard' : rk < 0.84 ? 'steppedDeco' : 'deck')
-            : style === 'glass' ? (rk < 0.22 ? 'butterfly' : rk < 0.44 ? 'deck' : rk < 0.66 ? 'steppedDeco' : rk < 0.84 ? 'mansard' : 'flat')
-              : rk < 0.20 ? 'flat' : rk < 0.42 ? 'frontGable' : rk < 0.58 ? 'gambrel' : rk < 0.76 ? 'mansard' : rk < 0.88 ? 'hip' : 'deck';
+        : style === 'classical' ? (rk >= 0.92 ? 'flat' : crk < 0.34 ? 'mansard' : crk < 0.56 ? 'frontGable' : crk < 0.74 ? 'hip' : crk < 0.88 ? 'deck' : 'shedClerestory')
+          : style === 'brick' ? (rk < 0.10 ? 'flat' : rk < 0.38 ? 'frontGable' : rk < 0.58 ? 'gambrel' : rk < 0.78 ? 'mansard' : rk < 0.90 ? 'steppedDeco' : 'deck')
+            : style === 'glass' ? (rk < 0.26 ? 'butterfly' : rk < 0.54 ? 'deck' : rk < 0.76 ? 'mansard' : rk < 0.90 ? 'steppedDeco' : 'flat')
+              : rk < 0.12 ? 'flat' : rk < 0.38 ? 'frontGable' : rk < 0.58 ? 'gambrel' : rk < 0.78 ? 'mansard' : rk < 0.90 ? 'hip' : 'deck';
     // AD5 round 4: brick rows turn about half their street gables into Dutch crow-stepped gables
     const stepGable = roofKind === 'frontGable' && (style === 'brick' || lot.district === 'portFringe') && hb(214) < 0.55;
     const isShop = (corner === 1 && i === bays - 1) || (corner === 3 && i === 0);
-    const flatTop = roofKind === 'flat' || roofKind === 'deck' || roofKind === 'shedClerestory' || roofKind === 'glassConservatory';
+    const flatTop = roofKind === 'flat' || roofKind === 'deck' || roofKind === 'shedClerestory';
     const topY = windowedBlock(f, bu0, v0, bu1, v1, 0.008, fl, {
       wall,
       trim,
@@ -1790,7 +1808,7 @@ function buildTownhouse(lot: Lot): void {
         else if (style === 'classical' && i % 2 === 0) quoins(lot, w, 0.13, topY - 0.06, wc(P.limestone[2]));
       }
       if (isShop && level >= 2) hangingSign(lot, w, -w.w / 2 + 0.016, 0.145, wc(pick(P.awnings, hb(602))));
-      if (modern && level >= 3 && flatTop && roofKind !== 'glassConservatory' && i === 0) satDish(lot, bu0 + 0.045, topY, v0 + 0.045);
+      if (modern && level >= 3 && flatTop && i === 0) satDish(lot, bu0 + 0.045, topY, v0 + 0.045);
       if (early && hasRearGarden && i === 0 && v0 - (-hv + 0.03) > 0.14) washingLine(lot, bu0 + 0.04, Math.min(bu1 - 0.03, bu0 + 0.28), v0 - 0.072);
     }
     if (roofKind === 'gable') {
@@ -1853,8 +1871,10 @@ function buildTownhouse(lot: Lot): void {
         f.rbox(s, bu0 + 0.025, v1 - 0.024, bu1 - 0.025, v1 + 0.002, topY + 0.016, 0.032, wall, { top: trim });
         f.rbox(s, um - wSpan * 0.24, v1 - 0.025, um + wSpan * 0.24, v1 + 0.001, topY + 0.048, 0.034, trim);
       }
-      if (bu1 - bu0 > 0.18 && v1 - v0 > 0.2) {
-        f.rbox(f.b.g, bu0 + 0.05, v0 + 0.06, bu1 - 0.05, v1 - 0.06, topY + 0.003, 0.016, boarded ? rgb('#232a33') : MUTED_GLASS);
+      // Warm residential roof terrace deck + brick chimney (never giant dark-blue flat f.b.g roof pool)
+      if (!boarded && bu1 - bu0 > 0.18 && v1 - v0 > 0.2) {
+        f.rbox(s, bu0 + 0.045, v0 + 0.055, bu1 - 0.045, v1 - 0.055, topY + 0.003, 0.010, wc(P.woodLight), { top: wc(shade(P.woodLight, 1.06)) });
+        chimneyStack(f, bu1 - 0.045, v0 + 0.055, topY + 0.003, 0.068, wc(P.bricks[0]), 0.03);
       }
     } else if (roofKind === 'shedClerestory') {
       const a0 = bu0 + 0.016, a1 = bu1 - 0.016, b0 = v0 + 0.02, b1 = v1 - 0.02;
@@ -1865,11 +1885,6 @@ function buildTownhouse(lot: Lot): void {
       f.tri(s, [a0, yL, b0], [a0, yL, b1], [a0, yH, b0], shade(wall, 0.92));
       f.quad(s, [a0, yL, b1], [a1, yL, b1], [a1, yH, b0], [a0, yH, b0], mCol);
       chimneyStack(f, bu1 - 0.045, v0 + 0.06, yL + 0.02, 0.07, wc(P.bricks[0]), 0.032);
-    } else if (roofKind === 'glassConservatory') {
-      const cw = Math.max(0.14, (bu1 - bu0) * 0.62), cd = Math.max(0.18, (v1 - v0) * 0.54);
-      const vm = (v0 + v1) / 2;
-      f.rbox(s, um - cw / 2, vm - cd / 2, um + cw / 2, vm + cd / 2, topY + 0.003, 0.014, trim);
-      f.barrelU(f.b.g, um - cw / 2 + 0.008, um + cw / 2 - 0.008, vm - cd / 2 + 0.008, vm + cd / 2 - 0.008, topY + 0.017, 0.056, boarded ? rgb('#232a33') : MUTED_GLASS, 8, lit > 0 && !boarded ? 0.45 : 0, P.steelDark);
     } else if (roofKind === 'butterfly') {
       const a0 = bu0 + 0.008, a1 = bu1 - 0.008, b0 = v0 + 0.008, b1 = v1 - 0.008;
       const bm = (b0 + b1) / 2;
@@ -1886,10 +1901,8 @@ function buildTownhouse(lot: Lot): void {
     } else if (!boarded) {
       if (bu1 - bu0 >= 0.26) {
         roofClutter(f, bu0, v0, bu1, v1, topY, lot.tx + i, { tank: false, wall, lit: boarded ? 0 : lit, boarded, era: lot.era, style, use: 'residential', floors: fl });
-      } else if (i === 0 || r(52 + i) > 0.45) {
-        chimneyStack(f, bu1 - 0.04, v0 + 0.06, topY, 0.075, wc(P.bricks[0]), 0.032);
       } else {
-        hvac(f, um, (v0 + v1) / 2, topY, Math.min(0.055, (bu1 - bu0) * 0.34), 0.05, 0.026, wc(P.hvac));
+        chimneyStack(f, bu1 - 0.04, v0 + 0.06, topY, 0.075, wc(P.bricks[0]), 0.032);
       }
     }
     if (!boarded && !oldTown) {
@@ -1905,9 +1918,9 @@ function buildTownhouse(lot: Lot): void {
       }
     }
     if (hasRearGarden && !boarded && (i % 2 === 0 || bays <= 3)) {
-      const gy = (-hv + 0.06 + (v0 - 0.05)) * 0.5;
-      if (v0 - (-hv + 0.06) > 0.24) {
-        f.tree(um, gy, 0.42 + (i % 2) * 0.06, hb(221));
+      const gy = (-hv + 0.05 + (v0 - 0.04)) * 0.5;
+      if (v0 - (-hv + 0.05) > 0.14) {
+        f.tree(um, gy, 0.40 + (i % 2) * 0.06, hb(221));
       }
     }
   }
@@ -1927,7 +1940,7 @@ function buildVilla(lot: Lot): void {
   const trim = wc(P.limestone[2]);
   const roof = wc(style === 'glass' ? P.flatRoof[0] : pick(P.roofTiles, r(14)));
   const fl = Math.min(3, 1 + Math.ceil(level * 0.7));
-  const isModern = style === 'glass' || lot.era > 3;
+  const isModern = style === 'glass' || (lot.era >= 5 && style !== 'classical' && style !== 'brick');
 
   // Main rear pavilion + two courtyard wings (U-shape with non-overlapping blind abutments)
   const backV0 = v0, backV1 = v0 + (v1 - v0) * 0.54;

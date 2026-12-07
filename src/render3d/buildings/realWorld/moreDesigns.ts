@@ -1617,7 +1617,7 @@ function buildTrellick(lot: Lot): void {
 
 /* ------------------------------------------------------------------------------------------ */
 export const MORE_DESIGNS: RealWorldDesign[] = [
-  { id: 'trulli_cottages', structure: 'house', label: 'Cone-roofed stone cottages', inspiredBy: 'Trulli, Alberobello', minEra: 1, maxEra: 3, build: buildTrulli },
+  { id: 'trulli_cottages', structure: 'house', label: 'Cone-roofed stone cottages', inspiredBy: 'Trulli, Alberobello', minEra: 1, maxEra: 2, build: buildTrulli },
   { id: 'roman_courtyard_house', structure: 'villa', label: 'Roman courtyard house', inspiredBy: 'House of the Vettii, Pompeii', minEra: 1, maxEra: 3, build: buildDomus },
   { id: 'parthenon_temple', structure: 'shrine', label: 'Columned marble temple', inspiredBy: 'Parthenon, Athens', minEra: 1, maxEra: 3, build: buildParthenon },
   { id: 'djenne_mud_mosque', structure: 'shrine', label: 'Mud-brick great mosque', inspiredBy: 'Great Mosque, Djenne', minEra: 1, maxEra: 3, build: buildMudMosque },

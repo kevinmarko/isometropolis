@@ -95,6 +95,8 @@ const INDUSTRY_NEEDING_SUPPLY = new Set<string>([
   'furniture_mill',
   'textile_plant',
   'electronics_plant',
+  'pharma_lab',
+  'auto_plant',
 ]);
 const FREIGHT_NODES = new Set<string>(['train_station', 'cargo_seaport', 'dock']);
 
@@ -121,7 +123,14 @@ export function scanLocalIndustrySupport(ctx: WorldContext, x: number, y: number
       if (st === 'granary') {
         granaries.push(n);
         hubs.push(n);
-      } else if (st === 'market' || st === 'warehouse' || st === 'emporium' || st === 'grocer' || st === 'department_store') {
+      } else if (
+        st === 'market' ||
+        st === 'warehouse' ||
+        st === 'logistics_hub' ||
+        st === 'emporium' ||
+        st === 'grocer' ||
+        st === 'department_store'
+      ) {
         hubs.push(n);
       }
       if (Math.hypot(dx, dy) > LOCAL_SCAN_RADIUS) continue;

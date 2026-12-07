@@ -112,6 +112,9 @@ const UPSTREAM_INPUT_NEEDED: Partial<Record<StructureType, readonly CommodityKin
   forge: ['raw_ore', 'raw_stone'],
   factory: ['raw_ore', 'raw_timber', 'raw_stone'],
   electronics_plant: ['raw_ore', 'manufactured_goods'],
+  pharma_lab: ['grain_food', 'raw_ore'],
+  auto_plant: ['raw_ore', 'raw_timber', 'manufactured_goods'],
+  logistics_hub: ['manufactured_goods', 'processed_food'],
 };
 
 /** What commodities a commercial business buys/stocks to maximize retail margins. */
@@ -123,6 +126,9 @@ export const COMMERCIAL_SOUGHT_COMMODITIES: Partial<Record<StructureType, readon
   taproom: ['brewed_goods', 'processed_food'],
   cocktail_bar: ['brewed_goods', 'apparel_goods'],
   boutique_arcade: ['apparel_goods', 'furniture_goods', 'tech_goods'],
+  showroom: ['furniture_goods', 'tech_goods', 'manufactured_goods'],
+  business_park: ['tech_goods', 'processed_food', 'manufactured_goods'],
+  data_center: ['tech_goods', 'manufactured_goods'],
   department_store: ['apparel_goods', 'furniture_goods', 'processed_food', 'tech_goods', 'manufactured_goods'],
   emporium: ['manufactured_goods', 'furniture_goods', 'apparel_goods', 'tech_goods'],
   bank: ['manufactured_goods', 'tech_goods'],
@@ -140,6 +146,7 @@ const RETAIL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'market',
   'grocer',
   'boutique_arcade',
+  'showroom',
   'department_store',
   'emporium',
 ]);
@@ -147,6 +154,8 @@ const RETAIL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
 const FINANCE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'bank',
   'office_tower',
+  'business_park',
+  'data_center',
 ]);
 
 const ANCHOR_STORE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -215,7 +224,11 @@ export function getBusinessTileCommodities(
     case 'textile_plant':
       return ['apparel_goods', 'manufactured_goods'];
     case 'electronics_plant':
+    case 'pharma_lab':
+    case 'auto_plant':
       return ['tech_goods', 'manufactured_goods'];
+    case 'logistics_hub':
+      return ['manufactured_goods', 'processed_food'];
     case 'workshop':
     case 'forge':
     case 'factory':
@@ -403,7 +416,7 @@ export function evaluateBusinessEcosystem(
       b2bMatchedProcessors++;
       mult += 0.16 + Math.min(0.12, (matchedKinds.length - 1) * 0.06);
     }
-    if (p.structure === 'electronics_plant' && matchedKinds.length >= 2) {
+    if ((p.structure === 'electronics_plant' || p.structure === 'pharma_lab' || p.structure === 'auto_plant') && matchedKinds.length >= 2) {
       mult += 0.06;
     }
     const pct = Math.round((mult - 1) * 100);

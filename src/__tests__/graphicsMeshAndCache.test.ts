@@ -451,15 +451,15 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
   it('assertStructureCoverage partitions all 95 StructureTypes and materials3d exposes valid PBR singletons', () => {
     const counts = assertStructureCoverage();
     expect(counts).toEqual({
-      total: 135, // +11 businesses, +8 parks/resorts/zoo/theme park
-      building: 122,
+      total: 141, // +6 commercial/industrial parks, companies, factories & fulfillment hubs
+      building: 128,
       park: 1,
       transport: 11,
       empty: 1,
     });
 
     const builderKeys = Object.keys(BUILDING_BUILDERS);
-    expect(builderKeys.length).toBe(122); // +11 businesses, +8 parks/resorts/zoo/theme park
+    expect(builderKeys.length).toBe(128); // +6 commercial/industrial parks, companies, factories & fulfillment hubs
     for (const [st, layer] of Object.entries(STRUCTURE_COVERAGE)) {
       if (layer === 'building') {
         expect(typeof BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS]).toBe('function');
@@ -593,7 +593,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
       const batches = buildPatchChunk(baseWorld, baseMesh);
       const summary = validateBatches(batches, `lit:${st}`);
       expect(summary.maxEmis, `powered ${st} emits`).toBeGreaterThan(0);
-      expect(batches.emissive.useEmis, `powered ${st} useEmis`).toBe(true);
+      expect(batches.emissive.useEmis || batches.glass.useEmis, `powered ${st} useEmis`).toBe(true);
     }
   });
 

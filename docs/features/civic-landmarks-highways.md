@@ -248,21 +248,17 @@ Tests: `src/__tests__/highwayDeck.test.ts`, which also checks that the age in ea
 - The beam ignores tall buildings in its path; only terrain blocks it.
 - AI interchanges are always the 4×4 cloverleaf; the 3×3 T is not used, because its 3-wide flyover does not centre on a 2-wide deck.
 
-## Roads keep the type they were built as
+## In-place road type painting (and AI road stability)
 
-Requested as "all road should stay the type they were build as". Painting a different road type over a road does
-nothing and says why; the player demolishes and rebuilds to change it. This covers the player's brush and corridor
-drag, tunnel bores, the quick-fix advice and computer-run civs.
+The player can repaint any existing road, bridge, or road tunnel bore to a different road type directly — just select the new road type and paint over it without demolishing first. Meanwhile, the simulation and computer-run civs still keep road types stable on their own.
 
-- Painting the **same** type over a road still widens it (road level), and the type does not change.
-- A **ground highway** may cross one or two street tiles but not run along streets. El-Hwy still goes over them, and the
-  street below stays.
-- A street drawn straight across a ground highway passes under it (`hasOverpass`).
-- Computer-run civs never turn a street into a highway ramp.
-- The plaza tool, a roundabout and a hand-placed on-ramp are separate tools and still replace the street under them.
-- Roads already converted in an older save stay as they are.
+- Painting a **different** road type over an existing road, bridge, or road tunnel bore converts its `roadStyle` in place (preserving water pipes, sidewalk subway stations, rail crossings, curves, elevated decks, and bridge spans) with full undo/redo.
+- Painting the **same** road type over a road still widens it (raising road `level` up to Lv 4).
+- A **ground highway** painted straight along a street converts that street into a ground highway at grade, while a ground highway dragged **perpendicularly across** a street builds a grade-separated overpass (`hasOverpass`) so the cross-street stays unbroken underneath. El-Hwy still passes above streets without altering them.
+- A street drawn straight **perpendicularly across** a ground highway passes under it (`hasOverpass`), keeping the highway unbroken (and repainting that cross-street later keeps the overpass intact), while painting another road type **along** a ground highway converts it in place.
+- Computer-run civs still only widen their busy roads by raising `level` (never changing road styles or turning streets into highway ramps), and the player's roads never change on their own.
 
-Tests: `src/__tests__/roadTypeStays.test.ts`.
+Tests: `src/__tests__/roadTypeStays.test.ts` and `src/__tests__/roadStability.test.ts`.
 
 
 ## The ground T-interchange is a trumpet

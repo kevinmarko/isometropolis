@@ -589,6 +589,11 @@ function drawUtilityAlertBadge(
           t.structure === 'airdock' ||
           t.structure === 'bank' ||
           t.structure === 'electronics_plant' ||
+          t.structure === 'business_park' ||
+          t.structure === 'data_center' ||
+          t.structure === 'pharma_lab' ||
+          t.structure === 'auto_plant' ||
+          t.structure === 'logistics_hub' ||
           isMultiTile2x2(t.structure) ||
           isMultiTile(t)
         ? -26 * z
@@ -1056,6 +1061,12 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_furniture_mill') return 'furniture_mill';
   if (tool === 'civ_textile_plant') return 'textile_plant';
   if (tool === 'civ_electronics_plant') return 'electronics_plant';
+  if (tool === 'civ_business_park') return 'business_park';
+  if (tool === 'civ_showroom') return 'showroom';
+  if (tool === 'civ_data_center') return 'data_center';
+  if (tool === 'civ_logistics_hub') return 'logistics_hub';
+  if (tool === 'civ_pharma_lab') return 'pharma_lab';
+  if (tool === 'civ_auto_plant') return 'auto_plant';
   if (tool === 'civ_campsite') return 'campsite';
   if (tool === 'civ_beach_resort') return 'beach_resort';
   if (tool === 'civ_zoo') return 'zoo';

@@ -210,8 +210,8 @@ export function buildParisCanalBistro(lot: Lot): void {
   const { u0, u1, v0, v1, w, boarded, on, lit, wc, seed } = m;
 
   const palette: RGB[] = [rgb('#dfd2be'), rgb('#d6dfd5'), rgb('#e4d5c6'), rgb('#d5dbe3')];
-  const wallA = wc(pick(palette, Math.floor(lot.r(465) * 67)));
-  const wallB = wc(pick(palette, Math.floor(lot.r(466) * 89) + 1));
+  const wallA = wc(pick(palette, lot.r(465)));
+  const wallB = wc(pick(palette, (lot.r(466) + 0.37) % 1));
   const trim = wc(PARIS_CREAM);
   const zinc = wc(PARIS_ZINC);
 

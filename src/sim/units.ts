@@ -1983,8 +1983,14 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 t.structure === 'furniture_mill' ||
                 t.structure === 'textile_plant' ||
                 t.structure === 'electronics_plant' ||
+                t.structure === 'logistics_hub' ||
+                t.structure === 'pharma_lab' ||
+                t.structure === 'auto_plant' ||
                 t.structure === 'department_store' ||
                 t.structure === 'boutique_arcade' ||
+                t.structure === 'business_park' ||
+                t.structure === 'showroom' ||
+                t.structure === 'data_center' ||
                 t.structure === 'grocer' ||
                 t.structure === 'bistro' ||
                 t.structure === 'taproom' ||
@@ -2950,6 +2956,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               t.structure === 'taproom' ||
               t.structure === 'cocktail_bar' ||
               t.structure === 'boutique_arcade' ||
+              t.structure === 'business_park' ||
+              t.structure === 'showroom' ||
+              t.structure === 'data_center' ||
               t.structure === 'department_store' ||
               isNightlifeVenue(t.structure)) &&
             (t.retailStock ?? 0) < 92
@@ -3006,7 +3015,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               t.structure === 'brewery' ||
               t.structure === 'furniture_mill' ||
               t.structure === 'textile_plant' ||
-              t.structure === 'electronics_plant')
+              t.structure === 'electronics_plant' ||
+              t.structure === 'logistics_hub' ||
+              t.structure === 'pharma_lab' ||
+              t.structure === 'auto_plant')
         );
         if (source) {
           u.tx = source.x + 0.5;
@@ -3038,6 +3050,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               t.structure === 'emporium' ||
               t.structure === 'department_store' ||
               t.structure === 'boutique_arcade' ||
+              t.structure === 'business_park' ||
+              t.structure === 'showroom' ||
+              t.structure === 'data_center' ||
               t.structure === 'grocer' ||
               t.structure === 'bistro' ||
               t.structure === 'taproom' ||

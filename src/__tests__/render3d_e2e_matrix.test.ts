@@ -190,6 +190,12 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   furniture_mill: true,
   textile_plant: true,
   electronics_plant: true,
+  business_park: true,
+  showroom: true,
+  data_center: true,
+  logistics_hub: true,
+  pharma_lab: true,
+  auto_plant: true,
   campsite: true,
   beach_resort: true,
   zoo: true,
@@ -724,10 +730,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 135 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 135 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(135); // +11 businesses, +8 parks/resorts/zoo/theme park
-    expect(NON_NONE_STRUCTURES).toHaveLength(134);
+describe('Tier 1 — StructureType × 141 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 141 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(141); // +6 commercial/industrial parks, companies, factories & fulfillment hubs
+    expect(NON_NONE_STRUCTURES).toHaveLength(140);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

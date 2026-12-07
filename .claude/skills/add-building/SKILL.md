@@ -60,19 +60,27 @@ Homes, offices, commerce and civic types take looks modelled on real places from
 
 ## 2c. World Architectural Styles & Multi-Density Skyscraper Catalog
 
-The 4 real-world district styles (`nyc_brownstone`, `parisian_haussmann`, `tokyo_modern`, `nordic_timber`) live in `src/render3d/buildings/worldStyles.ts`, `worldSkyscrapers.ts`, and `world/{shared,nycBuildings*,parisBuildings*,tokyoBuildings*,nordicBuildings*}.ts` (with district summaries in `src/sim/districts.ts` and Living Inspector labels via `describeExplicitWorldStyleBuilding`).
+All **8** architectural district styles (`nyc_brownstone`, `parisian_haussmann`, `tokyo_modern`, `nordic_timber`, `classical_mediterranean`, `brick_art_deco`, `glass_metropolis`, `living_pantheon`) live in `src/render3d/buildings/worldStyles.ts`, `worldSkyscrapers.ts`, and `world/{shared,nycBuildings*,parisBuildings*,tokyoBuildings*,nordicBuildings*,mediterraneanBuildings,artDecoBuildings,glassMetropolisBuildings,solarpunkBuildings}.ts` (with district summaries in `src/sim/districts.ts` and Living Inspector labels via `describeExplicitWorldStyleBuilding`).
 
 Follow these art-direction and shader rules whenever adding or editing world-style buildings or skyscrapers:
 1. **Watertight gridded curtain walls + Near/Far LOD (`world/shared.ts`):** Always build curtain-wall shafts with `emitCurtainRingStack` / `emitWindowedBand` (flush shared-edge rings with discrete mullioned window panes — never unbroken horizontal glass bands without mullions, and never recessed/gapped rings that look see-through). Keep fine per-pane mullions in `lodNear` and emit clean 1-quad-per-edge ribbons in `lodFar` so zoom `0.55–0.65` never aliases into stipple/moiré.
 2. **Daytime albedo & `materials3d.ts` emissive shader bands (critical!):**
    - `lot.lit` is true **24/7** on powered lots (night glow is driven by `uNight` in the fragment shader, not by rebuilding chunks). **Never** bake solid yellow/amber (`WARM_LIT` / `AMBER_LIT`) into daytime glass vertex colors — use `dayGlassTint(baseGlass, litTint, on, 0.14..0.16)` so facades stay sleek reflective glass by day while steering night hue.
    - Route **both** lit and unlit glass curtain-wall panes into `f.b.g` (`getGlassMaterial()` already runs `patchEmissive` + Fresnel sky reflection) so facades never split into mismatched matte/glossy patches.
-   - Use the exact `materials3d.ts` emissive bands: **`0.12..0.228`** = Office window schedule (cool LED + warm neutral mix), **`0.23..0.88`** = Residential window schedule (warm sodium), **`0.90..2.0`** = **Neon signs & beacons ONLY** (7 Hz flicker + dropouts, never dims via `winOffFrac`). Never tag building windows `>= 0.90`.
+   - Use the exact `materials3d.ts` emissive bands: **`0.12..0.228`** = Office window schedule (cool LED + warm neutral mix), **`0.23..0.88`** = Residential window schedule (warm sodium), **`0.90..2.0`** = **Neon signs & beacons ONLY** (7 Hz flicker + dropouts, never dims via `winOffFrac`), **`2.5+`** = steady architectural accents (clock dials, lanterns, water basins). Never tag building windows `>= 0.90`.
 3. **Density height envelopes & 5th-facade silhouettes:**
    - Keep clean non-overlapping vertical bands: **D1** `~0.22–0.42`, **D2** `~0.45–0.74`, **D3** `~1.15–2.15` (with varied heights and landmark peaks so skylines never form a flat plateau).
    - Articulate the 5th facade (rooftops) in isometric 3/4 view: use recessed dark membranes, perimeter parapets, and mechanical penthouses rather than bare flat slabs. Frame every green/turf sky-garden roof with a crisp bright white/silver/timber parapet so it separates cleanly from grass terrain.
    - Lift very dark obsidian/charcoal/bronze materials above ~22% luminance (with bright eave/trim accents on dark timber roofs) so lit and shaded planes separate clearly.
    - Pass `clutter: false` to `windowedBlock` whenever placing custom rooftop gardens/decks so auto-clutter never creates coplanar overlaps.
+
+## 2d. Commercial & Industrial Parks, Supply-Chain Businesses & Anti-Clustering
+
+- Supply-chain commercial & industrial businesses (`bistro`, `grocer`, `taproom`, `cocktail_bar`, `boutique_arcade`, `department_store`, `business_park`, `showroom`, `data_center`, `food_plant`, `brewery`, `furniture_mill`, `textile_plant`, `electronics_plant`, `logistics_hub`, `pharma_lab`, `auto_plant`) live in `src/render3d/buildings/businesses.ts` and `src/render3d/buildings/commercialIndustrialVariants.ts`, with economy/synergy wiring in `src/sim/businessEcosystem.ts` and `src/sim/supplyChain.ts`.
+- **Spatial anti-clustering (no repeat neighbors):**
+  - Never pick from a multi-variant pool with plain `Math.floor(lot.r(salt) * pool.length)` when variants can stand side-by-side — use `stratifiedPick(pool, lot.tx, lot.ty, salt)` / `stratifiedIndex(tx, ty, len, salt)` from `src/render3d/buildings/spatialVariety.ts` so neighboring tiles spread cleanly across the entire catalog with zero adjacent repeats for pools of size ≥ 4 (and zero chunk-halo/signature churn because it is a pure function of `(tx, ty)`).
+  - In `src/sim/civAi.ts`, zone growth (`pickArchetypeForZone`) applies local-neighbor diversity damping (`diversifyZoneOptions`) so adjacent commercial and industrial lots grow a varied mix of companies, factories, and warehouses instead of identical rows.
+  - Keep `describeRealWorldBuilding` and `describeExplicitWorldStyleBuilding` using the exact same `stratifiedIndex` math as the renderer so the Living Inspector always matches the rendered 3D model.
 
 ## 3. Tests
 

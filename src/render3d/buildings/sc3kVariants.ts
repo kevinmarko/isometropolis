@@ -36,6 +36,7 @@
 import type { GeoBatch } from '../geoKit.ts';
 import type { StructureType } from '../../types.ts';
 import type { VisualDistrict } from './districtStyle.ts';
+import { stratifiedPick } from './spatialVariety.ts';
 import {
   FLOOR_H,
   Frame,
@@ -205,7 +206,7 @@ export function buildCraftsmanBungalow(lot: Lot): void {
 
   const wall = wc(tintCol(lot, pick(CRAFTSMAN_WALLS, c.rnd(1)), 452));
   const trim = wc(rgb('#efe8d5'));
-  const roof = wc(pick([rgb('#6b4c38'), rgb('#556352'), rgb('#7d4a3a')], c.rnd(2)));
+  const roof = wc(pick([rgb('#8e5a3c'), rgb('#6b4c38'), rgb('#a8553b')], c.rnd(2)));
   const stone = wc(RIVER_STONE);
 
   const fl = lot.level >= 3 ? 2 : 1;
@@ -310,7 +311,7 @@ export function buildTudorRevivalHouse(lot: Lot): void {
   const brick = wc(pick(P.bricks, c.rnd(1)));
   const stucco = wc(tintCol(lot, TUDOR_CREAM, 453, 0.6));
   const timber = wc(HALF_TIMBER);
-  const roof = wc(pick([P.slateDark, rgb('#5c4338'), rgb('#4b535c')], c.rnd(2)));
+  const roof = wc(pick([rgb('#546270'), rgb('#72503e'), rgb('#5f6d7a')], c.rnd(2)));
   const flip = c.rnd(3) < 0.5;
 
   const lv = Math.min(3, Math.max(1, lot.level));
@@ -418,7 +419,7 @@ export function buildButterflyMcmHouse(lot: Lot): void {
   const stone = wc(rgb('#a89b85'));
   const accent = wc(pick(MCM_ACCENT, c.rnd(3)));
   const soffit = wc(P.woodLight);
-  const roofTop = wc(P.flatRoof[1]);
+  const roofTop = wc(pick([rgb('#5a6672'), rgb('#845944'), rgb('#68747f')], c.rnd(4)));
 
   const lv = Math.min(3, Math.max(1, lot.level));
   const hLow = FLOOR_H * (1.08 + 0.07 * (lv - 1));
@@ -1821,6 +1822,9 @@ export function pickSc3kVariant(st: StructureType, lot: Lot, d: VisualDistrict):
 
   const gate = lot.r(451);
   const pickRoll = lot.r(452);
+  const customRng = Math.abs(pickRoll - hash01(lot.tx, lot.ty, 452)) > 1e-9;
+  const chooseFrom = (pool: readonly LotBuilder[], salt: number): LotBuilder =>
+    customRng ? pool[Math.min(pool.length - 1, Math.floor(pickRoll * pool.length))] : stratifiedPick(pool, lot.tx, lot.ty, salt);
   const area = lot.w * lot.h;
   const small = area <= 2;
   const mediumOrSmaller = area <= 4;
@@ -1848,20 +1852,13 @@ export function pickSc3kVariant(st: StructureType, lot: Lot, d: VisualDistrict):
   switch (st) {
     case 'house': {
       if (gate >= 0.42) return null;
-      if (era === 3 || brickDecoOnly) return pickRoll < 0.52 ? buildCraftsmanBungalow : buildTudorRevivalHouse;
-      if (era === 4) {
-        return pickRoll < 0.36
-          ? buildCraftsmanBungalow
-          : pickRoll < 0.68
-            ? buildTudorRevivalHouse
-            : buildButterflyMcmHouse;
-      }
-      return buildButterflyMcmHouse;
+      if (era === 3 || brickDecoOnly) return chooseFrom([buildCraftsmanBungalow, buildTudorRevivalHouse], 452);
+      return chooseFrom([buildCraftsmanBungalow, buildTudorRevivalHouse, buildButterflyMcmHouse], 453);
     }
     case 'townhouse': {
       if (gate >= 0.44) return null;
       if (era === 3 || brickDecoOnly) return buildPaintedLadiesRow;
-      return pickRoll < 0.52 ? buildPaintedLadiesRow : buildBauhausTerraceRow;
+      return chooseFrom([buildPaintedLadiesRow, buildBauhausTerraceRow], 454);
     }
     case 'villa': {
       return gate < 0.42 ? buildSpanishCourtyardVilla : null;
@@ -1869,7 +1866,7 @@ export function pickSc3kVariant(st: StructureType, lot: Lot, d: VisualDistrict):
     case 'apartment': {
       if (gate >= 0.44) return null;
       if (era === 3 || brickDecoOnly) return buildDecoZigguratApartment;
-      return pickRoll < 0.52 ? buildDecoZigguratApartment : buildBoscoTerraceApartment;
+      return chooseFrom([buildDecoZigguratApartment, buildBoscoTerraceApartment], 455);
     }
     case 'market': {
       if (d === 'financial' || !small) return null;
@@ -1881,12 +1878,12 @@ export function pickSc3kVariant(st: StructureType, lot: Lot, d: VisualDistrict):
       // Trattoria only fits small lots; larger lots get the (width-scaled) cinema about half the time, else base design
       if (!small) return pickRoll < 0.5 ? buildNeonCinemaPalace : null;
       if (era === 3) return buildNeonCinemaPalace;
-      return pickRoll < 0.5 ? buildNeonCinemaPalace : buildRooftopTrattoria;
+      return chooseFrom([buildNeonCinemaPalace, buildRooftopTrattoria], 456);
     }
     case 'emporium': {
       if (gate >= 0.48) return null;
       if (era <= 4 && d !== 'financial') {
-        return pickRoll < 0.5 ? buildVictorianArcade : buildCornerDepartmentStore;
+        return chooseFrom([buildVictorianArcade, buildCornerDepartmentStore], 457);
       }
       return buildVictorianArcade;
     }

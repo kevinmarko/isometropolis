@@ -1,4 +1,4 @@
-import { ERA_DEFS, MAX_ERA, MAX_UPGRADE_LEVEL, STRUCTURE_DEFS, TOOL_DEFS, getEffectiveRoadStyle } from './constants.ts';
+import { ERA_DEFS, MAX_ERA, STRUCTURE_DEFS, TOOL_DEFS, getEffectiveRoadStyle } from './constants.ts';
 import { CONGESTED_TRAFFIC_LOAD, SEVERE_TRAFFIC_LOAD } from './trafficThresholds.ts';
 import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
@@ -90,6 +90,9 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_cocktail_bar',
           'civ_boutique_arcade',
           'civ_department_store',
+          'civ_business_park',
+          'civ_showroom',
+          'civ_data_center',
           'civ_bank',
           'civ_emporium',
           'civ_office',
@@ -101,6 +104,9 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_furniture_mill',
           'civ_textile_plant',
           'civ_electronics_plant',
+          'civ_logistics_hub',
+          'civ_pharma_lab',
+          'civ_auto_plant',
           'civ_warehouse',
           'civ_factory',
         ],
@@ -474,6 +480,12 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_furniture_mill: 'furniture_mill',
   civ_textile_plant: 'textile_plant',
   civ_electronics_plant: 'electronics_plant',
+  civ_business_park: 'business_park',
+  civ_showroom: 'showroom',
+  civ_data_center: 'data_center',
+  civ_logistics_hub: 'logistics_hub',
+  civ_pharma_lab: 'pharma_lab',
+  civ_auto_plant: 'auto_plant',
   civ_campsite: 'campsite',
   civ_beach_resort: 'beach_resort',
   civ_zoo: 'zoo',
@@ -586,25 +598,25 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
       };
     }
     if (tile.structure === 'bridge') {
+      const targetStyle: RoadStyle = era >= 2 ? 'avenue_4lane' : 'tree_avenue';
       return {
         tool: 'civ_road',
-        roadStyle: getEffectiveRoadStyle(tile),
-        label: '🌉 Build a Second Crossing',
-        reason: 'Congested bridge: a second crossing beside it shares the traffic.',
+        roadStyle: targetStyle,
+        label: era >= 2 ? '═ Widen to 4-Lane Bridge' : '🌳 Upgrade Bridge Deck',
+        reason: 'Congested bridge crossing — paint a higher-capacity deck style in place.',
       };
     }
     const style = getEffectiveRoadStyle(tile);
     if (
       era >= 2 &&
       tile.structure === 'road' &&
-      (style === 'dirt' || style === 'street' || style === 'cobble') &&
-      (tile.level || 1) < MAX_UPGRADE_LEVEL
+      (style === 'dirt' || style === 'street' || style === 'cobble')
     ) {
       return {
         tool: 'civ_road',
-        roadStyle: style,
-        label: '↔️ Widen This Road',
-        reason: 'Heavy congestion: draw the same road type over it again to widen it.',
+        roadStyle: 'avenue_4lane',
+        label: '═ Upgrade to 4-Lane Blvd',
+        reason: 'Heavy street congestion — paint a 4-Lane Boulevard over it in place.',
       };
     }
     return {
@@ -796,6 +808,12 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_furniture_mill: 'furniture mill joinery woodworking lumber timber cabinet factory industrial',
   civ_textile_plant: 'textile apparel weaving clothing mill factory industrial fashion',
   civ_electronics_plant: 'electronics tech appliance fabrication clean factory industrial semiconductor',
+  civ_business_park: 'business park corporate office campus suites commercial company headquarters',
+  civ_showroom: 'showroom dealership auto furniture retail park gallery commercial store',
+  civ_data_center: 'data center cloud server tech hub r&d campus company digital',
+  civ_logistics_hub: 'logistics fulfillment cold storage warehouse freight distribution hub industrial',
+  civ_pharma_lab: 'pharma biotech laboratory life sciences clean factory medical industrial',
+  civ_auto_plant: 'auto car machinery assembly stamping factory plant manufacturing industrial',
   civ_campsite: 'campsite campground tents campfire pine forest rv nature park recreation',
   civ_beach_resort: 'beach resort seaside hotel pool cabanas pier coastal vacation tourism',
   civ_zoo: 'zoo safari wildlife animals savanna penguin aviary aquarium park tourism',

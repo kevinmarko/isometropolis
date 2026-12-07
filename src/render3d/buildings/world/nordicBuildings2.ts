@@ -57,7 +57,7 @@ import {
 
 const FALUN_RED = rgb('#8f2822');
 const CRISP_WHITE = rgb('#f3f1eb');
-const SLATE_DARK = rgb('#2f3740');
+const SLATE_DARK = rgb('#546270');
 const RORBU_OCHRE = rgb('#d69334');
 const RORBU_RED = rgb('#9c3028');
 const DOCK_TIMBER = rgb('#4f3c2d');

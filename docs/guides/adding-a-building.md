@@ -69,10 +69,17 @@ Pick the family file by what the building is:
 |---|---|
 | `modular.ts` | RCI zone buildings (houses, apartments, shops, offices) |
 | `industrial.ts` | industry, utilities, infrastructure |
-| `civic.ts` | civic, transit, defence, culture |
+| `businesses.ts` | diverse supply-chain commercial & industrial park businesses, companies, factories, warehouses |
+| `commercialIndustrialVariants.ts` | commercial/industrial park, company, factory & warehouse 3D variants |
+| `civic.ts` / `civicExpansion.ts` | civic, transit, defence, culture |
+| `nightlife.ts` / `venues.ts` | nightlife venues, casinos, arenas & cultural venues |
+| `parksAndAttractions.ts` / `parkStyles.ts` | spruced-up parks, coastal resorts, zoos & theme parks |
 | `landmarks.ts` / `heroKit.ts` | hand-made hero landmarks |
 | `wonders.ts` | mega-wonders |
-| `archetypes.ts` | alternative looks used by district variants |
+| `archetypes.ts` / `*Variants.ts` | alternative looks used by district & era variants |
+| `realWorld/` | looks modelled on real-world buildings (with Living Inspector credits) |
+| `world/` / `worldStyles.ts` / `worldSkyscrapers.ts` | all 8 world architectural styles & skyscraper catalogs |
+| `spatialVariety.ts` | deterministic 2D lattice anti-clustering picker (`stratifiedIndex` / `stratifiedPick`) |
 
 ## 3. The builder
 

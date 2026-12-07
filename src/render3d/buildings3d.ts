@@ -50,6 +50,7 @@ import {
   assertStructureCoverage,
 } from './buildings/registry.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
+import { stratifiedIndex } from './buildings/spatialVariety.ts';
 
 export { BUILDING_BUILDERS, STRUCTURE_COVERAGE, assertStructureCoverage };
 export type { StructureRenderLayer };
@@ -72,6 +73,12 @@ function targetConstructionHeight(st: StructureType, level: number, area: number
       return 0.65;
     case 'cocktail_bar':
     case 'electronics_plant':
+    case 'business_park':
+    case 'showroom':
+    case 'data_center':
+    case 'logistics_hub':
+    case 'pharma_lab':
+    case 'auto_plant':
       return FLOOR_H * (3 + level);
     case 'grand_central':
     case 'spaceport':
@@ -145,7 +152,7 @@ function buildParkFurniture(lot: Lot): void {
     }
   }
 
-  const variant = ((lot.t.variant | 0) + Math.floor(r(1) * 4)) % 4;
+  const variant = ((lot.t.variant | 0) + stratifiedIndex(lot.tx, lot.ty, 4, 601)) % 4;
   if (variant === 0) {
     // Central stone fountain with glossy glowing turquoise basin (`e = 3.45`)
     fountain(f, 0, 0, 0.145 * ck, 0.016, activeLit > 0);

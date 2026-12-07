@@ -1,9 +1,10 @@
 /**
- * The city-event banner sits top-right and can be dismissed (x). Dismissing hides that event only; the set of
- * dismissed ids is cleared when the world is replaced (like the raid banner).
+ * City event notifications live in the bottom Gazette news ticker (not as a floating pop-up banner over the map).
+ * They show soonest/most active phase first, keep reserved slots even in a busy city, and carry click-to-focus coords.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { eventBannerHtml } from '../ui/eventsView.ts';
+import { WorldState } from '../sim/engine.ts';
+import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import type { CityEvent } from '../types.ts';
 
 const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
@@ -17,70 +18,64 @@ beforeAll(async () => {
   modalsSrc = fsMod.readFileSync(`${REPO_ROOT}src/ui/modals.ts`, 'utf8');
 });
 
-function ev(id: number, phase: CityEvent['phase'], title: string, x = 10, y = 12): CityEvent {
-  return { id, civId: 1, kind: 'football_game', phase, title, x, y, issues: [] } as unknown as CityEvent;
+function ev(id: number, civId: number, phase: CityEvent['phase'], title: string, x = 10, y = 12): CityEvent {
+  return { id, civId, kind: 'football_game', phase, title, x, y, attendance: 2400, issues: [] } as unknown as CityEvent;
 }
 
-describe('event banner dismiss', () => {
-  it('banner contains a dismiss button with the event id', () => {
-    const html = eventBannerHtml([ev(7, 'live', 'Derby day')], 1);
-    expect(html).toContain('data-event-dismiss="7"');
-    expect(html).toContain('aria-label="Dismiss"');
-    expect(html).toContain('data-event-jump="10,12"');
+describe('city event notifications in bottom Gazette ticker', () => {
+  it('places active events in the bottom ticker sorted by active phase first with click-to-focus tile', () => {
+    const world = new WorldState();
+    const civId = world.chosenCivId;
+    world.events = [
+      ev(1, civId, 'announced', 'Sunday concert', 14, 18),
+      ev(2, civId, 'live', 'Derby day', 20, 22),
+      ev(3, civId, 'egress', 'Parade', 30, 32),
+      ev(4, civId, 'arriving', 'Art show', 40, 42),
+    ];
+    const heads = generateCityHeadlines(world);
+    const evHeads = heads.filter((h) => h.id.startsWith('event-'));
+    expect(evHeads.length).toBe(2);
+    expect(evHeads[0].text).toContain('Derby day');
+    expect(evHeads[0].text).toContain('Live now');
+    expect(evHeads[0].text).toContain('+2 more');
+    expect(evHeads[0].focusTile).toEqual({ x: 20, y: 22 });
+    expect(evHeads[1].text).toContain('Parade');
+    expect(evHeads[1].focusTile).toEqual({ x: 30, y: 32 });
   });
 
-  it('does not nest the dismiss button inside the jump button', () => {
-    const html = eventBannerHtml([ev(7, 'live', 'Derby day')], 1);
-    const jumpOpen = html.indexOf('data-event-jump');
-    const jumpClose = html.indexOf('</button>', jumpOpen);
-    const dismissAt = html.indexOf('data-event-dismiss');
-    expect(dismissAt).toBeGreaterThan(jumpClose);
+  it('keeps event notices in the ticker even when many standing alerts fill the feed', () => {
+    const world = new WorldState();
+    const chosen = world.getChosenCiv();
+    chosen.utilityPeakReport = {
+      civId: chosen.id,
+      gridStatus: 'rolling_brownouts',
+      waterStatus: 'low_pressure',
+      priorityMode: 'balanced',
+      effectivePowerCap: 100,
+      powerLoadPct: 131,
+      substationCount: 0,
+      substationBufferBonusPct: 0,
+      brownoutBuildingCount: 14,
+      lowPressureBuildingCount: 9,
+      peakingFuelCostGold: 0,
+      industrialOutputMult: 1,
+      residentialHealthDelta: 0,
+    } as never;
+    for (let i = 0; i < 6; i++) world.chronicle.unshift({ id: 500 + i, text: `Chron ${i}`, severity: 'info' });
+    world.events = [ev(9, chosen.id, 'announced', 'Opera premiere', 16, 24)];
+    const heads = generateCityHeadlines(world);
+    expect(heads.length).toBeLessThanOrEqual(10);
+    const found = heads.find((h) => h.id.startsWith('event-9-'));
+    expect(found).toBeDefined();
+    expect(found!.text).toContain('Opera premiere');
+    expect(found!.text).toContain('Announced');
+    expect(found!.focusTile).toEqual({ x: 16, y: 24 });
   });
 
-  it('a dismissed event is not shown but the next event is', () => {
-    const events = [ev(7, 'live', 'Derby day'), ev(8, 'announced', 'Summer concert', 20, 22)];
-    const html = eventBannerHtml(events, 1, new Set([7]));
-    expect(html).not.toContain('Derby day');
-    expect(html).toContain('Summer concert');
-    expect(html).toContain('data-event-dismiss="8"');
-    expect(html).not.toContain('more</span>');
-  });
-
-  it('+N more counts only undismissed events', () => {
-    const events = [ev(1, 'live', 'A'), ev(2, 'egress', 'B'), ev(3, 'arriving', 'C'), ev(4, 'announced', 'D')];
-    expect(eventBannerHtml(events, 1)).toContain('+3 more');
-    expect(eventBannerHtml(events, 1, new Set([1, 4]))).toContain('+1 more');
-  });
-
-  it('is empty when every event is dismissed', () => {
-    expect(eventBannerHtml([ev(1, 'live', 'A')], 1, new Set([1]))).toBe('');
-  });
-
-  it('host is anchored top-right', () => {
-    const at = cssSrc.indexOf('.event-banner-host {');
-    expect(at).toBeGreaterThanOrEqual(0);
-    const block = cssSrc.slice(at, cssSrc.indexOf('}', at));
-    expect(block).toMatch(/\bright:\s*\d+px/);
-    expect(block).toContain('left: auto');
-    expect(block).toContain('transform: none');
-    expect(block).not.toContain('left: 50%');
-  });
-
-  it('dismissed ids clear when the world is replaced', () => {
-    expect(hudSrc).toContain('dismissedEventIds');
-    const at = hudSrc.indexOf('public resetInvasionDismissal(): void {');
-    const body = hudSrc.slice(at, hudSrc.indexOf('\n  }\n', at));
-    expect(body).toContain('this.dismissedEventIds.clear()');
-    expect(body).toContain('this.eventBannerKey');
-  });
-
-  it('the HUD passes the dismissed set to the banner and a dismiss click never also centres the camera', () => {
-    expect(hudSrc).toContain('eventBannerHtml(state.events, state.chosenCivId, this.dismissedEventIds)');
-    expect(hudSrc).toContain('[data-event-dismiss]');
-    expect(hudSrc).toContain('stopPropagation()');
-    // modals.ts's document-level jump handler also steps aside for the dismiss control
-    const at = modalsSrc.indexOf("'.event-banner-host [data-event-jump]'");
-    expect(at).toBeGreaterThan(0);
-    expect(modalsSrc.slice(at - 200, at + 500)).toContain('data-event-dismiss');
+  it('does not mount a floating top-right event pop-up banner in the HUD or modals', () => {
+    expect(hudSrc).not.toContain('event-banner-host');
+    expect(hudSrc).not.toContain('updateEventBanner');
+    expect(modalsSrc).not.toContain('event-banner-host');
+    expect(cssSrc).not.toContain('.event-banner-host');
   });
 });

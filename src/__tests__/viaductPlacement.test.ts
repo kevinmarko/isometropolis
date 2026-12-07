@@ -212,7 +212,7 @@ describe('building under an Elevated Rail viaduct', () => {
     }
   });
 
-  it('keeps the viaduct over a bridge laid beneath it and over a widened mountain road', () => {
+  it('keeps the viaduct over a bridge laid beneath it and over a restyled mountain road', () => {
     const w = viaductWorld((s) => set(s, X, Y, { elevation: 0, terrain: 'water' }));
     expect(apply(w, 'civ_road', { x: X, y: Y }).appliedCount).toBe(1);
     expect(at(w, X).structure).toBe('bridge');
@@ -221,13 +221,9 @@ describe('building under an Elevated Rail viaduct', () => {
     expect(hasDeck(w, X)).toBe(true);
 
     const m = viaductWorld((s) => set(s, X, Y, { elevation: 3, terrain: 'mountain', structure: 'road', roadStyle: 'dirt', level: 1 }));
-    // another road type leaves the road as built; the same type again widens it
     m.setRoadStyle('cobble');
-    expect(drag(m, X, X, 'civ_road').appliedCount).toBe(0);
-    expect(at(m, X).roadStyle).toBe('dirt');
-    m.setRoadStyle('dirt');
     expect(drag(m, X, X, 'civ_road').appliedCount).toBe(1);
-    expect(at(m, X)).toMatchObject({ roadStyle: 'dirt', level: 2 });
+    expect(at(m, X).roadStyle).toBe('cobble');
     expect(hasDeck(m, X)).toBe(true);
   });
 
