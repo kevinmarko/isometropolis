@@ -2363,6 +2363,31 @@ function catmullRom2D(pts: Array<[number, number]>, samplesPerSeg: number): Arra
   return out;
 }
 
+/** Ground T: how far out from the junction the joining road splits into its two ramps (tiles). */
+const T_FORK = 0.95;
+/** Ground T ramps as [towards the joining road, along the flyover], from the joining road to the flyover. */
+const T_SLIP_RAMP: ReadonlyArray<readonly [number, number]> = [
+  [1.5, -0.2],
+  [1.18, -0.3],
+  [1.06, -0.62],
+  [0.9, -0.98],
+  [0.66, -1.06],
+  [0.42, -0.6],
+  [0.3, -0.2],
+];
+const T_LOOP_RAMP: ReadonlyArray<readonly [number, number]> = [
+  [1.5, 0.2],
+  [0.9, 0.2],
+  [0.2, 0.2],
+  [-0.55, 0.2],
+  [-1.0, 0.36],
+  [-1.18, 0.72],
+  [-0.98, 1.04],
+  [-0.64, 0.98],
+  [-0.44, 0.62],
+  [-0.3, 0.18],
+];
+
 /** Expressway overpass (a ground expressway tile with hasOverpass): how far its deck rises over the cross road. */
 export const OVERPASS_LIFT = 0.40;
 /** The deck comes back to grade over this much of each approach tile. */
@@ -2424,13 +2449,11 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       const [ux, uz] = toWorld(0, lz);
       upperDeck.push([ux, upperY + (lowerY - upperY) * fall, uz]);
     }
-    // The lower road crosses the whole footprint (X), or only comes in from the joining side to just under the
-    // flyover (T)
+    // The lower road crosses the whole footprint (X), or only comes in from the joining side as far as the fork
+    // where its two ramps split off (T): it never runs on to a dead end
     const stem = ag.stem;
-    lxStart = stem === 1 ? 0.2 : x0Extent;
-    lxEnd = stem === -1 ? -0.2 : x1Extent;
-    lowerCapStart = stem === 1;
-    lowerCapEnd = stem === -1;
+    lxStart = stem === 1 ? T_FORK : x0Extent;
+    lxEnd = stem === -1 ? -T_FORK : x1Extent;
     const lowerSteps = Math.max(4, Math.round((lxEnd - lxStart) * 8));
     for (let i = 0; i <= lowerSteps; i++) {
       const [lx, lz] = toWorld(lxStart + ((lxEnd - lxStart) * i) / lowerSteps, 0);
@@ -2748,26 +2771,56 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
         else pushInterval(upperOpenLeft, u0, u1);
       }
     }
+  } else if (ag) {
+    // 3x3 trumpet where a ground expressway joins another. Both ramps start on the joining road at the footprint
+    // edge, heading the way it runs: one peels off and climbs straight onto the flyover, the other runs on under it
+    // and loops back up from the far side. Local +x here is towards the joining road.
+    const sxSign: 1 | -1 = ag.stem ?? 1;
+    for (const szSign of [-1, 1] as const) {
+      const looped = szSign === 1;
+      const dense = catmullRom2D(
+        (looped ? T_LOOP_RAMP : T_SLIP_RAMP).map(([px, pz]): [number, number] => [px, pz]),
+        4
+      );
+      const cum = [0];
+      for (let i = 1; i < dense.length; i++) {
+        cum.push(cum[i - 1] + Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]));
+      }
+      const total = cum[cum.length - 1];
+      // The looping ramp stays on the ground until it is out the far side of the flyover
+      const climbFrom = looped ? cum[Math.max(0, dense.findIndex(([px]) => px < -0.55))] : 0;
+      const pts: Vec3[] = dense.map(([px, pz], idx) => {
+        const u = Math.max(0, (cum[idx] - climbFrom) / Math.max(1e-6, total - climbFrom));
+        let y = lowerY + (upperY - lowerY) * smoothstep01(u);
+        if (idx > 0 && idx < dense.length - 1 && (u < 0.15 || u > 0.85)) y -= 0.0012;
+        const [wx, wz] = toWorld(px * sxSign, pz);
+        return [wx, y, wz];
+      });
+      // One ramp climbs onto the flyover, the other comes down off it onto the joining road
+      if (sxSign * szSign < 0) pts.reverse();
+      loops.push(pts);
+
+      // The slip ramp merges on the joining side of the flyover, the looped one on the far side
+      const mergeSide = looped ? -sxSign : sxSign;
+      const uGap0 = upperU(0.1 * szSign);
+      const uGap1 = upperU(0.58 * szSign);
+      pushInterval(mergeSide < 0 ? upperOpenRight : upperOpenLeft, uGap0, uGap1);
+
+      const lGap0 = lowerU(T_FORK * sxSign);
+      const lGap1 = lowerU(1.5 * sxSign);
+      pushInterval(szSign > 0 ? lowerOpenPos : lowerOpenNeg, lGap0, lGap1);
+    }
   } else {
     // 3x3 T-interchange: 2 directional curved ramp connectors joining the stem road smoothly into the flyover.
-    const halfCtrl: Array<[number, number]> = ag
-      ? [
-          [1.18, 0.1],
-          [1.22, 0.48],
-          [1.04, 0.9],
-          [0.72, 1.06],
-          [0.4, 0.56],
-          [0.3, 0.18],
-        ]
-      : [
-          [1.16, 0.12],
-          [1.24, 0.48],
-          [1.16, 0.9],
-          [0.92, 1.16],
-          [0.78, 0.92],
-          [0.74, 0.52],
-        ];
-    const sxSign: 1 | -1 = ag ? (ag.stem ?? 1) : crossSpec!.stemSign;
+    const halfCtrl: Array<[number, number]> = [
+      [1.16, 0.12],
+      [1.24, 0.48],
+      [1.16, 0.9],
+      [0.92, 1.16],
+      [0.78, 0.92],
+      [0.74, 0.52],
+    ];
+    const sxSign: 1 | -1 = crossSpec!.stemSign;
     for (const szSign of [-1, 1] as const) {
       const ctrl = halfCtrl.map(([px, pz]): [number, number] => [px * sxSign, pz * szSign]);
       const dense = catmullRom2D(ctrl, 4);
@@ -2782,8 +2835,8 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       if (sxSign * szSign < 0) pts.reverse();
       loops.push(pts);
 
-      const uGap0 = upperU((ag ? 0.1 : 0.42) * szSign);
-      const uGap1 = upperU((ag ? 0.58 : 0.98) * szSign);
+      const uGap0 = upperU(0.42 * szSign);
+      const uGap1 = upperU(0.98 * szSign);
       if (sxSign < 0) pushInterval(upperOpenRight, uGap0, uGap1);
       else pushInterval(upperOpenLeft, uGap0, uGap1);
 

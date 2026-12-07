@@ -94,6 +94,10 @@ const GLASS = rgb('#4a6074');
 const GLOW = rgb('#ffe0aa');
 const LAMP = rgb('#ffe7b0');
 const IRON = rgb('#2f343a');
+// yard paint, matching the ordinary fire, police and hospital designs in civic.ts
+const ROAD_YELLOW = rgb('#d8ac2e');
+const CHALK = rgb('#ece8da');
+const PATROL_BLUE = rgb('#27487f');
 
 /** Window quad: lit panes glow softly, dead lots get boards. */
 function glaze(c: Ctx, a: V3, b: V3, cc: V3, d: V3, key: number, day: RGB = GLASS): void {
@@ -1372,11 +1376,23 @@ function buildBrickFireHouse(lot: Lot): void {
         for (const k of [-0.5, 0, 0.5]) f.face(s, um, v1, 0, 1, t + k * hw - 0.002, t + k * hw + 0.002, deck + 0.004, deck + gH * 0.48, brickDk, 0, 0.009);
         for (const y of [0.04, 0.34]) f.face(s, um, v1, 0, 1, t - hw * 0.94, t + hw * 0.94, deck + gH * y, deck + gH * y + 0.006, stone, 0, 0.0115);
       });
-      detail(f, () => f.flat(s, um + t - hw * 0.8, v1 + 0.02, um + t + hw * 0.8, hv - 0.04, deck + 0.0015, wc(rgb('#a39f98'))));
     } else {
       detail(f, () => fireEngine(c, um + t, v1 + 0.085, deck));
     }
   }
+  // concrete engine apron with a yellow keep-clear edge along the street and a marked lane out of each door
+  const ay = deck + 0.0015;
+  f.flat(s, hallU0, v1 + 0.022, u1, hv - 0.025, ay, wc(P.concrete[1]));
+  const dashes = Math.max(4, Math.round(w / 0.07));
+  for (let i = 0; i < dashes; i += 2) f.flat(s, hallU0 + (i / dashes) * w, hv - 0.047, hallU0 + ((i + 1) / dashes) * w, hv - 0.028, ay + 0.0015, ROAD_YELLOW);
+  detail(f, () => {
+    for (let i = 0; i < bays; i++) {
+      for (const edge of [-1, 1]) {
+        const u = hallU0 + (i + 0.5) * bw + edge * hw;
+        f.flat(s, u - 0.003, v1 + 0.026, u + 0.003, hv - 0.052, ay + 0.0015, ROAD_YELLOW);
+      }
+    }
+  });
   // buttress piers between the doors
   for (let i = 0; i <= bays; i++) {
     const u = Math.min(u1 - 0.016, Math.max(hallU0 + 0.016, hallU0 + i * bw));
@@ -1565,15 +1581,31 @@ function buildBaronialPolice(lot: Lot): void {
   steps(c, 0.075, v1 + 0.026, v1 + 0.07, deck, 0.02, 3, trim);
   blueLamps(f, 0.105, v1 + 0.065, deck, c.lit > 0);
 
-  // iron railings, flag and the patrol cars
+  // iron railings, flag and the patrol cars in their painted bays
+  const patrols = Math.min(3, Math.floor(hu / 0.25));
+  for (let i = 0; i < patrols; i++) {
+    const u = -hu + 0.13 + i * 0.14;
+    f.flat(s, u - 0.054, hv - 0.09, u + 0.054, hv - 0.024, deck + 0.0015, wc(PATROL_BLUE));
+  }
   detail(f, () => {
+    for (let i = 0; i <= patrols; i++) {
+      const u = -hu + 0.06 + i * 0.14;
+      f.flat(s, u - 0.003, hv - 0.088, u + 0.003, hv - 0.026, deck + 0.0015, CHALK);
+    }
+    if (!c.boarded) {
+      // striped lift barrier across the yard entrance
+      const b0 = 0.13, len = Math.min(0.24, hu - 0.12 - b0), bv = hv - 0.026;
+      f.box(s, b0, deck, bv, 0.014, 0.034, 0.014, IRON);
+      f.box(s, b0 + 0.007 + len / 2, deck + 0.03, bv, len, 0.008, 0.006, P.white);
+      for (let i = 0; i < 3; i++) f.face(s, b0 + 0.03 + (len * i) / 3, bv + 0.003, 0, 1, -0.012, 0.012, deck + 0.03, deck + 0.038, P.red, 0, 0.0015);
+    }
     const end = halfW - r - 0.016;
     for (const su of [-1, 1]) {
       const n = Math.max(3, Math.min(16, Math.round((end - 0.14) / 0.035)));
       for (let i = 0; i <= n; i++) f.box(m, su * (0.14 + (i / n) * (end - 0.14)), deck, v1 + 0.052, 0.005, 0.034, 0.005, IRON);
       f.box(m, su * (0.14 + (end - 0.14) / 2), deck + 0.034, v1 + 0.052, end - 0.134, 0.004, 0.006, IRON);
     }
-    for (let i = 0; i < Math.min(3, Math.floor(hu / 0.25)); i++) {
+    for (let i = 0; i < patrols; i++) {
       const u = -hu + 0.13 + i * 0.14;
       car(f, u, hv - 0.055, true, wc(P.white), deck);
       f.box(s, u, deck + 0.037, hv - 0.055, 0.014, 0.008, 0.026, wc(rgb('#3f6fd0')));
@@ -1722,6 +1754,24 @@ function buildSanatorium(lot: Lot): void {
   for (const k of [-1, 1]) f.box(m, su + k * er * 0.55, deck, ev, 0.009, fh * 0.9, 0.009, IRON);
   pane(c, su, stV, 0, 1, -stU * 0.7, stU * 0.7, deck + 0.004, deck + fh * 0.8, 500, 0.0065, rgb('#6a8ea0'));
   lantern(c, su, deck + fh * 0.9 - 0.02, ev - 0.02, 0.014);
+
+  // emergency lane from the canopy to the street, and a lawn for patients beside it
+  for (const k of [-1, 1]) f.flat(s, su + k * 0.1 - 0.003, ev + 0.06, su + k * 0.1 + 0.003, hv - 0.025, deck + 0.0015, ROAD_YELLOW);
+  const gu0 = su + 0.14, gu1 = u1 - 0.005, gv0 = tv1 + 0.03, gv1 = hv - 0.1;
+  if (gu1 - gu0 > 0.1 && gv1 - gv0 > 0.1) {
+    f.flat(s, gu0, gv0, gu1, gv1, deck + 0.0015, wc(P.lawn));
+    if (!c.boarded) for (const k of [0.3, 0.7]) bench(f, gu0 + 0.035, gv0 + (gv1 - gv0) * k, false, deck + 0.0015);
+  }
+  if (!c.boarded) {
+    detail(f, () => {
+      for (const k of [-1, 1]) f.cyl(s, su + k * 0.125, deck, hv - 0.032, 0.006, 0.026, IRON, 5);
+      // red-cross board at the street
+      const bu = su - 0.17, bv = hv - 0.045;
+      for (const du of [-0.02, 0.02]) f.box(s, bu + du, deck, bv, 0.006, 0.022, 0.006, IRON);
+      f.box(s, bu, deck + 0.022, bv, 0.052, 0.04, 0.008, white);
+      crossSign(c, bu, bv + 0.004, 0, 1, deck + 0.042, 0.013);
+    });
+  }
 
   // ambulance and the pine wood
   detail(f, () => {

@@ -41,7 +41,7 @@ import {
 } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
-import { CameraRotation, CameraState, Coord, MAP_SIZE, StructureType, TILE_H, TILE_W } from '../types.ts';
+import { CameraRotation, CameraState, Coord, MAP_SIZE, RoadStyle, StructureType, TILE_H, TILE_W } from '../types.ts';
 
 function findEmptyLandNear(state: WorldState, origin: Coord, civId: number): Coord | null {
   for (let r = 2; r <= 8; r++) {
@@ -2076,7 +2076,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
   });
 });
 
-describe('Road Styles & In-Place Road/Bridge Conversion', () => {
+describe('Road Styles', () => {
   function prepareCleanRoadStrip(world: WorldState, startX: number, y: number, civId: number): void {
     for (let yy = y - 3; yy <= y + 3; yy++) {
       for (let xx = startX - 1; xx <= startX + 8; xx++) {
@@ -2147,7 +2147,7 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
     expect(getEffectiveRoadStyle(world.tiles[sy][sx + 5])).toBe('highway');
   });
 
-  it('converts roads, bridges, and plazas in place while preserving same-style Lv.1 to Lv.3 widening', () => {
+  it('keeps roads and bridges the type they were built as, while the same type still widens', () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
@@ -2178,28 +2178,18 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
     expect(world.applyToolToTiles('civ_plaza', [{ x: sx + 2, y: sy }]).appliedCount).toBe(1);
     expect(world.tiles[sy][sx + 2].structure).toBe('pedestrian_street');
 
-    // Switch style to Expressway Highway -> converts Lv.3 Cobble Road, Bridge, and Plaza in place!
-    world.setRoadStyle('highway');
-    const preview = world.previewToolCost('civ_road', [
-      { x: sx, y: sy },
-      { x: sx + 1, y: sy },
-      { x: sx + 2, y: sy },
-    ]);
-    expect(preview.validTiles).toBe(3);
-    expect(preview.label).toContain('Convert');
+    // Another style over the road and bridge changes nothing
+    const strip = [{ x: sx, y: sy }, { x: sx + 1, y: sy }];
+    world.setRoadStyle('tree_avenue');
+    const preview = world.previewToolCost('civ_road', strip);
+    expect(preview.validTiles).toBe(0);
+    expect(preview.label).toBe('Roads keep their type');
+    expect(world.applyToolToTiles('civ_road', strip).appliedCount).toBe(0);
+    for (const c of strip) expect(getEffectiveRoadStyle(world.tiles[c.y][c.x])).toBe('street');
 
-    const convertRes = world.applyToolToTiles('civ_road', [
-      { x: sx, y: sy },
-      { x: sx + 1, y: sy },
-      { x: sx + 2, y: sy },
-    ]);
-    expect(convertRes.appliedCount).toBe(3);
-    expect(world.tiles[sy][sx].structure).toBe('road');
-    expect(world.tiles[sy][sx + 1].structure).toBe('bridge');
-    expect(world.tiles[sy][sx + 2].structure).toBe('road');
-    for (let x = sx; x <= sx + 2; x++) {
-      expect(getEffectiveRoadStyle(world.tiles[sy][x])).toBe('highway');
-    }
+    // A plaza is not a road, so it can still be paved over
+    expect(world.applyToolToTiles('civ_road', [{ x: sx + 2, y: sy }]).appliedCount).toBe(1);
+    expect(getEffectiveRoadStyle(world.tiles[sy][sx + 2])).toBe('tree_avenue');
   });
 
   it('applies distinct Land Value, smog, traffic, transit, unit speed, and snapshot round-trip per road style', () => {
@@ -2241,6 +2231,14 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
     factory.structure = 'factory';
     factory.buildProgress = 100;
 
+    /** Roads keep their type in play, so the comparison sets each style on the strip directly. */
+    const relay = (style: RoadStyle): void => {
+      for (const c of roadCoords) {
+        world.tiles[c.y][c.x].roadStyle = style;
+        world.markTileDirty(c.x, c.y);
+      }
+    };
+
     // 1) Cobble baseline
     evaluateCitySystems(world);
     const cobbleLv = house.landValue ?? 0;
@@ -2248,21 +2246,18 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
     const cobbleTraffic = world.tiles[sy][sx + 2].trafficLoad ?? 0;
 
     // 2) Tree-Lined Avenue boosts Land Value and scrubs smog
-    world.setRoadStyle('tree_avenue');
-    world.applyToolToTiles('civ_road', roadCoords);
+    relay('tree_avenue');
     evaluateCitySystems(world);
     expect(house.landValue ?? 0).toBeGreaterThan(cobbleLv);
     expect(house.pollution ?? 0).toBeLessThan(cobblePoll);
 
     // 3) Bike-Lane Green Street lowers car congestion relative to Cobble
-    world.setRoadStyle('bike_green');
-    world.applyToolToTiles('civ_road', roadCoords);
+    relay('bike_green');
     evaluateCitySystems(world);
     expect(world.tiles[sy][sx + 2].trafficLoad ?? 0).toBeLessThan(cobbleTraffic);
 
     // 4) Bus & Streetcar Blvd boosts transit coverage and moves buses faster than Dirt roads
-    world.setRoadStyle('dirt');
-    world.applyToolToTiles('civ_road', roadCoords);
+    relay('dirt');
     const dirtBus = world.spawnUnit({
       role: 'bus',
       civId: solaris.id,
@@ -2287,8 +2282,7 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
     world.stepRealtime(0.2);
     const dirtStepDist = dirtBus.x - dirtStartX;
 
-    world.setRoadStyle('bus_tram');
-    world.applyToolToTiles('civ_road', roadCoords);
+    relay('bus_tram');
     evaluateCitySystems(world);
     expect(house.transitCoverage ?? 0).toBeGreaterThanOrEqual(20);
 
@@ -2348,7 +2342,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     }
   }
 
-  it('defaults to Small 2-Lane Road (street), widens Lv.1 to Lv.3, and converts cleanly', () => {
+  it('defaults to Small 2-Lane Road (street), widens Lv.1 to Lv.3, and keeps its type', () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = false;
     const solaris = world.getChosenCiv();
@@ -2385,13 +2379,11 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(1);
     expect(world.tiles[sy][sx].level).toBe(3);
 
-    // Convert in place to Tree-Lined Avenue and back to Small 2-Lane Road
+    // Painting a Tree-Lined Avenue over it leaves the street as it was
     world.setRoadStyle('tree_avenue');
-    expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(1);
-    expect(getEffectiveRoadStyle(world.tiles[sy][sx])).toBe('tree_avenue');
-    world.setRoadStyle('street');
-    expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(1);
+    expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(0);
     expect(getEffectiveRoadStyle(world.tiles[sy][sx])).toBe('street');
+    expect(world.tiles[sy][sx].level).toBe(3);
   });
 
   it('builds surface Rail Tracks, Bridges & Train Stations with rail-bound Trains, and underground Subway Tunnels', () => {
@@ -2543,7 +2535,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     expect(world.tiles[sy][sx + 1].subwayTunnel).toBe(true);
   });
 
-  it('places Sidewalk Subway Stations on every kind of road, preserves road styles/conversions, links tunnels, and clears station before road', async () => {
+  it('places Sidewalk Subway Stations on every kind of road, preserves road styles, links tunnels, and clears station before road', async () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
@@ -2579,10 +2571,11 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     expect(world.tiles[sy][plazaX].hasSubwayStation).toBe(true);
 
     await new Promise<void>((r) => setTimeout(r, 0));
-    // 2) Converting road style keeps sidewalk Subway Station intact
-    world.setRoadStyle('bus_tram');
-    expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(1);
-    expect(getEffectiveRoadStyle(world.tiles[sy][sx])).toBe('bus_tram');
+    // 2) Painting another road style over it changes neither the road nor its sidewalk Subway Station
+    const builtAs = getEffectiveRoadStyle(world.tiles[sy][sx]);
+    world.setRoadStyle(builtAs === 'bus_tram' ? 'street' : 'bus_tram');
+    expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(0);
+    expect(getEffectiveRoadStyle(world.tiles[sy][sx])).toBe(builtAs);
     expect(world.tiles[sy][sx].hasSubwayStation).toBe(true);
 
     // 3) Sidewalk subway stations connect via Subway Tunnel and lower nearby congestion
@@ -4233,9 +4226,10 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     expect(world.tiles[ry][rx + 2].roadConnected).toBe(true);
     expect(world.transitLines.some((l) => l.civId === solaris.id && l.mode === 'rail')).toBe(true);
 
-    // 3) Highway dragged across an existing street upgrades to a grade-separated Overpass
+    // 3) Highway dragged across an existing street carries over it on a grade-separated Overpass
     world.setRoadStyle('highway');
-    expect(world.applyToolToTiles('civ_road', [{ x: rx + 1, y: ry }]).appliedCount).toBe(1);
+    const across = [-1, 0, 1].map((dy) => ({ x: rx + 1, y: ry + dy }));
+    expect(world.applyToolToTiles('civ_road', across).appliedCount).toBe(3);
     expect(world.tiles[ry][rx + 1].hasOverpass).toBe(true);
 
     // 4) A single road tile on an elevation-3 mountain is a visible surface mountain road. Tunnels are only ever

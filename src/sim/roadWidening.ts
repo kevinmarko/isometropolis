@@ -1,6 +1,7 @@
 /**
- * Which streets a computer-run civ may widen under traffic. Only through-routes grow into avenues, and only up to a
- * share of the civ's network, so a busy city gets a few main roads instead of every street turning four-lane.
+ * Which streets a computer-run civ may widen under traffic. A road keeps its type; widening only raises its level.
+ * Only through-routes are widened, and only up to a share of the civ's network, so a busy city gets a few main roads
+ * instead of every street growing.
  */
 import type { RoadStyle, Tile } from '../types.ts';
 
@@ -11,7 +12,7 @@ export const AI_WIDE_ROAD_MIN = 8;
 const WIDE_STYLES: ReadonlySet<RoadStyle> = new Set<RoadStyle>(['tree_avenue', 'bus_tram', 'bus_lane', 'avenue_4lane', 'highway', 'highway_elevated']);
 
 export function isWideRoad(t: Tile): boolean {
-  return t.roadStyle !== undefined && WIDE_STYLES.has(t.roadStyle);
+  return (t.level ?? 1) >= 2 || (t.roadStyle !== undefined && WIDE_STYLES.has(t.roadStyle));
 }
 
 /** Road carries on in both directions along one axis (not a dead end or a corner). */

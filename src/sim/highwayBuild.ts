@@ -78,6 +78,44 @@ export function elRailInHighwayPath(
   return null;
 }
 
+/** Street tiles in a row a ground highway may cross: one street, or two running side by side. */
+const GROUND_HIGHWAY_CROSSING_MAX = 2;
+
+/** A surface street of any kind (not a highway) that a ground highway would pave over. */
+function isSurfaceStreet(t: Tile | undefined): boolean {
+  if (!t) return false;
+  const s = t.structure;
+  if (s !== 'road' && s !== 'bridge' && s !== 'drawbridge' && s !== 'pedestrian_street' && s !== 'roundabout') return false;
+  const style = getEffectiveRoadStyle(t);
+  return style !== 'highway' && style !== 'highway_elevated';
+}
+
+/**
+ * The first street tile a ground-highway drag would replace, or null when it only crosses streets. A highway never
+ * takes over a street or avenue: a drag that follows one, or only repaints street tiles, is refused as a whole.
+ */
+export function streetInHighwayPath(tiles: Tile[][], coords: readonly Coord[]): Coord | null {
+  let run = 0;
+  let open = false;
+  let first: Coord | null = null;
+  for (let i = 0; i < coords.length; i++) {
+    const c = coords[i];
+    if (!isSurfaceStreet(tiles[c.y]?.[c.x])) {
+      run = 0;
+      open = true;
+      continue;
+    }
+    first ??= c;
+    if (++run > GROUND_HIGHWAY_CROSSING_MAX) return coords[i - run + 1];
+  }
+  return open ? null : first;
+}
+
+/** Why a ground highway was refused at `at`, in the player's words. */
+export function streetInHighwayReason(at: Coord): string {
+  return `No Highway built: a highway can't replace a street (${at.x}, ${at.y}). Cross it, build beside it, use El-Hwy to go over it, or demolish the street first.`;
+}
+
 /**
  * True for a plain highway deck standing over some ground work (street, track, building...): neither a ramp nor an
  * interchange, which are structures of their own. Demolish takes such a deck first and leaves what is underneath.
@@ -333,12 +371,11 @@ export function canCarryDeck(t: Tile | undefined, civId: number): boolean {
   return t.structure === 'road' || t.structure === 'rail_track' || t.structure === 'canal';
 }
 
-/** Can an on-ramp go here? Dry, buildable, empty or an existing street (the ramp replaces it and stays driveable). */
+/** Can an on-ramp go here? Dry, buildable open ground: a computer-run civ never turns a street into a ramp. */
 function canHoldRamp(t: Tile | undefined, civId: number): boolean {
   if (!t || t.terrain === 'lava' || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
   if (!ownedOrFree(t, civId) || t.elevation <= 0 || t.elevation >= 3 || t.multiTileOrigin) return false;
-  if (t.structure === 'none') return t.zone === 'none';
-  return t.structure === 'road' && !t.hasSubwayStation;
+  return t.structure === 'none' && t.zone === 'none';
 }
 
 /** One deck cross-section: the spine tile and its partner at `partnerOffsetFor(dir)`. */

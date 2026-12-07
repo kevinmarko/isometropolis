@@ -5881,8 +5881,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       continue;
     }
 
-    // Traffic auto-widening is an AI-civ behaviour only: the player's roads keep the style and level they were built
-    // with, and no civ is ever given an automatic 'highway' (that stays a deliberate player/AI highway build).
+    // Traffic auto-widening is an AI-civ behaviour only and only raises the level: every road keeps the type it was
+    // built as. The player's roads are never widened for them.
     if (
       t.structure === 'road' &&
       t.ownerCivId !== null &&
@@ -5895,7 +5895,6 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (roadOwner) {
         if (t.level === 1 && tl >= 68 && roadOwner.stone >= 6 && roadOwner.gold >= 6 && ctx.rng() < 0.35) {
           t.level = 2;
-          t.roadStyle = 'tree_avenue';
           ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 3;
           roadOwner.gold -= 3;
@@ -5909,7 +5908,6 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           ctx.rng() < 0.25
         ) {
           t.level = 3;
-          t.roadStyle = 'bus_tram';
           ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 5;
           roadOwner.gold -= 6;
@@ -5923,14 +5921,6 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           ctx.rng() < 0.2
         ) {
           t.level = 4;
-          if (
-            t.roadStyle !== 'highway' &&
-            t.roadStyle !== 'bus_tram' &&
-            t.roadStyle !== 'bus_lane' &&
-            t.roadStyle !== 'avenue_4lane'
-          ) {
-            t.roadStyle = 'avenue_4lane';
-          }
           ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 7;
           roadOwner.gold -= 8;
