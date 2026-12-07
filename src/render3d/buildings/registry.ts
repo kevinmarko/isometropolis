@@ -69,6 +69,8 @@ import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
 import { pickExplicitWorldStyleVariant, pickOrganicWorldStyleVariant } from './worldStyles.ts';
 import { hasRealWorldDesigns, selectRealWorldDesign } from './realWorld/index.ts';
+import { COMMERCIAL_INDUSTRIAL_VARIANT_TYPES, pickCommercialIndustrialVariant } from './commercialIndustrialVariants.ts';
+import { stratifiedPick } from './spatialVariety.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -125,18 +127,21 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
   const midRise = (): boolean => lot.level <= 2 || core() < 0.3;
   switch (st) {
     case 'office_tower':
-      if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : v2 < 0.42 ? buildFinOffice : buildGlassOffice;
+      if (d === 'financial' && roll < 0.36) {
+        return stratifiedPick(
+          [buildPodiumTower, buildFinOffice, buildGlassOffice, buildArtDecoOffice, buildStreamlineOffice, buildChicagoOffice],
+          lot.tx,
+          lot.ty,
+          403
+        );
+      }
       // outside the core: lower offices (ribbon-window, streamline moderne, terracotta fins, Deco, Brutalist, Chicago)
       // level-3 offices stay towers wherever they stand; low / mid-rise ones on <= 2x2 lots become the six everyday designs
-      if (d !== 'financial' && mediumOrSmaller && lot.level <= 2 && v2 < 0.82 && core() < 0.45) {
-        // AD5 rounds 2 + 4: six lower-office designs; the brutalist one needs era 4+ (else Chicago brick)
-        const k = lot.r(403);
-        if (k < 0.2) return buildMidRiseOffice;
-        if (k < 0.35) return buildStreamlineOffice;
-        if (k < 0.5) return buildFinOffice;
-        if (k < 0.7) return buildArtDecoOffice;
-        if (k < 0.85 && lot.era >= 4) return buildBrutalistOffice;
-        return buildChicagoOffice;
+      if (d !== 'financial' && mediumOrSmaller && lot.level <= 2 && v2 < 0.65 && core() < 0.45) {
+        const pool = lot.era >= 4
+          ? [buildMidRiseOffice, buildStreamlineOffice, buildFinOffice, buildArtDecoOffice, buildBrutalistOffice, buildChicagoOffice]
+          : [buildMidRiseOffice, buildStreamlineOffice, buildFinOffice, buildArtDecoOffice, buildChicagoOffice];
+        return stratifiedPick(pool, lot.tx, lot.ty, 404);
       }
       return null;
     case 'apartment':
@@ -202,17 +207,18 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       return d === 'oldtown' ? (l) => BASE_BUILDERS.house({ ...l, style: 'medieval', era: Math.max(2, l.era) }) : null;
     case 'warehouse':
       // AD5 round 5: dock warehouses on the old waterfront, tank farms in the modern port, balanced sheds/lofts inland
+      // Inland lots leave ~75% to pickCommercialIndustrialVariant (8 modern warehouse/logistics designs)
       if ((d === 'port' || d === 'portFringe') && lot.era >= 2 && lot.era <= 3 && v2 < 0.5) return buildBondedWarehouse;
       if (d === 'port' && lot.era >= 4 && v2 < 0.3) return buildTankFarm;
       if (d === 'port' && lot.era >= 3) return roll < 0.45 ? buildCorrugatedShed : null;
-      if (d !== 'port' && lot.era >= 4 && v2 < 0.28) return buildDistributionCentre;
-      if (d !== 'port' && lot.era >= 3 && roll < 0.28) return buildLoftWarehouse;
+      if (d !== 'port' && lot.era >= 4 && v2 < 0.14) return buildDistributionCentre;
+      if (d !== 'port' && lot.era >= 3 && roll < 0.14) return buildLoftWarehouse;
       return null;
-    // AD5 round 5: industrial alternatives. Each keeps the base design part of the time so cities differ.
+    // AD5 round 5: industrial alternatives. Balanced so workshopVariants, sc3k & commercialIndustrialVariants all appear.
     case 'factory':
-      if (lot.era >= 2 && lot.era <= 3 && v2 < 0.4) return buildTextileMill;
-      if (lot.era === 3 && v2 < 0.7) return buildDaylightFactory;
-      if (lot.era === 4 && v2 < 0.35) return buildDaylightFactory;
+      if (lot.era >= 2 && lot.era <= 3 && v2 < 0.24) return buildTextileMill;
+      if (lot.era === 3 && v2 < 0.5) return buildDaylightFactory;
+      if (lot.era === 4 && v2 < 0.22) return buildDaylightFactory;
       return null;
     case 'workshop':
       return lot.era >= 3 && d !== 'oldtown' && v2 < 0.35 ? buildQuonsetWorkshop : null;
@@ -222,11 +228,19 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       return d === 'port' && lot.era >= 3 && v2 < 0.6 ? buildWorkingQuay : null;
     // AD5 round 6: the agricultural edge and utilities. The base farm (homestead / windmill / barn / greenhouse)
     // and the base substation keep roughly 40% of lots in every era.
-    case 'farm':
+    case 'farm': {
       if (lot.era <= 1) return v2 < 0.45 ? buildLonghouseFarm : null;
-      if (lot.era === 2) return v2 < 0.3 ? buildLonghouseFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
-      if (lot.era === 3) return v2 < 0.3 ? buildDairyFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
-      return v2 < 0.25 ? buildGrainFarm : v2 < 0.45 ? buildDairyFarm : v2 < 0.55 ? buildOrchard : v2 < 0.65 ? buildVineyard : null;
+      const customRng = Math.abs(v2 - hash01(lot.tx, lot.ty, 402)) > 1e-9;
+      if (customRng) {
+        if (lot.era === 2) return v2 < 0.3 ? buildLonghouseFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
+        if (lot.era === 3) return v2 < 0.3 ? buildDairyFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
+        return v2 < 0.25 ? buildGrainFarm : v2 < 0.45 ? buildDairyFarm : v2 < 0.55 ? buildOrchard : v2 < 0.65 ? buildVineyard : null;
+      }
+      if (v2 >= (lot.era >= 4 ? 0.65 : 0.6)) return null;
+      if (lot.era === 2) return stratifiedPick([buildLonghouseFarm, buildOrchard, buildVineyard], lot.tx, lot.ty, 405);
+      if (lot.era === 3) return stratifiedPick([buildDairyFarm, buildOrchard, buildVineyard], lot.tx, lot.ty, 406);
+      return stratifiedPick([buildGrainFarm, buildDairyFarm, buildOrchard, buildVineyard], lot.tx, lot.ty, 407);
+    }
     case 'substation':
       if (lot.era <= 3) return v2 < 0.5 ? buildBrickSubstation : null;
       if (lot.era === 4) return v2 < 0.3 ? buildBrickSubstation : v2 < 0.6 ? buildTransmissionYard : null;
@@ -289,15 +303,16 @@ const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'subst
  */
 const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistrict) => LotBuilder | null> = [
   pickExtractionVariant, // lumber_camp, mine, forge (salts 411-419); never reads the district
+  pickCommercialIndustrialVariant, // Commercial & industrial parks, companies, factories & warehouses (501-539)
   pickWorkshopVariant, // workshop, factory, early warehouse (421-429)
   pickHomeVariant, // house, villa, early townhouse / apartment (431-439)
   pickShopVariant, // market, bank, tavern, early emporium (441-449)
   pickSc3kVariant, // SimCity 3000 mid/late-era collectible archetypes (451-459)
-  pickOrganicWorldStyleVariant, // NYC, Parisian, Tokyo & Nordic architectural styles (461-469)
+  pickOrganicWorldStyleVariant, // NYC, Parisian, Tokyo, Nordic, Med, Deco, Glass & Solarpunk styles (461-469)
 ];
 
 function realWorldVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
-  return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era')?.build ?? null;
+  return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era', lot.tx, lot.ty)?.build ?? null;
 }
 
 /** Explicit world style theme first (if painted on the district), then real-world looks, then districtVariant, then round-8 pickers. */
@@ -332,7 +347,13 @@ export const DISTRICT_FREE_TYPES = new Set<M2BuildingStructureType>([
 ]);
 
 function variesByDistrict(st: M2BuildingStructureType): boolean {
-  return DISTRICT_TYPES.has(st) || AD5_INDUSTRY_TYPES.has(st) || AD5_RURAL_UTILITY_TYPES.has(st) || AD5_ROUND7_TYPES.has(st);
+  return (
+    DISTRICT_TYPES.has(st) ||
+    AD5_INDUSTRY_TYPES.has(st) ||
+    AD5_RURAL_UTILITY_TYPES.has(st) ||
+    AD5_ROUND7_TYPES.has(st) ||
+    COMMERCIAL_INDUSTRIAL_VARIANT_TYPES.has(st)
+  );
 }
 
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
@@ -375,7 +396,7 @@ export function describeRealWorldBuilding(
   if (!hasRealWorldDesigns(st)) return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
-  const d = selectRealWorldDesign(st, (salt) => hash01(tx, ty, salt), w * h, era, district, theme);
+  const d = selectRealWorldDesign(st, (salt) => hash01(tx, ty, salt), w * h, era, district, theme, tx, ty);
   return d ? { label: d.label, inspiredBy: d.inspiredBy } : null;
 }
 
@@ -521,6 +542,13 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   furniture_mill: 'building',
   textile_plant: 'building',
   electronics_plant: 'building',
+  // Commercial & industrial park companies, factories & fulfillment hubs
+  business_park: 'building',
+  showroom: 'building',
+  data_center: 'building',
+  logistics_hub: 'building',
+  pharma_lab: 'building',
+  auto_plant: 'building',
   // Parks, resorts, zoo & modular theme park attractions
   campsite: 'building',
   beach_resort: 'building',

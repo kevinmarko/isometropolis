@@ -57,7 +57,7 @@ const DARK_PINE = rgb('#5b412c');
 const DANISH_BRICK = rgb('#9c4435');
 const COPPER_PATINA = rgb('#5d9a86');
 const TERRACOTTA_TILE = rgb('#b25238');
-const NORDIC_SLATE = rgb('#323a44');
+const NORDIC_SLATE = rgb('#546270');
 const NORDIC_SPRUCE = rgb('#d2a874');
 const NORDIC_GLASS = rgb('#6288a6');
 const NORRA_CONCRETE = rgb('#b9b1a5');
@@ -102,8 +102,8 @@ export function buildNordicNyhavnHouse(lot: Lot): void {
   const m = lotMetrics(lot);
   const { u0, u1, v0, v1, w, boarded, on, lit, wc, seed } = m;
 
-  const colA = wc(pick(NYHAVN_PALETTE, Math.floor(lot.r(464) * 73)));
-  const colB = wc(pick(NYHAVN_PALETTE, Math.floor(lot.r(465) * 97) + 2));
+  const colA = wc(pick(NYHAVN_PALETTE, lot.r(464)));
+  const colB = wc(pick(NYHAVN_PALETTE, (lot.r(465) + 0.42) % 1));
   const trim = wc(FUNKIS_WHITE);
   const roof = wc(TERRACOTTA_TILE);
 
@@ -162,7 +162,7 @@ export function buildNordicFunkisVilla(lot: Lot): void {
 export function buildNordicTurfTimber(lot: Lot): void {
   const { f, hu, hv } = lot;
   const m = lotMetrics(lot);
-  const { u0, u1, v0, v1, w, d, boarded, on, lit, wc, seed } = m;
+  const { w, d, boarded, on, lit, wc, seed } = m;
   const s = f.b.s;
 
   const logWall = wc(HONEY_PINE);
@@ -171,11 +171,12 @@ export function buildNordicTurfTimber(lot: Lot): void {
   const turf = wc(TURF_GREEN);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn), 0, 0.01);
-  const ins = Math.min(0.06, Math.min(w, d) * 0.10);
-  const bu0 = u0 + ins;
-  const bu1 = u1 - ins;
-  const bv0 = v0 + ins;
-  const bv1 = v1 - ins;
+  const capW = Math.min(w - 0.10, 0.68);
+  const capD = Math.min(d - 0.12, 0.56);
+  const bu0 = -capW * 0.5;
+  const bu1 = capW * 0.5;
+  const bv1 = Math.min(hv - 0.16, capD * 0.5);
+  const bv0 = bv1 - capD;
 
   plinth(f, bu0, bv0, bu1, bv1, 0.012, 0.028, wc(P.concrete[1]), 0.006);
   const yTop = windowedBlock(

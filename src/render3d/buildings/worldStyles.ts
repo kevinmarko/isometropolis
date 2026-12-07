@@ -29,6 +29,7 @@ import {
   windowedBlock,
 } from './kit.ts';
 import type { LotBuilder } from './registry.ts';
+import { stratifiedIndex } from './spatialVariety.ts';
 import {
   buildNordicBarcodeRow,
   buildNordicKarlatornet,
@@ -673,7 +674,7 @@ const PARIS_LIMESTONE: RGB[] = [rgb('#e5dccb'), rgb('#dfd4be'), rgb('#d7cbb4')];
 const PARIS_ZINC: RGB[] = [rgb('#556372'), rgb('#4c5a68'), rgb('#5e6d7c')];
 const TOKYO_CEDAR = rgb('#5c3d28');
 const TOKYO_PLASTER: RGB[] = [rgb('#e8e4dc'), rgb('#dde1e6'), rgb('#d4d9df')];
-const TOKYO_KAWARA = rgb('#2b323c');
+const TOKYO_KAWARA = rgb('#525d6b');
 const TOKYO_SIGN_COLS: RGB[] = [rgb('#ef4444'), rgb('#38bdf8'), rgb('#f59e0b'), rgb('#ec4899'), rgb('#22c55e')];
 const NORDIC_WALLS: RGB[] = [rgb('#9b342b'), rgb('#c79238'), rgb('#4a667c'), rgb('#b84534'), rgb('#5e7360')];
 const NORDIC_SPRUCE = rgb('#cfa778');
@@ -696,7 +697,7 @@ export function buildNycBrownstone(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 73 + lot.ty * 31 + 11;
 
-  const stone = wc(pick(NYC_BROWNSTONE, Math.floor(lot.r(461) * 97)));
+  const stone = wc(pick(NYC_BROWNSTONE, lot.r(461)));
   const trim = wc(shade(stone, 1.18));
   const roofCol = wc(P.flatRoof[1]);
   const s = f.b.s;
@@ -800,7 +801,7 @@ export function buildNycPreWarTower(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 97 + lot.ty * 53 + 17;
 
-  const brick = wc(pick(NYC_BRICK, Math.floor(lot.r(463) * 113)));
+  const brick = wc(pick(NYC_BRICK, lot.r(463)));
   const limestone = wc(P.limestone[1]);
   const roofCol = wc(P.flatRoof[0]);
   const s = f.b.s;
@@ -918,9 +919,9 @@ export function buildParisianMansard(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 83 + lot.ty * 47 + 23;
 
-  const cream = wc(pick(PARIS_LIMESTONE, Math.floor(lot.r(464) * 89)));
+  const cream = wc(pick(PARIS_LIMESTONE, lot.r(464)));
   const trim = wc(shade(cream, 1.07));
-  const zinc = wc(pick(PARIS_ZINC, Math.floor(lot.r(465) * 71)));
+  const zinc = wc(pick(PARIS_ZINC, lot.r(465)));
   const m = f.b.m;
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
@@ -986,7 +987,7 @@ export function buildBeauxArtsPavilion(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 67 + lot.ty * 41 + 29;
 
-  const cream = wc(pick(PARIS_LIMESTONE, Math.floor(lot.r(466) * 79)));
+  const cream = wc(pick(PARIS_LIMESTONE, lot.r(466)));
   const trim = wc(shade(cream, 1.09));
   const slate = wc(PARIS_ZINC[1]);
   const copper = wc(rgb('#5d9a86'));
@@ -1049,7 +1050,7 @@ export function buildTokyoMachiya(lot: Lot): void {
   const seed = lot.tx * 101 + lot.ty * 59 + 37;
 
   const cedar = wc(TOKYO_CEDAR);
-  const plaster = wc(pick(TOKYO_PLASTER, Math.floor(lot.r(467) * 83)));
+  const plaster = wc(pick(TOKYO_PLASTER, lot.r(467)));
   const kawara = wc(TOKYO_KAWARA);
   const s = f.b.s;
 
@@ -1136,10 +1137,10 @@ export function buildTokyoPencilTower(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 109 + lot.ty * 61 + 43;
 
-  const tileWall = wc(pick(TOKYO_PLASTER, Math.floor(lot.r(468) * 103)));
+  const tileWall = wc(pick(TOKYO_PLASTER, lot.r(468)));
   const steel = wc(P.steelDark);
   const roofCol = wc(P.flatRoof[0]);
-  const signCol = pick(TOKYO_SIGN_COLS, Math.floor(lot.r(469) * 97));
+  const signCol = pick(TOKYO_SIGN_COLS, lot.r(469));
   const s = f.b.s;
   const m = f.b.m;
 
@@ -1211,9 +1212,9 @@ export function buildNordicGableHouse(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 79 + lot.ty * 37 + 53;
 
-  const wall = wc(pick(NORDIC_WALLS, Math.floor(lot.r(461) * 107)));
+  const wall = wc(pick(NORDIC_WALLS, lot.r(461)));
   const trim = wc(NORDIC_TRIM);
-  const slate = wc(rgb('#2f3742'));
+  const slate = wc(rgb('#556372'));
   const s = f.b.s;
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn), 0, 0.01);
@@ -1732,20 +1733,43 @@ const ENTRY_BY_NAME: Readonly<Record<string, WorldStyleBuilderEntry>> = Object.f
   WORLD_STYLE_BUILDERS.map((entry) => [entry.name, entry])
 );
 
-function pickFromNames(names: readonly string[], r: number): WorldStyleBuilderEntry {
-  const idx = Math.min(names.length - 1, Math.floor(Math.max(0, r) * names.length));
-  return ENTRY_BY_NAME[names[idx]];
-}
+const ORGANIC_WORLD_THEMES: readonly DistrictArchTheme[] = [
+  'nyc_brownstone',
+  'parisian_haussmann',
+  'tokyo_modern',
+  'nordic_timber',
+  'classical_mediterranean',
+  'brick_art_deco',
+  'glass_metropolis',
+  'living_pantheon',
+];
 
 function selectEntryForTheme(
   theme: DistrictArchTheme,
   st: StructureType,
-  _r462: number,
-  r463: number,
+  tx: number,
+  ty: number,
   level: number,
-  area: number
+  area: number,
+  overrideRoll?: number
 ): WorldStyleBuilderEntry | null {
   const tall = level >= 3 || area >= 4;
+  const salt =
+    463 +
+    theme.length * 31 +
+    theme.charCodeAt(0) * 17 +
+    st.length * 11 +
+    st.charCodeAt(0) * 5 +
+    st.charCodeAt(st.length - 1) * 3 +
+    (tall ? 7 : 0);
+  const pickFromNames = (names: readonly string[], _r?: number): WorldStyleBuilderEntry => {
+    const idx =
+      overrideRoll !== undefined
+        ? Math.min(names.length - 1, Math.floor(Math.max(0, overrideRoll) * names.length))
+        : stratifiedIndex(tx, ty, names.length, salt);
+    return ENTRY_BY_NAME[names[idx]];
+  };
+  const r463 = 0;
   switch (theme) {
     case 'nyc_brownstone':
       if (st === 'house') {
@@ -2062,14 +2086,14 @@ function selectEntryForTheme(
 
     case 'classical_mediterranean':
       if (st === 'house') {
-        return pickFromNames(['medTuscanVilla', 'medCycladicHouse', 'medCatalanTownhouse', 'medOsteriaCorner'], r463);
+        return pickFromNames(['medTuscanVilla', 'medCatalanTownhouse', 'medVenetianCanalHouse', 'medSevillePatioBlock'], r463);
       }
       if (st === 'market' || st === 'tavern') {
         return pickFromNames(['medOsteriaCorner', 'medCatalanTownhouse', 'medTuscanVilla', 'medCycladicHouse'], r463);
       }
       if (st === 'townhouse' || st === 'villa') {
         return pickFromNames(
-          ['medPalazzoLoggia', 'medVenetianCanalHouse', 'medRomanInsula', 'medSevillePatioBlock', 'medCampanileResidence', 'medNeoclassicArcade'],
+          ['medPalazzoLoggia', 'medVenetianCanalHouse', 'medRomanInsula', 'medSevillePatioBlock', 'medCampanileResidence', 'medTuscanVilla'],
           r463
         );
       }
@@ -2110,14 +2134,14 @@ function selectEntryForTheme(
       // Preserve pinned level-3 modular.ts silhouettes tested by graphicsMeshAndCache & sc3kZoningAndVariety
       if (level === 3 && (st === 'office_tower' || st === 'apartment')) return null;
       if (st === 'house') {
-        return pickFromNames(['decoSunburstCottage', 'decoBrickTownhouse', 'decoStreamlineCafe', 'decoMarqueeShop'], r463);
+        return pickFromNames(['decoSunburstCottage', 'decoBrickTownhouse', 'decoChevronCourt', 'decoStreamlineApt'], r463);
       }
       if (st === 'market' || st === 'tavern') {
         return pickFromNames(['decoStreamlineCafe', 'decoMarqueeShop', 'decoSunburstCottage', 'decoBrickTownhouse'], r463);
       }
       if (st === 'townhouse' || st === 'villa') {
         return pickFromNames(
-          ['decoChevronCourt', 'decoStreamlineApt', 'decoSunburstHotel', 'decoCopperMansardLoft', 'decoTerracottaExchange', 'decoPylonGallery'],
+          ['decoChevronCourt', 'decoStreamlineApt', 'decoSunburstHotel', 'decoCopperMansardLoft', 'decoBrickTownhouse'],
           r463
         );
       }
@@ -2156,14 +2180,14 @@ function selectEntryForTheme(
 
     case 'glass_metropolis':
       if (st === 'house') {
-        return pickFromNames(['glassPavilionVilla', 'glassBauhausTownhouse', 'glassLoftStudio', 'glassAtriumCafe'], r463);
+        return pickFromNames(['glassPavilionVilla', 'glassBauhausTownhouse', 'glassCrystalTerrace', 'glassSkybridgeDuplex'], r463);
       }
       if (st === 'market' || st === 'tavern') {
         return pickFromNames(['glassAtriumCafe', 'glassLoftStudio', 'glassPavilionVilla', 'glassBauhausTownhouse'], r463);
       }
       if (st === 'townhouse' || st === 'villa') {
         return pickFromNames(
-          ['glassSkybridgeDuplex', 'glassCrystalTerrace', 'glassCantileverLoft', 'glassGalleriaBlock', 'glassLouverExchange', 'glassWaveFacadeBlock'],
+          ['glassSkybridgeDuplex', 'glassCrystalTerrace', 'glassCantileverLoft', 'glassWaveFacadeBlock', 'glassBauhausTownhouse'],
           r463
         );
       }
@@ -2202,14 +2226,20 @@ function selectEntryForTheme(
 
     case 'living_pantheon':
       if (st === 'house') {
-        return pickFromNames(['solarTimberCottage', 'solarEarthshipVilla', 'solarGreenhouseMarket', 'solarBambooCafe'], r463);
+        return pickFromNames(
+          ['solarTimberCottage', 'solarEarthshipVilla', 'solarTimberCoop', 'solarTerraceCommons', 'solarHangingGardenBlock'],
+          r463
+        );
       }
       if (st === 'market' || st === 'tavern') {
-        return pickFromNames(['solarGreenhouseMarket', 'solarBambooCafe', 'solarTimberCottage', 'solarEarthshipVilla'], r463);
+        return pickFromNames(
+          ['solarGreenhouseMarket', 'solarBambooCafe', 'solarTimberCottage', 'solarEarthshipVilla', 'solarBotanicArcade'],
+          r463
+        );
       }
       if (st === 'townhouse' || st === 'villa') {
         return pickFromNames(
-          ['solarTimberCoop', 'solarTerraceCommons', 'solarHangingGardenBlock', 'solarWaterGardenLoft', 'solarGeodesicHall', 'solarBotanicArcade'],
+          ['solarTimberCoop', 'solarTerraceCommons', 'solarHangingGardenBlock', 'solarWaterGardenLoft', 'solarTimberCottage'],
           r463
         );
       }
@@ -2253,17 +2283,20 @@ function selectEntryForTheme(
 
 /**
  * Explicit District Theme override (runs first when a district has selected any of the 8 architectural styles).
- * Supports all footprints from 1×1 townhouses up to 4×4 landmark skyscrapers.
+ * Supports all footprints from 1×1 townhouses up to 4×4 landmark skyscrapers with 2D lattice anti-clustering.
  */
 export function pickExplicitWorldStyleVariant(st: StructureType, lot: Lot): LotBuilder | null {
   if (!WORLD_STYLE_THEMES.has(lot.theme)) return null;
-  const entry = selectEntryForTheme(lot.theme, st, lot.r(462), lot.r(463), lot.level, lot.w * lot.h);
+  const r463 = lot.r(463);
+  const customRng = Math.abs(r463 - hash01(lot.tx, lot.ty, 463)) > 1e-9;
+  const entry = selectEntryForTheme(lot.theme, st, lot.tx, lot.ty, lot.level, lot.w * lot.h, customRng ? r463 : undefined);
   return entry ? entry.fn : null;
 }
 
 /**
  * Organic city variety picker (runs at the end of AD5_R8_PICKERS for `auto_era` lots left on base design,
- * mixing ~22% of eligible Era 3+ RCI & downtown skyscraper lots across all 8 architectural styles).
+ * mixing ~72% of eligible Era 3+ RCI & downtown skyscraper lots across all 8 architectural styles using
+ * spatially anti-clustered lattice indices so neighboring lots showcase the full 300+ building catalog).
  * Leaves `stock_exchange` untouched in `auto_era` to preserve DISTRICT_FREE_TYPES visual-district invariance.
  */
 export function pickOrganicWorldStyleVariant(st: StructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
@@ -2274,31 +2307,21 @@ export function pickOrganicWorldStyleVariant(st: StructureType, lot: Lot, d: Vis
   const isHighRiseType = st === 'office_tower' || st === 'apartment' || st === 'emporium' || st === 'bank';
   if (area > 4 && !isHighRiseType) return null;
   const gate = lot.r(461);
-  if (gate >= 0.22) return null;
-  const r = lot.r(462);
-  const chosen: DistrictArchTheme =
-    r < 0.16
-      ? 'nyc_brownstone'
-      : r < 0.31
-        ? 'parisian_haussmann'
-        : r < 0.46
-          ? 'tokyo_modern'
-          : r < 0.60
-            ? 'nordic_timber'
-            : r < 0.70
-              ? 'classical_mediterranean'
-              : r < 0.80
-                ? 'brick_art_deco'
-                : r < 0.90
-                  ? 'glass_metropolis'
-                  : 'living_pantheon';
-  const entry = selectEntryForTheme(chosen, st, r, lot.r(463), lot.level, area);
+  // Detached houses keep a stronger share of real-world, SC3K & modular suburban homes on lawns
+  const organicShare = st === 'house' ? 0.42 : 0.72;
+  if (gate >= organicShare) return null;
+  const r463 = lot.r(463);
+  const customRng = Math.abs(r463 - hash01(lot.tx, lot.ty, 463)) > 1e-9;
+  const chosen = customRng
+    ? ORGANIC_WORLD_THEMES[Math.min(ORGANIC_WORLD_THEMES.length - 1, Math.floor(lot.r(462) * ORGANIC_WORLD_THEMES.length))]
+    : ORGANIC_WORLD_THEMES[stratifiedIndex(lot.tx, lot.ty, ORGANIC_WORLD_THEMES.length, 462 + st.length * 13)];
+  const entry = selectEntryForTheme(chosen, st, lot.tx, lot.ty, lot.level, area, customRng ? r463 : undefined);
   return entry ? entry.fn : null;
 }
 
 /**
  * Deterministic architectural descriptor for the Living Inspector UI when a lot belongs to any of
- * the 8 explicit architectural district themes (matches `pickExplicitWorldStyleVariant` salt math exactly).
+ * the 8 explicit architectural district themes (matches `pickExplicitWorldStyleVariant` lattice math exactly).
  */
 export function describeExplicitWorldStyleBuilding(
   st: StructureType,
@@ -2310,8 +2333,6 @@ export function describeExplicitWorldStyleBuilding(
   theme: DistrictArchTheme
 ): { label: string; city: string; skyscraper: boolean } | null {
   if (!WORLD_STYLE_THEMES.has(theme)) return null;
-  const r462 = hash01(tx, ty, 462);
-  const r463 = hash01(tx, ty, 463);
-  const entry = selectEntryForTheme(theme, st, r462, r463, level, w * h);
+  const entry = selectEntryForTheme(theme, st, tx, ty, level, w * h);
   return entry ? { label: entry.label, city: entry.city, skyscraper: entry.skyscraper } : null;
 }

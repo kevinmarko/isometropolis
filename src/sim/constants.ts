@@ -1707,6 +1707,78 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 4,
     summary: 'Clean high-tech fabrication plant (Age III+): converts Ore & components into Tech Goods (+Gold & Lore) with near-zero pollution.',
   },
+  business_park: {
+    type: 'business_park',
+    label: 'Corporate Business Park',
+    woodCost: 18,
+    stoneCost: 18,
+    goldCost: 16,
+    maxHp: 225,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Landscaped low/mid-rise corporate campus (Age II+): zero-smog professional suites generating steady Gold & Lore in commercial parks.',
+  },
+  showroom: {
+    type: 'showroom',
+    label: 'Retail & Auto Showroom',
+    woodCost: 16,
+    stoneCost: 16,
+    goldCost: 14,
+    maxHp: 205,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Glazed commercial-park showroom (Age II+): displays furniture, vehicles & appliances with brisk Gold margins from factory supply.',
+  },
+  data_center: {
+    type: 'data_center',
+    label: 'Tech Hub & Data Center',
+    woodCost: 22,
+    stoneCost: 26,
+    goldCost: 26,
+    maxHp: 290,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 4,
+    summary: 'Clean-tech cloud & R&D company campus (Age III+): zero smog, high Lore & Gold, lifting tech offices and precision plants.',
+  },
+  logistics_hub: {
+    type: 'logistics_hub',
+    label: 'Fulfillment & Cold-Storage Hub',
+    woodCost: 18,
+    stoneCost: 16,
+    goldCost: 12,
+    maxHp: 240,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Modern industrial-park fulfillment warehouse & cold-chain depot (Age II+): expands freight delivery & relays goods across the city.',
+  },
+  pharma_lab: {
+    type: 'pharma_lab',
+    label: 'Biotech & Pharma Lab',
+    woodCost: 22,
+    stoneCost: 24,
+    goldCost: 24,
+    maxHp: 265,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 4,
+    summary: 'Clean life-sciences plant (Age III+): near-zero pollution, turning harvest & minerals into high-value Tech Goods, Lore & Health.',
+  },
+  auto_plant: {
+    type: 'auto_plant',
+    label: 'Auto & Machinery Assembly Plant',
+    woodCost: 24,
+    stoneCost: 24,
+    goldCost: 18,
+    maxHp: 310,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Expansive industrial-park assembly factory (Age II+): stamps & assembles vehicles and machinery for massive Manufactured & Tech Goods.',
+  },
   // ── Parks, Resorts, Zoo & Modular Theme Park Suite ──────────────────────
   campsite: {
     type: 'campsite',
@@ -1824,6 +1896,9 @@ export const DIVERSE_COMMERCIAL_STRUCTURES: ReadonlySet<StructureType> = new Set
   'cocktail_bar',
   'boutique_arcade',
   'department_store',
+  'business_park',
+  'showroom',
+  'data_center',
   'bank',
   'emporium',
   'office_tower',
@@ -1835,6 +1910,9 @@ export const SPECIALTY_INDUSTRIAL_STRUCTURES: ReadonlySet<StructureType> = new S
   'furniture_mill',
   'textile_plant',
   'electronics_plant',
+  'logistics_hub',
+  'pharma_lab',
+  'auto_plant',
 ]);
 
 export const CAMPUS_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -2153,6 +2231,12 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_furniture_mill',
   'civ_textile_plant',
   'civ_electronics_plant',
+  'civ_business_park',
+  'civ_showroom',
+  'civ_data_center',
+  'civ_logistics_hub',
+  'civ_pharma_lab',
+  'civ_auto_plant',
   'civ_campsite',
 ]);
 
@@ -2870,6 +2954,9 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
     st === 'cocktail_bar' ||
     st === 'boutique_arcade' ||
     st === 'department_store' ||
+    st === 'business_park' ||
+    st === 'showroom' ||
+    st === 'data_center' ||
     st === 'bank' ||
     st === 'emporium' ||
     st === 'office_tower'
@@ -2887,7 +2974,10 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
     st === 'brewery' ||
     st === 'furniture_mill' ||
     st === 'textile_plant' ||
-    st === 'electronics_plant'
+    st === 'electronics_plant' ||
+    st === 'logistics_hub' ||
+    st === 'pharma_lab' ||
+    st === 'auto_plant'
   ) {
     return 'industrial';
   }
@@ -2912,6 +3002,9 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'cocktail_bar',
   'boutique_arcade',
   'department_store',
+  'business_park',
+  'showroom',
+  'data_center',
   'bank',
   'emporium',
   'office_tower',
@@ -2930,6 +3023,9 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'furniture_mill',
   'textile_plant',
   'electronics_plant',
+  'logistics_hub',
+  'pharma_lab',
+  'auto_plant',
 ]);
 
 export function getStructureDensityTier(st: StructureType): ZoneDensity {
@@ -2937,9 +3033,12 @@ export function getStructureDensityTier(st: StructureType): ZoneDensity {
     st === 'apartment' ||
     st === 'emporium' ||
     st === 'department_store' ||
+    st === 'data_center' ||
     st === 'factory' ||
     st === 'office_tower' ||
-    st === 'electronics_plant'
+    st === 'electronics_plant' ||
+    st === 'pharma_lab' ||
+    st === 'auto_plant'
   ) {
     return 3;
   }
@@ -2950,7 +3049,10 @@ export function getStructureDensityTier(st: StructureType): ZoneDensity {
     st === 'taproom' ||
     st === 'cocktail_bar' ||
     st === 'boutique_arcade' ||
+    st === 'business_park' ||
+    st === 'showroom' ||
     st === 'warehouse' ||
+    st === 'logistics_hub' ||
     st === 'forge' ||
     st === 'food_plant' ||
     st === 'brewery' ||
@@ -5356,6 +5458,96 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: true,
     shortcut: '',
     description: 'Age III+ Clean Tech & Appliance Plant: turns Ore & skilled engineering into high-value Tech Goods with near-zero pollution.',
+  },
+  civ_business_park: {
+    id: 'civ_business_park',
+    label: 'Decree: Corporate Business Park',
+    shortLabel: 'Biz Park',
+    icon: '🏢',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 18,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Commercial Office Park: landscaped low/mid-rise corporate suites generating clean Gold & Lore.',
+  },
+  civ_showroom: {
+    id: 'civ_showroom',
+    label: 'Decree: Retail & Auto Showroom',
+    shortLabel: 'Showroom',
+    icon: '🚘',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 16,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Commercial-Park Showroom: glazed display gallery for vehicles, furniture & tech appliances.',
+  },
+  civ_data_center: {
+    id: 'civ_data_center',
+    label: 'Decree: Tech Hub & Data Center',
+    shortLabel: 'Data Ctr',
+    icon: '🖥️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 26,
+    goldCost: 26,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age III+ Hyperscale Cloud & R&D Campus: zero pollution, high Gold & Lore boosting nearby tech offices.',
+  },
+  civ_logistics_hub: {
+    id: 'civ_logistics_hub',
+    label: 'Decree: Fulfillment & Cold-Storage Hub',
+    shortLabel: 'Fulfill Hub',
+    icon: '📦',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 16,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Industrial Fulfillment Warehouse: dock bays & cold-chain storage boosting industrial & retail freight.',
+  },
+  civ_pharma_lab: {
+    id: 'civ_pharma_lab',
+    label: 'Decree: Biotech & Pharma Lab',
+    shortLabel: 'Pharma Lab',
+    icon: '🧬',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 24,
+    goldCost: 24,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age III+ Clean Biotech & Life-Sciences Plant: near-zero pollution, producing precision Tech Goods, Lore & Health.',
+  },
+  civ_auto_plant: {
+    id: 'civ_auto_plant',
+    label: 'Decree: Auto & Machinery Plant',
+    shortLabel: 'Auto Plant',
+    icon: '⚙️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 24,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Heavy Assembly Plant: wide-span stamping & assembly hall turning ore & timber into Manufactured & Tech Goods.',
   },
   // ── Parks, Resorts, Zoo & Modular Theme Park Suite ──────────────────────
   civ_campsite: {

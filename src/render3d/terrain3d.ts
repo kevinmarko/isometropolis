@@ -82,7 +82,9 @@ const URBAN_GROUND = new Set<string>([
   'jazz_club', 'izakaya_alley', 'rooftop_bar', 'karaoke_tower', 'nightclub', 'cabaret_theater', 'night_market', 'neon_casino', 'pool_hall', 'card_room',
   // diverse businesses & theme park attractions
   'bistro', 'grocer', 'taproom', 'cocktail_bar', 'boutique_arcade', 'department_store',
+  'business_park', 'showroom', 'data_center',
   'food_plant', 'brewery', 'furniture_mill', 'textile_plant', 'electronics_plant',
+  'logistics_hub', 'pharma_lab', 'auto_plant',
   'theme_park_gate', 'roller_coaster', 'ferris_wheel', 'water_park', 'theme_plaza',
 ]);
 

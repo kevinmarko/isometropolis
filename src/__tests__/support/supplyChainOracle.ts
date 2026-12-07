@@ -197,12 +197,14 @@ export function isStage2TrueProcessor(st: StructureType): boolean {
     st === 'brewery' ||
     st === 'furniture_mill' ||
     st === 'textile_plant' ||
-    st === 'electronics_plant'
+    st === 'electronics_plant' ||
+    st === 'pharma_lab' ||
+    st === 'auto_plant'
   );
 }
 
 export function isStage2LogisticsBuffer(st: StructureType): boolean {
-  return st === 'warehouse' || st === 'freight_depot';
+  return st === 'warehouse' || st === 'freight_depot' || st === 'logistics_hub';
 }
 
 export function isStage2Processor(st: StructureType): boolean {
@@ -219,6 +221,9 @@ export function isStage3Commercial(st: StructureType): boolean {
     st === 'cocktail_bar' ||
     st === 'boutique_arcade' ||
     st === 'department_store' ||
+    st === 'business_park' ||
+    st === 'showroom' ||
+    st === 'data_center' ||
     st === 'bank' ||
     st === 'emporium' ||
     st === 'office_tower' ||
@@ -262,7 +267,11 @@ export function getTileCommodityKinds(t: Pick<Tile, 'structure' | 'resourceNode'
     case 'textile_plant':
       return ['apparel_goods', 'manufactured_goods'];
     case 'electronics_plant':
+    case 'pharma_lab':
+    case 'auto_plant':
       return ['tech_goods', 'manufactured_goods'];
+    case 'logistics_hub':
+      return ['manufactured_goods', 'processed_food'];
     case 'workshop':
     case 'forge':
     case 'factory':

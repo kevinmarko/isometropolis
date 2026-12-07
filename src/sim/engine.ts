@@ -156,8 +156,6 @@ import {
 import {
   canStampElevatedDeckTile,
   elRailInHighwayPath,
-  streetInHighwayPath,
-  streetInHighwayReason,
   isHighwayOverpass,
   chooseRampConnectDir,
   partnerOffsetFor,
@@ -647,6 +645,13 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'ferris_wheel',
   'water_park',
   'theme_plaza',
+  // Commercial & industrial park companies, factories & fulfillment hubs (appended; never reorder)
+  'business_park',
+  'showroom',
+  'data_center',
+  'logistics_hub',
+  'pharma_lab',
+  'auto_plant',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -712,24 +717,70 @@ export interface WorldOptions {
   rivals?: boolean;
 }
 
-/** A corridor laying an expressway over a street or rail tile (not a tunnel) carries it on an overpass. */
-function corridorMakesOverpass(t: Tile, roadStyle: RoadStyle): boolean {
-  if (roadStyle !== 'highway' || t.elevation >= 3 || t.tunnelTube) return false;
-  const crossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
-  return crossRoad || t.structure === 'rail_track' || t.structure === 'rail_bridge' || Boolean(t.hasRailCrossing);
-}
-
 /**
- * A road keeps the type it was built as: dragging another type over it leaves it alone (demolish it to change it).
- * The one write allowed is an expressway crossing a street, which carries the expressway over that tile.
+ * True when laying a ground expressway (`highway`) on tile `t` should carry it over an existing rail line or
+ * perpendicular street on a grade-separated overpass, rather than repainting the street at grade in place.
  */
-function roadKeepsType(t: Tile, roadStyle: RoadStyle): boolean {
-  if (t.structure !== 'road' && t.structure !== 'bridge' && t.structure !== 'drawbridge') return false;
-  if (getEffectiveRoadStyle(t) === roadStyle) return false;
-  return !(t.structure === 'road' && corridorMakesOverpass(t, roadStyle));
-}
+function corridorMakesOverpass(
+  tiles: Tile[][],
+  t: Tile,
+  roadStyle: RoadStyle,
+  prev?: Coord,
+  next?: Coord
+): boolean {
+  if (roadStyle !== 'highway' || t.elevation >= 3 || t.tunnelTube) return false;
+  if (t.structure === 'rail_track' || t.structure === 'rail_bridge' || Boolean(t.hasRailCrossing)) return true;
+  if (t.structure !== 'road' || getEffectiveRoadStyle(t) === 'highway') return false;
 
-const ROAD_KEEPS_TYPE_REASON = 'Roads keep the type they were built as. Demolish this one first to change it.';
+  const isSurfaceStreet = (x: number, y: number): boolean => {
+    const n = tiles[y]?.[x];
+    return Boolean(
+      n &&
+        (n.structure === 'road' || n.structure === 'bridge' || n.structure === 'drawbridge') &&
+        getEffectiveRoadStyle(n) !== 'highway'
+    );
+  };
+  const isHwy = (x: number, y: number): boolean => {
+    const n = tiles[y]?.[x];
+    return Boolean(
+      n &&
+        (n.structure === 'road' || n.structure === 'bridge') &&
+        getEffectiveRoadStyle(n) === 'highway'
+    );
+  };
+
+  if (!prev && !next) {
+    // Single-tile click: overpass only when a highway already meets one axis and a street crosses the other.
+    const hwyNS = isHwy(t.x, t.y - 1) || isHwy(t.x, t.y + 1);
+    const hwyEW = isHwy(t.x - 1, t.y) || isHwy(t.x + 1, t.y);
+    const stNS = isSurfaceStreet(t.x, t.y - 1) && isSurfaceStreet(t.x, t.y + 1);
+    const stEW = isSurfaceStreet(t.x - 1, t.y) && isSurfaceStreet(t.x + 1, t.y);
+    return (hwyNS && !hwyEW && stEW) || (hwyEW && !hwyNS && stNS);
+  }
+
+  if (prev && next) {
+    const dx1 = Math.sign(t.x - prev.x);
+    const dy1 = Math.sign(t.y - prev.y);
+    const dx2 = Math.sign(next.x - t.x);
+    const dy2 = Math.sign(next.y - t.y);
+    if (dx1 * dx2 + dy1 * dy2 === 0) return false;
+  }
+
+  const dx = next ? Math.sign(next.x - t.x) : Math.sign(t.x - prev!.x);
+  const dy = next ? Math.sign(next.y - t.y) : Math.sign(t.y - prev!.y);
+  if (dx === 0 && dy === 0) return false;
+  if (dx !== 0 && dy !== 0) {
+    return (
+      isSurfaceStreet(t.x, t.y - 1) ||
+      isSurfaceStreet(t.x, t.y + 1) ||
+      isSurfaceStreet(t.x - 1, t.y) ||
+      isSurfaceStreet(t.x + 1, t.y)
+    );
+  }
+  const px = dy;
+  const py = dx;
+  return isSurfaceStreet(t.x + px, t.y + py) && isSurfaceStreet(t.x - px, t.y - py);
+}
 
 export class WorldState implements WorldContext {
   public static readonly WARFARE_PACING_DEFS = WARFARE_PACING_DEFS;
@@ -3423,6 +3474,10 @@ export class WorldState implements WorldContext {
       'grocer',
       'boutique_arcade',
       'department_store',
+      'business_park',
+      'showroom',
+      'data_center',
+      'logistics_hub',
     ]);
     let needsTradeRebuild = false;
     for (let i = 0; i < patch.tiles.length; i++) {
@@ -4366,6 +4421,12 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_furniture_mill') return 'furniture_mill';
     if (tool === 'civ_textile_plant') return 'textile_plant';
     if (tool === 'civ_electronics_plant') return 'electronics_plant';
+    if (tool === 'civ_business_park') return 'business_park';
+    if (tool === 'civ_showroom') return 'showroom';
+    if (tool === 'civ_data_center') return 'data_center';
+    if (tool === 'civ_logistics_hub') return 'logistics_hub';
+    if (tool === 'civ_pharma_lab') return 'pharma_lab';
+    if (tool === 'civ_auto_plant') return 'auto_plant';
     if (tool === 'civ_campsite') return 'campsite';
     if (tool === 'civ_beach_resort') return 'beach_resort';
     if (tool === 'civ_zoo') return 'zoo';
@@ -4935,10 +4996,6 @@ export class WorldState implements WorldContext {
       };
     }
 
-    if (tool === 'civ_road' && this.activeRoadStyle === 'highway' && streetInHighwayPath(this.tiles, coords)) {
-      return emptyDetails("A highway can't replace a street");
-    }
-
     let valid = 0;
     let woodCost = 0;
     let stoneCost = 0;
@@ -4946,7 +5003,7 @@ export class WorldState implements WorldContext {
     let housingDelta = 0;
     let jobsDelta = 0;
     let widenCount = 0;
-    let keptType = 0;
+    let convertCount = 0;
     let sidewalkSubwayCount = 0;
     let underViaduct = false;
     const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
@@ -4960,15 +5017,11 @@ export class WorldState implements WorldContext {
         underViaduct ||= tool !== 'civ_viaduct_station' && this.viaductInTheWay(t, st);
         continue;
       }
-      if (
+      const underExpressway =
         tool === 'civ_road' &&
         (st === 'road' || st === 'bridge') &&
-        roadKeepsType(t, this.activeRoadStyle) &&
-        !this.passesUnderExpressway(t, this.activeRoadStyle, coords[i - 1], coords[i + 1])
-      ) {
-        keptType++;
-        continue;
-      }
+        this.passesUnderExpressway(t, this.activeRoadStyle, coords[i - 1], coords[i + 1]);
+      if (underExpressway && t.hasOverpass) continue;
       valid++;
 
       if (st === 'metro_station' && (t.structure === 'road' || t.structure === 'pedestrian_street')) {
@@ -4994,16 +5047,20 @@ export class WorldState implements WorldContext {
       }
 
       if (st === 'road' || st === 'bridge') {
+        if (
+          !underExpressway &&
+          (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'pedestrian_street')
+        ) {
+          convertCount++;
+        }
         if (!this.infiniteMana) {
           const isBridge = st === 'bridge';
           const isTunnel = !isBridge && t.elevation >= 3;
-          const wasRail =
-            t.structure === 'rail_track' ||
-            t.structure === 'rail_bridge' ||
-            Boolean(t.hasRailCrossing);
-          const wasCrossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
           const makeOverpass =
-            !isBridge && !isTunnel && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
+            !isBridge &&
+            !isTunnel &&
+            !underExpressway &&
+            corridorMakesOverpass(this.tiles, t, this.activeRoadStyle, coords[i - 1], coords[i + 1]);
           woodCost += isBridge ? styleDef.bridgeWoodCost : styleDef.woodCost;
           stoneCost +=
             (isBridge ? styleDef.bridgeStoneCost : styleDef.stoneCost) +
@@ -5070,7 +5127,9 @@ export class WorldState implements WorldContext {
             : `${valid} Subway Stn(s)`
           : widenCount > 0 && widenCount === valid
             ? `Widen ${widenCount} road(s)`
-            : widenCount > 0
+            : convertCount > 0 && convertCount === valid
+              ? `Convert ${convertCount} → ${styleDef.shortLabel}`
+              : widenCount > 0 || convertCount > 0
                 ? `${valid} ${styleDef.shortLabel} ops`
                 : tool === 'civ_aqueduct'
                   ? isWaterPipeEra(chosen.era)
@@ -5081,11 +5140,9 @@ export class WorldState implements WorldContext {
                     : valid === 1
                       ? STRUCTURE_DEFS[sampleSt]?.label || `${valid} blueprint(s)`
                       : `${valid} blueprint(s)`
-        : keptType > 0
-          ? 'Roads keep their type'
-          : blockedEra
-            ? `Requires ${ERA_DEFS[styleDef.minEra].name}`
-            : underViaduct && this.eraAllows(sampleSt)
+        : blockedEra
+          ? `Requires ${ERA_DEFS[styleDef.minEra].name}`
+          : underViaduct && this.eraAllows(sampleSt)
             ? VIADUCT_BLOCK_REASON
             : 'Blocked';
 
@@ -5354,7 +5411,7 @@ export class WorldState implements WorldContext {
   private passesUnderExpressway(t: Tile, roadStyle: RoadStyle, prev: Coord | undefined, next: Coord | undefined): boolean {
     if (roadStyle === 'highway' || !prev || !next) return false;
     if (t.structure !== 'road' || getEffectiveRoadStyle(t) !== 'highway') return false;
-    if (t.hasOverpass || t.hasRailCrossing || t.tunnelTube || t.elevatedDeck || t.elevation >= 3) return false;
+    if (t.hasRailCrossing || t.tunnelTube || t.elevatedDeck || t.elevation >= 3) return false;
     const dx = t.x - prev.x;
     const dy = t.y - prev.y;
     if (next.x - t.x !== dx || next.y - t.y !== dy || Math.abs(dx) + Math.abs(dy) !== 1) return false;
@@ -6277,7 +6334,7 @@ export class WorldState implements WorldContext {
         groupId,
         kind,
         axis,
-        roadStyle: kind === 'road' ? (t.structure === 'road' ? getEffectiveRoadStyle(t) : roadStyle) : undefined,
+        roadStyle: kind === 'road' ? roadStyle : undefined,
         roadDir: travelDir,
         ownerCivId: civId,
         isPortal,
@@ -6326,6 +6383,8 @@ export class WorldState implements WorldContext {
           t.roadDir = travelDir;
           t.roadCondition = t.roadCondition ?? 100;
           t.buildProgress = 100;
+        } else if (kind === 'road' && t.structure === 'road') {
+          t.roadStyle = roadStyle;
         }
       }
       this.markTileDirty(t.x, t.y);
@@ -6836,11 +6895,6 @@ export class WorldState implements WorldContext {
       return { appliedCount: laid, faithSpent: 0, sound: 'place' };
     }
 
-    if (!isRail && roadStyle === 'highway' && (toolOverride === undefined || toolOverride === 'civ_road')) {
-      const street = streetInHighwayPath(this.tiles, plan.coords);
-      if (street) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: streetInHighwayReason(street) };
-    }
-
     // The placement checks (canPlaceDecreeAt, bridge era gate) read the active road style, so run them with the
     // style this corridor is laying.
     const prevStyle = this.activeRoadStyle;
@@ -6883,8 +6937,9 @@ export class WorldState implements WorldContext {
       if (problem) return fail(`No ${isRail ? 'rail' : 'road'} built: ${problem}`);
     }
 
-    type Action = 'road' | 'rail' | 'crossing' | 'road_over_rail_bridge' | 'keep';
+    type Action = 'road' | 'rail' | 'crossing' | 'road_over_rail_bridge' | 'restyle_bridge' | 'keep';
     const actions = new Map<string, Action>();
+    const makeOverpassKeys = new Set<string>();
     let wood = 0;
     let stone = 0;
     let gold = 0;
@@ -6896,7 +6951,6 @@ export class WorldState implements WorldContext {
     const addDefCost = (d: { woodCost: number; stoneCost: number; goldCost: number }) =>
       addCost({ wood: d.woodCost, stone: d.stoneCost, gold: d.goldCost });
     let blocked = 0;
-    let keptType = 0;
     const underpasses: Tile[] = [];
 
     // Bridge spans: every deck tile must pass the same check as a plain bridge drag, or the span is left out.
@@ -6955,13 +7009,14 @@ export class WorldState implements WorldContext {
       }
     }
 
-    for (const c of plan.coords) {
+    for (let i = 0; i < plan.coords.length; i++) {
+      const c = plan.coords[i];
       const k = `${c.x},${c.y}`;
       if (spanKeys.has(k) || boreKeys.has(k)) continue;
       const t = this.tiles[c.y]?.[c.x];
       if (!t) continue;
       if (t.elevation === 0) {
-        // Water that is not a planned span: only decks that already exist (dragging over a finished bridge keeps it)
+        // Water that is not a planned span: keep same-style decks or restyle existing bridges in place
         if (isRail) {
           if (t.structure === 'rail_bridge' || (t.structure === 'bridge' && t.hasRailCrossing)) actions.set(k, 'keep');
           else if (t.structure === 'bridge' && this.canPlaceDecreeAt(t, 'rail_bridge')) {
@@ -6969,7 +7024,12 @@ export class WorldState implements WorldContext {
             addDefCost(STRUCTURE_DEFS.rail_bridge);
           } else if (!isOpenWaterTile(t) || isBridgeStructure(t.structure)) blocked++;
         } else if (t.structure === 'bridge' || t.structure === 'drawbridge') {
-          actions.set(k, 'keep');
+          if (t.structure === 'bridge' && getEffectiveRoadStyle(t) !== roadStyle && this.canPlaceDecreeAt(t, 'bridge')) {
+            actions.set(k, 'restyle_bridge');
+            addCost(corridorTileCost(t, tool, roadStyle, t.bridgeKind ?? bridgeKind));
+          } else {
+            actions.set(k, 'keep');
+          }
         } else if (t.structure === 'rail_bridge' && this.canPlaceDecreeAt(t, 'bridge')) {
           actions.set(k, 'road_over_rail_bridge');
           addCost(corridorTileCost(t, tool, roadStyle, t.bridgeKind ?? bridgeKind));
@@ -6990,19 +7050,22 @@ export class WorldState implements WorldContext {
         } else blocked++;
         continue;
       }
-      const i = plan.coords.indexOf(c);
       if (this.passesUnderExpressway(t, roadStyle, plan.coords[i - 1], plan.coords[i + 1])) {
-        underpasses.push(t);
+        if (!t.hasOverpass) {
+          underpasses.push(t);
+          addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
+        }
         actions.set(k, 'keep');
-        addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
-      } else if (t.structure === 'road' && (getEffectiveRoadStyle(t) === roadStyle || roadKeepsType(t, roadStyle))) {
-        if (roadKeepsType(t, roadStyle)) keptType++;
+      } else if (t.structure === 'road' && getEffectiveRoadStyle(t) === roadStyle) {
         actions.set(k, 'keep');
       } else if (this.resolveDecreeStructure('civ_road', t) === 'road' && this.canPlaceDecreeAt(t, 'road')) {
         actions.set(k, 'road');
         addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
-        // An expressway over a street or rail line is an overpass, priced as on a plain drag
-        if (corridorMakesOverpass(t, roadStyle)) addCost({ wood: 0, stone: 3, gold: 2 });
+        // An expressway crossing a perpendicular street or rail line is an overpass, priced as on a plain drag
+        if (corridorMakesOverpass(this.tiles, t, roadStyle, plan.coords[i - 1], plan.coords[i + 1])) {
+          makeOverpassKeys.add(k);
+          addCost({ wood: 0, stone: 3, gold: 2 });
+        }
       } else blocked++;
     }
 
@@ -7010,7 +7073,6 @@ export class WorldState implements WorldContext {
     for (const sp of spansToBuild) buildCount += sp.coords.length;
     for (const a of actions.values()) if (a !== 'keep') buildCount++;
     if (buildCount === 0 && underpasses.length === 0) {
-      if (blocked === 0 && keptType > 0) return fail(ROAD_KEEPS_TYPE_REASON);
       return fail(
         blocked > 0
           ? `Nothing built: ${blocked} tile${blocked === 1 ? ' is' : 's are'} blocked (other civs' land, protected buildings or impassable ground).`
@@ -7143,6 +7205,13 @@ export class WorldState implements WorldContext {
         t.railCurveGeom = prevRailCg ? cloneCurveTileGeom(prevRailCg) : undefined;
         t.curveGeom = curveGeom ? cloneCurveTileGeom(curveGeom) : undefined;
         t.roadCondition = 100;
+      } else if (action === 'restyle_bridge') {
+        t.roadStyle = roadStyle;
+        t.roadCondition = 100;
+        t.level = Math.max(styleDef.defaultLevel, t.level) as 1 | 2 | 3 | 4;
+        t.maxHp = STRUCTURE_DEFS.bridge.maxHp * t.level;
+        t.hp = t.maxHp;
+        if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
       } else {
         const prevLevel = t.structure === 'road' ? t.level : 0;
         const keptTube = action === 'road' && t.tunnelTube?.kind === 'road' ? t.tunnelTube : undefined;
@@ -7150,7 +7219,7 @@ export class WorldState implements WorldContext {
         const prevRailCurveGeom = wasRail ? getRailCurveGeom(t) : undefined;
         const prevCurveGeom = t.structure === 'road' && t.curveGeom ? cloneCurveTileGeom(t.curveGeom) : undefined;
         const prevDiagEdges = t.structure === 'road' || wasRail ? t.diagEdges : undefined;
-        const makeOverpass = action === 'road' && !keptTube && corridorMakesOverpass(t, roadStyle);
+        const makeOverpass = action === 'road' && !keptTube && makeOverpassKeys.has(k);
         const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
         if (t.terrain === 'forest') t.terrain = 'grass';
         // Mountain tiles outside an approved bore are surface mountain roads. Only a bore (two portals, tunnelTube)
@@ -7312,11 +7381,6 @@ export class WorldState implements WorldContext {
     const def = TOOL_DEFS[tool];
     const center = coords[coords.length - 1];
     const chosen = this.getChosenCiv();
-
-    if (tool === 'civ_road' && this.activeRoadStyle === 'highway') {
-      const street = streetInHighwayPath(this.tiles, coords);
-      if (street) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: streetInHighwayReason(street) };
-    }
 
     if (tool === 'rally_banner') {
       const t = this.tiles[center.y]?.[center.x];
@@ -8484,8 +8548,6 @@ export class WorldState implements WorldContext {
 
       if (tool === 'civ_highway_ramp') coords = this.withTwinRamps(coords);
       let placed = 0;
-      /** Road tiles left alone because they are another type. */
-      let keptType = 0;
       let activeBridgeGroupId: number | null = null;
       const newlyPlacedRoads: Coord[] = [];
       let overwroteBuildingOrPad = false;
@@ -8616,6 +8678,7 @@ export class WorldState implements WorldContext {
         }
 
         if ((st === 'road' || st === 'bridge') && this.passesUnderExpressway(t, this.activeRoadStyle, coords[cIdx - 1], coords[cIdx + 1])) {
+          if (t.hasOverpass) continue;
           const d = ROAD_STYLE_DEFS[this.activeRoadStyle];
           if (!this.infiniteMana) {
             if (chosen.wood < d.woodCost || chosen.stone < d.stoneCost || chosen.gold < d.goldCost) {
@@ -8630,10 +8693,6 @@ export class WorldState implements WorldContext {
           touchedCoords.push({ x: t.x, y: t.y });
           this.markTileDirty(t.x, t.y);
           placed++;
-          continue;
-        }
-        if ((st === 'road' || st === 'bridge') && roadKeepsType(t, this.activeRoadStyle)) {
-          keptType++;
           continue;
         }
 
@@ -8656,9 +8715,11 @@ export class WorldState implements WorldContext {
               : undefined;
           const prevDiagEdges =
             t.structure === 'road' || t.structure === 'bridge' || wasRail ? t.diagEdges : undefined;
-          const wasCrossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
           const makeOverpass =
-            !isBridge && !isMountain && !keptTube && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
+            !isBridge &&
+            !isMountain &&
+            !keptTube &&
+            corridorMakesOverpass(this.tiles, t, this.activeRoadStyle, coords[cIdx - 1], coords[cIdx + 1]);
           const woodCost = isBridge ? styleDef.bridgeWoodCost : styleDef.woodCost;
           const stoneCost = (isBridge ? styleDef.bridgeStoneCost : styleDef.stoneCost) + (isMountain ? 4 : makeOverpass ? 3 : 0);
           const goldCost = (isBridge ? styleDef.bridgeGoldCost : styleDef.goldCost) + (isMountain ? 3 : makeOverpass ? 2 : 0);
@@ -9048,7 +9109,6 @@ export class WorldState implements WorldContext {
         this.pendingCitySystemsSync = false;
         return { appliedCount: placed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
       }
-      if (keptType > 0) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: ROAD_KEEPS_TYPE_REASON };
       const sampleTile = this.tiles[center.y]?.[center.x];
       const sampleSt = sampleTile ? this.resolveDecreeStructure(tool, sampleTile) : 'none';
       const roadStyleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];

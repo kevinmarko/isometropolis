@@ -555,6 +555,60 @@ function weightedPick(roll: number, options: ReadonlyArray<readonly [StructureTy
 }
 
 /**
+ * Local-neighbor diversity damper for zoned growth: strongly penalizes picking a StructureType that
+ * already stands adjacent (Chebyshev distance 1) and gently penalizes copies 2 tiles away, so
+ * commercial strips and industrial parks grow a rich mix of distinct companies, factories & warehouses
+ * instead of repeating the same building side-by-side. Pure and consumes zero RNG draws.
+ */
+function diversifyZoneOptions(
+  ctx: WorldContext,
+  t: Tile,
+  options: ReadonlyArray<readonly [StructureType, number]>
+): ReadonlyArray<readonly [StructureType, number]> {
+  let positive = 0;
+  for (let i = 0; i < options.length; i++) if (options[i][1] > 0) positive++;
+  if (positive <= 1) return options;
+
+  const tiles = ctx.tiles;
+  const H = tiles.length;
+  const W = tiles[0]?.length ?? 0;
+  const adjCounts = new Map<StructureType, number>();
+  const nearCounts = new Map<StructureType, number>();
+  const seenOrigins = new Set<number>();
+
+  for (let dy = -2; dy <= 2; dy++) {
+    const ny = t.y + dy;
+    if (ny < 0 || ny >= H) continue;
+    const row = tiles[ny];
+    for (let dx = -2; dx <= 2; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = t.x + dx;
+      if (nx < 0 || nx >= W) continue;
+      const nt = row[nx];
+      if (!nt || nt.structure === 'none') continue;
+      const ox = nt.multiTileOrigin ? nt.multiTileOrigin.x : nx;
+      const oy = nt.multiTileOrigin ? nt.multiTileOrigin.y : ny;
+      const key = oy * 4096 + ox;
+      if (seenOrigins.has(key)) continue;
+      seenOrigins.add(key);
+      const dist = Math.max(Math.abs(dx), Math.abs(dy));
+      const target = dist <= 1 ? adjCounts : nearCounts;
+      target.set(nt.structure, (target.get(nt.structure) ?? 0) + 1);
+    }
+  }
+  if (adjCounts.size === 0 && nearCounts.size === 0) return options;
+
+  return options.map(([st, w]) => {
+    if (w <= 0) return [st, w] as const;
+    const adj = adjCounts.get(st) ?? 0;
+    const near = nearCounts.get(st) ?? 0;
+    if (adj === 0 && near === 0) return [st, w] as const;
+    const damped = w / (Math.pow(5.0, adj) * Math.pow(1.9, near));
+    return [st, Math.max(1e-4, damped)] as const;
+  });
+}
+
+/**
  * Which building a zoned lot gets at `tier`. The pool per (zone, tier) is fixed (see isArchetypeValidForZoneTier);
  * the odds come from the lot's desirability inputs: clean valuable scenic land grows villas, customers grow markets
  * and department stores, transit and an educated workforce grow offices, freight access grows warehouses and
@@ -585,7 +639,9 @@ export function pickArchetypeForZone(
     const appeal = (lv - 50) / 50 + (scenic ? 0.25 : 0) - i.pollution / 80 - i.noise / 200;
     const villaP =
       tier === 1 ? clamp(appeal * 0.45, 0, 0.45) : clamp(0.12 + appeal * 0.5, 0.05, 0.6);
-    return roll < villaP ? 'villa' : tier === 1 ? 'house' : 'townhouse';
+    const baseSt: StructureType = tier === 1 ? 'house' : 'townhouse';
+    if (villaP <= 0) return baseSt;
+    return weightedPick(roll, diversifyZoneOptions(ctx, t, [['villa', villaP], [baseSt, 1 - villaP]]));
   }
 
   // Clean High-Tech Office promotion for educated Era II+ cities or tech_office districts
@@ -602,28 +658,33 @@ export function pickArchetypeForZone(
   const prime = Math.max(0, lv - 50) / 40;
 
   if (zone === 'commercial') {
+    const pick = (rVal: number, opts: ReadonlyArray<readonly [StructureType, number]>): StructureType =>
+      weightedPick(rVal, diversifyZoneOptions(ctx, t, opts));
+
     if (spec === 'tourism_leisure') {
       if (tier === 1) {
-        return weightedPick(roll, [
+        return pick(roll, [
           ['tavern', 0.45],
           ['bistro', 0.35],
           ['market', 0.2],
         ]);
       }
       if (tier === 2) {
-        return weightedPick(roll, [
+        return pick(roll, [
           ['taproom', 0.28],
           ['cocktail_bar', 0.24],
           ['bistro', 0.18],
           ['boutique_arcade', 0.18],
+          ['showroom', era >= 2 ? 0.12 : 0],
           ['tavern', 0.12],
         ]);
       }
-      return weightedPick(roll, [
+      return pick(roll, [
         ['department_store', 0.38],
         ['emporium', 0.3],
         ['cocktail_bar', 0.18],
         ['boutique_arcade', 0.14],
+        ['showroom', era >= 2 ? 0.12 : 0],
       ]);
     }
     const nightlife = civ?.ordinances?.night_markets ? 0.4 : 0;
@@ -631,7 +692,7 @@ export function pickArchetypeForZone(
     const nl = nightlifeZoneWeight(era, tier, spec === 'nightlife_quarter' ? 4 : nightlife > 0 ? 0.35 : 0.08, transit);
     if (tier === 1) {
       // Bistros, grocers, taverns & markets create a lively mixed high street even in small towns.
-      return weightedPick(roll, [
+      return pick(roll, [
         ['tavern', 0.45 + transit * 0.45 + nightlife],
         ['bistro', 0.42 + cust * 0.4],
         ['grocer', 0.38 + cust * 0.4],
@@ -640,62 +701,107 @@ export function pickArchetypeForZone(
       ]);
     }
     if (tier === 2) {
-      if (techDistrict && roll < 0.48) return 'office_tower';
-      const r2 = techDistrict ? (roll - 0.48) / 0.52 : roll;
-      return weightedPick(r2, [
-        ['bistro', 0.32 + cust * 0.25],
-        ['grocer', 0.28 + cust * 0.25],
-        ['tavern', 0.32 + transit * 0.25 + nightlife],
-        ['market', 0.3 + cust * 0.3],
-        ['taproom', era >= 2 ? 0.34 + nightlife * 0.3 : 0],
+      if (techDistrict) {
+        return pick(roll, [
+          ['office_tower', 0.38],
+          ['business_park', 0.42],
+          ['data_center', era >= 3 ? 0.26 : 0],
+          ['showroom', 0.18],
+          ['bistro', 0.14],
+          ['boutique_arcade', 0.14],
+          ['bank', 0.14],
+        ]);
+      }
+      return pick(roll, [
+        ['bistro', 0.3 + cust * 0.25],
+        ['grocer', 0.26 + cust * 0.25],
+        ['tavern', 0.3 + transit * 0.25 + nightlife],
+        ['market', 0.28 + cust * 0.3],
+        ['taproom', era >= 2 ? 0.32 + nightlife * 0.3 : 0],
         ['cocktail_bar', era >= 2 ? 0.28 + prime * 0.25 + nightlife * 0.3 : 0],
-        ['boutique_arcade', era >= 2 ? 0.36 + cust * 0.35 + prime * 0.2 : 0],
-        ['bank', 0.32 + prime * 0.45],
-        ['emporium', era >= 2 ? 0.14 + cust * 0.25 : 0],
+        ['boutique_arcade', era >= 2 ? 0.34 + cust * 0.35 + prime * 0.2 : 0],
+        ['business_park', era >= 2 ? 0.34 + transit * 0.3 + prime * 0.2 : 0],
+        ['showroom', era >= 2 ? 0.32 + cust * 0.25 + freight * 0.2 : 0],
+        ['bank', 0.3 + prime * 0.4],
+        ['emporium', era >= 2 ? 0.16 + cust * 0.25 : 0],
         [nightlifeZoneVenue(era, tier, roll), nl],
       ]);
     }
-    // Tier 3 Commercial: mix downtown office towers with flagship department stores, emporiums, cocktail bars & boutiques
+    // Tier 3 Commercial: mix downtown office towers, corporate parks, data centers, showrooms & flagship retail
     if (techDistrict) {
-      return weightedPick(roll, [
-        ['office_tower', 0.8],
-        ['department_store', 0.12],
-        ['emporium', 0.08],
+      return pick(roll, [
+        ['office_tower', 0.58],
+        ['business_park', 0.34],
+        ['data_center', era >= 3 ? 0.34 : 0],
+        ['department_store', 0.14],
+        ['showroom', 0.12],
+        ['emporium', 0.1],
       ]);
     }
     if (educatedCity) {
-      return weightedPick(roll, [
-        ['office_tower', 1.45 + transit * 0.8 + ((civ?.educationLevel ?? 0) / 100) * 0.6],
-        ['department_store', era >= 2 ? 0.26 + cust * 0.35 : 0],
-        ['emporium', 0.22 + cust * 0.3],
-        ['boutique_arcade', era >= 2 ? 0.1 + prime * 0.15 : 0],
-        ['cocktail_bar', era >= 2 ? 0.08 + nightlife * 0.15 : 0],
-        ['bank', 0.1 + prime * 0.2],
+      return pick(roll, [
+        ['office_tower', 1.15 + transit * 0.7 + ((civ?.educationLevel ?? 0) / 100) * 0.5],
+        ['business_park', era >= 2 ? 0.42 + transit * 0.35 : 0],
+        ['data_center', era >= 3 ? 0.36 + ((civ?.educationLevel ?? 0) / 180) : 0],
+        ['department_store', era >= 2 ? 0.32 + cust * 0.35 : 0],
+        ['showroom', era >= 2 ? 0.24 + cust * 0.25 : 0],
+        ['emporium', 0.26 + cust * 0.3],
+        ['boutique_arcade', era >= 2 ? 0.14 + prime * 0.15 : 0],
+        ['cocktail_bar', era >= 2 ? 0.12 + nightlife * 0.15 : 0],
+        ['bank', 0.14 + prime * 0.2],
       ]);
     }
-    return weightedPick(roll, [
-      ['department_store', era >= 2 ? 0.48 + cust * 0.4 : 0],
-      ['emporium', 0.48 + cust * 0.3],
+    return pick(roll, [
+      ['department_store', era >= 2 ? 0.45 + cust * 0.4 : 0],
+      ['emporium', 0.44 + cust * 0.3],
+      ['business_park', era >= 2 ? 0.34 + transit * 0.25 : 0],
+      ['showroom', era >= 2 ? 0.3 + cust * 0.25 : 0],
+      ['data_center', era >= 3 ? 0.24 : 0],
       ['boutique_arcade', era >= 2 ? 0.22 : 0],
       ['cocktail_bar', era >= 2 ? 0.16 : 0],
       ['taproom', era >= 2 ? 0.12 : 0],
-      ['bank', era >= 2 ? 0.12 + prime * 0.25 : 0],
+      ['bank', era >= 2 ? 0.14 + prime * 0.25 : 0],
     ]);
   }
 
   // Industrial zone
+  const pickInd = (rVal: number, opts: ReadonlyArray<readonly [StructureType, number]>): StructureType =>
+    weightedPick(rVal, diversifyZoneOptions(ctx, t, opts));
+
   if (techDistrict && tier >= 2) {
-    if (tier === 3) return roll < 0.72 ? 'office_tower' : 'factory';
-    if (roll < 0.55) return 'office_tower';
+    if (tier === 3) {
+      return pickInd(roll, [
+        ['office_tower', 0.36],
+        ['business_park', 0.26],
+        ['data_center', era >= 3 ? 0.28 : 0],
+        ['electronics_plant', era >= 3 ? 0.24 : 0],
+        ['pharma_lab', era >= 3 ? 0.22 : 0],
+        ['factory', 0.18],
+      ]);
+    }
+    return pickInd(roll, [
+      ['office_tower', 0.32],
+      ['business_park', 0.34],
+      ['electronics_plant', era >= 3 ? 0.2 : 0],
+      ['logistics_hub', 0.16],
+      ['workshop', 0.16],
+    ]);
   }
   if (spec === 'forestry' && tier <= 2) {
-    return tier === 1 ? 'lumber_camp' : roll < 0.5 ? 'furniture_mill' : 'workshop';
+    return tier === 1 ? 'lumber_camp' : pickInd(roll, [['furniture_mill', 0.52], ['workshop', 0.36], ['logistics_hub', era >= 2 ? 0.18 : 0]]);
   }
   if (spec === 'mining' && tier <= 2) {
     return 'mine';
   }
   if (spec === 'agri_food' && tier <= 2) {
-    return tier === 1 ? 'farm' : roll < 0.42 ? 'granary' : roll < 0.72 ? 'food_plant' : 'brewery';
+    return tier === 1
+      ? 'farm'
+      : pickInd(roll, [
+          ['granary', 0.38],
+          ['food_plant', 0.32],
+          ['brewery', 0.26],
+          ['logistics_hub', era >= 2 ? 0.16 : 0],
+        ]);
   }
 
   // What the city is short of tilts the odds (weights only: no rng draw is added, skipped or reordered). A need counts
@@ -705,8 +811,8 @@ export function pickArchetypeForZone(
   const settle = (st: StructureType): StructureType => {
     if (!needs) return st;
     if (st === 'granary' && tilt.granary > 0) needs.granaries--;
-    else if (st === 'warehouse' && tilt.warehouse > 0) needs.warehouses--;
-    else if ((st === 'workshop' || st === 'factory') && tilt.goodsMult > 1) needs.goodsMakers--;
+    else if ((st === 'warehouse' || st === 'logistics_hub') && tilt.warehouse > 0) needs.warehouses--;
+    else if ((st === 'workshop' || st === 'factory' || st === 'auto_plant' || st === 'electronics_plant' || st === 'pharma_lab') && tilt.goodsMult > 1) needs.goodsMakers--;
     return st;
   };
 
@@ -720,36 +826,48 @@ export function pickArchetypeForZone(
       ['workshop', (0.5 + workers * 0.2) * tilt.goodsMult],
     ];
     if (tilt.granary > 0) options.push(['granary', tilt.granary]);
-    return settle(weightedPick(roll, options));
+    return settle(pickInd(roll, options));
   }
   if (tier === 2) {
-    // Mix workshops, specialty light-industrial plants, forges, factories & logistics warehouses.
+    // Mix workshops, specialty light-industrial plants, assembly works, forges, factories & logistics hubs.
+    // Keep baseline non-tilt weights summing to ~1.0 so urgent granary/warehouse tilts keep their full priority.
     const options: Array<readonly [StructureType, number]> = [
-      ['workshop', (0.28 + workers * 0.12) * tilt.goodsMult],
-      ['forge', 0.16],
-      ['factory', era >= 2 ? (0.09 + freight * 0.1 + workers * 0.08) * tilt.goodsMult : 0],
-      ['food_plant', 0.14],
-      ['brewery', 0.12],
-      ['furniture_mill', 0.13],
-      ['textile_plant', era >= 2 ? 0.12 : 0],
-      ['warehouse', 0.06 + freight * 0.14 + tilt.warehouse],
+      ['workshop', (0.2 + workers * 0.1) * tilt.goodsMult],
+      ['forge', 0.11],
+      ['factory', era >= 2 ? (0.08 + freight * 0.08 + workers * 0.07) * tilt.goodsMult : 0],
+      ['auto_plant', era >= 2 ? (0.1 + freight * 0.06) * tilt.goodsMult : 0],
+      ['food_plant', 0.11],
+      ['brewery', 0.1],
+      ['furniture_mill', 0.1],
+      ['textile_plant', era >= 2 ? 0.1 : 0],
+      ['logistics_hub', era >= 2 ? 0.11 + freight * 0.12 : 0],
+      ['warehouse', 0.08 + freight * 0.14 + tilt.warehouse],
     ];
     if (tilt.granary > 0) options.push(['granary', tilt.granary]);
-    return settle(weightedPick(roll, options));
+    return settle(pickInd(roll, options));
   }
-  // Tier 3 Industrial: mix heavy manufactories, clean tech plants, specialty mills & warehouses
-  if (educatedCity && lv >= 68 && roll < 0.2) return 'office_tower';
+  // Tier 3 Industrial: mix heavy manufactories, auto plants, clean tech & pharma labs, specialty mills & fulfillment hubs
+  if (educatedCity && lv >= 68 && roll < 0.2) {
+    return pickInd(roll / 0.2, [
+      ['office_tower', 0.45],
+      ['business_park', 0.35],
+      ['data_center', era >= 3 ? 0.3 : 0],
+    ]);
+  }
   const r3 = draw ? draw() : ctx.rng();
   return settle(
-    weightedPick(r3, [
-      ['factory', (0.36 + workers * 0.18) * tilt.goodsMult],
-      ['electronics_plant', era >= 3 ? 0.26 + ((civ?.educationLevel ?? 25) / 250) : 0],
-      ['textile_plant', 0.11],
-      ['furniture_mill', 0.09],
-      ['food_plant', 0.08],
-      ['brewery', 0.08],
-      ['forge', 0.12],
-      ['warehouse', 0.06 + freight * 0.12 + tilt.warehouse],
+    pickInd(r3, [
+      ['factory', (0.26 + workers * 0.16) * tilt.goodsMult],
+      ['auto_plant', era >= 2 ? (0.22 + workers * 0.12) * tilt.goodsMult : 0],
+      ['electronics_plant', era >= 3 ? 0.24 + ((civ?.educationLevel ?? 25) / 250) : 0],
+      ['pharma_lab', era >= 3 ? 0.22 + ((civ?.educationLevel ?? 25) / 260) : 0],
+      ['logistics_hub', era >= 2 ? 0.16 + freight * 0.16 : 0],
+      ['textile_plant', 0.12],
+      ['furniture_mill', 0.11],
+      ['food_plant', 0.1],
+      ['brewery', 0.1],
+      ['forge', 0.11],
+      ['warehouse', 0.1 + freight * 0.12 + tilt.warehouse],
     ])
   );
 }
@@ -817,22 +935,29 @@ function isArchetypeValidForZoneTier(
           st === 'cocktail_bar' ||
           st === 'bistro' ||
           st === 'boutique_arcade' ||
+          st === 'showroom' ||
           st === 'tavern'
         );
       }
-      return st === 'department_store' || st === 'emporium' || st === 'cocktail_bar' || st === 'boutique_arcade';
+      return st === 'department_store' || st === 'emporium' || st === 'cocktail_bar' || st === 'boutique_arcade' || st === 'showroom';
     }
     if (isNightlifeVenue(st) && nightlifeZoneTiers(st).includes(tier)) return true;
     if (tier === 1) return st === 'tavern' || st === 'bistro' || st === 'grocer' || st === 'market';
     if (tier === 2) {
-      if (techDistrict && st === 'office_tower') return true;
+      if (techDistrict && (st === 'office_tower' || st === 'business_park' || (era >= 3 && st === 'data_center'))) return true;
       return (
         st === 'bistro' ||
         st === 'grocer' ||
         st === 'tavern' ||
         st === 'market' ||
         st === 'bank' ||
-        (era >= 2 && (st === 'taproom' || st === 'cocktail_bar' || st === 'boutique_arcade' || st === 'emporium'))
+        (era >= 2 &&
+          (st === 'taproom' ||
+            st === 'cocktail_bar' ||
+            st === 'boutique_arcade' ||
+            st === 'business_park' ||
+            st === 'showroom' ||
+            st === 'emporium'))
       );
     }
     return (
@@ -840,23 +965,36 @@ function isArchetypeValidForZoneTier(
       st === 'emporium' ||
       st === 'bank' ||
       (era >= 2 &&
-        (st === 'department_store' || st === 'boutique_arcade' || st === 'cocktail_bar' || st === 'taproom'))
+        (st === 'department_store' ||
+          st === 'boutique_arcade' ||
+          st === 'business_park' ||
+          st === 'showroom' ||
+          st === 'cocktail_bar' ||
+          st === 'taproom')) ||
+      (era >= 3 && st === 'data_center')
     );
   }
 
   // Industrial zone
   if (techDistrict && tier >= 2) {
-    if (tier === 3) return st === 'office_tower' || st === 'factory';
-    if (st === 'office_tower') return true;
+    if (tier === 3) {
+      return (
+        st === 'office_tower' ||
+        st === 'business_park' ||
+        st === 'factory' ||
+        (era >= 3 && (st === 'data_center' || st === 'electronics_plant' || st === 'pharma_lab'))
+      );
+    }
+    if (st === 'office_tower' || st === 'business_park' || st === 'logistics_hub' || (era >= 3 && st === 'electronics_plant')) return true;
   }
   if (spec === 'forestry' && tier <= 2) {
-    return tier === 1 ? st === 'lumber_camp' : st === 'furniture_mill' || st === 'workshop';
+    return tier === 1 ? st === 'lumber_camp' : st === 'furniture_mill' || st === 'workshop' || (era >= 2 && st === 'logistics_hub');
   }
   if (spec === 'mining' && tier <= 2) {
     return st === 'mine';
   }
   if (spec === 'agri_food' && tier <= 2) {
-    return tier === 1 ? st === 'farm' : st === 'granary' || st === 'food_plant' || st === 'brewery';
+    return tier === 1 ? st === 'farm' : st === 'granary' || st === 'food_plant' || st === 'brewery' || (era >= 2 && st === 'logistics_hub');
   }
   if (tier === 1) {
     return (
@@ -870,7 +1008,7 @@ function isArchetypeValidForZoneTier(
       st === 'food_plant' ||
       st === 'brewery' ||
       st === 'furniture_mill' ||
-      (era >= 2 && (st === 'factory' || st === 'textile_plant')) ||
+      (era >= 2 && (st === 'factory' || st === 'textile_plant' || st === 'auto_plant' || st === 'logistics_hub')) ||
       st === 'warehouse' ||
       st === 'granary'
     );
@@ -880,11 +1018,13 @@ function isArchetypeValidForZoneTier(
     st === 'forge' ||
     st === 'warehouse' ||
     st === 'office_tower' ||
+    st === 'business_park' ||
     st === 'food_plant' ||
     st === 'brewery' ||
     st === 'furniture_mill' ||
     st === 'textile_plant' ||
-    (era >= 3 && st === 'electronics_plant')
+    (era >= 2 && (st === 'auto_plant' || st === 'logistics_hub')) ||
+    (era >= 3 && (st === 'electronics_plant' || st === 'pharma_lab' || st === 'data_center'))
   );
 }
 
@@ -3049,6 +3189,25 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.specialtyStoneBonus += 1.5 * yieldWt;
     c.specialtyIndGoldBonus += 4.4 * yieldWt;
     c.specialtyLoreBonus += 2.6 * yieldWt;
+  } else if (t.structure === 'business_park') {
+    c.specialtyComGoldBonus += 5.4 * yieldWt;
+    c.specialtyLoreBonus += 1.8 * yieldWt;
+    if (spec === 'tech_office') c.techBonus += 1.1 * yieldWt;
+  } else if (t.structure === 'showroom') {
+    c.specialtyComGoldBonus += 5.0 * yieldWt;
+  } else if (t.structure === 'data_center') {
+    c.specialtyComGoldBonus += 6.2 * yieldWt;
+    c.specialtyLoreBonus += 3.0 * yieldWt;
+    if (spec === 'tech_office') c.techBonus += 1.5 * yieldWt;
+  } else if (t.structure === 'logistics_hub') {
+    c.specialtyIndGoldBonus += 3.4 * yieldWt;
+    c.specialtyWoodBonus += 1.2 * yieldWt;
+  } else if (t.structure === 'pharma_lab') {
+    c.specialtyIndGoldBonus += 4.6 * yieldWt;
+    c.specialtyLoreBonus += 2.8 * yieldWt;
+  } else if (t.structure === 'auto_plant') {
+    c.specialtyStoneBonus += 2.2 * yieldWt;
+    c.specialtyIndGoldBonus += 4.8 * yieldWt;
   } else if (t.structure === 'office_tower') {
     c.offices += yieldWt;
     if (spec === 'tech_office') c.techBonus += 1.4 * yieldWt;
@@ -3715,6 +3874,9 @@ function evaluateTileUpgradeFactors(
               s.structure === 'furniture_mill' ||
               s.structure === 'textile_plant' ||
               s.structure === 'electronics_plant' ||
+              s.structure === 'logistics_hub' ||
+              s.structure === 'pharma_lab' ||
+              s.structure === 'auto_plant' ||
               ((t.structure === 'market' ||
                 t.structure === 'bank' ||
                 t.structure === 'emporium' ||
@@ -3723,6 +3885,9 @@ function evaluateTileUpgradeFactors(
                 t.structure === 'taproom' ||
                 t.structure === 'cocktail_bar' ||
                 t.structure === 'boutique_arcade' ||
+                t.structure === 'business_park' ||
+                t.structure === 'showroom' ||
+                t.structure === 'data_center' ||
                 t.structure === 'department_store') &&
                 (s.structure === 'town_hall' ||
                   s.structure === 'dock' ||

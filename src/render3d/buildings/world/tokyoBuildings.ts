@@ -134,22 +134,30 @@ export function buildTokyoRamenShop(lot: Lot): void {
 export function buildTokyoSetagayaHome(lot: Lot): void {
   const { f, hu, hv } = lot;
   const m = lotMetrics(lot);
-  const { u0, u1, v0, v1, w, boarded, on, lit, wc, seed } = m;
+  const { v0, v1, w, boarded, on, lit, wc, seed } = m;
   const s = f.b.s;
 
-  const charcoal = wc(rgb('#343b44'));
+  const charcoal = wc(rgb('#525d6a'));
   const plaster = wc(TOKYO_PLASTER);
   const cedar = wc(TOKYO_CEDAR);
 
-  pad(f, -hu + 0.036, -hv + 0.036, hu - 0.036, hv - 0.036, wc(P.concrete[1]), 0, 0.01);
-  const y1 = windowedBlock(f, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.04, 0.012, 1, { wall: charcoal, trim: plaster, roof: charcoal, lit, boarded, parapet: false }, seed);
-  const y2 = windowedBlock(f, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, y1 + 0.003, 1, { wall: plaster, trim: charcoal, roof: charcoal, lit, boarded, parapet: false }, seed + 7);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn), 0, 0.01);
+  const bw = Math.min(w - 0.06, 0.70);
+  const bd = Math.min(v1 - v0 - 0.08, 0.58);
+  const su0 = -bw * 0.5;
+  const su1 = bw * 0.5;
+  const sv1 = Math.min(hv - 0.14, bd * 0.5);
+  const sv0 = sv1 - bd;
+  // Stone garden entry path
+  f.rbox(s, -0.04, sv1 + 0.002, 0.04, hv - 0.03, 0.010, 0.005, wc(P.paving));
+  const y1 = windowedBlock(f, su0, sv0, su1, sv1 - 0.02, 0.012, 1, { wall: charcoal, trim: plaster, roof: charcoal, lit, boarded, parapet: false }, seed);
+  const y2 = windowedBlock(f, su0, sv0, su1, sv1, y1 + 0.003, 1, { wall: plaster, trim: charcoal, roof: charcoal, lit, boarded, parapet: false }, seed + 7);
 
-  // Overhanging Japanese mono-pitch shed roof (sloping cleanly from v0 high to v1 low)
-  const rx0 = u0 - 0.008;
-  const rx1 = u1 + 0.008;
-  const rz0 = v0 - 0.008;
-  const rz1 = v1 + 0.012;
+  // Overhanging Japanese mono-pitch shed roof (sloping cleanly from sv0 high to sv1 low)
+  const rx0 = su0 - 0.016;
+  const rx1 = su1 + 0.016;
+  const rz0 = sv0 - 0.016;
+  const rz1 = sv1 + 0.020;
   const yLo = y2 + 0.004;
   const yHi = yLo + 0.105;
   f.quad(s, [rx0, yLo, rz1], [rx1, yLo, rz1], [rx1, yHi, rz0], [rx0, yHi, rz0], charcoal);
@@ -160,10 +168,13 @@ export function buildTokyoSetagayaHome(lot: Lot): void {
   // Vertical cedar privacy louver screen on upper balcony
   detail(f, () => {
     for (let i = 0; i < 4; i++) {
-      const lu = u0 + 0.08 + ((w * 0.35) * i) / 3;
-      f.box(s, lu, y1 + 0.01, v1 - 0.006, 0.010, FLOOR_H * 0.85, 0.010, cedar);
+      const lu = su0 + 0.06 + ((bw * 0.36) * i) / 3;
+      f.box(s, lu, y1 + 0.01, sv1 + 0.006, 0.010, FLOOR_H * 0.85, 0.010, cedar);
     }
-    if (!boarded) lampPost(f, u1 - 0.04, hv - 0.052, 0.01, 0.08, on);
+    if (!boarded) {
+      lampPost(f, su1 + 0.04, hv - 0.052, 0.01, 0.08, on);
+      if (su0 > -hu + 0.14) f.tree(-hu + 0.10, hv - 0.10, 0.44, lot.r(462));
+    }
   });
 }
 
@@ -335,7 +346,7 @@ export function buildTokyoAkihabaraArcade(lot: Lot): void {
   const topW = w * 0.78;
   f.box(met, 0, yTop + 0.004, 0, topW, 0.115, 0.026, IRON_DARK);
   if (on) {
-    const crownCol = pick(neonCols, Math.floor(lot.r(468) * 71));
+    const crownCol = pick(neonCols, lot.r(468));
     f.box(f.b.e, 0, yTop + 0.016, 0.018, topW - 0.03, 0.085, 0.006, crownCol, { e: 1.4 });
   }
 }

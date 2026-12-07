@@ -12,7 +12,7 @@ import type { Tile } from '../types.ts';
 import type { WorldState } from './engine.ts';
 import { BRIDGE_KIND_DEFS, ERA_DEFS, ROAD_STYLE_DEFS, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
 import { planElRailDrag } from './elRailPlacement.ts';
-import { canStampElevatedDeckTile, elRailInHighwayPath, partnerOffsetFor, streetInHighwayPath, streetInHighwayReason } from './highwayBuild.ts';
+import { canStampElevatedDeckTile, elRailInHighwayPath, partnerOffsetFor } from './highwayBuild.ts';
 
 /** Longest 45-degree drag and largest block ring a single corridor drag lays. Longer drags are trimmed with a notice. */
 export const MAX_DIAGONAL_CORRIDOR_TILES = MAP_SIZE;
@@ -1203,13 +1203,7 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     for (const sp of bridgeSpans) {
       for (const c of sp.coords) spanCoordKeys.add(coordKey(c.x, c.y));
     }
-    // A ground highway over a street refuses the whole drag (engine.ts), so it costs nothing
-    const street = req.tool === 'civ_road' && roadStyle === 'highway' ? streetInHighwayPath(state.tiles, coords) : null;
-    if (street) {
-      valid = false;
-      invalidReason = streetInHighwayReason(street);
-    }
-    for (const c of street ? [] : coords) {
+    for (const c of coords) {
       const t = state.tiles[c.y]?.[c.x];
       const k = coordKey(c.x, c.y);
       if (!t || droppedWater.has(k)) continue;

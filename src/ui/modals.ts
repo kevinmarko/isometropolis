@@ -387,18 +387,6 @@ export class ModalsController {
   constructor(deps: ModalsDependencies) {
     this.deps = deps;
 
-    // The HUD's event banner (ui/eventsView.ts) lives outside every dialog: a click on it centres the map.
-    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-      document.addEventListener('click', (e) => {
-        // The x button sits beside the jump button; the HUD handles it (hud.ts), so never also centre the camera.
-        if ((e.target as HTMLElement | null)?.closest?.('[data-event-dismiss]')) return;
-        const jump = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('.event-banner-host [data-event-jump]');
-        if (!jump?.dataset.eventJump) return;
-        const [ex, ey] = jump.dataset.eventJump.split(',').map(Number);
-        if (Number.isFinite(ex) && Number.isFinite(ey)) this.deps.focusTile({ x: ex, y: ey });
-      });
-    }
-
     // Listen directly on each <dialog> because native 'command' events do not bubble
     const dialogRenders: Array<[HTMLDialogElement, () => void]> = [
       [this.pantheonDialog, () => this.renderPantheon()],

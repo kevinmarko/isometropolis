@@ -1808,6 +1808,12 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'furniture_mill',
   'textile_plant',
   'electronics_plant',
+  'business_park',
+  'showroom',
+  'data_center',
+  'logistics_hub',
+  'pharma_lab',
+  'auto_plant',
   // Parks, resorts, zoo & theme park attractions
   'beach_resort',
   'zoo',
@@ -2050,7 +2056,12 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'cocktail_bar':
       return 6 + level;
     case 'boutique_arcade':
+    case 'showroom':
       return 7 + level;
+    case 'business_park':
+      return 9 + level * 2;
+    case 'data_center':
+      return 8 + level * 2;
     case 'department_store':
       return 11 + level * 2;
     case 'food_plant':
@@ -2058,9 +2069,13 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'furniture_mill':
       return 6 + level;
     case 'textile_plant':
+    case 'logistics_hub':
       return 8 + level;
     case 'electronics_plant':
+    case 'pharma_lab':
       return 10 + level * 2;
+    case 'auto_plant':
+      return 12 + level * 2;
     case 'campsite':
       return 2;
     case 'beach_resort':
@@ -2172,7 +2187,10 @@ function goodsOutputOf(st: StructureType, level: number): number {
     case 'titan_foundry':
       return 16 + level * 2;
     case 'office_tower':
+    case 'data_center':
       return 14 + level * 2;
+    case 'business_park':
+      return 11 + level * 2;
     case 'workshop':
       return 10 + level * 2;
     case 'food_plant':
@@ -2183,7 +2201,12 @@ function goodsOutputOf(st: StructureType, level: number): number {
     case 'textile_plant':
       return 13 + level * 2;
     case 'electronics_plant':
+    case 'pharma_lab':
       return 16 + level * 3;
+    case 'auto_plant':
+      return 19 + level * 3;
+    case 'logistics_hub':
+      return 12 + level * 2;
     case 'warehouse':
       return 8 + level * 2;
     case 'cargo_seaport':
@@ -2214,7 +2237,12 @@ function goodsDemandOf(st: StructureType, level: number): number {
     case 'department_store':
       return 16 + level * 2;
     case 'boutique_arcade':
+    case 'showroom':
       return 9 + level * 1.5;
+    case 'business_park':
+      return 8 + level;
+    case 'data_center':
+      return 10 + level * 1.5;
     case 'grocer':
       return 8 + level * 1.5;
     case 'taproom':
@@ -2272,8 +2300,14 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'emporium':
     case 'department_store':
     case 'factory':
+    case 'auto_plant':
       return 20 + level * 2;
     case 'boutique_arcade':
+    case 'showroom':
+    case 'business_park':
+    case 'data_center':
+    case 'logistics_hub':
+    case 'pharma_lab':
     case 'taproom':
     case 'cocktail_bar':
     case 'electronics_plant':
@@ -2932,8 +2966,22 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 14 * cleanAirMult);
       break;
     case 'electronics_plant':
+    case 'pharma_lab':
       stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 4 * cleanAirMult);
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 8 * pMult);
+      break;
+    case 'auto_plant':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 18 * cleanAirMult);
+      break;
+    case 'logistics_hub':
+      stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 9 * cleanAirMult);
+      break;
+    case 'business_park':
+    case 'data_center':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 14 * pMult);
+      break;
+    case 'showroom':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
       break;
     case 'bistro':
     case 'grocer':

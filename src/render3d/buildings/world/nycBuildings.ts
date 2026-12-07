@@ -65,9 +65,9 @@ export function buildNycQueensRowhouse(lot: Lot): void {
   const { u0, u1, v0, v1, w, d, boarded, on, lit, wc, seed } = m;
   const s = f.b.s;
 
-  const brick = wc(pick(QUEENS_BRICK, Math.floor(lot.r(464) * 83)));
+  const brick = wc(pick(QUEENS_BRICK, lot.r(464)));
   const trim = wc(P.limestone[2]);
-  const slate = wc(rgb('#343d48'));
+  const slate = wc(rgb('#556372'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn), 0, 0.01);
   const bv1 = v1 - Math.min(0.14, d * 0.24);
@@ -116,7 +116,7 @@ export function buildNycBodega(lot: Lot): void {
   const { u0, u1, v0, v1, w, d, boarded, on, lit, wc, seed } = m;
   const s = f.b.s;
 
-  const brick = wc(pick(QUEENS_BRICK, Math.floor(lot.r(465) * 91)));
+  const brick = wc(pick(QUEENS_BRICK, lot.r(465)));
   const trim = wc(P.limestone[1]);
   const roof = wc(P.flatRoof[0]);
 

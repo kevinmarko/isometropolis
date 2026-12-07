@@ -25,6 +25,7 @@
 import type { StructureType } from '../../types.ts';
 import type { GeoBatch } from '../geoKit.ts';
 import type { VisualDistrict } from './districtStyle.ts';
+import { stratifiedIndex } from './spatialVariety.ts';
 import {
   FLOOR_H,
   Frame,
@@ -1542,8 +1543,21 @@ export const HOME_VARIANTS: { name: string; fn: LotBuilder; types: StructureType
   { name: 'crystalVilla', fn: buildCrystalVilla, types: ['villa'], eras: [5] },
 ];
 
-/** Walks cumulative shares; `null` entries keep the base design. */
-function choose(k: number, table: [number, LotBuilder | null][]): LotBuilder | null {
+/** Walks cumulative shares (with 2D lattice anti-clustering across non-null variants on real tile coords). */
+function choose(lot: Lot, salt: number, table: [number, LotBuilder | null][]): LotBuilder | null {
+  const k = lot.r(salt);
+  const customRng = Math.abs(k - hash01(lot.tx, lot.ty, salt)) > 1e-9;
+  if (!customRng) {
+    let baseW = 0;
+    const variants: LotBuilder[] = [];
+    for (const [w, b] of table) {
+      if (w <= 0) continue;
+      if (b === null) baseW += w;
+      else variants.push(b);
+    }
+    if (k < baseW || variants.length === 0) return null;
+    return variants[stratifiedIndex(lot.tx, lot.ty, variants.length, salt + lot.era * 11)];
+  }
   let acc = 0;
   for (const [w, b] of table) {
     acc += w;
@@ -1560,9 +1574,9 @@ function pickHouse(lot: Lot, d: VisualDistrict): LotBuilder | null {
   if (d === 'oldtown') return era >= 2 && k < 0.35 ? buildDomus : null;
   if (lot.waterSides.some((w) => w) && lot.r(434) < 0.55) return buildStiltHouse;
   if (era <= 1) {
-    return choose(k, [[0.4, null], [0.18, buildRoundhouse], [0.15, buildLonghouse], [0.14, buildPitHouses], [0.13, buildBeehiveHuts]]);
+    return choose(lot, 431, [[0.4, null], [0.18, buildRoundhouse], [0.15, buildLonghouse], [0.14, buildPitHouses], [0.13, buildBeehiveHuts]]);
   }
-  return choose(k, [[0.4, null], [0.17, buildDomus], [0.16, buildGreekHouse], [0.12, buildMudbrickHouse], [0.08, buildRoundhouse], [0.07, buildLonghouse]]);
+  return choose(lot, 431, [[0.4, null], [0.17, buildDomus], [0.16, buildGreekHouse], [0.12, buildMudbrickHouse], [0.08, buildRoundhouse], [0.07, buildLonghouse]]);
 }
 
 function pickVilla(lot: Lot, d: VisualDistrict): LotBuilder | null {
@@ -1576,24 +1590,23 @@ function pickVilla(lot: Lot, d: VisualDistrict): LotBuilder | null {
   }
   if (era <= 1) {
     const wet = lot.waterSides.some((w) => w);
-    return choose(k, [[0.38, null], [0.18, buildChieftainHall], [0.16, buildGreatRoundhouse], [wet ? 0.06 : 0.16, buildRingfort], [wet ? 0.22 : 0.12, buildCrannog]]);
+    return choose(lot, 432, [[0.38, null], [0.18, buildChieftainHall], [0.16, buildGreatRoundhouse], [wet ? 0.06 : 0.16, buildRingfort], [wet ? 0.22 : 0.12, buildCrannog]]);
   }
-  if (era === 2) return choose(k, [[0.38, null], [0.22, buildVillaRustica], [0.16, buildPyrgos], [0.14, buildNileVilla], [0.1, buildChieftainHall]]);
-  if (era === 3) return choose(k, [[0.4, null], [0.22, buildGatehouseManor], [0.2, buildMoatedHouse], [0.18, buildTowerHouse]]);
-  if (era === 4) return choose(k, [[0.4, null], [0.32, buildMedVilla], [0.28, buildGeorgianHouse]]);
-  return choose(k, [[0.4, null], [0.32, buildFloatingVilla], [0.28, buildCrystalVilla]]);
+  if (era === 2) return choose(lot, 432, [[0.38, null], [0.22, buildVillaRustica], [0.16, buildPyrgos], [0.14, buildNileVilla], [0.1, buildChieftainHall]]);
+  if (era === 3) return choose(lot, 432, [[0.4, null], [0.22, buildGatehouseManor], [0.2, buildMoatedHouse], [0.18, buildTowerHouse]]);
+  if (era === 4) return choose(lot, 432, [[0.4, null], [0.32, buildMedVilla], [0.28, buildGeorgianHouse]]);
+  return choose(lot, 432, [[0.4, null], [0.32, buildFloatingVilla], [0.28, buildCrystalVilla]]);
 }
 
 function pickRow(lot: Lot, d: VisualDistrict, apartment: boolean): LotBuilder | null {
   const era = lot.era;
   if (era >= 3 || d === 'oldtown') return null;
-  const k = lot.r(433);
   if (apartment) {
-    if (era <= 1) return choose(k, [[0.4, null], [0.32, buildPueblo], [0.28, buildMudbrickTerrace]]);
-    return choose(k, [[0.4, null], [0.38, buildInsula], [0.22, buildPueblo]]);
+    if (era <= 1) return choose(lot, 433, [[0.4, null], [0.32, buildPueblo], [0.28, buildMudbrickTerrace]]);
+    return choose(lot, 433, [[0.4, null], [0.38, buildInsula], [0.22, buildPueblo]]);
   }
-  if (era <= 1) return choose(k, [[0.4, null], [0.32, buildMudbrickTerrace], [0.28, buildCottageRow]]);
-  return choose(k, [[0.4, null], [0.27, buildInsula], [0.2, buildGreekRow], [0.13, buildMudbrickTerrace]]);
+  if (era <= 1) return choose(lot, 433, [[0.4, null], [0.32, buildMudbrickTerrace], [0.28, buildCottageRow]]);
+  return choose(lot, 433, [[0.4, null], [0.27, buildInsula], [0.2, buildGreekRow], [0.13, buildMudbrickTerrace]]);
 }
 
 /**

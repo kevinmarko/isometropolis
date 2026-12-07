@@ -249,6 +249,9 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'taproom':
     case 'cocktail_bar':
     case 'boutique_arcade':
+    case 'business_park':
+    case 'showroom':
+    case 'data_center':
     case 'department_store':
     case 'market':
     case 'emporium':

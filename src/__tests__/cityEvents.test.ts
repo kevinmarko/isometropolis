@@ -19,7 +19,7 @@ import {
   type VenueAccess,
 } from '../sim/events.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
-import { renderEvents, eventBannerHtml } from '../ui/eventsView.ts';
+import { renderEvents } from '../ui/eventsView.ts';
 import { MAP_SIZE, type CityEvent, type CityEventPhase, type StructureType, type Tile } from '../types.ts';
 
 function setStruct(world: WorldState, ox: number, oy: number, st: StructureType, civId: number): Tile {
@@ -467,14 +467,14 @@ describe('exhibitions', () => {
 });
 
 describe('news and views', () => {
-  it('shows the event in the ticker and the banner, and lists issues with fixes in City Hall', () => {
+  it('shows the event in the bottom Gazette ticker with venue focus, and lists issues with fixes in City Hall', () => {
     const { world, civId, stadium } = makeTown({ roads: false });
     startCityEvent(world, 'football_game', stadium);
     runUntil(world, 'egress');
     const heads = generateCityHeadlines(world);
-    expect(heads.some((h) => h.id.startsWith('event-'))).toBe(true);
-    const banner = eventBannerHtml(world.events, civId);
-    expect(banner).toContain('data-event-jump="60,56"');
+    const evHead = heads.find((h) => h.id.startsWith('event-'));
+    expect(evHead).toBeDefined();
+    expect(evHead!.focusTile).toEqual({ x: 60, y: 56 });
     const html = renderEvents(world.events, world.getChosenCiv().tourism?.activeEventSurges, civId);
     expect(html).toContain('What to do');
     expect(html).toContain('data-event-jump="60,56"');

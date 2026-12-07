@@ -36,6 +36,7 @@ import type { GeoBatch } from '../geoKit.ts';
 import type { StructureType } from '../../types.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import type { LotBuilder } from './registry.ts';
+import { stratifiedIndex } from './spatialVariety.ts';
 import {
   AWNINGS_X,
   FLOOR_H,
@@ -1381,6 +1382,11 @@ function choose(lot: Lot, opts: Opt[]): LotBuilder | null {
   if (list.length === 0) return null;
   const roll = lot.r(441);
   if (roll < COMMERCE_BASE_SHARE) return null;
+  const customRng = Math.abs(roll - hash01(lot.tx, lot.ty, 441)) > 1e-9;
+  if (!customRng) {
+    const salt = 441 + lot.era * 17 + list.length * 7;
+    return list[stratifiedIndex(lot.tx, lot.ty, list.length, salt)][0];
+  }
   let total = 0;
   for (const [, w] of list) total += w;
   let x = ((roll - COMMERCE_BASE_SHARE) / (1 - COMMERCE_BASE_SHARE)) * total;

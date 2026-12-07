@@ -60,7 +60,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(PRIMARY_SMART_TOOLS.length).toBeGreaterThanOrEqual(20);
 
     const allDefIds = Object.keys(TOOL_DEFS) as ToolId[];
-    expect(allDefIds.length).toBe(169); // +11 businesses, +8 parks/resorts/zoo/theme park
+    expect(allDefIds.length).toBe(175); // +11 businesses, +8 parks/resorts/zoo/theme park + 6 commercial/industrial park tools
     expect(ALL_SMART_TOOLS.length).toBe(allDefIds.length);
     expect(new Set(ALL_SMART_TOOLS).size).toBe(allDefIds.length);
 
@@ -107,13 +107,13 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     );
     expect(steepHillRec.tool).toBe('civ_road');
 
-    // Congested street -> widen it, keeping its type
+    // Congested street -> upgrade in place to a 4-lane avenue
     const congestedStreet = recommendSmartToolForTile(
       makeBaseTile({ structure: 'road', roadStyle: 'street', trafficLoad: 72 }),
       2
     );
     expect(congestedStreet.tool).toBe('civ_road');
-    expect(congestedStreet.roadStyle).toBe('street');
+    expect(congestedStreet.roadStyle).toBe('avenue_4lane');
 
     // Severe gridlock in Era 3+ -> Subway relief
     const gridlockEra3 = recommendSmartToolForTile(
@@ -215,8 +215,8 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     // All data-tool buttons present inside #build-toolbar with no duplicates
     const htmlTools = [...toolbarHtml.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1] as ToolId);
     // Demolish (smite_clear) is listed twice on purpose: in Inspect and in Roads. Every other tool appears once.
-    expect(htmlTools.length).toBe(170);
-    expect(new Set(htmlTools).size).toBe(169);
+    expect(htmlTools.length).toBe(176);
+    expect(new Set(htmlTools).size).toBe(175);
     expect(htmlTools.filter((t) => t === 'smite_clear')).toHaveLength(2);
     for (const tid of Object.keys(TOOL_DEFS) as ToolId[]) {
       expect(htmlTools).toContain(tid);
