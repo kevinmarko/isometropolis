@@ -13,6 +13,14 @@ export const VENUE_CLASS: Readonly<Record<string, VenueClass>> = {
   art_museum: 'museum',
   natural_history_museum: 'museum',
   botanical_dome: 'park',
+  campsite: 'park',
+  beach_resort: 'park',
+  zoo: 'park',
+  theme_park_gate: 'park',
+  roller_coaster: 'park',
+  ferris_wheel: 'park',
+  water_park: 'park',
+  theme_plaza: 'park',
 };
 
 export function venueClassOf(structure: string): VenueClass | null {

@@ -11,6 +11,8 @@ import { LANDMARK_BUILDERS, LandmarkStructureType } from './landmarks.ts';
 import { WONDER_BUILDERS, WonderStructureType } from './wonders.ts';
 import { UTILITY_PLANT_BUILDERS, UtilityPlantStructureType } from './utilityPlants.ts';
 import { NIGHTLIFE_BUILDERS, NightlifeBuilderType } from './nightlife.ts';
+import { BUSINESS_BUILDERS, BusinessStructureType } from './businesses.ts';
+import { PARK_ATTRACTION_BUILDERS, ParkAttractionStructureType } from './parksAndAttractions.ts';
 import { VENUE_BUILDERS, VenueStructureType } from './venues.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
@@ -79,7 +81,9 @@ export type M2BuildingStructureType =
   | WonderStructureType
   | UtilityPlantStructureType
   | NightlifeBuilderType
-  | VenueStructureType;
+  | VenueStructureType
+  | BusinessStructureType
+  | ParkAttractionStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -90,6 +94,8 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...UTILITY_PLANT_BUILDERS,
   ...NIGHTLIFE_BUILDERS,
   ...VENUE_BUILDERS,
+  ...BUSINESS_BUILDERS,
+  ...PARK_ATTRACTION_BUILDERS,
 };
 
 /**
@@ -503,6 +509,27 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   neon_casino: 'building',
   pool_hall: 'building',
   card_room: 'building',
+  // Diverse commercial & specialty industrial businesses
+  bistro: 'building',
+  grocer: 'building',
+  taproom: 'building',
+  cocktail_bar: 'building',
+  boutique_arcade: 'building',
+  department_store: 'building',
+  food_plant: 'building',
+  brewery: 'building',
+  furniture_mill: 'building',
+  textile_plant: 'building',
+  electronics_plant: 'building',
+  // Parks, resorts, zoo & modular theme park attractions
+  campsite: 'building',
+  beach_resort: 'building',
+  zoo: 'building',
+  theme_park_gate: 'building',
+  roller_coaster: 'building',
+  ferris_wheel: 'building',
+  water_park: 'building',
+  theme_plaza: 'building',
 };
 
 export function assertStructureCoverage(): {

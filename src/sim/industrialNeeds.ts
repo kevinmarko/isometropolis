@@ -84,7 +84,18 @@ export interface LocalIndustrySupport {
 export const LOCAL_SCAN_RADIUS = 4;
 export const SUPPLY_RADIUS = 4.5;
 
-const INDUSTRY_NEEDING_SUPPLY = new Set<string>(['workshop', 'forge', 'factory', 'mine', 'lumber_camp']);
+const INDUSTRY_NEEDING_SUPPLY = new Set<string>([
+  'workshop',
+  'forge',
+  'factory',
+  'mine',
+  'lumber_camp',
+  'food_plant',
+  'brewery',
+  'furniture_mill',
+  'textile_plant',
+  'electronics_plant',
+]);
 const FREIGHT_NODES = new Set<string>(['train_station', 'cargo_seaport', 'dock']);
 
 /** One bounded scan around a lot (about 360 tiles); the picker calls it only while a need is open. */
@@ -110,7 +121,7 @@ export function scanLocalIndustrySupport(ctx: WorldContext, x: number, y: number
       if (st === 'granary') {
         granaries.push(n);
         hubs.push(n);
-      } else if (st === 'market' || st === 'warehouse' || st === 'emporium') {
+      } else if (st === 'market' || st === 'warehouse' || st === 'emporium' || st === 'grocer' || st === 'department_store') {
         hubs.push(n);
       }
       if (Math.hypot(dx, dy) > LOCAL_SCAN_RADIUS) continue;

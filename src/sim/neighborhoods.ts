@@ -38,7 +38,19 @@ export const BLIGHT_MAX_RISE_PER_TICK = 6;
 const PARK_RELIEF_RADIUS = 3;
 
 function isParkReliefStructure(st: StructureType): boolean {
-  return st === 'park' || st === 'botanical_dome' || st === 'world_tree_sanctum';
+  return (
+    st === 'park' ||
+    st === 'campsite' ||
+    st === 'beach_resort' ||
+    st === 'zoo' ||
+    st === 'theme_park_gate' ||
+    st === 'roller_coaster' ||
+    st === 'ferris_wheel' ||
+    st === 'water_park' ||
+    st === 'theme_plaza' ||
+    st === 'botanical_dome' ||
+    st === 'world_tree_sanctum'
+  );
 }
 
 function hasParkNearby(tiles: Tile[][] | undefined, t: Tile, civId: number | null): boolean {
@@ -219,11 +231,25 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'stadium':
     case 'arena':
     case 'park':
+    case 'campsite':
+    case 'beach_resort':
+    case 'zoo':
+    case 'theme_park_gate':
+    case 'roller_coaster':
+    case 'ferris_wheel':
+    case 'water_park':
+    case 'theme_plaza':
     case 'post_office':
     case 'hospital':
     case 'school':
       return 11;
     case 'tavern':
+    case 'bistro':
+    case 'grocer':
+    case 'taproom':
+    case 'cocktail_bar':
+    case 'boutique_arcade':
+    case 'department_store':
     case 'market':
     case 'emporium':
     case 'bank':

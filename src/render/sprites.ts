@@ -581,13 +581,14 @@ function drawUtilityAlertBadge(
   if (isMultiTile(t) && !isMultiTileFrontCorner(t, activeRenderRot)) return;
 
   const tallOffset =
-    t.structure === 'apartment' || t.structure === 'emporium' || t.structure === 'office_tower'
+    t.structure === 'apartment' || t.structure === 'emporium' || t.structure === 'office_tower' || t.structure === 'department_store'
       ? isMultiTile(t)
         ? -44 * z
         : -32 * z
       : t.structure === 'factory' ||
           t.structure === 'airdock' ||
           t.structure === 'bank' ||
+          t.structure === 'electronics_plant' ||
           isMultiTile2x2(t.structure) ||
           isMultiTile(t)
         ? -26 * z
@@ -1044,6 +1045,25 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_incinerator') return 'incinerator';
   if (tool === 'civ_compost') return 'compost_yard';
   if (tool === 'civ_plasma_waste') return 'plasma_gasifier';
+  if (tool === 'civ_bistro') return 'bistro';
+  if (tool === 'civ_grocer') return 'grocer';
+  if (tool === 'civ_taproom') return 'taproom';
+  if (tool === 'civ_cocktail_bar') return 'cocktail_bar';
+  if (tool === 'civ_boutique_arcade') return 'boutique_arcade';
+  if (tool === 'civ_department_store') return 'department_store';
+  if (tool === 'civ_food_plant') return 'food_plant';
+  if (tool === 'civ_brewery') return 'brewery';
+  if (tool === 'civ_furniture_mill') return 'furniture_mill';
+  if (tool === 'civ_textile_plant') return 'textile_plant';
+  if (tool === 'civ_electronics_plant') return 'electronics_plant';
+  if (tool === 'civ_campsite') return 'campsite';
+  if (tool === 'civ_beach_resort') return 'beach_resort';
+  if (tool === 'civ_zoo') return 'zoo';
+  if (tool === 'civ_theme_park_gate') return 'theme_park_gate';
+  if (tool === 'civ_roller_coaster') return 'roller_coaster';
+  if (tool === 'civ_ferris_wheel') return 'ferris_wheel';
+  if (tool === 'civ_water_park') return 'water_park';
+  if (tool === 'civ_theme_plaza') return 'theme_plaza';
   return 'none';
 }
 

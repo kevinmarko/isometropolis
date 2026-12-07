@@ -35,6 +35,7 @@ import {
   lotCapacityMult,
   lotRadiusMult,
   eraWeight,
+  THEME_PARK_STRUCTURES,
   ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
 import {
@@ -602,46 +603,83 @@ export function pickArchetypeForZone(
 
   if (zone === 'commercial') {
     if (spec === 'tourism_leisure') {
-      if (tier === 1) return roll < 0.68 ? 'tavern' : 'market';
-      if (tier === 2) return roll < 0.58 ? 'tavern' : roll < 0.85 ? 'market' : 'emporium';
-      return roll < 0.72 ? 'emporium' : 'tavern';
+      if (tier === 1) {
+        return weightedPick(roll, [
+          ['tavern', 0.45],
+          ['bistro', 0.35],
+          ['market', 0.2],
+        ]);
+      }
+      if (tier === 2) {
+        return weightedPick(roll, [
+          ['taproom', 0.28],
+          ['cocktail_bar', 0.24],
+          ['bistro', 0.18],
+          ['boutique_arcade', 0.18],
+          ['tavern', 0.12],
+        ]);
+      }
+      return weightedPick(roll, [
+        ['department_store', 0.38],
+        ['emporium', 0.3],
+        ['cocktail_bar', 0.18],
+        ['boutique_arcade', 0.14],
+      ]);
     }
     const nightlife = civ?.ordinances?.night_markets ? 0.4 : 0;
-    // Zoned land only grows the 1x1 venues; clubs, markets and casinos are placed by hand or by the computer civs.
+    // Zoned land only grows the 1x1 venues; multi-tile clubs and casinos are placed by hand or by the computer civs.
     const nl = nightlifeZoneWeight(era, tier, spec === 'nightlife_quarter' ? 4 : nightlife > 0 ? 0.35 : 0.08, transit);
     if (tier === 1) {
-      // Taverns live on passing trade, markets on the households around them.
+      // Bistros, grocers, taverns & markets create a lively mixed high street even in small towns.
       return weightedPick(roll, [
-        ['tavern', 0.7 + transit * 0.8 + nightlife],
-        ['market', 0.7 + cust * 0.8],
+        ['tavern', 0.45 + transit * 0.45 + nightlife],
+        ['bistro', 0.42 + cust * 0.4],
+        ['grocer', 0.38 + cust * 0.4],
+        ['market', 0.45 + cust * 0.5],
         [nightlifeZoneVenue(era, tier, roll), nl],
       ]);
     }
     if (tier === 2) {
-      if (techDistrict && roll < 0.6) return 'office_tower';
-      const r2 = techDistrict ? (roll - 0.6) / 0.4 : roll;
+      if (techDistrict && roll < 0.48) return 'office_tower';
+      const r2 = techDistrict ? (roll - 0.48) / 0.52 : roll;
       return weightedPick(r2, [
-        ['tavern', 0.6 + transit * 0.5 + nightlife],
-        ['market', 0.6 + cust * 0.6],
-        ['bank', 0.45 + prime * 0.6],
-        ['emporium', era >= 2 ? 0.15 + cust * 0.3 + prime * 0.2 : 0],
+        ['bistro', 0.32 + cust * 0.25],
+        ['grocer', 0.28 + cust * 0.25],
+        ['tavern', 0.32 + transit * 0.25 + nightlife],
+        ['market', 0.3 + cust * 0.3],
+        ['taproom', era >= 2 ? 0.34 + nightlife * 0.3 : 0],
+        ['cocktail_bar', era >= 2 ? 0.28 + prime * 0.25 + nightlife * 0.3 : 0],
+        ['boutique_arcade', era >= 2 ? 0.36 + cust * 0.35 + prime * 0.2 : 0],
+        ['bank', 0.32 + prime * 0.45],
+        ['emporium', era >= 2 ? 0.14 + cust * 0.25 : 0],
         [nightlifeZoneVenue(era, tier, roll), nl],
       ]);
     }
-    // Tier 3 Commercial: downtown offices, department-store/shop-row emporiums, and grand banks
+    // Tier 3 Commercial: mix downtown office towers with flagship department stores, emporiums, cocktail bars & boutiques
     if (techDistrict) {
-      return roll < 0.82 ? 'office_tower' : 'emporium';
+      return weightedPick(roll, [
+        ['office_tower', 0.8],
+        ['department_store', 0.12],
+        ['emporium', 0.08],
+      ]);
     }
     if (educatedCity) {
       return weightedPick(roll, [
-        ['office_tower', 1.1 + transit * 0.8 + ((civ?.educationLevel ?? 0) / 100) * 0.6],
-        ['emporium', 0.35 + cust * 0.6],
-        ['bank', 0.12 + prime * 0.3],
+        ['office_tower', 1.45 + transit * 0.8 + ((civ?.educationLevel ?? 0) / 100) * 0.6],
+        ['department_store', era >= 2 ? 0.26 + cust * 0.35 : 0],
+        ['emporium', 0.22 + cust * 0.3],
+        ['boutique_arcade', era >= 2 ? 0.1 + prime * 0.15 : 0],
+        ['cocktail_bar', era >= 2 ? 0.08 + nightlife * 0.15 : 0],
+        ['bank', 0.1 + prime * 0.2],
       ]);
     }
     return weightedPick(roll, [
-      ['emporium', 1],
-      ['bank', era >= 2 ? 0.08 + prime * 0.25 : 0],
+      ['department_store', era >= 2 ? 0.48 + cust * 0.4 : 0],
+      ['emporium', 0.48 + cust * 0.3],
+      ['boutique_arcade', era >= 2 ? 0.22 : 0],
+      ['cocktail_bar', era >= 2 ? 0.16 : 0],
+      ['taproom', era >= 2 ? 0.12 : 0],
+      ['bank', era >= 2 ? 0.12 + prime * 0.25 : 0],
     ]);
   }
 
@@ -651,13 +689,13 @@ export function pickArchetypeForZone(
     if (roll < 0.55) return 'office_tower';
   }
   if (spec === 'forestry' && tier <= 2) {
-    return tier === 1 ? 'lumber_camp' : 'workshop';
+    return tier === 1 ? 'lumber_camp' : roll < 0.5 ? 'furniture_mill' : 'workshop';
   }
   if (spec === 'mining' && tier <= 2) {
     return 'mine';
   }
   if (spec === 'agri_food' && tier <= 2) {
-    return tier === 1 ? 'farm' : roll < 0.55 ? 'granary' : 'workshop';
+    return tier === 1 ? 'farm' : roll < 0.42 ? 'granary' : roll < 0.72 ? 'food_plant' : 'brewery';
   }
 
   // What the city is short of tilts the odds (weights only: no rng draw is added, skipped or reordered). A need counts
@@ -685,23 +723,32 @@ export function pickArchetypeForZone(
     return settle(weightedPick(roll, options));
   }
   if (tier === 2) {
-    // Warehouses stay a logistics minority, but cluster where the freight is.
+    // Mix workshops, specialty light-industrial plants, forges, factories & logistics warehouses.
     const options: Array<readonly [StructureType, number]> = [
-      ['workshop', (0.4 + workers * 0.15) * tilt.goodsMult],
-      ['forge', 0.24],
-      ['factory', era >= 2 ? (0.1 + freight * 0.12 + workers * 0.1) * tilt.goodsMult : 0],
+      ['workshop', (0.28 + workers * 0.12) * tilt.goodsMult],
+      ['forge', 0.16],
+      ['factory', era >= 2 ? (0.09 + freight * 0.1 + workers * 0.08) * tilt.goodsMult : 0],
+      ['food_plant', 0.14],
+      ['brewery', 0.12],
+      ['furniture_mill', 0.13],
+      ['textile_plant', era >= 2 ? 0.12 : 0],
       ['warehouse', 0.06 + freight * 0.14 + tilt.warehouse],
     ];
     if (tilt.granary > 0) options.push(['granary', tilt.granary]);
     return settle(weightedPick(roll, options));
   }
-  // Tier 3 Industrial: mills, foundries, clean factories & steelworks, warehouses at the freight hubs
-  if (educatedCity && lv >= 68 && roll < 0.22) return 'office_tower';
+  // Tier 3 Industrial: mix heavy manufactories, clean tech plants, specialty mills & warehouses
+  if (educatedCity && lv >= 68 && roll < 0.2) return 'office_tower';
   const r3 = draw ? draw() : ctx.rng();
   return settle(
     weightedPick(r3, [
-      ['factory', (0.55 + workers * 0.2) * tilt.goodsMult],
-      ['forge', 0.19],
+      ['factory', (0.36 + workers * 0.18) * tilt.goodsMult],
+      ['electronics_plant', era >= 3 ? 0.26 + ((civ?.educationLevel ?? 25) / 250) : 0],
+      ['textile_plant', 0.11],
+      ['furniture_mill', 0.09],
+      ['food_plant', 0.08],
+      ['brewery', 0.08],
+      ['forge', 0.12],
       ['warehouse', 0.06 + freight * 0.12 + tilt.warehouse],
     ])
   );
@@ -763,17 +810,38 @@ function isArchetypeValidForZoneTier(
 
   if (zone === 'commercial') {
     if (spec === 'tourism_leisure') {
-      if (tier === 1) return st === 'tavern' || st === 'market';
-      if (tier === 2) return st === 'tavern' || st === 'market' || st === 'emporium';
-      return st === 'emporium' || st === 'tavern';
+      if (tier === 1) return st === 'tavern' || st === 'bistro' || st === 'market';
+      if (tier === 2) {
+        return (
+          st === 'taproom' ||
+          st === 'cocktail_bar' ||
+          st === 'bistro' ||
+          st === 'boutique_arcade' ||
+          st === 'tavern'
+        );
+      }
+      return st === 'department_store' || st === 'emporium' || st === 'cocktail_bar' || st === 'boutique_arcade';
     }
     if (isNightlifeVenue(st) && nightlifeZoneTiers(st).includes(tier)) return true;
-    if (tier === 1) return st === 'tavern' || st === 'market';
+    if (tier === 1) return st === 'tavern' || st === 'bistro' || st === 'grocer' || st === 'market';
     if (tier === 2) {
       if (techDistrict && st === 'office_tower') return true;
-      return st === 'tavern' || st === 'market' || st === 'bank' || st === 'emporium';
+      return (
+        st === 'bistro' ||
+        st === 'grocer' ||
+        st === 'tavern' ||
+        st === 'market' ||
+        st === 'bank' ||
+        (era >= 2 && (st === 'taproom' || st === 'cocktail_bar' || st === 'boutique_arcade' || st === 'emporium'))
+      );
     }
-    return st === 'office_tower' || st === 'emporium' || st === 'bank';
+    return (
+      st === 'office_tower' ||
+      st === 'emporium' ||
+      st === 'bank' ||
+      (era >= 2 &&
+        (st === 'department_store' || st === 'boutique_arcade' || st === 'cocktail_bar' || st === 'taproom'))
+    );
   }
 
   // Industrial zone
@@ -782,13 +850,13 @@ function isArchetypeValidForZoneTier(
     if (st === 'office_tower') return true;
   }
   if (spec === 'forestry' && tier <= 2) {
-    return tier === 1 ? st === 'lumber_camp' : st === 'workshop';
+    return tier === 1 ? st === 'lumber_camp' : st === 'furniture_mill' || st === 'workshop';
   }
   if (spec === 'mining' && tier <= 2) {
     return st === 'mine';
   }
   if (spec === 'agri_food' && tier <= 2) {
-    return tier === 1 ? st === 'farm' : st === 'granary' || st === 'workshop';
+    return tier === 1 ? st === 'farm' : st === 'granary' || st === 'food_plant' || st === 'brewery';
   }
   if (tier === 1) {
     return (
@@ -797,10 +865,27 @@ function isArchetypeValidForZoneTier(
   }
   if (tier === 2) {
     return (
-      st === 'workshop' || st === 'forge' || (era >= 2 && st === 'factory') || st === 'warehouse' || st === 'granary'
+      st === 'workshop' ||
+      st === 'forge' ||
+      st === 'food_plant' ||
+      st === 'brewery' ||
+      st === 'furniture_mill' ||
+      (era >= 2 && (st === 'factory' || st === 'textile_plant')) ||
+      st === 'warehouse' ||
+      st === 'granary'
     );
   }
-  return st === 'factory' || st === 'forge' || st === 'warehouse' || st === 'office_tower';
+  return (
+    st === 'factory' ||
+    st === 'forge' ||
+    st === 'warehouse' ||
+    st === 'office_tower' ||
+    st === 'food_plant' ||
+    st === 'brewery' ||
+    st === 'furniture_mill' ||
+    st === 'textile_plant' ||
+    (era >= 3 && st === 'electronics_plant')
+  );
 }
 
 export interface DetailedRciDemand extends RciDemand {
@@ -2409,6 +2494,7 @@ function siteSharedScore(
     (y > 0 && tiles[y - 1][x].elevation === 0);
 
   if (kind === 'dock' && !nearWater) return -Infinity;
+  if (kind === 'beach_resort' && !nearWater && t.terrain !== 'sand') return -Infinity;
   const fixedDims = getAiDefaultMultiTileDims(kind);
   if (needsWaterIntake(kind) && !touchesIntakeWater(tiles, x, y, fixedDims?.w ?? 1, fixedDims?.h ?? 1)) return -Infinity; // pumps / outfalls
   // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
@@ -2671,6 +2757,17 @@ export interface CivStructureCounts {
   spaceportYieldDelta: number;
   trainStationYieldDelta: number;
   grandCentralYieldDelta: number;
+  specialtyFoodBonus: number;
+  specialtyWoodBonus: number;
+  specialtyStoneBonus: number;
+  specialtyComGoldBonus: number;
+  specialtyIndGoldBonus: number;
+  specialtyLoreBonus: number;
+  beachResorts: number;
+  zoos: number;
+  campsites: number;
+  themeParkCount: number;
+  leisureGoldBonus: number;
 }
 
 export function createEmptyCounts(): CivStructureCounts {
@@ -2788,6 +2885,17 @@ export function createEmptyCounts(): CivStructureCounts {
     spaceportYieldDelta: 0,
     trainStationYieldDelta: 0,
     grandCentralYieldDelta: 0,
+    specialtyFoodBonus: 0,
+    specialtyWoodBonus: 0,
+    specialtyStoneBonus: 0,
+    specialtyComGoldBonus: 0,
+    specialtyIndGoldBonus: 0,
+    specialtyLoreBonus: 0,
+    beachResorts: 0,
+    zoos: 0,
+    campsites: 0,
+    themeParkCount: 0,
+    leisureGoldBonus: 0,
   };
 }
 
@@ -2902,6 +3010,45 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (t.structure === 'emporium') {
     c.emporiums += yieldWt;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.9 * yieldWt;
+  } else if (t.structure === 'bistro') {
+    c.specialtyComGoldBonus += 2.6 * yieldWt;
+    c.specialtyFoodBonus += 0.7 * yieldWt;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.9 * yieldWt;
+  } else if (t.structure === 'grocer') {
+    c.specialtyComGoldBonus += 2.5 * yieldWt;
+    c.specialtyFoodBonus += 1.1 * yieldWt;
+  } else if (t.structure === 'taproom') {
+    c.specialtyComGoldBonus += 3.6 * yieldWt;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.1 * yieldWt;
+  } else if (t.structure === 'cocktail_bar') {
+    c.specialtyComGoldBonus += 4.3 * yieldWt;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.3 * yieldWt;
+  } else if (t.structure === 'boutique_arcade') {
+    c.specialtyComGoldBonus += 4.8 * yieldWt;
+    c.specialtyLoreBonus += 1.0 * yieldWt;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.4 * yieldWt;
+  } else if (t.structure === 'department_store') {
+    c.specialtyComGoldBonus += 7.0 * yieldWt;
+    c.specialtyLoreBonus += 2.1 * yieldWt;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 2.0 * yieldWt;
+  } else if (t.structure === 'food_plant') {
+    c.specialtyFoodBonus += 2.5 * yieldWt;
+    c.specialtyIndGoldBonus += 2.2 * yieldWt;
+    if (spec === 'agri_food') c.agriFoodBonus += 1.1 * yieldWt;
+  } else if (t.structure === 'brewery') {
+    c.specialtyFoodBonus += 1.1 * yieldWt;
+    c.specialtyIndGoldBonus += 2.8 * yieldWt;
+  } else if (t.structure === 'furniture_mill') {
+    c.specialtyWoodBonus += 2.7 * yieldWt;
+    c.specialtyIndGoldBonus += 2.6 * yieldWt;
+    if (spec === 'forestry') c.forestryWoodBonus += 1.0 * yieldWt;
+  } else if (t.structure === 'textile_plant') {
+    c.specialtyWoodBonus += 0.8 * yieldWt;
+    c.specialtyIndGoldBonus += 3.2 * yieldWt;
+  } else if (t.structure === 'electronics_plant') {
+    c.specialtyStoneBonus += 1.5 * yieldWt;
+    c.specialtyIndGoldBonus += 4.4 * yieldWt;
+    c.specialtyLoreBonus += 2.6 * yieldWt;
   } else if (t.structure === 'office_tower') {
     c.offices += yieldWt;
     if (spec === 'tech_office') c.techBonus += 1.4 * yieldWt;
@@ -2954,6 +3101,31 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (t.structure === 'park') {
     c.parks++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.6 * (1 + (lotAreaRatio('park', mw, mh) - 1) * 0.65);
+  } else if (t.structure === 'campsite') {
+    c.parks++;
+    c.campsites++;
+    c.leisureGoldBonus += 1.2 * yieldWt;
+  } else if (t.structure === 'beach_resort') {
+    c.beachResorts++;
+    c.leisureGoldBonus += 4.6 * yieldWt;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.8 * yieldWt;
+  } else if (t.structure === 'zoo') {
+    c.zoos++;
+    c.leisureGoldBonus += 4.2 * yieldWt;
+    c.specialtyLoreBonus += 2.8 * yieldWt;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.6 * yieldWt;
+  } else if (
+    t.structure === 'theme_park_gate' ||
+    t.structure === 'roller_coaster' ||
+    t.structure === 'ferris_wheel' ||
+    t.structure === 'water_park' ||
+    t.structure === 'theme_plaza'
+  ) {
+    c.themeParkCount++;
+    const baseTpGold =
+      t.structure === 'theme_park_gate' ? 5.2 : t.structure === 'theme_plaza' ? 2.6 : 4.6;
+    c.leisureGoldBonus += baseTpGold * yieldWt;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.5 * yieldWt;
   } else if (t.structure === 'compost_yard') {
     c.compostYards++;
     c.compostLotCap += lotCapacityMult('compost_yard', mw, mh);
@@ -3255,6 +3427,7 @@ function computeRawYields(
     stat.granaries * 2.5 +
     stat.warehouses * 1.2 +
     stat.compostLotCap * 2.2 +
+    stat.specialtyFoodBonus +
     biodomeWt * 2.0 * domeMult +
     (stat.hasPoseidonHarbor ? 6 : 0) +
     (stat.hasWorldTree ? 14 : 0) +
@@ -3274,6 +3447,7 @@ function computeRawYields(
       stat.workshops * 2.4 +
       stat.warehouses * 1.6 +
       stat.factories * 3.2 +
+      stat.specialtyWoodBonus +
       stat.recyclingCenters * 1.4 +
       stat.forestryWoodBonus +
       stat.dirtRuralBonus * 0.55) *
@@ -3288,6 +3462,7 @@ function computeRawYields(
       stat.forges * 1.8 +
       stat.workshops * 1.4 +
       stat.factories * 4.2 +
+      stat.specialtyStoneBonus +
       stat.recyclingCenters * 1.2 +
       stat.plasmaLotCap * 2.5 +
       stat.miningStoneBonus) *
@@ -3305,11 +3480,19 @@ function computeRawYields(
     ctx.tiles,
     ctx.civs
   );
+  const eco = civ.businessEcosystem;
+  const ecoBonusGold = eco
+    ? eco.b2bMatchedProcessors * 0.65 + eco.anchorStoreHalos * 0.55 + Math.round((eco.hospitalityFootfallBonusPct / 100) * 3)
+    : 0;
+  const tpAttendanceMult = civ.themeParkSynergy?.attendanceMult ?? 1.0;
   const commercialGold =
     (stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
       stat.banks * 4.5 +
       stat.emporiums * 6.5 +
+      stat.specialtyComGoldBonus +
+      ecoBonusGold +
+      stat.leisureGoldBonus * tpAttendanceMult +
       stat.offices * 5.8 * macroOfficeMult * officeMult +
       trainStationWt * 3.4 +
       grandCentralWt * 7.5 +
@@ -3338,7 +3521,7 @@ function computeRawYields(
       stat.townhouses * 0.9 +
       stat.villas * 1.8 +
       stat.apartments * 2.2 +
-      (stat.workshops * 1.2 + stat.warehouses * 2.8 + stat.factories * 4.8 + stat.forges * 2.2) *
+      (stat.workshops * 1.2 + stat.warehouses * 2.8 + stat.factories * 4.8 + stat.forges * 2.2 + stat.specialtyIndGoldBonus) *
         indOutputMult +
       stat.docks * 2.2 +
       theaterWt * 2.4 +
@@ -3431,6 +3614,7 @@ function computeRawYields(
       stat.cathedrals * 3.0 +
       curationLoreBonus +
       stat.skyNeedles * 2.0 +
+      stat.specialtyLoreBonus +
       stat.techBonus * 0.65 * officeMult +
       Math.min(18, civ.population * 0.12) +
       (stat.hasSolarColossus ? 12 : 0) +
@@ -3525,7 +3709,21 @@ function evaluateTileUpgradeFactors(
               s.structure === 'market' ||
               s.structure === 'warehouse' ||
               s.structure === 'emporium' ||
-              ((t.structure === 'market' || t.structure === 'bank' || t.structure === 'emporium') &&
+              s.structure === 'department_store' ||
+              s.structure === 'food_plant' ||
+              s.structure === 'brewery' ||
+              s.structure === 'furniture_mill' ||
+              s.structure === 'textile_plant' ||
+              s.structure === 'electronics_plant' ||
+              ((t.structure === 'market' ||
+                t.structure === 'bank' ||
+                t.structure === 'emporium' ||
+                t.structure === 'bistro' ||
+                t.structure === 'grocer' ||
+                t.structure === 'taproom' ||
+                t.structure === 'cocktail_bar' ||
+                t.structure === 'boutique_arcade' ||
+                t.structure === 'department_store') &&
                 (s.structure === 'town_hall' ||
                   s.structure === 'dock' ||
                   s.structure === 'cargo_seaport' ||
@@ -3549,6 +3747,14 @@ function evaluateTileUpgradeFactors(
           s.structure === 'amphitheater' ||
           s.structure === 'shrine' ||
           s.structure === 'park' ||
+          s.structure === 'campsite' ||
+          s.structure === 'beach_resort' ||
+          s.structure === 'zoo' ||
+          s.structure === 'theme_park_gate' ||
+          s.structure === 'roller_coaster' ||
+          s.structure === 'ferris_wheel' ||
+          s.structure === 'water_park' ||
+          s.structure === 'theme_plaza' ||
           s.structure === 'power_plant' ||
           s.structure === 'metro_station' ||
           Boolean(s.hasSubwayStation) ||
@@ -5046,6 +5252,19 @@ export function chooseAiBuild(
     'watchtower',
     have('watchtower', stat.towers) < (cpu ? tgt('watchtower') : 2) + (civ.doctrine === 'conquest' ? 1 : 0)
   );
+  // Outdoor campsites, city zoo, coastal resort, and theme park attractions once core economy and defenses are covered
+  pick('campsite', cpu && own('campsite', stat.campsites) < 1 && pop >= 28);
+  pick('zoo', cpu && own('zoo', stat.zoos) < 1 && era >= 2 && pop >= 76);
+  pick('beach_resort', () => cpu && own('beach_resort', stat.beachResorts) < 1 && era >= 2 && pop >= 84 && !!siteFor('beach_resort'));
+  const aiThemeParkPool: StructureType[] =
+    era >= 3
+      ? ['theme_park_gate', 'roller_coaster', 'ferris_wheel', 'water_park', 'theme_plaza']
+      : ['theme_park_gate', 'ferris_wheel', 'roller_coaster', 'theme_plaza'];
+  let aiThemeParkHave = stat.themeParkCount;
+  for (const v of THEME_PARK_STRUCTURES) aiThemeParkHave += (pend[v] ?? 0) + (stat.unfinished[v] ?? 0);
+  if (cpu && era >= 2 && pop >= 92 && aiThemeParkHave < Math.min(4, Math.floor(pop / 90))) {
+    pick(aiThemeParkPool[(o.tick + civ.id + aiThemeParkHave) % aiThemeParkPool.length], true);
+  }
   // The player's auto-build keeps its original late town-hall rule
   pick('town_hall', !cpu && stat.halls < 2 && era >= 2 && civ.gold >= 30 && civ.stone >= 25);
   pick('wonder', era >= 2 && !civ.wonderBuilt && own('wonder', 0) < 1 && civ.gold >= 60 && civ.stone >= 50);

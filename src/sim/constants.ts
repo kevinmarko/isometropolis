@@ -1574,8 +1574,268 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 7,
     summary: '3x3 Las Vegas mega-resort (Age III+, 14 real-world designs): Luxor, Bellagio, Paris, Caesars, Resorts World, Sphere, Hard Rock, Venetian, MGM Grand, Wynn, Excalibur, The STRAT, New York-New York, or Flamingo. The biggest nightlife income, tourist magnet and job source.',
   },
+  // ── Diverse Commercial & Specialty Industrial Businesses ──────────────────
+  bistro: {
+    type: 'bistro',
+    label: 'Corner Bistro & Café',
+    woodCost: 11,
+    stoneCost: 6,
+    goldCost: 5,
+    maxHp: 145,
+    housing: 1,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Low-rise sidewalk bistro (+1 Housing, +Gold, +Happiness): thrives on fresh grain/bakery deliveries near homes, parks & offices.',
+  },
+  grocer: {
+    type: 'grocer',
+    label: 'Fresh Grocer & Market Stall',
+    woodCost: 12,
+    stoneCost: 7,
+    goldCost: 5,
+    maxHp: 150,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Neighborhood provisioner (+Gold, +Food Comfort, +Land Value): channels farm & cannery produce directly to residents.',
+  },
+  taproom: {
+    type: 'taproom',
+    label: 'Craft Brewpub & Taproom',
+    woodCost: 15,
+    stoneCost: 12,
+    goldCost: 10,
+    maxHp: 185,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Brick taproom & beer garden (Age II+): pairs directly with Craft Breweries for brisk Gold, evening nightlife & tourism appeal.',
+  },
+  cocktail_bar: {
+    type: 'cocktail_bar',
+    label: 'Velvet Cocktail Lounge',
+    woodCost: 16,
+    stoneCost: 16,
+    goldCost: 16,
+    maxHp: 195,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Mid-rise corner bar with neon marquee & rooftop terrace (Age II+): draws office & tourist evening footfall without towering high-rises.',
+  },
+  boutique_arcade: {
+    type: 'boutique_arcade',
+    label: 'Boutique Shopping Arcade',
+    woodCost: 18,
+    stoneCost: 18,
+    goldCost: 15,
+    maxHp: 210,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Glass-skylit 2-storey specialty retail passage (Age II+): sells apparel, furniture & curios with strong variety & anchor-store bonuses.',
+  },
+  department_store: {
+    type: 'department_store',
+    label: 'Grand Department Store',
+    woodCost: 26,
+    stoneCost: 26,
+    goldCost: 24,
+    maxHp: 300,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Beaux-Arts flagship retail palace (Age II+): wide 3–4 storey anchor store scaling with supply variety and lifting nearby shops & cafés.',
+  },
+  food_plant: {
+    type: 'food_plant',
+    label: 'Bakery & Cannery Works',
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 6,
+    maxHp: 190,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Clean light-industrial processor: turns Grain & Harvest into Processed Food (+Food & Gold), boosting Bistros, Grocers & Parks.',
+  },
+  brewery: {
+    type: 'brewery',
+    label: 'Craft Brewery & Maltings',
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 8,
+    maxHp: 195,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Copper-kettle brewhouse & malt silo: brews Craft Beverages from grain + water to supply Taverns, Taprooms & Cocktail Lounges.',
+  },
+  furniture_mill: {
+    type: 'furniture_mill',
+    label: 'Joinery & Furniture Mill',
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 7,
+    maxHp: 190,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Skilled woodworks turning Lumber Mill timber into Fine Furnishings & Manufactured Goods for Boutiques & Department Stores.',
+  },
+  textile_plant: {
+    type: 'textile_plant',
+    label: 'Apparel & Textile Mill',
+    woodCost: 18,
+    stoneCost: 16,
+    goldCost: 12,
+    maxHp: 230,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'North-lit sawtooth weaving mill (Age II+): produces Apparel & Manufactured Goods with low smog and rich retail synergies.',
+  },
+  electronics_plant: {
+    type: 'electronics_plant',
+    label: 'Precision Tech & Appliance Plant',
+    woodCost: 22,
+    stoneCost: 22,
+    goldCost: 20,
+    maxHp: 270,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 4,
+    summary: 'Clean high-tech fabrication plant (Age III+): converts Ore & components into Tech Goods (+Gold & Lore) with near-zero pollution.',
+  },
+  // ── Parks, Resorts, Zoo & Modular Theme Park Suite ──────────────────────
+  campsite: {
+    type: 'campsite',
+    label: 'Pinewoods Campground',
+    woodCost: 8,
+    stoneCost: 2,
+    goldCost: 3,
+    maxHp: 100,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: '1×1–4×4 Outdoor Campground: pitched tents, glowing campfires, picnic groves, pine trees & lakefront docks boosting Health & Nature Tourism.',
+  },
+  beach_resort: {
+    type: 'beach_resort',
+    label: 'Seaside Beach Resort',
+    woodCost: 28,
+    stoneCost: 26,
+    goldCost: 32,
+    maxHp: 320,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2–4×4 Luxury Coastal Resort (Age II+): sunlit hotel wing, infinity pool, cabanas & seaside pleasure pier (+60% Tourism near water).',
+  },
+  zoo: {
+    type: 'zoo',
+    label: 'City Zoo & Safari Park',
+    woodCost: 26,
+    stoneCost: 28,
+    goldCost: 30,
+    maxHp: 340,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2–4×4 Wildlife Sanctuary (Age II+): savanna paddock, penguin cove, lion outcrop & glass aviary (+Tourism, +Education, +Happiness, events).',
+  },
+  theme_park_gate: {
+    type: 'theme_park_gate',
+    label: 'Theme Park Kingdom Gate',
+    woodCost: 28,
+    stoneCost: 30,
+    goldCost: 35,
+    maxHp: 360,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 6,
+    summary: '2×2–4×4 Storybook Gatehouse (Age II+): twin castle spires, Main Street promenade & star fountain anchoring a Theme Park Cluster.',
+  },
+  roller_coaster: {
+    type: 'roller_coaster',
+    label: 'Cyclone Roller Coaster',
+    woodCost: 28,
+    stoneCost: 24,
+    goldCost: 40,
+    maxHp: 320,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2–4×4 Thrill Coaster (Age II+): towering lift hill, camelback drops & lit cars; cluster with other Theme Park rides for Tier I–III synergy.',
+  },
+  ferris_wheel: {
+    type: 'ferris_wheel',
+    label: 'Skyline Ferris Wheel',
+    woodCost: 22,
+    stoneCost: 20,
+    goldCost: 32,
+    maxHp: 280,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2–4×4 Observation Wheel (Age II+): glowing spoked wheel & colorful gondolas drawing visitors, nightlife radiance & nearby café spending.',
+  },
+  water_park: {
+    type: 'water_park',
+    label: 'Splash Lagoon Water Park',
+    woodCost: 24,
+    stoneCost: 24,
+    goldCost: 38,
+    maxHp: 300,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 5,
+    summary: '2×2–4×4 Aquatic Park (Age III+): corkscrew slides, turquoise wave pool, lazy river & cabanas; boosts Summer Tourism & Theme Park tier.',
+  },
+  theme_plaza: {
+    type: 'theme_plaza',
+    label: 'Carousel & Midway Plaza',
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 14,
+    maxHp: 180,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: '1×1–4×4 Carnival Midway: Grand Carousel, candy stalls & festoon lights bridging rides together into a synergistic Theme Park District.',
+  },
 
 };
+
+export const THEME_PARK_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'theme_park_gate',
+  'roller_coaster',
+  'ferris_wheel',
+  'water_park',
+  'theme_plaza',
+]);
+
+export const DIVERSE_COMMERCIAL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'market',
+  'tavern',
+  'bistro',
+  'grocer',
+  'taproom',
+  'cocktail_bar',
+  'boutique_arcade',
+  'department_store',
+  'bank',
+  'emporium',
+  'office_tower',
+]);
+
+export const SPECIALTY_INDUSTRIAL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'food_plant',
+  'brewery',
+  'furniture_mill',
+  'textile_plant',
+  'electronics_plant',
+]);
 
 export const CAMPUS_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'university',
@@ -1672,6 +1932,15 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'nightclub' || st === 'cabaret_theater') dims = { w: 2, h: 1 };
   else if (st === 'night_market') dims = { w: 2, h: 2 };
   else if (st === 'neon_casino') dims = { w: 3, h: 3 };
+  else if (st === 'zoo' || st === 'roller_coaster' || st === 'water_park') dims = { w: 4, h: 4 };
+  else if (
+    st === 'theme_park_gate' ||
+    st === 'ferris_wheel' ||
+    st === 'theme_plaza' ||
+    st === 'beach_resort'
+  ) {
+    dims = { w: 3, h: 3 };
+  }
   else if (st === 'solar_farm') dims = { w: 2, h: 2 };
   else if (st === 'nuclear_plant') dims = { w: 3, h: 3 };
   else if (st === 'water_treatment') dims = { w: 2, h: 2 };
@@ -1873,6 +2142,18 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_student_union',
   'civ_lecture_hall',
   'civ_campus_chapel',
+  'civ_bistro',
+  'civ_grocer',
+  'civ_taproom',
+  'civ_cocktail_bar',
+  'civ_boutique_arcade',
+  'civ_department_store',
+  'civ_food_plant',
+  'civ_brewery',
+  'civ_furniture_mill',
+  'civ_textile_plant',
+  'civ_electronics_plant',
+  'civ_campsite',
 ]);
 
 export function isSizableDecreeTool(tool: ToolId): boolean {
@@ -2580,7 +2861,19 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
   if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment') {
     return 'residential';
   }
-  if (st === 'market' || st === 'tavern' || st === 'bank' || st === 'emporium' || st === 'office_tower') {
+  if (
+    st === 'market' ||
+    st === 'tavern' ||
+    st === 'bistro' ||
+    st === 'grocer' ||
+    st === 'taproom' ||
+    st === 'cocktail_bar' ||
+    st === 'boutique_arcade' ||
+    st === 'department_store' ||
+    st === 'bank' ||
+    st === 'emporium' ||
+    st === 'office_tower'
+  ) {
     return 'commercial';
   }
   if (
@@ -2589,7 +2882,12 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
     st === 'forge' ||
     st === 'workshop' ||
     st === 'warehouse' ||
-    st === 'factory'
+    st === 'factory' ||
+    st === 'food_plant' ||
+    st === 'brewery' ||
+    st === 'furniture_mill' ||
+    st === 'textile_plant' ||
+    st === 'electronics_plant'
   ) {
     return 'industrial';
   }
@@ -2608,6 +2906,12 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'apartment',
   'market',
   'tavern',
+  'bistro',
+  'grocer',
+  'taproom',
+  'cocktail_bar',
+  'boutique_arcade',
+  'department_store',
   'bank',
   'emporium',
   'office_tower',
@@ -2621,11 +2925,40 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'forge',
   'warehouse',
   'factory',
+  'food_plant',
+  'brewery',
+  'furniture_mill',
+  'textile_plant',
+  'electronics_plant',
 ]);
 
 export function getStructureDensityTier(st: StructureType): ZoneDensity {
-  if (st === 'apartment' || st === 'emporium' || st === 'factory' || st === 'office_tower') return 3;
-  if (st === 'townhouse' || st === 'villa' || st === 'bank' || st === 'warehouse' || st === 'forge') return 2;
+  if (
+    st === 'apartment' ||
+    st === 'emporium' ||
+    st === 'department_store' ||
+    st === 'factory' ||
+    st === 'office_tower' ||
+    st === 'electronics_plant'
+  ) {
+    return 3;
+  }
+  if (
+    st === 'townhouse' ||
+    st === 'villa' ||
+    st === 'bank' ||
+    st === 'taproom' ||
+    st === 'cocktail_bar' ||
+    st === 'boutique_arcade' ||
+    st === 'warehouse' ||
+    st === 'forge' ||
+    st === 'food_plant' ||
+    st === 'brewery' ||
+    st === 'furniture_mill' ||
+    st === 'textile_plant'
+  ) {
+    return 2;
+  }
   return 1;
 }
 
@@ -4858,6 +5191,293 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: '3x3 Las Vegas mega-resort (Age III+): a themed pyramid, fountain tower, Eiffel replica, Roman palace, volcano or giant glowing sphere with searchlights and a blazing marquee. The biggest nightlife income, tourist magnet and job source.',
   },
+  // ── Diverse Commercial & Specialty Industrial Businesses ──────────────────
+  civ_bistro: {
+    id: 'civ_bistro',
+    label: 'Decree: Corner Bistro & Café',
+    shortLabel: 'Bistro',
+    icon: '🥐',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 11,
+    stoneCost: 6,
+    goldCost: 5,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Low-rise Corner Bistro & Café (+1 Housing, +Gold, +Happiness): boosted by Bakeries, Farms, Parks & nearby Homes.',
+  },
+  civ_grocer: {
+    id: 'civ_grocer',
+    label: 'Decree: Fresh Grocer',
+    shortLabel: 'Grocer',
+    icon: '🍏',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 7,
+    goldCost: 5,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Neighborhood Fresh Grocer (+Gold, +Food Comfort, +Land Value): links Farms & Food Plants directly to shoppers.',
+  },
+  civ_taproom: {
+    id: 'civ_taproom',
+    label: 'Decree: Craft Brewpub & Taproom',
+    shortLabel: 'Taproom',
+    icon: '🍻',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 15,
+    stoneCost: 12,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Brick Taproom & Beer Garden: earns rich B2B margins from Craft Breweries and adds evening nightlife gold.',
+  },
+  civ_cocktail_bar: {
+    id: 'civ_cocktail_bar',
+    label: 'Decree: Velvet Cocktail Lounge',
+    shortLabel: 'Cocktail Bar',
+    icon: '🍸',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 16,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Mid-rise Cocktail Lounge & Rooftop Terrace: captures after-work office & tourist nightlife without skyscrapers.',
+  },
+  civ_boutique_arcade: {
+    id: 'civ_boutique_arcade',
+    label: 'Decree: Boutique Shopping Arcade',
+    shortLabel: 'Boutique',
+    icon: '🛍️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 18,
+    goldCost: 15,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Skylit 2-Storey Shopping Arcade: thrives when supplied with Apparel, Furniture & Tech near an Anchor Store.',
+  },
+  civ_department_store: {
+    id: 'civ_department_store',
+    label: 'Decree: Grand Department Store',
+    shortLabel: 'Dept Store',
+    icon: '🏛️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 26,
+    stoneCost: 26,
+    goldCost: 24,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Flagship Department Store: wide Beaux-Arts retail anchor scaling with commodity variety and lifting neighboring shops.',
+  },
+  civ_food_plant: {
+    id: 'civ_food_plant',
+    label: 'Decree: Bakery & Cannery Works',
+    shortLabel: 'Food Plant',
+    icon: '🥖',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Clean light-industrial Bakery & Food Plant: turns Farm Grain into Processed Food (+Food & Gold) for Bistros & Grocers.',
+  },
+  civ_brewery: {
+    id: 'civ_brewery',
+    label: 'Decree: Craft Brewery & Maltings',
+    shortLabel: 'Brewery',
+    icon: '🛢️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Copper-kettle Brewhouse & Maltings: produces Craft Beverages from Grain + Water to supply Taverns, Taprooms & Lounges.',
+  },
+  civ_furniture_mill: {
+    id: 'civ_furniture_mill',
+    label: 'Decree: Joinery & Furniture Mill',
+    shortLabel: 'Furniture',
+    icon: '🪑',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 7,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Woodworking & Furniture Mill: converts Lumber Mill timber into Fine Furnishings & Goods for Boutiques & Department Stores.',
+  },
+  civ_textile_plant: {
+    id: 'civ_textile_plant',
+    label: 'Decree: Apparel & Textile Mill',
+    shortLabel: 'Textile Mill',
+    icon: '🧵',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 16,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Sawtooth Textile Mill: weaves Apparel & Manufactured Goods with light smog for retail districts.',
+  },
+  civ_electronics_plant: {
+    id: 'civ_electronics_plant',
+    label: 'Decree: Precision Tech Plant',
+    shortLabel: 'Tech Plant',
+    icon: '🔌',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 22,
+    goldCost: 20,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age III+ Clean Tech & Appliance Plant: turns Ore & skilled engineering into high-value Tech Goods with near-zero pollution.',
+  },
+  // ── Parks, Resorts, Zoo & Modular Theme Park Suite ──────────────────────
+  civ_campsite: {
+    id: 'civ_campsite',
+    label: 'Decree: Pinewoods Campground',
+    shortLabel: 'Campsite',
+    icon: '⛺',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 2,
+    goldCost: 3,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Drag 1×1–4×4 Outdoor Campground: tents, glowing campfires, picnic groves & water docks boosting Health, Land Value & Nature Tourism.',
+  },
+  civ_beach_resort: {
+    id: 'civ_beach_resort',
+    label: 'Decree: Seaside Beach Resort',
+    shortLabel: 'Beach Resort',
+    icon: '🏖️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 28,
+    stoneCost: 26,
+    goldCost: 32,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Luxury Beach Resort (3×3): terraced Victorian/coastal resort wing, glowing infinity lagoon, cabanas & seaside pier (+60% Coastal Tourism & Commerce spillover).',
+  },
+  civ_zoo: {
+    id: 'civ_zoo',
+    label: 'Decree: City Zoo & Safari Park',
+    shortLabel: 'City Zoo',
+    icon: '🦁',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 26,
+    stoneCost: 28,
+    goldCost: 30,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Grand City Zoo (4×4): African savanna boardwalk, Pride Rock kopje, glacier penguin cove & tropical glass aviary (+Tourism, +Education, +Happiness, events).',
+  },
+  civ_theme_park_gate: {
+    id: 'civ_theme_park_gate',
+    label: 'Decree: Theme Park Kingdom Gate',
+    shortLabel: 'Park Gate',
+    icon: '🏰',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 28,
+    stoneCost: 30,
+    goldCost: 35,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Fairytale Castle Gate (3×3): 7-spire storybook castle, moat & Main Street arcades anchoring a Theme Park Cluster for Tier I–III synergy.',
+  },
+  civ_roller_coaster: {
+    id: 'civ_roller_coaster',
+    label: 'Decree: Cyclone Roller Coaster',
+    shortLabel: 'Coaster',
+    icon: '🎢',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 28,
+    stoneCost: 24,
+    goldCost: 40,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Mega Roller Coaster (4×4): towering lift hill, vertical 360° loop, banked camelbacks & neon chase lights boosting Theme Park Tourism & Thrills.',
+  },
+  civ_ferris_wheel: {
+    id: 'civ_ferris_wheel',
+    label: 'Decree: Skyline Ferris Wheel',
+    shortLabel: 'Ferris Wheel',
+    icon: '🎡',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 20,
+    goldCost: 32,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Giant Observation Wheel (3×3): soaring spoked rim, 16 lit panoramic capsules & LED lightshow drawing tourists, evening gold & Theme Park synergy.',
+  },
+  civ_water_park: {
+    id: 'civ_water_park',
+    label: 'Decree: Splash Lagoon Water Park',
+    shortLabel: 'Water Park',
+    icon: '🌊',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 24,
+    goldCost: 38,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III+ Resort Water Park (4×4): volcanic slide tower, 4 curved flumes, wave pool, lazy river & tiki cabanas supercharging Summer Tourism & Theme Parks.',
+  },
+  civ_theme_plaza: {
+    id: 'civ_theme_plaza',
+    label: 'Decree: Carousel & Midway Plaza',
+    shortLabel: 'Carousel',
+    icon: '🎠',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Grand Midway & Carousel Plaza (3×3): double-decker striped Venetian carousel, midway stalls & carnival festoons linking rides into a thriving Theme Park.',
+  },
 
   level_terrain: {
     id: 'level_terrain',
@@ -5218,7 +5838,7 @@ export function getLandmarkUnlockStatus(
           t.ownerCivId === civ.id &&
           t.buildProgress >= 100 &&
           isMultiTilePrimary(t) &&
-          (t.structure === 'bank' || t.structure === 'office_tower' || t.structure === 'emporium')
+          (t.structure === 'bank' || t.structure === 'office_tower' || t.structure === 'emporium' || t.structure === 'department_store')
         ) {
           finCount++;
         }

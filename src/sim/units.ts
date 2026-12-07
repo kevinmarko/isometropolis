@@ -1977,7 +1977,18 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 t.structure === 'factory' ||
                 t.structure === 'office_tower' ||
                 t.structure === 'market' ||
-                t.structure === 'emporium')) ||
+                t.structure === 'emporium' ||
+                t.structure === 'food_plant' ||
+                t.structure === 'brewery' ||
+                t.structure === 'furniture_mill' ||
+                t.structure === 'textile_plant' ||
+                t.structure === 'electronics_plant' ||
+                t.structure === 'department_store' ||
+                t.structure === 'boutique_arcade' ||
+                t.structure === 'grocer' ||
+                t.structure === 'bistro' ||
+                t.structure === 'taproom' ||
+                t.structure === 'cocktail_bar')) ||
             (t.elevation > 0 && t.resourceNode !== 'none' && t.resourceAmount > 0)
         );
         if (target) {
@@ -2934,6 +2945,12 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               t.structure === 'tavern' ||
               t.structure === 'emporium' ||
               t.structure === 'office_tower' ||
+              t.structure === 'bistro' ||
+              t.structure === 'grocer' ||
+              t.structure === 'taproom' ||
+              t.structure === 'cocktail_bar' ||
+              t.structure === 'boutique_arcade' ||
+              t.structure === 'department_store' ||
               isNightlifeVenue(t.structure)) &&
             (t.retailStock ?? 0) < 92
         ) ??
@@ -2945,7 +2962,12 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             (t) =>
               t.ownerCivId === civ.id &&
               t.buildProgress >= 100 &&
-              (t.structure === 'market' || t.structure === 'tavern' || t.structure === 'emporium')
+              (t.structure === 'market' ||
+                t.structure === 'tavern' ||
+                t.structure === 'emporium' ||
+                t.structure === 'department_store' ||
+                t.structure === 'grocer' ||
+                t.structure === 'bistro')
           );
         if (shop) {
           u.tx = shop.x + 0.5;
@@ -2977,7 +2999,14 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           (t) =>
             t.ownerCivId === civ.id &&
             t.buildProgress >= 100 &&
-            (t.structure === 'warehouse' || t.structure === 'factory' || t.structure === 'farm')
+            (t.structure === 'warehouse' ||
+              t.structure === 'factory' ||
+              t.structure === 'farm' ||
+              t.structure === 'food_plant' ||
+              t.structure === 'brewery' ||
+              t.structure === 'furniture_mill' ||
+              t.structure === 'textile_plant' ||
+              t.structure === 'electronics_plant')
         );
         if (source) {
           u.tx = source.x + 0.5;
@@ -3007,6 +3036,12 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               t.structure === 'granary' ||
               t.structure === 'bank' ||
               t.structure === 'emporium' ||
+              t.structure === 'department_store' ||
+              t.structure === 'boutique_arcade' ||
+              t.structure === 'grocer' ||
+              t.structure === 'bistro' ||
+              t.structure === 'taproom' ||
+              t.structure === 'cocktail_bar' ||
               t.structure === 'tavern' ||
               t.structure === 'office_tower' ||
               t.structure === 'cargo_seaport' ||

@@ -90,6 +90,7 @@ import {
   ROAD_STYLE_DEFS,
   PARK_STYLE_DEFS,
   STRUCTURE_DEFS,
+  THEME_PARK_STRUCTURES,
   TOOL_DEFS,
   WAR_RELIC_ORDER,
   canMergeMultiTileBuilding,
@@ -625,6 +626,27 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'student_union',
   'lecture_hall',
   'campus_chapel',
+  // Diverse businesses (appended; never reorder)
+  'bistro',
+  'grocer',
+  'taproom',
+  'cocktail_bar',
+  'boutique_arcade',
+  'department_store',
+  'food_plant',
+  'brewery',
+  'furniture_mill',
+  'textile_plant',
+  'electronics_plant',
+  // Parks, resorts, zoo & modular theme park structures (appended; never reorder)
+  'campsite',
+  'beach_resort',
+  'zoo',
+  'theme_park_gate',
+  'roller_coaster',
+  'ferris_wheel',
+  'water_park',
+  'theme_plaza',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -3398,6 +3420,9 @@ export class WorldState implements WorldContext {
       'market',
       'bank',
       'emporium',
+      'grocer',
+      'boutique_arcade',
+      'department_store',
     ]);
     let needsTradeRebuild = false;
     for (let i = 0; i < patch.tiles.length; i++) {
@@ -4330,6 +4355,25 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_neon_casino') return 'neon_casino';
     if (tool === 'civ_pool_hall') return 'pool_hall';
     if (tool === 'civ_card_room') return 'card_room';
+    if (tool === 'civ_bistro') return 'bistro';
+    if (tool === 'civ_grocer') return 'grocer';
+    if (tool === 'civ_taproom') return 'taproom';
+    if (tool === 'civ_cocktail_bar') return 'cocktail_bar';
+    if (tool === 'civ_boutique_arcade') return 'boutique_arcade';
+    if (tool === 'civ_department_store') return 'department_store';
+    if (tool === 'civ_food_plant') return 'food_plant';
+    if (tool === 'civ_brewery') return 'brewery';
+    if (tool === 'civ_furniture_mill') return 'furniture_mill';
+    if (tool === 'civ_textile_plant') return 'textile_plant';
+    if (tool === 'civ_electronics_plant') return 'electronics_plant';
+    if (tool === 'civ_campsite') return 'campsite';
+    if (tool === 'civ_beach_resort') return 'beach_resort';
+    if (tool === 'civ_zoo') return 'zoo';
+    if (tool === 'civ_theme_park_gate') return 'theme_park_gate';
+    if (tool === 'civ_roller_coaster') return 'roller_coaster';
+    if (tool === 'civ_ferris_wheel') return 'ferris_wheel';
+    if (tool === 'civ_water_park') return 'water_park';
+    if (tool === 'civ_theme_plaza') return 'theme_plaza';
     if (tool === 'civ_lighthouse') return 'lighthouse';
     if (tool === 'civ_cathedral') return 'cathedral';
     if (tool === 'civ_observation_tower') return 'observation_tower';
@@ -8328,7 +8372,12 @@ export class WorldState implements WorldContext {
         }
         const originCoord = { x: origin.x, y: origin.y };
         const sizeObj = { w: mw, h: mh };
-        const monument = isMultiTile2x2(st) || isMegaWonder(st);
+        const monument =
+          isMultiTile2x2(st) ||
+          isMegaWonder(st) ||
+          st === 'zoo' ||
+          st === 'beach_resort' ||
+          THEME_PARK_STRUCTURES.has(st);
         const fortMult = st === 'citadel' ? getActiveRelicModifiers(this, chosen.id).fortHpMult : 1.0;
         // Clear any overwritten structures across the footprint cleanly first
         const multiPlacedRot =
@@ -8365,7 +8414,8 @@ export class WorldState implements WorldContext {
             cell.level = 1;
             cell.maxHp = Math.round(stDef.maxHp * (1 + (eraWeight(chosen.era) - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35) * fortMult);
             cell.hp = cell.maxHp;
-            cell.buildProgress = monument || st === 'park' || this.infiniteMana ? 100 : 25;
+            cell.buildProgress =
+              monument || st === 'park' || st === 'campsite' || st === 'theme_plaza' || this.infiniteMana ? 100 : 25;
             // Park style (classic stays undefined, as parks were before styles existed)
             cell.parkStyle = st === 'park' && this.activeParkStyle !== 'classic' ? this.activeParkStyle : undefined;
             cell.casinoTheme = st === 'neon_casino' && this.activeCasinoTheme !== 'random' ? this.activeCasinoTheme : undefined;
@@ -8850,6 +8900,8 @@ export class WorldState implements WorldContext {
           st === 'sea_fort' ||
           st === 'aqueduct' ||
           st === 'park' ||
+          st === 'campsite' ||
+          st === 'theme_plaza' ||
           st === 'quay' ||
           st === 'pedestrian_street' ||
           st === 'rail_track' ||

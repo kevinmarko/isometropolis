@@ -9,12 +9,13 @@
  * All builders scale with the lot (`hu`, `hv`; parks can be up to 4x4), respect the dark-lot rule (only
  * `lampPost` / `fountain` glow, and only when `lit > 0`), and keep sub-pixel props in `detail()`.
  */
-import { rgb, shade, type RGB } from '../geoKit.ts';
+import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { emitBroadleafTree, emitConifer } from '../vegetation3d.ts';
-import { P, bench, detail, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
+import { Frame, P, bench, detail, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
+import { emitFestoon, emitSweptProfile } from './rideKit.ts';
 
-const RUBBER_RED = rgb('#c2543f');
-const RUBBER_TEAL = rgb('#3c9a8c');
+const RUBBER_RED = rgb('#bd5d4a');
+const RUBBER_TEAL = rgb('#468f86');
 const COURT_BLUE = rgb('#3f6fa8');
 const COURT_GREEN = rgb('#4f8a4c');
 const COURT_CLAY = rgb('#c46a3f');
@@ -57,18 +58,31 @@ export function buildTownSquare(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const k = Math.min(hu, hv) / 0.5;
   curb(lot, wc(P.limestone[3]));
-  // Paving pattern: darker cross bands and a pale compass disk
+  // Paving pattern: non-overlapping darker stone cross bands + raised compass disk (zero coplanar cross!)
   const band = wc(shade(P.paving, 0.86));
-  pad(f, -0.045 * k, -hv + 0.03, 0.045 * k, hv - 0.03, band, 0.002, 0.004);
-  pad(f, -hu + 0.03, -0.045 * k, hu - 0.03, 0.045 * k, band, 0.002, 0.004);
-  // Layer heights (pad() is at least 0.006 tall): bands top 0.008, outer disk 0.010, inner disk 0.011
-  f.cyl(f.b.s, 0, 0.004, 0, 0.24 * k, 0.006, wc(P.limestone[0]), 16);
-  f.cyl(f.b.s, 0, 0.005, 0, 0.2 * k, 0.006, wc(shade(P.limestone[2], 0.92)), 16);
-  // Centrepiece: fountain (larger squares get a statue on a plinth in it)
-  fountain(f, 0, 0, 0.15 * k, 0.011, lit > 0 && !boarded);
+  const bw = 0.045 * k;
+  const dr = 0.23 * k;
+  if (hv - 0.03 > dr + 0.01) {
+    pad(f, -bw, -hv + 0.03, bw, -dr + 0.01, band, 0.002, 0.004);
+    pad(f, -bw, dr - 0.01, bw, hv - 0.03, band, 0.002, 0.004);
+  }
+  if (hu - 0.03 > dr + 0.01) {
+    pad(f, -hu + 0.03, -bw, -dr + 0.01, bw, band, 0.002, 0.004);
+    pad(f, dr - 0.01, -bw, hu - 0.03, bw, band, 0.002, 0.004);
+  }
+  // Layer heights (pad() is at least 0.006 tall): bands top 0.008, outer disk 0.012, inner disk 0.014
+  f.cyl(f.b.s, 0, 0.008, 0, 0.24 * k, 0.004, wc(P.limestone[0]), 16);
+  f.cyl(f.b.s, 0, 0.012, 0, 0.2 * k, 0.003, wc(shade(P.limestone[2], 0.92)), 16);
+  // Centrepiece: glowing turquoise fountain (larger squares get a warm-uplighted bronze statue on plinth)
+  const activeLit = boarded ? 0 : lit;
+  fountain(f, 0, 0, 0.15 * k, 0.015, activeLit > 0);
+  f.cyl(f.b.g, 0, 0.042, 0, 0.122 * k, 0.004, rgb('#34c0dc'), 14, 0.122 * k, undefined, activeLit > 0 ? 3.50 : 0);
   if (k >= 2) {
-    f.box(f.b.s, 0, 0.07, 0, 0.06, 0.05, 0.06, wc(P.limestone[1]));
-    f.cyl(f.b.m, 0, 0.12, 0, 0.022, 0.09, wc(P.copper), 6, 0.012);
+    f.box(f.b.s, 0, 0.072, 0, 0.065, 0.055, 0.065, wc(P.limestone[1]));
+    f.cyl(f.b.m, 0, 0.127, 0, 0.024, 0.095, wc(P.copper), 6, 0.013);
+    if (activeLit > 0) {
+      f.box(f.b.e, 0, 0.074, 0.044, 0.024, 0.016, 0.016, rgb('#ffd688'), { e: 2.70 });
+    }
   }
   // Planter trees: corners, plus mid-edge ones on bigger squares
   const pu = hu - 0.11, pv = hv - 0.11;
@@ -92,16 +106,28 @@ export function buildTownSquare(lot: Lot): void {
     const cu = (r(3) > 0.5 ? 1 : -1) * 0.3 * k, cv = 0.12 * k;
     f.cyl(f.b.s, cu, 0.004, cv, 0.018, 0.022, wc(P.white), 6);
     f.cyl(f.b.s, cu, 0.03, cv, 0.04, 0.004, wc(STALL_STRIPES[Math.floor(r(4) * STALL_STRIPES.length)]), 8, 0.004);
+    // Welcoming carved stone garden urns along main entrance & café chairs
+    for (const [uu, uv] of [[-0.085, hv - 0.045], [0.085, hv - 0.045]]) {
+      f.cyl(f.b.s, uu, 0.006, uv, 0.014, 0.022, wc(P.limestone[1]), 6, 0.018);
+      f.cyl(f.b.s, uu, 0.028, uv, 0.016, 0.012, wc(P.hedge), 6, 0.006);
+    }
+    f.cyl(f.b.s, cu + 0.055, 0.004, cv, 0.01, 0.018, wc(P.steelDark), 5);
+    f.cyl(f.b.s, cu - 0.055, 0.004, cv, 0.01, 0.018, wc(P.steelDark), 5);
   });
 }
 
 /** One striped market stall: counter, poles and a gabled canopy, produce crates on the counter. */
 function marketStall(lot: Lot, u: number, v: number, col: RGB, alongU: boolean, salt: number): void {
-  const { f, r } = lot;
+  const { f, r, lit, abandoned, damaged } = lot;
+  const activeLit = abandoned || damaged ? 0 : lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const su = alongU ? 0.13 : 0.09, sv = alongU ? 0.09 : 0.13;
   f.box(f.b.s, u, 0.004, v, su * 0.92, 0.032, sv * 0.6, wc(P.woodLight), { top: wc(P.wood) });
   f.gable(f.b.s, u, 0.072, v, su, sv, 0.032, wc(col), alongU, 0.01);
+  if (activeLit > 0) {
+    // Cozy warm under-canopy stall counter glow (`e = 2.68` steady warm band)
+    f.box(f.b.e, u, 0.062, v, su * 0.45, 0.01, sv * 0.32, rgb('#ffe094'), { e: 2.68 });
+  }
   detail(f, () => {
     for (const du of [-1, 1]) for (const dv of [-1, 1]) {
       f.box(f.b.m, u + du * su * 0.44, 0.004, v + dv * sv * 0.44, 0.004, 0.07, 0.004, wc(P.steelDark));
@@ -158,7 +184,20 @@ export function buildMarketSquare(lot: Lot): void {
   if (!boarded) {
     lampPost(f, -hu + 0.06, hv - 0.06, 0.006, 0.09, lit > 0);
     lampPost(f, hu - 0.06, -hv + 0.06, 0.006, 0.09, lit > 0);
+    // Supported warm overhead market festoon garlands (`e = 2.88` steady warm — zero midnight shutoff!)
+    const poleU = Math.min(hu - 0.08, 0.095);
+    const festCols = [rgb('#ffe08a'), rgb('#ffb866')];
+    for (const fv of [-hv * 0.52, hv * 0.52]) {
+      f.cyl(f.b.m, -poleU, 0.006, fv, 0.006, 0.125, wc(P.steelDark), 5);
+      f.cyl(f.b.m, poleU, 0.006, fv, 0.006, 0.125, wc(P.steelDark), 5);
+      emitFestoon(f, [-poleU, 0.128, fv], [poleU, 0.128, fv], 0.016, 4, 0.013, festCols, lit);
+    }
   }
+  detail(f, () => {
+    // Colorful flower buckets by the market cross
+    f.cyl(f.b.s, 0.068, 0.006, 0.04, 0.014, 0.018, wc(rgb('#e4573d')), 6);
+    f.cyl(f.b.s, -0.068, 0.006, -0.04, 0.014, 0.018, wc(rgb('#f2c138')), 6);
+  });
 }
 
 /**
@@ -171,14 +210,29 @@ export function buildFormalGarden(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const k = Math.min(hu, hv) / 0.5;
   const gravel = wc(rgb('#d9ccb0'));
-  // Walks: cross + border loop
-  pad(f, -0.05 * k, -hv + 0.03, 0.05 * k, hv - 0.03, gravel, 0.004, 0.005);
-  pad(f, -hu + 0.03, -0.05 * k, hu - 0.03, 0.05 * k, gravel, 0.004, 0.005);
+  const activeLit = boarded ? 0 : lit;
+  const cw = 0.05 * k;
   const bu = hu - 0.06, bv = hv - 0.06, bw = 0.028;
-  pad(f, -bu, -bv, bu, -bv + bw, gravel, 0.004, 0.005);
-  pad(f, -bu, bv - bw, bu, bv, gravel, 0.004, 0.005);
-  pad(f, -bu, -bv, -bu + bw, bv, gravel, 0.004, 0.005);
-  pad(f, bu - bw, -bv, bu, bv, gravel, 0.004, 0.005);
+  // Non-overlapping gravel walks: central cross spokes stopping at central hub + 8 disjoint border segments
+  const pr = 0.1 * k;
+  if (hv - 0.03 > pr + 0.01) {
+    pad(f, -cw, -hv + 0.03, cw, -pr + 0.005, gravel, 0.004, 0.005);
+    pad(f, -cw, pr - 0.005, cw, hv - 0.03, gravel, 0.004, 0.005);
+  }
+  if (hu - 0.03 > pr + 0.01) {
+    pad(f, -hu + 0.03, -cw, -pr + 0.005, cw, gravel, 0.004, 0.005);
+    pad(f, pr - 0.005, -cw, hu - 0.03, cw, gravel, 0.004, 0.005);
+  }
+  if (bu - bw > cw + 0.01 && bv - bw > cw + 0.01) {
+    pad(f, -bu, -bv, -cw - 0.004, -bv + bw, gravel, 0.004, 0.005);
+    pad(f, cw + 0.004, -bv, bu, -bv + bw, gravel, 0.004, 0.005);
+    pad(f, -bu, bv - bw, -cw - 0.004, bv, gravel, 0.004, 0.005);
+    pad(f, cw + 0.004, bv - bw, bu, bv, gravel, 0.004, 0.005);
+    pad(f, -bu, -bv + bw + 0.004, -bu + bw, -cw - 0.004, gravel, 0.004, 0.005);
+    pad(f, -bu, cw + 0.004, -bu + bw, bv - bw - 0.004, gravel, 0.004, 0.005);
+    pad(f, bu - bw, -bv + bw + 0.004, bu, -cw - 0.004, gravel, 0.004, 0.005);
+    pad(f, bu - bw, cw + 0.004, bu, bv - bw - 0.004, gravel, 0.004, 0.005);
+  }
   // Parterres: hedge frames with flower strips inside
   const hedge = wc(P.hedge);
   const i0u = 0.05 * k + 0.02, i1u = bu - bw - 0.02, i0v = 0.05 * k + 0.02, i1v = bv - bw - 0.02;
@@ -197,24 +251,42 @@ export function buildFormalGarden(lot: Lot): void {
       q++;
     }
   }
-  // Lily pool in the centre, topiary cones at the walk ends
-  f.cyl(f.b.s, 0, 0.004, 0, 0.1 * k, 0.018, wc(P.limestone[2]), 12);
-  f.cyl(f.b.g, 0, 0.023, 0, 0.085 * k, 0.002, P.water, 12, 0.085 * k);
+  // Glowing turquoise lily pool in the centre (`e = 3.45`), topiary cones & dual rose arbours
+  f.cyl(f.b.s, 0, 0.009, 0, 0.105 * k, 0.016, wc(P.limestone[2]), 12);
+  f.cyl(f.b.g, 0, 0.026, 0, 0.088 * k, 0.002, rgb('#36bfd8'), 12, 0.088 * k, undefined, activeLit > 0 ? 3.45 : 0);
   detail(f, () => {
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.6;
-      f.cyl(f.b.s, Math.cos(a) * 0.05 * k, 0.026, Math.sin(a) * 0.05 * k, 0.012, 0.002, rgb('#6fbf5a'), 6);
+      const lx = Math.cos(a) * 0.05 * k, lz = Math.sin(a) * 0.05 * k;
+      f.cyl(f.b.s, lx, 0.029, lz, 0.013, 0.002, rgb('#6fbf5a'), 6);
+      f.box(f.b.s, lx, 0.031, lz, 0.008, 0.005, 0.008, rgb('#f472b6'));
     }
   });
   for (const [u, v] of [[0, bv - 0.07], [0, -bv + 0.07], [bu - 0.07, 0], [-bu + 0.07, 0]]) {
-    const q = f.p(u, 0.009, v);
+    const q = f.p(u, 0.01, v);
     emitConifer(f.b.s, q[0], q[1], q[2], 0.55, wc(rgb('#2e7242')));
   }
-  bench(f, 0.14 * k, 0.075 * k, true, 0.009);
-  bench(f, -0.14 * k, -0.075 * k, true, 0.009);
+  bench(f, 0.14 * k, 0.075 * k, true, 0.01);
+  bench(f, -0.14 * k, -0.075 * k, true, 0.01);
+  // Sculpted floral rose-arbour pergola arches straddling BOTH front & back garden walks (core!)
+  for (const av of [bv - 0.12, -bv + 0.12]) {
+    const aw = 0.08 * k;
+    f.box(f.b.s, -aw, 0.01, av, 0.015, 0.115, 0.015, wc(P.woodLight));
+    f.box(f.b.s, aw, 0.01, av, 0.015, 0.115, 0.015, wc(P.woodLight));
+    f.box(f.b.s, 0, 0.125, av, aw * 2 + 0.032, 0.018, 0.04, wc(P.hedge), { top: rgb('#f472b6') });
+  }
   if (!boarded) {
-    lampPost(f, 0.09 * k, 0.09 * k, 0.009, 0.085, lit > 0);
-    lampPost(f, -0.09 * k, -0.09 * k, 0.009, 0.085, lit > 0);
+    lampPost(f, 0.095 * k, 0.095 * k, 0.01, 0.09, activeLit > 0);
+    lampPost(f, -0.095 * k, -0.095 * k, 0.01, 0.09, activeLit > 0);
+    if (k >= 1.5) {
+      lampPost(f, 0.095 * k, -0.095 * k, 0.01, 0.09, activeLit > 0);
+      lampPost(f, -0.095 * k, 0.095 * k, 0.01, 0.09, activeLit > 0);
+    }
+    if (activeLit > 0) {
+      for (const [lu, lv] of [[cw + 0.02, bv - 0.22], [-cw - 0.02, -bv + 0.22]]) {
+        f.cyl(f.b.e, lu, 0.01, lv, 0.01, 0.04, rgb('#ffe08c'), 5, 0.01, undefined, 2.82);
+      }
+    }
   }
 }
 
@@ -250,23 +322,59 @@ export function buildPlayground(lot: Lot): void {
       }
     });
   }
-  // Slide tower + chute (on the red pad)
-  {
+  // Slide tower / 2-Tower Adventure Castle on 2x2+ lots + colorful Tension Shade Sail!
+  const activeLit = boarded ? 0 : lit;
+  if (k >= 1.5) {
+    const tu = -0.26 * k, tv = 0.08 * k;
+    f.box(s, tu, 0.01, tv, 0.11, 0.14, 0.11, wc(rgb('#e8b83a')));
+    f.gable(s, tu, 0.15, tv, 0.13, 0.13, 0.06, wc(rgb('#d9483b')), true, 0.008);
+    f.box(s, tu + 0.24, 0.01, tv - 0.04, 0.09, 0.11, 0.09, wc(rgb('#3f82c4')));
+    f.hip(s, tu + 0.24, 0.12, tv - 0.04, 0.11, 0.11, 0.05, wc(rgb('#e8833a')));
+    // Rope-and-plank sky bridge linking the 2 play towers
+    f.box(s, tu + 0.12, 0.085, tv - 0.02, 0.16, 0.014, 0.055, wc(P.woodLight));
+    // Continuous curved playground slide via emitSweptProfile!
+    const slPts: V3[] = [];
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      slPts.push([tu + 0.28 + t * 0.18, 0.095 * (1 - t) + 0.016 * t, tv - 0.04 + Math.sin(t * Math.PI * 0.65) * 0.14]);
+    }
+    emitSweptProfile(f, m, slPts, [[-0.022, 0.012], [-0.014, -0.008], [0.014, -0.008], [0.022, 0.012]], null, wc(rgb('#2d8ce0')), wc(rgb('#54c4f0')), false, 0, false);
+    // Colorful Triangular Tension Shade Sail over the play zone!
+    const shY = 0.21;
+    for (const [pu, pv] of [[tu - 0.14, tv + 0.16], [tu + 0.36, tv + 0.18], [tu + 0.08, tv - 0.24]]) {
+      f.cyl(m, pu, 0.01, pv, 0.009, shY, wc(P.steelDark), 5);
+    }
+    f.tri(s, [tu - 0.14, shY, tv + 0.16], [tu + 0.36, shY - 0.02, tv + 0.18], [tu + 0.08, shY + 0.02, tv - 0.24], wc(rgb('#f2b838')));
+    // Covered parent seating pergola with warm night glow (`e = 2.75`)
+    const pgU = 0.28 * k, pgV = 0.28 * k;
+    for (const du of [-0.09, 0.09]) for (const dv of [-0.06, 0.06]) f.box(s, pgU + du, 0.008, pgV + dv, 0.014, 0.105, 0.014, wc(P.wood));
+    f.box(s, pgU, 0.113, pgV, 0.22, 0.014, 0.16, wc(P.woodLight));
+    if (activeLit > 0) f.box(f.b.e, pgU, 0.10, pgV, 0.024, 0.016, 0.024, rgb('#ffe08c'), { e: 2.75 });
+  } else {
     const tu = -0.24 * k, tv = 0.12 * k;
     f.box(s, tu, 0.004, tv, 0.05, 0.065, 0.05, wc(rgb('#f2c230')));
     f.gable(s, tu, 0.069, tv, 0.06, 0.06, 0.03, wc(rgb('#d9483b')), true, 0.005);
     for (let i = 0; i < 5; i++) f.box(m, tu + 0.04 + i * 0.016, 0.06 - i * 0.012, tv, 0.018, 0.006, 0.026, wc(rgb('#3b82c4')));
   }
-  // Climbing dome (on the teal pad) and a seesaw
-  f.dome(m, 0.25 * k, 0.004, -0.2 * k, 0.07, wc(rgb('#e8833a')), 6, 2, 1);
+  // Climbing dome (scales nicely with k) and a seesaw
+  f.dome(m, 0.25 * k, 0.009, -0.2 * k, 0.07 * Math.min(1.4, k), wc(rgb('#e8833a')), 8, 3, 1);
+  // Colorful playground carousel spinner + shaded parent pergola bench
   detail(f, () => {
     const su = 0.07 * k, sv = -0.32 * k;
     f.box(m, su, 0.004, sv, 0.012, 0.018, 0.012, wc(P.steelDark));
     f.box(s, su, 0.022, sv, 0.12, 0.005, 0.016, wc(rgb('#3f9a52')));
+    const mu = -0.22 * k, mv = 0.34 * k;
+    f.cyl(s, mu, 0.004, mv, 0.055, 0.008, wc(rgb('#f2c230')), 8);
+    f.cyl(m, mu, 0.012, mv, 0.008, 0.035, wc(rgb('#d9483b')), 6);
+    f.cyl(m, mu, 0.036, mv, 0.042, 0.005, wc(rgb('#3b82c4')), 8);
   });
   // Shade trees, parents' benches, lamps, low fence with a street-side gate
   shadeTree(lot, hu - 0.12, hv - 0.12, 0.9);
   shadeTree(lot, -hu + 0.12, hv - 0.1, 0.85);
+  if (k >= 1.5) {
+    shadeTree(lot, -hu + 0.12, -hv + 0.12, 0.9);
+    shadeTree(lot, hu - 0.12, -hv + 0.12, 0.85);
+  }
   bench(f, 0.02, hv - 0.09, true, 0.004);
   bench(f, hu - 0.08, -0.02, false, 0.004);
   detail(f, () => {
@@ -280,8 +388,12 @@ export function buildPlayground(lot: Lot): void {
     f.rbox(s, u1 - th, v0, u1, v1, 0.004, h, fc);
   });
   if (!boarded) {
-    lampPost(f, -0.05 * k, hv - 0.08, 0.004, 0.09, lit > 0);
-    lampPost(f, hu - 0.08, -hv + 0.08, 0.004, 0.09, lit > 0);
+    lampPost(f, -0.05 * k, hv - 0.08, 0.004, 0.10, activeLit > 0);
+    lampPost(f, hu - 0.08, -hv + 0.08, 0.004, 0.10, activeLit > 0);
+    if (k >= 1.5) {
+      lampPost(f, -hu + 0.08, -hv + 0.08, 0.004, 0.10, activeLit > 0);
+      lampPost(f, hu - 0.08, hv - 0.08, 0.004, 0.10, activeLit > 0);
+    }
   }
 }
 
@@ -334,28 +446,88 @@ export function buildSportsCourts(lot: Lot): void {
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   if (Math.min(hu, hv) >= 1) {
-    // Running track around a pitch
+    // Running track around a 6-stripe mowed stadium playing field!
+    const activeLit = boarded ? 0 : lit;
     const tu = hu - 0.06, tv = hv - 0.06, lane = 0.09;
     pad(f, -tu, -tv, tu, tv, wc(TRACK), 0.003, 0.004);
-    pad(f, -tu + lane, -tv + lane, tu - lane, tv - lane, wc(COURT_GREEN), 0.003, 0.0075); // top 0.0105, above the track's 0.009
+    const fu0 = -tu + lane, fu1 = tu - lane, fv0 = -tv + lane, fv1 = tv - lane;
+    // 6 alternating mowed turf stripes (non-overlapping bands at top = 0.011)
+    const stripeW = (fu1 - fu0) / 6;
+    const turfA = wc(rgb('#4b8747')), turfB = wc(rgb('#55944f'));
+    for (let i = 0; i < 6; i++) {
+      f.rbox(f.b.s, fu0 + i * stripeW, fv0, fu0 + (i + 1) * stripeW, fv1, 0.009, 0.0025, i % 2 === 0 ? turfA : turfB);
+    }
     const lc = wc(LINE);
     for (const o of [0.03, 0.06]) {
       f.flat(f.b.s, -tu + o, -tv + o, tu - o, -tv + o + 0.004, 0.0096, lc);
       f.flat(f.b.s, -tu + o, tv - o - 0.004, tu - o, tv - o, 0.0096, lc);
     }
-    // pitch markings: halfway line, centre circle hint, goals
-    const pu = tu - lane - 0.04, pv = tv - lane - 0.04;
-    // centre circle as a white disk with a green disk on it, then the halfway line on top of both
-    f.cyl(f.b.s, 0, 0.0105, 0, 0.12, 0.0006, lc, 16);
-    f.cyl(f.b.s, 0, 0.0105, 0, 0.112, 0.0012, wc(COURT_GREEN), 16);
-    f.flat(f.b.s, -pu, -0.003, pu, 0.003, 0.0122, lc);
+    // Complete pitch markings: perimeter touchlines, halfway line, centre circle, and BOTH penalty boxes!
+    const pu = fu1 - 0.04, pv = fv1 - 0.04;
+    const ly = 0.0132;
+    f.flat(f.b.s, -pu, -pv, pu, -pv + 0.005, ly, lc);
+    f.flat(f.b.s, -pu, pv - 0.005, pu, pv, ly, lc);
+    f.flat(f.b.s, -pu, -pv + 0.006, -pu + 0.005, pv - 0.006, ly, lc);
+    f.flat(f.b.s, pu - 0.005, -pv + 0.006, pu, pv - 0.006, ly, lc);
+    // Penalty boxes at each end
+    const pbW = pu * 0.28, pbH = pv * 0.48;
+    for (const su of [-1, 1]) {
+      const px0 = su < 0 ? -pu + 0.006 : pu - pbW;
+      const px1 = su < 0 ? -pu + pbW : pu - 0.006;
+      f.flat(f.b.s, px0, -pbH, px1, -pbH + 0.005, ly, lc);
+      f.flat(f.b.s, px0, pbH - 0.005, px1, pbH, ly, lc);
+      const edgeX = su < 0 ? px1 - 0.005 : px0;
+      f.flat(f.b.s, edgeX, -pbH + 0.006, edgeX + 0.005, pbH - 0.006, ly, lc);
+    }
+    // Centre circle & halfway line
+    f.cyl(f.b.s, 0, 0.012, 0, 0.13, 0.001, lc, 16);
+    f.cyl(f.b.s, 0, 0.012, 0, 0.118, 0.0016, turfA, 16);
+    f.flat(f.b.s, -0.003, -pv + 0.006, 0.003, pv - 0.006, 0.014, lc);
+    // 3D white goals with net frames + tiered concrete bleachers + glowing LED scoreboard!
     detail(f, () => {
+      const gw = Math.min(0.18, pv * 0.36);
       for (const su of [-1, 1]) {
-        f.box(f.b.m, su * pu, 0.008, 0, 0.006, 0.035, Math.min(0.16, pv * 0.35), wc(P.white));
+        const gx = su * pu;
+        f.box(f.b.m, gx, 0.012, -gw * 0.5, 0.008, 0.05, 0.008, wc(P.white));
+        f.box(f.b.m, gx, 0.012, gw * 0.5, 0.008, 0.05, 0.008, wc(P.white));
+        f.box(f.b.m, gx, 0.06, 0, 0.008, 0.008, gw + 0.008, wc(P.white));
+        f.box(f.b.s, gx + su * 0.022, 0.012, 0, 0.04, 0.046, gw, wc(rgb('#e6ecec')));
       }
-      // a small stand of benches along one side
-      for (let i = -2; i <= 2; i++) f.box(f.b.s, i * 0.18, 0.004, hv - 0.03, 0.14, 0.02, 0.03, wc(P.concrete[1]));
+      // Tiered concrete spectator bleachers along both sidelines
+      for (let tier = 0; tier < 3; tier++) {
+        f.box(f.b.s, 0, 0.008 + tier * 0.016, -hv + 0.036 - tier * 0.01, hu * 0.72, 0.015, 0.026, tier === 2 ? wc(lot.civCol) : wc(P.concrete[1]));
+      }
+      for (let i = -2; i <= 2; i++) f.box(f.b.s, i * 0.18, 0.008, hv - 0.032, 0.14, 0.022, 0.032, wc(P.concrete[1]));
     });
+    // Glowing LED Scoreboard (`e = 0.96` when lit)
+    f.box(f.b.m, hu - 0.038, 0.008, 0, 0.022, 0.11, 0.14, wc(P.steelDark));
+    f.face(
+      activeLit > 0 ? f.b.e : f.b.s,
+      hu - 0.05,
+      0,
+      -1,
+      0,
+      -0.055,
+      0.055,
+      0.045,
+      0.105,
+      activeLit > 0 ? rgb('#ffcf4a') : rgb('#26303d'),
+      activeLit > 0 ? 0.96 : 0,
+      0.004
+    );
+    // 4 Tall Corner Athletic Stadium Floodlight Masts (`h = 0.40`, multi-lamp banks at `e = 2.95`!)
+    for (const [fu, fv] of [
+      [-hu + 0.04, -hv + 0.04],
+      [hu - 0.04, -hv + 0.04],
+      [-hu + 0.04, hv - 0.04],
+      [hu - 0.04, hv - 0.04],
+    ]) {
+      f.cyl(f.b.m, fu, 0.008, fv, 0.012, 0.38, wc(P.steel), 6, 0.008);
+      f.box(f.b.m, fu, 0.38, fv, 0.085, 0.042, 0.024, wc(P.steelDark));
+      if (activeLit > 0) {
+        f.box(f.b.e, fu, 0.384, fv, 0.075, 0.034, 0.03, rgb('#fff4d6'), { e: 2.95 });
+      }
+    }
   } else {
     const cellsU = Math.max(1, Math.round(hu * 2)), cellsV = Math.max(1, Math.round(hv * 2));
     const cw = (hu * 2) / cellsU, ch = (hv * 2) / cellsV;
@@ -368,9 +540,9 @@ export function buildSportsCourts(lot: Lot): void {
       }
     }
   }
-  if (!boarded) {
-    lampPost(f, -hu + 0.04, -hv + 0.04, 0.004, 0.12, lit > 0);
-    lampPost(f, hu - 0.04, hv - 0.04, 0.004, 0.12, lit > 0);
+  if (!boarded && Math.min(hu, hv) < 1) {
+    lampPost(f, -hu + 0.04, -hv + 0.04, 0.004, 0.15, lit > 0);
+    lampPost(f, hu - 0.04, hv - 0.04, 0.004, 0.15, lit > 0);
   }
 }
 
@@ -485,9 +657,20 @@ function lifeguardTower(lot: Lot, u: number, v: number): void {
     }
   }
   // Elevated lookout deck + cabin + red coastal roof
+  const activeLit = lot.abandoned || lot.damaged ? 0 : lot.lit;
   f.box(f.b.s, u, 0.10, v, bodyW + 0.036, 0.014, bodyD + 0.036, wc(CEDAR_DECK));
   f.box(f.b.s, u, 0.114, v, bodyW, 0.076, bodyD, wc(P.white));
-  f.box(f.b.g, u, 0.146, v + bodyD * 0.5 + 0.002, bodyW * 0.72, 0.028, 0.004, rgb('#365f82'));
+  f.box(
+    activeLit > 0 ? f.b.e : f.b.g,
+    u,
+    0.146,
+    v + bodyD * 0.5 + 0.002,
+    bodyW * 0.72,
+    0.028,
+    0.004,
+    activeLit > 0 ? rgb('#ffe29c') : rgb('#365f82'),
+    { e: activeLit > 0 ? 2.75 : 0 }
+  );
   f.gable(f.b.s, u, 0.19, v, bodyW + 0.028, bodyD + 0.028, 0.036, wc(LIFEGUARD_RED), true, 0.012);
   detail(f, () => {
     // Red lifeguard rescue buoy accent on the front handrail
@@ -502,7 +685,15 @@ function lifeguardTower(lot: Lot, u: number, v: number): void {
  * a side faces water.
  */
 export function buildBeachBoardwalk(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged, r, waterSides } = lot;
+  const { f: origF, hu: origHu, hv: origHv, lit, abandoned, damaged, r, waterSides } = lot;
+  // Align local +v toward the ocean shore whenever adjacent to water so the raised boardwalk sits
+  // inland (away from the shoreline at -hv) and the golden sand beach & pleasure pier meet the water (+hv)!
+  const wSide = waterSides.findIndex(Boolean);
+  const delta = wSide >= 0 ? wSide : 0;
+  const f = delta === 0 ? origF : new Frame(origF.b, origF.cx, origF.cz, origF.y0, (origF.rot + delta) & 3);
+  const hu = (delta & 1) === 1 ? origHv : origHu;
+  const hv = (delta & 1) === 1 ? origHu : origHv;
+  const alignedLot: Lot = delta === 0 ? lot : { ...lot, f, hu, hv, waterSides: [wSide >= 0, false, false, false] };
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const deckCol = wc(CEDAR_DECK);
@@ -558,13 +749,14 @@ export function buildBeachBoardwalk(lot: Lot): void {
     }
   });
   if (lit > 0 && !boarded) {
-    f.box(f.b.e, kioskU, 0.118, kioskV + 0.056, 0.11, 0.01, 0.006, rgb('#ffd98a'), { e: 1.0 });
+    // Steady warm counter strip (`e = 2.85`, replacing 1.0 neon flicker!)
+    f.box(f.b.e, kioskU, 0.118, kioskV + 0.056, 0.11, 0.012, 0.008, rgb('#ffd98a'), { e: 2.85 });
   }
 
   // Lifeguard tower overlooking the water on the right sand corner
   const lgU = hu - Math.min(0.18, hu * 0.34);
   const lgV = bwV1 + Math.min(0.19, (hv - bwV1) * 0.36);
-  lifeguardTower(lot, lgU, lgV);
+  lifeguardTower(alignedLot, lgU, lgV);
 
   // Beachfront umbrellas & sun loungers across the golden sand apron
   const sandV0 = bwV1 + 0.12;
@@ -600,24 +792,30 @@ export function buildBeachBoardwalk(lot: Lot): void {
       // Skip overlapping the lifeguard tower or volleyball court
       if (Math.hypot(su - lgU, sv - lgV) < 0.24) continue;
       if (hasVolleyball && su < hu * 0.08 && Math.abs(sv - sandCenterV) < 0.24) continue;
-      beachUmbrellaSpot(lot, su, sv, spotIdx++);
+      beachUmbrellaSpot(alignedLot, su, sv, spotIdx++);
     }
   }
 
-  // Palm trees on the sand: front corners (the near corner always, the far one on wide lots) and, on big lots, a pair
-  // behind the volleyball court. Trunks stay >= 0.11 inside the lot so the crowns clear the edge.
+  // Palm trees on the sand: tall swaying coconut palms framing the boardwalk transition & beach corners.
+  // Trunks stay >= 0.24 inside larger lots (or >= 0.14 on 1x1) so crowns stay cleanly within lot bounds.
   {
-    const palmIn = 0.13;
+    const bigLot = hu >= 0.7 && hv >= 0.7;
+    const pScale = bigLot ? 2.05 : 1.15;
+    const palmIn = bigLot ? 0.24 : 0.14;
     const palmV = hv - palmIn;
-    const palms: Array<[number, number, number]> = [[-hu + palmIn, palmV, 0.95]];
-    if (hu >= 0.7 || hv >= 0.7) palms.push([hu - palmIn, palmV, 1.0]);
-    if (hu >= 1.4) palms.push([hu * 0.5, sandCenterV + 0.12, 0.9]);
-    if (hu >= 1.9) palms.push([-hu * 0.62, palmV - 0.02, 0.85]);
+    const palms: Array<[number, number, number]> = [[-hu + palmIn, palmV, pScale]];
+    if (hu >= 0.7 || hv >= 0.7) {
+      palms.push([hu - palmIn, palmV, pScale * 1.05]);
+      palms.push([-hu + palmIn, bwV1 + 0.16, pScale * 0.95]);
+      palms.push([hu * 0.42, bwV1 + 0.16, pScale * 0.92]);
+    }
+    if (hu >= 1.4) palms.push([hu * 0.5, sandCenterV + 0.12, pScale * 0.95]);
+    if (hu >= 1.9) palms.push([-hu * 0.62, palmV - 0.02, pScale * 0.9]);
     for (let i = 0; i < palms.length; i++) {
       const [pu, pv, ps] = palms[i];
       // keep clear of the lifeguard tower
-      if (Math.hypot(pu - lgU, pv - lgV) < 0.22) continue;
-      palmTree(lot, pu, pv, ps, Math.floor(r(20 + i) * 97));
+      if (Math.hypot(pu - lgU, pv - lgV) < 0.26) continue;
+      palmTree(alignedLot, pu, pv, ps, Math.floor(r(20 + i) * 97));
     }
     // Sea oats where the stair meets the dunes: tufts either side of the boardwalk steps, plus the sand edge
     const oatV = bwV1 + 0.05;
@@ -629,48 +827,56 @@ export function buildBeachBoardwalk(lot: Lot): void {
       const ou = side * (stairHalf + 0.06 + step * 0.17);
       if (Math.abs(ou) > hu - 0.08) continue;
       if (Math.hypot(ou - lgU, oatV - lgV) < 0.12) continue;
-      seaOatsClump(lot, ou, oatV, i + Math.floor(r(30 + i) * 11));
+      seaOatsClump(alignedLot, ou, oatV, i + Math.floor(r(30 + i) * 11));
     }
   }
 
-  // Warm boardwalk lamp posts along the timber promenade (respects dark-lot rule)
+  // Warm boardwalk lamp posts + catenary seaside festoon garlands (`e = 2.88`)
   if (!boarded) {
     const lampCount = Math.max(2, Math.min(5, Math.round(bwSpanU * 1.6) + 1));
+    const lampPts: V3[] = [];
     for (let i = 0; i < lampCount; i++) {
       const lu = bwU0 + 0.08 + ((bwSpanU - 0.16) * i) / Math.max(1, lampCount - 1);
       lampPost(f, lu, bwV1 - 0.028, 0.042, 0.115, lit > 0);
+      lampPts.push([lu, 0.15, bwV1 - 0.028]);
+    }
+    const festCols = [rgb('#ffe08c'), rgb('#ff9f68')];
+    for (let i = 0; i < lampPts.length - 1; i++) {
+      emitFestoon(f, lampPts[i], lampPts[i + 1], 0.018, 4, 0.014, festCols, lit);
     }
   }
 
   // Coastal shade tree near the boardwalk corner on larger lots
   if (hu >= 0.7 || hv >= 0.7) {
-    shadeTree(lot, hu - 0.14, bwV0 + 0.09, 0.72);
+    shadeTree(alignedLot, hu - 0.14, bwV0 + 0.09, 0.72);
   }
 
-  // Wooden Pleasure Pier extending toward the first adjacent water edge (`waterSides`: 0=+v, 1=+u, 2=-v, 3=-u)
-  const waterSide = waterSides.findIndex(Boolean);
-  if (waterSide !== -1) {
+  // Wooden Pleasure Pier extending straight off the ocean shore edge (+v in shore-aligned frame)
+  if (wSide !== -1) {
     const pierLen = 0.44;
     const pierW = 0.2;
-    const alongV = waterSide === 0 || waterSide === 2;
-    const sign = waterSide === 0 || waterSide === 1 ? 1 : -1;
-    const pU = alongV ? 0 : sign * (hu + pierLen * 0.5);
-    const pV = alongV ? sign * (hv + pierLen * 0.5) : 0;
-    const deckW = alongV ? pierW : pierLen;
-    const deckD = alongV ? pierLen : pierW;
+    const pU = 0;
+    const pV = hv + pierLen * 0.5;
     // Timber deck & pilings reaching down into the coastal water
-    f.box(f.b.s, pU, 0.022, pV, deckW, 0.022, deckD, deckCol, { top: deckDark });
+    f.box(f.b.s, pU, 0.022, pV, pierW, 0.022, pierLen, deckCol, { top: deckDark });
     for (const sA of [-1, 1]) {
       for (const frac of [0.28, 0.82]) {
-        const pu = alongV ? sA * (pierW * 0.42) : sign * (hu + pierLen * frac);
-        const pv = alongV ? sign * (hv + pierLen * frac) : sA * (pierW * 0.42);
+        const pu = sA * (pierW * 0.42);
+        const pv = hv + pierLen * frac;
         f.box(f.b.s, pu, -0.2, pv, 0.024, 0.222, 0.024, postCol);
       }
     }
     if (!boarded) {
-      const tipU = alongV ? 0 : sign * (hu + pierLen - 0.05);
-      const tipV = alongV ? sign * (hv + pierLen - 0.05) : 0;
-      lampPost(f, tipU, tipV, 0.044, 0.11, lit > 0);
+      lampPost(f, 0, hv + pierLen - 0.05, 0.044, 0.11, lit > 0);
     }
   }
+  // Beachfront painted surfboard rack beside the boardwalk!
+  detail(f, () => {
+    const ru = hu * 0.42;
+    const rv = bwV1 + 0.05;
+    const surfCols = [rgb('#ef4444'), rgb('#38bdf8'), rgb('#facc15')];
+    for (let i = 0; i < 3; i++) {
+      f.box(f.b.s, ru + (i - 1) * 0.024, 0.006, rv, 0.014, 0.072, 0.028, wc(surfCols[i]));
+    }
+  });
 }
