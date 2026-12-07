@@ -32,6 +32,7 @@ import { BoatFleet } from './dynamic/boats.ts';
 import { LighthouseBeams } from './dynamic/lighthouseBeams.ts';
 import { IncidentFx } from './dynamic/incidentFx.ts';
 import { EventFx } from './dynamic/eventFx.ts';
+import { ThemeParkRides3D } from './dynamic/themeParkRides.ts';
 import { markUsedRange } from './instanceUpload.ts';
 
 export class DynamicLayer3D {
@@ -53,6 +54,7 @@ export class DynamicLayer3D {
   private readonly beams: LighthouseBeams;
   private readonly incidentFx: IncidentFx;
   private readonly eventFx: EventFx;
+  public readonly themeParkRides: ThemeParkRides3D;
 
   private lastTimeSec = -1;
   private lastStateRef: WorldState | null = null;
@@ -125,6 +127,7 @@ export class DynamicLayer3D {
     this.beams = new LighthouseBeams(this.root);
     this.incidentFx = new IncidentFx(this.root, scene);
     this.eventFx = new EventFx(this.root, scene);
+    this.themeParkRides = new ThemeParkRides3D(this.root);
 
     this.emitter = {
       emitVehicle: (id, x, y, z, dx, dy, dz, tintHex, scale = 1, swing = 0) => {
@@ -243,6 +246,7 @@ export class DynamicLayer3D {
       this.beams.invalidate();
       this.incidentFx.invalidate();
       this.eventFx.invalidate();
+      this.themeParkRides.invalidate();
     }
     mesh.rebuildIfNeeded(
       state.tiles,
@@ -265,6 +269,7 @@ export class DynamicLayer3D {
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
     this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter);
     this.beams.update(state, timeSec, nightFactor, target.x, target.z, cullR);
+    this.themeParkRides.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
 
     // Commit GPU buffers only for active pools
     for (let i = 0; i < ARCHETYPE_IDS.length; i++) {
@@ -310,6 +315,7 @@ export class DynamicLayer3D {
     this.beams.dispose();
     this.incidentFx.dispose();
     this.eventFx.dispose();
+    this.themeParkRides.dispose();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.root.removeFromParent();

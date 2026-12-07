@@ -683,6 +683,8 @@ export interface Tile {
   parkStyle?: ParkStyle;
   /** Casino tiles only: the chosen resort design (undefined = rolled from the lot). */
   casinoTheme?: CasinoTheme;
+  /** Roller coaster tiles only: player-customized 3D coaster blueprint (undefined = default Cyclone). */
+  customCoaster?: CustomCoasterDesign;
   subwayTunnel?: boolean;
   hasSubwayStation?: boolean;
   /**
@@ -1695,6 +1697,60 @@ export interface CampusSynergySummary {
   transitRidershipPct: number;
 }
 
+export type ThemeParkPaletteId = 'classic_crimson' | 'electric_neon' | 'royal_sapphire' | 'emerald_tropic';
+
+export type ThemeParkDispatchMode = 'relaxed' | 'balanced' | 'turbo';
+
+export type CustomCoasterArchetype = 'steel_looper' | 'wooden_cyclone' | 'lsm_launch' | 'dive_drop';
+
+export type CustomCoasterPresetId =
+  | 'cyclone_loop'
+  | 'twin_loop_hyper'
+  | 'woodie_twister'
+  | 'strata_tophat'
+  | 'valravn_dive'
+  | 'mini_park_custom';
+
+export type CustomCoasterLightingMode = 'kinetic_neon' | 'vintage_bulbs' | 'launch_surge' | 'spotlight_crown';
+
+export interface CustomCoasterDesign {
+  name: string;
+  archetype: CustomCoasterArchetype;
+  preset: CustomCoasterPresetId;
+  /** Optional encoded 8x8 Mini-Park Studio grid used when `preset === 'mini_park_custom'`. */
+  gridCode?: string;
+  /** Peak elevation multiplier (0.75..1.35, default 1.0). */
+  heightScale: number;
+  /** Spine / primary rail hex color. */
+  trackHex: string;
+  /** Support column / wooden trestle hex color. */
+  supportHex: string;
+  /** Lead / Train A livery hex color. */
+  trainHex: string;
+  /** Train B livery hex color (optional; auto-paired if omitted). */
+  trainAccentHex?: string;
+  /** Night illumination mode. */
+  lightingMode: CustomCoasterLightingMode;
+  /** Track-integrated scenery envelopes. */
+  hasTunnel: boolean;
+  hasSplashPool: boolean;
+  hasHeadchopper: boolean;
+}
+
+export interface ThemeParkMiniGameData {
+  gridCode: string;
+  rating: number;
+  stars: 0 | 1 | 2 | 3 | 4 | 5;
+  tierName: string;
+  palette: ThemeParkPaletteId;
+  dispatchMode: ThemeParkDispatchMode;
+  coasterClosed: boolean;
+  coasterExcitement: number;
+  ridersServed: number;
+  /** Saved default custom 3D coaster blueprint for newly stamped/built coasters. */
+  customCoaster?: CustomCoasterDesign;
+}
+
 export interface ThemeParkSynergySummary {
   tier: 0 | 1 | 2 | 3;
   tierLabel: string;
@@ -1707,6 +1763,10 @@ export interface ThemeParkSynergySummary {
   happinessBonus: number;
   transitRidershipPct: number;
   commercialSpilloverPct: number;
+  miniParkStars?: number;
+  miniParkRating?: number;
+  miniParkPalette?: ThemeParkPaletteId;
+  miniParkDispatch?: ThemeParkDispatchMode;
 }
 
 export interface BusinessSectorStats {
@@ -1832,6 +1892,7 @@ export interface Civilization {
   tourism?: TourismReport;
   campusSynergy?: CampusSynergySummary;
   themeParkSynergy?: ThemeParkSynergySummary;
+  themeParkMiniGame?: ThemeParkMiniGameData;
   businessEcosystem?: BusinessEcosystemReport;
   /** Citizen well-being from coastal Beach Boardwalks, rebuilt every city-systems pass (sim/citySystems.ts); livability reads it. */
   beachWellbeing?: number;

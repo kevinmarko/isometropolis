@@ -4348,7 +4348,7 @@ export function evaluateCitySystems(
       campusEvalByCiv.set(civ.id, ev);
       civ.campusSynergy = ev.summary;
       for (const z of ev.techZones) techZones.push(z);
-      const tpEv = evaluateThemeParkSynergy(themeParkLotsByCiv.get(civ.id) ?? []);
+      const tpEv = evaluateThemeParkSynergy(themeParkLotsByCiv.get(civ.id) ?? [], civ.themeParkMiniGame);
       themeParkEvalByCiv.set(civ.id, tpEv);
       civ.themeParkSynergy = tpEv.summary;
     }
@@ -5228,7 +5228,11 @@ export function evaluateCitySystems(
     // Tier III campus (campusSynergy.ts): students ride the lines that serve it. Riders are rebuilt each pass, so this
     // never compounds.
     const studentMult = campusTransitRidershipMult(tiles, line);
-    const tpMult = themeParkTransitRidershipMult(line, themeParkEvalByCiv.get(line.civId)?.zones);
+    const tpMult = themeParkTransitRidershipMult(
+      line,
+      themeParkEvalByCiv.get(line.civId)?.zones,
+      civById.get(line.civId)?.themeParkMiniGame?.stars ?? 0
+    );
     const totalTransitBoostMult = studentMult * tpMult;
     if (totalTransitBoostMult > 1) line.riders = Math.round(line.riders * totalTransitBoostMult);
     const allStops = [line.from, ...(line.stops ?? []), line.to];
@@ -6062,7 +6066,7 @@ export function evaluateCitySystems(
     }
     const tpEval = themeParkEvalByCiv.get(civ.id);
     if (tpEval && tpEval.zones.length > 0) {
-      applyThemeParkLandValue(tiles, tpEval.zones);
+      applyThemeParkLandValue(tiles, tpEval.zones, civ.themeParkMiniGame?.stars ?? 0);
     }
 
     const tourismReport = evaluateCivTourism(ctx, civ, {

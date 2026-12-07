@@ -6,7 +6,7 @@
  * clusters. Larger multi-attraction clusters unlock Tiers I-III, multiplying attendance,
  * tourism gold, land value, citizen happiness, transit ridership and nearby dining/retail spillover.
  */
-import type { StructureType, ThemeParkSynergySummary, Tile, TransitLine } from '../types.ts';
+import type { StructureType, ThemeParkMiniGameData, ThemeParkSynergySummary, Tile, TransitLine } from '../types.ts';
 import { THEME_PARK_STRUCTURES, getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 
 /** Max box gap (tiles) between two Theme Park attractions that link into one park cluster. */
@@ -126,8 +126,11 @@ export function collectThemeParkLots(tiles: Tile[][], civId: number): ThemeParkL
   return out;
 }
 
-/** Groups one civ's Theme Park lots into nearby clusters and evaluates Tiers I-III. */
-export function evaluateThemeParkSynergy(lots: readonly ThemeParkLotInfo[]): ThemeParkEvaluation {
+/** Groups one civ's Theme Park lots into nearby clusters and evaluates Tiers I-III (+ Mini-Park Studio bonus). */
+export function evaluateThemeParkSynergy(
+  lots: readonly ThemeParkLotInfo[],
+  miniGame?: ThemeParkMiniGameData
+): ThemeParkEvaluation {
   const tileTier = new Map<Tile, 0 | 1 | 2 | 3>();
   const zones: ThemeParkZone[] = [];
   const n = lots.length;
@@ -191,30 +194,60 @@ export function evaluateThemeParkSynergy(lots: readonly ThemeParkLotInfo[]): The
   }
 
   const bestFx = THEME_PARK_TIER_EFFECTS[bestTier];
+  const miniStars = miniGame?.stars ?? 0;
+  const miniGoldBonus = miniStars > 0 ? (n > 0 ? miniStars * 3 + (miniGame?.coasterClosed ? 2 : 0) : miniStars) : 0;
+  const miniAttBonus = miniStars > 0 ? Number((miniStars * 0.05).toFixed(2)) : 0;
+  const miniHappyBonus = miniStars > 0 ? miniStars : 0;
+  const miniSpillBonus = miniStars > 0 ? miniStars * 4 : 0;
+
+  // Custom-designed 3D roller coasters add distinctive landmark variety (+2 gold & +1 happiness per archetype, capped!)
+  const customArchetypes = new Set<string>();
+  for (const lot of lots) {
+    if (lot.st === 'roller_coaster' && lot.t.customCoaster) {
+      customArchetypes.add(lot.t.customCoaster.archetype);
+    }
+  }
+  const customGoldBonus = Math.min(6, customArchetypes.size * 2);
+  const customHappyBonus = Math.min(3, customArchetypes.size);
+
   const summary: ThemeParkSynergySummary = {
     tier: bestTier,
     tierLabel: bestFx.tierLabel,
     attractionsCount: n,
     distinctKinds: allDistinct.size,
     clustersCount,
-    attendanceMult: bestFx.attendanceMult,
-    tourismGoldBonus: totalTourismBonus,
-    landValueBonus: bestLandValueBonus,
-    happinessBonus: Math.min(18, totalHappinessBonus),
-    transitRidershipPct: bestTransitPct,
-    commercialSpilloverPct: bestSpilloverPct,
+    attendanceMult: Number((bestFx.attendanceMult + miniAttBonus + customArchetypes.size * 0.04).toFixed(2)),
+    tourismGoldBonus: totalTourismBonus + miniGoldBonus + customGoldBonus,
+    landValueBonus: bestLandValueBonus + (miniStars >= 4 && n > 0 ? 2 : 0),
+    happinessBonus: Math.min(24, totalHappinessBonus + miniHappyBonus + customHappyBonus),
+    transitRidershipPct: bestTransitPct + (miniStars >= 3 && n > 0 ? 5 : 0),
+    commercialSpilloverPct: bestSpilloverPct + miniSpillBonus,
+    ...(miniGame && miniStars > 0
+      ? {
+          miniParkStars: miniStars,
+          miniParkRating: miniGame.rating,
+          miniParkPalette: miniGame.palette,
+          miniParkDispatch: miniGame.dispatchMode,
+        }
+      : {}),
   };
   return { summary, tileTier, zones };
 }
 
-/** Stamps the Land Value uplift from active Theme Park clusters around their tiles. */
-export function applyThemeParkLandValue(tiles: Tile[][], zones: readonly ThemeParkZone[]): void {
+/** Stamps the Land Value uplift from active Theme Park clusters (plus Studio mastery bonus) around their tiles. */
+export function applyThemeParkLandValue(
+  tiles: Tile[][],
+  zones: readonly ThemeParkZone[],
+  miniParkStars = 0
+): void {
   if (zones.length === 0) return;
   const H = tiles.length;
   const W = tiles[0]?.length ?? 0;
+  const studioExtraLv = miniParkStars >= 4 ? 2 : 0;
   for (const z of zones) {
     const fx = THEME_PARK_TIER_EFFECTS[z.tier];
-    if (fx.landValueBonus <= 0) continue;
+    const lvTotal = fx.landValueBonus + studioExtraLv;
+    if (lvTotal <= 0) continue;
     const x0 = Math.max(0, z.x0 - THEME_PARK_SPILLOVER_RADIUS);
     const y0 = Math.max(0, z.y0 - THEME_PARK_SPILLOVER_RADIUS);
     const x1 = Math.min(W - 1, z.x1 + THEME_PARK_SPILLOVER_RADIUS);
@@ -229,7 +262,7 @@ export function applyThemeParkLandValue(tiles: Tile[][], zones: readonly ThemePa
         const t = row[x];
         if (t.elevation === 0) continue;
         const falloff = Math.max(0.25, 1 - dist / (THEME_PARK_SPILLOVER_RADIUS + 2));
-        const bonus = Math.round(fx.landValueBonus * falloff);
+        const bonus = Math.round(lvTotal * falloff);
         if (bonus > 0) t.landValue = Math.min(100, (t.landValue ?? 40) + bonus);
       }
     }
@@ -262,7 +295,8 @@ export function themeParkTransitBonus(lines: readonly TransitLine[], zones: read
 /** Per-line transit ridership multiplier for passenger routes serving an active Theme Park cluster. */
 export function themeParkTransitRidershipMult(
   line: Pick<TransitLine, 'from' | 'to' | 'stops'>,
-  zones: readonly ThemeParkZone[] | undefined
+  zones: readonly ThemeParkZone[] | undefined,
+  miniParkStars = 0
 ): number {
   if (!zones || zones.length === 0) return 1;
   let bestPct = 0;
@@ -279,7 +313,9 @@ export function themeParkTransitRidershipMult(
       }
     }
   }
-  return bestPct > 0 ? 1 + bestPct / 100 : 1;
+  const studioPct = bestPct > 0 && miniParkStars >= 3 ? 5 : 0;
+  const totalPct = bestPct + studioPct;
+  return totalPct > 0 ? 1 + totalPct / 100 : 1;
 }
 
 export function isNearThemeParkZone(x: number, y: number, zones: readonly ThemeParkZone[]): ThemeParkTierEffect | null {
@@ -295,9 +331,23 @@ export function isNearThemeParkZone(x: number, y: number, zones: readonly ThemeP
   return best;
 }
 
+const STUDIO_PALETTE_SHORT: Record<string, string> = {
+  classic_crimson: 'Crimson',
+  electric_neon: 'Cyber Neon',
+  royal_sapphire: 'Sapphire',
+  emerald_tropic: 'Emerald',
+};
+
 export function themeParkSynergyInspectorText(s: ThemeParkSynergySummary): string {
+  const palName = s.miniParkPalette ? STUDIO_PALETTE_SHORT[s.miniParkPalette] ?? s.miniParkPalette : '';
+  const dispName = s.miniParkDispatch === 'turbo' ? 'Turbo' : s.miniParkDispatch === 'relaxed' ? 'Scenic' : s.miniParkDispatch === 'balanced' ? 'Balanced' : '';
+  const styleMeta = palName || dispName ? ` [${[palName, dispName].filter(Boolean).join(' · ')}]` : '';
+  const studioNote =
+    s.miniParkStars && s.miniParkStars > 0
+      ? ` · Studio ★${s.miniParkStars} (${s.miniParkRating}/100)${styleMeta}`
+      : '';
   if (s.tier === 0) {
-    return 'Single attraction — cluster 2+ distinct Theme Park attractions within 6 tiles for Carnival Fairground Tier I';
+    return `Single attraction${studioNote} — cluster 2+ distinct Theme Park attractions within 6 tiles for Carnival Fairground Tier I`;
   }
-  return `Tier ${s.tier}: ${s.tierLabel} · ${s.attractionsCount} attractions (${s.distinctKinds} kinds) · ×${s.attendanceMult.toFixed(2)} attendance, +${s.tourismGoldBonus} Tour Gold, +${s.commercialSpilloverPct}% nearby dining & retail`;
+  return `Tier ${s.tier}: ${s.tierLabel} · ${s.attractionsCount} attractions (${s.distinctKinds} kinds)${studioNote} · ×${s.attendanceMult.toFixed(2)} attendance, +${s.tourismGoldBonus} Tour Gold, +${s.commercialSpilloverPct}% nearby dining & retail`;
 }

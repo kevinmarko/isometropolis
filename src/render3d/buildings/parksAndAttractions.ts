@@ -35,6 +35,14 @@ import {
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
 import { emitFestoon, emitSkyBeam, emitStripedCone, emitStrut, emitSweptProfile } from './rideKit.ts';
+import {
+  compileCustomCoasterSpec,
+  computeBishopFrames,
+  getCarouselSpec,
+  getFerrisWheelSpec,
+  getWaterParkSpec,
+  normalizeCustomCoasterDesign,
+} from './ridePaths.ts';
 
 export type ParkAttractionStructureType =
   | 'campsite'
@@ -107,7 +115,7 @@ function glowingPool(
   f.flat(f.b.g, u0, v0, u1, v1, y, col, activeLit > 0 ? eVal : 0);
 }
 
-/** Beach cabana with 4 corner posts, pitched thatch/fabric canopy, interior lounger, and warm steady lantern. */
+/** Beach cabana with 4 corner posts, pitched thatch/fabric canopy, twin loungers, and visible hanging corner eave lanterns. */
 function beachCabana(
   f: Frame,
   u: number,
@@ -119,18 +127,26 @@ function beachCabana(
   postCol: RGB,
   activeLit: number
 ): void {
-  const hw = w * 0.5, hd = d * 0.5, h = 0.125;
-  for (const du of [-hw + 0.014, hw - 0.014]) {
-    for (const dv of [-hd + 0.014, hd - 0.014]) {
-      f.box(f.b.s, u + du, y, v + dv, 0.014, h, 0.014, postCol);
+  const hw = w * 0.5, hd = d * 0.5, h = 0.128;
+  for (const du of [-hw + 0.015, hw - 0.015]) {
+    for (const dv of [-hd + 0.015, hd - 0.015]) {
+      f.box(f.b.s, u + du, y, v + dv, 0.015, h, 0.015, postCol);
     }
   }
-  f.hip(f.b.s, u, y + h, v, w + 0.03, d + 0.03, 0.055, roofCol);
+  f.hip(f.b.s, u, y + h, v, w + 0.036, d + 0.036, 0.058, roofCol);
+  // Visible warm bamboo lanterns suspended cleanly outside front eaves (never occluded under roof!)
   if (activeLit > 0) {
-    f.box(f.b.e, u, y + h - 0.024, v, 0.022, 0.018, 0.022, rgb('#ffe09e'), { e: 2.82 });
+    for (const su of [-1, 1]) {
+      const lu = u + su * (hw - 0.012);
+      const lv = v + hd + 0.018;
+      f.cyl(f.b.e, lu, y + h - 0.036, lv, 0.013, 0.026, rgb('#ffdc92'), 6, 0.011, undefined, 2.76);
+    }
   }
   detail(f, () => {
-    f.box(f.b.s, u, y + 0.004, v, w * 0.62, 0.018, d * 0.42, rgb('#f4ede0'));
+    f.box(f.b.s, u - w * 0.16, y + 0.004, v, w * 0.26, 0.018, d * 0.56, rgb('#f4ede0'));
+    f.box(f.b.s, u + w * 0.16, y + 0.004, v, w * 0.26, 0.018, d * 0.56, rgb('#f4ede0'));
+    f.box(f.b.s, u - w * 0.16, y + 0.022, v - d * 0.18, w * 0.22, 0.012, d * 0.14, rgb('#2ba8b8'));
+    f.box(f.b.s, u + w * 0.16, y + 0.022, v - d * 0.18, w * 0.22, 0.012, d * 0.14, rgb('#e87848'));
   });
 }
 
@@ -792,23 +808,42 @@ function buildThemeParkGate(lot: Lot): void {
   const gold = wc(rgb('#e6be4c'));
   const blush = wc(rgb('#e5c3b6'));
 
-  // Rose-limestone arrival forecourt & Main Street promenade
+  // Rose-limestone arrival forecourt, inlaid Main Street promenade & radial 8-point compass mosaic
   pad(f, -hu * 0.96, -hv * 0.96, hu * 0.96, hv * 0.96, rosePlaza, 0, 0.008);
-  f.rbox(s, -hu * 0.32, -hv * 0.20, hu * 0.32, hv * 0.94, 0.008, 0.006, wc(rgb('#e8dfd0')));
+  f.rbox(s, -hu * 0.34, -hv * 0.20, hu * 0.34, hv * 0.94, 0.008, 0.006, wc(rgb('#e9dfd0')));
+  // Radial compass rose medallion framing the central forecourt fountain (stepped heights -> zero coplanar!)
+  f.cyl(s, 0, 0.014, hv * 0.44, 0.32 * sc, 0.004, wc(rgb('#c89c68')), 8);
+  f.cyl(s, 0, 0.018, hv * 0.44, 0.25 * sc, 0.003, wc(rgb('#ede3d2')), 8);
 
-  // Glowing Turquoise Castle Moat (`f.b.g`, `e = 3.48`) + Lantern Stone Bridge (`e = 2.85`)
+  // Calm Jewel-Turquoise Castle Moat (`e = 3.20` Tier-1 water + `e = 3.38` inner rim cove) + Lantern Drawbridge
   const moatV0 = -hv * 0.22, moatV1 = hv * 0.06;
   f.rbox(s, -hu * 0.90, moatV0, hu * 0.90, moatV1, 0.008, 0.005, castleTrim);
-  glowingPool(f, -hu * 0.86, moatV0 + 0.03, -hu * 0.20, moatV1 - 0.03, 0.015, rgb('#30bad8'), activeLit, 3.48);
-  glowingPool(f, hu * 0.20, moatV0 + 0.03, hu * 0.86, moatV1 - 0.03, 0.015, rgb('#30bad8'), activeLit, 3.48);
-  // Central stone drawbridge span across moat + flanking bridge lanterns
+  glowingPool(f, -hu * 0.86, moatV0 + 0.03, -hu * 0.21, moatV1 - 0.03, 0.016, rgb('#2094b8'), activeLit, 3.20);
+  glowingPool(f, hu * 0.21, moatV0 + 0.03, hu * 0.86, moatV1 - 0.03, 0.016, rgb('#2094b8'), activeLit, 3.20);
+  if (activeLit > 0) {
+    // Crisp submerged stone-edge moat cove-light accent strips (`y = 0.019`, clear of moat plane!)
+    f.flat(f.b.e, -hu * 0.84, moatV0 + 0.035, -hu * 0.23, moatV0 + 0.06, 0.019, rgb('#62d8f0'), 3.38);
+    f.flat(f.b.e, hu * 0.23, moatV0 + 0.035, hu * 0.84, moatV0 + 0.06, 0.019, rgb('#62d8f0'), 3.38);
+  }
+  // Central stone drawbridge span across moat + ornate crenellated parapet & warm lantern posts
   f.rbox(s, -hu * 0.22, moatV0 - 0.02, hu * 0.22, moatV1 + 0.02, 0.014, 0.016, castleStone);
-  f.rbox(s, -hu * 0.22, moatV0 - 0.02, -hu * 0.18, moatV1 + 0.02, 0.03, 0.035, castleTrim);
-  f.rbox(s, hu * 0.18, moatV0 - 0.02, hu * 0.22, moatV1 + 0.02, 0.03, 0.035, castleTrim);
+  f.rbox(s, -hu * 0.22, moatV0 - 0.02, -hu * 0.175, moatV1 + 0.02, 0.030, 0.042, castleTrim);
+  f.rbox(s, hu * 0.175, moatV0 - 0.02, hu * 0.22, moatV1 + 0.02, 0.030, 0.042, castleTrim);
+  for (const su of [-1, 1]) {
+    for (const bv of [moatV0 + 0.02, moatV1 - 0.02]) {
+      f.box(s, su * hu * 0.198, 0.072, bv, 0.032 * sc, 0.046 * sc, 0.032 * sc, castleStone);
+      if (activeLit > 0) {
+        f.cyl(f.b.e, su * hu * 0.198, 0.072 + 0.046 * sc, bv, 0.018 * sc, 0.032 * sc, rgb('#ffdf92'), 6, 0.014 * sc, undefined, 2.78);
+      }
+    }
+  }
 
-  // Central Gilded Star Fountain in Main Street forecourt (`e = 3.55`)
-  fountain(f, 0, hv * 0.44, 0.20 * sc, 0.014, activeLit > 0);
-  f.cyl(f.b.g, 0, 0.044, hv * 0.44, 0.16 * sc, 0.004, rgb('#34c4e2'), 12, 0.16 * sc, undefined, activeLit > 0 ? 3.55 : 0);
+  // Central Gilded Star Fountain with Calm Sapphire Basin (`e = 3.22`) & Bright Illuminated Water Plume (`e = 3.44`)
+  fountain(f, 0, hv * 0.44, 0.21 * sc, 0.021, activeLit > 0);
+  f.cyl(f.b.g, 0, 0.051, hv * 0.44, 0.165 * sc, 0.004, rgb('#229cc2'), 12, 0.165 * sc, undefined, activeLit > 0 ? 3.22 : 0);
+  if (activeLit > 0) {
+    f.cyl(f.b.e, 0, 0.056, hv * 0.44, 0.038 * sc, 0.14 * sc, rgb('#ffe9a6'), 8, 0.010 * sc, undefined, 2.86);
+  }
 
   // Twin Main Street Victorian Arcades (`±0.38*hu .. ±0.92*hu, v = 0.10*hv .. 0.72*hv`)
   for (const [wu0, wu1, inSide, idx] of [
@@ -835,38 +870,62 @@ function buildThemeParkGate(lot: Lot): void {
     stripedAwning(f, 0, wu0 + 0.04, wu1 - 0.04, mv1, 0.014 + FLOOR_H * 1.15, 0.08 * sc, idx === 0 ? rgb('#b83b42') : royalBlue, castleStone, 0.02);
     balconyRow(f, mv0 + 0.06, mv1 - 0.06, inEdge, 0.014 + FLOOR_H * 1.48, 0.04 * sc, castleStone, wc(rgb('#3c4450')), true, inSide as 1 | 3);
     mansard(f, wu0 + 0.01, mv0 + 0.01, wu1 - 0.01, mv1 - 0.01, wy + 0.004, 0.14 * sc, royalBlue, activeLit, seed + idx * 41);
+    // Gilded roof ridge cresting & warm shopfront glow strip
+    f.box(f.b.m, (wu0 + wu1) * 0.5, wy + 0.148 * sc, (mv0 + mv1) * 0.5, 0.018 * sc, 0.032 * sc, (mv1 - mv0) * 0.68, gold);
+    if (activeLit > 0) {
+      f.box(f.b.e, inEdge + (inSide === 1 ? 0.026 : -0.026), 0.014 + FLOOR_H * 1.02, (mv0 + mv1) * 0.5, 0.016, 0.018, (mv1 - mv0) * 0.72, rgb('#ffe098'), { e: 2.66 });
+    }
   }
-  // Overhead Main Street festoon garlands (`e = 2.88`)
-  const festCols = [rgb('#ffe28a'), rgb('#ff8c78'), rgb('#70e0ff')];
+  // Warm Champagne-Gold & Rose-Amber Main Street Festoon Garlands (`e = 2.86`)
+  const festCols = [rgb('#ffe498'), rgb('#ffb27a'), rgb('#fff2cc')];
   emitFestoon(f, [-hu * 0.38, 0.36 * sc, hv * 0.24], [hu * 0.38, 0.36 * sc, hv * 0.24], 0.05 * sc, 5, 0.02 * sc, festCols, activeLit);
   emitFestoon(f, [-hu * 0.38, 0.36 * sc, hv * 0.62], [hu * 0.38, 0.36 * sc, hv * 0.62], 0.05 * sc, 5, 0.02 * sc, festCols, activeLit);
 
-  // Arrival Octagonal Victorian Ticket Kiosks + Welcome Arch (+v)
+  // Belle Époque Domed Octagonal Ticket Pavilions (360° lit!) + Grand Curved Welcome Arch (+v)
   for (const su of [-1, 1]) {
-    f.cyl(s, su * hu * 0.56, 0.014, hv * 0.86, 0.10 * sc, 0.14 * sc, castleStone, 8);
-    f.cyl(s, su * hu * 0.56, 0.014 + 0.14 * sc, hv * 0.86, 0.125 * sc, 0.095 * sc, royalBlue, 8, 0.01);
+    const ku = su * hu * 0.56, kv = hv * 0.85;
+    f.cyl(s, ku, 0.014, kv, 0.125 * sc, 0.018 * sc, castleTrim, 8);
+    f.cyl(s, ku, 0.014 + 0.018 * sc, kv, 0.108 * sc, 0.145 * sc, castleStone, 8);
+    f.cyl(s, ku, 0.014 + 0.163 * sc, kv, 0.132 * sc, 0.088 * sc, royalBlue, 8, 0.032 * sc);
+    f.cyl(f.b.m, ku, 0.014 + 0.251 * sc, kv, 0.018 * sc, 0.048 * sc, gold, 6, 0.004 * sc);
     if (activeLit > 0) {
-      f.face(f.b.e, su * hu * 0.56, hv * 0.86 + 0.10 * sc, 0, 1, -0.045 * sc, 0.045 * sc, 0.06, 0.13 * sc, rgb('#ffe09a'), 2.82, 0.004);
+      // 3-sided glowing arched ticket windows (+v, -v, inward)
+      f.face(f.b.e, ku, kv + 0.108 * sc, 0, 1, -0.042 * sc, 0.042 * sc, 0.055 * sc, 0.145 * sc, rgb('#ffe29c'), 2.74, 0.006);
+      f.face(f.b.e, ku, kv - 0.108 * sc, 0, -1, -0.042 * sc, 0.042 * sc, 0.055 * sc, 0.145 * sc, rgb('#ffe29c'), 2.74, 0.006);
+      f.face(f.b.e, ku - su * 0.108 * sc, kv, -su as -1 | 1, 0, -0.042 * sc, 0.042 * sc, 0.055 * sc, 0.145 * sc, rgb('#ffe29c'), 2.74, 0.006);
+      f.cyl(f.b.e, ku, 0.014 + 0.228 * sc, kv, 0.036 * sc, 0.024 * sc, rgb('#ffe8a0'), 6, 0.032 * sc, undefined, 2.82);
     }
   }
-  // Ornate Wrought-Iron & Gold Welcome Entry Arch
-  f.box(s, -hu * 0.30, 0.014, hv * 0.90, 0.048 * sc, 0.24 * sc, 0.048 * sc, castleStone);
-  f.box(s, hu * 0.30, 0.014, hv * 0.90, 0.048 * sc, 0.24 * sc, 0.048 * sc, castleStone);
-  f.box(f.b.m, 0, 0.014 + 0.22 * sc, hv * 0.90, hu * 0.66, 0.036 * sc, 0.036 * sc, gold);
+  // Ornate Wrought-Iron & Gold Curved Welcome Entry Arch
+  for (const su of [-1, 1]) {
+    f.box(s, su * hu * 0.30, 0.014, hv * 0.90, 0.062 * sc, 0.035 * sc, 0.062 * sc, castleTrim);
+    f.box(s, su * hu * 0.30, 0.014 + 0.035 * sc, hv * 0.90, 0.048 * sc, 0.225 * sc, 0.048 * sc, castleStone);
+    f.cyl(f.b.m, su * hu * 0.30, 0.014 + 0.26 * sc, hv * 0.90, 0.022 * sc, 0.048 * sc, gold, 6, 0.004 * sc);
+  }
+  f.box(f.b.m, 0, 0.014 + 0.225 * sc, hv * 0.90, hu * 0.66, 0.040 * sc, 0.040 * sc, gold);
+  f.box(s, 0, 0.014 + 0.265 * sc, hv * 0.90, hu * 0.34, 0.044 * sc, 0.036 * sc, royalBlue);
   if (activeLit > 0) {
-    f.face(f.b.e, 0, hv * 0.90 + 0.02 * sc, 0, 1, -hu * 0.24, hu * 0.24, 0.014 + 0.225 * sc, 0.014 + 0.252 * sc, rgb('#ffe69a'), 2.92, 0.003);
+    f.face(f.b.e, 0, hv * 0.90 + 0.021 * sc, 0, 1, -hu * 0.24, hu * 0.24, 0.014 + 0.230 * sc, 0.014 + 0.260 * sc, rgb('#ffe8a0'), 2.86, 0.005);
+    f.face(f.b.e, 0, hv * 0.90 - 0.021 * sc, 0, -1, -hu * 0.24, hu * 0.24, 0.014 + 0.230 * sc, 0.014 + 0.260 * sc, rgb('#ffe8a0'), 2.86, 0.005);
   }
 
-  // ---- ARTICULATED 7-SPIRE FAIRYTALE CASTLE KEEP (`-0.86*hu..0.86*hu, -0.92*hv..-0.22*hv`) ----
+  // ---- ARTICULATED 7-SPIRE FAIRYTALE CASTLE KEEP (`-0.84*hu..0.84*hu, -0.90*hv..-0.22*hv`) ----
   const kU0 = -hu * 0.84, kU1 = hu * 0.84;
   const kV0 = -hv * 0.90, kV1 = -hv * 0.22;
-  // Tier 1 Curtain Wall with stone buttresses, glowing lancets & gilded Gothic Portal Arch
+  // Tier 1 Curtain Wall with stone buttresses, crenellated battlements, warm wall-wash & gilded Gothic Portal
   const t1H = 0.38 * sc;
+  const t1Top = 0.014 + 0.045 * sc + t1H;
   plinth(f, kU0, kV0, kU1, kV1, 0.014, 0.045 * sc, castleTrim, 0.01);
   f.rbox(s, kU0, kV0, kU1, kV1, 0.014 + 0.045 * sc, t1H, castleStone);
-  parapet(f, kU0, kV0, kU1, kV1, 0.014 + 0.045 * sc + t1H, 0.055 * sc, 0.035 * sc, castleTrim);
-  // Deep Gilded Gothic Entry Portal (`e = 2.86`)
-  archFace(f, f.b.m, 0, kV1, 0, 1, 0, 0.25 * sc, 0.014, 0.36 * sc, gold, 0, 0.008, 10);
+  parapet(f, kU0, kV0, kU1, kV1, t1Top, 0.042 * sc, 0.035 * sc, castleTrim);
+  // Crenellated merlons crowning front & rear curtain walls
+  for (let m = 0; m < 7; m++) {
+    const mu = kU0 + 0.14 * sc + (m / 6) * (kU1 - kU0 - 0.28 * sc);
+    f.box(s, mu, t1Top + 0.042 * sc, kV1 - 0.018 * sc, 0.075 * sc, 0.036 * sc, 0.034 * sc, castleStone);
+    f.box(s, mu, t1Top + 0.042 * sc, kV0 + 0.018 * sc, 0.075 * sc, 0.036 * sc, 0.034 * sc, castleStone);
+  }
+  // Deep Gilded Gothic Entry Portal (`e = 2.84`) + Wrought-Iron Portcullis Bars
+  archFace(f, f.b.m, 0, kV1, 0, 1, 0, 0.26 * sc, 0.014, 0.37 * sc, gold, 0, 0.008, 10);
   archFace(
     f,
     activeLit > 0 ? f.b.e : s,
@@ -875,20 +934,29 @@ function buildThemeParkGate(lot: Lot): void {
     0,
     1,
     0,
-    0.19 * sc,
+    0.195 * sc,
     0.018,
-    0.32 * sc,
+    0.325 * sc,
     activeLit > 0 ? rgb('#ffd882') : rgb('#3a332e'),
-    activeLit > 0 ? 2.86 : 0,
-    0.013,
+    activeLit > 0 ? 2.84 : 0,
+    0.014,
     10
   );
-  // Buttresses & glowing Gothic lancets across Tier 1 front & rear
+  detail(f, () => {
+    // Raised Gothic iron portcullis grid across top half of arch
+    for (const pu of [-0.11, -0.055, 0, 0.055, 0.11]) {
+      f.box(f.b.m, pu * sc, 0.21 * sc, kV1 + 0.018, 0.008 * sc, 0.105 * sc, 0.008 * sc, wc(rgb('#2b323c')));
+    }
+    f.box(f.b.m, 0, 0.24 * sc, kV1 + 0.018, 0.28 * sc, 0.009 * sc, 0.009 * sc, wc(rgb('#2b323c')));
+  });
+  // Buttresses + Warm Champagne-Gold Grazing Uplights (`e = 2.40`) + Glowing Gothic Lancets
   for (const su of [-0.62, -0.38, 0.38, 0.62]) {
     const bu = su * hu;
-    f.box(s, bu, 0.014, kV1 + 0.018 * sc, 0.065 * sc, t1H + 0.045 * sc, 0.045 * sc, castleTrim);
+    f.box(s, bu, 0.014, kV1 + 0.018 * sc, 0.068 * sc, t1H + 0.045 * sc, 0.046 * sc, castleTrim);
     if (activeLit > 0) {
-      f.box(f.b.e, bu, 0.02, kV1 + 0.045 * sc, 0.04 * sc, 0.022, 0.025 * sc, rgb('#ffd484'), { e: 2.65 });
+      f.box(f.b.e, bu, 0.022, kV1 + 0.048 * sc, 0.052 * sc, 0.028, 0.022 * sc, rgb('#ffd688'), { e: 2.52 });
+      // Subtle vertical stone wall-wash bar grazing the curtain wall
+      f.face(f.b.e, bu, kV1 + 0.043 * sc, 0, 1, -0.024 * sc, 0.024 * sc, 0.055 * sc, t1H * 0.85, rgb('#ffdea2'), 2.34, 0.005);
     }
   }
   for (const su of [-0.50, 0.50]) {
@@ -902,50 +970,99 @@ function buildThemeParkGate(lot: Lot): void {
         0,
         nv,
         0,
-        0.055 * sc,
+        0.058 * sc,
         0.14 * sc,
         0.34 * sc,
         activeLit > 0 ? rgb('#ffe09e') : rgb('#4b5d6e'),
-        activeLit > 0 ? 2.75 : 0,
-        0.007,
+        activeLit > 0 ? 2.74 : 0,
+        0.008,
         6
       );
     }
   }
 
-  // Tier 2 Upper Palace (`-0.52*hu..0.52*hu, -0.82*hv..-0.32*hv`) + Backlit Rose Window / Gold Clock
-  const t2Base = 0.014 + 0.045 * sc + t1H;
-  const t2H = 0.34 * sc;
+  // Tier 2 Upper Palace (`-0.52*hu..0.52*hu, -0.82*hv..-0.32*hv`) + TRUE Vertical Gilded Royal Star Clock!
+  const t2Base = t1Top;
+  const t2H = 0.36 * sc;
   f.rbox(s, -hu * 0.52, -hv * 0.82, hu * 0.52, -hv * 0.32, t2Base, t2H, blush);
-  f.gable(s, 0, t2Base + t2H, -hv * 0.57, hu * 1.08, hv * 0.54, 0.22 * sc, royalBlue, true, 0.02);
-  // Glowing Gothic Rose Window / Gold Clock on Tier 2 front
-  f.cyl(f.b.m, 0, t2Base + t2H * 0.52, -hv * 0.32 + 0.01, 0.11 * sc, 0.022, gold, 10);
+  f.gable(s, 0, t2Base + t2H, -hv * 0.57, hu * 1.08, hv * 0.54, 0.23 * sc, royalBlue, true, 0.02);
+  // FIXED Royal Star Clock: flush wall-mounted gilded bezel + glowing dial + vertical clock hands (no sticking-out shelf!)
+  const clkV = -hv * 0.32;
+  const clkY = t2Base + t2H * 0.54;
+  f.box(f.b.m, 0, clkY - 0.11 * sc, clkV + 0.008, 0.22 * sc, 0.22 * sc, 0.016, gold);
   f.face(
     activeLit > 0 ? f.b.e : f.b.g,
     0,
-    -hv * 0.32,
+    clkV + 0.016,
     0,
     1,
-    -0.085 * sc,
-    0.085 * sc,
-    t2Base + t2H * 0.26,
-    t2Base + t2H * 0.78,
-    activeLit > 0 ? rgb('#ffe8a0') : rgb('#557088'),
-    activeLit > 0 ? 2.90 : 0,
-    0.008
+    -0.088 * sc,
+    0.088 * sc,
+    clkY - 0.088 * sc,
+    clkY + 0.088 * sc,
+    activeLit > 0 ? rgb('#fff0b4') : rgb('#557088'),
+    activeLit > 0 ? 2.86 : 0,
+    0.005
   );
+  // Crisp dark-gold clock hands & top pediment crown
+  f.box(f.b.m, 0, clkY, clkV + 0.024, 0.012 * sc, 0.068 * sc, 0.008, wc(rgb('#2c241c')));
+  f.box(f.b.m, 0.028 * sc, clkY - 0.006 * sc, clkV + 0.024, 0.056 * sc, 0.012 * sc, 0.008, wc(rgb('#2c241c')));
+  // Side glowing arched palace windows on Tier 2
+  for (const su of [-1, 1]) {
+    archFace(
+      f,
+      activeLit > 0 ? f.b.e : f.b.g,
+      su * hu * 0.52,
+      -hv * 0.57,
+      su as -1 | 1,
+      0,
+      0,
+      0.065 * sc,
+      t2Base + 0.07 * sc,
+      t2Base + 0.27 * sc,
+      activeLit > 0 ? rgb('#ffe29c') : rgb('#4b5d6e'),
+      activeLit > 0 ? 2.72 : 0,
+      0.008,
+      6
+    );
+  }
 
-  // Tier 3 — 7 Clustered Cobalt-Blue Conical Spires with Sapphire Night Collar Wash (`e = 3.52`) & Gold Finials!
+  // Tier 3 — 7 Clustered Cobalt-Blue Conical Spires with PROUD Exterior Sapphire Collars (`r*1.19`, `e = 3.44`),
+  // 4 Gilded Meridian Ribs, Illuminated Turret Lancets & Golden Finials!
   const emitTurret = (tu: number, tv: number, y0: number, r: number, hShaft: number, hCone: number, hasFlag = false) => {
     f.cyl(s, tu, y0, tv, r, hShaft, castleStone, 10);
-    f.cyl(s, tu, y0 + hShaft, tv, r * 1.14, 0.03 * sc, castleTrim, 10);
-    // Sapphire spire collar wash at night (`e = 3.52` pure-hue blue glow!)
+    // Warm glowing lancet slits on front & sides of turret shaft
     if (activeLit > 0) {
-      f.cyl(f.b.e, tu, y0 + hShaft + 0.03 * sc, tv, r * 1.10, 0.035 * sc, rgb('#4c9aff'), 10, r * 1.06, undefined, 3.52);
+      f.box(f.b.e, tu, y0 + hShaft * 0.55, tv + r + 0.004, r * 0.34, hShaft * 0.26, 0.012, rgb('#ffe09a'), { e: 2.72 });
+      f.box(f.b.e, tu, y0 + hShaft * 0.55, tv - r - 0.004, r * 0.34, hShaft * 0.26, 0.012, rgb('#ffe09a'), { e: 2.72 });
     }
-    f.cyl(s, tu, y0 + hShaft + 0.03 * sc, tv, r * 1.16, hCone, royalBlue, 10, 0.01);
-    f.cyl(f.b.m, tu, y0 + hShaft + 0.03 * sc + hCone, tv, 0.014 * sc, 0.10 * sc, gold, 5, 0.002);
-    if (hasFlag) flagPole(f, tu, tv, y0 + hShaft + 0.03 * sc + hCone + 0.04 * sc, 0.16 * sc, lot.civCol);
+    // Corbelled limestone ring
+    f.cyl(s, tu, y0 + hShaft, tv, r * 1.15, 0.032 * sc, castleTrim, 10);
+    // Conical cobalt-blue spire roof
+    const coneY = y0 + hShaft + 0.032 * sc;
+    f.cyl(s, tu, coneY, tv, r * 1.16, hCone, royalBlue, 10, 0.01);
+    // FIXED Proud Exterior Sapphire Night Collar Ring (`r * 1.21` > `r * 1.16` -> 100% unoccluded!)
+    if (activeLit > 0) {
+      f.cyl(f.b.e, tu, coneY - 0.004 * sc, tv, r * 1.22, 0.042 * sc, rgb('#4ca4ff'), 10, r * 1.17, undefined, 3.44);
+    }
+    // 4 Gilded Meridian Ribs running cleanly outside the cone to the golden finial
+    detail(f, () => {
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+        emitStrut(
+          f,
+          f.b.m,
+          [tu + Math.cos(a) * r * 1.18, coneY + 0.01 * sc, tv + Math.sin(a) * r * 1.18],
+          [tu, coneY + hCone, tv],
+          0.008 * sc,
+          0.004 * sc,
+          gold,
+          4
+        );
+      }
+    });
+    f.cyl(f.b.m, tu, coneY + hCone, tv, 0.015 * sc, 0.11 * sc, gold, 5, 0.002);
+    if (hasFlag) flagPole(f, tu, tv, coneY + hCone + 0.04 * sc, 0.18 * sc, lot.civCol);
   };
   // 4 Outer Corner Turrets
   for (const [tu, tv] of [
@@ -958,19 +1075,30 @@ function buildThemeParkGate(lot: Lot): void {
   }
   // 2 Upper Flanking Belfry Spires
   for (const su of [-1, 1]) {
-    emitTurret(su * hu * 0.34, -hv * 0.56, t2Base, 0.12 * sc, 0.56 * sc, 0.44 * sc);
+    emitTurret(su * hu * 0.34, -hv * 0.56, t2Base, 0.125 * sc, 0.56 * sc, 0.44 * sc);
   }
-  // 1 Soaring Central Grand Fairy-Tale Spire (apex ~1.84*sc!)
-  emitTurret(0, -hv * 0.62, t2Base + t2H * 0.6, 0.18 * sc, 0.52 * sc, 0.64 * sc, true);
+  // 1 Soaring Central Grand Fairy-Tale Spire (apex ~1.88*sc!)
+  emitTurret(0, -hv * 0.62, t2Base + t2H * 0.6, 0.185 * sc, 0.52 * sc, 0.66 * sc, true);
 
-  // Twin soft-feathered celebratory night skybeams rising gracefully behind the castle spires!
-  emitSkyBeam(f, [-hu * 0.42, 0.72 * sc, kV0 + 0.14], [-hu * 0.14, 2.35 * sc, kV0 - 0.10], 0.03 * sc, 0.12 * sc, rgb('#ffe0a2'), 0.42, activeLit);
-  emitSkyBeam(f, [hu * 0.42, 0.72 * sc, kV0 + 0.14], [hu * 0.14, 2.35 * sc, kV0 - 0.10], 0.03 * sc, 0.12 * sc, rgb('#84c8ff'), 0.42, activeLit);
+  // Twin soft-feathered celebratory night skybeams rising gracefully behind the castle spires
+  emitSkyBeam(f, [-hu * 0.42, 0.72 * sc, kV0 + 0.14], [-hu * 0.14, 2.35 * sc, kV0 - 0.10], 0.03 * sc, 0.12 * sc, rgb('#ffe0a2'), 0.36, activeLit);
+  emitSkyBeam(f, [hu * 0.42, 0.72 * sc, kV0 + 0.14], [hu * 0.14, 2.35 * sc, kV0 - 0.10], 0.03 * sc, 0.12 * sc, rgb('#84c8ff'), 0.36, activeLit);
 
   detail(f, () => {
+    // 4 Manicured Conical Topiaries in limestone urns along Main Street forecourt
+    for (const [tu, tv] of [
+      [-hu * 0.30, hv * 0.24],
+      [hu * 0.30, hv * 0.24],
+      [-hu * 0.30, hv * 0.62],
+      [hu * 0.30, hv * 0.62],
+    ]) {
+      f.cyl(s, tu, 0.014, tv, 0.032 * sc, 0.034 * sc, castleStone, 6);
+      f.cyl(s, tu, 0.048 * sc, tv, 0.044 * sc, 0.095 * sc, wc(rgb('#3e8442')), 7, 0.008 * sc);
+      f.cyl(s, tu, 0.125 * sc, tv, 0.026 * sc, 0.048 * sc, wc(rgb('#4d9a4c')), 7, 0.005 * sc);
+    }
     for (const [lu, lv] of [
-      [-hu * 0.22, moatV1 + 0.02],
-      [hu * 0.22, moatV1 + 0.02],
+      [-hu * 0.22, moatV1 + 0.04],
+      [hu * 0.22, moatV1 + 0.04],
       [-hu * 0.28, hv * 0.78],
       [hu * 0.28, hv * 0.78],
     ]) {
@@ -980,7 +1108,7 @@ function buildThemeParkGate(lot: Lot): void {
 }
 
 // ============================================================================
-// 5. EXTRA-BIG MEGA ROLLER COASTER (`roller_coaster`, 4x4 Continuous Loop Coaster)
+// 5. CUSTOMIZABLE 3D MEGA ROLLER COASTER (`roller_coaster`, 4x4 Modular Track Engine)
 // ============================================================================
 
 function buildRollerCoaster(lot: Lot): void {
@@ -991,196 +1119,478 @@ function buildRollerCoaster(lot: Lot): void {
   const s = f.b.s;
   const sc = Math.min(hu, hv) / 2.0; // 1.0 on 4x4 default!
 
-  // Landscaped concrete midway apron + lush green turf infield + turquoise Reflecting Pond under the loop!
+  // Resolve per-lot custom coaster blueprint (falls back to civ saved blueprint -> classic Cyclone!)
+  const civ = lot.state?.getCiv?.(lot.t.ownerCivId);
+  const design = normalizeCustomCoasterDesign(lot.t.customCoaster ?? civ?.themeParkMiniGame?.customCoaster);
+  const spec = compileCustomCoasterSpec(design, sc);
+  const { pts, banks, isLiftPt, isLoopPt, isLaunchPt, isHoldPt, isStationPt, loopAxles } = spec;
+  const trackFrames = computeBishopFrames(pts, banks, true, isLoopPt, loopAxles);
+
+  const isWoodie = design.archetype === 'wooden_cyclone';
+  const isLaunch = design.archetype === 'lsm_launch';
+  const isDive = design.archetype === 'dive_drop';
+  const spineCol = wc(rgb(design.trackHex));
+  const railTop = wc(isWoodie ? rgb('#d8b482') : rgb('#eef2f6'));
+  const steelCol = wc(rgb(design.supportHex));
+  const footCol = wc(rgb('#a49c90'));
+  const rockCol = wc(rgb('#756e66'));
+  const cedar = wc(rgb('#8c6038'));
+
+  // Landscaped concrete midway apron + lush green turf infield + gravel promenade accents
   pad(f, -hu * 0.96, -hv * 0.96, hu * 0.96, hv * 0.96, wc(rgb('#d2cab8')), 0, 0.008);
-  f.rbox(s, -hu * 0.88, -hv * 0.88, hu * 0.88, hv * 0.42, 0.008, 0.005, wc(rgb('#649e46')));
-  // Reflecting pond directly beneath the centerpiece 360° vertical loop
-  const pondU0 = -0.58 * sc, pondU1 = 0.72 * sc;
-  const pondV0 = -0.44 * sc, pondV1 = 0.46 * sc;
-  f.rbox(s, pondU0 - 0.05, pondV0 - 0.05, pondU1 + 0.05, pondV1 + 0.05, 0.013, 0.012, wc(rgb('#cfc5b0')));
-  glowingPool(f, pondU0, pondV0, pondU1, pondV1, 0.026, rgb('#2ebcd8'), activeLit, 3.50);
+  f.rbox(s, -hu * 0.88, -hv * 0.88, hu * 0.88, hv * 0.44, 0.008, 0.005, wc(rgb('#5d9644')));
 
-  // ---- CONTINUOUS 80-POINT 3D HYPER-COASTER CIRCUIT WITH 360° VERTICAL LOOP ----
-  // Piece-wise smooth C1/C2 parametric circuit strictly inside [-1.78*sc, 1.78*sc]^2!
-  const pts: V3[] = [];
-  const banks: number[] = [];
-  const isLoopPt: boolean[] = [];
-  const isLiftPt: boolean[] = [];
-  const pushPt = (u: number, y: number, v: number, bank = 0, lift = false, loop = false) => {
-    pts.push([u * sc, y * sc, v * sc]);
-    banks.push(bank);
-    isLiftPt.push(lift);
-    isLoopPt.push(loop);
-  };
-  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-  const smooth = (t: number) => t * t * (3 - 2 * t);
-
-  // 1. Station straight (-0.80 -> -1.42, v = 1.24, y = 0.22)
-  for (let i = 0; i < 6; i++) {
-    const t = i / 6;
-    pushPt(lerp(-0.55, -1.40, t), 0.22, 1.24, 0);
-  }
-  // 2. Sweeping turn onto Lift Hill (-1.40, 1.24) -> (-1.62, 0.80)
-  for (let i = 0; i < 6; i++) {
-    const t = i / 6;
-    const a = t * Math.PI * 0.5;
-    pushPt(-1.40 - Math.sin(a) * 0.24, 0.22 + smooth(t) * 0.06, 1.24 - (1 - Math.cos(a)) * 0.44, -0.25 * Math.sin(t * Math.PI));
-  }
-  // 3. Towering Chain Lift Hill along west edge (-1.64, v: 0.80 -> -1.48, y: 0.28 -> 1.62!)
-  for (let i = 0; i < 14; i++) {
-    const t = i / 14;
-    pushPt(-1.64, lerp(0.28, 1.62, smooth(t)), lerp(0.80, -1.42, t), 0, true, false);
-  }
-  // 4. Panoramic Crest Turn across north back (-1.64 -> -0.10, v: -1.42 -> -1.60, y: 1.62 -> 1.56)
-  for (let i = 0; i < 8; i++) {
-    const t = i / 8;
-    const a = t * Math.PI;
-    pushPt(lerp(-1.64, -0.32, t), 1.62 - Math.sin(a * 0.5) * 0.08, -1.42 - Math.sin(a) * 0.22, 0.35 * Math.sin(a));
-  }
-  // 5. Swooping First Drop diving toward the Vertical Loop (-0.32, -1.42 -> -0.05, -0.18, y: 1.54 -> 0.26)
-  for (let i = 0; i < 10; i++) {
-    const t = i / 10;
-    pushPt(lerp(-0.32, -0.06, smooth(t)), lerp(1.54, 0.26, smooth(t)), lerp(-1.42, -0.18, t), 0);
-  }
-  // 6. CENTERPIECE 360° VERTICAL CLOTHOID LOOP (v-y plane with gentle u helical offset -0.06 -> +0.26!)
-  const loopSteps = 20;
-  const loopCy = 0.72, loopR = 0.46;
-  for (let i = 0; i < loopSteps; i++) {
-    const t = i / loopSteps;
-    const ang = -Math.PI * 0.5 + t * Math.PI * 2;
-    const u = lerp(-0.06, 0.26, t);
-    const v = -0.18 + Math.cos(ang) * loopR * 0.88;
-    const y = loopCy + Math.sin(ang) * loopR;
-    pushPt(u, y, v, 0, false, true);
-  }
-  // 7. Exit Loop & Banked Eastern Airtime Camelback (u: 0.26 -> 1.58, v: -0.18 -> -1.10 -> 0.55)
-  for (let i = 0; i < 12; i++) {
-    const t = i / 12;
-    const u = lerp(0.26, 1.58, smooth(t));
-    const v = -0.18 + Math.sin(t * Math.PI) * 0.85 - t * 0.62;
-    const y = 0.26 + Math.sin(t * Math.PI) * 0.74;
-    pushPt(u, y, v, 0.52 * Math.sin(t * Math.PI));
-  }
-  // 8. 30° Banked SE Return Helix & Brake Run rejoining Station (1.58, -0.80 -> -0.55, 1.24)
-  for (let i = 0; i < 14; i++) {
-    const t = i / 14;
-    const sT = smooth(t);
-    const u = lerp(1.58, -0.55, sT);
-    const v = lerp(-0.80, 1.24, Math.pow(t, 0.78)) + Math.sin(t * Math.PI) * 0.34;
-    const y = 0.26 + Math.sin(t * Math.PI) * 0.42 * (1 - t * 0.65);
-    pushPt(u, Math.max(0.22, y), v, 0.48 * Math.sin(t * Math.PI));
+  // Sculpted Rock-Rimmed Splash Lagoon (Tier-1 sapphire `e = 3.20` + bright fountain geyser `e = 3.46`)
+  if (design.hasSplashPool) {
+    const lcU = Math.max(-0.55 * sc, Math.min(0.65 * sc, spec.splashCenter[0]));
+    const lcV = Math.max(-0.45 * sc, Math.min(0.32 * sc, spec.splashCenter[1]));
+    const pondU0 = lcU - 0.56 * sc, pondU1 = lcU + 0.56 * sc;
+    const pondV0 = lcV - 0.38 * sc, pondV1 = lcV + 0.38 * sc;
+    f.rbox(s, pondU0 - 0.055, pondV0 - 0.055, pondU1 + 0.055, pondV1 + 0.055, 0.013, 0.012, wc(rgb('#cfc5b0')));
+    glowingPool(f, pondU0, pondV0, pondU1, pondV1, 0.026, rgb('#1d8db2'), activeLit, 3.20);
+    if (activeLit > 0) {
+      f.flat(f.b.e, pondU0 + 0.02, pondV0 + 0.02, pondU1 - 0.02, pondV0 + 0.05, 0.029, rgb('#60e4fa'), 3.38);
+      f.flat(f.b.e, pondU0 + 0.02, pondV1 - 0.05, pondU1 - 0.02, pondV1 - 0.02, 0.029, rgb('#60e4fa'), 3.38);
+    }
+    // Natural limestone boulders & animated-look shimmering splash geyser plume
+    for (const [bu, bv, br] of [
+      [pondU0 - 0.03, pondV0 + 0.06, 0.095],
+      [pondU1 + 0.02, pondV0 + 0.10, 0.085],
+      [pondU0 + 0.14, pondV1 + 0.03, 0.075],
+      [pondU1 - 0.12, pondV1 + 0.02, 0.080],
+    ]) {
+      f.cyl(s, bu, 0.013, bv, br * sc, 0.055 * sc, rockCol, 7, br * 0.62 * sc);
+    }
+    f.cyl(
+      activeLit > 0 ? f.b.e : f.b.g,
+      lcU,
+      0.028,
+      lcV,
+      0.042 * sc,
+      0.13 * sc,
+      rgb('#7ef0ff'),
+      8,
+      0.014 * sc,
+      undefined,
+      activeLit > 0 ? 3.46 : 0
+    );
   }
 
-  // Swept continuous crimson spine + silver rail top (`emitSweptProfile`, closedPath: true -> ZERO gaps!)
-  const spineCol = wc(rgb('#d9382e'));
-  const railTop = wc(rgb('#eef2f6'));
-  const trackProfile: Array<[number, number]> = [
-    [-0.044 * sc, -0.022 * sc],
-    [0.044 * sc, -0.022 * sc],
-    [0.044 * sc, 0.022 * sc],
-    [-0.044 * sc, 0.022 * sc],
-  ];
-  emitSweptProfile(f, f.b.m, pts, trackProfile, banks, spineCol, railTop, true);
-
-  // Glowing Continuous Night LED Chase Ribbons along Lift Hill (`3.82` gold-coral) & Vertical Loop (`3.78` electric cyan!)
-  if (activeLit > 0) {
-    const ledProf: Array<[number, number]> = [
-      [-0.048 * sc, -0.026 * sc],
-      [0.048 * sc, -0.026 * sc],
-      [0.048 * sc, -0.012 * sc],
-      [-0.048 * sc, -0.012 * sc],
+  // ---- ARCHETYPE-DRIVEN 3D TRACK SPLINE (3-Rail Tubular Steel OR Laminated Timber Bed!) ----
+  if (isWoodie) {
+    // Wide laminated timber track deck + side catwalk planks
+    const woodDeckProf: Array<[number, number]> = [
+      [-0.062 * sc, -0.026 * sc],
+      [0.062 * sc, -0.026 * sc],
+      [0.062 * sc, 0.010 * sc],
+      [-0.062 * sc, 0.010 * sc],
     ];
-    const liftPts = pts.filter((_, i) => isLiftPt[i]);
-    if (liftPts.length >= 2) emitSweptProfile(f, f.b.e, liftPts, ledProf, null, rgb('#ffae42'), rgb('#ffae42'), false, 3.82);
-    const loopPts = pts.filter((_, i) => isLoopPt[i]);
-    if (loopPts.length >= 2) emitSweptProfile(f, f.b.e, loopPts, ledProf, null, rgb('#36ecff'), rgb('#36ecff'), false, 3.78);
+    emitSweptProfile(f, s, pts, woodDeckProf, banks, spineCol, railTop, true, 0, true, trackFrames);
+    // Twin sleek beveled brushed-steel running rails atop timber deck (45° angled ridge -> zero coplanar!)
+    for (const side of [-0.040 * sc, 0.040 * sc]) {
+      const stripProf: Array<[number, number]> = [
+        [side - 0.010 * sc, 0.015 * sc],
+        [side, 0.025 * sc],
+        [side + 0.010 * sc, 0.015 * sc],
+      ];
+      emitSweptProfile(f, f.b.m, pts, stripProf, banks, wc(rgb('#dce2ea')), wc(rgb('#f0f4f8')), true, 0, false, trackFrames);
+    }
+  } else {
+    // 3-Rail Steel Box/Triangular Spine (B&M wide box for Dive, sleek tubular triangular truss for Steel/LSM!)
+    const halfW = isDive ? 0.056 * sc : 0.044 * sc;
+    const spineProf: Array<[number, number]> = isDive
+      ? [
+          [-halfW * 0.72, -0.036 * sc],
+          [halfW * 0.72, -0.036 * sc],
+          [halfW * 0.72, 0.006 * sc],
+          [-halfW * 0.72, 0.006 * sc],
+        ]
+      : [
+          [0, -0.040 * sc],
+          [halfW * 0.88, 0.004 * sc],
+          [-halfW * 0.88, 0.004 * sc],
+        ];
+    emitSweptProfile(f, f.b.m, pts, spineProf, banks, spineCol, shade(spineCol, 1.12), true, 0, true, trackFrames);
+    // Twin elevated metallic silver running rails (sleek angled tubular cap -> zero bottom coplanar with box spine!)
+    for (const side of [-halfW, halfW]) {
+      const railProf: Array<[number, number]> = [
+        [side - 0.011 * sc, 0.011 * sc],
+        [side, 0.024 * sc],
+        [side + 0.011 * sc, 0.011 * sc],
+      ];
+      emitSweptProfile(f, f.b.m, pts, railProf, banks, shade(spineCol, 0.92), railTop, true, 0, false, trackFrames);
+    }
+    // Cross-ties joining tubular rails along the spine (`detail`)
+    detail(f, () => {
+      for (let i = 0; i < pts.length; i += 2) {
+        const p = pts[i];
+        const r = trackFrames.rights[i];
+        const u = trackFrames.ups[i];
+        const a: V3 = [p[0] - r[0] * halfW + u[0] * 0.008 * sc, p[1] - r[1] * halfW + u[1] * 0.008 * sc, p[2] - r[2] * halfW + u[2] * 0.008 * sc];
+        const b: V3 = [p[0] + r[0] * halfW + u[0] * 0.008 * sc, p[1] + r[1] * halfW + u[1] * 0.008 * sc, p[2] + r[2] * halfW + u[2] * 0.008 * sc];
+        emitStrut(f, f.b.m, a, b, 0.008 * sc, 0.008 * sc, shade(spineCol, 0.88), 4);
+      }
+    });
   }
 
-  // Structural Angled Twin A-Frame Steel Trestle Legs (`emitStrut`, `#e6dfd3`) on concrete footings
-  const steelCol = wc(rgb('#e6dfd3'));
-  const footCol = wc(rgb('#a8a095'));
-  for (let i = 0; i < pts.length; i += 3) {
-    if (isLoopPt[i] && pts[i][1] > 0.65 * sc) continue; // Keep upper vertical loop clean & self-supporting!
+  // ---- CHAIN LIFT EVACUATION CATWALK, LSM LAUNCH STATORS & DIVE HOLD DECK ----
+  detail(f, () => {
+    const liftSide = 0.088 * sc;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const r = trackFrames.rights[i];
+      const u = trackFrames.ups[i];
+      if (isLiftPt[i]) {
+        const pNext = pts[(i + 1) % pts.length];
+        if (isLiftPt[(i + 1) % pts.length]) {
+          const rN = trackFrames.rights[(i + 1) % pts.length];
+          const cwA: V3 = [p[0] + r[0] * liftSide, p[1] - 0.005 * sc, p[2] + r[2] * liftSide];
+          const cwB: V3 = [pNext[0] + rN[0] * liftSide, pNext[1] - 0.005 * sc, pNext[2] + rN[2] * liftSide];
+          emitStrut(f, f.b.m, cwA, cwB, 0.018 * sc, 0.018 * sc, shade(steelCol, 0.84), 4);
+          // Safety handrail along outer lift stair edge
+          emitStrut(f, f.b.m, [cwA[0], cwA[1] + 0.055 * sc, cwA[2]], [cwB[0], cwB[1] + 0.055 * sc, cwB[2]], 0.006 * sc, 0.006 * sc, railTop, 4);
+        }
+      } else if (isLaunchPt[i]) {
+        // Electromagnetic LSM stator fin modules flanking the launch trench!
+        for (const side of [-0.068 * sc, 0.068 * sc]) {
+          const fx = p[0] + r[0] * side;
+          const fy = p[1] + 0.012 * sc;
+          const fz = p[2] + r[2] * side;
+          f.box(
+            activeLit > 0 ? f.b.e : f.b.m,
+            fx,
+            fy,
+            fz,
+            0.022 * sc,
+            0.036 * sc,
+            0.028 * sc,
+            activeLit > 0 ? rgb('#36f0ff') : wc(rgb('#385878')),
+            { e: activeLit > 0 ? 3.72 : 0 }
+          );
+        }
+      } else if (isHoldPt[i]) {
+        // Dive Coaster elevated cantilevered holding-brake inspection platform
+        f.box(f.b.m, p[0] + r[0] * 0.11 * sc, p[1] - 0.02 * sc, p[2] + r[2] * 0.11 * sc, 0.095 * sc, 0.020 * sc, 0.095 * sc, steelCol);
+      }
+      void u;
+    }
+  });
+
+  // ---- FULL-CIRCUIT DOUBLE-SIDED NIGHT LIGHTING SPECTACLE (`lightingMode`, strictly `activeLit > 0`) ----
+  if (activeLit > 0) {
+    const ledBase = isDive ? 0.072 * sc : 0.058 * sc;
+    const ledOut = ledBase + 0.014 * sc;
+    const ledRightProf: Array<[number, number]> = [
+      [ledBase, 0.002 * sc],
+      [ledOut, -0.010 * sc],
+      [ledOut, 0.014 * sc],
+    ];
+    const ledLeftProf: Array<[number, number]> = [
+      [-ledOut, -0.010 * sc],
+      [-ledBase, 0.002 * sc],
+      [-ledOut, 0.014 * sc],
+    ];
+    if (design.lightingMode === 'vintage_bulbs') {
+      // Classic Coney Island warm 2700K incandescent chase bulbs along BOTH track rails!
+      for (let i = 0; i < pts.length; i += 2) {
+        const p = pts[i];
+        const r = trackFrames.rights[i];
+        const u = trackFrames.ups[i];
+        for (const side of [-0.068 * sc, 0.068 * sc]) {
+          f.box(
+            f.b.e,
+            p[0] + r[0] * side + u[0] * 0.014 * sc,
+            p[1] + r[1] * side + u[1] * 0.014 * sc,
+            p[2] + r[2] * side + u[2] * 0.014 * sc,
+            0.022 * sc,
+            0.022 * sc,
+            0.022 * sc,
+            rgb('#ffe296'),
+            { e: 2.86 }
+          );
+        }
+      }
+    } else {
+      const baseCol =
+        design.lightingMode === 'launch_surge'
+          ? rgb('#32ecff')
+          : design.lightingMode === 'spotlight_crown'
+            ? rgb('#ffd87a')
+            : rgb('#ff8452');
+      const baseE = design.lightingMode === 'launch_surge' ? 3.60 : 3.48;
+      // Full-circuit double-sided accent neon rails so ZERO 70% dark track stretches exist at night!
+      emitSweptProfile(f, f.b.e, pts, ledRightProf, null, baseCol, baseCol, true, baseE, true, trackFrames);
+      emitSweptProfile(f, f.b.e, pts, ledLeftProf, null, baseCol, baseCol, true, baseE, true, trackFrames);
+
+      // Highlight lift hill in warm golden amber & vertical loops in vibrant sapphire-cyan!
+      const emitSubGlow = (mask: readonly boolean[], col: RGB, eVal: number) => {
+        let start = -1;
+        for (let i = 0; i <= pts.length; i++) {
+          const on = i < pts.length && mask[i];
+          if (on && start < 0) start = i;
+          if (!on && start >= 0) {
+            if (i - start >= 2) {
+              const subPts = pts.slice(start, i);
+              const subFr = { rights: trackFrames.rights.slice(start, i), ups: trackFrames.ups.slice(start, i) };
+              const hiR: Array<[number, number]> = [[0.064 * sc, 0.016 * sc], [0.078 * sc, 0.008 * sc], [0.078 * sc, 0.024 * sc]];
+              const hiL: Array<[number, number]> = [[-0.078 * sc, 0.008 * sc], [-0.064 * sc, 0.016 * sc], [-0.078 * sc, 0.024 * sc]];
+              emitSweptProfile(f, f.b.e, subPts, hiR, null, col, col, false, eVal, true, subFr);
+              emitSweptProfile(f, f.b.e, subPts, hiL, null, col, col, false, eVal, true, subFr);
+            }
+            start = -1;
+          }
+        }
+      };
+      emitSubGlow(isLiftPt, rgb('#ffbe4a'), 3.66);
+      emitSubGlow(isLoopPt, rgb('#36f0ff'), 3.72);
+      if (isLaunch) emitSubGlow(isLaunchPt, rgb('#ff42a8'), 3.76);
+    }
+
+    // Subtle upward architectural skybeams illuminating the crest / loop crown
+    const pkBeam = pts[spec.peakIdx];
+    const beamStrength = design.lightingMode === 'spotlight_crown' ? 0.34 : 0.22;
+    const beamCol = design.lightingMode === 'launch_surge' ? rgb('#52e8ff') : rgb('#ffe29c');
+    emitSkyBeam(f, [pkBeam[0], 0.04, pkBeam[2]], [pkBeam[0], pkBeam[1] + 0.55 * sc, pkBeam[2]], 0.03 * sc, 0.14 * sc, beamCol, beamStrength, activeLit);
+    if (design.lightingMode === 'spotlight_crown') {
+      emitSkyBeam(f, [0.08 * sc, 0.04, -0.18 * sc], [0.08 * sc, 1.85 * sc, -0.18 * sc], 0.03 * sc, 0.15 * sc, rgb('#82ccff'), 0.30, activeLit);
+    }
+  }
+
+  // ---- STRUCTURAL SUPPORTS: NORMAL-ALIGNED STEEL A-FRAMES OR DENSE WOODEN LATTICE TRESTLE ----
+  const supportStep = isWoodie ? 2 : 3;
+  for (let i = 0; i < pts.length; i += supportStep) {
+    if (isStationPt[i]) continue;
+    if (design.hasTunnel && Math.abs(i - spec.tunnelIdx) <= 2) continue;
+    if (design.hasHeadchopper && Math.abs(i - spec.headchopperIdx) <= 1) continue;
     const p = pts[i];
     if (p[1] < 0.24 * sc) continue;
-    const spread = Math.min(0.24 * sc, 0.06 * sc + p[1] * 0.11);
-    const legA: V3 = [p[0] - spread, 0.014, p[2] - spread * 0.45];
-    const legB: V3 = [p[0] + spread, 0.014, p[2] + spread * 0.45];
-    const topP: V3 = [p[0], p[1] - 0.02 * sc, p[2]];
-    emitStrut(f, f.b.m, legA, topP, 0.022 * sc, 0.016 * sc, steelCol, 4);
-    emitStrut(f, f.b.m, legB, topP, 0.022 * sc, 0.016 * sc, steelCol, 4);
-    f.box(s, legA[0], 0.008, legA[2], 0.06 * sc, 0.02, 0.06 * sc, footCol);
-    f.box(s, legB[0], 0.008, legB[2], 0.06 * sc, 0.02, 0.06 * sc, footCol);
-    // Mid-height horizontal tie collar on tall bents
-    if (p[1] > 0.72 * sc) {
-      const midA: V3 = [(legA[0] + topP[0]) * 0.5, (legA[1] + topP[1]) * 0.5, (legA[2] + topP[2]) * 0.5];
-      const midB: V3 = [(legB[0] + topP[0]) * 0.5, (legB[1] + topP[1]) * 0.5, (legB[2] + topP[2]) * 0.5];
-      emitStrut(f, f.b.m, midA, midB, 0.012 * sc, 0.012 * sc, shade(steelCol, 0.92), 4);
+    // Project local track `right` horizontally so bents sit cleanly perpendicular to the rail!
+    const r = trackFrames.rights[i];
+    const hLen = Math.hypot(r[0], r[2]);
+    const hRx = hLen > 0.05 ? r[0] / hLen : 1;
+    const hRz = hLen > 0.05 ? r[2] / hLen : 0;
+
+    if (isLoopPt[i]) {
+      // Only brace lower loop shoulders (keep upper 360° arch clean & self-supporting!)
+      if (p[1] > 0.68 * sc) continue;
+      const spread = 0.20 * sc;
+      const legA: V3 = [Math.max(-hu * 0.90, Math.min(hu * 0.90, p[0] - hRx * spread)), 0.014, Math.max(-hv * 0.90, Math.min(hv * 0.90, p[2] - hRz * spread))];
+      const legB: V3 = [Math.max(-hu * 0.90, Math.min(hu * 0.90, p[0] + hRx * spread)), 0.014, Math.max(-hv * 0.90, Math.min(hv * 0.90, p[2] + hRz * spread))];
+      const topP: V3 = [p[0], p[1] - 0.036 * sc, p[2]];
+      emitStrut(f, f.b.m, legA, topP, 0.024 * sc, 0.017 * sc, steelCol, 4);
+      emitStrut(f, f.b.m, legB, topP, 0.024 * sc, 0.017 * sc, steelCol, 4);
+      f.box(s, legA[0], 0.008, legA[2], 0.068 * sc, 0.024, 0.068 * sc, footCol);
+      f.box(s, legB[0], 0.008, legB[2], 0.068 * sc, 0.024, 0.068 * sc, footCol);
+      continue;
     }
-  }
 
-  // Red summit aviation beacon atop Lift Hill crest (`e = 1.0`)
-  const peakIdx = 26;
-  const pk = pts[peakIdx];
-  f.cyl(f.b.m, pk[0], pk[1] + 0.02 * sc, pk[2], 0.01 * sc, 0.12 * sc, steelCol, 5);
-  if (activeLit > 0) {
-    f.box(f.b.e, pk[0], pk[1] + 0.13 * sc, pk[2], 0.036 * sc, 0.036 * sc, 0.036 * sc, rgb('#ff3838'), { e: 1.0 });
-  }
-
-  // 2 Articulated 4-Car Coaster Trains oriented smoothly along the track (1 on Lift Hill, 1 soaring in Loop!)
-  const emitTrain = (startIdx: number, bodyCol: RGB) => {
-    for (let c = 0; c < 4; c++) {
-      const i0 = (startIdx + c) % pts.length;
-      const i1 = (startIdx + c + 1) % pts.length;
-      const p0: V3 = [pts[i0][0], pts[i0][1] + 0.036 * sc, pts[i0][2]];
-      const p1: V3 = [pts[i1][0], pts[i1][1] + 0.036 * sc, pts[i1][2]];
-      emitStrut(f, f.b.s, p0, p1, 0.042 * sc, 0.040 * sc, bodyCol, 4, 0, true);
-      if (c === 3 && activeLit > 0) {
-        f.box(f.b.e, p1[0], p1[1], p1[2], 0.032 * sc, 0.024 * sc, 0.032 * sc, rgb('#fff0a8'), { e: 2.95 });
+    if (isWoodie) {
+      // Authentic Coney Island Cyclone whitewashed timber lattice bent!
+      const bW = Math.min(0.18 * sc, 0.075 * sc + p[1] * 0.065);
+      const tW = 0.064 * sc;
+      const bA: V3 = [Math.max(-hu * 0.90, Math.min(hu * 0.90, p[0] - hRx * bW)), 0.014, Math.max(-hv * 0.90, Math.min(hv * 0.90, p[2] - hRz * bW))];
+      const bB: V3 = [Math.max(-hu * 0.90, Math.min(hu * 0.90, p[0] + hRx * bW)), 0.014, Math.max(-hv * 0.90, Math.min(hv * 0.90, p[2] + hRz * bW))];
+      const tA: V3 = [p[0] - hRx * tW, p[1] - 0.042 * sc, p[2] - hRz * tW];
+      const tB: V3 = [p[0] + hRx * tW, p[1] - 0.042 * sc, p[2] + hRz * tW];
+      emitStrut(f, s, bA, tA, 0.017 * sc, 0.014 * sc, steelCol, 4);
+      emitStrut(f, s, bB, tB, 0.017 * sc, 0.014 * sc, steelCol, 4);
+      emitStrut(f, s, tA, tB, 0.012 * sc, 0.012 * sc, shade(steelCol, 0.92), 4);
+      // Multi-bay horizontal ledgers & diagonal timber X-bracing
+      const bays = Math.max(1, Math.min(4, Math.floor(p[1] / (0.34 * sc))));
+      for (let b = 0; b < bays; b++) {
+        const f0 = b / bays, f1 = (b + 1) / bays;
+        const l0: V3 = [bA[0] + (tA[0] - bA[0]) * f0, bA[1] + (tA[1] - bA[1]) * f0, bA[2] + (tA[2] - bA[2]) * f0];
+        const r0: V3 = [bB[0] + (tB[0] - bB[0]) * f0, bB[1] + (tB[1] - bB[1]) * f0, bB[2] + (tB[2] - bB[2]) * f0];
+        const l1: V3 = [bA[0] + (tA[0] - bA[0]) * f1, bA[1] + (tA[1] - bA[1]) * f1, bA[2] + (tA[2] - bA[2]) * f1];
+        const r1: V3 = [bB[0] + (tB[0] - bB[0]) * f1, bB[1] + (tB[1] - bB[1]) * f1, bB[2] + (tB[2] - bB[2]) * f1];
+        if (b > 0) emitStrut(f, s, l0, r0, 0.010 * sc, 0.010 * sc, shade(steelCol, 0.90), 4);
+        if (b % 2 === 0) emitStrut(f, s, l0, r1, 0.008 * sc, 0.008 * sc, shade(steelCol, 0.86), 4);
+        else emitStrut(f, s, r0, l1, 0.008 * sc, 0.008 * sc, shade(steelCol, 0.86), 4);
+      }
+      f.box(s, bA[0], 0.008, bA[2], 0.052 * sc, 0.023, 0.052 * sc, footCol);
+      f.box(s, bB[0], 0.008, bB[2], 0.052 * sc, 0.023, 0.052 * sc, footCol);
+    } else {
+      // True track-normal Steel A-Frame / V-Bent with chamfered concrete footers & tie collar
+      const spread = Math.min(0.24 * sc, 0.07 * sc + p[1] * 0.105);
+      const legA: V3 = [Math.max(-hu * 0.90, Math.min(hu * 0.90, p[0] - hRx * spread)), 0.014, Math.max(-hv * 0.90, Math.min(hv * 0.90, p[2] - hRz * spread))];
+      const legB: V3 = [Math.max(-hu * 0.90, Math.min(hu * 0.90, p[0] + hRx * spread)), 0.014, Math.max(-hv * 0.90, Math.min(hv * 0.90, p[2] + hRz * spread))];
+      const topP: V3 = [p[0], p[1] - 0.036 * sc, p[2]];
+      const legR = isDive ? 0.028 * sc : 0.022 * sc;
+      emitStrut(f, f.b.m, legA, topP, legR, legR * 0.72, steelCol, 5);
+      emitStrut(f, f.b.m, legB, topP, legR, legR * 0.72, steelCol, 5);
+      f.box(s, legA[0], 0.008, legA[2], 0.068 * sc, 0.022, 0.068 * sc, footCol);
+      f.box(s, legB[0], 0.008, legB[2], 0.068 * sc, 0.022, 0.068 * sc, footCol);
+      if (p[1] > 0.68 * sc) {
+        const midA: V3 = [(legA[0] + topP[0]) * 0.5, (legA[1] + topP[1]) * 0.5, (legA[2] + topP[2]) * 0.5];
+        const midB: V3 = [(legB[0] + topP[0]) * 0.5, (legB[1] + topP[1]) * 0.5, (legB[2] + topP[2]) * 0.5];
+        emitStrut(f, f.b.m, midA, midB, 0.013 * sc, 0.013 * sc, shade(steelCol, 0.92), 4);
       }
     }
-  };
-  emitTrain(18, wc(rgb('#f2c037'))); // Gold train climbing lift hill
-  emitTrain(50, wc(rgb('#2c88e0'))); // Electric blue train soaring through vertical loop!
-
-  // Grand Red-Roofed Gabled Station Pavilion (`v = 1.04..1.52*sc`) + Retro "CYCLONE" Neon Entry Arch!
-  const stU0 = -1.30 * sc, stU1 = -0.28 * sc;
-  const stV0 = 0.98 * sc, stV1 = 1.54 * sc;
-  f.rbox(s, stU0, stV0, stU1, stV1, 0.008, 0.21 * sc, wc(rgb('#e5dbc6')));
-  f.gable(s, (stU0 + stU1) * 0.5, 0.218 * sc, (stV0 + stV1) * 0.5, stU1 - stU0 + 0.08 * sc, stV1 - stV0 + 0.08 * sc, 0.16 * sc, spineCol, true, 0.02);
-  stripedAwning(f, 0, stU0 + 0.04, stU1 - 0.04, stV1, 0.19 * sc, 0.14 * sc, spineCol, rgb('#f4ede0'), 0.022);
-  if (activeLit > 0) {
-    f.face(f.b.e, (stU0 + stU1) * 0.5, stV1, 0, 1, -(stU1 - stU0) * 0.36, (stU1 - stU0) * 0.36, 0.06 * sc, 0.15 * sc, rgb('#ffe098'), 2.86, 0.006);
   }
-  // Retro "CYCLONE" Neon Entry Arch on +v midway (`u = 0.42*sc, v = 1.72*sc`)
-  const arU = 0.42 * sc, arV = 1.72 * sc;
-  f.box(s, arU - 0.28 * sc, 0.008, arV, 0.055 * sc, 0.30 * sc, 0.055 * sc, spineCol);
-  f.box(s, arU + 0.28 * sc, 0.008, arV, 0.055 * sc, 0.30 * sc, 0.055 * sc, spineCol);
-  f.box(s, arU, 0.25 * sc, arV, 0.68 * sc, 0.085 * sc, 0.065 * sc, wc(rgb('#2f3a4a')));
+
+  // Red summit aviation beacon atop tallest peak (`e = 1.0`)
+  const pk = pts[spec.peakIdx];
+  f.cyl(f.b.m, pk[0], pk[1] + 0.02 * sc, pk[2], 0.01 * sc, 0.13 * sc, steelCol, 5);
   if (activeLit > 0) {
-    f.face(f.b.e, arU, arV + 0.036 * sc, 0, 1, -0.28 * sc, 0.28 * sc, 0.265 * sc, 0.32 * sc, rgb('#ff5440'), 0.98, 0.004);
+    f.box(f.b.e, pk[0], pk[1] + 0.14 * sc, pk[2], 0.038 * sc, 0.038 * sc, 0.038 * sc, rgb('#ff3838'), { e: 1.0 });
+  }
+
+  // ---- TRACK-INTEGRATED SCENERY ENVELOPES: TUNNEL & HEADCHOPPER PORTAL ARCH ----
+  if (design.hasTunnel) {
+    const ti = spec.tunnelIdx;
+    const tp = pts[ti];
+    const tR = trackFrames.rights[ti];
+    const tT = trackFrames.tangents[ti];
+    const tHLen = Math.hypot(tT[0], tT[2]);
+    if (tp[1] < 0.72 * sc && tHLen > 0.2) {
+      const fU = tT[0] / tHLen, fV = tT[2] / tHLen;
+      const rU = -fV, rV = fU;
+      const tunCol = wc(isWoodie ? rgb('#78543a') : rgb('#525864'));
+      const archHalfW = 0.17 * sc;
+      const archH = 0.25 * sc;
+      // 4 arched tunnel ribs spanning smoothly along the track (wide clearance -> zero train clipping!)
+      for (const along of [-0.24 * sc, -0.08 * sc, 0.08 * sc, 0.24 * sc]) {
+        const cx = tp[0] + fU * along;
+        const cz = tp[2] + fV * along;
+        const baseY = Math.max(0.014, tp[1] - 0.12 * sc);
+        const topY = tp[1] + archH;
+        const pL0: V3 = [cx - rU * archHalfW, baseY, cz - rV * archHalfW];
+        const pL1: V3 = [cx - rU * archHalfW, topY - 0.06 * sc, cz - rV * archHalfW];
+        const pMid: V3 = [cx, topY, cz];
+        const pR1: V3 = [cx + rU * archHalfW, topY - 0.06 * sc, cz + rV * archHalfW];
+        const pR0: V3 = [cx + rU * archHalfW, baseY, cz + rV * archHalfW];
+        emitStrut(f, s, pL0, pL1, 0.026 * sc, 0.024 * sc, tunCol, 4);
+        emitStrut(f, s, pL1, pMid, 0.024 * sc, 0.022 * sc, tunCol, 4);
+        emitStrut(f, s, pMid, pR1, 0.022 * sc, 0.024 * sc, tunCol, 4);
+        emitStrut(f, s, pR1, pR0, 0.024 * sc, 0.026 * sc, tunCol, 4);
+        if (activeLit > 0 && Math.abs(along) > 0.20 * sc) {
+          // Warm portal entrance sconces on front & back ribs
+          f.box(f.b.e, pMid[0], pMid[1] + 0.014 * sc, pMid[2], 0.044 * sc, 0.022 * sc, 0.044 * sc, isLaunch ? rgb('#36f0ff') : rgb('#ffe296'), { e: isLaunch ? 3.66 : 2.82 });
+        }
+      }
+      // Roof shell planks connecting front & back tunnel ribs
+      const rA = -0.25 * sc, rB = 0.25 * sc;
+      for (const sgn of [-1, 1]) {
+        const l0: V3 = [tp[0] + fU * rA + rU * sgn * archHalfW, tp[1] + archH - 0.06 * sc, tp[2] + fV * rA + rV * sgn * archHalfW];
+        const l1: V3 = [tp[0] + fU * rB + rU * sgn * archHalfW, tp[1] + archH - 0.06 * sc, tp[2] + fV * rB + rV * sgn * archHalfW];
+        const m0: V3 = [tp[0] + fU * rA, tp[1] + archH, tp[2] + fV * rA];
+        const m1: V3 = [tp[0] + fU * rB, tp[1] + archH, tp[2] + fV * rB];
+        emitStrut(f, s, l0, l1, 0.024 * sc, 0.024 * sc, shade(tunCol, 0.92), 4);
+        emitStrut(f, s, m0, m1, 0.024 * sc, 0.024 * sc, shade(tunCol, 1.05), 4);
+      }
+    }
+    void tR;
+  }
+
+  if (design.hasHeadchopper) {
+    const hi = spec.headchopperIdx;
+    const hp = pts[hi];
+    const hT = trackFrames.tangents[hi];
+    const hLen = Math.hypot(hT[0], hT[2]);
+    if (hp[1] < 1.05 * sc && hLen > 0.2) {
+      const fU = hT[0] / hLen, fV = hT[2] / hLen;
+      const rU = -fV, rV = fU;
+      const span = 0.20 * sc;
+      const topY = hp[1] + 0.24 * sc;
+      const pL: V3 = [Math.max(-hu * 0.88, Math.min(hu * 0.88, hp[0] - rU * span)), 0.014, Math.max(-hv * 0.88, Math.min(hv * 0.88, hp[2] - rV * span))];
+      const pR: V3 = [Math.max(-hu * 0.88, Math.min(hu * 0.88, hp[0] + rU * span)), 0.014, Math.max(-hv * 0.88, Math.min(hv * 0.88, hp[2] + rV * span))];
+      const tL: V3 = [pL[0], topY, pL[2]];
+      const tR: V3 = [pR[0], topY, pR[2]];
+      emitStrut(f, f.b.m, pL, tL, 0.028 * sc, 0.024 * sc, spineCol, 5);
+      emitStrut(f, f.b.m, pR, tR, 0.028 * sc, 0.024 * sc, spineCol, 5);
+      emitStrut(f, f.b.m, tL, tR, 0.026 * sc, 0.026 * sc, wc(rgb('#2c3646')), 4);
+      if (activeLit > 0) {
+        emitStrut(f, f.b.e, [tL[0], topY + 0.026 * sc, tL[2]], [tR[0], topY + 0.026 * sc, tR[2]], 0.014 * sc, 0.014 * sc, rgb('#ffe088'), 4, 3.56);
+      }
+    }
+  }
+
+  // ---- OPEN DRIVE-THROUGH TIMBER-TRUSSED STATION PAVILION (ZERO TRAIN CLIPPING!) ----
+  // Track passes cleanly through the open center channel (`v = 1.15..1.33*sc`) between north & south boarding platforms!
+  const stU0 = -1.28 * sc, stU1 = -0.34 * sc;
+  const stV0 = 0.96 * sc, stV1 = 1.52 * sc;
+  const stMidU = (stU0 + stU1) * 0.5;
+  const stMidV = (stV0 + stV1) * 0.5;
+  const roofY = 0.42 * sc; // Generous open tunnel headroom above train (`0.22 + 0.08 = 0.30*sc`)!
+
+  // North & South Boarding Platforms flanking the open track channel (track runs unobstructed through middle!)
+  f.rbox(s, stU0, stV0, stU1, 1.13 * sc, 0.008, 0.185 * sc, wc(rgb('#e5dbc6')));
+  f.rbox(s, stU0, 1.35 * sc, stU1, stV1, 0.008, 0.185 * sc, wc(rgb('#e5dbc6')));
+  // Subtle yellow boarding safety strips along platform edges
+  f.rbox(s, stU0 + 0.02, 1.11 * sc, stU1 - 0.02, 1.13 * sc, 0.193 * sc, 0.006, wc(rgb('#f0c238')));
+  f.rbox(s, stU0 + 0.02, 1.35 * sc, stU1 - 0.02, 1.37 * sc, 0.193 * sc, 0.006, wc(rgb('#f0c238')));
+  // 8 Open Pavilion Support Columns (4 north, 4 south -> zero solid end walls!)
+  for (let k = 0; k < 4; k++) {
+    const cu = stU0 + 0.06 * sc + (k / 3) * (stU1 - stU0 - 0.12 * sc);
+    f.box(s, cu, 0.193 * sc, stV0 + 0.04 * sc, 0.036 * sc, roofY - 0.193 * sc, 0.036 * sc, isWoodie ? cedar : steelCol);
+    f.box(s, cu, 0.193 * sc, stV1 - 0.04 * sc, 0.036 * sc, roofY - 0.193 * sc, 0.036 * sc, isWoodie ? cedar : steelCol);
+  }
+  // Soaring Gabled Station Roof Canopy + Striped Front Awning + Warm Interior Station Hearth Glow (`e = 2.78`)
+  f.rbox(s, stU0 - 0.03 * sc, stV0 - 0.03 * sc, stU1 + 0.03 * sc, stV1 + 0.03 * sc, roofY, 0.024 * sc, wc(rgb('#423a34')));
+  f.gable(s, stMidU, roofY + 0.024 * sc, stMidV, stU1 - stU0 + 0.10 * sc, stV1 - stV0 + 0.10 * sc, 0.18 * sc, spineCol, true, 0.02);
+  stripedAwning(f, 0, stU0 + 0.04, stU1 - 0.04, stV1, 0.34 * sc, 0.14 * sc, spineCol, rgb('#f4ede0'), 0.022);
+  if (activeLit > 0) {
+    // 3 Warm hanging station bay lanterns under roof + glowing south ticket window strip
+    for (const lu of [stU0 + 0.18 * sc, stMidU, stU1 - 0.18 * sc]) {
+      f.cyl(f.b.e, lu, roofY - 0.036 * sc, stMidV, 0.024 * sc, 0.032 * sc, rgb('#ffe296'), 6, 0.020 * sc, undefined, 2.82);
+    }
+    f.face(f.b.e, stMidU, stV1, 0, 1, -(stU1 - stU0) * 0.36, (stU1 - stU0) * 0.36, 0.07 * sc, 0.15 * sc, rgb('#ffe098'), 2.74, 0.008);
+    f.face(f.b.e, stMidU, stV0, 0, -1, -(stU1 - stU0) * 0.34, (stU1 - stU0) * 0.34, 0.07 * sc, 0.15 * sc, rgb('#ffe098'), 2.74, 0.008);
+  }
+  // Cantilevered Glazed Operator Control Booth overlooking station exit
+  const opU = stU1 + 0.10 * sc, opV = 1.46 * sc;
+  f.box(s, opU, 0.008, opV, 0.16 * sc, 0.24 * sc, 0.16 * sc, wc(rgb('#dfd4be')));
+  f.box(activeLit > 0 ? f.b.e : f.b.g, opU, 0.248 * sc, opV, 0.175 * sc, 0.088 * sc, 0.175 * sc, activeLit > 0 ? rgb('#ffe6a0') : rgb('#5e7c94'), { e: activeLit > 0 ? 2.78 : 0 });
+  f.hip(s, opU, 0.336 * sc, opV, 0.21 * sc, 0.21 * sc, 0.065 * sc, spineCol);
+
+  // Grand Art-Deco Illuminated Coaster Entry Marquee Portal on +v midway (`u = 0.56*sc, v = 1.72*sc`)
+  const arU = 0.56 * sc, arV = 1.72 * sc;
+  f.box(s, arU - 0.32 * sc, 0.008, arV, 0.062 * sc, 0.32 * sc, 0.062 * sc, spineCol);
+  f.box(s, arU + 0.32 * sc, 0.008, arV, 0.062 * sc, 0.32 * sc, 0.062 * sc, spineCol);
+  f.box(s, arU, 0.26 * sc, arV, 0.78 * sc, 0.10 * sc, 0.072 * sc, wc(rgb('#2b3545')));
+  f.box(f.b.m, arU, 0.36 * sc, arV, 0.48 * sc, 0.036 * sc, 0.044 * sc, wc(rgb('#e6ba46')));
+  if (activeLit > 0) {
+    f.face(f.b.e, arU, arV + 0.038 * sc, 0, 1, -0.32 * sc, 0.32 * sc, 0.275 * sc, 0.342 * sc, rgb('#ff6848'), 0.98, 0.006);
+    f.face(f.b.e, arU, arV - 0.038 * sc, 0, -1, -0.32 * sc, 0.32 * sc, 0.275 * sc, 0.342 * sc, rgb('#ff6848'), 0.98, 0.006);
   }
 
   detail(f, () => {
     fence(f, -hu * 0.94, -hv * 0.94, hu * 0.94, hv * 0.94, 0.044, wc(rgb('#4d5560')), hu * 0.65, 0.008);
-    // Landscaping conifers around coaster infield
-    for (const [tu, tv] of [
-      [-1.12 * sc, -0.82 * sc],
-      [1.18 * sc, -1.25 * sc],
-      [-1.18 * sc, 0.32 * sc],
-      [1.22 * sc, 0.96 * sc],
-    ]) {
-      f.tree(tu, tv, 0.56 * sc, 0.4, true, 0.013);
+    // Clearance-checked landscaping conifers around coaster perimeter/infield (clear of tracks AND support legs!)
+    const candidateTrees: Array<[number, number]> = [
+      [-1.12 * sc, -0.86 * sc],
+      [1.22 * sc, -1.28 * sc],
+      [-1.12 * sc, 0.30 * sc],
+      [1.26 * sc, 1.06 * sc],
+      [-0.78 * sc, -1.28 * sc],
+    ];
+    for (const [tu, tv] of candidateTrees) {
+      let clear = true;
+      for (let i = 0; i < pts.length; i += 2) {
+        if (Math.hypot(pts[i][0] - tu, pts[i][2] - tv) < 0.42 * sc) {
+          clear = false;
+          break;
+        }
+      }
+      if (clear) f.tree(tu, tv, 0.56 * sc, 0.4, true, 0.013);
     }
-    // Switchback queue railings outside station + warm midway lamps
-    for (let r = 0; r < 3; r++) {
-      f.rbox(f.b.m, stU1 + 0.12 * sc, stV0 + r * 0.14 * sc, stU1 + 0.48 * sc, stV0 + r * 0.14 * sc + 0.014, 0.038, 0.014, steelCol);
+    // Shaded timber switchback queue pergola beside station
+    const qU0 = stU1 + 0.24 * sc, qU1 = stU1 + 0.74 * sc;
+    for (const qu of [qU0, qU1]) {
+      for (const qv of [1.02 * sc, 1.44 * sc]) {
+        f.box(s, qu, 0.008, qv, 0.022 * sc, 0.22 * sc, 0.022 * sc, cedar);
+      }
+    }
+    for (let r = 0; r < 4; r++) {
+      const qv = 1.04 * sc + r * 0.125 * sc;
+      f.rbox(f.b.m, qU0 + 0.02, qv, qU1 - 0.02, qv + 0.014, 0.042, 0.014, steelCol);
+      f.box(s, (qU0 + qU1) * 0.5, 0.22 * sc, qv, qU1 - qU0 + 0.04, 0.014 * sc, 0.026 * sc, cedar);
     }
     if (!boarded) {
       for (const [lu, lv] of [
-        [-1.35 * sc, 1.72 * sc],
+        [-1.38 * sc, 1.72 * sc],
         [-0.20 * sc, 1.72 * sc],
-        [1.10 * sc, 1.72 * sc],
+        [1.28 * sc, 1.72 * sc],
         [1.68 * sc, 0.10 * sc],
       ]) {
         lampPost(f, lu, lv, 0.008, 0.15, activeLit > 0);
@@ -1190,7 +1600,7 @@ function buildRollerCoaster(lot: Lot): void {
 }
 
 // ============================================================================
-// 6. EXTRA-BIG GIANT OBSERVATION FERRIS WHEEL (`ferris_wheel`, 3x3 London Eye)
+// 6. EXTRA-BIG GIANT OBSERVATION FERRIS WHEEL (`ferris_wheel`, 3x3 London Eye / Flyer)
 // ============================================================================
 
 function buildFerrisWheel(lot: Lot): void {
@@ -1201,143 +1611,187 @@ function buildFerrisWheel(lot: Lot): void {
   const s = f.b.s;
   const sc = Math.min(hu, hv) / 1.5; // 1.0 on 3x3 default!
 
-  // Grand stone-and-cedar boarding promenade + twin flanking glowing reflecting pools (`e = 3.50`)
-  pad(f, -hu * 0.96, -hv * 0.96, hu * 0.96, hv * 0.96, wc(rgb('#dcd2c0')), 0, 0.008);
-  f.rbox(s, -hu * 0.84, -hv * 0.42, hu * 0.84, hv * 0.48, 0.008, 0.016, wc(rgb('#b89264')));
-  for (const su of [-1, 1]) {
-    const pU0 = su < 0 ? -hu * 0.88 : hu * 0.36;
-    const pU1 = su < 0 ? -hu * 0.36 : hu * 0.88;
-    f.rbox(s, pU0, hv * 0.52, pU1, hv * 0.86, 0.008, 0.012, wc(rgb('#cfc5b2')));
-    glowingPool(f, pU0 + 0.03, hv * 0.55, pU1 - 0.03, hv * 0.83, 0.022, rgb('#2ebed9'), activeLit, 3.50);
-  }
-
-  // Monumental Wheel Geometry: Hub y = 1.24*sc, Outer Rim R = 1.02*sc (apex ~2.30*sc!)
-  const hubY = 1.24 * sc;
-  const rimOut = 1.02 * sc;
-  const rimIn = 0.86 * sc;
-  const halfDepth = 0.14 * sc;
+  const stone = wc(rgb('#dcd2c0'));
+  const limestone = wc(rgb('#e9dfd0'));
+  const granite = wc(rgb('#b8b0a4'));
+  const cedar = wc(rgb('#a47a4c'));
   const whiteSteel = wc(rgb('#eef2f6'));
   const cobalt = wc(rgb('#265ca8'));
-  const gold = wc(rgb('#ebb942'));
+  const gold = wc(rgb('#e6ba46'));
+  const hedge = wc(rgb('#3f7f3e'));
 
-  // 4 True Diagonal Steel A-Frame Pylon Legs (`emitStrut`) anchored on chamfered limestone piers
+  // Stepped Travertine Viewing Promenade + Reclaimed Landscaped Rear & Side Planter Gardens!
+  pad(f, -hu * 0.96, -hv * 0.96, hu * 0.96, hv * 0.96, stone, 0, 0.008);
+  f.cyl(s, 0, 0.008, 0.02 * hv, 1.18 * sc, 0.008, limestone, 16);
+  f.rbox(s, -hu * 0.78, -hv * 0.36, hu * 0.78, hv * 0.42, 0.016, 0.014, cedar);
+
+  // 4 Curbed Perimeter Landscaped Planter Beds (reclaiming rear concrete desert + framing approach!)
+  const planterBeds: Array<[number, number, number, number]> = [
+    [-hu * 0.90, -hv * 0.90, -hu * 0.24, -hv * 0.56],
+    [hu * 0.24, -hv * 0.90, hu * 0.90, -hv * 0.56],
+    [-hu * 0.92, -hv * 0.42, -hu * 0.78, hv * 0.42],
+    [hu * 0.78, -hv * 0.42, hu * 0.92, hv * 0.42],
+  ];
+  for (const [pu0, pv0, pu1, pv1] of planterBeds) {
+    f.rbox(s, pu0, pv0, pu1, pv1, 0.008, 0.024, granite);
+    f.rbox(s, pu0 + 0.028, pv0 + 0.028, pu1 - 0.028, pv1 - 0.028, 0.032, 0.022, hedge);
+  }
+
+  // Twin Octagonal Stepped Reflecting Basins (Tier-1 sapphire `e = 3.20`) with Bronze Fountain Bowls & Plumes (`e = 3.44`)!
+  for (const su of [-1, 1]) {
+    const fu = su * hu * 0.63;
+    const fv = hv * 0.69;
+    f.cyl(s, fu, 0.008, fv, 0.32 * sc, 0.018, limestone, 8);
+    f.cyl(f.b.g, fu, 0.026, fv, 0.275 * sc, 0.005, rgb('#1d8ab0'), 8, 0.275 * sc, undefined, activeLit > 0 ? 3.20 : 0);
+    // Tiered bronze fountain bowl + crisp bright plume
+    f.cyl(f.b.m, fu, 0.031, fv, 0.072 * sc, 0.032 * sc, wc(rgb('#78644c')), 8, 0.095 * sc);
+    f.cyl(
+      activeLit > 0 ? f.b.e : f.b.g,
+      fu,
+      0.063 * sc,
+      fv,
+      0.026 * sc,
+      0.11 * sc,
+      rgb('#84f0ff'),
+      8,
+      0.008 * sc,
+      undefined,
+      activeLit > 0 ? 3.44 : 0
+    );
+  }
+
+  // Monumental Wheel Geometry (double-sided kinetic LED rim & upright glass pods animate in `dynamic/themeParkRides.ts`!)
+  const wheelSpec = getFerrisWheelSpec(sc);
+  const { hubY, halfDepth } = wheelSpec;
+
+  // 4 True Diagonal Steel A-Frame Pylon Legs + K-Bracing anchored on Chamfered Granite Piers with Uplight Shoes (`e = 2.40`)
   for (const su of [-1, 1]) {
     for (const sv of [-1, 1]) {
-      const baseP: V3 = [su * 0.72 * sc, 0.024, sv * 0.36 * sc];
+      const baseP: V3 = [su * 0.72 * sc, 0.030, sv * 0.36 * sc];
       const hubP: V3 = [0, hubY, sv * (halfDepth + 0.08 * sc)];
-      f.box(s, baseP[0], 0.024, baseP[2], 0.18 * sc, 0.12 * sc, 0.18 * sc, wc(rgb('#c8beb0')));
-      emitStrut(f, f.b.m, [baseP[0], 0.12 * sc, baseP[2]], hubP, 0.052 * sc, 0.036 * sc, whiteSteel, 6);
-    }
-    // Horizontal cross-beam tie between front & back piers
-    emitStrut(f, f.b.m, [su * 0.42 * sc, 0.62 * sc, -0.28 * sc], [su * 0.42 * sc, 0.62 * sc, 0.28 * sc], 0.024 * sc, 0.024 * sc, cobalt, 4);
-  }
-  // Central Hub Axle & Radiant Starburst Hub Cap (`e = 2.95`)
-  f.hcylV(f.b.m, 0, -halfDepth - 0.12 * sc, halfDepth + 0.12 * sc, hubY, 0.13 * sc, cobalt, 12);
-  if (activeLit > 0) {
-    for (const sv of [-1, 1]) {
-      f.cyl(f.b.e, 0, hubY - 0.02, sv * (halfDepth + 0.13 * sc), 0.11 * sc, 0.04, rgb('#ffe68a'), 10, 0.11 * sc, undefined, 2.95);
-    }
-  }
-
-  // Smooth 24-Segment Twin Concentric Swept Circular Rims (`emitSweptProfile` -> ZERO flat planks!)
-  const rimSegs = 24;
-  const makeCircle = (radius: number, vOff: number): V3[] => {
-    const arr: V3[] = [];
-    for (let i = 0; i < rimSegs; i++) {
-      const a = (i / rimSegs) * Math.PI * 2;
-      arr.push([Math.cos(a) * radius, hubY + Math.sin(a) * radius, vOff]);
-    }
-    return arr;
-  };
-  const rimProf: Array<[number, number]> = [
-    [-0.026 * sc, -0.026 * sc],
-    [0.026 * sc, -0.026 * sc],
-    [0.026 * sc, 0.026 * sc],
-    [-0.026 * sc, 0.026 * sc],
-  ];
-  const innerProf: Array<[number, number]> = [
-    [-0.018 * sc, -0.018 * sc],
-    [0.018 * sc, -0.018 * sc],
-    [0.018 * sc, 0.018 * sc],
-    [-0.018 * sc, 0.018 * sc],
-  ];
-  for (const sv of [-halfDepth, halfDepth]) {
-    emitSweptProfile(f, f.b.m, makeCircle(rimOut, sv), rimProf, null, whiteSteel, whiteSteel, true);
-    emitSweptProfile(f, f.b.m, makeCircle(rimIn, sv), innerProf, null, cobalt, cobalt, true);
-  }
-
-  // Concentric Full-Ring LED Lightshow at Night (pure-hue Jewel Outer Arcs `3.85` + Golden Inner Halo `2.85`)
-  if (activeLit > 0) {
-    const ledColors = [rgb('#38eaff'), rgb('#ff549c'), rgb('#ffcf4a'), rgb('#44f0a8')];
-    for (let q = 0; q < 4; q++) {
-      const arc: V3[] = [];
-      for (let i = 0; i <= 6; i++) {
-        const a = ((q * 6 + i) / 24) * Math.PI * 2;
-        arc.push([Math.cos(a) * (rimOut + 0.022 * sc), hubY + Math.sin(a) * (rimOut + 0.022 * sc), halfDepth + 0.016 * sc]);
+      // Chamfered 2-tier granite anchor pier
+      f.box(s, baseP[0], 0.030, baseP[2], 0.22 * sc, 0.055 * sc, 0.22 * sc, granite);
+      f.box(s, baseP[0], 0.085 * sc, baseP[2], 0.16 * sc, 0.085 * sc, 0.16 * sc, limestone);
+      if (activeLit > 0) {
+        // Warm grazing pier shoe uplight
+        f.box(f.b.e, baseP[0], 0.172 * sc, baseP[2], 0.12 * sc, 0.018 * sc, 0.12 * sc, rgb('#ffe09a'), { e: 2.42 });
       }
-      emitSweptProfile(f, f.b.e, arc, innerProf, null, ledColors[q], ledColors[q], false, 3.85);
+      emitStrut(f, f.b.m, [baseP[0], 0.16 * sc, baseP[2]], hubP, 0.054 * sc, 0.036 * sc, whiteSteel, 6);
     }
-    emitSweptProfile(f, f.b.e, makeCircle(rimIn - 0.018 * sc, halfDepth + 0.012 * sc), innerProf, null, rgb('#ffdc7a'), rgb('#ffdc7a'), true, 2.85);
+    // Horizontal cross-beam & K-brace tying front & back A-frame legs
+    const tieY = 0.58 * sc;
+    const tieU = su * 0.44 * sc;
+    emitStrut(f, f.b.m, [tieU, tieY, -0.28 * sc], [tieU, tieY, 0.28 * sc], 0.024 * sc, 0.024 * sc, cobalt, 4);
+    emitStrut(f, f.b.m, [tieU, tieY, -0.26 * sc], [su * 0.24 * sc, 0.90 * sc, 0], 0.015 * sc, 0.015 * sc, whiteSteel, 4);
+    emitStrut(f, f.b.m, [tieU, tieY, 0.26 * sc], [su * 0.24 * sc, 0.90 * sc, 0], 0.015 * sc, 0.015 * sc, whiteSteel, 4);
+  }
+  // Subtle structural skybeam grazing the wheel hub from rear granite piers
+  emitSkyBeam(f, [-0.66 * sc, 0.18 * sc, -0.34 * sc], [0, hubY + 0.35 * sc, 0], 0.025 * sc, 0.11 * sc, rgb('#ffe0a2'), 0.26, activeLit);
+  emitSkyBeam(f, [0.66 * sc, 0.18 * sc, -0.34 * sc], [0, hubY + 0.35 * sc, 0], 0.025 * sc, 0.11 * sc, rgb('#84ccff'), 0.26, activeLit);
+
+  // Central Hub Axle & Double-Sided Concentric Starburst Medallion (`e = 2.68`, balanced non-blowout!)
+  f.hcylV(f.b.m, -halfDepth - 0.13 * sc, halfDepth + 0.13 * sc, 0, hubY, 0.135 * sc, cobalt, 12);
+  for (const sv of [-1, 1]) {
+    const vStart = sv * (halfDepth + 0.135 * sc);
+    const vMid = sv * (halfDepth + 0.158 * sc);
+    const vTip = sv * (halfDepth + 0.178 * sc);
+    emitStrut(f, f.b.m, [0, hubY, vStart], [0, hubY, vMid], 0.106 * sc, 0.102 * sc, gold, 12, 0, true);
+    if (activeLit > 0) {
+      emitStrut(f, f.b.e, [0, hubY, vMid + sv * 0.004 * sc], [0, hubY, vTip], 0.078 * sc, 0.074 * sc, rgb('#ffe69a'), 12, 2.68, true);
+    }
   }
 
-  // 16 True Radial Spokes (Front & Back) + 16 Upright Panoramic Glazed Capsules (lit warm `2.72` at night!)
-  const gondCols = [rgb('#e0463c'), rgb('#2d8ce0'), rgb('#f2be36'), rgb('#3cb878'), rgb('#a858d6'), rgb('#f27835')];
-  const nCaps = 16;
-  for (let i = 0; i < nCaps; i++) {
-    const a = (i / nCaps) * Math.PI * 2;
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const rx = ca * rimOut, ry = hubY + sa * rimOut;
-    // Main radial spokes (every spoke on core for crisp wheel silhouette, glowing LED ribs on 8!)
-    for (const sv of [-halfDepth, halfDepth]) {
-      const spokeCol = activeLit > 0 && i % 2 === 0 && sv > 0 ? rgb('#62e8ff') : whiteSteel;
-      const spokeBat = activeLit > 0 && i % 2 === 0 && sv > 0 ? f.b.e : f.b.m;
-      const spokeE = activeLit > 0 && i % 2 === 0 && sv > 0 ? 3.65 : 0;
-      emitStrut(f, spokeBat, [0, hubY, sv], [rx, ry, sv], 0.012 * sc, 0.010 * sc, spokeCol, 4, spokeE);
-    }
-    // Transverse capsule axle linking front & back rims
-    emitStrut(f, f.b.m, [rx, ry, -halfDepth], [rx, ry, halfDepth], 0.012 * sc, 0.012 * sc, gold, 4);
-    // Upright Panoramic Glazed Capsule suspended beneath axle (glossy sky glass day, warm champagne `2.72` night!)
-    const capCol = wc(gondCols[i % gondCols.length]);
-    const cy = ry - 0.08 * sc;
-    f.cyl(s, rx, cy - 0.03 * sc, 0, 0.056 * sc, 0.032 * sc, capCol, 8);
-    f.cyl(
-      f.b.g,
-      rx,
-      cy + 0.002 * sc,
-      0,
-      0.052 * sc,
-      0.056 * sc,
-      activeLit > 0 ? rgb('#ffe29c') : rgb('#78b4d0'),
-      8,
-      0.052 * sc,
-      undefined,
-      activeLit > 0 ? 2.72 : 0
-    );
-    f.dome(s, rx, cy + 0.058 * sc, 0, 0.056 * sc, capCol, 8, 3, 0.52);
+  // Two-Step Curved Boarding Deck + Twin Stone Staircases + Framed Glass Balustrades
+  f.rbox(s, -0.58 * sc, -0.28 * sc, 0.58 * sc, 0.36 * sc, 0.030, 0.055 * sc, limestone);
+  f.rbox(s, -0.50 * sc, -0.24 * sc, 0.50 * sc, 0.30 * sc, 0.030 + 0.055 * sc, 0.068 * sc, wc(rgb('#d8ccb6')));
+  // Twin access stairs flanking south front of boarding deck
+  for (const su of [-1, 1]) {
+    f.box(s, su * 0.38 * sc, 0.030, 0.40 * sc, 0.20 * sc, 0.044 * sc, 0.10 * sc, limestone);
+    f.box(s, su * 0.38 * sc, 0.030, 0.34 * sc, 0.20 * sc, 0.088 * sc, 0.08 * sc, limestone);
   }
+  // Framed glass safety balustrades along boarding terrace edges
+  f.box(f.b.g, 0, 0.153 * sc, 0.29 * sc, 0.44 * sc, 0.042 * sc, 0.010 * sc, rgb('#8ec8e4'));
+  f.box(f.b.m, 0, 0.195 * sc, 0.29 * sc, 0.46 * sc, 0.009 * sc, 0.014 * sc, whiteSteel);
+  f.box(f.b.g, 0, 0.153 * sc, -0.23 * sc, 0.94 * sc, 0.042 * sc, 0.010 * sc, rgb('#8ec8e4'));
+  f.box(f.b.m, 0, 0.195 * sc, -0.23 * sc, 0.96 * sc, 0.009 * sc, 0.014 * sc, whiteSteel);
 
-  // Victorian Boarding Platform + Ticket Pavilion with Blue/Cream Striped Awning & Neon Marquee (`e = 0.98`)
-  f.rbox(s, -0.52 * sc, -0.26 * sc, 0.52 * sc, 0.34 * sc, 0.024, 0.12 * sc, wc(rgb('#d8ccb6')));
-  const tkU0 = -0.32 * sc, tkU1 = 0.32 * sc, tkV0 = 0.62 * sc, tkV1 = 0.96 * sc;
-  f.rbox(s, tkU0, tkV0, tkU1, tkV1, 0.008, 0.16 * sc, wc(rgb('#f0e6d2')));
-  f.hip(s, 0, 0.168 * sc, (tkV0 + tkV1) * 0.5, 0.72 * sc, 0.42 * sc, 0.10 * sc, cobalt);
-  stripedAwning(f, 0, tkU0 + 0.02, tkU1 - 0.02, tkV1, 0.145 * sc, 0.10 * sc, cobalt, rgb('#f4ede0'), 0.02);
+  // Singapore-Flyer Swept Cantilevered Boarding Wing Canopy with Warm Soffit Wash (`e = 2.52`)
+  f.box(f.b.m, -0.22 * sc, 0.030, 0.48 * sc, 0.022 * sc, 0.21 * sc, 0.022 * sc, whiteSteel);
+  f.box(f.b.m, 0.22 * sc, 0.030, 0.48 * sc, 0.022 * sc, 0.21 * sc, 0.022 * sc, whiteSteel);
+  f.rbox(s, -0.34 * sc, 0.36 * sc, 0.34 * sc, 0.56 * sc, 0.24 * sc, 0.022 * sc, whiteSteel);
   if (activeLit > 0) {
-    f.face(f.b.e, 0, tkV1 + 0.015, 0, 1, -0.26 * sc, 0.26 * sc, 0.168 * sc, 0.215 * sc, rgb('#54e4ff'), 0.98, 0.004);
+    f.flat(f.b.e, -0.28 * sc, 0.40 * sc, 0.28 * sc, 0.52 * sc, 0.236 * sc, rgb('#ffe4a0'), 2.52);
   }
-  emitFestoon(f, [-hu * 0.82, 0.22 * sc, hv * 0.88], [hu * 0.82, 0.22 * sc, hv * 0.88], 0.04 * sc, 7, 0.02 * sc, [rgb('#ffe28a'), rgb('#68e4ff')], activeLit);
+
+  // Wiener-Riesenrad Illuminated Octagonal Ticket Rotunda (360° glowing arched windows `e = 2.68` + cobalt dome!)
+  const tkV = 0.80 * sc;
+  f.cyl(s, 0, 0.008, tkV, 0.24 * sc, 0.024 * sc, granite, 8);
+  f.cyl(s, 0, 0.032 * sc, tkV, 0.21 * sc, 0.165 * sc, wc(rgb('#f2e8d6')), 8);
+  f.cyl(s, 0, 0.197 * sc, tkV, 0.245 * sc, 0.022 * sc, gold, 8);
+  f.cyl(s, 0, 0.219 * sc, tkV, 0.23 * sc, 0.115 * sc, cobalt, 8, 0.065 * sc);
+  f.cyl(
+    activeLit > 0 ? f.b.e : f.b.g,
+    0,
+    0.334 * sc,
+    tkV,
+    0.055 * sc,
+    0.048 * sc,
+    activeLit > 0 ? rgb('#ffe89e') : rgb('#6e90a8'),
+    8,
+    0.055 * sc,
+    undefined,
+    activeLit > 0 ? 2.86 : 0
+  );
+  f.cyl(f.b.m, 0, 0.382 * sc, tkV, 0.065 * sc, 0.048 * sc, gold, 8, 0.006 * sc);
+  if (activeLit > 0) {
+    // 6 warm glowing arched windows wrapping the ticket rotunda cleanly
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      const wx = Math.cos(a) * 0.216 * sc;
+      const wz = tkV + Math.sin(a) * 0.216 * sc;
+      f.box(f.b.e, wx, 0.072 * sc, wz, 0.048 * sc, 0.095 * sc, 0.048 * sc, rgb('#ffe098'), { e: 2.68 });
+    }
+  }
+  emitFestoon(f, [-hu * 0.82, 0.24 * sc, hv * 0.88], [hu * 0.82, 0.24 * sc, hv * 0.88], 0.045 * sc, 7, 0.02 * sc, [rgb('#ffe292'), rgb('#ffd084')], activeLit);
 
   detail(f, () => {
+    // Ornamental rear & perimeter trees + warm bollard lights reclaiming rear slab
+    for (const [tu, tv] of [
+      [-hu * 0.64, -hv * 0.74],
+      [hu * 0.64, -hv * 0.74],
+      [-hu * 0.84, -hv * 0.20],
+      [hu * 0.84, -hv * 0.20],
+    ]) {
+      f.tree(tu, tv, 0.46 * sc, 0.35, false, 0.054);
+    }
     for (const [lu, lv] of [
       [-hu * 0.82, hv * 0.88],
       [hu * 0.82, hv * 0.88],
-      [-hu * 0.82, -hv * 0.82],
-      [hu * 0.82, -hv * 0.82],
+      [-hu * 0.82, -hv * 0.84],
+      [hu * 0.82, -hv * 0.84],
     ]) {
-      if (!boarded) lampPost(f, lu, lv, 0.008, 0.15, activeLit > 0);
+      if (!boarded) lampPost(f, lu, lv, 0.008, 0.155, activeLit > 0);
     }
-    bench(f, -0.60 * sc, hv * 0.42, true, 0.024);
-    bench(f, 0.60 * sc, hv * 0.42, true, 0.024);
+    // 8 warm garden bollard lamps lining walkways & rear promenade
+    for (const [bu, bv] of [
+      [-hu * 0.28, -hv * 0.50],
+      [hu * 0.28, -hv * 0.50],
+      [-hu * 0.72, 0.0],
+      [hu * 0.72, 0.0],
+      [-hu * 0.36, hv * 0.48],
+      [hu * 0.36, hv * 0.48],
+      [-hu * 0.24, hv * 0.90],
+      [hu * 0.24, hv * 0.90],
+    ]) {
+      f.cyl(f.b.m, bu, 0.008, bv, 0.012 * sc, 0.068 * sc, wc(rgb('#38404c')), 6);
+      if (activeLit > 0) {
+        f.cyl(f.b.e, bu, 0.076 * sc, bv, 0.015 * sc, 0.022 * sc, rgb('#ffe094'), 6, 0.015 * sc, undefined, 2.74);
+      }
+    }
+    bench(f, -0.58 * sc, hv * 0.42, true, 0.030);
+    bench(f, 0.58 * sc, hv * 0.42, true, 0.030);
+    bench(f, -0.46 * sc, -hv * 0.48, true, 0.016);
+    bench(f, 0.46 * sc, -hv * 0.48, true, 0.016);
   });
 }
 
@@ -1352,82 +1806,143 @@ function buildWaterPark(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const s = f.b.s;
   const sc = Math.min(hu, hv) / 2.0; // 1.0 on extra-big 4x4 default!
+  const wpSpec = getWaterParkSpec(sc);
 
   const deck = wc(rgb('#e2d6be'));
   const coping = wc(rgb('#d4c8b0'));
+  const basaltDark = wc(rgb('#524b47'));
   const rock = wc(rgb('#6b6058'));
-  const rockLight = wc(rgb('#82766c'));
+  const rockLight = wc(rgb('#84786e'));
   const cedar = wc(rgb('#8c6038'));
   const thatch = wc(rgb('#c89c56'));
+  const steelCol = wc(rgb('#b8c2cc'));
 
   // Resort travertine deck base
   pad(f, -hu * 0.96, -hv * 0.96, hu * 0.96, hv * 0.96, deck, 0, 0.008);
 
-  // ---- FRONT ZERO-ENTRY WAVE POOL (`v = 0.26*sc .. 1.66*sc`) ----
+  // ---- FRONT ZERO-ENTRY WAVE POOL (`e = 3.18` deep twilight sapphire + `e = 3.38` submerged cove rim!) ----
   const wpU0 = -1.68 * sc, wpU1 = 1.68 * sc;
   const wpV0 = 0.28 * sc, wpV1 = 1.48 * sc;
-  f.rbox(s, wpU0 - 0.05, wpV0 - 0.05, wpU1 + 0.05, wpV1 + 0.05, 0.008, 0.012, coping);
-  glowingPool(f, wpU0, wpV0, wpU1, wpV1, 0.022, rgb('#24c6e0'), activeLit, 3.55);
+  f.rbox(s, wpU0 - 0.055, wpV0 - 0.055, wpU1 + 0.055, wpV1 + 0.055, 0.008, 0.012, coping);
+  glowingPool(f, wpU0, wpV0, wpU1, wpV1, 0.022, rgb('#1c84ae'), activeLit, 3.18);
+  if (activeLit > 0) {
+    // Crisp submerged perimeter cove-light ribbons (y = 0.025, clear of water plane -> zero z-fighting!)
+    f.flat(f.b.e, wpU0 + 0.02, wpV0 + 0.02, wpU1 - 0.02, wpV0 + 0.06, 0.025, rgb('#60e4fa'), 3.38);
+    f.flat(f.b.e, wpU0 + 0.02, wpV0 + 0.06, wpU0 + 0.06, wpV1 - 0.02, 0.025, rgb('#60e4fa'), 3.38);
+    f.flat(f.b.e, wpU1 - 0.06, wpV0 + 0.06, wpU1 - 0.02, wpV1 - 0.02, 0.025, rgb('#60e4fa'), 3.38);
+  }
   // Sloped golden-sand zero-entry beach apron along +v edge of Wave Pool
-  f.rbox(s, wpU0, wpV1, wpU1, 1.84 * sc, 0.008, 0.009, wc(rgb('#ecdba8')));
+  f.rbox(s, wpU0, wpV1, wpU1, 1.84 * sc, 0.008, 0.010, wc(rgb('#ecdba8')));
 
-  // ---- CONTINUOUS LOOPING LAZY RIVER (`v = -1.72*sc .. 0.16*sc`) ----
+  // ---- CONTINUOUS LOOPING LAZY RIVER (`e = 3.16` deep lagoon sapphire + `e = 3.36` inner island cove!) ----
   const lrU0 = -1.72 * sc, lrU1 = 1.72 * sc;
   const lrV0 = -1.72 * sc, lrV1 = 0.14 * sc;
-  f.rbox(s, lrU0 - 0.04, lrV0 - 0.04, lrU1 + 0.04, lrV1 + 0.04, 0.008, 0.012, coping);
-  glowingPool(f, lrU0, lrV0, lrU1, lrV1, 0.021, rgb('#28bdd8'), activeLit, 3.50);
-  // Central Slide Island raised cleanly ABOVE Lazy River water (`y = 0.022 -> 0.048`, zero z-fighting!)
+  f.rbox(s, lrU0 - 0.045, lrV0 - 0.045, lrU1 + 0.045, lrV1 + 0.045, 0.008, 0.012, coping);
+  glowingPool(f, lrU0, lrV0, lrU1, lrV1, 0.021, rgb('#1c80a8'), activeLit, 3.16);
+  // Central Organic Terraced Slide Island raised cleanly ABOVE Lazy River water (`y = 0.022..0.056`)
   const isU0 = -1.16 * sc, isU1 = 1.16 * sc;
   const isV0 = -1.24 * sc, isV1 = -0.26 * sc;
-  f.rbox(s, isU0, isV0, isU1, isV1, 0.014, 0.036, wc(rgb('#6da44b')), { top: wc(rgb('#78b054')) });
+  f.rbox(s, isU0 - 0.04, isV0 - 0.04, isU1 + 0.04, isV1 + 0.04, 0.014, 0.020, coping);
+  f.rbox(s, isU0, isV0, isU1, isV1, 0.034, 0.022, wc(rgb('#629c46')), { top: wc(rgb('#72ab52')) });
+  if (activeLit > 0) {
+    // Crisp aqua island shoreline cove glow strip along south lazy river channel
+    f.flat(f.b.e, isU0 + 0.06, isV1 + 0.045, isU1 - 0.06, isV1 + 0.085, 0.024, rgb('#5cdff8'), 3.36);
+  }
   // 3 Arched Cedar Footbridges crossing the Lazy River onto Slide Island
-  f.barrelU(s, -0.22 * sc, 0.22 * sc, isV1 - 0.04, lrV1 + 0.04, 0.042, 0.085 * sc, cedar, 8);
-  f.barrelV(s, lrU0 - 0.04, isU0 + 0.04, -0.92 * sc, -0.58 * sc, 0.042, 0.075 * sc, cedar, 8);
-  f.barrelV(s, isU1 - 0.04, lrU1 + 0.04, -0.92 * sc, -0.58 * sc, 0.042, 0.075 * sc, cedar, 8);
+  f.barrelU(s, -0.22 * sc, 0.22 * sc, isV1 - 0.04, lrV1 + 0.04, 0.044, 0.088 * sc, cedar, 8);
+  f.barrelV(s, lrU0 - 0.04, isU0 + 0.04, -0.92 * sc, -0.58 * sc, 0.044, 0.078 * sc, cedar, 8);
+  f.barrelV(s, isU1 - 0.04, lrU1 + 0.04, -0.92 * sc, -0.58 * sc, 0.044, 0.078 * sc, cedar, 8);
 
-  // ---- VOLCANIC GROTTO & OPEN-FRAME 3-DECK POLYNESIAN SLIDE TOWER (`0, -0.78*sc`) ----
-  // Replaces bare brown monolith with sculpted Krakatau rocky grotto + exposed cedar decks + pagoda roof!
-  const twU = 0, twV = -0.78 * sc;
-  f.cyl(s, twU, 0.05, twV, 0.56 * sc, 0.24 * sc, rock, 9, 0.44 * sc);
-  f.cyl(s, twU - 0.14 * sc, 0.05, twV + 0.10 * sc, 0.34 * sc, 0.32 * sc, rockLight, 7, 0.18 * sc);
-  // Glowing Waterfall cascading down front of volcanic grotto into Lazy River
-  f.quad(
-    f.b.g,
-    [twU - 0.12 * sc, 0.30 * sc, twV + 0.38 * sc],
-    [twU + 0.12 * sc, 0.30 * sc, twV + 0.38 * sc],
-    [twU + 0.18 * sc, 0.022, isV1 + 0.06 * sc],
-    [twU - 0.18 * sc, 0.022, isV1 + 0.06 * sc],
-    rgb('#7ae8f8'),
-    activeLit > 0 ? 3.58 : 0
+  // ---- 5-TIER BASALT KRAKATAU VOLCANO, GLOWING LAVA GROTTO & 3-STEP CASCADING WATERFALL ----
+  const { twU, twV, bucketPivot } = wpSpec;
+  f.cyl(s, twU, 0.056, twV, 0.66 * sc, 0.14 * sc, basaltDark, 9, 0.56 * sc);
+  f.cyl(s, twU, 0.196 * sc, twV, 0.54 * sc, 0.18 * sc, rock, 9, 0.42 * sc);
+  f.cyl(s, twU - 0.18 * sc, 0.056, twV + 0.12 * sc, 0.36 * sc, 0.34 * sc, rockLight, 7, 0.18 * sc);
+  f.cyl(s, twU + 0.24 * sc, 0.056, twV - 0.14 * sc, 0.34 * sc, 0.40 * sc, basaltDark, 7, 0.15 * sc);
+  f.cyl(s, twU + 0.16 * sc, 0.056, twV + 0.20 * sc, 0.26 * sc, 0.24 * sc, rock, 7, 0.13 * sc);
+  // Warm Volcanic Lava Grotto Cavern recessed on lower front basalt shoulder (`e = 2.46`)
+  archFace(
+    f,
+    activeLit > 0 ? f.b.e : s,
+    twU - 0.24 * sc,
+    twV + 0.44 * sc,
+    0,
+    1,
+    0,
+    0.12 * sc,
+    0.06,
+    0.24 * sc,
+    activeLit > 0 ? rgb('#ff7432') : rgb('#2c2422'),
+    activeLit > 0 ? 2.46 : 0,
+    0.012,
+    8
   );
-  // 4 Heavy Open-Frame Cedar Corner Posts + Exposed Diagonal X-Bracing + 3 Launch Decks (`0.46, 0.78, 1.10`)
+  // 3-Step Cascading Turquoise Waterfall spilling down volcanic ledges into Lazy River (`e = 3.44`)
+  const wfBat = activeLit > 0 ? f.b.e : f.b.g;
+  const wfE = activeLit > 0 ? 3.44 : 0;
+  f.quad(wfBat, [twU - 0.11 * sc, 0.36 * sc, twV + 0.34 * sc], [twU + 0.11 * sc, 0.36 * sc, twV + 0.34 * sc], [twU + 0.14 * sc, 0.20 * sc, twV + 0.44 * sc], [twU - 0.14 * sc, 0.20 * sc, twV + 0.44 * sc], rgb('#7cf0ff'), wfE);
+  f.quad(wfBat, [twU - 0.14 * sc, 0.20 * sc, twV + 0.44 * sc], [twU + 0.14 * sc, 0.20 * sc, twV + 0.44 * sc], [twU + 0.17 * sc, 0.08 * sc, isV1 + 0.01], [twU - 0.17 * sc, 0.08 * sc, isV1 + 0.01], rgb('#8ef4ff'), wfE);
+  f.quad(wfBat, [twU - 0.17 * sc, 0.08 * sc, isV1 + 0.01], [twU + 0.17 * sc, 0.08 * sc, isV1 + 0.01], [twU + 0.20 * sc, 0.025, isV1 + 0.09 * sc], [twU - 0.20 * sc, 0.025, isV1 + 0.09 * sc], rgb('#aaf8ff'), wfE);
+
+  // ---- OPEN-FRAME 3-DECK POLYNESIAN SLIDE TOWER WITH 100% VISIBLE EXTERIOR LANTERNS ----
   const pOff = 0.24 * sc;
   for (const su of [-1, 1]) {
     for (const sv of [-1, 1]) {
-      f.box(s, twU + su * pOff, 0.26 * sc, twV + sv * pOff, 0.046 * sc, 0.90 * sc, 0.046 * sc, cedar);
+      f.box(s, twU + su * pOff, 0.26 * sc, twV + sv * pOff, 0.048 * sc, 0.90 * sc, 0.048 * sc, cedar);
     }
   }
   const deckYs = [0.46 * sc, 0.78 * sc, 1.10 * sc];
   for (const dy of deckYs) {
-    f.rbox(s, twU - pOff - 0.06 * sc, twV - pOff - 0.06 * sc, twU + pOff + 0.06 * sc, twV + pOff + 0.06 * sc, dy, 0.032 * sc, wc(rgb('#b58454')));
+    f.rbox(s, twU - pOff - 0.065 * sc, twV - pOff - 0.065 * sc, twU + pOff + 0.065 * sc, twV + pOff + 0.065 * sc, dy, 0.032 * sc, wc(rgb('#b58454')));
+    // 4 visible exterior warm bamboo deck lanterns mounted cleanly OUTSIDE each deck corner!
+    if (activeLit > 0) {
+      for (const su of [-1, 1]) {
+        for (const sv of [-1, 1]) {
+          f.cyl(
+            f.b.e,
+            twU + su * (pOff + 0.078 * sc),
+            dy + 0.012 * sc,
+            twV + sv * (pOff + 0.078 * sc),
+            0.018 * sc,
+            0.038 * sc,
+            rgb('#ffe08e'),
+            6,
+            0.015 * sc,
+            undefined,
+            2.78
+          );
+        }
+      }
+    }
   }
-  // Exposed timber X-bracing between decks
-  emitStrut(f, s, [twU - pOff, 0.48 * sc, twV + pOff], [twU + pOff, 0.78 * sc, twV + pOff], 0.016 * sc, 0.016 * sc, cedar, 4);
-  emitStrut(f, s, [twU + pOff, 0.48 * sc, twV + pOff], [twU - pOff, 0.78 * sc, twV + pOff], 0.016 * sc, 0.016 * sc, cedar, 4);
-  emitStrut(f, s, [twU - pOff, 0.80 * sc, twV + pOff], [twU + pOff, 1.10 * sc, twV + pOff], 0.016 * sc, 0.016 * sc, cedar, 4);
-  emitStrut(f, s, [twU + pOff, 0.80 * sc, twV + pOff], [twU - pOff, 1.10 * sc, twV + pOff], 0.016 * sc, 0.016 * sc, cedar, 4);
+  // Exposed timber X-bracing between decks (front & back faces)
+  for (const sv of [-1, 1]) {
+    emitStrut(f, s, [twU - pOff, 0.48 * sc, twV + sv * pOff], [twU + pOff, 0.78 * sc, twV + sv * pOff], 0.016 * sc, 0.016 * sc, cedar, 4);
+    emitStrut(f, s, [twU + pOff, 0.48 * sc, twV + sv * pOff], [twU - pOff, 0.78 * sc, twV + sv * pOff], 0.016 * sc, 0.016 * sc, cedar, 4);
+    emitStrut(f, s, [twU - pOff, 0.80 * sc, twV + sv * pOff], [twU + pOff, 1.10 * sc, twV + sv * pOff], 0.016 * sc, 0.016 * sc, cedar, 4);
+    emitStrut(f, s, [twU + pOff, 0.80 * sc, twV + sv * pOff], [twU - pOff, 1.10 * sc, twV + sv * pOff], 0.016 * sc, 0.016 * sc, cedar, 4);
+  }
+  // Timber cradle bracket holding the dynamically-animated Tipping Splash Bucket (bucket animates in `themeParkRides.ts`!)
+  emitStrut(f, s, [twU - pOff, 0.84 * sc, twV + pOff], [bucketPivot[0] - 0.06 * sc, bucketPivot[1], bucketPivot[2]], 0.014 * sc, 0.012 * sc, cedar, 4);
+  emitStrut(f, s, [twU, 0.84 * sc, twV + pOff], [bucketPivot[0] + 0.06 * sc, bucketPivot[1], bucketPivot[2]], 0.014 * sc, 0.012 * sc, cedar, 4);
 
-  // Overhanging Multi-Tier Polynesian Pagoda Roof + Warm Under-Eave Glow (`e = 2.82`)
-  f.hip(s, twU, 1.16 * sc, twV, 0.84 * sc, 0.84 * sc, 0.24 * sc, thatch);
-  f.hip(s, twU, 1.34 * sc, twV, 0.46 * sc, 0.46 * sc, 0.16 * sc, wc(rgb('#d15734')));
+  // Overhanging Multi-Tier Polynesian Pagoda Roof + 8 Hanging Outer Eave Lanterns + Summit Tiki Brazier!
+  f.hip(s, twU, 1.16 * sc, twV, 0.86 * sc, 0.86 * sc, 0.24 * sc, thatch);
+  f.hip(s, twU, 1.34 * sc, twV, 0.48 * sc, 0.48 * sc, 0.16 * sc, wc(rgb('#d15734')));
+  f.cyl(f.b.m, twU, 1.50 * sc, twV, 0.042 * sc, 0.042 * sc, wc(rgb('#4d3c30')), 8, 0.056 * sc);
   if (activeLit > 0) {
-    f.box(f.b.e, twU, 1.13 * sc, twV, 0.24 * sc, 0.03, 0.24 * sc, rgb('#ffe08c'), { e: 2.82 });
+    // 8 visible hanging lanterns dangling cleanly OUTSIDE lower pagoda eaves!
+    for (const [lu, lv] of [
+      [-0.44, -0.44], [0.44, -0.44], [-0.44, 0.44], [0.44, 0.44],
+      [0, -0.46], [0, 0.46], [-0.46, 0], [0.46, 0],
+    ]) {
+      f.cyl(f.b.e, twU + lu * sc, 1.115 * sc, twV + lv * sc, 0.022 * sc, 0.042 * sc, rgb('#ffe088'), 6, 0.018 * sc, undefined, 2.82);
+    }
+    // Flickering golden-orange summit volcanic tiki brazier flame (`e = 1.04`)
+    f.cyl(f.b.e, twU, 1.542 * sc, twV, 0.036 * sc, 0.088 * sc, rgb('#ff8626'), 7, 0.008 * sc, undefined, 1.04);
   }
-  // Giant Yellow/Red Tipping Splash Bucket on front face (`y = 0.88*sc`)
-  f.cyl(s, twU - 0.18 * sc, 0.86 * sc, twV + 0.32 * sc, 0.095 * sc, 0.14 * sc, wc(rgb('#f2c037')), 8, 0.125 * sc);
-  f.cyl(s, twU - 0.18 * sc, 0.90 * sc, twV + 0.32 * sc, 0.11 * sc, 0.03 * sc, wc(rgb('#e03e36')), 8, 0.115 * sc);
 
-  // ---- 4 CONTINUOUS SWEPT WATERSLIDES (`emitSweptProfile` -> ZERO floating Lego blocks!) ----
+  // ---- 4 CONTINUOUS SWEPT WATERSLIDES (EXACT SHARED `getWaterParkSpec(sc)` PATHS!) ----
   const tubeProf: Array<[number, number]> = [
     [-0.048 * sc, -0.025 * sc],
     [0.048 * sc, -0.025 * sc],
@@ -1441,68 +1956,87 @@ function buildWaterPark(lot: Lot): void {
     [0.045 * sc, -0.025 * sc],
     [0.065 * sc, 0.035 * sc],
   ];
-  const steelCol = wc(rgb('#b8c2cc'));
+  const s1Pts = wpSpec.slides[0].pts;
+  const s2Pts = wpSpec.slides[1].pts;
+  const s3Pts = wpSpec.slides[2].pts;
+  const s4Pts = wpSpec.slides[3].pts;
 
-  // Slide 1: Crimson 400° Helical Spiral Tube (-u side, y: 1.10 -> 0.04 into Wave Pool!)
-  const s1Pts: V3[] = [];
-  for (let i = 0; i <= 26; i++) {
-    const t = i / 26;
-    const a = t * Math.PI * 2.15 + Math.PI * 0.8;
-    const r = (0.42 + t * 0.22) * sc;
-    const u = (-0.72 * sc + Math.cos(a) * r) * (1 - t * 0.15);
-    const v = -0.58 * sc + t * 1.25 * sc + Math.sin(a) * r * 0.65;
-    const y = (1.10 * (1 - t) + 0.072 * t) * sc;
-    s1Pts.push([u, y, v]);
-    if (i > 0 && i < 25 && i % 5 === 0) emitStrut(f, f.b.m, [u, 0.02, v], [u, y - 0.02 * sc, v], 0.018 * sc, 0.016 * sc, steelCol, 4);
+  // Slide 1: Crimson 400° Helical Spiral Tube + 7 EXTERIOR Glowing LED Collar Hoops (`e = 3.52`!)
+  for (let i = 5; i < s1Pts.length - 1; i += 5) {
+    const p = s1Pts[i];
+    emitStrut(f, f.b.m, [p[0], 0.02, p[2]], [p[0], p[1] - 0.022 * sc, p[2]], 0.019 * sc, 0.016 * sc, steelCol, 4);
   }
   emitSweptProfile(f, s, s1Pts, tubeProf, null, wc(rgb('#e03e36')), wc(rgb('#f0584e')), false);
-  if (activeLit > 0) emitSweptProfile(f, f.b.e, s1Pts, [[-0.055 * sc, 0.015 * sc], [0.055 * sc, 0.015 * sc]], null, rgb('#ff6654'), rgb('#ff6654'), false, 3.70, false);
+  if (activeLit > 0) {
+    // Glowing exterior collar rings wrapping cleanly OUTSIDE the crimson tube!
+    for (let i = 2; i < s1Pts.length - 2; i += 4) {
+      const a = s1Pts[i];
+      const b = s1Pts[Math.min(s1Pts.length - 1, i + 1)];
+      const segMid: V3 = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5 + 0.014 * sc, (a[2] + b[2]) * 0.5];
+      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const dl = Math.hypot(d[0], d[1], d[2]) || 1;
+      const hx = (d[0] / dl) * 0.022 * sc, hy = (d[1] / dl) * 0.022 * sc, hz = (d[2] / dl) * 0.022 * sc;
+      emitStrut(f, f.b.e, [segMid[0] - hx, segMid[1] - hy, segMid[2] - hz], [segMid[0] + hx, segMid[1] + hy, segMid[2] + hz], 0.068 * sc, 0.068 * sc, rgb('#ff745c'), 8, 3.52);
+    }
+  }
 
-  // Slide 2: Sunshine-Yellow Twin-Lane Camelback Speed Flume diving straight into the Wave Pool!
-  const s2Pts: V3[] = [];
-  for (let i = 0; i <= 14; i++) {
-    const t = i / 14;
-    const y = (0.78 * (1 - t) + 0.072 * t + Math.sin(t * Math.PI * 2) * 0.08 * (1 - t)) * sc;
-    const v = (-0.48 + t * 1.15) * sc;
-    s2Pts.push([0.14 * sc, Math.max(0.072 * sc, y), v]);
-    if (i > 0 && i < 13 && i % 4 === 0) emitStrut(f, f.b.m, [0.14 * sc, 0.02, v], [0.14 * sc, y - 0.02 * sc, v], 0.018 * sc, 0.016 * sc, steelCol, 4);
+  // Slide 2: Sunshine-Yellow Camelback Speed Flume + Sparkling Water Trough
+  for (let i = 4; i < s2Pts.length - 1; i += 4) {
+    const p = s2Pts[i];
+    emitStrut(f, f.b.m, [p[0], 0.02, p[2]], [p[0], p[1] - 0.022 * sc, p[2]], 0.019 * sc, 0.016 * sc, steelCol, 4);
   }
   emitSweptProfile(f, s, s2Pts, flumeProf, null, wc(rgb('#f5b82e')), wc(rgb('#52e0f5')), false, 0, false);
 
-  // Slide 3: Emerald Raft Tornado Funnel Slide (+u side -> iconic wide funnel cone into Lazy River!)
-  const s3Pts: V3[] = [];
-  for (let i = 0; i <= 18; i++) {
-    const t = i / 18;
-    const a = -t * Math.PI * 1.35;
-    const u = (0.32 + Math.sin(t * Math.PI * 0.85) * 0.85) * sc;
-    const v = (-0.72 + t * 1.18 + Math.cos(a) * 0.16) * sc;
-    const y = (1.10 * (1 - t) + 0.075 * t) * sc;
-    s3Pts.push([u, y, v]);
-    if (i > 0 && i < 17 && i % 5 === 0) emitStrut(f, f.b.m, [u, 0.02, v], [u, y - 0.02 * sc, v], 0.018 * sc, 0.016 * sc, steelCol, 4);
+  // Slide 3: Emerald Raft Tornado Funnel Slide + Tangent-Aligned Wide Funnel Cone + Exterior LED Rings!
+  for (let i = 5; i < s3Pts.length - 1; i += 5) {
+    const p = s3Pts[i];
+    emitStrut(f, f.b.m, [p[0], 0.02, p[2]], [p[0], p[1] - 0.022 * sc, p[2]], 0.019 * sc, 0.016 * sc, steelCol, 4);
   }
   emitSweptProfile(f, s, s3Pts, tubeProf, null, wc(rgb('#26a874')), wc(rgb('#3cc48e')), false);
-  // Wide Tornado Funnel Cone midway along Slide 3
-  const fMid = s3Pts[9];
-  emitStrut(f, s, [fMid[0] - 0.14 * sc, fMid[1] + 0.08 * sc, fMid[2] - 0.10 * sc], [fMid[0] + 0.18 * sc, fMid[1] - 0.04 * sc, fMid[2] + 0.14 * sc], 0.07 * sc, 0.24 * sc, wc(rgb('#1e997a')), 10);
-
-  // Slide 4: Cobalt Kids' Curved Splash Slide (front-left of tower into Lazy River!)
-  const s4Pts: V3[] = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
-    const a = t * Math.PI * 1.25;
-    s4Pts.push([(-0.28 - Math.sin(a) * 0.36) * sc, (0.48 * (1 - t) + 0.075 * t) * sc, (-0.48 + t * 0.62) * sc]);
+  const fC = wpSpec.funnelCenter;
+  const fT = wpSpec.funnelTangent;
+  const fStart: V3 = [fC[0] - fT[0] * 0.16 * sc, fC[1] - fT[1] * 0.16 * sc, fC[2] - fT[2] * 0.16 * sc];
+  const fEnd: V3 = [fC[0] + fT[0] * 0.22 * sc, fC[1] + fT[1] * 0.22 * sc, fC[2] + fT[2] * 0.22 * sc];
+  emitStrut(f, s, fStart, fEnd, 0.075 * sc, 0.25 * sc, wc(rgb('#1e997a')), 10);
+  if (activeLit > 0) {
+    const rimStart: V3 = [fEnd[0] - fT[0] * 0.03 * sc, fEnd[1] - fT[1] * 0.03 * sc, fEnd[2] - fT[2] * 0.03 * sc];
+    emitStrut(f, f.b.e, rimStart, fEnd, 0.258 * sc, 0.264 * sc, rgb('#48f8b8'), 10, 3.52);
   }
+
+  // Slide 4: Cobalt Kids' Curved Splash Slide
   emitSweptProfile(f, s, s4Pts, flumeProf, null, wc(rgb('#2f7cd4')), wc(rgb('#64d4f8')), false, 0, false);
 
-  // 4 Thatched VIP Cabanas + 8 Tropical Coconut Palms + Flickering Tiki Torches (`e = 1.02`)
+  // ---- TROPICAL RESORT PLACEMAKING: CABANAS, TIKI BAR, LIFEGUARD CHAIR, PALMS & 8 TIKI TORCHES ----
   for (const [cu, cv] of [
     [-1.42 * sc, 1.66 * sc],
     [1.42 * sc, 1.66 * sc],
     [-1.44 * sc, -1.52 * sc],
     [1.44 * sc, -1.52 * sc],
   ]) {
-    beachCabana(f, cu, cv, 0.016, 0.30 * sc, 0.24 * sc, thatch, cedar, activeLit);
+    beachCabana(f, cu, cv, 0.018, 0.30 * sc, 0.24 * sc, thatch, cedar, activeLit);
   }
+  // Thatched Surf-Shack Tiki Bar on West Pool Deck (`u = -1.78*sc, v = 0.92*sc`)
+  const tbU = -1.78 * sc, tbV = 0.92 * sc;
+  f.box(s, tbU, 0.008, tbV, 0.18 * sc, 0.095 * sc, 0.42 * sc, cedar);
+  f.box(s, tbU, 0.103 * sc, tbV, 0.22 * sc, 0.016 * sc, 0.45 * sc, wc(rgb('#d8ba86')));
+  for (const dv of [-0.17 * sc, 0.17 * sc]) {
+    f.box(s, tbU - 0.06 * sc, 0.119 * sc, tbV + dv, 0.018 * sc, 0.11 * sc, 0.018 * sc, cedar);
+    f.box(s, tbU + 0.06 * sc, 0.119 * sc, tbV + dv, 0.018 * sc, 0.11 * sc, 0.018 * sc, cedar);
+  }
+  f.hip(s, tbU, 0.228 * sc, tbV, 0.28 * sc, 0.52 * sc, 0.08 * sc, thatch);
+  if (activeLit > 0) {
+    f.face(f.b.e, tbU + 0.10 * sc, tbV, 1, 0, -0.17 * sc, 0.17 * sc, 0.12 * sc, 0.21 * sc, rgb('#ffe08c'), 2.74, 0.005);
+  }
+  // Stilted Wooden Lifeguard Chair on East Wave Pool Deck (`u = 1.78*sc, v = 0.94*sc`)
+  const lgU = 1.78 * sc, lgV = 0.94 * sc;
+  for (const du of [-0.04 * sc, 0.04 * sc]) {
+    for (const dv of [-0.04 * sc, 0.04 * sc]) {
+      f.box(s, lgU + du, 0.008, lgV + dv, 0.012 * sc, 0.13 * sc, 0.012 * sc, rgb('#f4f1e8'));
+    }
+  }
+  f.box(s, lgU, 0.138 * sc, lgV, 0.10 * sc, 0.016 * sc, 0.10 * sc, wc(rgb('#e03e36')));
+  f.box(s, lgU + 0.04 * sc, 0.154 * sc, lgV, 0.016 * sc, 0.065 * sc, 0.095 * sc, wc(rgb('#e03e36')));
+
   for (const [pu, pv, lu, lv] of [
     [-1.78 * sc, 0.36 * sc, 0.05, 0.04],
     [1.78 * sc, 0.36 * sc, -0.05, 0.04],
@@ -1510,35 +2044,38 @@ function buildWaterPark(lot: Lot): void {
     [1.78 * sc, -0.92 * sc, -0.05, -0.04],
     [-0.96 * sc, -1.06 * sc, 0.04, 0.04],
     [0.96 * sc, -1.06 * sc, -0.04, 0.04],
+    [-1.08 * sc, -0.34 * sc, -0.04, 0.05],
+    [1.08 * sc, -0.34 * sc, 0.04, 0.05],
   ]) {
     palmTree(f, pu, pv, 0.02, 0.36 * sc, lu * sc, lv * sc, wc);
   }
-  if (activeLit > 0) {
-    for (const [tu, tv] of [
-      [-0.86 * sc, 1.64 * sc],
-      [0.86 * sc, 1.64 * sc],
-      [-0.28 * sc, 0.18 * sc],
-      [0.28 * sc, 0.18 * sc],
-    ]) {
-      f.cyl(s, tu, 0.016, tv, 0.012 * sc, 0.12 * sc, cedar, 5);
-      f.cyl(f.b.e, tu, 0.13 * sc, tv, 0.024 * sc, 0.042 * sc, rgb('#ff8424'), 6, 0.005, undefined, 1.02);
+  // 8 Carved Warm Tiki Torches circling the pools & island (`e = 1.04` flickering flame band!)
+  for (const [tu, tv] of [
+    [-0.86 * sc, 1.64 * sc],
+    [0.86 * sc, 1.64 * sc],
+    [-0.28 * sc, 0.20 * sc],
+    [0.28 * sc, 0.20 * sc],
+    [-1.76 * sc, 0.14 * sc],
+    [1.76 * sc, 0.14 * sc],
+    [-0.76 * sc, -1.78 * sc],
+    [0.76 * sc, -1.78 * sc],
+  ]) {
+    f.cyl(s, tu, 0.016, tv, 0.014 * sc, 0.13 * sc, cedar, 5);
+    if (activeLit > 0) {
+      f.cyl(f.b.e, tu, 0.144 * sc, tv, 0.026 * sc, 0.048 * sc, rgb('#ff8424'), 6, 0.005, undefined, 1.04);
     }
   }
 
   detail(f, () => {
-    // Colorful beach umbrellas along zero-entry wave beach + floating inner tubes
-    const uCols = [rgb('#e4573d'), rgb('#2a84c6'), rgb('#f2c138'), rgb('#2ba89d')];
-    for (let i = 0; i < 4; i++) {
-      const ux = (-0.96 + i * 0.64) * sc;
-      f.cyl(s, ux, 0.017, 1.68 * sc, 0.007, 0.095 * sc, rgb('#f4f1e8'), 5);
-      f.cyl(s, ux, 0.105 * sc, 1.68 * sc, 0.08 * sc, 0.026 * sc, wc(uCols[i]), 8, 0.01);
-    }
-    for (const [tu, tv, c] of [
-      [-0.55 * sc, 0.88 * sc, rgb('#ff689c')],
-      [0.42 * sc, 0.72 * sc, rgb('#ffdc42')],
-      [0.92 * sc, 1.08 * sc, rgb('#54e498')],
-    ] as const) {
-      f.cyl(s, tu, 0.024, tv, 0.055 * sc, 0.02, c, 8);
+    // 6 Resort beach lounger + colorful striped umbrella clusters along zero-entry beach!
+    // (Floating inner tubes & slide riders are dynamically animated in `dynamic/themeParkRides.ts`!)
+    const uCols = [rgb('#e4573d'), rgb('#2a84c6'), rgb('#f2c138'), rgb('#2ba89d'), rgb('#e8688c'), rgb('#46b868')];
+    for (let i = 0; i < 6; i++) {
+      const ux = (-1.04 + i * 0.415) * sc;
+      f.box(s, ux - 0.045 * sc, 0.018, 1.67 * sc, 0.052 * sc, 0.014 * sc, 0.12 * sc, rgb('#f4ede0'));
+      f.box(s, ux + 0.045 * sc, 0.018, 1.67 * sc, 0.052 * sc, 0.014 * sc, 0.12 * sc, rgb('#f4ede0'));
+      f.cyl(s, ux, 0.018, 1.68 * sc, 0.007, 0.10 * sc, rgb('#f4f1e8'), 5);
+      emitStripedCone(f, s, ux, 0.112 * sc, 1.68 * sc, 0.088 * sc, 0.008 * sc, 0.028 * sc, 8, wc(uCols[i]), rgb('#f7f2e8'));
     }
   });
 }
@@ -1556,146 +2093,142 @@ function buildThemePlaza(lot: Lot): void {
   const sc = Math.min(hu, hv) / 1.5; // 1.0 on 3x3 default!
 
   const cream = wc(rgb('#f4ece0'));
+  const limestone = wc(rgb('#e5dbc8'));
   const crimson = wc(rgb('#cf3636'));
   const gold = wc(rgb('#e6ba46'));
   const teal = wc(rgb('#2a8c99'));
+  const hedge = wc(rgb('#3f8240'));
 
-  // Patterned cream cobble promenade + octagonal inlaid terracotta/slate central ring
+  // Patterned cream cobble promenade + 12-Spoke Tivoli Radial Sunburst Inlay + Perimeter Limestone Flowerbeds!
   pad(f, -hu * 0.96, -hv * 0.96, hu * 0.96, hv * 0.96, wc(rgb('#ded3be')), 0, 0.008);
-  f.cyl(s, 0, 0.008, 0, 0.94 * sc, 0.006, wc(rgb('#b87458')), 8);
-  f.cyl(s, 0, 0.014, 0, 0.84 * sc, 0.004, wc(rgb('#e8dfd0')), 8);
+  f.cyl(s, 0, 0.008, 0, 1.06 * sc, 0.005, wc(rgb('#c48464')), 12);
+  f.cyl(s, 0, 0.013, 0, 0.92 * sc, 0.004, wc(rgb('#ebe2d2')), 12);
+  // 4 Curbed Tivoli Perimeter Flowerbeds reclaiming bare plaza edges
+  for (const [fu0, fv0, fu1, fv1] of [
+    [-hu * 0.36, -hv * 0.94, hu * 0.36, -hv * 0.80],
+    [-hu * 0.94, -hv * 0.32, -hu * 0.80, hv * 0.32],
+    [hu * 0.80, -hv * 0.32, hu * 0.94, hv * 0.32],
+  ]) {
+    f.rbox(s, fu0, fv0, fu1, fv1, 0.008, 0.026, limestone);
+    f.rbox(s, fu0 + 0.025, fv0 + 0.025, fu1 - 0.025, fv1 - 0.025, 0.034, 0.024, hedge);
+  }
 
-  // ---- DOUBLE-DECKER VENETIAN CAROUSEL (Center 0, 0, R = 0.62*sc, apex ~1.12*sc!) ----
-  const cR = 0.62 * sc;
-  // Crimson-and-gold stepped carousel deck
-  f.cyl(s, 0, 0.018, 0, cR * 1.04, 0.032 * sc, crimson, 16);
+  // ---- DOUBLE-DECKER VENETIAN CAROUSEL FIXED BASE + DYNAMIC ROTOR IN `themeParkRides.ts` ----
+  const cSpec = getCarouselSpec(sc);
+  const { cR, deck1Y, tentY, cupY } = cSpec;
+  // Crimson-and-gold stepped carousel plinth + fixed central structural column
+  f.cyl(s, 0, 0.017, 0, cR * 1.06, 0.033 * sc, crimson, 16);
   f.cyl(s, 0, 0.050 * sc, 0, cR, 0.022 * sc, gold, 16);
-  const deck1Y = 0.072 * sc;
-  // Deck 1: Glowing golden central organ drum (`e = 2.82`) + 12 brass poles & prancing painted horses!
-  f.cyl(
-    activeLit > 0 ? f.b.e : s,
-    0,
-    deck1Y,
-    0,
-    cR * 0.34,
-    0.27 * sc,
-    activeLit > 0 ? rgb('#ffd87a') : gold,
-    12,
-    cR * 0.34,
-    undefined,
-    activeLit > 0 ? 2.82 : 0
-  );
-  const horseCols = [rgb('#f7f2e6'), rgb('#d65a44'), rgb('#3d7ec4'), rgb('#e8b842')];
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    const pu = Math.cos(a) * cR * 0.84, pv = Math.sin(a) * cR * 0.84;
-    f.cyl(f.b.m, pu, deck1Y, pv, 0.010 * sc, 0.27 * sc, gold, 5);
-    // Prancing horse figure staggered up/down along brass pole!
-    const hy = deck1Y + (i % 2 === 0 ? 0.095 : 0.145) * sc;
-    f.box(s, pu, hy, pv, 0.052 * sc, 0.046 * sc, 0.088 * sc, wc(horseCols[i % horseCols.length]));
-  }
-  // Deck 2 Floor + Scalloped Gold-and-Ivory Frieze chased with 16 Warm Marquee Bulbs (`e = 2.92`!)
-  const deck2Y = deck1Y + 0.27 * sc;
-  f.cyl(s, 0, deck2Y, 0, cR * 1.02, 0.052 * sc, gold, 16);
-  f.cyl(s, 0, deck2Y + 0.052 * sc, 0, cR * 0.86, 0.018 * sc, cream, 16);
-  if (activeLit > 0) {
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      f.box(f.b.e, Math.cos(a) * cR * 1.03, deck2Y + 0.02 * sc, Math.sin(a) * cR * 1.03, 0.022 * sc, 0.022 * sc, 0.022 * sc, rgb('#ffe68c'), { e: 2.92 });
-    }
-  }
-  // Deck 2 Upper Drum (`e = 2.82`) + 8 Gilded Columns & Upper Horses
-  const uBase = deck2Y + 0.07 * sc;
-  f.cyl(
-    activeLit > 0 ? f.b.e : s,
-    0,
-    uBase,
-    0,
-    cR * 0.28,
-    0.22 * sc,
-    activeLit > 0 ? rgb('#ffd87a') : gold,
-    12,
-    cR * 0.28,
-    undefined,
-    activeLit > 0 ? 2.82 : 0
-  );
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.2;
-    const pu = Math.cos(a) * cR * 0.72, pv = Math.sin(a) * cR * 0.72;
-    f.cyl(f.b.m, pu, uBase, pv, 0.012 * sc, 0.22 * sc, gold, 5);
-    f.box(s, pu, uBase + (i % 2 === 0 ? 0.07 : 0.11) * sc, pv, 0.044 * sc, 0.04 * sc, 0.074 * sc, wc(horseCols[(i + 1) % horseCols.length]));
-  }
-  // 16-Wedge CRISP ALTERNATING CRIMSON & CREAM STRIPED TENT CANOPY (`emitStripedCone` -> NO red puck!)
-  const tentY = uBase + 0.22 * sc;
-  f.cyl(s, 0, tentY - 0.028 * sc, 0, cR * 1.05, 0.036 * sc, gold, 16);
-  emitStripedCone(f, s, 0, tentY, 0, cR * 1.08, 0.08 * sc, 0.30 * sc, 16, crimson, cream);
-  if (activeLit > 0) {
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      f.box(f.b.e, Math.cos(a) * cR * 1.07, tentY - 0.018 * sc, Math.sin(a) * cR * 1.07, 0.024 * sc, 0.024 * sc, 0.024 * sc, rgb('#ffe68c'), { e: 2.95 });
-    }
-  }
-  // Glowing Glass Lantern Cupola + Gold Spire & Civ Pennant!
-  const cupY = tentY + 0.29 * sc;
+  f.cyl(f.b.m, 0, deck1Y, 0, 0.088 * sc, tentY + 0.16 * sc - deck1Y, gold, 10);
+  // Crown cupola glass beacon & Civ Pennant atop apex
   f.cyl(
     activeLit > 0 ? f.b.e : f.b.g,
     0,
     cupY,
     0,
-    0.095 * sc,
-    0.085 * sc,
+    0.098 * sc,
+    0.088 * sc,
     activeLit > 0 ? rgb('#ffe498') : rgb('#6e90a8'),
     8,
-    0.095 * sc,
+    0.098 * sc,
     undefined,
     activeLit > 0 ? 2.88 : 0
   );
-  f.cyl(f.b.m, 0, cupY + 0.085 * sc, 0, 0.11 * sc, 0.09 * sc, gold, 8, 0.008);
-  flagPole(f, 0, 0, cupY + 0.16 * sc, 0.17 * sc, lot.civCol);
+  f.cyl(f.b.m, 0, cupY + 0.088 * sc, 0, 0.115 * sc, 0.095 * sc, gold, 8, 0.008);
+  flagPole(f, 0, 0, cupY + 0.165 * sc, 0.18 * sc, lot.civCol);
 
-  // ---- 4 CARNIVAL MIDWAY CORNER BOOTHS + HIGH-STRIKER BELL TOWER ----
-  const booth = (bu: number, bv: number, colA: RGB, colB: RGB, neonCol: RGB) => {
-    f.box(s, bu, 0.008, bv, 0.32 * sc, 0.14 * sc, 0.22 * sc, cream);
-    emitStripedCone(f, s, bu, 0.148 * sc, bv, 0.22 * sc, 0.02 * sc, 0.12 * sc, 8, colA, colB);
+  // ---- 3 DISTINCT 360°-LIT CARNIVAL CORNER BOOTHS + UPGRADED HIGH-STRIKER BELL TOWER ----
+  const booth = (bu: number, bv: number, colA: RGB, colB: RGB, neonCol: RGB, inDirU: -1 | 1, inDirV: -1 | 1) => {
+    f.box(s, bu, 0.008, bv, 0.34 * sc, 0.024 * sc, 0.26 * sc, limestone);
+    f.box(s, bu, 0.032 * sc, bv, 0.32 * sc, 0.14 * sc, 0.24 * sc, cream);
+    emitStripedCone(f, s, bu, 0.172 * sc, bv, 0.24 * sc, 0.02 * sc, 0.125 * sc, 8, colA, colB);
+    f.cyl(f.b.m, bu, 0.297 * sc, bv, 0.016 * sc, 0.042 * sc, gold, 6, 0.004 * sc);
+    // 360° 3-sided glowing arched counter windows (facing plaza + both exterior promenades -> NEVER dark!)
     if (activeLit > 0) {
-      f.face(f.b.e, bu, bv + 0.112 * sc, 0, 1, -0.11 * sc, 0.11 * sc, 0.06 * sc, 0.13 * sc, rgb('#ffe29c'), 2.85, 0.003);
-      f.face(f.b.e, bu, bv + 0.118 * sc, 0, 1, -0.10 * sc, 0.10 * sc, 0.148 * sc, 0.18 * sc, neonCol, 0.98, 0.004);
+      f.face(f.b.e, bu, bv + 0.12 * sc, 0, 1, -0.11 * sc, 0.11 * sc, 0.072 * sc, 0.148 * sc, rgb('#ffe29c'), 2.84, 0.006);
+      f.face(f.b.e, bu, bv - 0.12 * sc, 0, -1, -0.11 * sc, 0.11 * sc, 0.072 * sc, 0.148 * sc, rgb('#ffe29c'), 2.84, 0.006);
+      f.face(f.b.e, bu + inDirU * 0.16 * sc, bv, inDirU, 0, -0.075 * sc, 0.075 * sc, 0.072 * sc, 0.148 * sc, rgb('#ffe29c'), 2.84, 0.006);
+      // Neon fascia crest facing plaza & street
+      f.face(f.b.e, bu, bv + inDirV * 0.125 * sc, 0, inDirV, -0.11 * sc, 0.11 * sc, 0.168 * sc, 0.198 * sc, neonCol, 0.98, 0.006);
+      f.face(f.b.e, bu, bv - inDirV * 0.125 * sc, 0, (-inDirV) as -1 | 1, -0.11 * sc, 0.11 * sc, 0.168 * sc, 0.198 * sc, neonCol, 0.98, 0.006);
     }
   };
-  booth(-hu * 0.68, -hv * 0.68, rgb('#e8568a'), cream, rgb('#ff6cb8')); // NW Cotton Candy & Popcorn
-  booth(hu * 0.68, -hv * 0.68, teal, gold, rgb('#48e8ff')); // NE Ring Toss & Balloons
-  booth(hu * 0.68, hv * 0.68, rgb('#e07a34'), cream, rgb('#ffc84a')); // SE Funnel Cake & Sweets
-  // SW High-Striker Bell Tower + mini glowing star fountain
+  // NW Popcorn & Cotton Candy Pavilion + Tethered Balloon Cluster!
+  const nwU = -hu * 0.68, nwV = -hv * 0.68;
+  booth(nwU, nwV, rgb('#e8568a'), cream, rgb('#ff78b8'), 1, 1);
+  detail(f, () => {
+    const bCols = [rgb('#ff5278'), rgb('#ffd448'), rgb('#46d0ff'), rgb('#68e48c')];
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      const bx = nwU + 0.21 * sc + Math.cos(a) * 0.045 * sc;
+      const bz = nwV + 0.08 * sc + Math.sin(a) * 0.045 * sc;
+      const by = 0.24 * sc + (i % 2) * 0.036 * sc;
+      emitStrut(f, f.b.m, [nwU + 0.20 * sc, 0.12 * sc, nwV + 0.08 * sc], [bx, by, bz], 0.003, 0.003, rgb('#dcd6c8'), 4);
+      f.cyl(s, bx, by, bz, 0.030 * sc, 0.038 * sc, wc(bCols[i]), 7, 0.020 * sc);
+    }
+  });
+  // NE Ring-Toss Prize Pavilion
+  booth(hu * 0.68, -hv * 0.68, teal, gold, rgb('#ffe068'), -1, 1);
+  // SE Waffle & Gelato Patisserie + Bistro Parasol Table
+  const seU = hu * 0.68, seV = hv * 0.68;
+  booth(seU, seV, rgb('#e07a34'), cream, rgb('#ffc84a'), -1, -1);
+  detail(f, () => {
+    const tu = seU - 0.26 * sc, tv = seV + 0.04 * sc;
+    f.cyl(s, tu, 0.008, tv, 0.045 * sc, 0.046 * sc, cream, 8);
+    f.cyl(s, tu, 0.054 * sc, tv, 0.007 * sc, 0.095 * sc, gold, 5);
+    emitStripedCone(f, s, tu, 0.145 * sc, tv, 0.095 * sc, 0.01 * sc, 0.03 * sc, 8, crimson, cream);
+  });
+
+  // SW High-Striker Bell Tower with Glowing Vertical Strength Gauge (`e = 2.88`) & Golden Bell (`e = 2.92`)!
   const hsU = -hu * 0.68, hsV = hv * 0.68;
-  f.box(s, hsU, 0.008, hsV, 0.14 * sc, 0.04 * sc, 0.14 * sc, crimson);
-  f.box(s, hsU, 0.048 * sc, hsV, 0.055 * sc, 0.36 * sc, 0.042 * sc, cream);
+  f.box(s, hsU, 0.008, hsV, 0.18 * sc, 0.044 * sc, 0.18 * sc, crimson);
+  f.box(s, hsU, 0.052 * sc, hsV, 0.068 * sc, 0.37 * sc, 0.052 * sc, cream);
+  if (activeLit > 0) {
+    // Illuminated vertical strength-meter bar visible from front & back!
+    f.face(f.b.e, hsU, hsV + 0.026 * sc, 0, 1, -0.020 * sc, 0.020 * sc, 0.08 * sc, 0.39 * sc, rgb('#ffc848'), 2.88, 0.005);
+    f.face(f.b.e, hsU, hsV - 0.026 * sc, 0, -1, -0.020 * sc, 0.020 * sc, 0.08 * sc, 0.39 * sc, rgb('#ffc848'), 2.88, 0.005);
+  }
   f.cyl(
     activeLit > 0 ? f.b.e : f.b.m,
     hsU,
-    0.40 * sc,
+    0.422 * sc,
     hsV,
+    0.058 * sc,
     0.052 * sc,
-    0.045 * sc,
-    activeLit > 0 ? rgb('#ffe46a') : gold,
+    activeLit > 0 ? rgb('#ffe66c') : gold,
     8,
-    0.032 * sc,
+    0.036 * sc,
     undefined,
-    activeLit > 0 ? 2.90 : 0
+    activeLit > 0 ? 2.92 : 0
   );
 
-  // ---- 8 CARNIVAL POLES WITH RADIATING FESTOON GARLANDS (`emitFestoon`, `e = 2.88`!) ----
-  const poleR = 1.04 * sc;
-  const poleH = 0.34 * sc;
-  const festCols = [rgb('#ffe28a'), rgb('#ff7466'), rgb('#5ee4ff'), rgb('#68f09c')];
+  // ---- 8 ORNAMENTAL TIVOLI LAMP COLUMNS + WARM CHAMPAGNE-GOLD & ROSE-AMBER FESTOONS ----
+  const poleR = 1.06 * sc;
+  const poleH = 0.35 * sc;
+  const festCols = [rgb('#ffe292'), rgb('#ff9e78'), rgb('#fff0c8')];
   const polePts: V3[] = [];
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
     const pu = Math.cos(a) * poleR, pv = Math.sin(a) * poleR;
-    f.cyl(f.b.m, pu, 0.008, pv, 0.016 * sc, poleH, cream, 6);
+    // Decorative planter plinth + wrought column + warm opal globe lantern!
+    f.cyl(s, pu, 0.008, pv, 0.044 * sc, 0.034 * sc, limestone, 6);
+    f.cyl(f.b.m, pu, 0.042 * sc, pv, 0.016 * sc, poleH - 0.034 * sc, wc(rgb('#2f3942')), 6);
+    f.cyl(
+      activeLit > 0 ? f.b.e : f.b.g,
+      pu,
+      poleH * 0.72,
+      pv,
+      0.028 * sc,
+      0.038 * sc,
+      activeLit > 0 ? rgb('#ffe49a') : rgb('#d8d2c6'),
+      6,
+      0.024 * sc,
+      undefined,
+      activeLit > 0 ? 2.76 : 0
+    );
     f.cyl(f.b.m, pu, 0.008 + poleH, pv, 0.024 * sc, 0.028 * sc, gold, 6);
     const topP: V3 = [pu, 0.008 + poleH, pv];
     polePts.push(topP);
-    // Spoke festoon radiating from pole to Carousel tent cornice!
     const rimP: V3 = [Math.cos(a) * cR * 1.02, tentY - 0.01 * sc, Math.sin(a) * cR * 1.02];
     emitFestoon(f, topP, rimP, 0.05 * sc, 4, 0.018 * sc, festCols, activeLit);
   }
@@ -1704,16 +2237,25 @@ function buildThemePlaza(lot: Lot): void {
   }
 
   detail(f, () => {
+    // 4 Sculpted Tivoli perimeter topiaries
+    for (const [tu, tv] of [
+      [-hu * 0.24, -hv * 0.87],
+      [hu * 0.24, -hv * 0.87],
+      [-hu * 0.87, 0.0],
+      [hu * 0.87, 0.0],
+    ]) {
+      f.cyl(s, tu, 0.058, tv, 0.048 * sc, 0.11 * sc, wc(rgb('#3c8442')), 7, 0.010 * sc);
+    }
     for (const [lu, lv] of [
       [-hu * 0.28, hv * 0.88],
       [hu * 0.28, hv * 0.88],
-      [-hu * 0.88, 0],
-      [hu * 0.88, 0],
+      [-hu * 0.88, hv * 0.28],
+      [hu * 0.88, hv * 0.28],
     ]) {
       if (!boarded) lampPost(f, lu, lv, 0.008, 0.145, activeLit > 0);
     }
-    bench(f, -hu * 0.42, hv * 0.86, true, 0.008);
-    bench(f, hu * 0.42, hv * 0.86, true, 0.008);
+    bench(f, -hu * 0.40, hv * 0.88, true, 0.008);
+    bench(f, hu * 0.40, hv * 0.88, true, 0.008);
   });
 }
 

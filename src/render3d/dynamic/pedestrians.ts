@@ -8,11 +8,13 @@ import { isUnitGarrisoned } from '../../sim/units.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
 import { isNightlifeVenue, nightlifeQueueSize } from '../../sim/nightlife.ts';
+import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from '../../sim/stationAlignment.ts';
 import { isAbandonedLook } from '../../sim/vacancy.ts';
 import { CHUNK, WATER_Y, groundHeightAt, hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { isNaturalTile, terrainSurfaceHeightAt } from '../terrainField.ts';
 import { roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
 import { frontRot } from '../buildings/kit.ts';
+import { isRideOperating } from '../buildings/ridePaths.ts';
 import { precipitationAt } from '../fx/weather3d.ts';
 import { ArchetypeId, DynamicEmitter, POOL_CAPS } from './types.ts';
 import { clamp } from './paths.ts';
@@ -845,13 +847,19 @@ export class PedestrianManager {
     }
   }
 
-  /** Bench + picnic sitters, a perimeter-path walker (dog / stroller / jogger), playground kids. */
+  /** Bench + picnic sitters, a perimeter-path walker (dog / stroller / jogger), playground kids, and theme park guests & ride queues. */
   private addParkLife(tiles: Tile[][], t: Tile, x: number, y: number, R: Rand, out: AmbientWalker[]): void {
     const sz = getMultiTileSize(t);
-    const rot = ((frontRot(tiles, x, y, sz.w, sz.h) % 4) + 4) % 4;
+    const rotRaw =
+      t.buildingRot !== undefined
+        ? t.buildingRot
+        : usesAutoAlignmentRot(t.structure)
+          ? resolveBuildingPlacementRot(tiles, t.structure, x, y, sz.w, sz.h, null)
+          : frontRot(tiles, x, y, sz.w, sz.h);
+    const rot = ((rotRaw % 4) + 4) % 4;
     const cx = x + sz.w / 2;
     const cz = y + sz.h / 2;
-    // Same local frame as buildParkFurniture (buildings3d.ts / kit.ts Frame)
+    // Same local frame as buildParkFurniture / buildBuildingsChunk (buildings3d.ts / kit.ts Frame)
     const V = [[0, 1], [1, 0], [0, -1], [-1, 0]][rot];
     const U = [[1, 0], [0, -1], [-1, 0], [0, 1]][rot];
     const odd = (rot & 1) === 1;
@@ -864,6 +872,20 @@ export class PedestrianManager {
 
     if (t.parkStyle === 'beach_boardwalk') {
       this.addBeachLife(hu, hv, U, wx, wz, R, out);
+      return;
+    }
+
+    if (
+      t.structure === 'roller_coaster' ||
+      t.structure === 'ferris_wheel' ||
+      t.structure === 'theme_park_gate' ||
+      t.structure === 'theme_plaza' ||
+      t.structure === 'water_park' ||
+      t.structure === 'zoo' ||
+      t.structure === 'beach_resort' ||
+      t.structure === 'campsite'
+    ) {
+      this.addAttractionGuests(t, cx, cz, hu, hv, U, V, wx, wz, y0, sink, R, out);
       return;
     }
 
@@ -1065,6 +1087,252 @@ export class PedestrianManager {
         })
       );
     }
+  }
+
+  /** Queues, promenade walkers, and spectators tailored to Theme Park rides, resorts, zoos, and campsites. */
+  private addAttractionGuests(
+    t: Tile,
+    cx: number,
+    cz: number,
+    hu: number,
+    hv: number,
+    U: readonly number[],
+    V: readonly number[],
+    wx: (u: number, v: number) => number,
+    wz: (u: number, v: number) => number,
+    y0: number,
+    sink: number,
+    R: Rand,
+    out: AmbientWalker[]
+  ): void {
+    const alongU = Math.abs(U[0]) > 0.5;
+    const operating = isRideOperating(t);
+
+    if (t.structure === 'roller_coaster') {
+      const sc = Math.min(hu, hv) / 2.0;
+      // Switchback queue guests lined up beside station pavilion (stU1 + 0.14..0.46, v = 0.98..1.38*sc)
+      if (operating) {
+        for (let r = 0; r < 6; r++) {
+          const row = r < 3 ? 0 : 1;
+          const col = r % 3;
+          const qu = (-0.28 + 0.18 + col * 0.11) * sc;
+          const qv = (1.03 + row * 0.14) * sc;
+          out.push(
+            walkerFrom(
+              makePerson(r % 2 === 0 ? 'pedestrian' : 'commuter', (s) => R(20 + r * 11 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BACKPACK], R(22 + r))),
+              'idle',
+              {
+                ax: wx(qu, qv),
+                az: wz(qu, qv),
+                yOffset: 0.008,
+                phase: 0.1 + R(30 + r) * 0.85,
+                dirX: -U[0],
+                dirZ: -U[1],
+              }
+            )
+          );
+        }
+      }
+      // Front midway strolling guests + spectators watching the 360° vertical loop
+      for (let i = 0; i < 3; i++) {
+        const speed = 0.24 + R(50 + i) * 0.08;
+        const vLine = (1.62 + i * 0.10) * sc;
+        out.push(
+          walkerFrom(makePerson('pedestrian', (s) => R(60 + i * 17 + s)), 'plaza_line', {
+            ax: wx(-1.25 * sc, vLine),
+            az: wz(-1.25 * sc, vLine),
+            bx: wx(1.25 * sc, vLine),
+            bz: wz(1.25 * sc, vLine),
+            yOffset: 0.008,
+            speed,
+            phase: R(55 + i),
+            cadence: cadenceFor(speed, 1),
+          })
+        );
+      }
+      this.pushChatPair(wx(0.56 * sc, 1.56 * sc), wz(0.56 * sc, 1.56 * sc), 0.008, false, (s) => R(120 + s), out, alongU);
+      return;
+    }
+
+    if (t.structure === 'ferris_wheel') {
+      const sc = Math.min(hu, hv) / 1.5;
+      // Waiting ticket buyers & boarders queuing at the Victorian pavilion & timber promenade
+      if (operating) {
+        for (let i = 0; i < 5; i++) {
+          const qu = (-0.22 + i * 0.11) * sc;
+          const qv = (1.02 + (i % 2) * 0.08) * sc;
+          out.push(
+            walkerFrom(
+              makePerson('pedestrian', (s) => R(200 + i * 13 + s), pickFrom([LOOK_CASUAL, LOOK_BAG, LOOK_HAT], R(205 + i))),
+              'idle',
+              {
+                ax: wx(qu, qv),
+                az: wz(qu, qv),
+                yOffset: 0.008,
+                phase: 0.08 + R(210 + i) * 0.85,
+                dirX: -V[0],
+                dirZ: -V[1],
+              }
+            )
+          );
+        }
+      }
+      // Promenade walkers strolling across the front apron between reflecting pools
+      for (let i = 0; i < 2; i++) {
+        const speed = 0.22 + R(220 + i) * 0.08;
+        const vLine = (0.42 + i * 0.72) * sc;
+        out.push(
+          walkerFrom(makePerson('pedestrian', (s) => R(230 + i * 17 + s)), 'plaza_line', {
+            ax: wx(-0.76 * sc, vLine),
+            az: wz(-0.76 * sc, vLine),
+            bx: wx(0.76 * sc, vLine),
+            bz: wz(0.76 * sc, vLine),
+            yOffset: 0.024,
+            speed,
+            phase: R(225 + i),
+            cadence: cadenceFor(speed, 1),
+          })
+        );
+      }
+      // Benches flanking the pier
+      for (const su of [-1, 1]) {
+        if (R(250 + su) < 0.8) {
+          out.push(
+            walkerFrom(makePerson('pedestrian', (s) => R(260 + su * 9 + s), LOOK_SEATED), 'seated', {
+              ax: wx(su * 0.60 * sc, hv * 0.42),
+              az: wz(su * 0.60 * sc, hv * 0.42),
+              fixedY: y0 + 0.024 - sink,
+              dirX: -V[0],
+              dirZ: -V[1],
+              rainLook: -1,
+            })
+          );
+        }
+      }
+      return;
+    }
+
+    if (t.structure === 'theme_park_gate') {
+      // Main Street crowd parading toward the Fairytale Castle gate
+      for (let i = 0; i < 4; i++) {
+        const speed = 0.24 + R(300 + i) * 0.08;
+        const uLine = (-0.16 + i * 0.11) * hu;
+        out.push(
+          walkerFrom(makePerson('pedestrian', (s) => R(310 + i * 19 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BACKPACK], R(315 + i))), 'plaza_line', {
+            ax: wx(uLine, hv * 0.16),
+            az: wz(uLine, hv * 0.16),
+            bx: wx(uLine, hv * 0.84),
+            bz: wz(uLine, hv * 0.84),
+            yOffset: 0.014,
+            speed,
+            phase: R(305 + i),
+            cadence: cadenceFor(speed, 1),
+          })
+        );
+      }
+      this.pushChatPair(wx(-hu * 0.14, hv * 0.72), wz(-hu * 0.14, hv * 0.72), 0.014, false, (s) => R(350 + s), out, alongU);
+      return;
+    }
+
+    if (t.structure === 'theme_plaza') {
+      const sc = Math.min(hu, hv) / 1.5;
+      // Spectators circling outer carousel ring (beyond cR = 0.62*sc) & visiting booths
+      for (let i = 0; i < 2; i++) {
+        const speed = 0.22 + R(400 + i) * 0.08;
+        out.push(
+          walkerFrom(makePerson('pedestrian', (s) => R(410 + i * 17 + s)), 'park_orbit', {
+            ax: cx,
+            az: cz,
+            radius: 0.86 * sc,
+            yOffset: 0.014,
+            speed,
+            phase: R(405 + i),
+            cadence: cadenceFor(speed, 1),
+          })
+        );
+      }
+      this.pushChatPair(wx(-hu * 0.56, hv * 0.58), wz(-hu * 0.56, hv * 0.58), 0.008, false, (s) => R(440 + s), out, alongU);
+      this.pushChatPair(wx(hu * 0.56, hv * 0.58), wz(hu * 0.56, hv * 0.58), 0.008, false, (s) => R(460 + s), out, alongU);
+      return;
+    }
+
+    if (t.structure === 'water_park') {
+      const sc = Math.min(hu, hv) / 2.0;
+      for (let i = 0; i < 3; i++) {
+        const speed = 0.22 + R(500 + i) * 0.07;
+        const vLine = (1.56 + i * 0.12) * sc;
+        out.push(
+          walkerFrom(makePerson('pedestrian', (s) => R(510 + i * 17 + s), pickFrom([LOOK_CASUAL, LOOK_HAT], R(515 + i))), 'plaza_line', {
+            ax: wx(-1.1 * sc, vLine),
+            az: wz(-1.1 * sc, vLine),
+            bx: wx(1.1 * sc, vLine),
+            bz: wz(1.1 * sc, vLine),
+            yOffset: 0.016,
+            speed,
+            phase: R(505 + i),
+            cadence: cadenceFor(speed, 1),
+          })
+        );
+      }
+      return;
+    }
+
+    if (t.structure === 'zoo') {
+      const sc = Math.min(hu, hv) / 2.0;
+      for (let i = 0; i < 3; i++) {
+        const speed = 0.22 + R(600 + i) * 0.08;
+        const vLine = (0.35 + i * 0.52) * sc;
+        out.push(
+          walkerFrom(makePerson('pedestrian', (s) => R(610 + i * 17 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_STROLLER], R(615 + i))), 'plaza_line', {
+            ax: wx(-0.85 * sc, vLine),
+            az: wz(-0.85 * sc, vLine),
+            bx: wx(0.85 * sc, vLine),
+            bz: wz(0.85 * sc, vLine),
+            yOffset: 0.014,
+            speed,
+            phase: R(605 + i),
+            cadence: cadenceFor(speed, 1),
+          })
+        );
+      }
+      return;
+    }
+
+    if (t.structure === 'beach_resort') {
+      // Strollers along inland cedar boardwalk (-v) and sand shore (+v)
+      for (let i = 0; i < 2; i++) {
+        const speed = 0.20 + R(700 + i) * 0.07;
+        const pv = i === 0 ? -hv * 0.72 : hv * 0.54;
+        const yOff = i === 0 ? 0.044 : 0.008;
+        out.push(
+          walkerFrom(makePerson('pedestrian', (s) => R(710 + i * 17 + s)), 'plaza_line', {
+            ax: wx(-hu * 0.76, pv),
+            az: wz(-hu * 0.76, pv),
+            bx: wx(hu * 0.76, pv),
+            bz: wz(hu * 0.76, pv),
+            yOffset: yOff,
+            speed,
+            phase: R(705 + i),
+            cadence: cadenceFor(speed, 1),
+          })
+        );
+      }
+      return;
+    }
+
+    // Campsite fallback: perimeter hikers staying clear of the central campfire
+    const speed = 0.22 + R(800) * 0.08;
+    out.push(
+      walkerFrom(makePerson('pedestrian', (s) => R(810 + s), LOOK_BACKPACK), 'park_orbit', {
+        ax: cx,
+        az: cz,
+        radius: Math.max(0.24, Math.min(hu, hv) * 0.56),
+        yOffset: 0.006,
+        speed,
+        phase: R(805),
+        cadence: cadenceFor(speed, 1),
+      })
+    );
   }
 
   /** Quay life: people sitting on the water edge, and onlookers at the rail. */

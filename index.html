@@ -687,6 +687,12 @@
                     <span class="t-ico" aria-hidden="true">🎠</span><span class="t-lbl">Carousel</span>
                   </button>
                 </div>
+                <button type="button" id="btn-flyout-theme-park-studio" class="flyout-action-btn" title="Play the miniature Theme Park Builder minigame &amp; customize 3D rides">
+                  <span>🎨 Mini-Park Builder Minigame</span>
+                </button>
+                <button type="button" id="btn-flyout-coaster-designer" class="flyout-action-btn" title="Design a custom 3D Roller Coaster (archetypes, layouts, colors &amp; night spectacle) and place it on the map">
+                  <span>🎢 Custom 3D Coaster Designer</span>
+                </button>
               </details>
               <details class="smart-subpalette">
                 <summary>🎓 Education &amp; Campus (8)</summary>
@@ -1760,6 +1766,194 @@
           <button type="submit" value="approve" class="primary-btn">Bore Tunnel</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="theme-park-minigame-dialog" closedby="any" aria-labelledby="tp-mg-title" class="theme-park-dialog">
+      <div class="dialog-head">
+        <h2 id="tp-mg-title">🎢 Mini-Park Builder Studio</h2>
+        <button type="button" commandfor="theme-park-minigame-dialog" command="close" class="close-x" autofocus aria-label="Close Mini-Park Builder Studio">✕</button>
+      </div>
+      <div class="dialog-body tp-mg-body">
+        <div id="tp-mg-metrics" class="tp-mg-metrics"></div>
+        <div class="tp-mg-top-actions" role="toolbar" focusgroup="toolbar wrap" aria-label="Mini-Park presets and playback" aria-controls="tp-mg-canvas">
+          <div role="group" aria-label="Park presets" class="tp-mg-btn-group">
+            <button type="button" id="tp-mg-preset-starter" class="mini-btn" title="Load a balanced starter midway park">📐 Starter Park</button>
+            <button type="button" id="tp-mg-preset-pro" class="mini-btn" title="Load a 5-star 360-degree Pro Coaster Showcase">🌀 360° Pro Loop</button>
+            <button type="button" id="tp-mg-preset-empty" class="mini-btn" title="Clear park back to green turf and Entrance Gate">🧹 Blank Plot</button>
+          </div>
+          <span role="separator" aria-orientation="vertical" class="tp-mg-sep"></span>
+          <div role="group" aria-label="Edit history" class="tp-mg-btn-group">
+            <button type="button" id="tp-mg-undo-btn" class="mini-btn" disabled title="Undo last park edit (Ctrl/Cmd+Z)">↩ Undo</button>
+            <button type="button" id="tp-mg-redo-btn" class="mini-btn" disabled title="Redo park edit (Ctrl/Cmd+Y)">↪ Redo</button>
+          </div>
+          <span role="separator" aria-orientation="vertical" class="tp-mg-sep"></span>
+          <div role="group" aria-label="Simulation speed" class="tp-mg-btn-group">
+            <button type="button" id="tp-mg-pause-btn" class="mini-btn" aria-pressed="false" title="Pause or resume Peeps &amp; rides">⏸ Pause</button>
+            <button type="button" id="tp-mg-speed-btn" class="mini-btn" aria-pressed="false" title="Double speed miniature simulation">⚡ 2× Speed</button>
+          </div>
+        </div>
+        <div class="tp-mg-layout">
+          <div id="tp-mg-toolbar" class="tp-mg-palette" role="toolbar" focusgroup="toolbar wrap" aria-label="Mini-Park construction pieces" aria-controls="tp-mg-canvas">
+            <div role="group" aria-label="Coaster Track" class="tp-mg-group">
+              <div class="tp-mg-group-lbl">Coaster Circuit</div>
+              <button type="button" data-mg-tool="coaster_station" aria-pressed="false" title="Coaster Station (140 coins)"><span>🚉</span><span>Station</span><small>140</small></button>
+              <button type="button" data-mg-tool="coaster_track" aria-pressed="true" title="Drag-draw Coaster Rail out &amp; back to Station (25 coins)"><span>🎢</span><span>Track</span><small>25</small></button>
+              <button type="button" data-mg-tool="coaster_lift" aria-pressed="false" title="Chain Lift Peak (45 coins)"><span>⛰️</span><span>Lift</span><small>45</small></button>
+              <button type="button" data-mg-tool="coaster_loop" aria-pressed="false" title="360-degree Vertical Loop (75 coins)"><span>🌀</span><span>360° Loop</span><small>75</small></button>
+            </div>
+            <div role="group" aria-label="Park Rides" class="tp-mg-group">
+              <div class="tp-mg-group-lbl">Rides</div>
+              <button type="button" data-mg-tool="ferris" aria-pressed="false" title="Giant Ferris Wheel (160 coins)"><span>🎡</span><span>Ferris</span><small>160</small></button>
+              <button type="button" data-mg-tool="carousel" aria-pressed="false" title="Venetian Carousel (120 coins)"><span>🎠</span><span>Carousel</span><small>120</small></button>
+              <button type="button" data-mg-tool="flume" aria-pressed="false" title="Splash Lagoon Flume (170 coins)"><span>🌊</span><span>Splash</span><small>170</small></button>
+            </div>
+            <div role="group" aria-label="Paths and Dining" class="tp-mg-group">
+              <div class="tp-mg-group-lbl">Paths &amp; Dining</div>
+              <button type="button" data-mg-tool="path" aria-pressed="false" title="Cobble Midway Path (10 coins)"><span>🛤️</span><span>Path</span><small>10</small></button>
+              <button type="button" data-mg-tool="burger" aria-pressed="false" title="Bistro Food Cart (60 coins)"><span>🍔</span><span>Food</span><small>60</small></button>
+              <button type="button" data-mg-tool="ice_cream" aria-pressed="false" title="Gelato &amp; Gifts (70 coins)"><span>🍦</span><span>Gelato</span><small>70</small></button>
+            </div>
+            <div role="group" aria-label="Scenery and Tools" class="tp-mg-group">
+              <div class="tp-mg-group-lbl">Scenery &amp; Edit</div>
+              <button type="button" data-mg-tool="garden" aria-pressed="false" title="Fountain &amp; Trees boost nearby Coasters (40 coins)"><span>🌳</span><span>Garden</span><small>40</small></button>
+              <button type="button" data-mg-tool="bench_bin" aria-pressed="false" title="Bench &amp; Trash Bin sweep litter &amp; rest dizzy Peeps (25 coins)"><span>🛋️</span><span>Bench</span><small>25</small></button>
+              <button type="button" data-mg-tool="gate" aria-pressed="false" title="Move Entrance Gate (Free)"><span>🎟️</span><span>Gate</span><small>Free</small></button>
+              <button type="button" data-mg-tool="empty" aria-pressed="false" title="Clear cell back to lawn (50% refund, or Right-click)"><span>🧹</span><span>Clear</span><small>50%</small></button>
+            </div>
+            <div id="tp-mg-challenges" class="tp-mg-challenges" aria-label="Studio star challenges"></div>
+          </div>
+          <div class="tp-mg-stage">
+            <canvas id="tp-mg-canvas" width="540" height="308" tabindex="0" aria-label="Miniature Theme Park grid canvas — click or drag to place paths, coasters, rides, and scenery; right-click clears; or use Arrow keys and Space"></canvas>
+            <div id="tp-mg-cell-inspect" class="tp-mg-cell-inspect">Hover or click any park tile to inspect connections, queue activity, and scenery combos (Right-click clears).</div>
+            <div id="tp-mg-eval" class="tp-mg-eval"></div>
+            <div class="tp-mg-custom-bar">
+              <div id="tp-mg-palette-row" role="toolbar" focusgroup="toolbar wrap" aria-label="3D Theme Park Color Theme" class="tp-mg-custom-group">
+                <span class="tp-mg-custom-lbl">3D Park Palette:</span>
+                <button type="button" class="mini-btn" data-mg-palette="classic_crimson" aria-pressed="true">Crimson</button>
+                <button type="button" class="mini-btn" data-mg-palette="electric_neon" aria-pressed="false">Cyber Neon</button>
+                <button type="button" class="mini-btn" data-mg-palette="royal_sapphire" aria-pressed="false">Sapphire</button>
+                <button type="button" class="mini-btn" data-mg-palette="emerald_tropic" aria-pressed="false">Emerald</button>
+              </div>
+              <div id="tp-mg-dispatch-row" role="toolbar" focusgroup="toolbar wrap" aria-label="3D Ride Dispatch Speed" class="tp-mg-custom-group">
+                <span class="tp-mg-custom-lbl">Dispatch:</span>
+                <button type="button" class="mini-btn" data-mg-dispatch="relaxed" aria-pressed="false">😌 Scenic</button>
+                <button type="button" class="mini-btn" data-mg-dispatch="balanced" aria-pressed="true">⚖️ Balanced</button>
+                <button type="button" class="mini-btn" data-mg-dispatch="turbo" aria-pressed="false">🚀 Turbo</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p id="tp-mg-status" role="status" class="tp-mg-status">Click or drag on the miniature park grid to draw coaster tracks, paths &amp; rides.</p>
+      </div>
+      <div class="dialog-foot tp-mg-foot">
+        <button type="button" commandfor="theme-park-minigame-dialog" command="close" class="secondary-btn">Close</button>
+        <div class="tp-mg-foot-actions">
+          <button type="button" id="tp-mg-open-coaster-btn" class="secondary-btn" title="Open Custom 3D Coaster Designer synced with your Mini-Park circuit">🎢 3D Coaster Designer</button>
+          <button type="button" id="tp-mg-apply-btn" class="secondary-btn" title="Apply 3D color palette, dispatch speed &amp; synergy bonus to existing Theme Park rides">✨ Apply Theme</button>
+          <button type="button" id="tp-mg-autobuild-btn" class="secondary-btn" title="Automatically find a flat roadside plot in your city and construct this entire 3D Theme Park">⚡ Auto-Build in City</button>
+          <button type="button" id="tp-mg-place-btn" class="primary-btn" title="Close Studio and interactively stamp this full 3D Theme Park anywhere on the city map (R rotates)">🏗️ Place on Map</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="coaster-designer-dialog" closedby="any" aria-labelledby="cd-title" class="coaster-designer-dialog">
+      <div class="dialog-head">
+        <h2 id="cd-title">🎢 Custom 3D Roller Coaster Designer</h2>
+        <button type="button" commandfor="coaster-designer-dialog" command="close" class="close-x" autofocus aria-label="Close Custom 3D Roller Coaster Designer">✕</button>
+      </div>
+      <div class="dialog-body cd-body">
+        <div class="cd-layout">
+          <div class="cd-stage-col">
+            <div class="cd-stage-wrap">
+              <canvas id="cd-preview-canvas" width="440" height="300" aria-label="Interactive rotatable 3D Roller Coaster preview — drag horizontally to orbit"></canvas>
+              <button type="button" id="cd-daynight-btn" class="mini-btn cd-daynight-btn" aria-pressed="false" title="Toggle Day / Night preview lighting">☀️ Day View</button>
+            </div>
+            <div id="cd-telemetry" class="cd-telemetry" aria-label="Coaster engineering telemetry"></div>
+          </div>
+
+          <div class="cd-controls-col">
+            <label class="cd-field">
+              <span class="cd-lbl">Coaster Name</span>
+              <input type="text" id="cd-name-input" maxlength="28" value="Cyclone Hyper" autocomplete="off" />
+            </label>
+
+            <div class="cd-section">
+              <div class="cd-lbl">Engineering Archetype</div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Coaster engineering archetype" aria-controls="cd-preview-canvas" class="cd-chip-grid">
+                <button type="button" class="mini-btn" data-cd-arch="steel_looper" aria-pressed="true">🔴 Steel Looper</button>
+                <button type="button" class="mini-btn" data-cd-arch="wooden_cyclone" aria-pressed="false">🪵 Wooden Cyclone</button>
+                <button type="button" class="mini-btn" data-cd-arch="lsm_launch" aria-pressed="false">⚡ LSM Launch</button>
+                <button type="button" class="mini-btn" data-cd-arch="dive_drop" aria-pressed="false">🦅 Vertical Dive</button>
+              </div>
+            </div>
+
+            <div class="cd-section">
+              <div class="cd-lbl">3D Track Circuit Layout</div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Track circuit layout" aria-controls="cd-preview-canvas" class="cd-chip-grid">
+                <button type="button" class="mini-btn" data-cd-preset="cyclone_loop" aria-pressed="true">🌀 Cyclone 360°</button>
+                <button type="button" class="mini-btn" data-cd-preset="twin_loop_hyper" aria-pressed="false">♾️ Twin Loops</button>
+                <button type="button" class="mini-btn" data-cd-preset="woodie_twister" aria-pressed="false">⛰️ Boardwalk Woodie</button>
+                <button type="button" class="mini-btn" data-cd-preset="strata_tophat" aria-pressed="false">🚀 Strata Top-Hat</button>
+                <button type="button" class="mini-btn" data-cd-preset="valravn_dive" aria-pressed="false">🕳️ Abyss Dive</button>
+                <button type="button" class="mini-btn" data-cd-preset="mini_park_custom" aria-pressed="false">🎨 Mini-Park Track</button>
+              </div>
+            </div>
+
+            <div class="cd-section">
+              <div class="cd-slider-head">
+                <label for="cd-height-slider" class="cd-lbl">Peak Height Scale</label>
+                <span id="cd-height-val" class="cd-val">100%</span>
+              </div>
+              <input type="range" id="cd-height-slider" min="75" max="135" step="5" value="100" />
+            </div>
+
+            <div class="cd-section cd-colors">
+              <div class="cd-color-row">
+                <span class="cd-lbl">Track</span>
+                <div id="cd-track-swatches" class="cd-swatches"></div>
+                <input type="color" id="cd-track-color" value="#d9382e" aria-label="Custom track color" />
+              </div>
+              <div class="cd-color-row">
+                <span class="cd-lbl">Supports</span>
+                <div id="cd-support-swatches" class="cd-swatches"></div>
+                <input type="color" id="cd-support-color" value="#e6dfd3" aria-label="Custom support color" />
+              </div>
+              <div class="cd-color-row">
+                <span class="cd-lbl">Train</span>
+                <div id="cd-train-swatches" class="cd-swatches"></div>
+                <input type="color" id="cd-train-color" value="#f2c037" aria-label="Custom train color" />
+              </div>
+            </div>
+
+            <div class="cd-section">
+              <div class="cd-lbl">Night Lighting Spectacle</div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Night lighting spectacle" aria-controls="cd-preview-canvas" class="cd-chip-grid">
+                <button type="button" class="mini-btn" data-cd-light="kinetic_neon" aria-pressed="true">🌈 Kinetic Neon</button>
+                <button type="button" class="mini-btn" data-cd-light="vintage_bulbs" aria-pressed="false">💡 Vintage Bulbs</button>
+                <button type="button" class="mini-btn" data-cd-light="launch_surge" aria-pressed="false">⚡ Launch Surge</button>
+                <button type="button" class="mini-btn" data-cd-light="spotlight_crown" aria-pressed="false">✨ Spotlight Crown</button>
+              </div>
+            </div>
+
+            <div class="cd-section">
+              <div class="cd-lbl">Track Scenery Envelopes</div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Track scenery envelopes" aria-controls="cd-preview-canvas" class="cd-chip-grid cd-chip-3">
+                <button type="button" class="mini-btn" data-cd-scenery="tunnel" aria-pressed="false">🕳️ Dive Tunnel</button>
+                <button type="button" class="mini-btn" data-cd-scenery="splash" aria-pressed="true">🌊 Splash Lagoon</button>
+                <button type="button" class="mini-btn" data-cd-scenery="headchopper" aria-pressed="true">⛩️ Headchopper</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p id="cd-status" role="status" class="tp-mg-status">Design a custom 3D Roller Coaster and stamp it anywhere in your city!</p>
+      </div>
+      <div class="dialog-foot tp-mg-foot">
+        <button type="button" commandfor="coaster-designer-dialog" command="close" class="secondary-btn">Close</button>
+        <div class="tp-mg-foot-actions">
+          <button type="button" id="cd-update-btn" class="primary-btn" hidden title="Apply this custom 3D track &amp; palette directly to the selected city Roller Coaster">✨ Update 3D Coaster</button>
+          <button type="button" id="cd-place-btn" class="primary-btn" title="Close Designer and stamp this 4×4 custom 3D Roller Coaster anywhere on the map (R rotates)">🏗️ Place Coaster on Map</button>
+        </div>
+      </div>
     </dialog>
 
     <script type="module" src="/src/main.ts"></script>

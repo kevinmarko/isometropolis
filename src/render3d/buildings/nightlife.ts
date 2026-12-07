@@ -25,6 +25,7 @@
  */
 import type { GeoBatch } from '../geoKit.ts';
 import { LCD_COLS, LCD_ROWS, lcdEmisTag } from '../lcdSphere.ts';
+import { getNynyCoasterSpec } from './ridePaths.ts';
 import type { NightlifeVenue } from '../../sim/nightlife.ts';
 import type { CasinoTheme } from '../../types.ts';
 import {
@@ -2866,29 +2867,18 @@ function casinoNyNy(c: Ctx): void {
     });
   }
 
-  // 6. Bright Red Big Apple Coaster weaving along the right perimeter with a 2-car NYC yellow taxi train!
+  // 6. Bright Red Big Apple Coaster weaving along the right perimeter (2-car yellow cab train animates in `dynamic/themeParkRides.ts`!)
   {
     const redTrack = wc(rgb('#d92632'));
-    const pts: V3[] = [
-      [0.92, Y0 + 0.42, -1.16],
-      [1.22, Y0 + 0.92, -0.82],
-      [1.26, Y0 + 0.54, -0.36],
-      [1.24, Y0 + 0.82, 0.08],
-      [1.06, Y0 + 0.42, 0.46],
-      [0.78, Y0 + 0.24, 0.52],
-    ];
-    for (let i = 0; i < pts.length; i++) {
-      const [pu, py, pv] = pts[i];
+    const nynyPts = getNynyCoasterSpec().pts;
+    for (let i = 0; i < nynyPts.length; i++) {
+      const [pu, py, pv] = nynyPts[i];
       f.cyl(m, pu, Y0, pv, 0.014, py - Y0, wc(P.white), 6);
-      if (i < pts.length - 1) {
-        skewBar(f, m, pts[i], pts[i + 1], 0.038, 0.038, redTrack);
-        glowBar(c, [pu, py + 0.024, pv], [pts[i + 1][0], pts[i + 1][1] + 0.024, pts[i + 1][2]], 0.012, 0.012, NEON.red, 0.92);
+      if (i < nynyPts.length - 1) {
+        skewBar(f, m, nynyPts[i], nynyPts[i + 1], 0.038, 0.038, redTrack);
+        glowBar(c, [pu, py + 0.024, pv], [nynyPts[i + 1][0], nynyPts[i + 1][1] + 0.024, nynyPts[i + 1][2]], 0.012, 0.012, NEON.red, 0.92);
       }
     }
-    // Two-car NYC yellow taxicab coaster train cresting the front hill
-    f.box(s, 1.24, Y0 + 0.85, 0.04, 0.056, 0.036, 0.11, wc(taxiYellow));
-    f.box(s, 1.25, Y0 + 0.77, -0.1, 0.054, 0.034, 0.1, wc(taxiYellow));
-    glowBox(c, 1.24, Y0 + 0.86, 0.1, 0.044, 0.016, 0.008, NEON.warmWhite, 0.95, P.white);
   }
 
   resortFrontage(c, {
