@@ -14,7 +14,7 @@ The local test run is the merge gate. GitHub Actions fails on billing; ignore th
 1. **Branch.** If on `main`, create a branch first: `git checkout -b <area>/<short-name>` (areas in use: `gameplay/`, `render3d/`, `tools/`, `ui/`, `perf/`).
 2. **Type-check:** `npx tsc --noEmit`.
 3. **Targeted tests while iterating:** `npx vitest run --maxWorkers=1 src/__tests__/<file>.test.ts`.
-4. **Full suite before merging:** `npx vitest run --maxWorkers=2`. Run it in the background; it takes a few minutes. Never more than 2 workers - the machine also runs the game.
+4. **Full suite before merging:** `npx vitest run --maxWorkers=2`. Run it in the background; with 2 workers it takes about 13 minutes. Never more than 2 workers - the machine also runs the game.
    - Subagents never run the full suite and never start dev servers; the main session does both.
 5. **Commit** with a message that says what the player sees change, not which functions moved.
 6. **PR and merge:**
@@ -23,7 +23,7 @@ The local test run is the merge gate. GitHub Actions fails on billing; ignore th
    gh pr create --title "..." --body "..."
    gh pr merge --merge --delete-branch
    ```
-7. **Resync:** `git checkout main && git pull --ff-only && git fetch --prune`. Delete leftover agent branches and worktrees (`git worktree remove .claude/worktrees/<name>`).
+7. **Resync:** `git checkout main && git pull --ff-only && git fetch --prune`. From a worktree `main` is already checked out in ~/Isometropolis, so use `git -C ~/Isometropolis pull --ff-only` instead (only if it is clean and on `main`). Delete leftover agent branches and worktrees (`git worktree remove .claude/worktrees/<name>`).
 8. Confirm `git status -sb` shows `main...origin/main` with no ahead/behind.
 
 ## Never touch

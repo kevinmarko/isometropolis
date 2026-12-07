@@ -10,7 +10,7 @@ Mac only: this uses the desktop app's preview browser and `.claude/launch.json`,
 ## Start the game
 
 - Port **5189 is the player's** (the "Play Isometropolis" launcher). Agents use **5190**.
-- Start it with the browser tool: `preview_start` name `isometropolis-agent` (from `.claude/launch.json`, runs `npx vite --port 5190 --strictPort` in ~/Isometropolis). If the preview pane closed, reopen with `preview_start` url `http://127.0.0.1:5190/`.
+- Start it with the browser tool: `preview_start` name `isometropolis-agent` (from `.claude/launch.json`, runs `npx vite --port 5190 --strictPort`). It serves the checkout it was started from, so from a worktree it serves that worktree: confirm with `preview_list` (`cwd`) before trusting what you see. If the preview pane closed, reopen with `preview_start` url `http://127.0.0.1:5190/`.
 - Vite full-reloads the page on every source edit. Any harness you set up in the page is gone after an edit - re-run it.
 
 ## Rules for driving the game
@@ -67,11 +67,24 @@ D.setDayTime(0.97); D.freezeTime(600); D.shotMode(true); D.focusTile(x + 1, y + 
 
 `D.ux.rotate(1)` shows the other sides; screenshot with `computer` `zoom` on the map region to crop out the HUD. HMR full-reloads on every source edit but the game restores from autosave (edits you made to tiles survive, harness settings do not).
 
+## Looking at one particular design
+
+A look that only some lots roll (real-world designs, variants) is hard to find in a city. Import the registry into the page and swap the structure's builder for the design you want, then force a chunk rebuild (`setQuality3D` medium, then high):
+
+```js
+const reg = await import('/src/render3d/buildings/registry.ts');
+const rw = await import('/src/render3d/buildings/realWorld/index.ts');
+const design = rw.REAL_WORLD_DESIGNS.filter((d) => d.structure === 'fire_station')[0];
+reg.BUILDING_BUILDERS.fire_station = design.build;
+```
+
+Emptying `REAL_WORLD_DESIGNS` does not switch the routing off: its by-type map is built when the module loads.
+
 ## Preview tab and port gotchas
 
 - Use `http://127.0.0.1:5190/`, not `localhost`. Other sessions share the browser pane: if `tabs_context` shows your tab gone or on another port, open your own with `tabs_create` (`foreground: true`) and `navigate` it, and pass its `tabId` to every call.
 - A page navigation or reload inside `javascript_tool` cuts the script off: reload with the tool, then run the harness in a fresh call.
-- Do not run a second dev server for a worktree: the `isometropolis-agent` preview serves the worktree it was started from (check `cwd` with `preview_list`).
+- Never run a second dev server alongside it; if `cwd` is another checkout, stop and say so.
 
 ## Report
 

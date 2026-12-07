@@ -136,7 +136,7 @@ The first version reused `connectSiteToRoadNetwork`, which only tries two L-shap
 | Age / population | Age II+ and pop ≥ 40 |
 | Trigger | At any Age from II, ≥ 3 owned street tiles with `trafficLoad ≥ 55` (no traffic, no highway) |
 | How many | 1 bypass at Age II, 2 from Age III (counted as ramps / 4) |
-| Street widening | Computer-run civs widen busy through-streets into avenues, up to 15% of their road tiles (at least 8); never into a highway, and never the player's roads (`sim/roadWidening.ts`) |
+| Street widening | Computer-run civs add lanes (road level) to busy through-roads, up to 15% of their road tiles (at least 8). The road keeps its type, and the player's roads are never touched (`sim/roadWidening.ts`) |
 | How often | Every 12 ticks (`AI_HIGHWAY_CFG.everyTicks`) |
 | Cost | The player's El-Hwy price per span, plus 4 ramps, plus each link-road tile at street price |
 | Imports | AI civs are stone-poor and gold-rich, so missing wood or stone is bought at 5 Gold per unit, keeping 200 Gold in reserve. This applies to bypasses only. |
@@ -247,3 +247,28 @@ Tests: `src/__tests__/highwayDeck.test.ts`, which also checks that the age in ea
 - Bypasses bend at most once. More bends would need a planner that searches paths rather than enumerating shapes.
 - The beam ignores tall buildings in its path; only terrain blocks it.
 - AI interchanges are always the 4×4 cloverleaf; the 3×3 T is not used, because its 3-wide flyover does not centre on a 2-wide deck.
+
+## Roads keep the type they were built as
+
+Requested as "all road should stay the type they were build as". Painting a different road type over a road does
+nothing and says why; the player demolishes and rebuilds to change it. This covers the player's brush and corridor
+drag, tunnel bores, the quick-fix advice and computer-run civs.
+
+- Painting the **same** type over a road still widens it (road level), and the type does not change.
+- A **ground highway** may cross one or two street tiles but not run along streets. El-Hwy still goes over them, and the
+  street below stays.
+- A street drawn straight across a ground highway passes under it (`hasOverpass`).
+- Computer-run civs never turn a street into a highway ramp.
+- The plaza tool, a roundabout and a hand-placed on-ramp are separate tools and still replace the street under them.
+- Roads already converted in an older save stay as they are.
+
+Tests: `src/__tests__/roadTypeStays.test.ts`.
+
+
+## The ground T-interchange is a trumpet
+
+Reported as "the 2 sides of the way ramps seems to have been cut off". Where one ground highway joins another, the
+joining road used to run on under the bridge to a dead end, with both ramps leaving it sideways from the same spot, so
+it read as a floating ring. Now both ramps start where the road comes in: one climbs straight onto the bridge, the other
+runs under it and loops back up from the far side. Cars follow the same two paths. Existing saved cities get the new
+shape, since it is drawing only. Crossings (cloverleafs) and the hand-placed T over elevated highways are unchanged.

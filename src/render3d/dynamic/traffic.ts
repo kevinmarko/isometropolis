@@ -412,8 +412,9 @@ export class TrafficManager {
         const fcz = oy + cp.h * 0.5;
 
         if (cp.atGrade) {
-          // Ground-expressway interchange: one carriageway each way along the sloped flyover and along the lower road
-          for (const deck of [cp.upperDeck, cp.lowerDeck]) {
+          // Ground-expressway interchange: one carriageway each way along the sloped flyover and along the lower road.
+          // A T's lower road is only the fork where its ramps split, so the ramp streams alone carry that traffic.
+          for (const deck of cp.w < 4 ? [cp.upperDeck] : [cp.upperDeck, cp.lowerDeck]) {
             const upper = deck === cp.upperDeck;
             for (const pts of [deck, [...deck].reverse()]) {
               this.streams.push({

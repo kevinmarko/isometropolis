@@ -49,6 +49,15 @@ Most "make it look like the real X" requests add a **look**, not a type. The cas
 6. **Tests** (in `src/__tests__/nightlife.test.ts`): overlap-free, inside the lot, finite, dark when unpowered, glows when powered, different triangle count from every other design, plus a save round trip and any id migration. `CASINO_VARIANTS` loops do not cover a player-pick design, so give it its own test. A static `index.html` check (`?raw` import with `// @ts-ignore`) is how to test markup in this repo: the node env has no DOM.
 7. **A picker for a variant must be a floating panel** in `.viewport-wrap` (class `picker-float`, like `#district-brush-card` and the casino and park cards), never a card inside a `.rail-flyout` popover: picking a tool closes the flyout and hides it.
 
+## 2b-2. Real-world looks for ordinary buildings
+
+Homes, offices, commerce and civic types take looks modelled on real places from `src/render3d/buildings/realWorld/`. To add one, append a `RealWorldDesign` (`types.ts`: structure, era and footprint limits, builder) to the matching file there; `index.ts` routes it.
+
+- `REAL_WORLD_SHARE` (0.35) of eligible lots take one. Painted districts take none, and the old town and port skip them for district-styled types. That is deliberate: the player's district choice wins.
+- The pick must depend only on the tile's dice, footprint, era and district, so the renderer and the inspector agree.
+- A service building's real-world look keeps the yard markings of the base design (fire apron and keep-clear lines, police patrol bays, hospital emergency lane), or the later-era station looks bare.
+- Tests: `realWorldBuildings.test.ts` and `realWorldRouting.test.ts`.
+
 ## 2c. World Architectural Styles & Multi-Density Skyscraper Catalog
 
 The 4 real-world district styles (`nyc_brownstone`, `parisian_haussmann`, `tokyo_modern`, `nordic_timber`) live in `src/render3d/buildings/worldStyles.ts`, `worldSkyscrapers.ts`, and `world/{shared,nycBuildings*,parisBuildings*,tokyoBuildings*,nordicBuildings*}.ts` (with district summaries in `src/sim/districts.ts` and Living Inspector labels via `describeExplicitWorldStyleBuilding`).

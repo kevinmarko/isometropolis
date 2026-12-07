@@ -1,4 +1,4 @@
-import { ERA_DEFS, MAX_ERA, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
+import { ERA_DEFS, MAX_ERA, MAX_UPGRADE_LEVEL, STRUCTURE_DEFS, TOOL_DEFS, getEffectiveRoadStyle } from './constants.ts';
 import { CONGESTED_TRAFFIC_LOAD, SEVERE_TRAFFIC_LOAD } from './trafficThresholds.ts';
 import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
@@ -542,27 +542,25 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
       };
     }
     if (tile.structure === 'bridge') {
-      const targetStyle: RoadStyle = era >= 2 ? 'avenue_4lane' : 'tree_avenue';
       return {
         tool: 'civ_road',
-        roadStyle: targetStyle,
-        label: era >= 2 ? '═ Widen to 4-Lane Bridge' : '🌳 Upgrade Bridge Deck',
-        reason: 'Congested bridge crossing — upgrade deck style for higher capacity.',
+        roadStyle: getEffectiveRoadStyle(tile),
+        label: '🌉 Build a Second Crossing',
+        reason: 'Congested bridge: a second crossing beside it shares the traffic.',
       };
     }
+    const style = getEffectiveRoadStyle(tile);
     if (
       era >= 2 &&
       tile.structure === 'road' &&
-      (!tile.roadStyle ||
-        tile.roadStyle === 'dirt' ||
-        tile.roadStyle === 'street' ||
-        tile.roadStyle === 'cobble')
+      (style === 'dirt' || style === 'street' || style === 'cobble') &&
+      (tile.level || 1) < MAX_UPGRADE_LEVEL
     ) {
       return {
         tool: 'civ_road',
-        roadStyle: 'avenue_4lane',
-        label: '═ Upgrade to 4-Lane Blvd',
-        reason: 'Heavy street congestion — widen into a 4-Lane Boulevard.',
+        roadStyle: style,
+        label: '↔️ Widen This Road',
+        reason: 'Heavy congestion: draw the same road type over it again to widen it.',
       };
     }
     return {
