@@ -10,7 +10,17 @@ import {
   hasAdjacentElevatedRoad,
   resolveStationElevationMode,
 } from '../../sim/stationAlignment.ts';
-import { emitElevatedSkybridgeStubs, emitLotRailSegment } from './industrial.ts';
+import {
+  emitElevatedSkybridgeStubs,
+  emitLotRailSegment,
+  propBarrel,
+  propBollards,
+  propCart,
+  propHoop,
+  propLadder,
+  propRail,
+  propStripes,
+} from './industrial.ts';
 import {
   BEACON,
   ELEV_UNIT,
@@ -33,7 +43,6 @@ import {
   flagPole,
   fountain,
   hash01,
-  hvac,
   isWaterTile,
   lampPost,
   lawn,
@@ -190,6 +199,258 @@ function ridgeChimney(
   return { u, v, col };
 }
 
+/* ------------------------------------------------------------------------------------------ */
+/* Small civic props. Callers wrap them in detail(), so none of them shows in the far view.     */
+/* ------------------------------------------------------------------------------------------ */
+const TYRE_DARK = rgb('#23262b');
+const CHALK = rgb('#ece8da');
+const ROAD_YELLOW = rgb('#d8ac2e');
+const BIKE_COLS = [rgb('#a8362c'), rgb('#2f5c8a'), rgb('#2b2f35')];
+
+/** Dark wheels on both long sides of a parked vehicle that runs along u. */
+function propWheels(f: Lot['f'], u: number, v: number, y: number, halfL: number, halfW: number): void {
+  for (const du of [-halfL, halfL]) {
+    for (const side of [-1, 1]) f.face(f.b.s, u + du, v + side * halfW, 0, side, -0.009, 0.009, y, y + 0.012, TYRE_DARK, 0, 0.0025);
+  }
+}
+
+/** Three bicycles leaning on a rail that runs along u. */
+function propBikeRack(f: Lot['f'], u: number, v: number, y: number): void {
+  f.box(f.b.m, u, y + 0.012, v, 0.06, 0.003, 0.004, P.steelDark);
+  for (let k = -1; k <= 1; k++) {
+    const bu = u + k * 0.019;
+    for (const n of [-1, 1]) {
+      f.face(f.b.s, bu, v, n, 0, -0.016, -0.004, y, y + 0.013, TYRE_DARK, 0, 0.0015);
+      f.face(f.b.s, bu, v, n, 0, 0.004, 0.016, y, y + 0.013, TYRE_DARK, 0, 0.0015);
+      f.face(f.b.s, bu, v, n, 0, -0.01, 0.01, y + 0.015, y + 0.019, BIKE_COLS[k + 1], 0, 0.0015);
+    }
+  }
+}
+
+/** Street railing along u: one top bar on flat posts (much cheaper than a boxed rail). */
+function propRailing(f: Lot['f'], u0: number, u1: number, v: number, y: number, col: RGB, h = 0.028): void {
+  if (u1 - u0 < 0.04) return;
+  f.box(f.b.m, (u0 + u1) / 2, y + h, v, u1 - u0, 0.005, 0.006, col);
+  const n = Math.max(1, Math.round((u1 - u0) / 0.06));
+  for (let i = 0; i <= n; i++) {
+    const pu = u0 + 0.004 + ((u1 - u0 - 0.008) * i) / n;
+    for (const side of [-1, 1]) f.face(f.b.m, pu, v, 0, side, -0.003, 0.003, y, y + h, col, 0, 0.001);
+  }
+}
+
+/** Notice board / sign on two posts facing the street, with an optional painted panel. */
+function propNotice(f: Lot['f'], u: number, v: number, y: number, board: RGB, paper?: RGB): void {
+  for (const du of [-0.02, 0.02]) {
+    for (const side of [-1, 1]) f.face(f.b.s, u + du, v, 0, side, -0.003, 0.003, y, y + 0.022, TYRE_DARK, 0, 0.001);
+  }
+  f.box(f.b.s, u, y + 0.022, v, 0.052, 0.034, 0.008, board);
+  if (paper) f.face(f.b.s, u, v + 0.004, 0, 1, -0.018, 0.018, y + 0.028, y + 0.05, paper, 0, 0.0015);
+}
+
+/** Red-cross board on two posts. */
+function propCrossSign(f: Lot['f'], u: number, v: number, y: number): void {
+  propNotice(f, u, v, y, P.white);
+  f.face(f.b.s, u, v + 0.004, 0, 1, -0.005, 0.005, y + 0.026, y + 0.052, P.red, 0, 0.0015);
+  f.face(f.b.s, u, v + 0.004, 0, 1, -0.013, -0.005, y + 0.034, y + 0.044, P.red, 0, 0.0015);
+  f.face(f.b.s, u, v + 0.004, 0, 1, 0.005, 0.013, y + 0.034, y + 0.044, P.red, 0, 0.0015);
+}
+
+/** Parked ambulance, nose toward +u. */
+function propAmbulance(f: Lot['f'], u: number, v: number, y: number, body: RGB): void {
+  f.box(f.b.s, u, y + 0.004, v, 0.095, 0.032, 0.04, body);
+  f.box(f.b.s, u, y + 0.018, v, 0.097, 0.008, 0.042, P.red);
+  f.box(f.b.g, u + 0.032, y + 0.024, v, 0.026, 0.014, 0.043, WIN_DAY);
+  propWheels(f, u, v, y, 0.03, 0.02);
+}
+
+/** Street hydrant. */
+function propHydrant(f: Lot['f'], u: number, v: number, y: number): void {
+  f.cyl(f.b.s, u, y, v, 0.009, 0.022, P.red, 6);
+  f.box(f.b.s, u, y + 0.022, v, 0.012, 0.007, 0.012, ROAD_YELLOW);
+}
+
+/** Windsock beside a helipad. */
+function propWindsock(f: Lot['f'], u: number, v: number, y: number): void {
+  f.box(f.b.m, u, y, v, 0.006, 0.1, 0.006, P.steel);
+  f.box(f.b.s, u + 0.02, y + 0.084, v, 0.034, 0.014, 0.012, rgb('#e06a24'));
+}
+
+/** Painted ground line, a hair above the surface at height y. */
+function propLine(f: Lot['f'], u0: number, v0: number, u1: number, v1: number, y: number, col: RGB): void {
+  f.flat(f.b.s, u0, v0, u1, v1, y + 0.0015, col);
+}
+
+/** Chalk hopscotch grid running toward the street. */
+function propHopscotch(f: Lot['f'], u: number, v0: number, y: number): void {
+  for (let i = 0; i < 4; i++) {
+    const v = v0 + i * 0.018;
+    const du = i % 2 ? 0.01 : 0;
+    propLine(f, u - 0.008 - du, v, u + 0.008 - du, v + 0.014, y, CHALK);
+    if (du) propLine(f, u - 0.008 + du, v, u + 0.008 + du, v + 0.014, y, CHALK);
+  }
+}
+
+/** Pair of hanging cloth banners with a gold badge on a street facade; wallV is the facade plane. */
+function propBanners(f: Lot['f'], u: number, wallV: number, y0: number, col: RGB, off = 0.017, h = 0.1): void {
+  for (const side of [-1, 1]) {
+    f.face(f.b.s, side * u, wallV, 0, 1, -0.017, 0.017, y0, y0 + h, col, 0, off);
+    f.face(f.b.s, side * u, wallV, 0, 1, -0.008, 0.008, y0 + h * 0.5, y0 + h * 0.72, P.gold, 0, off + 0.003);
+  }
+}
+
+/** Litter bin. */
+function propBin(f: Lot['f'], u: number, v: number, y: number): void {
+  f.cyl(f.b.s, u, y, v, 0.01, 0.024, P.steelDark, 5);
+}
+
+/** Rail signal on a short post: dark head with a red and a green lens (unlit paint). */
+function propSignal(f: Lot['f'], u: number, v: number, y: number): void {
+  f.box(f.b.m, u, y, v, 0.008, 0.07, 0.008, P.steelDark);
+  f.box(f.b.s, u, y + 0.07, v, 0.024, 0.042, 0.016, TYRE_DARK);
+  f.face(f.b.s, u, v + 0.008, 0, 1, -0.006, 0.006, y + 0.094, y + 0.106, P.red, 0, 0.0015);
+  f.face(f.b.s, u, v + 0.008, 0, 1, -0.006, 0.006, y + 0.076, y + 0.088, rgb('#3f9b52'), 0, 0.0015);
+}
+
+/** Red-and-white lifebuoy on a post, facing the street/water side. */
+function propLifebuoy(f: Lot['f'], u: number, v: number, y: number): void {
+  f.box(f.b.s, u, y, v, 0.008, 0.052, 0.008, P.steelDark);
+  for (let i = 0; i < 8; i++) {
+    const a0 = (i / 8) * Math.PI * 2, a1 = ((i + 1) / 8) * Math.PI * 2;
+    const at = (a: number, r: number): V3 => [u + Math.cos(a) * r, y + 0.04 + Math.sin(a) * r, v + 0.0075];
+    f.quad(f.b.s, at(a0, 0.009), at(a0, 0.019), at(a1, 0.019), at(a1, 0.009), i % 2 ? P.white : P.red);
+  }
+}
+
+/** Short stone lantern (unlit) for temple paths. */
+function propStoneLantern(f: Lot['f'], u: number, v: number, y: number, col: RGB): void {
+  f.box(f.b.s, u, y, v, 0.012, 0.034, 0.012, col);
+  f.box(f.b.s, u, y + 0.034, v, 0.026, 0.018, 0.026, shade(col, 0.82));
+  f.cyl(f.b.s, u, y + 0.052, v, 0.022, 0.016, col, 4, 0);
+}
+
+/* Large roof and yard shapes that name a service from the isometric view: all zooms, a few quads each. */
+
+const COURT_BLUE = rgb('#3f6f9a');
+const TRACK_CLAY = rgb('#b4603f');
+const POLICE_BLUE = rgb('#27487f');
+const ARMY_OLIVE = rgb('#56603c');
+
+/** A 2x2-or-larger service lot: the building steps back to leave a real yard in front of it. */
+function isCompound(lot: Lot): boolean {
+  return lot.hu >= 0.8 && lot.hv >= 0.8;
+}
+
+/** Four non-overlapping painted lines around a rectangle. */
+function paintedRect(f: Lot['f'], u0: number, v0: number, u1: number, v1: number, y: number, w: number, col: RGB): void {
+  f.flat(f.b.s, u0, v0, u1, v0 + w, y, col);
+  f.flat(f.b.s, u0, v1 - w, u1, v1, y, col);
+  f.flat(f.b.s, u0, v0 + w, u0 + w, v1 - w, y, col);
+  f.flat(f.b.s, u1 - w, v0 + w, u1, v1 - w, y, col);
+}
+
+/** Coloured sports court with a white boundary, halfway line and centre spot. Returns its surface height. */
+function sportsCourt(f: Lot['f'], u0: number, v0: number, u1: number, v1: number, y: number, col: RGB): number {
+  f.rbox(f.b.s, u0, v0, u1, v1, y, 0.006, shade(col, 0.82), { top: col });
+  const top = y + 0.006;
+  paintedRect(f, u0 + 0.018, v0 + 0.018, u1 - 0.018, v1 - 0.018, top + 0.0015, 0.01, CHALK);
+  const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+  f.flat(f.b.s, um - 0.005, v0 + 0.028, um + 0.005, v1 - 0.028, top + 0.0015, CHALK);
+  f.cyl(f.b.s, um, top, vm, Math.min(0.045, (v1 - v0) * 0.16), 0.003, CHALK, 8);
+  return top;
+}
+
+/** Flat upward stadium shape: half-length `hl` along u between two semicircles of radius `r`. */
+function ovalFlat(f: Lot['f'], cu: number, cv: number, hl: number, r: number, y: number, col: RGB): void {
+  const pts: Array<[number, number, number]> = [];
+  for (let i = 0; i <= 5; i++) {
+    const a = -Math.PI / 2 + (i / 5) * Math.PI;
+    pts.push([cu + hl + Math.cos(a) * r, y, cv - Math.sin(a) * r]);
+  }
+  for (let i = 0; i <= 5; i++) {
+    const a = Math.PI / 2 + (i / 5) * Math.PI;
+    pts.push([cu - hl + Math.cos(a) * r, y, cv - Math.sin(a) * r]);
+  }
+  for (let i = 0; i < pts.length; i++) f.tri(f.b.s, [cu, y, cv], pts[i], pts[(i + 1) % pts.length], col);
+}
+
+/** Clay running track around a grass infield. */
+function runningTrack(f: Lot['f'], u0: number, v0: number, u1: number, v1: number, y: number, clay: RGB, grass: RGB): void {
+  const r = Math.min((v1 - v0) / 2, (u1 - u0) / 2.6);
+  const hl = (u1 - u0) / 2 - r;
+  const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+  ovalFlat(f, cu, cv, hl, r, y + 0.003, clay);
+  ovalFlat(f, cu, cv, hl, r * 0.56, y + 0.0048, grass);
+}
+
+/** Red cross on a white roof pad, readable from above. `r` is the half-size of the cross. */
+function roofCross(f: Lot['f'], u: number, v: number, y: number, r: number, white: RGB): void {
+  const s = f.b.s;
+  const pr = r * 1.35;
+  f.rbox(s, u - pr, v - pr, u + pr, v + pr, y, 0.008, white);
+  const t = r * 0.36, top = y + 0.0095;
+  f.flat(s, u - t, v - r, u + t, v + r, top, P.red);
+  f.flat(s, u - r, v - t, u - t, v + t, top, P.red);
+  f.flat(s, u + t, v - t, u + r, v + t, top, P.red);
+}
+
+/** Large five-point badge star on a blue roof deck. */
+function roofStar(f: Lot['f'], u: number, v: number, y: number, r: number): void {
+  const pt = (i: number): [number, number, number] => {
+    const a = -Math.PI / 2 + (i / 10) * Math.PI * 2;
+    const rr = i % 2 === 0 ? r : r * 0.44;
+    return [u + Math.cos(a) * rr, y, v - Math.sin(a) * rr];
+  };
+  for (let i = 0; i < 10; i++) f.tri(f.b.s, [u, y, v], pt(i), pt(i + 1), CHALK);
+}
+
+/** Blue and white chequered band around the eaves: the police marking. */
+function chequerBand(f: Lot['f'], u0: number, v0: number, u1: number, v1: number, y: number, out: number): void {
+  const h = 0.03;
+  ringBand(f, u0, v0, u1, v1, y, h, out, POLICE_BLUE);
+  const sides: Array<[number, number, number, number, number]> = [
+    [(u0 + u1) / 2, v1 + out, 0, 1, u1 - u0],
+    [(u0 + u1) / 2, v0 - out, 0, -1, u1 - u0],
+    [u1 + out, (v0 + v1) / 2, 1, 0, v1 - v0],
+    [u0 - out, (v0 + v1) / 2, -1, 0, v1 - v0],
+  ];
+  for (const [cu, cv, nu, nv, len] of sides) {
+    const n = Math.max(3, Math.round(len / 0.06)) | 1;
+    const w = len / n;
+    for (let i = 0; i < n; i += 2) {
+      f.face(f.b.s, cu, cv, nu, nv, -len / 2 + i * w, -len / 2 + (i + 1) * w, y + 0.002, y + h - 0.002, P.white, 0, 0.0015);
+    }
+  }
+}
+
+/** White patrol car with a blue side stripe and a red / blue light bar. Nose along +u (alongU) or +v. */
+function policeCar(f: Lot['f'], u: number, v: number, y: number, alongU: boolean, lit: boolean): void {
+  const L = 0.092, W = 0.044;
+  const box = (bat: Lot['f']['b']['s'], t: number, h: number, len: number, wide: number, dy: number, col: RGB, e = 0): void => {
+    f.box(bat, alongU ? u + t : u, y + dy, alongU ? v : v + t, alongU ? len : wide, h, alongU ? wide : len, col, e > 0 ? { e } : {});
+  };
+  box(f.b.s, 0, 0.022, L, W, 0.006, P.white);
+  box(f.b.s, 0, 0.008, L + 0.003, W + 0.003, 0.012, POLICE_BLUE);
+  box(f.b.g, -0.006, 0.016, L * 0.5, W * 0.86, 0.028, WIN_DAY);
+  box(f.b.s, -0.006, 0.006, L * 0.42, W * 0.9, 0.044, P.white);
+  detail(f, () => {
+    const on = lit ? f.b.e : f.b.s;
+    for (const [side, col] of [[-1, P.red], [1, rgb('#3f6fd0')]] as Array<[number, RGB]>) {
+      f.box(on, alongU ? u - 0.006 : u + side * 0.009, y + 0.05, alongU ? v + side * 0.009 : v - 0.006, 0.012, 0.007, 0.016, col, lit ? { e: 0.8 } : {});
+    }
+    if (alongU) propWheels(f, u, v, y, 0.028, 0.022);
+  });
+}
+
+/** Fire engine backed up to its bay, nose to the street (+v), with a white ladder on top. */
+function fireEngine(f: Lot['f'], u: number, v: number, y: number): void {
+  const s = f.b.s;
+  f.box(s, u, y + 0.012, v - 0.018, 0.064, 0.036, 0.084, P.red);
+  f.box(s, u, y + 0.012, v + 0.044, 0.064, 0.048, 0.036, P.red, { top: P.white });
+  f.box(f.b.g, u, y + 0.038, v + 0.064, 0.052, 0.016, 0.003, WIN_DAY);
+  f.box(f.b.m, u, y + 0.048, v - 0.022, 0.03, 0.009, 0.092, P.white);
+  for (const dv of [-0.042, 0.036]) f.box(s, u, y, v + dv, 0.072, 0.017, 0.022, TYRE_DARK);
+}
+
 function buildTownHall(lot: Lot): void {
   const { f, hu, hv, era, lit, abandoned, damaged, civCol } = lot;
   const s = f.b.s;
@@ -223,6 +484,19 @@ function buildTownHall(lot: Lot): void {
       brazier(f, Math.min(0.18, hu * 0.34), v1 + 0.06, plazaY, 0.9, lit > 0);
       flagPole(f, 0, (v0 + v1) / 2, rTop, 0.13, civCol);
     }
+    detail(f, () => {
+      // Painted war shields over the hall front, with firewood, ale barrels and a log bench in the yard
+      for (const [i, su] of [-0.24, -0.13, 0.13, 0.24].entries()) {
+        const y = baseTop + 0.06;
+        f.face(s, su, v1, 0, 1, -0.022, 0.022, y, y + 0.044, wc(i % 2 ? civCol : P.red), 0, 0.006);
+        f.face(s, su, v1, 0, 1, -0.007, 0.007, y + 0.015, y + 0.029, P.gold, 0, 0.009);
+      }
+      if (boarded) return;
+      for (let i = 0; i < 3; i++) f.box(s, hu - 0.05, plazaY + i * 0.016, 0, 0.04, 0.015, 0.12 - i * 0.025, wc(i % 2 ? P.woodLight : P.wood));
+      propBarrel(f, -hu + 0.052, v1 - 0.1, plazaY, wc(P.wood));
+      propBarrel(f, -hu + 0.052, v1 - 0.062, plazaY, wc(P.timber));
+      bench(f, -hu * 0.64, v1 + 0.075, true, plazaY);
+    });
     return;
   }
 
@@ -342,6 +616,22 @@ function buildTownHall(lot: Lot): void {
     bench(f, hu - 0.14, hv - 0.14, true, plazaY);
     flagPole(f, 0, dCenterV, dTop, 0.14, civCol);
   }
+  detail(f, () => {
+    // Handrails up the portico steps, hanging city banners, flag pair, street bollards and flower tubs
+    for (const side of [-1, 1]) {
+      const ru = side * (portHalf + 0.05);
+      propRail(f, ru, cv1 + 0.025, ru, cv1 + 0.165, plazaY + 0.012, P.steelDark);
+    }
+    if (boarded) return;
+    for (const side of [-1, 1]) {
+      const bu = side * (cuHalf + 0.05);
+      f.face(s, bu, cv1 - 0.05, 0, 1, -0.017, 0.017, plazaY + 0.07, plazaY + 0.17, civCol, 0, 0.017);
+      f.face(s, bu, cv1 - 0.05, 0, 1, -0.008, 0.008, plazaY + 0.125, plazaY + 0.147, P.gold, 0, 0.02);
+      flagPole(f, side * (portHalf + 0.09) - 0.02, cv1 + 0.1, plazaY, 0.17, side < 0 ? civCol : wc(P.white));
+      f.box(s, side * (hu - 0.08), plazaY, cv1 + 0.06, 0.05, 0.018, 0.034, trim, { top: wc(P.hedge) });
+    }
+    propBollards(f, [[-0.17, hv - 0.025], [-0.095, hv - 0.025], [0.095, hv - 0.025], [0.17, hv - 0.025]], plazaY, wc(P.steelDark));
+  });
 }
 
 function buildMayorsManor(lot: Lot): void {
@@ -369,6 +659,21 @@ function buildMayorsManor(lot: Lot): void {
   pad(f, -gapF * 0.4, walkV0, gapF * 0.4, hv - 0.028, wc(P.paving), 0.008, 0.01);
   const ivory = wc(P.marble[0]);
   const seed = lot.tx * 73 + lot.ty;
+
+  detail(f, () => {
+    // Gate-pier finials, clipped topiary along the side lawns, front flower beds and the mayor's carriage or car
+    for (const side of [-1, 1]) {
+      f.cyl(s, side * (gapF / 2 + 0.015), 0.066, hv - 0.033, 0.013, 0.02, wc(P.limestone[0]), 5, 0.003);
+      for (const tv of [-0.16, 0.08]) f.cyl(s, side * (hu - 0.06), 0.008, tv, 0.02, 0.058, wc(P.hedge), 5, 0.002);
+      f.box(s, side * (hu - 0.15), 0.008, hv - 0.065, 0.09, 0.012, 0.028, wc(P.hedge), { top: wc(rgb('#b8606c')) });
+    }
+    if (boarded || abandoned) return;
+    if (era <= 3) propCart(f, gapF / 2 + 0.15, hv - 0.12, 0.016, wc(P.timber), wc(P.red));
+    else {
+      car(f, gapF / 2 + 0.15, hv - 0.12, true, wc(rgb('#2b2f35')), 0.01);
+      propWheels(f, gapF / 2 + 0.15, hv - 0.12, 0.01, 0.023, 0.017);
+    }
+  });
 
   if (era <= 1) {
     const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, {
@@ -531,9 +836,22 @@ function buildHospital(lot: Lot): void {
       overhang: 0.012,
       trim,
     });
+    // red-cross banner hung on the ward wall above the courtyard
+    const bu = (wU1 + u1) / 2, by = plazaY + 0.12;
+    f.face(s, bu, splitV, 0, 1, -0.055, 0.055, by, by + 0.12, wc(P.white), 0, 0.02);
+    f.face(s, bu, splitV, 0, 1, -0.014, 0.014, by + 0.015, by + 0.105, P.red, 0, 0.023);
+    for (const side of [-1, 1]) f.face(s, bu, splitV, 0, 1, side < 0 ? -0.045 : 0.014, side < 0 ? -0.014 : 0.045, by + 0.046, by + 0.074, P.red, 0, 0.023);
     if (!boarded) {
       bench(f, (wU1 + u1) / 2, (splitV + v1) / 2, true, plazaY);
       lampPost(f, u1 - 0.06, v1 - 0.05, plazaY, 0.085, lit > 0);
+      detail(f, () => {
+        // Herb garden, red-cross board, stretcher cart and a water butt in the infirmary yard
+        const cu = (wU1 + u1) / 2;
+        for (const du of [-0.08, 0.07]) f.box(s, cu + du, plazaY, v1 - 0.12, 0.09, 0.014, 0.044, wc(P.wood), { top: wc(P.hedge) });
+        propCrossSign(f, cu - 0.01, v1 - 0.012, plazaY);
+        propCart(f, cu + 0.1, splitV + 0.07, plazaY, wc(P.wood), wc(P.white));
+        propBarrel(f, wU1 + 0.034, splitV + 0.05, plazaY, wc(P.wood));
+      });
     }
     return;
   }
@@ -550,8 +868,12 @@ function buildHospital(lot: Lot): void {
       lit,
       boarded,
       seed,
+      clutter: false,
     });
     const midTop = hRes.bridgeTopY;
+    // the right-hand ward roof carries the red cross; the left one keeps its plant
+    const wingW = (u1 - u0) * 0.31;
+    roofCross(f, u1 - wingW / 2, (v0 + v1 - 0.04) / 2, hRes.topY, Math.min(0.085, wingW * 0.3), wc(P.white));
     const cupR = Math.min(0.11, (u1 - u0) * 0.18);
     f.rbox(s, -cupR, -cupR * 0.8, cupR, cupR * 0.8, midTop, 0.09, trim);
     domeOnDrum(f, 0, 0, midTop + 0.09, cupR * 0.78, 0.04, trim, wc(TEAL), false, boarded ? 0 : lit);
@@ -559,12 +881,22 @@ function buildHospital(lot: Lot): void {
     if (!boarded) {
       lampPost(f, -0.14, v1, plazaY, 0.085, lit > 0);
       lampPost(f, 0.14, v1, plazaY, 0.085, lit > 0);
+      detail(f, () => {
+        // Early motor ambulance in the front court, a red-cross board and a bicycle rack
+        propAmbulance(f, 0, v1 - 0.04 - (v1 - 0.04 - v0) * 0.11, plazaY, wc(P.stucco[3]));
+        propCrossSign(f, 0.075, v1 + 0.012, plazaY);
+        propBikeRack(f, -0.075, v1 + 0.012, plazaY);
+      });
     }
     return;
   }
 
   if (civicVariant(lot, 2, 4) === 1) {
     hospitalTwinSlab(lot, plazaY);
+    return;
+  }
+  if (isCompound(lot)) {
+    hospitalCrossWards(lot, plazaY);
     return;
   }
 
@@ -579,6 +911,7 @@ function buildHospital(lot: Lot): void {
     bayW: 0.15,
     lit,
     boarded,
+    clutter: false,
   }, seed);
 
   // Grounded 2-column ambulance canopy at +v entrance (zero floating, stays inside hv)
@@ -605,6 +938,7 @@ function buildHospital(lot: Lot): void {
     lit,
     boarded,
     piers: true,
+    clutter: false,
   }, lot.tx * 83 + lot.ty);
 
   // Non-overlapping 3-piece red medical cross on proud white backing plaque
@@ -650,7 +984,18 @@ function buildHospital(lot: Lot): void {
       f.box(s, 0, plazaY + 0.018, amV, 0.097, 0.008, 0.042, P.red);
       f.box(f.b.g, 0.032, plazaY + 0.024, amV, 0.026, 0.012, 0.036, WIN_DAY);
       if (lit > 0) f.box(f.b.e, 0.022, plazaY + 0.036, amV, 0.018, 0.008, 0.022, BEACON, { e: 1 });
+      propWheels(f, 0, amV, plazaY, 0.03, 0.02);
     }
+    // Yellow safety ring around the helipad and a windsock beside it
+    propHoop(f, 0, hcV, hY - 0.012, hR + 0.003, 0.007, ROAD_YELLOW);
+    propWindsock(f, tu1 - 0.03, tv0 + 0.03, tTop);
+    if (boarded) return;
+    // Marked ambulance bay, bollards, a second ambulance, step-free ramp rail and bicycles
+    for (const side of [-1, 1]) propLine(f, side * (canHalf + 0.012) - 0.003, pv1 + 0.004, side * (canHalf + 0.012) + 0.003, hv - 0.025, plazaY, ROAD_YELLOW);
+    propBollards(f, [[-canHalf - 0.032, hv - 0.032], [canHalf + 0.032, hv - 0.032]], plazaY, wc(P.steelDark));
+    propAmbulance(f, canHalf + 0.12, hv - 0.058, plazaY, white);
+    propRail(f, -canHalf - 0.16, pv1 + 0.016, -canHalf - 0.04, pv1 + 0.016, plazaY, P.steel);
+    propBikeRack(f, -canHalf - 0.13, hv - 0.044, plazaY);
   });
 
   if (!boarded) {
@@ -677,10 +1022,13 @@ function buildSchool(lot: Lot): void {
     return;
   }
 
-  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.07;
+  // Classroom range across the back, playground in front: the coloured court and grass say "school"
+  const compound = isCompound(lot);
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
+  const v1 = v0 + (compound ? 0.52 : (hv - MARGIN) * 2 * 0.47);
   const brick = wc(era <= 2 ? P.stucco[0] : BRICK);
   const trim = wc(era <= 2 ? P.timber : LIME_HI);
-  const roofCol = wc(era <= 2 ? P.terracotta : P.slateDark);
+  const roofCol = wc(era <= 2 ? P.terracottaDark : P.terracotta);
 
   const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, 2, {
     wall: brick,
@@ -692,7 +1040,7 @@ function buildSchool(lot: Lot): void {
     parapet: false,
   }, seed);
 
-  pitchedRoof(f, u0, v0, u1, v1, topY, 0.11, roofCol, {
+  pitchedRoof(f, u0, v0, u1, v1, topY, 0.12, roofCol, {
     kind: 'gable',
     overhang: 0.018,
     dormers: hu >= 0.8 ? 3 : 2,
@@ -717,25 +1065,64 @@ function buildSchool(lot: Lot): void {
   f.cyl(f.b.m, 0, cTop, cv, 0.005, 0.05, P.gold, 5, 0.001);
   clockFace(f, 0, cv + 0.07, 0, 1, topY + 0.15, 0.03, lit > 0 && !boarded);
 
-  if (!boarded) {
-    f.tree(-hu + 0.09, hv - 0.08, 0.48, r(1));
-    bench(f, -hu + 0.2, hv - 0.07, true, plazaY);
-    lampPost(f, 0.14, hv - 0.06, plazaY, 0.08, lit > 0);
-    flagPole(f, hu - 0.1, hv - 0.07, plazaY, 0.16, civCol);
-    // Schoolyard brick shrub planters & courtyard play court markings
-    detail(f, () => {
-      const hedge = wc(rgb('#2f6435'));
-      if (hu >= 0.45 && hv - v1 >= 0.065) {
-        for (const side of [-1, 1]) {
-          f.box(s, side * 0.09, plazaY + 0.002, v1 + 0.022, 0.056, 0.016, 0.022, brick, { top: hedge });
+  const court = wc(COURT_BLUE), clay = wc(TRACK_CLAY), grass = wc(P.lawn);
+  const yardFront = hv - 0.045;
+  let hoopU: number, hoopV: number, courtTop: number;
+  if (compound) {
+    // Two classroom wings wrap the court; a running track fills the street half of the grounds
+    const wingW = 0.4, wingV1 = v1 + 0.66;
+    for (const [wa, wb, k] of [[u0 + 0.004, u0 + wingW, 0], [u1 - wingW, u1 - 0.004, 1]] as Array<[number, number, number]>) {
+      const wTop = windowedBlock(f, wa, v1 + 0.004, wb, wingV1, plazaY, 1, {
+        wall: shade(brick, 0.97), trim, roof: roofCol, bayW: 0.14, lit, boarded, parapet: false, blind: [2], floorH: 0.15,
+      }, seed + 7 + k);
+      pitchedRoof(f, wa, v1 + 0.004, wb, wingV1, wTop, 0.09, roofCol, {
+        kind: 'gable', ridgeU: false, overhang: 0.012, trim, gableWall: shade(brick, 0.97),
+      });
+    }
+    hoopU = 0;
+    hoopV = v1 + 0.15;
+    courtTop = sportsCourt(f, u0 + wingW + 0.08, v1 + 0.11, u1 - wingW - 0.08, wingV1 - 0.02, plazaY, court);
+    runningTrack(f, u0 + 0.04, wingV1 + 0.07, u1 - 0.04, yardFront, plazaY, clay, grass);
+  } else {
+    hoopU = (u0 - 0.08) / 2;
+    hoopV = v1 + 0.095;
+    courtTop = sportsCourt(f, u0, v1 + 0.065, -0.08, yardFront, plazaY, court);
+    f.rbox(s, 0.08, v1 + 0.065, u1, yardFront, plazaY, 0.006, shade(clay, 0.85), { top: clay });
+    f.flat(s, 0.115, v1 + 0.1, u1 - 0.035, yardFront - 0.035, plazaY + 0.0075, grass);
+    // marked football pitch with a goal at each end
+    const ga = 0.13, gb = u1 - 0.05, va = v1 + 0.115, vb = yardFront - 0.05, line = plazaY + 0.009;
+    paintedRect(f, ga, va, gb, vb, line, 0.008, CHALK);
+    f.flat(s, ga + 0.008, (va + vb) / 2 - 0.004, gb - 0.008, (va + vb) / 2 + 0.004, line, CHALK);
+    if (!boarded) {
+      detail(f, () => {
+        const gu = (ga + gb) / 2;
+        for (const pv of [va + 0.004, vb - 0.004]) {
+          for (const du of [-0.04, 0.04]) f.box(f.b.m, gu + du, plazaY, pv, 0.006, 0.038, 0.006, P.white);
+          f.box(f.b.m, gu, plazaY + 0.038, pv, 0.086, 0.006, 0.006, P.white);
         }
-      }
-      if (hu >= 0.72) {
-        // Painted recess basketball half-court & hoop on the schoolyard apron
-        const ctU = hu - 0.22, ctV = hv - 0.12;
-        f.flat(s, ctU - 0.085, ctV - 0.055, ctU + 0.085, ctV + 0.055, plazaY + 0.004, wc(rgb('#4d6b85')));
-        f.cyl(f.b.m, ctU + 0.075, plazaY, ctV, 0.005, 0.072, P.steelDark, 4);
-        f.box(s, ctU + 0.065, plazaY + 0.056, ctV, 0.006, 0.022, 0.032, P.white);
+      });
+    }
+  }
+
+  if (!boarded) {
+    if (compound) f.tree(-hu + 0.09, hv - 0.07, 0.42, r(1));
+    hoop(f, hoopU, hoopV, courtTop, 1);
+    bench(f, -0.16, v1 + 0.04, true, plazaY);
+    lampPost(f, -0.05, hv - 0.06, plazaY, 0.08, lit > 0);
+    flagPole(f, 0.12, v1 + 0.045, plazaY, 0.16, civCol);
+    detail(f, () => {
+      // Door planters, street railing (open at the gate), bicycle rack and a hopscotch grid
+      const hedge = wc(rgb('#2f6435'));
+      for (const side of [-1, 1]) f.box(s, side * 0.072, plazaY + 0.002, v1 + 0.022, 0.036, 0.016, 0.022, brick, { top: hedge });
+      const rail = wc(P.steelDark);
+      propRailing(f, -hu + 0.035, -0.07, hv - 0.026, plazaY, rail);
+      propRailing(f, 0.07, hu - 0.035, hv - 0.026, plazaY, rail);
+      propBikeRack(f, 0.26, v1 + 0.034, plazaY);
+      if (!compound) propHopscotch(f, 0, v1 + 0.12, plazaY);
+      if (era >= 3) {
+        for (const side of [-1, 1]) f.box(f.b.m, side * (u1 - 0.008), plazaY, v1 + 0.006, 0.007, topY - plazaY, 0.007, P.steelDark);
+      } else {
+        propBarrel(f, -hu + 0.1, v1 + 0.026, plazaY, wc(P.wood));
       }
     });
   }
@@ -843,6 +1230,16 @@ function buildUniversity(lot: Lot): void {
   const seed = lot.tx * 97 + lot.ty;
 
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn));
+  if (!boarded) {
+    detail(f, () => {
+      // Campus name stone, student bicycles and a litter bin along the street front
+      const y = 0.019;
+      for (const side of [-1, 1]) propBikeRack(f, side * 0.25, hv - 0.036, y);
+      f.box(s, 0.105, 0.008, hv - 0.034, 0.062, 0.046, 0.016, wc(P.limestone[1]));
+      f.face(s, 0.105, hv - 0.026, 0, 1, -0.022, 0.022, 0.026, 0.042, P.gold, 0, 0.0015);
+      propBin(f, -0.1, hv - 0.036, y);
+    });
+  }
   if (era >= 3 && civicVariant(lot, 3, 6) === 2) {
     universityModern(lot);
     return;
@@ -1069,6 +1466,13 @@ function buildAcademy(lot: Lot): void {
   });
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.05;
+  if (!boarded) {
+    detail(f, () => {
+      propBikeRack(f, -hu + 0.17, hv - 0.04, plazaY);
+      propNotice(f, hu - 0.17, hv - 0.04, plazaY, wc(P.copperDark), wc(P.white));
+      propBin(f, hu - 0.11, hv - 0.04, plazaY);
+    });
+  }
   if (era >= 2 && civicVariant(lot, 2, 7) === 1) {
     libraryAlt(lot, plazaY, u0, v0, u1, v1);
     return;
@@ -1116,7 +1520,10 @@ function buildAcademy(lot: Lot): void {
   domeOnDrum(f, 0, cv, topY + 0.044, dr, 0.08, wall, wc(TEAL), true, boarded ? 0 : lit);
   const portHalf = Math.min(0.16, (u1 - u0) * 0.26);
   portico(f, -portHalf, portHalf, v1 + 0.02, 0.06, plazaY, FLOOR_H * 1.35, 4, trim, true, wc(P.copper));
-  if (!boarded) f.tree(-hu + 0.08, hv - 0.08, 0.44, r(4));
+  if (!boarded) {
+    f.tree(-hu + 0.08, hv - 0.08, 0.44, r(4));
+    detail(f, () => propBanners(f, portHalf + 0.07, v1 - 0.04, plazaY + 0.07, wc(rgb('#2f4f7a'))));
+  }
 }
 
 function buildFireStation(lot: Lot): void {
@@ -1137,7 +1544,7 @@ function buildFireStation(lot: Lot): void {
     return;
   }
 
-  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.1;
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = fireHallFront(lot);
   const brick = wc(BRICK);
   const white = wc(P.white);
   const towerW = Math.min(0.22, (u1 - u0) * 0.27);
@@ -1151,14 +1558,27 @@ function buildFireStation(lot: Lot): void {
     bayW: 0.18,
     lit,
     boarded,
+    parapet: false,
     blind: [1],
   }, seed);
 
-  // Protruding twin garage bay portals + gold firehouse crest & twin flashing red emergency sconces
+  // One red engine-house gable per bay, each facing the street
+  const compound = isCompound(lot);
+  const bayN = compound ? 3 : 2;
   const midU = (u0 + mainU1) / 2;
-  const baySpan = Math.min(0.135, (mainU1 - u0) * 0.23);
-  const bayHW = Math.min(0.095, (mainU1 - u0) * 0.16);
-  for (const gu of [midU - baySpan, midU + baySpan]) {
+  const bayW = (mainU1 - u0) / bayN;
+  const bayHW = Math.min(0.12, bayW * 0.34);
+  const bays: number[] = [];
+  for (let i = 0; i < bayN; i++) {
+    const a = u0 + bayW * i;
+    bays.push(a + bayW / 2);
+    pitchedRoof(f, a + 0.012, v0 + 0.006, a + bayW - 0.012, v1, topY, 0.13, wc(rgb('#a5503a')), {
+      kind: 'gable', ridgeU: false, overhang: 0.012, trim: white, gableWall: brick,
+    });
+  }
+
+  // Protruding garage bay portals + gold firehouse crest & flashing red emergency sconces
+  for (const gu of bays) {
     f.rbox(s, gu - bayHW - 0.014, v1 - 0.002, gu + bayHW + 0.014, v1 + 0.016, 0.008, 0.155, white);
     archFace(f, s, gu, v1 + 0.016, 0, 1, 0, bayHW, 0.008, 0.15, wc(P.red), 0, 0.003);
     f.face(s, gu, v1 + 0.016, 0, 1, -bayHW * 0.78, bayHW * 0.78, 0.042, 0.048, shade(P.red, 0.72), 0, 0.005);
@@ -1167,11 +1587,10 @@ function buildFireStation(lot: Lot): void {
   detail(f, () => {
     // Gilded firehouse shield medallion & twin red bay emergency lamps
     f.box(m, midU, 0.172, v1 + 0.014, 0.032, 0.032, 0.01, P.gold);
-    for (const lu of [midU - baySpan - bayHW - 0.008, midU + baySpan + bayHW + 0.008]) {
+    for (const lu of [bays[0] - bayHW - 0.008, bays[bayN - 1] + bayHW + 0.008]) {
       f.box(lit > 0 && !boarded ? f.b.e : s, lu, 0.135, v1 + 0.018, 0.014, 0.018, 0.014, lit > 0 && !boarded ? BEACON : P.steelDark, lit > 0 && !boarded ? { e: 1 } : {});
     }
   });
-  roofClutter(f, u0, v0, mainU1, v1, topY, seed, { wall: brick });
 
   // Separate hose-drying tower (no overlap with main hall) + pitched hip roof + grounded beacon
   const tU0 = splitU + 0.004;
@@ -1198,13 +1617,52 @@ function buildFireStation(lot: Lot): void {
     f.box(s, tCU, rTop + 0.04, tCV, 0.018, 0.018, 0.018, P.steelDark);
   }
 
-  // Parked red fire engine with white ladder on front apron
-  if (!boarded) {
-    const fU = midU, fV = v1 + 0.062;
-    f.box(m, fU, 0.014, fV, 0.11, 0.026, 0.04, P.red);
-    f.box(f.b.g, fU + 0.03, 0.04, fV, 0.036, 0.014, 0.036, WIN_DAY);
-    f.box(s, fU - 0.015, 0.04, fV, 0.068, 0.008, 0.022, P.white);
-    lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
+  fireApron(lot, bays, bayHW, v1);
+  detail(f, () => {
+    // Climbing ladder and drying hoses on the tower face
+    propLadder(f, tCU, tV1, 0, 1, 0.012, tTop - 0.01, P.steelDark, 0.009);
+    for (const du of [-0.04, 0.036]) f.face(s, tCU + du, tV1, 0, 1, -0.006, 0.006, tTop - 0.19, tTop - 0.03, wc(P.stucco[2]), 0, 0.011);
+    if (boarded) return;
+    propHydrant(f, u0 + 0.022, hv - 0.045, 0.008);
+    flagPole(f, u0 + 0.075, hv - 0.04, 0.008, 0.17, lot.civCol);
+  });
+  if (!boarded) lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
+}
+
+/** Front wall of a fire station: on a compound lot the engine hall steps back to leave a drill yard. */
+function fireHallFront(lot: Lot): number {
+  return isCompound(lot) ? -lot.hv + MARGIN + (lot.hv - MARGIN) * 2 * 0.56 : lot.hv - MARGIN - 0.1;
+}
+
+/** Engines waiting on their bays with yellow lane lines; compound lots add a hatched keep-clear drill yard. */
+function fireApron(lot: Lot, bays: number[], bayHW: number, v1: number): void {
+  const { f, hu, hv, abandoned, damaged } = lot;
+  // a single-tile station has no drill yard, so a concrete apron with a keep-clear edge marks the engine bays
+  const compound = isCompound(lot);
+  const ground = compound ? 0.008 : 0.0105;
+  if (!compound) {
+    const a = bays[0] - bayHW - 0.016, b = bays[bays.length - 1] + bayHW + 0.016;
+    f.flat(f.b.s, a, v1 + 0.018, b, hv - 0.025, ground, weatherCol(lot, P.concrete[1]));
+    const n = Math.max(4, Math.round((b - a) / 0.07));
+    const step = (b - a) / n;
+    for (let i = 0; i < n; i += 2) f.flat(f.b.s, a + i * step, hv - 0.047, a + (i + 1) * step, hv - 0.028, ground + 0.0015, ROAD_YELLOW);
+  }
+  if (abandoned || damaged) return;
+  fireEngine(f, bays[0], v1 + 0.082, 0.008);
+  if (bays.length > 1) fireEngine(f, bays[bays.length - 1], v1 + 0.082, 0.008);
+  detail(f, () => {
+    const end = compound ? v1 + 0.15 : hv - 0.052;
+    for (const gu of bays) {
+      for (const edge of [-1, 1]) propLine(f, gu + edge * bayHW - 0.003, v1 + 0.022, gu + edge * bayHW + 0.003, end, ground, ROAD_YELLOW);
+    }
+  });
+  if (!compound) return;
+  const y0 = v1 + 0.26, y1 = hv - 0.12;
+  paintedRect(f, -hu + 0.16, y0, hu - 0.16, y1, 0.0095, 0.022, ROAD_YELLOW);
+  const span = hu * 2 - 0.4, step = span / 6;
+  for (let i = 0; i < 6; i++) {
+    const a = -hu + 0.2 + step * i;
+    f.quad(f.b.s, [a, 0.0095, y1 - 0.04], [a + 0.05, 0.0095, y1 - 0.04], [a + 0.15, 0.0095, y0 + 0.04], [a + 0.1, 0.0095, y0 + 0.04], ROAD_YELLOW);
   }
 }
 
@@ -1221,7 +1679,9 @@ function buildPoliceStation(lot: Lot): void {
     h: 0.008,
   });
 
-  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.09;
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
+  // a compound station leaves the street half of the lot to the patrol-car park
+  const v1 = isCompound(lot) && era >= 3 ? v0 + (hv - MARGIN) * 2 * 0.56 : hv - MARGIN - 0.09;
   const stone = wc(LIME_LO);
   const ltrim = wc(LIME_HI);
 
@@ -1243,9 +1703,21 @@ function buildPoliceStation(lot: Lot): void {
       chimney: ridgeChimney(u0, v0, u1, v1, wc(P.limestone[3]), { kind: 'hip' }),
     });
     emitFrontEntry(f, 0, v1, plazaY, 0.046, 0.095, ltrim, wc(P.door));
+    // blue watch banners either side of the door
+    propBanners(f, 0.095, v1, plazaY + 0.085, wc(POLICE_BLUE));
     if (!boarded) {
+      flagPole(f, u0 + 0.025, v1 + 0.045, plazaY, 0.19, lot.civCol);
       brazier(f, -0.13, v1 + 0.05, plazaY, 0.85, lit > 0);
       brazier(f, 0.13, v1 + 0.05, plazaY, 0.85, lit > 0);
+      detail(f, () => {
+        // Wanted board, pillory and a hitching rail in front of the watchhouse
+        propNotice(f, -0.27, v1 + 0.05, plazaY, wc(P.wood), wc(P.stucco[0]));
+        const pu = 0.27, pv = v1 + 0.055;
+        for (const du of [-0.026, 0.026]) f.box(s, pu + du, plazaY, pv, 0.01, 0.05, 0.01, wc(P.timber));
+        f.box(s, pu, plazaY + 0.032, pv, 0.07, 0.022, 0.006, wc(P.wood));
+        for (const du of [-0.016, 0, 0.016]) f.face(s, pu + du, pv + 0.003, 0, 1, -0.004, 0.004, plazaY + 0.039, plazaY + 0.047, TYRE_DARK, 0, 0.0015);
+        for (const side of [-1, 1]) propRailing(f, side < 0 ? -0.36 : 0.2, side < 0 ? -0.2 : 0.36, hv - 0.028, plazaY, wc(P.timber));
+      });
     }
     return;
   }
@@ -1264,7 +1736,9 @@ function buildPoliceStation(lot: Lot): void {
     piers: true,
     lit,
     boarded,
+    clutter: false,
   }, seed);
+  chequerBand(f, u0, v0, u1, v1, topY - 0.036, 0.03);
 
   const top2 = windowedBlock(f, u0 + 0.1, v0 + 0.08, u1 - 0.1, v1 - 0.08, topY, 1, {
     wall: shade(stone, 0.96),
@@ -1272,8 +1746,12 @@ function buildPoliceStation(lot: Lot): void {
     roof: wc(rgb('#7b8ea1')),
     lit,
     boarded,
+    clutter: false,
   }, lot.tx * 113 + lot.ty);
-  roofClutter(f, u0 + 0.1, v0 + 0.08, u1 - 0.1, v1 - 0.08, top2, seed + 11, { wall: stone });
+  // Blue roof deck carrying the badge star
+  const deck = wc(POLICE_BLUE);
+  f.rbox(s, u0 + 0.135, v0 + 0.115, u1 - 0.135, v1 - 0.115, top2, 0.01, shade(deck, 0.8), { top: deck });
+  roofStar(f, 0, (v0 + v1) / 2, top2 + 0.0115, Math.min(u1 - u0 - 0.34, v1 - v0 - 0.3) * 0.44);
 
   // Grounded slate-navy entrance portico canopy + arched entry + pillars
   emitFrontEntry(f, 0, v1, plazaY, 0.046, 0.095, ltrim, wc(P.door));
@@ -1284,11 +1762,12 @@ function buildPoliceStation(lot: Lot): void {
     f.cyl(m, cu, plazaY, v1 + 0.044, 0.008, canY - plazaY, P.steel, 6);
   }
 
-  // Grounded radio mast + muted steel-blue precinct beacon + precinct entrance globes & communications dish
+  // Grounded radio mast (back corner, clear of the badge) + precinct beacon, entrance globes & communications dish
   const mastH = 0.18;
-  f.cyl(m, 0, top2, (v0 + v1) / 2, 0.01, mastH, P.steel, 6);
+  const mu = u0 + 0.16, mv = v0 + 0.14;
+  f.cyl(m, mu, top2, mv, 0.01, mastH, P.steel, 6);
   const beaconCol = lit > 0 && !boarded ? rgb('#7c9fbd') : P.steelDark;
-  f.box(lit > 0 && !boarded ? f.b.e : s, 0, top2 + mastH, (v0 + v1) / 2, 0.026, 0.022, 0.026, beaconCol, lit > 0 && !boarded ? { e: 1 } : {});
+  f.box(lit > 0 && !boarded ? f.b.e : s, mu, top2 + mastH, mv, 0.026, 0.022, 0.026, beaconCol, lit > 0 && !boarded ? { e: 1 } : {});
   detail(f, () => {
     // Classic twin precinct entrance globe pedestals flanking the canopy steps
     for (const side of [-1, 1]) {
@@ -1297,14 +1776,54 @@ function buildPoliceStation(lot: Lot): void {
       f.box(lit > 0 && !boarded ? f.b.e : s, gu, plazaY + 0.052, v1 + 0.052, 0.018, 0.018, 0.018, beaconCol, lit > 0 && !boarded ? { e: 0.92 } : {});
     }
     // Roof communications microwave dish on the upper radio mast
-    f.cyl(m, 0.018, top2 + mastH * 0.56, (v0 + v1) / 2, 0.022, 0.008, P.white, 8);
+    f.cyl(m, mu + 0.018, top2 + mastH * 0.56, mv, 0.022, 0.008, P.white, 8);
   });
 
   if (!boarded) {
-    car(f, u1 - 0.09, v1 + 0.06, true, wc(P.cars[3]), plazaY);
-    if (lit > 0) f.box(f.b.e, u1 - 0.09, plazaY + 0.044, v1 + 0.06, 0.024, 0.008, 0.01, beaconCol, { e: 0.95 });
+    policeCar(f, u1 - 0.09, v1 + 0.06, plazaY, true, lit > 0);
+    policeBays(lot, plazaY, v1, [u0 + 0.13, u1 - 0.09]);
     lampPost(f, -canHalf - 0.04, v1 + 0.05, plazaY, 0.085, lit > 0);
+    detail(f, () => {
+      policeYard(lot, plazaY, u0, u1, v1);
+      // Striped lift barrier in front of the patrol bay
+      const bv = hv - 0.026, b0 = canHalf + 0.07;
+      f.box(s, b0, plazaY, bv, 0.014, 0.034, 0.014, wc(P.steelDark));
+      const len = u1 - b0 - 0.012;
+      f.box(s, b0 + 0.007 + len / 2, plazaY + 0.03, bv, len, 0.008, 0.006, P.white);
+      for (let i = 0; i < 3; i++) f.face(s, b0 + 0.03 + (len * i) / 3, bv + 0.003, 0, 1, -0.012, 0.012, plazaY + 0.03, plazaY + 0.038, P.red, 0, 0.0015);
+    });
   }
+}
+
+/** Second patrol car, marked bays, bicycle rack and flag shared by both modern police stations. */
+function policeYard(lot: Lot, plazaY: number, u0: number, u1: number, v1: number): void {
+  const { f, hv, lit } = lot;
+  const carV = v1 + 0.06;
+  policeCar(f, u0 + 0.13, carV, plazaY, true, lit > 0);
+  for (const cu of [u0 + 0.13, u1 - 0.09]) propLine(f, cu - 0.062, carV - 0.03, cu - 0.056, carV + 0.034, plazaY, CHALK);
+  propBikeRack(f, -0.225, v1 + 0.032, plazaY);
+  flagPole(f, -0.2, hv - 0.032, plazaY, 0.17, lot.civCol);
+}
+
+/**
+ * Marked patrol bays. A single-tile station paints a blue bay under each of its two cars (`cars` = their u);
+ * a compound station gets a tarmac car park with a row of patrol cars in white bays.
+ */
+function policeBays(lot: Lot, plazaY: number, v1: number, cars: number[]): void {
+  const { f, hu, hv, lit } = lot;
+  if (!isCompound(lot)) {
+    for (const cu of cars) f.flat(f.b.s, cu - 0.054, v1 + 0.026, cu + 0.054, v1 + 0.096, plazaY + 0.0015, weatherCol(lot, POLICE_BLUE));
+    return;
+  }
+  const pv0 = v1 + 0.2, pv1 = hv - 0.08;
+  f.rbox(f.b.s, -hu + 0.1, pv0, hu - 0.1, pv1, plazaY, 0.004, weatherCol(lot, P.asphalt));
+  const y = plazaY + 0.004;
+  const step = (hu * 2 - 0.3) / 6;
+  for (let i = 0; i <= 6; i++) {
+    const lu = -hu + 0.15 + step * i;
+    f.flat(f.b.s, lu - 0.006, pv0 + 0.08, lu + 0.006, pv1 - 0.08, y + 0.0015, CHALK);
+  }
+  for (const i of [0, 1, 3, 5]) policeCar(f, -hu + 0.15 + step * (i + 0.5), (pv0 + pv1) / 2, y, false, lit > 0);
 }
 
 function buildTransitPortal(lot: Lot): void {
@@ -1423,6 +1942,10 @@ function buildTransitPortal(lot: Lot): void {
     if (!boarded) {
       lampPost(f, -0.33, hv - 0.07, 0.01, 0.09, on);
     }
+    detail(f, () => {
+      propSignal(f, 0.34, 0.34, 0.01);
+      propStripes(f, 0.34, 0.28, 0, 1, -0.045, 0.045, 0.06, 0.085);
+    });
     return;
   }
 
@@ -1462,6 +1985,12 @@ function buildTransitPortal(lot: Lot): void {
     lampPost(f, -0.26, hv - 0.06, 0.01, 0.085, on);
     lampPost(f, 0.26, hv - 0.06, 0.01, 0.085, on);
   }
+  detail(f, () => {
+    // Ground-level portal only (the viaduct version returns above): signal, warning stripes and cabinet door
+    propSignal(f, -0.16, hv - 0.1, 0.01);
+    for (const side of [-1, 1]) propStripes(f, side * 0.25, hv - 0.07, 0, 1, -0.03, 0.03, 0.112, 0.138);
+    f.face(s, 0.3, -0.07, 0, 1, -0.03, 0.03, 0.2, 0.25, ROAD_YELLOW, 0, 0.002);
+  });
 }
 
 function buildTransitDepot(lot: Lot): void {
@@ -1532,6 +2061,17 @@ function buildTransitDepot(lot: Lot): void {
     f.box(f.b.g, u1 - 0.11, 0.032, hv - 0.075, 0.11, 0.012, 0.044, WIN_DAY);
   }
   emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: 0.008, towerAlign: 'pos' });
+  detail(f, () => {
+    // Route sign between the bay doors, diesel pump with guard posts, and wheels on the waiting coach
+    f.face(s, midU, v1, 0, 1, -0.022, 0.022, 0.07, 0.125, civCol, 0, 0.012);
+    f.face(s, midU, v1, 0, 1, -0.015, 0.015, 0.09, 0.104, P.white, 0, 0.015);
+    if (boarded) return;
+    propWheels(f, u1 - 0.11, hv - 0.075, 0.008, 0.042, 0.021);
+    f.box(s, 0.17, 0.008, hv - 0.058, 0.024, 0.052, 0.018, P.red, { top: P.white });
+    f.face(s, 0.17, hv - 0.049, 0, 1, -0.007, 0.007, 0.036, 0.052, WIN_DAY, 0, 0.0015);
+    propBollards(f, [[0.14, hv - 0.05], [0.2, hv - 0.05]], 0.008, wc(P.steelDark));
+    propBin(f, u0 + 0.025, hv - 0.07, 0.016);
+  });
 }
 
 function buildMetroStation(lot: Lot): void {
@@ -1631,6 +2171,13 @@ function buildMetroStation(lot: Lot): void {
   if (!boarded && !hasBridge) {
     bench(f, -hu + 0.13, hv - 0.1, true, deckY);
     lampPost(f, -hu + 0.12, hv - 0.18, deckY, 0.09, lit > 0);
+    detail(f, () => {
+      // Bicycle rack, network map, litter bin and bollards around the stair head
+      propBikeRack(f, -hu + 0.18, -hv + 0.09, deckY);
+      propNotice(f, hu - 0.18, -hv + 0.08, deckY, wc(P.copperDark), wc(P.stucco[0]));
+      propBin(f, hu - 0.1, -hv + 0.08, deckY);
+      propBollards(f, [[-0.12, hv - 0.045], [-0.04, hv - 0.045], [0.04, hv - 0.045], [0.12, hv - 0.045]], deckY, wc(P.steelDark));
+    });
   }
 }
 
@@ -1861,6 +2408,14 @@ function buildTrainStation(lot: Lot): void {
       f.box(m, 0.0, 0.064, platMidV, 0.014, 0.095, 0.014, P.steelDark);
       f.box(m, 0.0, 0.125, platMidV, 0.072, 0.034, 0.016, P.steelDark);
       if (on) f.box(f.b.e, 0.0, 0.13, platMidV + 0.009, 0.058, 0.022, 0.004, WARM_LAMP, { e: 0.92 });
+      // Railing along the back of the platform, a signal at its end, travellers' trunks and mail sacks
+      propRailing(f, -hu + 0.05, -0.07, platV1 - 0.007, 0.064, wc(P.steelDark));
+      propRailing(f, 0.07, hu - 0.05, platV1 - 0.007, 0.064, wc(P.steelDark));
+      propSignal(f, hu - 0.05, platV0 + 0.04, 0.064);
+      f.box(s, 0.2, 0.064, platMidV, 0.036, 0.022, 0.024, wc(P.wood), { top: wc(P.woodLight) });
+      f.box(s, 0.202, 0.086, platMidV, 0.026, 0.016, 0.02, wc(P.red));
+      for (const du of [0, 0.022]) f.box(s, -0.24 + du, 0.064, platMidV + du * 0.4, 0.019, 0.024, 0.019, wc(P.stucco[2]));
+      propBin(f, 0.14, platV1 - 0.03, 0.064);
     });
   }
 
@@ -2046,6 +2601,24 @@ function buildWaterfrontPier(lot: Lot, isFerry: boolean): void {
     f.box(m, -pierW + 0.035, pierDeckTop, pierEnd - 0.09, 0.012, 0.085, 0.012, P.steelDark);
     f.box(f.b.e, -pierW + 0.035, pierDeckTop + 0.085, pierEnd - 0.09, 0.022, 0.02, 0.022, beaconCol, { e: 1 });
   }
+  detail(f, () => {
+    // Lifebuoy and mooring-line coils on the quay; timetable and luggage for ferries, net frames and fish boxes for docks
+    const y = 0.014;
+    propLifebuoy(f, hu - 0.09, hv - 0.1, y);
+    f.cyl(s, -hu + 0.2, y, hv - 0.1, 0.024, 0.01, wc(rgb('#b9a273')), 8, 0.022, shade(wc(rgb('#b9a273')), 0.8));
+    if (boarded) return;
+    if (isFerry) {
+      propNotice(f, -hu + 0.12, hv - 0.15, y, wc(TEAL), wc(P.white));
+      propBin(f, hu - 0.19, hv - 0.1, y);
+      f.box(s, hu - 0.13, y, 0.29, 0.024, 0.02, 0.016, wc(P.red));
+      f.box(s, hu - 0.1, y, 0.285, 0.018, 0.026, 0.016, wc(rgb('#2f5c8a')));
+    } else {
+      for (let i = 0; i < 3; i++) f.box(s, -hu + 0.1 + i * 0.038, y, 0.1, 0.032, 0.016, 0.026, wc(P.woodLight), { top: wc(rgb('#9fb4bd')) });
+      for (const du of [-0.04, 0.04]) f.box(s, hu - 0.12 + du, y, 0.11, 0.008, 0.062, 0.008, wc(P.timber));
+      f.box(s, hu - 0.12, y + 0.062, 0.11, 0.094, 0.006, 0.008, wc(P.timber));
+      for (const n of [-1, 1]) f.face(s, hu - 0.12, 0.11, 0, n, -0.034, 0.034, y + 0.018, y + 0.062, wc(rgb('#57756b')), 0, 0.001);
+    }
+  });
 }
 
 /**
@@ -2141,6 +2714,17 @@ function buildMarina(lot: Lot, rot: number, reach: number): void {
     f.box(f.b.m, -0.018, pontTop, vS1 - 0.02, 0.01, 0.07, 0.01, P.steelDark);
     f.box(f.b.e, -0.018, pontTop + 0.07, vS1 - 0.02, 0.02, 0.018, 0.02, lot.t.blockaded ? P.red : WARM_LAMP, { e: 1 });
   }
+  detail(f, () => {
+    // Lifebuoys by the gangway and a rack of kayaks beside the clubhouse
+    for (const side of [-1, 1]) propLifebuoy(f, side * 0.14, hv - 0.095, 0.014);
+    if (boarded) return;
+    const ku = hu - 0.14, kv = hv - 0.2;
+    for (const du of [-0.05, 0.05]) f.box(s, ku + du, 0.014, kv, 0.008, 0.036, 0.05, wc(P.timber));
+    for (const [i, col] of [P.red, ROAD_YELLOW, rgb('#2f7d7d')].entries()) {
+      f.box(s, ku, 0.05, kv - 0.017 + i * 0.017, 0.15, 0.01, 0.012, wc(col));
+    }
+    propBin(f, -hu + 0.1, hv - 0.1, 0.014);
+  });
 }
 
 function buildShrine(lot: Lot): void {
@@ -2167,6 +2751,11 @@ function buildShrine(lot: Lot): void {
       brazier(f, -hu + 0.12, hv - 0.09, 0.014, 0.85, lit > 0);
       brazier(f, hu - 0.12, hv - 0.09, 0.014, 0.85, lit > 0);
     }
+    detail(f, () => {
+      // Offering stones, votive jars and a processional line of flat stones from the street
+      for (const du of [-0.036, 0, 0.036]) f.box(s, du, 0.064, 0.02, 0.018, 0.016 + Math.abs(du) * 0.1, 0.018, wc(du ? P.terracotta : P.gold));
+      for (let i = 0; i < 3; i++) f.flat(s, -0.025, hv - 0.2 + i * 0.055, 0.025, hv - 0.165 + i * 0.055, 0.0155, wc(P.limestone[3]));
+    });
     return;
   }
 
@@ -2216,6 +2805,31 @@ function buildShrine(lot: Lot): void {
     brazier(f, -hu + 0.12, hv - 0.08, 0.014, 0.85, lit > 0);
     brazier(f, hu - 0.12, hv - 0.08, 0.014, 0.85, lit > 0);
   }
+  detail(f, () => {
+    // Stone lanterns by the steps and offering jars beside the sanctuary door
+    for (const side of [-1, 1]) {
+      propStoneLantern(f, side * 0.18, hv - 0.045, 0.014, wc(P.limestone[1]));
+      f.cyl(s, side * (pHalfU - 0.01), sty2, pFront + 0.012, 0.012, 0.028, wc(P.terracotta), 6, 0.008);
+    }
+  });
+}
+
+/** Rail holding four upright spears. */
+function propSpearRack(f: Lot['f'], u: number, v: number, y: number, wood: RGB): void {
+  f.box(f.b.s, u, y + 0.03, v, 0.07, 0.007, 0.008, wood);
+  for (let i = 0; i < 4; i++) {
+    const su = u - 0.027 + i * 0.018;
+    for (const n of [-1, 1]) f.face(f.b.s, su, v, 0, n, -0.0025, 0.0025, y, y + 0.074, wood, 0, 0.005);
+    f.box(f.b.m, su, y + 0.074, v + 0.007, 0.007, 0.014, 0.005, P.steel);
+  }
+}
+
+/** Straw training dummy on a post. */
+function propDummy(f: Lot['f'], u: number, v: number, y: number, wood: RGB, straw: RGB): void {
+  f.box(f.b.s, u, y, v, 0.008, 0.03, 0.008, wood);
+  f.box(f.b.s, u, y + 0.03, v, 0.026, 0.034, 0.018, straw);
+  f.box(f.b.s, u, y + 0.048, v, 0.058, 0.007, 0.007, wood);
+  f.box(f.b.s, u, y + 0.064, v, 0.018, 0.018, 0.018, straw);
 }
 
 function buildBarracks(lot: Lot): void {
@@ -2254,6 +2868,10 @@ function buildBarracks(lot: Lot): void {
     if (!boarded) {
       flagPole(f, (tU0 + tU1) / 2, (tV0 + tV1) / 2, tRoof, 0.12, civCol);
       brazier(f, 0.1, hv - 0.12, 0.008, 0.85, lit > 0);
+      detail(f, () => {
+        propSpearRack(f, -hu + 0.2, hv - 0.17, 0.008, wc(P.timber));
+        propDummy(f, -0.1, hv - 0.13, 0.008, wc(P.timber), wc(rgb('#c2a560')));
+      });
     }
     return;
   }
@@ -2261,26 +2879,43 @@ function buildBarracks(lot: Lot): void {
   const isModern = era >= 4;
   const stone = wc(isModern ? P.concrete[2] : P.limestone[1]);
   const trim = wc(isModern ? P.steelDark : P.timber);
-  const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, {
-    wall: stone,
-    trim,
-    roof: wc(isModern ? P.flatRoof[0] : P.terracottaDark),
-    lit,
-    boarded,
-    parapet: isModern,
-  }, seed);
-
-  if (isModern) {
-    roofClutter(f, u0, v0, u1, v1, topY, seed, { wall: stone });
-  } else {
-    pitchedRoof(f, u0, v0, u1, v1, topY, 0.1, wc(P.terracottaDark), {
+  const roofCol = wc(isModern ? ARMY_OLIVE : P.terracottaDark);
+  // long pitched barrack blocks: one on a single tile, ranked side by side on a bigger post
+  const huts = Math.max(1, Math.round((u1 - u0) / 0.56));
+  const gap = 0.09;
+  const hutW = (u1 - u0 - gap * (huts - 1)) / huts;
+  for (let i = 0; i < huts; i++) {
+    const a = u0 + (hutW + gap) * i, b = a + hutW;
+    const topY = windowedBlock(f, a, v0, b, v1, 0.008, huts > 1 ? 1 : 2, {
+      wall: stone,
+      trim,
+      roof: roofCol,
+      lit,
+      boarded,
+      parapet: false,
+      floorH: huts > 1 ? 0.15 : undefined,
+    }, seed + i);
+    pitchedRoof(f, a, v0, b, v1, topY, huts > 1 ? 0.12 : 0.1, roofCol, {
       kind: 'gable',
+      ridgeU: huts > 1 ? false : undefined,
       overhang: 0.015,
       trim,
       gableWall: stone,
-      chimney: ridgeChimney(u0, v0, u1, v1, wc(P.bricks[0]), { kind: 'gable' }),
+      chimney: isModern ? undefined : ridgeChimney(a, v0, b, v1, wc(P.bricks[0]), { kind: 'gable' }),
     });
-    emitFrontEntry(f, (u0 + u1) / 2, v1, 0.008, 0.036, 0.085, wc(P.limestone[2]), wc(P.door));
+    if (!isModern && i === huts >> 1) emitFrontEntry(f, (a + b) / 2, v1, 0.008, 0.036, 0.085, wc(P.limestone[2]), wc(P.door));
+  }
+
+  // Drilled parade ground with painted edge lines
+  const pv0 = v1 + 0.07, pv1 = hv - 0.075, pu = hu - 0.09;
+  f.rbox(s, -pu, pv0, pu, pv1, 0.008, 0.004, wc(isModern ? rgb('#8d8a80') : rgb('#a98f6c')));
+  paintedRect(f, -pu + 0.03, pv0 + 0.03, pu - 0.03, pv1 - 0.03, 0.0135, 0.012, CHALK);
+  if (isCompound(lot)) {
+    // Canvas tents on the far side of the square
+    for (let i = 0; i < 4; i++) {
+      const tv = pv0 + 0.07 + i * 0.16;
+      f.prismU(s, -hu + 0.17, -hu + 0.37, tv, tv + 0.11, 0.012, 0.07, wc(isModern ? rgb('#6d7448') : rgb('#d8cba8')));
+    }
   }
 
   // Non-overlapping corner crenellated watch-keep (0.03 gap from main hall)
@@ -2310,6 +2945,42 @@ function buildBarracks(lot: Lot): void {
         f.box(s, tu, 0.042, tv + 0.014, 0.012, 0.012, 0.003, P.red);
       }
     }
+  }
+  if (!boarded) {
+    // striped sentry box beside the gate
+    const su = 0.228, sv = hv - 0.072;
+    f.box(s, su, 0.008, sv, 0.046, 0.074, 0.042, wc(P.white));
+    f.cyl(s, su, 0.082, sv, 0.038, 0.03, wc(isModern ? ARMY_OLIVE : P.terracottaDark), 4, 0);
+    f.face(s, su, sv + 0.021, 0, 1, -0.013, 0.013, 0.008, 0.06, DARK_RECESS, 0, 0.002);
+    detail(f, () => {
+      for (const du of [-0.018, 0.018]) f.face(s, su + du, sv + 0.021, 0, 1, -0.004, 0.004, 0.008, 0.082, P.red, 0, 0.002);
+      // a squad drilling in two ranks on the parade ground
+      const coat = wc(isModern ? rgb('#4c5434') : rgb('#9a3b30'));
+      for (let i = 0; i < 6; i++) {
+        const mu = 0.0 + (i % 3) * 0.042, mv = pv0 + 0.055 + Math.floor(i / 3) * 0.045;
+        f.box(s, mu, 0.012, mv, 0.016, 0.03, 0.012, coat);
+        f.box(s, mu, 0.042, mv, 0.011, 0.012, 0.011, wc(isModern ? ARMY_OLIVE : P.steelDark));
+      }
+    });
+    detail(f, () => {
+      if (isModern) {
+        // Sandbagged gate, olive supply truck and fuel drums
+        for (const side of [-1, 1]) {
+          const gu = side * (Math.min(0.24, hu * 0.4) / 2 + 0.045);
+          f.box(s, gu, 0.008, hv - 0.065, 0.062, 0.016, 0.028, wc(rgb('#a3906a')));
+          f.box(s, gu + 0.004, 0.024, hv - 0.065, 0.042, 0.014, 0.024, wc(rgb('#b19e77')));
+        }
+        const olive = wc(rgb('#5b6340'));
+        f.box(s, 0.12, 0.018, hv - 0.17, 0.07, 0.034, 0.042, olive);
+        f.box(s, 0.178, 0.018, hv - 0.17, 0.036, 0.028, 0.04, shade(olive, 1.15));
+        propWheels(f, 0.14, hv - 0.17, 0.008, 0.042, 0.021);
+        propBarrel(f, -hu + 0.08, hv - 0.09, 0.008, olive);
+        propBarrel(f, -hu + 0.115, hv - 0.085, 0.008, olive);
+      } else {
+        propSpearRack(f, -hu + 0.13, hv - 0.22, 0.008, wc(P.timber));
+        propDummy(f, 0.1, hv - 0.17, 0.008, wc(P.timber), wc(rgb('#c2a560')));
+      }
+    });
   }
 }
 
@@ -2341,6 +3012,10 @@ function buildWatchtower(lot: Lot): void {
       brazier(f, 0.2, 0.2, plazaY, 0.85, lit > 0);
       flagPole(f, 0, 0, rTop, 0.11, civCol);
     }
+    detail(f, () => {
+      propLadder(f, 0, 0.1, 0, 1, plazaY, plazaY + 0.28, wc(P.wood), 0.012);
+      for (let i = 0; i < 2; i++) f.box(s, -0.22, plazaY + i * 0.018, 0.02, 0.05, 0.017, 0.11 - i * 0.03, wc(i ? P.woodLight : P.wood));
+    });
     return;
   }
 
@@ -2358,6 +3033,10 @@ function buildWatchtower(lot: Lot): void {
     } else {
       f.cyl(m, 0, cabY + 0.11, 0, 0.006, 0.08, P.steelDark, 6);
     }
+    detail(f, () => {
+      // Sandbag position at the foot of the tower
+      for (const [du, y] of [[-0.036, 0], [0.036, 0], [0, 0.017]]) f.box(s, du, plazaY + y, 0.26, 0.066, 0.016, 0.03, wc(rgb('#a3906a')));
+    });
     return;
   }
 
@@ -2384,6 +3063,10 @@ function buildWatchtower(lot: Lot): void {
     brazier(f, Math.min(0.22, hu - 0.12), Math.min(0.22, hv - 0.12), plazaY, 0.85, lit > 0);
     flagPole(f, 0, 0, rTop, 0.12, civCol);
   }
+  detail(f, () => {
+    propBarrel(f, -0.2, 0.17, plazaY, wc(P.wood));
+    for (const du of [-0.046, 0.046]) f.face(s, du, 0, 0, 1, -0.02, 0.02, plazaY + 0.43, plazaY + 0.49, civCol, 0, 0.158);
+  });
 }
 
 function buildCitadel(lot: Lot): void {
@@ -2445,6 +3128,20 @@ function buildCitadel(lot: Lot): void {
     f.box(f.b.e, 0, kTop + 0.164, 0.03, 0.018, 0.018, 0.018, BEACON, { e: 1 });
   }
   if (!boarded) flagPole(f, 0, kTop + 0.044 > 0 ? -0.02 : 0, kTop + 0.044, 0.17, civCol);
+  detail(f, () => {
+    // Portcullis in the gate arch, regimental banners on the curtain wall and a pair of guns outside
+    const gv = bv1 + 0.024;
+    const bar = gateHW * 0.4;
+    for (const du of [-bar, -bar / 3, bar / 3, bar]) f.face(m, du, gv, 0, 1, -0.003, 0.003, 0.015, 0.108, P.steel, 0, 0.007);
+    for (const y of [0.05, 0.085]) f.face(m, 0, gv, 0, 1, -bar - 0.004, bar + 0.004, y, y + 0.005, P.steel, 0, 0.009);
+    if (boarded) return;
+    propBanners(f, gateHW + 0.055, bv1 + 0.022, 0.085, civCol, 0.004, 0.105);
+    for (const side of [-1, 1]) {
+      const gu = side * (gateHW + 0.13);
+      f.box(s, gu, 0.015, hv - 0.065, 0.034, 0.018, 0.036, wc(P.timber));
+      f.hcylV(m, hv - 0.082, hv - 0.034, gu, 0.042, 0.01, P.steelDark, 6);
+    }
+  });
 }
 
 function buildSeaFort(lot: Lot): void {
@@ -2508,6 +3205,25 @@ function buildSeaFort(lot: Lot): void {
   }
   f.dome(s, 0, galY + 0.085, 0, 0.085, wc(P.copper), 10, 3, 1.1);
   if (!boarded) flagPole(f, 0, 0, galY + 0.085 + 0.09, 0.09, civCol);
+  detail(f, () => {
+    // Gallery railing around the lantern, shot piles and powder kegs on the gun deck
+    const ry = galY + 0.02;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      f.box(m, Math.cos(a) * 0.09, ry, Math.sin(a) * 0.09, 0.005, 0.026, 0.005, P.steelDark);
+    }
+    propHoop(f, 0, 0, ry + 0.026, 0.092, 0.005, P.steelDark, 8);
+    if (boarded) return;
+    const dr = (rCase + bwTopR) / 2;
+    for (const [i, a] of [0.8, 2.36, 3.9].entries()) {
+      const cu = Math.cos(a) * dr, cv = Math.sin(a) * dr;
+      if (i === 1) {
+        propBarrel(f, cu, cv, caseY, wc(P.wood));
+      } else {
+        for (const [du, y] of [[-0.009, 0], [0.009, 0], [0, 0.015]]) f.box(m, cu + du, caseY + y, cv, 0.016, 0.015, 0.016, P.steelDark);
+      }
+    }
+  });
 }
 
 function buildAmphitheater(lot: Lot): void {
@@ -2598,6 +3314,17 @@ function buildAmphitheater(lot: Lot): void {
   if (lit > 0 && !boarded) {
     brazier(f, 0, centerV, plazaY + 0.008, 0.85, true);
   }
+  detail(f, () => {
+    // Statues over the stage colonnade, festival banners on the street wall and urns by the entrance
+    const marble = wc(P.marble[1]);
+    for (const du of [-skHW * 0.55, 0, skHW * 0.55]) {
+      f.cyl(s, du, plazaY + 0.154, skV0 - 0.031, 0.011, 0.034, marble, 5, 0.007);
+      f.box(s, du, plazaY + 0.188, skV0 - 0.031, 0.012, 0.012, 0.012, marble);
+    }
+    if (boarded) return;
+    propBanners(f, skHW * 0.6, skV1, plazaY + 0.055, wc(P.red), 0.005, 0.09);
+    for (const side of [-1, 1]) f.cyl(s, side * 0.085, plazaY, hv - 0.032, 0.012, 0.032, wc(P.terracotta), 6, 0.009);
+  });
 }
 
 function buildMageTower(lot: Lot): void {
@@ -2681,6 +3408,19 @@ function buildMageTower(lot: Lot): void {
     brazier(f, -0.24, 0.24, plazaY, 0.85, lit > 0);
     brazier(f, 0.24, 0.24, plazaY, 0.85, lit > 0);
   }
+  detail(f, () => {
+    // Rune stones set in a circle and a cluster of grown crystals
+    for (let i = 0; i < 8; i++) {
+      const a = ((i + 0.5) / 8) * Math.PI * 2;
+      const cu = Math.cos(a) * 0.32, cv = Math.sin(a) * 0.32;
+      f.flat(s, cu - 0.018, cv - 0.018, cu + 0.018, cv + 0.018, plazaY + 0.0015, wc(P.copperDark));
+    }
+    if (boarded) return;
+    const crystal = wc(rgb('#5fb7ad'));
+    for (const [du, dv, h] of [[0, 0, 0.082], [0.026, 0.012, 0.05], [-0.022, 0.018, 0.038]]) {
+      f.cyl(m, -hu + 0.11 + du, plazaY, hv - 0.12 + dv, 0.016, h, crystal, 4, 0);
+    }
+  });
 }
 
 function buildRuins(lot: Lot): void {
@@ -2719,6 +3459,14 @@ function buildRuins(lot: Lot): void {
   f.dome(s, -0.18, 0.008, 0.25, 0.042, P.hedge, 6, 2, 0.9);
   f.box(s, 0.24, 0.008, 0.26, 0.055, 0.026, 0.045, shade(stone, 0.86), { rotY: 0.4 });
   f.tree(0.18, -0.02, 0.52, r(3));
+  detail(f, () => {
+    // Scattered fallen ashlar and weed tufts
+    for (let i = 0; i < 3; i++) {
+      const cu = -0.26 + r(640 + i) * 0.3, cv = -0.1 + i * 0.09;
+      f.box(s, cu, 0.008, cv, 0.03, 0.018, 0.024, shade(stone, 0.9), { rotY: r(643 + i) * 1.5 });
+    }
+    for (let i = 0; i < 3; i++) f.cyl(s, 0.06 + r(646 + i) * 0.22, 0.008, 0.22 + i * 0.05, 0.016, 0.026, wc(P.hedge), 4, 0);
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -2799,6 +3547,19 @@ function townHallBelfry(lot: Lot, plazaY: number): void {
     flagPole(f, -tw - 0.05, tv1 + 0.03, plazaY, 0.2, civCol);
     flagPole(f, tw + 0.05, tv1 + 0.03, plazaY, 0.2, wc(P.white));
   }
+  detail(f, () => {
+    // Entrance handrails, banners either side of the belfry, notice board, flower tubs and bollards
+    for (const side of [-1, 1]) propRail(f, side * 0.08, tv1 + 0.006, side * 0.08, tv1 + 0.044, plazaY, P.steelDark);
+    if (boarded) return;
+    for (const side of [-1, 1]) {
+      const bu = side * (tw + 0.05);
+      f.face(s, bu, v1, 0, 1, -0.017, 0.017, topY - 0.15, topY - 0.04, civCol, 0, 0.017);
+      f.face(s, bu, v1, 0, 1, -0.008, 0.008, topY - 0.09, topY - 0.068, P.gold, 0, 0.02);
+      f.box(s, side * (hu - 0.1), plazaY, v1 + 0.05, 0.05, 0.018, 0.034, trim, { top: wc(P.hedge) });
+    }
+    propNotice(f, -(tw + 0.15), v1 + 0.07, plazaY, wc(P.wood), wc(P.white));
+    propBollards(f, [[-0.17, hv - 0.025], [-0.095, hv - 0.025], [0.095, hv - 0.025], [0.17, hv - 0.025]], plazaY, wc(P.steelDark));
+  });
 }
 
 /** Fire station B: cream brick, hose tower on the left, three square bays, flat parapet roof. */
@@ -2808,7 +3569,7 @@ function fireStationCream(lot: Lot): void {
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 103 + lot.ty + 3;
-  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.1;
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = fireHallFront(lot);
   const brick = wc(CIV.creamBrick);
   const trim = wc(CIV.creamBrickTrim);
   const red = wc(CIV.fireRed);
@@ -2817,7 +3578,7 @@ function fireStationCream(lot: Lot): void {
   const mainU0 = tU1 + 0.004;
   const fh = 0.13;
 
-  windowedBlock(f, mainU0, v0, u1, v1, 0.008, 2, {
+  const hallTop = windowedBlock(f, mainU0, v0, u1, v1, 0.008, 2, {
     wall: brick,
     trim,
     roof: wc(P.flatRoof[0]),
@@ -2827,15 +3588,17 @@ function fireStationCream(lot: Lot): void {
     blind: [3],
     entrance: false,
     floorH: fh,
+    parapet: false,
   }, seed);
   ringBand(f, mainU0, v0, u1, v1, 0.008 + fh, 0.012, 0.006, red);
 
-  // Three square apparatus bays with white surrounds and panelled red doors
+  // Three square apparatus bays with white surrounds and panelled red doors, each under its own red vault
   const span = u1 - mainU0;
-  const bayHW = Math.min(0.07, (span / 3) * 0.36);
+  const bayHW = Math.min(isCompound(lot) ? 0.14 : 0.07, (span / 3) * 0.36);
   const bays: number[] = [];
   for (let i = 0; i < 3; i++) bays.push(mainU0 + span * ((i + 0.5) / 3));
   for (const gu of bays) {
+    f.barrelV(s, gu - span / 6 + 0.008, gu + span / 6 - 0.008, v0 + 0.006, v1 + 0.006, hallTop, Math.min(0.11, span * 0.13), red, 6, 0, trim);
     f.rbox(s, gu - bayHW - 0.012, v1 - 0.002, gu + bayHW + 0.012, v1 + 0.016, 0.008, fh - 0.006, trim);
     f.face(s, gu, v1 + 0.016, 0, 1, -bayHW, bayHW, 0.008, fh - 0.018, red, 0, 0.003);
     for (const py of [0.045, 0.075, 0.105]) {
@@ -2863,13 +3626,15 @@ function fireStationCream(lot: Lot): void {
     f.cyl(m, tCU, tTop + 0.016, tCV, 0.005, 0.04, P.steelDark, 5, 0.002);
   }
 
-  if (!boarded) {
-    const fU = bays[1], fV = v1 + 0.062;
-    f.box(m, fU, 0.014, fV, 0.11, 0.026, 0.04, P.red);
-    f.box(f.b.g, fU + 0.03, 0.04, fV, 0.036, 0.014, 0.036, WIN_DAY);
-    f.box(s, fU - 0.015, 0.04, fV, 0.068, 0.008, 0.022, P.white);
-    lampPost(f, u0 + 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
-  }
+  fireApron(lot, bays, bayHW, v1);
+  if (!boarded) lampPost(f, u0 + 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
+  detail(f, () => {
+    propLadder(f, tCU, tV1, 0, 1, 0.012, tTop - 0.01, P.steelDark, 0.009);
+    for (const du of [-0.036, 0.032]) f.face(s, tCU + du, tV1, 0, 1, -0.006, 0.006, tTop - 0.19, tTop - 0.05, wc(P.stucco[2]), 0, 0.011);
+    if (boarded) return;
+    propHydrant(f, u1 - 0.022, hv - 0.045, 0.008);
+    flagPole(f, u1 - 0.1, hv - 0.04, 0.008, 0.17, lot.civCol);
+  });
 }
 
 /** Fire station C (era >= 4): concrete hall, red fascia, glazed bays and a red lattice drill tower. */
@@ -2880,7 +3645,7 @@ function fireStationModern(lot: Lot): void {
   const on = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 103 + lot.ty + 7;
-  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.1;
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = fireHallFront(lot);
   const red = wc(CIV.fireRed);
   const drillW = Math.min(0.15, (u1 - u0) * 0.2);
   const mainU1 = u1 - drillW - 0.02;
@@ -2900,15 +3665,17 @@ function fireStationModern(lot: Lot): void {
     floorH: fh,
   }, seed);
   ringBand(f, u0, v0, mainU1, v1, topY - 0.047, 0.026, 0.008, red);
-  detail(f, () => {
-    const ru = (u0 + mainU1) / 2;
-    hvac(f, ru - (mainU1 - u0) * 0.22, (v0 + v1) / 2 - 0.04, topY, 0.07, 0.05, 0.035);
-    hvac(f, ru + (mainU1 - u0) * 0.18, (v0 + v1) / 2 + 0.05, topY, 0.05, 0.05, 0.03);
-  });
+  // Red roof deck with a white-curbed skylight running back from each bay
+  f.rbox(s, u0 + 0.045, v0 + 0.045, mainU1 - 0.045, v1 - 0.045, topY, 0.012, shade(red, 0.8), { top: red });
+  for (const k of [0.27, 0.73]) {
+    const cu = u0 + (mainU1 - u0) * k, hw = (mainU1 - u0) * 0.1;
+    f.rbox(s, cu - hw, v0 + 0.09, cu + hw, v1 - 0.09, topY + 0.012, 0.014, wc(P.white));
+    f.rbox(f.b.g, cu - hw + 0.016, v0 + 0.106, cu + hw - 0.016, v1 - 0.106, topY + 0.026, 0.012, GLASS_VAULT);
+  }
 
   // Two wide glazed apparatus bays in red frames (warm glow inside when lit)
   const span = mainU1 - u0;
-  const bayHW = Math.min(0.1, span * 0.2);
+  const bayHW = Math.min(isCompound(lot) ? 0.18 : 0.1, span * 0.2);
   for (const gu of [u0 + span * 0.27, u0 + span * 0.73]) {
     f.rbox(s, gu - bayHW - 0.012, v1 - 0.002, gu + bayHW + 0.012, v1 + 0.014, 0.008, fh - 0.004, red);
     f.face(on ? f.b.e : f.b.g, gu, v1 + 0.014, 0, 1, -bayHW, bayHW, 0.008, fh - 0.016, on ? WARM_LAMP : GLASS_DAY, on ? 0.55 : 0, 0.003);
@@ -2933,13 +3700,14 @@ function fireStationModern(lot: Lot): void {
   f.rbox(s, dU0 - 0.004, dV0 - 0.004, u1 + 0.004, dV1 + 0.004, 0.02 + H, 0.014, wc(CIV.concreteDark));
   if (on) beacon(f, (dU0 + u1) / 2, (dV0 + dV1) / 2, 0.034 + H, 0.04);
 
-  if (!boarded) {
-    const fU = u0 + span * 0.27, fV = v1 + 0.062;
-    f.box(m, fU, 0.014, fV, 0.11, 0.026, 0.04, P.red);
-    f.box(f.b.g, fU + 0.03, 0.04, fV, 0.036, 0.014, 0.036, WIN_DAY);
-    f.box(s, fU - 0.015, 0.04, fV, 0.068, 0.008, 0.022, P.white);
-    lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
-  }
+  fireApron(lot, [u0 + span * 0.27, u0 + span * 0.73], bayHW, v1);
+  if (!boarded) lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
+  detail(f, () => {
+    propLadder(f, (dU0 + u1) / 2, dV1, 0, 1, 0.02, 0.02 + H, P.steelDark, 0.004);
+    if (boarded) return;
+    propHydrant(f, u0 + 0.022, hv - 0.045, 0.008);
+    flagPole(f, u1 - 0.12, hv - 0.04, 0.008, 0.17, lot.civCol);
+  });
 }
 
 /** Police B (era >= 3): three-storey brick precinct, blue hip roof, conical corner turret, blue lamps. */
@@ -2965,6 +3733,7 @@ function policeTurret(lot: Lot, plazaY: number, u0: number, v0: number, u1: numb
     entrance: false,
   }, seed);
   pitchedRoof(f, u0, v0, u1, v1, topY, 0.1, roof, { kind: 'hip', overhang: 0.016, trim });
+  chequerBand(f, u0, v0, u1, v1, topY - 0.036, 0.03);
 
   // Corner turret (8-sided, so none of its faces lines up with the block's walls) with a blue cone
   const tr = Math.min(0.075, (u1 - u0) * 0.11);
@@ -2978,9 +3747,83 @@ function policeTurret(lot: Lot, plazaY: number, u0: number, v0: number, u1: numb
   blueLamps(f, 0.078, v1 + 0.032, plazaY, on);
 
   if (!boarded) {
-    car(f, u1 - 0.09, v1 + 0.06, true, wc(P.cars[3]), plazaY);
+    policeCar(f, u1 - 0.09, v1 + 0.06, plazaY, true, lit > 0);
+    policeBays(lot, plazaY, v1, [u0 + 0.145, u1 - 0.09]);
     lampPost(f, u1 - 0.04, v1 + 0.05, plazaY, 0.085, lit > 0);
+    detail(f, () => policeYard(lot, plazaY, u0 + 0.015, u1, v1));
   }
+}
+
+/** Hospital A on a 2x2 or larger lot: a cross-shaped ward block on a garden podium, helipad over the crossing. */
+function hospitalCrossWards(lot: Lot, plazaY: number): void {
+  const { f, hu, hv, level, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 79 + lot.ty + 41;
+  const white = wc(P.white);
+  const trim = wc(P.limestone[2]);
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
+  const pv1 = hv - MARGIN - 0.1;
+
+  const pTop = windowedBlock(f, u0, v0, u1, pv1, plazaY, 1, {
+    wall: white, trim: wc(P.concrete[1]), roof: wc(rgb('#b8c9c6')), bayW: 0.16, lit, boarded, clutter: false, floorH: FLOOR_H * 1.2,
+  }, seed);
+
+  const cv = (v0 + pv1) / 2;
+  const armHalf = Math.min(0.27, hu * 0.27);
+  const endU = hu - 0.2, wv0 = v0 + 0.06, wv1 = pv1 - 0.08;
+  const ward = { wall: wc(P.modern[0]), trim, roof: wc(rgb('#c4d2cf')), win: GLASS_DAY, lit, boarded, piers: true, entrance: false, clutter: false };
+  const midTop = windowedBlock(f, -armHalf, wv0, armHalf, wv1, pTop, 3 + level, ward, seed + 1);
+  const armL = windowedBlock(f, -endU, cv - armHalf, -armHalf - 0.004, cv + armHalf, pTop, 2 + level, { ...ward, blind: [1] }, seed + 2);
+  const armR = windowedBlock(f, armHalf + 0.004, cv - armHalf, endU, cv + armHalf, pTop, 2 + level, { ...ward, blind: [3] }, seed + 3);
+  const armMid = (endU + armHalf) / 2;
+  const cr = Math.min((endU - armHalf) * 0.3, armHalf * 0.55);
+  roofCross(f, -armMid, cv, armL, cr, white);
+  roofCross(f, armMid, cv, armR, cr, white);
+
+  // Red cross over the main doors
+  const crossV = wv1 + 0.008;
+  f.box(s, 0, midTop - 0.17, crossV, 0.17, 0.17, 0.012, white);
+  f.box(s, 0, midTop - 0.155, crossV + 0.009, 0.044, 0.14, 0.006, P.red);
+  for (const side of [-1, 1]) f.box(s, side * 0.046, midTop - 0.107, crossV + 0.009, 0.048, 0.044, 0.006, P.red);
+
+  // Big helipad over the crossing
+  const hR = armHalf * 0.86;
+  f.cyl(s, 0, midTop, cv, hR, 0.048, wc(P.concrete[0]), 14);
+  const hY = midTop + 0.048;
+  const barLen = hR * 1.05, barOff = hR * 0.34;
+  for (const side of [-1, 1]) f.box(s, side * barOff, hY, cv, 0.036, 0.005, barLen, P.red);
+  f.box(s, 0, hY, cv, barOff * 2 - 0.036, 0.005, 0.034, P.red);
+  for (const side of [-1, 1]) {
+    const bu = side * hR * 0.66, bv = cv + side * hR * 0.66;
+    f.box(on ? f.b.e : s, bu, hY, bv, 0.018, 0.014, 0.018, on ? BEACON : P.steelDark, on ? { e: 1 } : {});
+  }
+  detail(f, () => propHoop(f, 0, cv, hY - 0.012, hR + 0.003, 0.007, ROAD_YELLOW));
+
+  // Healing gardens in the four corners of the podium roof
+  const sedum = wc(rgb('#4c8544'));
+  for (const [ga, gb] of [[u0 + 0.05, -armHalf - 0.06], [armHalf + 0.06, u1 - 0.05]] as Array<[number, number]>) {
+    for (const [va, vb] of [[v0 + 0.05, cv - armHalf - 0.06], [cv + armHalf + 0.06, pv1 - 0.05]] as Array<[number, number]>) {
+      if (gb - ga > 0.12 && vb - va > 0.12) f.rbox(s, ga, va, gb, vb, pTop + 0.002, 0.014, white, { top: sedum });
+    }
+  }
+
+  // Ambulance canopy, waiting ambulances and the marked emergency bay
+  const canHalf = 0.2;
+  const canY = plazaY + FLOOR_H * 1.15;
+  f.rbox(s, -canHalf, pv1 - 0.002, canHalf, pv1 + 0.07, canY, 0.018, wc(P.red));
+  for (const cu of [-canHalf + 0.02, canHalf - 0.02]) f.cyl(f.b.m, cu, plazaY, pv1 + 0.055, 0.009, canY - plazaY, P.steel, 6);
+  if (on) f.box(f.b.e, 0, canY + 0.004, pv1 + 0.072, canHalf * 1.1, 0.01, 0.004, WARM_LAMP, { e: 1 });
+  if (boarded) return;
+  lampPost(f, -hu + 0.07, hv - 0.05, plazaY, 0.085, lit > 0);
+  lampPost(f, hu - 0.07, hv - 0.05, plazaY, 0.085, lit > 0);
+  detail(f, () => {
+    propAmbulance(f, -canHalf - 0.16, hv - 0.075, plazaY, white);
+    propAmbulance(f, canHalf + 0.16, hv - 0.075, plazaY, white);
+    for (const side of [-1, 1]) propLine(f, side * (canHalf + 0.02) - 0.004, pv1 + 0.006, side * (canHalf + 0.02) + 0.004, hv - 0.025, plazaY, ROAD_YELLOW);
+  });
 }
 
 /** Hospital B (era >= 4): podium with twin ward slabs, a glass skybridge, green roof and helipad. */
@@ -3034,7 +3877,7 @@ function hospitalTwinSlab(lot: Lot, plazaY: number): void {
       clutter,
     }, sd);
   const topL = slab(L, 3 + level, seed + 1, false);
-  const topR = slab(R, 2 + level, seed + 2, true);
+  const topR = slab(R, 2 + level, seed + 2, false);
 
   // Glass skybridge between the slabs (ends buried 0.01 inside each slab)
   const bcv = (tv0 + tv1) / 2;
@@ -3056,7 +3899,9 @@ function hospitalTwinSlab(lot: Lot, plazaY: number): void {
 
   // Helipad on the taller slab
   const lcu = (L[0] + L[1]) / 2;
-  const hR = Math.min(0.13, (L[1] - L[0]) * 0.4, (tv1 - tv0) * 0.36);
+  const hR = Math.min(isCompound(lot) ? 0.3 : 0.13, (L[1] - L[0]) * 0.4, (tv1 - tv0) * 0.36);
+  // Red cross painted on the lower ward's roof
+  roofCross(f, (R[0] + R[1]) / 2, (tv0 + tv1) / 2, topR, Math.min((R[1] - R[0]) * 0.26, (tv1 - tv0) * 0.2), white);
   f.cyl(s, lcu, topL, bcv, hR, 0.048, wc(P.concrete[0]), 12);
   const hY = topL + 0.048;
   const barLen = hR * 0.65, barOff = hR * 0.28;
@@ -3073,6 +3918,17 @@ function hospitalTwinSlab(lot: Lot, plazaY: number): void {
     lampPost(f, -hu + 0.07, hv - 0.05, plazaY, 0.085, lit > 0);
     lampPost(f, hu - 0.07, hv - 0.05, plazaY, 0.085, lit > 0);
   }
+  detail(f, () => {
+    propHoop(f, lcu, bcv, hY - 0.012, hR + 0.003, 0.007, ROAD_YELLOW);
+    propWindsock(f, L[0] + 0.03, tv0 + 0.03, topL);
+    if (boarded) return;
+    // Ambulance waiting under the canopy, marked bay, bollards and bicycles
+    propAmbulance(f, 0, pv1 + 0.034, plazaY, white);
+    for (const side of [-1, 1]) propLine(f, side * (canHalf + 0.012) - 0.003, pv1 + 0.004, side * (canHalf + 0.012) + 0.003, hv - 0.025, plazaY, ROAD_YELLOW);
+    propBollards(f, [[-canHalf - 0.032, hv - 0.032], [canHalf + 0.032, hv - 0.032]], plazaY, wc(P.steelDark));
+    propBikeRack(f, -canHalf - 0.13, hv - 0.044, plazaY);
+    propCrossSign(f, canHalf + 0.12, hv - 0.044, plazaY);
+  });
 }
 
 /** School B (era >= 2): L-plan with a tall gym wing, schoolyard with a hoop, and a bell-cote clock. */
@@ -3124,13 +3980,8 @@ function schoolLPlan(lot: Lot, plazaY: number): void {
     blind: [2],
     floorH: FLOOR_H * 1.5,
   }, seed + 5);
-  pitchedRoof(f, wu0, vSplit + 0.002, wu1, v1, gymTop, 0.08, roof, {
-    kind: 'gable',
-    ridgeU: false,
-    overhang: 0.012,
-    trim,
-    gableWall: shade(brick, 0.97),
-  });
+  // Barrel roof so the gym reads as a gym beside the pitched classroom range
+  f.barrelV(s, wu0 - 0.004, wu1 + 0.004, vSplit + 0.004, v1 + 0.012, gymTop, Math.min(0.14, wW * 0.28), wc(rgb('#7f9aab')), 8, 0, shade(brick, 0.97));
 
   // Schoolyard in the open corner
   const yu0 = flip ? u0 : wu1 + 0.006;
@@ -3138,6 +3989,7 @@ function schoolLPlan(lot: Lot, plazaY: number): void {
   const ycu = (yu0 + yu1) / 2;
   pad(f, yu0, vSplit + 0.006, yu1, v1 + 0.02, wc(rgb('#b9b2a4')), plazaY, 0.004);
   emitFrontEntry(f, ycu, vSplit, plazaY, 0.04, 0.09, trim, wc(P.door));
+  const courtTop = sportsCourt(f, yu0 + 0.025, vSplit + 0.065, yu1 - 0.025, v1 + 0.01, plazaY + 0.004, wc(COURT_BLUE));
 
   // Bell-cote with clock on the main ridge above the yard
   const cv = (v0 + vSplit) / 2;
@@ -3151,10 +4003,17 @@ function schoolLPlan(lot: Lot, plazaY: number): void {
   clockFace(f, ycu, cv + 0.052, 0, 1, topY + 0.125, 0.028, on);
 
   if (!boarded) {
-    hoop(f, flip ? yu0 + 0.05 : yu1 - 0.05, vSplit + 0.03, plazaY + 0.004, 1);
+    hoop(f, ycu, vSplit + 0.09, courtTop, 1);
     f.tree(flip ? hu - 0.09 : -hu + 0.09, hv - 0.06, 0.42, r(1));
     lampPost(f, ycu, hv - 0.05, plazaY, 0.08, lit > 0);
     flagPole(f, flip ? -hu + 0.08 : hu - 0.08, hv - 0.06, plazaY, 0.16, civCol);
+    detail(f, () => {
+      // Bicycle rack by the doors and a street railing
+      propBikeRack(f, ycu + (flip ? -0.14 : 0.14), vSplit + 0.032, plazaY + 0.004);
+      const rail = wc(P.steelDark);
+      propRailing(f, -hu + 0.035, ycu - 0.06, hv - 0.026, plazaY, rail);
+      propRailing(f, ycu + 0.06, hu - 0.035, hv - 0.026, plazaY, rail);
+    });
   }
 }
 
@@ -3546,6 +4405,16 @@ function shrinePagoda(lot: Lot): void {
     brazier(f, -hu + 0.12, hv - 0.08, 0.014, 0.85, lit > 0);
     brazier(f, hu - 0.12, hv - 0.08, 0.014, 0.85, lit > 0);
   }
+  detail(f, () => {
+    for (const side of [-1, 1]) {
+      propStoneLantern(f, side * 0.17, hv - 0.05, 0.014, wc(P.limestone[3]));
+    }
+    // Temple bell on its frame in the side court
+    const bu = -hu + 0.055, bv = 0.06;
+    for (const dv of [-0.03, 0.03]) f.box(s, bu, 0.014, bv + dv, 0.01, 0.074, 0.01, lacquer);
+    f.box(s, bu, 0.088, bv, 0.014, 0.008, 0.08, lacquer);
+    f.cyl(f.b.m, bu, 0.052, bv, 0.019, 0.036, wc(P.copperDark), 6, 0.011);
+  });
 }
 
 /**
@@ -3574,6 +4443,16 @@ function buildLibrary(lot: Lot): void {
   const v1 = hv - MARGIN - 0.075;
   const du = u1 - u0;
   const dv = v1 - v0;
+
+  if (!boarded) {
+    detail(f, () => {
+      // Bicycle rack, book-return box and a reading bench on the forecourt
+      propBikeRack(f, -hu + 0.15, hv - 0.042, plazaY);
+      f.box(s, hu - 0.19, plazaY, hv - 0.042, 0.026, 0.042, 0.022, wc(rgb('#2f5c8a')), { top: wc(P.limestone[2]) });
+      f.face(s, hu - 0.19, hv - 0.031, 0, 1, -0.008, 0.008, plazaY + 0.028, plazaY + 0.034, TYRE_DARK, 0, 0.0015);
+      bench(f, hu - 0.12, hv - 0.042, true, plazaY);
+    });
+  }
 
   if (era >= 3) {
     // Modern Limestone & Glass Civic Library
@@ -3870,6 +4749,16 @@ function buildCampusDorm(lot: Lot): void {
     lampPost(f, -Math.min(hu - 0.05, 0.18), hv - 0.04, plazaY, 0.088, lit > 0);
     lampPost(f, Math.min(hu - 0.05, 0.18), hv - 0.04, plazaY, 0.088, lit > 0);
   }
+  if (!boarded) {
+    detail(f, () => {
+      // Student bicycles one side of the path, a picnic table the other
+      propBikeRack(f, -hu + 0.15, hv - 0.044, plazaY);
+      const tu = hu - 0.15, tv = hv - 0.048;
+      f.box(s, tu, plazaY + 0.018, tv, 0.054, 0.005, 0.026, wc(P.woodLight));
+      for (const du2 of [-0.018, 0.018]) for (const n of [-1, 1]) f.face(s, tu + du2, tv, 0, n, -0.003, 0.003, plazaY, plazaY + 0.018, wc(P.timber), 0, 0.004);
+      for (const dv2 of [-0.023, 0.023]) f.box(s, tu, plazaY + 0.008, tv + dv2, 0.054, 0.005, 0.009, wc(P.wood));
+    });
+  }
 }
 
 /** Science & Engineering Research Hall (`science_hall`): terraced limestone & glass STEM pavilion, brise-soleil atrium, solar monitor, orbital sculpture & observatory dome. */
@@ -4001,6 +4890,17 @@ function buildScienceHall(lot: Lot): void {
       f.tree(hu - 0.09, hv - 0.09, 0.46, r(8));
     }
   }
+  detail(f, () => {
+    // Weather mast on the roof, bicycles and a caged set of lab gas cylinders by the side wall
+    const mu = u1 - 0.05, mv = v0 + 0.05;
+    f.box(m, mu, topY, mv, 0.006, 0.11, 0.006, P.steel);
+    f.box(m, mu, topY + 0.09, mv, 0.05, 0.004, 0.004, P.steel);
+    for (const side of [-1, 1]) f.box(f.b.s, mu + side * 0.025, topY + 0.092, mv, 0.01, 0.012, 0.01, P.white);
+    if (boarded) return;
+    propBikeRack(f, -hu + 0.15, hv - 0.038, plazaY);
+    for (let i = 0; i < 3; i++) f.cyl(f.b.s, hu - 0.2 + i * 0.022, plazaY, hv - 0.038, 0.009, 0.044, wc(i === 1 ? P.red : rgb('#3f7d57')), 5);
+    propRail(f, hu - 0.215, hv - 0.024, hu - 0.141, hv - 0.024, plazaY, wc(P.steelDark), 0.03);
+  });
 }
 
 /** Collegiate Quad & Commons (`campus_quad`): manicured academic green, brick cross-walks, tiered fountain, study pergolas, boxwood hedges & founders' arch. */
@@ -4135,6 +5035,15 @@ function buildCampusQuad(lot: Lot): void {
     const lvPos = Math.min(hv - 0.08, cr + 0.05);
     lampPost(f, -lr, lvPos, 0.01, 0.095, lit > 0);
     lampPost(f, lr, -lvPos, 0.01, 0.095, lit > 0);
+  }
+  if (!boarded) {
+    detail(f, () => {
+      // Bins beside the benches, a campus map at the gate and bicycles by the walk
+      const bv = Math.min(hv - 0.09, cr + 0.08);
+      for (const side of [-1, 1]) propBin(f, 0.045, side * bv, 0.011);
+      propNotice(f, pw + 0.085, hv - 0.04, 0.011, wc(P.copperDark), wc(P.stucco[0]));
+      propBikeRack(f, -pw - 0.095, hv - 0.046, 0.011);
+    });
   }
 }
 
@@ -4314,6 +5223,23 @@ function buildCampusField(lot: Lot): void {
       }
     });
   }
+  detail(f, () => {
+    // Corner flags, hurdles on the near straight, team benches and water drums
+    for (const [cu, cv] of [[fieldU0 + 0.006, fieldV0 + 0.006], [fieldU1 - 0.02, fieldV0 + 0.006], [fieldU0 + 0.006, fieldV1 - 0.006], [fieldU1 - 0.02, fieldV1 - 0.006]]) {
+      for (const n of [-1, 1]) {
+        f.face(m, cu, cv, 0, n, -0.002, 0.002, 0.018, 0.06, lineCol, 0, 0.001);
+        f.face(s, cu, cv, 0, n, n > 0 ? 0.002 : -0.018, n > 0 ? 0.018 : -0.002, 0.046, 0.06, crimson, 0, 0.001);
+      }
+    }
+    if (boarded) return;
+    const hv2 = trackV1 - Math.max(0.018, trackPad * 0.5);
+    for (const du2 of [-0.16, 0, 0.16]) {
+      f.box(s, du2, 0.03, hv2, 0.006, 0.006, 0.034, lineCol);
+      for (const dv2 of [-0.014, 0.014]) f.box(m, du2, 0.009, hv2 + dv2, 0.004, 0.021, 0.004, P.steelDark);
+    }
+    if (fLv < 3) for (const side of [-1, 1]) bench(f, side * fW * 0.24, fieldV1 - 0.026, true, 0.0185);
+    for (const side of [-1, 1]) propBarrel(f, side * fW * 0.36, fieldV1 - 0.026, 0.0185, wc(P.modern[0]), 0.7);
+  });
 }
 
 /**
@@ -4442,6 +5368,14 @@ function buildStudentUnion(lot: Lot): void {
     lampPost(f, -Math.min(hu - 0.055, aw + 0.05), hv - 0.042, plazaY, 0.09, lit > 0);
     lampPost(f, Math.min(hu - 0.055, aw + 0.05), hv - 0.042, plazaY, 0.09, lit > 0);
   }
+  if (!boarded) {
+    detail(f, () => {
+      // Bicycles, a menu board and a recycling pair at the street
+      propBikeRack(f, -hu + 0.13, hv - 0.042, plazaY);
+      propNotice(f, hu - 0.13, hv - 0.042, plazaY, wc(rgb('#2f3a33')), wc(P.stucco[0]));
+      propBin(f, hu - 0.07, hv - 0.042, plazaY);
+    });
+  }
 }
 
 /**
@@ -4568,6 +5502,13 @@ function buildLectureHall(lot: Lot): void {
         flagPole(f, portHW + 0.09, hv - 0.07, plazaY, 0.16, wc(rgb('#9c2a2e')));
       }
     }
+  }
+  if (!boarded) {
+    detail(f, () => {
+      propBikeRack(f, -hu + 0.13, hv - 0.036, plazaY);
+      propNotice(f, hu - 0.13, hv - 0.036, plazaY, wc(P.copperDark), wc(P.white));
+      for (const side of [-1, 1]) propRail(f, side * (portHW * 1.03), Math.min(hv - 0.07, portFront + 0.008), side * (portHW * 1.03), hv - 0.034, plazaY, P.steelDark);
+    });
   }
 }
 
@@ -4741,6 +5682,16 @@ function buildCampusChapel(lot: Lot): void {
     f.tree(-hu + 0.1, hv - 0.09, 0.44, r(2));
     f.tree(hu - 0.1, hv - 0.09, 0.44, r(5));
   }
+  detail(f, () => {
+    // Churchyard headstones along both sides and two clipped yews by the door
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const gv = -0.16 + i * 0.09;
+        f.box(s, side * (hu - 0.075), plazaY, gv, 0.026, 0.026 + (i % 2) * 0.008, 0.009, wc(i % 2 ? P.limestone[3] : P.concrete[1]));
+      }
+      f.cyl(s, side * (portalW + 0.07), plazaY, Math.min(hv - 0.075, naveV1 + 0.03), 0.019, 0.066, wc(P.hedge), 5, 0.002);
+    }
+  });
 }
 
 export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {

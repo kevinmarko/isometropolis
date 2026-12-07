@@ -45,6 +45,7 @@ import {
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
+import { describeRealWorldBuilding } from '../render3d/buildings/registry.ts';
 import { computeDistrictSummaries, getDistrictForTile, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
 import { computeDesirability, isInDeclineGrace, shouldDecline } from '../sim/desirability.ts';
 import { densityHeadline, explainTierDemand, getCivTierMix } from '../sim/densityDemand.ts';
@@ -2457,12 +2458,18 @@ export class HudView {
       district?.archTheme && isBuilt
         ? describeExplicitWorldStyleBuilding(tile.structure, anchorX, anchorY, mt.w, mt.h, tile.level, district.archTheme)
         : null;
+    const realWorldInfo =
+      !worldArchInfo && isBuilt
+        ? describeRealWorldBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, tileStyleEra(tile.structureEra || ownerCiv?.era || 1, anchorX, anchorY), district?.archTheme ?? 'auto_era')
+        : null;
     const worldArchRow = worldArchInfo
       ? row(
           worldArchInfo.skyscraper ? '🏙️ Skyscraper' : '🏛️ Architecture',
           esc(`${worldArchInfo.label} (${worldArchInfo.city})`)
         )
-      : '';
+      : realWorldInfo
+        ? row('🏛️ Architecture', esc(`${realWorldInfo.label}, after ${realWorldInfo.inspiredBy}`))
+        : '';
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       worldArchRow,

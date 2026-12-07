@@ -271,7 +271,7 @@ export const AI_HIGHWAY_CFG = {
   linkDist: 6,
   /** A road tile counts as congested at this trafficLoad (0..100). */
   congestedLoad: AI_BYPASS_CONGESTED_LOAD,
-  /** Congested road tiles needed before an Age II civ bothers (Age III+ always builds one). */
+  /** Congested road tiles needed before a civ of any age bothers: no highway without traffic to relieve. */
   congestedTiles: 3,
   minEra: 2,
   minPopulation: 40,
@@ -715,7 +715,7 @@ export function aiBuildElevatedHighway(ctx: WorldContext, civ: Civilization): bo
   if (civ.era < AI_HIGHWAY_CFG.minEra || civ.population < AI_HIGHWAY_CFG.minPopulation) return false;
   const maxBypasses = civ.era >= 3 ? 2 : 1;
   if (countCivRamps(ctx.tiles, civ.id) >= maxBypasses * 4) return false;
-  if (civ.era <= 2 && countCongestedRoads(ctx.tiles, civ.id) < AI_HIGHWAY_CFG.congestedTiles) return false;
+  if (countCongestedRoads(ctx.tiles, civ.id) < AI_HIGHWAY_CFG.congestedTiles) return false;
 
   // Longest bypass the treasury can pay for
   let affordable = 0;

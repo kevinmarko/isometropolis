@@ -30,7 +30,7 @@ import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes
 import {
   getEmissiveMaterial,
   getGlassMaterial,
-  getMetalMaterial,
+  getMetalMaterial, getBeamMaterial,
   getNightUniform,
   getStdMaterial,
   getTerrainMaterial,
@@ -580,6 +580,11 @@ function tagLod(m: THREE.Mesh | null, lod: 'near' | 'far'): THREE.Mesh | null {
   return m;
 }
 
+/** The chunk's light-beam mesh, if it has any: no shadows either way. */
+function beamMesh(batches: ChunkBatches): THREE.Mesh | null {
+  return batches.beam?.toMesh(getBeamMaterial(), false, false) ?? null;
+}
+
 export function makeBatches(): ChunkBatches {
   return {
     // Building LOD: near-only detail / far-only substitutes packed into the same meshes (see BLDG_LOD_ZOOM).
@@ -587,6 +592,7 @@ export function makeBatches(): ChunkBatches {
     emissive: new GeoBatch('emissive').enableLod(),
     glass: new GeoBatch('glass').enableLod(),
     metal: new GeoBatch('metal').enableLod(),
+    beam: new GeoBatch('beam'),
     // Terrain far LOD: full terraced grid near, merged coplanar grid far (perf/terrainLod.ts, TERRAIN_LOD_ZOOM).
     ground: new GeoBatch('ground').enableLod(),
     // Water far LOD: open water merged, shelf tiles 2x2 (water3d.ts, `__perfAB.farWater`); switches with terrain.
@@ -602,6 +608,7 @@ export function releaseBatches(batches: ChunkBatches): void {
   batches.emissive.release();
   batches.glass.release();
   batches.metal.release();
+  batches.beam?.release();
   batches.water.release();
   batches.treeNear?.release();
   batches.treeFar?.release();
@@ -3028,6 +3035,7 @@ void main() {
     add(batches.emissive.toMesh(getEmissiveMaterial(), true, true, true, true));
     add(batches.glass.toMesh(getGlassMaterial(), true, true, true, true));
     add(batches.metal.toMesh(getMetalMaterial(), true, true));
+    add(beamMesh(batches));
     add(tagTerrain(batches.water.toMesh(getWaterMaterial(), false, true, true)));
     add(tagLod(batches.treeNear?.toMesh(getStdMaterial(), true, true) ?? null, 'near'));
     add(tagLod(batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far'));
@@ -3155,6 +3163,12 @@ void main() {
     }
 
     if (meshStage >= 7) {
+      // Beams are a handful of triangles per casino, so they share the last stage.
+      const beams = beamMesh(job.batches);
+      if (beams) {
+        job.meshes.push(beams);
+        if (beams.geometry.boundingBox) job.bounds.union(beams.geometry.boundingBox);
+      }
       releaseBatches(job.batches);
       job.stage = MESH_STAGE_START + 8;
       return true;

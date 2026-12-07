@@ -200,7 +200,7 @@ function buildParkFurniture(lot: Lot): void {
 
 export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
   const { state, tiles, mesh, x0, y0, x1, y1, season, batches } = ctx;
-  const b = { s: batches.solid, e: batches.emissive, g: batches.glass, m: batches.metal };
+  const b = { s: batches.solid, e: batches.emissive, g: batches.glass, m: batches.metal, beam: batches.beam };
   const districtThemes = new Map<number, DistrictArchTheme>();
   for (const d of state.districts) {
     if (d.archTheme) districtThemes.set(d.id, d.archTheme);

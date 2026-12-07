@@ -97,7 +97,10 @@ const WX_SURFACE = `
 }`;
 
 /** Adds the weather varyings/uniforms/effects to a std-like material's compiled shader. */
-function patchWeather(shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string }): void {
+function patchWeather(
+  shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string },
+  surface = WX_SURFACE
+): void {
   Object.assign(shader.uniforms, wxUniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${WX_VERT_DECL}`)
@@ -105,7 +108,7 @@ function patchWeather(shader: { uniforms: Record<string, { value: unknown }>; ve
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\n${WX_FRAG_DECL}`)
     .replace('#include <color_fragment>', `#include <color_fragment>${WX_CLOUD}`)
-    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${WX_SURFACE}`);
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${surface}`);
 }
 
 export function setMaterialsNightFactor(nf: number): void {
@@ -187,6 +190,9 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  vec3 hue = vColor.rgb / vmax;',
           '  vec3 glowCol = mix(uGlow, hue * mix(vec3(1.0), uGlow, 0.25) * 1.1, 0.62);',
           '  float vE = vEmis >= 2.0 ? vEmis - 2.0 : vEmis;',
+          // Coloured wash (club-red stadium cushions): emissive + 3.0 glows steadily in the surface's own colour,
+          // without the warm lamp tint, which would turn a deep red orange.
+          '  if (vEmis >= 3.0 && vEmis < 4.0) { vE = vEmis - 3.0; glowCol = hue; }',
           // Night-only light (searchlights, laser beams): emissive + 4.0. A beam has no daytime form, so it
           // dissolves out (screen-door) as night falls away instead of showing as a pale pole at noon.
           '  if (vEmis >= 4.0 && vEmis < 8.0) {',
@@ -294,8 +300,37 @@ export function getEmissiveMaterial(): THREE.MeshStandardMaterial {
   if (!stdEmisMat) {
     stdEmisMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05, flatShading: true });
     patchEmissive(stdEmisMat, new THREE.Color('#ffb35c'), 1.7);
+    // Floodlit walls and roofs live in this material, so they take snow, rain and cloud shadow like the matte ones.
+    // Tags from 4 up are light, screens and smoke rather than surfaces: nothing settles on them.
+    const emissivePatch = stdEmisMat.onBeforeCompile;
+    const emissiveKey = stdEmisMat.customProgramCacheKey();
+    stdEmisMat.onBeforeCompile = (shader, renderer) => {
+      emissivePatch.call(stdEmisMat, shader, renderer);
+      patchWeather(shader, `\nif (vEmis < 4.0) ${WX_SURFACE}`);
+    };
+    stdEmisMat.customProgramCacheKey = () => `${emissiveKey}-wx`;
   }
   return stdEmisMat;
+}
+
+let beamMat: THREE.MeshBasicMaterial | null = null;
+/**
+ * Searchlight beams: light added on top of the scene, so the sky and buildings show through. Brightness comes from
+ * the vertex colour (black = nothing), fades in with nightfall and is zero by day. Writes no depth.
+ */
+export function getBeamMaterial(): THREE.MeshBasicMaterial {
+  if (!beamMat) {
+    beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    beamMat.forceSinglePass = true;
+    beamMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uNight = nightUniform;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uNight;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= smoothstep(0.08, 0.55, uNight);');
+    };
+    beamMat.customProgramCacheKey = () => 'beam1';
+  }
+  return beamMat;
 }
 
 /** Glossy slate-blue glass for curtain walls and station vaults; glows warmly at night via `aEmis`. */

@@ -581,6 +581,12 @@ export class GeoBatch {
     this.emitTri(0, 3, 6, 0);
   }
 
+  /** Quad a-b-c-d with its own colour at every corner (light beams that fade out). Normals are not meaningful. */
+  quadShade(a: V3, b: V3, c: V3, d: V3, ca: RGB, cb: RGB, cc: RGB, cd: RGB): void {
+    this.pushTriRaw(a, b, c, 0, 1, 0, ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2], 0);
+    this.pushTriRaw(a, c, d, 0, 1, 0, ca[0], ca[1], ca[2], cc[0], cc[1], cc[2], cd[0], cd[1], cd[2], 0);
+  }
+
   /** Quad a-b-c-d (counter-clockwise when viewed from the front face). */
   quad(a: V3, b: V3, c: V3, d: V3, color: RGB, e = 0): void {
     const V = _V, K = _K;

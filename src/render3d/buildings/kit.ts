@@ -23,6 +23,8 @@ export interface Batches {
   e: GeoBatch;
   g: GeoBatch;
   m: GeoBatch;
+  /** See-through light beams (see `ChunkBatches.beam`). */
+  beam?: GeoBatch;
 }
 
 /* ------------------------------------------------------------------------------------------ */

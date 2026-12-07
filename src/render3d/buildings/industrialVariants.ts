@@ -55,7 +55,7 @@ import {
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
 import { harbourCrane } from './archetypes.ts';
-import { isOpenWaterSide, lorry, mooredBoat, plume } from './industrial.ts';
+import { isOpenWaterSide, lorry, mooredBoat, plume, propLadder, propVent } from './industrial.ts';
 
 interface Ctx {
   f: Frame;
@@ -250,11 +250,35 @@ export function buildDaylightFactory(lot: Lot): void {
   const mu0 = u0 + 0.07, mu1 = u1 - 0.07, mv0 = vm - 0.07, mv1 = vm + 0.07;
   if (mu1 - mu0 > 0.15 && v1 - v0 > 0.3) {
     f.rbox(s, mu0, mv0, mu1, mv1, roofY, 0.055, shade(conc, 0.9), { top: wc(P.slate) });
+    // shallow pitched lid, so the monitor reads as a glazed lantern rather than a dark slab
+    f.prismU(s, mu0 - 0.008, mu1 + 0.008, mv0 - 0.008, mv1 + 0.008, roofY + 0.056, 0.032, wc(P.slate), shade(conc, 0.9));
     for (const d of [0, 2]) {
       windowRows(f, mu0, mv0, mu1, mv1, d, [roofY + 0.012], seed + 20 + d, { bays: Math.max(3, Math.round((mu1 - mu0) / 0.06)), wFrac: 0.86, winH: 0.032, lit: lit * 0.6, col: glass, noFloors: true });
     }
   }
+  // on deep roofs, a row of skylights each side of the monitor so the roof does not read as one blank slab
+  if (mv0 - v0 > 0.22 && v1 - mv1 > 0.14) {
+    const n = Math.max(2, Math.floor((mu1 - mu0) / 0.16));
+    const step = (mu1 - mu0) / n;
+    detail(f, () => {
+      for (const sv of [(v0 + 0.14 + mv0) / 2, (mv1 + v1) / 2]) {
+        for (let i = 0; i < n; i++) {
+          const su = mu0 + (i + 0.5) * step;
+          f.rbox(s, su - step * 0.34, sv - 0.04, su + step * 0.34, sv + 0.04, roofY, 0.014, frameCol, { top: frameCol });
+          f.rbox(f.b.g, su - step * 0.27, sv - 0.028, su + step * 0.27, sv + 0.028, roofY + 0.014, 0.01, glass, { top: glass });
+        }
+      }
+    });
+  }
   if (!boarded) waterTank(f, u0 + 0.08, v0 + 0.08, roofY, 1.0);
+  // lift motor room at the other back corner, with extract cowls down both flanks of the monitor
+  f.rbox(s, u1 - 0.17, v0 + 0.03, u1 - 0.05, v0 + 0.13, roofY, 0.075, shade(conc, 0.88), { top: wc(P.slateDark) });
+  detail(f, () => {
+    f.face(s, u1 - 0.11, v0 + 0.13, 0, 1, -0.018, 0.018, roofY, roofY + 0.055, wc(P.door), 0, 0.003);
+    for (const cu of [u0 + 0.042, u1 - 0.042]) {
+      for (const k of [-0.06, 0.06]) propVent(f, cu, vm + k, roofY, wc(P.steel));
+    }
+  });
   // painted name board standing on the street parapet; lettering glows at night (e >= 0.9)
   const sw = Math.min(0.24, (u1 - u0) * 0.32);
   f.rbox(s, -sw, v1 + 0.012, sw, v1 + 0.02, roofY - 0.008, 0.04, wc(signCol), { top: shade(signCol, 0.8) });
@@ -286,6 +310,55 @@ export function buildDaylightFactory(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 const CLAD_LIGHT: RGB[] = ['#e4e6e6', '#d9dcdc', '#e8e4da', '#cfd6d9'].map(rgb);
 const CLAD_DARK: RGB[] = ['#4a5058', '#3f4a56', '#5a5f63'].map(rgb);
+
+/**
+ * Logistics-shed roof: a raised ridge walkway, then either rows of solar panels or long barrel rooflights falling
+ * away from it on both sides, with air handlers along the back. Kit stops at `vMax`, short of the office pod.
+ */
+function distributionRoof(lot: Lot, u0: number, v0: number, u1: number, roofY: number, vMax: number, clad: RGB): void {
+  const { f, r } = lot;
+  const s = f.b.s;
+  const boarded = lot.abandoned || lot.damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const solar = r(524) < 0.5;
+  const a = u0 + 0.05, b = u1 - 0.05;
+  const back = v0 + 0.13, ridge = (back + vMax) / 2;
+  f.rbox(s, a, ridge - 0.012, b, ridge + 0.012, roofY, 0.02, shade(clad, 0.94));
+  const spans: Array<[number, number]> = [[back, ridge - 0.035], [ridge + 0.035, vMax]];
+  if (solar) {
+    const panel = boarded ? rgb('#2a3038') : rgb('#3a5a86');
+    const um = (a + b) / 2;
+    for (const [pa, pb] of spans) {
+      const rows = Math.max(1, Math.floor((pb - pa) / 0.1));
+      const step = (pb - pa) / rows;
+      for (let i = 0; i < rows; i++) {
+        const hi = pa + i * step, lo = hi + step * 0.55;
+        // two banks per row with a walking aisle between them
+        for (const [ua, ub] of [[a, um - 0.018], [um + 0.018, b]]) {
+          f.quad(f.b.g, [ua, roofY + 0.005, lo], [ub, roofY + 0.005, lo], [ub, roofY + 0.022, hi], [ua, roofY + 0.022, hi], panel);
+          f.quad(s, [ub, roofY, hi], [ua, roofY, hi], [ua, roofY + 0.022, hi], [ub, roofY + 0.022, hi], wc(P.steelDark));
+        }
+      }
+    }
+  } else {
+    const glass = boarded ? rgb('#3a4048') : rgb('#aac4cf');
+    const n = Math.max(3, Math.round((b - a) / 0.2));
+    for (let j = 0; j < n; j++) {
+      const cu = a + ((j + 0.5) * (b - a)) / n;
+      for (const [pa, pb] of spans) {
+        if (pb - pa > 0.05) f.prismU(f.b.g, cu - 0.028, cu + 0.028, pa, pb, roofY, 0.022, glass, wc(P.steelDark));
+      }
+    }
+  }
+  // air handlers along the back parapet
+  const units = Math.max(2, Math.round((u1 - u0) / 0.42));
+  for (let k = 0; k < units; k++) hvac(f, u0 + 0.11 + (k * (u1 - u0 - 0.22)) / (units - 1), v0 + 0.065, roofY, 0.07, 0.05, 0.03);
+  detail(f, () => {
+    // extract cowls between the air handlers and the roof access ladder
+    for (let k = 0; k < units - 1; k++) propVent(f, u0 + 0.11 + ((k + 0.5) * (u1 - u0 - 0.22)) / (units - 1), v0 + 0.065, roofY, wc(P.steel));
+    propLadder(f, u0, v0 + 0.09, -1, 0, 0.012, roofY + 0.022, wc(P.steelDark), 0.008);
+  });
+}
 
 /**
  * Modern logistics shed: a wide, low box in two-tone profiled cladding with a brand stripe under the eaves,
@@ -354,17 +427,7 @@ export function buildDistributionCentre(lot: Lot): void {
   if (lit > 0) f.face(f.b.e, lu, v1, 0, 1, -0.05, 0.05, y0 + 0.112, y0 + 0.136, mix(brand, P.white, 0.35), 0.95, 0.006);
   else f.face(s, lu, v1, 0, 1, -0.05, 0.05, y0 + 0.112, y0 + 0.136, wc(brand), 0, 0.006);
 
-  // roof lights and plant (near-only)
-  detail(f, () => {
-    const nr = Math.max(2, Math.round((v1 - v0) / 0.36)), nc = Math.max(2, Math.round((u1 - u0) / 0.36));
-    for (let i = 0; i < nr; i++) {
-      for (let j = 0; j < nc; j++) {
-        const uu = u0 + ((j + 0.5) * (u1 - u0)) / nc, vv = v0 + ((i + 0.5) * (v1 - v0)) / nr;
-        f.flat(f.b.g, uu - 0.035, vv - 0.0175, uu + 0.035, vv + 0.0175, roofY + 0.002, boarded ? rgb('#3a4048') : rgb('#aac4cf'));
-      }
-    }
-  });
-  hvac(f, u0 + 0.08, v0 + 0.06, roofY, 0.07, 0.05, 0.03);
+  distributionRoof(lot, u0, v0, u1, roofY, oV0 - 0.03, clad);
   if (!boarded) lorry(f, -hu + 0.15, hv - 0.06, y0, true, wc(P.white), wc(brand));
   yardMast(f, -hu + 0.05, hv - 0.05, y0, 0.2, lit);
 }

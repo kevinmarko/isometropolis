@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { linkDisconnectedRoadIslands } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import { yieldToEventLoop } from './support/eventLoop.ts';
-import type { RoadStyle } from '../types.ts';
+import { AI_WIDE_ROAD_MIN, AI_WIDE_ROAD_SHARE, isThroughRoad, wideRoadRoom } from '../sim/roadWidening.ts';
+import type { RoadStyle, Tile } from '../types.ts';
 
 const ALL_STYLES: RoadStyle[] = [
   'street',
@@ -142,6 +143,25 @@ describe('roads never change by themselves', () => {
       if (t.roadStyle !== 'street') widened++;
     }
     expect(widened).toBeGreaterThan(0);
+  });
+
+  it('a computer-run civ only gets a few wide main roads, never a whole grid of them', () => {
+    const world = flatWorld();
+    const roads: Tile[] = [];
+    for (let y = Y0 + 2; y <= Y0 + 20; y += 3) {
+      for (let x = X0 + 2; x < X0 + 40; x++) {
+        putRoad(world, x, y, 'street', 1);
+        roads.push(world.tiles[y][x]);
+      }
+    }
+    const civId = world.getChosenCiv().id;
+    const allowed = Math.max(AI_WIDE_ROAD_MIN, Math.floor(roads.length * AI_WIDE_ROAD_SHARE));
+    expect(wideRoadRoom(roads).get(civId)).toBe(allowed);
+    for (let i = 0; i < allowed; i++) roads[i].roadStyle = 'avenue_4lane';
+    expect(wideRoadRoom(roads).get(civId)).toBe(0);
+    // dead ends and corners stay small streets
+    expect(isThroughRoad(world.tiles, X0 + 2, Y0 + 2)).toBe(false);
+    expect(isThroughRoad(world.tiles, X0 + 3, Y0 + 2)).toBe(true);
   });
 
   it('link roads never copy a highway style', () => {

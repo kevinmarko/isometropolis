@@ -827,16 +827,17 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
       }
       if (tx === 18 && ty === 20) {
         // Explicit guard against roofGarden bollard/bench emissive & metal bloat on (18,20)
-        expect(b.e.pos.length / 3, 'pinned (18,20) emissive verts invariant (no roofGarden bollard)').toBe(714);
-        expect(b.m.pos.length / 3, 'pinned (18,20) metal verts invariant (no roofGarden bollard)').toBe(36);
+        // The two entrance lanterns add 60 emissive verts (714 before) and 60 metal verts for their caps (36 before).
+        expect(b.e.pos.length / 3, 'pinned (18,20) emissive verts invariant (no roofGarden bollard)').toBe(774);
+        expect(b.m.pos.length / 3, 'pinned (18,20) metal verts invariant (no roofGarden bollard)').toBe(96);
       }
       pinnedOfficeVerts.add((b.s.pos.length + b.e.pos.length + b.g.pos.length + b.m.pos.length) / 3);
     }
     expect(pinnedOfficeVerts.size).toBe(4);
     // brick_art_deco L3 keeps its crowns / legacy clutter; the counts include the area-scaled roof fill (rooftops pass)
-    expect([...pinnedOfficeVerts]).toEqual([2244, 5451, 4884, 2940]);
+    expect([...pinnedOfficeVerts]).toEqual([2406, 5613, 5208, 3102]);
 
-    // Exact HEAD (1d42935) 9/9 pinned brick_art_deco L3 vertex-count invariance in WorldState chunk (1,1)
+    // 9/9 pinned brick_art_deco L3 vertex counts in WorldState chunk (1,1), including the near-view finishing detail
     const world = new WorldState();
     for (let y = 0; y < world.tiles.length; y++) {
       for (let x = 0; x < world.tiles[y].length; x++) {
@@ -932,14 +933,14 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
       measurePinned('office_tower', 18, 22),
       measurePinned('office_tower', 18, 19),
       measurePinned('office_tower', 18, 20),
-    ]).toEqual([2388, 5451, 4884, 2940]);
+    ]).toEqual([2550, 5613, 5208, 3102]);
     expect([
       measurePinned('apartment', 18, 22, 2, 2),
       measurePinned('apartment', 20, 18, 1, 1),
       measurePinned('apartment', 20, 22, 1, 1),
       measurePinned('apartment', 20, 22, 2, 2),
       measurePinned('apartment', 21, 27, 2, 2, true),
-    ]).toEqual([10509, 3909, 4548, 11106, 3498]);
+    ]).toEqual([10989, 4239, 5208, 11826, 3978]);
 
     // Non-pinned level-3 auto_era cases across seeds stay clean and dark-lot safe
     for (const st of ['apartment', 'office_tower'] as const) {

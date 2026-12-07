@@ -20,6 +20,8 @@ export interface ChunkBatches {
   glass: GeoBatch;
   /** Painted steel / metal. */
   metal: GeoBatch;
+  /** Optional see-through light beams (searchlights): additive, unlit, invisible by day. Absent = not drawn. */
+  beam?: GeoBatch;
   /** Flat ground decals (road surfaces, paint, sidewalks): receive shadows, do not cast. */
   ground: GeoBatch;
   /** Water surface (water3d only): the `e` channel carries normalized water depth. */

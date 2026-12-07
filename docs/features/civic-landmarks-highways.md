@@ -134,8 +134,9 @@ The first version reused `connectSiteToRoadNetwork`, which only tries two L-shap
 |---|---|
 | Who | Computer-run civs only; the player's roads are never touched |
 | Age / population | Age II+ and pop ≥ 40 |
-| Trigger | At Age II, ≥ 3 owned street tiles with `trafficLoad ≥ 55`; from Age III, always |
+| Trigger | At any Age from II, ≥ 3 owned street tiles with `trafficLoad ≥ 55` (no traffic, no highway) |
 | How many | 1 bypass at Age II, 2 from Age III (counted as ramps / 4) |
+| Street widening | Computer-run civs widen busy through-streets into avenues, up to 15% of their road tiles (at least 8); never into a highway, and never the player's roads (`sim/roadWidening.ts`) |
 | How often | Every 12 ticks (`AI_HIGHWAY_CFG.everyTicks`) |
 | Cost | The player's El-Hwy price per span, plus 4 ramps, plus each link-road tile at street price |
 | Imports | AI civs are stone-poor and gold-rich, so missing wood or stone is bought at 5 Gold per unit, keeping 200 Gold in reserve. This applies to bypasses only. |

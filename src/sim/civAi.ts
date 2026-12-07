@@ -83,6 +83,7 @@ import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
 import { WATER_CFG, sewageHealthPenalty, sewagePlagueMult } from './utilities/water.ts';
 import { getActiveSanctionEffects } from './envoysAndCharters.ts';
 import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
+import { isThroughRoad, isWideRoad, wideRoadRoom } from './roadWidening.ts';
 import {
   computeTreasuryPensionDrag,
   getCivActiveWorkforce,
@@ -5595,6 +5596,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   retireFullLandfills(ctx); // auto-build civs cap a full landfill as a park once a replacement runs
   const systemsByCiv = evaluateCitySystems(ctx, { advanceNeighborhoodTick: true });
   const widenedRoadCivs = new Set<number>();
+  const wideRoom = wideRoadRoom(loop2Candidates);
 
   for (let li = 0; li < loop2Candidates.length; li++) {
     const t = loop2Candidates[li];
@@ -5666,7 +5668,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       t.structure === 'road' &&
       t.ownerCivId !== null &&
       t.ownerCivId !== ctx.chosenCivId &&
-      !widenedRoadCivs.has(t.ownerCivId)
+      !widenedRoadCivs.has(t.ownerCivId) &&
+      (isWideRoad(t) || ((wideRoom.get(t.ownerCivId) ?? 0) > 0 && isThroughRoad(ctx.tiles, x, y)))
     ) {
       const roadOwner = ctx.getCiv(t.ownerCivId);
       const tl = t.trafficLoad ?? 0;

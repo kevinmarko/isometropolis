@@ -882,13 +882,34 @@ function glowBar(c: Ctx, a: V3, b: V3, w0: number, w1: number, col: RGB, e = 0.8
 
 /** Emissive offset the chunk shader reads as "night-only": the geometry fades out by day (see materials3d). */
 const NIGHT_ONLY = 4;
+/** How far a beam's soft edge reaches past its bright middle. */
+const BEAM_SOFTNESS = 2.6;
+/** Beam brightness along its length as [from, brightness, to, brightness]: strong at the lamp, gone at the tip. */
+const BEAM_FADE: ReadonlyArray<readonly [number, number, number, number]> = [[0, 0.62, 0.4, 0.26], [0.4, 0.26, 1, 0]];
 
-/** A tapering beam of light: two crossed double-sided ribbons from `a` to `b`. Nothing when unpowered; gone by day. */
+/**
+ * A searchlight beam from `a` to `b`: see-through, bright down the middle with soft edges, widening and fading to
+ * nothing at the tip. Two crossed sheets so it reads from every camera turn. Nothing when unpowered; gone by day.
+ * `wa` / `wb` are the half-widths of the bright part at each end; `e` is the strength.
+ */
 function lightBeam(c: Ctx, a: V3, b: V3, wa: number, wb: number, col: RGB, e = 0.9): void {
-  if (!c.on) return;
+  const bat = c.f.b.beam;
+  if (!c.on || !bat) return;
   const { f } = c;
-  dq(f, c.e, [a[0] - wa, a[1], a[2]], [a[0] + wa, a[1], a[2]], [b[0] + wb, b[1], b[2]], [b[0] - wb, b[1], b[2]], col, NIGHT_ONLY + e);
-  dq(f, c.e, [a[0], a[1], a[2] - wa], [a[0], a[1], a[2] + wa], [b[0], b[1], b[2] + wb], [b[0], b[1], b[2] - wb], col, NIGHT_ONLY + e);
+  const dim = (k: number): RGB => [col[0] * k * e, col[1] * k * e, col[2] * k * e];
+  const off: RGB = [0, 0, 0];
+  for (const [du, dv] of [[1, 0], [0, 1]]) {
+    // point `t` of the way up, `s` half-widths to one side
+    const at = (t: number, s: number): V3 => {
+      const w = (wa + (wb - wa) * t) * BEAM_SOFTNESS * s;
+      return f.p(a[0] + (b[0] - a[0]) * t + du * w, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t + dv * w);
+    };
+    for (const [t0, k0, t1, k1] of BEAM_FADE) {
+      const lo = dim(k0), hi = dim(k1);
+      bat.quadShade(at(t0, -1), at(t0, 0), at(t1, 0), at(t1, -1), off, lo, hi, off);
+      bat.quadShade(at(t0, 0), at(t0, 1), at(t1, 1), at(t1, 0), lo, off, off, hi);
+    }
+  }
 }
 
 /** Sphere / balloon whose every cell is coloured by `colFn(i, j)`; `bat` decides glow vs painted. */
@@ -1022,12 +1043,12 @@ function searchlights(c: Ctx, bases: Array<[number, number]>, k: number, y = Y0)
     const [u, v] = bases[i];
     f.cyl(m, u, y, v, 0.026, 0.03, P.steelDark, 6);
     glowCyl(c, u, y + 0.03, v, 0.019, 0.008, NEON.warmWhite, 6, P.white);
-    const len = 1.5 + 0.7 * c.rnd(k + i);
+    const len = 2.0 + 0.8 * c.rnd(k + i);
     const du = -Math.sign(u || 1) * (0.25 + 0.35 * c.rnd(k + 5 + i));
     const dv = -Math.sign(v || 1) * (0.1 + 0.3 * c.rnd(k + 9 + i));
     const tu = Math.max(-hu + 0.06, Math.min(hu - 0.06, u + du));
     const tv = Math.max(-hv + 0.06, Math.min(hv - 0.06, v + dv));
-    lightBeam(c, [u, y + 0.04, v], [tu, y + len, tv], 0.012, 0.04, BEAM_WHITE, 0.92);
+    lightBeam(c, [u, y + 0.04, v], [tu, y + len, tv], 0.011, 0.07, BEAM_WHITE, 0.85);
   }
 }
 
