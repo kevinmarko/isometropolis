@@ -32,6 +32,7 @@ import { BoatFleet } from './dynamic/boats.ts';
 import { LighthouseBeams } from './dynamic/lighthouseBeams.ts';
 import { IncidentFx } from './dynamic/incidentFx.ts';
 import { EventFx } from './dynamic/eventFx.ts';
+import { DecayFx } from './dynamic/decayFx.ts';
 import { ThemeParkRides3D } from './dynamic/themeParkRides.ts';
 import { ConstructionAnim3D } from './dynamic/constructionAnim.ts';
 import { markUsedRange } from './instanceUpload.ts';
@@ -55,6 +56,7 @@ export class DynamicLayer3D {
   private readonly beams: LighthouseBeams;
   private readonly incidentFx: IncidentFx;
   private readonly eventFx: EventFx;
+  public readonly decayFx: DecayFx;
   public readonly themeParkRides: ThemeParkRides3D;
   public readonly constructionAnim: ConstructionAnim3D;
 
@@ -129,6 +131,7 @@ export class DynamicLayer3D {
     this.beams = new LighthouseBeams(this.root);
     this.incidentFx = new IncidentFx(this.root, scene);
     this.eventFx = new EventFx(this.root, scene);
+    this.decayFx = new DecayFx(this.root, scene);
     this.themeParkRides = new ThemeParkRides3D(this.root);
     this.constructionAnim = new ConstructionAnim3D(this.root);
 
@@ -249,6 +252,7 @@ export class DynamicLayer3D {
       this.beams.invalidate();
       this.incidentFx.invalidate();
       this.eventFx.invalidate();
+      this.decayFx.invalidate();
       this.themeParkRides.invalidate();
       this.constructionAnim.invalidate();
     }
@@ -266,6 +270,8 @@ export class DynamicLayer3D {
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy);
     // Fires / crimes before the people so the suspect always gets a slot in the shared pedestrian pool
     this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    // Blight, broken-down/damaged buildings, abandoned debris, smoldering ruins, and tile fires
+    this.decayFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR);
     // City events (crowds, parade, glow, fireworks) also before the people, for the same reason
     this.eventFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, this.activeCounts.pedestrian);
@@ -320,6 +326,7 @@ export class DynamicLayer3D {
     this.beams.dispose();
     this.incidentFx.dispose();
     this.eventFx.dispose();
+    this.decayFx.dispose();
     this.themeParkRides.dispose();
     this.constructionAnim.dispose();
     this.lastStateRef = null;

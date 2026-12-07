@@ -113,16 +113,17 @@ void main() {
     a = 1.0 - smoothstep(0.15, 1.0, d);
     a *= a;
   } else if (kind < 1.5) {
-    // flame tongue: teardrop that licks sideways as it rises
+    // flame tongue: 2-octave turbulent lick, hot at base and deep crimson at tip
     float v = uv.y * 0.5 + 0.5;
     float sway = sin(v * 6.0 + uTime * (9.0 + seed * 0.7) + seed * 6.28) * 0.16 * v
                + sin(v * 11.0 - uTime * 14.0 + seed * 3.1) * 0.07 * v;
     float x = uv.x + sway;
-    float width = 0.95 * pow(max(1.0 - v, 0.0), 0.85) * (0.5 + 0.5 * smoothstep(0.0, 0.3, v));
+    float lick = sin(v * 9.0 - uTime * 12.0 + seed * 13.0) * 0.14 * v
+               + sin(x * 7.0 + v * 14.0 - uTime * 16.0 + seed * 5.0) * 0.08;
+    float width = (0.92 + lick) * pow(max(1.0 - v, 0.0), 0.85) * (0.5 + 0.5 * smoothstep(0.0, 0.28, v));
     float d = abs(x) / max(width, 0.001);
     a = (1.0 - smoothstep(0.35, 1.0, d)) * (1.0 - smoothstep(0.82, 1.0, v));
-    // hotter (vColor) at the base, redder toward the tip
-    col = mix(vColor, vec3(vColor.r * 0.9, vColor.g * 0.22, vColor.b * 0.1), smoothstep(0.15, 0.95, v));
+    col = mix(vColor, vec3(vColor.r * 0.72, vColor.g * 0.14, vColor.b * 0.04), smoothstep(0.18, 0.88, v));
   } else if (kind < 2.5) {
     // ember: small bright dot with a hard core
     float d = length(uv);
@@ -572,6 +573,52 @@ export class IncidentFx {
       const s = (0.16 + 0.34 * ph) * lotK;
       const a = 0.55 * sti * smooth(0, 0.15, ph) * (1 - smooth(0.4, 1, ph));
       alpha.add(x, y, z, s, s, a, FX_KIND.disc, h1, sd, sd, sd * 1.02);
+    }
+
+    // -- multi-stage burn-down collapse burst: fireball flash + ground shockwave + central ash mushroom + embers
+    if (inc.phase === 'resolved' && inc.burnedDown) {
+      const ph = clamp01((inc.resolvedSec ?? 0) / INCIDENT_RESOLVED_LINGER_SEC);
+      const baseY = terrainSurfaceHeightAt(mesh, tiles, cx, cz);
+      const spread = Math.pow(ph, 0.6);
+      const fade = 1 - smooth(0.35, 1, ph);
+      const nr = 1 - 0.78 * nf;
+      const ng = 1 - 0.75 * nf;
+      const nb = 1 - 0.66 * nf;
+      if (ph < 0.28) {
+        const flashA = 0.85 * (1 - smooth(0.05, 0.28, ph));
+        const fs = (0.28 + 0.36 * ph) * lotK;
+        add.add(cx, baseY + 0.14, cz, fs, fs, flashA, FX_KIND.disc, 0.1, 1.95, 0.68, 0.12);
+        add.add(cx, baseY + 0.22, cz, fs * 0.75, fs * 0.75, flashA * 0.8, FX_KIND.disc, 0.4, 2.0, 1.15, 0.32);
+      }
+      alpha.add(cx, baseY + 0.026, cz, (0.25 + 0.95 * spread) * lotK, (0.25 + 0.95 * spread) * lotK, 0.55 * fade, FX_KIND.flatDisc, 0.2, 0.28 * nr, 0.25 * ng, 0.22 * nb);
+      for (let i = 0; i < 4; i++) {
+        const h1 = fxHash(inc.id, i, 63);
+        const x = cx + (h1 - 0.5) * 0.24 * lotK;
+        const z = cz + (fxHash(inc.id, i, 64) - 0.5) * 0.24 * lotK;
+        const y = baseY + 0.12 + spread * (0.85 + 0.3 * h1);
+        const s = (0.24 + 0.36 * spread) * lotK;
+        alpha.add(x, y, z, s, s, 0.68 * fade, FX_KIND.disc, h1, 0.18 * nr, 0.17 * ng, 0.16 * nb);
+      }
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + fxHash(inc.id, i, 61) * 0.4;
+        const dist = (0.16 + 0.58 * spread) * lotK;
+        const x = cx + Math.cos(ang) * dist;
+        const z = cz + Math.sin(ang) * dist;
+        const y = baseY + 0.08 + spread * 0.48 + (i % 2) * 0.14 * ph;
+        const s = (0.22 + 0.4 * spread) * lotK;
+        const g = 0.22 + 0.08 * (i % 2);
+        alpha.add(x, y, z, s, s, 0.64 * fade, FX_KIND.disc, i * 0.1, g * nr, g * 0.92 * ng, g * 0.86 * nb);
+      }
+      for (let i = 0; i < 12; i++) {
+        const h1 = fxHash(inc.id, i, 65);
+        const h2 = fxHash(inc.id, i, 66);
+        const ang = h1 * Math.PI * 2;
+        const rad = (0.12 + 0.5 * ph) * lotK * (0.6 + 0.4 * h2);
+        const x = cx + Math.cos(ang) * rad;
+        const z = cz + Math.sin(ang) * rad;
+        const y = baseY + 0.1 + Math.sin(ph * Math.PI * 0.85) * (0.75 + 0.6 * h2);
+        add.add(x, y, z, 0.032, 0.032, (1 - ph) * 0.95, FX_KIND.ember, h1, 2.15, 0.85, 0.2);
+      }
     }
 
     // -- the fire engine's water jet and the mist where it lands

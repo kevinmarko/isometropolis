@@ -6,7 +6,7 @@
 import { getMultiTileSize, getStructureDensityTier, isMultiTilePrimary } from '../sim/constants.ts';
 import { isAbandonedLook } from '../sim/vacancy.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from '../sim/stationAlignment.ts';
-import type { DistrictArchTheme } from '../types.ts';
+import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
 import { collectLotRailSockets } from './roads/railGeom.ts';
@@ -25,7 +25,9 @@ import {
   Lot,
   P,
   RGB,
+  abandonedAccents,
   bench,
+  damagedAccents,
   detail,
   fireAccents,
   fountain,
@@ -53,6 +55,18 @@ import { stratifiedIndex } from './buildings/spatialVariety.ts';
 export { BUILDING_BUILDERS, STRUCTURE_COVERAGE, assertStructureCoverage };
 export type { StructureRenderLayer };
 
+/** Waterfront / marine structures where land-apron rubble or curb weeds would float over water. */
+const WATERFRONT_NO_DECAY_ACCENTS: ReadonlySet<StructureType> = new Set([
+  'dock',
+  'ferry_terminal',
+  'cargo_seaport',
+  'quay',
+  'poseidon_harbor',
+  'sea_fort',
+  'lighthouse',
+  'beach_resort',
+  'water_park',
+]);
 function buildParkFurniture(lot: Lot): void {
   const { f, hu, hv, r, lit, abandoned, damaged, scorched } = lot;
   const s = f.b.s;
@@ -304,6 +318,9 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
 
       if (scorched) {
         fireAccents(f, hu, hv, 0.14, tx * 173 + ty);
+      } else if (layer !== 'park' && t.structure !== 'ruins' && !isWaterTile(t) && !WATERFRONT_NO_DECAY_ACCENTS.has(t.structure)) {
+        if (damaged) damagedAccents(f, hu, hv, tx * 179 + ty);
+        else if (abandoned) abandonedAccents(f, hu, hv, tx * 191 + ty);
       }
     }
   }

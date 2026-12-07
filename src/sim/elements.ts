@@ -1,4 +1,4 @@
-import { ERA_DEFS, STRUCTURE_DEFS, isMegaWonder } from './constants.ts';
+import { ERA_DEFS, STRUCTURE_DEFS, getMultiTileSize, isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { isViaductOverhead } from './elRailPlacement.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
@@ -705,11 +705,15 @@ export function castDivinePower(
         if (t.terrain === 'forest' || (t.structure !== 'none' && t.blessedTimer <= 0)) {
           if (t.ownerCivId !== ctx.chosenCivId || (dx === 0 && dy === 0)) {
             if (t.structure !== 'none' && t.structure !== 'ruins') {
-              t.hp -= 110;
-              if (t.hp <= 0) ctx.destroyStructureAt(tx, ty, true);
+              const p = t.multiTileOrigin ? (ctx.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t) : t;
+              p.hp -= 110;
+              if (p.hp <= 0) ctx.destroyStructureAt(p.x, p.y, true);
+              else ctx.markTileDirty?.(p.x, p.y);
             }
             if (t.elevation >= 1 && t.terrain !== 'lava' && ctx.rng() < 0.65) {
               t.onFire = Math.max(t.onFire, 6);
+              noteElementsTile(ctx, tx, ty);
+              ctx.markTileDirty?.(tx, ty);
             }
           }
         }
@@ -758,12 +762,16 @@ export function castDivinePower(
         if (d <= 1.6 && t.elevation > 0) {
           t.terrain = 'scorched';
           t.onFire = 8;
+          noteElementsTile(ctx, tx, ty);
+          ctx.markTileDirty?.(tx, ty);
           if (ctx.rng() < 0.4) {
             t.resourceNode = 'gold_ore';
             t.resourceAmount = 140;
           }
         } else if (t.elevation > 0 && t.terrain !== 'water') {
           t.onFire = Math.max(t.onFire, 5);
+          noteElementsTile(ctx, tx, ty);
+          ctx.markTileDirty?.(tx, ty);
         }
       }
     }
@@ -823,6 +831,8 @@ export function castDivinePower(
           t.elevation = Math.max(1, t.elevation) as ElevationLevel;
           t.terrain = 'scorched';
           t.onFire = 8;
+          noteElementsTile(ctx, tx, ty);
+          ctx.markTileDirty?.(tx, ty);
         }
       }
     }
@@ -1087,8 +1097,23 @@ interface ElementsAcc {
   newLavaCoords: Array<{ x: number; y: number; elev: ElevationLevel; age: number }>;
   newFireCoords: Coord[];
   burningIndustrialTiles: Tile[];
+  damagedPrimaries: Set<number>;
   structureDamaged: boolean;
   disastersOn: boolean;
+}
+
+function isFlammableStructure(st: Tile['structure']): boolean {
+  return (
+    st !== 'none' &&
+    st !== 'ruins' &&
+    st !== 'road' &&
+    st !== 'rail_track' &&
+    st !== 'bridge' &&
+    st !== 'drawbridge' &&
+    st !== 'rail_bridge' &&
+    st !== 'canal' &&
+    st !== 'aqueduct'
+  );
 }
 
 /**
@@ -1108,10 +1133,49 @@ function stepElementsTile(ctx: WorldContext, t: Tile, x: number, y: number, acc:
   if (t.onFire > 0) {
     t.onFire--;
     if (t.structure !== 'none' && t.structure !== 'ruins' && t.blessedTimer <= 0) {
-      t.hp -= 28;
-      if (t.hp <= 0) {
-        ctx.destroyStructureAt(x, y, true);
-        acc.structureDamaged = true;
+      const origin = t.multiTileOrigin;
+      const primary = origin ? (ctx.tiles[origin.y]?.[origin.x] ?? t) : t;
+      const pKey = primary.y * MAP_SIZE + primary.x;
+      const flammable = isFlammableStructure(primary.structure);
+      if (primary !== t && primary.onFire <= 0 && t.onFire > 0 && flammable) {
+        // Propagate fire to the multi-tile anchor so 3D DecayFx renders flames across the whole footprint.
+        primary.onFire = Math.max(primary.onFire, t.onFire);
+        noteElementsTile(ctx, primary.x, primary.y);
+      }
+      if (!acc.damagedPrimaries.has(pKey)) {
+        acc.damagedPrimaries.add(pKey);
+        const wasBattered = primary.maxHp > 0 && primary.hp < primary.maxHp * 0.45;
+        // Scale fire damage with building maxHp (floor 28) so tough factories/offices actually burn down in ~4-5 ticks.
+        const dmg = flammable ? Math.max(28, Math.ceil((primary.maxHp || 100) * 0.24)) : 28;
+        primary.hp -= dmg;
+        if (primary !== t) t.hp = Math.min(t.hp, primary.hp);
+        if (!wasBattered && primary.maxHp > 0 && primary.hp < primary.maxHp * 0.45) {
+          ctx.markTileDirty?.(primary.x, primary.y);
+        }
+        if (primary.hp <= 0) {
+          const px = primary.x;
+          const py = primary.y;
+          const sz = getMultiTileSize(primary);
+          ctx.destroyStructureAt(px, py, true);
+          // Clear active fire on collapse so roaring flames immediately hand off to the collapse burst + smoldering ember bed,
+          // and scorch the footprint so freshly burned buildings appear as charred rubble rather than ancient mossy ruins.
+          for (let dy = 0; dy < sz.h; dy++) {
+            for (let dx = 0; dx < sz.w; dx++) {
+              const cell = ctx.tiles[py + dy]?.[px + dx];
+              if (!cell) continue;
+              cell.onFire = 0;
+              if (cell.terrain === 'grass' || cell.terrain === 'fertile' || cell.terrain === 'forest') {
+                cell.terrain = 'scorched';
+              }
+              ctx.markTileDirty?.(cell.x, cell.y);
+            }
+          }
+          acc.structureDamaged = true;
+        }
+      }
+      if (primary.hp > 0 && isFlammableStructure(primary.structure) && t.onFire === 0 && t.moisture < 75) {
+        // An active fire inside a dry flammable building keeps burning until extinguished or the building collapses.
+        t.onFire = 2;
       }
     }
     if (
@@ -1368,6 +1432,7 @@ export function stepElementsTick(ctx: WorldContext): void {
     newLavaCoords: [],
     newFireCoords: [],
     burningIndustrialTiles: [],
+    damagedPrimaries: new Set(),
     structureDamaged: false,
     disastersOn: isCrisisEnabled(ctx, 'disasters'),
   };
@@ -1436,6 +1501,7 @@ export function stepElementsTick(ctx: WorldContext): void {
   for (const nf of newFireCoords) {
     const t = ctx.tiles[nf.y][nf.x];
     t.onFire = Math.max(t.onFire, 5);
+    ctx.markTileDirty?.(nf.x, nf.y);
     if (ix !== undefined) ix.active[nf.y * MAP_SIZE + nf.x] = 1;
     if (
       t.structure === 'factory' ||

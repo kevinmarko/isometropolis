@@ -3444,6 +3444,45 @@ function buildRuins(lot: Lot): void {
     return;
   }
 
+  if (lot.t.terrain === 'scorched') {
+    // Freshly burned-down building skeleton: 4-value contrast (dark ash, pale wood-ash drifts, soot walls, exposed brick, charred beams).
+    const ashDark = rgb('#24201d');
+    const ashLight = rgb('#7d766e');
+    const sootWall = rgb('#342d29');
+    const rawBrick = rgb('#7a4636');
+    const charTimber = rgb('#1a1513');
+    pad(f, -hu + 0.025, -hv + 0.025, hu - 0.025, hv - 0.025, ashDark, 0.008, 0.006);
+    // Offset pale wood-ash drift pad so the floor reads clearly in daylight & moonlight
+    pad(f, -hu + 0.11, -hv + 0.11, hu - 0.13, hv - 0.12, ashLight, 0.014, 0.004);
+    // Taller stepped corner shell + broken chimney/gable pier on back-left corner with notched window gap
+    f.rbox(s, -hu + 0.06, -hv + 0.06, -hu + 0.16, -hv + 0.15, 0.014, 0.256, sootWall);
+    f.rbox(s, -hu + 0.16, -hv + 0.06, -0.02, -hv + 0.14, 0.014, 0.166, sootWall);
+    // Snapped lower course with exposed raw interior brick cap
+    f.rbox(s, -0.02, -hv + 0.06, 0.14, -hv + 0.14, 0.014, 0.078, sootWall);
+    f.rbox(s, -0.02, -hv + 0.06, 0.14, -hv + 0.14, 0.092, 0.014, rawBrick);
+    // Left return wall with notched window sill gap
+    f.rbox(s, -hu + 0.06, -hv + 0.15, -hu + 0.14, -0.02, 0.014, 0.076, sootWall);
+    f.rbox(s, -hu + 0.06, -0.02, -hu + 0.14, 0.13, 0.014, 0.146, sootWall);
+    f.rbox(s, -hu + 0.06, -0.02, -hu + 0.14, 0.13, 0.16, 0.014, rawBrick);
+    // Opposite low shattered front-right corner stub
+    f.rbox(s, 0.09, hv - 0.15, hu - 0.07, hv - 0.07, 0.014, 0.078, shade(rawBrick, 0.85));
+    // Tiered central collapse rubble heap (soot base -> exposed brick slab -> pale ash chunks)
+    f.box(s, 0.02, 0.018, 0.02, 0.25, 0.034, 0.23, sootWall, { rotY: 0.22 });
+    f.box(s, -0.03, 0.052, -0.01, 0.16, 0.026, 0.15, rawBrick, { rotY: -0.38 });
+    // Fallen charred roof beams at staggered non-coplanar heights
+    f.hcylU(s, -0.19, 0.15, -0.04, 0.082, 0.015, charTimber, 6);
+    f.hcylV(s, -0.14, 0.17, 0.08, 0.096, 0.014, shade(charTimber, 1.25), 6);
+    detail(f, () => {
+      for (let i = 0; i < 6; i++) {
+        const cu = -0.25 + r(660 + i) * 0.5;
+        const cv = -0.22 + r(665 + i) * 0.44;
+        const col = i % 3 === 0 ? ashLight : i % 3 === 1 ? rawBrick : shade(sootWall, 1.1);
+        f.box(s, cu, 0.018, cv, 0.044, 0.024, 0.034, col, { rotY: r(670 + i) * 1.8 });
+      }
+    });
+    return;
+  }
+
   // Stepped broken L-wall ashlar courses + stone lintel arch stub + fallen column drum + overgrown shrubs/tree
   f.rbox(s, -hu + 0.08, -hv + 0.08, hu - 0.14, -hv + 0.18, 0.008, 0.13, stone);
   f.rbox(s, -hu + 0.08, -hv + 0.08, -0.02, -hv + 0.18, 0.138, 0.075, shade(stone, 0.95));
