@@ -65,6 +65,49 @@ import {
   emitFrontageProp,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import {
+  WinRow,
+  acUnit,
+  banner,
+  barrelAndCrate,
+  brickCourse,
+  doorHood,
+  drainpipe,
+  hangingSign,
+  pavementTable,
+  quoins,
+  roofPlanter,
+  satDish,
+  shopSign,
+  wallLantern,
+  wallOf,
+  windowTrim,
+} from './modular.ts';
+
+/* ------------------------------------------------------------------------------------------ */
+/* Near-only street furniture shared by the district designs                                   */
+/* ------------------------------------------------------------------------------------------ */
+/** Row of stainless / cast bollards along the street edge. */
+function bollards(f: Frame, u0: number, u1: number, v: number, y = 0.008): void {
+  detail(f, () => {
+    const n = Math.max(3, Math.round((u1 - u0) / 0.07));
+    for (let i = 0; i <= n; i++) f.box(f.b.m, u0 + (i / n) * (u1 - u0), y, v, 0.011, 0.028, 0.011, P.steel);
+  });
+}
+
+/** Aerial mast with two cross-arms; its foot must stand on a roof. */
+function mast(f: Frame, u: number, y: number, v: number): void {
+  detail(f, () => {
+    f.box(f.b.m, u, y, v, 0.006, 0.12, 0.006, P.steelDark);
+    f.box(f.b.m, u, y + 0.085, v, 0.044, 0.004, 0.004, P.steelDark);
+    f.box(f.b.m, u, y + 0.108, v, 0.03, 0.004, 0.004, P.steelDark);
+  });
+}
+
+/** Bottom of upper window row `k` (0 = first floor) of a kit block starting at `base`. */
+function upperRow(base: number, shop: boolean, k: number): number {
+  return base + FLOOR_H * (shop ? 1.5 : 1) + k * FLOOR_H + 0.025;
+}
 
 /* ------------------------------------------------------------------------------------------ */
 /* Glass curtain-wall office                                                                   */
@@ -188,6 +231,7 @@ export function buildGlassOffice(lot: Lot): void {
       }
     });
     if (lit > 0 && floors >= 12) beacon(f, (u0 + u1) / 2, v0 + 0.03, topY + rise, 0.06);
+    if (!boarded && level >= 2) bollards(f, u0 + 0.04, u1 - 0.04, v1 + 0.05);
     return;
   } else if (arch < 0.72) {
     // Twin interlocking volumes: tall light-glass front block, lower dark-glass back block
@@ -227,6 +271,15 @@ export function buildGlassOffice(lot: Lot): void {
   parapet(f, a0, b0, a1, b1, topY, 0.022, 0.01, CW_FIN);
   if (!boarded) roofClutter(f, a0, b0, a1, b1, topY, seed + 5, { wall: P.concrete[1], lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
   if (lit > 0 && floors >= 12) beacon(f, (a0 + a1) / 2, (b0 + b1) / 2, topY, 0.12);
+  if (!boarded && level >= 2) {
+    bollards(f, u0 + 0.04, u1 - 0.04, v1 + 0.05);
+    // window-cleaning crane parked at the roof edge, then a dish
+    detail(f, () => {
+      f.box(f.b.m, a0 + 0.06, topY, b1 - 0.05, 0.035, 0.026, 0.03, CW_STEEL);
+      f.box(f.b.m, a0 + 0.06, topY + 0.026, b1 - 0.025, 0.01, 0.008, 0.08, CW_FIN);
+    });
+    if (level >= 3) satDish(lot, a1 - 0.045, topY, b0 + 0.045);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -366,6 +419,27 @@ export function buildLoftWarehouse(lot: Lot): void {
       detail(f, () => f.cyl(s, cu, roofY + 0.2, cv, 0.03, 0.012, shade(wall, 0.75), 8));
     }
     lampPost(f, u1 - 0.03, hv - 0.03, 0.008, 0.085, lit > 0);
+  }
+  if (!boarded) {
+    const front = wallOf(u0, v0, u1, v1);
+    // loading hoist under the cornice, goods at the dock; lanterns, tables and air-conditioners with level
+    detail(f, () => {
+      const hy = y0 + H - 0.05;
+      f.rbox(f.b.m, -0.009, v1 - 0.001, 0.009, v1 + 0.055, hy, 0.012, LOFT_IRON);
+      f.box(f.b.m, 0, hy - 0.05, v1 + 0.045, 0.004, 0.05, 0.004, LOFT_IRON);
+      f.box(s, 0, hy - 0.07, v1 + 0.045, 0.022, 0.02, 0.022, wc(P.wood));
+    });
+    barrelAndCrate(lot, u0 + 0.06, y0, v1 + 0.03);
+    if (lot.level >= 2) {
+      wallLantern(lot, front, -front.w / 2 + 0.018, y0 + 0.07);
+      wallLantern(lot, front, front.w / 2 - 0.018, y0 + 0.07);
+      pavementTable(lot, u1 - 0.14, y0, v1 + 0.055, trim);
+      acUnit(lot, wallOf(u0, v0, u1, v1, 3), 0.1, y0 + fh * 2 + 0.006);
+    }
+    if (lot.level >= 3) {
+      pavementTable(lot, u0 + 0.26, y0, v1 + 0.055, trim);
+      brickCourse(lot, front, y0 + fh - 0.012, shade(wall, 0.72));
+    }
   }
 }
 
@@ -792,6 +866,23 @@ export function buildParisianBlock(lot: Lot): void {
     const ty0 = 0.008 + gH;
     cornerTurret(f, tu, v1 - 0.02, ty0, topY + 0.03 - ty0, 0.075, wall, trim, zinc, lit, seed, false);
   }
+  if (!boarded) {
+    const front = wallOf(u0, v0, u1, v1);
+    const bays = Math.max(1, Math.round(front.w / 0.1));
+    const row = (k: number): WinRow => ({ y: upperRow(0.008, true, k), bays, wFrac: 0.5, winH: FLOOR_H * 0.66 });
+    // carved keystones, rain pipes; lanterns at level 2; window boxes and rusticated corners at level 3
+    windowTrim(lot, front, row(1), { key: trim });
+    drainpipe(lot, front, front.w / 2 - 0.009, 0.048, topY - 0.054);
+    if (lot.level >= 2) {
+      wallLantern(lot, front, -front.w / 2 + 0.016, 0.092);
+      wallLantern(lot, front, front.w / 2 - 0.034, 0.092);
+      windowTrim(lot, front, row(0), { key: trim });
+    }
+    if (lot.level >= 3) {
+      windowTrim(lot, front, row(1), { boxes: true, skip: (tt) => Math.round((tt + front.w / 2) / (front.w / bays) - 0.5) % 2 === 1 });
+      if (floors < 6) quoins(lot, front, upperRow(0.008, true, 0), topY - 0.06, trim);
+    }
+  }
 }
 
 /**
@@ -875,6 +966,24 @@ export function buildMixedUse(lot: Lot): void {
     emitFrontageProp(f, pu, fv, 0.008, r(1919) < 0.45 ? 'cafe' : r(1919) < 0.78 ? 'planter' : 'rack', wc(P.wood));
   }
   void s;
+  if (!boarded) {
+    const front = wallOf(u0, v0, u1, v1);
+    const bays = Math.max(1, Math.round(front.w / 0.12));
+    const bayAt = floors >= 3 && u1 - u0 > 0.5 ? (corner === 1 ? u0 + (u1 - u0) * 0.33 : corner === 3 ? u1 - (u1 - u0) * 0.33 : 0) : null;
+    const clear = (tt: number): boolean => bayAt !== null && Math.abs(front.cu + tt - bayAt) < 0.092;
+    const shutter = wc(pick(LOFT_FRAMES, r(620)));
+    // flats above the shops: shutters on old streets, window boxes as the building prospers
+    windowTrim(lot, front, { y: upperRow(0.008, true, 0), bays }, { shutters: oldTown || lot.level >= 2 ? shutter : undefined, boxes: lot.level >= 2, skip: clear });
+    if (lot.level >= 3 && floors >= 3) windowTrim(lot, front, { y: upperRow(0.008, true, 1), bays }, { shutters: shutter, key: trim, skip: clear });
+    if (!oldTown) {
+      hangingSign(lot, front, corner === 1 ? -front.w / 2 + 0.02 : front.w / 2 - 0.02, 0.158, wc(pick(AWNINGS_X, r(621))));
+      if (lot.level >= 2) {
+        wallLantern(lot, front, -front.w / 2 + 0.034, 0.092);
+        drainpipe(lot, front, -front.w / 2 + 0.008, 0.048, topY - 0.054);
+        if (lot.era >= 4) acUnit(lot, front, front.w / 2 - 0.05, upperRow(0.008, true, 1) - 0.021);
+      }
+    }
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -944,6 +1053,15 @@ export function buildMidRiseOffice(lot: Lot): void {
     lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
     emitFrontageProp(f, -hu + 0.16, hv - 0.036, 0.008, r(1925) < 0.55 ? 'planter' : 'rack', wc(P.limestone[1]));
   }
+  if (!boarded) {
+    const front = wallOf(u0, v0, u1, v1);
+    shopSign(lot, front, 0, y1 + 0.004, 0.08, wc(P.steelDark));
+    if (lot.level >= 2) {
+      bollards(f, u0 + 0.05, u1 - 0.05, v1 + 0.046);
+      satDish(lot, pu0 + 0.05, topY + 0.065, pv0 + 0.045);
+    }
+    if (lot.level >= 3) mast(f, pu1 - 0.05, topY + 0.065, pv0 + 0.045);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -993,6 +1111,19 @@ export function buildPodiumTower(lot: Lot): void {
   }
   if (!boarded) roofClutter(f, prev[0], prev[1], prev[2], prev[3], y, seed + 5, { wall: P.concrete[1], lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
   if (lit > 0 && floors >= 12) beacon(f, (prev[0] + prev[2]) / 2, (prev[1] + prev[3]) / 2, y, 0.12);
+  if (!boarded) {
+    const front = wallOf(u0, v0, u1, v1);
+    const brand = wc(pick(AWNINGS_X, r(622)));
+    bollards(f, u0 + 0.04, u1 - 0.04, v1 + 0.08);
+    if (level >= 2) {
+      const slab = 0.008 + FLOOR_H * 1.5 - 0.004;
+      for (const side of [-1, 1]) {
+        banner(lot, front, side * front.w * 0.22, slab + 0.045, slab + 0.15, brand);
+        roofPlanter(lot, side * front.w * 0.36, slab, v1 + 0.03);
+      }
+    }
+    if (level >= 3) mast(f, prev[0] + 0.04, y, prev[1] + 0.04);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1044,6 +1175,16 @@ export function buildShopRow(lot: Lot): void {
     if (!boarded && bu1 - bu0 > 0.22) {
       const kinds = ['cafe', 'planter', 'rack', 'kiosk'] as const;
       emitFrontageProp(f, (bu0 + bu1) / 2, hv - 0.036, 0.008, kinds[Math.floor(hb(1950) * 4) % 4], wc(P.wood));
+    }
+    if (!boarded) {
+      // every unit trades its own way: hanging sign, goods on the pavement, flowers over the better shops
+      const front = wallOf(bu0, v0, bu1, v1);
+      if (lot.level >= 2 || hb(610) < 0.5) hangingSign(lot, front, -front.w / 2 + 0.017, 0.158, wc(pick(AWNINGS_X, hb(611))));
+      if (hb(612) < 0.4) barrelAndCrate(lot, bu0 + 0.04, 0.008, v1 + 0.028);
+      if (lot.level >= 2) {
+        windowTrim(lot, front, { y: upperRow(0.008, true, 0), bays: Math.max(1, Math.round(front.w / 0.1)) }, { boxes: hb(613) < 0.5, key: fl >= 3 ? trim : undefined });
+      }
+      if (lot.level >= 3) wallLantern(lot, front, front.w / 2 - 0.018, 0.092);
     }
   }
 }
@@ -1105,6 +1246,19 @@ export function buildCornerCafe(lot: Lot): void {
       f.cyl(s, tu, 0.055, tv, 0.04, 0.016, pick([ac, rgb('#efe8d8')], hash01(seed + i, 1, 1957)), 6, 0.002);
     }
   });
+  // menu board, hanging sign and upstairs dressing; lanterns and flowers as the house does well
+  const front = wallOf(u0, v0, u1, v1);
+  const bays = Math.max(1, Math.round(front.w / 0.13));
+  hangingSign(lot, front, front.w / 2 - 0.02, y1 + 0.075, ac);
+  detail(f, () => {
+    f.box(s, u0 + 0.17, 0.008, v1 + 0.042, 0.032, 0.042, 0.007, rgb('#2c302c'), { top: wc(P.wood) });
+  });
+  windowTrim(lot, front, { y: y1 + 0.032, bays }, { sill: trim, shutters: lot.level >= 3 ? tile : undefined, boxes: lot.level >= 2 });
+  if (lot.level >= 2) {
+    wallLantern(lot, front, -front.w / 2 + 0.018, 0.088);
+    wallLantern(lot, front, front.w / 2 - 0.018, 0.088);
+  }
+  if (lot.level >= 3) barrelAndCrate(lot, u1 - 0.075, 0.008, v1 + 0.032);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1192,6 +1346,16 @@ export function buildStreamlineOffice(lot: Lot): void {
       emitFrontageProp(f, sg > 0 ? 0.05 : -0.05, hv - 0.032, 0.008, r(1965) < 0.5 ? 'planter' : 'rack', accent);
     }
   });
+  if (!boarded) {
+    const front = wallOf(bu0, vc, bu1, v1);
+    shopSign(lot, front, 0, y0 + gH - 0.016, 0.07, accent, rgb('#f3efe6'), 0.006);
+    if (lot.level >= 2) {
+      wallLantern(lot, front, -0.09, y0 + 0.07);
+      wallLantern(lot, front, 0.09, y0 + 0.07);
+      mast(f, (pu0 + pu1) / 2, y0 + H + 0.06, v0 + 0.1);
+    }
+    if (lot.level >= 3) for (const du of [-0.14, 0.14]) roofPlanter(lot, (bu0 + bu1) / 2 + du, 0.008, v1 + 0.028);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1258,6 +1422,16 @@ export function buildFinOffice(lot: Lot): void {
     roofClutter(f, t0, s0, t1, s1, top + FLOOR_H, seed + 5, { wall: P.concrete[1], lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
     emitFrontageProp(f, -hu + 0.16, hv - 0.036, 0.008, r(1975) < 0.5 ? 'planter' : 'bench', stone);
   }
+  if (!boarded) {
+    const front = wallOf(u0, v0, u1, v1);
+    shopSign(lot, front, 0, y1 - 0.019, 0.075, wc(P.steelDark), rgb('#e8c56a'), 0.006);
+    if (lot.level >= 2) {
+      doorHood(lot, front, 0, 0.1, wc(P.steelDark), 0.04);
+      wallLantern(lot, front, -0.08, 0.07);
+      wallLantern(lot, front, 0.08, 0.07);
+    }
+    if (lot.level >= 3) bollards(f, u0 + 0.06, u1 - 0.06, v1 + 0.045);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1315,6 +1489,26 @@ export function buildPrairieVilla(lot: Lot): void {
     f.rbox(s, 0.06, hv - 0.06, hu - 0.05, hv - 0.035, 0.008, 0.03, shade(P.hedge, 0.9), { top: P.hedge });
     pad(f, -0.04, tv1, 0.04, hv - 0.035, wc(P.paving), 0.008, 0.004);
     lampPost(f, 0.07, hv - 0.08, 0.008, 0.07, lit > 0);
+  }
+  if (!boarded) {
+    const front = wallOf(cu0, v0, cu1, v1);
+    if (lot.level >= 2) {
+      wallLantern(lot, front, -0.044, 0.068);
+      wallLantern(lot, front, 0.044, 0.068);
+      roofPlanter(lot, cu0 + 0.02, 0.028, v1 + 0.022);
+      roofPlanter(lot, cu1 - 0.02, 0.028, v1 + 0.022);
+    }
+    if (lot.level >= 3) {
+      // art-glass clerestory squares over the upper casements and a table on the terrace
+      detail(f, () => {
+        const n = Math.max(3, Math.round(front.w / 0.065));
+        for (let i = 0; i < n; i++) {
+          const tc = -front.w / 2 + (i + 0.5) * (front.w / n);
+          f.face(s, front.cu, v1, 0, 1, tc - 0.007, tc + 0.007, cTop - 0.026, cTop - 0.012, i % 2 ? rgb('#c9862e') : rgb('#3f7f6a'), 0, 0.0096);
+        }
+      });
+      pavementTable(lot, cu1 - 0.02, 0.028, v1 + 0.058, stone);
+    }
   }
 }
 
@@ -1381,6 +1575,18 @@ export function buildModernistVilla(lot: Lot): void {
   if (!boarded) {
     pad(f, uc - 0.05, v1, uc + 0.05, hv - 0.03, wc(P.gravel), 0.008, 0.004);
     if (r(2014) < 0.6) car(f, uc, v1 + 0.08, false, pick(P.cars, r(2015)), 0.012);
+  }
+  if (!boarded) {
+    const front = wallOf(u0 + ins, v0 + ins, u1 - ins, v1 - ins * 0.6);
+    if (lot.level >= 2) {
+      wallLantern(lot, front, front.w / 2 - 0.012, y0 + 0.07);
+      acUnit(lot, wallOf(u0, v0, u1, v1, flip ? 3 : 1), 0.08, y1 + 0.012);
+      roofPlanter(lot, uc - 0.1, y0, v1 + 0.03);
+    }
+    if (lot.level >= 3) {
+      satDish(lot, su, top + 0.07, v0 + sr + 0.03);
+      pavementTable(lot, uc + 0.12, y0, v1 + 0.04, white);
+    }
   }
 }
 
@@ -1451,6 +1657,15 @@ export function buildDiner(lot: Lot): void {
     }
   });
   for (let i = 0; i < 3; i++) if (r(2024 + i) < 0.6) car(f, -hu + 0.145 + i * 0.13, cv, false, pick(P.cars, r(2027 + i)), 0.01);
+  // planters by the door, roof vents, then tables on the apron
+  if (lot.level >= 2) {
+    roofPlanter(lot, vu - 0.09, 0.008, vc + R + 0.03);
+    roofPlanter(lot, vu + 0.09, 0.008, vc + R + 0.03);
+    detail(f, () => {
+      for (const eu of [a0, a1]) f.box(f.b.m, eu, y0 + H, vc, 0.036, 0.02, 0.036, P.steelDark);
+    });
+  }
+  if (lot.level >= 3) for (const tu of [a0 - 0.01, a1 + 0.01]) pavementTable(lot, tu, 0.008, vc + R + 0.07, stripe);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1538,6 +1753,21 @@ function buildStripMallFacing(lot: Lot): void {
     // trolley corral by the canopy
     f.rbox(f.b.m, u1 - 0.12, v1 + 0.09, u1 - 0.04, v1 + 0.11, 0.008, 0.02, P.steel);
   });
+  // a name board for every tenant on the false front, goods and seats under the canopy as trade grows
+  const units = Math.max(2, Math.round((u1 - u0) / 0.22));
+  const parade = wallOf(u0, v0, u1, v1 + 0.012);
+  for (let i = 0; i < units; i++) {
+    const tc = -parade.w / 2 + (i + 0.5) * (parade.w / units);
+    shopSign(lot, parade, tc, topY + 0.006, 0.058, wc(pick(AWNINGS_X, hash01(seed, i, 623))), P.white, 0.0016);
+  }
+  if (lot.level >= 2) {
+    roofPlanter(lot, u0 + 0.12, 0.008, v1 + 0.035);
+    barrelAndCrate(lot, u1 - 0.2, 0.008, v1 + 0.035);
+  }
+  if (lot.level >= 3) {
+    pavementTable(lot, -0.12, 0.008, v1 + 0.04, P.white);
+    pavementTable(lot, 0.1, 0.008, v1 + 0.04, P.white);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1629,6 +1859,17 @@ export function buildMarketHall(lot: Lot): void {
     stripedAwning(f, 0, su - 0.06, su + 0.06, hv - 0.1, 0.075, 0.05, ac, rgb('#efe8d8'), 0.018);
   }
   lampPost(f, u0 + 0.02, hv - 0.04, 0.008, 0.09, lit > 0);
+  const gable = wallOf(u0 - 0.012, v0, u1 + 0.012, v1 + 0.012);
+  shopSign(lot, gable, 0, y0 + wallH - 0.027, 0.07, iron, rgb('#e8c56a'), 0.0045);
+  wallLantern(lot, gable, -0.08, y0 + 0.065);
+  wallLantern(lot, gable, 0.08, y0 + 0.065);
+  if (lot.level >= 2) {
+    barrelAndCrate(lot, u0 + 0.03, y0, v1 + 0.04);
+    barrelAndCrate(lot, u1 - 0.07, y0, v1 + 0.04);
+  }
+  if (lot.level >= 3) {
+    for (const side of [-1, 1]) banner(lot, gable, side * (gable.w / 2 - 0.035), y0 + 0.05, y0 + 0.12, iron);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1690,6 +1931,21 @@ export function buildArtDecoOffice(lot: Lot): void {
     lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
     const pu = um > 0 ? -hu + 0.14 : hu - 0.20;
     emitFrontageProp(f, pu, hv - 0.036, 0.008, r(2054) < 0.5 ? 'planter' : 'kiosk', stone);
+  }
+  if (!boarded) {
+    const front = wallOf(u0, v0, u1, v1);
+    // gilt sunburst over the entrance; bronze lanterns, then planted setbacks
+    detail(f, () => {
+      for (let i = -2; i <= 2; i++) {
+        const h = 0.036 - Math.abs(i) * 0.008;
+        f.face(s, um, v1, 0, 1, i * 0.018 - 0.0055, i * 0.018 + 0.0055, 0.008 + FLOOR_H * 1.5 + 0.018, 0.008 + FLOOR_H * 1.5 + 0.018 + h, P.gold, 0, 0.0137);
+      }
+    });
+    if (lot.level >= 2) {
+      wallLantern(lot, front, um - front.cu - 0.075, 0.09);
+      wallLantern(lot, front, um - front.cu + 0.075, 0.09);
+    }
+    if (lot.level >= 3) for (const cu of [u0 + 0.04, u1 - 0.04]) roofPlanter(lot, cu, 0.008 + FLOOR_H * 1.5 + (f0 - 1) * FLOOR_H + 0.025, v1 - 0.032);
   }
 }
 const BRONZE_DECO = rgb('#8a6a3a');
@@ -1765,6 +2021,15 @@ export function buildBrutalistOffice(lot: Lot): void {
     roofClutter(f, last[0] + 0.08, last[1] + 0.06, last[2] - 0.08, last[3] - 0.04, y, seed + 9, { wall: conc, lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
     lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
     emitFrontageProp(f, -hu + 0.16, hv - 0.036, 0.008, r(2063) < 0.5 ? 'planter' : 'bench', conc);
+  }
+  if (!boarded) {
+    // aerials on the stair core, concrete planters out front, a roof garden strip on the best
+    mast(f, -hu + 0.06, y + ch, cv);
+    if (lot.level >= 2) {
+      for (const du of [-0.16, 0.16]) roofPlanter(lot, du, y0, V1 + 0.028);
+      satDish(lot, hu - 0.06, y + ch * 0.7, cv);
+    }
+    if (lot.level >= 3) for (const du of [-0.12, 0, 0.12]) roofPlanter(lot, du, y, last[3] - 0.032);
   }
 }
 
@@ -1853,5 +2118,18 @@ export function buildChicagoOffice(lot: Lot): void {
         f.face(s, gu, (v0 + v1) / 2, nu, 0, dv * t0, dv * t1, ly, ly + (gy1 - gy0) * hgt, ink, 0, 0.008);
       }
     });
+  }
+  if (!boarded) {
+    const front = wallOf(u0, v0, u1, v1);
+    // stone keystones on the attic, lanterns and air-conditioners, house banners on the finest
+    windowTrim(lot, front, { y: shaftTop + 0.032, bays: Math.max(1, Math.round(front.w / 0.08)), wFrac: 0.45, winH: FLOOR_H * 0.45 }, { key: stone });
+    if (lot.level >= 2) {
+      wallLantern(lot, front, -front.w / 2 + 0.016, 0.092);
+      wallLantern(lot, front, front.w / 2 - 0.016, 0.092);
+      if (lot.era >= 4) {
+        for (let k = 0; k < Math.min(shaftFl - 1, lot.level); k++) acUnit(lot, front, (k % 2 ? 1 : -1) * 0.02, upperRow(baseTop, false, k) - 0.021);
+      }
+    }
+    if (lot.level >= 3) for (const side of [-1, 1]) banner(lot, front, side * (front.w / 2 - 0.04), 0.19, 0.28, wc(pick(AWNINGS_X, r(624))));
   }
 }

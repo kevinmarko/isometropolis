@@ -20,6 +20,7 @@ export function makeBatches(): ChunkBatches {
     emissive: new GeoBatch(),
     glass: new GeoBatch(),
     metal: new GeoBatch(),
+    beam: new GeoBatch(),
     ground: new GeoBatch(),
     water: new GeoBatch(),
   };

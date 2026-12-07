@@ -8,7 +8,7 @@
  * vertex along its (unit) normal by the puff radius, which is quantised into the integer part of the tag
  * (`SMOKE_EMIS_BASE + radiusSteps + phase`). The chunk mesh is never rebuilt and normals stay unit length.
  *
- * Emissive bands in one `aEmis` channel: < 1 windows / neon, +2 infra, +4 night-only light, 8..9 LCD cells,
+ * Emissive bands in one `aEmis` channel: < 1 windows / neon, +2 infra, +3 coloured wash, +4 night-only light, 8..9 LCD cells,
  * >= 16 smoke (this file).
  */
 

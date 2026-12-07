@@ -9,7 +9,7 @@ import {
   seasonLook,
   type WeatherFrame,
 } from '../render3d/fx/weather3d.ts';
-import { getStdMaterial, getTerrainMaterial, getWeatherUniforms, setMaterialsWeather } from '../render3d/materials3d.ts';
+import { getEmissiveMaterial, getStdMaterial, getTerrainMaterial, getWeatherUniforms, setMaterialsWeather } from '../render3d/materials3d.ts';
 
 const cell = (over: Partial<WeatherCell> = {}): WeatherCell => ({
   id: 1, type: 'rain', x: 50, y: 50, vx: 0, vy: 0, radius: 4.5, duration: 12, maxDuration: 22, ...over,
@@ -116,8 +116,8 @@ describe('Weather3D', () => {
 });
 
 describe('weather material patches', () => {
-  it('std and terrain materials inject snow, wet and cloud code', () => {
-    for (const mat of [getStdMaterial(), getTerrainMaterial()]) {
+  it('std, terrain and floodlit (glowing) materials inject snow, wet and cloud code', () => {
+    for (const mat of [getStdMaterial(), getTerrainMaterial(), getEmissiveMaterial()]) {
       const shader = {
         uniforms: {} as Record<string, { value: unknown }>,
         vertexShader: '#include <common>\n#include <begin_vertex>',

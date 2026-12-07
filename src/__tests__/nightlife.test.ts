@@ -393,16 +393,29 @@ describe('nightlife venues: 3D models', () => {
     }
   });
 
-  it('searchlight and laser beams are tagged night-only (emissive +4) so they vanish by day; the building itself is not', () => {
-    for (const st of ['neon_casino', 'nightclub'] as const) {
-      setup(st, 3, true);
-      const b = build(world, mesh);
-      const vals = Array.from(b.emissive.emis);
-      expect(vals.some((e) => e >= 4), `${st} has beam vertices`).toBe(true);
-      expect(vals.some((e) => e > 0 && e < 4), `${st} body glow is not night-only`).toBe(true);
-      setup(st, 3, false);
-      expect(maxEmis(build(world, mesh)), `${st} unpowered`).toBe(0);
-    }
+  it('laser beams are tagged night-only (emissive +4) so they vanish by day; the building itself is not', () => {
+    setup('nightclub', 3, true);
+    const vals = Array.from(build(world, mesh).emissive.emis);
+    expect(vals.some((e) => e >= 4), 'beam vertices').toBe(true);
+    expect(vals.some((e) => e > 0 && e < 4), 'body glow is not night-only').toBe(true);
+    setup('nightclub', 3, false);
+    expect(maxEmis(build(world, mesh)), 'unpowered').toBe(0);
+  });
+
+  it('resort searchlights are see-through beams that fade to nothing, and are off without power', () => {
+    setup('neon_casino', 3, true);
+    const beam = build(world, mesh).beam!;
+    const pos = Array.from(beam.pos);
+    const col = Array.from(beam.col);
+    expect(pos.length, 'beam vertices').toBeGreaterThan(0);
+    // a beam is light added over the scene, so a black vertex is invisible: edges and tips must be black
+    const bright = (i: number) => Math.max(col[i], col[i + 1], col[i + 2]);
+    let top = 0;
+    for (let i = 1; i < pos.length; i += 3) top = Math.max(top, pos[i]);
+    for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] > top - 1e-6) expect(bright(i), 'highest point has faded out').toBe(0);
+    expect(col.some((v) => v > 0.2), 'lit down the middle').toBe(true);
+    setup('neon_casino', 3, false);
+    expect(build(world, mesh).beam!.pos.length, 'unpowered').toBe(0);
   });
 
   it('the Sphere casino skin is an LCD: powered cells carry grid tags in the LCD band, unpowered ones are dark panels', () => {

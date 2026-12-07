@@ -159,6 +159,8 @@ describe('AI elevated bypass', () => {
     expect(plan.bends).toBe(1);
     w.totalTicks = 5;
     for (const row of w.tiles) for (const t of row) if (t.ownerCivId === civ.id) t.trafficLoad = 0;
+    // a bypass needs traffic to relieve: jam the street at its far end
+    for (const x of [45, 46, 47]) w.tiles[54][x].trafficLoad = 85;
     expect(aiBuildElevatedHighway(w, civ)).toBe(true);
     // The elbow: a 2x2 block of decks with exactly one N/S exit and one E/W exit (what the renderer sweeps)
     const deck = (x: number, y: number): boolean => {
@@ -245,9 +247,11 @@ describe('AI elevated bypass', () => {
     civ.era = 2;
     civ.population = 20;
     expect(aiBuildElevatedHighway(w, civ)).toBe(false);
-    // Age III needs congested streets: clear the traffic everywhere the civ owns (it has another town) and it waits
+    // every Age needs congested streets: clear the traffic everywhere the civ owns (it has another town) and it waits
     civ.population = 120;
     for (const row of w.tiles) for (const t of row) if (t.ownerCivId === civ.id) t.trafficLoad = 0;
+    expect(aiBuildElevatedHighway(w, civ)).toBe(false);
+    civ.era = 3;
     expect(aiBuildElevatedHighway(w, civ)).toBe(false);
     for (let x = 38; x <= 62; x++) w.tiles[50][x].trafficLoad = 85;
     expect(aiBuildElevatedHighway(w, civ)).toBe(true);

@@ -282,7 +282,14 @@ export function buildTransmissionYard(lot: Lot): void {
   const wall = wc(r(811) < 0.5 ? P.modern[1] : P.concrete[1]);
   f.rbox(s, cu0, cv0, cu1, cv1, g, FLOOR_H * 0.9, wall, { top: wc(P.flatRoof[0]) });
   windowRows(f, cu0, cv0, cu1, cv1, 0, [g + 0.03], seed, { bays: 2, wFrac: 0.6, winH: FLOOR_H * 0.4, lit, office: true, noFloors: true });
-  hvac(f, (cu0 + cu1) / 2, (cv0 + cv1) / 2, g + FLOOR_H * 0.9, 0.05, 0.04, 0.02);
+  // oversailing roof slab carrying two cooling units and a radio aerial
+  const roofY = g + FLOOR_H * 0.9;
+  f.rbox(s, cu0 - 0.01, cv0 - 0.01, cu1 + 0.01, cv1 + 0.01, roofY, 0.012, shade(wall, 0.84), { top: wc(P.flatRoof[0]) });
+  for (const du of [-0.035, 0.035]) hvac(f, (cu0 + cu1) / 2 + du, (cv0 + cv1) / 2, roofY + 0.012, 0.045, 0.04, 0.02);
+  detail(f, () => {
+    f.box(m, cu1 - 0.012, roofY + 0.012, cv0 + 0.012, 0.005, 0.08, 0.005, P.steelDark);
+    f.box(m, cu1 - 0.012, roofY + 0.078, cv0 + 0.012, 0.03, 0.004, 0.004, P.steelDark);
+  });
   lamp(f, cu0 - 0.01, cv1 - 0.02, g + FLOOR_H * 0.75, lit);
   // overhead line drop from the pylon arm down to the gantry (near-only)
   detail(f, () => {

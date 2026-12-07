@@ -24,7 +24,19 @@
 import type { GeoBatch } from '../geoKit.ts';
 import { BEACON, Frame, P, detail, fence, pad, pick, pitchedRoof, rgb, shade, tintCol, weatherCol } from './kit.ts';
 import type { Lot, RGB } from './kit.ts';
-import { lorry, plume } from './industrial.ts';
+import {
+  lorry,
+  plume,
+  propBarrel,
+  propBollards,
+  propCart,
+  propHoop,
+  propLadder,
+  propRail,
+  propStripes,
+  propValve,
+  propVent,
+} from './industrial.ts';
 import { LANDFILL_STEPS, landfillFillBucket } from '../../sim/utilities/waste.ts';
 
 export type UtilityPlantStructureType =
@@ -206,6 +218,30 @@ function shoreDir(lot: Lot): number {
 }
 const DIRS: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
+/* Fine site props. Callers wrap them in detail(), so none of them shows in the far view; none of them glows. */
+const SAFETY_YELLOW = rgb('#d8ac2e');
+const TYRE = rgb('#23262b');
+
+/** Guard rail along u: one top bar on flat posts. */
+function handrail(f: Frame, u0: number, u1: number, v: number, y: number, col: RGB, h = 0.022): void {
+  if (u1 - u0 < 0.04) return;
+  f.box(f.b.m, (u0 + u1) / 2, y + h, v, u1 - u0, 0.004, 0.005, col);
+  const n = Math.max(1, Math.min(8, Math.round((u1 - u0) / 0.14)));
+  for (let i = 0; i <= n; i++) {
+    const pu = u0 + 0.004 + ((u1 - u0 - 0.008) * i) / n;
+    for (const side of [-1, 1]) f.face(f.b.m, pu, v, 0, side, -0.003, 0.003, y, y + h, col, 0, 0.001);
+  }
+}
+
+/** Small works vehicle running along u: body, cab and four wheels. */
+function serviceVan(f: Frame, u: number, v: number, y: number, body: RGB): void {
+  f.box(f.b.s, u - 0.012, y + 0.008, v, 0.05, 0.028, 0.036, body);
+  f.box(f.b.s, u + 0.027, y + 0.008, v, 0.028, 0.022, 0.034, shade(body, 1.12));
+  for (const du of [-0.024, 0.026]) {
+    for (const side of [-1, 1]) f.face(f.b.s, u + du, v + side * 0.018, 0, side, -0.009, 0.009, y, y + 0.013, TYRE, 0, 0.0025);
+  }
+}
+
 /* ------------------------------------------------------------------------------------------ */
 /* Power                                                                                       */
 /* ------------------------------------------------------------------------------------------ */
@@ -244,6 +280,19 @@ function buildGasPlant(lot: Lot): void {
   mast(c, -L + 0.12, S - 0.1, y0, 0.14);
   mast(c, L - 0.1, -S + 0.1, y0, 0.14);
   glowBox(c, h1 - 0.02, y0 + 0.23, v1 - 0.04, 0.03, FLAME);
+  detail(g, () => {
+    // Yellow gas main with its shut-off valve, a stack ladder, insulators on the transformers, hazard door posts
+    const pv = S - 0.12;
+    g.hcylU(c.m, h0 + 0.12, b1 - 0.02, pv, y0 + 0.032, 0.014, wc(SAFETY_YELLOW), 6);
+    propValve(g, h1 - 0.02, pv, y0 + 0.044);
+    g.box(c.m, h0 + 0.2, y0, pv, 0.014, 0.022, 0.024, wc(P.steelDark));
+    propLadder(g, su, v1 - 0.1, 0, 1, y0, y0 + 0.5, wc(P.steelDark), 0.037);
+    if (tu0 > b1 + 0.02) {
+      for (const du of [0.08, 0.2, 0.3]) g.box(c.m, tu0 + du, y0 + 0.07, (tv0 + tv1) / 2, 0.012, 0.034, 0.012, wc(rgb('#9c5a40')));
+      propStripes(g, (tu0 + tu1) / 2, tv1, 0, 1, -0.033, 0.033, y0 + 0.008, y0 + 0.028);
+    }
+    for (const du of [-0.058, 0.058]) g.face(s, h0 + 0.05 + du, v1, 0, 1, -0.008, 0.008, y0, y0 + 0.1, wc(SAFETY_YELLOW), 0, 0.005);
+  });
 }
 
 function buildWindTurbine(lot: Lot): void {
@@ -279,6 +328,14 @@ function buildWindTurbine(lot: Lot): void {
   }
   if (lit > 0) f.box(c.e, -0.05, top + 0.032, 0, 0.018, 0.015, 0.018, BEACON, { e: 1 });
   glowBox(c, 0.16, y0 + 0.066, -0.12, 0.02);
+  detail(f, () => {
+    // Tower door, anemometer on the nacelle, warning plate on the transformer and the technician's van
+    f.face(s, 0, 0, 0, 1, -0.012, 0.012, y0 + 0.012, y0 + 0.07, wc(P.steelDark), 0, 0.031);
+    f.box(c.m, -0.055, top + 0.032, 0.012, 0.004, 0.034, 0.004, wc(P.steel));
+    f.box(c.m, -0.055, top + 0.064, 0.012, 0.022, 0.004, 0.008, wc(P.steelDark));
+    f.face(s, 0.16, -0.09, 0, 1, -0.016, 0.016, y0 + 0.018, y0 + 0.044, wc(SAFETY_YELLOW), 0, 0.002);
+    if (!boarded) serviceVan(f, 0.2, 0.1, y0, wc(P.white));
+  });
 }
 
 function buildSolarFarm(lot: Lot): void {
@@ -327,6 +384,29 @@ function buildSolarFarm(lot: Lot): void {
   mast(c, -L + 0.06, -S + 0.06, y0, 0.12);
   mast(c, L - 0.06, -S + 0.06, y0, 0.12);
   glowBox(c, cu0 + 0.02, y0 + 0.1, cv1 - 0.02, 0.02, FLAME);
+  detail(g, () => {
+    // String combiner boxes and cable duct along the row ends, weather mast, switchyard plates and a service van
+    g.flat(s, L - 0.056, -S + 0.12, L - 0.046, S - 0.18, y0 + 0.0015, wc(P.concrete[1]));
+    for (let r = 0; r < rows; r++) {
+      const vFront = -S + 0.1 + (r + 1) * pitch - 0.04;
+      g.box(s, L - 0.05, y0, vFront - tableD * 0.5, 0.026, 0.034, 0.04, wc(P.modern[2]), { top: wc(P.steelDark) });
+    }
+    g.box(c.m, 0.12, y0, S - 0.12, 0.008, 0.11, 0.008, wc(P.steel));
+    g.box(s, 0.12, y0 + 0.11, S - 0.12, 0.05, 0.008, 0.016, wc(P.white));
+    propStripes(g, -L + 0.175, S - 0.04, 0, 1, -0.033, 0.033, y0 + 0.006, y0 + 0.024);
+    for (const du of [-0.016, 0.016]) g.box(c.m, -L + 0.17 + du, y0 + 0.06, S - 0.1, 0.01, 0.028, 0.01, wc(rgb('#9c5a40')));
+    if (c.boarded) return;
+    serviceVan(g, cu0 - 0.12, S - 0.11, y0, wc(P.white));
+    // Sheep grazing between the panel rows
+    if (pitch - tableD >= 0.06) {
+      for (let i = 0; i < 3; i++) {
+        const su = -L + 0.25 + lot.r(650 + i) * (2 * L - 0.5);
+        const sv = -S + 0.1 + (i + 1) * pitch - 0.04 + 0.038;
+        g.box(s, su, y0 + 0.008, sv, 0.036, 0.022, 0.022, wc(rgb('#e8e2d2')));
+        g.box(s, su + 0.023, y0 + 0.02, sv, 0.014, 0.014, 0.012, wc(rgb('#4a423a')));
+      }
+    }
+  });
 }
 
 function buildNuclearPlant(lot: Lot): void {
@@ -359,6 +439,27 @@ function buildNuclearPlant(lot: Lot): void {
   fence(g, -L + 0.06, -S + 0.06, L - 0.06, S - 0.06, 0.03, wc(P.steel), 0.3, y0);
   mast(c, L - 0.12, S - 0.12, y0, 0.16);
   mast(c, -L + 0.12, -S + 0.12, y0, 0.16);
+  detail(g, () => {
+    // Dome access ladder, cooling-water mains with valves, turbine roof vents, gate barrier and staff cars
+    propLadder(g, ru, rv, 0, 1, y0, y0 + 0.39, wc(P.steelDark), R + 0.007);
+    const pipes: [number, number, number][] = [
+      [ru + R + 0.18, rv + 0.2, S - Rt * 2 - 0.08],
+      [0.2 + Rt * 2, tv1, S - Rt * 2 - 0.12],
+    ];
+    for (const [pu, a, b] of pipes) {
+      if (b - a < 0.12) continue;
+      g.hcylV(c.m, a + 0.004, b - 0.004, pu, y0 + 0.036, 0.024, wc(rgb('#4f7f95')), 8);
+      propValve(g, pu, (a + b) / 2, y0 + 0.058);
+    }
+    for (let i = 0; i < 3; i++) propVent(g, t0 + (t1 - t0) * (0.22 + i * 0.28), (tv0 + tv1) / 2, y0 + 0.29, wc(P.steel));
+    const gv = S - 0.04;
+    for (const side of [-1, 1]) g.box(s, side * 0.165, y0, gv, 0.022, 0.044, 0.022, wc(SAFETY_YELLOW), { top: wc(TYRE) });
+    if (c.boarded) return;
+    g.box(s, 0, y0 + 0.032, gv, 0.3, 0.009, 0.008, wc(P.white));
+    for (const du of [-0.09, 0, 0.09]) g.face(s, du, gv + 0.004, 0, 1, -0.022, 0.022, y0 + 0.032, y0 + 0.041, wc(P.red), 0, 0.0015);
+    serviceVan(g, -L + 0.22, S - 0.13, y0, wc(P.white));
+    serviceVan(g, -L + 0.34, S - 0.13, y0, wc(rgb('#3f5a78')));
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -386,7 +487,16 @@ function buildWaterWell(lot: Lot): void {
     f.box(c.m, 0.03, y0 + 0.2, 0.12, 0.05, 0.025, 0.02, wc(P.woodLight));
   });
   glowBox(c, 0, y0 + 0.265, 0.06, 0.022);
+  detail(f, () => {
+    // Windlass rope, drinking trough, a spare cask and the stepping stones to the street
+    for (const side of [-1, 1]) f.face(s, 0.06, 0, 0, side, -0.003, 0.003, y0 + 0.13, y0 + 0.16, wc(P.thatch), 0, 0.001);
+    f.box(s, -0.23, y0, 0.08, 0.07, 0.034, 0.15, shade(stone, 0.92), { top: wc(WATER_DARK) });
+    propBarrel(f, 0.2, 0.1, y0, wc(P.wood));
+    for (let i = 0; i < 3; i++) f.flat(s, -0.028, 0.16 + i * 0.07, 0.028, 0.205 + i * 0.07, y0 + 0.0015, shade(stone, 0.88));
+  });
 }
+
+const PIPE_BLUE = rgb('#2f6fae');
 
 function buildWaterPump(lot: Lot): void {
   const c = ctx(lot);
@@ -397,22 +507,51 @@ function buildWaterPump(lot: Lot): void {
   const y0 = 0.008;
   const d = shoreDir(lot);
   const [du, dv] = DIRS[d];
-  // pump house sits on the land side, the intake pipe runs to the shore side
-  const cu = -du * 0.12, cv = -dv * 0.12;
+  const k = Math.min(1.7, Math.min(hu, hv) * 2);
+  // (a = towards the shore, b = across); every box is placed on these two axes
+  const U = (a: number, b: number): number => du * a + dv * b;
+  const V = (a: number, b: number): number => dv * a + du * b;
+  const box = (a: number, b: number, y: number, la: number, h: number, lb: number, col: RGB, top?: RGB): void => {
+    f.box(s, U(a, b), y, V(a, b), du !== 0 ? la : lb, h, du !== 0 ? lb : la, col, top ? { top } : {});
+  };
+  // pump house on the land side, with a water-blue roof
   const wall = wc(lot.era <= 2 ? tintCol(lot, pick(BRICK, lot.r(731)), 732, 0.85) : P.limestone[2]);
-  const hw = du !== 0 ? 0.13 : 0.19, hd = du !== 0 ? 0.19 : 0.13;
+  const ha = -0.17 * k, halfA = 0.15 * k, halfB = 0.23 * k;
+  const cu = U(ha, 0), cv = V(ha, 0);
+  const hw = du !== 0 ? halfA : halfB, hd = du !== 0 ? halfB : halfA;
   f.box(s, cu, y0, cv, hw * 2, 0.17, hd * 2, wall, { top: wc(P.slateDark) });
-  pitchedRoof(f, cu - hw, cv - hd, cu + hw, cv + hd, y0 + 0.17, 0.06, wc(P.slate), { kind: 'hip', overhang: 0.012, gableWall: wall });
-  // intake pipe + valve and a discharge stub
-  const pl = 0.3;
-  const pcu = du * (0.1 + pl / 2) + (dv !== 0 ? 0.07 : 0), pcv = dv * (0.1 + pl / 2) + (du !== 0 ? 0.07 : 0);
-  f.box(s, pcu, y0, pcv, du !== 0 ? pl : 0.045, 0.05, du !== 0 ? 0.045 : pl, wc(P.steel), { top: shade(wc(P.steel), 1.1) });
-  f.cyl(s, pcu - du * 0.04, y0 + 0.05, pcv - dv * 0.04, 0.02, 0.025, wc(P.red), 6);
-  glowBox(c, cu + dv * hw * 0.5, y0 + 0.2, cv + du * hd * 0.5, 0.024);
+  pitchedRoof(f, cu - hw, cv - hd, cu + hw, cv + hd, y0 + 0.17, 0.09, wc(rgb('#3f6f9a')), { kind: 'hip', overhang: 0.014, gableWall: wall });
+  // round intake well of open water on the shore side
+  const wa = 0.23 * k, wr = 0.17 * k;
+  f.cyl(s, U(wa, 0), y0, V(wa, 0), wr, 0.05, wc(P.concrete[1]), 12);
+  disc(f, s, U(wa, 0), V(wa, 0), y0 + 0.0515, wr * 0.8, wc(WATER_DARK), 12);
+  // two fat suction pipes over the rim and a delivery main running off to the side
+  const blue = wc(PIPE_BLUE);
+  const reach = 0.2 * k;
+  for (const side of [-1, 1]) {
+    const b = side * 0.075 * k;
+    box((ha + halfA + reach) / 2, b, y0 + 0.062, reach - ha - halfA, 0.045 * k, 0.045 * k, blue, shade(blue, 1.15));
+    box(reach + 0.012, b, y0 + 0.05, 0.03 * k, 0.062 * k, 0.045 * k, blue);
+    f.cyl(s, U(0.02 * k, b), y0, V(0.02 * k, b), 0.036 * k, 0.1, blue, 8, 0.036 * k, wc(P.red));
+  }
+  const mainB = 0.47 * k - halfB;
+  box(ha, halfB + mainB / 2, y0, 0.07 * k, 0.065 * k, mainB, blue, shade(blue, 1.15));
+  glowBox(c, cu + dv * hw * 0.5, y0 + 0.27, cv + du * hd * 0.5, 0.024);
   if (c.lit > 0) {
     // a lit door panel on the house's street-facing wall
     f.face(c.e, cu - du * hw, cv - dv * hd, -du, -dv, -0.03, 0.03, y0 + 0.02, y0 + 0.09, WIN, 0.95, 0.004);
   }
+  // big red isolating wheel standing on the delivery main
+  const vb = halfB + mainB * 0.3;
+  f.cyl(c.m, U(ha, vb), y0 + 0.065 * k, V(ha, vb), 0.007 * k, 0.03 * k, wc(P.steelDark), 5);
+  f.cyl(c.m, U(ha, vb), y0 + 0.095 * k, V(ha, vb), 0.032 * k, 0.009 * k, wc(P.red), 8);
+  detail(f, () => {
+    // Security fence round the waterworks, gated on the street side
+    fence(f, -hu + 0.025, -hv + 0.025, hu - 0.025, hv - 0.025, 0.034, wc(P.steelDark), 0.2, y0);
+    // Bolted flange on the delivery main and a pump control cabinet beside the house
+    box(ha, halfB + mainB * 0.6, y0, 0.09 * k, 0.082 * k, 0.018, wc(P.steelDark));
+    box(ha, -halfB - 0.06 * k, y0, 0.05, 0.062, 0.05, wc(rgb('#5d6b62')), wc(SAFETY_YELLOW));
+  });
 }
 
 function buildWaterTower(lot: Lot): void {
@@ -462,6 +601,16 @@ function buildWaterTower(lot: Lot): void {
     f.cyl(s, 0, top + 0.13, 0, t + 0.024, 0.026, c.lot.civCol, 12, t + 0.024);
     if (!boarded) glowBox(c, 0, top + 0.192 + (t + 0.02) * 0.45, 0, 0.018, BEACON);
   }
+  detail(f, () => {
+    // Ladder rungs, a catwalk guard rail and the riser main under the tank
+    propLadder(f, 0, b - 0.007, 0, 1, y0, top, wc(P.steelDark), 0.004);
+    for (const [pu, pv] of [[-0.115, -0.115], [0.115, -0.115], [0.115, 0.115], [-0.115, 0.115]]) {
+      f.box(c.m, pu, top + 0.012, pv, 0.007, 0.032, 0.007, wc(P.steelDark));
+    }
+    propHoop(f, 0, 0, top + 0.044, t + 0.034, 0.005, wc(P.steelDark));
+    f.box(c.m, 0, y0, 0, 0.026, top - y0, 0.026, wc(P.steel));
+    if (era > 2) propValve(f, 0.04, 0, y0);
+  });
 }
 
 function buildWaterTreatment(lot: Lot): void {
@@ -497,6 +646,16 @@ function buildWaterTreatment(lot: Lot): void {
   mast(c, L - 0.06, S - 0.06, y0, 0.14);
   mast(c, -L + 0.06, -S + 0.06, y0, 0.14);
   glowBox(c, bu1 - 0.02, y0 + 0.265, (bv0 + bv1) / 2, 0.02, BEACON);
+  detail(g, () => {
+    // Guard rails on the scraper bridges, the feed main to the filter beds and chlorine drums by the plant house
+    for (const cu of [-L * 0.45, L * 0.18]) handrail(g, cu - R + 0.03, cu + R - 0.03, cvv - 0.012, y0 + 0.086, wc(P.steel));
+    const pv = -S + 0.2;
+    g.hcylU(c.m, bu1, fu0, pv, y0 + 0.048, 0.022, wc(rgb('#4f7f95')), 6);
+    for (const k of [0.3, 0.7]) g.box(c.m, bu1 + (fu0 - bu1) * k, y0, pv, 0.016, 0.032, 0.03, wc(P.steelDark));
+    propValve(g, (bu1 + fu0) / 2, pv, y0 + 0.068);
+    propBarrel(g, -L + 0.16, bv1 + 0.05, y0, wc(rgb('#3f7d57')));
+    propBarrel(g, -L + 0.2, bv1 + 0.05, y0, wc(rgb('#3f7d57')));
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -527,6 +686,12 @@ function buildSewageOutfall(lot: Lot): void {
   // stained discharge mouth
   f.face(s, du * 0.43 + du * 0.02, dv * 0.43 + dv * 0.02, du, dv, -0.025, 0.025, y0 + 0.02, y0 + 0.07, rgb('#3b3a2c'), 0, 0.002);
   glowBox(c, hcu + dv * 0.09, y0 + 0.17, hcv + du * 0.09, 0.022);
+  detail(f, () => {
+    // Guard rail on the headwall and a warning plate on the valve house
+    const ax = Math.abs(dv) * 0.05, az = Math.abs(du) * 0.05;
+    propRail(f, du * 0.43 - ax, dv * 0.43 - az, du * 0.43 + ax, dv * 0.43 + az, y0 + 0.1, wc(SAFETY_YELLOW));
+    f.face(s, hcu - du * hw, hcv - dv * hd, -du, -dv, -0.024, 0.024, y0 + 0.04, y0 + 0.08, wc(SAFETY_YELLOW), 0, 0.003);
+  });
 }
 
 function buildSewagePlant(lot: Lot): void {
@@ -563,6 +728,25 @@ function buildSewagePlant(lot: Lot): void {
   }
   mast(c, L - 0.06, 0.0, y0, 0.14);
   mast(c, -L + 0.06, -S + 0.06, y0, 0.14);
+  detail(g, () => {
+    // Bridge guard rails, the yellow biogas main between the digesters, digester ladders and sludge drying beds
+    for (const [tu, tv] of tanks) handrail(g, tu - R + 0.03, tu + R - 0.03, tv - 0.01, y0 + 0.074, wc(P.steel));
+    const a = -S + 0.38, b = S - 0.38;
+    g.hcylV(c.m, a, b, du, y0 + 0.036, 0.016, wc(SAFETY_YELLOW), 6);
+    propValve(g, du, 0.12, y0 + 0.05);
+    for (const [dvv, Rd] of [[-S + 0.22, 0.17], [S - 0.24, 0.15]] as [number, number][]) {
+      propLadder(g, du - 0.04, dvv, 0, 1, y0, y0 + 0.16, wc(P.steelDark), Rd + 0.006);
+    }
+    const tankEdge = -L + R * 3 + 0.2 + R;
+    g.hcylU(c.m, tankEdge + 0.005, du - 0.14, S - R - 0.08, y0 + 0.03, 0.018, wc(rgb('#4f7f95')), 6);
+    const su0 = -L + R * 2 + 0.22, su1 = du - 0.27;
+    if (su1 - su0 > 0.2) {
+      for (const k of [0, 1]) {
+        const v = -S + 0.14 + k * 0.2;
+        g.rbox(s, su0, v, su1, v + 0.15, y0, 0.016, wc(P.concrete[1]), { top: sludge });
+      }
+    }
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -642,6 +826,14 @@ function buildLandfill(lot: Lot): void {
     if (lit > 0 && steps >= 1) {
       f.box(f.b.e, crown.cu, y0 + Hm + 0.055, crown.cv, 0.018, 0.022, 0.018, FLAME, { e: 1 });
     }
+    detail(f, () => {
+      // Baled recyclables, a skip and the site sign by the gate (all kept lower than the mound)
+      f.box(s, -0.17, y0, hv - 0.11, 0.05, 0.028, 0.044, bales, { top: shade(bales, 1.12) });
+      f.box(s, -0.17, y0 + 0.028, hv - 0.11, 0.036, 0.016, 0.036, rubbish);
+      f.box(s, -0.28, y0, hv - 0.11, 0.07, 0.03, 0.046, wc(rgb('#3f5a78')), { top: rubbish });
+      f.box(s, 0.13, y0, hv - 0.09, 0.008, 0.03, 0.008, wc(P.steelDark));
+      f.box(s, 0.13, y0 + 0.03, hv - 0.09, 0.046, 0.024, 0.008, wc(SAFETY_YELLOW));
+    });
     return;
   }
 
@@ -700,6 +892,20 @@ function buildLandfill(lot: Lot): void {
     f.box(f.b.e, -hu + 0.09, y0 + 0.15, hv - 0.09, 0.03, 0.024, 0.03, LAMP, { e: 1 });
     f.box(f.b.e, hu - 0.09, y0 + 0.15, -hv + 0.09, 0.03, 0.024, 0.03, LAMP, { e: 1 });
   }
+  detail(f, () => {
+    // Bulldozer, stacked bales and striped gate posts (ground level, so the mound still shows how full it is)
+    for (const side of [-1, 1]) {
+      f.box(s, side * 0.2, y0, hv - 0.06, 0.024, 0.05, 0.024, wc(SAFETY_YELLOW), { top: wc(TYRE) });
+    }
+    for (const [du, y] of [[0, 0], [0.062, 0], [0.03, 0.032]]) {
+      f.box(s, hu - 0.26 + du, y0 + y, hv - 0.2, 0.056, 0.032, 0.05, y > 0 ? rubbish : bales, { top: shade(bales, 1.12) });
+    }
+    if (boarded) return;
+    const zu = -hu + 0.34, zv = hv - 0.19;
+    f.box(s, zu, y0, zv, 0.09, 0.022, 0.07, wc(TYRE));
+    f.box(s, zu - 0.008, y0 + 0.022, zv, 0.06, 0.03, 0.05, wc(SAFETY_YELLOW));
+    f.box(s, zu + 0.06, y0 + 0.002, zv, 0.012, 0.032, 0.09, wc(P.steelDark));
+  });
 }
 
 function buildCompostYard(lot: Lot): void {
@@ -827,6 +1033,17 @@ function buildCompostYard(lot: Lot): void {
       f.box(s, cu, y0 + 0.11, cv, 0.018, 0.016, 0.018, wc(P.steelDark));
     }
   }
+  detail(f, () => {
+    // Wheelbarrow and water butt in front of the shed, temperature probes stuck in the windrows
+    if (!boarded) propCart(f, su0 + shedW * 0.56, sv1 + 0.028, y0, wc(P.wood), wc(rgb('#4a3723')));
+    propBarrel(f, su0 + 0.024, sv1 + 0.028, y0, wc(rgb('#3f5a78')));
+    for (const [i, k] of [0.3, 0.72].entries()) {
+      const pv = wv0 + (i + 0.5) * rowPitch;
+      const pu = wu0 + (wu1 - wu0) * k;
+      f.box(f.b.m, pu, y0 + 0.007 + windrowH * 0.6, pv, 0.005, 0.044, 0.005, wc(P.steel));
+      for (const side of [-1, 1]) f.face(s, pu, pv, 0, side, -0.007, 0.007, y0 + 0.049 + windrowH * 0.6, y0 + 0.062 + windrowH * 0.6, wc(P.red), 0, 0.003);
+    }
+  });
 }
 
 function buildPlasmaGasifier(lot: Lot): void {
@@ -964,6 +1181,20 @@ function buildPlasmaGasifier(lot: Lot): void {
   fence(g, -L + 0.045, -S + 0.045, L - 0.045, S - 0.045, 0.026, steelTrim, Math.min(0.36, L * 0.35), y0);
   mast(c, L - 0.085, S - 0.085, y0, 0.14);
   mast(c, -L + 0.085, -S + 0.085, y0, 0.14);
+  detail(g, () => {
+    // Reactor ladder, hall roof guard rail, hazard door frame, manifold valves and gate bollards
+    propLadder(g, ru, rv, 0, 1, y0 + 0.028, y0 + 0.028 + Hr, wc(P.steelDark), Rr * 1.07);
+    handrail(g, hu0 + 0.012, hu1 - 0.012, hv1 - 0.012, y0 + hallH, wc(SAFETY_YELLOW));
+    const doorHalf = Math.min(0.09, (hv1 - hv0) * 0.28);
+    for (const side of [-1, 1]) {
+      propStripes(g, hu0, (hv0 + hv1) / 2 + side * (doorHalf + 0.014), -1, 0, -0.011, 0.011, y0 + 0.004, y0 + hallH * 0.4, 0.004);
+    }
+    if (ru - Rr * 0.86 > hu1 + 0.03) {
+      propValve(g, (hu1 + ru - Rr * 0.86) / 2, rv, y0 + Hr * 0.66 + 0.024);
+    }
+    const gateHalf = Math.min(0.36, L * 0.35) / 2;
+    propBollards(g, [[-gateHalf - 0.03, S - 0.09], [gateHalf + 0.03, S - 0.09]], y0, wc(P.steelDark));
+  });
 }
 
 function buildIncinerator(lot: Lot): void {
@@ -977,6 +1208,32 @@ function buildIncinerator(lot: Lot): void {
   g.rbox(s, u0, -S + 0.08, u1, -0.05, y0, 0.42, wall, { top: wc(P.slateDark) });
   g.rbox(s, u0, -0.03, u1 - 0.1, S - 0.1, y0, 0.22, shade(wall, 1.06), { top: wc(P.slate) });
   windowBand(c, (u0 + u1 - 0.1) / 2, S - 0.1, 0, 1, -(u1 - u0 - 0.1) / 2 + 0.07, (u1 - u0 - 0.1) / 2 - 0.07, y0 + 0.15, y0 + 0.2);
+  // green pitched roof on the tipping hall; roof monitor and big draught fans on the boiler hall
+  pitchedRoof(g, u0, -0.028, u1 - 0.1, S - 0.1, y0 + 0.22, 0.1, wc(rgb('#5f7f62')), { kind: 'gable', ridgeU: false, overhang: 0.012, gableWall: shade(wall, 1.06) });
+  const roofV = (-S + 0.08 - 0.05) / 2, roofD = S - 0.13;
+  g.rbox(s, u0 + 0.08, roofV - roofD * 0.34, u1 - 0.08, roofV - roofD * 0.06, y0 + 0.42, 0.07, shade(wall, 1.06), { top: wc(P.steel) });
+  for (let i = 0; i < 3; i++) {
+    const fu = u0 + (u1 - u0) * (0.22 + i * 0.28);
+    g.cyl(s, fu, y0 + 0.42, roofV + roofD * 0.22, Math.min(0.085, roofD * 0.16), 0.03, wc(P.hvac), 8, Math.min(0.085, roofD * 0.16), wc(P.steelDark));
+  }
+  // open waste bunker beside the tipping hall: three low walls and a heap of mixed rubbish
+  const bu0 = u1 - 0.04, bu1 = L - 0.07, bv0 = 0.04, bv1 = S * 0.62;
+  if (bu1 - bu0 > 0.2 && bv1 - bv0 > 0.16) {
+    const conc = wc(CONCRETE);
+    g.rbox(s, bu0, bv0, bu1, bv0 + 0.03, y0, 0.11, conc);
+    for (const su of [bu0, bu1 - 0.03]) g.rbox(s, su, bv0 + 0.03, su + 0.03, bv1, y0, 0.11, conc);
+    const heap = [rgb('#7a6248'), rgb('#8d8a82'), rgb('#4f6f8a'), rgb('#b08a3e'), rgb('#6f7b4a'), rgb('#9a5a48')];
+    const iw = bu1 - bu0 - 0.06, iv = bv1 - bv0 - 0.03;
+    for (let i = 0; i < 6; i++) {
+      const pu = bu0 + 0.03 + iw * (0.18 + 0.32 * (i % 3) + (i > 2 ? 0.04 : 0));
+      const pv = bv0 + 0.03 + iv * (i < 3 ? 0.3 : 0.68);
+      g.hip(s, pu, y0, pv, iw * 0.34, iv * 0.42, 0.07 + lot.r(753 + i) * 0.05, wc(heap[i]));
+    }
+  }
+  // flue-gas filter drums standing on the treatment house
+  for (const dv of [-S + 0.3, -S + 0.56]) {
+    if (dv < -0.18) g.cyl(c.m, u1 + 0.13, y0 + 0.28, dv, 0.07, 0.11, wc(P.hvac), 8, 0.07, wc(P.steel));
+  }
   // furnace glow strip on the boiler hall's front face
   windowBand(c, (u0 + u1) / 2, -0.05, 0, 1, -0.2, 0.2, y0 + 0.3, y0 + 0.34);
   g.face(s, u0 + 0.12, S - 0.1, 0, 1, -0.07, 0.07, y0, y0 + 0.12, wc(P.door), 0, 0.004);
@@ -988,6 +1245,15 @@ function buildIncinerator(lot: Lot): void {
   if (!c.boarded) lorry(g, L - 0.3, S - 0.2, y0, true, wc(rgb('#3f5a48')), wc(P.red));
   mast(c, L - 0.08, S - 0.08, y0, 0.15);
   mast(c, -L + 0.08, S - 0.08, y0, 0.15);
+  detail(g, () => {
+    // Stack ladder, flue duct into the stack, hazard-striped tipping door, a second bay and a refuse skip
+    const cu = Math.min(su, L - 0.14);
+    propLadder(g, cu, -S + 0.3, 0, 1, y0, y0 + 0.55, wc(P.steelDark), 0.074);
+    if (cu - 0.075 > u1 + 0.35) g.hcylU(c.m, u1 + 0.34, cu - 0.05, -S + 0.3, y0 + 0.18, 0.03, wc(P.steelDark), 6);
+    for (const du of [-0.083, 0.083]) propStripes(g, u0 + 0.12 + du, S - 0.1, 0, 1, -0.011, 0.011, y0, y0 + 0.09, 0.005);
+    g.face(s, u0 + 0.34, S - 0.1, 0, 1, -0.06, 0.06, y0, y0 + 0.1, wc(P.steelDark), 0, 0.004);
+    if (u0 + 0.46 < u1 - 0.1) propBollards(g, [[u0 + 0.22, S - 0.06], [u0 + 0.42, S - 0.06]], y0, wc(P.steelDark));
+  });
 }
 
 export const UTILITY_PLANT_BUILDERS: Record<UtilityPlantStructureType, (lot: Lot) => void> = {

@@ -2,7 +2,7 @@
  * Exhaustive 81-StructureType coverage registry for M2 3D buildings & parks.
  * Partition: 1 empty ('none') + 11 M1 transport ('roads3d.ts') + 1 park ('vegetation3d.ts'+'buildings3d.ts') + 68 M2 buildings = 81.
  */
-import type { StructureType } from '../../types.ts';
+import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
 import type { Lot } from './kit.ts';
 import { MODULAR_BUILDERS, ModularStructureType } from './modular.ts';
 import { INDUSTRIAL_BUILDERS, IndustrialStructureType } from './industrial.ts';
@@ -34,7 +34,7 @@ import {
   buildParisianBlock,
   buildPodiumTower,
 } from './archetypes.ts';
-import { cornerSide, coreFactor } from './kit.ts';
+import { cornerSide, coreFactor, hash01 } from './kit.ts';
 import {
   buildBandshell,
   buildBeauxArtsOpera,
@@ -66,6 +66,7 @@ import { pickShopVariant } from './shopVariants.ts';
 import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
 import { pickExplicitWorldStyleVariant, pickOrganicWorldStyleVariant } from './worldStyles.ts';
+import { hasRealWorldDesigns, selectRealWorldDesign } from './realWorld/index.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -289,11 +290,15 @@ const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistr
   pickOrganicWorldStyleVariant, // NYC, Parisian, Tokyo & Nordic architectural styles (461-469)
 ];
 
-/** Explicit world style theme first (if painted on the district), then districtVariant, then round-8 pickers. */
+function realWorldVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
+  return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era')?.build ?? null;
+}
+
+/** Explicit world style theme first (if painted on the district), then real-world looks, then districtVariant, then round-8 pickers. */
 export function pickVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const explicit = pickExplicitWorldStyleVariant(st, lot);
   if (explicit) return explicit;
-  let v = districtVariant(st, lot, d);
+  let v = realWorldVariant(st, lot, d) ?? districtVariant(st, lot, d);
   for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, lot, d);
   return v;
 }
@@ -320,8 +325,15 @@ export const DISTRICT_FREE_TYPES = new Set<M2BuildingStructureType>([
   'forge',
 ]);
 
+function variesByDistrict(st: M2BuildingStructureType): boolean {
+  return DISTRICT_TYPES.has(st) || AD5_INDUSTRY_TYPES.has(st) || AD5_RURAL_UTILITY_TYPES.has(st) || AD5_ROUND7_TYPES.has(st);
+}
+
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
-  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st) && !AD5_RURAL_UTILITY_TYPES.has(st) && !AD5_ROUND7_TYPES.has(st)) return base;
+  if (!variesByDistrict(st)) {
+    if (!hasRealWorldDesigns(st)) return base;
+    return (lot: Lot): void => (realWorldVariant(st, lot, 'mixed') ?? base)(lot);
+  }
   if (DISTRICT_FREE_TYPES.has(st)) {
     // 'mixed' is only a placeholder for the parameter: the types in this set do not read it (see above)
     return (lot: Lot): void => (pickVariant(st, lot, 'mixed') ?? base)(lot);
@@ -340,7 +352,25 @@ function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder
 export function readsNeighbourhood(st: StructureType): boolean {
   const t = st as M2BuildingStructureType;
   if (DISTRICT_FREE_TYPES.has(t)) return false;
-  return DISTRICT_TYPES.has(t) || AD5_INDUSTRY_TYPES.has(t) || AD5_RURAL_UTILITY_TYPES.has(t) || AD5_ROUND7_TYPES.has(t);
+  return variesByDistrict(t);
+}
+
+/** What the inspector shows for a lot drawn with a real-world look. Mirrors the renderer's pick. */
+export function describeRealWorldBuilding(
+  st: StructureType,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  w: number,
+  h: number,
+  era: number,
+  theme: DistrictArchTheme
+): { label: string; inspiredBy: string } | null {
+  if (!hasRealWorldDesigns(st)) return null;
+  const t = st as M2BuildingStructureType;
+  const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
+  const d = selectRealWorldDesign(st, (salt) => hash01(tx, ty, salt), w * h, era, district, theme);
+  return d ? { label: d.label, inspiredBy: d.inspiredBy } : null;
 }
 
 export const BUILDING_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = Object.fromEntries(

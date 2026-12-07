@@ -536,9 +536,11 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
 
     // Shock: max taxes + dense unbuffered factories around housing
     world.setTaxRate(1, 16);
+    // historic: market decline may not shrink them. Otherwise a lucky roll turns one of these struggling factories into
+    // a workshop, whose artisan training hides the shortage this test is about.
     for (let fx = 40; fx <= 44; fx++) {
-      seedCompletedLot(world, 1, fx, roadY - 3, 'factory', { era: 3 });
-      seedCompletedLot(world, 1, fx, roadY + 2, 'factory', { era: 3 });
+      seedCompletedLot(world, 1, fx, roadY - 3, 'factory', { era: 3, historic: true });
+      seedCompletedLot(world, 1, fx, roadY + 2, 'factory', { era: 3, historic: true });
     }
 
     await stepTicks(world, 6, { yieldEvery: 6 });
