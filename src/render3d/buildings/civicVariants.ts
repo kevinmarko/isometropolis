@@ -53,14 +53,14 @@ const ctx = (lot: Lot): { boarded: boolean; lit: number; wc: W } => {
 
 const FLOOD_HEAD = rgb('#fff6dc');
 
-/** Floodlight pylon: lattice-look mast (near-only braces) with a lamp panel lit at night (e = 1). */
+/** Floodlight pylon: lattice-look mast (near-only braces) with steady warm-white lamp panel at night (`2.75`, zero flicker). */
 function floodPylon(f: Frame, u: number, v: number, h: number, lit: boolean): void {
   f.cyl(f.b.m, u, 0.008, v, 0.012, h, P.steel, 6, 0.008);
   detail(f, () => {
     for (let y = 0.08; y < h - 0.04; y += 0.09) f.box(f.b.m, u, y, v, 0.03, 0.004, 0.03, P.steelDark);
   });
   f.box(f.b.m, u, 0.008 + h, v, 0.07, 0.008, 0.02, P.steelDark);
-  if (lit) f.box(f.b.e, u, 0.016 + h, v, 0.07, 0.04, 0.012, FLOOD_HEAD, { e: 1 });
+  if (lit) f.box(f.b.e, u, 0.016 + h, v, 0.07, 0.04, 0.012, FLOOD_HEAD, { e: 2.75 });
   else f.box(f.b.s, u, 0.016 + h, v, 0.07, 0.04, 0.012, rgb('#9aa1a8'));
 }
 
@@ -211,61 +211,87 @@ export function buildBeauxArtsOpera(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 /* botanical_dome → geodesic biomes                                                            */
 /* ------------------------------------------------------------------------------------------ */
-// pale ETFE cushions: solid (not the reflective glass material, which renders these domes dark navy)
-const BIOME_PANEL = rgb('#e2eeec');
-const BIOME_RIB = rgb('#a9b5ba');
+// pale ETFE cushions: solid/emissive (not the reflective glass material, which renders these domes dark navy)
+const BIOME_PANEL = rgb('#b6d8cf');
+const BIOME_RIB = rgb('#8f9ca4');
 
-/** Faceted (geodesic-look) dome with grey meridian ribs (near-only) on a concrete ring wall. */
-function biome(f: Frame, u: number, v: number, R: number, boarded: boolean): void {
-  f.cyl(f.b.s, u, 0.008, v, R * 1.01, 0.03, P.concrete[2], 10, R * 1.01, P.concrete[1]);
-  const y0 = 0.038, hS = 0.85;
-  f.dome(f.b.s, u, y0, v, R, boarded ? rgb('#5a6066') : BIOME_PANEL, 10, 4, hS);
+/** Faceted (geodesic-look) dome with outward-wound brushed-aluminum meridian & latitude ribs + apex oculus. */
+function biome(f: Frame, u: number, v: number, R: number, boarded: boolean, lit: number, nightE = 2.14): void {
+  const active = lit > 0 && !boarded;
+  f.cyl(f.b.s, u, 0.008, v, R * 1.02, 0.032, P.concrete[2], 12, R * 1.02, P.concrete[1]);
+  const y0 = 0.04, hS = 0.86;
+  f.dome(active ? f.b.e : f.b.s, u, y0, v, R, boarded ? rgb('#545c63') : BIOME_PANEL, 12, 4, hS, active ? nightE : 0);
+  // Metallic apex oculus vent ring + subtle warm interior vent glow
+  const apexY = y0 + R * hS - 0.008;
+  f.cyl(f.b.m, u, apexY, v, R * 0.145, 0.015, BIOME_RIB, 10);
+  if (active) {
+    f.cyl(f.b.e, u, apexY + 0.004, v, R * 0.11, 0.014, rgb('#ffdfa0'), 10, R * 0.11, undefined, 2.55);
+  }
   detail(f, () => {
     const rings = 4;
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
       for (let j = 0; j < rings; j++) {
         const p0 = (j / rings) * Math.PI * 0.5, p1 = ((j + 1) / rings) * Math.PI * 0.5;
-        const P0: [number, number, number] = [u + Math.cos(a) * Math.cos(p0) * (R + 0.004), y0 + Math.sin(p0) * (R + 0.004) * hS, v + Math.sin(a) * Math.cos(p0) * (R + 0.004)];
-        const P1: [number, number, number] = [u + Math.cos(a) * Math.cos(p1) * (R + 0.004), y0 + Math.sin(p1) * (R + 0.004) * hS, v + Math.sin(a) * Math.cos(p1) * (R + 0.004)];
+        const P0: [number, number, number] = [u + Math.cos(a) * Math.cos(p0) * (R + 0.005), y0 + Math.sin(p0) * (R + 0.005) * hS, v + Math.sin(a) * Math.cos(p0) * (R + 0.005)];
+        const P1: [number, number, number] = [u + Math.cos(a) * Math.cos(p1) * (R + 0.005), y0 + Math.sin(p1) * (R + 0.005) * hS, v + Math.sin(a) * Math.cos(p1) * (R + 0.005)];
         if (j === rings - 1) break; // ribs stop short of the crown (no degenerate apex slivers)
-        const tu = -Math.sin(a) * 0.003, tv = Math.cos(a) * 0.003;
-        f.quad(f.b.m, [P0[0] - tu, P0[1], P0[2] - tv], [P0[0] + tu, P0[1], P0[2] + tv], [P1[0] + tu, P1[1], P1[2] + tv], [P1[0] - tu, P1[1], P1[2] - tv], BIOME_RIB);
+        const tu = -Math.sin(a) * 0.0045, tv = Math.cos(a) * 0.0045;
+        // Outward-facing CCW quad winding so meridian ribs are never backface-culled
+        f.quad(f.b.m, [P0[0] - tu, P0[1], P0[2] - tv], [P1[0] - tu, P1[1], P1[2] - tv], [P1[0] + tu, P1[1], P1[2] + tv], [P0[0] + tu, P0[1], P0[2] + tv], BIOME_RIB);
       }
+    }
+    for (const frac of [0.25, 0.54]) {
+      const p = frac * Math.PI * 0.5;
+      const rr = Math.cos(p) * (R + 0.006);
+      const yy = y0 + Math.sin(p) * (R + 0.006) * hS;
+      f.cyl(f.b.m, u, yy - 0.0035, v, rr, 0.007, BIOME_RIB, 12, rr);
     }
   });
 }
 
 /**
- * Eden-style biomes: three overlapping faceted glass domes of different sizes on ring walls, a long
- * green-roofed timber visitor centre in front, a pond and planting.
+ * Eden-style biomes: three overlapping faceted ETFE domes of different sizes on ring walls, a long
+ * green-roofed timber visitor centre in front, illuminated lily pond, flower parterres and planting.
  */
 export function buildBiomeDomes(lot: Lot): void {
   const { f, hu, hv, r } = lot;
-  const s = f.b.s;
+  const s = f.b.s, e = f.b.e;
   const { boarded, lit, wc } = ctx(lot);
+  const active = lit > 0 && !boarded;
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawnDark));
-  // gravel paths
-  f.flat(s, -0.03, 0.2, 0.03, hv - 0.04, 0.0095, wc(P.gravel));
-  f.flat(s, -hu + 0.1, 0.36, hu - 0.1, 0.42, 0.0095, wc(P.gravel));
-  biome(f, -hu * 0.28, -hv * 0.2, hu * 0.42, boarded);
-  biome(f, hu * 0.38, -hv * 0.1, hu * 0.3, boarded);
-  biome(f, hu * 0.06, -hv * 0.58, hu * 0.22, boarded);
-  // visitor centre with a sedum roof
+  // Non-overlapping gravel paths (split at cross intersection so zero coplanar overlap)
+  f.rbox(s, -0.05, 0.16, 0.05, 0.358, 0.008, 0.003, wc(P.gravel));
+  f.rbox(s, -0.05, 0.422, 0.05, hv - 0.04, 0.008, 0.003, wc(P.gravel));
+  f.rbox(s, -hu + 0.1, 0.36, hu - 0.1, 0.42, 0.008, 0.003, wc(P.gravel));
+  biome(f, -hu * 0.28, -hv * 0.2, hu * 0.42, boarded, lit, 2.16);
+  biome(f, hu * 0.38, -hv * 0.1, hu * 0.3, boarded, lit, 2.13);
+  biome(f, hu * 0.06, -hv * 0.58, hu * 0.22, boarded, lit, 2.13);
+  // Visitor centre with a lush sedum roof & warm glazed rear walkway connector toward biomes
   const vu0 = -hu * 0.55, vu1 = hu * 0.55, vv0 = hv * 0.5, vv1 = hv * 0.78;
   const top = windowedBlock(f, vu0, vv0, vu1, vv1, 0.008, 1, {
     wall: wc(rgb('#9a7650')), trim: wc(P.woodLight), roof: wc(P.greenRoof[0]), bayW: 0.1, wFrac: 0.8, lit, boarded,
     cornice: false, parapet: true, clutter: false, entrance: false,
   }, lot.tx * 163 + lot.ty);
   if (!boarded) roofGarden(f, vu0 + 0.03, vv0 + 0.03, vu1 - 0.03, vv1 - 0.03, top, lot.tx + 3);
-  // pond + trees + lamps
-  f.rbox(f.b.g, hu * 0.45, hv * 0.28, hu * 0.78, hv * 0.44, 0.009, 0.004, P.water);
+  f.rbox(active ? e : s, -0.1, vv0 - 0.11, 0.1, vv0 - 0.008, 0.012, 0.054, active ? rgb('#ffdfa0') : wc(P.winDay), { e: active ? 2.52 : 0 });
+  f.rbox(s, -0.11, vv0 - 0.115, 0.11, vv0 - 0.006, 0.066, 0.012, wc(P.woodLight));
+  // Subtle illuminated turquoise reflecting pond + flower beds + trees + benches + lamps
+  f.rbox(s, hu * 0.43, hv * 0.26, hu * 0.80, hv * 0.46, 0.008, 0.012, wc(P.limestone[2]));
+  f.rbox(active ? e : s, hu * 0.45, hv * 0.28, hu * 0.78, hv * 0.44, 0.02, 0.004, active ? rgb('#36a4b8') : wc(P.water), { e: active ? 3.14 : 0 });
   if (!boarded) {
-    f.tree(-hu + 0.12, hv - 0.12, 0.48, r(1721));
-    f.tree(hu - 0.12, hv - 0.12, 0.5, r(1722));
-    f.tree(-hu + 0.12, -hv + 0.14, 0.52, r(1723), true);
-    lampPost(f, 0.08, hv - 0.06, 0.008, 0.085, lit > 0);
-    lampPost(f, -0.08, hv - 0.06, 0.008, 0.085, lit > 0);
+    // Vibrant terraced botanical flower parterres on left side opposite the pond
+    f.rbox(s, -hu * 0.78, hv * 0.24, -hu * 0.40, hv * 0.34, 0.008, 0.016, wc(P.hedge));
+    f.rbox(s, -hu * 0.75, hv * 0.26, -hu * 0.43, hv * 0.32, 0.024, 0.01, rgb('#e05872'));
+    f.rbox(s, -hu * 0.78, hv * 0.44, -hu * 0.40, hv * 0.54, 0.008, 0.016, wc(P.hedge));
+    f.rbox(s, -hu * 0.75, hv * 0.46, -hu * 0.43, hv * 0.52, 0.024, 0.01, rgb('#f0b63e'));
+    f.tree(-hu + 0.12, hv - 0.12, 0.54, r(1721), false, 0.008);
+    f.tree(hu - 0.12, hv - 0.12, 0.56, r(1722), false, 0.008);
+    f.tree(-hu + 0.12, -hv + 0.14, 0.58, r(1723), true, 0.008);
+    bench(f, -0.24, hv - 0.1, false, 0.008);
+    bench(f, 0.24, hv - 0.1, false, 0.008);
+    lampPost(f, 0.09, hv - 0.06, 0.008, 0.09, lit > 0);
+    lampPost(f, -0.09, hv - 0.06, 0.008, 0.09, lit > 0);
   }
 }
 
@@ -337,22 +363,74 @@ export function buildTudorManor(lot: Lot): void {
  */
 export function buildMetroPavilion(lot: Lot): void {
   const { f, hu, hv, r } = lot;
-  const s = f.b.s;
+  const s = f.b.s, m = f.b.m;
   const { boarded, lit, wc } = ctx(lot);
+  const on = lit > 0;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b5b0a6')));
   const pavScale = hu >= 0.9 ? Math.min(1.65, 0.78 + hu * 0.34) : 1;
   const u0 = -0.2 * pavScale, u1 = 0.2 * pavScale, v0 = -0.14 * pavScale, v1 = 0.16 * pavScale;
   const h = FLOOR_H * (hu >= 0.9 ? 1.25 : 1.1);
-  f.rbox(s, u0, v0, u1, v1, 0.008, h, wc(P.steelDark), { top: P.flatRoof[1] });
-  windowsAround(f, u0, v0, u1, v1, [0.012], lot.tx * 173 + lot.ty, { bays: hu >= 0.9 ? 6 : 4, wFrac: 0.92, winH: h - 0.012, lit, glass: true, warm: true, noFloors: true });
-  // cantilevered roof slab
-  f.rbox(s, u0 - 0.1, v0 - 0.06, u1 + 0.1, v1 + 0.12, 0.008 + h, 0.014, wc(rgb('#d9dcdf')), { top: wc(rgb('#eef0f2')) });
-  // totem: dark pylon with a red panel and a white "M" plate
+  // Cohesive illuminated modern architectural glass box (steady `2.20` — zero flickering checkerboard!) + dark steel mullions
+  f.rbox(s, u0, v0, u1, v1, 0.008, 0.006, wc(P.steelDark));
+  f.rbox(
+    on ? f.b.e : f.b.g,
+    u0 + 0.004,
+    v0 + 0.004,
+    u1 - 0.004,
+    v1 - 0.004,
+    0.014,
+    h - 0.006,
+    on ? rgb('#d8e8f0') : rgb('#7fa0b5'),
+    on ? { e: 2.2 } : {}
+  );
+  // Recessed dark escalator doorway portal on street face (+v) + crisp steel perimeter mullions & transom
+  f.face(s, 0, v1 - 0.004, 0, 1, -0.068 * pavScale, 0.068 * pavScale, 0.014, 0.014 + h * 0.72, rgb('#1e242c'), 0, 0.006);
+  const bays = hu >= 0.9 ? 4 : 3;
+  for (let i = 0; i <= bays; i++) {
+    const mu = u0 + (i / bays) * (u1 - u0);
+    f.box(m, mu, 0.014, v1 + 0.001, 0.008, h - 0.006, 0.008, P.steelDark);
+    f.box(m, mu, 0.014, v0 - 0.001, 0.008, h - 0.006, 0.008, P.steelDark);
+  }
+  for (const mv of [(v0 + v1) * 0.5]) {
+    f.box(m, u0 - 0.001, 0.014, mv, 0.008, h - 0.006, 0.008, P.steelDark);
+    f.box(m, u1 + 0.001, 0.014, mv, 0.008, h - 0.006, 0.008, P.steelDark);
+  }
+  f.rbox(m, u0 - 0.003, v0 - 0.003, u1 + 0.003, v1 + 0.003, 0.014 + h * 0.72, 0.006, P.steelDark);
+  // Cantilevered white roof slab + framed flush central 5th-facade skylight (`2.14`) + slender front steel columns
+  const roofY = 0.008 + h;
+  f.rbox(s, u0 - 0.1, v0 - 0.06, u1 + 0.1, v1 + 0.12, roofY, 0.014, wc(rgb('#d9dcdf')), { top: wc(rgb('#eef0f2')) });
+  for (const cu of [u0 - 0.072, u1 + 0.072]) {
+    f.cyl(m, cu, 0.008, v1 + 0.088, 0.008, h, P.steelDark, 6);
+  }
+  f.rbox(m, u0 + 0.03, v0 + 0.025, u1 - 0.03, v1 - 0.025, roofY + 0.014, 0.01, P.steelDark);
+  f.rbox(
+    on ? f.b.e : f.b.g,
+    u0 + 0.044,
+    v0 + 0.038,
+    u1 - 0.044,
+    v1 - 0.038,
+    roofY + 0.02,
+    0.008,
+    on ? rgb('#d8e8f0') : rgb('#89b2c7'),
+    on ? { e: 2.14 } : {}
+  );
+  // Visible illuminated warm-white canopy fascia strip wrapping front & sides of the roof lip (`2.55`)
+  if (on) {
+    const rw = (u1 + 0.1 - (u0 - 0.1)) * 0.5 - 0.006;
+    const rd = (v1 + 0.12 - (v0 - 0.06)) * 0.5 - 0.006;
+    const midV = (v0 - 0.06 + v1 + 0.12) * 0.5;
+    f.face(f.b.e, 0, v1 + 0.12, 0, 1, -rw, rw, roofY + 0.003, roofY + 0.011, rgb('#fff2d4'), 2.55, 0.002);
+    f.face(f.b.e, u1 + 0.1, midV, 1, 0, -rd, rd, roofY + 0.003, roofY + 0.011, rgb('#fff2d4'), 2.55, 0.002);
+    f.face(f.b.e, u0 - 0.1, midV, -1, 0, -rd, rd, roofY + 0.003, roofY + 0.011, rgb('#fff2d4'), 2.55, 0.002);
+  }
+  // Tall double-sided "M" totem pylon (`0.24` tall) with steady crimson panel (`3.35`) & crisp white M inset (`2.70`)
   const tu = hu - 0.12, tv = hv - 0.12;
-  f.rbox(s, tu - 0.025, tv - 0.012, tu + 0.025, tv + 0.012, 0.008, 0.17, rgb('#2a2d31'));
-  const on = lit > 0;
-  f.face(on ? f.b.e : s, tu, tv + 0.012, 0, 1, -0.02, 0.02, 0.12, 0.17, on ? rgb('#e0443a') : rgb('#b8382f'), on ? 0.95 : 0, 0.002);
-  f.face(on ? f.b.e : s, tu, tv + 0.012, 0, 1, -0.012, 0.012, 0.13, 0.16, on ? rgb('#fff4e0') : P.white, on ? 0.95 : 0, 0.0035);
+  f.rbox(s, tu - 0.028, tv - 0.014, tu + 0.028, tv + 0.014, 0.008, 0.24, rgb('#2a2d31'));
+  for (const dir of [1, -1] as Array<1 | -1>) {
+    const fv = tv + dir * 0.014;
+    f.face(on ? f.b.e : s, tu, fv, 0, dir, -0.024, 0.024, 0.175, 0.24, on ? rgb('#e0443a') : rgb('#b8382f'), on ? 3.35 : 0, 0.002);
+    f.face(on ? f.b.e : s, tu, fv, 0, dir, -0.014, 0.014, 0.188, 0.228, on ? rgb('#fff4e0') : P.white, on ? 2.7 : 0, 0.0035);
+  }
   const hasBridge = emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: 0.008, towerAlign: 'neg' });
   if (!boarded) {
     if (!hasBridge) {
@@ -384,112 +462,211 @@ export function buildBusGarage(lot: Lot): void {
   const H = FLOOR_H * 1.6;
   const y0 = 0.008;
   f.rbox(s, u0, v0, u1, v1, y0, H, brick, { top: shade(brick, 0.7) });
-  // roller doors on the apron face + clerestory windows
+  // roller doors on the apron face + steady warm bay transom lights (`2.52`) & clerestory windows
+  const on = lit > 0 && !boarded;
   const doors = 3;
   for (let i = 0; i < doors; i++) {
     const cu = u0 + ((i + 0.5) / doors) * (u1 - u0);
     f.face(s, cu, v1, 0, 1, -0.09, 0.09, y0, y0 + H * 0.68, wc(shade(P.steel, 1.15)), 0, 0.004);
+    f.face(on ? f.b.e : f.b.g, cu, v1, 0, 1, -0.08, 0.08, y0 + H * 0.74, y0 + H * 0.86, on ? rgb('#ffe2a0') : P.winDay, on ? 2.52 : 0, 0.005);
     detail(f, () => {
       for (let k = 1; k < 5; k++) f.face(s, cu, v1, 0, 1, -0.09, 0.09, y0 + k * H * 0.136, y0 + k * H * 0.136 + 0.003, shade(P.steel, 0.9), 0, 0.0055);
     });
   }
   windowsAround(f, u0, v0, u1, v1, [y0 + H * 0.76], lot.tx * 179 + lot.ty, { bays: 6, wFrac: 0.7, winH: H * 0.16, lit, noFloors: true }, [1, 2, 3]);
-  // sawtooth roof (teeth along v, glazing facing -v)
+  // Street-facing sawtooth roof (vertical glazed monitors face +v toward apron/camera with soft warm `2.16` workshop glow!)
   const ry = y0 + H;
   const teeth = 4;
   const tw = (v1 - v0) / teeth;
   for (let i = 0; i < teeth; i++) {
     const a = v0 + i * tw, b = a + tw;
-    f.quad(s, [u0, ry, b - 0.002], [u1, ry, b - 0.002], [u1, ry + 0.06, a], [u0, ry + 0.06, a], wc(rgb('#5b5f63')));
-    f.quad(f.b.g, [u1, ry, a], [u0, ry, a], [u0, ry + 0.06, a], [u1, ry + 0.06, a], boarded ? rgb('#3a4048') : rgb('#9fbccb'));
-    f.tri(s, [u1, ry, b - 0.002], [u1, ry, a], [u1, ry + 0.06, a], shade(brick, 0.9));
-    f.tri(s, [u0, ry, a], [u0, ry, b - 0.002], [u0, ry + 0.06, a], shade(brick, 0.9));
+    const vb = b - 0.002;
+    f.quad(s, [u1, ry, a], [u0, ry, a], [u0, ry + 0.068, vb], [u1, ry + 0.068, vb], wc(rgb('#5b5f63')));
+    f.quad(on ? f.b.e : f.b.g, [u0, ry, vb], [u1, ry, vb], [u1, ry + 0.068, vb], [u0, ry + 0.068, vb], boarded ? rgb('#3a4048') : rgb('#a8c8d6'), on ? 2.16 : 0);
+    f.tri(s, [u1, ry, a], [u1, ry + 0.068, vb], [u1, ry, vb], shade(brick, 0.9));
+    f.tri(s, [u0, ry, a], [u0, ry, vb], [u0, ry + 0.068, vb], shade(brick, 0.9));
   }
   if (boarded) {
     emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: y0, towerAlign: 'neg' });
     return;
   }
-  // buses on the apron
+  // Detailed transit buses parked on the apron (windshields, roof AC pods, destination LED headers & wheels)
   const busCol = wc(tintCol(lot, lot.civCol, 1752, 0.9));
   const nb = 2 + Math.floor(r(1753) * 2);
   for (let i = 0; i < nb; i++) {
     const bu = u0 + 0.1 + i * 0.15;
     if (bu > u1 - 0.3) break;
     const bv = (v1 + hv) / 2 - 0.02;
-    f.box(f.b.m, bu, y0 + 0.006, bv, 0.07, 0.06, 0.26, busCol, { top: P.white });
-    f.box(f.b.g, bu, y0 + 0.036, bv, 0.074, 0.018, 0.24, P.winDay); // 2 mm proud of the body
+    f.box(s, bu, y0, bv, 0.066, 0.01, 0.22, rgb('#23262b'));
+    f.box(f.b.m, bu, y0 + 0.01, bv, 0.07, 0.056, 0.26, busCol, { top: P.white });
+    f.box(f.b.g, bu, y0 + 0.038, bv, 0.074, 0.018, 0.24, P.winDay); // 2 mm proud of the body
+    detail(f, () => {
+      // Rooftop HVAC pod & illuminated amber route destination header
+      f.box(s, bu, y0 + 0.066, bv - 0.02, 0.044, 0.01, 0.08, wc(P.hvac));
+      if (lit > 0) f.box(f.b.e, bu, y0 + 0.054, bv + 0.131, 0.042, 0.008, 0.004, rgb('#ffd87a'), { e: 2.65 });
+    });
   }
-  // fuel canopy with a lit fascia
+  // Fuel & wash canopy with 3-sided steady lit fascia (`3.36`), lit pump display & apron lamp standards
   const cu0 = u1 - 0.22, cu1 = u1 - 0.02, cv0 = v1 + 0.12, cv1 = hv - 0.04;
   f.rbox(s, cu0, cv0, cu1, cv1, y0 + 0.1, 0.018, wc(rgb('#e8e8e4')));
   for (const pu of [cu0 + 0.04, cu1 - 0.04]) f.box(f.b.m, pu, y0, (cv0 + cv1) / 2, 0.014, 0.1, 0.014, P.steel);
-  if (lit > 0) f.face(f.b.e, (cu0 + cu1) / 2, cv1, 0, 1, -(cu1 - cu0) / 2 + 0.004, (cu1 - cu0) / 2 - 0.004, y0 + 0.104, y0 + 0.114, busCol, 0.95, 0.002);
-  else f.face(s, (cu0 + cu1) / 2, cv1, 0, 1, -(cu1 - cu0) / 2 + 0.004, (cu1 - cu0) / 2 - 0.004, y0 + 0.104, y0 + 0.114, busCol, 0, 0.002);
+  const fasCol = on ? mix(busCol, P.white, 0.35) : busCol;
+  const fasBat = on ? f.b.e : s;
+  const fasE = on ? 3.36 : 0;
+  const fhw = (cu1 - cu0) / 2 - 0.004, fhd = (cv1 - cv0) / 2 - 0.004;
+  const fcu = (cu0 + cu1) / 2, fcv = (cv0 + cv1) / 2;
+  f.face(fasBat, fcu, cv1, 0, 1, -fhw, fhw, y0 + 0.101, y0 + 0.117, fasCol, fasE, 0.002);
+  f.face(fasBat, cu1, fcv, 1, 0, -fhd, fhd, y0 + 0.101, y0 + 0.117, fasCol, fasE, 0.002);
+  f.face(fasBat, cu0, fcv, -1, 0, -fhd, fhd, y0 + 0.101, y0 + 0.117, fasCol, fasE, 0.002);
+  if (on) {
+    f.rbox(f.b.e, cu0 + 0.018, cv0 + 0.018, cu1 - 0.018, cv1 - 0.018, y0 + 0.095, 0.004, rgb('#fff2cc'), { e: 2.56 });
+  }
+  lampPost(f, -hu + 0.08, hv - 0.06, y0, 0.088, on);
+  lampPost(f, cu0 - 0.05, hv - 0.06, y0, 0.088, on);
+  detail(f, () => {
+    f.box(s, fcu, y0, fcv, 0.036, 0.048, 0.024, wc(P.red), { top: P.white });
+    if (on) f.face(f.b.e, fcu, fcv + 0.012, 0, 1, -0.012, 0.012, y0 + 0.026, y0 + 0.042, rgb('#e8f6ff'), 2.55, 0.002);
+  });
   emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: y0, towerAlign: 'neg' });
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* amphitheater → bandshell over terraced lawns                                                */
+/* amphitheater → Hollywood-Bowl acoustic bandshell over tiered lawn & benches                 */
 /* ------------------------------------------------------------------------------------------ */
 /**
- * Open-air bandshell: a quarter-sphere white shell (double-sided, warm-lit inside at night, e = 0.9) over a
- * timber stage, semicircular grass terraces with stone risers facing it, light masts and trees.
+ * Open-air bandshell: grand scaled concentric white acoustic shell (warm-lit inside at night, steady 2.62)
+ * over a timber stage with footlights, twin backstage wings, curved lawn seating terraces with wooden benches,
+ * perimeter stone walkway, floodlight masts and framing trees.
  */
 export function buildBandshell(lot: Lot): void {
   const { f, hu, hv, r } = lot;
-  const s = f.b.s;
+  const s = f.b.s, m = f.b.m, e = f.b.e;
   const { boarded, lit, wc } = ctx(lot);
+  const on = lit > 0 && !boarded;
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawnDark));
-  const uc = 0, vc = -hv * 0.18;
-  // terraces: annular half rings on the +v side, stepping up away from the stage
+  const uc = 0, vc = -hv * 0.22;
+  // Scale acoustic bandshell cleanly to lot size (heroic Hollywood-Bowl presence on 2x2 lots!)
+  const R = Math.min(0.42, Math.min(hu, hv) * 0.36);
+  const stageHW = R + 0.045;
+  // Curved terraced lawn seating bowl stepping up away from the stage
   const tiers = 4;
-  const rIn = 0.24, rOut = Math.min(hu, hv) - 0.06 - Math.max(0, vc) - 0.02;
-  const seg = 12;
-  const grassA = wc(rgb('#6a9c48')), grassB = wc(rgb('#5f9040')), riser = wc(P.limestone[1]);
-  for (let t = 0; t < tiers; t++) {
-    const ra = rIn + ((rOut - rIn) * t) / tiers, rb = rIn + ((rOut - rIn) * (t + 1)) / tiers;
-    const y = 0.016 + t * 0.016, yPrev = t === 0 ? 0.008 : 0.016 + (t - 1) * 0.016;
-    for (let i = 0; i < seg; i++) {
-      const a0 = (i / seg) * Math.PI, a1 = ((i + 1) / seg) * Math.PI;
-      const P = (rr: number, a: number, yy: number): [number, number, number] => [uc + Math.cos(a) * rr, yy, vc + Math.sin(a) * rr];
-      f.quad(s, P(ra, a0, y), P(ra, a1, y), P(rb, a1, y), P(rb, a0, y), t % 2 === 0 ? grassA : grassB);
-      f.quad(s, P(ra, a0, yPrev), P(ra, a1, yPrev), P(ra, a1, y), P(ra, a0, y), riser);
-      if (t === tiers - 1) f.quad(s, P(rb, a1, 0.008), P(rb, a0, 0.008), P(rb, a0, y), P(rb, a1, y), riser);
+  const rIn = R + 0.08;
+  const rOut = Math.min(hu - 0.08, hv - vc - 0.08);
+  const seg = 14;
+  const grassA = wc(rgb('#6b9d49')), grassB = wc(rgb('#5d8e3f')), riser = wc(P.limestone[1]);
+  if (rOut > rIn + 0.1) {
+    for (let t = 0; t < tiers; t++) {
+      const ra = rIn + ((rOut - rIn) * t) / tiers, rb = rIn + ((rOut - rIn) * (t + 1)) / tiers;
+      const y = 0.018 + t * 0.02, yPrev = t === 0 ? 0.008 : 0.018 + (t - 1) * 0.02;
+      for (let i = 0; i < seg; i++) {
+        const a0 = (i / seg) * Math.PI, a1 = ((i + 1) / seg) * Math.PI;
+        const P = (rr: number, a: number, yy: number): [number, number, number] => [uc + Math.cos(a) * rr, yy, vc + Math.sin(a) * rr];
+        f.quad(s, P(ra, a0, y), P(ra, a1, y), P(rb, a1, y), P(rb, a0, y), t % 2 === 0 ? grassA : grassB);
+        f.quad(s, P(ra, a0, yPrev), P(ra, a1, yPrev), P(ra, a1, y), P(ra, a0, y), riser);
+        if (t === tiers - 1) f.quad(s, P(rb, a1, 0.008), P(rb, a0, 0.008), P(rb, a0, y), P(rb, a1, y), riser);
+      }
+      f.quad(s, [uc + rb, 0.008, vc], [uc + ra, 0.008, vc], [uc + ra, y, vc], [uc + rb, y, vc], riser);
+      f.quad(s, [uc - ra, 0.008, vc], [uc - rb, 0.008, vc], [uc - rb, y, vc], [uc - ra, y, vc], riser);
     }
-    // straight ends of the half ring (on the stage-side diameter line)
-    f.quad(s, [uc + rb, 0.008, vc], [uc + ra, 0.008, vc], [uc + ra, y, vc], [uc + rb, y, vc], riser);
-    f.quad(s, [uc - ra, 0.008, vc], [uc - rb, 0.008, vc], [uc - rb, y, vc], [uc - ra, y, vc], riser);
   }
-  // stage
-  // stage deck covers the whole shell footprint so the shell rim sits on it
-  f.rbox(s, -0.22, vc - 0.24, 0.22, vc + 0.04, 0.008, 0.024, wc(P.woodLight), { top: wc(P.wood) });
-  // quarter-sphere shell behind the stage (azimuth pi..2pi = the -v half), outer white, inner warm
-  const R = 0.2, y0 = 0.032;
+  // Curved paved orchestra plaza in front of the timber stage
+  f.cyl(s, uc, 0.008, vc + 0.02, rIn - 0.015, 0.006, wc(P.limestone[2]), 14);
+  // Elevated timber performance stage deck
+  f.rbox(s, -stageHW, vc - R - 0.05, stageHW, vc + 0.06, 0.008, 0.03, wc(P.woodLight), { top: wc(P.wood) });
+  // Quarter-sphere acoustic shell behind the stage (outer crisp white, inner ring-graded warm stage uplight 2.32..2.18!)
+  const y0 = 0.038;
   const scv = vc - 0.02;
-  const outerCol = wc(rgb('#f2f1ec'));
-  const on = lit > 0;
-  const innerCol = on ? rgb('#ffe2b0') : wc(rgb('#e6dccb'));
-  const rings = 4, az = 10;
+  const outerCol = wc(rgb('#f4f2ec'));
+  const dayInner = wc(rgb('#e6dccb'));
+  const rings = 5, az = 12;
   const SP = (rr: number, a: number, p: number): [number, number, number] => [uc + Math.cos(a) * Math.cos(p) * rr, y0 + Math.sin(p) * rr, scv + Math.sin(a) * Math.cos(p) * rr];
   for (let j = 0; j < rings; j++) {
     const p0 = (j / rings) * Math.PI * 0.5, p1 = ((j + 1) / rings) * Math.PI * 0.5;
+    const ringE = on ? 2.32 - j * 0.035 : 0;
+    const ringCol = on ? mix(rgb('#ffd280'), rgb('#e8b26e'), j / (rings - 1)) : dayInner;
     for (let i = 0; i < az; i++) {
       const a0 = Math.PI + (i / az) * Math.PI, a1 = Math.PI + ((i + 1) / az) * Math.PI;
-      const Ri = R - 0.004;
+      const Ri = R - 0.005;
       if (j === rings - 1) {
         f.tri(s, SP(R, a0, p0), SP(R, a0, p1), SP(R, a1, p0), outerCol);
-        f.tri(on ? f.b.e : s, SP(Ri, a1, p0), SP(Ri, a0, p1), SP(Ri, a0, p0), innerCol, on ? 0.9 : 0);
+        f.tri(on ? e : s, SP(Ri, a1, p0), SP(Ri, a0, p1), SP(Ri, a0, p0), ringCol, ringE);
       } else {
         f.quad(s, SP(R, a0, p0), SP(R, a0, p1), SP(R, a1, p1), SP(R, a1, p0), outerCol);
-        f.quad(on ? f.b.e : s, SP(Ri, a1, p0), SP(Ri, a1, p1), SP(Ri, a0, p1), SP(Ri, a0, p0), innerCol, on ? 0.9 : 0);
+        f.quad(on ? e : s, SP(Ri, a1, p0), SP(Ri, a1, p1), SP(Ri, a0, p1), SP(Ri, a0, p0), ringCol, ringE);
       }
     }
   }
-  // light masts + trees
-  for (const sg of [-1, 1]) floodPylon(f, sg * (hu - 0.07), vc - 0.15, 0.3, on);
+  // Hollywood-Bowl concentric outer proscenium rim + 2 inner acoustic arch reveal ribs delineating shell curvature
+  f.barrelV(m, -R - 0.012, R + 0.012, scv - 0.012, scv + 0.012, y0, R + 0.012, wc(rgb('#eceae0')), 12);
+  for (const frac of [0.32, 0.62]) {
+    const rArc = Math.sqrt(Math.max(0.01, R * R - (R * frac) * (R * frac))) - 0.008;
+    const av = scv - R * frac;
+    f.barrelV(s, -rArc, rArc, av - 0.006, av + 0.006, y0, rArc, wc(rgb('#d6cebe')), 12);
+  }
+  // Warm stage footlights along the front lip of the performance deck + gentle orchestra-rim terrace guide bollards (`2.54`)
+  if (on) {
+    for (const fu of [-stageHW * 0.65, -stageHW * 0.22, stageHW * 0.22, stageHW * 0.65]) {
+      f.box(e, fu, y0, vc + 0.048, 0.022, 0.012, 0.014, rgb('#ffe6a8'), { e: 2.68 });
+    }
+    if (rOut > rIn + 0.1) {
+      for (let k = 0; k < 5; k++) {
+        const a = 0.22 + (k / 4) * (Math.PI - 0.44);
+        const bu = uc + Math.cos(a) * (rIn - 0.028), bv = vc + Math.sin(a) * (rIn - 0.028);
+        f.cyl(m, bu, 0.014, bv, 0.006, 0.018, P.steelDark, 5);
+        f.box(e, bu, 0.032, bv, 0.013, 0.012, 0.013, rgb('#ffdca0'), { e: 2.54 });
+      }
+    }
+  }
+  // Twin backstage sound/dressing wings tucked cleanly behind `vc` (zero interpenetration with curved seating risers!)
+  if (hu >= 0.8) {
+    for (const sgn of [-1, 1]) {
+      const wu0 = sgn < 0 ? -stageHW - 0.16 : stageHW + 0.02;
+      const wu1 = sgn < 0 ? -stageHW - 0.02 : stageHW + 0.16;
+      f.rbox(s, wu0, vc - R * 0.72, wu1, vc - 0.02, 0.008, 0.095, wc(P.limestone[1]), { top: wc(P.slateDark) });
+      if (on) f.face(e, (wu0 + wu1) * 0.5, vc - 0.02, 0, 1, -0.04, 0.04, 0.045, 0.075, rgb('#ffe2a0'), 2.48, 0.003);
+    }
+  }
+  // Curved audience seating benches emitted via local polar quads (100% tangent & f.rot-invariant!) + sound booth
+  detail(f, () => {
+    if (!boarded && rOut > rIn + 0.1) {
+      const wood = wc(P.wood), woodSide = shade(wood, 0.86);
+      const BP = (rr: number, a: number, yy: number): [number, number, number] => [uc + Math.cos(a) * rr, yy, vc + Math.sin(a) * rr];
+      for (let t = 0; t < tiers; t++) {
+        const rMid = rIn + ((rOut - rIn) * (t + 0.52)) / tiers;
+        const yT = 0.018 + t * 0.02 + 0.0005;
+        const yTop = yT + 0.015;
+        const ra = rMid - 0.01, rb = rMid + 0.01;
+        const da = 0.036 / rMid;
+        const count = 4 + t;
+        for (let k = 0; k < count; k++) {
+          const a = 0.22 + (k / (count - 1)) * (Math.PI - 0.44);
+          const a0 = a - da, a1 = a + da;
+          f.quad(s, BP(ra, a0, yTop), BP(ra, a1, yTop), BP(rb, a1, yTop), BP(rb, a0, yTop), wood);
+          f.quad(s, BP(ra, a0, yT), BP(ra, a1, yT), BP(ra, a1, yTop), BP(ra, a0, yTop), woodSide);
+          f.quad(s, BP(rb, a1, yT), BP(rb, a0, yT), BP(rb, a0, yTop), BP(rb, a1, yTop), woodSide);
+          f.quad(s, BP(rb, a0, yT), BP(ra, a0, yT), BP(ra, a0, yTop), BP(rb, a0, yTop), woodSide);
+          f.quad(s, BP(ra, a1, yT), BP(rb, a1, yT), BP(rb, a1, yTop), BP(ra, a1, yTop), woodSide);
+        }
+      }
+      // Mixing / sound control pavilion at the back of the amphitheater bowl
+      if (hv - (vc + rOut) > 0.06) {
+        f.box(s, 0, 0.008, hv - 0.085, 0.12, 0.052, 0.06, wc(P.woodLight), { top: wc(P.slateDark) });
+      }
+    }
+  });
+  // Light masts + framing trees & park lanterns
+  for (const sg of [-1, 1]) floodPylon(f, sg * (hu - 0.08), vc - 0.12, 0.34, on);
   if (!boarded) {
-    f.tree(-hu + 0.1, -hv + 0.1, 0.5, r(1761));
-    f.tree(hu - 0.1, -hv + 0.1, 0.5, r(1762), true);
+    for (const [tu, tv, sd, conifer] of [
+      [-hu + 0.12, -hv + 0.12, 1761, false],
+      [hu - 0.12, -hv + 0.12, 1762, true],
+      [-hu + 0.13, hv - 0.12, 1763, false],
+      [hu - 0.13, hv - 0.12, 1764, false],
+    ] as Array<[number, number, number, boolean]>) {
+      f.tree(tu, tv, 0.56, r(sd), conifer, 0.008);
+    }
+    lampPost(f, -0.22, hv - 0.055, 0.008, 0.088, on);
+    lampPost(f, 0.22, hv - 0.055, 0.008, 0.088, on);
   }
   void hash01;
 }

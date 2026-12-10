@@ -1060,8 +1060,8 @@ export class StreetLife3D {
     this.signalMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
     this.particleMat = createStreetParticleMaterial();
 
-    // 1. Live glowing R/Y/G traffic signal lenses (protrudes cleanly out both ±Z faces of 0.028 yellow housing + visor)
-    this.signalGeo = new THREE.BoxGeometry(0.02, 0.02, 0.036);
+    // 1. Live glowing R/Y/G traffic signal lenses (protrudes cleanly out both ±Z faces of 0.020 yellow housing + visor)
+    this.signalGeo = new THREE.BoxGeometry(0.014, 0.014, 0.026);
     this.signalMesh = new THREE.InstancedMesh(this.signalGeo, this.signalMat, SIGNAL_CAP);
     this.signalMesh.name = 'dyn-traffic-signals';
     this.signalMesh.frustumCulled = false;
@@ -1901,11 +1901,11 @@ export class StreetLife3D {
           const hg = cg * 1.15 * haloGain;
           const hb = cb * 1.15 * haloGain;
           if (h.axis === 'NS') {
-            emitter.emitLight(h.headX, lensY, h.headZ + 0.017, hr, hg, hb, 0.024);
-            emitter.emitLight(h.headX, lensY, h.headZ - 0.017, hr, hg, hb, 0.024);
+            emitter.emitLight(h.headX, lensY, h.headZ + 0.013, hr, hg, hb, 0.019);
+            emitter.emitLight(h.headX, lensY, h.headZ - 0.013, hr, hg, hb, 0.019);
           } else {
-            emitter.emitLight(h.headX + 0.017, lensY, h.headZ, hr, hg, hb, 0.024);
-            emitter.emitLight(h.headX - 0.017, lensY, h.headZ, hr, hg, hb, 0.024);
+            emitter.emitLight(h.headX + 0.013, lensY, h.headZ, hr, hg, hb, 0.019);
+            emitter.emitLight(h.headX - 0.013, lensY, h.headZ, hr, hg, hb, 0.019);
           }
         }
       }

@@ -223,10 +223,10 @@ describe('Intersection traffic signal poles in surfaceRoads.ts', () => {
         expect(lodB.emissive.lodNear!.pos.length, `${style} zero static nearOnly emissives`).toBe(0);
         // Extended cantilever reach & elevated clearance above tall buses/trucks
         for (const p of layout!.poles) {
-          expect(p.armLen).toBeCloseTo(0.19, 5);
-          expect(p.housingHeight).toBeCloseTo(0.078, 5);
-          expect(p.housingBaseOffsetY).toBeGreaterThanOrEqual(0.154 + layout!.sidewalkH - 1e-5);
-          expect(Math.hypot(p.headU - p.u, p.headV - p.v)).toBeCloseTo(0.155, 5);
+          expect(p.armLen).toBeCloseTo(0.165, 5);
+          expect(p.housingHeight).toBeCloseTo(0.056, 5);
+          expect(p.housingBaseOffsetY).toBeGreaterThanOrEqual(0.162 + layout!.sidewalkH - 1e-5);
+          expect(Math.hypot(p.headU - p.u, p.headV - p.v)).toBeCloseTo(0.135, 5);
         }
 
         // Emit into plain batches & verify COPLANAR_STRICT === 0 (including even tile where street lamps emit!)
@@ -456,7 +456,7 @@ describe('StreetLife3D runtime lifecycle, seasonal vehicles, signals, and repair
     sigMesh.getColorAt(1, c1);
     expect(c0.g).toBeGreaterThan(c0.r * 50); // NS now pure emerald green
     expect(c1.r).toBeGreaterThan(c1.g * 50); // EW now pure ruby red
-    const nightHalos = lights.filter((l) => Math.abs(l.size - 0.024) < 1e-4 && l.y >= p0.y - 0.01);
+    const nightHalos = lights.filter((l) => Math.abs(l.size - 0.019) < 1e-4 && l.y >= p0.y - 0.01);
     expect(nightHalos.length).toBe(4); // 2 faces x 2 signal heads
 
     // At t = 0.44 * 8.4 (day): EW = warm amber yellow (middle)
