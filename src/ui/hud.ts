@@ -1,10 +1,13 @@
 import { SoundEngine } from '../audio.ts';
 import { CASINO_THEME_DEFS } from '../sim/nightlife.ts';
 import {
+  SKYSCRAPER_UPGRADE_MIN_DEMAND,
+  ZONE_UPGRADE_MIN_DEMAND,
   computeCityAttractiveness,
   computeEconomyBreakdown,
   diagnoseTileUpgrade,
   highestSupportedTier,
+  isProtectedSkyscraper,
 } from '../sim/civAi.ts';
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
@@ -48,7 +51,14 @@ import { tileStyleEra } from '../render/styleEra.ts';
 import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
 import { describeRealWorldBuilding } from '../render3d/buildings/registry.ts';
 import { computeDistrictSummaries, getDistrictForTile, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
-import { computeDesirability, isInDeclineGrace, shouldDecline } from '../sim/desirability.ts';
+import {
+  computeDesirability,
+  declineScoreThreshold,
+  isInDeclineGrace,
+  isInUpgradeGrace,
+  shouldDecline,
+} from '../sim/desirability.ts';
+import { canRedevelopTile } from '../sim/neighborhoods.ts';
 import { densityHeadline, explainTierDemand, getCivTierMix } from '../sim/densityDemand.ts';
 import { getCachedHappiness } from '../sim/happiness.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
@@ -1896,17 +1906,35 @@ export class HudView {
           const pulls = des.factors.filter((f) => f.points >= 1).slice(0, 4);
           const drags = des.factors.filter((f) => f.points <= -1).slice(0, 3);
           const tierNow = curDensityTier as 1 | 2 | 3;
-          const poorSpot = curDensityTier >= 2 && !tile.historic && shouldDecline(des.score, tierNow);
-          const inGrace = isInDeclineGrace(tile, state.paceYear);
+          const preserved = tile.structure !== 'none' && !canRedevelopTile(state, tile);
+          const skyscraperProtected = tile.structure !== 'none' && isProtectedSkyscraper(tile);
+          const poorSpot = curDensityTier >= 2 && !preserved && shouldDecline(des.score, tierNow);
+          const inGrace = isInDeclineGrace(tile, state.paceYear, tierNow);
+          const inUpgradeHold = tile.structure !== 'none' && isInUpgradeGrace(tile, state.paceYear);
           const declining = poorSpot && !inGrace && shouldDecline(des.score, tierNow, des.inputs.demand);
           const heldByDemand = poorSpot && !inGrace && !declining;
-          const note = declining
-            ? '📉 The market no longer sustains a building this size here; it will slowly shrink unless conditions improve.'
-            : heldByDemand
-              ? '⚠️ A poor spot for a building this size; only strong city-wide demand keeps it occupied.'
-              : des.tier < tile.zoneDensity
-              ? `Zoned ${romanOf(tile.zoneDensity)}, but the market only supports ${romanOf(des.tier)} here: fix the drags to grow taller.`
-              : 'The market supports the zoned density here.';
+          const nextUpDemand = tierNow >= 2 ? SKYSCRAPER_UPGRADE_MIN_DEMAND : ZONE_UPGRADE_MIN_DEMAND;
+          const waitingForDemand =
+            tile.structure !== 'none' &&
+            curDensityTier > 0 &&
+            curDensityTier < tile.zoneDensity &&
+            des.tier > curDensityTier &&
+            des.inputs.demand < nextUpDemand;
+          const note = preserved
+            ? '🏛️ Historic protection active — shielded from automatic redevelopment.'
+            : declining
+              ? '📉 Desirability has collapsed here; this building will slowly step down unless conditions recover.'
+              : heldByDemand
+                ? '⚠️ A poor spot for a building this size; only city-wide demand keeps it standing.'
+                : skyscraperProtected
+                  ? `🏙️ Skyscraper built-in protection — stays standing unless desirability collapses (< ${declineScoreThreshold(3)}) or disaster strikes.`
+                  : inUpgradeHold
+                    ? '🛡️ Newly built protection — shielded from automatic redevelopment during its grace period.'
+                    : waitingForDemand
+                      ? `🛡️ Stable neighborhood — standing buildings won't redevelop until zone demand reaches ${nextUpDemand}+ (now ${Math.round(des.inputs.demand)}).`
+                      : des.tier < tile.zoneDensity
+                        ? `Zoned ${romanOf(tile.zoneDensity)}, but the market only supports ${romanOf(des.tier)} here: fix the drags to grow taller.`
+                        : 'The market supports the zoned density here.';
           // Push and pull between tiers: which size of building this lot actually wants (sim/densityDemand.ts).
           const allowedTier = highestSupportedTier(state, state.getCiv(tile.ownerCivId) ?? state.getChosenCiv(), tile.x, tile.y, tile.zoneDensity);
           const allowed = (des.tier < allowedTier ? des.tier : allowedTier) as 1 | 2 | 3;
@@ -2234,6 +2262,8 @@ export class HudView {
       : '';
     const serviceBadges: string[] = [];
     if (tile.historic) serviceBadges.push('★Historic');
+    else if (tile.structure !== 'none' && !canRedevelopTile(state, tile)) serviceBadges.push('🛡️Preserved District');
+    else if (tile.structure !== 'none' && isProtectedSkyscraper(tile)) serviceBadges.push('🛡️Tower Protected');
     if (tile.waterPipe || tile.structure === 'aqueduct') {
       serviceBadges.push(pipeModern ? '🚰Water Pipe' : '🏛️Aqueduct');
     }
