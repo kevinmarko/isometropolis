@@ -1828,7 +1828,23 @@ export function processZonesForCiv(
         if (t.vacantSince !== undefined) setVacancy(ctx, t, undefined);
         // Standalone zoned buildings require direct orthogonal road frontage; roadless interior tiles remain
         // mid-block yards / ranches / parking lots unless absorbed into a road-facing multi-tile building.
-        if (!hasDirectRoadFrontage(ctx, x, y) || !blockConnected || isViaductOverhead(t, ctx.tiles)) continue;
+        if (!blockConnected || isViaductOverhead(t, ctx.tiles)) continue;
+        if (!hasDirectRoadFrontage(ctx, x, y)) {
+          // A burned building's back cells have no frontage and can never be a standalone lot, so they would stay
+          // ruins forever. Once cleared they are an ordinary mid-block yard (and can still be absorbed into a
+          // road-facing multi-tile building). The roll keeps the rubble visible for a few ticks first.
+          if (t.structure === 'ruins' && hashedRoll(x, y, ctx.totalTicks, 91) < 0.25) {
+            if (!t.excavated) excavateRuinsTile(ctx, civ, t);
+            t.ruinArtifactSeed = undefined;
+            t.ruinKind = undefined;
+            t.structure = 'none';
+            t.buildProgress = 0;
+            t.hp = 0;
+            t.maxHp = 0;
+            ctx.markTileDirty?.(x, y);
+          }
+          continue;
+        }
         if (zoneDemand >= 5) {
           emptyCandidates.push({
             tile: t,
@@ -2077,11 +2093,12 @@ export function processZonesForCiv(
     if (!item.split) {
       if (item.rezone) {
         const cap = inGentrifyingDistrict(item.tile) ? gentrifyingUpgradeCap : maxZoneUpgrades;
-        if (upgraded >= cap) continue;
+        if (upgraded + organicUpgraded >= cap) continue;
       } else {
         if (!allowOrganicRedevThisTick) continue;
         const orgCap = inGentrifyingDistrict(item.tile) ? gentrifyingOrganicCap : maxOrganicUpgrades;
-        if (organicUpgraded >= orgCap) continue;
+        const totalCap = inGentrifyingDistrict(item.tile) ? gentrifyingUpgradeCap : maxZoneUpgrades;
+        if (organicUpgraded >= orgCap || upgraded + organicUpgraded >= totalCap) continue;
       }
     }
     const t = item.tile;
@@ -2134,7 +2151,7 @@ export function processZonesForCiv(
     if (item.split) {
       // Re-evaluate the (now 1x1) origin against its own zone & tier; mismatched former members
       // are picked up as ordinary 1x1 candidates on later ticks.
-      if (upgraded >= maxZoneUpgrades || t.zone === 'none' || mw > 1 || mh > 1) continue;
+      if (upgraded + organicUpgraded >= maxZoneUpgrades || t.zone === 'none' || mw > 1 || mh > 1) continue;
       if (isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, effectiveTier)) continue;
       if (curCat === t.zone && effectiveTier <= curTier) continue;
     }
@@ -2328,7 +2345,8 @@ export function processZonesForCiv(
   // every footprint cell is a candidate, must not decline faster), then the worst-off building that may be touched.
   if (declineCandidates.length > 0) {
     declineCandidates.sort((a, b) => a.des.score - b.des.score - (b.pressure - a.pressure) * 0.5);
-    const catastrophic = declineCandidates[0].des.score < DESIRABILITY_SKYSCRAPER_CATASTROPHIC_FLOOR;
+    // Any collapsed lot speeds the roll up (the sort is pressure-weighted, so the worst score need not be first).
+    const catastrophic = declineCandidates.some((c) => c.des.score < DESIRABILITY_SKYSCRAPER_CATASTROPHIC_FLOOR);
     const declineRollChance = catastrophic ? MARKET_CATASTROPHIC_DECLINE_CHANCE : MARKET_DECLINE_CHANCE;
     if (ctx.rng() < declineRollChance) {
       for (const item of declineCandidates) {

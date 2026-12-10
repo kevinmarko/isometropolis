@@ -480,7 +480,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
   },
   ruins: {
     type: 'ruins',
-    label: 'Ancient Ruins',
+    label: 'Ancient Ruins', // collapsed buildings read as 'Collapsed Building' via ruinsLabel()
     woodCost: 0,
     stoneCost: 0,
     goldCost: 0,
@@ -6647,4 +6647,14 @@ export function createInitialWarRelics(): WarRelicState[] {
     unlocked: false,
     equipped: false,
   }));
+}
+
+/** True for ruins left by a building that burned or was destroyed (not world-gen ancient ruins). */
+export function isCollapsedRuin(t: { structure: string; ruinKind?: 'collapsed' }): boolean {
+  return t.structure === 'ruins' && t.ruinKind === 'collapsed';
+}
+
+/** Player-facing name for a ruins tile. */
+export function ruinsLabel(t: { structure: string; ruinKind?: 'collapsed' }): string {
+  return isCollapsedRuin(t) ? 'Collapsed Building' : 'Ancient Ruins';
 }

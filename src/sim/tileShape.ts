@@ -115,6 +115,7 @@ export function withCanonicalTileShape(t: Tile): Tile {
     blightLevel: t.blightLevel,
     ruinArtifactSeed: t.ruinArtifactSeed,
     excavated: t.excavated,
+    ruinKind: t.ruinKind,
     underCanal: t.underCanal,
     breachedGate: t.breachedGate,
     subwayCurveGeom: t.subwayCurveGeom,

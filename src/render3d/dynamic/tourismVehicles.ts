@@ -31,6 +31,7 @@ import { VehicleGeoBuilder } from './models.ts';
 import { clamp } from './paths.ts';
 import { isNavigableWaterForVessel } from './transit.ts';
 import type { DynamicEmitter } from './types.ts';
+import { LIVING_WORLD_RESCAN, RescanGate, type RescanFrameBudget } from './kineticInfra.ts';
 
 /* ========================================================================================== */
 /* Constants & Shared Palette                                                                 */
@@ -48,7 +49,8 @@ export const TOURISM_VEHICLE_CAPS = {
   tourBus: 64,
 } as const;
 
-const AIRPORT_RESCAN_SEC = 0.5;
+/** Minimum seconds between airport / cruise-terminal rescans of the same world (shared gate, kineticInfra.ts). */
+export const AIRPORT_RESCAN_SEC = LIVING_WORLD_RESCAN.minIntervalSec;
 const AIRLINE_LIVERIES = [0x1d4ed8, 0xc42636, 0x0f766e, 0xd97706, 0x4338ca, 0x0284c7] as const;
 const CRUISE_LIVERIES = [0x1d4ed8, 0xc42636, 0x0f766e, 0xd97706, 0x6d28d9] as const;
 
@@ -1027,9 +1029,12 @@ export class TourismVehicles3D {
 
   private airports: CachedAirportSite[] = [];
   private cruiseTerminals: CachedCruiseTerminal[] = [];
-  private scannedTiles: unknown = null;
-  private scannedVersion = -1;
-  private lastScanSec = -Infinity;
+  /**
+   * Rescan scheduling: structure edits only (an airport's `buildProgress` / power / damage are re-read live every
+   * frame by `syncAirportOperatingFlags`, so construction-progress marks never need a rescan), 2.5 s throttle,
+   * `deferRebuild` and the shared per-frame token.
+   */
+  public readonly rescanGate = new RescanGate(100, AIRPORT_RESCAN_SEC);
   private readonly cruiseTracks = new Map<number, CruiseTrack>();
   private frameStamp = 0;
   private disposed = false;
@@ -1110,9 +1115,7 @@ export class TourismVehicles3D {
   }
 
   public invalidate(): void {
-    this.scannedTiles = null;
-    this.scannedVersion = -1;
-    this.lastScanSec = -Infinity;
+    this.rescanGate.invalidate();
     this.airports.length = 0;
     this.cruiseTerminals.length = 0;
     this.cruiseTracks.clear();
@@ -1164,25 +1167,17 @@ export class TourismVehicles3D {
     };
   }
 
-  private rescanAirportsIfNeeded(state: WorldState, timeSec: number, deferRebuild: boolean): void {
-    const sameTiles = this.scannedTiles === state.tiles;
-    const version = state.renderDirtyVersion ?? 0;
-    if (deferRebuild && sameTiles && this.scannedVersion >= 0) {
-      this.syncAirportOperatingFlags(state.tiles);
-      return;
-    }
-    if (
-      sameTiles &&
-      (version === this.scannedVersion ||
-        (timeSec - this.lastScanSec >= 0 && timeSec - this.lastScanSec < AIRPORT_RESCAN_SEC))
-    ) {
+  private rescanAirportsIfNeeded(
+    state: WorldState,
+    timeSec: number,
+    deferRebuild: boolean,
+    budget?: RescanFrameBudget | null
+  ): void {
+    if (!this.rescanGate.check(state, timeSec, deferRebuild, budget)) {
       this.syncAirportOperatingFlags(state.tiles);
       return;
     }
 
-    this.scannedTiles = state.tiles;
-    this.scannedVersion = version;
-    this.lastScanSec = timeSec;
     this.airports.length = 0;
     this.cruiseTerminals.length = 0;
 
@@ -1193,6 +1188,9 @@ export class TourismVehicles3D {
       for (let x = 0; x < MAP_SIZE; x++) {
         const t = row[x];
         if (!t) continue;
+        const st = t.structure;
+        // Cheap structure test first: isMultiTilePrimary on all 83k tiles dominated the scan
+        if (st !== 'cruise_terminal' && st !== 'regional_airport' && st !== 'international_airport') continue;
         if (!isMultiTilePrimary(t)) continue;
         if (t.structure === 'cruise_terminal') {
           this.cruiseTerminals.push(resolveCruiseTerminalFrame(tiles, t, x, y));
@@ -1510,12 +1508,13 @@ export class TourismVehicles3D {
     targetZ: number,
     cullR: number,
     emitter: DynamicEmitter,
-    deferRebuild = false
+    deferRebuild = false,
+    budget?: RescanFrameBudget | null
   ): void {
     if (this.disposed) return;
 
     const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
-    this.rescanAirportsIfNeeded(state, safeTime, deferRebuild);
+    this.rescanAirportsIfNeeded(state, safeTime, deferRebuild, budget);
 
     if (cullR <= 0) {
       for (let i = 0; i < this.allPools.length; i++) {
@@ -1560,7 +1559,7 @@ export class TourismVehicles3D {
     this.airports.length = 0;
     this.cruiseTerminals.length = 0;
     this.cruiseTracks.clear();
-    this.scannedTiles = null;
+    this.rescanGate.invalidate();
     this.group.removeFromParent();
     this.group.clear();
   }

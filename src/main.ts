@@ -65,6 +65,7 @@ import { WorldState } from './sim/engine.ts';
 import { bridgeKindProblem } from './sim/roadPlanner.ts';
 import { createShowcaseMetropolis } from './sim/showcaseCity.ts';
 import { isUnitGarrisoned } from './sim/units.ts';
+import { ZOOM_INTERACTIVE_MS, nextMacroAccum, shouldDeferMacroTick } from './sim/tickDeferral.ts';
 import { Renderer3D, surfaceViewTileCorners, type Quality3D } from './render3d/renderer3d.ts';
 import { getMegaWonderUnlockStatus, type MegaWonderId } from './sim/pantheon.ts';
 import {
@@ -3650,6 +3651,7 @@ canvas.addEventListener(
   (e) => {
     e.preventDefault();
     flight = null;
+    lastWheelAt = performance.now();
     const { sx, sy } = getCanvasCoords(e);
     const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
     // Zoom-at-cursor works in the final heading: snap any rotation swing there first, as a drag-pan does, so the
@@ -3986,6 +3988,7 @@ maybeOpenPendingDilemma();
 
 let lastTime = performance.now();
 let macroAccum = 0;
+let lastWheelAt = -Infinity; // tick() `now` timebase (rAF timestamp) of the last wheel zoom
 let hudAccum = 0;
 let minimapFrame = 0;
 let rafId: number | null = null;
@@ -4275,8 +4278,17 @@ function tick(now: number): void {
     }
 
     const tickDuration = secondsPerWorldTick(simSpeed);
-    macroAccum = Math.min(macroAccum + dt, tickDuration * 1.5);
-    if (!pendingInteractiveCommit && !hasUrgent3D && !isPlacingDrag && macroAccum >= tickDuration) {
+    // Hold a due macro tick (~190 ms on big cities) while the player pans or zooms; time keeps accumulating, then
+    // one tick per frame catches up (sim/tickDeferral.ts).
+    const camInteractive = manualPanning || now - lastWheelAt < ZOOM_INTERACTIVE_MS;
+    macroAccum = nextMacroAccum(macroAccum, dt, tickDuration, camInteractive);
+    if (
+      !pendingInteractiveCommit &&
+      !hasUrgent3D &&
+      !isPlacingDrag &&
+      macroAccum >= tickDuration &&
+      !shouldDeferMacroTick(camInteractive, macroAccum, tickDuration)
+    ) {
       macroAccum -= tickDuration;
       didMacroTick = true;
       const { eraAdvanced } = state.stepWorldTick();
@@ -4393,6 +4405,7 @@ function tick(now: number): void {
       deferChunkSync: didMacroTick && !pendingInteractiveCommit && !hasUrgent3D,
       viewYaw,
       viewOffset,
+      interactiveCamera: manualPanning || nowPerf - lastWheelAt < ZOOM_INTERACTIVE_MS,
     });
     if (!isPhotoMode && buildingHighlight?.visible && ux.cardVisible) {
       const sp = worldToScreen(r3.camera, buildingHighlight.anchor, viewportW, viewportH);

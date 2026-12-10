@@ -613,7 +613,7 @@ describe('StreetLife3D runtime lifecycle, seasonal vehicles, signals, and repair
     // Pothole one narrow street tile -> repair zone spawns outboard at shoulderLat = 0.258, inner cones >= 0.210 (clear of 0.16 lane!)
     wNarrow.tiles[40][40].roadCondition = 40;
     wNarrow.markAllRenderDirty();
-    slNarrow.update(wNarrow, 0.05, 1.5, 0, 40, 40, 30, eNarrow);
+    slNarrow.update(wNarrow, 0.05, 3.5, 0, 40, 40, 30, eNarrow); // past the 2.5 s rescan throttle
     expect(slNarrow.getActiveCounts().repairCrews).toBe(1);
     const narrowConeMesh = rootNarrow.getObjectByName('dyn-repair-cones') as THREE.InstancedMesh;
     const mat = new THREE.Matrix4();
@@ -671,7 +671,7 @@ describe('StreetLife3D runtime lifecycle, seasonal vehicles, signals, and repair
     // Damage one straight tile below condition 60 -> repair crew immediately appears on that worn tile!
     w.tiles[40][43].roadCondition = 40;
     w.markAllRenderDirty();
-    sl.update(w, 0.05, 1.5, 0, 44, 40, 25, emitter);
+    sl.update(w, 0.05, 3.5, 0, 44, 40, 25, emitter); // past the 2.5 s rescan throttle
     expect(sl.getActiveCounts().repairCrews).toBe(1);
 
     sl.dispose();
@@ -874,7 +874,7 @@ describe('StreetLife3D rescans: agent persistence, throttling, and toll-booth le
 
     // Unrelated render-dirty bump (growth, power, fire...) -> rescan keeps the same agent where it was
     w.markAllRenderDirty();
-    t += 0.5;
+    t += 2.6; // past the 2.5 s rescan throttle
     sl.update(w, 0.05, t, 0, 42, 40, 30, emitter);
     expect(internal.sweepers).toContain(agent);
     expect(Math.abs(agent.s - sBefore)).toBeLessThanOrEqual(0.05 * 0.7 + 1e-6);
@@ -885,7 +885,7 @@ describe('StreetLife3D rescans: agent persistence, throttling, and toll-booth le
     setRoad(w, 56, 40, 'street', 2);
     setRoad(w, 57, 40, 'street', 2);
     w.markAllRenderDirty();
-    t += 0.5;
+    t += 2.6;
     sl.update(w, 0.05, t, 0, 42, 40, 30, emitter);
     expect(internal.sweepers).toContain(agent);
     expect(Math.abs(agent.s - sMid)).toBeLessThanOrEqual(0.05 * 0.7 + 1e-6);
@@ -895,7 +895,7 @@ describe('StreetLife3D rescans: agent persistence, throttling, and toll-booth le
     sl.dispose();
   });
 
-  it('throttles renderDirtyVersion rescans to one per 0.4 s, but rescans at once for a new world or when time goes back', () => {
+  it('throttles structure-edit rescans to one per 2.5 s, ignores progress marks, but rescans at once for a new world or when time goes back', () => {
     const w = makeFlatWorld();
     for (let x = 30; x <= 50; x++) setRoad(w, x, 40, 'street', 2);
     w.markAllRenderDirty();
@@ -908,18 +908,23 @@ describe('StreetLife3D rescans: agent persistence, throttling, and toll-booth le
       sl.update(w, 0.05, 1.0, 0, 40, 40, 30, emitter);
       expect(scanSpy).toHaveBeenCalledTimes(1);
 
-      // Two bumps within 0.4 s -> no extra scans yet
+      // Two bumps within 2.5 s -> no extra scans yet
       w.markAllRenderDirty();
       sl.update(w, 0.05, 1.1, 0, 40, 40, 30, emitter);
       w.markAllRenderDirty();
-      sl.update(w, 0.05, 1.25, 0, 40, 40, 30, emitter);
+      sl.update(w, 0.05, 3.2, 0, 40, 40, 30, emitter);
       expect(scanSpy).toHaveBeenCalledTimes(1);
 
-      // Once 0.4 s have passed, the pending version is picked up with a single scan
-      sl.update(w, 0.05, 1.45, 0, 40, 40, 30, emitter);
+      // Once 2.5 s have passed, the pending version is picked up with a single scan
+      sl.update(w, 0.05, 3.55, 0, 40, 40, 30, emitter);
       expect(scanSpy).toHaveBeenCalledTimes(2);
-      sl.update(w, 0.05, 2.5, 0, 40, 40, 30, emitter);
+      sl.update(w, 0.05, 7.0, 0, 40, 40, 30, emitter);
       expect(scanSpy).toHaveBeenCalledTimes(2); // no version change -> no scan
+
+      // Construction-progress marks bump renderDirtyVersion only: street life never rescans for them
+      w.markTileDirty(10, 10, false, 'progress');
+      sl.update(w, 0.05, 10.0, 0, 40, 40, 30, emitter);
+      expect(scanSpy).toHaveBeenCalledTimes(2);
 
       // Time going backwards (reload / clock reset) does not stall a pending rescan
       w.markAllRenderDirty();

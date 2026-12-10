@@ -3802,7 +3802,7 @@ function buildRuins(lot: Lot): void {
     return;
   }
 
-  if (lot.t.terrain === 'scorched') {
+  if (lot.t.terrain === 'scorched' || lot.t.ruinKind === 'collapsed') {
     // Freshly burned-down building skeleton: 4-value contrast (dark ash, pale wood-ash drifts, soot walls, exposed brick, charred beams).
     const ashDark = rgb('#24201d');
     const ashLight = rgb('#7d766e');

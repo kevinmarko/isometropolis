@@ -2662,6 +2662,7 @@ export class WorldState implements WorldContext {
     t.transferHub = false;
     t.multiTileSize = null;
     t.buildingRot = undefined;
+    t.ruinKind = undefined;
     if (restoreCanal) {
       t.structure = 'canal';
       t.hp = STRUCTURE_DEFS.canal.maxHp;
@@ -2700,6 +2701,7 @@ export class WorldState implements WorldContext {
       t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
       t.buildProgress = 100;
       t.excavated = true;
+      t.ruinKind = 'collapsed';
       t.ruinArtifactSeed = undefined;
       t.eventSurgeLoad = undefined;
       t.underCanal = undefined;
@@ -10277,6 +10279,7 @@ export class WorldState implements WorldContext {
               ? t.ruinArtifactSeed
               : undefined,
           excavated: t.excavated ? true : undefined,
+          ruinKind: t.structure === 'ruins' && t.ruinKind === 'collapsed' ? 'collapsed' : undefined,
           underCanal: t.underCanal ? true : undefined,
           breachedGate: t.breachedGate ? true : undefined,
           eventSurgeLoad:
@@ -10800,6 +10803,7 @@ export class WorldState implements WorldContext {
         if (t.floodTimer) setExtra('flt', t.floodTimer);
         if (t.ruinArtifactSeed !== undefined) setExtra('ras', t.ruinArtifactSeed);
         if (t.excavated) setExtra('exv', 1);
+        if (t.structure === 'ruins' && t.ruinKind === 'collapsed') setExtra('rk', 1);
         if (t.underCanal) setExtra('uc', 1);
         if (t.breachedGate) setExtra('bg2', 1);
         if (t.eventSurgeLoad) setExtra('esl', t.eventSurgeLoad);
@@ -11038,6 +11042,7 @@ export class WorldState implements WorldContext {
           if (ex.flt !== undefined) t.floodTimer = ex.flt as number;
           if (ex.ras !== undefined) t.ruinArtifactSeed = ex.ras as number;
           if (ex.exv) t.excavated = true;
+          if (ex.rk) t.ruinKind = 'collapsed';
           if (ex.uc) t.underCanal = true;
           if (ex.bg2) t.breachedGate = true;
           if (ex.esl !== undefined) t.eventSurgeLoad = ex.esl as number;
