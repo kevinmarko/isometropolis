@@ -17,6 +17,7 @@ import { frontRot } from '../buildings/kit.ts';
 import { isRideOperating } from '../buildings/ridePaths.ts';
 import { precipitationAt } from '../fx/weather3d.ts';
 import { ArchetypeId, DynamicEmitter, POOL_CAPS } from './types.ts';
+import { isDrawbridgeBlocked } from './drawbridgeState.ts';
 import { clamp } from './paths.ts';
 import { WalkTripManager } from './walkTrips.ts';
 import {
@@ -1396,7 +1397,7 @@ export class PedestrianManager {
 
     if (u.role === 'warship' || u.role === 'kraken') {
       if (!tile || !isWaterTile(tile)) return this.groundResult(WATER_Y, true);
-      if (tile.structure !== 'none' && !(tile.structure === 'drawbridge' && tile.drawbridgeOpen)) {
+      if (tile.structure !== 'none' && !isDrawbridgeBlocked(tile, tx, ty)) {
         return this.groundResult(WATER_Y, true);
       }
       return this.groundResult(WATER_Y + Math.sin(timeSec * 2.1 + u.id * 1.1 + u.animPhase) * 0.006, false);
@@ -1408,7 +1409,7 @@ export class PedestrianManager {
     }
 
     if (tile) {
-      if (tile.structure === 'drawbridge' && tile.drawbridgeOpen) {
+      if (isDrawbridgeBlocked(tile, tx, ty)) {
         return this.groundResult(WATER_Y, true);
       }
       if ((tile.isTunnel || tile.tunnelTube) && !tile.tunnelTube?.isPortal) {
@@ -1694,7 +1695,7 @@ export class PedestrianManager {
       const tx = clamp(Math.floor(px), 0, MAP_SIZE - 1);
       const ty = clamp(Math.floor(pz), 0, MAP_SIZE - 1);
       const tile = tiles[ty]?.[tx];
-      if (!tile || (tile.structure === 'drawbridge' && tile.drawbridgeOpen)) continue;
+      if (!tile || isDrawbridgeBlocked(tile, tx, ty)) continue;
       // Quay-edge sitters dangle their legs over the water; everyone else must stand on land
       if (isWaterTile(tile) && w.kind !== 'seated') continue;
 

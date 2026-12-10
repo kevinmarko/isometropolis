@@ -696,4 +696,27 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
     expect(() => anim.update(w, 0.016, 4.0, 0.5, 22, 16, 64, spy.emitter)).not.toThrow();
     expect(() => anim.dispose()).not.toThrow();
   });
+  it('throttles rescans on renderDirtyVersion bumps to LANDMARKS_ANIM_CFG.rescanSec', () => {
+    const w = setupFlatGrassWorld();
+    const root = new THREE.Group();
+    const anim = new LandmarksAnim3D(root);
+    const spy = createSpyEmitter();
+    let scans = 0;
+    const internals = anim as unknown as { rescan: (s: WorldState) => void };
+    const orig = internals.rescan.bind(anim);
+    internals.rescan = (s: WorldState) => {
+      scans++;
+      orig(s);
+    };
+    anim.update(w, 0.016, 10.0, 0.5, 20, 20, 64, spy.emitter);
+    expect(scans).toBe(1);
+    w.renderDirtyVersion = (w.renderDirtyVersion ?? 0) + 1;
+    anim.update(w, 0.016, 10.1, 0.5, 20, 20, 64, spy.emitter);
+    w.renderDirtyVersion += 1;
+    anim.update(w, 0.016, 10.2, 0.5, 20, 20, 64, spy.emitter);
+    expect(scans).toBe(1);
+    anim.update(w, 0.016, 10.5, 0.5, 20, 20, 64, spy.emitter);
+    expect(scans).toBe(2);
+    anim.dispose();
+  });
 });
