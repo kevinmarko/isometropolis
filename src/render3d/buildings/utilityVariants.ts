@@ -51,7 +51,7 @@ interface Ctx {
 }
 
 function ctx(lot: Lot, k: number): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   return {
     f: lot.f,
     s: lot.f.b.s,
@@ -68,9 +68,9 @@ const LAMP = rgb('#ffe9b8');
 const BEACON = rgb('#ff5a4a');
 type V3 = [number, number, number];
 
-/** Wall / pole lamp that stays on at night (e = 1); the lamp is outside detail() so it shows at far zoom. */
+/** Wall / pole lamp that stays on steadily at night (e = 2.78, or pure-red 3.85 for red beacons); outside detail(). */
 function lamp(f: Frame, u: number, v: number, y: number, lit: number, col: RGB = LAMP): void {
-  if (lit > 0) f.box(f.b.e, u, y, v, 0.016, 0.012, 0.016, col, { e: 1 });
+  if (lit > 0) f.box(f.b.e, u, y, v, 0.016, 0.012, 0.016, col, { e: col === BEACON ? 3.85 : 2.78 });
 }
 
 /**
@@ -158,17 +158,24 @@ export function buildBrickSubstation(lot: Lot): void {
   const py0 = bandY + 0.018, py1 = Math.min(base + H - 0.012, py0 + 0.034);
   f.face(s, um, v1, 0, 1, -dw - 0.02, dw + 0.02, py0, py1, stone, 0, 0.003);
   detail(f, () => f.face(s, um, v1, 0, 1, -dw, dw, py0 + 0.012, py1 - 0.012, shade(brick, 0.55), 0, 0.006));
-  // front windows either side of the doors (if there is room)
+  // front windows either side of the doors (smoked dark glass by day, warm glow at night)
   if (u1 - u0 > 0.3) {
     for (const side of [-1, 1]) {
       const wu = um + side * (dw + 0.012 + ((u1 - u0) / 2 - dw - 0.012) / 2);
-      f.face(s, wu, v1, 0, 1, -0.022, 0.022, base + 0.03, base + 0.03 + winH, wc(rgb('#3c4855')), 0, 0.004);
+      f.face(lit > 0 ? f.b.g : s, wu, v1, 0, 1, -0.022, 0.022, base + 0.03, base + 0.03 + winH, wc(rgb('#3c4855')), lit > 0 ? 2.68 : 0, 0.004);
       detail(f, () => f.face(s, wu, v1, 0, 1, -0.028, 0.028, base + 0.03 + winH, base + 0.03 + winH + 0.01, stone, 0, 0.007));
     }
   }
   lamp(f, um, v1 + 0.01, base + H * 0.62, lit);
   const topY = cornice(f, u0, v0, u1, v1, base + H, stone, 0.012, 0.018);
-  pitchedRoof(f, u0, v0, u1, v1, topY, Math.min(0.05, (v1 - v0) * 0.12), wc(P.slate), { kind: 'hip', overhang: 0.014, trim: stone });
+  const sRoofH = Math.min(0.05, (v1 - v0) * 0.12);
+  pitchedRoof(f, u0, v0, u1, v1, topY, sRoofH, wc(P.slate), { kind: 'hip', overhang: 0.014, trim: stone });
+  detail(f, () => {
+    // ridge cooling lantern along roof crown
+    if (u1 - u0 > 0.28) {
+      f.rbox(s, u0 + 0.09, (v0 + v1) * 0.5 - 0.016, u1 - 0.09, (v0 + v1) * 0.5 + 0.016, topY + sRoofH - 0.004, 0.02, wc(P.steelDark));
+    }
+  });
 
   // transformer yard behind iron railings, cable trench to the hall
   const yu0 = u1 + 0.05, yu1 = hu - 0.05, yv0 = v0, yv1 = v1;
@@ -291,11 +298,15 @@ export function buildTransmissionYard(lot: Lot): void {
     f.box(m, cu1 - 0.012, roofY + 0.078, cv0 + 0.012, 0.03, 0.004, 0.004, P.steelDark);
   });
   lamp(f, cu0 - 0.01, cv1 - 0.02, g + FLOOR_H * 0.75, lit);
-  // overhead line drop from the pylon arm down to the gantry (near-only)
+  // 3-phase overhead line drops from pylon arms to gantry + lightning finial spires & control block door
   detail(f, () => {
-    const a: V3 = [-hu * 0.35 + 0.1, g + H * 0.62 - 0.03, -hv + 0.14];
-    const b: V3 = [bu0 - 0.04, gy + 0.006, bv];
-    strut(f, m, a, b, 0.0018, P.steelDark);
+    for (const [du, frac] of [[-0.08, 0.76], [0, 0.62], [0.08, 0.62]] as const) {
+      const a: V3 = [-hu * 0.35 + du, g + H * frac - 0.03, -hv + 0.14];
+      const b: V3 = [Math.max(bu0 - 0.04, Math.min(bu1 + 0.04, -hu * 0.35 + du * 1.4)), gy + 0.006, bv];
+      strut(f, m, a, b, 0.0018, P.steelDark);
+    }
+    for (const gu of [bu0 - 0.04, bu1 + 0.04]) f.cyl(m, gu, gy + 0.014, bv, 0.003, 0.06, P.steel, 4, 0.001);
+    f.face(s, cu0, (cv0 + cv1) * 0.5, -1, 0, -0.016, 0.016, g, g + FLOOR_H * 0.66, wc(P.door), 0, 0.003);
   });
 }
 
@@ -313,8 +324,12 @@ export function buildGisHall(lot: Lot): void {
   const { f, s, m, lit, wc, seed } = ctx(lot, 47);
   const { hu, hv, r } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, Y0);
-  // planted verge along the front, palisade behind it
-  f.rbox(s, -hu + 0.03, hv - 0.09, hu - 0.03, hv - 0.03, Y0, 0.006, wc(P.lawn));
+  // planted verge split cleanly around the central vehicle gate so asphalt connects to the street
+  const gateHalf = 0.075;
+  if (hu - 0.03 > gateHalf + 0.04) {
+    f.rbox(s, -hu + 0.03, hv - 0.09, -gateHalf, hv - 0.03, Y0, 0.006, wc(P.lawn));
+    f.rbox(s, gateHalf, hv - 0.09, hu - 0.03, hv - 0.03, Y0, 0.006, wc(P.lawn));
+  }
   fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.1, 0.055, wc(rgb('#3e5a4a')), 0.14, Y0);
 
   const clad = wc(tintCol(lot, pick(CLAD, r(821)), 822, 0.5));
@@ -334,6 +349,10 @@ export function buildGisHall(lot: Lot): void {
       f.face(s, cu, v1, 0, 1, -0.003, 0.003, Y0, Y0 + H - 0.055, shade(clad, 0.88), 0, 0.006);
     }
     hvac(f, u0 + 0.08, (v0 + v1) / 2, Y0 + H + 0.014, 0.06, 0.05, 0.022);
+    // rooftop walkway strip, secondary AHU, entrance rain canopy & security bollards
+    f.rbox(s, u0 + 0.14, (v0 + v1) * 0.5 - 0.014, u1 - 0.08, (v0 + v1) * 0.5 + 0.014, Y0 + H + 0.014, 0.004, wc(P.concrete[2]));
+    f.rbox(m, u0 + 0.02, v1, u0 + 0.1, v1 + 0.028, Y0 + 0.106, 0.007, P.steelDark);
+    for (const bu of [u0 + 0.024, u0 + 0.096]) f.cyl(m, bu, Y0, v1 + 0.032, 0.005, 0.026, wc(P.yellow), 5);
   });
   // control end: glazed office strip and a door with a lamp
   const ce = u1 - Math.min(0.18, (u1 - u0) * 0.3);
@@ -419,6 +438,10 @@ export function buildPumpingStation(lot: Lot): void {
     }
     const topY = cornice(f, u0, v0, u1, v1, base + H, stone, 0.012, 0.018);
     pitchedRoof(f, u0, v0, u1, v1, topY, 0.07, wc(P.slate), { kind: 'hip', overhang: 0.016, trim: stone });
+    detail(f, () => {
+      // ridge vent cupola on Victorian engine house
+      f.rbox(s, um - 0.06, (v0 + v1) * 0.5 - 0.018, um + 0.06, (v0 + v1) * 0.5 + 0.018, topY + 0.065, 0.022, stone, { top: wc(P.slate) });
+    });
     // standpipe tower at the back corner: tall square brick shaft, stone belvedere, pyramid roof
     const tu = u1 + 0.08, tv = v0 + 0.06, tw = 0.05;
     if (tu + tw < hu - 0.03) {
@@ -460,13 +483,19 @@ export function buildPumpingStation(lot: Lot): void {
       f.cyl(m, u1 + 0.07, g, pv, 0.016, base + 0.066 - g, pipe, 8);
       detail(f, () => f.cyl(m, u1 + 0.07, g + 0.02, pv, 0.022, 0.008, shade(pipe, 0.7), 8));
     }
-    // surge tank
+    // surge tank + supply main linking pump house to surge tank & roof hoist hatch
     const su = hu - 0.11, sv = v0 + 0.06;
     if (su - 0.045 > u1 + 0.1) {
       f.cyl(s, su, g, sv, 0.045, 0.2, wc(P.modern[1]), 12, 0.045, wc(P.steel));
       f.dome(s, su, g + 0.2, sv, 0.045, wc(P.steel), 12, 3, 0.4);
-      detail(f, () => f.box(m, su + 0.048, g, sv, 0.008, 0.2, 0.014, P.steelDark));
+      detail(f, () => {
+        f.box(m, su + 0.048, g, sv, 0.008, 0.2, 0.014, P.steelDark);
+        f.hcylU(m, u1 + 0.07, su - 0.042, sv, g + 0.04, 0.01, pipe, 6, false);
+      });
     }
+    detail(f, () => {
+      f.rbox(m, um - 0.045, (v0 + v1) * 0.5 - 0.035, um + 0.045, (v0 + v1) * 0.5 + 0.035, base + H + 0.02, 0.016, P.steelDark);
+    });
   }
 
   // in front: settling basin (era 3) or grassed covered reservoir (era 4+)
@@ -480,10 +509,15 @@ export function buildPumpingStation(lot: Lot): void {
       f.rbox(s, ru0, rv0 + wt, ru0 + wt, rv1 - wt, g, wh, cope);
       f.rbox(s, ru1 - wt, rv0 + wt, ru1, rv1 - wt, g, wh, cope);
       f.flat(f.b.g, ru0 + wt, rv0 + wt, ru1 - wt, rv1 - wt, g + wh * 0.6, boarded ? wc(rgb('#4d5a52')) : P.water);
+      detail(f, () => {
+        // settling-basin baffle weir & inspection catwalk across center
+        f.rbox(s, -0.014, rv0 + wt, 0.014, rv1 - wt, g + wh * 0.62, 0.014, cope);
+      });
     } else {
       f.rbox(s, ru0, rv0, ru1, rv1, g, 0.03, wc(P.concrete[2]), { top: wc(P.lawn) });
       detail(f, () => {
         for (const vu of [ru0 + 0.08, ru1 - 0.08]) f.cyl(m, vu, g + 0.03, (rv0 + rv1) / 2, 0.012, 0.03, P.steel, 6);
+        f.box(s, 0, g + 0.03, (rv0 + rv1) / 2, 0.048, 0.02, 0.038, wc(P.concrete[0]));
       });
     }
   }

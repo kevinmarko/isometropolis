@@ -111,7 +111,7 @@ interface Ctx {
 }
 
 function makeCtx(lot: Lot): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const warm = lot.era <= 3;
   const pal = warm ? WARM_TUBES : LED_TUBES;
@@ -160,8 +160,8 @@ function glowFace(c: Ctx, cu: number, cv: number, nu: number, nv: number, t0: nu
   else c.f.face(c.s, cu, cv, nu, nv, t0, t1, y0, y1, dayNeon(c, col), 0, off);
 }
 
-function glowCyl(c: Ctx, u: number, y: number, v: number, r: number, h: number, col: RGB, seg = 6, dayCol?: RGB): void {
-  if (c.on) c.f.cyl(c.e, u, y, v, r, h, col, seg, r, undefined, 0.95);
+function glowCyl(c: Ctx, u: number, y: number, v: number, r: number, h: number, col: RGB, seg = 6, dayCol?: RGB, e = 0.95): void {
+  if (c.on) c.f.cyl(c.e, u, y, v, r, h, col, seg, r, undefined, e);
   else c.f.cyl(c.s, u, y, v, r, h, dayCol ? c.wc(dayCol) : dayNeon(c, col), seg);
 }
 
@@ -298,8 +298,13 @@ export function buildJazzClub(lot: Lot): void {
   hvac(f, u1 - 0.14, v0 + 0.12, topY, 0.07, 0.05, 0.035);
   detail(f, () => {
     lampPost(f, u0 - 0.03, v1 + 0.05, 0, 0.1, c.on);
-    // chalkboard sandwich sign
+    // chalkboard sandwich sign + wrought-iron doorway fanlight canopy & balcony planter boxes
     f.box(c.s, u0 + 0.06, Y0, v1 + 0.075, 0.034, 0.05, 0.006, wc(P.timber));
+    f.rbox(c.m, -0.088, v1 + 0.004, 0.088, v1 + 0.044, Y0 + 0.126, 0.007, P.steelDark);
+    for (const pu of [u0 + 0.16, u1 - 0.16]) {
+      f.box(c.s, pu, Y0 + gH + 0.022, v1 + 0.038, 0.056, 0.014, 0.018, wc(P.timber));
+      f.box(c.s, pu, Y0 + gH + 0.036, v1 + 0.038, 0.048, 0.01, 0.014, wc(P.hedge));
+    }
   });
 }
 
@@ -365,8 +370,12 @@ export function buildIzakayaAlley(lot: Lot): void {
       glowRbox(c, uA + 0.012, v1 + 0.002, uB - 0.012, v1 + 0.01, topY - 0.036, 0.008, i % 2 === 0 ? c.n2 : c.n1);
       glowCyl(c, uB - 0.04, topY, v0 + 0.1, 0.01, 0.026, LANTERN_RED, 6, rgb('#a8362a'));
     }
-    // Roof AC units and a tiny roof lantern
+    // Roof AC units and a tiny roof lantern + alley entrance rain eave & stacked beer crates
     hvac(f, um, v0 + 0.05, topY, 0.05, 0.035, 0.026);
+    detail(f, () => {
+      f.rbox(c.m, uA + 0.014, v1 + 0.002, uB - 0.014, v1 + 0.034, Y0 + 0.082, 0.006, corrugated);
+      f.box(s, uA + 0.026, Y0, v1 + 0.022, 0.026, 0.022, 0.022, i % 2 === 0 ? wc(rgb('#c8503a')) : wc(rgb('#e6b83a')));
+    });
   }
   // One long string of bulbs and lanterns slung across the alley mouth between two poles
   if (!c.boarded) {
@@ -412,10 +421,18 @@ export function buildRooftopBar(lot: Lot): void {
   f.rbox(c.g, u0 + 0.012, v0 + 0.02, u0 + 0.012 + t, v1 - 0.02, deckTop, gh, gl);
   f.rbox(c.g, u1 - 0.012 - t, v0 + 0.02, u1 - 0.012, v1 - 0.02, deckTop, gh, gl);
 
-  // Glowing infinity pool slab and a bar counter
-  glowRbox(c, u1 - 0.24, v0 + 0.06, u1 - 0.05, v0 + 0.22, deckTop, 0.005, NEON.pool, 0.92, P.water);
+  // Steady pure-hue glowing infinity pool slab (3.62) and a bar counter + lounge pergola & daybeds
+  glowRbox(c, u1 - 0.24, v0 + 0.06, u1 - 0.05, v0 + 0.22, deckTop, 0.005, NEON.pool, 3.62, P.water);
   f.rbox(s, u0 + 0.05, v0 + 0.05, u0 + 0.24, v0 + 0.085, deckTop, 0.026, wc(P.timber), { top: wc(P.woodLight) });
   glowRbox(c, u0 + 0.054, v0 + 0.0855, u0 + 0.236, v0 + 0.0905, deckTop + 0.012, 0.006, c.n1);
+  detail(f, () => {
+    // timber pergola framing the rooftop bar + poolside loungers & corner planter
+    for (const pu of [u0 + 0.055, u0 + 0.235]) f.box(c.m, pu, deckTop, v0 + 0.055, 0.007, 0.072, 0.007, P.steelDark);
+    f.rbox(s, u0 + 0.048, v0 + 0.044, u0 + 0.242, v0 + 0.096, deckTop + 0.072, 0.008, wc(P.timber));
+    for (const lu of [u1 - 0.2, u1 - 0.11]) f.box(s, lu, deckTop, v0 + 0.26, 0.048, 0.012, 0.028, wc(P.white));
+    f.box(s, u0 + 0.06, deckTop, v1 - 0.06, 0.045, 0.018, 0.045, wc(P.concrete[2]));
+    f.box(s, u0 + 0.06, deckTop + 0.018, v1 - 0.06, 0.036, 0.014, 0.036, wc(P.hedge));
+  });
 
   // Parasols (pole + cone canopy)
   const par = [rgb('#f4efe2'), rgb('#e8826a'), rgb('#f4efe2')];
@@ -475,8 +492,11 @@ export function buildKaraokeTower(lot: Lot): void {
   );
   const wallTop = topY - 0.025;
 
-  // Lobby: lit glazing under a neon-edged canopy
-  glowFace(c, 0, v1, 0, 1, -0.13, 0.13, Y0 + 0.012, Y0 + 0.078, NEON.warmWhite, 0.014, 0.85);
+  // Lobby: dark smoked glass by day, steady warm interior glow at night (2.75) under a neon-edged canopy
+  f.face(c.g, 0, v1, 0, 1, -0.13, 0.13, Y0 + 0.012, Y0 + 0.078, wc(rgb('#465464')), c.on ? 2.75 : 0, 0.014);
+  detail(f, () => {
+    for (const du of [-0.045, 0.045]) f.box(c.m, du, Y0 + 0.012, v1 + 0.017, 0.006, 0.066, 0.006, P.steelDark);
+  });
   f.rbox(s, -0.15, v1, 0.15, v1 + 0.07, Y0 + 0.09, 0.008, wc(DARK_STEEL), { top: wc(shade(DARK_STEEL, 1.2)) });
   glowRbox(c, -0.15, v1 + 0.07, 0.15, v1 + 0.077, Y0 + 0.09, 0.008, c.n2);
 
@@ -558,13 +578,19 @@ export function buildNightclub(lot: Lot): void {
     f.cyl(s, u1 - 0.1, roofY, v0 + 0.14, 0.03, 0.2, wc(P.bricks[6]), 8, 0.024);
   }
 
-  // Glowing portal doorway with a neon arch and surround
+  // Glowing portal doorway with a neon arch, cantilevered steel acoustic canopy & concrete wall pilasters
   const dw = 0.11;
   f.rbox(s, -dw - 0.012, v1 - 0.002, dw + 0.012, v1 + 0.02, Y0, 0.14, wc(DARK_STEEL));
   glowFace(c, 0, v1 + 0.02, 0, 1, -dw + 0.014, dw - 0.014, Y0 + 0.012, Y0 + 0.125, c.n1, 0.006, 0.92);
   glowBox(c, 0, Y0 + 0.142, v1 + 0.012, (dw + 0.012) * 2 + 0.01, 0.008, 0.008, c.n2);
   glowBox(c, -dw - 0.02, Y0 + 0.05, v1 + 0.012, 0.007, 0.09, 0.007, c.n2);
   glowBox(c, dw + 0.02, Y0 + 0.05, v1 + 0.012, 0.007, 0.09, 0.007, c.n2);
+  detail(f, () => {
+    // cantilevered steel entrance awning & rhythm pilasters breaking up the windowless facade
+    f.rbox(c.m, -dw - 0.04, v1 + 0.004, dw + 0.04, v1 + 0.066, Y0 + 0.148, 0.01, DARK_STEEL);
+    for (const pu of [u0 + 0.14, u1 - 0.14]) f.box(s, pu, Y0 + 0.03, v1 + 0.004, 0.024, H - 0.04, 0.01, wc(shade(wall, 0.85)));
+    f.rbox(c.m, u0 + 0.14, v0 + 0.18, u0 + 0.3, v0 + 0.3, roofY, 0.044, P.steelDark);
+  });
 
   // Neon strip along the top of the facade, in the second accent
   glowRbox(c, u0 + 0.04, v1 + 0.002, u1 - 0.04, v1 + 0.012, Y0 + H - 0.05, 0.008, c.n2);
@@ -664,7 +690,10 @@ export function buildCabaretTheater(lot: Lot): void {
   bulbRowU(c, -mw / 2 + 0.01, mw / 2 - 0.01, v1 + 0.0775, my + 0.008, Math.max(5, Math.round(mw / 0.045)), 0.008, NEON.warmWhite);
   bulbRowV(c, v1 + 0.015, v1 + 0.065, -mw / 2 + 0.002, my + 0.008, 3, 0.008, NEON.warmWhite);
   bulbRowV(c, v1 + 0.015, v1 + 0.065, mw / 2 - 0.002, my + 0.008, 3, 0.008, NEON.warmWhite);
-  glowFace(c, 0, v1, 0, 1, -mw * 0.36, mw * 0.36, Y0 + 0.016, my - 0.008, NEON.amber, 0.012, 0.8);
+  f.face(c.g, 0, v1, 0, 1, -mw * 0.36, mw * 0.36, Y0 + 0.016, my - 0.008, wc(rgb('#4d4640')), c.on ? 2.78 : 0, 0.012);
+  detail(f, () => {
+    for (const du of [-mw * 0.14, mw * 0.14]) f.box(c.m, du, Y0 + 0.012, v1 + 0.016, 0.007, my - Y0 - 0.02, 0.008, gold);
+  });
   frontSign(c, 0, v1, my + 0.026, mw * 0.95, 0.052, c.n1, 7, 50);
   // Neon script bar under the cornice
   glowRbox(c, u0 + 0.06, v1 + 0.004, u1 - 0.06, v1 + 0.012, topY - 0.07, 0.008, c.n2);
@@ -1438,10 +1467,10 @@ function casinoFountainTower(c: Ctx): void {
       const ju = lu0 + 0.2 + ((lu1 - lu0 - 0.4) * i) / 8;
       const jv = 0.42 + row * 0.36;
       const jh = 0.08 + 0.14 * (0.5 + 0.5 * Math.sin(i * 0.9 + row * 1.7));
-      // Sculpted tapering water plumes visible by day, brilliantly illuminated at night
-      f.cyl(c.on ? c.e : s, ju, Y0 + 0.014, jv, 0.022, jh, c.on ? JET_WHITE : wc(rgb('#d8e8f0')), 6, 0.004, undefined, c.on ? 0.92 : 0);
+      // Sculpted tapering water plumes visible by day, steady pure-hue illuminated at night (3.82 / 2.82)
+      f.cyl(c.on ? c.e : s, ju, Y0 + 0.014, jv, 0.022, jh, c.on ? JET_WHITE : wc(rgb('#d8e8f0')), 6, 0.004, undefined, c.on ? 3.82 : 0);
       if (c.on && i % 2 === 0) {
-        f.cyl(c.e, ju, Y0 + 0.014, jv, 0.036, 0.008, NEON.warmWhite, 6, 0.03, undefined, 0.85);
+        f.cyl(c.e, ju, Y0 + 0.014, jv, 0.036, 0.008, NEON.warmWhite, 6, 0.03, undefined, 2.82);
       }
     }
   }
@@ -1605,7 +1634,7 @@ function casinoParis(c: Ctx): void {
     const mt2 = mansard(f, 0.52, -1.36, 1.1, -0.96, tt, 0.09, wc(P.slate), litFor(c), c.seed + 19);
     f.cyl(m, 0.81, mt2, -1.16, 0.007, 0.08, wc(P.gold), 5, 0.001);
     f.box(s, 0.81, tt - 0.255, -0.955, 0.125, 0.125, 0.014, wc(P.limestone[2]));
-    glowCyl(c, 0.81, tt - 0.2, -0.945, 0.05, 0.006, NEON.warmWhite, 12, rgb('#e8e0c8'));
+    glowCyl(c, 0.81, tt - 0.2, -0.945, 0.05, 0.006, NEON.warmWhite, 12, rgb('#e8e0c8'), 2.86);
   }
 
   // hot-air-balloon sign on a pole
@@ -2181,10 +2210,17 @@ function casinoVenetian(c: Ctx): void {
   }
   f.rbox(s, -1.2, -0.16, 0.66, -0.105, Y0 + 0.15, 0.024, marble, { top: shade(marble, 0.92) });
   glowRbox(c, -1.18, -0.102, 0.64, -0.095, Y0 + 0.154, 0.012, colA);
-  // Dressed Doge's Palace 5th facade: vaulted Grand Canal Shoppes skylight barrel + rooftop terrace urns & HVAC
+  // Dressed Doge's Palace 5th facade: glazed Grand Canal Shoppes skylight barrel (steady 2.52, no occluded inner box)
   f.rbox(s, -0.96, -0.56, 0.34, -0.32, podTop + 0.002, 0.026, marble);
-  f.gable(g, -0.31, podTop + 0.028, -0.44, 1.24, 0.2, 0.072, wc(rgb('#9ec2cc')), true, 0);
-  if (c.on) glowBox(c, -0.31, podTop + 0.032, -0.44, 1.12, 0.04, 0.12, NEON.warmWhite, 0.72, P.white);
+  {
+    const su0 = -0.93, su1 = 0.31, sv0 = -0.54, sv1 = -0.34, smv = -0.44, sy0 = podTop + 0.028, sy1 = sy0 + 0.072;
+    const skCol = c.on ? wc(rgb('#587684')) : wc(rgb('#9ec2cc'));
+    const skE = c.on ? 2.52 : 0;
+    f.quad(g, [su0, sy0, sv1], [su1, sy0, sv1], [su1, sy1, smv], [su0, sy1, smv], skCol, skE);
+    f.quad(g, [su1, sy0, sv0], [su0, sy0, sv0], [su0, sy1, smv], [su1, sy1, smv], skCol, skE);
+    f.tri(g, [su0, sy0, sv0], [su0, sy0, sv1], [su0, sy1, smv], skCol, skE);
+    f.tri(g, [su1, sy0, sv1], [su1, sy0, sv0], [su1, sy1, smv], skCol, skE);
+  }
   detail(f, () => {
     for (let i = 0; i < 12; i++) {
       const mu = -1.14 + (1.74 * i) / 11;
@@ -2330,9 +2366,9 @@ function casinoMgmGrand(c: Ctx): void {
   );
   glowRbox(c, -1.24, 0.244, 1.14, 0.256, podTop - 0.055, 0.018, emeraldNeon, 0.98);
   frontSign(c, 0.18, 0.24, Y0 + 0.14, 0.72, 0.095, GOLD_HOT, 7, 790);
-  // Dressed podium roof: Grand Pool turquoise water terrace, skylight gallery, cabanas & chillers
+  // Dressed podium roof: Grand Pool steady pure-hue turquoise water terrace (3.60), skylight gallery, cabanas & chillers
   f.rbox(s, -1.12, -0.26, -0.18, 0.1, podTop + 0.002, 0.012, wc(rgb('#cfc8b4')));
-  glowRbox(c, -1.04, -0.2, -0.26, 0.04, podTop + 0.014, 0.006, NEON.pool, 0.85, P.water);
+  glowRbox(c, -1.04, -0.2, -0.26, 0.04, podTop + 0.014, 0.006, NEON.pool, 3.6, P.water);
   f.rbox(s, 0.12, -0.24, 0.88, 0.08, podTop + 0.002, 0.024, wc(rgb('#2a4a3c')));
   f.gable(g, 0.5, podTop + 0.026, -0.08, 0.7, 0.26, 0.065, wc(rgb('#78b4a0')), true, 0);
   detail(f, () => {
@@ -2411,16 +2447,20 @@ function casinoWynn(c: Ctx): void {
   const towerTop = Y0 + floors * fh;
   ringPrism(f, g, outer, inner, Y0, towerTop - Y0, bronze, bronzeTop);
 
-  // Signature Wynn white horizontal banding every 2 floors (glowing warm-white at night) + lit hotel ribbons
+  // Signature Wynn crisp white horizontal spandrels (always solid cream!) + dark bronze-glass hotel ribbons (2.65)
   for (let fl = 2; fl < floors; fl += 2) {
-    if (c.on) arcStrips(c, outer, centre, Y0 + fl * fh - 0.008, Y0 + fl * fh + 0.008, NEON.warmWhite, 0.005);
-    else arcPanel(c, outer, centre, Y0 + fl * fh - 0.008, Y0 + fl * fh + 0.008, creamBand, 0.005);
+    arcPanel(c, outer, centre, Y0 + fl * fh - 0.008, Y0 + fl * fh + 0.008, creamBand, 0.005);
   }
   for (let fl = 1; fl < floors; fl += 2) {
-    if (c.on && c.rnd(710 + fl) <= c.lit * 0.85 + 0.15) {
-      arcStrips(c, outer, centre, Y0 + fl * fh + 0.015, Y0 + fl * fh + fh * 0.55, NEON.amber, 0.004);
-    } else {
-      arcPanel(c, outer, centre, Y0 + fl * fh + 0.015, Y0 + fl * fh + fh * 0.55, wc(rgb('#2a1f16')), 0.004);
+    const litFl = c.on && c.rnd(710 + fl) <= c.lit * 0.85 + 0.15;
+    const outPts = outer.map(([pu, pv]): UV => {
+      const du = pu - centre[0], dv = pv - centre[1], d = Math.hypot(du, dv) || 1;
+      return [pu + (du / d) * 0.004, pv + (dv / d) * 0.004];
+    });
+    const wy0 = Y0 + fl * fh + 0.015, wy1 = Y0 + fl * fh + fh * 0.55;
+    const wCol = wc(litFl ? rgb('#3b2d22') : rgb('#2a1f16'));
+    for (let i = 0; i < outPts.length - 1; i++) {
+      f.quad(g, [outPts[i][0], wy0, outPts[i][1]], [outPts[i + 1][0], wy0, outPts[i + 1][1]], [outPts[i + 1][0], wy1, outPts[i + 1][1]], [outPts[i][0], wy1, outPts[i][1]], wCol, litFl ? 2.65 : 0);
     }
   }
   arcStrips(c, outer, centre, towerTop - 0.05, towerTop - 0.018, GOLD_HOT, 0.006);
@@ -2476,11 +2516,11 @@ function casinoWynn(c: Ctx): void {
       }
     });
 
-    // Multi-tier illuminated performance waterfall + foam splash pool into the Lake of Dreams
-    glowBox(c, -0.46, Y0 + 0.28, 0.34, 0.22, 0.16, 0.016, NEON.pool, 0.88, rgb('#80c0d0'));
-    glowBox(c, -0.46, Y0 + 0.14, 0.4, 0.28, 0.15, 0.016, JET_WHITE, 0.9, rgb('#96d0de'));
-    glowBox(c, -0.46, Y0 + 0.02, 0.46, 0.34, 0.125, 0.016, NEON.pool, 0.92, rgb('#80c0d0'));
-    glowCyl(c, -0.46, Y0 + 0.013, 0.5, 0.2, 0.012, JET_WHITE, 10, P.white);
+    // Multi-tier steady pure-hue illuminated waterfall + foam splash pool into the Lake of Dreams (3.65..3.78)
+    glowBox(c, -0.46, Y0 + 0.28, 0.34, 0.22, 0.16, 0.016, NEON.pool, 3.65, rgb('#80c0d0'));
+    glowBox(c, -0.46, Y0 + 0.14, 0.4, 0.28, 0.15, 0.016, JET_WHITE, 3.75, rgb('#96d0de'));
+    glowBox(c, -0.46, Y0 + 0.02, 0.46, 0.34, 0.125, 0.016, NEON.pool, 3.68, rgb('#80c0d0'));
+    glowCyl(c, -0.46, Y0 + 0.013, 0.5, 0.2, 0.012, JET_WHITE, 10, P.white, 3.78);
 
     // Lake of Dreams shimmering basin with sleek illuminated fountain jets & Parasol Down umbrellas
     const lu0 = -1.3, lu1 = 0.36, lv0 = 0.48, lv1 = 1.02, cp = 0.045;
@@ -2633,9 +2673,9 @@ function casinoStrat(c: Ctx): void {
     },
     c.seed
   );
-  // Dressed STRAT podium roof: rooftop Elation Pool deck on the right + skylights
+  // Dressed STRAT podium roof: rooftop Elation Pool deck (pure-hue 3.60) on the right + skylights
   f.rbox(s, 0.08, -1.22, 1.06, -0.7, podTop + 0.002, 0.012, wc(rgb('#d2ccc0')));
-  glowRbox(c, 0.18, -1.14, 0.96, -0.78, podTop + 0.014, 0.006, NEON.pool, 0.86, P.water);
+  glowRbox(c, 0.18, -1.14, 0.96, -0.78, podTop + 0.014, 0.006, NEON.pool, 3.6, P.water);
   detail(f, () => {
     for (const pu of [0.22, 0.57, 0.92]) {
       f.box(s, pu, podTop + 0.014, -1.19, 0.07, 0.038, 0.05, white, { top: slateBlue });
@@ -2680,8 +2720,7 @@ function casinoStrat(c: Ctx): void {
     // Multi-level circular SkyPod + mullioned window ribs + twin thrill arms (X-Scream & Insanity!)
     f.cyl(s, tu, podBase, tv, 0.12, 0.12, white, 18, 0.36);
     const restY = podBase + 0.12;
-    if (c.on) f.cyl(c.e, tu, restY, tv, 0.36, 0.075, NEON.amber, 18, 0.38, undefined, 0.9);
-    else f.cyl(g, tu, restY, tv, 0.36, 0.075, wc(rgb('#263648')), 18, 0.38);
+    f.cyl(g, tu, restY, tv, 0.36, 0.075, wc(rgb('#2c3c4e')), 18, 0.38, undefined, c.on ? 2.75 : 0);
     const deckY = restY + 0.075;
     f.cyl(s, tu, deckY, tv, 0.43, 0.055, white, 18, 0.43, wc(rgb('#6b7788')));
     glowCyl(c, tu, deckY + 0.016, tv, 0.438, 0.018, colA, 18, rgb('#4c6074'));
@@ -2942,9 +2981,9 @@ function casinoFlamingo(c: Ctx): void {
     },
     c.seed + 37
   );
-  // Retro Vegas Go-Pool deck on the casino podium roof (sun-bleached stone deck, glowing turquoise pool & pink cabanas!)
+  // Retro Vegas Go-Pool deck on the casino podium roof (pure-hue turquoise pool 3.60 & pink cabanas!)
   f.rbox(s, -1.04, -0.58, 1.04, -0.04, podTop + 0.002, 0.01, wc(rgb('#ebe4d6')));
-  glowRbox(c, -0.78, -0.48, 0.52, -0.14, podTop + 0.012, 0.006, NEON.pool, 0.88, P.water);
+  glowRbox(c, -0.78, -0.48, 0.52, -0.14, podTop + 0.012, 0.006, NEON.pool, 3.6, P.water);
   detail(f, () => {
     for (const cu of [-0.92, 0.72, 0.9]) {
       f.box(s, cu, podTop + 0.012, -0.32, 0.095, 0.046, 0.08, white, { top: wc(rgb('#ff5c98')) });
@@ -2981,7 +3020,7 @@ function casinoFlamingo(c: Ctx): void {
     f.cyl(s, iu, Y0 + 0.013, iv, 0.27, 0.032, wc(rgb('#40803c')), 12);
     f.cyl(s, iu - 0.14, Y0 + 0.045, iv - 0.1, 0.11, 0.13, wc(rgb('#786c5e')), 8, 0.065);
     f.cyl(s, iu - 0.04, Y0 + 0.045, iv - 0.14, 0.08, 0.08, wc(rgb('#6b6256')), 7, 0.05);
-    glowBox(c, iu - 0.14, Y0 + 0.045, iv - 0.01, 0.075, 0.11, 0.012, NEON.pool, 0.9, rgb('#78c0cc'));
+    glowBox(c, iu - 0.14, Y0 + 0.045, iv - 0.01, 0.075, 0.11, 0.012, NEON.pool, 3.62, rgb('#78c0cc'));
     // Timber footbridge connecting Flamingo Island to the right bank
     f.rbox(s, iu + 0.22, iv - 0.055, lu1 - 0.03, iv + 0.055, Y0 + 0.024, 0.016, wc(P.wood), { top: wc(P.woodLight) });
     palm(c, iu + 0.12, iv - 0.1, 0.28, 770, Y0 + 0.045);
@@ -3121,6 +3160,13 @@ export function buildPoolHall(lot: Lot): void {
   bladeSign(c, u1 - 0.035, v1, Y0 + FLOOR_H * 1.5 + 0.06, 0.08, 0.2, NEON.green, NEON.red, 4);
   if (floors > 1) frontSign(c, -0.1, v1, Y0 + FLOOR_H * 1.5 + 0.04, 0.26, 0.05, NEON.green, 4, 100);
   hvac(f, u0 + 0.14, v0 + 0.1, topY, 0.07, 0.05, 0.03);
+  detail(f, () => {
+    // framing facade pilasters, brass threshold kickplate & rooftop skylight monitor
+    for (const pu of [u0 + 0.024, u1 - 0.024]) f.box(s, pu, Y0, v1 + 0.005, 0.026, FLOOR_H * 1.5, 0.012, trim);
+    f.rbox(c.m, -0.08, v1 + 0.002, 0.08, v1 + 0.014, Y0, 0.008, P.gold);
+    f.rbox(c.m, -0.06, v0 + 0.14, 0.14, v1 - 0.14, topY, 0.016, P.steelDark);
+    f.rbox(c.g, -0.052, v0 + 0.148, 0.132, v1 - 0.148, topY + 0.014, 0.008, wc(rgb('#5a7a6c')), c.on ? { e: 2.52 } : {});
+  });
 
   // Roof sign, a neon band under the cornice, an OPEN sign and a festoon over the patio
   if (!c.boarded) {
@@ -3172,7 +3218,7 @@ export function buildCardRoom(lot: Lot): void {
     const a = (i / 8) * Math.PI;
     f.box(s, Math.cos(a) * ar, ay + Math.sin(a) * ar - 0.008, v1 + 0.01, 0.016, 0.016, 0.012, gold);
   }
-  glowFace(c, 0, v1, 0, 1, -ar + 0.012, ar - 0.012, Y0 + 0.012, ay + 0.05, NEON.warmWhite, 0.0095, 0.85);
+  f.face(c.g, 0, v1, 0, 1, -ar + 0.012, ar - 0.012, Y0 + 0.012, ay + 0.05, wc(rgb('#4b4038')), c.on ? 2.76 : 0, 0.0095);
 
   // Red neon outline: roofline strip and both front corners
   const strip = c.warm ? NEON.red : c.n1;

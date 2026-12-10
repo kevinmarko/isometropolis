@@ -124,13 +124,13 @@ export interface ArchaeologicalArtifactContract {
   source: 'ruins' | 'tunnel';
   discoveredTick: number;
   originTile?: Coord;
-  slottedAt?: { x: number; y: number; structure: 'museum' | 'cathedral' };
+  slottedAt?: { x: number; y: number; structure: 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral' };
 }
 
 export interface CurationSlotSummaryContract {
   x: number;
   y: number;
-  structure: 'museum' | 'cathedral';
+  structure: 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral';
   capacity: number;
   slottedArtifactIds: string[];
   activeThemeSet: ArtifactThemeContract | null;

@@ -57,7 +57,7 @@ interface Ctx {
 }
 
 function ctx(lot: Lot, k: number): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   return {
     f: lot.f,
     s: lot.f.b.s,
@@ -156,16 +156,16 @@ function pile(f: Frame, bat: GeoBatch, u0: number, v0: number, u1: number, v1: n
   }
 }
 
-/** Yard floodlight mast: thin pole (near-only) and a lamp that stays on at night (e = 1). */
+/** Yard floodlight mast: thin pole (near-only) and a steady industrial lamp (e = 2.78). */
 function yardMast(f: Frame, u: number, v: number, y: number, h: number, lit: number): void {
   if (lit <= 0) return;
   detail(f, () => f.cyl(f.b.m, u, y, v, 0.006, h, P.steel, 5));
-  f.box(f.b.e, u, y + h, v, 0.03, 0.012, 0.03, rgb('#fff1c9'), { e: 1 });
+  f.box(f.b.e, u, y + h, v, 0.03, 0.012, 0.03, rgb('#fff1c9'), { e: 2.78 });
 }
 
-/** Red aviation light (e = 1, kept in the far view) on top of a stack, tower or nacelle. */
+/** Red aviation light (pure red e = 3.85, kept in the far view) on top of a stack, tower or nacelle. */
 function aviationLight(f: Frame, u: number, v: number, y: number, lit: number, s = 0.016): void {
-  if (lit > 0) f.box(f.b.e, u, y, v, s, s * 0.8, s, BEACON, { e: 1 });
+  if (lit > 0) f.box(f.b.e, u, y, v, s, s * 0.8, s, BEACON, { e: 3.85 });
 }
 
 const GRAVEL = rgb('#b8b0a0');
@@ -245,12 +245,12 @@ export function buildGasworks(lot: Lot): void {
   for (const d of [0, 2]) {
     windowRows(f, ru0, rv0, ru1, rv1, d, [wy], seed + d, { bays, wFrac: 0.4, winH: H * 0.5, lit: lit * 0.5, sill: stone, noFloors: true });
   }
-  // stoking doors under the street windows: furnace glow at night (e >= 0.9, kept in the far view)
+  // stoking doors under the street windows: steady furnace glow at night (e = 2.75, kept in the far view)
   const bw = (ru1 - ru0) / bays;
   for (let i = 0; i < bays; i++) {
     const t = -(ru1 - ru0) / 2 + (i + 0.5) * bw;
     const on = lit > 0;
-    f.face(on ? f.b.e : s, (ru0 + ru1) / 2, rv1, 0, 1, t - bw * 0.16, t + bw * 0.16, base + 0.004, base + 0.03, on ? FURNACE : wc(P.steelDark), on ? 0.95 : 0, 0.005);
+    f.face(on ? f.b.e : s, (ru0 + ru1) / 2, rv1, 0, 1, t - bw * 0.16, t + bw * 0.16, base + 0.004, base + 0.03, on ? FURNACE : wc(P.steelDark), on ? 2.75 : 0, 0.005);
   }
   // cart door in the +u gable
   f.face(s, ru1, (rv0 + rv1) / 2, 1, 0, -0.04, 0.04, y0, base + 0.085, wc(P.timber), 0, 0.004);
@@ -296,6 +296,11 @@ export function buildGasworks(lot: Lot): void {
       const gv = rows === 1 ? bv0 + Rf + 0.012 : bv0 + (i + 0.5) * (D / rows);
       const fill = boarded ? 0.22 : 0.45 + r(606 + k) * 0.45;
       gasholder(c, gu, gv, R, y0, fill, k === 0 ? tank : shade(tank, 0.92), frameCol, baseCol);
+      // elevated gas main linking holder back to the retort house + vertical condenser scrubber
+      detail(f, () => {
+        f.hcylV(m, gv + R * 0.9, rv0, gu, y0 + 0.085, 0.011, frameCol, 6, false);
+        f.cyl(m, gu + R * 0.25, y0, rv0 - 0.025, 0.018, 0.13, P.steelDark, 6);
+      });
       k++;
     }
   }
@@ -409,6 +414,14 @@ export function buildCoalStation(lot: Lot): void {
   windowRows(f, bu0, bv0, bu1, tv0, 0, [y0 + Ht + 0.07], seed + 10, { bays: Math.max(2, Math.round(bwid / 0.075)), wFrac: 0.28, winH: Hb - Ht - 0.11, lit: lit * 0.5, noFloors: true });
   parapet(f, bu0, bv0, bu1, tv0, y0 + Hb, 0.014, 0.01, trim);
   hvac(f, bu0 + bwid * 0.3, (bv0 + tv0) / 2, y0 + Hb, 0.07, 0.06, 0.03);
+  detail(f, () => {
+    // boiler-house roof penthouse & de-aerator drum + turbine-hall roof monitor
+    f.rbox(s, bu0 + bwid * 0.56, bv0 + 0.04, bu1 - 0.04, tv0 - 0.04, y0 + Hb, 0.048, shade(wall, 0.9), { top: roofCol });
+    f.hcylU(m, bu0 + 0.04, bu0 + bwid * 0.45, tv0 - 0.05, y0 + Hb + 0.022, 0.016, P.steel, 7, true);
+    if (!brickEra) {
+      f.rbox(s, u0 + 0.08, (tv0 + v1) * 0.5 - 0.026, u1 - 0.08, (tv0 + v1) * 0.5 + 0.026, y0 + Ht, 0.026, shade(wall, 0.88), { top: trim });
+    }
+  });
 
   // twin chimneys behind the boiler house, flue ducts, aviation lights
   const cv = bv0 - 0.085;
@@ -807,7 +820,7 @@ export function buildWindFarm(lot: Lot): void {
   f.rbox(s, hu0, hv0, hu1, hv1, y0, 0.075, brick);
   pitchedRoof(f, hu0, hv0, hu1, hv1, y0 + 0.075, 0.035, wc(P.slate), { kind: 'gable', ridgeU: true, overhang: 0.008, gableWall: brick });
   f.face(s, (hu0 + hu1) / 2, hv1, 0, 1, -0.014, 0.014, y0, y0 + 0.055, wc(P.door), 0, 0.004);
-  if (lit > 0) f.box(f.b.e, (hu0 + hu1) / 2, y0 + 0.06, hv1 + 0.006, 0.02, 0.008, 0.01, rgb('#fff1c9'), { e: 1 });
+  if (lit > 0) f.box(f.b.e, (hu0 + hu1) / 2, y0 + 0.06, hv1 + 0.006, 0.02, 0.008, 0.01, rgb('#fff1c9'), { e: 2.82 });
   const ku1 = hu0 - 0.03, ku0 = ku1 - 0.1;
   if (ku0 > tu + 0.05) {
     fence(f, ku0, hv0, ku1, hv1, 0.022, wc(P.steel), 0, y0);

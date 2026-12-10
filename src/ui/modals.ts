@@ -220,6 +220,12 @@ function formatBottleneckStructureLabel(s: StaffingBottleneckStructure | string)
       return 'Biodome';
     case 'spaceport':
       return 'Spaceport';
+    case 'data_center':
+      return 'Data Center';
+    case 'pharma_lab':
+      return 'Pharma Lab';
+    case 'electronics_plant':
+      return 'Electronics Plant';
     default:
       return String(s ?? 'Unknown');
   }
@@ -2148,7 +2154,13 @@ export class ModalsController {
                   : v.phase === 'event'
                     ? 'Event Live'
                     : 'Idle';
-              return `<div class="insp-k">${v.structure === 'stadium' ? '🏟️ Stadium' : '🎭 Opera House'} (${v.x},${v.y}): <strong>${phaseLabel}</strong> (${v.ticksRemaining}t · +${v.roadSurgeLoad}% road · +${v.transitRidershipBoost} transit)</div>`;
+              const venueLabel =
+                v.structure === 'stadium'
+                  ? '🏟️ Stadium'
+                  : v.structure === 'arena'
+                    ? '🏀 Arena'
+                    : '🎭 Opera House';
+              return `<div class="insp-k">${venueLabel} (${v.x},${v.y}): <strong>${phaseLabel}</strong> (${v.ticksRemaining}t · +${v.roadSurgeLoad}% road · +${v.transitRidershipBoost} transit)</div>`;
             })
             .join('')
         : '<div class="insp-k">No active Stadium or Opera House event surges right now.</div>';

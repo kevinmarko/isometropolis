@@ -280,10 +280,14 @@ export function lotTierDemand(
   t: Tile,
   des: Desirability,
   allowed: ZoneDensity,
-  cityMix: CivTierMix | undefined
+  cityMix: CivTierMix | undefined,
+  localExtra?: TierMix
 ): LotTierDemand {
   const zone = des.zone;
-  const local = zone === 'residential' ? tierMixAround(ctx, t.x, t.y, TIER_MIX_RADIUS) : NO_LOCAL;
+  let local: TierMix = zone === 'residential' ? tierMixAround(ctx, t.x, t.y, TIER_MIX_RADIUS) : NO_LOCAL;
+  if (zone === 'residential' && localExtra) {
+    local = [local[0] + localExtra[0], local[1] + localExtra[1], local[2] + localExtra[2]];
+  }
   const nets = tierNets(zone, des.inputs, local, cityMix ? cityMix[zone] : [0, 0, 0], allowed, des.score);
   return { zone, allowed, nets, best: bestOf(nets, allowed) };
 }

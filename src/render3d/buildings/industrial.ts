@@ -191,11 +191,15 @@ function planter(f: Lot['f'], u: number, v: number, y: number, col: RGB, alongU 
   detail(f, () => f.ellipsoid(f.b.s, u, y + 0.03, v, alongU ? 0.026 : 0.014, 0.016, alongU ? 0.014 : 0.026, P.hedge, 6, 3));
 }
 
-/** Tiny promenade kiosk with striped awning roof. */
+/** Tiny promenade kiosk with striped awning roof, timber counter shelf, and steady night glow. */
 function kiosk(f: Lot['f'], u: number, v: number, y: number, wall: RGB, roof: RGB, lit: number, boarded: boolean): void {
   f.box(f.b.s, u, y, v, 0.09, 0.05, 0.065, wall, { top: wall });
-  f.box(f.b.g, u, y + 0.014, v + 0.0335, 0.06, 0.022, 0.004, boarded ? P.winDay : lit > 0 ? rgb('#ffd890') : P.winDay);
+  f.box(f.b.g, u, y + 0.014, v + 0.0335, 0.06, 0.022, 0.004, boarded ? P.winDay : rgb('#4b5a68'), !boarded && lit > 0 ? { e: 2.75 } : {});
   f.hip(f.b.s, u, y + 0.05, v, 0.108, 0.082, 0.026, roof);
+  detail(f, () => {
+    f.box(f.b.s, u, y + 0.01, v + 0.039, 0.068, 0.005, 0.012, P.wood);
+    f.cyl(f.b.m, u, y + 0.076, v, 0.005, 0.012, P.steelDark, 5);
+  });
 }
 
 
@@ -339,7 +343,7 @@ function buildFarm(lot: Lot): void {
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s;
   const m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 47 + lot.ty * 13;
 
@@ -528,7 +532,7 @@ function buildFarm(lot: Lot): void {
 function buildLumberCamp(lot: Lot): void {
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c6239')), 0, 0.008);
 
@@ -566,10 +570,10 @@ function buildLumberCamp(lot: Lot): void {
   f.rbox(m, su0 + 0.03, vm - 0.04, su1 - 0.03, vm - 0.03, 0.048, 0.007, P.steel);
   f.hcylU(s, su0 + 0.04, su1 - 0.04, vm - 0.02, 0.072, 0.019, wc(P.timber), 7, true);
 
-  // Lantern anchored directly under front header beam (zero floating)
+  // Lantern anchored directly under front header beam (steady incandescent e = 2.82)
   if (lit > 0 && !boarded) {
     f.box(m, um, 0.132, sv1 - 0.018, 0.012, 0.012, 0.012, P.steelDark);
-    f.box(f.b.e, um, 0.118, sv1 - 0.018, 0.024, 0.015, 0.024, WARM_LANTERN, { e: 1 });
+    f.box(f.b.e, um, 0.118, sv1 - 0.018, 0.024, 0.015, 0.024, WARM_LANTERN, { e: 2.82 });
   }
 
   // Era 4-5 sawdust cyclone & duct pipe
@@ -629,7 +633,7 @@ function buildLumberCamp(lot: Lot): void {
 function buildMine(lot: Lot): void {
   const { f, hu, hv, era, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 59 + lot.ty * 19;
 
@@ -649,7 +653,7 @@ function buildMine(lot: Lot): void {
   f.face(s, 0, 0.02, 0, 1, -0.062, 0.062, 0.008, 0.133, DARK_RECESS, 0, 0.003);
   if (lit > 0 && !boarded) {
     f.box(m, 0, 0.122, 0.040, 0.012, 0.011, 0.012, P.steelDark);
-    f.box(f.b.e, 0, 0.108, 0.040, 0.022, 0.014, 0.020, WARM_LANTERN, { e: 1 });
+    f.box(f.b.e, 0, 0.108, 0.040, 0.022, 0.014, 0.020, WARM_LANTERN, { e: 2.82 });
   }
 
   // Headframe & winding shed
@@ -738,6 +742,13 @@ function buildMine(lot: Lot): void {
     } else {
       propLadder(f, hx, hz + 0.051, 0, 1, 0.03, 0.334, P.steel, 0.002);
       propStripes(f, 0, 0.045, 0, 1, -0.095, 0.095, 0.139, 0.153);
+      // inclined headframe backstay braces & hoist cables down to winding shed + steel ore chute
+      const cabV = Math.min(hv - 0.12, hz + 0.14);
+      for (const du of [-0.042, 0.042]) {
+        f.quad(m, [hx + du - 0.006, 0.334, hz + 0.042], [hx + du + 0.006, 0.334, hz + 0.042], [hx + du + 0.006, 0.085, cabV], [hx + du - 0.006, 0.085, cabV], wc(P.steelDark));
+      }
+      f.quad(m, [hx - 0.003, 0.362, hz + 0.012], [hx + 0.003, 0.362, hz + 0.012], [hx + 0.003, 0.095, cabV], [hx - 0.003, 0.095, cabV], P.steel);
+      f.box(m, hopU + 0.045, 0.048, hopV, 0.038, 0.02, 0.046, wc(P.steelDark));
     }
   });
 }
@@ -745,7 +756,7 @@ function buildMine(lot: Lot): void {
 function buildWorkshop(lot: Lot): void {
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 71 + lot.ty;
 
@@ -792,16 +803,15 @@ function buildWorkshop(lot: Lot): void {
   if (!boarded) {
     awning(f, 0, -0.105, 0.105, v1, deckY + 0.125, 0.042, wc(era <= 2 ? P.terracottaDark : P.steelDark));
   }
-  // Flanking front windows clear of central bay
+  // Flanking front windows clear of central bay (smoked dark glass by day, steady 2.65 glow at night)
   const span = u1 - u0;
   if (span >= 0.42) {
-    const winCol = lit > 0 && !boarded ? rgb('#ffd890') : WIN_DAY;
-    const winE = lit > 0 && !boarded ? 0.55 : 0;
-    const wBat = winE > 0 ? f.b.e : s;
+    const winE = lit > 0 && !boarded ? 2.65 : 0;
+    const wBat = winE > 0 ? f.b.g : s;
     for (const wu of [u0 + 0.08, u1 - 0.08]) {
-      f.face(wBat, wu, v1, 0, 1, -0.032, 0.032, deckY + 0.034, deckY + 0.095, winCol, winE, 0.004);
+      f.face(wBat, wu, v1, 0, 1, -0.032, 0.032, deckY + 0.034, deckY + 0.095, WIN_DAY, winE, 0.004);
       if (era >= 2) {
-        f.face(wBat, wu, v1, 0, 1, -0.032, 0.032, deckY + FLOOR_H + 0.025, deckY + FLOOR_H + 0.09, winCol, winE, 0.004);
+        f.face(wBat, wu, v1, 0, 1, -0.032, 0.032, deckY + FLOOR_H + 0.025, deckY + FLOOR_H + 0.09, WIN_DAY, winE, 0.004);
       }
     }
   }
@@ -978,7 +988,7 @@ function buildWorkshop(lot: Lot): void {
 function buildWarehouse(lot: Lot): void {
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 31 + lot.ty;
 
@@ -1007,7 +1017,7 @@ function buildWarehouse(lot: Lot): void {
     f.face(s, 0, v1, 0, 1, -0.072, 0.072, bBase, bBase + lowH * 0.85, timb, 0, 0.004);
     f.face(s, 0, v1, 0, 1, -0.056, 0.056, bBase, bBase + lowH * 0.78, P.door, 0, 0.007);
     if (lit > 0 && !boarded) {
-      f.box(f.b.e, 0, bBase + lowH * 0.89, v1 + 0.012, 0.022, 0.020, 0.014, WARM_LANTERN, { e: 0.96 });
+      f.box(f.b.e, 0, bBase + lowH * 0.89, v1 + 0.012, 0.022, 0.020, 0.014, WARM_LANTERN, { e: 2.82 });
     }
     const roofBase = bBase + lowH + 0.006 + upH;
     const rk = r(6);
@@ -1220,7 +1230,13 @@ function buildWarehouse(lot: Lot): void {
   }
   awning(f, 0, u0 + 0.02, u1 - 0.02, v1, 0.125, 0.052, wc(P.steelDark));
   cargoCrates(f, hu - 0.15, hv - 0.065, 0.008, seed, { count: 3, scale: 0.72 });
-  if (era >= 4) detail(f, () => propLadder(f, u1, v0 + 0.07, 1, 0, 0.012, 0.008 + h + 0.032, wc(P.steelDark), 0.008));
+  if (era >= 4) {
+    detail(f, () => {
+      propLadder(f, u1, v0 + 0.07, 1, 0, 0.012, 0.008 + h + 0.032, wc(P.steelDark), 0.008);
+      propBollards(f, [[-0.08, v1 + 0.03], [0.12, v1 + 0.03]], 0.008, wc(P.yellow));
+      propVent(f, u0 + 0.06, v0 + 0.07, 0.008 + h, wc(P.steel));
+    });
+  }
   if (era >= 4 && !boarded) {
     container(f, Math.max(-hu + 0.13, -0.22), 0.008, hv - 0.065, true, wc(pick(P.containers, r(2))));
     lorry(f, 0.02, hv - 0.058, 0.008, true, wc(P.white), wc(signCol));
@@ -1230,7 +1246,7 @@ function buildWarehouse(lot: Lot): void {
 function buildFactory(lot: Lot): void {
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 73 + lot.ty;
 
@@ -1258,6 +1274,7 @@ function buildFactory(lot: Lot): void {
         bayW: 0.18,
         piers: true,
         office: true,
+        entrance: false,
         lit,
         boarded,
         clutter: false,
@@ -1330,10 +1347,12 @@ function buildFactory(lot: Lot): void {
     awning(f, 0, -0.14, 0.14, v1, 0.11, 0.04, wc(P.steelDark));
     cargoCrates(f, -hu + 0.15, hv - 0.065, 0.008, seed, { count: 2, scale: 0.7 });
     detail(f, () => {
-      // scrubber hoops and access ladder, terrace extract vents, entrance bollards
+      // scrubber hoops and access ladder, terrace extract vents, dark loading portal & entrance bollards
       for (const sx of [u1 - 0.10, u1 - 0.22]) propHoop(f, sx, siloV, podiumTop + 0.07, 0.043, 0.01, wc(P.steelDark), 10);
       propLadder(f, u1 - 0.10, siloV + 0.04, 0, 1, podiumTop, podiumTop + 0.16, wc(P.steelDark), 0.004);
       for (let k = 0; k < 2; k++) propVent(f, u0 + 0.045, v0 + 0.22 + k * 0.14, podiumTop, wc(P.steel));
+      f.rbox(s, -0.105, v1 + 0.005, 0.105, v1 + 0.02, 0.010, 0.090, wc(P.steelDark));
+      f.face(s, 0, v1 + 0.02, 0, 1, -0.088, 0.088, 0.014, 0.092, rgb('#1c222a'), 0, 0.003);
       propBollards(f, [[-0.17, v1 + 0.05], [0.17, v1 + 0.05]], 0.008, wc(P.concrete[0]));
       if (!boarded) {
         propPallet(f, 0.27, hv - 0.06, 0.008, wc(P.hvac), 2);
@@ -1403,15 +1422,17 @@ function buildFactory(lot: Lot): void {
     f.box(s, u1 - 0.06, 0.008, v0 + 0.06, 0.06, 0.02, 0.06, wc(P.concrete[2]));
     f.cyl(m, u1 - 0.06, 0.028, v0 + 0.06, 0.018, 0.50, P.steelDark, 8, 0.012);
     if (lit > 0 && !boarded) {
-      f.box(f.b.e, u1 - 0.06, 0.535, v0 + 0.06, 0.024, 0.030, 0.024, rgb('#f97316'), { e: 1 });
+      f.box(f.b.e, u1 - 0.06, 0.535, v0 + 0.06, 0.024, 0.030, 0.024, rgb('#f97316'), { e: 2.88 });
     }
     detail(f, () => {
-      // column ladders and top platforms, bridge valves, striped sphere plinths
+      // column ladders and top platforms, bridge valves, sphere catwalk & cross-braces, striped sphere plinths
       for (const [cu, ch] of [[-hu * 0.38, 0.42], [-hu * 0.12, 0.35]]) {
         propLadder(f, cu, colV + 0.044, 0, 1, 0.032, 0.03 + ch, wc(P.yellow), 0.01);
         f.cyl(m, cu, 0.03 + ch, colV, 0.054, 0.008, P.steelDark, 8);
         propVent(f, cu, colV, 0.038 + ch, wc(P.steel));
       }
+      f.rbox(m, su - 0.016, -hv * 0.34, su + 0.016, hv * 0.34, yc + sr * 0.96, 0.008, P.steelDark);
+      f.rbox(m, -hu * 0.25, 0.095, 0.05, 0.105, 0.085, 0.008, P.steelDark);
       propValve(f, -0.01, 0.10, 0.168);
       propValve(f, hu * 0.22, 0.10, 0.168);
       for (const sv of [-hv * 0.34, hv * 0.34]) propStripes(f, su, sv + sr * 0.775, 0, 1, -sr * 0.7, sr * 0.7, 0.009, 0.019, 0.0016);
@@ -1487,18 +1508,23 @@ function buildFactory(lot: Lot): void {
       });
     }
 
-    // Rear smokestacks clear of mv0 wall
+    // Rear smokestacks clear of mv0 wall + horizontal brick flue ducts & aviation warning light
     for (const sx of [u0 + 0.10, u0 + 0.26]) {
       f.box(s, sx, 0.008, -hv + 0.095, 0.096, 0.072, 0.096, wc(P.bricks[0]));
+      f.rbox(s, sx - 0.026, -hv + 0.143, sx + 0.026, mv0, 0.024, 0.054, wc(P.bricks[0]));
       f.cyl(s, sx, 0.080, -hv + 0.095, 0.040, 0.44, wc(P.bricks[0]), 10, 0.028);
       f.cyl(m, sx, 0.28, -hv + 0.095, 0.038, 0.010, P.steelDark, 10);
       f.cyl(s, sx, 0.46, -hv + 0.095, 0.032, 0.032, wc(P.red), 10, 0.034);
       f.cyl(s, sx, 0.492, -hv + 0.095, 0.034, 0.016, wc(P.white), 10, 0.034);
       if (!boarded) plume(f, sx, 0.508, -hv + 0.095, 0.04, 3, rgb('#bdbbb6'));
     }
+    if (lit > 0 && !boarded) {
+      f.box(f.b.e, u0 + 0.10, 0.512, -hv + 0.095, 0.016, 0.014, 0.016, BEACON, { e: 3.85 });
+    }
     detail(f, () => {
-      // stack ladder, coal heap by the boilers, steam main along the side wall
+      // stack ladder, freight roll-up door behind front awning, coal heap, steam main
       propLadder(f, u0 + 0.10, -hv + 0.133, 0, 1, 0.08, 0.46, wc(P.steel), 0.003);
+      f.face(s, 0, mv1, 0, 1, -0.11, 0.11, bBase, bBase + 0.098, wc(P.steelDark), 0, 0.006);
       f.cyl(s, u0 + 0.46, 0.008, -hv + 0.1, 0.058, 0.046, wc(COAL_DARK), 8, 0.006);
       const py = bBase + FLOOR_H + 0.008;
       f.hcylV(m, mv0 + 0.04, mv1 - 0.04, u0 - 0.018, py, 0.011, wc(P.steel), 6, true);
@@ -1518,7 +1544,7 @@ function buildFactory(lot: Lot): void {
 function buildGranary(lot: Lot): void {
   const { f, hu, hv, era, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 17 + lot.ty;
 
@@ -1534,7 +1560,7 @@ function buildGranary(lot: Lot): void {
     }
     f.face(s, 0, v1, 0, 1, -0.05, 0.05, bBase, bBase + 0.095, wc(P.timber), 0, 0.006);
     if (lit > 0 && !boarded) {
-      f.box(f.b.e, 0, bBase + 0.104, v1 + 0.012, 0.022, 0.020, 0.014, WARM_LANTERN, { e: 0.96 });
+      f.box(f.b.e, 0, bBase + 0.104, v1 + 0.012, 0.022, 0.020, 0.014, WARM_LANTERN, { e: 2.82 });
     }
     pitchedRoof(f, u0, v0, u1, v1, bBase + h, 0.11, wc(P.terracotta), {
       kind: 'clipped_gable',
@@ -1625,6 +1651,10 @@ function buildGranary(lot: Lot): void {
       const wu = gU0 + ((k + 0.5) / 6) * (gU1 - gU0);
       f.face(s, wu, hvHead + 0.045, 0, 1, -0.012, 0.012, 0.476, 0.498, DARK_RECESS, 0, 0.002);
     }
+    // headhouse dust cyclone, grain loading spout & weighbridge shed canopy
+    f.cyl(m, 0.03, 0.572, hvHead, 0.018, 0.042, wc(P.steel), 7, 0.008);
+    f.hcylV(m, hvHead + 0.045, hv - 0.18, 0, 0.24, 0.01, wc(P.steel), 6, true);
+    f.rbox(m, -0.1, hv - 0.06, 0.1, hv - 0.032, 0.088, 0.008, wc(P.steelDark));
     if (!boarded) propPallet(f, -0.1, hv - 0.036, 0.008, wc(P.thatch), 2);
   });
 }
@@ -1632,31 +1662,33 @@ function buildGranary(lot: Lot): void {
 function buildForge(lot: Lot): void {
   const { f, hu, hv, era, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 61 + lot.ty;
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 2 ? P.paving : P.asphalt), 0, 0.008);
 
   const u0 = -hu + 0.07, u1 = hu - 0.07, v0 = -hv + 0.08, v1 = hv - 0.15;
-  const wall = wc(era <= 2 ? P.limestone[3] : era === 3 ? P.bricks[2] : P.slateDark);
-  const bBase = plinth(f, u0, v0, u1, v1, 0.008, 0.030, wc(P.slateDark), 0.004);
+  // Era 4+ luminance rescue: weathered steel cladding (#64707c) on a pale plinth instead of dark slate monolith
+  const wall = wc(era <= 2 ? P.limestone[3] : era === 3 ? P.bricks[2] : rgb('#64707c'));
+  const bBase = plinth(f, u0, v0, u1, v1, 0.008, 0.030, wc(era >= 4 ? P.concrete[1] : P.slateDark), 0.004);
   const hallH = FLOOR_H * 1.75;
 
   f.rbox(s, u0, v0, u1, v1, bBase, hallH, wall, { top: wc(P.slateDark) });
-  // Corner buttresses
+  // Corner buttresses / structural steel pilasters
+  const buttCol = era >= 4 ? wc(P.concrete[2]) : shade(wall, 0.85);
   for (const [bu, bv] of [
     [u0 + 0.015, v0 + 0.015],
     [u1 - 0.015, v0 + 0.015],
     [u0 + 0.015, v1 - 0.015],
     [u1 - 0.015, v1 - 0.015],
   ]) {
-    f.box(s, bu, bBase, bv, 0.032, hallH - 0.01, 0.032, shade(wall, 0.85));
+    f.box(s, bu, bBase, bv, 0.032, hallH - 0.01, 0.032, buttCol);
   }
   windowsAround(f, u0, v0, u1, v1, [bBase + 0.032], seed, {
     wFrac: 0.55,
     lit: boarded ? 0 : lit,
-    sill: wc(P.slate),
+    sill: wc(era >= 4 ? P.concrete[2] : P.slate),
   }, [1, 2, 3]);
 
   const roofTop = pitchedRoof(f, u0, v0, u1, v1, bBase + hallH, 0.105, wc(P.slateDark), {
@@ -1666,16 +1698,16 @@ function buildForge(lot: Lot): void {
     trim: wc(P.steelDark),
     gableWall: wall,
   });
-  // Louvered ridge ventilator cupola
+  // Louvered ridge ventilator cupola (steady warm furnace-monitor glow e = 2.75)
   const vm = (v0 + v1) / 2;
   if (u1 - u0 >= 0.42) {
     f.rbox(m, u0 + 0.18, vm - 0.036, u1 - 0.18, vm + 0.036, roofTop - 0.018, 0.038, P.steelDark);
     if (lit > 0 && !boarded) {
-      f.face(f.b.e, 0, vm + 0.036, 0, 1, -(u1 - u0) * 0.22, (u1 - u0) * 0.22, roofTop - 0.008, roofTop + 0.01, FORGE_EMBER, 0.7, 0.002);
+      f.face(f.b.e, 0, vm + 0.036, 0, 1, -(u1 - u0) * 0.22, (u1 - u0) * 0.22, roofTop - 0.008, roofTop + 0.01, FORGE_EMBER, 2.75, 0.002);
     }
   }
 
-  // Banded blast furnace chimney
+  // Banded blast furnace chimney + horizontal brick/steel flue + smoke plume
   const fx = -hu + 0.16, fz = v0 + 0.10;
   f.box(s, fx, 0.008, fz, 0.135, 0.10, 0.135, wc(era <= 2 ? P.limestone[3] : P.bricks[0]));
   f.cyl(s, fx, 0.108, fz, 0.072, 0.37, wc(era <= 2 ? P.limestone[3] : P.bricks[0]), 8, 0.046);
@@ -1683,11 +1715,12 @@ function buildForge(lot: Lot): void {
     f.cyl(m, fx, by, fz, 0.070 - (by - 0.108) * 0.06, 0.010, P.steelDark, 8);
   }
   f.cyl(m, fx, 0.478, fz, 0.052, 0.016, P.steelDark, 8);
+  if (!boarded) plume(f, fx, 0.496, fz, 0.036, 3, rgb('#c2beb8'));
 
-  // Arched hearth portal + iron smoke hood
+  // Arched hearth portal + iron smoke hood (steady furnace ember glow e = 2.78)
   archFace(f, s, 0, v1, 0, 1, 0, 0.102, bBase, bBase + 0.125, wc(P.limestone[3]), 0, 0.004);
   const glowing = lit > 0 && !boarded;
-  archFace(f, glowing ? f.b.e : s, 0, v1, 0, 1, 0, 0.075, bBase, bBase + 0.105, glowing ? FORGE_EMBER : DARK_RECESS, glowing ? 0.85 : 0, 0.007);
+  archFace(f, glowing ? f.b.e : s, 0, v1, 0, 1, 0, 0.075, bBase, bBase + 0.105, glowing ? FORGE_EMBER : DARK_RECESS, glowing ? 2.78 : 0, 0.007);
   f.box(m, 0, bBase + 0.125, v1 + 0.024, 0.21, 0.020, 0.048, P.steelDark);
 
   // Stone-rimmed water quench trough (replaces harsh yellow slab) + anvil + crates
@@ -1710,7 +1743,7 @@ function buildForge(lot: Lot): void {
 function buildPowerPlant(lot: Lot): void {
   const { f, hu, hv, era, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 83 + lot.ty;
 
@@ -1737,6 +1770,7 @@ function buildPowerPlant(lot: Lot): void {
         bayW: 0.16,
         piers: true,
         office: true,
+        entrance: false,
         lit,
         boarded,
       },
@@ -1771,17 +1805,21 @@ function buildPowerPlant(lot: Lot): void {
       f.cyl(m, cu, 0.132, stackV, 0.020, 0.036, P.steelDark, 8);
     }
 
-    // Grounded solar-thermal collector wing on +u/+v
+    // Grounded tilted solar-thermal collector wing on +u/+v
     const pU0 = hallU1 + 0.08, pU1 = u1 - 0.02, pV0 = 0.08, pV1 = v1 - 0.02;
     if (pU1 - pU0 >= 0.18 && pV1 - pV0 >= 0.18) {
+      const sCol = wc(MUTED_SOLAR);
       for (const pv of [pV0 + 0.05, pV1 - 0.05]) {
         f.box(m, (pU0 + pU1) / 2, 0.008, pv, pU1 - pU0 - 0.04, 0.036, 0.016, P.steelDark);
-        f.rbox(f.b.g, pU0, pv - 0.042, pU1, pv + 0.042, 0.044, 0.009, wc(MUTED_SOLAR));
+        // angled collector glass sheet (high at -v, low at +v)
+        f.quad(f.b.g, [pU0, 0.042, pv + 0.042], [pU1, 0.042, pv + 0.042], [pU1, 0.064, pv - 0.042], [pU0, 0.064, pv - 0.042], sCol);
+        f.quad(m, [pU0, 0.062, pv - 0.042], [pU1, 0.062, pv - 0.042], [pU1, 0.04, pv + 0.042], [pU0, 0.04, pv + 0.042], P.steelDark);
       }
     }
     detail(f, () => {
-      // stack ladders, manifold valves and a guard rail on the street edge of the yard
+      // stack ladders, condenser exhaust vents, manifold valves and a guard rail
       for (const su of [-hu * 0.46, -hu * 0.18]) propLadder(f, su, stackV + 0.042, 0, 1, 0.012, 0.32, wc(P.steelDark), 0.007);
+      propVent(f, cu - dR * 0.4, cv + dR * 0.4, 0.21, wc(P.steel));
       propValve(f, -hu * 0.02, stackV, 0.163);
       propValve(f, cu * 0.5, stackV, 0.163);
       if (pU1 - pU0 >= 0.18) propRail(f, pU0, hv - 0.045, pU1, hv - 0.045, 0.008, wc(P.steel));
@@ -1851,14 +1889,15 @@ function buildPowerPlant(lot: Lot): void {
     if (!boarded) {
       plume(f, 0.02, stTop, -hv * 0.74, 0.05, 4, rgb('#d9d7d2'));
       plume(f, ku, 0.378, kv, 0.06, 4);
-      if (lit > 0) f.box(f.b.e, 0.02, stTop + 0.01, -hv * 0.74, 0.016, 0.016, 0.016, BEACON, { e: 1 });
+      if (lit > 0) f.box(f.b.e, 0.02, stTop + 0.01, -hv * 0.74, 0.016, 0.016, 0.016, BEACON, { e: 3.85 });
     }
     // Light switchyard gravel apron + yellow safety curb
     f.rbox(s, hu * 0.28, hv * 0.30, hu * 0.64, hv * 0.66, 0.008, 0.004, wc(P.gravel));
     detail(f, () => {
-      // chimney ladder, containment band, steam valves and the switchyard safety rail
+      // chimney ladder, containment band, transformer cooling fins, steam valves and switchyard safety rail
       propLadder(f, 0.02, -hv * 0.74 + 0.04, 0, 1, 0.012, 0.74, wc(P.steelDark), 0.004);
       propHoop(f, cu, cv, 0.18, dR + 0.003, 0.012, wc(P.concrete[0]), 14);
+      for (const side of [-1, 1]) f.box(m, hu * 0.46 + side * 0.064, 0.018, hv * 0.48, 0.014, 0.062, 0.072, wc(P.steel));
       propValve(f, 0.08, pipeV, 0.144);
       propValve(f, cu * 0.62, pipeV, 0.144);
       const su0 = hu * 0.28, su1 = hu * 0.64, sv0 = hv * 0.30, sv1 = hv * 0.66;
@@ -1952,7 +1991,7 @@ function buildPowerPlant(lot: Lot): void {
       for (const cx of [-hu * 0.48, hu * 0.48]) plume(f, cx, 0.376, -hv * 0.42, 0.05, 3);
     }
     if (lit > 0 && !boarded) {
-      f.box(f.b.e, 0, 0.60, -hv * 0.48, 0.020, 0.020, 0.020, BEACON, { e: 1 });
+      f.box(f.b.e, 0, 0.60, -hv * 0.48, 0.020, 0.020, 0.020, BEACON, { e: 3.85 });
     }
     detail(f, () => {
       // chimney ladder, tower rim hoops and a circulating-water main with its valves
@@ -1970,7 +2009,7 @@ function buildPowerPlant(lot: Lot): void {
 function buildRecyclingCenter(lot: Lot): void {
   const { f, hu, hv, era, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 43 + lot.ty;
 
@@ -2078,7 +2117,7 @@ function buildRecyclingCenter(lot: Lot): void {
 function buildSubstation(lot: Lot): void {
   const { f, hu, hv, era, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 37 + lot.ty;
 
@@ -2183,7 +2222,7 @@ function buildSubstation(lot: Lot): void {
     propRail(f, -0.1, -hv + 0.235, 0.1, -hv + 0.235, 0.013, wc(P.yellow), 0.022);
   });
   if (lit > 0 && !boarded) {
-    f.box(f.b.e, 0, 0.256, gv, 0.018, 0.016, 0.018, BEACON, { e: 1 });
+    f.box(f.b.e, 0, 0.256, gv, 0.018, 0.016, 0.018, BEACON, { e: 3.85 });
   }
 }
 
@@ -2360,9 +2399,9 @@ export function emitElevatedSkybridgeStubs(
     top: wc(P.flatRoof[1]),
   });
   sf.rbox(sf.b.m, tc - 0.069, tv0 - 0.003, tc + 0.069, tv1 + 0.003, HIGHWAY_DECK_H + 0.135, 0.012, steel);
-  // Vertical glazed stair-core window strip facing inward (`-v`)
+  // Vertical glazed stair-core window strip facing inward (`-v`): smoked glass by day, steady 2.68 glow at night
   sf.face(
-    on ? sf.b.e : sf.b.g,
+    sf.b.g,
     tc,
     tv0,
     0,
@@ -2371,8 +2410,8 @@ export function emitElevatedSkybridgeStubs(
     0.036,
     baseY + 0.05,
     HIGHWAY_DECK_H + 0.09,
-    on ? rgb('#ffd890') : glassCol,
-    on ? 0.85 : 0,
+    glassCol,
+    on ? 2.68 : 0,
     0.003
   );
 
@@ -2384,7 +2423,7 @@ export function emitElevatedSkybridgeStubs(
   sf.rbox(sf.b.m, tc - 0.076, bv0, tc + 0.076, bv1, HIGHWAY_DECK_H + 0.095, 0.012, steel);
   if (on) {
     sf.box(sf.b.e, tc, HIGHWAY_DECK_H + 0.082, (bv0 + bv1) * 0.5, 0.05, 0.008, Math.max(0.02, bv1 - bv0 - 0.016), rgb('#ffe4a8'), {
-      e: 0.9,
+      e: 2.82,
     });
   }
   return true;
@@ -2400,7 +2439,7 @@ export function buildElevatedFreightViaduct(lot: Lot, mode: Exclude<StationEleva
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s;
   const m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 53 + lot.ty;
 
@@ -2649,6 +2688,7 @@ export function buildElevatedFreightViaduct(lot: Lot, mode: Exclude<StationEleva
   lbox(m, hoistL - 0.11, hSa, hoistL + 0.11, hSb, 0.008, HIGHWAY_DECK_H + 0.16, P.steelDark, {
     top: wc(P.flatRoof[1]),
   });
+  lbox(m, hoistL - 0.116, hSa - 0.006 * shedSide, hoistL + 0.116, hSb + 0.006 * shedSide, HIGHWAY_DECK_H + 0.168, 0.014, wc(P.steel));
   lbox(f.b.g, hoistL - 0.085, hSa + 0.015 * shedSide, hoistL + 0.085, hSb - 0.01 * shedSide, 0.12, HIGHWAY_DECK_H - 0.14, boarded ? rgb('#2b333c') : WIN_DAY);
   // Ground truck dock pad beside hoist
   lbox(s, -hL + 0.08, 0.32 * shedSide, hoistL - 0.13, (hS - 0.04) * shedSide, 0.008, 0.024, wc(P.concrete[1]));
@@ -2668,6 +2708,15 @@ export function buildElevatedFreightViaduct(lot: Lot, mode: Exclude<StationEleva
   }
   pbox(m, cl, legBaseY + legH, (legA + legB) * 0.5, 0.05, 0.026, Math.abs(legB - legA) + 0.03, craneGirder);
   pbox(m, cl, legBaseY + legH - 0.018, 0, 0.05, 0.018, 0.056, P.steelDark);
+  detail(f, () => {
+    // RMG wheel bogies, mid-height tie beams, operator cab & top machinery box
+    for (const ls of [legA, legB]) {
+      pbox(m, cl, legBaseY, ls, 0.28, 0.02, 0.03, P.steelDark);
+      pbox(m, cl, legBaseY + legH * 0.52, ls, 0.24, 0.012, 0.014, craneMain);
+    }
+    pbox(m, cl + 0.048, legBaseY + legH - 0.032, legB * 0.5, 0.042, 0.036, 0.048, wc(P.white));
+    pbox(m, cl, legBaseY + legH + 0.026, (legA + legB) * 0.5, 0.04, 0.018, 0.09, P.steel);
+  });
   if (!boarded) {
     const cCol = wc(pick(P.containers, r(4)));
     if (longU) container(f, -0.34, 0.032, 0.39 * shedSide, true, cCol);
@@ -2687,7 +2736,7 @@ export function buildElevatedFreightViaduct(lot: Lot, mode: Exclude<StationEleva
 
   if (lit > 0 && !boarded) {
     const [lu, lv] = uv(hL - 0.14, 0.32 * shedSide);
-    f.box(f.b.e, lu, HIGHWAY_DECK_H + 0.11, lv, 0.036, 0.022, 0.036, rgb('#ffd890'), { e: 0.95 });
+    f.box(f.b.e, lu, HIGHWAY_DECK_H + 0.11, lv, 0.036, 0.022, 0.036, rgb('#ffd890'), { e: 2.82 });
     lampPost(f, longU ? -0.06 : (hS - 0.06) * shedSide, longU ? (hS - 0.06) * shedSide : -0.06, 0.008, 0.09, true);
   }
 }
@@ -2707,7 +2756,7 @@ function buildFreightDepot(lot: Lot): void {
   }
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 53 + lot.ty;
 
@@ -2888,8 +2937,23 @@ function buildFreightDepot(lot: Lot): void {
   }
   pbox(m, cl, 0.308, (legA + legB) * 0.5, 0.055, 0.028, Math.abs(legB - legA) + 0.03, craneGirder);
   pbox(m, cl, 0.290, 0, 0.055, 0.018, 0.06, P.steelDark);
+  detail(f, () => {
+    // RMG wheel bogie trucks, horizontal mid-tie beams, operator cab, spreader bar & dual hoist cables
+    for (const ls of [legA, legB]) {
+      pbox(m, cl, 0.008, ls, 0.32, 0.022, 0.032, P.steelDark);
+      pbox(m, cl, 0.165, ls, 0.28, 0.012, 0.016, craneMain);
+    }
+    pbox(m, cl + 0.05, 0.274, legB * 0.45, 0.042, 0.038, 0.048, wc(P.white));
+    pbox(m, cl, 0.336, (legA + legB) * 0.5, 0.044, 0.016, 0.1, P.steel);
+    // roll-up freight bay doors under the shed awning
+    for (const dl of [shL0 + 0.18, shL1 - 0.18]) {
+      pbox(s, dl, 0.034, shS0 - 0.005 * shedSide, 0.1, 0.072, 0.008, wc(P.steelDark));
+    }
+  });
   if (!boarded) {
-    pbox(m, cl, 0.21, 0, 0.012, 0.08, 0.012, P.steelDark);
+    pbox(m, cl - 0.05, 0.214, 0, 0.007, 0.076, 0.007, P.steelDark);
+    pbox(m, cl + 0.05, 0.214, 0, 0.007, 0.076, 0.007, P.steelDark);
+    pbox(m, cl, 0.208, 0, 0.14, 0.01, 0.046, craneGirder);
     const cCol = wc(pick(P.containers, r(4)));
     if (longU) container(f, cl, 0.14, 0, true, cCol);
     else container(f, 0, 0.14, cl, false, cCol);
@@ -2938,7 +3002,7 @@ function buildFreightDepot(lot: Lot): void {
 function buildParkingGarage(lot: Lot): void {
   const { f, hu, hv, era, level, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, 0.008);
@@ -2959,7 +3023,7 @@ function buildParkingGarage(lot: Lot): void {
     // Brushed-steel horizontal safety guardrail along front bay
     f.rbox(m, u0 + 0.02, v1 - 0.006, u1 - 0.02, v1 + 0.004, dy + 0.036, 0.007, P.steel);
     if (lit > 0 && !boarded && k < decks - 1) {
-      f.face(f.b.e, 0, v1, 0, 1, -(u1 - u0) * 0.32, (u1 - u0) * 0.32, dy + 0.044, dy + 0.056, WARM_LANTERN, 0.85, 0.003);
+      f.face(f.b.e, 0, v1, 0, 1, -(u1 - u0) * 0.32, (u1 - u0) * 0.32, dy + 0.044, dy + 0.056, WARM_LANTERN, 2.76, 0.003);
     }
   }
 
@@ -3012,9 +3076,9 @@ function buildParkingGarage(lot: Lot): void {
     car(f, -0.15, 0.09, false, P.cars[0], roofY);
     car(f, 0.12, 0.09, false, P.cars[2], roofY);
     rooftopParking(f, u0, v0, u1, v1, roofY, stU0, lot.tx * 7 + lot.ty * 3);
-    // Muted architectural slate-navy parking sign
+    // Muted architectural slate-navy parking sign (steady backlit e = 2.86)
     f.box(s, u1 - 0.08, roofY, v1 - 0.08, 0.022, 0.10, 0.085, wc(SIGN_NAVY));
-    f.face(lit > 0 ? f.b.e : s, u1 - 0.068, v1 - 0.08, 1, 0, -0.025, 0.025, roofY + 0.035, roofY + 0.082, P.white, lit > 0 ? 0.45 : 0, 0.003);
+    f.face(lit > 0 ? f.b.e : s, u1 - 0.068, v1 - 0.08, 1, 0, -0.025, 0.025, roofY + 0.035, roofY + 0.082, P.white, lit > 0 ? 2.86 : 0, 0.003);
   }
 }
 
@@ -3049,7 +3113,7 @@ function rooftopParking(f: Frame, u0: number, v0: number, u1: number, v1: number
 function buildAqueduct(lot: Lot): void {
   const { f, hu, hv, era, tiles, tx, ty, mesh, y0, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   // Sample true sloped corners (aqueduct is NON_PAD_STRUCTURES: isPad === 0)
@@ -3098,6 +3162,12 @@ function buildAqueduct(lot: Lot): void {
       f.cyl(m, 0, minLocalY, 0, 0.024, legTop - minLocalY, flangeCol, 8);
       f.cyl(s, 0, legTop, 0, 0.19, 0.12, wc(P.modern[1]), 12);
       f.dome(s, 0, legTop + 0.12, 0, 0.19, wc(rgb('#c9d0d6')), 12, 4, 0.72);
+      detail(f, () => {
+        // tower maintenance walkway ring, roof hatch & riser access ladder
+        propHoop(f, 0, 0, legTop + 0.015, 0.21, 0.01, P.steelDark, 12);
+        f.cyl(m, 0, legTop + 0.25, 0, 0.018, 0.018, P.steel, 6);
+        propLadder(f, 0.12, 0.134, 0, 1, Math.max(-0.02, minLocalY + 0.02), legTop, P.steelDark, 0.003);
+      });
     } else {
       const pipeY = 0.06;
       const r = 0.032, yc = pipeY + r;
@@ -3233,7 +3303,7 @@ function marinaSite(lot: Lot, d: number): boolean {
 function buildQuay(lot: Lot): void {
   const { f, hu, hv, waterSides, r, lit, abandoned, damaged } = lot;
   const m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 97 + lot.ty * 31;
 
@@ -3284,7 +3354,7 @@ function buildQuay(lot: Lot): void {
         const [lu, lv] = at(t, 0.115);
         if (lot.t.blockaded) {
           f.box(m, lu, deckY, lv, 0.010, 0.09, 0.010, P.steelDark);
-          f.box(f.b.e, lu, deckY + 0.09, lv, 0.022, 0.018, 0.022, P.red, { e: 1 });
+          f.box(f.b.e, lu, deckY + 0.09, lv, 0.022, 0.018, 0.022, P.red, { e: 3.85 });
         } else {
           lampPost(f, lu, lv, deckY, 0.085, lit > 0);
         }
@@ -3348,12 +3418,23 @@ function buildQuay(lot: Lot): void {
 
     // Open-water fender pilings (±0.530 clears terrain3d ±0.512 coping) & optional boat landing stage
     if (isOpenWaterSide(lot, d) && !marina) {
-      // sparse, short, weathered-stone fender pilings (dense dark timber read as black stripes down the wall)
-      if (r(40 + d) > 0.6) {
-        const t = r(41 + d) > 0.5 ? -0.24 : 0.24;
-        const pu = d === 1 ? hu + 0.030 : d === 3 ? -hu - 0.030 : t;
-        const pv = d === 0 ? hv + 0.030 : d === 2 ? -hv - 0.030 : t;
-        timberPiling(f, pu, pv, 0.02, -ELEV_UNIT - 0.16, 0.012, wc(rgb('#a8987a')));
+      // paired weathered fender pilings with horizontal rub-rail & recessed seawall ladder
+      if (r(40 + d) > 0.45) {
+        const pileCol = wc(rgb('#9c8b6e'));
+        for (const t of [-0.26, 0.26]) {
+          const pu = d === 1 ? hu + 0.030 : d === 3 ? -hu - 0.030 : t;
+          const pv = d === 0 ? hv + 0.030 : d === 2 ? -hv - 0.030 : t;
+          timberPiling(f, pu, pv, 0.02, -ELEV_UNIT - 0.16, 0.012, pileCol);
+        }
+        detail(f, () => {
+          const ru = d === 1 ? hu + 0.032 : d === 3 ? -hu - 0.032 : 0;
+          const rv = d === 0 ? hv + 0.032 : d === 2 ? -hv - 0.032 : 0;
+          f.box(f.b.s, ru, -0.02, rv, alongU ? 0.54 : 0.014, 0.016, alongU ? 0.014 : 0.54, shade(pileCol, 0.85));
+          // iron seawall boarding ladder tucked near mid-berth
+          const lu = d === 1 ? hu + 0.022 : d === 3 ? -hu - 0.022 : 0.05;
+          const lv = d === 0 ? hv + 0.022 : d === 2 ? -hv - 0.022 : 0.05;
+          f.box(m, lu, -0.1, lv, alongU ? 0.026 : 0.008, 0.12, alongU ? 0.008 : 0.026, P.steelDark);
+        });
       }
       if (!boarded && !lot.t.blockaded && r(20 + d) > 0.45) {
         const bt = r(21 + d) > 0.5 ? 0.36 : -0.36;
@@ -3394,8 +3475,8 @@ function buildWall(lot: Lot): void {
   f.box(s, 0, 0, 0, th * 1.54, 0.026, th * 1.54, trimCol);
   f.box(s, 0, 0.026, 0, th * 1.40, wH + 0.016, th * 1.40, trimCol);
   f.box(s, 0, wH + 0.042, 0, th * 1.48, 0.014, th * 1.48, shade(trimCol, 1.06));
-  if (lit > 0 && !abandoned && !damaged) {
-    f.box(f.b.e, 0, wH + 0.056, 0, 0.026, 0.024, 0.026, WARM_LANTERN, { e: 0.95 });
+  if (lit > 0 && !abandoned && !damaged && !lot.scorched) {
+    f.box(f.b.e, 0, wH + 0.056, 0, 0.026, 0.024, 0.026, WARM_LANTERN, { e: 2.82 });
   }
 
   const emitSeg = (u0: number, v0: number, u1: number, v1: number, alongU: boolean): void => {
@@ -3431,10 +3512,10 @@ function buildWall(lot: Lot): void {
       }
     } else if (era >= 4) {
       f.rbox(s, u0, v0, u1, v1, wH, 0.016, trimCol);
-      if (era >= 5 && lit > 0 && !abandoned && !damaged) {
-        // Subtle warm sconce
+      if (era >= 5 && lit > 0 && !abandoned && !damaged && !lot.scorched) {
+        // Subtle steady warm wall sconce (2.78)
         const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
-        f.box(f.b.e, cu, wH - 0.04, cv + (alongU ? th * 0.5 + 0.004 : 0), alongU ? 0.032 : th + 0.008, 0.018, alongU ? 0.008 : 0.032, WARM_LANTERN, { e: 0.75 });
+        f.box(f.b.e, cu, wH - 0.04, cv + (alongU ? th * 0.5 + 0.004 : 0), alongU ? 0.032 : th + 0.008, 0.018, alongU ? 0.008 : 0.032, WARM_LANTERN, { e: 2.78 });
       }
     }
   };
@@ -3461,7 +3542,7 @@ function buildGate(lot: Lot): void {
 
   const { f, hu, hv } = orientedFrame(lot, rot);
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   // Widened roadway pass-through slab + 0.04 curb/sidewalk strips
@@ -3485,9 +3566,8 @@ function buildGate(lot: Lot): void {
       overhang: 0.012,
       trim: trimCol,
     });
-    const slitCol = lit > 0 && !boarded ? WARM_LANTERN : WIN_DAY;
-    const slitE = lit > 0 && !boarded ? 0.85 : 0;
-    f.face(slitE > 0 ? f.b.e : s, tu, 0.13, 0, 1, -0.022, 0.022, tH * 0.54, tH * 0.72, slitCol, slitE, 0.004);
+    const slitE = lit > 0 && !boarded ? 2.76 : 0;
+    f.face(slitE > 0 ? f.b.g : s, tu, 0.13, 0, 1, -0.022, 0.022, tH * 0.54, tH * 0.72, WIN_DAY, slitE, 0.004);
   }
 
   // Overhead gatehouse bridge + arched stone portal + raised portcullis bars (strictly below tower cornice tH)

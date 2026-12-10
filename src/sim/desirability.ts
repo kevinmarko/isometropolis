@@ -31,6 +31,7 @@ import {
   isHighwayTile,
   isMultiTile,
   isMultiTilePrimary,
+  lotAreaRatio,
   STRUCTURE_DEFS,
 } from './constants.ts';
 import { campusOfficeDesirabilityPct } from './campusSynergy.ts';
@@ -273,12 +274,13 @@ function ensureGrids(ctx: WorldContext): AccessGrids {
       if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
       const { w, h } = getMultiTileSize(t);
       const area = w * h;
-      const footprintMult = area <= 1 ? 1 : area * (area >= 16 ? 1.25 : area >= 9 ? 1.18 : 1.1);
+      const ratio = lotAreaRatio(st, w, h);
+      const footprintMult = ratio <= 1 ? 1 : ratio * (ratio >= 16 ? 1.25 : ratio >= 9 ? 1.18 : 1.1);
       // A closed business employs nobody, so it adds nothing to the jobs a home can reach.
       const j = isVacant(t) ? 0 : jobsProvidedBy(st, t.level);
       if (j > 0) jobs[idx] += j * footprintMult;
       const hc = tileHousingCapacity(t);
-      if (hc > 0) housing[idx] += hc * (area > 1 ? area : 1);
+      if (hc > 0) housing[idx] += st === 'campus_dorm' ? hc : hc * (area > 1 ? area : 1);
       const aw = AMENITY_W[st];
       if (aw !== undefined) amenity[idx] += aw;
       recordTierAndVenue(GRIDS, t, st, idx, w, h);

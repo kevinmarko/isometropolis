@@ -50,7 +50,7 @@ interface Ctx {
 }
 
 function ctx(lot: Lot, k: number): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   return {
     f: lot.f,
     s: lot.f.b.s,
@@ -71,13 +71,12 @@ const FURROW = rgb('#7a5f3b');
 const PASTURE = rgb('#7fae4e');
 
 /**
- * Farm yard lamp: a lamp box on the wall or a short pole that stays on at night (e = 1). The lamp itself is outside
- * detail() so the farm keeps a light at far zoom; the pole, when there is one, is near-only.
+ * Farm yard lamp: a lamp box on the wall or a short pole that stays on steadily at night (e = 2.78).
  */
 function yardLamp(f: Frame, u: number, v: number, y: number, lit: number, pole = 0): void {
   if (lit <= 0) return;
   if (pole > 0) detail(f, () => f.box(f.b.m, u, y, v, 0.006, pole, 0.006, P.steelDark));
-  f.box(f.b.e, u, y + pole, v, 0.016, 0.012, 0.016, LAMP, { e: 1 });
+  f.box(f.b.e, u, y + pole, v, 0.016, 0.012, 0.016, LAMP, { e: 2.78 });
 }
 
 /** Crop rows across a rect: furrowed soil strips with a crop band on each, running along u or v. */
@@ -298,9 +297,10 @@ export function buildDairyFarm(lot: Lot): void {
   // side windows: a row of small stall windows
   windowRows(f, bu0, bv0, bu1, bv1, 1, [base + 0.045], seed, { bays: Math.max(3, Math.round((bv1 - bv0) / 0.11)), wFrac: 0.4, winH: 0.026, lit: lit * 0.5, lintel: white, noFloors: true });
   detail(f, () => {
-    // white corner boards
+    // white corner boards, louvered barn cupola & water trough in the paddock
     for (const [cu, cv] of [[bu0, bv1], [bu1, bv1]]) f.box(s, cu, base, cv + 0.002, 0.012, wallH, 0.008, white);
-    f.box(m, um, topY + 0.004, (bv0 + bv1) / 2, 0.008, 0.03, 0.008, P.steelDark);
+    f.box(s, um, topY - 0.004, (bv0 + bv1) / 2, 0.036, 0.028, 0.036, white, { top: roofCol });
+    f.box(m, um, topY + 0.024, (bv0 + bv1) / 2, 0.006, 0.022, 0.006, P.steelDark);
   });
 
   // twin silos behind the paddock, against the back fence
@@ -392,10 +392,10 @@ export function buildGrainFarm(lot: Lot): void {
   const legU = bu - R + 0.02, legH = 0.4 + r(669) * 0.06;
   f.box(m, legU, Y0, bv, 0.034, legH, 0.034, wc(P.steel));
   f.box(m, legU, Y0 + legH, bv, 0.05, 0.03, 0.05, wc(shade(P.steel, 0.9)));
-  // aviation-style lamp on the leg head (stays on; reads at far zoom)
-  if (lit > 0) f.box(f.b.e, legU, Y0 + legH + 0.03, bv, 0.014, 0.012, 0.014, rgb('#ffb08a'), { e: 1 });
+  // aviation-style steady lamp on the leg head (e = 3.85 pure red; reads at far zoom)
+  if (lit > 0) f.box(f.b.e, legU, Y0 + legH + 0.03, bv, 0.014, 0.012, 0.014, rgb('#ff5a4a'), { e: 3.85 });
   detail(f, () => {
-    // spouts from the leg head down to each bin roof
+    // spouts from the leg head down to each bin roof + receiving hopper & machine-shed ridge vent
     for (const [tu, ty] of binTops) {
       const a: [number, number, number] = [legU, Y0 + legH, bv - 0.006];
       const b: [number, number, number] = [tu, ty, bv - 0.006];
@@ -403,6 +403,7 @@ export function buildGrainFarm(lot: Lot): void {
       f.quad(m, [a[0], a[1] + 0.008, a[2] + 0.012], [b[0], b[1] + 0.008, b[2] + 0.012], [b[0], b[1], b[2] + 0.012], [a[0], a[1], a[2] + 0.012], P.steelDark);
     }
     f.box(m, legU + 0.026, Y0, bv, 0.006, legH, 0.012, P.steelDark);
+    f.box(m, legU, Y0, bv + 0.038, 0.044, 0.024, 0.036, P.steelDark);
   });
 
   // steel machine shed at the other end of the yard
@@ -537,6 +538,9 @@ export function buildVineyard(lot: Lot): void {
     f.box(s, tu, Y0, tv, 0.075, th, 0.075, shade(stone, 0.96));
     detail(f, () => {
       for (const du of [-0.016, 0.016]) f.face(s, tu + du, tv + 0.0375, 0, 1, -0.006, 0.006, Y0 + th - 0.05, Y0 + th - 0.035, P.winDay, 0, 0.003);
+      // dovecote limestone string course & roof finial
+      f.box(s, tu, Y0 + th - 0.068, tv, 0.082, 0.008, 0.082, trim);
+      f.cyl(m, tu, Y0 + th + 0.045, tv, 0.004, 0.024, P.steelDark, 4);
     });
     pitchedRoof(f, tu - 0.0375, tv - 0.0375, tu + 0.0375, tv + 0.0375, Y0 + th, 0.045, roof, { kind: 'hip', overhang: 0.01 });
   }

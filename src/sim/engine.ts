@@ -40,6 +40,7 @@ import {
   createDefaultCurationState,
   createDefaultTourismReport,
   excavateRuinsTile,
+  isCuratableLandmark,
   maybeDiscoverTunnelArtifact,
   slotArtifactInWorld,
   unslotArtifactInWorld,
@@ -2587,7 +2588,7 @@ export class WorldState implements WorldContext {
     if (t.structure === 'none') return;
     const preserveCanal =
       typeof preserveCanalOpt === 'boolean' ? preserveCanalOpt : Boolean(preserveCanalOpt?.preserveCanal);
-    if ((t.structure === 'museum' || t.structure === 'cathedral') && t.ownerCivId !== null) {
+    if (isCuratableLandmark(t.structure) && t.ownerCivId !== null) {
       const anchorX = t.multiTileOrigin?.x ?? x;
       const anchorY = t.multiTileOrigin?.y ?? y;
       unslotArtifactsAtAnchor(this, t.ownerCivId, anchorX, anchorY);

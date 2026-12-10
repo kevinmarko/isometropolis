@@ -353,11 +353,17 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   const wf = chosen.workforce ?? sys?.workforceTiers;
   const demo = chosen.demographics ?? sys?.demographics;
   const mig = chosen.migration ?? sys?.migration;
-  const bottleneckLabels: Record<'office_tower' | 'mage_tower' | 'botanical_dome' | 'spaceport', string> = {
+  const bottleneckLabels: Record<
+    'office_tower' | 'mage_tower' | 'botanical_dome' | 'spaceport' | 'data_center' | 'pharma_lab' | 'electronics_plant',
+    string
+  > = {
     office_tower: 'Office Tower',
     mage_tower: 'Mage Tower',
     botanical_dome: 'Biodome',
     spaceport: 'Spaceport',
+    data_center: 'Data Center',
+    pharma_lab: 'Pharma Lab',
+    electronics_plant: 'Electronics Plant',
   };
   const activeBottlenecks = (wf?.staffingBottlenecks ?? []).filter((b) => b.buildingCount > 0 && b.bottlenecked);
   const minStaffingRatio =

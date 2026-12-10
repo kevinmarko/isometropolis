@@ -88,7 +88,18 @@ export function renewalUpgradeBudget(base: number, gentrifying: boolean): number
 export function isClosableBusiness(st: StructureType): boolean {
   const cat = getStructureZoneCategory(st);
   if (cat === 'commercial') return true;
-  return st === 'workshop' || st === 'forge' || st === 'factory';
+  return (
+    st === 'workshop' ||
+    st === 'forge' ||
+    st === 'factory' ||
+    st === 'food_plant' ||
+    st === 'brewery' ||
+    st === 'furniture_mill' ||
+    st === 'textile_plant' ||
+    st === 'electronics_plant' ||
+    st === 'pharma_lab' ||
+    st === 'auto_plant'
+  );
 }
 
 /**

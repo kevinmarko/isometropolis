@@ -1802,7 +1802,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 5,
-    summary: '2×2–4×4 Luxury Coastal Resort (Age II+): sunlit hotel wing, infinity pool, cabanas & seaside pleasure pier (+60% Tourism near water).',
+    summary: '3×3 Luxury Coastal Resort (Age II+): sunlit hotel wing, infinity pool, cabanas & seaside pleasure pier (+60% Tourism near water).',
   },
   zoo: {
     type: 'zoo',
@@ -1814,7 +1814,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 5,
-    summary: '2×2–4×4 Wildlife Sanctuary (Age II+): savanna paddock, penguin cove, lion outcrop & glass aviary (+Tourism, +Education, +Happiness, events).',
+    summary: '4×4 Wildlife Sanctuary (Age II+): savanna paddock, penguin cove, lion outcrop & glass aviary (+Tourism, +Education, +Happiness, events).',
   },
   theme_park_gate: {
     type: 'theme_park_gate',
@@ -1826,7 +1826,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 6,
-    summary: '2×2–4×4 Storybook Gatehouse (Age II+): twin castle spires, Main Street promenade & star fountain anchoring a Theme Park Cluster.',
+    summary: '3×3 Storybook Gatehouse (Age II+): twin castle spires, Main Street promenade & star fountain anchoring a Theme Park Cluster.',
   },
   roller_coaster: {
     type: 'roller_coaster',
@@ -1838,7 +1838,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 5,
-    summary: '2×2–4×4 Thrill Coaster (Age II+): towering lift hill, camelback drops & lit cars; cluster with other Theme Park rides for Tier I–III synergy.',
+    summary: '4×4 Thrill Coaster (Age II+): towering lift hill, camelback drops & lit cars; cluster with other Theme Park rides for Tier I–III synergy.',
   },
   ferris_wheel: {
     type: 'ferris_wheel',
@@ -1850,7 +1850,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 5,
-    summary: '2×2–4×4 Observation Wheel (Age II+): glowing spoked wheel & colorful gondolas drawing visitors, nightlife radiance & nearby café spending.',
+    summary: '3×3 Observation Wheel (Age II+): glowing spoked wheel & colorful gondolas drawing visitors, nightlife radiance & nearby café spending.',
   },
   water_park: {
     type: 'water_park',
@@ -1862,7 +1862,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 3,
     territoryRadius: 5,
-    summary: '2×2–4×4 Aquatic Park (Age III+): corkscrew slides, turquoise wave pool, lazy river & cabanas; boosts Summer Tourism & Theme Park tier.',
+    summary: '4×4 Aquatic Park (Age III+): corkscrew slides, turquoise wave pool, lazy river & cabanas; boosts Summer Tourism & Theme Park tier.',
   },
   theme_plaza: {
     type: 'theme_plaza',
@@ -1874,7 +1874,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 4,
-    summary: '1×1–4×4 Carnival Midway: Grand Carousel, candy stalls & festoon lights bridging rides together into a synergistic Theme Park District.',
+    summary: '3×3 Carnival Midway: Grand Carousel, candy stalls & festoon lights bridging rides together into a synergistic Theme Park District.',
   },
 
 };
@@ -6030,7 +6030,12 @@ export function getLandmarkUnlockStatus(
           t.ownerCivId === civ.id &&
           t.buildProgress >= 100 &&
           isMultiTilePrimary(t) &&
-          (t.structure === 'bank' || t.structure === 'office_tower' || t.structure === 'emporium' || t.structure === 'department_store')
+          (t.structure === 'bank' ||
+            t.structure === 'office_tower' ||
+            t.structure === 'business_park' ||
+            t.structure === 'data_center' ||
+            t.structure === 'emporium' ||
+            t.structure === 'department_store')
         ) {
           finCount++;
         }

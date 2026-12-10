@@ -267,7 +267,10 @@ export function countsTowardHousing(t: Tile): boolean {
   const isRci = getStructureZoneCategory(t.structure) !== 'none';
   if (!isRci && t.buildProgress < 100) return false;
   return !(
-    (isMultiTile2x2(t.structure) || getFixedMultiTileDims(t.structure) !== null || isMegaWonder(t.structure)) &&
+    (t.structure === 'campus_dorm' ||
+      isMultiTile2x2(t.structure) ||
+      getFixedMultiTileDims(t.structure) !== null ||
+      isMegaWonder(t.structure)) &&
     !isMultiTilePrimary(t)
   );
 }
