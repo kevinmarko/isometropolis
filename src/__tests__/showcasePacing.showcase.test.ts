@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CALENDAR_DEFAULTS, DEFAULT_YEAR_LENGTH_TICKS, PACE_YEAR_TICKS } from '../sim/calendar.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { TENSION_RAID_GRACE_TICKS, invasionCooldownTicks } from '../sim/worldTension.ts';
@@ -49,7 +50,19 @@ describe('default showcase pacing (one shared 230-tick run)', () => {
   let startTick = 0;
 
   beforeAll(async () => {
-    const w = createShowcaseMetropolis();
+    // Run under the real default production calendar (2664-tick year / 96-tick pace year) so this end-to-end
+    // pacing check exercises the actual default game rather than Vitest's compressed 12-tick season override.
+    const prevYear = CALENDAR_DEFAULTS.yearLengthTicks;
+    const prevPace = CALENDAR_DEFAULTS.paceYearTicks;
+    CALENDAR_DEFAULTS.yearLengthTicks = DEFAULT_YEAR_LENGTH_TICKS;
+    CALENDAR_DEFAULTS.paceYearTicks = PACE_YEAR_TICKS;
+    let w: WorldState;
+    try {
+      w = createShowcaseMetropolis();
+    } finally {
+      CALENDAR_DEFAULTS.yearLengthTicks = prevYear;
+      CALENDAR_DEFAULTS.paceYearTicks = prevPace;
+    }
     pacingMode = w.warfarePacingMode;
     startTick = w.totalTicks;
     obs = { warOnPlayerTicks: [], raidStarts: [], raidEnds: [] };

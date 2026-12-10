@@ -15,9 +15,13 @@ import {
   DESIRABILITY_DECLINE_DEMAND_CEILING,
   DESIRABILITY_DECLINE_GRACE_YEARS,
   DESIRABILITY_DECLINE_MARGIN,
+  DESIRABILITY_SKYSCRAPER_DECLINE_DEMAND_CEILING,
+  DESIRABILITY_SKYSCRAPER_DECLINE_MARGIN,
+  DESIRABILITY_SKYSCRAPER_GRACE_YEARS,
   DESIRABILITY_TIER_2,
   DESIRABILITY_TIER_3,
   computeDesirability,
+  declineScoreThreshold,
   getVenueSites,
   invalidateDesirabilityCache,
   isInDeclineGrace,
@@ -136,25 +140,37 @@ describe('desirability scoring', () => {
     }
   });
 
-  it('decline has hysteresis: only well below the current tier minimum, never below tier I', () => {
-    expect(shouldDecline(DESIRABILITY_TIER_3 - 1, 3)).toBe(false);
-    expect(shouldDecline(DESIRABILITY_TIER_3 - DESIRABILITY_DECLINE_MARGIN - 1, 3)).toBe(true);
+  it('decline has hysteresis: tier II needs a margin below its floor, tier III skyscrapers require severe collapse, never below tier I', () => {
+    // Tier II: 12-point hysteresis below DESIRABILITY_TIER_2 (40 -> 28)
     expect(shouldDecline(DESIRABILITY_TIER_2 - DESIRABILITY_DECLINE_MARGIN, 2)).toBe(false);
+    expect(shouldDecline(DESIRABILITY_TIER_2 - DESIRABILITY_DECLINE_MARGIN - 1, 2)).toBe(true);
+    // Tier III skyscrapers: built-in protection ignores mild dips and only declines on severe collapse (< 24)
+    expect(shouldDecline(DESIRABILITY_TIER_3 - 1, 3)).toBe(false);
+    expect(shouldDecline(DESIRABILITY_TIER_3 - DESIRABILITY_DECLINE_MARGIN - 1, 3)).toBe(false);
+    expect(shouldDecline(DESIRABILITY_TIER_3 - DESIRABILITY_SKYSCRAPER_DECLINE_MARGIN, 3)).toBe(false);
+    expect(shouldDecline(DESIRABILITY_TIER_3 - DESIRABILITY_SKYSCRAPER_DECLINE_MARGIN - 1, 3)).toBe(true);
     expect(shouldDecline(0, 1)).toBe(false);
   });
 
-  it('a just-built building is in its grace period; old ones and ones with no build year are not', () => {
+  it('a just-built building is in its grace period (longer for tier III skyscrapers); old ones and ones with no build year are not', () => {
     const t = { builtYear: 10 } as Tile;
     expect(isInDeclineGrace(t, 10)).toBe(true);
     expect(isInDeclineGrace(t, 10 + DESIRABILITY_DECLINE_GRACE_YEARS)).toBe(false);
+    expect(isInDeclineGrace(t, 10 + DESIRABILITY_DECLINE_GRACE_YEARS, 3)).toBe(true);
+    expect(isInDeclineGrace(t, 10 + DESIRABILITY_SKYSCRAPER_GRACE_YEARS, 3)).toBe(false);
     expect(isInDeclineGrace({} as Tile, 10)).toBe(false);
   });
 
   it('a strong market holds even a poor lot: decline needs a bad location and soft demand', () => {
-    const poor = DESIRABILITY_TIER_3 - DESIRABILITY_DECLINE_MARGIN - 10;
-    expect(shouldDecline(poor, 3, 30)).toBe(true);
-    expect(shouldDecline(poor, 3, DESIRABILITY_DECLINE_DEMAND_CEILING)).toBe(false);
-    expect(shouldDecline(poor, 3, 85)).toBe(false);
+    const poorT2 = DESIRABILITY_TIER_2 - DESIRABILITY_DECLINE_MARGIN - 8;
+    expect(shouldDecline(poorT2, 2, 30)).toBe(true);
+    expect(shouldDecline(poorT2, 2, DESIRABILITY_DECLINE_DEMAND_CEILING)).toBe(false);
+    expect(shouldDecline(poorT2, 2, 85)).toBe(false);
+
+    const collapsedT3 = declineScoreThreshold(3) - 4; // 20: severe collapse, above catastrophic floor (15)
+    expect(shouldDecline(collapsedT3, 3, 25)).toBe(true);
+    expect(shouldDecline(collapsedT3, 3, DESIRABILITY_SKYSCRAPER_DECLINE_DEMAND_CEILING)).toBe(false);
+    expect(shouldDecline(collapsedT3, 3, 85)).toBe(false);
   });
 });
 
