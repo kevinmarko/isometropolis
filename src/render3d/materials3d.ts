@@ -333,6 +333,51 @@ export function getBeamMaterial(): THREE.MeshBasicMaterial {
   return beamMat;
 }
 
+let flagMat: THREE.MeshStandardMaterial | null = null;
+/**
+ * Wind-fluttering cloth material for civic & landmark flags (`ChunkBatches.flag`).
+ * Per-vertex `aEmis` stores the normalized hoist-to-fly distance `[0..1]` (0 pinned at the pole, 1 at the free fly tip);
+ * zero emissive glow so dark/unpowered lots stay completely matte and unlit.
+ */
+export function getFlagMaterial(): THREE.MeshStandardMaterial {
+  if (!flagMat) {
+    flagMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.78,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+      flatShading: false,
+    });
+    flagMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = timeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nattribute float aEmis;\nuniform float uTime;\nvarying float vFlagWave;'
+        )
+        .replace(
+          '#include <begin_vertex>',
+          [
+            '#include <begin_vertex>',
+            'float flFly = clamp(aEmis, 0.0, 1.0);',
+            'float flPhase = dot(position.xz, vec2(1.73, 2.41));',
+            'float flW1 = sin(uTime * 5.6 - flFly * 4.6 + flPhase);',
+            'float flW2 = sin(uTime * 9.1 - flFly * 7.8 + flPhase * 1.7);',
+            'float flAmp = flFly * flFly;',
+            'transformed += objectNormal * (flAmp * (0.022 * flW1 + 0.007 * flW2));',
+            'transformed.y += flAmp * 0.006 * cos(uTime * 4.4 - flFly * 3.9 + flPhase);',
+            'vFlagWave = flFly * (0.7 * flW1 + 0.3 * flW2);',
+          ].join('\n')
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vFlagWave;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= (1.0 + vFlagWave * 0.24);');
+    };
+    flagMat.customProgramCacheKey = () => 'flag1';
+  }
+  return flagMat;
+}
+
 /** Glossy slate-blue glass for curtain walls and station vaults; glows warmly at night via `aEmis`. */
 export function getGlassMaterial(): THREE.MeshStandardMaterial {
   if (!glassMat) {

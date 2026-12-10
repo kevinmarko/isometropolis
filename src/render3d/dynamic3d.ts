@@ -35,6 +35,9 @@ import { EventFx } from './dynamic/eventFx.ts';
 import { DecayFx } from './dynamic/decayFx.ts';
 import { ThemeParkRides3D } from './dynamic/themeParkRides.ts';
 import { ConstructionAnim3D } from './dynamic/constructionAnim.ts';
+import { KineticInfra3D } from './dynamic/kineticInfra.ts';
+import { LandmarksAnim3D } from './dynamic/landmarksAnim.ts';
+import { StreetLife3D } from './dynamic/streetLife.ts';
 import { markUsedRange } from './instanceUpload.ts';
 
 export class DynamicLayer3D {
@@ -59,6 +62,9 @@ export class DynamicLayer3D {
   public readonly decayFx: DecayFx;
   public readonly themeParkRides: ThemeParkRides3D;
   public readonly constructionAnim: ConstructionAnim3D;
+  public readonly kineticInfra: KineticInfra3D;
+  public readonly landmarksAnim: LandmarksAnim3D;
+  public readonly streetLife: StreetLife3D;
 
   private lastTimeSec = -1;
   private lastStateRef: WorldState | null = null;
@@ -134,6 +140,9 @@ export class DynamicLayer3D {
     this.decayFx = new DecayFx(this.root, scene);
     this.themeParkRides = new ThemeParkRides3D(this.root);
     this.constructionAnim = new ConstructionAnim3D(this.root);
+    this.kineticInfra = new KineticInfra3D(this.root);
+    this.landmarksAnim = new LandmarksAnim3D(this.root);
+    this.streetLife = new StreetLife3D(this.root);
 
     this.emitter = {
       emitVehicle: (id, x, y, z, dx, dy, dz, tintHex, scale = 1, swing = 0) => {
@@ -171,16 +180,17 @@ export class DynamicLayer3D {
     };
   }
 
-  /** Legacy 5/6-arg call from current Renderer3D (`renderer3d.ts:396`). */
+  /** Legacy 5/6/7-arg call from current Renderer3D (`renderer3d.ts:3673`). */
   public update(
     state: WorldState,
     timeSec: number,
     nightFactor: number,
     target: THREE.Vector3,
     cullR: number,
-    deferRebuild?: boolean
+    deferRebuild?: boolean,
+    farLod?: boolean
   ): void;
-  /** PROJECT.md §4 6/7/8-arg contract. */
+  /** PROJECT.md §4 6/7/8/9-arg contract. */
   public update(
     state: WorldState,
     dt: number,
@@ -189,7 +199,8 @@ export class DynamicLayer3D {
     target: THREE.Vector3,
     cullR: number,
     nightFactor?: number,
-    deferRebuild?: boolean
+    deferRebuild?: boolean,
+    farLod?: boolean
   ): void;
   public update(
     state: WorldState,
@@ -198,8 +209,9 @@ export class DynamicLayer3D {
     arg3: number | THREE.Vector3,
     arg4: number | THREE.Vector3,
     arg5?: number | boolean,
-    arg6?: number,
-    arg7?: boolean
+    arg6?: number | boolean,
+    arg7?: boolean,
+    arg8?: boolean
   ): void {
     if (this.disposed) return;
 
@@ -209,24 +221,27 @@ export class DynamicLayer3D {
     let target: THREE.Vector3;
     let cullR: number;
     let deferRebuild = false;
+    let farLod = false;
 
     if (arg3 instanceof THREE.Vector3) {
-      // 5/6-arg legacy signature: (state, timeSec, nightFactor, target, cullR, deferRebuild?)
+      // 5/6/7-arg legacy signature: (state, timeSec, nightFactor, target, cullR, deferRebuild?, farLod?)
       timeSec = arg1;
       nightFactor = arg2;
       target = arg3;
       cullR = arg4 as number;
       deferRebuild = Boolean(arg5);
+      farLod = Boolean(arg6);
       dt = this.lastTimeSec >= 0 ? Math.min(0.1, Math.max(0, timeSec - this.lastTimeSec)) : 0.016;
     } else {
-      // 6/7/8-arg PROJECT.md §4 signature: (state, dt, timeSec, dayTime, target, cullR, nightFactor?, deferRebuild?)
+      // 6/7/8/9-arg PROJECT.md §4 signature: (state, dt, timeSec, dayTime, target, cullR, nightFactor?, deferRebuild?, farLod?)
       dt = arg1;
       timeSec = arg2;
       const dayTime = arg3;
       target = arg4 as THREE.Vector3;
       cullR = (arg5 as number | undefined) ?? 64;
-      nightFactor = arg6 !== undefined ? arg6 : computeLightingRig(dayTime, 'Summer').nightFactor;
+      nightFactor = typeof arg6 === 'number' ? arg6 : computeLightingRig(dayTime, 'Summer').nightFactor;
       deferRebuild = Boolean(arg7);
+      farLod = Boolean(arg8);
     }
     this.lastTimeSec = timeSec;
     cullR = Math.max(0, Number.isFinite(cullR) ? cullR : 0);
@@ -255,6 +270,9 @@ export class DynamicLayer3D {
       this.decayFx.invalidate();
       this.themeParkRides.invalidate();
       this.constructionAnim.invalidate();
+      this.kineticInfra.invalidate();
+      this.landmarksAnim.invalidate();
+      this.streetLife.invalidate();
     }
     mesh.rebuildIfNeeded(
       state.tiles,
@@ -281,6 +299,9 @@ export class DynamicLayer3D {
     this.beams.update(state, timeSec, nightFactor, target.x, target.z, cullR);
     this.themeParkRides.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.constructionAnim.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    this.kineticInfra.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod);
+    this.landmarksAnim.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    this.streetLife.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod);
 
     // Commit GPU buffers only for active pools
     for (let i = 0; i < ARCHETYPE_IDS.length; i++) {
@@ -329,6 +350,9 @@ export class DynamicLayer3D {
     this.decayFx.dispose();
     this.themeParkRides.dispose();
     this.constructionAnim.dispose();
+    this.kineticInfra.dispose();
+    this.landmarksAnim.dispose();
+    this.streetLife.dispose();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.root.removeFromParent();

@@ -22,6 +22,8 @@ export interface ChunkBatches {
   metal: GeoBatch;
   /** Optional see-through light beams (searchlights): additive, unlit, invisible by day. Absent = not drawn. */
   beam?: GeoBatch;
+  /** Optional vertex-animated fluttering civic/landmark flags (`aEmis` encodes hoist-to-fly 0..1). Absent = fallback to solid. */
+  flag?: GeoBatch;
   /** Flat ground decals (road surfaces, paint, sidewalks): receive shadows, do not cast. */
   ground: GeoBatch;
   /** Water surface (water3d only): the `e` channel carries normalized water depth. */
@@ -45,6 +47,8 @@ export interface ChunkBuildContext {
   y1: number;
   season: Season;
   batches: ChunkBatches;
+  /** When true (live 3D renderer), drawbridge bascule leaves are rendered & animated by `KineticInfra3D` instead of static road chunks. */
+  dynamicDrawbridgeLeaves?: boolean;
 }
 
 export type ChunkBuilder = (ctx: ChunkBuildContext) => void;

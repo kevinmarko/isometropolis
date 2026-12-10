@@ -3,7 +3,7 @@
  * Kept separate from kit.ts (owned by another engineer).
  */
 import type { GeoBatch } from '../geoKit.ts';
-import { Frame, P, RGB, rgb, shade } from './kit.ts';
+import { Frame, RGB, rgb, shade } from './kit.ts';
 
 export {
   pitchedRoof,
@@ -135,19 +135,13 @@ export function gantryCrane(
     f.box(m, cu + du, y + ch * 0.5, cv, t * 0.8, t * 0.8, d, shade(blue, 0.9));
   }
   f.box(m, cu, y + ch, cv, w + t, t * 1.2, d + t, blue);
-  f.box(m, cu, y + ch - t, cv - d / 2, w, t, t, shade(blue, 0.8));
+  f.box(m, cu, y + ch * 0.5, cv - d / 2, w - t, t * 0.85, t * 0.85, shade(blue, 0.8));
   // machinery house + boom (orange)
   f.box(m, cu, y + ch + t * 1.2, cv - d * 0.3, w * 0.8, t * 2.4, d * 0.5, orange);
   f.box(m, cu, y + ch + t * 0.4, cv + boomLen / 2 - d / 2 + 0.02, t * 1.5, t * 1.3, boomLen, orange);
-  // backreach + A-frame mast with stays
+  // backreach + A-frame mast with stays (trolley, hoist cables, spreader & container animated by KineticInfra3D)
+  void boxCol;
   f.box(m, cu, y + ch + t * 0.4, cv - d / 2 - 0.1 * scale, t * 1.4, t * 1.1, 0.2 * scale, shade(orange, 0.92));
   f.box(m, cu, y + ch + t * 1.2, cv - d * 0.05, t * 1.2, 0.12 * scale, t * 1.2, orange);
-  // trolley + spreader + hanging container
-  const tv = cv + boomLen * 0.72 - d / 2;
-  f.box(m, cu, y + ch - t * 0.2, tv, t * 2.2, t * 1.2, t * 2.4, P.steelDark);
-  if (boxCol) {
-    f.box(m, cu, y + ch * 0.55, tv, t * 0.5, ch * 0.25, t * 0.5, P.steelDark);
-    f.box(m, cu, y + ch * 0.42, tv, 0.058 * scale, 0.034 * scale, 0.11 * scale, boxCol);
-  }
   if (lit) f.box(f.b.e, cu, y + ch + t * 3.6, cv - d * 0.05, t * 0.9, t * 0.9, t * 0.9, rgb('#ff7a3d'), { e: 1 });
 }

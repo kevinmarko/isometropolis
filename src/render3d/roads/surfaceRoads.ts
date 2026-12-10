@@ -49,6 +49,9 @@ const C = {
   // AD round 3 V1 / AD6: cast-iron slate poles, small dark heads over an always-lit warm lens
   lampPole: rgb('#4b535d'),
   lampHead: rgb('#2f343a'),
+  signalPole: rgb('#626e7c'),
+  signalHousing: rgb('#d9a426'),
+  signalVisor: rgb('#3b434e'),
   oilLamp: rgb('#f59e0b'),
   unlitBulb: rgb('#2c3540'),
   shelterFrame: rgb('#5a6470'),
@@ -1471,6 +1474,266 @@ function emitRoadOverlays(
   void tiles;
 }
 
+type SignalCorner = 'NE' | 'SE' | 'SW' | 'NW';
+
+export interface IntersectionSignalPole {
+  /** Local tile U coordinate in [0..1] of the vertical pole base. */
+  u: number;
+  /** Local tile V coordinate in [0..1] of the vertical pole base. */
+  v: number;
+  /** Unit horizontal direction of the cantilever mast arm (+1 / -1 along X or Z). */
+  armDx: number;
+  armDz: number;
+  /** Length of the horizontal cantilever mast arm (tile units). */
+  armLen: number;
+  /** Local tile U coordinate of the hanging 3-aspect signal housing center. */
+  headU: number;
+  /** Local tile V coordinate of the hanging 3-aspect signal housing center. */
+  headV: number;
+  /** Traffic axis controlled by this signal head ('NS' faces ±Z, 'EW' faces ±X). */
+  axis: 'NS' | 'EW';
+  /** Vertical offset above the pole's road surface Y (including sidewalkH) of the housing bottom. */
+  housingBaseOffsetY: number;
+  /** Height of the 3-aspect vertical signal housing box (Red top, Yellow mid, Green bottom). */
+  housingHeight: number;
+}
+
+export interface IntersectionSignalLayout {
+  tx: number;
+  ty: number;
+  sidewalkH: number;
+  poles: IntersectionSignalPole[];
+}
+
+const SIGNAL_POLE_W = 0.018;
+const SIGNAL_POLE_H = 0.255;
+const SIGNAL_ARM_LEN = 0.19;
+const SIGNAL_ARM_THICK = 0.012;
+const SIGNAL_ARM_Y = 0.232;
+const SIGNAL_HEAD_DIST = 0.155;
+const SIGNAL_HEAD_W = 0.028;
+const SIGNAL_HEAD_H = 0.078;
+const SIGNAL_HEAD_BASE_Y = SIGNAL_ARM_Y - SIGNAL_HEAD_H; // 0.154
+
+function isSignalPavedNeighbor(nt: Tile | undefined): boolean {
+  if (!nt) return false;
+  if (nt.isTunnel || nt.tunnelTube) return false;
+  return (
+    (nt.structure === 'road' && nt.roadStyle !== 'dirt') ||
+    nt.structure === 'roundabout' ||
+    nt.structure === 'toll_booth' ||
+    nt.structure === 'bridge' ||
+    nt.structure === 'drawbridge'
+  );
+}
+
+/**
+ * Shared deterministic intersection traffic-signal pole & head layout used by BOTH static chunk
+ * geometry (`emitTrafficSignalPoles`, near-only metal poles + solid yellow housings) and live
+ * glowing R/Y/G lenses (`StreetLife3D`).
+ * Returns `null` when the tile is not a signalized paved 3/4-way intersection.
+ */
+export function getIntersectionSignalLayout(
+  tiles: Tile[][],
+  tx: number,
+  ty: number
+): IntersectionSignalLayout | null {
+  const row = tiles[ty];
+  if (!row || ty <= 0 || ty >= tiles.length - 1 || tx <= 0 || tx >= row.length - 1) return null;
+  const t = row[tx];
+  if (!t || (t.structure !== 'road' && t.structure !== 'toll_booth')) return null;
+
+  const rawStyle: RoadStyle = getEffectiveRoadStyle(t);
+  if (
+    t.roadStyle === 'dirt' ||
+    t.roadStyle === 'highway' ||
+    t.roadStyle === 'highway_elevated' ||
+    rawStyle === 'dirt' ||
+    rawStyle === 'highway' ||
+    rawStyle === 'highway_elevated'
+  ) {
+    return null;
+  }
+  if (t.isTunnel || t.tunnelTube || t.elevatedDeck || t.hasOverpass || t.curveGeom) return null;
+  if (isRailOverRoadOverpassTile(t)) return null;
+  if (hasNearbyOverpass(tiles, tx, ty) && overpassLift(tiles, tx + 0.5, ty + 0.5) > 0.01) return null;
+
+  let deg = 0;
+  if (isSignalPavedNeighbor(tiles[ty - 1]?.[tx])) deg++;
+  if (isSignalPavedNeighbor(tiles[ty + 1]?.[tx])) deg++;
+  if (isSignalPavedNeighbor(row[tx - 1])) deg++;
+  if (isSignalPavedNeighbor(row[tx + 1])) deg++;
+  if (deg < 3) return null;
+
+  const selfDiag = t.diagEdges ?? 0;
+  const diagBlocked: Record<SignalCorner, boolean> = {
+    NE: (selfDiag & 1) !== 0 || ((tiles[ty - 1]?.[tx + 1]?.diagEdges ?? 0) & 4) !== 0,
+    SE: (selfDiag & 2) !== 0 || ((tiles[ty + 1]?.[tx + 1]?.diagEdges ?? 0) & 8) !== 0,
+    SW: (selfDiag & 4) !== 0 || ((tiles[ty + 1]?.[tx - 1]?.diagEdges ?? 0) & 1) !== 0,
+    NW: (selfDiag & 8) !== 0 || ((tiles[ty - 1]?.[tx - 1]?.diagEdges ?? 0) & 2) !== 0,
+  };
+
+  const subwayBlocked: SignalCorner | null = t.hasSubwayStation
+    ? t.subwayStationRot === 1
+      ? 'SE'
+      : t.subwayStationRot === 2
+        ? 'SW'
+        : t.subwayStationRot === 3
+          ? 'NW'
+          : 'NE'
+    : null;
+
+  const isToll = t.structure === 'toll_booth';
+  const style: RoadStyle = rawStyle;
+  const spec = isToll ? null : roadWidthSpec(style, t.level);
+  const sidewalkH = isToll ? 0.004 : spec!.sidewalkH;
+
+  // Per-style corner insets keeping zero overlap with lamps, corner furniture, trees, and crosswalks
+  const insetU = isToll
+    ? 0.1
+    : style === 'avenue_4lane'
+      ? 0.06
+      : style === 'cobble'
+        ? 0.045
+        : style === 'tree_avenue'
+          ? 0.08
+          : style === 'street' || style === 'one_way'
+            ? 0.11
+            : 0.1;
+  const insetV = style === 'cobble' && !isToll ? 0.055 : insetU;
+
+  const cornerUV = (q: SignalCorner): [number, number] => {
+    switch (q) {
+      case 'NE':
+        return [1 - insetU, insetV];
+      case 'SE':
+        return [1 - insetU, 1 - insetV];
+      case 'SW':
+        return [insetU, 1 - insetV];
+      case 'NW':
+        return [insetU, insetV];
+    }
+  };
+
+  // Preferred [NS-controlling pole corner, EW-controlling pole corner] + safe fallback corner when subway occupies one
+  const primaryNS: SignalCorner = !isToll && style === 'one_way' ? 'NW' : 'NE';
+  const primaryEW: SignalCorner = !isToll && style === 'one_way' ? 'SE' : 'SW';
+  const fallbackCorner: SignalCorner | null =
+    !isToll && style === 'cobble'
+      ? null
+      : !isToll && style === 'one_way'
+        ? 'SW'
+        : !isToll && style === 'avenue_4lane'
+          ? 'NW'
+          : 'SE';
+
+  const isFree = (q: SignalCorner, used: SignalCorner | null): boolean =>
+    q !== used && q !== subwayBlocked && !diagBlocked[q];
+
+  const makePole = (q: SignalCorner, axis: 'NS' | 'EW'): IntersectionSignalPole => {
+    const [u, v] = cornerUV(q);
+    // Cantilever mast arm extends inward over the approaching carriageway, staying strictly inside [0..1]
+    const armDx = axis === 'NS' ? (q === 'NE' || q === 'SE' ? -1 : 1) : 0;
+    const armDz = axis === 'EW' ? (q === 'SW' || q === 'SE' ? -1 : 1) : 0;
+    return {
+      u,
+      v,
+      armDx,
+      armDz,
+      armLen: SIGNAL_ARM_LEN,
+      headU: u + armDx * SIGNAL_HEAD_DIST,
+      headV: v + armDz * SIGNAL_HEAD_DIST,
+      axis,
+      housingBaseOffsetY: sidewalkH + SIGNAL_HEAD_BASE_Y,
+      housingHeight: SIGNAL_HEAD_H,
+    };
+  };
+
+  const poles: IntersectionSignalPole[] = [];
+  let usedCorner: SignalCorner | null = null;
+
+  const qNS = isFree(primaryNS, null)
+    ? primaryNS
+    : fallbackCorner && isFree(fallbackCorner, null)
+      ? fallbackCorner
+      : null;
+  if (qNS) {
+    poles.push(makePole(qNS, 'NS'));
+    usedCorner = qNS;
+  }
+
+  const qEW = isFree(primaryEW, usedCorner)
+    ? primaryEW
+    : fallbackCorner && isFree(fallbackCorner, usedCorner)
+      ? fallbackCorner
+      : null;
+  if (qEW) {
+    poles.push(makePole(qEW, 'EW'));
+  }
+
+  if (poles.length === 0) return null;
+  return { tx, ty, sidewalkH, poles };
+}
+
+/**
+ * Emits lifted slate-steel traffic signal poles & cantilever mast arms in `nearOnly(metal)`
+ * and crisp municipal signal-yellow 3-aspect housings with dark-slate recessed visors in
+ * `nearOnly(solid)` (zero far-LOD cost, zero static emissives, zero coplanar overlaps).
+ */
+function emitTrafficSignalPoles(
+  ctx: ChunkBuildContext,
+  tx: number,
+  ty: number,
+  yAt: (x: number, z: number) => number
+): void {
+  const layout = getIntersectionSignalLayout(ctx.tiles, tx, ty);
+  if (!layout) return;
+  const gMetal = ctx.batches.metal;
+  const gSolid = ctx.batches.solid;
+  nearOnly(gMetal, () => {
+    for (let i = 0; i < layout.poles.length; i++) {
+      const p = layout.poles[i];
+      const px = tx + p.u;
+      const pz = ty + p.v;
+      const baseY = yAt(px, pz) + layout.sidewalkH;
+
+      // Vertical pole (10 tris)
+      gMetal.box(px, baseY, pz, SIGNAL_POLE_W, SIGNAL_POLE_H, SIGNAL_POLE_W, C.signalPole, { noBottom: true });
+
+      // Cantilever mast arm reaching out from the pole face (10 tris; narrower & lower than pole top -> zero coplanar)
+      const armOffset = SIGNAL_POLE_W * 0.5 + p.armLen * 0.5;
+      const ax = px + p.armDx * armOffset;
+      const az = pz + p.armDz * armOffset;
+      const armSx = p.armDx !== 0 ? p.armLen : SIGNAL_ARM_THICK;
+      const armSz = p.armDz !== 0 ? p.armLen : SIGNAL_ARM_THICK;
+      gMetal.box(ax, baseY + SIGNAL_ARM_Y, az, armSx, SIGNAL_ARM_THICK, armSz, C.signalPole, { noBottom: true });
+    }
+  });
+  nearOnly(gSolid, () => {
+    for (let i = 0; i < layout.poles.length; i++) {
+      const p = layout.poles[i];
+      const px = tx + p.u;
+      const pz = ty + p.v;
+      const baseY = yAt(px, pz) + layout.sidewalkH;
+
+      // Hanging municipal signal-yellow 3-aspect vertical housing box beneath the arm (10 tris)
+      const hx = tx + p.headU;
+      const hz = ty + p.headV;
+      gSolid.box(hx, baseY + SIGNAL_HEAD_BASE_Y, hz, SIGNAL_HEAD_W, SIGNAL_HEAD_H, SIGNAL_HEAD_W, C.signalHousing, {
+        top: shade(C.signalHousing, 1.08),
+        noBottom: true,
+      });
+
+      // Recessed dark-slate visor/faceplate band proud by 1.5mm on the ±facing lens faces (> 1mm COPLANAR_STRICT margin)
+      const visSx = p.axis === 'NS' ? SIGNAL_HEAD_W - 0.006 : SIGNAL_HEAD_W + 0.003;
+      const visSz = p.axis === 'NS' ? SIGNAL_HEAD_W + 0.003 : SIGNAL_HEAD_W - 0.006;
+      gSolid.box(hx, baseY + SIGNAL_HEAD_BASE_Y + 0.004, hz, visSx, SIGNAL_HEAD_H - 0.008, visSz, C.signalVisor, {
+        noBottom: true,
+      });
+    }
+  });
+}
+
 export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
   const { tiles, mesh } = ctx;
   const gGround = ctx.batches.ground;
@@ -2339,6 +2602,9 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   // 4. Shared Overlays (crossings, stops, subway, potholes)
   emitRoadOverlays(ctx, tx, ty, t, hi, topo.orthoMask, spec.kRoad, spec.sidewalkH);
 
+  // 4b. Intersection traffic signal poles (nearOnly metal) & yellow housings (nearOnly solid, zero static emissives)
+  emitTrafficSignalPoles(ctx, tx, ty, hi.yAt);
+
   // 5. Non-highway grade-separated rail-over-road overpass span
   if (underRailOverpass) {
     emitRailOverpassSpan(ctx, tx, ty, t);
@@ -2491,6 +2757,8 @@ export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number
     gSolid.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.unlitBulb);
     gSolid.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.unlitBulb);
   }
+
+  emitTrafficSignalPoles(ctx, tx, ty, () => baseY);
 }
 
 export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {

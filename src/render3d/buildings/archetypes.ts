@@ -602,11 +602,7 @@ export function harbourCrane(lot: Lot, d: number, y: number, reach = 0.75): void
     };
     tie(n1 - 0.05);
     tie(n0 + 0.03);
-    // trolley + spreader hanging over water
-    const [ku, kv] = P2(half + reach * 0.55, 0);
-    f.box(f.b.s, ku, by - 0.03, kv, 0.05, 0.03, 0.05, accent);
-    f.box(m, ku, by - 0.2, kv, 0.004, 0.17, 0.004, P.steelDark);
-    f.box(m, ku, by - 0.22, kv, nu !== 0 ? 0.04 : 0.16, 0.014, nu !== 0 ? 0.16 : 0.04, accent);
+    // Trolley, hoist cables, spreader & container are animated by KineticInfra3D.
   });
   if (lot.lit > 0) f.box(f.b.e, au, by + 0.24, av, 0.018, 0.018, 0.018, rgb('#ff5a3c'), { e: 1 });
 }

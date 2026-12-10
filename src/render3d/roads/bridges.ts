@@ -742,32 +742,32 @@ function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
     emitCanalChannelUnderBridge(ctx, tx, ty, t);
   }
 
-  // Twin stone/masonry operator towers on piers at outer span ends (or both sides on 1-tile drawbridge)
+  // Twin stone/masonry operator towers on piers at outer span ends (mirrored on both ends for 1-tile drawbridge)
   const emitTowerAt = (px: number, pz: number): void => {
     const bot = t.elevation > 0 ? tileBaseY(t) - 0.12 : WATER_Y - 0.18;
     const pierH = deckY - bot;
-    gSolid.box(px, bot, pz, 0.18, pierH, 0.18, C.stoneDark, { top: C.stoneLight });
-    gSolid.box(px, deckY, pz, 0.14, 0.36, 0.14, C.stoneMid, { top: C.stoneLight });
-    gSolid.hipRoof(px, deckY + 0.36, pz, 0.17, 0.17, 0.10, C.slateRoof);
+    gSolid.box(px, bot, pz, 0.16, pierH, 0.16, C.stoneDark, { top: C.stoneLight });
+    gSolid.box(px, deckY, pz, 0.13, 0.36, 0.13, C.stoneMid, { top: C.stoneLight });
+    gSolid.hipRoof(px, deckY + 0.36, pz, 0.16, 0.16, 0.10, C.slateRoof);
     if (t.powered !== false) {
-      gEmis.box(px, deckY + 0.24, pz, 0.15, 0.06, 0.08, C.warmLamp, { e: 0.9 });
+      gEmis.box(px, deckY + 0.24, pz, 0.14, 0.06, 0.075, C.warmLamp, { e: 0.9 });
       gEmis.box(px, deckY + 0.47, pz, 0.032, 0.032, 0.032, isOpen ? C.beaconRed : C.warmLamp, { e: 1.0 });
     } else {
-      gSolid.box(px, deckY + 0.24, pz, 0.15, 0.06, 0.08, C.slateRoof);
+      gSolid.box(px, deckY + 0.24, pz, 0.14, 0.06, 0.075, C.slateRoof);
     }
   };
 
   if (info.indexInSpan === 0 || info.spanLen === 1) {
-    const ax = info.axis === 'EW' ? tx + 0.10 : cx;
-    const az = info.axis === 'NS' ? ty + 0.10 : cz;
-    emitTowerAt(ax + (info.axis === 'EW' ? 0 : 0.42), az + (info.axis === 'NS' ? 0 : 0.42));
-    emitTowerAt(ax - (info.axis === 'EW' ? 0 : 0.42), az - (info.axis === 'NS' ? 0 : 0.42));
+    const ax = info.axis === 'EW' ? tx + 0.08 : cx;
+    const az = info.axis === 'NS' ? ty + 0.08 : cz;
+    emitTowerAt(ax + (info.axis === 'EW' ? 0 : 0.46), az + (info.axis === 'NS' ? 0 : 0.46));
+    emitTowerAt(ax - (info.axis === 'EW' ? 0 : 0.46), az - (info.axis === 'NS' ? 0 : 0.46));
   }
-  if (info.indexInSpan === info.spanLen - 1 && info.spanLen > 1) {
-    const ax = info.axis === 'EW' ? tx + 0.90 : cx;
-    const az = info.axis === 'NS' ? ty + 0.90 : cz;
-    emitTowerAt(ax + (info.axis === 'EW' ? 0 : 0.42), az + (info.axis === 'NS' ? 0 : 0.42));
-    emitTowerAt(ax - (info.axis === 'EW' ? 0 : 0.42), az - (info.axis === 'NS' ? 0 : 0.42));
+  if (info.indexInSpan === info.spanLen - 1) {
+    const ax = info.axis === 'EW' ? tx + 0.92 : cx;
+    const az = info.axis === 'NS' ? ty + 0.92 : cz;
+    emitTowerAt(ax + (info.axis === 'EW' ? 0 : 0.46), az + (info.axis === 'NS' ? 0 : 0.46));
+    emitTowerAt(ax - (info.axis === 'EW' ? 0 : 0.46), az - (info.axis === 'NS' ? 0 : 0.46));
   }
 
   // Bascule leaves: flat when closed, pivoted ~52° open when drawbridgeOpen === true
@@ -775,11 +775,43 @@ function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
   if (info.spanLen === 1 || (info.spanLen % 2 === 1 && info.indexInSpan === Math.floor(info.spanLen / 2))) {
     leafSides.push(-1, 1);
   } else if (info.spanLen % 2 === 0 && info.indexInSpan === info.spanLen / 2 - 1) {
-    // Left/start side of central opening: hinge at -0.46 (s = +1) rising toward center gap
+    // Left/start side of central opening: hinge at -0.38 (s = +1) rising toward center gap
     leafSides.push(1);
   } else if (info.spanLen % 2 === 0 && info.indexInSpan === info.spanLen / 2) {
-    // Right/end side of central opening: hinge at +0.46 (s = -1) rising toward center gap
+    // Right/end side of central opening: hinge at +0.38 (s = -1) rising toward center gap
     leafSides.push(-1);
+  }
+  // When the live 3D renderer drives animated bascule leaves & traffic gates via KineticInfra3D,
+  // emit flush abutment deck aprons from ±0.50 to ±0.38 on each hinge side (zero slit behind raised leaves)
+  // and omit static leaf slabs (keeping canal channel, piers, masonry operator towers & approach decks).
+  if (ctx.dynamicDrawbridgeLeaves && leafSides.length > 0) {
+    const apronAsphalt = rgb('#495059');
+    const isEW = info.axis === 'EW';
+    for (const s of leafSides) {
+      const uMid = -0.44 * s;
+      const ax = isEW ? cx + uMid : cx;
+      const az = isEW ? cz : cz + uMid;
+      // Solid abutment soffit box strictly inside pier inner faces (±0.38)
+      gSolid.box(ax, deckY - 0.044, az, isEW ? 0.12 : 0.74, 0.042, isEW ? 0.74 : 0.12, C.steelDark, {
+        top: C.steelMid,
+      });
+      // Matte asphalt approach apron matching surfaceRoads.ts (#495059)
+      gGround.box(ax, deckY - 0.002, az, isEW ? 0.12 : 0.64, 0.006, isEW ? 0.64 : 0.12, apronAsphalt, {
+        top: apronAsphalt,
+        sides: C.steelMid,
+        noBottom: true,
+      });
+      // Raised steel/stone curb shoulders supporting traffic barrier pedestals at lat = ±0.345
+      for (const sg of [-1, 1]) {
+        const kx = isEW ? ax : cx + sg * 0.345;
+        const kz = isEW ? cz + sg * 0.345 : az;
+        gSolid.box(kx, deckY - 0.002, kz, isEW ? 0.12 : 0.05, 0.022, isEW ? 0.05 : 0.12, C.steelMid, {
+          top: C.steelLight,
+          noBottom: true,
+        });
+      }
+    }
+    return;
   }
   if (isOpen && leafSides.length > 0) {
     const ang = (52 * Math.PI) / 180;

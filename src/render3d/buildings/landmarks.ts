@@ -1227,9 +1227,47 @@ function buildAirdock(lot: Lot): void {
     const ru = hangarU0 + (k / ribs) * (hangarU1 - hangarU0);
     f.barrelU(m, ru - 0.008, ru + 0.008, hangarV0 + 0.008, vaultV1 - 0.008, 0.062, rise + 0.007, wc(P.steelDark), 12);
   }
-  // Recessed dark hangar bay door on +u end
+  // Recessed dark hangar bay door on +u end + warm hangar bay lintel slit
   const doorHw = Math.min(0.11 * sc, (vaultV1 - hangarV0) * 0.34);
-  f.face(s, hangarU1, (hangarV0 + vaultV1) / 2, 1, 0, -doorHw, doorHw, 0.032, 0.062 + rise * 0.68, rgb('#1f262e'), 0, 0.004);
+  const hangarCv = (hangarV0 + vaultV1) / 2;
+  f.face(s, hangarU1, hangarCv, 1, 0, -doorHw, doorHw, 0.032, 0.062 + rise * 0.68, rgb('#1f262e'), 0, 0.004);
+  if (active) {
+    f.face(
+      e,
+      hangarU1,
+      hangarCv,
+      1,
+      0,
+      -doorHw * 0.82,
+      doorHw * 0.82,
+      0.062 + rise * 0.69,
+      0.062 + rise * 0.77,
+      rgb('#ffdc92'),
+      2.58,
+      0.011
+    );
+  }
+
+  // Steady aviation apron perimeter edge markers along landing apron corners (powered-only glow!)
+  if (apronV1 - apronV0 > 0.1 && apronU1 - apronU0 > 0.1) {
+    const markerU = Math.min(apronU1 - 0.06, Math.max(markR + 0.07, (apronU1 - apronU0) * 0.3));
+    const mv0 = apronV0 + 0.04;
+    const mv1 = apronV1 - 0.04;
+    const mvMid = (mv0 + mv1) * 0.5;
+    for (const [mu, mv] of [
+      [-markerU, mv0],
+      [markerU, mv0],
+      [-markerU, mvMid],
+      [markerU, mvMid],
+      [-markerU, mv1],
+      [markerU, mv1],
+    ]) {
+      f.box(m, mu, 0.013, mv, 0.016, 0.008, 0.016, P.steelDark);
+      if (active) {
+        f.box(e, mu, 0.021, mv, 0.012, 0.012, 0.012, rgb('#ffd67a'), { e: 2.75 });
+      }
+    }
+  }
 
   // Art Deco passenger terminal gallery along +v of hangar
   const termU1 = Math.max(hangarU0 + 0.14, hangarU1 - 0.06);
@@ -1255,11 +1293,14 @@ function buildAirdock(lot: Lot): void {
   const collarY = 0.045 + shaftH;
   f.cyl(s, atcU, collarY, atcV, 0.038 * tSc, 0.024, wc(P.concrete[2]), 10, 0.062 * tSc);
   const cabY = collarY + 0.024;
-  f.cyl(g, atcU, cabY, atcV, 0.06 * tSc, 0.052, boarded ? rgb('#232a33') : rgb('#86a2b4'), 8, 0.068 * tSc, undefined, active ? 0.55 : 0);
+  f.cyl(g, atcU, cabY, atcV, 0.06 * tSc, 0.052, boarded ? rgb('#232a33') : rgb('#86a2b4'), 8, 0.068 * tSc, undefined, active ? 2.65 : 0);
   const roofY = cabY + 0.052;
   f.cyl(s, atcU, roofY, atcV, 0.076 * tSc, 0.016, wc(P.concrete[2]), 8, 0.066 * tSc);
-  f.cyl(m, atcU, roofY + 0.016, atcV, 0.005, 0.055, P.steel, 6, 0.002);
-  if (active) f.box(e, atcU, roofY + 0.071, atcV, 0.018, 0.018, 0.018, BEACON, { e: 1 });
+  // Offset ATC roof antenna mast & red beacon to side parapet so centered spinning radar has an unobstructed silhouette
+  const atcMastU = atcU - 0.042 * tSc;
+  const atcMastV = atcV - 0.042 * tSc;
+  f.cyl(m, atcMastU, roofY + 0.016, atcMastV, 0.005, 0.055, P.steel, 6, 0.002);
+  if (active) f.box(e, atcMastU, roofY + 0.071, atcMastV, 0.018, 0.018, 0.018, BEACON, { e: 1 });
 
   // 4. Grounded steel lattice mooring mast with docking collar & BEACON
   const mastU = -hu + Math.min(0.16, hu * 0.28);
@@ -1307,8 +1348,22 @@ function buildSpaceport(lot: Lot): void {
   }
   // Recessed rocket-assembly bay door facing +u toward launch pad (clears plinth & 0.004 piers)
   const bayHw = Math.min(0.11, (vabV1 - vabV0) * 0.3);
-  f.face(s, vabU1, (vabV0 + vabV1) / 2, 1, 0, -bayHw, bayHw, 0.04, 0.014 + vabH * 0.7, rgb('#1a222c'), 0, 0.005);
-  f.box(s, (vabU0 + vabU1) / 2, 0.014 + vabH, (vabV0 + vabV1) / 2, Math.min(0.12, (vabU1 - vabU0) * 0.4), 0.026, Math.min(0.1, (vabV1 - vabV0) * 0.35), wc(P.hvac));
+  const bayCv = (vabV0 + vabV1) / 2;
+  f.face(s, vabU1, bayCv, 1, 0, -bayHw, bayHw, 0.04, 0.014 + vabH * 0.7, rgb('#1a222c'), 0, 0.005);
+  if (active) {
+    // Warm assembly-bay doorway lintel slit (powered-only, clear of door and accent band)
+    f.face(e, vabU1, bayCv, 1, 0, -bayHw * 0.96, bayHw * 0.96, 0.014 + vabH * 0.708, 0.014 + vabH * 0.734, rgb('#ffdc92'), 2.58, 0.006);
+  }
+  f.box(s, (vabU0 + vabU1) / 2, 0.014 + vabH, bayCv, Math.min(0.12, (vabU1 - vabU0) * 0.4), 0.026, Math.min(0.1, (vabV1 - vabV0) * 0.35), wc(P.hvac));
+  // 2 small red aviation obstruction beacons framing opposite VAB roof corners (powered-only glow!)
+  const vabRoofY = 0.014 + vabH;
+  for (const [bu, bv] of [
+    [vabU0 + 0.04, vabV0 + 0.04],
+    [vabU1 - 0.04, vabV1 - 0.04],
+  ]) {
+    f.cyl(m, bu, vabRoofY, bv, 0.005, 0.016, P.steelDark, 6);
+    if (active) f.box(e, bu, vabRoofY + 0.016, bv, 0.016, 0.016, 0.016, BEACON, { e: 1 });
+  }
 
   // Mission Control wing + grounded Radar Tracking Dish
   const mcU1 = Math.max(vabU0 + 0.14, vabU1 - 0.02);
@@ -1324,9 +1379,8 @@ function buildSpaceport(lot: Lot): void {
   }, lot.tx * 53 + lot.ty);
   const dishU = (vabU0 + 0.01 + mcU1) / 2;
   const dishV = (vabV1 + 0.004 + mcV1) / 2;
+  // Pedestal kept static; tracking dish bowl & feed horn animate dynamically in `dynamic/landmarksAnim.ts`
   f.cyl(m, dishU, mcTop, dishV, 0.02, 0.036, P.steelDark, 8);
-  f.cyl(s, dishU, mcTop + 0.036, dishV, 0.016, 0.022, wc(P.white), 10, 0.044);
-  f.cyl(m, dishU, mcTop + 0.058, dishV, 0.004, 0.03, P.steel, 5, 0.001);
 
   // 3. Twin cryogenic LOX spheres grounded on 4 steel cradle legs + horizontal manifold pipe
   const loxR = Math.min(0.068 * Math.min(1.5, sc), (hu - 0.12) * 0.18, (hv - 0.16) * 0.28);
@@ -1346,12 +1400,12 @@ function buildSpaceport(lot: Lot): void {
   f.hcylU(m, loxU1, pipeEnd, loxV, 0.028, 0.011, wc(P.steel), 6);
   f.box(s, (loxU1 + pipeEnd) / 2, 0.014, loxV, 0.02, 0.016, 0.024, wc(CONCRETE));
 
-  // 4. Launch mount, grounded blast deflector, multi-tier umbilical tower & multi-stage rocket (+u)
+  // 4. Launch mount, grounded blast deflector & multi-tier umbilical tower (+u)
+  //    (Swing umbilical arm & multi-stage orbital rocket + SRB boosters animate dynamically in `dynamic/landmarksAnim.ts`)
   const padW = Math.min(0.36, hu * 0.72);
   const padTop = 0.072;
   f.box(s, lu, 0.014, lv, padW, 0.058, padW, wc(P.concrete[3]));
   f.box(s, lu, padTop, lv, padW * 0.54, 0.008, padW * 0.54, P.steelDark);
-  const deckY = padTop + 0.008;
 
   // Multi-tier red steel umbilical truss tower
   const tu = lu - padW * 0.34, tv = lv - padW * 0.24;
@@ -1364,29 +1418,10 @@ function buildSpaceport(lot: Lot): void {
     const cy = padTop + (k / 5) * towerH - 0.007;
     f.box(m, tu, cy, tv, 0.066, 0.012, 0.066, shade(P.red, 0.88));
   }
-  // Connected swing umbilical arm reaching directly to rocket core
-  const armY = padTop + towerH * 0.78;
-  emitStrut(f, m, [tu, armY, tv], [lu, armY, lv], 0.012, 0.01, P.red, 4);
   // Grounded lightning rod mast & BEACON
   const mastTop = padTop + towerH + 0.05;
   f.cyl(m, tu, padTop + towerH, tv, 0.005, 0.05, P.steel, 5, 0.002);
   if (active) f.box(e, tu, mastTop, tv, 0.02, 0.02, 0.02, BEACON, { e: 1 });
-
-  // Multi-stage orbital rocket + side boosters grounded on hold-down deck
-  f.cyl(m, lu, deckY, lv, 0.044, 0.028, P.steelDark, 12, 0.038);
-  const coreY = deckY + 0.028;
-  const coreH = 0.32 * rSc;
-  f.cyl(s, lu, coreY, lv, 0.04, coreH, wc(P.white), 12);
-  const interY = coreY + coreH;
-  f.cyl(m, lu, interY, lv, 0.041, 0.024, P.steelDark, 12);
-  const upperY = interY + 0.024;
-  f.cyl(s, lu, upperY, lv, 0.04, 0.1 * rSc, wc(P.white), 12);
-  f.cyl(s, lu, upperY + 0.1 * rSc, lv, 0.04, 0.1 * rSc, wc(P.white), 12, 0.003);
-  for (const bu of [lu - 0.056, lu + 0.056]) {
-    f.cyl(m, bu, deckY, lv + 0.02, 0.022, 0.018, P.steelDark, 8);
-    f.cyl(s, bu, deckY + 0.018, lv + 0.02, 0.021, 0.26 * rSc, wc(P.concrete[0]), 8);
-    f.cyl(s, bu, deckY + 0.018 + 0.26 * rSc, lv + 0.02, 0.021, 0.048 * rSc, wc(P.concrete[0]), 8, 0.004);
-  }
 }
 
 export const LANDMARK_BUILDERS: Record<LandmarkStructureType, (lot: Lot) => void> = {

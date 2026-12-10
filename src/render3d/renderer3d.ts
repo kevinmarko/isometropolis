@@ -30,7 +30,7 @@ import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes
 import {
   getEmissiveMaterial,
   getGlassMaterial,
-  getMetalMaterial, getBeamMaterial,
+  getMetalMaterial, getBeamMaterial, getFlagMaterial,
   getNightUniform,
   getStdMaterial,
   getTerrainMaterial,
@@ -585,6 +585,11 @@ function beamMesh(batches: ChunkBatches): THREE.Mesh | null {
   return batches.beam?.toMesh(getBeamMaterial(), false, false) ?? null;
 }
 
+/** The chunk's wind-animated flag cloth mesh, if it has any (near LOD only). */
+function flagMesh(batches: ChunkBatches): THREE.Mesh | null {
+  return tagLod(batches.flag?.toMesh(getFlagMaterial(), true, false, true) ?? null, 'near');
+}
+
 export function makeBatches(): ChunkBatches {
   return {
     // Building LOD: near-only detail / far-only substitutes packed into the same meshes (see BLDG_LOD_ZOOM).
@@ -593,6 +598,7 @@ export function makeBatches(): ChunkBatches {
     glass: new GeoBatch('glass').enableLod(),
     metal: new GeoBatch('metal').enableLod(),
     beam: new GeoBatch('beam'),
+    flag: new GeoBatch('flag'),
     // Terrain far LOD: full terraced grid near, merged coplanar grid far (perf/terrainLod.ts, TERRAIN_LOD_ZOOM).
     ground: new GeoBatch('ground').enableLod(),
     // Water far LOD: open water merged, shelf tiles 2x2 (water3d.ts, `__perfAB.farWater`); switches with terrain.
@@ -609,6 +615,7 @@ export function releaseBatches(batches: ChunkBatches): void {
   batches.glass.release();
   batches.metal.release();
   batches.beam?.release();
+  batches.flag?.release();
   batches.water.release();
   batches.treeNear?.release();
   batches.treeFar?.release();
@@ -3016,6 +3023,7 @@ void main() {
       y1: (cy + 1) * CHUNK,
       season,
       batches,
+      dynamicDrawbridgeLeaves: true,
     };
     for (const b of BUILDERS) {
       try {
@@ -3036,6 +3044,7 @@ void main() {
     add(batches.glass.toMesh(getGlassMaterial(), true, true, true, true));
     add(batches.metal.toMesh(getMetalMaterial(), true, true));
     add(beamMesh(batches));
+    add(flagMesh(batches));
     add(tagTerrain(batches.water.toMesh(getWaterMaterial(), false, true, true)));
     add(tagLod(batches.treeNear?.toMesh(getStdMaterial(), true, true) ?? null, 'near'));
     add(tagLod(batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far'));
@@ -3111,6 +3120,7 @@ void main() {
         y1: cy0 + row + 1,
         season: job.season,
         batches: job.batches,
+        dynamicDrawbridgeLeaves: true,
       };
       try {
         buildRoadsChunk(ctx);
@@ -3163,11 +3173,16 @@ void main() {
     }
 
     if (meshStage >= 7) {
-      // Beams are a handful of triangles per casino, so they share the last stage.
+      // Beams and flags are a handful of triangles per chunk, so they share the last stage.
       const beams = beamMesh(job.batches);
       if (beams) {
         job.meshes.push(beams);
         if (beams.geometry.boundingBox) job.bounds.union(beams.geometry.boundingBox);
+      }
+      const flags = flagMesh(job.batches);
+      if (flags) {
+        job.meshes.push(flags);
+        if (flags.geometry.boundingBox) job.bounds.union(flags.geometry.boundingBox);
       }
       releaseBatches(job.batches);
       job.stage = MESH_STAGE_START + 8;
@@ -3661,7 +3676,8 @@ void main() {
       nf,
       target,
       cullR,
-      rebuilt > 0 || Boolean(opts.deferChunkSync) || isInteractiveFrame || this.urgentChunks.size > 0
+      rebuilt > 0 || Boolean(opts.deferChunkSync) || isInteractiveFrame || this.urgentChunks.size > 0,
+      farBldg
     );
     this.updateMiracleHighlights(state);
 
