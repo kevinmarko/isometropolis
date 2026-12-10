@@ -340,7 +340,7 @@ export function evaluateBusinessEcosystem(
       }
     }
 
-    if (st === 'warehouse' || st === 'freight_depot') hasLogisticsHub = true;
+    if (st === 'warehouse' || st === 'freight_depot' || st === 'logistics_hub') hasLogisticsHub = true;
 
     if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment') {
       homes.push(t);
@@ -376,7 +376,13 @@ export function evaluateBusinessEcosystem(
       if (RETAIL_STRUCTURES.has(st)) retailCount++;
       if (FINANCE_STRUCTURES.has(st)) financeCount++;
       if (ANCHOR_STORE_STRUCTURES.has(st)) anchors.push(t);
-      if (ANCHOR_STORE_STRUCTURES.has(st) || st === 'office_tower' || st === 'bank') {
+      if (
+        ANCHOR_STORE_STRUCTURES.has(st) ||
+        st === 'office_tower' ||
+        st === 'business_park' ||
+        st === 'data_center' ||
+        st === 'bank'
+      ) {
         anchorsAndOffices.push(t);
       }
       activeDistinctCommercialTypes.add(st);

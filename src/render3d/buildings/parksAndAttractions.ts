@@ -227,25 +227,41 @@ function buildCampsite(lot: Lot): void {
     }
   }
 
-  // Upgraded Ranger Log Cabin at rear with porch overhang & steady warm window (`e = 2.80`)
+  // Upgraded Ranger Log Cabin at rear with timber porch deck, posts, plank door, stone chimney & steady warm window (`e = 2.80`)
   const cabV = -hv * 0.58;
   const cabW = Math.min(0.28, hu * 0.52), cabD = Math.min(0.20, hv * 0.36);
   f.box(s, 0, 0.011, cabV, cabW, 0.105, cabD, wc(rgb('#7f5534')));
-  f.gable(s, 0, 0.116, cabV, cabW + 0.04, cabD + 0.05, 0.078, wc(rgb('#3e5a44')), true, 0.014);
+  // Front timber porch deck + 2 posts under extended gable eave
+  const porchV1 = cabV + cabD * 0.5 + 0.065;
+  f.rbox(s, -cabW * 0.52, cabV + cabD * 0.5, cabW * 0.52, porchV1, 0.011, 0.014, wc(rgb('#9b6e44')));
+  for (const su of [-1, 1]) {
+    f.box(s, su * cabW * 0.44, 0.025, porchV1 - 0.012, 0.016, 0.091, 0.016, logCol);
+  }
+  f.gable(s, 0, 0.116, cabV + 0.03, cabW + 0.04, cabD + 0.10, 0.078, wc(rgb('#3e5a44')), true, 0.014);
+  // Plank front door left of glowing cabin window
+  f.face(s, -cabW * 0.22, cabV + cabD * 0.5, 0, 1, -0.024, 0.024, 0.026, 0.092, wc(rgb('#54341e')), 0, 0.005);
   f.face(
     activeLit > 0 ? f.b.e : f.b.g,
-    0,
+    cabW * 0.18,
     cabV + cabD * 0.5,
     0,
     1,
-    -cabW * 0.22,
-    cabW * 0.22,
-    0.044,
+    -cabW * 0.18,
+    cabW * 0.18,
+    0.048,
     0.092,
     activeLit > 0 ? rgb('#ffd980') : rgb('#495c66'),
     activeLit > 0 ? 2.80 : 0,
     0.005
   );
+  // Fieldstone side chimney stack + cozy smoke puffs
+  const chimU = -cabW * 0.5 - 0.022;
+  f.box(s, chimU, 0.011, cabV - cabD * 0.12, 0.042, 0.185, 0.044, wc(rgb('#8c857b')));
+  if (activeLit > 0) {
+    detail(f, () => {
+      smokePuffs(f, chimU, 0.205, cabV - cabD * 0.12, 0.022, 2, rgb('#ded8cc'));
+    });
+  }
 
   // Lush evergreen pines (automatic near/far LOD via `f.tree`)
   const pineSpots: Array<[number, number]> = [
@@ -286,6 +302,14 @@ function buildCampsite(lot: Lot): void {
     // Mossy boulders
     f.cyl(s, -hu * 0.32, 0.011, hv * 0.14, 0.032, 0.026, wc(rgb('#7e786e')), 6, 0.022);
     f.cyl(s, hu * 0.36, 0.011, -hv * 0.32, 0.036, 0.028, wc(rgb('#7e786e')), 6, 0.02);
+    // Multi-tile timber picnic shelter & festoon string lights from trailhead toward cabin
+    if (Math.min(hu, hv) >= 0.9) {
+      const psU = hu * 0.42, psV = hv * 0.04;
+      for (const du of [-0.09, 0.09]) for (const dv of [-0.07, 0.07]) f.box(s, psU + du, 0.011, psV + dv, 0.016, 0.09, 0.016, logCol);
+      f.gable(s, psU, 0.101, psV, 0.22, 0.18, 0.048, wc(rgb('#46634b')), true, 0.01);
+      f.box(s, psU, 0.011, psV, 0.11, 0.034, 0.06, wc(rgb('#9b7048')));
+      emitFestoon(f, [-hu * 0.32, 0.13, hv * 0.68], [-cabW * 0.4, 0.125, porchV1], 0.03, 4, 0.015, [rgb('#ffe08c'), rgb('#ffb868')], activeLit);
+    }
   });
 }
 
@@ -378,11 +402,31 @@ function buildBeachResort(lot: Lot): void {
   for (let fl = 1; fl <= 3; fl++) {
     balconyRow(f, cU0 + 0.05, cU1 - 0.05, hV1, 0.022 + FLOOR_H * (0.5 + fl), 0.055 * sc, creamTrim, whiteWall, true, 0);
   }
-  // Ocean-facing grand arched terrace lobby (`+v`, offset proud of windowedBlock's 0.006 plinth!) AND landward arrival porte-cochère (`-v`)
+  // Ocean-facing grand arched terrace lobby (`+v`, offset proud of windowedBlock's 0.006 plinth!) AND grounded landward arrival porte-cochère (`-v`)
   archFace(f, s, 0, hV1, 0, 1, 0, 0.19 * sc, 0.022, 0.21, creamTrim, 0, 0.0095, 8);
   archFace(f, activeLit > 0 ? f.b.e : f.b.g, 0, hV1, 0, 1, 0, 0.15 * sc, 0.028, 0.19, rgb('#595044'), activeLit > 0 ? 2.82 : 0, 0.0145, 8);
-  f.rbox(s, -hu * 0.22, hV0 - 0.06 * sc, hu * 0.22, hV0, 0.022 + FLOOR_H * 0.9, 0.022, redRoof, { top: creamTrim });
+  const pcY = 0.022 + FLOOR_H * 0.9;
+  const pcV0 = Math.max(-hv * 0.94, hV0 - 0.075 * sc);
+  f.rbox(s, -hu * 0.22, pcV0, hu * 0.22, hV0, pcY, 0.022, redRoof, { top: creamTrim });
+  // 4 grounded tapered resort columns supporting the porte-cochère + warm arrival sconces
+  for (const cu of [-hu * 0.19, -hu * 0.08, hu * 0.08, hu * 0.19]) {
+    f.cyl(s, cu, 0.022, pcV0 + 0.018 * sc, 0.016 * sc, FLOOR_H * 0.9, whiteWall, 6, 0.013 * sc);
+  }
+  if (activeLit > 0) {
+    for (const cu of [-hu * 0.13, hu * 0.13]) {
+      f.box(f.b.e, cu, pcY - 0.022, hV0 - 0.012, 0.022 * sc, 0.024 * sc, 0.012 * sc, rgb('#ffe094'), { e: 2.76 });
+    }
+  }
   pitchedRoof(f, cU0, hV0, cU1, hV1, yCenter + 0.005, 0.20 * sc, redRoof, { kind: 'hip', trim: creamTrim, overhang: 0.022 });
+  // Pair of Victorian white-trimmed oceanfront roof dormers on center hip roof
+  detail(f, () => {
+    for (const du of [-hu * 0.16, hu * 0.08]) {
+      const dv = hV1 - 0.075 * sc;
+      f.box(s, du, yCenter + 0.032, dv, 0.085 * sc, 0.068 * sc, 0.065 * sc, whiteWall);
+      f.gable(s, du, yCenter + 0.032 + 0.068 * sc, dv, 0.098 * sc, 0.08 * sc, 0.036 * sc, redRoof, false, 0.008);
+      f.face(activeLit > 0 ? f.b.e : f.b.g, du, dv + 0.0325 * sc, 0, 1, -0.024 * sc, 0.024 * sc, yCenter + 0.044, yCenter + 0.088, activeLit > 0 ? rgb('#ffe29c') : rgb('#4b677a'), activeLit > 0 ? 2.74 : 0, 0.004);
+    }
+  });
   // Signature Hotel del Coronado Red Queen Anne Conical Corner Turret!
   const turU = cU1 - 0.04 * sc, turV = hV1 - 0.04 * sc;
   f.cyl(s, turU, 0.022, turV, 0.155 * sc, yCenter + 0.08, whiteWall, 10);
@@ -445,6 +489,13 @@ function buildBeachResort(lot: Lot): void {
   f.box(s, lgU, 0.117 * sc, lgV, 0.105 * sc, 0.072 * sc, 0.105 * sc, whiteWall);
   f.box(activeLit > 0 ? f.b.e : f.b.g, lgU, 0.145 * sc, lgV + 0.055 * sc, 0.074 * sc, 0.026 * sc, 0.006, activeLit > 0 ? rgb('#ffe29c') : rgb('#3b688a'), { e: activeLit > 0 ? 2.75 : 0 });
   f.gable(s, lgU, 0.189 * sc, lgV, 0.13 * sc, 0.13 * sc, 0.036 * sc, redRoof, true, 0.01);
+  detail(f, () => {
+    // Timber access ladder + red rescue ring on lifeguard stand
+    for (const lu of [-0.022 * sc, 0.022 * sc]) {
+      emitStrut(f, s, [lgU + lu, 0.008, lgV - 0.078 * sc], [lgU + lu, 0.105 * sc, lgV - 0.054 * sc], 0.006 * sc, 0.006 * sc, cedarDark, 4);
+    }
+    f.box(s, lgU - 0.058 * sc, 0.14 * sc, lgV, 0.01 * sc, 0.03 * sc, 0.03 * sc, redRoof);
+  });
 
   // Orderly rows of vibrant striped umbrellas & sun loungers on the beachfront sand
   const umbCols = [rgb('#d94a3d'), rgb('#2b82c4'), rgb('#f2be35'), rgb('#2ba89d')];
@@ -476,14 +527,20 @@ function buildBeachResort(lot: Lot): void {
     const pierW = 0.28 * sc;
     const pcV = hv + pierLen * 0.5;
     f.box(s, 0, 0.024, pcV, pierW, 0.022, pierLen, cedar, { top: shade(cedar, 1.04) });
-    for (const frac of [0.35, 0.85]) {
+    for (const frac of [0.20, 0.52, 0.85]) {
       const pv = hv + pierLen * frac;
       timberPiling(f, -pierW * 0.4, pv, -0.06, 0.024, 0.018);
       timberPiling(f, pierW * 0.4, pv, -0.06, 0.024, 0.018);
-      if (activeLit > 0) {
+      if (activeLit > 0 && frac !== 0.52) {
         f.box(f.b.e, pierW * 0.42, 0.048, pv, 0.022, 0.038, 0.022, rgb('#ffe08c'), { e: 2.85 });
       }
     }
+    detail(f, () => {
+      for (const su of [-1, 1]) {
+        const ru = su * (pierW * 0.46);
+        f.rbox(s, ru - 0.008 * sc, hv + 0.02, ru + 0.008 * sc, hv + pierLen - 0.24 * sc, 0.088, 0.012, whiteWall);
+      }
+    });
     beachCabana(f, 0, hv + pierLen - 0.14 * sc, 0.046, 0.24 * sc, 0.24 * sc, wc(rgb('#c49852')), cedarDark, activeLit);
   }
 
@@ -614,11 +671,25 @@ function buildZoo(lot: Lot): void {
   // Curved glowing watering hole (`f.b.g`, `e = 3.24`)
   f.cyl(s, savCu + 0.18 * sc, 0.014, savCv + 0.16 * sc, 0.26 * sc, 0.006, wc(rgb('#c4aa78')), 10);
   f.cyl(f.b.g, savCu + 0.18 * sc, 0.021, savCv + 0.16 * sc, 0.22 * sc, 0.003, rgb('#3aaec4'), 10, 0.22 * sc, undefined, activeLit > 0 ? 3.24 : 0);
-  // Timber Giraffe Barn + Elevated Viewing Deck + 3 Flat-Top Acacia Trees
-  f.rbox(s, nwU0 + 0.06, nwV0 + 0.06, nwU0 + 0.42 * sc, nwV0 + 0.34 * sc, 0.014, 0.18 * sc, wc(rgb('#a47144')));
-  f.gable(s, nwU0 + 0.24 * sc, 0.014 + 0.18 * sc, nwV0 + 0.20 * sc, 0.40 * sc, 0.32 * sc, 0.10 * sc, wc(rgb('#c49852')), true, 0.015);
+  // Timber Giraffe Barn (with tall timber doorway & lantern) + Elevated Viewing Deck + 3 Flat-Top Acacia Trees
+  const barnU0 = nwU0 + 0.06, barnU1 = nwU0 + 0.42 * sc, barnV0 = nwV0 + 0.06, barnV1 = nwV0 + 0.34 * sc;
+  f.rbox(s, barnU0, barnV0, barnU1, barnV1, 0.014, 0.18 * sc, wc(rgb('#a47144')));
+  f.gable(s, (barnU0 + barnU1) * 0.5, 0.014 + 0.18 * sc, (barnV0 + barnV1) * 0.5, 0.40 * sc, 0.32 * sc, 0.10 * sc, wc(rgb('#c49852')), true, 0.015);
+  f.face(s, (barnU0 + barnU1) * 0.5, barnV1, 0, 1, -0.055 * sc, 0.055 * sc, 0.016, 0.145 * sc, wc(rgb('#4c3420')), 0, 0.005);
+  if (activeLit > 0) {
+    f.box(f.b.e, (barnU0 + barnU1) * 0.5, 0.014 + 0.155 * sc, barnV1 + 0.01, 0.026 * sc, 0.022 * sc, 0.012 * sc, rgb('#ffe094'), { e: 2.76 });
+  }
+  // Elevated timber giraffe-feeding viewing deck projecting along path edge
+  detail(f, () => {
+    const dkU0 = nwU1 - 0.28 * sc, dkU1 = nwU1 - 0.04, dkV0 = nwV1 - 0.22 * sc, dkV1 = nwV1 - 0.04;
+    for (const pu of [dkU0 + 0.02, dkU1 - 0.02]) for (const pv of [dkV0 + 0.02, dkV1 - 0.02]) f.box(s, pu, 0.014, pv, 0.018 * sc, 0.095 * sc, 0.018 * sc, wc(rgb('#785230')));
+    f.rbox(s, dkU0, dkV0, dkU1, dkV1, 0.014 + 0.095 * sc, 0.016 * sc, wc(rgb('#b58554')));
+    f.rbox(s, dkU0, dkV0, dkU1, dkV0 + 0.014 * sc, 0.014 + 0.155 * sc, 0.012 * sc, wc(rgb('#785230')));
+    f.rbox(s, dkU0, dkV0, dkU0 + 0.014 * sc, dkV1, 0.014 + 0.155 * sc, 0.012 * sc, wc(rgb('#785230')));
+  });
   acaciaTree(f, nwU0 + 0.28 * sc, savCv + 0.22 * sc, 0.014, 0.34 * sc, wc);
   acaciaTree(f, savCu + 0.30 * sc, nwV0 + 0.24 * sc, 0.014, 0.32 * sc, wc);
+  acaciaTree(f, nwU0 + 0.18 * sc, savCv + 0.02 * sc, 0.014, 0.26 * sc, wc);
   // Savanna Giraffes, Elephants & Zebras roam dynamically in `dynamic/landmarksAnim.ts`
 
   // ---- BIOME 2 (NE): PRIDE ROCK CANYON ----
@@ -663,9 +734,9 @@ function buildZoo(lot: Lot): void {
   // Deep glowing turquoise Penguin Lagoon (`f.b.g`, `e = 3.24`)
   f.rbox(s, swU0 + 0.08, swV0 + 0.08, swU1 - 0.08, swV1 - 0.08, 0.014, 0.01, wc(rgb('#b8d2e2')));
   glowingPool(f, swU0 + 0.12, swV0 + 0.12, swU1 - 0.12, swV1 - 0.12, 0.026, rgb('#36b8d9'), activeLit, 3.24);
-  // Faceted Iceberg Spires rising out of lagoon (subtle ice-blue night uplight `e = 3.35`)
+  // Faceted Iceberg Spires rising out of lagoon (emit to `f.b.g` glossy ice batch so `e = 3.35` actually glows without bloating `solid.useEmis`!)
   const iceA = wc(rgb('#eaf6fc')), iceB = wc(rgb('#bedef0'));
-  f.cyl(s, pgCu - 0.16 * sc, 0.02, pgCv - 0.08 * sc, 0.20 * sc, 0.30 * sc, iceA, 6, 0.03 * sc, undefined, activeLit > 0 ? 3.35 : 0);
+  f.cyl(f.b.g, pgCu - 0.16 * sc, 0.02, pgCv - 0.08 * sc, 0.20 * sc, 0.30 * sc, iceA, 6, 0.03 * sc, undefined, activeLit > 0 ? 3.35 : 0);
   f.cyl(s, pgCu + 0.14 * sc, 0.02, pgCv + 0.06 * sc, 0.16 * sc, 0.22 * sc, iceB, 6, 0.04 * sc);
   f.cyl(s, pgCu + 0.02 * sc, 0.02, pgCv + 0.18 * sc, 0.18 * sc, 0.05 * sc, iceA, 8, 0.15 * sc);
   detail(f, () => {
@@ -684,8 +755,14 @@ function buildZoo(lot: Lot): void {
   f.rbox(s, seU0, seV0, seU1, seV1, 0.008, 0.006, wc(rgb('#5c9248')));
   const avCu = (seU0 + seU1) * 0.5, avCv = (seV0 + seV1) * 0.5;
   const avR = Math.min(seU1 - seU0, seV1 - seV0) * 0.44;
-  // Colonnaded limestone drum + ribbed glossy Glass Dome (soft luminous emerald-teal night glass `e = 3.22` when powered!)
+  // Colonnaded limestone drum + arched Victorian entrance vestibule + ribbed glossy Glass Dome
   f.cyl(s, avCu, 0.014, avCv, avR * 1.04, 0.13 * sc, stone, 12);
+  detail(f, () => {
+    const vestU = avCu - avR * 1.04;
+    f.box(s, vestU - 0.04 * sc, 0.014, avCv, 0.085 * sc, 0.115 * sc, 0.13 * sc, stone);
+    f.gable(s, vestU - 0.04 * sc, 0.014 + 0.115 * sc, avCv, 0.095 * sc, 0.15 * sc, 0.042 * sc, rgb('#5ca8b2'), true, 0.008);
+    archFace(f, activeLit > 0 ? f.b.e : f.b.g, vestU - 0.0825 * sc, avCv, -1, 0, 0, 0.038 * sc, 0.02, 0.11 * sc, activeLit > 0 ? rgb('#ffe29c') : rgb('#3b6070'), activeLit > 0 ? 2.74 : 0, 0.005);
+  });
   const avGlassDst = f.b.g.sink ?? f.b.g;
   const avDomeStart = avGlassDst.emis.length;
   f.dome(f.b.g, avCu, 0.014 + 0.13 * sc, avCv, avR, rgb('#6ab8c2'), 12, 5, 0.88);
@@ -868,11 +945,14 @@ function buildThemeParkGate(lot: Lot): void {
     f.cyl(s, ku, 0.014 + 0.018 * sc, kv, 0.108 * sc, 0.145 * sc, castleStone, 8);
     f.cyl(s, ku, 0.014 + 0.163 * sc, kv, 0.132 * sc, 0.088 * sc, royalBlue, 8, 0.032 * sc);
     f.cyl(f.b.m, ku, 0.014 + 0.251 * sc, kv, 0.018 * sc, 0.048 * sc, gold, 6, 0.004 * sc);
+    // 3-sided arched ticket windows (+v, -v, inward) with crisp dark-glass daytime/unlit fallback + serving sill
+    const tkBat = activeLit > 0 ? f.b.e : f.b.g;
+    const tkCol = activeLit > 0 ? rgb('#ffe29c') : rgb('#3e5566');
+    const tkE = activeLit > 0 ? 2.74 : 0;
+    f.face(tkBat, ku, kv + 0.108 * sc, 0, 1, -0.042 * sc, 0.042 * sc, 0.055 * sc, 0.145 * sc, tkCol, tkE, 0.006);
+    f.face(tkBat, ku, kv - 0.108 * sc, 0, -1, -0.042 * sc, 0.042 * sc, 0.055 * sc, 0.145 * sc, tkCol, tkE, 0.006);
+    f.face(tkBat, ku - su * 0.108 * sc, kv, -su as -1 | 1, 0, -0.042 * sc, 0.042 * sc, 0.055 * sc, 0.145 * sc, tkCol, tkE, 0.006);
     if (activeLit > 0) {
-      // 3-sided glowing arched ticket windows (+v, -v, inward)
-      f.face(f.b.e, ku, kv + 0.108 * sc, 0, 1, -0.042 * sc, 0.042 * sc, 0.055 * sc, 0.145 * sc, rgb('#ffe29c'), 2.74, 0.006);
-      f.face(f.b.e, ku, kv - 0.108 * sc, 0, -1, -0.042 * sc, 0.042 * sc, 0.055 * sc, 0.145 * sc, rgb('#ffe29c'), 2.74, 0.006);
-      f.face(f.b.e, ku - su * 0.108 * sc, kv, -su as -1 | 1, 0, -0.042 * sc, 0.042 * sc, 0.055 * sc, 0.145 * sc, rgb('#ffe29c'), 2.74, 0.006);
       f.cyl(f.b.e, ku, 0.014 + 0.228 * sc, kv, 0.036 * sc, 0.024 * sc, rgb('#ffe8a0'), 6, 0.032 * sc, undefined, 2.82);
     }
   }
@@ -1695,12 +1775,18 @@ function buildFerrisWheel(lot: Lot): void {
   f.box(f.b.g, 0, 0.153 * sc, -0.23 * sc, 0.94 * sc, 0.042 * sc, 0.010 * sc, rgb('#8ec8e4'));
   f.box(f.b.m, 0, 0.195 * sc, -0.23 * sc, 0.96 * sc, 0.009 * sc, 0.014 * sc, whiteSteel);
 
-  // Singapore-Flyer Swept Cantilevered Boarding Wing Canopy with Warm Soffit Wash (`e = 2.52`)
+  // Singapore-Flyer Swept Cantilevered Boarding Wing Canopy with visible illuminated fascia & hanging entrance lanterns!
   f.box(f.b.m, -0.22 * sc, 0.030, 0.48 * sc, 0.022 * sc, 0.21 * sc, 0.022 * sc, whiteSteel);
   f.box(f.b.m, 0.22 * sc, 0.030, 0.48 * sc, 0.022 * sc, 0.21 * sc, 0.022 * sc, whiteSteel);
   f.rbox(s, -0.34 * sc, 0.36 * sc, 0.34 * sc, 0.56 * sc, 0.24 * sc, 0.022 * sc, whiteSteel);
   if (activeLit > 0) {
-    f.flat(f.b.e, -0.28 * sc, 0.40 * sc, 0.28 * sc, 0.52 * sc, 0.236 * sc, rgb('#ffe4a0'), 2.52);
+    // Visible front & side illuminated canopy fascia strips (replacing hidden upward-facing soffit quad!) + 2 hanging warm lanterns
+    f.face(f.b.e, 0, 0.56 * sc, 0, 1, -0.30 * sc, 0.30 * sc, 0.244 * sc, 0.258 * sc, rgb('#ffe6a4'), 2.74, 0.005);
+    f.face(f.b.e, 0.34 * sc, 0.46 * sc, 1, 0, -0.08 * sc, 0.08 * sc, 0.244 * sc, 0.258 * sc, rgb('#ffe6a4'), 2.74, 0.005);
+    f.face(f.b.e, -0.34 * sc, 0.46 * sc, -1, 0, -0.08 * sc, 0.08 * sc, 0.244 * sc, 0.258 * sc, rgb('#ffe6a4'), 2.74, 0.005);
+    for (const lu of [-0.14 * sc, 0.14 * sc]) {
+      f.cyl(f.b.e, lu, 0.212 * sc, 0.51 * sc, 0.018 * sc, 0.026 * sc, rgb('#ffe498'), 6, 0.014 * sc, undefined, 2.78);
+    }
   }
 
   // Wiener-Riesenrad Illuminated Octagonal Ticket Rotunda (360° glowing arched windows `e = 2.68` + cobalt dome!)
@@ -1723,14 +1809,12 @@ function buildFerrisWheel(lot: Lot): void {
     activeLit > 0 ? 2.86 : 0
   );
   f.cyl(f.b.m, 0, 0.382 * sc, tkV, 0.065 * sc, 0.048 * sc, gold, 8, 0.006 * sc);
-  if (activeLit > 0) {
-    // 6 warm glowing arched windows wrapping the ticket rotunda cleanly
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2;
-      const wx = Math.cos(a) * 0.216 * sc;
-      const wz = tkV + Math.sin(a) * 0.216 * sc;
-      f.box(f.b.e, wx, 0.072 * sc, wz, 0.048 * sc, 0.095 * sc, 0.048 * sc, rgb('#ffe098'), { e: 2.68 });
-    }
+  // 6 arched ticket windows wrapping the rotunda cleanly (dark glass fallback when unlit!)
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    const wx = Math.cos(a) * 0.216 * sc;
+    const wz = tkV + Math.sin(a) * 0.216 * sc;
+    f.box(activeLit > 0 ? f.b.e : f.b.g, wx, 0.072 * sc, wz, 0.048 * sc, 0.095 * sc, 0.048 * sc, activeLit > 0 ? rgb('#ffe098') : rgb('#3e5566'), { e: activeLit > 0 ? 2.68 : 0 });
   }
   emitFestoon(f, [-hu * 0.82, 0.24 * sc, hv * 0.88], [hu * 0.82, 0.24 * sc, hv * 0.88], 0.045 * sc, 7, 0.02 * sc, [rgb('#ffe292'), rgb('#ffd084')], activeLit);
 
@@ -1966,10 +2050,13 @@ function buildWaterPark(lot: Lot): void {
     }
   }
 
-  // Slide 2: Sunshine-Yellow Camelback Speed Flume + Sparkling Water Trough
+  // Slide 2: Sunshine-Yellow Camelback Speed Flume + Sparkling Water Trough + exterior guide accents
   for (let i = 4; i < s2Pts.length - 1; i += 4) {
     const p = s2Pts[i];
     emitStrut(f, f.b.m, [p[0], 0.02, p[2]], [p[0], p[1] - 0.022 * sc, p[2]], 0.019 * sc, 0.016 * sc, steelCol, 4);
+    if (activeLit > 0) {
+      f.cyl(f.b.e, p[0], p[1] - 0.036 * sc, p[2], 0.028 * sc, 0.018 * sc, rgb('#ffe264'), 6, 0.028 * sc, undefined, 3.48);
+    }
   }
   emitSweptProfile(f, s, s2Pts, flumeProf, null, wc(rgb('#f5b82e')), wc(rgb('#52e0f5')), false, 0, false);
 
@@ -1989,8 +2076,20 @@ function buildWaterPark(lot: Lot): void {
     emitStrut(f, f.b.e, rimStart, fEnd, 0.258 * sc, 0.264 * sc, rgb('#48f8b8'), 10, 3.52);
   }
 
-  // Slide 4: Cobalt Kids' Curved Splash Slide
+  // Slide 4: Cobalt Kids' Curved Splash Slide (grounded steel support columns + aqua night accents!)
+  for (let i = 3; i < s4Pts.length - 1; i += 3) {
+    const p = s4Pts[i];
+    emitStrut(f, f.b.m, [p[0], 0.02, p[2]], [p[0], p[1] - 0.022 * sc, p[2]], 0.017 * sc, 0.014 * sc, steelCol, 4);
+    if (activeLit > 0) {
+      f.cyl(f.b.e, p[0], p[1] - 0.034 * sc, p[2], 0.025 * sc, 0.016 * sc, rgb('#66dcff'), 6, 0.025 * sc, undefined, 3.48);
+    }
+  }
   emitSweptProfile(f, s, s4Pts, flumeProf, null, wc(rgb('#2f7cd4')), wc(rgb('#64d4f8')), false, 0, false);
+  // Glowing splashdown foam rings at slide exits
+  for (const pts of [s1Pts, s2Pts, s3Pts, s4Pts]) {
+    const end = pts[pts.length - 1];
+    f.cyl(f.b.g, end[0], 0.025, end[2], 0.11 * sc, 0.004, rgb('#aef6ff'), 10, 0.11 * sc, undefined, activeLit > 0 ? 3.46 : 0);
+  }
 
   // ---- TROPICAL RESORT PLACEMAKING: CABANAS, TIKI BAR, LIFEGUARD CHAIR, PALMS & 8 TIKI TORCHES ----
   for (const [cu, cv] of [
@@ -2129,15 +2228,23 @@ function buildThemePlaza(lot: Lot): void {
     f.box(s, bu, 0.032 * sc, bv, 0.32 * sc, 0.14 * sc, 0.24 * sc, cream);
     emitStripedCone(f, s, bu, 0.172 * sc, bv, 0.24 * sc, 0.02 * sc, 0.125 * sc, 8, colA, colB);
     f.cyl(f.b.m, bu, 0.297 * sc, bv, 0.016 * sc, 0.042 * sc, gold, 6, 0.004 * sc);
-    // 360° 3-sided glowing arched counter windows (facing plaza + both exterior promenades -> NEVER dark!)
-    if (activeLit > 0) {
-      f.face(f.b.e, bu, bv + 0.12 * sc, 0, 1, -0.11 * sc, 0.11 * sc, 0.072 * sc, 0.148 * sc, rgb('#ffe29c'), 2.84, 0.006);
-      f.face(f.b.e, bu, bv - 0.12 * sc, 0, -1, -0.11 * sc, 0.11 * sc, 0.072 * sc, 0.148 * sc, rgb('#ffe29c'), 2.84, 0.006);
-      f.face(f.b.e, bu + inDirU * 0.16 * sc, bv, inDirU, 0, -0.075 * sc, 0.075 * sc, 0.072 * sc, 0.148 * sc, rgb('#ffe29c'), 2.84, 0.006);
-      // Neon fascia crest facing plaza & street
-      f.face(f.b.e, bu, bv + inDirV * 0.125 * sc, 0, inDirV, -0.11 * sc, 0.11 * sc, 0.168 * sc, 0.198 * sc, neonCol, 0.98, 0.006);
-      f.face(f.b.e, bu, bv - inDirV * 0.125 * sc, 0, (-inDirV) as -1 | 1, -0.11 * sc, 0.11 * sc, 0.168 * sc, 0.198 * sc, neonCol, 0.98, 0.006);
-    }
+    // 360° 3-sided counter windows with crisp framed daytime/unlit fallback + serving shelf!
+    const winBat = activeLit > 0 ? f.b.e : f.b.g;
+    const winCol = activeLit > 0 ? rgb('#ffe29c') : rgb('#3a4f5e');
+    const winE = activeLit > 0 ? 2.84 : 0;
+    f.face(winBat, bu, bv + 0.12 * sc, 0, 1, -0.11 * sc, 0.11 * sc, 0.072 * sc, 0.148 * sc, winCol, winE, 0.006);
+    f.face(winBat, bu, bv - 0.12 * sc, 0, -1, -0.11 * sc, 0.11 * sc, 0.072 * sc, 0.148 * sc, winCol, winE, 0.006);
+    f.face(winBat, bu + inDirU * 0.16 * sc, bv, inDirU, 0, -0.075 * sc, 0.075 * sc, 0.072 * sc, 0.148 * sc, winCol, winE, 0.006);
+    detail(f, () => {
+      // Projecting wood serving shelves along front & back counters
+      f.box(s, bu, 0.064 * sc, bv + 0.134 * sc, 0.24 * sc, 0.012 * sc, 0.024 * sc, wc(rgb('#9b6d42')));
+      f.box(s, bu, 0.064 * sc, bv - 0.134 * sc, 0.24 * sc, 0.012 * sc, 0.024 * sc, wc(rgb('#9b6d42')));
+    });
+    // Painted/neon fascia crest facing plaza & street (stays visible by day too!)
+    const signBat = activeLit > 0 ? f.b.e : s;
+    const signE = activeLit > 0 ? 0.98 : 0;
+    f.face(signBat, bu, bv + inDirV * 0.125 * sc, 0, inDirV, -0.11 * sc, 0.11 * sc, 0.168 * sc, 0.198 * sc, neonCol, signE, 0.006);
+    f.face(signBat, bu, bv - inDirV * 0.125 * sc, 0, (-inDirV) as -1 | 1, -0.11 * sc, 0.11 * sc, 0.168 * sc, 0.198 * sc, neonCol, signE, 0.006);
   };
   // NW Popcorn & Cotton Candy Pavilion + Tethered Balloon Cluster!
   const nwU = -hu * 0.68, nwV = -hv * 0.68;

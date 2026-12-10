@@ -549,7 +549,13 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     if (surgeVenue) {
       headlines.push({
         id: `event-surge-${surgeVenue.x}-${surgeVenue.y}`,
-        text: `🏟️ Post-Event Crowd Egress at ${surgeVenue.structure === 'stadium' ? 'Grand Stadium' : 'Opera House'} (${surgeVenue.x}, ${surgeVenue.y}): +${surgeVenue.roadSurgeLoad}% street traffic & +${surgeVenue.transitRidershipBoost} transit riders!`,
+        text: `🏟️ Post-Event Crowd Egress at ${
+          surgeVenue.structure === 'stadium'
+            ? 'Grand Stadium'
+            : surgeVenue.structure === 'arena'
+              ? 'Indoor Arena'
+              : 'Opera House'
+        } (${surgeVenue.x}, ${surgeVenue.y}): +${surgeVenue.roadSurgeLoad}% street traffic & +${surgeVenue.transitRidershipBoost} transit riders!`,
         severity: 'info',
         focusTile: { x: surgeVenue.x, y: surgeVenue.y },
       });

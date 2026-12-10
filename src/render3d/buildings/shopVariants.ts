@@ -81,7 +81,7 @@ interface Ctx {
 }
 
 function ctx(lot: Lot, k: number): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const f = lot.f;
   return {
     lot,
@@ -120,23 +120,24 @@ const COPPER = rgb('#c27a45');
 const NEON: RGB[] = ['#ff5ad0', '#5ae8ff', '#ffd45a', '#8aff7a'].map(rgb);
 const SKY_METAL = rgb('#cfd6e0');
 
-/** Lamp / lantern body: emissive (e) when the lot is powered, a dull glass box otherwise. Outside detail(). */
-function lamp(c: Ctx, u: number, y: number, v: number, sz: number, col: RGB = WARM, e = 1): void {
-  if (c.lit > 0) c.f.box(c.e, u, y, v, sz, sz * 1.2, sz, col, { e });
+/** Lamp / lantern body: steady incandescent emissive (e = 2.88) when powered, dull glass otherwise. Outside detail(). */
+function lamp(c: Ctx, u: number, y: number, v: number, sz: number, col: RGB = WARM, e = 2.88): void {
+  const effE = e >= 0.9 && e <= 1.05 ? 2.88 : e;
+  if (c.lit > 0) c.f.box(c.e, u, y, v, sz, sz * 1.2, sz, col, { e: effE });
   else c.f.box(c.s, u, y, v, sz, sz * 1.2, sz, shade(col, 0.45));
 }
 
-/** Torch on a pole: the flame glows (e = 1) on powered lots, a charred head otherwise. */
+/** Torch on a pole: steady warm flame (e = 2.85) on powered lots, charred head otherwise. */
 function torch(c: Ctx, u: number, v: number, h = 0.07): void {
   c.f.box(c.s, u, Y0, v, 0.008, h, 0.008, c.wc(P.timber));
-  if (c.lit > 0) c.f.box(c.e, u, Y0 + h, v, 0.014, 0.018, 0.014, FIRE, { e: 1 });
+  if (c.lit > 0) c.f.box(c.e, u, Y0 + h, v, 0.014, 0.018, 0.014, FIRE, { e: 2.85 });
   else c.f.box(c.s, u, Y0 + h, v, 0.012, 0.008, 0.012, CHAR);
 }
 
-/** Hearth / fire glow on a stone ring. */
+/** Hearth / fire glow on a stone ring (steady warm e = 2.82). */
 function hearth(c: Ctx, u: number, v: number, r: number, y = Y0): void {
   c.f.cyl(c.s, u, y, v, r, 0.012, c.wc(STONE), 8);
-  if (c.lit > 0) c.f.cyl(c.e, u, y + 0.012, v, r * 0.6, 0.014, FIRE, 6, r * 0.15, undefined, 1);
+  if (c.lit > 0) c.f.cyl(c.e, u, y + 0.012, v, r * 0.6, 0.014, FIRE, 6, r * 0.15, undefined, 2.82);
   else c.f.cyl(c.s, u, y + 0.012, v, r * 0.6, 0.004, CHAR, 6);
 }
 
@@ -168,19 +169,20 @@ function door(c: Ctx, cu: number, cv: number, nu: number, nv: number, t: number,
   c.f.face(c.s, cu, cv, nu, nv, t - w / 2, t + w / 2, y, y + h, c.wc(leaf), 0, off + 0.0025);
 }
 
-/** Lit opening (shop interior / doorway): warm e >= 0.9 at night, dark by day. Offset `off` from the wall. */
-function opening(c: Ctx, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, off = 0.004, e = 0.9): void {
-  if (c.lit > 0) c.f.face(c.e, cu, cv, nu, nv, t0, t1, y0, y1, WARM, e, off);
+/** Lit opening (shop interior / doorway): smoked dark glass by day, steady warm glow (2.72) at night. */
+function opening(c: Ctx, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, off = 0.004, e = 2.72): void {
+  const effE = e < 2 ? 2.72 : e;
+  if (c.lit > 0) c.f.face(c.g, cu, cv, nu, nv, t0, t1, y0, y1, rgb('#4a3e32'), effE, off);
   else c.f.face(c.s, cu, cv, nu, nv, t0, t1, y0, y1, c.boarded ? c.wc(shade(P.wood, 0.75)) : DARK_IN, 0, off);
 }
 
-/** Hanging sign on an iron bracket out from a front wall at v = edge (near-only; lit faces e = 0.95). */
+/** Hanging sign on an iron bracket out from a front wall at v = edge (near-only; steady lit e = 2.86). */
 function hangSign(c: Ctx, u: number, edge: number, y: number, col: RGB, w = 0.036, h = 0.03): void {
   detail(c.f, () => {
     const bv = edge + 0.032;
     c.f.box(c.m, u, y + h, edge + 0.02, 0.005, 0.005, 0.04, P.steelDark);
     c.f.box(c.s, u, y, bv, w, h, 0.006, c.wc(col));
-    if (c.lit > 0) for (const nv of [1, -1]) c.f.face(c.e, u, bv + nv * 0.003, 0, nv, -w * 0.36, w * 0.36, y + h * 0.25, y + h * 0.75, SIGN_LIT, 0.95, 0.002);
+    if (c.lit > 0) for (const nv of [1, -1]) c.f.face(c.e, u, bv + nv * 0.003, 0, nv, -w * 0.36, w * 0.36, y + h * 0.25, y + h * 0.75, SIGN_LIT, 2.86, 0.002);
   });
 }
 
@@ -479,8 +481,8 @@ export function buildCanopyMarket(lot: Lot): void {
     sheet(c, [cu, ry, v1 + 0.01], [cu + hw + 0.012, ey - 0.004, v1 + 0.01], [cu + hw + 0.012, ey - 0.004, v0 - 0.01], [cu, ry, v0 - 0.01], alt, shade(alt, 0.75));
     // produce tables down both sides
     for (const t of [-1, 1]) f.rbox(s, cu + t * hw * 0.55 - 0.025, v0 + 0.04, cu + t * hw * 0.55 + 0.025, v1 - 0.04, Y0, 0.032, wc(P.woodLight), { top: wc(P.wood) });
-    // festoon bulbs under the ridge (stay lit on powered lots)
-    if (lit > 0) for (let i = 0; i < 3; i++) f.box(c.e, cu, ry - 0.022, v0 + ((i + 0.5) / 3) * (v1 - v0), 0.01, 0.01, 0.01, WARM, { e: 0.95 });
+    // festoon bulbs under the ridge (steady warm incandescent on powered lots)
+    if (lit > 0) for (let i = 0; i < 3; i++) f.box(c.e, cu, ry - 0.022, v0 + ((i + 0.5) / 3) * (v1 - v0), 0.01, 0.01, 0.01, WARM, { e: 2.88 });
     if (!boarded) {
       detail(f, () => {
         const nc = Math.max(2, Math.min(3, Math.round((v1 - v0) / 0.2)));
@@ -497,7 +499,7 @@ export function buildCanopyMarket(lot: Lot): void {
   const sv = hv - 0.08;
   for (const t of [-1, 1]) f.box(m, t * 0.16, Y0, sv, 0.012, 0.13, 0.012, P.steelDark);
   f.rbox(s, -0.17, sv - 0.008, 0.17, sv + 0.008, Y0 + 0.13, 0.034, colA, { top: shade(colA, 0.9) });
-  if (lit > 0) for (const nv of [1, -1]) f.face(c.e, 0, sv, 0, nv, -0.12, 0.12, Y0 + 0.138, Y0 + 0.156, SIGN_LIT, 0.95, 0.010);
+  if (lit > 0) for (const nv of [1, -1]) f.face(c.e, 0, sv, 0, nv, -0.12, 0.12, Y0 + 0.138, Y0 + 0.156, SIGN_LIT, 2.88, 0.010);
   else f.face(s, 0, sv, 0, 1, -0.12, 0.12, Y0 + 0.138, Y0 + 0.156, P.white, 0, 0.010);
 }
 
@@ -565,7 +567,7 @@ export function buildFoodTruckLot(lot: Lot): void {
     const H = 0.075;
     if (hover) {
       f.cyl(m, tu, Y0 + 0.006, tv, 0.02, lift - 0.006, P.steelDark, 6);
-      if (lit > 0) f.cyl(c.e, tu, Y0, tv, 0.06, 0.003, rgb('#7ae8ff'), 6, 0.06, undefined, 0.95);
+      if (lit > 0) f.cyl(c.e, tu, Y0, tv, 0.06, 0.003, rgb('#7ae8ff'), 6, 0.06, undefined, 3.75);
       f.rbox(s, tu - L / 2 + W / 2, tv - W / 2, tu + L / 2 - W / 2, tv + W / 2, Y0 + lift, H, body, { top: shade(body, 1.06) });
       for (const t of [-1, 1]) f.cyl(s, tu + t * (L / 2 - W / 2), Y0 + lift, tv, W / 2, H, body, 6, W / 2, shade(body, 1.06));
     } else {
@@ -731,7 +733,7 @@ export function buildStrongTower(lot: Lot): void {
     const ca = Math.cos(a), sa = Math.sin(a);
     const yy = Y0 + H * (0.35 + 0.2 * k);
     const rad = R - (R - rt) * ((yy - Y0) / H) + 0.004;
-    if (lit > 0 && k !== 1) f.face(c.e, tu + ca * rad, tv + sa * rad, ca, sa, -0.006, 0.006, yy, yy + 0.03, WARM, 0.9, 0.002);
+    if (lit > 0 && k !== 1) f.face(c.g, tu + ca * rad, tv + sa * rad, ca, sa, -0.006, 0.006, yy, yy + 0.03, rgb('#4a3e32'), 2.7, 0.002);
     else f.face(s, tu + ca * rad, tv + sa * rad, ca, sa, -0.006, 0.006, yy, yy + 0.03, DARK_IN, 0, 0.002);
   }
   door(c, tu, tv + R + 0.002, 0, 1, 0, 0.034, Y0, 0.055, wc(rgb('#4a3a2a')));
@@ -839,9 +841,19 @@ export function buildNeoBank(lot: Lot): void {
   } else {
     pitchedRoof(f, u0, v0, u1, v1, et + 0.03, Math.min(0.11, (u1 - u0) * 0.16), wc(P.copper), { kind: 'gable', ridgeU: false, overhang: 0.01, trim: stone, gableWall: stone });
   }
-  // bronze standard lamps by the steps
+  // bronze standard lamps by the steps + pedimented bronze door hood, cheek balustrades & roof skylight
   for (const t of [-1, 1]) lampPost(f, t * (u1 - u0) * 0.46, hv - 0.06, Y0, 0.09, lit > 0);
   for (const t of [-1, 1]) lamp(c, t * 0.06, pt + colH * 0.56, fv + 0.008, 0.014);
+  detail(f, () => {
+    // granite cheek walls flanking the grand entrance steps (inset clear of step side planes)
+    for (const side of [-1, 1]) {
+      const cu = side < 0 ? u0 + 0.016 : u1 - 0.016;
+      f.box(s, cu, Y0, v1 + 0.034, 0.014, 0.032, 0.048, granite);
+    }
+    // bronze door entablature hood & transom bar (clear of door frame/leaf planes)
+    f.box(f.b.m, 0, pt + colH * 0.5 + 0.01, fv + 0.018, 0.066, 0.012, 0.014, wc(rgb('#7a5a2a')));
+    f.box(f.b.m, 0, pt + colH * 0.36, fv + 0.014, 0.052, 0.005, 0.006, wc(rgb('#5a421e')));
+  });
 }
 
 /** Era 5 crystal vault: faceted crystal on a stepped round plinth, shard satellites, lit seams and portal. */
@@ -1071,9 +1083,9 @@ export function buildPub(lot: Lot): void {
   for (const [a, b] of [[-span / 2 + 0.02, -0.032], [0.032, span / 2 - 0.02]]) opening(c, 0, v1, 0, 1, a, b, Y0 + 0.02, Y0 + gH - 0.03, 0.004, 0.95);
   door(c, 0, v1, 0, 1, 0, 0.04, Y0, gH - 0.03, wc(rgb('#3b2c24')));
   opening(c, u1, (v0 + v1) / 2, 1, 0, -(v1 - v0) * 0.3, (v1 - v0) * 0.3, Y0 + 0.02, Y0 + gH - 0.03, 0.004, 0.95);
-  // fascia with lettering
+  // fascia with lettering (steady warm backlit board)
   f.face(s, 0, v1, 0, 1, -span / 2, span / 2, Y0 + gH - 0.024, Y0 + gH - 0.004, old ? wc(P.wood) : shade(tile, 0.8), 0, 0.006);
-  if (lit > 0) f.face(c.e, 0, v1, 0, 1, -span * 0.25, span * 0.25, Y0 + gH - 0.02, Y0 + gH - 0.008, rgb('#ffe08a'), 0.95, 0.008);
+  if (lit > 0) f.face(c.e, 0, v1, 0, 1, -span * 0.25, span * 0.25, Y0 + gH - 0.02, Y0 + gH - 0.008, rgb('#ffe08a'), 2.86, 0.008);
   const jet = old ? 0.02 : 0;
   const upperFl = floors - 1;
   const uy = Y0 + gH, uH = upperFl * FLOOR_H;
@@ -1109,6 +1121,10 @@ export function buildPub(lot: Lot): void {
   } else hangSign(c, u1 - 0.03, v1, Y0 + gH + 0.03, pick([rgb('#7a2a2a'), rgb('#2f5d45'), rgb('#c99a2e')], rr(c, 445)));
   if (boarded) return;
   detail(f, () => {
+    // moulded cornice shelf above ground floor & brass lantern wall brackets + entry threshold
+    f.rbox(s, u0 - 0.006, v1, u1 + 0.006, v1 + 0.018, Y0 + gH - 0.004, 0.009, old ? wc(P.timber) : shade(tile, 1.15));
+    f.box(s, 0, Y0, v1 + 0.012, 0.056, 0.007, 0.018, wc(P.limestone[2]));
+    for (const t of [-1, 1]) f.box(c.m, t * 0.042, Y0 + gH * 0.6, v1 + 0.005, 0.006, 0.006, 0.01, P.steelDark);
     // hanging baskets between the first-floor windows, barrels and a bench on the pavement
     for (const t of [-span * 0.36, span * 0.36]) f.dome(s, t, uy + 0.004, v1 + jet + 0.018, 0.014, pick([rgb('#d65a7a'), rgb('#e8c23a'), rgb('#c8503a'), rgb('#8a6ad0')], hash01(c.seed, Math.round(t * 10), 447)), 6, 2, 1.1);
     for (let k = 0; k < 2; k++) f.cyl(s, u0 + 0.03 + k * 0.032, Y0, v1 + 0.04, 0.014, 0.03, wc(P.wood), 6);
@@ -1155,12 +1171,16 @@ export function buildBrewpub(lot: Lot): void {
   for (let i = 0; i < 4; i++) lamp(c, -(u1 - 0.01) + ((i + 0.5) / 4) * 2 * (u1 - 0.01), Y0 + 0.09 - Math.sin(((i + 0.5) / 4) * Math.PI) * 0.012, bv, 0.009, WARM, 0.95);
   if (boarded) return;
   detail(f, () => {
+    // copper / stainless header manifold linking tank tops & front glass mullions
+    f.box(m, 0, Y0 + tH + 0.042, (vh + tv1) / 2, (u1 - u0) * 0.72, 0.009, 0.009, tank);
+    f.box(m, 0, Y0, tv1 + 0.002, 0.008, tH, 0.008, P.steelDark);
     for (let i = 0; i < 2; i++) {
       const pu = (i - 0.5) * (u1 - u0) * 0.5;
       f.box(s, pu, Y0 + 0.022, bv - 0.03, 0.08, 0.006, 0.036, wc(P.woodLight));
       for (const t of [-1, 1]) f.box(s, pu, Y0, bv - 0.03 + t * 0.03, 0.08, 0.014, 0.012, wc(P.wood));
     }
     f.box(s, u0 + 0.04, Y0, tv1 + 0.03, 0.03, 0.05, 0.006, rgb('#2a2c2e'));
+    f.cyl(m, u1 - 0.04, Y0, tv1 + 0.032, 0.013, 0.026, P.steel, 6);
   });
 }
 
@@ -1212,7 +1232,7 @@ export function buildCantina(lot: Lot): void {
   const mu = cu + Math.cos(ma) * rm, mv = cv + Math.sin(ma) * rm;
   f.box(m, mu, ty, mv, 0.008, 0.17, 0.008, P.steel);
   f.dome(m, mu, ty + 0.12, mv, 0.026, wc(SKY_METAL), 8, 2, 0.4);
-  lamp(c, mu, ty + 0.17, mv, 0.014, rgb('#ff5a3c'));
+  lamp(c, mu, ty + 0.17, mv, 0.014, rgb('#ff5a3c'), 3.85);
   // shaded patio in front of the door
   const av0 = cv + R * 0.85, av1 = Math.min(hv - 0.1, cv + R + 0.12);
   const awn = wc(pick([rgb('#c8503a'), rgb('#2f7d7d'), rgb('#e2b23a')], rr(c, 447)));
@@ -1229,7 +1249,7 @@ export function buildCantina(lot: Lot): void {
   const pt = padY + 0.014;
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2;
-    lamp(c, pu + Math.cos(a) * pr * 0.86, pt, pv + Math.sin(a) * pr * 0.86, 0.01, rgb('#7ae8ff'), 0.95);
+    lamp(c, pu + Math.cos(a) * pr * 0.86, pt, pv + Math.sin(a) * pr * 0.86, 0.01, rgb('#7ae8ff'), 3.8);
   }
   const hull = wc(pick([rgb('#c8503a'), rgb('#e8e3d6'), rgb('#3a7bd5')], rr(c, 445)));
   const sl = pr * 0.68;
@@ -1237,7 +1257,7 @@ export function buildCantina(lot: Lot): void {
   f.ellipsoid(g, pu + sl * 0.35, pt + 0.05, pv, 0.03, 0.016, 0.02, rgb('#8fb4c8'), 6, 3);
   f.box(m, pu - sl * 0.25, pt + 0.026, pv, 0.05, 0.006, pr * 1.4, shade(hull, 0.8));
   f.box(m, pu - sl * 0.85, pt + 0.03, pv, 0.012, 0.04, 0.008, shade(hull, 0.8));
-  if (lit > 0) f.box(c.e, pu - sl - 0.006, pt + 0.022, pv, 0.008, 0.016, 0.03, rgb('#7ae8ff'), { e: 0.95 });
+  if (lit > 0) f.box(c.e, pu - sl - 0.006, pt + 0.022, pv, 0.008, 0.016, 0.03, rgb('#7ae8ff'), { e: 3.82 });
   // neon pylon sign at the street corner
   const su = hu - 0.09, sv = hv - 0.07;
   f.box(m, su, Y0, sv, 0.012, 0.14, 0.012, P.steelDark);

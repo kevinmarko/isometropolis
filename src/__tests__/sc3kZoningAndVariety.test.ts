@@ -167,6 +167,13 @@ function setupServicedStrip(
     rt.roadStyle = 'street';
     rt.waterPipe = true;
     rt.buildProgress = 100;
+    if (depth >= 2) {
+      const rtSouth = world.tiles[oy + depth][ox + dx];
+      rtSouth.structure = 'road';
+      rtSouth.roadStyle = 'street';
+      rtSouth.waterPipe = true;
+      rtSouth.buildProgress = 100;
+    }
   }
 
   for (let dy = 0; dy < depth; dy++) {

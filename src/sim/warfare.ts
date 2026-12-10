@@ -1,5 +1,5 @@
 import { recalculateTerritories } from './civAi.ts';
-import { recomputeCurationState, unslotArtifactsAtAnchor } from './tourism.ts';
+import { isCuratableLandmark, recomputeCurationState, unslotArtifactsAtAnchor } from './tourism.ts';
 import {
   STRUCTURE_DEFS,
   WAR_RELIC_DEFS,
@@ -507,7 +507,7 @@ export function annexVassal(
       if (t.ownerCivId === vassalId) {
         t.ownerCivId = suzerainId;
         if (
-          (t.structure === 'museum' || t.structure === 'cathedral') &&
+          isCuratableLandmark(t.structure) &&
           (!isMultiTile(t) || isMultiTilePrimary(t))
         ) {
           unslotArtifactsAtAnchor(ctx, vassalId, t.x, t.y);
@@ -739,7 +739,7 @@ export function handleStructureDefeatedInCombat(
                   if (
                     sx === 0 &&
                     sy === 0 &&
-                    (mt.structure === 'museum' || mt.structure === 'cathedral')
+                    isCuratableLandmark(mt.structure)
                   ) {
                     unslotArtifactsAtAnchor(ctx, defender.id, nt.multiTileOrigin.x, nt.multiTileOrigin.y);
                   }
@@ -761,7 +761,7 @@ export function handleStructureDefeatedInCombat(
           }
 
           nt.ownerCivId = attacker.id;
-          if (nt.structure === 'museum' || nt.structure === 'cathedral') {
+          if (isCuratableLandmark(nt.structure)) {
             unslotArtifactsAtAnchor(ctx, defender.id, nt.x, nt.y);
           }
           if (
@@ -809,7 +809,7 @@ export function handleStructureDefeatedInCombat(
             const ct = ctx.tiles[yy][xx];
             if (ct.ownerCivId !== defender.id) continue;
             if (
-              (ct.structure === 'museum' || ct.structure === 'cathedral') &&
+              isCuratableLandmark(ct.structure) &&
               (!isMultiTile(ct) || isMultiTilePrimary(ct))
             ) {
               unslotArtifactsAtAnchor(ctx, defender.id, ct.x, ct.y);

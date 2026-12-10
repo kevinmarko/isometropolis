@@ -6,6 +6,7 @@ import {
   isMultiTile,
   isMultiTilePrimary,
   isViaductStation,
+  lotAreaRatio,
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { computeActiveDealsEffects } from './deals.ts';
@@ -394,13 +395,21 @@ function computeThemedSetBonus(
  * civs can share: pass the result as `ownedTiles` to `autoCurateArtifactsInWorld` / `recomputeCurationState`, which
  * re-apply the owner, primary-tile and build-progress checks per civ, so the answer is the same as a scan of their own.
  */
+export function isCuratableMuseum(st: Tile['structure']): boolean {
+  return st === 'museum' || st === 'art_museum' || st === 'natural_history_museum';
+}
+
+export function isCuratableLandmark(st: Tile['structure']): boolean {
+  return isCuratableMuseum(st) || st === 'cathedral';
+}
+
 export function collectCuratableLandmarkTiles(tiles: Tile[][]): Tile[] {
   const out: Tile[] = [];
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      if (t.structure === 'museum' || t.structure === 'cathedral') out.push(t);
+      if (isCuratableLandmark(t.structure)) out.push(t);
     }
   }
   return out;
@@ -417,7 +426,7 @@ function collectCuratableLandmarks(
       const t = ownedTiles[i];
       if (
         t.ownerCivId === civId &&
-        (t.structure === 'museum' || t.structure === 'cathedral') &&
+        isCuratableLandmark(t.structure) &&
         (!isMultiTile(t) || isMultiTilePrimary(t)) &&
         t.buildProgress >= 80
       ) {
@@ -432,7 +441,7 @@ function collectCuratableLandmarks(
       const t = row[x];
       if (
         t.ownerCivId === civId &&
-        (t.structure === 'museum' || t.structure === 'cathedral') &&
+        isCuratableLandmark(t.structure) &&
         (!isMultiTile(t) || isMultiTilePrimary(t)) &&
         t.buildProgress >= 80
       ) {
@@ -486,7 +495,7 @@ export function recomputeCurationState(
       art.slottedAt = undefined;
       continue;
     }
-    art.slottedAt.structure = lm.structure as 'museum' | 'cathedral';
+    art.slottedAt.structure = lm.structure as 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral';
     list.push(art);
   }
 
@@ -511,7 +520,7 @@ export function recomputeCurationState(
       themeCounts.set(art.theme, (themeCounts.get(art.theme) ?? 0) + 1);
       baseTourism += 4;
       baseLv += 2;
-      if (lm.structure === 'museum') baseLore += 1.5;
+      if (isCuratableMuseum(lm.structure)) baseLore += 1.5;
       else baseFaith += 1.5;
     }
 
@@ -679,7 +688,7 @@ export function slotArtifactInWorld(
   if (
     !anchor ||
     anchor.ownerCivId !== civId ||
-    (anchor.structure !== 'museum' && anchor.structure !== 'cathedral') ||
+    !isCuratableLandmark(anchor.structure) ||
     anchor.buildProgress < 80
   ) {
     return false;
@@ -704,7 +713,7 @@ export function slotArtifactInWorld(
   artifact.slottedAt = {
     x: anchorX,
     y: anchorY,
-    structure: anchor.structure,
+    structure: anchor.structure as 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral',
   };
   recomputeCurationState(ctx, civ);
   ctx.markTileDirty?.(anchorX, anchorY, false);
@@ -777,7 +786,7 @@ export function autoCurateArtifactsInWorld(
       const emptyBonus = slot.slottedArtifactIds.length === 0 ? 1 : 0;
       const affinityBonus =
         (slot.structure === 'cathedral' && (art.theme === 'ancient_solar' || art.theme === 'imperial_civic')) ||
-        (slot.structure === 'museum' && (art.theme === 'sunken_maritime' || art.theme === 'arcane_astral'))
+        (isCuratableMuseum(slot.structure) && (art.theme === 'sunken_maritime' || art.theme === 'arcane_astral'))
           ? 0.5
           : 0;
       const score = matchingCount * 10 + emptyBonus * 2 + affinityBonus;
@@ -803,7 +812,7 @@ export function stampCurationLandValuePass(
     const t = ownedTiles[i];
     if (
       t.ownerCivId !== null &&
-      (t.structure === 'museum' || t.structure === 'cathedral') &&
+      isCuratableLandmark(t.structure) &&
       (!isMultiTile(t) || isMultiTilePrimary(t))
     ) {
       let arr = ownedByCiv.get(t.ownerCivId);
@@ -907,7 +916,11 @@ export function prepareEventSurgesForCitySystems(
     for (let i = 0; i < ownedTiles.length; i++) {
       const vt = ownedTiles[i];
       if (vt.ownerCivId !== civ.id) continue;
-      if (runsEvents ? !isEventVenue(vt.structure) : vt.structure !== 'stadium' && vt.structure !== 'opera_house') continue;
+      if (
+        runsEvents
+          ? !isEventVenue(vt.structure)
+          : vt.structure !== 'stadium' && vt.structure !== 'arena' && vt.structure !== 'opera_house'
+      ) continue;
       if (isMultiTile(vt) && !isMultiTilePrimary(vt)) continue;
 
       const eligible = vt.buildProgress >= 80 && Boolean(vt.powered) && Boolean(vt.roadConnected);
@@ -963,11 +976,15 @@ export function prepareEventSurgesForCitySystems(
         : phase === 'post_event_surge'
           ? vt.structure === 'stadium'
             ? 42
-            : 30
+            : vt.structure === 'arena'
+              ? 36
+              : 30
           : phase === 'event'
             ? vt.structure === 'stadium'
               ? 14
-              : 10
+              : vt.structure === 'arena'
+                ? 12
+                : 10
             : 0;
       const roadSurgeLoad =
         ctx.crisisSettings?.enabled === false ? Math.min(12, rawRoadSurgeLoad) : rawRoadSurgeLoad;
@@ -976,11 +993,15 @@ export function prepareEventSurgesForCitySystems(
         : phase === 'post_event_surge'
           ? vt.structure === 'stadium'
             ? 48
-            : 34
+            : vt.structure === 'arena'
+              ? 42
+              : 34
           : phase === 'event'
             ? vt.structure === 'stadium'
               ? 16
-              : 12
+              : vt.structure === 'arena'
+                ? 14
+                : 12
             : 0;
 
       const venue: EventSurgeVenue = {
@@ -1171,12 +1192,20 @@ export function evaluateCivTourism(
       case 'museum':
         landmarkAppeal += 18;
         break;
+      case 'art_museum':
+      case 'natural_history_museum':
+        landmarkAppeal += 19;
+        break;
       case 'opera_house':
         landmarkAppeal += 20;
         operaCount++;
         break;
       case 'stadium':
         landmarkAppeal += 18;
+        stadiumCount++;
+        break;
+      case 'arena':
+        landmarkAppeal += 16;
         stadiumCount++;
         break;
       case 'cathedral':
@@ -1317,7 +1346,8 @@ export function evaluateCivTourism(
     }
     if (district?.specialization === 'tourism_leisure' || district?.specialization === 'nightlife_quarter') {
       const { w: mw, h: mh } = getMultiTileSize(t);
-      const yieldWt = 1 + (mw * mh - 1) * 0.45;
+      const ratio = lotAreaRatio(t.structure, mw, mh);
+      const yieldWt = 1 + (ratio - 1) * 0.45;
       switch (t.structure) {
         case 'market':
           leisureVenuePower += 0.8 * yieldWt;
@@ -1358,6 +1388,8 @@ export function evaluateCivTourism(
           leisureVenuePower += 1.0 * yieldWt;
           break;
         case 'museum':
+        case 'art_museum':
+        case 'natural_history_museum':
           leisureVenuePower += 1.6 * yieldWt;
           break;
         case 'cathedral':
@@ -1368,6 +1400,9 @@ export function evaluateCivTourism(
           break;
         case 'stadium':
           leisureVenuePower += 2.2 * yieldWt;
+          break;
+        case 'arena':
+          leisureVenuePower += 2.0 * yieldWt;
           break;
         case 'botanical_dome':
           leisureVenuePower += 1.6 * yieldWt;

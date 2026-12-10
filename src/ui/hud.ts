@@ -2162,8 +2162,9 @@ export class HudView {
       (tile.eventSurgeLoad ?? 0) > 0 && !roadHtml
         ? `<span class="insp-k">🏟️ Event Surge</span><span class="insp-v">+${tile.eventSurgeLoad}% post-event egress load</span>`
         : '';
+    const staffingStructureKey = tile.structure === 'business_park' ? 'office_tower' : tile.structure;
     const staffingEntry = ownerCiv?.workforce?.staffingBottlenecks.find(
-      (b) => b.structure === tile.structure
+      (b) => b.structure === staffingStructureKey
     );
     const staffingCardHtml =
       staffingEntry && staffingEntry.buildingCount > 0
@@ -2176,12 +2177,16 @@ export class HudView {
             }</div>
           </div>`
         : '';
+    const isCuratableHere =
+      tile.structure === 'museum' ||
+      tile.structure === 'art_museum' ||
+      tile.structure === 'natural_history_museum' ||
+      tile.structure === 'cathedral';
     const curationSlot =
-      (tile.structure === 'museum' || tile.structure === 'cathedral') && ownerCiv?.archaeology?.slots
+      isCuratableHere && ownerCiv?.archaeology?.slots
         ? ownerCiv.archaeology.slots.find((s) => s.x === anchorX && s.y === anchorY)
         : undefined;
-    const curationCardHtml =
-      tile.structure === 'museum' || tile.structure === 'cathedral'
+    const curationCardHtml = isCuratableHere
         ? curationSlot
           ? (() => {
               const artMap = new Map(

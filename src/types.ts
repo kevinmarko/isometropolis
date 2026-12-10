@@ -1151,7 +1151,10 @@ export type StaffingBottleneckStructure =
   | 'office_tower'
   | 'mage_tower'
   | 'botanical_dome'
-  | 'spaceport';
+  | 'spaceport'
+  | 'data_center'
+  | 'pharma_lab'
+  | 'electronics_plant';
 
 export interface StaffingBottleneckEntry {
   structure: StaffingBottleneckStructure;
@@ -1244,14 +1247,14 @@ export interface ArchaeologicalArtifact {
   slottedAt?: {
     x: number;
     y: number;
-    structure: 'museum' | 'cathedral';
+    structure: 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral';
   };
 }
 
 export interface CurationSlotSummary {
   x: number;
   y: number;
-  structure: 'museum' | 'cathedral';
+  structure: 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral';
   capacity: number;
   slottedArtifactIds: string[];
   activeThemeSet: ArtifactTheme | null;

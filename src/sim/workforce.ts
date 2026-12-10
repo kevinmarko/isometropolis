@@ -26,6 +26,9 @@ export const HIGH_ERA_STAFFING_STRUCTURES: readonly StaffingBottleneckStructure[
   'mage_tower',
   'botanical_dome',
   'spaceport',
+  'data_center',
+  'pharma_lab',
+  'electronics_plant',
 ] as const;
 
 const HIGH_ERA_STAFFING_REQS: Record<
@@ -36,6 +39,9 @@ const HIGH_ERA_STAFFING_REQS: Record<
   mage_tower: { scholars: 2, artisans: 3 },
   botanical_dome: { scholars: 5, artisans: 3 },
   spaceport: { scholars: 8, artisans: 4 },
+  data_center: { scholars: 4, artisans: 3 },
+  pharma_lab: { scholars: 4, artisans: 3 },
+  electronics_plant: { scholars: 3, artisans: 4 },
 };
 
 const BASELINE_YOUTH_SHARE = 0.28;
@@ -353,6 +359,9 @@ export interface CivWorkforceEvalInput {
   spaceports: number;
   officeCount: number;
   mageTowers: number;
+  dataCenters?: number;
+  pharmaLabs?: number;
+  electronicsPlants?: number;
   avgLandValue: number;
   avgPollution: number;
   avgCrime: number;
@@ -567,12 +576,18 @@ export function evaluateCivWorkforceAndDemographics(
   const safeSpaceports = Number.isFinite(input.spaceports) ? Math.max(0, input.spaceports) : 0;
   const safeOffices = Number.isFinite(input.officeCount) ? Math.max(0, input.officeCount) : 0;
   const safeMages = Number.isFinite(input.mageTowers) ? Math.max(0, input.mageTowers) : 0;
+  const safeDataCenters = Number.isFinite(input.dataCenters) ? Math.max(0, input.dataCenters!) : 0;
+  const safePharmaLabs = Number.isFinite(input.pharmaLabs) ? Math.max(0, input.pharmaLabs!) : 0;
+  const safeElectronics = Number.isFinite(input.electronicsPlants) ? Math.max(0, input.electronicsPlants!) : 0;
 
   const structureCounts: Record<StaffingBottleneckStructure, number> = {
     office_tower: safeOffices,
     mage_tower: safeMages,
     botanical_dome: safeDomes,
     spaceport: safeSpaceports,
+    data_center: safeDataCenters,
+    pharma_lab: safePharmaLabs,
+    electronics_plant: safeElectronics,
   };
   let totalReqScholars = 0;
   let totalReqArtisans = 0;
@@ -724,9 +739,15 @@ export function evaluateCivWorkforceAndDemographics(
     const t = ownedTiles[i];
     if (t.buildProgress >= 80 && (!isMultiTile(t) || isMultiTilePrimary(t))) {
       if (t.structure === 'hospital') hospitals.push(makeCareFootprint(t, 81));
-      else if (t.structure === 'park') parks.push(makeCareFootprint(t, 25));
-      else if (t.structure === 'botanical_dome') parks.push(makeCareFootprint(t, 49));
-      else if (t.structure === 'world_tree_sanctum') parks.push(makeCareFootprint(t, 81));
+      else if (t.structure === 'park' || t.structure === 'theme_plaza' || t.structure === 'campus_quad') {
+        parks.push(makeCareFootprint(t, 25));
+      } else if (t.structure === 'campsite') {
+        parks.push(makeCareFootprint(t, 36));
+      } else if (t.structure === 'botanical_dome' || t.structure === 'beach_resort' || t.structure === 'zoo') {
+        parks.push(makeCareFootprint(t, 49));
+      } else if (t.structure === 'world_tree_sanctum') {
+        parks.push(makeCareFootprint(t, 81));
+      }
     }
     if (isTargetOccupiedBuilding(t)) {
       allOccupied.push(t);
@@ -857,6 +878,9 @@ export function syncCivWorkforceAndDemographicsForInit(ctx: WorldContext, civ: C
   let spaceports = 0;
   let officeCount = 0;
   let mageTowers = 0;
+  let dataCenters = 0;
+  let pharmaLabs = 0;
+  let electronicsPlants = 0;
   let lvSum = 0;
   let pollSum = 0;
   let crimeSum = 0;
@@ -875,8 +899,11 @@ export function syncCivWorkforceAndDemographicsForInit(ctx: WorldContext, civ: C
         else if (t.structure === 'university') universities++;
         else if (t.structure === 'botanical_dome') domes++;
         else if (t.structure === 'spaceport') spaceports++;
-        else if (t.structure === 'office_tower') officeCount++;
+        else if (t.structure === 'office_tower' || t.structure === 'business_park') officeCount++;
         else if (t.structure === 'mage_tower') mageTowers++;
+        else if (t.structure === 'data_center') dataCenters++;
+        else if (t.structure === 'pharma_lab') pharmaLabs++;
+        else if (t.structure === 'electronics_plant') electronicsPlants++;
       }
       if (isTargetOccupiedBuilding(t)) {
         bCount++;
@@ -899,6 +926,9 @@ export function syncCivWorkforceAndDemographicsForInit(ctx: WorldContext, civ: C
       spaceports,
       officeCount,
       mageTowers,
+      dataCenters,
+      pharmaLabs,
+      electronicsPlants,
       avgLandValue: bCount > 0 ? Math.round(lvSum / bCount) : 45,
       avgPollution: bCount > 0 ? Math.round(pollSum / bCount) : 0,
       avgCrime: bCount > 0 ? Math.round(crimeSum / bCount) : 0,
