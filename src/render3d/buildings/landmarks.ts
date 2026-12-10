@@ -1049,16 +1049,17 @@ function emitConservatoryRotunda(
   gold: RGB,
   active: boolean
 ): void {
-  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
-  const segs = 12;
-  const plinthH = 0.024;
-  f.cyl(s, u, y, v, r * 1.06, plinthH, shade(stone, 0.88), segs);
+  const s = f.b.s, m = f.b.m, e = f.b.e;
+  const segs = 14;
+  const plinthH = 0.026;
+  // Carved limestone stepped plinth + rusticated drum + projecting classical cornice
+  f.cyl(s, u, y, v, r * 1.07, plinthH, shade(stone, 0.87), segs);
   f.cyl(s, u, y + plinthH, v, r, drumH, stone, segs);
   const cornY = y + plinthH + drumH;
-  f.cyl(s, u, cornY, v, r * 1.05, 0.014, shade(stone, 1.05), segs);
-  const dy = cornY + 0.014;
+  f.cyl(s, u, cornY, v, r * 1.06, 0.015, shade(stone, 1.06), segs);
+  const dy = cornY + 0.015;
 
-  // Arched conservatory drum windows
+  // Arched conservatory drum windows (steady warm interior amber glow 2.64 — zero flicker!)
   const winY0 = y + plinthH + 0.01;
   const winY1 = cornY - 0.012;
   if (winY1 > winY0 + 0.015) {
@@ -1066,23 +1067,37 @@ function emitConservatoryRotunda(
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       const ca = Math.cos(a), sa = Math.sin(a);
-      archFace(f, active ? e : s, u + ca * chordR, v + sa * chordR, ca, sa, 0, r * 0.16, winY0, winY1, active ? rgb('#ffd890') : P.winDay, active ? 0.65 : 0, 0.005);
+      archFace(
+        f,
+        active ? e : s,
+        u + ca * chordR,
+        v + sa * chordR,
+        ca,
+        sa,
+        0,
+        r * 0.16,
+        winY0,
+        winY1,
+        active ? rgb('#ffdf9e') : rgb('#3b4c56'),
+        active ? 2.58 : 0,
+        0.005
+      );
     }
   }
 
-  // Glazed dome
+  // Luminous sunlit crystal sage-teal glass dome (subtle backlit translucent lantern haze at night — no cream-egg blowout!)
   const domeR = r * 0.98;
-  f.dome(g, u, dy, v, domeR, glassCol, segs, 5, hScale);
+  f.dome(active ? e : s, u, dy, v, domeR, glassCol, segs, 5, hScale, active ? 2.15 : 0);
 
-  // 12 Meridian iron ribs slightly proud of glass dome (same outward winding as GeoBatch.dome)
-  const ribR = r * 1.005;
+  // Crisp ivory-white wrought-iron meridian ribs + 2 latitude ring purlins slightly proud of crystal dome
+  const ribR = r * 1.006;
   const ribRings = 4;
   for (let k = 0; k < segs; k++) {
     const a = (k / segs) * Math.PI * 2;
-    const da = 0.022;
+    const da = 0.02;
     for (let j = 0; j < ribRings; j++) {
-      const p0 = (j / ribRings) * Math.PI * 0.46;
-      const p1 = ((j + 1) / ribRings) * Math.PI * 0.46;
+      const p0 = (j / ribRings) * Math.PI * 0.45;
+      const p1 = ((j + 1) / ribRings) * Math.PI * 0.45;
       const vPt = (ang: number, p: number): V3 => [
         u + Math.cos(ang) * Math.cos(p) * ribR,
         dy + Math.sin(p) * ribR * hScale,
@@ -1091,25 +1106,38 @@ function emitConservatoryRotunda(
       f.quad(m, vPt(a - da, p0), vPt(a - da, p1), vPt(a + da, p1), vPt(a + da, p0), ironCol);
     }
   }
+  detail(f, () => {
+    // Two horizontal Victorian iron latitude ring purlins framing the curved glass bays
+    for (const latFrac of [0.22, 0.50]) {
+      const p = latFrac * Math.PI * 0.45;
+      const rr = Math.cos(p) * (ribR + 0.003);
+      const yy = dy + Math.sin(p) * ribR * hScale;
+      f.cyl(m, u, yy - 0.004, v, rr, 0.008, ironCol, segs, rr);
+    }
+  });
 
-  // Glazed lantern cupola & gold finial
-  const apexY = dy + domeR * hScale - 0.01;
-  f.cyl(m, u, apexY, v, r * 0.19, 0.042, ironCol, 8);
-  if (active) {
-    f.cyl(e, u, apexY + 0.006, v, r * 0.15, 0.03, rgb('#ffcf7a'), 8, r * 0.15, undefined, 0.85);
-  }
-  f.dome(g, u, apexY + 0.042, v, r * 0.20, glassCol, 8, 2, 1.15);
-  f.cyl(m, u, apexY + 0.042 + r * 0.22, v, 0.006, 0.048, gold, 5, 0);
+  // Ornate glazed lantern cupola, warm glowing core & gilded Victorian spire finial
+  const apexY = dy + domeR * hScale - 0.012;
+  f.cyl(m, u, apexY, v, r * 0.21, 0.012, ironCol, 10);
+  f.cyl(active ? e : s, u, apexY + 0.012, v, r * 0.165, 0.036, active ? rgb('#ffe2a0') : glassCol, 10, r * 0.165, undefined, active ? 2.74 : 0);
+  detail(f, () => {
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      f.box(m, u + Math.cos(a) * r * 0.185, apexY + 0.012, v + Math.sin(a) * r * 0.185, 0.007, 0.036, 0.007, ironCol);
+    }
+  });
+  f.dome(active ? e : s, u, apexY + 0.048, v, r * 0.20, glassCol, 10, 3, 1.1, active ? 2.16 : 0);
+  f.cyl(m, u, apexY + 0.048 + r * 0.21, v, 0.007, 0.056, gold, 6, 0.001);
 }
 
 function buildBotanicalDome(lot: Lot): void {
   const { f, hu, hv, r, lit, abandoned, damaged } = lot;
-  const s = f.b.s, g = f.b.g, m = f.b.m;
+  const s = f.b.s, m = f.b.m, e = f.b.e;
   const boarded = abandoned || damaged;
   const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
-  // 1. Parterre lawn, stone curb & non-overlapping gravel paths
+  // 1. Lush botanical parterre lawn, limestone garden curb & non-overlapping gravel promenades
   lawn(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.lawn));
   const curbCol = wc(LIME_LO);
   const stone = wc(LIME_HI);
@@ -1117,66 +1145,121 @@ function buildBotanicalDome(lot: Lot): void {
 
   const gravel = wc(P.gravel);
   const pondV0 = hv - 0.34, pondV1 = hv - 0.11;
-  f.rbox(s, -0.09, -hv + 0.04, 0.09, pondV0, 0.008, 0.004, gravel);
-  f.rbox(s, -hu + 0.04, -0.08, -0.092, 0.08, 0.008, 0.004, gravel);
-  f.rbox(s, 0.092, -0.08, hu - 0.04, 0.08, 0.008, 0.004, gravel);
+  f.rbox(s, -0.095, -hv + 0.04, 0.095, pondV0, 0.008, 0.004, gravel);
+  f.rbox(s, -hu + 0.04, -0.08, -0.097, 0.08, 0.008, 0.004, gravel);
+  f.rbox(s, 0.097, -0.08, hu - 0.04, 0.08, 0.008, 0.004, gravel);
+  // Front entry gravel promenade connecting street curb to the pond terrace
+  f.rbox(s, -0.1, pondV1 + 0.004, 0.1, hv - 0.03, 0.008, 0.004, gravel);
 
-  // Manicured rear parterre hedge beds
-  for (const [hu0, hu1] of [[-hu + 0.16, -0.26], [0.26, hu - 0.16]] as Array<[number, number]>) {
-    f.rbox(s, hu0, -hv + 0.16, hu1, -0.34, 0.008, 0.018, wc(P.hedge));
-  }
-
-  // 2. Victorian Crystal Palace conservatory complex
-  const glassCol = boarded ? rgb('#232a33') : rgb('#9ebfc2');
-  const ironCol = wc(TEAL_DARK);
+  // 2. Victorian Crystal Palace conservatory complex (airy sage-teal crystal glass + crisp ivory iron filigree)
+  const glassCol = boarded ? rgb('#465058') : rgb('#9ec9c3');
+  const ironCol = wc(rgb('#f3f1e8'));
   const gold = wc(P.gold);
+  const darkIron = wc(TEAL_DARK);
 
   const mainR = Math.min(0.36, hu * 0.36);
-  const wingU = hu * 0.68;
-  const wingR = Math.min(0.19, hu * 0.19);
-  emitConservatoryRotunda(f, 0, -0.08, 0.008, mainR, 0.105, 1.08, stone, glassCol, ironCol, gold, active);
-  emitConservatoryRotunda(f, -wingU, -0.06, 0.008, wingR, 0.075, 1.0, stone, glassCol, ironCol, gold, active);
-  emitConservatoryRotunda(f, wingU, -0.06, 0.008, wingR, 0.075, 1.0, stone, glassCol, ironCol, gold, active);
+  const wingU = hu * 0.67;
+  const wingR = Math.min(0.20, hu * 0.20);
+  emitConservatoryRotunda(f, 0, -0.1, 0.008, mainR, 0.11, 1.08, stone, glassCol, ironCol, gold, active);
+  emitConservatoryRotunda(f, -wingU, -0.08, 0.008, wingR, 0.078, 1.02, stone, glassCol, ironCol, gold, active);
+  emitConservatoryRotunda(f, wingU, -0.08, 0.008, wingR, 0.078, 1.02, stone, glassCol, ironCol, gold, active);
 
-  // Connecting glazed barrel transept galleries (spanning clear gap between central and wing rotundas)
+  // Connecting sunlit crystal barrel transept galleries framed with bright ivory iron arch ribs
   const gapIn = mainR - 0.02;
   const gapOut = wingU - wingR + 0.02;
   if (gapOut > gapIn + 0.02) {
     for (const sideSign of [-1, 1]) {
       const gu0 = sideSign < 0 ? -gapOut : gapIn;
       const gu1 = sideSign < 0 ? -gapIn : gapOut;
-      f.rbox(s, gu0, -0.14, gu1, 0.02, 0.008, 0.056, stone);
-      f.barrelU(g, gu0, gu1, -0.135, 0.015, 0.064, 0.075, glassCol, 10, active ? 0.25 : 0, glassCol);
-      for (const frac of [0.2, 0.5, 0.8]) {
+      f.rbox(s, gu0, -0.16, gu1, 0.0, 0.008, 0.058, stone);
+      f.barrelU(active ? e : s, gu0, gu1, -0.155, -0.005, 0.066, 0.082, glassCol, 10, active ? 2.15 : 0, glassCol);
+      for (const frac of [0.15, 0.5, 0.85]) {
         const ru = gu0 + (gu1 - gu0) * frac;
-        f.barrelU(m, ru - 0.006, ru + 0.006, -0.138, 0.018, 0.064, 0.078, ironCol, 10);
+        f.barrelU(m, ru - 0.006, ru + 0.006, -0.158, -0.002, 0.066, 0.086, ironCol, 10);
       }
     }
   }
 
-  // Front glass entrance vestibule portico
-  f.rbox(s, -0.14, 0.24, 0.14, 0.45, 0.008, 0.058, stone);
-  f.barrelV(g, -0.125, 0.125, 0.24, 0.445, 0.066, 0.095, glassCol, 10, active ? 0.25 : 0, glassCol);
-  f.barrelV(m, -0.128, 0.128, 0.435, 0.45, 0.066, 0.098, ironCol, 10);
-  archFace(f, active ? f.b.e : s, 0, 0.45, 0, 1, 0, 0.055, 0.012, 0.11, active ? rgb('#ffd890') : P.winDay, active ? 0.75 : 0, 0.004);
+  // Grand vaulted crystal entrance vestibule portico with gilded fanlight pediment
+  f.rbox(s, -0.145, 0.22, 0.145, 0.45, 0.008, 0.06, stone);
+  f.barrelV(active ? e : s, -0.13, 0.13, 0.22, 0.445, 0.068, 0.10, glassCol, 10, active ? 2.16 : 0, glassCol);
+  for (const rv of [0.29, 0.37, 0.442]) {
+    f.barrelV(m, -0.134, 0.134, rv - 0.005, rv + 0.005, 0.068, 0.104, ironCol, 10);
+  }
+  f.cyl(m, 0, 0.172, 0.442, 0.006, 0.042, gold, 6, 0.001);
+  archFace(f, active ? e : s, 0, 0.45, 0, 1, 0, 0.058, 0.012, 0.118, active ? rgb('#ffdf9e') : rgb('#3b4c56'), active ? 2.68 : 0, 0.005);
 
-  // 3. Stone-rimmed reflecting/koi pond + fountain + explicitly grounded trees & benches
-  parapet(f, -0.23, pondV0, 0.23, pondV1, 0.008, 0.018, 0.022, stone);
-  f.flat(g, -0.208, pondV0 + 0.022, 0.208, pondV1 - 0.022, 0.016, P.water);
+  // 3. Vibrant formal Victorian flower parterres & clipped boxwood garden beds
+  const hedgeCol = wc(P.hedge);
+  const flowerCols = [rgb('#cc546b'), rgb('#dfa842'), rgb('#9577bd'), rgb('#e3c8a4')];
+  if (!boarded) {
+    // Rear & front quadrant formal flower parterres (never overlapping gravel walks or domes)
+    const beds: Array<[number, number, number, number, RGB]> = [
+      [-hu + 0.24, -hv + 0.16, -0.44, -hv + 0.38, flowerCols[0]],
+      [0.44, -hv + 0.16, hu - 0.24, -hv + 0.38, flowerCols[1]],
+      [-hu + 0.32, 0.24, -0.34, hv - 0.38, flowerCols[2]],
+      [0.34, 0.24, hu - 0.32, hv - 0.38, flowerCols[3]],
+    ];
+    for (const [bu0, bv0, bu1, bv1, fCol] of beds) {
+      if (bu1 - bu0 < 0.14 || bv1 - bv0 < 0.14) continue;
+      f.rbox(s, bu0, bv0, bu1, bv1, 0.008, 0.018, hedgeCol);
+      f.rbox(s, bu0 + 0.025, bv0 + 0.025, bu1 - 0.025, bv1 - 0.025, 0.026, 0.012, fCol);
+    }
+  } else {
+    for (const [hu0, hu1] of [[-hu + 0.16, -0.26], [0.26, hu - 0.16]] as Array<[number, number]>) {
+      if (hu1 - hu0 > 0.05 && -0.34 > -hv + 0.18) f.rbox(s, hu0, -hv + 0.16, hu1, -0.34, 0.008, 0.018, hedgeCol);
+    }
+  }
+
+  // 4. Illuminated turquoise koi & lily pond + animated fountain (aligned with KineticInfra3D at (0, hv - 0.225, 0.062, 0.016))
+  parapet(f, -0.24, pondV0, 0.24, pondV1, 0.008, 0.018, 0.024, stone);
+  const pondWater = active ? rgb('#36a4b8') : wc(P.water);
+  f.flat(active ? e : s, -0.218, pondV0 + 0.022, 0.218, pondV1 - 0.022, 0.016, pondWater, active ? 3.14 : 0);
   if (!boarded) {
     fountain(f, 0, (pondV0 + pondV1) / 2, 0.062, 0.016, lit > 0);
+    // Four specimen park trees in the garden corners
     for (const [tu, tv, sd] of [
-      [-hu + 0.18, -hv + 0.18, 1],
-      [hu - 0.18, -hv + 0.18, 2],
-      [-hu + 0.18, hv - 0.18, 3],
-      [hu - 0.18, hv - 0.18, 4],
+      [-hu + 0.17, -hv + 0.17, 1],
+      [hu - 0.17, -hv + 0.17, 2],
+      [-hu + 0.17, hv - 0.17, 3],
+      [hu - 0.17, hv - 0.17, 4],
     ]) {
       f.tree(tu, tv, 0.72, r(sd), false, 0.008);
     }
-    bench(f, -0.34, hv - 0.16, false, 0.008);
-    bench(f, 0.34, hv - 0.16, false, 0.008);
-    lampPost(f, -0.16, hv - 0.06, 0.012, 0.085, lit > 0);
-    lampPost(f, 0.16, hv - 0.06, 0.012, 0.085, lit > 0);
+    bench(f, -0.36, hv - 0.18, false, 0.008);
+    bench(f, 0.36, hv - 0.18, false, 0.008);
+    lampPost(f, -0.18, hv - 0.06, 0.012, 0.095, lit > 0);
+    lampPost(f, 0.18, hv - 0.06, 0.012, 0.095, lit > 0);
+
+    detail(f, () => {
+      // Floating emerald water-lily pads & pink lotus blossoms in the reflecting koi pond
+      for (const [lu, lv] of [[-0.14, pondV0 + 0.07], [0.14, pondV0 + 0.08], [-0.15, pondV1 - 0.07], [0.15, pondV1 - 0.06]]) {
+        f.cyl(s, lu, 0.018, lv, 0.024, 0.003, rgb('#4e9e56'), 8);
+        f.cyl(s, lu + 0.004, 0.021, lv, 0.009, 0.006, rgb('#f498b4'), 6);
+      }
+      // Twin ivory wrought-iron rose-trellis pergolas flanking the front garden parterres
+      for (const side of [-1, 1]) {
+        const pu = side * (hu * 0.56);
+        for (const pv of [0.34, 0.52]) {
+          for (const du of [-0.075, 0.075]) {
+            f.box(m, pu + du, 0.008, pv, 0.009, 0.088, 0.009, ironCol);
+          }
+          f.barrelV(m, pu - 0.078, pu + 0.078, pv - 0.006, pv + 0.006, 0.096, 0.044, ironCol, 8);
+        }
+        // Climbing greenery & rose blossoms draping the pergola arches
+        f.box(s, pu, 0.132, 0.43, 0.12, 0.016, 0.18, rgb('#4d8e4b'));
+        f.box(s, pu - 0.03, 0.148, 0.41, 0.03, 0.01, 0.03, rgb('#e25c7c'));
+        f.box(s, pu + 0.03, 0.148, 0.46, 0.03, 0.01, 0.03, rgb('#f2b63d'));
+      }
+      // Limestone & wrought-iron main garden gate piers flanking the street promenade
+      for (const side of [-1, 1]) {
+        const gu = side * 0.115;
+        const gv = hv - 0.045;
+        f.box(s, gu, 0.008, gv, 0.034, 0.068, 0.034, stone, { top: shade(stone, 1.06) });
+        f.box(m, gu, 0.076, gv, 0.016, 0.012, 0.016, darkIron);
+        if (active) f.box(e, gu, 0.088, gv, 0.018, 0.018, 0.018, rgb('#fff0c4'), { e: 2.78 });
+      }
+    });
   }
 }
 
@@ -1215,22 +1298,28 @@ function buildAirdock(lot: Lot): void {
     f.rbox(s, padU - 0.012, padV + 0.013, padU + 0.012, padV + markR * 0.42, 0.013, 0.002, wht);
   }
 
-  // 2. Ribbed steel dirigible hangar & Art Deco passenger terminal concourse
+  // 2. Ribbed steel dirigible hangar, rooftop skylight monitor & Art Deco passenger terminal concourse
   const hangarU0 = -hu + 0.06, hangarU1 = hu - 0.06;
   const vaultV1 = hangarV1 - 0.04;
   f.rbox(s, hangarU0, hangarV0, hangarU1, vaultV1, 0.01, 0.022, wc(P.concrete[1]));
   f.rbox(s, hangarU0, hangarV0, hangarU1, vaultV1, 0.032, 0.03, wc(LIME_HI));
   const rise = Math.min(0.24 * sc, (vaultV1 - hangarV0) * 0.62);
+  const hangarCv = (hangarV0 + vaultV1) / 2;
   f.barrelU(m, hangarU0, hangarU1, hangarV0 + 0.012, vaultV1 - 0.012, 0.062, rise, wc(P.steel), 12, 0, wc(P.steelDark));
+  // Raised backlit hangar ridge skylight running cleanly along the barrel crown (soft warm 2.22 at night!)
+  f.rbox(active ? e : s, hangarU0 + 0.09, hangarCv - 0.032, hangarU1 - 0.09, hangarCv + 0.032, 0.062 + rise - 0.008, 0.024, active ? rgb('#ffdca0') : wc(rgb('#8eaab8')), { e: active ? 2.22 : 0 });
   const ribs = hu >= 0.9 ? 8 : 5;
   for (let k = 0; k <= ribs; k++) {
     const ru = hangarU0 + (k / ribs) * (hangarU1 - hangarU0);
     f.barrelU(m, ru - 0.008, ru + 0.008, hangarV0 + 0.008, vaultV1 - 0.008, 0.062, rise + 0.007, wc(P.steelDark), 12);
   }
-  // Recessed dark hangar bay door on +u end + warm hangar bay lintel slit
-  const doorHw = Math.min(0.11 * sc, (vaultV1 - hangarV0) * 0.34);
-  const hangarCv = (hangarV0 + vaultV1) / 2;
+  // Articulated bi-fold sliding hangar bay doors on +u end + warm interior workshop lintel glow
+  const doorHw = Math.min(0.12 * sc, (vaultV1 - hangarV0) * 0.36);
   f.face(s, hangarU1, hangarCv, 1, 0, -doorHw, doorHw, 0.032, 0.062 + rise * 0.68, rgb('#1f262e'), 0, 0.004);
+  for (const sgn of [-1, 1]) {
+    f.box(m, hangarU1 + 0.008, 0.032, hangarCv + sgn * (doorHw + 0.02), 0.016, 0.062 + rise * 0.68 - 0.032, 0.028, wc(P.steelDark));
+    f.face(s, hangarU1 + 0.016, hangarCv + sgn * (doorHw + 0.02), 1, 0, -0.012, 0.012, 0.036, 0.14, wc(P.yellow), 0, 0.002);
+  }
   if (active) {
     f.face(
       e,
@@ -1238,8 +1327,8 @@ function buildAirdock(lot: Lot): void {
       hangarCv,
       1,
       0,
-      -doorHw * 0.82,
-      doorHw * 0.82,
+      -doorHw * 0.86,
+      doorHw * 0.86,
       0.062 + rise * 0.69,
       0.062 + rise * 0.77,
       rgb('#ffdc92'),
@@ -1248,28 +1337,28 @@ function buildAirdock(lot: Lot): void {
     );
   }
 
-  // Steady aviation apron perimeter edge markers along landing apron corners (powered-only glow!)
+  // Steady aviation apron perimeter edge markers (amber taxiway + emerald threshold markers)
   if (apronV1 - apronV0 > 0.1 && apronU1 - apronU0 > 0.1) {
-    const markerU = Math.min(apronU1 - 0.06, Math.max(markR + 0.07, (apronU1 - apronU0) * 0.3));
+    const markerU = Math.min(apronU1 - 0.06, Math.max(markR + 0.07, (apronU1 - apronU0) * 0.32));
     const mv0 = apronV0 + 0.04;
     const mv1 = apronV1 - 0.04;
     const mvMid = (mv0 + mv1) * 0.5;
-    for (const [mu, mv] of [
-      [-markerU, mv0],
-      [markerU, mv0],
-      [-markerU, mvMid],
-      [markerU, mvMid],
-      [-markerU, mv1],
-      [markerU, mv1],
-    ]) {
+    for (const [mu, mv, isThresh] of [
+      [-markerU, mv0, true],
+      [markerU, mv0, true],
+      [-markerU, mvMid, false],
+      [markerU, mvMid, false],
+      [-markerU, mv1, true],
+      [markerU, mv1, true],
+    ] as Array<[number, number, boolean]>) {
       f.box(m, mu, 0.013, mv, 0.016, 0.008, 0.016, P.steelDark);
       if (active) {
-        f.box(e, mu, 0.021, mv, 0.012, 0.012, 0.012, rgb('#ffd67a'), { e: 2.75 });
+        f.box(e, mu, 0.021, mv, 0.013, 0.013, 0.013, isThresh ? rgb('#52d896') : rgb('#ffd67a'), { e: isThresh ? 3.25 : 2.72 });
       }
     }
   }
 
-  // Art Deco passenger terminal gallery along +v of hangar
+  // Art Deco passenger terminal gallery along +v of hangar + illuminated departure marquee canopy
   const termU1 = Math.max(hangarU0 + 0.14, hangarU1 - 0.06);
   windowedBlock(f, hangarU0 + 0.02, vaultV1 + 0.003, termU1, hangarV1 + 0.04, 0.01, 1, {
     wall: wc(LIME_HI),
@@ -1282,8 +1371,16 @@ function buildAirdock(lot: Lot): void {
     floorH: 0.07,
     blind: [2],
   }, lot.tx * 37 + lot.ty);
+  const marqU = (hangarU0 + 0.02 + termU1) * 0.5;
+  f.rbox(s, marqU - 0.14, hangarV1 + 0.04, marqU + 0.14, hangarV1 + 0.095, 0.068, 0.014, wc(P.steelDark), { top: wc(LIME_HI) });
+  if (active) {
+    f.rbox(e, marqU - 0.13, hangarV1 + 0.092, marqU + 0.13, hangarV1 + 0.10, 0.071, 0.009, rgb('#ffdfa0'), { e: 2.62 });
+    // Steady warm Art Deco departure-hall clerestory glazing ribbon on terminal +v facade (stays warmly lit all night!)
+    const termHalfW = (termU1 - (hangarU0 + 0.02)) * 0.44;
+    f.face(e, marqU, hangarV1 + 0.04, 0, 1, -termHalfW, termHalfW, 0.1, 0.126, rgb('#ffdca0'), 2.42, 0.005);
+  }
 
-  // 3. Grounded tapered ATC spire with muted slate glass cab
+  // 3. Grounded tapered ATC spire with pure-hue cool radar-cyan glass cab (exact coordinates pinned for LandmarksAnim!)
   const atcU = hu - Math.min(0.16, hu * 0.28);
   const atcV = hv - Math.min(0.16, hv * 0.28);
   const tSc = Math.min(1.4, sc);
@@ -1293,16 +1390,16 @@ function buildAirdock(lot: Lot): void {
   const collarY = 0.045 + shaftH;
   f.cyl(s, atcU, collarY, atcV, 0.038 * tSc, 0.024, wc(P.concrete[2]), 10, 0.062 * tSc);
   const cabY = collarY + 0.024;
-  f.cyl(g, atcU, cabY, atcV, 0.06 * tSc, 0.052, boarded ? rgb('#232a33') : rgb('#86a2b4'), 8, 0.068 * tSc, undefined, active ? 2.65 : 0);
+  f.cyl(active ? e : g, atcU, cabY, atcV, 0.06 * tSc, 0.052, boarded ? rgb('#232a33') : rgb('#6eb2cc'), 8, 0.068 * tSc, undefined, active ? 3.28 : 0);
   const roofY = cabY + 0.052;
   f.cyl(s, atcU, roofY, atcV, 0.076 * tSc, 0.016, wc(P.concrete[2]), 8, 0.066 * tSc);
-  // Offset ATC roof antenna mast & red beacon to side parapet so centered spinning radar has an unobstructed silhouette
+  // Offset ATC roof antenna mast & steady ruby red beacon (`3.85`)
   const atcMastU = atcU - 0.042 * tSc;
   const atcMastV = atcV - 0.042 * tSc;
   f.cyl(m, atcMastU, roofY + 0.016, atcMastV, 0.005, 0.055, P.steel, 6, 0.002);
-  if (active) f.box(e, atcMastU, roofY + 0.071, atcMastV, 0.018, 0.018, 0.018, BEACON, { e: 1 });
+  if (active) f.box(e, atcMastU, roofY + 0.071, atcMastV, 0.02, 0.02, 0.02, BEACON, { e: 3.85 });
 
-  // 4. Grounded steel lattice mooring mast with docking collar & BEACON
+  // 4. Grounded steel lattice mooring mast with cross-bracing rings, docking gallery & steady ruby beacon (`3.85`)
   const mastU = -hu + Math.min(0.16, hu * 0.28);
   const mastV = hv - Math.min(0.16, hv * 0.28);
   f.box(s, mastU, 0.013, mastV, 0.075, 0.024, 0.075, wc(CONCRETE));
@@ -1311,8 +1408,46 @@ function buildAirdock(lot: Lot): void {
   for (const [du, dv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
     emitStrut(f, m, [mastU + du * 0.024, 0.037, mastV + dv * 0.024], [mastU + du * 0.012, mastTop, mastV + dv * 0.012], 0.004, 0.003, P.steel, 4);
   }
-  f.cyl(m, mastU, mastTop, mastV, 0.03, 0.014, P.steelDark, 8);
-  if (active) f.box(e, mastU, mastTop + 0.014, mastV, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+  f.cyl(m, mastU, mastTop, mastV, 0.032, 0.014, P.steelDark, 8);
+  if (active) f.box(e, mastU, mastTop + 0.014, mastV, 0.02, 0.02, 0.02, BEACON, { e: 3.85 });
+
+  // 5. Near-LOD apron life: parked twin-engine commuter prop aircraft, baggage tow tug & mooring mast brace collars
+  detail(f, () => {
+    for (const frac of [0.34, 0.68]) {
+      const rw = (0.024 - 0.012 * frac) * 2 + 0.006;
+      f.box(m, mastU, 0.037 + mastH * frac, mastV, rw, 0.007, rw, P.steelDark);
+    }
+    if (!boarded && apronV1 - apronV0 > 0.28 && apronU1 - apronU0 > 0.7) {
+      // Parked miniature twin-engine commuter aircraft centered cleanly on the landing pad (clear of windsock/ATC/mast)
+      const pu = 0.02, pv = padV + 0.01;
+      const airCol = wc(rgb('#eef1f4'));
+      const accent = lot.civCol;
+      // Landing gear struts
+      for (const [gu, gv] of [[-0.08, 0], [0.02, -0.05], [0.02, 0.05]]) {
+        f.box(m, pu + gu, 0.015, pv + gv, 0.012, 0.028, 0.012, P.steelDark);
+      }
+      // Streamlined fuselage with ellipsoidal nose/tail cones, flush cockpit wrap & nose taxi light
+      f.hcylU(s, pu - 0.13, pu + 0.12, pv, 0.056, 0.027, airCol, 10, false);
+      f.ellipsoid(s, pu - 0.13, 0.055, pv, 0.062, 0.026, 0.026, airCol, 10, 6);
+      f.ellipsoid(s, pu + 0.12, 0.058, pv, 0.078, 0.025, 0.024, airCol, 10, 6);
+      f.box(s, pu - 0.135, 0.061, pv, 0.042, 0.016, 0.042, rgb('#243648'));
+      if (active) f.box(e, pu - 0.188, 0.048, pv, 0.009, 0.009, 0.009, rgb('#fff0c4'), { e: 2.75 });
+      // Swept main wing + twin propeller engine nacelles, prop discs & crisp red/green wingtip nav lights
+      f.box(m, pu - 0.01, 0.048, pv, 0.072, 0.011, 0.34, shade(airCol, 0.94));
+      for (const sgn of [-1, 1]) {
+        f.hcylU(m, pu - 0.055, pu + 0.015, pv + sgn * 0.078, 0.046, 0.014, P.steelDark, 6);
+        f.box(m, pu - 0.061, 0.025, pv + sgn * 0.078, 0.004, 0.042, 0.042, rgb('#2b3038'));
+        if (active) f.box(e, pu - 0.01, 0.052, pv + sgn * 0.17, 0.011, 0.011, 0.011, sgn < 0 ? rgb('#ff4238') : rgb('#42e080'), { e: 3.4 });
+      }
+      f.box(s, pu + 0.145, 0.076, pv, 0.052, 0.078, 0.011, accent);
+      f.box(m, pu + 0.14, 0.074, pv, 0.036, 0.009, 0.125, shade(airCol, 0.92));
+      // Miniature yellow airport luggage/tow tug parked near the terminal marquee
+      const tu = Math.min(apronU1 - 0.24, marqU + 0.16);
+      const tv = apronV0 + 0.055;
+      f.box(s, tu, 0.015, tv, 0.052, 0.026, 0.034, wc(P.yellow), { top: wc(P.steelDark) });
+      f.box(s, tu - 0.062, 0.015, tv, 0.046, 0.022, 0.032, wc(P.steel));
+    }
+  });
 }
 
 function buildSpaceport(lot: Lot): void {
@@ -1325,12 +1460,12 @@ function buildSpaceport(lot: Lot): void {
   const minH = Math.min(hu, hv);
   const sc = Math.min(1.8, minH / 0.5);
 
-  // 1. Concrete launch complex & crawlerway
+  // 1. Concrete launch complex & heavy gravel/concrete crawlerway
   pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.concrete[1]), 0, 0.014);
   const lu = hu * 0.48, lv = 0.02;
   f.rbox(s, -0.05 * sc, -0.03, lu, 0.07, 0.014, 0.003, wc(P.concrete[3]));
 
-  // 2. VAB high-bay & Mission Control wing (-u, -v quadrant)
+  // 2. VAB high-bay & Mission Control wing (-u, -v quadrant — exact dims pinned for LandmarksAnim tracking dish!)
   const vabU0 = -hu + 0.05;
   const vabU1 = -0.04 * sc;
   const vabV0 = -hv + 0.05;
@@ -1338,34 +1473,36 @@ function buildSpaceport(lot: Lot): void {
   const vabH = 0.40 * Math.min(1.45, sc);
   plinth(f, vabU0, vabV0, vabU1, vabV1, 0.014, 0.024, wc(P.steelDark), 0.004);
   f.rbox(s, vabU0, vabV0, vabU1, vabV1, 0.014, vabH, wc(P.modern[0]), { top: wc(P.slate) });
-  // Muted aerospace accent band (neutralizes Azurea cyan civCol)
-  const accent = wc(mix(civCol, P.slate, 0.6));
+  // Muted aerospace accent band + horizontal bay belt
+  const accent = wc(mix(civCol, P.slate, 0.55));
   f.rbox(s, vabU0 - 0.004, vabV0 - 0.004, vabU1 + 0.004, vabV1 + 0.004, 0.014 + vabH * 0.76, 0.034, accent);
+  f.rbox(s, vabU0 - 0.003, vabV0 - 0.003, vabU1 + 0.003, vabV1 + 0.003, 0.014 + vabH * 0.42, 0.016, wc(P.steelDark));
   // Structural vertical steel piers
   for (let i = 0; i < 3; i++) {
     const pu = vabU0 + 0.04 + (i / 2) * Math.max(0.04, vabU1 - vabU0 - 0.08);
     f.box(s, pu, 0.014, vabV1 + 0.005, 0.016, vabH, 0.01, wc(P.steelDark));
   }
-  // Recessed rocket-assembly bay door facing +u toward launch pad (clears plinth & 0.004 piers)
+  // Recessed rocket-assembly bay door facing +u toward launch pad
   const bayHw = Math.min(0.11, (vabV1 - vabV0) * 0.3);
   const bayCv = (vabV0 + vabV1) / 2;
   f.face(s, vabU1, bayCv, 1, 0, -bayHw, bayHw, 0.04, 0.014 + vabH * 0.7, rgb('#1a222c'), 0, 0.005);
   if (active) {
-    // Warm assembly-bay doorway lintel slit (powered-only, clear of door and accent band)
+    // Warm assembly-bay doorway lintel slit + high-bay inspection window band
     f.face(e, vabU1, bayCv, 1, 0, -bayHw * 0.96, bayHw * 0.96, 0.014 + vabH * 0.708, 0.014 + vabH * 0.734, rgb('#ffdc92'), 2.58, 0.006);
+    f.face(e, (vabU0 + vabU1) * 0.5, vabV1, 0, 1, -(vabU1 - vabU0) * 0.36, (vabU1 - vabU0) * 0.36, 0.014 + vabH * 0.85, 0.014 + vabH * 0.91, rgb('#ffdfa0'), 2.38, 0.006);
   }
-  f.box(s, (vabU0 + vabU1) / 2, 0.014 + vabH, bayCv, Math.min(0.12, (vabU1 - vabU0) * 0.4), 0.026, Math.min(0.1, (vabV1 - vabV0) * 0.35), wc(P.hvac));
-  // 2 small red aviation obstruction beacons framing opposite VAB roof corners (powered-only glow!)
+  f.box(s, (vabU0 + vabU1) / 2, 0.014 + vabH, bayCv, Math.min(0.14, (vabU1 - vabU0) * 0.44), 0.028, Math.min(0.11, (vabV1 - vabV0) * 0.36), wc(P.hvac));
+  // 2 steady ruby aviation obstruction beacons (`3.85`) framing opposite VAB roof corners
   const vabRoofY = 0.014 + vabH;
   for (const [bu, bv] of [
     [vabU0 + 0.04, vabV0 + 0.04],
     [vabU1 - 0.04, vabV1 - 0.04],
   ]) {
-    f.cyl(m, bu, vabRoofY, bv, 0.005, 0.016, P.steelDark, 6);
-    if (active) f.box(e, bu, vabRoofY + 0.016, bv, 0.016, 0.016, 0.016, BEACON, { e: 1 });
+    f.cyl(m, bu, vabRoofY, bv, 0.005, 0.022, P.steelDark, 6);
+    if (active) f.box(e, bu, vabRoofY + 0.022, bv, 0.018, 0.018, 0.018, BEACON, { e: 3.85 });
   }
 
-  // Mission Control wing + grounded Radar Tracking Dish
+  // Mission Control wing + grounded Radar Tracking Dish pedestal (exact coords for LandmarksAnim!)
   const mcU1 = Math.max(vabU0 + 0.14, vabU1 - 0.02);
   const mcV1 = Math.min(hv - 0.24, 0.11 * Math.min(1.4, sc));
   const mcTop = windowedBlock(f, vabU0 + 0.01, vabV1 + 0.004, mcU1, mcV1, 0.014, 1, {
@@ -1379,10 +1516,13 @@ function buildSpaceport(lot: Lot): void {
   }, lot.tx * 53 + lot.ty);
   const dishU = (vabU0 + 0.01 + mcU1) / 2;
   const dishV = (vabV1 + 0.004 + mcV1) / 2;
-  // Pedestal kept static; tracking dish bowl & feed horn animate dynamically in `dynamic/landmarksAnim.ts`
   f.cyl(m, dishU, mcTop, dishV, 0.02, 0.036, P.steelDark, 8);
+  // Warm panoramic Mission Control observation window facing the launchpad (+u)
+  if (active && mcV1 - vabV1 > 0.08) {
+    f.face(e, mcU1, (vabV1 + 0.004 + mcV1) * 0.5, 1, 0, -(mcV1 - vabV1) * 0.34, (mcV1 - vabV1) * 0.34, 0.045, 0.086, rgb('#ffdca0'), 2.48, 0.006);
+  }
 
-  // 3. Twin cryogenic LOX spheres grounded on 4 steel cradle legs + horizontal manifold pipe
+  // 3. Twin cryogenic LOX spheres grounded on 4 steel cradle legs + containment curb & frost-white manifold
   const loxR = Math.min(0.068 * Math.min(1.5, sc), (hu - 0.12) * 0.18, (hv - 0.16) * 0.28);
   const loxV = hv - 0.075 - loxR;
   const loxU1 = -hu + 0.075 + loxR;
@@ -1396,32 +1536,83 @@ function buildSpaceport(lot: Lot): void {
     f.cyl(m, cx, 0.014 + loxR * 0.38, loxV, loxR * 0.85, 0.012, P.steel, 10);
     f.ellipsoid(s, cx, loxYc, loxV, loxR, loxR * 0.96, loxR, wc(P.white), 10, 6);
   }
-  const pipeEnd = Math.max(loxU1 + 0.04, lu - 0.12);
-  f.hcylU(m, loxU1, pipeEnd, loxV, 0.028, 0.011, wc(P.steel), 6);
-  f.box(s, (loxU1 + pipeEnd) / 2, 0.014, loxV, 0.02, 0.016, 0.024, wc(CONCRETE));
-
-  // 4. Launch mount, grounded blast deflector & multi-tier umbilical tower (+u)
-  //    (Swing umbilical arm & multi-stage orbital rocket + SRB boosters animate dynamically in `dynamic/landmarksAnim.ts`)
   const padW = Math.min(0.36, hu * 0.72);
   const padTop = 0.072;
+  // Continuous frost-white LOX cryogenic feed line with 90° L-bend & concrete elbow thrust-block entering the launch mount
+  const pipeEnd = Math.max(loxU1 + 0.06, lu - padW * 0.34);
+  f.hcylU(m, loxU1, pipeEnd, loxV, 0.028, 0.011, wc(P.steel), 6);
+  f.box(s, (loxU1 + pipeEnd) / 2, 0.014, loxV, 0.02, 0.016, 0.024, wc(CONCRETE));
+  f.box(s, pipeEnd, 0.014, loxV, 0.032, 0.028, 0.032, wc(CONCRETE));
+  if (loxV > lv + padW * 0.44 + 0.02) {
+    f.hcylV(m, lv + padW * 0.44, loxV, pipeEnd, 0.028, 0.011, wc(P.steel), 6);
+  }
+
+  // 4. Launch mount, angled concrete blast-deflector trenches & multi-tier red umbilical tower (+u)
+  //    (Swing umbilical arm & multi-stage orbital rocket + SRB boosters animate dynamically in `dynamic/landmarksAnim.ts`)
   f.box(s, lu, 0.014, lv, padW, 0.058, padW, wc(P.concrete[3]));
   f.box(s, lu, padTop, lv, padW * 0.54, 0.008, padW * 0.54, P.steelDark);
+  // 3 steady launch-mount corner deck uplight pods (outside detail() for dramatic rocket night silhouette, clear of umbilical!)
+  for (const [su, sv] of [[1, -1], [1, 1], [-1, 1]]) {
+    const du = lu + su * padW * 0.4, dv = lv + sv * padW * 0.4;
+    f.box(m, du, padTop, dv, 0.022, 0.01, 0.022, P.steelDark);
+    if (active) f.box(e, du, padTop + 0.01, dv, 0.018, 0.008, 0.018, rgb('#fff0c4'), { e: 2.72 });
+  }
+  // Twin concrete flame-trench exhaust blast chutes flanking the launch mount
+  for (const sgn of [-1, 1]) {
+    const chV = lv + sgn * (padW * 0.5 + 0.045);
+    if (Math.abs(chV) + 0.04 < hv - 0.04) {
+      f.box(s, lu, 0.014, chV, padW * 0.42, 0.026, 0.088, wc(P.concrete[2]), { top: rgb('#2b3036') });
+      f.box(s, lu - padW * 0.22, 0.014, chV, 0.02, 0.036, 0.09, wc(P.concrete[3]));
+      f.box(s, lu + padW * 0.22, 0.014, chV, 0.02, 0.036, 0.09, wc(P.concrete[3]));
+    }
+  }
 
-  // Multi-tier red steel umbilical truss tower
+  // Multi-tier red steel umbilical truss tower with interior elevator shaft & warm work-deck lights (tiers 1, 3, 5)
   const tu = lu - padW * 0.34, tv = lv - padW * 0.24;
   const rSc = Math.min(1.4, sc);
   const towerH = 0.62 * rSc;
   for (const [du, dv] of [[-0.024, -0.024], [0.024, -0.024], [-0.024, 0.024], [0.024, 0.024]]) {
     f.box(m, tu + du, padTop, tv + dv, 0.01, towerH, 0.01, P.red);
   }
+  f.box(m, tu, padTop, tv, 0.024, towerH - 0.02, 0.024, wc(P.steelDark));
   for (let k = 1; k <= 5; k++) {
     const cy = padTop + (k / 5) * towerH - 0.007;
-    f.box(m, tu, cy, tv, 0.066, 0.012, 0.066, shade(P.red, 0.88));
+    f.box(m, tu, cy, tv, 0.068, 0.012, 0.068, shade(P.red, 0.88));
+    if (active && (k === 1 || k === 3 || k === 5)) {
+      f.box(e, tu, cy + 0.012, tv + 0.028, 0.032, 0.01, 0.012, rgb('#ffe29c'), { e: 2.62 });
+    }
   }
-  // Grounded lightning rod mast & BEACON
+  // Grounded lightning rod mast & steady ruby aviation beacon (`3.85`)
   const mastTop = padTop + towerH + 0.05;
   f.cyl(m, tu, padTop + towerH, tv, 0.005, 0.05, P.steel, 5, 0.002);
-  if (active) f.box(e, tu, mastTop, tv, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+  if (active) f.box(e, tu, mastTop, tv, 0.022, 0.022, 0.022, BEACON, { e: 3.85 });
+
+  // 5. Near-LOD launch complex craft: 4 hoisted lightning-protection floodlight masts, VAB wind-bracing & crawler-transporter
+  detail(f, () => {
+    const ltH = 0.44 * rSc;
+    const ltOff = padW * 0.68;
+    for (const [su, sv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const mu = Math.max(-hu + 0.06, Math.min(hu - 0.06, lu + su * ltOff));
+      const mv = Math.max(-hv + 0.06, Math.min(hv - 0.06, lv + sv * ltOff));
+      if (Math.hypot(mu - lu, mv - lv) < padW * 0.56) continue;
+      f.box(s, mu, 0.014, mv, 0.028, 0.016, 0.028, wc(P.concrete[2]));
+      f.cyl(m, mu, 0.03, mv, 0.007, ltH, P.steel, 6, 0.003);
+      const hoodY = 0.03 + ltH * 0.82;
+      f.box(m, mu, hoodY, mv, 0.032, 0.008, 0.018, P.steelDark);
+      if (active) {
+        f.box(e, mu, hoodY + 0.008, mv, 0.026, 0.014, 0.016, rgb('#fff4d0'), { e: 2.86 });
+      }
+    }
+    // Hazard stripes framing the launch pad + cryogenic pressure vent stack
+    f.box(s, lu - padW * 0.5 - 0.02, 0.014, lv, 0.016, 0.005, padW * 0.72, wc(P.yellow));
+    f.cyl(m, loxU1 - loxR * 0.7, 0.014, loxV - loxR * 0.85, 0.008, 0.14, wc(P.white), 6);
+    // Miniature yellow support crawler-transporter parked along the crawlerway
+    if (!boarded && hu >= 0.85) {
+      const cu = (vabU1 + lu - padW * 0.5) * 0.5;
+      f.box(s, cu, 0.017, lv + 0.02, 0.12, 0.014, 0.088, rgb('#25282e'));
+      f.box(m, cu, 0.031, lv + 0.02, 0.105, 0.016, 0.078, wc(P.yellow), { top: wc(P.steel) });
+    }
+  });
 }
 
 export const LANDMARK_BUILDERS: Record<LandmarkStructureType, (lot: Lot) => void> = {

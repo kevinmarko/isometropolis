@@ -190,6 +190,10 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  vec3 hue = vColor.rgb / vmax;',
           '  vec3 glowCol = mix(uGlow, hue * mix(vec3(1.0), uGlow, 0.25) * 1.1, 0.62);',
           '  float vE = vEmis >= 2.0 ? vEmis - 2.0 : vEmis;',
+          // Legacy opaque road lamp-pool discs (surfaceRoads.ts emitLampPool uses 2.012 / 2.026): discard so they
+          // never paint opaque beige circles over dark asphalt roads by day or hard-edged coasters at night;
+          // Renderer3D.lampPoolMesh handles soft radial additive night pools cleanly over the real pavement.
+          '  if (vEmis > 2.005 && vEmis < 2.04) discard;',
           // Coloured wash (club-red stadium cushions): emissive + 3.0 glows steadily in the surface's own colour,
           // without the warm lamp tint, which would turn a deep red orange.
           '  if (vEmis >= 3.0 && vEmis < 4.0) { vE = vEmis - 3.0; glowCol = hue; }',
@@ -253,7 +257,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
         ].join('\n')
       );
   };
-  mat.customProgramCacheKey = () => `emis6-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
+  mat.customProgramCacheKey = () => `emis7-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
 }
 
 /** Sky-reflection only (no aEmis attribute required), for painted metal. */

@@ -206,9 +206,15 @@ export class Frame {
       dst.useEmis = true;
     }
   }
-  dome(bat: GeoBatch, u: number, y: number, v: number, r: number, col: RGB, seg = 10, rings = 4, hScale = 1): void {
+  dome(bat: GeoBatch, u: number, y: number, v: number, r: number, col: RGB, seg = 10, rings = 4, hScale = 1, e = 0): void {
+    const dst = bat.sink ?? bat;
+    const start = dst.emis.length;
     const q = this.p(u, y, v);
     bat.dome(q[0], q[1], q[2], r, col, seg, rings, hScale);
+    if (e > 0) {
+      for (let i = start; i < dst.emis.length; i++) dst.emis[i] = e;
+      dst.useEmis = true;
+    }
   }
   quad(bat: GeoBatch, a: V3, b: V3, c: V3, d: V3, col: RGB, e = 0): void {
     bat.quad(this.p(a[0], a[1], a[2]), this.p(b[0], b[1], b[2]), this.p(c[0], c[1], c[2]), this.p(d[0], d[1], d[2]), col, e);
@@ -1860,7 +1866,7 @@ export function domeOnDrum(f: Frame, u: number, v: number, y: number, r: number,
         const a = (i / 8) * Math.PI * 2 + 0.2;
         const ca = Math.cos(a), sa = Math.sin(a);
         const isLit = lit > 0 && i % 3 !== 0;
-        f.face(isLit ? f.b.e : s, u + ca * r, v + sa * r, ca, sa, -0.012, 0.012, wy0, wy1, P.winDay, isLit ? 1 : 0, 0.004);
+        f.face(isLit ? f.b.e : s, u + ca * r, v + sa * r, ca, sa, -0.012, 0.012, wy0, wy1, P.winDay, isLit ? 2.65 : 0, 0.004);
       }
     }
   }
@@ -1883,7 +1889,7 @@ export function clockFace(f: Frame, cu: number, cv: number, nu: number, nv: numb
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
     const p = (a: number): V3 => [c[0] + tu * Math.cos(a) * r, y + Math.sin(a) * r, c[2] + tv * Math.cos(a) * r];
-    f.tri(isLit ? f.b.e : f.b.s, c, p(a0), p(a1), isLit ? rgb('#efe6c8') : shade(rgb('#efe6c8'), 0.72), isLit ? 1 : 0);
+    f.tri(isLit ? f.b.e : f.b.s, c, p(a0), p(a1), isLit ? rgb('#efe6c8') : shade(rgb('#efe6c8'), 0.72), isLit ? 2.78 : 0);
   }
   f.face(f.b.s, cu, cv, nu, nv, -r * 0.08, r * 0.08, y, y + r * 0.8, rgb('#2a2a2a'), 0, 0.008);
 }
@@ -1910,7 +1916,7 @@ function lampPostRaw(f: Frame, u: number, v: number, y: number, h: number, lit: 
   f.box(f.b.m, u, y, v, 0.007, h - 0.049, 0.007, P.steelDark);
   f.box(f.b.s, u, y + h - 0.049, v, 0.019, 0.004, 0.019, LAMP_HEAD);
   // lens is emissive only when the lot is powered; otherwise a dull unlit glass body (nothing emissive on dark lots)
-  if (lit) f.box(f.b.e, u, y + h - 0.045, v, 0.016, 0.024, 0.016, LAMP_LENS, { e: 1 });
+  if (lit) f.box(f.b.e, u, y + h - 0.045, v, 0.016, 0.024, 0.016, LAMP_LENS, { e: 2.75 });
   else f.box(f.b.s, u, y + h - 0.045, v, 0.016, 0.024, 0.016, rgb('#8b9096'));
   f.cyl(f.b.s, u, y + h - 0.021, v, 0.014, 0.016, LAMP_HEAD, 4, 0);
 }

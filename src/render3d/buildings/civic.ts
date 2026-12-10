@@ -1477,9 +1477,10 @@ function buildAcademy(lot: Lot): void {
   }
 
   if (era >= 4) {
-    // Modern Science Academy & Planetarium (AD2/AD4 slate glass + limestone, zero banned hex)
+    // Modern Science Academy & Planetarium: faceted aluminum observatory dome, open telescope slit, celestial ring & armillary plaza
     const wall = wc(P.modern[0]);
     const trim = wc(P.limestone[2]);
+    const on = lit > 0 && !boarded;
     const topY = chamferedBlock(f, u0, v0, u1, v1, plazaY, 2, Math.min(0.11, (u1 - u0) * 0.16), {
       wall,
       trim,
@@ -1491,19 +1492,74 @@ function buildAcademy(lot: Lot): void {
     }, seed);
     const cv = (v0 + v1) / 2;
     const dr = Math.min(0.22, (u1 - u0) * 0.3, (v1 - v0) * 0.32);
-    // Raised octagonal observatory plinth + slate/copper dome
-    f.cyl(s, 0, topY, cv, dr * 1.15, 0.024, trim, 8);
-    const dTop = domeOnDrum(f, 0, cv, topY + 0.024, dr, 0.065, wall, wc(P.copperDark), false, boarded ? 0 : lit);
-    // Grounded meridian shutter rib along dome apex (no floating box)
-    f.box(m, 0, topY + 0.024 + 0.03 + 0.065 + 0.015, cv + dr * 0.45, 0.026, dr * 0.8, dr * 0.7, P.steelDark);
-    void dTop;
-    emitFrontEntry(f, 0, v1, plazaY, 0.048, 0.095, trim, wc(P.door));
+    // Stepped octagonal planetarium plinth + pure-hue celestial equatorial accent band (`3.28`)
+    f.cyl(s, 0, topY, cv, dr * 1.18, 0.026, trim, 10);
+    f.cyl(s, 0, topY + 0.026, cv, dr * 1.04, 0.068, wall, 12);
+    if (on) {
+      f.cyl(f.b.e, 0, topY + 0.076, cv, dr * 1.07, 0.013, rgb('#5cb4e8'), 12, dr * 1.07, undefined, 3.28);
+    }
+    const domeY = topY + 0.094;
+    // Unlit moonlit brushed-aluminum observatory dome sliced by a true spherical meridian shutter & warm interior lab glow (`2.42`)
+    f.dome(s, 0, domeY, cv, dr, boarded ? rgb('#485058') : wc(rgb('#d5dfe4')), 14, 5, 0.96);
+    const slitPt = (u: number, p: number, rr: number): V3 => [u, domeY + Math.sin(p) * rr * 0.96, cv + Math.cos(p) * rr];
+    const slitSegs = 8;
+    const pMin = 0.08, pMax = Math.PI * 0.64;
+    for (let k = 0; k < slitSegs; k++) {
+      const p0 = pMin + (k / slitSegs) * (pMax - pMin);
+      const p1 = pMin + ((k + 1) / slitSegs) * (pMax - pMin);
+      const isOpen = (p0 + p1) * 0.5 < 0.98;
+      const slitBat = isOpen && on ? f.b.e : s;
+      const slitCol = isOpen ? (on ? rgb('#ffdca0') : rgb('#1a222b')) : P.steelDark;
+      const slitE = isOpen && on ? 2.42 : 0;
+      const rSlit = dr + 0.005;
+      f.quad(slitBat, slitPt(-0.022, p0, rSlit), slitPt(0.022, p0, rSlit), slitPt(0.022, p1, rSlit), slitPt(-0.022, p1, rSlit), slitCol, slitE);
+      // Twin raised shutter arch rails hugging the hemisphere
+      const rRail = dr + 0.009;
+      for (const sgn of [-1, 1]) {
+        const ra = sgn < 0 ? -0.031 : 0.022;
+        const rb = sgn < 0 ? -0.022 : 0.031;
+        f.quad(m, slitPt(ra, p0, rRail), slitPt(rb, p0, rRail), slitPt(rb, p1, rRail), slitPt(ra, p1, rRail), P.steelDark);
+      }
+    }
+    // Cantilevered glass planetarium entrance marquee cleanly above `emitFrontEntry` (`plazaY + 0.130`) + warm fascia edge (`2.58`)
+    f.rbox(s, -0.1, v1 + 0.002, 0.1, v1 + 0.052, plazaY + 0.13, 0.012, P.steelDark, { top: trim });
+    if (on) {
+      f.face(f.b.e, 0, v1 + 0.052, 0, 1, -0.092, 0.092, plazaY + 0.132, plazaY + 0.14, rgb('#fff4dc'), 2.58, 0.002);
+    }
+    emitFrontEntry(f, 0, v1, plazaY, 0.048, 0.086, trim, wc(P.door));
+    detail(f, () => {
+      // Upward-angled (~38°) brass astronomical refractor telescope emerging cleanly out of the open meridian slit
+      const tP0: V3 = [0, domeY + dr * 0.42, cv + dr * 0.48];
+      const tP1: V3 = [0, domeY + dr * 0.88, cv + dr * 1.04];
+      const tCol = wc(P.gold);
+      const tR0 = 0.015, tR1 = 0.012;
+      const dx = tP1[1] - tP0[1], dz = tP1[2] - tP0[2];
+      const tLen = Math.hypot(dx, dz) || 1;
+      const ny = -dz / tLen, nz = dx / tLen;
+      for (let i = 0; i < 6; i++) {
+        const a0 = (i / 6) * Math.PI * 2, a1 = ((i + 1) / 6) * Math.PI * 2;
+        const q = (p: V3, rRad: number, a: number): V3 => [
+          p[0] + Math.cos(a) * rRad,
+          p[1] + Math.sin(a) * ny * rRad,
+          p[2] + Math.sin(a) * nz * rRad,
+        ];
+        f.quad(m, q(tP0, tR0, a0), q(tP0, tR0, a1), q(tP1, tR1, a1), q(tP1, tR1, a0), tCol);
+        f.tri(m, tP1, q(tP1, tR1, a0), q(tP1, tR1, a1), shade(tCol, 0.85));
+      }
+      if (!boarded && hu >= 0.48) {
+        const au = -hu + 0.1, av = hv - 0.09;
+        f.box(s, au, plazaY, av, 0.036, 0.036, 0.036, trim);
+        f.cyl(m, au, plazaY + 0.036, av, 0.022, 0.006, wc(P.gold), 8);
+        f.cyl(m, au, plazaY + 0.042, av, 0.005, 0.032, wc(P.gold), 6);
+      }
+    });
     return;
   }
 
-  // Classical Observatory / Lyceum (grounded pedestal clears 0.04 parapet)
+  // Classical Observatory / Lyceum: stepped stone pedestal, ribbed teal observatory dome with telescope shutter & 4-column portico
   const wall = wc(P.limestone[2]);
   const trim = wc(P.limestone[3]);
+  const on = lit > 0 && !boarded;
   const topY = windowedBlock(f, u0, v0, u1, v1 - 0.04, plazaY, 2, {
     wall,
     trim,
@@ -1514,13 +1570,21 @@ function buildAcademy(lot: Lot): void {
   }, seed);
   const cv = (v0 + v1 - 0.04) / 2;
   const dr = Math.min(0.2, (u1 - u0) * 0.28, (v1 - 0.04 - v0) * 0.3);
-  f.rbox(s, -dr * 1.12, cv - dr * 1.12, dr * 1.12, cv + dr * 1.12, topY, 0.044, trim);
-  domeOnDrum(f, 0, cv, topY + 0.044, dr, 0.08, wall, wc(TEAL), true, boarded ? 0 : lit);
+  f.rbox(s, -dr * 1.15, cv - dr * 1.15, dr * 1.15, cv + dr * 1.15, topY, 0.044, trim);
+  const dTop = domeOnDrum(f, 0, cv, topY + 0.044, dr, 0.08, wall, wc(TEAL), true, boarded ? 0 : lit);
+  if (on) {
+    f.cyl(f.b.e, 0, dTop - 0.126, cv, dr * 0.24, 0.034, WARM_LAMP, 8, dr * 0.24, undefined, 2.72);
+  }
   const portHalf = Math.min(0.16, (u1 - u0) * 0.26);
   portico(f, -portHalf, portHalf, v1 + 0.02, 0.06, plazaY, FLOOR_H * 1.35, 4, trim, true, wc(P.copper));
   if (!boarded) {
     f.tree(-hu + 0.08, hv - 0.08, 0.44, r(4));
-    detail(f, () => propBanners(f, portHalf + 0.07, v1 - 0.04, plazaY + 0.07, wc(rgb('#2f4f7a'))));
+    detail(f, () => {
+      // Gilded pediment medallion + brass observatory shutter track + scholarly banners & garden hedge
+      f.cyl(m, 0, plazaY + FLOOR_H * 1.35 + 0.042, v1 + 0.026, 0.015, 0.008, wc(P.gold), 8);
+      propBanners(f, portHalf + 0.07, v1 - 0.04, plazaY + 0.07, wc(rgb('#2f4f7a')));
+      f.box(s, hu - 0.12, plazaY, hv - 0.06, 0.07, 0.02, 0.036, wc(P.hedge));
+    });
   }
 }
 
@@ -2021,42 +2085,51 @@ function buildTransitDepot(lot: Lot): void {
     });
   }
 
-  // Twin AD2/AD4 reflective sky-glass barrel skylight vaults + curved steel arch ribs
+  // Twin backlit sky-crystal barrel skylight vaults (soft translucent `2.11` interior glow + non-emissive dark steel end lunettes!)
   const midU = (u0 + u1) / 2;
-  const vaultCol = boarded ? rgb('#232a33') : GLASS_DAY;
-  const vaultE = lit > 0 && !boarded ? 0.55 : 0;
+  const on = lit > 0 && !boarded;
+  const vaultCol = boarded ? rgb('#363e46') : rgb('#a8c8d4');
   for (const [vu0, vu1] of [[u0, midU - 0.01], [midU + 0.01, u1]]) {
-    f.barrelV(f.b.g, vu0, vu1, v0, v1, 0.008 + h, 0.09, vaultCol, 10, vaultE, wc(P.steelDark));
-    for (let k = 0; k < 4; k++) {
-      const rv = v0 + 0.02 + (k / 3) * (v1 - v0 - 0.04);
-      f.barrelV(m, vu0 - 0.002, vu1 + 0.002, rv - 0.008, rv + 0.008, 0.008 + h + 0.002, 0.092, P.steelDark, 10);
+    f.barrelV(on ? f.b.e : s, vu0, vu1, v0 + 0.012, v1 - 0.012, 0.008 + h, 0.09, vaultCol, 10, on ? 2.11 : 0);
+    // Non-emissive solid iron end lunettes at v0 & v1 + intermediate structural ribs
+    f.barrelV(m, vu0 - 0.002, vu1 + 0.002, v0, v0 + 0.012, 0.008 + h + 0.002, 0.092, P.steelDark, 10, 0, wc(P.steelDark));
+    f.barrelV(m, vu0 - 0.002, vu1 + 0.002, v1 - 0.012, v1, 0.008 + h + 0.002, 0.092, P.steelDark, 10, 0, wc(P.steelDark));
+    for (const frac of [0.33, 0.67]) {
+      const rv = v0 + frac * (v1 - v0);
+      f.barrelV(m, vu0 - 0.002, vu1 + 0.002, rv - 0.007, rv + 0.007, 0.008 + h + 0.002, 0.092, P.steelDark, 10);
     }
-    // Arched limestone bay portals + recessed roll-up doors + steel canopy awning
+    // Arched limestone bay portals + recessed roll-up doors + steel canopy awning + warm bay soffit lights
     const cu = (vu0 + vu1) / 2;
     const hw = Math.min(0.11, (vu1 - vu0) * 0.34);
     archFace(f, s, cu, v1, 0, 1, 0, hw + 0.015, 0.008, 0.155, stone, 0, 0.004);
     archFace(f, s, cu, v1, 0, 1, 0, hw, 0.008, 0.14, P.steelDark, 0, 0.007);
     awning(f, 0, vu0 + 0.02, vu1 - 0.02, v1, 0.165, 0.055, wc(P.slateDark), 0.02);
+    if (on) f.box(f.b.e, cu, 0.155, v1 + 0.024, hw * 1.2, 0.007, 0.012, WARM_LAMP, { e: 2.62 });
   }
 
-  // Forecourt passenger island + glazed shelter + bench + parked transit coach
+  // Forecourt passenger island + glazed shelter (non-emissive top + warm under-canopy light) + departure totem + transit coach
   const islV0 = hv - 0.11, islV1 = hv - 0.03;
   pad(f, u0, islV0, 0.02, islV1, wc(P.paving), 0.008, 0.008);
   f.box(m, u0 + 0.06, 0.016, (islV0 + islV1) / 2, 0.008, 0.065, 0.008, P.steelDark);
   f.box(m, u0 + 0.18, 0.016, (islV0 + islV1) / 2, 0.008, 0.065, 0.008, P.steelDark);
-  f.rbox(f.b.g, u0 + 0.04, islV0 + 0.01, u0 + 0.2, islV1 - 0.01, 0.081, 0.008, GLASS_VAULT);
+  f.rbox(s, u0 + 0.04, islV0 + 0.01, u0 + 0.2, islV1 - 0.01, 0.081, 0.008, wc(P.steelDark), { top: wc(rgb('#9ab4c0')) });
+  if (on) f.rbox(f.b.e, u0 + 0.055, islV0 + 0.02, u0 + 0.185, islV1 - 0.02, 0.076, 0.004, rgb('#ffe6a8'), { e: 2.48 });
   if (!boarded) {
     bench(f, u0 + 0.12, (islV0 + islV1) / 2, true, 0.016);
     lampPost(f, -0.02, (islV0 + islV1) / 2, 0.016, 0.085, lit > 0);
-    // Illuminated bus departure schedule totem & painted bay lane markings
+    // Steady illuminated bus departure schedule totem (`2.68`) & painted bay lane markings
     detail(f, () => {
       f.box(m, u0 + 0.21, 0.016, (islV0 + islV1) / 2, 0.014, 0.072, 0.024, P.steelDark);
-      if (lit > 0) f.box(f.b.e, u0 + 0.218, 0.046, (islV0 + islV1) / 2, 0.005, 0.032, 0.018, WARM_LAMP, { e: 0.88 });
+      if (on) f.box(f.b.e, u0 + 0.218, 0.046, (islV0 + islV1) / 2, 0.005, 0.032, 0.018, WARM_LAMP, { e: 2.68 });
       f.flat(s, 0.08, v1 + 0.02, 0.1, hv - 0.03, 0.01, rgb('#e2b23a'));
     });
-    // Parked transit coach
-    f.box(m, u1 - 0.11, 0.014, hv - 0.075, 0.13, 0.034, 0.042, civCol, { top: P.white });
-    f.box(f.b.g, u1 - 0.11, 0.032, hv - 0.075, 0.11, 0.012, 0.044, WIN_DAY);
+    // Detailed parked transit coach (roof HVAC pod, illuminated amber destination sign, windshield & wheels)
+    f.box(m, u1 - 0.11, 0.014, hv - 0.075, 0.14, 0.036, 0.044, civCol, { top: P.white });
+    f.box(f.b.g, u1 - 0.11, 0.034, hv - 0.075, 0.118, 0.012, 0.046, WIN_DAY);
+    detail(f, () => {
+      f.box(s, u1 - 0.11, 0.05, hv - 0.075, 0.055, 0.008, 0.03, wc(P.hvac));
+      if (on) f.box(f.b.e, u1 - 0.181, 0.04, hv - 0.075, 0.004, 0.008, 0.028, rgb('#ffd87a'), { e: 2.66 });
+    });
   }
   emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: 0.008, towerAlign: 'pos' });
   detail(f, () => {
@@ -2104,10 +2177,15 @@ function buildMetroStation(lot: Lot): void {
   f.rbox(m, -swU - 0.032, pitV0, -swU + 0.002, pitV1 + 0.002, deckY + 0.055, 0.01, iron);
   f.rbox(m, swU - 0.002, pitV0, swU + 0.032, pitV1 + 0.002, deckY + 0.055, 0.01, iron);
 
-  // Open recessed dark portal pit + 4 descending granite stair treads (all y >= 0.006)
+  // Open recessed portal pit with warm backlit underground mezzanine glow (`2.42`) + 4 descending granite stair treads
+  const on = lit > 0 && !boarded;
   const stepStartV = pitV0 + (pitV1 - pitV0) * 0.38;
   f.rbox(s, -swU, pitV0, swU, stepStartV, 0.006, 0.006, DARK_RECESS);
   f.rbox(s, -swU, pitV0, swU, pitV0 + 0.05, 0.012, deckY + 0.04, DARK_RECESS);
+  if (on) {
+    // Warm underground concourse light spilling up through the open crystal arch
+    f.face(f.b.e, 0, pitV0 + 0.05, 0, 1, -swU * 0.72, swU * 0.72, 0.014, deckY + 0.038, rgb('#ffdca0'), 2.48, 0.003);
+  }
   const stepSpan = (pitV1 - stepStartV) / 4;
   for (let i = 0; i < 4; i++) {
     const vA = stepStartV + i * stepSpan;
@@ -2116,52 +2194,68 @@ function buildMetroStation(lot: Lot): void {
     f.rbox(s, -swU, vA, swU, vB, 0.006, stepTop - 0.006, shade(lime, 0.85 + i * 0.04));
   }
 
-  // 6 grounded Art Nouveau verdigris-iron colonnettes supporting curved glass barrel canopy (zero blocking bar!)
+  // 6 grounded Art Nouveau verdigris-iron colonnettes supporting open-front crystal barrel canopy (soft `2.11` glow!)
   const canY = deckY + 0.095;
   const canRise = hu >= 0.9 ? 0.145 : 0.112;
-  for (const pv of [balBackV + 0.02, (balBackV + pitV1) * 0.5, pitV1 - 0.005]) {
+  const ribVs = [balBackV + 0.02, (balBackV + pitV1) * 0.5, pitV1 - 0.005];
+  ribVs.forEach((pv, idx) => {
     for (const pu of [-swU - 0.015, swU + 0.015]) {
       f.cyl(m, pu, deckY, pv, 0.009, canY - deckY, iron, 6);
     }
-    f.barrelV(m, -swU - 0.025, swU + 0.025, pv - 0.008, pv + 0.008, canY, canRise + 0.003, iron, 10);
-  }
+    // Non-emissive solid iron lunette only on the back arch (idx === 0); front portal stays genuinely OPEN!
+    f.barrelV(m, -swU - 0.025, swU + 0.025, pv - 0.008, pv + 0.008, canY, canRise + 0.003, iron, 10, 0, idx === 0 ? iron : undefined);
+  });
   f.barrelV(
-    f.b.g,
+    on ? f.b.e : s,
     -swU - 0.02,
     swU + 0.02,
-    balBackV + 0.015,
-    pitV1,
+    balBackV + 0.029,
+    pitV1 - 0.002,
     canY,
     canRise,
-    boarded ? rgb('#232a33') : GLASS_VAULT,
+    boarded ? rgb('#363e46') : rgb('#9ec9c3'),
     10,
-    lit > 0 && !boarded ? 0.65 : 0,
-    iron
+    on ? 2.11 : 0
   );
+  // Ornate Art-Nouveau wrought-iron entrance arch finial cresting crowning the front portal
+  f.cyl(m, 0, canY + canRise + 0.002, pitV1 - 0.005, 0.008, 0.036, wc(P.gold), 6, 0.002);
 
-  // Grounded 'M' transit totem pylon (always present; warm cream-brass face when lit, never cyan!)
+  // Grounded 'M' transit totem pylon (steady warm illuminated cream-brass sign `2.68`, zero 7Hz neon flicker!)
   const pU = hu - 0.12, pV = hv - 0.11;
   f.cyl(m, pU, deckY, pV, 0.018, 0.25, P.steelDark, 8);
-  f.box(m, pU, deckY + 0.25, pV, 0.086, 0.086, 0.028, P.steelDark);
+  f.box(m, pU, deckY + 0.25, pV, 0.088, 0.088, 0.028, iron);
   f.box(
-    lit > 0 && !boarded ? f.b.e : s,
+    on ? f.b.e : s,
     pU,
     deckY + 0.26,
     pV,
     0.068,
     0.066,
     0.032,
-    lit > 0 && !boarded ? CREAM_SIGN : rgb('#5c646c'),
-    lit > 0 && !boarded ? { e: 0.9 } : {}
+    on ? CREAM_SIGN : rgb('#5c646c'),
+    on ? { e: 2.68 } : {}
   );
 
-  // Art Nouveau glowing green-and-cream subway portal globe lamps flanking the open stairwell entrance
+  // Art Nouveau steady warm portal globe lamps (`2.75`) + compact glass ticket kiosk & corner hedge planters
   detail(f, () => {
-    const globeCol = lit > 0 && !boarded ? WARM_LAMP : wc(rgb('#5c646c'));
+    const globeCol = on ? WARM_LAMP : wc(rgb('#5c646c'));
     for (const side of [-1, 1]) {
       const gu = side * (swU + 0.016);
       f.cyl(m, gu, deckY + 0.065, pitV1 + 0.006, 0.006, 0.042, iron, 5);
-      f.box(lit > 0 && !boarded ? f.b.e : s, gu, deckY + 0.107, pitV1 + 0.006, 0.02, 0.02, 0.02, globeCol, lit > 0 && !boarded ? { e: 0.9 } : {});
+      f.box(on ? f.b.e : s, gu, deckY + 0.107, pitV1 + 0.006, 0.022, 0.022, 0.022, globeCol, on ? { e: 2.75 } : {});
+    }
+    if (!boarded) {
+      // Compact Art-Nouveau fare-card ticket kiosk tucked on left plaza flank
+      const ku = -hu + 0.11, kv = -0.02;
+      if (ku + 0.04 < -swU - 0.04) {
+        f.box(s, ku, deckY, kv, 0.055, 0.072, 0.075, iron, { top: wc(P.copper) });
+        if (on) f.box(f.b.e, ku + 0.029, deckY + 0.034, kv, 0.004, 0.024, 0.036, rgb('#ffe6a8'), { e: 2.58 });
+      }
+      // Clipped limestone boxwood planters framing rear plaza corners
+      for (const sgn of [-1, 1]) {
+        f.box(s, sgn * (hu - 0.1), deckY, -hv + 0.1, 0.085, 0.018, 0.065, lime);
+        f.box(s, sgn * (hu - 0.1), deckY + 0.018, -hv + 0.1, 0.065, 0.02, 0.045, wc(P.hedge));
+      }
     }
   });
 
@@ -2734,25 +2828,61 @@ function buildShrine(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.marble[1]), 0, 0.014);
 
   if (era <= 1) {
-    // Megalithic stone circle + sacred timber baldachin
+    // Megalithic stone circle: 3 solid Stonehenge-style trilithon arches (local polar quads, 100% seated & f.rot-invariant!) + tall baldachin + visible altar hearth
+    const on = lit > 0 && !boarded;
     const ringR = Math.min(hu, hv) * 0.56;
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      f.box(s, Math.cos(a) * ringR, 0.014, Math.sin(a) * ringR, 0.05, 0.11 + (i % 2) * 0.03, 0.04, wc(LIME_LO), { rotY: -a });
+    const menhir = wc(LIME_LO);
+    const lintelTop = shade(menhir, 0.94);
+    const lintelSide = shade(menhir, 0.85);
+    for (let p = 0; p < 3; p++) {
+      const pairA = (p / 3) * Math.PI * 2 + 0.35;
+      const a0 = pairA - 0.24, a1 = pairA + 0.24;
+      const mh = 0.132 + p * 0.008;
+      const u0 = Math.cos(a0) * ringR, v0 = Math.sin(a0) * ringR;
+      const u1 = Math.cos(a1) * ringR, v1 = Math.sin(a1) * ringR;
+      f.cyl(s, u0, 0.014, v0, 0.028, mh, menhir, 6, 0.024);
+      f.cyl(s, u1, 0.014, v1, 0.028, mh, menhir, 6, 0.024);
+      // Rectangular stone lintel slab bridging directly across both upright menhirs (zero floating gap!)
+      const dist = Math.hypot(u1 - u0, v1 - v0) || 1;
+      const tu = (u1 - u0) / dist, tv = (v1 - v0) / dist;
+      const nu = tv, nv = -tu; // outward radial
+      const ov = 0.032, hw = 0.026;
+      const pu0 = u0 - tu * ov, pv0 = v0 - tv * ov;
+      const pu1 = u1 + tu * ov, pv1 = v1 + tv * ov;
+      const y0 = 0.014 + mh - 0.004, y1 = y0 + 0.026;
+      const A: V3 = [pu0 - nu * hw, y0, pv0 - nv * hw];
+      const B: V3 = [pu1 - nu * hw, y0, pv1 - nv * hw];
+      const C: V3 = [pu1 + nu * hw, y0, pv1 + nv * hw];
+      const D: V3 = [pu0 + nu * hw, y0, pv0 + nv * hw];
+      const A1: V3 = [A[0], y1, A[2]];
+      const B1: V3 = [B[0], y1, B[2]];
+      const C1: V3 = [C[0], y1, C[2]];
+      const D1: V3 = [D[0], y1, D[2]];
+      f.quad(s, A1, D1, C1, B1, lintelTop);
+      f.quad(s, A, B, C, D, shade(lintelSide, 0.9));
+      f.quad(s, C, D, D1, C1, lintelSide);
+      f.quad(s, A, B, B1, A1, lintelSide);
+      f.quad(s, D, A, A1, D1, lintelSide);
+      f.quad(s, B, C, C1, B1, lintelSide);
     }
-    f.box(s, 0, 0.014, 0, 0.12, 0.05, 0.1, wc(P.limestone[2]));
+    f.box(s, 0, 0.014, 0, 0.13, 0.048, 0.105, wc(P.limestone[2]));
+    // Sacred altar hearth flame clearly visible beneath raised timber baldachin at night
+    f.cyl(s, 0, 0.062, 0, 0.034, 0.012, wc(P.slateDark), 8);
+    if (on) {
+      f.cyl(f.b.e, 0, 0.074, 0, 0.024, 0.018, rgb('#ffd970'), 6, 0.018, undefined, 2.76);
+      f.cyl(f.b.e, 0, 0.092, 0, 0.018, 0.038, rgb('#ff7420'), 6, 0.002, undefined, 3.65);
+    }
     for (const [pu, pv] of [[-0.08, -0.07], [0.08, -0.07], [-0.08, 0.07], [0.08, 0.07]]) {
-      f.cyl(s, pu, 0.014, pv, 0.012, 0.13, wc(P.timber), 6);
+      f.cyl(s, pu, 0.014, pv, 0.012, 0.168, wc(P.timber), 6);
     }
-    pitchedRoof(f, -0.1, -0.09, 0.1, 0.09, 0.144, 0.07, wc(P.thatch), { kind: 'hip', overhang: 0.016, trim: wc(P.wood) });
+    pitchedRoof(f, -0.1, -0.09, 0.1, 0.09, 0.182, 0.075, wc(P.thatch), { kind: 'hip', overhang: 0.018, trim: wc(P.wood) });
     if (!boarded) {
       brazier(f, -hu + 0.12, hv - 0.09, 0.014, 0.85, lit > 0);
       brazier(f, hu - 0.12, hv - 0.09, 0.014, 0.85, lit > 0);
     }
     detail(f, () => {
-      // Offering stones, votive jars and a processional line of flat stones from the street
-      for (const du of [-0.036, 0, 0.036]) f.box(s, du, 0.064, 0.02, 0.018, 0.016 + Math.abs(du) * 0.1, 0.018, wc(du ? P.terracotta : P.gold));
-      for (let i = 0; i < 3; i++) f.flat(s, -0.025, hv - 0.2 + i * 0.055, 0.025, hv - 0.165 + i * 0.055, 0.0155, wc(P.limestone[3]));
+      for (const du of [-0.042, 0.042]) f.box(s, du, 0.062, 0.022, 0.016, 0.018, 0.016, wc(P.terracotta));
+      for (let i = 0; i < 3; i++) f.flat(s, -0.028, hv - 0.2 + i * 0.055, 0.028, hv - 0.165 + i * 0.055, 0.0155, wc(P.limestone[3]));
     });
     return;
   }
@@ -2762,21 +2892,26 @@ function buildShrine(lot: Lot): void {
     return;
   }
 
+  const on = lit > 0 && !boarded;
   const marble = wc(P.marble[0]);
   const gold = wc(P.gold);
-  // Two-tier stepped stylobate
+  // Two-tier stepped stylobate + grand marble entrance step cascade
   const sty1 = plinth(f, -hu + 0.08, -hv + 0.08, hu - 0.08, hv - 0.08, 0.014, 0.02, marble, 0);
   const sty2 = plinth(f, -hu + 0.11, -hv + 0.11, hu - 0.11, hv - 0.11, sty1, 0.018, shade(marble, 0.96), 0);
+  for (let j = 0; j < 3; j++) {
+    const sw = Math.min(hu - 0.18, 0.13 + j * 0.022);
+    f.rbox(s, -sw, hv - 0.11 + j * 0.02, sw, hv - 0.085 + j * 0.02, 0.014, 0.012 * (3 - j), shade(marble, j % 2 === 0 ? 1 : 0.95));
+  }
 
   // Separate U/V cella scaling so 2x1 and 2x2 never crash portico or detach
   const cwU = Math.min(hu - 0.14, hu * 0.48);
   const cwV = Math.min(hv - 0.22, hv * 0.42);
   const cellaH = 0.2;
   f.rbox(s, -cwU, -cwV, cwU, cwV, sty2, cellaH, shade(marble, 0.94));
-  // Sanctuary portal door (warm glow when lit, dark door when unlit)
+  // Steady warm sanctuary portal door (`2.58` — stays glowing all night!)
   archFace(
     f,
-    lit > 0 && !boarded ? f.b.e : s,
+    on ? f.b.e : s,
     0,
     cwV,
     0,
@@ -2784,29 +2919,48 @@ function buildShrine(lot: Lot): void {
     0,
     Math.min(0.052, cwU * 0.35),
     sty2,
-    sty2 + 0.14,
-    lit > 0 && !boarded ? WARM_GLOW : wc(P.door),
-    lit > 0 && !boarded ? 0.85 : 0,
+    sty2 + 0.145,
+    on ? WARM_GLOW : wc(P.door),
+    on ? 2.58 : 0,
     0.005
   );
 
-  // Flush classical portico (copper/terracotta pediment, warm AD2/AD4 palette)
+  // Flush classical portico + properly seated pediment medallion, corner & apex acroteria, warm frieze wash (`2.44`)
   const pDepth = Math.min(0.14, Math.max(0.08, hv - 0.09 - cwV));
   const pFront = cwV + pDepth;
   const pHalfU = Math.min(cwU + 0.03, hu - 0.12);
-  portico(f, -pHalfU, pHalfU, pFront, pDepth, sty2, 0.165, 4, marble, true, wc(era >= 4 ? TEAL : P.terracotta));
+  const pedTop = portico(f, -pHalfU, pHalfU, pFront, pDepth, sty2, 0.165, 4, marble, true, wc(era >= 4 ? TEAL : P.terracotta));
+  const pedBase = sty2 + 0.035 + 0.165 + 0.04;
+  f.box(f.b.m, 0, pedBase + 0.018, pFront + 0.016, 0.032, 0.032, 0.006, gold);
+  f.cyl(f.b.m, 0, pedTop, pFront - 0.006, 0.011, 0.026, gold, 6, 0.002);
+  for (const au of [-pHalfU + 0.01, pHalfU - 0.01]) {
+    f.cyl(f.b.m, au, pedBase, pFront - 0.006, 0.01, 0.024, gold, 6, 0.002);
+  }
+  if (on) {
+    f.face(f.b.e, 0, pFront + 0.005, 0, 1, -pHalfU, pHalfU, sty2 + 0.21, sty2 + 0.222, WARM_GLOW, 2.44, 0.003);
+    for (const side of [-1, 1]) {
+      f.face(f.b.e, side * cwU, 0, side, 0, -cwV * 0.35, cwV * 0.35, sty2 + 0.06, sty2 + 0.145, WARM_GLOW, 2.38, 0.004);
+    }
+  }
 
-  // Grounded dome on drum seated on cella top (sty2 + cellaH = 0.252)
-  domeOnDrum(f, 0, 0, sty2 + cellaH, Math.min(cwU, cwV) * 0.72, 0.055, marble, gold, era >= 3, boarded ? 0 : lit);
+  // Grounded dome on drum seated on cella top + gilded dome lantern crown
+  const dTop = domeOnDrum(f, 0, 0, sty2 + cellaH, Math.min(cwU, cwV) * 0.72, 0.055, marble, gold, era >= 3, boarded ? 0 : lit);
+  if (on) {
+    f.cyl(f.b.e, 0, dTop - 0.004, 0, 0.016, 0.022, WARM_LAMP, 8, 0.012, undefined, 2.68);
+  }
 
   if (!boarded) {
     brazier(f, -hu + 0.12, hv - 0.08, 0.014, 0.85, lit > 0);
     brazier(f, hu - 0.12, hv - 0.08, 0.014, 0.85, lit > 0);
   }
   detail(f, () => {
-    // Stone lanterns by the steps and offering jars beside the sanctuary door
+    // Classical pilasters along the marble cella flanks, proud glowing stone-lantern collars (`2.62`) & offering jars
     for (const side of [-1, 1]) {
+      for (const pv of [-cwV * 0.55, 0, cwV * 0.55]) {
+        f.box(s, side * (cwU + 0.005), sty2, pv, 0.01, cellaH - 0.01, 0.02, marble);
+      }
       propStoneLantern(f, side * 0.18, hv - 0.045, 0.014, wc(P.limestone[1]));
+      if (on) f.box(f.b.e, side * 0.18, 0.051, hv - 0.045, 0.028, 0.011, 0.028, WARM_LAMP, { e: 2.62 });
       f.cyl(s, side * (pHalfU - 0.01), sty2, pFront + 0.012, 0.012, 0.028, wc(P.terracotta), 6, 0.008);
     }
   });
@@ -2994,76 +3148,134 @@ function buildWatchtower(lot: Lot): void {
     h: 0.008,
   });
 
+  const on = lit > 0 && !boarded;
   if (era <= 1) {
-    // Timber palisade watchtower with thatch pitched hip roof
+    // Timber palisade watchtower with mid-deck bracing, notched fighting parapet, thatch roof & lookout signal fire
+    const timber = wc(P.timber), wood = wc(P.wood), woodLt = wc(P.woodLight);
     for (const [pu, pv] of [[-0.1, -0.1], [0.1, -0.1], [-0.1, 0.1], [0.1, 0.1]]) {
-      f.cyl(s, pu, plazaY, pv, 0.018, 0.28, wc(P.timber), 6);
+      f.cyl(s, pu, plazaY, pv, 0.018, 0.28, timber, 6);
     }
-    f.box(s, 0, plazaY + 0.13, 0, 0.2, 0.015, 0.2, wc(P.wood));
-    f.box(s, 0, plazaY + 0.28, 0, 0.26, 0.06, 0.26, wc(P.woodLight));
-    const rTop = pitchedRoof(f, -0.13, -0.13, 0.13, 0.13, plazaY + 0.34, 0.11, wc(P.thatch), {
+    // Horizontal cross-ties & timber mid-deck
+    f.box(s, 0, plazaY + 0.13, 0, 0.2, 0.016, 0.2, wood);
+    f.box(s, 0, plazaY + 0.275, 0, 0.275, 0.016, 0.275, timber);
+    f.box(s, 0, plazaY + 0.291, 0, 0.26, 0.055, 0.26, woodLt);
+    // Corner timber shield posts framing a taller, visibly lit sentry gallery
+    for (const [pu, pv] of [[-0.12, -0.12], [0.12, -0.12], [-0.12, 0.12], [0.12, 0.12]]) {
+      f.box(s, pu, plazaY + 0.346, pv, 0.024, 0.068, 0.024, timber);
+    }
+    const rTop = pitchedRoof(f, -0.138, -0.138, 0.138, 0.138, plazaY + 0.414, 0.115, wc(P.thatch), {
       kind: 'hip',
-      overhang: 0.018,
-      trim: wc(P.wood),
+      overhang: 0.02,
+      trim: wood,
     });
+    // Forward-mounted lookout signal fire-basket + corner sconce torches clearly visible below roof eave at night
+    if (on) {
+      f.cyl(f.b.e, 0, plazaY + 0.354, 0.125, 0.026, 0.016, rgb('#ffd970'), 6, 0.02, undefined, 2.78);
+      f.cyl(f.b.e, 0, plazaY + 0.37, 0.125, 0.018, 0.032, rgb('#ff7220'), 6, 0.003, undefined, 3.68);
+      for (const sgn of [-1, 1]) {
+        f.box(f.b.e, sgn * 0.122, plazaY + 0.358, 0.128, 0.016, 0.018, 0.016, WARM_LAMP, { e: 2.72 });
+      }
+    }
     if (!boarded) {
       brazier(f, 0.2, 0.2, plazaY, 0.85, lit > 0);
       flagPole(f, 0, 0, rTop, 0.11, civCol);
     }
     detail(f, () => {
-      propLadder(f, 0, 0.1, 0, 1, plazaY, plazaY + 0.28, wc(P.wood), 0.012);
+      propLadder(f, 0, 0.1, 0, 1, plazaY, plazaY + 0.29, wood, 0.012);
       for (let i = 0; i < 2; i++) f.box(s, -0.22, plazaY + i * 0.018, 0.02, 0.05, 0.017, 0.11 - i * 0.03, wc(i ? P.woodLight : P.wood));
+      // Sharpened palisade stakes along rear and side perimeter
+      for (let k = -2; k <= 2; k++) {
+        f.cyl(s, k * 0.12, plazaY, -hv + 0.06, 0.012, 0.068, timber, 5, 0.002);
+      }
     });
     return;
   }
 
   if (era >= 4) {
-    // Concrete & steel observation bunker watchtower with panoramic glass cabin
+    // Modern Armored Concrete & Steel Observation Watchtower with grounded entrance vestibule & cool radar-cyan cabin
     const conc = wc(P.concrete[2]);
     f.cyl(s, 0, plazaY, 0, 0.22, 0.07, shade(conc, 0.88), 8, 0.17);
     f.cyl(s, 0, plazaY + 0.07, 0, 0.15, 0.34, conc, 8, 0.13);
+    f.rbox(s, -0.046, 0.135, 0.046, 0.202, plazaY, 0.074, shade(conc, 0.92));
+    archFace(f, s, 0, 0.202, 0, 1, 0, 0.032, plazaY, plazaY + 0.064, wc(P.steelDark), 0, 0.004);
     const cabY = plazaY + 0.41;
-    f.rbox(s, -0.17, -0.17, 0.17, 0.17, cabY, 0.025, shade(conc, 0.92));
-    f.rbox(lit > 0 && !boarded ? f.b.e : f.b.g, -0.155, -0.155, 0.155, 0.155, cabY + 0.025, 0.065, lit > 0 && !boarded ? WARM_GLOW : GLASS_DAY, lit > 0 && !boarded ? { e: 0.5 } : {});
-    f.rbox(s, -0.18, -0.18, 0.18, 0.18, cabY + 0.09, 0.02, P.steelDark);
-    if (lit > 0 && !boarded) {
-      beacon(f, 0, 0, cabY + 0.11, 0.08);
-    } else {
-      f.cyl(m, 0, cabY + 0.11, 0, 0.006, 0.08, P.steelDark, 6);
+    // Cantilevered armored observation catwalk slab + steel safety rail posts
+    f.rbox(s, -0.195, -0.195, 0.195, 0.195, cabY, 0.025, shade(conc, 0.92));
+    // Pure-hue cool radar-cyan panoramic cabin glass (`3.26` — stays vivid all night!) + dark steel corner mullions
+    f.rbox(on ? f.b.e : f.b.g, -0.155, -0.155, 0.155, 0.155, cabY + 0.025, 0.068, on ? rgb('#6eb8d4') : GLASS_DAY, on ? { e: 3.26 } : {});
+    for (const [mu, mv] of [[-0.157, -0.157], [0.157, -0.157], [-0.157, 0.157], [0.157, 0.157]]) {
+      f.box(m, mu, cabY + 0.025, mv, 0.014, 0.068, 0.014, P.steelDark);
+    }
+    f.rbox(s, -0.185, -0.185, 0.185, 0.185, cabY + 0.093, 0.02, P.steelDark);
+    // Twin downward security floodlights under roof overhang (`2.72`)
+    if (on) {
+      for (const sgn of [-1, 1]) {
+        f.box(f.b.e, sgn * 0.11, cabY + 0.084, 0.178, 0.036, 0.008, 0.012, WARM_LAMP, { e: 2.72 });
+      }
+    }
+    // Rooftop surveillance radar pedestal + tilted dish + comms mast with steady ruby aviation beacon (`3.85`)
+    f.cyl(m, -0.06, cabY + 0.113, -0.04, 0.012, 0.042, P.steel, 6);
+    f.box(m, -0.06, cabY + 0.155, -0.04, 0.072, 0.024, 0.012, wc(P.white));
+    f.cyl(m, 0.06, cabY + 0.113, 0.04, 0.007, 0.11, P.steelDark, 6, 0.003);
+    if (on) {
+      f.box(f.b.e, 0.06, cabY + 0.223, 0.04, 0.02, 0.02, 0.02, BEACON, { e: 3.85 });
     }
     detail(f, () => {
-      // Sandbag position at the foot of the tower
+      // Catwalk safety handrail + sandbagged bunker entrance
+      for (const sgn of [-1, 1]) {
+        f.box(m, 0, cabY + 0.046, sgn * 0.19, 0.38, 0.005, 0.005, P.steel);
+        f.box(m, sgn * 0.19, cabY + 0.046, 0, 0.005, 0.005, 0.38, P.steel);
+      }
       for (const [du, y] of [[-0.036, 0], [0.036, 0], [0, 0.017]]) f.box(s, du, plazaY + y, 0.26, 0.066, 0.016, 0.03, wc(rgb('#a3906a')));
     });
     return;
   }
 
-  // Medieval octagonal battered stone tower + corbels + timber hoarding + articulated hip roof
+  // Medieval octagonal battered stone tower + grounded masonry vestibule + machicolations + hoarding + glowing torches
   const stone = wc(P.limestone[2]);
+  const timber = wc(P.timber);
   f.cyl(s, 0, plazaY, 0, 0.22, 0.08, shade(stone, 0.9), 8, 0.17);
   f.cyl(s, 0, plazaY + 0.08, 0, 0.16, 0.34, stone, 8, 0.14);
-  // Corbel brackets under overhanging timber fighting gallery
-  for (const [cu, cv, su, sv] of [[0, 0.14, 0.036, 0.05], [0, -0.14, 0.036, 0.05], [0.14, 0, 0.05, 0.036], [-0.14, 0, 0.05, 0.036]]) {
-    f.box(s, cu, plazaY + 0.385, cv, su, 0.035, sv, wc(P.timber));
+  f.rbox(s, -0.046, 0.135, 0.046, 0.202, plazaY, 0.084, shade(stone, 0.92));
+  archFace(f, s, 0, 0.202, 0, 1, 0, 0.032, plazaY, plazaY + 0.074, wc(P.door), 0, 0.004);
+  // Machicolation stone collar & corbel brackets supporting the overhanging timber fighting gallery
+  f.cyl(s, 0, plazaY + 0.378, 0, 0.155, 0.02, shade(stone, 0.94), 8, 0.175);
+  for (const [cu, cv, su, sv] of [[0, 0.145, 0.04, 0.055], [0, -0.145, 0.04, 0.055], [0.145, 0, 0.055, 0.04], [-0.145, 0, 0.055, 0.04]]) {
+    f.box(s, cu, plazaY + 0.385, cv, su, 0.035, sv, timber);
   }
-  f.box(s, 0, plazaY + 0.42, 0, 0.31, 0.08, 0.31, wc(P.timber));
-  const rTop = pitchedRoof(f, -0.155, -0.155, 0.155, 0.155, plazaY + 0.5, 0.175, wc(P.slateDark), {
+  f.box(s, 0, plazaY + 0.42, 0, 0.31, 0.085, 0.31, timber);
+  // Timber hoarding embrasure shutters & warm inner embrasure light slits on +v and +u faces
+  for (const sgn of [-1, 1]) {
+    f.box(s, sgn * 0.156, plazaY + 0.445, 0, 0.008, 0.036, 0.12, shade(timber, 0.8));
+    f.box(s, 0, plazaY + 0.445, sgn * 0.156, 0.12, 0.036, 0.008, shade(timber, 0.8));
+  }
+  if (on) {
+    f.box(f.b.e, 0, plazaY + 0.455, 0.161, 0.056, 0.016, 0.006, WARM_GLOW, { e: 2.42 });
+    f.box(f.b.e, 0.161, plazaY + 0.455, 0, 0.006, 0.016, 0.056, WARM_GLOW, { e: 2.42 });
+  }
+  const rTop = pitchedRoof(f, -0.158, -0.158, 0.158, 0.158, plazaY + 0.505, 0.18, wc(P.slateDark), {
     kind: 'hip',
-    overhang: 0.018,
-    trim: wc(P.timber),
+    overhang: 0.02,
+    trim: timber,
   });
-  // Flush arrow slits embedded cleanly into tapered octagonal faces (zero floating)
-  const slitCol = lit > 0 && !boarded ? WARM_GLOW : P.winDay;
-  const slitBat = lit > 0 && !boarded ? f.b.e : s;
-  f.box(slitBat, 0, plazaY + 0.24, 0.132, 0.024, 0.075, 0.036, slitCol, lit > 0 && !boarded ? { e: 0.9 } : {});
-  f.box(slitBat, 0.132, plazaY + 0.24, 0, 0.036, 0.075, 0.024, slitCol, lit > 0 && !boarded ? { e: 0.9 } : {});
+  // Steady candlelit arrow slits (`2.48`) + visible lower gallery torches on +v and +u (`2.74`, clearing roof eave!)
+  const slitCol = on ? WARM_GLOW : P.winDay;
+  const slitBat = on ? f.b.e : s;
+  f.box(slitBat, 0, plazaY + 0.24, 0.132, 0.024, 0.075, 0.036, slitCol, on ? { e: 2.48 } : {});
+  f.box(slitBat, 0.132, plazaY + 0.24, 0, 0.036, 0.075, 0.024, slitCol, on ? { e: 2.48 } : {});
+  if (on) {
+    for (const sgn of [-1, 1]) {
+      f.box(f.b.e, sgn * 0.12, plazaY + 0.452, 0.168, 0.016, 0.018, 0.016, WARM_LAMP, { e: 2.74 });
+    }
+    f.box(f.b.e, 0.168, plazaY + 0.452, 0, 0.016, 0.018, 0.016, WARM_LAMP, { e: 2.74 });
+  }
   if (!boarded) {
     brazier(f, Math.min(0.22, hu - 0.12), Math.min(0.22, hv - 0.12), plazaY, 0.85, lit > 0);
     flagPole(f, 0, 0, rTop, 0.12, civCol);
   }
   detail(f, () => {
     propBarrel(f, -0.2, 0.17, plazaY, wc(P.wood));
-    for (const du of [-0.046, 0.046]) f.face(s, du, 0, 0, 1, -0.02, 0.02, plazaY + 0.43, plazaY + 0.49, civCol, 0, 0.158);
+    for (const du of [-0.046, 0.046]) f.face(s, du, 0, 0, 1, -0.02, 0.02, plazaY + 0.43, plazaY + 0.49, civCol, 0, 0.162);
   });
 }
 
@@ -3084,24 +3296,76 @@ function buildCitadel(lot: Lot): void {
   const bv0 = -hv + 0.035 + bR, bv1 = hv - 0.035 - bR;
   const wallH = 0.21;
 
-  // Thick battered curtain walls with front gatehouse gap
+  // Thick battered curtain walls with crenellated stone merlons, gatehouse bartizan turrets & warm lantern
+  const on = lit > 0 && !boarded;
   const gateHW = Math.min(0.09, hu * 0.18);
+  const wallTop = 0.015 + wallH;
+  const merlonCol = shade(stone, 0.96);
   f.rbox(s, bu0, bv0 - 0.022, bu1, bv0 + 0.022, 0.015, wallH, stone);
   f.rbox(s, bu0 - 0.022, bv0, bu0 + 0.022, bv1, 0.015, wallH, stone);
   f.rbox(s, bu1 - 0.022, bv0, bu1 + 0.022, bv1, 0.015, wallH, stone);
   f.rbox(s, bu0, bv1 - 0.022, -gateHW, bv1 + 0.022, 0.015, wallH, stone);
   f.rbox(s, gateHW, bv1 - 0.022, bu1, bv1 + 0.022, 0.015, wallH, stone);
-  // Gatehouse bridge lintel + arch
-  f.rbox(s, -gateHW, bv1 - 0.024, gateHW, bv1 + 0.024, 0.14, wallH - 0.125 + 0.025, shade(stone, 0.92));
-  archFace(f, s, 0, bv1 + 0.024, 0, 1, 0, gateHW * 0.72, 0.015, 0.14, DARK_RECESS, 0, 0.004);
+  // Battlement merlons marching along curtain walls
+  const nMerl = Math.max(3, Math.round((bu1 - bu0) / 0.12));
+  for (let i = 1; i < nMerl; i++) {
+    const u = bu0 + (i / nMerl) * (bu1 - bu0);
+    f.box(s, u, wallTop, bv0 - 0.014, 0.036, 0.026, 0.016, merlonCol);
+    if (Math.abs(u) > gateHW + 0.04) f.box(s, u, wallTop, bv1 + 0.014, 0.036, 0.026, 0.016, merlonCol);
+  }
+  const nMerlV = Math.max(3, Math.round((bv1 - bv0) / 0.12));
+  for (let i = 1; i < nMerlV; i++) {
+    const v = bv0 + (i / nMerlV) * (bv1 - bv0);
+    f.box(s, bu0 - 0.014, wallTop, v, 0.016, 0.026, 0.036, merlonCol);
+    f.box(s, bu1 + 0.014, wallTop, v, 0.016, 0.026, 0.036, merlonCol);
+  }
+  // Gatehouse bridge lintel + twin flanking bartizan turrets + warm portcullis arch glow (medieval) or tactical cyan (modern)
+  f.rbox(s, -gateHW, bv1 - 0.024, gateHW, bv1 + 0.024, 0.14, wallH - 0.125 + 0.038, shade(stone, 0.92));
+  const medLitArch = on && !isModern;
+  archFace(
+    f,
+    medLitArch ? f.b.e : s,
+    0,
+    bv1 + 0.024,
+    0,
+    1,
+    0,
+    gateHW * 0.72,
+    0.015,
+    0.14,
+    medLitArch ? rgb('#e6a85c') : DARK_RECESS,
+    medLitArch ? 2.4 : 0,
+    0.004
+  );
+  if (on) {
+    f.box(f.b.e, 0, 0.148, bv1 + 0.03, 0.024, 0.016, 0.014, isModern ? rgb('#78c8e8') : WARM_LAMP, { e: isModern ? 3.26 : 2.56 });
+  }
+  for (const sgn of [-1, 1]) {
+    const tu = sgn * (gateHW + 0.022);
+    f.cyl(s, tu, 0.015, bv1 + 0.012, 0.028, wallH + 0.055, shade(stone, 0.94), 8);
+    if (!isModern) {
+      f.cyl(s, tu, wallTop + 0.055, bv1 + 0.012, 0.034, 0.05, wc(P.slate), 8, 0.002);
+    } else {
+      f.cyl(s, tu, wallTop + 0.055, bv1 + 0.012, 0.032, 0.014, wc(P.slateDark), 8);
+    }
+    if (on) {
+      f.box(f.b.e, tu, 0.16, bv1 + 0.042, 0.013, 0.036, 0.012, isModern ? rgb('#78c8e8') : WARM_GLOW, { e: isModern ? 3.26 : 2.48 });
+    }
+  }
 
-  // 4 corner octagonal bastions (conical turret cap or concrete bunker ring, zero OOB bare hip)
+  // 4 corner octagonal bastions with crenellated parapet collars + proud diagonal bastion torches / cool modern floodlights
   for (const [cu, cv] of [[bu0, bv0], [bu1, bv0], [bu0, bv1], [bu1, bv1]]) {
     f.cyl(s, cu, 0.015, cv, bR, 0.26, shade(stone, 0.94), 8);
+    f.cyl(s, cu, 0.258, cv, bR * 1.09, 0.018, shade(stone, 0.88), 8);
     if (isModern) {
-      f.cyl(s, cu, 0.275, cv, bR * 1.05, 0.025, wc(P.slate), 8);
+      f.cyl(s, cu, 0.276, cv, bR * 1.05, 0.024, wc(P.slateDark), 8);
+      if (on) f.box(f.b.e, cu, 0.301, cv, 0.022, 0.012, 0.022, rgb('#b8dcff'), { e: 3.3 });
     } else {
-      f.cyl(s, cu, 0.275, cv, bR * 1.08, 0.09, wc(P.slate), 8, 0.002);
+      f.cyl(s, cu, 0.276, cv, bR * 1.08, 0.095, wc(P.slate), 8, 0.002);
+      if (on) {
+        const su = Math.sign(cu) || 1, sv = Math.sign(cv) || 1;
+        f.box(f.b.e, cu + su * bR * 0.68, 0.242, cv + sv * bR * 0.68, 0.018, 0.02, 0.018, WARM_LAMP, { e: 2.7 });
+      }
     }
   }
 
@@ -3115,17 +3379,36 @@ function buildCitadel(lot: Lot): void {
     trim: wc(P.limestone[3]),
     roof: wc(P.slateDark),
     piers: true,
+    parapet: isModern,
     lit,
     boarded,
   }, seed);
 
-  // Grounded rooftop bulkhead + mast (directly seated, zero floating gap!)
-  f.box(s, 0, kTop, 0, Math.min(0.12, (kU1 - kU0) * 0.4), 0.044, Math.min(0.12, (kV1 - kV0) * 0.4), wc(P.limestone[3]));
-  f.cyl(m, 0, kTop + 0.044, 0.03, 0.01, 0.12, P.steelDark, 6);
-  if (lit > 0 && !boarded) {
-    f.box(f.b.e, 0, kTop + 0.164, 0.03, 0.018, 0.018, 0.018, BEACON, { e: 1 });
+  if (isModern) {
+    // Modern Command Citadel: armored rooftop communications radome + cool-cyan command slits + steady ruby beacon (`3.85`)
+    const cmdW = Math.min(0.14, (kU1 - kU0) * 0.44);
+    const cmdD = Math.min(0.14, (kV1 - kV0) * 0.44);
+    f.box(s, 0, kTop, 0, cmdW, 0.036, cmdD, wc(P.concrete[2]));
+    if (on) {
+      f.face(f.b.e, 0, cmdD * 0.5, 0, 1, -cmdW * 0.36, cmdW * 0.36, kTop + 0.012, kTop + 0.026, rgb('#78c8e8'), 3.24, 0.003);
+      f.face(f.b.e, cmdW * 0.5, 0, 1, 0, -cmdD * 0.36, cmdD * 0.36, kTop + 0.012, kTop + 0.026, rgb('#78c8e8'), 3.24, 0.003);
+    }
+    f.dome(s, -0.025, kTop + 0.036, -0.015, 0.052, wc(P.white), 10, 4, 0.9);
+    f.cyl(m, 0.045, kTop + 0.036, 0.03, 0.01, 0.13, P.steelDark, 6);
+    if (on) f.box(f.b.e, 0.045, kTop + 0.166, 0.03, 0.02, 0.02, 0.02, BEACON, { e: 3.85 });
+    if (!boarded) flagPole(f, -0.045, 0.035, kTop + 0.036, 0.15, civCol);
+  } else {
+    // Historic Stone Keep: steep pitched slate roof + 4 corner bartizan keep pinnacles + golden finial & standard
+    const kW = kU1 - kU0 - 0.02, kD = kV1 - kV0 - 0.02;
+    f.hip(s, 0, kTop, 0, kW, kD, 0.11, wc(P.slate));
+    for (const [su, sv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const pu = su * (kW * 0.44), pv = sv * (kD * 0.44);
+      f.cyl(s, pu, kTop, pv, 0.024, 0.055, shade(stone, 0.96), 6);
+      f.cyl(s, pu, kTop + 0.055, pv, 0.03, 0.055, wc(P.slate), 6, 0.002);
+    }
+    if (on) f.box(f.b.e, 0, kTop + 0.11, 0, 0.022, 0.022, 0.022, WARM_LAMP, { e: 2.68 });
+    if (!boarded) flagPole(f, 0, -0.01, kTop + 0.11, 0.15, civCol);
   }
-  if (!boarded) flagPole(f, 0, kTop + 0.044 > 0 ? -0.02 : 0, kTop + 0.044, 0.17, civCol);
   detail(f, () => {
     // Portcullis in the gate arch, regimental banners on the curtain wall and a pair of guns outside
     const gv = bv1 + 0.024;
@@ -3242,8 +3525,9 @@ function buildAmphitheater(lot: Lot): void {
   const arenaR = Math.min(hu, hv) * 0.76;
   const centerV = hv * 0.08;
 
-  // Sunken terracotta orchestra floor
+  // Sunken terracotta orchestra floor + inlaid marble center rosette medallion
   f.cyl(s, 0, plazaY, centerV, arenaR * 0.42, 0.008, wc(P.terracotta), 16);
+  f.cyl(s, 0, plazaY + 0.008, centerV, arenaR * 0.21, 0.003, wc(P.marble[0]), 12);
 
   // Non-overlapping radial arc wedge tiers (zero coplanar/box interpenetration, zero degenerate tris)
   const segs = 12;
@@ -3266,15 +3550,11 @@ function buildAmphitheater(lot: Lot): void {
     for (let i = 0; i < segs; i++) {
       const a0 = Math.PI + (i / segs) * Math.PI;
       const a1 = Math.PI + ((i + 1) / segs) * Math.PI;
-      // Inner riser (faces orchestra center)
       f.quad(s, pt(rIn, a0, yPrev), pt(rIn, a1, yPrev), pt(rIn, a1, yTop), pt(rIn, a0, yTop), riserCol);
-      // Top seating tread
       f.quad(s, pt(rOut, a0, yTop), pt(rIn, a0, yTop), pt(rIn, a1, yTop), pt(rOut, a1, yTop), col);
-      // Outer perimeter arcade wall on outermost tier
       if (tier === tiers - 1) {
         f.quad(s, pt(rOut, a1, plazaY), pt(rOut, a0, plazaY), pt(rOut, a0, yTop), pt(rOut, a1, yTop), riserCol);
       }
-      // Solid end-caps at semicircle ends (a = PI and a = 2*PI)
       if (i === 0) {
         f.quad(s, pt(rOut, a0, plazaY), pt(rIn, a0, plazaY), pt(rIn, a0, yTop), pt(rOut, a0, yTop), sideCol);
       }
@@ -3284,44 +3564,100 @@ function buildAmphitheater(lot: Lot): void {
     }
   }
 
-  // Outer buttress pilasters around cavea exterior
+  // Outer buttress pilasters + upper semicircular marble peristyle colonnade crowning the top cavea rim
   const outerR = rBase + tiers * rStep;
+  const rimR = outerR - rStep * 0.35;
+  const rimY = plazaY + tierHeights[2];
+  const marble = wc(P.marble[0]);
+  const on = lit > 0 && !boarded;
   for (let i = 1; i < 8; i++) {
     const a = Math.PI + (i / 8) * Math.PI;
-    f.box(s, Math.cos(a) * outerR, plazaY, centerV + Math.sin(a) * outerR, 0.022, tierHeights[2], 0.022, wc(P.limestone[2]), { rotY: -a });
+    f.cyl(s, Math.cos(a) * outerR, plazaY, centerV + Math.sin(a) * outerR, 0.014, tierHeights[2], wc(P.limestone[2]), 6);
+    // Upper peristyle marble column standing cleanly on the top seating gallery
+    f.cyl(s, Math.cos(a) * rimR, rimY, centerV + Math.sin(a) * rimR, 0.011, 0.068, marble, 8);
+    // Subtle warm finial lanterns crowning both ends of the semicircular marble peristyle at night
+    if (on && (i === 1 || i === 7)) {
+      const lu = Math.cos(a) * rimR, lv = centerV + Math.sin(a) * rimR;
+      f.cyl(f.b.m, lu, rimY + 0.083, lv, 0.008, 0.012, wc(P.copperDark), 6);
+      f.box(f.b.e, lu, rimY + 0.095, lv, 0.016, 0.016, 0.016, WARM_LAMP, { e: 2.66 });
+    }
+  }
+  // Smooth continuous curved marble architrave ring via local polar quads (100% tangent & f.rot-invariant!)
+  const archSegs = 12;
+  const aStart = Math.PI + (1 / 8) * Math.PI;
+  const aEnd = Math.PI + (7 / 8) * Math.PI;
+  const arIn = rimR - 0.014, arOut = rimR + 0.014;
+  const ay0 = rimY + 0.068, ay1 = rimY + 0.083;
+  const archTop = shade(marble, 0.98), archSide = shade(marble, 0.9), archBot = shade(marble, 0.84);
+  for (let i = 0; i < archSegs; i++) {
+    const a0 = aStart + (i / archSegs) * (aEnd - aStart);
+    const a1 = aStart + ((i + 1) / archSegs) * (aEnd - aStart);
+    f.quad(s, pt(arOut, a0, ay1), pt(arIn, a0, ay1), pt(arIn, a1, ay1), pt(arOut, a1, ay1), archTop);
+    f.quad(s, pt(arIn, a0, ay0), pt(arOut, a0, ay0), pt(arOut, a1, ay0), pt(arIn, a1, ay0), archBot);
+    f.quad(s, pt(arIn, a0, ay0), pt(arIn, a1, ay0), pt(arIn, a1, ay1), pt(arIn, a0, ay1), archSide);
+    f.quad(s, pt(arOut, a1, ay0), pt(arOut, a0, ay0), pt(arOut, a0, ay1), pt(arOut, a1, ay1), archSide);
+    if (i === 0) f.quad(s, pt(arOut, a0, ay0), pt(arIn, a0, ay0), pt(arIn, a0, ay1), pt(arOut, a0, ay1), archSide);
+    if (i === archSegs - 1) f.quad(s, pt(arIn, a1, ay0), pt(arOut, a1, ay0), pt(arOut, a1, ay1), pt(arIn, a1, ay1), archSide);
   }
 
-  // Unburied skene backdrop wall + forward colonnade facing orchestra
+  // Unburied skene backdrop wall + forward marble proscenium colonnade + warm stage footlights
   const skV0 = hv - 0.11, skV1 = hv - 0.05;
   const skHW = arenaR * 0.78;
   f.rbox(s, -skHW, skV0, skHW, skV1, plazaY, 0.16, stone);
-  pitchedRoof(f, -skHW, skV0, skHW, skV1, plazaY + 0.16, 0.05, wc(era >= 4 ? P.copperDark : P.terracotta), {
+  pitchedRoof(f, -skHW, skV0, skHW, skV1, plazaY + 0.16, 0.055, wc(era >= 4 ? P.copperDark : P.terracotta), {
     kind: 'gable',
     overhang: 0.012,
-    trim: wc(P.marble[0]),
+    trim: marble,
   });
-  // Street-side arched entrance on skene +v face
+  // Street-side arched entrance on skene +v face with warm recessed doorway lantern + orchestra stage arch
   archFace(f, s, 0, skV1, 0, 1, 0, 0.045, plazaY, plazaY + 0.1, wc(P.door), 0, 0.004);
+  if (on) {
+    archFace(f, f.b.e, 0, skV1, 0, 1, 0, 0.026, plazaY + 0.042, plazaY + 0.088, rgb('#ffdc98'), 2.38, 0.006);
+    archFace(f, f.b.e, 0, skV0, 0, -1, 0, 0.034, plazaY + 0.01, plazaY + 0.095, rgb('#ffdc98'), 2.55, 0.004);
+  }
   // Four marble proscenium columns cleanly in front of skene (orchestra side, zero overlap)
   for (let i = 0; i < 4; i++) {
     const cu = -skHW * 0.72 + (i / 3) * (skHW * 1.44);
-    f.cyl(s, cu, plazaY, skV0 - 0.032, 0.013, 0.13, wc(P.marble[0]), 8);
+    f.cyl(s, cu, plazaY, skV0 - 0.032, 0.013, 0.13, marble, 8);
   }
-  f.rbox(s, -skHW * 0.82, skV0 - 0.048, skHW * 0.82, skV0 - 0.014, plazaY + 0.13, 0.024, wc(P.marble[0]));
-
-  if (lit > 0 && !boarded) {
-    brazier(f, 0, centerV, plazaY + 0.008, 0.85, true);
+  f.rbox(s, -skHW * 0.82, skV0 - 0.048, skHW * 0.82, skV0 - 0.014, plazaY + 0.13, 0.024, marble);
+  // Warm stage footlights illuminating the marble proscenium colonnade at night
+  if (on) {
+    for (const fu of [-skHW * 0.5, 0, skHW * 0.5]) {
+      f.box(f.b.e, fu, plazaY + 0.008, skV0 - 0.054, 0.022, 0.01, 0.012, WARM_LAMP, { e: 2.66 });
+    }
+    brazier(f, 0, centerV, plazaY + 0.011, 0.85, true);
   }
   detail(f, () => {
-    // Statues over the stage colonnade, festival banners on the street wall and urns by the entrance
-    const marble = wc(P.marble[1]);
+    // Statues over the stage colonnade, gilded frieze medallion, radial stair risers, festival banners & Mediterranean hedges
+    const mStat = wc(P.marble[1]);
     for (const du of [-skHW * 0.55, 0, skHW * 0.55]) {
-      f.cyl(s, du, plazaY + 0.154, skV0 - 0.031, 0.011, 0.034, marble, 5, 0.007);
-      f.box(s, du, plazaY + 0.188, skV0 - 0.031, 0.012, 0.012, 0.012, marble);
+      f.cyl(s, du, plazaY + 0.154, skV0 - 0.031, 0.011, 0.034, mStat, 5, 0.007);
+      f.box(s, du, plazaY + 0.188, skV0 - 0.031, 0.012, 0.012, 0.012, mStat);
+    }
+    f.box(f.b.m, 0, plazaY + 0.138, skV0 - 0.049, skHW * 0.85, 0.008, 0.005, wc(P.gold));
+    // Radial stone stair aisles ascending cleanly along each radius (local polar quads, 100% f.rot-invariant!)
+    const stairCol = shade(marble, 0.94), stairSide = shade(marble, 0.86);
+    for (const ang of [Math.PI * 1.25, Math.PI * 1.5, Math.PI * 1.75]) {
+      for (let tier = 0; tier < tiers; tier++) {
+        const sr0 = rBase + tier * rStep + 0.004;
+        const sr1 = sr0 + rStep - 0.008;
+        const da = 0.012 / ((sr0 + sr1) * 0.5);
+        const a0 = ang - da, a1 = ang + da;
+        const sy0 = plazaY + tierHeights[tier] + 0.001, sy1 = sy0 + 0.008;
+        f.quad(s, pt(sr1, a0, sy1), pt(sr0, a0, sy1), pt(sr0, a1, sy1), pt(sr1, a1, sy1), stairCol);
+        f.quad(s, pt(sr0, a0, sy0), pt(sr0, a1, sy0), pt(sr0, a1, sy1), pt(sr0, a0, sy1), stairSide);
+        f.quad(s, pt(sr1, a1, sy0), pt(sr1, a0, sy0), pt(sr1, a0, sy1), pt(sr1, a1, sy1), stairSide);
+        f.quad(s, pt(sr1, a0, sy0), pt(sr0, a0, sy0), pt(sr0, a0, sy1), pt(sr1, a0, sy1), stairSide);
+        f.quad(s, pt(sr0, a1, sy0), pt(sr1, a1, sy0), pt(sr1, a1, sy1), pt(sr0, a1, sy1), stairSide);
+      }
     }
     if (boarded) return;
     propBanners(f, skHW * 0.6, skV1, plazaY + 0.055, wc(P.red), 0.005, 0.09);
-    for (const side of [-1, 1]) f.cyl(s, side * 0.085, plazaY, hv - 0.032, 0.012, 0.032, wc(P.terracotta), 6, 0.009);
+    for (const side of [-1, 1]) {
+      f.cyl(s, side * 0.085, plazaY, hv - 0.032, 0.012, 0.032, wc(P.terracotta), 6, 0.009);
+      f.box(s, side * (hu - 0.08), plazaY, -hv + 0.08, 0.06, 0.024, 0.06, wc(P.hedge));
+    }
   });
 }
 
@@ -3342,81 +3678,105 @@ function buildMageTower(lot: Lot): void {
   const slate = wc(P.slate);
   const stone = wc(P.limestone[2]);
 
-  // Stepped octagonal basalt plinth + lower sanctum with radial stone buttresses
-  f.cyl(s, 0, plazaY, 0, 0.25, 0.032, slateDark, 8, 0.235);
+  const isLit = !boarded && lit > 0;
+  const gold = wc(P.gold);
+  const copper = wc(P.copper);
+  const tealOrb = rgb('#4ce4d4');
+
+  // Stepped octagonal basalt plinth + lower sanctum with 3 flying buttresses & solid front Gothic portal bay
+  f.cyl(s, 0, plazaY, 0, 0.255, 0.032, slateDark, 8, 0.235);
   const sancY = plazaY + 0.032;
   f.cyl(s, 0, sancY, 0, 0.21, 0.16, slate, 8, 0.18);
-  for (const [bu, bv, su, sv] of [[0, 0.19, 0.032, 0.06], [0, -0.19, 0.032, 0.06], [0.19, 0, 0.06, 0.032], [-0.19, 0, 0.06, 0.032]]) {
-    f.box(s, bu, sancY, bv, su, 0.14, sv, stone);
+  for (const [bu, bv, su, sv] of [[0, -0.2, 0.034, 0.072], [0.2, 0, 0.072, 0.034], [-0.2, 0, 0.072, 0.034]]) {
+    f.box(s, bu, sancY, bv, su, 0.145, sv, stone);
+    f.cyl(m, bu * 1.06, sancY + 0.145, bv * 1.06, 0.016, 0.044, copper, 6, 0.002);
   }
-  archFace(f, s, 0, 0.22, 0, 1, 0, 0.036, sancY, sancY + 0.105, wc(P.door), 0, 0.003);
+  // Solid Gothic entrance portal bay wider than archFace (0.098 > 0.076) flanked by twin copper pinnacles
+  f.box(s, 0, sancY, 0.2, 0.098, 0.14, 0.076, stone);
+  for (const sgn of [-1, 1]) {
+    f.cyl(m, sgn * 0.04, sancY + 0.14, 0.226, 0.012, 0.038, copper, 6, 0.002);
+  }
+  archFace(f, s, 0, 0.238, 0, 1, 0, 0.038, sancY, sancY + 0.11, wc(P.door), 0, 0.003);
+  if (isLit) {
+    archFace(f, f.b.e, 0, 0.238, 0, 1, 0, 0.022, sancY + 0.052, sancY + 0.1, WARM_GLOW, 2.52, 0.006);
+  }
 
-  // Corbelled observation gallery collar with gold trim
+  // Corbelled observation gallery collar with burnished gold molding & 4 corner arcane spirelets
   const galY = sancY + 0.16;
-  f.cyl(s, 0, galY, 0, 0.21, 0.024, stone, 8);
-  f.cyl(m, 0, galY + 0.024, 0, 0.215, 0.007, P.gold, 8);
+  f.cyl(s, 0, galY, 0, 0.215, 0.024, stone, 8);
+  f.cyl(m, 0, galY + 0.024, 0, 0.22, 0.008, gold, 8);
+  for (const [su, sv] of [[-0.145, -0.145], [0.145, -0.145], [-0.145, 0.145], [0.145, 0.145]]) {
+    f.cyl(s, su, galY + 0.032, sv, 0.016, 0.055, stone, 6);
+    f.cyl(m, su, galY + 0.087, sv, 0.02, 0.048, copper, 6, 0.002);
+  }
 
-  // Upper tapered octagonal spire + flush vertical lancet slits (zero floating faces!)
-  const spY = galY + 0.031;
+  // Upper tapered octagonal spire + proud full-height steady arcane lantern-lit lancet windows (`2.50`, clear of octagon vertices!)
+  const spY = galY + 0.032;
   const spH = 0.35;
   f.cyl(s, 0, spY, 0, 0.165, spH, slateDark, 8, 0.12);
-  const isLit = !boarded && lit > 0;
   const lancetCol = isLit ? WARM_GLOW : P.winDay;
   const lancetBat = isLit ? f.b.e : s;
   for (const [nu, nv] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
     f.box(
       lancetBat,
-      nu * 0.128,
+      nu * 0.138,
       spY + 0.05,
-      nv * 0.128,
-      nu === 0 ? 0.036 : 0.046,
+      nv * 0.138,
+      nu === 0 ? 0.03 : 0.052,
       0.19,
-      nv === 0 ? 0.036 : 0.046,
+      nv === 0 ? 0.03 : 0.052,
       lancetCol,
-      isLit ? { e: 0.9 } : {}
+      isLit ? { e: 2.5 } : {}
     );
   }
 
-  // Grounded brass/copper armillary crown cradling central astral orb (zero floating crystal!)
+  // Grounded gilded celestial armillary crown cradling blazing pure-hue astral turquoise-gold orb (`3.42` + `2.76` core!)
   const crownY = spY + spH;
-  f.cyl(s, 0, crownY, 0, 0.135, 0.024, stone, 8);
-  const prongY = crownY + 0.024;
+  f.cyl(s, 0, crownY, 0, 0.138, 0.024, stone, 8);
+  f.cyl(m, 0, crownY + 0.024, 0, 0.142, 0.006, gold, 8);
+  const prongY = crownY + 0.03;
   for (const [pu, pv] of [[-0.088, 0], [0.088, 0], [0, -0.088], [0, 0.088]]) {
-    f.box(m, pu, prongY, pv, 0.024, 0.11, 0.024, wc(P.gold));
+    f.box(m, pu, prongY, pv, 0.022, 0.125, 0.022, gold);
   }
-  // Cross-cradle arms connecting prongs physically to the astral orb
-  f.box(m, 0, prongY + 0.065, 0, 0.18, 0.014, 0.018, wc(P.copper));
-  f.box(m, 0, prongY + 0.065, 0, 0.018, 0.014, 0.18, wc(P.copper));
-  f.cyl(m, 0, prongY, 0, 0.014, 0.065, wc(P.copper), 6);
+  // Cross-cradle arms + gilded equatorial armillary hoop encircling the orb
+  f.box(m, 0, prongY + 0.068, 0, 0.185, 0.014, 0.016, copper);
+  f.box(m, 0, prongY + 0.068, 0, 0.016, 0.014, 0.185, copper);
+  f.cyl(m, 0, prongY, 0, 0.015, 0.068, copper, 6);
+  f.cyl(m, 0, prongY + 0.082, 0, 0.102, 0.01, gold, 12, 0.102);
+  // Blazing pure-hue astral turquoise crystal orb + golden finial star atop the crown
   f.ellipsoid(
     isLit ? f.b.e : f.b.g,
     0,
-    prongY + 0.085,
+    prongY + 0.092,
     0,
-    0.048,
-    0.06,
-    0.048,
-    isLit ? WARM_GLOW : GLASS_DAY,
-    8,
-    5,
-    isLit ? 0.85 : 0
+    0.054,
+    0.068,
+    0.054,
+    isLit ? tealOrb : GLASS_DAY,
+    10,
+    6,
+    isLit ? 3.42 : 0
   );
+  if (isLit) {
+    f.box(f.b.e, 0, prongY + 0.162, 0, 0.022, 0.022, 0.022, rgb('#ffe89a'), { e: 2.76 });
+  }
 
   if (!boarded) {
     brazier(f, -0.24, 0.24, plazaY, 0.85, lit > 0);
     brazier(f, 0.24, 0.24, plazaY, 0.85, lit > 0);
   }
   detail(f, () => {
-    // Rune stones set in a circle and a cluster of grown crystals
+    // Glowing inlaid bronze-and-teal astrolabe rune ring + luminous grown teal crystal clusters
     for (let i = 0; i < 8; i++) {
       const a = ((i + 0.5) / 8) * Math.PI * 2;
       const cu = Math.cos(a) * 0.32, cv = Math.sin(a) * 0.32;
-      f.flat(s, cu - 0.018, cv - 0.018, cu + 0.018, cv + 0.018, plazaY + 0.0015, wc(P.copperDark));
+      f.flat(isLit ? f.b.e : s, cu - 0.02, cv - 0.02, cu + 0.02, cv + 0.02, plazaY + 0.002, isLit ? rgb('#52d8c8') : wc(P.copperDark), isLit ? 3.22 : 0);
     }
     if (boarded) return;
-    const crystal = wc(rgb('#5fb7ad'));
-    for (const [du, dv, h] of [[0, 0, 0.082], [0.026, 0.012, 0.05], [-0.022, 0.018, 0.038]]) {
-      f.cyl(m, -hu + 0.11 + du, plazaY, hv - 0.12 + dv, 0.016, h, crystal, 4, 0);
+    const crystal = isLit ? rgb('#5ae0d0') : wc(rgb('#5fb7ad'));
+    const cBat = isLit ? f.b.e : m;
+    for (const [du, dv, h] of [[0, 0, 0.088], [0.026, 0.012, 0.054], [-0.022, 0.018, 0.042]]) {
+      f.cyl(cBat, -hu + 0.11 + du, plazaY, hv - 0.12 + dv, 0.016, h, crystal, 4, 0, undefined, isLit ? 3.18 : 0);
     }
   });
 }
@@ -4369,7 +4729,7 @@ function libraryAlt(lot: Lot, plazaY: number, u0: number, v0: number, u1: number
     const aw = Math.min(0.16, (u1 - u0) * 0.24);
     const av = v1 - 0.04;
     const aH = topY - plazaY - 0.012;
-    f.rbox(f.b.g, -aw, av - 0.002, aw, av + 0.06, plazaY, aH, GLASS_VAULT, on ? { e: 0.45 } : {});
+    f.rbox(f.b.g, -aw, av - 0.002, aw, av + 0.06, plazaY, aH, GLASS_VAULT, on ? { e: 2.22 } : {});
     f.rbox(s, -aw - 0.008, av - 0.002, aw + 0.008, av + 0.068, plazaY + aH, 0.012, trim);
     detail(f, () => {
       for (let i = 0; i <= 4; i++) {

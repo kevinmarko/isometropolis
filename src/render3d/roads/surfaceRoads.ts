@@ -1505,15 +1505,15 @@ export interface IntersectionSignalLayout {
   poles: IntersectionSignalPole[];
 }
 
-const SIGNAL_POLE_W = 0.018;
-const SIGNAL_POLE_H = 0.255;
-const SIGNAL_ARM_LEN = 0.19;
-const SIGNAL_ARM_THICK = 0.012;
-const SIGNAL_ARM_Y = 0.232;
-const SIGNAL_HEAD_DIST = 0.155;
-const SIGNAL_HEAD_W = 0.028;
-const SIGNAL_HEAD_H = 0.078;
-const SIGNAL_HEAD_BASE_Y = SIGNAL_ARM_Y - SIGNAL_HEAD_H; // 0.154
+const SIGNAL_POLE_W = 0.013;
+const SIGNAL_POLE_H = 0.235;
+const SIGNAL_ARM_LEN = 0.165;
+const SIGNAL_ARM_THICK = 0.009;
+const SIGNAL_ARM_Y = 0.218;
+const SIGNAL_HEAD_DIST = 0.135;
+const SIGNAL_HEAD_W = 0.020;
+const SIGNAL_HEAD_H = 0.056;
+const SIGNAL_HEAD_BASE_Y = SIGNAL_ARM_Y - SIGNAL_HEAD_H; // 0.162
 
 function isSignalPavedNeighbor(nt: Tile | undefined): boolean {
   if (!nt) return false;
@@ -1725,9 +1725,9 @@ function emitTrafficSignalPoles(
       });
 
       // Recessed dark-slate visor/faceplate band proud by 1.5mm on the ±facing lens faces (> 1mm COPLANAR_STRICT margin)
-      const visSx = p.axis === 'NS' ? SIGNAL_HEAD_W - 0.006 : SIGNAL_HEAD_W + 0.003;
-      const visSz = p.axis === 'NS' ? SIGNAL_HEAD_W + 0.003 : SIGNAL_HEAD_W - 0.006;
-      gSolid.box(hx, baseY + SIGNAL_HEAD_BASE_Y + 0.004, hz, visSx, SIGNAL_HEAD_H - 0.008, visSz, C.signalVisor, {
+      const visSx = p.axis === 'NS' ? SIGNAL_HEAD_W - 0.004 : SIGNAL_HEAD_W + 0.003;
+      const visSz = p.axis === 'NS' ? SIGNAL_HEAD_W + 0.003 : SIGNAL_HEAD_W - 0.004;
+      gSolid.box(hx, baseY + SIGNAL_HEAD_BASE_Y + 0.003, hz, visSx, SIGNAL_HEAD_H - 0.006, visSz, C.signalVisor, {
         noBottom: true,
       });
     }
@@ -2335,34 +2335,39 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         emitConformingDashedRibbon(gGround, hi, pts, 0.016, C.white, 0.0025, -0.21);
       }
     }
-    // Sloped curbed grassy median along straight segments (low manicured hedge domes when under a viaduct/overpass)
+    // Sloped curbed grassy median along straight segments (alternate trees & lamps on even/odd tiles so canopies never hide streetlamps)
+    const medianTreeTile = (tx + ty) % 2 === 1;
     if (straightAxis === 'NS') {
       const medPts = splitPolylineAtTileDiag(hi, [[tx + 0.5, ty + 0.03], [tx + 0.5, ty + 0.97]]);
       emitSlopedCurb(gSolid, medPts, 0, 0.021, -0.004, spec.medianHalfW * 2, C.curb, C.medianGrass);
-      const yT0 = yAt(tx + 0.5, ty + 0.25) + 0.021;
-      const yT1 = yAt(tx + 0.5, ty + 0.75) + 0.021;
-      if (underOverhead) {
-        gSolid.dome(tx + 0.5, yT0, ty + 0.25, 0.062, C.shrub, 7, 3, 0.85);
-        gSolid.dome(tx + 0.5, yT1, ty + 0.75, 0.062, C.shrub, 7, 3, 0.85);
-      } else {
-        emitBroadleafTree(gSolid, tx + 0.5, yT0, ty + 0.25, 0.62, C.leaf);
-        emitBroadleafTree(gSolid, tx + 0.5, yT1, ty + 0.75, 0.62, shade(C.leaf, 1.06));
+      if (medianTreeTile || underOverhead) {
+        const yT0 = yAt(tx + 0.5, ty + 0.25) + 0.021;
+        const yT1 = yAt(tx + 0.5, ty + 0.75) + 0.021;
+        if (underOverhead) {
+          gSolid.dome(tx + 0.5, yT0, ty + 0.25, 0.062, C.shrub, 7, 3, 0.85);
+          gSolid.dome(tx + 0.5, yT1, ty + 0.75, 0.062, C.shrub, 7, 3, 0.85);
+        } else {
+          emitBroadleafTree(gSolid, tx + 0.5, yT0, ty + 0.25, 0.62, C.leaf);
+          emitBroadleafTree(gSolid, tx + 0.5, yT1, ty + 0.75, 0.62, shade(C.leaf, 1.06));
+        }
       }
     } else if (straightAxis === 'EW') {
       const medPts = splitPolylineAtTileDiag(hi, [[tx + 0.03, ty + 0.5], [tx + 0.97, ty + 0.5]]);
       emitSlopedCurb(gSolid, medPts, 0, 0.021, -0.004, spec.medianHalfW * 2, C.curb, C.medianGrass);
-      const yT0 = yAt(tx + 0.25, ty + 0.5) + 0.021;
-      const yT1 = yAt(tx + 0.75, ty + 0.5) + 0.021;
-      if (underOverhead) {
-        gSolid.dome(tx + 0.25, yT0, ty + 0.5, 0.062, C.shrub, 7, 3, 0.85);
-        gSolid.dome(tx + 0.75, yT1, ty + 0.5, 0.062, C.shrub, 7, 3, 0.85);
-      } else {
-        emitBroadleafTree(gSolid, tx + 0.25, yT0, ty + 0.5, 0.62, C.leaf);
-        emitBroadleafTree(gSolid, tx + 0.75, yT1, ty + 0.5, 0.62, shade(C.leaf, 1.06));
+      if (medianTreeTile || underOverhead) {
+        const yT0 = yAt(tx + 0.25, ty + 0.5) + 0.021;
+        const yT1 = yAt(tx + 0.75, ty + 0.5) + 0.021;
+        if (underOverhead) {
+          gSolid.dome(tx + 0.25, yT0, ty + 0.5, 0.062, C.shrub, 7, 3, 0.85);
+          gSolid.dome(tx + 0.75, yT1, ty + 0.5, 0.062, C.shrub, 7, 3, 0.85);
+        } else {
+          emitBroadleafTree(gSolid, tx + 0.25, yT0, ty + 0.5, 0.62, C.leaf);
+          emitBroadleafTree(gSolid, tx + 0.75, yT1, ty + 0.5, 0.62, shade(C.leaf, 1.06));
+        }
       }
     }
-    // Sidewalk trees on corners (only when clear overhead)
-    if (!underOverhead) {
+    // Sidewalk trees on straight segments only (never inside 3-way/4-way intersection crosswalks or turn lanes)
+    if (straightAxis && !underOverhead) {
       for (const [cxOff, czOff] of [
         [0.09, 0.25],
         [0.91, 0.75],
@@ -2372,7 +2377,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         emitBroadleafTree(gSolid, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.58, shade(C.leaf, 0.94));
       }
     }
-    if ((tx + ty) % 2 === 0 && !underOverpass) {
+    if (Boolean(straightAxis) && (tx + ty) % 2 === 0 && !underOverpass) {
       const ly = yMid + 0.021;
       emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.24, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225, false, undefined, t.powered !== false);
     }
@@ -2465,32 +2470,34 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitBikeDiamond(gGround, hi, tx + 0.5 + rx * 0.09 + dx * 0.24, ty + 0.5 + rz * 0.09 + dz * 0.24, dx, dz);
       emitBikeDiamond(gGround, hi, tx + 0.5 - rx * 0.09 - dx * 0.24, ty + 0.5 - rz * 0.09 - dz * 0.24, -dx, -dz);
     }
-    // Landscaped green verges with trees (or low shrubs under viaducts), shrubs & wooden benches
-    const vergePts: Array<[number, number, boolean]> = isNS
-      ? [
-          [tx + 0.14, ty + 0.22, true],
-          [tx + 0.86, ty + 0.78, true],
-          [tx + 0.16, ty + 0.72, false],
-          [tx + 0.84, ty + 0.28, false],
-        ]
-      : [
-          [tx + 0.22, ty + 0.14, true],
-          [tx + 0.78, ty + 0.86, true],
-          [tx + 0.72, ty + 0.16, false],
-          [tx + 0.28, ty + 0.84, false],
-        ];
-    for (const [vx, vz, isTree] of vergePts) {
-      const vy = yAt(vx, vz) + 0.002;
-      if (isTree && !underOverhead) {
-        emitBroadleafTree(gSolid, vx, vy, vz, 0.64, C.leaf);
-      } else {
-        gSolid.dome(vx, vy, vz, 0.065, C.shrub, 7, 3, 0.85);
+    // Landscaped green verges with trees (straight segments only so junctions stay clear), shrubs & wooden benches
+    if (straightAxis) {
+      const vergePts: Array<[number, number, boolean]> = isNS
+        ? [
+            [tx + 0.14, ty + 0.22, true],
+            [tx + 0.86, ty + 0.78, true],
+            [tx + 0.16, ty + 0.72, false],
+            [tx + 0.84, ty + 0.28, false],
+          ]
+        : [
+            [tx + 0.22, ty + 0.14, true],
+            [tx + 0.78, ty + 0.86, true],
+            [tx + 0.72, ty + 0.16, false],
+            [tx + 0.28, ty + 0.84, false],
+          ];
+      for (const [vx, vz, isTree] of vergePts) {
+        const vy = yAt(vx, vz) + 0.002;
+        if (isTree && !underOverhead) {
+          emitBroadleafTree(gSolid, vx, vy, vz, 0.64, C.leaf);
+        } else {
+          gSolid.dome(vx, vy, vz, 0.065, C.shrub, 7, 3, 0.85);
+        }
       }
-    }
-    if (!underOverpass && !topo.isBend) {
-      const bx = isNS ? tx + 0.18 : tx + 0.5;
-      const bz = isNS ? ty + 0.5 : ty + 0.18;
-      emitBench(gSolid, bx, yAt(bx, bz) + 0.003, bz, isNS ? Math.PI * 0.5 : 0);
+      if (!underOverpass && !topo.isBend) {
+        const bx = isNS ? tx + 0.18 : tx + 0.5;
+        const bz = isNS ? ty + 0.5 : ty + 0.18;
+        emitBench(gSolid, bx, yAt(bx, bz) + 0.003, bz, isNS ? Math.PI * 0.5 : 0);
+      }
     }
   } else if (style === 'avenue_4lane') {
     if (!topo.isBend) {
@@ -2514,7 +2521,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         else emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.021, ty + 0.5, 0.58, C.leaf);
       }
     }
-    if ((tx + ty) % 2 === 1 && !underOverpass) {
+    if (Boolean(straightAxis) && (tx + ty) % 2 === 1 && !underOverpass) {
       const ly = yMid + 0.021;
       emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.25, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225, false, undefined, t.powered !== false);
     }
@@ -2576,7 +2583,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitSlopedCurb(gSolid, splitPolylineAtTileDiag(hi, bc.innerArc), 0, 0.044, -0.01, 0.055, C.jerseyBase, C.jerseyCap);
       emitSlopedCurb(gSolid, splitPolylineAtTileDiag(hi, bc.outerArc), 0, 0.044, -0.01, 0.055, C.jerseyBase, C.jerseyCap);
     }
-    if ((tx + ty) % 2 === 0 && !underRamp && !topo.isBend) {
+    if (Boolean(straightAxis) && (tx + ty) % 2 === 0 && !underRamp && !topo.isBend) {
       emitStreetLamp(ctx, tx + 0.5, yMid + 0.048, ty + 0.5, 0.28, 'highway', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.004, false, undefined, t.powered !== false);
     }
   }
