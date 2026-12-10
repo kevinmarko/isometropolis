@@ -1,6 +1,7 @@
 import type { StructureType, Tile } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
 import { getFixedMultiTileDims, getMultiTileSize } from './constants.ts';
+import { isNavigableWater } from './maritime.ts';
 
 /**
  * Building rotation index across Isometropolis (`buildings3d.ts`, `kit.ts`):
@@ -330,6 +331,7 @@ export function usesAutoAlignmentRot(st: StructureType): boolean {
     st === 'transit_depot' ||
     st === 'ferry_terminal' ||
     st === 'cargo_seaport' ||
+    st === 'cruise_terminal' ||
     st === 'lighthouse' ||
     st === 'dock'
   );
@@ -466,6 +468,58 @@ export function resolveBuildingPlacementRot(
     }
 
     return bestSideOrDefault(roads, 0);
+  }
+
+  if (st === 'cruise_terminal') {
+    const existing = at(tiles, ox, oy);
+    const alreadyStamped = Boolean(existing && existing.structure === 'cruise_terminal');
+
+    if (alreadyStamped && mw !== mh) {
+      const navWaters = countSideMatches(tiles, ox, oy, mw, mh, isNavigableWater);
+      const anyWaters = countSideMatches(tiles, ox, oy, mw, mh, isWaterNeighborTile);
+      if (mw > mh) {
+        // 3x2 E-W: +v faces South (0) or North (2)
+        const s0 = navWaters[0] * 20 + anyWaters[0] * 3 + roads[2];
+        const s2 = navWaters[2] * 20 + anyWaters[2] * 3 + roads[0];
+        return s2 > s0 ? 2 : 0;
+      }
+      // 2x3 N-S: +v faces East (1) or West (3)
+      const s1 = navWaters[1] * 20 + anyWaters[1] * 3 + roads[3];
+      const s3 = navWaters[3] * 20 + anyWaters[3] * 3 + roads[1];
+      return s3 > s1 ? 3 : 1;
+    }
+
+    // Pre-placement: compare long-edge {0,2} (3x2 E-W) vs {1,3} (2x3 N-S) so +v faces adjacent open navigable water
+    const ewDims = getFixedMultiTileDims('cruise_terminal', 0) ?? { w: 3, h: 2 };
+    const nsDims = getFixedMultiTileDims('cruise_terminal', 1) ?? { w: 2, h: 3 };
+    const ewNav = countSideMatches(tiles, ox, oy, ewDims.w, ewDims.h, isNavigableWater);
+    const nsNav = countSideMatches(tiles, ox, oy, nsDims.w, nsDims.h, isNavigableWater);
+    const ewAny = countSideMatches(tiles, ox, oy, ewDims.w, ewDims.h, isWaterNeighborTile);
+    const nsAny = countSideMatches(tiles, ox, oy, nsDims.w, nsDims.h, isWaterNeighborTile);
+    const ewRoads = countSideMatches(tiles, ox, oy, ewDims.w, ewDims.h, isStreetFrontTile);
+    const nsRoads = countSideMatches(tiles, ox, oy, nsDims.w, nsDims.h, isStreetFrontTile);
+    const fitsShore = (fw: number, fh: number): boolean => {
+      for (let dy = 0; dy < fh; dy++) {
+        for (let dx = 0; dx < fw; dx++) {
+          const cell = at(tiles, ox + dx, oy + dy);
+          if (!cell || cell.elevation !== 1 || cell.terrain === 'lava') return false;
+        }
+      }
+      return true;
+    };
+    const ewFits = fitsShore(ewDims.w, ewDims.h);
+    const nsFits = fitsShore(nsDims.w, nsDims.h);
+    const candidates: Array<{ rot: BuildingRot; score: number }> = [
+      { rot: 0, score: (ewFits ? 1000 : 0) + ewNav[0] * 20 + ewAny[0] * 3 + ewRoads[2] },
+      { rot: 2, score: (ewFits ? 1000 : 0) + ewNav[2] * 20 + ewAny[2] * 3 + ewRoads[0] },
+      { rot: 1, score: (nsFits ? 1000 : 0) + nsNav[1] * 20 + nsAny[1] * 3 + nsRoads[3] },
+      { rot: 3, score: (nsFits ? 1000 : 0) + nsNav[3] * 20 + nsAny[3] * 3 + nsRoads[1] },
+    ];
+    let best = candidates[0];
+    for (let i = 1; i < candidates.length; i++) {
+      if (candidates[i].score > best.score) best = candidates[i];
+    }
+    return best.rot;
   }
 
   if (st === 'ferry_terminal' || st === 'cargo_seaport' || st === 'lighthouse' || st === 'dock') {

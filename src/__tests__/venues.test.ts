@@ -69,7 +69,7 @@ describe('venues: definitions', () => {
       expect(def.summary.length, st).toBeGreaterThan(40);
       expect(TOOL_DEFS[TOOL_OF[st]], TOOL_OF[st]).toBeDefined();
       expect(getToolMinEra(TOOL_OF[st]), st).toBe(def.minEra);
-      expect(getSmartCategoryForTool(TOOL_OF[st]), st).toBe('civic');
+      expect(getSmartCategoryForTool(TOOL_OF[st]), st).toBe('tourism');
       expect(STRUCTURE_COVERAGE[st], st).toBe('building');
       expect(typeof BUILDING_BUILDERS[st], st).toBe('function');
     }

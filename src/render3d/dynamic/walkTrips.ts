@@ -75,6 +75,8 @@ export interface TripWalker {
   scale: number;
   spec: WalkerPersonSpec;
   key: string;
+  /** True for tourism / leisure sightseeing trips (livelier casual pedestrian mix & longer photo pauses). */
+  sightseeing?: boolean;
 }
 
 export interface WalkPose {
@@ -341,7 +343,7 @@ export function stepWalker(w: TripWalker, dt: number, timeSec: number): void {
   w.s = target;
   if (w.s >= d.len) {
     w.s = d.len;
-    w.pause = 2 + w.phase * 4;
+    w.pause = (w.sightseeing ? 3 : 2) + w.phase * (w.sightseeing ? 5 : 4);
   }
 }
 
@@ -367,6 +369,7 @@ interface FlowCandidate {
   key: string;
   path: Coord[];
   trips: number;
+  sightseeing: boolean;
 }
 
 export class WalkTripManager {
@@ -427,10 +430,15 @@ export class WalkTripManager {
       for (const flows of state.odFlowIndex.values()) {
         for (const f of flows) {
           if (f.primaryMode !== 'walk' || !f.path || f.path.length < 2) continue;
+          const isSightseeing = f.purpose === 'tourism' || f.purpose === 'leisure' || f.category === 'leisure';
           const key = `${f.origin.x},${f.origin.y}>${f.dest.x},${f.dest.y}`;
           const prev = byKey.get(key);
-          if (prev) prev.trips += f.trips;
-          else byKey.set(key, { key, path: f.path, trips: f.trips });
+          if (prev) {
+            prev.trips += f.trips;
+            if (isSightseeing) prev.sightseeing = true;
+          } else {
+            byKey.set(key, { key, path: f.path, trips: f.trips, sightseeing: isSightseeing });
+          }
         }
       }
     }
@@ -443,20 +451,21 @@ export class WalkTripManager {
         const route = buildWalkRoute(state.tiles, c.path, this.mask, c.key);
         if (!route) continue;
         const count = Math.min(walkersPerFlow(c.trips), MAX_WALK_TRIP_WALKERS - out.length);
-        for (let k = 0; k < count; k++) out.push(this.makeWalker(route, c.key, k, old));
+        for (let k = 0; k < count; k++) out.push(this.makeWalker(route, c.key, k, old, c.sightseeing));
       }
     }
     this.walkers = out;
   }
 
-  private makeWalker(route: WalkRoute, flowKey: string, k: number, old: Map<string, TripWalker>): TripWalker {
+  private makeWalker(route: WalkRoute, flowKey: string, k: number, old: Map<string, TripWalker>, sightseeing = false): TripWalker {
     const key = `${flowKey}#${k}`;
     const hx = (route.fwd.xs[0] * 131) | 0;
     const hz = (route.fwd.zs[0] * 131) | 0;
     const R = (s: number): number => hash01(hx + k * 17, hz, 700 + s);
-    const arch: CivilianArch = R(1) < 0.4 ? 'commuter' : 'pedestrian';
+    // Sightseeing / leisure flows favor colorful casual walkers over suit commuters
+    const arch: CivilianArch = R(1) < (sightseeing ? 0.12 : 0.4) ? 'commuter' : 'pedestrian';
     const spec = this.makePerson(arch, (s) => R(10 + s));
-    const speed = 0.3 + R(2) * 0.15;
+    const speed = sightseeing ? 0.26 + R(2) * 0.14 : 0.3 + R(2) * 0.15;
     const w: TripWalker = {
       route,
       dir: R(3) < 0.5 ? 0 : 1,
@@ -471,6 +480,7 @@ export class WalkTripManager {
       scale: 1,
       spec,
       key,
+      sightseeing,
     };
     const prev = old.get(key);
     if (prev && Math.abs(prev.route.fwd.len - route.fwd.len) < 1e-3) {

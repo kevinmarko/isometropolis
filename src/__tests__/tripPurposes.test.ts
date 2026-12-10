@@ -95,13 +95,22 @@ function solveAt(w: WorldState, dayTime: number): CommuteStats {
 }
 
 describe('trip purpose definitions', () => {
-  it('every purpose peaks at exactly 1 in some phase and never leaves 0..1', () => {
+  it('every purpose peaks at >= 1 in some phase and stays within valid intensity bounds', () => {
     for (const p of TRIP_PURPOSES) {
       const vals = RUSH_PHASES.map((ph) => purposeIntensity(p, ph));
-      expect(Math.max(...vals)).toBe(1);
-      for (const v of vals) {
-        expect(v).toBeGreaterThanOrEqual(0);
-        expect(v).toBeLessThanOrEqual(1);
+      if (p === 'tourism') {
+        expect(Math.max(...vals)).toBe(1.25);
+        expect(purposeIntensity('tourism', 'midday_freight')).toBe(1.25);
+        for (const v of vals) {
+          expect(v).toBeGreaterThanOrEqual(0);
+          expect(v).toBeLessThanOrEqual(1.5);
+        }
+      } else {
+        expect(Math.max(...vals)).toBe(1);
+        for (const v of vals) {
+          expect(v).toBeGreaterThanOrEqual(0);
+          expect(v).toBeLessThanOrEqual(1);
+        }
       }
     }
   });
@@ -202,23 +211,28 @@ describe('solver: why people travel', () => {
     expect(s.byPurpose!.work.dailyTrips).toBeGreaterThan(0);
     expect(s.byPurpose!.errand.dailyTrips).toBe(0);
     expect(s.byPurpose!.leisure.dailyTrips).toBe(0);
+    expect(s.byPurpose!.tourism.dailyTrips).toBe(0);
   });
 });
 
 describe('traffic diagnosis', () => {
   /** A street with synthetic volumes (index = TRIP_PURPOSES order) so causes are exact. */
-  function jammedStreet(mix: [number, number, number, number], overCap = 1.4): { w: WorldState; civId: number } {
+  function jammedStreet(
+    mix: [number, number, number, number, number?],
+    overCap = 1.4
+  ): { w: WorldState; civId: number } {
     const w = city();
     solveAt(w, MORNING);
     const cap = roadSpec(w.tiles[64][70]).capacity;
     const total = cap * overCap;
     const veh = new Float32Array(MAP_SIZE * MAP_SIZE);
     const parts = TRIP_PURPOSES.map(() => new Float32Array(MAP_SIZE * MAP_SIZE));
-    const sum = mix.reduce((a, b) => a + b, 0);
+    const vals = TRIP_PURPOSES.map((_, idx) => mix[idx] ?? 0);
+    const sum = vals.reduce((a, b) => a + b, 0);
     for (let x = 66; x <= 74; x++) {
       const i = 64 * MAP_SIZE + x;
       veh[i] = total;
-      for (let p = 0; p < 4; p++) parts[p][i] = (total * mix[p]) / sum;
+      for (let p = 0; p < TRIP_PURPOSES.length; p++) parts[p][i] = (total * vals[p]) / sum;
     }
     w.roadVolumeVeh = veh;
     w.roadVolumeVehDeck = new Float32Array(MAP_SIZE * MAP_SIZE);
@@ -247,7 +261,7 @@ describe('traffic diagnosis', () => {
   });
 
   it('gives different advice for a different crowd', () => {
-    const cause = (mix: [number, number, number, number]) => {
+    const cause = (mix: [number, number, number, number, number?]) => {
       const { w, civId } = jammedStreet(mix);
       return diagnoseTraffic(w, civId, w.getChosenCiv().commuteStats).hotspots[0];
     };
@@ -260,6 +274,10 @@ describe('traffic diagnosis', () => {
     const through = cause([30, 10, 10, 50]);
     expect(through.cause).toBe('through_traffic');
     expect(through.fixes.map((f) => f.kind)).toContain('bypass');
+    const tourism = cause([5, 5, 5, 5, 80]);
+    expect(tourism.cause).toBe('tourism_crowd');
+    expect(tourism.dominant).toBe('tourism');
+    expect(tourism.fixes.map((f) => f.kind)).toContain('transit');
     const mixed = cause([30, 30, 20, 20]);
     expect(mixed.cause).toBe('mixed');
   });
@@ -294,7 +312,7 @@ describe('traffic diagnosis', () => {
     const d = diagnoseTraffic(w, w.getChosenCiv().id, stats);
     expect(d.phase).toBe('midday_freight');
     expect(d.phaseLabel).toBe(PHASE_LABELS.midday_freight);
-    expect(d.purposes).toHaveLength(4);
+    expect(d.purposes).toHaveLength(TRIP_PURPOSES.length);
     expect(d.purposes.reduce((a, r) => a + r.tripSharePct, 0)).toBeGreaterThanOrEqual(98);
     expect(d.purposes.reduce((a, r) => a + r.tripSharePct, 0)).toBeLessThanOrEqual(102);
   });
@@ -385,9 +403,9 @@ describe('diagnosis card html', () => {
   });
 
   it('stacked bars drop empty segments and survive all-zero values', () => {
-    const bar = stackedBar({ work: 3, errand: 0, leisure: 1, longhaul: 0 });
+    const bar = stackedBar({ work: 3, errand: 0, leisure: 1, longhaul: 0, tourism: 0 });
     expect((bar.match(/<span/g) ?? []).length).toBe(2);
-    expect(stackedBar({ work: 0, errand: 0, leisure: 0, longhaul: 0 })).not.toContain('<span');
+    expect(stackedBar({ work: 0, errand: 0, leisure: 0, longhaul: 0, tourism: 0 })).not.toContain('<span');
     expect(DIAG_CSS).toContain('#ux-traffic-diag');
   });
 });

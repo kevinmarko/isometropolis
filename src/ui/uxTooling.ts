@@ -105,6 +105,7 @@ export function buildingCardRows(t: Tile): Array<[string, string]> {
   if (t.noiseLevel !== undefined) rows.push(['Noise', `${Math.round(t.noiseLevel)} dB`]);
   if (t.crimeRisk !== undefined) rows.push(['Crime risk', `${Math.round(t.crimeRisk)}`]);
   if (t.historic) rows.push(['Status', 'Historic']);
+  if (t.hasTourBusStop || t.manualStopKind === 'tour_bus') rows.push(['Tour Bus Stop', 'Yes']);
   return rows;
 }
 
@@ -188,7 +189,7 @@ export class UxHud {
     const ovCard = doc.getElementById('overlay-toolbar')?.closest('.panel-card');
     const extras = doc.createElement('div');
     extras.id = 'ux-ov-extras';
-    extras.innerHTML = `<div class="ux-ov-row"><div class="overlay-grid" style="grid-template-columns:1fr"><button type="button" data-ux-overlay="transit" aria-pressed="false" title="Every bus, tram, rail, metro and ferry line in its own colour, with its stops">Transit lines</button></div><div class="ux-ov-grad" style="background:${gradientCss(transitLegendColor)}"></div></div>
+    extras.innerHTML = `<div class="ux-ov-row"><div class="overlay-grid" style="grid-template-columns:1fr"><button type="button" data-ux-overlay="transit" aria-pressed="false" title="Every bus, tour bus, tram, rail, metro and ferry line in its own colour, with its stops">Transit lines</button></div><div class="ux-ov-grad" style="background:${gradientCss(transitLegendColor)}"></div></div>
       <button type="button" class="secondary-btn ux-tour-replay" id="ux-tour-replay" title="Replay the guided tour">Replay tour</button>`;
     if (ovCard) ovCard.appendChild(extras);
     else doc.querySelector('.side-panel, aside')?.appendChild(extras);
@@ -211,7 +212,13 @@ export class UxHud {
     diag.innerHTML = `<div class="ux-lens" id="ux-traffic-lens" hidden role="group" aria-label="Traffic overlay: which trips">
         <div class="ux-lens-title">Show only these trips on the Traffic overlay</div>
         <button type="button" data-ux-lens="all" aria-pressed="true" title="All traffic together">All</button>
-        ${TRIP_PURPOSES.map((p) => `<button type="button" data-ux-lens="${p}" aria-pressed="false" title="Only ${TRIP_PURPOSE_DEFS[p].plain}">${TRIP_PURPOSE_DEFS[p].icon} ${TRIP_PURPOSE_DEFS[p].label}</button>`).join('')}
+        ${TRIP_PURPOSES.map((p) => {
+          const def = TRIP_PURPOSE_DEFS[p];
+          const icon = def?.icon ?? (p === 'tourism' ? '🧳' : '🧭');
+          const label = p === 'tourism' ? 'Sightseeing' : (def?.label ?? p);
+          const plain = p === 'tourism' ? 'sightseeing tourists visiting landmarks and venues' : (def?.plain ?? p);
+          return `<button type="button" data-ux-lens="${p}" aria-pressed="false" title="Only ${plain}">${icon} ${label}</button>`;
+        }).join('')}
         <label class="ux-lens-peak" title="Show the chosen trips at their own busiest hour, whatever the time of day is now"><input type="checkbox" id="ux-lens-peak"> at their peak hour</label>
       </div>
       <details><summary class="panel-heading" style="cursor:pointer">Traffic Diagnosis</summary><div id="ux-traffic-diag-body" class="insp-k">Open to see where traffic hurts and why.</div></details>`;

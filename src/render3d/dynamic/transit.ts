@@ -515,6 +515,7 @@ export const SPLINE_TILE_FIELDS = [
   'hasRailCrossing',
   'underCanal',
   'hasBusStop',
+  'hasTourBusStop',
   'manualStopKind',
   'roadStyle',
   'level',
@@ -652,6 +653,7 @@ function parseHexColor(hex: string | undefined, fallback: number): number {
 function is3DRenderedUnitRole(role: UnitRole): boolean {
   return (
     role === 'bus' ||
+    role === 'tour_bus' ||
     role === 'tram' ||
     role === 'train' ||
     role === 'freight_train' ||
@@ -893,6 +895,7 @@ export class TransitManager {
       const spl = buildFilletedSpline(pts, mesh, tiles, layerHint, false, line.mode === 'ferry' ? 0.35 : 0.28, undefined, 'auto');
       if (spl.totalLen < 0.5) continue;
 
+      const isBusLike = line.mode === 'bus' || line.mode === 'tour_bus';
       const articulated = line.mode === 'bus' && (Boolean(line.overcrowded) || (line.fleetSize ?? 1) >= 3);
       const { cars, length } = consistFor(line.mode, articulated, Math.max(0.3, spl.totalLen - 0.3));
       const half = length * 0.5;
@@ -905,7 +908,7 @@ export class TransitManager {
       const stops = buildStopList(stopS, minS, maxS, Math.max(0.6, half));
       const profile = buildServiceProfile(stops, TRANSIT_MODE_SPECS[line.mode], Boolean(line.loop));
       let holds: BusHold[] = [];
-      if (line.mode === 'bus') {
+      if (isBusLike) {
         holds = this.busHolds.get(line.id) ?? [];
         this.busHolds.set(line.id, holds);
       }
@@ -920,7 +923,7 @@ export class TransitManager {
         consistLen: length,
         minS,
         maxS,
-        turnsAtTerminus: line.mode === 'bus' || line.mode === 'ferry',
+        turnsAtTerminus: isBusLike || line.mode === 'ferry',
         routeKey,
         reversed,
         groupBase: 0,
@@ -928,8 +931,8 @@ export class TransitManager {
         groupPhase: i * 0.37,
         stops,
         holds,
-        wait: line.mode === 'bus' || line.mode === 'tram' ? this.buildStopWaiting(line, spl, stops, profile.cycle, tiles) : null,
-        lightSpec: line.mode === 'bus' ? busLightSpec(cars, length) : null,
+        wait: isBusLike || line.mode === 'tram' ? this.buildStopWaiting(line, spl, stops, profile.cycle, tiles) : null,
+        lightSpec: isBusLike ? busLightSpec(cars, length) : null,
       });
     }
     // Shared timetables for lines on the same route (see CachedTransitSpline.routeKey)
@@ -1158,7 +1161,8 @@ export class TransitManager {
     targetZ: number,
     cullR: number,
     emitter: DynamicEmitter,
-    occupancy?: CarOccupancy
+    occupancy?: CarOccupancy,
+    emitTourBus?: (x: number, y: number, z: number, dx: number, dy: number, dz: number, tintHex: number) => void
   ): void {
     this.rebuildTransitSplinesIfNeeded(state, mesh);
     this.refreshSignalMask(state);
@@ -1183,7 +1187,7 @@ export class TransitManager {
       // Track line occupancy so TransitLine fleet doesn't duplicate live UnitAgents
       if (u.lineId !== undefined) {
         this.lineUnitCounts.set(u.lineId, (this.lineUnitCounts.get(u.lineId) ?? 0) + 1);
-      } else if (u.role === 'bus' || u.role === 'tram' || u.role === 'train' || u.role === 'freight_train' || u.role === 'ferry') {
+      } else if (u.role === 'bus' || u.role === 'tour_bus' || u.role === 'tram' || u.role === 'train' || u.role === 'freight_train' || u.role === 'ferry') {
         // Match showcase/sim units spawned with homeX/homeY matching a line's endpoints,
         // even when u.tx/u.ty shifts to intermediate waypoints as sim advances
         for (let li = 0; li < this.transitSplines.length; li++) {
@@ -1192,6 +1196,7 @@ export class TransitManager {
           const roleMatch =
             (u.role === 'tram' && line.mode === 'tram') ||
             (u.role === 'bus' && line.mode === 'bus') ||
+            (u.role === 'tour_bus' && line.mode === 'tour_bus') ||
             (u.role === 'ferry' && line.mode === 'ferry') ||
             (u.role === 'train' && (line.mode === 'rail' || line.mode === 'el_rail')) ||
             (u.role === 'freight_train' && line.mode === 'freight_rail');
@@ -1296,6 +1301,7 @@ export class TransitManager {
       let laneOff = 0;
       if (
         u.role === 'bus' ||
+        u.role === 'tour_bus' ||
         u.role === 'fire_engine' ||
         u.role === 'police_car' ||
         u.role === 'medic_cart' ||
@@ -1333,6 +1339,7 @@ export class TransitManager {
       if (
         drawTrails &&
         (u.role === 'bus' ||
+          u.role === 'tour_bus' ||
           u.role === 'tram' ||
           u.role === 'fire_engine' ||
           u.role === 'police_car' ||
@@ -1383,6 +1390,9 @@ export class TransitManager {
             emitter.emitVehicle(arch, cx, this.heightScratch.y + railHeadLiftAt(tiles, cx, cz), cz, track.hx * flip, 0, track.hz * flip, carColor, 1);
           }
         }
+      } else if (u.role === 'tour_bus') {
+        const tint = unitTint ?? 0xc42636;
+        if (emitTourBus) emitTourBus(px, py, pz, track.hx, 0, track.hz, tint);
       } else {
         let arch = ARCH_MAP[u.role];
         if (!arch) continue;
@@ -1430,6 +1440,7 @@ export class TransitManager {
       if (remaining <= 0) continue;
 
       const mode = line.mode;
+      const isBusLike = mode === 'bus' || mode === 'tour_bus';
       const rail = isRailMode(mode) || mode === 'metro';
       const cycle = ts.profile.cycle;
       // Even headway: vehicles share one timetable offset by cycle / fleet (never bunch); lines are de-synced.
@@ -1439,7 +1450,7 @@ export class TransitManager {
 
       for (let v = 0; v < remaining; v++) {
         let hold: BusHold | null = null;
-        if (mode === 'bus') {
+        if (isBusLike) {
           while (ts.holds.length <= v) ts.holds.push(makeBusHold(hash01(li, ts.holds.length, 4243)));
           hold = ts.holds[v];
         }
@@ -1558,7 +1569,7 @@ export class TransitManager {
             lat = dir * RAIL_TRACK_OFFSET * fade * railTrackFactorAt(tiles, cx0, cz0, tx, tz);
           } else if (mode === 'tram') {
             lat = dir * TRAM_TRACK_OFFSET * fade;
-          } else if (mode === 'bus') {
+          } else if (isBusLike) {
             const tileX = clamp(Math.floor(cx0), 0, MAP_SIZE - 1);
             const tileY = clamp(Math.floor(cz0), 0, MAP_SIZE - 1);
             lat = dir * fade * getRightHandLaneOffset(tiles[tileY]?.[tileX], ts.layerHint, 1);
@@ -1620,7 +1631,12 @@ export class TransitManager {
               pitchY = ((yf - yb) / 0.24) * hl;
             }
           }
-          emitter.emitVehicle(car.arch, px, wy, pz, hx, pitchY, hz, car.tint >= 0 ? car.tint : ts.tintHex, 1);
+          const carTint = car.tint >= 0 ? car.tint : ts.tintHex;
+          if (mode === 'tour_bus') {
+            if (emitTourBus) emitTourBus(px, wy, pz, hx, pitchY, hz, carTint);
+          } else {
+            emitter.emitVehicle(car.arch, px, wy, pz, hx, pitchY, hz, carTint, 1);
+          }
           if (hold && !turning) {
             // Road cars queue behind each bus section (read by TrafficManager next frame): its rear end and speed.
             const hl = Math.hypot(hx, hz) || 1;
@@ -1643,7 +1659,7 @@ export class TransitManager {
           const front = ts.turnsAtTerminus ? headS : sC + dir * ts.consistLen * 0.5;
           const trailLen = rail ? 1.35 : mode === 'tram' ? 0.95 : 0.85;
           const width = rail ? 0.036 : mode === 'tram' ? 0.032 : 0.03;
-          const laneOff = mode === 'tram' ? TRAM_TRACK_OFFSET * fade : rail ? RAIL_TRACK_OFFSET * fade : mode === 'bus' ? 0.16 * fade : 0;
+          const laneOff = mode === 'tram' ? TRAM_TRACK_OFFSET * fade : rail ? RAIL_TRACK_OFFSET * fade : isBusLike ? 0.16 * fade : 0;
           this.emitSplineTrail(spl, clamp(front, 0, spl.totalLen), dir, laneOff, trailLen, 2.2, 1.5, 0.56, width, ts.layerHint, mesh, tiles, emitter, this.lineUnderDeck.get(line.id));
         }
       }

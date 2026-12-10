@@ -86,6 +86,8 @@ const URBAN_GROUND = new Set<string>([
   'food_plant', 'brewery', 'furniture_mill', 'textile_plant', 'electronics_plant',
   'logistics_hub', 'pharma_lab', 'auto_plant',
   'theme_park_gate', 'roller_coaster', 'ferris_wheel', 'water_park', 'theme_plaza',
+  // tourism gateways & hospitality
+  'regional_airport', 'international_airport', 'cruise_terminal', 'tour_bus_depot', 'grand_hotel',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */

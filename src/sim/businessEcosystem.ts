@@ -25,6 +25,7 @@ import {
   DIVERSE_COMMERCIAL_STRUCTURES,
   SPECIALTY_INDUSTRIAL_STRUCTURES,
   THEME_PARK_STRUCTURES,
+  getMultiTileSize,
   isMultiTilePrimary,
 } from './constants.ts';
 import { isNightlifeVenue } from './nightlife.ts';
@@ -175,6 +176,11 @@ const MAGNET_ATTRACTION_STRUCTURES: ReadonlySet<StructureType> = new Set<Structu
   'museum',
   'art_museum',
   'natural_history_museum',
+  'regional_airport',
+  'international_airport',
+  'cruise_terminal',
+  'tour_bus_depot',
+  'grand_hotel',
   ...THEME_PARK_STRUCTURES,
 ]);
 
@@ -439,6 +445,8 @@ export function evaluateBusinessEcosystem(
   let anchorHalosHit = 0;
   let totalHospitalityFootfallPct = 0;
   let hospitalityEvaluated = 0;
+  let commercialMultWeightSum = 0;
+  let commercialWeightTotal = 0;
   const commodityBuyerCounts = new Map<CommodityKind, number>();
   const commodityLinkedBuyers = new Map<CommodityKind, number>();
 
@@ -547,10 +555,19 @@ export function evaluateBusinessEcosystem(
     } else if (st === 'boutique_arcade' && nearbyMagnet) {
       mult += 0.1;
       parts.push('Tourist Stroll (+10%)');
+    } else if (RETAIL_STRUCTURES.has(st) && nearbyMagnet) {
+      mult += 0.08;
+      parts.push('Tourist Stroll (+8%)');
     }
 
+    const finalOutputMult = Number(Math.min(1.85, mult).toFixed(2));
+    const { w: cw, h: ch } = getMultiTileSize(c);
+    const areaWt = Math.max(1, cw * ch);
+    commercialMultWeightSum += finalOutputMult * areaWt;
+    commercialWeightTotal += areaWt;
+
     tileBonuses.set(c, {
-      outputMult: Number(Math.min(1.85, mult).toFixed(2)),
+      outputMult: finalOutputMult,
       note: parts.join(' · ') || 'Active neighborhood business',
     });
   }
@@ -592,6 +609,10 @@ export function evaluateBusinessEcosystem(
     buildingNotes[`${t.x},${t.y}`] = info.note;
   }
 
+  const rawWeightedOutputMult =
+    commercialWeightTotal > 0 ? commercialMultWeightSum / commercialWeightTotal : 1.0;
+  const weightedOutputMult = Number(Math.max(1.0, Math.min(1.45, rawWeightedOutputMult)).toFixed(2));
+
   const report: BusinessEcosystemReport = {
     civId: civ.id,
     diversityScore,
@@ -602,6 +623,7 @@ export function evaluateBusinessEcosystem(
     anchorStoreHalos: anchorHalosHit,
     hospitalityFootfallBonusPct:
       hospitalityEvaluated > 0 ? Math.round(totalHospitalityFootfallPct / hospitalityEvaluated) : 0,
+    weightedOutputMult,
     sectors: {
       hospitalityCount,
       retailCount,

@@ -2,7 +2,7 @@
  * Articulated 3D people, units, wildlife, and ambient sidewalk/plaza/park/quay pedestrians
  * for DynamicLayer3D. Zero per-frame heap allocations in update().
  */
-import { MAP_SIZE, Tile, UnitAgent, UnitRole } from '../../types.ts';
+import { MAP_SIZE, StructureType, Tile, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
@@ -372,6 +372,24 @@ function isShopfront(t: Tile | undefined): boolean {
 
 const NEIGH4: ReadonlyArray<readonly [number, number]> = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
+/** Cultural landmarks, tourist hubs, hotels, and gateways that draw sightseeing pedestrians & plaza strollers. */
+const SIGHTSEEING_STRUCTURES = new Set<StructureType>([
+  'museum',
+  'art_museum',
+  'natural_history_museum',
+  'opera_house',
+  'cathedral',
+  'botanical_dome',
+  'observation_tower',
+  'stadium',
+  'arena',
+  'cruise_terminal',
+  'regional_airport',
+  'international_airport',
+  'tour_bus_depot',
+  'grand_hotel',
+]);
+
 /** Random-person factory: archetype, coat, skin, hair and a dry/rain look, all from a hash stream. */
 type Rand = (salt: number) => number;
 interface PersonSpec {
@@ -704,6 +722,16 @@ export class PedestrianManager {
           t.buildProgress >= 100
         ) {
           this.addParkLife(tiles, t, x, y, R, candidates);
+        } else if (
+          SIGHTSEEING_STRUCTURES.has(st) &&
+          isMultiTilePrimary(t) &&
+          t.buildProgress >= 100 &&
+          !isAbandonedLook(t) &&
+          t.powered !== false &&
+          t.missingUtility !== 'power'
+        ) {
+          const visitorsTotal = state.getCiv(t.ownerCivId)?.tourism?.visitorsTotal ?? 0;
+          this.addSightseeingTourists(tiles, t, x, y, visitorsTotal, R, candidates);
         } else if (st === 'quay' || st === 'ferry_terminal' || st === 'grand_central' || st === 'train_station') {
           const isQuay = st === 'quay' || st === 'ferry_terminal';
           const speed = 0.26 + R(1) * 0.12;
@@ -1334,6 +1362,81 @@ export class PedestrianManager {
         cadence: cadenceFor(speed, 1),
       })
     );
+  }
+
+  /**
+   * Sightseeing pedestrians & plaza strollers at cultural landmarks, hotels, tour hubs, and gateways,
+   * scaled smoothly by `civ.tourism?.visitorsTotal` while staying strictly within the shared pedestrian pool budget.
+   */
+  private addSightseeingTourists(
+    tiles: Tile[][],
+    t: Tile,
+    x: number,
+    y: number,
+    visitorsTotal: number,
+    R: Rand,
+    out: AmbientWalker[]
+  ): void {
+    const sz = getMultiTileSize(t);
+    const rotRaw =
+      t.buildingRot !== undefined
+        ? t.buildingRot
+        : usesAutoAlignmentRot(t.structure)
+          ? resolveBuildingPlacementRot(tiles, t.structure, x, y, sz.w, sz.h, null)
+          : frontRot(tiles, x, y, sz.w, sz.h);
+    const rot = ((rotRaw % 4) + 4) % 4;
+    const cx = x + sz.w * 0.5;
+    const cz = y + sz.h * 0.5;
+    const V = [[0, 1], [1, 0], [0, -1], [-1, 0]][rot];
+    const U = [[1, 0], [0, -1], [-1, 0], [0, 1]][rot];
+    const odd = (rot & 1) === 1;
+    const hu = odd ? sz.h * 0.5 : sz.w * 0.5;
+    const hv = odd ? sz.w * 0.5 : sz.h * 0.5;
+    const wx = (u: number, v: number): number => cx + u * U[0] + v * V[0];
+    const wz = (u: number, v: number): number => cz + u * U[1] + v * V[1];
+    const alongU = Math.abs(U[0]) > 0.5;
+
+    // Scale stroller count smoothly with city tourism volume (1 baseline stroller, up to 4 when bustling)
+    const strollerCount = visitorsTotal <= 0 ? 1 : clamp(Math.floor(1 + visitorsTotal / 140), 1, 4);
+    const isGateway =
+      t.structure === 'cruise_terminal' ||
+      t.structure === 'regional_airport' ||
+      t.structure === 'international_airport' ||
+      t.structure === 'tour_bus_depot';
+    const isCruise = t.structure === 'cruise_terminal';
+    const uSpan = Math.max(0.24, hu - 0.16);
+
+    // Front plaza promenade (cruise_terminal uses landward -v forecourt so passengers stay off open water)
+    for (let i = 0; i < strollerCount; i++) {
+      const laneOff = (i - (strollerCount - 1) * 0.5) * 0.055;
+      const pv = isCruise ? -hv + 0.14 + laneOff * 0.5 : hv - 0.13 - Math.abs(laneOff);
+      const speed = 0.21 + R(900 + i) * 0.09;
+      const arch: CivilianArch =
+        (isGateway || t.structure === 'grand_hotel') && R(910 + i) < 0.35 ? 'commuter' : 'pedestrian';
+      const look =
+        arch === 'pedestrian'
+          ? pickFrom([LOOK_BACKPACK, LOOK_HAT, LOOK_BAG, LOOK_CASUAL], R(920 + i))
+          : undefined;
+      out.push(
+        walkerFrom(makePerson(arch, (s) => R(930 + i * 19 + s), look), 'plaza_line', {
+          ax: wx(-uSpan, pv),
+          az: wz(-uSpan, pv),
+          bx: wx(uSpan, pv),
+          bz: wz(uSpan, pv),
+          yOffset: 0.014,
+          speed,
+          phase: R(905 + i),
+          cadence: cadenceFor(speed, 1),
+        })
+      );
+    }
+
+    // Add a sightseeing / photo-snapping pair on bustling tourism plazas (`visitorsTotal >= 80`)
+    if (visitorsTotal >= 80) {
+      const pu = (R(980) - 0.5) * uSpan * 1.1;
+      const pv = isCruise ? -hv + 0.18 : hv - 0.16;
+      this.pushChatPair(wx(pu, pv), wz(pu, pv), 0.014, false, (s) => R(985 + s), out, alongU);
+    }
   }
 
   /** Quay life: people sitting on the water edge, and onlookers at the rail. */

@@ -18,7 +18,9 @@ import {
 import { isTransitPriority } from './roadSpec.ts';
 import { unitStyleEra } from '../render/styleEra.ts';
 import {
+  collectCruiseBerthCandidates,
   findCargoShipTargets,
+  findCruiseShipTargets,
   isNavigableWater,
   isRoadPassable,
 } from './maritime.ts';
@@ -185,8 +187,13 @@ function stepUnitAlongTransitLine(
     );
     idx += dir;
     if (idx > maxIdx) {
-      idx = Math.max(0, maxIdx - 1);
-      dir = -1;
+      if (line.loop && maxIdx >= 2) {
+        idx = 1;
+        dir = 1;
+      } else {
+        idx = Math.max(0, maxIdx - 1);
+        dir = -1;
+      }
       civ.gold += stopGold;
       ctx.spawnEffect({
         type: 'spark',
@@ -197,8 +204,13 @@ function stepUnitAlongTransitLine(
         color: sparkColor,
       });
     } else if (idx < 0) {
-      idx = Math.min(maxIdx, 1);
-      dir = 1;
+      if (line.loop && maxIdx >= 2) {
+        idx = Math.max(0, maxIdx - 1);
+        dir = -1;
+      } else {
+        idx = Math.min(maxIdx, 1);
+        dir = 1;
+      }
       civ.gold += stopGold;
       ctx.spawnEffect({
         type: 'spark',
@@ -209,7 +221,17 @@ function stepUnitAlongTransitLine(
         color: sparkColor,
       });
     } else if (isStop) {
-      civ.gold += stopGold * 0.35;
+      civ.gold += u.role === 'tour_bus' ? stopGold : stopGold * 0.35;
+      if (u.role === 'tour_bus') {
+        ctx.spawnEffect({
+          type: 'spark',
+          x: u.x,
+          y: u.y,
+          timer: 0.4,
+          maxTimer: 0.4,
+          color: sparkColor,
+        });
+      }
     }
     u.routeWaypointIdx = idx;
     u.routeDir = dir;
@@ -364,6 +386,7 @@ function moveUnit(
       const isBusOrEmergency =
         u.role === 'bus' ||
         u.role === 'tram' ||
+        u.role === 'tour_bus' ||
         isEmergencySiren ||
         u.role === 'sanitation_truck';
       const isActiveWalker =
@@ -927,7 +950,7 @@ function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
       return;
     }
     if (curTileX === destX && curTileY === destY) {
-      const homeWater = findBestPortWater(ctx, homePort, pw, ph, curTileX, curTileY);
+      const homeWater = findBestCruiseBerthWater(ctx, homePort, pw, ph, curTileX, curTileY);
       clearCargoShipCache(u);
       if (homeWater) {
         u.carryAmount = partnerCivId;
@@ -993,12 +1016,12 @@ function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     );
     if (
       (!path || path.length < 2) &&
-      curTileX >= homePort.x - 1 &&
-      curTileX <= homePort.x + pw &&
-      curTileY >= homePort.y - 1 &&
-      curTileY <= homePort.y + ph
+      curTileX >= homePort.x - 2 &&
+      curTileX <= homePort.x + pw + 1 &&
+      curTileY >= homePort.y - 2 &&
+      curTileY <= homePort.y + ph + 1
     ) {
-      const altWater = findBestPortWater(ctx, homePort, pw, ph, destX, destY);
+      const altWater = findBestCruiseBerthWater(ctx, homePort, pw, ph, destX, destY);
       if (altWater && (altWater.x !== curTileX || altWater.y !== curTileY)) {
         u.x = altWater.x + 0.5;
         u.y = altWater.y + 0.5;
@@ -1028,6 +1051,261 @@ function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     const d = Math.hypot(dx, dy);
     const step = speed * dt;
     u.animPhase += dt * 7;
+    if (d <= step + 0.05) {
+      u.x = u.tx;
+      u.y = u.ty;
+    } else if (d > 0.001) {
+      u.x += (dx / d) * step;
+      u.y += (dy / d) * step;
+    }
+  } else {
+    u.railDestX = undefined;
+    u.railDestY = undefined;
+    clearCargoShipCache(u);
+    u.state = 'idle';
+    u.stateTimer = CARGO_SHIP_RETRY_S;
+  }
+}
+
+const CRUISE_BERTH_DWELL_S = 10.0;
+
+function findBestCruiseBerthWater(
+  ctx: WorldContext,
+  homePort: Tile,
+  pw: number,
+  ph: number,
+  goalX?: number,
+  goalY?: number
+): Tile | null {
+  const { deep, shallow } = collectCruiseBerthCandidates(
+    ctx.tiles,
+    homePort.x,
+    homePort.y,
+    pw,
+    ph,
+    homePort.buildingRot
+  );
+  const pickFromPool = (pool: Tile[]): Tile | null => {
+    const passable = pool.filter((c) => isPassableWater(c));
+    if (passable.length === 0) return null;
+    if (goalX !== undefined && goalY !== undefined) {
+      for (const cand of passable) {
+        if (cand.x === goalX && cand.y === goalY) return cand;
+        const p = findShortestGridPath(
+          { x: cand.x, y: cand.y },
+          { x: goalX, y: goalY },
+          (px, py) => isPassableWater(ctx.tiles[py]?.[px] ?? null),
+          160
+        );
+        if (p && p.length >= 2) return cand;
+      }
+      return null;
+    }
+    let best = passable[0];
+    let bestScore = -1;
+    for (const cand of passable) {
+      const reach = measureWaterReach(ctx, cand, 24);
+      if (reach > bestScore) {
+        bestScore = reach;
+        best = cand;
+        if (reach >= 24) break;
+      }
+    }
+    return best;
+  };
+  return (
+    pickFromPool(deep) ??
+    pickFromPool(shallow) ??
+    findBestPortWater(ctx, homePort, pw, ph, goalX, goalY)
+  );
+}
+
+function stepCruiseShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
+  const homePort = ctx.tiles[u.homeY]?.[u.homeX];
+  if (!homePort || homePort.structure !== 'cruise_terminal') {
+    u.hp = 0;
+    return;
+  }
+  if (homePort.blockaded) {
+    u.stateTimer = 1.0;
+    return;
+  }
+  const speed = (2.2 + eraWeight(civ.era) * 0.3) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
+  const { w: pw, h: ph } = getMultiTileSize(homePort);
+
+  const curX = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
+  const curY = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
+  if (!isPassableWater(ctx.tiles[curY]?.[curX])) {
+    const pwTile = findBestCruiseBerthWater(ctx, homePort, pw, ph, u.railDestX, u.railDestY);
+    if (pwTile) {
+      u.x = pwTile.x + 0.5;
+      u.y = pwTile.y + 0.5;
+      clearCargoShipCache(u);
+    }
+  }
+
+  if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
+    // Dwell at berth while stateTimer > 0 so the 3D ocean liner visibly docks & disembarks tourists
+    if (u.state === 'idle' && u.stateTimer > 0) {
+      u.animPhase += dt * 3;
+      return;
+    }
+    clearCargoShipCache(u);
+    const targets = findCruiseShipTargets(ctx.tiles, homePort.x, homePort.y, civ.id, ctx.civs);
+    if (targets.length > 0) {
+      const picked = targets[u.id % targets.length];
+      u.railDestX = picked.x;
+      u.railDestY = picked.y;
+      u.state = 'move';
+    } else {
+      u.railDestX = undefined;
+      u.railDestY = undefined;
+      u.state = 'idle';
+      u.stateTimer = CARGO_SHIP_RETRY_S;
+    }
+    return;
+  }
+
+  const destX = u.railDestX;
+  const destY = u.railDestY;
+  let curTileX = Math.floor(u.x);
+  let curTileY = Math.floor(u.y);
+  if (u.state === 'move') {
+    let touchesHostilePort = false;
+    let partnerCivId = 0;
+    for (const [adx, ady] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const pt = ctx.tiles[destY + ady]?.[destX + adx];
+      if (
+        pt &&
+        pt.ownerCivId !== null &&
+        pt.ownerCivId !== civ.id &&
+        (pt.structure === 'cruise_terminal' ||
+          pt.structure === 'ferry_terminal' ||
+          pt.structure === 'dock' ||
+          pt.structure === 'cargo_seaport')
+      ) {
+        if (areCivsNonHostile(ctx, civ.id, pt.ownerCivId)) {
+          partnerCivId = pt.ownerCivId;
+        } else {
+          touchesHostilePort = true;
+        }
+      }
+    }
+    if (touchesHostilePort && partnerCivId === 0) {
+      u.carryAmount = 0;
+      u.railDestX = undefined;
+      u.railDestY = undefined;
+      clearCargoShipCache(u);
+      u.state = 'idle';
+      u.stateTimer = CARGO_SHIP_RETRY_S;
+      return;
+    }
+    if (curTileX === destX && curTileY === destY) {
+      const homeWater = findBestCruiseBerthWater(ctx, homePort, pw, ph, curTileX, curTileY);
+      clearCargoShipCache(u);
+      if (homeWater) {
+        u.carryAmount = partnerCivId;
+        u.railDestX = homeWater.x;
+        u.railDestY = homeWater.y;
+        u.state = 'return';
+      } else {
+        u.carryAmount = 0;
+        u.railDestX = undefined;
+        u.railDestY = undefined;
+        u.state = 'idle';
+        u.stateTimer = CARGO_SHIP_RETRY_S;
+      }
+      return;
+    }
+  } else if (curTileX === destX && curTileY === destY) {
+    const partnerOk =
+      u.carryAmount <= 0 || areCivsNonHostile(ctx, civ.id, Math.round(u.carryAmount));
+    if (partnerOk) {
+      civ.gold += 6 + eraWeight(civ.era) * 2;
+      ctx.spawnEffect({
+        type: 'spark',
+        x: u.x,
+        y: u.y,
+        timer: 0.6,
+        maxTimer: 0.6,
+        color: '#38bdf8',
+      });
+    }
+    u.carryAmount = 0;
+    u.railDestX = undefined;
+    u.railDestY = undefined;
+    clearCargoShipCache(u);
+    u.state = 'idle';
+    u.stateTimer = CRUISE_BERTH_DWELL_S;
+    return;
+  }
+
+  const goalKey = `${destX},${destY}`;
+  let nextHop: { x: number; y: number } | null = null;
+  if (u.cachedGoalKey === goalKey && u.cachedPath && u.cachedPath.length >= 2) {
+    let idx = Math.max(1, Math.min(u.cachedPath.length - 1, u.cachedPathIdx ?? 1));
+    if (curTileX === u.cachedPath[idx].x && curTileY === u.cachedPath[idx].y && idx + 1 < u.cachedPath.length) {
+      idx++;
+      u.cachedPathIdx = idx;
+    }
+    const prev = u.cachedPath[idx - 1];
+    const step = u.cachedPath[idx];
+    const onCachedSeg =
+      (curTileX === prev.x && curTileY === prev.y) || (curTileX === step.x && curTileY === step.y);
+    if (onCachedSeg && isPassableWater(ctx.tiles[step.y]?.[step.x] ?? null)) {
+      nextHop = step;
+    }
+  }
+
+  if (!nextHop) {
+    let path = findShortestGridPath(
+      { x: curTileX, y: curTileY },
+      { x: destX, y: destY },
+      (px, py) => isPassableWater(ctx.tiles[py]?.[px] ?? null),
+      160
+    );
+    if (
+      (!path || path.length < 2) &&
+      curTileX >= homePort.x - 2 &&
+      curTileX <= homePort.x + pw + 1 &&
+      curTileY >= homePort.y - 2 &&
+      curTileY <= homePort.y + ph + 1
+    ) {
+      const altWater = findBestCruiseBerthWater(ctx, homePort, pw, ph, destX, destY);
+      if (altWater && (altWater.x !== curTileX || altWater.y !== curTileY)) {
+        u.x = altWater.x + 0.5;
+        u.y = altWater.y + 0.5;
+        curTileX = altWater.x;
+        curTileY = altWater.y;
+        path = findShortestGridPath(
+          { x: curTileX, y: curTileY },
+          { x: destX, y: destY },
+          (px, py) => isPassableWater(ctx.tiles[py]?.[px] ?? null),
+          160
+        );
+      }
+    }
+    if (path && path.length >= 2) {
+      u.cachedPath = path;
+      u.cachedPathIdx = 1;
+      u.cachedGoalKey = goalKey;
+      nextHop = path[1];
+    }
+  }
+
+  if (nextHop) {
+    u.tx = nextHop.x + 0.5;
+    u.ty = nextHop.y + 0.5;
+    const dx = u.tx - u.x;
+    const dy = u.ty - u.y;
+    const d = Math.hypot(dx, dy);
+    const step = speed * dt;
+    u.animPhase += dt * 6;
     if (d <= step + 0.05) {
       u.x = u.tx;
       u.y = u.ty;
@@ -1124,7 +1402,9 @@ function findNearestFoe(
       isMunicipalVehicleRole(other.role) ||
       other.role === 'parade_float' ||
       other.role === 'ferry' ||
-      other.role === 'cargo_ship'
+      other.role === 'cargo_ship' ||
+      other.role === 'cruise_ship' ||
+      other.role === 'tour_bus'
     ) {
       continue;
     }
@@ -1246,8 +1526,12 @@ function updateDrawbridgesRealtime(ctx: WorldContext, census: StructureCensus): 
     const nextOpen = ctx.units.some(
       (vu) =>
         vu.hp > 0 &&
-        (vu.role === 'ferry' || vu.role === 'cargo_ship' || vu.role === 'warship' || vu.role === 'boat') &&
-        Math.hypot(vu.x - (t.x + 0.5), vu.y - (t.y + 0.5)) <= 1.8
+        (vu.role === 'ferry' ||
+          vu.role === 'cargo_ship' ||
+          vu.role === 'cruise_ship' ||
+          vu.role === 'warship' ||
+          vu.role === 'boat') &&
+        Math.hypot(vu.x - (t.x + 0.5), vu.y - (t.y + 0.5)) <= (vu.role === 'cruise_ship' ? 2.2 : 1.8)
     );
     if (t.drawbridgeOpen !== nextOpen) {
       t.drawbridgeOpen = nextOpen;
@@ -1602,7 +1886,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       ) {
         u.hp = Math.min(u.maxHp, u.hp + 5.5 * dt);
       }
-      if (u.role === 'warship' || u.role === 'boat' || u.role === 'ferry' || u.role === 'cargo_ship') {
+      if (
+        u.role === 'warship' ||
+        u.role === 'boat' ||
+        u.role === 'ferry' ||
+        u.role === 'cargo_ship' ||
+        u.role === 'cruise_ship'
+      ) {
         if (anyTileWithin(seaFortsByCiv.get(civ.id), u.x, u.y, 6.0)) {
           u.hp = Math.min(u.maxHp, u.hp + 7.0 * dt);
         }
@@ -2362,8 +2652,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     return false;
   };
   const stepServiceVehicles = (u: UnitAgent, civ: Civilization, deityMods: DeityMods): boolean => {
-    if (u.role === 'bus' || u.role === 'tram') {
-      const targetMode = u.role === 'tram' ? 'tram' : 'bus';
+    if (u.role === 'bus' || u.role === 'tram' || u.role === 'tour_bus') {
+      const targetMode = u.role === 'tram' ? 'tram' : u.role === 'tour_bus' ? 'tour_bus' : 'bus';
       const boundLine =
         (u.lineId
           ? ctx.transitLines.find(
@@ -2381,7 +2671,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         );
       if (boundLine && boundLine.path && boundLine.path.length >= 2) {
         u.lineId = boundLine.id;
-        const speed = (u.role === 'tram' ? 3.4 : 2.9) + (u.era >= 3 ? 0.4 : 0);
+        const speed =
+          u.role === 'tour_bus'
+            ? 2.4 + (u.era >= 3 ? 0.4 : 0)
+            : (u.role === 'tram' ? 3.4 : 2.9) + (u.era >= 3 ? 0.4 : 0);
         stepUnitAlongTransitLine(
           ctx,
           u,
@@ -2389,8 +2682,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           boundLine,
           speed,
           dt,
-          u.role === 'tram' ? '#34d399' : '#38bdf8',
-          0.35
+          u.role === 'tram' ? '#34d399' : u.role === 'tour_bus' ? '#c42636' : '#38bdf8',
+          u.role === 'tour_bus' ? 0.55 : 0.35
         );
         return true;
       }
@@ -2415,7 +2708,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 t.structure === 'emporium' ||
                 t.structure === 'office_tower' ||
                 t.structure === 'apartment' ||
-                t.structure === 'town_hall')
+                t.structure === 'town_hall' ||
+                (u.role === 'tour_bus' &&
+                  (t.structure === 'museum' ||
+                    t.structure === 'opera_house' ||
+                    t.structure === 'grand_hotel' ||
+                    t.structure === 'neon_casino' ||
+                    t.structure === 'theme_park_gate')))
           );
           if (stop) {
             u.tx = stop.x + 0.5;
@@ -2423,8 +2722,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.state = 'move';
           }
         }
-      } else if (moveUnit(ctx, u, dt, u.role === 'tram' ? 3.0 : 2.6, 'land')) {
-        civ.gold += 0.35;
+      } else if (moveUnit(ctx, u, dt, u.role === 'tram' ? 3.0 : u.role === 'tour_bus' ? 2.4 : 2.6, 'land')) {
+        civ.gold += u.role === 'tour_bus' ? 0.55 : 0.35;
         if (u.state === 'move') {
           ctx.spawnEffect({
             type: 'spark',
@@ -2432,7 +2731,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             y: u.y,
             timer: 0.45,
             maxTimer: 0.45,
-            color: u.role === 'tram' ? '#34d399' : '#38bdf8',
+            color: u.role === 'tram' ? '#34d399' : u.role === 'tour_bus' ? '#c42636' : '#38bdf8',
           });
         }
         u.state = 'idle';
@@ -2741,6 +3040,11 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
     if (u.role === 'cargo_ship') {
       stepCargoShipUnit(ctx, u, civ, dt);
+      return true;
+    }
+
+    if (u.role === 'cruise_ship') {
+      stepCruiseShipUnit(ctx, u, civ, dt);
       return true;
     }
 

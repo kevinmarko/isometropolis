@@ -427,7 +427,7 @@ export function evaluateHazardResilience(
     for (let i = 0; i < transitLines.length; i++) {
       const tl = transitLines[i];
       if (tl.civId !== civ.id) continue;
-      if (tl.serviceKind === 'freight' || tl.mode === 'freight_rail') continue;
+      if (tl.serviceKind === 'freight' || tl.mode === 'freight_rail' || tl.mode === 'tour_bus') continue;
       if (isContagionCrowdedLine(tl)) {
         overcrowdedLines++;
       }
@@ -714,7 +714,7 @@ export function stepCascadingDisastersTick(
   const transitLines = ctx.transitLines ?? [];
   for (let li = 0; li < transitLines.length; li++) {
     const line = transitLines[li];
-    if (line.serviceKind === 'freight' || line.mode === 'freight_rail') continue;
+    if (line.serviceKind === 'freight' || line.mode === 'freight_rail' || line.mode === 'tour_bus') continue;
     if (!isContagionCrowdedLine(line)) continue;
 
     const civ = ctx.getCiv(line.civId);

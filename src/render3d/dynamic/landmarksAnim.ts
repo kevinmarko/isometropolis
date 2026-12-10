@@ -41,6 +41,10 @@ import {
   resolveRideLotFrame,
   type RideLotFrame,
 } from '../buildings/ridePaths.ts';
+import {
+  INTL_AIRPORT_LAYOUT,
+  REGIONAL_AIRPORT_LAYOUT,
+} from '../buildings/tourismLayout.ts';
 import type { DynamicEmitter } from './types.ts';
 
 /* ========================================================================================== */
@@ -78,6 +82,8 @@ const TRACKED_STRUCTURES = new Set<StructureType>([
   'water_park',
   'airdock',
   'hospital',
+  'regional_airport',
+  'international_airport',
 ]);
 
 /* ========================================================================================== */
@@ -1637,6 +1643,21 @@ interface CachedHospital {
   anchor: HospitalRoofAnchor;
 }
 
+interface CachedAirport {
+  tx: number;
+  ty: number;
+  frame: RideLotFrame;
+  operating: boolean;
+  seed: number;
+  isIntl: boolean;
+  atcU: number;
+  atcV: number;
+  radarY: number;
+  sockU: number;
+  sockV: number;
+  sockY: number;
+}
+
 /* ========================================================================================== */
 /* Zoo Closed-Loop Waypoint Paths (Strictly Bounded Inside Each Biome Enclosure!)             */
 /* ========================================================================================== */
@@ -1782,6 +1803,7 @@ export class LandmarksAnim3D {
   private waterParks: CachedWaterPark[] = [];
   private airdocks: CachedAirdock[] = [];
   private hospitals: CachedHospital[] = [];
+  private airports: CachedAirport[] = [];
 
   private scannedTiles: unknown = null;
   private scannedVersion = -1;
@@ -2099,6 +2121,7 @@ export class LandmarksAnim3D {
     const wp: CachedWaterPark[] = [];
     const ad: CachedAirdock[] = [];
     const hs: CachedHospital[] = [];
+    const ap: CachedAirport[] = [];
 
     const tiles = state.tiles;
     const districtThemes = new Map<number, DistrictArchTheme>();
@@ -2216,6 +2239,23 @@ export class LandmarksAnim3D {
           if (anchor) {
             hs.push({ tx: x, ty: y, frame: fr, operating, seed, anchor });
           }
+        } else if (t.structure === 'regional_airport' || t.structure === 'international_airport') {
+          const isIntl = t.structure === 'international_airport';
+          const layout = isIntl ? INTL_AIRPORT_LAYOUT : REGIONAL_AIRPORT_LAYOUT;
+          ap.push({
+            tx: x,
+            ty: y,
+            frame: fr,
+            operating,
+            seed,
+            isIntl,
+            atcU: layout.atcU,
+            atcV: layout.atcV,
+            radarY: layout.atcRadarY,
+            sockU: layout.windsockU,
+            sockV: layout.windsockV,
+            sockY: layout.windsockY,
+          });
         }
       }
     }
@@ -2225,6 +2265,7 @@ export class LandmarksAnim3D {
     this.waterParks = wp;
     this.airdocks = ad;
     this.hospitals = hs;
+    this.airports = ap;
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -3053,6 +3094,43 @@ export class LandmarksAnim3D {
     }
   }
 
+  private updateAirport(ap: CachedAirport, timeSec: number, nightFactor: number, emitter?: DynamicEmitter): void {
+    const { frame: fr, operating, seed, isIntl } = ap;
+
+    // 1. Rotating white/orange ASR surveillance radar atop airport ATC tower (`lm-atc-radars`)
+    const spinAng = operating ? timeSec * (isIntl ? 2.1 : 1.75) + seed * 6.28 : seed * 6.28;
+    this.composeLocalYaw(fr, ap.atcU, ap.radarY, ap.atcV, Math.cos(spinAng), Math.sin(spinAng), isIntl ? 1.35 : 1.05);
+    this.emitInstance(this.atcRadarPool, this._mat, '#ffffff', operating, 0);
+
+    // 2. Wind-fluttering orange/white airfield windsock (`lm-windsocks`) aligned to `tourismLayout.ts`
+    this.emitWindsockAt(
+      fr,
+      ap.sockU,
+      ap.sockY,
+      ap.sockV,
+      Math.max(0.012, ap.sockY - 0.128),
+      true,
+      operating,
+      timeSec,
+      seed
+    );
+
+    // 3. Pulsing aviation strobe beacon atop ATC tower when operating
+    if (operating && emitter) {
+      const pulse = fract(timeSec * 0.85 + seed);
+      const gain = 1.15 + 1.25 * nightFactor;
+      this.toWorld(fr, ap.atcU, ap.radarY + (isIntl ? 0.085 : 0.068), ap.atcV);
+      const ax = this._wx, ay = this._wy, az = this._wz;
+      if (pulse < 0.22) {
+        emitter.emitLight(ax, ay, az, 2.4 * gain, 2.4 * gain, 2.6 * gain, 0.082 + 0.028 * nightFactor);
+      } else if (pulse < 0.58) {
+        emitter.emitLight(ax, ay, az, 2.6 * gain, 0.26 * gain, 0.20 * gain, 0.068 + 0.024 * nightFactor);
+      } else {
+        emitter.emitLight(ax, ay, az, 2.6 * gain * 0.45, 0.26 * gain * 0.45, 0.20 * gain * 0.45, 0.046);
+      }
+    }
+  }
+
   private updateHospital(hs: CachedHospital, timeSec: number, nightFactor: number, emitter?: DynamicEmitter): void {
     const { frame: fr, operating, seed, anchor } = hs;
 
@@ -3154,6 +3232,10 @@ export class LandmarksAnim3D {
         const e = this.hospitals[i];
         e.operating = isRideOperating(tiles[e.ty][e.tx]);
       }
+      for (let i = 0; i < this.airports.length; i++) {
+        const e = this.airports[i];
+        e.operating = isRideOperating(tiles[e.ty][e.tx]);
+      }
     }
 
     const totalCached =
@@ -3161,7 +3243,8 @@ export class LandmarksAnim3D {
       this.zoos.length +
       this.waterParks.length +
       this.airdocks.length +
-      this.hospitals.length;
+      this.hospitals.length +
+      this.airports.length;
 
     // Zero-cost idle / culled fast path (0 draw calls, 0 visible meshes!)
     if (cullR <= 0 || totalCached === 0) {
@@ -3221,6 +3304,14 @@ export class LandmarksAnim3D {
       this.updateHospital(hs, safeTime, nightFactor, emitter);
     }
 
+    for (let i = 0; i < this.airports.length; i++) {
+      const ap = this.airports[i];
+      if ((ap.frame.cx - targetX) ** 2 + (ap.frame.cz - targetZ) ** 2 > cull2) continue;
+      const t = tiles[ap.ty]?.[ap.tx];
+      if (t) ap.operating = isRideOperating(t);
+      this.updateAirport(ap, safeTime, nightFactor, emitter);
+    }
+
     for (let i = 0; i < this.allPools.length; i++) {
       this.commitPool(this.allPools[i]);
     }
@@ -3247,6 +3338,7 @@ export class LandmarksAnim3D {
     this.waterParks.length = 0;
     this.airdocks.length = 0;
     this.hospitals.length = 0;
+    this.airports.length = 0;
     this.scannedTiles = null;
     this.lastScanSec = -Infinity;
     this.activeSpaceports = 0;

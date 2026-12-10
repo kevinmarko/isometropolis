@@ -6,8 +6,9 @@
  * clusters. Larger multi-attraction clusters unlock Tiers I-III, multiplying attendance,
  * tourism gold, land value, citizen happiness, transit ridership and nearby dining/retail spillover.
  */
-import type { StructureType, ThemeParkMiniGameData, ThemeParkSynergySummary, Tile, TransitLine } from '../types.ts';
+import type { Season, StructureType, ThemeParkMiniGameData, ThemeParkSynergySummary, Tile, TransitLine } from '../types.ts';
 import { THEME_PARK_STRUCTURES, getMultiTileSize, isMultiTilePrimary } from './constants.ts';
+import { getSeasonalTourismModifiers } from './seasons.ts';
 
 /** Max box gap (tiles) between two Theme Park attractions that link into one park cluster. */
 export const THEME_PARK_CLUSTER_GAP = 6;
@@ -126,10 +127,46 @@ export function collectThemeParkLots(tiles: Tile[][], civId: number): ThemeParkL
   return out;
 }
 
+/** Seasonal attendance/spending multiplier for a single outdoor/water/theme attraction. */
+export function getAttractionSeasonalMult(
+  st: StructureType,
+  season?: Season | Lowercase<Season>
+): number {
+  const mods = getSeasonalTourismModifiers(season);
+  if (st === 'water_park' || st === 'beach_resort') return mods.beachAndWaterParkMult;
+  if (
+    THEME_PARK_STRUCTURES.has(st) ||
+    st === 'park' ||
+    st === 'campsite' ||
+    st === 'zoo' ||
+    st === 'botanical_dome'
+  ) {
+    return mods.parksMult;
+  }
+  if (st === 'cruise_terminal' || st === 'ferry_terminal' || st === 'poseidon_harbor') {
+    return mods.cruiseMult;
+  }
+  return mods.overallMult;
+}
+
+/** Lot-weighted seasonal multiplier across a civ's Theme Park attractions (`water_park` swings sharpest by season). */
+export function getThemeParkSeasonalMult(
+  lots: readonly Pick<ThemeParkLotInfo, 'st'>[],
+  season?: Season | Lowercase<Season>
+): number {
+  if (!season || lots.length === 0) return 1.0;
+  let sum = 0;
+  for (let i = 0; i < lots.length; i++) {
+    sum += getAttractionSeasonalMult(lots[i].st, season);
+  }
+  return Number((sum / lots.length).toFixed(3));
+}
+
 /** Groups one civ's Theme Park lots into nearby clusters and evaluates Tiers I-III (+ Mini-Park Studio bonus). */
 export function evaluateThemeParkSynergy(
   lots: readonly ThemeParkLotInfo[],
-  miniGame?: ThemeParkMiniGameData
+  miniGame?: ThemeParkMiniGameData,
+  season?: Season | Lowercase<Season>
 ): ThemeParkEvaluation {
   const tileTier = new Map<Tile, 0 | 1 | 2 | 3>();
   const zones: ThemeParkZone[] = [];
@@ -218,14 +255,18 @@ export function evaluateThemeParkSynergy(
   const customGoldBonus = Math.min(6, customArchetypes.size * 2);
   const customHappyBonus = Math.min(3, customArchetypes.size);
 
+  const seasonMult = season ? getThemeParkSeasonalMult(lots, season) : 1.0;
+  const rawAttendanceMult = bestFx.attendanceMult + miniAttBonus + customArchetypes.size * 0.04;
+  const rawTourismGold = totalTourismBonus + miniGoldBonus + customGoldBonus;
+
   const summary: ThemeParkSynergySummary = {
     tier: bestTier,
     tierLabel: bestFx.tierLabel,
     attractionsCount: n,
     distinctKinds: allDistinct.size,
     clustersCount,
-    attendanceMult: Math.min(2.0, Number((bestFx.attendanceMult + miniAttBonus + customArchetypes.size * 0.04).toFixed(2))),
-    tourismGoldBonus: totalTourismBonus + miniGoldBonus + customGoldBonus,
+    attendanceMult: Math.min(2.0, Number((rawAttendanceMult * seasonMult).toFixed(2))),
+    tourismGoldBonus: season ? Number((rawTourismGold * seasonMult).toFixed(2)) : rawTourismGold,
     landValueBonus: bestLandValueBonus + (miniStars >= 4 && n > 0 ? 2 : 0),
     happinessBonus: Math.min(24, totalHappinessBonus + miniHappyBonus + customHappyBonus),
     transitRidershipPct: bestTransitPct + (miniStars >= 3 && n > 0 ? 5 : 0),

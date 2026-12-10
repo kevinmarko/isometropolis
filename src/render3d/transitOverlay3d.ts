@@ -105,7 +105,7 @@ function resolveTransitTileCurveGeom(
     }
     return getRailCurveGeom(t);
   }
-  if (mode === 'bus' || mode === 'tram') return t.curveGeom;
+  if (mode === 'bus' || mode === 'tour_bus' || mode === 'tram') return t.curveGeom;
   return undefined;
 }
 
@@ -308,6 +308,7 @@ export function buildTransitOverlayGeometry(
       prevR = R;
     }
     const white: [number, number, number] = [0.97, 0.98, 0.99];
+    const tourGoldHalo: [number, number, number] = hexToRgb('#f4c430');
     for (const st of stopTiles) {
       const stCg = resolveTransitTileCurveGeom(line.mode, tiles, st.x, st.y, under);
       const x = stCg ? st.x + 0.25 * stCg.inPt[0] + 0.5 * stCg.ctrlPt[0] + 0.25 * stCg.outPt[0] : st.x + 0.5;
@@ -324,6 +325,9 @@ export function buildTransitOverlayGeometry(
       }
       const y = baseStopY + TRANSIT_OVERLAY_LIFT + 0.004;
       disc(x, y, z, 0.17, [0.06, 0.09, 0.16], 0.92);
+      if (line.mode === 'tour_bus') {
+        disc(x, y + 0.001, z, 0.15, tourGoldHalo, 0.96);
+      }
       disc(x, y + 0.002, z, 0.13, white, 0.96);
       disc(x, y + 0.004, z, 0.075, c, 1);
       stopCount++;

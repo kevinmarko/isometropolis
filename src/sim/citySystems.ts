@@ -87,7 +87,7 @@ import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.t
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
 import { isVacant } from './vacancy.ts';
 import { evaluateHazardResilience } from './disasters.ts';
-import { NIGHTLIFE_VENUE_DEFS } from './nightlife.ts';
+import { isNightlifeVenue, NIGHTLIFE_VENUE_DEFS } from './nightlife.ts';
 import { computeSplitTaxGoldPerTick } from './macroFinance.ts';
 import {
   evaluateCivWorkforceAndDemographics,
@@ -608,19 +608,24 @@ let evalBuffersInUse = false;
 /** Per-tile `renderUtilityCode` from before an evaluateCitySystems pass, to mark the tiles whose look it changed. */
 const EVAL_RENDER_CODE_BUF = new Int32Array(TOTAL_TILES);
 /** Flag in a captured code: the tile's shortage is rewritten after Pass 3, so it is compared at the end instead. */
-const RENDER_CODE_LATE = 64;
+const RENDER_CODE_LATE = 128;
 
 /**
  * The derived utility fields evaluateCitySystems recomputes from scratch that the renderers draw and that are not
- * marked where they are written: power, the shortage icon and bus stops (tram track marks itself in
- * stampTramRouteMasks). A tile whose code differs after the pass is marked dirty for the renderers. Fits in 6 bits.
+ * marked where they are written: power, the shortage icon, bus stops and tour bus stops (tram track marks itself in
+ * stampTramRouteMasks). A tile whose code differs after the pass is marked dirty for the renderers. Fits in 7 bits.
  */
 function renderUtilityCode(t: Tile): number {
-  return renderCodeOf(t.powered, t.missingUtility, t.hasBusStop);
+  return renderCodeOf(t.powered, t.missingUtility, t.hasBusStop, t.hasTourBusStop);
 }
 
 /** `renderUtilityCode` from fields already read into locals (each Tile field read is a megamorphic lookup). */
-function renderCodeOf(p: boolean | undefined, mu: UtilityShortage | undefined, busStop: boolean | undefined): number {
+function renderCodeOf(
+  p: boolean | undefined,
+  mu: UtilityShortage | undefined,
+  busStop: boolean | undefined,
+  tourBusStop?: boolean | undefined
+): number {
   let code = p === true ? 2 : p === false ? 0 : 1;
   switch (mu) {
     case 'road':
@@ -638,7 +643,9 @@ function renderCodeOf(p: boolean | undefined, mu: UtilityShortage | undefined, b
     default:
       break;
   }
-  return busStop ? code + 32 : code;
+  if (busStop) code += 32;
+  if (tourBusStop) code += 64;
+  return code;
 }
 
 /**
@@ -1050,7 +1057,8 @@ export function isPavedSlabTile(t: Tile): boolean {
     !t.isTunnel &&
     !t.tunnelTube &&
     !t.hasOverpass &&
-    !t.hasBusStop
+    !t.hasBusStop &&
+    !t.hasTourBusStop
   );
 }
 
@@ -1302,8 +1310,12 @@ function isNetworkAnchor(st: StructureType): boolean {
     st === 'dock' ||
     st === 'ferry_terminal' ||
     st === 'airdock' ||
+    st === 'regional_airport' ||
+    st === 'international_airport' ||
+    st === 'cruise_terminal' ||
     st === 'pedestrian_street' ||
     st === 'transit_depot' ||
+    st === 'tour_bus_depot' ||
     st === 'metro_station' ||
     st === 'train_station' ||
     st === 'grand_central' ||
@@ -1829,6 +1841,12 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'roller_coaster',
   'ferris_wheel',
   'water_park',
+  // Tourism gateways, hospitality & sightseeing transit
+  'regional_airport',
+  'international_airport',
+  'cruise_terminal',
+  'tour_bus_depot',
+  'grand_hotel',
 ]);
 
 export function requiresRoadConnection(st: StructureType): boolean {
@@ -2136,6 +2154,16 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return 5 + level;
     case 'cargo_seaport':
       return 6 + level;
+    case 'regional_airport':
+      return 14;
+    case 'international_airport':
+      return 30;
+    case 'cruise_terminal':
+      return 16;
+    case 'tour_bus_depot':
+      return 8;
+    case 'grand_hotel':
+      return 12 + level * 4;
     case 'solar_colossus':
     case 'poseidon_harbor':
     case 'titan_foundry':
@@ -2230,6 +2258,16 @@ function goodsOutputOf(st: StructureType, level: number): number {
       return 8 + level * 2;
     case 'cargo_seaport':
       return 6 + level;
+    case 'regional_airport':
+      return 14;
+    case 'international_airport':
+      return 30;
+    case 'cruise_terminal':
+      return 16;
+    case 'tour_bus_depot':
+      return 8;
+    case 'grand_hotel':
+      return 12 + level * 4;
     case 'train_station':
       return 8;
     case 'forge':
@@ -2309,7 +2347,15 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'stadium':
     case 'arena':
     case 'cargo_seaport':
-      return 18 + (st === 'cargo_seaport' ? level : 0);
+    case 'regional_airport':
+    case 'cruise_terminal':
+      return 18 + (st === 'cargo_seaport' || st === 'regional_airport' || st === 'cruise_terminal' ? level : 0);
+    case 'international_airport':
+      return 24 + level * 2;
+    case 'grand_hotel':
+      return 16 + level * 2;
+    case 'tour_bus_depot':
+      return 12 + level;
     case 'opera_house':
     case 'solar_colossus':
     case 'poseidon_harbor':
@@ -2462,6 +2508,9 @@ interface CivAccum {
   transitLinesCount: number;
   districtTileCount: number;
   freeTransitDistrictPops: number;
+  tourGateways: number;
+  tourHotels: number;
+  tourAttractions: number;
 }
 
 /**
@@ -2525,6 +2574,9 @@ class CivAccumState implements CivAccum {
   transitLinesCount: number;
   districtTileCount: number;
   freeTransitDistrictPops: number;
+  tourGateways: number;
+  tourHotels: number;
+  tourAttractions: number;
 
   constructor(transitLineCount: number) {
     this.factionScan = createFactionTileScan();
@@ -2583,6 +2635,9 @@ class CivAccumState implements CivAccum {
     this.transitLinesCount = transitLineCount;
     this.districtTileCount = 0;
     this.freeTransitDistrictPops = 0;
+    this.tourGateways = 0;
+    this.tourHotels = 0;
+    this.tourAttractions = 0;
   }
 }
 
@@ -3250,6 +3305,43 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(5, svcRadMult), transitGrid, 52 * svcPeakMult, oid);
       stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 6 * svcPeakMult);
       break;
+    case 'regional_airport':
+      stampField(cx, cy, scaleStampRadius(6, svcRadMult), transitGrid, 68 * svcPeakMult, oid);
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), pollGrid, 14 * cleanAirMult);
+      break;
+    case 'international_airport':
+      stampField(cx, cy, scaleStampRadius(8, svcRadMult), transitGrid, 86 * svcPeakMult, oid);
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), pollGrid, 22 * cleanAirMult);
+      break;
+    case 'cruise_terminal':
+      stampField(cx, cy, scaleStampRadius(6, svcRadMult), transitGrid, 76 * svcPeakMult, oid);
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 6 * svcPeakMult);
+      break;
+    case 'tour_bus_depot':
+      stampField(cx, cy, scaleStampRadius(5, svcRadMult), transitGrid, 62 * svcPeakMult, oid);
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 4 * svcPeakMult);
+      break;
+    case 'grand_hotel':
+      stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 10 * pMult);
+      break;
+    case 'jazz_club':
+    case 'izakaya_alley':
+    case 'pool_hall':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 6 * pMult);
+      break;
+    case 'rooftop_bar':
+    case 'karaoke_tower':
+    case 'card_room':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 8 * pMult);
+      break;
+    case 'nightclub':
+    case 'cabaret_theater':
+    case 'night_market':
+      stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 10 * pMult);
+      break;
+    case 'neon_casino':
+      stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 14 * pMult);
+      break;
     case 'spaceport':
       stampField(cx, cy, scaleStampRadius(7, rMult), lvBonusGrid, 20 * pMult);
       stampField(cx, cy, scaleStampRadius(7, rMult), transitGrid, 72 * pMult, oid);
@@ -3468,6 +3560,12 @@ export function evaluateCitySystems(
   const trainStationsByCiv = new Map<number, Tile[]>();
   const portalsByCiv = new Set<number>();
   const transitDepotsByCiv = new Map<number, Tile[]>();
+  const tourBusDepotsByCiv = new Map<number, Tile[]>();
+  const busTourismHubsByCiv = new Map<number, Tile[]>();
+  const tourWaypointsByCiv = new Map<
+    number,
+    Array<{ tile: Tile; bucket: 'gateway' | 'lodging' | 'sightseeing' | 'nightlife' | 'retail' | 'manual' }>
+  >();
   const ferryTerminalsByCiv = new Map<number, Tile[]>();
   const fireStationsByCiv = new Map<number, Tile[]>();
   const policeStationsByCiv = new Map<number, Tile[]>();
@@ -3486,6 +3584,7 @@ export function evaluateCitySystems(
   const freightDepotsByCiv = new Map<number, Tile[]>();
   const seaportsByCiv = new Map<number, Tile[]>();
   const manualTramStopsByCiv = new Map<number, Tile[]>();
+  const manualTourBusStopsByCiv = new Map<number, Tile[]>();
   const connectedTunnel = reuseBufs ? (EVAL_TUNNEL_BUF.fill(0), EVAL_TUNNEL_BUF) : new Uint8Array(TOTAL_TILES);
   const multiTilePrimaries: Tile[] = [];
   const roadConnectCandidates: Tile[] = [];
@@ -3593,7 +3692,8 @@ export function evaluateCitySystems(
       const wasPowered = t.powered;
       const wasMissing = t.missingUtility;
       const hadBusStop = t.hasBusStop;
-      prevRenderCode[idx] = renderCodeOf(wasPowered, wasMissing, hadBusStop);
+      const hadTourBusStop = t.hasTourBusStop;
+      prevRenderCode[idx] = renderCodeOf(wasPowered, wasMissing, hadBusStop, hadTourBusStop);
       if (t.roadConnected !== false) t.roadConnected = false;
       if (t.trafficLoad !== 0) t.trafficLoad = 0;
       if (wasPowered !== false) t.powered = false;
@@ -3616,6 +3716,8 @@ export function evaluateCitySystems(
       }
       const wantBusStop = stopKind === 'bus';
       if (hadBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
+      const wantTourBusStop = stopKind === 'tour_bus';
+      if (Boolean(hadTourBusStop) !== wantTourBusStop) t.hasTourBusStop = wantTourBusStop;
       if (t.transferHub !== false) t.transferHub = false;
       if (t.roadWithin4 !== false) t.roadWithin4 = false;
       // isRoadPassable(t), inlined so the deck / tube are read once (the rail check below needs them too)
@@ -3623,11 +3725,15 @@ export function evaluateCitySystems(
       const tube = t.tunnelTube;
       const roadPassable = deck?.kind === 'highway' || tube?.kind === 'road' || isRoadPassable(st);
       if (stopKind && oid !== null && roadPassable) {
-        stampField(x, y, 4, transitGrid, stopKind === 'tram' ? 66 : 58, oid);
+        stampField(x, y, 4, transitGrid, stopKind === 'tram' ? 66 : stopKind === 'tour_bus' ? 54 : 58, oid);
         if (stopKind === 'tram' && isTramStopTile(t)) {
           const arr = manualTramStopsByCiv.get(oid) ?? [];
           arr.push(t);
           manualTramStopsByCiv.set(oid, arr);
+        } else if (stopKind === 'tour_bus') {
+          const arr = manualTourBusStopsByCiv.get(oid) ?? [];
+          arr.push(t);
+          manualTourBusStopsByCiv.set(oid, arr);
         }
       }
 
@@ -3788,7 +3894,11 @@ export function evaluateCitySystems(
         st === 'dock' ||
         st === 'ferry_terminal' ||
         st === 'airdock' ||
+        st === 'regional_airport' ||
+        st === 'international_airport' ||
+        st === 'cruise_terminal' ||
         st === 'transit_depot' ||
+        st === 'tour_bus_depot' ||
         st === 'metro_station' ||
         st === 'train_station' ||
         st === 'grand_central' ||
@@ -3816,7 +3926,7 @@ export function evaluateCitySystems(
         powerSeedList.push({ x, y, civId: oid, radMax: powerWirelessRadius(t) });
       }
 
-      if (st === 'transit_depot' && oid !== null) {
+      if ((st === 'transit_depot' || st === 'tour_bus_depot') && oid !== null) {
         const dOrig = t.multiTileOrigin ? tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t : t;
         const dSz = getMultiTileSize(dOrig);
         const maxDist = Math.max(
@@ -3839,6 +3949,10 @@ export function evaluateCitySystems(
           const arr = transitDepotsByCiv.get(oid) ?? [];
           arr.push(t);
           transitDepotsByCiv.set(oid, arr);
+        } else if (st === 'tour_bus_depot') {
+          const arr = tourBusDepotsByCiv.get(oid) ?? [];
+          arr.push(t);
+          tourBusDepotsByCiv.set(oid, arr);
         } else if (st === 'train_station' || st === 'grand_central') {
           const arr = trainStationsByCiv.get(oid) ?? [];
           arr.push(t);
@@ -3895,6 +4009,70 @@ export function evaluateCitySystems(
           const arr = recyclingByCiv.get(oid) ?? [];
           arr.push(t);
           recyclingByCiv.set(oid, arr);
+        }
+
+        // Collect tourism gateways, hotels, sightseeing, nightlife & retail anchors for auto-bus & tour-bus routing
+        if (
+          st === 'regional_airport' ||
+          st === 'international_airport' ||
+          st === 'cruise_terminal' ||
+          st === 'grand_hotel' ||
+          st === 'museum' ||
+          st === 'art_museum' ||
+          st === 'natural_history_museum' ||
+          st === 'opera_house' ||
+          st === 'theme_park_gate' ||
+          st === 'neon_casino'
+        ) {
+          const bArr = busTourismHubsByCiv.get(oid) ?? [];
+          bArr.push(t);
+          busTourismHubsByCiv.set(oid, bArr);
+        }
+        let wpBucket: 'gateway' | 'lodging' | 'sightseeing' | 'nightlife' | 'retail' | null = null;
+        if (
+          st === 'international_airport' ||
+          st === 'regional_airport' ||
+          st === 'cruise_terminal' ||
+          st === 'grand_central' ||
+          st === 'ferry_terminal' ||
+          st === 'airdock' ||
+          st === 'spaceport'
+        ) {
+          wpBucket = 'gateway';
+        } else if (st === 'grand_hotel' || st === 'beach_resort') {
+          wpBucket = 'lodging';
+        } else if (
+          st === 'museum' ||
+          st === 'art_museum' ||
+          st === 'natural_history_museum' ||
+          st === 'opera_house' ||
+          st === 'stadium' ||
+          st === 'arena' ||
+          st === 'zoo' ||
+          st === 'theme_park_gate' ||
+          st === 'roller_coaster' ||
+          st === 'ferris_wheel' ||
+          st === 'water_park' ||
+          st === 'observation_tower' ||
+          st === 'cathedral' ||
+          st === 'botanical_dome' ||
+          st === 'wonder'
+        ) {
+          wpBucket = 'sightseeing';
+        } else if (st === 'neon_casino' || isNightlifeVenue(st)) {
+          wpBucket = 'nightlife';
+        } else if (
+          st === 'department_store' ||
+          st === 'boutique_arcade' ||
+          st === 'emporium' ||
+          st === 'market'
+        ) {
+          wpBucket = 'retail';
+        }
+        if (wpBucket) {
+          const wpArr = tourWaypointsByCiv.get(oid) ?? [];
+          wpArr.push({ tile: t, bucket: wpBucket });
+          tourWaypointsByCiv.set(oid, wpArr);
         }
       }
 
@@ -4815,6 +4993,7 @@ export function evaluateCitySystems(
     for (const st of trainStationsByCiv.get(civId) ?? []) hubs.push({ x: st.x, y: st.y });
     for (const mt of metroStationsByCiv.get(civId) ?? []) hubs.push({ x: mt.x, y: mt.y });
     for (const dk of ferryTerminalsByCiv.get(civId) ?? []) hubs.push({ x: dk.x, y: dk.y });
+    for (const th of busTourismHubsByCiv.get(civId) ?? []) hubs.push({ x: th.x, y: th.y });
     // Also scan major commercial/apartment anchors if few stations exist
     const depotEffSum = depots.reduce((acc, dTile) => {
       const dSz = getMultiTileSize(dTile);
@@ -4906,6 +5085,204 @@ export function evaluateCitySystems(
         }
       });
     });
+  }
+  // Auto-generated Sightseeing Tour Bus Circle Loops (`mode: 'tour_bus'`, `loop: true`)
+  const AUTO_TOUR_BUS_PALETTE = ['#c42636', '#d97706', '#be185d', '#b45309'] as const;
+  const findAdjacentStopRoad = (t: Tile): Tile | null => {
+    if (isRoadPassable(t) || t.structure === 'pedestrian_street') return t;
+    const sz = getMultiTileSize(t);
+    let fallback: Tile | null = null;
+    for (let dy = -1; dy <= sz.h; dy++) {
+      for (let dx = -1; dx <= sz.w; dx++) {
+        if (dx >= 0 && dx < sz.w && dy >= 0 && dy < sz.h) continue;
+        const isCorner = (dx === -1 || dx === sz.w) && (dy === -1 || dy === sz.h);
+        if (isCorner) continue;
+        const nx = t.x + dx;
+        const ny = t.y + dy;
+        if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+        const nt = tiles[ny][nx];
+        if (nt.structure === 'road' && getEffectiveRoadStyle(nt) !== 'highway') return nt;
+        if (!fallback && (isRoadPassable(nt) || nt.structure === 'pedestrian_street')) fallback = nt;
+      }
+    }
+    return fallback;
+  };
+  const stampTourStopNear = (coord: Coord, civId: number): void => {
+    const t = tiles[coord.y]?.[coord.x];
+    if (!t) return;
+    const roadTile = findAdjacentStopRoad(t);
+    if (roadTile) {
+      roadTile.hasTourBusStop = true;
+      stampField(roadTile.x, roadTile.y, 3, transitGrid, 52, civId);
+    }
+  };
+  for (const [civId, depots] of tourBusDepotsByCiv) {
+    const maxTourLines = Math.min(6, depots.length * 2);
+    const rawWaypoints = [...(tourWaypointsByCiv.get(civId) ?? [])];
+    for (const ms of manualTourBusStopsByCiv.get(civId) ?? []) {
+      rawWaypoints.push({ tile: ms, bucket: 'manual' });
+    }
+    if (rawWaypoints.length === 0) continue;
+
+    const bucketsOrder: ReadonlyArray<'manual' | 'gateway' | 'lodging' | 'sightseeing' | 'nightlife' | 'retail'> = [
+      'manual',
+      'gateway',
+      'lodging',
+      'sightseeing',
+      'nightlife',
+      'retail',
+    ];
+    let civTourLinesBuilt = 0;
+    const globallyUsedKeys = new Set<number>();
+
+    for (let dIdx = 0; dIdx < depots.length && civTourLinesBuilt < maxTourLines; dIdx++) {
+      const depot = depots[dIdx];
+      const maxLoopsThisDepot = Math.min(2, maxTourLines - civTourLinesBuilt);
+      for (let loopIdx = 0; loopIdx < maxLoopsThisDepot && civTourLinesBuilt < maxTourLines; loopIdx++) {
+        // Bucket nearby waypoints within 60 tiles of this depot, preferring stops not yet covered on an earlier loop
+        const byBucket = new Map<string, Tile[]>();
+        for (const b of bucketsOrder) byBucket.set(b, []);
+        for (let wi = 0; wi < rawWaypoints.length; wi++) {
+          const wp = rawWaypoints[wi];
+          const wt = wp.tile;
+          const key = wt.y * MAP_SIZE + wt.x;
+          if (loopIdx > 0 && globallyUsedKeys.has(key)) continue;
+          const dist = Math.hypot(wt.x - depot.x, wt.y - depot.y);
+          if (dist < 2 || dist > 60) continue;
+          byBucket.get(wp.bucket)!.push(wt);
+        }
+        for (const list of byBucket.values()) {
+          list.sort((a, b) => {
+            // Prioritize flagship gateways/attractions and closer stops
+            const prioA =
+              a.structure === 'international_airport' || a.structure === 'cruise_terminal' || a.structure === 'neon_casino'
+                ? -10
+                : 0;
+            const prioB =
+              b.structure === 'international_airport' || b.structure === 'cruise_terminal' || b.structure === 'neon_casino'
+                ? -10
+                : 0;
+            return (
+              Math.hypot(a.x - depot.x, a.y - depot.y) +
+              prioA -
+              (Math.hypot(b.x - depot.x, b.y - depot.y) + prioB)
+            );
+          });
+        }
+
+        // Round-robin pick up to 7 diverse stops across buckets (so with depot the loop serves up to 8 stops)
+        const picked: Tile[] = [];
+        const pickedAnchors: Coord[] = [];
+        const tryAdd = (cand: Tile): boolean => {
+          const stopTile = findAdjacentStopRoad(cand) ?? cand;
+          if (stopTile.x === depot.x && stopTile.y === depot.y) return false;
+          for (let i = 0; i < pickedAnchors.length; i++) {
+            if (Math.hypot(stopTile.x - pickedAnchors[i].x, stopTile.y - pickedAnchors[i].y) < 3) return false;
+          }
+          picked.push(cand);
+          pickedAnchors.push({ x: stopTile.x, y: stopTile.y });
+          return true;
+        };
+        const maxStopsPerLoop = 7;
+        for (let round = 0; round < maxStopsPerLoop && picked.length < maxStopsPerLoop; round++) {
+          let addedInRound = false;
+          for (const b of bucketsOrder) {
+            if (picked.length >= maxStopsPerLoop) break;
+            const list = byBucket.get(b)!;
+            while (list.length > 0) {
+              const cand = list.shift()!;
+              if (tryAdd(cand)) {
+                addedInRound = true;
+                break;
+              }
+            }
+          }
+          if (!addedInRound) break;
+        }
+        if (picked.length === 0) break;
+        if (loopIdx > 0 && picked.length < 2) break;
+
+        // Order selected stops in nearest-neighbor sightseeing tour order starting from the depot
+        const remaining = picked.map((tile, idx) => ({ tile, anchor: pickedAnchors[idx] }));
+        const ordered: typeof remaining = [];
+        let curPt: Coord = { x: depot.x, y: depot.y };
+        while (remaining.length > 0) {
+          let bestI = 0;
+          let bestD = Infinity;
+          for (let i = 0; i < remaining.length; i++) {
+            const d = Math.hypot(remaining[i].anchor.x - curPt.x, remaining[i].anchor.y - curPt.y);
+            if (d < bestD) {
+              bestD = d;
+              bestI = i;
+            }
+          }
+          const nextItem = remaining.splice(bestI, 1)[0];
+          ordered.push(nextItem);
+          curPt = nextItem.anchor;
+        }
+
+        // Pathfind leg-by-leg over passable roads and close the loop back to the depot
+        const fullPath: Coord[] = [];
+        const visitedStops: Coord[] = [];
+        const visitedSourceTiles: Tile[] = [];
+        let legStart: Coord = { x: depot.x, y: depot.y };
+        for (let i = 0; i < ordered.length; i++) {
+          const item = ordered[i];
+          const seg = findShortestGridPath(
+            legStart,
+            item.anchor,
+            (px, py) => isBusRouteTilePassable(tiles, legStart, item.anchor, px, py),
+            240,
+            tiles
+          );
+          if (seg && seg.length >= 2) {
+            for (let k = fullPath.length > 0 ? 1 : 0; k < seg.length; k++) fullPath.push(seg[k]);
+            visitedStops.push(item.anchor);
+            visitedSourceTiles.push(item.tile);
+            legStart = item.anchor;
+          }
+        }
+        if (visitedStops.length === 0) continue;
+
+        // Closing leg back to the tour bus depot
+        const depotCoord: Coord = { x: depot.x, y: depot.y };
+        const closeSeg = findShortestGridPath(
+          legStart,
+          depotCoord,
+          (px, py) => isBusRouteTilePassable(tiles, legStart, depotCoord, px, py),
+          240,
+          tiles
+        );
+        if (!closeSeg || closeSeg.length < 2) continue;
+        for (let k = 1; k < closeSeg.length; k++) fullPath.push(closeSeg[k]);
+
+        // Stamp curbside tour bus stops on adjacent roads for depot and every visited sightseeing stop
+        stampTourStopNear(depotCoord, civId);
+        for (let i = 0; i < visitedStops.length; i++) {
+          stampTourStopNear(visitedStops[i], civId);
+          globallyUsedKeys.add(visitedSourceTiles[i].y * MAP_SIZE + visitedSourceTiles[i].x);
+        }
+
+        civTourLinesBuilt++;
+        const lastStop = visitedStops[visitedStops.length - 1];
+        const midStops = visitedStops.slice(0, -1);
+        transitLines.push({
+          id: `tour-bus-${civId}-${depot.x}_${depot.y}-${loopIdx}`,
+          civId,
+          name: `TB${civTourLinesBuilt} Sightseeing Loop`,
+          color: AUTO_TOUR_BUS_PALETTE[(civTourLinesBuilt - 1) % AUTO_TOUR_BUS_PALETTE.length],
+          from: depotCoord,
+          to: lastStop,
+          stops: midStops,
+          mode: 'tour_bus',
+          serviceKind: 'passenger',
+          fareTier: 'premium',
+          loop: true,
+          riders: Math.round(22 + fullPath.length * 1.4 + visitedStops.length * 7),
+          path: fullPath,
+        });
+      }
+    }
   }
   // Coastal & Cross-Civ Commuter Ferry Routes between Harbor Docks and Ferry Terminals across navigable water
   const ferryCivIds = Array.from(ferryTerminalsByCiv.keys()).sort((a, b) => a - b);
@@ -5088,7 +5465,16 @@ export function evaluateCitySystems(
       const l = transitLines[i];
       if (overrideIds.has(l.id) || overrideKeys.has(lineSpanKey(l))) transitLines.splice(i, 1);
     }
-    for (const customLine of preservedCustomLines) transitLines.push(customLine);
+    for (const customLine of preservedCustomLines) {
+      transitLines.push(customLine);
+      if (customLine.mode === 'tour_bus') {
+        stampTourStopNear(customLine.from, customLine.civId);
+        stampTourStopNear(customLine.to, customLine.civId);
+        if (customLine.stops) {
+          for (const sp of customLine.stops) stampTourStopNear(sp, customLine.civId);
+        }
+      }
+    }
   }
   const prevLinesBySpan = new Map<string, TransitLine>();
   const lineStopKeys = (l: TransitLine): Set<string> => {
@@ -5193,6 +5579,13 @@ export function evaluateCitySystems(
         if (!servedBus.has(st.y * MAP_SIZE + st.x)) continue;
         const sg = stationStampGeom(st);
         stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), transitGrid, 76 * sg.svcPeakMult, civId);
+      }
+    }
+    for (const [civId, depots] of tourBusDepotsByCiv) {
+      for (const st of depots) {
+        if (!servedBus.has(st.y * MAP_SIZE + st.x)) continue;
+        const sg = stationStampGeom(st);
+        stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 74 * sg.svcPeakMult, civId);
       }
     }
     for (const [civId, stations] of trainStationsByCiv) {
@@ -5753,6 +6146,41 @@ export function evaluateCitySystems(
         collectUtilitySite(ctx, civById.get(t.ownerCivId!), acc, t);
         if (isPowerSourceType(t.structure)) acc.powerSourceCount += 1;
       }
+      if (t.buildProgress >= 80) {
+        const ts = t.structure;
+        if (
+          ts === 'regional_airport' ||
+          ts === 'international_airport' ||
+          ts === 'cruise_terminal' ||
+          ts === 'airdock' ||
+          ts === 'spaceport' ||
+          ts === 'grand_central' ||
+          ts === 'ferry_terminal'
+        ) {
+          acc.tourGateways++;
+        } else if (ts === 'grand_hotel' || ts === 'beach_resort') {
+          acc.tourHotels++;
+        } else if (
+          ts === 'museum' ||
+          ts === 'art_museum' ||
+          ts === 'natural_history_museum' ||
+          ts === 'opera_house' ||
+          ts === 'stadium' ||
+          ts === 'arena' ||
+          ts === 'zoo' ||
+          ts === 'theme_park_gate' ||
+          ts === 'roller_coaster' ||
+          ts === 'ferris_wheel' ||
+          ts === 'water_park' ||
+          ts === 'observation_tower' ||
+          ts === 'cathedral' ||
+          ts === 'botanical_dome' ||
+          ts === 'wonder' ||
+          isNightlifeVenue(ts)
+        ) {
+          acc.tourAttractions++;
+        }
+      }
 
       if (
         t.structure === 'market' ||
@@ -6137,12 +6565,17 @@ export function evaluateCitySystems(
       applyThemeParkLandValue(tiles, tpEval.zones, civ.themeParkMiniGame?.stars ?? 0);
     }
 
+    const activeCruiseShips = ctx.units.filter(
+      (u) => u.hp > 0 && u.civId === civ.id && u.role === 'cruise_ship'
+    ).length;
     const tourismReport = evaluateCivTourism(ctx, civ, {
       ownedTiles: acc.civOwnedTiles,
       borderConnections,
       transitLines,
       ferryLinesCount,
       avgCrime,
+      tileBonuses: ecoEval.tileBonuses,
+      activeCruiseShips,
     });
 
     const foodConsumedPerTick =
@@ -6246,6 +6679,21 @@ export function evaluateCitySystems(
         jobsOrCap: `${seaportExport.activeCargoShips} ships · ${ferryLinesCount} ferries`,
         utilityPct: `${civBorderCount} borders · ${labor?.foreignWorkersIn ?? 0} in / ${labor?.residentsWorkingAbroad ?? 0} out`,
         efficiency: `+${seaportExport.goldPerTick.toFixed(1)} port/t`,
+      });
+    }
+    const tourEcon = tourismReport.economy;
+    const netTourGold = tourEcon ? tourEcon.netTourismGold : tourismReport.totalTourismGold;
+    if (
+      acc.tourGateways + acc.tourHotels + acc.tourAttractions > 0 ||
+      tourismReport.visitorsTotal > 0 ||
+      netTourGold !== 0
+    ) {
+      sectors.push({
+        sector: '🧳 Tourism & Hospitality',
+        structures: acc.tourGateways + acc.tourHotels + acc.tourAttractions,
+        jobsOrCap: `${acc.tourGateways} gateways · ${acc.tourHotels} hotels · ${acc.tourAttractions} sights`,
+        utilityPct: `${Math.round(tourismReport.visitorsTotal)} visitors`,
+        efficiency: `${netTourGold >= 0 ? '+' : ''}${netTourGold.toFixed(1)} tour/t`,
       });
     }
 

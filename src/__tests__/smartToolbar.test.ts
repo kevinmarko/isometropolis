@@ -45,8 +45,8 @@ function makeBaseTile(overrides: Partial<Tile> = {}): Tile {
 }
 
 describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
-  // The budget is 37: Elevated Rail sits up front beside Rail Track (players could not find it in a drawer).
-  it('collapses 128 tools into 7 smart categories with <= 37 primary upfront buttons and 100% ToolId parity', () => {
+  // The budget is 43: Elevated Rail sits up front beside Rail Track, plus the 6 primary Tourism tools.
+  it('collapses 181 tools into 8 smart categories with <= 43 primary upfront buttons and 100% ToolId parity', () => {
     expect(SMART_CATEGORY_ORDER).toEqual([
       'inspect',
       'zones',
@@ -54,13 +54,14 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
       'transit',
       'utilities',
       'civic',
+      'tourism',
       'miracles',
     ]);
-    expect(PRIMARY_SMART_TOOLS.length).toBeLessThanOrEqual(37);
+    expect(PRIMARY_SMART_TOOLS.length).toBeLessThanOrEqual(43);
     expect(PRIMARY_SMART_TOOLS.length).toBeGreaterThanOrEqual(20);
 
     const allDefIds = Object.keys(TOOL_DEFS) as ToolId[];
-    expect(allDefIds.length).toBe(175); // +11 businesses, +8 parks/resorts/zoo/theme park + 6 commercial/industrial park tools
+    expect(allDefIds.length).toBe(181); // +6 tourism gateways, tour bus & hospitality tools
     expect(ALL_SMART_TOOLS.length).toBe(allDefIds.length);
     expect(new Set(ALL_SMART_TOOLS).size).toBe(allDefIds.length);
 
@@ -79,6 +80,27 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(isPrimarySmartTool('spawn_dragon')).toBe(false);
     expect(getSmartCategoryForTool('civ_road')).toBe('roads');
     expect(isPrimarySmartTool('civ_road')).toBe(true);
+
+    // Tourism gateways, tour bus & hotel live upfront in the dedicated tourism category;
+    // theme parks, sightseeing museums/venues & nightlife live in tourism subpalettes.
+    expect(getSmartCategoryForTool('civ_regional_airport')).toBe('tourism');
+    expect(isPrimarySmartTool('civ_regional_airport')).toBe(true);
+    expect(getSmartCategoryForTool('civ_international_airport')).toBe('tourism');
+    expect(isPrimarySmartTool('civ_international_airport')).toBe(true);
+    expect(getSmartCategoryForTool('civ_cruise_terminal')).toBe('tourism');
+    expect(isPrimarySmartTool('civ_cruise_terminal')).toBe(true);
+    expect(getSmartCategoryForTool('civ_tour_bus_depot')).toBe('tourism');
+    expect(isPrimarySmartTool('civ_tour_bus_depot')).toBe(true);
+    expect(getSmartCategoryForTool('civ_tour_bus_stop')).toBe('tourism');
+    expect(isPrimarySmartTool('civ_tour_bus_stop')).toBe(true);
+    expect(getSmartCategoryForTool('civ_grand_hotel')).toBe('tourism');
+    expect(isPrimarySmartTool('civ_grand_hotel')).toBe(true);
+    expect(getSmartCategoryForTool('civ_museum')).toBe('tourism');
+    expect(isPrimarySmartTool('civ_museum')).toBe(false);
+    expect(getSmartCategoryForTool('civ_roller_coaster')).toBe('tourism');
+    expect(isPrimarySmartTool('civ_roller_coaster')).toBe(false);
+    expect(getSmartCategoryForTool('civ_neon_casino')).toBe('tourism');
+    expect(isPrimarySmartTool('civ_neon_casino')).toBe(false);
   });
 
   it('recommendSmartToolForTile suggests contextual smart fixes across terrain, traffic, utilities, crime, waste, and smog', () => {
@@ -194,9 +216,15 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(searchTools('wonder', 3).map((h) => h.tool)).toContain('civ_solar_colossus');
     expect(searchTools('dragon', 2)[0]?.tool).toBe('spawn_dragon');
     expect(searchTools('hospital', 1)[0]?.tool).toBe('civ_hospital');
+    expect(searchTools('airport', 3).map((h) => h.tool)).toContain('civ_regional_airport');
+    expect(searchTools('airport', 3).map((h) => h.tool)).toContain('civ_international_airport');
+    expect(searchTools('cruise', 2).map((h) => h.tool)).toContain('civ_cruise_terminal');
+    expect(searchTools('tour bus', 2).map((h) => h.tool)).toContain('civ_tour_bus_depot');
+    expect(searchTools('tour bus', 2).map((h) => h.tool)).toContain('civ_tour_bus_stop');
+    expect(searchTools('hotel', 2).map((h) => h.tool)).toContain('civ_grand_hotel');
   });
 
-  it('index.html exposes 7 rail categories, keeps all 128 data-tool buttons, and houses secondary tools inside .smart-subpalette drawers', async () => {
+  it('index.html exposes 8 rail categories, keeps all 181 data-tool buttons, and houses secondary tools inside .smart-subpalette drawers', async () => {
     const fsMod = (await import('node:fs' as string)) as {
       readFileSync(filePath: string, encoding: string): string;
     };
@@ -208,15 +236,15 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(asideEnd).toBeGreaterThan(toolbarStart);
     const toolbarHtml = html.slice(toolbarStart, asideEnd);
 
-    // Exactly 7 category rail buttons
+    // Exactly 8 category rail buttons
     const railCats = [...toolbarHtml.matchAll(/data-rail-cat="([^"]+)"/g)].map((m) => m[1]);
     expect(railCats).toEqual(SMART_CATEGORY_ORDER);
 
     // All data-tool buttons present inside #build-toolbar with no duplicates
     const htmlTools = [...toolbarHtml.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1] as ToolId);
     // Demolish (smite_clear) is listed twice on purpose: in Inspect and in Roads. Every other tool appears once.
-    expect(htmlTools.length).toBe(176);
-    expect(new Set(htmlTools).size).toBe(175);
+    expect(htmlTools.length).toBe(182);
+    expect(new Set(htmlTools).size).toBe(181);
     expect(htmlTools.filter((t) => t === 'smite_clear')).toHaveLength(2);
     for (const tid of Object.keys(TOOL_DEFS) as ToolId[]) {
       expect(htmlTools).toContain(tid);
@@ -231,12 +259,18 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
       (m) => m[1] as ToolId
     );
     // Unique tools: Demolish has an upfront button in both Inspect and Roads.
-    expect(new Set(primaryHtmlTools).size).toBeLessThanOrEqual(37);
+    expect(new Set(primaryHtmlTools).size).toBeLessThanOrEqual(43);
     expect(new Set(primaryHtmlTools)).toEqual(new Set(PRIMARY_SMART_TOOLS));
 
     // Required sub-palettes & static IDs remain intact
     const subpaletteCount = (toolbarHtml.match(/<details class="smart-subpalette">/g) ?? []).length;
-    expect(subpaletteCount).toBeGreaterThanOrEqual(6);
+    expect(subpaletteCount).toBeGreaterThanOrEqual(7);
+    expect(toolbarHtml).toContain('id="rail-btn-tourism"');
+    expect(toolbarHtml).toContain('id="flyout-tourism"');
+    expect(toolbarHtml).toContain('id="btn-flyout-theme-park-studio"');
+    expect(toolbarHtml).toContain('id="btn-flyout-coaster-designer"');
+    expect(html).toContain('data-lb-mode="tour_bus"');
+    expect(html).toContain('data-overlay="tourism"');
     expect(toolbarHtml).toContain('id="tool-quick-search"');
     expect(toolbarHtml).toContain('id="tool-search-results"');
     expect(toolbarHtml).toContain('id="brush-size-toolbar"');

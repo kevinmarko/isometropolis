@@ -9,6 +9,26 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1628'/%3E%3Ccircle cx='16' cy='9' r='5' fill='%23fbbf24'/%3E%3Cpolygon points='16,6 26,12 6,12' fill='%23fef08a'/%3E%3Crect x='7' y='12' width='18' height='2.5' fill='%23f59e0b'/%3E%3Crect x='9' y='14.5' width='2.5' height='8.5' fill='%23f8fafc'/%3E%3Crect x='14.75' y='14.5' width='2.5' height='8.5' fill='%23f8fafc'/%3E%3Crect x='20.5' y='14.5' width='2.5' height='8.5' fill='%23f8fafc'/%3E%3Crect x='6' y='22.5' width='20' height='2' fill='%23cbd5e1'/%3E%3Cpolygon points='16,24 27,27 16,30 5,27' fill='%2338bdf8'/%3E%3C/svg%3E"
     />
+    <style>
+      #city-tourism-curation-body .tourism-summary-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+        align-items: stretch;
+      }
+      #city-tourism-curation-body .tourism-summary-grid > .regional-card {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        gap: 6px;
+      }
+      @media (max-width: 640px) {
+        #city-tourism-curation-body .tourism-summary-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="app">
@@ -160,11 +180,11 @@
 
       <!-- Main 3-Column Workspace -->
       <div class="workspace">
-        <!-- Left 64px Warm Graphite & Brass Icon Rail + 6 Context-Smart Popover Flyouts -->
+        <!-- Left 64px Warm Graphite & Brass Icon Rail + 8 Context-Smart Popover Flyouts -->
         <aside class="left-dock" aria-label="Tool categories and powers">
           <div id="build-toolbar" class="icon-rail-shell">
             <nav class="icon-rail" aria-label="Build categories">
-              <button type="button" id="rail-btn-search" class="rail-btn rail-search-btn" popovertarget="flyout-search" style="--rail-anchor:--ra-search" title="Quick Tool Finder — Search all 106 tools (Ctrl/⌘+K)">
+              <button type="button" id="rail-btn-search" class="rail-btn rail-search-btn" popovertarget="flyout-search" style="--rail-anchor:--ra-search" title="Quick Tool Finder — Search all 181 tools (Ctrl/⌘+K)">
                 <span class="rail-ico" aria-hidden="true">🔎</span>
                 <span class="rail-lbl">Find</span>
               </button>
@@ -192,6 +212,10 @@
                 <span class="rail-ico" aria-hidden="true">🏛️</span>
                 <span class="rail-lbl">Civic</span>
               </button>
+              <button type="button" id="rail-btn-tourism" class="rail-btn" data-rail-cat="tourism" popovertarget="flyout-tourism" style="--rail-anchor:--ra-tourism" title="Tourism — Airports, Cruise Terminal, Tour Buses, Hotels, Sightseeing, Theme Parks &amp; Nightlife">
+                <span class="rail-ico" aria-hidden="true">🧳</span>
+                <span class="rail-lbl">Tourism</span>
+              </button>
               <button type="button" id="rail-btn-miracles" class="rail-btn" data-rail-cat="miracles" popovertarget="flyout-miracles" style="--rail-anchor:--ra-miracles" title="Pantheon &amp; Earth — Terraforming, Blessings &amp; Wrath">
                 <span class="rail-ico" aria-hidden="true">⚡</span>
                 <span class="rail-lbl">Pantheon</span>
@@ -204,7 +228,7 @@
                 <span>🔎 Quick Tool Finder</span>
                 <button type="button" class="close-x" popovertarget="flyout-search" popovertargetaction="hide" aria-label="Close Quick Tool Finder">✕</button>
               </div>
-              <label for="tool-quick-search" class="visually-hidden">Search all 106 tools</label>
+              <label for="tool-quick-search" class="visually-hidden">Search all 181 tools</label>
               <input
                 id="tool-quick-search"
                 type="search"
@@ -660,6 +684,82 @@
                 <button type="button" data-tool="civ_university" aria-pressed="false" title="Grand University"><span class="t-ico">🎓</span><span class="t-lbl">University</span></button>
               </div>
               <details class="smart-subpalette">
+                <summary>🎓 Education &amp; Campus (8)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Education and college campus" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_library" aria-pressed="false" title="Public Library (drag 1×1–4×4, Lv 1–4)"><span class="t-ico">📖</span><span class="t-lbl">Library</span></button>
+                  <button type="button" data-tool="civ_campus_dorm" aria-pressed="false" title="Student Dormitory (Age II+, drag 1×1–4×4)"><span class="t-ico">🏠</span><span class="t-lbl">Dorm Hall</span></button>
+                  <button type="button" data-tool="civ_science_hall" aria-pressed="false" title="Science &amp; Research Hall (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🔬</span><span class="t-lbl">Science Hall</span></button>
+                  <button type="button" data-tool="civ_lecture_hall" aria-pressed="false" title="Lecture Hall &amp; Auditorium (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🎙️</span><span class="t-lbl">Lecture Hall</span></button>
+                  <button type="button" data-tool="civ_student_union" aria-pressed="false" title="Student Union &amp; Commons (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">☕</span><span class="t-lbl">Student Union</span></button>
+                  <button type="button" data-tool="civ_campus_chapel" aria-pressed="false" title="Collegiate Chapel &amp; Bell Tower (Age I+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🔔</span><span class="t-lbl">Chapel</span></button>
+                  <button type="button" data-tool="civ_campus_quad" aria-pressed="false" title="Collegiate Quad &amp; Green (drag 1×1–4×4)"><span class="t-ico">🏛️</span><span class="t-lbl">Campus Quad</span></button>
+                  <button type="button" data-tool="civ_campus_field" aria-pressed="false" title="Varsity Athletic Field (Age II+, drag 1×1–4×4)"><span class="t-ico">🏈</span><span class="t-lbl">Varsity Field</span></button>
+                </div>
+              </details>
+              <details class="smart-subpalette">
+                <summary>🏛️ Civic Halls, Milestones &amp; Wonders (16)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic halls, milestones and wonders" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_academy" aria-pressed="false" title="Lore Academy"><span class="t-ico">📚</span><span class="t-lbl">Academy</span></button>
+                  <button type="button" data-tool="civ_granary" aria-pressed="false" title="Granary"><span class="t-ico">🏺</span><span class="t-lbl">Granary</span></button>
+                  <button type="button" data-tool="civ_outpost" aria-pressed="false" title="Found Outpost Town Hall"><span class="t-ico">🏕️</span><span class="t-lbl">Outpost</span></button>
+                  <button type="button" data-tool="civ_shrine" aria-pressed="false" title="Sacred Temple (T)"><span class="t-ico">🕍</span><span class="t-lbl">Temple</span></button>
+                  <button type="button" data-tool="civ_arcane" aria-pressed="false" title="Arcane Sanctum"><span class="t-ico">🔮</span><span class="t-lbl">Sanctum</span></button>
+                  <button type="button" data-tool="civ_courthouse" aria-pressed="false" title="Hall of Justice — Courthouse (Age II+)"><span class="t-ico">⚖️</span><span class="t-lbl">Courthouse</span></button>
+                  <button type="button" data-tool="civ_post_office" aria-pressed="false" title="Royal Post Office (Age II+)"><span class="t-ico">📮</span><span class="t-lbl">Post Office</span></button>
+                  <button type="button" data-tool="civ_manor" aria-pressed="false" title="Milestone: Mayor's Manor"><span class="t-ico">🎩</span><span class="t-lbl">Manor ★</span></button>
+                  <button type="button" data-tool="civ_grand_central" aria-pressed="false" title="Milestone: Grand Central Terminal"><span class="t-ico">🕰️</span><span class="t-lbl">Central ★</span></button>
+                  <button type="button" data-tool="civ_exchange" aria-pressed="false" title="Milestone: Stock Exchange"><span class="t-ico">📈</span><span class="t-lbl">Exchange ★</span></button>
+                  <button type="button" data-tool="civ_spaceport" aria-pressed="false" title="Milestone: Astral Spaceport"><span class="t-ico">🚀</span><span class="t-lbl">Spaceport ★</span></button>
+                  <button type="button" data-tool="civ_wonder" aria-pressed="false" title="Grand Wonder Ziggurat (U)"><span class="t-ico">🏛️</span><span class="t-lbl">Wonder</span></button>
+                  <button type="button" data-tool="civ_solar_colossus" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">☀️</span><span class="t-lbl">Colossus 3×3</span></button>
+                  <button type="button" data-tool="civ_poseidon_harbor" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🔱</span><span class="t-lbl">Poseidon 3×3</span></button>
+                  <button type="button" data-tool="civ_titan_foundry" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">⚒️</span><span class="t-lbl">Foundry 3×3</span></button>
+                  <button type="button" data-tool="civ_world_tree_sanctum" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🌳</span><span class="t-lbl">World-Tree 4×4</span></button>
+                </div>
+              </details>
+              <details class="smart-subpalette">
+                <summary>🛡️ Forts &amp; Garrison (6)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Forts and garrison" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_barracks" aria-pressed="false" title="Garrison Barracks"><span class="t-ico">🛡️</span><span class="t-lbl">Barracks</span></button>
+                  <button type="button" data-tool="civ_defense" aria-pressed="false" title="Watchtower (K)"><span class="t-ico">🏹</span><span class="t-lbl">Watchtower</span></button>
+                  <button type="button" data-tool="civ_citadel" aria-pressed="false" title="Star Citadel"><span class="t-ico">🏯</span><span class="t-lbl">Citadel</span></button>
+                  <button type="button" data-tool="civ_sea_fort" aria-pressed="false" title="Coastal Sea Fort"><span class="t-ico">⚓</span><span class="t-lbl">Sea Fort</span></button>
+                  <button type="button" data-tool="civ_muster" aria-pressed="false" title="Muster Regiment"><span class="t-ico">⚔️</span><span class="t-lbl">Muster</span></button>
+                  <button type="button" data-tool="civ_forge" aria-pressed="false" title="War Forge"><span class="t-ico">⚒️</span><span class="t-lbl">Forge</span></button>
+                </div>
+              </details>
+            </div>
+
+            <!-- Flyout 7: Tourism, Gateways, Hospitality, Sightseeing & Nightlife -->
+            <div id="flyout-tourism" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-tourism" aria-label="Tourism, Gateways, Hospitality, Sightseeing and Nightlife tools">
+              <div class="flyout-head">
+                <span>🧳 Tourism, Gateways &amp; Sightseeing</span>
+                <button type="button" class="close-x" popovertarget="flyout-tourism" popovertargetaction="hide" aria-label="Close Tourism flyout">✕</button>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Tourism gateways, tour buses and hotels" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="civ_regional_airport" aria-pressed="false" title="Age II+ Regional Airport (3×2): single runway, ATC tower &amp; commuter terminal launching regional jets, air trade &amp; domestic tourists">
+                  <span class="t-ico" aria-hidden="true">🛩️</span><span class="t-lbl">Reg. Airport 3×2</span>
+                </button>
+                <button type="button" data-tool="civ_international_airport" aria-pressed="false" title="Age III+ International Airport (5×3): flagship runway, glass concourse, jet bridges &amp; widebody airliners delivering high-spend international tourists">
+                  <span class="t-ico" aria-hidden="true">✈️</span><span class="t-lbl">Intl Airport 5×3</span>
+                </button>
+                <button type="button" data-tool="civ_cruise_terminal" aria-pressed="false" title="Age II+ Coastal Cruise Ship Terminal (3×2): place on elevation-1 shoreline; deepwater berth welcoming Ocean Cruise Ships &amp; sightseeing tourist waves">
+                  <span class="t-ico" aria-hidden="true">🛳️</span><span class="t-lbl">Cruise Pier 3×2</span>
+                </button>
+                <button type="button" data-tool="civ_tour_bus_depot" aria-pressed="false" title="Age II+ Sightseeing Tour Bus Hub (2×1): dispatches open-top double-decker loops connecting Airports, Cruise Piers &amp; Hotels to Museums, Opera, Theme Parks, Casinos &amp; Retail">
+                  <span class="t-ico" aria-hidden="true">🚍</span><span class="t-lbl">Tour Bus 2×1</span>
+                </button>
+                <button type="button" data-tool="civ_tour_bus_stop" aria-pressed="false" title="Age II+ Curbside Sightseeing Tour Bus Stop: place on an existing road next to Museums, Opera, Theme Parks, Nightlife or Retail">
+                  <span class="t-ico" aria-hidden="true">🚩</span><span class="t-lbl">Tour Stop</span>
+                </button>
+                <button type="button" data-tool="civ_grand_hotel" aria-pressed="false" title="Age II+ Grand Hotel (2×2): houses overnight visitors from Airports, Cruise Ships &amp; Rail for room tax and boosts Nightlife, Casino &amp; Retail spending">
+                  <span class="t-ico" aria-hidden="true">🏨</span><span class="t-lbl">Hotel 2×2</span>
+                </button>
+                <button type="button" id="btn-flyout-new-tour-line" class="flyout-action-btn" title="Draw an interactive Sightseeing Tour Bus loop connecting Airports, Cruise Piers, Hotels, Museums, Theme Parks &amp; Retail">
+                  <span class="t-ico" aria-hidden="true">🗺️</span><span class="t-lbl">Tour Loop</span>
+                </button>
+              </div>
+              <details class="smart-subpalette">
                 <summary>🎢 Resorts, Zoos &amp; Theme Parks (8)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Resorts, zoos and theme park attractions" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_campsite" aria-pressed="false" title="Pinewoods Campground (drag 1×1–4×4)">
@@ -695,54 +795,25 @@
                 </button>
               </details>
               <details class="smart-subpalette">
-                <summary>🎓 Education &amp; Campus (8)</summary>
-                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Education and college campus" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="civ_library" aria-pressed="false" title="Public Library (drag 1×1–4×4, Lv 1–4)"><span class="t-ico">📖</span><span class="t-lbl">Library</span></button>
-                  <button type="button" data-tool="civ_campus_dorm" aria-pressed="false" title="Student Dormitory (Age II+, drag 1×1–4×4)"><span class="t-ico">🏠</span><span class="t-lbl">Dorm Hall</span></button>
-                  <button type="button" data-tool="civ_science_hall" aria-pressed="false" title="Science &amp; Research Hall (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🔬</span><span class="t-lbl">Science Hall</span></button>
-                  <button type="button" data-tool="civ_lecture_hall" aria-pressed="false" title="Lecture Hall &amp; Auditorium (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🎙️</span><span class="t-lbl">Lecture Hall</span></button>
-                  <button type="button" data-tool="civ_student_union" aria-pressed="false" title="Student Union &amp; Commons (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">☕</span><span class="t-lbl">Student Union</span></button>
-                  <button type="button" data-tool="civ_campus_chapel" aria-pressed="false" title="Collegiate Chapel &amp; Bell Tower (Age I+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🔔</span><span class="t-lbl">Chapel</span></button>
-                  <button type="button" data-tool="civ_campus_quad" aria-pressed="false" title="Collegiate Quad &amp; Green (drag 1×1–4×4)"><span class="t-ico">🏛️</span><span class="t-lbl">Campus Quad</span></button>
-                  <button type="button" data-tool="civ_campus_field" aria-pressed="false" title="Varsity Athletic Field (Age II+, drag 1×1–4×4)"><span class="t-ico">🏈</span><span class="t-lbl">Varsity Field</span></button>
-                </div>
-              </details>
-              <details class="smart-subpalette">
-                <summary>🏛️ Culture, Landmarks &amp; Wonders (19)</summary>
-                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Culture, landmarks and wonders" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="civ_plaza" aria-pressed="false" title="Pedestrian Plaza"><span class="t-ico">🚶</span><span class="t-lbl">Plaza</span></button>
-                  <button type="button" data-tool="civ_academy" aria-pressed="false" title="Lore Academy"><span class="t-ico">📚</span><span class="t-lbl">Academy</span></button>
-                  <button type="button" data-tool="civ_granary" aria-pressed="false" title="Granary"><span class="t-ico">🏺</span><span class="t-lbl">Granary</span></button>
-                  <button type="button" data-tool="civ_outpost" aria-pressed="false" title="Found Outpost Town Hall"><span class="t-ico">🏕️</span><span class="t-lbl">Outpost</span></button>
-                  <button type="button" data-tool="civ_shrine" aria-pressed="false" title="Sacred Temple (T)"><span class="t-ico">🕍</span><span class="t-lbl">Temple</span></button>
-                  <button type="button" data-tool="civ_culture" aria-pressed="false" title="Amphitheater"><span class="t-ico">🎭</span><span class="t-lbl">Theater</span></button>
-                  <button type="button" data-tool="civ_arcane" aria-pressed="false" title="Arcane Sanctum"><span class="t-ico">🔮</span><span class="t-lbl">Sanctum</span></button>
-                  <button type="button" data-tool="civ_stadium" aria-pressed="false" title="2×2 Grand Stadium"><span class="t-ico">🏟️</span><span class="t-lbl">Stadium 2×2</span></button>
-                  <button type="button" data-tool="civ_opera" aria-pressed="false" title="2×2 Grand Opera House"><span class="t-ico">🎼</span><span class="t-lbl">Opera 2×2</span></button>
-                  <button type="button" data-tool="civ_biodome" aria-pressed="false" title="2×2 Botanical Biodome"><span class="t-ico">🌿</span><span class="t-lbl">Biodome 2×2</span></button>
-                  <button type="button" data-tool="civ_courthouse" aria-pressed="false" title="Hall of Justice — Courthouse (Age II+)"><span class="t-ico">⚖️</span><span class="t-lbl">Courthouse</span></button>
-                  <button type="button" data-tool="civ_post_office" aria-pressed="false" title="Royal Post Office (Age II+)"><span class="t-ico">📮</span><span class="t-lbl">Post Office</span></button>
+                <summary>🏛️ Sightseeing, Museums &amp; Venues (12)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Sightseeing landmarks, museums and venues" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_museum" aria-pressed="false" title="2×2 City Museum (Age II+)"><span class="t-ico">🏺</span><span class="t-lbl">Museum 2×2</span></button>
-                  <button type="button" data-tool="civ_arena" aria-pressed="false" title="2×2 Indoor Arena: basketball, hockey and concerts (Age III+)"><span class="t-ico">🏟️</span><span class="t-lbl">Arena 2×2</span></button>
                   <button type="button" data-tool="civ_art_museum" aria-pressed="false" title="2×2 Grand Art Gallery (Age III+)"><span class="t-ico">🖼️</span><span class="t-lbl">Art Gallery 2×2</span></button>
                   <button type="button" data-tool="civ_natural_history_museum" aria-pressed="false" title="2×2 Natural History Museum (Age III+)"><span class="t-ico">🦖</span><span class="t-lbl">Nat. History 2×2</span></button>
-                  <button type="button" data-tool="civ_lighthouse" aria-pressed="false" title="Harbour Lighthouse — place on a shore tile"><span class="t-ico">🗼</span><span class="t-lbl">Lighthouse</span></button>
-                  <button type="button" data-tool="civ_cathedral" aria-pressed="false" title="2×2 Grand Cathedral (Age II+)"><span class="t-ico">⛪</span><span class="t-lbl">Cathedral 2×2</span></button>
+                  <button type="button" data-tool="civ_opera" aria-pressed="false" title="2×2 Grand Opera House"><span class="t-ico">🎼</span><span class="t-lbl">Opera 2×2</span></button>
+                  <button type="button" data-tool="civ_stadium" aria-pressed="false" title="2×2 Grand Stadium"><span class="t-ico">🏟️</span><span class="t-lbl">Stadium 2×2</span></button>
+                  <button type="button" data-tool="civ_arena" aria-pressed="false" title="2×2 Indoor Arena: basketball, hockey and concerts (Age III+)"><span class="t-ico">🏟️</span><span class="t-lbl">Arena 2×2</span></button>
+                  <button type="button" data-tool="civ_culture" aria-pressed="false" title="Amphitheater"><span class="t-ico">🎭</span><span class="t-lbl">Theater</span></button>
+                  <button type="button" data-tool="civ_biodome" aria-pressed="false" title="2×2 Botanical Biodome"><span class="t-ico">🌿</span><span class="t-lbl">Biodome 2×2</span></button>
                   <button type="button" data-tool="civ_observation_tower" aria-pressed="false" title="Sky Needle observation tower (Age III+)"><span class="t-ico">📡</span><span class="t-lbl">Sky Needle</span></button>
-                  <button type="button" data-tool="civ_manor" aria-pressed="false" title="Milestone: Mayor's Manor"><span class="t-ico">🎩</span><span class="t-lbl">Manor ★</span></button>
-                  <button type="button" data-tool="civ_grand_central" aria-pressed="false" title="Milestone: Grand Central Terminal"><span class="t-ico">🕰️</span><span class="t-lbl">Central ★</span></button>
-                  <button type="button" data-tool="civ_exchange" aria-pressed="false" title="Milestone: Stock Exchange"><span class="t-ico">📈</span><span class="t-lbl">Exchange ★</span></button>
-                  <button type="button" data-tool="civ_spaceport" aria-pressed="false" title="Milestone: Astral Spaceport"><span class="t-ico">🚀</span><span class="t-lbl">Spaceport ★</span></button>
-                  <button type="button" data-tool="civ_wonder" aria-pressed="false" title="Grand Wonder Ziggurat (U)"><span class="t-ico">🏛️</span><span class="t-lbl">Wonder</span></button>
-                  <button type="button" data-tool="civ_solar_colossus" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">☀️</span><span class="t-lbl">Colossus 3×3</span></button>
-                  <button type="button" data-tool="civ_poseidon_harbor" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🔱</span><span class="t-lbl">Poseidon 3×3</span></button>
-                  <button type="button" data-tool="civ_titan_foundry" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">⚒️</span><span class="t-lbl">Foundry 3×3</span></button>
-                  <button type="button" data-tool="civ_world_tree_sanctum" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🌳</span><span class="t-lbl">World-Tree 4×4</span></button>
+                  <button type="button" data-tool="civ_cathedral" aria-pressed="false" title="2×2 Grand Cathedral (Age II+)"><span class="t-ico">⛪</span><span class="t-lbl">Cathedral 2×2</span></button>
+                  <button type="button" data-tool="civ_lighthouse" aria-pressed="false" title="Harbour Lighthouse — place on a shore tile"><span class="t-ico">🗼</span><span class="t-lbl">Lighthouse</span></button>
+                  <button type="button" data-tool="civ_plaza" aria-pressed="false" title="Pedestrian Plaza"><span class="t-ico">🚶</span><span class="t-lbl">Plaza</span></button>
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🌃 Nightlife &amp; Neon Districts (10)</summary>
-                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Nightlife venues and neon districts" aria-controls="city-canvas" class="tool-group">
+                <summary>🌃 Nightlife &amp; Casinos (10)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Nightlife venues and casinos" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_jazz_club" aria-pressed="false" title="Jazz Cellar — New Orleans / Harlem (Age II+)"><span class="t-ico">🎷</span><span class="t-lbl">Jazz Club</span></button>
                   <button type="button" data-tool="civ_izakaya_alley" aria-pressed="false" title="Izakaya Lantern Alley — Tokyo Golden Gai (Age II+)"><span class="t-ico">🏮</span><span class="t-lbl">Izakaya</span></button>
                   <button type="button" data-tool="civ_cabaret_theater" aria-pressed="false" title="2×1 Cabaret Revue — Paris Pigalle (Age II+)"><span class="t-ico">💃</span><span class="t-lbl">Cabaret 2×1</span></button>
@@ -753,17 +824,6 @@
                   <button type="button" data-tool="civ_pool_hall" aria-pressed="false" title="Billiard Pool Hall — Hong Kong / Manila / Brooklyn (Age II+)"><span class="t-ico">🎱</span><span class="t-lbl">Pool Hall</span></button>
                   <button type="button" data-tool="civ_card_room" aria-pressed="false" title="Card Room &amp; Mahjong Parlour — Macau / Reno gambling (Age II+)"><span class="t-ico">🎲</span><span class="t-lbl">Card Room</span></button>
                   <button type="button" data-tool="civ_neon_casino" aria-pressed="false" title="3×3 Grand Casino Resort — Las Vegas mega-resort (Age III+)"><span class="t-ico">🎰</span><span class="t-lbl">Casino 3×3</span></button>
-                </div>
-              </details>
-              <details class="smart-subpalette">
-                <summary>🛡️ Forts &amp; Garrison (6)</summary>
-                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Forts and garrison" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="civ_barracks" aria-pressed="false" title="Garrison Barracks"><span class="t-ico">🛡️</span><span class="t-lbl">Barracks</span></button>
-                  <button type="button" data-tool="civ_defense" aria-pressed="false" title="Watchtower (K)"><span class="t-ico">🏹</span><span class="t-lbl">Watchtower</span></button>
-                  <button type="button" data-tool="civ_citadel" aria-pressed="false" title="Star Citadel"><span class="t-ico">🏯</span><span class="t-lbl">Citadel</span></button>
-                  <button type="button" data-tool="civ_sea_fort" aria-pressed="false" title="Coastal Sea Fort"><span class="t-ico">⚓</span><span class="t-lbl">Sea Fort</span></button>
-                  <button type="button" data-tool="civ_muster" aria-pressed="false" title="Muster Regiment"><span class="t-ico">⚔️</span><span class="t-lbl">Muster</span></button>
-                  <button type="button" data-tool="civ_forge" aria-pressed="false" title="War Forge"><span class="t-ico">⚒️</span><span class="t-lbl">Forge</span></button>
                 </div>
               </details>
             </div>
@@ -911,6 +971,7 @@
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="el_rail" aria-pressed="false">🚝 El-Rail</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="tram" aria-pressed="false">🚋 Tram</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="bus" aria-pressed="false">🚌 Bus</button>
+                <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="tour_bus" data-line-mode="tour_bus" aria-pressed="false">🚍 Tour Bus</button>
               </div>
               <input id="lb-name-input" type="text" class="lb-name-input" maxlength="32" placeholder="Line name (e.g. M1 Red Line)" aria-label="Transit line name" />
               <div id="lb-color-swatches" class="lb-swatches" role="group" aria-label="Line color"></div>
@@ -1066,6 +1127,7 @@
               <button type="button" data-overlay="noise" aria-pressed="false" title="Acoustic Noise &amp; Highway Roar">Noise</button>
               <button type="button" data-overlay="services" aria-pressed="false" title="Police, Fire, School &amp; Hospital Reach After Capacity (8)">Services</button>
               <button type="button" data-overlay="network_gaps" aria-pressed="false" title="Dead-End Roads &amp; Buildings With No Road Access">Gaps</button>
+              <button type="button" data-overlay="tourism" aria-pressed="false" title="Tourism Heat &amp; Sightseeing Spend: Airports, Cruise Piers, Hotels, Tour Bus Loops &amp; Landmarks">🧳 Tourism</button>
             </div>
             <div id="service-kind-picker" class="service-kind-picker" role="radiogroup" aria-label="Service shown on the map" hidden>
               <button type="button" role="radio" data-service-kind="police" aria-checked="true" title="Police reach (press 8 again to cycle)">🚓 Police</button>
@@ -1515,7 +1577,7 @@
         </section>
 
         <section class="modal-section" id="city-tourism-curation-section">
-          <h3>🧳 Tourism, Nightlife, Event Surges &amp; Artifact Curation</h3>
+          <h3>🧳 Tourism, Gateways, Nightlife &amp; Artifact Curation</h3>
           <div id="city-tourism-curation-body"></div>
         </section>
 

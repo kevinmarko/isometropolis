@@ -83,6 +83,7 @@ import {
   DistrictSpecialization,
   DistrictArchTheme,
   RoadStyle,
+  StructureType,
   SurveyGridMode,
   TILE_H,
   Tile,
@@ -453,7 +454,7 @@ let daySpeed = 1;
 let dataOverlays: DataOverlays3D | null = null;
 /** Which trips the 3D traffic heatmap shows (the Traffic Diagnosis lens chips). */
 let trafficLens: TrafficLens = { purpose: 'all', atPeak: false };
-const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false };
+const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false, tourism: false };
 let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
 /** Smart Fix outline in the 3D scene (draped, depth-tested so buildings occlude it). */
@@ -1294,6 +1295,12 @@ function selectOverlay(mode: OverlayMode): void {
     const gaps = findNetworkGaps(state.tiles);
     hud.announce(`Gaps overlay: ${gaps.deadEnds.length} dead-end roads (amber), ${gaps.disconnected.length} buildings with no road (red)`);
   }
+  if (mode === 'tourism') {
+    const tour = state.getChosenCiv().tourism;
+    hud.announce(
+      `Tourism overlay: ${tour?.visitorsTotal ?? 0} visitors · gateways, hotels, tour bus corridors & sightseeing spend`
+    );
+  }
   sound.playClick();
 }
 
@@ -1673,10 +1680,23 @@ document.getElementById('btn-flyout-new-line')?.addEventListener('click', (e) =>
         ? 'el_rail'
         : activeTool === 'civ_tram_stop'
           ? 'tram'
-          : activeTool === 'civ_bus_stop' || activeTool === 'civ_transit'
-            ? 'bus'
-            : 'metro';
+          : activeTool === 'civ_tour_bus_depot' || activeTool === 'civ_tour_bus_stop'
+            ? 'tour_bus'
+            : activeTool === 'civ_bus_stop' || activeTool === 'civ_transit'
+              ? 'bus'
+              : 'metro';
   openLineBuilder({ mode: preferredMode, editLineId: null });
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-flyout-new-tour-line')?.addEventListener('click', (e) => {
+  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
+    try {
+      if (el.matches(':popover-open')) el.hidePopover();
+    } catch {
+      /* ignore */
+    }
+  }
+  openLineBuilder({ mode: 'tour_bus', editLineId: null });
   (e.currentTarget as HTMLElement | null)?.blur();
 });
 document.getElementById('btn-flyout-manage-lines')?.addEventListener('click', (e) => {
@@ -1780,6 +1800,39 @@ function civHasTransitPortal(civId: number): boolean {
   return false;
 }
 
+const TOUR_BUS_STOP_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'tour_bus_depot',
+  'regional_airport',
+  'international_airport',
+  'cruise_terminal',
+  'airdock',
+  'grand_central',
+  'ferry_terminal',
+  'grand_hotel',
+  'beach_resort',
+  'museum',
+  'art_museum',
+  'natural_history_museum',
+  'opera_house',
+  'stadium',
+  'arena',
+  'zoo',
+  'theme_park_gate',
+  'roller_coaster',
+  'ferris_wheel',
+  'water_park',
+  'neon_casino',
+  'department_store',
+  'boutique_arcade',
+  'emporium',
+  'market',
+  'observation_tower',
+  'cathedral',
+  'botanical_dome',
+  'wonder',
+  'town_hall',
+]);
+
 function isStationForBuilderMode(t: Tile | undefined, mode: TransitMode, civId: number, hasPortal = false): boolean {
   if (!t) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
@@ -1797,6 +1850,13 @@ function isStationForBuilderMode(t: Tile | undefined, mode: TransitMode, civId: 
   }
   if (mode === 'tram') {
     return t.manualStopKind === 'tram' || t.structure === 'transit_depot' || t.structure === 'train_station' || t.structure === 'grand_central';
+  }
+  if (mode === 'tour_bus') {
+    return Boolean(
+      t.hasTourBusStop ||
+        t.manualStopKind === 'tour_bus' ||
+        TOUR_BUS_STOP_STRUCTURES.has(t.structure)
+    );
   }
   if (mode === 'bus') {
     return Boolean(
@@ -1830,9 +1890,12 @@ function collectBuilderCandidateStations(mode: TransitMode): Coord[] {
 
 function findBuilderStationNear(tile: Coord | null, candidates: readonly Coord[]): Coord | null {
   if (!tile) return null;
+  const clicked = state.tiles[tile.y]?.[tile.x];
+  const anchor = clicked?.multiTileOrigin ?? tile;
   let best: Coord | null = null;
   let bestD = 1.6;
   for (const c of candidates) {
+    if (c.x === anchor.x && c.y === anchor.y) return c;
     const d = Math.hypot(c.x - tile.x, c.y - tile.y);
     if (d < bestD) {
       bestD = d;
@@ -1849,8 +1912,19 @@ function suggestLineBuilderNameAndColor(mode: TransitMode): { name: string; colo
     TRANSIT_LINE_COLOR_SWATCHES.find((s) => !used.has(s.hex.toLowerCase())) ??
     TRANSIT_LINE_COLOR_SWATCHES[existing.length % TRANSIT_LINE_COLOR_SWATCHES.length];
   const prefix =
-    mode === 'metro' ? 'M' : mode === 'rail' ? 'R' : mode === 'el_rail' ? 'E' : mode === 'tram' ? 'T' : 'B';
-  return { name: `${prefix}${existing.length + 1} ${swatch.name} Line`, color: swatch.hex };
+    mode === 'metro'
+      ? 'M'
+      : mode === 'rail'
+        ? 'R'
+        : mode === 'el_rail'
+          ? 'E'
+          : mode === 'tram'
+            ? 'T'
+            : mode === 'tour_bus'
+              ? 'TB'
+              : 'B';
+  const suffix = mode === 'tour_bus' ? 'Sightseeing Loop' : 'Line';
+  return { name: `${prefix}${existing.length + 1} ${swatch.name} ${suffix}`, color: swatch.hex };
 }
 
 function refreshLineBuilderPreview(): void {
@@ -1925,7 +1999,10 @@ function syncLineBuilderDom(): void {
     statusEl.classList.remove('lb-err', 'lb-ok');
     if (s.candidateStations.length < 2) {
       statusEl.classList.add('lb-err');
-      statusEl.textContent = `Build at least 2 ${s.mode === 'metro' ? 'Subway' : s.mode.toUpperCase()} stations connected by tunnels/tracks first.`;
+      statusEl.textContent =
+        s.mode === 'tour_bus'
+          ? 'Build at least 2 Tour Bus stops, Gateways (Airports / Cruise Pier), Hotels, or Sightseeing landmarks connected by roads first.'
+          : `Build at least 2 ${s.mode === 'metro' ? 'Subway' : s.mode.toUpperCase()} stations connected by tunnels/tracks first.`;
     } else if (s.stops.length < 2) {
       statusEl.textContent =
         s.stops.length === 0
@@ -2003,7 +2080,7 @@ function getLineBuilderOverlayState(): LineBuilderOverlayState | null {
 
 document.getElementById('lb-mode-group')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.lb-mode-btn');
-  const nextMode = btn?.dataset.lbMode as TransitMode | undefined;
+  const nextMode = (btn?.dataset.lbMode ?? btn?.dataset.lineMode) as TransitMode | undefined;
   if (!btn || !nextMode || !lineBuilderSession || lineBuilderSession.editLineId) return;
   lineBuilderSession.mode = nextMode;
   lineBuilderSession.stops = [];
@@ -2014,7 +2091,10 @@ document.getElementById('lb-mode-group')?.addEventListener('click', (e) => {
     lineBuilderSession.color = def.color;
   }
   if (nextMode === 'metro') toggleUndergroundMode('underground');
-  else if (viewLayer === 'underground') toggleUndergroundMode('surface');
+  else {
+    if (viewLayer === 'underground') toggleUndergroundMode('surface');
+    ux.setOverlays({ transit: true });
+  }
   refreshLineBuilderPreview();
   sound.playClick();
 });
@@ -2697,6 +2777,11 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
   }
   if (action === 'open-theme-park-minigame') {
     themeParkStudio.open();
+    sound.playClick();
+    return;
+  }
+  if (action === 'new-tour-bus-line') {
+    openLineBuilder({ mode: 'tour_bus', editLineId: null });
     sound.playClick();
     return;
   }
@@ -4237,6 +4322,7 @@ function tick(now: number): void {
     const r3 = renderer3d!;
     syncBuildingInspectCard();
     if (isPhotoMode) {
+      dataOverlayFlags.tourism = false;
       if (dataOverlays) dataOverlays.group.visible = false;
       if (transitOverlay) transitOverlay.mesh.visible = false;
       if (buildingHighlight) buildingHighlight.group.visible = false;
@@ -4251,6 +4337,7 @@ function tick(now: number): void {
       dataOverlayFlags.landValue = ux.flags.landValue;
       dataOverlayFlags.pollution = ux.flags.pollution;
       dataOverlayFlags.network_gaps = overlay === 'network_gaps';
+      dataOverlayFlags.tourism = overlay === 'tourism';
       // All-traffic (the default) needs no phase lookup or per-frame object: null means "all".
       dataOverlays.setTrafficLens(
         isAllTraffic(trafficLens) ? null : { lens: trafficLens, volumes: state.roadVolumeByPurpose, phase: phaseOfDayTime(state.dayTime) }

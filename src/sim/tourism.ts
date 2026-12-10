@@ -10,7 +10,7 @@ import {
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { computeActiveDealsEffects } from './deals.ts';
-import { getNightModifiers } from './seasons.ts';
+import { getNightModifiers, getSeasonalTourismModifiers } from './seasons.ts';
 import { advanceVenueEvent, isEventVenue, paradeRoadLoads, roadSurgeCap, venueSurgeLoads } from './events.ts';
 import {
   NIGHTLIFE_VENUE_DEFS,
@@ -24,17 +24,110 @@ import {
   BorderEdgeConnection,
   CityDistrict,
   Civilization,
+  Coord,
   CurationSlotSummary,
   CurationState,
   EventSurgeVenue,
   MAP_SIZE,
+  StructureType,
   Tile,
+  TileTourismMetric,
+  TourismEconomyBreakdown,
   TourismReport,
   TransitLine,
   WorldContext,
 } from '../types.ts';
 
 export const CURATION_SLOTS_PER_LANDMARK = 3;
+
+const TOURISM_RETAIL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'market',
+  'tavern',
+  'bistro',
+  'grocer',
+  'taproom',
+  'cocktail_bar',
+  'boutique_arcade',
+  'department_store',
+  'emporium',
+  'showroom',
+]);
+
+export function isCuratableMuseumOrCathedral(
+  st: StructureType
+): st is 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral' {
+  return (
+    st === 'museum' ||
+    st === 'art_museum' ||
+    st === 'natural_history_museum' ||
+    st === 'cathedral'
+  );
+}
+
+export function isSightseeingStructure(st: StructureType): boolean {
+  return (
+    st === 'museum' ||
+    st === 'art_museum' ||
+    st === 'natural_history_museum' ||
+    st === 'opera_house' ||
+    st === 'stadium' ||
+    st === 'arena' ||
+    st === 'amphitheater' ||
+    st === 'botanical_dome' ||
+    st === 'cathedral' ||
+    st === 'observation_tower' ||
+    st === 'lighthouse' ||
+    st === 'zoo' ||
+    st === 'wonder' ||
+    isMegaWonder(st)
+  );
+}
+
+export function getTourismInfrastructureUpkeep(st: StructureType): number {
+  switch (st) {
+    case 'regional_airport':
+      return 3.5;
+    case 'international_airport':
+      return 8.0;
+    case 'cruise_terminal':
+      return 4.5;
+    case 'tour_bus_depot':
+      return 1.8;
+    case 'grand_hotel':
+      return 0.8;
+    default:
+      return 0;
+  }
+}
+
+export function createDefaultTourismEconomyBreakdown(): TourismEconomyBreakdown {
+  return {
+    sightseeingGold: 0,
+    themeParkGold: 0,
+    nightlifeGold: 0,
+    retailTourismGold: 0,
+    lodgingGold: 0,
+    tourBusFareGold: 0,
+    grossTourismGold: 0,
+    infrastructureUpkeepGold: 0,
+    netTourismGold: 0,
+    retailBoostPct: 0,
+    sightseeingVisitors: 0,
+    nightlifeVisitors: 0,
+    retailVisitors: 0,
+    themeParkVisitors: 0,
+    lodgingCapacity: 0,
+    overnightVisitors: 0,
+    dayTripVisitors: 0,
+    hotelOccupancyPct: 0,
+    transitReachMult: 1,
+    seasonalMult: 1,
+    spendQualityMult: 1,
+    activeTourBusLines: 0,
+    activeCruiseShips: 0,
+    activeAirports: 0,
+  };
+}
 
 export const ARTIFACT_THEMES: readonly ArtifactTheme[] = [
   'ancient_solar',
@@ -145,6 +238,7 @@ export function createDefaultTourismReport(): TourismReport {
     nightlifeVenueCount: 0,
     neonDistricts: 0,
     totalTourismGold: 0,
+    economy: createDefaultTourismEconomyBreakdown(),
     isNightlifeActive: false,
     crimeNightlifeDamping: 1,
     activeEventSurges: [],
@@ -162,7 +256,14 @@ export function cloneTourismReport(report?: TourismReport): TourismReport | unde
       grandCentral: report.arrivalsByGateway?.grandCentral ?? 0,
       highway: report.arrivalsByGateway?.highway ?? 0,
       airdock: report.arrivalsByGateway?.airdock ?? 0,
+      ...(report.arrivalsByGateway?.airport !== undefined
+        ? { airport: report.arrivalsByGateway.airport }
+        : {}),
+      ...(report.arrivalsByGateway?.cruise !== undefined
+        ? { cruise: report.arrivalsByGateway.cruise }
+        : {}),
     },
+    economy: report.economy ? { ...report.economy } : undefined,
     activeEventSurges: Array.isArray(report.activeEventSurges)
       ? report.activeEventSurges.map((v) => ({ ...v }))
       : [],
@@ -409,7 +510,7 @@ export function collectCuratableLandmarkTiles(tiles: Tile[][]): Tile[] {
     const row = tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      if (isCuratableLandmark(t.structure)) out.push(t);
+      if (isCuratableMuseumOrCathedral(t.structure)) out.push(t);
     }
   }
   return out;
@@ -426,7 +527,7 @@ function collectCuratableLandmarks(
       const t = ownedTiles[i];
       if (
         t.ownerCivId === civId &&
-        isCuratableLandmark(t.structure) &&
+        isCuratableMuseumOrCathedral(t.structure) &&
         (!isMultiTile(t) || isMultiTilePrimary(t)) &&
         t.buildProgress >= 80
       ) {
@@ -441,7 +542,7 @@ function collectCuratableLandmarks(
       const t = row[x];
       if (
         t.ownerCivId === civId &&
-        isCuratableLandmark(t.structure) &&
+        isCuratableMuseumOrCathedral(t.structure) &&
         (!isMultiTile(t) || isMultiTilePrimary(t)) &&
         t.buildProgress >= 80
       ) {
@@ -495,7 +596,11 @@ export function recomputeCurationState(
       art.slottedAt = undefined;
       continue;
     }
-    art.slottedAt.structure = lm.structure as 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral';
+    if (!isCuratableMuseumOrCathedral(lm.structure)) {
+      art.slottedAt = undefined;
+      continue;
+    }
+    art.slottedAt.structure = lm.structure;
     list.push(art);
   }
 
@@ -556,10 +661,11 @@ export function recomputeCurationState(
     totalLoreBonus += loreBonus;
     totalFaithBonus += faithBonus;
 
+    if (!isCuratableMuseumOrCathedral(lm.structure)) continue;
     slots.push({
       x: lm.x,
       y: lm.y,
-      structure: lm.structure as 'museum' | 'cathedral',
+      structure: lm.structure,
       capacity: CURATION_SLOTS_PER_LANDMARK,
       slottedArtifactIds: slotted.map((a) => a.id),
       activeThemeSet: setBonusActive ? dominantTheme : null,
@@ -688,7 +794,7 @@ export function slotArtifactInWorld(
   if (
     !anchor ||
     anchor.ownerCivId !== civId ||
-    !isCuratableLandmark(anchor.structure) ||
+    !isCuratableMuseumOrCathedral(anchor.structure) ||
     anchor.buildProgress < 80
   ) {
     return false;
@@ -784,9 +890,13 @@ export function autoCurateArtifactsInWorld(
         if (sArt?.theme === art.theme) matchingCount++;
       }
       const emptyBonus = slot.slottedArtifactIds.length === 0 ? 1 : 0;
+      const isMuseumSlot =
+        slot.structure === 'museum' ||
+        slot.structure === 'art_museum' ||
+        slot.structure === 'natural_history_museum';
       const affinityBonus =
         (slot.structure === 'cathedral' && (art.theme === 'ancient_solar' || art.theme === 'imperial_civic')) ||
-        (isCuratableMuseum(slot.structure) && (art.theme === 'sunken_maritime' || art.theme === 'arcane_astral'))
+        (isMuseumSlot && (art.theme === 'sunken_maritime' || art.theme === 'arcane_astral'))
           ? 0.5
           : 0;
       const score = matchingCount * 10 + emptyBonus * 2 + affinityBonus;
@@ -812,7 +922,7 @@ export function stampCurationLandValuePass(
     const t = ownedTiles[i];
     if (
       t.ownerCivId !== null &&
-      isCuratableLandmark(t.structure) &&
+      isCuratableMuseumOrCathedral(t.structure) &&
       (!isMultiTile(t) || isMultiTilePrimary(t))
     ) {
       let arr = ownedByCiv.get(t.ownerCivId);
@@ -1132,6 +1242,171 @@ export interface EvaluateCivTourismParams {
   transitLines: TransitLine[];
   ferryLinesCount: number;
   avgCrime: number;
+  tileBonuses?: ReadonlyMap<Tile, { outputMult: number; note: string }>;
+  activeCruiseShips?: number;
+}
+
+type SightseeingCategory = 'museums' | 'performing_sports' | 'nature_dome' | 'monuments_wonders';
+
+function isCruiseTerminalBlockaded(tiles: Tile[][], t: Tile): boolean {
+  const { w, h } = getMultiTileSize(t);
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const cell = tiles[t.y + dy]?.[t.x + dx];
+      if (!cell) continue;
+      if (cell.blockaded) return true;
+      for (let d = 0; d < 4; d++) {
+        const ndx = d === 0 ? 1 : d === 1 ? -1 : 0;
+        const ndy = d === 2 ? 1 : d === 3 ? -1 : 0;
+        const nt = tiles[cell.y + ndy]?.[cell.x + ndx];
+        if (nt && nt.blockaded && isNavigableWater(nt)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function tileBoxDistToCoord(t: Tile, pt: Coord): number {
+  const { w, h } = getMultiTileSize(t);
+  const maxX = t.x + w - 1;
+  const maxY = t.y + h - 1;
+  const dx = pt.x < t.x ? t.x - pt.x : pt.x > maxX ? pt.x - maxX : 0;
+  const dy = pt.y < t.y ? t.y - pt.y : pt.y > maxY ? pt.y - maxY : 0;
+  return Math.max(dx, dy);
+}
+
+function tileBoxDistToTile(a: Tile, b: Tile): number {
+  const { w: aw, h: ah } = getMultiTileSize(a);
+  const { w: bw, h: bh } = getMultiTileSize(b);
+  const ax1 = a.x + aw - 1;
+  const ay1 = a.y + ah - 1;
+  const bx1 = b.x + bw - 1;
+  const by1 = b.y + bh - 1;
+  const dx = Math.max(0, Math.max(a.x - bx1, b.x - ax1));
+  const dy = Math.max(0, Math.max(a.y - by1, b.y - ay1));
+  return Math.max(dx, dy);
+}
+
+function isTileNearAnyCoord(t: Tile, coords: readonly Coord[], maxDist: number): boolean {
+  for (let i = 0; i < coords.length; i++) {
+    if (tileBoxDistToCoord(t, coords[i]) <= maxDist) return true;
+  }
+  return false;
+}
+
+function isTileNearAnyTile(t: Tile, others: readonly Tile[], maxDist: number): boolean {
+  for (let i = 0; i < others.length; i++) {
+    if (others[i] !== t && tileBoxDistToTile(t, others[i]) <= maxDist) return true;
+  }
+  return false;
+}
+
+function transitLineStopCoords(line: TransitLine): Coord[] {
+  const out: Coord[] = [line.from, line.to];
+  if (line.stops) {
+    for (let i = 0; i < line.stops.length; i++) out.push(line.stops[i]);
+  }
+  return out;
+}
+
+function sightseeingCategoryFor(st: StructureType): SightseeingCategory | null {
+  switch (st) {
+    case 'museum':
+    case 'art_museum':
+    case 'natural_history_museum':
+      return 'museums';
+    case 'opera_house':
+    case 'stadium':
+    case 'arena':
+    case 'amphitheater':
+      return 'performing_sports';
+    case 'zoo':
+    case 'botanical_dome':
+      return 'nature_dome';
+    case 'cathedral':
+    case 'observation_tower':
+    case 'lighthouse':
+    case 'wonder':
+      return 'monuments_wonders';
+    default:
+      return isMegaWonder(st) ? 'monuments_wonders' : null;
+  }
+}
+
+function sightseeingWeightFor(st: StructureType): number {
+  switch (st) {
+    case 'museum':
+      return 2.0;
+    case 'art_museum':
+    case 'natural_history_museum':
+      return 2.4;
+    case 'opera_house':
+    case 'zoo':
+      return 2.4;
+    case 'stadium':
+    case 'arena':
+      return 2.2;
+    case 'botanical_dome':
+    case 'observation_tower':
+      return 2.0;
+    case 'cathedral':
+      return 1.9;
+    case 'amphitheater':
+      return 1.4;
+    case 'lighthouse':
+      return 1.1;
+    case 'wonder':
+      return 3.0;
+    default:
+      return isMegaWonder(st) ? 2.8 : 0;
+  }
+}
+
+function retailTourismBaseWeight(st: StructureType): number {
+  switch (st) {
+    case 'department_store':
+    case 'emporium':
+      return 1.6;
+    case 'boutique_arcade':
+    case 'cocktail_bar':
+    case 'showroom':
+      return 1.3;
+    case 'bistro':
+    case 'taproom':
+    case 'tavern':
+      return 1.15;
+    case 'market':
+    case 'grocer':
+    default:
+      return 1.0;
+  }
+}
+
+function mergeTileTourismMetric(
+  map: Map<number, TileTourismMetric>,
+  tile: Tile,
+  role: TileTourismMetric['role'],
+  visitors: number,
+  goldPerTick: number,
+  tourBusServed: boolean,
+  spendBoostPct: number
+): void {
+  const key = tile.y * MAP_SIZE + tile.x;
+  const prev = map.get(key);
+  if (!prev) {
+    map.set(key, {
+      visitors: Math.max(0, Math.round(visitors)),
+      goldPerTick: Number(Math.max(0, goldPerTick).toFixed(2)),
+      tourBusServed,
+      spendBoostPct: Math.max(0, Math.round(spendBoostPct)),
+      role,
+    });
+    return;
+  }
+  prev.visitors = Math.max(0, Math.round(prev.visitors + visitors));
+  prev.goldPerTick = Number(Math.max(0, prev.goldPerTick + goldPerTick).toFixed(2));
+  prev.tourBusServed = prev.tourBusServed || tourBusServed;
+  prev.spendBoostPct = Math.max(prev.spendBoostPct, Math.round(spendBoostPct));
 }
 
 export function evaluateCivTourism(
@@ -1142,6 +1417,9 @@ export function evaluateCivTourism(
   const { ownedTiles, borderConnections, transitLines, ferryLinesCount, avgCrime } = params;
   const tourism = ensureCivTourism(civ);
   const arch = recomputeCurationState(ctx, civ, ownedTiles);
+  const seasonMods = getSeasonalTourismModifiers(ctx.season);
+  const macroMult = ctx.macroCycle?.tourismGoldMult ?? 1.0;
+
   const districtById = new Map<number, CityDistrict>();
   for (let i = 0; i < ctx.districts.length; i++) {
     const d = ctx.districts[i];
@@ -1150,6 +1428,7 @@ export function evaluateCivTourism(
 
   let landmarkAppeal = 0;
   let parkAppeal = 0;
+  let coastalAppealRaw = 0;
   let ferryTerminalCount = 0;
   let dockCount = 0;
   let poseidonHarborCount = 0;
@@ -1161,14 +1440,38 @@ export function evaluateCivTourism(
   let airdockUnpoweredCount = 0;
   let spaceportPoweredCount = 0;
   let spaceportUnpoweredCount = 0;
+  let regionalAirportPoweredCount = 0;
+  let regionalAirportUnpoweredCount = 0;
+  let intlAirportPoweredCount = 0;
+  let intlAirportUnpoweredCount = 0;
+  let cruisePoweredCount = 0;
+  let cruiseUnpoweredCount = 0;
+  let airportTilePresent = false;
+  let cruiseTilePresent = false;
   let leisureVenuePower = 0;
   let tavernCount = 0;
   let leisureTavernCount = 0;
   let operaCount = 0;
   let stadiumCount = 0;
+  let arenaCount = 0;
+  let structureUpkeepSum = 0;
   const nightlifeSites: NightlifeSite[] = [];
+  const nightlifeTiles: Tile[] = [];
   let quarterVenueBonus = 0;
   let eventSurgeCongestionTiles = 0;
+
+  const sightseeingCategories = new Set<SightseeingCategory>();
+  const sightseeingEntries: Array<{ tile: Tile; weight: number }> = [];
+  const themeParkEntries: Array<{ tile: Tile; weight: number; isWaterOrBeach: boolean }> = [];
+  const gatewayEntries: Array<{
+    tile: Tile;
+    channel: 'ferry' | 'cruise' | 'grandCentral' | 'airdock' | 'airport';
+    weight: number;
+  }> = [];
+  const lodgingEntries: Array<{ tile: Tile; capacity: number; primaryLodging: boolean }> = [];
+  const tourHubTiles: Tile[] = [];
+  const retailTiles: Tile[] = [];
+  const tourBusStopCoords: Coord[] = [];
 
   for (let i = 0; i < ownedTiles.length; i++) {
     const t = ownedTiles[i];
@@ -1176,16 +1479,47 @@ export function evaluateCivTourism(
     if ((t.eventSurgeLoad ?? 0) >= 10 && isDriveableRoadTile(t)) {
       eventSurgeCongestionTiles++;
     }
+    if (t.hasTourBusStop || t.manualStopKind === 'tour_bus') {
+      tourBusStopCoords.push({ x: t.x, y: t.y });
+    }
+    if (t.structure === 'regional_airport' || t.structure === 'international_airport') {
+      airportTilePresent = true;
+    } else if (t.structure === 'cruise_terminal') {
+      cruiseTilePresent = true;
+    }
     if (t.buildProgress < 80) continue;
     if (isHighwayTile(t) && t.roadConnected) {
       internalHighwayTiles++;
     }
     if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
-    if (isViaductStation(t)) trainStationCount++;
+
+    structureUpkeepSum += getTourismInfrastructureUpkeep(t.structure);
+
+    if (isViaductStation(t)) {
+      trainStationCount++;
+      gatewayEntries.push({ tile: t, channel: 'grandCentral', weight: 10 });
+    }
     if (isNightlifeVenue(t.structure)) {
       landmarkAppeal += NIGHTLIFE_VENUE_DEFS[t.structure].appeal;
       // Dark venues (no power) draw no crowd and earn nothing.
-      if (t.powered) nightlifeSites.push({ x: t.x, y: t.y, structure: t.structure });
+      if (t.powered) {
+        nightlifeSites.push({ x: t.x, y: t.y, structure: t.structure });
+        nightlifeTiles.push(t);
+        if (t.structure === 'neon_casino') {
+          lodgingEntries.push({ tile: t, capacity: 40, primaryLodging: false });
+        }
+      }
+    }
+
+    const ssCat = sightseeingCategoryFor(t.structure);
+    if (ssCat) {
+      sightseeingCategories.add(ssCat);
+      const ssWt = sightseeingWeightFor(t.structure);
+      if (ssWt > 0) sightseeingEntries.push({ tile: t, weight: ssWt });
+    }
+
+    if (t.powered && TOURISM_RETAIL_STRUCTURES.has(t.structure)) {
+      retailTiles.push(t);
     }
 
     switch (t.structure) {
@@ -1194,7 +1528,7 @@ export function evaluateCivTourism(
         break;
       case 'art_museum':
       case 'natural_history_museum':
-        landmarkAppeal += 19;
+        landmarkAppeal += 20;
         break;
       case 'opera_house':
         landmarkAppeal += 20;
@@ -1205,8 +1539,8 @@ export function evaluateCivTourism(
         stadiumCount++;
         break;
       case 'arena':
-        landmarkAppeal += 16;
-        stadiumCount++;
+        landmarkAppeal += 18;
+        arenaCount++;
         break;
       case 'cathedral':
         landmarkAppeal += 16;
@@ -1214,11 +1548,29 @@ export function evaluateCivTourism(
       case 'observation_tower':
         landmarkAppeal += 16;
         break;
+      case 'botanical_dome':
+        landmarkAppeal += 16;
+        break;
+      case 'lighthouse':
+        landmarkAppeal += 8;
+        coastalAppealRaw += 0.25;
+        break;
       case 'amphitheater':
         landmarkAppeal += 10;
         break;
       case 'wonder':
         landmarkAppeal += 24;
+        break;
+      case 'grand_hotel':
+        landmarkAppeal += 10;
+        lodgingEntries.push({
+          tile: t,
+          capacity: 45 * Math.max(1, t.level ?? 1),
+          primaryLodging: true,
+        });
+        break;
+      case 'tour_bus_depot':
+        tourHubTiles.push(t);
         break;
       case 'campus_field':
         landmarkAppeal += 6;
@@ -1247,6 +1599,7 @@ export function evaluateCivTourism(
             });
           landmarkAppeal += coastal ? 12 : 8;
           parkAppeal = Math.min(20, parkAppeal + 4);
+          if (coastal) coastalAppealRaw += 0.25;
         } else {
           parkAppeal = Math.min(18, parkAppeal + 3);
         }
@@ -1254,35 +1607,84 @@ export function evaluateCivTourism(
       case 'ferry_terminal':
         if (!isFerryTerminalBlockaded(ctx.tiles, t)) {
           ferryTerminalCount++;
+          coastalAppealRaw += 0.15;
+          gatewayEntries.push({ tile: t, channel: 'ferry', weight: 12 });
         }
         break;
       case 'dock':
         if (!isFerryTerminalBlockaded(ctx.tiles, t)) {
           dockCount++;
+          coastalAppealRaw += 0.1;
+          if (civ.era < 3) {
+            gatewayEntries.push({ tile: t, channel: 'ferry', weight: 8 });
+          }
         }
         break;
       case 'poseidon_harbor':
         landmarkAppeal += 22;
         if (!isFerryTerminalBlockaded(ctx.tiles, t)) {
           poseidonHarborCount++;
+          coastalAppealRaw += 0.5;
+          gatewayEntries.push({ tile: t, channel: 'ferry', weight: 22 });
+        }
+        break;
+      case 'cruise_terminal':
+        if (!isCruiseTerminalBlockaded(ctx.tiles, t)) {
+          if (t.powered) {
+            cruisePoweredCount++;
+            gatewayEntries.push({ tile: t, channel: 'cruise', weight: 44 });
+          } else {
+            cruiseUnpoweredCount++;
+            gatewayEntries.push({ tile: t, channel: 'cruise', weight: 14 });
+          }
         }
         break;
       case 'grand_central':
         grandCentralCount++;
+        gatewayEntries.push({ tile: t, channel: 'grandCentral', weight: 28 });
         break;
       case 'train_station':
         trainStationCount++;
+        gatewayEntries.push({ tile: t, channel: 'grandCentral', weight: 10 });
         break;
       case 'service_plaza':
         servicePlazaCount++;
         break;
       case 'airdock':
-        if (t.powered) airdockPoweredCount++;
-        else airdockUnpoweredCount++;
+        if (t.powered) {
+          airdockPoweredCount++;
+          gatewayEntries.push({ tile: t, channel: 'airdock', weight: 32 });
+        } else {
+          airdockUnpoweredCount++;
+          gatewayEntries.push({ tile: t, channel: 'airdock', weight: 18 });
+        }
         break;
       case 'spaceport':
-        if (t.powered) spaceportPoweredCount++;
-        else spaceportUnpoweredCount++;
+        if (t.powered) {
+          spaceportPoweredCount++;
+          gatewayEntries.push({ tile: t, channel: 'airdock', weight: 28 });
+        } else {
+          spaceportUnpoweredCount++;
+          gatewayEntries.push({ tile: t, channel: 'airdock', weight: 14 });
+        }
+        break;
+      case 'regional_airport':
+        if (t.powered) {
+          regionalAirportPoweredCount++;
+          gatewayEntries.push({ tile: t, channel: 'airport', weight: 58 });
+        } else {
+          regionalAirportUnpoweredCount++;
+          gatewayEntries.push({ tile: t, channel: 'airport', weight: 16 });
+        }
+        break;
+      case 'international_airport':
+        if (t.powered) {
+          intlAirportPoweredCount++;
+          gatewayEntries.push({ tile: t, channel: 'airport', weight: 135 });
+        } else {
+          intlAirportUnpoweredCount++;
+          gatewayEntries.push({ tile: t, channel: 'airport', weight: 32 });
+        }
         break;
       case 'campsite': {
         const scenic =
@@ -1294,6 +1696,8 @@ export function evaluateCivTourism(
           });
         landmarkAppeal += scenic ? 9 : 6;
         parkAppeal = Math.min(24, parkAppeal + 4);
+        lodgingEntries.push({ tile: t, capacity: 14, primaryLodging: true });
+        themeParkEntries.push({ tile: t, weight: 1.0, isWaterOrBeach: false });
         break;
       }
       case 'beach_resort': {
@@ -1305,7 +1709,10 @@ export function evaluateCivTourism(
           });
         landmarkAppeal += coastal ? 26 : 16;
         parkAppeal = Math.min(26, parkAppeal + 5);
-        leisureVenuePower += (coastal ? 2.4 : 1.5);
+        leisureVenuePower += coastal ? 2.4 : 1.5;
+        coastalAppealRaw += coastal ? 0.5 : 0.3;
+        lodgingEntries.push({ tile: t, capacity: 35, primaryLodging: true });
+        themeParkEntries.push({ tile: t, weight: coastal ? 2.6 : 1.9, isWaterOrBeach: true });
         break;
       }
       case 'zoo':
@@ -1319,12 +1726,35 @@ export function evaluateCivTourism(
       case 'water_park':
       case 'theme_plaza': {
         const tpMult = civ.themeParkSynergy?.attendanceMult ?? 1.0;
-        const baseTp = t.structure === 'theme_park_gate' || t.structure === 'roller_coaster' ? 18 : t.structure === 'theme_plaza' ? 10 : 16;
+        const baseTp =
+          t.structure === 'theme_park_gate' || t.structure === 'roller_coaster'
+            ? 18
+            : t.structure === 'theme_plaza'
+              ? 10
+              : 16;
         landmarkAppeal += Math.round(baseTp * tpMult);
         parkAppeal = Math.min(28, parkAppeal + 4);
-        if (t.structure === 'ferris_wheel' || t.structure === 'roller_coaster' || t.structure === 'theme_plaza') {
+        if (
+          t.structure === 'ferris_wheel' ||
+          t.structure === 'roller_coaster' ||
+          t.structure === 'theme_plaza'
+        ) {
           quarterVenueBonus += 1.4 * tpMult;
         }
+        if (t.structure === 'water_park') coastalAppealRaw += 0.3;
+        const tpWt =
+          t.structure === 'roller_coaster'
+            ? 2.6
+            : t.structure === 'water_park'
+              ? 2.4
+              : t.structure === 'theme_plaza'
+                ? 1.4
+                : 2.0;
+        themeParkEntries.push({
+          tile: t,
+          weight: tpWt,
+          isWaterOrBeach: t.structure === 'water_park',
+        });
         break;
       }
       case 'taproom':
@@ -1334,6 +1764,7 @@ export function evaluateCivTourism(
         break;
       case 'tavern':
         tavernCount++;
+        lodgingEntries.push({ tile: t, capacity: 6, primaryLodging: false });
         break;
       default:
         if (isMegaWonder(t.structure)) landmarkAppeal += 22;
@@ -1344,7 +1775,10 @@ export function evaluateCivTourism(
     if (district?.specialization === 'nightlife_quarter' && isNightlifeVenue(t.structure)) {
       quarterVenueBonus += NIGHTLIFE_VENUE_DEFS[t.structure].nightlifeGold * 0.15;
     }
-    if (district?.specialization === 'tourism_leisure' || district?.specialization === 'nightlife_quarter') {
+    if (
+      district?.specialization === 'tourism_leisure' ||
+      district?.specialization === 'nightlife_quarter'
+    ) {
       const { w: mw, h: mh } = getMultiTileSize(t);
       const ratio = lotAreaRatio(t.structure, mw, mh);
       const yieldWt = 1 + (ratio - 1) * 0.45;
@@ -1367,6 +1801,9 @@ export function evaluateCivTourism(
         case 'department_store':
           leisureVenuePower += 2.1 * yieldWt;
           break;
+        case 'grand_hotel':
+          leisureVenuePower += 1.5 * yieldWt;
+          break;
         case 'park':
         case 'campsite':
         case 'beach_resort':
@@ -1388,9 +1825,11 @@ export function evaluateCivTourism(
           leisureVenuePower += 1.0 * yieldWt;
           break;
         case 'museum':
+          leisureVenuePower += 1.6 * yieldWt;
+          break;
         case 'art_museum':
         case 'natural_history_museum':
-          leisureVenuePower += 1.6 * yieldWt;
+          leisureVenuePower += 1.8 * yieldWt;
           break;
         case 'cathedral':
           leisureVenuePower += 1.5 * yieldWt;
@@ -1419,6 +1858,12 @@ export function evaluateCivTourism(
     }
   }
 
+  // Sightseeing category diversity multiplier: 1 + min(0.32, (categories - 1) * 0.08)
+  const sightseeingDiversityMult =
+    sightseeingCategories.size > 1
+      ? Number((1 + Math.min(0.32, (sightseeingCategories.size - 1) * 0.08)).toFixed(2))
+      : 1.0;
+
   let slottedCount = 0;
   for (const s of arch.slots) {
     slottedCount += s.slottedArtifactIds.length;
@@ -1430,11 +1875,128 @@ export function evaluateCivTourism(
   );
   const culturalAppealScore = Math.max(
     0,
-    Math.round((landmarkAppeal + parkAppeal + curationAppeal + (civ.campusSynergy?.tourismBonus ?? 0)) * heritageBoostMult)
+    Math.round(
+      (landmarkAppeal + parkAppeal + curationAppeal + (civ.campusSynergy?.tourismBonus ?? 0)) *
+        heritageBoostMult
+    )
   );
   const appealMult = 0.6 + Math.min(2.4, culturalAppealScore / 45);
 
-  // F8: 4 Gateway Arrivals (scales naturally from Age I Docks/Caravans to Age IV-V Terminals/Airdocks)
+  // Tour Bus & Municipal Transit Reach Multiplier (transitReachMult ∈ [0.75, 1.50])
+  const civTourBusLines = transitLines.filter(
+    (l) => l.civId === civ.id && l.mode === 'tour_bus'
+  );
+  const activeTourBusLines = civTourBusLines.length;
+  for (let i = 0; i < civTourBusLines.length; i++) {
+    const coords = transitLineStopCoords(civTourBusLines[i]);
+    for (let j = 0; j < coords.length; j++) {
+      tourBusStopCoords.push(coords[j]);
+    }
+  }
+
+  const civRegularTransitLines = transitLines.filter(
+    (l) =>
+      l.civId === civ.id &&
+      (l.mode === 'bus' ||
+        l.mode === 'tram' ||
+        l.mode === 'metro' ||
+        l.mode === 'rail' ||
+        l.mode === 'el_rail')
+  );
+  const regularTransitCoords: Coord[] = [];
+  for (let i = 0; i < civRegularTransitLines.length; i++) {
+    const coords = transitLineStopCoords(civRegularTransitLines[i]);
+    for (let j = 0; j < coords.length; j++) regularTransitCoords.push(coords[j]);
+  }
+
+  const allAttractionTiles: Tile[] = [];
+  const seenAttrKeys = new Set<number>();
+  const addUniqueAttr = (t: Tile): void => {
+    const k = t.y * MAP_SIZE + t.x;
+    if (!seenAttrKeys.has(k)) {
+      seenAttrKeys.add(k);
+      allAttractionTiles.push(t);
+    }
+  };
+  for (const e of sightseeingEntries) addUniqueAttr(e.tile);
+  for (const e of themeParkEntries) addUniqueAttr(e.tile);
+  for (const t of nightlifeTiles) addUniqueAttr(t);
+  for (const e of lodgingEntries) {
+    if (e.primaryLodging) addUniqueAttr(e.tile);
+  }
+
+  let gatewaysWithRegularTransit = 0;
+  let connectedRoadGateways = 0;
+  for (let i = 0; i < gatewayEntries.length; i++) {
+    const g = gatewayEntries[i];
+    if (g.tile.roadConnected || g.channel === 'ferry' || g.channel === 'cruise') {
+      connectedRoadGateways++;
+    }
+    if (regularTransitCoords.length > 0 && isTileNearAnyCoord(g.tile, regularTransitCoords, 6)) {
+      gatewaysWithRegularTransit++;
+    }
+  }
+  let attractionsWithRegularTransit = 0;
+  let attractionsWithTourBus = 0;
+  for (let i = 0; i < allAttractionTiles.length; i++) {
+    const at = allAttractionTiles[i];
+    if (regularTransitCoords.length > 0 && isTileNearAnyCoord(at, regularTransitCoords, 6)) {
+      attractionsWithRegularTransit++;
+    }
+    if (tourBusStopCoords.length > 0 && isTileNearAnyCoord(at, tourBusStopCoords, 6)) {
+      attractionsWithTourBus++;
+    }
+  }
+
+  let tourBusLinksGatewayToAttraction = false;
+  for (let i = 0; i < civTourBusLines.length; i++) {
+    const coords = transitLineStopCoords(civTourBusLines[i]);
+    const hitsGatewayOrHub =
+      gatewayEntries.some((g) => isTileNearAnyCoord(g.tile, coords, 6)) ||
+      tourHubTiles.some((h) => isTileNearAnyCoord(h, coords, 6)) ||
+      lodgingEntries.some((l) => l.primaryLodging && isTileNearAnyCoord(l.tile, coords, 6));
+    const hitsAttraction =
+      allAttractionTiles.some((a) => isTileNearAnyCoord(a, coords, 6)) ||
+      retailTiles.some((r) => isTileNearAnyCoord(r, coords, 6));
+    if (hitsGatewayOrHub && hitsAttraction) {
+      tourBusLinksGatewayToAttraction = true;
+      break;
+    }
+  }
+
+  let transitReachMult = 1.0;
+  if (
+    gatewayEntries.length > 0 ||
+    activeTourBusLines > 0 ||
+    civRegularTransitLines.length > 0 ||
+    tourBusStopCoords.length > 0
+  ) {
+    const roadDisconnectedPenalty =
+      gatewayEntries.length > 0 && connectedRoadGateways < gatewayEntries.length
+        ? 0.14 * (1 - connectedRoadGateways / gatewayEntries.length)
+        : 0;
+    let reach = 0.92 - roadDisconnectedPenalty;
+    if (civRegularTransitLines.length > 0) {
+      reach += 0.08;
+      if (gatewaysWithRegularTransit > 0) reach += 0.04;
+      if (attractionsWithRegularTransit > 0) reach += 0.04;
+    }
+    if (activeTourBusLines > 0) {
+      reach += 0.14 + Math.min(0.1, (activeTourBusLines - 1) * 0.05);
+      if (tourBusLinksGatewayToAttraction) reach += 0.08;
+      if (allAttractionTiles.length > 0) {
+        reach += 0.06 * (attractionsWithTourBus / allAttractionTiles.length);
+      } else if (tourBusStopCoords.length >= 2) {
+        reach += 0.04;
+      }
+      if (tourHubTiles.length > 0) reach += 0.04;
+    } else if (tourBusStopCoords.length > 0) {
+      reach += 0.03;
+    }
+    transitReachMult = Number(clamp(reach, 0.75, 1.5).toFixed(2));
+  }
+
+  // 6 Gateway Arrivals (Ferry, Cruise, Grand Central/Rail, Highway, Airdock/Spaceport, Regional/Intl Airport)
   const activeFerryLines = transitLines.filter(
     (l) =>
       isFerryLineOperational(ctx.tiles, l, ctx.civs) &&
@@ -1455,7 +2017,11 @@ export function evaluateCivTourism(
     maritimePortCount === 0 && activeFerryLines.length === 0
       ? 0
       : activeFerryLines.length === 0 && !hasSeaBorder
-        ? Math.round((ferryTerminalCount * 8 + earlyDockCount * 6 + poseidonHarborCount * 18) * appealMult)
+        ? Math.round(
+            (ferryTerminalCount * 8 + earlyDockCount * 6 + poseidonHarborCount * 18) *
+              appealMult *
+              transitReachMult
+          )
         : Math.round(
             (activeFerryLines.length * 26 +
               crossCivFerries * 14 +
@@ -1463,8 +2029,27 @@ export function evaluateCivTourism(
               earlyDockCount * 8 +
               poseidonHarborCount * 22 +
               (hasSeaBorder ? 10 : 0)) *
-              appealMult
+              appealMult *
+              transitReachMult
           );
+
+  const activeCruiseShips =
+    typeof params.activeCruiseShips === 'number' && Number.isFinite(params.activeCruiseShips)
+      ? Math.max(0, Math.floor(params.activeCruiseShips))
+      : ctx.units.filter((u) => u.role === 'cruise_ship' && u.civId === civ.id && u.hp > 0).length;
+  const coastalAppeal = clamp(coastalAppealRaw, 0, 1.0);
+  const cruiseTotal = cruisePoweredCount + cruiseUnpoweredCount;
+  const cruiseArrivals =
+    cruiseTotal === 0
+      ? 0
+      : Math.round(
+          (cruisePoweredCount * (44 + (hasSeaBorder ? 34 : 0) + 18 * coastalAppeal) +
+            (cruisePoweredCount > 0 ? 28 * activeCruiseShips : 0) +
+            cruiseUnpoweredCount * 14) *
+            appealMult *
+            seasonMods.cruiseMult *
+            transitReachMult
+        );
 
   const railLines = transitLines.filter(
     (l) => l.civId === civ.id && (l.mode === 'rail' || l.mode === 'el_rail' || l.mode === 'metro')
@@ -1478,7 +2063,8 @@ export function evaluateCivTourism(
             trainStationCount * 10 +
             railLines.length * 18 +
             railBorders * 24) *
-            appealMult
+            appealMult *
+            transitReachMult
         );
 
   const dealsEff = computeActiveDealsEffects(civ);
@@ -1506,16 +2092,25 @@ export function evaluateCivTourism(
             servicePlazaCount * 12 +
             earlyLandTradeRoutes * 9) *
             highwayGrantMult *
-            appealMult
+            appealMult *
+            transitReachMult
         );
 
   const airdockTotal =
     airdockPoweredCount + airdockUnpoweredCount + spaceportPoweredCount + spaceportUnpoweredCount;
+  const airportTotal =
+    regionalAirportPoweredCount +
+    regionalAirportUnpoweredCount +
+    intlAirportPoweredCount +
+    intlAirportUnpoweredCount;
+  const activeAirports = regionalAirportPoweredCount + intlAirportPoweredCount;
   const airRoutes = ctx.tradeRoutes.filter(
     (r) => r.active && r.mode === 'air' && (r.fromCivId === civ.id || r.toCivId === civ.id)
   );
   const externalAirRoutes = airRoutes.filter((r) => r.fromCivId !== r.toCivId).length;
   const domesticAirRoutes = airRoutes.length - externalAirRoutes;
+  // Prevent double-counting air trade routes when both airdock and modern airports exist
+  const airRoutesToAirport = airportTotal > 0;
   const airdockArrivals =
     airdockTotal === 0
       ? 0
@@ -1524,14 +2119,147 @@ export function evaluateCivTourism(
             airdockUnpoweredCount * 18 +
             spaceportPoweredCount * 28 +
             spaceportUnpoweredCount * 14 +
-            domesticAirRoutes * 24 +
-            externalAirRoutes * 29) *
-            appealMult
+            (airRoutesToAirport ? 0 : domesticAirRoutes * 24 + externalAirRoutes * 29)) *
+            appealMult *
+            transitReachMult
         );
 
-  const visitorsTotal = ferryArrivals + grandCentralArrivals + highwayArrivals + airdockArrivals;
+  const regionalAirportRaw = regionalAirportPoweredCount * 58 + regionalAirportUnpoweredCount * 16;
+  const intlAirportRaw = intlAirportPoweredCount * 135 + intlAirportUnpoweredCount * 32;
+  const airportArrivals =
+    airportTotal === 0
+      ? 0
+      : Math.round(
+          (regionalAirportRaw +
+            intlAirportRaw +
+            domesticAirRoutes * 24 +
+            externalAirRoutes * 32) *
+            appealMult *
+            transitReachMult
+        );
 
-  // F9: tourism_leisure District Spending & Nightlife Spending Loop
+  const visitorsTotal =
+    ferryArrivals +
+    cruiseArrivals +
+    grandCentralArrivals +
+    highwayArrivals +
+    airdockArrivals +
+    airportArrivals;
+
+  // Weighted Spend Quality (spendQualityMult ∈ [1.0, 1.55])
+  const intlAirportShare =
+    regionalAirportRaw + intlAirportRaw > 0
+      ? intlAirportRaw / (regionalAirportRaw + intlAirportRaw)
+      : 0;
+  const intlAirportArrivals = Math.round(airportArrivals * intlAirportShare);
+  const regionalAirportArrivals = Math.max(0, airportArrivals - intlAirportArrivals);
+  const spendQualityMult =
+    visitorsTotal > 0
+      ? Number(
+          clamp(
+            (intlAirportArrivals * 1.55 +
+              cruiseArrivals * 1.4 +
+              airdockArrivals * 1.3 +
+              regionalAirportArrivals * 1.25 +
+              grandCentralArrivals * 1.15 +
+              ferryArrivals * 1.1 +
+              highwayArrivals * 1.0) /
+              visitorsTotal,
+            1.0,
+            1.55
+          ).toFixed(2)
+        )
+      : 1.0;
+
+  // Lodging Capacity & Overnight Stays
+  let lodgingCapacity = 0;
+  for (let i = 0; i < lodgingEntries.length; i++) {
+    lodgingCapacity += lodgingEntries[i].capacity;
+  }
+  const targetOvernight = Math.round(
+    airportArrivals * 0.72 +
+      airdockArrivals * 0.55 +
+      grandCentralArrivals * 0.45 +
+      highwayArrivals * 0.25 +
+      cruiseArrivals * 0.18 +
+      ferryArrivals * 0.15
+  );
+  const overnightVisitors = Math.min(targetOvernight, lodgingCapacity);
+  const dayTripVisitors = Math.max(0, visitorsTotal - overnightVisitors);
+  const hotelOccupancyPct =
+    lodgingCapacity > 0 ? Math.min(100, Math.round((overnightVisitors / lodgingCapacity) * 100)) : 0;
+  const lodgingGold = Number(
+    (overnightVisitors * 0.085 * spendQualityMult * heritageBoostMult * macroMult).toFixed(2)
+  );
+
+  // Sightseeing Spending Loop
+  let sightseeingEffectivePower = 0;
+  const sightseeingScored: Array<{ tile: Tile; score: number; tourBusServed: boolean }> = [];
+  for (let i = 0; i < sightseeingEntries.length; i++) {
+    const e = sightseeingEntries[i];
+    const tourBusServed =
+      tourBusStopCoords.length > 0 && isTileNearAnyCoord(e.tile, tourBusStopCoords, 6);
+    const score = e.weight * (tourBusServed ? 1.25 : 1.0);
+    sightseeingEffectivePower += score;
+    sightseeingScored.push({ tile: e.tile, score, tourBusServed });
+  }
+  const sightseeingShare =
+    sightseeingEntries.length > 0
+      ? clamp(
+          0.18 + Math.min(0.45, sightseeingEffectivePower * 0.045) * sightseeingDiversityMult,
+          0,
+          0.72
+        )
+      : 0;
+  const sightseeingVisitors = Math.round(visitorsTotal * sightseeingShare);
+  const curationTourismGold = Number((arch.totalTourismBonus * 0.22).toFixed(2));
+  const visitorSightseeingGold =
+    visitorsTotal > 0 && sightseeingEffectivePower > 0
+      ? sightseeingVisitors *
+        0.048 *
+        Math.min(2.2, 0.75 + sightseeingEffectivePower * 0.14) *
+        sightseeingDiversityMult *
+        spendQualityMult *
+        seasonMods.cultureMult *
+        heritageBoostMult *
+        macroMult
+      : 0;
+  const sightseeingGold = Number((visitorSightseeingGold + curationTourismGold).toFixed(2));
+
+  // Theme Park & Resort Spending Loop
+  const tpAttendanceMult = civ.themeParkSynergy?.attendanceMult ?? 1.0;
+  let themeParkEffectivePower = 0;
+  let themeParkSeasonWeighted = 0;
+  const themeParkScored: Array<{ tile: Tile; score: number; tourBusServed: boolean }> = [];
+  for (let i = 0; i < themeParkEntries.length; i++) {
+    const e = themeParkEntries[i];
+    const tourBusServed =
+      tourBusStopCoords.length > 0 && isTileNearAnyCoord(e.tile, tourBusStopCoords, 6);
+    const tileSeasonMult = e.isWaterOrBeach
+      ? seasonMods.beachAndWaterParkMult
+      : seasonMods.beachAndWaterParkMult * 0.65 + seasonMods.parksMult * 0.35;
+    const score = e.weight * (tourBusServed ? 1.25 : 1.0);
+    themeParkEffectivePower += score;
+    themeParkSeasonWeighted += score * tileSeasonMult;
+    themeParkScored.push({ tile: e.tile, score, tourBusServed });
+  }
+  const themeParkSeasonMult =
+    themeParkEffectivePower > 0
+      ? themeParkSeasonWeighted / themeParkEffectivePower
+      : seasonMods.beachAndWaterParkMult;
+  const themeParkShare =
+    themeParkEntries.length > 0
+      ? clamp(0.14 + Math.min(0.42, themeParkEffectivePower * 0.055) * tpAttendanceMult, 0, 0.65)
+      : 0;
+  const themeParkVisitors = Math.round(visitorsTotal * themeParkShare);
+  const themeParkSynergyGold = civ.themeParkSynergy?.tourismGoldBonus ?? 0;
+  const themeParkVisitorGold =
+    visitorsTotal > 0 && themeParkEffectivePower > 0
+      ? themeParkVisitors * 0.052 * spendQualityMult * themeParkSeasonMult * macroMult
+      : 0;
+  const themeParkGold = Number((themeParkSynergyGold + themeParkVisitorGold).toFixed(2));
+
+  // tourism_leisure District Spending & Nightlife Spending Loop
   const leisureDistrictGold =
     leisureVenuePower <= 0
       ? 0
@@ -1561,6 +2289,19 @@ export function evaluateCivTourism(
   const hasCasinoStrip = dealsEff.activeIds.includes('grand_casino_strip');
 
   const neon = neonDistrictSummary(nightlifeSites);
+  const hasNightlifeVenues =
+    neon.venues > 0 || tavernCount > 0 || operaCount > 0 || stadiumCount > 0 || arenaCount > 0;
+  let nightlifeServedCount = 0;
+  for (let i = 0; i < nightlifeTiles.length; i++) {
+    if (tourBusStopCoords.length > 0 && isTileNearAnyCoord(nightlifeTiles[i], tourBusStopCoords, 6)) {
+      nightlifeServedCount++;
+    }
+  }
+  const tourBusNightlifeMult =
+    nightlifeTiles.length > 0 && nightlifeServedCount > 0
+      ? 1 + 0.15 * (nightlifeServedCount / nightlifeTiles.length)
+      : 1.0;
+
   let rawNightlife =
     neon.rawGold +
     quarterVenueBonus +
@@ -1568,6 +2309,7 @@ export function evaluateCivTourism(
     leisureTavernCount * 0.8 +
     operaCount * 3.2 +
     stadiumCount * 3.5 +
+    arenaCount * 2.8 +
     (hasNightMarkets ? 3.5 : 0) +
     (hasNightOwl ? 2.5 : 0) +
     (hasCasinoStrip ? 5.5 : 0);
@@ -1575,40 +2317,347 @@ export function evaluateCivTourism(
   if (rawNightlife > 0) {
     rawNightlife += visitorsTotal * 0.035;
   }
+  const nightlifeSeasonMult = hasNightlifeVenues ? seasonMods.nightlifeMult : 1.0;
+  if (hasNightlifeVenues && overnightVisitors > 0) {
+    rawNightlife += overnightVisitors * 0.045 * spendQualityMult * nightlifeSeasonMult;
+  }
   const ordMult =
     (hasNightMarkets ? 1.3 : 1.0) *
     (hasNightOwl ? 1.2 : 1.0) *
     (hasCasinoStrip ? 1.25 : 1.0);
-  const timeFactor = nightMods.isNight ? Math.max(0.65, nightMods.nightFactor) : nightMods.nightFactor * 0.5;
-  const nightlifeGold = Number((rawNightlife * ordMult * timeFactor * crimeNightlifeDamping).toFixed(2));
-
-  const curationTourismGold = Number((arch.totalTourismBonus * 0.22).toFixed(2));
-  const themeParkSynergyGold = civ.themeParkSynergy?.tourismGoldBonus ?? 0;
-  const totalTourismGold = Number(
-    (visitorsTotal * 0.025 + leisureDistrictGold + nightlifeGold + curationTourismGold + themeParkSynergyGold).toFixed(2)
+  const timeFactor = nightMods.isNight
+    ? Math.max(0.65, nightMods.nightFactor)
+    : nightMods.nightFactor * 0.5;
+  const nightlifeGold = Number(
+    (
+      rawNightlife *
+      ordMult *
+      timeFactor *
+      crimeNightlifeDamping *
+      tourBusNightlifeMult
+    ).toFixed(2)
   );
+  const nightlifeVisitors =
+    hasNightlifeVenues && visitorsTotal > 0
+      ? Math.round(
+          visitorsTotal *
+            clamp(
+              0.12 +
+                Math.min(0.28, (neon.venues + tavernCount) * 0.04) +
+                (overnightVisitors / Math.max(1, visitorsTotal)) * 0.28,
+              0,
+              0.65
+            ) *
+            (nightMods.isNight ? 1.0 : 0.35 + nightMods.nightFactor * 0.65)
+        )
+      : 0;
 
-  tourism.visitorsTotal = visitorsTotal;
-  tourism.arrivalsByGateway = {
+  // Retail & Dining Tourist Spending Loop (connected to businessEcosystem tileBonuses!)
+  const retailScored: Array<{
+    tile: Tile;
+    score: number;
+    tourBusServed: boolean;
+    nearAttraction: boolean;
+    ecoMult: number;
+  }> = [];
+  let totalRetailScore = 0;
+  for (let i = 0; i < retailTiles.length; i++) {
+    const rt = retailTiles[i];
+    const baseWt = retailTourismBaseWeight(rt.structure);
+    const nearAttraction =
+      allAttractionTiles.length > 0 && isTileNearAnyTile(rt, allAttractionTiles, 8);
+    const tourBusServed =
+      tourBusStopCoords.length > 0 && isTileNearAnyCoord(rt, tourBusStopCoords, 6);
+    const dist = rt.districtId != null ? districtById.get(rt.districtId) : undefined;
+    const inLeisureDist =
+      dist?.specialization === 'tourism_leisure' || dist?.specialization === 'nightlife_quarter';
+    const ecoMult = params.tileBonuses?.get(rt)?.outputMult ?? 1.0;
+    const score =
+      baseWt *
+      (nearAttraction ? 1.35 : 1.0) *
+      (tourBusServed ? 1.25 : 1.0) *
+      (inLeisureDist ? 1.22 : 1.0) *
+      ecoMult;
+    totalRetailScore += score;
+    retailScored.push({ tile: rt, score, tourBusServed, nearAttraction, ecoMult });
+  }
+
+  let retailVisitors = 0;
+  let retailTourismGold = 0;
+  let retailBoostPct = 0;
+  if (visitorsTotal > 0 && retailScored.length > 0 && totalRetailScore > 0) {
+    const avgRetailQuality = totalRetailScore / retailScored.length;
+    const retailCoverage = clamp(
+      0.28 + Math.min(0.45, retailScored.length * 0.06) + Math.min(0.18, (avgRetailQuality - 1) * 0.14),
+      0.25,
+      0.88
+    );
+    retailVisitors = Math.round(visitorsTotal * retailCoverage);
+    const effectiveRetailSpenders = dayTripVisitors * 0.85 + overnightVisitors * 1.35;
+    retailTourismGold = Number(
+      (
+        effectiveRetailSpenders *
+        retailCoverage *
+        0.042 *
+        spendQualityMult *
+        Math.min(1.85, Math.max(0.9, avgRetailQuality * 0.72)) *
+        seasonMods.overallMult *
+        macroMult
+      ).toFixed(2)
+    );
+    const visitorsPerShop = retailVisitors / Math.max(1, retailScored.length);
+    retailBoostPct = Math.min(
+      60,
+      Math.round(visitorsPerShop * 0.55 * spendQualityMult * Math.min(1.4, avgRetailQuality * 0.8))
+    );
+  }
+
+  // Tour Bus Fares & Infrastructure Upkeep
+  let tourBusLineFareSum = 0;
+  let tourBusOperatingCostSum = 0;
+  for (let i = 0; i < civTourBusLines.length; i++) {
+    const l = civTourBusLines[i];
+    tourBusLineFareSum += Math.max(0, l.fareRevenue ?? 0);
+    tourBusOperatingCostSum += Math.max(0, l.operatingCost ?? 0);
+  }
+  const tourBusFareGold = Number(
+    (tourBusLineFareSum + activeTourBusLines * Math.min(12, visitorsTotal * 0.018)).toFixed(2)
+  );
+  const infrastructureUpkeepGold = Number((structureUpkeepSum + tourBusOperatingCostSum).toFixed(2));
+
+  // Total Itemized Tourism P&L
+  const grossTourismGold = Number(
+    (
+      visitorsTotal * 0.02 +
+      sightseeingGold +
+      themeParkGold +
+      nightlifeGold +
+      retailTourismGold +
+      lodgingGold +
+      leisureDistrictGold +
+      tourBusFareGold
+    ).toFixed(2)
+  );
+  const netTourismGold = Number((grossTourismGold - infrastructureUpkeepGold).toFixed(2));
+  const totalTourismGold = grossTourismGold;
+
+  // Populate transient per-tile tourism metrics (key = y * MAP_SIZE + x)
+  const tileMetrics = new Map<number, TileTourismMetric>();
+  const channelArrivals: Record<'ferry' | 'cruise' | 'grandCentral' | 'airdock' | 'airport', number> = {
     ferry: ferryArrivals,
+    cruise: cruiseArrivals,
     grandCentral: grandCentralArrivals,
-    highway: highwayArrivals,
     airdock: airdockArrivals,
+    airport: airportArrivals,
   };
-  tourism.culturalAppealScore = culturalAppealScore;
-  tourism.curationSetCount = curationSetCount;
-  tourism.heritageBoostMult = heritageBoostMult;
-  tourism.leisureDistrictGold = leisureDistrictGold;
-  tourism.nightlifeGold = nightlifeGold;
-  tourism.nightlifeVenueCount = neon.venues;
-  tourism.neonDistricts = neon.districts;
-  tourism.totalTourismGold = totalTourismGold;
-  tourism.isNightlifeActive = isNightlifeActive;
-  tourism.crimeNightlifeDamping = crimeNightlifeDamping;
-  tourism.eventSurgeCongestionTiles = eventSurgeCongestionTiles;
+  const channelWeightSum: Record<'ferry' | 'cruise' | 'grandCentral' | 'airdock' | 'airport', number> = {
+    ferry: 0,
+    cruise: 0,
+    grandCentral: 0,
+    airdock: 0,
+    airport: 0,
+  };
+  for (let i = 0; i < gatewayEntries.length; i++) {
+    channelWeightSum[gatewayEntries[i].channel] += gatewayEntries[i].weight;
+  }
+  for (let i = 0; i < gatewayEntries.length; i++) {
+    const g = gatewayEntries[i];
+    const chTotal = channelArrivals[g.channel];
+    const wtSum = Math.max(1, channelWeightSum[g.channel]);
+    const tileVis = Math.round((chTotal * g.weight) / wtSum);
+    const tourBusServed =
+      tourBusStopCoords.length > 0 && isTileNearAnyCoord(g.tile, tourBusStopCoords, 6);
+    const spendBoost = Math.round((spendQualityMult - 1) * 100 + (tourBusServed ? 25 : 0));
+    mergeTileTourismMetric(
+      tileMetrics,
+      g.tile,
+      'gateway',
+      tileVis,
+      tileVis * 0.02,
+      tourBusServed,
+      spendBoost
+    );
+  }
 
-  civ.tourism = tourism;
-  return tourism;
+  for (let i = 0; i < tourHubTiles.length; i++) {
+    const h = tourHubTiles[i];
+    const hubVis = activeTourBusLines > 0 ? Math.round((visitorsTotal * 0.22) / tourHubTiles.length) : 0;
+    const hubGold = tourBusFareGold / Math.max(1, tourHubTiles.length);
+    const tourBusServed =
+      activeTourBusLines > 0 ||
+      (tourBusStopCoords.length > 0 && isTileNearAnyCoord(h, tourBusStopCoords, 6));
+    mergeTileTourismMetric(
+      tileMetrics,
+      h,
+      'tour_hub',
+      hubVis,
+      hubGold,
+      tourBusServed,
+      Math.max(0, Math.round((transitReachMult - 1) * 100))
+    );
+  }
+
+  for (let i = 0; i < lodgingEntries.length; i++) {
+    const l = lodgingEntries[i];
+    if (!l.primaryLodging) continue;
+    const share = lodgingCapacity > 0 ? l.capacity / lodgingCapacity : 0;
+    const tileVis = Math.round(overnightVisitors * share);
+    const tileGold = lodgingGold * share;
+    const tourBusServed =
+      tourBusStopCoords.length > 0 && isTileNearAnyCoord(l.tile, tourBusStopCoords, 6);
+    mergeTileTourismMetric(
+      tileMetrics,
+      l.tile,
+      'lodging',
+      tileVis,
+      tileGold,
+      tourBusServed,
+      Math.round((spendQualityMult - 1) * 100 + (tourBusServed ? 25 : 0))
+    );
+  }
+
+  for (let i = 0; i < themeParkScored.length; i++) {
+    const e = themeParkScored[i];
+    const share = themeParkEffectivePower > 0 ? e.score / themeParkEffectivePower : 0;
+    const tileVis = Math.round(themeParkVisitors * share);
+    const tileGold = themeParkGold * share;
+    const isLodgingTile = e.tile.structure === 'beach_resort' || e.tile.structure === 'campsite';
+    mergeTileTourismMetric(
+      tileMetrics,
+      e.tile,
+      isLodgingTile ? 'lodging' : 'theme_park',
+      tileVis,
+      tileGold,
+      e.tourBusServed,
+      Math.round((themeParkSeasonMult - 1) * 100 + (e.tourBusServed ? 25 : 0))
+    );
+  }
+
+  let nightlifeWeightSum = 0;
+  for (let i = 0; i < nightlifeTiles.length; i++) {
+    const st = nightlifeTiles[i].structure;
+    nightlifeWeightSum += isNightlifeVenue(st) ? NIGHTLIFE_VENUE_DEFS[st].nightlifeGold : 1;
+  }
+  for (let i = 0; i < nightlifeTiles.length; i++) {
+    const nt = nightlifeTiles[i];
+    const wt = isNightlifeVenue(nt.structure) ? NIGHTLIFE_VENUE_DEFS[nt.structure].nightlifeGold : 1;
+    const share = nightlifeWeightSum > 0 ? wt / nightlifeWeightSum : 0;
+    const tileVis = Math.round(nightlifeVisitors * share);
+    let tileGold = nightlifeGold * share;
+    if (nt.structure === 'neon_casino' && lodgingCapacity > 0) {
+      tileGold += lodgingGold * (40 / lodgingCapacity);
+    }
+    const tourBusServed =
+      tourBusStopCoords.length > 0 && isTileNearAnyCoord(nt, tourBusStopCoords, 6);
+    mergeTileTourismMetric(
+      tileMetrics,
+      nt,
+      'nightlife',
+      tileVis,
+      tileGold,
+      tourBusServed,
+      Math.round((nightlifeSeasonMult - 1) * 100 + (tourBusServed ? 25 : 0))
+    );
+  }
+
+  for (let i = 0; i < sightseeingScored.length; i++) {
+    const e = sightseeingScored[i];
+    const share = sightseeingEffectivePower > 0 ? e.score / sightseeingEffectivePower : 0;
+    const tileVis = Math.round(sightseeingVisitors * share);
+    const tileGold = sightseeingGold * share;
+    mergeTileTourismMetric(
+      tileMetrics,
+      e.tile,
+      'sightseeing',
+      tileVis,
+      tileGold,
+      e.tourBusServed,
+      Math.round((sightseeingDiversityMult - 1) * 100 + (e.tourBusServed ? 25 : 0))
+    );
+  }
+
+  for (let i = 0; i < retailScored.length; i++) {
+    const e = retailScored[i];
+    const share = totalRetailScore > 0 ? e.score / totalRetailScore : 0;
+    const tileVis = Math.round(retailVisitors * share);
+    let tileGold = retailTourismGold * share;
+    if (e.tile.structure === 'tavern' && lodgingCapacity > 0) {
+      tileGold += lodgingGold * (6 / lodgingCapacity);
+    }
+    const tileSpendBoostPct = Math.min(
+      75,
+      Math.round(
+        tileVis * 0.65 * spendQualityMult * (e.tourBusServed ? 1.25 : 1.0) +
+          (e.ecoMult - 1) * 50
+      )
+    );
+    mergeTileTourismMetric(
+      tileMetrics,
+      e.tile,
+      'retail',
+      tileVis,
+      tileGold,
+      e.tourBusServed,
+      tileSpendBoostPct
+    );
+  }
+
+  civ.tourismTileMetrics = tileMetrics;
+
+  const economy: TourismEconomyBreakdown = {
+    sightseeingGold,
+    themeParkGold,
+    nightlifeGold,
+    retailTourismGold,
+    lodgingGold,
+    tourBusFareGold,
+    grossTourismGold,
+    infrastructureUpkeepGold,
+    netTourismGold,
+    retailBoostPct,
+    sightseeingVisitors,
+    nightlifeVisitors,
+    retailVisitors,
+    themeParkVisitors,
+    lodgingCapacity,
+    overnightVisitors,
+    dayTripVisitors,
+    hotelOccupancyPct,
+    transitReachMult,
+    seasonalMult: seasonMods.overallMult,
+    spendQualityMult,
+    activeTourBusLines,
+    activeCruiseShips,
+    activeAirports,
+  };
+
+  const nextReport: TourismReport = {
+    ...tourism,
+    visitorsTotal,
+    arrivalsByGateway: {
+      ferry: ferryArrivals,
+      grandCentral: grandCentralArrivals,
+      highway: highwayArrivals,
+      airdock: airdockArrivals,
+      ...(airportTilePresent || airportArrivals > 0 ? { airport: airportArrivals } : {}),
+      ...(cruiseTilePresent || cruiseArrivals > 0 ? { cruise: cruiseArrivals } : {}),
+    },
+    culturalAppealScore,
+    curationSetCount,
+    heritageBoostMult,
+    leisureDistrictGold,
+    nightlifeGold,
+    nightlifeVenueCount: neon.venues,
+    neonDistricts: neon.districts,
+    totalTourismGold,
+    economy,
+    isNightlifeActive,
+    crimeNightlifeDamping,
+    eventSurgeCongestionTiles,
+  };
+
+  civ.tourism = nextReport;
+  return nextReport;
 }
 
 /** Ensures newly created or showcase civs have synchronized R2 defaults. */

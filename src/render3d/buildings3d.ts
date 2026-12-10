@@ -66,6 +66,7 @@ const WATERFRONT_NO_DECAY_ACCENTS: ReadonlySet<StructureType> = new Set([
   'lighthouse',
   'beach_resort',
   'water_park',
+  'cruise_terminal',
 ]);
 function buildParkFurniture(lot: Lot): void {
   const { f, hu, hv, r, lit, abandoned, damaged, scorched } = lot;
