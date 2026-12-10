@@ -394,7 +394,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     );
     headlines.push({
       id: `transit-share-${ctx.totalTicks}`,
-      text: `🚆 Mass Transit Carrying ${sharePct}% of ${chosen.name} Trips (${stats.transitRidership} daily riders, ${stats.fareboxRecoveryPct}% farebox)!`,
+      text: `🚆 Mass Transit Carrying ${sharePct}% of ${chosen.name} Trips (${Math.round(stats.transitRidership)} daily riders, ${stats.fareboxRecoveryPct}% farebox)!`,
       severity: sharePct >= 25 ? 'good' : 'info',
       actionKind: 'city_hall',
     });

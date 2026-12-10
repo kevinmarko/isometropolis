@@ -33,7 +33,8 @@ function isPortStructure(t: Tile | undefined): boolean {
       t.buildProgress >= 100 &&
       (t.structure === 'dock' ||
         t.structure === 'cargo_seaport' ||
-        t.structure === 'ferry_terminal')
+        t.structure === 'ferry_terminal' ||
+        t.structure === 'cruise_terminal')
   );
 }
 
@@ -345,7 +346,7 @@ export function evaluateMilestoneDilemma(
       if (
         t.ownerCivId === civ.id &&
         t.buildProgress >= 100 &&
-        (t.structure === 'cargo_seaport' || t.structure === 'dock')
+        (t.structure === 'cargo_seaport' || t.structure === 'dock' || t.structure === 'cruise_terminal')
       ) {
         hasCompletedPort = true;
         break;

@@ -9,6 +9,7 @@ import {
   PurposeStats,
   RushHourPhase,
   SimulatedOdFlow,
+  StructureType,
   Tile,
   TransitLine,
   TripPurpose,
@@ -1051,7 +1052,7 @@ function lineCommuteMode(mode: TransitLine['mode']): number {
   }
 }
 
-/** Stop catchment (walking tiles from a building): bus and tram about 5, metro and rail about 8. */
+/** Stop catchment (walking tiles from a building): bus and tram about 5, tour bus and ferry 6, metro and rail about 8. */
 function lineCatchment(mode: TransitLine['mode']): number {
   switch (mode) {
     case 'metro':
@@ -1059,6 +1060,7 @@ function lineCatchment(mode: TransitLine['mode']): number {
     case 'el_rail':
       return 8;
     case 'ferry':
+    case 'tour_bus':
       return 6;
     default:
       return 5;
@@ -1089,6 +1091,10 @@ function resolveStopFootprintAndCatchment(
     st === 'ferry_terminal' ||
     st === 'dock' ||
     st === 'transit_depot' ||
+    st === 'tour_bus_depot' ||
+    st === 'regional_airport' ||
+    st === 'international_airport' ||
+    st === 'cruise_terminal' ||
     st === 'cargo_seaport' ||
     st === 'freight_depot'
   ) {
@@ -1335,7 +1341,7 @@ function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNi
     expressMin: econ.longCommuteExpressBonus * POLICY_MIN_PER_UTIL,
     express,
     delayAtStop: new Float64Array(stops.length),
-    streetRunning: line.mode === 'bus' || line.mode === 'tram',
+    streetRunning: line.mode === 'bus' || line.mode === 'tram' || line.mode === 'tour_bus',
     boardings: new Float64Array(stops.length),
   };
 }
@@ -1357,7 +1363,7 @@ function updateLineDelays(tiles: Tile[][], lines: readonly LineInfo[]): void {
       for (; pi < pIdx && pi < path.length; pi++) {
         const c = path[pi];
         const t = tiles[c.y]?.[c.x];
-        if (!t || isTransitPriority(t)) continue;
+        if (!t || isTransitPriority(t) || t.roadStyle === 'bus_tram') continue;
         const vol = CAR_VOL_BUF[c.y * MAP_SIZE + c.x];
         if (vol <= 0) continue;
         const spec = roadSpec(t);
@@ -1560,7 +1566,8 @@ function bestTransitOptions(
   oAcc: StopAccess | null,
   dAcc: StopAccess | null,
   distTiles: number,
-  hasGarage: boolean
+  hasGarage: boolean,
+  isTourism = false
 ): TransitOptions | null {
   if (!dAcc) return null;
   const n = lines.length;
@@ -1587,7 +1594,10 @@ function bestTransitOptions(
     const tiles = L.loopLength > direct ? Math.min(direct, L.loopLength - direct) : direct;
     return tiles * L.minPerTile * (L.express && longCommute ? 0.78 : 1);
   };
-  const credit = (L: LineInfo): number => L.serviceMin + (longCommute ? L.expressMin : 0);
+  const credit = (L: LineInfo): number =>
+    L.serviceMin +
+    (longCommute ? L.expressMin : 0) +
+    (L.line.mode === 'tour_bus' ? (isTourism ? 4.0 : -3.5) : 0);
   // Expected generalized cost weighs each option by coverage too, so a well-covered line beats a marginal one
   const better = (m: number, g: number, cov: number): boolean =>
     out.gc[m] === Infinity || g - Math.log(Math.max(1e-6, cov)) / LOGIT_THETA < out.gc[m] - Math.log(Math.max(1e-6, out.cov[m])) / LOGIT_THETA;
@@ -1748,8 +1758,88 @@ const TRANSIT_MIN_MINOR_TRIPS = 2;
 /** A purpose below this intensity in the current phase adds no road load: its routes are searched once, then reused. */
 const IDLE_PURPOSE_INTENSITY = 0.05;
 const LONGHAUL_PURPOSE = TRIP_PURPOSES.indexOf('longhaul');
+const LEISURE_PURPOSE = Math.max(0, TRIP_PURPOSES.indexOf('leisure'));
+const TOURISM_PURPOSE_IDX = TRIP_PURPOSES.indexOf('tourism');
+const TOURISM_ROAD_PURPOSE = TOURISM_PURPOSE_IDX >= 0 ? TOURISM_PURPOSE_IDX : LEISURE_PURPOSE;
 /** Flow category per trip purpose (TRIP_PURPOSES order): the commute keeps 'commute' for everything that reads flows. */
-const PURPOSE_FLOW_CATEGORY: ReadonlyArray<SimulatedOdFlow['category']> = ['commute', 'retail', 'leisure', 'longhaul'];
+const PURPOSE_FLOW_CATEGORY: ReadonlyArray<SimulatedOdFlow['category']> = [
+  'commute',
+  'retail',
+  'leisure',
+  'longhaul',
+  'leisure',
+];
+
+function tourismPhaseIntensity(phase: RushHourPhase): number {
+  switch (phase) {
+    case 'midday_freight':
+      return 1.0;
+    case 'evening_rush':
+      return 0.85;
+    case 'morning_rush':
+      return 0.55;
+    case 'quiet_night':
+    default:
+      return 0.5;
+  }
+}
+
+function touristOriginWeight(st: StructureType, level: number): number {
+  switch (st) {
+    case 'international_airport':
+      return 65;
+    case 'cruise_terminal':
+      return 44;
+    case 'regional_airport':
+      return 34;
+    case 'spaceport':
+      return 32;
+    case 'grand_central':
+      return 30;
+    case 'grand_hotel':
+      return 26 + level * 4;
+    case 'beach_resort':
+      return 20 + level * 3;
+    case 'ferry_terminal':
+      return 20;
+    case 'airdock':
+      return 18;
+    case 'tour_bus_depot':
+      return 14;
+    default:
+      return 0;
+  }
+}
+
+function touristAttractionWeight(st: StructureType, level: number): number {
+  switch (st) {
+    case 'theme_park_gate':
+    case 'roller_coaster':
+    case 'water_park':
+    case 'stadium':
+    case 'arena':
+    case 'opera_house':
+      return 24 + level * 4;
+    case 'ferris_wheel':
+    case 'zoo':
+    case 'beach_resort':
+    case 'museum':
+    case 'art_museum':
+    case 'natural_history_museum':
+    case 'botanical_dome':
+      return 18 + level * 3;
+    case 'observation_tower':
+    case 'cathedral':
+    case 'grand_hotel':
+      return 16 + level * 3;
+    case 'theme_plaza':
+    case 'wonder':
+    case 'amphitheater':
+      return 12 + level * 2;
+    default:
+      return 0;
+  }
+}
 
 export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: Tile[]): void {
   beginRoadCache();
@@ -1816,6 +1906,19 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     funAnchor: Coord | null;
     shopDemand: number[];
     funDemand: number[];
+    /** Tourism gateway / hotel origin departures and sightseeing / nightlife / retail tourist destinations. */
+    tourOrigins: number;
+    tourDests: number;
+    tox: number;
+    toy: number;
+    tdx: number;
+    tdy: number;
+    tourOriginAnchor: Coord | null;
+    tourDestAnchor: Coord | null;
+    tourOriginDemand: number[];
+    tourDestDemand: number[];
+    /** Combined [tileIdx, weight, isDest (0 = tourist origin, 1 = tourist dest)] for transit catchment. */
+    tourDemand: number[];
   }
   const tazByCiv = new Map<number, TazNode[]>();
   const ensureTazList = (civId: number): TazNode[] => {
@@ -1850,6 +1953,17 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             funAnchor: null,
             shopDemand: [],
             funDemand: [],
+            tourOrigins: 0,
+            tourDests: 0,
+            tox: 0,
+            toy: 0,
+            tdx: 0,
+            tdy: 0,
+            tourOriginAnchor: null,
+            tourDestAnchor: null,
+            tourOriginDemand: [],
+            tourDestDemand: [],
+            tourDemand: [],
           });
         }
       }
@@ -1879,8 +1993,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       t.structure === 'grand_central' ||
       t.structure === 'ferry_terminal' ||
       t.structure === 'transit_depot' ||
+      t.structure === 'tour_bus_depot' ||
       t.manualStopKind !== undefined ||
-      Boolean(t.hasBusStop)
+      Boolean(t.hasBusStop) ||
+      Boolean(t.hasTourBusStop)
     ) {
       transitStationCoords.push(t);
     }
@@ -1954,6 +2070,17 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         taz.fx += t.x * fw;
         taz.fy += t.y * fw;
         taz.funDemand.push(tIdx, fw, 1);
+        const rtw =
+          t.structure === 'department_store' ||
+          t.structure === 'emporium' ||
+          t.structure === 'boutique_arcade'
+            ? w * 1.15
+            : w * 0.55;
+        taz.tourDests += rtw;
+        taz.tdx += t.x * rtw;
+        taz.tdy += t.y * rtw;
+        taz.tourDestDemand.push(tIdx, rtw, 1);
+        taz.tourDemand.push(tIdx, rtw, 1);
       }
     } else if (isNightlifeVenue(t.structure)) {
       // Clubs, bars and casinos are not RCI jobs, but after dark the whole city makes trips to them: their pull
@@ -1968,6 +2095,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         taz.fx += t.x * w;
         taz.fy += t.y * w;
         taz.funDemand.push(tIdx, w, 1);
+        const ntw = w * 1.1;
+        taz.tourDests += ntw;
+        taz.tdx += t.x * ntw;
+        taz.tdy += t.y * ntw;
+        taz.tourDestDemand.push(tIdx, ntw, 1);
+        taz.tourDemand.push(tIdx, ntw, 1);
       }
     } else if (t.structure === 'park') {
       // Parks pull a daytime and evening crowd (the park styles all share the one structure)
@@ -1985,10 +2118,58 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       taz.freightOut += t.level * 6;
     }
 
-    // Stationary industrial / power / transit acoustic emissions
+    // Sightseeing, theme park, cultural landmarks & tourism gateway/lodging origins
+    if (isMultiTilePrimary(t) && t.buildProgress >= 100) {
+      const attrW = touristAttractionWeight(t.structure, Math.max(1, t.level));
+      if (attrW > 0) {
+        const sz = getMultiTileSize(t);
+        const area = Math.max(1, sz.w * sz.h);
+        const cx = t.x + (sz.w - 1) * 0.5;
+        const cy = t.y + (sz.h - 1) * 0.5;
+        taz.fun += attrW;
+        taz.fx += cx * attrW;
+        taz.fy += cy * attrW;
+        taz.tourDests += attrW;
+        taz.tdx += cx * attrW;
+        taz.tdy += cy * attrW;
+        const perCell = attrW / area;
+        for (let dy = 0; dy < sz.h; dy++) {
+          for (let dx = 0; dx < sz.w; dx++) {
+            const cIdx = (t.y + dy) * MAP_SIZE + (t.x + dx);
+            taz.funDemand.push(cIdx, perCell, 1);
+            taz.tourDestDemand.push(cIdx, perCell, 1);
+            taz.tourDemand.push(cIdx, perCell, 1);
+          }
+        }
+      }
+      const origW = touristOriginWeight(t.structure, Math.max(1, t.level));
+      if (origW > 0) {
+        const sz = getMultiTileSize(t);
+        const area = Math.max(1, sz.w * sz.h);
+        const cx = t.x + (sz.w - 1) * 0.5;
+        const cy = t.y + (sz.h - 1) * 0.5;
+        taz.tourOrigins += origW;
+        taz.tox += cx * origW;
+        taz.toy += cy * origW;
+        const perCell = origW / area;
+        for (let dy = 0; dy < sz.h; dy++) {
+          for (let dx = 0; dx < sz.w; dx++) {
+            const cIdx = (t.y + dy) * MAP_SIZE + (t.x + dx);
+            taz.tourOriginDemand.push(cIdx, perCell, 0);
+            taz.tourDemand.push(cIdx, perCell, 0);
+          }
+        }
+      }
+    }
+
+    // Stationary industrial / power / aviation / transit acoustic emissions
     const idx = t.y * MAP_SIZE + t.x;
     if (t.structure === 'factory' || t.structure === 'power_plant' || t.structure === 'spaceport') {
       NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], t.structure === 'spaceport' ? 88 : 68);
+    } else if (t.structure === 'international_airport') {
+      NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], 78);
+    } else if (t.structure === 'regional_airport') {
+      NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], 64);
     } else if (t.structure === 'rail_track' || t.elevatedDeck?.kind === 'el_rail') {
       NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], t.tunnelTube ? 14 : 46);
     }
@@ -2076,6 +2257,24 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       if (taz.jobs > 0) taz.jobAnchor = pickAnchor(taz, 1, taz.jx / taz.jobs, taz.jy / taz.jobs);
       if (taz.shops > 0) taz.shopAnchor = pickAnchor(taz, 1, taz.sx / taz.shops, taz.sy / taz.shops, taz.shopDemand);
       if (taz.fun > 0) taz.funAnchor = pickAnchor(taz, 1, taz.fx / taz.fun, taz.fy / taz.fun, taz.funDemand);
+      if (taz.tourOrigins > 0) {
+        taz.tourOriginAnchor = pickAnchor(
+          taz,
+          0,
+          taz.tox / taz.tourOrigins,
+          taz.toy / taz.tourOrigins,
+          taz.tourOriginDemand
+        );
+      }
+      if (taz.tourDests > 0) {
+        taz.tourDestAnchor = pickAnchor(
+          taz,
+          1,
+          taz.tdx / taz.tourDests,
+          taz.tdy / taz.tourDests,
+          taz.tourDestDemand
+        );
+      }
     }
   });
 
@@ -2147,6 +2346,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       dayTime: state.dayTime,
       rushPhase: rushWindow.id,
       isNight: nightMods.isNight,
+      tourismVisitors: civ.tourism?.visitorsTotal ?? 0,
+      civ,
       activeGarages: civActiveGarages,
     };
     const applyEcon = (line: TransitLine, econ: TransitLineEconomicsResult): void => {
@@ -2724,6 +2925,262 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       assignedFrac += msaStep;
     }
 
+    // Tourism OD flows: Airports, Cruise Terminals, Grand Central, Ferry Terminals & Grand Hotels -> Sightseeing, Theme Parks, Nightlife & Retail
+    const tourModeSums = emptyModeSplit();
+    let tourTripsTotal = 0;
+    let tourMinTotal = 0;
+    let tourUnreachTotal = 0;
+    let tourDistTotal = 0;
+    let tourVehLoadTotal = 0;
+    const tourInten =
+      TOURISM_PURPOSE_IDX >= 0
+        ? purposeIntensity('tourism', rushWindow.id)
+        : tourismPhaseIntensity(rushWindow.id);
+    const tourOriginTazs = tazList
+      .filter((z) => z.tourOrigins > 0 && z.tourOriginAnchor)
+      .sort((a, b) => b.tourOrigins - a.tourOrigins)
+      .slice(0, 16);
+    const tourDestTazs = tazList.filter((z) => z.tourDests > 0 && z.tourDestAnchor);
+    if (tourOriginTazs.length > 0 && tourDestTazs.length > 0) {
+      const tourAccess =
+        nL > 0
+          ? buildZoneAccess(
+              tiles,
+              pLines,
+              (z) => (tazList[z].tourDemand.length > 0 ? tazList[z].tourDemand : null),
+              tazList.length,
+              TAZ_GRID,
+              TAZ_CELL
+            )
+          : null;
+      const visitorScale = 1 + Math.min(2.0, (civ.tourism?.visitorsTotal ?? 0) / 220);
+      for (let oi = 0; oi < tourOriginTazs.length; oi++) {
+        const orig = tourOriginTazs[oi];
+        const oa = orig.tourOriginAnchor!;
+        const oIdx = oa.y * MAP_SIZE + oa.x;
+        const oComp = compOf(oIdx);
+        const ranked: Array<{ dst: TazNode; w: number; d: number }> = [];
+        let totalW = 0;
+        for (let di = 0; di < tourDestTazs.length; di++) {
+          const dst = tourDestTazs[di];
+          const da = dst.tourDestAnchor!;
+          const d = Math.hypot(da.x - oa.x, da.y - oa.y);
+          if (orig === dst && d < 2 && tourDestTazs.length > 1) continue;
+          const w = dst.tourDests * Math.exp(-d / 28);
+          if (w <= 0) continue;
+          ranked.push({ dst, w, d });
+          totalW += w;
+        }
+        if (ranked.length === 0) continue;
+        ranked.sort((a, b) => b.w - a.w);
+        const chosen: typeof ranked = [];
+        let cumW = 0;
+        for (let k = 0; k < ranked.length && chosen.length < 4; k++) {
+          chosen.push(ranked[k]);
+          cumW += ranked[k].w;
+          if (cumW >= totalW * DEST_WEIGHT_COVER) break;
+        }
+        const goalTiles: number[] = [];
+        const goalOf: number[] = new Array(chosen.length).fill(-1);
+        for (let ci = 0; ci < chosen.length; ci++) {
+          const c = chosen[ci];
+          const da = c.dst.tourDestAnchor!;
+          const dIdx = da.y * MAP_SIZE + da.x;
+          if (c.d >= 2 && oComp >= 0 && oComp === compOf(dIdx)) {
+            goalOf[ci] = goalTiles.length;
+            goalTiles.push(dIdx);
+          }
+        }
+        let routes: Array<RouteResult | null> = new Array(goalTiles.length).fill(null);
+        if (goalTiles.length > 0) {
+          if (RC_STAMP_BUF[oIdx] !== roadCacheStamp) fillRoadCache(oIdx, tiles[oa.y][oa.x]);
+          let maxGoalDist = 0;
+          for (let gi = 0; gi < goalTiles.length; gi++) {
+            const gt = goalTiles[gi];
+            const gd = Math.hypot((gt % MAP_SIZE) - oa.x, ((gt / MAP_SIZE) | 0) - oa.y);
+            if (gd > maxGoalDist) maxGoalDist = gd;
+          }
+          const ends = searchRoutes(tiles, [groundNodeOf(oIdx)], goalTiles, searchBudget(maxGoalDist));
+          for (let g = 0; g < ends.length; g++) {
+            routes[g] = ends[g] >= 0 ? buildRoute(tiles, ends[g]) : null;
+          }
+        }
+        let walkSearched = false;
+        const oAcc = tourAccess ? tourAccess.home[zoneIdxOf(orig)] : null;
+        for (let ci = 0; ci < chosen.length; ci++) {
+          const c = chosen[ci];
+          const dst = c.dst;
+          const da = dst.tourDestAnchor!;
+          const pairTrips = Math.max(1, Math.round((orig.tourOrigins * 0.65 * visitorScale * c.w) / Math.max(1e-9, cumW)));
+          const distTiles = c.d;
+          if (distTiles < 2) {
+            tourModeSums.walk += pairTrips;
+            tourTripsTotal += pairTrips;
+            tourMinTotal += pairTrips * 2;
+            tourDistTotal += pairTrips * distTiles;
+            pushFlow(civFlows, {
+              origin: oa,
+              dest: da,
+              category: 'leisure',
+              purpose: 'tourism',
+              primaryMode: 'walk',
+              trips: pairTrips,
+              travelMin: 2,
+              path: [oa, da],
+            });
+            continue;
+          }
+          const odRes = goalOf[ci] >= 0 ? routes[goalOf[ci]] : null;
+          const roadLinked = oComp >= 0 && oComp === compOf(da.y * MAP_SIZE + da.x);
+          const roadReachable = Boolean(odRes) || roadLinked;
+          let walkTiles = Infinity;
+          let greenTiles = 0;
+          if (distTiles <= PED_SEARCH_TILES + 1) {
+            const dIdx = da.y * MAP_SIZE + da.x;
+            const wKey = oIdx * TOTAL_TILES + dIdx;
+            const hit = WALK_CACHE.get(wKey);
+            if (hit) {
+              walkTiles = hit[0];
+              greenTiles = hit[1];
+            } else {
+              if (!walkSearched) {
+                computeWalkField(tiles, oIdx, PED_SEARCH_TILES);
+                walkSearched = true;
+              }
+              walkTiles = walkFieldDistNear(dIdx);
+              greenTiles = walkFieldGreenDist(dIdx);
+              if (WALK_CACHE.size < WALK_CACHE_MAX) WALK_CACHE.set(wKey, [walkTiles, greenTiles]);
+            }
+          }
+          const dAcc = tourAccess ? tourAccess.job[zoneIdxOf(dst)] : null;
+          const tOpt =
+            tourAccess && distTiles >= TRANSIT_MIN_TILES
+              ? bestTransitOptions(pLines, transfers, oAcc, dAcc, distTiles, civGarages > 0, true)
+              : null;
+
+          gc.fill(Infinity);
+          tm.fill(0);
+          cv.fill(1);
+          const carMin = odRes ? odRes.travelTimeCost * DRIVE_MIN_PER_TILE : distTiles * 1.3 * DRIVE_MIN_PER_TILE;
+          if (walkTiles <= MAX_WALK_TILES) {
+            tm[M_WALK] = walkTiles * WALK_MIN_PER_TILE;
+            gc[M_WALK] = tm[M_WALK];
+          }
+          if (bikesAvailable && walkTiles <= BIKE_MAX_TILES) {
+            const rideMin = BIKE_MIN_PER_TILE * (walkTiles - (1 - BIKE_GREEN_FACTOR) * greenTiles);
+            tm[M_BIKE] = rideMin + BIKE_FIXED_MIN;
+            gc[M_BIKE] = tm[M_BIKE];
+          }
+          const carMode = odRes?.usedHighway ? M_HIGHWAY : M_CAR;
+          if (roadReachable) {
+            tm[carMode] = carMin;
+            // Tourists without rental cars pay a higher taxi/parking friction than locals, steering them onto tour buses & transit
+            gc[carMode] = carMin + CAR_PARK_MIN + CAR_SEARCH_MIN + 4.5;
+          }
+          const transitCreditMin = (orig.transitScore + dst.transitScore) * 0.005 * 0.5 * POLICY_MIN_PER_UTIL;
+          if (tOpt) {
+            for (let m = M_BUS; m <= M_FERRY; m++) {
+              if (tOpt.gc[m] < Infinity) {
+                const L1 = pLines[tOpt.l1[m]];
+                let delay = Math.abs(L1.delayAtStop[tOpt.a1[m]] - L1.delayAtStop[tOpt.k1[m]]);
+                if (tOpt.l2[m] >= 0) {
+                  const L2 = pLines[tOpt.l2[m]];
+                  delay += Math.abs(L2.delayAtStop[tOpt.a2[m]] - L2.delayAtStop[tOpt.k2[m]]);
+                }
+                const crowd = crowdMin[tOpt.l1[m]] + (tOpt.l2[m] >= 0 ? crowdMin[tOpt.l2[m]] : 0);
+                gc[m] = tOpt.gc[m] + delay + crowd - transitCreditMin - (m === M_SUBWAY || m === M_RAIL ? RAIL_BONUS_MIN : 0);
+                tm[m] = tOpt.time[m] + delay + crowd;
+                cv[m] = tOpt.cov[m];
+              }
+            }
+          }
+
+          let minG = Infinity;
+          let hasUncoveredMode = false;
+          let covMax = 0;
+          for (let m = 0; m < N_MODES; m++) {
+            if (!(gc[m] < Infinity)) continue;
+            if (gc[m] < minG) minG = gc[m];
+            if (m < M_PNR) hasUncoveredMode = true;
+            else if (cv[m] > covMax) covMax = cv[m];
+          }
+          if (!(minG < Infinity)) {
+            tourUnreachTotal += pairTrips;
+            continue;
+          }
+          const servedFrac = hasUncoveredMode ? 1 : covMax;
+          let sumExp = 0;
+          for (let m = 0; m < N_MODES; m++) {
+            const e = gc[m] < Infinity ? cv[m] * Math.exp(-LOGIT_THETA * (gc[m] - minG)) : 0;
+            sh[m] = e;
+            sumExp += e;
+          }
+          for (let m = 0; m < N_MODES; m++) sh[m] = (sh[m] / sumExp) * servedFrac;
+          for (let m = 0; m < N_MODES; m++) tourModeSums[MODE_KEYS[m]] += pairTrips * sh[m];
+          if (servedFrac < 1) tourUnreachTotal += pairTrips * (1 - servedFrac);
+
+          const tripFlow = pairTrips * sh[carMode] * tourInten;
+          if (odRes && odRes.path.length >= 2 && tripFlow > 0) {
+            loadRoute(odRes, tripFlow, TOURISM_ROAD_PURPOSE);
+            tourVehLoadTotal += tripFlow * PEAK_VEHICLES_PER_TRIP * odRes.nodes.length;
+          }
+          if (tOpt) {
+            for (let m = M_BUS; m <= M_FERRY; m++) {
+              if (sh[m] <= 0) continue;
+              const lineTrips = pairTrips * sh[m];
+              const recL1 = tOpt.l1[m];
+              const recL2 = tOpt.l2[m];
+              lineLoad[recL1] += lineTrips;
+              if (recL2 >= 0) lineLoad[recL2] += lineTrips;
+              recs.push({
+                mode: m,
+                trips: lineTrips,
+                time: tm[m],
+                l1: recL1,
+                k1: tOpt.k1[m],
+                l2: recL2,
+                k2: tOpt.k2[m],
+                carMode: roadReachable ? carMode : -1,
+                carMin,
+                route: odRes,
+                purpose: TOURISM_ROAD_PURPOSE,
+                inten: tourInten,
+              });
+            }
+          }
+          let pairMin = 0;
+          let bestMode = carMode;
+          for (let m = 0; m < N_MODES; m++) {
+            pairMin += sh[m] * tm[m];
+            if (sh[m] > sh[bestMode]) bestMode = m;
+          }
+          tourTripsTotal += pairTrips * servedFrac;
+          tourMinTotal += pairTrips * pairMin;
+          tourDistTotal += pairTrips * servedFrac * distTiles;
+          pushFlow(civFlows, {
+            origin: oa,
+            dest: da,
+            category: 'leisure',
+            purpose: 'tourism',
+            primaryMode: MODE_KEYS[bestMode],
+            trips: Math.round(pairTrips * servedFrac),
+            travelMin: Math.max(1, Math.round(tm[bestMode])),
+            path: odRes && odRes.path.length >= 2 ? odRes.path : [oa, da],
+          });
+        }
+      }
+      if (TOURISM_PURPOSE_IDX >= 0 && tourTripsTotal > 0) {
+        const tms = modeSumsP[TOURISM_PURPOSE_IDX];
+        (Object.keys(tourModeSums) as CommuteMode[]).forEach((m) => {
+          tms[m] += tourModeSums[m];
+        });
+        tripsP[TOURISM_PURPOSE_IDX] += tourTripsTotal;
+        minP[TOURISM_PURPOSE_IDX] += tourMinTotal;
+        unreachP[TOURISM_PURPOSE_IDX] += tourUnreachTotal;
+        distP[TOURISM_PURPOSE_IDX] += tourDistTotal;
+      }
+    }
+
     // Ridership from real trips: each line's riders and per-stop boardings; a line loaded past its capacity sends
     // the overflow back to the car (onto that trip's road route)
     let overcrowdedLineCount = 0;
@@ -2794,6 +3251,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         if (bucket.some((f) => f.purpose === want)) continue;
         const extra = flows.find((f) => f.purpose === want);
         if (extra) bucket.push(extra);
+      }
+      if (!bucket.some((f) => f.purpose === 'tourism')) {
+        const extraTour = flows.find((f) => f.purpose === 'tourism');
+        if (extraTour) bucket.push(extraTour);
       }
       odIndex.set(key, bucket);
     });
@@ -3016,7 +3477,24 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       potholedRoadCount,
       avgNoise: noiseCnt > 0 ? Math.round(noiseSum / noiseCnt) : 0,
       topBottlenecks: bottlenecks.slice(0, 5),
-      byPurpose: buildPurposeStats(modeSumsP, tripsP, minP, unreachP, distP, vehLoadP, rushWindow.id),
+      byPurpose: buildPurposeStats(
+        modeSumsP,
+        tripsP,
+        minP,
+        unreachP,
+        distP,
+        vehLoadP,
+        rushWindow.id,
+        {
+          modeSums: tourModeSums,
+          trips: tourTripsTotal,
+          min: tourMinTotal,
+          unreach: tourUnreachTotal,
+          dist: tourDistTotal,
+          vehLoad: tourVehLoadTotal,
+          intensity: tourInten,
+        }
+      ),
       phase: rushWindow.id,
       longTripSharePct: anyTripSum > 0 ? Math.round((longTripSum / anyTripSum) * 100) : 0,
       shortTripSharePct: anyTripSum > 0 ? Math.round((shortTripSum / anyTripSum) * 100) : 0,
@@ -3065,30 +3543,68 @@ function buildPurposeStats(
   unreachP: Float64Array,
   distP: Float64Array,
   vehLoadP: Float64Array,
-  phase: RushHourPhase
+  phase: RushHourPhase,
+  tourismAcc?: {
+    modeSums: Record<CommuteMode, number>;
+    trips: number;
+    min: number;
+    unreach: number;
+    dist: number;
+    vehLoad: number;
+    intensity: number;
+  }
 ): Record<TripPurpose, PurposeStats> {
   const out = {} as Record<TripPurpose, PurposeStats>;
-  for (let pi = 0; pi < PURPOSE_COUNT; pi++) {
-    const purpose = TRIP_PURPOSES[pi];
-    const sums = modeSumsP[pi];
+  const makeStats = (
+    sums: Record<CommuteMode, number>,
+    trips: number,
+    min: number,
+    unreach: number,
+    dist: number,
+    vehLoad: number,
+    intensity: number
+  ): PurposeStats => {
     const split = emptyModeSplit();
     let total = 0;
     (Object.keys(sums) as CommuteMode[]).forEach((m) => (total += sums[m]));
     if (total > 0) (Object.keys(sums) as CommuteMode[]).forEach((m) => (split[m] = Math.round((sums[m] / total) * 100)));
     const pct = (mm: readonly CommuteMode[]): number =>
       total > 0 ? Math.round((mm.reduce((a, m) => a + sums[m], 0) / total) * 100) : 0;
-    out[purpose] = {
-      dailyTrips: Math.round(tripsP[pi]),
-      unreachableTrips: Math.round(unreachP[pi]),
-      avgMin: tripsP[pi] > 0 ? Math.round(minP[pi] / tripsP[pi]) : 0,
-      avgDistTiles: tripsP[pi] > 0 ? Math.round((distP[pi] / tripsP[pi]) * 10) / 10 : 0,
+    return {
+      dailyTrips: Math.round(trips),
+      unreachableTrips: Math.round(unreach),
+      avgMin: trips > 0 ? Math.round(min / trips) : 0,
+      avgDistTiles: trips > 0 ? Math.round((dist / trips) * 10) / 10 : 0,
       modeSplitPct: split,
       carSharePct: pct(['car', 'highway', 'park_and_ride']),
       activeSharePct: pct(['walk', 'bike']),
       transitSharePct: pct(['bus', 'tram', 'subway', 'rail', 'ferry']),
-      intensity: purposeIntensity(purpose, phase),
-      vehicleLoad: Math.round(vehLoadP[pi] * 10) / 10,
+      intensity,
+      vehicleLoad: Math.round(vehLoad * 10) / 10,
     };
+  };
+  for (let pi = 0; pi < PURPOSE_COUNT; pi++) {
+    const purpose = TRIP_PURPOSES[pi];
+    out[purpose] = makeStats(
+      modeSumsP[pi],
+      tripsP[pi],
+      minP[pi],
+      unreachP[pi],
+      distP[pi],
+      vehLoadP[pi],
+      purposeIntensity(purpose, phase)
+    );
+  }
+  if (!out.tourism && tourismAcc) {
+    out.tourism = makeStats(
+      tourismAcc.modeSums,
+      tourismAcc.trips,
+      tourismAcc.min,
+      tourismAcc.unreach,
+      tourismAcc.dist,
+      tourismAcc.vehLoad,
+      tourismAcc.intensity
+    );
   }
   return out;
 }

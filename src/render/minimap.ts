@@ -144,6 +144,7 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
   if (overlay === 'traffic') {
     if (
       t.structure === 'transit_depot' ||
+      t.structure === 'tour_bus_depot' ||
       hasSubwayStation(t) ||
       t.structure === 'train_station' ||
       isViaductStation(t) ||
@@ -174,6 +175,53 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
     }
     if (t.structure !== 'none' && t.ownerCivId !== null) {
       return t.roadConnected ? '#38bdf8' : '#f97316';
+    }
+  }
+  if (overlay === 'tourism') {
+    if (t.structure === 'regional_airport' || t.structure === 'international_airport') return '#38bdf8';
+    if (t.structure === 'cruise_terminal') return '#06b6d4';
+    if (t.structure === 'tour_bus_depot' || t.hasTourBusStop || t.manualStopKind === 'tour_bus') return '#fb923c';
+    if (t.structure === 'grand_hotel' || t.structure === 'beach_resort') return '#facc15';
+    const ownerCiv = t.ownerCivId !== null ? state.getCiv(t.ownerCivId) : undefined;
+    const ax = t.multiTileOrigin?.x ?? x;
+    const ay = t.multiTileOrigin?.y ?? y;
+    const metric =
+      ownerCiv?.tourismTileMetrics?.get(y * MAP_SIZE + x) ??
+      ownerCiv?.tourismTileMetrics?.get(ay * MAP_SIZE + ax);
+    if (metric) {
+      if (metric.role === 'gateway') return '#38bdf8';
+      if (metric.role === 'tour_hub') return '#fb923c';
+      if (metric.role === 'lodging') return '#facc15';
+      if (metric.role === 'nightlife' || metric.role === 'theme_park') return '#ec4899';
+      if (metric.goldPerTick >= 3 || metric.visitors >= 20 || metric.tourBusServed) return '#f43f5e';
+      return '#f59e0b';
+    }
+    if (
+      t.structure === 'airdock' ||
+      t.structure === 'ferry_terminal' ||
+      t.structure === 'grand_central'
+    ) {
+      return '#38bdf8';
+    }
+    if (
+      t.structure === 'museum' ||
+      t.structure === 'art_museum' ||
+      t.structure === 'natural_history_museum' ||
+      t.structure === 'opera_house' ||
+      t.structure === 'stadium' ||
+      t.structure === 'arena' ||
+      t.structure === 'zoo' ||
+      t.structure === 'theme_park_gate' ||
+      t.structure === 'roller_coaster' ||
+      t.structure === 'ferris_wheel' ||
+      t.structure === 'water_park' ||
+      t.structure === 'neon_casino' ||
+      t.structure === 'observation_tower' ||
+      t.structure === 'cathedral' ||
+      t.structure === 'botanical_dome' ||
+      t.structure === 'wonder'
+    ) {
+      return '#ec4899';
     }
   }
   if (overlay === 'noise' && t.elevation > 0) {
@@ -239,6 +287,10 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
   if (t.structure === 'drawbridge') return '#38bdf8';
   if (t.structure === 'ferry_terminal') return '#14b8a6';
   if (t.structure === 'cargo_seaport') return '#f59e0b';
+  if (t.structure === 'regional_airport' || t.structure === 'international_airport') return '#38bdf8';
+  if (t.structure === 'cruise_terminal') return '#06b6d4';
+  if (t.structure === 'tour_bus_depot') return '#fb923c';
+  if (t.structure === 'grand_hotel') return '#facc15';
   if (isMegaWonder(t.structure)) return '#fde047';
   if (
     t.structure === 'road' ||
@@ -322,7 +374,8 @@ export function renderMinimap(
       overlay === 'noise' ||
       overlay === 'threats' ||
       overlay === 'civic' ||
-      overlay === 'services';
+      overlay === 'services' ||
+      overlay === 'tourism';
     const simTickKey = isSimOverlay ? state.totalTicks : -1;
     if (
       lastMinimapTilesRef !== state.tiles ||
@@ -400,6 +453,12 @@ export function renderMinimap(
     } else if (u.role === 'cargo_ship') {
       ctx.fillStyle = '#fbbf24';
       ctx.fillRect(u.x * cell - 1.75, u.y * cell - 1.75, 3.5, 3.5);
+    } else if (u.role === 'cruise_ship') {
+      ctx.fillStyle = '#67e8f9';
+      ctx.fillRect(u.x * cell - 1.75, u.y * cell - 1.75, 3.5, 3.5);
+    } else if (u.role === 'tour_bus') {
+      ctx.fillStyle = '#fb7185';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
     } else if (u.role === 'parade_float') {
       ctx.fillStyle = '#f472b6';
       ctx.fillRect(u.x * cell - 1.5, u.y * cell - 1.5, 3, 3);

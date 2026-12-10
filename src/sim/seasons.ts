@@ -66,6 +66,67 @@ export function getSeasonalModifiers(season: Season): SeasonModifiers {
   return { ...(SEASONAL_MODIFIERS[season] ?? SEASONAL_MODIFIERS.Spring) };
 }
 
+export interface SeasonalTourismModifiers {
+  beachAndWaterParkMult: number;
+  cruiseMult: number;
+  parksMult: number;
+  cultureMult: number;
+  nightlifeMult: number;
+  overallMult: number;
+}
+
+const DEFAULT_SEASONAL_TOURISM_MODIFIERS: SeasonalTourismModifiers = {
+  beachAndWaterParkMult: 1.0,
+  cruiseMult: 1.0,
+  parksMult: 1.0,
+  cultureMult: 1.0,
+  nightlifeMult: 1.0,
+  overallMult: 1.0,
+};
+
+const SEASONAL_TOURISM_MODIFIERS: Record<Lowercase<Season>, SeasonalTourismModifiers> = {
+  summer: {
+    beachAndWaterParkMult: 1.28,
+    cruiseMult: 1.24,
+    parksMult: 1.12,
+    cultureMult: 1.0,
+    nightlifeMult: 1.08,
+    overallMult: 1.14,
+  },
+  spring: {
+    beachAndWaterParkMult: 1.05,
+    cruiseMult: 1.08,
+    parksMult: 1.18,
+    cultureMult: 1.05,
+    nightlifeMult: 1.0,
+    overallMult: 1.05,
+  },
+  autumn: {
+    beachAndWaterParkMult: 0.9,
+    cruiseMult: 1.0,
+    parksMult: 1.06,
+    cultureMult: 1.16,
+    nightlifeMult: 1.05,
+    overallMult: 1.04,
+  },
+  winter: {
+    beachAndWaterParkMult: 0.78,
+    cruiseMult: 0.9,
+    parksMult: 0.88,
+    cultureMult: 1.1,
+    nightlifeMult: 1.18,
+    overallMult: 0.96,
+  },
+};
+
+export function getSeasonalTourismModifiers(
+  season?: Season | Lowercase<Season>
+): SeasonalTourismModifiers {
+  if (!season) return { ...DEFAULT_SEASONAL_TOURISM_MODIFIERS };
+  const key = season.toLowerCase() as Lowercase<Season>;
+  return { ...(SEASONAL_TOURISM_MODIFIERS[key] ?? DEFAULT_SEASONAL_TOURISM_MODIFIERS) };
+}
+
 export function getNightModifiers(dayTime: number): NightModifiers {
   const safeDayTime = Number.isFinite(dayTime) ? dayTime : 0.28;
   const mod = safeDayTime % 1;

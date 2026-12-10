@@ -661,6 +661,12 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'logistics_hub',
   'pharma_lab',
   'auto_plant',
+  // Tourism transport, gateways & hospitality (appended; never reorder)
+  'regional_airport',
+  'international_airport',
+  'cruise_terminal',
+  'tour_bus_depot',
+  'grand_hotel',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -2172,6 +2178,7 @@ export class WorldState implements WorldContext {
     const { fullyBlockadedCivs } = evaluateNavalBlockades(this, getFreshStructureCensus(this, cacheCensus));
     const chosenSeaMult = getActiveRelicModifiers(this, this.chosenCivId).seaTradeMult;
     const hasAirdock = new Set<number>();
+    const hasIntlAirport = new Set<number>();
     const hasDock = new Set<number>();
     const hasMarket = new Set<number>();
     const cityLists = new Map<number, Coord[]>();
@@ -2183,7 +2190,14 @@ export class WorldState implements WorldContext {
         const t = this.tiles[y][x];
         if (t.ownerCivId === null || t.buildProgress < 100) continue;
         if (t.structure === 'town_hall') cityLists.get(t.ownerCivId)?.push({ x, y });
-        else if (t.structure === 'airdock') hasAirdock.add(t.ownerCivId);
+        else if (
+          t.structure === 'airdock' ||
+          t.structure === 'regional_airport' ||
+          t.structure === 'international_airport'
+        ) {
+          hasAirdock.add(t.ownerCivId);
+          if (t.structure === 'international_airport') hasIntlAirport.add(t.ownerCivId);
+        }
         else if (t.structure === 'dock' || (t.structure === 'cargo_seaport' && isMultiTilePrimary(t))) {
           hasDock.add(t.ownerCivId);
         }
@@ -2213,6 +2227,7 @@ export class WorldState implements WorldContext {
       }
       for (let i = 1; i < c.cities.length; i++) {
         const mode = hasAirdock.has(c.id) ? 'air' : 'land';
+        const intlAirMult = mode === 'air' && hasIntlAirport.has(c.id) ? 1.35 : 1.0;
         routes.push({
           id: `dom-${c.id}-${i}`,
           fromCivId: c.id,
@@ -2220,7 +2235,9 @@ export class WorldState implements WorldContext {
           fromCity: { ...c.cities[0] },
           toCity: { ...c.cities[i] },
           mode,
-          goldPerTick: Number((mode === 'air' ? 4 + eraWeight(c.era) * 0.7 : 2.5 + eraWeight(c.era) * 0.5).toFixed(1)),
+          goldPerTick: Number(
+            (mode === 'air' ? (4 + eraWeight(c.era) * 0.7) * intlAirMult : 2.5 + eraWeight(c.era) * 0.5).toFixed(1)
+          ),
           active: true,
         });
       }
@@ -2244,9 +2261,10 @@ export class WorldState implements WorldContext {
           hasDock.has(b.id);
         if (!anyMarketOrPort) continue;
         const mode = bothAir ? 'air' : bothSea ? 'sea' : 'land';
+        const intlAirMult = mode === 'air' && (hasIntlAirport.has(a.id) || hasIntlAirport.has(b.id)) ? 1.35 : 1.0;
         const base =
           mode === 'air'
-            ? 6 + (eraWeight(a.era) + eraWeight(b.era)) * 0.8
+            ? (6 + (eraWeight(a.era) + eraWeight(b.era)) * 0.8) * intlAirMult
             : mode === 'sea'
               ? 4.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.6
               : 3.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.5;
@@ -2639,6 +2657,7 @@ export class WorldState implements WorldContext {
     t.hasOverpass = false;
     t.isTunnel = false;
     t.hasBusStop = false;
+    t.hasTourBusStop = false;
     t.transferHub = false;
     t.multiTileSize = null;
     t.buildingRot = undefined;
@@ -3823,6 +3842,8 @@ export class WorldState implements WorldContext {
             pt.structure === 'roundabout' ||
             pt.structure === 'toll_booth' ||
             pt.structure === 'transit_depot' ||
+            pt.structure === 'tour_bus_depot' ||
+            pt.structure === 'pedestrian_street' ||
             pt.structure === 'town_hall' ||
             pt.structure === 'highway_ramp' ||
             pt.structure === 'highway_interchange' ||
@@ -3970,6 +3991,7 @@ export class WorldState implements WorldContext {
       el_rail: ['#a78bfa', '#0891b2', '#ea580c', '#16a34a', '#e11d48'],
       tram: ['#34d399', '#e6b333', '#b8382f'],
       bus: ['#fb7185', '#1d6fb8', '#d9480f', '#15803d'],
+      tour_bus: ['#c42636', '#d97706', '#be185d', '#b45309'],
       freight_rail: ['#ea580c', '#3b5b7a', '#4d7c0f'],
       ferry: ['#38bdf8', '#0ea5e9'],
     };
@@ -3990,11 +4012,13 @@ export class WorldState implements WorldContext {
                 ? 'F'
                 : opts.mode === 'freight_rail'
                   ? 'FR'
-                  : 'B';
+                  : opts.mode === 'tour_bus'
+                    ? 'TB'
+                    : 'B';
 
     const stops = (opts.stops ?? []).map((s) => ({ x: s.x, y: s.y }));
-    const isLoop = Boolean(opts.loop);
     const anchors: Coord[] = [{ x: opts.from.x, y: opts.from.y }, ...stops, { x: opts.to.x, y: opts.to.y }];
+    const isLoop = opts.loop !== undefined ? Boolean(opts.loop) : opts.mode === 'tour_bus' && anchors.length >= 3;
     const fullPath = this.routeTransitPath(opts.mode, anchors, isLoop);
 
     const lineId = `custom-${opts.mode}-${civId}-${this.nextId()}`;
@@ -4003,7 +4027,9 @@ export class WorldState implements WorldContext {
     const newLine: TransitLine = {
       id: lineId,
       civId,
-      name: opts.name?.trim() || `${prefix}${existingOfMode.length + 1} ${isLoop ? 'Circle' : 'Line'}`,
+      name:
+        opts.name?.trim() ||
+        `${prefix}${existingOfMode.length + 1} ${opts.mode === 'tour_bus' ? (isLoop ? 'Tour Loop' : 'Tour Line') : isLoop ? 'Circle' : 'Line'}`,
       color: opts.color || autoColor,
       from: { x: opts.from.x, y: opts.from.y },
       to: { x: opts.to.x, y: opts.to.y },
@@ -4012,7 +4038,7 @@ export class WorldState implements WorldContext {
       schedule: opts.schedule ?? 'all_day',
       fleetSize,
       fleetUserSet: opts.fleetSize !== undefined,
-      fareTier: opts.fareTier ?? 'standard',
+      fareTier: opts.fareTier ?? (opts.mode === 'tour_bus' ? 'premium' : 'standard'),
       customEdited: true,
       loop: isLoop || undefined,
       riders: Math.max(12, Math.round((fullPath.length || dist) * 1.8 + stops.length * 6)),
@@ -4168,11 +4194,14 @@ export class WorldState implements WorldContext {
       'dock',
       'ferry_terminal',
       'cargo_seaport',
+      'cruise_terminal',
       'sea_fort',
       'canal',
       'drawbridge',
       'town_hall',
       'airdock',
+      'regional_airport',
+      'international_airport',
       'market',
       'bank',
       'emporium',
@@ -5140,6 +5169,11 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_ferris_wheel') return 'ferris_wheel';
     if (tool === 'civ_water_park') return 'water_park';
     if (tool === 'civ_theme_plaza') return 'theme_plaza';
+    if (tool === 'civ_regional_airport') return 'regional_airport';
+    if (tool === 'civ_international_airport') return 'international_airport';
+    if (tool === 'civ_cruise_terminal') return 'cruise_terminal';
+    if (tool === 'civ_tour_bus_depot') return 'tour_bus_depot';
+    if (tool === 'civ_grand_hotel') return 'grand_hotel';
     if (tool === 'civ_lighthouse') return 'lighthouse';
     if (tool === 'civ_cathedral') return 'cathedral';
     if (tool === 'civ_observation_tower') return 'observation_tower';
@@ -5160,7 +5194,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_plasma_waste') return 'plasma_gasifier';
     if (tool === 'civ_highway') return t.structure === 'none' ? 'road' : t.structure;
     if (tool === 'civ_el_rail') return t.structure === 'none' ? 'rail_track' : t.structure;
-    if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') return t.structure;
+    if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop' || tool === 'civ_tour_bus_stop') return t.structure;
     return 'none';
   }
 
@@ -5520,9 +5554,13 @@ export class WorldState implements WorldContext {
       };
     }
 
-    if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') {
-      const stopKind = tool === 'civ_tram_stop' ? 'tram' : 'bus';
+    if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop' || tool === 'civ_tour_bus_stop') {
+      const stopKind: 'bus' | 'tram' | 'tour_bus' =
+        tool === 'civ_tram_stop' ? 'tram' : tool === 'civ_tour_bus_stop' ? 'tour_bus' : 'bus';
       if (stopKind === 'tram' && !this.infiniteMana && chosen.era < getToolMinEra('civ_tram_stop')) {
+        return emptyDetails('Requires Brass/Age II+', 0, 0);
+      }
+      if (stopKind === 'tour_bus' && !this.infiniteMana && chosen.era < Math.max(2, getToolMinEra('civ_tour_bus_stop'))) {
         return emptyDetails('Requires Brass/Age II+', 0, 0);
       }
       const validStops = coords.filter((c) => {
@@ -5531,6 +5569,7 @@ export class WorldState implements WorldContext {
         if (stopKind === 'tram') return isTramStopTile(t);
         return t.structure === 'road' || t.structure === 'bridge' || t.structure === 'roundabout';
       }).length;
+      const stopLabel = stopKind === 'tram' ? 'Tram' : stopKind === 'tour_bus' ? 'Tour Bus' : 'Bus';
       return {
         totalFaith: 0,
         woodCost: this.infiniteMana ? 0 : validStops * def.woodCost,
@@ -5539,7 +5578,7 @@ export class WorldState implements WorldContext {
         housingDelta: 0,
         jobsDelta: validStops,
         validTiles: validStops,
-        label: validStops > 0 ? `${validStops} ${stopKind === 'tram' ? 'Tram' : 'Bus'} Stop` : stopKind === 'tram' ? 'Place on a ground road' : 'Place on Road/Bridge',
+        label: validStops > 0 ? `${validStops} ${stopLabel} Stop` : stopKind === 'tram' ? 'Place on a ground road' : 'Place on Road/Bridge',
       };
     }
 
@@ -5641,7 +5680,7 @@ export class WorldState implements WorldContext {
           } else if (MEGA_WONDER_DEFS[st].coastal && !viaduct) {
             reasonLabel = `Need coastal ${mw}×${mh} site`;
           }
-        } else if (st === 'cargo_seaport' && !viaduct) {
+        } else if ((st === 'cargo_seaport' || st === 'cruise_terminal') && !viaduct) {
           reasonLabel = !this.eraAllows(st)
             ? `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}`
             : `Need coastal ${mw}×${mh} site`;
@@ -6056,7 +6095,7 @@ export class WorldState implements WorldContext {
     if (st === 'wonder' && chosen.wonderBuilt) return false;
     const base = this.tiles[oy]?.[ox];
     if (!base || base.elevation <= 0 || base.elevation >= 3) return false;
-    if (st === 'cargo_seaport' && base.elevation !== 1) return false;
+    if ((st === 'cargo_seaport' || st === 'cruise_terminal') && base.elevation !== 1) return false;
 
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
@@ -6079,7 +6118,9 @@ export class WorldState implements WorldContext {
 
     if (needsWaterIntake(st) && !touchesIntakeWater(this.tiles, ox, oy, mw, mh)) return false;
     const needsCoast =
-      st === 'cargo_seaport' || (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
+      st === 'cargo_seaport' ||
+      st === 'cruise_terminal' ||
+      (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
     if (needsCoast) {
       let touchesNavWater = false;
       for (let dy = 0; dy < mh && !touchesNavWater; dy++) {
@@ -8868,10 +8909,14 @@ export class WorldState implements WorldContext {
         };
       }
 
-      if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') {
-        const stopKind = tool === 'civ_tram_stop' ? 'tram' : 'bus';
+      if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop' || tool === 'civ_tour_bus_stop') {
+        const stopKind: 'bus' | 'tram' | 'tour_bus' =
+          tool === 'civ_tram_stop' ? 'tram' : tool === 'civ_tour_bus_stop' ? 'tour_bus' : 'bus';
         if (stopKind === 'tram' && !this.infiniteMana && chosen.era < getToolMinEra('civ_tram_stop')) {
           return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Streetcar / Tram Stops require Brass Age (Age II+).' };
+        }
+        if (stopKind === 'tour_bus' && !this.infiniteMana && chosen.era < Math.max(2, getToolMinEra('civ_tour_bus_stop'))) {
+          return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Sightseeing Tour Bus Stops require Brass Age (Age II+).' };
         }
         let placedStops = 0;
         for (const c of coords) {
@@ -8888,7 +8933,11 @@ export class WorldState implements WorldContext {
             chosen.gold -= def.goldCost;
           }
           t.manualStopKind = stopKind;
-          t.hasBusStop = true;
+          if (stopKind === 'tour_bus') {
+            t.hasTourBusStop = true;
+          } else {
+            t.hasBusStop = true;
+          }
           this.markTileDirty(t.x, t.y);
           placedStops++;
         }
@@ -8903,7 +8952,9 @@ export class WorldState implements WorldContext {
           reason:
             stopKind === 'tram'
               ? 'Tram stops go on ground-level roads (not bridges, roundabouts or elevated decks).'
-              : 'Place Bus/Tram stops directly onto a road or bridge.',
+              : stopKind === 'tour_bus'
+                ? 'Place Tour Bus stops directly onto a road, bridge, or roundabout.'
+                : 'Place Bus/Tram stops directly onto a road or bridge.',
         };
       }
 
@@ -9090,7 +9141,9 @@ export class WorldState implements WorldContext {
           const dispW = isMultiTile2x2(st) ? Math.max(2, mw) : mw;
           const dispH = isMultiTile2x2(st) ? Math.max(2, mh) : mh;
           const needsCoast =
-            st === 'cargo_seaport' || (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
+            st === 'cargo_seaport' ||
+            st === 'cruise_terminal' ||
+            (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
           return {
             appliedCount: 0,
             faithSpent: 0,
@@ -9148,15 +9201,22 @@ export class WorldState implements WorldContext {
           st === 'beach_resort' ||
           THEME_PARK_STRUCTURES.has(st);
         const fortMult = st === 'citadel' ? getActiveRelicModifiers(this, chosen.id).fortHpMult : 1.0;
-        // Clear any overwritten structures across the footprint cleanly first
+        // Clear any overwritten structures across the footprint cleanly first.
+        // Persist buildingRot for non-square fixed footprints (airports, cruise_terminal, tour_bus_depot) so w/h never flip on reload.
+        const isNonSquareFixed =
+          fixedToolDims !== null &&
+          fixedToolDims.w !== fixedToolDims.h &&
+          !isMultiTile2x1Base(st);
         const multiPlacedRot =
           st === 'highway_interchange'
             ? undefined
             : this.activeDecreeRotationManual
               ? this.activeDecreeRotation
-              : usesAutoAlignmentRot(st)
-                ? undefined
-                : resolveBuildingPlacementRot(this.tiles, st, ox, oy, mw, mh, null);
+              : isNonSquareFixed
+                ? firstEffRot
+                : usesAutoAlignmentRot(st)
+                  ? undefined
+                  : resolveBuildingPlacementRot(this.tiles, st, ox, oy, mw, mh, null);
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
             this.clearCellForOverwrite(ox + dx, oy + dy);
@@ -10173,6 +10233,7 @@ export class WorldState implements WorldContext {
           sanitationCoverage: Boolean(t.sanitationCoverage),
           educationAccess: t.educationAccess ?? 0,
           hasBusStop: Boolean(t.hasBusStop),
+          hasTourBusStop: Boolean(t.hasTourBusStop),
           transferHub: Boolean(t.transferHub),
           roadWithin4: Boolean(t.roadWithin4),
           hasWaterfall: Boolean(t.hasWaterfall),
@@ -10384,9 +10445,11 @@ export class WorldState implements WorldContext {
               ? '#f59e0b'
               : tl.mode === 'ferry'
                 ? '#38bdf8'
-                : tl.mode === 'bus'
-                  ? '#fb7185'
-                  : '#22d3ee'),
+                : tl.mode === 'tour_bus'
+                  ? '#c42636'
+                  : tl.mode === 'bus'
+                    ? '#fb7185'
+                    : '#22d3ee'),
           fleetSize:
             typeof tl.fleetSize === 'number' && Number.isFinite(tl.fleetSize) && tl.fleetSize >= 1
               ? Math.min(MAX_TRANSIT_FLEET, Math.round(tl.fleetSize))
@@ -10682,6 +10745,7 @@ export class WorldState implements WorldContext {
         if (t.hasOverpass) setExtra('ov', 1);
         if (t.isTunnel) setExtra('it', 1);
         if (t.hasBusStop) setExtra('bs', 1);
+        if (t.hasTourBusStop) setExtra('tbs', 1);
         if (t.transferHub) setExtra('th', 1);
         if (t.trafficLoad) setExtra('tl', t.trafficLoad);
         if (t.pollution) setExtra('pl', t.pollution);
@@ -10915,6 +10979,7 @@ export class WorldState implements WorldContext {
           if (ex.ov) t.hasOverpass = true;
           if (ex.it) t.isTunnel = true;
           if (ex.bs) t.hasBusStop = true;
+          if (ex.tbs) t.hasTourBusStop = true;
           if (ex.th) t.transferHub = true;
           if (ex.tl !== undefined) t.trafficLoad = ex.tl as number;
           if (ex.pl !== undefined) t.pollution = ex.pl as number;
@@ -10955,7 +11020,7 @@ export class WorldState implements WorldContext {
           if (ex.bg !== undefined) t.bridgeGroupId = ex.bg as number;
           if (ex.ed !== undefined) t.elevatedDeck = ex.ed as Tile['elevatedDeck'];
           if (ex.tt !== undefined) t.tunnelTube = ex.tt as Tile['tunnelTube'];
-          if (ex.ms !== undefined) t.manualStopKind = ex.ms as 'bus' | 'tram';
+          if (ex.ms !== undefined) t.manualStopKind = ex.ms as 'bus' | 'tram' | 'tour_bus';
           if (ex.tf !== undefined) t.tollFee = ex.tf as 1 | 2 | 4;
           if (ex.tr !== undefined) t.tollRevenue = ex.tr as number;
           if (ex.nl !== undefined) t.noiseLevel = ex.nl as number;

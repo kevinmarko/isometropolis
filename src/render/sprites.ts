@@ -372,7 +372,7 @@ function drawOverlayTint(
   h: number,
   overlay: OverlayMode
 ): void {
-  if (overlay === 'none') return;
+  if (overlay === 'none' || overlay === 'tourism') return;
   let fill: string | null = null;
   if (overlay === 'realms' && t.ownerCivId !== null) {
     const c = state.getCiv(t.ownerCivId)?.color ?? '#ffffff';
@@ -1729,8 +1729,17 @@ export function renderWorld(
 
       // Data Overlays & RCI Zone Pads
       if (!pmClean) {
-        // The traffic overlay is the 3D road heatmap (overlays3d.ts); tinting whole tiles here would bury it.
-        drawOverlayTint(ctx, state, t, sx, sy, tileW, tileH, interaction.overlay === 'traffic' ? 'none' : interaction.overlay);
+        // The traffic & tourism overlays are 3D overlays (overlays3d.ts); tinting whole tiles here would bury them.
+        drawOverlayTint(
+          ctx,
+          state,
+          t,
+          sx,
+          sy,
+          tileW,
+          tileH,
+          interaction.overlay === 'traffic' || interaction.overlay === 'tourism' ? 'none' : interaction.overlay
+        );
         drawZonePad(ctx, state, t, sx, sy, tileW, tileH, z, interaction.overlay, interaction.activeTool);
       }
 
@@ -1900,7 +1909,12 @@ export function renderWorld(
     }
     const mwRaw = maxX - minX + 1;
     const mhRaw = maxY - minY + 1;
-    const maxRectDim = samplePreviewSt === 'landfill' ? LANDFILL_MAX_LOT_DIM : 4;
+    const maxRectDim = Math.max(
+      4,
+      samplePreviewSt === 'landfill' ? LANDFILL_MAX_LOT_DIM : 0,
+      fixedPreviewDims?.w ?? 0,
+      fixedPreviewDims?.h ?? 0
+    );
     const isRectMulti =
       mwRaw >= 1 &&
       mhRaw >= 1 &&

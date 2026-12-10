@@ -38,6 +38,7 @@ import { ConstructionAnim3D } from './dynamic/constructionAnim.ts';
 import { KineticInfra3D } from './dynamic/kineticInfra.ts';
 import { LandmarksAnim3D } from './dynamic/landmarksAnim.ts';
 import { StreetLife3D } from './dynamic/streetLife.ts';
+import { TourismVehicles3D } from './dynamic/tourismVehicles.ts';
 import { markUsedRange } from './instanceUpload.ts';
 
 export class DynamicLayer3D {
@@ -65,6 +66,16 @@ export class DynamicLayer3D {
   public readonly kineticInfra: KineticInfra3D;
   public readonly landmarksAnim: LandmarksAnim3D;
   public readonly streetLife: StreetLife3D;
+  public readonly tourismVehicles: TourismVehicles3D;
+  private readonly emitTourBusFn: (
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    tintHex: number
+  ) => void;
 
   private lastTimeSec = -1;
   private lastStateRef: WorldState | null = null;
@@ -143,6 +154,10 @@ export class DynamicLayer3D {
     this.kineticInfra = new KineticInfra3D(this.root);
     this.landmarksAnim = new LandmarksAnim3D(this.root);
     this.streetLife = new StreetLife3D(this.root);
+    this.tourismVehicles = new TourismVehicles3D(this.root);
+    this.emitTourBusFn = (x, y, z, dx, dy, dz, tintHex) => {
+      this.tourismVehicles.emitTourBus(x, y, z, dx, dy, dz, tintHex);
+    };
 
     this.emitter = {
       emitVehicle: (id, x, y, z, dx, dy, dz, tintHex, scale = 1, swing = 0) => {
@@ -273,6 +288,7 @@ export class DynamicLayer3D {
       this.kineticInfra.invalidate();
       this.landmarksAnim.invalidate();
       this.streetLife.invalidate();
+      this.tourismVehicles.invalidate();
     }
     mesh.rebuildIfNeeded(
       state.tiles,
@@ -284,8 +300,10 @@ export class DynamicLayer3D {
     );
 
     // Cars see last frame's buses (transit updates after traffic, reading this frame's cars)
+    this.tourismVehicles.beginFrame();
     this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy, deferRebuild);
-    this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy);
+    this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy, this.emitTourBusFn);
+    this.tourismVehicles.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild);
     // Fires / crimes before the people so the suspect always gets a slot in the shared pedestrian pool
     this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     // Blight, broken-down/damaged buildings, abandoned debris, smoldering ruins, and tile fires
@@ -353,6 +371,7 @@ export class DynamicLayer3D {
     this.kineticInfra.dispose();
     this.landmarksAnim.dispose();
     this.streetLife.dispose();
+    this.tourismVehicles.dispose();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.root.removeFromParent();

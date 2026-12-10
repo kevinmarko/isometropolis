@@ -1876,8 +1876,87 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 4,
     summary: '1×1–4×4 Carnival Midway: Grand Carousel, candy stalls & festoon lights bridging rides together into a synergistic Theme Park District.',
   },
+  regional_airport: {
+    type: 'regional_airport',
+    label: 'Regional Airport',
+    woodCost: 30,
+    stoneCost: 42,
+    goldCost: 55,
+    maxHp: 380,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 6,
+    summary: '3×2 Domestic Aviation Hub (Age II+): paved runway, ATC tower & commuter terminal bringing regional air tourists and enabling air trade routes.',
+  },
+  international_airport: {
+    type: 'international_airport',
+    label: 'International Airport',
+    woodCost: 64,
+    stoneCost: 88,
+    goldCost: 120,
+    maxHp: 620,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 8,
+    summary: '5×3 Flagship International Hub (Age III+): full runway, glass jet-bridge concourse & widebody airliners delivering high-spend global tourists.',
+  },
+  cruise_terminal: {
+    type: 'cruise_terminal',
+    label: 'Cruise Ship Terminal',
+    woodCost: 34,
+    stoneCost: 44,
+    goldCost: 58,
+    maxHp: 400,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 6,
+    summary: '3×2 Coastal Passenger Port (Age II+): place on elevation-1 shoreline; deepwater berth welcoming Ocean Cruise Ships & high-spend tourist waves.',
+  },
+  tour_bus_depot: {
+    type: 'tour_bus_depot',
+    label: 'Tour Bus Hub',
+    woodCost: 18,
+    stoneCost: 20,
+    goldCost: 26,
+    maxHp: 240,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×1 Sightseeing Coach Hub (Age II+): dispatches open-top double-decker Tour Bus loops linking Airports, Cruise Piers & Hotels to Museums, Theme Parks, Casinos & Retail.',
+  },
+  grand_hotel: {
+    type: 'grand_hotel',
+    label: 'Grand Hotel',
+    woodCost: 24,
+    stoneCost: 32,
+    goldCost: 38,
+    maxHp: 320,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: '2×2 Luxury Hospitality Tower (Age II+): houses overnight tourists for room tax & boosts nearby Nightlife, Casinos, Sightseeing & Retail spending.',
+  },
 
 };
+
+export const TOURISM_GATEWAY_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'regional_airport',
+  'international_airport',
+  'cruise_terminal',
+  'airdock',
+  'spaceport',
+  'ferry_terminal',
+  'grand_central',
+  'train_station',
+]);
+
+export const TOURISM_LODGING_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'grand_hotel',
+  'beach_resort',
+  'neon_casino',
+  'campsite',
+  'tavern',
+]);
 
 export const THEME_PARK_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'theme_park_gate',
@@ -2024,6 +2103,11 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'water_treatment') dims = { w: 2, h: 2 };
   else if (st === 'sewage_plant') dims = { w: 2, h: 2 };
   else if (st === 'incinerator') dims = { w: 2, h: 2 };
+  else if (st === 'regional_airport') dims = { w: 3, h: 2 };
+  else if (st === 'international_airport') dims = { w: 5, h: 3 };
+  else if (st === 'cruise_terminal') dims = { w: 3, h: 2 };
+  else if (st === 'tour_bus_depot') dims = { w: 2, h: 1 };
+  else if (st === 'grand_hotel') dims = { w: 2, h: 2 };
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -2153,6 +2237,11 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'canal' &&
     st !== 'drawbridge' &&
     st !== 'cargo_seaport' &&
+    st !== 'regional_airport' &&
+    st !== 'international_airport' &&
+    st !== 'cruise_terminal' &&
+    st !== 'tour_bus_depot' &&
+    st !== 'grand_hotel' &&
     st !== 'roundabout' &&
     st !== 'toll_booth' &&
     st !== 'transit_portal' &&
@@ -2264,6 +2353,7 @@ const NON_BUILDING_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_roundabout',
   'civ_toll_booth',
   'civ_bus_stop',
+  'civ_tour_bus_stop',
   'civ_tram_stop',
   'civ_muster',
   'civ_highway_ramp',
@@ -2278,6 +2368,7 @@ export function isRotatableBuildingTool(tool: ToolId): boolean {
 export function isMunicipalVehicleRole(role: UnitRole): boolean {
   return (
     role === 'bus' ||
+    role === 'tour_bus' ||
     role === 'tram' ||
     role === 'freight_train' ||
     role === 'fire_engine' ||
@@ -5670,6 +5761,96 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'Grand Midway & Carousel Plaza (3×3): double-decker striped Venetian carousel, midway stalls & carnival festoons linking rides into a thriving Theme Park.',
   },
+  civ_regional_airport: {
+    id: 'civ_regional_airport',
+    label: 'Decree: Regional Airport',
+    shortLabel: 'Reg. Airport 3×2',
+    icon: '🛩️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 30,
+    stoneCost: 42,
+    goldCost: 55,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Regional Airport (3×2): single runway, ATC tower & commuter terminal launching regional jets, air trade & domestic tourists.',
+  },
+  civ_international_airport: {
+    id: 'civ_international_airport',
+    label: 'Decree: International Airport',
+    shortLabel: 'Intl Airport 5×3',
+    icon: '✈️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 64,
+    stoneCost: 88,
+    goldCost: 120,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III+ International Airport (5×3): flagship runway, curved glass concourse, jet bridges & widebody airliners delivering high-spend international tourists.',
+  },
+  civ_cruise_terminal: {
+    id: 'civ_cruise_terminal',
+    label: 'Decree: Cruise Ship Terminal',
+    shortLabel: 'Cruise Pier 3×2',
+    icon: '🛳️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 34,
+    stoneCost: 44,
+    goldCost: 58,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Coastal Cruise Ship Terminal (3×2): place on elevation-1 shoreline; deepwater berth welcoming Ocean Cruise Ships & sightseeing tourist waves.',
+  },
+  civ_tour_bus_depot: {
+    id: 'civ_tour_bus_depot',
+    label: 'Decree: Tour Bus Hub',
+    shortLabel: 'Tour Bus 2×1',
+    icon: '🚍',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 20,
+    goldCost: 26,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Sightseeing Tour Bus Hub (2×1): dispatches open-top double-decker loops connecting Airports, Cruise Piers & Hotels to Museums, Opera, Theme Parks, Casinos & Retail.',
+  },
+  civ_tour_bus_stop: {
+    id: 'civ_tour_bus_stop',
+    label: 'Decree: Tour Bus Stop',
+    shortLabel: 'Tour Stop',
+    icon: '🚩',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 3,
+    stoneCost: 3,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Curbside Sightseeing Tour Bus Stop: place on an existing road next to Museums, Opera, Theme Parks, Nightlife or Retail to draw Tour Bus loops & boost tourist spending.',
+  },
+  civ_grand_hotel: {
+    id: 'civ_grand_hotel',
+    label: 'Decree: Grand Hotel',
+    shortLabel: 'Hotel 2×2',
+    icon: '🏨',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 32,
+    goldCost: 38,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Grand Hotel (2×2): houses overnight visitors from Airports, Cruise Ships & Rail for room tax and boosts Nightlife, Casino & Retail spending.',
+  },
 
   level_terrain: {
     id: 'level_terrain',
@@ -6183,6 +6364,14 @@ export const OVERLAY_DEFS: OverlayDef[] = [
     lowLabel: 'Dead-end road (amber)',
     highLabel: 'Building with no road (red)',
     gradient: 'linear-gradient(90deg, #f59e0b, #f59e0b 50%, #ef4444 50%, #ef4444)',
+  },
+  {
+    id: 'tourism',
+    label: 'Tourism',
+    shortcut: '',
+    lowLabel: 'Local Street',
+    highLabel: 'Peak Sightseeing & Spend',
+    gradient: 'linear-gradient(90deg, #0ea5e9, #f59e0b, #ec4899)',
   },
 ];
 

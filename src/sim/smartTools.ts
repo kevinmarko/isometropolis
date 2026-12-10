@@ -4,7 +4,7 @@ import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
 import { isViaductOverhead } from './elRailPlacement.ts';
 
-export type SmartCategoryId = 'inspect' | 'zones' | 'roads' | 'transit' | 'utilities' | 'civic' | 'miracles';
+export type SmartCategoryId = 'inspect' | 'zones' | 'roads' | 'transit' | 'utilities' | 'civic' | 'tourism' | 'miracles';
 
 export const SMART_CATEGORY_ORDER: readonly SmartCategoryId[] = [
   'inspect',
@@ -13,6 +13,7 @@ export const SMART_CATEGORY_ORDER: readonly SmartCategoryId[] = [
   'transit',
   'utilities',
   'civic',
+  'tourism',
   'miracles',
 ];
 
@@ -176,7 +177,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     'Utilities: Power, Water & Trash',
     'Utilities',
     '🔌',
-    // Three upfront buttons keeps the toolbar within its 37 primary-button budget (smartToolbar.test.ts).
+    // Three upfront buttons keeps the toolbar within its primary-button budget (smartToolbar.test.ts).
     ['civ_power', 'civ_aqueduct', 'civ_landfill'],
     [
       {
@@ -211,7 +212,62 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     ],
     [
       {
-        id: 'civic-parks-theme-park',
+        id: 'civic-education-campus',
+        summary: '🎓 Education & Campus (8)',
+        tools: ['civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_lecture_hall', 'civ_student_union', 'civ_campus_chapel', 'civ_campus_quad', 'civ_campus_field'],
+      },
+      {
+        id: 'civic-landmarks-wonders',
+        summary: '🏛️ Civic Halls, Milestones & Wonders (16)',
+        tools: [
+          'civ_academy',
+          'civ_granary',
+          'civ_outpost',
+          'civ_shrine',
+          'civ_arcane',
+          'civ_courthouse',
+          'civ_post_office',
+          'civ_manor',
+          'civ_grand_central',
+          'civ_exchange',
+          'civ_spaceport',
+          'civ_wonder',
+          'civ_solar_colossus',
+          'civ_poseidon_harbor',
+          'civ_titan_foundry',
+          'civ_world_tree_sanctum',
+        ],
+      },
+      {
+        id: 'civic-defense-garrison',
+        summary: '🛡️ Forts & Garrison (6)',
+        tools: [
+          'civ_barracks',
+          'civ_defense',
+          'civ_citadel',
+          'civ_sea_fort',
+          'civ_muster',
+          'civ_forge',
+        ],
+      },
+    ]
+  ),
+  tourism: defineCategory(
+    'tourism',
+    'Tourism, Gateways & Sightseeing',
+    'Tourism',
+    '🧳',
+    [
+      'civ_regional_airport',
+      'civ_international_airport',
+      'civ_cruise_terminal',
+      'civ_tour_bus_depot',
+      'civ_tour_bus_stop',
+      'civ_grand_hotel',
+    ],
+    [
+      {
+        id: 'tourism-resorts-theme-parks',
         summary: '🎢 Resorts, Zoos & Theme Parks (8)',
         tools: [
           'civ_campsite',
@@ -225,47 +281,26 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
         ],
       },
       {
-        id: 'civic-education-campus',
-        summary: '🎓 Education & Campus (8)',
-        tools: ['civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_lecture_hall', 'civ_student_union', 'civ_campus_chapel', 'civ_campus_quad', 'civ_campus_field'],
-      },
-      {
-        id: 'civic-landmarks-wonders',
-        summary: '🏛️ Culture, Landmarks & Wonders (28)',
+        id: 'tourism-sightseeing-venues',
+        summary: '🏛️ Sightseeing, Museums & Venues (12)',
         tools: [
-          'civ_plaza',
-          'civ_academy',
-          'civ_granary',
-          'civ_outpost',
-          'civ_shrine',
-          'civ_culture',
-          'civ_arcane',
-          'civ_stadium',
-          'civ_opera',
-          'civ_biodome',
-          'civ_courthouse',
-          'civ_post_office',
           'civ_museum',
-          'civ_arena',
           'civ_art_museum',
           'civ_natural_history_museum',
-          'civ_lighthouse',
-          'civ_cathedral',
+          'civ_opera',
+          'civ_stadium',
+          'civ_arena',
+          'civ_culture',
+          'civ_biodome',
           'civ_observation_tower',
-          'civ_manor',
-          'civ_grand_central',
-          'civ_exchange',
-          'civ_spaceport',
-          'civ_wonder',
-          'civ_solar_colossus',
-          'civ_poseidon_harbor',
-          'civ_titan_foundry',
-          'civ_world_tree_sanctum',
+          'civ_cathedral',
+          'civ_lighthouse',
+          'civ_plaza',
         ],
       },
       {
-        id: 'civic-nightlife-neon',
-        summary: '🌃 Nightlife & Neon Districts (10)',
+        id: 'tourism-nightlife-casinos',
+        summary: '🌃 Nightlife & Casinos (10)',
         tools: [
           'civ_jazz_club',
           'civ_izakaya_alley',
@@ -277,18 +312,6 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_pool_hall',
           'civ_card_room',
           'civ_neon_casino',
-        ],
-      },
-      {
-        id: 'civic-defense-garrison',
-        summary: '🛡️ Forts & Garrison (6)',
-        tools: [
-          'civ_barracks',
-          'civ_defense',
-          'civ_citadel',
-          'civ_sea_fort',
-          'civ_muster',
-          'civ_forge',
         ],
       },
     ]
@@ -494,6 +517,11 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_ferris_wheel: 'ferris_wheel',
   civ_water_park: 'water_park',
   civ_theme_plaza: 'theme_plaza',
+  civ_regional_airport: 'regional_airport',
+  civ_international_airport: 'international_airport',
+  civ_cruise_terminal: 'cruise_terminal',
+  civ_tour_bus_depot: 'tour_bus_depot',
+  civ_grand_hotel: 'grand_hotel',
 };
 
 const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
@@ -511,6 +539,7 @@ const SPECIAL_TOOL_MIN_ERA: Partial<Record<ToolId, EraId>> = {
   civ_interchange_t: 2,
   civ_interchange_clover: 2,
   civ_tram_stop: 2,
+  civ_tour_bus_stop: 2,
   civ_airdock: 3,
 };
 
@@ -822,6 +851,12 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_ferris_wheel: 'ferris wheel skyline observation carnival theme park ride attraction',
   civ_water_park: 'water park splash lagoon slides wave pool summer attraction theme park',
   civ_theme_plaza: 'carousel merry go round midway carnival plaza amusement theme park',
+  civ_regional_airport: 'regional airport runway flight plane jet aviation air tourist gateway',
+  civ_international_airport: 'international airport runway concourse airliner widebody jet flight aviation tourist gateway',
+  civ_cruise_terminal: 'cruise ship terminal pier port berth ocean liner harbor coastal tourist gateway',
+  civ_tour_bus_depot: 'tour bus hub depot coach sightseeing double decker loop open top transit tourist',
+  civ_tour_bus_stop: 'tour bus stop sightseeing coach curbside flag hop on hop off tourist',
+  civ_grand_hotel: 'grand hotel luxury lodging rooms hospitality overnight stay guests resort tourism',
   civ_university: 'college campus research education high-tech',
   civ_wonder: 'ziggurat monument marvel prestige',
   civ_solar_colossus: 'wonder mega-wonder sun monument colossus',

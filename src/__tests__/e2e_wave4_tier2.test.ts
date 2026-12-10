@@ -12,7 +12,7 @@ import { computeRegionalCompetition } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { applyFlatTaxRate } from '../sim/macroFinance.ts';
 import { withCanonicalTileShape } from '../sim/tileShape.ts';
-import { MAP_SIZE, type Civilization, type EraId, type Tile, type WorldSnapshot } from '../types.ts';
+import { MAP_SIZE, type ArchaeologicalArtifact, type Civilization, type EraId, type Tile, type WorldSnapshot } from '../types.ts';
 import {
   assertDemographicsInvariants,
   assertTourismInvariants,
@@ -29,7 +29,6 @@ import {
   stepTicks,
   unslotArtifactViaApi,
   withUiHarness,
-  type ArchaeologicalArtifactContract,
 } from './support/e2eWave4Harness.ts';
 
 // ---------------------------------------------------------------------------
@@ -294,7 +293,7 @@ function uncoverTunnelArtifactsBatch(
   civId: number,
   minCount: number,
   startY = 52
-): ArchaeologicalArtifactContract[] {
+): ArchaeologicalArtifact[] {
   let row = 0;
   while ((world.getCiv(civId)?.archaeology?.artifacts.length ?? 0) < minCount && row < 20) {
     const y = startY + row * 2;
@@ -312,8 +311,8 @@ function uncoverTunnelArtifactsBatch(
 }
 
 function findDistinctThemeArtifacts(
-  artifacts: readonly ArchaeologicalArtifactContract[]
-): [ArchaeologicalArtifactContract, ArchaeologicalArtifactContract] | null {
+  artifacts: readonly ArchaeologicalArtifact[]
+): [ArchaeologicalArtifact, ArchaeologicalArtifact] | null {
   if (artifacts.length < 2) return null;
   const first = artifacts[0];
   const second = artifacts.find((a) => a.theme !== first.theme);

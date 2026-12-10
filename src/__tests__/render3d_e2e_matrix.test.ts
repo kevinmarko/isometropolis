@@ -204,6 +204,11 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   ferris_wheel: true,
   water_park: true,
   theme_plaza: true,
+  regional_airport: true,
+  international_airport: true,
+  cruise_terminal: true,
+  tour_bus_depot: true,
+  grand_hotel: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -267,6 +272,7 @@ const OVERLAY_MODE_EXHAUSTIVE: Record<OverlayMode, true> = {
   noise: true,
   services: true,
   network_gaps: true,
+  tourism: true,
 };
 const ALL_OVERLAY_MODES = Object.keys(OVERLAY_MODE_EXHAUSTIVE) as OverlayMode[];
 
@@ -730,10 +736,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 141 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 141 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(141); // +6 commercial/industrial parks, companies, factories & fulfillment hubs
-    expect(NON_NONE_STRUCTURES).toHaveLength(140);
+describe('Tier 1 — StructureType × 146 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 146 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(146); // +5 tourism gateways & hospitality landmarks
+    expect(NON_NONE_STRUCTURES).toHaveLength(145);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
@@ -1258,8 +1264,8 @@ describe('Tier 1 — DistrictArchTheme × 9, buildProgress, DynamicLayer3D, rend
     expect(fc.updateCamera(cam, showcase, 0.05)).toBe(false);
   });
 
-  it('renderMinimap handles all 15 OverlayMode values and null canvas context without non-finite args', () => {
-    expect(ALL_OVERLAY_MODES).toHaveLength(15);
+  it('renderMinimap handles all 16 OverlayMode values and null canvas context without non-finite args', () => {
+    expect(ALL_OVERLAY_MODES).toHaveLength(16);
     const showcase = createShowcaseMetropolis();
     const mock = createStrictMockCanvas2D();
     const cam: CameraState = { x: 0, y: 0, zoom: 1.38, rotation: 0 };

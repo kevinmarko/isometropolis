@@ -86,6 +86,8 @@ const C = {
   glassTint: rgb('#93c5fd'),
   busBlue: rgb('#2563eb'),
   tramAmber: rgb('#f59e0b'),
+  tourCrimson: rgb('#c42636'),
+  tourGold: rgb('#e0b038'),
   subwayCyan: rgb('#22d3ee'),
   greenBeacon: rgb('#4ade80'),
   redBeacon: rgb('#ef4444'),
@@ -1383,9 +1385,11 @@ function emitRoadOverlays(
     }
   }
 
-  // Bus / Tram curbside shelter
-  if (t.hasBusStop || t.manualStopKind) {
-    const isTram = t.manualStopKind === 'tram';
+  // Bus / Tram / Tour Bus curbside shelter
+  if (t.hasBusStop || t.hasTourBusStop || t.manualStopKind) {
+    const isTourBus = t.manualStopKind === 'tour_bus' || Boolean(t.hasTourBusStop);
+    const isTram = !isTourBus && t.manualStopKind === 'tram';
+    const stopPowered = t.powered !== false;
     const tm = t.tramRouteMask ?? 0;
     let isNS = (orthoMask & 5) !== 0 && (orthoMask & 10) === 0;
     let flip = false;
@@ -1429,7 +1433,7 @@ function emitRoadOverlays(
     const solid = ctx.batches.solid;
     const glass = ctx.batches.glass;
     const emis = ctx.batches.emissive;
-    const roofCol = isTram ? C.tramAmber : C.busBlue;
+    const roofCol = isTourBus ? C.tourCrimson : isTram ? C.tramAmber : C.busBlue;
     const cr = Math.cos(rotY), sr = Math.sin(rotY);
     const at = (lx: number, lz: number): [number, number] => [sx + lx * cr - lz * sr, sz + lx * sr + lz * cr];
     const metal = ctx.batches.metal;
@@ -1443,11 +1447,36 @@ function emitRoadOverlays(
     glass.box(sx, sy + 0.133, sz, 0.2, 0.005, 0.094, C.shelterRoof, { rotY });
     const [fx, fz] = at(0, 0.0575);
     solid.box(fx, sy + 0.116, fz, 0.22, 0.017, 0.005, roofCol, { rotY });
+    if (isTourBus) {
+      // Bold double-stripe Heritage Crimson + Tour Gold fascia crown (vertically & depth separated -> COPLANAR_STRICT === 0)
+      solid.box(fx, sy + 0.134, fz, 0.224, 0.008, 0.007, C.tourGold, { rotY });
+      solid.box(fx, sy + 0.143, fz, 0.228, 0.010, 0.008, C.tourCrimson, { rotY });
+      solid.box(fx, sy + 0.154, fz, 0.222, 0.005, 0.006, C.tourGold, { rotY });
+      // Raised curbside Sightseeing Totem / Flagpole (h = 0.19) with illuminated crimson-and-gold pennant sign
+      const [pxT, pzT] = at(-0.135, 0.045);
+      const pyT = yAt(pxT, pzT) + sidewalkH;
+      metal.cylinder(pxT, pyT, pzT, 0.006, 0.19, C.shelterFrame, 6);
+      solid.box(pxT, pyT + 0.191, pzT, 0.018, 0.014, 0.018, C.tourGold, { rotY });
+      // Crimson-and-gold pennant sign projecting clear of pole & shelter (lit e = 2.75 at night, power-gated)
+      const [pnX, pnZ] = at(-0.164, 0.045);
+      if (stopPowered) {
+        emis.box(pnX, pyT + 0.144, pnZ, 0.042, 0.030, 0.010, C.tourCrimson, { rotY, e: 2.75 });
+        emis.box(pnX, pyT + 0.175, pnZ, 0.044, 0.009, 0.012, C.tourGold, { rotY, e: 2.75 });
+      } else {
+        solid.box(pnX, pyT + 0.144, pnZ, 0.042, 0.030, 0.010, C.tourCrimson, { rotY });
+        solid.box(pnX, pyT + 0.175, pnZ, 0.044, 0.009, 0.012, C.tourGold, { rotY });
+      }
+      solid.box(pnX, pyT + 0.136, pnZ, 0.040, 0.007, 0.012, C.tourGold, { rotY });
+    }
     const [bx, bz] = at(0, -0.04);
-    glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: 2.3 });
+    glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: isTourBus ? (stopPowered ? 2.3 : 0) : 2.3 });
     emitBench(solid, benchX, sy, benchZ, rotY);
     const [ax2, az2] = at(0.085, 0.005);
-    emis.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.advert, { rotY, e: 2.85 });
+    if (isTourBus && !stopPowered) {
+      solid.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.unlitBulb, { rotY });
+    } else {
+      emis.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.advert, { rotY, e: 2.85 });
+    }
   }
 
   // Subway entrance stairwell & cyan canopy

@@ -132,8 +132,8 @@ describe('nightlife venues: definitions', () => {
     }
   });
 
-  it('puts every tool in the civic palette under a nightlife group', () => {
-    for (const st of NIGHTLIFE_VENUES) expect(getSmartCategoryForTool(TOOL_OF[st]), st).toBe('civic');
+  it('puts every tool in the tourism palette under a nightlife group', () => {
+    for (const st of NIGHTLIFE_VENUES) expect(getSmartCategoryForTool(TOOL_OF[st]), st).toBe('tourism');
   });
 });
 

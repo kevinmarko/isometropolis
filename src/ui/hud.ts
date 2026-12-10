@@ -102,6 +102,7 @@ import { eventAtTile, isEventVenue } from '../sim/events.ts';
 import { venueEventDetailHtml } from './eventsView.ts';
 import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
 import { themeParkSynergyInspectorText } from '../sim/themeParkSynergy.ts';
+import { getTourismInfrastructureUpkeep } from '../sim/tourism.ts';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
@@ -110,6 +111,7 @@ import {
   CameraRotation,
   CivDoctrine,
   EraId,
+  MAP_SIZE,
   MusterRoleChoice,
   OverlayMode,
   RoadAutoZoneChoice,
@@ -1178,7 +1180,7 @@ export class HudView {
       `${dmKey?.youth ?? 0}:${dmKey?.workingAge ?? 0}:${dmKey?.seniors ?? 0}:${Math.round((dmKey?.pensionCostGold ?? 0) * 10)}:${Math.round((dmKey?.seniorCareDemandFactor ?? 1) * 10)}:` +
       `${mgKey?.brainDrainOut ?? 0}:${mgKey?.talentInflow ?? 0}:${mgKey?.pushScore ?? 0}:${mgKey?.pullScore ?? 0}:` +
       `${arKey?.artifacts.length ?? 0}:${slottedArtCount}:${arKey?.activeSetCount ?? 0}:` +
-      `${tmKey?.visitorsTotal ?? 0}:${gwKey?.ferry ?? 0}:${gwKey?.grandCentral ?? 0}:${gwKey?.highway ?? 0}:${gwKey?.airdock ?? 0}:${Math.round((tmKey?.totalTourismGold ?? 0) * 10)}:${tmKey?.isNightlifeActive ? 1 : 0}:${tmKey?.nightlifeVenueCount ?? 0}:${tmKey?.neonDistricts ?? 0}:${Math.round((tmKey?.crimeNightlifeDamping ?? 1) * 100)}:${tmKey?.eventTransitRidershipBoost ?? 0}:${surgeKey}:` +
+      `${tmKey?.visitorsTotal ?? 0}:${gwKey?.airport ?? 0}:${gwKey?.cruise ?? 0}:${gwKey?.ferry ?? 0}:${gwKey?.grandCentral ?? 0}:${gwKey?.highway ?? 0}:${gwKey?.airdock ?? 0}:${tmKey?.economy?.activeTourBusLines ?? 0}:${Math.round(tmKey?.economy?.hotelOccupancyPct ?? 0)}:${Math.round((tmKey?.economy?.netTourismGold ?? tmKey?.totalTourismGold ?? 0) * 10)}:${tmKey?.isNightlifeActive ? 1 : 0}:${tmKey?.nightlifeVenueCount ?? 0}:${tmKey?.neonDistricts ?? 0}:${Math.round((tmKey?.crimeNightlifeDamping ?? 1) * 100)}:${tmKey?.eventTransitRidershipBoost ?? 0}:${surgeKey}:` +
       `${rcKey?.rank ?? 0}:${rcKey?.tourismSharePct ?? 0}:${Math.round((rcKey?.competitionGoldPerTick ?? 0) * 10)}`;
     if (!force && metricsKey === this.lastMetricsKey) {
       this.syncEnvironmentReadouts(state);
@@ -1315,6 +1317,25 @@ export class HudView {
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
       const minEra = STRUCTURE_DEFS[st].minEra;
+      const locked = !state.infiniteMana && chosen.era < minEra;
+      btn.dataset.eraLocked = String(locked);
+      btn.title = locked
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
+        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+    }
+
+    const tourismBtns: ToolId[] = [
+      'civ_regional_airport',
+      'civ_international_airport',
+      'civ_cruise_terminal',
+      'civ_tour_bus_depot',
+      'civ_tour_bus_stop',
+      'civ_grand_hotel',
+    ];
+    for (const tid of tourismBtns) {
+      const btn = this.getBuildToolbarBtn(tid);
+      if (!btn) continue;
+      const minEra = getToolMinEra(tid);
       const locked = !state.infiniteMana && chosen.era < minEra;
       btn.dataset.eraLocked = String(locked);
       btn.title = locked
@@ -1532,6 +1553,13 @@ export class HudView {
         : `${Math.round((wf?.highEraStaffingMult ?? 1) * 100)}% ok`;
     const treasuryPension = computeTreasuryPensionDrag(demo);
     const unslottedRelics = arch ? arch.artifacts.filter((a) => !a.slottedAt).length : 0;
+    const tourEcon = tour?.economy;
+    const tourNetGold = tourEcon ? tourEcon.netTourismGold : (tour?.totalTourismGold ?? 0);
+    const tourBusLoops =
+      tourEcon?.activeTourBusLines ??
+      state.transitLines.filter((l) => l.civId === chosen.id && l.mode === 'tour_bus').length;
+    const hotelOccPct = Math.round(tourEcon?.hotelOccupancyPct ?? 0);
+    const tourGw = tour?.arrivalsByGateway ?? { ferry: 0, grandCentral: 0, highway: 0, airdock: 0, airport: 0, cruise: 0 };
     const nextCensusHtml = `
       <div class="census-grid">
         <span><span aria-hidden="true">⚡</span> Faith +${econ.faithPerTick.toFixed(1)}/t</span>
@@ -1555,9 +1583,11 @@ export class HudView {
         <span><span aria-hidden="true">⚡</span> Grid: <strong>${econ.systems.poweredPct}% (${powerLoadPct}% load)</strong></span>
         <span><span aria-hidden="true">🎓</span> Edu: <strong>${econ.systems.educationLevel}%</strong></span>
         <span><span aria-hidden="true">🚌</span> Transit: <strong>${econ.systems.transitPct}%</strong></span>
-        <span title="Arriving Visitors (Docks/Ferries, Rail Stations, Trade/Highways &amp; Airdocks/Spaceports)"><span aria-hidden="true">🧳</span> Tourists: <strong>${tour?.visitorsTotal ?? 0} (+${(tour?.totalTourismGold ?? 0).toFixed(1)}🪙/t)</strong></span>
+        <span title="Arriving Visitors &amp; Net Tourism Gold across Airports, Cruise Ships, Ferries, Rail, Highways &amp; Skyports"><span aria-hidden="true">🧳</span> Tourists: <strong>${tour?.visitorsTotal ?? 0} (${tourNetGold >= 0 ? '+' : ''}${tourNetGold.toFixed(1)}🪙/t)</strong></span>
+        <span title="6-Gateway Tourist Arrivals: Airports, Cruise Ships, Ferries, Rail, Highways &amp; Skyports"><span aria-hidden="true">✈️</span> Gateways: <strong>✈️${tourGw.airport ?? 0} 🛳️${tourGw.cruise ?? 0} ⛴️${tourGw.ferry} 🚉${tourGw.grandCentral} 🛣️${tourGw.highway} 🎈${tourGw.airdock}</strong></span>
+        <span title="Sightseeing Tour Bus Loops &amp; Hotel Occupancy (${tourEcon?.lodgingCapacity ?? 0} rooms)"><span aria-hidden="true">🚍</span> Tour Loops: <strong>${tourBusLoops}</strong> · 🏨 <strong>${hotelOccPct}%</strong></span>
         <span title="Evening Entertainment &amp; Tavern/Venue Spending. Powered clubs, bars, markets and casinos earn a bonus when 3+ stand within 4 tiles of each other (a neon district)."><span aria-hidden="true">🌙</span> Nightlife: <strong>+${(tour?.nightlifeGold ?? 0).toFixed(1)}🪙/t${tour?.isNightlifeActive ? ' (Live)' : ''}</strong>${(tour?.nightlifeVenueCount ?? 0) > 0 ? ` · ${tour?.nightlifeVenueCount} venue${tour?.nightlifeVenueCount === 1 ? '' : 's'}${(tour?.neonDistricts ?? 0) > 0 ? ` · 🌃 ${tour?.neonDistricts} neon district${tour?.neonDistricts === 1 ? '' : 's'}` : ''}` : ''}</span>
-        <span title="${unslottedRelics > 0 ? `${unslottedRelics} uncurated Relic(s) ready in Vault — exhibit in a Museum or Cathedral!` : 'Discovered Relics &amp; Active 2+/3-Piece Landmark Set Bonuses'}"><span aria-hidden="true">🏺</span> Relics: <strong>${arch?.artifacts.length ?? 0} (${arch?.activeSetCount ?? 0} sets)</strong>${unslottedRelics > 0 ? ' ✨' : ''}</span>
+        <span title="${unslottedRelics > 0 ? `${unslottedRelics} uncurated Relic(s) ready in Vault — exhibit in a Museum, Art Gallery, Natural History Museum or Cathedral!` : 'Discovered Relics &amp; Active 2+/3-Piece Landmark Set Bonuses'}"><span aria-hidden="true">🏺</span> Relics: <strong>${arch?.artifacts.length ?? 0} (${arch?.activeSetCount ?? 0} sets)</strong>${unslottedRelics > 0 ? ' ✨' : ''}</span>
         <span><span aria-hidden="true">💰</span> Tax: <strong>${chosen.taxRate ?? 9}%</strong></span>
         ${econ.counts.blueprints > 0 ? `<span><span aria-hidden="true">🚧</span> Sites: <strong>${econ.counts.blueprints}</strong></span>` : ''}
       </div>
@@ -1587,7 +1617,7 @@ export class HudView {
             ? `${mig.netSkilledDelta} drain (Push ${mig.pushScore})`
             : `Balanced (Push ${mig.pushScore}/Pull ${mig.pullScore})`
         : 'Balanced';
-      const gw = tour?.arrivalsByGateway ?? { ferry: 0, grandCentral: 0, highway: 0, airdock: 0 };
+      const gw = tour?.arrivalsByGateway ?? { ferry: 0, grandCentral: 0, highway: 0, airdock: 0, airport: 0, cruise: 0 };
       const nextRegionalHtml = `
         <div class="standing-line"><span>Regional Rank</span><span class="insp-k">${esc(compRankTxt)}</span></div>
         <div class="standing-line"><span>Border Links (${borders.length})</span><span class="insp-k">🛣️${borderHwy} · 🚆${borderRail} · ⚓${borderSea}</span></div>
@@ -1596,7 +1626,8 @@ export class HudView {
         <div class="standing-line"><span>Cross-Civ Labor</span><span class="insp-k">↗${labor.residentsWorkingAbroad} abroad · ↙${labor.foreignWorkersIn} guest</span></div>
         <div class="standing-line"><span>Commuters (R/T/F)</span><span class="insp-k">🚗${labor.roadCommuters} · 🚆${labor.railCommuters} · ⛴️${labor.ferryCommuters}</span></div>
         <div class="standing-line"><span>Talent Flow</span><span class="insp-k">${esc(talentTxt)}</span></div>
-        <div class="standing-line"><span>Tourism Gateways (${tour?.visitorsTotal ?? 0})</span><span class="insp-k">⛴️${gw.ferry} · 🚉${gw.grandCentral} · 🛣️${gw.highway} · 🎈${gw.airdock}</span></div>
+        <div class="standing-line"><span>Tourism Gateways (${tour?.visitorsTotal ?? 0})</span><span class="insp-k">✈️${gw.airport ?? 0} · 🛳️${gw.cruise ?? 0} · ⛴️${gw.ferry} · 🚉${gw.grandCentral} · 🛣️${gw.highway} · 🎈${gw.airdock}</span></div>
+        <div class="standing-line"><span>Tourism Economy</span><span class="insp-k">🚍${tourBusLoops} loop${tourBusLoops === 1 ? '' : 's'} · 🏨${hotelOccPct}% occ · ${tourNetGold >= 0 ? '+' : ''}${tourNetGold.toFixed(1)}🪙/t net</span></div>
       `;
       if (nextRegionalHtml !== this.lastRegionalHtml) {
         this.lastRegionalHtml = nextRegionalHtml;
@@ -1734,6 +1765,7 @@ export class HudView {
       tile.hasOverpass ? '🛣️ Overpass' : '',
       tile.hasRailCrossing ? '🚂 Rail Crossing' : '',
       tile.hasBusStop ? '🚏 Bus Shelter' : '',
+      tile.hasTourBusStop || tile.manualStopKind === 'tour_bus' ? '🚍 Tour Bus Stop' : '',
       tile.transferHub ? '🔁 Transfer Hub' : '',
     ]
       .filter(Boolean)
@@ -2111,7 +2143,7 @@ export class HudView {
                                   : tile.structure === 'substation'
                                     ? '🔌 Municipal Grid Substation — silent 6-tile power transformer relay (zero smog)'
                                     : tile.structure === 'road' && roadStyleDef
-                                      ? `${roadStyleDef.label} · Lv ${tile.level} · ${roadStyleDef.speedMult}× speed · ${roadStyleDef.capacityCap}× cap${tile.manualStopKind ? ` · ${tile.manualStopKind === 'tram' ? '🚋 Tram Stop' : '🚌 Manual Bus Stop'}` : tile.hasSubwayStation ? ' · 🚇 Sidewalk Subway Station active' : ''} — switch Road Type to repaint in place${tile.level < MAX_UPGRADE_LEVEL ? ' or paint the same type to widen up to Lv 4' : ''}`
+                                      ? `${roadStyleDef.label} · Lv ${tile.level} · ${roadStyleDef.speedMult}× speed · ${roadStyleDef.capacityCap}× cap${tile.manualStopKind ? ` · ${tile.manualStopKind === 'tram' ? '🚋 Tram Stop' : tile.manualStopKind === 'tour_bus' ? '🚍 Tour Bus Stop' : '🚌 Manual Bus Stop'}` : tile.hasTourBusStop ? ' · 🚍 Tour Bus Stop' : tile.hasSubwayStation ? ' · 🚇 Sidewalk Subway Station active' : ''} — switch Road Type to repaint in place${tile.level < MAX_UPGRADE_LEVEL ? ' or paint the same type to widen up to Lv 4' : ''}`
                                       : tile.structure === 'bridge' && roadStyleDef
                                         ? `${BRIDGE_KIND_DEFS[tile.bridgeKind ?? 'stone_arch']?.label ?? roadStyleDef.bridgeLabel} · ${roadStyleDef.speedMult}× speed`
                                         : tile.structure === 'rail_track'
@@ -2176,12 +2208,17 @@ export class HudView {
             }</div>
           </div>`
         : '';
+    const isCuratableLandmark =
+      tile.structure === 'museum' ||
+      tile.structure === 'art_museum' ||
+      tile.structure === 'natural_history_museum' ||
+      tile.structure === 'cathedral';
     const curationSlot =
-      (tile.structure === 'museum' || tile.structure === 'cathedral') && ownerCiv?.archaeology?.slots
+      isCuratableLandmark && ownerCiv?.archaeology?.slots
         ? ownerCiv.archaeology.slots.find((s) => s.x === anchorX && s.y === anchorY)
         : undefined;
     const curationCardHtml =
-      tile.structure === 'museum' || tile.structure === 'cathedral'
+      isCuratableLandmark
         ? curationSlot
           ? (() => {
               const artMap = new Map(
@@ -2215,6 +2252,105 @@ export class HudView {
             })()
           : `<div class="insp-upgrade"><div class="insp-k"><strong>🏺 Curation (0/3)</strong> — Complete construction to exhibit uncovered artifacts in City Hall.</div></div>`
         : '';
+
+    const tileTourismMetric =
+      ownerCiv?.tourismTileMetrics?.get(anchorY * MAP_SIZE + anchorX) ??
+      ownerCiv?.tourismTileMetrics?.get(tile.y * MAP_SIZE + tile.x);
+    const ownerTour = ownerCiv?.tourism;
+    const ownerTourEcon = ownerTour?.economy;
+    let tourismCardHtml = '';
+    if (
+      tile.structure === 'regional_airport' ||
+      tile.structure === 'international_airport' ||
+      tile.structure === 'airdock'
+    ) {
+      const builtOk = primaryTile.buildProgress >= 100;
+      const runwayStatus = !builtOk
+        ? `🚧 Under Construction (${Math.round(primaryTile.buildProgress)}%)`
+        : primaryTile.missingUtility === 'road'
+          ? '⚠️ Needs Road Link'
+          : primaryTile.missingUtility === 'power'
+            ? '⚠️ Unpowered Terminal'
+            : tile.structure === 'airdock'
+              ? '✅ Skyport Active'
+              : '✅ Runway & ATC Active';
+      const airshipUnits = state.units.filter(
+        (u) => u.hp > 0 && u.civId === tile.ownerCivId && u.role === 'airship'
+      ).length;
+      const airportOperating =
+        builtOk && primaryTile.missingUtility !== 'road' && primaryTile.missingUtility !== 'power';
+      const activeFlights =
+        tile.structure === 'airdock'
+          ? airshipUnits
+          : airportOperating
+            ? Math.max(airshipUnits, tile.structure === 'international_airport' ? 3 : 2)
+            : 0;
+      const airVisitors =
+        tileTourismMetric?.visitors ??
+        (tile.structure === 'airdock'
+          ? ownerTour?.arrivalsByGateway.airdock ?? 0
+          : ownerTour?.arrivalsByGateway.airport ?? 0);
+      const reachPct = Math.round((ownerTourEcon?.transitReachMult ?? 1) * 100);
+      const airportGold = tileTourismMetric?.goldPerTick ?? 0;
+      const airportUpkeep = getTourismInfrastructureUpkeep(tile.structure);
+      tourismCardHtml = `<div class="insp-upgrade">
+        <div class="insp-k"><strong>${tile.structure === 'airdock' ? '🎈 Skyport Hub' : tile.structure === 'international_airport' ? '✈️ International Airport' : '🛩️ Regional Airport'}</strong> — ${esc(runwayStatus)}</div>
+        <div class="insp-k">Flights: <strong>${activeFlights}</strong> active · Arriving Air Visitors: <strong>${airVisitors}</strong> · Gateway Reach: <strong>${reachPct}%</strong></div>
+        <div class="insp-k">Noise: <strong>${tile.noiseLevel ?? 0} dB</strong> · Tourism Gold: <strong>+${airportGold.toFixed(1)}🪙/t</strong> · Upkeep: <strong>−${airportUpkeep.toFixed(1)}🪙/t</strong>${tileTourismMetric?.tourBusServed ? ' · 🚍 Tour Bus Served' : ''}</div>
+      </div>`;
+    } else if (tile.structure === 'cruise_terminal') {
+      const builtOk = primaryTile.buildProgress >= 100;
+      const berthStatus = tile.blockaded
+        ? '🏴‍☠️ Blockaded — Cruise Ships Halted!'
+        : !builtOk
+          ? `🚧 Under Construction (${Math.round(primaryTile.buildProgress)}%)`
+          : primaryTile.missingUtility === 'road'
+            ? '⚠️ Needs Road Link'
+            : '✅ Deepwater Berth Active';
+      const activeCruises =
+        ownerTourEcon?.activeCruiseShips ??
+        state.units.filter((u) => u.hp > 0 && u.civId === tile.ownerCivId && u.role === 'cruise_ship').length;
+      const cruiseVisitors = tileTourismMetric?.visitors ?? ownerTour?.arrivalsByGateway.cruise ?? 0;
+      const cruiseGold = tileTourismMetric?.goldPerTick ?? 0;
+      const cruiseUpkeep = getTourismInfrastructureUpkeep('cruise_terminal');
+      tourismCardHtml = `<div class="insp-upgrade">
+        <div class="insp-k"><strong>🛳️ Cruise Ship Terminal</strong> — ${esc(berthStatus)}</div>
+        ${tile.blockaded ? '<div class="insp-k" style="color:#fca5a5;">⚠️ Naval blockade is stopping ocean cruise arrivals until hostile warships are cleared.</div>' : ''}
+        <div class="insp-k">Active Cruise Ships: <strong>${activeCruises}</strong> · Arriving Cruise Visitors: <strong>${cruiseVisitors}</strong></div>
+        <div class="insp-k">Tourism Gold: <strong>+${cruiseGold.toFixed(1)}🪙/t</strong> · Upkeep: <strong>−${cruiseUpkeep.toFixed(1)}🪙/t</strong>${tileTourismMetric?.tourBusServed ? ' · 🚍 Tour Bus Served' : ''}</div>
+      </div>`;
+    } else if (tile.structure === 'tour_bus_depot') {
+      const tourLines = state.transitLines.filter(
+        (l) => l.civId === tile.ownerCivId && l.mode === 'tour_bus'
+      );
+      const totalRiders = tourLines.reduce((sum, l) => sum + (l.riders ?? 0), 0);
+      const totalStops = tourLines.reduce((sum, l) => sum + 2 + (l.stops?.length ?? 0), 0);
+      const passRev =
+        ownerTourEcon?.tourBusFareGold ??
+        tourLines.reduce((sum, l) => sum + (l.fareRevenue ?? 0), 0);
+      const hubUpkeep = getTourismInfrastructureUpkeep('tour_bus_depot');
+      tourismCardHtml = `<div class="insp-upgrade">
+        <div class="insp-k"><strong>🚍 Tour Bus Sightseeing Hub</strong> — ${tourLines.length > 0 ? `<strong>${tourLines.length}</strong> Active Loop${tourLines.length === 1 ? '' : 's'}` : 'No Tour Bus loops yet (click New Tour Loop above)'}</div>
+        <div class="insp-k">Riders: <strong>${totalRiders}/t</strong> · Stops Served: <strong>${totalStops}</strong> · Reach Bonus: <strong>×${(ownerTourEcon?.transitReachMult ?? 1).toFixed(2)}</strong></div>
+        <div class="insp-k">Pass Revenue: <strong>+${passRev.toFixed(1)}🪙/t</strong> · Upkeep: <strong>−${hubUpkeep.toFixed(1)}🪙/t</strong></div>
+      </div>`;
+    } else if (tile.structure === 'grand_hotel') {
+      const roomCap = 45 * primaryTile.level;
+      const occPct = Math.round(ownerTourEcon?.hotelOccupancyPct ?? 0);
+      const cityOvernight = ownerTourEcon?.overnightVisitors ?? 0;
+      const localGuests = tileTourismMetric?.visitors ?? Math.round(roomCap * (occPct / 100));
+      const roomRev = tileTourismMetric?.goldPerTick ?? ownerTourEcon?.lodgingGold ?? 0;
+      const hotelUpkeep = getTourismInfrastructureUpkeep('grand_hotel');
+      tourismCardHtml = `<div class="insp-upgrade">
+        <div class="insp-k"><strong>🏨 Grand Hotel Hospitality</strong> — Capacity: <strong>${roomCap}</strong> rooms (Lv.${primaryTile.level})</div>
+        <div class="insp-k">City Occupancy: <strong>${occPct}%</strong> · Overnight Guests: <strong>${localGuests}</strong> here (${cityOvernight} city-wide)</div>
+        <div class="insp-k">Room Revenue: <strong>+${roomRev.toFixed(1)}🪙/t</strong> · Upkeep: <strong>−${hotelUpkeep.toFixed(1)}🪙/t</strong>${tileTourismMetric?.tourBusServed ? ' · 🚍 Tour Bus Served' : ''}</div>
+      </div>`;
+    } else if (tile.hasTourBusStop || tile.manualStopKind === 'tour_bus') {
+      tourismCardHtml = `<div class="insp-upgrade">
+        <div class="insp-k"><strong>🚍 Tour Bus Stop</strong> — Curbside hop-on/hop-off sightseeing stop boosting nearby landmarks, theme parks, nightlife &amp; retail.</div>
+      </div>`;
+    }
     const surgeVenue =
       isEventVenue(tile.structure) && ownerCiv?.tourism?.activeEventSurges
         ? ownerCiv.tourism.activeEventSurges.find((v) => v.x === anchorX && v.y === anchorY)
@@ -2238,6 +2374,7 @@ export class HudView {
       serviceBadges.push(pipeModern ? '🚰Water Pipe' : '🏛️Aqueduct');
     }
     if (tile.hasSubwayStation && tile.structure !== 'metro_station') serviceBadges.push('🚇Subway Stn');
+    if (tile.hasTourBusStop || tile.manualStopKind === 'tour_bus') serviceBadges.push('🚍Tour Bus Stop');
     if (isViaductStation(tile)) serviceBadges.push('🚉Viaduct Stn');
     if (tile.subwayTunnel) serviceBadges.push('🕳️Subway');
     // Service capacity: an overloaded station shows its strength here ("🚓Safe 17%"); a full one stays plain.
@@ -2327,12 +2464,18 @@ export class HudView {
       THEME_PARK_STRUCTURES.has(tile.structure) && tile.ownerCivId === state.chosenCivId
         ? `${customizeCoasterBtn}<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="open-theme-park-minigame" title="Open Mini-Park Builder Minigame &amp; customize 3D coaster/Ferris wheel theme">🎢 Mini-Park Studio</button>`
         : '';
+    const tourBusLineBtn =
+      (tile.structure === 'tour_bus_depot' || tile.hasTourBusStop || tile.manualStopKind === 'tour_bus') &&
+      tile.ownerCivId === state.chosenCivId
+        ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="new-tour-bus-line" title="Open Interactive Line Builder to draw a Sightseeing Tour Bus loop">🚍 New Tour Loop</button>`
+        : '';
     const actionsHtml =
       upgradeServiceBtn ||
       upgradeTransitBtn ||
       upgradeCorridorBtn ||
       curateActionBtn ||
       themeParkBtn ||
+      tourBusLineBtn ||
       canQueryRoutes ||
       canToggleHistoric ||
       canQuickMuster ||
@@ -2341,6 +2484,7 @@ export class HudView {
       hasNearbyUnit
         ? `<div class="insp-actions" data-tile-x="${tile.x}" data-tile-y="${tile.y}">
             ${themeParkBtn}
+            ${tourBusLineBtn}
             ${upgradeServiceBtn}
             ${upgradeTransitBtn}
             ${upgradeCorridorBtn}
@@ -2437,6 +2581,18 @@ export class HudView {
       ? ownerCiv?.businessEcosystem?.buildingNotes[`${anchorX},${anchorY}`]
       : undefined;
     const ecoInspectorRow = ecoNote ? row('🏪 Supply Link', esc(ecoNote)) : '';
+    const tourismImpactRow =
+      tileTourismMetric &&
+      (tileTourismMetric.role === 'sightseeing' ||
+        tileTourismMetric.role === 'theme_park' ||
+        tileTourismMetric.role === 'nightlife' ||
+        tileTourismMetric.role === 'retail' ||
+        (tileTourismMetric.role === 'lodging' && tile.structure !== 'grand_hotel'))
+        ? row(
+            '🧳 Tourism Impact',
+            `${tileTourismMetric.visitors} visitors${tileTourismMetric.tourBusServed ? ' · 🚍 Tour Bus Served' : ''} · +${tileTourismMetric.goldPerTick.toFixed(1)}🪙/t${tileTourismMetric.spendBoostPct > 0 ? ` (+${Math.round(tileTourismMetric.spendBoostPct)}% boost)` : ''}`
+          )
+        : '';
     const worldArchInfo =
       district?.archTheme && isBuilt
         ? describeExplicitWorldStyleBuilding(tile.structure, anchorX, anchorY, mt.w, mt.h, tile.level, district.archTheme)
@@ -2462,6 +2618,7 @@ export class HudView {
       worldArchRow,
       campusInspectorRow,
       themeParkInspectorRow,
+      tourismImpactRow,
       ecoInspectorRow,
       cohortInspectorRow,
       ruinsInspectorRow,
@@ -2513,6 +2670,7 @@ export class HudView {
       <div class="insp-grid">${summaryRows}</div>
       ${routeQueryHtml}
       ${staffingCardHtml}
+      ${tourismCardHtml}
       ${curationCardHtml}
       ${surgeCardHtml}
       ${vacantHtml}

@@ -82,6 +82,7 @@ export type BridgeKind =
 
 export type TransitMode =
   | 'bus'
+  | 'tour_bus'
   | 'tram'
   | 'metro'
   | 'el_rail'
@@ -294,7 +295,13 @@ export type StructureType =
   | 'roller_coaster'
   | 'ferris_wheel'
   | 'water_park'
-  | 'theme_plaza';
+  | 'theme_plaza'
+  // Tourism transport, gateways & hospitality (appended; see PACKED_STRUCTURES)
+  | 'regional_airport'
+  | 'international_airport'
+  | 'cruise_terminal'
+  | 'tour_bus_depot'
+  | 'grand_hotel';
 
 export type ToolId =
   | 'inspect'
@@ -469,6 +476,12 @@ export type ToolId =
   | 'civ_ferris_wheel'
   | 'civ_water_park'
   | 'civ_theme_plaza'
+  | 'civ_regional_airport'
+  | 'civ_international_airport'
+  | 'civ_cruise_terminal'
+  | 'civ_tour_bus_depot'
+  | 'civ_tour_bus_stop'
+  | 'civ_grand_hotel'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';
@@ -484,8 +497,8 @@ export type UtilityShortage = 'none' | 'road' | 'water' | 'power' | 'job';
 
 export type RushHourPhase = 'morning_rush' | 'midday_freight' | 'evening_rush' | 'quiet_night';
 
-/** Why a trip is made (see sim/tripPurposes.ts): the commute, short errands, going out, or a long trip across the city. */
-export type TripPurpose = 'work' | 'errand' | 'leisure' | 'longhaul';
+/** Why a trip is made (see sim/tripPurposes.ts): the commute, short errands, going out, long trips, or sightseeing tourism. */
+export type TripPurpose = 'work' | 'errand' | 'leisure' | 'longhaul' | 'tourism';
 
 export type DistrictSpecialization =
   | 'general'
@@ -586,7 +599,8 @@ export type OverlayMode =
   | 'utilities'
   | 'noise'
   | 'services'
-  | 'network_gaps';
+  | 'network_gaps'
+  | 'tourism';
 
 export type MapPreset =
   | 'living_pantheon'
@@ -698,6 +712,7 @@ export interface Tile {
   hasOverpass?: boolean;
   isTunnel?: boolean;
   hasBusStop?: boolean;
+  hasTourBusStop?: boolean;
   transferHub?: boolean;
   roadConnected?: boolean;
   trafficLoad?: number;
@@ -746,7 +761,7 @@ export interface Tile {
   bridgeGroupId?: number;
   elevatedDeck?: ElevatedDeckState;
   tunnelTube?: MountainTunnelTube;
-  manualStopKind?: 'bus' | 'tram';
+  manualStopKind?: 'bus' | 'tram' | 'tour_bus';
   /**
    * AD9: derived each evaluateCitySystems pass (not saved): which road neighbours (N=1, E=2, S=4, W=8) a tram line's
    * route continues to from this tile. The 3D road builder lays tram track and overhead wire along these arms.
@@ -1244,14 +1259,14 @@ export interface ArchaeologicalArtifact {
   slottedAt?: {
     x: number;
     y: number;
-    structure: 'museum' | 'cathedral';
+    structure: 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral';
   };
 }
 
 export interface CurationSlotSummary {
   x: number;
   y: number;
-  structure: 'museum' | 'cathedral';
+  structure: 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral';
   capacity: number;
   slottedArtifactIds: string[];
   activeThemeSet: ArtifactTheme | null;
@@ -1300,6 +1315,41 @@ export interface EventSurgeVenue {
   eventFill?: number;
 }
 
+export interface TourismEconomyBreakdown {
+  sightseeingGold: number;
+  themeParkGold: number;
+  nightlifeGold: number;
+  retailTourismGold: number;
+  lodgingGold: number;
+  tourBusFareGold: number;
+  grossTourismGold: number;
+  infrastructureUpkeepGold: number;
+  netTourismGold: number;
+  retailBoostPct: number;
+  sightseeingVisitors: number;
+  nightlifeVisitors: number;
+  retailVisitors: number;
+  themeParkVisitors: number;
+  lodgingCapacity: number;
+  overnightVisitors: number;
+  dayTripVisitors: number;
+  hotelOccupancyPct: number;
+  transitReachMult: number;
+  seasonalMult: number;
+  spendQualityMult: number;
+  activeTourBusLines: number;
+  activeCruiseShips: number;
+  activeAirports: number;
+}
+
+export interface TileTourismMetric {
+  visitors: number;
+  goldPerTick: number;
+  tourBusServed: boolean;
+  spendBoostPct: number;
+  role: 'gateway' | 'lodging' | 'sightseeing' | 'theme_park' | 'nightlife' | 'retail' | 'tour_hub';
+}
+
 export interface TourismReport {
   visitorsTotal: number;
   arrivalsByGateway: {
@@ -1307,6 +1357,8 @@ export interface TourismReport {
     grandCentral: number;
     highway: number;
     airdock: number;
+    airport?: number;
+    cruise?: number;
   };
   culturalAppealScore: number;
   curationSetCount: number;
@@ -1318,6 +1370,7 @@ export interface TourismReport {
   /** Neon districts: clusters of 3+ venues that earn the cluster bonus. */
   neonDistricts?: number;
   totalTourismGold: number;
+  economy?: TourismEconomyBreakdown;
   isNightlifeActive: boolean;
   crimeNightlifeDamping: number;
   activeEventSurges: EventSurgeVenue[];
@@ -1369,6 +1422,7 @@ export interface MacroCycleState {
   seaportGoldMult: number;
   officeGoldMult: number;
   harvestMult: number;
+  tourismGoldMult?: number;
   buildMaterialCostMult: number;
   headline: string;
 }
@@ -1793,6 +1847,8 @@ export interface BusinessEcosystemReport {
   b2bProcessorCount: number;
   anchorStoreHalos: number;
   hospitalityFootfallBonusPct: number;
+  /** Area-weighted average commercial output multiplier from business ecosystem & tourist stroll bonuses (1.0..1.45). */
+  weightedOutputMult?: number;
   sectors: BusinessSectorStats;
   commodityFlows: BusinessSupplyEdgeSummary[];
   buildingNotes: Record<string, string>;
@@ -1890,6 +1946,8 @@ export interface Civilization {
   migration?: MigrationReport;
   archaeology?: CurationState;
   tourism?: TourismReport;
+  /** Transient per-tile tourism metrics keyed by `y * MAP_SIZE + x` (not serialized; rebuilt in evaluateCitySystems). */
+  tourismTileMetrics?: Map<number, TileTourismMetric>;
   campusSynergy?: CampusSynergySummary;
   themeParkSynergy?: ThemeParkSynergySummary;
   themeParkMiniGame?: ThemeParkMiniGameData;
@@ -2015,6 +2073,8 @@ export type UnitRole =
   | 'freight_train'
   | 'ferry'
   | 'cargo_ship'
+  | 'cruise_ship'
+  | 'tour_bus'
   | 'parade_float';
 
 /** A fire or crime in progress at a commercial / industrial building (sim/incidents.ts). */

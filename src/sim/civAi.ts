@@ -21,6 +21,7 @@ import {
   getEffectiveRoadStyle,
   isViaductStation,
   getAiDefaultMultiTileDims,
+  getFixedMultiTileDims,
   getMultiTileSize,
   getStructureDensityTier,
   getStructureZoneCategory,
@@ -65,9 +66,11 @@ import {
 import {
   computeSeaportExportReport,
   findCargoShipTargets,
+  findCruiseShipTargets,
   isNavigableWater,
   isRoadPassable,
 } from './maritime.ts';
+import { resolveBuildingPlacementRot } from './stationAlignment.ts';
 import {
   computeStreetFestivalBonuses,
   getDeityModifiers,
@@ -206,6 +209,8 @@ function isVehicleUnitRole(role: UnitRole): boolean {
     role === 'train' ||
     role === 'ferry' ||
     role === 'cargo_ship' ||
+    role === 'cruise_ship' ||
+    role === 'tour_bus' ||
     role === 'parade_float'
   );
 }
@@ -726,24 +731,26 @@ export function pickArchetypeForZone(
       }
       if (tier === 2) {
         return pick(roll, [
-          ['taproom', 0.28],
-          ['cocktail_bar', 0.24],
-          ['bistro', 0.18],
-          ['boutique_arcade', 0.18],
-          ['showroom', era >= 2 ? 0.12 : 0],
-          ['tavern', 0.12],
+          ['taproom', 0.26],
+          ['cocktail_bar', 0.22],
+          ['bistro', 0.16],
+          ['boutique_arcade', 0.16],
+          ['grand_hotel', era >= 2 ? 0.18 : 0],
+          ['showroom', era >= 2 ? 0.1 : 0],
+          ['tavern', 0.1],
         ]);
       }
       return pick(roll, [
-        ['department_store', 0.38],
-        ['emporium', 0.3],
-        ['cocktail_bar', 0.18],
+        ['department_store', 0.32],
+        ['emporium', 0.24],
+        ['grand_hotel', era >= 2 ? 0.26 : 0],
+        ['cocktail_bar', 0.16],
         ['boutique_arcade', 0.14],
-        ['showroom', era >= 2 ? 0.12 : 0],
+        ['showroom', era >= 2 ? 0.1 : 0],
       ]);
     }
     const nightlife = civ?.ordinances?.night_markets ? 0.4 : 0;
-    // Zoned land only grows the 1x1 venues; multi-tile clubs and casinos are placed by hand or by the computer civs.
+    // Zoned land only grows the 1x1 venues (plus 2x2 Grand Hotels in hospitality/nightlife quarters); multi-tile clubs and casinos are placed by hand or by the computer civs.
     const nl = nightlifeZoneWeight(era, tier, spec === 'nightlife_quarter' ? 4 : nightlife > 0 ? 0.35 : 0.08, transit);
     if (tier === 1) {
       // Bistros, grocers, taverns & markets create a lively mixed high street even in small towns.
@@ -779,6 +786,7 @@ export function pickArchetypeForZone(
         ['showroom', era >= 2 ? 0.32 + cust * 0.25 + freight * 0.2 : 0],
         ['bank', 0.3 + prime * 0.4],
         ['emporium', era >= 2 ? 0.16 + cust * 0.25 : 0],
+        ['grand_hotel', spec === 'nightlife_quarter' && era >= 2 ? 0.24 : 0],
         [nightlifeZoneVenue(era, tier, roll), nl],
       ]);
     }
@@ -803,6 +811,7 @@ export function pickArchetypeForZone(
         ['emporium', 0.26 + cust * 0.3],
         ['boutique_arcade', era >= 2 ? 0.14 + prime * 0.15 : 0],
         ['cocktail_bar', era >= 2 ? 0.12 + nightlife * 0.15 : 0],
+        ['grand_hotel', spec === 'nightlife_quarter' && era >= 2 ? 0.3 : 0],
         ['bank', 0.14 + prime * 0.2],
       ]);
     }
@@ -815,6 +824,7 @@ export function pickArchetypeForZone(
       ['boutique_arcade', era >= 2 ? 0.22 : 0],
       ['cocktail_bar', era >= 2 ? 0.16 : 0],
       ['taproom', era >= 2 ? 0.12 : 0],
+      ['grand_hotel', spec === 'nightlife_quarter' && era >= 2 ? 0.3 : 0],
       ['bank', era >= 2 ? 0.14 + prime * 0.25 : 0],
     ]);
   }
@@ -982,6 +992,9 @@ function isArchetypeValidForZoneTier(
   const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
 
   if (zone === 'commercial') {
+    if (st === 'grand_hotel' && era >= 2 && tier >= 2 && (spec === 'tourism_leisure' || spec === 'nightlife_quarter')) {
+      return true;
+    }
     if (spec === 'tourism_leisure') {
       if (tier === 1) return st === 'tavern' || st === 'bistro' || st === 'market';
       if (tier === 2) {
@@ -991,10 +1004,18 @@ function isArchetypeValidForZoneTier(
           st === 'bistro' ||
           st === 'boutique_arcade' ||
           st === 'showroom' ||
-          st === 'tavern'
+          st === 'tavern' ||
+          (era >= 2 && st === 'grand_hotel')
         );
       }
-      return st === 'department_store' || st === 'emporium' || st === 'cocktail_bar' || st === 'boutique_arcade' || st === 'showroom';
+      return (
+        st === 'department_store' ||
+        st === 'emporium' ||
+        st === 'cocktail_bar' ||
+        st === 'boutique_arcade' ||
+        st === 'showroom' ||
+        (era >= 2 && st === 'grand_hotel')
+      );
     }
     if (isNightlifeVenue(st) && nightlifeZoneTiers(st).includes(tier)) return true;
     if (tier === 1) return st === 'tavern' || st === 'bistro' || st === 'grocer' || st === 'market';
@@ -1319,7 +1340,54 @@ export function growNightlifeQuarters(ctx: WorldContext, civ: Civilization, zone
     pop: civ.population,
     tick: ctx.totalTicks,
   });
-  if (pick) placeAiStructure(ctx, civ, ctx.tiles[pick.y][pick.x], pick.kind);
+  if (pick) {
+    placeAiStructure(ctx, civ, ctx.tiles[pick.y][pick.x], pick.kind);
+  } else if (civ.era >= 2) {
+    // Allow Grand Hotels (2x2) to grow organically inside commercial-zoned Nightlife Quarters once venues fill in
+    let hasQuarterHotel = false;
+    for (let i = 0; i < zoned.length; i++) {
+      const zt = zoned[i];
+      if (zt.districtId != null && quarterIds.has(zt.districtId) && zt.structure === 'grand_hotel') {
+        hasQuarterHotel = true;
+        break;
+      }
+    }
+    if (!hasQuarterHotel) {
+      for (let i = 0; i < zoned.length; i++) {
+        const zt = zoned[i];
+        if (
+          zt.ownerCivId !== civ.id ||
+          zt.zone !== 'commercial' ||
+          zt.districtId == null ||
+          !quarterIds.has(zt.districtId) ||
+          (zt.structure !== 'none' && zt.structure !== 'ruins')
+        ) {
+          continue;
+        }
+        let fits2x2 = true;
+        for (let dy = 0; dy < 2 && fits2x2; dy++) {
+          for (let dx = 0; dx < 2 && fits2x2; dx++) {
+            const c = ctx.tiles[zt.y + dy]?.[zt.x + dx];
+            if (
+              !c ||
+              c.ownerCivId !== civ.id ||
+              c.zone !== 'commercial' ||
+              c.elevation !== zt.elevation ||
+              (c.structure !== 'none' && c.structure !== 'ruins') ||
+              isMultiTile(c) ||
+              isViaductOverhead(c, ctx.tiles)
+            ) {
+              fits2x2 = false;
+            }
+          }
+        }
+        if (fits2x2) {
+          placeAiStructure(ctx, civ, zt, 'grand_hotel');
+          break;
+        }
+      }
+    }
+  }
 }
 
 export function processZonesForCiv(
@@ -1700,14 +1768,17 @@ export function processZonesForCiv(
     // time, big ones included) instead of by ordinary shopfront growth.
     if (t.zone === 'commercial' && getDistrictForTile(ctx, t)?.specialization === 'nightlife_quarter') continue;
     const effectiveTier: ZoneDensity = item.targetTier;
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des, needs);
-    const def = STRUCTURE_DEFS[nextStruct];
+    let nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des, needs);
+    let def = STRUCTURE_DEFS[nextStruct];
 
     let chosenW = 1;
     let chosenH = 1;
     const rot = (t.x * 5 + t.y * 7 + civ.id * 3) % 4;
     const allowRare3x3 = effectiveTier === 3 && ((t.landValue ?? 40) >= 60 || demand[t.zone] >= 68);
-    const candidates = rollParcelCandidatesForTier(ctx, nextStruct, effectiveTier, rot, allowRare3x3);
+    const candidates: Array<[number, number]> =
+      nextStruct === 'grand_hotel'
+        ? [[2, 2]]
+        : rollParcelCandidatesForTier(ctx, nextStruct, effectiveTier, rot, allowRare3x3);
 
     for (const [cw, ch] of candidates) {
       if (cw * ch >= 9 && hasAdjacentMegaComplex(ctx, t.x, t.y, cw, ch)) continue;
@@ -1755,6 +1826,11 @@ export function processZonesForCiv(
           break;
         }
       }
+    }
+
+    if (nextStruct === 'grand_hotel' && (chosenW !== 2 || chosenH !== 2)) {
+      nextStruct = effectiveTier >= 3 ? 'department_store' : 'cocktail_bar';
+      def = STRUCTURE_DEFS[nextStruct];
     }
 
     const isMerged = chosenW * chosenH > 1;
@@ -1865,8 +1941,11 @@ export function processZonesForCiv(
     }
     if (t.zone === 'none') continue;
 
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des, needs);
-    if ((mw > 1 || mh > 1) && !canMergeMultiTileBuilding(nextStruct)) {
+    let nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des, needs);
+    if (nextStruct === 'grand_hotel' && !(mw === 2 && mh === 2)) {
+      nextStruct = effectiveTier >= 3 ? 'department_store' : 'cocktail_bar';
+    }
+    if ((mw > 1 || mh > 1) && nextStruct !== 'grand_hotel' && !canMergeMultiTileBuilding(nextStruct)) {
       for (let dy = 0; dy < mh; dy++) {
         for (let dx = 0; dx < mw; dx++) {
           const cell = ctx.tiles[oy + dy]?.[ox + dx];
@@ -2577,7 +2656,13 @@ function footprintFree(ctx: WorldContext, civ: Civilization, x: number, y: numbe
  */
 export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Tile, kind: StructureType): void {
   const def = STRUCTURE_DEFS[kind];
-  const dims = getAiDefaultMultiTileDims(kind) ?? { w: 1, h: 1 };
+  const placedRot: (0 | 1 | 2 | 3) | undefined =
+    kind === 'cruise_terminal'
+      ? resolveBuildingPlacementRot(ctx.tiles, 'cruise_terminal', site.x, site.y, 1, 1, null)
+      : kind === 'regional_airport' || kind === 'international_airport' || kind === 'tour_bus_depot'
+        ? 0
+        : undefined;
+  const dims = getAiDefaultMultiTileDims(kind, placedRot) ?? { w: 1, h: 1 };
   const multi = dims.w * dims.h > 1;
   const hp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (dims.w * dims.h - 1) * 0.35));
   for (let dy = 0; dy < dims.h; dy++) {
@@ -2599,7 +2684,7 @@ export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Til
       cell.resourceAmount = 0;
       cell.multiTileOrigin = multi ? { x: site.x, y: site.y } : null;
       cell.multiTileSize = multi ? { ...dims } : null;
-      cell.buildingRot = undefined;
+      cell.buildingRot = placedRot;
       ctx.markTileDirty?.(cell.x, cell.y);
     }
   }
@@ -2692,7 +2777,24 @@ function siteSharedScore(
 
   if (kind === 'dock' && !nearWater) return -Infinity;
   if (kind === 'beach_resort' && !nearWater && t.terrain !== 'sand') return -Infinity;
-  const fixedDims = getAiDefaultMultiTileDims(kind);
+  if (kind === 'cruise_terminal') {
+    if (t.elevation !== 1) return -Infinity;
+    const cRot = resolveBuildingPlacementRot(tiles, 'cruise_terminal', x, y, 1, 1, null);
+    const cDims = getFixedMultiTileDims('cruise_terminal', cRot) ?? { w: 3, h: 2 };
+    if (!footprintFree(ctx, civ, x, y, cDims.w, cDims.h, 1)) return -Infinity;
+    let touchesNav = false;
+    for (let dy = -1; dy <= cDims.h && !touchesNav; dy++) {
+      for (let dx = -1; dx <= cDims.w && !touchesNav; dx++) {
+        if (dx >= 0 && dx < cDims.w && dy >= 0 && dy < cDims.h) continue;
+        if ((dx === -1 || dx === cDims.w) && (dy === -1 || dy === cDims.h)) continue;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (inBounds(nx, ny) && isNavigableWater(tiles[ny][nx])) touchesNav = true;
+      }
+    }
+    if (!touchesNav) return -Infinity;
+  }
+  const fixedDims = kind === 'cruise_terminal' ? null : getAiDefaultMultiTileDims(kind);
   if (needsWaterIntake(kind) && !touchesIntakeWater(tiles, x, y, fixedDims?.w ?? 1, fixedDims?.h ?? 1)) return -Infinity; // pumps / outfalls
   // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
   if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
@@ -2772,7 +2874,13 @@ export function findBuildSiteForCiv(
   let bestScore = -Infinity;
   const radius = kind === 'town_hall' ? 22 : 17;
   // Landmarks sit near the centre
-  const landmark = kind === 'museum' || kind === 'art_museum' || kind === 'natural_history_museum' || kind === 'cathedral' || kind === 'observation_tower';
+  const landmark =
+    kind === 'museum' ||
+    kind === 'art_museum' ||
+    kind === 'natural_history_museum' ||
+    kind === 'cathedral' ||
+    kind === 'observation_tower' ||
+    kind === 'grand_hotel';
   const nearStreets =
     requiresRoadConnection(kind) && !!civ.capital && hasRoadNearby(ctx, civ.capital.x, civ.capital.y, 4);
   siteStampCounter = (siteStampCounter + 1) >>> 0;
@@ -2806,7 +2914,7 @@ export function findBuildSiteForCiv(
         if (d < 1.2) continue;
 
         let score = (kind === 'town_hall' ? 26 - Math.abs(d - 13) * 1.1 : 20 - Math.abs(d - 5.5) * 0.9) + shared;
-        if (kind === 'airdock' && d >= 3) score += 7;
+        if ((kind === 'airdock' || kind === 'regional_airport' || kind === 'international_airport') && d >= 3) score += 7;
         if (landmark && d <= 9) score += 8;
         score += ctx.rng() * 3;
 
@@ -2967,6 +3075,11 @@ export interface CivStructureCounts {
   campsites: number;
   themeParkCount: number;
   leisureGoldBonus: number;
+  regionalAirports: number;
+  intlAirports: number;
+  cruiseTerminals: number;
+  tourBusDepots: number;
+  grandHotels: number;
 }
 
 export function createEmptyCounts(): CivStructureCounts {
@@ -3096,6 +3209,11 @@ export function createEmptyCounts(): CivStructureCounts {
     campsites: 0,
     themeParkCount: 0,
     leisureGoldBonus: 0,
+    regionalAirports: 0,
+    intlAirports: 0,
+    cruiseTerminals: 0,
+    tourBusDepots: 0,
+    grandHotels: 0,
   };
 }
 
@@ -3316,6 +3434,16 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (t.structure === 'airdock') {
     c.airports++;
     c.airportYieldDelta += (lotAreaRatio('airdock', mw, mh) - 1) * 0.65;
+  } else if (t.structure === 'regional_airport') {
+    c.regionalAirports++;
+  } else if (t.structure === 'international_airport') {
+    c.intlAirports++;
+  } else if (t.structure === 'cruise_terminal') {
+    c.cruiseTerminals++;
+  } else if (t.structure === 'tour_bus_depot') {
+    c.tourBusDepots++;
+  } else if (t.structure === 'grand_hotel') {
+    c.grandHotels++;
   }
   else if (t.structure === 'park') {
     c.parks++;
@@ -3543,6 +3671,9 @@ function computeRawYields(
   wood: number;
   stone: number;
   gold: number;
+  tourismGrossGold: number;
+  tourismUpkeepGold: number;
+  tourismNetGold: number;
   lore: number;
   structureFaith: number;
   chosenFaith: number;
@@ -3703,11 +3834,18 @@ function computeRawYields(
   const ecoBonusGold = eco
     ? eco.b2bMatchedProcessors * 0.65 + eco.anchorStoreHalos * 0.55 + Math.round((eco.hospitalityFootfallBonusPct / 100) * 3)
     : 0;
+  const ecoShopMult = clamp(eco?.weightedOutputMult ?? 1.0, 0.85, 1.5);
   const tpAttendanceMult = civ.themeParkSynergy?.attendanceMult ?? 1.0;
   const tpSpilloverMult =
     civ.themeParkSynergy && civ.themeParkSynergy.attractionsCount > 0
       ? 1 + Math.min(0.25, (civ.themeParkSynergy.commercialSpilloverPct ?? 0) * 0.0025)
       : 1.0;
+  const tourRep = sys.tourism ?? civ.tourism;
+  const tourEcon = tourRep?.economy;
+  // Avoid double-counting leisureDistrictGold (already rolled into tourismReport.economy.grossTourismGold) with stat.tourismGoldBonus
+  const districtTourismBonus = tourEcon
+    ? Math.max(0, stat.tourismGoldBonus * heritageTourismMult - (tourRep?.leisureDistrictGold ?? 0))
+    : stat.tourismGoldBonus * heritageTourismMult;
   const commercialGold =
     ((stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
@@ -3715,6 +3853,7 @@ function computeRawYields(
       stat.emporiums * 6.5 +
       stat.specialtyComGoldBonus +
       ecoBonusGold) *
+      ecoShopMult *
       tpSpilloverMult +
       stat.leisureGoldBonus * tpAttendanceMult +
       stat.offices * 5.8 * macroOfficeMult * officeMult +
@@ -3726,7 +3865,7 @@ function computeRawYields(
       stat.plazaComGoldBonus +
       stat.cobbleMarketBonus +
       stat.techBonus * officeMult +
-      stat.tourismGoldBonus * heritageTourismMult +
+      districtTourismBonus +
       postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
       stat.nightlifeVenues * 1.2 +
@@ -3775,7 +3914,21 @@ function computeRawYields(
     : 0;
   const dealsEff = computeActiveDealsEffects(civ);
   const regionalCompGold = civ.regionalCompetition?.competitionGoldPerTick ?? 0;
-  const tourismLoopGold = sys.tourism?.totalTourismGold ?? civ.tourism?.totalTourismGold ?? 0;
+  const fallbackTourUpkeep =
+    stat.regionalAirports * 2.5 +
+    stat.intlAirports * 6.0 +
+    stat.cruiseTerminals * 3.0 +
+    stat.tourBusDepots * 1.5;
+  const tourismGrossGold = tourEcon
+    ? tourEcon.grossTourismGold
+    : (tourRep?.totalTourismGold ?? 0);
+  const tourismUpkeepGold = tourEcon
+    ? tourEcon.infrastructureUpkeepGold
+    : fallbackTourUpkeep;
+  const tourismNetGold = tourEcon
+    ? tourEcon.netTourismGold
+    : Number((tourismGrossGold - tourismUpkeepGold).toFixed(2));
+  const tourismLoopGold = tourismNetGold;
   const curationLoreBonus = sys.archaeology?.totalLoreBonus ?? civ.archaeology?.totalLoreBonus ?? 0;
   const curationFaithBonus = sys.archaeology?.totalFaithBonus ?? civ.archaeology?.totalFaithBonus ?? 0;
   const peakingFuelCost = civ.utilityPeakReport?.peakingFuelCostGold ?? 0;
@@ -3867,7 +4020,20 @@ function computeRawYields(
     deityMods.faithRateMult *
     factionMods.faithMult *
     charterMods.faithMult;
-  return { food, foodConsumed, netFood, wood, stone, gold, lore, structureFaith, chosenFaith };
+  return {
+    food,
+    foodConsumed,
+    netFood,
+    wood,
+    stone,
+    gold,
+    tourismGrossGold,
+    tourismUpkeepGold,
+    tourismNetGold,
+    lore,
+    structureFaith,
+    chosenFaith,
+  };
 }
 
 function evaluateTileUpgradeFactors(
@@ -4018,6 +4184,9 @@ export interface EconomyBreakdown {
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
   tradeGoldPerTick: number;
+  tourismGrossGoldPerTick: number;
+  tourismUpkeepGoldPerTick: number;
+  tourismNetGoldPerTick: number;
   lorePerTick: number;
   faithPerTick: number;
   systems: CitySystemsReport;
@@ -4091,6 +4260,9 @@ export function computeEconomyBreakdown(
     ),
     ordinanceUpkeepPerTick: round1(sys.ordinanceUpkeepPerTick),
     tradeGoldPerTick: round1(tradeGold),
+    tourismGrossGoldPerTick: round1(raw.tourismGrossGold),
+    tourismUpkeepGoldPerTick: round1(raw.tourismUpkeepGold),
+    tourismNetGoldPerTick: round1(raw.tourismNetGold),
     lorePerTick: round1(raw.lore),
     faithPerTick: round1(raw.chosenFaith),
     systems: sys,
@@ -4107,6 +4279,7 @@ export function computeEconomyBreakdown(
             stat.docks +
             stat.cargoSeaports +
             stat.airports +
+            stat.grandHotels +
             stat.stockExchanges +
             stat.spaceports
         )
@@ -4143,6 +4316,10 @@ export function computeEconomyBreakdown(
         stat.manors +
         stat.grandCentrals +
         stat.ferryTerminals +
+        stat.regionalAirports +
+        stat.intlAirports +
+        stat.cruiseTerminals +
+        stat.tourBusDepots +
         stat.megaWonders +
         stat.wonders,
       defense: stat.barracks + stat.towers + stat.citadels + stat.seaForts + stat.walls,
@@ -5481,6 +5658,33 @@ export function chooseAiBuild(
   pick('mage_tower', own('mage_tower', stat.sanctums) < 1 && era >= 2);
   pick('airdock', own('airdock', stat.airports) < 1 && era >= 3);
   pick(
+    'grand_hotel',
+    cpu &&
+      era >= 2 &&
+      pop >= 55 &&
+      own('grand_hotel', stat.grandHotels) < Math.min(3, 1 + Math.floor(pop / 120))
+  );
+  pick(
+    'tour_bus_depot',
+    cpu &&
+      era >= 2 &&
+      pop >= 64 &&
+      own('tour_bus_depot', stat.tourBusDepots) < 1 &&
+      stat.museums + stat.grandHotels + stat.regionalAirports + stat.cruiseTerminals + stat.themeParkCount >= 1
+  );
+  pick(
+    'regional_airport',
+    () => cpu && era >= 2 && pop >= 72 && own('regional_airport', stat.regionalAirports) < 1 && !!siteFor('regional_airport')
+  );
+  pick(
+    'cruise_terminal',
+    () => cpu && era >= 2 && pop >= 78 && own('cruise_terminal', stat.cruiseTerminals) < 1 && !!siteFor('cruise_terminal')
+  );
+  pick(
+    'international_airport',
+    () => cpu && era >= 3 && pop >= 135 && own('international_airport', stat.intlAirports) < 1 && !!siteFor('international_airport')
+  );
+  pick(
     'watchtower',
     have('watchtower', stat.towers) < (cpu ? tgt('watchtower') : 2) + (civ.doctrine === 'conquest' ? 1 : 0)
   );
@@ -6456,9 +6660,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       });
     };
 
-    // Line-bound O(1) transit fleet spawning (bus, tram, train, el_rail, freight_train) up to line.fleetSize
+    // Line-bound O(1) transit fleet spawning (bus, tour_bus, tram, train, el_rail, freight_train) up to line.fleetSize
     const lineRoleForMode = (mode: string): UnitRole | null => {
       if (mode === 'bus') return 'bus';
+      if (mode === 'tour_bus') return 'tour_bus';
       if (mode === 'tram') return 'tram';
       if (mode === 'rail' || mode === 'el_rail') return 'train';
       if (mode === 'freight_rail') return 'freight_train';
@@ -6490,12 +6695,12 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           y: sp.y + 0.5,
           tx: sp.x + 0.5,
           ty: sp.y + 0.5,
-          state: k % 2 === 0 ? 'move' : 'return',
+          state: line.loop || k % 2 === 0 ? 'move' : 'return',
           homeX: line.from.x,
           homeY: line.from.y,
           lineId: line.id,
           routeWaypointIdx: wpIdx,
-          routeDir: k % 2 === 0 ? 1 : -1,
+          routeDir: line.loop || k % 2 === 0 ? 1 : -1,
           carryType: 'none',
           carryAmount: 0,
           hp: role === 'train' || role === 'freight_train' ? 140 : 90,
@@ -6657,6 +6862,74 @@ export function stepCivilizationsTick(ctx: WorldContext): {
                 carryAmount: 0,
                 hp: 150,
                 maxHp: 150,
+                attack: 0,
+                cooldown: 0,
+                era: civ.era,
+                animPhase: ctx.rng() * 6,
+                stateTimer: 0.1,
+              });
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // Spawn Ocean Cruise Ships from active non-blockaded 3x2 Coastal Cruise Terminals
+    if (stat.cruiseTerminals > 0 && ctx.units.length < 260) {
+      const cruiseCap = Math.min(4, stat.cruiseTerminals * 2);
+      const existingCruiseShips = ctx.units.filter(
+        (u) => u.civId === civ.id && u.role === 'cruise_ship'
+      ).length;
+      if (existingCruiseShips < cruiseCap) {
+        const activeTerminals: Tile[] = [];
+        for (let si = 0; si < civStructTiles.length; si++) {
+          const pt = civStructTiles[si];
+          if (
+            pt.ownerCivId === civ.id &&
+            pt.structure === 'cruise_terminal' &&
+            pt.buildProgress >= 100 &&
+            isMultiTilePrimary(pt) &&
+            !pt.blockaded
+          ) {
+            activeTerminals.push(pt);
+          }
+        }
+        if (activeTerminals.length > 0) {
+          const startIdx = existingCruiseShips % activeTerminals.length;
+          for (let ai = 0; ai < activeTerminals.length; ai++) {
+            const port = activeTerminals[(startIdx + ai) % activeTerminals.length];
+            const { w: mw, h: mh } = getMultiTileSize(port);
+            let waterSpot: Tile | null = null;
+            for (let dy = -1; dy <= mh && !waterSpot; dy++) {
+              for (let dx = -1; dx <= mw && !waterSpot; dx++) {
+                if (dx >= 0 && dx < mw && dy >= 0 && dy < mh) continue;
+                const nx = port.x + dx;
+                const ny = port.y + dy;
+                if (
+                  inBounds(nx, ny) &&
+                  isNavigableWater(ctx.tiles[ny][nx]) &&
+                  hasOpenHarborWater(ctx, civ.id, port, nx, ny, 8)
+                ) {
+                  waterSpot = ctx.tiles[ny][nx];
+                }
+              }
+            }
+            if (waterSpot) {
+              ctx.spawnUnit({
+                role: 'cruise_ship',
+                civId: civ.id,
+                x: waterSpot.x + 0.5,
+                y: waterSpot.y + 0.5,
+                tx: waterSpot.x + 0.5,
+                ty: waterSpot.y + 0.5,
+                state: 'idle',
+                homeX: port.x,
+                homeY: port.y,
+                carryType: 'none',
+                carryAmount: 0,
+                hp: 180,
+                maxHp: 180,
                 attack: 0,
                 cooldown: 0,
                 era: civ.era,
@@ -7131,7 +7404,10 @@ function hasOpenHarborWater(
     }
   }
 
-  const targets = findCargoShipTargets(ctx, civId, { x: port.x, y: port.y });
+  const targets =
+    port.structure === 'cruise_terminal'
+      ? findCruiseShipTargets(ctx.tiles, port.x, port.y, civId, ctx.civs)
+      : findCargoShipTargets(ctx, civId, { x: port.x, y: port.y });
   for (let i = 0; i < targets.length; i++) {
     const tgt = targets[i];
     if (visited.has(tgt.y * MAP_SIZE + tgt.x)) return true;
@@ -7148,7 +7424,8 @@ function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization): Tile 
         (t.structure === 'dock' ||
           t.structure === 'sea_fort' ||
           t.structure === 'ferry_terminal' ||
-          t.structure === 'cargo_seaport') &&
+          t.structure === 'cargo_seaport' ||
+          t.structure === 'cruise_terminal') &&
         t.buildProgress >= 100
       ) {
         if (isNavigableWater(t)) return t;

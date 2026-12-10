@@ -34,6 +34,7 @@ export interface TransitModeSpec {
 
 export const TRANSIT_MODE_SPECS: Record<TransitMode, TransitModeSpec> = {
   bus: { cruise: 1.5, accel: 1.4, dwell: 1.5, terminusDwell: 2.6 },
+  tour_bus: { cruise: 1.25, accel: 1.2, dwell: 2.4, terminusDwell: 3.5 },
   tram: { cruise: 1.7, accel: 1.1, dwell: 1.6, terminusDwell: 3.0 },
   metro: { cruise: 2.6, accel: 1.3, dwell: 1.5, terminusDwell: 3.0 },
   el_rail: { cruise: 2.6, accel: 1.2, dwell: 1.8, terminusDwell: 3.0 },
@@ -64,6 +65,7 @@ export const TRANSIT_MODE_PALETTE: Record<TransitMode, readonly string[]> = {
   el_rail: ['#7c5cc4', '#c2410c', '#0f766e'],
   tram: ['#e6b333', '#b8382f', '#2e8b57'],
   bus: ['#1d6fb8', '#d9480f', '#15803d', '#b91c1c'],
+  tour_bus: ['#c42636', '#d97706', '#be185d', '#b45309'],
   metro: ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2'],
   freight_rail: ['#c2410c', '#3b5b7a', '#4d7c0f'],
   ferry: ['#38bdf8', '#0ea5e9'],
@@ -88,6 +90,7 @@ export function transitLineColorHex(line: Pick<TransitLine, 'id' | 'mode' | 'col
 
 export const TRANSIT_MODE_ICON: Record<TransitMode, string> = {
   bus: '🚌',
+  tour_bus: '🚍',
   tram: '🚋',
   metro: '🚇',
   el_rail: '🚝',
@@ -128,7 +131,7 @@ export function isRunningSurface(mode: TransitMode, t: Tile | undefined): boolea
       Boolean(t.hasRailCrossing)
     );
   }
-  if (mode === 'bus' || mode === 'tram') {
+  if (mode === 'bus' || mode === 'tour_bus' || mode === 'tram') {
     return (
       t.structure === 'road' ||
       t.structure === 'bridge' ||
@@ -229,8 +232,9 @@ export function planLineRoute(line: Pick<TransitLine, 'mode' | 'path' | 'stops'>
         isStationTile(tiles[p.y]?.[p.x + 1])
       );
     }
-    if (mode === 'bus' || mode === 'tram') {
+    if (mode === 'bus' || mode === 'tour_bus' || mode === 'tram') {
       if (line.stops?.some((s) => s.x === p.x && s.y === p.y)) return true;
+      if (mode === 'tour_bus') return Boolean(t.hasTourBusStop || t.manualStopKind === 'tour_bus');
       if (mode === 'bus') return Boolean(t.hasBusStop || t.manualStopKind === 'bus');
       return t.manualStopKind === 'tram';
     }
@@ -607,6 +611,10 @@ export function consistFor(mode: TransitMode, articulatedBus: boolean, maxLen: n
             { arch: 'bus_trailer', flip: false, tint: L },
           ]
         : [{ arch: 'bus', flip: false, tint: L }];
+      break;
+    case 'tour_bus':
+      // Open-top double-decker coach: always a single rigid vehicle, never an articulated trailer
+      spec = [{ arch: 'bus', flip: false, tint: L }];
       break;
     default:
       spec = [{ arch: mode === 'ferry' ? 'ferry' : 'bus', flip: false, tint: L }];

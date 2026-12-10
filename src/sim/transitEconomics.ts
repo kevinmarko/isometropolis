@@ -247,6 +247,7 @@ export function getModeVehicleCapacity(mode: TransitMode): number {
     case 'freight_rail':
       return 68;
     case 'tram':
+    case 'tour_bus':
       return 44;
     case 'ferry':
       return 34;
@@ -266,6 +267,7 @@ function getModeBaseHeadway(mode: TransitMode, pathLen: number): number {
     case 'freight_rail':
       return 12 + pathLen * 0.25;
     case 'tram':
+    case 'tour_bus':
       return 10 + pathLen * 0.28;
     case 'ferry':
       return 13 + pathLen * 0.35;
@@ -315,6 +317,9 @@ export function transitLineUpgradeCost(mode: TransitMode, currentLevel: number):
     case 'tram':
       base = 34;
       break;
+    case 'tour_bus':
+      base = 32;
+      break;
     case 'bus':
     default:
       base = 28;
@@ -351,6 +356,7 @@ export function getLineStationTerminalMult(line: TransitLine, tiles?: Tile[][]):
       st === 'grand_central' ||
       st === 'metro_station' ||
       st === 'transit_depot' ||
+      st === 'tour_bus_depot' ||
       st === 'ferry_terminal' ||
       st === 'dock' ||
       st === 'freight_depot' ||
@@ -414,7 +420,7 @@ export function getLineCorridorSpeedMult(line: TransitLine, tiles?: Tile[][]): n
       } else if (t.structure === 'rail_track' || t.structure === 'rail_bridge') {
         lv = t.level || 1;
       }
-    } else if (line.mode === 'bus' || line.mode === 'tram') {
+    } else if (line.mode === 'bus' || line.mode === 'tram' || line.mode === 'tour_bus') {
       if (t.structure === 'road' || t.structure === 'bridge') {
         lv = t.level || 1;
       }
@@ -496,6 +502,8 @@ export function getModeMinPerTile(mode: TransitMode): number {
       return 0.38;
     case 'tram':
       return 0.65;
+    case 'tour_bus':
+      return 0.85;
     case 'ferry':
       return 0.6;
     case 'bus':
@@ -532,6 +540,10 @@ export interface TransitEconomicsContext {
   dayTime: number;
   rushPhase?: RushHourPhase;
   isNight?: boolean;
+  /** Civ's active tourist count (lifts sightseeing `tour_bus` ridership proportionally). */
+  tourismVisitors?: number;
+  /** Optional civilization reference for reading `civ.tourism?.visitorsTotal` directly. */
+  civ?: Pick<Civilization, 'tourism'>;
   activeGarages?: ReadonlyArray<{
     x: number;
     y: number;
@@ -621,6 +633,10 @@ export function evaluateTransitLineEconomics(
           Boolean(rawT?.transferHub) ||
           t.structure === 'grand_central' ||
           t.structure === 'metro_station' ||
+          t.structure === 'regional_airport' ||
+          t.structure === 'international_airport' ||
+          t.structure === 'cruise_terminal' ||
+          t.structure === 'tour_bus_depot' ||
           Boolean(t.hasSubwayStation) ||
           Boolean(rawT?.hasSubwayStation))
       ) {
@@ -706,11 +722,17 @@ export function evaluateTransitLineEconomics(
 
   // Phase 2: when the solver assigned real commute trips to the line, ridership is those trips (fleet, fare, schedule
   // and transfer-hub effects are already in the mode choice that produced them); else the old riders estimate.
+  const tourismVisitors = Math.max(
+    0,
+    context.tourismVisitors ?? context.civ?.tourism?.visitorsTotal ?? 0
+  );
+  const tourBusVisitorLift =
+    line.mode === 'tour_bus' && tourismVisitors > 0 ? Math.round(tourismVisitors * 0.28) : 0;
   const tripBased = typeof line.tripRiders === 'number' && Number.isFinite(line.tripRiders);
   // Event crowds (stadium / opera surges, TransitLine.eventSurgeRiders) ride on top of the commute trips
   const baseDemandRiders = tripBased
-    ? Math.max(0, Math.round(line.tripRiders! * TRIP_RIDER_SCALE + (line.eventSurgeRiders ?? 0)))
-    : Math.max(1, Math.round(line.riders * fleetInducedMult * fareRiderMult * scheduleRiderMult));
+    ? Math.max(0, Math.round(line.tripRiders! * TRIP_RIDER_SCALE + (line.eventSurgeRiders ?? 0) + tourBusVisitorLift))
+    : Math.max(1, Math.round(line.riders * fleetInducedMult * fareRiderMult * scheduleRiderMult + tourBusVisitorLift));
   const unconstrainedRiders = tripBased
     ? baseDemandRiders
     : Math.max(1, Math.round(baseDemandRiders * (1 + stationTransferBonus)));
@@ -743,17 +765,20 @@ export function evaluateTransitLineEconomics(
       : unconstrainedRiders;
 
   const fareTierMult = line.fareTier === 'free' ? 0 : line.fareTier === 'premium' ? 1.5 : 1.0;
+  const modeFareMult = line.mode === 'tour_bus' ? 1.8 : 1.0;
   const baseCostPerVehicle =
     line.mode === 'rail' ||
     line.mode === 'metro' ||
     line.mode === 'el_rail' ||
     line.mode === 'freight_rail'
       ? 4
-      : 2;
+      : line.mode === 'tour_bus'
+        ? 2.6
+        : 2;
   const costPerVehicle = baseCostPerVehicle * (1 + (capLv - 1) * 0.15);
 
   const fareRevenue = Number(
-    (effectiveRiders * 0.22 * fareTierMult * fareYieldMult).toFixed(1)
+    (effectiveRiders * 0.22 * fareTierMult * fareYieldMult * modeFareMult).toFixed(1)
   );
   const operatingCost = Number((fleet * costPerVehicle * scheduleDef.upkeepMult).toFixed(1));
 

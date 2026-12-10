@@ -20,6 +20,7 @@ export interface MacroCycleDef {
   seaportGoldMult: number;
   officeGoldMult: number;
   harvestMult: number;
+  tourismGoldMult: number;
   /** Not applied to construction costs yet (kept at 1.0 so saves keep their shape); no summary advertises it. */
   buildMaterialCostMult: number;
   summary: string;
@@ -44,6 +45,7 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     seaportGoldMult: 1.0,
     officeGoldMult: 1.0,
     harvestMult: 1.0,
+    tourismGoldMult: 1.05,
     buildMaterialCostMult: 1.0,
     summary: 'Steady regional trade and baseline bond coupons.',
   },
@@ -56,6 +58,7 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     seaportGoldMult: 1.25,
     officeGoldMult: 1.05,
     harvestMult: 1.0,
+    tourismGoldMult: 1.18,
     buildMaterialCostMult: 1.0,
     summary: 'Surging ocean freight (+25% seaport gold, +5% office yield, -1% bond coupon).',
   },
@@ -68,6 +71,7 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     seaportGoldMult: 1.0,
     officeGoldMult: 1.0,
     harvestMult: 1.0,
+    tourismGoldMult: 0.94,
     buildMaterialCostMult: 1.0,
     summary: 'Tight timber and quarry supply tightens credit (+1% bond coupon).',
   },
@@ -80,6 +84,7 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     seaportGoldMult: 1.05,
     officeGoldMult: 1.24,
     harvestMult: 1.0,
+    tourismGoldMult: 1.1,
     buildMaterialCostMult: 1.0,
     summary: 'Commercial innovation boom (+24% office gold, +5% seaport gold, -1% bond coupon).',
   },
@@ -92,6 +97,7 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     seaportGoldMult: 1.0,
     officeGoldMult: 1.0,
     harvestMult: 1.25,
+    tourismGoldMult: 1.04,
     buildMaterialCostMult: 1.0,
     summary: 'Abundant granaries and timber yards (+25% harvest yield).',
   },
@@ -104,6 +110,7 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     seaportGoldMult: 0.9,
     officeGoldMult: 0.92,
     harvestMult: 1.0,
+    tourismGoldMult: 0.86,
     buildMaterialCostMult: 1.0,
     summary: 'Tightening regional liquidity (+2% bond coupon, -10% seaport gold, -8% office gold).',
   },
@@ -142,6 +149,7 @@ export function buildMacroCycleState(
     seaportGoldMult: def.seaportGoldMult,
     officeGoldMult: def.officeGoldMult,
     harvestMult: def.harvestMult,
+    tourismGoldMult: def.tourismGoldMult,
     buildMaterialCostMult: def.buildMaterialCostMult,
     headline: formatMacroHeadline(safeCurrent, safeNext),
   };
@@ -188,6 +196,10 @@ export function cloneMacroCycle(m?: MacroCycleState): MacroCycleState | undefine
       typeof m.harvestMult === 'number' && Number.isFinite(m.harvestMult)
         ? m.harvestMult
         : def.harvestMult,
+    tourismGoldMult:
+      typeof m.tourismGoldMult === 'number' && Number.isFinite(m.tourismGoldMult)
+        ? m.tourismGoldMult
+        : def.tourismGoldMult,
     buildMaterialCostMult:
       typeof m.buildMaterialCostMult === 'number' && Number.isFinite(m.buildMaterialCostMult)
         ? m.buildMaterialCostMult
@@ -232,6 +244,7 @@ export function stepMacroEconomyTick(ctx: WorldContext): MacroCycleState {
     state.seaportGoldMult = def.seaportGoldMult;
     state.officeGoldMult = def.officeGoldMult;
     state.harvestMult = def.harvestMult;
+    state.tourismGoldMult = def.tourismGoldMult;
     state.buildMaterialCostMult = def.buildMaterialCostMult;
     state.headline = formatMacroHeadline(nextKind, upcomingForecast);
 

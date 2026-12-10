@@ -36,7 +36,7 @@ export const DOMINANT_SHARE = 0.5;
 /** Transit coverage (0..100) from which a spot counts as having transit nearby. */
 export const TRANSIT_NEARBY = 30;
 
-export type HotspotCause = 'commute_crunch' | 'shopping_crowd' | 'night_out' | 'through_traffic' | 'mixed';
+export type HotspotCause = 'commute_crunch' | 'shopping_crowd' | 'night_out' | 'through_traffic' | 'tourism_crowd' | 'mixed';
 export type HotspotLevel = 'jam' | 'heavy' | 'watch';
 /** What a fix asks the player to build (the UI picks an icon and wording from it). */
 export type FixKind = 'transit' | 'widen' | 'bypass' | 'garage' | 'walkbike' | 'zoning' | 'pricing';
@@ -170,7 +170,15 @@ function causeFor(mix: Record<TripPurpose, number>, roadKind: string): HotspotCa
   if (share('longhaul') >= 0.3 || (roadKind === 'highway' && share('longhaul') >= 0.2)) return 'through_traffic';
   const dom = dominantPurpose(mix);
   if (share(dom) < DOMINANT_SHARE) return 'mixed';
-  return dom === 'work' ? 'commute_crunch' : dom === 'errand' ? 'shopping_crowd' : dom === 'leisure' ? 'night_out' : 'through_traffic';
+  return dom === 'work'
+    ? 'commute_crunch'
+    : dom === 'errand'
+      ? 'shopping_crowd'
+      : dom === 'leisure'
+        ? 'night_out'
+        : dom === 'tourism'
+          ? 'tourism_crowd'
+          : 'through_traffic';
 }
 
 function fixesFor(cause: HotspotCause, roadKind: string, transitNearby: boolean, level: HotspotLevel): TrafficFix[] {
@@ -207,6 +215,11 @@ function fixesFor(cause: HotspotCause, roadKind: string, transitNearby: boolean,
       out.push({ kind: 'transit', text: 'Add a fast rail or express link between the far ends of the city' });
       widen();
       break;
+    case 'tourism_crowd':
+      out.push({ kind: 'transit', text: 'Run a Tour Bus loop or express rail linking airports, cruise piers and landmarks' });
+      out.push({ kind: 'walkbike', text: 'Add pedestrian streets or Tour Bus stops near attractions so visitors leave cars behind' });
+      out.push({ kind: 'garage', text: 'Build a parking garage beside major hotels and sightseeing districts' });
+      break;
     default:
       widen();
       out.push(
@@ -225,6 +238,7 @@ const CAUSE_TITLE: Record<HotspotCause, string> = {
   shopping_crowd: 'Shopping crowd',
   night_out: 'Night-out crowd',
   through_traffic: 'Through traffic',
+  tourism_crowd: 'Sightseeing rush',
   mixed: 'Mixed traffic',
 };
 export function causeTitle(c: HotspotCause): string {
@@ -234,7 +248,7 @@ export function causeTitle(c: HotspotCause): string {
 /** The day in four phases: trips on the road by purpose, from the daily trips the solver reported. */
 export function buildPhaseProfile(stats: CommuteStats | undefined): PhaseProfile[] {
   return RUSH_PHASES.map((phase) => {
-    const trips = { work: 0, errand: 0, leisure: 0, longhaul: 0 } as Record<TripPurpose, number>;
+    const trips = { work: 0, errand: 0, leisure: 0, longhaul: 0, tourism: 0 } as Record<TripPurpose, number>;
     let total = 0;
     for (const p of TRIP_PURPOSES) {
       const daily = stats?.byPurpose?.[p]?.dailyTrips ?? 0;
@@ -357,7 +371,7 @@ export function diagnoseTraffic(input: DiagnosisInput, civId: number, stats?: Co
           for (let p = 0; p < PURPOSE_COUNT; p++) sums[p] += byP![p][m];
         }
         const sumAll = sums.reduce((a, b) => a + b, 0);
-        const mix = { work: 0, errand: 0, leisure: 0, longhaul: 0 } as Record<TripPurpose, number>;
+        const mix = { work: 0, errand: 0, leisure: 0, longhaul: 0, tourism: 0 } as Record<TripPurpose, number>;
         for (let p = 0; p < PURPOSE_COUNT; p++) mix[TRIP_PURPOSES[p]] = sumAll > 0 ? Math.round((sums[p] / sumAll) * 100) : 0;
         const wx = worst % MAP_SIZE;
         const wy = (worst / MAP_SIZE) | 0;

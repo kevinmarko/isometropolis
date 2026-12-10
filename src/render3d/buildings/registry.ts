@@ -14,6 +14,7 @@ import { NIGHTLIFE_BUILDERS, NightlifeBuilderType } from './nightlife.ts';
 import { BUSINESS_BUILDERS, BusinessStructureType } from './businesses.ts';
 import { PARK_ATTRACTION_BUILDERS, ParkAttractionStructureType } from './parksAndAttractions.ts';
 import { VENUE_BUILDERS, VenueStructureType } from './venues.ts';
+import { TOURISM_TRANSPORT_BUILDERS, TourismTransportStructureType } from './tourismTransport.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -85,7 +86,8 @@ export type M2BuildingStructureType =
   | NightlifeBuilderType
   | VenueStructureType
   | BusinessStructureType
-  | ParkAttractionStructureType;
+  | ParkAttractionStructureType
+  | TourismTransportStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -98,6 +100,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...VENUE_BUILDERS,
   ...BUSINESS_BUILDERS,
   ...PARK_ATTRACTION_BUILDERS,
+  ...TOURISM_TRANSPORT_BUILDERS,
 };
 
 /**
@@ -558,6 +561,12 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   ferris_wheel: 'building',
   water_park: 'building',
   theme_plaza: 'building',
+  // Tourism gateways & flagship hospitality (buildings/tourismTransport.ts)
+  regional_airport: 'building',
+  international_airport: 'building',
+  cruise_terminal: 'building',
+  tour_bus_depot: 'building',
+  grand_hotel: 'building',
 };
 
 export function assertStructureCoverage(): {

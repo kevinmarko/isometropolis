@@ -19,7 +19,7 @@ import type { RushHourPhase, TripPurpose } from '../types.ts';
 
 export type { TripPurpose };
 
-export const TRIP_PURPOSES: readonly TripPurpose[] = ['work', 'errand', 'leisure', 'longhaul'];
+export const TRIP_PURPOSES: readonly TripPurpose[] = ['work', 'errand', 'leisure', 'longhaul', 'tourism'];
 export const PURPOSE_COUNT = TRIP_PURPOSES.length;
 
 export const RUSH_PHASES: readonly RushHourPhase[] = ['morning_rush', 'midday_freight', 'evening_rush', 'quiet_night'];
@@ -95,6 +95,18 @@ export const TRIP_PURPOSE_DEFS: Record<TripPurpose, TripPurposeDef> = {
     maxDests: 2,
     phase: { morning_rush: 0.5, midday_freight: 1, evening_rush: 0.6, quiet_night: 0.25 },
   },
+  tourism: {
+    id: 'tourism',
+    label: 'Tourism',
+    plain: 'Sightseeing',
+    icon: '🧳',
+    color: '#ec4899',
+    attractor: 'fun',
+    decayTiles: 24,
+    rate: 0.14,
+    maxDests: 6,
+    phase: { morning_rush: 0.7, midday_freight: 1.25, evening_rush: 1.15, quiet_night: 0.65 },
+  },
 };
 
 export function purposeIndex(p: TripPurpose): number {
@@ -113,7 +125,7 @@ export function dailyTripsFor(p: TripPurpose, commuters: number): number {
 
 /** Trips of every purpose that are on the road in a phase, for `commuters` residents. */
 export function phaseTripVolume(commuters: number, phase: RushHourPhase): Record<TripPurpose, number> {
-  const out = { work: 0, errand: 0, leisure: 0, longhaul: 0 } as Record<TripPurpose, number>;
+  const out = { work: 0, errand: 0, leisure: 0, longhaul: 0, tourism: 0 } as Record<TripPurpose, number>;
   for (const p of TRIP_PURPOSES) out[p] = dailyTripsFor(p, commuters) * purposeIntensity(p, phase);
   return out;
 }

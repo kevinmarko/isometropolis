@@ -528,6 +528,7 @@ export class ModalsController {
       if (op === 'auto-line') {
         const modeMinEra: Record<TransitMode, EraId> = {
           bus: 2,
+          tour_bus: 2,
           tram: 2,
           ferry: 2,
           rail: 2,
@@ -550,6 +551,7 @@ export class ModalsController {
             if (t.multiTileOrigin && (t.multiTileOrigin.x !== x || t.multiTileOrigin.y !== y)) continue;
             if (
               t.structure === 'transit_depot' ||
+              t.structure === 'tour_bus_depot' ||
               t.structure === 'train_station' ||
               t.structure === 'grand_central' ||
               t.structure === 'metro_station' ||
@@ -558,6 +560,7 @@ export class ModalsController {
               t.structure === 'dock' ||
               t.structure === 'freight_depot' ||
               t.hasSubwayStation ||
+              t.hasTourBusStop ||
               isViaductStation(t) ||
               t.manualStopKind
             ) {
@@ -579,6 +582,8 @@ export class ModalsController {
           Boolean(t && (isRailHub(t.structure) || isViaductStation(t)));
         const isMetroHub = (t: (typeof state.tiles)[number][number] | undefined) =>
           Boolean(t && (t.structure === 'metro_station' || t.structure === 'transit_portal' || t.hasSubwayStation));
+        const isTourBusHub = (t: (typeof state.tiles)[number][number] | undefined) =>
+          Boolean(t && (t.structure === 'tour_bus_depot' || t.hasTourBusStop || t.manualStopKind === 'tour_bus'));
 
         const inferModesForPair = (a: Coord, b: Coord): TransitMode[] => {
           const at = state.tiles[a.y]?.[a.x];
@@ -604,6 +609,9 @@ export class ModalsController {
             modes.push('tram');
           }
           if (!isWaterHub(at?.structure) && !isWaterHub(bt?.structure)) {
+            if (isTourBusHub(at) || isTourBusHub(bt)) {
+              modes.push('tour_bus');
+            }
             modes.push('bus');
           }
           return modes;
@@ -650,6 +658,7 @@ export class ModalsController {
                 pt.structure === 'roundabout' ||
                 pt.structure === 'toll_booth' ||
                 pt.structure === 'transit_depot' ||
+                pt.structure === 'tour_bus_depot' ||
                 pt.structure === 'town_hall'
             );
           };
@@ -684,7 +693,8 @@ export class ModalsController {
               if (!isReachable(a, b, mode)) continue;
               if (state.createTransitLine({ civId: chosen.id, mode, from: a, to: b })) {
                 this.renderCityHall();
-                this.deps.onStateMutated(`Created custom ${mode.toUpperCase()} line.`, 'place');
+                const modeLabel = mode === 'tour_bus' ? 'Tour Bus' : mode.toUpperCase();
+                this.deps.onStateMutated(`Created custom ${modeLabel} line.`, 'place');
                 return;
               }
             }
@@ -1515,6 +1525,7 @@ export class ModalsController {
               <strong>🚦 Mode Split &amp; Network Performance</strong>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${surgeBtnHtml}
+                <button type="button" class="mini-btn" data-transit-op="open-builder" data-line-mode="tour_bus" title="Click Tour Bus stops, Airports, Cruise Piers, Hotels &amp; Sightseeing landmarks to build a Tour Bus loop">🚍 + New Tour Bus</button>
                 <button type="button" class="mini-btn" data-transit-op="auto-line">+ Connect Custom Line</button>
               </div>
             </div>
@@ -1531,11 +1542,12 @@ export class ModalsController {
           </div>`
         : `<div class="regional-card" style="margin-bottom:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span class="insp-k">Build Roads, Transit Depots, Rail Stations, Tram Stops, or Ferry Terminals to track OD Mode Split.</span>
+              <span class="insp-k">Build Roads, Transit Depots, Tour Bus Hubs, Rail Stations, Tram Stops, or Ferry Terminals to track OD Mode Split.</span>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${surgeBtnHtml}
                 <button type="button" class="mini-btn" data-transit-op="open-builder" data-line-mode="metro" title="Click subway stations on the map to build a custom Metro line">🗺️ + New Metro Line</button>
                 <button type="button" class="mini-btn" data-transit-op="open-builder" data-line-mode="rail" title="Click train stations on the map to build a custom Rail line">🚆 + New Rail Line</button>
+                <button type="button" class="mini-btn" data-transit-op="open-builder" data-line-mode="tour_bus" title="Click Tour Bus stops, Airports, Cruise Piers, Hotels &amp; Sightseeing landmarks to build a Tour Bus loop">🚍 + New Tour Bus</button>
                 <button type="button" class="mini-btn" data-transit-op="auto-line" title="Auto-connect the next unlinked corridor">+ Quick Auto-Link</button>
               </div>
             </div>
@@ -1577,7 +1589,9 @@ export class ModalsController {
                 const schedLabel = TRANSIT_SCHEDULE_DEFS[sched]?.shortLabel ?? '🕒 All-Day';
                 const headway = l.headwayMin ?? 10;
                 const hasHubBonus = (l.stationTransferBonus ?? 0) > 0 || Boolean(l.isTransferHub);
-                const label = l.name ?? `${l.mode.toUpperCase()} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
+                const modeIcon = (l.mode === 'tour_bus' ? '🚍' : TRANSIT_MODE_ICON[l.mode]) ?? '';
+                const modeLabel = l.mode === 'tour_bus' ? 'Tour Bus' : l.mode.toUpperCase();
+                const label = l.name ?? `${modeLabel} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
                 const lineCol = transitLineColor(l);
                 const transfers = new Map<string, TransitLine>();
                 for (const pt of [l.from, ...(l.stops ?? []), l.to]) {
@@ -1591,7 +1605,7 @@ export class ModalsController {
                         .slice(0, 3)
                         .map(
                           (o) =>
-                            `<span style="display:inline-flex;align-items:center;gap:3px;"><span class="civ-dot" style="background:${transitLineColor(o)};width:7px;height:7px;"></span>${esc(o.name ?? o.mode.toUpperCase())}</span>`
+                            `<span style="display:inline-flex;align-items:center;gap:3px;"><span class="civ-dot" style="background:${transitLineColor(o)};width:7px;height:7px;"></span>${esc(o.name ?? (o.mode === 'tour_bus' ? 'Tour Bus' : o.mode.toUpperCase()))}</span>`
                         )
                         .join(' ')}`
                     : '';
@@ -1612,7 +1626,7 @@ export class ModalsController {
                     : '⚠️ not routed: no connected track or road';
                 return `<div class="regional-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <strong><span class="civ-dot" style="background:${lineCol}"></span>${TRANSIT_MODE_ICON[l.mode] ?? ''} ${esc(label)}${l.loop ? ' 🔄' : ''}</strong>
+                    <strong><span class="civ-dot" style="background:${lineCol}"></span>${modeIcon} ${esc(label)}${l.loop ? ' 🔄' : ''}</strong>
                     <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${capLv > 1 ? ` · Cap Lv.${capLv} (${capMultPct}%)` : ''}${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}${transferHtml}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
@@ -1986,6 +2000,14 @@ export class ModalsController {
       return true;
     }
 
+    const tourBuilderBtn = target.closest<HTMLButtonElement>('button[data-open-tour-bus-builder]');
+    if (tourBuilderBtn) {
+      this.handledCurationEvents.add(e);
+      closeTopLayer(this.cityDialog);
+      this.deps.onOpenLineBuilder?.({ mode: 'tour_bus', editLineId: null });
+      return true;
+    }
+
     const focusBtn = target.closest<HTMLButtonElement>('button[data-curation-focus-x]');
     if (focusBtn) {
       this.handledCurationEvents.add(e);
@@ -2136,7 +2158,84 @@ export class ModalsController {
 
     const tour = chosen.tourism ?? sys?.tourism;
     const arch = chosen.archaeology ?? sys?.archaeology;
-    const gw = tour?.arrivalsByGateway ?? { ferry: 0, grandCentral: 0, highway: 0, airdock: 0 };
+    const econ = tour?.economy;
+    const gw = tour?.arrivalsByGateway ?? { ferry: 0, grandCentral: 0, highway: 0, airdock: 0, airport: 0, cruise: 0 };
+    const activeTourBusLines =
+      econ?.activeTourBusLines ??
+      state.transitLines.filter((l) => l.civId === chosen.id && l.mode === 'tour_bus').length;
+    const activeAirports = econ?.activeAirports ?? 0;
+    const activeCruiseShips = econ?.activeCruiseShips ?? 0;
+    const transitReachMult = econ?.transitReachMult ?? 1;
+    const spendQualityMult = econ?.spendQualityMult ?? 1;
+    const seasonalMult = econ?.seasonalMult ?? 1;
+    const lodgingCapacity = econ?.lodgingCapacity ?? 0;
+    const hotelOccupancyPct = Math.round(econ?.hotelOccupancyPct ?? 0);
+    const overnightVisitors = econ?.overnightVisitors ?? 0;
+    const dayTripVisitors = econ?.dayTripVisitors ?? Math.max(0, (tour?.visitorsTotal ?? 0) - overnightVisitors);
+    const lodgingGold = econ?.lodgingGold ?? 0;
+    const sightseeingGold = econ?.sightseeingGold ?? tour?.leisureDistrictGold ?? 0;
+    const sightseeingVisitors = econ?.sightseeingVisitors ?? 0;
+    const themeParkGold = econ?.themeParkGold ?? chosen.themeParkSynergy?.tourismGoldBonus ?? 0;
+    const themeParkVisitors = econ?.themeParkVisitors ?? 0;
+    const nightlifeGold = econ?.nightlifeGold ?? tour?.nightlifeGold ?? 0;
+    const nightlifeVisitors = econ?.nightlifeVisitors ?? 0;
+    const retailTourismGold = econ?.retailTourismGold ?? 0;
+    const retailBoostPct = Math.round(econ?.retailBoostPct ?? 0);
+    const retailVisitors = econ?.retailVisitors ?? 0;
+    const tourBusFareGold = econ?.tourBusFareGold ?? 0;
+    const upkeepGold = econ?.infrastructureUpkeepGold ?? 0;
+    const grossGold = econ?.grossTourismGold ?? tour?.totalTourismGold ?? 0;
+    const netGold = econ?.netTourismGold ?? grossGold - upkeepGold;
+
+    const formatVenueLabel = (st: string): string => {
+      switch (st) {
+        case 'stadium':
+          return '🏟️ Stadium';
+        case 'opera_house':
+          return '🎼 Opera House';
+        case 'arena':
+          return '🏟️ Indoor Arena';
+        case 'amphitheater':
+          return '🎭 Amphitheater';
+        case 'zoo':
+          return '🦁 City Zoo';
+        case 'museum':
+          return '🏺 City Museum';
+        case 'art_museum':
+          return '🖼️ Art Gallery';
+        case 'natural_history_museum':
+          return '🦖 Nat. History';
+        case 'theme_park_gate':
+          return '🏰 Theme Park';
+        default:
+          return `🎪 ${st.replace(/_/g, ' ')}`;
+      }
+    };
+    const formatCurationTitle = (st: 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral'): string => {
+      switch (st) {
+        case 'cathedral':
+          return '⛪ Cathedral';
+        case 'art_museum':
+          return '🖼️ Art Gallery';
+        case 'natural_history_museum':
+          return '🦖 Nat. History Museum';
+        default:
+          return '🏛️ Museum';
+      }
+    };
+    const formatCurationShort = (st: 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral'): string => {
+      switch (st) {
+        case 'cathedral':
+          return 'Cathedral';
+        case 'art_museum':
+          return 'Art Gallery';
+        case 'natural_history_museum':
+          return 'Nat. History';
+        default:
+          return 'Museum';
+      }
+    };
+
     const surges = tour?.activeEventSurges ?? [];
     const surgeLinesHtml =
       surges.length > 0
@@ -2148,10 +2247,10 @@ export class ModalsController {
                   : v.phase === 'event'
                     ? 'Event Live'
                     : 'Idle';
-              return `<div class="insp-k">${v.structure === 'stadium' ? '🏟️ Stadium' : '🎭 Opera House'} (${v.x},${v.y}): <strong>${phaseLabel}</strong> (${v.ticksRemaining}t · +${v.roadSurgeLoad}% road · +${v.transitRidershipBoost} transit)</div>`;
+              return `<div class="insp-k">${formatVenueLabel(v.structure)} (${v.x},${v.y}): <strong>${phaseLabel}</strong> (${v.ticksRemaining}t · +${v.roadSurgeLoad}% road · +${v.transitRidershipBoost} transit)</div>`;
             })
             .join('')
-        : '<div class="insp-k">No active Stadium or Opera House event surges right now.</div>';
+        : '<div class="insp-k">No active event surges right now.</div>';
 
     const artifacts = arch?.artifacts ?? [];
     const artById = new Map(artifacts.map((a) => [a.id, a]));
@@ -2163,7 +2262,7 @@ export class ModalsController {
       slots.length > 0
         ? slots
             .map((s) => {
-              const title = s.structure === 'cathedral' ? '⛪ Cathedral' : '🏛️ Museum';
+              const title = formatCurationTitle(s.structure);
               const itemsHtml =
                 s.slottedArtifactIds.length > 0
                   ? s.slottedArtifactIds
@@ -2194,7 +2293,7 @@ export class ModalsController {
               </div>`;
             })
             .join('')
-        : '<div class="insp-k">Build a Museum or Cathedral to exhibit uncovered archaeological relics.</div>';
+        : '<div class="insp-k">Build a City Museum, Art Gallery, Natural History Museum, or Cathedral to exhibit uncovered archaeological relics.</div>';
 
     const shownUnslotted = unslotted.slice(0, 12);
     const hiddenUnslottedCount = Math.max(0, unslotted.length - shownUnslotted.length);
@@ -2207,7 +2306,7 @@ export class ModalsController {
                   ? openSlots
                       .map(
                         (s) =>
-                          `<button type="button" class="mini-btn" data-curation-slot="${esc(a.id)}" data-slot-x="${s.x}" data-slot-y="${s.y}">Slot in ${s.structure === 'cathedral' ? 'Cathedral' : 'Museum'} (${s.x},${s.y})</button>`
+                          `<button type="button" class="mini-btn" data-curation-slot="${esc(a.id)}" data-slot-x="${s.x}" data-slot-y="${s.y}">Slot in ${esc(formatCurationShort(s.structure))} (${s.x},${s.y})</button>`
                       )
                       .join('')
                   : '<span class="insp-k">No open slots</span>';
@@ -2225,11 +2324,43 @@ export class ModalsController {
           : '<div class="insp-k">Excavate ancient ruins or bore tunnels to uncover Relics &amp; Artifacts.</div>';
 
     body.innerHTML = `
-      <div class="regional-grid">
+      <div class="tourism-summary-grid">
         <div class="regional-card">
-          <strong>🧳 Multi-Gateway Visitor Arrivals</strong>
-          <div class="insp-k">Visitors: <strong>${tour?.visitorsTotal ?? 0}</strong> · Appeal: <strong>${tour?.culturalAppealScore ?? 0}</strong> · Heritage Mult: <strong>×${(tour?.heritageBoostMult ?? 1).toFixed(2)}</strong></div>
-          <div class="insp-k">⛴️ Ferry: <strong>${gw.ferry}</strong> · 🚉 Grand Central: <strong>${gw.grandCentral}</strong> · 🛣️ Highway: <strong>${gw.highway}</strong> · 🎈 Airdock: <strong>${gw.airdock}</strong></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>🧳 Multi-Gateway Visitor Arrivals</strong>
+            <button type="button" class="mini-btn" data-open-tour-bus-builder="1" title="Draw a sightseeing Tour Bus loop linking gateways, hotels &amp; attractions">🚍 + Tour Bus Loop</button>
+          </div>
+          <div class="insp-k">Visitors: <strong>${tour?.visitorsTotal ?? 0}</strong> · Cultural Appeal: <strong>${tour?.culturalAppealScore ?? 0}</strong> · Heritage: <strong>×${(tour?.heritageBoostMult ?? 1).toFixed(2)}</strong></div>
+          <div class="insp-k" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px;">
+            <span>✈️ Airports: <strong>${gw.airport ?? 0}</strong>${activeAirports > 0 ? ` (${activeAirports} active)` : ''}</span>
+            <span>🛳️ Cruise Ships: <strong>${gw.cruise ?? 0}</strong>${activeCruiseShips > 0 ? ` (${activeCruiseShips} active)` : ''}</span>
+            <span>⛴️ Ferries: <strong>${gw.ferry}</strong></span>
+            <span>🚉 Rail: <strong>${gw.grandCentral}</strong></span>
+            <span>🛣️ Highways: <strong>${gw.highway}</strong></span>
+            <span>🎈 Skyport: <strong>${gw.airdock}</strong></span>
+          </div>
+          <div class="insp-k">
+            🚍 <strong>×${transitReachMult.toFixed(2)} Reach</strong> · <strong>${activeTourBusLines}</strong> Tour Bus Loop${activeTourBusLines === 1 ? '' : 's'} · Spend Quality <strong>×${spendQualityMult.toFixed(2)}</strong> · Season <strong>×${seasonalMult.toFixed(2)}</strong>
+          </div>
+        </div>
+        <div class="regional-card">
+          <strong>🏨 Hospitality &amp; Lodging</strong>
+          <div class="insp-k">Room Capacity: <strong>${lodgingCapacity}</strong> rooms · Occupancy: <strong>${hotelOccupancyPct}%</strong></div>
+          <div class="insp-k">Guests: 🛏️ <strong>${overnightVisitors}</strong> Overnight vs. ☀️ <strong>${dayTripVisitors}</strong> Day-Trippers</div>
+          <div class="insp-k">Hotel Room Tax: <strong style="color:#86efac;">+${lodgingGold.toFixed(1)}🪙/t</strong></div>
+          <div class="insp-k">${lodgingCapacity === 0 ? 'Build a Grand Hotel (2×2) or Beach Resort to keep visitors overnight and boost dining, retail &amp; nightlife spend.' : hotelOccupancyPct >= 85 ? 'High hotel demand! Add Grand Hotels to capture more overnight visitors.' : 'Hotels are welcoming overnight travelers from your gateways.'}</div>
+        </div>
+        <div class="regional-card">
+          <strong>💰 Tourism &amp; Sightseeing Economy P&amp;L</strong>
+          <div class="insp-k">🏛️ Sightseeing &amp; Culture: <strong>+${sightseeingGold.toFixed(1)}🪙/t</strong> · ${sightseeingVisitors} visitors</div>
+          <div class="insp-k">🎢 Theme Parks &amp; Resorts: <strong>+${themeParkGold.toFixed(1)}🪙/t</strong> · ${themeParkVisitors} visitors</div>
+          <div class="insp-k">🌃 Nightlife &amp; Casinos: <strong>+${nightlifeGold.toFixed(1)}🪙/t</strong> · ${nightlifeVisitors} visitors · crime damping <strong>×${(tour?.crimeNightlifeDamping ?? 1).toFixed(2)}</strong></div>
+          <div class="insp-k">🛍️ Retail &amp; Dining Spend: <strong>+${retailTourismGold.toFixed(1)}🪙/t</strong> · <strong>+${retailBoostPct}%</strong> retail lift · ${retailVisitors} shoppers</div>
+          <div class="insp-k">🏨 Hotels &amp; Lodging: <strong>+${lodgingGold.toFixed(1)}🪙/t</strong> · 🚍 Tour Bus Passes: <strong>+${tourBusFareGold.toFixed(1)}🪙/t</strong></div>
+          <div class="insp-k">🛠️ Gateway &amp; Hub Upkeep: <strong style="color:#fca5a5;">−${upkeepGold.toFixed(1)}🪙/t</strong></div>
+          <div class="insp-k" style="margin-top:auto;padding-top:6px;border-top:1px solid var(--border-subtle);">
+            Net Tourism Economy Profit: <strong style="color:${netGold >= 0 ? '#86efac' : '#fca5a5'};">${netGold >= 0 ? '+' : ''}${netGold.toFixed(1)}🪙/t</strong> (Gross +${grossGold.toFixed(1)}🪙/t)
+          </div>
         </div>
         <div class="regional-card">
           <strong>🌙 Leisure, Nightlife &amp; Event Surges</strong>
@@ -2245,7 +2376,7 @@ export class ModalsController {
           <strong>🏺 Archaeology &amp; Museum/Cathedral Curation (${artifacts.length} Relics · ${arch?.activeSetCount ?? 0} Set Bonus(es))</strong>
           <button type="button" class="mini-btn" data-curation-auto="1" ${unslotted.length > 0 && openSlots.length > 0 ? '' : 'disabled'}>✨ Auto-Curate</button>
         </div>
-        <div class="insp-k" style="margin-top:3px;">Active Curation Totals: +${arch?.totalTourismBonus ?? 0} Tourism · +${arch?.totalLoreBonus ?? 0} Lore · +${arch?.totalFaithBonus ?? 0} Faith</div>
+        <div class="insp-k" style="margin-top:3px;">Active Curation Totals: +${arch?.totalTourismBonus ?? 0} Tourism · +${arch?.totalLoreBonus ?? 0} Lore · +${arch?.totalFaithBonus ?? 0} Faith · Supports City Museum, Art Gallery, Natural History Museum &amp; Cathedral</div>
         <div class="regional-grid" style="margin-top:6px;">${slotsHtml}</div>
         <div style="margin-top:6px;">
           <strong class="insp-k">Discovered Vault (${unslotted.length} unslotted):</strong>

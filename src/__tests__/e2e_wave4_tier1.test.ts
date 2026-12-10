@@ -12,7 +12,7 @@ import { computeRegionalCompetition } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { applyFlatTaxRate } from '../sim/macroFinance.ts';
 import { getNightModifiers } from '../sim/seasons.ts';
-import type { Civilization, EraId, Tile, WorldSnapshot } from '../types.ts';
+import type { ArchaeologicalArtifact, Civilization, EraId, Tile, WorldSnapshot } from '../types.ts';
 import {
   ARTIFACT_THEMES,
   assertDemographicsInvariants,
@@ -35,7 +35,6 @@ import {
   stepTicks,
   unslotArtifactViaApi,
   withUiHarness,
-  type ArchaeologicalArtifactContract,
 } from './support/e2eWave4Harness.ts';
 
 // ---------------------------------------------------------------------------
@@ -311,7 +310,7 @@ function uncoverTunnelArtifactsBatch(
   civId: number,
   minCount: number,
   startY = 52
-): ArchaeologicalArtifactContract[] {
+): ArchaeologicalArtifact[] {
   let row = 0;
   while ((world.getCiv(civId)?.archaeology?.artifacts.length ?? 0) < minCount && row < 20) {
     const y = startY + row * 2;
@@ -335,7 +334,7 @@ function seedAndExcavateRuinsBatch(
   startY: number,
   count: number,
   seedStart = 100
-): ArchaeologicalArtifactContract[] {
+): ArchaeologicalArtifact[] {
   const prevChoice = world.chosenCivId;
   world.setChosenCiv(civId);
   try {
@@ -361,9 +360,9 @@ function seedAndExcavateRuinsBatch(
 }
 
 function findMatchingThemeArtifacts(
-  artifacts: readonly ArchaeologicalArtifactContract[],
+  artifacts: readonly ArchaeologicalArtifact[],
   minCount: number
-): ArchaeologicalArtifactContract[] {
+): ArchaeologicalArtifact[] {
   for (const theme of ARTIFACT_THEMES) {
     const matching = artifacts.filter((a) => a.theme === theme);
     if (matching.length >= minCount) return matching.slice(0, minCount);
@@ -372,8 +371,8 @@ function findMatchingThemeArtifacts(
 }
 
 function findDistinctThemeArtifacts(
-  artifacts: readonly ArchaeologicalArtifactContract[]
-): [ArchaeologicalArtifactContract, ArchaeologicalArtifactContract] | null {
+  artifacts: readonly ArchaeologicalArtifact[]
+): [ArchaeologicalArtifact, ArchaeologicalArtifact] | null {
   if (artifacts.length < 2) return null;
   const first = artifacts[0];
   const second = artifacts.find((a) => a.theme !== first.theme);
