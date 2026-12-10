@@ -25,6 +25,8 @@ export interface Batches {
   m: GeoBatch;
   /** See-through light beams (see `ChunkBatches.beam`). */
   beam?: GeoBatch;
+  /** Wind-animated fluttering flag cloth (see `ChunkBatches.flag`). */
+  flag?: GeoBatch;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1950,10 +1952,14 @@ export function fountain(f: Frame, u: number, v: number, r: number, y = 0, lit =
   f.cyl(s, u, y, v, r * 0.18, 0.06, P.limestone[0], 8);
   f.cyl(s, u, y + 0.06, v, r * 0.4, 0.01, P.limestone[2], 8);
   if (lit) {
-    f.cyl(f.b.g, u, y + 0.07, v, r * 0.08, 0.05, rgb('#cfeaf5'), 6, 0.002);
-    // subtle underwater uplights (e = 1)
+    // When `f.b.flag` is present (live 3D renderer chunks), `KineticInfra3D` draws animated arcing water jets,
+    // so skip the redundant static rigid cone (keeping it only for legacy headless builders without dynamic FX).
+    if (!f.b.flag) {
+      f.cyl(f.b.g, u, y + 0.07, v, r * 0.08, 0.05, rgb('#cfeaf5'), 6, 0.002);
+    }
+    // subtle steady underwater uplights (`e = 2.42` architectural band, zero 7 Hz neon flicker)
     for (const [du, dv] of [[0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45]]) {
-      f.flat(f.b.e, u + du * r - 0.01, v + dv * r - 0.01, u + du * r + 0.01, v + dv * r + 0.01, y + 0.029, rgb('#9ee8ff'), 1);
+      f.flat(f.b.e, u + du * r - 0.01, v + dv * r - 0.01, u + du * r + 0.01, v + dv * r + 0.01, y + 0.029, rgb('#9ee8ff'), 2.42);
     }
   }
 }
@@ -1982,11 +1988,50 @@ export function towerCrane(f: Frame, u: number, v: number, h: number, jib: numbe
   f.box(isLit ? f.b.e : f.b.s, rotJibU ? u + 0.03 : u, jy - 0.035, rotJibU ? v : v + 0.03, 0.03, 0.03, 0.03, P.winDay, isLit ? { e: 1 } : {});
 }
 
-/** Civic/military flagpole with pennant. */
+/** Civic/military flagpole with wind-fluttering pennant (`f.b.flag` when present, static box fallback in tests). */
 export function flagPole(f: Frame, u: number, v: number, y: number, h: number, col: RGB): void {
   detail(f, () => {
-    f.cyl(f.b.m, u, y, v, 0.005, h, P.white, 6);
-    f.box(f.b.s, u + 0.028, y + h - 0.032, v, 0.052, 0.028, 0.004, col);
+    const fl = f.b.flag;
+    if (fl) {
+      f.cyl(f.b.m, u, y, v, 0.0065, h, P.white, 6);
+      // Brass flagpole finial cap for a crisp top silhouette
+      f.cyl(f.b.m, u, y + h, v, 0.0095, 0.011, P.gold, 6, 0.004);
+      // 6-segment double-sided waving cloth strip extending along +u; `aEmis` carries hoist-to-fly 0..1
+      const segs = 6;
+      const uStart = u + 0.005;
+      const len = 0.098;
+      const yTop = y + h - 0.002;
+      const flagH = 0.048;
+      const nx = f.Vx;
+      const nz = f.Vz;
+      fl.useEmis = true;
+      for (let i = 0; i < segs; i++) {
+        const t0 = i / segs;
+        const t1 = (i + 1) / segs;
+        const ua = uStart + len * t0;
+        const ub = uStart + len * t1;
+        // Slight pennant taper + subtle hoist-band shading gradient for strong play-zoom readability
+        const tap0 = t0 * 0.007;
+        const tap1 = t1 * 0.007;
+        const s0 = 0.88 + t0 * 0.16;
+        const s1 = 0.88 + t1 * 0.16;
+        const r0 = Math.min(1, col[0] * s0), g0 = Math.min(1, col[1] * s0), b0 = Math.min(1, col[2] * s0);
+        const r1 = Math.min(1, col[0] * s1), g1 = Math.min(1, col[1] * s1), b1 = Math.min(1, col[2] * s1);
+        const p00 = f.p(ua, yTop - flagH + tap0, v);
+        const p10 = f.p(ub, yTop - flagH + tap1, v);
+        const p11 = f.p(ub, yTop - tap1 * 0.35, v);
+        const p01 = f.p(ua, yTop - tap0 * 0.35, v);
+        fl.pushVertex(p00[0], p00[1], p00[2], nx, 0, nz, r0, g0, b0, t0);
+        fl.pushVertex(p10[0], p10[1], p10[2], nx, 0, nz, r1, g1, b1, t1);
+        fl.pushVertex(p11[0], p11[1], p11[2], nx, 0, nz, r1, g1, b1, t1);
+        fl.pushVertex(p00[0], p00[1], p00[2], nx, 0, nz, r0, g0, b0, t0);
+        fl.pushVertex(p11[0], p11[1], p11[2], nx, 0, nz, r1, g1, b1, t1);
+        fl.pushVertex(p01[0], p01[1], p01[2], nx, 0, nz, r0, g0, b0, t0);
+      }
+    } else {
+      f.cyl(f.b.m, u, y, v, 0.005, h, P.white, 6);
+      f.box(f.b.s, u + 0.028, y + h - 0.032, v, 0.052, 0.028, 0.004, col);
+    }
   });
 }
 

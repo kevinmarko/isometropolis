@@ -540,7 +540,7 @@ function buildPoseidonHarbor(lot: Lot): void {
 
 function buildTitanFoundry(lot: Lot): void {
   const { f, hu, hv, lit, abandoned, damaged } = lot;
-  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
+  const s = f.b.s, m = f.b.m, e = f.b.e;
   const boarded = abandoned || damaged;
   const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
@@ -563,11 +563,11 @@ function buildTitanFoundry(lot: Lot): void {
     f.rbox(m, ru0, 0.72, ru1, 0.734, 0.044, 0.01, P.steel);
     f.rbox(m, ru0, 0.786, ru1, 0.8, 0.044, 0.01, P.steel);
   }
-  cargoCrates(f, -hu + 0.24, 0.94, 0.036, lot.tx * 23 + lot.ty, { count: 4, scale: 1.2 });
-  // Stacked bronze/steel ingots
+  cargoCrates(f, -hu + 0.34, 1.22, 0.036, lot.tx * 23 + lot.ty, { count: 4, scale: 1.2 });
+  // Stacked bronze/steel ingots (staged south of overhead crane foot pads)
   for (let row = 0; row < 2; row++) {
     for (let k = 0; k < 3; k++) {
-      f.box(m, hu - 0.38 + k * 0.07, 0.036 + row * 0.028, 0.92, 0.056, 0.026, 0.08, row === 0 ? P.steel : BRONZE);
+      f.box(m, hu - 0.44 + k * 0.07, 0.036 + row * 0.028, 1.22, 0.056, 0.026, 0.08, row === 0 ? P.steel : BRONZE);
     }
   }
 
@@ -609,8 +609,8 @@ function buildTitanFoundry(lot: Lot): void {
     }
   }
 
-  // 5. Articulated overhead bridge gantry crane (+v casting yard)
-  const gv = 1.14;
+  // 5. Articulated overhead bridge gantry crane aligned directly over +v molten casting trough mouth
+  const gv = 0.96;
   const craneYel = wc(shade(P.yellow, 0.85));
   for (const gu of [-1.22, 1.22]) {
     f.box(s, gu, 0.036, gv, 0.12, 0.04, 0.24, conc);
@@ -619,16 +619,7 @@ function buildTitanFoundry(lot: Lot): void {
   }
   f.rbox(m, -1.26, gv - 0.06, 1.26, gv - 0.02, 0.52, 0.048, craneYel);
   f.rbox(m, -1.26, gv + 0.02, 1.26, gv + 0.06, 0.52, 0.048, craneYel);
-  // Trolley, cab, hoist cables & suspended iron pouring ladle
-  const tu = 0.24;
-  f.box(m, tu, 0.568, gv, 0.14, 0.036, 0.14, P.steelDark);
-  f.box(m, tu, 0.518, gv - 0.075, 0.06, 0.032, 0.05, P.steelDark);
-  f.box(g, tu, 0.458, gv - 0.09, 0.08, 0.065, 0.065, boarded ? rgb('#232a33') : GLASS_MUTED, { e: active ? 0.5 : 0 });
-  for (const du of [-0.03, 0.03]) {
-    f.box(m, tu + du, 0.28, gv, 0.008, 0.29, 0.008, P.steel);
-  }
-  f.cyl(m, tu, 0.2, gv, 0.052, 0.08, P.steelDark, 8, 0.06);
-  if (active) f.cyl(e, tu, 0.28, gv, 0.044, 0.006, EMBER_CORE, 8, 0.044, undefined, 0.85);
+  // Overhead crane trolley, operator cab, hoist cables & molten pouring ladle are animated by KineticInfra3D.
 }
 
 function buildWorldTreeSanctum(lot: Lot): void {

@@ -269,12 +269,6 @@ function propHydrant(f: Lot['f'], u: number, v: number, y: number): void {
   f.box(f.b.s, u, y + 0.022, v, 0.012, 0.007, 0.012, ROAD_YELLOW);
 }
 
-/** Windsock beside a helipad. */
-function propWindsock(f: Lot['f'], u: number, v: number, y: number): void {
-  f.box(f.b.m, u, y, v, 0.006, 0.1, 0.006, P.steel);
-  f.box(f.b.s, u + 0.02, y + 0.084, v, 0.034, 0.014, 0.012, rgb('#e06a24'));
-}
-
 /** Painted ground line, a hair above the surface at height y. */
 function propLine(f: Lot['f'], u0: number, v0: number, u1: number, v1: number, y: number, col: RGB): void {
   f.flat(f.b.s, u0, v0, u1, v1, y + 0.0015, col);
@@ -383,14 +377,16 @@ function runningTrack(f: Lot['f'], u0: number, v0: number, u1: number, v1: numbe
 }
 
 /** Red cross on a white roof pad, readable from above. `r` is the half-size of the cross. */
-function roofCross(f: Lot['f'], u: number, v: number, y: number, r: number, white: RGB): void {
+function roofCross(f: Lot['f'], u: number, v: number, y: number, r: number, white: RGB, nightLit = false): void {
   const s = f.b.s;
+  const redBat = nightLit ? f.b.e : s;
+  const redE = nightLit ? 2.52 : 0;
   const pr = r * 1.35;
   f.rbox(s, u - pr, v - pr, u + pr, v + pr, y, 0.008, white);
   const t = r * 0.36, top = y + 0.0095;
-  f.flat(s, u - t, v - r, u + t, v + r, top, P.red);
-  f.flat(s, u - r, v - t, u - t, v + t, top, P.red);
-  f.flat(s, u + t, v - t, u + r, v + t, top, P.red);
+  f.flat(redBat, u - t, v - r, u + t, v + r, top, P.red, redE);
+  f.flat(redBat, u - r, v - t, u - t, v + t, top, P.red, redE);
+  f.flat(redBat, u + t, v - t, u + r, v + t, top, P.red, redE);
 }
 
 /** Large five-point badge star on a blue roof deck. */
@@ -941,24 +937,27 @@ function buildHospital(lot: Lot): void {
     clutter: false,
   }, lot.tx * 83 + lot.ty);
 
-  // Non-overlapping 3-piece red medical cross on proud white backing plaque
+  // Non-overlapping 3-piece red medical cross on proud white backing plaque (subtle steady night readability when powered)
+  const hospOn = lit > 0 && !boarded;
+  const markBat = hospOn ? f.b.e : s;
+  const markE = hospOn ? { e: 2.52 } : {};
   f.box(s, 0, tTop - 0.11, tv1 + 0.008, 0.125, 0.125, 0.012, white);
   const crossV = tv1 + 0.016;
-  f.box(s, 0, tTop - 0.152, crossV, 0.028, 0.088, 0.006, P.red);
-  f.box(s, -0.029, tTop - 0.122, crossV, 0.03, 0.028, 0.006, P.red);
-  f.box(s, 0.029, tTop - 0.122, crossV, 0.03, 0.028, 0.006, P.red);
+  f.box(markBat, 0, tTop - 0.152, crossV, 0.028, 0.088, 0.006, P.red, markE);
+  f.box(markBat, -0.029, tTop - 0.122, crossV, 0.03, 0.028, 0.006, P.red, markE);
+  f.box(markBat, 0.029, tTop - 0.122, crossV, 0.03, 0.028, 0.006, P.red, markE);
 
   // Elevated helipad plinth clearing the 0.04 parapet cleanly (hY = tTop + 0.048)
   const hR = Math.min(0.15, (tu1 - tu0) * 0.36, (tv1 - tv0) * 0.36);
   f.cyl(s, 0, tTop, (tv0 + tv1) / 2, hR, 0.048, wc(P.concrete[0]), 12);
   const hY = tTop + 0.048;
   const hcV = (tv0 + tv1) / 2;
-  // Non-overlapping 3-bar 'H' marking on helipad deck
+  // Non-overlapping 3-bar 'H' marking on helipad deck (subtle steady night readability when powered)
   const barLen = hR * 0.65;
   const barOff = hR * 0.28;
-  f.box(s, -barOff, hY, hcV, 0.018, 0.005, barLen, P.red);
-  f.box(s, barOff, hY, hcV, 0.018, 0.005, barLen, P.red);
-  f.box(s, 0, hY, hcV, barOff * 2 - 0.018, 0.005, 0.018, P.red);
+  f.box(markBat, -barOff, hY, hcV, 0.018, 0.005, barLen, P.red, markE);
+  f.box(markBat, barOff, hY, hcV, 0.018, 0.005, barLen, P.red, markE);
+  f.box(markBat, 0, hY, hcV, barOff * 2 - 0.018, 0.005, 0.018, P.red, markE);
 
   // Grounded helipad perimeter beacons (always present; emissive only when lit)
   const bOff = hR * 0.68;
@@ -986,9 +985,8 @@ function buildHospital(lot: Lot): void {
       if (lit > 0) f.box(f.b.e, 0.022, plazaY + 0.036, amV, 0.018, 0.008, 0.022, BEACON, { e: 1 });
       propWheels(f, 0, amV, plazaY, 0.03, 0.02);
     }
-    // Yellow safety ring around the helipad and a windsock beside it
+    // Yellow safety ring around the helipad (grounded windsock pole & fluttering sock animate across all LODs in `landmarksAnim.ts`)
     propHoop(f, 0, hcV, hY - 0.012, hR + 0.003, 0.007, ROAD_YELLOW);
-    propWindsock(f, tu1 - 0.03, tv0 + 0.03, tTop);
     if (boarded) return;
     // Marked ambulance bay, bollards, a second ambulance, step-free ramp rail and bicycles
     for (const side of [-1, 1]) propLine(f, side * (canHalf + 0.012) - 0.003, pv1 + 0.004, side * (canHalf + 0.012) + 0.003, hv - 0.025, plazaY, ROAD_YELLOW);
@@ -3819,22 +3817,24 @@ function hospitalCrossWards(lot: Lot, plazaY: number): void {
   const armR = windowedBlock(f, armHalf + 0.004, cv - armHalf, endU, cv + armHalf, pTop, 2 + level, { ...ward, blind: [3] }, seed + 3);
   const armMid = (endU + armHalf) / 2;
   const cr = Math.min((endU - armHalf) * 0.3, armHalf * 0.55);
-  roofCross(f, -armMid, cv, armL, cr, white);
-  roofCross(f, armMid, cv, armR, cr, white);
+  roofCross(f, -armMid, cv, armL, cr, white, on);
+  roofCross(f, armMid, cv, armR, cr, white, on);
 
-  // Red cross over the main doors
+  // Red cross over the main doors (subtle steady night readability when powered)
+  const markBat = on ? f.b.e : s;
+  const markE = on ? { e: 2.52 } : {};
   const crossV = wv1 + 0.008;
   f.box(s, 0, midTop - 0.17, crossV, 0.17, 0.17, 0.012, white);
-  f.box(s, 0, midTop - 0.155, crossV + 0.009, 0.044, 0.14, 0.006, P.red);
-  for (const side of [-1, 1]) f.box(s, side * 0.046, midTop - 0.107, crossV + 0.009, 0.048, 0.044, 0.006, P.red);
+  f.box(markBat, 0, midTop - 0.155, crossV + 0.009, 0.044, 0.14, 0.006, P.red, markE);
+  for (const side of [-1, 1]) f.box(markBat, side * 0.046, midTop - 0.107, crossV + 0.009, 0.048, 0.044, 0.006, P.red, markE);
 
   // Big helipad over the crossing
   const hR = armHalf * 0.86;
   f.cyl(s, 0, midTop, cv, hR, 0.048, wc(P.concrete[0]), 14);
   const hY = midTop + 0.048;
   const barLen = hR * 1.05, barOff = hR * 0.34;
-  for (const side of [-1, 1]) f.box(s, side * barOff, hY, cv, 0.036, 0.005, barLen, P.red);
-  f.box(s, 0, hY, cv, barOff * 2 - 0.036, 0.005, 0.034, P.red);
+  for (const side of [-1, 1]) f.box(markBat, side * barOff, hY, cv, 0.036, 0.005, barLen, P.red, markE);
+  f.box(markBat, 0, hY, cv, barOff * 2 - 0.036, 0.005, 0.034, P.red, markE);
   for (const side of [-1, 1]) {
     const bu = side * hR * 0.66, bv = cv + side * hR * 0.66;
     f.box(on ? f.b.e : s, bu, hY, bv, 0.018, 0.014, 0.018, on ? BEACON : P.steelDark, on ? { e: 1 } : {});
@@ -3928,25 +3928,27 @@ function hospitalTwinSlab(lot: Lot, plazaY: number): void {
   pad(f, L[1] + 0.004, tv0 + 0.01, R[0] - 0.004, bcv - 0.06, P.lawn, pTop, 0.006);
   pad(f, u0 + 0.03, tv1 + 0.012, u1 - 0.03, pv1 - 0.03, shade(P.lawn, 0.92), pTop, 0.006);
 
-  // Red cross plaque on the lower slab
+  // Red cross plaque on the lower slab (subtle steady night readability when powered)
+  const markBat = on ? f.b.e : s;
+  const markE = on ? { e: 2.52 } : {};
   const rcu = (R[0] + R[1]) / 2;
   f.box(s, rcu, topR - 0.11, tv1 + 0.008, 0.125, 0.125, 0.012, white);
   const crossV = tv1 + 0.016;
-  f.box(s, rcu, topR - 0.152, crossV, 0.028, 0.088, 0.006, P.red);
-  f.box(s, rcu - 0.029, topR - 0.122, crossV, 0.03, 0.028, 0.006, P.red);
-  f.box(s, rcu + 0.029, topR - 0.122, crossV, 0.03, 0.028, 0.006, P.red);
+  f.box(markBat, rcu, topR - 0.152, crossV, 0.028, 0.088, 0.006, P.red, markE);
+  f.box(markBat, rcu - 0.029, topR - 0.122, crossV, 0.03, 0.028, 0.006, P.red, markE);
+  f.box(markBat, rcu + 0.029, topR - 0.122, crossV, 0.03, 0.028, 0.006, P.red, markE);
 
   // Helipad on the taller slab
   const lcu = (L[0] + L[1]) / 2;
   const hR = Math.min(isCompound(lot) ? 0.3 : 0.13, (L[1] - L[0]) * 0.4, (tv1 - tv0) * 0.36);
-  // Red cross painted on the lower ward's roof
-  roofCross(f, (R[0] + R[1]) / 2, (tv0 + tv1) / 2, topR, Math.min((R[1] - R[0]) * 0.26, (tv1 - tv0) * 0.2), white);
+  // Red cross painted on the lower ward's roof (subtle steady night readability when powered)
+  roofCross(f, (R[0] + R[1]) / 2, (tv0 + tv1) / 2, topR, Math.min((R[1] - R[0]) * 0.26, (tv1 - tv0) * 0.2), white, on);
   f.cyl(s, lcu, topL, bcv, hR, 0.048, wc(P.concrete[0]), 12);
   const hY = topL + 0.048;
   const barLen = hR * 0.65, barOff = hR * 0.28;
-  f.box(s, lcu - barOff, hY, bcv, 0.018, 0.005, barLen, P.red);
-  f.box(s, lcu + barOff, hY, bcv, 0.018, 0.005, barLen, P.red);
-  f.box(s, lcu, hY, bcv, barOff * 2 - 0.018, 0.005, 0.018, P.red);
+  f.box(markBat, lcu - barOff, hY, bcv, 0.018, 0.005, barLen, P.red, markE);
+  f.box(markBat, lcu + barOff, hY, bcv, 0.018, 0.005, barLen, P.red, markE);
+  f.box(markBat, lcu, hY, bcv, barOff * 2 - 0.018, 0.005, 0.018, P.red, markE);
   const bOff = hR * 0.68;
   for (const [bu, bv] of [[lcu - bOff, bcv - bOff], [lcu + bOff, bcv + bOff]]) {
     f.box(f.b.m, bu, hY, bv, 0.018, 0.006, 0.018, P.steelDark);
@@ -3959,7 +3961,6 @@ function hospitalTwinSlab(lot: Lot, plazaY: number): void {
   }
   detail(f, () => {
     propHoop(f, lcu, bcv, hY - 0.012, hR + 0.003, 0.007, ROAD_YELLOW);
-    propWindsock(f, L[0] + 0.03, tv0 + 0.03, topL);
     if (boarded) return;
     // Ambulance waiting under the canopy, marked bay, bollards and bicycles
     propAmbulance(f, 0, pv1 + 0.034, plazaY, white);

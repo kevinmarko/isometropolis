@@ -100,7 +100,7 @@ function acaciaTree(f: Frame, u: number, v: number, y: number, h: number, wc: (c
   }
 }
 
-/** Glowing glossy turquoise pool/lagoon in `f.b.g` (reflective by day, crystal aqua at night `e = 3.55`). */
+/** Glowing glossy turquoise pool/lagoon in `f.b.g` (reflective by day, calm twilight aqua at night `e = 3.24`). */
 function glowingPool(
   f: Frame,
   u0: number,
@@ -110,7 +110,7 @@ function glowingPool(
   y: number,
   col: RGB,
   activeLit: number,
-  eVal = 3.55
+  eVal = 3.24
 ): void {
   f.flat(f.b.g, u0, v0, u1, v1, y, col, activeLit > 0 ? eVal : 0);
 }
@@ -611,57 +611,31 @@ function buildZoo(lot: Lot): void {
   const nwV0 = -hv * 0.90, nwV1 = rotV - wHalf - 0.05;
   f.rbox(s, nwU0, nwV0, nwU1, nwV1, 0.008, 0.006, wc(rgb('#9ab259')));
   const savCu = (nwU0 + nwU1) * 0.5, savCv = (nwV0 + nwV1) * 0.5;
-  // Curved glowing watering hole (`f.b.g`, `e = 3.42`)
+  // Curved glowing watering hole (`f.b.g`, `e = 3.24`)
   f.cyl(s, savCu + 0.18 * sc, 0.014, savCv + 0.16 * sc, 0.26 * sc, 0.006, wc(rgb('#c4aa78')), 10);
-  f.cyl(f.b.g, savCu + 0.18 * sc, 0.021, savCv + 0.16 * sc, 0.22 * sc, 0.003, rgb('#3aaec4'), 10, 0.22 * sc, undefined, activeLit > 0 ? 3.42 : 0);
+  f.cyl(f.b.g, savCu + 0.18 * sc, 0.021, savCv + 0.16 * sc, 0.22 * sc, 0.003, rgb('#3aaec4'), 10, 0.22 * sc, undefined, activeLit > 0 ? 3.24 : 0);
   // Timber Giraffe Barn + Elevated Viewing Deck + 3 Flat-Top Acacia Trees
   f.rbox(s, nwU0 + 0.06, nwV0 + 0.06, nwU0 + 0.42 * sc, nwV0 + 0.34 * sc, 0.014, 0.18 * sc, wc(rgb('#a47144')));
   f.gable(s, nwU0 + 0.24 * sc, 0.014 + 0.18 * sc, nwV0 + 0.20 * sc, 0.40 * sc, 0.32 * sc, 0.10 * sc, wc(rgb('#c49852')), true, 0.015);
   acaciaTree(f, nwU0 + 0.28 * sc, savCv + 0.22 * sc, 0.014, 0.34 * sc, wc);
   acaciaTree(f, savCu + 0.30 * sc, nwV0 + 0.24 * sc, 0.014, 0.32 * sc, wc);
-  // Sculpted Giraffes & Elephants (bodies core, legs/necks detail!)
-  for (const [gu, gv] of [
-    [savCu - 0.16 * sc, savCv - 0.04 * sc],
-    [savCu - 0.02 * sc, savCv - 0.16 * sc],
-    [savCu + 0.10 * sc, savCv - 0.06 * sc],
-  ]) {
-    f.box(s, gu, 0.072 * sc, gv, 0.044 * sc, 0.042 * sc, 0.075 * sc, wc(rgb('#dfa646')));
-    f.box(s, gu, 0.10 * sc, gv + 0.03 * sc, 0.024 * sc, 0.12 * sc, 0.024 * sc, wc(rgb('#e5b55c')));
-    detail(f, () => {
-      for (const du of [-0.014, 0.014]) for (const dv of [-0.026, 0.026]) {
-        f.box(s, gu + du * sc, 0.014, gv + dv * sc, 0.01 * sc, 0.06 * sc, 0.01 * sc, wc(rgb('#c48c36')));
-      }
-    });
-  }
-  for (const [eu, ev] of [
-    [savCu - 0.24 * sc, savCv + 0.22 * sc],
-    [savCu - 0.08 * sc, savCv + 0.28 * sc],
-  ]) {
-    f.box(s, eu, 0.056 * sc, ev, 0.076 * sc, 0.072 * sc, 0.11 * sc, wc(rgb('#7e8286')));
-    f.box(s, eu, 0.074 * sc, ev + 0.06 * sc, 0.058 * sc, 0.054 * sc, 0.054 * sc, wc(rgb('#888c90')));
-    detail(f, () => {
-      f.box(s, eu, 0.036 * sc, ev + 0.092 * sc, 0.018 * sc, 0.052 * sc, 0.018 * sc, wc(rgb('#72767a')));
-      for (const du of [-0.024, 0.024]) for (const dv of [-0.035, 0.035]) {
-        f.box(s, eu + du * sc, 0.014, ev + dv * sc, 0.018 * sc, 0.044 * sc, 0.018 * sc, wc(rgb('#6c7074')));
-      }
-    });
-  }
+  // Savanna Giraffes, Elephants & Zebras roam dynamically in `dynamic/landmarksAnim.ts`
 
   // ---- BIOME 2 (NE): PRIDE ROCK CANYON ----
   const neU0 = wHalf + 0.05, neU1 = hu * 0.90;
   const neV0 = -hv * 0.90, neV1 = rotV - wHalf - 0.05;
-  f.rbox(s, neU0, neV0, neU1, neV1, 0.008, 0.006, wc(rgb('#c8ae7d')));
+  f.rbox(s, neU0, neV0, neU1, neV1, 0.008, 0.006, wc(rgb('#a6835c')));
   const prCu = (neU0 + neU1) * 0.5, prCv = (neV0 + neV1) * 0.5;
   // 5-Tier Sculpted Sandstone Kopje & Overhanging Pride Rock rising to y = 0.56*sc!
   const rockA = wc(rgb('#c99b63')), rockB = wc(rgb('#b2814b')), rockC = wc(rgb('#dcba84'));
   f.cyl(s, prCu, 0.014, prCv - 0.10 * sc, 0.48 * sc, 0.12 * sc, rockB, 9, 0.42 * sc);
   f.cyl(s, prCu - 0.04 * sc, 0.014 + 0.12 * sc, prCv - 0.14 * sc, 0.36 * sc, 0.14 * sc, rockA, 8, 0.28 * sc);
   f.cyl(s, prCu - 0.08 * sc, 0.014 + 0.26 * sc, prCv - 0.18 * sc, 0.24 * sc, 0.16 * sc, rockC, 7, 0.14 * sc);
-  // Overhanging Pride Rock promontory ledge + dark-stone lion den
+  // Overhanging Pride Rock promontory ledge + dark-stone lion den shifted clear of waterfall (`prCu - 0.18`)
   f.box(s, prCu - 0.04 * sc, 0.014 + 0.38 * sc, prCv + 0.04 * sc, 0.22 * sc, 0.065 * sc, 0.32 * sc, rockC);
-  f.box(s, prCu + 0.16 * sc, 0.014, prCv + 0.08 * sc, 0.14 * sc, 0.10 * sc, 0.14 * sc, wc(rgb('#3d3630')));
-  // Cascading Waterfall & Canyon Moat (`f.b.g`, `e = 3.45`)
-  glowingPool(f, neU0 + 0.08, prCv + 0.24 * sc, neU1 - 0.08, neV1 - 0.08, 0.019, rgb('#36b6d4'), activeLit, 3.45);
+  f.box(s, prCu - 0.18 * sc, 0.014, prCv + 0.08 * sc, 0.14 * sc, 0.10 * sc, 0.14 * sc, wc(rgb('#3d3630')));
+  // Cascading Waterfall & Canyon Moat (`f.b.g`, `e = 3.24`)
+  glowingPool(f, neU0 + 0.08, prCv + 0.24 * sc, neU1 - 0.08, neV1 - 0.08, 0.019, rgb('#36b6d4'), activeLit, 3.24);
   f.quad(
     f.b.g,
     [prCu + 0.14 * sc, 0.014 + 0.26 * sc, prCv + 0.08 * sc],
@@ -686,9 +660,9 @@ function buildZoo(lot: Lot): void {
   const swV0 = rotV + wHalf + 0.05, swV1 = hv * 0.68;
   f.rbox(s, swU0, swV0, swU1, swV1, 0.008, 0.006, wc(rgb('#d7e8f2')));
   const pgCu = (swU0 + swU1) * 0.5, pgCv = (swV0 + swV1) * 0.5;
-  // Deep glowing turquoise Penguin Lagoon (`f.b.g`, `e = 3.55`)
+  // Deep glowing turquoise Penguin Lagoon (`f.b.g`, `e = 3.24`)
   f.rbox(s, swU0 + 0.08, swV0 + 0.08, swU1 - 0.08, swV1 - 0.08, 0.014, 0.01, wc(rgb('#b8d2e2')));
-  glowingPool(f, swU0 + 0.12, swV0 + 0.12, swU1 - 0.12, swV1 - 0.12, 0.026, rgb('#36b8d9'), activeLit, 3.55);
+  glowingPool(f, swU0 + 0.12, swV0 + 0.12, swU1 - 0.12, swV1 - 0.12, 0.026, rgb('#36b8d9'), activeLit, 3.24);
   // Faceted Iceberg Spires rising out of lagoon (subtle ice-blue night uplight `e = 3.35`)
   const iceA = wc(rgb('#eaf6fc')), iceB = wc(rgb('#bedef0'));
   f.cyl(s, pgCu - 0.16 * sc, 0.02, pgCv - 0.08 * sc, 0.20 * sc, 0.30 * sc, iceA, 6, 0.03 * sc, undefined, activeLit > 0 ? 3.35 : 0);
@@ -710,9 +684,15 @@ function buildZoo(lot: Lot): void {
   f.rbox(s, seU0, seV0, seU1, seV1, 0.008, 0.006, wc(rgb('#5c9248')));
   const avCu = (seU0 + seU1) * 0.5, avCv = (seV0 + seV1) * 0.5;
   const avR = Math.min(seU1 - seU0, seV1 - seV0) * 0.44;
-  // Colonnaded limestone drum + ribbed glossy Glass Dome (emerald-cyan night glow `e = 3.45`!)
+  // Colonnaded limestone drum + ribbed glossy Glass Dome (soft luminous emerald-teal night glass `e = 3.22` when powered!)
   f.cyl(s, avCu, 0.014, avCv, avR * 1.04, 0.13 * sc, stone, 12);
+  const avGlassDst = f.b.g.sink ?? f.b.g;
+  const avDomeStart = avGlassDst.emis.length;
   f.dome(f.b.g, avCu, 0.014 + 0.13 * sc, avCv, avR, rgb('#6ab8c2'), 12, 5, 0.88);
+  if (activeLit > 0) {
+    for (let i = avDomeStart; i < avGlassDst.emis.length; i++) avGlassDst.emis[i] = 3.22;
+    avGlassDst.useEmis = true;
+  }
   // Glowing rainforest canopy & emerald uplight core inside dome + golden lantern cupola atop dome
   f.cyl(
     activeLit > 0 ? f.b.e : s,
@@ -1810,7 +1790,7 @@ function buildWaterPark(lot: Lot): void {
 
   const deck = wc(rgb('#e2d6be'));
   const coping = wc(rgb('#d4c8b0'));
-  const basaltDark = wc(rgb('#524b47'));
+  const basaltDark = wc(rgb('#5f5650'));
   const rock = wc(rgb('#6b6058'));
   const rockLight = wc(rgb('#84786e'));
   const cedar = wc(rgb('#8c6038'));
@@ -1820,21 +1800,21 @@ function buildWaterPark(lot: Lot): void {
   // Resort travertine deck base
   pad(f, -hu * 0.96, -hv * 0.96, hu * 0.96, hv * 0.96, deck, 0, 0.008);
 
-  // ---- FRONT ZERO-ENTRY WAVE POOL (`e = 3.18` deep twilight sapphire + `e = 3.38` submerged cove rim!) ----
+  // ---- FRONT ZERO-ENTRY WAVE POOL (`e = 3.18` deep twilight sapphire + `e = 3.24` submerged cove rim!) ----
   const wpU0 = -1.68 * sc, wpU1 = 1.68 * sc;
   const wpV0 = 0.28 * sc, wpV1 = 1.48 * sc;
   f.rbox(s, wpU0 - 0.055, wpV0 - 0.055, wpU1 + 0.055, wpV1 + 0.055, 0.008, 0.012, coping);
   glowingPool(f, wpU0, wpV0, wpU1, wpV1, 0.022, rgb('#1c84ae'), activeLit, 3.18);
   if (activeLit > 0) {
     // Crisp submerged perimeter cove-light ribbons (y = 0.025, clear of water plane -> zero z-fighting!)
-    f.flat(f.b.e, wpU0 + 0.02, wpV0 + 0.02, wpU1 - 0.02, wpV0 + 0.06, 0.025, rgb('#60e4fa'), 3.38);
-    f.flat(f.b.e, wpU0 + 0.02, wpV0 + 0.06, wpU0 + 0.06, wpV1 - 0.02, 0.025, rgb('#60e4fa'), 3.38);
-    f.flat(f.b.e, wpU1 - 0.06, wpV0 + 0.06, wpU1 - 0.02, wpV1 - 0.02, 0.025, rgb('#60e4fa'), 3.38);
+    f.flat(f.b.e, wpU0 + 0.02, wpV0 + 0.02, wpU1 - 0.02, wpV0 + 0.06, 0.025, rgb('#60e4fa'), 3.24);
+    f.flat(f.b.e, wpU0 + 0.02, wpV0 + 0.06, wpU0 + 0.06, wpV1 - 0.02, 0.025, rgb('#60e4fa'), 3.24);
+    f.flat(f.b.e, wpU1 - 0.06, wpV0 + 0.06, wpU1 - 0.02, wpV1 - 0.02, 0.025, rgb('#60e4fa'), 3.24);
   }
   // Sloped golden-sand zero-entry beach apron along +v edge of Wave Pool
   f.rbox(s, wpU0, wpV1, wpU1, 1.84 * sc, 0.008, 0.010, wc(rgb('#ecdba8')));
 
-  // ---- CONTINUOUS LOOPING LAZY RIVER (`e = 3.16` deep lagoon sapphire + `e = 3.36` inner island cove!) ----
+  // ---- CONTINUOUS LOOPING LAZY RIVER (`e = 3.16` deep lagoon sapphire + `e = 3.24` inner island cove!) ----
   const lrU0 = -1.72 * sc, lrU1 = 1.72 * sc;
   const lrV0 = -1.72 * sc, lrV1 = 0.14 * sc;
   f.rbox(s, lrU0 - 0.045, lrV0 - 0.045, lrU1 + 0.045, lrV1 + 0.045, 0.008, 0.012, coping);
@@ -1846,7 +1826,7 @@ function buildWaterPark(lot: Lot): void {
   f.rbox(s, isU0, isV0, isU1, isV1, 0.034, 0.022, wc(rgb('#629c46')), { top: wc(rgb('#72ab52')) });
   if (activeLit > 0) {
     // Crisp aqua island shoreline cove glow strip along south lazy river channel
-    f.flat(f.b.e, isU0 + 0.06, isV1 + 0.045, isU1 - 0.06, isV1 + 0.085, 0.024, rgb('#5cdff8'), 3.36);
+    f.flat(f.b.e, isU0 + 0.06, isV1 + 0.045, isU1 - 0.06, isV1 + 0.085, 0.024, rgb('#5cdff8'), 3.24);
   }
   // 3 Arched Cedar Footbridges crossing the Lazy River onto Slide Island
   f.barrelU(s, -0.22 * sc, 0.22 * sc, isV1 - 0.04, lrV1 + 0.04, 0.044, 0.088 * sc, cedar, 8);
@@ -1877,6 +1857,12 @@ function buildWaterPark(lot: Lot): void {
     0.012,
     8
   );
+  if (activeLit > 0) {
+    // Subtle warm lava-grotto night uplights on basalt mid-terrace shoulders (powered-only, clear of waterfall & grotto)
+    const midTerraceY = 0.056 + 0.14 * sc;
+    f.box(f.b.e, twU - 0.38 * sc, midTerraceY, twV + 0.40 * sc, 0.075 * sc, 0.024 * sc, 0.048 * sc, rgb('#ff8438'), { e: 2.48 });
+    f.box(f.b.e, twU + 0.34 * sc, midTerraceY, twV + 0.43 * sc, 0.075 * sc, 0.024 * sc, 0.048 * sc, rgb('#ff8438'), { e: 2.48 });
+  }
   // 3-Step Cascading Turquoise Waterfall spilling down volcanic ledges into Lazy River (`e = 3.44`)
   const wfBat = activeLit > 0 ? f.b.e : f.b.g;
   const wfE = activeLit > 0 ? 3.44 : 0;

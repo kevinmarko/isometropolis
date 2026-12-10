@@ -311,21 +311,10 @@ function buildWindTurbine(lot: Lot): void {
   f.box(s, 0.16, y0, -0.12, 0.07, 0.06, 0.06, wc(rgb('#5d6b62')), { top: shade(wc(rgb('#5d6b62')), 1.08) });
   detail(f, () => f.rbox(c.m, 0.02, 0.0, 0.28, 0.03, y0, 0.003, wc(GRAVEL)));
   const top = y0 + 0.012 + Ht;
-  // nacelle along u (rotor faces +u); hub, nose and three static blades in the u-y plane
-  f.box(s, -0.02, top - 0.004, 0, 0.1, 0.036, 0.036, white, { top: shade(white, 1.02) });
+  // nacelle along u (rotor faces +u); sleek cylindrical hub collar joining conical spinner (animated by KineticInfra3D)
+  f.box(s, -0.008, top - 0.004, 0, 0.125, 0.036, 0.036, white, { top: shade(white, 1.02) });
   const hubY = top - 0.004 + 0.018;
-  f.box(s, 0.055, hubY - 0.016, 0, 0.03, 0.032, 0.032, shade(white, 0.96));
-  const blades = boarded ? 2 : 3;
-  const phase = lot.r(713) * Math.PI * 2;
-  for (let k = 0; k < blades; k++) {
-    const a = phase + (k * Math.PI * 2) / 3;
-    const dir: V3 = [Math.sin(a), Math.cos(a), 0];
-    const root: V3 = [0.075, hubY, 0];
-    const tip: V3 = [root[0] + dir[0] * 0.34, root[1] + dir[1] * 0.34, 0];
-    const r0: V3 = [root[0] + dir[0] * 0.02, root[1] + dir[1] * 0.02, 0];
-    // blade chord lies in the rotor plane, perpendicular to the blade; thin along v
-    strut(f, s, r0, tip, 0.032, 0.008, 0.006, shade(white, 0.98), [dir[1], -dir[0], 0]);
-  }
+  f.hcylU(s, 0.052, 0.072, 0, hubY, 0.016, shade(white, 0.96), 10, true);
   if (lit > 0) f.box(c.e, -0.05, top + 0.032, 0, 0.018, 0.015, 0.018, BEACON, { e: 1 });
   glowBox(c, 0.16, y0 + 0.066, -0.12, 0.02);
   detail(f, () => {

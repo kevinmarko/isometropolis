@@ -433,14 +433,8 @@ function buildFarm(lot: Lot): void {
     f.cyl(s, wu, 0.007, wv, 0.112, 0.025, wc(P.limestone[3]), 8);
     f.cyl(s, wu, 0.032, wv, 0.098, 0.21, wc(P.limestone[1]), 8, 0.068);
     f.cyl(s, wu, 0.242, wv, 0.074, 0.075, wc(P.terracottaDark), 8, 0.006);
-    // Horizontal hub shaft anchored to tower + 4 latticed sail arms
-    f.hcylV(m, wv + 0.04, wv + 0.098, wu, 0.215, 0.012, wc(P.timber), 6, true);
-    f.box(s, wu, 0.075, wv + 0.092, 0.016, 0.28, 0.007, wc(P.woodLight));
-    f.box(s, wu, 0.207, wv + 0.092, 0.28, 0.016, 0.007, wc(P.woodLight));
-    f.box(s, wu + 0.018, 0.23, wv + 0.090, 0.022, 0.10, 0.004, wc(P.white));
-    f.box(s, wu - 0.018, 0.10, wv + 0.090, 0.022, 0.10, 0.004, wc(P.white));
-    f.box(s, wu + 0.08, 0.19, wv + 0.090, 0.10, 0.022, 0.004, wc(P.white));
-    f.box(s, wu - 0.08, 0.225, wv + 0.090, 0.10, 0.022, 0.004, wc(P.white));
+    // Horizontal hub shaft anchored to tower (4-arm wooden lattice & canvas sails animated by KineticInfra3D)
+    f.hcylV(m, wv + 0.04, wv + 0.114, wu, 0.215, 0.012, wc(P.timber), 6, true);
 
     const fu0 = -hu + 0.07, fu1 = -0.02, fv0 = 0.04, fv1 = hv - 0.08;
     const fTop = windowedBlock(
