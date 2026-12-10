@@ -35,6 +35,7 @@ import { hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { getNightUniform, getTimeUniform } from '../materials3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { getBridgeDeckHeightWithInfo, getBridgeSpanInfo, type BridgeSpanInfo } from '../roads/splines.ts';
+import { clearDrawbridgeLiftPhases, setDrawbridgeLiftPhase } from './drawbridgeState.ts';
 import { lotLocalToWorld, resolveRideLotFrame, type RideLotFrame } from '../buildings/ridePaths.ts';
 import { P, SIDE_N, localSides, resolveStyle, waterWorldSides, type Frame, type Lot } from '../buildings/kit.ts';
 import { lotDistrict } from '../buildings/districtStyle.ts';
@@ -1036,6 +1037,8 @@ interface CachedDrawbridgeLeafTile {
   deckY: number;
   axis: 'EW' | 'NS';
   leafSides: ReadonlyArray<-1 | 1>;
+  /** Map keys (`ty * MAP_SIZE + tx`) of every drawbridge tile in this leaf's span, lateral lanes included. */
+  spanKeys: number[];
 }
 
 interface CachedFountain {
@@ -1152,6 +1155,42 @@ function computeDrawbridgeLeafSides(info: BridgeSpanInfo): Array<-1 | 1> {
   return leafSides;
 }
 
+/** Keys of every drawbridge tile belonging to the span `info` describes (lateral lanes included). */
+function collectDrawbridgeSpanKeys(tiles: Tile[][], info: BridgeSpanInfo, tx: number, ty: number): number[] {
+  const keys: number[] = [];
+  const add = (x: number, y: number): void => {
+    const nt = tiles[y]?.[x];
+    if (!nt) return;
+    if (nt.structure === 'drawbridge' || (nt.structure === 'bridge' && nt.bridgeKind === 'drawbridge')) {
+      const k = y * MAP_SIZE + x;
+      if (!keys.includes(k)) keys.push(k);
+    }
+  };
+  if (info.spanCoords && info.spanCoords.length > 0) {
+    for (let i = 0; i < info.spanCoords.length; i++) add(info.spanCoords[i].x, info.spanCoords[i].y);
+  } else {
+    const s = info.startCoord;
+    const e = info.endCoord;
+    if (s.x !== e.x && s.y !== e.y) {
+      // Diagonal span: walk start -> end one diagonal step at a time.
+      const sx = Math.sign(e.x - s.x);
+      const sy = Math.sign(e.y - s.y);
+      const n = Math.min(Math.abs(e.x - s.x), Math.abs(e.y - s.y));
+      for (let i = 0; i <= n; i++) add(s.x + sx * i, s.y + sy * i);
+    } else if (info.axis === 'EW') {
+      for (let x = Math.min(s.x, e.x); x <= Math.max(s.x, e.x); x++) {
+        for (let y = info.latMin; y <= info.latMax; y++) add(x, y);
+      }
+    } else {
+      for (let y = Math.min(s.y, e.y); y <= Math.max(s.y, e.y); y++) {
+        for (let x = info.latMin; x <= info.latMax; x++) add(x, y);
+      }
+    }
+  }
+  add(tx, ty);
+  return keys;
+}
+
 function makeProbeLot(
   state: WorldState,
   tiles: Tile[][],
@@ -1199,47 +1238,63 @@ function makeProbeLot(
 }
 
 /** Smooth 4-phase ship-to-shore / harbour crane cycle evaluation. */
+interface GantryEval {
+  v: number;
+  spreaderY: number;
+  hasContainer: boolean;
+  sway: number;
+}
+
+function setGantry(o: GantryEval, v: number, spreaderY: number, hasContainer: boolean, sway: number): GantryEval {
+  o.v = v;
+  o.spreaderY = spreaderY;
+  o.hasContainer = hasContainer;
+  o.sway = sway;
+  return o;
+}
+
 function evaluateGantryCycle(
+  out: GantryEval,
   cycleFrac: number,
   vStart: number,
   vEnd: number,
   yHigh: number,
   yPick: number,
   yDrop: number
-): { v: number; spreaderY: number; hasContainer: boolean; sway: number } {
+): GantryEval {
   const p = ((cycleFrac % 1) + 1) % 1;
   if (p < 0.16) {
     // Descend empty spreader onto berth container + brief twistlock latch dwell
     const f = smoothstep(0.0, 0.13, p);
-    return { v: vStart, spreaderY: yHigh + (yPick - yHigh) * f, hasContainer: p >= 0.145, sway: 0 };
+    return setGantry(out, vStart, yHigh + (yPick - yHigh) * f, p >= 0.145, 0);
   }
   if (p < 0.30) {
     // Hoist loaded container clear of portal beam
     const f = smoothstep(0.16, 0.30, p);
-    return { v: vStart, spreaderY: yPick + (yHigh - yPick) * f, hasContainer: true, sway: 0 };
+    return setGantry(out, vStart, yPick + (yHigh - yPick) * f, true, 0);
   }
   if (p < 0.52) {
     // Traverse loaded container inward from berth to quayside lane
     const u = (p - 0.30) / 0.22;
     const f = u * u * (3 - 2 * u);
     const sway = Math.sin(u * Math.PI * 2) * 0.025;
-    return { v: vStart + (vEnd - vStart) * f, spreaderY: yHigh, hasContainer: true, sway };
+    return setGantry(out, vStart + (vEnd - vStart) * f, yHigh, true, sway);
   }
   if (p < 0.68) {
     // Lower container onto quayside apron/rail lane + unlock dwell
     const f = smoothstep(0.52, 0.64, p);
-    return { v: vEnd, spreaderY: yHigh + (yDrop - yHigh) * f, hasContainer: p < 0.655, sway: 0 };
+    return setGantry(out, vEnd, yHigh + (yDrop - yHigh) * f, p < 0.655, 0);
   }
   if (p < 0.80) {
     // Hoist empty spreader back up
     const f = smoothstep(0.68, 0.80, p);
-    return { v: vEnd, spreaderY: yDrop + (yHigh - yDrop) * f, hasContainer: false, sway: 0 };
+    return setGantry(out, vEnd, yDrop + (yHigh - yDrop) * f, false, 0);
   }
   // Return empty trolley smoothly over ship berth
   const u = (p - 0.80) / 0.20;
   const f = u * u * (3 - 2 * u);
   const sway = -Math.sin(u * Math.PI * 2) * 0.02;
-  return { v: vEnd + (vStart - vEnd) * f, spreaderY: yHigh, hasContainer: false, sway };
+  return setGantry(out, vEnd + (vStart - vEnd) * f, yHigh, false, sway);
 }
 
 /* ========================================================================================== */
@@ -1283,6 +1338,12 @@ export class KineticInfra3D {
   private readonly windmillAngle = new Map<number, number>();
   /** Smooth persistent drawbridge open progress `∈ [0, 1]` keyed by `ty * MAP_SIZE + tx`. */
   private readonly drawbridgePhase = new Map<number, number>();
+  /** Scratch: max published phase per span tile this frame. */
+  private _wx = 0;
+  private _wy = 0;
+  private _wz = 0;
+  private readonly _gantry: GantryEval = { v: 0, spreaderY: 0, hasContainer: false, sway: 0 };
+  private readonly _pubPhase = new Map<number, number>();
 
   private scannedVersion = -1;
   private scannedTiles: unknown = null;
@@ -1549,6 +1610,9 @@ export class KineticInfra3D {
     const hMap = tiles.length;
     const wMap = hMap > 0 ? tiles[0].length : 0;
 
+    // Spans may have changed: drop stale published phases; `update` republishes every tracked span this frame.
+    clearDrawbridgeLiftPhases();
+
     const turbines: CachedTurbine[] = [];
     const windmills: CachedWindmill[] = [];
     const seaportCranes: CachedSeaportCrane[] = [];
@@ -1636,6 +1700,7 @@ export class KineticInfra3D {
             deckY,
             axis: info.axis,
             leafSides,
+            spanKeys: collectDrawbridgeSpanKeys(tiles, info, tx, ty),
           });
           continue;
         }
@@ -1935,6 +2000,10 @@ export class KineticInfra3D {
 
     let activeFountains = 0;
 
+    // Drawbridge lift phases slew and publish for EVERY tracked span (not just those near the camera) so road users
+    // see the true raised/closed state of off-screen bridges. Only instance emission below is culled.
+    this.updateDrawbridgePhases(state.tiles, effDt);
+
     if (cullR > 0) {
       const cull2 = (cullR + 4) * (cullR + 4);
       const tiles = state.tiles;
@@ -1959,7 +2028,8 @@ export class KineticInfra3D {
 
         const ca = Math.cos(ang);
         const sa = Math.sin(ang);
-        const [hx, hy, hz] = lotLocalToWorld(fr, 0.075, wt.hubY, 0);
+        this.toWorld(fr, 0.075, wt.hubY, 0);
+        const hx = this._wx, hy = this._wy, hz = this._wz;
         // Right-handed rotor basis: X' = +U (axis), Y' = cos(a)*Y + sin(a)*V, Z' = -sin(a)*Y + cos(a)*V
         this.composeBasis(
           fr.Ux,
@@ -1998,7 +2068,8 @@ export class KineticInfra3D {
 
         const ca = Math.cos(ang);
         const sa = Math.sin(ang);
-        const [hx, hy, hz] = lotLocalToWorld(fr, -fr.hu + 0.21, 0.215, -fr.hv + 0.308);
+        this.toWorld(fr, -fr.hu + 0.21, 0.215, -fr.hv + 0.308);
+        const hx = this._wx, hy = this._wy, hz = this._wz;
         // Right-handed sail basis: X' = cos(a)*U + sin(a)*Y, Y' = -sin(a)*U + cos(a)*Y, Z' = +V
         this.composeBasis(
           ca * fr.Ux,
@@ -2046,7 +2117,7 @@ export class KineticInfra3D {
           hasContainer = false;
           sway = 0;
         } else {
-          const ev = evaluateGantryCycle(cycleTime, vBerth, vQuay, 0.62, 0.08, 0.124);
+          const ev = evaluateGantryCycle(this._gantry, cycleTime, vBerth, vQuay, 0.62, 0.08, 0.124);
           vPos = ev.v;
           spreaderY = ev.spreaderY;
           hasContainer = ev.hasContainer;
@@ -2054,7 +2125,8 @@ export class KineticInfra3D {
         }
 
         // Trolley carriage riding flush under orange boom
-        const [txW, tyW, tzW] = lotLocalToWorld(fr, cr.cu, trolleyTopY, vPos);
+        this.toWorld(fr, cr.cu, trolleyTopY, vPos);
+        const txW = this._wx, tyW = this._wy, tzW = this._wz;
         this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, txW, tyW, tzW, 1.04, 1.0, 1.02);
         this.emitInstance(this.gantryTrolleyPool, this._mat, !inactive, '#e0802f');
 
@@ -2067,13 +2139,16 @@ export class KineticInfra3D {
         const swayV = vPos + sway;
         const cableTopY = fr.y0 + trolleyBotY;
         const cableBotY = fr.y0 + spreaderY + 0.022;
-        const [cLx, , cLz] = lotLocalToWorld(fr, cr.cu - 0.024, 0, swayV);
-        const [cRx, , cRz] = lotLocalToWorld(fr, cr.cu + 0.024, 0, swayV);
+        this.toWorld(fr, cr.cu - 0.024, 0, swayV);
+        const cLx = this._wx, cLz = this._wz;
+        this.toWorld(fr, cr.cu + 0.024, 0, swayV);
+        const cRx = this._wx, cRz = this._wz;
         this.emitCable(cLx, cableBotY, cableTopY, cLz);
         this.emitCable(cRx, cableBotY, cableTopY, cRz);
 
         // Container spreader beam (matched to static yard container width)
-        const [sxW, syW, szW] = lotLocalToWorld(fr, cr.cu, spreaderY, swayV);
+        this.toWorld(fr, cr.cu, spreaderY, swayV);
+        const sxW = this._wx, syW = this._wy, szW = this._wz;
         this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, sxW, syW, szW, 0.76, 1.0, 1.02);
         this.emitInstance(this.craneSpreaderPool, this._mat, !inactive, '#e6b830');
 
@@ -2141,14 +2216,16 @@ export class KineticInfra3D {
           hasContainer = false;
           sway = 0;
         } else {
-          const ev = evaluateGantryCycle(cycleTime, nWater, nApron, 0.46, -0.03, 0.076);
+          const ev = evaluateGantryCycle(this._gantry, cycleTime, nWater, nApron, 0.46, -0.03, 0.076);
           nPos = ev.v;
           spreaderY = ev.spreaderY;
           hasContainer = ev.hasContainer;
           sway = ev.sway;
         }
 
-        const [wxT, wyT, wzT] = lotLocalToWorld(fr, nPos * nu, trolleyTopY, nPos * nv);
+        this.toWorld(fr, nPos * nu, trolleyTopY, nPos * nv);
+
+        const wxT = this._wx, wyT = this._wy, wzT = this._wz;
         this.composeBasis(txA, 0, tzA, 0, 1, 0, bx, 0, bz, wxT, wyT, wzT, 0.65, 0.85, 0.62);
         this.emitInstance(this.gantryTrolleyPool, this._mat, !unpowered, qc.accentHex);
 
@@ -2160,13 +2237,16 @@ export class KineticInfra3D {
         const nSway = nPos + sway;
         const cableTopY = fr.y0 + trolleyBotY;
         const cableBotY = fr.y0 + spreaderY + 0.016;
-        const [cLx, , cLz] = lotLocalToWorld(fr, nSway * nu - 0.028 * tu, 0, nSway * nv - 0.028 * tv);
-        const [cRx, , cRz] = lotLocalToWorld(fr, nSway * nu + 0.028 * tu, 0, nSway * nv + 0.028 * tv);
+        this.toWorld(fr, nSway * nu - 0.028 * tu, 0, nSway * nv - 0.028 * tv);
+        const cLx = this._wx, cLz = this._wz;
+        this.toWorld(fr, nSway * nu + 0.028 * tu, 0, nSway * nv + 0.028 * tv);
+        const cRx = this._wx, cRz = this._wz;
         this.emitCable(cLx, cableBotY, cableTopY, cLz);
         this.emitCable(cRx, cableBotY, cableTopY, cRz);
 
         // Spreader & container rotated 90° (`X' = -B`, `Z' = +T`) so long axis & vertical corrugation ribs sit cleanly along quay!
-        const [sxW, syW, szW] = lotLocalToWorld(fr, nSway * nu, spreaderY, nSway * nv);
+        this.toWorld(fr, nSway * nu, spreaderY, nSway * nv);
+        const sxW = this._wx, syW = this._wy, szW = this._wz;
         this.composeBasis(-bx, 0, -bz, 0, 1, 0, txA, 0, tzA, sxW, syW, szW, 0.52, 0.8, 0.78);
         this.emitInstance(this.craneSpreaderPool, this._mat, !unpowered, qc.accentHex);
 
@@ -2240,22 +2320,27 @@ export class KineticInfra3D {
           }
         }
 
-        const [txW, tyW, tzW] = lotLocalToWorld(fr, tu, trolleyY, gv);
+        this.toWorld(fr, tu, trolleyY, gv);
+
+        const txW = this._wx, tyW = this._wy, tzW = this._wz;
         this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, txW, tyW, tzW);
         this.emitInstance(this.foundryTrolleyPool, this._mat, active);
 
         // Twin vertical steel hoist cables attached cleanly to outer trunnion lift lugs (`tu ± 0.074`)
         const cableTopY = fr.y0 + trolleyY;
         const cableBotY = fr.y0 + ladleY + 0.092;
-        const [cLx, , cLz] = lotLocalToWorld(fr, tu - 0.074, 0, gv);
-        const [cRx, , cRz] = lotLocalToWorld(fr, tu + 0.074, 0, gv);
+        this.toWorld(fr, tu - 0.074, 0, gv);
+        const cLx = this._wx, cLz = this._wz;
+        this.toWorld(fr, tu + 0.074, 0, gv);
+        const cRx = this._wx, cRz = this._wz;
         this.emitCable(cLx, cableBotY, cableTopY, cLz);
         this.emitCable(cRx, cableBotY, cableTopY, cRz);
 
         // Heavy pouring ladle (tilts around local +U toward -V casting trough when pouring!)
         const ct = Math.cos(tiltRad);
         const st = Math.sin(tiltRad);
-        const [lxW, lyW, lzW] = lotLocalToWorld(fr, tu, ladleY, gv);
+        this.toWorld(fr, tu, ladleY, gv);
+        const lxW = this._wx, lyW = this._wy, lzW = this._wz;
         this.composeBasis(
           fr.Ux,
           0,
@@ -2280,7 +2365,8 @@ export class KineticInfra3D {
           const pourLen = spoutLocalY - 0.054;
           if (pourStrength > 0.12 && pourLen > 0.02) {
             const streamPulse = (0.86 + 0.14 * Math.sin(safeTime * 15.0)) * Math.min(1, pourStrength * 1.15);
-            const [pSx, pSy, pSz] = lotLocalToWorld(fr, tu, 0.054, spoutLocalV);
+            this.toWorld(fr, tu, 0.054, spoutLocalV);
+            const pSx = this._wx, pSy = this._wy, pSz = this._wz;
             this.composeBasis(
               fr.Ux,
               0,
@@ -2302,7 +2388,8 @@ export class KineticInfra3D {
           }
           if (emitter) {
             const pulse = 0.85 + 0.15 * Math.sin(safeTime * 11.0);
-            const [pxW, pyW, pzW] = lotLocalToWorld(fr, tu, 0.088, spoutLocalV);
+            this.toWorld(fr, tu, 0.088, spoutLocalV);
+            const pxW = this._wx, pyW = this._wy, pzW = this._wz;
             emitter.emitLight(pxW, pyW, pzW, 1.0 * pulse, 0.46 * pulse, 0.12, 0.28);
           }
         }
@@ -2319,16 +2406,7 @@ export class KineticInfra3D {
         if (!t || (t.structure !== 'drawbridge' && !(t.structure === 'bridge' && t.bridgeKind === 'drawbridge'))) {
           continue;
         }
-        const target = t.drawbridgeOpen ? 1 : 0;
-        let phase = this.drawbridgePhase.get(db.key);
-        if (phase === undefined) {
-          phase = target;
-        } else if (effDt > 0) {
-          const maxStep = KINETIC_INFRA_CFG.drawbridgeSlewRate * effDt;
-          if (phase < target) phase = Math.min(target, phase + maxStep);
-          else if (phase > target) phase = Math.max(target, phase - maxStep);
-        }
-        this.drawbridgePhase.set(db.key, phase);
+        const phase = this.drawbridgePhase.get(db.key) ?? (t.drawbridgeOpen ? 1 : 0);
 
         const kin = drawbridgeKinematics(phase, safeTime);
         const powered = t.powered !== false && t.missingUtility !== 'power';
@@ -2542,9 +2620,48 @@ export class KineticInfra3D {
     }
   }
 
+  /** Allocation-free `lotLocalToWorld`: writes the world position into `_wx/_wy/_wz` (same math as ridePaths). */
+  private toWorld(fr: RideLotFrame, u: number, y: number, v: number): void {
+    this._wx = fr.cx + u * fr.Ux + v * fr.Vx;
+    this._wy = fr.y0 + y;
+    this._wz = fr.cz + u * fr.Uz + v * fr.Vz;
+  }
+
+  /** Slews every tracked drawbridge toward its sim target and publishes the phase for every tile of its span. */
+  private updateDrawbridgePhases(tiles: Tile[][], effDt: number): void {
+    const pub = this._pubPhase;
+    pub.clear();
+    for (let i = 0; i < this.drawbridges.length; i++) {
+      const db = this.drawbridges[i];
+      const t = tiles[db.ty]?.[db.tx];
+      if (!t || (t.structure !== 'drawbridge' && !(t.structure === 'bridge' && t.bridgeKind === 'drawbridge'))) {
+        continue;
+      }
+      const target = t.drawbridgeOpen ? 1 : 0;
+      let phase = this.drawbridgePhase.get(db.key);
+      if (phase === undefined) {
+        phase = target;
+      } else if (effDt > 0) {
+        const maxStep = KINETIC_INFRA_CFG.drawbridgeSlewRate * effDt;
+        if (phase < target) phase = Math.min(target, phase + maxStep);
+        else if (phase > target) phase = Math.max(target, phase - maxStep);
+      }
+      this.drawbridgePhase.set(db.key, phase);
+      const keys = db.spanKeys;
+      for (let k = 0; k < keys.length; k++) {
+        const prev = pub.get(keys[k]);
+        if (prev === undefined || phase > prev) pub.set(keys[k], phase);
+      }
+    }
+    for (const [key, phase] of pub) {
+      setDrawbridgeLiftPhase(key % MAP_SIZE, Math.floor(key / MAP_SIZE), phase);
+    }
+  }
+
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    clearDrawbridgeLiftPhases();
     for (let i = 0; i < this.allPools.length; i++) {
       const pool = this.allPools[i];
       pool.mesh.dispose();

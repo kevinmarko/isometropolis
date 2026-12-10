@@ -1945,16 +1945,20 @@ export function fence(f: Frame, u0: number, v0: number, u1: number, v1: number, 
   f.rbox(s, u1 - th, v0, u1, v1, y, h, col);
 }
 
-export function fountain(f: Frame, u: number, v: number, r: number, y = 0, lit = true): void {
+/**
+ * Basin fountain. `staticJet` forces the static water cone even in live renderer chunks: pass it from callers whose
+ * fountains `KineticInfra3D` does not track (its `FOUNTAIN_STRUCTURES` table), or the basin renders dry.
+ */
+export function fountain(f: Frame, u: number, v: number, r: number, y = 0, lit = true, staticJet = false): void {
   const s = f.b.s;
   f.cyl(s, u, y, v, r, 0.025, P.limestone[2], 12);
   f.cyl(f.b.g, u, y + 0.026, v, r * 0.86, 0.002, P.water, 12, r * 0.86);
   f.cyl(s, u, y, v, r * 0.18, 0.06, P.limestone[0], 8);
   f.cyl(s, u, y + 0.06, v, r * 0.4, 0.01, P.limestone[2], 8);
   if (lit) {
-    // When `f.b.flag` is present (live 3D renderer chunks), `KineticInfra3D` draws animated arcing water jets,
-    // so skip the redundant static rigid cone (keeping it only for legacy headless builders without dynamic FX).
-    if (!f.b.flag) {
+    // When `f.b.flag` is present (live 3D renderer chunks), `KineticInfra3D` draws animated arcing water jets for
+    // the structures it tracks, so skip the redundant static rigid cone unless the caller is untracked (`staticJet`).
+    if (staticJet || !f.b.flag) {
       f.cyl(f.b.g, u, y + 0.07, v, r * 0.08, 0.05, rgb('#cfeaf5'), 6, 0.002);
     }
     // subtle steady underwater uplights (`e = 2.42` architectural band, zero 7 Hz neon flicker)
@@ -3493,7 +3497,8 @@ export function groundPlaza(
   const deckY = du > 0.08 && dv > 0.08 ? top + 0.003 : top;
   const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
   if (o.fountain && du >= 0.28 && dv >= 0.28) {
-    fountain(f, um, vm, Math.min(0.12, Math.min(du, dv) * 0.28), deckY, o.lit ?? true);
+    // Plaza fountains (office towers, ...) are not tracked by KineticInfra3D: keep their static water jet.
+    fountain(f, um, vm, Math.min(0.12, Math.min(du, dv) * 0.28), deckY, o.lit ?? true, true);
   }
   if (o.planters && du >= 0.18 && dv >= 0.18) {
     for (const [pu, pv] of [[u0 + 0.045, v1 - 0.045], [u1 - 0.045, v1 - 0.045]]) {

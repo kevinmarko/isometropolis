@@ -8,6 +8,7 @@ import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { HIGHWAY_DECK_H, hash01 } from '../coords3d.ts';
 import { getCloverleafPaths } from '../roads/splines.ts';
 import { isOverpassTile, overpassCrossMask } from '../roads/overpassGeometry.ts';
+import { isDrawbridgeBlocked } from './drawbridgeState.ts';
 import { P } from '../buildings/kit.ts';
 import { CONGESTED_TRAFFIC_LOAD } from '../../sim/trafficThresholds.ts';
 import { ArchetypeId, DIR8_VEC, DynamicEmitter, LayerHint } from './types.ts';
@@ -1635,7 +1636,7 @@ export class TrafficManager {
       const stx = clamp(Math.floor(this.sampleOut[0]), 0, MAP_SIZE - 1);
       const sty = clamp(Math.floor(this.sampleOut[2]), 0, MAP_SIZE - 1);
       const spawnTile = tiles[sty]?.[stx];
-      if (spawnTile?.structure === 'drawbridge' && spawnTile.drawbridgeOpen) return;
+      if (isDrawbridgeBlocked(spawnTile, stx, sty)) return;
     }
 
     const ag = {} as RoadAgent;
@@ -1755,7 +1756,7 @@ export class TrafficManager {
 
       // Check traffic signal & open drawbridge stop conditions on surface roads
       let shouldStop = false;
-      const onOpenDrawbridge = curTile?.structure === 'drawbridge' && curTile.drawbridgeOpen;
+      const onOpenDrawbridge = isDrawbridgeBlocked(curTile, tx, ty);
       if (st.layerHint === 'surface' && !st.isHighway && !st.isDirt) {
         // Look slightly ahead along path for red traffic light or open drawbridge (clear span if already on it)
         const lookS = a.s + a.dir * 0.42;
@@ -1764,7 +1765,7 @@ export class TrafficManager {
           const ax = clamp(Math.floor(this.trailSampleOut[0]), 0, MAP_SIZE - 1);
           const az = clamp(Math.floor(this.trailSampleOut[2]), 0, MAP_SIZE - 1);
           const aheadTile = tiles[az]?.[ax];
-          if (!onOpenDrawbridge && aheadTile?.structure === 'drawbridge' && aheadTile.drawbridgeOpen) {
+          if (!onOpenDrawbridge && isDrawbridgeBlocked(aheadTile, ax, az)) {
             shouldStop = true;
           } else if (
             this.signalMask[az * MAP_SIZE + ax] === 1 &&

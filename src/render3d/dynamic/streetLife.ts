@@ -18,7 +18,7 @@ import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 import { getTerrainMeshCache } from '../../render/sprites.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { MAP_SIZE, type RoadStyle, type Season, type Tile } from '../../types.ts';
-import { hash01 } from '../coords3d.ts';
+import { ROAD_LIFT, hash01, tileBaseY } from '../coords3d.ts';
 import { type RGB, type V3, rgb, shade } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { getNightUniform, getTimeUniform } from '../materials3d.ts';
@@ -35,6 +35,7 @@ import {
   isTrafficAxisGreen,
   sampleWorldHeight,
 } from './paths.ts';
+import { isDrawbridgeBlocked } from './drawbridgeState.ts';
 import type { DynamicEmitter } from './types.ts';
 import { nightLightLevel } from './vehicleLights.ts';
 
@@ -807,6 +808,8 @@ interface CachedSignalHead {
 
 interface PatrolRoute {
   spline: SplinePath;
+  /** Stable identity across rescans: axis + fixed row/col + start tile (see `corridorRouteKey`). */
+  key: number;
   /** 0 = 2-way (out-and-back), +1 = forward one-way, -1 = reverse one-way */
   oneWayDir: -1 | 0 | 1;
   score: number;
@@ -815,6 +818,8 @@ interface PatrolRoute {
 
 interface ServiceVehicleAgent {
   routeIdx: number;
+  /** `PatrolRoute.key` of the route this agent drives; lets rescans carry the agent over instead of re-seeding it. */
+  routeKey: number;
   s: number;
   dir: 1 | -1;
   speed: number;
@@ -832,6 +837,82 @@ interface RepairCrewZone {
   shoulderLat: number;
   seed: number;
 }
+
+/** Candidate corridor run gathered cheaply before any spline is built. */
+interface CorridorCandidate {
+  key: number;
+  /** true = EW run along row `fixed`; false = NS run along column `fixed`. */
+  horizontal: boolean;
+  fixed: number;
+  start: number;
+  end: number;
+  oneWayDir: -1 | 0 | 1;
+  score: number;
+  seed: number;
+}
+
+/** Stable route key: axis + fixed row/col + start tile. */
+function corridorRouteKey(horizontal: boolean, fixed: number, start: number): number {
+  return ((horizontal ? 1 : 0) * MAP_SIZE + fixed) * MAP_SIZE + start;
+}
+
+/** Bucket live agents by route key (FIFO per key) so a rescan can hand them back to the same corridor. */
+function groupAgentsByRoute(agents: readonly ServiceVehicleAgent[]): Map<number, ServiceVehicleAgent[]> | null {
+  if (agents.length === 0) return null;
+  const byKey = new Map<number, ServiceVehicleAgent[]>();
+  for (let i = 0; i < agents.length; i++) {
+    const a = agents[i];
+    const list = byKey.get(a.routeKey);
+    if (list) list.push(a);
+    else byKey.set(a.routeKey, [a]);
+  }
+  return byKey;
+}
+
+/**
+ * Pops a previous agent that drove `route` (same key) and rebinds it to the rebuilt route, keeping its position,
+ * direction and speed. Routes are keyed by their start tile and splines start there, so `s` stays measured from the
+ * same point; it is only clamped onto the (possibly shorter or longer) new spline.
+ */
+function takeCarriedAgent(
+  prev: Map<number, ServiceVehicleAgent[]> | null,
+  route: PatrolRoute,
+  routeIdx: number
+): ServiceVehicleAgent | undefined {
+  const list = prev?.get(route.key);
+  const a = list?.shift();
+  if (!a) return undefined;
+  const len = route.spline.totalLen;
+  a.routeIdx = routeIdx;
+  a.s = clamp(a.s, 0.15, Math.max(0.15, len - 0.15));
+  if (route.oneWayDir !== 0) a.dir = route.oneWayDir;
+  return a;
+}
+
+/**
+ * Highest route index any snowplow / sweeper slot can use once both targets saturate: plows use `0..MAX_SNOWPLOWS-1`,
+ * sweepers `(2i+1) % R`, and the targets saturate at `ceil(R * 0.6) >= MAX_SNOWPLOWS` / `ceil(R * 0.55) >= MAX_SWEEPERS`.
+ * Building splines for this many top-scoring corridors gives the same assignment as building them all.
+ */
+const ROUTES_NEEDED = Math.max(
+  MAX_SNOWPLOWS,
+  2 * MAX_SWEEPERS,
+  Math.ceil(MAX_SNOWPLOWS / 0.6),
+  Math.ceil(MAX_SWEEPERS / 0.55)
+);
+
+/** Minimum seconds between map rescans triggered by `renderDirtyVersion` bumps (ref changes rescan at once). */
+const STREET_LIFE_RESCAN_SEC = 0.4;
+
+/** Repair-zone cone layout: [along, lateral delta from shoulderLat] pairs. */
+const REPAIR_CONE_OFFSETS: readonly number[] = [
+  -0.46, 0.035,
+  -0.43, -0.035,
+  -0.01, -0.048,
+  0.12, -0.048,
+  0.25, -0.048,
+  0.39, 0.02,
+];
 
 function isUrbanPavedRoadStyle(style: RoadStyle): boolean {
   return style !== 'dirt' && style !== 'highway' && style !== 'highway_elevated' && style !== 'bike_green';
@@ -950,6 +1031,7 @@ export class StreetLife3D {
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
   private lastDirtyVersion = -1;
+  private lastScanSec = -Infinity;
   private disposed = false;
 
   // Active counts from the most recent update()
@@ -1167,10 +1249,14 @@ export class StreetLife3D {
   /* Map Scan: Intersection Signals, Patrol Corridors, & Road-Repair Zones                    */
   /* ---------------------------------------------------------------------------------------- */
 
-  private scanMap(state: WorldState, mesh: TerrainMeshCache): void {
+  private scanMap(state: WorldState, mesh: TerrainMeshCache, carryAgents = true): void {
     const tiles = state.tiles;
     const rows = tiles.length;
     const cols = rows > 0 ? tiles[0].length : 0;
+
+    // Keep live agents so routes that survive the rescan keep their vehicles where they are (no snap-back)
+    const prevPlows = carryAgents ? groupAgentsByRoute(this.snowplows) : null;
+    const prevSweepers = carryAgents ? groupAgentsByRoute(this.sweepers) : null;
 
     this.signalHeads.length = 0;
     this.routes.length = 0;
@@ -1209,7 +1295,12 @@ export class StreetLife3D {
         if (layout) {
           for (let i = 0; i < layout.poles.length; i++) {
             const p = layout.poles[i];
-            const poleY = surfaceRoadYAt(mesh, tiles, x + p.u, y + p.v);
+            // Match the static housings: toll plazas sit on a flat `tileBaseY + ROAD_LIFT` deck
+            // (`emitTollBoothTile`), roads follow the terrain triangle (`emitSurfaceRoadTile` hi.yAt)
+            const poleY =
+              t.structure === 'toll_booth'
+                ? tileBaseY(t) + ROAD_LIFT
+                : surfaceRoadYAt(mesh, tiles, x + p.u, y + p.v);
             this.signalHeads.push({
               tx: x,
               ty: y,
@@ -1315,22 +1406,9 @@ export class StreetLife3D {
       }
     }
 
-    // 2. Extract horizontal & vertical urban paved corridors for Snowplows & Street Sweepers
-    const buildCorridorRoute = (
-      pts: Array<readonly [number, number]>,
-      oneWayDir: -1 | 0 | 1,
-      seed: number
-    ): void => {
-      if (pts.length < 2) return;
-      const spl = buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.28, undefined, true);
-      if (spl.totalLen < 1.2) return;
-      this.routes.push({
-        spline: spl,
-        oneWayDir,
-        score: spl.totalLen + hash01(Math.round(pts[0][0] * 3), Math.round(pts[0][1] * 3), 809) * 2.5,
-        seed,
-      });
-    };
+    // 2. Extract horizontal & vertical urban paved corridors for Snowplows & Street Sweepers.
+    // Gather runs as cheap candidates first; splines are built only for the top-scoring routes that get agents.
+    const candidates: CorridorCandidate[] = [];
 
     // Horizontal (EW) runs
     for (let y = 0; y < rows; y++) {
@@ -1355,11 +1433,18 @@ export class StreetLife3D {
           x++;
         }
         const x1 = x - 1;
-        if (x1 - x0 + 1 >= 3) {
-          const pts: Array<[number, number]> = [];
-          for (let rx = x0; rx <= x1; rx++) pts.push([rx + 0.5, y + 0.5]);
-          const ow: -1 | 0 | 1 = oneWayE > total * 0.5 ? 1 : oneWayW > total * 0.5 ? -1 : 0;
-          buildCorridorRoute(pts, ow, hash01(x0, y, 811));
+        const n = x1 - x0 + 1;
+        if (n >= 3) {
+          candidates.push({
+            key: corridorRouteKey(true, y, x0),
+            horizontal: true,
+            fixed: y,
+            start: x0,
+            end: x1,
+            oneWayDir: oneWayE > total * 0.5 ? 1 : oneWayW > total * 0.5 ? -1 : 0,
+            score: n + hash01(Math.round((x0 + 0.5) * 3), Math.round((y + 0.5) * 3), 809) * 2.5,
+            seed: hash01(x0, y, 811),
+          });
         }
       }
     }
@@ -1386,28 +1471,53 @@ export class StreetLife3D {
           y++;
         }
         const y1 = y - 1;
-        if (y1 - y0 + 1 >= 3) {
-          const pts: Array<[number, number]> = [];
-          for (let ry = y0; ry <= y1; ry++) pts.push([x + 0.5, ry + 0.5]);
-          const ow: -1 | 0 | 1 = oneWayS > total * 0.5 ? 1 : oneWayN > total * 0.5 ? -1 : 0;
-          buildCorridorRoute(pts, ow, hash01(x, y0, 821));
+        const n = y1 - y0 + 1;
+        if (n >= 3) {
+          candidates.push({
+            key: corridorRouteKey(false, x, y0),
+            horizontal: false,
+            fixed: x,
+            start: y0,
+            end: y1,
+            oneWayDir: oneWayS > total * 0.5 ? 1 : oneWayN > total * 0.5 ? -1 : 0,
+            score: n + hash01(Math.round((x + 0.5) * 3), Math.round((y0 + 0.5) * 3), 809) * 2.5,
+            seed: hash01(x, y0, 821),
+          });
         }
       }
     }
 
-    if (this.routes.length > 0) {
-      this.routes.sort((a, b) => b.score - a.score);
+    // Highest score first (stable sort keeps EW-before-NS order on ties), then build splines lazily, skipping
+    // degenerate ones, until every agent slot that could be used has a route.
+    candidates.sort((a, b) => b.score - a.score);
+    for (let ci = 0; ci < candidates.length && this.routes.length < ROUTES_NEEDED; ci++) {
+      const c = candidates[ci];
+      const pts: Array<[number, number]> = [];
+      for (let k = c.start; k <= c.end; k++) {
+        pts.push(c.horizontal ? [k + 0.5, c.fixed + 0.5] : [c.fixed + 0.5, k + 0.5]);
+      }
+      const spl = buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.28, undefined, true);
+      if (spl.totalLen < 1.2) continue;
+      this.routes.push({ spline: spl, key: c.key, oneWayDir: c.oneWayDir, score: c.score, seed: c.seed });
+    }
 
+    if (this.routes.length > 0) {
       const plowTarget = Math.min(MAX_SNOWPLOWS, Math.max(1, Math.min(this.routes.length, Math.ceil(this.routes.length * 0.6))));
       const sweeperTarget = Math.min(MAX_SWEEPERS, Math.max(1, Math.min(this.routes.length, Math.ceil(this.routes.length * 0.55))));
 
       for (let i = 0; i < plowTarget; i++) {
         const rIdx = i % this.routes.length;
         const route = this.routes[rIdx];
+        const kept = takeCarriedAgent(prevPlows, route, rIdx);
+        if (kept) {
+          this.snowplows.push(kept);
+          continue;
+        }
         const seed = hash01(i, rIdx, 839);
         const dir: 1 | -1 = route.oneWayDir !== 0 ? route.oneWayDir : i % 2 === 0 ? 1 : -1;
         this.snowplows.push({
           routeIdx: rIdx,
+          routeKey: route.key,
           s: clamp((0.15 + seed * 0.7) * route.spline.totalLen, 0.2, Math.max(0.2, route.spline.totalLen - 0.2)),
           dir,
           speed: 0.72,
@@ -1420,10 +1530,16 @@ export class StreetLife3D {
       for (let i = 0; i < sweeperTarget; i++) {
         const rIdx = (i * 2 + 1) % this.routes.length;
         const route = this.routes[rIdx];
+        const kept = takeCarriedAgent(prevSweepers, route, rIdx);
+        if (kept) {
+          this.sweepers.push(kept);
+          continue;
+        }
         const seed = hash01(i, rIdx, 853);
         const dir: 1 | -1 = route.oneWayDir !== 0 ? route.oneWayDir : i % 2 === 0 ? 1 : -1;
         this.sweepers.push({
           routeIdx: rIdx,
+          routeKey: route.key,
           s: clamp((0.2 + seed * 0.6) * route.spline.totalLen, 0.2, Math.max(0.2, route.spline.totalLen - 0.2)),
           dir,
           speed: 0.52,
@@ -1479,14 +1595,15 @@ export class StreetLife3D {
 
       // Traffic signal & open drawbridge compliance
       let shouldStop = false;
-      const onOpenDrawbridge = curTile?.structure === 'drawbridge' && curTile.drawbridgeOpen;
+      // Gate on the animated leaves (shared with traffic/pedestrians), not just the instant sim flag
+      const onOpenDrawbridge = isDrawbridgeBlocked(curTile, tx, ty);
       const lookS = a.s + a.dir * 0.44;
       if (lookS >= 0 && lookS <= spl.totalLen) {
         spl.sampleAt(lookS, this._lookOut);
         const ax = clamp(Math.floor(this._lookOut[0]), 0, MAP_SIZE - 1);
         const az = clamp(Math.floor(this._lookOut[2]), 0, MAP_SIZE - 1);
         const aheadTile = tiles[az]?.[ax];
-        if (!onOpenDrawbridge && aheadTile?.structure === 'drawbridge' && aheadTile.drawbridgeOpen) {
+        if (!onOpenDrawbridge && isDrawbridgeBlocked(aheadTile, ax, az)) {
           shouldStop = true;
         } else if (
           this.signalMask[az * MAP_SIZE + ax] === 1 &&
@@ -1686,15 +1803,19 @@ export class StreetLife3D {
     );
 
     const version = state.renderDirtyVersion ?? 0;
+    // A new world / tile grid rescans at once (fresh agents); plain dirty-version bumps (growth, power, fires,
+    // drawbridges...) are throttled to one rescan per STREET_LIFE_RESCAN_SEC and keep live agents on their routes.
+    const refChanged = this.lastStateRef !== state || this.lastTilesRef !== state.tiles;
     if (
-      this.lastStateRef !== state ||
-      this.lastTilesRef !== state.tiles ||
-      this.lastDirtyVersion !== version
+      refChanged ||
+      (this.lastDirtyVersion !== version &&
+        (safeTime - this.lastScanSec >= STREET_LIFE_RESCAN_SEC || safeTime < this.lastScanSec))
     ) {
       this.lastStateRef = state;
       this.lastTilesRef = state.tiles;
       this.lastDirtyVersion = version;
-      this.scanMap(state, mesh);
+      this.lastScanSec = safeTime;
+      this.scanMap(state, mesh, !refChanged);
     }
 
     // Zero-cost fast path when culled or empty grass world
@@ -1852,13 +1973,10 @@ export class StreetLife3D {
         const yaw = Math.atan2(fx, fz);
         const lat = z.shoulderLat;
 
-        const worldXZ = (along: number, offLat: number): [number, number] => [
-          cx + fx * along + rx * offLat,
-          cz + fz * along + rz * offLat,
-        ];
-
+        // World XZ of (along, lateral) in the zone frame: (cx + fx*along + rx*lat, cz + fz*along + rz*lat)
         // Parked 1.22x utility/asphalt truck tucked against the curb shoulder (strictly clear of live 0.16 traffic lane)
-        const [trx, trz] = worldXZ(-0.18, lat + 0.015);
+        const trx = cx + fx * -0.18 + rx * (lat + 0.015);
+        const trz = cz + fz * -0.18 + rz * (lat + 0.015);
         const tryY = surfaceRoadYAt(mesh, tiles, trx, trz);
         this.pushPoolInstance(this.repairTruckPool, trx, tryY, trz, yaw, 0, 1, z.seed * 6.28);
 
@@ -1867,36 +1985,35 @@ export class StreetLife3D {
         let by = 0;
         if (!farLod) {
           // Striped 1.25x hazard barricade behind the truck
-          [bx, bz] = worldXZ(-0.37, lat + 0.012);
+          bx = cx + fx * -0.37 + rx * (lat + 0.012);
+          bz = cz + fz * -0.37 + rz * (lat + 0.012);
           by = surfaceRoadYAt(mesh, tiles, bx, bz);
           this.pushPoolInstance(this.repairBarricadePool, bx, by, bz, yaw, 0, 1, z.seed * 6.28);
 
           // Tapered row of 6 vibrant 1.45x traffic cones staying strictly >= lat - 0.048 (outboard of live lane traffic)
-          const coneOffsets: ReadonlyArray<readonly [number, number]> = [
-            [-0.46, lat + 0.035],
-            [-0.43, lat - 0.035],
-            [-0.01, lat - 0.048],
-            [0.12, lat - 0.048],
-            [0.25, lat - 0.048],
-            [0.39, lat + 0.02],
-          ];
-          for (let c = 0; c < coneOffsets.length; c++) {
-            const [cnx, cnz] = worldXZ(coneOffsets[c][0], coneOffsets[c][1]);
+          for (let c = 0; c < REPAIR_CONE_OFFSETS.length; c += 2) {
+            const along = REPAIR_CONE_OFFSETS[c];
+            const offLat = lat + REPAIR_CONE_OFFSETS[c + 1];
+            const cnx = cx + fx * along + rx * offLat;
+            const cnz = cz + fz * along + rz * offLat;
             const cny = surfaceRoadYAt(mesh, tiles, cnx, cnz);
             this.pushPoolInstance(this.repairConePool, cnx, cny, cnz, 0, 0, 1, 0);
           }
 
           // 2 animated 1.0x hard-hat jackhammer workers facing across the freshly saw-cut asphalt trench
-          const [w0x, w0z] = worldXZ(0.1, lat + 0.012);
+          const w0x = cx + fx * 0.1 + rx * (lat + 0.012);
+          const w0z = cz + fz * 0.1 + rz * (lat + 0.012);
           const w0y = surfaceRoadYAt(mesh, tiles, w0x, w0z);
           this.pushPoolInstance(this.repairWorkerPool, w0x, w0y, w0z, yaw + 0.18, 0, 1, z.seed * 6.28);
 
-          const [w1x, w1z] = worldXZ(0.26, lat + 0.012);
+          const w1x = cx + fx * 0.26 + rx * (lat + 0.012);
+          const w1z = cz + fz * 0.26 + rz * (lat + 0.012);
           const w1y = surfaceRoadYAt(mesh, tiles, w1x, w1z);
           this.pushPoolInstance(this.repairWorkerPool, w1x, w1y, w1z, yaw + Math.PI - 0.18, 0, 1, z.seed * 6.28 + 3.14);
 
           // Boosted stone-chip / asphalt dust puffs rising between the two active jackhammers
-          const [patchX, patchZ] = worldXZ(0.18, lat + 0.01);
+          const patchX = cx + fx * 0.18 + rx * (lat + 0.01);
+          const patchZ = cz + fz * 0.18 + rz * (lat + 0.01);
           const patchY = surfaceRoadYAt(mesh, tiles, patchX, patchZ);
           for (let k = 0; k < 2; k++) {
             const u = fract(safeTime * 2.1 + k * 0.5 + z.seed);

@@ -38,7 +38,6 @@ import {
   getWaterParkSpec,
   isRideOperating,
   lotDirToWorld,
-  lotLocalToWorld,
   resolveRideLotFrame,
   type RideLotFrame,
 } from '../buildings/ridePaths.ts';
@@ -51,6 +50,8 @@ import type { DynamicEmitter } from './types.ts';
 export const SPACEPORT_CYCLE_SEC = 42.0;
 
 export const LANDMARKS_ANIM_CFG = {
+  /** Minimum seconds between full-map rescans triggered by `renderDirtyVersion` bumps. */
+  rescanSec: 0.4,
   spaceportCap: 24,
   boosterCap: 48,
   flameCap: 72,
@@ -1784,6 +1785,10 @@ export class LandmarksAnim3D {
 
   private scannedTiles: unknown = null;
   private scannedVersion = -1;
+  private lastScanSec = -Infinity;
+  private _wx = 0;
+  private _wy = 0;
+  private _wz = 0;
   private disposed = false;
 
   // Active telemetry counts
@@ -2074,10 +2079,18 @@ export class LandmarksAnim3D {
     const fu = dirU / len;
     const fv = dirV / len;
     // Right-handed local basis: right = (fv, 0, -fu), up = (0, 1, 0), fwd = (fu, 0, fv)
-    const [wx, wy, wz] = lotLocalToWorld(fr, lu, ly, lv);
+    this.toWorld(fr, lu, ly, lv);
+    const wx = this._wx, wy = this._wy, wz = this._wz;
     const [wRx, , wRz] = lotDirToWorld(fr, fv, 0, -fu);
     const [wFx, , wFz] = lotDirToWorld(fr, fu, 0, fv);
     return this.composeBasis(wRx, 0, wRz, 0, 1, 0, wFx, 0, wFz, wx, wy, wz, sx, sy, sz);
+  }
+
+  /** Allocation-free `lotLocalToWorld`: writes the world position into `_wx/_wy/_wz` (same math as ridePaths). */
+  private toWorld(fr: RideLotFrame, u: number, y: number, v: number): void {
+    this._wx = fr.cx + u * fr.Ux + v * fr.Vx;
+    this._wy = fr.y0 + y;
+    this._wz = fr.cz + u * fr.Uz + v * fr.Vz;
   }
 
   private rescan(state: WorldState): void {
@@ -2292,7 +2305,8 @@ export class LandmarksAnim3D {
     const wF = lotDirToWorld(fr, 0, 0, 1);
 
     if (ls.rocketScale > 0.01) {
-      const [rx, ry, rz] = lotLocalToWorld(fr, curU, curY, curV);
+      this.toWorld(fr, curU, curY, curV);
+      const rx = this._wx, ry = this._wy, rz = this._wz;
       const rs = rSc * ls.rocketScale;
       this.composeBasis(wR[0], wR[1], wR[2], wU[0], wU[1], wU[2], wF[0], wF[1], wF[2], rx, ry, rz, rs);
       this.emitInstance(this.rocketCorePool, this._mat, '#ffffff', operating, 0);
@@ -2326,7 +2340,8 @@ export class LandmarksAnim3D {
           const bu = curU + offU * ct;
           const by = curY - offU * st;
           const bv = curV + offV;
-          const [bx, bwy, bz] = lotLocalToWorld(fr, bu, by, bv);
+          this.toWorld(fr, bu, by, bv);
+          const bx = this._wx, bwy = this._wy, bz = this._wz;
           const bs = rSc * ls.boosterScale;
           this.composeBasis(wR[0], wR[1], wR[2], wU[0], wU[1], wU[2], wF[0], wF[1], wF[2], bx, bwy, bz, bs);
           this.emitInstance(this.rocketBoosterPool, this._mat, '#ffffff', operating, 0);
@@ -2367,7 +2382,8 @@ export class LandmarksAnim3D {
           const stb = Math.sin(tumble);
           const bR = lotDirToWorld(fr, ctb, -stb, 0);
           const bU = lotDirToWorld(fr, stb, ctb, 0);
-          const [bx, bwy, bz] = lotLocalToWorld(fr, bu, by, bv);
+          this.toWorld(fr, bu, by, bv);
+          const bx = this._wx, bwy = this._wy, bz = this._wz;
           const bs = rSc * ls.boosterScale;
           this.composeBasis(bR[0], bR[1], bR[2], bU[0], bU[1], bU[2], wF[0], wF[1], wF[2], bx, bwy, bz, bs);
           this.emitInstance(this.rocketBoosterPool, this._mat, '#ffffff', operating, 0);
@@ -2412,7 +2428,8 @@ export class LandmarksAnim3D {
         const driftU = 0.032 + life * (0.10 + (k % 2) * 0.035);
         const driftY = ventY + life * (0.07 + (k % 3) * 0.022);
         const driftV = Math.sin(life * 4.2 + k * 1.4) * 0.036;
-        const [vx, vy, vz] = lotLocalToWorld(fr, lu + driftU, driftY, lv + driftV);
+        this.toWorld(fr, lu + driftU, driftY, lv + driftV);
+        const vx = this._wx, vy = this._wy, vz = this._wz;
         const sz = 0.022 + life * 0.056;
         this.smokeBatch.add(vx, vy, vz, sz, sz, fade * 0.35, PARTICLE_KIND.puff, k * 0.16, 0.92, 0.96, 1.0);
       }
@@ -2427,7 +2444,8 @@ export class LandmarksAnim3D {
         const sv = c < 2 ? -halfPad : halfPad;
         const onThis = (c % 2 === 0) === strobeBlink;
         if (!onThis) continue;
-        const [sx, sy, sz] = lotLocalToWorld(fr, lu + su, deckY + 0.015, lv + sv);
+        this.toWorld(fr, lu + su, deckY + 0.015, lv + sv);
+        const sx = this._wx, sy = this._wy, sz = this._wz;
         const gain = 1.4 + 1.1 * nightFactor;
         if (c % 2 === 0) {
           emitter.emitLight(sx, sy, sz, 2.5 * gain, 1.45 * gain, 0.2 * gain, 0.085);
@@ -2440,7 +2458,8 @@ export class LandmarksAnim3D {
     // 7. Ignition & early-liftoff balanced night launchpad glow + dense 11-puff/side billowing blast-trench plumes!
     if (ls.trenchSmoke > 0.02) {
       if (emitter && ls.flameIntensity > 0.1 && nightFactor >= 0.15) {
-        const [fx, fy, fz] = lotLocalToWorld(fr, lu, deckY + 0.04, lv);
+        this.toWorld(fr, lu, deckY + 0.04, lv);
+        const fx = this._wx, fy = this._wy, fz = this._wz;
         const pulse = 0.88 + 0.14 * Math.sin(timeSec * 29.0 + seed * 5.0);
         const nScale = Math.min(1.0, ls.flameIntensity * pulse * nightFactor);
         emitter.emitLight(fx, fy, fz, 2.2 * nScale, 1.15 * nScale, 0.35 * nScale, 0.11 + 0.03 * ls.flameIntensity);
@@ -2453,7 +2472,8 @@ export class LandmarksAnim3D {
           const spread = 0.03 + Math.pow(life, 0.88) * 0.65; // spreads out to 0.68!
           const curlY = deckY + 0.014 + Math.pow(life, 1.55) * 0.34 + (k % 3) * 0.018 * life;
           const jitterU = Math.sin(k * 2.3 + timeSec * 3.6 + dir) * (0.035 + 0.085 * life);
-          const [px, py, pz] = lotLocalToWorld(fr, lu + jitterU, curlY, lv + dir * spread);
+          this.toWorld(fr, lu + jitterU, curlY, lv + dir * spread);
+          const px = this._wx, py = this._wy, pz = this._wz;
           const scaleVar = 0.78 + 0.44 * (((k * 5 + (dir > 0 ? 2 : 0)) % 5) / 4);
           const sz = (0.042 + life * 0.145) * scaleVar * rSc;
           // Warm orange-lit core near nozzles transitioning outward into dense billowing steam clouds
@@ -2496,7 +2516,8 @@ export class LandmarksAnim3D {
     // 8. Ascending rocket trailing smoke column puffs & balanced night engine glow
     if (ls.phase === 'ascent' && ls.rocketScale > 0.05) {
       if (emitter && nightFactor >= 0.15) {
-        const [rx, ry, rz] = lotLocalToWorld(fr, curU, curY, curV);
+        this.toWorld(fr, curU, curY, curV);
+        const rx = this._wx, ry = this._wy, rz = this._wz;
         const nScale = Math.min(1.0, ls.flameIntensity * nightFactor);
         emitter.emitLight(rx, ry, rz, 2.2 * nScale, 1.15 * nScale, 0.35 * nScale, 0.11 + 0.03 * ls.flameIntensity);
       }
@@ -2505,7 +2526,8 @@ export class LandmarksAnim3D {
         const puffY = Math.max(deckY, curY - lag * Math.min(2.6, ls.rocketYOffset + 0.35));
         const puffU = curU - Math.sin(tiltRad) * lag * 0.9 + Math.sin(k * 1.9 + timeSec * 3.0) * 0.06 * lag;
         const puffV = lv + Math.cos(k * 2.7 + timeSec * 2.5) * 0.06 * lag;
-        const [px, py, pz] = lotLocalToWorld(fr, puffU, puffY, puffV);
+        this.toWorld(fr, puffU, puffY, puffV);
+        const px = this._wx, py = this._wy, pz = this._wz;
         const fade = (1 - lag) * ls.rocketScale;
         const sz = (0.045 + lag * 0.145) * rSc;
         const warm = clamp01(1 - lag * 3.0);
@@ -2531,12 +2553,13 @@ export class LandmarksAnim3D {
         const life = fract(timeSec * 0.55 + seed * 4.1 + k * 0.25);
         const fade = Math.sin(life * Math.PI) * ls.padSteam;
         const ang = k * 1.57 + seed * 6.28;
-        const [px, py, pz] = lotLocalToWorld(
+        this.toWorld(
           fr,
           lu + Math.cos(ang) * (0.04 + life * 0.14),
           deckY + 0.01 + life * 0.16,
           lv + Math.sin(ang) * (0.04 + life * 0.14)
         );
+        const px = this._wx, py = this._wy, pz = this._wz;
         const sz = 0.045 + life * 0.09;
         this.smokeBatch.add(px, py, pz, sz, sz, fade * 0.42, PARTICLE_KIND.puff, k * 0.2, 0.90, 0.93, 0.96);
       }
@@ -2637,12 +2660,13 @@ export class LandmarksAnim3D {
         const life = fract(timeSec * 0.92 + seed * 6.3 + k / 7);
         const fade = Math.sin(life * Math.PI);
         const ang = k * 1.45 + seed * 4.0;
-        const [wx, wy, wz] = lotLocalToWorld(
+        this.toWorld(
           fr,
           (1.19 + Math.cos(ang) * (0.022 + life * 0.085)) * sc,
           (0.028 + life * 0.115) * sc,
           (-0.773 + Math.sin(ang) * (0.018 + life * 0.070)) * sc
         );
+        const wx = this._wx, wy = this._wy, wz = this._wz;
         const sz = (0.036 + life * 0.052) * sc;
         this.smokeBatch.add(wx, wy, wz, sz, sz, fade * 0.74, PARTICLE_KIND.puff, k * 0.14, 0.88, 0.97, 1.0);
       }
@@ -2670,7 +2694,8 @@ export class LandmarksAnim3D {
       const wR = lotDirToWorld(fr, fv, 0, -fu);
       const wU = lotDirToWorld(fr, -fu * sp, cp, -fv * sp);
       const wF = lotDirToWorld(fr, fu * cp, sp, fv * cp);
-      const [wx, wy, wz] = lotLocalToWorld(fr, this._loopSample.u * sc, py * sc, this._loopSample.v * sc);
+      this.toWorld(fr, this._loopSample.u * sc, py * sc, this._loopSample.v * sc);
+      const wx = this._wx, wy = this._wy, wz = this._wz;
       this.composeBasis(wR[0], wR[1], wR[2], wU[0], wU[1], wU[2], wF[0], wF[1], wF[2], wx, wy, wz, sc * 1.35);
       this.emitInstance(this.penguinPool, this._mat, '#ffffff', operating, paddle);
 
@@ -2678,12 +2703,13 @@ export class LandmarksAnim3D {
       if (operating) {
         const wakePhase = fract(timeSec * 2.2 + i * 0.37 + seed * 3.1);
         const trailDist = 0.045 + wakePhase * 0.095;
-        const [tx, tyW, tz] = lotLocalToWorld(
+        this.toWorld(
           fr,
           (this._loopSample.u - fu * trailDist) * sc,
           0.030 * sc,
           (this._loopSample.v - fv * trailDist) * sc
         );
+        const tx = this._wx, tyW = this._wy, tz = this._wz;
         const wSz = (0.015 + wakePhase * 0.026) * sc;
         this.smokeBatch.add(tx, tyW, tz, wSz, wSz * 0.8, (1 - wakePhase) * 0.52, PARTICLE_KIND.spray, i * 0.13, 0.90, 0.98, 1.0);
 
@@ -2691,12 +2717,13 @@ export class LandmarksAnim3D {
           const splashFade = Math.sin((breachCycle / 0.36) * Math.PI);
           for (const sSide of [-1, 1] as const) {
             const spread = (0.016 + breachCycle * 0.055) * sSide;
-            const [sx, sy, sz] = lotLocalToWorld(
+            this.toWorld(
               fr,
               (this._loopSample.u + fv * spread) * sc,
               (0.032 + splashFade * 0.030) * sc,
               (this._loopSample.v - fu * spread) * sc
             );
+            const sx = this._wx, sy = this._wy, sz = this._wz;
             const sSize = (0.019 + breachCycle * 0.044) * sc;
             this.smokeBatch.add(
               sx,
@@ -2738,7 +2765,8 @@ export class LandmarksAnim3D {
       const wF = lotDirToWorld(fr, tu, 0, tv);
       const wR = lotDirToWorld(fr, tv * cb, sb, -tu * cb);
       const wU = lotDirToWorld(fr, -tv * sb, cb, tu * sb);
-      const [wx, wy, wz] = lotLocalToWorld(fr, pu * sc, py * sc, pv * sc);
+      this.toWorld(fr, pu * sc, py * sc, pv * sc);
+      const wx = this._wx, wy = this._wy, wz = this._wz;
       this.composeBasis(wR[0], wR[1], wR[2], wU[0], wU[1], wU[2], wF[0], wF[1], wF[2], wx, wy, wz, sc * 1.55);
       const flap = operating ? Math.sin(tRun * 14.5 + i * 1.85) : 0.15;
       this.emitInstance(this.parrotPool, this._mat, PARROT_HEX[i % PARROT_HEX.length], operating, flap);
@@ -2780,7 +2808,8 @@ export class LandmarksAnim3D {
           const bowV = arch * 0.15 + Math.sin(frac * Math.PI * 3) * 0.025;
           const fu = (-1.34 + frac * 2.68 + Math.sin(timeSec * 1.6 + f * 1.7 + i) * 0.08) * sc;
           const fv = (1.30 + bowV + surfU * 0.07) * sc;
-          const [sx, syW, szW] = lotLocalToWorld(fr, fu, (0.025 + surfU * 0.015) * sc, fv);
+          this.toWorld(fr, fu, (0.025 + surfU * 0.015) * sc, fv);
+          const sx = this._wx, syW = this._wy, szW = this._wz;
           const sizeVar = 0.78 + 0.44 * (((f * 3 + i) % 4) / 3);
           const pSz = (0.036 + surfU * 0.050) * sizeVar * sc;
           this.smokeBatch.add(sx, syW, szW, pSz, pSz * 0.62, surfFade * 0.52, PARTICLE_KIND.spray, f * 0.14, 0.88, 0.96, 1.0);
@@ -2837,7 +2866,8 @@ export class LandmarksAnim3D {
           for (const wSide of [-1, 1] as const) {
             const wu = ru + fuN * 0.062 + fvN * wSide * 0.056;
             const wv = rv + fvN * 0.062 - fuN * wSide * 0.056;
-            const [wx, wy, wz] = lotLocalToWorld(fr, wu * sc, 0.032 * sc, wv * sc);
+            this.toWorld(fr, wu * sc, 0.032 * sc, wv * sc);
+            const wx = this._wx, wy = this._wy, wz = this._wz;
             const wSz = (0.024 + (1 - u) * 0.018) * sc;
             this.smokeBatch.add(wx, wy, wz, wSz, wSz * 0.82, wakeFade, PARTICLE_KIND.spray, wSide > 0 ? 0.3 : 0.7, 0.92, 0.99, 1.0);
             this.activeWaterParkParticles++;
@@ -2851,12 +2881,13 @@ export class LandmarksAnim3D {
           for (let k = 0; k < 7; k++) {
             const ang = (k / 7) * Math.PI * 2 + s * 1.1;
             const spread = 0.035 + spT * 0.16;
-            const [sx, sy, sz] = lotLocalToWorld(
+            this.toWorld(
               fr,
               (ru + Math.cos(ang) * spread) * sc,
               (0.03 + Math.sin(spT * Math.PI) * 0.14 + (k % 2) * 0.018) * sc,
               (rv + Math.sin(ang) * spread) * sc
             );
+            const sx = this._wx, sy = this._wy, sz = this._wz;
             const pSz = (0.026 + spT * 0.042) * sc;
             this.smokeBatch.add(sx, sy, sz, pSz, pSz, spFade * 0.78, PARTICLE_KIND.spray, k * 0.14, 0.90, 0.98, 1.0);
             this.activeWaterParkParticles++;
@@ -2873,12 +2904,13 @@ export class LandmarksAnim3D {
       for (let k = 0; k < 7; k++) {
         const ang = (k / 7) * Math.PI * 2 + 0.5;
         const spread = 0.035 + spT * 0.15;
-        const [sx, sy, sz] = lotLocalToWorld(
+        this.toWorld(
           fr,
           (0.14 + Math.cos(ang) * spread) * sc,
           (0.03 + Math.sin(spT * Math.PI) * 0.14 + (k % 2) * 0.015) * sc,
           (0.67 + Math.sin(ang) * spread) * sc
         );
+        const sx = this._wx, sy = this._wy, sz = this._wz;
         const pSz = (0.026 + spT * 0.040) * sc;
         this.smokeBatch.add(sx, sy, sz, pSz, pSz, spFade * 0.76, PARTICLE_KIND.spray, k * 0.14, 0.90, 0.98, 1.0);
         this.activeWaterParkParticles++;
@@ -2892,7 +2924,8 @@ export class LandmarksAnim3D {
       const mu = ((k - 1.5) * 0.085 + Math.sin(timeSec * 1.9 + k * 1.7) * 0.028) * sc;
       const myL = (0.18 + (k % 2) * 0.07 + life * 0.09) * sc;
       const mvL = (-0.44 + (k % 2) * 0.06 + life * 0.10) * sc;
-      const [mx, my, mz] = lotLocalToWorld(fr, mu, myL, mvL);
+      this.toWorld(fr, mu, myL, mvL);
+      const mx = this._wx, my = this._wy, mz = this._wz;
       const sz = (0.036 + life * 0.058) * sc;
       this.smokeBatch.add(mx, my, mz, sz, sz, fade * 0.56, PARTICLE_KIND.puff, k * 0.17, 0.88, 0.97, 1.0);
       this.activeWaterParkParticles++;
@@ -2904,7 +2937,8 @@ export class LandmarksAnim3D {
         const mu = side * (0.24 + life * 0.10) * sc;
         const myL = (0.04 + life * 0.10) * sc;
         const mvL = (-0.16 + Math.sin(timeSec * 1.6 + k + side) * 0.03) * sc;
-        const [mx, my, mz] = lotLocalToWorld(fr, mu, myL, mvL);
+        this.toWorld(fr, mu, myL, mvL);
+        const mx = this._wx, my = this._wy, mz = this._wz;
         const sz = (0.034 + life * 0.056) * sc;
         this.smokeBatch.add(mx, my, mz, sz, sz, fade * 0.54, PARTICLE_KIND.puff, (k + (side > 0 ? 2 : 0)) * 0.15, 0.88, 0.97, 1.0);
         this.activeWaterParkParticles++;
@@ -2917,12 +2951,13 @@ export class LandmarksAnim3D {
       const fade = (1 - life) * (0.68 + 0.32 * Math.sin(timeSec * 14.0 + k * 2.1));
       const wobbleU = Math.sin(timeSec * 6.5 + k * 2.1 + life * 4.0) * (0.018 + 0.012 * life);
       const wobbleV = Math.cos(timeSec * 5.8 + k * 1.7 + life * 3.5) * (0.018 + 0.012 * life);
-      const [fx, fy, fz] = lotLocalToWorld(
+      this.toWorld(
         fr,
         wobbleU * sc,
         (1.542 + 0.018 + life * (0.12 + (k % 3) * 0.035)) * sc,
         (-0.78 + wobbleV) * sc
       );
+      const fx = this._wx, fy = this._wy, fz = this._wz;
       const baseSz = k < 2 ? 0.055 : k < 4 ? 0.042 : 0.032;
       const sz = Math.max(0.025, baseSz * (1 - life * 0.45)) * sc;
       const cr = 1.0;
@@ -2945,7 +2980,8 @@ export class LandmarksAnim3D {
     }
     if (emitter && nightFactor > 0.15) {
       const flicker = 0.82 + 0.22 * Math.sin(timeSec * 13.0 + seed * 9.0);
-      const [bx, by, bz] = lotLocalToWorld(fr, 0, 1.59 * sc, -0.78 * sc);
+      this.toWorld(fr, 0, 1.59 * sc, -0.78 * sc);
+      const bx = this._wx, by = this._wy, bz = this._wz;
       emitter.emitLight(bx, by, bz, 2.2 * flicker * nightFactor, 1.05 * flicker * nightFactor, 0.22 * flicker * nightFactor, 0.065);
     }
   }
@@ -2991,7 +3027,8 @@ export class LandmarksAnim3D {
     if (operating && emitter) {
       const pulse = fract(timeSec * 0.85 + seed);
       const gain = 1.15 + 1.25 * nightFactor;
-      const [ax, ay, az] = lotLocalToWorld(fr, ad.atcStrobeU, ad.atcStrobeY, ad.atcStrobeV);
+      this.toWorld(fr, ad.atcStrobeU, ad.atcStrobeY, ad.atcStrobeV);
+      const ax = this._wx, ay = this._wy, az = this._wz;
       if (pulse < 0.22) {
         // Sharp white aviation flash on offset ATC mast
         emitter.emitLight(ax, ay, az, 2.4 * gain, 2.4 * gain, 2.6 * gain, 0.085 + 0.03 * nightFactor);
@@ -3004,7 +3041,8 @@ export class LandmarksAnim3D {
       }
       // Alternating mooring mast red/white beacon with steady obstruction floor
       const mastPulse = fract(timeSec * 0.85 + seed + 0.5);
-      const [mx, my, mz] = lotLocalToWorld(fr, ad.mastU, ad.mastStrobeY, ad.mastV);
+      this.toWorld(fr, ad.mastU, ad.mastStrobeY, ad.mastV);
+      const mx = this._wx, my = this._wy, mz = this._wz;
       if (mastPulse < 0.25) {
         emitter.emitLight(mx, my, mz, 2.4 * gain, 2.35 * gain, 2.5 * gain, 0.08 + 0.025 * nightFactor);
       } else if (mastPulse < 0.62) {
@@ -3043,19 +3081,21 @@ export class LandmarksAnim3D {
       const gain = nightFactor * 1.35;
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2 + Math.PI / 8; // 22.5° offset clears static beacons at 45° & 225°
-        const [bx, by, bz] = lotLocalToWorld(fr, hU + Math.cos(a) * ringR, hY + 0.014, hV + Math.sin(a) * ringR);
+        this.toWorld(fr, hU + Math.cos(a) * ringR, hY + 0.014, hV + Math.sin(a) * ringR);
+        const bx = this._wx, by = this._wy, bz = this._wz;
         const wave = 0.78 + 0.22 * (0.5 + 0.5 * Math.sin(timeSec * 3.4 - i * 0.785 + seed * 6.28));
         emitter.emitLight(bx, by, bz, 0.22 * gain * wave, 2.35 * gain * wave, 0.72 * gain * wave, 0.058);
       }
       // 2 high-contrast amber/red approach beacons on opposing diagonal (135° & 315°, floor 0.55)
       for (let j = 0; j < 2; j++) {
         const a = (j === 0 ? 0.75 : 1.75) * Math.PI;
-        const [ax, ay, az] = lotLocalToWorld(
+        this.toWorld(
           fr,
           hU + Math.cos(a) * (anchor.helipadR * 0.94),
           hY + 0.018,
           hV + Math.sin(a) * (anchor.helipadR * 0.94)
         );
+        const ax = this._wx, ay = this._wy, az = this._wz;
         const blink = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(timeSec * 5.2 + seed * 9.0 + j * Math.PI));
         emitter.emitLight(ax, ay, az, 2.5 * gain * blink, 1.15 * gain * blink, 0.18 * gain * blink, 0.056);
       }
@@ -3082,9 +3122,14 @@ export class LandmarksAnim3D {
     const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
     const version = state.renderDirtyVersion ?? 0;
 
-    if (this.scannedTiles !== state.tiles || version !== this.scannedVersion) {
+    if (
+      this.scannedTiles !== state.tiles ||
+      (version !== this.scannedVersion &&
+        (safeTime - this.lastScanSec >= LANDMARKS_ANIM_CFG.rescanSec || safeTime <= this.lastScanSec))
+    ) {
       this.scannedTiles = state.tiles;
       this.scannedVersion = version;
+      this.lastScanSec = safeTime;
       this.rescan(state);
     } else {
       // Keep live operating/power state synced immediately on cached lots
@@ -3203,6 +3248,7 @@ export class LandmarksAnim3D {
     this.airdocks.length = 0;
     this.hospitals.length = 0;
     this.scannedTiles = null;
+    this.lastScanSec = -Infinity;
     this.activeSpaceports = 0;
     this.activeWaterParkParticles = 0;
     this.group.removeFromParent();

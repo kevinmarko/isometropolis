@@ -8,8 +8,9 @@
  *  - Zero-cost culling (cullR <= 0), empty grass world, ARCHETYPE_IDS === 83 invariant, and dispose() safety
  */
 import * as THREE from 'three';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { ROAD_LIFT, tileBaseY } from '../render3d/coords3d.ts';
 import { ARCHETYPE_IDS, type DynamicEmitter } from '../render3d/dynamic/types.ts';
 import { isTrafficAxisGreen } from '../render3d/dynamic/paths.ts';
 import {
@@ -612,7 +613,7 @@ describe('StreetLife3D runtime lifecycle, seasonal vehicles, signals, and repair
     // Pothole one narrow street tile -> repair zone spawns outboard at shoulderLat = 0.258, inner cones >= 0.210 (clear of 0.16 lane!)
     wNarrow.tiles[40][40].roadCondition = 40;
     wNarrow.markAllRenderDirty();
-    slNarrow.update(wNarrow, 0.05, 1.05, 0, 40, 40, 30, eNarrow);
+    slNarrow.update(wNarrow, 0.05, 1.5, 0, 40, 40, 30, eNarrow);
     expect(slNarrow.getActiveCounts().repairCrews).toBe(1);
     const narrowConeMesh = rootNarrow.getObjectByName('dyn-repair-cones') as THREE.InstancedMesh;
     const mat = new THREE.Matrix4();
@@ -670,7 +671,7 @@ describe('StreetLife3D runtime lifecycle, seasonal vehicles, signals, and repair
     // Damage one straight tile below condition 60 -> repair crew immediately appears on that worn tile!
     w.tiles[40][43].roadCondition = 40;
     w.markAllRenderDirty();
-    sl.update(w, 0.05, 1.1, 0, 44, 40, 25, emitter);
+    sl.update(w, 0.05, 1.5, 0, 44, 40, 25, emitter);
     expect(sl.getActiveCounts().repairCrews).toBe(1);
 
     sl.dispose();
@@ -835,6 +836,146 @@ describe('StreetLife3D runtime lifecycle, seasonal vehicles, signals, and repair
       expect(Math.abs(p.z - (40 + layout.poles[i].headV))).toBeLessThan(1e-4);
       expect(Number.isFinite(p.y)).toBe(true);
     }
+    sl.dispose();
+  });
+});
+
+describe('StreetLife3D rescans: agent persistence, throttling, and toll-booth lens height', () => {
+  type InternalAgent = { routeIdx: number; routeKey: number; s: number; dir: 1 | -1; speed: number; seed: number };
+  type Internal = {
+    sweepers: InternalAgent[];
+    routes: Array<{ key: number; spline: { totalLen: number } }>;
+  };
+
+  it('keeps street sweepers moving along their route (no snap-back) when renderDirtyVersion bumps or the road grows', () => {
+    const w = makeFlatWorld();
+    for (let x = 30; x <= 55; x++) setRoad(w, x, 40, 'street', 2);
+    w.markAllRenderDirty();
+    (globalThis as { __wx?: unknown }).__wx = { season: 'Summer' };
+
+    const root = new THREE.Group();
+    const sl = new StreetLife3D(root);
+    const { emitter } = makeMockEmitter();
+    const internal = sl as unknown as Internal;
+
+    let t = 1.0;
+    sl.update(w, 0.05, t, 0, 42, 40, 30, emitter);
+    expect(internal.sweepers.length).toBeGreaterThan(0);
+    const agent = internal.sweepers[0];
+    const seededS = agent.s;
+
+    // Drive ~2 s so the sweeper is well away from its seeded start
+    for (let f = 0; f < 40; f++) {
+      t += 0.05;
+      sl.update(w, 0.05, t, 0, 42, 40, 30, emitter);
+    }
+    const sBefore = agent.s;
+    expect(Math.abs(sBefore - seededS)).toBeGreaterThan(0.3);
+
+    // Unrelated render-dirty bump (growth, power, fire...) -> rescan keeps the same agent where it was
+    w.markAllRenderDirty();
+    t += 0.5;
+    sl.update(w, 0.05, t, 0, 42, 40, 30, emitter);
+    expect(internal.sweepers).toContain(agent);
+    expect(Math.abs(agent.s - sBefore)).toBeLessThanOrEqual(0.05 * 0.7 + 1e-6);
+    expect(Math.abs(agent.s - seededS)).toBeGreaterThan(0.2);
+
+    // Road extended at its far end -> same route key (axis + row + start tile), agent kept and clamped onto new spline
+    const sMid = agent.s;
+    setRoad(w, 56, 40, 'street', 2);
+    setRoad(w, 57, 40, 'street', 2);
+    w.markAllRenderDirty();
+    t += 0.5;
+    sl.update(w, 0.05, t, 0, 42, 40, 30, emitter);
+    expect(internal.sweepers).toContain(agent);
+    expect(Math.abs(agent.s - sMid)).toBeLessThanOrEqual(0.05 * 0.7 + 1e-6);
+    expect(agent.s).toBeLessThanOrEqual(internal.routes[agent.routeIdx].spline.totalLen);
+    expect(internal.routes[agent.routeIdx].key).toBe(agent.routeKey);
+
+    sl.dispose();
+  });
+
+  it('throttles renderDirtyVersion rescans to one per 0.4 s, but rescans at once for a new world or when time goes back', () => {
+    const w = makeFlatWorld();
+    for (let x = 30; x <= 50; x++) setRoad(w, x, 40, 'street', 2);
+    w.markAllRenderDirty();
+
+    const root = new THREE.Group();
+    const sl = new StreetLife3D(root);
+    const { emitter } = makeMockEmitter();
+    const scanSpy = vi.spyOn(StreetLife3D.prototype as unknown as { scanMap: () => void }, 'scanMap');
+    try {
+      sl.update(w, 0.05, 1.0, 0, 40, 40, 30, emitter);
+      expect(scanSpy).toHaveBeenCalledTimes(1);
+
+      // Two bumps within 0.4 s -> no extra scans yet
+      w.markAllRenderDirty();
+      sl.update(w, 0.05, 1.1, 0, 40, 40, 30, emitter);
+      w.markAllRenderDirty();
+      sl.update(w, 0.05, 1.25, 0, 40, 40, 30, emitter);
+      expect(scanSpy).toHaveBeenCalledTimes(1);
+
+      // Once 0.4 s have passed, the pending version is picked up with a single scan
+      sl.update(w, 0.05, 1.45, 0, 40, 40, 30, emitter);
+      expect(scanSpy).toHaveBeenCalledTimes(2);
+      sl.update(w, 0.05, 2.5, 0, 40, 40, 30, emitter);
+      expect(scanSpy).toHaveBeenCalledTimes(2); // no version change -> no scan
+
+      // Time going backwards (reload / clock reset) does not stall a pending rescan
+      w.markAllRenderDirty();
+      sl.update(w, 0.05, 0.2, 0, 40, 40, 30, emitter);
+      expect(scanSpy).toHaveBeenCalledTimes(3);
+
+      // A different world rescans immediately, even within the throttle window
+      const w2 = makeFlatWorld();
+      for (let x = 30; x <= 50; x++) setRoad(w2, x, 40, 'street', 2);
+      w2.markAllRenderDirty();
+      sl.update(w2, 0.05, 0.25, 0, 40, 40, 30, emitter);
+      expect(scanSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      scanSpy.mockRestore();
+      sl.dispose();
+    }
+  });
+
+  it('places toll-booth signal lenses on the flat toll deck (tileBaseY + ROAD_LIFT), matching the static housings on hilly ground', () => {
+    const w = makeFlatWorld();
+    // Hilly ground: the eastern half sits higher and the toll plaza itself is raised above both sides
+    for (let y = 34; y <= 46; y++) {
+      for (let x = 34; x <= 46; x++) {
+        w.tiles[y][x].elevation = x >= 41 ? 3 : 1;
+      }
+    }
+    w.tiles[40][40].elevation = 2;
+    for (let x = 36; x <= 44; x++) setRoad(w, x, 40, 'street', 2);
+    for (let y = 37; y <= 43; y++) setRoad(w, 40, y, 'street', 2);
+    const toll = w.tiles[40][40];
+    toll.structure = 'toll_booth';
+    toll.powered = true;
+    w.markAllRenderDirty();
+
+    const layout = getIntersectionSignalLayout(w.tiles, 40, 40)!;
+    expect(layout).not.toBeNull();
+
+    const root = new THREE.Group();
+    const sl = new StreetLife3D(root);
+    const { emitter } = makeMockEmitter();
+    const timeSec = 0.2 * 8.4; // EW green, NS red
+    sl.update(w, 0.016, timeSec, 0, 40.5, 40.5, 25, emitter);
+
+    const sigMesh = root.getObjectByName('dyn-traffic-signals') as THREE.InstancedMesh;
+    expect(sigMesh.count).toBe(layout.poles.length);
+    const baseY = tileBaseY(toll) + ROAD_LIFT;
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    for (let i = 0; i < layout.poles.length; i++) {
+      const pole = layout.poles[i];
+      sigMesh.getMatrixAt(i, m);
+      p.setFromMatrixPosition(m);
+      const aspectOff = pole.axis === 'EW' ? pole.housingHeight * 0.23 : pole.housingHeight * 0.77;
+      expect(p.y).toBeCloseTo(baseY + pole.housingBaseOffsetY + aspectOff, 5);
+    }
+    expect(baseY).toBeGreaterThan(ROAD_LIFT); // really raised, not the trivial flat-zero case
     sl.dispose();
   });
 });

@@ -17,6 +17,7 @@ import {
   drawbridgeKinematics,
   windSpeedFactor,
 } from '../render3d/dynamic/kineticInfra.ts';
+import { clearDrawbridgeLiftPhases, getDrawbridgeLiftPhase, isDrawbridgeBlocked } from '../render3d/dynamic/drawbridgeState.ts';
 import type { DynamicEmitter } from '../render3d/dynamic/types.ts';
 import { MAP_SIZE, type StructureType, type Tile, type WeatherCell } from '../types.ts';
 
@@ -644,6 +645,77 @@ describe('KineticInfra3D smooth-lifting bascule drawbridges & bridges.ts integra
     expect(leafTipY(0)).toBeCloseTo(closedLeafY, 4);
     expect(gateTipY(0)).toBeCloseTo(openGateY, 3);
 
+    kin.dispose();
+  });
+});
+
+describe('KineticInfra3D published drawbridge lift phase', () => {
+  function buildSpan(world: WorldState, y: number, x0: number, len: number, group: number): Tile[] {
+    const out: Tile[] = [];
+    for (let x = x0; x < x0 + len; x++) {
+      world.tiles[y][x].terrain = 'water';
+      world.tiles[y][x].elevation = 0;
+      const db = placeStruct(world, x, y, 'drawbridge');
+      db.roadStyle = 'street';
+      db.roadDir = 2;
+      db.bridgeKind = 'drawbridge';
+      db.bridgeGroupId = group;
+      db.drawbridgeOpen = false;
+      out.push(db);
+    }
+    return out;
+  }
+
+  it('keeps every span tile blocked until the slewed phase reaches 0, even on non-leaf tiles', () => {
+    clearDrawbridgeLiftPhases();
+    const world = createEmptyWorld();
+    const span = buildSpan(world, 30, 50, 3, 20); // leaf lives on the middle tile only
+    const root = new THREE.Group();
+    const kin = new KineticInfra3D(root);
+    const { emitter } = makeMockEmitter();
+
+    kin.update(world, 0.016, 0.0, 0.5, 51, 30, 50, emitter);
+    for (let i = 0; i < 3; i++) expect(isDrawbridgeBlocked(span[i], 50 + i, 30)).toBe(false);
+
+    for (const t of span) t.drawbridgeOpen = true;
+    kin.update(world, 3.0, 3.0, 0.5, 51, 30, 50, emitter);
+    expect(getDrawbridgeLiftPhase(50, 30)).toBe(1);
+
+    for (const t of span) t.drawbridgeOpen = false;
+    kin.update(world, 1.0, 4.0, 0.5, 51, 30, 50, emitter); // phase ~0.58
+    for (let i = 0; i < 3; i++) {
+      expect(getDrawbridgeLiftPhase(50 + i, 30)).toBeGreaterThan(0.001);
+      expect(isDrawbridgeBlocked(span[i], 50 + i, 30)).toBe(true);
+    }
+    kin.update(world, 3.0, 7.0, 0.5, 51, 30, 50, emitter);
+    for (let i = 0; i < 3; i++) {
+      expect(getDrawbridgeLiftPhase(50 + i, 30)).toBe(0);
+      expect(isDrawbridgeBlocked(span[i], 50 + i, 30)).toBe(false);
+    }
+    kin.dispose();
+    expect(getDrawbridgeLiftPhase(50, 30)).toBeUndefined();
+  });
+
+  it('still slews and publishes phase for drawbridges outside the cull radius', () => {
+    clearDrawbridgeLiftPhases();
+    const world = createEmptyWorld();
+    const span = buildSpan(world, 30, 50, 3, 21);
+    const root = new THREE.Group();
+    const kin = new KineticInfra3D(root);
+    const { emitter } = makeMockEmitter();
+
+    // Camera far away, small cull radius: nothing is emitted, but phase must still settle.
+    kin.update(world, 0.016, 0.0, 0.5, 200, 200, 10, emitter);
+    for (const t of span) t.drawbridgeOpen = true;
+    kin.update(world, 3.0, 3.0, 0.5, 200, 200, 10, emitter);
+    expect(kin.getActiveCounts().drawbridgeLeaves).toBe(0);
+    expect(getDrawbridgeLiftPhase(51, 30)).toBe(1);
+    for (const t of span) t.drawbridgeOpen = false;
+    kin.update(world, 1.0, 4.0, 0.5, 200, 200, 0, emitter); // cullR <= 0 still slews
+    expect(getDrawbridgeLiftPhase(50, 30)).toBeGreaterThan(0.001);
+    expect(isDrawbridgeBlocked(span[0], 50, 30)).toBe(true);
+    kin.update(world, 3.0, 7.0, 0.5, 200, 200, 10, emitter);
+    expect(isDrawbridgeBlocked(span[0], 50, 30)).toBe(false);
     kin.dispose();
   });
 });
