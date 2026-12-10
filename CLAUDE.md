@@ -74,6 +74,10 @@ billing and is not a merge gate).
 |---|---|
 | `playtest` | A gameplay, UI or rendering change must be seen working in the built-in browser. |
 | `add-building` | Adding or redesigning a placeable building. |
+| `add-unit-role` | Adding a vehicle, ship or other moving unit (a new `UnitRole`). |
+| `add-save-field` | New state that must survive save/load, a migration, or a schema bump. |
+| `add-crisis-or-event` | A new random hazard, crisis toggle, or city event kind. |
+| `write-handover` | End of a wave: handover doc, Status log line, feature doc. |
 | `add-3d-overlay` | Adding a data overlay drawn in 3D (coverage rings, heatmaps). |
 | `art-review` | Visual review of captures. |
 | `perf-profile` | Frame time or sim cost regressions. |
