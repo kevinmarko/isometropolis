@@ -99,11 +99,14 @@ import {
   maybeDiscoverTunnelArtifact,
 } from './tourism.ts';
 import {
+  DESIRABILITY_SKYSCRAPER_CATASTROPHIC_FLOOR,
   businessCloseScore,
   businessReopenScore,
   computeDesirability,
+  declineScoreThreshold,
   getLastCivTone,
   isInDeclineGrace,
+  isInUpgradeGrace,
   noteCivDemand,
   shouldCloseBusiness,
   shouldDecline,
@@ -1651,6 +1654,7 @@ export function processZonesForCiv(
     score: number;
     targetTier: ZoneDensity;
     split?: boolean;
+    rezone?: boolean;
     des?: Desirability;
   }[] = [];
   // Built lots the market no longer sustains at their tier (see desirability.ts shouldDecline).
@@ -1799,18 +1803,30 @@ export function processZonesForCiv(
         else targetTier = pickNewLotTier(ctx, t, tierDemand, allowedTier);
         const validHere = isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, targetTier);
         // Preserve existing collectable buildings once they are valid for their zone & supported tier!
-        // Only redevelop when rezoned to an incompatible category or promoted to a higher density tier.
-        if (!validHere && (curCat !== t.zone || targetTier > curTier)) {
+        // Normal standing buildings only upgrade when real city-wide demand is present and past their built-in grace;
+        // explicit player rezoning (curCat !== t.zone) still responds once modest demand exists.
+        const isRezone = curCat !== t.zone;
+        const requiredDemand = isRezone
+          ? REZONE_CONVERSION_MIN_DEMAND
+          : targetTier >= 3
+            ? SKYSCRAPER_UPGRADE_MIN_DEMAND
+            : ZONE_UPGRADE_MIN_DEMAND;
+        const demandReady = zoneDemand >= requiredDemand;
+        // Built-in post-construction upgrade grace shields newly built lots from immediate churn; only an
+        // explicit player rezone or an extreme shortage boom (demand >= 80) on a tier-I cottage bypasses it.
+        const graceOk = isRezone || !isInUpgradeGrace(t, ctx.paceYear) || (curTier === 1 && zoneDemand >= 80);
+        if (!validHere && (isRezone || targetTier > curTier) && demandReady && graceOk) {
           upgradeCandidates.push({
             tile: t,
-            score: zoneDemand + infraScore + (curCat !== t.zone ? 25 : 0) + ctx.rng() * 6,
+            score: zoneDemand + infraScore + (isRezone ? 25 : 0) + hashedRoll(t.x, t.y, ctx.totalTicks, 31) * 6,
             targetTier,
+            rezone: isRezone,
             des,
           });
         } else if (
           curCat === t.zone &&
           !t.historic &&
-          !isInDeclineGrace(t, ctx.paceYear) &&
+          !isInDeclineGrace(t, ctx.paceYear, curTier as ZoneDensity) &&
           (shouldDecline(des.score, curTier as ZoneDensity, des.inputs.demand) ||
             (tierDemand !== undefined && shouldDensityDecline(tierDemand.nets, curTier as ZoneDensity, zoneDemand)))
         ) {
@@ -1829,9 +1845,16 @@ export function processZonesForCiv(
 
   const peakDemand = Math.max(demand.residential, demand.commercial, demand.industrial);
   const maxNewZoneBuilds = peakDemand >= 78 ? 12 : 8;
+  // Explicit player rezoning keeps responsive conversion budgets; for the player's city, organic same-zone
+  // upgrades are throttled to an interval and modest cap so neighborhoods stay recognizable instead of churning
+  // every tick (distant AI rival empires keep full growth pacing while still obeying demand & skyscraper rules).
   const maxZoneUpgrades = peakDemand >= 72 ? 4 : 2;
   // Lots in a gentrifying district may use a larger budget (+50%, vacancy.ts); everywhere else it is unchanged.
   const gentrifyingUpgradeCap = renewalUpgradeBudget(maxZoneUpgrades, true);
+  const isPlayerCiv = civ.id === ctx.chosenCivId;
+  const allowOrganicRedevThisTick = !isPlayerCiv || ctx.totalTicks % ORGANIC_REDEV_INTERVAL_TICKS === 0;
+  const maxOrganicUpgrades = isPlayerCiv ? (peakDemand >= 78 ? 2 : 1) : maxZoneUpgrades;
+  const gentrifyingOrganicCap = renewalUpgradeBudget(maxOrganicUpgrades, true);
 
   let built = 0;
   for (const item of emptyCandidates) {
@@ -1930,6 +1953,7 @@ export function processZonesForCiv(
     const startLvl: 1 | 2 =
       t.watered && t.powered && (t.landValue ?? 40) >= 58 && ctx.rng() < 0.28 ? 2 : 1;
     const initialZoneProgress = initialConstructionProgress('zone_new', nextStruct, Boolean(ctx.infiniteMana));
+    const newBuildYear = Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1;
     for (let dy = 0; dy < chosenH; dy++) {
       for (let dx = 0; dx < chosenW; dx++) {
         const cell = ctx.tiles[chosenOy + dy][chosenOx + dx];
@@ -1944,6 +1968,8 @@ export function processZonesForCiv(
         cell.maxHp = multHp;
         cell.hp = multHp;
         cell.buildProgress = initialZoneProgress;
+        cell.builtYear = newBuildYear;
+        cell.blightLevel = 0;
         cell.resourceNode = 'none';
         cell.resourceAmount = 0;
         cell.roadConnected = true;
@@ -1969,14 +1995,17 @@ export function processZonesForCiv(
   }
 
   let upgraded = 0;
+  let organicUpgraded = 0;
   for (const item of upgradeCandidates) {
     // Split candidates sort first (score 1e9) and do not count against the upgrade budget.
     if (!item.split) {
-      const cap = inGentrifyingDistrict(item.tile) ? gentrifyingUpgradeCap : maxZoneUpgrades;
-      if (upgraded >= cap) {
-        // Keep looking only while a lot in a gentrifying district could still use the larger budget.
-        if (gentrifyingDistricts.size === 0 || upgraded >= gentrifyingUpgradeCap) break;
-        continue;
+      if (item.rezone) {
+        const cap = inGentrifyingDistrict(item.tile) ? gentrifyingUpgradeCap : maxZoneUpgrades;
+        if (upgraded >= cap) continue;
+      } else {
+        if (!allowOrganicRedevThisTick) continue;
+        const orgCap = inGentrifyingDistrict(item.tile) ? gentrifyingOrganicCap : maxOrganicUpgrades;
+        if (organicUpgraded >= orgCap) continue;
       }
     }
     const t = item.tile;
@@ -2104,6 +2133,10 @@ export function processZonesForCiv(
                 cell.zoneDensity !== t.zoneDensity ||
                 cell.elevation !== t.elevation ||
                 !canRedevelopTile(ctx, cell) ||
+                (!item.rezone &&
+                  cell.structure !== 'none' &&
+                  isInUpgradeGrace(cell, ctx.paceYear) &&
+                  !(getStructureDensityTier(cell.structure) === 1 && demand[t.zone] >= 80)) ||
                 isViaductOverhead(cell, ctx.tiles) ||
                 cell.onFire > 0 ||
                 cell.plagueTimer > 0
@@ -2193,7 +2226,8 @@ export function processZonesForCiv(
       maxTimer: 0.55,
       color: '#38bdf8',
     });
-    upgraded++;
+    if (item.rezone) upgraded++;
+    else if (!item.split) organicUpgraded++;
   }
 
   // Business turnover: unviable shops and factories close, closed lots reopen or are replaced (see vacancy.ts).
@@ -2213,10 +2247,23 @@ export function processZonesForCiv(
   // jobs, services or clean air fades over years instead of collapsing in one tick, and recovers when fixed.
   // One roll per civ per tick (not per candidate: a city with many struggling lots, or one multi-tile building whose
   // every footprint cell is a candidate, must not decline faster), then the worst-off building that may be touched.
-  if (declineCandidates.length > 0 && ctx.rng() < MARKET_DECLINE_CHANCE) {
+  if (declineCandidates.length > 0) {
     declineCandidates.sort((a, b) => a.des.score - b.des.score - (b.pressure - a.pressure) * 0.5);
-    for (const item of declineCandidates) {
-      if (declineBuilding(ctx, civ, item.tile, item.curTier, item.des)) break;
+    const catastrophic = declineCandidates[0].des.score < DESIRABILITY_SKYSCRAPER_CATASTROPHIC_FLOOR;
+    const declineRollChance = catastrophic ? MARKET_CATASTROPHIC_DECLINE_CHANCE : MARKET_DECLINE_CHANCE;
+    if (ctx.rng() < declineRollChance) {
+      for (const item of declineCandidates) {
+        // Built-in skyscraper resilience: tier-III towers resist downsizing even after crossing the severe collapse
+        // threshold unless desirability has fallen into catastrophic collapse (< 15).
+        if (
+          item.curTier >= 3 &&
+          item.des.score >= DESIRABILITY_SKYSCRAPER_CATASTROPHIC_FLOOR &&
+          hashedRoll(item.tile.x, item.tile.y, ctx.totalTicks, 73) >= 0.5
+        ) {
+          continue;
+        }
+        if (declineBuilding(ctx, civ, item.tile, item.curTier, item.des)) break;
+      }
     }
   }
   return homeScoreCount >= EMIGRATION_MIN_HOMES ? homeScoreSum / homeScoreCount : undefined;
@@ -2310,6 +2357,15 @@ export function runBusinessTurnover(
     }
     const zone = t.zone;
     if (zone !== 'commercial' && zone !== 'industrial') continue;
+    // Built-in skyscraper protection: a closed large skyscraper stays standing waiting to reopen rather than being
+    // demolished into 1x1 shops, unless desirability has truly collapsed or severe blight took hold.
+    if (
+      isProtectedSkyscraper(t) &&
+      v.des.score >= declineScoreThreshold(3) &&
+      (t.blightLevel ?? 0) < SKYSCRAPER_BLIGHT_COLLAPSE_THRESHOLD
+    ) {
+      continue;
+    }
     if (replaced[zone] >= Math.max(1, closureBudget(finished[zone]))) continue;
     const industryWants = zone === 'industrial' && Boolean(needs && (needs.granaries > 0 || needs.warehouses > 0 || needs.goodsMakers > 0));
     if (demand[zone] < VACANT_REPLACEMENT_DEMAND && !industryWants) continue;
@@ -2408,8 +2464,31 @@ function densityPressureOf(td: LotTierDemand, cur: ZoneDensity): number {
   return cur <= 1 ? 0 : Math.max(0, td.nets[cur - 2] - td.nets[cur - 1]);
 }
 
+/** Minimum city-wide zone demand required before an existing normal building upgrades within the same zone. */
+export const ZONE_UPGRADE_MIN_DEMAND = 55;
+/** Minimum city-wide zone demand required before a mid-rise building upgrades into a tier-III tower/skyscraper. */
+export const SKYSCRAPER_UPGRADE_MIN_DEMAND = 58;
+/** Minimum demand for explicitly player-rezoned lots (different zone category) to convert. */
+export const REZONE_CONVERSION_MIN_DEMAND = 25;
+/** World ticks between organic same-zone redevelopment passes (4 ticks ≈ 5.4 s at 1x) to prevent rapid churn. */
+export const ORGANIC_REDEV_INTERVAL_TICKS = 4;
+/** Severe blight level at which even a closed protected skyscraper may be torn down and replaced. */
+export const SKYSCRAPER_BLIGHT_COLLAPSE_THRESHOLD = 65;
+
+/**
+ * True for large tier-III skyscrapers (office towers, residential towers, and multi-tile tier-III towers)
+ * that receive built-in protection against automatic replacement unless desirability collapses or disaster strikes.
+ */
+export function isProtectedSkyscraper(t: Pick<Tile, 'structure' | 'multiTileSize'>): boolean {
+  if (getStructureDensityTier(t.structure) < 3) return false;
+  const area = (t.multiTileSize?.w ?? 1) * (t.multiTileSize?.h ?? 1);
+  return area > 1 || t.structure === 'office_tower' || t.structure === 'apartment';
+}
+
 /** Per-tick chance that the worst-off declining building in a civ actually steps down. */
-export const MARKET_DECLINE_CHANCE = 0.08;
+export const MARKET_DECLINE_CHANCE = 0.035;
+/** Faster decline chance when desirability has catastrophically collapsed (< DESIRABILITY_SKYSCRAPER_CATASTROPHIC_FLOOR). */
+export const MARKET_CATASTROPHIC_DECLINE_CHANCE = 0.08;
 
 /** Replaces a building with a one-tier-smaller one of the same zone. Returns false when it may not be touched. */
 function declineBuilding(
@@ -2433,7 +2512,23 @@ function declineBuilding(
     }
   }
   const lowerTier = (curTier - 1) as ZoneDensity;
-  const nextStruct = pickArchetypeForZone(ctx, t, t.zone, lowerTier, des);
+  let nextStruct = pickArchetypeForZone(ctx, t, t.zone, lowerTier, des);
+  // A declining zoned lot must stay inside its zone category (never step down into an unzoned nightlife venue
+  // that drops the zone's building tally and pushes vacant share above VACANT_SHARE_CAP).
+  if (getStructureZoneCategory(nextStruct) !== t.zone) {
+    nextStruct =
+      t.zone === 'commercial'
+        ? lowerTier === 2
+          ? 'bank'
+          : 'market'
+        : t.zone === 'industrial'
+          ? lowerTier === 2
+            ? 'warehouse'
+            : 'workshop'
+          : lowerTier === 2
+            ? 'townhouse'
+            : 'house';
+  }
   if (nextStruct === t.structure) return false;
   const nextMaxHp = Math.round(STRUCTURE_DEFS[nextStruct].maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35));
   const year = Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1;
@@ -2645,7 +2740,7 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
       if (t.ownerCivId === civ.id && t.structure !== 'none' && t.structure !== 'ruins') {
         if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
         if (
-          !t.historic &&
+          canRedevelopTile(ctx, t) &&
           (t.structure === 'town_hall' ||
             t.structure === 'shrine' ||
             t.structure === 'wonder' ||
@@ -6497,7 +6592,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       t.ownerCivId === null ||
       t.buildProgress < 100 ||
       !UPGRADABLE_STRUCTURES.has(t.structure) ||
-      (isMultiTile(t) && !isMultiTilePrimary(t))
+      (isMultiTile(t) && !isMultiTilePrimary(t)) ||
+      !canRedevelopTile(ctx, t)
     ) {
       continue;
     }

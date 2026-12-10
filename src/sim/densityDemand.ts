@@ -30,11 +30,11 @@ import { tierMixAround, type Desirability, type DesirabilityInputs, type DevZone
 /** Softmax temperature: lower is more decisive. A 9-point lead is worth ~2.7x the odds of the runner-up. */
 export const TIER_CHOICE_TEMPERATURE = 9;
 /** A building grows one tier when the next tier's net beats its own by this much. */
-export const TIER_UPGRADE_MARGIN = 8;
+export const TIER_UPGRADE_MARGIN = 10;
 /** A building shrinks one tier when the tier below beats its own by this much (wider than the upgrade margin). */
-export const TIER_DECLINE_MARGIN = 14;
-/** City-wide demand for the zone at or above which density pressure never shrinks a building (people need space). */
-export const DENSITY_DECLINE_DEMAND_CEILING = 65;
+export const TIER_DECLINE_MARGIN = 20;
+/** City-wide demand for the zone at or above which density pressure never shrinks a building (must be genuinely soft). */
+export const DENSITY_DECLINE_DEMAND_CEILING = 45;
 /** Radius (tiles) of the neighbourhood whose tier mix a lot compares itself with. */
 export const TIER_MIX_RADIUS = 6;
 /** Buildings nearby at which the neighbourhood mix counts as much as the city-wide mix. */
@@ -356,9 +356,13 @@ export function densityDeclinePressure(nets: readonly number[], cur: ZoneDensity
   return Math.max(0, nets[cur - 2] - nets[cur - 1]);
 }
 
-/** True when a building of `cur` should shrink one tier because the density demand moved against it. */
+/**
+ * True when a mid-rise building (`cur === 2`) should shrink one tier because density demand moved strongly against it.
+ * Tier-III skyscrapers carry built-in protection and never shrink due to tier-mix balancing — only severe desirability
+ * collapse (see `shouldDecline` in desirability.ts) or fires/disasters can bring them down.
+ */
 export function shouldDensityDecline(nets: readonly number[], cur: ZoneDensity, zoneDemand: number): boolean {
-  if (cur <= 1 || zoneDemand >= DENSITY_DECLINE_DEMAND_CEILING) return false;
+  if (cur <= 1 || cur >= 3 || zoneDemand >= DENSITY_DECLINE_DEMAND_CEILING) return false;
   return densityDeclinePressure(nets, cur) >= TIER_DECLINE_MARGIN;
 }
 
