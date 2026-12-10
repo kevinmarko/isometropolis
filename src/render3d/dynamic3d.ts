@@ -35,7 +35,7 @@ import { EventFx } from './dynamic/eventFx.ts';
 import { DecayFx } from './dynamic/decayFx.ts';
 import { ThemeParkRides3D } from './dynamic/themeParkRides.ts';
 import { ConstructionAnim3D } from './dynamic/constructionAnim.ts';
-import { KineticInfra3D } from './dynamic/kineticInfra.ts';
+import { KineticInfra3D, type RescanFrameBudget } from './dynamic/kineticInfra.ts';
 import { LandmarksAnim3D } from './dynamic/landmarksAnim.ts';
 import { StreetLife3D } from './dynamic/streetLife.ts';
 import { TourismVehicles3D } from './dynamic/tourismVehicles.ts';
@@ -78,6 +78,8 @@ export class DynamicLayer3D {
   ) => void;
 
   private lastTimeSec = -1;
+  /** Shared per-frame rescan token for the living-world systems (one full-map rescan per frame at most). */
+  private readonly rescanBudget: RescanFrameBudget = { nowSec: 0, used: false };
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
   private disposed = false;
@@ -299,11 +301,17 @@ export class DynamicLayer3D {
       state.dirtyTileSeqBase
     );
 
+    // Living-world systems (tourism, kinetic infra, landmarks, street life) share one full-map rescan per frame,
+    // throttled on a wall clock that keeps running when the animation clock is frozen (see kineticInfra.ts).
+    const rescanBudget = this.rescanBudget;
+    rescanBudget.nowSec = performance.now() / 1000;
+    rescanBudget.used = false;
+
     // Cars see last frame's buses (transit updates after traffic, reading this frame's cars)
     this.tourismVehicles.beginFrame();
     this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy, deferRebuild);
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy, this.emitTourBusFn);
-    this.tourismVehicles.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild);
+    this.tourismVehicles.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, rescanBudget);
     // Fires / crimes before the people so the suspect always gets a slot in the shared pedestrian pool
     this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     // Blight, broken-down/damaged buildings, abandoned debris, smoldering ruins, and tile fires
@@ -317,9 +325,9 @@ export class DynamicLayer3D {
     this.beams.update(state, timeSec, nightFactor, target.x, target.z, cullR);
     this.themeParkRides.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.constructionAnim.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
-    this.kineticInfra.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod);
-    this.landmarksAnim.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
-    this.streetLife.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod);
+    this.kineticInfra.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod, deferRebuild, rescanBudget);
+    this.landmarksAnim.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod, deferRebuild, rescanBudget);
+    this.streetLife.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod, deferRebuild, rescanBudget);
 
     // Commit GPU buffers only for active pools
     for (let i = 0; i < ARCHETYPE_IDS.length; i++) {

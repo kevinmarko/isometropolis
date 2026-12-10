@@ -63,6 +63,7 @@ import { isAbandonedLook } from '../sim/vacancy.ts';
 import { buildVegetationChunk } from './vegetation3d.ts';
 import { DynamicLayer3D } from './dynamic3d.ts';
 import { perfOn } from './perf/perfFlags.ts';
+import { shadowTargetRefreshDue } from '../sim/tickDeferral.ts';
 import { dynShadowMapSize, installDynShadowChunk } from './perf/dynShadow.ts';
 import {
   SHADOW_FAR_TEXEL_PX,
@@ -93,6 +94,8 @@ export interface Render3DOptions {
   viewYaw?: number;
   /** Visual-only look-target shift (world units) that accompanies `viewYaw`; see cameraTween.ts. */
   viewOffset?: { x: number; z: number };
+  /** The player is driving the camera (drag/key pan, wheel zoom): target-movement shadow refreshes are throttled. */
+  interactiveCamera?: boolean;
 }
 
 export const BUILDERS: ChunkBuilder[] = [buildTerrainChunk, buildWaterChunk, buildRoadsChunk, buildBuildingsChunk, buildVegetationChunk];
@@ -2433,6 +2436,7 @@ export class Renderer3D {
   private lastShadowYaw = 0;
   private lastShadowDay = -1;
   private shadowFrameCounter = 0;
+  private lastShadowRefreshFrame = 0;
   private forceShadowNext = true;
   // perf-internals: fitted shadow camera, shadow-caster culling and refresh policy (perf/shadowFit.ts)
   private shadowTierSize = 4096;
@@ -3713,8 +3717,13 @@ void main() {
       canShadow &&
       (this.forceShadowNext ||
         rebuiltSeen ||
-        Math.abs(target.x - this.lastShadowCamX) > 0.01 ||
-        Math.abs(target.z - this.lastShadowCamZ) > 0.01 ||
+        shadowTargetRefreshDue(
+          Math.max(Math.abs(target.x - this.lastShadowCamX), Math.abs(target.z - this.lastShadowCamZ)),
+          0.01,
+          opts.interactiveCamera === true,
+          this.shadowFrameCounter - this.lastShadowRefreshFrame,
+          halfExtent
+        ) ||
         cam.zoom !== this.lastShadowZoom ||
         rot !== this.lastShadowRot ||
         (opts.viewYaw ?? 0) !== this.lastShadowYaw ||
@@ -3766,6 +3775,7 @@ void main() {
       this.forceShadowNext = false;
       this.lastShadowCamX = target.x;
       this.lastShadowCamZ = target.z;
+      this.lastShadowRefreshFrame = this.shadowFrameCounter;
       this.lastShadowZoom = cam.zoom;
       this.lastShadowRot = rot;
       this.lastShadowYaw = opts.viewYaw ?? 0;

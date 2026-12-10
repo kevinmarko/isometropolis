@@ -8,6 +8,7 @@ import { setCivicVariantOverride } from '../render3d/buildings/civicKit.ts';
 import { selectRealWorldDesign } from '../render3d/buildings/realWorld/index.ts';
 import { resolveRideLotFrame } from '../render3d/buildings/ridePaths.ts';
 import {
+  LANDMARKS_ANIM_CFG,
   LandmarksAnim3D,
   SPACEPORT_CYCLE_SEC,
   resolveHospitalRoofAnchor,
@@ -79,7 +80,9 @@ function placeStructure(
       t.multiTileSize = wDim > 1 || hDim > 1 ? { w: wDim, h: hDim } : null;
     }
   }
+  // A real placement marks the tiles dirty ('full'), which bumps both versions; the rescan gate keys on the latter
   w.renderDirtyVersion++;
+  w.structureDirtyVersion++;
   return w.tiles[y][x];
 }
 
@@ -346,6 +349,7 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
       for (const rot of [0, 1, 2, 3] as const) {
         zooTile.buildingRot = rot;
         w.renderDirtyVersion++;
+        w.structureDirtyVersion++;
         const fr = resolveRideLotFrame(w.tiles, zooTile, 20, 20);
 
         for (const t of [1.2, 7.5, 16.4]) {
@@ -680,11 +684,12 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
     placeStructure(w, 18, 14, 4, 4, 'zoo');
     placeStructure(w, 24, 14, 4, 4, 'water_park');
     placeStructure(w, 30, 14, 2, 2, 'airdock');
-    anim.update(w, 0.016, 2.0, 0.5, 22, 16, 64, spy.emitter);
+    // 2.6 s after the first scan: past the 2.5 s rescan throttle
+    anim.update(w, 0.016, 3.6, 0.5, 22, 16, 64, spy.emitter);
     expect(anim.getActiveCounts().spaceports).toBe(1);
     expect(anim.getActiveCounts().zooAnimals).toBe(21);
 
-    anim.update(w, 0.016, 3.0, 0.5, 22, 16, 0, spy.emitter);
+    anim.update(w, 0.016, 4.6, 0.5, 22, 16, 0, spy.emitter);
     expect(anim.getActiveCounts()).toEqual({ spaceports: 0, zooAnimals: 0, waterParkFx: 0, radarDishes: 0, windsocks: 0 });
     for (const child of grp.children) {
       expect(child.visible, `cullR=0 ${child.name}`).toBe(false);
@@ -696,7 +701,7 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
     expect(() => anim.update(w, 0.016, 4.0, 0.5, 22, 16, 64, spy.emitter)).not.toThrow();
     expect(() => anim.dispose()).not.toThrow();
   });
-  it('throttles rescans on renderDirtyVersion bumps to LANDMARKS_ANIM_CFG.rescanSec', () => {
+  it('throttles rescans on structure edits to LANDMARKS_ANIM_CFG.rescanSec and ignores construction-progress marks', () => {
     const w = setupFlatGrassWorld();
     const root = new THREE.Group();
     const anim = new LandmarksAnim3D(root);
@@ -710,13 +715,24 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
     };
     anim.update(w, 0.016, 10.0, 0.5, 20, 20, 64, spy.emitter);
     expect(scans).toBe(1);
+    expect(LANDMARKS_ANIM_CFG.rescanSec).toBe(2.5);
+    // Progress-only marks (renderDirtyVersion without structureDirtyVersion) never rescan
     w.renderDirtyVersion = (w.renderDirtyVersion ?? 0) + 1;
-    anim.update(w, 0.016, 10.1, 0.5, 20, 20, 64, spy.emitter);
-    w.renderDirtyVersion += 1;
-    anim.update(w, 0.016, 10.2, 0.5, 20, 20, 64, spy.emitter);
+    anim.update(w, 0.016, 11.0, 0.5, 20, 20, 64, spy.emitter);
     expect(scans).toBe(1);
-    anim.update(w, 0.016, 10.5, 0.5, 20, 20, 64, spy.emitter);
+    // Structure edits inside the throttle window wait for it
+    w.structureDirtyVersion += 1;
+    anim.update(w, 0.016, 11.1, 0.5, 20, 20, 64, spy.emitter);
+    w.structureDirtyVersion += 1;
+    anim.update(w, 0.016, 11.2, 0.5, 20, 20, 64, spy.emitter);
+    expect(scans).toBe(1);
+    anim.update(w, 0.016, 10.5, 0.5, 20, 20, 64, spy.emitter); // clock went back: throttle window restarts
     expect(scans).toBe(2);
+    w.structureDirtyVersion += 1;
+    anim.update(w, 0.016, 12.0, 0.5, 20, 20, 64, spy.emitter);
+    expect(scans).toBe(2);
+    anim.update(w, 0.016, 13.05, 0.5, 20, 20, 64, spy.emitter);
+    expect(scans).toBe(3);
     anim.dispose();
   });
 });

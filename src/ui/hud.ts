@@ -46,6 +46,7 @@ import {
   eraWeight,
   SERVICE_RADIUS_GROWTH_PER_LEVEL,
   isViaductStation,
+  ruinsLabel,
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
@@ -1801,7 +1802,9 @@ export class HudView {
           : pipeModern
             ? 'Water Main & Pump Tower'
             : 'Aqueduct'
-        : STRUCTURE_DEFS[tile.structure].label;
+        : tile.structure === 'ruins'
+          ? ruinsLabel(tile)
+          : STRUCTURE_DEFS[tile.structure].label;
     const stName =
       tile.structure === 'none'
         ? tile.waterPipe
@@ -2212,7 +2215,9 @@ export class HudView {
         : '';
     const ruinsInspectorRow =
       tile.structure === 'ruins'
-        ? `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
+        ? tile.ruinKind === 'collapsed'
+          ? `<span class="insp-k">🏚️ Collapsed Building</span><span class="insp-v">Rubble left by a fire or disaster. Bulldoze it to clear the lot so the zone can rebuild.</span>`
+          : `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
             tile.excavated
               ? '⛏️ Excavated Ruins'
               : '🏺 Unexcavated Ancient Ruins — Clear, zone, or bore beneath to uncover Relic'

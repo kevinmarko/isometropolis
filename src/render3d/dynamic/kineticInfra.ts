@@ -62,9 +62,191 @@ export const KINETIC_INFRA_CFG = {
   drawbridgePostCap: 256,
   fountainJetCap: 3072,
   fountainRippleCap: 512,
-  rescanSec: 0.4,
+  /** Minimum seconds between full-map rescans of the same world (see `LIVING_WORLD_RESCAN`). */
+  rescanSec: 2.5,
   drawbridgeSlewRate: 0.42,
 } as const;
+
+/* ========================================================================================== */
+/* Shared living-world rescan scheduling                                                      */
+/* ========================================================================================== */
+//
+// Kinetic infra, landmarks, street life and tourism vehicles each cache a whole-map scan (3-21 ms each on a
+// 288² metropolis). They used to rescan on every `renderDirtyVersion` bump (which includes construction-progress
+// marks, ~75 bumps per 10 s) with a 0.4 s throttle, often all in the same frame: 30-45 ms spikes while scrolling.
+// The shared gate below:
+//  - keys rescans on `structureDirtyVersion` (skips pure construction-progress marks); a system that skipped
+//    unfinished sites lists them on the gate's watch list, and a progress-only change rescans only once one of
+//    those sites has reached its threshold (so a finished wind turbine / zoo still starts animating);
+//  - throttles to one rescan per `minIntervalSec` (2.5 s, like pedestrians) on a monotonic clock, so a frozen
+//    animation clock (`freezeTime`) no longer rescans on every dirty frame;
+//  - honours `deferRebuild` (chunk rebuilt / camera panning this frame) unless the last scan is very old;
+//  - takes a per-frame token from `RescanFrameBudget` so at most one of the systems rescans per frame;
+//  - always rescans at once for a never-scanned system, after `invalidate()` or for a new world/tile grid.
+
+export const LIVING_WORLD_RESCAN = {
+  /** Minimum seconds between two rescans of the same world (pedestrians use the same 2.5 s). */
+  minIntervalSec: 2.5,
+  /** A pending rescan that `deferRebuild` has held back this long runs anyway (budget token permitting). */
+  maxDeferSec: 10,
+  /** Small animated detail (people, small vehicles, tiny moving parts) never runs beyond this radius. */
+  smallDetailMaxR: 112,
+  /** At far building LOD (`farLod`), small detail that is kept at all is capped to this radius. */
+  farSmallDetailR: 64,
+} as const;
+
+/** One per frame, shared by the living-world systems (built by `DynamicLayer3D.update`). */
+export interface RescanFrameBudget {
+  /** Monotonic wall-clock seconds (`performance.now()`); keeps running when the animation clock is frozen. */
+  nowSec: number;
+  /** Set by the first system that runs a full-map rescan this frame; later systems wait for the next frame. */
+  used: boolean;
+}
+
+export interface RescanDecisionInput {
+  /** The system holds a scan of the current world (false: first frame, after invalidate(), new tile grid). */
+  scanned: boolean;
+  /** `structureDirtyVersion` moved since the last scan. */
+  structureDirty: boolean;
+  /** A watched unfinished site reached its threshold since the last scan (construction-progress marks). */
+  progressDirty: boolean;
+  /** Monotonic seconds since the last scan. */
+  sinceLastScanSec: number;
+  minIntervalSec: number;
+  maxDeferSec: number;
+  /** Chunk rebuilt / deferred chunk sync / camera interaction / urgent chunks this frame. */
+  deferRebuild: boolean;
+  /** No other living-world system has rescanned this frame. */
+  budgetFree: boolean;
+}
+
+/** Pure rescan decision shared by the living-world systems (see the section comment above). */
+export function shouldRescan(i: RescanDecisionInput): boolean {
+  if (!i.scanned) return true;
+  if (!i.structureDirty && !i.progressDirty) return false;
+  if (!i.budgetFree) return false;
+  if (i.sinceLastScanSec < i.minIntervalSec) return false;
+  if (i.deferRebuild && i.sinceLastScanSec < i.maxDeferSec) return false;
+  return true;
+}
+
+/** Radius inside which small animated detail runs: `cullR` capped, tighter at far LOD. */
+export function smallDetailRadius(cullR: number, farLod: boolean): number {
+  const cap = farLod ? LIVING_WORLD_RESCAN.farSmallDetailR : LIVING_WORLD_RESCAN.smallDetailMaxR;
+  return Math.min(Math.max(0, cullR), cap);
+}
+
+interface RescanWorldRef {
+  tiles: Tile[][];
+  renderDirtyVersion?: number;
+  structureDirtyVersion?: number;
+}
+
+/**
+ * Per-system rescan bookkeeping. `check()` returns true when the caller must rescan now and records that scan
+ * (versions, clock, budget token, cleared watch list); the caller then rescans and calls `watch()` for every
+ * unfinished site it skipped.
+ */
+export class RescanGate {
+  private scannedTiles: unknown = null;
+  private scannedState: unknown = null;
+  private scannedStructVer = -1;
+  private checkedRenderVer = -1;
+  private progressReady = false;
+  private lastScanClock = -Infinity;
+  private lastClock = -Infinity;
+  private readonly watched: number[] = [];
+  /** Number of full scans run (tests / perf probes). */
+  public scanCount = 0;
+
+  constructor(
+    /** `buildProgress` at which a watched site counts as ready (100 = finished). */
+    private readonly readyProgress = 100,
+    private readonly minIntervalSec: number = LIVING_WORLD_RESCAN.minIntervalSec,
+    /** Also treat a different `WorldState` object (same tiles) as a new world. */
+    private readonly trackStateRef = false
+  ) {}
+
+  public invalidate(): void {
+    this.scannedTiles = null;
+    this.scannedState = null;
+    this.scannedStructVer = -1;
+    this.checkedRenderVer = -1;
+    this.progressReady = false;
+    this.lastScanClock = -Infinity;
+    this.watched.length = 0;
+  }
+
+  /** True when the last scan was of this world (same state / tiles refs). */
+  public isSameWorld(state: RescanWorldRef): boolean {
+    return this.scannedTiles === state.tiles && (!this.trackStateRef || this.scannedState === state);
+  }
+
+  /** Record an unfinished site (packed `ty * MAP_SIZE + tx`) skipped by the scan that `check()` just started. */
+  public watch(tx: number, ty: number): void {
+    this.watched.push(ty * MAP_SIZE + tx);
+  }
+
+  public get watchedCount(): number {
+    return this.watched.length;
+  }
+
+  /**
+   * @param timeSec animation clock; used as the clock only when no `budget` is given (standalone / tests).
+   */
+  public check(
+    state: RescanWorldRef,
+    timeSec: number,
+    deferRebuild = false,
+    budget?: RescanFrameBudget | null
+  ): boolean {
+    const raw = budget ? budget.nowSec : timeSec;
+    const clock = Number.isFinite(raw) ? raw : 0;
+    // Monotonic guard: a clock that went backwards (reload, time slider in tests) restarts the throttle window.
+    if (clock < this.lastClock) this.lastScanClock = -Infinity;
+    this.lastClock = clock;
+
+    const renderVer = state.renderDirtyVersion ?? 0;
+    const structVer = state.structureDirtyVersion ?? renderVer;
+    const scanned = this.isSameWorld(state);
+    const structureDirty = structVer !== this.scannedStructVer;
+    if (scanned && !this.progressReady && renderVer !== this.checkedRenderVer) {
+      this.checkedRenderVer = renderVer;
+      this.progressReady = this.anyWatchedReady(state.tiles);
+    }
+    const go = shouldRescan({
+      scanned,
+      structureDirty,
+      progressDirty: this.progressReady,
+      sinceLastScanSec: clock - this.lastScanClock,
+      minIntervalSec: this.minIntervalSec,
+      maxDeferSec: LIVING_WORLD_RESCAN.maxDeferSec,
+      deferRebuild,
+      budgetFree: !budget || !budget.used,
+    });
+    if (!go) return false;
+    this.scannedTiles = state.tiles;
+    this.scannedState = state;
+    this.scannedStructVer = structVer;
+    this.checkedRenderVer = renderVer;
+    this.progressReady = false;
+    this.lastScanClock = clock;
+    this.watched.length = 0;
+    this.scanCount++;
+    if (budget) budget.used = true;
+    return true;
+  }
+
+  private anyWatchedReady(tiles: Tile[][]): boolean {
+    const w = this.watched;
+    for (let i = 0; i < w.length; i++) {
+      const k = w[i];
+      const t = tiles[(k / MAP_SIZE) | 0]?.[k % MAP_SIZE];
+      if (!t || t.buildProgress >= this.readyProgress) return true;
+    }
+    return false;
+  }
+}
 
 export interface KineticActiveCounts {
   windTurbines: number;
@@ -113,6 +295,16 @@ const FOUNTAIN_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'theme_park_gate',
   'market',
   'neon_casino',
+]);
+
+/** Structures the rescan turns into animations once finished (watched while under construction). */
+const KINETIC_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'wind_turbine',
+  'farm',
+  'cargo_seaport',
+  'quay',
+  'titan_foundry',
+  ...FOUNTAIN_STRUCTURES,
 ]);
 
 /* ========================================================================================== */
@@ -1345,9 +1537,8 @@ export class KineticInfra3D {
   private readonly _gantry: GantryEval = { v: 0, spreaderY: 0, hasContainer: false, sway: 0 };
   private readonly _pubPhase = new Map<number, number>();
 
-  private scannedVersion = -1;
-  private scannedTiles: unknown = null;
-  private lastScanSec = -Infinity;
+  /** Rescan scheduling: structure edits, finished watched sites, 2.5 s throttle, defer + per-frame token. */
+  public readonly rescanGate = new RescanGate(100, KINETIC_INFRA_CFG.rescanSec);
   private lastTimeSec = -1;
   private disposed = false;
 
@@ -1515,8 +1706,7 @@ export class KineticInfra3D {
   }
 
   public invalidate(): void {
-    this.scannedTiles = null;
-    this.scannedVersion = -1;
+    this.rescanGate.invalidate();
   }
 
   public getActiveCounts(): KineticActiveCounts {
@@ -1705,7 +1895,12 @@ export class KineticInfra3D {
           continue;
         }
 
-        if (!isMultiTilePrimary(t) || t.buildProgress < 100) continue;
+        if (!isMultiTilePrimary(t)) continue;
+        if (t.buildProgress < 100) {
+          // Unfinished: no animation yet. Watch it so a progress-only dirty mark rescans once it completes.
+          if (KINETIC_STRUCTURES.has(st)) this.rescanGate.watch(tx, ty);
+          continue;
+        }
 
         // 1A. Wind Turbines
         if (st === 'wind_turbine') {
@@ -1967,7 +2162,9 @@ export class KineticInfra3D {
     targetZ: number,
     cullR: number,
     emitter?: DynamicEmitter,
-    farLod = false
+    farLod = false,
+    deferRebuild = false,
+    budget?: RescanFrameBudget | null
   ): void {
     if (this.disposed) return;
 
@@ -1981,15 +2178,7 @@ export class KineticInfra3D {
     const effDt = Math.min(5.0, Math.max(0, rawDt));
     this.lastTimeSec = safeTime;
 
-    const version = state.renderDirtyVersion ?? 0;
-    if (
-      this.scannedTiles !== state.tiles ||
-      (version !== this.scannedVersion &&
-        (safeTime - this.lastScanSec >= KINETIC_INFRA_CFG.rescanSec || safeTime <= this.lastScanSec))
-    ) {
-      this.scannedTiles = state.tiles;
-      this.scannedVersion = version;
-      this.lastScanSec = safeTime;
+    if (this.rescanGate.check(state, safeTime, deferRebuild, budget)) {
       this.rescan(state);
     }
 
@@ -2504,11 +2693,14 @@ export class KineticInfra3D {
         (season === 'Winter' && snowyFlag);
 
       if (!snowyWinter && this.fountains.length > 0) {
+        // Fountains are small detail (1-2 px when zoomed out): capped radius, tighter at far LOD
+        const fountainR = smallDetailRadius(cullR, farLod) + 4;
+        const fountainCull2 = Math.min(cull2, fountainR * fountainR);
         for (let i = 0; i < this.fountains.length; i++) {
           const fn = this.fountains[i];
           const dx = fn.wx - targetX;
           const dz = fn.wz - targetZ;
-          if (dx * dx + dz * dz > cull2) continue;
+          if (dx * dx + dz * dz > fountainCull2) continue;
 
           const t = tiles[fn.ty]?.[fn.tx];
           if (!t || !FOUNTAIN_STRUCTURES.has(t.structure)) continue;
@@ -2681,7 +2873,7 @@ export class KineticInfra3D {
     this.turbineAngle.clear();
     this.windmillAngle.clear();
     this.drawbridgePhase.clear();
-    this.scannedTiles = null;
+    this.rescanGate.invalidate();
     this.activeCounts = {
       windTurbines: 0,
       windmills: 0,

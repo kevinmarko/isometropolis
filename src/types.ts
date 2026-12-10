@@ -782,6 +782,8 @@ export interface Tile {
   floodTimer?: number;
   ruinArtifactSeed?: number;
   excavated?: boolean;
+  /** Set when a building collapsed (fire, disaster, war) into this ruins tile. Unset ruins are genuine ancient/world-gen ruins. */
+  ruinKind?: 'collapsed';
   eventSurgeLoad?: number;
   underCanal?: boolean;
   breachedGate?: boolean;

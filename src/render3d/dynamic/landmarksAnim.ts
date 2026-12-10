@@ -46,6 +46,7 @@ import {
   REGIONAL_AIRPORT_LAYOUT,
 } from '../buildings/tourismLayout.ts';
 import type { DynamicEmitter } from './types.ts';
+import { RescanGate, smallDetailRadius, type RescanFrameBudget } from './kineticInfra.ts';
 
 /* ========================================================================================== */
 /* Configuration & Constants                                                                  */
@@ -54,8 +55,8 @@ import type { DynamicEmitter } from './types.ts';
 export const SPACEPORT_CYCLE_SEC = 42.0;
 
 export const LANDMARKS_ANIM_CFG = {
-  /** Minimum seconds between full-map rescans triggered by `renderDirtyVersion` bumps. */
-  rescanSec: 0.4,
+  /** Minimum seconds between full-map rescans of the same world (shared gate, see kineticInfra.ts). */
+  rescanSec: 2.5,
   spaceportCap: 24,
   boosterCap: 48,
   flameCap: 72,
@@ -1805,9 +1806,8 @@ export class LandmarksAnim3D {
   private hospitals: CachedHospital[] = [];
   private airports: CachedAirport[] = [];
 
-  private scannedTiles: unknown = null;
-  private scannedVersion = -1;
-  private lastScanSec = -Infinity;
+  /** Rescan scheduling: structure edits, finished watched sites, 2.5 s throttle, defer + per-frame token. */
+  public readonly rescanGate = new RescanGate(100, LANDMARKS_ANIM_CFG.rescanSec);
   private _wx = 0;
   private _wy = 0;
   private _wz = 0;
@@ -2003,7 +2003,7 @@ export class LandmarksAnim3D {
   }
 
   public invalidate(): void {
-    this.scannedTiles = null;
+    this.rescanGate.invalidate();
   }
 
   public getActiveCounts(): LandmarksActiveCounts {
@@ -2135,7 +2135,11 @@ export class LandmarksAnim3D {
       for (let x = 0; x < MAP_SIZE; x++) {
         const t = row[x];
         if (!TRACKED_STRUCTURES.has(t.structure) || !isMultiTilePrimary(t)) continue;
-        if (t.buildProgress < 100) continue;
+        if (t.buildProgress < 100) {
+          // Watched so a progress-only dirty mark rescans once the landmark is finished
+          this.rescanGate.watch(x, y);
+          continue;
+        }
 
         const fr = resolveRideLotFrame(tiles, t, x, y);
         const operating = isRideOperating(t);
@@ -3192,22 +3196,17 @@ export class LandmarksAnim3D {
     targetX: number,
     targetZ: number,
     cullR: number,
-    emitter?: DynamicEmitter
+    emitter?: DynamicEmitter,
+    farLod = false,
+    deferRebuild = false,
+    budget?: RescanFrameBudget | null
   ): void {
     if (this.disposed) return;
     void dt;
 
     const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
-    const version = state.renderDirtyVersion ?? 0;
 
-    if (
-      this.scannedTiles !== state.tiles ||
-      (version !== this.scannedVersion &&
-        (safeTime - this.lastScanSec >= LANDMARKS_ANIM_CFG.rescanSec || safeTime <= this.lastScanSec))
-    ) {
-      this.scannedTiles = state.tiles;
-      this.scannedVersion = version;
-      this.lastScanSec = safeTime;
+    if (this.rescanGate.check(state, safeTime, deferRebuild, budget)) {
       this.rescan(state);
     } else {
       // Keep live operating/power state synced immediately on cached lots
@@ -3262,6 +3261,10 @@ export class LandmarksAnim3D {
 
     const tiles = state.tiles;
     const cull2 = (cullR + 5) * (cullR + 5);
+    // Small detail (zoo animals, water-park rafts/spray, radars, windsocks) is 1-2 px when zoomed out: capped
+    // radius, and at far LOD zoo animals and water-park detail are skipped. Spaceport launches keep full range.
+    const smallR = smallDetailRadius(cullR, farLod) + 5;
+    const smallCull2 = Math.min(cull2, smallR * smallR);
 
     for (let i = 0; i < this.spaceports.length; i++) {
       const sp = this.spaceports[i];
@@ -3272,17 +3275,17 @@ export class LandmarksAnim3D {
       this.updateSpaceport(sp, safeTime, nightFactor, emitter);
     }
 
-    for (let i = 0; i < this.zoos.length; i++) {
+    for (let i = 0; i < this.zoos.length && !farLod; i++) {
       const z = this.zoos[i];
-      if ((z.frame.cx - targetX) ** 2 + (z.frame.cz - targetZ) ** 2 > cull2) continue;
+      if ((z.frame.cx - targetX) ** 2 + (z.frame.cz - targetZ) ** 2 > smallCull2) continue;
       const t = tiles[z.ty]?.[z.tx];
       if (t) z.operating = isRideOperating(t);
       this.updateZoo(z, safeTime);
     }
 
-    for (let i = 0; i < this.waterParks.length; i++) {
+    for (let i = 0; i < this.waterParks.length && !farLod; i++) {
       const wp = this.waterParks[i];
-      if ((wp.frame.cx - targetX) ** 2 + (wp.frame.cz - targetZ) ** 2 > cull2) continue;
+      if ((wp.frame.cx - targetX) ** 2 + (wp.frame.cz - targetZ) ** 2 > smallCull2) continue;
       const t = tiles[wp.ty]?.[wp.tx];
       if (t) wp.operating = isRideOperating(t);
       this.updateWaterPark(wp, safeTime, nightFactor, emitter);
@@ -3290,7 +3293,7 @@ export class LandmarksAnim3D {
 
     for (let i = 0; i < this.airdocks.length; i++) {
       const ad = this.airdocks[i];
-      if ((ad.frame.cx - targetX) ** 2 + (ad.frame.cz - targetZ) ** 2 > cull2) continue;
+      if ((ad.frame.cx - targetX) ** 2 + (ad.frame.cz - targetZ) ** 2 > smallCull2) continue;
       const t = tiles[ad.ty]?.[ad.tx];
       if (t) ad.operating = isRideOperating(t);
       this.updateAirdock(ad, safeTime, nightFactor, emitter);
@@ -3298,7 +3301,7 @@ export class LandmarksAnim3D {
 
     for (let i = 0; i < this.hospitals.length; i++) {
       const hs = this.hospitals[i];
-      if ((hs.frame.cx - targetX) ** 2 + (hs.frame.cz - targetZ) ** 2 > cull2) continue;
+      if ((hs.frame.cx - targetX) ** 2 + (hs.frame.cz - targetZ) ** 2 > smallCull2) continue;
       const t = tiles[hs.ty]?.[hs.tx];
       if (t) hs.operating = isRideOperating(t);
       this.updateHospital(hs, safeTime, nightFactor, emitter);
@@ -3306,7 +3309,7 @@ export class LandmarksAnim3D {
 
     for (let i = 0; i < this.airports.length; i++) {
       const ap = this.airports[i];
-      if ((ap.frame.cx - targetX) ** 2 + (ap.frame.cz - targetZ) ** 2 > cull2) continue;
+      if ((ap.frame.cx - targetX) ** 2 + (ap.frame.cz - targetZ) ** 2 > smallCull2) continue;
       const t = tiles[ap.ty]?.[ap.tx];
       if (t) ap.operating = isRideOperating(t);
       this.updateAirport(ap, safeTime, nightFactor, emitter);
@@ -3339,8 +3342,7 @@ export class LandmarksAnim3D {
     this.airdocks.length = 0;
     this.hospitals.length = 0;
     this.airports.length = 0;
-    this.scannedTiles = null;
-    this.lastScanSec = -Infinity;
+    this.rescanGate.invalidate();
     this.activeSpaceports = 0;
     this.activeWaterParkParticles = 0;
     this.group.removeFromParent();

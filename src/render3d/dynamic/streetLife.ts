@@ -38,6 +38,7 @@ import {
 import { isDrawbridgeBlocked } from './drawbridgeState.ts';
 import type { DynamicEmitter } from './types.ts';
 import { nightLightLevel } from './vehicleLights.ts';
+import { LIVING_WORLD_RESCAN, RescanGate, smallDetailRadius, type RescanFrameBudget } from './kineticInfra.ts';
 
 /* ========================================================================================== */
 /* Pure Exported Helpers                                                                      */
@@ -901,8 +902,11 @@ const ROUTES_NEEDED = Math.max(
   Math.ceil(MAX_SWEEPERS / 0.55)
 );
 
-/** Minimum seconds between map rescans triggered by `renderDirtyVersion` bumps (ref changes rescan at once). */
-const STREET_LIFE_RESCAN_SEC = 0.4;
+/**
+ * Minimum seconds between map rescans of the same world (ref changes rescan at once). Street life reads only
+ * roads, intersections and drawbridges, never `buildProgress`, so construction-progress marks never rescan it.
+ */
+export const STREET_LIFE_RESCAN_SEC = LIVING_WORLD_RESCAN.minIntervalSec;
 
 /** Repair-zone cone layout: [along, lateral delta from shoulderLat] pairs. */
 const REPAIR_CONE_OFFSETS: readonly number[] = [
@@ -1028,10 +1032,8 @@ export class StreetLife3D {
   private readonly signalMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
   private pavedRoadCount = 0;
 
-  private lastStateRef: WorldState | null = null;
-  private lastTilesRef: unknown = null;
-  private lastDirtyVersion = -1;
-  private lastScanSec = -Infinity;
+  /** Rescan scheduling: structure edits, 2.5 s throttle, `deferRebuild` and the shared per-frame token. */
+  public readonly rescanGate = new RescanGate(100, STREET_LIFE_RESCAN_SEC, true);
   private disposed = false;
 
   // Active counts from the most recent update()
@@ -1144,9 +1146,7 @@ export class StreetLife3D {
   }
 
   public invalidate(): void {
-    this.lastStateRef = null;
-    this.lastTilesRef = null;
-    this.lastDirtyVersion = -1;
+    this.rescanGate.invalidate();
   }
 
   public getActiveCounts(): StreetLifeActiveCounts {
@@ -1554,6 +1554,24 @@ export class StreetLife3D {
   /* Per-Frame Update                                                                         */
   /* ---------------------------------------------------------------------------------------- */
 
+  /** Move an agent `speed * dt` along its route: loop on one-way corridors, bounce at two-way ends. */
+  private advanceAlongRoute(a: ServiceVehicleAgent, route: PatrolRoute, stepDt: number): void {
+    const totalLen = route.spline.totalLen;
+    a.s += a.dir * a.speed * stepDt;
+    if (route.oneWayDir !== 0) {
+      if (a.dir > 0 && a.s >= totalLen) a.s -= totalLen;
+      else if (a.dir < 0 && a.s <= 0) a.s += totalLen;
+    } else {
+      if (a.s >= totalLen - 0.15) {
+        a.s = totalLen - 0.15;
+        a.dir = -1;
+      } else if (a.s <= 0.15) {
+        a.s = 0.15;
+        a.dir = 1;
+      }
+    }
+  }
+
   private advanceAndEmitServiceVehicles(
     agents: ServiceVehicleAgent[],
     pool: MeshPool,
@@ -1589,6 +1607,17 @@ export class StreetLife3D {
       const dy = this._sampleOut[4] * a.dir;
       const dz = this._sampleOut[5] * a.dir;
 
+      // Cull before stepping: an agent outside the view keeps driving its route at cruise speed but skips the
+      // look-ahead sample and the signal / drawbridge checks (nobody sees it stop) and emits nothing.
+      const ddx = wx - targetX;
+      const ddz = wz - targetZ;
+      if (ddx * ddx + ddz * ddz > cullR2) {
+        if (a.speed < a.maxSpeed) a.speed = Math.min(a.maxSpeed, a.speed + stepDt * 1.9);
+        else a.speed = Math.max(a.maxSpeed, a.speed - stepDt * 3.0);
+        this.advanceAlongRoute(a, route, stepDt);
+        continue;
+      }
+
       const tx = clamp(Math.floor(wx), 0, MAP_SIZE - 1);
       const ty = clamp(Math.floor(wz), 0, MAP_SIZE - 1);
       const curTile = tiles[ty]?.[tx];
@@ -1619,24 +1648,7 @@ export class StreetLife3D {
       if (a.speed > targetSpeed) a.speed = Math.max(targetSpeed, a.speed - stepDt * 3.0);
       else a.speed = Math.min(targetSpeed, a.speed + stepDt * 1.9);
 
-      a.s += a.dir * a.speed * stepDt;
-      if (route.oneWayDir !== 0) {
-        if (a.dir > 0 && a.s >= spl.totalLen) a.s -= spl.totalLen;
-        else if (a.dir < 0 && a.s <= 0) a.s += spl.totalLen;
-      } else {
-        if (a.s >= spl.totalLen - 0.15) {
-          a.s = spl.totalLen - 0.15;
-          a.dir = -1;
-        } else if (a.s <= 0.15) {
-          a.s = 0.15;
-          a.dir = 1;
-        }
-      }
-
-      // Cull check
-      const ddx = wx - targetX;
-      const ddz = wz - targetZ;
-      if (ddx * ddx + ddz * ddz > cullR2) continue;
+      this.advanceAlongRoute(a, route, stepDt);
 
       const hLen = Math.hypot(dx, dz) || 1;
       const fx = dx / hLen;
@@ -1783,7 +1795,9 @@ export class StreetLife3D {
     targetZ: number,
     cullR: number,
     emitter: DynamicEmitter,
-    farLod = false
+    farLod = false,
+    deferRebuild = false,
+    budget?: RescanFrameBudget | null
   ): void {
     if (this.disposed) return;
 
@@ -1802,19 +1816,11 @@ export class StreetLife3D {
       state.dirtyTileSeqBase
     );
 
-    const version = state.renderDirtyVersion ?? 0;
-    // A new world / tile grid rescans at once (fresh agents); plain dirty-version bumps (growth, power, fires,
-    // drawbridges...) are throttled to one rescan per STREET_LIFE_RESCAN_SEC and keep live agents on their routes.
-    const refChanged = this.lastStateRef !== state || this.lastTilesRef !== state.tiles;
-    if (
-      refChanged ||
-      (this.lastDirtyVersion !== version &&
-        (safeTime - this.lastScanSec >= STREET_LIFE_RESCAN_SEC || safeTime < this.lastScanSec))
-    ) {
-      this.lastStateRef = state;
-      this.lastTilesRef = state.tiles;
-      this.lastDirtyVersion = version;
-      this.lastScanSec = safeTime;
+    // A new world / tile grid rescans at once (fresh agents); structure edits (roads, power, drawbridges...) are
+    // throttled to one rescan per STREET_LIFE_RESCAN_SEC, wait out camera pans / chunk rebuilds (`deferRebuild`)
+    // and the shared per-frame token, and keep live agents on their routes.
+    const refChanged = !this.rescanGate.isSameWorld(state);
+    if (this.rescanGate.check(state, safeTime, deferRebuild, budget)) {
       this.scanMap(state, mesh, !refChanged);
     }
 
@@ -1829,6 +1835,9 @@ export class StreetLife3D {
 
     const tiles = state.tiles;
     const cullR2 = (safeCull + 2) * (safeCull + 2);
+    // Signals and repair crews are small detail: capped radius (no change at normal zoom), tighter at far LOD
+    const smallR = smallDetailRadius(safeCull, farLod) + 2;
+    const smallCull2 = smallR * smallR;
     const snowyWinter = isSnowyWinterNow(state);
 
     // Reset per-frame instance cursors
@@ -1852,7 +1861,7 @@ export class StreetLife3D {
         const h = sigHeads[i];
         const dx = h.headX - targetX;
         const dz = h.headZ - targetZ;
-        if (dx * dx + dz * dz > cullR2) continue;
+        if (dx * dx + dz * dz > smallCull2) continue;
 
         // Live blackout check: unpowered intersections stay dark
         const tile = tiles[h.ty]?.[h.tx];
@@ -1964,7 +1973,7 @@ export class StreetLife3D {
         const cz = z.ty + 0.5;
         const dx = cx - targetX;
         const dz = cz - targetZ;
-        if (dx * dx + dz * dz > cullR2) continue;
+        if (dx * dx + dz * dz > smallCull2) continue;
 
         const fx = z.fx;
         const fz = z.fz;
@@ -2139,8 +2148,7 @@ export class StreetLife3D {
     this.snowplows.length = 0;
     this.sweepers.length = 0;
     this.repairZones.length = 0;
-    this.lastStateRef = null;
-    this.lastTilesRef = null;
+    this.rescanGate.invalidate();
     this.group.removeFromParent();
     this.group.clear();
   }
