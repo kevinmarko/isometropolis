@@ -60,7 +60,7 @@ interface Ctx {
 }
 
 function ctx(lot: Lot, k: number): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   return {
     f: lot.f,
     s: lot.f.b.s,
@@ -77,9 +77,9 @@ const LAMP = rgb('#ffe9b8');
 const DARK = rgb('#26292e');
 const RUST: RGB[] = ['#8a4a2e', '#7a5240', '#6e3f2a', '#94603f', '#5f5a52'].map(rgb);
 
-/** Lamp that stays on at night (e = 1); outside detail() so it shows at far zoom. */
+/** Lamp that stays on steadily at night (e = 2.78); outside detail() so it shows at far zoom. */
 function lamp(f: Frame, u: number, v: number, y: number, lit: number, col: RGB = LAMP): void {
-  if (lit > 0) f.box(f.b.e, u, y, v, 0.018, 0.014, 0.018, col, { e: 1 });
+  if (lit > 0) f.box(f.b.e, u, y, v, 0.018, 0.014, 0.018, col, { e: 2.78 });
 }
 
 /** Lighting column: a steel pole (not detail: it carries the night light) with a lamp head on top. */
@@ -283,11 +283,17 @@ function buildDropOffCentreAt(lot: Lot): void {
   // a car unloading on the deck
   if (!boarded) car(f, (rU1 + dU1) / 2, (deckV0 + deckV1) / 2, true, pick(P.cars, r(911)), ty);
 
-  // site cabin and bottle banks near the gate
+  // site cabin and bottle banks near the gate (+ cabin roof cap, door, domed bank caps & tipping wheel stop)
   const cu = Math.min(hu - 0.14, 0.32), cv = hv - 0.16;
   f.rbox(s, cu - 0.08, cv - 0.04, cu + 0.08, cv + 0.04, Y0, 0.06, wc(rgb('#c9ccd0')));
   f.face(s, cu, cv + 0.04, 0, 1, -0.05, 0.02, Y0 + 0.028, Y0 + 0.048, P.winDay, 0, 0.003);
   for (let i = 0; i < 3; i++) f.cyl(s, -0.2 + i * 0.07, Y0, hv - 0.14, 0.026, 0.05, wc(BANK_COLS[i]), 8);
+  detail(f, () => {
+    f.rbox(s, cu - 0.084, cv - 0.044, cu + 0.084, cv + 0.044, Y0 + 0.06, 0.008, wc(P.steelDark));
+    f.face(s, cu, cv + 0.04, 0, 1, 0.032, 0.062, Y0, Y0 + 0.05, wc(P.door), 0, 0.003);
+    for (let i = 0; i < 3; i++) f.cyl(s, -0.2 + i * 0.07, Y0 + 0.05, hv - 0.14, 0.024, 0.01, shade(wc(BANK_COLS[i]), 0.85), 6, 0.006);
+    f.rbox(s, rU1 + 0.02, deckV1 - 0.024, dU1 - 0.02, deckV1 - 0.012, ty, 0.008, wc(P.concrete[0]));
+  });
   lightColumn(f, cu + 0.1, cv - 0.06, 0.17, lit);
 }
 
@@ -410,7 +416,7 @@ export function buildGoodsShed(lot: Lot): void {
       const tc = -sL + (i + 0.5) * bw;
       const on = lit > 0 && h01(seed + i, side + 2) < 0.5;
       // the side faces run along l; their tangent points along -l for the +s side and +l for the -s side
-      A.arch(on ? f.b.e : s, 0, sc, 0, side, side > 0 ? -tc : tc, Math.min(0.024, bw * 0.25), Y0 + 0.05, Y0 + 0.13, on ? rgb('#ffd9a0') : P.winDay, on ? 0.7 : 0, 0.004, 4);
+      A.arch(on ? f.b.g : s, 0, sc, 0, side, side > 0 ? -tc : tc, Math.min(0.024, bw * 0.25), Y0 + 0.05, Y0 + 0.13, on ? rgb('#4b5660') : P.winDay, on ? 2.68 : 0, 0.004, 4);
     }
   }
   // slate roof along the shed, with a raised ridge vent
@@ -461,6 +467,10 @@ export function buildGoodsShed(lot: Lot): void {
     f.cyl(m, cu, Y0, cv, 0.012, 0.16, wc(P.steelDark), 6);
     const [ju, jv] = A.uv(cl + (cl < 0 ? 0.12 : -0.12), cs);
     strut(f, m, [cu, Y0 + 0.04, cv], [ju, Y0 + 0.16, jv], 0.005, wc(P.steelDark));
+    detail(f, () => {
+      f.box(s, cu, Y0, cv, 0.036, 0.016, 0.036, stone);
+      strut(f, m, [cu, Y0 + 0.155, cv], [ju, Y0 + 0.16, jv], 0.0025, P.steel);
+    });
   }
 }
 
@@ -554,6 +564,11 @@ export function buildCrossDock(lot: Lot): void {
   const H = 0.12;
   A.rb(s, -sL, -sw, sL, sw, Y0, H, clad, { top: wc(P.flatRoof[1]) });
   A.rb(s, -sL - 0.003, -sw - 0.003, sL + 0.003, sw + 0.003, Y0 + H - 0.018, 0.016, fascia);
+  // lean rooftop skylight monitor + HVAC box (constant count inside detail() to respect 300/250 budget & 1.1x cap)
+  detail(f, () => {
+    A.rb(f.b.g, -sL * 0.55, -sw * 0.3, sL * 0.55, sw * 0.3, Y0 + H, 0.012, rgb('#6f8896'), lit > 0 ? { e: 2.52 } : {});
+    A.bx(m, sL * 0.72, Y0 + H, 0, 0.06, 0.024, 0.05, P.steelDark);
+  });
 
   // dock doors on both long sides; trailers backed onto the non-rail side (-railSign)
   const nDoors = Math.max(4, Math.min(9, Math.round((2 * sL) / 0.12)));
@@ -628,7 +643,7 @@ export function buildDecoGarage(lot: Lot): void {
     const on = lit > 0 && k > 0;
     f.face(s, (u0 + u1 - R) / 2, v1, 0, 1, -(u1 - R - u0) / 2 + 0.03, (u1 - R - u0) / 2 - 0.01, y0, y1, DARK, 0, 0.004);
     f.face(s, u1, (v0 + v1 - R) / 2, 1, 0, -(v1 - R - v0) / 2 + 0.01, (v1 - R - v0) / 2 - 0.03, y0, y1, DARK, 0, 0.004);
-    if (on) f.face(f.b.e, (u0 + u1 - R) / 2, v1, 0, 1, -(u1 - R - u0) / 2 + 0.05, (u1 - R - u0) / 2 - 0.03, y1 - 0.01, y1 - 0.004, rgb('#ffe1a8'), 0.7, 0.006);
+    if (on) f.face(f.b.e, (u0 + u1 - R) / 2, v1, 0, 1, -(u1 - R - u0) / 2 + 0.05, (u1 - R - u0) / 2 - 0.03, y1 - 0.01, y1 - 0.004, rgb('#ffe1a8'), 2.75, 0.006);
   }
   // speed-line bands at the top, wrapping the corner
   for (const by of [H - 0.012, H - 0.024]) {
@@ -647,19 +662,27 @@ export function buildDecoGarage(lot: Lot): void {
   f.box(s, fu, Y0 + 0.06, fv, 0.012, H + 0.06, 0.045, accent);
   const on = lit > 0;
   for (const side of [1, -1]) {
-    f.face(on ? f.b.e : s, fu + side * 0.006, fv, side, 0, -0.016, 0.016, Y0 + 0.09, Y0 + H + 0.1, on ? rgb('#fff2c8') : shade(stucco, 0.8), on ? 1 : 0, 0.002);
+    f.face(on ? f.b.e : s, fu + side * 0.006, fv, side, 0, -0.016, 0.016, Y0 + 0.09, Y0 + H + 0.1, on ? rgb('#fff2c8') : shade(stucco, 0.8), on ? 2.86 : 0, 0.002);
   }
 
-  // petrol forecourt beside the garage on wider lots (two pumps under a small canopy)
+  // petrol forecourt beside the garage on wider lots (two pumps under a small canopy + island curb & soffit downlight)
   if (fcU1 - fcU0 > 0.16) {
     const fc = (fcU0 + fcU1) / 2, fcv = hv - 0.2;
     f.rbox(s, fc - 0.09, fcv - 0.06, fc + 0.09, fcv + 0.06, Y0 + 0.11, 0.012, accent);
     for (const pu of [fc - 0.05, fc + 0.05]) {
       f.box(m, pu, Y0, fcv, 0.008, 0.11, 0.008, P.steelDark);
-      detail(f, () => f.box(s, pu, Y0, fcv + 0.03, 0.022, 0.05, 0.016, wc(P.red)));
+      detail(f, () => f.box(s, pu, Y0 + 0.008, fcv + 0.03, 0.022, 0.05, 0.016, wc(P.red)));
     }
+    detail(f, () => {
+      f.rbox(s, fc - 0.075, fcv + 0.012, fc + 0.075, fcv + 0.048, Y0, 0.008, wc(P.concrete[2]));
+      if (on) f.box(f.b.e, fc, Y0 + 0.106, fcv, 0.028, 0.004, 0.022, LAMP, { e: 2.68 });
+    });
   }
-  detail(f, () => flagPole(f, u1 - R, v1 - R, Y0 + H + 0.05, 0.08, accent));
+  detail(f, () => {
+    flagPole(f, u1 - R, v1 - R, Y0 + H + 0.05, 0.08, accent);
+    // stair penthouse & roof deck edge coping
+    f.rbox(s, u0 + 0.03, v0 + 0.03, u0 + 0.15, v0 + 0.14, Y0 + H, 0.045, shade(stucco, 0.94), { top: accent });
+  });
   void seed;
 }
 
@@ -718,6 +741,9 @@ export function buildParkAndRide(lot: Lot): void {
   for (const pu of [bu - 0.07, bu + 0.07]) f.box(m, pu, Y0, bv - 0.022, 0.006, 0.07, 0.006, P.steelDark);
   detail(f, () => {
     f.box(s, bu, Y0, bv - 0.012, 0.08, 0.016, 0.012, P.wood);
+    // bus shelter glass side windbreak & backlit timetable display (e = 2.65)
+    f.rbox(f.b.g, bu + 0.064, bv - 0.02, bu + 0.07, bv + 0.014, Y0, 0.07, rgb('#9fb6c4'));
+    f.box(lit > 0 ? f.b.e : s, bu - 0.055, Y0 + 0.02, bv - 0.014, 0.022, 0.036, 0.006, lit > 0 ? rgb('#fff2cc') : P.white, lit > 0 ? { e: 2.65 } : {});
     f.box(m, bu - 0.12, Y0, bv, 0.005, 0.11, 0.005, P.steelDark);
     f.box(s, bu - 0.12, Y0 + 0.11, bv, 0.026, 0.026, 0.005, wc(rgb('#c43a31')));
     if (solar) for (let i = 0; i < 2; i++) f.box(s, ru0 + 0.03 + i * 0.05, Y0, hv - 0.1, 0.02, 0.05, 0.016, wc(rgb('#3d8a52')));

@@ -6,6 +6,7 @@ import {
   isMultiTile,
   isMultiTilePrimary,
   isViaductStation,
+  lotAreaRatio,
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { computeActiveDealsEffects } from './deals.ts';
@@ -495,6 +496,14 @@ function computeThemedSetBonus(
  * civs can share: pass the result as `ownedTiles` to `autoCurateArtifactsInWorld` / `recomputeCurationState`, which
  * re-apply the owner, primary-tile and build-progress checks per civ, so the answer is the same as a scan of their own.
  */
+export function isCuratableMuseum(st: Tile['structure']): boolean {
+  return st === 'museum' || st === 'art_museum' || st === 'natural_history_museum';
+}
+
+export function isCuratableLandmark(st: Tile['structure']): boolean {
+  return isCuratableMuseum(st) || st === 'cathedral';
+}
+
 export function collectCuratableLandmarkTiles(tiles: Tile[][]): Tile[] {
   const out: Tile[] = [];
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -616,8 +625,8 @@ export function recomputeCurationState(
       themeCounts.set(art.theme, (themeCounts.get(art.theme) ?? 0) + 1);
       baseTourism += 4;
       baseLv += 2;
-      if (lm.structure === 'cathedral') baseFaith += 1.5;
-      else baseLore += 1.5;
+      if (isCuratableMuseum(lm.structure)) baseLore += 1.5;
+      else baseFaith += 1.5;
     }
 
     let dominantTheme: ArtifactTheme | null = null;
@@ -810,7 +819,7 @@ export function slotArtifactInWorld(
   artifact.slottedAt = {
     x: anchorX,
     y: anchorY,
-    structure: anchor.structure,
+    structure: anchor.structure as 'museum' | 'art_museum' | 'natural_history_museum' | 'cathedral',
   };
   recomputeCurationState(ctx, civ);
   ctx.markTileDirty?.(anchorX, anchorY, false);
@@ -1017,7 +1026,11 @@ export function prepareEventSurgesForCitySystems(
     for (let i = 0; i < ownedTiles.length; i++) {
       const vt = ownedTiles[i];
       if (vt.ownerCivId !== civ.id) continue;
-      if (runsEvents ? !isEventVenue(vt.structure) : vt.structure !== 'stadium' && vt.structure !== 'opera_house') continue;
+      if (
+        runsEvents
+          ? !isEventVenue(vt.structure)
+          : vt.structure !== 'stadium' && vt.structure !== 'arena' && vt.structure !== 'opera_house'
+      ) continue;
       if (isMultiTile(vt) && !isMultiTilePrimary(vt)) continue;
 
       const eligible = vt.buildProgress >= 80 && Boolean(vt.powered) && Boolean(vt.roadConnected);
@@ -1073,11 +1086,15 @@ export function prepareEventSurgesForCitySystems(
         : phase === 'post_event_surge'
           ? vt.structure === 'stadium'
             ? 42
-            : 30
+            : vt.structure === 'arena'
+              ? 36
+              : 30
           : phase === 'event'
             ? vt.structure === 'stadium'
               ? 14
-              : 10
+              : vt.structure === 'arena'
+                ? 12
+                : 10
             : 0;
       const roadSurgeLoad =
         ctx.crisisSettings?.enabled === false ? Math.min(12, rawRoadSurgeLoad) : rawRoadSurgeLoad;
@@ -1086,11 +1103,15 @@ export function prepareEventSurgesForCitySystems(
         : phase === 'post_event_surge'
           ? vt.structure === 'stadium'
             ? 48
-            : 34
+            : vt.structure === 'arena'
+              ? 42
+              : 34
           : phase === 'event'
             ? vt.structure === 'stadium'
               ? 16
-              : 12
+              : vt.structure === 'arena'
+                ? 14
+                : 12
             : 0;
 
       const venue: EventSurgeVenue = {
@@ -1759,7 +1780,8 @@ export function evaluateCivTourism(
       district?.specialization === 'nightlife_quarter'
     ) {
       const { w: mw, h: mh } = getMultiTileSize(t);
-      const yieldWt = 1 + (mw * mh - 1) * 0.45;
+      const ratio = lotAreaRatio(t.structure, mw, mh);
+      const yieldWt = 1 + (ratio - 1) * 0.45;
       switch (t.structure) {
         case 'market':
           leisureVenuePower += 0.8 * yieldWt;

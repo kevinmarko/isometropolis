@@ -113,7 +113,6 @@ const VENUE_KINDS: Readonly<Record<string, VenueKind>> = {
   amphitheater: { need: 'fun', capacity: 900, radius: 14, name: 'amphitheater' },
   nightclub: { need: 'fun', capacity: 450, radius: 11, name: 'nightclub' },
   cabaret_theater: { need: 'fun', capacity: 500, radius: 11, name: 'cabaret theater' },
-  casino: { need: 'fun', capacity: 700, radius: 12, name: 'casino' },
   neon_casino: { need: 'fun', capacity: 900, radius: 14, name: 'casino' },
   jazz_club: { need: 'fun', capacity: 350, radius: 10, name: 'jazz club' },
   izakaya_alley: { need: 'fun', capacity: 400, radius: 10, name: 'izakaya alley' },

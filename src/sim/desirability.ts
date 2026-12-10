@@ -31,6 +31,7 @@ import {
   isHighwayTile,
   isMultiTile,
   isMultiTilePrimary,
+  lotAreaRatio,
   STRUCTURE_DEFS,
 } from './constants.ts';
 import { campusOfficeDesirabilityPct } from './campusSynergy.ts';
@@ -44,8 +45,15 @@ export type DevZone = 'residential' | 'commercial' | 'industrial';
 export const DESIRABILITY_TIER_2 = 40;
 /** Minimum score for a tier-III building. */
 export const DESIRABILITY_TIER_3 = 60;
-/** An existing building declines only once its score sits this far below the minimum for its own tier. */
+/** An existing tier-II building declines only once its score sits this far below the minimum for its own tier. */
 export const DESIRABILITY_DECLINE_MARGIN = 12;
+/**
+ * Large tier-III skyscrapers have strong built-in protection: they stay standing through ordinary market dips
+ * and only decline once desirability collapses this far below tier III's minimum (score < 24).
+ */
+export const DESIRABILITY_SKYSCRAPER_DECLINE_MARGIN = 36;
+/** Catastrophic desirability collapse below which even a skyscraper in a firm market can no longer hold on. */
+export const DESIRABILITY_SKYSCRAPER_CATASTROPHIC_FLOOR = 15;
 
 /** Commute / catchment radii (Chebyshev, tiles) and the access saturation constants. */
 export const ACCESS_TUNING = {
@@ -266,12 +274,13 @@ function ensureGrids(ctx: WorldContext): AccessGrids {
       if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
       const { w, h } = getMultiTileSize(t);
       const area = w * h;
-      const footprintMult = area <= 1 ? 1 : area * (area >= 16 ? 1.25 : area >= 9 ? 1.18 : 1.1);
+      const ratio = lotAreaRatio(st, w, h);
+      const footprintMult = ratio <= 1 ? 1 : ratio * (ratio >= 16 ? 1.25 : ratio >= 9 ? 1.18 : 1.1);
       // A closed business employs nobody, so it adds nothing to the jobs a home can reach.
       const j = isVacant(t) ? 0 : jobsProvidedBy(st, t.level);
       if (j > 0) jobs[idx] += j * footprintMult;
       const hc = tileHousingCapacity(t);
-      if (hc > 0) housing[idx] += hc * (area > 1 ? area : 1);
+      if (hc > 0) housing[idx] += st === 'campus_dorm' ? hc : hc * (area > 1 ? area : 1);
       const aw = AMENITY_W[st];
       if (aw !== undefined) amenity[idx] += aw;
       recordTierAndVenue(GRIDS, t, st, idx, w, h);
@@ -489,26 +498,70 @@ export function computeDesirability(ctx: WorldContext, t: Tile, zone: DevZone, d
 export const DESIRABILITY_DECLINE_DEMAND_CEILING = 50;
 
 /**
+ * Stricter city-wide demand ceiling for tier-III skyscrapers: towers only shrink when city demand has gone
+ * genuinely weak (< 35), unless the lot suffers catastrophic collapse (< DESIRABILITY_SKYSCRAPER_CATASTROPHIC_FLOOR).
+ */
+export const DESIRABILITY_SKYSCRAPER_DECLINE_DEMAND_CEILING = 35;
+
+/**
  * Pace years after construction during which a building never declines: owners hold on to a new investment, so a
  * lot does not build and then shrink straight away. Buildings with no recorded `builtYear` (older saves) count as old.
  */
 export const DESIRABILITY_DECLINE_GRACE_YEARS = 1;
 
-/** True while `t` is inside its post-construction grace period (see DESIRABILITY_DECLINE_GRACE_YEARS). */
-export function isInDeclineGrace(t: Tile, paceYear: number): boolean {
+/** Built-in post-construction grace (pace years) protecting tier-III skyscrapers from market decline. */
+export const DESIRABILITY_SKYSCRAPER_GRACE_YEARS = 3;
+
+/** Built-in post-construction grace (pace years) protecting standing buildings from automatic same-zone upgrades. */
+export const REDEV_UPGRADE_GRACE_YEARS = 1;
+
+/** Desirability score below which an existing building of `curTier` is considered unsustainable. */
+export function declineScoreThreshold(curTier: ZoneDensity): number {
+  if (curTier <= 1) return 0;
+  if (curTier === 3) return Math.max(0, DESIRABILITY_TIER_3 - DESIRABILITY_SKYSCRAPER_DECLINE_MARGIN);
+  return Math.max(0, DESIRABILITY_TIER_2 - DESIRABILITY_DECLINE_MARGIN);
+}
+
+/** City-wide zone demand ceiling below which decline may occur for `curTier`. */
+export function declineDemandCeiling(curTier: ZoneDensity): number {
+  return curTier >= 3 ? DESIRABILITY_SKYSCRAPER_DECLINE_DEMAND_CEILING : DESIRABILITY_DECLINE_DEMAND_CEILING;
+}
+
+/** True while `t` is inside its post-construction decline grace period (longer for tier-III skyscrapers). */
+export function isInDeclineGrace(t: Tile, paceYear: number, curTier: ZoneDensity = 1): boolean {
   if (t.builtYear === undefined || !Number.isFinite(t.builtYear) || !Number.isFinite(paceYear)) return false;
-  return paceYear - t.builtYear < DESIRABILITY_DECLINE_GRACE_YEARS;
+  const grace = curTier >= 3 ? DESIRABILITY_SKYSCRAPER_GRACE_YEARS : DESIRABILITY_DECLINE_GRACE_YEARS;
+  return paceYear - t.builtYear < grace;
+}
+
+/** True while `t` is inside its built-in post-construction protection against automatic same-zone upgrades. */
+export function isInUpgradeGrace(t: Tile, paceYear: number): boolean {
+  if (t.builtYear === undefined || !Number.isFinite(t.builtYear) || !Number.isFinite(paceYear)) return false;
+  return paceYear - t.builtYear < REDEV_UPGRADE_GRACE_YEARS;
 }
 
 /**
  * True when an existing building of `curTier` has fallen far enough below its tier's minimum that the market
- * no longer sustains it (the hysteresis margin keeps buildings from flickering between tiers). Pass the zone's
- * city-wide `demand` to also require a soft market (see DESIRABILITY_DECLINE_DEMAND_CEILING).
+ * no longer sustains it (the hysteresis margin keeps buildings from flickering between tiers). Tier-III
+ * skyscrapers carry built-in protection and only decline under severe desirability collapse. Pass the zone's
+ * city-wide `demand` to also require a soft market.
  */
 export function shouldDecline(score: number, curTier: ZoneDensity, demand?: number): boolean {
   if (curTier <= 1) return false;
+  const threshold = declineScoreThreshold(curTier);
+  if (score >= threshold) return false;
+  if (curTier >= 3) {
+    if (
+      demand !== undefined &&
+      demand >= DESIRABILITY_SKYSCRAPER_DECLINE_DEMAND_CEILING &&
+      score >= DESIRABILITY_SKYSCRAPER_CATASTROPHIC_FLOOR
+    ) {
+      return false;
+    }
+    return true;
+  }
   if (demand !== undefined && demand >= DESIRABILITY_DECLINE_DEMAND_CEILING) return false;
-  return score < minScoreForTier(curTier) - DESIRABILITY_DECLINE_MARGIN;
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -220,6 +220,12 @@ function formatBottleneckStructureLabel(s: StaffingBottleneckStructure | string)
       return 'Biodome';
     case 'spaceport':
       return 'Spaceport';
+    case 'data_center':
+      return 'Data Center';
+    case 'pharma_lab':
+      return 'Pharma Lab';
+    case 'electronics_plant':
+      return 'Electronics Plant';
     default:
       return String(s ?? 'Unknown');
   }

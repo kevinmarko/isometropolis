@@ -4058,6 +4058,7 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
         t.structure = 'townhouse';
         t.level = 2;
         t.buildProgress = 100;
+        t.builtYear = 0;
       }
     }
     // Add nearby commercial/industrial jobs so residential demand is high

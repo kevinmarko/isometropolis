@@ -184,6 +184,8 @@ export function evaluateThemeParkSynergy(
 
   for (let i = 0; i < n; i++) allDistinct.add(lots[i].st);
 
+  // Best cluster pays 100%, secondary clusters pay 35% (capped at 36 G/t before studio/coaster bonuses)
+  const clusterTourismBonuses: number[] = [];
   for (let i = 0; i < n; i++) {
     if (visited[i]) continue;
     visited[i] = 1;
@@ -221,7 +223,7 @@ export function evaluateThemeParkSynergy(
     if (tier > 0) {
       clustersCount++;
       zones.push({ x0: minX, y0: minY, x1: maxX, y1: maxY, tier });
-      totalTourismBonus += fx.tourismGoldBonus;
+      clusterTourismBonuses.push(fx.tourismGoldBonus);
       totalHappinessBonus += fx.happinessBonus;
       if (fx.landValueBonus > bestLandValueBonus) bestLandValueBonus = fx.landValueBonus;
       if (fx.transitRidershipPct > bestTransitPct) bestTransitPct = fx.transitRidershipPct;
@@ -229,6 +231,12 @@ export function evaluateThemeParkSynergy(
     }
     if (tier > bestTier) bestTier = tier;
   }
+
+  clusterTourismBonuses.sort((a, b) => b - a);
+  for (let ci = 0; ci < clusterTourismBonuses.length; ci++) {
+    totalTourismBonus += ci === 0 ? clusterTourismBonuses[ci] : Math.round(clusterTourismBonuses[ci] * 0.35);
+  }
+  totalTourismBonus = Math.min(36, totalTourismBonus);
 
   const bestFx = THEME_PARK_TIER_EFFECTS[bestTier];
   const miniStars = miniGame?.stars ?? 0;
@@ -257,7 +265,7 @@ export function evaluateThemeParkSynergy(
     attractionsCount: n,
     distinctKinds: allDistinct.size,
     clustersCount,
-    attendanceMult: Number((rawAttendanceMult * seasonMult).toFixed(2)),
+    attendanceMult: Math.min(2.0, Number((rawAttendanceMult * seasonMult).toFixed(2))),
     tourismGoldBonus: season ? Number((rawTourismGold * seasonMult).toFixed(2)) : rawTourismGold,
     landValueBonus: bestLandValueBonus + (miniStars >= 4 && n > 0 ? 2 : 0),
     happinessBonus: Math.min(24, totalHappinessBonus + miniHappyBonus + customHappyBonus),

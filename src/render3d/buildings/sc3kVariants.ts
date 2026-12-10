@@ -57,7 +57,6 @@ import {
   hash01,
   lampPost,
   lawn,
-  mix,
   pad,
   pick,
   pitchedRoof,
@@ -121,7 +120,7 @@ interface Ctx {
 }
 
 function makeCtx(lot: Lot): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const base = Math.floor(lot.r(458) * 1e6);
   return {
@@ -153,7 +152,7 @@ function coreGlowBox(
   sv: number,
   litCol: RGB = WARM_GLOW,
   unlitCol: RGB = UNLIT_GLASS,
-  e = 0.95
+  e = 2.78
 ): void {
   if (c.on) c.f.box(c.e, u, y, v, su, sy, sv, litCol, { e });
   else c.f.box(c.s, u, y, v, su, sy, sv, c.wc(unlitCol));
@@ -173,7 +172,7 @@ function coreGlowFace(
   litCol: RGB,
   unlitCol: RGB,
   off: number,
-  e = 0.95
+  e = 2.78
 ): void {
   if (c.on) c.f.face(c.e, cu, cv, nu, nv, t0, t1, y0, y1, litCol, e, off);
   else c.f.face(c.s, cu, cv, nu, nv, t0, t1, y0, y1, c.wc(unlitCol), 0, off);
@@ -246,12 +245,14 @@ export function buildCraftsmanBungalow(lot: Lot): void {
     seed: c.seed + 3,
   });
 
-  // River-stone exterior side chimney (clear of side wall by 0.008)
+  // River-stone exterior side chimney (clear of side wall by 0.008) + terracotta chimney pot
   const chU = u0 - 0.022;
   if (chU - 0.02 > -hu + 0.04) {
+    const chTop = Y0 + topY - Y0 + 0.13;
     f.rbox(s, chU - 0.018, (v0 + v1) / 2 - 0.036, chU + 0.014, (v0 + v1) / 2 + 0.036, Y0, topY - Y0 + 0.13, stone, {
       top: shade(stone, 0.85),
     });
+    detail(f, () => f.cyl(s, chU - 0.002, chTop, (v0 + v1) / 2, 0.009, 0.022, wc(P.terracottaDark), 6));
   }
 
   // Deep front-gabled Craftsman porch on battered stone pedestals + tapered white posts
@@ -281,11 +282,27 @@ export function buildCraftsmanBungalow(lot: Lot): void {
   coreGlowBox(c, 0.048, deckTop + 0.042, v1 + 0.014, 0.016, 0.02, 0.016, AMBER_GLOW);
 
   detail(f, () => {
-    // Exposed rafter tails along front porch & main eave
+    // Exposed rafter tails along front porch & main eave + Craftsman porch rails & gable knee braces
     const n = Math.max(4, Math.round((u1 - u0) / 0.07));
     for (let i = 0; i <= n; i++) {
       const ru = u0 + (i / n) * (u1 - u0);
       f.box(s, ru, topY - 0.008, v1 + 0.02, 0.008, 0.006, 0.022, trim);
+    }
+    // Craftsman front porch timber railings flanking the central walk gap
+    const railY = deckTop + 0.026;
+    if (pu1 - pu0 > 0.24) {
+      f.rbox(s, pu0 + 0.04, pv1 - 0.024, -0.052, pv1 - 0.016, railY, 0.006, trim);
+      f.rbox(s, 0.052, pv1 - 0.024, pu1 - 0.04, pv1 - 0.016, railY, 0.006, trim);
+      for (const bu of [pu0 + 0.065, -0.07, 0.07, pu1 - 0.065]) {
+        if (bu > pu0 + 0.042 && bu < pu1 - 0.042 && Math.abs(bu) > 0.054) {
+          f.box(s, bu, deckTop, pv1 - 0.02, 0.006, 0.026, 0.006, trim);
+        }
+      }
+    }
+    // Triangular gable knee-braces under the front porch gable eave
+    for (const sgn of [-1, 1]) {
+      const ku = sgn * ((pu1 - pu0) * 0.34);
+      f.box(s, ku, porchY + 0.014, pv1 + 0.01, 0.008, 0.018, 0.016, trim);
     }
     if (!c.boarded) {
       for (const bu of [pu0 + 0.05, pu1 - 0.05]) {
@@ -431,8 +448,8 @@ export function buildButterflyMcmHouse(lot: Lot): void {
   const um = (bu0 + bu1) / 2;
   const yV = Y0 + hLow;
   const yWing = Y0 + hHigh;
-  // Front & back clerestory triangles under the butterfly wings
-  const clCol = c.on ? mix(rgb('#546e82'), WARM_GLOW, 0.28) : c.wc(rgb('#4d6478'));
+  // Front & back clerestory triangles under the butterfly wings (sleek glass by day, warm glow at night)
+  const clCol = c.wc(rgb('#4d6478'));
   const clBat = c.on ? c.e : c.g;
   const clE = c.on ? 0.72 : 0;
   f.tri(clBat, [bu0 + 0.008, yV + 0.003, v1 - 0.004], [um, yV + 0.003, v1 - 0.004], [bu0 + 0.008, yWing - 0.006, v1 - 0.004], clCol, clE);
@@ -833,23 +850,50 @@ export function buildSpanishCourtyardVilla(lot: Lot): void {
   coreGlowBox(c, tmU, tTop - FLOOR_H * 0.56, tmV, tw * 0.26, 0.028, tw * 0.26, AMBER_GLOW);
   pitchedRoof(f, tu0, tv0, tu1, tv1, tTop, 0.065, tileRoof, { kind: 'hip', overhang: 0.022, trim: wood });
 
-  // Terracotta-paved courtyard with tiled fountain & arched front gate portal
+  // Terracotta-paved courtyard with arched loggia, glowing tiled fountain, iron grilles & arched front gate portal
   const cu0 = flip ? u0 + 0.01 : wu1 + 0.012;
   const cu1 = flip ? wu0 - 0.012 : u1 - 0.01;
   if (cu1 - cu0 > 0.14 && v1 - (backV1 + 0.012) > 0.14) {
     f.rbox(s, cu0, backV1 + 0.012, cu1, v1, Y0, 0.006, wc(rgb('#c8825c')));
-    const fU = (cu0 + cu1) / 2, fV = (backV1 + 0.012 + v1) / 2;
-    const fR = Math.min(0.085, Math.min(cu1 - cu0, v1 - backV1) * 0.26);
+    // 3-arch recessed hacienda courtyard loggia along backV1
+    const logSpan = cu1 - cu0 - 0.04;
+    if (logSpan > 0.14) {
+      const lm = (cu0 + cu1) / 2;
+      const logH = FLOOR_H * 0.82;
+      f.rbox(s, cu0 + 0.012, backV1 + 0.006, cu1 - 0.012, backV1 + 0.042, Y0 + logH, 0.012, tileRoof, { top: shade(tileRoof, 1.06) });
+      for (let k = 0; k < 3; k++) {
+        const au = lm - logSpan / 2 + ((k + 0.5) / 3) * logSpan;
+        archFace(f, s, au, backV1, 0, 1, 0, Math.min(0.036, logSpan / 6 - 0.008), Y0 + 0.01, Y0 + logH - 0.008, shade(wood, 0.6), 0, 0.005, 6);
+      }
+      detail(f, () => {
+        for (let k = 0; k <= 3; k++) {
+          const pu = lm - logSpan / 2 + (k / 3) * logSpan;
+          f.cyl(s, pu, Y0 + 0.006, backV1 + 0.036, 0.009, logH - 0.006, trim, 6);
+        }
+        if (c.on) f.box(c.e, lm, Y0 + logH - 0.018, backV1 + 0.007, 0.014, 0.014, 0.014, AMBER_GLOW, { e: 2.78 });
+      });
+    }
+    const fU = (cu0 + cu1) / 2, fV = (backV1 + 0.048 + v1) / 2;
+    const fR = Math.min(0.085, Math.min(cu1 - cu0, v1 - (backV1 + 0.048)) * 0.28);
     if (!c.boarded && fR > 0.035) {
       f.cyl(s, fU, Y0 + 0.006, fV, fR, 0.022, trim, 8);
-      f.cyl(c.g, fU, Y0 + 0.029, fV, fR * 0.82, 0.003, rgb('#48afd0'), 8);
+      f.cyl(c.g, fU, Y0 + 0.029, fV, fR * 0.82, 0.003, rgb('#48afd0'), 8, undefined, undefined, c.on ? 3.24 : 0);
       f.cyl(s, fU, Y0 + 0.006, fV, fR * 0.22, 0.048, stucco, 6);
     }
   }
-  // Spanish mission arched entry gate over fence gap
+  // Spanish mission arched entry gate over fence gap + flanking iron sconces & side-wing grilles
   f.rbox(s, -0.11, hv - 0.036, -0.075, hv - 0.018, Y0, 0.072, stucco);
   f.rbox(s, 0.075, hv - 0.036, 0.11, hv - 0.018, Y0, 0.072, stucco);
   f.rbox(s, -0.118, hv - 0.04, 0.118, hv - 0.014, Y0 + 0.072, 0.016, tileRoof);
+  detail(f, () => {
+    for (const sgn of [-1, 1]) {
+      f.box(c.on ? c.e : c.m, sgn * 0.092, Y0 + 0.044, hv - 0.012, 0.011, 0.014, 0.01, c.on ? AMBER_GLOW : P.steelDark, c.on ? { e: 2.76 } : undefined);
+    }
+    // Wrought-iron rejas (window grilles) on side wing street front
+    const wMid = (wu0 + wu1) / 2;
+    f.rbox(c.m, wMid - 0.04, v1 + 0.009, wMid + 0.04, v1 + 0.014, Y0 + 0.034, 0.005, P.steelDark);
+    f.rbox(c.m, wMid - 0.04, v1 + 0.009, wMid + 0.04, v1 + 0.014, Y0 + 0.068, 0.005, P.steelDark);
+  });
   if (!c.boarded) f.tree(flip ? u0 + 0.03 : u1 - 0.03, hv - 0.1, 0.5, c.rnd(9), true);
 }
 
@@ -933,10 +977,10 @@ export function buildDecoZigguratApartment(lot: Lot): void {
   coreGlowBox(c, 0, Y0 + FLOOR_H * 1.2, v1 + 0.022, 0.016, Math.max(0.05, topLow - 0.058 - (Y0 + FLOOR_H * 1.2)), 0.012, neon, UNLIT_GLASS, 0.95);
   coreGlowBox(c, 0, topHigh + 0.01, sv1 + 0.024, 0.016, 0.078, 0.01, neon, UNLIT_GLASS, 0.95);
 
-  // Chrome & glass-block street lobby portal
+  // Chrome & glass-block street lobby portal (pure-hue icy aqua glass-block wash)
   const lw = Math.min(0.16, (u1 - u0) * 0.34);
   f.rbox(s, -lw / 2 - 0.014, v1 + 0.009, lw / 2 + 0.014, v1 + 0.036, Y0, FLOOR_H * 0.9, trim);
-  coreGlowFace(c, 0, v1 + 0.036, 0, 1, -lw * 0.38, lw * 0.38, Y0 + 0.016, Y0 + FLOOR_H * 0.8, rgb('#bfefff'), UNLIT_GLASS, 0.003, 0.9);
+  coreGlowFace(c, 0, v1 + 0.036, 0, 1, -lw * 0.38, lw * 0.38, Y0 + 0.016, Y0 + FLOOR_H * 0.8, rgb('#9ae2f5'), UNLIT_GLASS, 0.003, 3.42);
   f.rbox(c.m, -lw * 0.65, v1 + 0.012, lw * 0.65, v1 + 0.062, Y0 + FLOOR_H * 0.9, 0.01, P.steel);
 
   detail(f, () => {
@@ -951,6 +995,18 @@ export function buildDecoZigguratApartment(lot: Lot): void {
         ]) {
           f.rbox(s, buA, v1 + 0.013, buB, v1 + 0.034, by, 0.007, trim);
           f.rbox(c.m, buA, v1 + 0.03, buB, v1 + 0.034, by + 0.007, 0.018, P.steel);
+        }
+      }
+      // Rooftop elevator bulkhead, timber water tank & brushed-steel setback terrace railing
+      if (su1 - su0 > 0.26 && sv1 - sv0 > 0.24) {
+        f.rbox(s, su0 + 0.04, sv0 + 0.035, su0 + 0.125, sv0 + 0.115, topHigh + 0.003, 0.048, shade(wall, 0.96), { top: trim });
+        waterTank(f, su1 - 0.085, sv0 + 0.085, topHigh + 0.003, 0.82);
+      }
+      if (v1 - sv1 > 0.05) {
+        const railV = v1 - 0.019;
+        f.rbox(c.m, u0 + 0.02, railV - 0.003, u1 - 0.02, railV + 0.003, topLow + 0.022, 0.005, P.steel);
+        for (const pu of [u0 + 0.028, (u0 + u1) / 2, u1 - 0.028]) {
+          f.box(c.m, pu, topLow + 0.001, railV, 0.006, 0.022, 0.006, P.steel);
         }
       }
     }
@@ -1022,6 +1078,15 @@ export function buildBoscoTerraceApartment(lot: Lot): void {
         f.dome(s, su, ty + 0.014, (nextCv1 + cv1) / 2, 0.026, wc(pick([P.hedge, rgb('#4f943c'), rgb('#64a648')], hash01(k, t, 457))), 6, 2, 1.05);
       }
       if (cu1 - cu0 > 0.55) f.tree(cu0 + 0.1, (nextCv1 + cv1) / 2, 0.34, hash01(t, lot.tx, 458), false, ty + 0.014);
+      // Glass terrace balustrades + warm terrace accent bollards along each planted setback deck
+      detail(f, () => {
+        f.rbox(c.g, cu0 + 0.024, cv1 - 0.022, cu1 - 0.024, cv1 - 0.017, ty + 0.014, 0.022, rgb('#7ea4b8'));
+        if (c.on) {
+          for (const bu of [cu0 + 0.055, cu1 - 0.055]) {
+            f.box(c.e, bu, ty + 0.014, nextCv1 + 0.022, 0.01, 0.016, 0.01, WARM_GLOW, { e: 2.76 });
+          }
+        }
+      });
     }
 
     cy = nextY + 0.002;
@@ -1197,7 +1262,7 @@ export function buildNeonCinemaPalace(lot: Lot): void {
     f.face(s, pu, v1, 0, 1, -0.014, 0.014, Y0 + FLOOR_H * 1.15, Y0 + headH - 0.02, burgundy, 0, 0.008);
   }
   for (const frac of [-0.27, 0.27]) {
-    coreGlowFace(c, frac * (u1 - u0), v1, 0, 1, -0.008, 0.008, Y0 + FLOOR_H * 1.25, Y0 + headH - 0.04, NEON_CYAN, UNLIT_GLASS, 0.01);
+    coreGlowFace(c, frac * (u1 - u0), v1, 0, 1, -0.008, 0.008, Y0 + FLOOR_H * 1.25, Y0 + headH - 0.04, NEON_CYAN, UNLIT_GLASS, 0.01, 0.95);
   }
 
   // Trapezoidal / cantilevered Cinema Reader-Board Marquee + tall vertical "CINEMA" Neon Blade Sign (core glow)
@@ -1217,7 +1282,7 @@ export function buildNeonCinemaPalace(lot: Lot): void {
 
   // Island ticket booth + brass poster cases (detail)
   f.box(s, 0, Y0, v1 + 0.026, 0.056, my - Y0 - 0.003, 0.04, gold);
-  coreGlowFace(c, 0, v1 + 0.046, 0, 1, -0.02, 0.02, Y0 + 0.032, my - 0.014, WARM_GLOW, UNLIT_GLASS, 0.003, 0.9);
+  coreGlowFace(c, 0, v1 + 0.046, 0, 1, -0.02, 0.02, Y0 + 0.032, my - 0.014, WARM_GLOW, UNLIT_GLASS, 0.003, 2.78);
   detail(f, () => {
     for (const side of [-1, 1]) {
       const pu = side * (u1 - u0) * 0.32;
@@ -1292,7 +1357,7 @@ export function buildRooftopTrattoria(lot: Lot): void {
     const bulbs = 4;
     for (let i = 0; i < bulbs; i++) {
       const bu = u0 + 0.09 + (i / (bulbs - 1)) * (u1 - u0 - 0.18);
-      coreGlowBox(c, bu, fy - 0.021, v1 - 0.04, 0.014, 0.016, 0.014, WARM_GLOW, UNLIT_GLASS, 0.95);
+      coreGlowBox(c, bu, fy - 0.021, v1 - 0.04, 0.014, 0.016, 0.014, WARM_GLOW, UNLIT_GLASS, 2.80);
     }
 
     detail(f, () => {
@@ -1391,19 +1456,19 @@ export function buildVictorianArcade(lot: Lot): void {
   f.rbox(s, -archW / 2, v1 - 0.036, archW / 2, v1 + 0.034, portalY - 0.055, 0.095, trim, { top: shade(trim, 1.05) });
   f.rbox(s, -archW / 2, v0 - 0.034, archW / 2, v0 + 0.036, portalY - 0.055, 0.095, trim, { top: shade(trim, 1.05) });
 
-  // Glowing glazed triumphal lunette & continuous iron-and-glass barrel vault along V
+  // Glowing glazed triumphal lunette & continuous iron-and-glass barrel vault along V (sleek glass by day, warm atrium by night)
   const vaultRise = Math.max(0.08, passW * 0.42);
-  const glassCol = c.on ? mix(rgb('#86a8bc'), WARM_GLOW, 0.32) : c.wc(rgb('#6b8799'));
-  f.barrelV(c.on ? c.e : c.g, lw1 - 0.01, rw0 + 0.01, v0 - 0.012, v1 + 0.012, portalY + 0.04, vaultRise, glassCol, 10, c.on ? 0.65 : 0, iron);
+  const glassCol = c.wc(rgb('#6b8799'));
+  f.barrelV(c.g, lw1 - 0.01, rw0 + 0.01, v0 - 0.012, v1 + 0.012, portalY + 0.04, vaultRise, glassCol, 10, c.on ? 2.55 : 0, iron);
 
   // Gold "GALLERIA" illuminated sign plaque on front portal + vault-suspended globe lanterns inside (core glow)
-  coreGlowFace(c, 0, v1 + 0.034, 0, 1, -passW * 0.38, passW * 0.38, portalY - 0.038, portalY - 0.012, NEON_GOLD, P.gold, 0.004, 0.95);
+  coreGlowFace(c, 0, v1 + 0.034, 0, 1, -passW * 0.38, passW * 0.38, portalY - 0.038, portalY - 0.012, NEON_GOLD, P.gold, 0.004, 2.82);
   const lantY = Y0 + FLOOR_H * 1.15;
   const rodTop = portalY + 0.036 + vaultRise;
   for (const frac of [0.28, 0.72]) {
     const lv = v0 + frac * (v1 - v0);
     f.cyl(c.m, 0, lantY + 0.028, lv, 0.004, Math.max(0.03, rodTop - (lantY + 0.028)), iron, 4);
-    coreGlowBox(c, 0, lantY, lv, 0.024, 0.028, 0.024, WARM_GLOW, UNLIT_GLASS, 0.95);
+    coreGlowBox(c, 0, lantY, lv, 0.024, 0.028, 0.024, WARM_GLOW, UNLIT_GLASS, 2.80);
   }
 
   detail(f, () => {
@@ -1495,9 +1560,20 @@ export function buildCornerDepartmentStore(lot: Lot): void {
   clockFace(f, rU + rotSide * rR * 1.05, rV, rotSide, 0, topY + 0.002 + drumH * 0.52, clockR, c.on);
   domeOnDrum(f, rU, rV, topY + 0.002 + drumH, rR * 0.92, 0.035, trim, verdigris, false, c.lit);
 
-  // Brass corner marquee & rooftop skylight
+  // Brass corner marquee (with steady warm under-marquee soffit strip) & framed rooftop atrium skylight
+  const skU = -rotSide * (u1 - inS - (u0 + inS)) * 0.16;
+  const skV = (v0 + inS + (v1 - inS)) / 2 - 0.04;
+  const skW = Math.min(0.24, (u1 - u0 - inS * 2) * 0.34);
+  const skD = Math.min(0.22, (v1 - v0 - inS * 2) * 0.32);
+  if (skW > 0.09 && skD > 0.09) {
+    f.rbox(c.m, skU - skW / 2, skV - skD / 2, skU + skW / 2, skV + skD / 2, topY + 0.003, 0.012, brass);
+    f.rbox(c.g, skU - skW * 0.43, skV - skD * 0.43, skU + skW * 0.43, skV + skD * 0.43, topY + 0.015, 0.02, c.boarded ? rgb('#232a33') : rgb('#6e8ea0'), { e: c.on ? 2.54 : 0 });
+  }
   if (!c.boarded) {
     f.rbox(c.m, -0.14, v1 + 0.014, 0.14, v1 + 0.06, Y0 + FLOOR_H * 1.28, 0.012, brass);
+    if (c.on) {
+      f.box(c.e, 0, Y0 + FLOOR_H * 1.28 - 0.006, v1 + 0.038, 0.22, 0.005, 0.012, WARM_GLOW, { e: 2.78 });
+    }
     lampPost(f, -hu + 0.09, hv - 0.045, Y0, 0.085, c.on);
     lampPost(f, hu - 0.09, hv - 0.045, Y0, 0.085, c.on);
     detail(f, () => {
@@ -1527,7 +1603,7 @@ export function buildPostmodernVaultOffice(lot: Lot): void {
   const podH = FLOOR_H * 1.75;
   plinth(f, u0, v0, u1, v1, Y0, 0.03, shade(granite, 0.82), 0.006);
   f.rbox(s, u0, v0, u1, v1, Y0, podH, shade(granite, 0.92), { top: trim });
-  archFace(f, c.on ? c.e : c.g, 0, v1, 0, 1, 0, Math.min(0.16, (u1 - u0) * 0.24), Y0 + 0.032, Y0 + podH - 0.02, teal, c.on ? 0.75 : 0, 0.005, 8);
+  archFace(f, c.on ? c.e : c.g, 0, v1, 0, 1, 0, Math.min(0.16, (u1 - u0) * 0.24), Y0 + 0.032, Y0 + podH - 0.02, teal, c.on ? 3.45 : 0, 0.005, 8);
   windowsAround(f, u0, v0, u1, v1, [Y0 + 0.038], c.seed, { bays: 4, wFrac: 0.56, winH: podH * 0.62, col: teal, lit: c.lit, office: true }, [1, 2, 3]);
   const podTop = cornice(f, u0, v0, u1, v1, Y0 + podH, trim, 0.016, 0.022);
 
@@ -1570,12 +1646,39 @@ export function buildPostmodernVaultOffice(lot: Lot): void {
   // Central teal-and-granite barrel vault rising between the piers
   const vw = cw - legW * 2 + 0.02;
   f.barrelV(s, -vw / 2, vw / 2, sv0 + 0.025, sv1 - 0.005, topY + 0.002, crownH, granite, 10, 0, trim);
-  // Glowing circular oculus on both front (+v) and back (-v) tympanums
+  // True sculpted gilded circular oculus on both front (+v) and back (-v) tympanums (core glow, zero clock hands)
   const ocR = Math.min(0.055, vw * 0.28);
-  clockFace(f, 0, sv1 - 0.004, 0, 1, topY + crownH * 0.46, ocR, c.on);
-  clockFace(f, 0, sv0 + 0.024, 0, -1, topY + crownH * 0.46, ocR, c.on);
-  // Ensure clean gold-warm oculus glow without clock hand distraction -> add rim ring
+  const ocY = topY + crownH * 0.46;
+  const emitOculus = (vFace: number, nv: 1 | -1): void => {
+    const seg = 10;
+    const rimV = vFace + nv * 0.004;
+    const glassV = vFace + nv * 0.007;
+    const oCol = c.on ? WARM_GLOW : teal;
+    const oBat = c.on ? c.e : c.g;
+    const oE = c.on ? 2.82 : 0;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2;
+      const a1 = ((i + 1) / seg) * Math.PI * 2;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0);
+      const c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const rOut = ocR * 1.14, rIn = ocR * 0.88;
+      if (nv > 0) {
+        f.quad(c.m, [c0 * rIn, ocY + s0 * rIn, rimV], [c0 * rOut, ocY + s0 * rOut, rimV], [c1 * rOut, ocY + s1 * rOut, rimV], [c1 * rIn, ocY + s1 * rIn, rimV], P.gold);
+        f.tri(oBat, [0, ocY, glassV], [c0 * rIn, ocY + s0 * rIn, glassV], [c1 * rIn, ocY + s1 * rIn, glassV], oCol, oE);
+      } else {
+        f.quad(c.m, [c1 * rIn, ocY + s1 * rIn, rimV], [c1 * rOut, ocY + s1 * rOut, rimV], [c0 * rOut, ocY + s0 * rOut, rimV], [c0 * rIn, ocY + s0 * rIn, rimV], P.gold);
+        f.tri(oBat, [0, ocY, glassV], [c1 * rIn, ocY + s1 * rIn, glassV], [c0 * rIn, ocY + s0 * rIn, glassV], oCol, oE);
+      }
+    }
+  };
+  emitOculus(sv1 - 0.005, 1);
+  emitOculus(sv0 + 0.025, -1);
   detail(f, () => {
+    // Twin Postmodern portal columns framing the double-height keyhole entrance
+    const colOff = Math.min(0.18, (u1 - u0) * 0.27);
+    for (const sgn of [-1, 1]) {
+      f.cyl(s, sgn * colOff, Y0 + 0.03, v1 + 0.018, 0.014, podH - 0.032, trim, 6);
+    }
     if (!c.boarded && area >= 4) {
       for (const pu of [-hu + 0.14, hu - 0.14]) {
         f.box(s, pu, Y0, hv - 0.06, 0.052, 0.018, 0.052, granite);
@@ -1630,12 +1733,12 @@ export function buildServiceGarage(lot: Lot): void {
     const bc = u0 + offW + 0.015 + (b + 0.5) * bayW;
     const hw = bayW * 0.38;
     if (b === 0 && !c.boarded) {
-      // Open lit service bay recess
-      coreGlowFace(c, bc, gv1, 0, 1, -hw, hw, Y0 + 0.01, Y0 + h * 0.68, mix(rgb('#3a4654'), WARM_GLOW, 0.38), rgb('#2a3036'), 0.005, 0.9);
+      // Open lit service bay recess (steady warm shop floodlight)
+      coreGlowFace(c, bc, gv1, 0, 1, -hw, hw, Y0 + 0.01, Y0 + h * 0.68, rgb('#3a4654'), rgb('#2a3036'), 0.005, 2.72);
     } else {
-      // Glazed sectional roll-up door
+      // Glazed sectional roll-up door (dark glass by day, warm shop interior at night)
       f.face(s, bc, gv1, 0, 1, -hw, hw, Y0 + 0.01, Y0 + h * 0.68, trim, 0, 0.005);
-      f.face(c.on ? c.e : c.g, bc, gv1, 0, 1, -hw * 0.86, hw * 0.86, Y0 + h * 0.38, Y0 + h * 0.56, c.on ? WARM_GLOW : P.winDay, c.on ? 0.7 : 0, 0.008);
+      f.face(c.on ? c.e : c.g, bc, gv1, 0, 1, -hw * 0.86, hw * 0.86, Y0 + h * 0.38, Y0 + h * 0.56, P.winDay, c.on ? 2.55 : 0, 0.008);
     }
   }
 
@@ -1726,7 +1829,7 @@ export function buildHeritageBrewery(lot: Lot): void {
   // Tall glazed ground-floor brewhouse arch showcasing gleaming copper brew kettles behind glass (proud of piers/lintels)
   const hm = (hu0 + hu1) / 2;
   const archHW = Math.min(0.16, hallW * 0.34);
-  archFace(f, c.on ? c.e : c.g, hm, v1, 0, 1, 0, archHW, Y0 + 0.032, Y0 + FLOOR_H * 1.42, c.on ? AMBER_GLOW : P.winDay, c.on ? 0.92 : 0, 0.013, 8);
+  archFace(f, c.on ? c.e : c.g, hm, v1, 0, 1, 0, archHW, Y0 + 0.032, Y0 + FLOOR_H * 1.42, P.winDay, c.on ? 2.76 : 0, 0.013, 8);
   // Copper kettle silhouettes proud inside window frame (near-only)
   detail(f, () => {
     for (const du of [-archHW * 0.42, archHW * 0.42]) {
@@ -1746,7 +1849,7 @@ export function buildHeritageBrewery(lot: Lot): void {
     dormers: 0,
   });
   steppedGable(f, hu0, hu1, v1, topHall - 0.003, gh, brick, trim, 5);
-  coreGlowBox(c, hm, topHall + gh * 0.38, v1 + 0.013, 0.048, 0.048, 0.012, AMBER_GLOW, copper, 0.95);
+  coreGlowBox(c, hm, topHall + gh * 0.38, v1 + 0.013, 0.048, 0.048, 0.012, AMBER_GLOW, copper, 2.80);
 
   // Side maltings kiln with pagoda ventilator cowl + stainless/copper grain silo + wooden barrel stack
   if (su1 - su0 > 0.14) {

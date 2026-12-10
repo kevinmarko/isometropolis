@@ -40,6 +40,7 @@ import {
   createDefaultCurationState,
   createDefaultTourismReport,
   excavateRuinsTile,
+  isCuratableLandmark,
   maybeDiscoverTunnelArtifact,
   slotArtifactInWorld,
   unslotArtifactInWorld,
@@ -2605,7 +2606,7 @@ export class WorldState implements WorldContext {
     if (t.structure === 'none') return;
     const preserveCanal =
       typeof preserveCanalOpt === 'boolean' ? preserveCanalOpt : Boolean(preserveCanalOpt?.preserveCanal);
-    if ((t.structure === 'museum' || t.structure === 'cathedral') && t.ownerCivId !== null) {
+    if (isCuratableLandmark(t.structure) && t.ownerCivId !== null) {
       const anchorX = t.multiTileOrigin?.x ?? x;
       const anchorY = t.multiTileOrigin?.y ?? y;
       unslotArtifactsAtAnchor(this, t.ownerCivId, anchorX, anchorY);
@@ -9244,6 +9245,8 @@ export class WorldState implements WorldContext {
             cell.maxHp = Math.round(stDef.maxHp * (1 + (eraWeight(chosen.era) - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35) * fortMult);
             cell.hp = cell.maxHp;
             cell.buildProgress = initialConstructionProgress('player_multi', st, this.infiniteMana);
+            cell.builtYear = Number.isFinite(this.paceYear) ? this.paceYear : 1;
+            cell.blightLevel = 0;
             // Park style (classic stays undefined, as parks were before styles existed)
             cell.parkStyle = st === 'park' && this.activeParkStyle !== 'classic' ? this.activeParkStyle : undefined;
             cell.casinoTheme = st === 'neon_casino' && this.activeCasinoTheme !== 'random' ? this.activeCasinoTheme : undefined;
@@ -9719,6 +9722,8 @@ export class WorldState implements WorldContext {
             : 1.0;
         t.maxHp = Math.round(stDef.maxHp * (1 + (eraWeight(chosen.era) - 1) * 0.35) * fortMult);
         t.hp = t.maxHp;
+        t.builtYear = Number.isFinite(this.paceYear) ? this.paceYear : 1;
+        t.blightLevel = 0;
         const sandboxInstantSpecial =
           this.infiniteMana &&
           (st === 'ferry_terminal' ||

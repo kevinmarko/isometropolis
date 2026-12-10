@@ -547,9 +547,9 @@ export function buildMicrobreweryTapWorks(lot: Lot): void {
   const cream = wc(rgb('#e6dac4'));
   f.rbox(f.b.s, u0, v0, u1, v1, Y0, h, brick);
   pitchedRoof(f, u0, v0, u1, v1, Y0 + h, 0.1, wc(rgb('#424a52')), { kind: 'gable' });
-  // Tall arched brewhouse windows glowing warmly at night
+  // Tall arched brewhouse windows (smoked glass by day, warm copper-amber glow at night)
   for (const au of [u0 + (u1 - u0) * 0.28, u0 + (u1 - u0) * 0.72]) {
-    archFace(f, activeLit > 0 ? f.b.g : f.b.s, au, v1, 0, 1, 0, 0.085, Y0 + 0.05, Y0 + h * 0.76, wc(rgb('#c88644')), activeLit > 0 ? 0.32 : 0, 0.006, 6);
+    archFace(f, f.b.g, au, v1, 0, 1, 0, 0.085, Y0 + 0.05, Y0 + h * 0.76, wc(rgb('#4d5860')), activeLit > 0 ? 2.82 : 0, 0.006, 6);
   }
   // Copper kettle roof domes & outdoor galvanized malt silo on east side
   f.dome(f.b.m, (u0 + u1) * 0.5, Y0 + h + 0.08, 0, 0.08, copper, 8, 4, 0.75);
@@ -643,7 +643,7 @@ export function buildSemiconductorFab(lot: Lot): void {
     f.dome(f.b.m, su, ry + 0.18, v0 + 0.2, 0.07, teal, 10, 4, 0.65);
   }
   if (activeLit > 0) {
-    f.rbox(f.b.e, u0 + 0.08, v1 - 0.044, u1 - 0.08, v1 - 0.032, Y0 + subH + fabH - 0.025, 0.014, rgb('#70e8f5'), { e: 3.0 });
+    f.rbox(f.b.e, u0 + 0.08, v1 - 0.044, u1 - 0.08, v1 - 0.032, Y0 + subH + fabH - 0.025, 0.014, rgb('#70e8f5'), { e: 3.85 });
   }
   detail(f, () => {
     if (!boarded) {
@@ -733,7 +733,7 @@ export function buildAerospaceHangarWorks(lot: Lot): void {
     e: activeLit > 0 ? 0.2 : 0,
   });
   if (activeLit > 0) {
-    f.box(f.b.e, 0, Y0 + h + 0.168, v1 - 0.04, 0.036, 0.016, 0.024, rgb('#ff5c5c'), { e: 3.0 });
+    f.box(f.b.e, 0, Y0 + h + 0.168, v1 - 0.04, 0.036, 0.016, 0.024, rgb('#ff5c5c'), { e: 3.92 });
   }
   detail(f, () => {
     if (!boarded) {
@@ -756,8 +756,8 @@ export function buildGlassAtriumCampus(lot: Lot): void {
   const wall = wc(rgb('#dce2e8'));
   const glass = wc(rgb('#487f9e'));
   const fl = Math.min(3, 1 + lot.level);
-  // Twin flanking 2–3 storey glazed bars
-  windowedBlock(f, -hu * 0.82, -hv * 0.74, -hu * 0.16, hv * 0.54, y1, fl, {
+  // Twin flanking 2–3 storey glazed bars + perimeter parapets, skylights & rooftop HVAC penthouses
+  const topL = windowedBlock(f, -hu * 0.82, -hv * 0.74, -hu * 0.16, hv * 0.54, y1, fl, {
     wall,
     trim: wc(rgb('#eef2f6')),
     roof: wc(rgb('#525b64')),
@@ -769,7 +769,7 @@ export function buildGlassAtriumCampus(lot: Lot): void {
     boarded,
     clutter: false,
   }, seed);
-  windowedBlock(f, hu * 0.16, -hv * 0.74, hu * 0.82, hv * 0.54, y1, fl, {
+  const topR = windowedBlock(f, hu * 0.16, -hv * 0.74, hu * 0.82, hv * 0.54, y1, fl, {
     wall,
     trim: wc(rgb('#eef2f6')),
     roof: wc(rgb('#525b64')),
@@ -781,17 +781,33 @@ export function buildGlassAtriumCampus(lot: Lot): void {
     boarded,
     clutter: false,
   }, seed + 29);
-  // Elevated glazed skybridge connecting both bars above courtyard
+  for (const [bu0, bu1, ty] of [[-hu * 0.82, -hu * 0.16, topL], [hu * 0.16, hu * 0.82, topR]]) {
+    parapet(f, bu0 + 0.01, -hv * 0.73, bu1 - 0.01, hv * 0.53, ty + 0.004, 0.018, 0.014, wc(rgb('#eef2f6')));
+    const bm = (bu0 + bu1) * 0.5;
+    const bw = (bu1 - bu0) * 0.42;
+    f.rbox(f.b.g, bm - bw * 0.5, -hv * 0.14, bm + bw * 0.5, hv * 0.36, ty + 0.006, 0.02, glass, { e: activeLit > 0 ? 2.48 : 0 });
+    f.rbox(f.b.s, bm - bw * 0.5, -hv * 0.62, bm + bw * 0.5, -hv * 0.24, ty + 0.006, 0.044, wc(rgb('#6b747e')), { top: wall });
+  }
+  // Elevated glazed skybridge connecting both bars above courtyard + cantilevered entry canopy below
   f.rbox(f.b.g, -hu * 0.155, -hv * 0.24, hu * 0.155, hv * 0.08, y1 + FLOOR_H * 1.05, FLOOR_H * 0.9, glass, {
-    e: activeLit > 0 ? 0.2 : 0,
+    e: activeLit > 0 ? 2.48 : 0,
   });
   f.rbox(f.b.m, -hu * 0.155, -hv * 0.25, hu * 0.155, hv * 0.09, y1 + FLOOR_H * 1.96, 0.016, wall);
-  // Courtyard reflecting pool under skybridge
-  f.rbox(f.b.g, -hu * 0.12, hv * 0.18, hu * 0.12, hv * 0.58, y1 + 0.004, 0.006, rgb('#3cb4d0'), {
-    e: activeLit > 0 ? 3.1 : 0,
+  f.rbox(f.b.m, -hu * 0.14, hv * 0.08, hu * 0.14, hv * 0.22, y1 + FLOOR_H * 0.88, 0.012, wc(rgb('#eef2f6')));
+  // Courtyard reflecting pool under skybridge + backlit corporate monument sign
+  f.rbox(f.b.g, -hu * 0.12, hv * 0.24, hu * 0.12, hv * 0.58, y1 + 0.004, 0.006, rgb('#3cb4d0'), {
+    e: activeLit > 0 ? 3.55 : 0,
   });
+  f.rbox(f.b.s, -hu * 0.5, hv * 0.66, -hu * 0.22, hv * 0.72, y1, 0.048, wc(rgb('#3c4650')));
+  if (activeLit > 0) {
+    f.face(f.b.e, -hu * 0.36, hv * 0.72, 0, 1, -hu * 0.1, hu * 0.1, y1 + 0.016, y1 + 0.036, rgb('#86e0f7'), 2.85, 0.004);
+  }
   detail(f, () => {
     if (!boarded) {
+      for (const sgn of [-1, 1]) {
+        f.box(f.b.s, sgn * hu * 0.3, y1, hv * 0.64, 0.04, 0.022, 0.04, wall);
+        f.box(f.b.s, sgn * hu * 0.3, y1 + 0.022, hv * 0.64, 0.03, 0.016, 0.03, wc(rgb('#467a3e')));
+      }
       lampPost(f, -hu * 0.56, hv * 0.74, y1, 0.11, activeLit > 0);
       lampPost(f, hu * 0.56, hv * 0.74, y1, 0.11, activeLit > 0);
     }
@@ -820,14 +836,34 @@ export function buildBrickTimberFlexPark(lot: Lot): void {
     boarded,
     clutter: false,
   }, seed);
-  // Cedar-clad timber entry portico & rooftop timber pergola
+  // Cedar-clad timber entry portico + cantilevered steel canopy + open slatted rooftop timber pergola + HVAC enclosure
   f.rbox(f.b.s, -hu * 0.28, hv * 0.345, hu * 0.28, hv * 0.56, y1, FLOOR_H * 1.15, cedar);
   f.face(f.b.g, 0, hv * 0.56, 0, 1, -hu * 0.2, hu * 0.2, y1 + 0.015, y1 + FLOOR_H * 1.0, wc(rgb('#588ca8')), activeLit > 0 ? 0.2 : 0, 0.005);
-  f.rbox(f.b.s, -hu * 0.5, -hv * 0.5, hu * 0.5, hv * 0.1, topY + 0.004, 0.045, cedar, { top: trim });
+  f.rbox(f.b.m, -hu * 0.32, hv * 0.54, hu * 0.32, hv * 0.62, y1 + FLOOR_H * 1.05, 0.012, wc(rgb('#4d555e')));
+  // Rooftop screened HVAC enclosure at rear + open slatted cedar pergola terrace in front
+  f.rbox(f.b.s, -hu * 0.56, -hv * 0.64, -hu * 0.04, -hv * 0.24, topY + 0.004, 0.048, wc(rgb('#6b747e')), { top: trim });
+  const pgY = topY + 0.004;
+  for (const pu of [hu * 0.08, hu * 0.58]) {
+    for (const pv of [-hv * 0.56, hv * 0.12]) f.box(f.b.s, pu, pgY, pv, 0.014, 0.056, 0.014, cedar);
+  }
+  for (let k = 0; k < 4; k++) {
+    const pv = -hv * 0.56 + (k / 3) * (hv * 0.68);
+    f.rbox(f.b.s, hu * 0.05, pv - 0.008, hu * 0.61, pv + 0.008, pgY + 0.056, 0.008, cedar);
+  }
+  // Monument sign by front drive
+  f.rbox(f.b.s, -hu * 0.42, hv * 0.72, -hu * 0.14, hv * 0.78, y1, 0.044, wc(rgb('#3c4650')));
+  if (activeLit > 0) {
+    f.face(f.b.e, -hu * 0.28, hv * 0.78, 0, 1, -hu * 0.1, hu * 0.1, y1 + 0.014, y1 + 0.032, rgb('#ffe09c'), 2.85, 0.004);
+  }
   detail(f, () => {
     if (!boarded) {
-      car(f, -hu * 0.5, hv * 0.68, true, wc(rgb('#dce2e8')), y1);
-      car(f, hu * 0.5, hv * 0.68, true, wc(rgb('#3c688c')), y1);
+      for (const mu of [-hu * 0.1, hu * 0.1]) f.box(f.b.m, mu, y1 + 0.015, hv * 0.565, 0.008, FLOOR_H * 0.96, 0.008, wc(rgb('#4d555e')));
+      for (const sgn of [-1, 1]) {
+        f.box(f.b.s, sgn * hu * 0.36, y1, hv * 0.52, 0.044, 0.022, 0.044, trim);
+        f.box(f.b.s, sgn * hu * 0.36, y1 + 0.022, hv * 0.52, 0.034, 0.016, 0.034, wc(rgb('#467a3e')));
+      }
+      car(f, -hu * 0.54, hv * 0.68, true, wc(rgb('#dce2e8')), y1);
+      car(f, hu * 0.54, hv * 0.68, true, wc(rgb('#3c688c')), y1);
       lampPost(f, 0, hv * 0.76, y1, 0.11, activeLit > 0);
     }
   });
@@ -861,15 +897,33 @@ export function buildMidCenturyResearchPark(lot: Lot): void {
     boarded,
     clutter: false,
   }, seed);
-  // Sculptural barrel-vaulted rooftop auditorium pavilion
+  // Sculptural barrel-vaulted rooftop auditorium pavilion + perimeter parapet coping + flanking HVAC screen
+  parapet(f, -hu * 0.78, -hv * 0.74, hu * 0.78, hv * 0.36, upTop + 0.004, 0.018, 0.014, wc(rgb('#ece8df')));
   f.barrelV(f.b.s, -hu * 0.38, hu * 0.38, -hv * 0.42, hv * 0.08, upTop + 0.005, 0.08, conc, 10, 0, teal);
-  // Front reflecting pool
+  f.rbox(f.b.s, -hu * 0.68, -hv * 0.62, -hu * 0.46, -hv * 0.28, upTop + 0.005, 0.042, wc(rgb('#6b747e')), { top: conc });
+  // Entry canopy over recessed glass ground lobby + front reflecting pool (bright steady aqua 3.55!)
+  f.rbox(f.b.m, -hu * 0.28, hv * 0.22, hu * 0.28, hv * 0.36, y1 + podH * 0.82, 0.012, wc(rgb('#ece8df')));
   f.rbox(f.b.g, -hu * 0.52, hv * 0.52, hu * 0.52, hv * 0.74, y1 + 0.004, 0.006, rgb('#3cb6d2'), {
-    e: activeLit > 0 ? 3.15 : 0,
+    e: activeLit > 0 ? 3.55 : 0,
   });
   detail(f, () => {
+    // Signature vertical concrete/aluminum brise-soleil louvers on +v & +u upper research facades
+    const finN = Math.max(5, Math.round((hu * 1.4) / 0.16));
+    for (let i = 0; i < finN; i++) {
+      const fu = -hu * 0.7 + (i / Math.max(1, finN - 1)) * (hu * 1.4);
+      f.box(f.b.s, fu, y1 + podH + 0.02, hv * 0.388, 0.01, upTop - (y1 + podH) - 0.04, 0.016, wc(rgb('#ece8df')));
+    }
+    const sideN = Math.max(4, Math.round((hv * 1.0) / 0.18));
+    for (let i = 0; i < sideN; i++) {
+      const fv = -hv * 0.66 + (i / Math.max(1, sideN - 1)) * (hv * 0.94);
+      f.box(f.b.s, hu * 0.808, y1 + podH + 0.02, fv, 0.016, upTop - (y1 + podH) - 0.04, 0.01, wc(rgb('#ece8df')));
+    }
     if (!boarded) {
-      flagPole(f, hu * 0.7, hv * 0.68, y1, 0.19, lot.civCol);
+      for (const sgn of [-1, 1]) {
+        f.box(f.b.s, sgn * hu * 0.66, y1, hv * 0.62, 0.048, 0.022, 0.048, conc);
+        f.box(f.b.s, sgn * hu * 0.66, y1 + 0.022, hv * 0.62, 0.036, 0.018, 0.036, wc(rgb('#467a3e')));
+      }
+      flagPole(f, hu * 0.7, hv * 0.74, y1, 0.19, lot.civCol);
     }
   });
 }
@@ -896,9 +950,10 @@ export function buildTerracedStartupHub(lot: Lot): void {
     boarded,
     clutter: false,
   }, seed);
-  // Crisp white-parapet green terrace on front half of base roof
-  parapet(f, -hu * 0.78, hv * 0.06, hu * 0.78, hv * 0.48, t1 + 0.004, 0.02, 0.016, white);
-  f.rbox(f.b.s, -hu * 0.75, hv * 0.09, hu * 0.75, hv * 0.45, t1 + 0.004, 0.008, wc(rgb('#588c52')));
+  // Crisp white-parapet green terrace on front half of base roof (inset strictly inside parapet walls)
+  const tpU0 = -hu * 0.78, tpU1 = hu * 0.78, tpV0 = hv * 0.06, tpV1 = hv * 0.48;
+  parapet(f, tpU0, tpV0, tpU1, tpV1, t1 + 0.004, 0.02, 0.014, white);
+  f.rbox(f.b.s, tpU0 + 0.02, tpV0 + 0.02, tpU1 - 0.02, tpV1 - 0.02, t1 + 0.005, 0.008, wc(rgb('#588c52')));
   // Stepped upper 2-storey timber studio volume on rear half
   const t2 = windowedBlock(f, -hu * 0.76, -hv * 0.74, hu * 0.76, hv * 0.02, t1 + 0.004, 2, {
     wall: timber,
@@ -912,13 +967,27 @@ export function buildTerracedStartupHub(lot: Lot): void {
     boarded,
     clutter: false,
   }, seed + 17);
-  // Solar canopy pergola on upper roof
-  f.rbox(f.b.g, -hu * 0.58, -hv * 0.56, hu * 0.58, -hv * 0.14, t2 + 0.036, 0.012, wc(rgb('#26456c')));
-  for (const pu of [-hu * 0.52, hu * 0.52]) {
+  // Solar canopy pergola + HVAC screen on upper roof + cantilevered entry canopy & monument sign
+  f.rbox(f.b.g, -hu * 0.58, -hv * 0.56, hu * 0.18, -hv * 0.14, t2 + 0.036, 0.012, wc(rgb('#26456c')));
+  for (const pu of [-hu * 0.52, hu * 0.12]) {
     f.box(f.b.m, pu, t2 + 0.004, -hv * 0.35, 0.016, 0.032, 0.016, white);
+  }
+  f.rbox(f.b.s, hu * 0.26, -hv * 0.54, hu * 0.62, -hv * 0.16, t2 + 0.004, 0.042, wc(rgb('#6b747e')), { top: white });
+  f.rbox(f.b.m, -hu * 0.24, hv * 0.522, hu * 0.24, hv * 0.62, y1 + FLOOR_H * 0.88, 0.012, timber);
+  f.rbox(f.b.s, -hu * 0.48, hv * 0.7, -hu * 0.2, hv * 0.76, y1, 0.044, wc(rgb('#3c4650')));
+  if (activeLit > 0) {
+    f.face(f.b.e, -hu * 0.34, hv * 0.76, 0, 1, -hu * 0.1, hu * 0.1, y1 + 0.014, y1 + 0.032, rgb('#ffe09c'), 2.85, 0.004);
   }
   detail(f, () => {
     if (!boarded) {
+      // Glass guardrails, evergreen planters & café tables on the framed green sky-terrace
+      f.rbox(f.b.g, tpU0 + 0.02, tpV1 - 0.012, tpU1 - 0.02, tpV1 - 0.004, t1 + 0.026, 0.02, glass);
+      for (const sgn of [-1, 1]) {
+        f.box(f.b.s, sgn * hu * 0.56, t1 + 0.013, hv * 0.28, 0.048, 0.024, 0.048, timber, { top: wc(rgb('#467a3e')) });
+        f.cyl(f.b.s, sgn * hu * 0.24, t1 + 0.013, hv * 0.26, 0.026, 0.022, white, 6);
+        f.cyl(f.b.m, sgn * hu * 0.24, t1 + 0.035, hv * 0.26, 0.004, 0.042, wc(rgb('#525b64')), 4);
+        f.cyl(f.b.s, sgn * hu * 0.24, t1 + 0.073, hv * 0.26, 0.046, 0.016, sgn < 0 ? timber : white, 6, 0.004);
+      }
       lampPost(f, -hu * 0.66, hv * 0.74, y1, 0.11, activeLit > 0);
       lampPost(f, hu * 0.66, hv * 0.74, y1, 0.11, activeLit > 0);
     }
@@ -934,20 +1003,40 @@ export function buildAutoEvShowroom(lot: Lot): void {
   const silver = wc(rgb('#dce2e8'));
   const blue = wc(rgb('#2b6cb0'));
   const glass = wc(rgb('#5c92b0'));
-  // Rear service wing
-  f.rbox(f.b.s, -hu * 0.84, -hv * 0.82, hu * 0.84, -hv * 0.12, Y0, FLOOR_H * 1.8, wc(rgb('#626b74')));
-  // Signature circular glazed showroom rotunda protruding forward + sculptural roof ring
+  // Rear service wing with parapet coping, rooftop HVAC screen & side service-bay roll-up doors
+  const srvH = FLOOR_H * 1.8;
+  f.rbox(f.b.s, -hu * 0.84, -hv * 0.82, hu * 0.84, -hv * 0.12, Y0, srvH, wc(rgb('#626b74')));
+  parapet(f, -hu * 0.83, -hv * 0.81, hu * 0.83, -hv * 0.13, Y0 + srvH + 0.004, 0.018, 0.014, silver);
+  f.rbox(f.b.s, -hu * 0.44, -hv * 0.68, hu * 0.44, -hv * 0.32, Y0 + srvH + 0.004, 0.04, wc(rgb('#7c8690')), { top: silver });
+  for (const [edge, nu] of [[hu * 0.84, 1 as const], [-hu * 0.84, -1 as const]]) {
+    f.face(f.b.s, edge, -hv * 0.47, nu, 0, -hv * 0.18, hv * 0.18, Y0 + 0.01, Y0 + FLOOR_H * 1.05, wc(rgb('#2c3238')), 0, 0.005);
+  }
+  // Signature circular glazed showroom rotunda protruding forward + sculptural roof ring + entry portal hood
   const rR = Math.min(hu, hv) * 0.52;
   const rH = FLOOR_H * 2.15;
   f.cyl(f.b.s, 0, Y0, hv * 0.08, rR * 0.94, 0.018, wc(rgb('#e6e2d8')), 14);
   f.cyl(f.b.g, 0, Y0 + 0.019, hv * 0.08, rR, rH, glass, 14, rR, undefined, activeLit > 0 ? 0.2 : 0);
   f.cyl(f.b.m, 0, Y0 + 0.019 + rH + 0.003, hv * 0.08, rR + 0.035, 0.028, silver, 14);
   f.dome(f.b.g, 0, Y0 + 0.019 + rH + 0.033, hv * 0.08, rR * 0.65, wc(rgb('#88bcd6')), 12, 4, 0.35);
+  f.rbox(f.b.m, -0.09, hv * 0.08 + rR - 0.01, 0.09, hv * 0.08 + rR + 0.06, Y0 + FLOOR_H * 1.1, 0.014, blue);
   if (activeLit > 0) {
-    f.cyl(f.b.e, 0, Y0 + 0.019 + rH + 0.032, hv * 0.08, rR * 0.85, 0.012, rgb('#82e0ff'), 12, rR * 0.85, undefined, 2.95);
+    f.cyl(f.b.e, 0, Y0 + 0.019 + rH + 0.032, hv * 0.08, rR * 0.85, 0.012, rgb('#82e0ff'), 12, rR * 0.85, undefined, 3.75);
+  }
+  // Forecourt EV dealership brand pylon sign (core light)
+  f.rbox(f.b.s, hu * 0.68, hv * 0.66, hu * 0.78, hv * 0.74, y1, 0.22, wc(rgb('#3c4650')), { top: blue });
+  if (activeLit > 0) {
+    f.face(f.b.e, hu * 0.73, hv * 0.74, 0, 1, -0.035, 0.035, y1 + 0.11, y1 + 0.2, rgb('#fff2c4'), 2.88, 0.004);
   }
   detail(f, () => {
+    // Radial aluminum mullions around rotunda + EV charging bollards on forecourt
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      f.box(f.b.m, Math.cos(a) * (rR + 0.004), Y0 + 0.02, hv * 0.08 + Math.sin(a) * (rR + 0.004), 0.009, rH, 0.009, silver);
+    }
     if (!boarded) {
+      for (const bu of [-hu * 0.26, hu * 0.26]) {
+        f.box(f.b.m, bu, y1, hv * 0.8, 0.016, 0.044, 0.016, blue);
+      }
       car(f, -hu * 0.52, hv * 0.66, true, blue, y1);
       car(f, 0, hv * 0.68, true, silver, y1);
       car(f, hu * 0.52, hv * 0.66, true, wc(rgb('#c83c34')), y1);
@@ -965,6 +1054,12 @@ export function buildNordicDesignShowroom(lot: Lot): void {
   const blue = wc(rgb('#265b9c'));
   const gold = wc(rgb('#e4b42c'));
   f.rbox(f.b.s, u0, v0, u1, v1, Y0, h, blue, { top: wc(rgb('#4d5866')) });
+  // 5th-facade parapet coping, twin rooftop skylight strips & solar PV bank
+  parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, Y0 + h + 0.004, 0.02, 0.016, gold);
+  for (const sv of [v0 + (v1 - v0) * 0.3, v0 + (v1 - v0) * 0.65]) {
+    f.rbox(f.b.g, u0 + 0.1, sv - 0.04, u1 - 0.1, sv + 0.04, Y0 + h + 0.006, 0.022, wc(rgb('#6296b4')), { e: activeLit > 0 ? 2.48 : 0 });
+  }
+  f.rbox(f.b.g, u0 + 0.12, v1 - 0.16, u1 - 0.12, v1 - 0.06, Y0 + h + 0.006, 0.012, wc(rgb('#264266')));
   // Bold golden fascia band + recessed double-height entrance glass bay
   f.rbox(f.b.s, u0, v1 + 0.002, u1, v1 + 0.016, Y0 + h - 0.052, 0.036, gold);
   f.rbox(f.b.g, -hu * 0.46, v1 + 0.004, hu * 0.46, v1 + 0.11, Y0, FLOOR_H * 1.45, wc(rgb('#6296b4')), {
@@ -975,7 +1070,16 @@ export function buildNordicDesignShowroom(lot: Lot): void {
     f.face(f.b.e, 0, v1 + 0.017, 0, 1, -0.22, 0.22, Y0 + h - 0.048, Y0 + h - 0.022, rgb('#ffe994'), 2.85, 0.004);
   }
   detail(f, () => {
+    // Glass vestibule mullions + framed entry door + forecourt planters & bollards
+    for (const mu of [-hu * 0.3, -hu * 0.1, hu * 0.1, hu * 0.3]) {
+      f.box(f.b.m, mu, Y0, v1 + 0.114, 0.009, FLOOR_H * 1.44, 0.008, wc(rgb('#dce2e8')));
+    }
     if (!boarded) {
+      for (const sgn of [-1, 1]) {
+        f.box(f.b.s, sgn * hu * 0.62, Y0, v1 + 0.08, 0.044, 0.022, 0.044, wc(rgb('#dce2e8')));
+        f.box(f.b.s, sgn * hu * 0.62, Y0 + 0.022, v1 + 0.08, 0.034, 0.016, 0.034, wc(rgb('#467a3e')));
+      }
+      for (const bu of [-hu * 0.16, 0, hu * 0.16]) f.cyl(f.b.m, bu, Y0, v1 + 0.15, 0.008, 0.03, gold, 6);
       car(f, -hu * 0.48, hv * 0.74, true, wc(rgb('#dce2e8')), Y0);
       car(f, hu * 0.48, hv * 0.74, true, gold, Y0);
       flagPole(f, -hu * 0.76, hv * 0.72, Y0, 0.2, gold);
@@ -989,26 +1093,38 @@ export function buildGardenHardwareCenter(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#62605a')), 0, Y0);
   const brick = wc(rgb('#a85a40'));
   const green = wc(rgb('#2f784c'));
-  // Left brick hardware warehouse hall
-  f.rbox(f.b.s, -hu * 0.86, -hv * 0.82, hu * 0.18, hv * 0.42, Y0, FLOOR_H * 1.9, brick, { top: wc(rgb('#585e64')) });
-  f.rbox(f.b.s, -hu * 0.86, hv * 0.422, hu * 0.18, hv * 0.436, Y0 + FLOOR_H * 1.9 - 0.044, 0.032, green);
+  // Left brick hardware warehouse hall + parapet coping, skylights & core illuminated fascia sign
+  const hwH = FLOOR_H * 1.9;
+  f.rbox(f.b.s, -hu * 0.86, -hv * 0.82, hu * 0.18, hv * 0.42, Y0, hwH, brick, { top: wc(rgb('#585e64')) });
+  parapet(f, -hu * 0.85, -hv * 0.81, hu * 0.17, hv * 0.41, Y0 + hwH + 0.004, 0.018, 0.014, wc(rgb('#d8d0c0')));
+  f.rbox(f.b.g, -hu * 0.62, -hv * 0.54, -hu * 0.06, hv * 0.12, Y0 + hwH + 0.006, 0.022, wc(rgb('#78a8c0')), { e: activeLit > 0 ? 2.48 : 0 });
+  f.rbox(f.b.s, -hu * 0.86, hv * 0.422, hu * 0.18, hv * 0.436, Y0 + hwH - 0.044, 0.032, green);
+  if (activeLit > 0) {
+    f.face(f.b.e, -hu * 0.34, hv * 0.437, 0, 1, -hu * 0.32, hu * 0.32, Y0 + hwH - 0.04, Y0 + hwH - 0.016, rgb('#ffe8a0'), 2.88, 0.004);
+  }
   shopfrontUnits(f, -hu * 0.8, hu * 0.12, hv * 0.42, Y0, FLOOR_H * 1.15, seed, {
     units: 3,
     lit: activeLit,
     boarded,
     awnings: false,
   });
-  // Right attached glass garden-center nursery
+  // Right attached glass garden-center nursery with structural greenhouse ribs
   const gU0 = hu * 0.22, gU1 = hu * 0.86, gV0 = -hv * 0.74, gV1 = hv * 0.44;
   f.rbox(f.b.s, gU0, gV0, gU1, gV1, Y0, 0.04, wc(rgb('#d8d4cc')));
   f.rbox(f.b.g, gU0 + 0.02, gV0 + 0.02, gU1 - 0.02, gV1 - 0.02, Y0 + 0.041, 0.11, wc(rgb('#8ac4d4')), {
-    e: activeLit > 0 ? 0.2 : 0,
+    e: activeLit > 0 ? 2.45 : 0,
   });
   pitchedRoof(f, gU0 + 0.01, gV0 + 0.01, gU1 - 0.01, gV1 - 0.01, Y0 + 0.152, 0.065, wc(rgb('#a4d4e2')), { kind: 'gable' });
   detail(f, () => {
+    for (let k = 0; k < 4; k++) {
+      const rv = gV0 + 0.06 + (k / 3) * (gV1 - gV0 - 0.12);
+      f.box(f.b.m, gU1 - 0.016, Y0 + 0.041, rv, 0.009, 0.11, 0.009, wc(rgb('#e6eae8')));
+    }
     if (!boarded) {
-      // Flower display beds on front apron
-      f.rbox(f.b.s, hu * 0.26, hv * 0.56, hu * 0.76, hv * 0.74, Y0, 0.024, wc(rgb('#5a8c4e')));
+      // Raised wooden flower display racks + colorful blooms on front apron
+      f.rbox(f.b.s, hu * 0.26, hv * 0.56, hu * 0.76, hv * 0.74, Y0, 0.024, wc(rgb('#8a623c')));
+      f.rbox(f.b.s, hu * 0.28, hv * 0.58, hu * 0.5, hv * 0.72, Y0 + 0.024, 0.014, wc(rgb('#d65a72')));
+      f.rbox(f.b.s, hu * 0.53, hv * 0.58, hu * 0.74, hv * 0.72, Y0 + 0.024, 0.014, wc(rgb('#e6bf42')));
       car(f, -hu * 0.42, hv * 0.72, true, wc(rgb('#dce2e8')), Y0);
       lampPost(f, -hu * 0.8, hv * 0.76, Y0, 0.11, activeLit > 0);
     }
@@ -1022,23 +1138,31 @@ export function buildHyperscaleDataCenter(lot: Lot): void {
   const silver = wc(rgb('#cdd6e0'));
   const slate = wc(rgb('#485462'));
   const h = FLOOR_H * 2.1;
-  // Twin parallel server modules separated by service alley
+  // Twin parallel server modules separated by service alley + perimeter parapets
   f.rbox(f.b.s, -hu * 0.86, -hv * 0.82, -hu * 0.08, hv * 0.36, Y0, h, silver, { top: slate });
   f.rbox(f.b.s, hu * 0.08, -hv * 0.82, hu * 0.86, hv * 0.36, Y0, h, silver, { top: slate });
-  // Linking glass operations corridor across front
+  parapet(f, -hu * 0.85, -hv * 0.81, -hu * 0.09, hv * 0.35, Y0 + h + 0.004, 0.018, 0.014, silver);
+  parapet(f, hu * 0.09, -hv * 0.81, hu * 0.85, hv * 0.35, Y0 + h + 0.004, 0.018, 0.014, silver);
+  // Linking glass operations corridor across front + cantilevered entry canopy
   f.rbox(f.b.g, -hu * 0.54, hv * 0.38, hu * 0.54, hv * 0.66, Y0, FLOOR_H * 1.1, wc(rgb('#3e7894')), {
     e: activeLit > 0 ? 0.19 : 0,
   });
+  f.rbox(f.b.m, -hu * 0.28, hv * 0.65, hu * 0.28, hv * 0.73, Y0 + FLOOR_H * 0.88, 0.012, silver);
   // External cooling towers along rear roof
   const ry = Y0 + h + 0.004;
   for (const cu of [-hu * 0.62, -hu * 0.32, hu * 0.32, hu * 0.62]) {
     f.cyl(f.b.m, cu, ry, -hv * 0.46, 0.058, 0.075, wc(rgb('#8c98a4')), 8);
   }
   if (activeLit > 0) {
-    f.rbox(f.b.e, -hu * 0.82, hv * 0.364, -hu * 0.12, hv * 0.376, Y0 + h - 0.032, 0.014, rgb('#50e2ff'), { e: 3.1 });
-    f.rbox(f.b.e, hu * 0.12, hv * 0.364, hu * 0.82, hv * 0.376, Y0 + h - 0.032, 0.014, rgb('#50e2ff'), { e: 3.1 });
+    f.rbox(f.b.e, -hu * 0.82, hv * 0.364, -hu * 0.12, hv * 0.376, Y0 + h - 0.032, 0.014, rgb('#50e2ff'), { e: 3.85 });
+    f.rbox(f.b.e, hu * 0.12, hv * 0.364, hu * 0.82, hv * 0.376, Y0 + h - 0.032, 0.014, rgb('#50e2ff'), { e: 3.85 });
   }
   detail(f, () => {
+    for (let k = 0; k < 3; k++) {
+      const rv = -hv * 0.64 + (k / 2) * (hv * 0.8);
+      f.box(f.b.m, -hu * 0.87, Y0 + 0.02, rv, 0.014, h - 0.05, 0.018, slate);
+      f.box(f.b.m, hu * 0.87, Y0 + 0.02, rv, 0.014, h - 0.05, 0.018, slate);
+    }
     fence(f, -hu + 0.04, -hv + 0.04, hu - 0.04, hv - 0.04, 0.036, slate, 0.26, Y0);
   });
 }
@@ -1058,14 +1182,22 @@ export function buildCloudTelecomExchange(lot: Lot): void {
     f.box(f.b.s, fu, Y0 + 0.04, v1 + 0.014, 0.024, h - 0.08, 0.022, fin);
   }
   f.face(f.b.g, 0, v1, 0, 1, -(u1 - u0) * 0.36, (u1 - u0) * 0.36, Y0 + 0.06, Y0 + h * 0.82, wc(rgb('#447894')), activeLit > 0 ? 0.19 : 0, 0.005);
-  // Rooftop telecom mast + dual microwave horn dishes
+  // Rooftop parapet coping, telecom mast + dual microwave horn dishes + bright steady red aviation beacon
   const ry = Y0 + h + 0.004;
+  parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, ry, 0.02, 0.014, conc);
   f.rbox(f.b.m, -0.14, -0.14, 0.14, 0.14, ry, 0.08, fin);
   f.cyl(f.b.m, 0, ry + 0.08, 0, 0.016, 0.24, wc(rgb('#b8c2cc')), 6);
   if (activeLit > 0) {
-    f.box(f.b.e, 0, ry + 0.325, 0, 0.024, 0.02, 0.024, rgb('#ff5454'), { e: 3.15 });
+    f.box(f.b.e, 0, ry + 0.325, 0, 0.024, 0.02, 0.024, rgb('#ff5454'), { e: 3.92 });
   }
   detail(f, () => {
+    // Wrap architectural fins onto +u/-u side walls + cantilevered entry canopy
+    for (let i = 0; i < 3; i++) {
+      const fv = v0 + 0.08 + (i / 2) * (v1 - v0 - 0.16);
+      f.box(f.b.s, u0 - 0.014, Y0 + 0.04, fv, 0.02, h - 0.08, 0.022, fin);
+      f.box(f.b.s, u1 + 0.014, Y0 + 0.04, fv, 0.02, h - 0.08, 0.022, fin);
+    }
+    f.rbox(f.b.m, -hu * 0.26, v1 + 0.004, hu * 0.26, v1 + 0.075, Y0 + FLOOR_H * 0.92, 0.012, fin);
     if (!boarded) {
       f.cyl(f.b.s, -0.09, ry + 0.08, 0.09, 0.012, 0.04, wc(rgb('#eef2f6')), 8, 0.055);
       f.cyl(f.b.s, 0.09, ry + 0.08, -0.09, 0.012, 0.04, wc(rgb('#eef2f6')), 8, 0.055);
@@ -1094,13 +1226,27 @@ export function buildCornerPatisserie(lot: Lot): void {
     clutter: false,
   }, seed);
   mansard(f, u0, v0, u1, v1, topY, 0.1, wc(rgb('#4d5a68')), activeLit, seed);
+  chimneyStack(f, u1 - 0.08, v0 + 0.08, topY + 0.06, 0.08, wc(rgb('#a44c3c')), 0.032);
   stripedAwning(f, 0, u0 + 0.06, u1 - 0.06, v1 + 0.008, Y0 + FLOOR_H * 0.9, 0.075, terra, trim, 0.028);
+  // Core illuminated patisserie fascia signboard above awning
+  f.rbox(f.b.s, -hu * 0.36, v1 + 0.004, hu * 0.36, v1 + 0.018, Y0 + FLOOR_H * 1.12, 0.028, wc(rgb('#3a2e28')));
+  if (activeLit > 0) {
+    f.face(f.b.e, 0, v1 + 0.019, 0, 1, -hu * 0.3, hu * 0.3, Y0 + FLOOR_H * 1.15, Y0 + FLOOR_H * 1.32, rgb('#ffe6a0'), 2.9, 0.004);
+  }
   detail(f, () => {
     if (!boarded) {
+      // Wrought-iron 2F Juliet balcony rail + slender-stemmed café tables, parasols, menu board & planters
+      f.rbox(f.b.m, u0 + 0.06, v1 + 0.012, u1 - 0.06, v1 + 0.032, Y0 + FLOOR_H * 1.5, 0.005, wc(rgb('#363c42')));
+      f.rbox(f.b.m, u0 + 0.06, v1 + 0.028, u1 - 0.06, v1 + 0.032, Y0 + FLOOR_H * 1.5 + 0.005, 0.02, wc(rgb('#363c42')));
       for (const pu of [-hu * 0.36, hu * 0.36]) {
-        f.cyl(f.b.s, pu, Y0, hv * 0.62, 0.048, 0.032, trim, 8);
-        f.cyl(f.b.s, pu, Y0 + 0.032, hv * 0.62, 0.085, 0.028, terra, 8, 0.012);
+        f.cyl(f.b.m, pu, Y0, hv * 0.62, 0.007, 0.026, wc(rgb('#363c42')), 6);
+        f.cyl(f.b.s, pu, Y0 + 0.026, hv * 0.62, 0.036, 0.006, trim, 8);
+        f.cyl(f.b.m, pu, Y0 + 0.032, hv * 0.62, 0.004, 0.042, wc(rgb('#363c42')), 4);
+        f.cyl(f.b.s, pu, Y0 + 0.068, hv * 0.62, 0.062, 0.018, terra, 8, 0.006);
       }
+      f.box(f.b.s, 0, Y0, hv * 0.72, 0.024, 0.034, 0.014, wc(rgb('#5a3d28')));
+      f.cyl(f.b.s, hu * 0.72, Y0, hv * 0.74, 0.022, 0.022, terra, 6);
+      f.dome(f.b.s, hu * 0.72, Y0 + 0.022, hv * 0.74, 0.022, wc(rgb('#467a3e')), 6, 2, 0.9);
       lampPost(f, -hu * 0.74, hv * 0.74, Y0, 0.1, activeLit > 0);
     }
   });
@@ -1115,7 +1261,19 @@ export function buildArtisanDeliMarket(lot: Lot): void {
   const cream = wc(rgb('#eae2d0'));
   const green = wc(rgb('#2f784c'));
   f.rbox(f.b.s, u0, v0, u1, v1, Y0, h, cream);
-  pitchedRoof(f, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, Y0 + h, 0.11, green, { kind: 'gable', overhang: 0.016 });
+  pitchedRoof(f, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, Y0 + h, 0.11, green, { kind: 'gable', overhang: 0.016, gableWall: cream });
+  // Wrap ground-floor market windows onto +u, -u, and -v so zero walls stay blank
+  for (const side of [1, 2, 3] as const) {
+    windowRows(f, u0, v0, u1, v1, side, [Y0 + 0.034], seed + side * 13, {
+      bays: 3,
+      winH: 0.056,
+      wFrac: 0.56,
+      lit: activeLit,
+      warm: true,
+      noFloors: true,
+      sill: green,
+    });
+  }
   shopfrontUnits(f, u0 + 0.06, u1 - 0.06, v1, Y0, FLOOR_H * 1.05, seed, {
     units: 3,
     lit: activeLit,
@@ -1123,10 +1281,25 @@ export function buildArtisanDeliMarket(lot: Lot): void {
     awnings: false,
   });
   stripedAwning(f, 0, u0 + 0.08, u1 - 0.08, v1 + 0.008, Y0 + FLOOR_H * 0.92, 0.08, green, cream, 0.028);
+  // Core illuminated gable market signboard
+  f.rbox(f.b.s, -hu * 0.34, v1 + 0.004, hu * 0.34, v1 + 0.018, Y0 + h - 0.034, 0.028, green);
+  if (activeLit > 0) {
+    f.face(f.b.e, 0, v1 + 0.019, 0, 1, -hu * 0.28, hu * 0.28, Y0 + h - 0.03, Y0 + h - 0.01, rgb('#ffe8a0'), 2.88, 0.004);
+  }
   detail(f, () => {
+    // Timber awning support posts + hanging warm lanterns + colorful tiered produce stands
+    for (const pu of [u0 + 0.1, u1 - 0.1]) {
+      f.box(f.b.s, pu, Y0, v1 + 0.082, 0.01, FLOOR_H * 0.9, 0.01, wc(rgb('#6b482f')));
+    }
     if (!boarded) {
-      cargoCrates(f, -hu * 0.48, hv * 0.64, Y0, seed, { count: 3, scale: 0.72, barrels: false });
-      cargoCrates(f, hu * 0.44, hv * 0.64, Y0, seed + 5, { count: 2, scale: 0.72, barrels: false });
+      if (activeLit > 0) {
+        for (const lu of [-hu * 0.24, hu * 0.24]) f.box(f.b.e, lu, Y0 + FLOOR_H * 0.84, v1 + 0.052, 0.014, 0.014, 0.014, rgb('#ffe090'), { e: 2.88 });
+      }
+      for (const [pu, col] of [[-hu * 0.22, rgb('#c84432')], [0, rgb('#e0b034')], [hu * 0.22, rgb('#54903c')]] as const) {
+        f.box(f.b.s, pu, Y0, hv * 0.62, 0.072, 0.024, 0.042, wc(rgb('#8c623a')), { top: wc(col) });
+      }
+      cargoCrates(f, -hu * 0.56, hv * 0.64, Y0, seed, { count: 2, scale: 0.68, barrels: false });
+      cargoCrates(f, hu * 0.56, hv * 0.64, Y0, seed + 5, { count: 2, scale: 0.68, barrels: false });
       lampPost(f, hu * 0.76, hv * 0.74, Y0, 0.1, activeLit > 0);
     }
   });
@@ -1140,21 +1313,29 @@ export function buildBiergartenHall(lot: Lot): void {
   const h = FLOOR_H * 1.8;
   const plaster = wc(rgb('#e4d8c0'));
   const timber = wc(rgb('#6b482f'));
+  plinth(f, u0, v0, u1, v1, Y0, 0.026, wc(rgb('#9a9286')), 0.005);
   f.rbox(f.b.s, u0, v0, u1, v1, Y0, h, plaster);
-  pitchedRoof(f, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, Y0 + h, 0.14, wc(rgb('#8c4030')), { kind: 'gable', overhang: 0.02 });
-  windowRows(f, u0, v0, u1, v1, 0, [Y0 + 0.04, Y0 + FLOOR_H * 1.05], seed, {
-    bays: 4,
-    winH: 0.052,
-    wFrac: 0.56,
-    lit: activeLit,
-    warm: true,
-    sill: timber,
-  });
-  // Front timber beer-garden pergola + warm steady festoon lights
-  for (const pu of [-hu * 0.68, 0, hu * 0.68]) {
-    f.box(f.b.s, pu, Y0, hv * 0.72, 0.022, 0.11, 0.022, timber);
+  pitchedRoof(f, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, Y0 + h, 0.14, wc(rgb('#8c4030')), { kind: 'gable', overhang: 0.02, gableWall: plaster });
+  chimneyStack(f, u1 - 0.08, v0 + 0.08, Y0 + h + 0.04, 0.09, wc(rgb('#8c4030')), 0.032);
+  for (const side of [0, 1, 2, 3] as const) {
+    windowRows(f, u0, v0, u1, v1, side, [Y0 + 0.04, Y0 + FLOOR_H * 1.05], seed + side * 7, {
+      bays: side === 0 || side === 2 ? 4 : 3,
+      winH: 0.052,
+      wFrac: 0.56,
+      lit: activeLit,
+      warm: true,
+      sill: timber,
+    });
   }
-  f.rbox(f.b.s, -hu * 0.72, hv * 0.22, hu * 0.72, hv * 0.76, Y0 + 0.112, 0.012, timber);
+  // Open slatted timber beer-garden pergola + warm steady festoon lights
+  for (const pu of [-hu * 0.68, 0, hu * 0.68]) {
+    f.box(f.b.s, pu, Y0, hv * 0.72, 0.02, 0.11, 0.02, timber);
+    f.rbox(f.b.s, pu - 0.008, hv * 0.14, pu + 0.008, hv * 0.74, Y0 + 0.11, 0.01, timber);
+  }
+  for (let k = 0; k < 4; k++) {
+    const rv = hv * 0.22 + (k / 3) * (hv * 0.5);
+    f.rbox(f.b.s, -hu * 0.72, rv - 0.008, hu * 0.72, rv + 0.008, Y0 + 0.12, 0.009, timber);
+  }
   if (activeLit > 0) {
     for (const lu of [-hu * 0.44, 0, hu * 0.44]) {
       f.box(f.b.e, lu, Y0 + 0.1, hv * 0.68, 0.02, 0.016, 0.02, rgb('#ffe08c'), { e: 2.85 });
@@ -1162,8 +1343,16 @@ export function buildBiergartenHall(lot: Lot): void {
   }
   detail(f, () => {
     if (!boarded) {
-      f.rbox(f.b.s, -hu * 0.48, hv * 0.4, -hu * 0.12, hv * 0.56, Y0, 0.028, wc(rgb('#a87242')));
-      f.rbox(f.b.s, hu * 0.12, hv * 0.4, hu * 0.48, hv * 0.56, Y0, 0.028, wc(rgb('#a87242')));
+      // Perimeter beer-garden timber fence + full picnic tables with benches + oak kegs + pub bracket sign
+      fence(f, -hu * 0.84, hv * 0.14, hu * 0.84, hv * 0.86, 0.032, timber, hu * 0.44, Y0);
+      for (const tu of [-hu * 0.34, hu * 0.34]) {
+        f.box(f.b.s, tu, Y0, hv * 0.48, 0.12, 0.028, 0.052, wc(rgb('#a87242')));
+        f.box(f.b.s, tu, Y0, hv * 0.41, 0.11, 0.016, 0.018, wc(rgb('#8c5c34')));
+        f.box(f.b.s, tu, Y0, hv * 0.55, 0.11, 0.016, 0.018, wc(rgb('#8c5c34')));
+      }
+      cargoCrates(f, -hu * 0.72, hv * 0.34, Y0, seed, { count: 2, scale: 0.62, barrels: true });
+      f.box(f.b.m, u1 + 0.018, Y0 + FLOOR_H * 1.1, v1 - 0.03, 0.036, 0.006, 0.006, wc(rgb('#363c42')));
+      f.box(f.b.s, u1 + 0.024, Y0 + FLOOR_H * 0.84, v1 - 0.03, 0.026, 0.024, 0.006, wc(rgb('#caa042')));
     }
   });
 }
@@ -1188,21 +1377,39 @@ export function buildDecoRooftopLounge(lot: Lot): void {
     boarded,
     clutter: false,
   }, seed);
-  // Brass entrance marquee + warm glow soffit
+  // Brass entrance marquee + warm glow soffit + vertical Deco neon blade sign
   f.rbox(f.b.m, -hu * 0.38, v1 + 0.008, hu * 0.38, v1 + 0.11, Y0 + FLOOR_H * 0.96, 0.022, brass);
   if (activeLit > 0) {
     f.face(f.b.e, 0, v1 + 0.11, 0, 1, -hu * 0.32, hu * 0.32, Y0 + FLOOR_H * 0.965, Y0 + FLOOR_H * 0.985, rgb('#ffbe78'), 2.85, 0.004);
   }
-  // Rooftop velvet-and-brass sky lounge pergola
+  f.box(f.b.m, hu * 0.52, Y0 + FLOOR_H * 1.1, v1 + 0.024, 0.018, FLOOR_H * 1.05, 0.036, velvet, { top: brass });
+  if (activeLit > 0) {
+    f.box(f.b.e, hu * 0.52, Y0 + FLOOR_H * 1.16, v1 + 0.026, 0.022, FLOOR_H * 0.88, 0.026, rgb('#ff74b8'), { e: 3.88 });
+  }
+  // Rooftop teak deck + velvet-and-brass sky lounge pergola + illuminated sky-bar counter
   parapet(f, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, topY + 0.004, 0.022, 0.016, brass);
+  f.rbox(f.b.s, u0 + 0.04, v0 + 0.04, u1 - 0.04, v1 - 0.04, topY + 0.004, 0.006, wc(rgb('#8c6240')));
   f.rbox(f.b.s, -hu * 0.46, -hv * 0.38, hu * 0.46, hv * 0.12, topY + 0.075, 0.014, velvet);
   for (const pu of [-hu * 0.42, hu * 0.42]) {
-    f.box(f.b.m, pu, topY + 0.004, -hv * 0.34, 0.016, 0.071, 0.016, brass);
-    f.box(f.b.m, pu, topY + 0.004, hv * 0.08, 0.016, 0.071, 0.016, brass);
+    f.box(f.b.m, pu, topY + 0.01, -hv * 0.34, 0.016, 0.065, 0.016, brass);
+    f.box(f.b.m, pu, topY + 0.01, hv * 0.08, 0.016, 0.065, 0.016, brass);
   }
   if (activeLit > 0) {
     f.box(f.b.e, 0, topY + 0.06, -hv * 0.13, 0.05, 0.014, 0.05, rgb('#ffdca0'), { e: 2.8 });
   }
+  detail(f, () => {
+    if (!boarded) {
+      // Rooftop illuminated sky-bar counter, velvet banquettes, planters + street velvet-rope stanchions & Deco lamps
+      f.rbox(f.b.s, -hu * 0.28, -hv * 0.28, hu * 0.28, -hv * 0.18, topY + 0.01, 0.032, velvet, { top: brass });
+      if (activeLit > 0) f.face(f.b.e, 0, -hv * 0.18, 0, 1, -hu * 0.24, hu * 0.24, topY + 0.014, topY + 0.034, rgb('#ffd88a'), 2.86, 0.003);
+      for (const sgn of [-1, 1]) {
+        f.box(f.b.s, sgn * hu * 0.26, topY + 0.01, hv * 0.02, 0.08, 0.024, 0.04, velvet);
+        f.box(f.b.s, sgn * (u1 - 0.1), topY + 0.01, v1 - 0.1, 0.044, 0.022, 0.044, stone, { top: wc(rgb('#467a3e')) });
+        f.cyl(f.b.m, sgn * hu * 0.24, Y0, hv * 0.72, 0.008, 0.04, brass, 6);
+        lampPost(f, sgn * hu * 0.64, hv * 0.74, Y0, 0.11, activeLit > 0);
+      }
+    }
+  });
 }
 
 /** 36. Glass-Domed Galleria & Flagship Store (`boutique_arcade` / `department_store` variant): arched arcade + central dome. */
@@ -1226,14 +1433,33 @@ export function buildDomedGalleriaStore(lot: Lot): void {
     boarded,
     clutter: false,
   }, seed);
-  // Signature central glass-and-iron skylight dome
+  // Belt cornice + rooftop perimeter parapet + 4 corner cupolas + central glass-and-iron skylight dome with lit lantern
+  cornice(f, u0, v0, u1, v1, Y0 + 0.028 + FLOOR_H * 1.48, trim, 0.014, 0.018);
+  parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, topY + 0.004, 0.024, 0.018, trim);
   const dR = Math.min(u1 - u0, v1 - v0) * 0.28;
-  f.cyl(f.b.s, 0, topY + 0.004, -hv * 0.16, dR * 1.08, 0.036, trim, 12);
-  f.dome(f.b.g, 0, topY + 0.041, -hv * 0.16, dR, wc(rgb('#7eb4cc')), 12, 5, 0.85);
-  // Grand arched central entrance portal cleanly proud of shopfront
-  archFace(f, f.b.g, 0, v1, 0, 1, 0, 0.12, Y0 + 0.036, Y0 + FLOOR_H * 1.35, wc(rgb('#6898b4')), activeLit > 0 ? 0.22 : 0, 0.012, 8);
+  const domeV = -hv * 0.16;
+  f.cyl(f.b.s, 0, topY + 0.004, domeV, dR * 1.08, 0.036, trim, 12);
+  f.dome(f.b.g, 0, topY + 0.041, domeV, dR, wc(rgb('#7eb4cc')), 12, 5, 0.85);
+  const lantY = topY + 0.041 + dR * 0.85 - 0.01;
+  f.cyl(f.b.g, 0, lantY, domeV, dR * 0.24, 0.044, wc(rgb('#546674')), 8, dR * 0.24, undefined, activeLit > 0 ? 2.88 : 0);
+  f.cyl(f.b.m, 0, lantY + 0.044, domeV, dR * 0.28, 0.032, wc(rgb('#4d5860')), 8, 0.006);
+  // Flanking striped retail awnings + grand arched central entrance portal cleanly proud of shopfront
+  const awCol = wc(rgb('#2f5d6b'));
+  if (!boarded && u1 - 0.18 > 0.14) {
+    stripedAwning(f, 0, u0 + 0.04, -0.16, v1 + 0.008, Y0 + FLOOR_H * 1.02, 0.06, awCol, trim, 0.022);
+    stripedAwning(f, 0, 0.16, u1 - 0.04, v1 + 0.008, Y0 + FLOOR_H * 1.02, 0.06, awCol, trim, 0.022);
+  }
+  archFace(f, f.b.g, 0, v1, 0, 1, 0, 0.12, Y0 + 0.036, Y0 + FLOOR_H * 1.35, wc(rgb('#546c7c')), activeLit > 0 ? 2.75 : 0, 0.012, 8);
   detail(f, () => {
+    // 4 corner rooftop finials + forecourt stone planters
+    for (const [cu, cv] of [[u0 + 0.06, v0 + 0.06], [u1 - 0.06, v0 + 0.06], [u0 + 0.06, v1 - 0.06], [u1 - 0.06, v1 - 0.06]]) {
+      f.cyl(f.b.s, cu, topY + 0.028, cv, 0.026, 0.042, trim, 6, 0.006);
+    }
     if (!boarded) {
+      for (const sgn of [-1, 1]) {
+        f.box(f.b.s, sgn * hu * 0.34, Y0, hv * 0.72, 0.044, 0.024, 0.044, trim);
+        f.box(f.b.s, sgn * hu * 0.34, Y0 + 0.024, hv * 0.72, 0.034, 0.018, 0.034, wc(rgb('#467a3e')));
+      }
       lampPost(f, -hu * 0.68, hv * 0.72, Y0, 0.11, activeLit > 0);
       lampPost(f, hu * 0.68, hv * 0.72, Y0, 0.11, activeLit > 0);
     }

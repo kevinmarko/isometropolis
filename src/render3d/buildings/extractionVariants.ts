@@ -54,7 +54,7 @@ interface Ctx {
 }
 
 function ctx(lot: Lot, k: number): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   return {
     f: lot.f,
     s: lot.f.b.s,
@@ -84,10 +84,10 @@ const MARBLE = rgb('#ece6d8');
 /* Shared helpers                                                                              */
 /* ------------------------------------------------------------------------------------------ */
 
-/** A lamp or glow box that stays on at night (e = 1). Draws nothing when the lot is dark. Outside detail(). */
+/** A lamp or glow box that stays on steadily at night (e = 2.82). Draws nothing when dark. Outside detail(). */
 function glow(f: Frame, u: number, y: number, v: number, su: number, sy: number, sv: number, lit: number, col: RGB = LAMP): void {
   if (lit <= 0) return;
-  f.box(f.b.e, u, y, v, su, sy, sv, col, { e: 1 });
+  f.box(f.b.e, u, y, v, su, sy, sv, col, { e: 2.82 });
 }
 
 /** Square beam (4 side quads, no ends) between two local points a and b, width w. */
@@ -189,9 +189,9 @@ export function buildLogClearing(lot: Lot): void {
   brushShelter(f, -hu + 0.08, -hu + 0.08 + lw, lv0, lv1, 0.12, roof, side, post);
   if (hu - 0.1 - lw > 0.02) brushShelter(f, hu - 0.1 - lw, hu - 0.1, lv0 + 0.02, lv1, 0.1, shade(roof, 1.08), side, post);
 
-  // camp fire: stone ring with an ash bed, flames only while the camp is lit
+  // camp fire: stone ring with an ash bed, steady warm flames (e = 2.85) only while the camp is lit
   f.cyl(s, fu, Y0 + 0.003, fv, 0.038, 0.012, wc(P.limestone[3]), 7, 0.032, wc(ASH));
-  if (lit > 0) f.cyl(f.b.e, fu, Y0 + 0.015, fv, 0.018, 0.04, FIRE, 5, 0, undefined, 1);
+  if (lit > 0) f.cyl(f.b.e, fu, Y0 + 0.015, fv, 0.018, 0.04, FIRE, 5, 0, undefined, 2.85);
   else if (!boarded) detail(f, () => f.hcylU(s, fu - 0.02, fu + 0.02, fv, Y0 + 0.02, 0.006, wc(P.timber), 5, true));
 
   // felled trunks: a big pile at the front right, a smaller one at the front left
@@ -249,6 +249,11 @@ export function buildWaterSawmill(lot: Lot): void {
   windowRows(f, hu0, hv0, hu1, hv1, sg > 0 ? 3 : 1, rows, seed + 1, { bays: 2, wFrac: 0.4, winH: 0.038, lit: lit * 0.6, noFloors: true });
   const roofCol = wc(era <= 2 ? P.thatch : era === 3 ? pick([P.terracottaDark, P.slate], r(4212)) : rgb('#8c9399'));
   pitchedRoof(f, hu0, hv0, hu1, hv1, base + wallH, 0.085, roofCol, { kind: 'gable', ridgeU: true, overhang: 0.018, trim: wc(P.timber), gableWall: timber });
+  // brick sawdust-burner chimney opposite the waterwheel end (distinct historic mill silhouette)
+  const cu = sg > 0 ? hu0 + 0.065 : hu1 - 0.065;
+  const cv = (hv0 + hv1) / 2 - 0.03;
+  f.box(s, cu, base + wallH + 0.02, cv, 0.036, 0.155, 0.036, stone, { top: DARK });
+  f.box(s, cu, base + wallH + 0.175, cv, 0.044, 0.012, 0.044, shade(stone, 0.85));
   // big doors on the front, lantern beside them (the light that stays on)
   const dm = (hu0 + hu1) / 2 - sg * 0.04;
   f.face(s, dm, hv1, 0, 1, -0.04, 0.04, base, base + 0.075, wc(P.timber), 0, 0.003);
@@ -270,7 +275,10 @@ export function buildWaterSawmill(lot: Lot): void {
     for (let tv = fv0 + 0.03; tv < wv - wr - 0.01; tv += 0.07) {
       f.box(s, wu - 0.014, Y0, tv, 0.008, fy - Y0, 0.008, wc(P.timber));
       f.box(s, wu + 0.014, Y0, tv, 0.008, fy - Y0, 0.008, wc(P.timber));
+      f.box(s, wu, Y0 + (fy - Y0) * 0.55, tv, 0.034, 0.007, 0.007, wc(P.timber));
     }
+    // flume sluice gate frame near the wheel drop
+    f.box(m, wu, fy + 0.016, fv1 - 0.03, 0.044, 0.032, 0.006, P.steelDark);
   });
 
   // yard: log deck and stickered boards
@@ -311,9 +319,9 @@ export function buildGroveHarvester(lot: Lot): void {
   f.cyl(s, hc, Y0, vc, 0.2, 0.006, wc(MARBLE), 12);
   const wood = wc(tintCol(lot, LIVING_WOOD, 4251, 0.5));
   f.dome(s, hc, Y0 + 0.006, vc, 0.16, wood, 10, 3, 0.85);
-  // entrance porch with a warm door
+  // entrance porch with smoked warm doorway (steady 2.75)
   f.box(s, hc, Y0 + 0.006, vc + 0.15, 0.07, 0.07, 0.04, shade(wood, 0.85), { top: wc(GOLD) });
-  if (lit > 0) f.face(f.b.e, hc, vc + 0.17, 0, 1, -0.022, 0.022, Y0 + 0.006, Y0 + 0.056, LAMP, 0.95, 0.002);
+  if (lit > 0) f.face(f.b.g, hc, vc + 0.17, 0, 1, -0.022, 0.022, Y0 + 0.006, Y0 + 0.056, rgb('#4a3e30'), 2.75, 0.002);
   else f.face(s, hc, vc + 0.17, 0, 1, -0.022, 0.022, Y0 + 0.006, Y0 + 0.056, DARK, 0, 0.002);
   detail(f, () => {
     // woven ribs over the dome
@@ -333,7 +341,7 @@ export function buildGroveHarvester(lot: Lot): void {
     f.cyl(s, tu, Y0, tv, 0.032, th, wood, 6, 0.018);
     const crown = wc(pick(CROWN_COLS, r(4255 + i)));
     f.ellipsoid(s, tu, Y0 + th + 0.04, tv, 0.11 * k, 0.075 * k, 0.11 * k, crown, 8, 4);
-    if (lit > 0) f.box(f.b.e, tu + 0.05 * k, Y0 + th - 0.035, tv, 0.016, 0.022, 0.016, rgb('#ffd27a'), { e: 1 });
+    if (lit > 0) f.box(f.b.e, tu + 0.05 * k, Y0 + th - 0.035, tv, 0.016, 0.022, 0.016, rgb('#ffd27a'), { e: 2.86 });
     else f.box(s, tu + 0.05 * k, Y0 + th - 0.035, tv, 0.016, 0.022, 0.016, wc(rgb('#b8954a')));
   });
 
@@ -432,16 +440,18 @@ export function buildOpenPit(lot: Lot): void {
     detail(f, () => {
       f.box(m, cu, Y0 + 0.07, cvb + 0.08, 0.002, ay - Y0 - 0.07, 0.002, P.steelDark);
       strut(f, m, apex, [cu, levels[0], cvb - 0.06], 0.003, P.steelDark);
+      // crane windlass drum between shear legs
+      f.hcylU(s, cu - 0.045, cu + 0.045, cvb, levels[0] + 0.032, 0.012, wc(P.wood), 6, true);
     });
     f.box(s, cu, Y0 + 0.04, cvb + 0.08, 0.035, 0.03, 0.035, top, { top: shade(top, 1.06) });
     const bu = hu - 0.16, bv = hv - 0.13;
     for (let k = 0; k < 3; k++) f.box(s, bu - 0.05 + k * 0.05, Y0, bv, 0.044, 0.04, 0.06, shade(top, 1.04 - k * 0.04), { top: shade(top, 1.1) });
     f.box(s, bu - 0.025, Y0 + 0.04, bv, 0.044, 0.036, 0.06, shade(top, 0.98), { top: shade(top, 1.1) });
-    // rubble heap at the front left, lantern on a post at the gate
+    // rubble heap at the front left, lantern on a post at the gate (steady 2.82)
     f.cyl(s, -hu + 0.14, Y0, hv - 0.12, 0.075, 0.05, wc(shade(top, 0.85)), 7, 0.008);
     if (lit > 0) {
       detail(f, () => f.box(m, 0.0, Y0, hv - 0.06, 0.008, 0.08, 0.008, P.timber));
-      f.box(f.b.e, 0.0, Y0 + 0.08, hv - 0.06, 0.016, 0.018, 0.016, FIRE, { e: 1 });
+      f.box(f.b.e, 0.0, Y0 + 0.08, hv - 0.06, 0.016, 0.018, 0.016, FIRE, { e: 2.82 });
     }
     return;
   }
@@ -462,10 +472,10 @@ export function buildOpenPit(lot: Lot): void {
   glow(f, cu - 0.067, Y0 + 0.075, cv, 0.006, 0.014, 0.03, lit, rgb('#fff1c9'));
   // ore stockpile at the front left
   f.cyl(s, -hu + 0.14, Y0, hv - 0.12, 0.085, 0.085, wc(shade(top, 0.85)), 8, 0.008);
-  // floodlight mast
+  // floodlight mast (steady industrial lamp e = 2.82)
   if (lit > 0) {
     detail(f, () => f.cyl(m, 0.0, Y0, hv - 0.06, 0.005, 0.2, P.steel, 5));
-    f.box(f.b.e, 0.0, Y0 + 0.2, hv - 0.06, 0.03, 0.012, 0.03, rgb('#fff1c9'), { e: 1 });
+    f.box(f.b.e, 0.0, Y0 + 0.2, hv - 0.06, 0.03, 0.012, 0.03, rgb('#fff1c9'), { e: 2.82 });
   }
   if (!boarded) detail(f, () => f.box(s, -0.1, Y0 + 0.006, hv - 0.08, 0.06, 0.03, 0.035, wc(P.white), { top: wc(P.red) }));
 }
@@ -504,8 +514,8 @@ export function buildCrystalRig(lot: Lot): void {
     const col = wc(pick(CRYSTAL_COLS, r(4331 + i)));
     const base = Y0 + 0.04;
     const tip: V3 = [oc + du + lean, base + h, ov + dv + lean * 0.5];
-    // the central shard is the glowing core while the rig runs
-    if (i === 0 && lit > 0) shard(f, f.b.e, oc + du, base, ov + dv, tip, rr, rgb('#f2e4ff'), 0.95);
+    // the central shard is a steady pure-hue violet crystal core (e = 3.75) while the rig runs
+    if (i === 0 && lit > 0) shard(f, f.b.e, oc + du, base, ov + dv, tip, rr, rgb('#d6b8ff'), 3.75);
     else shard(f, g, oc + du, base, ov + dv, tip, rr, col);
   });
 
@@ -519,14 +529,21 @@ export function buildCrystalRig(lot: Lot): void {
   f.cyl(m, oc, cy - 0.01, ov, 0.06, 0.03, gold, 8);
   f.cyl(m, oc, cy + 0.02, ov, 0.03, 0.05, wc(MARBLE), 6, 0.012);
   f.cyl(m, oc, Y0 + 0.33, ov, 0.012, cy - 0.01 - (Y0 + 0.33), wc(P.steel), 6);
-  if (lit > 0) f.cyl(f.b.e, oc, cy + 0.006, ov, 0.062, 0.008, rgb('#ffe2a0'), 8, 0.062, undefined, 1);
+  if (lit > 0) f.cyl(f.b.e, oc, cy + 0.006, ov, 0.062, 0.008, rgb('#ffe2a0'), 8, 0.062, undefined, 2.86);
+  detail(f, () => {
+    // tripod leg base collars
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2 + 0.5;
+      f.cyl(s, oc + Math.cos(a) * 0.22, Y0, ov + Math.sin(a) * 0.2, 0.022, 0.018, wc(MARBLE), 6);
+    }
+  });
 
   // control pavilion on a hexagonal plinth at the front left
   const pu = -hu + 0.17, pv = hv - 0.17;
   f.cyl(s, pu, Y0, pv, 0.11, 0.02, wc(MARBLE), 6);
   f.cyl(s, pu, Y0 + 0.02, pv, 0.06, 0.07, wc(shade(MARBLE, 0.96)), 6);
   f.dome(s, pu, Y0 + 0.09, pv, 0.062, gold, 6, 2, 0.8);
-  if (lit > 0) f.face(f.b.e, pu, pv + 0.052, 0, 1, -0.022, 0.022, Y0 + 0.045, Y0 + 0.07, rgb('#ffe2a0'), 0.9, 0.003);
+  if (lit > 0) f.face(f.b.g, pu, pv + 0.052, 0, 1, -0.022, 0.022, Y0 + 0.045, Y0 + 0.07, rgb('#4a5460'), 2.74, 0.003);
   else f.face(s, pu, pv + 0.052, 0, 1, -0.022, 0.022, Y0 + 0.045, Y0 + 0.07, P.winDay, 0, 0.003);
   // crates and a hover sledge
   if (!boarded) {
@@ -570,15 +587,15 @@ export function buildBloomery(lot: Lot): void {
   const clay = wc(CLAY);
   f.cyl(s, fu, Y0, fv, 0.05, 0.12, clay, 8, 0.03, wc(shade(CLAY, 0.6)));
   if (lit > 0) {
-    f.box(f.b.e, fu, Y0, fv + 0.046, 0.022, 0.024, 0.006, FIRE, { e: 1 });
-    f.cyl(f.b.e, fu, Y0 + 0.12, fv, 0.018, 0.006, EMBER, 6, 0.018, undefined, 0.95);
+    f.box(f.b.e, fu, Y0, fv + 0.046, 0.022, 0.024, 0.006, FIRE, { e: 2.86 });
+    f.cyl(f.b.e, fu, Y0 + 0.12, fv, 0.018, 0.006, EMBER, 6, 0.018, undefined, 2.82);
   } else {
     f.box(s, fu, Y0, fv + 0.046, 0.022, 0.024, 0.006, DARK);
   }
   detail(f, () => {
-    // bellows behind the furnace
+    // timber tie beam across shelter posts, bellows behind the furnace, tuyere
+    f.box(s, fu, Y0 + sh - 0.01, fv + sd, sw * 2 + 0.012, 0.012, 0.014, timb);
     for (const du of [-0.03, 0.03]) f.box(s, fu + du, Y0, fv - 0.075, 0.026, 0.016, 0.04, wc(rgb('#6b4a30')), { top: wc(rgb('#8a6a48')) });
-    // tuyere
     f.box(m, fu, Y0 + 0.012, fv - 0.05, 0.008, 0.008, 0.03, wc(CLAY));
   });
 
@@ -627,7 +644,7 @@ export function buildHammerSmithy(lot: Lot): void {
   // hearth door glowing on the front
   const dm = (su0 + su1) / 2;
   f.face(s, dm, sv1, 0, 1, -0.036, 0.036, Y0, Y0 + 0.072, stone, 0, 0.003);
-  if (lit > 0) f.face(f.b.e, dm, sv1, 0, 1, -0.027, 0.027, Y0, Y0 + 0.062, EMBER, 0.95, 0.006);
+  if (lit > 0) f.face(f.b.e, dm, sv1, 0, 1, -0.027, 0.027, Y0, Y0 + 0.062, EMBER, 2.82, 0.006);
   else f.face(s, dm, sv1, 0, 1, -0.027, 0.027, Y0, Y0 + 0.062, DARK, 0, 0.006);
 
   // waterwheel in the race at the front, axle across to the trip hammer
@@ -681,7 +698,7 @@ export function buildStarForge(lot: Lot): void {
   const hu0 = -0.2, hu1 = 0.2, hv0 = -hv + 0.06, hv1 = hv0 + 0.12;
   f.rbox(s, hu0, hv0, hu1, hv1, Y0, 0.1, marble, { top: shade(marble, 0.9) });
   f.rbox(s, hu0 - 0.006, hv0 - 0.006, hu1 + 0.006, hv1 + 0.006, Y0 + 0.1, 0.014, gold);
-  if (lit > 0) f.face(f.b.e, 0, hv1, 0, 1, -0.05, 0.05, Y0, Y0 + 0.07, rgb('#ffd890'), 0.9, 0.003);
+  if (lit > 0) f.face(f.b.g, 0, hv1, 0, 1, -0.05, 0.05, Y0, Y0 + 0.07, rgb('#4a5460'), 2.75, 0.003);
   else f.face(s, 0, hv1, 0, 1, -0.05, 0.05, Y0, Y0 + 0.07, P.winDay, 0, 0.003);
 
   // dais
@@ -704,7 +721,7 @@ export function buildStarForge(lot: Lot): void {
   ring((a) => [dc + Math.cos(a) * R * 0.85, yc + Math.sin(a) * R * 0.85, dv]);
   for (const du of [-1, 1]) f.box(m, dc + du * R, Y0 + 0.032, dv, 0.014, yc - Y0 - 0.032, 0.014, gold);
   // the star
-  if (lit > 0) f.ellipsoid(f.b.e, dc, yc, dv, 0.055, 0.055, 0.055, rgb('#fff0c0'), 8, 4, 1);
+  if (lit > 0) f.ellipsoid(f.b.e, dc, yc, dv, 0.055, 0.055, 0.055, rgb('#fff0c0'), 8, 4, 2.92);
   else f.ellipsoid(s, dc, yc, dv, 0.055, 0.055, 0.055, wc(rgb('#9c8a6a')), 8, 4);
   // anvil before the star
   f.box(s, dc, Y0 + 0.032, dv + 0.2, 0.07, 0.035, 0.04, wc(rgb('#3a3e46')), { top: gold });

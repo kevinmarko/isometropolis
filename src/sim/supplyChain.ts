@@ -1729,6 +1729,7 @@ class SupplyChainScratch {
         const isHub =
           ind.structure === 'warehouse' ||
           ind.structure === 'freight_depot' ||
+          ind.structure === 'logistics_hub' ||
           (ind.structure === 'cargo_seaport' && !ind.blockaded);
         if (isHub) anyBypass = true;
         this.collectBuildingLayerAnchors(ind, this.scratchRail, this.scratchWater);

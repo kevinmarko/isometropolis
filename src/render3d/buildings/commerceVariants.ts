@@ -30,7 +30,6 @@ import {
   RGB,
   band,
   car,
-  clockFace,
   cornice,
   curtainTower,
   detail,
@@ -59,7 +58,7 @@ interface Ctx {
 }
 
 function ctx(lot: Lot, k: number): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   return {
     f: lot.f,
     s: lot.f.b.s,
@@ -73,13 +72,28 @@ function ctx(lot: Lot, k: number): Ctx {
 
 const Y0 = 0.008;
 const LAMP = rgb('#ffe9b8');
-const WARM_WIN = rgb('#ffd9a0');
+const SMOKED_WIN = rgb('#4a5460');
 const GLASS = rgb('#86a2b4');
 const DARK = rgb('#26292e');
 
-/** Lamp that stays on at night (e = 1); outside detail() so it shows at far zoom. */
+/** Lamp that stays on steadily at night (e = 2.88); outside detail() so it shows at far zoom. */
 function lamp(f: Frame, u: number, v: number, y: number, lit: number, col: RGB = LAMP): void {
-  if (lit > 0) f.box(f.b.e, u, y, v, 0.018, 0.014, 0.018, col, { e: 1 });
+  if (lit > 0) f.box(f.b.e, u, y, v, 0.018, 0.014, 0.018, col, { e: 2.88 });
+}
+
+/** Lean 8-segment steady architectural clock dial (e = 2.86, zero neon flicker). */
+function steadyClockFace(f: Frame, cu: number, cv: number, nu: number, nv: number, y: number, r: number, isLit: boolean): void {
+  const tu = nv, tv = -nu;
+  const c: [number, number, number] = [cu + nu * 0.006, y, cv + nv * 0.006];
+  const seg = 8;
+  const dialCol = isLit ? rgb('#efe6c8') : shade(rgb('#efe6c8'), 0.72);
+  for (let i = 0; i < seg; i++) {
+    const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+    const p = (a: number): [number, number, number] => [c[0] + tu * Math.cos(a) * r, y + Math.sin(a) * r, c[2] + tv * Math.cos(a) * r];
+    f.tri(isLit ? f.b.e : f.b.s, c, p(a0), p(a1), dialCol, isLit ? 2.86 : 0);
+  }
+  f.face(f.b.s, cu, cv, nu, nv, -r * 0.08, r * 0.08, y - r * 0.05, y + r * 0.78, rgb('#2a2a2a'), 0, 0.0085);
+  f.face(f.b.s, cu, cv, nu, nv, -r * 0.05, r * 0.56, y - r * 0.06, y + r * 0.06, rgb('#2a2a2a'), 0, 0.0095);
 }
 
 /** Cheap deterministic 0..1 from integers (window lighting patterns). */
@@ -151,7 +165,7 @@ export function buildPalazzoBank(lot: Lot): void {
         const tc = -span / 2 + (i + 0.5) * bw;
         const hw = Math.min(0.026, bw * 0.24) * (fl === 0 ? 1 : 0.85);
         const on = lit > 0 && h01(seed + i * 7 + k * 3, fl) < 0.55;
-        archFace(f, on ? f.b.e : s, cu, cv, nu, nv, tc, hw, yb + 0.022, yb + fH * (fl === 0 ? 0.86 : 0.78), on ? WARM_WIN : P.winDay, on ? 0.7 : 0, 0.004, 4);
+        archFace(f, on ? f.b.g : s, cu, cv, nu, nv, tc, hw, yb + 0.022, yb + fH * (fl === 0 ? 0.86 : 0.78), on ? SMOKED_WIN : P.winDay, on ? 2.68 : 0, 0.004, 4);
       }
     }
   }
@@ -214,10 +228,11 @@ export function buildJewelBoxBank(lot: Lot): void {
     const y0 = base + 0.05;
     archFace(f, s, cu, cv, nu, nv, 0, hw + 0.022, y0 - 0.014, archTop + 0.02, terra, 0, 0.003, 8);
     const on = lit > 0;
-    archFace(f, on ? f.b.e : f.b.g, cu, cv, nu, nv, 0, hw, y0, archTop, on ? WARM_WIN : GLASS, on ? 0.75 : 0, 0.006, 8);
-    // stained-glass mullions
+    archFace(f, f.b.g, cu, cv, nu, nv, 0, hw, y0, archTop, on ? rgb('#556b78') : GLASS, on ? 2.65 : 0, 0.006, 8);
+    // stained-glass mullions & horizontal transom bar
     detail(f, () => {
       for (const t of [-hw * 0.5, 0, hw * 0.5]) f.face(m, cu, cv, nu, nv, t - 0.003, t + 0.003, y0, archTop - hw * 0.4, P.steelDark, 0, 0.008);
+      f.face(m, cu, cv, nu, nv, -hw * 0.92, hw * 0.92, archTop - hw * 0.46, archTop - hw * 0.42, P.steelDark, 0, 0.0085);
     });
   }
   // ornament frieze and mosaic band under the cornice
@@ -226,6 +241,9 @@ export function buildJewelBoxBank(lot: Lot): void {
   const top = cornice(f, u0, v0, u1, v1, base + H, shade(terra, 0.9), 0.022, 0.022);
   detail(f, () => {
     for (const [cu, cv] of [[u0, v1], [u1, v1], [u1, v0]] as const) f.box(s, cu, base + H - 0.07, cv, 0.03, 0.045, 0.03, terra);
+    // sandstone entrance step & bronze door surround lintel
+    f.box(s, u0 + 0.055, Y0, v1 + 0.014, 0.068, 0.012, 0.022, sand);
+    f.box(m, u0 + 0.055, base + 0.09, v1 + 0.008, 0.06, 0.01, 0.012, wc(rgb('#7a5a2a')));
   });
   // the door on the front, left of the arch, under a bronze lantern
   f.face(s, u0 + 0.055, v1, 0, 1, -0.024, 0.024, base, base + 0.09, wc(P.door), 0, 0.004);
@@ -285,14 +303,16 @@ export function buildDriveUpBank(lot: Lot): void {
   f.rbox(s, pu0, pv0, pu1, pv1, Y0, 0.012, concrete);
   const gy = Y0 + 0.012, gh = 0.11;
   const on = lit > 0;
-  // the glass box: warm interior glow at night, sky reflections by day
-  f.rbox(on ? f.b.e : f.b.g, pu0 + 0.012, pv0 + 0.012, pu1 - 0.012, pv1 - 0.012, gy, gh, on ? rgb('#f3e3c0') : GLASS, on ? { e: 0.55 } : {});
+  // the glass box: sleek reflective glass by day, steady warm architectural glow at night (2.55)
+  f.rbox(f.b.g, pu0 + 0.012, pv0 + 0.012, pu1 - 0.012, pv1 - 0.012, gy, gh, on ? rgb('#587080') : GLASS, on ? { e: 2.55 } : {});
   detail(f, () => {
     const n = Math.max(2, Math.round((pu1 - pu0) / 0.07));
     for (let i = 1; i < n; i++) {
       const u = pu0 + 0.012 + ((pu1 - pu0 - 0.024) * i) / n;
       f.box(m, u, gy, pv1 - 0.012, 0.006, gh, 0.006, P.steelDark);
     }
+    // horizontal transom rail across front glazing
+    f.box(m, (pu0 + pu1) / 2, gy + gh * 0.68, pv1 - 0.011, pu1 - pu0 - 0.024, 0.005, 0.006, P.steelDark);
   });
   // the roof slab, carried on over the lanes to a row of steel posts
   const roofY = gy + gh;
@@ -309,12 +329,14 @@ export function buildDriveUpBank(lot: Lot): void {
     for (const lu of [pu1 + laneW / 2, iu + island / 2 + laneW / 2]) {
       if (lu > lu1 - 0.02) continue;
       for (let k = 0; k < 3; k++) f.flat(s, lu - 0.004, pv0 + 0.04 + k * 0.1, lu + 0.004, pv0 + 0.08 + k * 0.1, Y0 + 0.0015, P.white);
+      // recessed canopy downlight over each drive-up lane
+      if (on) f.box(f.b.e, lu, roofY - 0.004, (pv0 + pv1) / 2, 0.018, 0.004, 0.018, LAMP, { e: 2.78 });
     }
   });
 
-  // pylon sign at the kerb: the night light
+  // pylon sign at the kerb: steady backlit corporate sign (2.92)
   f.box(s, su, Y0, sv, 0.034, 0.2, 0.014, wc(SIGN_BLUE));
-  f.face(on ? f.b.e : s, su, sv + 0.007, 0, 1, -0.013, 0.013, Y0 + 0.13, Y0 + 0.19, on ? SIGN_FACE : shade(SIGN_FACE, 0.7), on ? 1 : 0, 0.002);
+  f.face(on ? f.b.e : s, su, sv + 0.007, 0, 1, -0.013, 0.013, Y0 + 0.13, Y0 + 0.19, on ? SIGN_FACE : shade(SIGN_FACE, 0.7), on ? 2.92 : 0, 0.002);
 
   // car park behind (at most four cars), planters along the front
   const backV = pv0 - (-hv + 0.06);
@@ -372,8 +394,9 @@ export function buildBrickBourse(lot: Lot): void {
       if (pu > tu0 - 0.03 && pu < tu1 + 0.03 && pv > tv0 - 0.03 && pv < tv1 + 0.03) continue;
       const hw = Math.min(0.022, bw * 0.26);
       const on1 = lit > 0 && h01(seed + i, k) < 0.6;
-      f.face(on1 ? f.b.e : s, cu, cv, nu, nv, tc - hw, tc + hw, base + 0.03, base + FLOOR_H - 0.02, on1 ? WARM_WIN : P.winDay, on1 ? 0.7 : 0, 0.004);
-      archFace(f, s, cu, cv, nu, nv, tc, hw * 0.8, base + FLOOR_H + 0.02, base + hallH - 0.03, P.winDay, 0, 0.004, 4);
+      const on2 = lit > 0 && h01(seed + i + 17, k + 3) < 0.45;
+      f.face(on1 ? f.b.g : s, cu, cv, nu, nv, tc - hw, tc + hw, base + 0.03, base + FLOOR_H - 0.02, on1 ? SMOKED_WIN : P.winDay, on1 ? 2.68 : 0, 0.004);
+      archFace(f, on2 ? f.b.g : s, cu, cv, nu, nv, tc, hw * 0.8, base + FLOOR_H + 0.02, base + hallH - 0.03, on2 ? SMOKED_WIN : P.winDay, on2 ? 2.58 : 0, 0.004, 4);
     }
   }
   // entrance arcade on the front, beside the tower
@@ -397,15 +420,18 @@ export function buildBrickBourse(lot: Lot): void {
   f.rbox(s, tu0, tv0, tu1, tv1, Y0, base + tH - Y0, shade(brick, 0.96));
   const clockY = base + tH - 0.08;
   band(f, tu0, tv0, tu1, tv1, clockY - 0.05, 0.01, 0.004, stone);
-  clockFace(f, tcu, tv1, 0, 1, clockY, 0.04, lit > 0);
-  clockFace(f, tu0, tcv, -1, 0, clockY, 0.04, lit > 0);
+  steadyClockFace(f, tcu, tv1, 0, 1, clockY, 0.04, lit > 0);
+  steadyClockFace(f, tu0, tcv, -1, 0, clockY, 0.04, lit > 0);
   for (const k of [1, 2]) {
     const [cu, cv, nu, nv] = sideOf(k, tu0, tv0, tu1, tv1);
     archFace(f, s, cu, cv, nu, nv, 0, 0.03, clockY - 0.035, clockY + 0.045, DARK, 0, 0.004, 4);
   }
   const capY = cornice(f, tu0, tv0, tu1, tv1, base + tH, stone, 0.012, 0.014);
   f.hip(s, tcu, capY, tcv, tu1 - tu0 + 0.02, tv1 - tv0 + 0.02, 0.11, wc(P.slate));
-  detail(f, () => f.cyl(m, tcu, capY + 0.11, tcv, 0.004, 0.05, P.gold, 4));
+  detail(f, () => {
+    f.cyl(m, tcu, capY + 0.11, tcv, 0.004, 0.05, P.gold, 4);
+    if (gu1 > gu0 + 0.1) f.box(m, (gu0 + gu1) / 2, roofY + 0.085, (v0 + v1) / 2, gu1 - gu0 - 0.06, 0.007, 0.007, P.steelDark);
+  });
   lamp(f, arcU0 - 0.02, v1 + 0.02, base + FLOOR_H * 0.7, lit);
 }
 
@@ -450,10 +476,10 @@ export function buildTradingPavilion(lot: Lot): void {
     const sw = span / n;
     for (let i = 0; i < n; i++) {
       const t0 = -span / 2 + i * sw + sw * 0.12;
-      f.face(f.b.e, cu, cv, nu, nv, t0, t0 + sw * 0.7, tY0 + 0.005, tY1 - 0.005, TICKER[(i + k + seed) % 3], 1, 0.009);
+      f.face(f.b.e, cu, cv, nu, nv, t0, t0 + sw * 0.7, tY0 + 0.005, tY1 - 0.005, TICKER[(i + k + seed) % 3], 3.78, 0.009);
     }
   }
-  // market-chart media wall on the +u side: a dark panel with rising and falling bars
+  // market-chart media wall on the +u side: a dark panel with pure-hue LED bars (3.72)
   const [mu, mv, mnu, mnv, mspan] = sideOf(1, u0, v0, u1, v1);
   const pw = Math.min(0.22, mspan * 0.36), py0 = Y0 + 0.035, py1 = tY0 - 0.012;
   // 0.016 out: proud of windowedBlock's office fascia, which stands 0.012 out across this panel (z-fighting at 0.012)
@@ -463,7 +489,7 @@ export function buildTradingPavilion(lot: Lot): void {
     const hgt = (py1 - py0 - 0.02) * (0.3 + 0.65 * h01(seed + i, 5));
     const up = h01(seed, i) > 0.4;
     const col = up ? TICKER[0] : TICKER[1];
-    f.face(on ? f.b.e : s, mu, mv, mnu, mnv, -pw + i * bw + bw * 0.2, -pw + (i + 0.8) * bw, py0 + 0.01, py0 + 0.01 + hgt, on ? col : shade(col, 0.45), on ? 0.9 : 0, 0.019);
+    f.face(on ? f.b.e : s, mu, mv, mnu, mnv, -pw + i * bw + bw * 0.2, -pw + (i + 0.8) * bw, py0 + 0.01, py0 + 0.01 + hgt, on ? col : shade(col, 0.45), on ? 3.72 : 0, 0.019);
   }
 
   // set-back glass tower over the podium
@@ -471,6 +497,11 @@ export function buildTradingPavilion(lot: Lot): void {
   const tTop = curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, top, 3 + Math.min(3, lot.level) * 2, { boarded, lit, seed, setbacks: true });
   void tTop;
 
-  // forecourt flags
+  // forecourt flags + glass entrance canopy blade & granite plaza bench
   for (let i = 0; i < 3; i++) flagPole(f, u0 + 0.06 + i * 0.07, hv - 0.06, Y0, 0.14, pick(P.awnings, h01(seed, i + 9)));
+  detail(f, () => {
+    f.rbox(f.b.m, -0.09, v1, 0.09, v1 + 0.044, Y0 + FLOOR_H * 0.96, 0.008, P.steel);
+    f.flat(f.b.g, -0.082, v1 + 0.006, 0.082, v1 + 0.038, Y0 + FLOOR_H * 0.96 + 0.01, GLASS);
+    f.box(s, 0.18, Y0, hv - 0.065, 0.1, 0.016, 0.024, wc(P.limestone[2]));
+  });
 }

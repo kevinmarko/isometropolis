@@ -79,7 +79,7 @@ import {
 } from './utilities/common.ts';
 import { sewageLandValuePenalty, waterSourceSeedRadius } from './utilities/water.ts';
 import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
-import { FALLOUT_RADIUS, falloutPollution } from './utilities/power.ts';
+import { FALLOUT_RADIUS, falloutPollution, powerPlantLotUnits, powerWirelessRadius } from './utilities/power.ts';
 import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
@@ -261,15 +261,23 @@ export function accumulateFactionTileScan(scan: CivFactionTileScan, t: Tile): vo
   if (st === 'dock' || st === 'cargo_seaport') {
     if (t.blockaded) scan.blockadedPorts++;
     else scan.activePorts++;
-  } else if (st === 'park') {
+  } else if (st === 'park' || st === 'campsite') {
     scan.parksAndBiodomes += 1;
+  } else if (st === 'zoo' || st === 'beach_resort') {
+    scan.parksAndBiodomes += 2;
   } else if (st === 'botanical_dome' || st === 'world_tree_sanctum') {
     scan.parksAndBiodomes += 3;
   }
 
-  if (st === 'shrine' || st === 'mage_tower' || st === 'wonder' || isMegaWonder(st)) {
+  if (st === 'shrine' || st === 'campus_chapel' || st === 'mage_tower' || st === 'wonder' || isMegaWonder(st)) {
     scan.shrinesAndWonders += st === 'wonder' || isMegaWonder(st) ? 2 : 1;
-  } else if (st === 'amphitheater' || st === 'opera_house') {
+  } else if (
+    st === 'amphitheater' ||
+    st === 'opera_house' ||
+    st === 'art_museum' ||
+    st === 'natural_history_museum' ||
+    st === 'arena'
+  ) {
     scan.culturalTemples += 1;
   }
 }
@@ -1972,6 +1980,7 @@ export function linkDisconnectedRoadIslands(
 
 const NON_JOB_STRUCTS: ReadonlySet<StructureType> = new Set([
   'none',
+  'ruins',
   'road',
   'bridge',
   'drawbridge',
@@ -1984,7 +1993,16 @@ const NON_JOB_STRUCTS: ReadonlySet<StructureType> = new Set([
   'townhouse',
   'villa',
   'apartment',
+  'campus_dorm',
+  'campus_quad',
+  'campus_field',
   'aqueduct',
+  'water_tower',
+  'water_well',
+  'sewage_outfall',
+  'substation',
+  'wind_turbine',
+  'solar_farm',
   'rail_track',
   'rail_bridge',
 ]);
@@ -2215,8 +2233,9 @@ function goodsOutputOf(st: StructureType, level: number): number {
     case 'titan_foundry':
       return 16 + level * 2;
     case 'office_tower':
-    case 'data_center':
       return 14 + level * 2;
+    case 'data_center':
+      return 8 + level;
     case 'business_park':
       return 11 + level * 2;
     case 'workshop':
@@ -2481,6 +2500,9 @@ interface CivAccum {
   domes: number;
   mageTowers: number;
   spaceports: number;
+  dataCenters: number;
+  pharmaLabs: number;
+  electronicsPlants: number;
   retailStockSum: number;
   retailCount: number;
   transitLinesCount: number;
@@ -2544,6 +2566,9 @@ class CivAccumState implements CivAccum {
   domes: number;
   mageTowers: number;
   spaceports: number;
+  dataCenters: number;
+  pharmaLabs: number;
+  electronicsPlants: number;
   retailStockSum: number;
   retailCount: number;
   transitLinesCount: number;
@@ -2602,6 +2627,9 @@ class CivAccumState implements CivAccum {
     this.domes = 0;
     this.mageTowers = 0;
     this.spaceports = 0;
+    this.dataCenters = 0;
+    this.pharmaLabs = 0;
+    this.electronicsPlants = 0;
     this.retailStockSum = 0;
     this.retailCount = 0;
     this.transitLinesCount = transitLineCount;
@@ -3026,7 +3054,7 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 8 * pMult);
       break;
     case 'auto_plant':
-      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 18 * cleanAirMult);
+      stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, 42 * cleanAirMult);
       break;
     case 'logistics_hub':
       stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 9 * cleanAirMult);
@@ -3068,7 +3096,8 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(6, rMult), pollGrid, -18 * pMult);
       stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, (coastal ? 34 : 24) * pMult);
       if (owner && (!t.multiTileOrigin || (t.multiTileOrigin.x === t.x && t.multiTileOrigin.y === t.y))) {
-        owner.beachWellbeing = (owner.beachWellbeing ?? 0) + (coastal ? 1.1 : 0.6) * Math.sqrt(lotCapacityMult('park', sz.w, sz.h));
+        owner.beachWellbeing =
+          (owner.beachWellbeing ?? 0) + (coastal ? 1.1 : 0.6) * Math.sqrt(lotCapacityMult('beach_resort', sz.w, sz.h));
       }
       break;
     }
@@ -3894,7 +3923,7 @@ export function evaluateCitySystems(
         t.powered = true;
         powerDist[idx] = 0;
         powerRoadQueue.push({ x, y, dist: 0, civId: oid });
-        powerSeedList.push({ x, y, civId: oid, radMax: 4 });
+        powerSeedList.push({ x, y, civId: oid, radMax: powerWirelessRadius(t) });
       }
 
       if ((st === 'transit_depot' || st === 'tour_bus_depot') && oid !== null) {
@@ -4403,7 +4432,7 @@ export function evaluateCitySystems(
           x: nx,
           y: ny,
           civId: cur.civId,
-          radMax: nt.structure === 'substation' ? 6 : 3,
+          radMax: nt.structure === 'substation' ? powerWirelessRadius(nt) : 3,
         });
         powerRoadQueue.push({ x: nx, y: ny, dist: nextDist, civId: cur.civId });
       }
@@ -4419,10 +4448,9 @@ export function evaluateCitySystems(
   const radQCiv = reuseBufs ? EVAL_Q_CIV_BUF : new Int16Array(TOTAL_TILES * 4);
   let radQLen = 0;
   for (let pass = 0; pass < 3; pass++) {
-    const targetRad = pass === 0 ? 6 : pass === 1 ? 4 : 3;
     for (let i = 0; i < powerSeedList.length; i++) {
       const seed = powerSeedList[i];
-      if (pass === 0 ? seed.radMax < 6 : seed.radMax !== targetRad) continue;
+      if (pass === 0 ? seed.radMax < 6 : pass === 1 ? seed.radMax < 4 || seed.radMax >= 6 : seed.radMax >= 4) continue;
       const sIdx = seed.y * MAP_SIZE + seed.x;
       if (radRem[sIdx] >= seed.radMax) continue;
       radRem[sIdx] = seed.radMax;
@@ -4489,12 +4517,13 @@ export function evaluateCitySystems(
         }
         if (!energized) continue;
         sub.powered = true;
+        const subRad = powerWirelessRadius(sub);
         const sIdx = sub.y * MAP_SIZE + sub.x;
-        if (radRem[sIdx] < 6) {
-          radRem[sIdx] = 6;
+        if (radRem[sIdx] < subRad) {
+          radRem[sIdx] = subRad;
           if (radQLen < radQIdx.length) {
             radQIdx[radQLen] = sIdx;
-            radQRem[radQLen] = 6;
+            radQRem[radQLen] = subRad;
             radQCiv[radQLen] = civId;
             radQLen++;
           }
@@ -4979,7 +5008,18 @@ export function evaluateCitySystems(
           if (
             cand.ownerCivId === civId &&
             cand.buildProgress >= 100 &&
-            (cand.structure === 'emporium' || cand.structure === 'office_tower' || cand.structure === 'apartment' || cand.structure === 'market')
+            (cand.structure === 'emporium' ||
+              cand.structure === 'department_store' ||
+              cand.structure === 'office_tower' ||
+              cand.structure === 'business_park' ||
+              cand.structure === 'showroom' ||
+              cand.structure === 'boutique_arcade' ||
+              cand.structure === 'apartment' ||
+              cand.structure === 'market' ||
+              cand.structure === 'zoo' ||
+              cand.structure === 'theme_park_gate' ||
+              cand.structure === 'beach_resort' ||
+              cand.structure === 'arena')
           ) {
             hubs.push({ x: sx, y: sy });
           }
@@ -6089,9 +6129,12 @@ export function evaluateCitySystems(
       else if (t.structure === 'botanical_dome' && t.buildProgress >= 80) acc.domes++;
       else if (t.structure === 'mage_tower' && t.buildProgress >= 80) acc.mageTowers++;
       else if (t.structure === 'spaceport' && t.buildProgress >= 80) acc.spaceports++;
-      else if (t.structure === 'office_tower' && t.buildProgress >= 80) acc.officeCount++;
+      else if ((t.structure === 'office_tower' || t.structure === 'business_park') && t.buildProgress >= 80) acc.officeCount++;
+      else if (t.structure === 'data_center' && t.buildProgress >= 80) acc.dataCenters++;
+      else if (t.structure === 'pharma_lab' && t.buildProgress >= 80) acc.pharmaLabs++;
+      else if (t.structure === 'electronics_plant' && t.buildProgress >= 80) acc.electronicsPlants++;
       else if (t.structure === 'power_plant' && t.buildProgress >= 80) {
-        acc.powerPlants += 1;
+        acc.powerPlants += powerPlantLotUnits(t);
         acc.powerSourceCount += 1;
         collectUtilitySite(ctx, civById.get(t.ownerCivId!), acc, t);
       } else if ((t.structure === 'solar_colossus' || t.structure === 'titan_foundry') && t.buildProgress >= 80) {
@@ -6139,7 +6182,18 @@ export function evaluateCitySystems(
         }
       }
 
-      if (t.structure === 'market' || t.structure === 'tavern' || t.structure === 'emporium') {
+      if (
+        t.structure === 'market' ||
+        t.structure === 'tavern' ||
+        t.structure === 'emporium' ||
+        t.structure === 'bistro' ||
+        t.structure === 'grocer' ||
+        t.structure === 'taproom' ||
+        t.structure === 'cocktail_bar' ||
+        t.structure === 'boutique_arcade' ||
+        t.structure === 'department_store' ||
+        t.structure === 'showroom'
+      ) {
         if (allowWearAndStock && (t.transitCoverage ?? 0) >= 80) {
           t.retailStock = clamp((t.retailStock ?? 50) + 14, 0, 100);
         }
@@ -6153,14 +6207,17 @@ export function evaluateCitySystems(
       else if (shortage === 'power') acc.unpoweredBuildings++;
 
       const { w: mw, h: mh } = getMultiTileSize(t);
-      const areaCells = mw * mh;
+      const ratio = lotAreaRatio(t.structure, mw, mh);
       if (t.structure !== 'wall' && t.buildProgress >= 80) {
-        acc.rawPowerDemandUnits += getStructureDensityTier(t.structure) * Math.max(1, Math.min(4, areaCells * 0.5));
+        acc.rawPowerDemandUnits +=
+          t.structure === 'data_center'
+            ? 12 * Math.max(1, ratio)
+            : getStructureDensityTier(t.structure) * Math.max(1, Math.min(4, ratio * 0.5));
       }
       const footprintMult =
-        areaCells <= 1
+        ratio <= 1
           ? 1
-          : areaCells * (areaCells >= 16 ? 1.25 : areaCells >= 9 ? 1.18 : 1.1);
+          : ratio * (ratio >= 16 ? 1.25 : ratio >= 9 ? 1.18 : 1.1);
 
       const baseJobs = Math.round(jobsProvidedBy(t.structure, t.level) * footprintMult);
       // A closed (vacant) shop, factory or office employs nobody, so jobs and wage tax follow.
@@ -6431,6 +6488,9 @@ export function evaluateCitySystems(
         spaceports: acc.spaceports,
         officeCount: acc.officeCount,
         mageTowers: acc.mageTowers,
+        dataCenters: acc.dataCenters,
+        pharmaLabs: acc.pharmaLabs,
+        electronicsPlants: acc.electronicsPlants,
         avgLandValue,
         avgPollution,
         avgCrime,

@@ -1166,7 +1166,10 @@ export type StaffingBottleneckStructure =
   | 'office_tower'
   | 'mage_tower'
   | 'botanical_dome'
-  | 'spaceport';
+  | 'spaceport'
+  | 'data_center'
+  | 'pharma_lab'
+  | 'electronics_plant';
 
 export interface StaffingBottleneckEntry {
   structure: StaffingBottleneckStructure;

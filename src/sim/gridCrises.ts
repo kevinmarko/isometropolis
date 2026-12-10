@@ -6,6 +6,7 @@ import {
 import { getSeasonalModifiers } from './seasons.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { isWaterSourceType } from './utilities/common.ts';
+import { substationLotUnits } from './utilities/power.ts';
 import { towersCoverCity, waterSourceResidents, waterTowerBufferPct } from './utilities/water.ts';
 import type {
   Civilization,
@@ -123,6 +124,7 @@ interface ScannedUtilityBuffers {
   waterTowerCount: number;
   waterSourceResidents: number;
   substationCount: number;
+  substationRelayUnits: number;
   aqueductCount: number;
   domeCount: number;
   granaryCount: number;
@@ -166,6 +168,7 @@ function scanCivUtilityBuffers(
   ownedTiles?: ReadonlyArray<Tile>
 ): ScannedUtilityBuffers {
   let substationCount = 0;
+  let substationRelayUnits = 0;
   let aqueductCount = 0;
   let domeCount = 0;
   let granaryCount = 0;
@@ -181,7 +184,10 @@ function scanCivUtilityBuffers(
     if (t.structure === 'none' || t.buildProgress < 100) return;
     if (isMultiTile(t) && !isMultiTilePrimary(t)) return;
 
-    if (t.structure === 'substation') substationCount++;
+    if (t.structure === 'substation') {
+      substationCount++;
+      substationRelayUnits += substationLotUnits(t);
+    }
     else if (t.structure === 'aqueduct') aqueductCount++;
     else if (t.structure === 'botanical_dome') domeCount++;
     else if (t.structure === 'granary') granaryCount++;
@@ -209,6 +215,7 @@ function scanCivUtilityBuffers(
     waterTowerCount,
     waterSourceResidents: sourceResidents,
     substationCount,
+    substationRelayUnits,
     aqueductCount,
     domeCount,
     granaryCount,
@@ -242,6 +249,10 @@ export function evaluateUtilityPeakCrises(
     : null;
 
   const substationCount = inputs.substationCount ?? scanned!.substationCount;
+  const substationRelayUnits =
+    inputs.substationCount !== undefined
+      ? inputs.substationCount
+      : (scanned?.substationRelayUnits ?? substationCount);
   const aqueductCount = inputs.aqueductCount ?? scanned!.aqueductCount;
   const domeCount = inputs.domeCount ?? scanned!.domeCount;
   const granaryCount = inputs.granaryCount ?? scanned!.granaryCount;
@@ -255,8 +266,8 @@ export function evaluateUtilityPeakCrises(
       ? 0.82
       : 1.0;
 
-  // Each completed substation adds +12% surge capacity buffer, capped at +48%
-  const substationBufferBonusPct = Math.min(48, Math.max(0, substationCount) * 12);
+  // Each 1x1 substation unit adds +12% surge capacity buffer (drag-sized substations scale via substationLotUnits), capped at +48%
+  const substationBufferBonusPct = Math.min(48, Math.round(Math.max(0, substationRelayUnits) * 12));
   const bufferedPowerCap =
     Math.max(0, inputs.basePowerCapacity) *
     (1 + substationBufferBonusPct / 100) *

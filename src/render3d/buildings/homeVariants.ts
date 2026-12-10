@@ -84,7 +84,7 @@ interface Ctx {
 }
 
 function ctx(lot: Lot): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const base = Math.floor(lot.r(438) * 1e6);
   return {
     lot,
@@ -161,7 +161,7 @@ function smoke(c: Ctx, u: number, y: number, v: number, n = 3): void {
 /** Open hearth: a ring of stones (near-only) and an ember bed that glows only on lit lots. */
 function hearth(c: Ctx, u: number, v: number, y = Y0): void {
   const { f } = c;
-  if (c.lit > 0) f.box(c.e, u, y, v, 0.024, 0.008, 0.024, EMBER, { e: 0.9 });
+  if (c.lit > 0) f.box(c.e, u, y, v, 0.024, 0.008, 0.024, EMBER, { e: 2.82 });
   else f.box(c.s, u, y, v, 0.024, 0.006, 0.024, ASH);
   detail(f, () => {
     for (let i = 0; i < 5; i++) {
@@ -517,18 +517,29 @@ export function buildDomus(lot: Lot): void {
   f.face(s, um, v0, 0, -1, -W / 2, W / 2, Y0, Y0 + 0.024, dado, 0, 0.002);
   f.face(s, u1, vm, 1, 0, -D / 2, D / 2, Y0, Y0 + 0.024, dado, 0, 0.002);
   f.face(s, u0, vm, -1, 0, -D / 2, D / 2, Y0, Y0 + 0.024, dado, 0, 0.002);
-  // atrium floor, impluvium pool
+  // atrium floor, impluvium pool & 4 marble peristyle columns at the basin corners
   f.rbox(s, iu0 + 0.002, iv0 + 0.002, iu1 - 0.002, iv1 - 0.002, Y0, 0.004, wc(MOSAIC));
   const pw = Math.min(0.09, iW * 0.32), pd = Math.min(0.07, iD * 0.32);
   f.rbox(s, ium - pw - 0.012, ivm - pd - 0.012, ium + pw + 0.012, ivm + pd + 0.012, Y0 + 0.004, 0.005, wc(P.marble[0]));
-  f.rbox(c.g, ium - pw, ivm - pd, ium + pw, ivm + pd, Y0 + 0.004, 0.008, P.water);
-  // street front: door (fauces) and, on most lots, two tabernae with counters
+  f.rbox(c.g, ium - pw, ivm - pd, ium + pw, ivm + pd, Y0 + 0.004, 0.008, P.water, { e: lit > 0 ? 3.22 : 0 });
+  if (!c.boarded) {
+    detail(f, () => {
+      for (const du of [-pw - 0.006, pw + 0.006]) {
+        for (const dv of [-pd - 0.006, pd + 0.006]) {
+          f.box(s, ium + du, Y0 + 0.009, ivm + dv, 0.01, H - 0.009, 0.01, wc(P.marble[0]));
+        }
+      }
+      // Carved limestone lintel over the street fauces doorway
+      f.box(s, um, Y0 + 0.068, v1 + 0.006, 0.056, 0.008, 0.01, wc(P.limestone[2]));
+    });
+  }
+  // street front: door (fauces) and, on most lots, two tabernae with counters (steady oil-lamp glow)
   doorway(c, um, v1, 0, 1, 0.022, Y0, Y0 + 0.066, wc(P.door), 60);
   if (rnd(7) < 0.65) {
     const sw = Math.min(0.05, W * 0.12);
     for (const k of [-1, 1]) {
       const su = um + k * W * 0.3;
-      if (lit > 0 && rnd(61 + k) < 0.3 + lit * 0.7) f.face(c.e, su, v1, 0, 1, -sw, sw, Y0, Y0 + 0.056, SHOP_GLOW, 0.95, 0.004);
+      if (lit > 0 && rnd(61 + k) < 0.3 + lit * 0.7) f.face(c.e, su, v1, 0, 1, -sw, sw, Y0, Y0 + 0.056, rgb('#5a4834'), 2.74, 0.004);
       else f.face(s, su, v1, 0, 1, -sw, sw, Y0, Y0 + 0.056, c.boarded ? BOARD : SHOP_DARK, 0, 0.004);
       if (!c.boarded) detail(f, () => f.rbox(s, su - sw, v1 + 0.004, su + sw, v1 + 0.018, Y0, 0.024, wc(shade(P.limestone[1], 0.95))));
     }
@@ -601,6 +612,18 @@ export function buildGreekHouse(lot: Lot): void {
         for (let k = 0; k < 3; k++) f.rbox(s, pu0, pv0 + (k / 2) * (pv1 - pv0) - 0.003, pu1, pv0 + (k / 2) * (pv1 - pv0) + 0.003, t2 + 0.05, 0.004, wc(P.woodLight));
       }
       f.rbox(s, mu0 + 0.02, mv1, mu1 - 0.02, mv1 + 0.004, Y0 + 0.002, 0.004, accent);
+      // Aegean-blue wooden shutters flanking the front windows + iron upper Juliet rail
+      const bwM = (mu1 - mu0) / 2;
+      const hwW = bwM * 0.18;
+      for (const wy of ys) {
+        for (let b = 0; b < 2; b++) {
+          const cx = mu0 + (b + 0.5) * bwM;
+          for (const sgn of [-1, 1]) {
+            f.face(s, cx + sgn * (hwW + 0.009), mv1, 0, 1, -0.007, 0.007, wy, wy + FLOOR_H * 0.42, accent, 0, 0.007);
+          }
+        }
+      }
+      if (two) f.rbox(c.m, mu0 + 0.025, mv1 + 0.006, mu1 - 0.025, mv1 + 0.012, Y0 + FLOOR_H + 0.016, 0.005, P.steelDark);
     });
     pots(c, [[(su0 + su1) / 2 - 0.04, sv1 + 0.016], [(su0 + su1) / 2 + 0.04, sv1 + 0.016], [mu0 + 0.03, mv1 + 0.02]], Y0);
   }
@@ -812,7 +835,7 @@ export function buildInsula(lot: Lot): void {
       doorway(c, um, v1, 0, 1, Math.min(0.02, hw), Y0, Y0 + gH * 0.72, wc(P.door), 120);
       continue;
     }
-    if (lit > 0 && rnd(130 + i) < 0.3 + lit * 0.7) f.face(c.e, um, v1, 0, 1, -hw, hw, Y0, Y0 + gH * 0.7, SHOP_GLOW, 0.95, 0.004);
+    if (lit > 0 && rnd(130 + i) < 0.3 + lit * 0.7) f.face(c.e, um, v1, 0, 1, -hw, hw, Y0, Y0 + gH * 0.7, rgb('#5a4834'), 2.74, 0.004);
     else f.face(s, um, v1, 0, 1, -hw, hw, Y0, Y0 + gH * 0.7, c.boarded ? BOARD : SHOP_DARK, 0, 0.004);
     if (!c.boarded && rnd(140 + i) < 0.4) f.rbox(s, um - hw - 0.006, v1, um + hw + 0.006, v1 + 0.032, Y0 + gH * 0.78, 0.005, wc(pick(P.awnings, rnd(150 + i))));
     if (!c.boarded) detail(f, () => f.rbox(s, um - hw, v1 + 0.004, um + hw, v1 + 0.016, Y0, 0.022, wc(P.limestone[2])));
@@ -876,7 +899,17 @@ export function buildGreekRow(lot: Lot): void {
     }
     const ys = fl === 1 ? [Y0 + 0.032] : [Y0 + 0.032, Y0 + FLOOR_H + 0.03];
     windowRows(f, a0 + cw * 0.4, v0, a1, b1, 0, ys, c.seed + i, { bays: 1, wFrac: 0.5, winH: FLOOR_H * 0.42, lit });
-    doorway(c, a0 + cw * 0.22, b1, 0, 1, Math.min(0.016, cw * 0.12), Y0, Y0 + 0.06, wc(pick(AEGEAN, rnd(60 + i))), 160 + i);
+    const doorCol = wc(pick(AEGEAN, rnd(60 + i)));
+    doorway(c, a0 + cw * 0.22, b1, 0, 1, Math.min(0.016, cw * 0.12), Y0, Y0 + 0.06, doorCol, 160 + i);
+    if (!c.boarded) {
+      detail(f, () => {
+        const wMid = a0 + cw * 0.7;
+        const hwW = cw * 0.15;
+        for (const sgn of [-1, 1]) {
+          f.face(s, wMid + sgn * (hwW + 0.007), b1, 0, 1, -0.006, 0.006, ys[ys.length - 1], ys[ys.length - 1] + FLOOR_H * 0.42, doorCol, 0, 0.007);
+        }
+      });
+    }
   }
   if (!c.boarded) {
     f.dome(s, u0 + cw * (0.5 + Math.floor(rnd(70) * n)), Y0 + FLOOR_H * 0.9, v1 + 0.01, 0.026, wc(BLOOM), 6, 2, 0.8);
@@ -1217,7 +1250,21 @@ export function buildGatehouseManor(lot: Lot): void {
   parapet(f, -gw, v1 - gd - 0.01, gw, v1 + 0.004, Y0 + gH, 0.012, 0.008, shade(stone, 1.03));
   detail(f, () => {
     for (let k = 0; k < 4; k++) f.box(s, -gw + 0.012 + (k / 3) * (2 * gw - 0.024), Y0 + gH + 0.012, v1 + 0.0, 0.014, 0.012, 0.008, shade(stone, 1.03));
+    // Iron portcullis grille bars inside the gatehouse archway + half-timber vertical studs on side range
+    for (const bx of [-0.015, 0, 0.015]) f.box(c.m, bx, Y0 + 0.022, v1 + 0.009, 0.004, 0.046, 0.004, P.steelDark);
+    f.box(c.m, 0, Y0 + 0.038, v1 + 0.009, 0.044, 0.004, 0.004, P.steelDark);
+    if (sv1 - sv0 > 0.1) {
+      const innerEdge = flip ? su0 : su1;
+      for (const fFrac of [0.22, 0.78]) {
+        const tv = sv0 + fFrac * (sv1 - sv0);
+        f.box(s, innerEdge + (flip ? -0.004 : 0.004), Y0 + 0.006, tv, 0.006, FLOOR_H * 1.15, 0.008, wc(P.timber));
+      }
+    }
   });
+  if (!c.boarded) {
+    brazier(f, -gw - 0.025, v1 + 0.016, Y0, 0.7, lit > 0);
+    brazier(f, gw + 0.025, v1 + 0.016, Y0, 0.7, lit > 0);
+  }
   // court: gravel and a well
   f.rbox(s, -0.04, hv1 + 0.004, 0.04, v1 - gd - 0.012, Y0, 0.004, wc(P.gravel));
   f.cyl(s, flip ? -hu * 0.35 : hu * 0.35, Y0, (hv1 + v1) / 2, 0.022, 0.024, stone, 8, 0.022, rgb('#2c3a44'));
@@ -1352,8 +1399,7 @@ export function buildMedVilla(lot: Lot): void {
   const pu0 = flip ? u0 + 0.03 : lu1 + 0.03, pu1 = flip ? lu0 - 0.03 : u1 - 0.03;
   if (pu1 - pu0 > 0.08) {
     f.rbox(s, pu0, lv0 + 0.02, pu1, lv1, y1, 0.004, wc(P.white));
-    if (c.lit > 0) f.flat(c.e, pu0 + 0.008, lv0 + 0.028, pu1 - 0.008, lv1 - 0.008, y1 + 0.006, rgb('#6fd0e6'), 0.9);
-    else f.flat(c.g, pu0 + 0.008, lv0 + 0.028, pu1 - 0.008, lv1 - 0.008, y1 + 0.006, P.water);
+    f.flat(c.g, pu0 + 0.008, lv0 + 0.028, pu1 - 0.008, lv1 - 0.008, y1 + 0.006, P.water, c.lit > 0 ? 3.24 : 0);
   }
   if (!c.boarded) {
     detail(f, () => {
@@ -1398,8 +1444,26 @@ export function buildGeorgianHouse(lot: Lot): void {
   chimneyStack(f, u0 + 0.04, (v0 + v1) / 2, top + 0.03, 0.11, brick, 0.036);
   chimneyStack(f, u1 - 0.04, (v0 + v1) / 2, top + 0.03, 0.11, brick, 0.036);
   detail(f, () => {
-    // quoins on the front corners
+    // quoins on the front corners + clay chimney pots + fanlight lunette & shutters + entrance gate piers
     for (const qu of [u0, u1]) for (let k = 0; k < floors * 2; k++) f.box(s, qu, y1 + k * (fh / 2), v1, 0.016, fh / 4, 0.016, trim);
+    for (const cu of [u0 + 0.04, u1 - 0.04]) {
+      f.cyl(s, cu, top + 0.14, (v0 + v1) / 2, 0.008, 0.02, wc(P.terracottaDark), 5);
+    }
+    // Fanlight highlight above the Georgian front door + dark painted upper shutters
+    f.face(lit > 0 ? c.e : c.g, 0, v1, 0, 1, -0.016, 0.016, y1 + fh * 0.72, y1 + fh * 0.82, P.winDay, lit > 0 ? 2.74 : 0, 0.0075);
+    if (!c.boarded && ys.length >= 2) {
+      const shutterCol = wc(rgb('#26382d'));
+      const bwG = W / 5;
+      for (let b = 0; b < 5; b++) {
+        const cx = u0 + (b + 0.5) * bwG;
+        for (const sgn of [-1, 1]) f.face(s, cx + sgn * (bwG * 0.24), v1, 0, 1, -0.006, 0.006, ys[1], ys[1] + fh * 0.55, shutterCol, 0, 0.007);
+      }
+      // Stone carriage-drive gate piers with warm steady pier lamps
+      for (const sgn of [-1, 1]) {
+        f.box(s, sgn * 0.11, Y0, hv - 0.036, 0.026, 0.048, 0.026, wc(P.limestone[1]));
+        f.box(lit > 0 ? c.e : s, sgn * 0.11, Y0 + 0.048, hv - 0.036, 0.014, 0.016, 0.014, lit > 0 ? SHOP_GLOW : P.limestone[2], lit > 0 ? { e: 2.76 } : undefined);
+      }
+    }
   });
   // pedimented porch on two columns
   portico(f, -0.05, 0.05, v1 + 0.04, 0.04, Y0, fh * 0.82, 2, trim, true, wc(P.slate));
@@ -1439,7 +1503,7 @@ export function buildFloatingVilla(lot: Lot): void {
   const marble = wc(pick(P.marble, rnd(1)));
   const m = Math.min(hu, hv);
   f.rbox(s, -m + 0.06, -m + 0.06, m - 0.06, m - 0.06, Y0, 0.01, wc(P.limestone[2]));
-  f.rbox(c.g, -m + 0.08, -m + 0.08, m - 0.08, m - 0.08, Y0 + 0.01, 0.004, rgb('#6fb8d0'));
+  f.rbox(c.g, -m + 0.08, -m + 0.08, m - 0.08, m - 0.08, Y0 + 0.01, 0.004, rgb('#6fb8d0'), { e: lit > 0 ? 3.22 : 0 });
   const n = rnd(2) < 0.5 ? 2 : 3;
   const H = 0.12 + n * 0.08;
   f.cyl(s, 0, Y0 + 0.01, 0, 0.03, H, marble, 6, 0.018, wc(GOLD));
@@ -1448,7 +1512,7 @@ export function buildFloatingVilla(lot: Lot): void {
     const R = m * (0.26 + rnd(3 + i) * 0.06);
     const u = slots[i][0] * (m - R) * 1.6, v = slots[i][1] * (m - R) * 1.6;
     const y = 0.07 + i * 0.08 + rnd(6 + i) * 0.02;
-    if (lit > 0) f.cyl(c.e, u, y - 0.008, v, R * 0.7, 0.005, AURA, 10, R * 0.75, AURA, 0.9);
+    if (lit > 0) f.cyl(c.e, u, y - 0.008, v, R * 0.7, 0.005, AURA, 10, R * 0.75, AURA, 3.58);
     else f.cyl(s, u, y - 0.008, v, R * 0.7, 0.005, rgb('#7d8fa0'), 10, R * 0.75);
     f.cyl(s, u, y, v, R, 0.014, marble, 10, R, wc(P.lawn));
     const pw = R * 0.42;
@@ -1487,13 +1551,13 @@ export function buildCrystalVilla(lot: Lot): void {
     const ap = R * Math.cos(Math.PI / 6) * (1 - 0.14 * 0.35);
     const cu = nu * ap, cvv = cv + nv * ap;
     const half = R * 0.5 * 0.7;
-    if (lit > 0 && rnd(20 + i) < 0.3 + lit * 0.6) f.face(c.e, cu, cvv, nu, nv, -half, half, y1 + H * 0.2, y1 + H * 0.32, rgb('#e8f6ff'), 0.8, 0.006);
+    if (lit > 0 && rnd(20 + i) < 0.3 + lit * 0.6) f.face(c.e, cu, cvv, nu, nv, -half, half, y1 + H * 0.2, y1 + H * 0.32, rgb('#bfefff'), 3.55, 0.006);
   }
   // pool and shard garden
   const pv0 = cv + R + 0.07, pv1 = hv - 0.06;
   if (pv1 - pv0 > 0.06) {
     f.rbox(s, -m * 0.5, pv0, m * 0.5, pv1, Y0, 0.006, marble);
-    f.rbox(c.g, -m * 0.5 + 0.012, pv0 + 0.012, m * 0.5 - 0.012, pv1 - 0.012, Y0 + 0.006, 0.004, P.water);
+    f.rbox(c.g, -m * 0.5 + 0.012, pv0 + 0.012, m * 0.5 - 0.012, pv1 - 0.012, Y0 + 0.006, 0.004, P.water, { e: lit > 0 ? 3.24 : 0 });
   }
   const ns = 3 + Math.floor(rnd(5) * 3);
   for (let i = 0; i < ns; i++) {

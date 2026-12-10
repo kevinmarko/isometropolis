@@ -58,12 +58,30 @@ import {
   roofGarden,
   windowedBlock,
   car,
-  clockFace,
   decoCrown,
   gardenPool,
   lawn,
   emitFrontageProp,
 } from './kit.ts';
+
+/** Steady architectural illuminated clock dial (e = 2.86, never neon-flickering) with bezel and hands. */
+function steadyClockFace(f: Frame, cu: number, cv: number, nu: number, nv: number, y: number, r: number, isLit: boolean): void {
+  const tu = nv, tv = -nu;
+  const seg = 10;
+  const bz: [number, number, number] = [cu + nu * 0.004, y, cv + nv * 0.004];
+  const dl: [number, number, number] = [cu + nu * 0.007, y, cv + nv * 0.007];
+  const rimCol = rgb('#4a3c28');
+  const dialCol = isLit ? rgb('#efe6c8') : shade(rgb('#efe6c8'), 0.72);
+  for (let i = 0; i < seg; i++) {
+    const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+    const rb = (a: number): [number, number, number] => [bz[0] + tu * Math.cos(a) * (r + 0.004), y + Math.sin(a) * (r + 0.004), bz[2] + tv * Math.cos(a) * (r + 0.004)];
+    const pd = (a: number): [number, number, number] => [dl[0] + tu * Math.cos(a) * r, y + Math.sin(a) * r, dl[2] + tv * Math.cos(a) * r];
+    f.tri(f.b.m, bz, rb(a0), rb(a1), rimCol);
+    f.tri(isLit ? f.b.e : f.b.s, dl, pd(a0), pd(a1), dialCol, isLit ? 2.86 : 0);
+  }
+  f.face(f.b.s, cu, cv, nu, nv, -r * 0.08, r * 0.08, y - r * 0.06, y + r * 0.78, rgb('#232528'), 0, 0.01);
+  f.face(f.b.s, cu, cv, nu, nv, -r * 0.06, r * 0.56, y - r * 0.07, y + r * 0.07, rgb('#232528'), 0, 0.011);
+}
 import { archFace } from './heroKit.ts';
 import {
   WinRow,
@@ -178,7 +196,7 @@ function curtainVolume(
  */
 export function buildGlassOffice(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged, level, density } = lot;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const s = f.b.s;
@@ -194,17 +212,30 @@ export function buildGlassOffice(lot: Lot): void {
   const lobbyH = FLOOR_H * 1.6;
   const ins = 0.045;
   f.rbox(s, u0 + ins, v0 + ins, u1 - ins, v1 - ins, 0.008, lobbyH, CW_STEEL);
-  windowRows(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, 0, [0.02], seed + 3, { bays: Math.max(2, Math.round((u1 - u0) / 0.11)), wFrac: 0.9, winH: lobbyH - 0.03, lit, glass: true, warm: true, noFloors: true });
-  windowRows(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, 1, [0.02], seed + 4, { bays: Math.max(2, Math.round((v1 - v0) / 0.11)), wFrac: 0.9, winH: lobbyH - 0.03, lit, glass: true, warm: true, noFloors: true });
+  for (const d of [0, 1, 2, 3]) {
+    const span = d === 0 || d === 2 ? u1 - u0 - 2 * ins : v1 - v0 - 2 * ins;
+    windowRows(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, d, [0.02], seed + 3 + d, { bays: Math.max(2, Math.round(span / 0.11)), wFrac: 0.9, winH: lobbyH - 0.03, lit, glass: true, warm: true, noFloors: true });
+  }
+  // corner pilotis outside detail() so cantilevered slab never visually floats at far LOD
+  for (const pu of [u0 + 0.012, u1 - 0.012]) {
+    for (const pv of [v0 + 0.012, v1 - 0.012]) f.box(f.b.m, pu, 0.008, pv, 0.016, lobbyH, 0.016, CW_FIN);
+  }
   detail(f, () => {
-    // pilotis at the corners and mid-span of the street faces
-    for (const pu of [u0 + 0.012, 0, u1 - 0.012]) {
-      for (const pv of [v0 + 0.012, v1 - 0.012]) f.box(f.b.m, pu, 0.008, pv, 0.016, lobbyH, 0.016, CW_FIN);
-    }
+    // mid-span pilotis along front and rear
+    for (const pv of [v0 + 0.012, v1 - 0.012]) f.box(f.b.m, 0, 0.008, pv, 0.015, lobbyH, 0.015, CW_FIN);
     if (!boarded) {
-      // entrance canopy blade + revolving door block
-      f.rbox(f.b.m, -0.09, v1 - ins, 0.09, v1 + 0.03, 0.008 + FLOOR_H * 1.05, 0.008, CW_FIN);
-      f.box(f.b.g, 0, 0.008, v1 - ins + 0.012, 0.05, FLOOR_H * 0.9, 0.024, DARK_GLASS);
+      // entrance canopy blade + glass vestibule mullions + revolving door block
+      f.rbox(f.b.m, -0.095, v1 - ins, 0.095, v1 + 0.034, 0.008 + FLOOR_H * 1.05, 0.008, CW_FIN);
+      f.box(f.b.g, 0, 0.008, v1 - ins + 0.012, 0.052, FLOOR_H * 0.9, 0.024, DARK_GLASS);
+      for (const du of [-0.026, 0.026]) f.box(f.b.m, du, 0.008, v1 - ins + 0.024, 0.005, FLOOR_H * 0.92, 0.005, CW_FIN);
+      // plaza planters & benches framing the street entrance
+      if (u1 - u0 >= 0.42) {
+        for (const side of [-1, 1]) {
+          const pu = side * Math.min(u1 - 0.08, 0.18);
+          f.box(s, pu, 0.008, v1 + 0.024, 0.072, 0.018, 0.028, wc(P.limestone[1]));
+          f.box(s, pu, 0.026, v1 + 0.024, 0.058, 0.014, 0.02, wc(P.hedge));
+        }
+      }
     }
   });
   const y1 = 0.008 + lobbyH;
@@ -217,8 +248,8 @@ export function buildGlassOffice(lot: Lot): void {
     topY = curtainVolume(lot, u0, v0, u1, v1, y1, tFl, tint, seed, [0, 1, 2, 3], boarded, true);
     const rise = Math.min(0.16, (v1 - v0) * 0.28);
     const glassCol = boarded ? rgb('#232a33') : mix(tint, CW_TOP, 0.55);
-    // wedge: high at the back (-v), low at the front (+v)
-    f.quad(f.b.g, [u0, topY, v1], [u1, topY, v1], [u1, topY + rise, v0], [u0, topY + rise, v0], glassCol, lit > 0 ? 0.35 : 0);
+    // wedge: high at the back (-v), low at the front (+v) — steady skylight glow (2.48)
+    f.quad(f.b.g, [u0, topY, v1], [u1, topY, v1], [u1, topY + rise, v0], [u0, topY + rise, v0], glassCol, lit > 0 ? 2.48 : 0);
     f.quad(s, [u1, topY, v0], [u0, topY, v0], [u0, topY + rise, v0], [u1, topY + rise, v0], CW_SPANDREL);
     f.tri(s, [u1, topY, v1], [u1, topY, v0], [u1, topY + rise, v0], CW_SPANDREL);
     f.tri(s, [u0, topY, v0], [u0, topY, v1], [u0, topY + rise, v0], CW_SPANDREL);
@@ -299,7 +330,7 @@ const LOFT_FRAMES: RGB[] = [LOFT_IRON, rgb('#2f5d45'), rgb('#6e2b2b'), LOFT_IRON
 export function buildLoftWarehouse(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
@@ -458,7 +489,7 @@ const BUMPER_Y = rgb('#e0b030');
 export function buildCorrugatedShed(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 29 + lot.ty * 13;
@@ -699,10 +730,444 @@ const SIGN_BOARD = rgb('#f2efe6');
 const PICKET = rgb('#ece6d6');
 const MESH = rgb('#8d949a');
 
+const YARD_CEDAR = rgb('#8f6845');
+const YARD_PATIO = rgb('#c8bfb0');
+const YARD_TRAVERTINE = rgb('#dcd3c2');
+const YARD_HAY = rgb('#cfb168');
+const YARD_SOIL = rgb('#5b4331');
+const YARD_MULCH = rgb('#4e3b2c');
+const YARD_SHED_ROOF = rgb('#7b523b');
+const YARD_BARN_WOOD = rgb('#8a5236');
+const YARD_POOL_WATER = rgb('#4fb4d4');
+const LOT_STRIPE_WHITE = rgb('#e8e6de');
+const LOT_STRIPE_YELLOW = rgb('#d4a22a');
+const LOT_CAR_PALETTE: RGB[] = [
+  rgb('#c84b3e'),
+  rgb('#3b6998'),
+  rgb('#d6dce2'),
+  rgb('#4a5562'),
+  rgb('#c99838'),
+  rgb('#3f7a58'),
+  rgb('#8a4a5a'),
+  rgb('#e2e0d8'),
+];
+const LOT_CONTAINER_PALETTE: RGB[] = [
+  rgb('#2f5f9c'),
+  rgb('#a84438'),
+  rgb('#3f7352'),
+  rgb('#c48a2c'),
+];
+const UMBRELLA_PALETTE: RGB[] = [
+  rgb('#c84b3e'),
+  rgb('#2f6f9c'),
+  rgb('#d49a2a'),
+  rgb('#3f7d58'),
+];
+const AGGREGATE_PALETTE: RGB[] = [rgb('#a89d8a'), rgb('#3d4045'), rgb('#d2ba82')];
+
+/** Outer perimeter fence on `!same` edges for mid-block yards (posts stay strictly inside [-0.5, 0.5]). */
+function emitMidBlockFence(
+  f: Frame,
+  same: boolean[],
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  style: 'cedar' | 'ranch' | 'chainlink'
+): void {
+  const th = 0.005;
+  const fh = style === 'cedar' ? 0.036 : style === 'ranch' ? 0.03 : 0.044;
+  const postBat = style === 'chainlink' ? f.b.m : f.b.s;
+  const postCol = style === 'cedar' ? shade(YARD_CEDAR, 0.85) : style === 'ranch' ? shade(PICKET, 0.92) : P.steelDark;
+  const rail = (a0: number, b0: number, a1: number, b1: number): void => {
+    if (style === 'cedar') {
+      f.rbox(f.b.s, a0, b0, a1, b1, 0.006, fh, YARD_CEDAR, { top: shade(YARD_CEDAR, 1.08) });
+    } else if (style === 'ranch') {
+      f.rbox(f.b.s, a0, b0, a1, b1, 0.012, 0.005, PICKET);
+      f.rbox(f.b.s, a0, b0, a1, b1, 0.024, 0.005, PICKET);
+    } else {
+      f.rbox(f.b.m, a0, b0, a1, b1, 0.006, fh, mix(MESH, LOT_GRAVEL, 0.35));
+    }
+  };
+  const post = (pu: number, pv: number): void => f.box(postBat, pu, 0.006, pv, 0.01, fh + 0.006, 0.01, postCol);
+  if (!same[0]) rail(u0, v1 - th, u1, v1);
+  if (!same[2]) rail(u0, v0, u1, v0 + th);
+  const lv0 = v0 + (same[2] ? 0 : th);
+  const lv1 = v1 - (same[0] ? 0 : th);
+  if (!same[3]) rail(u0, lv0, u0 + th, lv1);
+  if (!same[1]) rail(u1 - th, lv0, u1, lv1);
+  // Corner posts: 1.5 mm proud of rails on perimeter sides, inset inside [-0.5, 0.5] on same-merged seams.
+  const corners: [number, number, boolean, boolean, boolean][] = [
+    [u0, v0, !same[2] || !same[3], same[3], same[2]],
+    [u1, v0, !same[2] || !same[1], same[1], same[2]],
+    [u0, v1, !same[0] || !same[3], same[3], same[0]],
+    [u1, v1, !same[0] || !same[1], same[1], same[0]],
+  ];
+  for (const [cu, cv, need, sameU, sameV] of corners) {
+    if (!need) continue;
+    const ou = sameU ? 0.009 : 0.0035;
+    const ov = sameV ? 0.009 : 0.0035;
+    post(cu + (cu < 0 ? ou : -ou), cv + (cv < 0 ? ov : -ov));
+  }
+  // Intermediate fence posts along exposed outer edges
+  if (!same[0]) post(0, v1 - 0.0035);
+  if (!same[2]) post(0, v0 + 0.0035);
+  if (!same[3]) post(u0 + 0.0035, 0);
+  if (!same[1]) post(u1 - 0.0035, 0);
+}
+
+/** Mid-block interior yard, parking lot, or freight apron (zero emissives, COPLANAR_STRICT-clean, near-only props). */
+function buildMidBlockYard(
+  lot: Lot,
+  f: Frame,
+  same: boolean[],
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  padBottom: number
+): void {
+  const { r } = lot;
+  const s = f.b.s;
+  const zone = lot.t.zone;
+  // Align merged runs consistently across tiles even when adjacent tiles have different frontRot (0 vs 1).
+  const runAlongU =
+    (same[1] || same[3]) && !(same[0] || same[2])
+      ? true
+      : (same[0] || same[2]) && !(same[1] || same[3])
+        ? false
+        : !f.odd;
+
+  const flatAB = (a0: number, b0: number, a1: number, b1: number, y: number, col: RGB): void => {
+    if (runAlongU) f.flat(s, a0, b0, a1, b1, y, col);
+    else f.flat(s, b0, a0, b1, a1, y, col);
+  };
+  const boxAB = (
+    bat: Frame['b']['s'],
+    a: number,
+    y: number,
+    b: number,
+    sa: number,
+    sy: number,
+    sb: number,
+    col: RGB,
+    opts?: { top?: RGB; noBottom?: boolean }
+  ): void => {
+    if (runAlongU) f.box(bat, a, y, b, sa, sy, sb, col, opts);
+    else f.box(bat, b, y, a, sb, sy, sa, col, opts);
+  };
+  const rboxAB = (
+    bat: Frame['b']['s'],
+    a0: number,
+    b0: number,
+    a1: number,
+    b1: number,
+    y: number,
+    h: number,
+    col: RGB,
+    opts?: { top?: RGB }
+  ): void => {
+    if (runAlongU) f.rbox(bat, a0, b0, a1, b1, y, h, col, opts);
+    else f.rbox(bat, b0, a0, b1, a1, y, h, col, opts);
+  };
+
+  if (zone === 'commercial') {
+    // B. Commercial: Long striped customer parking lots & service courts
+    f.rbox(s, u0, v0, u1, v1, padBottom, 0.006 - padBottom, shade(P.asphalt, 0.94), { top: P.asphalt });
+    const cw = 0.022;
+    if (!same[0]) f.rbox(s, u0, v1 - cw, u1, v1, 0.006, 0.014, shade(P.concrete[0], 0.92), { top: P.concrete[0] });
+    if (!same[2]) f.rbox(s, u0, v0, u1, v0 + cw, 0.006, 0.014, shade(P.concrete[0], 0.92), { top: P.concrete[0] });
+    const cv0 = v0 + (same[2] ? 0 : cw);
+    const cv1 = v1 - (same[0] ? 0 : cw);
+    if (!same[3]) f.rbox(s, u0, cv0, u0 + cw, cv1, 0.006, 0.014, shade(P.concrete[0], 0.92), { top: P.concrete[0] });
+    if (!same[1]) f.rbox(s, u1 - cw, cv0, u1, cv1, 0.006, 0.014, shade(P.concrete[0], 0.92), { top: P.concrete[0] });
+
+    const hasFeature = r(1891) < 0.38;
+    // Painted white parking stall dividers on both sides of the central driving aisle
+    const dividers = [-0.32, -0.16, 0, 0.16, 0.32];
+    for (const da of dividers) {
+      flatAB(da - 0.006, -0.4, da + 0.006, -0.16, 0.0082, LOT_STRIPE_WHITE);
+      if (!(hasFeature && da > 0.25)) {
+        flatAB(da - 0.006, 0.16, da + 0.006, 0.4, 0.0082, LOT_STRIPE_WHITE);
+      }
+    }
+    // Central driving aisle centerline dashes
+    flatAB(-0.28, -0.007, -0.1, 0.007, 0.0082, LOT_STRIPE_WHITE);
+    flatAB(0.1, -0.007, 0.28, 0.007, 0.0082, LOT_STRIPE_WHITE);
+
+    detail(f, () => {
+      const bays: [number, number][] = [];
+      for (const side of [-1, 1]) {
+        for (let bi = 0; bi < 4; bi++) {
+          if (hasFeature && side === 1 && bi === 3) continue;
+          const ba = -0.24 + bi * 0.16;
+          bays.push([ba, side]);
+          boxAB(s, ba, 0.006, side * 0.365, 0.095, 0.01, 0.018, shade(P.concrete[1], 0.92), { top: P.concrete[1] });
+        }
+      }
+      // Deterministically place 2–4 parked cars across available bays, leaving some bays open
+      const targetCars = 2 + Math.floor(r(1893) * 3);
+      const ranked = bays
+        .map((bay, idx) => ({ bay, idx, score: r(1910 + idx) }))
+        .sort((a, b) => a.score - b.score);
+      for (let k = 0; k < Math.min(targetCars, ranked.length); k++) {
+        const { bay: [ba, side], idx } = ranked[k];
+        const jitterA = (r(1918 + idx) - 0.5) * 0.016;
+        const col = pick(LOT_CAR_PALETTE, r(1926 + idx));
+        const ca = ba + jitterA;
+        const cb = side * 0.275;
+        if (runAlongU) car(f, ca, cb, false, col, 0.008);
+        else car(f, cb, ca, true, col, 0.008);
+      }
+      if (hasFeature) {
+        if (r(1892) < 0.6) {
+          // Curbed landscaped tree island in the reserved corner bay
+          rboxAB(s, 0.2, 0.19, 0.4, 0.4, 0.006, 0.014, shade(P.concrete[0], 0.92), { top: P.concrete[0] });
+          rboxAB(s, 0.218, 0.208, 0.382, 0.382, 0.016, 0.006, YARD_MULCH);
+          if (runAlongU) f.tree(0.3, 0.295, 0.28, r(1894), false, 0.014);
+          else f.tree(0.295, 0.3, 0.28, r(1894), false, 0.014);
+        } else {
+          // Screened brick service / dumpster enclosure
+          rboxAB(s, 0.2, 0.19, 0.4, 0.4, 0.0085, 0.005, P.concrete[1]);
+          rboxAB(s, 0.2, 0.378, 0.4, 0.4, 0.0135, 0.068, P.bricks[0], { top: P.concrete[0] });
+          rboxAB(s, 0.2, 0.19, 0.222, 0.378, 0.0135, 0.068, shade(P.bricks[0], 0.94), { top: P.concrete[0] });
+          rboxAB(s, 0.378, 0.19, 0.4, 0.378, 0.0135, 0.068, shade(P.bricks[0], 0.94), { top: P.concrete[0] });
+          boxAB(f.b.m, 0.3, 0.0135, 0.295, 0.11, 0.048, 0.095, rgb('#2e5a44'));
+          boxAB(s, 0.3, 0.0615, 0.295, 0.116, 0.007, 0.1, rgb('#2b2f34'));
+        }
+      }
+    });
+    return;
+  }
+
+  if (zone === 'industrial') {
+    // C. Industrial: Long freight yards, trailer parking & laydown aprons
+    const iv = Math.floor(r(1895) * 3);
+    const apron = iv === 1 ? shade(P.asphalt, 1.06) : P.concrete[2];
+    f.rbox(s, u0, v0, u1, v1, padBottom, 0.006 - padBottom, shade(apron, 0.88), { top: apron });
+    const a0 = runAlongU ? u0 : v0;
+    const a1 = runAlongU ? u1 : v1;
+    // Safety-yellow bay boundary stripes (non-overlapping segments at y = 0.0082; 16 tris + 10 pad = 26 tris in core)
+    flatAB(a0 + 0.012, -0.4, a1 - 0.012, -0.386, 0.0082, LOT_STRIPE_YELLOW);
+    flatAB(a0 + 0.012, 0.386, a1 - 0.012, 0.4, 0.0082, LOT_STRIPE_YELLOW);
+    for (const da of [-0.36, 0, 0.36]) {
+      flatAB(da - 0.007, -0.36, da + 0.007, -0.04, 0.0082, LOT_STRIPE_YELLOW);
+      flatAB(da - 0.007, 0.04, da + 0.007, 0.36, 0.0082, LOT_STRIPE_YELLOW);
+    }
+
+    detail(f, () => {
+      emitMidBlockFence(f, same, u0, v0, u1, v1, 'chainlink');
+      if (iv === 0) {
+        // 0: Container & pallet laydown
+        const c1 = pick(LOT_CONTAINER_PALETTE, r(1897));
+        if (runAlongU) container(f, -0.18, 0.006, -0.1, false, c1);
+        else container(f, -0.1, 0.006, -0.18, true, c1);
+        if (r(1898) < 0.72) {
+          const c2 = pick(LOT_CONTAINER_PALETTE, r(1899));
+          if (runAlongU) container(f, 0.18, 0.006, 0.06, false, c2);
+          else container(f, 0.06, 0.006, 0.18, true, c2);
+        }
+        // Stacked timber pallets + banded crate
+        for (let k = 0; k < 3; k++) {
+          boxAB(s, -0.18, 0.006 + k * 0.014, 0.2, 0.1, 0.012, 0.09, shade(P.woodLight, 0.95 - k * 0.04), { top: P.woodLight });
+        }
+        boxAB(s, -0.18, 0.046, 0.2, 0.078, 0.044, 0.072, shade(P.wood, 1.05), { top: P.woodLight });
+        // Trio of industrial steel drums
+        const drums: [number, number, RGB][] = [
+          [0.14, -0.24, rgb('#2f5f9c')],
+          [0.2, -0.24, rgb('#a84438')],
+          [0.17, -0.18, P.steelDark],
+        ];
+        for (const [da, db, dc] of drums) {
+          if (runAlongU) f.cyl(f.b.m, da, 0.006, db, 0.02, 0.048, dc, 6);
+          else f.cyl(f.b.m, db, 0.006, da, 0.02, 0.048, dc, 6);
+        }
+      } else if (iv === 1) {
+        // 1: Semi-trailer & freight parking
+        const trailers: [number, number, RGB][] = [
+          [-0.18, -0.02, rgb('#eceae4')],
+          [0.18, 0.02, rgb('#d4d8dc')],
+        ];
+        for (let tIdx = 0; tIdx < trailers.length; tIdx++) {
+          const [ta, tb, boxCol] = trailers[tIdx];
+          // Concrete wheel stop at head of bay
+          boxAB(s, ta, 0.006, -0.325, 0.14, 0.012, 0.022, shade(P.concrete[1], 0.9), { top: P.concrete[1] });
+          // Rear tandem wheel bogies
+          for (const da of [-0.044, 0.044]) {
+            boxAB(s, ta + da, 0.006, tb - 0.12, 0.016, 0.022, 0.074, rgb('#2a2d32'));
+          }
+          // Front landing legs
+          for (const da of [-0.036, 0.036]) {
+            boxAB(f.b.m, ta + da, 0.006, tb + 0.11, 0.01, 0.018, 0.012, P.steelDark);
+          }
+          // Elevated dark steel chassis frame
+          boxAB(f.b.m, ta, 0.024, tb, 0.098, 0.014, 0.364, P.steelDark);
+          // White / silver cargo trailer body
+          boxAB(f.b.m, ta, 0.038, tb, 0.11, 0.094, 0.38, shade(boxCol, 0.94), { top: boxCol });
+          // Nose reefer unit on the first trailer (separated cleanly from front wall)
+          if (tIdx === 0) {
+            boxAB(f.b.m, ta, 0.068, tb + 0.202, 0.062, 0.046, 0.02, P.hvac);
+          }
+        }
+      } else {
+        // 2: Bulk materials & pipe yard
+        // Concrete U-bunker holding aggregate dome
+        rboxAB(s, -0.32, -0.32, -0.04, -0.296, 0.006, 0.064, shade(P.concrete[1], 0.9), { top: P.concrete[0] });
+        rboxAB(s, -0.32, -0.296, -0.296, 0.02, 0.006, 0.064, shade(P.concrete[1], 0.92), { top: P.concrete[0] });
+        rboxAB(s, -0.064, -0.296, -0.04, 0.02, 0.006, 0.064, shade(P.concrete[1], 0.92), { top: P.concrete[0] });
+        const agg1 = pick(AGGREGATE_PALETTE, r(1930));
+        const agg2 = pick(AGGREGATE_PALETTE, r(1931));
+        if (runAlongU) {
+          f.dome(s, -0.18, 0.006, -0.15, 0.108, agg1, 8, 3, 0.72);
+          f.dome(s, -0.18, 0.006, 0.2, 0.088, agg2, 7, 3, 0.62);
+        } else {
+          f.dome(s, -0.15, 0.006, -0.18, 0.108, agg1, 8, 3, 0.72);
+          f.dome(s, 0.2, 0.006, -0.18, 0.088, agg2, 7, 3, 0.62);
+        }
+        // Timber dunnage skids + stacked steel pipe pyramid
+        for (const sb of [-0.16, 0.16]) {
+          rboxAB(s, 0.06, sb - 0.014, 0.3, sb + 0.014, 0.006, 0.01, P.wood);
+        }
+        const emitPipe = (a: number, yc: number, col: RGB): void => {
+          if (runAlongU) f.hcylV(f.b.m, -0.26, 0.26, a, yc, 0.022, col, 8, true);
+          else f.hcylU(f.b.m, -0.26, 0.26, a, yc, 0.022, col, 8, true);
+        };
+        for (const pa of [0.125, 0.18, 0.235]) emitPipe(pa, 0.038, P.steel);
+        for (const pa of [0.1525, 0.2075]) emitPipe(pa, 0.08, shade(P.steel, 0.88));
+      }
+    });
+    return;
+  }
+
+  // A. Residential: Long connected backyards, gardens & ranches
+  f.rbox(s, u0, v0, u1, v1, padBottom, 0.006 - padBottom, shade(LOT_MOWN[0], 0.85), { top: LOT_MOWN[0] });
+  // 6 symmetric mown lawn stripes at y = 0.0082 (12 tris + 10 pad = 22 tris in core)
+  const a0 = runAlongU ? u0 : v0;
+  const a1 = runAlongU ? u1 : v1;
+  for (const bc of [-0.375, -0.225, -0.075, 0.075, 0.225, 0.375]) {
+    flatAB(a0 + 0.006, bc - 0.036, a1 - 0.006, bc + 0.036, 0.0082, LOT_MOWN[1]);
+  }
+
+  detail(f, () => {
+    const v = Math.floor(r(1881) * 4);
+    emitMidBlockFence(f, same, u0, v0, u1, v1, v === 1 ? 'ranch' : 'cedar');
+
+    if (v === 0) {
+      // Suburban Backyard: flagstone patio + picnic table/umbrella + timber garden shed + raised veggie bed + tree
+      f.rbox(s, -0.36, 0.06, -0.04, 0.36, 0.0085, 0.005, shade(YARD_PATIO, 0.92), { top: YARD_PATIO });
+      // Picnic table + benches + umbrella
+      for (const du of [-0.036, 0.036]) f.box(s, -0.2 + du, 0.0135, 0.21, 0.008, 0.0175, 0.104, shade(P.wood, 0.8));
+      f.box(s, -0.2, 0.022, 0.162, 0.096, 0.005, 0.018, P.wood);
+      f.box(s, -0.2, 0.022, 0.258, 0.096, 0.005, 0.018, P.wood);
+      f.box(s, -0.2, 0.031, 0.21, 0.1, 0.006, 0.062, shade(P.wood, 0.92), { top: P.woodLight });
+      f.cyl(f.b.m, -0.2, 0.037, 0.21, 0.004, 0.056, P.steelDark, 5);
+      f.cyl(s, -0.2, 0.088, 0.21, 0.068, 0.024, pick(UMBRELLA_PALETTE, r(1882)), 8, 0.003);
+      // Small timber garden shed with pitched gable roof
+      f.rbox(s, 0.1, -0.36, 0.36, -0.14, 0.006, 0.092, shade(P.wood, 0.96), { top: shade(P.wood, 0.85) });
+      f.face(s, 0.23, -0.14, 0, 1, -0.028, 0.028, 0.008, 0.074, shade(P.timber, 1.05), 0, 0.0025);
+      pitchedRoof(f, 0.1, -0.36, 0.36, -0.14, 0.098, 0.035, YARD_SHED_ROOF, {
+        kind: 'gable',
+        ridgeU: true,
+        gableWall: shade(P.wood, 0.88),
+        overhang: 0.018,
+        thickness: 0.01,
+      });
+      // Raised wood veggie garden bed with planting rows
+      f.rbox(s, -0.36, -0.34, -0.06, -0.14, 0.006, 0.022, P.wood, { top: P.woodLight });
+      f.rbox(s, -0.345, -0.325, -0.075, -0.155, 0.024, 0.007, YARD_SOIL);
+      let idx = 0;
+      for (const rv of [-0.285, -0.195]) {
+        for (const ru of [-0.3, -0.21, -0.12]) {
+          f.dome(s, ru, 0.031, rv, 0.024, pick(LOT_WEEDS, r(1901 + idx++)), 5, 2, 0.85);
+        }
+      }
+      f.tree(0.24, 0.22, 0.34, r(1885), false, 0.006);
+    } else if (v === 1) {
+      // Ranch Paddock & Orchard: open-front timber tack/hay barn + 2 golden hay rolls + watering trough + 2 orchard trees
+      f.rbox(s, -0.36, -0.36, -0.04, -0.338, 0.006, 0.104, YARD_BARN_WOOD);
+      f.rbox(s, -0.36, -0.338, -0.338, -0.12, 0.006, 0.104, shade(YARD_BARN_WOOD, 0.94));
+      f.rbox(s, -0.062, -0.338, -0.04, -0.12, 0.006, 0.104, shade(YARD_BARN_WOOD, 0.94));
+      f.rbox(s, -0.336, -0.336, -0.064, -0.122, 0.0085, 0.004, shade(P.wood, 0.78));
+      f.rbox(s, -0.3, -0.31, -0.16, -0.21, 0.0125, 0.036, YARD_HAY, { top: shade(YARD_HAY, 1.08) });
+      pitchedRoof(f, -0.36, -0.36, -0.04, -0.12, 0.11, 0.046, shade(P.terracottaDark, 0.92), {
+        kind: 'gable',
+        ridgeU: true,
+        gableWall: YARD_BARN_WOOD,
+        overhang: 0.02,
+        thickness: 0.012,
+      });
+      // Two golden hay rolls
+      f.hcylU(s, 0.08, 0.22, -0.24, 0.04, 0.034, YARD_HAY, 8, true);
+      f.hcylU(s, 0.16, 0.3, -0.12, 0.04, 0.034, shade(YARD_HAY, 0.94), 8, true);
+      // Rustic watering trough
+      f.rbox(s, -0.3, 0.16, -0.08, 0.26, 0.006, 0.028, shade(P.timber, 1.15), { top: P.wood });
+      f.flat(s, -0.285, 0.175, -0.095, 0.245, 0.036, P.water);
+      // Two orchard trees
+      f.tree(0.24, 0.24, 0.3, r(1886), false, 0.006);
+      f.tree(0.04, 0.28, 0.29, r(1887), false, 0.006);
+    } else if (v === 2) {
+      // Backyard Pool & Terrace: travertine deck + inlaid turquoise pool + 2 sun loungers + umbrella + boxwood hedge
+      f.rbox(s, -0.36, -0.26, 0.32, 0.28, 0.0085, 0.005, shade(YARD_TRAVERTINE, 0.92), { top: YARD_TRAVERTINE });
+      // White coping kerb + inlaid turquoise water (zero emissive, zero coplanar hits with deck or loungers)
+      f.rbox(s, -0.3, -0.2, 0.08, 0.08, 0.0135, 0.005, shade(P.white, 0.94), { top: P.white });
+      f.flat(s, -0.282, -0.182, 0.062, 0.062, 0.0205, YARD_POOL_WATER);
+      for (const lv of [-0.08, -0.04]) f.box(f.b.m, 0.072, 0.0185, lv, 0.006, 0.024, 0.006, P.steel);
+      // Two poolside sun loungers + headrests (clear of pool coping)
+      const lCol = pick([P.white, rgb('#2f7d7d'), rgb('#e05a47')], r(1888));
+      f.box(s, 0.2, 0.0135, -0.09, 0.056, 0.009, 0.095, shade(lCol, 0.9), { top: lCol });
+      f.box(s, 0.2, 0.0225, -0.12, 0.046, 0.006, 0.022, P.white);
+      f.box(s, 0.2, 0.0135, 0.09, 0.056, 0.009, 0.095, shade(lCol, 0.9), { top: lCol });
+      f.box(s, 0.2, 0.0225, 0.12, 0.046, 0.006, 0.022, P.white);
+      // Colorful poolside umbrella
+      f.cyl(f.b.m, -0.14, 0.0135, 0.19, 0.016, 0.008, P.steelDark, 6);
+      f.cyl(f.b.m, -0.14, 0.0215, 0.19, 0.004, 0.072, P.steel, 5);
+      f.cyl(s, -0.14, 0.088, 0.19, 0.072, 0.024, pick(UMBRELLA_PALETTE, r(1889)), 8, 0.003);
+      // Potted patio shrub + trimmed boxwood hedge strip
+      f.box(s, 0.22, 0.0135, 0.21, 0.036, 0.022, 0.036, P.terracotta);
+      f.dome(s, 0.22, 0.0355, 0.21, 0.024, P.hedge, 6, 2, 1.1);
+      f.rbox(s, -0.34, -0.38, 0.3, -0.31, 0.006, 0.046, shade(P.hedge, 0.92), { top: shade(P.hedge, 1.06) });
+    } else {
+      // Vegetable Garden & Meadow Yard: timber greenhouse with pitched glass roof + 2 raised beds + stepping stones + shade tree
+      f.rbox(s, -0.36, -0.36, -0.06, -0.14, 0.006, 0.032, P.wood, { top: P.woodLight });
+      f.rbox(f.b.g, -0.356, -0.356, -0.064, -0.144, 0.038, 0.046, P.winDay);
+      f.prismU(f.b.g, -0.36, -0.06, -0.36, -0.14, 0.084, 0.042, P.winDay, shade(P.winDay, 0.88));
+      f.rbox(s, -0.364, -0.256, -0.056, -0.244, 0.124, 0.008, P.wood);
+      // Two raised wood planter beds with lush foliage tufts
+      const beds: [number, number, boolean][] = [
+        [-0.34, -0.16, false],
+        [-0.08, 0.1, true],
+      ];
+      for (let bi = 0; bi < beds.length; bi++) {
+        const [bv0, bv1, blooms] = beds[bi];
+        const bvm = (bv0 + bv1) / 2;
+        f.rbox(s, 0.04, bv0, 0.34, bv1, 0.006, 0.022, P.wood, { top: P.woodLight });
+        f.rbox(s, 0.055, bv0 + 0.015, 0.325, bv1 - 0.015, 0.024, 0.007, YARD_SOIL);
+        const tuftCols = blooms ? [LOT_WEEDS[0], LOT_WEEDS[1], rgb('#d9a638'), rgb('#c95f44')] : LOT_WEEDS;
+        for (let i = 0; i < 4; i++) {
+          f.dome(s, 0.095 + i * 0.064, 0.031, bvm + (i % 2 === 0 ? -0.025 : 0.025), 0.024, pick(tuftCols, r(1902 + bi * 4 + i)), 5, 2, 0.9);
+        }
+      }
+      // Flagstone stepping stones
+      const stones: [number, number][] = [
+        [-0.02, 0.32],
+        [-0.03, 0.2],
+        [-0.02, 0.08],
+        [-0.04, -0.04],
+      ];
+      for (const [su, sv] of stones) {
+        f.box(s, su, 0.0085, sv, 0.065, 0.004, 0.052, shade(YARD_PATIO, 0.92), { top: YARD_PATIO });
+      }
+      f.tree(-0.24, 0.2, 0.38, r(1885), false, 0.006);
+    }
+  });
+}
+
 /**
  * Tidy empty zoned lot: mown-grass or gravel pad (gravel with tyre tracks + weed tufts), a low fence on
  * the sides that do not continue into another empty lot of the same zone, a "plot for sale" board in the
  * zone colour facing the street (one per run of lots) and, on industrial lots, a pallet stack.
+ * Interior mid-block zoned tiles with nearby developed buildings upgrade into zone-matched backyards,
+ * ranches, striped parking lots, or freight/laydown yards.
  * Adjacent empty lots merge into one parcel. Nothing is emissive (dark-lot rule); props are near-only.
  */
 export function buildEmptyLot(lot: Lot): void {
@@ -721,12 +1186,45 @@ export function buildEmptyLot(lot: Lot): void {
   const zone = lot.t.zone;
   const same = neighborLocalSides(lot.tiles, lot.tx, lot.ty, 1, 1, f.rot, (t) => t.structure === 'none' && t.zone === zone);
   const street = streetSides(lot);
-  const roll = r(1801);
-  const gravel = zone === 'industrial' ? roll < 0.8 : zone === 'commercial' ? roll < 0.55 : roll < 0.25;
+  const hasStreet = street[0] || street[1] || street[2] || street[3];
+  let hasDevelopedNearby = false;
+  if (!hasStreet) {
+    outer: for (let dy = -2; dy <= 2; dy++) {
+      const row = lot.tiles[lot.ty + dy];
+      if (!row) continue;
+      const maxDx = 2 - Math.abs(dy);
+      for (let dx = -maxDx; dx <= maxDx; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nt = row[lot.tx + dx];
+        if (
+          nt &&
+          nt.structure !== 'none' &&
+          nt.structure !== 'ruins' &&
+          nt.structure !== 'road' &&
+          nt.structure !== 'bridge' &&
+          nt.structure !== 'drawbridge' &&
+          nt.structure !== 'pedestrian_street' &&
+          nt.structure !== 'rail_track' &&
+          nt.structure !== 'rail_bridge' &&
+          nt.structure !== 'canal'
+        ) {
+          hasDevelopedNearby = true;
+          break outer;
+        }
+      }
+    }
+  }
+  const isMidBlockYard = !hasStreet && hasDevelopedNearby;
   // pad extents: run to the tile edge where the parcel continues, inset elsewhere
   const e = 0.5, ins = 0.03;
   const u0 = same[3] ? -e : -e + ins, u1 = same[1] ? e : e - ins;
   const v0 = same[2] ? -e : -e + ins, v1 = same[0] ? e : e - ins;
+  if (isMidBlockYard) {
+    buildMidBlockYard(lot, f, same, u0, v0, u1, v1, padBottom);
+    return;
+  }
+  const roll = r(1801);
+  const gravel = zone === 'industrial' ? roll < 0.8 : zone === 'commercial' ? roll < 0.55 : roll < 0.25;
   if (gravel) {
     f.rbox(s, u0, v0, u1, v1, padBottom, 0.006 - padBottom, shade(LOT_GRAVEL, 0.85), { top: shade(LOT_GRAVEL, 0.96 + r(1802) * 0.08) });
     // tyre tracks: two darker strips running in from the street
@@ -817,7 +1315,7 @@ const ZINC: RGB[] = [rgb('#6f7b86'), rgb('#5f6b78'), rgb('#7d868c')];
  */
 export function buildParisianBlock(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
@@ -901,7 +1399,7 @@ function mansardDeckFill(f: Frame, u0: number, v0: number, u1: number, v1: numbe
 export function buildMixedUse(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
@@ -995,7 +1493,7 @@ const RIBBON_GLASS = rgb('#55788c');
 export function buildMidRiseOffice(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
@@ -1009,14 +1507,21 @@ export function buildMidRiseOffice(lot: Lot): void {
   const gH = FLOOR_H * 1.35;
   const ins = 0.04;
   f.rbox(s, u0 + ins, v0 + ins, u1 - ins, v1 - ins, 0.008, gH, wc(P.steelDark));
-  for (const d of [0, 1, 3]) {
-    const width = d === 0 ? u1 - u0 - 2 * ins : v1 - v0 - 2 * ins;
+  for (const d of [0, 1, 2, 3]) {
+    const width = d === 0 || d === 2 ? u1 - u0 - 2 * ins : v1 - v0 - 2 * ins;
     windowRows(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, d, [0.02], seed + d, { bays: Math.max(2, Math.round(width / 0.1)), wFrac: 0.9, winH: gH - 0.03, lit, warm: true, noFloors: true, col: glass });
   }
   const nP = Math.max(2, Math.round((u1 - u0) / 0.2));
   for (let i = 0; i <= nP; i++) {
     const pu = u0 + 0.012 + (i / nP) * (u1 - u0 - 0.024);
     f.box(s, pu, 0.008, v1 - 0.012, 0.022, gH, 0.022, spand);
+  }
+  if (!boarded) {
+    detail(f, () => {
+      const cw = Math.min(0.09, (u1 - u0) * 0.28);
+      f.rbox(f.b.m, -cw, v1 - ins, cw, v1 + 0.034, 0.008 + gH * 0.72, 0.008, P.steel);
+      f.box(f.b.g, 0, 0.008, v1 - ins + 0.01, cw * 0.55, gH * 0.65, 0.018, glass);
+    });
   }
   // upper block: spandrel body + ribbon windows per floor
   const y1 = 0.008 + gH;
@@ -1042,7 +1547,14 @@ export function buildMidRiseOffice(lot: Lot): void {
   // set-back plant room with louvres + green roof on the rest
   const pu0 = u0 + (u1 - u0) * 0.3, pu1 = u1 - 0.06, pv0 = v0 + 0.06, pv1 = v0 + (v1 - v0) * 0.55;
   f.rbox(s, pu0, pv0, pu1, pv1, topY, 0.065, wc(P.concrete[1]), { top: P.flatRoof[2] });
-  detail(f, () => f.face(f.b.m, (pu0 + pu1) / 2, pv1, 0, 1, -(pu1 - pu0) / 2 + 0.01, (pu1 - pu0) / 2 - 0.01, topY + 0.012, topY + 0.05, P.steelDark, 0, 0.002));
+  detail(f, () => {
+    f.face(f.b.m, (pu0 + pu1) / 2, pv1, 0, 1, -(pu1 - pu0) / 2 + 0.01, (pu1 - pu0) / 2 - 0.01, topY + 0.012, topY + 0.05, P.steelDark, 0, 0.002);
+    // framed skylight on plant-room roof
+    if (pu1 - pu0 > 0.12 && pv1 - pv0 > 0.1) {
+      f.rbox(f.b.m, pu0 + 0.024, pv0 + 0.024, pu1 - 0.024, pv1 - 0.024, topY + 0.065, 0.012, P.steelDark);
+      f.rbox(f.b.g, pu0 + 0.03, pv0 + 0.03, pu1 - 0.03, pv1 - 0.03, topY + 0.075, 0.008, glass, lit > 0 ? { e: 2.48 } : {});
+    }
+  });
   if (!boarded) {
     if (r(1924) < 0.6) roofGarden(f, u0 + 0.03, pv1 + 0.02, u1 - 0.03, v1 - 0.03, topY, seed, { lit, boarded });
     else roofClutter(f, u0 + 0.03, pv1 + 0.02, u1 - 0.03, v1 - 0.03, topY, seed + 7, { wall: spand, lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
@@ -1069,7 +1581,7 @@ export function buildMidRiseOffice(lot: Lot): void {
  */
 export function buildPodiumTower(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged, level, density } = lot;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
@@ -1134,7 +1646,7 @@ const SHOPROW_WALLS: RGB[] = [...P.bricks.slice(0, 4), ...PASTEL_ROW.slice(0, 5)
  */
 export function buildShopRow(lot: Lot): void {
   const { f, hu, hv, abandoned, damaged } = lot;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
@@ -1197,7 +1709,7 @@ const CAFE_TILES: RGB[] = ['#2f5d45', '#7a2a2a', '#273a5c', '#26282b', '#3f6f5a'
 export function buildCornerCafe(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
@@ -1271,7 +1783,7 @@ const MODERNE_ACCENTS: RGB[] = ['#2f6f8f', '#b8382f', '#2f5d45', '#c99a2e'].map(
 export function buildStreamlineOffice(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
@@ -1318,8 +1830,8 @@ export function buildStreamlineOffice(lot: Lot): void {
       const P1: [number, number] = [uc + Math.cos(a1) * R + o[0], vc + Math.sin(a1) * R + o[1]];
       const P0: [number, number] = [uc + Math.cos(a0) * R + o[0], vc + Math.sin(a0) * R + o[1]];
       const isLit = lit > 0 && hash01(seed + k * 5 + i, 7, 1964) < (k === 0 ? 0.9 : lit * 0.7);
-      const e = isLit ? (k === 0 ? 1 : 0.6) : 0;
-      f.quad(isLit ? f.b.e : s, [P1[0], ya, P1[1]], [P0[0], ya, P0[1]], [P0[0], yb, P0[1]], [P1[0], yb, P1[1]], isLit ? mix(glass, rgb('#ffd890'), 0.1) : glass, e);
+      const e = isLit ? (k === 0 ? 2.72 : 0.12 + hash01(seed + k * 7 + i, 11, 1966) * 0.1) : 0;
+      f.quad(f.b.g, [P1[0], ya, P1[1]], [P0[0], ya, P0[1]], [P0[0], yb, P0[1]], [P1[0], yb, P1[1]], glass, e);
     }
   }
   // speed stripes under the roof (flat faces + rings round the drum)
@@ -1329,14 +1841,21 @@ export function buildStreamlineOffice(lot: Lot): void {
     f.face(s, (bu0 + bu1) / 2, v1, 0, 1, -(bu1 - bu0) / 2, (bu1 - bu0) / 2, sy, sy + 0.005, accent, 0, 0.002);
     f.face(s, sg > 0 ? u1 : u0, (v0 + vc) / 2, sg, 0, sg > 0 ? -(vc - v0) / 2 : -(vc - v0) / 2, (vc - v0) / 2, sy, sy + 0.005, accent, 0, 0.002);
   }
+  // parapet coping cap along flat roofline & curved chrome corner entrance canopy
+  parapet(f, u0, v0, u1, vc, y0 + H, 0.014, 0.01, shade(wall, 1.06));
+  if (!boarded) {
+    f.cyl(f.b.m, uc, y0 + gH - 0.014, vc, R + 0.022, 0.01, P.steel, 16, R + 0.022, shade(accent, 1.06));
+  }
   // name fin at the far end of the front with a neon edge; set-back plant room
   const fu = sg > 0 ? u0 + 0.07 : u1 - 0.07;
   f.rbox(s, fu - 0.012, v1, fu + 0.012, v1 + 0.035, y0 + gH, H - gH + 0.1, accent, { top: shade(accent, 1.1) });
   if (lit > 0) f.face(f.b.e, fu, v1 + 0.035, 0, 1, -0.004, 0.004, y0 + gH + 0.02, y0 + H + 0.09, rgb('#ffb0a0'), 0.95, 0.002);
   const pu0 = sg > 0 ? u0 + 0.06 : u0 + (u1 - u0) * 0.45, pu1 = sg > 0 ? u0 + (u1 - u0) * 0.55 : u1 - 0.06;
-  f.rbox(s, pu0, v0 + 0.06, pu1, v0 + 0.06 + (vc - v0) * 0.5, y0 + H, 0.06, wall, { top: roofCol });
+  const pvTop = v0 + 0.06 + (vc - v0) * 0.5;
+  f.rbox(s, pu0, v0 + 0.06, pu1, pvTop, y0 + H, 0.06, wall, { top: roofCol });
   detail(f, () => {
-    f.rbox(s, pu0 + 0.01, v0 + 0.06 + (vc - v0) * 0.5, pu1 - 0.01, v0 + 0.065 + (vc - v0) * 0.5, y0 + H + 0.015, 0.006, accent);
+    f.rbox(s, pu0 + 0.01, pvTop, pu1 - 0.01, pvTop + 0.005, y0 + H + 0.015, 0.006, accent);
+    f.face(f.b.m, (pu0 + pu1) / 2, pvTop, 0, 1, -(pu1 - pu0) * 0.36, (pu1 - pu0) * 0.36, y0 + H + 0.026, y0 + H + 0.052, P.steelDark, 0, 0.002);
     if (!boarded) {
       lampPost(f, sg > 0 ? -hu + 0.06 : hu - 0.06, hv - 0.03, 0.008, 0.085, lit > 0);
       emitFrontageProp(f, sg > 0 ? 0.05 : -0.05, hv - 0.032, 0.008, r(1965) < 0.5 ? 'planter' : 'rack', accent);
@@ -1367,7 +1886,7 @@ const FIN_COLS: RGB[] = ['#b7653f', '#c47a4f', '#a85a3a', '#d09a6a', '#9aa58f', 
 export function buildFinOffice(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
@@ -1444,7 +1963,7 @@ const PRAIRIE_ROOF: RGB[] = ['#5f7a5a', '#4f5862', '#5a6a58', '#a24d38', '#6b5a4
 export function buildPrairieVilla(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawnDark));
@@ -1519,7 +2038,7 @@ export function buildPrairieVilla(lot: Lot): void {
 export function buildModernistVilla(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn));
@@ -1599,7 +2118,7 @@ const DINER_STRIPES: RGB[] = ['#b8382f', '#2f7d7d', '#2a4a8c', '#c99a2e', '#7a2a
 export function buildDiner(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt));
@@ -1699,7 +2218,7 @@ export function buildStripMall(lot: Lot): void {
 function buildStripMallFacing(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt));
@@ -1712,25 +2231,35 @@ function buildStripMallFacing(lot: Lot): void {
     shop: true, shopUnits: true, awning: null, cornice: false, parapet: true, clutter: true,
     era: lot.era, style: lot.style, use: 'commercial',
   }, seed);
+  // raised concrete sidewalk apron along the storefront (clear of parking cv0 = v1 + 0.10)
+  f.rbox(s, u0 - 0.01, v1, u1 + 0.01, v1 + 0.078, 0.008, 0.006, wc(P.concrete[2]));
   // raised sign parapet (false front) over the canopy, then the canopy slab on posts
   f.rbox(s, u0 + 0.004, v1 - 0.01, u1 - 0.004, v1 + 0.012, topY, 0.03, band, { top: shade(band, 0.9) });
   const cy = 0.008 + FLOOR_H * 1.2;
   f.rbox(s, u0, v1 + 0.004, u1, v1 + 0.07, cy, 0.012, shade(wall, 0.9), { top: wc(P.flatRoof[1]) });
   detail(f, () => {
     const n = Math.max(3, Math.round((u1 - u0) / 0.16));
-    for (let i = 0; i <= n; i++) f.box(s, u0 + 0.008 + (i / n) * (u1 - u0 - 0.016), 0.008, v1 + 0.064, 0.009, cy - 0.008, 0.009, P.white);
+    for (let i = 0; i <= n; i++) {
+      const cu = u0 + 0.008 + (i / n) * (u1 - u0 - 0.016);
+      f.box(s, cu, 0.014, v1 + 0.064, 0.009, cy - 0.014, 0.009, P.white);
+      // steady under-canopy soffit downlights between columns
+      if (lit > 0 && i < n) {
+        const lu = u0 + 0.008 + ((i + 0.5) / n) * (u1 - u0 - 0.016);
+        f.box(f.b.e, lu, cy - 0.004, v1 + 0.04, 0.016, 0.004, 0.016, rgb('#fff2cc'), { e: 2.82 });
+      }
+    }
   });
-  // pylon sign at the street corner with stacked tenant panels
+  // pylon sign at the street corner with stacked tenant panels (steady warm backlit lightbox)
   const pu = r(2034) < 0.5 ? -hu + 0.07 : hu - 0.07, pv = hv - 0.07;
   f.rbox(s, pu - 0.014, pv - 0.014, pu + 0.014, pv + 0.014, 0.008, 0.2, band, { top: shade(band, 0.9) });
   for (let k = 0; k < 3; k++) {
     const py = 0.1 + k * 0.034;
     const tc = pick([P.white, rgb('#ffe7b0'), rgb('#f2c14e'), rgb('#cfe7f2')], hash01(seed, k, 2035));
     f.rbox(s, pu - 0.05, pv - 0.01, pu + 0.05, pv + 0.01, py, 0.028, shade(band, 0.8), { top: shade(band, 0.8) });
-    for (const nv of [1, -1]) f.face(lit > 0 ? f.b.e : s, pu, pv, 0, nv, -0.044, 0.044, py + 0.004, py + 0.024, lit > 0 ? tc : shade(tc, 0.85), lit > 0 ? 0.95 : 0, 0.0105);
+    for (const nv of [1, -1]) f.face(lit > 0 ? f.b.e : s, pu, pv, 0, nv, -0.044, 0.044, py + 0.004, py + 0.024, lit > 0 ? tc : shade(tc, 0.85), lit > 0 ? 2.88 : 0, 0.0105);
   }
   if (boarded) return;
-  // car park: bay lines, cars, light poles
+  // car park: bay lines, wheel stops, cars, light poles
   const cv0 = v1 + 0.1, cv1 = hv - 0.12;
   if (cv1 - cv0 > 0.06) {
     const n = Math.max(3, Math.floor((u1 - u0) / 0.11));
@@ -1738,6 +2267,16 @@ function buildStripMallFacing(lot: Lot): void {
       for (let i = 0; i <= n; i++) {
         const lu = u0 + 0.02 + (i / n) * (u1 - u0 - 0.04);
         f.flat(s, lu - 0.003, cv0, lu + 0.003, cv0 + 0.1, 0.0105, P.white);
+      }
+      for (let i = 0; i < n; i++) {
+        const wu = u0 + 0.02 + ((i + 0.5) / n) * (u1 - u0 - 0.04);
+        f.box(s, wu, 0.008, cv0 + 0.008, 0.052, 0.008, 0.01, wc(P.concrete[1]));
+      }
+      // curb planters framing the sidewalk ends
+      for (const side of [-1, 1]) {
+        const qu = side < 0 ? u0 + 0.036 : u1 - 0.036;
+        f.box(s, qu, 0.014, v1 + 0.064, 0.038, 0.016, 0.024, wc(P.concrete[1]));
+        f.box(s, qu, 0.03, v1 + 0.064, 0.03, 0.012, 0.018, wc(P.hedge));
       }
     });
     for (let i = 0; i < n; i++) {
@@ -1777,7 +2316,7 @@ function buildStripMallFacing(lot: Lot): void {
 export function buildMarketHall(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
@@ -1810,49 +2349,73 @@ export function buildMarketHall(lot: Lot): void {
   }
   // ridge lantern (raised glazed clerestory along the crown)
   f.rbox(s, um - 0.03, v0 + 0.04, um + 0.03, v1 - 0.07, ys + rise - 0.006, 0.03, iron, { top: shade(iron, 1.1) });
-  // brick street gable: a semicircular wall end standing proud of the vault, lunette, clock, entrance
+  const litGlass = boarded ? rgb('#3a434c') : rgb('#4d6472');
+  for (const [lu, nu] of [[um + 0.03, 1], [um - 0.03, -1]] as const) {
+    f.face(f.b.g, lu, (v0 + 0.04 + v1 - 0.07) / 2, nu, 0, -(v1 - v0 - 0.15) / 2, (v1 - v0 - 0.15) / 2, ys + rise + 0.002, ys + rise + 0.019, lit > 0 ? litGlass : glassCol, lit > 0 ? 2.48 : 0, 0.002);
+  }
+  // brick street gable + matching rear gable closing the -v end of the barrel vault
   const ev = v1 - 0.03;
   const seg = 12;
   const gR = R + 0.012, gRise = rise + 0.03;
   const pt = (i: number): [number, number] => [um + Math.cos((i / seg) * Math.PI) * gR, ys + Math.sin((i / seg) * Math.PI) * gRise];
   f.rbox(s, u0 - 0.012, ev, u1 + 0.012, v1 + 0.012, y0, wallH, brick, { top: stone });
+  f.rbox(s, u0 - 0.012, v0 - 0.012, u1 + 0.012, v0 + 0.012, y0, wallH, brick, { top: stone });
   for (let i = 0; i < seg; i++) {
     const [ua, ya] = pt(i), [ub, yb] = pt(i + 1);
+    // front gable (+v)
     f.tri(s, [um, ys, v1 + 0.012], [ua, ya, v1 + 0.012], [ub, yb, v1 + 0.012], brick);
     f.tri(s, [um, ys, ev], [ub, yb, ev], [ua, ya, ev], shade(brick, 0.9));
-    // gable coping on the arch
+    // front gable coping on the arch
     f.quad(s, [ua, ya, v1 + 0.016], [ub, yb, v1 + 0.016], [ub, yb + 0.012, v1 + 0.016], [ua, ya + 0.012, v1 + 0.016], stone);
     f.quad(s, [ub, yb + 0.012, ev], [ua, ya + 0.012, ev], [ua, ya + 0.012, v1 + 0.016], [ub, yb + 0.012, v1 + 0.016], shade(stone, 1.05));
+    // rear gable (-v) closing the vault end
+    f.tri(s, [um, ys, v0 - 0.012], [ub, yb, v0 - 0.012], [ua, ya, v0 - 0.012], brick);
+    f.tri(s, [um, ys, v0 + 0.012], [ua, ya, v0 + 0.012], [ub, yb, v0 + 0.012], shade(brick, 0.9));
+    f.quad(s, [ub, yb, v0 - 0.016], [ua, ya, v0 - 0.016], [ua, ya + 0.012, v0 - 0.016], [ub, yb + 0.012, v0 - 0.016], stone);
+    f.quad(s, [ua, ya + 0.012, v0 + 0.012], [ub, yb + 0.012, v0 + 0.012], [ub, yb + 0.012, v0 - 0.016], [ua, ya + 0.012, v0 - 0.016], shade(stone, 1.05));
   }
-  // lunette (fan) window: half-disc of glass with iron spokes, warm at night
+  // lunette (fan) windows front & rear: smoked architectural glass by day, steady warm glow (2.68 / 2.55) at night
   const lr = gR * 0.66, lRise = gRise * 0.66;
   const lunLit = lit > 0 && hash01(seed, 2, 2045) < 0.5 + lit * 0.5;
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI, a1 = ((i + 1) / seg) * Math.PI;
-    f.tri(lunLit ? f.b.e : f.b.g, [um, ys + 0.01, v1 + 0.015], [um + Math.cos(a0) * lr, ys + 0.01 + Math.sin(a0) * lRise, v1 + 0.015], [um + Math.cos(a1) * lr, ys + 0.01 + Math.sin(a1) * lRise, v1 + 0.015], lunLit ? rgb('#ffd890') : glassCol, lunLit ? 0.9 : 0);
+    f.tri(f.b.g, [um, ys + 0.01, v1 + 0.015], [um + Math.cos(a0) * lr, ys + 0.01 + Math.sin(a0) * lRise, v1 + 0.015], [um + Math.cos(a1) * lr, ys + 0.01 + Math.sin(a1) * lRise, v1 + 0.015], lunLit ? litGlass : glassCol, lunLit ? 2.68 : 0);
+    f.tri(f.b.g, [um, ys + 0.01, v0 - 0.015], [um + Math.cos(a1) * lr, ys + 0.01 + Math.sin(a1) * lRise, v0 - 0.015], [um + Math.cos(a0) * lr, ys + 0.01 + Math.sin(a0) * lRise, v0 - 0.015], lunLit ? litGlass : glassCol, lunLit ? 2.55 : 0);
   }
+  // rear service arch
+  archFace(f, s, um, v0 - 0.012, 0, -1, 0, 0.048, y0 + 0.002, y0 + wallH - 0.036, wc(shade(P.door, 1.1)), 0, 0.004, 6);
   detail(f, () => {
     for (let i = 1; i < 6; i++) {
       const a = (i / 6) * Math.PI;
       f.quad(f.b.m, [um - 0.002, ys + 0.01, v1 + 0.017], [um + 0.002, ys + 0.01, v1 + 0.017], [um + Math.cos(a) * lr + 0.002, ys + 0.01 + Math.sin(a) * lRise, v1 + 0.017], [um + Math.cos(a) * lr - 0.002, ys + 0.01 + Math.sin(a) * lRise, v1 + 0.017], iron);
     }
+    // wrought-iron & glass entrance rain canopy over the front arched doors
+    f.rbox(f.b.m, um - 0.072, v1 + 0.012, um + 0.072, v1 + 0.052, y0 + wallH - 0.022, 0.007, iron);
+    f.flat(f.b.g, um - 0.064, v1 + 0.016, um + 0.064, v1 + 0.048, y0 + wallH - 0.013, glassCol);
+    for (const side of [-1, 1]) f.box(f.b.m, um + side * 0.068, y0 + wallH - 0.04, v1 + 0.032, 0.005, 0.022, 0.036, iron);
   });
-  clockFace(f, um, v1 + 0.012, 0, 1, ys + lRise + (gRise - lRise) * 0.45 + 0.01, 0.026, lit > 0);
+  steadyClockFace(f, um, v1 + 0.012, 0, 1, ys + lRise + (gRise - lRise) * 0.45 + 0.01, 0.026, lit > 0);
   // arched entrance + two flanking arched windows in the gable base
   archFace(f, s, um, v1 + 0.012, 0, 1, 0, 0.055, y0 + 0.002, y0 + wallH - 0.03, wc(shade(P.door, 1.2)), 0, 0.004, 8);
   for (const t of [-1, 1]) {
     const wu = t * Math.min(R * 0.62, 0.2);
-    archFace(f, lunLit ? f.b.e : s, um, v1 + 0.012, 0, 1, wu, 0.032, y0 + 0.03, y0 + wallH - 0.04, lunLit ? rgb('#ffd890') : glassCol, lunLit ? 0.9 : 0, 0.004, 6);
+    archFace(f, f.b.g, um, v1 + 0.012, 0, 1, wu, 0.032, y0 + 0.03, y0 + wallH - 0.04, lunLit ? litGlass : glassCol, lunLit ? 2.68 : 0, 0.004, 6);
   }
   if (boarded) return;
-  // forecourt stalls with striped awnings
+  // forecourt stalls with striped awnings and stacked produce crates
   const n = Math.max(2, Math.round((u1 - u0) / 0.3));
+  const produceCols = [rgb('#c8503a'), rgb('#e8c23a'), rgb('#6c9a3a'), rgb('#e07a2a')];
   for (let i = 0; i < n; i++) {
     const su = u0 + 0.08 + ((i + 0.5) / n) * (u1 - u0 - 0.16);
     if (Math.abs(su - um) < 0.1) continue;
     const ac = pick(AWNINGS_X, hash01(seed, i, 2046));
     f.box(s, su, 0.008, hv - 0.08, 0.1, 0.03, 0.05, wc(P.woodLight), { top: wc(P.wood) });
     stripedAwning(f, 0, su - 0.06, su + 0.06, hv - 0.1, 0.075, 0.05, ac, rgb('#efe8d8'), 0.018);
+    detail(f, () => {
+      for (let k = -1; k <= 1; k++) {
+        f.box(s, su + k * 0.028, 0.038, hv - 0.08, 0.022, 0.011, 0.028, produceCols[(seed + i + k + 4) % produceCols.length]);
+      }
+    });
   }
   lampPost(f, u0 + 0.02, hv - 0.04, 0.008, 0.09, lit > 0);
   const gable = wallOf(u0 - 0.012, v0, u1 + 0.012, v1 + 0.012);
@@ -1882,7 +2445,7 @@ const DECO_SPANDREL: RGB[] = ['#2f5d45', '#5a4a3a', '#273a5c', '#3a3d42'].map(rg
 export function buildArtDecoOffice(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
@@ -1901,26 +2464,39 @@ export function buildArtDecoOffice(lot: Lot): void {
   top = windowedBlock(f, a[0], a[1], a[2], a[3], top, 2, { ...st }, seed + 3);
   const bTop = windowedBlock(f, b[0], b[1], b[2], b[3], top, 1, { ...st, parapet: false }, seed + 5);
   const crownTop = decoCrown(f, b[0], b[1], b[2], b[3], bTop, stone, trim, lit, seed, true);
-  // floodlit crown: light washing up the corners of the top tier (stays on: e = 0.95)
+  // floodlit crown: steady architectural uplight washing up the corners of the top tier (e = 2.85)
   if (lit > 0) {
     for (const [cu, cv, nu, nv] of [[b[0], b[3], 0, 1], [b[2], b[3], 0, 1], [b[2], b[3], 1, 0], [b[2], b[1], 1, 0]] as [number, number, number, number][]) {
-      f.face(f.b.e, cu, cv, nu, nv, -0.008, 0.008, bTop - FLOOR_H + 0.004, bTop - 0.004, rgb('#ffe2a8'), 0.95, 0.003);
+      f.face(f.b.e, cu, cv, nu, nv, -0.008, 0.008, bTop - FLOOR_H + 0.004, bTop - 0.004, rgb('#ffe2a8'), 2.85, 0.003);
     }
   }
   void crownTop;
-  // tall lobby: bronze-framed entrance with a stepped canopy, chevron band above the shopfronts (near)
+  // tall lobby: bronze-framed entrance with stepped canopy, smoked lobby glass (2.75), chevron frieze
   const um = (u0 + u1) / 2 + (cornerSide(lot) === 1 ? -0.05 : cornerSide(lot) === 3 ? 0.05 : 0);
   f.rbox(s, um - 0.06, v1 - 0.004, um + 0.06, v1 + 0.014, 0.008, FLOOR_H * 1.45, BRONZE_DECO, { top: BRONZE_DECO });
-  f.face(lit > 0 ? f.b.e : s, um, v1 + 0.014, 0, 1, -0.045, 0.045, 0.016, 0.008 + FLOOR_H * 1.2, lit > 0 ? rgb('#ffd890') : rgb('#4f6878'), lit > 0 ? 1 : 0, 0.002);
+  f.face(f.b.g, um, v1 + 0.014, 0, 1, -0.045, 0.045, 0.016, 0.008 + FLOOR_H * 1.2, rgb('#4a5c68'), lit > 0 ? 2.75 : 0, 0.002);
   f.rbox(s, um - 0.08, v1, um + 0.08, v1 + 0.05, 0.008 + FLOOR_H * 1.25, 0.012, BRONZE_DECO, { top: shade(BRONZE_DECO, 1.1) });
   f.rbox(s, um - 0.06, v1, um + 0.06, v1 + 0.04, 0.008 + FLOOR_H * 1.25 + 0.012, 0.01, BRONZE_DECO, { top: shade(BRONZE_DECO, 1.1) });
   detail(f, () => {
-    // chevron frieze: alternating short dark tiles on the first-floor band
+    // bronze revolving-door mullions & flanking brass entrance bollards
+    for (const du of [-0.016, 0.016]) f.box(f.b.m, um + du, 0.014, v1 + 0.018, 0.005, FLOOR_H * 1.16, 0.006, BRONZE_DECO);
+    if (!boarded) {
+      for (const du of [-0.068, 0.068]) f.cyl(f.b.m, um + du, 0.008, v1 + 0.048, 0.006, 0.032, BRONZE_DECO, 6);
+    }
+    // chevron frieze wrapped across front (+v) and street flanks (+u / -u)
     const n = Math.max(6, Math.round((u1 - u0) / 0.04));
     for (let i = 0; i < n; i++) {
       if (i % 2) continue;
       const t = -(u1 - u0) / 2 + ((i + 0.5) / n) * (u1 - u0);
       f.face(s, (u0 + u1) / 2, v1, 0, 1, t - 0.008, t + 0.008, 0.008 + FLOOR_H * 1.5 + 0.004, 0.008 + FLOOR_H * 1.5 + 0.014, span, 0, 0.004);
+    }
+    const ns = Math.max(4, Math.round((v1 - v0) / 0.045));
+    for (const [su, nu] of [[u1, 1], [u0, -1]] as const) {
+      for (let i = 0; i < ns; i++) {
+        if (i % 2) continue;
+        const t = -(v1 - v0) / 2 + ((i + 0.5) / ns) * (v1 - v0);
+        f.face(s, su, (v0 + v1) / 2, nu, 0, t - 0.008, t + 0.008, 0.008 + FLOOR_H * 1.5 + 0.004, 0.008 + FLOOR_H * 1.5 + 0.014, span, 0, 0.004);
+      }
     }
   });
   if (!boarded) {
@@ -1959,7 +2535,7 @@ const RAW_CONCRETE: RGB[] = ['#8f8b83', '#9a958b', '#857f76', '#948c80'].map(rgb
 export function buildBrutalistOffice(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]));
@@ -1970,11 +2546,20 @@ export function buildBrutalistOffice(lot: Lot): void {
   const U0 = -hu + MARGIN, U1 = hu - MARGIN, V0 = -hv + MARGIN, V1 = hv - MARGIN - 0.03;
   const y0 = 0.008;
   const gH = FLOOR_H * 1.4;
-  // recessed dark lobby behind massive piers
+  // recessed dark lobby behind massive piers (glazed on front and both sides + cantilevered concrete canopy)
   const gi = 0.1;
   f.rbox(s, U0 + gi, V0 + gi, U1 - gi, V1 - gi * 0.7, y0, gH, dark);
-  windowRows(f, U0 + gi, V0 + gi, U1 - gi, V1 - gi * 0.7, 0, [y0 + 0.012], seed, { bays: 3, wFrac: 0.9, winH: gH - 0.03, lit, warm: true, noFloors: true, col: rgb('#4f6878') });
+  for (const d of [0, 1, 3]) {
+    windowRows(f, U0 + gi, V0 + gi, U1 - gi, V1 - gi * 0.7, d, [y0 + 0.012], seed + d, { bays: d === 0 ? 3 : 2, wFrac: 0.9, winH: gH - 0.03, lit, warm: true, noFloors: true, col: rgb('#4f6878') });
+  }
   for (const pu of [U0 + 0.05, (U0 + U1) / 2, U1 - 0.05]) f.rbox(s, pu - 0.025, V1 - 0.07, pu + 0.025, V1 - 0.02, y0, gH, conc);
+  if (!boarded) {
+    const cu = (U0 + U1) / 2;
+    f.rbox(s, cu - 0.1, V1 - gi * 0.7, cu + 0.1, V1 + 0.026, y0 + gH * 0.68, 0.014, shade(conc, 1.05));
+    detail(f, () => {
+      f.rbox(s, cu - 0.09, V1 - 0.02, cu + 0.09, V1 + 0.022, y0, 0.008, shade(conc, 0.94));
+    });
+  }
   // three bands, each wider than the one below (cantilevers toward the street and sides)
   const bands = [Math.ceil((floors - 1) / 3), Math.ceil((floors - 1) / 3), Math.max(1, floors - 1 - 2 * Math.ceil((floors - 1) / 3))];
   const insets = [0.11, 0.06, 0.01];
@@ -2012,6 +2597,14 @@ export function buildBrutalistOffice(lot: Lot): void {
   const cv = (last[1] + last[3]) / 2 - 0.03;
   f.rbox(s, -hu + 0.035, cv - 0.045, U0 + 0.03, cv + 0.045, y0, y - y0 + ch, shade(conc, 0.92), { top: shade(conc, 1.02) });
   f.rbox(s, U1 - 0.03, cv - 0.045, hu - 0.035, cv + 0.045, y0, y - y0 + ch * 0.7, shade(conc, 0.92), { top: shade(conc, 1.02) });
+  // concrete coping caps & vertical stair-core slit windows
+  f.rbox(s, -hu + 0.031, cv - 0.049, U0 + 0.034, cv + 0.049, y + ch, 0.012, shade(conc, 1.08));
+  f.rbox(s, U1 - 0.034, cv - 0.049, hu - 0.031, cv + 0.049, y + ch * 0.7, 0.012, shade(conc, 1.08));
+  detail(f, () => {
+    const slitH = Math.max(0.12, y - y0 - 0.12);
+    f.face(f.b.g, -hu + 0.035, cv, -1, 0, -0.008, 0.008, y0 + 0.08, y0 + 0.08 + slitH, rgb('#2a2f36'), lit > 0 ? 2.52 : 0, 0.003);
+    f.face(f.b.g, hu - 0.035, cv, 1, 0, -0.008, 0.008, y0 + 0.08, y0 + 0.08 + slitH * 0.85, rgb('#2a2f36'), lit > 0 ? 2.52 : 0, 0.003);
+  });
   parapet(f, last[0], last[1], last[2], last[3], y, 0.02, 0.014, shade(conc, 1.04));
   if (!boarded) {
     roofClutter(f, last[0] + 0.08, last[1] + 0.06, last[2] - 0.08, last[3] - 0.04, y, seed + 9, { wall: conc, lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
@@ -2044,7 +2637,7 @@ const GHOST_INK: RGB[] = ['#efe3c9', '#e9d2ad', '#f2f0ea'].map(rgb);
 export function buildChicagoOffice(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));

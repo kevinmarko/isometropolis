@@ -875,13 +875,13 @@ function buildBoutiqueArcade(lot: Lot): void {
     const wingCorn = cornice(f, wu0, v0, wu1, v1, yTop, stoneTrim, 0.015, 0.02);
     parapet(f, wu0, v0, wu1, v1, wingCorn, 0.042, 0.024, stoneTrim);
 
-    // Wing roof pitched glass skylight strip (5th facade rhythm, subtle steady glow 0.095)
+    // Wing roof pitched glass skylight strip + subtle raised illuminated ridge cap (5th facade rhythm)
     const skU = (wu0 + wu1) * 0.5;
     const skW = Math.max(0.12, (wu1 - wu0) * 0.42);
     f.gable(f.b.g, skU, wingCorn + 0.005, (v0 + v1) * 0.5, skW, (v1 - v0) * 0.62, 0.045, wc(rgb('#58788a')), false, 0.005);
-    if (activeLit > 0) {
-      f.flat(f.b.e, skU - skW * 0.32, v0 + 0.22, skU + skW * 0.32, v1 - 0.22, wingCorn + 0.009, rgb('#ffe0a2'), 2.55);
-    }
+    f.rbox(f.b.g, skU - 0.012, v0 + 0.22, skU + 0.012, v1 - 0.22, wingCorn + 0.049, 0.01, wc(rgb('#6b92a6')), {
+      e: activeLit > 0 ? 2.48 : 0,
+    });
   }
 
   // Iron-ribbed glazed barrel vault (`e = 0.095` subtle steady glass sheen — fixes white caterpillar!)
@@ -902,15 +902,15 @@ function buildBoutiqueArcade(lot: Lot): void {
   const ridgeY = springY + rise - 0.006;
   f.rbox(f.b.m, -0.042, v0 + 0.08, 0.042, v1 - 0.08, ridgeY + 0.032, 0.014, trim);
   f.rbox(
-    activeLit > 0 ? f.b.e : f.b.g,
+    f.b.g,
     -0.036,
     v0 + 0.09,
     0.036,
     v1 - 0.09,
     ridgeY,
     0.032,
-    activeLit > 0 ? rgb('#ffe29e') : vaultGlass,
-    { e: activeLit > 0 ? 2.86 : 0 }
+    vaultGlass,
+    { e: activeLit > 0 ? 2.76 : 0 }
   );
 
   // SYMMETRICAL Front (+v) AND Back (-v) Triumphal Arch Portals (fixes bald rot2 & daytime yellow!)
@@ -1110,10 +1110,8 @@ function buildDepartmentStore(lot: Lot): void {
     f.cyl(f.b.s, cu, cTop + 0.008, cv, cr, 0.13, stone, 8);
     f.cyl(f.b.s, cu, cTop + 0.138, cv, cr * 1.12, 0.014, trim, 8);
     f.cyl(f.b.s, cu, cTop + 0.152, cv, cr * 1.06, 0.095, canopy, 8, 0.01);
-    if (activeLit > 0) {
-      for (const [nu, nv] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
-        f.face(f.b.e, cu + nu * cr, cv + nv * cr, nu, nv, -cr * 0.32, cr * 0.32, cTop + 0.04, cTop + 0.11, rgb('#ffdca0'), 2.86, 0.003);
-      }
+    for (const [nu, nv] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+      f.face(f.b.g, cu + nu * cr, cv + nv * cr, nu, nv, -cr * 0.32, cr * 0.32, cTop + 0.04, cTop + 0.11, rgb('#4d5a66'), activeLit > 0 ? 2.86 : 0, 0.003);
     }
     detail(f, () => {
       f.cyl(f.b.m, cu, cTop + 0.247, cv, 0.012, 0.042, brass, 5, 0.002);
@@ -1128,7 +1126,7 @@ function buildDepartmentStore(lot: Lot): void {
     const a = (i / 8) * Math.PI * 2;
     const nu = Math.cos(a), nv = Math.sin(a);
     f.face(
-      activeLit > 0 ? f.b.e : f.b.g,
+      f.b.g,
       nu * rotR,
       nv * rotR,
       nu,
@@ -1137,8 +1135,8 @@ function buildDepartmentStore(lot: Lot): void {
       rotR * 0.17,
       cTop + 0.036,
       cTop + 0.116,
-      activeLit > 0 ? rgb('#ffe09e') : rgb('#4d5a66'),
-      activeLit > 0 ? 2.92 : 0,
+      rgb('#4d5a66'),
+      activeLit > 0 ? 2.86 : 0,
       0.004
     );
   }
@@ -1149,17 +1147,17 @@ function buildDepartmentStore(lot: Lot): void {
   // Glowing glazed cupola lantern atop dome + bronze cap + civ flagpole
   const lanternY = domeBase + domeH - 0.015;
   f.cyl(
-    activeLit > 0 ? f.b.e : f.b.g,
+    f.b.g,
     0,
     lanternY,
     0,
     rotR * 0.24,
     0.062,
-    activeLit > 0 ? rgb('#ffe29c') : rgb('#5a544a'),
+    rgb('#546472'),
     8,
     rotR * 0.24,
     undefined,
-    activeLit > 0 ? 2.94 : 0
+    activeLit > 0 ? 2.88 : 0
   );
   f.cyl(f.b.m, 0, lanternY + 0.062, 0, rotR * 0.28, 0.045, bronze, 8, 0.008);
   flagPole(f, 0, 0, lanternY + 0.105, 0.17, lot.civCol);
@@ -1281,7 +1279,7 @@ function buildFoodPlant(lot: Lot): void {
       const sv0 = v0 + 0.12 + i * ((v1 - v0 - 0.24) / 4);
       const sv1 = sv0 + ((v1 - v0 - 0.24) / 4) - 0.025;
       f.face(
-        activeLit > 0 ? f.b.e : f.b.g,
+        f.b.g,
         edge,
         (sv0 + sv1) * 0.5,
         nu,
@@ -1290,8 +1288,8 @@ function buildFoodPlant(lot: Lot): void {
         (sv1 - sv0) * 0.48,
         monY + 0.02,
         monY + 0.06,
-        activeLit > 0 ? rgb('#ffd48a') : rgb('#546b7a'),
-        activeLit > 0 ? 2.84 : 0,
+        rgb('#546b7a'),
+        activeLit > 0 ? 2.78 : 0,
         0.004
       );
     }
@@ -1396,7 +1394,7 @@ function buildBrewery(lot: Lot): void {
       archFace(f, f.b.s, au, pv, 0, nv, 0, archSpan * 0.17, 0.065, yTop - 0.035, sandstone, 0, 0.004, 8);
       archFace(
         f,
-        activeLit > 0 ? f.b.e : f.b.g,
+        f.b.g,
         au,
         pv,
         0,
@@ -1405,8 +1403,8 @@ function buildBrewery(lot: Lot): void {
         archSpan * 0.135,
         0.072,
         yTop - 0.048,
-        activeLit > 0 ? rgb('#ffc060') : rgb('#5c7282'),
-        activeLit > 0 ? 2.86 : 0,
+        rgb('#526470'),
+        activeLit > 0 ? 2.82 : 0,
         0.008,
         8
       );
@@ -1463,8 +1461,8 @@ function buildBrewery(lot: Lot): void {
       0.052,
       lanY + 0.014,
       lanY + 0.068,
-      activeLit > 0 ? rgb('#ff9d42') : rgb('#4b4038'),
-      activeLit > 0 ? 2.84 : 0,
+      rgb('#54463c'),
+      activeLit > 0 ? 2.82 : 0,
       0.004
     );
   }
@@ -1572,8 +1570,8 @@ function buildFurnitureMill(lot: Lot): void {
     0.085,
     0.053,
     0.165,
-    activeLit > 0 ? rgb('#ffe09a') : rgb('#3a2e24'),
-    activeLit > 0 ? 2.86 : 0,
+    rgb('#3a2e24'),
+    activeLit > 0 ? 2.80 : 0,
     0.0055
   );
   f.box(f.b.s, barnCu - 0.12, 0.053, v1 + 0.01, 0.085, 0.115, 0.014, walnut);
@@ -1589,7 +1587,7 @@ function buildFurnitureMill(lot: Lot): void {
   f.rbox(f.b.s, monMid - monHW - 0.012, v0 + 0.10, monMid + monHW + 0.012, v1 - 0.10, monY + 0.062, 0.014, sageRoof);
   for (const [edge, nu] of [[monMid + monHW, 1 as const], [monMid - monHW, -1 as const]]) {
     f.face(
-      activeLit > 0 ? f.b.e : f.b.g,
+      f.b.g,
       edge,
       (v0 + v1) * 0.5,
       nu,
@@ -1598,8 +1596,8 @@ function buildFurnitureMill(lot: Lot): void {
       (v1 - v0) * 0.34,
       monY + 0.016,
       monY + 0.05,
-      activeLit > 0 ? rgb('#ffd27d') : rgb('#5e7a8a'),
-      activeLit > 0 ? 2.84 : 0,
+      rgb('#546c7a'),
+      activeLit > 0 ? 2.78 : 0,
       0.004
     );
   }
@@ -1715,9 +1713,9 @@ function buildTextilePlant(lot: Lot): void {
   const sawY = cTop + 0.005;
   const sawH = 0.155;
   const slopeDark = shade(zinc, 0.86);
-  const glCol = activeLit > 0 ? rgb('#ffe2a8') : glass;
-  const glBat = activeLit > 0 ? f.b.e : f.b.g;
-  const glE = activeLit > 0 ? 2.38 : 0;
+  const glCol = glass;
+  const glBat = f.b.g;
+  const glE = activeLit > 0 ? 2.42 : 0;
 
   for (let i = 0; i < teeth; i++) {
     const tv0 = stV0 + i * dv;
@@ -1934,7 +1932,7 @@ function buildElectronicsPlant(lot: Lot): void {
       for (let i = 0; i < 3; i++) {
         const t0 = -span * 0.5 + i * seg + 0.02;
         const t1 = t0 + seg - 0.04;
-        f.face(f.b.e, cu, cv, nu, nv, t0, t1, ledY0, ledY1, ledCol, 0.218, 0.008);
+        f.face(f.b.e, cu, cv, nu, nv, t0, t1, ledY0, ledY1, ledCol, 3.72, 0.008);
       }
     };
     emitEdge((pU0 + pU1) * 0.5, pV1, 0, 1, pU1 - pU0);
@@ -2059,7 +2057,7 @@ function buildBusinessPark(lot: Lot): void {
     boarded,
     clutter: false,
   }, seed + 19);
-  windowedBlock(f, u1 - 0.03 - wingW, wingV0, u1 - 0.03, wingV1, y1, wingFl, {
+  const rightTop = windowedBlock(f, u1 - 0.03 - wingW, wingV0, u1 - 0.03, wingV1, y1, wingFl, {
     wall: shade(wall, 0.96),
     trim,
     roof: roofMem,
@@ -2072,15 +2070,21 @@ function buildBusinessPark(lot: Lot): void {
     clutter: false,
   }, seed + 37);
 
-  // Glazed central lobby drum + cantilevered entry canopy between wings
+  // Glazed central lobby drum + vertical metallic mullions + cantilevered entry canopy between wings
   const lobW = (u1 - u0) * 0.24;
   const lobH = FLOOR_H * 1.15;
   f.rbox(f.b.g, -lobW * 0.5, spineV1 + 0.008, lobW * 0.5, spineV1 + 0.14, y1, lobH, glass, {
     e: activeLit > 0 ? 0.18 : 0,
   });
   f.rbox(f.b.m, -lobW * 0.62, spineV1 + 0.008, lobW * 0.62, spineV1 + 0.18, y1 + lobH + 0.003, 0.016, trim);
+  detail(f, () => {
+    for (const frac of [-0.46, -0.16, 0.16, 0.46]) {
+      f.box(f.b.m, frac * lobW, y1, spineV1 + 0.144, 0.008, lobH, 0.008, wc(rgb('#525b64')));
+    }
+    f.rbox(f.b.m, -lobW * 0.14, spineV1 + 0.142, lobW * 0.14, spineV1 + 0.166, y1, lobH * 0.62, wc(rgb('#3a4650')));
+  });
 
-  // Framed rooftop green sky-deck on left wing & mechanical penthouse on main spine
+  // Framed rooftop green sky-deck on left wing, timber pergola + skylight on right wing, & mechanical penthouse on main spine
   const pU0 = -hu * 0.36, pU1 = hu * 0.36;
   const pV0 = v0 + 0.12, pV1 = spineV1 - 0.1;
   if (pU1 - pU0 > 0.12 && pV1 - pV0 > 0.08) {
@@ -2089,20 +2093,51 @@ function buildBusinessPark(lot: Lot): void {
   // Crisp white-parapet green terrace on left wing
   parapet(f, u0 + 0.05, wingV0 + 0.02, u0 + 0.01 + wingW, wingV1 - 0.02, leftTop + 0.004, 0.018, 0.014, trim);
   f.rbox(f.b.s, u0 + 0.068, wingV0 + 0.038, u0 - 0.008 + wingW, wingV1 - 0.038, leftTop + 0.004, 0.008, wc(rgb('#5b8c52')));
+  // Articulated right-wing rooftop pergola & central skylight (eliminates bare flat slab!)
+  const rwU0 = u1 - 0.03 - wingW + 0.03, rwU1 = u1 - 0.06;
+  const rwV0 = wingV0 + 0.03, rwV1 = wingV1 - 0.03;
+  parapet(f, u1 - 0.01 - wingW, wingV0 + 0.02, u1 - 0.05, wingV1 - 0.02, rightTop + 0.004, 0.018, 0.014, trim);
+  if (rwU1 - rwU0 > 0.09 && rwV1 - rwV0 > 0.12) {
+    const skV0 = rwV0 + 0.03, skV1 = (rwV0 + rwV1) * 0.5 - 0.01;
+    f.rbox(f.b.g, rwU0 + 0.02, skV0, rwU1 - 0.02, skV1, rightTop + 0.006, 0.022, glass, { e: activeLit > 0 ? 2.48 : 0 });
+    detail(f, () => {
+      const pgV0 = (rwV0 + rwV1) * 0.5 + 0.02, pgV1 = rwV1 - 0.02;
+      if (pgV1 - pgV0 > 0.07) {
+        const cedar = wc(rgb('#a4764c'));
+        const py = rightTop + 0.005;
+        for (const pu of [rwU0 + 0.02, rwU1 - 0.02]) {
+          for (const pv of [pgV0, pgV1]) f.box(f.b.s, pu, py, pv, 0.009, 0.046, 0.009, cedar);
+        }
+        for (let k = 0; k < 3; k++) {
+          const rv = pgV0 + (k / 2) * (pgV1 - pgV0);
+          f.rbox(f.b.s, rwU0 + 0.015, rv - 0.004, rwU1 - 0.015, rv + 0.004, py + 0.046, 0.006, cedar);
+        }
+      }
+    });
+  }
 
-  // Courtyard water feature + steady corporate monument sign
+  // Courtyard water feature (bright steady aqua night glow) + steady corporate monument sign
   const courtV = (wingV0 + wingV1) * 0.5 + 0.04;
   f.cyl(f.b.s, 0, y1, courtV, 0.075, 0.018, trim, 10);
-  f.cyl(f.b.g, 0, y1 + 0.019, courtV, 0.058, 0.005, rgb('#3cb8d4'), 10, 0.058, undefined, activeLit > 0 ? 3.2 : 0);
+  f.cyl(f.b.g, 0, y1 + 0.019, courtV, 0.058, 0.005, rgb('#3cb8d4'), 10, 0.058, undefined, activeLit > 0 ? 3.58 : 0);
 
   // Monument entrance sign by curb
   f.rbox(f.b.s, -hu * 0.42, hv * 0.66, -hu * 0.12, hv * 0.72, y1, 0.055, wc(rgb('#3c4650')));
   if (activeLit > 0) {
-    f.face(f.b.e, -hu * 0.27, hv * 0.72, 0, 1, -hu * 0.12, hu * 0.12, y1 + 0.018, y1 + 0.042, rgb('#86e0f7'), 2.75, 0.004);
+    f.face(f.b.e, -hu * 0.27, hv * 0.72, 0, 1, -hu * 0.12, hu * 0.12, y1 + 0.018, y1 + 0.042, rgb('#86e0f7'), 3.72, 0.004);
   }
 
   detail(f, () => {
     if (!boarded) {
+      // Clipped hedge planters & café tables on left wing green sky-deck + courtyard benches & bollards
+      const lwMid = u0 + 0.03 + wingW * 0.5;
+      f.box(f.b.s, lwMid, leftTop + 0.012, wingV0 + 0.08, wingW * 0.5, 0.018, 0.036, wc(rgb('#467a3e')));
+      f.cyl(f.b.s, lwMid, leftTop + 0.012, wingV1 - 0.1, 0.022, 0.022, trim, 6);
+      for (const sgn of [-1, 1]) {
+        bench(f, sgn * 0.12, courtV, false, y1);
+        f.box(f.b.s, sgn * hu * 0.16, y1, hv * 0.76, 0.036, 0.022, 0.036, trim);
+        f.box(f.b.s, sgn * hu * 0.16, y1 + 0.022, hv * 0.76, 0.026, 0.018, 0.026, wc(rgb('#467a3e')));
+      }
       car(f, hu * 0.42, hv * 0.68, true, wc(rgb('#d8dde4')), y1);
       lampPost(f, -hu * 0.52, hv * 0.72, y1, 0.11, activeLit > 0);
       lampPost(f, hu * 0.52, hv * 0.72, y1, 0.11, activeLit > 0);
@@ -2140,20 +2175,39 @@ function buildShowroom(lot: Lot): void {
   const hHall = FLOOR_H * 1.95;
 
   f.rbox(f.b.s, u0, vBack, u1, vMid, y0, hHall, cladding, { top: wc(rgb('#6b747e')) });
-  // Articulated 5th-facade parapet + skylight lantern on rear showroom block
+  // Articulated 5th-facade parapet + centered skylight lantern (strictly disjoint from flanking HVAC zones!)
   parapet(f, u0 + 0.01, vBack + 0.01, u1 - 0.01, vMid - 0.01, y0 + hHall + 0.004, 0.022, 0.016, silver);
-  f.rbox(f.b.g, u0 + 0.12, vBack + 0.12, u1 - 0.12, vMid - 0.12, y0 + hHall + 0.006, 0.026, glass, {
-    e: activeLit > 0 ? 0.18 : 0,
+  const skHalfU = Math.min(hu * 0.34, (u1 - u0) * 0.28);
+  f.rbox(f.b.g, -skHalfU, vBack + 0.11, skHalfU, vMid - 0.11, y0 + hHall + 0.006, 0.026, glass, {
+    e: activeLit > 0 ? 2.48 : 0,
   });
+  // Recessed side service-bay doors on +u and -u of the rear service wing
+  const srvV = (vBack + vMid) * 0.5;
+  const srvSpan = Math.min(0.11, (vMid - vBack) * 0.32);
+  for (const [edge, nu] of [[u1, 1 as const], [u0, -1 as const]]) {
+    f.face(f.b.s, edge, srvV, nu, 0, -srvSpan, srvSpan, y0 + 0.01, y0 + FLOOR_H * 1.05, wc(rgb('#343b42')), 0, 0.005);
+  }
   // Glazed showroom hall cleanly forward of service block
   f.rbox(f.b.g, u0 + 0.02, vMid + 0.008, u1 - 0.02, vFront, y0, hHall * 0.92, glass, {
     e: activeLit > 0 ? 0.2 : 0,
   });
-  // Crisp metallic mullions + dramatic cantilevered showroom roof fascia
+  // Crisp vertical aluminum mullions + framed dark-steel entrance portal vestibule + dramatic cantilevered fascia
   const roofY = y0 + hHall * 0.92 + 0.004;
   f.rbox(f.b.m, u0 - 0.02, vMid + 0.004, u1 + 0.02, vFront + 0.16, roofY, 0.032, silver);
-  // Brand accent stripe along fascia edge (offset slightly above fascia bottom, proud of +v)
   f.rbox(f.b.s, u0 - 0.02, vFront + 0.162, u1 + 0.02, vFront + 0.174, roofY + 0.005, 0.018, accent);
+  const portW = Math.min(0.12, (u1 - u0) * 0.22);
+  f.rbox(f.b.m, -portW * 0.5, vFront + 0.004, portW * 0.5, vFront + 0.036, y1, FLOOR_H * 1.12, slate);
+  detail(f, () => {
+    const mulN = Math.max(4, Math.round((u1 - u0) / 0.18));
+    for (let i = 0; i <= mulN; i++) {
+      const mu = u0 + 0.03 + (i / mulN) * (u1 - u0 - 0.06);
+      if (Math.abs(mu) < portW * 0.55) continue;
+      f.box(f.b.m, mu, y1, vFront + 0.005, 0.009, roofY - y1 - 0.004, 0.009, silver);
+    }
+    for (const sideU of [u0 + 0.015, u1 - 0.015]) {
+      f.box(f.b.m, sideU, y1, (vMid + vFront) * 0.5, 0.009, roofY - y1 - 0.004, 0.009, silver);
+    }
+  });
 
   // Cantilever support columns on display apron
   for (const cu of [u0 + 0.08, 0, u1 - 0.08]) {
@@ -2170,12 +2224,25 @@ function buildShowroom(lot: Lot): void {
 
   detail(f, () => {
     if (!boarded) {
-      // Display vehicles / showcase items on forecourt
+      // Display vehicles / showcase items, forecourt bollards, planters & dealer flag
       car(f, -hu * 0.44, hv * 0.62, true, accent, y1);
       car(f, -hu * 0.06, hv * 0.62, true, silver, y1);
       car(f, hu * 0.3, hv * 0.62, true, wc(rgb('#2f6494')), y1);
-      hvac(f, -hu * 0.35, -hv * 0.48, y0 + hHall + 0.004, 0.14, 0.12, 0.045);
-      hvac(f, hu * 0.28, -hv * 0.48, y0 + hHall + 0.004, 0.14, 0.12, 0.045);
+      for (const bu of [-hu * 0.66, -hu * 0.24, hu * 0.14]) {
+        f.cyl(f.b.m, bu, y1, hv * 0.82, 0.008, 0.032, silver, 6);
+      }
+      f.box(f.b.s, -hu * 0.72, y1, hv * 0.76, 0.056, 0.024, 0.056, silver);
+      f.box(f.b.s, -hu * 0.72, y1 + 0.024, hv * 0.76, 0.044, 0.018, 0.044, wc(rgb('#467a3e')));
+      flagPole(f, -hu * 0.78, hv * 0.46, y1, 0.18, accent);
+      // Disjoint flanking rooftop HVAC units strictly clear of centered skylight & parapet
+      const clearSpan = (u1 - 0.04) - (skHalfU + 0.03);
+      if (clearSpan > 0.08 && vMid - vBack > 0.18) {
+        const hvU = skHalfU + 0.03 + clearSpan * 0.5;
+        const hvW = Math.min(0.11, clearSpan * 0.72);
+        const hvD = Math.min(0.1, (vMid - vBack - 0.1) * 0.5);
+        hvac(f, -hvU, srvV, y0 + hHall + 0.004, hvW, hvD, 0.042);
+        hvac(f, hvU, srvV, y0 + hHall + 0.004, hvW, hvD, 0.042);
+      }
     }
   });
 }
@@ -2220,9 +2287,9 @@ function buildDataCenter(lot: Lot): void {
   });
   f.rbox(f.b.m, -hu * 0.62, opsV0 - 0.01, hu * 0.62, opsV1 + 0.02, y0 + opsH + 0.004, 0.02, shell);
 
-  // Cool cyan steady architectural accent line along upper parapet (e = 3.1, zero flicker)
+  // Cool cyan steady architectural accent line along upper parapet (bright pure-hue 3.85, zero flicker)
   if (activeLit > 0) {
-    f.rbox(f.b.e, u0 + 0.04, v1 + 0.014, u1 - 0.04, v1 + 0.026, y0 + hallH - 0.036, 0.014, cyan, { e: 3.1 });
+    f.rbox(f.b.e, u0 + 0.04, v1 + 0.014, u1 - 0.04, v1 + 0.026, y0 + hallH - 0.036, 0.014, cyan, { e: 3.85 });
   }
 
   // Rooftop chiller row + solar panel array cleanly elevated on roof
@@ -2236,7 +2303,29 @@ function buildDataCenter(lot: Lot): void {
   f.rbox(f.b.g, u0 + 0.08, v0 + 0.3, u1 - 0.08, v1 - 0.08, roofY + 0.006, 0.014, wc(rgb('#264266')));
 
   detail(f, () => {
-    // Perimeter security fence + fiber generator box
+    // Wrap vertical cooling louver fins onto +u/-u side walls, ops-wing mullions/canopy, chiller fans & backup generator
+    const sideN = Math.max(3, Math.round((v1 - v0) / 0.18));
+    for (let i = 0; i < sideN; i++) {
+      const rv = v0 + 0.06 + (i + 0.5) * ((v1 - v0 - 0.12) / sideN);
+      f.box(f.b.m, u0 - 0.012, y0 + 0.02, rv, 0.014, hallH - 0.05, 0.016, darkRib);
+      f.box(f.b.m, u1 + 0.012, y0 + 0.02, rv, 0.014, hallH - 0.05, 0.016, darkRib);
+    }
+    for (const mu of [-hu * 0.38, -hu * 0.14, hu * 0.14, hu * 0.38]) {
+      f.box(f.b.m, mu, y0, opsV1 + 0.004, 0.009, opsH, 0.008, shell);
+    }
+    f.rbox(f.b.m, -hu * 0.24, opsV1 + 0.004, hu * 0.24, opsV1 + 0.055, y0 + opsH * 0.72, 0.01, darkRib);
+    for (let i = 0; i < 3; i++) {
+      const cu = u0 + 0.16 + i * ((u1 - u0 - 0.32) / 2);
+      f.cyl(f.b.m, cu, roofY + 0.055, v0 + 0.16, 0.036, 0.012, darkRib, 8);
+    }
+    // Backup generator enclosure on side apron + security bollards
+    if (hv * 0.76 - opsV1 > 0.08) {
+      for (const bu of [-hu * 0.2, 0, hu * 0.2]) f.cyl(f.b.m, bu, y0, opsV1 + 0.07, 0.008, 0.032, shell, 6);
+    }
+    if (u1 - hu * 0.62 > 0.12) {
+      f.rbox(f.b.m, hu * 0.64, opsV0, u1 - 0.02, opsV1 - 0.02, y0, 0.062, wc(rgb('#6b7784')));
+    }
+    // Perimeter security fence + lamps
     fence(f, -hu + 0.04, -hv + 0.04, hu - 0.04, hv - 0.04, 0.035, darkRib, 0.24, y0);
     if (!boarded) {
       lampPost(f, -hu * 0.72, hv * 0.78, y0, 0.11, activeLit > 0);
