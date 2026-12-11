@@ -178,8 +178,11 @@ function buildParkFurniture(lot: Lot): void {
   }
 
   // Park benches, corner flower hedges, welcoming lantern gate piers & multi-tile lamps
-  bench(f, -0.15 * ck, 0.075 * ck, true, 0.016);
-  bench(f, 0.15 * ck, -0.075 * ck, true, 0.016);
+  const rinkActive = hasWinterIceRink(lot);
+  if (!rinkActive) {
+    bench(f, -0.15 * ck, 0.075 * ck, true, 0.016);
+    bench(f, 0.15 * ck, -0.075 * ck, true, 0.016);
+  }
   detail(f, () => {
     f.box(s, -0.085, 0.008, hv - 0.035, 0.028, 0.09, 0.028, wc(P.limestone[1]));
     f.box(s, 0.085, 0.008, hv - 0.035, 0.028, 0.09, 0.028, wc(P.limestone[1]));
@@ -196,8 +199,10 @@ function buildParkFurniture(lot: Lot): void {
     }
   });
   if (!boarded) {
-    lampPost(f, -0.14 * ck, 0.15 * ck, 0.016, 0.09, activeLit > 0);
-    lampPost(f, 0.14 * ck, -0.15 * ck, 0.016, 0.09, activeLit > 0);
+    if (!rinkActive) {
+      lampPost(f, -0.14 * ck, 0.15 * ck, 0.016, 0.09, activeLit > 0);
+      lampPost(f, 0.14 * ck, -0.15 * ck, 0.016, 0.09, activeLit > 0);
+    }
     if (Math.min(hu, hv) >= 0.9) {
       lampPost(f, -hu * 0.72, hv * 0.72, 0.01, 0.11, activeLit > 0);
       lampPost(f, hu * 0.72, -hv * 0.72, 0.01, 0.11, activeLit > 0);

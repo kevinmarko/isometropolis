@@ -540,11 +540,11 @@ export function describeRciExpansionBuilding(
     r,
   } as unknown as Lot;
   if (districtVariant(t, probeLot, district)) return null;
-  const comInd = selectCommercialIndustrialVariantEntry(st, tx, ty, era, level, district, theme, r);
+  const comInd = selectCommercialIndustrialVariantEntry(st, dx, dy, era, level, district, theme, r);
   if (comInd?.label && comInd.style) {
     return { label: comInd.label, style: comInd.style };
   }
-  const res = selectResidentialExpansionEntry(st, tx, ty, era, district, theme, r);
+  const res = selectResidentialExpansionEntry(st, dx, dy, era, district, theme, r);
   if (res) {
     return { label: res.label, style: res.style };
   }
@@ -605,7 +605,7 @@ export function describeCivicWaterfrontBuilding(
   }
   if (!CIVIC_STYLE_TYPES.has(st)) return null;
   const [dx, dy] = seededXY(tx, ty, designSeed);
-  const r = (salt: number) => hash01(dx, dy, salt);
+  const r = seededR(tx, ty, designSeed);
   if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, 'mixed', theme, dx, dy)) return null;
   const rot: BuildingRot = (
     tile?.buildingRot !== undefined
@@ -614,7 +614,7 @@ export function describeCivicWaterfrontBuilding(
         ? resolveBuildingPlacementRot(tiles, st, tx, ty, w, h, null)
         : frontRot(tiles, tx, ty, w, h)
   ) as BuildingRot;
-  const civic = selectCivicStyleEntry(st, dx, dy, era, theme, r, tiles, w, h, rot);
+  const civic = selectCivicStyleEntry(st, tx, ty, era, theme, r, tiles, w, h, rot, designSeed);
   return civic ? { label: civic.label, style: civic.style } : null;
 }
 

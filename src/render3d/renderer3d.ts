@@ -3580,9 +3580,8 @@ void main() {
     if (Math.abs(vw - this.vw) > 0.5 || Math.abs(vh - this.vh) > 0.5) {
       this.resize(vw, vh, this.dpr || Math.min(window.devicePixelRatio || 1, 2));
     }
-    // Seasons are intentionally disabled for the 3D look (user request): always render Summer.
-    const season: Season = 'Summer';
-    void opts.seasonOverride;
+    // Seasonal Living World: thread the live or overridden season into chunk builds (foliage, cafés, beaches, markets, rinks, festive lights).
+    const season: Season = opts.seasonOverride ?? state.season;
     const rawDayTime = opts.dayTimeOverride ?? state.dayTime;
     const dayTime = Number.isFinite(rawDayTime) ? ((rawDayTime % 1) + 1) % 1 : 0.35;
     setMaterialsTime(opts.timeSec);

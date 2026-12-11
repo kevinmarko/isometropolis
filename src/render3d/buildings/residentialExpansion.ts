@@ -1625,10 +1625,14 @@ export function selectResidentialExpansionEntry(
  * Picks a residential expansion variant using deterministic 2D lattice anti-clustering.
  * Runs in AD5_R8_PICKERS after `pickHomeVariant` and `pickSc3kVariant`, before `pickOrganicWorldStyleVariant`.
  */
+import { effectiveDesignSeed } from '../../sim/designSeed.ts';
+import { seededXY } from './designSeed.ts';
+
 export function pickResidentialExpansionVariant(
   st: StructureType,
   lot: Lot,
   d: VisualDistrict
 ): LotBuilder | null {
-  return selectResidentialExpansionEntry(st, lot.tx, lot.ty, lot.era, d, lot.theme ?? 'auto_era', lot.r)?.fn ?? null;
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
+  return selectResidentialExpansionEntry(st, dx, dy, lot.era, d, lot.theme ?? 'auto_era', lot.r)?.fn ?? null;
 }

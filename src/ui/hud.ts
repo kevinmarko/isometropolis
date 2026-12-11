@@ -53,7 +53,7 @@ import {
 import { tileStyleEra } from '../render/styleEra.ts';
 import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
 import { describeCivicWaterfrontBuilding, describeRciExpansionBuilding, describeRealWorldBuilding } from '../render3d/buildings/registry.ts';
-import { CIVIC_STYLE_TYPES } from '../render3d/buildings/civicStyleCatalog.ts';
+import { canLotRedesign } from '../render3d/buildings/designCatalog.ts';
 import { computeDistrictSummaries, getDistrictForTile, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
 import {
   computeDesirability,
@@ -2671,12 +2671,12 @@ export class HudView {
           : civicArchInfo
             ? row('🏛️ Architecture', esc(`${civicArchInfo.label} (${civicArchInfo.style})`))
             : '';
-    // Reroll / Pick: on the Mayor's own finished buildings whose look the seed can change (world, real-world, RCI, civic styles).
+    // Reroll / Pick: keep available whenever the lot has >=2 selectable designs (or is currently pinned) so rerolling never strands a lot.
     const canRedesign =
       isBuilt &&
       tile.ownerCivId === state.chosenCivId &&
       tile.buildProgress >= 100 &&
-      Boolean(worldArchInfo || realWorldInfo || rciArchInfo || (civicArchInfo && CIVIC_STYLE_TYPES.has(tile.structure)));
+      canLotRedesign(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, styleEra, tile.level, district?.archTheme ?? 'auto_era', designSeedNow);
     const designActionsRow = canRedesign
       ? `<div class="design-actions" role="group" aria-label="Change this building's architecture">
           <button type="button" class="mini-btn" data-lot-design="reroll" data-lot-x="${anchorX}" data-lot-y="${anchorY}" title="Roll a different design for this lot">🎲 Reroll</button>

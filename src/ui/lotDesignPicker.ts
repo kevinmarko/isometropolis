@@ -4,10 +4,11 @@
  * `WorldState.setLotDesignSeed`, so it costs the same as a Reroll and is saved and undoable the same way.
  */
 import { tileStyleEra } from '../render/styleEra.ts';
-import { describeLotDesign, lotDesignOptions } from '../render3d/buildings/designCatalog.ts';
+import { describeLotDesign, lotDesignOptions, scanSeenDesigns } from '../render3d/buildings/designCatalog.ts';
 import { effectiveDesignSeed } from '../sim/designSeed.ts';
 import { getMultiTileSize } from '../sim/constants.ts';
 import { LOT_DESIGN_COST, type WorldState } from '../sim/engine.ts';
+import type { DistrictArchTheme } from '../types.ts';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -35,24 +36,31 @@ export function openLotDesignPicker(state: WorldState, x: number, y: number, onC
   const sz = getMultiTileSize(origin);
   const civ = state.getCiv(origin.ownerCivId);
   const era = tileStyleEra(origin.structureEra || civ?.era || 1, ox, oy);
-  const district = origin.districtId != null ? state.districts.find((d) => d.id === origin.districtId) : undefined;
-  const theme = district?.archTheme ?? 'auto_era';
+  const distThemes = new Map<number, DistrictArchTheme>();
+  for (let i = 0; i < state.districts.length; i++) {
+    const dist = state.districts[i];
+    if (dist.archTheme) distThemes.set(dist.id, dist.archTheme);
+  }
+  const theme = (origin.districtId != null ? distThemes.get(origin.districtId) : undefined) ?? 'auto_era';
   const options = lotDesignOptions(origin.structure, state.tiles, ox, oy, sz.w, sz.h, era, origin.level, theme);
   const current = effectiveDesignSeed(origin);
   const currentDesign = describeLotDesign(origin.structure, state.tiles, ox, oy, sz.w, sz.h, era, origin.level, theme, current);
   const currentLabel = currentDesign?.label ?? null;
+  const seen = options.length > 0 ? scanSeenDesigns(state.tiles, state.chosenCivId, (id) => (id != null ? distThemes.get(id) ?? 'auto_era' : 'auto_era'), state.getChosenCiv().era) : new Set<string>();
   const d = ensureDialog();
   const rows = options
     .map((o) => {
       const isCur = currentLabel ? o.label === currentLabel : o.seed === current;
+      const isNew = !isCur && !seen.has(o.label);
       return `<li><button type="submit" name="seed" value="${o.seed}"${isCur ? ' aria-current="true" disabled' : ''}>
-          <span class="ld-name">${esc(o.label)}</span><span class="ld-detail">${esc(o.detail)}</span>${isCur ? '<span class="ld-now">current</span>' : ''}
+          <span class="ld-name">${esc(o.label)}</span><span class="ld-detail">${esc(o.detail)}</span>${isCur ? '<span class="ld-now">current</span>' : isNew ? '<span class="ld-now">✨ New</span>' : ''}
         </button></li>`;
     })
     .join('');
+  const costNote = state.infiniteMana ? 'Free (Infinite Mana).' : `Changing costs ${LOT_DESIGN_COST}🪙.`;
   d.innerHTML = `<form method="dialog">
     <h2 id="lot-design-title">Pick Architecture</h2>
-    <p class="ld-note">${options.length > 0 ? `${options.length} designs fit this lot. Changing costs ${LOT_DESIGN_COST}🪙 (free with Infinite Mana).` : 'This building has one fixed look, so there is nothing to pick.'}</p>
+    <p class="ld-note">${options.length > 0 ? `${options.length} designs fit this lot. ${costNote}` : 'This building has one fixed look, so there is nothing to pick.'}</p>
     <ul class="ld-list">${rows}</ul>
     <div class="ld-foot"><button type="submit" value="" autofocus>Close</button></div>
   </form>`;
@@ -64,5 +72,5 @@ export function openLotDesignPicker(state: WorldState, x: number, y: number, onC
     if (!res.ok && res.reason) state.addChronicle(res.reason, 'warn', { x: ox, y: oy });
     onChange();
   };
-  d.showModal();
+  if (!d.open) d.showModal();
 }

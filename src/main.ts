@@ -1,5 +1,5 @@
 import { openArchitectureCatalog } from './ui/architectureCatalog.ts';
-import { describeLotDesign } from './render3d/buildings/designCatalog.ts';
+import { canLotRedesign, describeLotDesign } from './render3d/buildings/designCatalog.ts';
 import { getMultiTileSize } from './sim/constants.ts';
 import { effectiveDesignSeed } from './sim/designSeed.ts';
 import { tileStyleEra } from './render/styleEra.ts';
@@ -4176,7 +4176,9 @@ function buildingCardPayload(anchorTile: Tile, ax: number, ay: number) {
       ? describeLotDesign(anchorTile.structure, state.tiles, ax, ay, sz.w, sz.h, era, anchorTile.level, dist?.archTheme ?? 'auto_era', seed)
       : null;
   const canRedesign =
-    Boolean(d && !d.fixed) && anchorTile.ownerCivId === state.chosenCivId && anchorTile.buildProgress >= 100;
+    anchorTile.ownerCivId === state.chosenCivId &&
+    anchorTile.buildProgress >= 100 &&
+    canLotRedesign(anchorTile.structure, state.tiles, ax, ay, sz.w, sz.h, era, anchorTile.level, dist?.archTheme ?? 'auto_era', seed);
   return {
     tile: anchorTile,
     x: ax,

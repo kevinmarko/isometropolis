@@ -456,7 +456,7 @@ export function emitSpireBeacon(
   col: RGB = RED_BEACON
 ): void {
   if (on) {
-    f.cyl(f.b.e, u, y + 0.002, v, r, h, col, 6, r * 0.85, col, 1.45);
+    f.cyl(f.b.e, u, y + 0.002, v, r, h, col, 6, r * 0.85, col, 3.72);
   } else {
     f.cyl(f.b.m, u, y + 0.002, v, r, h, IRON_DARK, 6, r * 0.85);
   }

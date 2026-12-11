@@ -800,6 +800,12 @@ function corridorMakesOverpass(
 }
 
 /** Gold a lot's Reroll / Pick Architecture costs (free with Infinite Mana). */
+const NON_REDESIGNABLE_STRUCTURES = new Set<string>([
+  'none', 'road', 'bridge', 'rail_track', 'rail_bridge', 'canal', 'drawbridge', 'pedestrian_street',
+  'highway_ramp', 'highway_interchange', 'rail_ramp', 'roundabout', 'toll_booth', 'ruins',
+  'wall', 'gate', 'aqueduct', 'quay', 'water_pipe', 'park',
+]);
+
 export const LOT_DESIGN_COST = 5;
 
 export class WorldState implements WorldContext {
@@ -1688,12 +1694,11 @@ export class WorldState implements WorldContext {
     const t = this.tiles[y]?.[x];
     const chosen = this.getChosenCiv();
     if (!t || t.ownerCivId !== chosen.id) return { ok: false, seed: 0, reason: 'That lot is not yours.' };
-    const NON_REDESIGNABLE = new Set<string>([
-      'none', 'road', 'highway_ramp', 'highway_interchange', 'rail_track', 'rail_viaduct', 'rail_ramp',
-      'bridge', 'ruins', 'power_line', 'water_pipe', 'toll_booth', 'roundabout', 'monorail_track', 'monorail_station',
-    ]);
-    if (NON_REDESIGNABLE.has(t.structure) || t.buildProgress < 100) {
+    if (NON_REDESIGNABLE_STRUCTURES.has(t.structure) || t.buildProgress < 100) {
       return { ok: false, seed: 0, reason: 'Only a finished building can change its look.' };
+    }
+    if (seed !== undefined && !Number.isFinite(seed)) {
+      return { ok: false, seed: 0, reason: 'Invalid architecture selection.' };
     }
     const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
     const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;

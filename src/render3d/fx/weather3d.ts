@@ -222,7 +222,7 @@ uniform float uAlpha;
 varying float vA;
 void main() {
   vec2 c = gl_PointCoord - 0.5;
-  float ang = vA * 6.28318;
+  float ang = fract(vA * 17.3) * 6.28318;
   float cs = cos(ang), sn = sin(ang);
   vec2 r = vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs);
   float d = length(vec2(r.x * 1.45, r.y * 2.6));
@@ -494,12 +494,7 @@ export class Weather3D {
     this.petalPoints.visible = showPetals;
     if (showRain || showSnow || showPetals) {
       const heightRange = 14;
-      for (const [vis, mat, amount] of [
-        [showRain, this.rainMat, this.rain],
-        [showSnow, this.snowMat, this.snow],
-        [showPetals, this.petalMat, this.blossom],
-      ] as const) {
-        if (!vis) continue;
+      const syncParticleMat = (mat: THREE.ShaderMaterial, amount: number, baseA: number): void => {
         const u = mat.uniforms;
         (u.uCamPos.value as THREE.Vector3).copy(cam.position);
         (u.uRight.value as THREE.Vector3).set(e[0], e[1], e[2]);
@@ -510,14 +505,15 @@ export class Weather3D {
         u.uGroundY.value = f.target.y;
         u.uHeight.value = heightRange;
         u.uAmount.value = clamp01(amount);
-        // Dim with the night so streaks and flakes don't glare against a dark city.
-        const baseA = mat === this.rainMat ? 0.28 : mat === this.petalMat ? 0.62 : 0.76;
         u.uAlpha.value = baseA * (0.35 + 0.65 * day);
-      }
+      };
+      if (showRain) syncParticleMat(this.rainMat, this.rain, 0.28);
+      if (showSnow) syncParticleMat(this.snowMat, this.snow, 0.76);
+      if (showPetals) syncParticleMat(this.petalMat, this.blossom, 0.62);
       this.rainMat.uniforms.uWind.value.set(1.2 + this.rain * 1.5, 0.4);
       // Flake size in device pixels, a touch larger when zoomed in.
       this.snowMat.uniforms.uPx.value = Math.max(2, f.dpr * (2.1 + 1.2 * Math.min(2.2, f.zoom)));
-      this.petalMat.uniforms.uPx.value = Math.max(2.6, f.dpr * (3.2 + 1.6 * Math.min(2.2, f.zoom)));
+      this.petalMat.uniforms.uPx.value = Math.max(2.2, f.dpr * (2.4 + 1.1 * Math.min(2.0, f.zoom)));
     }
 
     // --- fog

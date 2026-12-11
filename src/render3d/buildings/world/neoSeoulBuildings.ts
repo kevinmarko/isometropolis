@@ -139,7 +139,33 @@ export function buildNeoSeoulItaewonVilla(lot: Lot): void {
     f, () => rectRing(-hw * 0.80, -hd * 0.84, hw * 0.92, hd * 0.78),
     y1 + 0.002, 0.20 * m.heightScale, 2, m.wc(TITANIUM_LIGHT), CYBER_GLASS, WARM_LIT, m.on, m.seed + 17, SLATE_PANEL, false
   );
-  emitNeonBand(f, hw * 0.82, hd * 0.78, y2 - 0.015, NEON_CYAN, m.on, 0.016);
+  // Centered cleanly on the upper offset volume (cx = +0.06*hw, cz = -0.03*hd, half-size 0.86*hw x 0.81*hd)
+  const b = m.on ? f.b.e : f.b.m;
+  const nc = m.on ? NEON_CYAN : TITANIUM_LIGHT;
+  const ne = m.on ? 3.72 : 0;
+  const cu = hw * 0.06, cv = -hd * 0.03, rhu = hw * 0.86, rhv = hd * 0.81;
+  f.box(b, cu, y2 - 0.015, cv + rhv + 0.008, rhu * 1.92, 0.016, 0.008, nc, { e: ne });
+  f.box(b, cu, y2 - 0.015, cv - rhv - 0.008, rhu * 1.92, 0.016, 0.008, nc, { e: ne });
+  f.box(b, cu + rhu + 0.008, y2 - 0.015, cv, 0.008, 0.016, rhv * 1.92, nc, { e: ne });
+  f.box(b, cu - rhu - 0.008, y2 - 0.015, cv, 0.008, 0.016, rhv * 1.92, nc, { e: ne });
+}
+
+/** Near-LOD cyberpunk rooftop helipad with corner cyan landing pips (zero emissive when `!on`). */
+function emitCyberHelipad(f: Frame, y: number, r: number, on: boolean): void {
+  detail(f, () => {
+    f.cyl(f.b.s, 0, y + 0.003, 0, r, 0.010, GRAPHITE_TRIM, 8);
+    const bar = r * 0.58;
+    f.box(f.b.s, -bar * 0.42, y + 0.014, 0, 0.012, 0.004, bar, TITANIUM_LIGHT);
+    f.box(f.b.s, bar * 0.42, y + 0.014, 0, 0.012, 0.004, bar, TITANIUM_LIGHT);
+    f.box(f.b.s, 0, y + 0.014, 0, bar * 0.72, 0.004, 0.012, TITANIUM_LIGHT);
+    if (on) {
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          f.box(f.b.e, sx * r * 0.72, y + 0.014, sz * r * 0.72, 0.012, 0.008, 0.012, NEON_CYAN, { e: 3.72 });
+        }
+      }
+    }
+  });
 }
 
 // ------------------------------------------------------------------ D2: MEDIUM DENSITY (6)
@@ -155,6 +181,7 @@ export function buildNeoSeoulSeongsuLoft(lot: Lot): void {
   );
   emitNeonBand(f, hw, hd, yTop - 0.02, NEON_CYAN, m.on);
   emitBladeSign(f, -hw * 0.76, hd + 0.018, 0.20, 0.24, NEON_MAGENTA, m.on);
+  emitCyberHelipad(f, yTop, Math.min(hw, hd) * 0.56, m.on);
 }
 
 export function buildNeoSeoulGangnamMediaBlock(lot: Lot): void {
@@ -166,11 +193,11 @@ export function buildNeoSeoulGangnamMediaBlock(lot: Lot): void {
     f, () => rectRing(-hw, -hd, hw, hd),
     0.012, 0.62 * m.heightScale, 5, m.wc(GRAPHITE_TRIM), CYBER_GLASS, COOL_LIT, m.on, m.seed + 29, TITANIUM_LIGHT, true
   );
-  // Media screen billboard on +V face (dark bezel + true-hue steady cyan screen)
+  // Media screen billboard on +V face (dark bezel + cleanly proud true-hue steady cyan screen)
   f.box(f.b.s, 0, 0.23, hd + 0.008, hw * 1.38, 0.24, 0.008, GRAPHITE_TRIM);
   f.box(
     m.on ? f.b.e : f.b.g,
-    0, 0.24, hd + 0.014, hw * 1.30, 0.21, 0.008,
+    0, 0.24, hd + 0.016, hw * 1.30, 0.21, 0.006,
     m.on ? NEON_CYAN : CYBER_GLASS,
     { e: m.on ? 3.65 : 0 }
   );
@@ -216,8 +243,9 @@ export function buildNeoSeoulYongsanTechHub(lot: Lot): void {
     f, (t) => regularRing(8, r * (1 - t * 0.08), r * (1 - t * 0.08), Math.PI / 8),
     0.012, 0.62 * m.heightScale, 5, m.wc(TITANIUM_LIGHT), CYBER_GLASS, COOL_LIT, m.on, m.seed + 43, SLATE_PANEL, true
   );
-  // Roof holographic dish ring
-  f.cyl(m.on ? f.b.e : f.b.m, 0, yTop + 0.003, 0, r * 0.62, 0.025, m.on ? NEON_CYAN : TITANIUM_LIGHT, 10, r * 0.62, undefined, m.on ? 1.5 : 0);
+  // Dark mechanical roof crown ringed by a crisp steady cyan holo-collar
+  f.cyl(f.b.s, 0, yTop + 0.003, 0, r * 0.58, 0.036, GRAPHITE_TRIM, 10);
+  f.cyl(m.on ? f.b.e : f.b.m, 0, yTop + 0.020, 0, r * 0.62, 0.014, m.on ? NEON_CYAN : TITANIUM_LIGHT, 10, r * 0.62, undefined, m.on ? 3.74 : 0);
 }
 
 export function buildNeoSeoulMapoNeonTerrace(lot: Lot): void {
@@ -248,8 +276,9 @@ export function buildNeoSeoulLotteSpire(lot: Lot): void {
     0.012, 1.62 * m.heightScale, 13, m.wc(TITANIUM_LIGHT), CYBER_GLASS, COOL_LIT, m.on, m.seed + 53, SLATE_PANEL, true
   );
   const rTip = r * 0.36;
-  f.cyl(m.on ? f.b.e : f.b.m, 0, yTop + 0.002, 0, rTip, 0.06, m.on ? NEON_CYAN : TITANIUM_LIGHT, 12, rTip * 0.85, undefined, m.on ? 1.5 : 0);
-  emitSpireBeacon(f, 0, 0, yTop + 0.064, 0.016, 0.14, m.on, NEON_CYAN);
+  f.cyl(f.b.s, 0, yTop + 0.002, 0, rTip * 0.94, 0.056, GRAPHITE_TRIM, 12, rTip * 0.82);
+  f.cyl(m.on ? f.b.e : f.b.m, 0, yTop + 0.034, 0, rTip, 0.016, m.on ? NEON_CYAN : TITANIUM_LIGHT, 12, rTip * 0.96, undefined, m.on ? 3.74 : 0);
+  emitSpireBeacon(f, 0, 0, yTop + 0.060, 0.016, 0.14, m.on, NEON_CYAN);
 }
 
 export function buildNeoSeoulDongdaemunCurve(lot: Lot): void {
@@ -282,10 +311,10 @@ export function buildNeoSeoulNamsanHoloTower(lot: Lot): void {
     f, () => regularRing(8, rShaft, rShaft, 0),
     y1 + 0.002, 0.92 * m.heightScale, 7, m.wc(TITANIUM_LIGHT), CYBER_GLASS, COOL_LIT, m.on, m.seed + 67, SLATE_PANEL, true
   );
-  // Wide glowing observation pod (N Seoul Tower inspired)
+  // Wide glowing observation pod (N Seoul Tower inspired, steady true-hue magenta collar)
   const rPod = m.rSafe * 0.72;
   f.cyl(f.b.s, 0, y2 + 0.002, 0, rPod, 0.14, m.wc(SLATE_PANEL), 12);
-  f.cyl(m.on ? f.b.e : f.b.g, 0, y2 + 0.045, 0, rPod + 0.008, 0.055, m.on ? NEON_MAGENTA : CYBER_GLASS, 12, rPod + 0.008, undefined, m.on ? 1.6 : 0);
+  f.cyl(m.on ? f.b.e : f.b.g, 0, y2 + 0.052, 0, rPod + 0.008, 0.036, m.on ? NEON_MAGENTA : CYBER_GLASS, 12, rPod + 0.008, undefined, m.on ? 3.74 : 0);
   emitSpireBeacon(f, 0, 0, y2 + 0.144, 0.018, 0.28 * m.heightScale, m.on, NEON_CYAN);
 }
 

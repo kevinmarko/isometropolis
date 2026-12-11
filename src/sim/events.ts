@@ -506,6 +506,10 @@ interface EventsRuntime {
   lastCrime: Map<number, number>;
   /** Last season seen by stepEventsTick so a seasonal holiday fires once per season change, never on tick 1. */
   lastSeason?: string;
+  /** Deferred seasonal holiday season if busy when the season turned. */
+  pendingHolidaySeason?: string;
+  /** Event ids of Era/seasonal celebrations (exempt from pickpocket crime incidents). */
+  celebrationIds?: Set<number>;
   /** Earliest tick a seasonal holiday may trigger. */
   nextHolidayTick: number;
 }
@@ -926,13 +930,16 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
     return;
   }
   let score = 0.7;
-  if (ev.kind === 'parade' && ev.route) {
+  if (ev.kind === 'harbor_fireworks') {
+    score = 0.85;
+  } else if (ev.kind === 'parade' && ev.route) {
     const mid = ev.route[Math.floor(ev.route.length / 2)];
     score = 0.4 + 0.6 * protectionAt(ctx, mid.x, mid.y).policeStrength;
   } else {
     const access = assessVenueAccess(ctx, ev.civId, ev.venue, ev.x, ev.y, ev.w, ev.h);
     score = serviceScoreOf(access, protectionAt(ctx, ev.x, ev.y));
   }
+  runtimeOf(ctx).celebrationIds?.delete(ev.id);
   const gold = reliefOn(ctx) ? Math.max(eventPayout(ev.kind, ev.attendance, 1), 1) : eventPayout(ev.kind, ev.attendance, score);
   civ.gold += gold;
   const icon = EVENT_KIND_INFO[ev.kind].icon;
@@ -960,6 +967,7 @@ function applyCrimeEffects(ctx: WorldContext, ev: CityEvent, crowd: number, prot
   if (ev.phase !== 'arriving' && ev.phase !== 'live' && ev.phase !== 'egress') return;
   if (protect.policeStrength >= 0.4 || ev.kind === 'exhibition' || ev.kind === 'harbor_fireworks') return;
   const rt = runtimeOf(ctx);
+  if (rt.celebrationIds?.has(ev.id)) return;
   const last = rt.lastCrime.get(ev.id) ?? -99;
   if (ctx.totalTicks - last < 6) return;
   if (eventHash(ctx.totalTicks, ev.x, ev.y, 71) % 100 >= 16 + 18 * crowd) return;
@@ -1167,15 +1175,17 @@ export function triggerCityCelebration(
 ): CityEvent[] {
   const civ = ctx.getCiv(ctx.chosenCivId);
   if (!civ || !civ.isAlive) return [];
-  void opts.force;
-  const cap = MAX_BIG_EVENTS;
+  const cap = opts.force ? MAX_BIG_EVENTS + 2 : MAX_BIG_EVENTS;
   const created: CityEvent[] = [];
+  const rt = runtimeOf(ctx);
 
   if (opts.fireworks && activeBigCount(ctx) < cap) {
     const anchorInfo = findHarborAnchorInfo(ctx, civ);
     if (anchorInfo) {
       const fwTitle = title.toLowerCase().includes('firework') ? title : `${title} Harbor Fireworks`;
-      created.push(makeHarborFireworks(ctx, civ, anchorInfo.tile, fwTitle, anchorInfo.isWaterfront));
+      const fw = makeHarborFireworks(ctx, civ, anchorInfo.tile, fwTitle, anchorInfo.isWaterfront);
+      (rt.celebrationIds ??= new Set()).add(fw.id);
+      created.push(fw);
     }
   }
   if (opts.parade && activeBigCount(ctx) < cap) {
@@ -1256,15 +1266,20 @@ export function stepEventsTick(ctx: WorldContext): void {
       else advanceTransient(ctx, ev);
     }
   }
-  // 3) Seasonal holiday festivals: fire once when the season turns after HOLIDAY_MIN_GAP_TICKS, when no big event is running.
+  // 3) Seasonal holiday festivals: queue on season turn and fire once a slot is free after HOLIDAY_MIN_GAP_TICKS.
   const curSeason = ctx.season;
   if (rt.lastSeason === undefined) {
     rt.lastSeason = curSeason;
   } else if (curSeason && rt.lastSeason !== curSeason) {
     rt.lastSeason = curSeason;
+    rt.pendingHolidaySeason = curSeason;
+  }
+  if (rt.pendingHolidaySeason === curSeason && ctx.totalTicks >= rt.nextHolidayTick && civ.population >= 15 && activeBigCount(ctx) === 0) {
     const holiday = SEASONAL_HOLIDAYS[curSeason];
-    if (holiday && ctx.totalTicks >= rt.nextHolidayTick && civ.population >= 15 && activeBigCount(ctx) === 0) {
+    rt.pendingHolidaySeason = undefined;
+    if (holiday) {
       const made = triggerCityCelebration(ctx, holiday.title, { parade: holiday.parade, fireworks: holiday.fireworks });
+      for (const m of made) (rt.celebrationIds ??= new Set()).add(m.id);
       if (made.length > 0) rt.nextHolidayTick = ctx.totalTicks + HOLIDAY_MIN_GAP_TICKS;
     }
   }

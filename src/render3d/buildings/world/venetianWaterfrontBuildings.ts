@@ -52,10 +52,12 @@ function safePad(f: Frame, hu: number, hv: number, col: RGB): void {
 
 /** Low hipped terracotta roof with Istrian stone cornice. */
 function emitTerracottaHip(f: Frame, hw: number, hd: number, y: number, h: number, roofCol: RGB = TILE_ROOF): number {
-  const bot = rectRing(-hw, -hd, hw, hd);
-  const top = rectRing(-hw * 0.45, -hd * 0.25, hw * 0.45, hd * 0.25);
-  emitLoft(f, f.b.s, bot, top, y, y + h, roofCol, shade(roofCol, 1.08), 0, true);
-  return y + h;
+  // Pale Istrian stone cornice + true overhanging ridged terracotta hip roof
+  f.box(f.b.s, 0, y, 0, hw * 2.04, 0.014, hd * 2.04, ISTRIAN_STONE, { noBottom: true });
+  const bot = rectRing(-hw * 1.03, -hd * 1.03, hw * 1.03, hd * 1.03);
+  const top = rectRing(-hw * 0.44, -hd * 0.04, hw * 0.44, hd * 0.04);
+  emitLoft(f, f.b.s, bot, top, y + 0.014, y + 0.014 + h, roofCol, shade(roofCol, 1.08), 0, true);
+  return y + 0.014 + h;
 }
 
 /** Ground-floor waterfront portico columns along +V edge. */
@@ -67,6 +69,14 @@ function emitWaterfrontPortico(f: Frame, hw: number, hd: number, h: number, col:
       f.cyl(f.b.s, u, 0.012, hd + 0.016, 0.015, h, col, 6);
     }
     f.box(f.b.s, 0, h + 0.014, hd + 0.016, hw * 1.66, 0.02, 0.04, col, { top: ISTRIAN_STONE });
+    // Candy-striped Venetian mooring poles (pali da casada) flanking the portico
+    const poleV = hd + 0.028;
+    for (const sx of [-1, 1]) {
+      const pu = sx * hw * 0.92;
+      f.cyl(f.b.s, pu, 0.012, poleV, 0.010, 0.055, TILE_ROOF_WARM, 6);
+      f.cyl(f.b.s, pu, 0.068, poleV, 0.010, 0.045, ISTRIAN_STONE, 6);
+      f.cyl(f.b.s, pu, 0.114, poleV, 0.010, 0.040, BURANO_TEAL, 6);
+    }
   });
 }
 
@@ -357,7 +367,7 @@ export function buildVenetianMuranoGlassTower(lot: Lot): void {
   // Twisted lagoon-glass pavilion tower
   const yTop = emitCurtainRingStack(
     f, (t) => regularRing(8, r * (0.96 - t * 0.22), r * (0.96 - t * 0.22), t * 0.55),
-    0.012, 1.34 * m.heightScale, 11, m.wc(BURANO_TEAL), LAGOON_GLASS, COOL_LIT, m.on, m.seed + 107, COPPER_DOME, true, true
+    0.012, 1.34 * m.heightScale, 11, m.wc(BURANO_TEAL), LAGOON_GLASS, COOL_LIT, m.on, m.seed + 107, COPPER_DOME, true, false
   );
   f.dome(f.b.g, 0, yTop + 0.002, 0, r * 0.68, dayGlassTint(LAGOON_GLASS, COOL_LIT, m.on, 0.16), 8, 4, 0.9, m.on ? 0.19 : 0);
 }

@@ -126,10 +126,35 @@ export function lotDesignOptions(
   for (let seed = 0; seed <= Math.min(limit, MAX_DESIGN_SEED); seed++) {
     const d = describeLotDesign(st, tiles, tx, ty, w, h, styleEra, level, theme, seed);
     if (!d) continue;
-    if (d.fixed && seed > 0) break;
+    if (d.fixed) return [];
     if (!seen.has(d.label)) seen.set(d.label, { label: d.label, detail: d.detail, seed });
   }
   return [...seen.values()];
+}
+
+/** True when this lot can cycle or pick between at least 2 distinct designs (or is currently pinned so it can reset). */
+export function canLotRedesign(
+  st: StructureType,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  w: number,
+  h: number,
+  styleEra: number,
+  level: number,
+  theme: DistrictArchTheme,
+  currentSeed: number
+): boolean {
+  if (currentSeed > 0) return true;
+  let firstLabel: string | null = null;
+  for (let seed = 0; seed <= 32; seed++) {
+    const d = describeLotDesign(st, tiles, tx, ty, w, h, styleEra, level, theme, seed);
+    if (!d) continue;
+    if (d.fixed) return false;
+    if (firstLabel === null) firstLabel = d.label;
+    else if (d.label !== firstLabel) return true;
+  }
+  return false;
 }
 
 export interface CatalogProgress {

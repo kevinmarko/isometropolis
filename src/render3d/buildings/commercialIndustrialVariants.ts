@@ -1599,15 +1599,19 @@ export function selectCommercialIndustrialVariantEntry(
   return eligible[slot - 1];
 }
 
+import { effectiveDesignSeed } from '../../sim/designSeed.ts';
+import { seededXY } from './designSeed.ts';
+
 export function pickCommercialIndustrialVariant(
   st: StructureType,
   lot: Lot,
   d: VisualDistrict
 ): LotBuilder | null {
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
   return selectCommercialIndustrialVariantEntry(
     st,
-    lot.tx,
-    lot.ty,
+    dx,
+    dy,
     lot.era,
     lot.level,
     d,

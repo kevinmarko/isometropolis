@@ -66,13 +66,23 @@ function emitMansardCrown(
   const top = rectRing(-hw * 0.72, -hd * 0.72, hw * 0.72, hd * 0.72);
   emitLoft(f, f.b.s, bot, top, y, y + h, roofCol, shade(roofCol, 1.08), 0, true);
   const yt = y + h;
+  detail(f, () => {
+    const nd = hw >= 0.30 ? 3 : 2;
+    const span = hw * 1.05;
+    for (let i = 0; i < nd; i++) {
+      const du = -span * 0.5 + (nd > 1 ? (i / (nd - 1)) * span : 0);
+      const dv = hd * 0.84;
+      f.box(f.b.s, du, y + h * 0.14, dv, 0.052, h * 0.62, 0.036, PORTLAND_STONE, { top: roofCol, noBottom: true });
+    }
+  });
   if (chimneys > 0) {
     const step = (hw * 1.1) / Math.max(1, chimneys);
     for (let i = 0; i < chimneys; i++) {
       const cx = -hw * 0.55 + (i + 0.5) * step;
       const cz = -hd * 0.35;
-      f.box(f.b.s, cx, yt + 0.002, cz, 0.042, 0.065, 0.042, LONDON_BRICK, { top: PORTLAND_STONE, noBottom: true });
-      f.cyl(f.b.s, cx, yt + 0.069, cz, 0.011, 0.024, CHIMNEY_CLAY, 6, 0.009);
+      f.box(f.b.s, cx, yt + 0.002, cz, 0.048, 0.065, 0.040, LONDON_BRICK, { top: PORTLAND_STONE, noBottom: true });
+      f.cyl(f.b.s, cx - 0.012, yt + 0.069, cz, 0.009, 0.026, CHIMNEY_CLAY, 6, 0.008);
+      f.cyl(f.b.s, cx + 0.012, yt + 0.069, cz, 0.009, 0.026, CHIMNEY_CLAY, 6, 0.008);
     }
   }
   return yt + (chimneys > 0 ? 0.093 : 0);
@@ -136,7 +146,7 @@ export function buildLondonVictorianPub(lot: Lot): void {
   f.cyl(f.b.s, hw * 0.72, yTop + 0.062, hd * 0.72, Math.min(hw, hd) * 0.26, 0.12, COPPER_GREEN, 8, 0.01);
   if (m.on && yRoof > 0) {
     detail(f, () => {
-      f.box(f.b.e, hw * 0.8, 0.125, hd + 0.012, 0.045, 0.035, 0.012, GOLD_DIAL, { e: 1.5 });
+      f.box(f.b.e, hw * 0.8, 0.125, hd + 0.012, 0.045, 0.035, 0.012, GOLD_DIAL, { e: 2.85 });
     });
   }
 }
@@ -356,7 +366,7 @@ export function buildLondonGherkinDiagrid(lot: Lot): void {
       const r = Math.max(0.06, rBase * bulge);
       return regularRing(12, r, r, t * 0.35);
     },
-    0.012, 1.38 * m.heightScale, 11, m.wc(IRON_RAIL), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 73, LEAD_ROOF, true, true
+    0.012, 1.38 * m.heightScale, 11, m.wc(IRON_RAIL), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 73, LEAD_ROOF, true, false
   );
   const rCap = Math.max(0.06, rBase * 0.56);
   f.dome(f.b.g, 0, yTop + 0.002, 0, rCap, dayGlassTint(ROYAL_GLASS, COOL_LIT, m.on, 0.16), 12, 4, 0.95, m.on ? 0.19 : 0);
@@ -373,7 +383,7 @@ export function buildLondonShardGlassSpire(lot: Lot): void {
       const r = Math.max(0.045, rBase * (1 - t * 0.80));
       return regularRing(8, r, r, Math.PI / 8);
     },
-    0.012, 1.56 * m.heightScale, 12, m.wc(PORTLAND_STONE), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 79, ROYAL_GLASS, true, true
+    0.012, 1.56 * m.heightScale, 12, m.wc(PORTLAND_STONE), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 79, ROYAL_GLASS, true, false
   );
   // Open glass pinnacle shards
   const rTip = Math.max(0.045, rBase * 0.20);
@@ -394,7 +404,7 @@ export function buildLondonCheesegraterWedge(lot: Lot): void {
   // Asymmetric tapering wedge (vertical back, sloped front)
   const yTop = emitCurtainRingStack(
     f, (t) => rectRing(-hw * 0.94, -hd * 0.92, hw * 0.94, hd * (0.92 - t * 0.95)),
-    0.012, 1.40 * m.heightScale, 10, m.wc(IRON_RAIL), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 83, LEAD_ROOF, true, true
+    0.012, 1.40 * m.heightScale, 10, m.wc(IRON_RAIL), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 83, LEAD_ROOF, true, false
   );
   emitSpireBeacon(f, 0, -hd * 0.45, yTop, 0.016, 0.08, m.on, RED_BEACON);
 }
@@ -410,7 +420,7 @@ export function buildLondonWalkieTalkieCurve(lot: Lot): void {
       const flare = 0.78 + t * 0.24;
       return rectRing(-hw * flare, -hd * flare, hw * flare, hd * flare);
     },
-    0.012, 1.32 * m.heightScale, 10, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 89, COPPER_GREEN, true, true
+    0.012, 1.32 * m.heightScale, 10, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 89, COPPER_GREEN, true, false
   );
   // Sky-garden glass dome on top
   f.box(f.b.g, 0, yTop + 0.002, 0, hw * 1.7, 0.12, hd * 1.6, dayGlassTint(ROYAL_GLASS, WARM_LIT, m.on, 0.15), { e: m.on ? 0.19 : 0 });
@@ -442,7 +452,7 @@ export function buildLondonCanaryClockTower(lot: Lot): void {
   // One Canada Square inspired obelisk + pyramid crown
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 1.30 * m.heightScale, 10, m.wc(PORTLAND_STONE), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 103, LEAD_ROOF, true, true
+    0.012, 1.30 * m.heightScale, 10, m.wc(PORTLAND_STONE), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 103, LEAD_ROOF, true, false
   );
   const bot = rectRing(-hw * 0.96, -hd * 0.96, hw * 0.96, hd * 0.96);
   const tip = rectRing(-0.02, -0.02, 0.02, 0.02);
