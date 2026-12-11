@@ -1076,7 +1076,7 @@ function industrialTilt(ctx: WorldContext, t: Tile, tier: ZoneDensity, needs: In
  * preventing Tier-2 shops/workshops or Industrial farms/granaries/tech-offices from perpetually churning
  * back to Lv.1 on every tick instead of leveling up vertically.
  */
-function isArchetypeValidForZoneTier(
+export function isArchetypeValidForZoneTier(
   ctx: WorldContext,
   t: Tile,
   st: StructureType,
