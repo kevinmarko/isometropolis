@@ -49,6 +49,7 @@ export function withCanonicalTileShape(t: Tile): Tile {
     safetyCoverage: t.safetyCoverage,
     sanitationCoverage: t.sanitationCoverage,
     recycleCoverage: t.recycleCoverage,
+    ordLook: t.ordLook,
     manualStopKind: t.manualStopKind,
     transferHub: t.transferHub,
     roadWithin4: t.roadWithin4,

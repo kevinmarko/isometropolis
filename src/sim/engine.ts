@@ -966,6 +966,8 @@ export class WorldState implements WorldContext {
   /** City Chronicle trend data: one row per completed pace year (see recordYearLedger). Saved. */
   public yearLedger: YearRecord[] = [];
   public yearEvents: YearEvent[] = [];
+  /** True while some tile carries an ordinance mark (`Tile.ordLook`, sim/ordinanceLooks.ts). Derived, not saved. */
+  public ordLookStamped = false;
 
   private entityIdCounter = 1;
   private chronicleIdCounter = 1;

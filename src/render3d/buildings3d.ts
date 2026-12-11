@@ -39,9 +39,11 @@ import {
   railWorldSides,
   resolveStyle,
   rgb,
+  setLotOrdLook,
   waterWorldSides,
   weatherCol,
 } from './buildings/kit.ts';
+import { emitOrdinanceDressing } from './buildings/ordinanceDressing.ts';
 import {
   BUILDING_BUILDERS,
   M2BuildingStructureType,
@@ -304,7 +306,14 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         }
       } else {
         const builder = BUILDING_BUILDERS[t.structure as M2BuildingStructureType];
-        builder(lot);
+        const ordBits = t.ordLook ?? 0;
+        setLotOrdLook(ordBits);
+        try {
+          builder(lot);
+        } finally {
+          setLotOrdLook(0);
+        }
+        if (ordBits !== 0) emitOrdinanceDressing(lot, ordBits);
       }
 
       if (scorched) {

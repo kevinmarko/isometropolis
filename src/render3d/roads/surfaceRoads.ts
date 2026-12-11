@@ -692,6 +692,52 @@ function emitStreetLamp(
   }
 }
 
+/**
+ * Congestion Pricing: a toll gantry over a straight street where it crosses the cordon ring (sim/ordinanceLooks.ts).
+ * Two posts on the sidewalks, a beam across the carriageway and a lit "TOLL" panel (dark when the tile has no power).
+ * Near-only geometry: a handful of boxes per crossing, nothing when zoomed out.
+ */
+function emitTollGantry(
+  ctx: ChunkBuildContext,
+  tx: number,
+  ty: number,
+  axis: 'NS' | 'EW',
+  kRoad: number,
+  sidewalkH: number,
+  yAt: (x: number, z: number) => number,
+  powered: boolean
+): void {
+  const gMetal = ctx.batches.metal;
+  const gSolid = ctx.batches.solid;
+  const gEmis = ctx.batches.emissive;
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  const off = kRoad + 0.04;
+  const H = 0.25;
+  const across = axis === 'NS' ? 'x' : 'z';
+  const px = (s: number): number => (across === 'x' ? cx + s * off : cx);
+  const pz = (s: number): number => (across === 'x' ? cz : cz + s * off);
+  const base = yAt(cx, cz) + sidewalkH;
+  const span = off * 2 + 0.016;
+  nearOnly(gMetal, () => {
+    for (const s of [-1, 1]) gMetal.box(px(s), base, pz(s), 0.016, H, 0.016, C.signalPole, { noBottom: true });
+    gMetal.box(cx, base + H - 0.016, cz, across === 'x' ? span : 0.016, 0.016, across === 'x' ? 0.016 : span, C.signalPole);
+  });
+  nearOnly(gSolid, () => {
+    // dark sign backing, then the lit face proud of it
+    gSolid.box(cx, base + H - 0.066, cz, across === 'x' ? 0.15 : 0.014, 0.05, across === 'x' ? 0.014 : 0.15, rgb('#1f2a33'));
+  });
+  nearOnly(gEmis, () => {
+    const col = powered ? rgb('#4de0c8') : rgb('#2a3a3f');
+    const e = powered ? 1.7 : 0;
+    gEmis.box(cx, base + H - 0.062, cz, across === 'x' ? 0.13 : 0.017, 0.04, across === 'x' ? 0.017 : 0.13, col, e > 0 ? { e } : {});
+    // a camera head under the beam on each side
+    for (const s of [-0.12, 0.12]) {
+      gEmis.box(across === 'x' ? cx + s : cx, base + H - 0.03, across === 'x' ? cz : cz + s, 0.014, 0.01, 0.014, rgb('#ff5a4f'), { e: powered ? 1.4 : 0.2 });
+    }
+  });
+}
+
 function emitBench(g: GeoBatch, cx: number, y: number, cz: number, rotY: number): void {
   g.box(cx, y + 0.022, cz, 0.09, 0.012, 0.04, C.benchWood, { rotY });
   g.box(cx, y + 0.036, cz, 0.09, 0.024, 0.012, C.benchWood, { rotY });
@@ -1835,6 +1881,9 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
 
   // 2. Road Surface Ribbons (Curves, Bends, Fast-Path Straights, Arms, Cul-de-sac)
   const yMid = yAt(tx + 0.5, ty + 0.5);
+  if (((t.ordLook ?? 0) & 2) !== 0 && isTrueStraight && !underOverhead && spec.hasSidewalk) {
+    emitTollGantry(ctx, tx, ty, propNS ? 'NS' : 'EW', spec.kRoad, spec.sidewalkH, yAt, t.powered !== false);
+  }
   const isOrthoBend =
     !isCurveRoad &&
     topo.isBend &&

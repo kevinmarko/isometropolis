@@ -25,6 +25,7 @@ import {
   type ThemeParkLotInfo,
 } from './themeParkSynergy.ts';
 import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
+import { stampOrdinanceLooks } from './ordinanceLooks.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels, railStopRefusesStep } from './railRouting.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
@@ -6814,6 +6815,7 @@ export function evaluateCitySystems(
     season: ctx.season,
     reports,
   });
+  stampOrdinanceLooks(ctx);
   return reports;
   } finally {
     evalBuffersInUse = false;

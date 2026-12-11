@@ -742,6 +742,8 @@ export interface Tile {
   sanitationCoverage?: boolean;
   /** Derived each citySystems pass (not saved): inside a recycling centre's radius, so it makes 30% less trash. */
   recycleCoverage?: boolean;
+  /** Derived each citySystems pass (not saved): which ordinance marks to draw here, see sim/ordinanceLooks.ts. */
+  ordLook?: number;
   educationAccess?: number;
   districtId?: number | null;
   retailStock?: number;
@@ -2616,6 +2618,8 @@ export interface WorldContext {
   history: HistorySample[];
   yearLedger?: YearRecord[];
   yearEvents?: YearEvent[];
+  /** True while some tile carries an `ordLook` mark, so a later pass knows to clear them (sim/ordinanceLooks.ts). Not saved. */
+  ordLookStamped?: boolean;
   /** Notes a dated happening for the Chronicle's trend charts (a marker at the current pace year). */
   noteYearEvent?(kind: YearEvent['kind'], text: string): void;
   nextId(): number;
