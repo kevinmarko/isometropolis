@@ -95,18 +95,21 @@ export function precipitationTargets(season: Season, snowy: boolean, cellP: numb
 }
 
 /**
- * Season look blended across the calendar year, so a 90-minute year fades between looks instead of jumping at each
- * season boundary. `yearFrac` is 0..1 through the year (WorldState.getYearFraction; 0 = first day of Spring).
- * Autumn colour creeps in over the last third of Summer; snow cover builds over late Autumn and melts in the first
- * quarter of Spring. Without `yearFrac` this is the discrete `seasonLook`. Flurries (and rain vs snow) stay tied to
- * the sim season, because the sim's weather cells follow it.
+ * Season look blended across the calendar year, so a 1-hour year fades smoothly between looks instead of jumping at
+ * each season boundary. `yearFrac` is 0..1 through the year (WorldState.getYearFraction; 0 = first day of Spring).
+ * Autumn colour creeps in over late Summer and fades into early Winter; snow cover stays strictly inside Winter
+ * (0.75..1.0), building smoothly over early Winter (0.75..0.80) and melting over late Winter (0.95..1.0) so Spring
+ * (including Year 1 start and Month 1 saves) always opens green and snow-free. Without `yearFrac` this is the
+ * discrete `seasonLook`. Flurries (and rain vs snow) stay tied to the sim season, because the sim's weather cells follow it.
  */
 export function seasonLookAt(season: Season, yearFrac?: number, snowy = true): SeasonLook {
   const base = seasonLook(season, snowy);
   if (yearFrac === undefined || !Number.isFinite(yearFrac)) return base;
   const y = ((yearFrac % 1) + 1) % 1;
-  const autumn = smooth(0.42, 0.56, y) * (1 - smooth(0.7, 0.8, y));
-  const winterCurve = Math.max(smooth(0.7, 0.8, y), 1 - smooth(0, 0.06, y));
+  const autumn = smooth(0.46, 0.56, y) * (1 - smooth(0.72, 0.78, y));
+  // Confine snow/frost cover strictly to Winter [0.75..1.0): builds over 0.75..0.80, holds 1.0 through 0.95,
+  // and thaws smoothly over 0.95..1.0 so Spring (y = 0.0) always begins lush green with zero leftover snow.
+  const winterCurve = smooth(0.75, 0.8, y) * (1 - smooth(0.95, 1.0, y));
   // The same curve drives the snow cover of a snowy winter or the frosty grade of a mild one: a winter is one or the other.
   if (!snowy) return { winter: 0, autumn, frost: winterCurve * MILD_WINTER_FROST, flurry: base.flurry };
   return { winter: winterCurve, autumn, frost: 0, flurry: base.flurry };
