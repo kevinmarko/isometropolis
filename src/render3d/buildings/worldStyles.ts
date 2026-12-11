@@ -5,6 +5,7 @@
  * Pure deterministic builders using reserved salts 461–469. All emissive faces are strictly gated on
  * `lit > 0 && !boarded`, and all facade projections keep clean offsets so zero coplanar faces z-fight.
  */
+import { seededR } from './designSeed.ts';
 import type { DistrictArchTheme, StructureType } from '../../types.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { RGB, rgb, shade } from '../geoKit.ts';
@@ -2330,9 +2331,11 @@ export function describeExplicitWorldStyleBuilding(
   w: number,
   h: number,
   level: number,
-  theme: DistrictArchTheme
+  theme: DistrictArchTheme,
+  seed = 0
 ): { label: string; city: string; skyscraper: boolean } | null {
   if (!WORLD_STYLE_THEMES.has(theme)) return null;
-  const entry = selectEntryForTheme(theme, st, tx, ty, level, w * h);
+  // A rerolled lot uses the seeded dice exactly as pickExplicitWorldStyleVariant does (a custom `r463` bypasses the lattice).
+  const entry = selectEntryForTheme(theme, st, tx, ty, level, w * h, seed ? seededR(tx, ty, seed)(463) : undefined);
   return entry ? { label: entry.label, city: entry.city, skyscraper: entry.skyscraper } : null;
 }

@@ -37,6 +37,7 @@ import {
   buildParisianBlock,
   buildPodiumTower,
 } from './archetypes.ts';
+import { effectiveDesignSeed, seededR, seededXY } from './designSeed.ts';
 import { cornerSide, coreFactor, frontRot, hash01, resolveStyle } from './kit.ts';
 import {
   buildBandshell,
@@ -401,7 +402,8 @@ const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistr
 ];
 
 function realWorldVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
-  return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era', lot.tx, lot.ty)?.build ?? null;
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
+  return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era', dx, dy)?.build ?? null;
 }
 
 /** Explicit world style theme first (if painted on the district), then real-world looks, then districtVariant, then round-8 pickers. */
@@ -486,12 +488,14 @@ export function describeRealWorldBuilding(
   w: number,
   h: number,
   era: number,
-  theme: DistrictArchTheme
+  theme: DistrictArchTheme,
+  seed = 0
 ): { label: string; inspiredBy: string } | null {
   if (!hasRealWorldDesigns(st)) return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
-  const d = selectRealWorldDesign(st, (salt) => hash01(tx, ty, salt), w * h, era, district, theme, tx, ty);
+  const [dx, dy] = seededXY(tx, ty, seed);
+  const d = selectRealWorldDesign(st, seededR(tx, ty, seed), w * h, era, district, theme, dx, dy);
   return d ? { label: d.label, inspiredBy: d.inspiredBy } : null;
 }
 
@@ -509,13 +513,15 @@ export function describeRciExpansionBuilding(
   h: number,
   era: number,
   level: number,
-  theme: DistrictArchTheme
+  theme: DistrictArchTheme,
+  seed = 0
 ): { label: string; style: string } | null {
   if (theme !== 'auto_era') return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
-  const r = (salt: number) => hash01(tx, ty, salt);
-  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, tx, ty)) return null;
+  const r = seededR(tx, ty, seed);
+  const [dx, dy] = seededXY(tx, ty, seed);
+  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, dx, dy)) return null;
   const tile = tiles[ty]?.[tx];
   const rot = tile?.buildingRot ?? frontRot(tiles, tx, ty, w, h);
   const probeLot = {

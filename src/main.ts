@@ -1,3 +1,5 @@
+import { openArchitectureCatalog } from './ui/architectureCatalog.ts';
+import { openLotDesignPicker } from './ui/lotDesignPicker.ts';
 import { startIncident } from './sim/incidents.ts';
 import { startCityEvent } from './sim/events.ts';
 import type { CityEventKind, CustomCoasterDesign, ThemeParkMiniGameData } from './types.ts';
@@ -4043,6 +4045,18 @@ const ux = new UxHud({
   onTourSkip: () => tour.skip(),
   onCardClose: () => closeBuildingInspect(),
 });
+
+hud.onLotDesign = (action, x, y) => {
+  const refresh = (): void => hud.updateInspector(state.tiles[y]?.[x] ?? null, state, routeQueryActive);
+  if (action === 'pick') {
+    openLotDesignPicker(state, x, y, refresh);
+    return;
+  }
+  const res = state.setLotDesignSeed(x, y, action === 'reset' ? 0 : undefined);
+  if (!res.ok && res.reason) state.addChronicle(res.reason, 'warn', { x, y });
+  refresh();
+};
+document.getElementById('btn-arch-catalog')?.addEventListener('click', () => openArchitectureCatalog(state));
 
 hud.onSmartFix = (x, y) => {
   const tile = state.tiles[y]?.[x];

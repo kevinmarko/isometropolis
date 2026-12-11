@@ -742,6 +742,10 @@ export interface Tile {
   sanitationCoverage?: boolean;
   /** Derived each citySystems pass (not saved): inside a recycling centre's radius, so it makes 30% less trash. */
   recycleCoverage?: boolean;
+  /** (saved) The architecture roll the player picked for this lot, 1..MAX_DESIGN_SEED; undefined = the original design. See render3d/buildings/designSeed.ts. */
+  designSeed?: number;
+  /** (saved) The structure `designSeed` was set for. The seed is ignored once something else stands here. */
+  designSeedSt?: StructureType;
   educationAccess?: number;
   districtId?: number | null;
   retailStock?: number;

@@ -4150,3 +4150,163 @@ dialog.theme-park-dialog {
   background: transparent;
   cursor: pointer;
 }
+
+
+/* Living Inspector: reroll / pick architecture */
+.design-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+/* Lot design picker and Architecture Catalog dialogs (native <dialog>, see ui/lotDesignPicker.ts, architectureCatalog.ts) */
+.lot-design-dialog,
+.arch-catalog-dialog {
+  width: min(640px, 94vw);
+  max-height: 82dvh;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
+}
+
+.arch-catalog-dialog {
+  width: min(820px, 96vw);
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.lot-design-dialog form,
+.arch-catalog-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  max-height: 80dvh;
+}
+
+.lot-design-dialog h2,
+.arch-catalog-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.ld-note,
+.ac-note {
+  margin: 0;
+  font-size: 12px;
+  color: #9aa5b4;
+}
+
+.ld-list,
+.ac-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.ld-list button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 7px 10px;
+  margin-bottom: 4px;
+  text-align: left;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ld-list button[aria-current='true'] {
+  outline: 2px solid var(--gold, #ffd166);
+}
+
+.ld-detail {
+  grid-column: 1;
+  font-size: 11px;
+  color: #9aa5b4;
+}
+
+.ld-now {
+  grid-row: 1;
+  grid-column: 2;
+  font-size: 11px;
+  color: var(--gold, #ffd166);
+}
+
+.ld-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ac-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.ac-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ac-chip {
+  padding: 3px 9px;
+  font-size: 11px;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ac-chip[aria-pressed='true'] {
+  background: rgba(255, 209, 102, 0.18);
+  border-color: var(--gold, #ffd166);
+}
+
+.ac-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.ac-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.ac-card span {
+  color: #b8c2d0;
+}
+
+.ac-card em {
+  font-size: 10px;
+  color: #8793a3;
+  font-style: normal;
+}
+
+.ac-card.locked {
+  opacity: 0.55;
+}
+
+.ac-card.seen {
+  background: rgba(123, 224, 138, 0.07);
+}

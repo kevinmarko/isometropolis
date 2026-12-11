@@ -9,6 +9,7 @@ import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from '../sim/statio
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
+import { effectiveDesignSeed, seededR } from './buildings/designSeed.ts';
 import { collectLotRailSockets } from './roads/railGeom.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
 import { buildConstructionSite3D } from './buildings/constructionSite3d.ts';
@@ -248,6 +249,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       const scorched = t.onFire > 0;
       const lit = unpowered || abandoned ? 0 : damaged ? 0.2 : 0.65 + hash01(tx, ty, 41) * 0.13;
 
+      const designSeed = effectiveDesignSeed(t);
       const lot: Lot = {
         t,
         st: t.structure,
@@ -264,7 +266,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         level: t.level,
         density: t.zoneDensity || getStructureDensityTier(t.structure),
         era,
-        r: (salt: number) => hash01(tx, ty, salt),
+        r: designSeed ? seededR(tx, ty, designSeed) : (salt: number) => hash01(tx, ty, salt),
         tiles,
         state,
         mesh,

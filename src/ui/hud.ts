@@ -1,3 +1,5 @@
+import { effectiveDesignSeed } from '../sim/designSeed.ts';
+import { LOT_DESIGN_COST } from '../sim/engine.ts';
 import { SoundEngine } from '../audio.ts';
 import { CASINO_THEME_DEFS } from '../sim/nightlife.ts';
 import {
@@ -339,6 +341,12 @@ export class HudView {
     });
     this.inspectorEl?.addEventListener?.('click', (e: Event) => {
       const target = e.target as HTMLElement | null;
+      const designBtn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-lot-design]') : null;
+      if (designBtn) {
+        const action = designBtn.dataset.lotDesign as 'reroll' | 'pick' | 'reset';
+        this.onLotDesign?.(action, Number(designBtn.dataset.lotX), Number(designBtn.dataset.lotY));
+        return;
+      }
       const btn =
         (typeof target?.closest === 'function'
           ? target.closest<HTMLButtonElement>('button[data-smart-tool]')
@@ -367,6 +375,9 @@ export class HudView {
       });
     }
   }
+
+  /** Set by main: the Living Inspector's Reroll / Pick / Original buttons for the lot whose origin is (x, y). */
+  public onLotDesign?: (action: 'reroll' | 'pick' | 'reset', x: number, y: number) => void;
 
   /** Set by main: after a Smart Fix pill picks its tool, outline where the fix belongs and fly there. */
   public onSmartFix?: (x: number, y: number) => void;
@@ -2629,18 +2640,19 @@ export class HudView {
             `${tileTourismMetric.visitors} visitors${tileTourismMetric.tourBusServed ? ' · 🚍 Tour Bus Served' : ''} · +${tileTourismMetric.goldPerTick.toFixed(1)}🪙/t${tileTourismMetric.spendBoostPct > 0 ? ` (+${Math.round(tileTourismMetric.spendBoostPct)}% boost)` : ''}`
           )
         : '';
+    const designSeedNow = effectiveDesignSeed(state.tiles[anchorY]?.[anchorX] ?? tile);
     const worldArchInfo =
       district?.archTheme && isBuilt
-        ? describeExplicitWorldStyleBuilding(tile.structure, anchorX, anchorY, mt.w, mt.h, tile.level, district.archTheme)
+        ? describeExplicitWorldStyleBuilding(tile.structure, anchorX, anchorY, mt.w, mt.h, tile.level, district.archTheme, designSeedNow)
         : null;
     const styleEra = tileStyleEra(tile.structureEra || ownerCiv?.era || 1, anchorX, anchorY);
     const realWorldInfo =
       !worldArchInfo && isBuilt
-        ? describeRealWorldBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, styleEra, district?.archTheme ?? 'auto_era')
+        ? describeRealWorldBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, styleEra, district?.archTheme ?? 'auto_era', designSeedNow)
         : null;
     const rciArchInfo =
       !worldArchInfo && !realWorldInfo && isBuilt
-        ? describeRciExpansionBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, styleEra, tile.level, district?.archTheme ?? 'auto_era')
+        ? describeRciExpansionBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, styleEra, tile.level, district?.archTheme ?? 'auto_era', designSeedNow)
         : null;
     const civicArchInfo =
       !worldArchInfo && !realWorldInfo && !rciArchInfo && isBuilt
@@ -2658,6 +2670,17 @@ export class HudView {
           : civicArchInfo
             ? row('🏛️ Architecture', esc(`${civicArchInfo.label} (${civicArchInfo.style})`))
             : '';
+    // Reroll / Pick: only on the Mayor's own finished buildings whose look the seed can change (the three seeded families).
+    const canRedesign =
+      isBuilt && tile.ownerCivId === state.chosenCivId && tile.buildProgress >= 100 && Boolean(worldArchInfo || realWorldInfo || rciArchInfo);
+    const designActionsRow = canRedesign
+      ? `<div class="design-actions" role="group" aria-label="Change this building's architecture">
+          <button type="button" class="mini-btn" data-lot-design="reroll" data-lot-x="${anchorX}" data-lot-y="${anchorY}" title="Roll a different design for this lot">🎲 Reroll</button>
+          <button type="button" class="mini-btn" data-lot-design="pick" data-lot-x="${anchorX}" data-lot-y="${anchorY}" title="Choose from the designs that fit this lot">📋 Pick…</button>
+          ${designSeedNow > 0 ? `<button type="button" class="mini-btn" data-lot-design="reset" data-lot-x="${anchorX}" data-lot-y="${anchorY}" title="Back to the original design">↺ Original</button>` : ''}
+          <span class="insp-k">${LOT_DESIGN_COST}🪙 each</span>
+        </div>`
+      : '';
     const constructionInspectorRow =
       isBuilt && tile.buildProgress < 100
         ? row('🏗️ Construction', esc(formatConstructionInspectorSummary(tile, computeConstructionRate(state, ownerCiv, tile))))
@@ -2665,6 +2688,7 @@ export class HudView {
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       worldArchRow,
+      designActionsRow,
       campusInspectorRow,
       themeParkInspectorRow,
       tourismImpactRow,

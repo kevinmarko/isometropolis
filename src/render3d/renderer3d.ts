@@ -7,6 +7,7 @@
  *   (plus a 1-tile border) changes. Each chunk = a handful of merged, vertex-coloured meshes.
  * - Sun/hemisphere lights + soft shadow map follow the day cycle; GTAO + bloom post-FX.
  */
+import { effectiveDesignSeed } from './buildings/designSeed.ts';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -181,6 +182,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkStyle ?? '')) | 0;
   h = (Math.imul(h, 31) + strSigId(t.casinoTheme ?? '')) | 0;
+  h = (Math.imul(h, 31) + effectiveDesignSeed(t)) | 0; // a rerolled lot redraws
   // a landfill's mound height follows its fill: rebuild the chunk only when the bucketed step changes (utilityPlants.ts)
   if (t.structure === 'landfill') h = (Math.imul(h, 31) + landfillFillBucket(t.landfillFill) + 1) | 0;
   if (t.multiTileOrigin) {
