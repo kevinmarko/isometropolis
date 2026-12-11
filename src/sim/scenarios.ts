@@ -116,9 +116,11 @@ function flag(id: string, label: string, met: boolean, opts: { bonus?: boolean }
 }
 
 const anyCongestionPricing = (ctx: WorldContext, civId: number): boolean =>
+  Boolean(ctx.civs.find((c) => c.id === civId)?.ordinances?.congestion_pricing) ||
   ctx.districts.some((d) => d.civId === civId && d.congestionTier !== undefined && d.congestionTier !== 'off');
 
 const anyHistoricCharter = (ctx: WorldContext, civId: number): boolean =>
+  Boolean(ctx.civs.find((c) => c.id === civId)?.ordinances?.historic_zone) ||
   ctx.districts.some((d) => d.civId === civId && d.policies?.historicPreservation);
 
 /** Where the player's capital is, or the map centre. Seeded districts sit beside it so the capital's own tiles stay free. */

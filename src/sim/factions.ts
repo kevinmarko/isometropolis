@@ -590,6 +590,8 @@ export function evaluateCivilizationFactions(
   if (ordinances.congestion_pricing) {
     commutersEq -= 9;
     commuterNeg.push('Congestion Pricing charges');
+    ecologistsEq += 5;
+    ecoPos.push('Congestion Pricing traffic drop');
   }
   if (ordinances.green_roof_mandate) {
     ecologistsEq += 8;
@@ -600,6 +602,10 @@ export function evaluateCivilizationFactions(
   if (ordinances.nightlife_24h) {
     merchantsEq += 8;
     merchantPos.push('24-Hour Nightlife');
+  }
+  if (ordinances.historic_zone) {
+    merchantsEq -= 3;
+    merchantNeg.push('Historic Preservation limits');
   }
   if (ordinances.clean_air) {
     ecologistsEq += 11;
@@ -665,6 +671,14 @@ export function evaluateCivilizationFactions(
   if (ordinances.free_clinics) {
     clergyEq += 9;
     clergyPos.push('Free Public Clinics');
+  }
+  if (ordinances.nightlife_24h) {
+    clergyEq -= 5;
+    clergyNeg.push('24-Hour Nightlife');
+  }
+  if (ordinances.historic_zone) {
+    clergyEq += 4;
+    clergyPos.push('Historic Preservation Zone');
   }
   if (effectiveHealth >= 80) {
     clergyEq += 8;

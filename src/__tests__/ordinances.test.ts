@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ORDINANCE_DEFS, createDefaultOrdinances, evaluateCitySystems } from '../sim/citySystems.ts';
+import { canRedevelopTile } from '../sim/neighborhoods.ts';
+import { evaluateScenarioProgress } from '../sim/scenarios.ts';
 import {
   COUNCIL_ORDINANCE_ORDER,
   ORDINANCE_DILEMMA_SPACING_YEARS,
@@ -159,5 +161,25 @@ describe("Mayor's Council ordinance questions", () => {
     expect(civ.ordinances.congestion_pricing).toBe(false);
     expect(w.resolveCivicDilemma(d.id, 'decline_congestion_pricing')).toBe(true);
     expect(civ.ordinances.congestion_pricing).toBe(false);
+  });
+
+  it('historic_zone ordinance blocks redevelopment and credits scenario bonus objectives', () => {
+    const w = new WorldState();
+    const civ = w.getChosenCiv();
+    const lot = w.tiles.flat().find((t) => t.ownerCivId === civ.id && t.structure !== 'none' && t.structure !== 'ruins')!;
+    lot.historic = false;
+    expect(canRedevelopTile(w, lot)).toBe(true);
+    civ.ordinances.historic_zone = true;
+    expect(canRedevelopTile(w, lot)).toBe(false);
+
+    w.startScenario('zero_car_utopia');
+    w.getChosenCiv().ordinances.congestion_pricing = true;
+    evaluateScenarioProgress(w);
+    expect(w.activeScenario?.objectives.find((o) => o.id === 'pricing')?.met).toBe(true);
+
+    w.startScenario('historic_old_town');
+    w.getChosenCiv().ordinances.historic_zone = true;
+    evaluateScenarioProgress(w);
+    expect(w.activeScenario?.objectives.find((o) => o.id === 'charter')?.met).toBe(true);
   });
 });

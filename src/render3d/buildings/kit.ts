@@ -1307,35 +1307,42 @@ export function setLotOrdLook(bits: number): void {
   lotOrdLook = bits;
 }
 
-const SEDUM = rgb('#5f9a4a');
-const SEDUM_LIGHT = rgb('#7fae52');
-const SEDUM_BLOOM = rgb('#b4799c');
+const SEDUM = rgb('#547b43');
+const SEDUM_LIGHT = rgb('#68894c');
+const SEDUM_MOSS = rgb('#7c9655');
+const SEDUM_PATH = rgb('#a99e8b');
+const PLANTER_WOOD = rgb('#8c6642');
 
-/** Green Roof Mandate: a low sedum mat over the roof with a few flowering patches and shrubs (near only for the patches). */
-function emitGreenRoofCover(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number): void {
-  const inset = 0.015;
+/** Green Roof Mandate: architectural sedum tray + service walkway + raised timber planters & shrub clusters (recorded for podium culling). */
+function emitGreenRoofCover(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, far: boolean): void {
+  const inset = 0.026;
   const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
-  if (a1 - a0 < 0.07 || b1 - b0 < 0.07) return;
-  f.rbox(f.b.s, a0, b0, a1, b1, y + 0.002, 0.005, shade(SEDUM, 0.9), { top: SEDUM });
-  detail(f, () => {
-    const nu = Math.max(2, Math.min(5, Math.round((a1 - a0) / 0.09)));
-    const nv = Math.max(2, Math.min(5, Math.round((b1 - b0) / 0.09)));
-    const cu = (a1 - a0) / nu, cv = (b1 - b0) / nv;
-    for (let i = 0; i < nu; i++) {
-      for (let j = 0; j < nv; j++) {
-        const r = hash01(seed + i * 7, j * 13, 7411);
-        if (r < 0.45) continue;
-        const col = r > 0.85 ? SEDUM_BLOOM : r > 0.65 ? SEDUM_LIGHT : shade(SEDUM, 1.12);
-        f.flat(f.b.s, a0 + i * cu + 0.008, b0 + j * cv + 0.008, a0 + (i + 1) * cu - 0.008, b0 + (j + 1) * cv - 0.008, y + 0.0085, col);
-      }
+  const du = a1 - a0, dv = b1 - b0;
+  if (du < 0.08 || dv < 0.08) return;
+  f.rbox(f.b.s, a0, b0, a1, b1, y + 0.0015, 0.0025, shade(SEDUM, 0.9), { top: SEDUM });
+  if (far) return;
+  // Gravel/timber service walkway across the middle so it reads as a designed roof garden, not astroturf
+  const midU = (a0 + a1) * 0.5;
+  f.flat(f.b.s, midU - 0.015, b0 + 0.008, midU + 0.015, b1 - 0.008, y + 0.005, SEDUM_PATH);
+  const nu = Math.max(2, Math.min(4, Math.round(du / 0.14)));
+  const nv = Math.max(2, Math.min(4, Math.round(dv / 0.14)));
+  const cu = du / nu, cv = dv / nv;
+  for (let i = 0; i < nu; i++) {
+    for (let j = 0; j < nv; j++) {
+      const r = hash01(seed + i * 7, j * 13, 7411);
+      if (r < 0.45) continue;
+      const col = r > 0.76 ? SEDUM_MOSS : SEDUM_LIGHT;
+      f.flat(f.b.s, a0 + i * cu + 0.01, b0 + j * cv + 0.01, a0 + (i + 1) * cu - 0.01, b0 + (j + 1) * cv - 0.01, y + 0.0052, col);
     }
-    // a couple of shrubs on larger roofs
-    if (a1 - a0 > 0.2 && b1 - b0 > 0.2) {
-      for (let k = 0; k < 2; k++) {
-        f.dome(f.b.s, a0 + (a1 - a0) * (0.25 + 0.5 * hash01(seed, k, 7412)), y + 0.0085, b0 + (b1 - b0) * (0.25 + 0.5 * hash01(seed, k, 7413)), 0.016, SEDUM_LIGHT, 5, 2, 1.1);
-      }
+  }
+  if (du > 0.22 && dv > 0.22) {
+    // Raised timber planters + shrub clusters near corners
+    for (const [ku, kv, salt] of [[0.2, 0.2, 1], [0.8, 0.78, 2]] as const) {
+      const pu = a0 + du * ku, pv = b0 + dv * kv;
+      f.box(f.b.s, pu, y + 0.004, pv, 0.065, 0.016, 0.045, PLANTER_WOOD, { top: SEDUM });
+      f.dome(f.b.s, pu, y + 0.02, pv, 0.024 + hash01(seed, salt, 7412) * 0.012, salt === 1 ? SEDUM_LIGHT : SEDUM_MOSS, 5, 2, 1.05);
     }
-  });
+  }
 }
 
 /** Standard roof clutter: era/zone-appropriate rooftop life, HVAC, stair bulkhead, solar, pergolas, gardens & signs. */
@@ -1363,9 +1370,15 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
     }
   };
   const fn = o.fillOnly ? emitRoofFillOnly : o.legacy ? emitRoofClutterLegacy : emitRoofClutter;
-  detail(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, false)));
-  farOnly(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, true)));
-  if (lotOrdLook & 1) emitGreenRoofCover(f, u0, v0, u1, v1, y, seed);
+  const wantGreen = (lotOrdLook & 1) !== 0 && !o.green;
+  detail(f, () => record(() => {
+    fn(f, u0, v0, u1, v1, y, seed, o, false);
+    if (wantGreen) emitGreenRoofCover(f, u0, v0, u1, v1, y, seed, false);
+  }));
+  farOnly(f, () => record(() => {
+    fn(f, u0, v0, u1, v1, y, seed, o, true);
+    if (wantGreen) emitGreenRoofCover(f, u0, v0, u1, v1, y, seed, true);
+  }));
 }
 
 /**

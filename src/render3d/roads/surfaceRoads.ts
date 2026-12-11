@@ -721,23 +721,29 @@ function emitTollGantry(
   const span = off * 2 + 0.04;
   const POST = 0.032;
   const BEAM = 0.034;
-  nearOnly(gMetal, () => {
-    for (const s of [-1, 1]) gMetal.box(px(s), base, pz(s), POST, H, POST, C.signalPole, { noBottom: true });
-    gMetal.box(cx, base + H - BEAM, cz, across === 'x' ? span : BEAM, BEAM, across === 'x' ? BEAM : span, C.signalPole);
-  });
-  nearOnly(gSolid, () => {
-    // dark sign backing hung under the beam, then the lit face proud of it
-    gSolid.box(cx, base + H - BEAM - 0.1, cz, across === 'x' ? 0.3 : 0.026, 0.09, across === 'x' ? 0.026 : 0.3, rgb('#1f2a33'));
-  });
-  nearOnly(gEmis, () => {
-    const col = powered ? rgb('#4de0c8') : rgb('#2a3a3f');
-    const e = powered ? 1.9 : 0;
-    gEmis.box(cx, base + H - BEAM - 0.093, cz, across === 'x' ? 0.27 : 0.031, 0.076, across === 'x' ? 0.031 : 0.27, col, e > 0 ? { e } : {});
-    // a camera head on the beam above each lane
-    for (const s of [-0.16, 0.16]) {
-      gEmis.box(across === 'x' ? cx + s : cx, base + H - BEAM - 0.022, across === 'x' ? cz : cz + s, 0.026, 0.02, 0.026, rgb('#ff5a4f'), { e: powered ? 1.6 : 0.2 });
-    }
-  });
+  // Keep frame + sign panel in core so the cordon reads at overview zoom (only a handful of crossings city-wide).
+  for (const s of [-1, 1]) gMetal.box(px(s), base, pz(s), POST, H, POST, C.signalPole, { noBottom: true });
+  gMetal.box(cx, base + H - BEAM, cz, across === 'x' ? span : BEAM, BEAM, across === 'x' ? BEAM : span, C.signalPole);
+  gSolid.box(cx, base + H - BEAM - 0.1, cz, across === 'x' ? 0.3 : 0.026, 0.09, across === 'x' ? 0.026 : 0.3, rgb('#1f2a33'));
+  // Subtle white painted toll-line threshold across the carriageway beneath the gantry
+  const gy = yAt(cx, cz) + 0.004;
+  ctx.batches.ground.box(cx, gy, cz, across === 'x' ? kRoad * 1.85 : 0.055, 0.003, across === 'x' ? 0.055 : kRoad * 1.85, C.white, { noBottom: true });
+  if (powered) {
+    // e = 3.7 uses materials3d.ts true-hue steady wash (no orange blend or neon flicker)
+    gEmis.box(cx, base + H - BEAM - 0.093, cz, across === 'x' ? 0.27 : 0.031, 0.076, across === 'x' ? 0.031 : 0.27, rgb('#4de0c8'), { e: 3.7 });
+    nearOnly(gEmis, () => {
+      for (const s of [-0.16, 0.16]) {
+        gEmis.box(across === 'x' ? cx + s : cx, base + H - BEAM - 0.022, across === 'x' ? cz : cz + s, 0.024, 0.018, 0.024, rgb('#ff5a4f'), { e: 3.65 });
+      }
+    });
+  } else {
+    gSolid.box(cx, base + H - BEAM - 0.093, cz, across === 'x' ? 0.27 : 0.031, 0.076, across === 'x' ? 0.031 : 0.27, rgb('#2a3a3f'));
+    nearOnly(gSolid, () => {
+      for (const s of [-0.16, 0.16]) {
+        gSolid.box(across === 'x' ? cx + s : cx, base + H - BEAM - 0.022, across === 'x' ? cz : cz + s, 0.024, 0.018, 0.024, C.unlitBulb);
+      }
+    });
+  }
 }
 
 function emitBench(g: GeoBatch, cx: number, y: number, cz: number, rotY: number): void {

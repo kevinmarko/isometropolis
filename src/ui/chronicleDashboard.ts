@@ -34,7 +34,7 @@ const W = 220;
 const H = 84;
 const PAD_L = 6;
 const PAD_R = 6;
-const PAD_T = 8;
+const PAD_T = 16;
 const PAD_B = 16;
 
 function esc(s: string): string {
@@ -91,13 +91,23 @@ export function renderTrendChart(m: TrendMetric, ledger: readonly YearRecord[], 
   const dots = pts.length <= 12 ? pts.map((p) => `<circle cx="${xAt(p.at).toFixed(1)}" cy="${yAt(p.value).toFixed(1)}" r="2" fill="${m.color}"/>`).join('') : '';
   const lastDot = `<circle cx="${xAt(last.at).toFixed(1)}" cy="${yAt(last.value).toFixed(1)}" r="3" fill="${m.color}" stroke="#0b0f14" stroke-width="1"/>`;
 
-  // Event markers: a dashed rule through the plot with a flag on top and the text as its tooltip.
-  const marks = events
-    .filter((e) => e.paceYear >= y0 && e.paceYear <= y1 + 1)
-    .map((e) => {
-      const x = xAt(Math.min(e.paceYear, y1)).toFixed(1);
-      const flag = e.kind === 'scenario' ? '🏆' : e.kind === 'council' ? '🏛' : '📜';
-      return `<g class="trend-mark"><line x1="${x}" x2="${x}" y1="${PAD_T}" y2="${baseY}" stroke="#e8edf3" stroke-opacity="0.45" stroke-dasharray="2 2"/><text x="${x}" y="${PAD_T - 1}" font-size="8" text-anchor="middle">${flag}</text><title>Year ${e.paceYear}: ${esc(e.text)}</title></g>`;
+  // Event markers grouped by pace year so multiple ordinances in the same year never overlap.
+  const byYear = new Map<number, YearEvent[]>();
+  for (const e of events) {
+    if (e.paceYear < y0 || e.paceYear > y1 + 1) continue;
+    const bucket = Math.min(e.paceYear, y1);
+    const list = byYear.get(bucket);
+    if (list) list.push(e);
+    else byYear.set(bucket, [e]);
+  }
+  const marks = [...byYear.entries()]
+    .map(([yr, list]) => {
+      const x = xAt(yr).toFixed(1);
+      const first = list[0];
+      const flag = first.kind === 'scenario' ? '🏆' : first.kind === 'council' ? '🏛' : '📜';
+      const label = list.length > 1 ? `${flag}×${list.length}` : flag;
+      const tip = list.map((e) => `Year ${e.paceYear}: ${e.text}`).join('\n');
+      return `<g class="trend-mark"><line x1="${x}" x2="${x}" y1="${PAD_T}" y2="${baseY}" stroke="#e8edf3" stroke-opacity="0.45" stroke-dasharray="2 2"/><text x="${x}" y="${PAD_T - 4}" font-size="8" text-anchor="middle">${label}</text><title>${esc(tip)}</title></g>`;
     })
     .join('');
 
@@ -127,12 +137,13 @@ export function renderTrendsPanel(ledger: readonly YearRecord[], events: readonl
   }
   const cards = TREND_METRICS.map((m) => renderTrendChart(m, ledger, events)).filter(Boolean).join('');
   const key = ledger.length === 1 ? 'one year recorded' : `${ledger.length} years recorded`;
-  const legend = `<p class="trend-legend">${key} · 📜 ordinance · 🏆 scenario</p>`;
+  const legend = `<p class="trend-legend">${key} · 📜 ordinance · 🏛 council · 🏆 scenario</p>`;
   return `${legend}<div class="trend-grid">${cards}</div>`;
 }
 
 /** Cache key: the panel only needs redrawing when a year closes or an event is added. */
 export function trendsKey(ledger: readonly YearRecord[], events: readonly YearEvent[]): string {
   const last = ledger[ledger.length - 1];
-  return `${ledger.length}:${last?.paceYear ?? 0}:${last?.pop ?? 0}:${events.length}`;
+  const lastEv = events[events.length - 1];
+  return `${ledger.length}:${last?.paceYear ?? 0}:${last?.pop ?? 0}:${events.length}:${lastEv?.paceYear ?? 0}:${lastEv?.text ?? ''}`;
 }

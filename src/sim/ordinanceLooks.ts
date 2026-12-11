@@ -21,8 +21,11 @@ export const ORD_LOOK = {
   HERITAGE: 8,
 } as const;
 
-/** Chebyshev distance from the capital where the congestion cordon crosses the streets, in tiles. */
-export const CORDON_RADIUS = 10;
+/**
+ * Chebyshev distance from the capital where the congestion cordon crosses the streets, in tiles.
+ * Odd non-multiple of 4/5 so standard grid avenues don't sit on top of the ring — radial streets cross cleanly.
+ */
+export const CORDON_RADIUS = 9;
 
 function isFinishedBuilding(t: Tile): boolean {
   return t.structure !== 'none' && t.structure !== 'road' && t.zone !== 'none' && t.buildProgress >= 100;
@@ -34,7 +37,8 @@ export function ordLookFor(
   x: number,
   y: number,
   ord: Partial<Record<string, boolean>> | undefined,
-  capital: { x: number; y: number } | null | undefined
+  capital: { x: number; y: number } | null | undefined,
+  tiles?: Tile[][]
 ): number {
   if (!ord) return 0;
   let bits = 0;
@@ -43,7 +47,23 @@ export function ordLookFor(
   if (ord.historic_zone && t.historic && isFinishedBuilding(t)) bits |= ORD_LOOK.HERITAGE;
   if (ord.congestion_pricing && capital && t.structure === 'road' && !t.elevatedDeck) {
     const d = Math.max(Math.abs(x - capital.x), Math.abs(y - capital.y));
-    if (d === CORDON_RADIUS) bits |= ORD_LOOK.TOLL_CORDON;
+    if (d === CORDON_RADIUS) {
+      // Only place a gantry where a straight street crosses radially into the cordon (never stacked down a parallel ring avenue).
+      let crosses = !tiles;
+      if (tiles) {
+        const ax = Math.abs(x - capital.x);
+        const ay = Math.abs(y - capital.y);
+        const isRoad = (rx: number, ry: number): boolean => tiles[ry]?.[rx]?.structure === 'road';
+        if (ax === CORDON_RADIUS && ay < CORDON_RADIUS) {
+          const inX = x > capital.x ? x - 1 : x + 1;
+          crosses = isRoad(inX, y) && !isRoad(x, y - 1) && !isRoad(x, y + 1);
+        } else if (ay === CORDON_RADIUS && ax < CORDON_RADIUS) {
+          const inY = y > capital.y ? y - 1 : y + 1;
+          crosses = isRoad(x, inY) && !isRoad(x - 1, y) && !isRoad(x + 1, y);
+        }
+      }
+      if (crosses) bits |= ORD_LOOK.TOLL_CORDON;
+    }
   }
   return bits;
 }
@@ -67,7 +87,7 @@ export function stampOrdinanceLooks(ctx: WorldContext): void {
     for (let x = 0; x < row.length; x++) {
       const t = row[x];
       const owner = t.ownerCivId !== null ? byId.get(t.ownerCivId) : undefined;
-      const bits = owner ? ordLookFor(t, x, y, owner.ord, owner.capital) : 0;
+      const bits = owner ? ordLookFor(t, x, y, owner.ord, owner.capital, ctx.tiles) : 0;
       if ((t.ordLook ?? 0) !== bits) {
         t.ordLook = bits === 0 ? undefined : bits;
         ctx.markTileDirty?.(x, y);

@@ -52,11 +52,16 @@ describe('Chronicle trend charts', () => {
     }
   });
 
-  it('puts event markers on the chart and escapes their text', () => {
-    const events: YearEvent[] = [{ paceYear: 2, kind: 'ordinance', text: 'Enacted: <b>Pricing</b>' }];
+  it('puts event markers on the chart, groups same-year markers, and escapes their text', () => {
+    const events: YearEvent[] = [
+      { paceYear: 2, kind: 'ordinance', text: 'Enacted: <b>Pricing</b>' },
+      { paceYear: 2, kind: 'council', text: 'Council: Green Mandate' },
+    ];
     const html = renderTrendChart(TREND_METRICS[0], [row(1), row(2), row(3)], events);
-    expect(html).toContain('trend-mark');
+    expect((html.match(/class="trend-mark"/g) ?? []).length).toBe(1);
+    expect(html).toContain('📜×2');
     expect(html).toContain('Year 2: Enacted: &lt;b&gt;Pricing&lt;/b&gt;');
+    expect(html).toContain('Year 2: Council: Green Mandate');
     expect(html).not.toContain('<b>Pricing');
   });
 

@@ -149,6 +149,7 @@ const SOLVER_HEAP = new BinaryMinHeap();
 let activeSolverRushPhase: RushHourPhase = 'morning_rush';
 const activeDistrictById = new Map<number, CityDistrict>();
 const activeSurgeByCiv = new Map<number, boolean>();
+const activeCongestionOrdByCiv = new Map<number, boolean>();
 
 function isDriveable(t: Tile | undefined): boolean {
   if (!t) return false;
@@ -185,16 +186,13 @@ function tilePricingImpedance(t: Tile, fromDistrictId: number | null): number {
     const surgeMult = getTollSurgeMultiplier(surgeOn, activeSolverRushPhase);
     feePenalty += (t.tollFee ?? 2) * surgeMult * 2.2;
   }
-  if (t.districtId != null) {
-    const distObj = activeDistrictById.get(t.districtId);
-    const tier = distObj?.congestionTier;
-    if (tier && tier !== 'off') {
-      feePenalty += getDistrictRoadImpedancePenalty(
-        tier,
-        activeSolverRushPhase,
-        fromDistrictId !== t.districtId
-      );
-    }
+  let tier = t.districtId != null ? activeDistrictById.get(t.districtId)?.congestionTier : undefined;
+  if (t.ownerCivId !== null && activeCongestionOrdByCiv.get(t.ownerCivId)) {
+    tier = getHigherCongestionTier(tier ?? 'off', 'standard');
+  }
+  if (tier && tier !== 'off') {
+    const crossingCordon = t.districtId != null ? fromDistrictId !== t.districtId : false;
+    feePenalty += getDistrictRoadImpedancePenalty(tier, activeSolverRushPhase, crossingCordon);
   }
   return feePenalty;
 }
@@ -343,7 +341,13 @@ function fillRoadCache(idx: number, t: Tile): void {
   if (deckLane) flags |= RC_DECK_LANE;
   if (connector) flags |= RC_CONNECTOR;
   if (deckLane && isGroundRoad(t)) flags |= RC_DECK_OVER_ROAD;
-  if (t.structure === 'toll_booth' || t.districtId != null) flags |= RC_PRICED;
+  if (
+    t.structure === 'toll_booth' ||
+    t.districtId != null ||
+    (t.ownerCivId !== null && activeCongestionOrdByCiv.get(t.ownerCivId))
+  ) {
+    flags |= RC_PRICED;
+  }
   const ovp = deckHwy ? null : overpassAxis(t);
   if (ovp) flags |= ovp === 'NS' ? RC_OVERPASS_NS : RC_OVERPASS_EW;
   if (!ovp && !deckHwy && isDiagonalOverpass(t)) flags |= RC_OVERPASS_DIAG;
@@ -1860,9 +1864,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     activeDistrictById.set(d.id, d);
   }
   activeSurgeByCiv.clear();
+  activeCongestionOrdByCiv.clear();
   for (let ci = 0; ci < state.civs.length; ci++) {
     const c = state.civs[ci];
     activeSurgeByCiv.set(c.id, Boolean(c.rushHourSurgeTolls));
+    activeCongestionOrdByCiv.set(c.id, Boolean(c.ordinances?.congestion_pricing));
   }
 
   const tiles = state.tiles;
@@ -2038,6 +2044,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       if (dTier && dTier !== 'off') {
         taz.cordonTier = getHigherCongestionTier(taz.cordonTier, dTier);
       }
+    }
+    if (activeCongestionOrdByCiv.get(t.ownerCivId)) {
+      taz.cordonTier = getHigherCongestionTier(taz.cordonTier, 'standard');
     }
     const tIdx = t.y * MAP_SIZE + t.x;
     if (isDriveable(t)) {
@@ -2733,6 +2742,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           }
           if (odRes) {
             pairCordonTier = getHigherCongestionTier(pairCordonTier, odRes.highestCordonTier);
+          }
+          if (activeCongestionOrdByCiv.get(civ.id)) {
+            pairCordonTier = getHigherCongestionTier(pairCordonTier, 'standard');
           }
           const cordonTransitPush = getDistrictTransitUtilityBoost(pairCordonTier, rushWindow.id);
           const cordonCarDrag = getDistrictCarUtilityDrag(pairCordonTier, rushWindow.id);

@@ -861,11 +861,17 @@ export class HudView {
       this.lastScenarioHidden = false;
       this.scenarioPill.hidden = false;
     }
+    const holdYears =
+      !sc.completed && !sc.failed && sc.sustainSinceYear !== undefined
+        ? Math.max(0, state.paceYear - sc.sustainSinceYear)
+        : null;
     const badge = sc.completed
       ? `🏅 WON (${(sc.medal ?? 'gold').toUpperCase()})`
       : sc.failed
         ? '❌ Deadline Expired'
-        : `⏳ ${scenarioTimeLeftLabel(state, sc)}`;
+        : holdYears !== null
+          ? `⏳ Hold ${holdYears}/2 yrs · ${scenarioTimeLeftLabel(state, sc)}`
+          : `⏳ ${scenarioTimeLeftLabel(state, sc)}`;
     const rows = sc.objectives
       .map(
         (o) =>
