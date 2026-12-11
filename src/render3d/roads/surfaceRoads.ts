@@ -712,28 +712,30 @@ function emitTollGantry(
   const gEmis = ctx.batches.emissive;
   const cx = tx + 0.5;
   const cz = ty + 0.5;
-  const off = kRoad + 0.04;
-  const H = 0.25;
+  const off = kRoad + 0.045;
+  const H = 0.36;
   const across = axis === 'NS' ? 'x' : 'z';
   const px = (s: number): number => (across === 'x' ? cx + s * off : cx);
   const pz = (s: number): number => (across === 'x' ? cz : cz + s * off);
   const base = yAt(cx, cz) + sidewalkH;
-  const span = off * 2 + 0.016;
+  const span = off * 2 + 0.04;
+  const POST = 0.032;
+  const BEAM = 0.034;
   nearOnly(gMetal, () => {
-    for (const s of [-1, 1]) gMetal.box(px(s), base, pz(s), 0.016, H, 0.016, C.signalPole, { noBottom: true });
-    gMetal.box(cx, base + H - 0.016, cz, across === 'x' ? span : 0.016, 0.016, across === 'x' ? 0.016 : span, C.signalPole);
+    for (const s of [-1, 1]) gMetal.box(px(s), base, pz(s), POST, H, POST, C.signalPole, { noBottom: true });
+    gMetal.box(cx, base + H - BEAM, cz, across === 'x' ? span : BEAM, BEAM, across === 'x' ? BEAM : span, C.signalPole);
   });
   nearOnly(gSolid, () => {
-    // dark sign backing, then the lit face proud of it
-    gSolid.box(cx, base + H - 0.066, cz, across === 'x' ? 0.15 : 0.014, 0.05, across === 'x' ? 0.014 : 0.15, rgb('#1f2a33'));
+    // dark sign backing hung under the beam, then the lit face proud of it
+    gSolid.box(cx, base + H - BEAM - 0.1, cz, across === 'x' ? 0.3 : 0.026, 0.09, across === 'x' ? 0.026 : 0.3, rgb('#1f2a33'));
   });
   nearOnly(gEmis, () => {
     const col = powered ? rgb('#4de0c8') : rgb('#2a3a3f');
-    const e = powered ? 1.7 : 0;
-    gEmis.box(cx, base + H - 0.062, cz, across === 'x' ? 0.13 : 0.017, 0.04, across === 'x' ? 0.017 : 0.13, col, e > 0 ? { e } : {});
-    // a camera head under the beam on each side
-    for (const s of [-0.12, 0.12]) {
-      gEmis.box(across === 'x' ? cx + s : cx, base + H - 0.03, across === 'x' ? cz : cz + s, 0.014, 0.01, 0.014, rgb('#ff5a4f'), { e: powered ? 1.4 : 0.2 });
+    const e = powered ? 1.9 : 0;
+    gEmis.box(cx, base + H - BEAM - 0.093, cz, across === 'x' ? 0.27 : 0.031, 0.076, across === 'x' ? 0.031 : 0.27, col, e > 0 ? { e } : {});
+    // a camera head on the beam above each lane
+    for (const s of [-0.16, 0.16]) {
+      gEmis.box(across === 'x' ? cx + s : cx, base + H - BEAM - 0.022, across === 'x' ? cz : cz + s, 0.026, 0.02, 0.026, rgb('#ff5a4f'), { e: powered ? 1.6 : 0.2 });
     }
   });
 }

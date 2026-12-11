@@ -27,32 +27,33 @@ export function emitOrdinanceDressing(lot: Lot, bits: number): void {
     const a = NEON_COLS[Math.floor(hash01(lot.tx, lot.ty, 7401) * NEON_COLS.length)];
     const b = NEON_COLS[(NEON_COLS.indexOf(a) + 1 + Math.floor(hash01(lot.tx, lot.ty, 7402) * 3)) % NEON_COLS.length];
     detail(f, () => {
-      const half = Math.min(hu - 0.07, 0.3);
+      const half = Math.min(hu - 0.07, 0.34);
       if (half < 0.08) return;
       // fascia tube across the front, with a dark backing rail so it reads against any wall colour
-      f.box(f.b.m, 0, 0.082, hv - 0.026, half * 2 + 0.01, 0.014, 0.008, IRON);
-      f.box(f.b.e, 0, 0.087, hv - 0.02, half * 2, 0.005, 0.005, a, { e: 2.6 });
+      f.box(f.b.m, 0, 0.1, hv - 0.03, half * 2 + 0.03, 0.045, 0.02, IRON);
+      f.box(f.b.e, 0, 0.112, hv - 0.014, half * 2, 0.022, 0.016, a, { e: 3.2 });
       // blade sign hanging at one end
       const side = hash01(lot.tx, lot.ty, 7403) < 0.5 ? -1 : 1;
-      const bu = side * (half - 0.02);
-      f.box(f.b.m, bu, 0.11, hv - 0.026, 0.012, 0.006, 0.006, IRON);
-      f.box(f.b.e, bu, 0.115, hv - 0.022, 0.014, 0.06, 0.012, b, { e: 2.6 });
+      const bu = side * (half - 0.04);
+      f.box(f.b.m, bu, 0.2, hv - 0.03, 0.03, 0.016, 0.016, IRON);
+      f.box(f.b.e, bu, 0.1, hv - 0.022, 0.04, 0.12, 0.03, b, { e: 3.2 });
     });
   }
 
   if (bits & ORD_LOOK.HERITAGE) {
     detail(f, () => {
       for (const side of [-1, 1]) {
-        const u = side * (hu - 0.05);
-        const v = hv - 0.04;
-        f.cyl(f.b.m, u, 0, v, 0.007, 0.11, IRON, 6);
-        f.cyl(f.b.s, u, 0, v, 0.013, 0.02, IRON, 6);
+        const u = side * (hu - 0.06);
+        const v = hv - 0.05;
+        f.cyl(f.b.s, u, 0, v, 0.026, 0.035, IRON, 6);
+        f.cyl(f.b.m, u, 0.035, v, 0.012, 0.19, IRON, 6);
         if (lit || lot.lit > 0) {
-          f.box(f.b.e, u, 0.108, v, 0.016, 0.022, 0.016, LAMP_WARM, { e: 2.75 });
+          f.box(f.b.e, u, 0.2, v, 0.034, 0.045, 0.034, LAMP_WARM, { e: 2.75 });
         } else {
-          f.box(f.b.s, u, 0.108, v, 0.016, 0.022, 0.016, LAMP_OFF);
+          f.box(f.b.s, u, 0.2, v, 0.034, 0.045, 0.034, LAMP_OFF);
         }
-        f.box(f.b.s, u, 0.13, v, 0.02, 0.005, 0.02, IRON);
+        f.box(f.b.s, u, 0.245, v, 0.044, 0.01, 0.044, IRON);
+        f.cyl(f.b.s, u, 0.255, v, 0.002, 0.02, IRON, 4);
       }
     });
   }
