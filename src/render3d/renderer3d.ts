@@ -23,8 +23,8 @@ import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorner
 import { getCameraRotation } from '../render/isoMath.ts';
 import { computeDayPhaseWeights, computeLightingRig, type DayPhaseWeights, type LightingPhase } from '../render/lighting.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, HIGHWAY_DECK_H, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
-import { syncIsoCamera, towardCameraDir } from './isoCamera.ts';
-import { applyViewYaw } from './cameraTween.ts';
+import { syncIsoCamera } from './isoCamera.ts';
+import { applyViewYaw, visualTowardCameraDirInto } from './cameraTween.ts';
 import { GeoBatch, applyGeoLod } from './geoKit.ts';
 import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
 import {
@@ -48,7 +48,7 @@ import {
   terrainSurfaceHeightAt,
   waterBitsHash,
 } from './terrainField.ts';
-import { buildWaterChunk, getWaterMaterial } from './water3d.ts';
+import { buildWaterChunk, getWaterMaterial, setWaterCameraDir } from './water3d.ts';
 import { REFLECT_RADIUS, tileReflectSpec } from './water/shoreReflect.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfaceRoadYAt } from './roads/splines.ts';
@@ -90,6 +90,8 @@ export interface Render3DOptions {
   seasonOverride?: Season | null;
   hidden?: boolean;
   deferChunkSync?: boolean;
+  /** Skip shadow-map refreshes this frame (defaults to `deferChunkSync` when omitted). */
+  deferShadowRefresh?: boolean;
   /** Visual-only camera yaw offset (radians) used to animate 90 degree rotations; see cameraTween.ts. */
   viewYaw?: number;
   /** Visual-only look-target shift (world units) that accompanies `viewYaw`; see cameraTween.ts. */
@@ -2154,6 +2156,8 @@ export function createEnvironmentLightingRaw(): EnvironmentLightingRaw {
   };
 }
 
+const _envCamDir = new THREE.Vector2();
+
 /**
  * Time-of-day environment lighting evaluated into `out` (no per-call strings or nested objects; the only
  * allocation is the small phase-weights record). Continuous across S^1 ([0, 1) including midnight wrap).
@@ -2164,14 +2168,18 @@ export function computeEnvironmentLightingInto(
   season: Season = 'Summer',
   quality: Quality3D = 'high',
   rot = 0,
-  halfH = 26
+  halfH = 26,
+  viewYaw = 0
 ): EnvironmentLightingRaw {
   const safeDayTime = Number.isFinite(dayTime) ? dayTime : 0.35;
   const weights = computeDayPhaseWeights(safeDayTime);
   const { mod, nightFactor: nf, dawn: dawnW, golden: goldenW, twilight: twilightW, nightVis } = weights;
 
   // Sun/moon direction: rising sweep at dawn, setting sweep at dusk, constant moon direction at full night.
-  const [tdx, tdz] = towardCameraDir(rot);
+  // Honours `viewYaw` continuously during 90° camera turns so shadows & sunlight never snap on frame 0.
+  visualTowardCameraDirInto(rot, viewYaw, _envCamDir);
+  const tdx = _envCamDir.x;
+  const tdz = _envCamDir.y;
   const rightX = tdz;
   const rightZ = -tdx;
   const dayFrac = THREE.MathUtils.clamp((mod - 0.08) / 0.78, 0, 1);
@@ -2341,9 +2349,10 @@ export function computeEnvironmentLighting(
   season: Season = 'Summer',
   quality: Quality3D = 'high',
   rot = 0,
-  halfH = 26
+  halfH = 26,
+  viewYaw = 0
 ): EnvironmentLightingState {
-  return environmentLightingToState(computeEnvironmentLightingInto(_envScratch, dayTime, season, quality, rot, halfH));
+  return environmentLightingToState(computeEnvironmentLightingInto(_envScratch, dayTime, season, quality, rot, halfH, viewYaw));
 }
 function linToSrgb(x: number): number {
   return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
@@ -2425,6 +2434,8 @@ export class Renderer3D {
   private readonly _sunRight = new THREE.Vector3();
   private readonly _sunUp = new THREE.Vector3();
   private readonly _snappedTarget = new THREE.Vector3();
+  private readonly _visualTarget = new THREE.Vector3();
+  private readonly _camDir = new THREE.Vector2();
   private readonly _tmpMat = new THREE.Matrix4();
   private readonly _tmpPos = new THREE.Vector3();
   private readonly _tmpQuat = new THREE.Quaternion();
@@ -3516,9 +3527,10 @@ void main() {
     season: Season,
     target: THREE.Vector3,
     rot: number,
-    halfH: number
+    halfH: number,
+    viewYaw = 0
   ): number {
-    const env = computeEnvironmentLightingInto((this.envRaw ??= createEnvironmentLightingRaw()), dayTime, season, this.quality, rot, halfH);
+    const env = computeEnvironmentLightingInto((this.envRaw ??= createEnvironmentLightingRaw()), dayTime, season, this.quality, rot, halfH, viewYaw);
     const nf = env.nightFactor;
     setMaterialsNightFactor(nf);
     setMaterialsDayTime(env.mod);
@@ -3587,21 +3599,30 @@ void main() {
     setMaterialsTime(opts.timeSec);
 
     const target = syncIsoCamera(this.camera, cam, vw, vh);
-    if (opts.viewYaw || opts.viewOffset) applyViewYaw(this.camera, target, opts.viewYaw ?? 0, opts.viewOffset); // smooth 90 degree rotation tween (ux-tooling)
+    const rawYaw = opts.viewYaw ?? 0;
+    const viewYaw = Number.isFinite(rawYaw) ? rawYaw : 0;
+    const rawOx = opts.viewOffset?.x ?? 0;
+    const rawOz = opts.viewOffset?.z ?? 0;
+    const ox = Number.isFinite(rawOx) ? rawOx : 0;
+    const oz = Number.isFinite(rawOz) ? rawOz : 0;
+    if (viewYaw || ox || oz) applyViewYaw(this.camera, target, viewYaw, opts.viewOffset); // smooth 90 degree rotation tween (ux-tooling)
+    const visualTarget = this._visualTarget.set(target.x + ox, target.y, target.z + oz);
     this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
     const isInteractiveFrame = this.interactiveCommitPending;
-    const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, target);
+    const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, visualTarget);
 
     const rot = getCameraRotation(cam);
+    visualTowardCameraDirInto(rot, viewYaw, this._camDir);
+    setWaterCameraDir(this._camDir.x, this._camDir.y);
     const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
-    const nf = this.updateLighting(dayTime, 'Summer', target, rot, halfH);
+    const nf = this.updateLighting(dayTime, 'Summer', visualTarget, rot, halfH, viewYaw);
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const overcast = this.weather.update(
       {
-        camera: this.camera, target, halfW, halfH, zoom: cam.zoom, dpr: this.renderer.getPixelRatio(), dayTime,
+        camera: this.camera, target: visualTarget, halfW, halfH, zoom: cam.zoom, dpr: this.renderer.getPixelRatio(), dayTime,
         nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
         yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
         snowyWinter: opts.seasonOverride || typeof state.getSnowyWinter !== 'function' ? true : state.getSnowyWinter(),
@@ -3647,7 +3668,8 @@ void main() {
       yMin = WATER_Y - 1;
       yMax = 4;
     }
-    const canShadow = shadowsOn && !opts.deferChunkSync;
+    const deferShadow = opts.deferShadowRefresh ?? Boolean(opts.deferChunkSync);
+    const canShadow = shadowsOn && !deferShadow;
     // A rebuilt chunk refreshes the shadow map if it is in view now, was drawn (in view or as a caster) last
     // frame, so a caster that stops casting (tower demolished off-screen) clears its old shadow, or now casts into
     // the current shadow window (new tower, or a neighbour finishing its first build after load).
@@ -3679,7 +3701,7 @@ void main() {
       state,
       opts.timeSec,
       nf,
-      target,
+      visualTarget,
       cullR,
       rebuilt > 0 || Boolean(opts.deferChunkSync) || isInteractiveFrame || this.urgentChunks.size > 0,
       farBldg
@@ -3719,7 +3741,7 @@ void main() {
       (this.forceShadowNext ||
         rebuiltSeen ||
         shadowTargetRefreshDue(
-          Math.max(Math.abs(target.x - this.lastShadowCamX), Math.abs(target.z - this.lastShadowCamZ)),
+          Math.max(Math.abs(visualTarget.x - this.lastShadowCamX), Math.abs(visualTarget.z - this.lastShadowCamZ)),
           0.01,
           opts.interactiveCamera === true,
           this.shadowFrameCounter - this.lastShadowRefreshFrame,
@@ -3727,13 +3749,13 @@ void main() {
         ) ||
         cam.zoom !== this.lastShadowZoom ||
         rot !== this.lastShadowRot ||
-        (opts.viewYaw ?? 0) !== this.lastShadowYaw ||
+        viewYaw !== this.lastShadowYaw ||
         sunMoved ||
         (!dynLive && this.shadowFrameCounter % dynFrames === 0 && this.lastBuildMs < 1.0));
     // The shadow camera and the off-screen casters only matter on frames that re-render the shadow map, so the
     // fit and the light-space caster test run only then; other frames keep the last refresh's caster set.
     if (refresh) {
-      this.fitShadowCamera(target, cam.zoom, halfExtent, yMin, yMax, this.shadowFarTexel);
+      this.fitShadowCamera(visualTarget, cam.zoom, halfExtent, yMin, yMax, this.shadowFarTexel);
       let cYMax = -Infinity;
       for (let i = 0; i < this.chunks.length; i++) {
         const c = this.chunks[i];
@@ -3774,12 +3796,12 @@ void main() {
       this.renderer.shadowMap.needsUpdate = true;
       this.sun.shadow.needsUpdate = true;
       this.forceShadowNext = false;
-      this.lastShadowCamX = target.x;
-      this.lastShadowCamZ = target.z;
+      this.lastShadowCamX = visualTarget.x;
+      this.lastShadowCamZ = visualTarget.z;
       this.lastShadowRefreshFrame = this.shadowFrameCounter;
       this.lastShadowZoom = cam.zoom;
       this.lastShadowRot = rot;
-      this.lastShadowYaw = opts.viewYaw ?? 0;
+      this.lastShadowYaw = viewYaw;
       this.lastShadowDay = dayTime;
       this._lastShadowSunFwd.copy(this._sunFwd);
       this.cullStats.shadowRefreshes++;

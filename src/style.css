@@ -1457,12 +1457,32 @@ input[type='checkbox'][switch]:focus-visible {
 }
 
 .compass-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: #fde047;
-  padding: 1px 3px;
+  padding: 2px 3px;
   user-select: none;
+}
+
+.compass-rose {
+  inline-size: 15px;
+  block-size: 15px;
+  flex-shrink: 0;
+}
+
+.compass-needle {
+  transform-origin: 9px 9px;
+  will-change: transform;
+}
+
+.compass-label {
+  min-inline-size: 9px;
+  text-align: center;
 }
 
 .zoom-controls button {
@@ -1477,6 +1497,50 @@ input[type='checkbox'][switch]:focus-visible {
   color: var(--text-main);
 }
 
+.zoom-controls button.compass-badge {
+  min-inline-size: 32px;
+  min-block-size: 26px;
+  padding: 2px 4px;
+  gap: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fde047;
+  background: rgba(14, 22, 40, 0.72);
+  border: 1px solid transparent;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.zoom-controls button.compass-badge[data-off-north='true'] {
+  background: rgba(253, 224, 71, 0.1);
+  border-color: rgba(253, 224, 71, 0.36);
+}
+
+.zoom-controls button.compass-badge:active {
+  background: rgba(253, 224, 71, 0.18);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .zoom-controls button.compass-badge:active {
+    transform: scale(0.95);
+  }
+  .compass-rose.compass-nudge {
+    animation: compass-nudge 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@keyframes compass-nudge {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 .zoom-controls button[aria-pressed='true'] {
   background: var(--accent-bg);
   border-color: #fde047;
@@ -1489,12 +1553,20 @@ input[type='checkbox'][switch]:focus-visible {
   .road-autozone-btns button:hover {
     border-color: var(--accent-soft);
   }
+  .zoom-controls button.compass-badge:hover {
+    background: rgba(30, 41, 59, 0.92);
+    border-color: #fde047;
+  }
 }
 
 @media (pointer: coarse) {
   .zoom-controls button {
     min-inline-size: 40px;
     min-block-size: 38px;
+  }
+  .zoom-controls button.compass-badge {
+    min-inline-size: 40px;
+    min-block-size: 34px;
   }
   .road-autozone-btns button {
     min-block-size: 34px;
@@ -2539,6 +2611,9 @@ dialog[open]:where(:not([data-closing]))::backdrop {
     background: Highlight;
     color: HighlightText;
     border-color: Highlight;
+  }
+  .zoom-controls button.compass-badge {
+    border-color: ButtonBorder;
   }
   .tool-palette button[aria-disabled='true'],
   .tool-palette button[data-era-locked='true'] {

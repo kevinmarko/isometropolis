@@ -280,6 +280,9 @@ export class HudView {
   public masterVolumeOutput = document.getElementById('master-volume-output') as HTMLOutputElement | null;
   public sfxMutedSwitch = document.getElementById('sfx-muted-switch') as HTMLInputElement | null;
   private compassReadout = document.getElementById('compass-readout')!;
+  private compassNeedle = document.querySelector<SVGGElement>('#compass-readout .compass-needle');
+  private compassLabel = document.querySelector<HTMLSpanElement>('#compass-readout .compass-label');
+  private lastCompassDeg = NaN;
   private gridModeBtn = document.getElementById('btn-grid-mode') as HTMLButtonElement;
   private undoBtn = document.getElementById('btn-undo') as HTMLButtonElement;
   private redoBtn = document.getElementById('btn-redo') as HTMLButtonElement;
@@ -542,13 +545,57 @@ export class HudView {
     }
   }
 
-  public syncCompassAndGrid(rotation: CameraRotation, gridMode: SurveyGridMode): void {
+  public syncCompassAndGrid(rotation: CameraRotation, gridMode: SurveyGridMode, viewYawRad = 0): void {
     const h = getCompassHeadingLabel(rotation);
-    this.compassReadout.textContent = `🧭 ${h.short}`;
-    this.compassReadout.title = `Compass: ${h.full} (Q / E rotates 90°)`;
+    if (this.compassLabel) {
+      this.compassLabel.textContent = h.short;
+    } else {
+      this.compassReadout.textContent = `🧭 ${h.short}`;
+    }
+    this.syncCompassYaw(rotation, viewYawRad);
+    const atNorth = rotation === 0;
+    this.compassReadout.setAttribute?.('data-off-north', atNorth ? 'false' : 'true');
+    this.compassReadout.title = atNorth
+      ? `Compass: ${h.full} · Facing North (Q / E rotates 90°)`
+      : `Compass: ${h.full} · Click to face North (Q / E rotates 90°)`;
+    this.compassReadout.setAttribute?.(
+      'aria-label',
+      atNorth ? `${h.short} — Compass ${h.full}, facing North` : `${h.short} — Compass ${h.full}, reset to North`
+    );
     this.gridModeBtn.setAttribute('aria-pressed', String(gridMode !== 'off'));
     const modeLabel = gridMode === 'off' ? 'Off' : gridMode === 'full' ? 'Full Survey Grid' : 'Build Halo Grid';
     this.gridModeBtn.title = `Survey Grid: ${modeLabel} (Press G to cycle)`;
+  }
+
+  /** Smoothly rotates the HUD compass needle in lockstep with the 3D camera rotation tween. */
+  public syncCompassYaw(rotation: CameraRotation, viewYawRad = 0): void {
+    if (!this.compassNeedle) return;
+    const safeYaw = Number.isFinite(viewYawRad) ? viewYawRad : 0;
+    const settled = safeYaw === 0;
+    const normRot = (((rotation % 4) + 4) % 4) as CameraRotation;
+    // Needle points toward world North: clockwise camera turn (rotation +1) turns North counter-clockwise (-90°).
+    const rawDeg = -(normRot * 90 + (safeYaw * 180) / Math.PI);
+    const deg = Object.is(rawDeg, -0) ? 0 : rawDeg;
+    if (settled) {
+      // Always snap to the exact cardinal angle when settled (never leave at e.g. -89.98deg from the penultimate frame).
+      if (deg === this.lastCompassDeg) return;
+      this.lastCompassDeg = deg;
+      this.compassNeedle.style.transform = `rotate(${deg}deg)`;
+      return;
+    }
+    if (Math.abs(deg - this.lastCompassDeg) < 0.05) return;
+    this.lastCompassDeg = deg;
+    this.compassNeedle.style.transform = `rotate(${deg.toFixed(2)}deg)`;
+  }
+
+  /** Subtle compass-rose pulse when clicked while already facing North (respects prefers-reduced-motion in CSS). */
+  public nudgeCompass(): void {
+    const rose = this.compassReadout.querySelector?.<SVGElement>('.compass-rose');
+    if (!rose?.classList) return;
+    rose.classList.remove('compass-nudge');
+    void rose.getBoundingClientRect?.();
+    rose.classList.add('compass-nudge');
+    rose.addEventListener?.('animationend', () => rose.classList.remove('compass-nudge'), { once: true });
   }
 
   public syncRoadAutoZoneSelection(choice: RoadAutoZoneChoice): void {

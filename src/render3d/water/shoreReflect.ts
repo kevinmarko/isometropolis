@@ -12,7 +12,7 @@ import { isWaterTile } from '../coords3d.ts';
 /** Tiles from a reflecting tile to the farthest water vertex it can tint. */
 export const REFLECT_RADIUS = 4;
 /** Tunables (see docs/features/water-shore.md). */
-export const REFLECT_TUNE = { sigma: 1.7, gain: 0.7, maxStrength: 0.9 };
+export const REFLECT_TUNE = { sigma: 1.55, gain: 0.50, maxStrength: 0.88 };
 
 type Spec = { h: number; c: [number, number, number] };
 
@@ -97,10 +97,10 @@ const SPECS: Partial<Record<Tile['structure'], Spec>> = {
   parking_garage: { h: 1.0, c: STONE },
   roller_coaster: { h: 1.4, c: NEON_WARM },
   theme_park_gate: { h: 1.2, c: GOLD },
-  park: { h: 0.45, c: GREEN },
-  quay: { h: 0.25, c: STONE },
-  dock: { h: 0.35, c: CREAM },
-  wall: { h: 0.35, c: STONE },
+  park: { h: 0.32, c: GREEN },
+  quay: { h: 0.16, c: STONE },
+  dock: { h: 0.30, c: CREAM },
+  wall: { h: 0.22, c: STONE },
 };
 
 /** Reflection spec of one tile, or null if it is water / does not reflect. Height scales mildly with level. */
@@ -109,7 +109,9 @@ export function tileReflectSpec(t: Tile | undefined | null): { h: number; c: [nu
   const s = SPECS[t.structure];
   if (!s) return null;
   const lv = t.level && t.level > 1 ? 1 + (t.level - 1) * 0.18 : 1;
-  return { h: s.h * lv, c: s.c };
+  // Unpowered buildings still cast a faint daytime facade silhouette, but stay subdued for night shimmer
+  const pwr = t.powered === false ? 0.35 : 1;
+  return { h: s.h * lv * pwr, c: s.c };
 }
 
 /**
