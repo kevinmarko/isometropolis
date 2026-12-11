@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { YEAR_LEDGER_MAX } from '../sim/calendar.ts';
 import { WorldState } from '../sim/engine.ts';
-import { TREND_METRICS, metricSeries, renderTrendChart, renderTrendsPanel, trendsKey } from '../ui/chronicleDashboard.ts';
+import { TREND_METRICS, metricSeries, niceAxis, renderTrendChart, renderTrendsPanel, trendsKey } from '../ui/chronicleDashboard.ts';
 import type { YearEvent, YearRecord } from '../types.ts';
 
 const row = (year: number, over: Partial<YearRecord> = {}): YearRecord => ({
@@ -74,6 +74,69 @@ describe('Chronicle trend charts', () => {
 
   it('skips non-finite values in a series', () => {
     expect(metricSeries([row(1), row(2, { pop: Number.NaN })], TREND_METRICS[0]).length).toBe(1);
+  });
+});
+
+describe('Chronicle trend chart quality', () => {
+  it('puts the y-axis ends and gridlines on round numbers', () => {
+    expect(niceAxis(0, 97)).toEqual({ min: 0, max: 100, step: 50 });
+    const a = niceAxis(3, 47);
+    expect(a.min).toBeLessThanOrEqual(3);
+    expect(a.max).toBeGreaterThanOrEqual(47);
+    expect(Math.round((a.max - a.min) / a.step)).toBeLessThanOrEqual(4);
+    expect(a.min % a.step).toBe(0);
+    const flat = niceAxis(5, 5);
+    expect(flat.max).toBeGreaterThan(flat.min);
+    const neg = niceAxis(-30, 70);
+    expect(neg.min).toBeLessThanOrEqual(-30);
+    expect(neg.max).toBeGreaterThanOrEqual(70);
+  });
+
+  it('starts counts at zero when the data stays low, but zooms a steady value', () => {
+    const pop = TREND_METRICS[0];
+    const grow = renderTrendChart(pop, [row(1, { pop: 10 }), row(2, { pop: 400 })], []);
+    expect(grow).toMatch(/>0<\/text>/);
+    const health = TREND_METRICS.find((m) => m.id === 'health')!;
+    const steady = renderTrendChart(health, [row(1, { health: 80 }), row(2, { health: 84 })], []);
+    expect(steady).not.toMatch(/>0<\/text>/);
+  });
+
+  it('draws a stronger zero line when the treasury goes negative', () => {
+    const gold = TREND_METRICS.find((m) => m.id === 'gold')!;
+    const html = renderTrendChart(gold, [row(1, { gold: -50 }), row(2, { gold: 120 })], []);
+    expect(html).toContain('stroke="#7c8a9b"');
+    expect(html).not.toContain('NaN');
+  });
+
+  it('labels the latest value on the chart', () => {
+    const html = renderTrendChart(TREND_METRICS[0], [row(1, { pop: 10 }), row(2, { pop: 90 })], []);
+    expect(html).toMatch(/text-anchor="end"[^>]*>90<\/text>/);
+  });
+
+  it('merges ordinance flags that would overlap, and keeps far-apart ones separate', () => {
+    const ledger = Array.from({ length: 40 }, (_, i) => row(i + 1));
+    const close: YearEvent[] = [3, 4, 5].map((y) => ({ paceYear: y, kind: 'ordinance', text: `Enacted ${y}` }));
+    const html = renderTrendChart(TREND_METRICS[0], ledger, close);
+    expect((html.match(/class="trend-mark"/g) ?? []).length).toBe(1);
+    expect(html).toContain('📜×3');
+    expect(html).toContain('Year 4: Enacted 4');
+    const far: YearEvent[] = [2, 20, 38].map((y) => ({ paceYear: y, kind: 'ordinance', text: `Enacted ${y}` }));
+    expect((renderTrendChart(TREND_METRICS[0], ledger, far).match(/class="trend-mark"/g) ?? []).length).toBe(3);
+  });
+
+  it('keeps a hover target for every year on a long chart', () => {
+    const ledger = Array.from({ length: 30 }, (_, i) => row(i + 1, { pop: i * 5 }));
+    const html = renderTrendChart(TREND_METRICS[0], ledger, []);
+    expect((html.match(/<title>Y\d+:/g) ?? []).length).toBe(30);
+  });
+
+  it('keeps the cache key cheap and sensitive to the newest row', () => {
+    const a = trendsKey([row(1), row(2)], []);
+    expect(trendsKey([row(1), row(2, { gold: 999 })], [])).not.toBe(a);
+    expect(trendsKey([row(1), row(2)], [{ paceYear: 2, kind: 'council', text: 'x' }])).not.toBe(
+      trendsKey([row(1), row(2)], [{ paceYear: 2, kind: 'ordinance', text: 'x' }])
+    );
+    expect(trendsKey([], [])).toBe(trendsKey([], []));
   });
 });
 

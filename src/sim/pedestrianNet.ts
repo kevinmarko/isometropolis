@@ -160,12 +160,14 @@ let cacheSites: CrosswalkSite[] = [];
 export function crosswalkSites(tiles: Tile[][], version?: number): CrosswalkSite[] {
   if (version !== undefined && cacheTiles === tiles && cacheVersion === version) return cacheSites;
   const out: CrosswalkSite[] = [];
+  // One run memo for the whole pass: each straight run is measured once instead of once per tile (quadratic in run length).
+  const runMemo = new Map<number, number>();
   for (let y = 0; y < tiles.length; y++) {
     const row = tiles[y];
     for (let x = 0; x < row.length; x++) {
       const st = row[x].structure;
       if (st !== 'road' && st !== 'roundabout') continue;
-      for (const site of crosswalkSitesAtTile(tiles, x, y)) out.push(site);
+      for (const site of crosswalkSitesAtTile(tiles, x, y, runMemo)) out.push(site);
     }
   }
   if (version !== undefined) {

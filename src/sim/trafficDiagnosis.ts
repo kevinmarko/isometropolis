@@ -147,6 +147,11 @@ function roadKindOf(t: Tile): string {
 /** Hot-spot tile volume / capacity, mirroring the solver's bottleneck test. */
 const VC_SCRATCH = new Float32Array(MAP_SIZE * MAP_SIZE);
 const SEEN_SCRATCH = new Uint8Array(MAP_SIZE * MAP_SIZE);
+/** Indices (row-major, ascending) of this civ's road tiles from the v/c pass, so the hot-spot pass skips the empty map. */
+const ROAD_LIST_SCRATCH = new Int32Array(MAP_SIZE * MAP_SIZE);
+/** Flood-fill stack and member list (each tile enters both at most once per diagnosis). */
+const STACK_SCRATCH = new Int32Array(MAP_SIZE * MAP_SIZE);
+const MEMBERS_SCRATCH = new Int32Array(MAP_SIZE * MAP_SIZE);
 
 function tileVc(t: Tile, idx: number, veh: Float32Array, deck: Float32Array | undefined): number {
   const cap = Math.max(1, roadSpec(t).capacity);
@@ -154,16 +159,8 @@ function tileVc(t: Tile, idx: number, veh: Float32Array, deck: Float32Array | un
   return Math.min(3, total / cap);
 }
 
-const NB: ReadonlyArray<readonly [number, number]> = [
-  [0, -1],
-  [1, -1],
-  [1, 0],
-  [1, 1],
-  [0, 1],
-  [-1, 1],
-  [-1, 0],
-  [-1, -1],
-];
+const NB_DX = new Int8Array([0, 1, 1, 1, 0, -1, -1, -1]);
+const NB_DY = new Int8Array([-1, -1, 0, 1, 1, 1, 0, -1]);
 
 function causeFor(mix: Record<TripPurpose, number>, roadKind: string): HotspotCause {
   const share = (p: TripPurpose): number => mix[p] / 100;
@@ -314,13 +311,17 @@ export function diagnoseTraffic(input: DiagnosisInput, civId: number, stats?: Co
   const solverVc = input.roadVcRatio;
   vc.fill(0);
   let maxVc = 0;
+  const roadList = ROAD_LIST_SCRATCH;
+  let roadCount = 0;
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = input.tiles[y];
     if (!row) continue;
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      if (!isRoadTile(t) || t.ownerCivId !== civId) continue;
+      // The owner test is a plain field read and rejects most of the map before the structure-set lookup.
+      if (!t || t.ownerCivId !== civId || !isRoadTile(t)) continue;
       const idx = y * MAP_SIZE + x;
+      roadList[roadCount++] = idx;
       const sv = solverVc ? solverVc[idx] : -1;
       const v = sv >= 0 ? sv : tileVc(t, idx, veh, deck);
       vc[idx] = v;
@@ -339,33 +340,39 @@ export function diagnoseTraffic(input: DiagnosisInput, civId: number, stats?: Co
   seen.fill(0);
   const spots: TrafficHotspot[] = [];
   if (maxVc >= threshold && maxVc > 0) {
-    for (let y = 0; y < MAP_SIZE; y++) {
-      for (let x = 0; x < MAP_SIZE; x++) {
-        const start = y * MAP_SIZE + x;
-        if (seen[start] || vc[start] < threshold) continue;
+    const stack = STACK_SCRATCH;
+    const members = MEMBERS_SCRATCH;
+    // Only road tiles carry a v/c above zero, and the threshold is positive, so walking the road list (row-major, as
+    // the whole-map scan was) starts the same stretches in the same order.
+    for (let ri = 0; ri < roadCount; ri++) {
+      const start = roadList[ri];
+      if (seen[start] || vc[start] < threshold) continue;
+      {
         // Flood fill the connected stretch (8-neighbour: diagonal roads and ramps connect)
-        const stack = [start];
+        let sp = 0;
+        let memberCount = 0;
+        stack[sp++] = start;
         seen[start] = 1;
-        const members: number[] = [];
-        while (stack.length > 0) {
-          const cur = stack.pop()!;
-          members.push(cur);
+        while (sp > 0) {
+          const cur = stack[--sp];
+          members[memberCount++] = cur;
           const cx = cur % MAP_SIZE;
           const cy = (cur / MAP_SIZE) | 0;
-          for (const [dx, dy] of NB) {
-            const nx = cx + dx;
-            const ny = cy + dy;
+          for (let k = 0; k < 8; k++) {
+            const nx = cx + NB_DX[k];
+            const ny = cy + NB_DY[k];
             if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
             const ni = ny * MAP_SIZE + nx;
             if (seen[ni] || vc[ni] < threshold) continue;
             seen[ni] = 1;
-            stack.push(ni);
+            stack[sp++] = ni;
           }
         }
         let worst = members[0];
         let vehicles = 0;
         const sums = new Float64Array(PURPOSE_COUNT);
-        for (const m of members) {
+        for (let mi = 0; mi < memberCount; mi++) {
+          const m = members[mi];
           if (vc[m] > vc[worst]) worst = m;
           vehicles += veh[m] + (deck ? deck[m] : 0);
           for (let p = 0; p < PURPOSE_COUNT; p++) sums[p] += byP![p][m];
@@ -383,12 +390,12 @@ export function diagnoseTraffic(input: DiagnosisInput, civId: number, stats?: Co
         const transitNearby = (wt.transitCoverage ?? 0) >= TRANSIT_NEARBY;
         const cause = causeFor(mix, kind);
         const dominant = dominantPurpose(mix);
-        const severity = Math.round(Math.min(100, (worstVc / 1.6) * 70 + Math.min(30, members.length * 1.5)));
-        const headline = `${CAUSE_TITLE[cause]} at (${wx}, ${wy}): ${mix[dominant]}% ${TRIP_PURPOSE_DEFS[dominant].label.toLowerCase()}, ${Math.round(worstVc * 100)}% of capacity${members.length > 1 ? `, ${members.length} tiles long` : ''}`;
+        const severity = Math.round(Math.min(100, (worstVc / 1.6) * 70 + Math.min(30, memberCount * 1.5)));
+        const headline = `${CAUSE_TITLE[cause]} at (${wx}, ${wy}): ${mix[dominant]}% ${TRIP_PURPOSE_DEFS[dominant].label.toLowerCase()}, ${Math.round(worstVc * 100)}% of capacity${memberCount > 1 ? `, ${memberCount} tiles long` : ''}`;
         spots.push({
           x: wx,
           y: wy,
-          tiles: members.length,
+          tiles: memberCount,
           vcRatio: Number(worstVc.toFixed(2)),
           delaySec,
           level,

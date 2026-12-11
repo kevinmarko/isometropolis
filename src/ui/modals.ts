@@ -97,6 +97,22 @@ import {
   presetForYearLength,
   setYearLengthPreference,
 } from '../sim/calendar.ts';
+import {
+  HISTORY_CHART,
+  HISTORY_PLOT_H,
+  HISTORY_MAX_POINTS,
+  axisTicks,
+  formatAxisValue,
+  historyHoverText,
+  historyPath,
+  historyX,
+  historyY,
+  maxOf,
+  niceCeil,
+  pickHistoryIndex,
+  thinIndices,
+  type HoverValues,
+} from './historyChartMath.ts';
 import { peaceCountdownText, peaceOfferDialogStatus, peaceResolvedMessage } from './peaceOfferStatus.ts';
 
 /**
@@ -375,6 +391,18 @@ export class ModalsController {
   private districtThemeSelect = document.getElementById('city-district-theme') as HTMLSelectElement | null;
   private visibleHistorySeries = new Set<string>(['pop', 'gold', 'lv', 'poll', 'transit']);
   private lastHistorySamples: HistorySample[] = [];
+  /** Key of the data the history SVG was last built from; an unchanged key means the markup is reused as is. */
+  private historySvgKey = '';
+  /** Hover state for the history chart: the plotted samples, per-series values and the cursor elements. */
+  private historyHover: {
+    fallback: HoverValues;
+    series: Map<string, { vals: number[]; max: number }>;
+    cursor: SVGGElement | null;
+    line: SVGLineElement | null;
+    dots: Map<string, SVGCircleElement>;
+    idx: number;
+    baseCaption: string;
+  } | null = null;
   private handledCurationEvents = new WeakSet<Event>();
   private boundCurationContainers = new WeakSet<object>();
 
@@ -1065,30 +1093,69 @@ export class ModalsController {
       }
     });
 
+    const toggleHistorySeries = (series: string): void => {
+      if (this.visibleHistorySeries.has(series) && this.visibleHistorySeries.size > 1) {
+        this.visibleHistorySeries.delete(series);
+      } else {
+        this.visibleHistorySeries.add(series);
+      }
+      this.renderCityHall();
+      // The chart is rebuilt, so put keyboard focus back on the legend item that was used.
+      this.cityHistorySvg.querySelector<SVGElement>(`[data-series="${series}"]`)?.focus();
+    };
     this.cityHistorySvg.addEventListener('click', (e) => {
       const txt = (e.target as SVGElement).closest<SVGElement>('[data-series]');
       const s = txt?.getAttribute('data-series');
+      if (s) toggleHistorySeries(s);
+    });
+    this.cityHistorySvg.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const txt = (e.target as SVGElement).closest<SVGElement>('[data-series]');
+      const s = txt?.getAttribute('data-series');
       if (!s) return;
-      if (this.visibleHistorySeries.has(s) && this.visibleHistorySeries.size > 1) {
-        this.visibleHistorySeries.delete(s);
-      } else {
-        this.visibleHistorySeries.add(s);
-      }
-      this.renderCityHall();
+      e.preventDefault();
+      toggleHistorySeries(s);
     });
 
     this.cityHistorySvg.addEventListener('pointermove', (e) => {
+      const hover = this.historyHover;
       const samples = this.lastHistorySamples;
-      if (samples.length < 2) return;
+      if (!hover || samples.length < 2) return;
       const rect = (this.cityHistorySvg as unknown as Element).getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const svgX = ((e.clientX - rect.left) / rect.width) * 560;
-      const frac = Math.max(0, Math.min(1, (svgX - 36) / (560 - 52)));
-      const idx = Math.round(frac * (samples.length - 1));
+      const idx = pickHistoryIndex(e.clientX, rect.left, rect.width, samples.length);
+      // Only touch the DOM when the pointer moves to a different checkpoint.
+      if (idx < 0 || idx === hover.idx) return;
       const pt = samples[idx];
       if (!pt) return;
+      hover.idx = idx;
+      const x = historyX(idx, samples.length).toFixed(1);
+      hover.line?.setAttribute('x1', x);
+      hover.line?.setAttribute('x2', x);
+      for (const [key, dot] of hover.dots) {
+        const ser = hover.series.get(key);
+        if (!ser) continue;
+        dot.setAttribute('cx', x);
+        dot.setAttribute('cy', historyY(ser.vals[idx], ser.max).toFixed(1));
+      }
+      hover.cursor?.setAttribute('visibility', 'visible');
+      const fb = hover.fallback;
       const ago = historyAgoLabel(pt, this.deps.getState().totalTicks);
-      this.cityHistoryCaption.textContent = `${historyDateLabel(pt)}${ago ? ` (${ago})` : ''}: Pop ${pt.chosenPop} · ${pt.gold ?? 0}🪙 · LV ${pt.landValue ?? 45} · Smog ${pt.pollution ?? 0} · Trf ${pt.traffic ?? 0}% · Transit ${pt.transit ?? 0}% · Debt ${pt.bondDebt ?? 0}🪙 (click legend items to toggle)`;
+      this.cityHistoryCaption.textContent = historyHoverText(historyDateLabel(pt), ago, {
+        chosenPop: pt.chosenPop,
+        gold: pt.gold ?? fb.gold,
+        landValue: pt.landValue ?? fb.landValue,
+        pollution: pt.pollution ?? fb.pollution,
+        traffic: pt.traffic ?? fb.traffic,
+        transit: pt.transit ?? fb.transit,
+        bondDebt: pt.bondDebt ?? fb.bondDebt,
+      });
+    });
+    this.cityHistorySvg.addEventListener('pointerleave', () => {
+      const hover = this.historyHover;
+      if (!hover || hover.idx < 0) return;
+      hover.idx = -1;
+      hover.cursor?.setAttribute('visibility', 'hidden');
+      this.cityHistoryCaption.textContent = hover.baseCaption;
     });
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-district-policy]')) {
@@ -2778,74 +2845,132 @@ export class ModalsController {
             },
             livePoint,
           ];
-    this.lastHistorySamples = samples;
+    // Samples are capped (24 today); thin anyway if the cap is ever raised, keeping the first and the latest.
+    const plotted =
+      samples.length > HISTORY_MAX_POINTS ? thinIndices(samples.length).map((i) => samples[i]) : samples;
+    this.lastHistorySamples = plotted;
 
-    const W = 560;
-    const H = 156;
-    const padL = 36;
-    const padR = 16;
-    const padT = 26;
-    const padB = 22;
-    const plotW = W - padL - padR;
-    const plotH = H - padT - padB;
+    const { W, H, padL, padR, padT } = HISTORY_CHART;
+    const plotH = HISTORY_PLOT_H;
+    const n = plotted.length;
 
-    const maxPop = Math.max(25, ...samples.map((s) => s.chosenPop));
-    const maxGold = Math.max(60, ...samples.map((s) => Math.max(s.gold ?? 40, s.bondDebt ?? 0)));
+    // One pass over the samples collects every series; the two count scales (people, gold and debt) get nice tops.
+    const popVals = new Array<number>(n);
+    const goldVals = new Array<number>(n);
+    const lvVals = new Array<number>(n);
+    const pollVals = new Array<number>(n);
+    const trafficVals = new Array<number>(n);
+    const transitVals = new Array<number>(n);
+    const debtVals = new Array<number>(n);
+    let rawMaxPop = 25;
+    let rawMaxGold = 60;
+    for (let i = 0; i < n; i++) {
+      const sm = plotted[i];
+      const pop = sm.chosenPop;
+      const gold = sm.gold ?? 40;
+      const debt = sm.bondDebt ?? liveDebt;
+      popVals[i] = pop;
+      goldVals[i] = gold;
+      lvVals[i] = sm.landValue ?? liveLandVal;
+      pollVals[i] = sm.pollution ?? livePollution;
+      trafficVals[i] = sm.traffic ?? liveTraffic;
+      transitVals[i] = sm.transit ?? liveTransitPct;
+      debtVals[i] = debt;
+      if (pop > rawMaxPop) rawMaxPop = pop;
+      const g = gold > debt ? gold : debt;
+      if (g > rawMaxGold) rawMaxGold = g;
+    }
+    const maxPop = niceCeil(maxOf(popVals, rawMaxPop));
+    const maxGold = niceCeil(rawMaxGold);
 
-    const makePath = (vals: number[], maxVal: number): string =>
-      vals
-        .map((v, idx) => {
-          const x = padL + (idx / Math.max(1, vals.length - 1)) * plotW;
-          const y = padT + plotH - (Math.max(0, Math.min(maxVal, v)) / maxVal) * plotH;
-          return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-        })
-        .join(' ');
-
-    const show = (id: string) => this.visibleHistorySeries.has(id);
-    const popPath = show('pop') ? makePath(samples.map((s) => s.chosenPop), maxPop) : '';
-    const goldPath = show('gold') ? makePath(samples.map((s) => s.gold ?? 40), maxGold) : '';
-    const lvPath = show('lv') ? makePath(samples.map((s) => s.landValue ?? liveLandVal), 100) : '';
-    const pollPath = show('poll') ? makePath(samples.map((s) => s.pollution ?? livePollution), 100) : '';
-    const trafficPath = show('traffic') ? makePath(samples.map((s) => s.traffic ?? liveTraffic), 100) : '';
-    const transitPath = show('transit') ? makePath(samples.map((s) => s.transit ?? liveTransitPct), 100) : '';
-    const debtPath = show('debt') ? makePath(samples.map((s) => s.bondDebt ?? liveDebt), maxGold) : '';
-
-    const startYr = historyDateLabel(samples[0]);
-    const endYr = historyDateLabel(samples[samples.length - 1]);
-    const spanAgo = historyAgoLabel(samples[0], state.totalTicks);
+    const startYr = historyDateLabel(plotted[0]);
+    const endYr = historyDateLabel(plotted[n - 1]);
+    const spanAgo = historyAgoLabel(plotted[0], state.totalTicks);
     const titleText = `${civName} Trends (${startYr} – ${endYr}): Pop ${chosen.population}, Gold ${Math.round(chosen.gold)}, Transit ${liveTransitPct}%, Debt ${liveDebt}`;
 
-    const legendItems: Array<[string, string, string, number]> = [
-      ['pop', `Pop ${chosen.population}`, '#4ade80', 0],
-      ['gold', `Gold ${Math.round(chosen.gold)}`, '#fbbf24', 70],
-      ['lv', `LV ${liveLandVal}`, '#38bdf8', 152],
-      ['poll', `Smog ${livePollution}`, '#f97316', 210],
-      ['traffic', `Trf ${liveTraffic}%`, '#ef4444', 278],
-      ['transit', `Trn ${liveTransitPct}%`, '#22d3ee', 344],
-      ['debt', `Debt ${liveDebt}`, '#c084fc', 416],
+    const show = (id: string) => this.visibleHistorySeries.has(id);
+    // [key, legend text, full name for the tooltip, colour, legend x offset, values, scale max, line style]
+    const seriesDefs: Array<[string, string, string, string, number, number[], number, string]> = [
+      ['pop', `Pop ${chosen.population}`, 'Population', '#4ade80', 0, popVals, maxPop, 'stroke-width="2.4" stroke-linecap="round"'],
+      ['gold', `Gold ${Math.round(chosen.gold)}`, 'Gold', '#fbbf24', 70, goldVals, maxGold, 'stroke-width="2.2" stroke-linecap="round"'],
+      ['lv', `LV ${liveLandVal}`, 'Land value (out of 100)', '#38bdf8', 152, lvVals, 100, 'stroke-width="2.0" stroke-linecap="round"'],
+      ['poll', `Smog ${livePollution}`, 'Smog (out of 100)', '#f97316', 210, pollVals, 100, 'stroke-width="1.8" stroke-dasharray="4,3"'],
+      ['traffic', `Trf ${liveTraffic}%`, 'Traffic jam level', '#ef4444', 278, trafficVals, 100, 'stroke-width="1.6" stroke-dasharray="2,2"'],
+      ['transit', `Trn ${liveTransitPct}%`, 'Transit use', '#22d3ee', 344, transitVals, 100, 'stroke-width="1.8"'],
+      ['debt', `Debt ${liveDebt}`, 'Bond debt', '#c084fc', 416, debtVals, maxGold, 'stroke-width="1.6" stroke-dasharray="5,2"'],
     ];
 
-    this.cityHistorySvg.innerHTML = `
-      <title>${esc(titleText)}</title>
-      <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#334155" stroke-dasharray="3,3" />
-      <line x1="${padL}" y1="${padT + plotH * 0.5}" x2="${W - padR}" y2="${padT + plotH * 0.5}" stroke="#334155" stroke-dasharray="3,3" />
-      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#475569" />
-      ${popPath ? `<path d="${popPath}" fill="none" stroke="#4ade80" stroke-width="2.4" stroke-linecap="round" />` : ''}
-      ${goldPath ? `<path d="${goldPath}" fill="none" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round" />` : ''}
-      ${lvPath ? `<path d="${lvPath}" fill="none" stroke="#38bdf8" stroke-width="2.0" stroke-linecap="round" />` : ''}
-      ${pollPath ? `<path d="${pollPath}" fill="none" stroke="#f97316" stroke-width="1.8" stroke-dasharray="4,3" />` : ''}
-      ${trafficPath ? `<path d="${trafficPath}" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="2,2" />` : ''}
-      ${transitPath ? `<path d="${transitPath}" fill="none" stroke="#22d3ee" stroke-width="1.8" />` : ''}
-      ${debtPath ? `<path d="${debtPath}" fill="none" stroke="#c084fc" stroke-width="1.6" stroke-dasharray="5,2" />` : ''}
-      ${legendItems
+    // Left axis: the 0 to 100 scale when any of those series is shown, otherwise the first visible count series.
+    const percentShown = seriesDefs.some((d) => d[6] === 100 && show(d[0]));
+    const countDef = seriesDefs.find((d) => d[6] !== 100 && show(d[0]));
+    const axisTop = percentShown || !countDef ? 100 : countDef[6];
+    const axisColor = percentShown || !countDef ? '#94a3b8' : countDef[3];
+
+    // Rebuild the SVG only when something it draws changed. The live checkpoint moves every tick, but the
+    // markup depends only on values, the visible series and the labels, so most refreshes stop at the key compare.
+    const keyParts: Array<string | number> = [civName, titleText, spanAgo, endYr, [...this.visibleHistorySeries].sort().join(','), n];
+    for (const d of seriesDefs) keyParts.push(d[1], d[5].join(','));
+    const key = keyParts.join('|');
+    if (key !== this.historySvgKey) {
+      this.historySvgKey = key;
+      const seriesMap = new Map<string, { vals: number[]; max: number }>();
+      const paths: string[] = [];
+      const dotMarkup: string[] = [];
+      for (const [k, , , color, , vals, max, style] of seriesDefs) {
+        if (!show(k)) continue;
+        seriesMap.set(k, { vals, max });
+        paths.push(`<path d="${historyPath(vals, max)}" fill="none" stroke="${color}" ${style} />`);
+        dotMarkup.push(`<circle data-dot="${k}" r="3" cx="${padL}" cy="${padT + plotH}" fill="${color}" stroke="#0f172a" stroke-width="1" />`);
+      }
+      const gridLines = axisTicks(axisTop, 2)
+        .map((v) => {
+          const y = historyY(v, axisTop);
+          const base = v === 0;
+          return (
+            `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${base ? '#475569' : '#334155'}"${base ? '' : ' stroke-dasharray="3,3"'} />` +
+            `<text x="${padL - 4}" y="${y + 3}" fill="${axisColor}" font-size="9" text-anchor="end">${esc(formatAxisValue(v))}</text>`
+          );
+        })
+        .join('');
+      const legend = seriesDefs
         .map(
-          ([key, label, color, ox]) =>
-            `<text x="${padL + ox}" y="14" fill="${color}" opacity="${show(key) ? '1' : '0.35'}" font-size="10.5" font-weight="600" style="cursor:pointer" data-series="${key}">● ${esc(label)}</text>`
+          ([k, label, fullName, color, ox]) =>
+            `<text x="${padL + ox}" y="14" fill="${color}" opacity="${show(k) ? '1' : '0.35'}" font-size="10.5" font-weight="600" style="cursor:pointer" data-series="${k}" tabindex="0" role="button" aria-pressed="${show(k)}" aria-label="${esc(`${fullName}: ${show(k) ? 'shown' : 'hidden'}. Press Enter to ${show(k) ? 'hide' : 'show'}.`)}"><title>${esc(fullName)}</title>● ${esc(label)}</text>`
         )
-        .join('')}
-      <text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">${esc(spanAgo || startYr)}</text>
-      <text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">${esc(endYr)}</text>
-    `;
+        .join('');
+      this.cityHistorySvg.innerHTML =
+        `<title>${esc(titleText)}</title>` +
+        gridLines +
+        paths.join('') +
+        `<g data-cursor visibility="hidden" pointer-events="none"><line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#e2e8f0" stroke-opacity="0.6" />${dotMarkup.join('')}</g>` +
+        legend +
+        `<text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">${esc(spanAgo || startYr)}</text>` +
+        `<text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">${esc(endYr)}</text>`;
+      const dots = new Map<string, SVGCircleElement>();
+      for (const c of this.cityHistorySvg.querySelectorAll<SVGCircleElement>('circle[data-dot]')) {
+        dots.set(c.getAttribute('data-dot') ?? '', c);
+      }
+      this.historyHover = {
+        fallback: { chosenPop: 0, gold: 0, landValue: 45, pollution: 0, traffic: 0, transit: 0, bondDebt: 0 },
+        series: seriesMap,
+        cursor: this.cityHistorySvg.querySelector<SVGGElement>('g[data-cursor]'),
+        line: this.cityHistorySvg.querySelector<SVGLineElement>('g[data-cursor] > line'),
+        dots,
+        idx: -1,
+        baseCaption: '',
+      };
+    }
+    if (this.historyHover) {
+      this.historyHover.fallback = {
+        chosenPop: chosen.population,
+        gold: Math.round(chosen.gold),
+        landValue: liveLandVal,
+        pollution: livePollution,
+        traffic: liveTraffic,
+        transit: liveTransitPct,
+        bondDebt: liveDebt,
+      };
+    }
     // Checkpoints are 12 ticks apart while a season lasts yearLengthTicks / 4, so on the slow season cycles
     // the chart covers only part of a season: say so, so a flat line is not read as "no seasonal effect".
     const firstTick = samples[0]?.tick;
@@ -2855,7 +2980,13 @@ export class ModalsController {
       spanTicks > 0 && spanTicks < seasonTicks
         ? ` · Covers ${formatTicksAsRealTime(spanTicks)} of play; one season lasts ${formatTicksAsRealTime(seasonTicks)}.`
         : '';
-    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (${startYr}${spanAgo ? `, ${spanAgo}` : ''} – ${endYr}) for ${civName}${seasonNote} · Hover graph or click legend to toggle series.`;
+    const baseCaption = `Showing ${samples.length} checkpoints (${startYr}${spanAgo ? `, ${spanAgo}` : ''} – ${endYr}) for ${civName}${seasonNote} · Hover the graph to read a checkpoint; click or press Enter on a legend item to show or hide it.`;
+    this.cityHistoryCaption.textContent = baseCaption;
+    if (this.historyHover) {
+      this.historyHover.baseCaption = baseCaption;
+      this.historyHover.idx = -1;
+      this.historyHover.cursor?.setAttribute('visibility', 'hidden');
+    }
 
     const recentRows = samples.slice(-5).reverse();
     this.cityHistoryTbody.innerHTML = recentRows
