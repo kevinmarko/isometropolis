@@ -1755,6 +1755,10 @@ export interface ActiveScenarioState {
   baseline?: Record<string, number>;
   /** Pace year the sustain-goal (e.g. Blackout Rescue's "hold it for 2 years") first held; cleared when it lapses. */
   sustainSinceYear?: number;
+  /** Exact tick the sustain-goal first held so 2-year holds require 2 full years of ticks (not 13 months). */
+  sustainSinceTick?: number;
+  /** Optional plain-language reason when failed early via `failIf` (distinct from deadline expiry). */
+  failReason?: string;
 }
 
 export type FollowTarget =

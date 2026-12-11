@@ -12,6 +12,7 @@ const NEON_COLS: readonly RGB[] = [rgb('#ff4fa3'), rgb('#38e8ff'), rgb('#b36bff'
 const IRON = rgb('#2f353d');
 const VERDIGRIS = rgb('#3b564e');
 const BRASS = rgb('#d7b14a');
+const PLAQUE_BLUE = rgb('#264c7d');
 const LAMP_WARM = rgb('#ffd890');
 const LAMP_OFF = rgb('#5a5f66');
 
@@ -28,20 +29,21 @@ export function emitOrdinanceDressing(lot: Lot, bits: number): void {
     const b = NEON_COLS[(NEON_COLS.indexOf(a) + 1 + Math.floor(hash01(lot.tx, lot.ty, 7402) * 3)) % NEON_COLS.length];
     const half = Math.min(hu - 0.08, 0.34);
     if (half >= 0.08) {
-      // Transom-height neon fascia attached cleanly to the facade (core so nightlife reads at city zoom)
-      const vRail = hv - 0.048;
-      f.box(f.b.m, 0, 0.152, vRail - 0.006, half * 2 + 0.02, 0.024, 0.012, IRON);
-      f.box(f.b.e, 0, 0.158, vRail + 0.004, half * 2, 0.014, 0.012, a, { e: 3.85 });
+      // Transom-height neon fascia strictly inside lot bounds with >= 1mm clearance between rail, tube & blade
+      const vRail = hv - 0.056;
+      f.box(f.b.m, 0, 0.150, vRail - 0.008, half * 2 + 0.02, 0.028, 0.010, IRON);
+      f.box(f.b.e, 0, 0.160, vRail + 0.004, half * 2, 0.012, 0.010, a, { e: 3.85 });
+      f.box(f.b.e, 0, 0.148, vRail + 0.004, half * 1.75, 0.008, 0.010, b, { e: 3.78 });
       detail(f, () => {
         // Inward steel standoff arms anchoring the fascia to the building wall
         for (const s of [-0.65, 0.65]) {
-          f.box(f.b.m, s * half, 0.156, vRail - 0.022, 0.014, 0.012, 0.036, IRON);
+          f.box(f.b.m, s * half, 0.156, vRail - 0.026, 0.012, 0.012, 0.024, IRON);
         }
-        // Slim perpendicular blade sign cleanly above the fascia
+        // Slim perpendicular blade sign cleanly proud of bracket (max v = hv - 0.006 <= hv)
         const side = hash01(lot.tx, lot.ty, 7403) < 0.5 ? -1 : 1;
         const bu = side * (half - 0.02);
-        f.box(f.b.m, bu, 0.225, vRail - 0.012, 0.014, 0.012, 0.042, IRON);
-        f.box(f.b.e, bu, 0.185, vRail + 0.018, 0.014, 0.11, 0.062, b, { e: 3.85 });
+        f.box(f.b.m, bu, 0.225, vRail - 0.016, 0.008, 0.012, 0.022, IRON);
+        f.box(f.b.e, bu, 0.185, vRail + 0.024, 0.014, 0.105, 0.052, b, { e: 3.85 });
       });
     }
   }
@@ -62,6 +64,12 @@ export function emitOrdinanceDressing(lot: Lot, bits: number): void {
         }
         f.box(f.b.s, u, 0.218, v, 0.03, 0.008, 0.03, VERDIGRIS);
         f.cyl(f.b.s, u, 0.226, v, 0.002, 0.014, BRASS, 4);
+      }
+      // Blue-and-gold heritage landmark plaque bollard near front center so preservation reads clearly in daylight
+      if (hu >= 0.24) {
+        const pu = (hash01(lot.tx, lot.ty, 7408) < 0.5 ? -1 : 1) * Math.min(0.08, uOff * 0.45);
+        f.cyl(f.b.m, pu, 0, v, 0.007, 0.055, IRON, 5);
+        f.box(f.b.s, pu, 0.055, v, 0.042, 0.028, 0.008, PLAQUE_BLUE, { top: BRASS });
       }
     });
   }

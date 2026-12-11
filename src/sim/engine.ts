@@ -1302,10 +1302,12 @@ export class WorldState implements WorldContext {
     if (!choice) return false;
 
     const chosen = this.getChosenCiv();
+    const ordAlreadyOn = Boolean(choice.ordinanceId && chosen.ordinances?.[choice.ordinanceId]);
     // Costs are all-or-nothing: an unaffordable option is rejected with no state change (no partial funding).
-    if (!isDilemmaChoiceAffordable(choice, chosen.gold, this.faith, this.infiniteMana)) return false;
-    const gCost = choice.goldCost ?? 0;
-    const fCost = choice.faithCost ?? 0;
+    // If the player already enabled the ordinance in City Hall while the modal was open, don't double-charge.
+    if (!ordAlreadyOn && !isDilemmaChoiceAffordable(choice, chosen.gold, this.faith, this.infiniteMana)) return false;
+    const gCost = ordAlreadyOn ? 0 : (choice.goldCost ?? 0);
+    const fCost = ordAlreadyOn ? 0 : (choice.faithCost ?? 0);
     if (!this.infiniteMana) {
       if (gCost > 0) chosen.gold = Math.max(0, chosen.gold - gCost);
       if (fCost > 0) this.faith = Math.max(0, this.faith - fCost);
@@ -1315,12 +1317,15 @@ export class WorldState implements WorldContext {
       applyCouncilCrisisResolution(this, chosen, dilemma, choice, 1);
     } else {
       if (choice.ordinanceId) {
-        // Mayor's Council ordinance question: voting it in switches the ordinance on (see sim/councilOrdinances.ts).
-        if (!chosen.ordinances?.[choice.ordinanceId]) this.toggleOrdinance(chosen.id, choice.ordinanceId);
+        // Mayor's Council ordinance question: voting it in switches the ordinance on (skip redundant eval; we evaluate below).
+        if (!ordAlreadyOn) this.toggleOrdinance(chosen.id, choice.ordinanceId, true);
       } else if (choice.id === 'host_grand_pavilion') {
         chosen.knowledge += 45;
         this.addFaith(25);
         chosen.residents += 4;
+        if (!this.resolvedDilemmaIds.includes('worlds_fair:hosted')) {
+          this.resolvedDilemmaIds.push('worlds_fair:hosted');
+        }
       } else if (choice.id === 'trade_expo') {
         chosen.gold += 60;
         chosen.tariffExportMult = Math.max(chosen.tariffExportMult ?? 1, 1.25);
@@ -1383,6 +1388,9 @@ export class WorldState implements WorldContext {
     this.activeDilemma = this.pendingDilemmas[0] ?? null;
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
+    if (!choice.ordinanceId) {
+      this.noteYearEvent('council', `${dilemma.title}: ${choice.label}`);
+    }
     this.addChronicle(
       `${chosen.name} resolved "${dilemma.title}": ${choice.label} (${choice.summary})`,
       'good',
@@ -1610,7 +1618,7 @@ export class WorldState implements WorldContext {
     return c.taxRate;
   }
 
-  public toggleOrdinance(civId: number, id: CityOrdinanceId): boolean {
+  public toggleOrdinance(civId: number, id: CityOrdinanceId, skipEval = false): boolean {
     const c = this.getCiv(civId);
     if (!c) return false;
     if (!c.ordinances) c.ordinances = createDefaultOrdinances();
@@ -1622,7 +1630,7 @@ export class WorldState implements WorldContext {
       c.capital ?? undefined
     );
     if (civId === this.chosenCivId) this.noteYearEvent('ordinance', `${c.ordinances[id] ? 'Enacted' : 'Repealed'}: ${ORDINANCE_DEFS[id].label}`);
-    evaluateCitySystems(this, { reuseBorders: true });
+    if (!skipEval) evaluateCitySystems(this, { reuseBorders: true });
     return c.ordinances[id];
   }
 

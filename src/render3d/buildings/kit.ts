@@ -1312,8 +1312,10 @@ const SEDUM_LIGHT = rgb('#68894c');
 const SEDUM_MOSS = rgb('#7c9655');
 const SEDUM_PATH = rgb('#a99e8b');
 const PLANTER_WOOD = rgb('#8c6642');
+const ROOF_BLOOM_A = rgb('#d88ca4');
+const ROOF_BLOOM_B = rgb('#e6c25a');
 
-/** Green Roof Mandate: architectural sedum tray + service walkway + raised timber planters & shrub clusters (recorded for podium culling). */
+/** Green Roof Mandate: architectural sedum tray + service walkway + raised wildflower planters & saplings (recorded for podium culling). */
 function emitGreenRoofCover(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, far: boolean): void {
   const inset = 0.026;
   const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
@@ -1321,26 +1323,35 @@ function emitGreenRoofCover(f: Frame, u0: number, v0: number, u1: number, v1: nu
   if (du < 0.08 || dv < 0.08) return;
   f.rbox(f.b.s, a0, b0, a1, b1, y + 0.0015, 0.0025, shade(SEDUM, 0.9), { top: SEDUM });
   if (far) return;
-  // Gravel/timber service walkway across the middle so it reads as a designed roof garden, not astroturf
+  // Gravel/timber service walkway cleanly above sedum patches (1.2mm separation, zero z-fighting)
   const midU = (a0 + a1) * 0.5;
-  f.flat(f.b.s, midU - 0.015, b0 + 0.008, midU + 0.015, b1 - 0.008, y + 0.005, SEDUM_PATH);
+  f.flat(f.b.s, midU - 0.015, b0 + 0.008, midU + 0.015, b1 - 0.008, y + 0.0062, SEDUM_PATH);
   const nu = Math.max(2, Math.min(4, Math.round(du / 0.14)));
   const nv = Math.max(2, Math.min(4, Math.round(dv / 0.14)));
   const cu = du / nu, cv = dv / nv;
   for (let i = 0; i < nu; i++) {
+    const x0 = a0 + i * cu + 0.01;
+    const x1 = a0 + (i + 1) * cu - 0.01;
+    // Skip cells overlapping the central gravel walkway so no two flat quads share a footprint
+    if (x0 < midU + 0.02 && x1 > midU - 0.02) continue;
     for (let j = 0; j < nv; j++) {
       const r = hash01(seed + i * 7, j * 13, 7411);
       if (r < 0.45) continue;
       const col = r > 0.76 ? SEDUM_MOSS : SEDUM_LIGHT;
-      f.flat(f.b.s, a0 + i * cu + 0.01, b0 + j * cv + 0.01, a0 + (i + 1) * cu - 0.01, b0 + (j + 1) * cv - 0.01, y + 0.0052, col);
+      f.flat(f.b.s, x0, b0 + j * cv + 0.01, x1, b0 + (j + 1) * cv - 0.01, y + 0.0050, col);
     }
   }
   if (du > 0.22 && dv > 0.22) {
-    // Raised timber planters + shrub clusters near corners
-    for (const [ku, kv, salt] of [[0.2, 0.2, 1], [0.8, 0.78, 2]] as const) {
+    // Raised timber wildflower planters tucked cleanly near perimeter edges (away from central HVAC/bulkheads)
+    for (const [ku, kv, salt] of [[0.16, 0.18, 1], [0.84, 0.82, 2]] as const) {
       const pu = a0 + du * ku, pv = b0 + dv * kv;
-      f.box(f.b.s, pu, y + 0.004, pv, 0.065, 0.016, 0.045, PLANTER_WOOD, { top: SEDUM });
-      f.dome(f.b.s, pu, y + 0.02, pv, 0.024 + hash01(seed, salt, 7412) * 0.012, salt === 1 ? SEDUM_LIGHT : SEDUM_MOSS, 5, 2, 1.05);
+      const bloom = salt === 1 ? ROOF_BLOOM_A : ROOF_BLOOM_B;
+      f.box(f.b.s, pu, y + 0.004, pv, 0.062, 0.016, 0.044, PLANTER_WOOD, { top: bloom });
+      f.dome(f.b.s, pu, y + 0.02, pv, 0.022 + hash01(seed, salt, 7412) * 0.010, salt === 1 ? SEDUM_LIGHT : SEDUM_MOSS, 5, 2, 1.05);
+    }
+    if (du > 0.42 && dv > 0.42) {
+      // Compact rooftop sapling in the opposite corner on wide flat roofs
+      f.tree(a0 + du * 0.84, b0 + dv * 0.18, 0.28, hash01(seed, 9, 7413), false, y + 0.004);
     }
   }
 }
@@ -1370,7 +1381,7 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
     }
   };
   const fn = o.fillOnly ? emitRoofFillOnly : o.legacy ? emitRoofClutterLegacy : emitRoofClutter;
-  const wantGreen = (lotOrdLook & 1) !== 0 && !o.green;
+  const wantGreen = (lotOrdLook & 1) !== 0 && !o.green && o.style !== 'pantheon';
   detail(f, () => record(() => {
     fn(f, u0, v0, u1, v1, y, seed, o, false);
     if (wantGreen) emitGreenRoofCover(f, u0, v0, u1, v1, y, seed, false);

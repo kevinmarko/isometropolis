@@ -76,7 +76,7 @@ import {
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
-import { scenarioTimeLeftLabel } from '../sim/scenarios.ts';
+import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
 import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
 import {
   SMART_CATEGORIES,
@@ -361,7 +361,13 @@ export class HudView {
     for (const b of tabs) {
       b.addEventListener('click', () => selectChronicleTab(b.dataset.chronicleTab === 'trends' ? 'trends' : 'log'));
       b.addEventListener('keydown', (e: KeyboardEvent) => {
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
+        if (e.key === 'Home') {
+          e.preventDefault();
+          selectChronicleTab('log', true);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          selectChronicleTab('trends', true);
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           e.preventDefault();
           selectChronicleTab(this.chronicleTab === 'log' ? 'trends' : 'log', true);
         }
@@ -861,16 +867,20 @@ export class HudView {
       this.lastScenarioHidden = false;
       this.scenarioPill.hidden = false;
     }
+    const sustainNeed = SCENARIO_DEFS[sc.id]?.sustainYears ?? 2;
     const holdYears =
       !sc.completed && !sc.failed && sc.sustainSinceYear !== undefined
-        ? Math.max(0, state.paceYear - sc.sustainSinceYear)
+        ? sc.sustainSinceTick !== undefined
+          ? Math.min(sustainNeed, Math.floor(Math.max(0, state.totalTicks - sc.sustainSinceTick) / Math.max(1, state.paceYearTicks)))
+          : Math.max(0, state.paceYear - sc.sustainSinceYear)
         : null;
+    const failBadge = sc.failReason || state.paceYear <= sc.deadlineYear ? '❌ Failed' : '❌ Deadline Expired';
     const badge = sc.completed
       ? `🏅 WON (${(sc.medal ?? 'gold').toUpperCase()})`
       : sc.failed
-        ? '❌ Deadline Expired'
+        ? failBadge
         : holdYears !== null
-          ? `⏳ Hold ${holdYears}/2 yrs · ${scenarioTimeLeftLabel(state, sc)}`
+          ? `⏳ Hold ${holdYears}/${sustainNeed} yrs · ${scenarioTimeLeftLabel(state, sc)}`
           : `⏳ ${scenarioTimeLeftLabel(state, sc)}`;
     const rows = sc.objectives
       .map(

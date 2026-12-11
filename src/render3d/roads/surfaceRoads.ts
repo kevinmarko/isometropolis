@@ -705,11 +705,13 @@ function emitTollGantry(
   kRoad: number,
   sidewalkH: number,
   yAt: (x: number, z: number) => number,
-  powered: boolean
+  powered: boolean,
+  medianHalfW = 0
 ): void {
   const gMetal = ctx.batches.metal;
   const gSolid = ctx.batches.solid;
   const gEmis = ctx.batches.emissive;
+  const gGround = ctx.batches.ground;
   const cx = tx + 0.5;
   const cz = ty + 0.5;
   const off = kRoad + 0.045;
@@ -717,30 +719,56 @@ function emitTollGantry(
   const across = axis === 'NS' ? 'x' : 'z';
   const px = (s: number): number => (across === 'x' ? cx + s * off : cx);
   const pz = (s: number): number => (across === 'x' ? cz : cz + s * off);
-  const base = yAt(cx, cz) + sidewalkH;
+  const yL = yAt(px(-1), pz(-1)) + sidewalkH;
+  const yR = yAt(px(1), pz(1)) + sidewalkH;
+  const beamY = Math.max(yL, yR) + H;
   const span = off * 2 + 0.04;
   const POST = 0.032;
   const BEAM = 0.034;
-  // Keep frame + sign panel in core so the cordon reads at overview zoom (only a handful of crossings city-wide).
-  for (const s of [-1, 1]) gMetal.box(px(s), base, pz(s), POST, H, POST, C.signalPole, { noBottom: true });
-  gMetal.box(cx, base + H - BEAM, cz, across === 'x' ? span : BEAM, BEAM, across === 'x' ? BEAM : span, C.signalPole);
-  gSolid.box(cx, base + H - BEAM - 0.1, cz, across === 'x' ? 0.3 : 0.026, 0.09, across === 'x' ? 0.026 : 0.3, rgb('#1f2a33'));
-  // Subtle white painted toll-line threshold across the carriageway beneath the gantry
-  const gy = yAt(cx, cz) + 0.004;
-  ctx.batches.ground.box(cx, gy, cz, across === 'x' ? kRoad * 1.85 : 0.055, 0.003, across === 'x' ? 0.055 : kRoad * 1.85, C.white, { noBottom: true });
+  // Grounded posts sampled individually on slopes + overhead truss beam
+  gMetal.box(px(-1), yL, pz(-1), POST, beamY - yL, POST, C.signalPole, { noBottom: true });
+  gMetal.box(px(1), yR, pz(1), POST, beamY - yR, POST, C.signalPole, { noBottom: true });
+  gMetal.box(cx, beamY - BEAM, cz, across === 'x' ? span : BEAM, BEAM, across === 'x' ? BEAM : span, C.signalPole);
+  gSolid.box(cx, beamY - BEAM - 0.1, cz, across === 'x' ? 0.3 : 0.026, 0.09, across === 'x' ? 0.026 : 0.3, rgb('#1f2a33'));
+  // Slope-conforming white toll-line threshold across each carriageway half (splits cleanly around raised medians)
+  const emitStrip = (a0: number, a1: number): void => {
+    const hw = 0.027;
+    const p0: [number, number] = across === 'x' ? [cx + a0, cz - hw] : [cx - hw, cz + a0];
+    const p1: [number, number] = across === 'x' ? [cx + a1, cz - hw] : [cx - hw, cz + a1];
+    const p2: [number, number] = across === 'x' ? [cx + a1, cz + hw] : [cx + hw, cz + a1];
+    const p3: [number, number] = across === 'x' ? [cx + a0, cz + hw] : [cx + hw, cz + a0];
+    const lift = 0.0045;
+    gGround.quad(
+      [p0[0], yAt(p0[0], p0[1]) + lift, p0[1]],
+      [p3[0], yAt(p3[0], p3[1]) + lift, p3[1]],
+      [p2[0], yAt(p2[0], p2[1]) + lift, p2[1]],
+      [p1[0], yAt(p1[0], p1[1]) + lift, p1[1]],
+      C.white
+    );
+  };
+  const edge = kRoad * 0.92;
+  if (medianHalfW > 0.01 && edge > medianHalfW + 0.04) {
+    emitStrip(-edge, -(medianHalfW + 0.015));
+    emitStrip(medianHalfW + 0.015, edge);
+  } else {
+    emitStrip(-edge, edge);
+  }
   if (powered) {
-    // e = 3.7 uses materials3d.ts true-hue steady wash (no orange blend or neon flicker)
-    gEmis.box(cx, base + H - BEAM - 0.093, cz, across === 'x' ? 0.27 : 0.031, 0.076, across === 'x' ? 0.031 : 0.27, rgb('#4de0c8'), { e: 3.7 });
+    // e = 3.70 uses materials3d.ts true-hue steady wash (no orange blend or neon flicker)
+    gEmis.box(cx, beamY - BEAM - 0.093, cz, across === 'x' ? 0.27 : 0.031, 0.064, across === 'x' ? 0.031 : 0.27, rgb('#4de0c8'), { e: 3.7 });
+    // Crisp amber top accent bar for daylight & night legibility
+    gEmis.box(cx, beamY - BEAM - 0.028, cz, across === 'x' ? 0.27 : 0.031, 0.012, across === 'x' ? 0.031 : 0.27, rgb('#f5c542'), { e: 3.7 });
     nearOnly(gEmis, () => {
-      for (const s of [-0.16, 0.16]) {
-        gEmis.box(across === 'x' ? cx + s : cx, base + H - BEAM - 0.022, across === 'x' ? cz : cz + s, 0.024, 0.018, 0.024, rgb('#ff5a4f'), { e: 3.65 });
+      // Camera heads clearly outboard of the sign backing (±0.21 vs ±0.15)
+      for (const s of [-0.21, 0.21]) {
+        gEmis.box(across === 'x' ? cx + s : cx, beamY - BEAM - 0.022, across === 'x' ? cz : cz + s, 0.024, 0.018, 0.024, rgb('#ff5a4f'), { e: 3.65 });
       }
     });
   } else {
-    gSolid.box(cx, base + H - BEAM - 0.093, cz, across === 'x' ? 0.27 : 0.031, 0.076, across === 'x' ? 0.031 : 0.27, rgb('#2a3a3f'));
+    gSolid.box(cx, beamY - BEAM - 0.093, cz, across === 'x' ? 0.27 : 0.031, 0.076, across === 'x' ? 0.031 : 0.27, rgb('#2a3a3f'));
     nearOnly(gSolid, () => {
-      for (const s of [-0.16, 0.16]) {
-        gSolid.box(across === 'x' ? cx + s : cx, base + H - BEAM - 0.022, across === 'x' ? cz : cz + s, 0.024, 0.018, 0.024, C.unlitBulb);
+      for (const s of [-0.21, 0.21]) {
+        gSolid.box(across === 'x' ? cx + s : cx, beamY - BEAM - 0.022, across === 'x' ? cz : cz + s, 0.024, 0.018, 0.024, C.unlitBulb);
       }
     });
   }
@@ -1890,7 +1918,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   // 2. Road Surface Ribbons (Curves, Bends, Fast-Path Straights, Arms, Cul-de-sac)
   const yMid = yAt(tx + 0.5, ty + 0.5);
   if (((t.ordLook ?? 0) & 2) !== 0 && isTrueStraight && !underOverhead && spec.hasSidewalk) {
-    emitTollGantry(ctx, tx, ty, propNS ? 'NS' : 'EW', spec.kRoad, spec.sidewalkH, yAt, t.powered !== false);
+    emitTollGantry(ctx, tx, ty, propNS ? 'NS' : 'EW', spec.kRoad, spec.sidewalkH, yAt, t.powered !== false, spec.medianHalfW);
   }
   const isOrthoBend =
     !isCurveRoad &&

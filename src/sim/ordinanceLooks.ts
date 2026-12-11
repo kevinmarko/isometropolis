@@ -53,13 +53,18 @@ export function ordLookFor(
       if (tiles) {
         const ax = Math.abs(x - capital.x);
         const ay = Math.abs(y - capital.y);
-        const isRoad = (rx: number, ry: number): boolean => tiles[ry]?.[rx]?.structure === 'road';
         if (ax === CORDON_RADIUS && ay < CORDON_RADIUS) {
           const inX = x > capital.x ? x - 1 : x + 1;
-          crosses = isRoad(inX, y) && !isRoad(x, y - 1) && !isRoad(x, y + 1);
+          crosses =
+            tiles[y]?.[inX]?.structure === 'road' &&
+            tiles[y - 1]?.[x]?.structure !== 'road' &&
+            tiles[y + 1]?.[x]?.structure !== 'road';
         } else if (ay === CORDON_RADIUS && ax < CORDON_RADIUS) {
           const inY = y > capital.y ? y - 1 : y + 1;
-          crosses = isRoad(x, inY) && !isRoad(x - 1, y) && !isRoad(x + 1, y);
+          crosses =
+            tiles[inY]?.[x]?.structure === 'road' &&
+            tiles[y]?.[x - 1]?.structure !== 'road' &&
+            tiles[y]?.[x + 1]?.structure !== 'road';
         }
       }
       if (crosses) bits |= ORD_LOOK.TOLL_CORDON;
@@ -71,23 +76,31 @@ export function ordLookFor(
 /** Stamps `ordLook` on every tile. Marks a tile dirty only when its bits change. */
 export function stampOrdinanceLooks(ctx: WorldContext): void {
   let anyOn = false;
-  for (const civ of ctx.civs) {
-    const o = civ.ordinances;
+  for (let i = 0; i < ctx.civs.length; i++) {
+    const o = ctx.civs[i].ordinances;
     if (o && (o.green_roof_mandate || o.congestion_pricing || o.nightlife_24h || o.historic_zone)) {
       anyOn = true;
       break;
     }
   }
   if (!anyOn && !ctx.ordLookStamped) return;
-  const byId = new Map<number, { ord: typeof ctx.civs[number]['ordinances']; capital: { x: number; y: number } | null }>();
-  for (const civ of ctx.civs) byId.set(civ.id, { ord: civ.ordinances, capital: civ.capital ?? null });
+  const civs = ctx.civs;
+  const tiles = ctx.tiles;
   let stamped = false;
-  for (let y = 0; y < ctx.tiles.length; y++) {
-    const row = ctx.tiles[y];
+  for (let y = 0; y < tiles.length; y++) {
+    const row = tiles[y];
     for (let x = 0; x < row.length; x++) {
       const t = row[x];
-      const owner = t.ownerCivId !== null ? byId.get(t.ownerCivId) : undefined;
-      const bits = owner ? ordLookFor(t, x, y, owner.ord, owner.capital, ctx.tiles) : 0;
+      let bits = 0;
+      if (anyOn && t.ownerCivId !== null && t.structure !== 'none') {
+        for (let ci = 0; ci < civs.length; ci++) {
+          const c = civs[ci];
+          if (c.id === t.ownerCivId) {
+            bits = ordLookFor(t, x, y, c.ordinances, c.capital, tiles);
+            break;
+          }
+        }
+      }
       if ((t.ordLook ?? 0) !== bits) {
         t.ordLook = bits === 0 ? undefined : bits;
         ctx.markTileDirty?.(x, y);

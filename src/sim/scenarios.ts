@@ -6,7 +6,6 @@ import {
   ScenarioId,
   ScenarioObjective,
   StructureType,
-  Tile,
   TransitLine,
   CommuteStats,
   WorldContext,
@@ -342,7 +341,7 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
       atLeast('visitors', 'Fair Visitors', m.visitors, 60),
       atLeast('pop', 'Population', m.chosen.population, 110),
       atLeast('treasury', 'Treasury Reserve', m.chosen.gold, 600, { suffix: '🪙' }),
-      flag('fair', "Host the World's Fair", (m.ctx.resolvedDilemmaIds ?? []).includes('worlds_fair'), { bonus: true }),
+      flag('fair', "Host the World's Fair", (m.ctx.resolvedDilemmaIds ?? []).includes('worlds_fair:hosted'), { bonus: true }),
     ],
   },
   zero_car_utopia: {
@@ -361,6 +360,7 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
     objectives: (m) => [
       // With almost no commuters the shares are meaningless (an empty city is "100% green"), so count them once there are trips.
       atLeast('green', 'Transit + Walk/Bike Share', m.commuteTrips >= 30 ? m.transitShare + m.activeShare : 0, 70, { suffix: '%' }),
+      atLeast('transit', 'Mass Transit Share', m.commuteTrips >= 30 ? m.transitShare : 0, 30, { suffix: '%' }),
       atMost('commute', 'Avg Commute', m.commuteTrips >= 30 ? m.avgCommuteMin : 99, 14, { suffix: 'm' }),
       atLeast('trips', 'Daily Commuters', m.commuteTrips, 30),
       atMost('smog', 'Avg Smog', m.avgSmog, 20),
@@ -388,7 +388,13 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
         salt: 31,
       });
       chosen.residents = Math.max(chosen.residents ?? 0, Math.min(70, Math.round(seeded.housing * 0.25)));
-      sc.baseline = { ...(sc.baseline ?? {}), historic: Math.max(1, seeded.historicLots) };
+      sc.baseline = {
+        ...(sc.baseline ?? {}),
+        historic: Math.max(1, seeded.historicLots),
+        oldTownX: at.x,
+        oldTownY: at.y,
+        oldTownHalf: 5,
+      };
     },
     objectives: (m) => {
       const base = Math.max(1, m.baseline.historic ?? 1);
@@ -425,8 +431,8 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
         unpowered: true,
         salt: 41,
       });
-      // A packed metropolis: most of its homes are full when the lights go out.
-      chosen.residents = Math.max(chosen.residents ?? 0, Math.round(seeded.housing * 0.9));
+      // A dense metropolis sized to sit just under the unpowered housing cap so tick-0 blackout doesn't trigger instant eviction.
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.round(seeded.housing * 0.72));
       sc.baseline = { ...(sc.baseline ?? {}), pop: Math.max(1, Math.floor(chosen.residents)) };
     },
     objectives: (m) => {
@@ -520,6 +526,14 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
 
   let smogSum = 0;
   let landCnt = 0;
+  let historicTiles = 0;
+  let lots = 0;
+  let poweredLots = 0;
+  let spaceports = 0;
+  const otX = sc.baseline?.oldTownX;
+  const otY = sc.baseline?.oldTownY;
+  const otH = sc.baseline?.oldTownHalf;
+  const hasOldTownBox = otX !== undefined && otY !== undefined && otH !== undefined;
   for (let y = 0; y < h; y++) {
     const row = ctx.tiles[y];
     for (let x = 0; x < w; x++) {
@@ -573,28 +587,20 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
           landCnt++;
           smogSum += t.pollution ?? 0;
         }
+        if (t.historic && (!hasOldTownBox || (Math.abs(x - otX) <= otH && Math.abs(y - otY) <= otH))) {
+          historicTiles++;
+        }
+        if (t.structure === 'spaceport' && (!t.multiTileOrigin || (t.multiTileOrigin.x === x && t.multiTileOrigin.y === y))) {
+          spaceports++;
+        }
+        if (t.zone !== 'none' && t.structure !== 'none' && t.structure !== 'road' && t.buildProgress >= 100) {
+          lots++;
+          if (t.powered) poweredLots++;
+        }
       }
     }
   }
   const avgSmog = landCnt > 0 ? Math.round(smogSum / landCnt) : 0;
-
-  let historicTiles = 0;
-  let lots = 0;
-  let poweredLots = 0;
-  let spaceports = 0;
-  for (let y = 0; y < h; y++) {
-    const row = ctx.tiles[y];
-    for (let x = 0; x < w; x++) {
-      const t: Tile = row[x];
-      if (t.ownerCivId !== chosen.id) continue;
-      if (t.historic) historicTiles++;
-      if (t.structure === 'spaceport' && (!t.multiTileOrigin || (t.multiTileOrigin.x === x && t.multiTileOrigin.y === y))) spaceports++;
-      if (t.zone !== 'none' && t.structure !== 'none' && t.structure !== 'road' && t.buildProgress >= 100) {
-        lots++;
-        if (t.powered) poweredLots++;
-      }
-    }
-  }
 
   const walk = ms ? (ms.walk ?? 0) + (ms.bike ?? 0) : 0;
   return {
@@ -639,20 +645,26 @@ export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState
   const allRequiredMet = required.every((o) => o.met);
   const lossReason = def.failIf?.(m) ?? null;
 
-  // Sustain rule: the required goals must hold for N pace years in a row.
+  // Sustain rule: the required goals must hold for N full pace years (in ticks when available, with year fallback for old saves/tests).
   let won = allRequiredMet;
   if (def.sustainYears !== undefined) {
     if (allRequiredMet) {
       sc.sustainSinceYear ??= ctx.paceYear;
-      won = ctx.paceYear - sc.sustainSinceYear >= def.sustainYears;
+      sc.sustainSinceTick ??= ctx.totalTicks;
+      const needTicks = def.sustainYears * Math.max(1, ctx.paceYearTicks ?? 12);
+      const tickHeld = ctx.totalTicks - sc.sustainSinceTick >= needTicks;
+      const yearHeld = ctx.paceYear - sc.sustainSinceYear >= def.sustainYears;
+      won = tickHeld || (ctx.totalTicks === sc.sustainSinceTick && yearHeld);
     } else {
       sc.sustainSinceYear = undefined;
+      sc.sustainSinceTick = undefined;
       won = false;
     }
   }
 
   if (lossReason) {
     sc.failed = true;
+    sc.failReason = lossReason;
     ctx.noteYearEvent?.('scenario', `Scenario lost: ${sc.title}`);
     ctx.addChronicle(`💥 Scenario lost: ${lossReason} (${sc.title}).`, 'urgent', chosen.capital ?? undefined);
   } else if (won) {

@@ -693,12 +693,22 @@ export function evaluateNeighborhoods(
  * `policies.historicPreservation === true` while holding a standing non-ruin structure.
  */
 export function canRedevelopTile(
-  ctx: Pick<WorldContext, 'districts'> & Partial<Pick<WorldContext, 'civs'>>,
+  ctx: Pick<WorldContext, 'districts'> & Partial<Pick<WorldContext, 'civs' | 'getCiv'>>,
   tile: Tile
 ): boolean {
   if (tile.historic === true) return false;
-  if (tile.structure !== 'none' && tile.structure !== 'ruins' && tile.ownerCivId !== null && ctx.civs) {
-    const owner = ctx.civs.find((c) => c.id === tile.ownerCivId);
+  if (tile.structure !== 'none' && tile.structure !== 'ruins' && tile.ownerCivId !== null) {
+    let owner: Civilization | undefined;
+    if (ctx.getCiv) {
+      owner = ctx.getCiv(tile.ownerCivId);
+    } else if (ctx.civs) {
+      for (let i = 0; i < ctx.civs.length; i++) {
+        if (ctx.civs[i].id === tile.ownerCivId) {
+          owner = ctx.civs[i];
+          break;
+        }
+      }
+    }
     if (owner?.ordinances?.historic_zone) return false;
   }
   if (tile.districtId !== null && tile.districtId !== undefined) {

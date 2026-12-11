@@ -150,6 +150,7 @@ let activeSolverRushPhase: RushHourPhase = 'morning_rush';
 const activeDistrictById = new Map<number, CityDistrict>();
 const activeSurgeByCiv = new Map<number, boolean>();
 const activeCongestionOrdByCiv = new Map<number, boolean>();
+let activeOrdStandardPenalty = 0;
 
 function isDriveable(t: Tile | undefined): boolean {
   if (!t) return false;
@@ -186,13 +187,16 @@ function tilePricingImpedance(t: Tile, fromDistrictId: number | null): number {
     const surgeMult = getTollSurgeMultiplier(surgeOn, activeSolverRushPhase);
     feePenalty += (t.tollFee ?? 2) * surgeMult * 2.2;
   }
-  let tier = t.districtId != null ? activeDistrictById.get(t.districtId)?.congestionTier : undefined;
-  if (t.ownerCivId !== null && activeCongestionOrdByCiv.get(t.ownerCivId)) {
-    tier = getHigherCongestionTier(tier ?? 'off', 'standard');
-  }
-  if (tier && tier !== 'off') {
-    const crossingCordon = t.districtId != null ? fromDistrictId !== t.districtId : false;
-    feePenalty += getDistrictRoadImpedancePenalty(tier, activeSolverRushPhase, crossingCordon);
+  if (t.districtId != null) {
+    let tier = activeDistrictById.get(t.districtId)?.congestionTier;
+    if (t.ownerCivId !== null && activeCongestionOrdByCiv.get(t.ownerCivId)) {
+      tier = getHigherCongestionTier(tier ?? 'off', 'standard');
+    }
+    if (tier && tier !== 'off') {
+      feePenalty += getDistrictRoadImpedancePenalty(tier, activeSolverRushPhase, fromDistrictId !== t.districtId);
+    }
+  } else if (t.ownerCivId !== null && activeCongestionOrdByCiv.get(t.ownerCivId)) {
+    feePenalty += activeOrdStandardPenalty;
   }
   return feePenalty;
 }
@@ -1865,6 +1869,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
   }
   activeSurgeByCiv.clear();
   activeCongestionOrdByCiv.clear();
+  activeOrdStandardPenalty = getDistrictRoadImpedancePenalty('standard', activeSolverRushPhase, false);
   for (let ci = 0; ci < state.civs.length; ci++) {
     const c = state.civs[ci];
     activeSurgeByCiv.set(c.id, Boolean(c.rushHourSurgeTolls));
@@ -3373,16 +3378,17 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           totalTollGold += tollIncome;
         }
 
-        // District Congestion Pricing Cordon revenue collection
-        if (t.districtId != null) {
-          const distObj = activeDistrictById.get(t.districtId);
-          const cordonCharge = getDistrictCordonCharge(distObj?.congestionTier, rushWindow.id);
-          if (cordonCharge > 0) {
-            const pricedAutoFlow = cVol * 0.75 + hVol * 0.25 + (t.trafficLoad ?? 8) * 0.22;
-            if (pricedAutoFlow > 0.25) {
-              rawCongestionZoneGold += (pricedAutoFlow / 18) * cordonCharge;
-              pricedRoadTilesCount++;
-            }
+        // District or citywide Congestion Pricing Cordon revenue collection
+        const distTier = t.districtId != null ? activeDistrictById.get(t.districtId)?.congestionTier : undefined;
+        const effCordonTier = activeCongestionOrdByCiv.get(civ.id)
+          ? getHigherCongestionTier(distTier ?? 'off', 'standard')
+          : distTier;
+        const cordonCharge = getDistrictCordonCharge(effCordonTier, rushWindow.id);
+        if (cordonCharge > 0) {
+          const pricedAutoFlow = cVol * 0.75 + hVol * 0.25 + (t.trafficLoad ?? 8) * 0.22;
+          if (pricedAutoFlow > 0.25) {
+            rawCongestionZoneGold += (pricedAutoFlow / 18) * cordonCharge;
+            pricedRoadTilesCount++;
           }
         }
 

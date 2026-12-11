@@ -2279,6 +2279,7 @@ export function evaluateCivTourism(
   const crimeNightlifeDamping = Number(clamp(1 - penaltyPoints, minCrimeDamping, 1.0).toFixed(3));
 
   const hasNightMarkets = Boolean(civ.ordinances?.night_markets);
+  const hasNightlife24h = Boolean(civ.ordinances?.nightlife_24h);
   const hasNightOwl = transitLines.some(
     (l) =>
       l.civId === civ.id &&
@@ -2311,6 +2312,7 @@ export function evaluateCivTourism(
     stadiumCount * 3.5 +
     arenaCount * 2.8 +
     (hasNightMarkets ? 3.5 : 0) +
+    (hasNightlife24h ? 2.5 : 0) +
     (hasNightOwl ? 2.5 : 0) +
     (hasCasinoStrip ? 5.5 : 0);
 
@@ -2323,11 +2325,14 @@ export function evaluateCivTourism(
   }
   const ordMult =
     (hasNightMarkets ? 1.3 : 1.0) *
+    (hasNightlife24h ? 1.18 : 1.0) *
     (hasNightOwl ? 1.2 : 1.0) *
     (hasCasinoStrip ? 1.25 : 1.0);
   const timeFactor = nightMods.isNight
     ? Math.max(0.65, nightMods.nightFactor)
-    : nightMods.nightFactor * 0.5;
+    : hasNightlife24h
+      ? Math.max(0.35, nightMods.nightFactor * 0.65)
+      : nightMods.nightFactor * 0.5;
   const nightlifeGold = Number(
     (
       rawNightlife *
