@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateBusinessEcosystem } from '../sim/businessEcosystem.ts';
 import { evaluateCitySystems, jobsProvidedBy, type CitySystemsReport } from '../sim/citySystems.ts';
-import { computeEconomyBreakdown, pickArchetypeForZone, processZonesForCiv } from '../sim/civAi.ts';
+import {
+  computeEconomyBreakdown,
+  isArchetypeValidForZoneTier,
+  pickArchetypeForZone,
+  processZonesForCiv,
+} from '../sim/civAi.ts';
 import {
   STRUCTURE_DEFS,
   getFixedMultiTileDims,
@@ -547,6 +552,8 @@ describe('3. Tier-2 zoning stability', () => {
   it('pickArchetypeForZone at tier 2 never spawns Tier-3 structures across eras 1..5 in standard or tech_office districts', () => {
     const { world, civ } = makeSoloWorld(3);
     const techDist = addDistrict(world, civ.id, 1, 'tech_office');
+    const tourismDist = addDistrict(world, civ.id, 2, 'tourism_leisure');
+    const nightlifeDist = addDistrict(world, civ.id, 3, 'nightlife_quarter');
     civ.educationLevel = 95;
     civ.ordinances = { ...civ.ordinances, night_markets: true };
 
@@ -559,7 +566,7 @@ describe('3. Tier-2 zoning stability', () => {
 
     const zones: ReadonlyArray<'commercial' | 'industrial'> = ['commercial', 'industrial'];
     const eras: ReadonlyArray<number> = [1, 2, 3, 4, 5];
-    const districtIds: ReadonlyArray<number | null> = [null, techDist.id];
+    const districtIds: ReadonlyArray<number | null> = [null, techDist.id, tourismDist.id, nightlifeDist.id];
 
     for (const era of eras) {
       civ.era = era as EraId;
@@ -590,21 +597,36 @@ describe('3. Tier-2 zoning stability', () => {
             amenity: 80,
           },
         };
-        for (const districtId of districtIds) {
-          t.zone = zone;
-          t.zoneDensity = 2;
-          t.districtId = districtId;
-          for (let step = 0; step < 100; step++) {
-            const roll = step / 100;
-            const picked = pickArchetypeForZone(world, t, zone, 2, highDes, undefined, () => roll);
-            expect(
-              TIER3_FORBIDDEN.has(picked),
-              `era=${era} zone=${zone} tech=${districtId !== null} roll=${roll} spawned ${picked}`
-            ).toBe(false);
-            expect(
-              getStructureDensityTier(picked),
-              `era=${era} zone=${zone} picked=${picked} density tier`
-            ).toBeLessThanOrEqual(2);
+        const lowDes: Desirability = {
+          ...highDes,
+          score: 25,
+          tier: 1,
+          inputs: {
+            ...highDes.inputs,
+            landValue: 30,
+            transit: 10,
+            customerAccess: 10,
+            freightAccess: 10,
+            workerAccess: 10,
+          },
+        };
+        for (const des of [highDes, lowDes]) {
+          for (const districtId of districtIds) {
+            t.zone = zone;
+            t.zoneDensity = 2;
+            t.districtId = districtId;
+            for (let step = 0; step < 100; step++) {
+              const roll = step / 100;
+              const picked = pickArchetypeForZone(world, t, zone, 2, des, undefined, () => roll);
+              const where = `era=${era} zone=${zone} district=${districtId} des=${des.score} roll=${roll}`;
+              expect(TIER3_FORBIDDEN.has(picked), `${where} spawned ${picked}`).toBe(false);
+              expect(getStructureDensityTier(picked), `${where} picked=${picked} density tier`).toBeLessThanOrEqual(2);
+              // The picker's pool and the redevelopment validator must agree, or the lot churns.
+              expect(
+                isArchetypeValidForZoneTier(world, t, picked, zone, 2),
+                `${where} picked ${picked} but the validator rejects it at tier 2`
+              ).toBe(true);
+            }
           }
         }
       }

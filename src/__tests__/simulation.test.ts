@@ -997,7 +997,8 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     world.applyToolToTiles('zone_ind', [iSpot]);
 
     // Allow gradual construction of the initial zoned building plus density promotion & completion
-    for (let i = 0; i < 28; i++) {
+    // Gradual construction timeline: house done ~tick 12, townhouse upgrade starts ~tick 23 and is done ~tick 29.
+    for (let i = 0; i < 40; i++) {
       world.stepWorldTick();
       const rt = world.tiles[rSpot.y][rSpot.x];
       if (getStructureDensityTier(rt.structure) >= 2 && rt.buildProgress === 100) break;
