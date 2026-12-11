@@ -37,7 +37,7 @@ import {
   buildParisianBlock,
   buildPodiumTower,
 } from './archetypes.ts';
-import { cornerSide, coreFactor, hash01 } from './kit.ts';
+import { cornerSide, coreFactor, frontRot, hash01, resolveStyle } from './kit.ts';
 import {
   buildBandshell,
   buildBeauxArtsOpera,
@@ -70,7 +70,15 @@ import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
 import { pickExplicitWorldStyleVariant, pickOrganicWorldStyleVariant } from './worldStyles.ts';
 import { hasRealWorldDesigns, selectRealWorldDesign } from './realWorld/index.ts';
-import { COMMERCIAL_INDUSTRIAL_VARIANT_TYPES, pickCommercialIndustrialVariant } from './commercialIndustrialVariants.ts';
+import {
+  COMMERCIAL_INDUSTRIAL_VARIANT_TYPES,
+  pickCommercialIndustrialVariant,
+  selectCommercialIndustrialVariantEntry,
+} from './commercialIndustrialVariants.ts';
+import {
+  pickResidentialExpansionVariant,
+  selectResidentialExpansionEntry,
+} from './residentialExpansion.ts';
 import { stratifiedPick } from './spatialVariety.ts';
 
 export type LotBuilder = (lot: Lot) => void;
@@ -177,8 +185,8 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     case 'villa':
       // AD5 round 4: Prairie-school (era 3+) and Modernist (era 4+) villas; old town keeps its villas
       if (d === 'oldtown') return null;
-      if (lot.era >= 4 && v2 < 0.3) return buildModernistVilla;
-      if (lot.era >= 3 && v2 < 0.58) return buildPrairieVilla;
+      if (lot.era >= 4 && v2 < 0.2) return buildModernistVilla;
+      if (lot.era >= 3 && v2 < 0.4) return buildPrairieVilla;
       return null;
     case 'tavern':
       if (d === 'oldtown' && small && v2 < 0.4) return buildMixedUse;
@@ -307,6 +315,7 @@ const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'subst
 const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistrict) => LotBuilder | null> = [
   pickExtractionVariant, // lumber_camp, mine, forge (salts 411-419); never reads the district
   pickCommercialIndustrialVariant, // Commercial & industrial parks, companies, factories & warehouses (501-539)
+  pickResidentialExpansionVariant, // 30 expanded residential architectural designs (541-559)
   pickWorkshopVariant, // workshop, factory, early warehouse (421-429)
   pickHomeVariant, // house, villa, early townhouse / apartment (431-439)
   pickShopVariant, // market, bank, tavern, early emporium (441-449)
@@ -401,6 +410,56 @@ export function describeRealWorldBuilding(
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
   const d = selectRealWorldDesign(st, (salt) => hash01(tx, ty, salt), w * h, era, district, theme, tx, ty);
   return d ? { label: d.label, inspiredBy: d.inspiredBy } : null;
+}
+
+/**
+ * What the Living Inspector shows for a lot drawn with one of the 90 expanded RCI architectural designs
+ * (30 residential + 30 commercial + 30 industrial). Mirrors `pickVariant` exactly: skips explicit themes,
+ * real-world landmarks, and lots claimed upstream by `districtVariant`, guaranteeing 100% parity.
+ */
+export function describeRciExpansionBuilding(
+  st: StructureType,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  w: number,
+  h: number,
+  era: number,
+  level: number,
+  theme: DistrictArchTheme
+): { label: string; style: string } | null {
+  if (theme !== 'auto_era') return null;
+  const t = st as M2BuildingStructureType;
+  const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
+  const r = (salt: number) => hash01(tx, ty, salt);
+  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, tx, ty)) return null;
+  const tile = tiles[ty]?.[tx];
+  const rot = tile?.buildingRot ?? frontRot(tiles, tx, ty, w, h);
+  const probeLot = {
+    t: tile,
+    st,
+    tx,
+    ty,
+    w,
+    h,
+    era,
+    level,
+    theme,
+    style: resolveStyle(theme, era),
+    tiles,
+    f: { rot },
+    r,
+  } as unknown as Lot;
+  if (districtVariant(t, probeLot, district)) return null;
+  const comInd = selectCommercialIndustrialVariantEntry(st, tx, ty, era, level, district, theme, r);
+  if (comInd?.label && comInd.style) {
+    return { label: comInd.label, style: comInd.style };
+  }
+  const res = selectResidentialExpansionEntry(st, tx, ty, era, district, theme, r);
+  if (res) {
+    return { label: res.label, style: res.style };
+  }
+  return null;
 }
 
 export const BUILDING_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = Object.fromEntries(

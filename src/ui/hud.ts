@@ -50,7 +50,7 @@ import {
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
-import { describeRealWorldBuilding } from '../render3d/buildings/registry.ts';
+import { describeRciExpansionBuilding, describeRealWorldBuilding } from '../render3d/buildings/registry.ts';
 import { computeDistrictSummaries, getDistrictForTile, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
 import {
   computeDesirability,
@@ -2633,9 +2633,14 @@ export class HudView {
       district?.archTheme && isBuilt
         ? describeExplicitWorldStyleBuilding(tile.structure, anchorX, anchorY, mt.w, mt.h, tile.level, district.archTheme)
         : null;
+    const styleEra = tileStyleEra(tile.structureEra || ownerCiv?.era || 1, anchorX, anchorY);
     const realWorldInfo =
       !worldArchInfo && isBuilt
-        ? describeRealWorldBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, tileStyleEra(tile.structureEra || ownerCiv?.era || 1, anchorX, anchorY), district?.archTheme ?? 'auto_era')
+        ? describeRealWorldBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, styleEra, district?.archTheme ?? 'auto_era')
+        : null;
+    const rciArchInfo =
+      !worldArchInfo && !realWorldInfo && isBuilt
+        ? describeRciExpansionBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, styleEra, tile.level, district?.archTheme ?? 'auto_era')
         : null;
     const worldArchRow = worldArchInfo
       ? row(
@@ -2644,7 +2649,9 @@ export class HudView {
         )
       : realWorldInfo
         ? row('🏛️ Architecture', esc(`${realWorldInfo.label}, after ${realWorldInfo.inspiredBy}`))
-        : '';
+        : rciArchInfo
+          ? row('🏛️ Architecture', esc(`${rciArchInfo.label} (${rciArchInfo.style})`))
+          : '';
     const constructionInspectorRow =
       isBuilt && tile.buildProgress < 100
         ? row('🏗️ Construction', esc(formatConstructionInspectorSummary(tile, computeConstructionRate(state, ownerCiv, tile))))

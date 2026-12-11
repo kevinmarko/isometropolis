@@ -43,8 +43,11 @@ import {
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
 import { lorry, propForklift, propPallet } from './industrial.ts';
+import { dayGlassTint, WARM_LIT } from './world/shared.ts';
 import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
+import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
+import { INDUSTRIAL_EXPANSION_VARIANTS } from './industrialExpansion.ts';
 
 interface BuildCtx {
   f: Lot['f'];
@@ -88,7 +91,7 @@ export function buildColdStorageDepot(lot: Lot): void {
   f.rbox(f.b.s, u0, v1 + 0.002, u1, v1 + 0.012, Y0 + h - 0.044, 0.03, coldBlue);
   for (const du of [-hu * 0.5, 0, hu * 0.5]) {
     f.rbox(f.b.s, du - 0.08, v1 + 0.002, du + 0.08, v1 + 0.024, Y0, 0.11, coldBlue);
-    f.face(f.b.s, du, v1 + 0.024, 0, 1, -0.055, 0.055, Y0 + 0.01, Y0 + 0.095, wc(rgb('#262d36')), 0, 0.004);
+    f.face(f.b.s, du, v1 + 0.024, 0, 1, -0.055, 0.055, Y0 + 0.01, Y0 + 0.095, wc(rgb('#464e58')), 0, 0.004);
   }
   // Rooftop condenser bank + crisp perimeter parapet (5th-facade polish)
   const ry = Y0 + h + 0.005;
@@ -126,7 +129,7 @@ export function buildFulfillmentMegaCenter(lot: Lot): void {
   f.rbox(f.b.g, u0 + 0.08, v0 + 0.06, u1 - 0.08, (v0 + v1) * 0.5 - 0.14, ry + 0.004, 0.012, wc(rgb('#264266')));
   for (let i = 0; i < 4; i++) {
     const du = u0 + 0.16 + i * ((u1 - u0 - 0.32) / 3);
-    f.face(f.b.s, du, v1, 0, 1, -0.06, 0.06, Y0 + 0.01, Y0 + 0.095, wc(rgb('#282e34')), 0, 0.005);
+    f.face(f.b.s, du, v1, 0, 1, -0.06, 0.06, Y0 + 0.01, Y0 + 0.095, wc(rgb('#464e58')), 0, 0.005);
   }
   detail(f, () => {
     if (!boarded) {
@@ -146,11 +149,12 @@ export function buildUrbanSelfStorage(lot: Lot): void {
   const shutterCol = wc(pick([rgb('#e07324'), rgb('#288894'), rgb('#c83b36')], lot.r(502)));
   const concrete = wc(rgb('#d2d6dc'));
   f.rbox(f.b.s, u0, v0, u1, v1, Y0, h, concrete, { top: wc(rgb('#586068')) });
-  // Upper-floor backlit display glass corridor showing bright storage doors inside
+  // Upper-floor reflective display glass corridor with subtle shutter tint
+  const corridorGlass = dayGlassTint(wc(rgb('#527c92')), shutterCol, activeLit > 0, 0.2);
   for (const rowY of [Y0 + FLOOR_H * 1.15, Y0 + FLOOR_H * 2.0]) {
-    f.face(f.b.g, 0, v1, 0, 1, -(u1 - u0) * 0.44, (u1 - u0) * 0.44, rowY, rowY + 0.055, shutterCol, activeLit > 0 ? 0.21 : 0, 0.005);
+    f.face(f.b.g, 0, v1, 0, 1, -(u1 - u0) * 0.44, (u1 - u0) * 0.44, rowY, rowY + 0.055, corridorGlass, activeLit > 0 ? 0.21 : 0, 0.005);
   }
-  // Ground-floor row of colored roll-up bays + glazed corner leasing office
+  // Ground-floor row of colored roll-up bays + glazed corner leasing office with opaque metal roof cap
   for (let i = 0; i < 4; i++) {
     const du = u0 + 0.14 + i * ((u1 - u0 - 0.34) / 3);
     f.face(f.b.s, du, v1, 0, 1, -0.05, 0.05, Y0 + 0.01, Y0 + 0.09, shutterCol, 0, 0.005);
@@ -158,6 +162,7 @@ export function buildUrbanSelfStorage(lot: Lot): void {
   f.rbox(f.b.g, u1 - 0.22, v1 + 0.008, u1 - 0.02, v1 + 0.12, Y0, FLOOR_H * 1.05, wc(rgb('#5288a6')), {
     e: activeLit > 0 ? 0.2 : 0,
   });
+  f.rbox(f.b.m, u1 - 0.23, v1 + 0.004, u1 - 0.01, v1 + 0.13, Y0 + FLOOR_H * 1.05 + 0.002, 0.016, concrete);
   f.rbox(f.b.s, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, Y0 + h + 0.003, 0.024, shutterCol);
   detail(f, () => {
     if (!boarded) {
@@ -302,7 +307,7 @@ export function buildBrickParcelDepot(lot: Lot): void {
   pitchedRoof(f, u0, v0, u1, v1, Y0 + h + 0.018, 0.11, wc(rgb('#4d535c')), { kind: 'gable' });
   // Arched brick parcel portals along front + iron rain canopy
   for (const du of [-hu * 0.44, 0, hu * 0.44]) {
-    archFace(f, f.b.s, du, v1, 0, 1, 0, 0.08, Y0 + 0.01, Y0 + 0.12, wc(rgb('#2a2826')), 0, 0.006, 6);
+    archFace(f, f.b.s, du, v1, 0, 1, 0, 0.08, Y0 + 0.01, Y0 + 0.12, wc(rgb('#484644')), 0, 0.006, 6);
   }
   f.rbox(f.b.m, u0 + 0.04, v1 + 0.008, u1 - 0.04, v1 + 0.09, Y0 + 0.135, 0.012, wc(rgb('#3e464e')));
   windowRows(f, u0, v0, u1, v1, 0, [Y0 + FLOOR_H * 1.25], seed, {
@@ -461,7 +466,7 @@ export function buildSteelFabAnnex(lot: Lot): void {
   chimneyStack(f, u0 + 0.12, v0 + 0.12, Y0 + h, 0.26, wc(rgb('#787f88')), 0.048, !boarded && activeLit > 0);
   // High bay glazing + roll-up gate
   f.face(f.b.g, (u0 + u1) * 0.5, v1, 0, 1, -(u1 - u0) * 0.36, (u1 - u0) * 0.36, Y0 + h * 0.58, Y0 + h * 0.88, wc(rgb('#88aec4')), activeLit > 0 ? 0.2 : 0, 0.005);
-  f.face(f.b.s, (u0 + u1) * 0.5, v1, 0, 1, -0.1, 0.1, Y0 + 0.01, Y0 + 0.13, wc(rgb('#262a2e')), 0, 0.005);
+  f.face(f.b.s, (u0 + u1) * 0.5, v1, 0, 1, -0.1, 0.1, Y0 + 0.01, Y0 + 0.13, wc(rgb('#464e58')), 0, 0.005);
   // Outdoor steel I-beam & coil yard on east side
   for (const bv of [-hv * 0.46, -hv * 0.1, hv * 0.26]) {
     f.rbox(f.b.m, hu * 0.5, bv - 0.06, hu * 0.84, bv + 0.06, Y0, 0.042, wc(rgb('#8c96a0')));
@@ -547,9 +552,9 @@ export function buildMicrobreweryTapWorks(lot: Lot): void {
   const cream = wc(rgb('#e6dac4'));
   f.rbox(f.b.s, u0, v0, u1, v1, Y0, h, brick);
   pitchedRoof(f, u0, v0, u1, v1, Y0 + h, 0.1, wc(rgb('#424a52')), { kind: 'gable' });
-  // Tall arched brewhouse windows (smoked glass by day, warm copper-amber glow at night)
+  // Tall arched brewhouse windows (smoked glass by day, warm night schedule)
   for (const au of [u0 + (u1 - u0) * 0.28, u0 + (u1 - u0) * 0.72]) {
-    archFace(f, f.b.g, au, v1, 0, 1, 0, 0.085, Y0 + 0.05, Y0 + h * 0.76, wc(rgb('#4d5860')), activeLit > 0 ? 2.82 : 0, 0.006, 6);
+    archFace(f, f.b.g, au, v1, 0, 1, 0, 0.085, Y0 + 0.05, Y0 + h * 0.76, dayGlassTint(wc(rgb('#4d5860')), WARM_LIT, activeLit > 0, 0.15), activeLit > 0 ? 0.2 : 0, 0.006, 6);
   }
   // Copper kettle roof domes & outdoor galvanized malt silo on east side
   f.dome(f.b.m, (u0 + u1) * 0.5, Y0 + h + 0.08, 0, 0.08, copper, 8, 4, 0.75);
@@ -668,7 +673,7 @@ export function buildAutoStampingWorks(lot: Lot): void {
   // Wide press-bay roll-up doors + upper glazing
   f.face(f.b.g, 0, v1, 0, 1, -(u1 - u0) * 0.42, (u1 - u0) * 0.42, Y0 + h * 0.62, Y0 + h * 0.88, wc(rgb('#78a6c2')), activeLit > 0 ? 0.2 : 0, 0.005);
   for (const du of [-hu * 0.46, hu * 0.46]) {
-    f.face(f.b.s, du, v1, 0, 1, -0.1, 0.1, Y0 + 0.01, Y0 + 0.12, wc(rgb('#262b30')), 0, 0.005);
+    f.face(f.b.s, du, v1, 0, 1, -0.1, 0.1, Y0 + 0.01, Y0 + 0.12, wc(rgb('#464e58')), 0, 0.005);
   }
   detail(f, () => {
     if (!boarded) {
@@ -728,10 +733,11 @@ export function buildAerospaceHangarWorks(lot: Lot): void {
   f.barrelV(f.b.m, u0, u1, v0, v1, Y0 + h + 0.003, 0.16, wc(rgb('#aeb8c4')), 12, 0, navy);
   // Giant sliding hangar door in navy blue
   f.face(f.b.s, 0, v1, 0, 1, -(u1 - u0) * 0.38, (u1 - u0) * 0.38, Y0 + 0.01, Y0 + h * 0.88, navy, 0, 0.006);
-  // Side glass control loft
+  // Side glass control loft with opaque metal roof cap
   f.rbox(f.b.g, u1 - 0.22, v1 + 0.015, u1 - 0.02, hv * 0.56, Y0, FLOOR_H * 1.15, wc(rgb('#4d80a0')), {
     e: activeLit > 0 ? 0.2 : 0,
   });
+  f.rbox(f.b.m, u1 - 0.23, v1 + 0.01, u1 - 0.01, hv * 0.57, Y0 + FLOOR_H * 1.15 + 0.002, 0.016, silver);
   if (activeLit > 0) {
     f.box(f.b.e, 0, Y0 + h + 0.168, v1 - 0.04, 0.036, 0.016, 0.024, rgb('#ff5c5c'), { e: 3.92 });
   }
@@ -1472,6 +1478,8 @@ export function buildDomedGalleriaStore(lot: Lot): void {
 
 export interface ComIndVariantEntry {
   name: string;
+  label?: string;
+  style?: string;
   fn: LotBuilder;
   structures: readonly StructureType[];
   minEra: number;
@@ -1517,6 +1525,9 @@ export const COMMERCIAL_INDUSTRIAL_VARIANTS: readonly ComIndVariantEntry[] = [
   { name: 'biergartenHall', fn: buildBiergartenHall, structures: ['taproom', 'tavern'], minEra: 2 },
   { name: 'decoRooftopLounge', fn: buildDecoRooftopLounge, structures: ['cocktail_bar'], minEra: 3 },
   { name: 'domedGalleriaStore', fn: buildDomedGalleriaStore, structures: ['boutique_arcade', 'department_store', 'emporium'], minEra: 2 },
+  // Expanded commercial & industrial catalogs (+30 commercial, +30 industrial = 96 total)
+  ...COMMERCIAL_EXPANSION_VARIANTS,
+  ...INDUSTRIAL_EXPANSION_VARIANTS,
 ];
 
 const BY_STRUCT = new Map<StructureType, ComIndVariantEntry[]>();
@@ -1546,37 +1557,61 @@ const SHARED_DOWNSTREAM_TYPES = new Set<StructureType>([
   'freight_depot',
   'market',
   'tavern',
+  'bank',
   'emporium',
   'office_tower',
 ]);
 
-export function pickCommercialIndustrialVariant(
+export function selectCommercialIndustrialVariantEntry(
   st: StructureType,
-  lot: Lot,
-  d: VisualDistrict
-): LotBuilder | null {
+  tx: number,
+  ty: number,
+  era: number,
+  _level: number,
+  d: VisualDistrict,
+  theme: string,
+  r: (salt: number) => number
+): ComIndVariantEntry | null {
   if (d === 'oldtown' && !DISTRICT_FREE_GUARD.has(st)) return null;
-  // Preserve pinned level-3 explicit-theme silhouette coordinates for office_tower
-  if (st === 'office_tower' && (lot.level >= 3 || lot.theme !== 'auto_era')) return null;
+  // Preserve pinned explicit-theme silhouette coordinates (e.g. brick_art_deco) while letting
+  // auto_era office_tower lots of all levels showcase our mid- and high-rise commercial designs.
+  if (st === 'office_tower' && theme !== 'auto_era') return null;
   const all = BY_STRUCT.get(st);
   if (!all || all.length === 0) return null;
-  const eligible = all.filter((e) => lot.era >= e.minEra);
+  const eligible = all.filter((e) => era >= e.minEra);
   if (eligible.length === 0) return null;
 
   const salt = 509 + st.length * 13 + st.charCodeAt(0) * 7 + st.charCodeAt(st.length - 1) * 3;
   // For types that also have downstream AD5/SC3K pickers in this era, leave ~38% of lots for them
   // while stratifying the ~62% share across all eligible commercial/industrial park variants.
   // (warehouse has no downstream picker in era >= 3, so it gets full base+variant lattice stratification!)
-  const hasDownstream = SHARED_DOWNSTREAM_TYPES.has(st) && !(st === 'warehouse' && lot.era >= 3);
+  const hasDownstream = SHARED_DOWNSTREAM_TYPES.has(st) && !(st === 'warehouse' && era >= 3);
   if (hasDownstream) {
-    if (lot.r(508) >= 0.62) return null;
-    return eligible[stratifiedIndex(lot.tx, lot.ty, eligible.length, salt)].fn;
+    if (r(508) >= 0.62) return null;
+    return eligible[stratifiedIndex(tx, ty, eligible.length, salt)];
   }
 
   // Dedicated business/park types: include 1 slot for the base builder so base + all eligible variants
   // alternate cleanly across the 2D lattice with zero adjacent repeats.
   const totalSlots = eligible.length + 1;
-  const slot = stratifiedIndex(lot.tx, lot.ty, totalSlots, salt);
+  const slot = stratifiedIndex(tx, ty, totalSlots, salt);
   if (slot === 0) return null;
-  return eligible[slot - 1].fn;
+  return eligible[slot - 1];
+}
+
+export function pickCommercialIndustrialVariant(
+  st: StructureType,
+  lot: Lot,
+  d: VisualDistrict
+): LotBuilder | null {
+  return selectCommercialIndustrialVariantEntry(
+    st,
+    lot.tx,
+    lot.ty,
+    lot.era,
+    lot.level,
+    d,
+    lot.theme ?? 'auto_era',
+    lot.r
+  )?.fn ?? null;
 }
