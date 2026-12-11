@@ -264,7 +264,7 @@ function nauticalWindVane(f: Frame, u: number, y: number, v: number, height = 0.
 }
 
 // ============================================================================
-// 1. MARINA ARCHITECTURAL STYLES (4 distinct waterfront clubhouse styles)
+// 1. MARINA ARCHITECTURAL STYLES (6 distinct waterfront clubhouse styles)
 // ============================================================================
 
 export const MARINA_STYLES: readonly StyleDescriptor[] = [
@@ -272,6 +272,8 @@ export const MARINA_STYLES: readonly StyleDescriptor[] = [
   { id: 'marina_mediterranean', label: 'Riviera Harbor Club', style: 'Mediterranean Stucco' },
   { id: 'marina_nordic', label: 'Nordic Timber Boathouse', style: 'Scandinavian Waterfront' },
   { id: 'marina_glass_pavilion', label: 'Glass Yacht Pavilion', style: 'Contemporary Marina' },
+  { id: 'marina_venetian_lagoon', label: 'Venetian Lagoon Boathouse', style: 'Venetian Waterfront' },
+  { id: 'marina_art_deco_lido', label: 'Art Deco Lido Yacht Club', style: 'Streamline Moderne' },
 ];
 
 export function marinaStyleIndex(tx: number, ty: number): number {
@@ -433,6 +435,147 @@ export function buildMarinaClubhouseVariant(
     return true;
   }
 
+  if (styleIdx === 4) {
+    // Venetian Lagoon Boathouse: ochre stucco + terracotta hip roof, arched stone water-gate frame, striped Venetian café awning & paline poles
+    const ochre = wc(OCHRE), terra = wc(TERRACOTTA), white = wc(WHITE_TRIM), red = wc(FALUN_RED), trav = wc(TRAVERTINE);
+    const rY = windowedBlock(f, cu0, cv0, cu1, cv1, 0.014, 1, {
+      wall: ochre,
+      trim: white,
+      roof: terra,
+      bayW: 0.14,
+      lit: activeLit,
+      boarded,
+      parapet: false,
+      clutter: false,
+      bands: false,
+      entrance: false,
+    }, seed + 41);
+    pitchedRoof(f, cu0 - 0.016, cv0 - 0.016, cu1 + 0.016, cv1 + 0.016, rY, 0.088, terra, { kind: 'hip', overhang: 0 });
+    // Harbor clock dormer pediment, ridge cap & brass nautical wind-vane finial on terracotta hip roof
+    f.box(s, clubMidU, rY + 0.088, clubMidV, Math.max(0.08, (cu1 - cu0) * 0.34), 0.010, 0.014, white);
+    nauticalWindVane(f, clubMidU, rY + 0.098, clubMidV, 0.056);
+    f.box(s, clubMidU, rY + 0.002, cv1 - 0.008, 0.058, 0.046, 0.024, white);
+    f.gable(s, clubMidU, rY + 0.048, cv1 - 0.008, 0.064, 0.028, 0.018, terra, false, 0.003);
+    clockFace(f, clubMidU, cv1 + 0.006, 0, 1, rY + 0.025, 0.018, on);
+    // Arched Istrian-stone water-gate frame proud of seaward boathouse wall (cleanly below windowedBlock cornice)
+    const gateW = Math.min(0.15, (cu1 - cu0) * 0.34);
+    const gateH = Math.min(0.054, (rY - 0.064) * 0.68);
+    f.box(s, clubMidU - gateW * 0.5 - 0.011, 0.014, cv1 + 0.012, 0.022, gateH, 0.020, white);
+    f.box(s, clubMidU + gateW * 0.5 + 0.011, 0.014, cv1 + 0.012, 0.022, gateH, 0.020, white);
+    f.box(s, clubMidU, 0.014 + gateH, cv1 + 0.013, gateW + 0.050, 0.011, 0.022, white);
+    f.box(s, clubMidU, 0.014 + gateH + 0.011, cv1 + 0.012, gateW * 0.72, 0.008, 0.018, trav);
+    f.box(s, clubMidU, 0.014 + gateH + 0.001, cv1 + 0.026, 0.016, 0.020, 0.006, white);
+    f.box(s, clubMidU, 0.014, cv1 + 0.009, gateW - 0.004, gateH * 0.72, 0.006, wc(P.timber));
+    const fanGl = dayGlassTint(GLASS_SEA, WARM_LIT, on, 0.15);
+    f.box(f.b.g, clubMidU, 0.014 + gateH * 0.74, cv1 + 0.010, gateW * 0.76, gateH * 0.22, 0.005, fanGl, { e: on ? 0.38 : 0 });
+    // Waterfront stone arcade terrace shaded by a striped red-and-cream Venetian café awning + striped paline mooring poles
+    pad(f, tu0, cv0, tu1, cv1, trav, 0.014, 0.008);
+    const awU0 = tu0 + 0.008, awU1 = tu1 - 0.008;
+    const awV0 = cv0 + 0.028, awV1 = cv1 - 0.012;
+    const stripes = 5;
+    const stW = (awU1 - awU0) / stripes;
+    for (let i = 0; i < stripes; i++) {
+      const su0 = awU0 + i * stW + 0.001;
+      const su1 = awU0 + (i + 1) * stW - 0.001;
+      const stCol = i % 2 === 0 ? red : white;
+      f.rbox(s, su0, awV0, su1, awV1, 0.106, 0.013, stCol);
+      f.rbox(s, su0, awV1, su1, awV1 + 0.006, 0.098, 0.011, stCol);
+    }
+    detail(f, () => {
+      // Venetian limestone columns supporting the striped awning
+      for (const pu of [awU0 + 0.012, awU1 - 0.012]) {
+        for (const pv of [awV0 + 0.014, awV1 - 0.012]) {
+          f.cyl(s, pu, 0.022, pv, 0.008, 0.084, white, 6);
+        }
+      }
+      // Warm soffit lantern under striped awning & flanking water-gate sconces (`e = 2.75` ONLY when `on`)
+      if (on) {
+        f.box(f.b.e, terMidU, 0.094, terMidV, 0.018, 0.012, 0.018, WARM_LAMP, { e: 2.75 });
+      } else {
+        f.box(f.b.m, terMidU, 0.094, terMidV, 0.016, 0.010, 0.016, P.steelDark);
+      }
+      for (const side of [-1, 1]) {
+        const lu = clubMidU + side * (gateW * 0.5 + 0.032);
+        if (on) {
+          f.box(f.b.e, lu, 0.014 + gateH * 0.65, cv1 + 0.018, 0.011, 0.014, 0.010, WARM_LAMP, { e: 2.75 });
+        } else {
+          f.box(f.b.m, lu, 0.014 + gateH * 0.65, cv1 + 0.018, 0.011, 0.014, 0.010, P.steelDark);
+        }
+      }
+      for (const pu of [tu0 + 0.04, terMidU, tu1 - 0.04]) {
+        f.cyl(s, pu, 0.022, cv1 + 0.036, 0.009, 0.042, red, 6);
+        f.cyl(s, pu, 0.064, cv1 + 0.036, 0.009, 0.024, white, 6);
+        f.cyl(s, pu, 0.088, cv1 + 0.036, 0.009, 0.022, red, 6);
+        f.cyl(f.b.m, pu, 0.11, cv1 + 0.036, 0.011, 0.008, P.gold, 6);
+      }
+      bistroTableSet(lot, f, terMidU, terMidV, 0.022, white, terra);
+      coastalPlanterUrn(lot, f, cu1 - 0.024, cv1 + 0.018, 0.014, TRAVERTINE, false, CORAL);
+    });
+    if (!boarded) {
+      lampPost(f, tu1 - 0.02, cv1 + 0.056, 0.014, 0.105, on);
+      flagPole(f, cu0 + 0.04, cv1 + 0.048, 0.014, 0.16, civCol);
+    }
+    return true;
+  }
+
+  if (styleIdx === 5) {
+    // Art Deco Lido Yacht Club: white stucco, seafoam-teal speed-stripes, streamline chrome speed-rails, nautical mast & deck umbrella
+    const white = wc(WHITE_TRIM), teal = wc(TURQUOISE), glCol = dayGlassTint(GLASS_SEA, COOL_LIT, on, 0.14);
+    const clubH = FLOOR_H * 1.42;
+    f.rbox(s, cu0, cv0, cu1, cv1, 0.014, clubH, white);
+    f.rbox(f.b.g, cu0 + 0.024, cv1 - 0.002, cu1 - 0.024, cv1 + 0.004, 0.014 + 0.022, clubH - 0.044, glCol, { e: on ? 0.19 : 0 });
+    const rY = 0.014 + clubH;
+    // Streamline cantilevered teal cornice band + recessed white upper observation bridge + chrome mast
+    f.rbox(s, cu0 - 0.018, cv0 - 0.014, cu1 + 0.018, cv1 + 0.024, rY, 0.018, teal, { top: white });
+    f.rbox(s, cu0 + 0.04, cv0 + 0.03, cu1 - 0.04, cv1 - 0.03, rY + 0.018, 0.068, white);
+    f.rbox(s, cu0 + 0.034, cv0 + 0.024, cu1 - 0.034, cv1 - 0.024, rY + 0.086, 0.012, teal);
+    // Tall streamline brushed-chrome nautical mast with yardarm & steady cyan beacon
+    f.cyl(f.b.m, clubMidU, rY + 0.098, clubMidV, 0.007, 0.094, P.steel, 6, 0.002);
+    f.box(f.b.m, clubMidU, rY + 0.156, clubMidV, 0.086, 0.005, 0.005, P.steel);
+    if (on) {
+      f.box(f.b.e, clubMidU, rY + 0.192, clubMidV, 0.015, 0.015, 0.015, rgb('#9cf0ff'), { e: 2.82 });
+    } else {
+      f.cyl(f.b.m, clubMidU, rY + 0.192, clubMidV, 0.008, 0.010, P.steelDark, 6);
+    }
+    pad(f, tu0, cv0, tu1, cv1, white, 0.014, 0.008);
+    detail(f, () => {
+      // Streamline horizontal chrome speed-rails wrapping the upper observation sun-deck perimeter
+      const railU0 = cu0 - 0.008, railU1 = cu1 + 0.008, railV0 = cv0 - 0.004, railV1 = cv1 + 0.014;
+      for (const ry of [rY + 0.032, rY + 0.044]) {
+        f.rbox(f.b.m, railU0, railV1 - 0.003, railU1, railV1 + 0.003, ry, 0.0045, P.steel);
+        f.rbox(f.b.m, railU0 - 0.003, railV0, railU0 + 0.003, railV1 - 0.004, ry, 0.0045, P.steel);
+        f.rbox(f.b.m, railU1 - 0.003, railV0, railU1 + 0.003, railV1 - 0.004, ry, 0.0045, P.steel);
+      }
+      for (const su of [railU0, clubMidU, railU1]) {
+        f.box(f.b.m, su, rY + 0.018, railV1, 0.005, 0.030, 0.005, P.steelDark);
+      }
+      for (const sv of [railV0, clubMidV]) {
+        f.box(f.b.m, railU0, rY + 0.018, sv, 0.005, 0.030, 0.005, P.steelDark);
+        f.box(f.b.m, railU1, rY + 0.018, sv, 0.005, 0.030, 0.005, P.steelDark);
+      }
+      // Front-facing chrome-bezel nautical portholes on upper bridge + streamline chrome speed stripes
+      for (const pu of [clubMidU - 0.044, clubMidU + 0.044]) {
+        f.box(f.b.m, pu, rY + 0.036, cv1 - 0.027, 0.028, 0.026, 0.006, P.steel);
+        f.box(f.b.g, pu, rY + 0.040, cv1 - 0.023, 0.018, 0.018, 0.004, glCol, { e: on ? 0.19 : 0 });
+      }
+      for (const sy of [rY + 0.068, rY + 0.078]) {
+        f.box(f.b.m, clubMidU, sy, cv1 - 0.027, (cu1 - cu0) * 0.68, 0.004, 0.005, P.steel);
+      }
+      sunLoungerSpot(lot, f, terMidU - 0.04, terMidV + 0.055, TURQUOISE, WHITE_TRIM);
+      sunLoungerSpot(lot, f, terMidU + 0.04, terMidV + 0.055, CORAL, WHITE_TRIM);
+    });
+    if (!boarded) {
+      // Vibrant Art Deco lido deck parasol umbrella shading the white sun-terrace
+      parasol(f, terMidU, cv0 + (cv1 - cv0) * 0.34, 0.022, wc(CORAL));
+      if (on) {
+        f.box(f.b.e, clubMidU, rY + 0.004, cv1 + 0.026, (cu1 - cu0) * 0.72, 0.008, 0.006, rgb('#9cf0ff'), { e: 2.8 });
+      }
+      flagPole(f, tu1 - 0.025, cv1 + 0.05, 0.014, 0.18, civCol);
+      lampPost(f, tu0 + 0.03, cv1 - 0.02, 0.022, 0.10, on);
+    }
+    return true;
+  }
+
   // Style 3: Contemporary Glass Yacht Pavilion: cantilevered white roof, reflective glazing, steel mullions & deck loungers
   const white = wc(P.white);
   const teak = wc(CIV.teak);
@@ -488,13 +631,14 @@ export function buildMarinaClubhouseVariant(
 }
 
 // ============================================================================
-// 2. FERRY TERMINAL ARCHITECTURAL STYLES (3 distinct passenger terminal looks)
+// 2. FERRY TERMINAL ARCHITECTURAL STYLES (4 distinct passenger terminal looks)
 // ============================================================================
 
 export const FERRY_STYLES: readonly StyleDescriptor[] = [
   { id: 'ferry_classic_customs', label: 'Maritime Customs Terminal', style: 'Classic Harbor' },
   { id: 'ferry_modern_catamaran', label: 'Glass-Canopy Catamaran Hub', style: 'Contemporary Marine' },
   { id: 'ferry_victorian_slip', label: 'Victorian Brick Ferry Slip', style: 'Heritage Waterfront' },
+  { id: 'ferry_nordic_timber', label: 'Nordic Timber & Glass Ferry Pavilion', style: 'Scandinavian Marine' },
 ];
 
 export function ferryStyleIndex(tx: number, ty: number): number {
@@ -527,6 +671,63 @@ export function buildFerryPavilionVariant(
   const u0 = -hu + 0.07, u1 = hu - 0.07, v0 = -hv + 0.06, v1 = 0.06;
   const spanU = u1 - u0;
   const midV = (v0 + v1) * 0.5;
+
+  if (styleIdx === 3) {
+    // Nordic Timber & Glass Ferry Pavilion: sawtooth glulam cedar roof peaks, weathered copper cladding, timber gangway canopy & harbor seating
+    const cedar = wc(CEDAR), copper = wc(P.copper), white = wc(WHITE_TRIM), glCol = dayGlassTint(GLASS_SEA, WARM_LIT, on, 0.14);
+    const hallH = FLOOR_H * 1.65;
+    f.rbox(s, u0, v0, u1, v1, 0.014, 0.026, wc(P.limestone[2]));
+    f.rbox(f.b.g, u0 + 0.012, v0 + 0.012, u1 - 0.012, v1 - 0.012, 0.04, hallH - 0.026, glCol, { e: on ? 0.21 : 0 });
+    const roofY = 0.014 + hallH;
+    const bays = Math.max(3, Math.min(5, Math.round(spanU / 0.22)));
+    const bW = spanU / bays;
+    for (let i = 0; i < bays; i++) {
+      const bu0 = u0 + i * bW;
+      const bu1 = bu0 + bW - 0.005;
+      const bMidU = (bu0 + bu1) * 0.5;
+      pitchedRoof(f, bu0, v0 - 0.012, bu1, v1 + 0.018, roofY, 0.068, i % 2 === 0 ? copper : shade(copper, 0.92), { kind: 'gable', ridgeU: false, overhang: 0 });
+      f.rbox(s, bMidU - 0.005, v0 - 0.013, bMidU + 0.005, v1 + 0.019, roofY + 0.068, 0.007, white);
+      detail(f, () => {
+        f.box(s, bu0 + 0.006, 0.042, v1 - 0.002, 0.01, hallH - 0.032, 0.01, cedar);
+        f.box(s, bu0 + 0.006, 0.042, v0 + 0.002, 0.01, hallH - 0.032, 0.01, cedar);
+      });
+    }
+    nauticalWindVane(f, 0, roofY + 0.075, midV, 0.056);
+    // Sheltered seaward glulam timber gangway canopy + glazed skylight strip projecting cleanly toward boarding pier
+    const ganW = Math.min(0.24, spanU * 0.36);
+    const canH = roofY - 0.034;
+    for (const side of [-1, 1]) {
+      f.box(s, side * (ganW * 0.5 - 0.012), 0.014, v1 + 0.078, 0.014, canH - 0.014, 0.014, cedar);
+    }
+    f.rbox(s, -ganW * 0.5 - 0.014, v1 + 0.004, ganW * 0.5 + 0.014, v1 + 0.094, canH, 0.014, cedar, { top: copper });
+    f.rbox(f.b.g, -ganW * 0.36, v1 + 0.022, ganW * 0.36, v1 + 0.076, canH + 0.014, 0.010, glCol, { e: on ? 0.21 : 0 });
+    // Timber departure board & warm harbor fascia strip (strictly proud of glass & cleanly above gangway canopy)
+    f.rbox(s, u0 - 0.008, v1 + 0.004, u1 + 0.008, v1 + 0.024, roofY - 0.016, 0.014, cedar);
+    if (on) {
+      f.box(f.b.e, 0, roofY - 0.014, v1 + 0.028, spanU * 0.45, 0.012, 0.006, WARM_LAMP, { e: 2.8 });
+    }
+    clockFace(f, 0, v1 + 0.028, 0, 1, roofY + 0.026, 0.022, on);
+    detail(f, () => {
+      // Warm Nordic gangway post lanterns (`e = 2.75` ONLY when `on`)
+      for (const side of [-1, 1]) {
+        const lu = side * (ganW * 0.5 - 0.012);
+        if (on) {
+          f.box(f.b.e, lu, canH - 0.022, v1 + 0.090, 0.012, 0.016, 0.010, WARM_LAMP, { e: 2.75 });
+        } else {
+          f.box(f.b.m, lu, canH - 0.022, v1 + 0.090, 0.012, 0.016, 0.010, P.steelDark);
+        }
+      }
+      // Sheltered cedar harbor waiting benches & evergreen quay planters flanking the gangway entry
+      if (!boarded) {
+        const seatU = Math.min(hu - 0.14, ganW * 0.5 + 0.095);
+        bench(f, -seatU, v1 + 0.044, true, 0.014);
+        bench(f, seatU, v1 + 0.044, true, 0.014);
+        coastalPlanterUrn(lot, f, -hu + 0.095, v1 + 0.044, 0.014, CEDAR, true);
+        coastalPlanterUrn(lot, f, hu - 0.095, v1 + 0.044, 0.014, CEDAR, true);
+      }
+    });
+    return true;
+  }
 
   if (styleIdx === 1) {
     // Modern Glass-Canopy Catamaran Hub: reflective hall, structural roof ribs, skylight ridge, V-columns & arrival board
@@ -635,7 +836,7 @@ export function buildFerryPavilionVariant(
 }
 
 // ============================================================================
-// 3. BEACH BOARDWALK ARCHITECTURAL STYLES (4 distinct coastal boardwalk styles)
+// 3. BEACH BOARDWALK ARCHITECTURAL STYLES (6 distinct coastal boardwalk styles)
 // ============================================================================
 
 export const BOARDWALK_STYLES: readonly StyleDescriptor[] = [
@@ -643,6 +844,8 @@ export const BOARDWALK_STYLES: readonly StyleDescriptor[] = [
   { id: 'boardwalk_victorian_promenade', label: 'Victorian Seaside Promenade', style: 'Victorian Resort' },
   { id: 'boardwalk_mediterranean_esplanade', label: 'Mediterranean Coastal Esplanade', style: 'Riviera Promenade' },
   { id: 'boardwalk_tropical_tiki', label: 'Tropical Tiki & Palms Boardwalk', style: 'Island Resort' },
+  { id: 'boardwalk_pacific_cedar', label: 'Pacific Northwest Cedar Pier', style: 'Coastal Timber' },
+  { id: 'boardwalk_art_deco_lido', label: 'Art Deco Oceanfront Lido', style: 'Streamline Moderne' },
 ];
 
 export function boardwalkStyleIndex(tx: number, ty: number): number {
@@ -914,6 +1117,144 @@ export function buildBeachBoardwalkVariant(
     return true;
   }
 
+  if (styleIdx === 4) {
+    // Pacific Northwest Cedar Pier: weathered cedar planks, zinc & cedar tidepool pavilion, coastal pine planters, carved pier archway & kayaks
+    const cedar = wc(CEDAR), cedarDark = shade(cedar, 0.82), zinc = wc(ZINC), moss = wc(rgb('#5a7a42'));
+    const pineA = wc(CYPRESS_GREEN), pineB = wc(rgb('#3c7844')), pineC = wc(rgb('#49884f'));
+    pad(f, bwU0, bwV0, bwU1, bwV1, cedar, 0.022, 0.02);
+    f.rbox(s, bwU0, bwV1, bwU1, bwV1 + 0.014, 0.022, 0.02, cedarDark);
+    f.box(s, 0, 0.005, bwV1 + 0.038, Math.min(0.28, bwSpanU * 0.36), 0.017, 0.052, cedarDark);
+    const pavW = Math.min(0.42, bwSpanU * 0.48);
+    const pavH = FLOOR_H * 1.15;
+    const pavU0 = -pavW * 0.5, pavU1 = pavW * 0.5;
+    f.rbox(s, pavU0, bwV0 + 0.018, pavU1, bwV1 - 0.018, 0.042, pavH, cedarDark);
+    const glCol = dayGlassTint(GLASS_SEA, WARM_LIT, on, 0.15);
+    f.rbox(f.b.g, pavU0 + 0.02, bwV1 - 0.022, pavU1 - 0.02, bwV1 - 0.014, 0.056, pavH * 0.62, glCol, { e: on ? 0.34 : 0 });
+    pitchedRoof(f, pavU0 - 0.022, bwV0 + 0.006, pavU1 + 0.022, bwV1 - 0.006, 0.042 + pavH, 0.072, zinc, { kind: 'gable', ridgeU: true, overhang: 0.01 });
+    f.box(s, 0, 0.042 + pavH + 0.072, bwCenterV, pavW + 0.044, 0.008, 0.012, wc(WHITE_TRIM));
+    // Sculpted coastal pine/cedar planters flanking the boardwalk steps (unmistakable PNW conifer silhouette)
+    const planU = Math.min(hu - 0.14, Math.max(0.25, pavW * 0.5 + 0.12));
+    const planV = bwV1 + 0.095;
+    for (const su of [-planU, planU]) {
+      f.box(s, su, 0.004, planV, 0.088, 0.024, 0.088, cedarDark, { top: moss });
+      f.cyl(s, su, 0.028, planV, 0.010, 0.052, cedar, 6, 0.007);
+      f.cyl(s, su, 0.064, planV, 0.048, 0.040, pineA, 7, 0.018);
+      f.cyl(s, su, 0.098, planV, 0.036, 0.036, pineB, 7, 0.012);
+      f.cyl(s, su, 0.128, planV, 0.024, 0.032, pineC, 6, 0.004);
+    }
+    // Carved Pacific Northwest cedar timber pier archway framing the seaward pier approach (strictly inside lot bounds!)
+    const archV = hv - 0.075;
+    for (const su of [-0.098, 0.098]) {
+      f.box(s, su, 0.004, archV, 0.026, 0.152, 0.026, cedar);
+      detail(f, () => {
+        f.box(s, su, 0.044, archV, 0.032, 0.012, 0.032, cedarDark);
+        f.box(s, su, 0.082, archV, 0.032, 0.012, 0.032, wc(TURQUOISE));
+        f.box(s, su, 0.118, archV, 0.032, 0.012, 0.032, wc(OCHRE));
+      });
+    }
+    f.box(s, 0, 0.156, archV, 0.268, 0.022, 0.036, cedarDark);
+    f.gable(s, 0, 0.178, archV, 0.288, 0.056, 0.036, zinc, true, 0.006);
+    if (on) {
+      f.box(f.b.e, 0, 0.136, archV, 0.018, 0.020, 0.018, WARM_LAMP, { e: 2.8 });
+    } else {
+      f.box(f.b.m, 0, 0.136, archV, 0.016, 0.018, 0.016, P.steelDark);
+    }
+    const sandV = Math.min(hv - 0.16, bwV1 + 0.24);
+    detail(f, () => {
+      // Weathered cedar rear boardwalk railing
+      const rPosts = Math.max(3, Math.round(bwSpanU / 0.26) + 1);
+      for (let i = 0; i < rPosts; i++) {
+        const pu = bwU0 + 0.03 + ((bwSpanU - 0.06) * i) / Math.max(1, rPosts - 1);
+        f.box(s, pu, 0.042, bwV0 + 0.014, 0.012, 0.044, 0.012, cedarDark);
+      }
+      f.box(s, 0, 0.080, bwV0 + 0.014, bwSpanU - 0.05, 0.009, 0.014, cedar);
+      const rackU = Math.min(bwU1 - 0.12, pavU1 + 0.11);
+      if (rackU + 0.05 < bwU1) {
+        f.box(s, rackU, 0.042, bwCenterV, 0.014, 0.055, 0.072, cedarDark);
+        f.box(s, rackU, 0.054, bwCenterV, 0.10, 0.014, 0.022, wc(CORAL));
+        f.box(s, rackU, 0.076, bwCenterV, 0.10, 0.014, 0.022, wc(PASTEL_SUN));
+      }
+      bench(f, -Math.min(bwU1 - 0.12, pavU1 + 0.11), bwCenterV, true, 0.042);
+      for (const rx of [-hu + 0.16, hu - 0.16]) {
+        f.cyl(s, rx, 0.004, sandV, 0.046, 0.028, wc(P.limestone[3]), 7, 0.032);
+        f.cyl(s, rx + 0.032, 0.004, sandV + 0.02, 0.03, 0.02, moss, 6, 0.018);
+      }
+      if (bigLot) {
+        for (const cx of [-hu + 0.18, hu - 0.18]) {
+          f.cyl(s, cx, 0.004, hv - 0.18, 0.010, 0.056, cedar, 6, 0.007);
+          f.cyl(s, cx, 0.048, hv - 0.18, 0.052, 0.046, pineA, 7, 0.018);
+          f.cyl(s, cx, 0.088, hv - 0.18, 0.036, 0.042, pineB, 7, 0.006);
+        }
+      }
+    });
+    if (!boarded) {
+      lampPost(f, bwU0 + 0.09, bwV1 - 0.024, 0.042, 0.105, on);
+      lampPost(f, bwU1 - 0.09, bwV1 - 0.024, 0.042, 0.105, on);
+    }
+    boardwalkPier(f, hv, wSide, cedar, cedarDark, cedarDark, cedar, boarded, on, false);
+    return true;
+  }
+
+  if (styleIdx === 5) {
+    // Art Deco Oceanfront Lido: cream terrazzo promenade, turquoise inlay, curved pastel signage fin, lifeguard stand & striped umbrellas
+    const cream = wc(WHITE_TRIM), turq = wc(TURQUOISE), coral = wc(CORAL), mint = wc(PASTEL_MINT);
+    pad(f, bwU0, bwV0, bwU1, bwV1, cream, 0.022, 0.02);
+    f.flat(s, bwU0 + 0.03, bwV0 + 0.04, bwU1 - 0.03, bwV1 - 0.04, 0.044, turq);
+    f.flat(s, bwU0 + 0.055, bwV0 + 0.065, bwU1 - 0.055, bwV1 - 0.065, 0.046, cream);
+    f.box(s, 0, 0.005, bwV1 + 0.032, Math.min(0.30, bwSpanU * 0.40), 0.017, 0.056, cream);
+    const cabW = Math.min(0.42, bwSpanU * 0.46);
+    const cabH = FLOOR_H * 1.18;
+    const cabTop = 0.046 + cabH;
+    f.rbox(s, -cabW * 0.5, bwV0 + 0.02, cabW * 0.5, bwV1 - 0.022, 0.046, cabH, cream);
+    // Art Deco glazed front bay windows on cabana
+    const lidoGl = dayGlassTint(GLASS_SEA, COOL_LIT, on, 0.15);
+    f.rbox(f.b.g, -cabW * 0.34, bwV1 - 0.020, cabW * 0.34, bwV1 - 0.015, 0.064, cabH * 0.56, lidoGl, { e: on ? 0.19 : 0 });
+    f.rbox(s, -cabW * 0.5 - 0.016, bwV0 + 0.014, cabW * 0.5 + 0.016, bwV1 - 0.004, cabTop, 0.016, turq, { top: cream });
+    // Sculpted stepped & curved Art Deco pastel signage fin rising proudly from cabana roof
+    const finBase = cabTop + 0.016;
+    f.rbox(s, -cabW * 0.32, bwV0 + 0.032, cabW * 0.32, bwV1 - 0.034, finBase, 0.024, mint);
+    f.rbox(s, -cabW * 0.18, bwV0 + 0.038, cabW * 0.18, bwV1 - 0.040, finBase + 0.024, 0.034, coral);
+    f.box(s, 0, finBase + 0.058, bwCenterV, 0.038, 0.056, 0.092, cream);
+    f.box(s, 0, finBase + 0.114, bwCenterV, 0.032, 0.022, 0.068, turq);
+    f.cyl(s, 0, finBase + 0.136, bwCenterV, 0.018, 0.016, coral, 8, 0.004);
+    detail(f, () => {
+      for (const ry of [finBase + 0.068, finBase + 0.084, finBase + 0.100]) {
+        f.box(f.b.m, 0, ry, bwCenterV, 0.044, 0.004, 0.086, P.steel);
+      }
+    });
+    if (on) {
+      f.box(f.b.e, 0, cabTop + 0.004, bwV1 - 0.002, cabW * 0.72, 0.008, 0.006, rgb('#9cf0ff'), { e: 2.8 });
+      f.box(f.b.e, 0, finBase + 0.062, bwCenterV + 0.049, 0.018, 0.066, 0.006, rgb('#ffb6c1'), { e: 2.8 });
+    } else {
+      f.box(s, 0, finBase + 0.062, bwCenterV + 0.049, 0.018, 0.066, 0.006, turq);
+    }
+    const sandV = Math.min(hv - 0.24, bwV1 + 0.20);
+    const spotN = bigLot ? 4 : 2;
+    for (let i = 0; i < spotN; i++) {
+      const su = -hu + 0.2 + ((hu * 2 - 0.4) * i) / Math.max(1, spotN - 1);
+      if (!boarded) parasol(f, su, sandV, 0.006, i % 2 === 0 ? coral : mint);
+      sunLoungerSpot(lot, f, su + 0.045, sandV + 0.016, i % 2 === 0 ? TURQUOISE : PASTEL_SUN, WHITE_TRIM);
+    }
+    // Art Deco pastel oceanfront lifeguard stand overlooking the surf + South Beach corner palm
+    const lgU = hu - Math.min(0.15, hu * 0.28);
+    const lgV = hv - Math.min(0.15, (hv - bwV1) * 0.24);
+    lifeguardChair(lot, f, lgU, lgV, WHITE_TRIM, CORAL);
+    detail(f, () => {
+      // Pastel-mint Art Deco sun canopy over lifeguard stand
+      for (const du of [-0.022, 0.022]) {
+        f.box(s, lgU + du, 0.081, lgV - 0.020, 0.006, 0.056, 0.006, cream);
+      }
+      f.box(s, lgU, 0.137, lgV - 0.004, 0.064, 0.009, 0.058, mint, { top: cream });
+    });
+    coastalPalm(lot, f, -hu + palmIn, hv - palmIn, pScale * 0.92, (lot.tx * 9 + lot.ty * 5) & 63);
+    if (!boarded) {
+      lampPost(f, bwU0 + 0.09, bwV1 - 0.024, 0.042, 0.11, on);
+      lampPost(f, bwU1 - 0.09, bwV1 - 0.024, 0.042, 0.11, on);
+    }
+    boardwalkPier(f, hv, wSide, cream, wc(TRAVERTINE), wc(P.limestone[2]), turq, boarded, on, true);
+    return true;
+  }
+
   // Style 3: Tropical Tiki & Palms Boardwalk: driftwood deck, overhanging thatched tiki bar, twin palm clusters, surfboard rack & bamboo tiki torches
   const drift = wc(DRIFTWOOD);
   const driftDark = wc(shade(DRIFTWOOD, 0.84));
@@ -1027,7 +1368,7 @@ export function buildBeachBoardwalkVariant(
 }
 
 // ============================================================================
-// 4. NEIGHBORHOOD POCKET PARK ARCHITECTURAL STYLES (6 distinct pocket park looks)
+// 4. NEIGHBORHOOD POCKET PARK ARCHITECTURAL STYLES (9 distinct pocket park looks)
 // ============================================================================
 
 export const POCKET_PARK_STYLES: readonly StyleDescriptor[] = [
@@ -1037,6 +1378,9 @@ export const POCKET_PARK_STYLES: readonly StyleDescriptor[] = [
   { id: 'park_amphitheater_pergola', label: 'Neighborhood Pergola Amphitheater', style: 'Community Pocket Park' },
   { id: 'park_community_orchard', label: 'Community Raised-Bed Garden', style: 'Urban Allotment Park' },
   { id: 'park_sculpture_chess', label: 'Sculpture & Chess Terrace', style: 'Modern Pocket Plaza' },
+  { id: 'park_dog_agility', label: 'Dog Park & Agility Lawn', style: 'Neighborhood Dog Run' },
+  { id: 'park_victorian_conservatory', label: 'Botanical Glass Conservatory', style: 'Victorian Pocket Greenhouse' },
+  { id: 'park_heritage_rose_sundial', label: 'Heritage Rose Garden & Sundial', style: 'Botanical Parterre Park' },
 ];
 
 export function pocketParkStyleIndex(tx: number, ty: number, variant = 0): number {
@@ -1218,6 +1562,207 @@ export function buildPocketParkCenterpiece(lot: Lot, styleIdx: number, ck: numbe
       f.box(s, -0.022 * ck, 0.016, tv, 0.044, 0.026, 0.026, wc(P.wood), { top: wc(P.woodLight) });
       f.box(s, 0.028 * ck, 0.016, tv, 0.032, 0.022, 0.028, wc(CEDAR), { top: soil });
     });
+    return true;
+  }
+
+  if (styleIdx === 6) {
+    // Dog Park & Agility Lawn: timber-fenced woodchip yard, weathered shade bench arbor, A-frame ramp, weave poles, jump hoop & water bowl
+    const mulch = wc(rgb('#b89468')), timber = wc(CEDAR), weathered = wc(DRIFTWOOD), blue = wc(COBALT), sun = wc(PASTEL_SUN), white = wc(WHITE_TRIM);
+    f.rbox(s, -0.17 * ck, -0.15 * ck, 0.17 * ck, 0.15 * ck, 0.016, 0.008, mulch);
+    // Core silhouette: Agility A-frame ramp (back-left), weathered timber shade-bench arbor (back-right) & timber entry gate arch
+    f.box(s, -0.072 * ck, 0.024, -0.052 * ck, 0.095 * ck, 0.024, 0.044 * ck, blue);
+    f.box(s, -0.072 * ck, 0.048, -0.052 * ck, 0.052 * ck, 0.028, 0.042 * ck, sun);
+    // Weathered timber shade bench + slatted sun-arbor canopy in back-right corner
+    const shU = 0.068 * ck, shV = -0.092 * ck;
+    for (const du of [-0.042 * ck, 0.042 * ck]) {
+      for (const dv of [-0.026 * ck, 0.026 * ck]) {
+        f.box(s, shU + du, 0.024, shV + dv, 0.008, 0.072, 0.008, weathered);
+      }
+    }
+    f.box(s, shU, 0.096, shV, 0.102 * ck, 0.009, 0.068 * ck, timber, { top: weathered });
+    // Front timber dog-park entrance arch spanning the gate opening
+    for (const gu of [-0.058 * ck, 0.058 * ck]) {
+      f.box(s, gu, 0.024, 0.145 * ck, 0.010, 0.080, 0.010, timber);
+    }
+    f.box(s, 0, 0.104, 0.145 * ck, 0.132 * ck, 0.012, 0.014, weathered);
+    detail(f, () => {
+      bench(f, shU, shV, true, 0.024);
+      for (const sv of [-0.145 * ck, 0.145 * ck]) {
+        for (const su of [-0.16 * ck, -0.06 * ck, 0.06 * ck, 0.16 * ck]) {
+          if (sv > 0 && Math.abs(su) < 0.08 * ck) continue;
+          f.box(s, su, 0.024, sv, 0.009, 0.036, 0.009, timber);
+        }
+        if (sv < 0) {
+          f.box(s, 0, 0.052, sv, 0.32 * ck, 0.006, 0.007, timber);
+        } else {
+          f.box(s, -0.11 * ck, 0.052, sv, 0.095 * ck, 0.006, 0.007, timber);
+          f.box(s, 0.11 * ck, 0.052, sv, 0.095 * ck, 0.006, 0.007, timber);
+        }
+      }
+      for (const su of [-0.16 * ck, 0.16 * ck]) {
+        f.box(s, su, 0.052, 0, 0.007, 0.006, 0.29 * ck, timber);
+      }
+      // Slalom agility weave poles (4 alternating cobalt & white poles on low timber rail in front-left quadrant)
+      f.box(s, -0.075 * ck, 0.024, 0.068 * ck, 0.112 * ck, 0.006, 0.012, weathered);
+      for (let i = 0; i < 4; i++) {
+        const pu = (-0.120 + i * 0.030) * ck;
+        f.cyl(s, pu, 0.030, 0.068 * ck, 0.004, 0.054, i % 2 === 0 ? blue : white, 6);
+        f.cyl(s, pu, 0.084, 0.068 * ck, 0.0045, 0.008, i % 2 === 0 ? sun : wc(CORAL), 6);
+      }
+      // Low agility balance seesaw plank in central lawn clearing
+      f.cyl(s, -0.012 * ck, 0.024, 0.016 * ck, 0.009, 0.016, weathered, 5);
+      f.box(s, -0.012 * ck, 0.040, 0.016 * ck, 0.082 * ck, 0.007, 0.020 * ck, sun);
+      // Agility jump hoop frame on +u
+      f.box(s, 0.092 * ck, 0.024, 0.005 * ck, 0.008, 0.072, 0.008, white);
+      f.box(s, 0.092 * ck, 0.024, 0.075 * ck, 0.008, 0.072, 0.008, white);
+      f.box(s, 0.092 * ck, 0.092, 0.040 * ck, 0.008, 0.008, 0.078 * ck, wc(CORAL));
+      // Hydrant & brimming steel drinking water bowl station
+      f.cyl(s, 0.020 * ck, 0.024, 0.092 * ck, 0.012, 0.028, wc(CORAL), 6);
+      f.cyl(s, 0.020 * ck, 0.052, 0.092 * ck, 0.014, 0.005, wc(CORAL), 6, 0.006);
+      f.cyl(f.b.m, 0.060 * ck, 0.024, 0.092 * ck, 0.018, 0.009, P.steel, 8);
+      f.cyl(f.b.g, 0.060 * ck, 0.033, 0.092 * ck, 0.014, 0.002, AQUA_POND, 8);
+    });
+    if (on) {
+      f.box(f.b.e, -0.058 * ck, 0.116, 0.145 * ck, 0.014, 0.014, 0.014, WARM_LAMP, { e: 2.8 });
+      f.box(f.b.e, 0.058 * ck, 0.116, 0.145 * ck, 0.014, 0.014, 0.014, WARM_LAMP, { e: 2.8 });
+    }
+    return true;
+  }
+
+  if (styleIdx === 7) {
+    // Victorian Glass Conservatory Pocket Park: open-arched iron-and-glass greenhouse with visible interior palm greenery & ornate gilded finial
+    const white = wc(WHITE_TRIM), stone = wc(P.limestone[1]), glCol = dayGlassTint(GLASS_SEA, WARM_LIT, on, 0.15);
+    const frond = wc(PALM_FROND), frondTip = wc(PALM_FROND_TIP), hedge = wc(P.hedge);
+    f.rbox(s, -0.17 * ck, -0.15 * ck, 0.17 * ck, 0.15 * ck, 0.016, 0.012, stone);
+    // White conservatory perimeter dwarf walls with open front entry portal so interior greenery stays clearly visible
+    f.rbox(s, -0.115 * ck, -0.088 * ck, 0.115 * ck, -0.074 * ck, 0.028, 0.020, white);
+    f.rbox(s, -0.115 * ck, -0.074 * ck, -0.101 * ck, 0.074 * ck, 0.028, 0.020, white);
+    f.rbox(s, 0.101 * ck, -0.074 * ck, 0.115 * ck, 0.074 * ck, 0.028, 0.020, white);
+    f.rbox(s, -0.115 * ck, 0.074 * ck, -0.038 * ck, 0.088 * ck, 0.028, 0.020, white);
+    f.rbox(s, 0.038 * ck, 0.074 * ck, 0.115 * ck, 0.088 * ck, 0.028, 0.020, white);
+    // Interior miniature botanical palm tree & fern greenery visible through open arched conservatory bays
+    f.cyl(s, 0, 0.028, 0, 0.024 * ck, 0.022, wc(TERRACOTTA), 9, 0.029 * ck);
+    f.cyl(s, 0, 0.050, 0, 0.008 * ck, 0.042 * ck, wc(PALM_TRUNK), 7, 0.005 * ck);
+    const palmY = 0.050 + 0.040 * ck;
+    f.box(s, 0, palmY, 0, 0.092 * ck, 0.008, 0.022 * ck, frond);
+    f.box(s, 0, palmY + 0.009, 0, 0.022 * ck, 0.008, 0.076 * ck, frondTip);
+    f.cyl(s, 0, palmY + 0.017, 0, 0.024 * ck, 0.014, frond, 6, 0.008 * ck);
+    detail(f, () => {
+      for (const side of [-1, 1]) {
+        f.cyl(s, side * 0.056 * ck, 0.028, -0.006 * ck, 0.020 * ck, 0.026 * ck, hedge, 7, 0.012 * ck);
+        f.box(s, side * 0.056 * ck, 0.028 + 0.026 * ck, -0.006 * ck, 0.010, 0.007, 0.010, side < 0 ? wc(LOTUS_PINK) : wc(PASTEL_SUN));
+      }
+    });
+    // Open cast-iron perimeter columns + upper glazed transom ribbon & corner sidelights (frames the interior palm!)
+    const arcH = 0.074 * ck;
+    const rY = 0.048 + arcH;
+    for (const pu of [-0.108 * ck, 0.108 * ck]) {
+      for (const pv of [-0.081 * ck, 0, 0.081 * ck]) {
+        f.box(s, pu, 0.048, pv, 0.008, arcH, 0.008, white);
+      }
+    }
+    for (const pu of [-0.038 * ck, 0.038 * ck]) {
+      f.box(s, pu, 0.048, 0.081 * ck, 0.008, arcH, 0.008, white);
+      f.box(s, pu, 0.048, -0.081 * ck, 0.008, arcH, 0.008, white);
+    }
+    // Glazed upper conservatory frieze transoms + flanking rear/front glass sidelight panels
+    const transY = 0.048 + 0.050 * ck;
+    const transH = 0.024 * ck;
+    f.rbox(f.b.g, -0.103 * ck, 0.077 * ck, 0.103 * ck, 0.083 * ck, transY, transH, glCol, { e: on ? 0.34 : 0 });
+    f.rbox(f.b.g, -0.103 * ck, -0.083 * ck, 0.103 * ck, -0.077 * ck, transY, transH, glCol, { e: on ? 0.34 : 0 });
+    f.rbox(f.b.g, -0.111 * ck, -0.076 * ck, -0.105 * ck, 0.076 * ck, transY, transH, glCol, { e: on ? 0.34 : 0 });
+    f.rbox(f.b.g, 0.105 * ck, -0.076 * ck, 0.111 * ck, 0.076 * ck, transY, transH, glCol, { e: on ? 0.34 : 0 });
+    for (const side of [-1, 1]) {
+      const su0 = side < 0 ? -0.102 * ck : 0.044 * ck;
+      const su1 = side < 0 ? -0.044 * ck : 0.102 * ck;
+      f.rbox(f.b.g, su0, 0.078 * ck, su1, 0.082 * ck, 0.048, 0.049 * ck, glCol, { e: on ? 0.34 : 0 });
+      f.rbox(f.b.g, su0, -0.082 * ck, su1, -0.078 * ck, 0.048, 0.049 * ck, glCol, { e: on ? 0.34 : 0 });
+    }
+    // Conservatory cornice, stepped glazed upper lantern cupola, gable crest & ornate gilded Victorian roof finial
+    f.rbox(s, -0.118 * ck, -0.090 * ck, 0.118 * ck, 0.090 * ck, rY, 0.010, white);
+    f.rbox(f.b.g, -0.084 * ck, -0.058 * ck, 0.084 * ck, 0.058 * ck, rY + 0.010, 0.040 * ck, glCol, { e: on ? 0.36 : 0 });
+    const gableY = rY + 0.010 + 0.040 * ck;
+    f.gable(s, 0, gableY, 0, 0.172 * ck, 0.120 * ck, 0.028 * ck, white, true, 0.006);
+    const peakY = gableY + 0.028 * ck;
+    f.box(f.b.m, 0, peakY, 0, 0.114 * ck, 0.008, 0.006, P.gold);
+    f.cyl(f.b.m, 0, peakY + 0.008, 0, 0.014 * ck, 0.012, P.gold, 8);
+    f.cyl(f.b.m, 0, peakY + 0.020, 0, 0.006 * ck, 0.036 * ck, P.gold, 6, 0.0015);
+    f.box(f.b.m, 0, peakY + 0.032, 0, 0.026 * ck, 0.004, 0.004, P.gold);
+    if (on) {
+      f.box(f.b.e, 0, rY - 0.016, 0, 0.026 * ck, 0.014 * ck, 0.026 * ck, WARM_LAMP, { e: 2.75 });
+    }
+    detail(f, () => {
+      // Corner eave finials, upper lantern corner mullions & flanking terracotta botanical urns
+      for (const fu of [-0.112 * ck, 0.112 * ck]) {
+        for (const fv of [-0.084 * ck, 0.084 * ck]) {
+          f.cyl(s, fu, rY + 0.010, fv, 0.007, 0.014, white, 6, 0.002);
+        }
+      }
+      for (const mu of [-0.085 * ck, 0, 0.085 * ck]) {
+        f.box(s, mu, rY + 0.010, 0.060 * ck, 0.005, 0.040 * ck, 0.005, white);
+        f.box(s, mu, rY + 0.010, -0.060 * ck, 0.005, 0.040 * ck, 0.005, white);
+      }
+      coastalPlanterUrn(lot, f, -0.145 * ck, 0.12 * ck, 0.028, P.terracotta, false, LOTUS_PINK);
+      coastalPlanterUrn(lot, f, 0.145 * ck, -0.12 * ck, 0.028, P.terracotta, false, PASTEL_SUN);
+    });
+    return true;
+  }
+
+  if (styleIdx === 8) {
+    // Heritage Rose Garden & Sundial: geometric brick-edged rose parterres crowned by 4 trellised corner rose archways framing a brass armillary sundial
+    const brick = wc(TERRACOTTA), stone = wc(P.limestone[1]), white = wc(WHITE_TRIM);
+    const roseA = wc(CORAL), roseB = wc(PASTEL_PINK), foliage = wc(rgb('#4d8338'));
+    f.rbox(s, -0.175 * ck, -0.175 * ck, 0.175 * ck, 0.175 * ck, 0.016, 0.01, stone);
+    // Central limestone pedestal & sculpted intersecting brass armillary sundial
+    f.cyl(s, 0, 0.026, 0, 0.056 * ck, 0.014, white, 8);
+    f.cyl(s, 0, 0.04, 0, 0.024 * ck, 0.062 * ck, stone, 8, 0.018 * ck);
+    const dialY = 0.04 + 0.062 * ck;
+    f.cyl(f.b.m, 0, dialY, 0, 0.032 * ck, 0.008, P.gold, 8);
+    f.box(f.b.m, 0, dialY + 0.008, 0, 0.044 * ck, 0.032 * ck, 0.005, P.gold);
+    f.box(f.b.m, 0, dialY + 0.008, 0, 0.005, 0.032 * ck, 0.044 * ck, P.gold);
+    f.cyl(f.b.m, 0, dialY + 0.040 * ck, 0, 0.010 * ck, 0.016 * ck, P.gold, 9, 0.002);
+    // Cardinal limestone garden stepping stones framing the sundial paths
+    detail(f, () => {
+      for (const [pu, pv] of [[-0.105 * ck, 0], [0.105 * ck, 0], [0, -0.105 * ck], [0, 0.105 * ck]]) {
+        f.cyl(s, pu, 0.026, pv, 0.019 * ck, 0.004, white, 7);
+      }
+    });
+    // 4 brick-edged corner rose parterres each framed by a white trellised rose archway draped in climbing blooms
+    for (const su of [-1, 1]) {
+      for (const sv of [-1, 1]) {
+        const bu = su * 0.105 * ck;
+        const bv = sv * 0.105 * ck;
+        f.box(s, bu, 0.026, bv, 0.095 * ck, 0.012, 0.095 * ck, brick);
+        f.box(s, bu, 0.038, bv, 0.076 * ck, 0.018, 0.076 * ck, foliage);
+        // Trellised corner rose archway framing each bed cleanly around the central sundial
+        for (const du of [-0.042 * ck, 0.042 * ck]) {
+          f.box(s, bu + du, 0.038, bv, 0.006, 0.068, 0.008, white);
+        }
+        f.box(s, bu, 0.106, bv, 0.096 * ck, 0.008, 0.014, white);
+        f.box(s, bu, 0.114, bv, 0.056 * ck, 0.008, 0.014, white);
+        f.box(s, bu, 0.122, bv, 0.068 * ck, 0.011, 0.020, foliage);
+        detail(f, () => {
+          // Fine trellis side crossbars & climbing rose blooms on archway + parterre rose shrubs
+          for (const du of [-0.042 * ck, 0.042 * ck]) {
+            f.box(s, bu + du, 0.064, bv, 0.008, 0.004, 0.022, white);
+            f.box(s, bu + du, 0.086, bv, 0.008, 0.004, 0.022, white);
+          }
+          f.box(s, bu - 0.018 * ck, 0.133, bv, 0.012, 0.008, 0.012, roseA);
+          f.box(s, bu + 0.018 * ck, 0.133, bv, 0.012, 0.008, 0.012, roseB);
+          f.cyl(s, bu - 0.018 * ck, 0.056, bv - 0.014 * ck, 0.014 * ck, 0.012, roseA, 6);
+          f.cyl(s, bu + 0.018 * ck, 0.056, bv + 0.014 * ck, 0.014 * ck, 0.012, roseB, 6);
+          f.cyl(s, bu, 0.058, bv, 0.012 * ck, 0.014, wc(PASTEL_SUN), 6);
+        });
+      }
+    }
+    detail(f, () => {
+      bench(f, 0, -0.155 * ck, true, 0.026);
+      bench(f, 0, 0.155 * ck, true, 0.026);
+    });
+    if (on) {
+      f.box(f.b.e, 0, 0.044, 0.058 * ck, 0.022, 0.012, 0.012, WARM_LAMP, { e: 2.75 });
+      f.box(f.b.e, 0, 0.044, -0.058 * ck, 0.022, 0.012, 0.012, WARM_LAMP, { e: 2.75 });
+    }
     return true;
   }
 

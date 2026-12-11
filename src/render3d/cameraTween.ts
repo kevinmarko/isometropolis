@@ -16,7 +16,67 @@ import * as THREE from 'three';
 import type { CameraState } from '../types.ts';
 import { syncIsoCamera, towardCameraDir } from './isoCamera.ts';
 
-export const ROTATION_TWEEN_MS = 300;
+export const ROTATION_TWEEN_MS = 340;
+
+/**
+ * Scales tween duration gracefully across partial reversals (<90°), standard 90° turns, and stacked >90° retargets
+ * (e.g. double-tapping Q/E for 180°):
+ *   - Single 90° steps stay at exact `baseDurMs`.
+ *   - Partial turns / mid-flight reversals scale down gently (`>= 0.45x`) so reversing feels snappy, not sluggish.
+ *   - Stacked >90° turns scale up (up to `1.55x`) so 180° swings don't whip at 2x angular velocity.
+ */
+export function scaleDurationForYaw(yawRad: number, baseDurMs = ROTATION_TWEEN_MS): number {
+  const safeBase = Number.isFinite(baseDurMs) ? baseDurMs : ROTATION_TWEEN_MS;
+  const turns = Number.isFinite(yawRad) ? Math.abs(yawRad) / (Math.PI / 2) : 1;
+  let mult: number;
+  if (turns < 0.99) {
+    mult = Math.max(0.45, Math.sqrt(turns));
+  } else if (turns <= 1.001) {
+    mult = 1;
+  } else {
+    mult = Math.min(1.55, 1 + (turns - 1) * 0.55);
+  }
+  return Math.max(1, Math.round(safeBase * mult));
+}
+
+/**
+ * Continuous visual compass heading in degrees (0 = N, 90 = E, 180 = S, 270 = W) matching the swung camera.
+ * Uses the exact same sign convention as `yawDeltaForRotation` so the HUD compass needle sweeps smoothly
+ * alongside the 3D city with zero jump across the 360°/0° seam.
+ */
+export function compassDegreesForView(rot: number, viewYawRad = 0): number {
+  const safeRot = Number.isFinite(rot) ? Math.trunc(rot) : 0;
+  const safeYaw = Number.isFinite(viewYawRad) ? viewYawRad : 0;
+  const baseDeg = (((safeRot % 4) + 4) % 4) * 90;
+  return baseDeg + (safeYaw * 180) / Math.PI;
+}
+
+const BASE_TOWARD_X = [1, 1, -1, -1] as const;
+const BASE_TOWARD_Z = [1, -1, -1, 1] as const;
+
+/**
+ * Zero-allocation horizontal vector from look target toward the camera, rotated by `viewYaw` (radians about +Y).
+ * Writes `(dx, dz)` into `out.x, out.y` and is safe against non-finite inputs.
+ */
+export function visualTowardCameraDirInto(rot: number, viewYaw: number, out: THREE.Vector2): THREE.Vector2 {
+  const r = Number.isFinite(rot) ? (((Math.trunc(rot) % 4) + 4) % 4) : 0;
+  const dx = BASE_TOWARD_X[r];
+  const dz = BASE_TOWARD_Z[r];
+  if (!viewYaw || !Number.isFinite(viewYaw)) return out.set(dx, dz);
+  const c = Math.cos(viewYaw);
+  const s = Math.sin(viewYaw);
+  return out.set(dx * c + dz * s, -dx * s + dz * c);
+}
+
+/** Horizontal vector from look target toward the camera, rotated by `viewYaw` (radians about +Y). */
+export function visualTowardCameraDir(rot: number, viewYaw = 0): [number, number] {
+  const r = Number.isFinite(rot) ? (((Math.trunc(rot) % 4) + 4) % 4) : 0;
+  const [dx, dz] = towardCameraDir(r);
+  if (!viewYaw || !Number.isFinite(viewYaw)) return [dx, dz];
+  const c = Math.cos(viewYaw);
+  const s = Math.sin(viewYaw);
+  return [dx * c + dz * s, -dx * s + dz * c];
+}
 
 const _Y = new THREE.Vector3(0, 1, 0);
 const _rel = new THREE.Vector3();
@@ -82,8 +142,11 @@ export class RotationTween {
       this.offX0 = off.x;
       this.offZ0 = off.z;
     }
+    if (Math.abs(this.yaw0) < 1e-9) this.yaw0 = 0;
+    if (Math.abs(this.offX0) < 1e-6) this.offX0 = 0;
+    if (Math.abs(this.offZ0) < 1e-6) this.offZ0 = 0;
     this.startMs = nowMs;
-    this.durMs = Math.max(1, durMs);
+    this.durMs = scaleDurationForYaw(this.yaw0, durMs);
     this.running = this.yaw0 !== 0 || this.offX0 !== 0 || this.offZ0 !== 0;
   }
 
@@ -108,6 +171,19 @@ export class RotationTween {
   public offsetAt(nowMs: number): GroundOffset {
     const k = this.remaining(nowMs);
     return k > 0 ? { x: this.offX0 * k, z: this.offZ0 * k } : { x: 0, z: 0 };
+  }
+
+  /** Zero-allocation variant of `offsetAt` for per-frame render loops. */
+  public offsetAtInto(nowMs: number, out: GroundOffset): GroundOffset {
+    const k = this.remaining(nowMs);
+    if (k > 0) {
+      out.x = this.offX0 * k;
+      out.z = this.offZ0 * k;
+    } else {
+      out.x = 0;
+      out.z = 0;
+    }
+    return out;
   }
 
   public active(nowMs: number): boolean {
@@ -141,10 +217,11 @@ export class RotationTween {
  * `offset`. `target` is not modified.
  */
 export function applyViewYaw(camera: THREE.OrthographicCamera, target: THREE.Vector3, yaw: number, offset?: GroundOffset): void {
-  const ox = offset?.x ?? 0;
-  const oz = offset?.z ?? 0;
-  if (!yaw && !ox && !oz) return;
-  _rel.copy(camera.position).sub(target).applyAxisAngle(_Y, yaw);
+  const safeYaw = Number.isFinite(yaw) ? yaw : 0;
+  const ox = offset && Number.isFinite(offset.x) ? offset.x : 0;
+  const oz = offset && Number.isFinite(offset.z) ? offset.z : 0;
+  if (!safeYaw && !ox && !oz) return;
+  _rel.copy(camera.position).sub(target).applyAxisAngle(_Y, safeYaw);
   _look.set(target.x + ox, target.y, target.z + oz);
   camera.position.copy(_look).add(_rel);
   camera.lookAt(_look);

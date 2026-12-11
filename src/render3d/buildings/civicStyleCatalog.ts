@@ -1,17 +1,20 @@
 /**
- * Civic & Transit Architectural Style Catalog (25 distinct 3D building styles).
+ * Civic & Transit Architectural Style Catalog (30 distinct 3D building styles).
  *
  * Adds rich multi-era architectural variety for the 5 everyday civic/transit anchors:
- *   - Schools (5 styles): Georgian Brick Academy, Victorian Slate Grammar, Mid-Century Courtyard,
- *     Nordic Timber Pavilion, Mediterranean Cloister
- *   - Hospitals (5 styles): Beaux-Arts Pavilion, Art Deco Medical Center, Alpine Sun-Terrace Sanatorium,
- *     Glass Atrium Medical Tower, Collegiate Brick Infirmary
- *   - Fire Stations (5 styles): Romanesque Brick Engine House, Art Deco Terracotta Fire Hall,
- *     Mid-Century Cantilevered Firehouse, Alpine Timber & Stone Brigade, Glass-Bay Civic Fire Station
- *   - Police Stations (5 styles): Beaux-Arts Precinct House, Edwardian Brick Constabulary,
- *     Art Deco Limestone HQ, Modernist Brise-Soleil Precinct, Nordic Brick & Timber Station
- *   - Train Stations (5 styles): Victorian Barrel-Vault Station, Beaux-Arts Union Depot,
- *     Art Deco Streamline Terminal, Alpine Timber Chalet Depot, Contemporary Glass-Canopy Hub
+ *   - Schools (6 styles): Georgian Brick Academy, Victorian Slate Grammar, Mid-Century Courtyard,
+ *     Nordic Timber Pavilion, Mediterranean Cloister, Japanese Timber & Courtyard Academy
+ *   - Hospitals (6 styles): Beaux-Arts Pavilion, Art Deco Medical Center, Alpine Sun-Terrace Sanatorium,
+ *     Glass Atrium Medical Tower, Collegiate Brick Infirmary, Nordic Biophilic Healing Pavilion
+ *   - Fire Stations (6 styles): Romanesque Brick Engine House, Art Deco Terracotta Fire Hall,
+ *     Mid-Century Cantilevered Firehouse, Alpine Timber & Stone Brigade, Glass-Bay Civic Fire Station,
+ *     Dutch Step-Gable Brick Firehouse
+ *   - Police Stations (6 styles): Beaux-Arts Precinct House, Edwardian Brick Constabulary,
+ *     Art Deco Limestone HQ, Modernist Brise-Soleil Precinct, Nordic Brick & Timber Station,
+ *     Mediterranean Archway Constabulary
+ *   - Train Stations (6 styles): Victorian Barrel-Vault Station, Beaux-Arts Union Depot,
+ *     Art Deco Streamline Terminal, Alpine Timber Chalet Depot, Contemporary Glass-Canopy Hub,
+ *     Mid-Century Folded-Plate Terminal
  *
  * All builders obey the renderer invariants:
  *   - Merged vertex-color batches only (f.b.s / f.b.g / f.b.m / f.b.e), zero per-building meshes.
@@ -2169,41 +2172,621 @@ function buildTrainContemporaryHub(lot: Lot): void {
   finishTrainStation(lot);
 }
 
+/** 26. Japanese Timber & Courtyard Academy: cedar timber-frame eaves, plaster walls, engawa veranda, stone toro lanterns & cherry-blossom courtyard. */
+function buildSchoolJapanese(lot: Lot): void {
+  const c = mkC(lot, 223);
+  const { f, s, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const plaster = wc(rgb('#f0eadb')), cedar = wc(CEDAR), slate = wc(SLATE_LIFT), stone = wc(P.limestone[1]);
+  const blossom = wc(rgb('#f0a8b8')), warmLit = wc(WARM_GLOW), gold = wc(P.gold);
+  const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.gravel), curb: stone, h: 0.008 });
+  // Front lawn + school playground court along +v (spaced cleanly to leave a landscaped engawa forecourt)
+  const courtV0 = Math.max(0.12, hv * 0.24);
+  const courtV1 = hv - 0.05;
+  if (courtV1 - courtV0 > 0.13) {
+    schoolCourtYard(c, -hu + 0.06, courtV0, hu - 0.06, courtV1, py, rgb('#789464'));
+  }
+  const u0 = -hu + 0.07, u1 = hu - 0.07, v0 = -hv + 0.06, v1 = courtV0 - 0.14;
+  const spanU = u1 - u0, spanV = Math.max(0.22, v1 - v0);
+  const midU = (u0 + u1) * 0.5, midV = (v0 + v1) * 0.5;
+  plinth(f, u0 - 0.012, v0 - 0.012, u1 + 0.012, v1 + 0.012, py, 0.024, stone);
+  const baseY = py + 0.024;
+  const roofY = windowedBlock(f, u0, v0, u1, v1, baseY, 2, {
+    wall: plaster,
+    trim: cedar,
+    roof: slate,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+  }, seed);
+  // Signature warm cedar timber posts + engawa wooden veranda deck cleanly proud of stone plinth
+  const pentY = baseY + FLOOR_H * 0.96;
+  f.rbox(s, u0 - 0.015, v1 + 0.013, u1 + 0.015, v1 + 0.052, py + 0.004, 0.018, cedar);
+  // Stepped granite veranda entry stones (kutsu-nugi-ishi) leading out from central karahafu entry
+  f.rbox(s, midU - 0.064, v1 + 0.053, midU + 0.064, v1 + 0.080, py + 0.003, 0.012, stone);
+  f.rbox(s, midU - 0.048, v1 + 0.083, midU + 0.048, v1 + 0.108, py + 0.003, 0.007, shade(stone, 1.06));
+  detail(f, () => {
+    const posts = Math.max(3, Math.round(spanU / 0.14));
+    for (let i = 0; i <= posts; i++) {
+      const pu = u0 + (spanU * i) / posts;
+      f.box(s, pu, py + 0.022, v1 + 0.044, 0.01, pentY - (py + 0.022), 0.01, cedar);
+    }
+    // Lower veranda pent roof canopy (strictly between ground and 2nd floor windows)
+    f.rbox(s, u0 - 0.02, v1 + 0.006, u1 + 0.02, v1 + 0.058, pentY, 0.014, slate, { top: shade(slate, 1.12) });
+  });
+  // Overhanging Japanese hipped-gable roof with pale cedar eave soffit fascia
+  const hipH = Math.min(0.16, spanV * 0.42);
+  f.rbox(s, u0 - 0.03, v0 - 0.03, u1 + 0.03, v1 + 0.03, roofY, 0.016, cedar);
+  pitchedRoof(f, u0 - 0.032, v0 - 0.032, u1 + 0.032, v1 + 0.032, roofY + 0.016, hipH, slate, { kind: 'hip', overhang: 0 });
+  // Crisp white ridge beam + sculpted upturned onigawara end-caps & gilded shachihoko ridge finials
+  const ridgeY = roofY + 0.016 + hipH;
+  const ridgeLen = Math.max(0.16, Math.min(spanU * 0.48, Math.abs(spanU - spanV) + 0.06));
+  f.box(s, midU, ridgeY, midV, ridgeLen, 0.014, 0.016, wc(P.white));
+  f.cyl(m, midU, ridgeY + 0.014, midV, 0.011, 0.012, gold, 6, 0.005);
+  for (const side of [-1, 1]) {
+    const ru = midU + side * (ridgeLen * 0.5 + 0.009);
+    f.box(s, ru, ridgeY - 0.004, midV, 0.022, 0.026, 0.026, slate);
+    f.box(m, ru, ridgeY + 0.022, midV, 0.012, 0.015, 0.012, gold);
+    f.cyl(m, ru + side * 0.005, ridgeY + 0.037, midV, 0.007, 0.014, gold, 6, 0.002);
+  }
+  // Central entrance karahafu gable porch + cedar columns & warm hanging paper lantern
+  const pW = Math.min(0.15, spanU * 0.28);
+  const porchY = baseY + FLOOR_H * 1.14;
+  f.box(s, midU, porchY, v1 + 0.056, pW + 0.026, 0.012, 0.044, cedar);
+  f.gable(s, midU, porchY + 0.012, v1 + 0.056, pW + 0.034, 0.050, 0.034, slate, false, 0.006);
+  detail(f, () => {
+    for (const side of [-1, 1]) {
+      f.box(s, midU + side * (pW * 0.5 + 0.006), py + 0.003, v1 + 0.064, 0.011, porchY - (py + 0.003), 0.011, cedar);
+    }
+    f.box(s, midU, porchY + 0.046, v1 + 0.056, 0.012, 0.010, 0.048, wc(P.white));
+  });
+  if (on) {
+    f.box(e, midU, baseY + FLOOR_H * 0.78, v1 + 0.056, 0.024, 0.022, 0.02, warmLit, { e: 2.75 });
+  } else {
+    f.box(s, midU, baseY + FLOOR_H * 0.78, v1 + 0.056, 0.022, 0.020, 0.018, plaster);
+  }
+  // Courtyard stone planter with flowering cherry-blossom tree & traditional sculpted stone toro lantern(s)
+  if (!boarded && hu >= 0.42) {
+    const cu = -hu + 0.11, cv = v1 + 0.092;
+    f.cyl(s, cu, py + 0.003, cv, 0.036, 0.02, stone, 8);
+    f.cyl(s, cu, py + 0.023, cv, 0.009, 0.072, cedar, 5);
+    f.cyl(s, cu, py + 0.086, cv, 0.044, 0.034, blossom, 8, 0.028);
+    f.cyl(s, cu + 0.016, py + 0.106, cv - 0.01, 0.03, 0.026, shade(blossom, 1.08), 7, 0.012);
+    // Traditional Japanese stone toro courtyard lantern(s) flanking the stepped veranda entry
+    const toroUs = hu >= 0.7 ? [midU - pW * 0.5 - 0.09, midU + pW * 0.5 + 0.09] : [midU + pW * 0.5 + 0.085];
+    for (const tu of toroUs) {
+      const tv = v1 + 0.092;
+      f.cyl(s, tu, py + 0.003, tv, 0.021, 0.010, stone, 6);
+      f.cyl(s, tu, py + 0.013, tv, 0.011, 0.038, shade(stone, 0.94), 6, 0.009);
+      f.cyl(s, tu, py + 0.051, tv, 0.019, 0.008, stone, 6);
+      if (on) {
+        f.box(e, tu, py + 0.059, tv, 0.018, 0.020, 0.018, warmLit, { e: 2.75 });
+      } else {
+        f.box(s, tu, py + 0.059, tv, 0.016, 0.020, 0.016, plaster);
+      }
+      f.cyl(s, tu, py + 0.079, tv, 0.030, 0.020, stone, 6, 0.006);
+      detail(f, () => {
+        f.cyl(s, tu, py + 0.099, tv, 0.007, 0.010, shade(stone, 1.08), 6, 0.002);
+      });
+    }
+    flagPole(f, hu - 0.075, v1 + 0.092, py, 0.16, lot.civCol);
+    bikeRack(c, hu - 0.165, v1 + 0.092, py);
+  }
+}
+
+/** 27. Nordic Biophilic Healing Pavilion Hospital: cedar fins, warm glass conservatory atrium, lush healing roof garden, skylight monitor & helipad. */
+function buildHospitalNordic(lot: Lot): void {
+  const c = mkC(lot, 227);
+  const { f, s, g, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const lime = wc(BUFF_LIME), white = wc(P.white), cedar = wc(CEDAR), turf = wc(TURF_ROOF);
+  const shrubA = wc(P.hedge), shrubB = wc(rgb('#4d8842'));
+  const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.paving), curb: wc(P.limestone[1]), h: 0.008 });
+  const laneV0 = hv - 0.15, laneV1 = hv - 0.04;
+  hospitalEmergencyYard(c, laneV0, laneV1, py);
+
+  const u0 = -hu + 0.07, u1 = hu - 0.07, v0 = -hv + 0.06, v1 = Math.min(0.18, laneV0 - 0.05);
+  const spanU = u1 - u0;
+  const midU = (u0 + u1) * 0.5;
+  plinth(f, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, py, 0.02, wc(P.limestone[2]));
+  const baseY = py + 0.02;
+
+  // Lower biophilic clinic podium spanning full width with framed green healing roof terrace
+  const podTop = windowedBlock(f, u0, v0, u1, v1, baseY, 2, {
+    wall: lime,
+    trim: white,
+    roof: white,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+  }, seed);
+  const podH = podTop - baseY;
+  // Framed crisp white parapet + lush planted green healing roof garden on the +u terrace half
+  const splitU = u0 + spanU * 0.54;
+  parapet(f, splitU + 0.008, v0, u1, v1, podTop, 0.018, 0.014, white);
+  f.flat(s, splitU + 0.024, v0 + 0.016, u1 - 0.016, v1 - 0.016, podTop + 0.004, turf);
+  const terU0 = splitU + 0.028, terU1 = u1 - 0.020;
+  const terSpanU = terU1 - terU0;
+  const tu = (terU0 + terU1) * 0.5;
+  const tv = (v0 + v1) * 0.5;
+  // Cedar boardwalk path & lush planted shrub clusters visible across zoom levels
+  f.rbox(s, tu - 0.028, v0 + 0.036, tu + 0.028, v1 - 0.036, podTop + 0.006, 0.006, cedar);
+  const shrubOffU = Math.min(0.095, terSpanU * 0.28);
+  const shrubOffV = Math.min(0.16, (v1 - v0) * 0.27);
+  for (const su of [-1, 1]) {
+    for (const sv of [-1, 1]) {
+      const pu = tu + su * shrubOffU;
+      const pv = tv + sv * shrubOffV;
+      const col = (su + sv === 0) ? shrubA : shrubB;
+      f.dome(s, pu, podTop + 0.006, pv, 0.032, col, 6, 3, 1.15);
+      detail(f, () => {
+        f.dome(s, pu - su * 0.02, podTop + 0.006, pv - sv * 0.022, 0.020, shade(col, 1.12), 5, 3, 1.1);
+      });
+    }
+  }
+  // Open cedar healing pergola + terrace bollard lantern + south cedar shading fins
+  detail(f, () => {
+    const pgHW = Math.min(0.075, terSpanU * 0.28);
+    const pgHV = Math.min(0.075, (v1 - v0) * 0.14);
+    for (const du of [-pgHW, pgHW]) {
+      for (const dv of [-pgHV, pgHV]) {
+        f.box(s, tu + du, podTop + 0.012, tv + dv, 0.009, 0.064, 0.009, cedar);
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      const sv = tv - pgHV + (pgHV * 2 * i) / 3;
+      f.box(s, tu, podTop + 0.076, sv, pgHW * 2 + 0.024, 0.008, 0.009, cedar);
+    }
+    f.box(s, tu, podTop + 0.012, tv, pgHW * 1.1, 0.016, 0.024, wc(P.woodLight));
+    // Warm terrace lantern bollard on south edge of healing garden
+    f.cyl(m, tu, podTop + 0.012, v1 - 0.052, 0.006, 0.024, wc(DARK_IRON), 6);
+    if (on) {
+      f.cyl(e, tu, podTop + 0.036, v1 - 0.052, 0.007, 0.012, WARM_GLOW, 6, 0.007, undefined, 2.75);
+    } else {
+      f.cyl(m, tu, podTop + 0.036, v1 - 0.052, 0.007, 0.010, P.steel, 6);
+    }
+    // Warm cedar vertical sun-shading fins along the south podium facade
+    const fins = Math.max(4, Math.round(spanU / 0.11));
+    for (let i = 1; i < fins; i++) {
+      const fu = u0 + (spanU * i) / fins;
+      f.box(s, fu, baseY + 0.012, v1 + 0.005, 0.008, podH - 0.024, 0.01, cedar);
+    }
+  });
+
+  // Upper sleek Nordic ward tower on the -u half with crisp skylight monitor & rooftop helipad
+  const towU0 = u0 + 0.01, towU1 = splitU - 0.006, towV0 = v0 + 0.01, towV1 = v1 - 0.01;
+  const towMidU = (towU0 + towU1) * 0.5;
+  const towSpanU = towU1 - towU0;
+  const towTop = windowedBlock(f, towU0, towV0, towU1, towV1, podTop + 0.004, 2, {
+    wall: white,
+    trim: cedar,
+    roof: wc(ZINC_ROOF),
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+    office: true,
+  }, seed + 17);
+  const towH = towTop - (podTop + 0.004);
+  recessedRoofMembrane(c, towU0, towV0, towU1, towV1, towTop, 0.016, 0.014, white);
+  const padR = Math.min(0.10, (towSpanU - 0.08) * 0.42, (towV1 - towV0 - 0.08) * 0.34);
+  const padV = towV1 - 0.048 - padR;
+  if (padR >= 0.045) {
+    rooftopHelipad(c, towMidU, padV, towTop + 0.004, padR);
+  }
+  // Crisp glazed skylight monitor on north (-v) half of ward tower roof cleanly clear of helipad
+  const skyMaxV = padV - padR - 0.032;
+  const skyAvailV = skyMaxV - (towV0 + 0.034);
+  if (skyAvailV >= 0.075) {
+    const skySU = Math.min(0.28, towSpanU * 0.64);
+    const skySV = Math.min(0.115, skyAvailV * 0.72);
+    const skyV = towV0 + 0.034 + skyAvailV * 0.5;
+    roofSkylight(c, towMidU, skyV, towTop + 0.006, skySU, skySV, 0.040, white, GLASS_TEAL, COOL_LIT, 0.20);
+    f.box(s, towMidU, towTop + 0.046, skyV, skySU - 0.008, 0.007, 0.012, cedar);
+  }
+
+  // Sunlit warm-glowing glazed conservatory entrance atrium & illuminated red-cross medical crest
+  const atU0 = midU - Math.min(0.14, spanU * 0.19);
+  const atU1 = midU + Math.min(0.14, spanU * 0.19);
+  const glCol = dayGlassTint(GLASS_TEAL, WARM_LIT, on, 0.15);
+  const atH = FLOOR_H * 1.15;
+  f.rbox(g, atU0, v1 + 0.004, atU1, v1 + 0.042, baseY, atH, glCol, { e: on ? 0.38 : 0 });
+  f.rbox(s, atU0 - 0.012, v1 + 0.002, atU1 + 0.012, v1 + 0.062, baseY + atH, 0.018, white, { top: cedar });
+  detail(f, () => {
+    // Crisp vertical cedar conservatory mullions proud of glass + warm entrance sconces
+    for (const mu of [atU0 + 0.006, midU - 0.045, midU + 0.045, atU1 - 0.006]) {
+      f.box(s, mu, baseY + 0.004, v1 + 0.045, 0.007, atH - 0.008, 0.006, cedar);
+    }
+    f.box(s, midU, baseY + atH * 0.56, v1 + 0.045, atU1 - atU0 - 0.008, 0.006, 0.006, cedar);
+    for (const side of [-1, 1]) {
+      const lu = midU + side * 0.068;
+      if (on) {
+        f.box(e, lu, baseY + atH * 0.72, v1 + 0.049, 0.011, 0.014, 0.008, WARM_GLOW, { e: 2.75 });
+      } else {
+        f.box(m, lu, baseY + atH * 0.72, v1 + 0.049, 0.011, 0.014, 0.008, wc(DARK_IRON));
+      }
+    }
+  });
+  if (on) {
+    f.rbox(e, atU0 + 0.006, v1 + 0.056, atU1 - 0.006, v1 + 0.064, baseY + atH + 0.004, 0.008, WARM_GLOW, { e: 2.75 });
+  }
+  // Crisp white-backed Red Cross emblem that glows steadily at night (zero emissive when dark!)
+  const crossSize = Math.min(0.082, towSpanU * 0.24);
+  const cr = crossSize * 0.5, arm = crossSize * 0.17, backW = crossSize * 0.62;
+  const crossY = podTop + towH * 0.56;
+  f.rbox(s, towMidU - backW, towV1 + 0.013, towMidU + backW, towV1 + 0.020, crossY - backW, backW * 2, white);
+  const crossBat = on ? e : s;
+  const crossOpt = on ? { e: 2.75 } : {};
+  f.rbox(crossBat, towMidU - arm, towV1 + 0.020, towMidU + arm, towV1 + 0.027, crossY - cr, crossSize, AMBULANCE_RED, crossOpt);
+  f.rbox(crossBat, towMidU - cr, towV1 + 0.020, towMidU - arm - 0.001, towV1 + 0.027, crossY - arm, arm * 2, AMBULANCE_RED, crossOpt);
+  f.rbox(crossBat, towMidU + arm + 0.001, towV1 + 0.020, towMidU + cr, towV1 + 0.027, crossY - arm, arm * 2, AMBULANCE_RED, crossOpt);
+  if (!boarded) {
+    planterBox(c, atU0 - 0.036, v1 + 0.034, py, 0.036, 0.032, cedar);
+    planterBox(c, atU1 + 0.036, v1 + 0.034, py, 0.036, 0.032, cedar);
+    lampPost(f, u0 + 0.04, v1 + 0.045, py, 0.09, on);
+    lampPost(f, u1 - 0.04, v1 + 0.045, py, 0.09, on);
+  }
+}
+
+/** 28. Dutch Step-Gable Brick Firehouse: stepped brick gable with white keystone trim, chimney, arched bay lintels & open brass-bell turret. */
+function buildFireDutchGable(lot: Lot): void {
+  const c = mkC(lot, 229);
+  const { f, s, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const brick = wc(rgb('#a44234')), white = wc(P.white), slate = wc(SLATE_LIFT), gold = wc(P.gold);
+  const stoneKey = wc(P.limestone[0]);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0, 0.008);
+  const u0 = -hu + 0.08, u1 = hu - 0.08, v0 = -hv + 0.07, v1 = Math.min(0.14, hv - 0.2);
+  const spanU = u1 - u0;
+  const midU = (u0 + u1) * 0.5;
+  const bayCount = spanU >= 0.58 ? 2 : 1;
+  const bayHW = Math.min(0.09, spanU / (bayCount * 3.1));
+  const bays = bayCount === 2 ? [midU - spanU * 0.24, midU + spanU * 0.24] : [midU];
+
+  plinth(f, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, 0.008, 0.022, wc(P.limestone[2]));
+  const baseY = 0.03;
+  const roofY = windowedBlock(f, u0, v0, u1, v1, baseY, 2, {
+    wall: brick,
+    trim: white,
+    roof: slate,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+  }, seed);
+  const wallH = roofY - baseY;
+  // Twin red apparatus bay doors crowned with proud stepped white arch lintels & projecting keystones
+  for (const bu of bays) {
+    f.rbox(s, bu - bayHW - 0.012, v1 + 0.002, bu + bayHW + 0.012, v1 + 0.014, baseY, FLOOR_H * 0.88, white);
+    f.rbox(s, bu - bayHW, v1 + 0.014, bu + bayHW, v1 + 0.022, baseY, FLOOR_H * 0.88, FIRE_RED);
+    // Proud stepped limestone arch lintel & central keystone over bay door
+    f.rbox(s, bu - bayHW - 0.016, v1 + 0.014, bu + bayHW + 0.016, v1 + 0.025, baseY + FLOOR_H * 0.88, 0.014, white);
+    f.rbox(s, bu - bayHW * 0.68, v1 + 0.014, bu + bayHW * 0.68, v1 + 0.024, baseY + FLOOR_H * 0.88 + 0.014, 0.012, stoneKey);
+    f.rbox(s, bu - 0.013, v1 + 0.025, bu + 0.013, v1 + 0.031, baseY + FLOOR_H * 0.88 - 0.002, 0.030, white);
+    detail(f, () => {
+      // Glazed upper bay transom panes
+      const glCol = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.14);
+      f.rbox(c.g, bu - bayHW + 0.012, v1 + 0.022, bu + bayHW - 0.012, v1 + 0.026, baseY + FLOOR_H * 0.56, FLOOR_H * 0.22, glCol, { e: on ? 0.36 : 0 });
+    });
+  }
+  baySconces(c, bays, bayHW, v1 + 0.016, baseY + FLOOR_H * 0.65);
+
+  // Steeply pitched slate roof + balancing brick chimney stack on +u slope
+  const roofH = Math.min(0.18, spanU * 0.26);
+  pitchedRoof(f, u0 + 0.01, v0, u1 - 0.01, v1 - 0.02, roofY, roofH, slate, { kind: 'gable', ridgeU: false, overhang: 0.01 });
+  roofChimney(c, u1 - 0.085, (v0 + v1) * 0.5 - 0.03, roofY + 0.036, 0.034, 0.125, brick, white);
+
+  // Signature 4-tier stepped Dutch brick gable on +v with white stone coping, step finials & pediment keystone crown
+  const steps = 4;
+  const sh = (roofH + 0.04) / steps;
+  let topSw = spanU;
+  for (let i = 0; i < steps; i++) {
+    const frac = i / steps;
+    const sw = spanU * (1 - frac * 0.72);
+    topSw = sw;
+    const sy = roofY + i * sh;
+    f.box(s, midU, sy, v1 - 0.01, sw, sh, 0.026, brick);
+    f.box(s, midU, sy + sh, v1 - 0.01, sw + 0.014, 0.007, 0.032, white);
+    detail(f, () => {
+      for (const side of [-1, 1]) {
+        const fu = midU + side * (sw * 0.5 - 0.004);
+        f.box(s, fu, sy + sh + 0.007, v1 - 0.01, 0.016, 0.012, 0.022, stoneKey);
+      }
+    });
+  }
+  const peakY = roofY + steps * sh + 0.007;
+  f.box(s, midU, peakY, v1 - 0.01, topSw * 0.62, 0.018, 0.034, white);
+  f.box(s, midU, peakY + 0.004, v1 + 0.009, 0.018, 0.022, 0.007, stoneKey);
+  f.cyl(m, midU, peakY + 0.018, v1 - 0.01, 0.010, 0.010, gold, 6);
+  f.cyl(m, midU, peakY + 0.028, v1 - 0.01, 0.004, 0.024, gold, 5, 0.001);
+  // White stone oculus medallion surround & clock face on the gable
+  f.box(s, midU, roofY + roofH * 0.52 - 0.03, v1 + 0.005, 0.056, 0.06, 0.004, white);
+  clockFace(f, midU, v1 + 0.008, 0, 1, roofY + roofH * 0.52, 0.024, on);
+
+  // Corner hose-drying turret on -u / -v with open arched belfry & gleaming cast-brass fire bell inside
+  const tu = u0 + 0.065, tv = v0 + 0.065;
+  const turH = wallH + roofH + 0.14;
+  const belfryBaseY = baseY + turH - 0.058;
+  f.box(s, tu, baseY, tv, 0.105, belfryBaseY - baseY, 0.105, brick);
+  f.box(s, tu, belfryBaseY, tv, 0.118, 0.010, 0.118, white);
+  // Open 4-pier belfry chamber housing the gleaming brass fire bell
+  for (const [du, dv] of [[-0.04, -0.04], [0.04, -0.04], [-0.04, 0.04], [0.04, 0.04]]) {
+    f.box(s, tu + du, belfryBaseY + 0.010, tv + dv, 0.020, 0.048, 0.020, brick);
+  }
+  f.box(m, tu, belfryBaseY + 0.048, tv, 0.064, 0.007, 0.010, wc(DARK_IRON));
+  f.cyl(m, tu, belfryBaseY + 0.020, tv, 0.022, 0.026, gold, 10, 0.009);
+  detail(f, () => {
+    f.cyl(m, tu, belfryBaseY + 0.013, tv, 0.006, 0.007, shade(gold, 0.85), 6);
+  });
+  if (on) {
+    f.box(e, tu, belfryBaseY + 0.052, tv, 0.024, 0.005, 0.024, WARM_GLOW, { e: 2.75 });
+  }
+  f.box(s, tu, baseY + turH, tv, 0.122, 0.012, 0.122, white);
+  f.cyl(s, tu, baseY + turH + 0.012, tv, 0.058, 0.078, slate, 4, 0.006);
+  f.cyl(m, tu, baseY + turH + 0.090, tv, 0.008, 0.032, gold, 6, 0.002);
+  if (on) {
+    f.box(e, tu, belfryBaseY - 0.028, tv + 0.055, 0.024, 0.022, 0.008, BEACON, { e: 2.85 });
+  }
+  if (!boarded) {
+    fireStationYard(c, bays, bayHW, v1 + 0.024);
+  }
+}
+
+/** 29. Mediterranean Archway Constabulary: warm travertine arcade, terracotta parapet tiles, framed arched doorway, watch cupola & courtyard planters. */
+function buildPoliceMediterranean(lot: Lot): void {
+  const c = mkC(lot, 233);
+  const { f, s, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const trav = wc(CREAM_TERRA), terra = wc(P.terracotta), iron = wc(DARK_IRON), white = wc(P.white);
+  const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.paving), curb: wc(P.limestone[1]), h: 0.008 });
+  const u0 = -hu + 0.08, u1 = hu - 0.08, v0 = -hv + 0.07, v1 = Math.min(0.12, hv - 0.22);
+  const spanU = u1 - u0, spanV = Math.max(0.22, v1 - v0);
+  const midU = (u0 + u1) * 0.5, midV = (v0 + v1) * 0.5;
+  plinth(f, u0 - 0.012, v0 - 0.012, u1 + 0.012, v1 + 0.012, py, 0.024, wc(P.limestone[2]));
+  const baseY = py + 0.024;
+  const roofY = windowedBlock(f, u0, v0, u1, v1, baseY, 2, {
+    wall: trav,
+    trim: white,
+    roof: terra,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+  }, seed);
+  // Framed arched doorway recess centered inside the ground-floor loggia
+  f.rbox(s, midU - 0.056, v1 + 0.002, midU + 0.056, v1 + 0.014, baseY, FLOOR_H * 0.92, white);
+  archFace(f, s, midU, v1 + 0.014, 0, 1, 0, 0.036, baseY + 0.004, baseY + FLOOR_H * 0.80, wc(DOOR_DARK), 0, 0.003);
+  f.rbox(s, midU - 0.046, v1 + 0.014, midU + 0.046, v1 + 0.020, baseY + FLOOR_H * 0.84, 0.010, terra);
+  detail(f, () => {
+    if (on) {
+      f.box(e, midU, baseY + FLOOR_H * 0.86, v1 + 0.026, 0.014, 0.014, 0.010, WARM_GLOW, { e: 2.75 });
+    } else {
+      f.box(m, midU, baseY + FLOOR_H * 0.86, v1 + 0.026, 0.014, 0.014, 0.010, iron);
+    }
+  });
+  // Ground-floor arched stone loggia arcade projecting cleanly along +v with terracotta tile lip
+  const arcDepth = 0.044;
+  const arcH = FLOOR_H * 1.02;
+  const nArc = Math.max(3, Math.round(spanU / 0.16));
+  for (let i = 0; i <= nArc; i++) {
+    const au = u0 + (spanU * i) / nArc;
+    f.box(s, au, baseY, v1 + arcDepth * 0.5, 0.018, arcH, arcDepth, white);
+  }
+  f.rbox(s, u0 - 0.01, v1, u1 + 0.01, v1 + arcDepth + 0.012, baseY + arcH, 0.014, white);
+  // Terracotta parapet accent tile coping along loggia eave & arched arcade spandrels
+  f.rbox(s, u0 - 0.012, v1 + arcDepth + 0.004, u1 + 0.012, v1 + arcDepth + 0.020, baseY + arcH + 0.014, 0.010, terra);
+  detail(f, () => {
+    for (let i = 0; i < nArc; i++) {
+      const bayMid = u0 + (spanU * (i + 0.5)) / nArc;
+      f.box(s, bayMid, baseY + arcH - 0.018, v1 + arcDepth - 0.004, (spanU / nArc) - 0.018, 0.018, 0.012, trav);
+      f.box(s, bayMid, baseY + arcH - 0.016, v1 + arcDepth + 0.005, 0.014, 0.016, 0.005, white);
+    }
+    // Wrought-iron balcony railing atop the loggia (cleanly above terracotta lip at baseY + arcH + 0.024)
+    const railBase = baseY + arcH + 0.024;
+    f.box(m, midU, railBase + 0.020, v1 + arcDepth + 0.010, spanU * 0.92, 0.006, 0.006, iron);
+    for (let i = 0; i <= nArc * 2; i++) {
+      const bu = u0 + 0.02 + ((spanU - 0.04) * i) / (nArc * 2);
+      f.box(m, bu, railBase, v1 + arcDepth + 0.010, 0.004, 0.020, 0.004, iron);
+    }
+  });
+  // Crisp cornice + terracotta parapet tile accents + hipped roof, stucco chimney & watch cupola
+  f.rbox(s, u0 - 0.020, v0 - 0.020, u1 + 0.020, v1 + 0.020, roofY, 0.010, white);
+  detail(f, () => {
+    // Terracotta parapet accent tile crenellations along the front & rear eave cornice
+    const tileN = Math.max(4, Math.round(spanU / 0.12));
+    for (let i = 0; i <= tileN; i++) {
+      const tu = u0 - 0.010 + ((spanU + 0.020) * i) / tileN;
+      f.box(s, tu, roofY + 0.010, v1 + 0.016, 0.024, 0.012, 0.014, terra);
+      f.box(s, tu, roofY + 0.010, v0 - 0.016, 0.024, 0.012, 0.014, terra);
+    }
+  });
+  const roofH = Math.min(0.15, spanV * 0.42);
+  pitchedRoof(f, u0 - 0.022, v0 - 0.022, u1 + 0.022, v1 + 0.022, roofY + 0.010, roofH, terra, { kind: 'hip', overhang: 0 });
+  roofChimney(c, u0 + 0.11, midV, roofY + 0.044, 0.032, 0.088, trav, terra);
+  const cupY = roofY + 0.010 + roofH * 0.72;
+  f.box(s, midU, cupY, midV, 0.115, 0.088, 0.115, white);
+  f.box(s, midU, cupY + 0.088, midV, 0.126, 0.008, 0.126, terra);
+  f.cyl(s, midU, cupY + 0.096, midV, 0.072, 0.056, terra, 4, 0.006);
+  clockFace(f, midU, midV + 0.059, 0, 1, cupY + 0.046, 0.024, on);
+  if (on) {
+    f.box(e, midU, cupY + 0.152, midV, 0.022, 0.022, 0.022, rgb('#5ca8ff'), { e: 2.8 });
+  } else {
+    f.box(m, midU, cupY + 0.152, midV, 0.018, 0.018, 0.018, iron);
+  }
+  frontSteps(c, midU - 0.058, midU + 0.058, v1 + arcDepth + 0.012, 0.022, py, white);
+  blueLamps(f, Math.min(0.14, spanU * 0.24), v1 + arcDepth + 0.018, py, on);
+  policePatrolYard(c, v1 + arcDepth + 0.036, py);
+  if (!boarded) {
+    const planOff = Math.min(0.22, spanU * 0.34);
+    planterBox(c, midU - planOff, v1 + arcDepth + 0.030, py, 0.042, 0.034, terra);
+    planterBox(c, midU + planOff, v1 + arcDepth + 0.030, py, 0.042, 0.034, terra);
+    lampPost(f, -hu + 0.065, hv - 0.05, py, 0.092, on);
+    lampPost(f, hu - 0.065, hv - 0.05, py, 0.092, on);
+    securityBollards(c, -0.11, 0.11, v1 + arcDepth + 0.046, py, 3, iron);
+    flagPole(f, hu - 0.09, v1 + arcDepth + 0.024, py, 0.16, lot.civCol);
+  }
+}
+
+/** 30. Mid-Century Folded-Plate Terminal: zig-zag pleated concrete roof with crisp fascia trim, visible clerestory glazing, schedule board & asymmetric clock fin. */
+function buildTrainMidCenturyFolded(lot: Lot): void {
+  const c = mkC(lot, 239);
+  const { f, s, g, m, e, hu, hv, boarded, on, wc } = c;
+  const conc = wc(rgb('#e4e0d5')), concDark = wc(rgb('#b8b3a6')), white = wc(P.white), teal = wc(AQUA_PANEL), iron = wc(DARK_IRON);
+  const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, conc, ROAD_YELLOW);
+
+  // Continuous glazed mid-century concourse hall on -v
+  const hV0 = -hv + 0.05, hV1 = -0.14;
+  const spanU = hu * 2 - 0.12;
+  const glCol = dayGlassTint(GLASS_COOL, COOL_LIT, on, 0.14);
+  const hallH = FLOOR_H * 1.85;
+  f.rbox(g, -hu + 0.06, hV0 + 0.008, hu - 0.06, hV1 - 0.008, 0.008, hallH, glCol, { e: on ? 0.19 : 0 });
+  detail(f, () => {
+    const mullions = Math.max(4, Math.round(spanU / 0.16));
+    for (let i = 0; i <= mullions; i++) {
+      const mu = -hu + 0.068 + ((spanU - 0.016) * i) / mullions;
+      f.box(m, mu, 0.008, hV1 - 0.004, 0.008, hallH, 0.008, iron);
+      f.box(m, mu, 0.008, hV0 + 0.004, 0.008, hallH, 0.008, iron);
+    }
+  });
+  // Iconic zig-zag pleated folded-plate concrete canopy roof + crisp eave fascia edge highlight & proud clerestory glazing
+  const roofBase = 0.008 + hallH;
+  const pleats = Math.max(4, Math.min(8, Math.round(spanU / 0.18)));
+  const pW = (spanU + 0.04) / pleats;
+  // Crisp bright-white concrete eave fascia edge highlight wrapping front & rear of folded canopy
+  f.rbox(s, -hu + 0.036, hV1 + 0.016, hu - 0.036, hV1 + 0.023, roofBase - 0.010, 0.012, white);
+  f.rbox(s, -hu + 0.036, hV0 - 0.017, hu - 0.036, hV0 - 0.010, roofBase - 0.010, 0.012, white);
+  for (let i = 0; i < pleats; i++) {
+    const pu0 = -hu + 0.04 + i * pW;
+    const pu1 = pu0 + pW - 0.004;
+    const midP = (pu0 + pu1) * 0.5;
+    // Alternating stepped concrete gable folds for dramatic mid-century silhouette
+    pitchedRoof(f, pu0, hV0 - 0.01, pu1, hV1 + 0.016, roofBase, 0.056, i % 2 === 0 ? conc : shade(conc, 0.95), { kind: 'gable', ridgeU: false, overhang: 0 });
+    // Crisp white folded-plate ridge-crest highlight bar along each peak
+    f.rbox(s, midP - 0.005, hV0 - 0.012, midP + 0.005, hV1 + 0.018, roofBase + 0.056, 0.007, white);
+    // Clerestory glass fill strictly PROUD of both front (+v) and rear (-v) concrete fold faces (zero occlusion/overlap!)
+    detail(f, () => {
+      f.box(g, midP, roofBase + 0.004, hV1 + 0.0195, pW * 0.62, 0.022, 0.004, glCol, { e: on ? 0.21 : 0 });
+      f.box(g, midP, roofBase + 0.004, hV0 - 0.0135, pW * 0.62, 0.022, 0.004, glCol, { e: on ? 0.21 : 0 });
+    });
+  }
+
+  // Cantilevered folded-edge platform canopy + bright fascia edge highlight + framed glass ridge skylight (keeps transitAd9 glazing < 0.30!)
+  const canY = 0.064 + FLOOR_H * 1.24;
+  f.rbox(s, -hu + 0.04, platV0 + 0.01, hu - 0.04, platV1 - 0.01, canY, 0.018, conc, { top: concDark });
+  f.rbox(s, -hu + 0.036, platV0 + 0.004, hu - 0.036, platV0 + 0.010, canY + 0.002, 0.016, white);
+  f.rbox(s, -hu + 0.036, platV1 - 0.010, hu - 0.036, platV1 - 0.004, canY + 0.002, 0.016, teal);
+  if (on) {
+    f.rbox(e, -hu + 0.08, platV0 + 0.012, hu - 0.08, platV0 + 0.018, canY - 0.006, 0.005, rgb('#9beaff'), { e: 2.75 });
+  }
+  f.rbox(g, -hu + 0.08, platMidV - 0.036, hu - 0.08, platMidV + 0.036, canY + 0.018, 0.018, dayGlassTint(GLASS_TEAL, COOL_LIT, on, 0.14), { e: on ? 0.20 : 0 });
+  const colN = Math.max(2, Math.round((hu * 2 - 0.2) / 0.34));
+  detail(f, () => {
+    for (let i = 0; i <= colN; i++) {
+      const cu = -hu + 0.1 + ((hu * 2 - 0.2) * i) / colN;
+      f.box(m, cu, 0.064, platMidV, 0.018, canY - 0.064, 0.018, iron);
+    }
+    // Crisp transverse white glazing ribs framing the canopy skylight
+    const skyRibs = Math.max(3, Math.round((hu * 2 - 0.2) / 0.22));
+    for (let i = 0; i <= skyRibs; i++) {
+      const ru = -hu + 0.10 + ((hu * 2 - 0.20) * i) / skyRibs;
+      f.rbox(s, ru - 0.005, platMidV - 0.038, ru + 0.005, platMidV + 0.038, canY + 0.037, 0.005, white);
+    }
+  });
+
+  // Asymmetric sculptural mid-century concrete clock fin & turquoise transit totem on -u (distinct centroid in all 4 rotations)
+  const finU = -Math.min(hu - 0.12, 0.16);
+  const finMidV = (hV0 + hV1) * 0.5;
+  const finTop = 0.008 + hallH + 0.165;
+  f.box(s, finU, 0.008, finMidV, 0.048, hallH + 0.165, Math.max(0.14, (hV1 - hV0) * 0.72), conc);
+  f.box(s, finU, 0.008 + hallH + 0.045, hV1 + 0.018, 0.064, 0.11, 0.02, teal);
+  f.box(s, finU, 0.008 + hallH + 0.072, hV1 + 0.029, 0.056, 0.062, 0.003, white);
+  clockFace(f, finU, hV1 + 0.032, 0, 1, 0.008 + hallH + 0.103, 0.025, on);
+  f.cyl(m, finU, finTop + 0.010, finMidV, 0.006, 0.042, P.steel, 6, 0.002);
+  if (on) {
+    f.box(e, finU, finTop, finMidV, 0.056, 0.01, 0.04, rgb('#8be8ff'), { e: 2.8 });
+    f.box(e, finU, finTop + 0.052, finMidV, 0.014, 0.014, 0.014, rgb('#8be8ff'), { e: 2.82 });
+  } else {
+    f.box(s, finU, finTop, finMidV, 0.056, 0.01, 0.04, white);
+  }
+  if (!boarded) {
+    // Dedicated mid-century backlit departure schedule board centered in a clear left canopy bay
+    const boardBay = colN >= 4 ? 1 : 0;
+    const boardU = -hu + 0.1 + (boardBay + 0.5) * ((hu * 2 - 0.2) / colN);
+    detail(f, () => {
+      for (const du of [-0.034, 0.034]) {
+        f.box(m, boardU + du, 0.064, platMidV, 0.007, 0.088, 0.007, iron);
+      }
+      f.box(s, boardU, 0.104, platMidV, 0.088, 0.044, 0.016, iron);
+      f.box(s, boardU, 0.148, platMidV, 0.096, 0.008, 0.022, teal);
+      if (on) {
+        f.box(e, boardU, 0.110, platMidV + 0.010, 0.072, 0.030, 0.004, rgb('#8be8ff'), { e: 2.8 });
+        f.box(e, boardU, 0.110, platMidV - 0.010, 0.072, 0.030, 0.004, rgb('#8be8ff'), { e: 2.8 });
+      } else {
+        f.box(s, boardU, 0.110, platMidV + 0.010, 0.072, 0.030, 0.004, wc(SLATE_LIFT));
+        f.box(s, boardU, 0.110, platMidV - 0.010, 0.072, 0.030, 0.004, wc(SLATE_LIFT));
+      }
+    });
+    bench(f, 0.14, platMidV, true, 0.064);
+    lampPost(f, -hu + 0.08, platMidV, 0.064, 0.085, on);
+    lampPost(f, hu - 0.08, platMidV, 0.064, 0.085, on);
+  }
+  stationPlatformDetails(c, platV0, platV1, platMidV, concDark, teal, 0.14);
+  finishTrainStation(lot);
+}
+
 // ============================================================================
 // CATALOG & SPATIALLY ANTI-CLUSTERED PICKER
 // ============================================================================
 
 export const CIVIC_STYLE_VARIANTS: readonly CivicStyleEntry[] = [
-  // Schools (5)
+  // Schools (6)
   { id: 'school_georgian_academy', label: 'Georgian Brick Academy', style: 'Collegiate Georgian', fn: buildSchoolGeorgian, structure: 'school', minEra: 2 },
   { id: 'school_victorian_grammar', label: 'Victorian Slate Grammar School', style: 'Victorian Gothic', fn: buildSchoolVictorian, structure: 'school', minEra: 2 },
   { id: 'school_midcentury_courtyard', label: 'Mid-Century Courtyard School', style: 'Mid-Century Modern', fn: buildSchoolMidCentury, structure: 'school', minEra: 4 },
   { id: 'school_nordic_timber', label: 'Nordic Timber Pavilion School', style: 'Nordic Contemporary', fn: buildSchoolNordic, structure: 'school', minEra: 3 },
   { id: 'school_mediterranean_cloister', label: 'Mediterranean Cloister School', style: 'Spanish Colonial Revival', fn: buildSchoolMediterranean, structure: 'school', minEra: 1 },
-  // Hospitals (5)
+  { id: 'school_japanese_academy', label: 'Japanese Timber & Courtyard Academy', style: 'Japanese Timber', fn: buildSchoolJapanese, structure: 'school', minEra: 1 },
+  // Hospitals (6)
   { id: 'hospital_beaux_arts', label: 'Beaux-Arts Pavilion Hospital', style: 'Beaux-Arts', fn: buildHospitalBeauxArts, structure: 'hospital', minEra: 2 },
   { id: 'hospital_art_deco_tower', label: 'Art Deco Medical Center', style: 'Art Deco', fn: buildHospitalArtDeco, structure: 'hospital', minEra: 3 },
   { id: 'hospital_alpine_sanatorium', label: 'Alpine Sun-Terrace Sanatorium', style: 'Modernist Health', fn: buildHospitalSanatorium, structure: 'hospital', minEra: 3 },
   { id: 'hospital_glass_medical', label: 'Glass Atrium Medical Tower', style: 'Contemporary Glass', fn: buildHospitalGlass, structure: 'hospital', minEra: 4 },
   { id: 'hospital_brick_infirmary', label: 'Collegiate Brick Infirmary', style: 'Heritage Brick', fn: buildHospitalBrickInfirmary, structure: 'hospital', minEra: 1 },
-  // Fire Stations (5)
+  { id: 'hospital_nordic_pavilion', label: 'Nordic Biophilic Healing Pavilion', style: 'Nordic Biophilic', fn: buildHospitalNordic, structure: 'hospital', minEra: 3 },
+  // Fire Stations (6)
   { id: 'fire_romanesque_house', label: 'Romanesque Brick Engine House', style: 'Romanesque Revival', fn: buildFireRomanesque, structure: 'fire_station', minEra: 2 },
   { id: 'fire_art_deco_hall', label: 'Art Deco Terracotta Fire Hall', style: 'Art Deco', fn: buildFireArtDeco, structure: 'fire_station', minEra: 3 },
   { id: 'fire_midcentury_station', label: 'Mid-Century Cantilevered Firehouse', style: 'Mid-Century Modern', fn: buildFireMidCentury, structure: 'fire_station', minEra: 4 },
   { id: 'fire_alpine_brigade', label: 'Alpine Timber & Stone Firehouse', style: 'Alpine Vernacular', fn: buildFireAlpine, structure: 'fire_station', minEra: 1 },
   { id: 'fire_contemporary_glass', label: 'Glass-Bay Civic Fire Station', style: 'Contemporary Civic', fn: buildFireContemporary, structure: 'fire_station', minEra: 4 },
-  // Police Stations (5)
+  { id: 'fire_dutch_gable', label: 'Dutch Step-Gable Brick Firehouse', style: 'Dutch Revival', fn: buildFireDutchGable, structure: 'fire_station', minEra: 2 },
+  // Police Stations (6)
   { id: 'police_beaux_arts_precinct', label: 'Beaux-Arts Precinct House', style: 'Beaux-Arts', fn: buildPoliceBeauxArts, structure: 'police_station', minEra: 2 },
   { id: 'police_edwardian_constabulary', label: 'Edwardian Brick Constabulary', style: 'Edwardian Baroque', fn: buildPoliceEdwardian, structure: 'police_station', minEra: 2 },
   { id: 'police_art_deco_hq', label: 'Art Deco Limestone HQ', style: 'Art Deco', fn: buildPoliceArtDeco, structure: 'police_station', minEra: 3 },
   { id: 'police_modernist_precinct', label: 'Modernist Brise-Soleil Precinct', style: 'Mid-Century Modern', fn: buildPoliceModernist, structure: 'police_station', minEra: 4 },
   { id: 'police_nordic_station', label: 'Nordic Brick & Timber Station', style: 'Nordic Contemporary', fn: buildPoliceNordic, structure: 'police_station', minEra: 3 },
-  // Train Stations (5)
+  { id: 'police_mediterranean_precinct', label: 'Mediterranean Archway Constabulary', style: 'Mediterranean Revival', fn: buildPoliceMediterranean, structure: 'police_station', minEra: 1 },
+  // Train Stations (6)
   { id: 'train_victorian_vault', label: 'Victorian Barrel-Vault Station', style: 'Victorian Iron & Glass', fn: buildTrainVictorianVault, structure: 'train_station', minEra: 2 },
   { id: 'train_beaux_arts_union', label: 'Beaux-Arts Union Depot', style: 'Beaux-Arts', fn: buildTrainBeauxArts, structure: 'train_station', minEra: 2 },
   { id: 'train_art_deco_terminal', label: 'Art Deco Streamline Terminal', style: 'Streamline Moderne', fn: buildTrainArtDeco, structure: 'train_station', minEra: 3 },
   { id: 'train_alpine_chalet', label: 'Alpine Timber Chalet Depot', style: 'Alpine Railway', fn: buildTrainAlpineChalet, structure: 'train_station', minEra: 1 },
   { id: 'train_contemporary_hub', label: 'Contemporary Glass-Canopy Hub', style: 'Contemporary Transit', fn: buildTrainContemporaryHub, structure: 'train_station', minEra: 4 },
+  { id: 'train_midcentury_folded', label: 'Mid-Century Folded-Plate Terminal', style: 'Mid-Century Modern', fn: buildTrainMidCenturyFolded, structure: 'train_station', minEra: 3 },
 ];
 
 export const CIVIC_STYLE_TYPES = new Set<StructureType>([
