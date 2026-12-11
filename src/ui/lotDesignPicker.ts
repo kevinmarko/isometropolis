@@ -4,7 +4,7 @@
  * `WorldState.setLotDesignSeed`, so it costs the same as a Reroll and is saved and undoable the same way.
  */
 import { tileStyleEra } from '../render/styleEra.ts';
-import { lotDesignOptions } from '../render3d/buildings/designCatalog.ts';
+import { describeLotDesign, lotDesignOptions } from '../render3d/buildings/designCatalog.ts';
 import { effectiveDesignSeed } from '../sim/designSeed.ts';
 import { getMultiTileSize } from '../sim/constants.ts';
 import { LOT_DESIGN_COST, type WorldState } from '../sim/engine.ts';
@@ -39,14 +39,16 @@ export function openLotDesignPicker(state: WorldState, x: number, y: number, onC
   const theme = district?.archTheme ?? 'auto_era';
   const options = lotDesignOptions(origin.structure, state.tiles, ox, oy, sz.w, sz.h, era, origin.level, theme);
   const current = effectiveDesignSeed(origin);
+  const currentDesign = describeLotDesign(origin.structure, state.tiles, ox, oy, sz.w, sz.h, era, origin.level, theme, current);
+  const currentLabel = currentDesign?.label ?? null;
   const d = ensureDialog();
   const rows = options
-    .map(
-      (o) =>
-        `<li><button type="submit" name="seed" value="${o.seed}"${o.seed === current ? ' aria-current="true"' : ''}>
-          <span class="ld-name">${esc(o.label)}</span><span class="ld-detail">${esc(o.detail)}</span>${o.seed === current ? '<span class="ld-now">current</span>' : ''}
-        </button></li>`
-    )
+    .map((o) => {
+      const isCur = currentLabel ? o.label === currentLabel : o.seed === current;
+      return `<li><button type="submit" name="seed" value="${o.seed}"${isCur ? ' aria-current="true" disabled' : ''}>
+          <span class="ld-name">${esc(o.label)}</span><span class="ld-detail">${esc(o.detail)}</span>${isCur ? '<span class="ld-now">current</span>' : ''}
+        </button></li>`;
+    })
     .join('');
   d.innerHTML = `<form method="dialog">
     <h2 id="lot-design-title">Pick Architecture</h2>

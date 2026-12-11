@@ -108,7 +108,7 @@ export function buildLondonGeorgianTerrace(lot: Lot): void {
   f.box(f.b.s, 0, 0.012, 0, hw * 2, 0.11, hd * 2, m.wc(CREAM_STUCCO), { top: PORTLAND_STONE, noBottom: true });
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.96, -hd * 0.96, hw * 0.96, hd * 0.96),
-    0.124, 0.34 * m.heightScale, 3, m.wc(LONDON_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed, PORTLAND_STONE, false
+    0.124, 0.34 * m.heightScale, 3, m.wc(LONDON_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed, PORTLAND_STONE, false, true
   );
   emitMansardCrown(f, hw * 0.96, hd * 0.96, yTop + 0.002, 0.12, SLATE_ROOF, 2);
   detail(f, () => {
@@ -128,7 +128,7 @@ export function buildLondonVictorianPub(lot: Lot): void {
   f.box(f.b.g, 0, 0.036, hd + 0.005, hw * 1.45, 0.082, 0.008, dayGlassTint(ROYAL_GLASS, AMBER_LIT, m.on, 0.16), { e: m.on ? 0.62 : 0 });
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.94, -hd * 0.94, hw * 0.94, hd * 0.94),
-    0.154, 0.32 * m.heightScale, 3, m.wc(TERRACOTTA_RED), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 3, PORTLAND_STONE, false
+    0.154, 0.32 * m.heightScale, 3, m.wc(TERRACOTTA_RED), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 3, PORTLAND_STONE, false, true
   );
   // Corner turret + steep roof
   const yRoof = emitMansardCrown(f, hw * 0.94, hd * 0.94, yTop + 0.002, 0.11, SLATE_ROOF, 2);
@@ -149,7 +149,7 @@ export function buildLondonMayfairMews(lot: Lot): void {
   // Two-storey pastel/cream mews row with carriage arches
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.30 * m.heightScale, 2, m.wc(CREAM_STUCCO), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 7, PORTLAND_STONE, false
+    0.012, 0.30 * m.heightScale, 2, m.wc(CREAM_STUCCO), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 7, PORTLAND_STONE, false, true
   );
   emitMansardCrown(f, hw, hd, yTop + 0.002, 0.10, SLATE_ROOF, 3);
   detail(f, () => {
@@ -167,7 +167,7 @@ export function buildLondonChelseaTownhouse(lot: Lot): void {
   f.box(f.b.s, 0, 0.012, 0, hw * 2, 0.09, hd * 2, m.wc(PORTLAND_STONE), { top: CREAM_STUCCO, noBottom: true });
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.94, -hd * 0.94, hw * 0.94, hd * 0.94),
-    0.104, 0.40 * m.heightScale, 3, m.wc(STOCK_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 11, PORTLAND_STONE, false
+    0.104, 0.40 * m.heightScale, 3, m.wc(STOCK_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 11, PORTLAND_STONE, false, true
   );
   emitMansardCrown(f, hw * 0.94, hd * 0.94, yTop + 0.002, 0.13, SLATE_ROOF, 2);
   detail(f, () => {
@@ -185,7 +185,7 @@ export function buildLondonKensingtonMansion(lot: Lot): void {
   f.box(f.b.s, 0, 0.012, 0, hw * 2, 0.12, hd * 2, m.wc(PORTLAND_STONE), { top: CREAM_STUCCO, noBottom: true });
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.95, -hd * 0.95, hw * 0.95, hd * 0.95),
-    0.134, 0.62 * m.heightScale, 5, m.wc(TERRACOTTA_RED), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 17, PORTLAND_STONE, false
+    0.134, 0.62 * m.heightScale, 5, m.wc(TERRACOTTA_RED), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 17, PORTLAND_STONE, false, true
   );
   emitMansardCrown(f, hw * 0.95, hd * 0.95, yTop + 0.002, 0.15, SLATE_ROOF, 3);
   // Twin Dutch-gable pavilions on front corners
@@ -205,7 +205,7 @@ export function buildLondonRedBrickArcade(lot: Lot): void {
   f.box(f.b.g, 0, 0.032, hd + 0.005, hw * 1.6, 0.10, 0.008, dayGlassTint(ROYAL_GLASS, AMBER_LIT, m.on, 0.15), { e: m.on ? 0.58 : 0 });
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.94, -hd * 0.94, hw * 0.94, hd * 0.94),
-    0.174, 0.52 * m.heightScale, 4, m.wc(LONDON_BRICK), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 23, PORTLAND_STONE, true
+    0.174, 0.52 * m.heightScale, 4, m.wc(LONDON_BRICK), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 23, PORTLAND_STONE, true, true
   );
   // Barrel glass roof over central arcade
   const rArc = Math.min(hw, hd) * 0.52;
@@ -224,7 +224,7 @@ export function buildLondonLeadenhallHall(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.44;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.56 * m.heightScale, 4, m.wc(CREAM_STUCCO), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 29, PORTLAND_STONE, true
+    0.012, 0.56 * m.heightScale, 4, m.wc(CREAM_STUCCO), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 29, PORTLAND_STONE, true, true
   );
   // Ornate Victorian cast-iron & glass cupola crown
   const r = Math.min(hw, hd) * 0.58;
@@ -240,7 +240,7 @@ export function buildLondonBelgraviaCrescent(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.42;
   const yTop = emitCurtainRingStack(
     f, (t) => rectRing(-hw * (1 - t * 0.04), -hd * (1 - t * 0.04), hw * (1 - t * 0.04), hd * (1 - t * 0.04)),
-    0.012, 0.64 * m.heightScale, 5, m.wc(CREAM_STUCCO), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 31, PORTLAND_STONE, false
+    0.012, 0.64 * m.heightScale, 5, m.wc(CREAM_STUCCO), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 31, PORTLAND_STONE, false, true
   );
   emitMansardCrown(f, hw * 0.94, hd * 0.94, yTop + 0.002, 0.14, SLATE_ROOF, 4);
   detail(f, () => {
@@ -260,7 +260,7 @@ export function buildLondonSohoCornerHouse(lot: Lot): void {
   f.box(f.b.s, 0, 0.012, 0, hw * 2, 0.14, hd * 2, m.wc(IRON_RAIL), { top: PORTLAND_STONE, noBottom: true });
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.95, -hd * 0.95, hw * 0.95, hd * 0.95),
-    0.154, 0.56 * m.heightScale, 4, m.wc(STOCK_BRICK), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 37, PORTLAND_STONE, false
+    0.154, 0.56 * m.heightScale, 4, m.wc(STOCK_BRICK), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 37, PORTLAND_STONE, false, true
   );
   emitMansardCrown(f, hw * 0.95, hd * 0.95, yTop + 0.002, 0.13, COPPER_GREEN, 2);
 }
@@ -272,7 +272,7 @@ export function buildLondonBloomsburySquareBlock(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.44;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.58 * m.heightScale, 4, m.wc(LONDON_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 41, PORTLAND_STONE, false
+    0.012, 0.58 * m.heightScale, 4, m.wc(LONDON_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 41, PORTLAND_STONE, false, true
   );
   emitMansardCrown(f, hw, hd, yTop + 0.002, 0.14, SLATE_ROOF, 4);
 }
@@ -287,13 +287,13 @@ export function buildLondonClockSpireTower(lot: Lot): void {
   // Palace podium
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.36 * m.heightScale, 3, m.wc(STOCK_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 43, PORTLAND_STONE, true
+    0.012, 0.36 * m.heightScale, 3, m.wc(STOCK_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 43, PORTLAND_STONE, true, true
   );
   // Square Neo-Gothic clock shaft
   const s = Math.min(hw, hd) * 0.62;
   const y2 = emitCurtainRingStack(
     f, () => rectRing(-s, -s, s, s),
-    y1 + 0.002, 0.88 * m.heightScale, 7, m.wc(PORTLAND_STONE), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 47, PORTLAND_STONE, true
+    y1 + 0.002, 0.88 * m.heightScale, 7, m.wc(PORTLAND_STONE), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 47, PORTLAND_STONE, true, true
   );
   // Clock belfry chamber with four glowing dials
   f.box(f.b.s, 0, y2 + 0.002, 0, s * 2.1, 0.16, s * 2.1, m.wc(PORTLAND_STONE), { top: SLATE_ROOF, noBottom: true });
@@ -314,11 +314,11 @@ export function buildLondonNeoGothicExchange(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.44;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.48 * m.heightScale, 4, m.wc(TERRACOTTA_RED), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 53, PORTLAND_STONE, true
+    0.012, 0.48 * m.heightScale, 4, m.wc(TERRACOTTA_RED), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 53, PORTLAND_STONE, true, true
   );
   const y2 = emitCurtainRingStack(
     f, (t) => rectRing(-hw * (0.76 - t * 0.08), -hd * (0.76 - t * 0.08), hw * (0.76 - t * 0.08), hd * (0.76 - t * 0.08)),
-    y1 + 0.002, 0.72 * m.heightScale, 6, m.wc(LONDON_BRICK), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 59, PORTLAND_STONE, true
+    y1 + 0.002, 0.72 * m.heightScale, 6, m.wc(LONDON_BRICK), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 59, PORTLAND_STONE, true, true
   );
   emitGothicSpire(f, Math.min(hw, hd) * 0.58, y2 + 0.002, 0.30 * m.heightScale, COPPER_GREEN, m.on, RED_BEACON);
 }
@@ -330,15 +330,15 @@ export function buildLondonPortlandStoneTower(lot: Lot): void {
   const hw = m.w * 0.45, hd = m.d * 0.44;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.42 * m.heightScale, 3, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 61, PORTLAND_STONE, true
+    0.012, 0.42 * m.heightScale, 3, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 61, PORTLAND_STONE, true, true
   );
   const y2 = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.78, -hd * 0.78, hw * 0.78, hd * 0.78),
-    y1 + 0.002, 0.74 * m.heightScale, 6, m.wc(CREAM_STUCCO), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 67, PORTLAND_STONE, true
+    y1 + 0.002, 0.74 * m.heightScale, 6, m.wc(CREAM_STUCCO), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 67, PORTLAND_STONE, true, true
   );
   const y3 = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.52, -hd * 0.52, hw * 0.52, hd * 0.52),
-    y2 + 0.002, 0.30 * m.heightScale, 3, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 71, COPPER_GREEN, true
+    y2 + 0.002, 0.30 * m.heightScale, 3, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 71, COPPER_GREEN, true, true
   );
   f.dome(f.b.s, 0, y3 + 0.002, 0, Math.min(hw, hd) * 0.46, COPPER_GREEN, 10, 4, 0.85);
   emitSpireBeacon(f, 0, 0, y3 + Math.min(hw, hd) * 0.42, 0.016, 0.08, m.on, RED_BEACON);
@@ -356,7 +356,7 @@ export function buildLondonGherkinDiagrid(lot: Lot): void {
       const r = Math.max(0.06, rBase * bulge);
       return regularRing(12, r, r, t * 0.35);
     },
-    0.012, 1.38 * m.heightScale, 11, m.wc(IRON_RAIL), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 73, LEAD_ROOF, true
+    0.012, 1.38 * m.heightScale, 11, m.wc(IRON_RAIL), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 73, LEAD_ROOF, true, true
   );
   const rCap = Math.max(0.06, rBase * 0.56);
   f.dome(f.b.g, 0, yTop + 0.002, 0, rCap, dayGlassTint(ROYAL_GLASS, COOL_LIT, m.on, 0.16), 12, 4, 0.95, m.on ? 0.19 : 0);
@@ -373,7 +373,7 @@ export function buildLondonShardGlassSpire(lot: Lot): void {
       const r = Math.max(0.045, rBase * (1 - t * 0.80));
       return regularRing(8, r, r, Math.PI / 8);
     },
-    0.012, 1.56 * m.heightScale, 12, m.wc(PORTLAND_STONE), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 79, ROYAL_GLASS, true
+    0.012, 1.56 * m.heightScale, 12, m.wc(PORTLAND_STONE), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 79, ROYAL_GLASS, true, true
   );
   // Open glass pinnacle shards
   const rTip = Math.max(0.045, rBase * 0.20);
@@ -394,7 +394,7 @@ export function buildLondonCheesegraterWedge(lot: Lot): void {
   // Asymmetric tapering wedge (vertical back, sloped front)
   const yTop = emitCurtainRingStack(
     f, (t) => rectRing(-hw * 0.94, -hd * 0.92, hw * 0.94, hd * (0.92 - t * 0.95)),
-    0.012, 1.40 * m.heightScale, 10, m.wc(IRON_RAIL), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 83, LEAD_ROOF, true
+    0.012, 1.40 * m.heightScale, 10, m.wc(IRON_RAIL), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 83, LEAD_ROOF, true, true
   );
   emitSpireBeacon(f, 0, -hd * 0.45, yTop, 0.016, 0.08, m.on, RED_BEACON);
 }
@@ -410,7 +410,7 @@ export function buildLondonWalkieTalkieCurve(lot: Lot): void {
       const flare = 0.78 + t * 0.24;
       return rectRing(-hw * flare, -hd * flare, hw * flare, hd * flare);
     },
-    0.012, 1.32 * m.heightScale, 10, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 89, COPPER_GREEN, true
+    0.012, 1.32 * m.heightScale, 10, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 89, COPPER_GREEN, true, true
   );
   // Sky-garden glass dome on top
   f.box(f.b.g, 0, yTop + 0.002, 0, hw * 1.7, 0.12, hd * 1.6, dayGlassTint(ROYAL_GLASS, WARM_LIT, m.on, 0.15), { e: m.on ? 0.19 : 0 });
@@ -423,12 +423,12 @@ export function buildLondonStPaulDomeTower(lot: Lot): void {
   const hw = m.w * 0.45, hd = m.d * 0.44;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.56 * m.heightScale, 4, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 97, PORTLAND_STONE, true
+    0.012, 0.56 * m.heightScale, 4, m.wc(PORTLAND_STONE), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 97, PORTLAND_STONE, true, true
   );
   const rDrum = Math.min(hw, hd) * 0.68;
   const y2 = emitCurtainRingStack(
     f, () => regularRing(12, rDrum, rDrum, 0),
-    y1 + 0.002, 0.46 * m.heightScale, 4, m.wc(CREAM_STUCCO), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 101, PORTLAND_STONE, true
+    y1 + 0.002, 0.46 * m.heightScale, 4, m.wc(CREAM_STUCCO), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 101, PORTLAND_STONE, true, true
   );
   f.dome(f.b.s, 0, y2 + 0.002, 0, rDrum * 0.96, LEAD_ROOF, 12, 5, 1.05);
   emitSpireBeacon(f, 0, 0, y2 + rDrum * 1.02, 0.018, 0.12, m.on, GOLD_DIAL);
@@ -442,7 +442,7 @@ export function buildLondonCanaryClockTower(lot: Lot): void {
   // One Canada Square inspired obelisk + pyramid crown
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 1.30 * m.heightScale, 10, m.wc(PORTLAND_STONE), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 103, LEAD_ROOF, true
+    0.012, 1.30 * m.heightScale, 10, m.wc(PORTLAND_STONE), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 103, LEAD_ROOF, true, true
   );
   const bot = rectRing(-hw * 0.96, -hd * 0.96, hw * 0.96, hd * 0.96);
   const tip = rectRing(-0.02, -0.02, 0.02, 0.02);
@@ -458,11 +458,11 @@ export function buildLondonVictorianIronTower(lot: Lot): void {
   // Gothic Revival brick-and-iron hotel tower (St Pancras inspired)
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.62 * m.heightScale, 5, m.wc(LONDON_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 107, SLATE_ROOF, false
+    0.012, 0.62 * m.heightScale, 5, m.wc(LONDON_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 107, SLATE_ROOF, false, true
   );
   const y2 = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.62, -hd * 0.62, hw * 0.62, hd * 0.62),
-    y1 + 0.002, 0.56 * m.heightScale, 5, m.wc(TERRACOTTA_RED), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 109, SLATE_ROOF, false
+    y1 + 0.002, 0.56 * m.heightScale, 5, m.wc(TERRACOTTA_RED), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 109, SLATE_ROOF, false, true
   );
   emitGothicSpire(f, Math.min(hw, hd) * 0.58, y2 + 0.002, 0.34 * m.heightScale, SLATE_ROOF, m.on, GOLD_DIAL);
   // Corner turrets on podium

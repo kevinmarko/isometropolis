@@ -10,7 +10,7 @@ import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
 import { effectiveDesignSeed, seededR } from './buildings/designSeed.ts';
-import { emitSeasonalParkFeature, emitSpringCafeUmbrellas } from './buildings/seasonProps.ts';
+import { emitSeasonalParkFeature, emitSpringCafeUmbrellas, hasWinterIceRink } from './buildings/seasonProps.ts';
 import { collectLotRailSockets } from './roads/railGeom.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
 import { buildConstructionSite3D } from './buildings/constructionSite3d.ts';
@@ -112,7 +112,9 @@ function buildParkFurniture(lot: Lot): void {
   }
 
   const variant = pocketParkStyleIndex(lot.tx, lot.ty, lot.t.variant);
-  if (variant === 0) {
+  if (hasWinterIceRink(lot)) {
+    // Winter skating rink replaces the central fountain/gazebo/pond cleanly (no clipping).
+  } else if (variant === 0) {
     // Central stone fountain with glossy glowing turquoise basin (`e = 3.45`)
     fountain(f, 0, 0, 0.145 * ck, 0.016, activeLit > 0);
     f.cyl(f.b.g, 0, 0.044, 0, 0.118 * ck, 0.004, rgb('#36bedc'), 12, 0.118 * ck, undefined, activeLit > 0 ? 3.45 : 0);
@@ -297,17 +299,22 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       }
 
       if (layer === 'park') {
-        // Park styles (PARK_STYLE_DEFS); unset = classic, the original park furniture
-        switch (t.parkStyle) {
-          case 'town_square': buildTownSquare(lot); break;
-          case 'market_square': buildMarketSquare(lot); break;
-          case 'garden': buildFormalGarden(lot); break;
-          case 'playground': buildPlayground(lot); break;
-          case 'sports': buildSportsCourts(lot); break;
-          case 'beach_boardwalk': buildBeachBoardwalk(lot); break;
-          default: buildParkFurniture(lot);
+        setLotSeason(season, snowyWinter);
+        try {
+          // Park styles (PARK_STYLE_DEFS); unset = classic, the original park furniture
+          switch (t.parkStyle) {
+            case 'town_square': buildTownSquare(lot); break;
+            case 'market_square': buildMarketSquare(lot); break;
+            case 'garden': buildFormalGarden(lot); break;
+            case 'playground': buildPlayground(lot); break;
+            case 'sports': buildSportsCourts(lot); break;
+            case 'beach_boardwalk': buildBeachBoardwalk(lot); break;
+            default: buildParkFurniture(lot);
+          }
+          emitSeasonalParkFeature(lot);
+        } finally {
+          setLotSeason('Summer', false);
         }
-        emitSeasonalParkFeature(lot);
       } else {
         const builder = BUILDING_BUILDERS[t.structure as M2BuildingStructureType];
         setLotSeason(season, snowyWinter);

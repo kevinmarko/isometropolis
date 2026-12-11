@@ -78,12 +78,16 @@ export interface UxDeps {
   onTourBack(): void;
   onTourSkip(): void;
   onCardClose(): void;
+  onLotDesign?(action: 'reroll' | 'pick' | 'reset', x: number, y: number): void;
 }
 
 export interface BuildingCardInfo {
   tile: Tile;
   x: number;
   y: number;
+  architectureLabel?: string | null;
+  canRedesign?: boolean;
+  pinned?: boolean;
 }
 
 export function buildingCardRows(t: Tile): Array<[string, string]> {
@@ -268,7 +272,17 @@ export class UxHud {
     this.card.hidden = true;
     host.appendChild(this.card);
     this.card.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('.ux-close')) this.deps.onCardClose();
+      if ((e.target as HTMLElement).closest('.ux-close')) {
+        this.deps.onCardClose();
+        return;
+      }
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-design]');
+      if (btn && this.deps.onLotDesign) {
+        const act = btn.dataset.uxDesign as 'reroll' | 'pick' | 'reset';
+        const lx = Number(btn.dataset.x);
+        const ly = Number(btn.dataset.y);
+        if (Number.isFinite(lx) && Number.isFinite(ly)) this.deps.onLotDesign(act, lx, ly);
+      }
     });
 
     this.tour = doc.createElement('div');
@@ -347,13 +361,22 @@ export class UxHud {
   // ------------------------------------------------------------------ building card
   public showBuildingCard(info: BuildingCardInfo): void {
     const def = STRUCTURE_DEFS[info.tile.structure];
-    const rows = buildingCardRows(info.tile)
+    const rowsList = buildingCardRows(info.tile);
+    if (info.architectureLabel) rowsList.unshift(['Architecture', info.architectureLabel]);
+    const rows = rowsList
       .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
       .join('');
+    const designBar = info.canRedesign
+      ? `<div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">
+          <button type="button" class="secondary-btn" style="flex:1;padding:3px 6px;font-size:11px" data-ux-design="reroll" data-x="${info.x}" data-y="${info.y}">🎲 Reroll</button>
+          <button type="button" class="secondary-btn" style="flex:1;padding:3px 6px;font-size:11px" data-ux-design="pick" data-x="${info.x}" data-y="${info.y}">📋 Pick…</button>
+          ${info.pinned ? `<button type="button" class="secondary-btn" style="padding:3px 6px;font-size:11px" data-ux-design="reset" data-x="${info.x}" data-y="${info.y}" title="Restore original look">↺</button>` : ''}
+        </div>`
+      : '';
     this.card.innerHTML = `<button type="button" class="ux-close" aria-label="Close building card">✕</button>
       <h3>${def?.label ?? info.tile.structure}</h3>
       <div style="color:var(--text-muted);margin-bottom:4px">Lot (${info.x}, ${info.y})</div>
-      <dl>${rows}</dl>`;
+      <dl>${rows}</dl>${designBar}`;
     this.card.hidden = false;
   }
 

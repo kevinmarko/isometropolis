@@ -3,7 +3,7 @@
  * Trees clump into groves via a low-frequency grove mask (dense cores, open meadows), sit on the
  * terraced natural surface, and avoid terrace risers.
  */
-import { MAP_SIZE } from '../types.ts';
+import { MAP_SIZE, type Season } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, groundHeightAt, hash01, isWaterTile } from './coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from './geoKit.ts';
@@ -28,6 +28,18 @@ const AUTUMN_GOLD = rgb('#f2c849');
 const WINTER_LEAF = rgb('#7f8a7c');
 const WINTER_FROST = rgb('#d8e4ee');
 const WINTER_PINE_FROST = rgb('#4b6c63');
+
+/** Shift a broadleaf canopy color for the active season (Summer returns `base` unchanged). */
+export function seasonalLeafCol(base: RGB, season: Season | string | undefined, snowyWinter: boolean, h: number): RGB {
+  if (!season || season === 'Summer') return base;
+  if (season === 'Spring') {
+    const f = (((h * 0.6180339887) % 1) + 1) % 1;
+    if (f < 0.44) return SAKURA[Math.abs(Math.floor(h)) % SAKURA.length];
+    return base;
+  }
+  if (season === 'Autumn') return AUTUMN_LEAF[Math.abs(Math.floor(h)) % AUTUMN_LEAF.length];
+  return snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.55) : WINTER_LEAF;
+}
 
 const smooth = (e0: number, e1: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0)));

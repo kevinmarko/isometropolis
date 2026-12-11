@@ -5,11 +5,11 @@
  * Nothing here is saved. "Seen in your city" is worked out when the catalog opens by asking the same describers the
  * Living Inspector uses about every finished building, so it always matches what is drawn.
  */
-import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
+import type { Coord, DistrictArchTheme, StructureType, Tile } from '../../types.ts';
 import { tileStyleEra } from '../../render/styleEra.ts';
 import { effectiveDesignSeed, MAX_DESIGN_SEED } from '../../sim/designSeed.ts';
-import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
-import { CIVIC_STYLE_VARIANTS } from './civicStyleCatalog.ts';
+import { getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary } from '../../sim/constants.ts';
+import { CIVIC_STYLE_TYPES, CIVIC_STYLE_VARIANTS } from './civicStyleCatalog.ts';
 import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
 import { COMMERCIAL_INDUSTRIAL_VARIANTS } from './commercialIndustrialVariants.ts';
 import { INDUSTRIAL_EXPANSION_VARIANTS } from './industrialExpansion.ts';
@@ -45,13 +45,18 @@ export function buildDesignCatalog(): readonly DesignEntry[] {
   for (const e of RESIDENTIAL_EXPANSION_VARIANTS) {
     add({ label: e.label, detail: e.style, group: 'Homes & housing', structures: e.structures, minEra: e.minEra });
   }
-  const comInd = (arr: readonly { name: string; label?: string; style?: string; structures: readonly StructureType[]; minEra: number }[], industrial: boolean): void => {
+  const comInd = (arr: readonly { name: string; label?: string; style?: string; structures: readonly StructureType[]; minEra: number }[], industrial: boolean | 'auto'): void => {
     for (const e of arr) {
+      if (!e.label && industrial === 'auto') continue; // skip unlabeled internal camelCase entries
       const label = e.label ?? e.name;
-      add({ label, detail: e.style ?? '', group: industrial ? 'Industry & works' : 'Shops & offices', structures: e.structures, minEra: e.minEra });
+      const isInd =
+        industrial === 'auto'
+          ? e.structures.some((s) => getStructureZoneCategory(s) === 'industrial')
+          : industrial;
+      add({ label, detail: e.style ?? '', group: isInd ? 'Industry & works' : 'Shops & offices', structures: e.structures, minEra: e.minEra });
     }
   };
-  comInd(COMMERCIAL_INDUSTRIAL_VARIANTS, false);
+  comInd(COMMERCIAL_INDUSTRIAL_VARIANTS, 'auto');
   comInd(COMMERCIAL_EXPANSION_VARIANTS, false);
   comInd(INDUSTRIAL_EXPANSION_VARIANTS, true);
   for (const w of WORLD_STYLE_BUILDERS) {
@@ -90,8 +95,8 @@ export function describeLotDesign(
   if (real) return { label: real.label, detail: `after ${real.inspiredBy}`, fixed: false };
   const rci = describeRciExpansionBuilding(st, tiles, tx, ty, w, h, styleEra, level, theme, seed);
   if (rci) return { label: rci.label, detail: rci.style, fixed: false };
-  const civic = describeCivicWaterfrontBuilding(st, tiles, tx, ty, w, h, styleEra, theme);
-  if (civic) return { label: civic.label, detail: civic.style, fixed: true };
+  const civic = describeCivicWaterfrontBuilding(st, tiles, tx, ty, w, h, styleEra, theme, seed);
+  if (civic) return { label: civic.label, detail: civic.style, fixed: !CIVIC_STYLE_TYPES.has(st) };
   return null;
 }
 
@@ -132,14 +137,14 @@ export interface CatalogProgress {
   total: number;
 }
 
-/** Which catalog designs the player's finished buildings currently show. */
-export function scanSeenDesigns(
+/** Which catalog designs the player's finished buildings currently show, plus their lot coordinates for camera jump. */
+export function scanSeenDesignCoords(
   tiles: Tile[][],
   civId: number,
   archThemeOf: (districtId: number | null | undefined) => DistrictArchTheme,
   fallbackEra: number
-): Set<string> {
-  const seen = new Set<string>();
+): Map<string, Coord[]> {
+  const seen = new Map<string, Coord[]>();
   for (let y = 0; y < tiles.length; y++) {
     const row = tiles[y];
     for (let x = 0; x < row.length; x++) {
@@ -149,8 +154,22 @@ export function scanSeenDesigns(
       const sz = getMultiTileSize(t);
       const era = tileStyleEra(t.structureEra || fallbackEra || 1, x, y);
       const d = describeLotDesign(t.structure, tiles, x, y, sz.w, sz.h, era, t.level, archThemeOf(t.districtId), effectiveDesignSeed(t));
-      if (d) seen.add(d.label);
+      if (d) {
+        const list = seen.get(d.label);
+        if (list) list.push({ x, y });
+        else seen.set(d.label, [{ x, y }]);
+      }
     }
   }
   return seen;
+}
+
+/** Which catalog designs the player's finished buildings currently show. */
+export function scanSeenDesigns(
+  tiles: Tile[][],
+  civId: number,
+  archThemeOf: (districtId: number | null | undefined) => DistrictArchTheme,
+  fallbackEra: number
+): Set<string> {
+  return new Set(scanSeenDesignCoords(tiles, civId, archThemeOf, fallbackEra).keys());
 }

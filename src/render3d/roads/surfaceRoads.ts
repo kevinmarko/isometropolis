@@ -11,7 +11,7 @@ import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { RAIL_GAUGE_HALF, RAIL_HEAD_CROSSING_Y, RAIL_TRACK_OFFSET, nearOnly } from './railGeom.ts';
 import { ROAD_LIFT, WATER_Y, hash01, tileBaseY, tileCornerHeights } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from '../geoKit.ts';
-import { emitBroadleafTree } from '../vegetation3d.ts';
+import { emitBroadleafTree, seasonalLeafCol } from '../vegetation3d.ts';
 import { hasNearbyOverpass, isRailOverRoadOverpassTile, overpassLift, overpassSpanAt } from './overpassGeometry.ts';
 import { emitRailOverpassSpan } from './overpassDeck.ts';
 import {
@@ -1924,7 +1924,8 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         if (underOverhead) {
           gSolid.dome(midPt[0], midPt[1] + 0.021, midPt[2], 0.062, C.shrub, 7, 3, 0.85);
         } else {
-          emitBroadleafTree(gSolid, midPt[0], midPt[1] + 0.021, midPt[2], 0.62, C.leaf);
+          const bLeaf = seasonalLeafCol(C.leaf, ctx.season, ctx.season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()), tx * 3 + ty + seq);
+          emitBroadleafTree(gSolid, midPt[0], midPt[1] + 0.021, midPt[2], 0.62, bLeaf);
         }
       } else if (!underOverpass) {
         emitStreetLamp(ctx, midPt[0], midPt[1] + 0.021, midPt[2], 0.24, 'double', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225, false, undefined, t.powered !== false);
@@ -1933,7 +1934,8 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         const side = seq % 4 === 1 ? 1 : -1;
         const lx = midPt[0] + mNx * side * (spec.kRoad + 0.05);
         const lz = midPt[2] + mNz * side * (spec.kRoad + 0.05);
-        emitBroadleafTree(gSolid, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.56, shade(C.leaf, 0.94));
+        const sLeaf = seasonalLeafCol(shade(C.leaf, 0.94), ctx.season, ctx.season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()), tx * 5 + ty + seq);
+        emitBroadleafTree(gSolid, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.56, sLeaf);
       }
     } else if (style === 'avenue_4lane') {
       emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.018, C.white, 0.0025, 0.22, 0.14, 0.12, phase0);
@@ -1941,7 +1943,10 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitSlopedCurb(gSolid, spline.centerline, 0, 0.021, -0.004, spec.medianHalfW * 2, C.curb, C.medianGrass, sTan, eTan, true);
       if (seq % 2 === 0) {
         if (underOverhead) gSolid.dome(midPt[0], midPt[1] + 0.021, midPt[2], 0.065, C.shrub, 7, 3, 0.85);
-        else emitBroadleafTree(gSolid, midPt[0], midPt[1] + 0.021, midPt[2], 0.58, C.leaf);
+        else {
+          const aLeaf = seasonalLeafCol(C.leaf, ctx.season, ctx.season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()), tx * 7 + ty + seq);
+          emitBroadleafTree(gSolid, midPt[0], midPt[1] + 0.021, midPt[2], 0.58, aLeaf);
+        }
       } else if (!underOverpass) {
         emitStreetLamp(ctx, midPt[0], midPt[1] + 0.021, midPt[2], 0.25, 'double', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225, false, undefined, t.powered !== false);
       }

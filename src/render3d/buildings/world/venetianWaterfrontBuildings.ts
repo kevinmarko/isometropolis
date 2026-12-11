@@ -101,7 +101,7 @@ export function buildVenetianOchreCanalHouse(lot: Lot): void {
   f.box(f.b.s, 0, 0.012, 0, hw * 2, 0.08, hd * 2, m.wc(ISTRIAN_STONE), { top: ISTRIAN_STONE, noBottom: true });
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.96, -hd * 0.96, hw * 0.96, hd * 0.96),
-    0.094, 0.34 * m.heightScale, 3, m.wc(VENICE_OCHRE), LAGOON_GLASS, WARM_LIT, m.on, m.seed, ISTRIAN_STONE, false
+    0.094, 0.34 * m.heightScale, 3, m.wc(VENICE_OCHRE), LAGOON_GLASS, WARM_LIT, m.on, m.seed, ISTRIAN_STONE, false, true
   );
   emitTerracottaHip(f, hw * 0.98, hd * 0.98, yTop + 0.002, 0.11, TILE_ROOF);
 }
@@ -113,7 +113,7 @@ export function buildVenetianFondacoCottage(lot: Lot): void {
   const hw = m.w * 0.44, hd = m.d * 0.41;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.32 * m.heightScale, 2, m.wc(VENICE_CORAL), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 5, ISTRIAN_STONE, false
+    0.012, 0.32 * m.heightScale, 2, m.wc(VENICE_CORAL), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 5, ISTRIAN_STONE, false, true
   );
   emitTerracottaHip(f, hw, hd, yTop + 0.002, 0.12, TILE_ROOF_WARM);
   emitWaterfrontPortico(f, hw * 0.9, hd * 0.94, 0.12, m.wc(ISTRIAN_STONE));
@@ -129,7 +129,7 @@ export function buildVenetianRialtoOsteria(lot: Lot): void {
   f.box(f.b.g, 0, 0.032, hd + 0.005, hw * 1.45, 0.075, 0.008, dayGlassTint(LAGOON_GLASS, AMBER_LIT, m.on, 0.16), { e: m.on ? 0.6 : 0 });
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.94, -hd * 0.94, hw * 0.94, hd * 0.94),
-    0.144, 0.30 * m.heightScale, 2, m.wc(VENICE_TERRACOTTA), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 9, ISTRIAN_STONE, false
+    0.144, 0.30 * m.heightScale, 2, m.wc(VENICE_TERRACOTTA), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 9, ISTRIAN_STONE, false, true
   );
   emitTerracottaHip(f, hw * 0.96, hd * 0.96, yTop + 0.002, 0.10, TILE_ROOF);
 }
@@ -142,7 +142,7 @@ export function buildVenetianBuranoRow(lot: Lot): void {
   const col = m.seed % 3 === 0 ? BURANO_TEAL : m.seed % 3 === 1 ? BURANO_GOLD : VENICE_CORAL;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.36 * m.heightScale, 3, m.wc(col), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 13, ISTRIAN_STONE, false
+    0.012, 0.36 * m.heightScale, 3, m.wc(col), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 13, ISTRIAN_STONE, false, true
   );
   emitTerracottaHip(f, hw, hd, yTop + 0.002, 0.11, TILE_ROOF_WARM);
 }
@@ -157,7 +157,7 @@ export function buildVenetianGothicPalazzo(lot: Lot): void {
   f.box(f.b.s, 0, 0.012, 0, hw * 2, 0.12, hd * 2, m.wc(ISTRIAN_STONE), { top: PINK_MARBLE, noBottom: true });
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.96, -hd * 0.96, hw * 0.96, hd * 0.96),
-    0.134, 0.58 * m.heightScale, 4, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 19, ISTRIAN_STONE, false
+    0.134, 0.58 * m.heightScale, 4, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 19, ISTRIAN_STONE, false, true
   );
   // Roofline battlements/crenellations
   emitTerracottaHip(f, hw * 0.92, hd * 0.92, yTop + 0.002, 0.10, TILE_ROOF);
@@ -171,7 +171,7 @@ export function buildVenetianPorticoBlock(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.43;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.56 * m.heightScale, 4, m.wc(VENICE_OCHRE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 23, ISTRIAN_STONE, false
+    0.012, 0.56 * m.heightScale, 4, m.wc(VENICE_OCHRE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 23, ISTRIAN_STONE, false, true
   );
   emitTerracottaHip(f, hw, hd, yTop + 0.002, 0.12, TILE_ROOF_WARM);
   emitWaterfrontPortico(f, hw * 0.9, hd * 0.92, 0.14, m.wc(ISTRIAN_STONE));
@@ -184,13 +184,10 @@ export function buildVenetianLoggiaExchange(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.44;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.52 * m.heightScale, 4, m.wc(ISTRIAN_STONE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 27, PINK_MARBLE, true
+    0.012, 0.52 * m.heightScale, 4, m.wc(ISTRIAN_STONE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 27, PINK_MARBLE, true, true
   );
   // Byzantine-Venetian copper dome
-  const r = Math.min(hw, hd) * 0.56;
-  f.cyl(f.b.s, 0, yTop + 0.002, 0, r, 0.08, m.wc(ISTRIAN_STONE), 10);
-  f.dome(f.b.s, 0, yTop + 0.084, 0, r * 0.94, COPPER_DOME, 10, 4, 1.0);
-  emitSpireBeacon(f, 0, 0, yTop + 0.084 + r * 0.94, 0.016, 0.07, m.on, GOLD_ANGEL);
+  emitTerracottaHip(f, hw * 0.92, hd * 0.92, yTop + 0.002, 0.14);
 }
 
 export function buildVenetianDogeResidence(lot: Lot): void {
@@ -201,11 +198,11 @@ export function buildVenetianDogeResidence(lot: Lot): void {
   // White stone arcaded base + pink marble upper piano nobile
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.24 * m.heightScale, 2, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 31, ISTRIAN_STONE, false
+    0.012, 0.24 * m.heightScale, 2, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 31, ISTRIAN_STONE, false, true
   );
   const y2 = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.98, -hd * 0.98, hw * 0.98, hd * 0.98),
-    y1 + 0.002, 0.38 * m.heightScale, 3, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 35, ISTRIAN_STONE, false
+    y1 + 0.002, 0.38 * m.heightScale, 3, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 35, ISTRIAN_STONE, false, true
   );
   emitTerracottaHip(f, hw * 0.94, hd * 0.94, y2 + 0.002, 0.09, TILE_ROOF);
 }
@@ -217,7 +214,7 @@ export function buildVenetianSanMarcoArcade(lot: Lot): void {
   const hw = m.w * 0.47, hd = m.d * 0.42;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.54 * m.heightScale, 4, m.wc(ISTRIAN_STONE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 41, ISTRIAN_STONE, true
+    0.012, 0.54 * m.heightScale, 4, m.wc(ISTRIAN_STONE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 41, ISTRIAN_STONE, true, true
   );
   // Three low Byzantine domes along the ridge
   const r = Math.min(hw * 0.26, hd * 0.42);
@@ -233,7 +230,7 @@ export function buildVenetianCanalCourtyard(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.43;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.58 * m.heightScale, 4, m.wc(VENICE_CORAL), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 47, ISTRIAN_STONE, false
+    0.012, 0.58 * m.heightScale, 4, m.wc(VENICE_CORAL), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 47, ISTRIAN_STONE, false, true
   );
   emitTerracottaHip(f, hw, hd, yTop + 0.002, 0.12, TILE_ROOF);
 }
@@ -247,12 +244,12 @@ export function buildVenetianCampanileBelfry(lot: Lot): void {
   const hw = m.w * 0.42, hd = m.d * 0.42;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.30 * m.heightScale, 2, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 53, ISTRIAN_STONE, true
+    0.012, 0.30 * m.heightScale, 2, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 53, ISTRIAN_STONE, true, true
   );
   const s = Math.min(hw, hd) * 0.62;
   const y2 = emitCurtainRingStack(
     f, () => rectRing(-s, -s, s, s),
-    y1 + 0.002, 0.94 * m.heightScale, 7, m.wc(VENICE_TERRACOTTA), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 57, ISTRIAN_STONE, true
+    y1 + 0.002, 0.94 * m.heightScale, 7, m.wc(VENICE_TERRACOTTA), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 57, ISTRIAN_STONE, true, true
   );
   emitCampanileTop(f, s, y2, 0.36 * m.heightScale, m.on);
 }
@@ -264,11 +261,11 @@ export function buildVenetianAdriaticTower(lot: Lot): void {
   const hw = m.w * 0.45, hd = m.d * 0.44;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.46 * m.heightScale, 4, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 61, PINK_MARBLE, true
+    0.012, 0.46 * m.heightScale, 4, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 61, PINK_MARBLE, true, true
   );
   const y2 = emitCurtainRingStack(
     f, (t) => rectRing(-hw * (0.78 - t * 0.10), -hd * (0.78 - t * 0.10), hw * (0.78 - t * 0.10), hd * (0.78 - t * 0.10)),
-    y1 + 0.002, 0.88 * m.heightScale, 7, m.wc(VENICE_OCHRE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 67, ISTRIAN_STONE, true
+    y1 + 0.002, 0.88 * m.heightScale, 7, m.wc(VENICE_OCHRE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 67, ISTRIAN_STONE, true, true
   );
   emitTerracottaHip(f, hw * 0.68, hd * 0.68, y2 + 0.002, 0.16, TILE_ROOF_WARM);
 }
@@ -280,10 +277,10 @@ export function buildVenetianLagoonSpire(lot: Lot): void {
   const r = m.rSafe * 0.86;
   const y1 = emitCurtainRingStack(
     f, (t) => regularRing(10, r * (1 - t * 0.25), r * (1 - t * 0.25), 0),
-    0.012, 1.24 * m.heightScale, 10, m.wc(ISTRIAN_STONE), LAGOON_GLASS, COOL_LIT, m.on, m.seed + 71, COPPER_DOME, true
+    0.012, 1.24 * m.heightScale, 10, m.wc(ISTRIAN_STONE), LAGOON_GLASS, COOL_LIT, m.on, m.seed + 71, COPPER_DOME, true, true
   );
-  f.dome(f.b.s, 0, y1 + 0.002, 0, r * 0.72, COPPER_DOME, 10, 4, 1.1);
-  emitSpireBeacon(f, 0, 0, y1 + r * 0.78, 0.016, 0.10, m.on, GOLD_ANGEL);
+  emitLoft(f, f.b.s, regularRing(10, r * 0.76, r * 0.76, 0), regularRing(10, r * 0.12, r * 0.12, 0), y1 + 0.002, y1 + 0.22, TILE_ROOF_WARM, TILE_ROOF_WARM, 0, true);
+  emitSpireBeacon(f, 0, 0, y1 + 0.222, 0.016, 0.09, m.on, GOLD_ANGEL);
 }
 
 export function buildVenetianTerracottaBellTower(lot: Lot): void {
@@ -293,12 +290,12 @@ export function buildVenetianTerracottaBellTower(lot: Lot): void {
   const hw = m.w * 0.44, hd = m.d * 0.44;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.50 * m.heightScale, 4, m.wc(VENICE_CORAL), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 73, ISTRIAN_STONE, false
+    0.012, 0.50 * m.heightScale, 4, m.wc(VENICE_CORAL), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 73, ISTRIAN_STONE, false, true
   );
   const s = Math.min(hw, hd) * 0.66;
   const y2 = emitCurtainRingStack(
     f, () => rectRing(-s, -s, s, s),
-    y1 + 0.002, 0.78 * m.heightScale, 6, m.wc(VENICE_TERRACOTTA), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 79, ISTRIAN_STONE, false
+    y1 + 0.002, 0.78 * m.heightScale, 6, m.wc(VENICE_TERRACOTTA), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 79, ISTRIAN_STONE, false, true
   );
   emitCampanileTop(f, s, y2, 0.30 * m.heightScale, m.on);
 }
@@ -310,12 +307,12 @@ export function buildVenetianMarbleLighthouseTower(lot: Lot): void {
   const r = m.rSafe * 0.88;
   const y1 = emitCurtainRingStack(
     f, (t) => regularRing(8, r * (1 - t * 0.32), r * (1 - t * 0.32), Math.PI / 8),
-    0.012, 1.18 * m.heightScale, 9, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 83, ISTRIAN_STONE, true
+    0.012, 1.18 * m.heightScale, 9, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 83, ISTRIAN_STONE, true, true
   );
   const rLan = r * 0.52;
   f.cyl(f.b.g, 0, y1 + 0.002, 0, rLan, 0.16, dayGlassTint(LAGOON_GLASS, GOLD_ANGEL, m.on, 0.18), 8, rLan, undefined, m.on ? 0.65 : 0);
-  f.dome(f.b.s, 0, y1 + 0.164, 0, rLan * 1.04, COPPER_DOME, 8, 4, 0.9);
-  emitSpireBeacon(f, 0, 0, y1 + 0.164 + rLan * 0.9, 0.018, 0.08, m.on, GOLD_ANGEL);
+  emitLoft(f, f.b.s, regularRing(8, rLan * 1.08, rLan * 1.08, 0), regularRing(8, rLan * 0.14, rLan * 0.14, 0), y1 + 0.164, y1 + 0.30, TILE_ROOF_WARM, TILE_ROOF_WARM, 0, true);
+  emitSpireBeacon(f, 0, 0, y1 + 0.302, 0.018, 0.08, m.on, GOLD_ANGEL);
 }
 
 export function buildVenetianVenetoArchedTower(lot: Lot): void {
@@ -325,11 +322,11 @@ export function buildVenetianVenetoArchedTower(lot: Lot): void {
   const hw = m.w * 0.45, hd = m.d * 0.44;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.56 * m.heightScale, 4, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 89, ISTRIAN_STONE, true
+    0.012, 0.56 * m.heightScale, 4, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 89, ISTRIAN_STONE, true, true
   );
   const y2 = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.76, -hd * 0.76, hw * 0.76, hd * 0.76),
-    y1 + 0.002, 0.76 * m.heightScale, 6, m.wc(ISTRIAN_STONE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 97, TILE_ROOF, true
+    y1 + 0.002, 0.76 * m.heightScale, 6, m.wc(ISTRIAN_STONE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 97, TILE_ROOF, true, true
   );
   emitTerracottaHip(f, hw * 0.76, hd * 0.76, y2 + 0.002, 0.18, TILE_ROOF);
 }
@@ -341,12 +338,12 @@ export function buildVenetianDoganaDomeTower(lot: Lot): void {
   const hw = m.w * 0.44, hd = m.d * 0.44;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.74 * m.heightScale, 6, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 101, ISTRIAN_STONE, true
+    0.012, 0.74 * m.heightScale, 6, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 101, ISTRIAN_STONE, true, true
   );
   const r = Math.min(hw, hd) * 0.68;
   const y2 = emitCurtainRingStack(
     f, () => regularRing(12, r, r, 0),
-    y1 + 0.002, 0.36 * m.heightScale, 3, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 103, ISTRIAN_STONE, true
+    y1 + 0.002, 0.36 * m.heightScale, 3, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 103, ISTRIAN_STONE, true, true
   );
   f.dome(f.b.s, 0, y2 + 0.002, 0, r * 0.95, COPPER_DOME, 12, 5, 1.15);
   emitSpireBeacon(f, 0, 0, y2 + r * 1.1, 0.02, 0.09, m.on, GOLD_ANGEL);
@@ -360,7 +357,7 @@ export function buildVenetianMuranoGlassTower(lot: Lot): void {
   // Twisted lagoon-glass pavilion tower
   const yTop = emitCurtainRingStack(
     f, (t) => regularRing(8, r * (0.96 - t * 0.22), r * (0.96 - t * 0.22), t * 0.55),
-    0.012, 1.34 * m.heightScale, 11, m.wc(BURANO_TEAL), LAGOON_GLASS, COOL_LIT, m.on, m.seed + 107, COPPER_DOME, true
+    0.012, 1.34 * m.heightScale, 11, m.wc(BURANO_TEAL), LAGOON_GLASS, COOL_LIT, m.on, m.seed + 107, COPPER_DOME, true, true
   );
   f.dome(f.b.g, 0, yTop + 0.002, 0, r * 0.68, dayGlassTint(LAGOON_GLASS, COOL_LIT, m.on, 0.16), 8, 4, 0.9, m.on ? 0.19 : 0);
 }
@@ -372,15 +369,15 @@ export function buildVenetianLidoColonnadeTower(lot: Lot): void {
   const hw = m.w * 0.45, hd = m.d * 0.44;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.40 * m.heightScale, 3, m.wc(VENICE_OCHRE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 109, ISTRIAN_STONE, false
+    0.012, 0.40 * m.heightScale, 3, m.wc(VENICE_OCHRE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 109, ISTRIAN_STONE, false, true
   );
   const y2 = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.80, -hd * 0.80, hw * 0.80, hd * 0.80),
-    y1 + 0.002, 0.64 * m.heightScale, 5, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 113, PINK_MARBLE, false
+    y1 + 0.002, 0.64 * m.heightScale, 5, m.wc(ISTRIAN_STONE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 113, PINK_MARBLE, false, true
   );
   const y3 = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.56, -hd * 0.56, hw * 0.56, hd * 0.56),
-    y2 + 0.002, 0.34 * m.heightScale, 3, m.wc(VENICE_CORAL), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 127, TILE_ROOF, false
+    y2 + 0.002, 0.34 * m.heightScale, 3, m.wc(VENICE_CORAL), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 127, TILE_ROOF, false, true
   );
   emitTerracottaHip(f, hw * 0.58, hd * 0.58, y3 + 0.002, 0.14, TILE_ROOF_WARM);
 }
@@ -392,12 +389,12 @@ export function buildVenetianGrandCanalCrown(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.44;
   const y1 = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.62 * m.heightScale, 5, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 131, ISTRIAN_STONE, true
+    0.012, 0.62 * m.heightScale, 5, m.wc(PINK_MARBLE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 131, ISTRIAN_STONE, true, true
   );
   const y2 = emitCurtainRingStack(
     f, () => rectRing(-hw * 0.72, -hd * 0.72, hw * 0.72, hd * 0.72),
-    y1 + 0.002, 0.68 * m.heightScale, 6, m.wc(ISTRIAN_STONE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 137, ISTRIAN_STONE, true
+    y1 + 0.002, 0.68 * m.heightScale, 6, m.wc(ISTRIAN_STONE), LAGOON_GLASS, AMBER_LIT, m.on, m.seed + 137, ISTRIAN_STONE, true, true
   );
-  f.dome(f.b.s, 0, y2 + 0.002, 0, Math.min(hw, hd) * 0.60, COPPER_DOME, 10, 4, 1.0);
-  emitSpireBeacon(f, 0, 0, y2 + Math.min(hw, hd) * 0.60, 0.018, 0.10, m.on, GOLD_ANGEL);
+  emitLoft(f, f.b.s, rectRing(-hw * 0.56, -hd * 0.56, hw * 0.56, hd * 0.56), rectRing(-hw * 0.08, -hd * 0.08, hw * 0.08, hd * 0.08), y2 + 0.002, y2 + 0.26, TILE_ROOF_WARM, TILE_ROOF_WARM, 0, true);
+  emitSpireBeacon(f, 0, 0, y2 + 0.262, 0.018, 0.11, m.on, GOLD_ANGEL);
 }

@@ -21,7 +21,6 @@ import { Frame, Lot, detail, pad } from '../kit.ts';
 import {
   AMBER_LIT,
   COOL_LIT,
-  IRON_DARK,
   RED_BEACON,
   WARM_LIT,
   dayGlassTint,
@@ -56,7 +55,7 @@ function safePad(f: Frame, hu: number, hv: number, col: RGB): void {
 function emitNeonBand(f: Frame, hw: number, hd: number, y: number, col: RGB, on: boolean, h = 0.022): void {
   const b = on ? f.b.e : f.b.m;
   const c = on ? col : TITANIUM_LIGHT;
-  const e = on ? 1.85 : 0;
+  const e = on ? 3.72 : 0;
   // Four thin perimeter bars offset cleanly outside the wall
   f.box(b, 0, y, hd + 0.008, hw * 1.92, h, 0.008, c, { e });
   f.box(b, 0, y, -(hd + 0.008), hw * 1.92, h, 0.008, c, { e });
@@ -69,7 +68,7 @@ function emitBladeSign(f: Frame, u: number, v: number, y0: number, h: number, co
   detail(f, () => {
     const b = on ? f.b.e : f.b.m;
     const c = on ? col : GRAPHITE_TRIM;
-    f.box(b, u, y0, v, 0.024, h, 0.024, c, { e: on ? 1.9 : 0 });
+    f.box(b, u, y0, v, 0.024, h, 0.024, c, { e: on ? 3.76 : 0 });
   });
 }
 
@@ -79,7 +78,7 @@ function emitHanokRoof(f: Frame, hw: number, hd: number, y: number, h: number, o
   const top = rectRing(-hw * 0.62, -hd * 0.22, hw * 0.62, hd * 0.22);
   emitLoft(f, f.b.s, bot, top, y, y + h, HANOK_TILE, shade(HANOK_TILE, 1.12), 0, true);
   if (on) {
-    f.box(f.b.e, 0, y + h + 0.003, 0, hw * 1.16, 0.014, 0.016, accent, { e: 1.75 });
+    f.box(f.b.e, 0, y + h + 0.003, 0, hw * 1.16, 0.014, 0.016, accent, { e: 3.7 });
   } else {
     f.box(f.b.m, 0, y + h + 0.003, 0, hw * 1.16, 0.014, 0.016, TITANIUM_LIGHT);
   }
@@ -167,12 +166,13 @@ export function buildNeoSeoulGangnamMediaBlock(lot: Lot): void {
     f, () => rectRing(-hw, -hd, hw, hd),
     0.012, 0.62 * m.heightScale, 5, m.wc(GRAPHITE_TRIM), CYBER_GLASS, COOL_LIT, m.on, m.seed + 29, TITANIUM_LIGHT, true
   );
-  // Media screen billboard on +V face (cleanly proud by 8mm)
+  // Media screen billboard on +V face (dark bezel + true-hue steady cyan screen)
+  f.box(f.b.s, 0, 0.23, hd + 0.008, hw * 1.38, 0.24, 0.008, GRAPHITE_TRIM);
   f.box(
     m.on ? f.b.e : f.b.g,
-    0, 0.24, hd + 0.012, hw * 1.32, 0.22, 0.012,
+    0, 0.24, hd + 0.014, hw * 1.30, 0.21, 0.008,
     m.on ? NEON_CYAN : CYBER_GLASS,
-    { e: m.on ? 1.45 : 0 }
+    { e: m.on ? 3.65 : 0 }
   );
   emitNeonBand(f, hw, hd, yTop - 0.02, NEON_VIOLET, m.on);
 }
@@ -306,7 +306,7 @@ export function buildNeoSeoulCheonggyeSkybridge(lot: Lot): void {
   );
   const gap = Math.max(0.04, (hw - tw * 2) * 2 - 0.008);
   f.box(f.b.g, 0, yL * 0.66, 0, gap, 0.14, hd * 0.9, dayGlassTint(CYBER_GLASS, NEON_CYAN, m.on, 0.18), { e: m.on ? 0.45 : 0 });
-  f.box(m.on ? f.b.e : f.b.m, 0, yL * 0.66 + 0.142, 0, gap, 0.022, hd * 0.94, m.on ? NEON_CYAN : TITANIUM_LIGHT, { e: m.on ? 1.7 : 0 });
+  f.box(m.on ? f.b.e : f.b.m, 0, yL * 0.66 + 0.142, 0, gap, 0.022, hd * 0.94, m.on ? NEON_CYAN : TITANIUM_LIGHT, { e: m.on ? 3.74 : 0 });
   emitSpireBeacon(f, -hw + tw, 0, yL, 0.015, 0.10, m.on, NEON_MAGENTA);
   emitSpireBeacon(f, hw - tw, 0, yL, 0.015, 0.10, m.on, NEON_CYAN);
 }
@@ -334,8 +334,9 @@ export function buildNeoSeoulYeouidoFinBlade(lot: Lot): void {
     f, (t) => rectRing(-hw * (1 - t * 0.10), -hd * (1 - t * 0.25), hw * (1 - t * 0.10), hd * (1 - t * 0.25)),
     0.012, 1.44 * m.heightScale, 11, m.wc(TITANIUM_LIGHT), CYBER_GLASS, COOL_LIT, m.on, m.seed + 83, SLATE_PANEL, true
   );
-  // Sweeping crown fin
-  f.box(m.on ? f.b.e : f.b.m, 0, yTop + 0.002, 0, hw * 1.6, 0.12, 0.024, m.on ? NEON_AMBER : TITANIUM_LIGHT, { e: m.on ? 1.55 : 0 });
+  // Sweeping metallic crown fin with slim steady amber top rail
+  f.box(f.b.m, 0, yTop + 0.002, 0, hw * 1.6, 0.10, 0.024, GRAPHITE_TRIM);
+  f.box(m.on ? f.b.e : f.b.m, 0, yTop + 0.102, 0, hw * 1.56, 0.020, 0.028, m.on ? NEON_AMBER : TITANIUM_LIGHT, { e: m.on ? 3.72 : 0 });
 }
 
 export function buildNeoSeoulSynthApex(lot: Lot): void {
@@ -371,7 +372,9 @@ export function buildNeoSeoulNeonArcology(lot: Lot): void {
     0.012, 1.38 * m.heightScale, 10, m.wc(SLATE_PANEL), CYBER_GLASS, AMBER_LIT, m.on, m.seed + 103, GRAPHITE_TRIM, true
   );
   emitNeonBand(f, hw * 0.52, hd * 0.52, yTop - 0.02, NEON_AMBER, m.on);
-  f.box(m.on ? f.b.e : f.b.m, 0, yTop + 0.002, 0, hw * 0.48, 0.09, hd * 0.48, m.on ? NEON_MAGENTA : IRON_DARK, { e: m.on ? 1.5 : 0 });
+  // Dark mechanical core crowned by a crisp magenta neon collar (never a solid glowing cube)
+  f.box(f.b.s, 0, yTop + 0.002, 0, hw * 0.46, 0.088, hd * 0.46, GRAPHITE_TRIM);
+  emitNeonBand(f, hw * 0.24, hd * 0.24, yTop + 0.070, NEON_MAGENTA, m.on, 0.016);
 }
 
 export function buildNeoSeoulPulseMonolith(lot: Lot): void {

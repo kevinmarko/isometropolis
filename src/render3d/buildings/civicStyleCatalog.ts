@@ -26,6 +26,8 @@
  *   - Reserved random salt band: 561–579.
  */
 import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
+import { effectiveDesignSeed } from '../../sim/designSeed.ts';
+import { seededXY } from './designSeed.ts';
 import type { BuildingRot } from '../../sim/stationAlignment.ts';
 import { hasAdjacentElevatedRoad, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { rgb, shade, type RGB } from '../geoKit.ts';
@@ -2262,10 +2264,11 @@ export function selectCivicStyleEntry(
 
 /** Registry AD5_R8_PICKERS hook for civic & train station architectural variety. */
 export function pickCivicStyleVariant(st: StructureType, lot: Lot): LotBuilder | null {
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
   const entry = selectCivicStyleEntry(
     st,
-    lot.tx,
-    lot.ty,
+    dx,
+    dy,
     lot.era,
     lot.theme ?? 'auto_era',
     lot.r,

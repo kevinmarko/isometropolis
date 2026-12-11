@@ -881,7 +881,9 @@ function announce(ctx: WorldContext, ev: CityEvent): void {
       ? `${info.icon} ${ev.title} is announced: ${fmtFans(ev.attendance)} people expected along ${ev.route?.length ?? 0} street tiles. Traffic will be diverted.`
       : ev.kind === 'exhibition'
         ? `${info.icon} ${ev.title}: ${fmtFans(ev.attendance)} visitors expected.`
-        : `${info.icon} ${ev.title}: ${fmtFans(ev.attendance)} ${ev.kind === 'concert' ? 'guests' : 'fans'} expected.`;
+        : ev.kind === 'harbor_fireworks'
+          ? `${info.icon} ${ev.title}: ${fmtFans(ev.attendance)} spectators gathering for the fireworks.`
+          : `${info.icon} ${ev.title}: ${fmtFans(ev.attendance)} ${ev.kind === 'concert' ? 'guests' : 'fans'} expected.`;
   ctx.addChronicle(what, 'info', { x: ev.x, y: ev.y });
 }
 
@@ -1095,8 +1097,7 @@ function makeParade(
 
 const HARBOR_STRUCTURES = new Set<string>(['cruise_terminal', 'cargo_seaport', 'ferry_terminal', 'dock', 'quay', 'pier']);
 
-/** Best waterfront tile for harbor fireworks (seaport / dock / shoreline), falling back to the capital. */
-export function findHarborAnchor(ctx: WorldContext, civ: Civilization): Tile | null {
+function findHarborAnchorInfo(ctx: WorldContext, civ: Civilization): { tile: Tile; isWaterfront: boolean } | null {
   let fallback: Tile | null = null;
   let shoreline: Tile | null = null;
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -1104,7 +1105,9 @@ export function findHarborAnchor(ctx: WorldContext, civ: Civilization): Tile | n
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       if (t.ownerCivId !== civ.id) continue;
-      if (HARBOR_STRUCTURES.has(t.structure) && t.buildProgress >= 80 && isMultiTilePrimary(t)) return t;
+      if (HARBOR_STRUCTURES.has(t.structure) && t.buildProgress >= 80 && isMultiTilePrimary(t)) {
+        return { tile: t, isWaterfront: true };
+      }
       if (!shoreline && t.elevation > 0 && t.terrain !== 'water' && t.terrain !== 'deep_water') {
         const nearWater =
           ctx.tiles[y - 1]?.[x]?.elevation === 0 ||
@@ -1116,23 +1119,33 @@ export function findHarborAnchor(ctx: WorldContext, civ: Civilization): Tile | n
       if (!fallback && t.structure === 'town_hall' && isMultiTilePrimary(t)) fallback = t;
     }
   }
-  if (shoreline) return shoreline;
-  if (fallback) return fallback;
-  return civ.capital ? (ctx.tiles[civ.capital.y]?.[civ.capital.x] ?? null) : null;
+  if (shoreline) return { tile: shoreline, isWaterfront: true };
+  if (fallback) return { tile: fallback, isWaterfront: false };
+  const cap = civ.capital ? (ctx.tiles[civ.capital.y]?.[civ.capital.x] ?? null) : null;
+  return cap ? { tile: cap, isWaterfront: false } : null;
 }
 
-function makeHarborFireworks(ctx: WorldContext, civ: Civilization, anchor: Tile, customTitle?: string): CityEvent {
+/** Best waterfront tile for harbor fireworks (seaport / dock / shoreline), falling back to the capital. */
+export function findHarborAnchor(ctx: WorldContext, civ: Civilization): Tile | null {
+  return findHarborAnchorInfo(ctx, civ)?.tile ?? null;
+}
+
+function makeHarborFireworks(ctx: WorldContext, civ: Civilization, anchor: Tile, customTitle?: string, isWaterfront = true): CityEvent {
   const { w, h } = getMultiTileSize(anchor);
   const attendance = Math.max(300, Math.min(10000, Math.round(civ.population * 50)));
   const ev = newRecord(
     ctx,
     'harbor_fireworks',
-    { x: anchor.x, y: anchor.y, w, h, structure: anchor.structure === 'none' ? 'dock' : anchor.structure },
+    { x: anchor.x, y: anchor.y, w, h, structure: anchor.structure === 'none' ? (isWaterfront ? 'dock' : 'town_hall') : anchor.structure },
     ctx.totalTicks,
     attendance,
     clamp(attendance / 10000, 0.1, 1)
   );
-  if (customTitle) ev.title = customTitle;
+  if (customTitle) {
+    ev.title = isWaterfront ? customTitle : customTitle.replace(/\bHarbor Fireworks\b/i, 'Civic Fireworks');
+  } else if (!isWaterfront) {
+    ev.title = ev.title.replace(/^Harbor Fireworks\b/, 'Civic Fireworks');
+  }
   // Fireworks burst straight into live show when triggered on an Era advance or holiday.
   ev.phase = 'live';
   ev.phaseTicksLeft = liveTicksFor('harbor_fireworks');
@@ -1159,10 +1172,10 @@ export function triggerCityCelebration(
   const created: CityEvent[] = [];
 
   if (opts.fireworks && activeBigCount(ctx) < cap) {
-    const harbor = findHarborAnchor(ctx, civ);
-    if (harbor) {
+    const anchorInfo = findHarborAnchorInfo(ctx, civ);
+    if (anchorInfo) {
       const fwTitle = title.toLowerCase().includes('firework') ? title : `${title} Harbor Fireworks`;
-      created.push(makeHarborFireworks(ctx, civ, harbor, fwTitle));
+      created.push(makeHarborFireworks(ctx, civ, anchorInfo.tile, fwTitle, anchorInfo.isWaterfront));
     }
   }
   if (opts.parade && activeBigCount(ctx) < cap) {

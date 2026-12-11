@@ -12,6 +12,7 @@
 import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { emitBroadleafTree, emitConifer } from '../vegetation3d.ts';
 import { Frame, P, bench, detail, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
+import { hasWinterIceRink } from './seasonProps.ts';
 import { emitFestoon, emitSweptProfile } from './rideKit.ts';
 import { buildBeachBoardwalkVariant } from './waterfrontParkStyles.ts';
 
@@ -74,15 +75,17 @@ export function buildTownSquare(lot: Lot): void {
   // Layer heights (pad() is at least 0.006 tall): bands top 0.008, outer disk 0.012, inner disk 0.014
   f.cyl(f.b.s, 0, 0.008, 0, 0.24 * k, 0.004, wc(P.limestone[0]), 16);
   f.cyl(f.b.s, 0, 0.012, 0, 0.2 * k, 0.003, wc(shade(P.limestone[2], 0.92)), 16);
-  // Centrepiece: glowing turquoise fountain (larger squares get a warm-uplighted bronze statue on plinth)
+  // Centrepiece: glowing turquoise fountain (replaced cleanly by Winter ice rink when active)
   const activeLit = boarded ? 0 : lit;
-  fountain(f, 0, 0, 0.15 * k, 0.015, activeLit > 0);
-  f.cyl(f.b.g, 0, 0.042, 0, 0.122 * k, 0.004, rgb('#34c0dc'), 14, 0.122 * k, undefined, activeLit > 0 ? 3.50 : 0);
-  if (k >= 2) {
-    f.box(f.b.s, 0, 0.072, 0, 0.065, 0.055, 0.065, wc(P.limestone[1]));
-    f.cyl(f.b.m, 0, 0.127, 0, 0.024, 0.095, wc(P.copper), 6, 0.013);
-    if (activeLit > 0) {
-      f.box(f.b.e, 0, 0.074, 0.044, 0.024, 0.016, 0.016, rgb('#ffd688'), { e: 2.70 });
+  if (!hasWinterIceRink(lot)) {
+    fountain(f, 0, 0, 0.15 * k, 0.015, activeLit > 0);
+    f.cyl(f.b.g, 0, 0.042, 0, 0.122 * k, 0.004, rgb('#34c0dc'), 14, 0.122 * k, undefined, activeLit > 0 ? 3.50 : 0);
+    if (k >= 2) {
+      f.box(f.b.s, 0, 0.072, 0, 0.065, 0.055, 0.065, wc(P.limestone[1]));
+      f.cyl(f.b.m, 0, 0.127, 0, 0.024, 0.095, wc(P.copper), 6, 0.013);
+      if (activeLit > 0) {
+        f.box(f.b.e, 0, 0.074, 0.044, 0.024, 0.016, 0.016, rgb('#ffd688'), { e: 2.70 });
+      }
     }
   }
   // Planter trees: corners, plus mid-edge ones on bigger squares
@@ -252,17 +255,19 @@ export function buildFormalGarden(lot: Lot): void {
       q++;
     }
   }
-  // Glowing turquoise lily pool in the centre (`e = 3.45`), topiary cones & dual rose arbours
-  f.cyl(f.b.s, 0, 0.009, 0, 0.105 * k, 0.016, wc(P.limestone[2]), 12);
-  f.cyl(f.b.g, 0, 0.026, 0, 0.088 * k, 0.002, rgb('#36bfd8'), 12, 0.088 * k, undefined, activeLit > 0 ? 3.45 : 0);
-  detail(f, () => {
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.6;
-      const lx = Math.cos(a) * 0.05 * k, lz = Math.sin(a) * 0.05 * k;
-      f.cyl(f.b.s, lx, 0.029, lz, 0.013, 0.002, rgb('#6fbf5a'), 6);
-      f.box(f.b.s, lx, 0.031, lz, 0.008, 0.005, 0.008, rgb('#f472b6'));
-    }
-  });
+  // Glowing turquoise lily pool in the centre (replaced cleanly by Winter ice rink when active)
+  if (!hasWinterIceRink(lot)) {
+    f.cyl(f.b.s, 0, 0.009, 0, 0.105 * k, 0.016, wc(P.limestone[2]), 12);
+    f.cyl(f.b.g, 0, 0.026, 0, 0.088 * k, 0.002, rgb('#36bfd8'), 12, 0.088 * k, undefined, activeLit > 0 ? 3.45 : 0);
+    detail(f, () => {
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + 0.6;
+        const lx = Math.cos(a) * 0.05 * k, lz = Math.sin(a) * 0.05 * k;
+        f.cyl(f.b.s, lx, 0.029, lz, 0.013, 0.002, rgb('#6fbf5a'), 6);
+        f.box(f.b.s, lx, 0.031, lz, 0.008, 0.005, 0.008, rgb('#f472b6'));
+      }
+    });
+  }
   for (const [u, v] of [[0, bv - 0.07], [0, -bv + 0.07], [bu - 0.07, 0], [-bu + 0.07, 0]]) {
     const q = f.p(u, 0.01, v);
     emitConifer(f.b.s, q[0], q[1], q[2], 0.55, wc(rgb('#2e7242')));

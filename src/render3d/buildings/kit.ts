@@ -10,7 +10,7 @@ import type { DistrictArchTheme, Tile, StructureType } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { GeoBatch, RGB, V3, rgb, shade, mix } from '../geoKit.ts';
 import { FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile } from '../coords3d.ts';
-import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer } from '../vegetation3d.ts';
+import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer, seasonalLeafCol } from '../vegetation3d.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { smokeTag } from '../smoke.ts';
@@ -326,14 +326,15 @@ export class Frame {
   }
   tree(u: number, v: number, s: number, h: number, conifer = false, y = 0): void {
     const q = this.p(u, y, v);
-    const col = pick(TREE_COLS, h);
+    const baseCol = pick(TREE_COLS, h);
+    const col = conifer ? shade(baseCol, 0.8) : seasonalLeafCol(baseCol, lotSeasonNow, lotSnowyNow, Math.round(h * 97 + q[0] * 3 + q[2] * 5));
     // LOD: full tree near, the vegetation far silhouette when zoomed out (same as wild trees).
     const sb = this.b.s;
     const near = sb.lodNear && !sb.sink ? sb.lodNear : sb;
-    if (conifer) emitConifer(near, q[0], q[1], q[2], s, shade(col, 0.8));
+    if (conifer) emitConifer(near, q[0], q[1], q[2], s, col);
     else emitBroadleafTree(near, q[0], q[1], q[2], s, col);
     if (near !== sb && sb.lodFar) {
-      if (conifer) emitFarConifer(sb.lodFar, q[0], q[1], q[2], s, shade(col, 0.8));
+      if (conifer) emitFarConifer(sb.lodFar, q[0], q[1], q[2], s, col);
       else emitFarBroadleaf(sb.lodFar, q[0], q[1], q[2], s, col);
     }
   }
@@ -1306,19 +1307,10 @@ const GARMENT_COLS: RGB[] = [rgb('#e8e2d6'), rgb('#d65a7a'), rgb('#5c8ab8'), rgb
 
 let lotSeasonNow: string = 'Summer';
 let lotSnowyNow = false;
-/** Set by the lot loop around each builder call so flat roofs get a crisp snow blanket in snowy Winter. */
+/** Set by the lot loop around each builder call so courtyard/planter trees pick up seasonal foliage. */
 export function setLotSeason(season: string, snowy: boolean): void {
   lotSeasonNow = season;
   lotSnowyNow = snowy;
-}
-
-const ROOF_SNOW = rgb('#eef4fa');
-
-function emitWinterRoofSnow(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number): void {
-  const inset = 0.016;
-  const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
-  if (a1 - a0 < 0.06 || b1 - b0 < 0.06) return;
-  f.rbox(f.b.s, a0, b0, a1, b1, y + 0.0025, 0.010, shade(ROOF_SNOW, 0.94), { top: ROOF_SNOW });
 }
 
 /** Standard roof clutter: era/zone-appropriate rooftop life, HVAC, stair bulkhead, solar, pergolas, gardens & signs. */
@@ -1348,7 +1340,6 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
   const fn = o.fillOnly ? emitRoofFillOnly : o.legacy ? emitRoofClutterLegacy : emitRoofClutter;
   detail(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, false)));
   farOnly(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, true)));
-  if (lotSeasonNow === 'Winter' && lotSnowyNow) emitWinterRoofSnow(f, u0, v0, u1, v1, y);
 }
 
 /**

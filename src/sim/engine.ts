@@ -1688,7 +1688,11 @@ export class WorldState implements WorldContext {
     const t = this.tiles[y]?.[x];
     const chosen = this.getChosenCiv();
     if (!t || t.ownerCivId !== chosen.id) return { ok: false, seed: 0, reason: 'That lot is not yours.' };
-    if (t.structure === 'none' || t.structure === 'road' || t.buildProgress < 100) {
+    const NON_REDESIGNABLE = new Set<string>([
+      'none', 'road', 'highway_ramp', 'highway_interchange', 'rail_track', 'rail_viaduct', 'rail_ramp',
+      'bridge', 'ruins', 'power_line', 'water_pipe', 'toll_booth', 'roundabout', 'monorail_track', 'monorail_station',
+    ]);
+    if (NON_REDESIGNABLE.has(t.structure) || t.buildProgress < 100) {
       return { ok: false, seed: 0, reason: 'Only a finished building can change its look.' };
     }
     const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;

@@ -44,11 +44,20 @@ export function emitSpringCafeUmbrellas(lot: Lot): void {
       const v = hv - 0.055;
       const col = CAFE_COLS[Math.floor(hash01(lot.tx + i * 3, lot.ty, 7602) * CAFE_COLS.length)];
       // Table + pole + umbrella canopy
-      f.cyl(f.b.m, u, 0.002, v, 0.005, 0.095, IRON, 4);
-      f.cyl(f.b.s, u, 0.036, v, 0.024, 0.008, rgb('#e5dfd3'), 6);
-      f.cyl(f.b.s, u, 0.088, v, 0.052, 0.022, col, 6, 0.006);
+      f.cyl(f.b.m, u, 0.002, v, 0.006, 0.11, IRON, 4);
+      f.cyl(f.b.s, u, 0.04, v, 0.028, 0.009, rgb('#e5dfd3'), 6);
+      f.cyl(f.b.s, u, 0.098, v, 0.068, 0.026, col, 6, 0.008);
     }
   });
+}
+
+/** True when this park lot swaps its central fountain/gazebo/pond for a Winter ice-skating rink. */
+export function hasWinterIceRink(lot: Pick<Lot, 'season' | 'tx' | 'ty' | 'hu' | 'hv' | 't'>): boolean {
+  if (lot.season !== 'Winter') return false;
+  const ps = lot.t.parkStyle ?? 'classic';
+  if (ps === 'sports' || ps === 'playground' || ps === 'beach_boardwalk' || ps === 'market_square') return false;
+  if (hash01(lot.tx, lot.ty, 7621) > 0.5) return false;
+  return Math.min(lot.hu - 0.1, 0.32) >= 0.16 && Math.min(lot.hv - 0.1, 0.3) >= 0.16;
 }
 
 /** Autumn harvest market stalls & pumpkins, or Winter ice-skating rink, inside parks/squares. */
@@ -62,39 +71,39 @@ export function emitSeasonalParkFeature(lot: Lot): void {
   const hv = lot.hv;
 
   if (season === 'Autumn') {
-    // Harvest market: ~55% of parks get stalls + pumpkin patch
+    // Harvest market: ~55% of parks get stalls + pumpkin patch in a clear lawn quadrant (away from central fountain/walkways)
     if (hash01(lot.tx, lot.ty, 7611) > 0.55) return;
-    const stallW = Math.min(0.26, hu * 0.65);
-    const stallD = Math.min(0.14, hv * 0.36);
-    const sv = hv - 0.15;
+    const stallW = Math.min(0.22, hu * 0.52);
+    const stallD = Math.min(0.13, hv * 0.32);
+    const su = -hu * 0.42;
+    const sv = -hv * 0.42;
     // Wooden counter + posts + striped awning
-    f.box(f.b.s, 0, 0.012, sv, stallW, 0.048, stallD, STALL_WOOD, { top: shade(STALL_WOOD, 1.12), noBottom: true });
+    f.box(f.b.s, su, 0.012, sv, stallW, 0.048, stallD, STALL_WOOD, { top: shade(STALL_WOOD, 1.12), noBottom: true });
     for (const sx of [-1, 1]) {
-      f.box(f.b.s, sx * (stallW * 0.44), 0.06, sv - stallD * 0.38, 0.014, 0.065, 0.014, STALL_WOOD, { noBottom: true });
-      f.box(f.b.s, sx * (stallW * 0.44), 0.06, sv + stallD * 0.38, 0.014, 0.065, 0.014, STALL_WOOD, { noBottom: true });
+      f.box(f.b.s, su + sx * (stallW * 0.44), 0.06, sv - stallD * 0.38, 0.014, 0.065, 0.014, STALL_WOOD, { noBottom: true });
+      f.box(f.b.s, su + sx * (stallW * 0.44), 0.06, sv + stallD * 0.38, 0.014, 0.065, 0.014, STALL_WOOD, { noBottom: true });
     }
     const canopyC = hash01(lot.tx, lot.ty, 7612) < 0.5 ? STALL_CANOPY_A : STALL_CANOPY_B;
-    f.box(f.b.s, 0, 0.125, sv, stallW + 0.03, 0.018, stallD + 0.03, canopyC, { top: STALL_CANOPY_A });
+    f.box(f.b.s, su, 0.125, sv, stallW + 0.03, 0.018, stallD + 0.03, canopyC, { top: STALL_CANOPY_A });
     detail(f, () => {
       // Cluster of pumpkins & apple crate next to stall
       for (let i = 0; i < 3; i++) {
-        const pu = -stallW * 0.35 + i * 0.045;
-        const pv = sv - stallD * 0.72;
+        const pu = su - stallW * 0.34 + i * 0.042;
+        const pv = sv + stallD * 0.72;
         f.dome(f.b.s, pu, 0.012, pv, 0.022, PUMPKIN, 6, 3, 0.85);
       }
-      f.box(f.b.s, stallW * 0.34, 0.012, sv - stallD * 0.72, 0.045, 0.026, 0.045, STALL_WOOD, { top: APPLE_RED, noBottom: true });
+      f.box(f.b.s, su + stallW * 0.34, 0.012, sv + stallD * 0.72, 0.045, 0.026, 0.045, STALL_WOOD, { top: APPLE_RED, noBottom: true });
     });
     return;
   }
 
-  // Winter: ~50% of classic / town_square / garden parks host an ice-skating rink
-  if (hash01(lot.tx, lot.ty, 7621) > 0.5) return;
+  // Winter: ~50% of classic / town_square / garden parks host an ice-skating rink (replaces central fountain cleanly)
+  if (!hasWinterIceRink(lot)) return;
   const rx = Math.min(hu - 0.10, 0.32);
   const rz = Math.min(hv - 0.10, 0.30);
-  if (rx < 0.16 || rz < 0.16) return;
-  // Gleaming ice sheet on f.b.g (lifted cleanly above park lawn at y = 0.016)
+  // Gleaming ice sheet on f.b.g (e = 3.18 gives subtle true-hue moonlight/floodlight ice sheen, never window flicker)
   const lit = lot.lit > 0 && !lot.abandoned && !lot.damaged;
-  f.rbox(f.b.g, -rx, -rz, rx, rz, 0.016, 0.010, ICE_SHEET, { top: shade(ICE_SHEET, 1.08), e: lit ? 0.16 : 0 });
+  f.rbox(f.b.g, -rx, -rz, rx, rz, 0.016, 0.010, ICE_SHEET, { top: shade(ICE_SHEET, 1.08), e: lit ? 3.18 : 0 });
   // 4-sided low wooden board perimeter (non-overlapping corners)
   const bt = 0.018;
   const bh = 0.034;
@@ -103,14 +112,14 @@ export function emitSeasonalParkFeature(lot: Lot): void {
   f.box(f.b.s, rx + bt * 0.5 + 0.002, 0.016, 0, bt, bh, rz * 2 + bt * 2 + 0.004, RINK_RAIL, { noBottom: true });
   f.box(f.b.s, -(rx + bt * 0.5 + 0.002), 0.016, 0, bt, bh, rz * 2 + bt * 2 + 0.004, RINK_RAIL, { noBottom: true });
   detail(f, () => {
-    // Corner rink posts + glowing lamps when powered
+    // Corner rink posts + warm steady lamps (e = 2.85 warm lantern band) when powered
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const px = sx * (rx + 0.015);
         const pz = sz * (rz + 0.015);
         f.cyl(f.b.m, px, 0.016, pz, 0.008, 0.12, IRON, 5);
         if (lit) {
-          f.box(f.b.e, px, 0.136, pz, 0.022, 0.022, 0.022, RINK_LAMP, { e: 2.2 });
+          f.box(f.b.e, px, 0.136, pz, 0.022, 0.022, 0.022, RINK_LAMP, { e: 2.85 });
         } else {
           f.box(f.b.s, px, 0.136, pz, 0.022, 0.022, 0.022, IRON);
         }

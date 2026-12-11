@@ -564,7 +564,8 @@ export function describeCivicWaterfrontBuilding(
   w: number,
   h: number,
   era: number,
-  theme: DistrictArchTheme
+  theme: DistrictArchTheme,
+  designSeed = 0
 ): { label: string; style: string } | null {
   const tile = tiles[ty]?.[tx];
   if (st === 'park') {
@@ -603,8 +604,9 @@ export function describeCivicWaterfrontBuilding(
     return null;
   }
   if (!CIVIC_STYLE_TYPES.has(st)) return null;
-  const r = (salt: number) => hash01(tx, ty, salt);
-  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, 'mixed', theme, tx, ty)) return null;
+  const [dx, dy] = seededXY(tx, ty, designSeed);
+  const r = (salt: number) => hash01(dx, dy, salt);
+  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, 'mixed', theme, dx, dy)) return null;
   const rot: BuildingRot = (
     tile?.buildingRot !== undefined
       ? tile.buildingRot
@@ -612,7 +614,7 @@ export function describeCivicWaterfrontBuilding(
         ? resolveBuildingPlacementRot(tiles, st, tx, ty, w, h, null)
         : frontRot(tiles, tx, ty, w, h)
   ) as BuildingRot;
-  const civic = selectCivicStyleEntry(st, tx, ty, era, theme, r, tiles, w, h, rot);
+  const civic = selectCivicStyleEntry(st, dx, dy, era, theme, r, tiles, w, h, rot);
   return civic ? { label: civic.label, style: civic.style } : null;
 }
 
