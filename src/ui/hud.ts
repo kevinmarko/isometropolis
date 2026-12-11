@@ -839,7 +839,7 @@ export class HudView {
     const rows = sc.objectives
       .map(
         (o) =>
-          `<div style="display:flex;justify-content:space-between;gap:8px;"><span>${o.met ? '✅' : '⬜'} ${esc(o.label)}</span><strong>${esc(o.currentText)} / ${esc(o.targetText)}</strong></div>`
+          `<div style="display:flex;justify-content:space-between;gap:8px;"><span>${o.met ? '✅' : o.bonus ? '☆' : '⬜'} ${esc(o.label)}${o.bonus ? ' <em>(bonus)</em>' : ''}</span><strong>${esc(o.currentText)} / ${esc(o.targetText)}</strong></div>`
       )
       .join('');
     const nextScenarioHtml = `<div style="font-weight:700;color:var(--gold);margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;"><span>🏆 ${esc(sc.title)}</span><span>${esc(badge)}</span></div>${rows}`;

@@ -1,12 +1,44 @@
 import {
   ActiveScenarioState,
+  Civilization,
   MAP_SIZE,
   MapPreset,
   ScenarioId,
   ScenarioObjective,
+  StructureType,
+  Tile,
+  TransitLine,
+  CommuteStats,
   WorldContext,
 } from '../types.ts';
 import { SCENARIO_PACE_YEAR_TICKS, formatTicksAsRealTime, ticksUntilPaceYear } from './calendar.ts';
+import { seedTown } from './scenarioSeeds.ts';
+
+/** Everything an objective, setup or fail rule may read. Computed once per evaluation (see `computeScenarioMetrics`). */
+export interface ScenarioMetrics {
+  ctx: WorldContext;
+  sc: ActiveScenarioState;
+  chosen: Civilization;
+  stats: CommuteStats | undefined;
+  civLines: TransitLine[];
+  /** Bus, tram, subway, rail, ferry and park-and-ride share of commute trips, % */
+  transitShare: number;
+  /** Walking and biking share, % */
+  activeShare: number;
+  avgCommuteMin: number;
+  /** Commute trips that found a mode today. */
+  commuteTrips: number;
+  tunnelOrBridgeCount: number;
+  avgSmog: number;
+  /** Owned tiles flagged Historic. */
+  historicTiles: number;
+  /** Share (0..100) of owned powered-or-not buildings (zoned lots) that have power. 100 when there are none. */
+  poweredPct: number;
+  /** Yearly visitors from the tourism report. */
+  visitors: number;
+  spaceports: number;
+  baseline: Record<string, number>;
+}
 
 export interface ScenarioDef {
   id: ScenarioId;
@@ -21,7 +53,84 @@ export interface ScenarioDef {
   durationYears: number;
   summary: string;
   startingGoldBonus: number;
+  /** Terrain sculpting and pre-built districts, run once on the fresh scenario world. */
+  setup?: (ctx: WorldContext, chosen: Civilization, sc: ActiveScenarioState) => void;
+  /** The scenario's goals. Entries with `bonus: true` are optional and lift the medal. */
+  objectives: (m: ScenarioMetrics) => ScenarioObjective[];
+  /** Returns a reason when the scenario is lost before the deadline (e.g. the Old Town was torn down). */
+  failIf?: (m: ScenarioMetrics) => string | null;
+  /** The required goals must hold this many pace years in a row before the scenario is won. */
+  sustainYears?: number;
 }
+
+/** A goal where more is better: `current >= target`. */
+function atLeast(
+  id: string,
+  label: string,
+  current: number,
+  target: number,
+  opts: { suffix?: string; bonus?: boolean; targetLabel?: string } = {}
+): ScenarioObjective {
+  const suffix = opts.suffix ?? '';
+  return {
+    id,
+    label,
+    currentText: `${Math.round(current)}${suffix}`,
+    targetText: opts.targetLabel ?? `${target}${suffix}`,
+    met: current >= target,
+    progressPct: target <= 0 ? 100 : Math.min(100, Math.max(0, Math.round((current / target) * 100))),
+    ...(opts.bonus ? { bonus: true } : {}),
+  };
+}
+
+/** A goal where less is better: `current <= target`. */
+function atMost(
+  id: string,
+  label: string,
+  current: number,
+  target: number,
+  opts: { suffix?: string; bonus?: boolean } = {}
+): ScenarioObjective {
+  const suffix = opts.suffix ?? '';
+  return {
+    id,
+    label,
+    currentText: `${Math.round(current)}${suffix}`,
+    targetText: `≤${target}${suffix}`,
+    met: current <= target,
+    progressPct: current <= target ? 100 : Math.max(10, Math.round((target / Math.max(target, current)) * 100)),
+    ...(opts.bonus ? { bonus: true } : {}),
+  };
+}
+
+function flag(id: string, label: string, met: boolean, opts: { bonus?: boolean } = {}): ScenarioObjective {
+  return {
+    id,
+    label,
+    currentText: met ? 'Yes' : 'Not yet',
+    targetText: 'Yes',
+    met,
+    progressPct: met ? 100 : 0,
+    ...(opts.bonus ? { bonus: true } : {}),
+  };
+}
+
+const anyCongestionPricing = (ctx: WorldContext, civId: number): boolean =>
+  ctx.districts.some((d) => d.civId === civId && d.congestionTier !== undefined && d.congestionTier !== 'off');
+
+const anyHistoricCharter = (ctx: WorldContext, civId: number): boolean =>
+  ctx.districts.some((d) => d.civId === civId && d.policies?.historicPreservation);
+
+/** Where the player's capital is, or the map centre. Seeded districts sit beside it so the capital's own tiles stay free. */
+function homeSpot(chosen: Civilization, dx: number, dy: number): { x: number; y: number } {
+  const c = chosen.capital ?? { x: MAP_SIZE >> 1, y: MAP_SIZE >> 1 };
+  return {
+    x: Math.max(14, Math.min(MAP_SIZE - 15, c.x + dx)),
+    y: Math.max(14, Math.min(MAP_SIZE - 15, c.y + dy)),
+  };
+}
+
+const MIXED_KINDS: readonly StructureType[] = ['house', 'apartment', 'emporium', 'tavern'];
 
 export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
   gridlock_bay: {
@@ -32,6 +141,35 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
     durationYears: 12,
     summary: 'Heavy traffic chokes the bayfronts. Reach Pop 65+, achieve ≥25% Mass Transit Share, and keep Avg Commute ≤ 14 min.',
     startingGoldBonus: 260,
+    objectives: (m) => {
+      const avgMin = m.stats?.avgCommuteMin ?? 16;
+      return [
+        {
+          id: 'pop',
+          label: 'Population',
+          currentText: `${m.chosen.population}`,
+          targetText: '65',
+          met: m.chosen.population >= 65,
+          progressPct: Math.min(100, Math.round((m.chosen.population / 65) * 100)),
+        },
+        {
+          id: 'transit',
+          label: 'Mass Transit Share',
+          currentText: `${m.transitShare}%`,
+          targetText: '25%',
+          met: m.transitShare >= 25,
+          progressPct: Math.min(100, Math.round((m.transitShare / 25) * 100)),
+        },
+        {
+          id: 'commute',
+          label: 'Avg Commute ≤ 14m',
+          currentText: `${avgMin}m`,
+          targetText: '≤14m',
+          met: avgMin <= 14,
+          progressPct: avgMin <= 14 ? 100 : Math.max(15, Math.round((14 / Math.max(14, avgMin)) * 100)),
+        },
+      ];
+    },
   },
   twin_peaks_pass: {
     id: 'twin_peaks_pass',
@@ -41,6 +179,52 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
     durationYears: 15,
     summary: 'Carve mountain bores or viaducts to connect rival valleys: Build ≥2 Tunnels/Bridges, link ≥2 Transit Lines, reach Pop 60+.',
     startingGoldBonus: 320,
+    setup: (ctx, chosen) => {
+      if (!chosen.capital) return;
+      const ridgeX = Math.min(MAP_SIZE - 13, chosen.capital.x + 8);
+      for (let y = Math.max(12, chosen.capital.y - 12); y <= Math.min(MAP_SIZE - 13, chosen.capital.y + 12); y++) {
+        for (let x = ridgeX; x <= ridgeX + 2; x++) {
+          const t = ctx.tiles[y]?.[x];
+          if (t && t.structure === 'none') {
+            t.elevation = 3;
+            t.terrain = 'mountain';
+            t.zone = 'none';
+            t.zoneDensity = 1;
+            t.lavaAge = 0;
+            if (t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore') {
+              t.resourceNode = 'none';
+              t.resourceAmount = 0;
+            }
+          }
+        }
+      }
+    },
+    objectives: (m) => [
+      {
+        id: 'links',
+        label: 'Tunnels / Bridges',
+        currentText: `${m.tunnelOrBridgeCount}`,
+        targetText: '2',
+        met: m.tunnelOrBridgeCount >= 2,
+        progressPct: Math.min(100, Math.round((m.tunnelOrBridgeCount / 2) * 100)),
+      },
+      {
+        id: 'lines',
+        label: 'Active Transit Lines',
+        currentText: `${m.civLines.length}`,
+        targetText: '2',
+        met: m.civLines.length >= 2,
+        progressPct: Math.min(100, Math.round((m.civLines.length / 2) * 100)),
+      },
+      {
+        id: 'pop',
+        label: 'Population',
+        currentText: `${m.chosen.population}`,
+        targetText: '60',
+        met: m.chosen.population >= 60,
+        progressPct: Math.min(100, Math.round((m.chosen.population / 60) * 100)),
+      },
+    ],
   },
   archipelago_logistics: {
     id: 'archipelago_logistics',
@@ -50,6 +234,36 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
     durationYears: 14,
     summary: 'Span island straits with Passenger Ferries & Freight Rail: establish 1+ Ferry Line, reach Freight Share ≥20%, and build a 400🪙 Treasury Reserve.',
     startingGoldBonus: 300,
+    objectives: (m) => {
+      const ferryCnt = m.civLines.filter((l) => l.mode === 'ferry').length;
+      const fShare = m.stats?.freightRailSharePct ?? 0;
+      return [
+        {
+          id: 'ferry',
+          label: 'Ferry Lines',
+          currentText: `${ferryCnt}`,
+          targetText: '1',
+          met: ferryCnt >= 1,
+          progressPct: ferryCnt >= 1 ? 100 : 0,
+        },
+        {
+          id: 'freight',
+          label: 'Freight Rail Share',
+          currentText: `${fShare}%`,
+          targetText: '20%',
+          met: fShare >= 20,
+          progressPct: Math.min(100, Math.round((fShare / 20) * 100)),
+        },
+        {
+          id: 'treasury',
+          label: 'Treasury Reserve',
+          currentText: `${Math.round(m.chosen.gold)}🪙`,
+          targetText: '400🪙',
+          met: m.chosen.gold >= 400,
+          progressPct: Math.min(100, Math.round((m.chosen.gold / 400) * 100)),
+        },
+      ];
+    },
   },
   caldera_recovery: {
     id: 'caldera_recovery',
@@ -59,6 +273,185 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
     durationYears: 16,
     summary: 'Reclaim volcanic plains with clean power and parks: reach Citizen Health ≥82%, Avg Smog ≤22, and Pop 55+.',
     startingGoldBonus: 340,
+    setup: (ctx, chosen) => {
+      if (!chosen.capital) return;
+      const vx = Math.min(MAP_SIZE - 13, chosen.capital.x + 7);
+      const vy = chosen.capital.y;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const t = ctx.tiles[vy + dy]?.[vx + dx];
+          if (t && t.structure === 'none') {
+            const isLava = Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
+            t.terrain = isLava ? 'lava' : 'scorched';
+            t.elevation = 2;
+            t.lavaAge = isLava ? 12 : 0;
+            t.zone = 'none';
+            t.zoneDensity = 1;
+            t.resourceNode = 'none';
+            t.resourceAmount = 0;
+          }
+        }
+      }
+    },
+    objectives: (m) => [
+      {
+        id: 'health',
+        label: 'Citizen Health',
+        currentText: `${m.chosen.health}%`,
+        targetText: '82%',
+        met: m.chosen.health >= 82,
+        progressPct: Math.min(100, Math.round((m.chosen.health / 82) * 100)),
+      },
+      {
+        id: 'smog',
+        label: 'Avg Smog ≤ 22',
+        currentText: `${m.avgSmog}`,
+        targetText: '≤22',
+        met: m.avgSmog <= 22,
+        progressPct: m.avgSmog <= 22 ? 100 : Math.max(10, Math.round((22 / Math.max(22, m.avgSmog)) * 100)),
+      },
+      {
+        id: 'pop',
+        label: 'Population',
+        currentText: `${m.chosen.population}`,
+        targetText: '55',
+        met: m.chosen.population >= 55,
+        progressPct: Math.min(100, Math.round((m.chosen.population / 55) * 100)),
+      },
+    ],
+  },
+
+  worlds_fair_boom: {
+    id: 'worlds_fair_boom',
+    title: "World's Fair Tourism Boom",
+    preset: 'living_pantheon',
+    seed: 6021,
+    durationYears: 14,
+    summary: "The world is coming to your fairgrounds. Draw 60+ visitors, grow to Pop 110+ and bank a 600🪙 reserve. Bonus: host the World's Fair itself.",
+    startingGoldBonus: 340,
+    setup: (ctx, chosen) => {
+      const at = homeSpot(chosen, 6, 6);
+      const seeded = seedTown(ctx, chosen.id, { cx: at.x, cy: at.y, half: 4, kinds: MIXED_KINDS, level: 2, salt: 11 });
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(40, Math.round(seeded.housing * 0.2)));
+      // The invitation arrives in the first year: let the milestone dilemma fire on its normal rule.
+      chosen.era = Math.max(chosen.era, 2) as typeof chosen.era;
+    },
+    objectives: (m) => [
+      atLeast('visitors', 'Fair Visitors', m.visitors, 60),
+      atLeast('pop', 'Population', m.chosen.population, 110),
+      atLeast('treasury', 'Treasury Reserve', m.chosen.gold, 600, { suffix: '🪙' }),
+      flag('fair', "Host the World's Fair", (m.ctx.resolvedDilemmaIds ?? []).includes('worlds_fair'), { bonus: true }),
+    ],
+  },
+  zero_car_utopia: {
+    id: 'zero_car_utopia',
+    title: 'Zero-Car Transit Utopia',
+    preset: 'twin_continents',
+    seed: 3307,
+    durationYears: 15,
+    summary: 'Shift the city off its cars: 70%+ of trips on transit, foot or bike, Avg Commute ≤ 14 min, Smog ≤ 20 and Pop 400+. Bonus: switch on Congestion Pricing.',
+    startingGoldBonus: 380,
+    setup: (ctx, chosen) => {
+      const at = homeSpot(chosen, 6, 0);
+      const seeded = seedTown(ctx, chosen.id, { cx: at.x, cy: at.y, half: 6, kinds: MIXED_KINDS, level: 2, salt: 21 });
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(180, Math.round(seeded.housing * 0.25)));
+    },
+    objectives: (m) => [
+      // With almost no commuters the shares are meaningless (an empty city is "100% green"), so count them once there are trips.
+      atLeast('green', 'Transit + Walk/Bike Share', m.commuteTrips >= 30 ? m.transitShare + m.activeShare : 0, 70, { suffix: '%' }),
+      atMost('commute', 'Avg Commute', m.commuteTrips >= 30 ? m.avgCommuteMin : 99, 14, { suffix: 'm' }),
+      atLeast('trips', 'Daily Commuters', m.commuteTrips, 30),
+      atMost('smog', 'Avg Smog', m.avgSmog, 20),
+      atLeast('pop', 'Population', m.chosen.population, 400),
+      flag('pricing', 'Congestion Pricing on', anyCongestionPricing(m.ctx, m.chosen.id), { bonus: true }),
+    ],
+  },
+  historic_old_town: {
+    id: 'historic_old_town',
+    title: 'Historic Old-Town Preservation',
+    preset: 'archipelago_realms',
+    seed: 8850,
+    durationYears: 16,
+    summary: 'You inherit a landmark Old Town. Keep 90%+ of its Historic buildings standing (below 70% you lose), draw 40+ visitors and grow to Pop 130+. Bonus: adopt a Historic Preservation Charter.',
+    startingGoldBonus: 330,
+    setup: (ctx, chosen, sc) => {
+      const at = homeSpot(chosen, 5, 5);
+      const seeded = seedTown(ctx, chosen.id, {
+        cx: at.x,
+        cy: at.y,
+        half: 5,
+        kinds: ['house', 'apartment', 'tavern', 'emporium'],
+        level: 1,
+        historic: true,
+        salt: 31,
+      });
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(70, Math.round(seeded.housing * 0.25)));
+      sc.baseline = { ...(sc.baseline ?? {}), historic: Math.max(1, seeded.historicLots) };
+    },
+    objectives: (m) => {
+      const base = Math.max(1, m.baseline.historic ?? 1);
+      const keptPct = Math.round((m.historicTiles / base) * 100);
+      return [
+        atLeast('kept', 'Historic Buildings Kept', keptPct, 90, { suffix: '%' }),
+        atLeast('visitors', 'Heritage Visitors', m.visitors, 40),
+        atLeast('pop', 'Population', m.chosen.population, 130),
+        flag('charter', 'Preservation Charter adopted', anyHistoricCharter(m.ctx, m.chosen.id), { bonus: true }),
+      ];
+    },
+    failIf: (m) => {
+      const base = Math.max(1, m.baseline.historic ?? 1);
+      return m.historicTiles / base < 0.7 ? 'Too much of the Old Town was demolished.' : null;
+    },
+  },
+  megacity_blackout: {
+    id: 'megacity_blackout',
+    title: 'Megacity Blackout Rescue',
+    preset: 'twin_continents',
+    seed: 1999,
+    durationYears: 12,
+    summary: 'A dense metropolis is dark: no power plants, grid down. Restore power to 90%+ of buildings, keep Health ≥ 60 and hold 90% of your people, and keep it that way for 2 years.',
+    startingGoldBonus: 420,
+    sustainYears: 2,
+    setup: (ctx, chosen, sc) => {
+      const at = homeSpot(chosen, 7, 0);
+      const seeded = seedTown(ctx, chosen.id, {
+        cx: at.x,
+        cy: at.y,
+        half: 9,
+        kinds: ['apartment', 'office_tower', 'emporium', 'house', 'apartment'],
+        level: 3,
+        unpowered: true,
+        salt: 41,
+      });
+      // A packed metropolis: most of its homes are full when the lights go out.
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.round(seeded.housing * 0.9));
+      sc.baseline = { ...(sc.baseline ?? {}), pop: Math.max(1, Math.floor(chosen.residents)) };
+    },
+    objectives: (m) => {
+      const basePop = m.baseline.pop ?? 0;
+      const hold = basePop > 0 ? Math.round((m.chosen.population / basePop) * 100) : 100;
+      return [
+        atLeast('power', 'Buildings Powered', m.poweredPct, 90, { suffix: '%' }),
+        atLeast('health', 'Citizen Health', m.chosen.health, 60, { suffix: '%' }),
+        atLeast('people', 'Population Held', hold, 90, { suffix: '%' }),
+      ];
+    },
+  },
+  island_space_race: {
+    id: 'island_space_race',
+    title: 'Island Space Race',
+    preset: 'archipelago_realms',
+    seed: 7777,
+    durationYears: 18,
+    summary: 'Out-build the other island realms to orbit: reach Age III, raise the Astral Spaceport, earn 200 Knowledge, hold 500🪙 and grow to Pop 80+.',
+    startingGoldBonus: 360,
+    objectives: (m) => [
+      atLeast('era', 'Age', m.chosen.era, 3, { targetLabel: 'III' }),
+      atLeast('spaceport', 'Astral Spaceport', m.spaceports, 1),
+      atLeast('knowledge', 'Knowledge', m.chosen.knowledge, 200),
+      atLeast('treasury', 'Treasury Reserve', m.chosen.gold, 500, { suffix: '🪙' }),
+      atLeast('pop', 'Population', m.chosen.population, 80),
+    ],
   },
 };
 
@@ -67,6 +460,11 @@ export const SCENARIO_ORDER: readonly ScenarioId[] = [
   'twin_peaks_pass',
   'archipelago_logistics',
   'caldera_recovery',
+  'worlds_fair_boom',
+  'zero_car_utopia',
+  'historic_old_town',
+  'megacity_blackout',
+  'island_space_race',
 ];
 
 export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): ActiveScenarioState {
@@ -75,45 +473,6 @@ export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): 
   if (chosen) {
     chosen.gold += def.startingGoldBonus;
     chosen.era = Math.max(chosen.era, 2) as typeof chosen.era;
-  }
-
-  // Scenario terrain sculpting flavor
-  if (scenarioId === 'twin_peaks_pass' && chosen?.capital) {
-    const ridgeX = Math.min(MAP_SIZE - 13, chosen.capital.x + 8);
-    for (let y = Math.max(12, chosen.capital.y - 12); y <= Math.min(MAP_SIZE - 13, chosen.capital.y + 12); y++) {
-      for (let x = ridgeX; x <= ridgeX + 2; x++) {
-        const t = ctx.tiles[y]?.[x];
-        if (t && t.structure === 'none') {
-          t.elevation = 3;
-          t.terrain = 'mountain';
-          t.zone = 'none';
-          t.zoneDensity = 1;
-          t.lavaAge = 0;
-          if (t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore') {
-            t.resourceNode = 'none';
-            t.resourceAmount = 0;
-          }
-        }
-      }
-    }
-  } else if (scenarioId === 'caldera_recovery' && chosen?.capital) {
-    const vx = Math.min(MAP_SIZE - 13, chosen.capital.x + 7);
-    const vy = chosen.capital.y;
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const t = ctx.tiles[vy + dy]?.[vx + dx];
-        if (t && t.structure === 'none') {
-          const isLava = Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
-          t.terrain = isLava ? 'lava' : 'scorched';
-          t.elevation = 2;
-          t.lavaAge = isLava ? 12 : 0;
-          t.zone = 'none';
-          t.zoneDensity = 1;
-          t.resourceNode = 'none';
-          t.resourceAmount = 0;
-        }
-      }
-    }
   }
 
   const state: ActiveScenarioState = {
@@ -125,6 +484,7 @@ export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): 
     failed: false,
     objectives: [],
   };
+  if (chosen) def.setup?.(ctx, chosen, state);
   ctx.activeScenario = state;
   evaluateScenarioProgress(ctx);
   ctx.addChronicle(
@@ -135,12 +495,8 @@ export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): 
   return state;
 }
 
-export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState | null {
-  const sc = ctx.activeScenario;
-  if (!sc || sc.completed || sc.failed) return sc ?? null;
-  const chosen = ctx.getCiv(ctx.chosenCivId);
-  if (!chosen) return sc;
-
+/** Reads the shared numbers every scenario's objectives draw on (one pass over the map). */
+export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioState, chosen: Civilization): ScenarioMetrics {
   const stats = chosen.commuteStats ?? ctx.commuteStatsByCiv?.get(chosen.id);
   const civLines = ctx.transitLines.filter((l) => l.civId === chosen.id);
   const ms = stats?.modeSplitPct;
@@ -220,125 +576,88 @@ export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState
   }
   const avgSmog = landCnt > 0 ? Math.round(smogSum / landCnt) : 0;
 
-  let objs: ScenarioObjective[] = [];
-  if (sc.id === 'gridlock_bay') {
-    const avgMin = stats?.avgCommuteMin ?? 16;
-    objs = [
-      {
-        id: 'pop',
-        label: 'Population',
-        currentText: `${chosen.population}`,
-        targetText: '65',
-        met: chosen.population >= 65,
-        progressPct: Math.min(100, Math.round((chosen.population / 65) * 100)),
-      },
-      {
-        id: 'transit',
-        label: 'Mass Transit Share',
-        currentText: `${transitShare}%`,
-        targetText: '25%',
-        met: transitShare >= 25,
-        progressPct: Math.min(100, Math.round((transitShare / 25) * 100)),
-      },
-      {
-        id: 'commute',
-        label: 'Avg Commute ≤ 14m',
-        currentText: `${avgMin}m`,
-        targetText: '≤14m',
-        met: avgMin <= 14,
-        progressPct: avgMin <= 14 ? 100 : Math.max(15, Math.round((14 / Math.max(14, avgMin)) * 100)),
-      },
-    ];
-  } else if (sc.id === 'twin_peaks_pass') {
-    objs = [
-      {
-        id: 'links',
-        label: 'Tunnels / Bridges',
-        currentText: `${tunnelOrBridgeCount}`,
-        targetText: '2',
-        met: tunnelOrBridgeCount >= 2,
-        progressPct: Math.min(100, Math.round((tunnelOrBridgeCount / 2) * 100)),
-      },
-      {
-        id: 'lines',
-        label: 'Active Transit Lines',
-        currentText: `${civLines.length}`,
-        targetText: '2',
-        met: civLines.length >= 2,
-        progressPct: Math.min(100, Math.round((civLines.length / 2) * 100)),
-      },
-      {
-        id: 'pop',
-        label: 'Population',
-        currentText: `${chosen.population}`,
-        targetText: '60',
-        met: chosen.population >= 60,
-        progressPct: Math.min(100, Math.round((chosen.population / 60) * 100)),
-      },
-    ];
-  } else if (sc.id === 'archipelago_logistics') {
-    const ferryCnt = civLines.filter((l) => l.mode === 'ferry').length;
-    const fShare = stats?.freightRailSharePct ?? 0;
-    objs = [
-      {
-        id: 'ferry',
-        label: 'Ferry Lines',
-        currentText: `${ferryCnt}`,
-        targetText: '1',
-        met: ferryCnt >= 1,
-        progressPct: ferryCnt >= 1 ? 100 : 0,
-      },
-      {
-        id: 'freight',
-        label: 'Freight Rail Share',
-        currentText: `${fShare}%`,
-        targetText: '20%',
-        met: fShare >= 20,
-        progressPct: Math.min(100, Math.round((fShare / 20) * 100)),
-      },
-      {
-        id: 'treasury',
-        label: 'Treasury Reserve',
-        currentText: `${Math.round(chosen.gold)}🪙`,
-        targetText: '400🪙',
-        met: chosen.gold >= 400,
-        progressPct: Math.min(100, Math.round((chosen.gold / 400) * 100)),
-      },
-    ];
-  } else {
-    objs = [
-      {
-        id: 'health',
-        label: 'Citizen Health',
-        currentText: `${chosen.health}%`,
-        targetText: '82%',
-        met: chosen.health >= 82,
-        progressPct: Math.min(100, Math.round((chosen.health / 82) * 100)),
-      },
-      {
-        id: 'smog',
-        label: 'Avg Smog ≤ 22',
-        currentText: `${avgSmog}`,
-        targetText: '≤22',
-        met: avgSmog <= 22,
-        progressPct: avgSmog <= 22 ? 100 : Math.max(10, Math.round((22 / Math.max(22, avgSmog)) * 100)),
-      },
-      {
-        id: 'pop',
-        label: 'Population',
-        currentText: `${chosen.population}`,
-        targetText: '55',
-        met: chosen.population >= 55,
-        progressPct: Math.min(100, Math.round((chosen.population / 55) * 100)),
-      },
-    ];
+  let historicTiles = 0;
+  let lots = 0;
+  let poweredLots = 0;
+  let spaceports = 0;
+  for (let y = 0; y < h; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < w; x++) {
+      const t: Tile = row[x];
+      if (t.ownerCivId !== chosen.id) continue;
+      if (t.historic) historicTiles++;
+      if (t.structure === 'spaceport' && (!t.multiTileOrigin || (t.multiTileOrigin.x === x && t.multiTileOrigin.y === y))) spaceports++;
+      if (t.zone !== 'none' && t.structure !== 'none' && t.structure !== 'road' && t.buildProgress >= 100) {
+        lots++;
+        if (t.powered) poweredLots++;
+      }
+    }
   }
 
+  const walk = ms ? (ms.walk ?? 0) + (ms.bike ?? 0) : 0;
+  return {
+    ctx,
+    sc,
+    chosen,
+    stats,
+    civLines,
+    transitShare,
+    activeShare: walk,
+    avgCommuteMin: stats?.avgCommuteMin ?? 16,
+    commuteTrips: stats?.totalDailyTrips ?? 0,
+    tunnelOrBridgeCount,
+    avgSmog,
+    historicTiles,
+    poweredPct: lots > 0 ? Math.round((poweredLots / lots) * 100) : 100,
+    visitors: chosen.tourism?.visitorsTotal ?? 0,
+    spaceports,
+    baseline: sc.baseline ?? {},
+  };
+}
+
+const MEDALS = ['bronze', 'silver', 'gold'] as const;
+
+export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState | null {
+  const sc = ctx.activeScenario;
+  if (!sc || sc.completed || sc.failed) return sc ?? null;
+  const chosen = ctx.getCiv(ctx.chosenCivId);
+  if (!chosen) return sc;
+  const def = SCENARIO_DEFS[sc.id];
+  if (!def) return sc;
+
+  // Capture the population the scenario began with, for goals phrased as "hold X% of your people".
+  if (sc.baseline === undefined || sc.baseline.pop === undefined) {
+    sc.baseline = { ...(sc.baseline ?? {}), pop: Math.max(1, chosen.population) };
+  }
+  const m = computeScenarioMetrics(ctx, sc, chosen);
+  const objs = def.objectives(m);
   sc.objectives = objs;
-  if (objs.every((o) => o.met)) {
+
+  const required = objs.filter((o) => !o.bonus);
+  const allRequiredMet = required.every((o) => o.met);
+  const lossReason = def.failIf?.(m) ?? null;
+
+  // Sustain rule: the required goals must hold for N pace years in a row.
+  let won = allRequiredMet;
+  if (def.sustainYears !== undefined) {
+    if (allRequiredMet) {
+      sc.sustainSinceYear ??= ctx.paceYear;
+      won = ctx.paceYear - sc.sustainSinceYear >= def.sustainYears;
+    } else {
+      sc.sustainSinceYear = undefined;
+      won = false;
+    }
+  }
+
+  if (lossReason) {
+    sc.failed = true;
+    ctx.addChronicle(`💥 Scenario lost: ${lossReason} (${sc.title}).`, 'urgent', chosen.capital ?? undefined);
+  } else if (won) {
     sc.completed = true;
     const yearsLeft = sc.deadlineYear - ctx.paceYear;
-    sc.medal = yearsLeft >= 5 ? 'gold' : yearsLeft >= 2 ? 'silver' : 'bronze';
+    let tier = yearsLeft >= 5 ? 2 : yearsLeft >= 2 ? 1 : 0;
+    tier = Math.min(2, tier + objs.filter((o) => o.bonus && o.met).length);
+    sc.medal = MEDALS[tier];
     ctx.addChronicle(
       `🏆 Scenario Victory! "${sc.title}" completed with ${sc.medal.toUpperCase()} Medal!`,
       'good',

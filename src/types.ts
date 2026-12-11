@@ -1711,7 +1711,12 @@ export type ScenarioId =
   | 'gridlock_bay'
   | 'twin_peaks_pass'
   | 'archipelago_logistics'
-  | 'caldera_recovery';
+  | 'caldera_recovery'
+  | 'worlds_fair_boom'
+  | 'zero_car_utopia'
+  | 'historic_old_town'
+  | 'megacity_blackout'
+  | 'island_space_race';
 
 export interface ScenarioObjective {
   id: string;
@@ -1720,6 +1725,8 @@ export interface ScenarioObjective {
   targetText: string;
   met: boolean;
   progressPct: number;
+  /** Optional goal: not needed to win, but each one met lifts the medal a tier (see sim/scenarios.ts). */
+  bonus?: boolean;
 }
 
 export interface ActiveScenarioState {
@@ -1731,6 +1738,10 @@ export interface ActiveScenarioState {
   failed: boolean;
   medal?: 'bronze' | 'silver' | 'gold';
   objectives: ScenarioObjective[];
+  /** Numbers captured when the scenario started (e.g. how many Historic buildings the Old Town began with). Saved. */
+  baseline?: Record<string, number>;
+  /** Pace year the sustain-goal (e.g. Blackout Rescue's "hold it for 2 years") first held; cleared when it lapses. */
+  sustainSinceYear?: number;
 }
 
 export type FollowTarget =
