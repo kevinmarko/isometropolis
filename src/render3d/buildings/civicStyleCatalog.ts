@@ -1932,6 +1932,9 @@ function buildTrainBeauxArts(lot: Lot): void {
     detail(f, () => f.box(s, pu, 0.174, platMidV, 0.036, 0.01, 0.036, trim));
   }
   pitchedRoof(f, -hu + 0.05, platV0 + 0.01, hu - 0.05, platV1 - 0.01, 0.184, 0.062, copper, { kind: 'hip', overhang: 0.01, trim });
+  // Glazed Beaux-Arts platform canopy ridge skylight
+  const platGl = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.14);
+  f.rbox(c.g, -hu + 0.13, platMidV - 0.024, hu - 0.13, platMidV + 0.024, 0.248, 0.016, platGl, { e: on ? 0.34 : 0 });
 
   // Monumental Beaux-Arts limestone concourse on -v
   const hV0 = -hv + 0.05, hV1 = -0.14;
@@ -1982,6 +1985,9 @@ function buildTrainArtDeco(lot: Lot): void {
   for (const pu of [-hu + 0.15, hu - 0.15]) f.box(s, pu, 0.064, platMidV, 0.026, 0.122, 0.036, terra);
   f.rbox(s, -hu + 0.05, platV0 + 0.012, hu - 0.05, platV1 - 0.012, 0.186, 0.018, terra, { top: roofCol });
   f.rbox(s, -hu + 0.046, platV0 + 0.006, hu - 0.046, platV0 + 0.014, 0.188, 0.014, teal);
+  // Streamline glazed skylight ribbon running along platform canopy
+  const decoPlatGl = dayGlassTint(GLASS_TEAL, COOL_LIT, on, 0.14);
+  f.rbox(c.g, -hu + 0.1, platMidV - 0.028, hu - 0.1, platMidV + 0.028, 0.208, 0.014, decoPlatGl, { e: on ? 0.18 : 0 });
   // Terracotta & bronze concourse on -v with recessed membrane roof & streamline skylight
   const hV0 = -hv + 0.05, hV1 = -0.14;
   const topY = windowedBlock(f, -hu + 0.055, hV0, hu - 0.055, hV1, 0.008, 2, {
@@ -2044,6 +2050,9 @@ function buildTrainAlpineChalet(lot: Lot): void {
     });
   }
   pitchedRoof(f, -hu + 0.05, platV0 + 0.01, hu - 0.05, platV1 - 0.01, 0.182, 0.068, roofCol, { kind: 'gable', overhang: 0.016, trim: lightWood, gableWall: cedar });
+  // Alpine platform ridge lantern skylight
+  const alpPlatGl = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.14);
+  f.rbox(c.g, -hu + 0.14, platMidV - 0.022, hu - 0.14, platMidV + 0.022, 0.252, 0.014, alpPlatGl, { e: on ? 0.34 : 0 });
 
   // Alpine chalet station house on -v
   const hV0 = -hv + 0.05, hV1 = -0.14;
@@ -2263,7 +2272,7 @@ export function pickCivicStyleVariant(st: StructureType, lot: Lot): LotBuilder |
     lot.tiles,
     lot.w,
     lot.h,
-    lot.f.rot as BuildingRot
+    (lot.f?.rot ?? 0) as BuildingRot
   );
   return entry ? entry.fn : null;
 }

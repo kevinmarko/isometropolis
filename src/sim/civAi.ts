@@ -771,7 +771,7 @@ function diversifyZoneOptions(
     const adj = adjCounts.get(st) ?? 0;
     const near = nearCounts.get(st) ?? 0;
     if (adj === 0 && near === 0) return [st, w] as const;
-    const damped = w / (Math.pow(8.0, adj) * Math.pow(2.2, near));
+    const damped = w / (Math.pow(5.0, adj) * Math.pow(1.9, near));
     return [st, Math.max(1e-4, damped)] as const;
   });
 }
