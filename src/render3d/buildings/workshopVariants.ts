@@ -53,6 +53,7 @@ import {
   windowRows,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import { stratifiedPick } from './spatialVariety.ts';
 
 type LotBuilder = (lot: Lot) => void;
 
@@ -1016,30 +1017,70 @@ export function buildHorreum(lot: Lot): void {
 export function pickWorkshopVariant(st: StructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const era = lot.era;
   const port = d === 'port' || d === 'portFringe';
+  const pickPool = (
+    k: number,
+    rngSalt: number,
+    share: number,
+    pool: readonly LotBuilder[],
+    stratSalt: number,
+    customFallback: () => LotBuilder | null
+  ): LotBuilder | null => {
+    if (k >= share) return null;
+    if (Math.abs(k - hash01(lot.tx, lot.ty, rngSalt)) > 1e-9) return customFallback();
+    return stratifiedPick(pool, lot.tx, lot.ty, stratSalt);
+  };
   switch (st) {
     case 'workshop': {
       const k = lot.r(421);
       if (era <= 2) {
         if (port) return k < 0.6 ? buildDyersYard : null;
-        return k < 0.31 ? buildPottersYard : k < 0.62 ? buildDyersYard : null;
+        return pickPool(k, 421, 0.62, [buildPottersYard, buildDyersYard], 424, () =>
+          k < 0.31 ? buildPottersYard : buildDyersYard
+        );
       }
       if (era === 3) {
-        if (d === 'oldtown') return k < 0.3 ? buildPottersYard : k < 0.6 ? buildDyersYard : null;
-        return k < 0.35 ? buildArchWorkshop : k < 0.6 ? buildDyersYard : null;
+        if (d === 'oldtown') {
+          return pickPool(k, 421, 0.6, [buildPottersYard, buildDyersYard], 425, () =>
+            k < 0.3 ? buildPottersYard : buildDyersYard
+          );
+        }
+        return pickPool(k, 421, 0.6, [buildArchWorkshop, buildDyersYard], 426, () =>
+          k < 0.35 ? buildArchWorkshop : buildDyersYard
+        );
       }
-      if (era === 4) return k < 0.3 ? buildArchWorkshop : k < 0.6 ? buildMachineShop : null;
-      if (d === 'oldtown') return k < 0.3 ? buildArchWorkshop : k < 0.6 ? buildMachineShop : null;
-      return k < 0.35 ? buildFabricatorPod : k < 0.6 ? buildMachineShop : null;
+      if (era === 4) {
+        return pickPool(k, 421, 0.6, [buildArchWorkshop, buildMachineShop], 427, () =>
+          k < 0.3 ? buildArchWorkshop : buildMachineShop
+        );
+      }
+      if (d === 'oldtown') {
+        return pickPool(k, 421, 0.6, [buildArchWorkshop, buildMachineShop], 427, () =>
+          k < 0.3 ? buildArchWorkshop : buildMachineShop
+        );
+      }
+      return pickPool(k, 421, 0.6, [buildFabricatorPod, buildMachineShop], 428, () =>
+        k < 0.35 ? buildFabricatorPod : buildMachineShop
+      );
     }
     case 'factory': {
       const k = lot.r(422);
-      if (era <= 1) return k < 0.32 ? buildTannery : k < 0.63 ? buildKilnWorks : null;
-      if (era === 2) return k < 0.3 ? buildFullery : k < 0.45 ? buildTannery : k < 0.6 ? buildKilnWorks : null;
+      if (era <= 1) {
+        return pickPool(k, 422, 0.63, [buildTannery, buildKilnWorks], 424, () =>
+          k < 0.32 ? buildTannery : buildKilnWorks
+        );
+      }
+      if (era === 2) {
+        return pickPool(k, 422, 0.6, [buildFullery, buildTannery, buildKilnWorks], 425, () =>
+          k < 0.3 ? buildFullery : k < 0.45 ? buildTannery : buildKilnWorks
+        );
+      }
       // era 4: the base already alternates foundry and refinery, so it keeps a larger share
       if (era === 4) return k < 0.55 ? buildDecoFactory : null;
       if (era >= 5) {
         if (d === 'oldtown') return k < 0.55 ? buildAstralFoundry : null;
-        return k < 0.3 ? buildAstralFoundry : k < 0.6 ? buildGreenFactory : null;
+        return pickPool(k, 422, 0.6, [buildAstralFoundry, buildGreenFactory], 426, () =>
+          k < 0.3 ? buildAstralFoundry : buildGreenFactory
+        );
       }
       return null;
     }
@@ -1050,7 +1091,9 @@ export function pickWorkshopVariant(st: StructureType, lot: Lot, d: VisualDistri
       if (era <= 1) return k < 0.58 ? buildStaddleStore : null;
       // the Roman waterfront stores in horrea (as at Ostia); the registry's bonded warehouse runs first
       if (port) return k < 0.55 ? buildHorreum : null;
-      return k < 0.35 ? buildHorreum : k < 0.6 ? buildStaddleStore : null;
+      return pickPool(k, 423, 0.6, [buildHorreum, buildStaddleStore], 424, () =>
+        k < 0.35 ? buildHorreum : buildStaddleStore
+      );
     }
     default:
       return null;

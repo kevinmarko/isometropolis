@@ -2,7 +2,8 @@
  * Small helpers for civic / waterfront variety (AD6, docs/art-direction/ad6_civic_waterfront.md).
  * Kept out of kit.ts (owned by the homes/shops art director) on purpose.
  */
-import { ELEV_UNIT, P, WIN_DAY, detail, hash01, isWaterTile, rgb, shade, type Frame, type Lot, type RGB } from './kit.ts';
+import { ELEV_UNIT, P, WIN_DAY, detail, isWaterTile, rgb, shade, type Frame, type Lot, type RGB } from './kit.ts';
+import { stratifiedIndex } from './spatialVariety.ts';
 
 let variantOverride: number | null = null;
 
@@ -14,15 +15,20 @@ export function setCivicVariantOverride(n: number | null): void {
   variantOverride = n;
 }
 
+/** True while a test harness has forced civic variants via `setCivicVariantOverride`. */
+export function isCivicVariantOverridden(): boolean {
+  return variantOverride !== null;
+}
+
 /**
- * Stable design index in [0, n) for a civic lot: hashed from the lot origin so neighbouring repeats
- * differ, plus the tile's own `variant` so a player-visible reroll can cycle designs.
+ * Stable design index in [0, n) for a civic lot: spatially anti-clustered via a 2D stratified lattice
+ * so neighbouring repeats differ, plus the tile's own `variant` so a player-visible reroll can cycle designs.
  */
 export function civicVariant(lot: Pick<Lot, 'tx' | 'ty' | 't'>, n: number, salt: number): number {
   if (n <= 1) return 0;
   if (variantOverride !== null) return ((variantOverride % n) + n) % n;
-  const h = Math.floor(hash01(lot.tx, lot.ty, 900 + salt) * n);
-  return (h + (lot.t.variant | 0)) % n;
+  const h = stratifiedIndex(lot.tx, lot.ty, n, 900 + salt);
+  return (((h + (lot.t.variant | 0)) % n) + n) % n;
 }
 
 /** Pointed stone or copper pinnacle (square-ish cone) standing at (u, y, v). */

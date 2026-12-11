@@ -50,7 +50,7 @@ import {
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
-import { describeRciExpansionBuilding, describeRealWorldBuilding } from '../render3d/buildings/registry.ts';
+import { describeCivicWaterfrontBuilding, describeRciExpansionBuilding, describeRealWorldBuilding } from '../render3d/buildings/registry.ts';
 import { computeDistrictSummaries, getDistrictForTile, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
 import {
   computeDesirability,
@@ -2642,6 +2642,10 @@ export class HudView {
       !worldArchInfo && !realWorldInfo && isBuilt
         ? describeRciExpansionBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, styleEra, tile.level, district?.archTheme ?? 'auto_era')
         : null;
+    const civicArchInfo =
+      !worldArchInfo && !realWorldInfo && !rciArchInfo && isBuilt
+        ? describeCivicWaterfrontBuilding(tile.structure, state.tiles, anchorX, anchorY, mt.w, mt.h, styleEra, district?.archTheme ?? 'auto_era')
+        : null;
     const worldArchRow = worldArchInfo
       ? row(
           worldArchInfo.skyscraper ? '🏙️ Skyscraper' : '🏛️ Architecture',
@@ -2651,7 +2655,9 @@ export class HudView {
         ? row('🏛️ Architecture', esc(`${realWorldInfo.label}, after ${realWorldInfo.inspiredBy}`))
         : rciArchInfo
           ? row('🏛️ Architecture', esc(`${rciArchInfo.label} (${rciArchInfo.style})`))
-          : '';
+          : civicArchInfo
+            ? row('🏛️ Architecture', esc(`${civicArchInfo.label} (${civicArchInfo.style})`))
+            : '';
     const constructionInspectorRow =
       isBuilt && tile.buildProgress < 100
         ? row('🏗️ Construction', esc(formatConstructionInspectorSummary(tile, computeConstructionRate(state, ownerCiv, tile))))

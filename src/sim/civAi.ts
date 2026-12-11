@@ -918,7 +918,7 @@ export function pickArchetypeForZone(
         ['emporium', 0.26 + cust * 0.3],
         ['boutique_arcade', era >= 2 ? 0.14 + prime * 0.15 : 0],
         ['cocktail_bar', era >= 2 ? 0.12 + nightlife * 0.15 : 0],
-        ['grand_hotel', spec === 'nightlife_quarter' && era >= 2 ? 0.3 : 0],
+        ['grand_hotel', era >= 2 ? (spec === 'nightlife_quarter' ? 0.3 : 0.14) : 0],
         ['bank', 0.14 + prime * 0.2],
       ]);
     }
@@ -931,7 +931,7 @@ export function pickArchetypeForZone(
       ['boutique_arcade', era >= 2 ? 0.22 : 0],
       ['cocktail_bar', era >= 2 ? 0.16 : 0],
       ['taproom', era >= 2 ? 0.12 : 0],
-      ['grand_hotel', spec === 'nightlife_quarter' && era >= 2 ? 0.3 : 0],
+      ['grand_hotel', era >= 2 ? (spec === 'nightlife_quarter' ? 0.3 : 0.14) : 0],
       ['bank', era >= 2 ? 0.14 + prime * 0.25 : 0],
     ]);
   }
@@ -1150,7 +1150,8 @@ function isArchetypeValidForZoneTier(
           st === 'business_park' ||
           st === 'showroom' ||
           st === 'cocktail_bar' ||
-          st === 'taproom')) ||
+          st === 'taproom' ||
+          st === 'grand_hotel')) ||
       (era >= 3 && st === 'data_center')
     );
   }

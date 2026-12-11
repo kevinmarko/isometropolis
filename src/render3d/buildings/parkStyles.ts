@@ -13,6 +13,7 @@ import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { emitBroadleafTree, emitConifer } from '../vegetation3d.ts';
 import { Frame, P, bench, detail, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
 import { emitFestoon, emitSweptProfile } from './rideKit.ts';
+import { buildBeachBoardwalkVariant } from './waterfrontParkStyles.ts';
 
 const RUBBER_RED = rgb('#bd5d4a');
 const RUBBER_TEAL = rgb('#468f86');
@@ -693,6 +694,7 @@ export function buildBeachBoardwalk(lot: Lot): void {
   const f = delta === 0 ? origF : new Frame(origF.b, origF.cx, origF.cz, origF.y0, (origF.rot + delta) & 3);
   const hu = (delta & 1) === 1 ? origHv : origHu;
   const hv = (delta & 1) === 1 ? origHu : origHv;
+  if (buildBeachBoardwalkVariant(lot, f, hu, hv, wSide)) return;
   const alignedLot: Lot = delta === 0 ? lot : { ...lot, f, hu, hv, waterSides: [wSide >= 0, false, false, false] };
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);

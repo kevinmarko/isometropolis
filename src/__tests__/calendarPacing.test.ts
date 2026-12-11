@@ -381,8 +381,14 @@ describe('seasonal visuals blend across the year', () => {
       expect(Math.abs(a.autumn - b.autumn)).toBeLessThan(0.05);
     }
     expect(seasonLookAt('Winter', 0.9).winter).toBe(1);
-    expect(seasonLookAt('Spring', 0.0).winter).toBe(1);
+    expect(seasonLookAt('Spring', 0.0).winter).toBe(0);
     expect(seasonLookAt('Spring', 0.1).winter).toBe(0);
+    expect(seasonLookAt('Summer', 0.3).winter).toBe(0);
+    expect(seasonLookAt('Autumn', 0.74).winter).toBe(0);
+    expect(seasonLookAt('Winter', 0.775).winter).toBeGreaterThan(0);
+    expect(seasonLookAt('Winter', 0.775).winter).toBeLessThan(1);
+    expect(seasonLookAt('Winter', 0.975).winter).toBeGreaterThan(0);
+    expect(seasonLookAt('Winter', 0.975).winter).toBeLessThan(1);
     expect(seasonLookAt('Summer', 0.3).autumn).toBe(0);
     expect(seasonLookAt('Autumn', 0.6).autumn).toBe(1);
     expect(seasonLookAt('Winter', 0.85).autumn).toBe(0);

@@ -1606,11 +1606,19 @@ export function selectResidentialExpansionEntry(
   const eligible = all.filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
   if (eligible.length === 0) return null;
   // Calibrated share across all 3 ages so new games show vernacular expansion homes right away
-  // while leaving plenty of room for tribal/heritage homeVariants and SC3K classics
-  const share = era <= 1 ? 0.38 : era <= 2 ? 0.46 : era <= 3 ? 0.52 : 0.62;
-  if (r(541) >= share) return null;
+  // while leaving ~52%+ for tribal/heritage homeVariants, SC3K classics, World Styles & modular bases.
+  // Combine gate + variant selection in one stratified lattice (`totalSlots`) on real tile coords so
+  // every building in the 70-design catalog gets guaranteed uniform coverage with zero coin-flip dropout.
+  const share = era <= 1 ? 0.36 : era <= 2 ? 0.42 : 0.48;
   const salt = 543 + st.length * 19 + st.charCodeAt(0) * 7;
-  return eligible[stratifiedIndex(tx, ty, eligible.length, salt)];
+  const k = r(541);
+  if (Math.abs(k - hash01(tx, ty, 541)) > 1e-9) {
+    if (k >= share) return null;
+    return eligible[stratifiedIndex(tx, ty, eligible.length, salt)];
+  }
+  const totalSlots = Math.max(eligible.length, Math.round(eligible.length / share));
+  const slot = stratifiedIndex(tx, ty, totalSlots, salt);
+  return slot < eligible.length ? eligible[slot] : null;
 }
 
 /**

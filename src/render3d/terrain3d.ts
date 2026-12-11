@@ -54,7 +54,12 @@ const C = {
   boulderB: rgb('#8f8678'),
   boulderC: rgb('#b8ae9c'),
   fallFoam: rgb('#eaf6f9'),
-  fallSide: rgb('#9fcfe0'),
+  fallMist: rgb('#f3fafc'),
+  fallSide: rgb('#8ecbe0'),
+  fallAqua: rgb('#3da7c9'),
+  outcropA: rgb('#9c9180'),
+  outcropB: rgb('#7f776a'),
+  outcropDark: rgb('#655f55'),
   stream: rgb('#4f93b8'),
   streamHi: rgb('#8cc3d9'),
   snow: rgb('#eef3f7'),
@@ -776,11 +781,11 @@ function waterFeaturesFor(tiles: Tile[][], mesh: TerrainMeshCache, buildingChunk
 }
 
 /**
- * Draws the part of a stream whose segments start inside this chunk: blue channel with a light centre line,
- * white cascades on steep runs with a foam ring at each cascade foot, a spring pool at the source and foam at
- * the mouth. Counted once, by the chunk holding the source.
+ * Draws the part of a stream whose segments start inside this chunk: blue channel with a glossy aqua highlight,
+ * white aerated cascades on steep runs with flanking mossy boulders and frothy foam rings at each cascade foot,
+ * a rocky spring pool at the source and splash foam at the mouth. Counted once, by the chunk holding the source.
  */
-function emitStreamPart(g: GeoBatch, st: Stream, x0: number, y0: number, x1: number, y1: number): void {
+function emitStreamPart(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, st: Stream, x0: number, y0: number, x1: number, y1: number): void {
   const inChunk = (p: V3): boolean => p[0] >= x0 && p[0] < x1 && p[2] >= y0 && p[2] < y1;
   const { pts, steep } = st;
   let i = 0;
@@ -794,23 +799,47 @@ function emitStreamPart(g: GeoBatch, st: Stream, x0: number, y0: number, x1: num
       j++;
     }
     if (cls) {
-      g.ribbon(run, 0.15, C.fallFoam, 0.016);
+      // Glossy aqua cascade sheet + bright aerated whitewater foam core proud of it
+      gl.ribbon(run, 0.175, C.fallAqua, 0.015);
+      g.ribbon(run, 0.125, C.fallFoam, 0.022);
+      const head = run[0];
       const foot = run[run.length - 1];
-      g.cylinder(foot[0], foot[1] - 0.008, foot[2], 0.1, 0.024, shade(C.fallSide, 1.1), 8);
+      const dx = foot[0] - head[0], dz = foot[2] - head[2];
+      const len = Math.hypot(dx, dz) || 1;
+      const px = -dz / len, pz = dx / len;
+      // Frothy plunge pool rings + billowing mist tufts + flanking stream boulders
+      g.cylinder(foot[0], foot[1] - 0.008, foot[2], 0.13, 0.022, shade(C.fallSide, 1.12), 10);
+      g.cylinder(foot[0], foot[1] - 0.004, foot[2], 0.085, 0.028, C.fallFoam, 8);
+      for (const side of [-1, 1]) {
+        const bx = foot[0] + px * side * 0.145;
+        const bz = foot[2] + pz * side * 0.145;
+        emitRock(nearG, bx, foot[1] - 0.01, bz, 0.055, 0.052, side < 0 ? C.boulderB : C.outcropA, Math.round(bx * 19 + bz * 37));
+        emitRock(nearG, foot[0] + px * side * 0.06, foot[1] + 0.004, foot[2] + pz * side * 0.06, 0.042, 0.036, C.fallMist, Math.round(bx * 29 + bz * 13));
+      }
     } else {
-      g.ribbon(run, 0.13, C.stream, 0.014);
-      g.ribbon(run, 0.045, C.streamHi, 0.017);
+      g.ribbon(run, 0.135, C.stream, 0.013);
+      gl.ribbon(run, 0.075, C.streamHi, 0.018);
     }
     i = j;
   }
   const [sx, sy] = st.src;
   if (sx >= x0 && sx < x1 && sy >= y0 && sy < y1) {
     const p = pts[0];
-    g.cylinder(p[0], p[1] - 0.01, p[2], 0.085, 0.024, C.stream, 8);
+    g.cylinder(p[0], p[1] - 0.01, p[2], 0.105, 0.024, C.stream, 10);
+    gl.cylinder(p[0], p[1] - 0.005, p[2], 0.075, 0.026, C.fallAqua, 8);
+    // Rocky spring grotto stones around the source
+    for (let k = 0; k < 3; k++) {
+      const a = hash01(sx, sy, 460 + k) * Math.PI * 2;
+      const rx = p[0] + Math.cos(a) * 0.115, rz = p[2] + Math.sin(a) * 0.115;
+      emitRock(nearG, rx, p[1] - 0.005, rz, 0.052 + (k % 2) * 0.018, 0.055, k === 0 ? C.outcropA : C.boulderB, sx * 17 + sy * 31 + k);
+    }
     FEATURE_STATS.waterfalls++;
   }
   const m = pts[pts.length - 1];
-  if (inChunk(m)) g.cylinder(m[0], WATER_Y - 0.012, m[2], 0.15, 0.02, C.fallFoam, 10);
+  if (inChunk(m)) {
+    g.cylinder(m[0], WATER_Y - 0.012, m[2], 0.19, 0.016, shade(C.fallSide, 1.12), 10);
+    g.cylinder(m[0], WATER_Y - 0.008, m[2], 0.125, 0.024, C.fallFoam, 10);
+  }
 }
 
 /** Half-width (tiles) of the stream bed kept clear of trees: channel (0.13) plus a canopy-radius margin. */
@@ -868,8 +897,8 @@ export function terrainWaterFeatures(tiles: Tile[][], mesh: TerrainMeshCache): {
   };
 }
 
-/** Fall sheet standing proud of the cliff strata, a short stream channel above it and a foam apron below. */
-function emitWaterfall(g: GeoBatch, tiles: Tile[][], mesh: TerrainMeshCache, fall: Fall): void {
+/** Sculpted waterfall: glossy aqua cascade + aerated foam ribbons, flanking cliff rocks, mid-ledge split on tall drops & frothy plunge mist. */
+function emitWaterfall(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, tiles: Tile[][], mesh: TerrainMeshCache, fall: Fall): void {
   const { p0, p1, h0, h1 } = edgeEnds(mesh, tiles, fall.x, fall.y, fall.dir);
   const [fx, fz] = FALL_DIRS[fall.dir];
   let tx = p1[0] - p0[0], tz = p1[1] - p0[1];
@@ -878,21 +907,46 @@ function emitWaterfall(g: GeoBatch, tiles: Tile[][], mesh: TerrainMeshCache, fal
   const cu = 0.5 + (hash01(fall.x, fall.y, 51) - 0.5) * 0.2;
   const cx = p0[0] + (p1[0] - p0[0]) * cu, cz = p0[1] + (p1[1] - p0[1]) * cu;
   const topY = h0 + (h1 - h0) * cu;
-  const rows = 5;
-  const P = (t: number, k: number): V3 => {
+  const dropH = topY - WATER_Y;
+  const rows = 6;
+  const P = (t: number, k: number, extraOut = 0): V3 => {
     const f = k / rows;
-    const o = 0.032 + 0.034 * Math.pow(f, 0.7);
-    return [cx + tx * t + fx * o, topY - (topY - WATER_Y) * f, cz + tz * t + fz * o];
+    const o = 0.036 + 0.044 * Math.pow(f, 0.68) + extraOut;
+    return [cx + tx * t + fx * o, topY - dropH * f, cz + tz * t + fz * o];
   };
-  const strips: Array<[number, number, RGB]> = [[-0.1, -0.034, C.fallSide], [-0.034, 0.034, C.fallFoam], [0.034, 0.1, C.fallSide]];
-  for (const [ta, tb, col] of strips) {
+  // Glossy sky-reflective aqua water curtain (batches.glass, zero emissive)
+  const waterStrips: Array<[number, number, RGB]> = [[-0.125, -0.042, C.fallSide], [-0.042, 0.042, C.fallAqua], [0.042, 0.125, C.fallSide]];
+  for (const [ta, tb, col] of waterStrips) {
     for (let k = 0; k < rows; k++) {
-      const c = shade(col, k % 2 === 0 ? 1 : 0.95);
-      g.quad(P(ta, k + 1), P(tb, k + 1), P(tb, k), P(ta, k), c);
+      const c = shade(col, k % 2 === 0 ? 1.02 : 0.94);
+      gl.quad(P(ta, k + 1), P(tb, k + 1), P(tb, k), P(ta, k), c);
+    }
+  }
+  // Aerated whitewater foam ribbons slightly proud of the aqua curtain (zero coplanar overlap)
+  const foamStrips: Array<[number, number, RGB]> = [[-0.085, -0.052, C.fallFoam], [-0.028, 0.028, C.fallMist], [0.052, 0.085, C.fallFoam]];
+  for (const [ta, tb, col] of foamStrips) {
+    for (let k = 0; k < rows; k++) {
+      const c = shade(col, k % 2 === 0 ? 1 : 0.96);
+      g.quad(P(ta, k + 1, 0.009), P(tb, k + 1, 0.009), P(tb, k, 0.009), P(ta, k, 0.009), c);
     }
   }
   // Lip: the sheet's top edge folds back onto the crest so the stream visibly pours over it
-  upQuad(g, [cx - tx * 0.1, topY + 0.004, cz - tz * 0.1], [cx + tx * 0.1, topY + 0.004, cz + tz * 0.1], P(0.1, 0), P(-0.1, 0), C.fallFoam);
+  upQuad(g, [cx - tx * 0.12, topY + 0.005, cz - tz * 0.12], [cx + tx * 0.12, topY + 0.005, cz + tz * 0.12], P(0.12, 0, 0.009), P(-0.12, 0, 0.009), C.fallFoam);
+
+  // Flanking mossy cliff boulders framing the gorge crest & plunge pool
+  for (const side of [-1, 1]) {
+    const ux = cx + tx * side * 0.165;
+    const uz = cz + tz * side * 0.165;
+    emitRock(g, ux + fx * 0.02, topY - 0.06, uz + fz * 0.02, 0.075, 0.095, side < 0 ? C.outcropA : C.outcropB, fall.x * 41 + fall.y * 19 + side);
+    emitRock(nearG, ux + fx * 0.11, WATER_Y - 0.015, uz + fz * 0.11, 0.085, 0.075, side < 0 ? C.outcropB : C.boulderA, fall.x * 53 + fall.y * 23 + side);
+  }
+  // Mid-height jutting rock shelf on tall falls to split the cascade visually
+  if (dropH > ELEV_UNIT * 1.05) {
+    const midY = WATER_Y + dropH * 0.46;
+    const shelfShift = (hash01(fall.x, fall.y, 58) - 0.5) * 0.05;
+    emitRock(g, cx + tx * shelfShift + fx * 0.045, midY - 0.03, cz + tz * shelfShift + fz * 0.045, 0.062, 0.052, C.outcropDark, fall.x * 61 + fall.y * 11);
+    emitRock(nearG, cx + tx * shelfShift + fx * 0.075, midY + 0.018, cz + tz * shelfShift + fz * 0.075, 0.045, 0.028, C.fallFoam, fall.x * 67 + fall.y * 13);
+  }
 
   // Stream channel inland (follows the analytic surface, which is exactly what the ground mesh draws)
   const pts: V3[] = [];
@@ -902,14 +956,19 @@ function emitWaterfall(g: GeoBatch, tiles: Tile[][], mesh: TerrainMeshCache, fal
     const x = cx - fx * d + tx * wob, z = cz - fz * d + tz * wob;
     pts.push([x, Math.max(terrainSurfaceHeightAt(mesh, tiles, x, z), i === 0 ? topY : -1e9), z]);
   }
-  g.ribbon(pts, 0.1, C.stream, 0.012);
-  g.ribbon(pts, 0.035, C.streamHi, 0.014);
+  g.ribbon(pts, 0.11, C.stream, 0.012);
+  gl.ribbon(pts, 0.055, C.streamHi, 0.017);
   const end = pts[pts.length - 1];
-  g.cylinder(end[0], end[1] - 0.01, end[2], 0.075, 0.022, C.stream, 8);
+  g.cylinder(end[0], end[1] - 0.01, end[2], 0.08, 0.022, C.stream, 8);
 
-  // Foam apron where the sheet hits the water
-  g.cylinder(cx + fx * 0.12, WATER_Y - 0.012, cz + fz * 0.12, 0.19, 0.014, shade(C.fallSide, 1.12), 10);
-  g.cylinder(cx + fx * 0.09, WATER_Y - 0.012, cz + fz * 0.09, 0.12, 0.022, C.fallFoam, 10);
+  // Frothy multi-ring plunge pool + rising spray mist tufts at the base of the cascade
+  g.cylinder(cx + fx * 0.13, WATER_Y - 0.012, cz + fz * 0.13, 0.23, 0.014, shade(C.fallSide, 1.12), 12);
+  g.cylinder(cx + fx * 0.10, WATER_Y - 0.008, cz + fz * 0.10, 0.155, 0.022, C.fallFoam, 10);
+  for (let m = -1; m <= 1; m++) {
+    const mx = cx + fx * (0.11 + (m === 0 ? 0.03 : 0)) + tx * m * 0.085;
+    const mz = cz + fz * (0.11 + (m === 0 ? 0.03 : 0)) + tz * m * 0.085;
+    emitRock(nearG, mx, WATER_Y + 0.004, mz, m === 0 ? 0.068 : 0.052, m === 0 ? 0.058 : 0.044, C.fallMist, fall.x * 73 + fall.y * 29 + m);
+  }
   FEATURE_STATS.waterfalls++;
 }
 
@@ -964,6 +1023,61 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         [p0[0] + facing[0] * o1, WATER_Y - 0.02, p0[1] + facing[1] * o1],
         shade(C.riprapB, 0.95)
       );
+    }
+  };
+
+  // Sculpted cliff buttress outcrops & coastal sea stacks along dramatic natural rock faces
+  const emitCliffOutcrop = (
+    p0: [number, number],
+    p1: [number, number],
+    hiA: number,
+    hiB: number,
+    loA: number,
+    loB: number,
+    facing: [number, number],
+    hx: number,
+    hy: number,
+    coastal: boolean
+  ): void => {
+    const u = 0.24 + hash01(hx, hy, 351) * 0.52;
+    const bx = p0[0] + (p1[0] - p0[0]) * u;
+    const bz = p0[1] + (p1[1] - p0[1]) * u;
+    const topH = hiA + (hiB - hiA) * u;
+    const botH = loA + (loB - loA) * u;
+    const span = topH - botH;
+    if (span < ELEV_UNIT * 0.65) return;
+    const seed = hx * 97 + hy * 31;
+    // Primary jutting cliff buttress anchored into the escarpment wall
+    const cragR = 0.085 + hash01(hx, hy, 352) * 0.045;
+    const cragH = Math.min(span * 0.72, cragR * (1.7 + hash01(hx, hy, 353) * 0.6));
+    const cragY = botH + span * (coastal ? 0.12 : 0.18);
+    const colA = hash01(hx, hy, 354) < 0.5 ? C.outcropA : C.outcropB;
+    emitRock(walls, bx + facing[0] * 0.035, cragY, bz + facing[1] * 0.035, cragR, cragH, colA, seed);
+    FEATURE_STATS.boulders++;
+    // Flanking lower shoulder boulder (near-only detail)
+    const tx = p1[0] - p0[0], tz = p1[1] - p0[1];
+    const side = hash01(hx, hy, 355) < 0.5 ? -1 : 1;
+    emitRock(
+      nearRocks,
+      bx + facing[0] * 0.055 + tx * side * 0.11,
+      botH + span * 0.06,
+      bz + facing[1] * 0.055 + tz * side * 0.11,
+      cragR * 0.68,
+      cragH * 0.52,
+      C.outcropDark,
+      seed + 11
+    );
+    FEATURE_STATS.boulders++;
+    // Coastal rocky headlands occasionally sprout a tidal sea-stack boulder in the shallows
+    if (coastal && hash01(hx, hy, 356) < 0.34) {
+      const seaOff = 0.22 + hash01(hx, hy, 357) * 0.18;
+      const sx = bx + facing[0] * seaOff + tx * (hash01(hx, hy, 358) - 0.5) * 0.24;
+      const sz = bz + facing[1] * seaOff + tz * (hash01(hx, hy, 358) - 0.5) * 0.24;
+      const sr = 0.075 + hash01(hx, hy, 359) * 0.055;
+      const sh = sr * (1.25 + hash01(hx, hy, 360) * 0.75);
+      emitRock(walls, sx, WATER_Y - 0.015, sz, sr, sh, C.outcropDark, seed + 23);
+      emitRock(nearRocks, sx + tx * 0.08, WATER_Y - 0.012, sz + tz * 0.08, sr * 0.52, sh * 0.45, C.boulderB, seed + 29);
+      FEATURE_STATS.boulders += 2;
     }
   };
 
@@ -1446,6 +1560,9 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         } else if (!loWater && kind === 'cliff' && drop >= 0.9 && hash01(hiTile.x * 3 + side.length, hiTile.y, 310) < 0.16) {
           emitScree(p0, p1, facing, meHigher ? n : t, hiTile.x * 3 + side.length, hiTile.y);
         }
+        if (kind === 'cliff' && !hiPad && hiTile.terrain !== 'sand' && drop >= 0.85 && hash01(hiTile.x * 5 + side.length, hiTile.y, 350) < (loWater ? 0.36 : 0.22)) {
+          emitCliffOutcrop(p0, p1, hiA, hiB, loA, loB, facing, hiTile.x * 5 + side.length, hiTile.y, loWater);
+        }
         if (!hasMasonry) {
           const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) && hiTile.terrain !== 'sand' ? seasonGrass(C.fertile, season, 0, snowy) : null;
           emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip);
@@ -1564,8 +1681,9 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
 
   // Sim-flagged edge falls whose crest tile lies in this chunk, and this chunk's share of the scenic streams
   const water = waterFeaturesFor(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
+  const glass = ctx.batches.glass;
   for (const fall of water.falls) {
-    if (fall.x >= x0 && fall.x < x1 && fall.y >= y0 && fall.y < y1) emitWaterfall(walls, tiles, mesh, fall);
+    if (fall.x >= x0 && fall.x < x1 && fall.y >= y0 && fall.y < y1) emitWaterfall(walls, glass, nearRocks, tiles, mesh, fall);
   }
-  for (const st of water.streams) emitStreamPart(walls, st, x0, y0, x1, y1);
+  for (const st of water.streams) emitStreamPart(walls, glass, nearRocks, st, x0, y0, x1, y1);
 }
