@@ -53,6 +53,7 @@ import { stepAiRivalryForCiv } from './aiRivalry.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { isAltPowerPlant, pickAiPowerSource } from './utilities/power.ts';
 import { computeActiveDealsEffects } from './deals.ts';
+import { triggerCityCelebration } from './events.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
 import { getDistrictForTile } from './districts.ts';
 import { NIGHTLIFE_GROWTH_EVERY, planNightlifeQuarterGrowth } from './nightlifeGrowth.ts';
@@ -2918,6 +2919,9 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
     'good',
     civ.capital ?? undefined
   );
+  if (civ.id === ctx.chosenCivId) {
+    triggerCityCelebration(ctx, `${def.name}`, { parade: true, fireworks: true, force: true });
+  }
   return true;
 }
 

@@ -27,6 +27,7 @@ export interface WeatherDebugOverride {
 
 export const RAIN_STREAKS = 4200;
 export const SNOW_FLAKES = 3600;
+export const PETAL_FLAKES = 1600;
 /** Ambient flurry strength in Winter when no weather cell is overhead. */
 export const WINTER_FLURRY = 0.32;
 /** Ambient drizzle strength in a mild (snowless) Winter when no weather cell is overhead. */
@@ -65,6 +66,8 @@ export interface SeasonLook {
   frost: number;
   /** Ambient snow flurries when the sky is otherwise clear. */
   flurry: number;
+  /** 0..1 Spring cherry-blossom drifting petals target. */
+  blossom: number;
 }
 
 /**
@@ -75,12 +78,14 @@ export function seasonLook(season: Season, snowy = true): SeasonLook {
   switch (season) {
     case 'Winter':
       return snowy
-        ? { winter: 1, autumn: 0, frost: 0, flurry: WINTER_FLURRY }
-        : { winter: 0, autumn: 0, frost: MILD_WINTER_FROST, flurry: 0 };
+        ? { winter: 1, autumn: 0, frost: 0, flurry: WINTER_FLURRY, blossom: 0 }
+        : { winter: 0, autumn: 0, frost: MILD_WINTER_FROST, flurry: 0, blossom: 0 };
     case 'Autumn':
-      return { winter: 0, autumn: 1, frost: 0, flurry: 0 };
+      return { winter: 0, autumn: 1, frost: 0, flurry: 0, blossom: 0 };
+    case 'Spring':
+      return { winter: 0, autumn: 0, frost: 0, flurry: 0, blossom: 0.72 };
     default:
-      return { winter: 0, autumn: 0, frost: 0, flurry: 0 };
+      return { winter: 0, autumn: 0, frost: 0, flurry: 0, blossom: 0 };
   }
 }
 
@@ -111,8 +116,10 @@ export function seasonLookAt(season: Season, yearFrac?: number, snowy = true): S
   // and thaws smoothly over 0.95..1.0 so Spring (y = 0.0) always begins lush green with zero leftover snow.
   const winterCurve = smooth(0.75, 0.8, y) * (1 - smooth(0.95, 1.0, y));
   // The same curve drives the snow cover of a snowy winter or the frosty grade of a mild one: a winter is one or the other.
-  if (!snowy) return { winter: 0, autumn, frost: winterCurve * MILD_WINTER_FROST, flurry: base.flurry };
-  return { winter: winterCurve, autumn, frost: 0, flurry: base.flurry };
+  // Cherry blossoms drift through Spring [0.0..0.24) and taper cleanly before Summer (y = 0.25).
+  const blossom = (1 - smooth(0.18, 0.245, y)) * (season === 'Spring' ? 0.72 : 0);
+  if (!snowy) return { winter: 0, autumn, frost: winterCurve * MILD_WINTER_FROST, flurry: base.flurry, blossom };
+  return { winter: winterCurve, autumn, frost: 0, flurry: base.flurry, blossom };
 }
 
 /** 0..1 bell centred on dawn (day fraction ~0.2). */
@@ -296,9 +303,11 @@ export interface GradeSeasonUniforms {
 export class Weather3D {
   public readonly rainLines: THREE.LineSegments;
   public readonly snowPoints: THREE.Points;
+  public readonly petalPoints: THREE.Points;
   public readonly fogLayers: THREE.Mesh[] = [];
   private readonly rainMat: THREE.ShaderMaterial;
   private readonly snowMat: THREE.ShaderMaterial;
+  private readonly petalMat: THREE.ShaderMaterial;
   private readonly fogMats: THREE.ShaderMaterial[] = [];
   private lastT = NaN;
   // Smoothed state (exposed for tests / HUD).
@@ -308,6 +317,7 @@ export class Weather3D {
   public winter = 0;
   public frost = 0;
   public autumn = 0;
+  public blossom = 0;
   public fog = 0;
   public overcast = 0;
   public cloud = 0;
@@ -358,6 +368,22 @@ export class Weather3D {
     this.snowPoints.renderOrder = 20;
     this.snowPoints.name = 'wx-snow';
 
+    this.petalMat = new THREE.ShaderMaterial({
+      vertexShader: SNOW_VERT,
+      fragmentShader: SNOW_FRAG,
+      uniforms: { ...slab(), uFall: { value: 0.95 }, uPx: { value: 3.4 }, uWind: { value: new THREE.Vector2(1.15, 0.45) } },
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    });
+    this.petalMat.uniforms.uColor.value.set('#ffb7ce');
+    this.petalMat.uniforms.uAlpha.value = 0.85;
+    this.petalPoints = new THREE.Points(makeSeedGeometry(PETAL_FLAKES, 1), this.petalMat);
+    this.petalPoints.frustumCulled = false;
+    this.petalPoints.visible = false;
+    this.petalPoints.renderOrder = 20;
+    this.petalPoints.name = 'wx-petals';
+
     const plane = new THREE.PlaneGeometry(1, 1);
     plane.rotateX(-Math.PI / 2);
     [0.1, 0.34].forEach((y, i) => {
@@ -388,6 +414,7 @@ export class Weather3D {
     });
     scene.add(this.rainLines);
     scene.add(this.snowPoints);
+    scene.add(this.petalPoints);
   }
 
   /**
@@ -424,6 +451,8 @@ export class Weather3D {
     const winterT = dbg?.winter ?? look.winter;
     this.winter += (winterT - this.winter) * k(0.6);
     this.autumn += (look.autumn - this.autumn) * k(0.6);
+    const blossomT = this.rain > 0.25 ? 0 : look.blossom;
+    this.blossom += (blossomT - this.blossom) * k(0.8);
     this.frost += (look.frost - this.frost) * k(0.6);
     const precip = Math.max(this.rain, this.snow * 0.8);
     this.overcast = clamp01(precip * 0.85);
@@ -444,13 +473,16 @@ export class Weather3D {
     const e = cam.matrixWorld.elements;
     const showRain = this.rain > 0.01;
     const showSnow = this.snow > 0.01;
+    const showPetals = this.blossom > 0.01;
     this.rainLines.visible = showRain;
     this.snowPoints.visible = showSnow;
-    if (showRain || showSnow) {
+    this.petalPoints.visible = showPetals;
+    if (showRain || showSnow || showPetals) {
       const heightRange = 14;
       for (const [vis, mat, amount] of [
         [showRain, this.rainMat, this.rain],
         [showSnow, this.snowMat, this.snow],
+        [showPetals, this.petalMat, this.blossom],
       ] as const) {
         if (!vis) continue;
         const u = mat.uniforms;
@@ -469,6 +501,7 @@ export class Weather3D {
       this.rainMat.uniforms.uWind.value.set(1.2 + this.rain * 1.5, 0.4);
       // Flake size in device pixels, a touch larger when zoomed in.
       this.snowMat.uniforms.uPx.value = Math.max(2, f.dpr * (2.6 + 1.6 * Math.min(2.5, f.zoom)));
+      this.petalMat.uniforms.uPx.value = Math.max(2.4, f.dpr * (3.0 + 1.8 * Math.min(2.5, f.zoom)));
     }
 
     // --- fog
@@ -499,8 +532,10 @@ export class Weather3D {
   public dispose(): void {
     this.rainLines.geometry.dispose();
     this.snowPoints.geometry.dispose();
+    this.petalPoints.geometry.dispose();
     this.rainMat.dispose();
     this.snowMat.dispose();
+    this.petalMat.dispose();
     this.fogLayers[0]?.geometry.dispose();
     for (const m of this.fogMats) m.dispose();
   }

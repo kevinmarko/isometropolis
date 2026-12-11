@@ -60,6 +60,8 @@ export const PARADE_MAX_ROUTE = 30;
 /** Ticks between parades / exhibitions (first one after the minimum). */
 const PARADE_GAP_TICKS = 70;
 const EXHIBITION_GAP_TICKS = 55;
+/** Minimum ticks between seasonal holiday festivals so fast 12-tick test years do not spam events every 3 ticks. */
+export const HOLIDAY_MIN_GAP_TICKS = 48;
 /** Cities smaller than this (agents) have no parades or exhibitions. */
 const MIN_POP_FOR_PARADE = 30;
 const MIN_POP_FOR_EXHIBITION = 12;
@@ -79,6 +81,7 @@ export const EVENT_KIND_INFO: Readonly<Record<CityEventKind, EventKindInfo>> = {
   concert: { icon: '🎶', label: 'concert' },
   parade: { icon: '🎺', label: 'parade' },
   exhibition: { icon: '🖼️', label: 'exhibition' },
+  harbor_fireworks: { icon: '🎆', label: 'harbor fireworks' },
 };
 
 export const EVENT_PHASE_LABEL: Readonly<Record<CityEventPhase, string>> = {
@@ -292,7 +295,7 @@ function protectionAt(ctx: WorldContext, x: number, y: number): VenueProtection 
 // ---------------------------------------------------------------------------------------------------------------------
 
 function liveTicksFor(kind: CityEventKind): number {
-  return kind === 'exhibition' ? 5 : kind === 'parade' ? 6 : 3;
+  return kind === 'exhibition' || kind === 'harbor_fireworks' ? 5 : kind === 'parade' ? 6 : 3;
 }
 
 /** What kind of event a venue hosts this time (stadiums mostly play sports, arenas lean towards concerts). */
@@ -501,6 +504,10 @@ interface EventsRuntime {
   nextExhibitionTick: number;
   /** Last tick an unpoliced event spawned a crime, per event id. */
   lastCrime: Map<number, number>;
+  /** Last season seen by stepEventsTick so a seasonal holiday fires once per season change, never on tick 1. */
+  lastSeason?: string;
+  /** Earliest tick a seasonal holiday may trigger. */
+  nextHolidayTick: number;
 }
 
 const RUNTIME = new WeakMap<object, EventsRuntime>();
@@ -516,6 +523,7 @@ function runtimeOf(ctx: WorldContext): EventsRuntime {
     rt = {
       nextParadeTick: ctx.totalTicks + 30,
       nextExhibitionTick: ctx.totalTicks + 18,
+      nextHolidayTick: ctx.totalTicks + HOLIDAY_MIN_GAP_TICKS,
       lastCrime: new Map(),
     };
     RUNTIME.set(ctx, rt);
@@ -654,6 +662,8 @@ function venueTitle(kind: CityEventKind, structure: string, tick: number, x: num
       return `New exhibition at ${name}`;
     case 'parade':
       return PARADE_NAMES[eventHash(tick, x, y, 13) % PARADE_NAMES.length];
+    case 'harbor_fireworks':
+      return `Harbor Fireworks over ${name}`;
   }
 }
 
@@ -946,7 +956,7 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
 function applyCrimeEffects(ctx: WorldContext, ev: CityEvent, crowd: number, protect: VenueProtection): void {
   if (reliefOn(ctx) || crowd < 0.4) return;
   if (ev.phase !== 'arriving' && ev.phase !== 'live' && ev.phase !== 'egress') return;
-  if (protect.policeStrength >= 0.4 || ev.kind === 'exhibition') return;
+  if (protect.policeStrength >= 0.4 || ev.kind === 'exhibition' || ev.kind === 'harbor_fireworks') return;
   const rt = runtimeOf(ctx);
   const last = rt.lastCrime.get(ev.id) ?? -99;
   if (ctx.totalTicks - last < 6) return;
@@ -1025,7 +1035,7 @@ function advanceTransient(ctx: WorldContext, ev: CityEvent): void {
           ? ev.kind === 'parade'
             ? Math.max(4, Math.ceil((ev.route?.length ?? 12) / 3) + 2)
             : liveTicksFor(ev.kind)
-          : ev.kind === 'parade' || ev.kind === 'exhibition'
+          : ev.kind === 'parade' || ev.kind === 'exhibition' || ev.kind === 'harbor_fireworks'
             ? 2
             : EGRESS_TICKS;
     ev.phaseTicksLeft = len;
@@ -1060,7 +1070,13 @@ function startParade(ctx: WorldContext, civ: Civilization, anchors: Tile[]): Cit
 }
 
 /** Builds and registers a parade along `route` (also used by the debug handle and tests). */
-function makeParade(ctx: WorldContext, civ: Civilization, anchor: Pick<Tile, 'structure'>, route: Coord[]): CityEvent {
+function makeParade(
+  ctx: WorldContext,
+  civ: Civilization,
+  anchor: Pick<Tile, 'structure'>,
+  route: Coord[],
+  customTitle?: string
+): CityEvent {
   const attendance = Math.max(200, Math.min(8000, Math.round(civ.population * 40)));
   const ev = newRecord(
     ctx,
@@ -1070,11 +1086,109 @@ function makeParade(ctx: WorldContext, civ: Civilization, anchor: Pick<Tile, 'st
     attendance,
     clamp(attendance / 8000, 0.05, 1)
   );
+  if (customTitle) ev.title = customTitle;
   ev.route = route;
   (ctx.events ??= []).push(ev);
   announce(ctx, ev);
   return ev;
 }
+
+const HARBOR_STRUCTURES = new Set<string>(['cruise_terminal', 'cargo_seaport', 'ferry_terminal', 'dock', 'quay', 'pier']);
+
+/** Best waterfront tile for harbor fireworks (seaport / dock / shoreline), falling back to the capital. */
+export function findHarborAnchor(ctx: WorldContext, civ: Civilization): Tile | null {
+  let fallback: Tile | null = null;
+  let shoreline: Tile | null = null;
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.ownerCivId !== civ.id) continue;
+      if (HARBOR_STRUCTURES.has(t.structure) && t.buildProgress >= 80 && isMultiTilePrimary(t)) return t;
+      if (!shoreline && t.elevation > 0 && t.terrain !== 'water' && t.terrain !== 'deep_water') {
+        const nearWater =
+          ctx.tiles[y - 1]?.[x]?.elevation === 0 ||
+          ctx.tiles[y + 1]?.[x]?.elevation === 0 ||
+          ctx.tiles[y]?.[x - 1]?.elevation === 0 ||
+          ctx.tiles[y]?.[x + 1]?.elevation === 0;
+        if (nearWater) shoreline = t;
+      }
+      if (!fallback && t.structure === 'town_hall' && isMultiTilePrimary(t)) fallback = t;
+    }
+  }
+  if (shoreline) return shoreline;
+  if (fallback) return fallback;
+  return civ.capital ? (ctx.tiles[civ.capital.y]?.[civ.capital.x] ?? null) : null;
+}
+
+function makeHarborFireworks(ctx: WorldContext, civ: Civilization, anchor: Tile, customTitle?: string): CityEvent {
+  const { w, h } = getMultiTileSize(anchor);
+  const attendance = Math.max(300, Math.min(10000, Math.round(civ.population * 50)));
+  const ev = newRecord(
+    ctx,
+    'harbor_fireworks',
+    { x: anchor.x, y: anchor.y, w, h, structure: anchor.structure === 'none' ? 'dock' : anchor.structure },
+    ctx.totalTicks,
+    attendance,
+    clamp(attendance / 10000, 0.1, 1)
+  );
+  if (customTitle) ev.title = customTitle;
+  // Fireworks burst straight into live show when triggered on an Era advance or holiday.
+  ev.phase = 'live';
+  ev.phaseTicksLeft = liveTicksFor('harbor_fireworks');
+  ev.phaseTicksTotal = ev.phaseTicksLeft;
+  ev.phaseProgress = 0;
+  (ctx.events ??= []).push(ev);
+  announce(ctx, ev);
+  return ev;
+}
+
+/**
+ * Triggers a visible city celebration (street parade and/or harbor fireworks) — called on Era advances and seasonal
+ * holidays. Respects the transient cap (`MAX_BIG_EVENTS + 1` for forced era celebrations) and stays deterministic.
+ */
+export function triggerCityCelebration(
+  ctx: WorldContext,
+  title: string,
+  opts: { parade?: boolean; fireworks?: boolean; force?: boolean } = { parade: true, fireworks: true }
+): CityEvent[] {
+  const civ = ctx.getCiv(ctx.chosenCivId);
+  if (!civ || !civ.isAlive) return [];
+  void opts.force;
+  const cap = MAX_BIG_EVENTS;
+  const created: CityEvent[] = [];
+
+  if (opts.fireworks && activeBigCount(ctx) < cap) {
+    const harbor = findHarborAnchor(ctx, civ);
+    if (harbor) {
+      const fwTitle = title.toLowerCase().includes('firework') ? title : `${title} Harbor Fireworks`;
+      created.push(makeHarborFireworks(ctx, civ, harbor, fwTitle));
+    }
+  }
+  if (opts.parade && activeBigCount(ctx) < cap) {
+    const scan = scanCivic(ctx);
+    const seed = eventHash(ctx.totalTicks, scan.anchors.length, 43, 71);
+    const candidates = scan.anchors.length > 0 ? scan.anchors : civ.capital && ctx.tiles[civ.capital.y]?.[civ.capital.x] ? [ctx.tiles[civ.capital.y][civ.capital.x]] : [];
+    for (let k = 0; k < Math.min(4, candidates.length); k++) {
+      const anchor = candidates[(seed + k) % candidates.length];
+      const startRoad = roadBeside(ctx.tiles, civ.id, anchor);
+      if (!startRoad) continue;
+      const route = buildParadeRoute(ctx.tiles, civ.id, startRoad, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, seed + k);
+      if (!route) continue;
+      const pTitle = title.toLowerCase().includes('parade') ? title : `${title} Parade`;
+      created.push(makeParade(ctx, civ, anchor, route, pTitle));
+      break;
+    }
+  }
+  return created;
+}
+
+const SEASONAL_HOLIDAYS: Record<string, { title: string; parade: boolean; fireworks: boolean }> = {
+  Spring: { title: 'Spring Cherry Blossom Parade', parade: true, fireworks: false },
+  Summer: { title: 'Summer Regatta Harbor Fireworks', parade: false, fireworks: true },
+  Autumn: { title: 'Autumn Harvest Parade', parade: true, fireworks: false },
+  Winter: { title: 'Winter Solstice Harbor Fireworks', parade: false, fireworks: true },
+};
 
 function startExhibition(ctx: WorldContext, civ: Civilization, museums: Tile[]): CityEvent | null {
   if (museums.length === 0) return null;
@@ -1114,21 +1228,34 @@ export function stepEventsTick(ctx: WorldContext): void {
     refreshVenueEvent(ctx, civ, e, vt);
   }
   for (const ev of events.slice()) {
-    if (ev.phase === 'done' || ev.kind === 'parade' || ev.kind === 'exhibition') continue;
+    if (ev.phase === 'done' || ev.kind === 'parade' || ev.kind === 'exhibition' || ev.kind === 'harbor_fireworks') continue;
     if (seen.has(ev.id)) continue;
     // Its schedule entry is gone: it ran its course (egress is its last phase), or the venue was lost.
     finish(ctx, ev, ev.phase !== 'egress');
   }
 
-  // 2) Parades and exhibitions.
+  // 2) Parades, exhibitions and harbor fireworks.
   for (const ev of events.slice()) {
     if (ev.phase === 'done') continue;
-    if (ev.kind === 'parade' || ev.kind === 'exhibition') {
+    if (ev.kind === 'parade' || ev.kind === 'exhibition' || ev.kind === 'harbor_fireworks') {
       const venueGone = ev.kind === 'exhibition' && ctx.tiles[ev.y]?.[ev.x]?.structure !== ev.venue;
       if (venueGone) finish(ctx, ev, true);
       else advanceTransient(ctx, ev);
     }
   }
+  // 3) Seasonal holiday festivals: fire once when the season turns after HOLIDAY_MIN_GAP_TICKS, when no big event is running.
+  const curSeason = ctx.season;
+  if (rt.lastSeason === undefined) {
+    rt.lastSeason = curSeason;
+  } else if (curSeason && rt.lastSeason !== curSeason) {
+    rt.lastSeason = curSeason;
+    const holiday = SEASONAL_HOLIDAYS[curSeason];
+    if (holiday && ctx.totalTicks >= rt.nextHolidayTick && civ.population >= 15 && activeBigCount(ctx) === 0) {
+      const made = triggerCityCelebration(ctx, holiday.title, { parade: holiday.parade, fireworks: holiday.fireworks });
+      if (made.length > 0) rt.nextHolidayTick = ctx.totalTicks + HOLIDAY_MIN_GAP_TICKS;
+    }
+  }
+
   const wantParade = ctx.totalTicks >= rt.nextParadeTick;
   const wantExhibit = ctx.totalTicks >= rt.nextExhibitionTick;
   if ((wantParade || wantExhibit) && ctx.totalTicks > 1) {
@@ -1186,6 +1313,10 @@ export function startCityEvent(ctx: WorldContext, kind: CityEventKind, t: Tile):
     if (!isMuseumVenue(t.structure)) return null;
     const o = t.multiTileOrigin ? (ctx.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t) : t;
     return makeExhibition(ctx, civ, o);
+  }
+  if (kind === 'harbor_fireworks') {
+    const o = t.multiTileOrigin ? (ctx.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t) : t;
+    return makeHarborFireworks(ctx, civ, o);
   }
   const o = t.multiTileOrigin ? (ctx.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t) : t;
   if (!isEventVenue(o.structure) || o.ownerCivId !== civ.id) return null;

@@ -10,6 +10,7 @@ import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
 import { effectiveDesignSeed, seededR } from './buildings/designSeed.ts';
+import { emitSeasonalParkFeature, emitSpringCafeUmbrellas } from './buildings/seasonProps.ts';
 import { collectLotRailSockets } from './roads/railGeom.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
 import { buildConstructionSite3D } from './buildings/constructionSite3d.ts';
@@ -40,6 +41,7 @@ import {
   railWorldSides,
   resolveStyle,
   rgb,
+  setLotSeason,
   waterWorldSides,
   weatherCol,
 } from './buildings/kit.ts';
@@ -213,6 +215,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
     if (d.archTheme) districtThemes.set(d.id, d.archTheme);
   }
 
+  const snowyWinter = season === 'Winter' && (typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter());
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -304,9 +307,16 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
           case 'beach_boardwalk': buildBeachBoardwalk(lot); break;
           default: buildParkFurniture(lot);
         }
+        emitSeasonalParkFeature(lot);
       } else {
         const builder = BUILDING_BUILDERS[t.structure as M2BuildingStructureType];
-        builder(lot);
+        setLotSeason(season, snowyWinter);
+        try {
+          builder(lot);
+        } finally {
+          setLotSeason('Summer', false);
+        }
+        emitSpringCafeUmbrellas(lot);
       }
 
       if (scorched) {

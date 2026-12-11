@@ -11,6 +11,7 @@ import { perfOn } from './perf/perfFlags.ts';
 import { fbm2 } from './terrainField.ts';
 import { streamBedTest } from './terrain3d.ts';
 import { makeSurfaceHeightSampler } from './perf/surfaceMemo.ts';
+import { emitSummerBeachTile, isSummerBeachTile } from './buildings/seasonProps.ts';
 
 const LEAF: RGB[] = [rgb('#5bb33f'), rgb('#3f9a3a'), rgb('#7bc146'), rgb('#2f7f36'), rgb('#a0cc4d')];
 const PINE: RGB[] = [rgb('#25623a'), rgb('#1f5434'), rgb('#2e7242')];
@@ -20,6 +21,13 @@ const STAND_DEEP = rgb('#24672f');
 const STAND_YOUNG = rgb('#9cc84a');
 /** Conifer-stand pine tone: bluer and darker than PINE, so conifer stands read as a different species from the air. */
 const PINE_STAND = rgb('#1b4a35');
+const SAKURA: RGB[] = [rgb('#f7b8cc'), rgb('#f29bb8'), rgb('#fbd4e0'), rgb('#eca2be')];
+const AUTUMN_LEAF: RGB[] = [rgb('#e39a2b'), rgb('#d96b27'), rgb('#c43e2b'), rgb('#ecc13d'), rgb('#cf5c2e')];
+const AUTUMN_DEEP = rgb('#b53d24');
+const AUTUMN_GOLD = rgb('#f2c849');
+const WINTER_LEAF = rgb('#7f8a7c');
+const WINTER_FROST = rgb('#d8e4ee');
+const WINTER_PINE_FROST = rgb('#4b6c63');
 
 const smooth = (e0: number, e1: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0)));
@@ -180,7 +188,8 @@ const PARK_QUADRANTS: ReadonlyArray<[number, number]> = [
 ];
 
 export function buildVegetationChunk(ctx: ChunkBuildContext): void {
-  const { tiles, mesh, x0, y0, x1, y1 } = ctx;
+  const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
+  const snowyWinter = season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
   const g = ctx.batches.solid;
   const gg = ctx.batches.ground;
   // Wild trees use a near/far LOD pair when the renderer provides one (park trees always stay full detail in `solid`)
@@ -211,13 +220,26 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
           if (px >= MAP_SIZE || pz >= MAP_SIZE) continue;
           const py = groundHeightAt(mesh, tiles, px, pz);
           const s = 0.72 + hash01(tx, ty, 80 + q) * 0.35;
-          if (hash01(tx, ty, 90 + q) < 0.18) emitConifer(g, px, py, pz, s * 1.1, PINE[q % PINE.length]);
-          else emitBroadleafTree(g, px, py, pz, s, LEAF[(tx * 3 + ty + q) % LEAF.length]);
+          if (hash01(tx, ty, 90 + q) < 0.18) {
+            let pc = PINE[q % PINE.length];
+            if (snowyWinter) pc = mix(pc, WINTER_PINE_FROST, 0.35);
+            emitConifer(g, px, py, pz, s * 1.1, pc);
+          } else {
+            let lc = LEAF[(tx * 3 + ty + q) % LEAF.length];
+            if (season === 'Spring' && hash01(tx, ty, 95 + q) < 0.52) lc = SAKURA[(tx + ty + q) % SAKURA.length];
+            else if (season === 'Autumn') lc = AUTUMN_LEAF[(tx * 3 + ty + q) % AUTUMN_LEAF.length];
+            else if (season === 'Winter') lc = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.55) : WINTER_LEAF;
+            emitBroadleafTree(g, px, py, pz, s, lc);
+          }
         }
         continue;
       }
 
       if (t.structure !== 'none' || t.zone !== 'none' || t.elevatedDeck || t.isTunnel || t.tunnelTube) continue;
+      if (isSummerBeachTile(tiles, tx, ty, season)) {
+        emitSummerBeachTile(g, ctx.batches.metal, tx, ty, groundHeightAt(mesh, tiles, tx + 0.5, ty + 0.5));
+        continue;
+      }
       // Grove mask: dense clumps on hillsides/forests, open meadows elsewhere
       const grove = fbm2(tx * 0.09, ty * 0.09, 77);
       const core = grove > 0.52;
@@ -277,6 +299,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         if (hash01(tx, ty, 40 + i) < pineBias) {
           let pc = hash01(tx, ty, 55 + i) < 0.2 + st.conifer * 0.3 ? PINE_DARK : PINE[(tx + ty * 2 + i) % PINE.length];
           if (st.conifer > 0) pc = mix(pc, PINE_STAND, st.conifer * 0.6);
+          if (snowyWinter) pc = mix(pc, WINTER_PINE_FROST, 0.32);
           emitConifer(gNear, px, py, pz, s * 1.1, pc);
           if (gFar && farKeep) emitFarConifer(gFar, px, py, pz, s * 1.1 * farGrow, pc);
           const br = 0.13 * s * (count >= 3 ? 1.25 : 1);
@@ -288,7 +311,15 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
           else col = mix(col, LEAF[4], hueN * 0.35);
           // Stand tint: most of the colour comes from the area (survives the distance haze at wide zoom), damping the
           // per-tree speckle; 0.5 was measured too subtle in the wide bookmark.
-          col = mix(col, mix(STAND_DEEP, STAND_YOUNG, st.tint), 0.65);
+          if (season === 'Spring' && hash01(tx, ty, 65 + i) < 0.38) {
+            col = SAKURA[(tx + ty * 3 + i) % SAKURA.length];
+          } else if (season === 'Autumn') {
+            col = mix(AUTUMN_LEAF[pick % AUTUMN_LEAF.length], mix(AUTUMN_DEEP, AUTUMN_GOLD, st.tint), 0.58);
+          } else if (season === 'Winter') {
+            col = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.5 + st.tint * 0.25) : mix(WINTER_LEAF, STAND_DEEP, 0.25);
+          } else {
+            col = mix(col, mix(STAND_DEEP, STAND_YOUNG, st.tint), 0.65);
+          }
           emitBroadleafTree(gNear, px, py, pz, s, col, count >= 3 && (i & 1) === 1);
           if (gFar && farKeep) emitFarBroadleaf(gFar, px, py, pz, s * farGrow, col);
           const br = 0.15 * s * (count >= 3 ? 1.25 : 1);

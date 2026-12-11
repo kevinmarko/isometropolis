@@ -692,6 +692,53 @@ function emitStreetLamp(
   }
 }
 
+const FESTIVE_BULBS: readonly RGB[] = [rgb('#ffd866'), rgb('#ff5964'), rgb('#4be08a'), rgb('#69d2ff')];
+
+/** Winter festive street lights: garland cord + colorful bulbs strung across straight paved streets (near-only). */
+function emitWinterFestiveLights(
+  ctx: ChunkBuildContext,
+  tx: number,
+  ty: number,
+  axis: 'NS' | 'EW',
+  kRoad: number,
+  sidewalkH: number,
+  yAt: (x: number, z: number) => number,
+  powered: boolean
+): void {
+  const gMetal = ctx.batches.metal;
+  const gEmis = ctx.batches.emissive;
+  const gSolid = ctx.batches.solid;
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  const off = kRoad + 0.04;
+  const base = yAt(cx, cz) + sidewalkH;
+  const h = 0.24;
+  const acrossX = axis === 'NS';
+  const span = off * 2;
+  nearOnly(gMetal, () => {
+    for (const s of [-1, 1]) {
+      const px = acrossX ? cx + s * off : cx;
+      const pz = acrossX ? cz : cz + s * off;
+      gMetal.box(px, base, pz, 0.014, h, 0.014, C.lampPole, { noBottom: true });
+    }
+    gMetal.box(cx, base + h - 0.012, cz, acrossX ? span : 0.008, 0.008, acrossX ? 0.008 : span, C.lampPole);
+  });
+  const bulbs = 5;
+  for (let i = 0; i < bulbs; i++) {
+    const f = (i + 0.5) / bulbs - 0.5;
+    const dip = (0.25 - f * f) * 0.14;
+    const bx = acrossX ? cx + f * span : cx;
+    const bz = acrossX ? cz : cz + f * span;
+    const by = base + h - 0.02 - dip;
+    const col = FESTIVE_BULBS[(tx + ty + i) % FESTIVE_BULBS.length];
+    if (powered) {
+      nearOnly(gEmis, () => gEmis.box(bx, by, bz, 0.018, 0.018, 0.018, col, { e: 2.3 }));
+    } else {
+      nearOnly(gSolid, () => gSolid.box(bx, by, bz, 0.018, 0.018, 0.018, C.unlitBulb));
+    }
+  }
+}
+
 function emitBench(g: GeoBatch, cx: number, y: number, cz: number, rotY: number): void {
   g.box(cx, y + 0.022, cz, 0.09, 0.012, 0.04, C.benchWood, { rotY });
   g.box(cx, y + 0.036, cz, 0.09, 0.024, 0.012, C.benchWood, { rotY });
@@ -1835,6 +1882,9 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
 
   // 2. Road Surface Ribbons (Curves, Bends, Fast-Path Straights, Arms, Cul-de-sac)
   const yMid = yAt(tx + 0.5, ty + 0.5);
+  if (ctx.season === 'Winter' && isTrueStraight && !underOverhead && spec.hasSidewalk && ((tx + ty) & 1) === 0) {
+    emitWinterFestiveLights(ctx, tx, ty, propNS ? 'NS' : 'EW', spec.kRoad, spec.sidewalkH, yAt, t.powered !== false);
+  }
   const isOrthoBend =
     !isCurveRoad &&
     topo.isBend &&

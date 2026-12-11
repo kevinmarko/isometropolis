@@ -2142,7 +2142,7 @@ export interface CityIncident {
  * Scheduled city events (sim/events.ts): games, concerts and parades. They draw a crowd, load the streets and
  * transit around the venue, and leave citizens happier (and a little noisier) when they are well run.
  */
-export type CityEventKind = 'football_game' | 'soccer_match' | 'concert' | 'parade' | 'exhibition';
+export type CityEventKind = 'football_game' | 'soccer_match' | 'concert' | 'parade' | 'exhibition' | 'harbor_fireworks';
 
 /**
  * - `announced`: scheduled, nobody has arrived yet (banners go up, the venue lights warm up).

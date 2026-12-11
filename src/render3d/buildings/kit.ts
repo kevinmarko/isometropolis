@@ -1304,6 +1304,23 @@ export interface RoofClutterOpts {
 const SOLAR_PANEL_COL = rgb('#36414c');
 const GARMENT_COLS: RGB[] = [rgb('#e8e2d6'), rgb('#d65a7a'), rgb('#5c8ab8'), rgb('#e2b23a'), rgb('#6aa472')];
 
+let lotSeasonNow: string = 'Summer';
+let lotSnowyNow = false;
+/** Set by the lot loop around each builder call so flat roofs get a crisp snow blanket in snowy Winter. */
+export function setLotSeason(season: string, snowy: boolean): void {
+  lotSeasonNow = season;
+  lotSnowyNow = snowy;
+}
+
+const ROOF_SNOW = rgb('#eef4fa');
+
+function emitWinterRoofSnow(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number): void {
+  const inset = 0.016;
+  const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
+  if (a1 - a0 < 0.06 || b1 - b0 < 0.06) return;
+  f.rbox(f.b.s, a0, b0, a1, b1, y + 0.0025, 0.010, shade(ROOF_SNOW, 0.94), { top: ROOF_SNOW });
+}
+
 /** Standard roof clutter: era/zone-appropriate rooftop life, HVAC, stair bulkhead, solar, pergolas, gardens & signs. */
 export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: RoofClutterOpts = {}): void {
   // Never stack two clutter sets on the same roof (e.g. windowedBlock auto-clutter + an explicit call):
@@ -1331,6 +1348,7 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
   const fn = o.fillOnly ? emitRoofFillOnly : o.legacy ? emitRoofClutterLegacy : emitRoofClutter;
   detail(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, false)));
   farOnly(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, true)));
+  if (lotSeasonNow === 'Winter' && lotSnowyNow) emitWinterRoofSnow(f, u0, v0, u1, v1, y);
 }
 
 /**
