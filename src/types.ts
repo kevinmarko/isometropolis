@@ -528,7 +528,10 @@ export type DistrictArchTheme =
   | 'nyc_brownstone'
   | 'parisian_haussmann'
   | 'tokyo_modern'
-  | 'nordic_timber';
+  | 'nordic_timber'
+  | 'london_victorian'
+  | 'venetian_waterfront'
+  | 'neo_seoul_cyberpunk';
 
 export type CongestionPricingTier = 'off' | 'standard' | 'peak_surge';
 export type TransitScheduleMode = 'all_day' | 'rush_express' | 'night_owl';

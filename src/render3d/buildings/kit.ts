@@ -602,6 +602,12 @@ export function resolveStyle(theme: DistrictArchTheme, era: number): Style {
       return 'glass';
     case 'nordic_timber':
       return 'medieval';
+    case 'london_victorian':
+      return 'brick';
+    case 'venetian_waterfront':
+      return 'classical';
+    case 'neo_seoul_cyberpunk':
+      return 'glass';
     default:
       if (era <= 2) return 'medieval';
       if (era === 3) return 'classical';
