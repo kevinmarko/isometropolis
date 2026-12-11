@@ -773,16 +773,37 @@ function buildStationNetworkEdges(
     return e;
   };
   const NEAREST_K = 5;
-  const order: number[] = [];
+  // Pairwise distances once (n^2 hypots instead of n^2 log n inside the sort comparator). Same Math.hypot values, so
+  // ties break exactly as before.
+  const dist = new Float64Array(n * n);
   for (let i = 0; i < n; i++) {
-    order.length = 0;
-    for (let j = 0; j < n; j++) if (j !== i) order.push(j);
     const si = stations[i];
-    order.sort(
-      (p, q) =>
-        Math.hypot(stations[p].x - si.x, stations[p].y - si.y) - Math.hypot(stations[q].x - si.x, stations[q].y - si.y)
-    );
-    for (let k = 0; k < order.length && k < NEAREST_K; k++) tryPair(i, order[k]);
+    for (let j = i + 1; j < n; j++) {
+      const d = Math.hypot(stations[j].x - si.x, stations[j].y - si.y);
+      dist[i * n + j] = d;
+      dist[j * n + i] = d;
+    }
+  }
+  // Each station's NEAREST_K closest others by (distance, index): the first K of the original stable sort over j
+  // ascending, kept as a tiny insertion-sorted window.
+  const nearIdx = new Int32Array(NEAREST_K);
+  for (let i = 0; i < n; i++) {
+    let cnt = 0;
+    const rowBase = i * n;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const dj = dist[rowBase + j];
+      if (cnt === NEAREST_K && dj >= dist[rowBase + nearIdx[NEAREST_K - 1]]) continue;
+      // j ascends, so an equal distance already in the window keeps its (earlier) place: insert after equals.
+      let pos = cnt < NEAREST_K ? cnt : NEAREST_K - 1;
+      while (pos > 0 && dist[rowBase + nearIdx[pos - 1]] > dj) {
+        if (pos < NEAREST_K) nearIdx[pos] = nearIdx[pos - 1];
+        pos--;
+      }
+      nearIdx[pos] = j;
+      if (cnt < NEAREST_K) cnt++;
+    }
+    for (let k = 0; k < cnt; k++) tryPair(i, nearIdx[k]);
   }
   const parent = new Int32Array(n);
   for (let i = 0; i < n; i++) parent[i] = i;
@@ -811,7 +832,7 @@ function buildStationNetworkEdges(
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         if (tried.has(i * n + j)) continue;
-        cross.push({ i, j, d: Math.hypot(stations[i].x - stations[j].x, stations[i].y - stations[j].y) });
+        cross.push({ i, j, d: dist[i * n + j] });
       }
     }
     cross.sort((p, q) => p.d - q.d || p.i - q.i || p.j - q.j);
@@ -825,6 +846,41 @@ function buildStationNetworkEdges(
     }
   }
   return accepted.length > maxEdges ? accepted.slice(0, maxEdges) : accepted;
+}
+
+/**
+ * The `k` stations closest to `from` by (Manhattan distance, y, x), in that order: one pass over a small
+ * insertion-sorted window instead of sorting (and allocating for) every station. Same result as
+ * `stations.map(...).sort((p, q) => p.d - q.d || p.y - q.y || p.x - q.x).slice(0, k)`.
+ */
+function nearestStationsByDistance(stations: readonly Tile[], from: Coord, k: number): Tile[] {
+  const nearest: Tile[] = [];
+  const nearestD: number[] = [];
+  for (let mi = 0; mi < stations.length; mi++) {
+    const m = stations[mi];
+    const d = Math.abs(m.x - from.x) + Math.abs(m.y - from.y);
+    let pos = nearest.length;
+    if (pos === k) {
+      const w = nearest[pos - 1];
+      const wd = nearestD[pos - 1];
+      if (d > wd || (d === wd && (m.y > w.y || (m.y === w.y && m.x >= w.x)))) continue;
+      pos--;
+    } else {
+      nearest.push(m);
+      nearestD.push(d);
+    }
+    while (pos > 0) {
+      const o = nearest[pos - 1];
+      const od = nearestD[pos - 1];
+      if (od < d || (od === d && (o.y < m.y || (o.y === m.y && o.x <= m.x)))) break;
+      nearest[pos] = o;
+      nearestD[pos] = od;
+      pos--;
+    }
+    nearest[pos] = m;
+    nearestD[pos] = d;
+  }
+  return nearest;
 }
 
 interface ChainedStationCorridor {
@@ -844,42 +900,59 @@ function chainStationNetworkEdges(
 ): ChainedStationCorridor[] {
   if (edges.length === 0) return [];
   const n = stations.length;
-  const adj: Array<Array<{ ei: number; to: number }>> = Array.from({ length: n }, () => []);
+  // Adjacency in CSR form, neighbours in edge order (same visiting order as the per-node arrays it replaces).
+  const adjStart = new Int32Array(n + 1);
+  for (let ei = 0; ei < edges.length; ei++) {
+    adjStart[edges[ei].i + 1]++;
+    adjStart[edges[ei].j + 1]++;
+  }
+  for (let i = 0; i < n; i++) adjStart[i + 1] += adjStart[i];
+  const adjEdge = new Int32Array(adjStart[n]);
+  const adjTo = new Int32Array(adjStart[n]);
+  const adjFill = adjStart.slice(0, n);
   for (let ei = 0; ei < edges.length; ei++) {
     const e = edges[ei];
-    adj[e.i].push({ ei, to: e.j });
-    adj[e.j].push({ ei, to: e.i });
+    adjEdge[adjFill[e.i]] = ei;
+    adjTo[adjFill[e.i]++] = e.j;
+    adjEdge[adjFill[e.j]] = ei;
+    adjTo[adjFill[e.j]++] = e.i;
   }
   const usedEdge = new Uint8Array(edges.length);
   const chains: ChainedStationCorridor[] = [];
-  const coordKeyOrd = (idx: number): number => stations[idx].y * MAP_SIZE + stations[idx].x;
+  const ord = new Int32Array(n);
+  for (let i = 0; i < n; i++) ord[i] = stations[i].y * MAP_SIZE + stations[i].x;
+  const coordKeyOrd = (idx: number): number => ord[idx];
 
-  const bfsFarthest = (
-    start: number
-  ): { far: number; parent: Int32Array; parentEdge: Int32Array; dist: Int32Array; visited: number[] } => {
-    const parent = new Int32Array(n).fill(-1);
-    const parentEdge = new Int32Array(n).fill(-1);
-    const dist = new Int32Array(n).fill(-1);
-    const q: number[] = [start];
+  // BFS scratch shared by every probe: the walk order is the visited list, and the arrays are reset per call.
+  const parent = new Int32Array(n);
+  const parentEdge = new Int32Array(n);
+  const dist = new Int32Array(n);
+  const bq = new Int32Array(n);
+  let bfsVisited = 0;
+  const bfsFarthest = (start: number): number => {
+    parent.fill(-1);
+    parentEdge.fill(-1);
+    dist.fill(-1);
+    bq[0] = start;
     dist[start] = 0;
-    const visited: number[] = [start];
+    let qLen = 1;
     let head = 0;
     let far = start;
-    while (head < q.length) {
-      const u = q[head++];
-      if (dist[u] > dist[far] || (dist[u] === dist[far] && coordKeyOrd(u) < coordKeyOrd(far))) {
-        far = u;
-      }
-      for (const nb of adj[u]) {
-        if (usedEdge[nb.ei] || dist[nb.to] !== -1) continue;
-        dist[nb.to] = dist[u] + 1;
-        parent[nb.to] = u;
-        parentEdge[nb.to] = nb.ei;
-        q.push(nb.to);
-        visited.push(nb.to);
+    while (head < qLen) {
+      const u = bq[head++];
+      if (dist[u] > dist[far] || (dist[u] === dist[far] && ord[u] < ord[far])) far = u;
+      for (let k = adjStart[u], kEnd = adjStart[u + 1]; k < kEnd; k++) {
+        const ei = adjEdge[k];
+        const to = adjTo[k];
+        if (usedEdge[ei] !== 0 || dist[to] !== -1) continue;
+        dist[to] = dist[u] + 1;
+        parent[to] = u;
+        parentEdge[to] = ei;
+        bq[qLen++] = to;
       }
     }
-    return { far, parent, parentEdge, dist, visited };
+    bfsVisited = qLen;
+    return far;
   };
 
   while (true) {
@@ -889,26 +962,33 @@ function chainStationNetworkEdges(
     let bestSize = 0;
     for (let i = 0; i < n; i++) {
       if (compSeen[i]) continue;
-      if (!adj[i].some((nb) => !usedEdge[nb.ei])) continue;
-      const probe = bfsFarthest(i);
-      for (const v of probe.visited) compSeen[v] = 1;
-      if (probe.visited.length > bestSize) {
-        bestSize = probe.visited.length;
+      let hasFree = false;
+      for (let k = adjStart[i], kEnd = adjStart[i + 1]; k < kEnd; k++) {
+        if (!usedEdge[adjEdge[k]]) {
+          hasFree = true;
+          break;
+        }
+      }
+      if (!hasFree) continue;
+      bfsFarthest(i);
+      for (let v = 0; v < bfsVisited; v++) compSeen[bq[v]] = 1;
+      if (bfsVisited > bestSize) {
+        bestSize = bfsVisited;
         bestSeed = i;
       }
     }
     if (bestSeed === -1 || bestSize < 2) break;
 
-    const pass1 = bfsFarthest(bestSeed);
-    const pass2 = bfsFarthest(pass1.far);
+    const pass1Far = bfsFarthest(bestSeed);
+    const pass2Far = bfsFarthest(pass1Far);
     const nodeSeq: number[] = [];
     const edgeSeq: number[] = [];
-    let cur = pass2.far;
+    let cur = pass2Far;
     while (cur !== -1) {
       nodeSeq.push(cur);
-      const pe = pass2.parentEdge[cur];
+      const pe = parentEdge[cur];
       if (pe !== -1) edgeSeq.push(pe);
-      cur = pass2.parent[cur];
+      cur = parent[cur];
     }
     if (nodeSeq.length < 2) break;
     // Canonical orientation: smaller coordinate order at `from` for stable IDs and route continuity.
@@ -1617,53 +1697,76 @@ export function connectSiteToRoadNetwork(
   return created;
 }
 
+/** Scratch for isLocalBridgeConnectedWithoutCell: the 5x5 window around the cell, as anchor flags + BFS state. */
+const LOCAL_BRIDGE_ANCHOR = new Uint8Array(25);
+const LOCAL_BRIDGE_SEEN = new Uint8Array(25);
+const LOCAL_BRIDGE_DIST = new Uint8Array(25);
+const LOCAL_BRIDGE_QUEUE = new Uint8Array(25);
+const LOCAL_BRIDGE_TARGET = new Uint8Array(25);
+
 function isLocalBridgeConnectedWithoutCell(tiles: Tile[][], x: number, y: number): boolean {
-  const neighbors: { x: number; y: number }[] = [];
-  for (const [dx, dy] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ] as const) {
-    const nx = x + dx;
-    const ny = y + dy;
+  // Orthogonal anchor neighbours in the original order (+x, -x, +y, -y); local cell index = (dy + 2) * 5 + (dx + 2).
+  let first = -1;
+  let targetsLeft = 0;
+  let neighbourCount = 0;
+  LOCAL_BRIDGE_TARGET.fill(0);
+  for (let d = 0; d < 4; d++) {
+    const nx = x + DIRS_8_X[d];
+    const ny = y + DIRS_8_Y[d];
     if (!inBounds(nx, ny)) continue;
-    if (isNetworkAnchor(tiles[ny][nx].structure)) {
-      neighbors.push({ x: nx, y: ny });
+    if (!isNetworkAnchor(tiles[ny][nx].structure)) continue;
+    const li = (ny - y + 2) * 5 + (nx - x + 2);
+    if (neighbourCount === 0) first = li;
+    else {
+      LOCAL_BRIDGE_TARGET[li] = 1;
+      targetsLeft++;
+    }
+    neighbourCount++;
+  }
+  if (neighbourCount <= 1) return true;
+
+  // Only cells inside the 5x5 window around (x, y) are ever entered; read each one's anchor flag once.
+  for (let wy = 0; wy < 5; wy++) {
+    const ty = y + wy - 2;
+    for (let wx = 0; wx < 5; wx++) {
+      const tx = x + wx - 2;
+      LOCAL_BRIDGE_ANCHOR[wy * 5 + wx] =
+        inBounds(tx, ty) && !(wx === 2 && wy === 2) && isNetworkAnchor(tiles[ty][tx].structure) ? 1 : 0;
     }
   }
-  if (neighbors.length <= 1) return true;
-
-  const targetKeys = new Set(neighbors.slice(1).map((n) => `${n.x},${n.y}`));
-  const visited = new Set<string>([`${x},${y}`, `${neighbors[0].x},${neighbors[0].y}`]);
-  const queue: { x: number; y: number; dist: number }[] = [{ ...neighbors[0], dist: 0 }];
-
-  while (queue.length > 0 && targetKeys.size > 0) {
-    const cur = queue.shift()!;
-    const key = `${cur.x},${cur.y}`;
-    targetKeys.delete(key);
-    if (targetKeys.size === 0) return true;
-    if (cur.dist >= 3) continue;
-
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as const) {
-      const nx = cur.x + dx;
-      const ny = cur.y + dy;
-      if (!inBounds(nx, ny)) continue;
-      if (Math.abs(nx - x) > 2 || Math.abs(ny - y) > 2) continue;
-      const nKey = `${nx},${ny}`;
-      if (visited.has(nKey)) continue;
-      if (!isNetworkAnchor(tiles[ny][nx].structure)) continue;
-      visited.add(nKey);
-      queue.push({ x: nx, y: ny, dist: cur.dist + 1 });
+  LOCAL_BRIDGE_SEEN.fill(0);
+  LOCAL_BRIDGE_SEEN[12] = 1;
+  LOCAL_BRIDGE_SEEN[first] = 1;
+  LOCAL_BRIDGE_DIST[first] = 0;
+  LOCAL_BRIDGE_QUEUE[0] = first;
+  let qHead = 0;
+  let qLen = 1;
+  while (qHead < qLen && targetsLeft > 0) {
+    const cur = LOCAL_BRIDGE_QUEUE[qHead++];
+    if (LOCAL_BRIDGE_TARGET[cur]) {
+      LOCAL_BRIDGE_TARGET[cur] = 0;
+      targetsLeft--;
+      if (targetsLeft === 0) return true;
+    }
+    const dist = LOCAL_BRIDGE_DIST[cur];
+    if (dist >= 3) continue;
+    const cx = cur % 5;
+    const cy = (cur / 5) | 0;
+    for (let d = 0; d < 4; d++) {
+      const nx = cx + DIRS_8_X[d];
+      const ny = cy + DIRS_8_Y[d];
+      if (nx < 0 || ny < 0 || nx > 4 || ny > 4) continue;
+      const ni = ny * 5 + nx;
+      if (LOCAL_BRIDGE_SEEN[ni] || !LOCAL_BRIDGE_ANCHOR[ni]) continue;
+      LOCAL_BRIDGE_SEEN[ni] = 1;
+      LOCAL_BRIDGE_DIST[ni] = dist + 1;
+      LOCAL_BRIDGE_QUEUE[qLen++] = ni;
     }
   }
-  return targetKeys.size === 0;
+  return targetsLeft === 0;
 }
+
+const CLEANUP_PAVED_MASK = new Uint8Array(TOTAL_TILES);
 
 /**
  * Cleans up legacy 2x2 road slabs without breaking road connectivity.
@@ -1676,32 +1779,33 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
     let changedInPass = false;
     const candidates: { x: number; y: number; score: number }[] = [];
 
+    // One typed mask of paved-slab tiles per pass: the 2x2 tests below then read 4 bytes instead of re-running the
+    // 13-field isPavedSlabTile on each of four tiles for every road tile (and again for every candidate).
+    const paved = CLEANUP_PAVED_MASK;
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = tiles[y];
+      const rowBase = y * MAP_SIZE;
+      for (let x = 0; x < MAP_SIZE; x++) paved[rowBase + x] = isPavedSlabTile(row[x]) ? 1 : 0;
+    }
+    const inPavedQuad = (x: number, y: number): boolean => {
+      // The four 2x2 blocks that contain (x, y), tested in the original order: (-1,-1), (0,-1), (-1,0), (0,0).
+      for (let k = 0; k < 4; k++) {
+        const x0 = x - 1 + (k & 1);
+        const y0 = y - 1 + (k >> 1);
+        if (x0 < 0 || y0 < 0 || x0 + 1 >= MAP_SIZE || y0 + 1 >= MAP_SIZE) continue;
+        const i0 = y0 * MAP_SIZE + x0;
+        if (paved[i0] && paved[i0 + 1] && paved[i0 + MAP_SIZE] && paved[i0 + MAP_SIZE + 1]) return true;
+      }
+      return false;
+    };
+
     for (let y = 0; y < MAP_SIZE; y++) {
       for (let x = 0; x < MAP_SIZE; x++) {
+        if (!paved[y * MAP_SIZE + x]) continue;
         const t = tiles[y][x];
-        if (!isPavedSlabTile(t) || t.structure !== 'road' || t.elevation <= 0) continue;
+        if (t.structure !== 'road' || t.elevation <= 0) continue;
         // Part of any 2x2 all-paved block?
-        let inQuad = false;
-        for (const [ox, oy] of [
-          [-1, -1],
-          [0, -1],
-          [-1, 0],
-          [0, 0],
-        ] as const) {
-          const x0 = x + ox;
-          const y0 = y + oy;
-          if (!inBounds(x0, y0) || !inBounds(x0 + 1, y0 + 1)) continue;
-          if (
-            isPavedSlabTile(tiles[y0][x0]) &&
-            isPavedSlabTile(tiles[y0][x0 + 1]) &&
-            isPavedSlabTile(tiles[y0 + 1][x0]) &&
-            isPavedSlabTile(tiles[y0 + 1][x0 + 1])
-          ) {
-            inQuad = true;
-            break;
-          }
-        }
-        if (!inQuad) continue;
+        if (!inPavedQuad(x, y)) continue;
 
         let pavedNeighbors = 0;
         let buildingNeighbors = 0;
@@ -1731,32 +1835,13 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
     for (const c of candidates) {
       if (converted >= maxConversions) break;
       const t = tiles[c.y][c.x];
-      if (!isPavedSlabTile(t) || t.structure !== 'road') continue;
+      if (!paved[c.y * MAP_SIZE + c.x] || t.structure !== 'road') continue;
 
       // Re-verify it is still part of a 2x2 block after earlier removals in this pass
-      let stillInQuad = false;
-      for (const [ox, oy] of [
-        [-1, -1],
-        [0, -1],
-        [-1, 0],
-        [0, 0],
-      ] as const) {
-        const x0 = c.x + ox;
-        const y0 = c.y + oy;
-        if (!inBounds(x0, y0) || !inBounds(x0 + 1, y0 + 1)) continue;
-        if (
-          isPavedSlabTile(tiles[y0][x0]) &&
-          isPavedSlabTile(tiles[y0][x0 + 1]) &&
-          isPavedSlabTile(tiles[y0 + 1][x0]) &&
-          isPavedSlabTile(tiles[y0 + 1][x0 + 1])
-        ) {
-          stillInQuad = true;
-          break;
-        }
-      }
-      if (!stillInQuad) continue;
+      if (!inPavedQuad(c.x, c.y)) continue;
       if (!isLocalBridgeConnectedWithoutCell(tiles, c.x, c.y)) continue;
 
+      paved[c.y * MAP_SIZE + c.x] = 0;
       t.structure = 'none';
       t.level = 1;
       t.hp = 0;
@@ -4779,9 +4864,9 @@ export function evaluateCitySystems(
     const hasPortal = portalsByCiv.has(civId);
     // Memoised per civ and evaluation: the portal inclusion probe below and the station-network builder ask for the
     // same station pairs, and each miss costs two bounded grid searches.
-    const metroPathCache = new Map<string, Coord[] | null>();
+    const metroPathCache = new Map<number, Coord[] | null>();
     const findMetroPath = (a: Coord, b: Coord): Coord[] | null => {
-      const ck = `${a.x},${a.y}>${b.x},${b.y}`;
+      const ck = (a.y * MAP_SIZE + a.x) * TOTAL_TILES + (b.y * MAP_SIZE + b.x);
       const hit = metroPathCache.get(ck);
       if (hit !== undefined) return hit;
       const res = findMetroPathUncached(a, b);
@@ -4863,11 +4948,8 @@ export function evaluateCitySystems(
         if (probeBudget <= 0) break;
         // Include surface/elevated station only if it actually connects to an underground subway station via a portal
         let reachesSubwayViaPortal = false;
-        const nearest = baseMetros
-          .map((m) => ({ m, d: Math.abs(m.x - ts.x) + Math.abs(m.y - ts.y) }))
-          .sort((p, q) => p.d - q.d || p.m.y - q.m.y || p.m.x - q.m.x)
-          .slice(0, PORTAL_PROBE_NEAREST);
-        for (const { m } of nearest) {
+        const nearest = nearestStationsByDistance(baseMetros, ts, PORTAL_PROBE_NEAREST);
+        for (const m of nearest) {
           if (probeBudget-- <= 0) break;
           if (findMetroPath(m, ts)) {
             reachesSubwayViaPortal = true;
@@ -5187,23 +5269,20 @@ export function evaluateCitySystems(
           if (dist < 2 || dist > 60) continue;
           byBucket.get(wp.bucket)!.push(wt);
         }
-        for (const list of byBucket.values()) {
-          list.sort((a, b) => {
-            // Prioritize flagship gateways/attractions and closer stops
-            const prioA =
-              a.structure === 'international_airport' || a.structure === 'cruise_terminal' || a.structure === 'neon_casino'
-                ? -10
-                : 0;
-            const prioB =
-              b.structure === 'international_airport' || b.structure === 'cruise_terminal' || b.structure === 'neon_casino'
-                ? -10
-                : 0;
-            return (
-              Math.hypot(a.x - depot.x, a.y - depot.y) +
-              prioA -
-              (Math.hypot(b.x - depot.x, b.y - depot.y) + prioB)
-            );
-          });
+        // Sort key per stop computed once (flagship gateways/attractions first, then closer stops). The comparator is
+        // the same `(hypot + prio) - (hypot + prio)` difference as before, so the order is identical.
+        const tourSortKey = (t: Tile): number =>
+          Math.hypot(t.x - depot.x, t.y - depot.y) +
+          (t.structure === 'international_airport' || t.structure === 'cruise_terminal' || t.structure === 'neon_casino'
+            ? -10
+            : 0);
+        const bucketHead = new Map<string, number>();
+        for (const [bk, list] of byBucket) {
+          bucketHead.set(bk, 0);
+          if (list.length < 2) continue;
+          const keys = new Map<Tile, number>();
+          for (let i = 0; i < list.length; i++) keys.set(list[i], tourSortKey(list[i]));
+          list.sort((a, b) => keys.get(a)! - keys.get(b)!);
         }
 
         // Round-robin pick up to 7 diverse stops across buckets (so with depot the loop serves up to 8 stops)
@@ -5225,8 +5304,10 @@ export function evaluateCitySystems(
           for (const b of bucketsOrder) {
             if (picked.length >= maxStopsPerLoop) break;
             const list = byBucket.get(b)!;
-            while (list.length > 0) {
-              const cand = list.shift()!;
+            let bh = bucketHead.get(b)!;
+            while (bh < list.length) {
+              const cand = list[bh++];
+              bucketHead.set(b, bh);
               if (tryAdd(cand)) {
                 addedInRound = true;
                 break;
@@ -6821,3 +6902,15 @@ export function evaluateCitySystems(
     evalBuffersInUse = false;
   }
 }
+
+/**
+ * Test hook: the private graph helpers, so `src/__tests__/citySystemsGraphEquivalence.test.ts` can compare them with
+ * the original implementations on random inputs. Not part of the game's API.
+ */
+export const __citySystemsGraphInternals = {
+  buildStationNetworkEdges,
+  chainStationNetworkEdges,
+  isLocalBridgeConnectedWithoutCell,
+  isNetworkAnchor,
+  nearestStationsByDistance,
+};

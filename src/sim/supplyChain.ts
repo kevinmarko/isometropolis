@@ -313,6 +313,8 @@ function getDeckOneWayDir(ct: Tile): CardinalDir8 | undefined {
 function isFreightRailTile(t: Tile | undefined, civId: number): boolean {
   if (!t || t.buildProgress < 80) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
+  // Bare ground with nothing laid over it (the bulk of the map) is not rail: skip the structure compares.
+  if (t.structure === 'none' && !t.elevatedDeck && !t.tunnelTube && !t.hasRailCrossing) return false;
   return (
     t.structure === 'rail_track' ||
     t.structure === 'rail_bridge' ||

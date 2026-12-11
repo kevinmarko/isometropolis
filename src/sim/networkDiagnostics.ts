@@ -37,19 +37,38 @@ function isTravelTile(t: Tile | undefined): boolean {
   return Boolean(t) && (isRoadPassable(t) || t!.structure === 'pedestrian_street');
 }
 
-const ORTHO: ReadonlyArray<readonly [number, number]> = [
-  [0, -1],
-  [1, 0],
-  [0, 1],
-  [-1, 0],
-];
+const ORTHO_DX = [0, 1, 0, -1];
+const ORTHO_DY = [-1, 0, 1, 0];
 
-const DIAG: ReadonlyArray<readonly [number, number, number, number]> = [
-  [1, -1, 1, 4], // NE <-> SW
-  [1, 1, 2, 8], // SE <-> NW
-  [-1, 1, 4, 1], // SW <-> NE
-  [-1, -1, 8, 2], // NW <-> SE
-];
+// Diagonal links: NE <-> SW, SE <-> NW, SW <-> NE, NW <-> SE (own bit, opposite bit).
+const DIAG_DX = [1, 1, -1, -1];
+const DIAG_DY = [-1, 1, 1, -1];
+const DIAG_BIT = [1, 2, 4, 8];
+const DIAG_OPP = [4, 8, 1, 2];
+
+/**
+ * True for a finished travel tile (`t` at x, y, not on the map edge) with exactly one walkable / driveable neighbour.
+ * The caller has already ruled out bare ground.
+ */
+function isDeadEndAt(tiles: Grid, t: Tile, x: number, y: number): boolean {
+  if (!isTravelTile(t) || t.buildProgress < 100) return false;
+  let n = 0;
+  for (let k = 0; k < 4; k++) if (isTravelTile(tiles[y + ORTHO_DY[k]]?.[x + ORTHO_DX[k]])) n++;
+  if (n <= 1) {
+    // Diagonal links (tile.diagEdges: NE=1, SE=2, SW=4, NW=8), set on either end of the link.
+    const selfDiag = t.diagEdges ?? 0;
+    for (let k = 0; k < 4; k++) {
+      const nt = tiles[y + DIAG_DY[k]]?.[x + DIAG_DX[k]];
+      if (isTravelTile(nt) && ((selfDiag & DIAG_BIT[k]) !== 0 || ((nt!.diagEdges ?? 0) & DIAG_OPP[k]) !== 0)) n++;
+    }
+  }
+  return n === 1;
+}
+
+/** Bare ground (almost the whole map) has no road unless a highway deck or a road tube runs through it. */
+function isBareGround(t: Tile): boolean {
+  return t.structure === 'none' && !t.elevatedDeck && !t.tunnelTube;
+}
 
 /** Road tiles with exactly one walkable / driveable orthogonal neighbour that are not on the map edge. */
 export function findDeadEnds(tiles: Grid): TileCoord[] {
@@ -59,18 +78,8 @@ export function findDeadEnds(tiles: Grid): TileCoord[] {
     if (!row) continue;
     for (let x = 1; x < MAP_SIZE - 1; x++) {
       const t = row[x];
-      if (!t || !isTravelTile(t) || t.buildProgress < 100) continue;
-      let n = 0;
-      for (const [dx, dy] of ORTHO) if (isTravelTile(tiles[y + dy]?.[x + dx])) n++;
-      if (n <= 1) {
-        // Diagonal links (tile.diagEdges: NE=1, SE=2, SW=4, NW=8), set on either end of the link.
-        const selfDiag = t.diagEdges ?? 0;
-        for (const [dx, dy, bit, opp] of DIAG) {
-          const nt = tiles[y + dy]?.[x + dx];
-          if (isTravelTile(nt) && ((selfDiag & bit) !== 0 || ((nt!.diagEdges ?? 0) & opp) !== 0)) n++;
-        }
-      }
-      if (n === 1) out.push({ x, y });
+      if (!t || isBareGround(t)) continue;
+      if (isDeadEndAt(tiles, t, x, y)) out.push({ x, y });
     }
   }
   return out;
@@ -79,6 +88,15 @@ export function findDeadEnds(tiles: Grid): TileCoord[] {
 /** True for a building tile (primary or secondary of a multi-tile footprint) that needs road access. */
 function isBuildingTile(t: Tile): boolean {
   return t.structure !== undefined && !NON_BUILDING.has(t.structure) && !isRoadPassable(t) && t.ownerCivId !== null;
+}
+
+/** True for the origin tile of a building with buildProgress >= 40 that touches no connected road. */
+function isDisconnectedAt(tiles: Grid, t: Tile, x: number, y: number): boolean {
+  // 'none' is in NON_BUILDING, so bare ground is rejected before any set lookup.
+  if (t.structure === 'none' || !isBuildingTile(t) || t.buildProgress < DISCONNECTED_MIN_PROGRESS) return false;
+  if (t.multiTileOrigin && !isMultiTilePrimary(t)) return false;
+  const size = t.multiTileOrigin ? getMultiTileSize(t) : { w: 1, h: 1 };
+  return !footprintTouchesConnectedRoad(tiles, x, y, size.w, size.h);
 }
 
 /**
@@ -92,11 +110,8 @@ export function findDisconnectedBuildings(tiles: Grid): TileCoord[] {
     if (!row) continue;
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      if (!t || !isBuildingTile(t) || t.buildProgress < DISCONNECTED_MIN_PROGRESS) continue;
-      if (t.multiTileOrigin && !isMultiTilePrimary(t)) continue;
-      const size = t.multiTileOrigin ? getMultiTileSize(t) : { w: 1, h: 1 };
-      if (footprintTouchesConnectedRoad(tiles, x, y, size.w, size.h)) continue;
-      out.push({ x, y });
+      if (!t || t.structure === 'none') continue;
+      if (isDisconnectedAt(tiles, t, x, y)) out.push({ x, y });
     }
   }
   return out;

@@ -893,7 +893,6 @@ export function pickArchetypeForZone(
         ['business_park', era >= 2 ? 0.38 + transit * 0.3 + prime * 0.2 : 0],
         ['showroom', era >= 2 ? 0.36 + cust * 0.25 + freight * 0.2 : 0],
         ['bank', 0.32 + prime * 0.4],
-        ['emporium', era >= 2 ? 0.16 + cust * 0.25 : 0],
         ['grand_hotel', spec === 'nightlife_quarter' && era >= 2 ? 0.24 : 0],
         [nightlifeZoneVenue(era, tier, roll), nl],
       ]);

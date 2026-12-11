@@ -81,7 +81,7 @@ function isCanalWaterTile(t: Tile | undefined | null): boolean {
   );
 }
 
-function isBlockedWaterBridge(
+function isBlockedWaterBridgeRaw(
   tiles: Tile[][],
   tx: number,
   ty: number,
@@ -117,6 +117,36 @@ function isBlockedWaterBridge(
     }
   }
   return false;
+}
+
+/*
+ * Per-search memo of isBlockedWaterBridge. A water route search asks about the same tile many times (every neighbour
+ * of every expanded tile, the diagonal corner tests, then the line-of-sight smoothing) with the same flags and an
+ * unchanged grid, so inside runWaterAStar each tile is judged once. Reads go through the same tiles, so the set of
+ * tiles a search touches (the spline footprint recorder watches it) is unchanged. Outside a search the memo is off.
+ */
+const WB_N = MAP_SIZE * MAP_SIZE;
+const WB_STAMP = new Uint32Array(WB_N);
+const WB_BLOCKED = new Uint8Array(WB_N);
+let wbSearchStamp = 0;
+let wbActive = false;
+
+function isBlockedWaterBridge(
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  strictTowers: boolean,
+  allowCanal = false
+): boolean {
+  if (!wbActive || tx < 0 || ty < 0 || tx >= MAP_SIZE || ty >= MAP_SIZE) {
+    return isBlockedWaterBridgeRaw(tiles, tx, ty, strictTowers, allowCanal);
+  }
+  const idx = ty * MAP_SIZE + tx;
+  if (WB_STAMP[idx] === wbSearchStamp) return WB_BLOCKED[idx] === 1;
+  const b = isBlockedWaterBridgeRaw(tiles, tx, ty, strictTowers, allowCanal);
+  WB_STAMP[idx] = wbSearchStamp;
+  WB_BLOCKED[idx] = b ? 1 : 0;
+  return b;
 }
 
 export function isNavigableWaterForVessel(tiles: Tile[][], wx: number, wz: number): boolean {
@@ -214,6 +244,19 @@ function hasWaterLineOfSight(
   return true;
 }
 
+/** Scratch for runWaterAStar: valid where the stamp matches the current search, so a call allocates and clears nothing. */
+const WA_G = new Float32Array(WB_N);
+const WA_PARENT = new Int32Array(WB_N);
+const WA_G_STAMP = new Uint32Array(WB_N);
+const WA_CLOSED = new Uint32Array(WB_N);
+const WA_PEN = new Float64Array(WB_N);
+const WA_PEN_STAMP = new Uint32Array(WB_N);
+const WA_HEAP_IDX: number[] = [];
+const WA_HEAP_F: number[] = [];
+const WA_DX = [1, -1, 0, 0, 1, -1, 1, -1];
+const WA_DY = [0, 0, 1, -1, 1, 1, -1, -1];
+const WA_COST = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
+
 function runWaterAStar(
   tiles: Tile[][],
   sx: number,
@@ -223,17 +266,42 @@ function runWaterAStar(
   strictTowers: boolean,
   allowCanal = false
 ): Array<readonly [number, number]> | null {
+  if (++wbSearchStamp >= 0xfffffffe) {
+    WB_STAMP.fill(0);
+    WA_G_STAMP.fill(0);
+    WA_CLOSED.fill(0);
+    WA_PEN_STAMP.fill(0);
+    wbSearchStamp = 1;
+  }
+  const stamp = wbSearchStamp;
+  wbActive = true;
+  try {
+    return runWaterAStarScoped(tiles, sx, sy, gx, gy, strictTowers, allowCanal, stamp);
+  } finally {
+    wbActive = false;
+  }
+}
+
+function runWaterAStarScoped(
+  tiles: Tile[][],
+  sx: number,
+  sy: number,
+  gx: number,
+  gy: number,
+  strictTowers: boolean,
+  allowCanal: boolean,
+  stamp: number
+): Array<readonly [number, number]> | null {
   const N = MAP_SIZE;
   const total = N * N;
-  const gScore = new Float32Array(total);
-  gScore.fill(1e9);
-  const parent = new Int32Array(total);
-  parent.fill(-1);
-  const closed = new Uint8Array(total);
+  const gScore = WA_G;
+  const parent = WA_PARENT;
 
   // Binary min-heap of [f, idx]
-  const heapIdx: number[] = [];
-  const heapF: number[] = [];
+  const heapIdx = WA_HEAP_IDX;
+  const heapF = WA_HEAP_F;
+  heapIdx.length = 0;
+  heapF.length = 0;
   const pushHeap = (idx: number, f: number): void => {
     let i = heapIdx.length;
     heapIdx.push(idx);
@@ -274,19 +342,10 @@ function runWaterAStar(
 
   const startIdx = sy * N + sx;
   const goalIdx = gy * N + gx;
+  WA_G_STAMP[startIdx] = stamp;
   gScore[startIdx] = 0;
+  parent[startIdx] = -1;
   pushHeap(startIdx, Math.hypot(gx - sx, gy - sy));
-
-  const dirs: ReadonlyArray<readonly [number, number, number]> = [
-    [1, 0, 1],
-    [-1, 0, 1],
-    [0, 1, 1],
-    [0, -1, 1],
-    [1, 1, Math.SQRT2],
-    [-1, 1, Math.SQRT2],
-    [1, -1, Math.SQRT2],
-    [-1, -1, Math.SQRT2],
-  ];
 
   let found = false;
   let expanded = 0;
@@ -296,19 +355,20 @@ function runWaterAStar(
       found = true;
       break;
     }
-    if (closed[cur]) continue;
-    closed[cur] = 1;
+    if (WA_CLOSED[cur] === stamp) continue;
+    WA_CLOSED[cur] = stamp;
     const cx = cur % N;
     const cy = (cur / N) | 0;
     const curG = gScore[cur];
 
     for (let d = 0; d < 8; d++) {
-      const [dx, dy, baseCost] = dirs[d];
+      const dx = WA_DX[d];
+      const dy = WA_DY[d];
       const nx = cx + dx;
       const ny = cy + dy;
       if (nx < 0 || nx >= N || ny < 0 || ny >= N) continue;
       const nIdx = ny * N + nx;
-      if (closed[nIdx]) continue;
+      if (WA_CLOSED[nIdx] === stamp) continue;
       if (isBlockedWaterBridge(tiles, nx, ny, strictTowers, allowCanal)) continue;
       // Prevent diagonal corner-cutting across land or piers
       if (dx !== 0 && dy !== 0) {
@@ -320,23 +380,31 @@ function runWaterAStar(
         }
       }
 
-      // Shoreline clearance penalty so vessels prefer open water away from beaches/quays
-      let penalty = 0;
-      if (
-        !isWaterTile(tiles[ny - 1]?.[nx]) ||
-        !isWaterTile(tiles[ny + 1]?.[nx]) ||
-        !isWaterTile(tiles[ny]?.[nx - 1]) ||
-        !isWaterTile(tiles[ny]?.[nx + 1])
-      ) {
-        penalty += 2.2;
-      }
-      const nt = tiles[ny][nx];
-      if (nt.structure === 'bridge' || nt.structure === 'rail_bridge') {
-        penalty += strictTowers ? 1.5 : 40;
+      // Shoreline clearance penalty so vessels prefer open water away from beaches/quays (one value per tile)
+      let penalty: number;
+      if (WA_PEN_STAMP[nIdx] === stamp) {
+        penalty = WA_PEN[nIdx];
+      } else {
+        penalty = 0;
+        if (
+          !isWaterTile(tiles[ny - 1]?.[nx]) ||
+          !isWaterTile(tiles[ny + 1]?.[nx]) ||
+          !isWaterTile(tiles[ny]?.[nx - 1]) ||
+          !isWaterTile(tiles[ny]?.[nx + 1])
+        ) {
+          penalty += 2.2;
+        }
+        const nt = tiles[ny][nx];
+        if (nt.structure === 'bridge' || nt.structure === 'rail_bridge') {
+          penalty += strictTowers ? 1.5 : 40;
+        }
+        WA_PEN[nIdx] = penalty;
+        WA_PEN_STAMP[nIdx] = stamp;
       }
 
-      const ng = curG + baseCost + penalty;
-      if (ng < gScore[nIdx]) {
+      const ng = curG + WA_COST[d] + penalty;
+      if (WA_G_STAMP[nIdx] !== stamp || ng < gScore[nIdx]) {
+        WA_G_STAMP[nIdx] = stamp;
         gScore[nIdx] = ng;
         parent[nIdx] = cur;
         pushHeap(nIdx, ng + Math.hypot(gx - nx, gy - ny));
@@ -373,7 +441,7 @@ function runWaterAStar(
   return smoothed;
 }
 
-function findWaterRoute(
+export function findWaterRoute(
   tiles: Tile[][],
   from: { x: number; y: number },
   to: { x: number; y: number },
