@@ -2344,6 +2344,33 @@ export interface ChronicleEntry {
   focusTile?: Coord;
 }
 
+/**
+ * One row of the City Chronicle's multi-year trend charts: the state of the player's city at the end of a pace year
+ * (sim/calendar.ts). Unlike `HistorySample` (many per year, capped at 60) there is exactly one per year, so the charts
+ * reach back `YEAR_LEDGER_MAX` years however long the pace year is.
+ */
+export interface YearRecord {
+  /** The pace (gameplay) year this row closes: the year on the HUD. */
+  paceYear: number;
+  pop: number;
+  gold: number;
+  health: number;
+  landValue: number;
+  pollution: number;
+  traffic: number;
+  transitPct: number;
+  visitors: number;
+  /** Municipal ordinances in force at year end. */
+  ordinances: number;
+}
+
+/** A dated happening drawn as a marker on the trend charts. */
+export interface YearEvent {
+  paceYear: number;
+  kind: 'ordinance' | 'scenario' | 'council';
+  text: string;
+}
+
 export interface HistorySample {
   /**
    * Year when sampled, a label. New samples store the pace (gameplay) year, the year on the HUD; samples are taken
@@ -2465,6 +2492,9 @@ export interface WorldSnapshot {
   macroCycle?: MacroCycleState;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
+  /** City Chronicle trend data (one row per pace year). Optional: saves from before it existed load without it. */
+  yearLedger?: YearRecord[];
+  yearEvents?: YearEvent[];
 }
 
 export interface UndergroundClearMask {
@@ -2584,6 +2614,10 @@ export interface WorldContext {
   roadVcRatio?: Float32Array;
   commuteStatsByCiv?: Map<number, CommuteStats>;
   history: HistorySample[];
+  yearLedger?: YearRecord[];
+  yearEvents?: YearEvent[];
+  /** Notes a dated happening for the Chronicle's trend charts (a marker at the current pace year). */
+  noteYearEvent?(kind: YearEvent['kind'], text: string): void;
   nextId(): number;
   rng(): number;
   getCiv(id: number | null): Civilization | undefined;

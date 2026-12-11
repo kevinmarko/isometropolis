@@ -651,6 +651,7 @@ export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState
 
   if (lossReason) {
     sc.failed = true;
+    ctx.noteYearEvent?.('scenario', `Scenario lost: ${sc.title}`);
     ctx.addChronicle(`💥 Scenario lost: ${lossReason} (${sc.title}).`, 'urgent', chosen.capital ?? undefined);
   } else if (won) {
     sc.completed = true;
@@ -658,6 +659,7 @@ export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState
     let tier = yearsLeft >= 5 ? 2 : yearsLeft >= 2 ? 1 : 0;
     tier = Math.min(2, tier + objs.filter((o) => o.bonus && o.met).length);
     sc.medal = MEDALS[tier];
+    ctx.noteYearEvent?.('scenario', `Scenario won: ${sc.title} (${sc.medal})`);
     ctx.addChronicle(
       `🏆 Scenario Victory! "${sc.title}" completed with ${sc.medal.toUpperCase()} Medal!`,
       'good',

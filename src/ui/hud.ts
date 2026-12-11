@@ -77,6 +77,7 @@ import {
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
 import { scenarioTimeLeftLabel } from '../sim/scenarios.ts';
+import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
 import {
   SMART_CATEGORIES,
   getSmartCategoryForTool,
@@ -258,6 +259,11 @@ export class HudView {
   private lastLedgerHtml = '';
   private lastChronicleHtml = '';
   private lastChronicleCountText = '';
+  private chroniclePopover = document.getElementById('chronicle-popover');
+  private chronicleLogPanel = document.getElementById('chronicle-log-panel');
+  private chronicleTrendsPanel = document.getElementById('chronicle-trends-panel');
+  private chronicleTab: 'log' | 'trends' = 'log';
+  private lastTrendsKey = '';
   private lastEnvSyncKey = '';
   private lastDoctrineSyncKey = '';
   private lastDensitySyncKey = '';
@@ -337,6 +343,30 @@ export class HudView {
         }
       }
     });
+    // Realm Chronicle tabs: Log | Trends (selection follows focus, arrow keys move between the two tabs).
+    const tabs = Array.from(this.chroniclePopover?.querySelectorAll?.<HTMLButtonElement>('[data-chronicle-tab]') ?? []);
+    const selectChronicleTab = (tab: 'log' | 'trends', focus = false): void => {
+      this.chronicleTab = tab;
+      for (const b of tabs) {
+        const on = b.dataset.chronicleTab === tab;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+      }
+      if (this.chronicleLogPanel) this.chronicleLogPanel.hidden = tab !== 'log';
+      if (this.chronicleTrendsPanel) this.chronicleTrendsPanel.hidden = tab !== 'trends';
+      this.chroniclePopover?.classList?.toggle('show-trends', tab === 'trends');
+      this.lastTrendsKey = ''; // redraw on the next HUD pass
+    };
+    for (const b of tabs) {
+      b.addEventListener('click', () => selectChronicleTab(b.dataset.chronicleTab === 'trends' ? 'trends' : 'log'));
+      b.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
+          e.preventDefault();
+          selectChronicleTab(this.chronicleTab === 'log' ? 'trends' : 'log', true);
+        }
+      });
+    }
     this.inspectorEl?.addEventListener?.('click', (e: Event) => {
       const target = e.target as HTMLElement | null;
       const btn =
@@ -1746,6 +1776,16 @@ export class HudView {
     if (nextChronicleHtml !== this.lastChronicleHtml) {
       this.lastChronicleHtml = nextChronicleHtml;
       this.chronicleHistoryList.innerHTML = nextChronicleHtml;
+    }
+    // Trends tab: drawn only while it is showing, and only when a year closes or a marker is added.
+    if (this.chronicleTab === 'trends' && this.chronicleTrendsPanel) {
+      const ledger = state.yearLedger ?? [];
+      const events = state.yearEvents ?? [];
+      const key = trendsKey(ledger, events);
+      if (key !== this.lastTrendsKey) {
+        this.lastTrendsKey = key;
+        this.chronicleTrendsPanel.innerHTML = renderTrendsPanel(ledger, events);
+      }
     }
   }
 

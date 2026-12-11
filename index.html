@@ -1231,8 +1231,15 @@
         <h2 id="chronicle-popover-title">Realm Chronicle &amp; Yield Ledger</h2>
         <button type="button" class="close-x" commandfor="chronicle-popover" command="hide-popover" aria-label="Close chronicle log">✕</button>
       </div>
-      <div id="chronicle-ledger-summary" class="chronicle-ledger-summary"></div>
-      <ol id="chronicle-history-list" class="chronicle-history-list"></ol>
+      <div class="chronicle-tabs" role="tablist" aria-label="Chronicle views">
+        <button type="button" role="tab" id="chronicle-tab-log" data-chronicle-tab="log" aria-selected="true" tabindex="0">Log</button>
+        <button type="button" role="tab" id="chronicle-tab-trends" data-chronicle-tab="trends" aria-selected="false" tabindex="-1">Trends</button>
+      </div>
+      <div id="chronicle-log-panel" class="chronicle-panel" role="tabpanel" aria-labelledby="chronicle-tab-log">
+        <div id="chronicle-ledger-summary" class="chronicle-ledger-summary"></div>
+        <ol id="chronicle-history-list" class="chronicle-history-list"></ol>
+      </div>
+      <div id="chronicle-trends-panel" class="chronicle-panel" role="tabpanel" aria-labelledby="chronicle-tab-trends" tabindex="0" hidden></div>
     </div>
 
     <!-- Declarative Audio & Atmosphere Popover -->

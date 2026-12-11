@@ -314,6 +314,7 @@ import {
   CALENDAR_DEFAULTS,
   calendarTickForMonthStart,
   HISTORY_SAMPLE_TICKS,
+  YEAR_LEDGER_MAX,
   monthForCalendarTick,
   normalizePaceYearTicks,
   normalizeYearLengthTicks,
@@ -392,6 +393,8 @@ import {
   FactionId,
   GridPriorityMode,
   HistorySample,
+  YearEvent,
+  YearRecord,
   InvasionEvent,
   InvasionKind,
   MAP_SIZE,
@@ -960,6 +963,9 @@ export class WorldState implements WorldContext {
   public festivalTimer = 0;
   public festivalCooldown = 0;
   public history: HistorySample[] = [];
+  /** City Chronicle trend data: one row per completed pace year (see recordYearLedger). Saved. */
+  public yearLedger: YearRecord[] = [];
+  public yearEvents: YearEvent[] = [];
 
   private entityIdCounter = 1;
   private chronicleIdCounter = 1;
@@ -1613,6 +1619,7 @@ export class WorldState implements WorldContext {
       c.ordinances[id] ? 'good' : 'info',
       c.capital ?? undefined
     );
+    if (civId === this.chosenCivId) this.noteYearEvent('ordinance', `${c.ordinances[id] ? 'Enacted' : 'Repealed'}: ${ORDINANCE_DEFS[id].label}`);
     evaluateCitySystems(this, { reuseBorders: true });
     return c.ordinances[id];
   }
@@ -4471,6 +4478,43 @@ export class WorldState implements WorldContext {
       }
     }
     if (paceTicksIntoYear(this) % HISTORY_SAMPLE_TICKS === 0) this.recordHistorySample();
+    // The pace year just rolled over: close the books on the one that ended.
+    if (paceTicksIntoYear(this) === 0 && this.totalTicks > 0) this.recordYearLedger();
+  }
+
+  /** Appends the closing row for the pace year that just ended (the Chronicle's Trends tab). Cheap: reuses the last city report. */
+  public recordYearLedger(): void {
+    const chosen = this.getChosenCiv();
+    const sys = getLatestCitySystemsReport(this, chosen.id);
+    if (!sys) return;
+    const closing = this.paceYear - 1;
+    const row: YearRecord = {
+      paceYear: closing,
+      pop: chosen.population,
+      gold: Math.round(chosen.gold),
+      health: Math.round(chosen.health),
+      landValue: Math.round(sys.avgLandValue ?? 0),
+      pollution: Math.round(sys.avgPollution ?? 0),
+      traffic: Math.round(sys.avgTraffic ?? 0),
+      transitPct: Math.round(sys.transitPct ?? 0),
+      visitors: chosen.tourism?.visitorsTotal ?? 0,
+      ordinances: Object.values(chosen.ordinances ?? {}).filter(Boolean).length,
+    };
+    const last = this.yearLedger[this.yearLedger.length - 1];
+    if (last && last.paceYear >= closing) this.yearLedger.pop(); // a reload or replay can revisit a year: keep one row per year
+    this.yearLedger.push(row);
+    if (this.yearLedger.length > YEAR_LEDGER_MAX) this.yearLedger.shift();
+    // Drop markers older than the oldest row so the list cannot grow without bound.
+    const oldest = this.yearLedger[0].paceYear;
+    if (this.yearEvents.length > 0 && this.yearEvents[0].paceYear < oldest) {
+      this.yearEvents = this.yearEvents.filter((e) => e.paceYear >= oldest);
+    }
+  }
+
+  /** Marks a happening on the Chronicle's trend charts at the current pace year. */
+  public noteYearEvent(kind: YearEvent['kind'], text: string): void {
+    this.yearEvents.push({ paceYear: this.paceYear, kind, text });
+    if (this.yearEvents.length > 80) this.yearEvents.shift();
   }
 
   /**
@@ -10149,6 +10193,8 @@ export class WorldState implements WorldContext {
       festivalTimer: this.festivalTimer,
       festivalCooldown: this.festivalCooldown,
       history: this.history.map((h) => ({ ...h })),
+      yearLedger: this.yearLedger.map((r) => ({ ...r })),
+      yearEvents: this.yearEvents.map((e) => ({ ...e })),
     };
   }
 
@@ -10587,6 +10633,14 @@ export class WorldState implements WorldContext {
         }
       : null;
     this.history = (snap.history ?? []).map((h) => ({ ...h }));
+    this.yearLedger = (Array.isArray(snap.yearLedger) ? snap.yearLedger : [])
+      .filter((r) => r && Number.isFinite(r.paceYear) && Number.isFinite(r.pop))
+      .slice(-YEAR_LEDGER_MAX)
+      .map((r) => ({ ...r }));
+    this.yearEvents = (Array.isArray(snap.yearEvents) ? snap.yearEvents : [])
+      .filter((e) => e && Number.isFinite(e.paceYear) && typeof e.text === 'string')
+      .slice(-80)
+      .map((e) => ({ ...e }));
     this.effects = [];
     this.miracleHighlights = [];
     this.markAllRenderDirty();
@@ -10905,6 +10959,8 @@ export class WorldState implements WorldContext {
       festivalTimer: this.festivalTimer,
       festivalCooldown: this.festivalCooldown,
       history: this.history,
+      yearLedger: this.yearLedger,
+      yearEvents: this.yearEvents,
     });
   }
 
