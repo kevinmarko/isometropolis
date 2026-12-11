@@ -41,10 +41,12 @@ import {
   railWorldSides,
   resolveStyle,
   rgb,
+  setLotOrdLook,
   setLotSeason,
   waterWorldSides,
   weatherCol,
 } from './buildings/kit.ts';
+import { emitOrdinanceDressing } from './buildings/ordinanceDressing.ts';
 import {
   BUILDING_BUILDERS,
   M2BuildingStructureType,
@@ -322,13 +324,17 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         }
       } else {
         const builder = BUILDING_BUILDERS[t.structure as M2BuildingStructureType];
+        const ordBits = t.ordLook ?? 0;
         setLotSeason(season, snowyWinter);
+        setLotOrdLook(ordBits);
         try {
           builder(lot);
         } finally {
           setLotSeason('Summer', false);
+          setLotOrdLook(0);
         }
         emitSpringCafeUmbrellas(lot);
+        if (ordBits !== 0) emitOrdinanceDressing(lot, ordBits);
       }
 
       if (scorched) {

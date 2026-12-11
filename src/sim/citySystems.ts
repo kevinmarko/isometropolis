@@ -25,6 +25,7 @@ import {
   type ThemeParkLotInfo,
 } from './themeParkSynergy.ts';
 import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
+import { stampOrdinanceLooks } from './ordinanceLooks.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels, railStopRefusesStep } from './railRouting.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
@@ -172,6 +173,34 @@ export const ORDINANCE_DEFS: Record<CityOrdinanceId, OrdinanceDef> = {
     perPopUpkeep: 0.045,
     summary: 'Cuts trash generation by 25%, doubles natural landfill biodegradation, and pleases Ecologists.',
   },
+  congestion_pricing: {
+    id: 'congestion_pricing',
+    label: '🚧 Congestion Pricing',
+    baseUpkeep: 0.4,
+    perPopUpkeep: 0.008,
+    summary: '-20% street load and +5% income from tolls, but commuters resent the charge.',
+  },
+  green_roof_mandate: {
+    id: 'green_roof_mandate',
+    label: '🌿 Green Roof Mandate',
+    baseUpkeep: 3,
+    perPopUpkeep: 0.04,
+    summary: '-10% smog and +4 Land Value as buildings go green, at a steep upkeep. Ecologists approve; Merchants grumble.',
+  },
+  nightlife_24h: {
+    id: 'nightlife_24h',
+    label: '🌃 24-Hour Nightlife District',
+    baseUpkeep: 0.5,
+    perPopUpkeep: 0.01,
+    summary: '+10% retail throughput and livelier nights, but crime rises (+7) and the city never sleeps.',
+  },
+  historic_zone: {
+    id: 'historic_zone',
+    label: '🏛️ Historic Preservation Zone',
+    baseUpkeep: 0.6,
+    perPopUpkeep: 0.012,
+    summary: 'Buildings 10+ years old are landmarked city-wide (no teardown, +5 Land Value, more heritage tourism), which slows redevelopment.',
+  },
 };
 
 export function createDefaultOrdinances(): Record<CityOrdinanceId, boolean> {
@@ -181,6 +210,10 @@ export function createDefaultOrdinances(): Record<CityOrdinanceId, boolean> {
     night_markets: false,
     free_clinics: false,
     zero_waste: false,
+    congestion_pricing: false,
+    green_roof_mandate: false,
+    nightlife_24h: false,
+    historic_zone: false,
   };
 }
 
@@ -3887,7 +3920,10 @@ export function evaluateCitySystems(
 
       const owner = oid !== null ? civById.get(oid) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
-      const cleanAirMult = (owner?.ordinances?.clean_air ? 0.58 : 1.0) * (district?.policies.ecoDistrict ? 0.55 : 1.0);
+      const cleanAirMult =
+        (owner?.ordinances?.clean_air ? 0.58 : 1.0) *
+        (owner?.ordinances?.green_roof_mandate ? 0.9 : 1.0) *
+        (district?.policies.ecoDistrict ? 0.55 : 1.0);
 
       if (
         st === 'town_hall' ||
@@ -5786,14 +5822,14 @@ export function evaluateCitySystems(
       const rawEdu = Math.round(eduGrid[idx]);
       t.educationAccess = rawEdu < 0 ? 0 : rawEdu > 100 ? 100 : rawEdu;
 
-      const cleanAirBonus = owner?.ordinances?.clean_air ? 8 : 0;
+      const cleanAirBonus = (owner?.ordinances?.clean_air ? 8 : 0) + (owner?.ordinances?.green_roof_mandate ? 4 : 0);
       const districtLvBonus =
         (district?.policies.ecoDistrict ? 6 : 0) +
         (district?.policies.highRiseBan ? 10 : 0) +
         (district?.policies.taxRelief ? 8 : 0) +
         (district?.specialization === 'agri_food' ? 5 : 0) +
         (isDistrictRenewalActive(ctx, district) ? 8 : 0);
-      const historicBonus = t.historic ? 6 : 0;
+      const historicBonus = t.historic ? 6 + (owner?.ordinances?.historic_zone ? 5 : 0) : 0;
       const baseLv = t.elevation === 0 ? 45 : 34 + t.fertility * 0.14;
       const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
       // Service debt: an occupied home loses value for each service it only reaches far away or at reduced strength.
@@ -5969,7 +6005,7 @@ export function evaluateCitySystems(
     // Capacity comes from the shared roadSpec (style + widening level + roundabout), relative to a level-1 street.
     const tierCap = (roadSpec(t).capacity / STREET_CAPACITY) * STREET_LOAD_CAP * rtBudgetMult * overpassMult;
     const bikeModeShift = rStyle === 'bike_green' ? 0.78 : 1.0;
-    const transitMult = owner?.ordinances?.transit_subsidy ? 0.82 : 1.0;
+    const transitMult = (owner?.ordinances?.transit_subsidy ? 0.82 : 1.0) * (owner?.ordinances?.congestion_pricing ? 0.8 : 1.0);
     const transitRelief = 1 - Math.min(0.5, (t.transitCoverage ?? 0) * 0.005);
     const subwayOverheadMult = connectedTunnel[idx] ? 0.8 : 1.0;
     const distTransitMult = district?.policies.freeTransitPass ? 0.75 : 1.0;
@@ -6425,7 +6461,7 @@ export function evaluateCitySystems(
     const civDeals = computeActiveDealsEffects(civ);
     const dealCrimeBump = acc.buildingsTotal > 0 ? Math.round(civDeals.crimeDelta * 0.55) : 0;
     const avgCrime = clamp(
-      (acc.landTileCount > 0 ? Math.round(acc.crimeSum / acc.landTileCount) : 0) + dealCrimeBump,
+      (acc.landTileCount > 0 ? Math.round(acc.crimeSum / acc.landTileCount) : 0) + dealCrimeBump + (ordinances.nightlife_24h ? 7 : 0),
       0,
       100
     );
@@ -6434,7 +6470,7 @@ export function evaluateCitySystems(
 
     const goodsDemanded = Math.max(4, Math.round(safePop * 0.35 + acc.goodsDemanded));
     const supplyChainPct = clamp(Math.round((acc.goodsProduced / goodsDemanded) * 100), 25, 160);
-    const nightBoost = ordinances.night_markets ? 0.14 : 0;
+    const nightBoost = (ordinances.night_markets ? 0.14 : 0) + (ordinances.nightlife_24h ? 0.1 : 0);
     const deliveryStockBoost = (avgRetailStock / 100) * 0.12;
     const crimeDrag = avgCrime >= 65 ? 0.8 : 1.0;
     const maxRetailCap = nightMods.commercialNightMult > 1 ? 1.55 : 1.42;
@@ -6594,7 +6630,8 @@ export function evaluateCitySystems(
           retailMult,
         }).totalTaxGold
       : safePop * (taxRate / 100) * 0.28 * (0.75 + retailMult * 0.25);
-    const taxGoldPerTick = Number((rawTaxGold * inclusionaryTaxMult).toFixed(2));
+    const tollMult = ordinances.congestion_pricing ? 1.05 : 1;
+    const taxGoldPerTick = Number((rawTaxGold * inclusionaryTaxMult * tollMult).toFixed(2));
 
     let ordinanceUpkeepPerTick = acc.freeTransitDistrictPops * 0.25;
     let activeOrdCount = 0;
@@ -6778,6 +6815,7 @@ export function evaluateCitySystems(
     season: ctx.season,
     reports,
   });
+  stampOrdinanceLooks(ctx);
   return reports;
   } finally {
     evalBuffersInUse = false;

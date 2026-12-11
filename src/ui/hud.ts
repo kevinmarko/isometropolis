@@ -79,7 +79,8 @@ import {
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
-import { scenarioTimeLeftLabel } from '../sim/scenarios.ts';
+import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
+import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
 import {
   SMART_CATEGORIES,
   getSmartCategoryForTool,
@@ -261,6 +262,11 @@ export class HudView {
   private lastLedgerHtml = '';
   private lastChronicleHtml = '';
   private lastChronicleCountText = '';
+  private chroniclePopover = document.getElementById('chronicle-popover');
+  private chronicleLogPanel = document.getElementById('chronicle-log-panel');
+  private chronicleTrendsPanel = document.getElementById('chronicle-trends-panel');
+  private chronicleTab: 'log' | 'trends' = 'log';
+  private lastTrendsKey = '';
   private lastEnvSyncKey = '';
   private lastDoctrineSyncKey = '';
   private lastDensitySyncKey = '';
@@ -343,6 +349,36 @@ export class HudView {
         }
       }
     });
+    // Realm Chronicle tabs: Log | Trends (selection follows focus, arrow keys move between the two tabs).
+    const tabs = Array.from(this.chroniclePopover?.querySelectorAll?.<HTMLButtonElement>('[data-chronicle-tab]') ?? []);
+    const selectChronicleTab = (tab: 'log' | 'trends', focus = false): void => {
+      this.chronicleTab = tab;
+      for (const b of tabs) {
+        const on = b.dataset.chronicleTab === tab;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+      }
+      if (this.chronicleLogPanel) this.chronicleLogPanel.hidden = tab !== 'log';
+      if (this.chronicleTrendsPanel) this.chronicleTrendsPanel.hidden = tab !== 'trends';
+      this.chroniclePopover?.classList?.toggle('show-trends', tab === 'trends');
+      this.lastTrendsKey = ''; // redraw on the next HUD pass
+    };
+    for (const b of tabs) {
+      b.addEventListener('click', () => selectChronicleTab(b.dataset.chronicleTab === 'trends' ? 'trends' : 'log'));
+      b.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key === 'Home') {
+          e.preventDefault();
+          selectChronicleTab('log', true);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          selectChronicleTab('trends', true);
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          selectChronicleTab(this.chronicleTab === 'log' ? 'trends' : 'log', true);
+        }
+      });
+    }
     this.inspectorEl?.addEventListener?.('click', (e: Event) => {
       const target = e.target as HTMLElement | null;
       const designBtn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-lot-design]') : null;
@@ -890,15 +926,25 @@ export class HudView {
       this.lastScenarioHidden = false;
       this.scenarioPill.hidden = false;
     }
+    const sustainNeed = SCENARIO_DEFS[sc.id]?.sustainYears ?? 2;
+    const holdYears =
+      !sc.completed && !sc.failed && sc.sustainSinceYear !== undefined
+        ? sc.sustainSinceTick !== undefined
+          ? Math.min(sustainNeed, Math.floor(Math.max(0, state.totalTicks - sc.sustainSinceTick) / Math.max(1, state.paceYearTicks)))
+          : Math.max(0, state.paceYear - sc.sustainSinceYear)
+        : null;
+    const failBadge = sc.failReason || state.paceYear <= sc.deadlineYear ? '❌ Failed' : '❌ Deadline Expired';
     const badge = sc.completed
       ? `🏅 WON (${(sc.medal ?? 'gold').toUpperCase()})`
       : sc.failed
-        ? '❌ Deadline Expired'
-        : `⏳ ${scenarioTimeLeftLabel(state, sc)}`;
+        ? failBadge
+        : holdYears !== null
+          ? `⏳ Hold ${holdYears}/${sustainNeed} yrs · ${scenarioTimeLeftLabel(state, sc)}`
+          : `⏳ ${scenarioTimeLeftLabel(state, sc)}`;
     const rows = sc.objectives
       .map(
         (o) =>
-          `<div style="display:flex;justify-content:space-between;gap:8px;"><span>${o.met ? '✅' : '⬜'} ${esc(o.label)}</span><strong>${esc(o.currentText)} / ${esc(o.targetText)}</strong></div>`
+          `<div style="display:flex;justify-content:space-between;gap:8px;"><span>${o.met ? '✅' : o.bonus ? '☆' : '⬜'} ${esc(o.label)}${o.bonus ? ' <em>(bonus)</em>' : ''}</span><strong>${esc(o.currentText)} / ${esc(o.targetText)}</strong></div>`
       )
       .join('');
     const nextScenarioHtml = `<div style="font-weight:700;color:var(--gold);margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;"><span>🏆 ${esc(sc.title)}</span><span>${esc(badge)}</span></div>${rows}`;
@@ -1207,7 +1253,11 @@ export class HudView {
       (ord?.clean_air ? 2 : 0) |
       (ord?.night_markets ? 4 : 0) |
       (ord?.free_clinics ? 8 : 0) |
-      (ord?.zero_waste ? 16 : 0);
+      (ord?.zero_waste ? 16 : 0) |
+      (ord?.congestion_pricing ? 32 : 0) |
+      (ord?.green_roof_mandate ? 64 : 0) |
+      (ord?.nightlife_24h ? 128 : 0) |
+      (ord?.historic_zone ? 256 : 0);
     const b = chosen.budget;
     const budgetMask = b
       ? (b.roadsTransit << 24) | (b.firePolice << 16) | (b.educationHealth << 8) | b.utilities
@@ -1801,6 +1851,16 @@ export class HudView {
     if (nextChronicleHtml !== this.lastChronicleHtml) {
       this.lastChronicleHtml = nextChronicleHtml;
       this.chronicleHistoryList.innerHTML = nextChronicleHtml;
+    }
+    // Trends tab: drawn only while it is showing, and only when a year closes or a marker is added.
+    if (this.chronicleTab === 'trends' && this.chronicleTrendsPanel) {
+      const ledger = state.yearLedger ?? [];
+      const events = state.yearEvents ?? [];
+      const key = trendsKey(ledger, events);
+      if (key !== this.lastTrendsKey) {
+        this.lastTrendsKey = key;
+        this.chronicleTrendsPanel.innerHTML = renderTrendsPanel(ledger, events);
+      }
     }
   }
 

@@ -72,7 +72,11 @@ function makeCiv(id: number, x: number, y: number): Civilization {
     avatarUnitId: null,
     wonderBuilt: false,
     taxRate: 9,
-    ordinances: { transit_subsidy: false, clean_air: false, night_markets: false, free_clinics: false, zero_waste: false },
+    ordinances: { transit_subsidy: false, clean_air: false, night_markets: false, free_clinics: false, zero_waste: false,
+ congestion_pricing: false,
+ green_roof_mandate: false,
+ nightlife_24h: false,
+ historic_zone: false, },
     budget: createDefaultBudget(),
     relations: {},
   };

@@ -185,6 +185,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + strSigId(t.parkStyle ?? '')) | 0;
   h = (Math.imul(h, 31) + strSigId(t.casinoTheme ?? '')) | 0;
   h = (Math.imul(h, 31) + effectiveDesignSeed(t)) | 0; // a rerolled lot redraws
+  h = (Math.imul(h, 31) + ((t.ordLook ?? 0) | 0)) | 0; // ordinance marks: green roofs, toll gantry, neon, heritage lamps
   // a landfill's mound height follows its fill: rebuild the chunk only when the bucketed step changes (utilityPlants.ts)
   if (t.structure === 'landfill') h = (Math.imul(h, 31) + landfillFillBucket(t.landfillFill) + 1) | 0;
   if (t.multiTileOrigin) {

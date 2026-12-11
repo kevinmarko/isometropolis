@@ -327,9 +327,9 @@ interface ComputedBucketMetrics {
   laborStaffingMult: number;
 }
 
-function finalizeBucketMetrics(accum: NeighborhoodBucketAccum): ComputedBucketMetrics {
+function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric = false): ComputedBucketMetrics {
   const district = accum.district;
-  const preservePolicy = Boolean(district?.policies.historicPreservation);
+  const preservePolicy = Boolean(district?.policies.historicPreservation) || citywideHistoric;
   const inclusionaryPolicy = Boolean(district?.policies.inclusionaryZoning);
 
   if (accum.buildingCount <= 0) {
@@ -521,7 +521,7 @@ export function evaluateNeighborhoods(
 
     const age = Math.max(0, currentYear - (t.builtYear ?? currentYear));
 
-    if (advanceTick && district?.policies.historicPreservation && age >= 10 && !t.historic) {
+    if (advanceTick && (district?.policies.historicPreservation || civ.ordinances?.historic_zone) && age >= 10 && !t.historic) {
       t.historic = true;
       syncHistoric = true;
     }
@@ -608,9 +608,10 @@ export function evaluateNeighborhoods(
   let closedShopsAll = unassignedBucket.closedShops;
   let closedFactoriesAll = unassignedBucket.closedFactories;
 
+  const citywideHistoric = Boolean(civ.ordinances?.historic_zone);
   for (const [districtId, accum] of bucketByDistrictId.entries()) {
     const d = accum.district!;
-    const m = finalizeBucketMetrics(accum);
+    const m = finalizeBucketMetrics(accum, citywideHistoric);
     districtReports.push({
       districtId,
       districtName: d.name,
@@ -645,7 +646,7 @@ export function evaluateNeighborhoods(
   }
 
   if (unassignedBucket.buildingCount > 0) {
-    const um = finalizeBucketMetrics(unassignedBucket);
+    const um = finalizeBucketMetrics(unassignedBucket, citywideHistoric);
     const w = unassignedBucket.buildingCount;
     totalBuildings += w;
     totalAgeAll += unassignedBucket.totalAgeYears;
@@ -691,8 +692,25 @@ export function evaluateNeighborhoods(
  * Returns false if the tile is designated Historic OR belongs to a district with
  * `policies.historicPreservation === true` while holding a standing non-ruin structure.
  */
-export function canRedevelopTile(ctx: Pick<WorldContext, 'districts'>, tile: Tile): boolean {
+export function canRedevelopTile(
+  ctx: Pick<WorldContext, 'districts'> & Partial<Pick<WorldContext, 'civs' | 'getCiv'>>,
+  tile: Tile
+): boolean {
   if (tile.historic === true) return false;
+  if (tile.structure !== 'none' && tile.structure !== 'ruins' && tile.ownerCivId !== null) {
+    let owner: Civilization | undefined;
+    if (ctx.getCiv) {
+      owner = ctx.getCiv(tile.ownerCivId);
+    } else if (ctx.civs) {
+      for (let i = 0; i < ctx.civs.length; i++) {
+        if (ctx.civs[i].id === tile.ownerCivId) {
+          owner = ctx.civs[i];
+          break;
+        }
+      }
+    }
+    if (owner?.ordinances?.historic_zone) return false;
+  }
   if (tile.districtId !== null && tile.districtId !== undefined) {
     const districts = ctx.districts ?? [];
     for (let i = 0; i < districts.length; i++) {

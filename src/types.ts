@@ -749,6 +749,8 @@ export interface Tile {
   designSeed?: number;
   /** (saved) The structure `designSeed` was set for. The seed is ignored once something else stands here. */
   designSeedSt?: StructureType;
+  /** Derived each citySystems pass (not saved): which ordinance marks to draw here, see sim/ordinanceLooks.ts. */
+  ordLook?: number;
   educationAccess?: number;
   districtId?: number | null;
   retailStock?: number;
@@ -849,7 +851,16 @@ export interface InvasionEvent {
   /** True once the leader bounty / repel spoils were handled. Undefined in legacy saves. */
   spoilsAwarded?: boolean;
 }
-export type CityOrdinanceId = 'transit_subsidy' | 'clean_air' | 'night_markets' | 'free_clinics' | 'zero_waste';
+export type CityOrdinanceId =
+  | 'transit_subsidy'
+  | 'clean_air'
+  | 'night_markets'
+  | 'free_clinics'
+  | 'zero_waste'
+  | 'congestion_pricing'
+  | 'green_roof_mandate'
+  | 'nightlife_24h'
+  | 'historic_zone';
 export type DepartmentBudgetId = 'roadsTransit' | 'firePolice' | 'educationHealth' | 'utilities';
 
 export interface DepartmentBudget {
@@ -920,11 +931,13 @@ export interface CivicDilemmaChoice {
   goldCost?: number;
   faithCost?: number;
   factionDeltas?: Partial<Record<FactionId, number>>;
+  /** Choosing this enacts the ordinance (Mayor's Council ordinance dilemmas, sim/councilOrdinances.ts). */
+  ordinanceId?: CityOrdinanceId;
 }
 
 export interface CivicDilemma {
   id: string;
-  kind: 'worlds_fair' | 'grand_festival' | 'merchant_armada' | CouncilCrisisKind;
+  kind: 'worlds_fair' | 'grand_festival' | 'merchant_armada' | 'ordinance' | CouncilCrisisKind;
   title: string;
   description: string;
   choices: CivicDilemmaChoice[];
@@ -1718,7 +1731,12 @@ export type ScenarioId =
   | 'gridlock_bay'
   | 'twin_peaks_pass'
   | 'archipelago_logistics'
-  | 'caldera_recovery';
+  | 'caldera_recovery'
+  | 'worlds_fair_boom'
+  | 'zero_car_utopia'
+  | 'historic_old_town'
+  | 'megacity_blackout'
+  | 'island_space_race';
 
 export interface ScenarioObjective {
   id: string;
@@ -1727,6 +1745,8 @@ export interface ScenarioObjective {
   targetText: string;
   met: boolean;
   progressPct: number;
+  /** Optional goal: not needed to win, but each one met lifts the medal a tier (see sim/scenarios.ts). */
+  bonus?: boolean;
 }
 
 export interface ActiveScenarioState {
@@ -1738,6 +1758,14 @@ export interface ActiveScenarioState {
   failed: boolean;
   medal?: 'bronze' | 'silver' | 'gold';
   objectives: ScenarioObjective[];
+  /** Numbers captured when the scenario started (e.g. how many Historic buildings the Old Town began with). Saved. */
+  baseline?: Record<string, number>;
+  /** Pace year the sustain-goal (e.g. Blackout Rescue's "hold it for 2 years") first held; cleared when it lapses. */
+  sustainSinceYear?: number;
+  /** Exact tick the sustain-goal first held so 2-year holds require 2 full years of ticks (not 13 months). */
+  sustainSinceTick?: number;
+  /** Optional plain-language reason when failed early via `failIf` (distinct from deadline expiry). */
+  failReason?: string;
 }
 
 export type FollowTarget =
@@ -2329,6 +2357,33 @@ export interface ChronicleEntry {
   focusTile?: Coord;
 }
 
+/**
+ * One row of the City Chronicle's multi-year trend charts: the state of the player's city at the end of a pace year
+ * (sim/calendar.ts). Unlike `HistorySample` (many per year, capped at 60) there is exactly one per year, so the charts
+ * reach back `YEAR_LEDGER_MAX` years however long the pace year is.
+ */
+export interface YearRecord {
+  /** The pace (gameplay) year this row closes: the year on the HUD. */
+  paceYear: number;
+  pop: number;
+  gold: number;
+  health: number;
+  landValue: number;
+  pollution: number;
+  traffic: number;
+  transitPct: number;
+  visitors: number;
+  /** Municipal ordinances in force at year end. */
+  ordinances: number;
+}
+
+/** A dated happening drawn as a marker on the trend charts. */
+export interface YearEvent {
+  paceYear: number;
+  kind: 'ordinance' | 'scenario' | 'council';
+  text: string;
+}
+
 export interface HistorySample {
   /**
    * Year when sampled, a label. New samples store the pace (gameplay) year, the year on the HUD; samples are taken
@@ -2450,6 +2505,9 @@ export interface WorldSnapshot {
   macroCycle?: MacroCycleState;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
+  /** City Chronicle trend data (one row per pace year). Optional: saves from before it existed load without it. */
+  yearLedger?: YearRecord[];
+  yearEvents?: YearEvent[];
 }
 
 export interface UndergroundClearMask {
@@ -2569,6 +2627,12 @@ export interface WorldContext {
   roadVcRatio?: Float32Array;
   commuteStatsByCiv?: Map<number, CommuteStats>;
   history: HistorySample[];
+  yearLedger?: YearRecord[];
+  yearEvents?: YearEvent[];
+  /** True while some tile carries an `ordLook` mark, so a later pass knows to clear them (sim/ordinanceLooks.ts). Not saved. */
+  ordLookStamped?: boolean;
+  /** Notes a dated happening for the Chronicle's trend charts (a marker at the current pace year). */
+  noteYearEvent?(kind: YearEvent['kind'], text: string): void;
   nextId(): number;
   rng(): number;
   getCiv(id: number | null): Civilization | undefined;
