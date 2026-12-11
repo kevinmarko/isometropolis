@@ -278,6 +278,7 @@ import {
   toggleTradeSanction,
 } from './envoysAndCharters.ts';
 import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './scenarios.ts';
+import { evaluateOrdinanceDilemma } from './councilOrdinances.ts';
 import {
   applyTerraformTool,
   castDivinePower,
@@ -313,6 +314,7 @@ import {
   CALENDAR_DEFAULTS,
   calendarTickForMonthStart,
   HISTORY_SAMPLE_TICKS,
+  YEAR_LEDGER_MAX,
   monthForCalendarTick,
   normalizePaceYearTicks,
   normalizeYearLengthTicks,
@@ -391,6 +393,8 @@ import {
   FactionId,
   GridPriorityMode,
   HistorySample,
+  YearEvent,
+  YearRecord,
   InvasionEvent,
   InvasionKind,
   MAP_SIZE,
@@ -959,6 +963,11 @@ export class WorldState implements WorldContext {
   public festivalTimer = 0;
   public festivalCooldown = 0;
   public history: HistorySample[] = [];
+  /** City Chronicle trend data: one row per completed pace year (see recordYearLedger). Saved. */
+  public yearLedger: YearRecord[] = [];
+  public yearEvents: YearEvent[] = [];
+  /** True while some tile carries an ordinance mark (`Tile.ordLook`, sim/ordinanceLooks.ts). Derived, not saved. */
+  public ordLookStamped = false;
 
   private entityIdCounter = 1;
   private chronicleIdCounter = 1;
@@ -1293,10 +1302,12 @@ export class WorldState implements WorldContext {
     if (!choice) return false;
 
     const chosen = this.getChosenCiv();
+    const ordAlreadyOn = Boolean(choice.ordinanceId && chosen.ordinances?.[choice.ordinanceId]);
     // Costs are all-or-nothing: an unaffordable option is rejected with no state change (no partial funding).
-    if (!isDilemmaChoiceAffordable(choice, chosen.gold, this.faith, this.infiniteMana)) return false;
-    const gCost = choice.goldCost ?? 0;
-    const fCost = choice.faithCost ?? 0;
+    // If the player already enabled the ordinance in City Hall while the modal was open, don't double-charge.
+    if (!ordAlreadyOn && !isDilemmaChoiceAffordable(choice, chosen.gold, this.faith, this.infiniteMana)) return false;
+    const gCost = ordAlreadyOn ? 0 : (choice.goldCost ?? 0);
+    const fCost = ordAlreadyOn ? 0 : (choice.faithCost ?? 0);
     if (!this.infiniteMana) {
       if (gCost > 0) chosen.gold = Math.max(0, chosen.gold - gCost);
       if (fCost > 0) this.faith = Math.max(0, this.faith - fCost);
@@ -1305,10 +1316,16 @@ export class WorldState implements WorldContext {
     if (dilemma.isCrisis) {
       applyCouncilCrisisResolution(this, chosen, dilemma, choice, 1);
     } else {
-      if (choice.id === 'host_grand_pavilion') {
+      if (choice.ordinanceId) {
+        // Mayor's Council ordinance question: voting it in switches the ordinance on (skip redundant eval; we evaluate below).
+        if (!ordAlreadyOn) this.toggleOrdinance(chosen.id, choice.ordinanceId, true);
+      } else if (choice.id === 'host_grand_pavilion') {
         chosen.knowledge += 45;
         this.addFaith(25);
         chosen.residents += 4;
+        if (!this.resolvedDilemmaIds.includes('worlds_fair:hosted')) {
+          this.resolvedDilemmaIds.push('worlds_fair:hosted');
+        }
       } else if (choice.id === 'trade_expo') {
         chosen.gold += 60;
         chosen.tariffExportMult = Math.max(chosen.tariffExportMult ?? 1, 1.25);
@@ -1371,6 +1388,9 @@ export class WorldState implements WorldContext {
     this.activeDilemma = this.pendingDilemmas[0] ?? null;
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
+    if (!choice.ordinanceId) {
+      this.noteYearEvent('council', `${dilemma.title}: ${choice.label}`);
+    }
     this.addChronicle(
       `${chosen.name} resolved "${dilemma.title}": ${choice.label} (${choice.summary})`,
       'good',
@@ -1598,7 +1618,7 @@ export class WorldState implements WorldContext {
     return c.taxRate;
   }
 
-  public toggleOrdinance(civId: number, id: CityOrdinanceId): boolean {
+  public toggleOrdinance(civId: number, id: CityOrdinanceId, skipEval = false): boolean {
     const c = this.getCiv(civId);
     if (!c) return false;
     if (!c.ordinances) c.ordinances = createDefaultOrdinances();
@@ -1609,7 +1629,8 @@ export class WorldState implements WorldContext {
       c.ordinances[id] ? 'good' : 'info',
       c.capital ?? undefined
     );
-    evaluateCitySystems(this, { reuseBorders: true });
+    if (civId === this.chosenCivId) this.noteYearEvent('ordinance', `${c.ordinances[id] ? 'Enacted' : 'Repealed'}: ${ORDINANCE_DEFS[id].label}`);
+    if (!skipEval) evaluateCitySystems(this, { reuseBorders: true });
     return c.ordinances[id];
   }
 
@@ -4467,6 +4488,43 @@ export class WorldState implements WorldContext {
       }
     }
     if (paceTicksIntoYear(this) % HISTORY_SAMPLE_TICKS === 0) this.recordHistorySample();
+    // The pace year just rolled over: close the books on the one that ended.
+    if (paceTicksIntoYear(this) === 0 && this.totalTicks > 0) this.recordYearLedger();
+  }
+
+  /** Appends the closing row for the pace year that just ended (the Chronicle's Trends tab). Cheap: reuses the last city report. */
+  public recordYearLedger(): void {
+    const chosen = this.getChosenCiv();
+    const sys = getLatestCitySystemsReport(this, chosen.id);
+    if (!sys) return;
+    const closing = this.paceYear - 1;
+    const row: YearRecord = {
+      paceYear: closing,
+      pop: chosen.population,
+      gold: Math.round(chosen.gold),
+      health: Math.round(chosen.health),
+      landValue: Math.round(sys.avgLandValue ?? 0),
+      pollution: Math.round(sys.avgPollution ?? 0),
+      traffic: Math.round(sys.avgTraffic ?? 0),
+      transitPct: Math.round(sys.transitPct ?? 0),
+      visitors: chosen.tourism?.visitorsTotal ?? 0,
+      ordinances: Object.values(chosen.ordinances ?? {}).filter(Boolean).length,
+    };
+    const last = this.yearLedger[this.yearLedger.length - 1];
+    if (last && last.paceYear >= closing) this.yearLedger.pop(); // a reload or replay can revisit a year: keep one row per year
+    this.yearLedger.push(row);
+    if (this.yearLedger.length > YEAR_LEDGER_MAX) this.yearLedger.shift();
+    // Drop markers older than the oldest row so the list cannot grow without bound.
+    const oldest = this.yearLedger[0].paceYear;
+    if (this.yearEvents.length > 0 && this.yearEvents[0].paceYear < oldest) {
+      this.yearEvents = this.yearEvents.filter((e) => e.paceYear >= oldest);
+    }
+  }
+
+  /** Marks a happening on the Chronicle's trend charts at the current pace year. */
+  public noteYearEvent(kind: YearEvent['kind'], text: string): void {
+    this.yearEvents.push({ paceYear: this.paceYear, kind, text });
+    if (this.yearEvents.length > 80) this.yearEvents.shift();
   }
 
   /**
@@ -4655,6 +4713,19 @@ export class WorldState implements WorldContext {
             chosenNow.capital ?? undefined
           );
         }
+      }
+    }
+
+    if (!this.activeDilemma && chosenNow.isAlive) {
+      const ordinanceQuestion = evaluateOrdinanceDilemma(this, chosenNow, systemsByCiv.get(chosenNow.id));
+      if (ordinanceQuestion) {
+        this.pendingDilemmas.push(ordinanceQuestion);
+        this.activeDilemma = this.pendingDilemmas[0] ?? null;
+        this.addChronicle(
+          `🏛️ MAYOR'S COUNCIL: ${ordinanceQuestion.title} awaits your vote!`,
+          'info',
+          chosenNow.capital ?? undefined
+        );
       }
     }
 
@@ -10132,6 +10203,8 @@ export class WorldState implements WorldContext {
       festivalTimer: this.festivalTimer,
       festivalCooldown: this.festivalCooldown,
       history: this.history.map((h) => ({ ...h })),
+      yearLedger: this.yearLedger.map((r) => ({ ...r })),
+      yearEvents: this.yearEvents.map((e) => ({ ...e })),
     };
   }
 
@@ -10570,6 +10643,14 @@ export class WorldState implements WorldContext {
         }
       : null;
     this.history = (snap.history ?? []).map((h) => ({ ...h }));
+    this.yearLedger = (Array.isArray(snap.yearLedger) ? snap.yearLedger : [])
+      .filter((r) => r && Number.isFinite(r.paceYear) && Number.isFinite(r.pop))
+      .slice(-YEAR_LEDGER_MAX)
+      .map((r) => ({ ...r }));
+    this.yearEvents = (Array.isArray(snap.yearEvents) ? snap.yearEvents : [])
+      .filter((e) => e && Number.isFinite(e.paceYear) && typeof e.text === 'string')
+      .slice(-80)
+      .map((e) => ({ ...e }));
     this.effects = [];
     this.miracleHighlights = [];
     this.markAllRenderDirty();
@@ -10888,6 +10969,8 @@ export class WorldState implements WorldContext {
       festivalTimer: this.festivalTimer,
       festivalCooldown: this.festivalCooldown,
       history: this.history,
+      yearLedger: this.yearLedger,
+      yearEvents: this.yearEvents,
     });
   }
 

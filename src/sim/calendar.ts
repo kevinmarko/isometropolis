@@ -44,6 +44,8 @@ export const SCENARIO_PACE_YEAR_TICKS = 12;
  * density whatever the pace year length.
  */
 export const HISTORY_SAMPLE_TICKS = 12;
+/** Years of City Chronicle trend data kept (one row per pace year, see WorldState.recordYearLedger). */
+export const YEAR_LEDGER_MAX = 40;
 
 /** Real seconds per macro tick at 1x speed (main.ts `tickDuration`). Only used to describe durations to players. */
 export const MACRO_TICK_SECONDS_1X = 1.35;

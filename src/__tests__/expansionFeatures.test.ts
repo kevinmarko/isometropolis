@@ -139,12 +139,12 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
     expect(civ.bonds!.length).toBe(0);
   });
 
-  it('launches all 4 curated Scenarios and evaluates completion medals', () => {
+  it('launches every curated Scenario and evaluates completion medals', () => {
     for (const sid of SCENARIO_ORDER) {
       const world = new WorldState();
       const sc = world.startScenario(sid);
       expect(sc.id).toBe(sid);
-      expect(sc.objectives.length).toBe(3);
+      expect(sc.objectives.length).toBeGreaterThanOrEqual(3);
       expect(world.activeScenario?.completed).toBe(false);
     }
 

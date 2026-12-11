@@ -1231,8 +1231,15 @@
         <h2 id="chronicle-popover-title">Realm Chronicle &amp; Yield Ledger</h2>
         <button type="button" class="close-x" commandfor="chronicle-popover" command="hide-popover" aria-label="Close chronicle log">✕</button>
       </div>
-      <div id="chronicle-ledger-summary" class="chronicle-ledger-summary"></div>
-      <ol id="chronicle-history-list" class="chronicle-history-list"></ol>
+      <div class="chronicle-tabs" role="tablist" aria-label="Chronicle views">
+        <button type="button" role="tab" id="chronicle-tab-log" data-chronicle-tab="log" aria-selected="true" tabindex="0">Log</button>
+        <button type="button" role="tab" id="chronicle-tab-trends" data-chronicle-tab="trends" aria-selected="false" tabindex="-1">Trends</button>
+      </div>
+      <div id="chronicle-log-panel" class="chronicle-panel" role="tabpanel" aria-labelledby="chronicle-tab-log">
+        <div id="chronicle-ledger-summary" class="chronicle-ledger-summary"></div>
+        <ol id="chronicle-history-list" class="chronicle-history-list"></ol>
+      </div>
+      <div id="chronicle-trends-panel" class="chronicle-panel" role="tabpanel" aria-labelledby="chronicle-tab-trends" tabindex="0" hidden></div>
     </div>
 
     <!-- Declarative Audio & Atmosphere Popover -->
@@ -1732,6 +1739,46 @@
               <label class="switch-pill" for="ord-free_clinics">
                 <span>Active</span>
                 <input id="ord-free_clinics" type="checkbox" switch data-ordinance="free_clinics" />
+              </label>
+            </div>
+            <div class="ord-row">
+              <div>
+                <strong>🚧 Congestion Pricing</strong>
+                <div class="city-subhint">-20% street load, +5% toll income. Commuters resent it.</div>
+              </div>
+              <label class="switch-pill" for="ord-congestion_pricing">
+                <span>Active</span>
+                <input id="ord-congestion_pricing" type="checkbox" switch data-ordinance="congestion_pricing" />
+              </label>
+            </div>
+            <div class="ord-row">
+              <div>
+                <strong>🌿 Green Roof Mandate</strong>
+                <div class="city-subhint">-10% smog, +4 Land Value. Steep upkeep; Merchants grumble.</div>
+              </div>
+              <label class="switch-pill" for="ord-green_roof_mandate">
+                <span>Active</span>
+                <input id="ord-green_roof_mandate" type="checkbox" switch data-ordinance="green_roof_mandate" />
+              </label>
+            </div>
+            <div class="ord-row">
+              <div>
+                <strong>🌃 24-Hour Nightlife District</strong>
+                <div class="city-subhint">+10% retail, livelier nights, but crime +7.</div>
+              </div>
+              <label class="switch-pill" for="ord-nightlife_24h">
+                <span>Active</span>
+                <input id="ord-nightlife_24h" type="checkbox" switch data-ordinance="nightlife_24h" />
+              </label>
+            </div>
+            <div class="ord-row">
+              <div>
+                <strong>🏛️ Historic Preservation Zone</strong>
+                <div class="city-subhint">Landmarks 10+ year old buildings, +5 Land Value. Slows redevelopment.</div>
+              </div>
+              <label class="switch-pill" for="ord-historic_zone">
+                <span>Active</span>
+                <input id="ord-historic_zone" type="checkbox" switch data-ordinance="historic_zone" />
               </label>
             </div>
             <div class="ord-row">
