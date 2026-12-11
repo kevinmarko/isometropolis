@@ -29,6 +29,8 @@
  *   - Reserved random salt band: 561–579.
  */
 import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
+import { effectiveDesignSeed } from '../../sim/designSeed.ts';
+import { seededXY } from './designSeed.ts';
 import type { BuildingRot } from '../../sim/stationAlignment.ts';
 import { hasAdjacentElevatedRoad, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { rgb, shade, type RGB } from '../geoKit.ts';
@@ -2820,14 +2822,15 @@ export function selectCivicStyleEntry(
   tiles?: Tile[][],
   w = 1,
   h = 1,
-  rot: BuildingRot = 0
+  rot: BuildingRot = 0,
+  designSeed = 0
 ): CivicStyleEntry | null {
   void r;
   if (isCivicVariantOverridden()) return null;
   if (theme !== 'auto_era') return null;
   const all = BY_TYPE.get(st);
   if (!all) return null;
-  // Elevated/dual-mode train stations keep the base viaduct station builder for exact rail deck alignment
+  // Elevated/dual-mode train stations always probe the real (tx, ty) tile so rerolling never breaks elevated rail alignment
   if (st === 'train_station' && tiles && resolveStationElevationMode(tiles, tx, ty, w, h, rot) !== 'ground') {
     return null;
   }
@@ -2838,7 +2841,8 @@ export function selectCivicStyleEntry(
   const baseSlots = st === 'fire_station' ? 3 : st === 'train_station' ? 1 : 2;
   const totalSlots = fits.length + baseSlots;
   const salt = 562 + st.length * 13 + st.charCodeAt(0) * 7;
-  const slot = stratifiedIndex(tx, ty, totalSlots, salt);
+  const [dx, dy] = seededXY(tx, ty, designSeed);
+  const slot = stratifiedIndex(dx, dy, totalSlots, salt);
   if (slot < baseSlots) return null;
   return fits[slot - baseSlots];
 }
@@ -2855,7 +2859,8 @@ export function pickCivicStyleVariant(st: StructureType, lot: Lot): LotBuilder |
     lot.tiles,
     lot.w,
     lot.h,
-    (lot.f?.rot ?? 0) as BuildingRot
+    (lot.f?.rot ?? 0) as BuildingRot,
+    effectiveDesignSeed(lot.t)
   );
   return entry ? entry.fn : null;
 }

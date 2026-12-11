@@ -10,7 +10,7 @@ import type { DistrictArchTheme, Tile, StructureType } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { GeoBatch, RGB, V3, rgb, shade, mix } from '../geoKit.ts';
 import { FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile } from '../coords3d.ts';
-import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer } from '../vegetation3d.ts';
+import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer, seasonalLeafCol } from '../vegetation3d.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { smokeTag } from '../smoke.ts';
@@ -326,14 +326,15 @@ export class Frame {
   }
   tree(u: number, v: number, s: number, h: number, conifer = false, y = 0): void {
     const q = this.p(u, y, v);
-    const col = pick(TREE_COLS, h);
+    const baseCol = pick(TREE_COLS, h);
+    const col = conifer ? shade(baseCol, 0.8) : seasonalLeafCol(baseCol, lotSeasonNow, lotSnowyNow, Math.round(h * 97 + q[0] * 3 + q[2] * 5));
     // LOD: full tree near, the vegetation far silhouette when zoomed out (same as wild trees).
     const sb = this.b.s;
     const near = sb.lodNear && !sb.sink ? sb.lodNear : sb;
-    if (conifer) emitConifer(near, q[0], q[1], q[2], s, shade(col, 0.8));
+    if (conifer) emitConifer(near, q[0], q[1], q[2], s, col);
     else emitBroadleafTree(near, q[0], q[1], q[2], s, col);
     if (near !== sb && sb.lodFar) {
-      if (conifer) emitFarConifer(sb.lodFar, q[0], q[1], q[2], s, shade(col, 0.8));
+      if (conifer) emitFarConifer(sb.lodFar, q[0], q[1], q[2], s, col);
       else emitFarBroadleaf(sb.lodFar, q[0], q[1], q[2], s, col);
     }
   }
@@ -602,6 +603,12 @@ export function resolveStyle(theme: DistrictArchTheme, era: number): Style {
       return 'glass';
     case 'nordic_timber':
       return 'medieval';
+    case 'london_victorian':
+      return 'brick';
+    case 'venetian_waterfront':
+      return 'classical';
+    case 'neo_seoul_cyberpunk':
+      return 'glass';
     default:
       if (era <= 2) return 'medieval';
       if (era === 3) return 'classical';
@@ -1297,6 +1304,14 @@ export interface RoofClutterOpts {
 
 const SOLAR_PANEL_COL = rgb('#36414c');
 const GARMENT_COLS: RGB[] = [rgb('#e8e2d6'), rgb('#d65a7a'), rgb('#5c8ab8'), rgb('#e2b23a'), rgb('#6aa472')];
+
+let lotSeasonNow: string = 'Summer';
+let lotSnowyNow = false;
+/** Set by the lot loop around each builder call so courtyard/planter trees pick up seasonal foliage. */
+export function setLotSeason(season: string, snowy: boolean): void {
+  lotSeasonNow = season;
+  lotSnowyNow = snowy;
+}
 
 /**
  * Ordinance marks (sim/ordinanceLooks.ts `ORD_LOOK`) of the lot being built. The lot loop sets it around each builder

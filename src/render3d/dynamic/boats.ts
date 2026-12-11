@@ -4,7 +4,7 @@
  * wakes go through the shared WakePool.
  */
 import * as THREE from 'three';
-import type { Tile } from '../../types.ts';
+import type { Season, Tile } from '../../types.ts';
 import { WATER_Y, isWaterTile } from '../coords3d.ts';
 import { MiniGeo, makeLifeMaterial, makeRng } from './lifeGeo.ts';
 import { isNavigableWaterForVessel } from './transit.ts';
@@ -12,6 +12,7 @@ import type { DynamicEmitter } from './types.ts';
 
 export const BOAT_CFG = {
   sailboats: 6,
+  regattaSailboats: 14,
   kayaks: 5,
   sailSpeed: 0.34,
   kayakSpeed: 0.2,
@@ -24,6 +25,7 @@ export const BOAT_CFG = {
 };
 
 const SAIL_TINTS = [0xffffff, 0xfff1dc, 0xe6f1ff, 0xffe0dc, 0xfdf6c8];
+const REGATTA_TINTS = [0xef4444, 0x3b82f6, 0xfacc15, 0x10b981, 0xf97316, 0xec4899, 0x38bdf8, 0xa855f7];
 const KAYAK_TINTS = [0xf97316, 0xfacc15, 0xef4444, 0x22c55e, 0x38bdf8];
 
 interface Boat {
@@ -84,7 +86,7 @@ export class BoatFleet {
 
   constructor(parent: THREE.Group) {
     this.geos = [sailGeo(), kayakGeo()];
-    const caps = [BOAT_CFG.sailboats + 2, BOAT_CFG.kayaks + 2];
+    const caps = [BOAT_CFG.regattaSailboats + 2, BOAT_CFG.kayaks + 2];
     this.meshes = this.geos.map((geo, i) => {
       const mesh = new THREE.InstancedMesh(geo, this.mat, caps[i]);
       mesh.name = i === 0 ? 'dynamic-sailboats' : 'dynamic-kayaks';
@@ -147,9 +149,12 @@ export class BoatFleet {
   private seed(tiles: Tile[][]): void {
     this.boats = [];
     const rng = makeRng(0x5a11 + this.respawnN++);
-    for (let i = 0; i < BOAT_CFG.sailboats; i++) {
+    for (let i = 0; i < BOAT_CFG.regattaSailboats; i++) {
       const b = this.spawn(tiles, 0, rng);
-      if (b) this.boats.push(b);
+      if (b) {
+        if (i >= BOAT_CFG.sailboats) b.tint = REGATTA_TINTS[(i - BOAT_CFG.sailboats) % REGATTA_TINTS.length];
+        this.boats.push(b);
+      }
     }
     for (let i = 0; i < BOAT_CFG.kayaks; i++) {
       const b = this.spawn(tiles, 1, rng);
@@ -167,7 +172,8 @@ export class BoatFleet {
     tx: number,
     tz: number,
     cullR: number,
-    emitter: DynamicEmitter
+    emitter: DynamicEmitter,
+    season: Season = 'Summer'
   ): void {
     if (this.tilesRef !== tiles) {
       this.tilesRef = tiles;
@@ -178,8 +184,15 @@ export class BoatFleet {
     const cull2 = cullR <= 0 ? -1 : (cullR + 4) * (cullR + 4);
     const n = [0, 0];
     this.lastActive = 0;
+    const maxSail = season === 'Summer' ? BOAT_CFG.regattaSailboats : season === 'Winter' ? 1 : BOAT_CFG.sailboats;
+    const maxKayak = season === 'Winter' ? 0 : BOAT_CFG.kayaks;
+    let sailSeen = 0;
+    let kayakSeen = 0;
     // cullR <= 0 means "show nothing" (matches traffic/transit/pedestrians)
     for (const b of cullR > 0 ? this.boats : []) {
+      if (b.kind === 0) {
+        if (sailSeen++ >= maxSail) continue;
+      } else if (kayakSeen++ >= maxKayak) continue;
       const look = b.kind === 0 ? 0.75 : 0.5;
       const clear = (a: number): boolean =>
         isNavigableWaterForVessel(tiles, b.x + Math.sin(a) * look, b.z + Math.cos(a) * look) &&

@@ -17,6 +17,8 @@
  *   - Reserved random salt band: 541–559.
  */
 import type { StructureType } from '../../types.ts';
+import { effectiveDesignSeed } from '../../sim/designSeed.ts';
+import { seededXY } from './designSeed.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { rgb, shade, type RGB } from '../geoKit.ts';
 import {
@@ -1630,5 +1632,6 @@ export function pickResidentialExpansionVariant(
   lot: Lot,
   d: VisualDistrict
 ): LotBuilder | null {
-  return selectResidentialExpansionEntry(st, lot.tx, lot.ty, lot.era, d, lot.theme ?? 'auto_era', lot.r)?.fn ?? null;
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
+  return selectResidentialExpansionEntry(st, dx, dy, lot.era, d, lot.theme ?? 'auto_era', lot.r)?.fn ?? null;
 }

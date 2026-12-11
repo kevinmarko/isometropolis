@@ -37,6 +37,7 @@ import {
   buildParisianBlock,
   buildPodiumTower,
 } from './archetypes.ts';
+import { effectiveDesignSeed, seededR, seededXY } from './designSeed.ts';
 import { cornerSide, coreFactor, frontRot, hash01, resolveStyle } from './kit.ts';
 import {
   buildBandshell,
@@ -401,7 +402,8 @@ const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistr
 ];
 
 function realWorldVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
-  return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era', lot.tx, lot.ty)?.build ?? null;
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
+  return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era', dx, dy)?.build ?? null;
 }
 
 /** Explicit world style theme first (if painted on the district), then real-world looks, then districtVariant, then round-8 pickers. */
@@ -486,12 +488,14 @@ export function describeRealWorldBuilding(
   w: number,
   h: number,
   era: number,
-  theme: DistrictArchTheme
+  theme: DistrictArchTheme,
+  seed = 0
 ): { label: string; inspiredBy: string } | null {
   if (!hasRealWorldDesigns(st)) return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
-  const d = selectRealWorldDesign(st, (salt) => hash01(tx, ty, salt), w * h, era, district, theme, tx, ty);
+  const [dx, dy] = seededXY(tx, ty, seed);
+  const d = selectRealWorldDesign(st, seededR(tx, ty, seed), w * h, era, district, theme, dx, dy);
   return d ? { label: d.label, inspiredBy: d.inspiredBy } : null;
 }
 
@@ -509,13 +513,15 @@ export function describeRciExpansionBuilding(
   h: number,
   era: number,
   level: number,
-  theme: DistrictArchTheme
+  theme: DistrictArchTheme,
+  seed = 0
 ): { label: string; style: string } | null {
   if (theme !== 'auto_era') return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
-  const r = (salt: number) => hash01(tx, ty, salt);
-  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, tx, ty)) return null;
+  const r = seededR(tx, ty, seed);
+  const [dx, dy] = seededXY(tx, ty, seed);
+  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, dx, dy)) return null;
   const tile = tiles[ty]?.[tx];
   const rot = tile?.buildingRot ?? frontRot(tiles, tx, ty, w, h);
   const probeLot = {
@@ -534,11 +540,11 @@ export function describeRciExpansionBuilding(
     r,
   } as unknown as Lot;
   if (districtVariant(t, probeLot, district)) return null;
-  const comInd = selectCommercialIndustrialVariantEntry(st, tx, ty, era, level, district, theme, r);
+  const comInd = selectCommercialIndustrialVariantEntry(st, dx, dy, era, level, district, theme, r);
   if (comInd?.label && comInd.style) {
     return { label: comInd.label, style: comInd.style };
   }
-  const res = selectResidentialExpansionEntry(st, tx, ty, era, district, theme, r);
+  const res = selectResidentialExpansionEntry(st, dx, dy, era, district, theme, r);
   if (res) {
     return { label: res.label, style: res.style };
   }
@@ -558,7 +564,8 @@ export function describeCivicWaterfrontBuilding(
   w: number,
   h: number,
   era: number,
-  theme: DistrictArchTheme
+  theme: DistrictArchTheme,
+  designSeed = 0
 ): { label: string; style: string } | null {
   const tile = tiles[ty]?.[tx];
   if (st === 'park') {
@@ -597,8 +604,9 @@ export function describeCivicWaterfrontBuilding(
     return null;
   }
   if (!CIVIC_STYLE_TYPES.has(st)) return null;
-  const r = (salt: number) => hash01(tx, ty, salt);
-  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, 'mixed', theme, tx, ty)) return null;
+  const [dx, dy] = seededXY(tx, ty, designSeed);
+  const r = seededR(tx, ty, designSeed);
+  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, 'mixed', theme, dx, dy)) return null;
   const rot: BuildingRot = (
     tile?.buildingRot !== undefined
       ? tile.buildingRot
@@ -606,7 +614,7 @@ export function describeCivicWaterfrontBuilding(
         ? resolveBuildingPlacementRot(tiles, st, tx, ty, w, h, null)
         : frontRot(tiles, tx, ty, w, h)
   ) as BuildingRot;
-  const civic = selectCivicStyleEntry(st, tx, ty, era, theme, r, tiles, w, h, rot);
+  const civic = selectCivicStyleEntry(st, tx, ty, era, theme, r, tiles, w, h, rot, designSeed);
   return civic ? { label: civic.label, style: civic.style } : null;
 }
 

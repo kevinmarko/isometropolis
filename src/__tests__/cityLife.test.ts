@@ -42,7 +42,7 @@ describe('city life: birds and boats', () => {
     const c = MAP_SIZE / 2;
     fleet.update(world.tiles, 0, c, c, 1e4, emitter);
     expect(fleet.count).toBeGreaterThanOrEqual(4);
-    expect(fleet.count).toBeLessThanOrEqual(BOAT_CFG.sailboats + BOAT_CFG.kayaks);
+    expect(fleet.count).toBeLessThanOrEqual(BOAT_CFG.regattaSailboats + BOAT_CFG.kayaks);
     for (let t = 0.05; t < 60; t += 0.05) fleet.update(world.tiles, t, c, c, 1e4, emitter);
     const boats = (fleet as unknown as { boats: Array<{ x: number; z: number }> }).boats;
     let wet = 0;

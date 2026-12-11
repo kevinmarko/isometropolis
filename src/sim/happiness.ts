@@ -302,7 +302,11 @@ function eventEffects(ctx: WorldContext, civ: Civilization): EventEffects {
     const cy = Math.floor(e.y + (e.h ?? 1) / 2);
     // Share of the city's households within reach, so a stadium in a quiet corner moves the mood less than one in
     // the middle of town.
-    const reachShare = clamp(housingAround(ctx, cx, cy, EVENT_REACH) / totalHousing, 0, 1);
+    let reachShare = clamp(housingAround(ctx, cx, cy, EVENT_REACH) / totalHousing, 0, 1);
+    if (e.kind === 'harbor_fireworks' || e.kind === 'parade') {
+      // City-wide celebrations lift spirits across the metropolis, not just immediately beside the dock/route.
+      reachShare = Math.max(reachShare, 0.75);
+    }
     const issues = Array.isArray(e.issues) ? e.issues : [];
     let worst = 0;
     for (const issue of issues) {

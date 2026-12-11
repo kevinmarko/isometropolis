@@ -7,6 +7,7 @@
  *   (plus a 1-tile border) changes. Each chunk = a handful of merged, vertex-coloured meshes.
  * - Sun/hemisphere lights + soft shadow map follow the day cycle; GTAO + bloom post-FX.
  */
+import { effectiveDesignSeed } from './buildings/designSeed.ts';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -183,6 +184,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkStyle ?? '')) | 0;
   h = (Math.imul(h, 31) + strSigId(t.casinoTheme ?? '')) | 0;
+  h = (Math.imul(h, 31) + effectiveDesignSeed(t)) | 0; // a rerolled lot redraws
   h = (Math.imul(h, 31) + ((t.ordLook ?? 0) | 0)) | 0; // ordinance marks: green roofs, toll gantry, neon, heritage lamps
   // a landfill's mound height follows its fill: rebuild the chunk only when the bucketed step changes (utilityPlants.ts)
   if (t.structure === 'landfill') h = (Math.imul(h, 31) + landfillFillBucket(t.landfillFill) + 1) | 0;
@@ -3591,9 +3593,8 @@ void main() {
     if (Math.abs(vw - this.vw) > 0.5 || Math.abs(vh - this.vh) > 0.5) {
       this.resize(vw, vh, this.dpr || Math.min(window.devicePixelRatio || 1, 2));
     }
-    // Seasons are intentionally disabled for the 3D look (user request): always render Summer.
-    const season: Season = 'Summer';
-    void opts.seasonOverride;
+    // Seasonal Living World: thread the live or overridden season into chunk builds (foliage, cafés, beaches, markets, rinks, festive lights).
+    const season: Season = opts.seasonOverride ?? state.season;
     const rawDayTime = opts.dayTimeOverride ?? state.dayTime;
     const dayTime = Number.isFinite(rawDayTime) ? ((rawDayTime % 1) + 1) % 1 : 0.35;
     setMaterialsTime(opts.timeSec);

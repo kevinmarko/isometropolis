@@ -14,6 +14,8 @@
  *   - Fine props wrapped in `detail()`.
  */
 import type { StructureType } from '../../types.ts';
+import { effectiveDesignSeed } from '../../sim/designSeed.ts';
+import { seededXY } from './designSeed.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { rgb, type RGB } from '../geoKit.ts';
 import {
@@ -1604,10 +1606,11 @@ export function pickCommercialIndustrialVariant(
   lot: Lot,
   d: VisualDistrict
 ): LotBuilder | null {
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
   return selectCommercialIndustrialVariantEntry(
     st,
-    lot.tx,
-    lot.ty,
+    dx,
+    dy,
     lot.era,
     lot.level,
     d,

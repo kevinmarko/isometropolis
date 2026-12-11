@@ -927,21 +927,21 @@ describe('M8 3D Core — Spline Road Generation & Height Alignment', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Suite 4: Summer-Only Lock & Static Port Contract
+// Suite 4: Seasonal Threading & Static Port Contract
 // ---------------------------------------------------------------------------
 
-describe('M8 3D Core — Summer-Only Lock & Static Port Contract', () => {
+describe('M8 3D Core — Seasonal Threading & Static Port Contract', () => {
   it('Renderer3D.isSupported() returns false cleanly in headless Node', () => {
     expect(Renderer3D.isSupported()).toBe(false);
   });
 
-  it('Renderer3D locks season to Summer and renderWorld draws no Winter motes', async () => {
+  it('Renderer3D threads live or overridden season and renderWorld draws no Winter motes', async () => {
     const fsMod = (await import('node:fs' as string)) as {
       readFileSync(filePath: string, encoding: string): string;
     };
     const repoRoot = decodeURIComponent(new URL('../../', import.meta.url).pathname);
     const rendererSrc = fsMod.readFileSync(`${repoRoot}src/render3d/renderer3d.ts`, 'utf8');
-    expect(rendererSrc).toMatch(/const\s+season:\s*Season\s*=\s*['"]Summer['"]/);
+    expect(rendererSrc).toMatch(/const\s+season:\s*Season\s*=\s*opts\.seasonOverride\s*\?\?\s*state\.season;/);
 
     // renderWorld (the 2D overlay layer) draws no seasonal motes under Winter
     const world = createIsolatedWorld();

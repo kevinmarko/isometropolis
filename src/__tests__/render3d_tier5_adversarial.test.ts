@@ -2156,6 +2156,9 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
       'parisian_haussmann',
       'tokyo_modern',
       'nordic_timber',
+      'london_victorian',
+      'venetian_waterfront',
+      'neo_seoul_cyberpunk',
     ];
     const themeStyle: Record<DistrictArchTheme, (era: number) => Style> = {
       auto_era: (era) => (era <= 2 ? 'medieval' : era === 3 ? 'classical' : era === 4 ? 'brick' : 'glass'),
@@ -2167,6 +2170,9 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
       parisian_haussmann: () => 'classical',
       tokyo_modern: () => 'glass',
       nordic_timber: () => 'medieval',
+      london_victorian: () => 'brick',
+      venetian_waterfront: () => 'classical',
+      neo_seoul_cyberpunk: () => 'glass',
     };
     const mkGrid = (corner: boolean): Tile[][] => {
       const g: Tile[][] = [];

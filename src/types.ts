@@ -528,7 +528,10 @@ export type DistrictArchTheme =
   | 'nyc_brownstone'
   | 'parisian_haussmann'
   | 'tokyo_modern'
-  | 'nordic_timber';
+  | 'nordic_timber'
+  | 'london_victorian'
+  | 'venetian_waterfront'
+  | 'neo_seoul_cyberpunk';
 
 export type CongestionPricingTier = 'off' | 'standard' | 'peak_surge';
 export type TransitScheduleMode = 'all_day' | 'rush_express' | 'night_owl';
@@ -742,6 +745,10 @@ export interface Tile {
   sanitationCoverage?: boolean;
   /** Derived each citySystems pass (not saved): inside a recycling centre's radius, so it makes 30% less trash. */
   recycleCoverage?: boolean;
+  /** (saved) The architecture roll the player picked for this lot, 1..MAX_DESIGN_SEED; undefined = the original design. See render3d/buildings/designSeed.ts. */
+  designSeed?: number;
+  /** (saved) The structure `designSeed` was set for. The seed is ignored once something else stands here. */
+  designSeedSt?: StructureType;
   /** Derived each citySystems pass (not saved): which ordinance marks to draw here, see sim/ordinanceLooks.ts. */
   ordLook?: number;
   educationAccess?: number;
@@ -2163,7 +2170,7 @@ export interface CityIncident {
  * Scheduled city events (sim/events.ts): games, concerts and parades. They draw a crowd, load the streets and
  * transit around the venue, and leave citizens happier (and a little noisier) when they are well run.
  */
-export type CityEventKind = 'football_game' | 'soccer_match' | 'concert' | 'parade' | 'exhibition';
+export type CityEventKind = 'football_game' | 'soccer_match' | 'concert' | 'parade' | 'exhibition' | 'harbor_fireworks';
 
 /**
  * - `announced`: scheduled, nobody has arrived yet (banners go up, the venue lights warm up).

@@ -1,3 +1,9 @@
+import { openArchitectureCatalog } from './ui/architectureCatalog.ts';
+import { canLotRedesign, describeLotDesign } from './render3d/buildings/designCatalog.ts';
+import { getMultiTileSize } from './sim/constants.ts';
+import { effectiveDesignSeed } from './sim/designSeed.ts';
+import { tileStyleEra } from './render/styleEra.ts';
+import { openLotDesignPicker } from './ui/lotDesignPicker.ts';
 import { startIncident } from './sim/incidents.ts';
 import { startCityEvent } from './sim/events.ts';
 import type { CityEventKind, CustomCoasterDesign, ThemeParkMiniGameData } from './types.ts';
@@ -4104,7 +4110,33 @@ const ux = new UxHud({
   onTourBack: () => tour.back(),
   onTourSkip: () => tour.skip(),
   onCardClose: () => closeBuildingInspect(),
+  onLotDesign: (action, x, y) => hud.onLotDesign?.(action, x, y),
 });
+
+hud.onLotDesign = (action, x, y) => {
+  const refresh = (): void => {
+    hasUnsavedChanges = true;
+    hud.updateMetrics(state, true);
+    hud.syncHistoryButtons(state);
+    hud.updateInspector(state.tiles[y]?.[x] ?? null, state, routeQueryActive);
+    syncBuildingInspectCard();
+  };
+  if (action === 'pick') {
+    openLotDesignPicker(state, x, y, refresh);
+    return;
+  }
+  const res = state.setLotDesignSeed(x, y, action === 'reset' ? 0 : undefined);
+  if (!res.ok && res.reason) state.addChronicle(res.reason, 'warn', { x, y });
+  refresh();
+};
+document.getElementById('btn-arch-catalog')?.addEventListener('click', () =>
+  openArchitectureCatalog(state, (x, y) => {
+    centerCameraOnTile(cam, x, y);
+    selectedTile = { x, y };
+    openBuildingInspect(x, y);
+    refreshInspector();
+  })
+);
 
 hud.onSmartFix = (x, y) => {
   const tile = state.tiles[y]?.[x];
@@ -4193,7 +4225,31 @@ function startTour(): void {
 }
 
 function inspectedTileSig(t: Tile): string {
-  return `${t.structure}|${t.level}|${Math.round(t.hp)}|${t.maxHp}|${t.zone}|${t.zoneDensity}|${t.powered}|${t.watered}|${Math.round(t.landValue ?? 0)}|${Math.round(t.pollution ?? 0)}|${Math.round(t.noiseLevel ?? 0)}|${Math.round(t.crimeRisk ?? 0)}|${t.historic ? 1 : 0}|${t.multiTileOrigin?.x ?? t.x},${t.multiTileOrigin?.y ?? t.y}|${t.multiTileSize?.w ?? 1}x${t.multiTileSize?.h ?? 1}`;
+  return `${t.structure}|${t.level}|${Math.round(t.hp)}|${t.maxHp}|${t.zone}|${t.zoneDensity}|${t.powered}|${t.watered}|${Math.round(t.landValue ?? 0)}|${Math.round(t.pollution ?? 0)}|${Math.round(t.noiseLevel ?? 0)}|${Math.round(t.crimeRisk ?? 0)}|${t.historic ? 1 : 0}|${effectiveDesignSeed(t)}|${t.multiTileOrigin?.x ?? t.x},${t.multiTileOrigin?.y ?? t.y}|${t.multiTileSize?.w ?? 1}x${t.multiTileSize?.h ?? 1}`;
+}
+
+function buildingCardPayload(anchorTile: Tile, ax: number, ay: number) {
+  const sz = getMultiTileSize(anchorTile);
+  const owner = state.getCiv(anchorTile.ownerCivId);
+  const era = tileStyleEra(anchorTile.structureEra || owner?.era || 1, ax, ay);
+  const dist = anchorTile.districtId != null ? state.districts.find((d) => d.id === anchorTile.districtId) : undefined;
+  const seed = effectiveDesignSeed(anchorTile);
+  const d =
+    anchorTile.buildProgress >= 100
+      ? describeLotDesign(anchorTile.structure, state.tiles, ax, ay, sz.w, sz.h, era, anchorTile.level, dist?.archTheme ?? 'auto_era', seed)
+      : null;
+  const canRedesign =
+    anchorTile.ownerCivId === state.chosenCivId &&
+    anchorTile.buildProgress >= 100 &&
+    canLotRedesign(anchorTile.structure, state.tiles, ax, ay, sz.w, sz.h, era, anchorTile.level, dist?.archTheme ?? 'auto_era', seed);
+  return {
+    tile: anchorTile,
+    x: ax,
+    y: ay,
+    architectureLabel: d?.label ?? null,
+    canRedesign,
+    pinned: seed > 0,
+  };
 }
 
 function closeBuildingInspect(): void {
@@ -4220,7 +4276,7 @@ function openBuildingInspect(tx: number, ty: number): void {
   buildingHighlight.show(r.scene, fp);
   inspectedBuilding = { x: ax, y: ay };
   inspectedBuildingSig = inspectedTileSig(anchorTile);
-  ux.showBuildingCard({ tile: anchorTile, x: ax, y: ay });
+  ux.showBuildingCard(buildingCardPayload(anchorTile, ax, ay));
 }
 
 function syncBuildingInspectCard(): void {
@@ -4246,7 +4302,7 @@ function syncBuildingInspectCard(): void {
     inspectedBuilding = { x: ax, y: ay };
     inspectedBuildingSig = nextSig;
     buildingHighlight?.show(renderer3d.scene, footprintOf(anchorTile, ax, ay));
-    ux.showBuildingCard({ tile: anchorTile, x: ax, y: ay });
+    ux.showBuildingCard(buildingCardPayload(anchorTile, ax, ay));
   }
 }
 

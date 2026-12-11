@@ -242,7 +242,7 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
   it('registers all 8 DistrictArchTheme entries in DISTRICT_THEME_DEFS and index.html', async () => {
     const fsMod = (await import('node:fs' as string)) as { readFileSync(p: string, enc: string): string };
     const html = fsMod.readFileSync(new URL('../../index.html', import.meta.url).pathname, 'utf-8');
-    expect(WORLD_STYLE_THEMES.size).toBe(8);
+    expect(WORLD_STYLE_THEMES.size).toBe(11);
     for (const theme of WORLD_STYLE_THEMES) {
       expect(DISTRICT_THEME_DEFS[theme]).toBeDefined();
       expect(DISTRICT_THEME_DEFS[theme].label.length).toBeGreaterThan(4);
@@ -258,8 +258,8 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
     mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
 
     const skyscrapers = WORLD_STYLE_BUILDERS.filter((e) => e.skyscraper);
-    expect(skyscrapers.length).toBe(148);
-    expect(WORLD_STYLE_BUILDERS.length).toBe(308);
+    expect(skyscrapers.length).toBe(178);
+    expect(WORLD_STYLE_BUILDERS.length).toBe(368);
 
     const realWorldThemes = new Set(['nyc_brownstone', 'parisian_haussmann', 'tokyo_modern', 'nordic_timber']);
     for (const theme of WORLD_STYLE_THEMES) {
@@ -443,7 +443,7 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
     }
 
     expect(civ.id).toBeGreaterThanOrEqual(0);
-    expect(triCounts.size).toBe(148);
+    expect(triCounts.size).toBe(178);
   }, 420_000);
 
   it('builds finite, zero-z-fighting geometry and obeys strict lit=0 zero-emissive invariant via chunk pipeline for every theme', () => {

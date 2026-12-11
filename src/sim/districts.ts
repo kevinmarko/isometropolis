@@ -50,6 +50,18 @@ export const DISTRICT_THEME_DEFS: Record<
     label: 'Nordic Timber & Scandinavian Skyline',
     summary: '57 Nordic buildings across all densities: Nyhavn & Aarhus rowhouses, Ørestad 8 House, Trondheim wharves & 27 skyscrapers (Turning Torso, Karlatornet, Kineum, Sthlm 01, Lilla Bommen, Loisto, Barcode Pixel).',
   },
+  london_victorian: {
+    label: 'London Victorian & City Skyline',
+    summary: '20 London buildings across all densities: Georgian brick terraces, Victorian corner pubs, Belgravia crescents, Leadenhall arcade & 10 Neo-Gothic clock-spire and modern London skyscrapers.',
+  },
+  venetian_waterfront: {
+    label: 'Venetian & Adriatic Waterfront',
+    summary: '20 Venetian buildings across all densities: ochre & Burano canal houses, Rialto osterias, Gothic palazzi, San Marco arcades & 10 terracotta campanile and copper-dome waterfront towers.',
+  },
+  neo_seoul_cyberpunk: {
+    label: 'Cyberpunk / Neo-Seoul Skyline',
+    summary: '20 Neo-Seoul buildings across all densities: neon-eaved hanok courtyards, Euljiro shops, Gangnam media facades, skybridge twins & 10 holographic cyberpunk megatowers.',
+  },
 };
 
 export const DISTRICT_PALETTE = [

@@ -9,6 +9,8 @@ import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from '../sim/statio
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
+import { effectiveDesignSeed, seededR } from './buildings/designSeed.ts';
+import { emitSeasonalParkFeature, emitSpringCafeUmbrellas, hasWinterIceRink } from './buildings/seasonProps.ts';
 import { collectLotRailSockets } from './roads/railGeom.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
 import { buildConstructionSite3D } from './buildings/constructionSite3d.ts';
@@ -40,6 +42,7 @@ import {
   resolveStyle,
   rgb,
   setLotOrdLook,
+  setLotSeason,
   waterWorldSides,
   weatherCol,
 } from './buildings/kit.ts';
@@ -111,7 +114,9 @@ function buildParkFurniture(lot: Lot): void {
   }
 
   const variant = pocketParkStyleIndex(lot.tx, lot.ty, lot.t.variant);
-  if (variant === 0) {
+  if (hasWinterIceRink(lot)) {
+    // Winter skating rink replaces the central fountain/gazebo/pond cleanly (no clipping).
+  } else if (variant === 0) {
     // Central stone fountain with glossy glowing turquoise basin (`e = 3.45`)
     fountain(f, 0, 0, 0.145 * ck, 0.016, activeLit > 0);
     f.cyl(f.b.g, 0, 0.044, 0, 0.118 * ck, 0.004, rgb('#36bedc'), 12, 0.118 * ck, undefined, activeLit > 0 ? 3.45 : 0);
@@ -175,8 +180,11 @@ function buildParkFurniture(lot: Lot): void {
   }
 
   // Park benches, corner flower hedges, welcoming lantern gate piers & multi-tile lamps
-  bench(f, -0.15 * ck, 0.075 * ck, true, 0.016);
-  bench(f, 0.15 * ck, -0.075 * ck, true, 0.016);
+  const rinkActive = hasWinterIceRink(lot);
+  if (!rinkActive) {
+    bench(f, -0.15 * ck, 0.075 * ck, true, 0.016);
+    bench(f, 0.15 * ck, -0.075 * ck, true, 0.016);
+  }
   detail(f, () => {
     f.box(s, -0.085, 0.008, hv - 0.035, 0.028, 0.09, 0.028, wc(P.limestone[1]));
     f.box(s, 0.085, 0.008, hv - 0.035, 0.028, 0.09, 0.028, wc(P.limestone[1]));
@@ -193,8 +201,10 @@ function buildParkFurniture(lot: Lot): void {
     }
   });
   if (!boarded) {
-    lampPost(f, -0.14 * ck, 0.15 * ck, 0.016, 0.09, activeLit > 0);
-    lampPost(f, 0.14 * ck, -0.15 * ck, 0.016, 0.09, activeLit > 0);
+    if (!rinkActive) {
+      lampPost(f, -0.14 * ck, 0.15 * ck, 0.016, 0.09, activeLit > 0);
+      lampPost(f, 0.14 * ck, -0.15 * ck, 0.016, 0.09, activeLit > 0);
+    }
     if (Math.min(hu, hv) >= 0.9) {
       lampPost(f, -hu * 0.72, hv * 0.72, 0.01, 0.11, activeLit > 0);
       lampPost(f, hu * 0.72, -hv * 0.72, 0.01, 0.11, activeLit > 0);
@@ -214,6 +224,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
     if (d.archTheme) districtThemes.set(d.id, d.archTheme);
   }
 
+  const snowyWinter = season === 'Winter' && (typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter());
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -250,6 +261,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       const scorched = t.onFire > 0;
       const lit = unpowered || abandoned ? 0 : damaged ? 0.2 : 0.65 + hash01(tx, ty, 41) * 0.13;
 
+      const designSeed = effectiveDesignSeed(t);
       const lot: Lot = {
         t,
         st: t.structure,
@@ -266,7 +278,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         level: t.level,
         density: t.zoneDensity || getStructureDensityTier(t.structure),
         era,
-        r: (salt: number) => hash01(tx, ty, salt),
+        r: designSeed ? seededR(tx, ty, designSeed) : (salt: number) => hash01(tx, ty, salt),
         tiles,
         state,
         mesh,
@@ -294,25 +306,34 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       }
 
       if (layer === 'park') {
-        // Park styles (PARK_STYLE_DEFS); unset = classic, the original park furniture
-        switch (t.parkStyle) {
-          case 'town_square': buildTownSquare(lot); break;
-          case 'market_square': buildMarketSquare(lot); break;
-          case 'garden': buildFormalGarden(lot); break;
-          case 'playground': buildPlayground(lot); break;
-          case 'sports': buildSportsCourts(lot); break;
-          case 'beach_boardwalk': buildBeachBoardwalk(lot); break;
-          default: buildParkFurniture(lot);
+        setLotSeason(season, snowyWinter);
+        try {
+          // Park styles (PARK_STYLE_DEFS); unset = classic, the original park furniture
+          switch (t.parkStyle) {
+            case 'town_square': buildTownSquare(lot); break;
+            case 'market_square': buildMarketSquare(lot); break;
+            case 'garden': buildFormalGarden(lot); break;
+            case 'playground': buildPlayground(lot); break;
+            case 'sports': buildSportsCourts(lot); break;
+            case 'beach_boardwalk': buildBeachBoardwalk(lot); break;
+            default: buildParkFurniture(lot);
+          }
+          emitSeasonalParkFeature(lot);
+        } finally {
+          setLotSeason('Summer', false);
         }
       } else {
         const builder = BUILDING_BUILDERS[t.structure as M2BuildingStructureType];
         const ordBits = t.ordLook ?? 0;
+        setLotSeason(season, snowyWinter);
         setLotOrdLook(ordBits);
         try {
           builder(lot);
         } finally {
+          setLotSeason('Summer', false);
           setLotOrdLook(0);
         }
+        emitSpringCafeUmbrellas(lot);
         if (ordBits !== 0) emitOrdinanceDressing(lot, ordBits);
       }
 

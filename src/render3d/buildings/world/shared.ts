@@ -220,7 +220,8 @@ export function emitWindowedBand(
   totalBands: number,
   seed: number,
   forceOneLit = false,
-  office = true
+  office = true,
+  masonry = false
 ): boolean {
   const n = bot.length;
   const grad = 0.94 + 0.10 * (totalBands > 1 ? bandIdx / (totalBands - 1) : 0.5);
@@ -280,10 +281,12 @@ export function emitWindowedBand(
     }
 
     const bays = Math.max(1, Math.min(maxBays, Math.round(edgeLen / targetBayW)));
-    const endPier = Math.min(0.16, Math.max(0.055, 0.022 / edgeLen));
+    const endPier = masonry
+      ? Math.min(0.2, Math.max(0.12, 0.045 / edgeLen))
+      : Math.min(0.16, Math.max(0.055, 0.022 / edgeLen));
     const span = 1 - 2 * endPier;
     const bayStep = span / bays;
-    const halfMul = bays > 1 ? bayStep * 0.16 : 0;
+    const halfMul = bays > 1 ? bayStep * (masonry ? 0.30 : 0.16) : 0;
 
     const emitSeg = (bat: GeoBatch, sA: number, sB: number, col: RGB, eVal: number): void => {
       if (sB - sA < 1e-4) return;
@@ -356,7 +359,7 @@ export function emitWindowedBand(
       const farLit = on && (edgeLitCount > 0 && (floorLitProb > 0.45 || hFar < floorLitProb));
       const farTint = office ? (hFar < 0.55 ? COOL_LIT : litCol) : WARM_LIT;
       // Blend glass slightly toward mullionCol to match visual average of piers + panes at wide zoom
-      const baseFar = mix(office ? glassCol : warmGlassBase, effectiveMul, 0.18);
+      const baseFar = mix(office ? glassCol : warmGlassBase, effectiveMul, masonry ? 0.56 : 0.18);
       const farCol = shade(farLit ? mix(baseFar, farTint, 0.13) : baseFar, sideShade * grad);
       const farE = farLit ? windowEmis(hFar * 0.85, fullFloor) : 0;
       f.quad(glassFar, [b0[0], y0, b0[1]], [b1[0], y0, b1[1]], [t1[0], y1, t1[1]], [t0[0], y1, t0[1]], farCol, farE);
@@ -384,13 +387,16 @@ export function emitCurtainRingStack(
   on: boolean,
   seed: number,
   topCol?: RGB,
-  office = true
+  office = true,
+  masonry = false
 ): number {
   const minBandH = 0.095;
   const maxBandsByH = Math.max(2, Math.round(totalH / minBandH));
   const nBands = Math.max(2, Math.min(bands, maxBandsByH));
   const bandH = totalH / nBands;
-  const spH = Math.max(0.020, Math.min(0.034, bandH * 0.33));
+  const spH = masonry
+    ? Math.max(0.032, Math.min(0.052, bandH * 0.48))
+    : Math.max(0.020, Math.min(0.034, bandH * 0.33));
   const effectiveSpandrel = contrastSpandrel(spandrelCol, glassCol);
 
   let anyLit = false;
@@ -424,7 +430,8 @@ export function emitCurtainRingStack(
       nBands,
       seed,
       isLast && !anyLit,
-      office
+      office,
+      masonry
     );
     if (bandLit) anyLit = true;
 
@@ -449,7 +456,7 @@ export function emitSpireBeacon(
   col: RGB = RED_BEACON
 ): void {
   if (on) {
-    f.cyl(f.b.e, u, y + 0.002, v, r, h, col, 6, r * 0.85, col, 1.45);
+    f.cyl(f.b.e, u, y + 0.002, v, r, h, col, 6, r * 0.85, col, 3.72);
   } else {
     f.cyl(f.b.m, u, y + 0.002, v, r, h, IRON_DARK, 6, r * 0.85);
   }

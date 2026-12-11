@@ -1,3 +1,4 @@
+import { MAX_DESIGN_SEED, isValidDesignSeed } from './designSeed.ts';
 import {
   disposalCapacityPerTick,
   finishLandfillClear,
@@ -801,6 +802,15 @@ function corridorMakesOverpass(
   const py = dx;
   return isSurfaceStreet(t.x + px, t.y + py) && isSurfaceStreet(t.x - px, t.y - py);
 }
+
+/** Gold a lot's Reroll / Pick Architecture costs (free with Infinite Mana). */
+const NON_REDESIGNABLE_STRUCTURES = new Set<string>([
+  'none', 'road', 'bridge', 'rail_track', 'rail_bridge', 'canal', 'drawbridge', 'pedestrian_street',
+  'highway_ramp', 'highway_interchange', 'rail_ramp', 'roundabout', 'toll_booth', 'ruins',
+  'wall', 'gate', 'aqueduct', 'quay', 'water_pipe', 'park',
+]);
+
+export const LOT_DESIGN_COST = 5;
 
 export class WorldState implements WorldContext {
   public static readonly WARFARE_PACING_DEFS = WARFARE_PACING_DEFS;
@@ -1693,6 +1703,44 @@ export class WorldState implements WorldContext {
     evaluateCitySystems(this, { reuseBorders: true });
     this.pushEditHistory('Historic Lock', histCap);
     return nextVal;
+  }
+
+  /**
+   * Rerolls (or sets) the architecture of the finished building at (x, y), the Living Inspector's Reroll / Pick.
+   * `seed` undefined cycles to the next roll, 0 restores the original design. Costs `LOT_DESIGN_COST` gold unless
+   * the player has Infinite Mana; refused on a lot the Mayor does not own, one still under construction, roads,
+   * and when the Mayor cannot pay. Saved with the tile, undoable.
+   */
+  public setLotDesignSeed(x: number, y: number, seed?: number): { ok: boolean; seed: number; reason?: string } {
+    const t = this.tiles[y]?.[x];
+    const chosen = this.getChosenCiv();
+    if (!t || t.ownerCivId !== chosen.id) return { ok: false, seed: 0, reason: 'That lot is not yours.' };
+    if (NON_REDESIGNABLE_STRUCTURES.has(t.structure) || t.buildProgress < 100) {
+      return { ok: false, seed: 0, reason: 'Only a finished building can change its look.' };
+    }
+    if (seed !== undefined && !Number.isFinite(seed)) {
+      return { ok: false, seed: 0, reason: 'Invalid architecture selection.' };
+    }
+    const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
+    const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
+    const origin = this.tiles[oy]?.[ox];
+    if (!origin) return { ok: false, seed: 0, reason: 'That lot is not yours.' };
+    const cur = origin.designSeedSt === origin.structure ? (origin.designSeed ?? 0) : 0;
+    const next = seed === undefined ? (cur >= MAX_DESIGN_SEED ? 0 : cur + 1) : Math.max(0, Math.min(MAX_DESIGN_SEED, Math.floor(seed)));
+    if (next === cur) return { ok: true, seed: cur };
+    if (!this.infiniteMana && chosen.gold < LOT_DESIGN_COST) {
+      return { ok: false, seed: cur, reason: `Redesigning a building costs ${LOT_DESIGN_COST} gold.` };
+    }
+    const { w: mw, h: mh } = getMultiTileSize(origin);
+    const scope: number[] = [];
+    for (let dy = 0; dy < mh; dy++) for (let dx = 0; dx < mw; dx++) if (inBounds(ox + dx, oy + dy)) scope.push((oy + dy) * MAP_SIZE + ox + dx);
+    const cap = captureForEdit(this, scope);
+    if (!this.infiniteMana) chosen.gold -= LOT_DESIGN_COST;
+    origin.designSeed = next > 0 ? next : undefined;
+    origin.designSeedSt = next > 0 ? origin.structure : undefined;
+    for (let dy = 0; dy < mh; dy++) for (let dx = 0; dx < mw; dx++) this.markTileDirty(ox + dx, oy + dy);
+    this.pushEditHistory('Architecture', cap);
+    return { ok: true, seed: next };
   }
 
   public createDistrict(civId = this.chosenCivId, customName?: string): CityDistrict {
@@ -10852,6 +10900,10 @@ export class WorldState implements WorldContext {
         if (t.districtId != null) setExtra('di', t.districtId);
         if (t.retailStock !== undefined) setExtra('rs', t.retailStock);
         if (t.historic) setExtra('hi', 1);
+        if (t.designSeed !== undefined && t.designSeedSt !== undefined) {
+          setExtra('dsd', t.designSeed);
+          setExtra('dst', t.designSeedSt);
+        }
         if (t.breached) setExtra('br', 1);
         if (t.blockaded) setExtra('bl', 1);
         if (t.stockout !== undefined) setExtra('so', t.stockout ? 1 : 0);
@@ -11093,6 +11145,10 @@ export class WorldState implements WorldContext {
           if (ex.di !== undefined) t.districtId = ex.di as number;
           if (ex.rs !== undefined) t.retailStock = ex.rs as number;
           if (ex.hi) t.historic = true;
+          if (isValidDesignSeed(ex.dsd) && typeof ex.dst === 'string' && ex.dst in STRUCTURE_DEFS) {
+            t.designSeed = ex.dsd;
+            t.designSeedSt = ex.dst as StructureType;
+          }
           if (ex.br) t.breached = true;
           if (ex.bl) t.blockaded = true;
           if (ex.so !== undefined) t.stockout = Boolean(ex.so);

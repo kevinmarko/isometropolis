@@ -70,6 +70,7 @@ export const EVENT_STYLE: Readonly<Record<CityEventKind, EventStyle>> = {
   concert: { glow: { r: 1.5, g: 0.45, b: 1.55 }, crowd: 0.8, beams: 6, fireworks: true },
   parade: { glow: { r: 1.6, g: 0.75, b: 0.35 }, crowd: 0, beams: 0, fireworks: true },
   exhibition: { glow: { r: 0.6, g: 1.2, b: 1.5 }, crowd: 0.3, beams: 2, fireworks: false },
+  harbor_fireworks: { glow: { r: 0.45, g: 1.25, b: 1.9 }, crowd: 0.45, beams: 4, fireworks: true },
 };
 
 /** Festive colours (HDR) for fireworks, confetti and bunting. */
@@ -713,6 +714,11 @@ export function buntingLayout(poly: Polyline): Float32Array {
 export function fireworkLevel(ev: FxEvent, shown: number): number {
   if (!EVENT_STYLE[ev.kind].fireworks) return 0;
   const p = clamp01(shown);
+  if (ev.kind === 'harbor_fireworks') {
+    if (ev.phase === 'live') return 0.85 + 0.15 * smooth(0.2, 0.8, p);
+    if (ev.phase === 'egress' && p < 0.5) return 0.65;
+    return 0;
+  }
   if (ev.kind === 'concert') {
     if (ev.phase === 'live') return 0.55 + 0.45 * smooth(0.3, 0.9, p);
     return 0;

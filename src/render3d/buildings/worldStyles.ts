@@ -5,6 +5,7 @@
  * Pure deterministic builders using reserved salts 461–469. All emissive faces are strictly gated on
  * `lit > 0 && !boarded`, and all facade projections keep clean offsets so zero coplanar faces z-fight.
  */
+import { seededR } from './designSeed.ts';
 import type { DistrictArchTheme, StructureType } from '../../types.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { RGB, rgb, shade } from '../geoKit.ts';
@@ -364,6 +365,72 @@ import {
   buildSolarWaterGardenLoft,
   buildSolarWindSpire,
 } from './world/solarpunkBuildings.ts';
+import {
+  buildLondonBelgraviaCrescent,
+  buildLondonBloomsburySquareBlock,
+  buildLondonCanaryClockTower,
+  buildLondonCheesegraterWedge,
+  buildLondonChelseaTownhouse,
+  buildLondonClockSpireTower,
+  buildLondonGeorgianTerrace,
+  buildLondonGherkinDiagrid,
+  buildLondonKensingtonMansion,
+  buildLondonLeadenhallHall,
+  buildLondonMayfairMews,
+  buildLondonNeoGothicExchange,
+  buildLondonPortlandStoneTower,
+  buildLondonRedBrickArcade,
+  buildLondonShardGlassSpire,
+  buildLondonSohoCornerHouse,
+  buildLondonStPaulDomeTower,
+  buildLondonVictorianIronTower,
+  buildLondonVictorianPub,
+  buildLondonWalkieTalkieCurve,
+} from './world/londonVictorianBuildings.ts';
+import {
+  buildVenetianAdriaticTower,
+  buildVenetianBuranoRow,
+  buildVenetianCampanileBelfry,
+  buildVenetianCanalCourtyard,
+  buildVenetianDoganaDomeTower,
+  buildVenetianDogeResidence,
+  buildVenetianFondacoCottage,
+  buildVenetianGothicPalazzo,
+  buildVenetianGrandCanalCrown,
+  buildVenetianLagoonSpire,
+  buildVenetianLidoColonnadeTower,
+  buildVenetianLoggiaExchange,
+  buildVenetianMarbleLighthouseTower,
+  buildVenetianMuranoGlassTower,
+  buildVenetianOchreCanalHouse,
+  buildVenetianPorticoBlock,
+  buildVenetianRialtoOsteria,
+  buildVenetianSanMarcoArcade,
+  buildVenetianTerracottaBellTower,
+  buildVenetianVenetoArchedTower,
+} from './world/venetianWaterfrontBuildings.ts';
+import {
+  buildNeoSeoulApgujeongFlats,
+  buildNeoSeoulCheonggyeSkybridge,
+  buildNeoSeoulCyberDiagrid,
+  buildNeoSeoulDongdaemunCurve,
+  buildNeoSeoulEuljiroShop,
+  buildNeoSeoulGangnamMediaBlock,
+  buildNeoSeoulHanRiverCrown,
+  buildNeoSeoulHanokNeon,
+  buildNeoSeoulHongdaeCafe,
+  buildNeoSeoulItaewonVilla,
+  buildNeoSeoulLotteSpire,
+  buildNeoSeoulMapoNeonTerrace,
+  buildNeoSeoulMyeongdongArcade,
+  buildNeoSeoulNamsanHoloTower,
+  buildNeoSeoulNeonArcology,
+  buildNeoSeoulPulseMonolith,
+  buildNeoSeoulSeongsuLoft,
+  buildNeoSeoulSynthApex,
+  buildNeoSeoulYeouidoFinBlade,
+  buildNeoSeoulYongsanTechHub,
+} from './world/neoSeoulBuildings.ts';
 
 export {
   buildNordicAaltoBrick,
@@ -1366,6 +1433,9 @@ export const WORLD_STYLE_THEMES: ReadonlySet<DistrictArchTheme> = new Set<Distri
   'brick_art_deco',
   'glass_metropolis',
   'living_pantheon',
+  'london_victorian',
+  'venetian_waterfront',
+  'neo_seoul_cyberpunk',
 ]);
 
 export interface WorldStyleBuilderEntry {
@@ -1727,6 +1797,72 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'solarCascadingOasis', label: 'Asymmetric Green-Terrace Oasis Tower', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarCascadingOasis, st: 'apartment' },
   { name: 'solarBiophilicTwin', label: 'Twin Mass-Timber Sky-Forest Towers', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarBiophilicTwin, st: 'office_tower' },
   { name: 'solarEmeraldSpire', label: 'Glulam-Diagrid & Botanical Dome Spire', city: 'Living Pantheon Solarpunk', density: 3, skyscraper: true, theme: 'living_pantheon', fn: buildSolarEmeraldSpire, st: 'office_tower' },
+
+  // ======================== 9. London Victorian & City Skyline (20: 4 D1 + 6 D2 + 10 D3)
+  { name: 'londonGeorgianTerrace', label: 'Georgian Brick & Stucco Terrace', city: 'London', density: 1, skyscraper: false, theme: 'london_victorian', fn: buildLondonGeorgianTerrace, st: 'house' },
+  { name: 'londonVictorianPub', label: 'Victorian Corner Gin-Palace Pub', city: 'London', density: 1, skyscraper: false, theme: 'london_victorian', fn: buildLondonVictorianPub, st: 'tavern' },
+  { name: 'londonMayfairMews', label: 'Mayfair Cobble Carriage Mews', city: 'London', density: 1, skyscraper: false, theme: 'london_victorian', fn: buildLondonMayfairMews, st: 'market' },
+  { name: 'londonChelseaTownhouse', label: 'Chelsea Bay-Window Townhouse', city: 'London', density: 1, skyscraper: false, theme: 'london_victorian', fn: buildLondonChelseaTownhouse, st: 'house' },
+  { name: 'londonKensingtonMansion', label: 'Kensington Red-Brick Mansion Block', city: 'London', density: 2, skyscraper: false, theme: 'london_victorian', fn: buildLondonKensingtonMansion, st: 'apartment' },
+  { name: 'londonRedBrickArcade', label: 'Burlington Glass-Vaulted Arcade', city: 'London', density: 2, skyscraper: false, theme: 'london_victorian', fn: buildLondonRedBrickArcade, st: 'emporium' },
+  { name: 'londonLeadenhallHall', label: 'Leadenhall Cast-Iron Market Hall', city: 'London', density: 2, skyscraper: false, theme: 'london_victorian', fn: buildLondonLeadenhallHall, st: 'bank' },
+  { name: 'londonBelgraviaCrescent', label: 'Belgravia Portico Stucco Crescent', city: 'London', density: 2, skyscraper: false, theme: 'london_victorian', fn: buildLondonBelgraviaCrescent, st: 'villa' },
+  { name: 'londonSohoCornerHouse', label: 'Soho Mansard Corner House', city: 'London', density: 2, skyscraper: false, theme: 'london_victorian', fn: buildLondonSohoCornerHouse, st: 'townhouse' },
+  { name: 'londonBloomsburySquareBlock', label: 'Bloomsbury Georgian Square Block', city: 'London', density: 2, skyscraper: false, theme: 'london_victorian', fn: buildLondonBloomsburySquareBlock, st: 'apartment' },
+  { name: 'londonClockSpireTower', label: 'Westminster Neo-Gothic Clock Spire', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonClockSpireTower, st: 'office_tower' },
+  { name: 'londonNeoGothicExchange', label: 'Bishopsgate Gothic Brick Exchange', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonNeoGothicExchange, st: 'office_tower' },
+  { name: 'londonPortlandStoneTower', label: 'Portland Stone Cupola Tower', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonPortlandStoneTower, st: 'office_tower' },
+  { name: 'londonGherkinDiagrid', label: 'St Mary Axe Bullet Diagrid Tower', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonGherkinDiagrid, st: 'office_tower' },
+  { name: 'londonShardGlassSpire', label: 'Southwark Crystal Glass Shard', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonShardGlassSpire, st: 'office_tower' },
+  { name: 'londonCheesegraterWedge', label: 'Leadenhall Sloped Steel Wedge', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonCheesegraterWedge, st: 'office_tower' },
+  { name: 'londonWalkieTalkieCurve', label: 'Fenchurch Sky-Garden Flared Tower', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonWalkieTalkieCurve, st: 'office_tower' },
+  { name: 'londonStPaulDomeTower', label: 'Ludgate Baroque Lead-Dome Tower', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonStPaulDomeTower, st: 'office_tower' },
+  { name: 'londonCanaryClockTower', label: 'Docklands Pyramid-Crown Obelisk', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonCanaryClockTower, st: 'office_tower' },
+  { name: 'londonVictorianIronTower', label: 'St Pancras Gothic Revival Spire', city: 'London', density: 3, skyscraper: true, theme: 'london_victorian', fn: buildLondonVictorianIronTower, st: 'apartment' },
+
+  // ======================== 10. Venetian & Adriatic Waterfront (20: 4 D1 + 6 D2 + 10 D3)
+  { name: 'venetianOchreCanalHouse', label: 'Dorsoduro Ochre Canal House', city: 'Venice', density: 1, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianOchreCanalHouse, st: 'house' },
+  { name: 'venetianFondacoCottage', label: 'Coral Stucco Fondaco Cottage', city: 'Venice', density: 1, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianFondacoCottage, st: 'market' },
+  { name: 'venetianRialtoOsteria', label: 'Rialto Waterfront Osteria', city: 'Venice', density: 1, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianRialtoOsteria, st: 'tavern' },
+  { name: 'venetianBuranoRow', label: 'Burano Painted Fisherman Row', city: 'Venice', density: 1, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianBuranoRow, st: 'house' },
+  { name: 'venetianGothicPalazzo', label: 'Grand Canal Venetian Gothic Palazzo', city: 'Venice', density: 2, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianGothicPalazzo, st: 'villa' },
+  { name: 'venetianPorticoBlock', label: 'Istrian Stone Portico Block', city: 'Venice', density: 2, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianPorticoBlock, st: 'apartment' },
+  { name: 'venetianLoggiaExchange', label: 'Byzantine Copper-Dome Loggia', city: 'Venice', density: 2, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianLoggiaExchange, st: 'bank' },
+  { name: 'venetianDogeResidence', label: 'Polychrome Marble Doge Residence', city: 'Venice', density: 2, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianDogeResidence, st: 'townhouse' },
+  { name: 'venetianSanMarcoArcade', label: 'San Marco Triple-Dome Galleria', city: 'Venice', density: 2, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianSanMarcoArcade, st: 'emporium' },
+  { name: 'venetianCanalCourtyard', label: 'Cannaregio Terracotta Courtyard', city: 'Venice', density: 2, skyscraper: false, theme: 'venetian_waterfront', fn: buildVenetianCanalCourtyard, st: 'apartment' },
+  { name: 'venetianCampanileBelfry', label: 'San Marco Campanile Bell Tower', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianCampanileBelfry, st: 'office_tower' },
+  { name: 'venetianAdriaticTower', label: 'Adriatic Ochre Terraced Tower', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianAdriaticTower, st: 'office_tower' },
+  { name: 'venetianLagoonSpire', label: 'Lagoon Istrian-Stone Spire', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianLagoonSpire, st: 'office_tower' },
+  { name: 'venetianTerracottaBellTower', label: 'Frari Terracotta Belfry Tower', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianTerracottaBellTower, st: 'apartment' },
+  { name: 'venetianMarbleLighthouseTower', label: 'Punta della Dogana Lantern Tower', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianMarbleLighthouseTower, st: 'office_tower' },
+  { name: 'venetianVenetoArchedTower', label: 'Veneto Pink-Marble Arched Tower', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianVenetoArchedTower, st: 'office_tower' },
+  { name: 'venetianDoganaDomeTower', label: 'Salute Copper-Cupola Waterfront Tower', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianDoganaDomeTower, st: 'office_tower' },
+  { name: 'venetianMuranoGlassTower', label: 'Murano Twisted Lagoon-Glass Tower', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianMuranoGlassTower, st: 'office_tower' },
+  { name: 'venetianLidoColonnadeTower', label: 'Lido Stepped Colonnade Tower', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianLidoColonnadeTower, st: 'apartment' },
+  { name: 'venetianGrandCanalCrown', label: 'Grand Canal Marble Crown Tower', city: 'Venice', density: 3, skyscraper: true, theme: 'venetian_waterfront', fn: buildVenetianGrandCanalCrown, st: 'office_tower' },
+
+  // ======================== 11. Cyberpunk / Neo-Seoul Skyline (20: 4 D1 + 6 D2 + 10 D3)
+  { name: 'neoSeoulHanokNeon', label: 'Bukchon Neon-Eaved Hanok', city: 'Neo-Seoul', density: 1, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulHanokNeon, st: 'house' },
+  { name: 'neoSeoulEuljiroShop', label: 'Euljiro Cyber-Alley Shopfront', city: 'Neo-Seoul', density: 1, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulEuljiroShop, st: 'market' },
+  { name: 'neoSeoulHongdaeCafe', label: 'Hongdae Holo-Glass Night Café', city: 'Neo-Seoul', density: 1, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulHongdaeCafe, st: 'tavern' },
+  { name: 'neoSeoulItaewonVilla', label: 'Itaewon Cantilevered Cyber Villa', city: 'Neo-Seoul', density: 1, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulItaewonVilla, st: 'house' },
+  { name: 'neoSeoulSeongsuLoft', label: 'Seongsu Slate & Neon Loft', city: 'Neo-Seoul', density: 2, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulSeongsuLoft, st: 'apartment' },
+  { name: 'neoSeoulGangnamMediaBlock', label: 'Gangnam Holo-Billboard Block', city: 'Neo-Seoul', density: 2, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulGangnamMediaBlock, st: 'emporium' },
+  { name: 'neoSeoulMyeongdongArcade', label: 'Myeongdong Double-Neon Arcade', city: 'Neo-Seoul', density: 2, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulMyeongdongArcade, st: 'emporium' },
+  { name: 'neoSeoulApgujeongFlats', label: 'Apgujeong Violet-Trim Residences', city: 'Neo-Seoul', density: 2, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulApgujeongFlats, st: 'townhouse' },
+  { name: 'neoSeoulYongsanTechHub', label: 'Yongsan Octagonal Holo-Hub', city: 'Neo-Seoul', density: 2, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulYongsanTechHub, st: 'bank' },
+  { name: 'neoSeoulMapoNeonTerrace', label: 'Mapo Neo-Hanok Terrace Block', city: 'Neo-Seoul', density: 2, skyscraper: false, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulMapoNeonTerrace, st: 'villa' },
+  { name: 'neoSeoulLotteSpire', label: 'Jamsil Tapered Cyber Spire', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulLotteSpire, st: 'office_tower' },
+  { name: 'neoSeoulDongdaemunCurve', label: 'Dongdaemun Twisting Titanium Tower', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulDongdaemunCurve, st: 'office_tower' },
+  { name: 'neoSeoulNamsanHoloTower', label: 'Namsan Holographic Observation Spire', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulNamsanHoloTower, st: 'office_tower' },
+  { name: 'neoSeoulCheonggyeSkybridge', label: 'Cheonggye Twin Cyber Skybridge', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulCheonggyeSkybridge, st: 'office_tower' },
+  { name: 'neoSeoulCyberDiagrid', label: 'Teheran-ro Neon Diagrid Tower', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulCyberDiagrid, st: 'office_tower' },
+  { name: 'neoSeoulYeouidoFinBlade', label: 'Yeouido Amber-Fin Blade Tower', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulYeouidoFinBlade, st: 'office_tower' },
+  { name: 'neoSeoulSynthApex', label: 'Gangnam Stepped Synth Apex', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulSynthApex, st: 'office_tower' },
+  { name: 'neoSeoulNeonArcology', label: 'Songdo Stepped Neon Arcology', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulNeonArcology, st: 'apartment' },
+  { name: 'neoSeoulPulseMonolith', label: 'Seocho Tri-Band Pulse Monolith', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulPulseMonolith, st: 'apartment' },
+  { name: 'neoSeoulHanRiverCrown', label: 'Han River Neo-Pagoda Megatower', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulHanRiverCrown, st: 'office_tower' },
 ];
 
 const ENTRY_BY_NAME: Readonly<Record<string, WorldStyleBuilderEntry>> = Object.fromEntries(
@@ -2276,6 +2412,36 @@ function selectEntryForTheme(
       }
       return null;
 
+    case 'london_victorian':
+      if (st === 'house') return pickFromNames(['londonGeorgianTerrace', 'londonChelseaTownhouse', 'londonSohoCornerHouse', 'londonBelgraviaCrescent', 'londonKensingtonMansion'], r463);
+      if (st === 'market' || st === 'tavern') return pickFromNames(['londonMayfairMews', 'londonVictorianPub', 'londonGeorgianTerrace', 'londonChelseaTownhouse', 'londonRedBrickArcade'], r463);
+      if (st === 'townhouse' || st === 'villa') return pickFromNames(['londonSohoCornerHouse', 'londonBelgraviaCrescent', 'londonKensingtonMansion', 'londonBloomsburySquareBlock', 'londonChelseaTownhouse'], r463);
+      if (st === 'bank') return pickFromNames(['londonLeadenhallHall', 'londonRedBrickArcade', 'londonNeoGothicExchange', 'londonPortlandStoneTower', 'londonCanaryClockTower'], r463);
+      if (st === 'emporium') return pickFromNames(tall ? ['londonRedBrickArcade', 'londonLeadenhallHall', 'londonGherkinDiagrid', 'londonWalkieTalkieCurve', 'londonCheesegraterWedge'] : ['londonRedBrickArcade', 'londonLeadenhallHall', 'londonSohoCornerHouse', 'londonKensingtonMansion', 'londonBelgraviaCrescent', 'londonBloomsburySquareBlock'], r463);
+      if (st === 'apartment') return pickFromNames(tall ? ['londonVictorianIronTower', 'londonPortlandStoneTower', 'londonWalkieTalkieCurve', 'londonStPaulDomeTower', 'londonClockSpireTower'] : ['londonKensingtonMansion', 'londonBloomsburySquareBlock', 'londonBelgraviaCrescent', 'londonSohoCornerHouse', 'londonRedBrickArcade', 'londonLeadenhallHall'], r463);
+      if (st === 'office_tower' || st === 'stock_exchange') return pickFromNames(['londonClockSpireTower', 'londonNeoGothicExchange', 'londonPortlandStoneTower', 'londonGherkinDiagrid', 'londonShardGlassSpire', 'londonCheesegraterWedge', 'londonWalkieTalkieCurve', 'londonStPaulDomeTower', 'londonCanaryClockTower', 'londonVictorianIronTower'], r463);
+      return null;
+
+    case 'venetian_waterfront':
+      if (st === 'house') return pickFromNames(['venetianOchreCanalHouse', 'venetianBuranoRow', 'venetianDogeResidence', 'venetianGothicPalazzo', 'venetianPorticoBlock'], r463);
+      if (st === 'market' || st === 'tavern') return pickFromNames(['venetianFondacoCottage', 'venetianRialtoOsteria', 'venetianOchreCanalHouse', 'venetianBuranoRow', 'venetianSanMarcoArcade'], r463);
+      if (st === 'townhouse' || st === 'villa') return pickFromNames(['venetianDogeResidence', 'venetianGothicPalazzo', 'venetianPorticoBlock', 'venetianCanalCourtyard', 'venetianOchreCanalHouse'], r463);
+      if (st === 'bank') return pickFromNames(['venetianLoggiaExchange', 'venetianSanMarcoArcade', 'venetianGrandCanalCrown', 'venetianDoganaDomeTower', 'venetianVenetoArchedTower'], r463);
+      if (st === 'emporium') return pickFromNames(tall ? ['venetianSanMarcoArcade', 'venetianLoggiaExchange', 'venetianAdriaticTower', 'venetianMuranoGlassTower', 'venetianGrandCanalCrown'] : ['venetianSanMarcoArcade', 'venetianLoggiaExchange', 'venetianGothicPalazzo', 'venetianDogeResidence', 'venetianPorticoBlock', 'venetianCanalCourtyard'], r463);
+      if (st === 'apartment') return pickFromNames(tall ? ['venetianTerracottaBellTower', 'venetianLidoColonnadeTower', 'venetianAdriaticTower', 'venetianVenetoArchedTower', 'venetianGrandCanalCrown'] : ['venetianPorticoBlock', 'venetianCanalCourtyard', 'venetianGothicPalazzo', 'venetianDogeResidence', 'venetianLoggiaExchange', 'venetianSanMarcoArcade'], r463);
+      if (st === 'office_tower' || st === 'stock_exchange') return pickFromNames(['venetianCampanileBelfry', 'venetianAdriaticTower', 'venetianLagoonSpire', 'venetianTerracottaBellTower', 'venetianMarbleLighthouseTower', 'venetianVenetoArchedTower', 'venetianDoganaDomeTower', 'venetianMuranoGlassTower', 'venetianLidoColonnadeTower', 'venetianGrandCanalCrown'], r463);
+      return null;
+
+    case 'neo_seoul_cyberpunk':
+      if (st === 'house') return pickFromNames(['neoSeoulHanokNeon', 'neoSeoulItaewonVilla', 'neoSeoulApgujeongFlats', 'neoSeoulMapoNeonTerrace', 'neoSeoulSeongsuLoft'], r463);
+      if (st === 'market' || st === 'tavern') return pickFromNames(['neoSeoulEuljiroShop', 'neoSeoulHongdaeCafe', 'neoSeoulHanokNeon', 'neoSeoulItaewonVilla', 'neoSeoulMyeongdongArcade'], r463);
+      if (st === 'townhouse' || st === 'villa') return pickFromNames(['neoSeoulApgujeongFlats', 'neoSeoulMapoNeonTerrace', 'neoSeoulSeongsuLoft', 'neoSeoulGangnamMediaBlock', 'neoSeoulItaewonVilla'], r463);
+      if (st === 'bank') return pickFromNames(['neoSeoulYongsanTechHub', 'neoSeoulGangnamMediaBlock', 'neoSeoulLotteSpire', 'neoSeoulSynthApex', 'neoSeoulCyberDiagrid'], r463);
+      if (st === 'emporium') return pickFromNames(tall ? ['neoSeoulGangnamMediaBlock', 'neoSeoulMyeongdongArcade', 'neoSeoulCheonggyeSkybridge', 'neoSeoulDongdaemunCurve', 'neoSeoulHanRiverCrown'] : ['neoSeoulGangnamMediaBlock', 'neoSeoulMyeongdongArcade', 'neoSeoulYongsanTechHub', 'neoSeoulSeongsuLoft', 'neoSeoulApgujeongFlats', 'neoSeoulMapoNeonTerrace'], r463);
+      if (st === 'apartment') return pickFromNames(tall ? ['neoSeoulNeonArcology', 'neoSeoulPulseMonolith', 'neoSeoulCheonggyeSkybridge', 'neoSeoulSynthApex', 'neoSeoulHanRiverCrown'] : ['neoSeoulSeongsuLoft', 'neoSeoulApgujeongFlats', 'neoSeoulMapoNeonTerrace', 'neoSeoulYongsanTechHub', 'neoSeoulGangnamMediaBlock', 'neoSeoulMyeongdongArcade'], r463);
+      if (st === 'office_tower' || st === 'stock_exchange') return pickFromNames(['neoSeoulLotteSpire', 'neoSeoulDongdaemunCurve', 'neoSeoulNamsanHoloTower', 'neoSeoulCheonggyeSkybridge', 'neoSeoulCyberDiagrid', 'neoSeoulYeouidoFinBlade', 'neoSeoulSynthApex', 'neoSeoulNeonArcology', 'neoSeoulPulseMonolith', 'neoSeoulHanRiverCrown'], r463);
+      return null;
+
     default:
       return null;
   }
@@ -2330,9 +2496,11 @@ export function describeExplicitWorldStyleBuilding(
   w: number,
   h: number,
   level: number,
-  theme: DistrictArchTheme
+  theme: DistrictArchTheme,
+  seed = 0
 ): { label: string; city: string; skyscraper: boolean } | null {
   if (!WORLD_STYLE_THEMES.has(theme)) return null;
-  const entry = selectEntryForTheme(theme, st, tx, ty, level, w * h);
+  // A rerolled lot uses the seeded dice exactly as pickExplicitWorldStyleVariant does (a custom `r463` bypasses the lattice).
+  const entry = selectEntryForTheme(theme, st, tx, ty, level, w * h, seed ? seededR(tx, ty, seed)(463) : undefined);
   return entry ? { label: entry.label, city: entry.city, skyscraper: entry.skyscraper } : null;
 }
