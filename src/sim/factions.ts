@@ -587,6 +587,20 @@ export function evaluateCivilizationFactions(
     ecologistsEq += Math.min(16, scan.parksAndBiodomes * 3);
     ecoPos.push('parks & biodomes');
   }
+  if (ordinances.congestion_pricing) {
+    commutersEq -= 9;
+    commuterNeg.push('Congestion Pricing charges');
+  }
+  if (ordinances.green_roof_mandate) {
+    ecologistsEq += 8;
+    ecoPos.push('Green Roof Mandate');
+    merchantsEq -= 3;
+    merchantNeg.push('green-roof compliance costs');
+  }
+  if (ordinances.nightlife_24h) {
+    merchantsEq += 8;
+    merchantPos.push('24-Hour Nightlife');
+  }
   if (ordinances.clean_air) {
     ecologistsEq += 11;
     ecoPos.push('Clean Air ordinance');

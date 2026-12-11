@@ -1148,7 +1148,11 @@ export class HudView {
       (ord?.clean_air ? 2 : 0) |
       (ord?.night_markets ? 4 : 0) |
       (ord?.free_clinics ? 8 : 0) |
-      (ord?.zero_waste ? 16 : 0);
+      (ord?.zero_waste ? 16 : 0) |
+      (ord?.congestion_pricing ? 32 : 0) |
+      (ord?.green_roof_mandate ? 64 : 0) |
+      (ord?.nightlife_24h ? 128 : 0) |
+      (ord?.historic_zone ? 256 : 0);
     const b = chosen.budget;
     const budgetMask = b
       ? (b.roadsTransit << 24) | (b.firePolice << 16) | (b.educationHealth << 8) | b.utilities

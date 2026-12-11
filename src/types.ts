@@ -842,7 +842,16 @@ export interface InvasionEvent {
   /** True once the leader bounty / repel spoils were handled. Undefined in legacy saves. */
   spoilsAwarded?: boolean;
 }
-export type CityOrdinanceId = 'transit_subsidy' | 'clean_air' | 'night_markets' | 'free_clinics' | 'zero_waste';
+export type CityOrdinanceId =
+  | 'transit_subsidy'
+  | 'clean_air'
+  | 'night_markets'
+  | 'free_clinics'
+  | 'zero_waste'
+  | 'congestion_pricing'
+  | 'green_roof_mandate'
+  | 'nightlife_24h'
+  | 'historic_zone';
 export type DepartmentBudgetId = 'roadsTransit' | 'firePolice' | 'educationHealth' | 'utilities';
 
 export interface DepartmentBudget {
@@ -913,11 +922,13 @@ export interface CivicDilemmaChoice {
   goldCost?: number;
   faithCost?: number;
   factionDeltas?: Partial<Record<FactionId, number>>;
+  /** Choosing this enacts the ordinance (Mayor's Council ordinance dilemmas, sim/councilOrdinances.ts). */
+  ordinanceId?: CityOrdinanceId;
 }
 
 export interface CivicDilemma {
   id: string;
-  kind: 'worlds_fair' | 'grand_festival' | 'merchant_armada' | CouncilCrisisKind;
+  kind: 'worlds_fair' | 'grand_festival' | 'merchant_armada' | 'ordinance' | CouncilCrisisKind;
   title: string;
   description: string;
   choices: CivicDilemmaChoice[];

@@ -521,7 +521,7 @@ export function evaluateNeighborhoods(
 
     const age = Math.max(0, currentYear - (t.builtYear ?? currentYear));
 
-    if (advanceTick && district?.policies.historicPreservation && age >= 10 && !t.historic) {
+    if (advanceTick && (district?.policies.historicPreservation || civ.ordinances?.historic_zone) && age >= 10 && !t.historic) {
       t.historic = true;
       syncHistoric = true;
     }

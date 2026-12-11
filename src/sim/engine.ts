@@ -278,6 +278,7 @@ import {
   toggleTradeSanction,
 } from './envoysAndCharters.ts';
 import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './scenarios.ts';
+import { evaluateOrdinanceDilemma } from './councilOrdinances.ts';
 import {
   applyTerraformTool,
   castDivinePower,
@@ -1305,7 +1306,10 @@ export class WorldState implements WorldContext {
     if (dilemma.isCrisis) {
       applyCouncilCrisisResolution(this, chosen, dilemma, choice, 1);
     } else {
-      if (choice.id === 'host_grand_pavilion') {
+      if (choice.ordinanceId) {
+        // Mayor's Council ordinance question: voting it in switches the ordinance on (see sim/councilOrdinances.ts).
+        if (!chosen.ordinances?.[choice.ordinanceId]) this.toggleOrdinance(chosen.id, choice.ordinanceId);
+      } else if (choice.id === 'host_grand_pavilion') {
         chosen.knowledge += 45;
         this.addFaith(25);
         chosen.residents += 4;
@@ -4655,6 +4659,19 @@ export class WorldState implements WorldContext {
             chosenNow.capital ?? undefined
           );
         }
+      }
+    }
+
+    if (!this.activeDilemma && chosenNow.isAlive) {
+      const ordinanceQuestion = evaluateOrdinanceDilemma(this, chosenNow, systemsByCiv.get(chosenNow.id));
+      if (ordinanceQuestion) {
+        this.pendingDilemmas.push(ordinanceQuestion);
+        this.activeDilemma = this.pendingDilemmas[0] ?? null;
+        this.addChronicle(
+          `🏛️ MAYOR'S COUNCIL: ${ordinanceQuestion.title} awaits your vote!`,
+          'info',
+          chosenNow.capital ?? undefined
+        );
       }
     }
 
