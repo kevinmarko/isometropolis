@@ -132,7 +132,7 @@ import { CurvePreview3D } from './render3d/curvePreview3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
-import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
+import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera, type GroundOffset } from './render3d/cameraTween.ts';
 import { WATER_Y, groundHeightAt } from './render3d/coords3d.ts';
 import { getRoadDeckHeightAt } from './render3d/roads/splines.ts';
 import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from './render3d/terrainField.ts';
@@ -456,6 +456,7 @@ followCam.setProceduralTracker((kind, x, z) => {
 
 // ---- ux-tooling state: smooth rotation, day speed, 3D overlays, click inspection, tour
 const rotTween = new RotationTween();
+const viewOffsetScratch: GroundOffset = { x: 0, z: 0 };
 let rotTweenMs = ROTATION_TWEEN_MS; // debug: __isoDebug.ux.setRotateMs() stretches it for tests
 let daySpeed = 1;
 let dataOverlays: DataOverlays3D | null = null;
@@ -499,7 +500,7 @@ function syncHudPlannerToggles(): void {
   hud.autoGridSwitch.checked = state.autoZoneGridRoads;
   hud.syncRoadAutoZoneSelection(state.roadAutoZone);
   hud.syncRoadCurveMode(dragCurveMode, activeTool);
-  hud.syncCompassAndGrid(getCameraRotation(cam), gridMode);
+  hud.syncCompassAndGrid(getCameraRotation(cam), gridMode, rotTween.yawAt(performance.now()));
 }
 
 /**
@@ -637,23 +638,53 @@ function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
 }
 
 function rotateCamera(deltaSteps: -1 | 1, quiet = false): void {
+  // Cancel any active camera flight before rotating: flight endpoints live in the old rotation's view-grid space
+  // and would otherwise yank the camera away on the next frame.
+  flight = null;
   const prevRot = getCameraRotation(cam);
   const prevTarget = cameraLookTarget(cam);
   const nextRot = rotateCameraBy(cam, deltaSteps, state.tiles, viewportW, viewportH, getTerrainMeshCache());
-  // cam.rotation is already final (state + 2D maths exact); the 3D view swings (and pans) there over ~300 ms.
+  // cam.rotation is already final (state + 2D maths exact); the 3D view swings (and pans) there over ~340 ms.
   if (renderer3d && viewLayer === 'surface' && !prefersReducedMotion()) {
     rotTween.start(prevRot, nextRot, performance.now(), rotTweenMs, prevTarget, cameraLookTarget(cam));
   } else rotTween.cancel();
   if (quiet) return;
-  hud.syncCompassAndGrid(nextRot, gridMode);
+  hud.syncCompassAndGrid(nextRot, gridMode, rotTween.yawAt(performance.now()));
   const heading = getCompassHeadingLabel(nextRot);
   hud.announce(`Rotated camera 90° — Compass ${heading.full}`);
   sound.playClick();
 }
 
+function resetCameraNorth(): void {
+  const curRot = getCameraRotation(cam);
+  const steps = shortestRotationSteps(curRot, 0);
+  if (steps === 0) {
+    // Already logically at North: let any in-progress swing finish, or give gentle feedback if settled.
+    if (!rotTween.active(performance.now())) {
+      hud.nudgeCompass();
+      hud.announce('Compass already facing North');
+      sound.playClick();
+    }
+    return;
+  }
+  if (steps === -1) {
+    rotateCamera(-1, true);
+  } else if (steps === 1) {
+    rotateCamera(1, true);
+  } else {
+    // 180° return: if already mid-swing, unwind in the direction that takes the shorter arc back to North.
+    const dir: -1 | 1 = rotTween.yawAt(performance.now()) < 0 ? -1 : 1;
+    rotateCamera(dir, true);
+    rotateCamera(dir, true);
+  }
+  hud.syncCompassAndGrid(getCameraRotation(cam), gridMode, rotTween.yawAt(performance.now()));
+  hud.announce('Reset camera — Compass North-Top (0°)');
+  sound.playClick();
+}
+
 function cycleSurveyGrid(): void {
   gridMode = gridMode === 'build' ? 'full' : gridMode === 'full' ? 'off' : 'build';
-  hud.syncCompassAndGrid(getCameraRotation(cam), gridMode);
+  hud.syncCompassAndGrid(getCameraRotation(cam), gridMode, rotTween.yawAt(performance.now()));
   const label =
     gridMode === 'off' ? 'Survey grid off' : gridMode === 'full' ? 'Full survey grid on' : 'Build halo survey grid';
   hud.announce(label);
@@ -915,6 +946,8 @@ function resetUiForNewWorld(): void {
   closeLineBuilder();
   closeBuildingInspect();
   modals.resetTransientModals();
+  rotTween.cancel();
+  flight = null;
   followCam.stop();
   syncFollowCamUI();
   hud.resetInvasionDismissal();
@@ -3057,20 +3090,45 @@ document.getElementById('ticker-msg-btn')!.addEventListener('click', (e) => {
   }
 });
 
-document.getElementById('btn-rot-left')!.addEventListener('click', () => rotateCamera(-1));
-document.getElementById('btn-rot-right')!.addEventListener('click', () => rotateCamera(1));
-document.getElementById('btn-grid-mode')!.addEventListener('click', cycleSurveyGrid);
+const blurIfPointerClick = (e: MouseEvent): void => {
+  // Pointer clicks (detail > 0) release focus back to the map so WASD / Q / E / Space stay live;
+  // keyboard activation (Enter / Space -> detail === 0) preserves toolbar focus.
+  if (e.detail > 0) (e.currentTarget as HTMLElement | null)?.blur();
+};
+document.getElementById('btn-rot-left')!.addEventListener('click', (e) => {
+  rotateCamera(-1);
+  blurIfPointerClick(e);
+});
+document.getElementById('compass-readout')?.addEventListener('click', (e) => {
+  resetCameraNorth();
+  blurIfPointerClick(e);
+});
+document.getElementById('btn-rot-right')!.addEventListener('click', (e) => {
+  rotateCamera(1);
+  blurIfPointerClick(e);
+});
+document.getElementById('btn-grid-mode')!.addEventListener('click', (e) => {
+  cycleSurveyGrid();
+  blurIfPointerClick(e);
+});
 
-document.getElementById('btn-zoom-in')!.addEventListener('click', () => {
+document.getElementById('btn-zoom-in')!.addEventListener('click', (e) => {
+  flight = null;
   zoomAtScreenPoint(cam, cam.zoom * 1.2, viewportW / 2, viewportH / 2, viewportW, viewportH);
+  blurIfPointerClick(e);
 });
-document.getElementById('btn-zoom-out')!.addEventListener('click', () => {
+document.getElementById('btn-zoom-out')!.addEventListener('click', (e) => {
+  flight = null;
   zoomAtScreenPoint(cam, cam.zoom / 1.2, viewportW / 2, viewportH / 2, viewportW, viewportH);
+  blurIfPointerClick(e);
 });
-document.getElementById('btn-recenter')!.addEventListener('click', () => {
+document.getElementById('btn-recenter')!.addEventListener('click', (e) => {
+  flight = null;
+  rotTween.cancel();
   const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
   centerCameraOnTile(cam, cap.x, cap.y);
   cam.zoom = 1.38;
+  blurIfPointerClick(e);
 });
 
 // Canvas Pointer Interaction
@@ -3671,6 +3729,8 @@ canvas.addEventListener(
 // Interactive Minimap Panning
 let minimapDragging = false;
 function panFromMinimapEvent(e: PointerEvent): void {
+  flight = null;
+  rotTween.cancel();
   if (followCam.isActive) {
     followCam.stop();
     syncFollowCamUI();
@@ -3900,10 +3960,12 @@ window.addEventListener('keydown', (e) => {
   keysPressed.add(e.code);
 
   if (keyUpper === 'Q') {
+    if (e.repeat) return;
     rotateCamera(-1);
     return;
   }
   if (keyUpper === 'E') {
+    if (e.repeat) return;
     rotateCamera(1);
     return;
   }
@@ -4115,6 +4177,7 @@ function flyTo(x: number, y: number, zoom: number, ms = 1400): void {
     cam.y = scratch.y;
     cam.zoom = tz;
     flight = null;
+    rotTween.cancel();
     return;
   }
   flight = { sx: cam.x, sy: cam.y, sz: cam.zoom, tx: scratch.x, ty: scratch.y, tz, t0: performance.now(), dur: ms };
@@ -4138,7 +4201,7 @@ const tour: TourController = new TourController({
       const steps = shortestRotationSteps(getCameraRotation(cam), step.rot);
       if (steps === -1) rotateCamera(-1, true);
       else for (let k = 0; k < steps; k++) rotateCamera(1, true);
-      hud.syncCompassAndGrid(getCameraRotation(cam), gridMode);
+      hud.syncCompassAndGrid(getCameraRotation(cam), gridMode, rotTween.yawAt(performance.now()));
     }
     flyTo(step.focus.x, step.focus.y, step.focus.zoom);
     tourDayOverride = tourDayOverrideFor(step);
@@ -4334,9 +4397,9 @@ function tick(now: number): void {
     }
 
     const tickDuration = secondsPerWorldTick(simSpeed);
-    // Hold a due macro tick (~190 ms on big cities) while the player pans or zooms; time keeps accumulating, then
-    // one tick per frame catches up (sim/tickDeferral.ts).
-    const camInteractive = manualPanning || now - lastWheelAt < ZOOM_INTERACTIVE_MS;
+    // Hold a due macro tick (~190 ms on big cities) while the player pans, zooms, or swings a 90° turn;
+    // time keeps accumulating, then one tick per frame catches up (sim/tickDeferral.ts).
+    const camInteractive = manualPanning || rotTween.active(performance.now()) || now - lastWheelAt < ZOOM_INTERACTIVE_MS;
     macroAccum = nextMacroAccum(macroAccum, dt, tickDuration, camInteractive);
     if (
       !pendingInteractiveCommit &&
@@ -4382,10 +4445,11 @@ function tick(now: number): void {
   const wasInteractiveCommit = pendingInteractiveCommit;
   if (canvas3d) canvas3d.hidden = !draw3D;
   const nowPerf = performance.now();
-  const viewYaw = draw3D ? rotTween.yawAt(nowPerf) : 0;
-  const viewOffset = draw3D ? rotTween.offsetAt(nowPerf) : undefined;
   const swinging = draw3D && rotTween.active(nowPerf);
+  const viewYaw = swinging ? rotTween.yawAt(nowPerf) : 0;
+  const viewOffset = swinging ? rotTween.offsetAtInto(nowPerf, viewOffsetScratch) : undefined;
   if (draw3D) rotTween.markDrawn(nowPerf); // picking between now and the next frame uses this frame's camera
+  hud.syncCompassYaw(getCameraRotation(cam), viewYaw);
   if (draw3D) {
     const r3 = renderer3d!;
     syncBuildingInspectCard();
@@ -4458,10 +4522,11 @@ function tick(now: number): void {
     r3.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? now / 1000,
       dayTimeOverride: photoDayTimeOverride ?? tourDayOverride,
-      deferChunkSync: didMacroTick && !pendingInteractiveCommit && !hasUrgent3D,
+      deferChunkSync: (didMacroTick || swinging) && !pendingInteractiveCommit && !hasUrgent3D,
+      deferShadowRefresh: didMacroTick && !pendingInteractiveCommit && !hasUrgent3D,
       viewYaw,
       viewOffset,
-      interactiveCamera: manualPanning || nowPerf - lastWheelAt < ZOOM_INTERACTIVE_MS,
+      interactiveCamera: manualPanning || swinging || nowPerf - lastWheelAt < ZOOM_INTERACTIVE_MS,
     });
     if (!isPhotoMode && buildingHighlight?.visible && ux.cardVisible) {
       const sp = worldToScreen(r3.camera, buildingHighlight.anchor, viewportW, viewportH);

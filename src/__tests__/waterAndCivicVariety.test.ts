@@ -34,7 +34,8 @@ import {
 } from '../render3d/buildings/waterfrontParkStyles.ts';
 import { describeCivicWaterfrontBuilding } from '../render3d/buildings/registry.ts';
 import { buildReflectionSampler, tileReflectSpec } from '../render3d/water/shoreReflect.ts';
-import { getWaterMaterial } from '../render3d/water3d.ts';
+import { getWaterMaterial, setWaterCameraDir } from '../render3d/water3d.ts';
+import { isSmokeEmis } from '../render3d/smoke.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { buildTerrainChunk, terrainWaterFeatures } from '../render3d/terrain3d.ts';
 import { CHUNK } from '../render3d/coords3d.ts';
@@ -130,15 +131,20 @@ function batchMaxEmis(bats: readonly GeoBatch[]): number {
 }
 
 describe('Shoreline, water polish & cliff/waterfall terrain features', () => {
-  it('water shader uses v6 cache key and reflection specs cover modern skyline, nightlife & coastal landmarks', () => {
+  it('water shader uses v7 cache key, tracks camera direction, and reflection specs cover modern skyline, nightlife & coastal landmarks', () => {
     const mat = getWaterMaterial();
     expect(mat.vertexColors).toBe(true);
-    expect(mat.customProgramCacheKey()).toBe('iso-water-v6');
+    expect(mat.customProgramCacheKey()).toBe('iso-water-v7');
+    setWaterCameraDir(1, -1);
+    setWaterCameraDir(1, 1);
     for (const st of ['neon_casino', 'grand_hotel', 'observation_tower', 'lighthouse', 'ferris_wheel', 'cruise_terminal', 'beach_resort', 'train_station'] as StructureType[]) {
       const spec = tileReflectSpec({ terrain: 'grass', structure: st, level: 2 } as unknown as Tile);
       expect(spec, st).not.toBeNull();
       expect(spec!.h).toBeGreaterThan(0.8);
     }
+    const litSpec = tileReflectSpec({ terrain: 'grass', structure: 'office_tower', level: 2, powered: true } as unknown as Tile)!;
+    const unpoweredSpec = tileReflectSpec({ terrain: 'grass', structure: 'office_tower', level: 2, powered: false } as unknown as Tile)!;
+    expect(unpoweredSpec.h).toBeLessThan(litSpec.h * 0.5);
     const tiles = mkGrid(20);
     for (let y = 0; y < 20; y++) {
       for (let x = 0; x < 10; x++) {
@@ -154,7 +160,7 @@ describe('Shoreline, water polish & cliff/waterfall terrain features', () => {
     expect(Math.max(...out)).toBeGreaterThan(0.25);
   });
 
-  it('coastal cliff outcrops and waterfalls emit finite, non-degenerate glossy water & foam geometry with zero emissive', () => {
+  it('coastal cliff outcrops and waterfalls emit finite, non-degenerate glossy water, foam & GPU-animated mist puffs only', () => {
     const showcase = createShowcaseMetropolis();
     const mesh = new TerrainMeshCache();
     mesh.rebuildIfNeeded(showcase.tiles, showcase.renderDirtyVersion);
@@ -166,27 +172,37 @@ describe('Shoreline, water polish & cliff/waterfall terrain features', () => {
       for (const [tx, ty] of st.tiles) chunkKeys.add(`${Math.floor(tx / CHUNK)},${Math.floor(ty / CHUNK)}`);
     }
     let glassVerts = 0;
+    let mistVerts = 0;
     for (const key of chunkKeys) {
       const [cx, cy] = key.split(',').map(Number);
       const ctx = ctxFor(showcase, mesh, cx, cy);
       buildTerrainChunk(ctx);
       glassVerts += ctx.batches.glass.pos.length;
-      expect(maxEmis(ctx.batches)).toBe(0);
-      for (const bat of Object.values(ctx.batches)) {
+      // Non-emissive batches must have zero emissive; emissive batch may only hold smokeTag waterfall mist puffs (>= 16)
+      for (const [name, bat] of Object.entries(ctx.batches)) {
+        if (name === 'emissive') {
+          for (const ev of bat.emis) {
+            expect(isSmokeEmis(ev)).toBe(true);
+            mistVerts++;
+          }
+        } else {
+          for (const ev of bat.emis) expect(ev).toBe(0);
+        }
         expect(countDegenerate(bat)).toBe(0);
         for (const v of bat.pos) expect(Number.isFinite(v)).toBe(true);
       }
     }
     expect(glassVerts).toBeGreaterThan(0);
+    expect(mistVerts).toBeGreaterThan(0);
   }, 30_000);
 });
 
-describe('Civic & Train Station Architectural Style Catalog (25 styles)', () => {
-  it('covers 5 distinct architectural styles for each of school, hospital, fire_station, police_station, train_station', () => {
-    expect(CIVIC_STYLE_VARIANTS.length).toBe(25);
+describe('Civic & Train Station Architectural Style Catalog (30 styles)', () => {
+  it('covers 6 distinct architectural styles for each of school, hospital, fire_station, police_station, train_station', () => {
+    expect(CIVIC_STYLE_VARIANTS.length).toBe(30);
     for (const st of CIVIC_STYLE_TYPES) {
       const entries = CIVIC_STYLE_VARIANTS.filter((e) => e.structure === st);
-      expect(entries.length, st).toBe(5);
+      expect(entries.length, st).toBe(6);
     }
   });
 
@@ -228,7 +244,7 @@ describe('Civic & Train Station Architectural Style Catalog (25 styles)', () => 
         const res = buildLot(entry.fn, { st, era: 5 });
         sigs.add(res.batches.map((b) => b.pos.length).join(':'));
       }
-      expect(sigs.size, st).toBe(5);
+      expect(sigs.size, st).toBe(6);
     }
     // Check train station styles have distinct centroids across all 4 rotations
     for (const entry of CIVIC_STYLE_VARIANTS.filter((e) => e.structure === 'train_station')) {
@@ -249,7 +265,7 @@ describe('Civic & Train Station Architectural Style Catalog (25 styles)', () => 
     }
   });
 
-  it('picker spreads cleanly across all 5 styles per type and stays aligned with Living Inspector descriptions', () => {
+  it('picker spreads cleanly across all 6 styles per type and stays aligned with Living Inspector descriptions', () => {
     const tiles = mkGrid(24);
     for (const st of CIVIC_STYLE_TYPES) {
       const seen = new Set<string>();
@@ -268,23 +284,25 @@ describe('Civic & Train Station Architectural Style Catalog (25 styles)', () => 
           }
         }
       }
-      expect(seen.size, st).toBe(5);
+      expect(seen.size, st).toBe(6);
       expect(inspectedCount, st).toBeGreaterThan(20);
     }
   });
 });
 
 describe('Boardwalk, Marina, Ferry & Neighborhood Pocket Park Variety', () => {
-  it('all 4 boardwalk styles, 4 marina styles, 3 ferry styles & 6 pocket park styles have zero overlaps and obey dark-lot rule', () => {
+  it('all 6 boardwalk styles, 6 marina styles, 4 ferry styles & 9 pocket park styles have zero overlaps and obey dark-lot rule', () => {
     const world = new WorldState();
     for (const row of world.tiles) for (const t of row) resetTile(t);
     const mesh = new TerrainMeshCache();
 
-    // Test every boardwalk style directly (styles 1..3 + classic via build())
-    for (const styleIdx of [1, 2, 3]) {
+    // Test every boardwalk style directly (styles 1..5 + classic via build())
+    for (let styleIdx = 1; styleIdx < BOARDWALK_STYLES.length; styleIdx++) {
       // Find a tile coordinate that hashes to styleIdx
       let tx = 8, ty = 8;
-      for (let x = 2; x < 30; x++) if (boardwalkStyleIndex(x, 8) === styleIdx) { tx = x; break; }
+      outer: for (let y = 2; y < 30; y++) {
+        for (let x = 2; x < 30; x++) if (boardwalkStyleIndex(x, y) === styleIdx) { tx = x; ty = y; break outer; }
+      }
       for (const size of [1, 2] as const) {
         const res = buildLot(
           (lot) => { buildBeachBoardwalkVariant(lot, lot.f, lot.hu, lot.hv, 0); },
@@ -301,8 +319,8 @@ describe('Boardwalk, Marina, Ferry & Neighborhood Pocket Park Variety', () => {
       }
     }
 
-    // Test every marina clubhouse style (1..3) and ferry pavilion style (1..2)
-    for (const styleIdx of [1, 2, 3]) {
+    // Test every marina clubhouse style (1..5) and ferry pavilion style (1..3)
+    for (let styleIdx = 1; styleIdx < MARINA_STYLES.length; styleIdx++) {
       const res = buildLot(
         (lot) => { buildMarinaClubhouseVariant(lot, lot.f, lot.hu, lot.hv, styleIdx, 42); },
         { st: 'dock', lit: 0.78 }
@@ -315,7 +333,7 @@ describe('Boardwalk, Marina, Ferry & Neighborhood Pocket Park Variety', () => {
       );
       expect(batchMaxEmis(dark.batches), `marina ${styleIdx} dark`).toBe(0);
     }
-    for (const styleIdx of [1, 2]) {
+    for (let styleIdx = 1; styleIdx < FERRY_STYLES.length; styleIdx++) {
       const res = buildLot(
         (lot) => { buildFerryPavilionVariant(lot, lot.f, lot.hu, lot.hv, styleIdx, 42); },
         { st: 'ferry_terminal', lit: 0.78 }
@@ -329,7 +347,7 @@ describe('Boardwalk, Marina, Ferry & Neighborhood Pocket Park Variety', () => {
       expect(batchMaxEmis(dark.batches), `ferry ${styleIdx} dark`).toBe(0);
     }
 
-    // Test all 6 neighborhood pocket park styles end-to-end through buildings3d chunk builder
+    // Test all 9 neighborhood pocket park styles end-to-end through buildings3d chunk builder
     const seenParkSigs = new Set<number>();
     for (let v = 0; v < POCKET_PARK_STYLES.length; v++) {
       resetPatch(world);
@@ -359,19 +377,19 @@ describe('Boardwalk, Marina, Ferry & Neighborhood Pocket Park Variety', () => {
         expect(pocketParkStyleIndex(x, y, 0)).not.toBe(pocketParkStyleIndex(x, y + 1, 0));
       }
     }
-    expect(BOARDWALK_STYLES.length).toBe(4);
-    expect(MARINA_STYLES.length).toBe(4);
-    expect(FERRY_STYLES.length).toBe(3);
-    expect(POCKET_PARK_STYLES.length).toBe(6);
+    expect(BOARDWALK_STYLES.length).toBe(6);
+    expect(MARINA_STYLES.length).toBe(6);
+    expect(FERRY_STYLES.length).toBe(4);
+    expect(POCKET_PARK_STYLES.length).toBe(9);
   });
 
-  it('buildPocketParkCenterpiece covers styles 2..5 with distinct non-empty geometry', () => {
+  it('buildPocketParkCenterpiece covers styles 2..8 with distinct non-empty geometry', () => {
     const counts = new Set<number>();
-    for (const styleIdx of [2, 3, 4, 5]) {
+    for (let styleIdx = 2; styleIdx < POCKET_PARK_STYLES.length; styleIdx++) {
       const res = buildLot((lot) => { buildPocketParkCenterpiece(lot, styleIdx, 1); }, { st: 'park', lit: 0.75 });
       expect(res.tris).toBeGreaterThan(15);
       counts.add(res.tris);
     }
-    expect(counts.size).toBe(4);
+    expect(counts.size).toBe(POCKET_PARK_STYLES.length - 2);
   });
 });

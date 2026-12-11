@@ -10,12 +10,18 @@ import {
   ROTATION_TWEEN_MS,
   RotationTween,
   applyViewYaw,
+  compassDegreesForView,
   easeInOutCubic,
   pickGroundAtScreen,
+  scaleDurationForYaw,
   shortestRotationSteps,
   tweenedCamera,
+  visualTowardCameraDir,
+  visualTowardCameraDirInto,
   yawDeltaForRotation,
 } from '../render3d/cameraTween.ts';
+import { computeEnvironmentLighting } from '../render3d/renderer3d.ts';
+import { HudView } from '../ui/hud.ts';
 import { cameraLookTarget, syncIsoCamera } from '../render3d/isoCamera.ts';
 import {
   DataOverlays3D,
@@ -172,6 +178,190 @@ describe('ux-tooling: rotation tween maths', () => {
     const c = project(yawOnly, p);
     expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-3);
     expect(Math.hypot(a.x - c.x, a.y - c.y)).toBeGreaterThan(5); // without the offset the picture would jump
+  });
+
+  it('scales duration smoothly for partial reversals (<90°) and stacked >90° retargets while keeping single 90° turns exact', () => {
+    expect(scaleDurationForYaw(Math.PI / 2, 340)).toBe(340);
+    expect(scaleDurationForYaw(-Math.PI / 2, 340)).toBe(340);
+    // Partial turns / mid-flight reversals scale down gently with a 0.45x floor so reversals stay snappy
+    expect(scaleDurationForYaw(Math.PI / 4, 340)).toBe(Math.round(340 * Math.sqrt(0.5))); // 45° -> ~240 ms
+    expect(scaleDurationForYaw(Math.PI / 8, 340)).toBe(Math.round(340 * 0.5)); // 22.5° -> 170 ms
+    expect(scaleDurationForYaw(-Math.PI / 36, 340)).toBe(Math.round(340 * 0.45)); // 5° -> floored at 153 ms
+    expect(scaleDurationForYaw(0, 340)).toBe(Math.round(340 * 0.45));
+    // Monotonically non-decreasing across [0, 2π]
+    let prev = 0;
+    for (let deg = 0; deg <= 360; deg += 5) {
+      const d = scaleDurationForYaw((deg * Math.PI) / 180, 340);
+      expect(d).toBeGreaterThanOrEqual(prev);
+      prev = d;
+    }
+    const dur180 = scaleDurationForYaw(Math.PI, 340);
+    expect(dur180).toBeGreaterThan(450);
+    expect(dur180).toBeLessThanOrEqual(Math.round(340 * 1.55) + 1);
+    // Non-finite inputs never produce NaN
+    expect(scaleDurationForYaw(Number.NaN, 340)).toBe(340);
+    expect(scaleDurationForYaw(Number.POSITIVE_INFINITY, 340)).toBe(340);
+  });
+
+  it('rapid mid-flight reversal preserves visual continuity and settles snappier than a full 90° turn', () => {
+    const c0 = camAt(120, 120, 0);
+    const c1 = camAt(120, 120, 1);
+    const t0 = cameraLookTarget(c0);
+    const t1 = cameraLookTarget(c1);
+
+    for (const frac of [0.25, 0.5]) {
+      const tw = new RotationTween();
+      tw.start(0, 1, 0, ROTATION_TWEEN_MS, t0, t1);
+      const tRev = ROTATION_TWEEN_MS * frac;
+      const before = tweenedCamera(new THREE.OrthographicCamera(), c1, VW, VH, tw.yawAt(tRev), tw.offsetAt(tRev));
+      // Reverse back to heading 0 mid-swing
+      tw.start(1, 0, tRev, ROTATION_TWEEN_MS, t1, t0);
+      const after = tweenedCamera(new THREE.OrthographicCamera(), c0, VW, VH, tw.yawAt(tRev), tw.offsetAt(tRev));
+      for (const p of [new THREE.Vector3(120, 0, 120), new THREE.Vector3(114.5, 0.9, 126.2)]) {
+        const a = project(before, p);
+        const b = project(after, p);
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-3);
+      }
+      // Partial reversal settles strictly faster than a full 340 ms 90° turn
+      const expectedDur = scaleDurationForYaw(tw.yawAt(tRev), ROTATION_TWEEN_MS);
+      expect(expectedDur).toBeLessThan(ROTATION_TWEEN_MS);
+      expect(tw.active(tRev + expectedDur - 1)).toBe(true);
+      expect(tw.active(tRev + expectedDur + 1)).toBe(false);
+      expect(tw.yawAt(tRev + expectedDur + 1)).toBe(0);
+    }
+
+    // Instant opposite tap at the same timestamp cancels cleanly with no phantom micro-swing
+    const instant = new RotationTween();
+    instant.start(0, 1, 500, ROTATION_TWEEN_MS, t0, t1);
+    instant.start(1, 0, 500, ROTATION_TWEEN_MS, t1, t0);
+    expect(instant.active(500)).toBe(false);
+    expect(instant.yawAt(500)).toBe(0);
+    const scratch = { x: 99, z: 99 };
+    instant.offsetAtInto(500, scratch);
+    expect(scratch).toEqual({ x: 0, z: 0 });
+  });
+
+  it('visualTowardCameraDirInto matches visualTowardCameraDir and guards non-finite inputs', () => {
+    const out = new THREE.Vector2();
+    for (let rot = 0; rot < 4; rot++) {
+      for (const yaw of [0, -Math.PI / 4, Math.PI / 2, -Math.PI]) {
+        const [x, z] = visualTowardCameraDir(rot, yaw);
+        visualTowardCameraDirInto(rot, yaw, out);
+        expect(out.x).toBeCloseTo(x, 12);
+        expect(out.y).toBeCloseTo(z, 12);
+      }
+    }
+    visualTowardCameraDirInto(Number.NaN, Number.NaN, out);
+    expect(Number.isFinite(out.x) && Number.isFinite(out.y)).toBe(true);
+    expect(Number.isFinite(compassDegreesForView(Number.NaN, Number.NaN))).toBe(true);
+    const cam3 = new THREE.OrthographicCamera();
+    const target = syncIsoCamera(cam3, camAt(120, 120, 0), VW, VH);
+    const beforePos = cam3.position.clone();
+    applyViewYaw(cam3, target, Number.NaN, { x: Number.NaN, z: Number.POSITIVE_INFINITY });
+    expect(cam3.position.distanceTo(beforePos)).toBe(0);
+  });
+
+  it('HUD compass snaps to exact cardinal degrees on settle (never stuck at -89.98deg) and updates interactive attributes', () => {
+    const origDoc = globalThis.document;
+    const origWin = globalThis.window;
+    const attrs = new Map<string, string>();
+    const needle = { style: { transform: '' } };
+    const label = { textContent: 'N' };
+    const roseClasses = new Set<string>();
+    const rose = {
+      classList: {
+        add: (c: string) => roseClasses.add(c),
+        remove: (c: string) => roseClasses.delete(c),
+      },
+      getBoundingClientRect: () => ({}),
+      addEventListener: () => {},
+    };
+    const compassEl = {
+      id: 'compass-readout',
+      title: '',
+      textContent: '',
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+      querySelector: (sel: string) => (sel === '.compass-rose' ? rose : null),
+    };
+    const stubEl = () => ({
+      hidden: false,
+      textContent: '',
+      innerHTML: '',
+      value: '',
+      title: '',
+      checked: false,
+      style: { setProperty: () => {} },
+      dataset: {},
+      setAttribute: () => {},
+      addEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    });
+    (globalThis as Record<string, unknown>).document = {
+      getElementById: (id: string) => (id === 'compass-readout' ? compassEl : stubEl()),
+      querySelector: (sel: string) => {
+        if (sel === '#compass-readout .compass-needle') return needle;
+        if (sel === '#compass-readout .compass-label') return label;
+        return null;
+      },
+      querySelectorAll: () => [],
+    };
+    (globalThis as Record<string, unknown>).window = { addEventListener: () => {} };
+    try {
+      const hud = new HudView();
+      // Settled North uses exact 0deg (never -0.00deg) and marks off-north=false
+      hud.syncCompassAndGrid(0, 'build', 0);
+      expect(needle.style.transform).toBe('rotate(0deg)');
+      expect(label.textContent).toBe('N');
+      expect(attrs.get('data-off-north')).toBe('false');
+      expect(attrs.get('aria-label')).toContain('N');
+
+      // Regression: penultimate swing frame at -89.98deg followed by settled viewYaw=0 MUST snap to exact -90deg
+      const nearEndYaw = -(0.02 * Math.PI) / 180; // rot=1 -> deg = -(90 - 0.02) = -89.98
+      hud.syncCompassYaw(1, nearEndYaw);
+      expect(needle.style.transform).toBe('rotate(-89.98deg)');
+      hud.syncCompassYaw(1, 0);
+      expect(needle.style.transform).toBe('rotate(-90deg)');
+
+      // Off-North heading exposes reset affordance in attributes and tooltip
+      hud.syncCompassAndGrid(2, 'full', 0);
+      expect(needle.style.transform).toBe('rotate(-180deg)');
+      expect(label.textContent).toBe('S');
+      expect(attrs.get('data-off-north')).toBe('true');
+      expect(attrs.get('aria-label')).toContain('S');
+      expect(compassEl.title).toContain('Click to face North');
+
+      // Already-North nudge toggles animation class cleanly
+      hud.nudgeCompass();
+      expect(roseClasses.has('compass-nudge')).toBe(true);
+    } finally {
+      (globalThis as Record<string, unknown>).document = origDoc;
+      (globalThis as Record<string, unknown>).window = origWin;
+    }
+  });
+
+  it('continuous sun direction and compass heading stay seamless at frame 0 of every 90° turn', () => {
+    for (let from = 0; from < 4; from++) {
+      for (const d of [1, -1]) {
+        const to = (from + d + 4) % 4;
+        const yaw0 = yawDeltaForRotation(from, to);
+        // Sun direction with (to, yaw0) must match (from, 0) identically -> zero shadow snap on frame 0
+        const prevEnv = computeEnvironmentLighting(0.38, 'Summer', 'high', from, 26, 0);
+        const startEnv = computeEnvironmentLighting(0.38, 'Summer', 'high', to, 26, yaw0);
+        expect(startEnv.sunDirection[0]).toBeCloseTo(prevEnv.sunDirection[0], 6);
+        expect(startEnv.sunDirection[1]).toBeCloseTo(prevEnv.sunDirection[1], 6);
+        expect(startEnv.sunDirection[2]).toBeCloseTo(prevEnv.sunDirection[2], 6);
+        // visualTowardCameraDir at frame 0 matches previous heading
+        const [px, pz] = visualTowardCameraDir(from, 0);
+        const [sx, sz] = visualTowardCameraDir(to, yaw0);
+        expect(sx).toBeCloseTo(px, 6);
+        expect(sz).toBeCloseTo(pz, 6);
+        // Compass angle wraps cleanly mod 360 without discontinuity
+        const prevDeg = ((compassDegreesForView(from, 0) % 360) + 360) % 360;
+        const startDeg = ((compassDegreesForView(to, yaw0) % 360) + 360) % 360;
+        expect(Math.abs(((startDeg - prevDeg + 540) % 360) - 180)).toBeLessThan(1e-6);
+      }
+    }
   });
 });
 
