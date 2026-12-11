@@ -79,6 +79,19 @@ import {
   pickResidentialExpansionVariant,
   selectResidentialExpansionEntry,
 } from './residentialExpansion.ts';
+import {
+  CIVIC_STYLE_TYPES,
+  pickCivicStyleVariant,
+  selectCivicStyleEntry,
+} from './civicStyleCatalog.ts';
+import {
+  describeBoardwalkStyle,
+  describeFerryTerminalStyle,
+  describeMarinaStyle,
+  describePocketParkStyle,
+} from './waterfrontParkStyles.ts';
+import { marinaReach } from './civicKit.ts';
+import { resolveBuildingPlacementRot, usesAutoAlignmentRot, type BuildingRot } from '../../sim/stationAlignment.ts';
 import { stratifiedPick } from './spatialVariety.ts';
 
 export type LotBuilder = (lot: Lot) => void;
@@ -316,6 +329,7 @@ const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistr
   pickExtractionVariant, // lumber_camp, mine, forge (salts 411-419); never reads the district
   pickCommercialIndustrialVariant, // Commercial & industrial parks, companies, factories & warehouses (501-539)
   pickResidentialExpansionVariant, // 30 expanded residential architectural designs (541-559)
+  pickCivicStyleVariant, // 25 civic & train station architectural styles (561-579)
   pickWorkshopVariant, // workshop, factory, early warehouse (421-429)
   pickHomeVariant, // house, villa, early townhouse / apartment (431-439)
   pickShopVariant, // market, bank, tavern, early emporium (441-449)
@@ -356,6 +370,11 @@ export const DISTRICT_FREE_TYPES = new Set<M2BuildingStructureType>([
   'lumber_camp',
   'mine',
   'forge',
+  'school',
+  'hospital',
+  'fire_station',
+  'police_station',
+  'train_station',
 ]);
 
 function variesByDistrict(st: M2BuildingStructureType): boolean {
@@ -364,7 +383,8 @@ function variesByDistrict(st: M2BuildingStructureType): boolean {
     AD5_INDUSTRY_TYPES.has(st) ||
     AD5_RURAL_UTILITY_TYPES.has(st) ||
     AD5_ROUND7_TYPES.has(st) ||
-    COMMERCIAL_INDUSTRIAL_VARIANT_TYPES.has(st)
+    COMMERCIAL_INDUSTRIAL_VARIANT_TYPES.has(st) ||
+    CIVIC_STYLE_TYPES.has(st)
   );
 }
 
@@ -460,6 +480,71 @@ export function describeRciExpansionBuilding(
     return { label: res.label, style: res.style };
   }
   return null;
+}
+
+/**
+ * What the Living Inspector shows for civic buildings, train stations, waterfront marinas/ferries,
+ * beach boardwalks, and neighborhood pocket parks rendered with our multi-style catalog.
+ * Mirrors the exact renderer routing so inspector labels and 3D models always agree.
+ */
+export function describeCivicWaterfrontBuilding(
+  st: StructureType,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  w: number,
+  h: number,
+  era: number,
+  theme: DistrictArchTheme
+): { label: string; style: string } | null {
+  const tile = tiles[ty]?.[tx];
+  if (st === 'park') {
+    if (tile?.parkStyle === 'beach_boardwalk') {
+      const bw = describeBoardwalkStyle(tx, ty);
+      return { label: bw.label, style: bw.style };
+    }
+    if (!tile?.parkStyle || tile.parkStyle === 'classic') {
+      const pp = describePocketParkStyle(tx, ty, tile?.variant ?? 0);
+      return { label: pp.label, style: pp.style };
+    }
+    return null;
+  }
+  if (st === 'ferry_terminal') {
+    const fd = describeFerryTerminalStyle(tx, ty);
+    return { label: fd.label, style: fd.style };
+  }
+  if (st === 'dock' && tile) {
+    // Check whether this dock renders as a leisure marina (same reach check as buildWaterfrontPier)
+    const waterWorld = [false, false, false, false];
+    for (let x = tx; x < tx + w; x++) {
+      if (tiles[ty + h]?.[x]?.terrain === 'water' || tiles[ty + h]?.[x]?.terrain === 'deep_water') waterWorld[0] = true;
+      if (tiles[ty - 1]?.[x]?.terrain === 'water' || tiles[ty - 1]?.[x]?.terrain === 'deep_water') waterWorld[2] = true;
+    }
+    for (let y = ty; y < ty + h; y++) {
+      if (tiles[y]?.[tx + w]?.terrain === 'water' || tiles[y]?.[tx + w]?.terrain === 'deep_water') waterWorld[1] = true;
+      if (tiles[y]?.[tx - 1]?.terrain === 'water' || tiles[y]?.[tx - 1]?.terrain === 'deep_water') waterWorld[3] = true;
+    }
+    const probe = { tx, ty, w, h, era, y0: (tile.elevation ?? 1) * 0.42, tiles, waterWorld } as unknown as Lot;
+    const rot = tile.buildingRot;
+    const reach = rot !== undefined ? (waterWorld[rot] ? marinaReach(probe, rot) : -1) : marinaReach(probe);
+    if (reach >= 1) {
+      const md = describeMarinaStyle(tx, ty);
+      return { label: md.label, style: md.style };
+    }
+    return null;
+  }
+  if (!CIVIC_STYLE_TYPES.has(st)) return null;
+  const r = (salt: number) => hash01(tx, ty, salt);
+  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, 'mixed', theme, tx, ty)) return null;
+  const rot: BuildingRot = (
+    tile?.buildingRot !== undefined
+      ? tile.buildingRot
+      : usesAutoAlignmentRot(st)
+        ? resolveBuildingPlacementRot(tiles, st, tx, ty, w, h, null)
+        : frontRot(tiles, tx, ty, w, h)
+  ) as BuildingRot;
+  const civic = selectCivicStyleEntry(st, tx, ty, era, theme, r, tiles, w, h, rot);
+  return civic ? { label: civic.label, style: civic.style } : null;
 }
 
 export const BUILDING_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = Object.fromEntries(

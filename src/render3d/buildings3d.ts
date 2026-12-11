@@ -50,7 +50,7 @@ import {
   assertStructureCoverage,
 } from './buildings/registry.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
-import { stratifiedIndex } from './buildings/spatialVariety.ts';
+import { buildPocketParkCenterpiece, pocketParkStyleIndex } from './buildings/waterfrontParkStyles.ts';
 
 export { BUILDING_BUILDERS, STRUCTURE_COVERAGE, assertStructureCoverage };
 export type { StructureRenderLayer };
@@ -108,7 +108,7 @@ function buildParkFurniture(lot: Lot): void {
     }
   }
 
-  const variant = ((lot.t.variant | 0) + stratifiedIndex(lot.tx, lot.ty, 4, 601)) % 4;
+  const variant = pocketParkStyleIndex(lot.tx, lot.ty, lot.t.variant);
   if (variant === 0) {
     // Central stone fountain with glossy glowing turquoise basin (`e = 3.45`)
     fountain(f, 0, 0, 0.145 * ck, 0.016, activeLit > 0);
@@ -127,19 +127,9 @@ function buildParkFurniture(lot: Lot): void {
     }
     f.cyl(s, 0, 0.048 + 0.115 * ck, 0, 0.185 * ck, 0.115 * ck, wc(P.copper), 8, 0.006);
     f.box(f.b.m, 0, 0.048 + 0.23 * ck, 0, 0.018, 0.036, 0.018, wc(P.gold));
-  } else if (variant === 2) {
-    // Ornamental pond (`e = 3.45` aqua glow) + arched timber footbridge
-    f.rbox(s, -0.17 * ck, -0.14 * ck, 0.17 * ck, 0.14 * ck, 0.016, 0.01, wc(P.limestone[3]));
-    f.flat(f.b.g, -0.15 * ck, -0.12 * ck, 0.15 * ck, 0.12 * ck, 0.027, rgb('#34bad6'), activeLit > 0 ? 3.45 : 0);
-    f.rbox(s, -0.185 * ck, -0.042 * ck, 0.185 * ck, 0.042 * ck, 0.028, 0.018, wc(P.woodLight));
   } else {
-    // Civic obelisk monument with warm uplight (`e = 2.65`)
-    f.box(s, 0, 0.016, 0, 0.14 * ck, 0.038, 0.14 * ck, wc(P.limestone[1]));
-    f.cyl(s, 0, 0.054, 0, 0.052 * ck, 0.23 * ck, wc(P.limestone[2]), 4, 0.028 * ck);
-    f.cyl(f.b.m, 0, 0.054 + 0.23 * ck, 0, 0.028 * ck, 0.048 * ck, wc(P.gold), 4, 0.003);
-    if (activeLit > 0) {
-      f.box(f.b.e, 0, 0.054, 0.075 * ck, 0.028, 0.016, 0.018, rgb('#ffcf78'), { e: 2.65 });
-    }
+    // Styles 2..5: Zen Koi Pond & Footbridge, Pergola Amphitheater, Community Raised-Bed Garden, Sculpture & Chess Terrace
+    buildPocketParkCenterpiece(lot, variant, ck);
   }
 
   // Playground (sandpit, swing set, slide) in one quadrant, flower bed + picnic table in another

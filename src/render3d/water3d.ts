@@ -248,62 +248,82 @@ float wNoise(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
         `float dep = max(vDepth, 0.0);
-// Gentle low-frequency wobble so iso-contours never look ruler-straight
-float nW = wNoise(vWPos.xz * 0.45 + vec2(uTime * 0.03, -uTime * 0.025));
-float depW = dep + (nW - 0.5) * 0.35;
-vec3 cFoam = pow(vec3(0.957, 0.984, 0.976), vec3(2.2));
-vec3 cLagoon = pow(vec3(0.27, 0.84, 0.80), vec3(2.2));
-vec3 cShelf = pow(vec3(0.184, 0.780, 0.784), vec3(2.2));
-vec3 cMid = pow(vec3(0.13, 0.52, 0.72), vec3(2.2));
-vec3 cDeep = pow(vec3(0.11, 0.40, 0.62), vec3(2.2));
-vec3 cAbyss = pow(vec3(0.08, 0.30, 0.50), vec3(2.2));
-// foam -> bright lagoon -> turquoise shelf -> crisp cobalt drop-off -> deep -> navy abyss
-vec3 wc = mix(cLagoon, cShelf, smoothstep(0.1, 1.0, depW));
-wc = mix(wc, cMid, smoothstep(1.5, 1.8, depW));
-wc = mix(wc, cDeep, smoothstep(2.6, 3.2, depW));
-wc = mix(wc, cAbyss, smoothstep(5.5, 9.5, depW));
-// faint pale lip on the shelf break (reads as the reef edge in ref art)
-float lip = smoothstep(1.3, 1.52, depW) * (1.0 - smoothstep(1.52, 1.75, depW));
-wc = mix(wc, cShelf * 1.25, lip * 0.35);
-// slow, broad ripple swells (no streaks)
+float pxW = length(fwidth(vWPos.xz));
+float zoomFade = 1.0 - smoothstep(0.022, 0.036, pxW);
+// Gentle low-frequency wobble so bathymetry contours read as organic reefs & sandbars
+float nW = wNoise(vWPos.xz * 0.42 + vec2(uTime * 0.025, -uTime * 0.02));
+float nW2 = wNoise(vWPos.xz * 1.15 - vec2(uTime * 0.04, uTime * 0.03));
+float depW = dep + (nW - 0.5) * 0.38 + (nW2 - 0.5) * 0.12;
+vec3 cFoam = pow(vec3(0.965, 0.990, 0.988), vec3(2.2));
+vec3 cSand = pow(vec3(0.89, 0.84, 0.62), vec3(2.2));
+vec3 cShallow = pow(vec3(0.42, 0.90, 0.84), vec3(2.2));
+vec3 cLagoon = pow(vec3(0.22, 0.84, 0.82), vec3(2.2));
+vec3 cShelf = pow(vec3(0.15, 0.72, 0.78), vec3(2.2));
+vec3 cMid = pow(vec3(0.11, 0.50, 0.72), vec3(2.2));
+vec3 cDeep = pow(vec3(0.09, 0.37, 0.60), vec3(2.2));
+vec3 cAbyss = pow(vec3(0.06, 0.26, 0.46), vec3(2.2));
+// Rich shallow sand -> crystal aquamarine -> vivid turquoise lagoon -> shelf -> cobalt -> navy abyss
+vec3 wc = mix(cSand, cShallow, smoothstep(0.06, 0.46, depW));
+wc = mix(wc, cLagoon, smoothstep(0.38, 0.98, depW));
+wc = mix(wc, cShelf, smoothstep(0.92, 1.62, depW));
+wc = mix(wc, cMid, smoothstep(1.58, 2.25, depW));
+wc = mix(wc, cDeep, smoothstep(2.65, 3.65, depW));
+wc = mix(wc, cAbyss, smoothstep(5.4, 9.4, depW));
+// Luminous pale-turquoise reef lip along the shelf drop-off
+float lip = smoothstep(1.32, 1.56, depW) * (1.0 - smoothstep(1.56, 1.88, depW));
+wc = mix(wc, cShallow * 1.15, lip * 0.28);
+// Subtle sunlit underwater caustics in clear sand-to-turquoise shallows (daytime, near/mid zoom)
+float c1 = wNoise(vWPos.xz * 3.4 + vec2(uTime * 0.26, -uTime * 0.19));
+float c2 = wNoise(vWPos.xz * 4.1 + vec2(-uTime * 0.22, uTime * 0.24) + vec2(3.7, 1.9));
+float caustic = pow(clamp(1.0 - abs(c1 - c2) * 2.8, 0.0, 1.0), 3.0);
+float shallowMask = smoothstep(0.08, 0.35, dep) * (1.0 - smoothstep(0.95, 1.75, dep));
+wc += cShallow * caustic * shallowMask * 0.16 * (1.0 - uNight) * zoomFade;
+// Slow, broad ripple swells
 float n1 = wNoise(vWPos.xz * 0.9 + vec2(uTime * 0.12, uTime * 0.08));
-wc *= 0.985 + n1 * 0.03;
-// long diagonal swell bands in open water
+wc *= 0.982 + n1 * 0.036;
+// Long diagonal swell bands in open water
 float swell = wNoise(vWPos.xz * vec2(0.5, 0.18) + vec2(uTime * 0.05, uTime * 0.03));
-wc *= mix(1.0, 0.94 + 0.10 * swell, smoothstep(1.6, 3.0, depW));
-// sandy under-wash in the very shallowest strip, so the shallows run sand -> lagoon -> turquoise -> teal
-vec3 cSand = pow(vec3(0.80, 0.86, 0.66), vec3(2.2));
-wc = mix(wc, cSand, (1.0 - smoothstep(0.05, 0.55, depW)) * 0.38);
-// faint building reflections: vertical (screen-up) smear of the nearby facade colour
+wc *= mix(1.0, 0.93 + 0.11 * swell, smoothstep(1.6, 3.0, depW));
+// Faint daytime building reflections: vertical smear of nearby facade colour
+float reflStrength = max(max(vColor.r, vColor.g), vColor.b);
 {
-  float rs = max(max(vColor.r, vColor.g), vColor.b);
-  if (rs > 0.002) {
-    vec3 rc = pow(vColor / rs, vec3(2.2));
+  if (reflStrength > 0.002) {
+    vec3 rc = pow(vColor / reflStrength, vec3(2.2));
     float st = wNoise(vec2((vWPos.x - vWPos.z) * 2.2, (vWPos.x + vWPos.z) * 0.22) + vec2(uTime * 0.05, -uTime * 0.07));
     float st2 = wNoise(vec2((vWPos.x - vWPos.z) * 5.0, (vWPos.x + vWPos.z) * 0.35) + vec2(-uTime * 0.09, uTime * 0.04));
     float streak = 0.45 + 0.4 * st + 0.25 * st2;
-    float rfade = 1.0 - smoothstep(2.0, 4.0, dep);
-    wc = mix(wc, wc * 0.55 + rc * 0.62, clamp(rs * streak * rfade * 0.8, 0.0, 0.62));
+    float rfade = 1.0 - smoothstep(2.0, 4.1, dep);
+    wc = mix(wc, wc * 0.56 + rc * 0.60, clamp(reflStrength * streak * rfade * 0.78, 0.0, 0.60));
   }
 }
-// soft lapping foam band: the swash line breathes in and out, leaving a fading wet trail
-float n2 = wNoise(vWPos.xz * 2.6 + vec2(-uTime * 0.18, uTime * 0.15));
-float n3 = wNoise(vWPos.xz * 1.1 + vec2(uTime * 0.07, uTime * 0.05));
-float lap = 0.5 + 0.5 * sin(uTime * 0.85 + n3 * 6.2831 + vWPos.x * 0.35 + vWPos.z * 0.2);
-float foamEdge = 0.30 + 0.16 * lap + (n2 - 0.5) * 0.14;
-float foamBand = 1.0 - smoothstep(foamEdge - 0.20, foamEdge + 0.06, dep);
-float wash = (1.0 - smoothstep(foamEdge + 0.04, foamEdge + 0.52, dep)) * smoothstep(0.08, 0.3, dep) * 0.28 * (0.6 + 0.4 * (1.0 - lap));
-// second, thinner line of surf just past the swash (drifts the opposite way to the lap)
-float surfD = 0.78 - 0.14 * lap + (n2 - 0.5) * 0.12;
-float surf = smoothstep(surfD - 0.07, surfD, dep) * (1.0 - smoothstep(surfD, surfD + 0.09, dep)) * smoothstep(0.35, 0.72, n2) * 0.5;
-wc = mix(wc, cFoam, clamp(foamBand * 0.9 + wash + surf, 0.0, 0.95));
-wc = mix(wc, wc * vec3(0.55, 0.68, 1.05), uNight);
+// Animated coastal surf foam: breathing swash edge, lacy foam webbing, and rolling incoming surf crests
+float n2 = wNoise(vWPos.xz * 2.5 + vec2(-uTime * 0.16, uTime * 0.14));
+float n3 = wNoise(vWPos.xz * 1.05 + vec2(uTime * 0.07, uTime * 0.05));
+float nLace = wNoise(vWPos.xz * 4.8 + vec2(uTime * 0.22, -uTime * 0.17) + n2 * 1.4);
+float phase = n3 * 6.2831 + vWPos.x * 0.32 + vWPos.z * 0.21;
+float lap = 0.5 + 0.5 * sin(uTime * 0.95 + phase);
+// Primary breathing shoreline swash + bubbly lace trail
+float foamEdge = 0.28 + 0.18 * lap + (n2 - 0.5) * 0.15;
+float foamBand = 1.0 - smoothstep(foamEdge - 0.18, foamEdge + 0.05, dep);
+float laceBreak = mix(0.68, smoothstep(0.28, 0.72, nLace), zoomFade);
+float wash = (1.0 - smoothstep(foamEdge + 0.02, foamEdge + 0.56, dep)) * smoothstep(0.06, 0.28, dep)
+  * (0.26 + 0.16 * laceBreak) * (0.55 + 0.45 * (1.0 - lap));
+// Two staggered incoming surf lines rolling shoreward across dep 0.25..1.25
+float wA = fract(dep * 0.95 + uTime * 0.19 + n3 * 0.45 + (vWPos.x * 0.07 + vWPos.z * 0.05));
+float wB = fract(dep * 0.95 + uTime * 0.19 + n3 * 0.45 + 0.5 + (vWPos.x * 0.07 + vWPos.z * 0.05));
+float crestA = smoothstep(0.04, 0.14, wA) * (1.0 - smoothstep(0.14, 0.27, wA));
+float crestB = smoothstep(0.04, 0.14, wB) * (1.0 - smoothstep(0.14, 0.27, wB));
+float surfEnv = smoothstep(0.22, 0.42, dep) * (1.0 - smoothstep(0.88, 1.32, dep));
+float surfCrests = (crestA * 0.62 + crestB * 0.44) * surfEnv * smoothstep(0.24, 0.68, n2 * 0.65 + nLace * 0.35);
+float foamAmt = clamp(foamBand * 0.92 + wash + surfCrests, 0.0, 0.96);
+wc = mix(wc, cFoam, foamAmt);
+wc = mix(wc, wc * vec3(0.50, 0.64, 1.04), uNight);
 vec4 diffuseColor = vec4(wc, opacity);`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-roughnessFactor = mix(0.22, 0.12, uNight);`
+roughnessFactor = mix(mix(0.20, 0.11, uNight), 0.78, foamAmt);`
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -311,17 +331,34 @@ roughnessFactor = mix(0.22, 0.12, uNight);`
 {
   float tt = uTime;
   float dn = max(vDepth, 0.0);
-  // daylight sparkle: rare, soft glints confined to the shallows; fades out as the camera zooms out
-  // (world units per pixel from screen derivatives) so it never turns into static/grain over open water.
-  float pxW = length(fwidth(vWPos.xz));
-  float zoomFade = 1.0 - smoothstep(0.022, 0.034, pxW);
-  float sp = pow(wNoise(vWPos.xz * 7.0 + vec2(tt * 0.6, -tt * 0.4)), 28.0) * 0.07
-    * (1.0 - smoothstep(1.5, 4.0, dn)) * zoomFade;
-  // night: amber lamp dots near shore + sparse cool moon streaks
-  float lamp = pow(wNoise(vWPos.xz * vec2(5.0, 1.8) + vec2(tt * 0.25, 0.0)), 10.0) * (1.0 - smoothstep(0.6, 5.0, dn));
+  // Daylight sparkle: rare, soft sun glints confined to the shallows; fades cleanly at wide zoom
+  float sp = pow(wNoise(vWPos.xz * 7.0 + vec2(tt * 0.6, -tt * 0.4)), 28.0) * 0.08
+    * (1.0 - smoothstep(1.5, 4.0, dn)) * zoomFade * (1.0 - foamAmt * 0.8);
+  // Subtle night-skyline shimmer on the water: vertical rippling light columns driven by real nearby structures (vColor)
+  vec3 skylineShimmer = vec3(0.0);
+  if (uNight > 0.01 && reflStrength > 0.005) {
+    vec3 rc = pow(vColor / reflStrength, vec3(2.2));
+    // Isometric vertical smear coords: rx across skyline columns, ry away from shore
+    float rx = vWPos.x - vWPos.z;
+    float ry = vWPos.x + vWPos.z;
+    float rip = wNoise(vec2(rx * 1.4, ry * 0.8) + vec2(tt * 0.18, -tt * 0.14));
+    float colBand = wNoise(vec2(rx * 2.8 + (rip - 0.5) * 0.45, ry * 0.22) + vec2(tt * 0.04, -tt * 0.06));
+    float waveSlice = 0.5 + 0.5 * sin(ry * 7.2 + tt * 1.45 + rip * 4.6 + rx * 0.9);
+    float microGlint = pow(wNoise(vec2(rx * 4.8, ry * 2.2) + vec2(-tt * 0.28, tt * 0.22)), 4.0);
+    float rfade = (1.0 - smoothstep(1.6, 4.1, dn)) * smoothstep(0.06, 0.26, dn);
+    // Blend warm sodium gold + cool downtown white/cyan with the building's own facade tint
+    vec3 nightPalette = mix(vec3(1.0, 0.74, 0.38), vec3(0.70, 0.88, 1.0), smoothstep(0.45, 0.75, rc.b));
+    vec3 shimCol = mix(nightPalette, rc * 1.35, 0.48);
+    float shimIntensity = reflStrength * rfade * (0.28 + 0.45 * colBand) * (0.42 + 0.58 * waveSlice) * (0.85 + 0.45 * microGlint);
+    skylineShimmer = shimCol * shimIntensity * 0.42 * (1.0 - foamAmt * 0.65);
+  }
+  // Gentle shoreline ambient lamp dots (toned down over wilderness, stronger near developed waterfronts) + cool moon glints
+  float shoreDev = 0.22 + 0.78 * clamp(reflStrength * 1.4, 0.0, 1.0);
+  float lamp = pow(wNoise(vWPos.xz * vec2(5.0, 1.8) + vec2(tt * 0.25, 0.0)), 11.0)
+    * (1.0 - smoothstep(0.5, 4.2, dn)) * shoreDev;
   float moon = pow(wNoise(vWPos.xz * vec2(3.0, 1.2) + vec2(-tt * 0.15, tt * 0.1)), 26.0);
   totalEmissiveRadiance += (1.0 - uNight) * sp * vec3(1.0)
-    + uNight * (lamp * vec3(0.55, 0.26, 0.07) * 0.45 + moon * vec3(0.10, 0.15, 0.24));
+    + uNight * (skylineShimmer + lamp * vec3(0.55, 0.28, 0.08) * 0.32 + moon * vec3(0.10, 0.16, 0.26));
 }`
       )
       .replace(
@@ -337,7 +374,7 @@ roughnessFactor = mix(0.22, 0.12, uNight);`
 }`
       );
   };
-  mat.customProgramCacheKey = () => 'iso-water-v5';
+  mat.customProgramCacheKey = () => 'iso-water-v6';
   waterMat = mat;
   return mat;
 }

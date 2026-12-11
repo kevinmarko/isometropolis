@@ -14,6 +14,11 @@ export function setCivicVariantOverride(n: number | null): void {
   variantOverride = n;
 }
 
+/** True while a test harness has forced civic variants via `setCivicVariantOverride`. */
+export function isCivicVariantOverridden(): boolean {
+  return variantOverride !== null;
+}
+
 /**
  * Stable design index in [0, n) for a civic lot: hashed from the lot origin so neighbouring repeats
  * differ, plus the tile's own `variant` so a player-visible reroll can cycle designs.

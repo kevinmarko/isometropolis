@@ -85,6 +85,7 @@ import {
 import { floodlights } from './landmarks.ts';
 import { buildCourthouse, buildMuseum, buildPostOffice, buildServicePlaza } from './civicExpansion.ts';
 import { CIV, blueLamps, civicVariant, hoop, marinaReach, parasol, pinnacle, ringBand, smallBoat, type SmallBoatKind } from './civicKit.ts';
+import { buildFerryPavilionVariant, buildMarinaClubhouseVariant, ferryStyleIndex, marinaStyleIndex } from './waterfrontParkStyles.ts';
 
 export type CivicStructureType =
   | 'town_hall'
@@ -2603,33 +2604,38 @@ function buildWaterfrontPier(lot: Lot, isFerry: boolean): void {
     blockaded: lot.t.blockaded,
   });
 
-  // Landward customs pavilion (ferry) or timber boathouse (dock)
-  const pavWall = wc(isFerry ? P.marble[0] : P.woodLight);
-  const pavRoof = wc(isFerry ? TEAL : P.terracottaDark);
-  const pavV0 = -hv + 0.06, pavV1 = 0.06;
-  const topY = windowedBlock(f, -hu + 0.07, pavV0, hu - 0.07, pavV1, 0.014, 1, {
-    wall: pavWall,
-    trim: wc(P.limestone[2]),
-    roof: pavRoof,
-    shop: isFerry,
-    awning: isFerry ? civCol : null,
-    lit,
-    boarded,
-    parapet: false,
-  }, seed);
-  pitchedRoof(f, -hu + 0.07, pavV0, hu - 0.07, pavV1, topY, 0.095, pavRoof, {
-    kind: 'gable',
-    overhang: 0.014,
-    dormers: isFerry ? 1 : 0,
-    lit: boarded ? 0 : lit,
-    seed,
-    trim: wc(P.limestone[2]),
-    gableWall: pavWall,
-    chimney: !isFerry ? ridgeChimney(-hu + 0.07, pavV0, hu - 0.07, pavV1, wc(P.bricks[0]), { kind: 'gable' }) : false,
-  });
+  // Landward customs pavilion (ferry, 3 architectural styles) or timber boathouse (dock)
+  const usedFerryVariant = isFerry && buildFerryPavilionVariant(lot, f, hu, hv, ferryStyleIndex(lot.tx, lot.ty), seed);
+  if (!usedFerryVariant) {
+    const pavWall = wc(isFerry ? P.marble[0] : P.woodLight);
+    const pavRoof = wc(isFerry ? TEAL : P.terracottaDark);
+    const pavV0 = -hv + 0.06, pavV1 = 0.06;
+    const topY = windowedBlock(f, -hu + 0.07, pavV0, hu - 0.07, pavV1, 0.014, 1, {
+      wall: pavWall,
+      trim: wc(P.limestone[2]),
+      roof: pavRoof,
+      shop: isFerry,
+      awning: isFerry ? civCol : null,
+      lit,
+      boarded,
+      parapet: false,
+    }, seed);
+    pitchedRoof(f, -hu + 0.07, pavV0, hu - 0.07, pavV1, topY, 0.095, pavRoof, {
+      kind: 'gable',
+      overhang: 0.014,
+      dormers: isFerry ? 1 : 0,
+      lit: boarded ? 0 : lit,
+      seed,
+      trim: wc(P.limestone[2]),
+      gableWall: pavWall,
+      chimney: !isFerry ? ridgeChimney(-hu + 0.07, pavV0, hu - 0.07, pavV1, wc(P.bricks[0]), { kind: 'gable' }) : false,
+    });
+    if (isFerry) {
+      clockFace(f, 0, pavV1, 0, 1, topY - 0.015, 0.026, lit > 0 && !boarded);
+    }
+  }
 
   if (isFerry) {
-    clockFace(f, 0, pavV1, 0, 1, topY - 0.015, 0.026, lit > 0 && !boarded);
     if (!boarded) {
       bench(f, -hu + 0.16, 0.22, true, 0.014);
       bench(f, hu - 0.16, 0.22, true, 0.014);
@@ -2739,26 +2745,28 @@ function buildMarina(lot: Lot, rot: number, reach: number): void {
     });
   }
 
-  // Boat club: white clapboard, blue gable roof, terrace with parasols
-  const white = wc(CIV.clapboard);
-  const clubRoof = wc(CIV.clubRoof);
-  const cu0 = -hu + 0.07, cu1 = Math.min(hu * 0.25, hu - 0.3), cv0 = -hv + 0.06, cv1 = 0.04;
-  const top = windowedBlock(f, cu0, cv0, cu1, cv1, 0.014, 1, {
-    wall: white,
-    trim: wc(P.white),
-    roof: clubRoof,
-    bayW: 0.12,
-    lit,
-    boarded,
-    parapet: false,
-  }, seed);
-  pitchedRoof(f, cu0, cv0, cu1, cv1, top, 0.09, clubRoof, { kind: 'gable', overhang: 0.016, trim: wc(P.white), gableWall: white });
-  const tu0 = cu1 + 0.03, tu1 = hu - 0.06;
-  pad(f, tu0, cv0 + 0.04, tu1, cv1, wc(CIV.teak), 0.014, 0.006);
-  if (!boarded) {
-    parasol(f, tu0 + (tu1 - tu0) * 0.3, (cv0 + cv1) / 2 + 0.02, 0.02, wc(P.red));
-    parasol(f, tu0 + (tu1 - tu0) * 0.72, (cv0 + cv1) / 2 - 0.06, 0.02, wc(CIV.canvas));
-    flagPole(f, tu1 - 0.02, cv1 + 0.06, 0.014, 0.17, civCol);
+  // Boat club (4 architectural waterfront styles via stratifiedIndex):
+  if (!buildMarinaClubhouseVariant(lot, f, hu, hv, marinaStyleIndex(lot.tx, lot.ty), seed)) {
+    const white = wc(CIV.clapboard);
+    const clubRoof = wc(CIV.clubRoof);
+    const cu0 = -hu + 0.07, cu1 = Math.min(hu * 0.25, hu - 0.3), cv0 = -hv + 0.06, cv1 = 0.04;
+    const top = windowedBlock(f, cu0, cv0, cu1, cv1, 0.014, 1, {
+      wall: white,
+      trim: wc(P.white),
+      roof: clubRoof,
+      bayW: 0.12,
+      lit,
+      boarded,
+      parapet: false,
+    }, seed);
+    pitchedRoof(f, cu0, cv0, cu1, cv1, top, 0.09, clubRoof, { kind: 'gable', overhang: 0.016, trim: wc(P.white), gableWall: white });
+    const tu0 = cu1 + 0.03, tu1 = hu - 0.06;
+    pad(f, tu0, cv0 + 0.04, tu1, cv1, wc(CIV.teak), 0.014, 0.006);
+    if (!boarded) {
+      parasol(f, tu0 + (tu1 - tu0) * 0.3, (cv0 + cv1) / 2 + 0.02, 0.02, wc(P.red));
+      parasol(f, tu0 + (tu1 - tu0) * 0.72, (cv0 + cv1) / 2 - 0.06, 0.02, wc(CIV.canvas));
+      flagPole(f, tu1 - 0.02, cv1 + 0.06, 0.014, 0.17, civCol);
+    }
   }
 
   // Fixed landing stage on pilings (same level as the dock pier), then a second gangway down to the pontoon
