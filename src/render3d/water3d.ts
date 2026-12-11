@@ -316,7 +316,8 @@ float crestB = smoothstep(0.04, 0.14, wB) * (1.0 - smoothstep(0.14, 0.27, wB));
 float surfEnv = smoothstep(0.22, 0.42, dep) * (1.0 - smoothstep(0.88, 1.32, dep));
 float surfCrests = (crestA * 0.62 + crestB * 0.44) * surfEnv * smoothstep(0.24, 0.68, n2 * 0.65 + nLace * 0.35);
 float foamAmt = clamp(foamBand * 0.92 + wash + surfCrests, 0.0, 0.96);
-wc = mix(wc, cFoam, foamAmt);
+vec3 cFoamLit = mix(cFoam, cFoam * vec3(0.72, 0.80, 0.94), uNight);
+wc = mix(wc, cFoamLit, foamAmt);
 wc = mix(wc, wc * vec3(0.50, 0.64, 1.04), uNight);
 vec4 diffuseColor = vec4(wc, opacity);`
       )

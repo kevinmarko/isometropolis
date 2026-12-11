@@ -1582,12 +1582,12 @@ export function selectCommercialIndustrialVariantEntry(
   if (eligible.length === 0) return null;
 
   const salt = 509 + st.length * 13 + st.charCodeAt(0) * 7 + st.charCodeAt(st.length - 1) * 3;
-  // For types that also have downstream AD5/SC3K pickers in this era, leave ~38% of lots for them
-  // while stratifying the ~62% share across all eligible commercial/industrial park variants.
+  // For types that also have downstream AD5/SC3K/World-Style pickers in this era, leave ~58% of lots
+  // for them while stratifying the ~42% share across all eligible commercial/industrial park variants.
   // (warehouse has no downstream picker in era >= 3, so it gets full base+variant lattice stratification!)
   const hasDownstream = SHARED_DOWNSTREAM_TYPES.has(st) && !(st === 'warehouse' && era >= 3);
   if (hasDownstream) {
-    if (r(508) >= 0.62) return null;
+    if (r(508) >= 0.42) return null;
     return eligible[stratifiedIndex(tx, ty, eligible.length, salt)];
   }
 

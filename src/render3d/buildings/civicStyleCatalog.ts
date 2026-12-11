@@ -16,9 +16,13 @@
  * All builders obey the renderer invariants:
  *   - Merged vertex-color batches only (f.b.s / f.b.g / f.b.m / f.b.e), zero per-building meshes.
  *   - Strict lot bounds [-hu + 0.02, hu - 0.02] x [-hv + 0.02, hv - 0.02], clean across 1x1..4x4.
- *   - Zero coplanar face overlaps (distinct Y stacking >= 0.004, proud facade reliefs, clutter: false).
+ *   - Zero coplanar face overlaps (distinct Y stacking >= 0.003, proud facade reliefs, clutter: false).
  *   - Strict dark-lot zero-emissive (activeLit = boarded ? 0 : lot.lit; never emit e > 0 when 0).
- *   - Daytime glass stays sleek reflective f.b.g via dayGlassTint; steady accents at e = 2.65..2.90.
+ *   - Daytime glass stays sleek reflective f.b.g via dayGlassTint(..., on, 0.14);
+ *     emissive bands: 0.15..0.22 cool civic/office glazing, 0.34..0.68 warm interiors,
+ *     2.65..2.90 steady lamps/clocks/marquees/sconces (never 0.90..2.0 on building windows).
+ *   - Dark materials lifted >= #464e58 with crisp light trim contrast.
+ *   - Unified 2D stratified lattice slot allocation across both base AD6 and catalog styles.
  *   - Reserved random salt band: 561–579.
  */
 import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
@@ -40,7 +44,6 @@ import {
   cornice,
   detail,
   domeOnDrum,
-  fence,
   flagPole,
   fountain,
   groundPlaza,
@@ -80,16 +83,23 @@ const AMBULANCE_RED = rgb('#d23834');
 const GLASS_COOL = rgb('#5b7e96');
 const GLASS_TEAL = rgb('#4a838e');
 const ZINC_ROOF = rgb('#5c6670');
+const SLATE_LIFT = rgb('#4e5864');
+const MEMBRANE_DARK = rgb('#4b535c');
+const SOLAR_BLUE = rgb('#465e7a');
 const CEDAR = rgb('#b87c4b');
 const OCHRE_STUCCO = rgb('#dfc28c');
 const CREAM_TERRA = rgb('#e5d7be');
 const BUFF_LIME = rgb('#d7c8a8');
-const BRONZE = rgb('#7a6244');
+const BRONZE = rgb('#826849');
 const COBALT = rgb('#2f598f');
 const AQUA_PANEL = rgb('#589ea6');
 const TURF_ROOF = rgb('#789d4c');
 const DARK_IRON = rgb('#484f58');
+const DOOR_DARK = rgb('#4b545e');
 const WARM_GLOW = rgb('#ffd98a');
+const SIGNAL_GREEN = rgb('#64e888');
+const LUGGAGE_TAN = rgb('#b87844');
+const LUGGAGE_NAVY = rgb('#3a5c88');
 
 interface CCtx {
   lot: Lot;
@@ -127,16 +137,223 @@ function mkC(lot: Lot, prime: number): CCtx {
   };
 }
 
+// ============================================================================
+// SHARED ARCHITECTURAL & LIVED-IN YARD HELPERS
+// ============================================================================
+
+/**
+ * Articulated 5th-facade flat roof: crisp perimeter parapet + recessed dark membrane
+ * stacked cleanly above windowedBlock's roof plane (zero coplanar overlap).
+ */
+function recessedRoofMembrane(
+  c: CCtx,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  roofY: number,
+  parapetH: number,
+  parapetTh: number,
+  parapetCol: RGB,
+  membraneCol: RGB = MEMBRANE_DARK
+): void {
+  const { f, s, wc } = c;
+  parapet(f, u0, v0, u1, v1, roofY, parapetH, parapetTh, parapetCol);
+  const inU0 = u0 + parapetTh + 0.003;
+  const inU1 = u1 - parapetTh - 0.003;
+  const inV0 = v0 + parapetTh + 0.003;
+  const inV1 = v1 - parapetTh - 0.003;
+  if (inU1 > inU0 + 0.02 && inV1 > inV0 + 0.02) {
+    f.flat(s, inU0, inV0, inU1, inV1, roofY + 0.0032, wc(membraneCol));
+  }
+}
+
+/** Mechanical penthouse / elevator bulkhead with coping cap and proud louver grill. */
+function roofPenthouse(
+  c: CCtx,
+  u: number,
+  v: number,
+  baseY: number,
+  su: number,
+  sv: number,
+  h: number,
+  wallCol: RGB,
+  capCol: RGB
+): void {
+  const { f, s, m, wc } = c;
+  f.box(s, u, baseY, v, su, h, sv, wallCol);
+  f.box(s, u, baseY + h, v, su + 0.012, 0.008, sv + 0.012, capCol);
+  detail(f, () => {
+    f.box(m, u, baseY + h * 0.28, v + sv * 0.5 + 0.003, su * 0.56, h * 0.44, 0.005, wc(DARK_IRON));
+  });
+}
+
+/** Traditional masonry chimney with projecting stone cap and twin clay pots. */
+function roofChimney(c: CCtx, u: number, v: number, baseY: number, w: number, h: number, brickCol: RGB, capCol: RGB): void {
+  const { f, s, wc } = c;
+  f.box(s, u, baseY, v, w, h, w, brickCol);
+  f.box(s, u, baseY + h, v, w + 0.01, 0.01, w + 0.01, capCol);
+  detail(f, () => {
+    const potR = Math.max(0.004, w * 0.16);
+    const off = w * 0.22;
+    f.cyl(s, u - off, baseY + h + 0.01, v, potR, 0.016, wc(P.terracotta), 6, potR * 0.85);
+    f.cyl(s, u + off, baseY + h + 0.01, v, potR, 0.016, wc(P.terracotta), 6, potR * 0.85);
+  });
+}
+
+/** Framed rooftop skylight monitor with dayGlassTint glazing. */
+function roofSkylight(
+  c: CCtx,
+  u: number,
+  v: number,
+  baseY: number,
+  su: number,
+  sv: number,
+  h: number,
+  frameCol: RGB,
+  glassBase: RGB,
+  litTint: RGB,
+  emisWhenOn: number
+): void {
+  const { f, s, g, on } = c;
+  const curbH = Math.max(0.012, h * 0.45);
+  f.box(s, u, baseY, v, su, curbH, sv, frameCol);
+  const gl = dayGlassTint(glassBase, litTint, on, 0.14);
+  f.box(g, u, baseY + curbH, v, Math.max(0.016, su - 0.014), h - curbH, Math.max(0.016, sv - 0.014), gl, { e: on ? emisWhenOn : 0 });
+  detail(f, () => {
+    // Crisp transverse skylight mullion bars
+    const ribs = Math.max(2, Math.round(su / 0.065));
+    for (let i = 1; i < ribs; i++) {
+      const ru = u - su * 0.5 + (su * i) / ribs;
+      f.box(s, ru, baseY + h + 0.001, v, 0.005, 0.004, Math.max(0.016, sv - 0.01), frameCol);
+    }
+  });
+}
+
+/** Historic pitched-roof ridge louver ventilator. */
+function roofVentilator(c: CCtx, u: number, v: number, baseY: number, bodyCol: RGB, capCol: RGB): void {
+  detail(c.f, () => {
+    c.f.box(c.s, u, baseY, v, 0.042, 0.032, 0.042, bodyCol);
+    c.f.cyl(c.s, u, baseY + 0.032, v, 0.034, 0.026, capCol, 4, 0.004);
+  });
+}
+
+/** Alternating stone corner quoins on historic facades (near-only detail, clears plinth & cornice). */
+function cornerQuoins(
+  c: CCtx,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  yBottom: number,
+  yTop: number,
+  col: RGB,
+  skipYMin = -1,
+  skipYMax = -1
+): void {
+  if (yTop - yBottom < 0.05) return;
+  detail(c.f, () => {
+    const qH = 0.022;
+    const step = 0.038;
+    const corners: Array<[number, number]> = [
+      [u0, v0],
+      [u1, v0],
+      [u0, v1],
+      [u1, v1],
+    ];
+    for (let y = yBottom; y + qH <= yTop; y += step) {
+      if (skipYMin >= 0 && y + qH > skipYMin - 0.004 && y < skipYMax + 0.004) continue;
+      for (const [cu, cv] of corners) {
+        const su = cu === u0 ? -1 : 1;
+        const sv = cv === v0 ? -1 : 1;
+        const pu0 = su < 0 ? cu - 0.007 : cu - 0.012;
+        const pu1 = su < 0 ? cu + 0.012 : cu + 0.007;
+        const pv0 = sv < 0 ? cv - 0.007 : cv - 0.012;
+        const pv1 = sv < 0 ? cv + 0.012 : cv + 0.007;
+        c.f.rbox(c.s, pu0, pv0, pu1, pv1, y, qH, col);
+      }
+    }
+  });
+}
+
+/** Two-riser stone entry stairs projecting proud of vWall (+v). */
+function frontSteps(c: CCtx, u0: number, u1: number, vWall: number, depth: number, baseY: number, col: RGB): void {
+  const { f, s } = c;
+  f.rbox(s, u0 - 0.012, vWall + 0.002, u1 + 0.012, vWall + depth, baseY + 0.002, 0.012, shade(col, 0.92));
+  f.rbox(s, u0 - 0.004, vWall + 0.002, u1 + 0.004, vWall + depth * 0.56, baseY + 0.014, 0.012, col);
+}
+
+/** Compact brushed-steel civic bicycle rack (near-only detail). */
+function bikeRack(c: CCtx, u: number, v: number, baseY: number): void {
+  detail(c.f, () => {
+    const { f, m, wc } = c;
+    f.box(m, u, baseY + 0.002, v, 0.068, 0.004, 0.022, wc(DARK_IRON));
+    for (const du of [-0.022, 0, 0.022]) {
+      f.box(m, u + du, baseY + 0.006, v - 0.007, 0.004, 0.018, 0.004, P.steel);
+      f.box(m, u + du, baseY + 0.006, v + 0.007, 0.004, 0.018, 0.004, P.steel);
+      f.box(m, u + du, baseY + 0.024, v, 0.004, 0.004, 0.018, P.steel);
+    }
+  });
+}
+
+/** Sculpted architectural stone/timber planter box with green shrub (near-only detail). */
+function planterBox(c: CCtx, u: number, v: number, baseY: number, su: number, sv: number, boxCol: RGB): void {
+  detail(c.f, () => {
+    const { f, s, wc } = c;
+    f.box(s, u, baseY + 0.002, v, su, 0.02, sv, boxCol, { top: shade(boxCol, 1.06) });
+    const r = Math.min(su, sv) * 0.36;
+    f.dome(s, u, baseY + 0.022, v, r, wc(P.hedge), 6, 3, 1.15);
+  });
+}
+
+/** Classic street-curb fire hydrant (near-only detail). */
+function fireHydrant(c: CCtx, u: number, v: number, baseY: number): void {
+  detail(c.f, () => {
+    const { f, s, m } = c;
+    f.cyl(s, u, baseY + 0.002, v, 0.009, 0.026, FIRE_RED, 6);
+    f.cyl(m, u, baseY + 0.028, v, 0.011, 0.006, P.steel, 6, 0.004);
+    f.box(m, u, baseY + 0.018, v, 0.024, 0.005, 0.006, P.steel);
+  });
+}
+
+/** Row of crisp architectural security bollards (near-only detail). */
+function securityBollards(c: CCtx, u0: number, u1: number, v: number, baseY: number, count: number, col: RGB): void {
+  if (count < 2 || u1 <= u0 + 0.05) return;
+  detail(c.f, () => {
+    for (let i = 0; i < count; i++) {
+      const bu = u0 + ((u1 - u0) * i) / (count - 1);
+      c.f.cyl(c.m, bu, baseY + 0.002, v, 0.005, 0.026, col, 6);
+      c.f.cyl(c.s, bu, baseY + 0.028, v, 0.0055, 0.004, P.white, 6);
+    }
+  });
+}
+
+/** Flanking architectural wall sconces above/beside fire apparatus bays (steady e = 2.80 when lit). */
+function baySconces(c: CCtx, bays: readonly number[], bayHW: number, vWall: number, ySconce: number): void {
+  detail(c.f, () => {
+    const { f, s, m, e, on, wc } = c;
+    const pts = [bays[0] - bayHW - 0.016, (bays[0] + bays[bays.length - 1]) * 0.5, bays[bays.length - 1] + bayHW + 0.016];
+    for (const su of pts) {
+      f.box(m, su, ySconce - 0.004, vWall + 0.018, 0.012, 0.008, 0.012, wc(DARK_IRON));
+      if (on) {
+        f.box(e, su, ySconce + 0.004, vWall + 0.019, 0.012, 0.016, 0.012, BEACON, { e: 2.8 });
+      } else {
+        f.box(s, su, ySconce + 0.004, vWall + 0.019, 0.012, 0.016, 0.012, wc(rgb('#785050')));
+      }
+    }
+  });
+}
+
 /** Crisp 3D red cross emblem mounted on a wall plane (normal = +v). */
 function redCrossBadge(c: CCtx, u: number, vWall: number, yMid: number, size: number): void {
   const r = size * 0.5;
   const arm = size * 0.17;
   const backW = size * 0.62;
-  // White backing plate proud of wall, red cross slightly proud of backing plate (zero coplanar overlap)
-  c.f.rbox(c.s, u - backW, vWall + 0.002, u + backW, vWall + 0.011, yMid - backW, backW * 2, c.wc(P.white));
-  c.f.rbox(c.s, u - arm, vWall + 0.011, u + arm, vWall + 0.017, yMid - r, size, AMBULANCE_RED);
-  c.f.rbox(c.s, u - r, vWall + 0.011, u - arm - 0.001, vWall + 0.017, yMid - arm, arm * 2, AMBULANCE_RED);
-  c.f.rbox(c.s, u + arm + 0.001, vWall + 0.011, u + r, vWall + 0.017, yMid - arm, arm * 2, AMBULANCE_RED);
+  // White backing plate clears windowedBlock's 0.012 string course; red cross proud of backing plate (zero coplanar overlap)
+  c.f.rbox(c.s, u - backW, vWall + 0.013, u + backW, vWall + 0.020, yMid - backW, backW * 2, c.wc(P.white));
+  c.f.rbox(c.s, u - arm, vWall + 0.020, u + arm, vWall + 0.026, yMid - r, size, AMBULANCE_RED);
+  c.f.rbox(c.s, u - r, vWall + 0.020, u - arm - 0.001, vWall + 0.026, yMid - arm, arm * 2, AMBULANCE_RED);
+  c.f.rbox(c.s, u + arm + 0.001, vWall + 0.020, u + r, vWall + 0.026, yMid - arm, arm * 2, AMBULANCE_RED);
 }
 
 /** Emergency ambulance / hospital drop-off lane & parked ambulance prop. */
@@ -150,12 +367,13 @@ function hospitalEmergencyYard(c: CCtx, laneV0: number, laneV1: number, baseY: n
   f.flat(s, laneU0 + 0.01, laneV0 + 0.008, laneU1 - 0.01, laneV0 + 0.018, yLane + 0.002, ROAD_YELLOW);
   f.flat(s, laneU0 + 0.01, laneV1 - 0.018, laneU1 - 0.01, laneV1 - 0.008, yLane + 0.002, ROAD_YELLOW);
   if (!boarded) {
-    // Parked white ambulance with red stripe & blue/red roof bar
+    // Parked white ambulance with red stripe, windshield & blue/red roof bar
     const au = Math.min(hu - 0.16, 0.14);
     const av = (laneV0 + laneV1) * 0.5;
     detail(f, () => {
       f.box(s, au, yLane + 0.004, av, 0.088, 0.036, 0.04, wc(P.white));
       f.box(s, au - 0.036, yLane + 0.004, av, 0.026, 0.026, 0.038, wc(P.white));
+      f.box(c.g, au - 0.047, yLane + 0.016, av, 0.005, 0.012, 0.032, GLASS_COOL);
       f.box(s, au + 0.006, yLane + 0.019, av, 0.068, 0.007, 0.042, AMBULANCE_RED);
       if (on) {
         f.box(c.e, au - 0.028, yLane + 0.04, av - 0.008, 0.012, 0.008, 0.012, AMBULANCE_RED, { e: 2.75 });
@@ -165,9 +383,9 @@ function hospitalEmergencyYard(c: CCtx, laneV0: number, laneV1: number, baseY: n
   }
 }
 
-/** Fire engine parked on the concrete apron + yellow keep-clear stripes. */
+/** Fire engine parked on the concrete apron + yellow keep-clear stripes + hydrant. */
 function fireStationYard(c: CCtx, bays: readonly number[], bayHW: number, vFront: number): void {
-  const { f, s, m, hu, hv, boarded, wc } = c;
+  const { f, s, m, hu, hv, boarded, on, wc } = c;
   const aU = Math.max(-hu + 0.04, bays[0] - bayHW - 0.02);
   const bU = Math.min(hu - 0.04, bays[bays.length - 1] + bayHW + 0.02);
   const yApron = 0.010;
@@ -188,18 +406,25 @@ function fireStationYard(c: CCtx, bays: readonly number[], bayHW: number, vFront
             f.flat(s, lu - 0.003, vFront + 0.022, lu + 0.003, hv - 0.052, yApron + 0.002, ROAD_YELLOW);
           }
         }
-        // Fire engine parked on bay 0
+        // Fire engine parked on bay 0 with ladder rack, cab glass & steady roof beacon
         const eu = bays[0];
-        const ev = Math.min(hv - 0.075, vFront + 0.078);
+        const ev = Math.min(hv - 0.078, vFront + 0.076);
         f.box(s, eu, yApron + 0.003, ev, 0.044, 0.038, 0.088, FIRE_RED);
-        f.box(m, eu, yApron + 0.041, ev - 0.006, 0.018, 0.008, 0.068, P.steel);
+        f.box(m, eu, yApron + 0.041, ev - 0.008, 0.02, 0.008, 0.068, P.steel);
         f.box(s, eu, yApron + 0.028, ev + 0.036, 0.042, 0.014, 0.016, wc(P.white));
+        f.box(c.g, eu, yApron + 0.026, ev + 0.045, 0.034, 0.012, 0.004, GLASS_COOL);
+        if (on) {
+          f.box(c.e, eu, yApron + 0.041, ev + 0.032, 0.026, 0.007, 0.008, BEACON, { e: 2.8 });
+        }
       });
+      // Street-side fire hydrant near apron edge
+      const hydU = bU + 0.028 <= hu - 0.04 ? bU + 0.024 : Math.max(-hu + 0.045, aU - 0.024);
+      fireHydrant(c, hydU, hv - 0.046, 0.008);
     }
   }
 }
 
-/** Police patrol bays with white stall lines & parked black-and-white cruiser. */
+/** Police patrol bays with white stall lines, bollards & parked black-and-white cruisers. */
 function policePatrolYard(c: CCtx, vFront: number, plazaY: number): void {
   const { f, s, hu, hv, boarded, on, wc } = c;
   if (hv - 0.035 <= vFront + 0.06) return;
@@ -217,7 +442,8 @@ function policePatrolYard(c: CCtx, vFront: number, plazaY: number): void {
       const cv = (vFront + 0.032 + hv - 0.04) * 0.5;
       car(f, cu, cv, false, PATROL_BLUE, yBay + 0.003);
       if (on) {
-        f.box(c.e, cu, yBay + 0.036, cv, 0.022, 0.007, 0.008, rgb('#6aa8ff'), { e: 2.75 });
+        f.box(c.e, cu - 0.006, yBay + 0.036, cv, 0.01, 0.007, 0.008, rgb('#6aa8ff'), { e: 2.75 });
+        f.box(c.e, cu + 0.006, yBay + 0.036, cv, 0.01, 0.007, 0.008, AMBULANCE_RED, { e: 2.75 });
       }
       if (bayN >= 3) {
         const cu2 = hu - 0.08 - span / (bayN * 2);
@@ -227,7 +453,7 @@ function policePatrolYard(c: CCtx, vFront: number, plazaY: number): void {
   });
 }
 
-/** School playground court with painted boundary lines and basketball hoop. */
+/** School playground court with painted boundary lines, center line, hopscotch grid & basketball hoop. */
 function schoolCourtYard(c: CCtx, u0: number, v0: number, u1: number, v1: number, baseY: number, courtCol: RGB): void {
   const { f, s, wc } = c;
   if (u1 - u0 < 0.18 || v1 - v0 < 0.12) return;
@@ -239,6 +465,22 @@ function schoolCourtYard(c: CCtx, u0: number, v0: number, u1: number, v1: number
   f.flat(s, u0 + 0.015, v1 - 0.015 - lw, u1 - 0.015, v1 - 0.015, yL, CHALK);
   f.flat(s, u0 + 0.015, v0 + 0.015 + lw + 0.001, u0 + 0.015 + lw, v1 - 0.015 - lw - 0.001, yL, CHALK);
   f.flat(s, u1 - 0.015 - lw, v0 + 0.015 + lw + 0.001, u1 - 0.015, v1 - 0.015 - lw - 0.001, yL, CHALK);
+  detail(f, () => {
+    // Center court dividing line (strictly between outer chalk lines)
+    const midU = (u0 + u1) * 0.5;
+    if (v1 - v0 > 0.14) {
+      f.flat(s, midU - 0.0025, v0 + 0.025, midU + 0.0025, v1 - 0.025, yL, CHALK);
+    }
+    // Hopscotch chalk squares on left court corner
+    if (u1 - u0 > 0.28 && v1 - v0 > 0.16) {
+      const hu0 = u0 + 0.036;
+      const hv0 = (v0 + v1) * 0.5 - 0.02;
+      for (let k = 0; k < 3; k++) {
+        const su = hu0 + k * 0.024;
+        f.flat(s, su, hv0, su + 0.016, hv0 + 0.016, yL, ROAD_YELLOW);
+      }
+    }
+  });
   hoop(f, (u0 + u1) * 0.5, v0 + 0.022, yC, 1);
 }
 
@@ -255,28 +497,101 @@ function rooftopHelipad(c: CCtx, u: number, v: number, roofY: number, r: number)
   f.rbox(s, u - hs + hw + 0.001, v - hw * 0.5, u + hs - hw - 0.001, v + hw * 0.5, roofY + 0.020, 0.003, CHALK);
 }
 
+/** Lived-in train platform furniture: safety railings, signal mast, departure sign & traveler luggage. */
+function stationPlatformDetails(
+  c: CCtx,
+  platV0: number,
+  platV1: number,
+  platMidV: number,
+  railCol: RGB,
+  accentCol: RGB,
+  benchU: number
+): void {
+  const { f, s, m, e, hu, on, boarded, wc } = c;
+  const platY = 0.064;
+  detail(f, () => {
+    // Back-edge platform safety railing (with central pedestrian opening)
+    const rV = platV1 - 0.012;
+    const span = hu - 0.06;
+    if (span > 0.16) {
+      for (const [ru0, ru1] of [[-span, -0.08], [0.08, span]] as Array<[number, number]>) {
+        if (ru1 - ru0 > 0.06) {
+          f.rbox(m, ru0, rV - 0.003, ru1, rV + 0.003, platY + 0.028, 0.005, railCol);
+          for (const pu of [ru0 + 0.006, (ru0 + ru1) * 0.5, ru1 - 0.006]) {
+            f.box(m, pu, platY, rV, 0.005, 0.028, 0.005, railCol);
+          }
+        }
+      }
+    }
+    if (!boarded) {
+      // Trackside railway signal mast on +u platform end (clear of yellow safety strip)
+      const sigU = hu - 0.06;
+      const sigV = platV0 + 0.028;
+      f.cyl(m, sigU, platY, sigV, 0.0045, 0.105, wc(DARK_IRON), 6);
+      f.box(m, sigU, platY + 0.072, sigV, 0.016, 0.036, 0.012, wc(DARK_IRON));
+      if (on) {
+        f.box(e, sigU - 0.009, platY + 0.092, sigV, 0.004, 0.01, 0.008, SIGNAL_GREEN, { e: 2.75 });
+      } else {
+        f.box(s, sigU - 0.009, platY + 0.092, sigV, 0.004, 0.01, 0.008, wc(rgb('#52685a')));
+      }
+      // Station name / timetable sign mounted on slender posts
+      const signU = benchU > 0 ? Math.max(-hu + 0.14, -0.14) : Math.min(hu - 0.14, 0.14);
+      f.box(m, signU - 0.026, platY, rV - 0.016, 0.004, 0.044, 0.004, railCol);
+      f.box(m, signU + 0.026, platY, rV - 0.016, 0.004, 0.044, 0.004, railCol);
+      f.box(s, signU, platY + 0.036, rV - 0.016, 0.064, 0.024, 0.007, accentCol);
+      if (on) {
+        f.box(e, signU, platY + 0.04, rV - 0.021, 0.052, 0.014, 0.003, WARM_GLOW, { e: 2.72 });
+      }
+      // Pair of small traveler suitcases beside the platform bench
+      const lugU = benchU + (benchU >= 0 ? 0.044 : -0.044);
+      if (Math.abs(lugU) < hu - 0.08) {
+        f.box(s, lugU, platY, platMidV, 0.018, 0.016, 0.01, wc(LUGGAGE_TAN));
+        f.box(s, lugU + (benchU >= 0 ? 0.015 : -0.015), platY, platMidV + 0.006, 0.012, 0.02, 0.012, wc(LUGGAGE_NAVY));
+      }
+    }
+  });
+}
+
 // ============================================================================
 // SCHOOLS (5 architectural styles)
 // ============================================================================
 
-/** 1. Georgian Brick Academy: symmetrical red-brick wings, columned portico, white cupola & schoolyard court. */
+/** 1. Georgian Brick Academy: symmetrical red-brick wings, columned portico, white cupola, twin chimneys & schoolyard court. */
 function buildSchoolGeorgian(lot: Lot): void {
   const c = mkC(lot, 83);
   const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.paving), curb: wc(P.limestone[1]), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
   const v1 = v0 + (hv - MARGIN) * 2 * 0.5;
-  const brick = wc(P.bricks[0]), trim = wc(P.limestone[0]), roof = wc(P.slateDark);
+  const brick = wc(P.bricks[0]), trim = wc(P.limestone[0]), roof = wc(SLATE_LIFT);
 
-  const topY = windowedBlock(f, u0, v0, u1, v1, py, 2, { wall: brick, trim, roof, bayW: 0.13, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
+  const topY = windowedBlock(f, u0, v0, u1, v1, py, 2, {
+    wall: brick,
+    trim,
+    roof,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+  }, seed);
+  ringBand(f, u0, v0, u1, v1, py + FLOOR_H - 0.008, 0.016, 0.008, trim);
+  cornerQuoins(c, u0, v0, u1, v1, py + 0.036, topY - 0.058, trim, py + FLOOR_H - 0.01, py + FLOOR_H + 0.01);
   pitchedRoof(f, u0, v0, u1, v1, topY, 0.105, roof, { kind: 'hip', overhang: 0.016, dormers: 2, lit: activeLit, seed, trim });
+  // Twin symmetrical Georgian brick chimneys flanking the hipped roof
+  const midV = (v0 + v1) * 0.5;
+  const chimOff = (u1 - u0) * 0.34;
+  roofChimney(c, -chimOff, midV, topY + 0.035, 0.032, 0.092, brick, trim);
+  roofChimney(c, chimOff, midV, topY + 0.035, 0.032, 0.092, brick, trim);
+
   // Classical entry portico facing courtyard (+v)
   const portW = Math.min(0.26, (u1 - u0) * 0.36);
   portico(f, -portW * 0.5, portW * 0.5, v1, 0.068, py, FLOOR_H * 1.15, 4, trim, true, roof);
-  // Octagonal white Georgian bell cupola with copper dome & finial
+  // Octagonal white Georgian bell cupola with copper dome & gilded finial
   const cupR = Math.min(0.07, (u1 - u0) * 0.1);
   const cupY = topY + 0.072;
-  const midV = (v0 + v1) * 0.5;
   f.box(s, 0, cupY, midV, cupR * 2.1, 0.055, cupR * 2.1, trim);
   f.cyl(s, 0, cupY + 0.055, midV, cupR * 0.92, 0.072, trim, 8);
   if (on) f.cyl(c.e, 0, cupY + 0.072, midV, cupR * 0.98, 0.036, WARM_GLOW, 8, cupR * 0.98, undefined, 2.75);
@@ -287,45 +602,96 @@ function buildSchoolGeorgian(lot: Lot): void {
   if (!boarded) {
     flagPole(f, -hu + 0.08, hv - 0.06, py, 0.18, lot.civCol);
     lampPost(f, hu - 0.08, hv - 0.06, py, 0.09, on);
+    planterBox(c, -portW * 0.5 - 0.036, v1 + 0.038, py, 0.036, 0.036, trim);
+    planterBox(c, portW * 0.5 + 0.036, v1 + 0.038, py, 0.036, 0.036, trim);
+    bikeRack(c, u1 - 0.07, v1 + 0.042, py);
+    bench(f, u0 + 0.07, v1 + 0.046, true, py);
   }
 }
 
-/** 2. Victorian Slate Grammar School: steep cross-gabled roofs, arched brick bays, central clock gable & iron fence. */
+/** 2. Victorian Slate Grammar School: steep cross-gabled roofs, arched brick bays, central clock gable & wrought-iron fence. */
 function buildSchoolVictorian(lot: Lot): void {
   const c = mkC(lot, 89);
-  const { f, s, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(shade(P.paving, 0.9)), curb: wc(P.limestone[2]), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
   const v1 = v0 + (hv - MARGIN) * 2 * 0.52;
-  const brick = wc(rgb('#a64938')), stone = wc(CREAM_TERRA), slate = wc(P.slate);
+  const brick = wc(rgb('#a64938')), stone = wc(CREAM_TERRA), slate = wc(SLATE_LIFT), iron = wc(DARK_IRON);
 
-  const topY = windowedBlock(f, u0, v0, u1, v1, py, 2, { wall: brick, trim: stone, roof: slate, bayW: 0.13, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  ringBand(f, u0, v0, u1, v1, py + FLOOR_H - 0.006, 0.016, 0.006, stone);
+  const topY = windowedBlock(f, u0, v0, u1, v1, py, 2, {
+    wall: brick,
+    trim: stone,
+    roof: slate,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+  }, seed);
+  ringBand(f, u0, v0, u1, v1, py + FLOOR_H - 0.008, 0.016, 0.008, stone);
+  cornerQuoins(c, u0, v0, u1, v1, py + 0.036, topY - 0.058, stone, py + FLOOR_H - 0.01, py + FLOOR_H + 0.01);
   pitchedRoof(f, u0, v0, u1, v1, topY, 0.13, slate, { kind: 'gable', overhang: 0.016, dormers: 2, lit: activeLit, seed, trim: stone, gableWall: brick });
-  // Projecting Victorian central clock pavilion
+  // Victorian brick chimneys + ridge louver ventilator
+  const midV = (v0 + v1) * 0.5;
+  roofChimney(c, u0 + 0.09, midV - 0.02, topY + 0.048, 0.03, 0.105, brick, stone);
+  roofChimney(c, u1 - 0.09, midV - 0.02, topY + 0.048, 0.03, 0.105, brick, stone);
+  roofVentilator(c, 0, midV, topY + 0.118, stone, wc(P.copper));
+
+  // Projecting Victorian central clock pavilion with arched stone doorway & steps
   const cw = Math.min(0.16, (u1 - u0) * 0.24);
-  const cTop = windowedBlock(f, -cw, v1 + 0.002, cw, v1 + 0.068, py, 2, { wall: brick, trim: stone, roof: slate, lit: activeLit, boarded, parapet: false, clutter: false, blind: [2] }, seed + 17);
+  const cTop = windowedBlock(f, -cw, v1 + 0.002, cw, v1 + 0.068, py, 2, {
+    wall: brick,
+    trim: stone,
+    roof: slate,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    blind: [2],
+    entrance: false,
+  }, seed + 17);
   pitchedRoof(f, -cw - 0.004, v1, cw + 0.004, v1 + 0.07, cTop, 0.105, slate, { kind: 'gable', ridgeU: false, overhang: 0.01, trim: stone, gableWall: stone });
   clockFace(f, 0, v1 + 0.072, 0, 1, cTop + 0.036, 0.026, on);
+  archFace(f, s, 0, v1 + 0.069, 0, 1, 0, Math.min(0.044, cw * 0.42), py + 0.022, py + FLOOR_H * 0.82, wc(DOOR_DARK), 0, 0.003);
+  frontSteps(c, -cw * 0.55, cw * 0.55, v1 + 0.068, 0.032, py, stone);
 
-  // Grassy lawn strip + school court + wrought-iron front fence
-  const yardV0 = v1 + 0.1;
+  // Grassy lawn strip + school court + masonry-pier wrought-iron front fence
+  const yardV0 = v1 + 0.108;
   if (hv - 0.08 > yardV0 + 0.1) {
     lawn(f, u0 + 0.02, yardV0, -0.04, hv - 0.07, wc(P.lawn), py + 0.003);
     schoolCourtYard(c, 0.02, yardV0, u1 - 0.02, hv - 0.07, py, rgb('#4f8a52'));
   }
   detail(f, () => {
-    fence(f, u0, hv - 0.04, u1, hv - 0.028, 0.038, wc(DARK_IRON), 0.14, py);
+    const fV = hv - 0.036;
+    const gateHW = 0.075;
+    for (const [fu0, fu1] of [[u0, -gateHW], [gateHW, u1]] as Array<[number, number]>) {
+      if (fu1 - fu0 > 0.05) {
+        f.rbox(s, fu0, fV - 0.008, fu1, fV + 0.008, py, 0.014, stone);
+        f.rbox(m, fu0 + 0.008, fV - 0.003, fu1 - 0.008, fV + 0.003, py + 0.036, 0.005, iron);
+        const pickets = Math.max(3, Math.round((fu1 - fu0) / 0.045));
+        for (let i = 0; i <= pickets; i++) {
+          const pu = fu0 + 0.008 + ((fu1 - fu0 - 0.016) * i) / pickets;
+          f.box(m, pu, py + 0.014, fV, 0.004, 0.022, 0.004, iron);
+        }
+      }
+    }
+    // Stone gate piers flanking central entry
+    for (const gu of [-gateHW - 0.01, gateHW + 0.01]) {
+      f.box(s, gu, py, fV, 0.022, 0.054, 0.022, stone);
+      f.box(s, gu, py + 0.054, fV, 0.028, 0.008, 0.028, shade(stone, 1.06));
+    }
   });
   if (!boarded) {
     bench(f, -hu * 0.45, hv - 0.07, true, py);
-    lampPost(f, -0.09, hv - 0.04, py, 0.088, on);
-    lampPost(f, 0.09, hv - 0.04, py, 0.088, on);
+    lampPost(f, -0.1, hv - 0.048, py, 0.088, on);
+    lampPost(f, 0.1, hv - 0.048, py, 0.088, on);
+    bikeRack(c, u0 + 0.07, v1 + 0.042, py);
   }
-  f.box(s, 0, py, v1 + 0.074, cw * 0.9, 0.012, 0.024, stone);
 }
 
-/** 3. Mid-Century Courtyard School: flat cantilevered canopy, clerestory ribbon-window bars & aqua spandrel panels. */
+/** 3. Mid-Century Courtyard School: flat cantilevered canopy, clerestory monitors, aqua spandrel panels & recessed roofs. */
 function buildSchoolMidCentury(lot: Lot): void {
   const c = mkC(lot, 97);
   const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
@@ -334,79 +700,140 @@ function buildSchoolMidCentury(lot: Lot): void {
   const tanBrick = wc(rgb('#c8a77a')), white = wc(P.white), roofCol = wc(P.concrete[2]), teal = wc(AQUA_PANEL);
   const splitV = v0 + (v1 - v0) * 0.44;
 
-  // Main rear 2-story classroom bar with flat cantilevered roof & rooftop clerestory skylights
-  const topY = windowedBlock(f, u0, v0, u1, splitV, py, 2, { wall: tanBrick, trim: white, roof: roofCol, bayW: 0.14, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  parapet(f, u0, v0, u1, splitV, topY, 0.016, 0.016, white);
-  // Crisp teal architectural spandrel band between floors (clears windowedBlock floor band & windows)
-  ringBand(f, u0, v0, u1, splitV, py + FLOOR_H - 0.018, 0.014, 0.014, teal);
-  // Glazed clerestory roof monitors
+  // Main rear 2-story classroom bar with cool civic lighting, recessed dark membrane & clerestory monitors
+  const topY = windowedBlock(f, u0, v0, u1, splitV, py, 2, {
+    wall: tanBrick,
+    trim: white,
+    roof: roofCol,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+    office: true,
+  }, seed);
+  recessedRoofMembrane(c, u0, v0, u1, splitV, topY, 0.018, 0.018, white);
+  // Crisp teal architectural spandrel band between floors (clears windowedBlock windows cleanly)
+  ringBand(f, u0, v0, u1, splitV, py + FLOOR_H - 0.016, 0.016, 0.012, teal);
+  // Twin glazed clerestory roof monitors stacked above recessed roof membrane
   const monU = (u1 - u0) * 0.34;
   for (const su of [-monU * 0.65, monU * 0.65]) {
-    f.box(s, su, topY + 0.004, (v0 + splitV) * 0.5, monU * 0.82, 0.036, (splitV - v0) * 0.34, white);
-    const gl = dayGlassTint(GLASS_TEAL, COOL_LIT, on, 0.14);
-    f.flat(c.g, su - monU * 0.36, (v0 + splitV) * 0.5 - (splitV - v0) * 0.13, su + monU * 0.36, (v0 + splitV) * 0.5 + (splitV - v0) * 0.13, topY + 0.042, gl, on ? 0.18 : 0);
+    roofSkylight(c, su, (v0 + splitV) * 0.5, topY + 0.006, monU * 0.82, (splitV - v0) * 0.36, 0.044, white, GLASS_TEAL, COOL_LIT, 0.19);
   }
   // Single-story gym/arts wing on the left forming an L-courtyard
   const wingU1 = u0 + (u1 - u0) * 0.38;
   const wingV1 = v1 - 0.06;
-  const wTop = windowedBlock(f, u0, splitV + 0.012, wingU1, wingV1, py, 1, { wall: white, trim: teal, roof: roofCol, bayW: 0.14, lit: activeLit, boarded, parapet: true, clutter: false }, seed + 11);
-  // Cantilevered mid-century concrete breezeway canopy
+  const wTop = windowedBlock(f, u0, splitV + 0.012, wingU1, wingV1, py, 1, {
+    wall: white,
+    trim: teal,
+    roof: roofCol,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+    office: true,
+  }, seed + 11);
+  recessedRoofMembrane(c, u0, splitV + 0.012, wingU1, wingV1, wTop, 0.016, 0.016, teal);
+  // Cantilevered mid-century concrete breezeway canopy with slim steel columns & teal fascia edge
   f.rbox(s, wingU1 + 0.002, splitV + 0.005, u1 - 0.04, splitV + 0.095, py + 0.105, 0.016, white);
+  f.rbox(s, wingU1 + 0.002, splitV + 0.095, u1 - 0.04, splitV + 0.102, py + 0.107, 0.012, teal);
   detail(f, () => {
     for (const pu of [wingU1 + 0.06, (wingU1 + u1) * 0.5, u1 - 0.08]) {
       f.cyl(m, pu, py, splitV + 0.075, 0.007, 0.105, P.steelDark, 6);
     }
-    hvac(f, (u0 + wingU1) * 0.5, (splitV + wingV1) * 0.5, wTop + 0.004, 0.06, 0.05, 0.032);
+    hvac(f, (u0 + wingU1) * 0.5, (splitV + wingV1) * 0.5, wTop + 0.006, 0.06, 0.05, 0.032);
   });
 
   schoolCourtYard(c, wingU1 + 0.04, splitV + 0.12, u1 - 0.02, v1 - 0.02, py, rgb('#c26840'));
   if (!boarded) {
     lampPost(f, u1 - 0.05, hv - 0.05, py, 0.09, on);
     flagPole(f, wingU1 + 0.04, hv - 0.05, py, 0.17, lot.civCol);
+    bikeRack(c, (wingU1 + u1) * 0.5, splitV + 0.052, py);
+    planterBox(c, wingU1 + 0.022, wingV1 - 0.04, py, 0.032, 0.048, white);
+    bench(f, (u0 + wingU1) * 0.5, hv - 0.055, true, py);
   }
 }
 
-/** 4. Nordic Timber Pavilion School: vertical cedar cladding, standing-seam zinc roofs, glazed skylights & birch courtyard. */
+/** 4. Nordic Timber Pavilion School: vertical cedar cladding, standing-seam zinc roofs, glazed skylight bridge & birch deck. */
 function buildSchoolNordic(lot: Lot): void {
   const c = mkC(lot, 101);
   const { f, s, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.paving), curb: wc(P.limestone[1]), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
-  const wood = wc(CEDAR), stone = wc(P.limestone[0]), zinc = wc(ZINC_ROOF);
+  const wood = wc(CEDAR), stone = wc(P.limestone[0]), zinc = wc(ZINC_ROOF), pale = wc(P.white);
   const midU = (u0 + u1) * 0.5;
   const backV1 = v0 + (v1 - v0) * 0.5;
 
   // Twin pitched Nordic classroom pavilions linked by a glazed sky-lit atrium bridge
   const gap = 0.06;
-  const topL = windowedBlock(f, u0, v0, midU - gap, backV1, py, 2, { wall: wood, trim: stone, roof: zinc, bayW: 0.13, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  pitchedRoof(f, u0, v0, midU - gap, backV1, topL, 0.115, zinc, { kind: 'gable', ridgeU: false, overhang: 0.016, trim: stone, gableWall: wood });
-  const topR = windowedBlock(f, midU + gap, v0, u1, backV1, py, 2, { wall: wood, trim: stone, roof: zinc, bayW: 0.13, lit: activeLit, boarded, parapet: false, clutter: false }, seed + 13);
-  pitchedRoof(f, midU + gap, v0, u1, backV1, topR, 0.115, zinc, { kind: 'gable', ridgeU: false, overhang: 0.016, trim: stone, gableWall: wood });
-  // Glazed timber-framed link hall between the two pavilions
-  const linkGlass = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.15);
-  f.rbox(c.g, midU - gap + 0.004, v0 + 0.03, midU + gap - 0.004, backV1 - 0.02, py, FLOOR_H * 1.45, linkGlass, { e: on ? 0.36 : 0 });
-  f.rbox(s, midU - gap - 0.002, v0 + 0.024, midU + gap + 0.002, backV1 - 0.014, py + FLOOR_H * 1.45, 0.016, zinc);
+  const topL = windowedBlock(f, u0, v0, midU - gap, backV1, py, 2, {
+    wall: wood,
+    trim: pale,
+    roof: zinc,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
+  pitchedRoof(f, u0, v0, midU - gap, backV1, topL, 0.115, zinc, { kind: 'gable', ridgeU: false, overhang: 0.018, trim: pale, gableWall: wood });
+  const topR = windowedBlock(f, midU + gap, v0, u1, backV1, py, 2, {
+    wall: wood,
+    trim: pale,
+    roof: zinc,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed + 13);
+  pitchedRoof(f, midU + gap, v0, u1, backV1, topR, 0.115, zinc, { kind: 'gable', ridgeU: false, overhang: 0.018, trim: pale, gableWall: wood });
 
-  // Timber play deck + grassy reading lawn in front
+  // Vertical Nordic cedar architectural batten fins on front gable walls (near-only detail)
+  detail(f, () => {
+    for (const [pu0, pu1] of [[u0, midU - gap], [midU + gap, u1]] as Array<[number, number]>) {
+      for (const bu of [pu0 + 0.014, pu1 - 0.014]) {
+        f.box(s, bu, py + 0.032, backV1 + 0.006, 0.01, topL - py - 0.088, 0.008, shade(wood, 0.86));
+      }
+    }
+  });
+
+  // Glazed timber-framed link hall between the two pavilions + rooftop skylight lantern
+  const linkGlass = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.14);
+  const linkH = FLOOR_H * 1.45;
+  f.rbox(c.g, midU - gap + 0.004, v0 + 0.03, midU + gap - 0.004, backV1 - 0.02, py, linkH, linkGlass, { e: on ? 0.36 : 0 });
+  f.rbox(s, midU - gap - 0.002, v0 + 0.024, midU + gap + 0.002, backV1 - 0.014, py + linkH, 0.016, zinc);
+  roofSkylight(c, midU, (v0 + backV1) * 0.5, py + linkH + 0.016, gap * 1.35, (backV1 - v0) * 0.48, 0.026, pale, GLASS_COOL, WARM_LIT, 0.36);
+
+  // Timber play deck + pergola + grassy reading lawn in front
   const yd0 = backV1 + 0.05;
   if (v1 - yd0 > 0.14) {
     lawn(f, u0 + 0.02, yd0, midU - 0.02, v1 - 0.02, wc(P.lawn), py + 0.003);
     f.rbox(s, midU + 0.02, yd0, u1 - 0.02, v1 - 0.02, py + 0.002, 0.012, wc(P.woodLight));
     detail(f, () => {
-      // Wooden climbing frame & seating log
+      // Wooden climbing frame & seating benches
       const cu = (midU + u1) * 0.5, cv = (yd0 + v1) * 0.5;
       f.box(s, cu, py + 0.014, cv, 0.06, 0.058, 0.055, wood);
       f.gable(s, cu, py + 0.072, cv, 0.072, 0.065, 0.026, zinc, true, 0.006);
-      bench(f, (u0 + midU) * 0.5, cv, true, py + 0.006);
+      bench(f, (u0 + midU) * 0.5, cv - 0.02, true, py + 0.008);
+      bench(f, (u0 + midU) * 0.5, cv + 0.032, true, py + 0.008);
     });
   }
   if (!boarded) {
     lampPost(f, -hu + 0.07, hv - 0.05, py, 0.09, on);
     lampPost(f, hu - 0.07, hv - 0.05, py, 0.09, on);
+    bikeRack(c, midU, backV1 + 0.024, py);
+    planterBox(c, u0 + 0.05, backV1 + 0.024, py, 0.036, 0.03, stone);
   }
 }
 
-/** 5. Mediterranean Cloister School: warm stucco courtyard arcade, terracotta hip roofs, bell-gable espadaña & tiled yard. */
+/** 5. Mediterranean Cloister School: warm stucco courtyard arcade, terracotta hip roofs, bell-gable espadaña & fountain yard. */
 function buildSchoolMediterranean(lot: Lot): void {
   const c = mkC(lot, 107);
   const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
@@ -415,8 +842,21 @@ function buildSchoolMediterranean(lot: Lot): void {
   const stucco = wc(OCHRE_STUCCO), trim = wc(P.limestone[0]), tileRoof = wc(P.terracotta);
   const backV1 = v0 + (v1 - v0) * 0.48;
 
-  const topY = windowedBlock(f, u0, v0, u1, backV1, py, 2, { wall: stucco, trim, roof: tileRoof, bayW: 0.14, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
+  const topY = windowedBlock(f, u0, v0, u1, backV1, py, 2, {
+    wall: stucco,
+    trim,
+    roof: tileRoof,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
   pitchedRoof(f, u0, v0, u1, backV1, topY, 0.098, tileRoof, { kind: 'hip', overhang: 0.02, trim });
+  // Stucco terracotta-capped chimney balancing the espadaña on +u side
+  roofChimney(c, u1 - (u1 - u0) * 0.24, (v0 + backV1) * 0.5, topY + 0.032, 0.032, 0.085, stucco, tileRoof);
+
   // Arched cloister verandah along front of main wing
   const arcV1 = backV1 + 0.065;
   const arcY = py + FLOOR_H * 0.92;
@@ -426,20 +866,32 @@ function buildSchoolMediterranean(lot: Lot): void {
     const cu = u0 + 0.03 + ((u1 - u0 - 0.06) * i) / cols;
     f.box(s, cu, py, arcV1 - 0.012, 0.018, FLOOR_H * 0.92, 0.018, trim);
   }
-  // Iconic stepped Spanish bell-gable (espadaña) with bronze bell
+  // Cloister arcade lintel spandrel bar + arched entry portal inside cloister
+  detail(f, () => {
+    f.rbox(s, u0 + 0.03, arcV1 - 0.016, u1 - 0.03, arcV1 - 0.006, arcY - 0.016, 0.016, stucco);
+    archFace(f, s, 0, backV1 + 0.002, 0, 1, 0, 0.038, py, py + FLOOR_H * 0.72, wc(DOOR_DARK), 0, 0.003);
+  });
+
+  // Iconic stepped Spanish bell-gable (espadaña) with bronze bell & finial cross
   const bgU = u0 + (u1 - u0) * 0.28;
   f.box(s, bgU, topY + 0.02, backV1 - 0.02, 0.095, 0.12, 0.024, stucco);
   f.box(s, bgU, topY + 0.14, backV1 - 0.02, 0.062, 0.035, 0.024, trim);
   f.cyl(m, bgU, topY + 0.085, backV1 - 0.02, 0.016, 0.026, BRONZE, 8, 0.008);
+  detail(f, () => {
+    f.box(m, bgU, topY + 0.175, backV1 - 0.02, 0.005, 0.028, 0.005, BRONZE);
+    f.box(m, bgU, topY + 0.19, backV1 - 0.02, 0.018, 0.005, 0.005, BRONZE);
+  });
 
-  // Courtyard fountain & tiled play court
+  // Courtyard fountain (staticJet = true so jet shows in live renderer too) & tiled play court
   if (v1 - arcV1 > 0.15) {
-    fountain(f, -hu * 0.36, (arcV1 + v1) * 0.5, 0.075, py, on);
+    fountain(f, -hu * 0.36, (arcV1 + v1) * 0.5, 0.075, py, on, true);
     schoolCourtYard(c, 0.02, arcV1 + 0.03, u1 - 0.02, v1 - 0.03, py, rgb('#c4844e'));
   }
   if (!boarded) {
     lampPost(f, u1 - 0.05, hv - 0.05, py, 0.085, on);
-    bench(f, -hu * 0.36, hv - 0.06, true, py);
+    bench(f, -hu * 0.36, hv - 0.058, true, py);
+    planterBox(c, u0 + 0.045, arcV1 + 0.026, py, 0.036, 0.036, tileRoof);
+    bikeRack(c, -0.06, hv - 0.055, py);
   }
 }
 
@@ -450,20 +902,46 @@ function buildSchoolMediterranean(lot: Lot): void {
 /** 6. Beaux-Arts Pavilion Hospital: limestone wings, central copper-domed pavilion, mansard end-blocks & emergency drive. */
 function buildHospitalBeauxArts(lot: Lot): void {
   const c = mkC(lot, 113);
-  const { f, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const { f, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.concrete[2]), curb: wc(P.limestone[1]), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
   const v1 = v0 + (hv - MARGIN) * 2 * 0.62;
-  const wall = wc(P.limestone[0]), trim = wc(P.white), mansCol = wc(P.slateDark), domeCol = wc(P.copper);
+  const wall = wc(P.limestone[0]), trim = wc(P.white), mansCol = wc(SLATE_LIFT), domeCol = wc(P.copper);
   const span = u1 - u0;
   const wingW = span * 0.29;
 
   // Main central block + taller mansard corner pavilions
-  const midTop = windowedBlock(f, u0 + wingW + 0.003, v0, u1 - wingW - 0.003, v1 - 0.02, py, 3, { wall, trim, roof: mansCol, bayW: 0.13, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
+  const midTop = windowedBlock(f, u0 + wingW + 0.003, v0, u1 - wingW - 0.003, v1 - 0.02, py, 3, {
+    wall,
+    trim,
+    roof: mansCol,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
   mansard(f, u0 + wingW + 0.003, v0, u1 - wingW - 0.003, v1 - 0.02, midTop, 0.075, mansCol, activeLit, seed);
   for (const [wu0, wu1] of [[u0, u0 + wingW], [u1 - wingW, u1]] as Array<[number, number]>) {
-    const wTop = windowedBlock(f, wu0, v0, wu1, v1, py, 3, { wall: shade(wall, 0.96), trim, roof: mansCol, bayW: 0.13, lit: activeLit, boarded, parapet: false, clutter: false }, seed + 19);
-    mansard(f, wu0, v0, wu1, v1, wTop, 0.095, mansCol, activeLit, seed + 23);
+    const wTop = windowedBlock(f, wu0, v0, wu1, v1, py, 3, {
+      wall: shade(wall, 0.96),
+      trim,
+      roof: mansCol,
+      bayW: 0.13,
+      lit: activeLit,
+      boarded,
+      parapet: false,
+      clutter: false,
+      entrance: false,
+    }, seed + 19);
+    const mTop = mansard(f, wu0, v0, wu1, v1, wTop, 0.095, mansCol, activeLit, seed + 23);
+    cornerQuoins(c, wu0, v0, wu1, v1, py + 0.036, wTop - 0.058, trim);
+    roofChimney(c, (wu0 + wu1) * 0.5, v0 + 0.07, mTop - 0.005, 0.03, 0.055, wall, trim);
+    detail(f, () => {
+      // Beaux-Arts gilded mansard ridge cresting rail
+      f.rbox(m, wu0 + 0.04, (v0 + v1) * 0.5 - 0.004, wu1 - 0.04, (v0 + v1) * 0.5 + 0.004, mTop + 0.002, 0.012, P.gold);
+    });
   }
   // Central copper dome on drum
   domeOnDrum(f, 0, (v0 + v1) * 0.5, midTop + 0.075, Math.min(0.11, span * 0.14), 0.065, trim, domeCol, true, activeLit);
@@ -476,49 +954,88 @@ function buildHospitalBeauxArts(lot: Lot): void {
   if (!boarded) {
     lampPost(f, -hu + 0.06, hv - 0.04, py, 0.09, on);
     lampPost(f, hu - 0.06, hv - 0.04, py, 0.09, on);
+    planterBox(c, -canW * 0.5 - 0.034, v1 + 0.032, py, 0.036, 0.036, trim);
+    planterBox(c, canW * 0.5 + 0.034, v1 + 0.032, py, 0.036, 0.036, trim);
+    securityBollards(c, -hu + 0.12, hu - 0.12, v1 + 0.064, py, 4, wc(DARK_IRON));
   }
 }
 
 /** 7. Art Deco Medical Center: stepped buff-limestone setback tower, bronze spandrels, rooftop helipad & emergency bay. */
 function buildHospitalArtDeco(lot: Lot): void {
   const c = mkC(lot, 127);
-  const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const { f, s, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.concrete[2]), curb: wc(BUFF_LIME), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
   const v1 = v0 + (hv - MARGIN) * 2 * 0.64;
   const lime = wc(BUFF_LIME), trim = wc(P.limestone[0]), bronze = wc(BRONZE), roofCol = wc(P.concrete[3]);
 
-  // Stepped 2-floor Deco podium
-  const pTop = windowedBlock(f, u0, v0, u1, v1, py, 2, { wall: lime, trim, roof: roofCol, bayW: 0.12, lit: activeLit, boarded, parapet: true, clutter: false }, seed);
+  // Stepped 2-floor Deco podium (cool medical glazing)
+  const pTop = windowedBlock(f, u0, v0, u1, v1, py, 2, {
+    wall: lime,
+    trim,
+    roof: roofCol,
+    bayW: 0.12,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+    office: true,
+  }, seed);
+  recessedRoofMembrane(c, u0, v0, u1, v1, pTop, 0.018, 0.018, trim);
   // Setback 3-floor central medical tower
   const inU = (u1 - u0) * 0.17, inV = (v1 - v0) * 0.14;
-  const tTop = windowedBlock(f, u0 + inU, v0 + inV, u1 - inU, v1 - inV, pTop + 0.002, 3, { wall: shade(lime, 1.03), trim: bronze, roof: roofCol, bayW: 0.11, lit: activeLit, boarded, parapet: true, clutter: false }, seed + 23);
-  // Vertical Art Deco limestone pilasters on front face
+  const tu0 = u0 + inU, tu1 = u1 - inU, tv0 = v0 + inV, tv1 = v1 - inV;
+  const tTop = windowedBlock(f, tu0, tv0, tu1, tv1, pTop + 0.006, 3, {
+    wall: shade(lime, 1.03),
+    trim: bronze,
+    roof: roofCol,
+    bayW: 0.11,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+    office: true,
+  }, seed + 23);
+  recessedRoofMembrane(c, tu0, tv0, tu1, tv1, tTop, 0.018, 0.016, trim);
+
+  // Vertical Art Deco limestone pilasters on front & side faces of tower
   detail(f, () => {
-    const tu0 = u0 + inU, tu1 = u1 - inU;
     for (let i = 0; i <= 4; i++) {
       const pu = tu0 + ((tu1 - tu0) * i) / 4;
-      f.box(s, pu, pTop + 0.004, v1 - inV + 0.006, 0.016, tTop - pTop - 0.004, 0.014, trim);
+      f.box(s, pu, pTop + 0.01, tv1 + 0.007, 0.016, tTop - pTop - 0.012, 0.014, trim);
+    }
+    for (let i = 1; i <= 2; i++) {
+      const pv = tv0 + ((tv1 - tv0) * i) / 3;
+      f.box(s, tu0 - 0.007, pTop + 0.01, pv, 0.014, tTop - pTop - 0.012, 0.016, trim);
+      f.box(s, tu1 + 0.007, pTop + 0.01, pv, 0.014, tTop - pTop - 0.012, 0.016, trim);
     }
   });
-  // Stepped crown parapet + glowing Deco finial & helipad
-  const cw = (u1 - u0 - inU * 2) * 0.55;
-  f.rbox(s, -cw * 0.5, v0 + inV + 0.02, cw * 0.5, v0 + inV + 0.1, tTop + 0.002, 0.075, lime);
-  f.rbox(m, -cw * 0.32, v0 + inV + 0.032, cw * 0.32, v0 + inV + 0.088, tTop + 0.077, 0.035, bronze);
-  if (on) beacon(f, 0, v0 + inV + 0.06, tTop + 0.112, 0.05);
-  rooftopHelipad(c, 0, (v0 + v1) * 0.5 + 0.02, tTop + 0.002, Math.min(0.11, (u1 - u0 - inU * 2) * 0.28));
+  // Stepped Deco mechanical crown + bronze finial & helipad (stacked above recessed membrane)
+  const cw = (tu1 - tu0) * 0.55;
+  f.rbox(s, -cw * 0.5, tv0 + 0.022, cw * 0.5, tv0 + 0.095, tTop + 0.006, 0.075, lime);
+  f.rbox(m, -cw * 0.32, tv0 + 0.032, cw * 0.32, tv0 + 0.084, tTop + 0.081, 0.035, bronze);
+  if (on) beacon(f, 0, tv0 + 0.058, tTop + 0.116, 0.05);
+  else f.cyl(m, 0, tTop + 0.116, tv0 + 0.058, 0.004, 0.05, P.steelDark, 4);
+  rooftopHelipad(c, 0, (v0 + v1) * 0.5 + 0.024, tTop + 0.006, Math.min(0.105, (tu1 - tu0) * 0.27));
 
   redCrossBadge(c, 0, v1, py + FLOOR_H * 1.4, 0.082);
-  // Cantilevered bronze-edged ambulance drop-off canopy
+  // Cantilevered bronze-edged ambulance drop-off canopy + steady night soffit accent
   f.rbox(s, -0.14, v1 + 0.002, 0.14, v1 + 0.082, py + 0.095, 0.016, bronze, { top: trim });
+  if (on) {
+    f.rbox(e, -0.12, v1 + 0.082, 0.12, v1 + 0.086, py + 0.099, 0.008, WARM_GLOW, { e: 2.75 });
+  }
   hospitalEmergencyYard(c, v1 + 0.06, hv - 0.035, py);
   if (!boarded) {
     lampPost(f, -hu + 0.06, hv - 0.04, py, 0.09, on);
     lampPost(f, hu - 0.06, hv - 0.04, py, 0.09, on);
+    planterBox(c, -0.19, v1 + 0.028, py, 0.038, 0.034, lime);
+    planterBox(c, 0.19, v1 + 0.028, py, 0.038, 0.034, lime);
   }
 }
 
-/** 8. Alpine Sun-Terrace Sanatorium: crisp white cantilevered balconies, teal glazed stair core & framed healing garden. */
+/** 8. Alpine Sun-Terrace Sanatorium: crisp white cantilevered balconies, teal glazed stair core & framed healing roof garden. */
 function buildHospitalSanatorium(lot: Lot): void {
   const c = mkC(lot, 131);
   const { f, s, g, hu, hv, activeLit, boarded, on, wc, seed } = c;
@@ -529,63 +1046,127 @@ function buildHospitalSanatorium(lot: Lot): void {
   const stairW = Math.min(0.15, (u1 - u0) * 0.22);
 
   // Main white modernist ward slab
-  const topY = windowedBlock(f, u0, v0, u1 - stairW - 0.008, v1 - 0.04, py, 3, { wall: white, trim: copper, roof: roofCol, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
+  const wardU1 = u1 - stairW - 0.008;
+  const topY = windowedBlock(f, u0, v0, wardU1, v1 - 0.04, py, 3, {
+    wall: white,
+    trim: copper,
+    roof: roofCol,
+    bayW: 0.12,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+    office: true,
+  }, seed);
   // Cantilevered horizontal white sun balconies along front face (+v)
   for (let fl = 1; fl <= 2; fl++) {
     const by = py + fl * FLOOR_H;
-    f.rbox(s, u0 + 0.01, v1 - 0.038, u1 - stairW - 0.012, v1 + 0.022, by - 0.006, 0.014, white);
-    f.rbox(s, u0 + 0.01, v1 + 0.014, u1 - stairW - 0.012, v1 + 0.022, by + 0.008, 0.024, copper);
+    f.rbox(s, u0 + 0.01, v1 - 0.038, wardU1 - 0.004, v1 + 0.022, by - 0.006, 0.014, white);
+    f.rbox(s, u0 + 0.01, v1 + 0.014, wardU1 - 0.004, v1 + 0.022, by + 0.008, 0.024, copper);
   }
-  // Framed rooftop healing turf garden (bright white parapet separates green from terrain grass)
-  const rgU0 = u0 + 0.02, rgU1 = u1 - stairW - 0.028, rgV0 = v0 + 0.02, rgV1 = v1 - 0.06;
-  parapet(f, rgU0, rgV0, rgU1, rgV1, topY, 0.026, 0.018, white);
-  f.flat(s, rgU0 + 0.02, rgV0 + 0.02, rgU1 - 0.02, rgV1 - 0.02, topY + 0.005, wc(TURF_ROOF));
+  // Crisp bright white parapet framing the rooftop healing turf garden + timber walkway & shrubs
+  const rgU0 = u0 + 0.012, rgU1 = wardU1 - 0.012, rgV0 = v0 + 0.012, rgV1 = v1 - 0.052;
+  parapet(f, rgU0, rgV0, rgU1, rgV1, topY, 0.028, 0.02, white);
+  f.flat(s, rgU0 + 0.022, rgV0 + 0.022, rgU1 - 0.022, rgV1 - 0.022, topY + 0.005, wc(TURF_ROOF));
+  detail(f, () => {
+    const midU = (rgU0 + rgU1) * 0.5;
+    const midV = (rgV0 + rgV1) * 0.5;
+    // Timber healing terrace path & sculpted evergreens on roof garden
+    f.rbox(s, midU - 0.022, rgV0 + 0.028, midU + 0.022, rgV1 - 0.028, topY + 0.008, 0.006, wc(P.woodLight));
+    if (rgU1 - rgU0 > 0.24) {
+      f.dome(s, rgU0 + 0.068, topY + 0.007, midV, 0.026, wc(P.hedge), 6, 3, 1.1);
+      f.dome(s, rgU1 - 0.068, topY + 0.007, midV, 0.026, wc(P.hedge), 6, 3, 1.1);
+    }
+  });
 
-  // Teal glazed vertical circulation tower on +u flank
+  // Teal glazed vertical circulation tower on +u flank with crisp white mullions & elevator cap
   const stU0 = u1 - stairW;
   const glCol = dayGlassTint(GLASS_TEAL, COOL_LIT, on, 0.14);
-  f.rbox(g, stU0, v0 + 0.01, u1, v1 - 0.01, py, FLOOR_H * 3.45, glCol, { e: on ? 0.18 : 0 });
-  f.rbox(s, stU0 - 0.004, v0 + 0.006, u1 + 0.004, v1 - 0.006, py + FLOOR_H * 3.45, 0.018, white);
-  redCrossBadge(c, (u0 + u1 - stairW) * 0.5, v1 + 0.022, py + FLOOR_H * 2.42, 0.076);
+  const stH = FLOOR_H * 3.45;
+  f.rbox(g, stU0, v0 + 0.01, u1, v1 - 0.01, py, stH, glCol, { e: on ? 0.18 : 0 });
+  detail(f, () => {
+    for (let fl = 1; fl <= 3; fl++) {
+      ringBand(f, stU0, v0 + 0.01, u1, v1 - 0.01, py + fl * FLOOR_H - 0.006, 0.012, 0.004, white);
+    }
+  });
+  f.rbox(s, stU0 - 0.004, v0 + 0.006, u1 + 0.004, v1 - 0.006, py + stH, 0.018, white);
+  roofPenthouse(c, (stU0 + u1) * 0.5, (v0 + v1) * 0.5, py + stH + 0.018, stairW * 0.65, (v1 - v0) * 0.48, 0.032, white, copper);
+
+  // Clean white emergency entry canopy + Red Cross badge
+  f.rbox(s, u0 + 0.06, v1 - 0.036, wardU1 - 0.06, v1 + 0.036, py + 0.092, 0.014, white, { top: copper });
+  redCrossBadge(c, (u0 + wardU1) * 0.5, v1 + 0.022, py + FLOOR_H * 2.42, 0.076);
 
   hospitalEmergencyYard(c, v1 + 0.065, hv - 0.035, py);
   if (!boarded) {
     lampPost(f, -hu + 0.06, hv - 0.04, py, 0.09, on);
     bench(f, hu - 0.12, v1 + 0.035, true, py);
+    planterBox(c, u0 + 0.03, v1 + 0.028, py, 0.036, 0.032, white);
   }
 }
 
 /** 9. Glass Atrium Medical Tower: reflective curtain-wall tower over cantilevered podium, crimson ER canopy & rooftop helipad. */
 function buildHospitalGlass(lot: Lot): void {
   const c = mkC(lot, 137);
-  const { f, s, g, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const { f, s, g, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.concrete[1]), curb: wc(P.steel), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
   const v1 = v0 + (hv - MARGIN) * 2 * 0.62;
   const white = wc(P.white), silver = wc(P.steel), roofCol = wc(P.concrete[2]);
 
-  // 2-story clinical podium
-  const pTop = windowedBlock(f, u0, v0, u1, v1, py, 2, { wall: white, trim: silver, roof: roofCol, bayW: 0.13, lit: activeLit, boarded, parapet: true, clutter: false }, seed);
+  // 2-story clinical podium with recessed membrane roof
+  const pTop = windowedBlock(f, u0, v0, u1, v1, py, 2, {
+    wall: white,
+    trim: silver,
+    roof: roofCol,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+    office: true,
+  }, seed);
+  recessedRoofMembrane(c, u0, v0, u1, v1, pTop, 0.018, 0.018, silver);
+
   // Sleek blue-glass patient tower rising from rear/center of podium
   const tu0 = u0 + (u1 - u0) * 0.14, tu1 = u1 - (u1 - u0) * 0.14;
-  const tv0 = v0 + 0.02, tv1 = v1 - (v1 - v0) * 0.16;
+  const tv0 = v0 + 0.022, tv1 = v1 - (v1 - v0) * 0.16;
   const towerFloors = 4;
   const towerH = towerFloors * FLOOR_H;
   const glassBase = dayGlassTint(GLASS_COOL, COOL_LIT, on, 0.14);
-  f.rbox(g, tu0, tv0, tu1, tv1, pTop + 0.002, towerH, glassBase, { e: on ? 0.17 : 0 });
-  // Crisp white aluminum floor spandrel ribbons (interior floors only, cleanly below roof cap)
+  f.rbox(g, tu0, tv0, tu1, tv1, pTop + 0.006, towerH, glassBase, { e: on ? 0.17 : 0 });
+  // Crisp white aluminum floor spandrel ribbons & fine vertical curtain-wall mullions
   for (let fl = 1; fl < towerFloors; fl++) {
-    ringBand(f, tu0, tv0, tu1, tv1, pTop + fl * FLOOR_H - 0.012, 0.018, 0.006, white);
+    ringBand(f, tu0, tv0, tu1, tv1, pTop + 0.004 + fl * FLOOR_H - 0.01, 0.016, 0.006, white);
   }
-  const tTop = pTop + 0.002 + towerH;
-  f.rbox(s, tu0 - 0.01, tv0 - 0.01, tu1 + 0.01, tv1 + 0.01, tTop, 0.016, roofCol);
-  // Rooftop helipad & aviation beacon
-  rooftopHelipad(c, (tu0 + tu1) * 0.5, (tv0 + tv1) * 0.5, tTop + 0.016, Math.min(0.11, (tu1 - tu0) * 0.34));
-  if (on) beacon(f, tu1 - 0.025, tv0 + 0.025, tTop + 0.016, 0.055);
-  else f.cyl(m, tu1 - 0.025, tTop + 0.016, tv0 + 0.025, 0.004, 0.055, P.steelDark, 4);
+  detail(f, () => {
+    const mCount = Math.max(3, Math.round((tu1 - tu0) / 0.11));
+    for (let i = 1; i < mCount; i++) {
+      const mu = tu0 + ((tu1 - tu0) * i) / mCount;
+      f.box(m, mu, pTop + 0.01, tv1 + 0.004, 0.006, towerH - 0.012, 0.006, silver);
+      f.box(m, mu, pTop + 0.01, tv0 - 0.004, 0.006, towerH - 0.012, 0.006, silver);
+    }
+    // Clinical HVAC chillers on front podium terrace (clear of tower)
+    if (v1 - tv1 > 0.08) {
+      hvac(f, u0 + 0.09, (tv1 + v1) * 0.5, pTop + 0.006, 0.055, 0.042, 0.028);
+      hvac(f, u1 - 0.09, (tv1 + v1) * 0.5, pTop + 0.006, 0.055, 0.042, 0.028);
+    }
+  });
 
-  // Bold crimson emergency entrance overhang + Red Cross badge
+  const tTop = pTop + 0.006 + towerH;
+  f.rbox(s, tu0 - 0.01, tv0 - 0.01, tu1 + 0.01, tv1 + 0.01, tTop, 0.016, white);
+  recessedRoofMembrane(c, tu0 - 0.01, tv0 - 0.01, tu1 + 0.01, tv1 + 0.01, tTop + 0.016, 0.016, 0.014, white);
+  // Rooftop helipad & aviation beacon (stacked above tower recessed membrane)
+  rooftopHelipad(c, (tu0 + tu1) * 0.5, (tv0 + tv1) * 0.5, tTop + 0.022, Math.min(0.105, (tu1 - tu0) * 0.32));
+  if (on) beacon(f, tu1 - 0.025, tv0 + 0.025, tTop + 0.022, 0.055);
+  else f.cyl(m, tu1 - 0.025, tTop + 0.022, tv0 + 0.025, 0.004, 0.055, P.steelDark, 4);
+
+  // Bold crimson emergency entrance overhang + steady illuminated ER fascia + Red Cross badge
   f.rbox(s, -0.17, v1 + 0.002, 0.17, v1 + 0.088, py + 0.095, 0.018, AMBULANCE_RED, { top: white });
+  if (on) {
+    f.rbox(e, -0.13, v1 + 0.088, 0.13, v1 + 0.092, py + 0.099, 0.009, rgb('#ffdede'), { e: 2.8 });
+  }
   detail(f, () => {
     for (const pu of [-0.14, 0.14]) f.cyl(m, pu, py, v1 + 0.072, 0.008, 0.095, silver, 6);
   });
@@ -594,6 +1175,9 @@ function buildHospitalGlass(lot: Lot): void {
   if (!boarded) {
     lampPost(f, -hu + 0.06, hv - 0.04, py, 0.09, on);
     lampPost(f, hu - 0.06, hv - 0.04, py, 0.09, on);
+    securityBollards(c, -0.16, 0.16, v1 + 0.052, py, 4, silver);
+    planterBox(c, -0.22, v1 + 0.028, py, 0.036, 0.032, white);
+    planterBox(c, 0.22, v1 + 0.028, py, 0.036, 0.032, white);
   }
 }
 
@@ -604,23 +1188,51 @@ function buildHospitalBrickInfirmary(lot: Lot): void {
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.paving), curb: wc(P.limestone[2]), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
   const v1 = v0 + (hv - MARGIN) * 2 * 0.58;
-  const brick = wc(P.bricks[0]), lime = wc(P.limestone[0]), roofCol = wc(lot.era <= 2 ? P.terracotta : P.slateDark);
+  const brick = wc(P.bricks[0]), lime = wc(P.limestone[0]), roofCol = wc(lot.era <= 2 ? P.terracotta : SLATE_LIFT);
 
   const mainU1 = u0 + (u1 - u0) * 0.68;
-  const topY = windowedBlock(f, u0, v0, mainU1, v1, py, 2, { wall: brick, trim: lime, roof: roofCol, bayW: 0.14, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
+  const topY = windowedBlock(f, u0, v0, mainU1, v1, py, 2, {
+    wall: brick,
+    trim: lime,
+    roof: roofCol,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
+  cornerQuoins(c, u0, v0, mainU1, v1, py + 0.036, topY - 0.058, lime);
   pitchedRoof(f, u0, v0, mainU1, v1, topY, 0.115, roofCol, { kind: 'gable', overhang: 0.016, dormers: 2, lit: activeLit, seed, trim: lime, gableWall: brick });
-  // Glazed sunlit conservatory / solarium ward on +u side
-  const solU0 = mainU1 + 0.008;
-  const glCol = dayGlassTint(GLASS_TEAL, WARM_LIT, on, 0.15);
-  f.rbox(s, solU0, v0 + 0.04, u1, v1 - 0.03, py, 0.045, brick);
-  f.rbox(g, solU0 + 0.006, v0 + 0.046, u1 - 0.006, v1 - 0.036, py + 0.045, FLOOR_H * 1.1, glCol, { e: on ? 0.35 : 0 });
-  pitchedRoof(f, solU0, v0 + 0.04, u1, v1 - 0.03, py + 0.045 + FLOOR_H * 1.1, 0.06, wc(P.copper), { kind: 'hip', overhang: 0.01, trim: lime });
+  // Collegiate brick chimney & ridge ventilator
+  roofChimney(c, u0 + 0.08, (v0 + v1) * 0.5 - 0.02, topY + 0.042, 0.03, 0.095, brick, lime);
+  roofVentilator(c, (u0 + mainU1) * 0.5, (v0 + v1) * 0.5, topY + 0.105, lime, wc(P.copper));
 
-  redCrossBadge(c, (u0 + mainU1) * 0.5, v1, py + FLOOR_H * 1.25, 0.082);
+  // Stone entry hood & steps below Red Cross badge
+  const midMainU = (u0 + mainU1) * 0.5;
+  f.rbox(s, midMainU - 0.068, v1 + 0.002, midMainU + 0.068, v1 + 0.042, py + 0.095, 0.015, lime);
+  frontSteps(c, midMainU - 0.055, midMainU + 0.055, v1, 0.036, py, lime);
+
+  // Glazed sunlit conservatory / solarium ward on +u side with crisp white mullions
+  const solU0 = mainU1 + 0.008;
+  const glCol = dayGlassTint(GLASS_TEAL, WARM_LIT, on, 0.14);
+  const solH = FLOOR_H * 1.1;
+  f.rbox(s, solU0, v0 + 0.04, u1, v1 - 0.03, py, 0.045, brick);
+  f.rbox(g, solU0 + 0.006, v0 + 0.046, u1 - 0.006, v1 - 0.036, py + 0.045, solH, glCol, { e: on ? 0.35 : 0 });
+  detail(f, () => {
+    const solMidU = (solU0 + u1) * 0.5;
+    f.box(s, solMidU, py + 0.045, v1 - 0.034, 0.008, solH, 0.008, lime);
+    f.box(s, u1 - 0.004, py + 0.045, (v0 + v1) * 0.5, 0.008, solH, 0.008, lime);
+  });
+  pitchedRoof(f, solU0, v0 + 0.04, u1, v1 - 0.03, py + 0.045 + solH, 0.06, wc(P.copper), { kind: 'hip', overhang: 0.01, trim: lime });
+
+  redCrossBadge(c, midMainU, v1, py + FLOOR_H * 1.32, 0.082);
   hospitalEmergencyYard(c, v1 + 0.06, hv - 0.035, py);
   if (!boarded) {
     lampPost(f, u1 - 0.06, hv - 0.04, py, 0.085, on);
     lampPost(f, -hu + 0.06, hv - 0.04, py, 0.085, on);
+    planterBox(c, midMainU - 0.095, v1 + 0.028, py, 0.036, 0.032, brick);
+    planterBox(c, midMainU + 0.095, v1 + 0.028, py, 0.036, 0.032, brick);
   }
 }
 
@@ -634,12 +1246,26 @@ function buildFireRomanesque(lot: Lot): void {
   const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt));
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.11;
-  const brick = wc(rgb('#9b3f2f')), stone = wc(BUFF_LIME), slate = wc(P.slateDark);
+  const brick = wc(rgb('#9b3f2f')), stone = wc(BUFF_LIME), slate = wc(SLATE_LIFT);
   const twW = Math.min(0.21, (u1 - u0) * 0.28);
   const hallU1 = u1 - twW - 0.006;
 
-  const topY = windowedBlock(f, u0, v0, hallU1, v1, 0.008, 2, { wall: brick, trim: stone, roof: slate, bayW: 0.16, lit: activeLit, boarded, parapet: false, clutter: false, blind: [1] }, seed);
+  const topY = windowedBlock(f, u0, v0, hallU1, v1, 0.008, 2, {
+    wall: brick,
+    trim: stone,
+    roof: slate,
+    bayW: 0.16,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    blind: [1],
+    entrance: false,
+  }, seed);
+  cornerQuoins(c, u0, v0, hallU1, v1, 0.044, topY - 0.058, stone);
   pitchedRoof(f, u0, v0, hallU1, v1, topY, 0.115, slate, { kind: 'hip', overhang: 0.015, trim: stone });
+  roofChimney(c, u0 + 0.08, v0 + 0.09, topY + 0.036, 0.032, 0.088, brick, stone);
+
   // Arched Romanesque sandstone apparatus portals
   const bays = [u0 + (hallU1 - u0) * 0.28, u0 + (hallU1 - u0) * 0.72];
   const bayHW = Math.min(0.105, (hallU1 - u0) * 0.19);
@@ -649,23 +1275,44 @@ function buildFireRomanesque(lot: Lot): void {
   }
   // Crenelated sandstone-trimmed corner hose tower
   const tU0 = hallU1 + 0.008, tV1 = v0 + (v1 - v0) * 0.72;
-  const tTop = windowedBlock(f, tU0, v0, u1, tV1, 0.008, 4, { wall: brick, trim: stone, roof: slate, lit: activeLit, boarded, parapet: false, clutter: false, blind: [3] }, seed + 19);
+  const tTop = windowedBlock(f, tU0, v0, u1, tV1, 0.008, 4, {
+    wall: brick,
+    trim: stone,
+    roof: slate,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    blind: [3],
+    entrance: false,
+  }, seed + 19);
   cornice(f, tU0, v0, u1, tV1, tTop, stone, 0.014, 0.016);
+  // Battlement crenelations crowning the hose tower
   const tCU = (tU0 + u1) * 0.5, tCV = (v0 + tV1) * 0.5;
-  if (on) beacon(f, tCU, tCV, tTop + 0.016, 0.045);
-  else f.cyl(m, tCU, tTop + 0.016, tCV, 0.005, 0.045, P.steelDark, 5);
+  f.flat(s, tU0 + 0.012, v0 + 0.012, u1 - 0.012, tV1 - 0.012, tTop + 0.018, wc(MEMBRANE_DARK));
+  for (const [mu, mv] of [
+    [tU0 + 0.012, v0 + 0.012],
+    [u1 - 0.012, v0 + 0.012],
+    [tU0 + 0.012, tV1 - 0.012],
+    [u1 - 0.012, tV1 - 0.012],
+  ]) {
+    f.box(s, mu, tTop + 0.018, mv, 0.024, 0.024, 0.024, stone);
+  }
+  if (on) beacon(f, tCU, tCV, tTop + 0.02, 0.048);
+  else f.cyl(m, tCU, tTop + 0.02, tCV, 0.005, 0.048, P.steelDark, 5);
 
   fireStationYard(c, bays, bayHW, v1);
   if (!boarded) {
     lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, on);
+    flagPole(f, u1 - 0.045, v1 - 0.01, 0.008, 0.17, lot.civCol);
+    baySconces(c, bays, bayHW, v1, 0.135);
     detail(f, () => {
       f.box(m, (u0 + hallU1) * 0.5, 0.172, v1 + 0.012, 0.032, 0.032, 0.01, P.gold);
-      if (on) f.box(c.e, bays[0] - bayHW - 0.01, 0.135, v1 + 0.018, 0.014, 0.018, 0.014, BEACON, { e: 2.8 });
     });
   }
 }
 
-/** 12. Art Deco Terracotta Fire Hall: cream terracotta, vermilion chevron frieze, stepped central hose pylon & brass bays. */
+/** 12. Art Deco Terracotta Fire Hall: cream terracotta, vermilion chevron frieze, stepped central hose pylon & bronze bays. */
 function buildFireArtDeco(lot: Lot): void {
   const c = mkC(lot, 151);
   const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
@@ -673,16 +1320,37 @@ function buildFireArtDeco(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.11;
   const terra = wc(CREAM_TERRA), red = wc(FIRE_RED), bronze = wc(BRONZE), roofCol = wc(P.concrete[2]);
 
-  const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, { wall: terra, trim: bronze, roof: roofCol, bayW: 0.15, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  parapet(f, u0, v0, u1, v1, topY, 0.018, 0.016, terra);
+  const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, {
+    wall: terra,
+    trim: bronze,
+    roof: roofCol,
+    bayW: 0.15,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+  }, seed);
+  recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, terra);
   // Bold crimson Art Deco frieze band wrapping upper fire hall (clears windowedBlock top cornice)
   ringBand(f, u0, v0, u1, v1, topY - 0.038, 0.018, 0.014, red);
-  // Stepped central hose & watch pylon rising cleanly from roof
+  // Stepped central hose & watch pylon rising cleanly above recessed membrane
   const pW = Math.min(0.18, (u1 - u0) * 0.26);
-  const pTop = windowedBlock(f, -pW * 0.5, v0 + 0.02, pW * 0.5, v0 + Math.min(0.22, (v1 - v0) * 0.52), topY + 0.002, 2, { wall: terra, trim: red, roof: roofCol, lit: activeLit, boarded, parapet: true, clutter: false }, seed + 29);
-  f.rbox(s, -pW * 0.34, v0 + 0.04, pW * 0.34, v0 + Math.min(0.18, (v1 - v0) * 0.44), pTop + 0.002, 0.055, red);
-  if (on) beacon(f, 0, v0 + 0.09, pTop + 0.057, 0.045);
-  else f.cyl(m, 0, pTop + 0.057, v0 + 0.09, 0.005, 0.045, P.steelDark, 5);
+  const pV1 = v0 + Math.min(0.22, (v1 - v0) * 0.52);
+  const pTop = windowedBlock(f, -pW * 0.5, v0 + 0.022, pW * 0.5, pV1, topY + 0.006, 2, {
+    wall: terra,
+    trim: red,
+    roof: roofCol,
+    lit: activeLit,
+    boarded,
+    parapet: true,
+    clutter: false,
+    entrance: false,
+  }, seed + 29);
+  f.rbox(s, -pW * 0.34, v0 + 0.04, pW * 0.34, v0 + Math.min(0.18, (v1 - v0) * 0.44), pTop + 0.004, 0.055, red);
+  if (on) beacon(f, 0, v0 + 0.09, pTop + 0.059, 0.045);
+  else f.cyl(m, 0, pTop + 0.059, v0 + 0.09, 0.005, 0.045, P.steelDark, 5);
 
   const bays = [u0 + (u1 - u0) * 0.28, u0 + (u1 - u0) * 0.72];
   const bayHW = Math.min(0.11, (u1 - u0) * 0.18);
@@ -690,10 +1358,23 @@ function buildFireArtDeco(lot: Lot): void {
     f.rbox(s, gu - bayHW - 0.012, v1 - 0.002, gu + bayHW + 0.012, v1 + 0.014, 0.008, 0.152, bronze);
     f.rbox(s, gu - bayHW, v1 + 0.012, gu + bayHW, v1 + 0.017, 0.008, 0.14, red);
   }
+  detail(f, () => {
+    // Fluted bronze Art Deco piers & center brass medallion + rooftop HVAC exhaust
+    for (const pu of [u0 + 0.016, 0, u1 - 0.016]) {
+      f.box(s, pu, 0.165, v1 + 0.006, 0.014, topY - 0.21, 0.01, bronze);
+    }
+    f.box(m, 0, 0.172, v1 + 0.014, 0.028, 0.028, 0.008, P.gold);
+    if (u1 - u0 > 0.5) {
+      hvac(f, u0 + 0.09, (v0 + v1) * 0.5, topY + 0.006, 0.05, 0.042, 0.026);
+      hvac(f, u1 - 0.09, (v0 + v1) * 0.5, topY + 0.006, 0.05, 0.042, 0.026);
+    }
+  });
   fireStationYard(c, bays, bayHW, v1);
   if (!boarded) {
     lampPost(f, -hu + 0.05, hv - 0.05, 0.008, 0.085, on);
     lampPost(f, hu - 0.05, hv - 0.05, 0.008, 0.085, on);
+    baySconces(c, bays, bayHW, v1, 0.136);
+    flagPole(f, -hu + 0.06, v1 + 0.02, 0.008, 0.17, lot.civCol);
   }
 }
 
@@ -708,28 +1389,55 @@ function buildFireMidCentury(lot: Lot): void {
   // Low horizontal engine bay hall (left 72%) + glazed corner watch room (right 28%)
   const watchW = (u1 - u0) * 0.28;
   const hallU1 = u1 - watchW - 0.006;
-  const hTop = windowedBlock(f, u0, v0, hallU1, v1, 0.008, 2, { wall: white, trim: red, roof: roofCol, bayW: 0.16, lit: activeLit, boarded, parapet: true, clutter: false, blind: [1] }, seed);
+  const hTop = windowedBlock(f, u0, v0, hallU1, v1, 0.008, 2, {
+    wall: white,
+    trim: red,
+    roof: roofCol,
+    bayW: 0.16,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    blind: [1],
+    entrance: false,
+    office: true,
+  }, seed);
+  recessedRoofMembrane(c, u0, v0, hallU1, v1, hTop, 0.016, 0.016, white);
   // Wide cantilevered white fascia eyebrow above apparatus bays
   f.rbox(s, u0 - 0.008, v1 + 0.002, hallU1 + 0.008, v1 + 0.058, 0.158, 0.022, white, { top: red });
   const bays = [u0 + (hallU1 - u0) * 0.28, u0 + (hallU1 - u0) * 0.72];
   const bayHW = Math.min(0.105, (hallU1 - u0) * 0.19);
   for (const gu of bays) {
-    f.rbox(s, gu - bayHW, v1 + 0.002, gu + bayHW, v1 + 0.012, 0.008, 0.145, red);
+    f.rbox(s, gu - bayHW - 0.008, v1 + 0.002, gu + bayHW + 0.008, v1 + 0.011, 0.008, 0.15, steel);
+    f.rbox(s, gu - bayHW, v1 + 0.011, gu + bayHW, v1 + 0.016, 0.008, 0.142, red);
   }
-  // Glazed 2-story watch office on +u
+  // Glazed 2-story watch office on +u with aluminum horizontal mullions
   const wU0 = hallU1 + 0.008;
   const glCol = dayGlassTint(GLASS_COOL, COOL_LIT, on, 0.14);
   f.rbox(s, wU0, v0, u1, v1, 0.008, 0.06, wc(P.concrete[1]));
   f.rbox(g, wU0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, 0.068, hTop - 0.068, glCol, { e: on ? 0.18 : 0 });
   f.rbox(s, wU0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004, hTop, 0.018, white);
-  // Slim steel-framed hose tower rising behind watch room
+  detail(f, () => {
+    ringBand(f, wU0 + 0.002, v0 + 0.002, u1 - 0.002, v1 - 0.002, 0.068 + FLOOR_H * 0.72, 0.012, 0.004, P.steel);
+    hvac(f, (u0 + hallU1) * 0.5, (v0 + v1) * 0.5, hTop + 0.006, 0.068, 0.052, 0.03);
+  });
+  // Slim steel-framed hose tower rising behind watch room with catwalk bands
   const twU = (wU0 + u1) * 0.5, twV = v0 + 0.08;
   f.box(s, twU, hTop + 0.018, twV, 0.11, 0.24, 0.11, red);
+  detail(f, () => {
+    f.box(m, twU, hTop + 0.11, twV, 0.122, 0.008, 0.122, P.steel);
+    f.box(m, twU, hTop + 0.19, twV, 0.122, 0.008, 0.122, P.steel);
+  });
   f.box(m, twU, hTop + 0.258, twV, 0.125, 0.014, 0.125, steel);
   if (on) beacon(f, twU, twV, hTop + 0.272, 0.042);
+  else f.cyl(m, twU, hTop + 0.272, twV, 0.004, 0.042, steel, 4);
 
   fireStationYard(c, bays, bayHW, v1);
-  if (!boarded) lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, on);
+  if (!boarded) {
+    lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, on);
+    baySconces(c, bays, bayHW, v1, 0.132);
+    flagPole(f, u1 - 0.045, v1 + 0.024, 0.008, 0.17, lot.civCol);
+  }
 }
 
 /** 14. Alpine Timber & Stone Brigade: dressed stone ground bays, timber upper quarters, overhanging chalet roof & belfry. */
@@ -738,18 +1446,52 @@ function buildFireAlpine(lot: Lot): void {
   const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt));
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.11;
-  const stone = wc(P.limestone[2]), timber = wc(CEDAR), roofCol = wc(P.terracottaDark), red = wc(FIRE_RED);
+  const stone = wc(P.limestone[2]), timber = wc(CEDAR), roofCol = wc(P.terracottaDark), red = wc(FIRE_RED), lightWood = wc(P.woodLight);
 
   // Ground stone base + timber upper crew floor
-  const gTop = windowedBlock(f, u0, v0, u1, v1, 0.008, 1, { wall: stone, trim: wc(P.limestone[0]), roof: roofCol, bayW: 0.16, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  const topY = windowedBlock(f, u0 + 0.006, v0 + 0.006, u1 - 0.006, v1 - 0.006, gTop, 1, { wall: timber, trim: wc(P.wood), roof: roofCol, bayW: 0.15, lit: activeLit, boarded, parapet: false, clutter: false }, seed + 17);
-  pitchedRoof(f, u0, v0, u1, v1, topY, 0.12, roofCol, { kind: 'gable', overhang: 0.024, trim: wc(P.woodLight), gableWall: timber });
-  // Wooden Alpine hose/bell belfry tower on -u corner
+  const gTop = windowedBlock(f, u0, v0, u1, v1, 0.008, 1, {
+    wall: stone,
+    trim: wc(P.limestone[0]),
+    roof: roofCol,
+    bayW: 0.16,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
+  const topY = windowedBlock(f, u0 + 0.006, v0 + 0.006, u1 - 0.006, v1 - 0.006, gTop, 1, {
+    wall: timber,
+    trim: wc(P.wood),
+    roof: roofCol,
+    bayW: 0.15,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed + 17);
+  pitchedRoof(f, u0, v0, u1, v1, topY, 0.12, roofCol, { kind: 'gable', overhang: 0.024, trim: lightWood, gableWall: timber });
+  // Chalet stone chimney on +u roof slope
+  roofChimney(c, u1 - 0.1, (v0 + v1) * 0.5, topY + 0.04, 0.032, 0.095, stone, wc(P.limestone[0]));
+
+  // Wooden Alpine hose/bell belfry tower on -u corner with hanging bronze bell
   const bU = u0 + 0.12, bV = v0 + 0.12;
-  f.box(s, bU, topY + 0.02, bV, 0.11, 0.19, 0.11, timber);
-  f.cyl(s, bU, topY + 0.21, bV, 0.082, 0.075, roofCol, 4, 0.006);
-  if (on) beacon(f, bU, bV, topY + 0.285, 0.036);
-  else f.cyl(m, bU, topY + 0.285, bV, 0.004, 0.036, P.steelDark, 4);
+  f.box(s, bU, topY + 0.02, bV, 0.11, 0.14, 0.11, timber);
+  f.box(s, bU, topY + 0.16, bV, 0.122, 0.01, 0.122, lightWood);
+  // Open belfry lantern level with corner posts & bronze fire bell
+  for (const [du, dv] of [[-0.044, -0.044], [0.044, -0.044], [-0.044, 0.044], [0.044, 0.044]]) {
+    f.box(s, bU + du, topY + 0.17, bV + dv, 0.012, 0.042, 0.012, timber);
+  }
+  detail(f, () => {
+    f.cyl(m, bU, topY + 0.178, bV, 0.018, 0.024, BRONZE, 8, 0.008);
+    // Chalet timber upper crew-quarters balcony rail across +v
+    f.rbox(s, u0 + 0.03, v1 - 0.004, u1 - 0.03, v1 + 0.026, gTop + 0.004, 0.01, lightWood);
+    f.rbox(s, u0 + 0.03, v1 + 0.02, u1 - 0.03, v1 + 0.026, gTop + 0.014, 0.022, timber);
+  });
+  f.cyl(s, bU, topY + 0.212, bV, 0.084, 0.075, roofCol, 4, 0.006);
+  if (on) beacon(f, bU, bV, topY + 0.287, 0.036);
+  else f.cyl(m, bU, topY + 0.287, bV, 0.004, 0.036, P.steelDark, 4);
 
   const bays = [u0 + (u1 - u0) * 0.29, u0 + (u1 - u0) * 0.71];
   const bayHW = Math.min(0.105, (u1 - u0) * 0.18);
@@ -758,67 +1500,124 @@ function buildFireAlpine(lot: Lot): void {
     f.rbox(s, gu - bayHW, v1 + 0.012, gu + bayHW, v1 + 0.016, 0.008, 0.135, red);
   }
   fireStationYard(c, bays, bayHW, v1);
-  if (!boarded) lampPost(f, hu - 0.05, hv - 0.05, 0.008, 0.085, on);
+  if (!boarded) {
+    lampPost(f, hu - 0.05, hv - 0.05, 0.008, 0.085, on);
+    baySconces(c, bays, bayHW, v1, 0.132);
+  }
 }
 
-/** 15. Contemporary Glass-Bay Civic Fire Station: matte zinc & cedar cladding, glazed doors, red canopy & steel drill tower. */
+/** 15. Contemporary Glass-Bay Civic Fire Station: matte zinc & cedar cladding, glazed sectional doors, red canopy & drill tower. */
 function buildFireContemporary(lot: Lot): void {
   const c = mkC(lot, 167);
   const { f, s, g, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt));
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.11;
-  const zinc = wc(ZINC_ROOF), cedar = wc(CEDAR), red = wc(FIRE_RED), roofCol = wc(P.concrete[2]);
+  const zinc = wc(ZINC_ROOF), cedar = wc(CEDAR), red = wc(FIRE_RED), roofCol = wc(P.concrete[2]), iron = wc(DARK_IRON);
   const twW = Math.min(0.19, (u1 - u0) * 0.24);
   const hallU1 = u1 - twW - 0.008;
 
-  const topY = windowedBlock(f, u0, v0, hallU1, v1, 0.008, 2, { wall: zinc, trim: cedar, roof: roofCol, bayW: 0.15, lit: activeLit, boarded, parapet: true, clutter: false, blind: [1] }, seed);
-  // Bold red cantilevered steel rain canopy over glazed apparatus doors
+  const topY = windowedBlock(f, u0, v0, hallU1, v1, 0.008, 2, {
+    wall: zinc,
+    trim: cedar,
+    roof: roofCol,
+    bayW: 0.15,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    blind: [1],
+    entrance: false,
+    office: true,
+  }, seed);
+  recessedRoofMembrane(c, u0, v0, hallU1, v1, topY, 0.018, 0.016, cedar);
+  // Bold red cantilevered steel rain canopy over glazed sectional apparatus doors
   f.rbox(s, u0 - 0.006, v1 + 0.002, hallU1 + 0.006, v1 + 0.062, 0.154, 0.018, red);
   const bays = [u0 + (hallU1 - u0) * 0.28, u0 + (hallU1 - u0) * 0.72];
   const bayHW = Math.min(0.105, (hallU1 - u0) * 0.19);
-  const glCol = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.15);
+  const glCol = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.14);
   for (const gu of bays) {
-    f.rbox(g, gu - bayHW, v1 + 0.002, gu + bayHW, v1 + 0.018, 0.008, 0.142, glCol, { e: on ? 0.20 : 0 });
+    f.rbox(m, gu - bayHW - 0.007, v1 + 0.002, gu + bayHW + 0.007, v1 + 0.011, 0.008, 0.146, iron);
+    f.rbox(g, gu - bayHW, v1 + 0.011, gu + bayHW, v1 + 0.019, 0.008, 0.14, glCol, { e: on ? 0.20 : 0 });
+    detail(f, () => {
+      // Horizontal sectional fire-door aluminum muntins
+      for (const dy of [0.044, 0.082, 0.118]) {
+        f.rbox(m, gu - bayHW, v1 + 0.019, gu + bayHW, v1 + 0.023, dy, 0.005, P.steel);
+      }
+    });
   }
-  // Articulated 5th-facade rooftop solar panels
+  // Articulated 5th-facade rooftop photovoltaic solar panels with silver frames & HVAC
   detail(f, () => {
     for (let i = 0; i < 2; i++) {
-      const su = u0 + 0.1 + i * ((hallU1 - u0 - 0.2));
-      f.box(g, su, topY + 0.006, (v0 + v1) * 0.5, 0.12, 0.012, 0.14, rgb('#365272'));
+      const su = u0 + 0.1 + i * (hallU1 - u0 - 0.2);
+      f.box(m, su, topY + 0.006, (v0 + v1) * 0.5, 0.132, 0.008, 0.152, P.steel);
+      f.box(g, su, topY + 0.014, (v0 + v1) * 0.5, 0.12, 0.006, 0.14, wc(SOLAR_BLUE));
     }
   });
-  // Sleek metal & red-striped drill tower
+  // Sleek metal & red-striped drill tower with exterior training landings
   const tU0 = hallU1 + 0.01, tV1 = v0 + (v1 - v0) * 0.74;
   const tH = FLOOR_H * 3.8;
   f.rbox(m, tU0, v0, u1, tV1, 0.008, tH, zinc);
-  f.rbox(s, tU0 - 0.004, tV1 - 0.01, u1 + 0.004, tV1 + 0.006, 0.008 + tH * 0.65, 0.028, red);
+  f.rbox(s, tU0 - 0.004, tV1 - 0.01, u1 + 0.004, tV1 + 0.008, 0.008 + tH * 0.65, 0.028, red);
+  detail(f, () => {
+    for (const frac of [0.32, 0.52, 0.82]) {
+      f.rbox(m, tU0 - 0.006, tV1, u1 + 0.006, tV1 + 0.016, 0.008 + tH * frac, 0.007, P.steel);
+    }
+  });
   if (on) beacon(f, (tU0 + u1) * 0.5, (v0 + tV1) * 0.5, 0.008 + tH, 0.045);
+  else f.cyl(m, (tU0 + u1) * 0.5, 0.008 + tH, (v0 + tV1) * 0.5, 0.004, 0.045, iron, 4);
 
   fireStationYard(c, bays, bayHW, v1);
-  if (!boarded) lampPost(f, u0 + 0.04, hv - 0.05, 0.008, 0.085, on);
+  if (!boarded) {
+    lampPost(f, u0 + 0.04, hv - 0.05, 0.008, 0.085, on);
+    baySconces(c, bays, bayHW, v1, 0.132);
+    flagPole(f, u1 - 0.05, v1 + 0.022, 0.008, 0.17, lot.civCol);
+  }
 }
 
 // ============================================================================
 // POLICE STATIONS (5 architectural styles)
 // ============================================================================
 
-/** 16. Beaux-Arts Precinct House: rusticated limestone, colonnaded stone portico, copper hip roof, blue lamps & patrol bays. */
+/** 16. Beaux-Arts Precinct House: rusticated limestone, colonnaded stone portico, copper hip roof, skylights & blue lamps. */
 function buildPoliceBeauxArts(lot: Lot): void {
   const c = mkC(lot, 173);
   const { f, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.paving), curb: wc(P.limestone[1]), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.13;
-  const stone = wc(P.limestone[0]), base = wc(P.limestone[2]), roofCol = wc(P.copper);
+  const stone = wc(P.limestone[0]), base = wc(P.limestone[2]), roofCol = wc(P.copper), trim = wc(P.white);
 
   plinth(f, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, py, 0.042, base);
-  const topY = windowedBlock(f, u0, v0, u1, v1, py + 0.042, 2, { wall: stone, trim: wc(P.white), roof: roofCol, bayW: 0.14, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  cornice(f, u0, v0, u1, v1, topY, wc(P.white), 0.016, 0.016);
-  pitchedRoof(f, u0, v0, u1, v1, topY + 0.016, 0.105, roofCol, { kind: 'hip', overhang: 0.015, trim: wc(P.white) });
+  const topY = windowedBlock(f, u0, v0, u1, v1, py + 0.042, 2, {
+    wall: stone,
+    trim,
+    roof: roofCol,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
+  cornerQuoins(c, u0, v0, u1, v1, py + 0.078, topY - 0.058, trim);
+  cornice(f, u0, v0, u1, v1, topY, trim, 0.016, 0.016);
+  pitchedRoof(f, u0, v0, u1, v1, topY + 0.016, 0.105, roofCol, { kind: 'hip', overhang: 0.015, trim });
+  // Classical copper skylight monitor & twin stone chimneys
+  const midV = (v0 + v1) * 0.5;
+  roofSkylight(c, 0, midV, topY + 0.098, Math.min(0.18, (u1 - u0) * 0.34), Math.min(0.11, (v1 - v0) * 0.24), 0.036, trim, GLASS_COOL, WARM_LIT, 0.36);
+  roofChimney(c, u0 + 0.1, midV, topY + 0.052, 0.03, 0.088, stone, trim);
+  roofChimney(c, u1 - 0.1, midV, topY + 0.052, 0.03, 0.088, stone, trim);
+
   const pw = Math.min(0.24, (u1 - u0) * 0.36);
-  portico(f, -pw * 0.5, pw * 0.5, v1, 0.068, py + 0.042, FLOOR_H * 1.1, 4, wc(P.white), true, roofCol);
+  portico(f, -pw * 0.5, pw * 0.5, v1, 0.068, py + 0.042, FLOOR_H * 1.1, 4, trim, true, roofCol);
   blueLamps(f, pw * 0.5 + 0.022, v1 + 0.03, py, on);
   policePatrolYard(c, v1 + 0.04, py);
-  if (!boarded) flagPole(f, hu - 0.07, hv - 0.05, py, 0.18, lot.civCol);
+  if (!boarded) {
+    flagPole(f, hu - 0.07, hv - 0.05, py, 0.18, lot.civCol);
+    planterBox(c, -pw * 0.5 - 0.055, v1 + 0.028, py, 0.034, 0.032, trim);
+    planterBox(c, pw * 0.5 + 0.055, v1 + 0.028, py, 0.034, 0.032, trim);
+    securityBollards(c, -hu + 0.1, hu - 0.1, v1 + 0.055, py, 4, wc(DARK_IRON));
+    bikeRack(c, -hu + 0.09, v1 + 0.028, py);
+  }
 }
 
 /** 17. Edwardian Brick Constabulary: warm brick, cream stone banding, slate hipped roof with cupola & blue precinct lamps. */
@@ -827,21 +1626,43 @@ function buildPoliceEdwardian(lot: Lot): void {
   const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(shade(P.paving, 0.9)), curb: wc(P.limestone[2]), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.13;
-  const brick = wc(P.bricks[0]), stone = wc(CREAM_TERRA), slate = wc(P.slateDark);
+  const brick = wc(P.bricks[0]), stone = wc(CREAM_TERRA), slate = wc(SLATE_LIFT);
 
-  const topY = windowedBlock(f, u0, v0, u1, v1, py, 2, { wall: brick, trim: stone, roof: slate, bayW: 0.14, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  ringBand(f, u0, v0, u1, v1, py + FLOOR_H - 0.008, 0.018, 0.006, stone);
+  const topY = windowedBlock(f, u0, v0, u1, v1, py, 2, {
+    wall: brick,
+    trim: stone,
+    roof: slate,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+  }, seed);
+  ringBand(f, u0, v0, u1, v1, py + FLOOR_H - 0.008, 0.018, 0.008, stone);
+  cornerQuoins(c, u0, v0, u1, v1, py + 0.036, topY - 0.058, stone, py + FLOOR_H - 0.01, py + FLOOR_H + 0.012);
   pitchedRoof(f, u0, v0, u1, v1, topY, 0.11, slate, { kind: 'hip', overhang: 0.016, dormers: 2, lit: activeLit, seed, trim: stone });
-  // Copper cupola lantern crowning the hipped roof
+  // Copper cupola lantern (glowing softly when lit) + twin brick chimneys
   const midV = (v0 + v1) * 0.5;
+  roofChimney(c, u0 + 0.09, midV, topY + 0.044, 0.03, 0.095, brick, stone);
+  roofChimney(c, u1 - 0.09, midV, topY + 0.044, 0.03, 0.095, brick, stone);
   f.cyl(s, 0, topY + 0.088, midV, 0.055, 0.058, stone, 8);
+  if (on) f.cyl(c.e, 0, topY + 0.102, midV, 0.059, 0.028, WARM_GLOW, 8, 0.059, undefined, 2.75);
   f.cyl(s, 0, topY + 0.146, midV, 0.062, 0.048, wc(P.copper), 8, 0.005);
   f.cyl(m, 0, topY + 0.194, midV, 0.004, 0.04, P.gold, 4, 0.001);
-  // Arched stone entry porch
+
+  // Arched stone entry porch with lifted iron-slate door & stone steps
   f.rbox(s, -0.095, v1 - 0.002, 0.095, v1 + 0.042, py, FLOOR_H * 0.95, stone);
-  archFace(f, s, 0, v1 + 0.042, 0, 1, 0, 0.052, py, py + FLOOR_H * 0.78, rgb('#2a313a'), 0, 0.003);
+  archFace(f, s, 0, v1 + 0.042, 0, 1, 0, 0.052, py + 0.016, py + FLOOR_H * 0.8, wc(DOOR_DARK), 0, 0.003);
+  frontSteps(c, -0.075, 0.075, v1 + 0.042, 0.024, py, stone);
   blueLamps(f, 0.115, v1 + 0.025, py, on);
   policePatrolYard(c, v1 + 0.045, py);
+  if (!boarded) {
+    planterBox(c, -0.155, v1 + 0.024, py, 0.032, 0.03, stone);
+    planterBox(c, 0.155, v1 + 0.024, py, 0.032, 0.03, stone);
+    bikeRack(c, hu - 0.1, v1 + 0.024, py);
+  }
 }
 
 /** 18. Art Deco Limestone HQ: fluted vertical pilasters, cobalt-and-bronze arched entrance, stepped parapet & comms mast. */
@@ -852,67 +1673,160 @@ function buildPoliceArtDeco(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.13;
   const lime = wc(BUFF_LIME), cobalt = wc(COBALT), bronze = wc(BRONZE), roofCol = wc(P.concrete[3]);
 
-  const topY = windowedBlock(f, u0, v0, u1, v1, py, 3, { wall: lime, trim: bronze, roof: roofCol, bayW: 0.13, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  parapet(f, u0, v0, u1, v1, topY, 0.018, 0.016, lime);
+  const topY = windowedBlock(f, u0, v0, u1, v1, py, 3, {
+    wall: lime,
+    trim: bronze,
+    roof: roofCol,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+    office: true,
+  }, seed);
+  recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, lime);
   ringBand(f, u0, v0, u1, v1, topY - 0.038, 0.018, 0.014, cobalt);
-  // Stepped Deco center attic & radio comms tower
+  // Fluted vertical Art Deco pilasters on front & flanks + rooftop HVAC
+  detail(f, () => {
+    for (let i = 0; i <= 4; i++) {
+      const pu = u0 + 0.016 + ((u1 - u0 - 0.032) * i) / 4;
+      f.box(s, pu, py + 0.032, v1 + 0.007, 0.014, topY - py - 0.078, 0.012, shade(lime, 1.05));
+    }
+    if (u1 - u0 > 0.5) {
+      hvac(f, u0 + 0.08, (v0 + v1) * 0.5, topY + 0.006, 0.052, 0.044, 0.028);
+      hvac(f, u1 - 0.08, (v0 + v1) * 0.5, topY + 0.006, 0.052, 0.044, 0.028);
+    }
+  });
+  // Stepped Deco center attic & radio comms tower (stacked above recessed membrane)
   const cw = (u1 - u0) * 0.44;
-  f.rbox(s, -cw * 0.5, v0 + 0.03, cw * 0.5, v1 - 0.03, topY + 0.002, 0.075, shade(lime, 1.04));
-  f.cyl(m, 0, topY + 0.077, (v0 + v1) * 0.5, 0.007, 0.15, P.steel, 6, 0.002);
-  if (on) f.box(c.e, 0, topY + 0.227, (v0 + v1) * 0.5, 0.016, 0.016, 0.016, rgb('#6aa8ff'), { e: 2.8 });
-  // Cobalt & bronze precinct entrance portal
-  f.rbox(s, -0.1, v1 - 0.002, 0.1, v1 + 0.024, py, FLOOR_H * 1.05, cobalt);
-  archFace(f, s, 0, v1 + 0.024, 0, 1, 0, 0.056, py, py + FLOOR_H * 0.85, bronze, 0, 0.003);
+  f.rbox(s, -cw * 0.5, v0 + 0.03, cw * 0.5, v1 - 0.03, topY + 0.006, 0.075, shade(lime, 1.04));
+  f.rbox(m, -cw * 0.34, v0 + 0.045, cw * 0.34, v1 - 0.045, topY + 0.081, 0.016, bronze);
+  f.cyl(m, 0, topY + 0.097, (v0 + v1) * 0.5, 0.007, 0.145, P.steel, 6, 0.002);
+  if (on) f.box(c.e, 0, topY + 0.242, (v0 + v1) * 0.5, 0.016, 0.016, 0.016, rgb('#6aa8ff'), { e: 2.8 });
+  // Cobalt & bronze precinct entrance portal + steps
+  f.rbox(s, -0.1, v1 - 0.002, 0.1, v1 + 0.026, py, FLOOR_H * 1.05, cobalt);
+  f.rbox(m, -0.07, v1 + 0.002, 0.07, v1 + 0.03, py + FLOOR_H * 1.05, 0.018, bronze);
+  archFace(f, s, 0, v1 + 0.026, 0, 1, 0, 0.056, py + 0.012, py + FLOOR_H * 0.85, bronze, 0, 0.003);
+  frontSteps(c, -0.08, 0.08, v1 + 0.026, 0.022, py, lime);
   blueLamps(f, 0.125, v1 + 0.022, py, on);
-  policePatrolYard(c, v1 + 0.03, py);
+  policePatrolYard(c, v1 + 0.036, py);
+  if (!boarded) {
+    flagPole(f, -hu + 0.07, hv - 0.05, py, 0.18, lot.civCol);
+    securityBollards(c, -hu + 0.12, hu - 0.12, v1 + 0.05, py, 4, wc(DARK_IRON));
+  }
 }
 
 /** 19. Modernist Brise-Soleil Precinct: concrete sun-screen fins, cobalt fascia, glazed lobby & rooftop comms array. */
 function buildPoliceModernist(lot: Lot): void {
   const c = mkC(lot, 191);
-  const { f, s, g, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const { f, s, g, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.concrete[1]), curb: wc(P.steel), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.13;
-  const white = wc(P.white), cobalt = wc(COBALT), roofCol = wc(P.concrete[2]);
+  const white = wc(P.white), cobalt = wc(COBALT), roofCol = wc(P.concrete[2]), iron = wc(DARK_IRON);
 
-  // Glazed ground lobby + overhanging concrete upper precinct block
+  // Glazed ground lobby with structural dark steel mullions + overhanging concrete upper precinct block
   const glCol = dayGlassTint(GLASS_COOL, COOL_LIT, on, 0.14);
   f.rbox(g, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.01, py, FLOOR_H, glCol, { e: on ? 0.18 : 0 });
-  const topY = windowedBlock(f, u0, v0, u1, v1, py + FLOOR_H, 2, { wall: white, trim: cobalt, roof: roofCol, bayW: 0.13, lit: activeLit, boarded, parapet: true, clutter: false }, seed);
-  // Crisp vertical concrete brise-soleil fins along upper facade
+  const topY = windowedBlock(f, u0, v0, u1, v1, py + FLOOR_H, 2, {
+    wall: white,
+    trim: cobalt,
+    roof: roofCol,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+    office: true,
+  }, seed);
+  recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, white);
+
+  // Crisp vertical concrete brise-soleil fins along upper facade + ground lobby posts + HVAC
   detail(f, () => {
     const fins = Math.max(4, Math.round((u1 - u0) / 0.12));
     for (let i = 0; i <= fins; i++) {
       const fu = u0 + ((u1 - u0) * i) / fins;
       f.box(s, fu, py + FLOOR_H + 0.004, v1 + 0.01, 0.012, topY - (py + FLOOR_H) - 0.006, 0.018, white);
     }
-    hvac(f, -hu * 0.25, (v0 + v1) * 0.5, topY + 0.004, 0.065, 0.055, 0.034);
+    for (const lu of [u0 + 0.024, (u0 + u1) * 0.5 - 0.12, (u0 + u1) * 0.5 + 0.12, u1 - 0.024]) {
+      f.box(m, lu, py, v1 - 0.006, 0.01, FLOOR_H, 0.01, iron);
+    }
+    hvac(f, -hu * 0.28, (v0 + v1) * 0.5, topY + 0.006, 0.065, 0.055, 0.034);
   });
-  // Cobalt-blue police fascia overhang & rooftop radar dish
+  // Rooftop stair/comms penthouse + radar dish (stacked above recessed membrane)
+  roofPenthouse(c, 0, v0 + 0.09, topY + 0.006, Math.min(0.14, (u1 - u0) * 0.24), 0.09, 0.048, white, cobalt);
+  f.cyl(m, hu * 0.26, topY + 0.006, (v0 + v1) * 0.5, 0.008, 0.12, P.steelDark, 6);
+  f.cyl(s, hu * 0.26, topY + 0.102, (v0 + v1) * 0.5, 0.036, 0.012, white, 10);
+
+  // Cobalt-blue police fascia overhang + steady illuminated civic sign bar
   f.rbox(s, -0.15, v1 - 0.002, 0.15, v1 + 0.055, py + FLOOR_H - 0.018, 0.022, cobalt);
-  f.cyl(m, hu * 0.25, topY + 0.004, (v0 + v1) * 0.5, 0.008, 0.12, P.steelDark, 6);
-  f.cyl(s, hu * 0.25, topY + 0.1, (v0 + v1) * 0.5, 0.036, 0.012, white, 10);
+  if (on) {
+    f.rbox(e, -0.11, v1 + 0.055, 0.11, v1 + 0.059, py + FLOOR_H - 0.013, 0.011, rgb('#b8dcff'), { e: 2.75 });
+  }
   blueLamps(f, 0.17, v1 + 0.03, py, on);
   policePatrolYard(c, v1 + 0.045, py);
+  if (!boarded) {
+    securityBollards(c, -0.16, 0.16, v1 + 0.058, py, 4, P.steel);
+    bikeRack(c, -hu + 0.09, v1 + 0.028, py);
+    planterBox(c, hu - 0.09, v1 + 0.028, py, 0.036, 0.032, white);
+  }
 }
 
-/** 20. Nordic Brick & Timber Station: ochre brick base, vertical cedar screen, zinc pitched roof & welcoming blue lamps. */
+/** 20. Nordic Brick & Timber Station: ochre brick base, vertical cedar screen, zinc pitched roof & welcoming glazed vestibule. */
 function buildPoliceNordic(lot: Lot): void {
   const c = mkC(lot, 193);
-  const { f, s, g, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const { f, s, g, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.paving), curb: wc(P.limestone[1]), h: 0.008 });
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.13;
-  const brick = wc(rgb('#c48c5a')), cedar = wc(CEDAR), zinc = wc(ZINC_ROOF), cobalt = wc(COBALT);
+  const brick = wc(rgb('#c48c5a')), cedar = wc(CEDAR), zinc = wc(ZINC_ROOF), cobalt = wc(COBALT), white = wc(P.white);
 
-  const gTop = windowedBlock(f, u0, v0, u1, v1, py, 1, { wall: brick, trim: wc(P.white), roof: zinc, bayW: 0.14, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  const topY = windowedBlock(f, u0 + 0.006, v0 + 0.006, u1 - 0.006, v1 - 0.006, gTop, 1, { wall: cedar, trim: cobalt, roof: zinc, bayW: 0.14, lit: activeLit, boarded, parapet: false, clutter: false }, seed + 13);
-  pitchedRoof(f, u0, v0, u1, v1, topY, 0.105, zinc, { kind: 'gable', overhang: 0.018, trim: wc(P.white), gableWall: cedar });
-  // Welcoming glazed community vestibule on front
-  const glCol = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.15);
+  const gTop = windowedBlock(f, u0, v0, u1, v1, py, 1, {
+    wall: brick,
+    trim: white,
+    roof: zinc,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
+  const topY = windowedBlock(f, u0 + 0.006, v0 + 0.006, u1 - 0.006, v1 - 0.006, gTop, 1, {
+    wall: cedar,
+    trim: cobalt,
+    roof: zinc,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed + 13);
+  pitchedRoof(f, u0, v0, u1, v1, topY, 0.105, zinc, { kind: 'gable', overhang: 0.018, trim: white, gableWall: cedar });
+  // Crisp Nordic ridge skylight & small zinc exhaust stack
+  roofSkylight(c, 0, (v0 + v1) * 0.5, topY + 0.082, Math.min(0.18, (u1 - u0) * 0.34), 0.068, 0.028, white, GLASS_COOL, WARM_LIT, 0.34);
+  detail(f, () => {
+    f.cyl(m, u1 - 0.09, topY + 0.055, v0 + 0.09, 0.012, 0.065, P.steel, 6);
+  });
+
+  // Welcoming glazed community vestibule on front with slim steel mullions
+  const glCol = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.14);
   f.rbox(g, -0.095, v1 + 0.002, 0.095, v1 + 0.044, py, FLOOR_H * 0.9, glCol, { e: on ? 0.34 : 0 });
   f.rbox(s, -0.105, v1, 0.105, v1 + 0.05, py + FLOOR_H * 0.9, 0.016, cobalt);
+  detail(f, () => {
+    for (const mu of [-0.045, 0.045]) {
+      f.box(m, mu, py, v1 + 0.046, 0.006, FLOOR_H * 0.9, 0.006, wc(DARK_IRON));
+    }
+  });
   blueLamps(f, 0.125, v1 + 0.028, py, on);
   policePatrolYard(c, v1 + 0.045, py);
+  if (!boarded) {
+    bikeRack(c, -hu + 0.09, v1 + 0.026, py);
+    planterBox(c, hu - 0.09, v1 + 0.026, py, 0.036, 0.032, cedar);
+    securityBollards(c, -0.11, 0.11, v1 + 0.056, py, 3, wc(DARK_IRON));
+  }
 }
 
 // ============================================================================
@@ -930,7 +1844,9 @@ function emitStationTrackAndPlatform(c: CCtx, platCol: RGB, edgeCol: RGB): { pla
   const platV0 = 0.13;
   const platV1 = hv - 0.04;
   f.rbox(s, -hu + 0.03, platV0, hu - 0.03, platV1, 0.008, 0.056, platCol);
-  f.rbox(s, -hu + 0.04, platV0 + 0.006, hu - 0.04, platV0 + 0.02, 0.064, 0.003, edgeCol);
+  // Crisp overhanging platform coping lip strictly in front of platV0 (no coplanar overlap with slab top at 0.064)
+  f.rbox(s, -hu + 0.03, platV0 - 0.006, hu - 0.03, platV0, 0.055, 0.007, shade(platCol, 1.08));
+  f.rbox(s, -hu + 0.04, platV0 + 0.007, hu - 0.04, platV0 + 0.02, 0.064, 0.003, edgeCol);
   return { platV0, platV1, platMidV: (platV0 + platV1) * 0.5 };
 }
 
@@ -944,28 +1860,62 @@ function finishTrainStation(lot: Lot): void {
 function buildTrainVictorianVault(lot: Lot): void {
   const c = mkC(lot, 197);
   const { f, s, g, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
-  const stone = wc(P.limestone[1]), brick = wc(rgb('#a4483a')), slate = wc(P.slateDark), iron = wc(DARK_IRON);
+  const stone = wc(P.limestone[1]), brick = wc(rgb('#a4483a')), slate = wc(SLATE_LIFT), iron = wc(DARK_IRON), copper = wc(P.copper);
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, stone, ROAD_YELLOW);
 
-  // Grand arched iron-and-glass platform barrel vault
+  // Grand arched iron-and-glass platform barrel vault with exposed iron ribs & ridge cap
   for (const pu of [-hu + 0.12, 0, hu - 0.12]) f.cyl(m, pu, 0.064, platMidV, 0.011, 0.125, iron, 6);
   const vaultGl = dayGlassTint(GLASS_COOL, WARM_LIT, on, 0.14);
   f.barrelU(g, -hu + 0.05, hu - 0.05, platV0 + 0.01, platV1 - 0.01, 0.188, 0.088, vaultGl, 10, on ? 0.34 : 0, iron);
-  // Headhouse on -v
+  detail(f, () => {
+    f.rbox(m, -hu + 0.048, platMidV - 0.008, hu - 0.048, platMidV + 0.008, 0.277, 0.008, iron);
+    for (const pu of [-hu + 0.12, 0, hu - 0.12]) {
+      f.box(m, pu, 0.182, platMidV, 0.016, 0.008, platV1 - platV0 - 0.024, iron);
+    }
+  });
+
+  // Headhouse on -v (no shop:true so ground-floor windows stay outside neon-flicker band!)
   const hV0 = -hv + 0.05, hV1 = -0.14;
-  const topY = windowedBlock(f, -hu + 0.055, hV0, hu - 0.055, hV1, 0.008, 2, { wall: brick, trim: stone, roof: slate, shop: true, awning: wc(P.copperDark), lit: activeLit, boarded, parapet: false, clutter: false }, seed);
+  const topY = windowedBlock(f, -hu + 0.055, hV0, hu - 0.055, hV1, 0.008, 2, {
+    wall: brick,
+    trim: stone,
+    roof: slate,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
+  cornerQuoins(c, -hu + 0.055, hV0, hu - 0.055, hV1, 0.044, topY - 0.058, stone);
   pitchedRoof(f, -hu + 0.055, hV0, hu - 0.055, hV1, topY, 0.105, slate, { kind: 'gable', overhang: 0.012, dormers: 2, lit: activeLit, seed, trim: stone, gableWall: brick });
+  // Trackside copper awning canopy + arched Victorian ticket-hall portal
+  f.rbox(s, -hu + 0.09, hV1 + 0.002, hu - 0.09, hV1 + 0.036, 0.106, 0.014, wc(P.copperDark), { top: copper });
+  archFace(f, s, 0.08, hV1 + 0.002, 0, 1, 0, 0.042, 0.016, 0.096, wc(DOOR_DARK), 0, 0.003);
+  roofChimney(c, hu - 0.13, (hV0 + hV1) * 0.5, topY + 0.04, 0.03, 0.09, brick, stone);
+
   // Asymmetric Victorian clock tower on -u end (distinct centroid in all 4 rotations)
   const clkU = -hu + 0.18;
-  const ctTop = windowedBlock(f, clkU - 0.075, hV0 - 0.008, clkU + 0.075, hV1 + 0.008, topY + 0.002, 2, { wall: brick, trim: stone, roof: wc(P.copper), lit: activeLit, boarded, parapet: false, clutter: false }, seed + 11);
-  f.cyl(s, clkU, ctTop, (hV0 + hV1) * 0.5, 0.095, 0.095, wc(P.copper), 4, 0.006);
+  const ctTop = windowedBlock(f, clkU - 0.075, hV0 - 0.008, clkU + 0.075, hV1 + 0.008, topY + 0.002, 2, {
+    wall: brick,
+    trim: stone,
+    roof: copper,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed + 11);
+  f.cyl(s, clkU, ctTop, (hV0 + hV1) * 0.5, 0.095, 0.095, copper, 4, 0.006);
+  f.cyl(m, clkU, ctTop + 0.095, (hV0 + hV1) * 0.5, 0.004, 0.04, P.gold, 5, 0.001);
   clockFace(f, clkU, hV1 + 0.01, 0, 1, ctTop - 0.045, 0.03, on);
   clockFace(f, clkU, hV0 - 0.01, 0, -1, ctTop - 0.045, 0.03, on);
+
   if (!boarded) {
     bench(f, 0.12, platMidV, true, 0.064);
     lampPost(f, -hu + 0.08, platMidV, 0.064, 0.085, on);
     lampPost(f, hu - 0.08, platMidV, 0.064, 0.085, on);
   }
+  stationPlatformDetails(c, platV0, platV1, platMidV, iron, brick, 0.12);
   finishTrainStation(lot);
 }
 
@@ -973,128 +1923,239 @@ function buildTrainVictorianVault(lot: Lot): void {
 function buildTrainBeauxArts(lot: Lot): void {
   const c = mkC(lot, 199);
   const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
-  const stone = wc(P.limestone[0]), trim = wc(P.white), mansCol = wc(P.slateDark), copper = wc(P.copper);
+  const stone = wc(P.limestone[0]), trim = wc(P.white), mansCol = wc(SLATE_LIFT), copper = wc(P.copper);
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, wc(P.limestone[2]), ROAD_YELLOW);
 
   // Classical pitched canopy supported by limestone-clad steel piers
   for (const pu of [-hu + 0.13, 0, hu - 0.13]) {
     f.box(s, pu, 0.064, platMidV, 0.026, 0.12, 0.026, stone);
+    detail(f, () => f.box(s, pu, 0.174, platMidV, 0.036, 0.01, 0.036, trim));
   }
   pitchedRoof(f, -hu + 0.05, platV0 + 0.01, hu - 0.05, platV1 - 0.01, 0.184, 0.062, copper, { kind: 'hip', overhang: 0.01, trim });
+
   // Monumental Beaux-Arts limestone concourse on -v
   const hV0 = -hv + 0.05, hV1 = -0.14;
-  const topY = windowedBlock(f, -hu + 0.055, hV0, hu - 0.055, hV1, 0.008, 2, { wall: stone, trim, roof: mansCol, bayW: 0.14, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  mansard(f, -hu + 0.055, hV0, hu - 0.055, hV1, topY, 0.095, mansCol, activeLit, seed);
-  // Asymmetric copper dome & clock pediment at u = +0.12
+  const topY = windowedBlock(f, -hu + 0.055, hV0, hu - 0.055, hV1, 0.008, 2, {
+    wall: stone,
+    trim,
+    roof: mansCol,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
+  cornerQuoins(c, -hu + 0.055, hV0, hu - 0.055, hV1, 0.044, topY - 0.058, trim);
+  const mTop = mansard(f, -hu + 0.055, hV0, hu - 0.055, hV1, topY, 0.095, mansCol, activeLit, seed);
+  roofChimney(c, -hu + 0.13, (hV0 + hV1) * 0.5, mTop - 0.004, 0.03, 0.06, stone, trim);
+
+  // Asymmetric copper dome & sculpted stone clock pediment at u = +0.13
   const dU = Math.min(hu - 0.18, 0.13);
-  domeOnDrum(f, dU, (hV0 + hV1) * 0.5, topY + 0.095, 0.075, 0.048, trim, copper, true, activeLit);
-  clockFace(f, dU, hV1 + 0.004, 0, 1, topY + 0.04, 0.028, on);
+  domeOnDrum(f, dU, (hV0 + hV1) * 0.5, mTop, 0.075, 0.048, trim, copper, true, activeLit);
+  f.box(s, dU, topY + 0.006, hV1 - 0.008, 0.088, 0.068, 0.022, trim);
+  clockFace(f, dU, hV1 + 0.005, 0, 1, topY + 0.04, 0.028, on);
+  // Classical arched concourse portal on trackside face
+  archFace(f, s, dU, hV1 + 0.002, 0, 1, 0, 0.048, 0.016, 0.105, wc(DOOR_DARK), 0, 0.003);
   detail(f, () => {
     f.cyl(m, dU, topY + 0.21, (hV0 + hV1) * 0.5, 0.004, 0.042, P.gold, 5, 0.001);
+    f.rbox(m, -hu + 0.12, (hV0 + hV1) * 0.5 - 0.004, dU - 0.095, (hV0 + hV1) * 0.5 + 0.004, mTop + 0.002, 0.012, P.gold);
   });
+
   if (!boarded) {
     bench(f, -0.12, platMidV, true, 0.064);
     lampPost(f, -hu + 0.08, platMidV, 0.064, 0.085, on);
     lampPost(f, hu - 0.08, platMidV, 0.064, 0.085, on);
   }
+  stationPlatformDetails(c, platV0, platV1, platMidV, wc(DARK_IRON), stone, -0.12);
   finishTrainStation(lot);
 }
 
 /** 23. Art Deco Streamline Terminal: cream terracotta headhouse, bronze fins, stepped clock pylon & sleek curved canopy. */
 function buildTrainArtDeco(lot: Lot): void {
   const c = mkC(lot, 211);
-  const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const { f, s, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const terra = wc(CREAM_TERRA), bronze = wc(BRONZE), roofCol = wc(P.concrete[2]), teal = wc(AQUA_PANEL);
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, wc(P.concrete[1]), ROAD_YELLOW);
 
   // Sleek Streamline Moderne cantilevered concrete butterfly platform canopy
   for (const pu of [-hu + 0.15, hu - 0.15]) f.box(s, pu, 0.064, platMidV, 0.026, 0.122, 0.036, terra);
   f.rbox(s, -hu + 0.05, platV0 + 0.012, hu - 0.05, platV1 - 0.012, 0.186, 0.018, terra, { top: roofCol });
-  f.rbox(s, -hu + 0.046, platV0 + 0.008, hu - 0.046, platV0 + 0.024, 0.188, 0.014, teal);
-  // Terracotta & bronze concourse on -v
+  f.rbox(s, -hu + 0.046, platV0 + 0.006, hu - 0.046, platV0 + 0.014, 0.188, 0.014, teal);
+  // Terracotta & bronze concourse on -v with recessed membrane roof & streamline skylight
   const hV0 = -hv + 0.05, hV1 = -0.14;
-  const topY = windowedBlock(f, -hu + 0.055, hV0, hu - 0.055, hV1, 0.008, 2, { wall: terra, trim: bronze, roof: roofCol, bayW: 0.13, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  parapet(f, -hu + 0.055, hV0, hu - 0.055, hV1, topY, 0.018, 0.016, terra);
+  const topY = windowedBlock(f, -hu + 0.055, hV0, hu - 0.055, hV1, 0.008, 2, {
+    wall: terra,
+    trim: bronze,
+    roof: roofCol,
+    bayW: 0.13,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    bands: false,
+    entrance: false,
+    office: true,
+  }, seed);
+  recessedRoofMembrane(c, -hu + 0.055, hV0, hu - 0.055, hV1, topY, 0.018, 0.016, terra);
   ringBand(f, -hu + 0.055, hV0, hu - 0.055, hV1, topY - 0.038, 0.018, 0.014, teal);
-  // Asymmetric Art Deco stepped clock pylon on -u
+
+  // Asymmetric Art Deco stepped clock pylon on -u (distinct centroid in all 4 rotations)
   const pU = -Math.min(hu - 0.16, 0.14);
-  f.rbox(s, pU - 0.065, hV0 + 0.01, pU + 0.065, hV1 - 0.01, topY + 0.002, 0.14, terra);
-  f.rbox(m, pU - 0.042, hV0 + 0.025, pU + 0.042, hV1 - 0.025, topY + 0.142, 0.055, bronze);
-  clockFace(f, pU, hV1 - 0.008, 0, 1, topY + 0.088, 0.028, on);
+  f.rbox(s, pU - 0.065, hV0 + 0.016, pU + 0.065, hV1 - 0.016, topY + 0.006, 0.14, terra);
+  f.rbox(m, pU - 0.042, hV0 + 0.028, pU + 0.042, hV1 - 0.028, topY + 0.146, 0.055, bronze);
+  clockFace(f, pU, hV1 - 0.014, 0, 1, topY + 0.092, 0.028, on);
+  // Streamline rooftop skylight on +u half of concourse
+  if (hu >= 0.48) {
+    roofSkylight(c, Math.min(hu - 0.18, 0.14), (hV0 + hV1) * 0.5, topY + 0.006, 0.16, Math.max(0.08, (hV1 - hV0) * 0.42), 0.032, terra, GLASS_TEAL, COOL_LIT, 0.19);
+  }
+  detail(f, () => {
+    // Bronze streamline vertical fins on the pylon
+    for (const du of [-0.046, 0.046]) {
+      f.box(m, pU + du, topY + 0.02, hV1 - 0.012, 0.008, 0.115, 0.008, bronze);
+    }
+  });
   if (on) {
-    // Glowing Deco station marquee
-    f.box(c.e, 0.08, 0.12, hV1 + 0.012, 0.14, 0.022, 0.008, WARM_GLOW, { e: 2.8 });
+    // Glowing steady Deco station marquee & pylon accent fin
+    f.box(e, 0.08, 0.12, hV1 + 0.012, 0.14, 0.022, 0.008, WARM_GLOW, { e: 2.8 });
+    f.box(e, pU, topY + 0.201, (hV0 + hV1) * 0.5, 0.014, 0.024, 0.014, WARM_GLOW, { e: 2.8 });
   }
   if (!boarded) {
     bench(f, 0, platMidV, true, 0.064);
     lampPost(f, -hu + 0.08, platMidV, 0.064, 0.085, on);
     lampPost(f, hu - 0.08, platMidV, 0.064, 0.085, on);
   }
+  stationPlatformDetails(c, platV0, platV1, platMidV, P.steel, teal, 0);
   finishTrainStation(lot);
 }
 
 /** 24. Alpine Timber Chalet Depot: stone plinth, timber-framed station with overhanging gable roof & timber platform shelter. */
 function buildTrainAlpineChalet(lot: Lot): void {
   const c = mkC(lot, 223);
-  const { f, s, hu, hv, activeLit, boarded, on, wc, seed } = c;
-  const stone = wc(P.limestone[2]), cedar = wc(CEDAR), timber = wc(P.timber), roofCol = wc(P.terracottaDark);
+  const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const stone = wc(P.limestone[2]), cedar = wc(CEDAR), timber = wc(P.timber), roofCol = wc(P.terracottaDark), lightWood = wc(P.woodLight);
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, stone, ROAD_YELLOW);
 
-  // Heavy timber-truss platform shelter
-  for (const pu of [-hu + 0.14, 0, hu - 0.14]) f.box(s, pu, 0.064, platMidV, 0.022, 0.118, 0.022, timber);
-  pitchedRoof(f, -hu + 0.05, platV0 + 0.01, hu - 0.05, platV1 - 0.01, 0.182, 0.068, roofCol, { kind: 'gable', overhang: 0.016, trim: wc(P.woodLight), gableWall: cedar });
+  // Heavy timber-truss platform shelter with decorative timber brackets
+  for (const pu of [-hu + 0.14, 0, hu - 0.14]) {
+    f.box(s, pu, 0.064, platMidV, 0.022, 0.118, 0.022, timber);
+    detail(f, () => {
+      f.box(s, pu, 0.164, platMidV, 0.054, 0.014, 0.014, lightWood);
+    });
+  }
+  pitchedRoof(f, -hu + 0.05, platV0 + 0.01, hu - 0.05, platV1 - 0.01, 0.182, 0.068, roofCol, { kind: 'gable', overhang: 0.016, trim: lightWood, gableWall: cedar });
+
   // Alpine chalet station house on -v
   const hV0 = -hv + 0.05, hV1 = -0.14;
-  const gTop = windowedBlock(f, -hu + 0.055, hV0, hu - 0.055, hV1, 0.008, 1, { wall: stone, trim: timber, roof: roofCol, bayW: 0.15, lit: activeLit, boarded, parapet: false, clutter: false }, seed);
-  const topY = windowedBlock(f, -hu + 0.062, hV0 + 0.006, hu - 0.062, hV1 - 0.006, gTop, 1, { wall: cedar, trim: wc(P.woodLight), roof: roofCol, bayW: 0.14, lit: activeLit, boarded, parapet: false, clutter: false }, seed + 17);
-  pitchedRoof(f, -hu + 0.052, hV0, hu - 0.052, hV1, topY, 0.118, roofCol, { kind: 'gable', overhang: 0.024, dormers: 1, lit: activeLit, seed, trim: wc(P.woodLight), gableWall: cedar });
-  // Asymmetric alpine bell-clock turret on +u end
+  const gTop = windowedBlock(f, -hu + 0.055, hV0, hu - 0.055, hV1, 0.008, 1, {
+    wall: stone,
+    trim: timber,
+    roof: roofCol,
+    bayW: 0.15,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed);
+  const topY = windowedBlock(f, -hu + 0.062, hV0 + 0.006, hu - 0.062, hV1 - 0.006, gTop, 1, {
+    wall: cedar,
+    trim: lightWood,
+    roof: roofCol,
+    bayW: 0.14,
+    lit: activeLit,
+    boarded,
+    parapet: false,
+    clutter: false,
+    entrance: false,
+  }, seed + 17);
+  pitchedRoof(f, -hu + 0.052, hV0, hu - 0.052, hV1, topY, 0.118, roofCol, { kind: 'gable', overhang: 0.024, dormers: 1, lit: activeLit, seed, trim: lightWood, gableWall: cedar });
+  // Stone chimney on -u end balancing the bell-clock turret
+  roofChimney(c, -hu + 0.14, (hV0 + hV1) * 0.5, topY + 0.04, 0.03, 0.092, stone, wc(P.limestone[0]));
+  // Trackside alpine wooden balcony railing & flowerbox accent
+  detail(f, () => {
+    f.rbox(s, -hu + 0.09, hV1 - 0.004, hu - 0.09, hV1 + 0.022, gTop + 0.004, 0.01, lightWood);
+    f.rbox(s, -hu + 0.09, hV1 + 0.016, hu - 0.09, hV1 + 0.022, gTop + 0.014, 0.022, timber);
+  });
+
+  // Asymmetric alpine bell-clock turret on +u end (distinct centroid in all 4 rotations)
   const tU = Math.min(hu - 0.16, 0.15);
   f.box(s, tU, topY + 0.02, (hV0 + hV1) * 0.5, 0.1, 0.11, 0.1, cedar);
   f.cyl(s, tU, topY + 0.13, (hV0 + hV1) * 0.5, 0.072, 0.065, roofCol, 4, 0.005);
+  f.cyl(m, tU, topY + 0.195, (hV0 + hV1) * 0.5, 0.004, 0.036, P.gold, 5, 0.001);
   clockFace(f, tU, (hV0 + hV1) * 0.5 + 0.052, 0, 1, topY + 0.08, 0.024, on);
   if (!boarded) {
     bench(f, -0.12, platMidV, true, 0.064);
     lampPost(f, -hu + 0.08, platMidV, 0.064, 0.082, on);
     lampPost(f, hu - 0.08, platMidV, 0.064, 0.082, on);
   }
+  stationPlatformDetails(c, platV0, platV1, platMidV, timber, cedar, -0.12);
   finishTrainStation(lot);
 }
 
-/** 25. Contemporary Glass-Canopy Hub: white-concrete concourse, cantilevered steel-and-glass wave canopy & departure totem. */
+/** 25. Contemporary Glass-Canopy Hub: white-concrete concourse, cantilevered steel-and-glass canopy & departure totem. */
 function buildTrainContemporaryHub(lot: Lot): void {
   const c = mkC(lot, 227);
-  const { f, s, g, m, hu, hv, boarded, on, wc, seed } = c;
-  const white = wc(P.white), silver = wc(P.steel), zinc = wc(ZINC_ROOF), teal = wc(AQUA_PANEL);
+  const { f, s, g, m, e, hu, hv, boarded, on, wc, seed } = c;
+  const white = wc(P.white), silver = wc(P.steel), zinc = wc(ZINC_ROOF), teal = wc(AQUA_PANEL), iron = wc(DARK_IRON);
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, wc(P.concrete[1]), ROAD_YELLOW);
 
-  // Cantilevered steel-and-glass platform canopy with V-struts
+  // Cantilevered steel-and-glass platform canopy with structural ribs
   for (const pu of [-hu + 0.16, hu - 0.16]) {
     f.cyl(m, pu, 0.064, platMidV, 0.012, 0.13, silver, 6);
   }
   const canGl = dayGlassTint(GLASS_TEAL, COOL_LIT, on, 0.14);
   f.rbox(m, -hu + 0.045, platV0 + 0.01, hu - 0.045, platV1 - 0.01, 0.194, 0.012, silver);
   f.rbox(g, -hu + 0.06, platV0 + 0.022, hu - 0.06, platV1 - 0.022, 0.206, 0.014, canGl, { e: on ? 0.18 : 0 });
-  // Sleek glazed contemporary concourse hall on -v
+  detail(f, () => {
+    const ribs = Math.max(3, Math.round((hu * 2 - 0.16) / 0.2));
+    for (let i = 0; i <= ribs; i++) {
+      const ru = -hu + 0.08 + ((hu * 2 - 0.16) * i) / ribs;
+      f.rbox(m, ru - 0.004, platV0 + 0.014, ru + 0.004, platV1 - 0.014, 0.221, 0.005, silver);
+    }
+  });
+
+  // Sleek glazed contemporary concourse hall on -v with structural curtain-wall mullions
   const hV0 = -hv + 0.05, hV1 = -0.14;
   const glCol = dayGlassTint(GLASS_COOL, COOL_LIT, on, 0.14);
-  f.rbox(g, -hu + 0.06, hV0 + 0.008, hu - 0.06, hV1 - 0.008, 0.008, FLOOR_H * 1.9, glCol, { e: on ? 0.18 : 0 });
-  f.rbox(s, -hu + 0.045, hV0 - 0.004, hu - 0.045, hV1 + 0.004, 0.008 + FLOOR_H * 1.9, 0.022, white, { top: zinc });
-  // Asymmetric iconic steel-and-teal transit portal arch on -u
+  const hallH = FLOOR_H * 1.9;
+  f.rbox(g, -hu + 0.06, hV0 + 0.008, hu - 0.06, hV1 - 0.008, 0.008, hallH, glCol, { e: on ? 0.18 : 0 });
+  detail(f, () => {
+    const cols = Math.max(3, Math.round((hu * 2 - 0.16) / 0.18));
+    for (let i = 0; i <= cols; i++) {
+      const mu = -hu + 0.068 + ((hu * 2 - 0.136) * i) / cols;
+      f.box(m, mu, 0.008, hV1 - 0.004, 0.008, hallH, 0.008, silver);
+      f.box(m, mu, 0.008, hV0 + 0.004, 0.008, hallH, 0.008, silver);
+    }
+  });
+  const roofY = 0.008 + hallH;
+  f.rbox(s, -hu + 0.045, hV0 - 0.004, hu - 0.045, hV1 + 0.004, roofY, 0.022, white, { top: zinc });
+  recessedRoofMembrane(c, -hu + 0.045, hV0 - 0.004, hu - 0.045, hV1 + 0.004, roofY + 0.022, 0.014, 0.014, white);
+
+  // Asymmetric iconic steel-and-teal transit portal arch on -u (distinct centroid in all 4 rotations)
   const aU = -Math.min(hu - 0.16, 0.15);
-  f.rbox(s, aU - 0.08, hV0 - 0.012, aU + 0.08, hV1 + 0.012, 0.008 + FLOOR_H * 1.9 + 0.022, 0.085, teal);
-  clockFace(f, aU, hV1 + 0.014, 0, 1, 0.008 + FLOOR_H * 1.9 + 0.062, 0.026, on);
-  // Illuminated departure display totem on platform
+  f.rbox(s, aU - 0.08, hV0 - 0.012, aU + 0.08, hV1 + 0.012, roofY + 0.028, 0.085, teal);
+  if (on) {
+    f.rbox(e, aU - 0.072, hV1 + 0.012, aU + 0.072, hV1 + 0.016, roofY + 0.095, 0.01, rgb('#9ae6ff'), { e: 2.75 });
+  }
+  clockFace(f, aU, hV1 + 0.014, 0, 1, roofY + 0.062, 0.026, on);
+  // Rooftop glass atrium skylight on +u half of concourse
+  if (hu >= 0.48) {
+    roofSkylight(c, Math.min(hu - 0.17, 0.15), (hV0 + hV1) * 0.5, roofY + 0.028, 0.15, Math.max(0.08, (hV1 - hV0) * 0.42), 0.032, silver, GLASS_TEAL, COOL_LIT, 0.18);
+  }
+
+  // Illuminated departure display totem + platform details
   if (!boarded) {
     bench(f, 0.14, platMidV, true, 0.064);
     lampPost(f, -hu + 0.08, platMidV, 0.064, 0.085, on);
     lampPost(f, hu - 0.08, platMidV, 0.064, 0.085, on);
     detail(f, () => {
       f.box(m, -0.06, 0.064, platMidV, 0.016, 0.105, 0.016, silver);
-      f.box(m, -0.06, 0.125, platMidV, 0.082, 0.036, 0.016, wc(DARK_IRON));
-      if (on) f.box(c.e, -0.06, 0.13, platMidV + 0.009, 0.068, 0.024, 0.004, rgb('#7ed8ff'), { e: 2.8 });
+      f.box(m, -0.06, 0.125, platMidV, 0.082, 0.036, 0.016, iron);
+      if (on) f.box(e, -0.06, 0.13, platMidV + 0.009, 0.068, 0.024, 0.004, rgb('#7ed8ff'), { e: 2.8 });
     });
   }
+  stationPlatformDetails(c, platV0, platV1, platMidV, silver, teal, 0.14);
   void seed;
   finishTrainStation(lot);
 }
@@ -1153,6 +2214,8 @@ for (const entry of CIVIC_STYLE_VARIANTS) {
 
 /**
  * Selects a civic/transit architectural style entry (or null to keep the base AD6 design).
+ * Uses unified 2D stratified lattice slot allocation across BOTH the base AD6 variants and
+ * the 5 new catalog styles so neighboring tiles never cluster onto identical silhouettes.
  * Pure on `(st, tx, ty, era, theme, tiles, w, h, rot)` so renderer & Living Inspector stay 100% in sync.
  */
 export function selectCivicStyleEntry(
@@ -1167,6 +2230,7 @@ export function selectCivicStyleEntry(
   h = 1,
   rot: BuildingRot = 0
 ): CivicStyleEntry | null {
+  void r;
   if (isCivicVariantOverridden()) return null;
   if (theme !== 'auto_era') return null;
   const all = BY_TYPE.get(st);
@@ -1177,11 +2241,14 @@ export function selectCivicStyleEntry(
   }
   const fits = all.filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
   if (!fits.length) return null;
-  // Share ~72% across our 5 new styles (leaving ~28% for the original classic AD6 designs so everything appears!)
-  const share = Math.min(0.72, fits.length * 0.24);
-  if (r(561) >= share) return null;
+  // Unified 2D lattice slot allocation: base AD6 designs occupy slots [0 .. baseSlots - 1],
+  // and catalog styles occupy slots [baseSlots .. totalSlots - 1] in the same stratified lattice.
+  const baseSlots = st === 'fire_station' ? 3 : st === 'train_station' ? 1 : 2;
+  const totalSlots = fits.length + baseSlots;
   const salt = 562 + st.length * 13 + st.charCodeAt(0) * 7;
-  return fits[stratifiedIndex(tx, ty, fits.length, salt)];
+  const slot = stratifiedIndex(tx, ty, totalSlots, salt);
+  if (slot < baseSlots) return null;
+  return fits[slot - baseSlots];
 }
 
 /** Registry AD5_R8_PICKERS hook for civic & train station architectural variety. */

@@ -92,7 +92,7 @@ import {
 } from './waterfrontParkStyles.ts';
 import { marinaReach } from './civicKit.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot, type BuildingRot } from '../../sim/stationAlignment.ts';
-import { stratifiedPick } from './spatialVariety.ts';
+import { stratifiedIndex, stratifiedPick } from './spatialVariety.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -142,6 +142,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
   const roll = lot.r(401);
   // AD5 (docs/art-direction/ad5_building_variety.md): a second, independent roll picks the everyday variants
   const v2 = lot.r(402);
+  const customRng = Math.abs(v2 - hash01(lot.tx, lot.ty, 402)) > 1e-9;
   const small = lot.w * lot.h <= 2;
   const mediumOrSmaller = lot.w * lot.h <= 4;
   // the new mid-rise archetypes take modest lots; the tall, central ones stay towers and courtyard blocks
@@ -161,7 +162,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       }
       // outside the core: lower offices (ribbon-window, streamline moderne, terracotta fins, Deco, Brutalist, Chicago)
       // level-3 offices stay towers wherever they stand; low / mid-rise ones on <= 2x2 lots become the six everyday designs
-      if (d !== 'financial' && mediumOrSmaller && lot.level <= 2 && v2 < 0.65 && core() < 0.45) {
+      if (d !== 'financial' && mediumOrSmaller && lot.level <= 2 && v2 < 0.38 && core() < 0.45) {
         const pool = lot.era >= 4
           ? [buildMidRiseOffice, buildStreamlineOffice, buildFinOffice, buildArtDecoOffice, buildBrutalistOffice, buildChicagoOffice]
           : [buildMidRiseOffice, buildStreamlineOffice, buildFinOffice, buildArtDecoOffice, buildChicagoOffice];
@@ -174,37 +175,54 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
         if (small && v2 < 0.35 && cornerSide(lot) >= 0 && midRise()) return buildMixedUse;
         return (l) => BASE_BUILDERS.apartment({ ...l, style: 'medieval' });
       }
-      if (lot.era >= 3 && lot.style !== 'glass' && lot.style !== 'pantheon' && (small || (mediumOrSmaller && lot.level <= 2)) && v2 < 0.62 && midRise() && core() < 0.55) {
-        const corner = cornerSide(lot) >= 0;
-        const mixCut = lot.level <= 2 ? (corner ? 0.3 : 0.18) : (corner ? 0.25 : 0.12);
-        const parCut = lot.level <= 2 ? (corner ? 0.62 : 0.46) : (corner ? 0.5 : 0.37);
-        if (v2 < mixCut) return buildMixedUse;
-        if (v2 < parCut) return buildParisianBlock;
+      if (lot.era >= 3 && lot.style !== 'glass' && lot.style !== 'pantheon' && (small || (mediumOrSmaller && lot.level <= 2)) && midRise() && core() < 0.55) {
+        const share = lot.level <= 2 ? 0.3 : 0.24;
+        if (v2 < share) {
+          const pool = [buildMixedUse, buildParisianBlock];
+          if (customRng) {
+            return pool[Math.min(pool.length - 1, Math.floor((v2 / share) * pool.length))];
+          }
+          return stratifiedPick(pool, lot.tx, lot.ty, 410);
+        }
       }
       return null;
     case 'emporium':
       // shop-houses, high-street parades, and suburban strip malls for everyday <= 2x2 commercial lots (department store downtown)
-      if (d !== 'financial' && lot.era >= 3 && mediumOrSmaller && v2 < (lot.era >= 4 ? 0.88 : 0.72) && core() < 0.55) {
-        const corner = cornerSide(lot) >= 0;
-        if (v2 < (corner ? 0.45 : 0.28)) return buildMixedUse;
-        if (v2 < (corner ? 0.72 : 0.58)) return buildShopRow;
-        // AD5 round 4: car-era strip mall on the suburban edge
-        if (lot.era >= 4 && v2 < 0.88 && core() < 0.35) return buildStripMall;
+      if (d !== 'financial' && lot.era >= 3 && mediumOrSmaller && core() < 0.55) {
+        const share = lot.era >= 4 ? 0.36 : 0.32;
+        if (v2 < share) {
+          const suburban = lot.era >= 4 && core() < 0.35;
+          const pool = suburban ? [buildMixedUse, buildShopRow, buildStripMall] : [buildMixedUse, buildShopRow];
+          if (customRng) {
+            return pool[Math.min(pool.length - 1, Math.floor((v2 / share) * pool.length))];
+          }
+          return stratifiedPick(pool, lot.tx, lot.ty, suburban ? 408 : 409);
+        }
       }
       return null;
     case 'market':
-      // AD5 round 4: Victorian iron-and-glass market hall (the open-air / modern markets stay as they are)
-      return d !== 'financial' && lot.era >= 2 && lot.era <= 4 && v2 < 0.4 ? buildMarketHall : null;
+      // AD5 round 4: Victorian iron-and-glass market hall (stratified so neighboring markets never double-up)
+      if (d === 'financial' || lot.era < 2 || lot.era > 4) return null;
+      return customRng
+        ? (v2 < 0.25 ? buildMarketHall : null)
+        : (stratifiedIndex(lot.tx, lot.ty, 4, 423) === 0 ? buildMarketHall : null);
     case 'villa':
       // AD5 round 4: Prairie-school (era 3+) and Modernist (era 4+) villas; old town keeps its villas
-      if (d === 'oldtown') return null;
-      if (lot.era >= 4 && v2 < 0.2) return buildModernistVilla;
-      if (lot.era >= 3 && v2 < 0.4) return buildPrairieVilla;
-      return null;
+      if (d === 'oldtown' || lot.era < 3 || v2 >= 0.28) return null;
+      if (lot.era >= 4) {
+        if (customRng) return v2 < 0.14 ? buildModernistVilla : buildPrairieVilla;
+        return stratifiedPick([buildPrairieVilla, buildModernistVilla], lot.tx, lot.ty, 412);
+      }
+      return buildPrairieVilla;
     case 'tavern':
       if (d === 'oldtown' && small && v2 < 0.4) return buildMixedUse;
-      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 4 && small && v2 >= 0.3 && v2 < 0.55) return buildDiner;
-      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 3 && small && v2 < 0.5) return buildCornerCafe;
+      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 3 && small && v2 < 0.34) {
+        if (lot.era >= 4) {
+          if (customRng) return v2 < 0.17 ? buildCornerCafe : buildDiner;
+          return stratifiedPick([buildCornerCafe, buildDiner], lot.tx, lot.ty, 411);
+        }
+        return buildCornerCafe;
+      }
       return null;
     // AD5 round 3: alternative civic / landmark designs (types the AD6 civic pass does not vary). Each keeps
     // the original design about half the time so cities differ; modern designs need era 4+.
@@ -231,30 +249,51 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       return d === 'oldtown' ? (l) => BASE_BUILDERS.house({ ...l, style: 'medieval', era: Math.max(2, l.era) }) : null;
     case 'warehouse':
       // AD5 round 5: dock warehouses on the old waterfront, tank farms in the modern port, balanced sheds/lofts inland
-      // Inland lots leave ~75% to pickCommercialIndustrialVariant (8 modern warehouse/logistics designs)
+      // Inland lots leave ~74% to pickCommercialIndustrialVariant (modern warehouse/logistics designs)
+      if (d === 'port' && lot.era === 3) {
+        if (v2 >= 0.65) return null;
+        if (customRng) return v2 < 0.42 ? buildBondedWarehouse : buildCorrugatedShed;
+        return stratifiedPick([buildBondedWarehouse, buildCorrugatedShed], lot.tx, lot.ty, 416);
+      }
       if ((d === 'port' || d === 'portFringe') && lot.era >= 2 && lot.era <= 3 && v2 < 0.5) return buildBondedWarehouse;
-      if (d === 'port' && lot.era >= 4 && v2 < 0.3) return buildTankFarm;
-      if (d === 'port' && lot.era >= 3) return roll < 0.45 ? buildCorrugatedShed : null;
-      if (d !== 'port' && lot.era >= 4 && v2 < 0.14) return buildDistributionCentre;
-      if (d !== 'port' && lot.era >= 3 && roll < 0.14) return buildLoftWarehouse;
+      if (d === 'port' && lot.era >= 4) {
+        if (v2 >= 0.55) return null;
+        if (customRng) return v2 < 0.28 ? buildTankFarm : buildCorrugatedShed;
+        return stratifiedPick([buildTankFarm, buildCorrugatedShed], lot.tx, lot.ty, 415);
+      }
+      if (d !== 'port' && lot.era >= 4) {
+        if (v2 >= 0.26) return null;
+        if (customRng) return v2 < 0.14 ? buildDistributionCentre : buildLoftWarehouse;
+        return stratifiedPick([buildDistributionCentre, buildLoftWarehouse], lot.tx, lot.ty, 417);
+      }
+      if (d !== 'port' && lot.era === 3 && roll < 0.14) return buildLoftWarehouse;
       return null;
     // AD5 round 5: industrial alternatives. Balanced so workshopVariants, sc3k & commercialIndustrialVariants all appear.
     case 'factory':
-      if (lot.era >= 2 && lot.era <= 3 && v2 < 0.24) return buildTextileMill;
-      if (lot.era === 3 && v2 < 0.5) return buildDaylightFactory;
-      if (lot.era === 4 && v2 < 0.22) return buildDaylightFactory;
+      if (lot.era === 2) return v2 < 0.24 ? buildTextileMill : null;
+      if (lot.era === 3 && v2 < 0.44) {
+        if (customRng) return v2 < 0.22 ? buildTextileMill : buildDaylightFactory;
+        return stratifiedPick([buildTextileMill, buildDaylightFactory], lot.tx, lot.ty, 418);
+      }
+      if (lot.era === 4) {
+        return customRng
+          ? (v2 < 0.22 ? buildDaylightFactory : null)
+          : (stratifiedIndex(lot.tx, lot.ty, 5, 425) === 0 ? buildDaylightFactory : null);
+      }
       return null;
     case 'workshop':
-      return lot.era >= 3 && d !== 'oldtown' && v2 < 0.35 ? buildQuonsetWorkshop : null;
+      if (lot.era < 3 || d === 'oldtown') return null;
+      return customRng
+        ? (v2 < 0.25 ? buildQuonsetWorkshop : null)
+        : (stratifiedIndex(lot.tx, lot.ty, 4, 424) === 0 ? buildQuonsetWorkshop : null);
     case 'granary':
       return lot.era >= 2 && lot.era <= 4 && v2 < 0.45 ? buildMaltings : null;
     case 'quay':
       return d === 'port' && lot.era >= 3 && v2 < 0.6 ? buildWorkingQuay : null;
     // AD5 round 6: the agricultural edge and utilities. The base farm (homestead / windmill / barn / greenhouse)
-    // and the base substation keep roughly 40% of lots in every era.
+    // and the base substation keep roughly 35-40% of lots in every era.
     case 'farm': {
       if (lot.era <= 1) return v2 < 0.45 ? buildLonghouseFarm : null;
-      const customRng = Math.abs(v2 - hash01(lot.tx, lot.ty, 402)) > 1e-9;
       if (customRng) {
         if (lot.era === 2) return v2 < 0.3 ? buildLonghouseFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
         if (lot.era === 3) return v2 < 0.3 ? buildDairyFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
@@ -266,11 +305,18 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       return stratifiedPick([buildGrainFarm, buildDairyFarm, buildOrchard, buildVineyard], lot.tx, lot.ty, 407);
     }
     case 'substation':
-      if (lot.era <= 3) return v2 < 0.5 ? buildBrickSubstation : null;
-      if (lot.era === 4) return v2 < 0.3 ? buildBrickSubstation : v2 < 0.6 ? buildTransmissionYard : null;
+      if (lot.era <= 3) {
+        if (customRng) return v2 < 0.5 ? buildBrickSubstation : null;
+        return stratifiedPick([null, buildBrickSubstation], lot.tx, lot.ty, 419);
+      }
+      if (lot.era === 4) {
+        if (customRng) return v2 < 0.3 ? buildBrickSubstation : v2 < 0.6 ? buildTransmissionYard : null;
+        return stratifiedPick([null, buildBrickSubstation, buildTransmissionYard], lot.tx, lot.ty, 419);
+      }
       // compact gas-insulated halls suit the dense core; open switching yards the edge
       if (d === 'financial') return v2 < 0.75 ? buildGisHall : null;
-      return v2 < 0.3 ? buildTransmissionYard : v2 < 0.6 ? buildGisHall : null;
+      if (customRng) return v2 < 0.3 ? buildTransmissionYard : v2 < 0.6 ? buildGisHall : null;
+      return stratifiedPick([null, buildTransmissionYard, buildGisHall], lot.tx, lot.ty, 420);
     case 'aqueduct':
       // only a lone tile (the base draws a castellum / water tower there); runs of aqueduct stay as they are
       return lot.era >= 3 && v2 < 0.55 && isLoneAqueduct(lot) ? buildPumpingStation : null;
@@ -278,15 +324,29 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     // models (utilityPlants.ts), so only the coal-age looks remain here: town gas, then coal, then the domed base.
     case 'power_plant':
       if (lot.era <= 2) return v2 < 0.4 ? buildGasworks : null;
-      if (lot.era === 3) return v2 < 0.3 ? buildGasworks : v2 < 0.65 ? buildCoalStation : null;
+      if (lot.era === 3) {
+        if (customRng) return v2 < 0.3 ? buildGasworks : v2 < 0.65 ? buildCoalStation : null;
+        return stratifiedPick([null, buildGasworks, buildCoalStation], lot.tx, lot.ty, 422);
+      }
       return v2 < 0.35 ? buildCoalStation : null;
     // AD5 round 7. Banks read the district: a jewel-box bank is a small-town bank, not a financial-district one, and
     // a drive-up bank does not belong in the old town.
     case 'bank':
       if (lot.era <= 1) return null;
       if (lot.era === 2) return v2 < 0.45 ? buildPalazzoBank : null;
-      if (lot.era === 3) return v2 < 0.25 ? buildPalazzoBank : v2 < 0.55 && d !== 'financial' ? buildJewelBoxBank : null;
-      if (lot.era === 4) return v2 < 0.3 && d !== 'financial' ? buildJewelBoxBank : v2 < 0.6 && d !== 'oldtown' ? buildDriveUpBank : null;
+      if (lot.era === 3) {
+        if (d === 'financial') return v2 < 0.25 ? buildPalazzoBank : null;
+        if (v2 >= 0.44) return null;
+        if (customRng) return v2 < 0.22 ? buildPalazzoBank : buildJewelBoxBank;
+        return stratifiedPick([buildPalazzoBank, buildJewelBoxBank], lot.tx, lot.ty, 413);
+      }
+      if (lot.era === 4) {
+        if (d === 'financial') return v2 < 0.3 ? buildDriveUpBank : null;
+        if (d === 'oldtown') return v2 < 0.3 ? buildJewelBoxBank : null;
+        if (v2 >= 0.46) return null;
+        if (customRng) return v2 < 0.23 ? buildJewelBoxBank : buildDriveUpBank;
+        return stratifiedPick([buildJewelBoxBank, buildDriveUpBank], lot.tx, lot.ty, 414);
+      }
       return v2 < 0.45 && d !== 'oldtown' ? buildDriveUpBank : null;
     case 'stock_exchange':
       if (lot.era === 3 || lot.era === 4) return v2 < 0.5 ? buildBrickBourse : null;
@@ -301,7 +361,10 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       return lot.era >= 4 && v2 < 0.5 ? buildCrossDock : null;
     case 'parking_garage':
       if (lot.era === 3) return v2 < 0.45 ? buildDecoGarage : null;
-      if (lot.era === 4) return v2 < 0.3 ? buildDecoGarage : v2 < 0.6 ? buildParkAndRide : null;
+      if (lot.era === 4) {
+        if (customRng) return v2 < 0.3 ? buildDecoGarage : v2 < 0.6 ? buildParkAndRide : null;
+        return stratifiedPick([null, buildDecoGarage, buildParkAndRide], lot.tx, lot.ty, 421);
+      }
       return lot.era >= 5 && v2 < 0.45 ? buildParkAndRide : null;
     // the resource trades pick their designs in resourceVariants.ts (its own file, to ease merges)
     case 'lumber_camp':
