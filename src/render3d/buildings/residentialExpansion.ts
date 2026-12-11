@@ -17,6 +17,8 @@
  *   - Reserved random salt band: 541–559.
  */
 import type { StructureType } from '../../types.ts';
+import { effectiveDesignSeed } from '../../sim/designSeed.ts';
+import { seededXY } from './designSeed.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { rgb, shade, type RGB } from '../geoKit.ts';
 import {
@@ -1625,9 +1627,6 @@ export function selectResidentialExpansionEntry(
  * Picks a residential expansion variant using deterministic 2D lattice anti-clustering.
  * Runs in AD5_R8_PICKERS after `pickHomeVariant` and `pickSc3kVariant`, before `pickOrganicWorldStyleVariant`.
  */
-import { effectiveDesignSeed } from '../../sim/designSeed.ts';
-import { seededXY } from './designSeed.ts';
-
 export function pickResidentialExpansionVariant(
   st: StructureType,
   lot: Lot,

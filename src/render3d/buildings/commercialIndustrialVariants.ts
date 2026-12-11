@@ -14,6 +14,8 @@
  *   - Fine props wrapped in `detail()`.
  */
 import type { StructureType } from '../../types.ts';
+import { effectiveDesignSeed } from '../../sim/designSeed.ts';
+import { seededXY } from './designSeed.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { rgb, type RGB } from '../geoKit.ts';
 import {
@@ -1598,9 +1600,6 @@ export function selectCommercialIndustrialVariantEntry(
   if (slot === 0) return null;
   return eligible[slot - 1];
 }
-
-import { effectiveDesignSeed } from '../../sim/designSeed.ts';
-import { seededXY } from './designSeed.ts';
 
 export function pickCommercialIndustrialVariant(
   st: StructureType,

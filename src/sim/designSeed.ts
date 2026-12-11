@@ -11,7 +11,10 @@ import type { Tile } from '../types.ts';
 export const MAX_DESIGN_SEED = 255;
 
 /** The seed that applies to this tile now: 0 unless one was set for the structure standing on it. */
-export function effectiveDesignSeed(t: Pick<Tile, 'structure' | 'designSeed' | 'designSeedSt'>): number {
+export function effectiveDesignSeed(
+  t: Pick<Tile, 'structure' | 'designSeed' | 'designSeedSt'> | null | undefined
+): number {
+  if (!t) return 0;
   const s = t.designSeed ?? 0;
   return s > 0 && t.designSeedSt === t.structure ? s : 0;
 }

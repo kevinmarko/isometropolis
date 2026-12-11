@@ -1004,7 +1004,7 @@ describe('Tier 1 — RoadStyle × 10, BridgeKind × 6, Elevated Decks & Tunnel P
   });
 });
 
-describe('Tier 1 — DistrictArchTheme × 9, buildProgress, DynamicLayer3D, renderWorld Modes, FollowCam & Minimap × 14', () => {
+describe('Tier 1 — DistrictArchTheme × 12, buildProgress, DynamicLayer3D, renderWorld Modes, FollowCam & Minimap × 14', () => {
   it.each(ALL_ARCH_THEMES)('DistrictArchTheme "%s" emits finite multi-batch building geometry', (theme) => {
     expect(ALL_ARCH_THEMES).toHaveLength(12);
     const world = createIsolatedWorld();
