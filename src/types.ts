@@ -304,7 +304,15 @@ export type StructureType =
   | 'international_airport'
   | 'cruise_terminal'
   | 'tour_bus_depot'
-  | 'grand_hotel';
+  | 'grand_hotel'
+  // [feat-aviation] modular airport pieces (sim/aviation.ts)
+  | 'airfield'
+  | 'control_tower'
+  | 'air_terminal'
+  | 'hangar'
+  | 'jet_bridge'
+  // [/feat-aviation]
+  ;
 
 export type ToolId =
   | 'inspect'
@@ -485,6 +493,13 @@ export type ToolId =
   | 'civ_tour_bus_depot'
   | 'civ_tour_bus_stop'
   | 'civ_grand_hotel'
+  // [feat-aviation]
+  | 'civ_airfield'
+  | 'civ_control_tower'
+  | 'civ_air_terminal'
+  | 'civ_hangar'
+  | 'civ_jet_bridge'
+  // [/feat-aviation]
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river'
@@ -2010,7 +2025,30 @@ export interface Civilization {
   beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
+  // [feat-aviation]
+  /**
+   * Airport tier and runway-noise summary (sim/aviation.ts `refreshCivAviation`). Derived: rebuilt on every
+   * city-systems pass, so a save that carries it is simply overwritten on load; absent means "no airport yet".
+   */
+  aviation?: CivAviationSummary;
+  // [/feat-aviation]
 }
+
+// [feat-aviation]
+/** Per-civ airport summary written by sim/aviation.ts (derived each city-systems pass). */
+export interface CivAviationSummary {
+  /** 0 none, 1 airfield, 2 regional, 3 international (best complex the civ runs). */
+  tier: 0 | 1 | 2 | 3;
+  /** Operating airport complexes of any kind (modular and the classic one-piece airports). */
+  operatingAirports: number;
+  /** Operating modular complexes (built from an airfield plus pieces) and their summed tourism arrival weight. */
+  modularAirports: number;
+  modularArrivalWeight: number;
+  /** Homes within the runway noise radius, and all homes the civ has (for the share). */
+  noisyHomes: number;
+  totalHomes: number;
+}
+// [/feat-aviation]
 
 /** One war as remembered by a computer-run civ (keyed by the enemy's civ id in {@link AiRivalryState.wars}). */
 export interface AiWarRecord {

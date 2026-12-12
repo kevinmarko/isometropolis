@@ -689,6 +689,13 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'cruise_terminal',
   'tour_bus_depot',
   'grand_hotel',
+  // [feat-aviation] modular airport pieces (appended; never reorder)
+  'airfield',
+  'control_tower',
+  'air_terminal',
+  'hangar',
+  'jet_bridge',
+  // [/feat-aviation]
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -5372,6 +5379,13 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_cruise_terminal') return 'cruise_terminal';
     if (tool === 'civ_tour_bus_depot') return 'tour_bus_depot';
     if (tool === 'civ_grand_hotel') return 'grand_hotel';
+    // [feat-aviation]
+    if (tool === 'civ_airfield') return 'airfield';
+    if (tool === 'civ_control_tower') return 'control_tower';
+    if (tool === 'civ_air_terminal') return 'air_terminal';
+    if (tool === 'civ_hangar') return 'hangar';
+    if (tool === 'civ_jet_bridge') return 'jet_bridge';
+    // [/feat-aviation]
     if (tool === 'civ_lighthouse') return 'lighthouse';
     if (tool === 'civ_cathedral') return 'cathedral';
     if (tool === 'civ_observation_tower') return 'observation_tower';

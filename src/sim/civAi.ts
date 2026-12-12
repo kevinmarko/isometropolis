@@ -162,6 +162,9 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
+// [feat-aviation]
+import { airportTechDemandMult, airportTier } from './aviation.ts';
+// [/feat-aviation]
 
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
@@ -825,6 +828,9 @@ export function pickArchetypeForZone(
   const freight = i.freightAccess / 100;
   const workers = i.workerAccess / 100;
   const prime = Math.max(0, lv - 50) / 40;
+  // [feat-aviation] an airport lifts high-tech growth (offices, business parks, data centers); 1.0 without one
+  const airTech = airportTechDemandMult(airportTier(civ));
+  // [/feat-aviation]
 
   if (zone === 'commercial') {
     const pick = (rVal: number, opts: ReadonlyArray<readonly [StructureType, number]>): StructureType =>
@@ -900,9 +906,9 @@ export function pickArchetypeForZone(
     // Tier 3 Commercial: mix downtown office towers, corporate parks, data centers, showrooms & flagship retail
     if (techDistrict) {
       return pick(roll, [
-        ['office_tower', 0.58],
-        ['business_park', 0.34],
-        ['data_center', era >= 3 ? 0.34 : 0],
+        ['office_tower', 0.58 * airTech],
+        ['business_park', 0.34 * airTech],
+        ['data_center', era >= 3 ? 0.34 * airTech : 0],
         ['department_store', 0.14],
         ['showroom', 0.12],
         ['emporium', 0.1],
@@ -910,9 +916,9 @@ export function pickArchetypeForZone(
     }
     if (educatedCity) {
       return pick(roll, [
-        ['office_tower', 1.15 + transit * 0.7 + ((civ?.educationLevel ?? 0) / 100) * 0.5],
-        ['business_park', era >= 2 ? 0.42 + transit * 0.35 : 0],
-        ['data_center', era >= 3 ? 0.36 + ((civ?.educationLevel ?? 0) / 180) : 0],
+        ['office_tower', (1.15 + transit * 0.7 + ((civ?.educationLevel ?? 0) / 100) * 0.5) * airTech],
+        ['business_park', era >= 2 ? (0.42 + transit * 0.35) * airTech : 0],
+        ['data_center', era >= 3 ? (0.36 + ((civ?.educationLevel ?? 0) / 180)) * airTech : 0],
         ['department_store', era >= 2 ? 0.32 + cust * 0.35 : 0],
         ['showroom', era >= 2 ? 0.24 + cust * 0.25 : 0],
         ['emporium', 0.26 + cust * 0.3],

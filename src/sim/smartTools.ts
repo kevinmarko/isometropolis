@@ -266,6 +266,13 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       'civ_grand_hotel',
     ],
     [
+      // [feat-aviation]
+      {
+        id: 'tourism-modular-airport',
+        summary: '🛬 Build an Airport Piece by Piece (5)',
+        tools: ['civ_airfield', 'civ_control_tower', 'civ_air_terminal', 'civ_hangar', 'civ_jet_bridge'],
+      },
+      // [/feat-aviation]
       {
         id: 'tourism-resorts-theme-parks',
         summary: '🎢 Resorts, Zoos & Theme Parks (8)',
@@ -529,6 +536,13 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_cruise_terminal: 'cruise_terminal',
   civ_tour_bus_depot: 'tour_bus_depot',
   civ_grand_hotel: 'grand_hotel',
+  // [feat-aviation]
+  civ_airfield: 'airfield',
+  civ_control_tower: 'control_tower',
+  civ_air_terminal: 'air_terminal',
+  civ_hangar: 'hangar',
+  civ_jet_bridge: 'jet_bridge',
+  // [/feat-aviation]
 };
 
 const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
@@ -864,6 +878,13 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_tour_bus_depot: 'tour bus hub depot coach sightseeing double decker loop open top transit tourist',
   civ_tour_bus_stop: 'tour bus stop sightseeing coach curbside flag hop on hop off tourist',
   civ_grand_hotel: 'grand hotel luxury lodging rooms hospitality overnight stay guests resort tourism',
+  // [feat-aviation]
+  civ_airfield: 'airfield airstrip runway airport aviation plane flight modular grow',
+  civ_control_tower: 'control tower atc air traffic airport aviation',
+  civ_air_terminal: 'airport terminal passenger gates departures arrivals aviation',
+  civ_hangar: 'aircraft hangar maintenance airport aviation plane',
+  civ_jet_bridge: 'jet bridge boarding gate airbridge airport aviation international',
+  // [/feat-aviation]
   civ_university: 'college campus research education high-tech',
   civ_wonder: 'ziggurat monument marvel prestige',
   civ_solar_colossus: 'wonder mega-wonder sun monument colossus',
