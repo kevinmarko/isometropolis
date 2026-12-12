@@ -350,6 +350,13 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'spawn_kraken',
         ],
       },
+      // [feat-worldgen-terraform]
+      {
+        id: 'miracles-sculpt-brushes',
+        summary: '🎨 Sculpt Brushes (4)',
+        tools: ['sculpt_river', 'sculpt_cliff', 'sculpt_beach', 'sculpt_smooth'],
+      },
+      // [/feat-worldgen-terraform]
     ]
   ),
 };
@@ -870,6 +877,12 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   carve_river: 'water stream waterfall channel river',
   plant_forest: 'trees woods timber grove nature',
   terra_beach: 'beach sand coast shore boardwalk resort waterfront',
+  // [feat-worldgen-terraform]
+  sculpt_river: 'river stream channel carve water brush sculpt terraform',
+  sculpt_cliff: 'cliff ledge mesa plateau escarpment brush sculpt terraform',
+  sculpt_beach: 'beach sand shore coast shallows brush sculpt terraform',
+  sculpt_smooth: 'smooth soften slope hillside terrace brush sculpt terraform',
+  // [/feat-worldgen-terraform]
   bless_fertility: 'soil meadow farm crop lush',
   spawn_ore: 'gold stone mine mineral vein',
   rain_cloud: 'weather water douse fire storm miracle',

@@ -7,6 +7,10 @@
  * `{ ok: false, reason }` so the UI can say what happened (usually "browser storage is full").
  */
 
+// [feat-worldgen-terraform]
+import { NEW_MAP_PRESET_LABELS } from './mapPresetInfo.ts';
+// [/feat-worldgen-terraform]
+
 /** The single autosave slot older builds wrote. Migrated into a slot once, then removed. */
 export const LEGACY_AUTOSAVE_KEY = 'isometropolis_autosave_v9';
 export const SAVES_INDEX_KEY = 'isometropolis_saves_index_v1';
@@ -20,6 +24,9 @@ export const MAP_PRESET_LABELS: Readonly<Record<string, string>> = {
   archipelago_realms: 'Sunlit Archipelago',
   twin_continents: 'Twin Continents',
   volcanic_caldera: 'Caldera of Fire',
+  // [feat-worldgen-terraform]
+  ...NEW_MAP_PRESET_LABELS,
+  // [/feat-worldgen-terraform]
   showcase: 'SimCity 3000 Showcase',
 };
 const DEFAULT_NAME = 'Saved city';

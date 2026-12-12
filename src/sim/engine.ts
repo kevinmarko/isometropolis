@@ -289,6 +289,22 @@ import {
   stepWeatherRealtime,
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
+// [feat-worldgen-terraform]
+import { worldNameForPreset } from './mapPresetInfo.ts';
+import {
+  DEFAULT_BRUSH_RADIUS,
+  DEFAULT_BRUSH_STRENGTH,
+  SCULPT_TOOL_KIND,
+  applySculptBrush,
+  brushFootprint,
+  brushScope,
+  clampBrushRadius,
+  clampBrushStrength,
+  isSculptTool,
+  sculptFootprintKey,
+  strokeCentres,
+} from './terraformBrushes.ts';
+// [/feat-worldgen-terraform]
 import { withCanonicalTileShape } from './tileShape.ts';
 import {
   applyEditPatch,
@@ -875,6 +891,15 @@ export class WorldState implements WorldContext {
   public autoZoneGridRoads = false;
   public roadAutoZone: RoadAutoZoneChoice = 'none';
   public terraformBrushRadius: 0 | 1 | 2 = 1;
+  // [feat-worldgen-terraform] Sculpt brush settings (player preferences, not saved) and the stroke behind the last preview.
+  public sculptRadius: number = DEFAULT_BRUSH_RADIUS;
+  public sculptStrength: number = DEFAULT_BRUSH_STRENGTH;
+  private sculptStroke: { key: string; centres: Coord[] } | null = null;
+  public setSculptBrush(radius: number, strength: number): void {
+    this.sculptRadius = clampBrushRadius(radius);
+    this.sculptStrength = clampBrushStrength(strength);
+  }
+  // [/feat-worldgen-terraform]
   public renderDirtyVersion = 1;
   public renderFullDirtyVersion = 1;
   /**
@@ -1013,6 +1038,9 @@ export class WorldState implements WorldContext {
     } else {
       this.worldName = 'Caldera of Fire';
     }
+    // [feat-worldgen-terraform] the presets added with the world-gen wave name themselves
+    this.worldName = worldNameForPreset(preset) ?? this.worldName;
+    // [/feat-worldgen-terraform]
 
     populateStarterWorlds(this, preset, spawns);
     recalculateTerritories(this);
@@ -4869,6 +4897,15 @@ export class WorldState implements WorldContext {
     const def = TOOL_DEFS[tool];
     if (!inBounds(end.x, end.y)) return [];
 
+    // [feat-worldgen-terraform] Sculpt brushes preview the whole brush footprint and remember the stroke for apply.
+    if (isSculptTool(tool)) {
+      const centres = strokeCentres(inBounds(start.x, start.y) ? start : end, end);
+      const fp = brushFootprint(centres, this.sculptRadius);
+      this.sculptStroke = { key: sculptFootprintKey(fp), centres };
+      return fp.map((p) => ({ x: p % MAP_SIZE, y: Math.floor(p / MAP_SIZE) }));
+    }
+    // [/feat-worldgen-terraform]
+
     if (tool === 'civ_interchange_t' || tool === 'civ_interchange_clover') {
       const sz = tool === 'civ_interchange_clover' ? 4 : 3;
       const footprint: Coord[] = [];
@@ -6654,6 +6691,9 @@ export class WorldState implements WorldContext {
     plan?: CorridorDragPlan
   ): number[] | undefined {
     const def = TOOL_DEFS[tool];
+    // [feat-worldgen-terraform] A sculpt brush can only change its footprint and the ring around it: scope the undo to that.
+    if (def && isSculptTool(tool)) return brushScope(coords.map((c) => c.y * MAP_SIZE + c.x));
+    // [/feat-worldgen-terraform]
     if (
       !def ||
       def.category === 'terraform' ||
@@ -8667,6 +8707,50 @@ export class WorldState implements WorldContext {
           : 'Select buildable dry land (avoiding mountains, water & roads/civic monuments).',
       };
     }
+
+    // [feat-worldgen-terraform] Sculpt brushes: only the tiles they change are marked dirty (no whole-map redraw).
+    if (isSculptTool(tool)) {
+      if (!this.infiniteMana && this.faith < def.faithCost) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${def.faithCost} Faith for ${def.label}.` };
+      }
+      const packed = coords.map((c) => c.y * MAP_SIZE + c.x).sort((a, b) => a - b);
+      let centres = this.sculptStroke && this.sculptStroke.key === sculptFootprintKey(packed) ? this.sculptStroke.centres : null;
+      if (!centres) {
+        // No matching preview (a script or test applied raw tiles): treat the tiles as one brush centred on their middle.
+        let minX = MAP_SIZE;
+        let maxX = 0;
+        let minY = MAP_SIZE;
+        let maxY = 0;
+        for (const c of coords) {
+          minX = Math.min(minX, c.x);
+          maxX = Math.max(maxX, c.x);
+          minY = Math.min(minY, c.y);
+          maxY = Math.max(maxY, c.y);
+        }
+        centres = [{ x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) }];
+      }
+      const res = applySculptBrush({ tiles: this.tiles }, SCULPT_TOOL_KIND[tool], centres, {
+        radius: this.sculptRadius,
+        strength: this.sculptStrength,
+      });
+      if (res.changed > 0) {
+        for (const p of res.dirty) this.markTileDirty(p % MAP_SIZE, Math.floor(p / MAP_SIZE));
+        this.spendFaith(def.faithCost);
+        recalculateTerritories(this);
+        this.recalculatePopAndCap();
+        return { appliedCount: res.changed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
+      }
+      return {
+        appliedCount: 0,
+        faithSpent: 0,
+        sound: 'click',
+        reason:
+          res.skipped > 0
+            ? 'Buildings and roads are in the way here, and the brush leaves them alone.'
+            : 'The land here is already shaped that way.',
+      };
+    }
+    // [/feat-worldgen-terraform]
 
     if (def.category === 'terraform') {
       if (!this.infiniteMana && this.faith < def.faithCost) {
