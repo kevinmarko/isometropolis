@@ -3,6 +3,9 @@ import {
   CreditRating,
   MunicipalBond,
   WorldContext,
+  // [feat-budget-emergency]
+  MegaprojectBondProjectId,
+  // [/feat-budget-emergency]
 } from '../types.ts';
 import { CitySystemsReport } from './citySystems.ts';
 
@@ -40,6 +43,17 @@ export const BOND_TIERS: Record<MunicipalBond['tier'], BondTierDef> = {
     interestRatePct: 10,
     paymentPerTick: 24.5,
   },
+  // [feat-budget-emergency]
+  // Base terms of the named Megaproject Bonds (MEGAPROJECT_BOND_PROJECTS sets the principal and term per project).
+  grand_megaproject: {
+    tier: 'grand_megaproject',
+    label: 'Grand Works Megaproject Bond',
+    principal: 2500,
+    totalTicks: 150,
+    interestRatePct: 9,
+    paymentPerTick: 18.5,
+  },
+  // [/feat-budget-emergency]
 };
 
 export function computeCreditRating(
@@ -93,6 +107,9 @@ export function issueBond(
   tier: MunicipalBond['tier'],
   sys?: CitySystemsReport
 ): { ok: boolean; bond?: MunicipalBond; reason?: string } {
+  // [feat-budget-emergency]
+  if (tier === 'grand_megaproject') return issueMegaprojectBond(ctx, 'grand_works', sys);
+  // [/feat-budget-emergency]
   const civ = ctx.getCiv(ctx.chosenCivId);
   const def = BOND_TIERS[tier];
   if (!civ || !civ.isAlive || !def) {
@@ -369,3 +386,162 @@ export function tickBondsForCiv(civ: Civilization, sys?: CitySystemsReport): num
   civ.creditRating = computeCreditRating(civ, sys);
   return paid;
 }
+
+// [feat-budget-emergency]
+/**
+ * Megaproject Bonds: large, long-term debt raised for one of the city's big named projects. Unlike the three
+ * ordinary tiers (unchanged above) they have a credit floor and a debt cap:
+ *  - the city's credit rating must be at least MEGAPROJECT_CREDIT_FLOOR ('A'): AAA, AA and A may borrow, BBB and Junk
+ *    may not;
+ *  - all bond debt still owed (installments left plus arrears) plus the new bond's full repayment must stay under
+ *    `megaprojectDebtCap` (a base plus 80 ticks of tax income).
+ * They count toward the usual limit of 3 active bonds, pay down like every other bond (tickBondsForCiv), and remember
+ * their project (`MunicipalBond.project`, saved).
+ */
+export interface MegaprojectBondProject {
+  id: MegaprojectBondProjectId;
+  label: string;
+  /** What the money builds, in plain words. */
+  builds: string;
+  principal: number;
+  totalTicks: number;
+}
+
+export const MEGAPROJECT_BOND_PROJECTS: Record<MegaprojectBondProjectId, MegaprojectBondProject> = {
+  grand_works: {
+    id: 'grand_works',
+    label: 'Grand Works Megaproject Bond',
+    builds: 'any large civic works: bridges, highways, rail',
+    principal: 2500,
+    totalTicks: 150,
+  },
+  stadium: {
+    id: 'stadium',
+    label: 'Stadium Megaproject Bond',
+    builds: 'a Stadium or Arena',
+    principal: 3500,
+    totalTicks: 180,
+  },
+  theme_park: {
+    id: 'theme_park',
+    label: 'Theme Park Megaproject Bond',
+    builds: 'a Theme Park and its rides',
+    principal: 4000,
+    totalTicks: 200,
+  },
+  airport: {
+    id: 'airport',
+    label: 'Airport Megaproject Bond',
+    builds: 'an Airport and its runways',
+    principal: 5000,
+    totalTicks: 240,
+  },
+};
+
+export const MEGAPROJECT_BOND_PROJECT_IDS: readonly MegaprojectBondProjectId[] = [
+  'grand_works',
+  'stadium',
+  'theme_park',
+  'airport',
+];
+
+/** Lowest credit rating that may issue a Megaproject Bond. */
+export const MEGAPROJECT_CREDIT_FLOOR: CreditRating = 'A';
+/** Debt cap = this base + MEGAPROJECT_DEBT_CAP_TAX_TICKS ticks of tax income. */
+export const MEGAPROJECT_DEBT_CAP_BASE = 3000;
+export const MEGAPROJECT_DEBT_CAP_TAX_TICKS = 80;
+
+const CREDIT_RANK: Record<CreditRating, number> = { Junk: 0, BBB: 1, A: 2, AA: 3, AAA: 4 };
+
+/** True when `rating` is at or above `floor`. */
+export function meetsCreditFloor(rating: CreditRating, floor: CreditRating = MEGAPROJECT_CREDIT_FLOOR): boolean {
+  return CREDIT_RANK[rating] >= CREDIT_RANK[floor];
+}
+
+/** Most bond debt (gold still owed, including the new bond) a city may carry when it raises a Megaproject Bond. */
+export function megaprojectDebtCap(civ: Civilization, sys?: CitySystemsReport): number {
+  const taxIncome = Math.max(0, sys?.taxGoldPerTick ?? civ.population * 0.1);
+  return Math.round(MEGAPROJECT_DEBT_CAP_BASE + MEGAPROJECT_DEBT_CAP_TAX_TICKS * taxIncome);
+}
+
+/** Terms a Megaproject Bond would get today, and whether it may be issued (with the reason in plain words if not). */
+export function quoteMegaprojectBond(
+  ctx: Pick<WorldContext, 'macroCycle'> | undefined,
+  civ: Civilization,
+  projectId: MegaprojectBondProjectId,
+  sys?: CitySystemsReport
+): {
+  ok: boolean;
+  reason?: string;
+  rating: CreditRating;
+  ratePct: number;
+  paymentPerTick: number;
+  totalRepay: number;
+  debtAfter: number;
+  debtCap: number;
+} {
+  const project = MEGAPROJECT_BOND_PROJECTS[projectId] ?? MEGAPROJECT_BOND_PROJECTS.grand_works;
+  const rating = computeCreditRating(civ, sys);
+  const ratePct = getEffectiveBondInterestPct(ctx, civ, 'grand_megaproject', sys);
+  const totalRepay = project.principal * (1 + ratePct / 100);
+  const paymentPerTick = Number((totalRepay / project.totalTicks).toFixed(2));
+  const debtAfter = getTotalBondDebt(civ) + Math.round(totalRepay);
+  const debtCap = megaprojectDebtCap(civ, sys);
+  const base = { rating, ratePct, paymentPerTick, totalRepay: Math.round(totalRepay), debtAfter, debtCap };
+  if (!civ.isAlive) return { ok: false, reason: 'No active civilization found.', ...base };
+  if ((civ.bonds ?? []).length >= 3) {
+    return { ok: false, reason: 'Maximum of 3 active Municipal Bonds reached. Pay one off first.', ...base };
+  }
+  if (!meetsCreditFloor(rating)) {
+    return {
+      ok: false,
+      reason: `Credit rating ${rating} is below the ${MEGAPROJECT_CREDIT_FLOOR} needed for a Megaproject Bond. Build up the reserve fund, keep citizens healthy and pay down existing debt.`,
+      ...base,
+    };
+  }
+  if (debtAfter > debtCap) {
+    return {
+      ok: false,
+      reason: `The city would owe ${debtAfter} gold, over its debt limit of ${debtCap}. Pay down bonds or raise tax income first.`,
+      ...base,
+    };
+  }
+  return { ok: true, ...base };
+}
+
+/** Issues a Megaproject Bond for the chosen civ (checks the credit floor and the debt cap). */
+export function issueMegaprojectBond(
+  ctx: WorldContext,
+  projectId: MegaprojectBondProjectId,
+  sys?: CitySystemsReport
+): { ok: boolean; bond?: MunicipalBond; reason?: string } {
+  const civ = ctx.getCiv(ctx.chosenCivId);
+  if (!civ || !civ.isAlive) return { ok: false, reason: 'No active civilization found.' };
+  const project = MEGAPROJECT_BOND_PROJECTS[projectId];
+  if (!project) return { ok: false, reason: 'Unknown megaproject.' };
+  const q = quoteMegaprojectBond(ctx, civ, projectId, sys);
+  civ.creditRating = q.rating;
+  if (!q.ok) return { ok: false, reason: q.reason };
+  if (!civ.bonds) civ.bonds = [];
+  const bond: MunicipalBond = {
+    id: `bond-grand_megaproject-${projectId}-${ctx.paceYear}-${ctx.nextId()}`,
+    tier: 'grand_megaproject',
+    label: project.label,
+    principal: project.principal,
+    remainingTicks: project.totalTicks,
+    totalTicks: project.totalTicks,
+    paymentPerTick: q.paymentPerTick,
+    interestRatePct: q.ratePct,
+    project: projectId,
+  };
+  civ.bonds.push(bond);
+  civ.gold += project.principal;
+  civ.creditRating = computeCreditRating(civ, sys);
+  ctx.addChronicle(
+    `Issued ${project.label} for ${project.builds}: +${project.principal} gold at ${q.ratePct}%, repaid at ${q.paymentPerTick} gold a tick for ${project.totalTicks} ticks.`,
+    'info',
+    civ.capital ?? undefined
+  );
+  return { ok: true, bond };
+}
+// [/feat-budget-emergency]

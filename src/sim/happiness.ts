@@ -33,6 +33,9 @@ import { aviationNoisePenalty } from './aviation.ts';
 // [feat-district-identity]
 import { applyDistrictIdentityMood } from './districtIdentity.ts';
 // [/feat-district-identity]
+// [feat-budget-emergency]
+import { applyBudgetToNeeds } from './budget.ts';
+// [/feat-budget-emergency]
 
 export type NeedId = 'safety' | 'health' | 'jobs' | 'homes' | 'commute' | 'air' | 'green' | 'culture' | 'fun';
 
@@ -495,6 +498,9 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   const venues = getVenueSites(ctx);
   const isChosen = civ.id === ctx.chosenCivId;
   const needs = baseNeeds(civ, sys, fx);
+  // [feat-budget-emergency]
+  applyBudgetToNeeds(civ, needs); // tax schedule and funding sliders (sim/budget.ts); no-op without either
+  // [/feat-budget-emergency]
 
   const culture = summariseVenues(ctx, civ, 'culture', venues);
   const fun = summariseVenues(ctx, civ, 'fun', venues);

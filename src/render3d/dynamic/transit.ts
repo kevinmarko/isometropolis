@@ -64,6 +64,9 @@ const ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   fire_engine: 'fire_engine',
   police_car: 'police_car',
   medic_cart: 'medic_cart',
+  // [feat-budget-emergency]
+  repair_crew: 'repair_crew',
+  // [/feat-budget-emergency]
   sanitation_truck: 'sanitation_truck',
   delivery_van: 'delivery_van',
   ferry: 'ferry',
@@ -728,6 +731,9 @@ function is3DRenderedUnitRole(role: UnitRole): boolean {
     role === 'fire_engine' ||
     role === 'police_car' ||
     role === 'medic_cart' ||
+    // [feat-budget-emergency]
+    role === 'repair_crew' ||
+    // [/feat-budget-emergency]
     role === 'sanitation_truck' ||
     role === 'delivery_van' ||
     role === 'ferry' ||
@@ -1373,6 +1379,9 @@ export class TransitManager {
         u.role === 'fire_engine' ||
         u.role === 'police_car' ||
         u.role === 'medic_cart' ||
+        // [feat-budget-emergency]
+        u.role === 'repair_crew' ||
+        // [/feat-budget-emergency]
         u.role === 'sanitation_truck' ||
         u.role === 'delivery_van'
       ) {
@@ -1412,6 +1421,9 @@ export class TransitManager {
           u.role === 'fire_engine' ||
           u.role === 'police_car' ||
           u.role === 'medic_cart' ||
+          // [feat-budget-emergency]
+          u.role === 'repair_crew' ||
+          // [/feat-budget-emergency]
           u.role === 'delivery_van')
       ) {
         track.histAccum += stepDt;

@@ -52,6 +52,10 @@ import {
   steamCount,
   steamIntensity,
   suspectPose,
+  // [feat-budget-emergency]
+  blackoutFlicker,
+  planHazardFx,
+  // [/feat-budget-emergency]
 } from './incidentFxLogic.ts';
 
 /** Particle shapes (the integer part of the `kind` channel; the fraction carries a per-particle seed). */
@@ -409,7 +413,15 @@ export class IncidentFx {
       const units = state.units;
       for (let i = 0; i < units.length && resp.size < wantResp; i++) {
         const u = units[i] as UnitAgent;
-        if (u.role !== 'fire_engine' && u.role !== 'police_car') continue;
+        if (
+          u.role !== 'fire_engine' &&
+          u.role !== 'police_car' &&
+          // [feat-budget-emergency]
+          u.role !== 'medic_cart' &&
+          u.role !== 'repair_crew'
+          // [/feat-budget-emergency]
+        )
+          continue;
         for (let k = 0; k < vis.length; k++) {
           if ((vis[k].holdingResponderId ?? vis[k].responderId) === u.id) {
             resp.set(u.id, { x: u.x, z: u.y });
@@ -452,6 +464,13 @@ export class IncidentFx {
       } else if (inc.phase === 'resolved' && inc.escaped && info.escapeAt < 0) {
         info.escapeAt = timeSec - (inc.resolvedSec ?? 0);
       }
+      // [feat-budget-emergency]
+      const hazardPlan = planHazardFx(inc);
+      if (hazardPlan) {
+        this.drawHazard(inc, info, hazardPlan, timeSec, nightFactor, mesh, tiles);
+        continue;
+      }
+      // [/feat-budget-emergency]
       if (inc.kind === 'fire') this.drawFire(inc, info, timeSec, nightFactor, responder, mesh, tiles);
       else this.drawCrime(inc, info, timeSec, nightFactor, responder, mesh, tiles, emitter);
     }
@@ -728,6 +747,75 @@ export class IncidentFx {
       this.add.add(responder.x, terrainSurfaceHeightAt(mesh, tiles, responder.x, responder.z) + 0.2, responder.z, 0.16, 0.16, 0.8, FX_KIND.disc, 0, red ? 2.4 : 0.25, red ? 0.12 : 0.55, red ? 0.12 : 2.5);
     }
   }
+
+  // [feat-budget-emergency]
+  // ---- civic hazards (flood, blackout, medical) -------------------------------------------------------------------
+
+  private drawHazard(
+    inc: CityIncident,
+    info: IncidentInfo,
+    plan: NonNullable<ReturnType<typeof planHazardFx>>,
+    t: number,
+    nf: number,
+    mesh: TerrainMeshCache,
+    tiles: WorldState['tiles']
+  ): void {
+    const cx = inc.x + inc.w / 2;
+    const cz = inc.y + inc.h / 2;
+    const gy = terrainSurfaceHeightAt(mesh, tiles, cx, cz);
+    const k = plan.intensity;
+    const day = 1 - 0.45 * nf;
+    if (plan.kind === 'flood') {
+      // Water tint over the lot and the street in front: a wide shallow sheet and a deeper core, then ripples.
+      if (plan.patch) {
+        this.alpha.add(cx, gy + 0.03, cz, inc.w / 2 + 0.95, inc.h / 2 + 0.95, 0.5 * k, FX_KIND.flatDisc, 0, 0.2 * day, 0.45 * day, 0.58 * day);
+        this.alpha.add(cx, gy + 0.033, cz, inc.w / 2 + 0.45, inc.h / 2 + 0.45, 0.38 * k, FX_KIND.flatDisc, 0.3, 0.1 * day, 0.3 * day, 0.46 * day);
+      }
+      for (let i = 0; i < plan.ripples; i++) {
+        const ph = (t * 0.45 + i / 4 + fxHash(inc.id, i, 71)) % 1;
+        const ox = (fxHash(inc.id, i, 72) - 0.5) * inc.w;
+        const oz = (fxHash(inc.id, i, 73) - 0.5) * inc.h;
+        const r = 0.12 + 0.55 * ph;
+        this.add.add(cx + ox, gy + 0.036, cz + oz, r, r, 0.22 * k * (1 - ph), FX_KIND.flatRing, 0, 0.55, 0.8, 1.0);
+      }
+      return;
+    }
+    if (plan.kind === 'blackout') {
+      // Darkness over the block (much stronger at night, when the lights should be on), lights that stutter back,
+      // and sparks at the blown transformer on the roof corner.
+      if (plan.patch) {
+        this.alpha.add(cx, gy + 0.04, cz, inc.w / 2 + 1.6, inc.h / 2 + 1.6, (0.22 + 0.48 * nf) * k, FX_KIND.flatDisc, 0, 0.02, 0.02, 0.05);
+        const fl = blackoutFlicker(t, inc.id);
+        if (fl > 0) {
+          this.add.add(cx, (info.base + info.top) * 0.5, cz, 0.45 * (inc.w + inc.h) * 0.5, 0.35, (0.08 + 0.3 * nf) * fl * k, FX_KIND.disc, 0, 1.6, 1.25, 0.6);
+        }
+      }
+      const sx = inc.x + inc.w - 0.15;
+      const sz = inc.y + inc.h - 0.15;
+      for (let i = 0; i < plan.sparks; i++) {
+        const h1 = fxHash(inc.id, i, 81);
+        const ph = (t * 2.3 + h1) % 1;
+        const y = info.top + 0.05 + ph * 0.25;
+        this.add.add(sx + (h1 - 0.5) * 0.2 * ph, y, sz + (fxHash(inc.id, i, 82) - 0.5) * 0.2 * ph, 0.025, 0.025, (1 - ph) * 0.95, FX_KIND.ember, h1, 2.2, 2.0, 1.2);
+      }
+      if (inc.phase !== 'resolved') {
+        // amber warning lamp: the crew's job marker
+        const on = Math.sin(t * 7 + inc.id) > 0;
+        this.add.add(sx, info.top + 0.22, sz, 0.12, 0.12, on ? 0.8 : 0.15, FX_KIND.disc, 0, 2.2, 1.3, 0.2);
+      }
+      return;
+    }
+    // medical: a small hovering marker (white disc, red cross, soft red glow) and a red ring on the ground
+    if (!plan.marker) return;
+    const y = info.top + 0.32 + 0.04 * Math.sin(t * 3 + inc.id);
+    const pulse = 0.75 + 0.25 * Math.sin(t * 6 + inc.id);
+    this.alpha.add(cx, y, cz, 0.15, 0.15, 0.92 * k, FX_KIND.disc, 0, 0.97, 0.97, 0.97);
+    this.alpha.add(cx, y, cz, 0.11, 0.032, 0.95 * k, FX_KIND.disc, 0, 0.88, 0.08, 0.1);
+    this.alpha.add(cx, y, cz, 0.032, 0.11, 0.95 * k, FX_KIND.disc, 0, 0.88, 0.08, 0.1);
+    this.add.add(cx, y, cz, 0.3, 0.3, (0.1 + 0.2 * nf) * pulse * k, FX_KIND.disc, 0, 1.4, 0.15, 0.15);
+    this.add.add(cx, gy + 0.03, cz, inc.w / 2 + 0.3, inc.h / 2 + 0.3, (0.25 + 0.2 * nf) * pulse * k, FX_KIND.flatRing, 0, 1.2, 0.12, 0.12);
+  }
+  // [/feat-budget-emergency]
 
   public dispose(): void {
     this.alpha.dispose();

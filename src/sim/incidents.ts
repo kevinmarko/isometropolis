@@ -14,6 +14,14 @@
  *
  * Only the chosen civ has incidents (AI cities are not simulated at this level). The 'disasters' crisis toggle switches
  * fires off. State is transient and not saved: `incidents` starts empty on load.
+ *
+ * Civic hazards (feat-budget-emergency): power cuts (`blackout`, answered by a `repair_crew`), `flood`s at lowland
+ * waterside buildings (`repair_crew`) and `medical` emergencies in homes and shops (the Ambulance, `medic_cart`).
+ * They start in `scanForCivicHazards` under the crisis switches (blackout: power grid and disasters; flood and
+ * medical: disasters), checked before anything else, and roll with a hash of tick and tile, never `ctx.rng`, so they do
+ * not shift the random stream other systems draw from. Warm-up HAZARD_CFG.warmupTicks, a cooldown and a cap per kind.
+ * Funding and service strength scale the response (sim/emergencyResponse.ts). Serious fires also get an ambulance
+ * standing by when a Hospital is in range (`supportId`).
  */
 import {
   MAP_SIZE,
@@ -30,6 +38,18 @@ import { isCrisisEnabled } from './crisisSettings.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { getServiceStrength } from './serviceCapacity.ts';
+// [feat-budget-emergency]
+import { getDepartmentBudgetMult } from './constants.ts';
+import { fundingEffect, fundingPct } from './budget.ts';
+import {
+  type CivicHazardKind,
+  civicHazardAllowed,
+  dispatchDelaySec,
+  incidentWorkMult,
+  isCivicHazardKind,
+  respondersPerStation,
+} from './emergencyResponse.ts';
+// [/feat-budget-emergency]
 
 /** Real seconds a resolved incident stays in `ctx.incidents` so the renderer can fade smoke and play the arrest. */
 export const INCIDENT_RESOLVED_LINGER_SEC = 3;
@@ -64,14 +84,31 @@ const RESPONDERS_PER_STATION = 2;
 /** How often (real seconds) the dispatcher looks at unanswered incidents. */
 const DISPATCH_INTERVAL_SEC = 0.4;
 
-export type EmergencyRole = Extract<UnitRole, 'fire_engine' | 'police_car'>;
+export type EmergencyRole = Extract<UnitRole, 'fire_engine' | 'police_car'>
+  // [feat-budget-emergency]
+  | Extract<UnitRole, 'medic_cart' | 'repair_crew'>
+  // [/feat-budget-emergency]
+  ;
 
 interface IncidentRuntime {
   scanRow: number;
   nextFireTick: number;
   nextCrimeTick: number;
   dispatchClock: number;
-  stations: { tick: number; tiles: Tile[][]; fire: Tile[]; police: Tile[] } | null;
+  stations: {
+    tick: number;
+    tiles: Tile[][];
+    fire: Tile[];
+    police: Tile[];
+    // [feat-budget-emergency]
+    hospital: Tile[];
+    depot: Tile[];
+    // [/feat-budget-emergency]
+  } | null;
+  // [feat-budget-emergency]
+  hazardRow: number;
+  nextHazardTick: Record<CivicHazardKind, number>;
+  // [/feat-budget-emergency]
 }
 
 const RUNTIME = new WeakMap<object, IncidentRuntime>();
@@ -79,7 +116,17 @@ const RUNTIME = new WeakMap<object, IncidentRuntime>();
 function runtimeOf(ctx: WorldContext): IncidentRuntime {
   let rt = RUNTIME.get(ctx);
   if (!rt) {
-    rt = { scanRow: 0, nextFireTick: 0, nextCrimeTick: 0, dispatchClock: 0, stations: null };
+    rt = {
+      scanRow: 0,
+      nextFireTick: 0,
+      nextCrimeTick: 0,
+      dispatchClock: 0,
+      stations: null,
+      // [feat-budget-emergency]
+      hazardRow: 0,
+      nextHazardTick: { blackout: 0, flood: 0, medical: 0 },
+      // [/feat-budget-emergency]
+    };
     RUNTIME.set(ctx, rt);
   }
   return rt;
@@ -91,6 +138,10 @@ export function resetIncidentRuntime(ctx: object): void {
 }
 
 export function responderRoleFor(kind: IncidentKind): EmergencyRole {
+  // [feat-budget-emergency]
+  if (kind === 'medical') return 'medic_cart';
+  if (kind === 'blackout' || kind === 'flood') return 'repair_crew';
+  // [/feat-budget-emergency]
   return kind === 'fire' ? 'fire_engine' : 'police_car';
 }
 
@@ -147,6 +198,11 @@ export function crimeStartChance(crimeRisk: number, policeStrength01: number): n
 
 /** Real seconds a responder needs on scene to finish an incident. */
 export function responseSeconds(kind: IncidentKind, severity: number): number {
+  // [feat-budget-emergency]
+  if (kind === 'blackout') return 8 + 3 * severity;
+  if (kind === 'flood') return 9 + 3 * severity;
+  if (kind === 'medical') return 3 + 2 * severity;
+  // [/feat-budget-emergency]
   return kind === 'fire' ? 6 + 3 * severity : 4 + 2 * severity;
 }
 
@@ -197,6 +253,9 @@ export function startIncident(
   const incs = (ctx.incidents ??= []);
   if (incs.some((i) => i.phase !== 'resolved' && i.kind === kind && i.x === t.x && i.y === t.y)) return null;
   const covered = kind === 'fire' ? Boolean(t.fireCoverage) : Boolean(t.safetyCoverage);
+  // [feat-budget-emergency]
+  if (isCivicHazardKind(kind)) return startCivicHazard(ctx, kind, t, severity, opts);
+  // [/feat-budget-emergency]
   const inc = newIncident(ctx, kind, t, severity, covered);
   incs.push(inc);
   const civ = ctx.getCiv(inc.civId);
@@ -237,6 +296,9 @@ export function finishIncident(ctx: WorldContext, inc: CityIncident): void {
     u.state = 'return';
   }
   inc.responderId = undefined;
+  // [feat-budget-emergency]
+  releaseSupport(ctx, inc);
+  // [/feat-budget-emergency]
 }
 
 /** A responder finished the job on scene: applies the result (fire out, arrest) and finishes the incident. */
@@ -245,6 +307,13 @@ export function resolveIncident(ctx: WorldContext, inc: CityIncident): void {
   const civ = ctx.getCiv(inc.civId);
   const mine = civ !== undefined && civ.id === ctx.chosenCivId;
   const where = `${labelOf(inc.structure)} at (${inc.x}, ${inc.y})`;
+  // [feat-budget-emergency]
+  if (isCivicHazardKind(inc.kind)) {
+    if (mine) ctx.addChronicle(civicHazardResolvedText(inc.kind, where), 'good', { x: inc.x, y: inc.y });
+    finishIncident(ctx, inc);
+    return;
+  }
+  // [/feat-budget-emergency]
   if (inc.kind === 'fire') {
     eachFootprintTile(ctx, inc, (t) => {
       if (t.onFire > 0) t.onFire = 0;
@@ -277,6 +346,15 @@ export function resolveIncident(ctx: WorldContext, inc: CityIncident): void {
 export function advanceResponse(ctx: WorldContext, inc: CityIncident, dt: number): void {
   if (inc.phase === 'resolved') return;
   inc.phase = 'on_scene';
+  // [feat-budget-emergency]
+  // Funding (and, for civic hazards, service strength) scales the work rate; exactly dt at 100 % funding.
+  const workMult = incidentWorkMult(ctx, inc, responderRoleFor(inc.kind));
+  if (workMult !== 1) {
+    inc.progress = Math.min(1, inc.progress + (dt * workMult) / responseSeconds(inc.kind, inc.severity));
+    if (inc.progress >= 1) resolveIncident(ctx, inc);
+    return;
+  }
+  // [/feat-budget-emergency]
   inc.progress = Math.min(1, inc.progress + dt / responseSeconds(inc.kind, inc.severity));
   if (inc.progress >= 1) resolveIncident(ctx, inc);
 }
@@ -329,6 +407,10 @@ function stationsOf(ctx: WorldContext): { fire: Tile[]; police: Tile[] } {
   }
   const fire: Tile[] = [];
   const police: Tile[] = [];
+  // [feat-budget-emergency]
+  const hospital: Tile[] = [];
+  const depot: Tile[] = [];
+  // [/feat-budget-emergency]
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = ctx.tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
@@ -336,15 +418,22 @@ function stationsOf(ctx: WorldContext): { fire: Tile[]; police: Tile[] } {
       if (t.ownerCivId !== ctx.chosenCivId || t.buildProgress < 100) continue;
       if (t.structure === 'fire_station') fire.push(t);
       else if (t.structure === 'police_station') police.push(t);
+      // [feat-budget-emergency]
+      else if (t.structure === 'hospital' && isMultiTilePrimary(t)) hospital.push(t);
+      else if (isRepairDepot(t.structure) && isMultiTilePrimary(t)) depot.push(t);
+      // [/feat-budget-emergency]
     }
   }
-  rt.stations = { tick: ctx.totalTicks, tiles: ctx.tiles, fire, police };
+  rt.stations = { tick: ctx.totalTicks, tiles: ctx.tiles, fire, police, hospital, depot };
   return rt.stations;
 }
 
 /** True when the chosen civ has a finished Fire Station / Police Precinct. */
 export function hasStationFor(ctx: WorldContext, kind: IncidentKind): boolean {
   const s = stationsOf(ctx);
+  // [feat-budget-emergency]
+  if (isCivicHazardKind(kind)) return stationListFor(ctx, kind).length > 0;
+  // [/feat-budget-emergency]
   return (kind === 'fire' ? s.fire : s.police).length > 0;
 }
 
@@ -387,6 +476,16 @@ function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
   if (!best) {
     // Everything is out: roll another one out of the nearest station.
     const stations = inc.kind === 'fire' ? stationsOf(ctx).fire : stationsOf(ctx).police;
+    // [feat-budget-emergency]
+    // Civic hazards, and fire / police at a funding other than 100 % (1, 2 or 3 responders per station), spawn here.
+    const perStation = respondersPerStation(ctx.getCiv(inc.civId), role);
+    if (isCivicHazardKind(inc.kind) || perStation !== RESPONDERS_PER_STATION) {
+      const list = isCivicHazardKind(inc.kind) ? stationListFor(ctx, inc.kind) : stations;
+      best = spawnFromStation(ctx, inc, role, list, fleet, cx, cy, perStation);
+      if (best) assignResponder(ctx, inc, best);
+      return;
+    }
+    // [/feat-budget-emergency]
     if (stations.length === 0 || ctx.units.length >= 260) return;
     if (fleet >= Math.min(MAX_RESPONDERS_PER_ROLE, stations.length * RESPONDERS_PER_STATION)) return;
     let home: Tile | null = null;
@@ -458,6 +557,17 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
         inc.responderId = undefined;
       }
     }
+    // [feat-budget-emergency]
+    if (inc.responderId === undefined) {
+      // Underfunded services roll late: wait out the funding delay before the first dispatch (0 s at 100 %).
+      const delay = dispatchDelaySec(incidentWorkMult(ctx, inc, responderRoleFor(inc.kind)));
+      if (delay > 0) {
+        inc.waitSec = (inc.waitSec ?? 0) + dt;
+        if (inc.waitSec < delay) continue;
+      }
+    }
+    if (inc.kind === 'fire' && dispatchNow) stepFireSupport(ctx, inc);
+    // [/feat-budget-emergency]
     if (inc.responderId === undefined && dispatchNow) tryDispatch(ctx, inc);
   }
 }
@@ -516,6 +626,12 @@ function advanceIncident(ctx: WorldContext, inc: CityIncident, active: ReadonlyS
     return;
   }
   const age = ctx.totalTicks - inc.startedAtTick;
+  // [feat-budget-emergency]
+  if (isCivicHazardKind(inc.kind)) {
+    advanceCivicHazard(ctx, inc, inc.kind, civ, t, age);
+    return;
+  }
+  // [/feat-budget-emergency]
   if (inc.kind === 'fire') {
     if (inc.phase === 'active') {
       inc.severity = Math.max(inc.severity, Math.min(3, 1 + Math.floor(age / FIRE_GROW_TICKS))) as 1 | 2 | 3;
@@ -626,6 +742,9 @@ export function stepIncidentsTick(ctx: WorldContext): void {
   for (const inc of incs) if (inc.phase !== 'resolved') active.add(inc.y * MAP_SIZE + inc.x);
   for (const inc of incs.slice()) advanceIncident(ctx, inc, active);
   scanForNewIncidents(ctx, rt, active);
+  // [feat-budget-emergency]
+  scanForCivicHazards(ctx, rt, active);
+  // [/feat-budget-emergency]
 }
 
 /** Per-building warning for the inspector: what protects (or does not protect) a commercial / industrial building. */
@@ -641,3 +760,352 @@ export function protectionStatus(
     needsPolice: cat === 'commercial',
   };
 }
+
+// [feat-budget-emergency]
+// ---- civic hazards: blackouts, floods and medical emergencies ----------------------------------------------------
+
+/** Tuning for the civic hazards. `enabled` exists for tests (it lets a test prove the hazards leave no trace when off). */
+export const HAZARD_CFG = {
+  enabled: true,
+  /** Ticks of grace at the start of a game (on top of being Age II or later). */
+  warmupTicks: 120,
+  minEra: 2,
+  /** Rows scanned per tick for new hazards (a full pass takes MAP_SIZE / this ticks). */
+  scanRowsPerTick: 16,
+  maxActive: { blackout: 2, flood: 2, medical: 3 } as Record<CivicHazardKind, number>,
+  cooldownTicks: { blackout: 36, flood: 48, medical: 18 } as Record<CivicHazardKind, number>,
+  /** Chance per scan visit of a qualifying building, before the multipliers. */
+  baseChance: { blackout: 0.00001, flood: 0.0002, medical: 0.00003 } as Record<CivicHazardKind, number>,
+  /** An unanswered blackout / flood gets one step worse after this many ticks (medical calls do not grow). */
+  growTicks: { blackout: 12, flood: 10, medical: 0 } as Record<CivicHazardKind, number>,
+  /** An unanswered hazard ends by itself (with a penalty) after this many ticks plus 4 per severity. */
+  giveUpTicks: { blackout: 55, flood: 60, medical: 26 } as Record<CivicHazardKind, number>,
+  minPopulation: { blackout: 40, flood: 0, medical: 60 } as Record<CivicHazardKind, number>,
+};
+
+/** Buildings repair crews roll out of (the public works yards). */
+export function isRepairDepot(st: StructureType): boolean {
+  return st === 'power_plant' || st === 'substation' || st === 'water_tower' || st === 'town_hall';
+}
+
+/** Stations that answer a civic hazard: hospitals for medical calls, repair depots for blackouts and floods. */
+export function stationListFor(ctx: WorldContext, kind: CivicHazardKind): Tile[] {
+  const s = stationsOf(ctx) as NonNullable<IncidentRuntime['stations']>;
+  return kind === 'medical' ? s.hospital : s.depot;
+}
+
+/** Deterministic roll in [0, 1) from a tick, a tile and a salt (does not touch `ctx.rng`). */
+function hazardRoll(tick: number, x: number, y: number, salt: number): number {
+  let h = Math.imul(tick | 0, 73856093) ^ Math.imul(x | 0, 19349663) ^ Math.imul(y | 0, 83492791) ^ Math.imul(salt | 0, 0x27d4eb2d);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/**
+ * Rolls a responder out of the nearest station for a civic hazard (or for fire / police at a non-default funding),
+ * within MAX_RESPONDERS_PER_ROLE and `stations x perStation`. The animation phase comes from the incident id, not
+ * `ctx.rng`, so a hazard response does not shift the random stream.
+ */
+function spawnFromStation(
+  ctx: WorldContext,
+  inc: CityIncident,
+  role: EmergencyRole,
+  stations: Tile[],
+  fleet: number,
+  cx: number,
+  cy: number,
+  perStation: number
+): UnitAgent | null {
+  if (stations.length === 0 || ctx.units.length >= 260) return null;
+  if (fleet >= Math.min(MAX_RESPONDERS_PER_ROLE, stations.length * perStation)) return null;
+  let home: Tile | null = null;
+  let homeD = DISPATCH_RANGE;
+  for (const s of stations) {
+    const d = Math.hypot(s.x + 0.5 - cx, s.y + 0.5 - cy);
+    if (d < homeD) {
+      homeD = d;
+      home = s;
+    }
+  }
+  if (!home) return null;
+  const civ = ctx.getCiv(inc.civId);
+  return ctx.spawnUnit({
+    role,
+    civId: inc.civId,
+    x: home.x + 0.5,
+    y: home.y + 0.5,
+    tx: home.x + 0.5,
+    ty: home.y + 0.5,
+    state: 'idle',
+    homeX: home.x,
+    homeY: home.y,
+    carryType: 'none',
+    carryAmount: 0,
+    hp: 95,
+    maxHp: 95,
+    attack: 0,
+    cooldown: 0,
+    era: civ?.era ?? 1,
+    animPhase: (inc.id % 600) / 100,
+    stateTimer: 0.1,
+  });
+}
+
+/** Sends a fire's standby ambulance home (if any). */
+function releaseSupport(ctx: WorldContext, inc: CityIncident): void {
+  if (inc.supportId === undefined) return;
+  const u = ctx.units.find((o) => o.id === inc.supportId);
+  if (u && u.orderTargetId === inc.id) {
+    u.orderTargetId = undefined;
+    u.orderX = undefined;
+    u.orderY = undefined;
+    u.state = 'return';
+  }
+  inc.supportId = undefined;
+}
+
+/**
+ * A serious fire (severity 2+) gets an ambulance standing by when the city has a Hospital in dispatch range: an idle
+ * one nearby, or one rolled out of the hospital. It parks at the scene until the fire is over.
+ */
+function stepFireSupport(ctx: WorldContext, inc: CityIncident): void {
+  if (inc.phase === 'resolved') return;
+  if (inc.supportId !== undefined) {
+    const u = ctx.units.find((o) => o.id === inc.supportId);
+    if (!u || u.hp <= 0 || u.orderTargetId !== inc.id || (u.stateTimer <= 0 && u.state !== 'work')) releaseSupport(ctx, inc);
+    return;
+  }
+  if (inc.severity < 2) return;
+  const hospitals = stationsOf(ctx) as NonNullable<IncidentRuntime['stations']>;
+  if (hospitals.hospital.length === 0) return;
+  const cx = inc.x + inc.w / 2;
+  const cy = inc.y + inc.h / 2;
+  let best: UnitAgent | null = null;
+  let bestD = DISPATCH_RANGE;
+  let fleet = 0;
+  for (const u of ctx.units) {
+    if (u.role !== 'medic_cart' || u.civId !== inc.civId || u.hp <= 0) continue;
+    fleet++;
+    if (u.orderTargetId !== undefined || isHeld(ctx, u.id)) continue;
+    const d = Math.hypot(u.x - cx, u.y - cy);
+    if (d < bestD) {
+      bestD = d;
+      best = u;
+    }
+  }
+  if (!best) {
+    best = spawnFromStation(
+      ctx,
+      inc,
+      'medic_cart',
+      hospitals.hospital,
+      fleet,
+      cx,
+      cy,
+      respondersPerStation(ctx.getCiv(inc.civId), 'medic_cart')
+    );
+  }
+  if (!best) return;
+  const ap = approachPoint(ctx, inc, best.x, best.y);
+  inc.supportId = best.id;
+  best.orderTargetId = inc.id;
+  best.orderX = ap.x;
+  best.orderY = ap.y;
+  best.state = 'move';
+  best.stateTimer = 70;
+}
+
+const HAZARD_TEXT: Record<CivicHazardKind, { icon: string; start: string; covered: string; uncovered: string }> = {
+  blackout: {
+    icon: '⚡',
+    start: 'Power cut at',
+    covered: 'A repair crew is on its way.',
+    uncovered: 'No repair depot can send a crew - build a Power Plant, Substation, Water Tower or Town Hall nearby.',
+  },
+  flood: {
+    icon: '🌊',
+    start: 'Flooding at',
+    covered: 'A repair crew is coming with pumps.',
+    uncovered: 'No repair depot can send pumps - build a Power Plant, Substation, Water Tower or Town Hall nearby.',
+  },
+  medical: {
+    icon: '🚑',
+    start: 'Medical emergency at',
+    covered: 'An ambulance is on its way.',
+    uncovered: 'No Hospital can send an ambulance - build one within reach.',
+  },
+};
+
+function startCivicHazard(
+  ctx: WorldContext,
+  kind: CivicHazardKind,
+  t: Tile,
+  severity: 1 | 2 | 3,
+  opts?: { quiet?: boolean }
+): CityIncident {
+  const covered = stationListFor(ctx, kind).length > 0;
+  const inc = newIncident(ctx, kind, t, severity, covered);
+  (ctx.incidents ??= []).push(inc);
+  const civ = ctx.getCiv(inc.civId);
+  if (civ && civ.id === ctx.chosenCivId && !opts?.quiet) {
+    const tx = HAZARD_TEXT[kind];
+    ctx.addChronicle(
+      `${tx.icon} ${tx.start} ${labelOf(inc.structure)} at (${inc.x}, ${inc.y}). ${covered ? tx.covered : tx.uncovered}`,
+      covered ? 'warn' : 'urgent',
+      { x: inc.x, y: inc.y }
+    );
+  }
+  return inc;
+}
+
+function civicHazardResolvedText(kind: CivicHazardKind, where: string): string {
+  if (kind === 'blackout') return `⚡ The repair crew restored power at ${where}.`;
+  if (kind === 'flood') return `🌊 The repair crew pumped out the water at ${where}.`;
+  return `🚑 The ambulance crew treated the patient at ${where}.`;
+}
+
+/** Once per tick for a live civic hazard: grows it, applies its cost, or ends it (with a penalty) when nobody came. */
+function advanceCivicHazard(
+  ctx: WorldContext,
+  inc: CityIncident,
+  kind: CivicHazardKind,
+  civ: NonNullable<ReturnType<WorldContext['getCiv']>>,
+  t: Tile,
+  age: number
+): void {
+  const grow = HAZARD_CFG.growTicks[kind];
+  if (inc.phase === 'active' && grow > 0) {
+    inc.severity = Math.max(inc.severity, Math.min(3, 1 + Math.floor(age / grow))) as 1 | 2 | 3;
+  }
+  if (kind === 'blackout' && inc.phase === 'active') {
+    // Shops and homes in the dark lose business.
+    civ.gold = Math.max(0, civ.gold - 0.25 * inc.severity);
+  } else if (kind === 'flood') {
+    const rate = inc.phase === 'on_scene' ? 0.3 : 1;
+    const maxHp = t.maxHp || 100;
+    const floor = maxHp * 0.3; // a flood damages, it never knocks a building down
+    if (t.hp > floor) {
+      const wasBattered = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
+      t.hp = Math.max(floor, t.hp - maxHp * 0.012 * inc.severity * rate);
+      if (!wasBattered && t.maxHp > 0 && t.hp < t.maxHp * 0.45) ctx.markTileDirty?.(t.x, t.y);
+    }
+    if (incidentCategory(inc.structure) === 'commercial') t.retailStock = Math.max(0, (t.retailStock ?? 50) - 2);
+  }
+  if (inc.phase !== 'active' || age < HAZARD_CFG.giveUpTicks[kind] + 4 * inc.severity) return;
+  const where = `${labelOf(inc.structure)} at (${inc.x}, ${inc.y})`;
+  let text: string;
+  if (kind === 'blackout') {
+    civ.gold = Math.max(0, civ.gold - 3 * inc.severity);
+    text = `⚡ Power at ${where} came back on its own after a long outage. Build a Power Plant, Substation, Water Tower or Town Hall nearby so repair crews can come, or raise the Water & Power budget.`;
+  } else if (kind === 'flood') {
+    text = `🌊 The water at ${where} drained away by itself and left damage. Repair crews need a depot (Power Plant, Substation, Water Tower or Town Hall) and a road to the site.`;
+  } else {
+    civ.health = Math.max(0, civ.health - inc.severity);
+    text = `🚑 No ambulance reached the patient at ${where}; neighbours drove them in. Build a Hospital within reach or raise Health funding.`;
+  }
+  if (civ.id === ctx.chosenCivId) ctx.addChronicle(text, 'warn', { x: inc.x, y: inc.y });
+  finishIncident(ctx, inc);
+}
+
+function hazardBuildingCategory(st: StructureType): 'residential' | 'commercial' | 'industrial' | null {
+  const cat = getStructureZoneCategory(st);
+  if (cat === 'residential' || cat === 'commercial' || cat === 'industrial') return cat;
+  return incidentCategory(st);
+}
+
+function isWaterside(ctx: WorldContext, t: Tile): boolean {
+  for (const [dx, dy] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const) {
+    const n = ctx.tiles[t.y + dy]?.[t.x + dx];
+    if (n && (n.terrain === 'water' || n.terrain === 'deep_water')) return true;
+  }
+  return false;
+}
+
+/**
+ * Once per tick: rolls new civic hazards on a slice of rows. Every gate (switches, era, warm-up, population, caps,
+ * cooldowns) is checked before the scan, and rolls hash the tick and tile, so with the switches off nothing here runs
+ * and the sim is unchanged.
+ */
+function scanForCivicHazards(ctx: WorldContext, rt: IncidentRuntime, active: Set<number>): void {
+  if (!HAZARD_CFG.enabled || !isCrisisEnabled(ctx, 'disasters')) return;
+  const civ = ctx.getCiv(ctx.chosenCivId);
+  if (!civ || !civ.isAlive || civ.era < HAZARD_CFG.minEra || ctx.totalTicks < HAZARD_CFG.warmupTicks) return;
+  const counts: Record<CivicHazardKind, number> = { blackout: 0, flood: 0, medical: 0 };
+  for (const i of ctx.incidents ?? []) if (i.phase !== 'resolved' && isCivicHazardKind(i.kind)) counts[i.kind]++;
+  const can = (k: CivicHazardKind): boolean =>
+    civicHazardAllowed(ctx, k) &&
+    civ.population >= HAZARD_CFG.minPopulation[k] &&
+    counts[k] < HAZARD_CFG.maxActive[k] &&
+    ctx.totalTicks >= rt.nextHazardTick[k];
+  let canBlackout = can('blackout');
+  let canFlood = can('flood');
+  let canMedical = can('medical');
+  if (!canBlackout && !canFlood && !canMedical) return;
+
+  const healthEff = fundingEffect(fundingPct(civ, 'health'));
+  const utilMult = getDepartmentBudgetMult(civ, 'utilities');
+  const surge = (civ.hazardReport?.activeFloodedTiles ?? 0) > 0 ? 3 : 1;
+  const tick = ctx.totalTicks;
+  const y0 = rt.hazardRow;
+  rt.hazardRow = (rt.hazardRow + HAZARD_CFG.scanRowsPerTick) % MAP_SIZE;
+  const y1 = Math.min(MAP_SIZE, y0 + HAZARD_CFG.scanRowsPerTick);
+  const started = (k: CivicHazardKind, t: Tile, severity: 1 | 2 | 3): boolean => {
+    if (!startIncident(ctx, k, t, severity)) return false;
+    rt.nextHazardTick[k] = tick + HAZARD_CFG.cooldownTicks[k];
+    active.add(t.y * MAP_SIZE + t.x);
+    return true;
+  };
+  for (let y = y0; y < y1 && (canBlackout || canFlood || canMedical); y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.ownerCivId !== ctx.chosenCivId || t.buildProgress < 100 || t.structure === 'none') continue;
+      const cat = hazardBuildingCategory(t.structure);
+      if (!cat || !isMultiTilePrimary(t) || active.has(y * MAP_SIZE + x)) continue;
+      if (canMedical && (cat === 'residential' || cat === 'commercial')) {
+        const q = getServiceStrength(ctx, 'health', x, y) / 100;
+        const chance = HAZARD_CFG.baseChance.medical * (1.6 - 0.6 * q) * (2 - healthEff);
+        if (hazardRoll(tick, x, y, 1) < chance && started('medical', t, hazardRoll(tick, x, y, 4) < 0.25 ? 2 : 1)) {
+          canMedical = false;
+          continue;
+        }
+      }
+      if (canBlackout && t.powered === true) {
+        const chance = HAZARD_CFG.baseChance.blackout * (2 - utilMult);
+        if (hazardRoll(tick, x, y, 2) < chance && started('blackout', t, 1)) {
+          canBlackout = false;
+          continue;
+        }
+      }
+      if (canFlood && t.elevation <= 1 && isWaterside(ctx, t)) {
+        const chance = HAZARD_CFG.baseChance.flood * surge;
+        if (hazardRoll(tick, x, y, 3) < chance && started('flood', t, 1)) {
+          canFlood = false;
+          continue;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Ends live civic hazards of the given kinds at once (no penalty, no chronicle): used when the player switches a
+ * crisis off (WorldState.setCrisisSettings), so nothing keeps costing gold under a switch that says it is off.
+ */
+export function standDownCivicHazards(ctx: WorldContext, kinds: readonly CivicHazardKind[]): number {
+  let n = 0;
+  for (const inc of ctx.incidents ?? []) {
+    if (inc.phase === 'resolved' || !isCivicHazardKind(inc.kind) || !kinds.includes(inc.kind)) continue;
+    finishIncident(ctx, inc);
+    n++;
+  }
+  return n;
+}
+// [/feat-budget-emergency]
