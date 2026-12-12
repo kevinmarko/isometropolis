@@ -11,7 +11,7 @@
  * district's centre tile.
  */
 import * as THREE from 'three';
-import type { CityDistrict, Tile } from '../types.ts';
+import type { CityDistrict, CityIncident, Tile } from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { PX_PER_UNIT } from './coords3d.ts';
 import { terrainSurfaceHeightAt } from './terrainField.ts';
@@ -20,9 +20,12 @@ import {
   candidateBoxes,
   computeDistrictSites,
   declutterLabels,
+  incidentAdjustedAlpha,
+  labelOverlapsIncident,
   labelTargetAlpha,
   pickLabel,
   stepLabelAlpha,
+  type IncidentSpot,
   type LabelBox,
   type LabelCandidate,
   type LabelSite,
@@ -61,6 +64,8 @@ export interface DistrictLabelsInput {
   timeSec: number;
   photoMode: boolean;
   swinging: boolean;
+  /** [review-fix] L1: fires / crimes in progress; a label over one is ghosted (LABEL_INCIDENT_ALPHA). */
+  incidents?: readonly CityIncident[];
 }
 
 export class DistrictLabels3D {
@@ -192,6 +197,7 @@ export class DistrictLabels3D {
     }
     const boxes = candidateBoxes(cands, inp.vw, inp.vh);
     const kept = new Set(declutterLabels(boxes).map((b) => b.id));
+    const spots = this.incidentSpots(inp, s); // [review-fix] L1
 
     const e = cam.matrixWorld.elements;
     const rx = e[0], ry = e[1], rz = e[2];
@@ -200,7 +206,7 @@ export class DistrictLabels3D {
     let n = 0;
     for (const b of boxes) {
       const cur = this.alpha.get(b.id) ?? 0;
-      const a = stepLabelAlpha(cur, kept.has(b.id) ? target : 0, dt);
+      const a = stepLabelAlpha(cur, kept.has(b.id) ? incidentAdjustedAlpha(target, spots.length > 0 && labelOverlapsIncident(b, spots)) : 0, dt);
       if (a <= 0) {
         this.alpha.delete(b.id);
         continue;
@@ -262,6 +268,28 @@ export class DistrictLabels3D {
     (this.geo.attributes.uv as THREE.BufferAttribute).needsUpdate = true;
     (this.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
     this.group.visible = n > 0;
+  }
+
+  /** Screen footprints of the incidents still burning / under way (resolved ones are fading out and do not count). */
+  private incidentSpots(inp: DistrictLabelsInput, s: number): IncidentSpot[] {
+    const list = inp.incidents;
+    if (!list || list.length === 0) return [];
+    const out: IncidentSpot[] = [];
+    for (const inc of list) {
+      if (inc.phase === 'resolved') continue;
+      const wx = inc.x + inc.w / 2;
+      const wz = inc.y + inc.h / 2;
+      const wy = terrainSurfaceHeightAt(inp.mesh, inp.tiles, wx, wz);
+      this.tmp.set(wx, wy, wz).applyMatrix4(inp.camera.matrixWorldInverse);
+      out.push({
+        sx: inp.vw / 2 + this.tmp.x * s,
+        sy: inp.vh / 2 - this.tmp.y * s,
+        rx: s * ((inc.w + inc.h) * 0.354 + 0.3),
+        up: s * 1.1, // flames and smoke rise above the roof
+        down: s * 0.3,
+      });
+    }
+    return out;
   }
 
   private hide(): void {

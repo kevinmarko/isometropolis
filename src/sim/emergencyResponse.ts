@@ -13,9 +13,51 @@
  *   - responders per station = 1 below 50 %, 2 normally, 3 at 120 % or more (capped by MAX_RESPONDERS_PER_ROLE).
  */
 import type { Civilization, CityIncident, IncidentKind, NewsHeadline, UnitRole, WorldContext } from '../types.ts';
+import { STRUCTURE_DEFS } from './constants.ts';
 import { fundingEffect, fundingIdForResponder, fundingPct } from './budget.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { getServiceStrength } from './serviceCapacity.ts';
+
+// [review-fix] Unit-cap exemption for short-lived municipal responders and express transit.
+/** The world stops spawning ambient units (workers, traders, strays) at this many units. */
+export const UNIT_SOFT_CAP = 260;
+/**
+ * Extra unit slots only municipal responders (repair crews, ambulances, spawned fire engines and police cars) and
+ * express / line transit vehicles may use above UNIT_SOFT_CAP. They are few and short-lived, so the world stays bounded.
+ */
+export const MUNICIPAL_UNIT_RESERVE = 40;
+/** Unit count at which municipal responders and line transit vehicles stop spawning. */
+export const MUNICIPAL_UNIT_CAP = UNIT_SOFT_CAP + MUNICIPAL_UNIT_RESERVE;
+
+// [review-fix] Persistent health drain. civAi.ts sets `civ.health = round(0.5 * previous + 0.5 * target)` every tick, so a
+// one-off `civ.health -= n` washed out within two ticks. A drain is subtracted from the target instead and fades
+// slowly, so the hit is felt (and reaches mood through the Health need) for a while.
+const HEALTH_DRAIN = new WeakMap<object, number>();
+/** Largest drain (health points) that can build up on one civ. */
+export const HEALTH_DRAIN_MAX = 30;
+/** Share of the drain that fades each world tick. */
+export const HEALTH_DRAIN_FADE = 0.08;
+/**
+ * Adds health points of drain to a civ (the civ.health target is lowered by the drain until it fades). One impulse of
+ * `n` fades over roughly 30 ticks; calling it every tick with `a` settles near `a / HEALTH_DRAIN_FADE` (capped).
+ */
+export function addHealthDrain(civ: object, points: number): void {
+  if (!(points > 0)) return;
+  HEALTH_DRAIN.set(civ, Math.min(HEALTH_DRAIN_MAX, (HEALTH_DRAIN.get(civ) ?? 0) + points));
+}
+/** The civ's current drain without changing it. */
+export function peekHealthDrain(civ: object): number {
+  return HEALTH_DRAIN.get(civ) ?? 0;
+}
+/** Once per tick from civAi: returns the drain to apply this tick, then fades it. */
+export function takeHealthDrain(civ: object): number {
+  const d = HEALTH_DRAIN.get(civ) ?? 0;
+  if (d <= 0) return 0;
+  const next = d * (1 - HEALTH_DRAIN_FADE);
+  if (next < 0.25) HEALTH_DRAIN.delete(civ);
+  else HEALTH_DRAIN.set(civ, next);
+  return d;
+}
 
 export type CivicHazardKind = Extract<IncidentKind, 'blackout' | 'flood' | 'medical'>;
 
@@ -34,7 +76,12 @@ export function responderFundingPct(civ: Pick<Civilization, 'serviceFunding' | '
   if (id) return fundingPct(civ, id);
   if (role === 'repair_crew') {
     const raw = civ?.budget?.utilities;
-    return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.min(150, raw)) : 100;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return 100;
+    // [review-fix] The Water & Power department slider only spans 50-150 %, so a plain read left the lower half of the
+    // slider dead (0, 30 and 50 all behaved the same). Stretch its 50-100 % half over 0-100 % funding (100 and above
+    // are unchanged) so every notch from 50 % up changes how fast crews answer.
+    const p = Math.max(0, Math.min(150, raw));
+    return p >= 100 ? p : Math.max(0, (p - 50) * 2);
   }
   return 100;
 }
@@ -116,7 +163,8 @@ export function civicHazardHeadlines(ctx: WorldContext): NewsHeadline[] {
     }
     if (!worst) continue;
     const l = HAZARD_LABEL[kind];
-    const where = n > 1 ? `${n} places` : `(${worst.x}, ${worst.y})`;
+    // [review-fix] name the building instead of (x, y); the headline's {x,y} payload still drives jump-to-location
+    const where = n > 1 ? `${n} places` : `the ${STRUCTURE_DEFS[worst.structure]?.label ?? String(worst.structure).replace(/_/g, ' ')}`;
     const status = worst.phase === 'on_scene' ? 'Crews are on scene.' : l.fix;
     out.push({
       id: `hazard-${kind}-${worst.id}`,

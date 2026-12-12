@@ -375,6 +375,91 @@ describe('sculpt brushes: strength and width', () => {
   });
 });
 
+// [review-fix] River look: tapered ends, a wandering centreline, a deep core at the default strength, and no floating specks.
+describe('sculpt brushes: river shape', () => {
+  const carveAt = (centres: Coord[], radius: number, strength: number): Tile[][] => {
+    const tiles = flat(1);
+    run(tiles, 'river', centres, radius, strength);
+    return tiles;
+  };
+  const wetColumn = (tiles: Tile[][], x: number): number[] => {
+    const ys: number[] = [];
+    for (let y = 80; y < 160; y++) if (tiles[y][x].elevation === 0) ys.push(y);
+    return ys;
+  };
+
+  it('the channel tapers toward both ends instead of ending in a blunt rectangle', () => {
+    const tiles = carveAt([{ x: 60, y: 120 }, { x: 120, y: 120 }], 4, 0.6);
+    const mid = wetColumn(tiles, 90).length;
+    const nearStart = wetColumn(tiles, 61).length;
+    const nearEnd = wetColumn(tiles, 119).length;
+    expect(mid).toBeGreaterThanOrEqual(4);
+    expect(nearStart).toBeLessThan(mid);
+    expect(nearEnd).toBeLessThan(mid);
+    expect(nearStart).toBeLessThanOrEqual(Math.ceil(mid * 0.7));
+  });
+
+  it('the centreline wanders a little (never a ruler-straight band), identically for the same stroke', () => {
+    const a = carveAt([{ x: 60, y: 120 }, { x: 140, y: 120 }], 5, 0.6);
+    const b = carveAt([{ x: 60, y: 120 }, { x: 140, y: 120 }], 5, 0.6);
+    const centreRow = (tiles: Tile[][], x: number): number => {
+      const ys = wetColumn(tiles, x);
+      return (ys[0] + ys[ys.length - 1]) / 2;
+    };
+    const rows = new Set<number>();
+    for (let x = 75; x <= 125; x += 2) rows.add(Math.round(centreRow(a, x) * 2));
+    expect(rows.size).toBeGreaterThanOrEqual(3);
+    for (let x = 60; x <= 140; x += 5) expect(centreRow(a, x)).toBe(centreRow(b, x));
+    // Gentle: it stays inside the brush.
+    for (let x = 75; x <= 125; x++) {
+      const c = centreRow(a, x);
+      expect(Math.abs(c - 120)).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('the default stroke (width 3, strength 0.6) already has a deep core with shallows on either side', () => {
+    const tiles = carveAt([{ x: 60, y: 120 }, { x: 110, y: 120 }], 3, 0.6);
+    const deep = wetColumn(tiles, 85).filter((y) => tiles[y][85].terrain === 'deep_water').length;
+    const shallow = wetColumn(tiles, 85).filter((y) => tiles[y][85].terrain === 'water').length;
+    expect(deep).toBeGreaterThanOrEqual(1);
+    expect(shallow).toBeGreaterThanOrEqual(2);
+  });
+
+  it('leaves no floating one-tile islets or slabs after a wide, hard stroke', () => {
+    for (const [a, b] of [
+      [{ x: 60, y: 120 }, { x: 110, y: 120 }],
+      [{ x: 60, y: 100 }, { x: 100, y: 140 }],
+    ] as Array<[Coord, Coord]>) {
+      const tiles = carveAt([a, b], 6, 1);
+      const land = (t: Tile): boolean => t.elevation >= 1;
+      const seen = new Set<number>();
+      for (let y = 60; y < 180; y++) {
+        for (let x = 40; x < 140; x++) {
+          if (!land(tiles[y][x]) || seen.has(idx(x, y))) continue;
+          const comp: number[] = [];
+          const stack = [idx(x, y)];
+          seen.add(idx(x, y));
+          while (stack.length > 0) {
+            const p = stack.pop() as number;
+            comp.push(p);
+            const px = p % MAP_SIZE;
+            const py = (p - px) / MAP_SIZE;
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              if (px + dx < 0 || py + dy < 0 || px + dx >= MAP_SIZE || py + dy >= MAP_SIZE) continue;
+              const q = idx(px + dx, py + dy);
+              if (!seen.has(q) && land(tiles[py + dy][px + dx])) {
+                seen.add(q);
+                stack.push(q);
+              }
+            }
+          }
+          expect(comp.length).toBeGreaterThan(4);
+        }
+      }
+    }
+  });
+});
+
 describe('sculpt brushes: leave what is built alone', () => {
   const built = (tiles: Tile[][]): Coord[] => {
     const at: Array<[number, number, (t: Tile) => void]> = [
@@ -545,6 +630,42 @@ describe('sculpt brushes: in the game', () => {
     const out = w.applyToolToTiles('sculpt_smooth', coords);
     expect(out.appliedCount).toBe(0);
     expect(out.reason).toMatch(/already shaped/);
+  });
+
+  // [review-fix] A brush that changes nothing must never cost Faith (Smooth at full strength over a plain step used to look
+  // like it charged for nothing).
+  it('a smooth stroke over ground it cannot improve costs no Faith (every tool path)', () => {
+    const w = new WorldState('living_pantheon', 2026);
+    flatLand(w, 20, 20, 30, 1);
+    // A clean one-level step: straight edge, nothing to round.
+    for (let y = 20; y < 50; y++) for (let x = 35; x < 50; x++) setElev(w.tiles[y][x], 2);
+    w.infiniteMana = false;
+    w.faith = 100;
+    w.setSculptBrush(4, 1);
+    const coords = w.computeDragTiles('sculpt_smooth', { x: 30, y: 35 }, { x: 40, y: 35 });
+    const before = w.faith;
+    const out = w.applyToolToTiles('sculpt_smooth', coords);
+    expect(out.appliedCount).toBe(0);
+    expect(out.faithSpent).toBe(0);
+    expect(w.faith).toBe(before);
+    expect(out.reason).toMatch(/already shaped/);
+  });
+
+  it('a smooth stroke at full strength rounds a notch in a step and does charge for it', () => {
+    const w = new WorldState('living_pantheon', 2026);
+    flatLand(w, 20, 20, 30, 1);
+    for (let y = 20; y < 50; y++) for (let x = 35; x < 50; x++) setElev(w.tiles[y][x], 2);
+    // Bite a 2x2 notch out of the upper terrace and add a 2x2 knob on the lower one.
+    for (let y = 34; y < 36; y++) for (let x = 35; x < 37; x++) setElev(w.tiles[y][x], 1);
+    for (let y = 40; y < 42; y++) for (let x = 33; x < 35; x++) setElev(w.tiles[y][x], 2);
+    w.infiniteMana = false;
+    w.faith = 100;
+    w.setSculptBrush(8, 1);
+    const coords = w.computeDragTiles('sculpt_smooth', { x: 35, y: 38 }, { x: 35, y: 38 });
+    const before = w.faith;
+    const out = w.applyToolToTiles('sculpt_smooth', coords);
+    expect(out.appliedCount).toBeGreaterThan(0);
+    expect(w.faith).toBe(before - TOOL_DEFS.sculpt_smooth.faithCost);
   });
 
   it('undo puts the ground back and refunds the Faith', () => {

@@ -4566,4 +4566,28 @@ dialog:modal {
 .district-rename-input.is-invalid {
   border-color: #f87171;
 }
+/* [review-fix] X: the message under the rename box (src/ui/districtRenameBox.ts sets inline fallback colours; !important
+   only where that inline style would otherwise win) */
+.district-rename-msg {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  pointer-events: none;
+  padding: 5px 12px;
+  border: 1px solid rgba(248, 113, 113, 0.7) !important;
+  border-radius: 10px;
+  background: rgba(14, 20, 30, 0.94) !important;
+  color: #fca5a5 !important;
+  font: 600 12px Inter, system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.district-rename-msg[hidden] {
+  display: none;
+}
+.district-rename-msg.is-visible {
+  display: block;
+  color: #fecaca !important;
+  border-color: #f87171 !important;
+}
 /* [/feat-district-identity] */

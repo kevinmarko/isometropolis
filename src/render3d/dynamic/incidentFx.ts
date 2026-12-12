@@ -764,27 +764,36 @@ export class IncidentFx {
     const cz = inc.y + inc.h / 2;
     const gy = terrainSurfaceHeightAt(mesh, tiles, cx, cz);
     const k = plan.intensity;
-    const day = 1 - 0.45 * nf;
     if (plan.kind === 'flood') {
-      // Water tint over the lot and the street in front: a wide shallow sheet and a deeper core, then ripples.
+      // [review-fix] Water tint over the lot and the street in front: a wide shallow sheet and a deeper core, a blue-tinted
+      // light on the ground at night (the sheet alone vanished into the dark), then clearly visible ripples.
       if (plan.patch) {
-        this.alpha.add(cx, gy + 0.03, cz, inc.w / 2 + 0.95, inc.h / 2 + 0.95, 0.5 * k, FX_KIND.flatDisc, 0, 0.2 * day, 0.45 * day, 0.58 * day);
-        this.alpha.add(cx, gy + 0.033, cz, inc.w / 2 + 0.45, inc.h / 2 + 0.45, 0.38 * k, FX_KIND.flatDisc, 0.3, 0.1 * day, 0.3 * day, 0.46 * day);
+        const wr = 0.2 * (1 - nf) + 0.12 * nf;
+        const wg = 0.45 * (1 - nf) + 0.34 * nf;
+        const wb = 0.58 * (1 - nf) + 0.66 * nf;
+        const sheet = Math.min(0.92, 0.55 + 0.3 * nf);
+        this.alpha.add(cx, gy + 0.03, cz, inc.w / 2 + 0.95, inc.h / 2 + 0.95, sheet * k, FX_KIND.flatDisc, 0, wr, wg, wb);
+        this.alpha.add(cx, gy + 0.033, cz, inc.w / 2 + 0.45, inc.h / 2 + 0.45, Math.min(0.9, 0.46 + 0.3 * nf) * k, FX_KIND.flatDisc, 0.3, wr * 0.6, wg * 0.8, wb * 0.95);
+        if (nf > 0.05) {
+          this.add.add(cx, gy + 0.036, cz, inc.w / 2 + 1.25, inc.h / 2 + 1.25, (0.05 + 0.38 * nf) * k, FX_KIND.flatDisc, 0.6, 0.16, 0.5, 1.25);
+        }
       }
       for (let i = 0; i < plan.ripples; i++) {
         const ph = (t * 0.45 + i / 4 + fxHash(inc.id, i, 71)) % 1;
         const ox = (fxHash(inc.id, i, 72) - 0.5) * inc.w;
         const oz = (fxHash(inc.id, i, 73) - 0.5) * inc.h;
-        const r = 0.12 + 0.55 * ph;
-        this.add.add(cx + ox, gy + 0.036, cz + oz, r, r, 0.22 * k * (1 - ph), FX_KIND.flatRing, 0, 0.55, 0.8, 1.0);
+        const r = 0.15 + 0.75 * ph;
+        this.add.add(cx + ox, gy + 0.04, cz + oz, r, r, (0.4 + 0.3 * nf) * k * (1 - ph), FX_KIND.flatRing, 0, 0.55, 0.85, 1.2);
       }
       return;
     }
     if (plan.kind === 'blackout') {
-      // Darkness over the block (much stronger at night, when the lights should be on), lights that stutter back,
-      // and sparks at the blown transformer on the roof corner.
+      // [review-fix] Darkness over the block (much stronger at night, when the lights should be on), lights that stutter
+      // back, sparks at the blown transformer, and a bright amber work lamp that throws a warm pool on the street so
+      // the dead block reads at night: dark pool + a lit crew spot.
       if (plan.patch) {
-        this.alpha.add(cx, gy + 0.04, cz, inc.w / 2 + 1.6, inc.h / 2 + 1.6, (0.22 + 0.48 * nf) * k, FX_KIND.flatDisc, 0, 0.02, 0.02, 0.05);
+        this.alpha.add(cx, gy + 0.04, cz, inc.w / 2 + 1.6, inc.h / 2 + 1.6, Math.min(0.85, 0.3 + 0.55 * nf) * k, FX_KIND.flatDisc, 0, 0.01, 0.012, 0.03);
+        this.alpha.add(cx, gy + 0.042, cz, inc.w / 2 + 0.7, inc.h / 2 + 0.7, Math.min(0.85, 0.2 + 0.5 * nf) * k, FX_KIND.flatDisc, 0.4, 0.0, 0.0, 0.015);
         const fl = blackoutFlicker(t, inc.id);
         if (fl > 0) {
           this.add.add(cx, (info.base + info.top) * 0.5, cz, 0.45 * (inc.w + inc.h) * 0.5, 0.35, (0.08 + 0.3 * nf) * fl * k, FX_KIND.disc, 0, 1.6, 1.25, 0.6);
@@ -796,12 +805,18 @@ export class IncidentFx {
         const h1 = fxHash(inc.id, i, 81);
         const ph = (t * 2.3 + h1) % 1;
         const y = info.top + 0.05 + ph * 0.25;
-        this.add.add(sx + (h1 - 0.5) * 0.2 * ph, y, sz + (fxHash(inc.id, i, 82) - 0.5) * 0.2 * ph, 0.025, 0.025, (1 - ph) * 0.95, FX_KIND.ember, h1, 2.2, 2.0, 1.2);
+        const spx = sx + (h1 - 0.5) * 0.2 * ph;
+        const spz = sz + (fxHash(inc.id, i, 82) - 0.5) * 0.2 * ph;
+        this.add.add(spx, y, spz, 0.055, 0.055, (1 - ph) * 0.95, FX_KIND.ember, h1, 2.4, 2.1, 1.2);
+        this.add.add(spx, y, spz, 0.16, 0.16, (1 - ph) * (0.25 + 0.3 * nf), FX_KIND.disc, 0, 1.6, 1.0, 0.3);
       }
       if (inc.phase !== 'resolved') {
-        // amber warning lamp: the crew's job marker
+        // amber work lamp: the crew's job marker, with a warm pool on the ground and a halo
         const on = Math.sin(t * 7 + inc.id) > 0;
-        this.add.add(sx, info.top + 0.22, sz, 0.12, 0.12, on ? 0.8 : 0.15, FX_KIND.disc, 0, 2.2, 1.3, 0.2);
+        const lamp = on ? 1 : 0.35;
+        this.add.add(sx, info.top + 0.22, sz, 0.26, 0.26, 0.85 * lamp, FX_KIND.disc, 0, 2.2, 1.3, 0.2);
+        this.add.add(sx, info.top + 0.22, sz, 0.1, 0.1, 0.95 * lamp, FX_KIND.ember, 0.2, 2.6, 1.9, 0.7);
+        this.add.add(inc.x + inc.w - 0.1, gy + 0.045, inc.y + inc.h + 0.15, 1.0, 1.0, (0.08 + 0.3 * nf) * (0.55 + 0.45 * lamp), FX_KIND.flatDisc, 0, 1.5, 0.82, 0.22);
       }
       return;
     }

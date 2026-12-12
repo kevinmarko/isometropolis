@@ -167,7 +167,7 @@ describe('district identity: definitions', () => {
       expect(identityMoodDeltas(s, 3, 10, 5, 5)).toEqual({ culture: 0, fun: 0, air: 0, safety: 0, commute: 0 });
     }
     expect(DISTRICT_SPEC_DEFS.nightlife_quarter.summary).toContain('+15% nightlife income');
-    expect(DISTRICT_SPEC_DEFS.tech_office.summary).toContain('+25% local Gold & Lore');
+    expect(DISTRICT_SPEC_DEFS.tech_office.summary).toContain('The Lore district'); // [review-fix] it is the Lore district now, not +25% Gold & Lore
     expect(DISTRICT_SPEC_DEFS.agri_food.summary).toContain('+5 Land Value');
   });
 });

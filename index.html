@@ -867,7 +867,7 @@
                 <span>⚡ Pantheon &amp; Earth</span>
                 <button type="button" class="close-x" popovertarget="flyout-miracles" popovertargetaction="hide" aria-label="Close Pantheon flyout">✕</button>
               </div>
-              <div class="density-picker-card">
+              <div class="density-picker-card" id="earthworks-brush-card">
                 <span class="density-picker-lbl">Earthworks Brush Radius</span>
                 <div id="brush-size-toolbar" class="hud-toolbar density-btns" role="toolbar" focusgroup="toolbar wrap" aria-label="Terraform brush size">
                   <button type="button" data-brush-size="1" aria-pressed="true">1×1</button>
@@ -880,7 +880,7 @@
                 <button type="button" data-tool="lower_land" aria-pressed="false" title="Lower terrain / carve water (8⚡)"><span class="t-ico">🌊</span><span class="t-lbl">Lower</span></button>
                 <button type="button" data-tool="level_terrain" aria-pressed="false" title="Level terrain plateau to center elevation (8⚡)"><span class="t-ico">📏</span><span class="t-lbl">Level</span></button>
                 <button type="button" data-tool="smooth_slope" aria-pressed="false" title="Smooth terraced hillslopes (6⚡)"><span class="t-ico">〰️</span><span class="t-lbl">Smooth</span></button>
-                <button type="button" data-tool="carve_river" aria-pressed="false" title="Carve flowing river &amp; cliff waterfalls (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">River</span></button>
+                <button type="button" data-tool="carve_river" aria-pressed="false" title="Flowing river with cliff waterfalls (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">River</span></button>
                 <button type="button" data-tool="rain_cloud" aria-pressed="false" title="Summon Rain Cloud (C)"><span class="t-ico">🌧️</span><span class="t-lbl">Rain</span></button>
               </div>
               <details class="smart-subpalette">
@@ -906,10 +906,10 @@
                   <input type="range" id="sculpt-strength" min="10" max="100" step="5" value="60" aria-label="Sculpt brush strength in percent" />
                 </div>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Sculpt brushes" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="sculpt_river" aria-pressed="false" title="Drag a river as wide as the brush (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">River</span></button>
+                  <button type="button" data-tool="sculpt_river" aria-pressed="false" title="Carve a river: drag it as wide as the Sculpt brush width (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">Carve River</span></button>
                   <button type="button" data-tool="sculpt_cliff" aria-pressed="false" title="Raise a sheer ledge left of your drag, or a mesa on one click (12⚡)"><span class="t-ico">🧗</span><span class="t-lbl">Cliff</span></button>
-                  <button type="button" data-tool="sculpt_beach" aria-pressed="false" title="Turn the shore into sand and fill shallows (6⚡)"><span class="t-ico">🏖️</span><span class="t-lbl">Beach+</span></button>
-                  <button type="button" data-tool="sculpt_smooth" aria-pressed="false" title="Ease steep steps without moving the shoreline (6⚡)"><span class="t-ico">〰️</span><span class="t-lbl">Smooth+</span></button>
+                  <button type="button" data-tool="sculpt_beach" aria-pressed="false" title="Turn the shore into sand and fill shallows (6⚡)"><span class="t-ico">🏖️</span><span class="t-lbl">Make Beach</span></button>
+                  <button type="button" data-tool="sculpt_smooth" aria-pressed="false" title="Ease steep steps without moving the shoreline (6⚡)"><span class="t-ico">〰️</span><span class="t-lbl">Soften Land</span></button>
                 </div>
               </details>
               <!-- [/feat-worldgen-terraform] -->
@@ -1437,109 +1437,7 @@
           ></ul>
         </section>
 
-        <section class="modal-section">
-          <div class="slider-header">
-            <label for="city-tax-slider">Municipal Tax Rate (<span id="city-civ-name">Solaris</span>)</label>
-            <output id="city-tax-output" for="city-tax-slider" class="tax-output">9%</output>
-          </div>
-          <input
-            type="range"
-            id="city-tax-slider"
-            class="brand-slider"
-            min="4"
-            max="16"
-            step="1"
-            value="9"
-            aria-valuetext="9% — Balanced Standard"
-            style="--attr-min: 4; --attr-max: 16; --control-value: 9;"
-          />
-          <p id="city-tax-hint" class="city-subhint">Balanced civic levy · +0.0🪙/t tax · -0.0🪙/t ordinances</p>
-        </section>
-
-        <section class="modal-section">
-          <h3>Department Funding Allocations (50%–150%)</h3>
-          <div class="dept-budget-grid">
-            <div class="meter-card">
-              <div class="slider-header">
-                <label for="dept-slider-roadsTransit">🚌 Roads &amp; Transit</label>
-                <output id="dept-out-roadsTransit" for="dept-slider-roadsTransit" class="tax-output">100%</output>
-              </div>
-              <input
-                type="range"
-                id="dept-slider-roadsTransit"
-                class="brand-slider"
-                min="50"
-                max="150"
-                step="5"
-                value="100"
-                data-budget-dept="roadsTransit"
-                aria-valuetext="100% — Standard street &amp; transit funding"
-                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
-              />
-              <p class="city-subhint">Scales street capacity &amp; transit performance.</p>
-            </div>
-
-            <div class="meter-card">
-              <div class="slider-header">
-                <label for="dept-slider-firePolice">🚒 Fire &amp; Safety</label>
-                <output id="dept-out-firePolice" for="dept-slider-firePolice" class="tax-output">100%</output>
-              </div>
-              <input
-                type="range"
-                id="dept-slider-firePolice"
-                class="brand-slider"
-                min="50"
-                max="150"
-                step="5"
-                value="100"
-                data-budget-dept="firePolice"
-                aria-valuetext="100% — Standard fire &amp; precinct coverage"
-                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
-              />
-              <p class="city-subhint">Scales Fire Station &amp; Precinct protection radii.</p>
-            </div>
-
-            <div class="meter-card">
-              <div class="slider-header">
-                <label for="dept-slider-educationHealth">🎓 Schools &amp; Health</label>
-                <output id="dept-out-educationHealth" for="dept-slider-educationHealth" class="tax-output">100%</output>
-              </div>
-              <input
-                type="range"
-                id="dept-slider-educationHealth"
-                class="brand-slider"
-                min="50"
-                max="150"
-                step="5"
-                value="100"
-                data-budget-dept="educationHealth"
-                aria-valuetext="100% — Standard education &amp; clinic funding"
-                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
-              />
-              <p class="city-subhint">Scales School/University reach &amp; Hospital health.</p>
-            </div>
-
-            <div class="meter-card">
-              <div class="slider-header">
-                <label for="dept-slider-utilities">⚡ Water &amp; Power</label>
-                <output id="dept-out-utilities" for="dept-slider-utilities" class="tax-output">100%</output>
-              </div>
-              <input
-                type="range"
-                id="dept-slider-utilities"
-                class="brand-slider"
-                min="50"
-                max="150"
-                step="5"
-                value="100"
-                data-budget-dept="utilities"
-                aria-valuetext="100% — Standard utility &amp; sanitation funding"
-                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
-              />
-              <p class="city-subhint">Scales grid power output &amp; recycling radius.</p>
-            </div>
-          </div>
-        </section>
+        <!-- [review-fix] The old flat "Municipal Tax Rate" slider and the old "Department Funding Allocations" sliders were removed: City Budget (below) is the one place for taxes and funding. -->
 
         <section class="modal-section">
           <h3>Multi-Year City History Trends</h3>
@@ -1643,17 +1541,19 @@
           <div id="city-transit-manager-body"></div>
         </section>
 
-        <!-- [feat-budget-emergency] -->
+        <!-- [feat-budget-emergency] [review-fix] one City Budget group: month summary first, then Taxes and Service funding folds (drawn into #city-budget-body), then the Loans and bonds fold below -->
         <section class="modal-section" id="city-budget-section">
-          <h3>City Budget: Taxes, Service Funding &amp; Megaproject Bonds</h3>
+          <h3>City Budget: Taxes, Service Funding, Loans &amp; Bonds</h3>
           <div id="city-budget-body"></div>
+          <details class="budget-fold" id="city-loans-fold" data-fold="loans">
+            <summary><span class="budget-fold-title">Loans and bonds</span> <span class="budget-fold-sum insp-k" data-loans-summary></span></summary>
+            <div class="budget-fold-body">
+              <div data-budget-bonds></div>
+              <div id="city-finance-body"></div>
+            </div>
+          </details>
         </section>
         <!-- [/feat-budget-emergency] -->
-
-        <section class="modal-section" id="city-finance-section">
-          <h3>Municipal Bonds &amp; Credit Rating</h3>
-          <div id="city-finance-body"></div>
-        </section>
 
         <section class="modal-section" id="city-regional-section">
           <h3>Maritime Exports, Borders &amp; Cross-Civ Economy</h3>

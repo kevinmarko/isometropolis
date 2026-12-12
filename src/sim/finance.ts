@@ -56,6 +56,19 @@ export const BOND_TIERS: Record<MunicipalBond['tier'], BondTierDef> = {
   // [/feat-budget-emergency]
 };
 
+/**
+ * Credit rating from the city's means and its debt. [review-fix] Debt is judged against what the city can carry, not
+ * in absolute gold: `leverage` = debt still owed / (1500 + 60 ticks of tax income + a quarter of its cash and reserve,
+ * the cash part capped at 20,000), and `service` = bond installments per tick / tax income per tick. A rich, high-income
+ * city can take two or three megaprojects and stay at A or better (so the debt cap and the 3-bond limit are reachable);
+ * a small city with little income or cash drops below A after its first big bond. Missed payments still weigh heavily,
+ * and the rating recovers as bonds are paid down.
+ */
+export const CREDIT_LEVERAGE_BASE = 1500;
+export const CREDIT_LEVERAGE_TAX_TICKS = 60;
+export const CREDIT_LEVERAGE_CASH_SHARE = 0.25;
+export const CREDIT_LEVERAGE_CASH_CAP = 20000;
+
 export function computeCreditRating(
   civ: Civilization,
   sys?: CitySystemsReport
@@ -65,14 +78,27 @@ export function computeCreditRating(
     const remRatio = b.totalTicks > 0 ? Math.max(0, Math.min(1, b.remainingTicks / b.totalTicks)) : 0;
     return s + b.principal * remRatio + (b.arrears ?? 0) * 2;
   }, 0);
+  const installments = bonds.reduce((s, b) => s + (b.remainingTicks > 0 ? b.paymentPerTick : 0), 0);
   const missedTotal = bonds.reduce((s, b) => s + (b.missedPayments ?? 0), 0);
-  const taxIncome = sys?.taxGoldPerTick ?? civ.population * 0.1;
+  const taxIncome = Math.max(0, sys?.taxGoldPerTick ?? civ.population * 0.1);
   const health = civ.health;
+  const gold = Number.isFinite(civ.gold) ? Math.max(0, civ.gold) : 0;
+  const reserve = Math.max(0, civ.reserveFundGold ?? 0);
   let score = 70 + Math.min(25, taxIncome * 0.9) + (health - 65) * 0.4;
   if (civ.gold < 15) score -= 25;
-  score += Math.min(12, Math.floor(Math.max(0, civ.reserveFundGold ?? 0) / 80));
-  score -= totalDebt * 0.015;
-  score -= bonds.length * 6;
+  score += Math.min(12, Math.floor(reserve / 80));
+  score += Math.min(8, gold / 4000);
+  if (bonds.length > 0) {
+    const capacity =
+      CREDIT_LEVERAGE_BASE +
+      CREDIT_LEVERAGE_TAX_TICKS * taxIncome +
+      CREDIT_LEVERAGE_CASH_SHARE * Math.min(CREDIT_LEVERAGE_CASH_CAP, gold + reserve);
+    const leverage = totalDebt / Math.max(1, capacity);
+    const service = installments / Math.max(1, taxIncome);
+    score -= Math.min(30, leverage * 30);
+    score -= Math.min(30, service * 25);
+    score -= bonds.length * 3;
+  }
   score -= missedTotal * 14;
   if (score >= 92) return 'AAA';
   if (score >= 76) return 'AA';
@@ -163,7 +189,11 @@ export function canRefinanceBond(
   reason?: string;
 } {
   const rating = computeCreditRating(civ, sys);
-  const newRatePct = getEffectiveBondInterestPct(ctx, civ, bond.tier, sys);
+  // [review-fix] megaproject bonds are re-priced on the same rating x term rule they were issued on
+  const newRatePct =
+    bond.tier === 'grand_megaproject'
+      ? megaprojectInterestPct(ctx, rating, bond.totalTicks)
+      : getEffectiveBondInterestPct(ctx, civ, bond.tier, sys);
   const remainingRatio = bond.remainingTicks / Math.max(1, bond.totalTicks);
   const remainingPrincipal = bond.principal * remainingRatio;
   const closingFeeGold = Math.max(5, Math.round(remainingPrincipal * 0.03));
@@ -445,6 +475,31 @@ export const MEGAPROJECT_BOND_PROJECT_IDS: readonly MegaprojectBondProjectId[] =
   'airport',
 ];
 
+// [review-fix] Megaproject pricing: interest per year of term by rating (plus the macro cycle's bump), so a longer
+// bond costs more in total, and a one-off origination fee kept from the proceeds, so borrowing and repaying at once is
+// not free. Per year these stay below the old tiers (8.5-12 %/yr), which are short; in total a long megaproject at A
+// costs about what the old Megaproject tier does.
+export const MEGAPROJECT_APR_BY_RATING: Record<CreditRating, number> = { AAA: 4, AA: 5, A: 6.5, BBB: 8, Junk: 10 };
+export const MEGAPROJECT_ORIGINATION_FEE_PCT = 1.5;
+/** Ticks in a year for bond pricing (one game year at the default pace). */
+export const BOND_PRICING_YEAR_TICKS = 96;
+
+/** Total interest (in % of principal, over the whole term) a megaproject bond of `totalTicks` gets at `rating`. */
+export function megaprojectInterestPct(
+  ctx: Pick<WorldContext, 'macroCycle'> | undefined,
+  rating: CreditRating,
+  totalTicks: number
+): number {
+  const apr = Math.max(2, MEGAPROJECT_APR_BY_RATING[rating] + (ctx?.macroCycle?.bondRateDeltaPct ?? 0));
+  return Number(((apr * Math.max(1, totalTicks)) / BOND_PRICING_YEAR_TICKS).toFixed(2));
+}
+
+/** Gold kept from a megaproject bond's proceeds as the origination fee. */
+export function megaprojectOriginationFee(principal: number): number {
+  return Math.round((Math.max(0, principal) * MEGAPROJECT_ORIGINATION_FEE_PCT) / 100);
+}
+// [/review-fix]
+
 /** Lowest credit rating that may issue a Megaproject Bond. */
 export const MEGAPROJECT_CREDIT_FLOOR: CreditRating = 'A';
 /** Debt cap = this base + MEGAPROJECT_DEBT_CAP_TAX_TICKS ticks of tax income. */
@@ -479,15 +534,18 @@ export function quoteMegaprojectBond(
   totalRepay: number;
   debtAfter: number;
   debtCap: number;
+  /** [review-fix] Origination fee kept from the proceeds (the city receives principal - feeGold). */
+  feeGold: number;
 } {
   const project = MEGAPROJECT_BOND_PROJECTS[projectId] ?? MEGAPROJECT_BOND_PROJECTS.grand_works;
   const rating = computeCreditRating(civ, sys);
-  const ratePct = getEffectiveBondInterestPct(ctx, civ, 'grand_megaproject', sys);
+  const ratePct = megaprojectInterestPct(ctx, rating, project.totalTicks); // [review-fix] rating x term
+  const feeGold = megaprojectOriginationFee(project.principal);
   const totalRepay = project.principal * (1 + ratePct / 100);
   const paymentPerTick = Number((totalRepay / project.totalTicks).toFixed(2));
   const debtAfter = getTotalBondDebt(civ) + Math.round(totalRepay);
   const debtCap = megaprojectDebtCap(civ, sys);
-  const base = { rating, ratePct, paymentPerTick, totalRepay: Math.round(totalRepay), debtAfter, debtCap };
+  const base = { rating, ratePct, paymentPerTick, totalRepay: Math.round(totalRepay), debtAfter, debtCap, feeGold };
   if (!civ.isAlive) return { ok: false, reason: 'No active civilization found.', ...base };
   if ((civ.bonds ?? []).length >= 3) {
     return { ok: false, reason: 'Maximum of 3 active Municipal Bonds reached. Pay one off first.', ...base };
@@ -535,10 +593,10 @@ export function issueMegaprojectBond(
     project: projectId,
   };
   civ.bonds.push(bond);
-  civ.gold += project.principal;
+  civ.gold += project.principal - q.feeGold; // [review-fix] origination fee
   civ.creditRating = computeCreditRating(civ, sys);
   ctx.addChronicle(
-    `Issued ${project.label} for ${project.builds}: +${project.principal} gold at ${q.ratePct}%, repaid at ${q.paymentPerTick} gold a tick for ${project.totalTicks} ticks.`,
+    `Issued ${project.label} for ${project.builds}: +${project.principal - q.feeGold} gold (${project.principal} less a ${q.feeGold} gold fee) at ${q.ratePct}% over the term, repaid at ${q.paymentPerTick} gold a tick for ${project.totalTicks} ticks.`,
     'info',
     civ.capital ?? undefined
   );

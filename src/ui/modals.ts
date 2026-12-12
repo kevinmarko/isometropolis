@@ -1,6 +1,6 @@
 import { applyStopEdit, renderStopEditorHtml, type StopEdit } from '../render/routeQuery.ts';
 // [feat-budget-emergency]
-import { bindBudgetPanel, renderBudgetPanel } from './budgetPanel.ts';
+import { bindBudgetPanel, ratingAfterBondTier, ratingAfterText, ratingDrops, renderBudgetPanel } from './budgetPanel.ts';
 // [/feat-budget-emergency]
 import { TRANSIT_LINE_COLOR_SWATCHES, TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
@@ -18,13 +18,11 @@ import {
 import {
   BRIDGE_KIND_DEFS,
   BRIDGE_KIND_ORDER,
-  DEPARTMENT_BUDGET_DEFS,
   ERA_DEFS,
   MILITARY_STANCE_DEFS,
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   WAR_RELIC_ORDER,
-  createDefaultBudget,
   getUnitVeterancyRank,
   isViaductStation,
 } from '../sim/constants.ts';
@@ -97,6 +95,7 @@ import {
   CALENDAR_DEFAULTS,
   HISTORY_SAMPLE_TICKS,
   YEAR_LENGTH_PRESETS,
+  describeCalendarSpan, // [review-fix]
   formatGameDate,
   formatTicksAsRealTime,
   seasonForMonth,
@@ -186,7 +185,6 @@ import {
   CongestionPricingTier,
   Coord,
   DeityAspectId,
-  DepartmentBudgetId,
   DistrictArchTheme,
   DistrictPolicies,
   DistrictSpecialization,
@@ -405,10 +403,6 @@ export class ModalsController {
   private cityAppealSummary = document.getElementById('city-appeal-summary')!;
   private cityPillarsGrid = document.getElementById('city-pillars-grid')!;
   private cityRecommendationsList = document.getElementById('city-recommendations-list')!;
-  private cityCivName = document.getElementById('city-civ-name')!;
-  private cityTaxSlider = document.getElementById('city-tax-slider') as HTMLInputElement;
-  private cityTaxOutput = document.getElementById('city-tax-output') as HTMLOutputElement;
-  private cityTaxHint = document.getElementById('city-tax-hint')!;
   private progEmployment = document.getElementById('prog-employment') as HTMLProgressElement;
   private valEmployment = document.getElementById('val-employment')!;
   private progSupply = document.getElementById('prog-supply') as HTMLProgressElement;
@@ -442,6 +436,8 @@ export class ModalsController {
   private cityFinanceBody = document.getElementById('city-finance-body');
   // [feat-budget-emergency]
   private cityBudgetBody = document.getElementById('city-budget-body');
+  // [review-fix] the static "Loans and bonds" fold under City Budget (megaproject rows + the older bonds)
+  private cityLoansFold = document.getElementById('city-loans-fold');
   // [/feat-budget-emergency]
   private cityWorkforceBody = document.getElementById('city-workforce-body');
   private cityTourismBody = document.getElementById('city-tourism-curation-body');
@@ -524,27 +520,7 @@ export class ModalsController {
       });
     });
 
-    this.cityTaxSlider.addEventListener('input', () => {
-      const state = this.deps.getState();
-      const chosen = state.getChosenCiv();
-      const rate = state.setTaxRate(chosen.id, Number(this.cityTaxSlider.value));
-      this.renderCityHall();
-      this.deps.onStateMutated(`Municipal tax rate set to ${rate}%.`, 'click');
-    });
-
-    for (const slider of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-budget-dept]')) {
-      slider.addEventListener('input', () => {
-        const dept = slider.dataset.budgetDept as DepartmentBudgetId | undefined;
-        if (!dept) return;
-        const state = this.deps.getState();
-        const chosen = state.getChosenCiv();
-        const pct = state.setDepartmentBudget(chosen.id, dept, Number(slider.value));
-        const deptDef = DEPARTMENT_BUDGET_DEFS.find((d) => d.id === dept);
-        this.renderCityHall();
-        this.deps.onStateMutated(`${deptDef?.label ?? dept} budget set to ${pct}%.`, 'click');
-      });
-    }
-
+    // [review-fix] The old flat tax slider and the old department sliders were removed from City Hall: City Budget (budgetPanel.ts) is the one place.
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
       toggle.addEventListener('change', () => {
@@ -985,13 +961,17 @@ export class ModalsController {
     });
 
 // [feat-budget-emergency]
-    bindBudgetPanel(this.cityBudgetBody, {
-      getState: () => this.deps.getState(),
-      onChanged: (message, good) => {
-        this.renderCityHall();
-        this.deps.onStateMutated(message, good ? 'blessing' : 'click');
+    bindBudgetPanel(
+      this.cityBudgetBody,
+      {
+        getState: () => this.deps.getState(),
+        onChanged: (message, good) => {
+          this.renderCityHall();
+          this.deps.onStateMutated(message, good ? 'blessing' : 'click');
+        },
       },
-    });
+      this.cityLoansFold
+    );
     // [/feat-budget-emergency]
 
     this.cityFinanceBody?.addEventListener('click', (e) => {
@@ -1516,13 +1496,6 @@ export class ModalsController {
     const econ = computeEconomyBreakdown(state, chosen);
     const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });
     const sys = econ.systems;
-    const taxRate = Math.max(4, Math.min(16, Math.round(chosen.taxRate ?? 9)));
-    const taxTierLabel =
-      taxRate <= 6
-        ? 'Low Stimulus (Fast Growth)'
-        : taxRate <= 11
-          ? 'Balanced Standard'
-          : 'High Revenue (Slower Growth)';
 
     this.cityAppealBadge.textContent = `${attract.tierLabel} · ${attract.score}/100`;
     const moveInPhrase =
@@ -1570,36 +1543,6 @@ export class ModalsController {
         </li>`
       )
       .join('');
-
-    this.cityCivName.textContent = chosen.name;
-    this.cityTaxSlider.value = String(taxRate);
-    this.cityTaxSlider.style.setProperty('--attr-min', this.cityTaxSlider.min || '4');
-    this.cityTaxSlider.style.setProperty('--attr-max', this.cityTaxSlider.max || '16');
-    this.cityTaxSlider.style.setProperty('--control-value', String(taxRate));
-    this.cityTaxSlider.setAttribute(
-      'aria-valuetext',
-      `${taxRate}% — ${taxTierLabel} (+${sys.taxGoldPerTick.toFixed(1)} gold/tick)`
-    );
-    this.cityTaxOutput.textContent = `${taxRate}%`;
-    this.cityTaxHint.textContent = `${taxTierLabel} · +${sys.taxGoldPerTick.toFixed(1)} 🪙/t tax · -${sys.ordinanceUpkeepPerTick.toFixed(1)} 🪙/t ordinances & budget · -${sys.foodConsumedPerTick.toFixed(1)} 🌾/t food · Shortages: ${sys.unroadedBuildings} road · ${sys.unwateredBuildings} water · ${sys.unpoweredBuildings} power`;
-
-    const budget = { ...createDefaultBudget(), ...(chosen.budget ?? {}) };
-    for (const def of DEPARTMENT_BUDGET_DEFS) {
-      const pct = budget[def.id];
-      const slider = document.getElementById(`dept-slider-${def.id}`) as HTMLInputElement | null;
-      const output = document.getElementById(`dept-out-${def.id}`) as HTMLOutputElement | null;
-      if (slider) {
-        slider.value = String(pct);
-        slider.style.setProperty('--attr-min', slider.min || '50');
-        slider.style.setProperty('--attr-max', slider.max || '150');
-        slider.style.setProperty('--control-value', String(pct));
-        const tierDesc = pct < 90 ? 'Austerity funding' : pct > 110 ? 'Expanded funding' : 'Standard funding';
-        slider.setAttribute('aria-valuetext', `${pct}% — ${tierDesc} for ${def.label}`);
-      }
-      if (output) {
-        output.textContent = `${pct}%`;
-      }
-    }
 
     this.renderHistoryChart(state, chosen.name, sys.avgLandValue, sys.avgPollution, sys.avgTraffic, sys.transitPct);
 
@@ -1798,7 +1741,7 @@ export class ModalsController {
     }
 
     // [feat-budget-emergency]
-    renderBudgetPanel(this.cityBudgetBody, state);
+    renderBudgetPanel(this.cityBudgetBody, state, this.cityLoansFold);
     // [/feat-budget-emergency]
 
     if (this.cityFinanceBody) {
@@ -1815,7 +1758,11 @@ export class ModalsController {
           const def = BOND_TIERS[tier];
           const effRate = getEffectiveBondInterestPct(state, chosen, tier, sys);
           const disabled = rating === 'Junk' || bonds.length >= 3;
-          return `<button type="button" class="secondary-btn" data-bond-issue="${tier}" ${disabled ? 'disabled' : ''}>🏦 +${def.principal}🪙 (${effRate}% · ${def.totalTicks}t)</button>`;
+          // [review-fix] preview before the click: the rating the city would have after this loan (same rule as the real issue)
+          const after = disabled ? null : ratingAfterBondTier(state, chosen, sys, tier);
+          const cls = after === null ? '' : after === 'Junk' ? ' bond-preview--bad' : ratingDrops(rating, after) ? ' bond-preview--drop' : '';
+          const previewTxt = after === null ? '' : ratingAfterText(rating, after);
+          return `<button type="button" class="secondary-btn bond-btn" data-bond-issue="${tier}" ${disabled ? 'disabled' : ''} title="${esc(previewTxt)}"><span class="bond-btn-main">🏦 +${def.principal}🪙 (${effRate}% interest over ${esc(describeCalendarSpan(def.totalTicks, state.paceYearTicks))})</span>${previewTxt ? `<span class="bond-preview${cls}">${esc(previewTxt)}</span>` : ''}</button>`;
         })
         .join('');
       const bondsHtml =
@@ -1842,6 +1789,7 @@ export class ModalsController {
               })
               .join('')
           : '<div class="insp-k" style="margin-top:4px;">No active municipal bonds. Treasury debt is 0🪙.</div>';
+      // [review-fix] the three sector taxes live in City Budget > Taxes only; this card keeps just the land-value tax
       const mkTaxCtrl = (label: string, field: keyof TaxPolicy, val: number) => `
         <span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;">
           <span class="insp-k">${esc(label)}: <strong>${val}%</strong></span>
@@ -1858,13 +1806,10 @@ export class ModalsController {
         </div>
         <div class="regional-card" style="margin-bottom:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <strong>📊 Split Sector &amp; Land-Value Tax (LVT)</strong>
-            <span class="insp-k">Yield: <strong>+${sys.taxGoldPerTick.toFixed(1)}🪙/t</strong></span>
+            <strong>🗺️ Land-Value Tax (LVT)</strong>
+            <span class="insp-k">Home, shop and factory tax rates are set under Taxes, above.</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
-            ${mkTaxCtrl('🏠 Res', 'residentialTaxPct', taxPol.residentialTaxPct)}
-            ${mkTaxCtrl('🏪 Com', 'commercialTaxPct', taxPol.commercialTaxPct)}
-            ${mkTaxCtrl('🏭 Ind', 'industrialTaxPct', taxPol.industrialTaxPct)}
             ${mkTaxCtrl('🗺️ LVT', 'landValueTaxPct', taxPol.landValueTaxPct)}
           </div>
         </div>
@@ -4118,6 +4063,20 @@ export class ModalsController {
 
       ${this.renderSavedGamesSection(state)}
 
+      <!-- [review-fix] new-world picker moved up, right under Saved Games and above the pacing, crisis, calendar and scenario sections, so it is not buried at the bottom -->
+      <section class="modal-section">
+        <h3>Generate New ${MAP_SIZE}×${MAP_SIZE} World (${(MAP_SIZE * MAP_SIZE).toLocaleString()} Tiles)</h3>
+        <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-bottom:6px;" title="Untick for pure city building: your civilization alone, no computer players. Barbarian raids follow the Raids switch under Crises.">
+          <input type="checkbox" id="chk-new-world-rivals" ${newWorldRivals ? 'checked' : ''} />
+          <span>⚔️ Rival civilizations (computer players) on the maps below</span>
+        </label>
+        <div class="preset-grid">
+          <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
+          ${renderPresetCards() /* [feat-worldgen-terraform] picker with map thumbnails */}
+        </div>
+        <button type="button" id="btn-reroll-world-seed" class="mini-btn" style="margin-top:6px;" title="Roll a new map shape for every preset">🎲 New map shapes</button>
+      </section>
+
       <section class="modal-section">
         <h3>🛡️ Warfare &amp; Threat Pacing Mode</h3>
         ${
@@ -4199,18 +4158,6 @@ export class ModalsController {
         </div>
       </section>
 
-      <section class="modal-section">
-        <h3>Generate New ${MAP_SIZE}×${MAP_SIZE} World (${(MAP_SIZE * MAP_SIZE).toLocaleString()} Tiles)</h3>
-        <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-bottom:6px;" title="Untick for pure city building: your civilization alone, no computer players. Barbarian raids follow the Raids switch under Crises.">
-          <input type="checkbox" id="chk-new-world-rivals" ${newWorldRivals ? 'checked' : ''} />
-          <span>⚔️ Rival civilizations (computer players) on the maps below</span>
-        </label>
-        <div class="preset-grid">
-          <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
-          ${renderPresetCards() /* [feat-worldgen-terraform] picker with map thumbnails */}
-        </div>
-        <button type="button" id="btn-reroll-world-seed" class="mini-btn" style="margin-top:6px;" title="Roll a new map shape for every preset">🎲 New map shapes</button>
-      </section>
 
     `;
 

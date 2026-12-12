@@ -12,6 +12,11 @@
  * Nav lights (red port, green starboard, white tail) are baked into the model in the dynamic material's
  * self-coloured band 1.05..2.85, which the shader multiplies by the night factor, so they glow at night and are off in
  * daylight. The white wing strobes and the red belly beacon are LightDotPool flashes, emitted only at night.
+ *
+ * [review-fix] A third InstancedMesh draws a soft blob shadow under every plane (flat fan, vertex alpha falloff, fades
+ * with height) so planes sit on the apron and runway instead of floating. At night every operating airfield also emits
+ * its runway edge / threshold / connector lights as LightDotPool beacons (about 34 dots), which keep a minimum pixel
+ * size at gameplay zoom where the baked 0.02-unit lenses shrink to a pinpoint.
  */
 import * as THREE from 'three';
 import type { WorldState } from '../../sim/engine.ts';
@@ -21,7 +26,7 @@ import { MAP_SIZE, type Tile } from '../../types.ts';
 import { hash01, isWaterTile } from '../coords3d.ts';
 import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
-import { AIRFIELD_LAYOUT } from '../buildings/aviationBuildings.ts';
+import { AIRFIELD_LAYOUT, airfieldLightSpots, type AirfieldLightSpot } from '../buildings/aviationBuildings.ts';
 import { resolveRideLotFrame } from '../buildings/ridePaths.ts';
 import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.ts';
 import { VehicleGeoBuilder } from './models.ts';
@@ -41,6 +46,9 @@ export const AVIATION_LOD = { nearDist: 22 } as const;
 /** Seconds between tier re-evaluations from the cached airport tiles (power or road changes, no map scan). */
 export const AVIATION_TIER_REFRESH_SEC = 2;
 
+/** Runway light dot diameter (world units): just above the beacon threshold so it keeps a minimum pixel size. */
+const RUNWAY_LIGHT_SIZE = 0.037;
+
 const LIVERIES = [0x1d4ed8, 0xc42636, 0x0f766e, 0xd97706, 0x6d28d9, 0x0284c7] as const;
 
 const BODY = rgb('#eef1f4');
@@ -52,6 +60,46 @@ const WINDOWS = rgb('#2c3b4c');
 const NAV_RED = rgb('#ff2a2a');
 const NAV_GREEN = rgb('#28e35a');
 const NAV_WHITE = rgb('#ffffff');
+
+/** Radius of the plane shadow blob's ground footprint (x = span half, z = length half) before the height growth. */
+const SHADOW_HALF_X = 0.23;
+const SHADOW_HALF_Z = 0.25;
+const SHADOW_SEGMENTS = 14;
+/** Peak shadow strength on the ground and the height (world units) over which it fades down to SHADOW_MIN. */
+const SHADOW_MAX = 0.5;
+const SHADOW_MIN = 0.1;
+const SHADOW_FADE_HEIGHT = 0.9;
+
+/** Flat soft disc: centre vertex colour 1, rim 0 (the red channel is the shadow alpha, see shadowMaterial). */
+export function buildPlaneShadowGeo(): THREE.BufferGeometry {
+  const pos: number[] = [0, 0, 0];
+  const col: number[] = [1, 1, 1];
+  for (let i = 0; i < SHADOW_SEGMENTS; i++) {
+    const a = (i / SHADOW_SEGMENTS) * Math.PI * 2;
+    pos.push(Math.cos(a), 0, Math.sin(a));
+    col.push(0, 0, 0);
+  }
+  const idx: number[] = [];
+  for (let i = 0; i < SHADOW_SEGMENTS; i++) idx.push(0, 1 + ((i + 1) % SHADOW_SEGMENTS), 1 + i);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+function createShadowMaterial(): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, fog: false });
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = -2;
+  m.polygonOffsetUnits = -2;
+  // vColor = vertex colour x instance colour: its red channel is the alpha (soft rim x height fade).
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.a *= vColor.r;');
+  };
+  m.customProgramCacheKey = () => 'iso-plane-shadow-v1';
+  return m;
+}
 
 /** Near model: forward +Z, port (left) wing +X, length ~0.46, span ~0.44, wheels at y = 0. */
 export function buildAviationPlaneGeo(): THREE.BufferGeometry {
@@ -211,6 +259,8 @@ export class AviationPlanes3D {
   private readonly near: Pool;
   private readonly far: Pool;
   private readonly pools: readonly Pool[];
+  private readonly shadow: Pool;
+  private readonly shadowMat: THREE.MeshBasicMaterial;
   public readonly rescanGate = new RescanGate(100, LIVING_WORLD_RESCAN.minIntervalSec);
   /** Airport-structure tiles found by the last full scan (the tier refresh reads only these). */
   private readonly candidates: Tile[] = [];
@@ -231,6 +281,9 @@ export class AviationPlanes3D {
   private readonly _right = new THREE.Vector3();
   private readonly _up = new THREE.Vector3();
   private readonly _worldUp = new THREE.Vector3(0, 1, 0);
+  private readonly _shQuat = new THREE.Quaternion();
+  private readonly _shScale = new THREE.Vector3(1, 1, 1);
+  private readonly _lightSpots: readonly AirfieldLightSpot[] = airfieldLightSpots();
 
   constructor(root: THREE.Group) {
     this.group.name = 'aviation-planes-3d';
@@ -238,6 +291,22 @@ export class AviationPlanes3D {
     this.near = createPool(this.group, 'aviation-planes-near', buildAviationPlaneGeo(), AVIATION_PLANE_CAP);
     this.far = createPool(this.group, 'aviation-planes-far', buildAviationPlaneFarGeo(), AVIATION_PLANE_CAP);
     this.pools = [this.near, this.far];
+    // [review-fix] blob shadows (own material: black, alpha from the red channel of vertex x instance colour)
+    this.shadowMat = createShadowMaterial();
+    const shGeo = buildPlaneShadowGeo();
+    const shMesh = new THREE.InstancedMesh(shGeo, this.shadowMat, AVIATION_PLANE_CAP);
+    shMesh.name = 'aviation-plane-shadows';
+    shMesh.frustumCulled = false;
+    shMesh.castShadow = false;
+    shMesh.receiveShadow = false;
+    shMesh.renderOrder = 1;
+    shMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    shMesh.setColorAt(0, new THREE.Color(1, 1, 1));
+    if (shMesh.instanceColor) shMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    shMesh.count = 0;
+    shMesh.visible = false;
+    this.group.add(shMesh);
+    this.shadow = { mesh: shMesh, geo: shGeo, count: 0 };
   }
 
   public invalidate(): void {
@@ -322,9 +391,10 @@ export class AviationPlanes3D {
     this.rescan(state, time, deferRebuild, budget);
     this.near.count = 0;
     this.far.count = 0;
+    this.shadow.count = 0;
     if (cullR > 0) this.emitPlanes(time, Number.isFinite(nightFactor) ? nightFactor : 0, targetX, targetZ, cullR, emitter, farLod);
-    for (let i = 0; i < this.pools.length; i++) {
-      const p = this.pools[i];
+    for (let i = 0; i <= this.pools.length; i++) {
+      const p = i < this.pools.length ? this.pools[i] : this.shadow;
       p.mesh.count = p.count;
       p.mesh.visible = p.count > 0;
       if (p.count > 0) {
@@ -371,7 +441,41 @@ export class AviationPlanes3D {
         pool.mesh.setMatrixAt(idx, this._mat);
         pool.mesh.setColorAt(idx, this._col.setHex(LIVERIES[(i * 3 + k) % LIVERIES.length]));
         if (night > 0.15 && pool === this.near) this.emitNightLights(time, night, k, site.seed, wx, wy, wz, emitter);
+        this.emitShadow(site, wx, wz, wy - site.y0);
       }
+      if (night > 0.15 && dxs * dxs + dzs * dzs <= (cullR + 4) * (cullR + 4)) this.emitRunwayLights(site, night, emitter);
+    }
+  }
+
+  /** Soft blob under a plane: stays tight and dark on the ground, grows and fades as the plane climbs. */
+  private emitShadow(site: AviationSite, wx: number, wz: number, alt: number): void {
+    const sh = this.shadow;
+    if (sh.count >= AVIATION_PLANE_CAP) return;
+    const h = Math.max(0, alt - site.geom.runwayY);
+    const a = Math.max(SHADOW_MIN, SHADOW_MAX * (1 - h / SHADOW_FADE_HEIGHT));
+    const grow = 1 + h * 0.35;
+    const yaw = Math.atan2(this._fwd.x, this._fwd.z);
+    this._shQuat.setFromAxisAngle(this._worldUp, yaw);
+    this._shScale.set(SHADOW_HALF_X * grow, 1, SHADOW_HALF_Z * grow);
+    this._pos.set(wx, site.y0 + site.geom.runwayY + 0.006, wz);
+    this._mat.compose(this._pos, this._shQuat, this._shScale);
+    const idx = sh.count++;
+    sh.mesh.setMatrixAt(idx, this._mat);
+    sh.mesh.setColorAt(idx, this._col.setRGB(a, a, a));
+  }
+
+  /** Night: runway edge (amber), threshold (green) and connector (blue) lights as beacon-sized glow dots. */
+  private emitRunwayLights(site: AviationSite, night: number, emitter: DynamicEmitter): void {
+    const g = night > 1 ? 1 : night;
+    const y = site.y0 + site.geom.runwayY + 0.016;
+    const spots = this._lightSpots;
+    for (let i = 0; i < spots.length; i++) {
+      const sp = spots[i];
+      const wx = site.cx + sp.u * site.Ux + sp.v * site.Vx;
+      const wz = site.cz + sp.u * site.Uz + sp.v * site.Vz;
+      if (sp.kind === 'edge') emitter.emitLight(wx, y, wz, 1.5 * g, 1.1 * g, 0.5 * g, RUNWAY_LIGHT_SIZE);
+      else if (sp.kind === 'green') emitter.emitLight(wx, y, wz, 0.25 * g, 1.6 * g, 0.6 * g, RUNWAY_LIGHT_SIZE);
+      else emitter.emitLight(wx, y, wz, 0.2 * g, 0.7 * g, 1.6 * g, RUNWAY_LIGHT_SIZE);
     }
   }
 
@@ -436,11 +540,12 @@ export class AviationPlanes3D {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const p of this.pools) {
+    for (const p of [...this.pools, this.shadow]) {
       p.mesh.dispose();
       p.mesh.removeFromParent();
       p.geo.dispose();
     }
+    this.shadowMat.dispose();
     this.sites = [];
     this.candidates.length = 0;
     this.rescanGate.invalidate();

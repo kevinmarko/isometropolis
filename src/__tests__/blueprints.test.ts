@@ -280,6 +280,11 @@ describe('blueprint library (browser storage)', () => {
     expect(other.list()).toHaveLength(1);
     expect(other.list()[0].cells).toEqual(sample().cells);
     expect(other.importJson('this is not json').error).toBeTruthy();
+    // [review-fix] U1: the same export imported again adds nothing and says why
+    const again = other.importJson(json);
+    expect(again.added).toBe(0);
+    expect(again.duplicates).toBe(1);
+    expect(other.list()).toHaveLength(1);
     expect(parseLibraryJson('{"format":"isometropolis-blueprints","version":1,"blueprints":[1,"x",null]}').blueprints).toHaveLength(0);
   });
 

@@ -92,7 +92,7 @@ import { districtIdentityLandValue, isIdentitySpec } from './districtIdentity.ts
 import { isVacant } from './vacancy.ts';
 import { evaluateHazardResilience } from './disasters.ts';
 import { isNightlifeVenue, NIGHTLIFE_VENUE_DEFS } from './nightlife.ts';
-import { computeSplitTaxGoldPerTick } from './macroFinance.ts';
+import { computeFlatTaxGoldPerTick, computeSplitTaxGoldPerTick } from './macroFinance.ts'; // [review-fix] flat path
 import {
   evaluateCivWorkforceAndDemographics,
   getCivActiveWorkforce,
@@ -3274,7 +3274,7 @@ function emitStructureStamps(
       stampField(x, y, 2, lvBonusGrid, 14);
       break;
     case 'school': {
-      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth', 'education'); // [review-fix]
       eduStations.push({
         t,
         cx,
@@ -3287,7 +3287,7 @@ function emitStructureStamps(
       break;
     }
     case 'academy': {
-      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth', 'education'); // [review-fix]
       eduStations.push({
         t,
         cx,
@@ -3300,7 +3300,7 @@ function emitStructureStamps(
       break;
     }
     case 'library': {
-      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth', 'education'); // [review-fix]
       eduStations.push({
         t,
         cx,
@@ -3313,7 +3313,7 @@ function emitStructureStamps(
       break;
     }
     case 'science_hall': {
-      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth', 'education'); // [review-fix]
       eduStations.push({
         t,
         cx,
@@ -3326,7 +3326,7 @@ function emitStructureStamps(
       break;
     }
     case 'lecture_hall': {
-      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth', 'education'); // [review-fix]
       eduStations.push({
         t,
         cx,
@@ -3356,7 +3356,7 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 26 * pMult * campusLevelScale(lv));
       break;
     case 'university': {
-      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth', 'education'); // [review-fix]
       eduStations.push({
         t,
         cx,
@@ -6085,6 +6085,7 @@ export function evaluateCitySystems(
     const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
     const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
     const rStyle = getEffectiveRoadStyle(t);
+    // [review-fix] department budget only: the Transit funding slider no longer scales road capacity (budget.ts serviceFundingDeptMult)
     const rtBudgetMult = getDepartmentBudgetMult(owner, 'roadsTransit');
     const overpassMult = t.hasOverpass ? 1.42 : 1.0;
     // Capacity comes from the shared roadSpec (style + widening level + roundabout), relative to a level-1 street.
@@ -6714,7 +6715,7 @@ export function evaluateCitySystems(
           highValueTileCount: acc.highValueTileCount,
           retailMult,
         }).totalTaxGold
-      : safePop * (taxRate / 100) * 0.28 * (0.75 + retailMult * 0.25);
+      : computeFlatTaxGoldPerTick(safePop, taxRate, retailMult); // [review-fix] same base and collection curve as the split schedule
     const tollMult = ordinances.congestion_pricing ? 1.05 : 1;
     const taxGoldPerTick = Number((rawTaxGold * inclusionaryTaxMult * tollMult).toFixed(2));
 

@@ -44,6 +44,18 @@ export function isAirportStructure(st: StructureType): boolean {
   return PIECE_SET.has(st) || st === 'regional_airport' || st === 'international_airport';
 }
 
+/**
+ * [review-fix] True when building `st` on a tile that holds `existing` would silently demolish another airport piece
+ * (a Hangar clicked on an Airfield used to delete all eight runway tiles for the Hangar's 12 gold). Re-placing the same
+ * piece type keeps the old replace behaviour; every other building type keeps the generic replace rule.
+ */
+export function airportPieceOverlap(st: StructureType, existing: StructureType): boolean {
+  return st !== existing && isAirportStructure(st) && isAirportStructure(existing);
+}
+
+/** Message the placement preview shows when `airportPieceOverlap` blocks a site. */
+export const AIRPORT_OVERLAP_REASON = 'Overlaps another airport piece';
+
 /** Max box gap between linked pieces: 1 = touching (incl. diagonally), 2 = one tile between (e.g. a road). */
 export const AIRPORT_LINK_GAP = 2;
 
@@ -58,13 +70,27 @@ export const AIRPORT_TIER_LABELS: Record<AirportTier, string> = {
 export const AIRPORT_TOURISM_WEIGHT: Record<AirportTier, number> = { 0: 0, 1: 18, 2: 58, 3: 135 };
 
 /**
+ * [review-fix] Diminishing returns across modular airports: the best complex counts in full, the next ones less, so a
+ * second airport helps and a fifth is not worth building. A single airport keeps exactly its AIRPORT_TOURISM_WEIGHT.
+ */
+export const AIRPORT_STACK_FACTORS: readonly number[] = [1, 0.6, 0.35, 0.2];
+/** Factor for the fifth and every later modular airport. */
+export const AIRPORT_STACK_TAIL = 0.1;
+
+/** Factor for the n-th best (0-based) operating modular airport. */
+export function airportStackFactor(n: number): number {
+  return n < AIRPORT_STACK_FACTORS.length ? AIRPORT_STACK_FACTORS[n] : AIRPORT_STACK_TAIL;
+}
+
+/**
  * High-tech demand bonus: `cap * (1 - 0.5^tier)` gives +12.5%, +18.75%, +21.9% (each tier adds half of the last
  * step), so it diminishes and can never reach the cap however many airports a civ builds (tier is the best complex).
  */
 export const AIRPORT_TECH_DEMAND = { cap: 0.25 } as const;
 
 /** Runway noise: radius (tiles, Chebyshev, from the runway footprint), points per share of homes, and the cap. */
-export const AIRPORT_NOISE = { radius: 3, pointsPerShare: 30, maxPenalty: 6 } as const;
+/** (`homesForTwoThirds` is the e-folding count: at that many noisy homes the absolute penalty is 63 % of maxPenalty.) */
+export const AIRPORT_NOISE = { radius: 3, pointsPerShare: 30, maxPenalty: 6, homesForTwoThirds: 40 } as const;
 
 export interface AirportComplex {
   kind: 'modular' | 'regional_airport' | 'international_airport';
@@ -314,6 +340,17 @@ export function aviationArrivalWeight(civ: Pick<Civilization, 'aviation'> | unde
   return Number.isFinite(w) && w > 0 ? w : 0;
 }
 
+// [review-fix] Part of modularArrivalWeight that comes from international (tier 3) complexes. Kept beside the summary
+// (keyed by it) so the saved shape does not change; it is rebuilt with the summary every systems pass.
+const MODULAR_INTL_WEIGHT = new WeakMap<object, number>();
+/** Arrival weight of modular tier-3 complexes (after diminishing returns); tourism.ts rates it as international. */
+export function aviationIntlArrivalWeight(civ: Pick<Civilization, 'aviation'> | undefined | null): number {
+  const a = civ?.aviation;
+  if (!a) return 0;
+  const w = MODULAR_INTL_WEIGHT.get(a) ?? 0;
+  return Math.min(Number.isFinite(w) ? w : 0, aviationArrivalWeight(civ));
+}
+
 /** Operating modular complexes (added to the tourism report's active airport count). */
 export function aviationModularAirportCount(civ: Pick<Civilization, 'aviation'> | undefined | null): number {
   const n = civ?.aviation?.modularAirports ?? 0;
@@ -324,8 +361,12 @@ export function aviationModularAirportCount(civ: Pick<Civilization, 'aviation'> 
 export function aviationNoisePenalty(civ: Pick<Civilization, 'aviation'> | undefined | null): number {
   const a = civ?.aviation;
   if (!a || a.totalHomes <= 0 || a.noisyHomes <= 0) return 0;
-  const share = Math.min(1, a.noisyHomes / a.totalHomes);
-  return Math.min(AIRPORT_NOISE.maxPenalty, share * AIRPORT_NOISE.pointsPerShare);
+  const share = Math.min(1, a.noisyHomes / Math.max(1, a.totalHomes));
+  const byShare = share * AIRPORT_NOISE.pointsPerShare;
+  // [review-fix] The share-only penalty vanished in a big city (20 noisy homes of 1000 cost 0.6 points). Noisy homes
+  // now also count in absolute terms, saturating at maxPenalty: max * (1 - exp(-homes / homesForTwoThirds)).
+  const byCount = AIRPORT_NOISE.maxPenalty * (1 - Math.exp(-a.noisyHomes / AIRPORT_NOISE.homesForTwoThirds));
+  return Math.min(AIRPORT_NOISE.maxPenalty, Math.max(byShare, byCount));
 }
 
 function isHome(t: Tile): boolean {
@@ -360,13 +401,22 @@ export function refreshCivAviation(tiles: Tile[][], civ: Civilization, ownedTile
   let operatingAirports = 0;
   let modularAirports = 0;
   let modularArrivalWeight = 0;
+  let modularIntl = 0;
+  const modularTiers: AirportTier[] = [];
   for (const c of complexes) {
     if (c.tier <= 0) continue;
     operatingAirports++;
     if (c.kind === 'modular') {
       modularAirports++;
-      modularArrivalWeight += AIRPORT_TOURISM_WEIGHT[c.tier];
+      modularTiers.push(c.tier);
     }
+  }
+  // [review-fix] best complex first, each further one counts less (AIRPORT_STACK_FACTORS)
+  modularTiers.sort((a, b) => AIRPORT_TOURISM_WEIGHT[b] - AIRPORT_TOURISM_WEIGHT[a]);
+  for (let i = 0; i < modularTiers.length; i++) {
+    const w = AIRPORT_TOURISM_WEIGHT[modularTiers[i]] * airportStackFactor(i);
+    modularArrivalWeight += w;
+    if (modularTiers[i] === 3) modularIntl += w;
   }
   let totalHomes = 0;
   for (let i = 0; i < ownedTiles.length; i++) {
@@ -382,6 +432,7 @@ export function refreshCivAviation(tiles: Tile[][], civ: Civilization, ownedTile
     totalHomes,
   };
   civ.aviation = summary;
+  MODULAR_INTL_WEIGHT.set(summary, modularIntl); // [review-fix]
   return summary;
 }
 

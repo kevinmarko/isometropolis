@@ -26,6 +26,7 @@ import {
 } from '../types.ts';
 // [feat-budget-emergency]
 import { serviceFundingDeptMult } from './budget.ts';
+import type { ServiceFundingId } from '../types.ts'; // [review-fix]
 // [/feat-budget-emergency]
 
 export interface EraDef {
@@ -6185,13 +6186,15 @@ export function createDefaultBudget(): DepartmentBudget {
 
 export function getDepartmentBudgetMult(
   civ: Pick<Civilization, 'budget'> | undefined,
-  dept: DepartmentBudgetId
+  dept: DepartmentBudgetId,
+  /** [review-fix] The one service asking (police vs fire, education vs health); omitted = both sliders averaged. */
+  service?: ServiceFundingId
 ): number {
   const rawPct = civ?.budget?.[dept];
   const pct = typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : 100;
   // [feat-budget-emergency]
   // Per-service funding sliders (sim/budget.ts) scale the department on top; a civ without sliders is unchanged.
-  const fundMult = serviceFundingDeptMult(civ as Pick<Civilization, 'serviceFunding'> | undefined, dept);
+  const fundMult = serviceFundingDeptMult(civ as Pick<Civilization, 'serviceFunding'> | undefined, dept, service);
   if (fundMult !== 1) return Math.max(0.25, Math.min(1.75, Math.max(0.5, Math.min(1.5, pct / 100)) * fundMult));
   // [/feat-budget-emergency]
   return Math.max(0.5, Math.min(1.5, pct / 100));
@@ -6273,24 +6276,24 @@ export function getStructureServiceRadius(
   const rMult = lotRadiusMult(st, lotW, lotH);
   const transitDept = getDepartmentBudgetMult(civ, 'roadsTransit');
   switch (st) {
-    case 'hospital':
-      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'fire_station':
-      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow * rMult));
+    case 'hospital': // [review-fix] own slider
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'fire_station': // [review-fix] own slider
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice', 'fire') * grow * rMult));
     case 'police_station':
     case 'courthouse':
-    case 'citadel':
-      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow * rMult));
-    case 'school':
-      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'academy':
-      return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'library':
-      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'science_hall':
-      return Math.max(9, Math.round(15 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'lecture_hall':
-      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'citadel': // [review-fix] own slider
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice', 'police') * grow * rMult));
+    case 'school': // [review-fix] own slider
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
+    case 'academy': // [review-fix] own slider
+      return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
+    case 'library': // [review-fix] own slider
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
+    case 'science_hall': // [review-fix] own slider
+      return Math.max(9, Math.round(15 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
+    case 'lecture_hall': // [review-fix] own slider
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
     case 'campus_dorm':
       return Math.max(5, Math.round(8 * rMult));
     case 'student_union':
@@ -6301,8 +6304,8 @@ export function getStructureServiceRadius(
       return Math.max(4, Math.round(5 * rMult));
     case 'campus_field':
       return Math.max(5, Math.round(6 * rMult));
-    case 'university':
-      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'university': // [review-fix] own slider
+      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
     case 'park':
       return Math.max(3, Math.round(3 * rMult));
     case 'shrine':

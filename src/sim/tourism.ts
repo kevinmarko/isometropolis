@@ -10,7 +10,13 @@ import {
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 // [feat-aviation]
-import { aviationArrivalWeight, aviationModularAirportCount, refreshCivAviation } from './aviation.ts';
+import {
+  AIRPORT_TOURISM_WEIGHT,
+  aviationArrivalWeight,
+  aviationIntlArrivalWeight,
+  aviationModularAirportCount,
+  refreshCivAviation,
+} from './aviation.ts';
 // [/feat-aviation]
 import { computeActiveDealsEffects } from './deals.ts';
 import { getNightModifiers, getSeasonalTourismModifiers } from './seasons.ts';
@@ -1689,7 +1695,8 @@ export function evaluateCivTourism(
       // [feat-aviation] modular airfields share the airport channel's visitors on the inspector (arrivals come from
       // civ.aviation, see aviationArrivalWeight)
       case 'airfield':
-        if (t.powered) gatewayEntries.push({ tile: t, channel: 'airport', weight: 40 });
+        // [review-fix] was 40 here against 18 in the sim; one constant now (aviation.ts AIRPORT_TOURISM_WEIGHT)
+        if (t.powered) gatewayEntries.push({ tile: t, channel: 'airport', weight: AIRPORT_TOURISM_WEIGHT[1] });
         break;
       // [/feat-aviation]
       case 'international_airport':
@@ -2172,9 +2179,11 @@ export function evaluateCivTourism(
     airportArrivals;
 
   // Weighted Spend Quality (spendQualityMult ∈ [1.0, 1.55])
+  // [review-fix] modular tier-3 airports are international too (they were rated regional: 1.25 instead of 1.55)
+  const modularIntlRaw = Math.min(modularAirportRaw, aviationIntlArrivalWeight(civ));
   const intlAirportShare =
-    regionalAirportRaw + intlAirportRaw > 0
-      ? intlAirportRaw / (regionalAirportRaw + intlAirportRaw)
+    regionalAirportRaw + intlAirportRaw + modularAirportRaw > 0
+      ? (intlAirportRaw + modularIntlRaw) / (regionalAirportRaw + intlAirportRaw + modularAirportRaw)
       : 0;
   const intlAirportArrivals = Math.round(airportArrivals * intlAirportShare);
   const regionalAirportArrivals = Math.max(0, airportArrivals - intlAirportArrivals);

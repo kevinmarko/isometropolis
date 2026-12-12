@@ -241,8 +241,9 @@ describe('map presets: the originals did not drift', () => {
   for (const preset of ['archipelago_realms', 'volcanic_caldera'] as const) {
     it(`${preset} was tuned on purpose: it no longer matches main, and is pinned to the tuned output`, () => {
       const tuned: Record<string, Record<number, string>> = {
-        archipelago_realms: { 2026: '3a72b46d', 7: '7640ceeb' },
-        volcanic_caldera: { 2026: '3835f069', 7: 'b616147d' },
+        // [review-fix] re-pinned after islands were separated, harbours reshaped and the caldera rim rebuilt
+        archipelago_realms: { 2026: '88d49243', 7: 'ed1142d0' },
+        volcanic_caldera: { 2026: 'd022ab64', 7: '7b6e064e' },
       };
       for (const seed of [2026, 7]) {
         const fp = fingerprint(createWorldMap(preset, seed));
@@ -363,10 +364,40 @@ describe('map presets: the new maps have the right character', () => {
     expect(leftLand).toBe(true);
     expect(rightLand).toBe(true);
     expect(bay).toBeGreaterThan(30);
-    // The isthmus: land across the middle of the bay a little further north.
-    const isthmusRow = Math.round(MAP_SIZE * 0.46);
-    for (let x = Math.round(MAP_SIZE * 0.4); x < Math.round(MAP_SIZE * 0.6); x++) {
-      expect(m.tiles[isthmusRow][x].elevation).toBeGreaterThanOrEqual(1);
+    // The isthmus: a land bridge across the bay a little further north. [review-fix] It now arcs and narrows, so it is no
+    // longer one dead-straight row: every column between the arms has land somewhere in the band, and the land in that band
+    // joins both arms.
+    const x0 = Math.round(MAP_SIZE * 0.4);
+    const x1 = Math.round(MAP_SIZE * 0.6);
+    for (let x = x0; x < x1; x++) {
+      let hit = false;
+      for (let y = Math.round(MAP_SIZE * 0.36); y <= Math.round(MAP_SIZE * 0.58); y++) if (m.tiles[y][x].elevation >= 1) hit = true;
+      expect(hit).toBe(true);
+    }
+  });
+
+  it('Twin Peninsulas: the coasts are not ruler-straight (this was the first review finding on this map)', () => {
+    for (const seed of [SEED, 7, 99]) {
+      const m = map('twin_peninsula', seed);
+      // West arm, west coast: the first land tile from the west edge, over a long run of rows below the northern land.
+      const xs: number[] = [];
+      for (let y = Math.round(MAP_SIZE * 0.4); y <= Math.round(MAP_SIZE * 0.72); y++) {
+        for (let x = 0; x < MAP_SIZE; x++) {
+          if (m.tiles[y][x].elevation >= 1) {
+            xs.push(x);
+            break;
+          }
+        }
+      }
+      expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(6);
+      // No coast row repeats the same x for more than a short run (a ruler-straight edge repeats it for the whole run of rows).
+      let run = 1;
+      let longest = 1;
+      for (let i = 1; i < xs.length; i++) {
+        run = xs[i] === xs[i - 1] ? run + 1 : 1;
+        longest = Math.max(longest, run);
+      }
+      expect(longest).toBeLessThanOrEqual(20);
     }
   });
 });
@@ -402,5 +433,176 @@ describe('map presets: thumbnails', () => {
       seen.add(Array.from(px.slice(0, 4000)).join(','));
     }
     expect(seen.size).toBe(ALL.length);
+  });
+});
+
+// [review-fix] Findings from the art-director pass on the merged branch.
+describe('map presets: review fixes', () => {
+  const waterWithin = (tiles: MapGenResult['tiles'], x: number, y: number, r: number): boolean => {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < MAP_SIZE && ny < MAP_SIZE && tiles[ny][nx].elevation === 0) return true;
+      }
+    }
+    return false;
+  };
+
+  // Seeds on which the first version put all three capitals on one landmass (plus the two pinned seeds).
+  const ARCHIPELAGO_SEEDS = [2026, 7, 99, 4242, 12345, 16585, 31337, 49839, 75629];
+
+  it('Archipelago: every capital is on its own island (sand counts as land), each island big enough to play', () => {
+    for (const seed of ARCHIPELAGO_SEEDS) {
+      const m = map('archipelago_realms', seed);
+      const land = labelRegions(m.tiles, (t) => t.elevation >= 1);
+      const ids = m.spawns.map((s) => land.comp[s.y * MAP_SIZE + s.x]);
+      expect(new Set(ids).size).toBe(3);
+      for (const id of ids) {
+        expect(id).toBeGreaterThanOrEqual(0);
+        expect(land.sizes[id]).toBeGreaterThanOrEqual(600);
+      }
+    }
+  });
+
+  it('Archipelago: islands do not touch even corner to corner, and the capitals still share the sea', () => {
+    for (const seed of [2026, 99, 31337]) {
+      const m = map('archipelago_realms', seed);
+      // 8-connected flood fill of land from each capital: the other capitals must not be reachable.
+      const seen = new Uint8Array(MAP_SIZE * MAP_SIZE);
+      const reach = (from: { x: number; y: number }): Set<number> => {
+        const got = new Set<number>();
+        const stack = [from.y * MAP_SIZE + from.x];
+        seen.fill(0);
+        seen[stack[0]] = 1;
+        while (stack.length > 0) {
+          const p = stack.pop() as number;
+          got.add(p);
+          const px = p % MAP_SIZE;
+          const py = (p - px) / MAP_SIZE;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = px + dx;
+              const ny = py + dy;
+              if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+              const q = ny * MAP_SIZE + nx;
+              if (seen[q] || m.tiles[ny][nx].elevation < 1) continue;
+              seen[q] = 1;
+              stack.push(q);
+            }
+          }
+        }
+        return got;
+      };
+      for (let i = 0; i < 3; i++) {
+        const mine = reach(m.spawns[i]);
+        for (let j = 0; j < 3; j++) if (j !== i) expect(mine.has(m.spawns[j].y * MAP_SIZE + m.spawns[j].x)).toBe(false);
+      }
+      const water = labelRegions(m.tiles, isWaterTile);
+      const seas = m.spawns.map((s) => {
+        const n = nearestSea(m.tiles, water, s, 60);
+        return n ? water.comp[n.y * MAP_SIZE + n.x] : -1;
+      });
+      expect(seas[0]).toBeGreaterThanOrEqual(0);
+      expect(new Set(seas).size).toBe(1);
+    }
+  });
+
+  it('Harbours: a carved basin is an oval with a deep core and a graded sandy shore, not a keyhole inside square slabs', () => {
+    let checked = 0;
+    for (const preset of ['archipelago_realms', 'volcanic_caldera'] as const) {
+      const m = map(preset);
+      for (const s of m.spawns) {
+        // A capital that needed a harbour has open water 5 to 12 tiles away; look at the shore around it.
+        let deepNear = 0;
+        let sandRing = 0;
+        let shallowNear = 0;
+        let wall = 0;
+        for (let dy = -14; dy <= 14; dy++) {
+          for (let dx = -14; dx <= 14; dx++) {
+            const x = s.x + dx;
+            const y = s.y + dy;
+            if (x < 1 || y < 1 || x >= MAP_SIZE - 1 || y >= MAP_SIZE - 1) continue;
+            const t = m.tiles[y][x];
+            if (t.terrain === 'deep_water') deepNear++;
+            if (t.terrain === 'water') shallowNear++;
+            if (t.terrain === 'sand' && t.elevation === 1) sandRing++;
+            // A wall: a land tile two or more levels above a land tile next to it, within three tiles of water (the old
+            // harbour ring forced a flat slab against whatever stood there).
+            if (t.elevation >= 1 && waterWithin(m.tiles, x, y, 3)) {
+              for (const [ox, oy] of [[1, 0], [0, 1]] as const) {
+                const n = m.tiles[y + oy][x + ox];
+                if (n.elevation >= 1 && Math.abs(n.elevation - t.elevation) >= 2) wall++;
+              }
+            }
+          }
+        }
+        if (deepNear + shallowNear < 20) continue;
+        checked++;
+        expect(sandRing).toBeGreaterThan(8);
+        expect(deepNear).toBeGreaterThanOrEqual(8);
+        expect(wall).toBeLessThanOrEqual(3);
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(5);
+  });
+
+  it('Alpine Fjords: elevation 4 sits along one long crest, with hills on the flanks (so a snow line by elevation reads)', () => {
+    for (const seed of [SEED, 7]) {
+      const m = map('alpine_fjord', seed);
+      const peaks = labelRegions(m.tiles, (t) => t.elevation === 4);
+      const total = peaks.sizes.reduce((x, y) => x + y, 0);
+      expect(total).toBeGreaterThan(1200);
+      // The crest is a few long runs of peaks (saddles at elevation 3 split it): three regions hold nearly all of them,
+      // and together they run most of the way north to south.
+      const top3 = [...peaks.sizes].sort((p, q) => q - p).slice(0, 3).reduce((x, y) => x + y, 0);
+      expect(top3 / total).toBeGreaterThan(0.9);
+      let minY = MAP_SIZE;
+      let maxY = 0;
+      for (let y = 0; y < MAP_SIZE; y++) {
+        for (let x = 0; x < MAP_SIZE; x++) {
+          if (peaks.comp[y * MAP_SIZE + x] >= 0) {
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+          }
+        }
+      }
+      expect(maxY - minY).toBeGreaterThan(MAP_SIZE * 0.55);
+      let hills = 0;
+      let shoulders = 0;
+      for (const row of m.tiles) {
+        for (const t of row) {
+          if (t.elevation === 2) hills++;
+          if (t.elevation === 3) shoulders++;
+        }
+      }
+      expect(hills).toBeGreaterThan(shoulders * 2);
+    }
+  });
+
+  it('Caldera: a crater lake of 150 to 250 tiles, a flat floor, then a steep rim that reaches elevation 4 all round', () => {
+    for (const seed of [SEED, 7]) {
+      const m = map('volcanic_caldera', seed);
+      const half = MAP_SIZE / 2;
+      let lava = 0;
+      for (const row of m.tiles) for (const t of row) if (t.terrain === 'lava') lava++;
+      expect(lava).toBeGreaterThanOrEqual(150);
+      expect(lava).toBeLessThanOrEqual(250);
+      // Walk outward along many directions: floor (elevation 1) near the lake, a climb to 4 within a few tiles at the rim.
+      let rimRays = 0;
+      let rays = 0;
+      for (let k = 0; k < 48; k++) {
+        const a = (k / 48) * Math.PI * 2;
+        const at = (r: number) => m.tiles[Math.round(half + Math.sin(a) * r)][Math.round(half + Math.cos(a) * r)];
+        rays++;
+        let peak = 0;
+        for (let r = 20; r <= 36; r++) peak = Math.max(peak, at(r).elevation);
+        if (peak === 4) rimRays++;
+        // Inside the rim the floor is flat.
+        if (at(18).terrain !== 'lava') expect(at(18).elevation).toBe(1);
+      }
+      // Three passes cut the rim, everywhere else it is elevation 4.
+      expect(rimRays / rays).toBeGreaterThan(0.6);
+    }
   });
 });

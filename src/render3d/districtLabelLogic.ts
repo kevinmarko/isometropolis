@@ -166,3 +166,34 @@ export function pickLabel(shown: readonly (LabelBox & { alpha: number })[], px: 
   }
   return null;
 }
+
+// [review-fix] L1: a label that would sit on a burning building is ghosted so the fire stays readable.
+/** Opacity cap for a label that overlaps an active incident (fire, crime, ...). */
+export const LABEL_INCIDENT_ALPHA = 0.25;
+
+/** An active incident on screen: its anchor (CSS px) and how far its flames / smoke reach from it. */
+export interface IncidentSpot {
+  sx: number;
+  sy: number;
+  /** Half width (px). */
+  rx: number;
+  /** Reach above the anchor (px, flames and smoke rise). */
+  up: number;
+  /** Reach below the anchor (px). */
+  down: number;
+}
+
+/** True when the label rectangle touches any incident's footprint (anchor +- radii). */
+export function labelOverlapsIncident(b: Pick<LabelBox, 'cx' | 'cy' | 'w' | 'h'>, spots: readonly IncidentSpot[]): boolean {
+  for (const s of spots) {
+    if (Math.abs(b.cx - s.sx) >= b.w / 2 + s.rx) continue;
+    if (b.cy + b.h / 2 <= s.sy - s.up || b.cy - b.h / 2 >= s.sy + s.down) continue;
+    return true;
+  }
+  return false;
+}
+
+/** The opacity a label heads for: `target`, capped at LABEL_INCIDENT_ALPHA while it overlaps an incident. */
+export function incidentAdjustedAlpha(target: number, overlapsIncident: boolean): number {
+  return overlapsIncident ? Math.min(target, LABEL_INCIDENT_ALPHA) : target;
+}

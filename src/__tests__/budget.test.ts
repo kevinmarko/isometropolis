@@ -16,12 +16,13 @@ import {
   normalizeServiceFunding,
   parkDrynessBucket,
   serviceFundingDeptMult,
+  setKnownServiceCounts,
   taxDemandPull,
   taxHappinessDelta,
   taxRevenueFactor,
   taxRevenueIndex,
 } from '../sim/budget.ts';
-import { getServiceBuildingCounts, stepBudgetTick } from '../sim/budgetSystem.ts';
+import { getServiceBuildingCounts, sicknessDrainPerTick, stepBudgetTick } from '../sim/budgetSystem.ts';
 import { getDepartmentBudgetMult, getStructureDensityTier, getStructureZoneCategory, STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import { respondersPerStation, responderEfficiency } from '../sim/emergencyResponse.ts';
@@ -29,11 +30,15 @@ import {
   BOND_TIERS,
   MEGAPROJECT_BOND_PROJECTS,
   issueBond,
+  computeCreditRating,
   issueMegaprojectBond,
+  megaprojectInterestPct,
+  megaprojectOriginationFee,
   meetsCreditFloor,
+  payoffBond,
   quoteMegaprojectBond,
 } from '../sim/finance.ts';
-import { computeSplitTaxGoldPerTick, normalizeTaxPolicy } from '../sim/macroFinance.ts';
+import { computeFlatTaxGoldPerTick, computeSplitTaxGoldPerTick, normalizeTaxPolicy } from '../sim/macroFinance.ts';
 import { tileSig } from '../render3d/renderer3d.ts';
 import { computeDetailedRciDemand } from '../sim/civAi.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
@@ -318,7 +323,8 @@ describe('megaproject bonds', () => {
     const before = civ.gold;
     const res = issueMegaprojectBond(w, 'theme_park');
     expect(res.ok).toBe(true);
-    expect(civ.gold).toBe(before + MEGAPROJECT_BOND_PROJECTS.theme_park.principal);
+    // [review-fix] the city receives the principal less the origination fee
+    expect(civ.gold).toBe(before + MEGAPROJECT_BOND_PROJECTS.theme_park.principal - megaprojectOriginationFee(MEGAPROJECT_BOND_PROJECTS.theme_park.principal));
     expect(res.bond?.tier).toBe('grand_megaproject');
     expect(res.bond?.project).toBe('theme_park');
     expect(res.bond!.principal).toBeGreaterThan(BOND_TIERS.megaproject.principal);
@@ -377,5 +383,108 @@ describe('budget save / load', () => {
     const lc = loaded.getChosenCiv();
     expect(lc.serviceFunding).toBeUndefined();
     expect(getDepartmentBudgetMult(lc, 'firePolice')).toBe(getDepartmentBudgetMult({ budget: lc.budget }, 'firePolice'));
+  });
+});
+
+// [review-fix] Phase 2 economy review (S1): one tax rule, separate sliders, coverage-scaled needs, credit by means.
+describe('economy review fixes', () => {
+  const inputs = { population: 3000, comJobs: 300, indJobs: 200, goodsProduced: 100, avgLandValue: 40, retailMult: 1 };
+  const split = (r: number, c = r, i = r) =>
+    computeSplitTaxGoldPerTick({ taxRate: 9, taxPolicy: normalizeTaxPolicy({ residentialTaxPct: r, commercialTaxPct: c, industrialTaxPct: i, landValueTaxPct: 0 }, 9) } as Civilization, inputs);
+
+  it('a flat rate earns exactly what the same rate on all three sliders earns, Laffer curve included', () => {
+    for (const r of [4, 9, 12, 13, 16]) {
+      expect(computeFlatTaxGoldPerTick(inputs.population, r, inputs.retailMult)).toBeCloseTo(split(r).totalTaxGold, 1);
+    }
+    expect(computeFlatTaxGoldPerTick(3000, 16, 1)).toBeLessThan(computeFlatTaxGoldPerTick(3000, 13, 1));
+  });
+
+  it('the shop and factory sliders each move their own income visibly', () => {
+    const base = split(9);
+    expect(split(9, 13, 9).comTaxGold - base.comTaxGold).toBeGreaterThan(base.totalTaxGold * 0.04);
+    expect(split(9, 9, 13).indTaxGold - base.indTaxGold).toBeGreaterThan(base.totalTaxGold * 0.03);
+    expect(split(9, 16, 9).comTaxGold).toBeLessThan(split(9, 13, 9).comTaxGold);
+  });
+
+  it('flat-rate civs feel taxes too; police, fire, education and health are separate dials', () => {
+    const needs = () => [
+      { id: 'homes', score: 60, detail: '' },
+      { id: 'jobs', score: 60, detail: '' },
+    ];
+    const hi = needs();
+    applyBudgetToNeeds({ taxRate: 16 }, hi);
+    expect(hi[0].score).toBeLessThan(60);
+    expect(hi[1].score).toBeLessThan(60);
+    const civ = { budget: undefined, serviceFunding: { ...createDefaultServiceFunding(), police: 0 } } as unknown as Civilization;
+    expect(getDepartmentBudgetMult(civ, 'firePolice', 'fire')).toBe(1);
+    expect(getDepartmentBudgetMult(civ, 'firePolice', 'police')).toBeCloseTo(0.4);
+    civ.serviceFunding = { ...createDefaultServiceFunding(), health: 0 };
+    expect(getDepartmentBudgetMult(civ, 'educationHealth', 'education')).toBe(1);
+    expect(getDepartmentBudgetMult(civ, 'educationHealth', 'health')).toBeCloseTo(0.4);
+    civ.serviceFunding = { ...createDefaultServiceFunding(), transit: 0 };
+    expect(getDepartmentBudgetMult(civ, 'roadsTransit')).toBe(1); // no hidden road-capacity effect
+  });
+
+  it('funding moves a need only for services the city has', () => {
+    const mk = () => [
+      { id: 'safety', score: 60, detail: '' },
+      { id: 'green', score: 60, detail: '' },
+      { id: 'commute', score: 60, detail: '' },
+    ];
+    const civ = { serviceFunding: { ...createDefaultServiceFunding(), police: 150, fire: 150, parks: 150, transit: 0 } };
+    const none = mk();
+    applyBudgetToNeeds(civ, none, emptyServiceCounts());
+    expect(none.map((n) => n.score)).toEqual([60, 60, 60]);
+    const some = mk();
+    setKnownServiceCounts(civ, { ...emptyServiceCounts(), police: 2, fire: 2, parks: 6, transit: 2 });
+    applyBudgetToNeeds(civ, some);
+    expect(some[0].score).toBeGreaterThan(60);
+    expect(some[1].score).toBeGreaterThan(60);
+    expect(some[2].score).toBeLessThan(60);
+  });
+
+  it('underfunded health holds civic health down instead of washing out', () => {
+    expect(sicknessDrainPerTick(100)).toBe(0);
+    expect(sicknessDrainPerTick(50)).toBe(0);
+    expect(sicknessDrainPerTick(0)).toBeGreaterThan(sicknessDrainPerTick(25));
+  });
+
+  it('credit follows the means: a rich city keeps A or better after two megaprojects, a poor one falls below A after one', () => {
+    const w = new WorldState();
+    const civ = w.getChosenCiv();
+    civ.bonds = [];
+    civ.isAlive = true;
+    civ.health = 100;
+    civ.gold = 90000;
+    civ.reserveFundGold = 0;
+    const rich = { taxGoldPerTick: 100 } as never;
+    expect(computeCreditRating(civ, rich)).toBe('AAA');
+    expect(issueMegaprojectBond(w, 'grand_works', rich).ok).toBe(true);
+    expect(issueMegaprojectBond(w, 'stadium', rich).ok).toBe(true);
+    expect(['AAA', 'AA', 'A']).toContain(computeCreditRating(civ, rich));
+
+    const w2 = new WorldState();
+    const poor = w2.getChosenCiv();
+    poor.bonds = [];
+    poor.isAlive = true;
+    poor.health = 95;
+    poor.gold = 4000;
+    poor.reserveFundGold = 0;
+    const small = { taxGoldPerTick: 20 } as never;
+    expect(issueMegaprojectBond(w2, 'grand_works', small).ok).toBe(true);
+    expect(['BBB', 'Junk']).toContain(computeCreditRating(poor, small));
+  });
+
+  it('megaproject interest grows with the term and worse credit, and issue-then-repay costs the fee', () => {
+    expect(megaprojectInterestPct(undefined, 'AAA', 240)).toBeGreaterThan(megaprojectInterestPct(undefined, 'AAA', 150));
+    expect(megaprojectInterestPct(undefined, 'A', 150)).toBeGreaterThan(megaprojectInterestPct(undefined, 'AAA', 150));
+    const w = new WorldState();
+    const civ = w.getChosenCiv();
+    setCredit(civ, 'good');
+    const g0 = civ.gold;
+    const r = issueMegaprojectBond(w, 'grand_works');
+    expect(r.ok).toBe(true);
+    expect(payoffBond(w, r.bond!.id).ok).toBe(true);
+    expect(g0 - civ.gold).toBe(megaprojectOriginationFee(2500));
   });
 });

@@ -379,36 +379,65 @@ export interface SplitTaxBreakdown {
   lvtGold: number;
 }
 
+// [review-fix] One income rule for both tax paths.
+/** Gold actually collected from `base` at `rate` % (budget.ts taxRevenueFactor: all of it up to 12 %, less above). */
+export function collectTaxGold(base: number, rate: number): number {
+  const r = clamp(Number.isFinite(rate) ? rate : 9, 4, 16);
+  return Math.max(0, base) * (r / 100) * taxRevenueFactor(r);
+}
+
+/** The city's taxable base per tick (before the rate): population x 0.28, lifted by retail activity. */
+export function taxIncomeBase(population: number, retailMult: number): number {
+  return Math.max(0, population) * 0.28 * (0.75 + Math.max(0, retailMult) * 0.25);
+}
+
+/**
+ * How the taxable base splits between homes, shops and factories. Businesses carry 30 % of it once they employ anyone,
+ * rising to 45 % as jobs approach 30 % of the population; shops and factories divide that by their job counts, pulled
+ * toward an even split (so a sector with a few jobs still has a base worth taxing). A sector with no jobs has no base.
+ * The three shares always add up to 1, so one rate on all three sliders earns exactly the flat rate.
+ */
+export function taxSectorShares(
+  population: number,
+  comJobs: number,
+  indJobs: number
+): { res: number; com: number; ind: number } {
+  const pop = Math.max(0, population);
+  const c = Math.max(0, comJobs);
+  const i = Math.max(0, indJobs);
+  const jobs = c + i;
+  if (jobs <= 0 || pop <= 0) return { res: 1, com: 0, ind: 0 };
+  const biz = 0.3 + 0.15 * Math.min(1, jobs / (pop * 0.3));
+  let comFrac = 0.2 + 0.6 * (c / jobs);
+  if (c === 0) comFrac = 0;
+  if (i === 0) comFrac = 1;
+  return { res: 1 - biz, com: biz * comFrac, ind: biz * (1 - comFrac) };
+}
+
+/** Tax gold per tick at one flat rate (a civ without a split schedule): the same rule as the split schedule. */
+export function computeFlatTaxGoldPerTick(population: number, rate: number, retailMult: number): number {
+  return Number(collectTaxGold(taxIncomeBase(population, retailMult), rate).toFixed(2));
+}
+// [/review-fix]
+
 export function computeSplitTaxGoldPerTick(
   civ: Civilization,
   inputs: SplitTaxInputs
 ): SplitTaxBreakdown {
   const policy = normalizeTaxPolicy(civ.taxPolicy, civ.taxRate ?? 9);
   const pop = Math.max(0, inputs.population);
-  const comJobs = Math.max(0, inputs.comJobs);
-  const indJobs = Math.max(0, inputs.indJobs);
-  const goodsProduced = Math.max(0, inputs.goodsProduced);
-  const retailMult = Math.max(0, inputs.retailMult);
   const excessLv = Math.max(0, inputs.avgLandValue - 50);
   const hvTiles = Math.max(0, inputs.highValueTileCount ?? 0);
 
-  const baselinePopBase = pop * 0.28 * (0.75 + retailMult * 0.25);
-  const jobShare =
-    pop > 0 && (comJobs > 0 || indJobs > 0)
-      ? Math.min(0.55, (comJobs + indJobs) / Math.max(1, pop * 1.1))
-      : 0;
-
-  const resBase = baselinePopBase * (1 - jobShare);
-  const comBase = comJobs > 0 ? comJobs * 0.24 * (0.65 + retailMult * 0.35) : 0;
-  const indBase =
-    indJobs > 0 ? indJobs * 0.21 + Math.min(indJobs * 0.12, goodsProduced * 0.06) : 0;
-
-  // [feat-budget-emergency]
-  // Collection curve (sim/budget.ts taxRevenueFactor): exactly 1 up to 12 %; above it revenue peaks at 13 %, then falls.
-  const resTaxGold = Number((resBase * (policy.residentialTaxPct / 100) * taxRevenueFactor(policy.residentialTaxPct)).toFixed(2));
-  const comTaxGold = Number((comBase * (policy.commercialTaxPct / 100) * taxRevenueFactor(policy.commercialTaxPct)).toFixed(2));
-  const indTaxGold = Number((indBase * (policy.industrialTaxPct / 100) * taxRevenueFactor(policy.industrialTaxPct)).toFixed(2));
-  // [/feat-budget-emergency]
+  // [review-fix] The flat path's base, split into sector shares (taxSectorShares), each sector taxed at its own rate on
+  // the same collection curve (collectTaxGold). Shops and factories now have a base worth taxing, so their sliders move
+  // income visibly, and equal rates earn exactly what the flat rate earns. (`goodsProduced` no longer adds to the base.)
+  const base = taxIncomeBase(pop, inputs.retailMult);
+  const shares = taxSectorShares(pop, inputs.comJobs, inputs.indJobs);
+  const resTaxGold = Number(collectTaxGold(base * shares.res, policy.residentialTaxPct).toFixed(2));
+  const comTaxGold = Number(collectTaxGold(base * shares.com, policy.commercialTaxPct).toFixed(2));
+  const indTaxGold = Number(collectTaxGold(base * shares.ind, policy.industrialTaxPct).toFixed(2));
+  // [/review-fix]
 
   const lvtBase = excessLv * (0.4 + pop * 0.012 + hvTiles * 0.035);
   const lvtGold =

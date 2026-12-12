@@ -271,7 +271,40 @@ function smoothBrush(ctx: Ctx): void {
     // Smoothing never turns land into sea or the reverse; the beach and river brushes own the shoreline.
     if (cur > 0 && next < 1) next = 1;
     if (cur === 0) next = 0;
-    if (next !== cur) {
+    // [review-fix] A single-level step is as smooth as whole levels get, so the plain average above leaves foothills
+    // alone (a hard stroke changed nothing and still looked like it had worked). At high strength the brush also rounds
+    // the corners of a step: one level up in a concave notch, one level down on a convex nose, but only where that
+    // strictly lowers the tile's roughness against its eight neighbours (judged on the live ground, tile by tile, so the
+    // total roughness can only fall and repeated strokes still come to rest).
+    if (next === cur && cur > 0 && ctx.strength >= 0.85 && w >= 0.3) {
+      const live = ctx.tiles[y][x].elevation;
+      let mean = 0;
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if ((dx === 0 && dy === 0) || !inBounds(x + dx, y + dy)) continue;
+          mean += ctx.tiles[y + dy][x + dx].elevation;
+          count++;
+        }
+      }
+      mean /= Math.max(1, count);
+      const dir = mean > live + 0.1 ? 1 : mean < live - 0.1 ? -1 : 0;
+      const cand = live + dir;
+      if (dir !== 0 && cand >= 1 && cand <= 4) {
+        let rough = 0;
+        let roughCand = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if ((dx === 0 && dy === 0) || !inBounds(x + dx, y + dy)) continue;
+            const ne = ctx.tiles[y + dy][x + dx].elevation;
+            rough += Math.abs(live - ne);
+            roughCand += Math.abs(cand - ne);
+          }
+        }
+        if (roughCand < rough) next = cand as ElevationLevel;
+      }
+    }
+    if (next !== ctx.tiles[y][x].elevation) {
       settle(t, next);
       ctx.touched.add(p);
     }
@@ -382,44 +415,73 @@ function cliffBrush(ctx: Ctx): void {
 
 function riverBrush(ctx: Ctx): void {
   const halfW = ctx.radius * 0.5;
-  const channel = halfW + 0.5;
   const reach = ctx.radius + 0.5;
   const carved: number[] = [];
-  const distTo = (x: number, y: number): number => {
+  const nSeg = ctx.centres.length - 1;
+  // [review-fix] The channel is no longer a ruler-straight band of constant width: its centreline wobbles gently from side
+  // to side (a seeded wobble: the same stroke always digs the same river, so a second pass changes nothing), the width
+  // tapers to a point at both ends, the edges are slightly ragged, and the middle is deep at the default strength.
+  const cum: number[] = [0];
+  for (let i = 0; i < nSeg; i++) {
+    cum.push(cum[i] + Math.hypot(ctx.centres[i + 1].x - ctx.centres[i].x, ctx.centres[i + 1].y - ctx.centres[i].y));
+  }
+  const total = cum[cum.length - 1];
+  const seed = hash01(ctx.centres[0].x, ctx.centres[0].y);
+  const ph1 = seed * Math.PI * 2;
+  const ph2 = hash01(ctx.centres[0].y + 17, ctx.centres[0].x + 5) * Math.PI * 2;
+  const amp = Math.min(1.4, 0.4 * halfW + 0.45, Math.max(0.2, reach - halfW - 0.6));
+  const wob = (sPos: number): number => amp * (0.65 * Math.sin(sPos / (2.6 + halfW * 0.45) + ph1) + 0.35 * Math.sin(sPos / (1.5 + halfW * 0.25) + ph2));
+  const capLen = Math.min(total * 0.5, Math.max(2, ctx.radius * 1.3));
+  const taper = (sPos: number): number => {
+    if (total <= 0 || capLen <= 0) return 1;
+    const e = Math.max(0, Math.min(1, Math.min(sPos, total - sPos) / capLen));
+    return 0.3 + 0.7 * (e * e * (3 - 2 * e));
+  };
+  /** Nearest point on the stroke: distance, arc position, signed sideways offset and how far past an end the tile lies. */
+  const locate = (x: number, y: number): { d: number; s: number; lat: number; over: number } => {
+    if (nSeg === 0) return { d: Math.hypot(x - ctx.centres[0].x, y - ctx.centres[0].y), s: 0, lat: 0, over: 0 };
     let best = Infinity;
-    if (ctx.centres.length === 1) return Math.hypot(x - ctx.centres[0].x, y - ctx.centres[0].y);
-    for (let i = 0; i + 1 < ctx.centres.length; i++) {
+    let out = { d: Infinity, s: 0, lat: 0, over: 0 };
+    for (let i = 0; i < nSeg; i++) {
       const a = ctx.centres[i];
       const b = ctx.centres[i + 1];
       const vx = b.x - a.x;
       const vy = b.y - a.y;
-      const len2 = vx * vx + vy * vy;
-      const u = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / len2));
+      const len = Math.hypot(vx, vy);
+      const raw = len === 0 ? 0 : ((x - a.x) * vx + (y - a.y) * vy) / (len * len);
+      const u = Math.max(0, Math.min(1, raw));
       const d = Math.hypot(x - (a.x + vx * u), y - (a.y + vy * u));
-      if (d < best) best = d;
+      if (d < best) {
+        best = d;
+        const over = i === 0 && raw < 0 ? -raw * len : i === nSeg - 1 && raw > 1 ? (raw - 1) * len : 0;
+        out = { d, s: cum[i] + u * len, lat: len === 0 ? 0 : (vx * (y - a.y) - vy * (x - a.x)) / len, over };
+      }
     }
-    return best;
+    return out;
   };
-  const deepCore = ctx.strength >= 0.7 && halfW >= 1.5;
+  const deepCore = ctx.strength >= 0.45 && halfW >= 1.0;
   for (const [p] of ctx.weights) {
     const x = p % MAP_SIZE;
     const y = (p - x) / MAP_SIZE;
     const t = ctx.tiles[y][x];
-    const d = distTo(x, y);
-    if (d > reach) continue;
+    const loc = locate(x, y);
+    if (loc.d > reach) continue;
+    const ragged = (hash01(x * 3 + 1, y * 5 + 2) - 0.5) * 0.16;
+    const limit = halfW * taper(loc.s) + 0.5 + ragged;
+    const dEff = Math.hypot(loc.lat - wob(loc.s), loc.over);
     if (isBrushProtected(t)) {
       ctx.skipped.add(p);
       continue;
     }
     const cur = e0(ctx, x, y);
-    if (d <= channel) {
+    if (dEff <= limit) {
       if (cur !== 0) settle(t, 0);
-      if (deepCore && d <= halfW * 0.5) t.terrain = 'deep_water';
+      if (deepCore && dEff <= Math.max(0.6, (limit - 0.5) * 0.55)) t.terrain = 'deep_water';
       ctx.touched.add(p);
       carved.push(p);
     } else if (cur >= 2) {
       // Grade the banks down toward the water, more the harder the brush works and the closer to the channel.
-      const bw = 1 - (d - channel) / Math.max(0.0001, reach - channel);
+      const bw = 1 - (dEff - limit) / Math.max(0.0001, reach - limit);
       const drop = Math.round((cur - 1) * ctx.strength * Math.max(0, bw));
       if (drop > 0) {
         settle(t, clampElev(cur - drop));
@@ -427,8 +489,75 @@ function riverBrush(ctx: Ctx): void {
       }
     }
   }
-  // Banks beside the new water: green and fertile at the water's edge, and a waterfall where a cliff drops into it.
+  // [review-fix] Clean-up: a speck of land of up to four tiles left floating inside the new water (or a wide stroke's
+  // leftovers beside it) is not a place anyone can build on and reads as a glitch, so it is drowned too.
   const isCarved = new Set(carved);
+  const seen = new Set<number>();
+  // Everything a brush may write: its footprint plus the ring of 4-neighbours (the engine's undo covers the same ring).
+  const inScope = (q: number): boolean => {
+    if (ctx.weights.has(q)) return true;
+    const qx = q % MAP_SIZE;
+    return (qx > 0 && ctx.weights.has(q - 1)) || (qx < MAP_SIZE - 1 && ctx.weights.has(q + 1)) || ctx.weights.has(q - MAP_SIZE) || ctx.weights.has(q + MAP_SIZE);
+  };
+  const candidates = new Set<number>(ctx.weights.keys());
+  for (const p of carved) {
+    const x = p % MAP_SIZE;
+    const y = (p - x) / MAP_SIZE;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) if (inBounds(x + dx, y + dy)) candidates.add((y + dy) * MAP_SIZE + x + dx);
+  }
+  for (const p of candidates) {
+    if (seen.has(p)) continue;
+    const px = p % MAP_SIZE;
+    const py = (p - px) / MAP_SIZE;
+    const pt = ctx.tiles[py][px];
+    if (pt.elevation === 0 || isBrushProtected(pt)) continue;
+    const comp: number[] = [];
+    const stack = [p];
+    seen.add(p);
+    let ok = true;
+    let touchesCarved = false;
+    while (stack.length > 0 && ok) {
+      const q = stack.pop() as number;
+      comp.push(q);
+      if (comp.length > 4) {
+        ok = false;
+        break;
+      }
+      const qx = q % MAP_SIZE;
+      const qy = (q - qx) / MAP_SIZE;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = qx + dx;
+        const ny = qy + dy;
+        if (!inBounds(nx, ny)) continue;
+        const nq = ny * MAP_SIZE + nx;
+        if (isCarved.has(nq)) {
+          touchesCarved = true;
+          continue;
+        }
+        const nt = ctx.tiles[ny][nx];
+        if (nt.elevation === 0) continue;
+        // Land that leaves the brush (or is built on) is part of something bigger: leave this speck alone.
+        if (!inScope(nq) || isBrushProtected(nt)) {
+          ok = false;
+          break;
+        }
+        if (!seen.has(nq)) {
+          seen.add(nq);
+          stack.push(nq);
+        }
+      }
+    }
+    if (ok && touchesCarved && comp.length <= 4) {
+      for (const q of comp) {
+        const qx = q % MAP_SIZE;
+        settle(ctx.tiles[(q - qx) / MAP_SIZE][qx], 0);
+        ctx.touched.add(q);
+        isCarved.add(q);
+        carved.push(q);
+      }
+    }
+  }
+  // Banks beside the new water: green and fertile at the water's edge, and a waterfall where a cliff drops into it.
   for (const p of carved) {
     const x = p % MAP_SIZE;
     const y = (p - x) / MAP_SIZE;

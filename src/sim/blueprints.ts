@@ -266,6 +266,27 @@ function plural(n: number, one: string, many: string = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+// [review-fix] Singular wording for each "left out" group, so one landmark reads "1 landmark or one-of-a-kind building".
+const SKIP_SINGULAR: Readonly<Record<string, string>> = {
+  [LANDMARK_NOTE]: 'landmark or one-of-a-kind building',
+  [PARK_NOTE]: 'theme park attraction',
+  'expressway ramps and interchanges': 'expressway ramp or interchange',
+  'underground transit stations': 'underground transit station',
+  'canals and drawbridges': 'canal or drawbridge',
+  'wall gates': 'wall gate',
+  'docks and resource camps (they depend on the shoreline and the ground)':
+    'dock or resource camp (it depends on the shoreline and the ground)',
+  'buildings that stick out past the selected area': 'building that sticks out past the selected area',
+  'tiles that belong to another city': 'tile that belongs to another city',
+  'protected historic buildings': 'protected historic building',
+  'tunnel tiles': 'tunnel tile',
+  'elevated expressway tiles': 'elevated expressway tile',
+  'overpasses and level crossings (the road itself was copied)': 'overpass or level crossing (the road itself was copied)',
+  'subway entrances (the road itself was copied)': 'subway entrance (the road itself was copied)',
+  'bus, tram and tour stops (the road itself was copied)': 'bus, tram or tour stop (the road itself was copied)',
+  'buildings that cannot be copied': 'building that cannot be copied',
+};
+
 function summarize(copied: CopiedCounts, skipped: SkipNote[]): string {
   const parts: string[] = [];
   if (copied.roads) parts.push(plural(copied.roads, 'road tile'));
@@ -275,7 +296,7 @@ function summarize(copied: CopiedCounts, skipped: SkipNote[]): string {
   if (copied.buildings) parts.push(plural(copied.buildings, 'building'));
   const head = parts.length ? `Copied ${parts.join(', ')}.` : 'Nothing in that area can be copied.';
   if (skipped.length === 0) return head;
-  const left = skipped.map((s) => `${s.count} ${s.reason}`).join('; ');
+  const left = skipped.map((s) => `${s.count} ${s.count === 1 ? (SKIP_SINGULAR[s.reason] ?? s.reason) : s.reason}`).join('; ');
   return `${head} Left out: ${left}.`;
 }
 

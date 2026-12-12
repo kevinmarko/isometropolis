@@ -103,7 +103,7 @@ export const DISTRICT_SPEC_DEFS: Record<
   tech_office: {
     label: 'High-Tech Office Park',
     badge: 'Tech HQ',
-    summary: 'Age II+ C/I plots promote cleanly to Office Towers (+25% local Gold & Lore).',
+    summary: 'The Lore district: Age II+ C/I plots promote cleanly to Office Towers, and its Business Parks, Data Centers and Offices add mostly Lore (and a little Gold).', // [review-fix]
   },
   tourism_leisure: {
     label: 'Tourism & Leisure Quarter',

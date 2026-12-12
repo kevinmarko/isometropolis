@@ -44,6 +44,14 @@ export interface DistrictIdentityDef {
   oneLine: string;
 }
 
+/** [review-fix] Player-facing names (same as DISTRICT_SPEC_DEFS labels; districts.ts imports this file, so no import back). */
+const IDENTITY_SPEC_NAME: Record<IdentitySpec, string> = {
+  arts_district: 'Arts District',
+  financial_district: 'Financial District',
+  historic_waterfront: 'Historic Waterfront',
+  night_market: 'Night Market',
+};
+
 export const DISTRICT_IDENTITY_DEFS: Record<IdentitySpec, DistrictIdentityDef> = {
   arts_district: {
     minEra: 2,
@@ -70,7 +78,7 @@ export const DISTRICT_IDENTITY_DEFS: Record<IdentitySpec, DistrictIdentityDef> =
     landValue: 3,
     waterLandValue: 4,
     waterRadius: 3,
-    tourismMult: 0.04,
+    tourismMult: 0.07, // [review-fix] was 0.04
     staffing: 0,
     oneLine:
       'Old quays and promenades. Needs water within 3 tiles. Land value +3 (+4 beside the water), built-in heritage charter, more ferry and cruise visitors, towers capped at 2 storeys of zoning.',
@@ -123,35 +131,38 @@ const ARTS_GOLD: Readonly<Record<string, number>> = {
   boutique_arcade: 0.8,
   tavern: 0.5,
 };
+// [review-fix] Financial District Gold cut by a quarter (it beat tech_office on every axis); see the commute / air cost below.
 const FINANCE_GOLD: Readonly<Record<string, number>> = {
-  bank: 2.0,
-  stock_exchange: 4.5,
-  office_tower: 3.2,
-  business_park: 2.0,
-  data_center: 1.6,
-  showroom: 0.8,
-  department_store: 1.0,
+  bank: 1.5,
+  stock_exchange: 3.4,
+  office_tower: 2.4,
+  business_park: 1.5,
+  data_center: 1.2,
+  showroom: 0.6,
+  department_store: 0.8,
 };
+// [review-fix] Historic Waterfront was the weakest of the twelve (+6.9 Gold at 48 buildings): Gold up by about 1.8x.
 const WATERFRONT_GOLD: Readonly<Record<string, number>> = {
-  tavern: 0.7,
-  bistro: 0.8,
-  market: 0.8,
-  grocer: 0.5,
-  emporium: 1.2,
-  grand_hotel: 1.5,
-  boutique_arcade: 0.6,
-  museum: 0.8,
+  tavern: 1.3,
+  bistro: 1.4,
+  market: 1.4,
+  grocer: 0.9,
+  emporium: 2.2,
+  grand_hotel: 2.7,
+  boutique_arcade: 1.1,
+  museum: 1.4,
 };
+// [review-fix] Night Market out-earned by Nightlife Quarter (+25 against +49) while paying for noise and safety: Gold up by about 1.7x.
 const NIGHT_MARKET_GOLD: Readonly<Record<string, number>> = {
-  market: 1.0,
-  bistro: 0.8,
-  grocer: 0.6,
-  tavern: 0.9,
-  taproom: 0.9,
-  cocktail_bar: 0.9,
+  market: 1.7,
+  bistro: 1.4,
+  grocer: 1.0,
+  tavern: 1.5,
+  taproom: 1.5,
+  cocktail_bar: 1.5,
 };
 /** Flat Gold for any real nightlife venue in a Night Market. */
-const NIGHT_VENUE_FLAT_GOLD = 1.0;
+const NIGHT_VENUE_FLAT_GOLD = 1.8;
 
 export function isCultureVenue(st: StructureType): boolean {
   return CULTURE_VENUES.has(st);
@@ -199,12 +210,13 @@ export function identityStructureGold(spec: DistrictSpecialization | undefined, 
 /** Extra raw nightlife income (tourism.ts `quarterVenueBonus`) for a venue in a Night Market. */
 export function identityNightlifeBonus(spec: DistrictSpecialization | undefined, st: StructureType, era: number): number {
   if (spec !== 'night_market' || !identityActive(spec, era)) return 0;
-  if (isNightlifeVenue(st)) return NIGHTLIFE_VENUE_DEFS[st].nightlifeGold * 0.1;
-  return EVENING_SHOPS.has(st) ? 0.6 : 0;
+  // [review-fix] 0.1 / 0.6 before: the Night Market's nightlife share is now 0.16 / 1.0
+  if (isNightlifeVenue(st)) return NIGHTLIFE_VENUE_DEFS[st].nightlifeGold * 0.16;
+  return EVENING_SHOPS.has(st) ? 1.0 : 0;
 }
 
 /** Multiplier on a ferry, dock or cruise terminal's visitor weight when it stands in a Historic Waterfront. */
-export const WATERFRONT_GATEWAY_MULT = 1.25;
+export const WATERFRONT_GATEWAY_MULT = 1.4; // [review-fix] was 1.25
 export function identityGatewayMult(spec: DistrictSpecialization | undefined, st: StructureType): number {
   return spec === 'historic_waterfront' && GATEWAYS.has(st) ? WATERFRONT_GATEWAY_MULT : 1;
 }
@@ -288,7 +300,9 @@ export function identityMoodDeltas(
       m.fun = Math.min(4, cultureVenues);
       break;
     case 'financial_district':
-      m.commute = -Math.min(4, buildings * 0.5);
+      // [review-fix] the commute cost was -4 and did not move the overall mood; now a heavier commute plus traffic noise
+      m.commute = -Math.min(7, buildings * 0.8);
+      m.air = -Math.min(2, buildings * 0.15);
       break;
     case 'historic_waterfront':
       m.culture = Math.min(3, buildings * 0.5);
@@ -344,7 +358,7 @@ export function districtSpecBlocker(
   if (!isIdentitySpec(spec)) return null;
   const def = DISTRICT_IDENTITY_DEFS[spec];
   const era = civ?.era ?? 1;
-  if (era < def.minEra) return `This specialty needs Age ${AGE_NAME[def.minEra] ?? def.minEra} or later.`;
+  if (era < def.minEra) return `${IDENTITY_SPEC_NAME[spec]} needs Age ${AGE_NAME[def.minEra] ?? def.minEra} or later.`; // [review-fix] name the specialty
   if (spec === 'historic_waterfront') {
     const rows = ctx.tiles;
     for (let y = 0; y < rows.length; y++) {

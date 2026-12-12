@@ -326,6 +326,7 @@ interface HistoryEntry {
 }
 import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
 import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
+import { AIRPORT_OVERLAP_REASON, airportPieceOverlap } from './aviation.ts'; // [review-fix]
 // [feat-budget-emergency]
 import { standDownCivicHazards } from './incidents.ts';
 import { cloneServiceFunding, createDefaultServiceFunding, normalizeFundingPct, normalizeServiceFunding } from './budget.ts';
@@ -5931,6 +5932,15 @@ export class WorldState implements WorldContext {
         // Same order of reasons as apply: age and wonder gates first, then a viaduct, then the site itself
         const viaduct = this.eraAllows(st) && this.footprintUnderViaduct(ox, oy, dispW, dispH, st);
         let reasonLabel = viaduct ? VIADUCT_BLOCK_REASON : `Need flat ${dispW}×${dispH} dry site`;
+        // [review-fix] say why a piece cannot go on an existing airfield / terminal
+        if (!viaduct) {
+          for (let dy = 0; dy < dispH; dy++) {
+            for (let dx = 0; dx < dispW; dx++) {
+              const ct = this.tiles[oy + dy]?.[ox + dx];
+              if (ct && airportPieceOverlap(st, ct.structure)) reasonLabel = AIRPORT_OVERLAP_REASON;
+            }
+          }
+        }
         if (isMegaWonder(st)) {
           const mwGate = getMegaWonderUnlockStatus(
             this,
@@ -6013,6 +6023,7 @@ export class WorldState implements WorldContext {
     let convertCount = 0;
     let sidewalkSubwayCount = 0;
     let underViaduct = false;
+    let airportBlocked = false; // [review-fix]
     const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
 
     for (let i = 0; i < coords.length; i++) {
@@ -6022,6 +6033,7 @@ export class WorldState implements WorldContext {
       const st = this.resolveDecreeStructure(tool, t);
       if (tool === 'civ_viaduct_station' ? !this.canPlaceViaductStation(t) : !this.canPlaceDecreeAt(t, st)) {
         underViaduct ||= tool !== 'civ_viaduct_station' && this.viaductInTheWay(t, st);
+        airportBlocked ||= airportPieceOverlap(st, t.structure); // [review-fix]
         continue;
       }
       const underExpressway =
@@ -6151,7 +6163,9 @@ export class WorldState implements WorldContext {
           ? `Requires ${ERA_DEFS[styleDef.minEra].name}`
           : underViaduct && this.eraAllows(sampleSt)
             ? VIADUCT_BLOCK_REASON
-            : 'Blocked';
+            : airportBlocked
+              ? AIRPORT_OVERLAP_REASON // [review-fix]
+              : 'Blocked';
 
     return {
       totalFaith: this.infiniteMana ? 0 : def.faithCost,
@@ -6366,6 +6380,7 @@ export class WorldState implements WorldContext {
         const ny = oy + dy;
         if (!inBounds(nx, ny)) return false;
         const cell = this.tiles[ny][nx];
+        if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
         if (
           cell.terrain === 'lava' ||
           cell.elevation !== base.elevation ||
@@ -6522,6 +6537,7 @@ export class WorldState implements WorldContext {
           const ny = t.y + dy;
           if (!inBounds(nx, ny)) return false;
           const cell = this.tiles[ny][nx];
+          if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
           if (
             cell.terrain === 'lava' ||
             cell.elevation !== baseElev ||
@@ -6534,6 +6550,7 @@ export class WorldState implements WorldContext {
       return true;
     }
     if (!this.canOverwriteCellWithDecree(t, chosen.id)) return false;
+    if (airportPieceOverlap(st, t.structure)) return false; // [review-fix] never delete a runway for a hangar
     // A road, rail or bridge drag never tears down an expressway interchange it (or an earlier drag) built at a
     // junction. Demolish and clear tools do not go through here.
     if (

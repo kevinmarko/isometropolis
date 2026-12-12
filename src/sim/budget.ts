@@ -6,6 +6,9 @@
  * schedule). A civ without a policy pays one flat `taxRate`; the first time the player moves a sector slider the
  * policy is created with all three rates at the old flat rate (`normalizeTaxPolicy`), which is the old-save
  * migration. Bounds are TAX_RATE_MIN..TAX_RATE_MAX (4..16 %, the bounds the rest of the game already clamps to).
+ * [review-fix] Both tax paths share one income rule (macroFinance.ts computeFlatTaxGoldPerTick /
+ * computeSplitTaxGoldPerTick: the same base, split into sector shares, and the same collection curve), so a flat rate
+ * and the same rate on all three sliders earn the same. The Homes & rent and Jobs needs follow the rates on both paths.
  * Once a civ has a split policy three curves apply:
  *   - demand (`taxDemandPull`): 9 % is neutral; lower tax lifts zone demand with diminishing returns (at most +14),
  *     higher tax drains it, faster as it climbs (at most -18). Applied per sector in civAi computeDetailedRciDemand.
@@ -19,8 +22,10 @@
  * Each service has an upkeep per building at 100 %; the budget line charges the difference from 100 % every tick
  * (`fundingCostPerTick`, negative = savings). Funding scales effects through `fundingEffect` (0 % -> 0.4,
  * 50 % -> 0.7, 100 % -> 1, 150 % -> 1.3): station reach and strength through the department budget multiplier
- * (`serviceFundingDeptMult`, read by constants.ts getDepartmentBudgetMult), responder speed, dispatch delay and
- * fleet size (sim/emergencyResponse.ts), and the Safety / Health / Green space needs.
+ * (`serviceFundingDeptMult`, read by constants.ts getDepartmentBudgetMult; [review-fix] each slider drives its own
+ * service when the caller names it, and Transit no longer changes road capacity), responder speed, dispatch delay and
+ * fleet size (sim/emergencyResponse.ts), and the Safety / Health / Green space / Commute needs, scaled by how many of
+ * that service's buildings the city has (`serviceNeedCoverage`: no buildings, no bonus and no penalty).
  */
 import type {
   Civilization,
@@ -57,7 +62,7 @@ export const TAX_DEMAND_MAX_LIFT = 14;
 export const TAX_DEMAND_MAX_DRAIN = 18;
 /** Largest lift and drop the tax curve gives the Homes & rent need. */
 export const TAX_HAPPINESS_MAX_LIFT = 6;
-export const TAX_HAPPINESS_MAX_DROP = 12;
+export const TAX_HAPPINESS_MAX_DROP = 16; // [review-fix] was 12: high taxes now cost visible mood
 /** Revenue is fully collected up to this rate; avoidance grows above it. */
 export const TAX_FULL_COLLECTION_RATE = 12;
 
@@ -71,47 +76,49 @@ export interface ServiceFundingDef {
   what: string;
 }
 
+// [review-fix] Upkeep raised about 1.7x so cutting a service saves real money and boosting it costs real money (the old
+// scale made 0 % nearly free savings and 150 % a nearly free boost). Each `what` says exactly what the slider moves.
 export const SERVICE_FUNDING_DEFS: Record<ServiceFundingId, ServiceFundingDef> = {
   education: {
     id: 'education',
     label: 'Schools',
     icon: '🎓',
-    upkeepPerUnit: 1.2,
-    what: 'Teachers and books: how far schools and libraries reach, and how fast the city learns new things.',
+    upkeepPerUnit: 2.0,
+    what: 'Teachers and books: how far schools, libraries and universities reach, how many students they train, and how fast the city learns new things.',
   },
   transit: {
     id: 'transit',
     label: 'Transit',
     icon: '🚌',
-    upkeepPerUnit: 1.0,
-    what: 'Bus and tram service. At 120% or more every bus and tram line runs one extra express vehicle.',
+    upkeepPerUnit: 1.6,
+    what: 'Bus, tram and rail service: how happy commuters are with it (Commute need). At 120% or more every bus and tram line runs one extra express vehicle. Road capacity is not affected.',
   },
   police: {
     id: 'police',
     label: 'Police',
     icon: '🚓',
-    upkeepPerUnit: 1.4,
-    what: 'Patrols and squad cars: how far precincts reach and how fast police answer a crime.',
+    upkeepPerUnit: 2.4,
+    what: 'Patrols and squad cars: how far precincts reach, how fast police answer a crime, and how safe residents feel.',
   },
   fire: {
     id: 'fire',
     label: 'Fire',
     icon: '🚒',
-    upkeepPerUnit: 1.4,
-    what: 'Crews and engines: how far fire stations reach and how fast engines reach a fire.',
+    upkeepPerUnit: 2.4,
+    what: 'Crews and engines: how far fire stations reach, how fast engines reach a fire, and how safe residents feel.',
   },
   health: {
     id: 'health',
     label: 'Health',
     icon: '🚑',
-    upkeepPerUnit: 1.6,
-    what: 'Hospitals and ambulances: clinic reach, how fast ambulances arrive, and how often people fall ill.',
+    upkeepPerUnit: 2.8,
+    what: 'Hospitals and ambulances: hospital reach, how fast ambulances arrive, and below 50% more people fall ill (civic health drops).',
   },
   parks: {
     id: 'parks',
     label: 'Parks',
     icon: '🌳',
-    upkeepPerUnit: 0.3,
+    upkeepPerUnit: 0.5,
     what: 'Gardeners and watering. Below 50% the lawns dry out and weeds grow, and residents enjoy them less.',
   },
 };
@@ -158,26 +165,62 @@ export function fundingEffect(pct: number): number {
   return 0.4 + (0.6 * clamp(pct, FUNDING_MIN_PCT, FUNDING_MAX_PCT)) / 100;
 }
 
+/** [review-fix] How strongly one service works at this civ's funding (fundingEffect); exactly 1 for a civ without sliders. */
+export function serviceFundingMult(civ: Pick<Civilization, 'serviceFunding'> | undefined, id: ServiceFundingId): number {
+  return civ?.serviceFunding ? fundingEffect(fundingPct(civ, id)) : 1;
+}
+
 /**
- * Extra multiplier the service sliders put on a department budget (constants.ts getDepartmentBudgetMult): Fire &
- * Safety follows the average of the fire and police sliders, Schools & Health the education and health sliders, Roads &
- * Transit the transit slider. Exactly 1 for a civ without sliders.
+ * Extra multiplier the service sliders put on a department budget (constants.ts getDepartmentBudgetMult). [review-fix]
+ * Pass `service` to get that one slider (police vs fire, education vs health): every caller that knows which service it
+ * is asking about should. Without it the shared departments fall back to the average of their two sliders (old
+ * callers). Roads & Transit is 1: the Transit slider no longer changes road capacity (it moves the Commute need and
+ * express service instead). Exactly 1 for a civ without sliders.
  */
 export function serviceFundingDeptMult(
   civ: Pick<Civilization, 'serviceFunding'> | undefined,
-  dept: DepartmentBudgetId
+  dept: DepartmentBudgetId,
+  service?: ServiceFundingId
 ): number {
   if (!civ?.serviceFunding) return 1;
   switch (dept) {
     case 'firePolice':
+      if (service === 'fire' || service === 'police') return serviceFundingMult(civ, service);
       return (fundingEffect(fundingPct(civ, 'fire')) + fundingEffect(fundingPct(civ, 'police'))) / 2;
     case 'educationHealth':
+      if (service === 'education' || service === 'health') return serviceFundingMult(civ, service);
       return (fundingEffect(fundingPct(civ, 'education')) + fundingEffect(fundingPct(civ, 'health'))) / 2;
-    case 'roadsTransit':
-      return fundingEffect(fundingPct(civ, 'transit'));
     default:
       return 1;
   }
+}
+
+// [review-fix] Building counts per civ for the needs (applyBudgetToNeeds). Written by budgetSystem.ts
+// getServiceBuildingCounts (the budget tick refreshes them); keyed by the civ object, so worlds never mix. Not saved.
+const KNOWN_COUNTS = new WeakMap<object, ServiceBuildingCounts>();
+
+export function setKnownServiceCounts(civ: object, counts: ServiceBuildingCounts): void {
+  KNOWN_COUNTS.set(civ, counts);
+}
+
+export function getKnownServiceCounts(civ: object): ServiceBuildingCounts | undefined {
+  return KNOWN_COUNTS.get(civ);
+}
+
+/** Buildings (lines for transit) at which a service's need effect is full; fewer buildings scale it down. */
+export const SERVICE_NEED_FULL_COUNT: Record<ServiceFundingId, number> = {
+  education: 2,
+  transit: 2,
+  police: 2,
+  fire: 2,
+  health: 1,
+  parks: 6,
+};
+
+/** 0..1: how much of a service's need effect applies for the buildings the city has (0 with none). */
+export function serviceNeedCoverage(id: ServiceFundingId, count: number): number {
+  const n = Math.max(0, Number.isFinite(count) ? count : 0);
+  return Math.min(1, n / SERVICE_NEED_FULL_COUNT[id]);
 }
 
 /**
@@ -245,6 +288,49 @@ export function taxRevenueIndex(rate: number): number {
   return r * taxRevenueFactor(r);
 }
 
+// [review-fix] ---- one tax schedule for both paths ------------------------------------------------------------------
+
+/** Business-weighted rate (shops 60 %, factories 40 %): what employers feel. */
+export function businessTaxRate(policy: Pick<TaxPolicy, 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  return policy.commercialTaxPct * 0.6 + policy.industrialTaxPct * 0.4;
+}
+
+/**
+ * The R/C/I rates a civ actually pays: its split policy, or its flat `taxRate` on all three sectors (AI civs and a
+ * player who never opened the budget panel). Undefined when the civ has neither.
+ */
+export function effectiveTaxSchedule(
+  civ: Pick<Civilization, 'taxPolicy'> & { taxRate?: number }
+): Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'> | undefined {
+  if (civ.taxPolicy) return civ.taxPolicy;
+  if (typeof civ.taxRate !== 'number' || !Number.isFinite(civ.taxRate)) return undefined;
+  const r = clamp(Math.round(civ.taxRate), TAX_RATE_MIN, TAX_RATE_MAX);
+  return { residentialTaxPct: r, commercialTaxPct: r, industrialTaxPct: r };
+}
+
+/** Largest lift and drop business taxes give the Jobs need (employers hire less when taxed hard). */
+export const TAX_JOBS_MAX_LIFT = 4;
+export const TAX_JOBS_MAX_DROP = 10;
+
+/** Points the Jobs need moves for the business rate: +1 a point below 8 % (at most +4), -2.5 a point above 12 % (at most -10). */
+export function taxJobsDelta(policy: Pick<TaxPolicy, 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const b = clamp(businessTaxRate(policy), TAX_RATE_MIN, TAX_RATE_MAX);
+  if (b < 8) return Math.min(TAX_JOBS_MAX_LIFT, 8 - b);
+  if (b > 12) return -Math.min(TAX_JOBS_MAX_DROP, (b - 12) * 2.5);
+  return 0;
+}
+
+/**
+ * Growth multiplier for a household-weighted tax rate: 1 at 9 %, +2 % a point lower (1.10 at 4 %), -2 % a point higher
+ * (0.86 at 16 %). Applied in the population step (civAi.ts growthMult). [review-fix] X: was 3 % a point; with the demand,
+ * happiness and jobs effects already in, 3 % put a young city's 16 % rate about 13 % under 9 %.
+ */
+export function taxGrowthMult(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const r = clamp(householdTaxRate(policy), TAX_RATE_MIN, TAX_RATE_MAX);
+  return clamp(1 + (TAX_NEUTRAL_RATE - r) * 0.02, 0.75, 1.2); // [review-fix] X
+}
+// [/review-fix]
+
 /** Plain-language line for a sector tax slider. */
 export function taxSliderLine(sector: 'residential' | 'commercial' | 'industrial', rate: number): string {
   const zone = sector === 'residential' ? 'homes' : sector === 'commercial' ? 'shops and offices' : 'factories';
@@ -307,7 +393,7 @@ export function fundingNotes(
     out.push(`Schools reach fewer homes and the city learns slower because funding is ${p('education')}%.`);
   }
   if (p('transit') < FUNDING_LOW_PCT && has('transit')) {
-    out.push(`Buses and trams reach fewer homes because Transit funding is ${p('transit')}%.`);
+    out.push(`Buses and trams run rarely and commuters are unhappy because Transit funding is ${p('transit')}%.`); // [review-fix]
   }
   if (p('transit') >= EXPRESS_TRANSIT_PCT && has('transit')) {
     out.push(`Transit runs express service (one extra vehicle on every bus and tram line) because funding is ${p('transit')}%.`);
@@ -322,16 +408,16 @@ export function fundingSliderLine(id: ServiceFundingId, pct: number): string {
   switch (id) {
     case 'parks':
       return pct < FUNDING_LOW_PCT ? `${pct}%: lawns dry out and weeds grow.` : `${pct}%: lawns are green and tended.`;
-    case 'transit':
+    case 'transit': // [review-fix] transit funding moves the Commute need and express service, not stop reach
       return pct >= EXPRESS_TRANSIT_PCT
-        ? `${pct}%: express service, one extra bus or tram per line; stops reach ${pctEff}% as far.`
-        : `${pct}%: stops reach ${pctEff}% as far as normal.`;
+        ? `${pct}%: express service, one extra bus or tram per line; service at ${pctEff}%.`
+        : `${pct}%: buses and trams run at ${pctEff}% of normal service.`;
     case 'police':
       return `${pct}%: precincts work at ${pctEff}%; squad cars drive at ${pctEff}% speed.`;
     case 'fire':
       return `${pct}%: stations work at ${pctEff}%; engines drive at ${pctEff}% speed.`;
     case 'health':
-      return `${pct}%: hospitals work at ${pctEff}%; ambulances drive at ${pctEff}% speed${pct < FUNDING_LOW_PCT ? ', and more people fall ill' : ''}.`;
+      return `${pct}%: hospitals work at ${pctEff}%; ambulances drive at ${pctEff}% speed${pct < FUNDING_LOW_PCT ? ', and more people fall ill (civic health drops)' : ''}.`;
     case 'education':
       return `${pct}%: schools work at ${pctEff}% (reach and learning).`;
     default:
@@ -347,12 +433,22 @@ export interface BudgetNeed {
 }
 
 /**
- * Applies the tax curve and the funding sliders to the happiness needs (happiness.ts computeHappiness): Homes & rent
- * follows taxHappinessDelta (split tax schedules only), Safety the police / fire sliders, Health the health slider and
- * Green space the parks slider. Scores stay in 0..100. Does nothing for a civ with neither.
+ * Applies the tax curve and the funding sliders to the happiness needs (happiness.ts computeHappiness). [review-fix]
+ *  - Homes & rent follows taxHappinessDelta and Jobs follows taxJobsDelta, for a split schedule or a flat `taxRate`
+ *    alike (the same rates give the same mood on both paths).
+ *  - Safety follows the police and fire sliders separately, Health the health slider, Green space the parks slider and
+ *    Commute the transit slider, each scaled by `serviceNeedCoverage` for the buildings the city has: police you do not
+ *    have cannot make anyone feel safer, and cutting a service you do not run costs no mood. `counts` defaults to the
+ *    counts the budget tick last saw for this civ; with none known the sliders move no need.
+ * Scores stay in 0..100. Does nothing for a civ with no tax rate and no sliders.
  */
-export function applyBudgetToNeeds(civ: Pick<Civilization, 'serviceFunding' | 'taxPolicy'>, needs: BudgetNeed[]): void {
-  if (!civ.serviceFunding && !civ.taxPolicy) return;
+export function applyBudgetToNeeds(
+  civ: Pick<Civilization, 'serviceFunding' | 'taxPolicy'> & { taxRate?: number },
+  needs: BudgetNeed[],
+  counts?: Partial<ServiceBuildingCounts>
+): void {
+  const schedule = effectiveTaxSchedule(civ);
+  if (!civ.serviceFunding && !schedule) return;
   const bump = (id: string, delta: number, why: string): void => {
     if (Math.abs(delta) < 0.5) return;
     const n = needs.find((x) => x.id === id);
@@ -360,17 +456,24 @@ export function applyBudgetToNeeds(civ: Pick<Civilization, 'serviceFunding' | 't
     n.score = Math.round(clamp(n.score + delta, 0, 100));
     n.detail = `${n.detail} ${why}`.trim();
   };
-  if (civ.taxPolicy) {
-    const d = taxHappinessDelta(civ.taxPolicy);
+  if (schedule) {
+    const d = taxHappinessDelta(schedule);
     bump('homes', d, d > 0 ? 'Low taxes help.' : 'High taxes hurt.');
+    const j = taxJobsDelta(schedule);
+    bump('jobs', j, j > 0 ? 'Low business taxes bring employers.' : 'High business taxes make employers hire less.');
   }
   if (civ.serviceFunding) {
-    const safety = ((fundingEffect(fundingPct(civ, 'police')) + fundingEffect(fundingPct(civ, 'fire'))) / 2 - 1) * 20;
+    const known = counts ?? getKnownServiceCounts(civ);
+    const cov = (id: ServiceFundingId): number => (known ? serviceNeedCoverage(id, known[id] ?? 0) : 0);
+    const eff = (id: ServiceFundingId): number => fundingEffect(fundingPct(civ, id)) - 1;
+    const safety = eff('police') * 10 * cov('police') + eff('fire') * 10 * cov('fire');
     bump('safety', safety, safety > 0 ? 'Well-funded police and fire crews.' : 'Police and fire are underfunded.');
-    const health = (fundingEffect(fundingPct(civ, 'health')) - 1) * 20;
+    const health = eff('health') * 20 * cov('health');
     bump('health', health, health > 0 ? 'Hospitals are well funded.' : 'Hospitals are underfunded.');
-    const green = (fundingEffect(fundingPct(civ, 'parks')) - 1) * 25;
+    const green = eff('parks') * 25 * cov('parks');
     bump('green', green, green > 0 ? 'Parks are lovingly kept.' : 'Parks are dry and weedy.');
+    const commute = eff('transit') * 15 * cov('transit');
+    bump('commute', commute, commute > 0 ? 'Buses and trams run often.' : 'Buses and trams run rarely.');
   }
 }
 

@@ -379,7 +379,7 @@ describe('highway sign gantries', () => {
   it.each([['surface', SURFACE], ['viaduct', VIADUCT]] as const)('%s gantry: lamps and sign faces glow only when the tile is powered', (_n, site) => {
     const on = gantryBatches(site, true);
     const off = gantryBatches(site, false);
-    const lit = emisVerts(flat(on), (e) => e >= 2.5 && e < 3);
+    const lit = emisVerts(flat(on), (e) => e >= 2.3 && e < 3); // [review-fix] sign face dimmed to 2.32 (glow 0.32)
     expect(lit).toBeGreaterThan(0);
     expect(on.emissive.vertexCount).toBe(lit);
     expect(emisVerts(flat(off), (e) => e > 0)).toBe(0);
@@ -387,7 +387,7 @@ describe('highway sign gantries', () => {
     // dark twin keeps the same silhouette (the unpowered gantry is the powered one with its glow removed)
     expect(verts(off)).toBe(verts(on));
     // never in the window, neon or LED bands
-    expect(emisVerts(flat(on), (e) => e > 0 && (e < 2.5 || e >= 3))).toBe(0);
+    expect(emisVerts(flat(on), (e) => e > 0 && (e < 2.3 || e >= 3))).toBe(0);
   });
 
   it('builds into the chunk batches only, with a stable triangle count', () => {

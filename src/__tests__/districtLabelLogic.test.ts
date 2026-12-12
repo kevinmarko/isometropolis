@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   LABEL_GAP_PX,
+  LABEL_INCIDENT_ALPHA,
   LABEL_MIN_ALPHA,
   LABEL_ZOOM_FULL,
   LABEL_ZOOM_GONE,
@@ -11,10 +12,13 @@ import {
   candidateBoxes,
   computeDistrictSites,
   declutterLabels,
+  incidentAdjustedAlpha,
   labelFade,
+  labelOverlapsIncident,
   labelTargetAlpha,
   pickLabel,
   stepLabelAlpha,
+  type IncidentSpot,
   type LabelBox,
   type LabelCandidate,
 } from '../render3d/districtLabelLogic.ts';
@@ -224,5 +228,29 @@ describe('rename', () => {
     expect(d2.name).toBe('Old Save Row');
     expect(d2.customName).toBeUndefined();
     expect(back.renameDistrict(d2.id, 'Fresh Name')).toBe(true);
+  });
+});
+
+// [review-fix] L1: a label over a burning building is ghosted so the fire stays readable.
+describe('district labels over an active incident', () => {
+  const box = { cx: 300, cy: 200, w: 160, h: 20 };
+  const spot = (sx: number, sy: number): IncidentSpot => ({ sx, sy, rx: 40, up: 60, down: 10 });
+
+  it('detects an incident under, beside and far from the label', () => {
+    expect(labelOverlapsIncident(box, [spot(300, 230)])).toBe(true); // flames rise into the label
+    expect(labelOverlapsIncident(box, [spot(300 + 80 + 39, 205)])).toBe(true); // just inside the side reach
+    expect(labelOverlapsIncident(box, [spot(300 + 80 + 41, 205)])).toBe(false); // just outside
+    expect(labelOverlapsIncident(box, [spot(300, 400)])).toBe(false); // far below
+    expect(labelOverlapsIncident(box, [spot(300, 40)])).toBe(false); // far above
+    expect(labelOverlapsIncident(box, [])).toBe(false);
+  });
+
+  it('caps the opacity at LABEL_INCIDENT_ALPHA (about 0.25) only while it overlaps, and never raises a lower target', () => {
+    expect(LABEL_INCIDENT_ALPHA).toBeCloseTo(0.25, 5);
+    expect(incidentAdjustedAlpha(1, true)).toBe(LABEL_INCIDENT_ALPHA);
+    expect(incidentAdjustedAlpha(1, false)).toBe(1);
+    expect(incidentAdjustedAlpha(0.1, true)).toBe(0.1);
+    expect(incidentAdjustedAlpha(0, true)).toBe(0);
+    expect(LABEL_INCIDENT_ALPHA).toBeGreaterThan(LABEL_MIN_ALPHA); // still faintly there, so the name is not lost
   });
 });

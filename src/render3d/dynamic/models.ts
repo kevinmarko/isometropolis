@@ -407,11 +407,10 @@ function buildFireEngine(): THREE.BufferGeometry {
   // Silver extension ladder on roof
   b.box(-0.012, 0.07, -0.02, 0.006, 0.01, L * 0.72, rgb('#cbd5e1'));
   b.box(0.012, 0.07, -0.02, 0.006, 0.01, L * 0.72, rgb('#cbd5e1'));
-  // Pulsing red + cyan roof strobe lightbar
-  b.box(-0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#ff2424'), { e: 3.2 });
-  // [feat-budget-emergency] blue half in the antiphase strobe band so the bar alternates red / blue
-  b.box(0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#2f6bff'), { e: 3.95 });
-  // [/feat-budget-emergency]
+  // [review-fix] Roof light bar: two plain red lenses (no shader strobe). Responding engines flash a glow dot on them
+  // from emergencyLights.ts, so a parked engine no longer flashes.
+  b.box(-0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#e23a3a'));
+  b.box(0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#e23a3a'));
   addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.5 - 0.001, 0.022, 2.4, 2.0);
   return b.toGeometry();
 }
@@ -464,11 +463,9 @@ function buildMedicCart(): THREE.BufferGeometry {
   // Front cab
   b.taperedBox(0, 0.015, L * 0.38, W * 0.94, L * 0.22, W * 0.86, L * 0.15, 0.038, -0.006, white);
   b.box(0, 0.035, L * 0.4, W * 0.86, 0.015, L * 0.1, WIN_GLASS, { e: 0.4 });
-  // Strobe lightbar
-  // [feat-budget-emergency] Ambulance light bar alternates: blue half in the antiphase strobe band
-  b.box(-0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#2f6bff'), { e: 3.95 });
-  // [/feat-budget-emergency]
-  b.box(0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#ff2424'), { e: 3.2 });
+  // [review-fix] Light bar: white and red lenses, unlit (the flash is a glow dot while responding, emergencyLights.ts)
+  b.box(-0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#eef2f7'));
+  b.box(0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#e23a3a'));
   addHeadAndTailLights(b, W, L * 0.49 + 0.001, -L * 0.44 - 0.001, 0.021, 2.3, 2.0);
   return b.toGeometry();
 }
@@ -476,7 +473,7 @@ function buildMedicCart(): THREE.BufferGeometry {
 // [feat-budget-emergency]
 /**
  * Repair crew (sim role `repair_crew`): orange public-works utility truck with a white cab, a stowed boom and work
- * bucket, a cable drum on the bed and an amber light bar whose halves flash in antiphase (strobe bands 3.2 / 3.95).
+ * bucket, a cable drum on the bed and an amber light bar ([review-fix] unlit lenses; the flash is a glow dot while on a job).
  */
 function buildRepairCrew(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
@@ -497,9 +494,9 @@ function buildRepairCrew(): THREE.BufferGeometry {
   b.wheelX(0, 0.045, -L * 0.3, 0.014, 0.03, rgb('#1f2937'));
   b.box(0, 0.05, -L * 0.06, 0.008, 0.008, L * 0.5, steel);
   b.box(0, 0.046, L * 0.17, 0.02, 0.02, 0.02, amber);
-  // Amber light bar on the cab roof: halves flash in antiphase
-  b.box(-0.013, 0.061, L * 0.33, 0.018, 0.009, 0.013, amber, { e: 3.2 });
-  b.box(0.013, 0.061, L * 0.33, 0.018, 0.009, 0.013, amber, { e: 3.95 });
+  // [review-fix] Amber light bar on the cab roof: two unlit lenses (the flash is a glow dot while on a job)
+  b.box(-0.013, 0.061, L * 0.33, 0.018, 0.009, 0.013, amber);
+  b.box(0.013, 0.061, L * 0.33, 0.018, 0.009, 0.013, amber);
   addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.45 - 0.001, 0.02, 2.3, 2.0);
   return b.toGeometry();
 }

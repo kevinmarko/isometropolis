@@ -83,9 +83,9 @@ describe('airport complexes on the map', () => {
     }
     expect(computeAirportTier(w.tiles, w.chosenCivId)).toBe(0);
     stampAirportDemo(w, 40, 40, 3);
-    w.tiles[43][42].hp = 1; // wrecked jet bridge
+    w.tiles[42][42].hp = 1; // wrecked jet bridge ([review-fix] demo layout: bridge at x+2, y+2)
     expect(computeAirportTier(w.tiles, w.chosenCivId)).toBe(2);
-    w.tiles[43][42].hp = w.tiles[43][42].maxHp;
+    w.tiles[42][42].hp = w.tiles[42][42].maxHp;
     w.tiles[42][43].buildProgress = 40; // hangar still under construction
     expect(computeAirportTier(w.tiles, w.chosenCivId)).toBe(2);
   });
@@ -186,9 +186,9 @@ describe('save and load', () => {
       [40, 40, 'airfield'],
       [43, 41, 'airfield'],
       [40, 42, 'air_terminal'],
-      [42, 42, 'control_tower'],
+      [40, 43, 'control_tower'], // [review-fix] demo layout: tower (x, y+3), bridge (x+2, y+2)
       [43, 42, 'hangar'],
-      [42, 43, 'jet_bridge'],
+      [42, 42, 'jet_bridge'],
     ] as const) {
       expect(r.tiles[y][x].structure).toBe(st);
     }
@@ -213,7 +213,7 @@ describe('save and load', () => {
     const snap = JSON.parse(JSON.stringify(w.toSnapshot()));
     const s = new WorldState();
     s.restoreFromSnapshot(snap);
-    expect(s.tiles[42][42].structure).toBe('control_tower');
+    expect(s.tiles[43][40].structure).toBe('control_tower'); // [review-fix] demo tower moved to (x, y+3)
     expect(s.tiles[42][41].multiTileOrigin).toEqual({ x: 40, y: 42 });
   });
 });

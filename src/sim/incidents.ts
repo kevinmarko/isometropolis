@@ -48,6 +48,8 @@ import {
   incidentWorkMult,
   isCivicHazardKind,
   respondersPerStation,
+  MUNICIPAL_UNIT_CAP,
+  addHealthDrain,
 } from './emergencyResponse.ts';
 // [/feat-budget-emergency]
 
@@ -109,6 +111,9 @@ interface IncidentRuntime {
   hazardRow: number;
   nextHazardTick: Record<CivicHazardKind, number>;
   // [/feat-budget-emergency]
+  // [review-fix] stuck-responder rescue (see steerStuckResponder)
+  watch: Map<number, { uid: number; x: number; y: number; t: number }>;
+  routes: Map<number, { uid: number; pts: { x: number; y: number }[]; i: number; goal: { x: number; y: number }; tries: number }>;
 }
 
 const RUNTIME = new WeakMap<object, IncidentRuntime>();
@@ -126,6 +131,8 @@ function runtimeOf(ctx: WorldContext): IncidentRuntime {
       hazardRow: 0,
       nextHazardTick: { blackout: 0, flood: 0, medical: 0 },
       // [/feat-budget-emergency]
+      watch: new Map(),
+      routes: new Map(),
     };
     RUNTIME.set(ctx, rt);
   }
@@ -259,7 +266,7 @@ export function startIncident(
   const inc = newIncident(ctx, kind, t, severity, covered);
   incs.push(inc);
   const civ = ctx.getCiv(inc.civId);
-  const where = `${labelOf(inc.structure)} at (${inc.x}, ${inc.y})`;
+  const where = `the ${labelOf(inc.structure)}`; // [review-fix] name the building; the {x,y} payload still drives jump-to-location
   if (civ && civ.id === ctx.chosenCivId && !opts?.quiet) {
     if (kind === 'fire') {
       ctx.addChronicle(
@@ -306,7 +313,7 @@ export function resolveIncident(ctx: WorldContext, inc: CityIncident): void {
   if (inc.phase === 'resolved') return;
   const civ = ctx.getCiv(inc.civId);
   const mine = civ !== undefined && civ.id === ctx.chosenCivId;
-  const where = `${labelOf(inc.structure)} at (${inc.x}, ${inc.y})`;
+  const where = `the ${labelOf(inc.structure)}`; // [review-fix] name the building; the {x,y} payload still drives jump-to-location
   // [feat-budget-emergency]
   if (isCivicHazardKind(inc.kind)) {
     if (mine) ctx.addChronicle(civicHazardResolvedText(inc.kind, where), 'good', { x: inc.x, y: inc.y });
@@ -357,6 +364,23 @@ export function advanceResponse(ctx: WorldContext, inc: CityIncident, dt: number
   // [/feat-budget-emergency]
   inc.progress = Math.min(1, inc.progress + dt / responseSeconds(inc.kind, inc.severity));
   if (inc.progress >= 1) resolveIncident(ctx, inc);
+}
+
+// [review-fix] Municipal responders are exempt from the 260-unit ambient cap (fixes repair crews and ambulances never
+// spawning in a busy city). They may use MUNICIPAL_UNIT_RESERVE extra slots; if even those are taken (other spawners do
+// not all honour the cap) one idle villager or wildlife of the same civ is retired to make room.
+function roomForResponder(ctx: WorldContext, civId: number | null): boolean {
+  if (ctx.units.length < MUNICIPAL_UNIT_CAP) return true;
+  for (const pass of ['villager', 'wildlife'] as const) {
+    for (let i = ctx.units.length - 1; i >= 0; i--) {
+      const u = ctx.units[i];
+      if (u.role !== pass || u.hp <= 0 || u.orderTargetId !== undefined || u.carryAmount > 0) continue;
+      if (pass === 'villager' && u.civId !== civId) continue;
+      ctx.units.splice(i, 1);
+      return true;
+    }
+  }
+  return false;
 }
 
 /** The tile a responder should drive to: a street tile touching the building's footprint, nearest to (fromX, fromY). */
@@ -486,7 +510,8 @@ function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
       return;
     }
     // [/feat-budget-emergency]
-    if (stations.length === 0 || ctx.units.length >= 260) return;
+    // [review-fix] municipal responders ignore the ambient 260 cap
+    if (stations.length === 0) return;
     if (fleet >= Math.min(MAX_RESPONDERS_PER_ROLE, stations.length * RESPONDERS_PER_STATION)) return;
     let home: Tile | null = null;
     let homeD = DISPATCH_RANGE;
@@ -498,6 +523,7 @@ function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
       }
     }
     if (!home) return;
+    if (!roomForResponder(ctx, inc.civId)) return; // [review-fix]
     const civ = ctx.getCiv(inc.civId);
     best = ctx.spawnUnit({
       role,
@@ -523,6 +549,135 @@ function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
   assignResponder(ctx, inc, best);
 }
 
+// [review-fix] The street follower in units.ts steers greedily toward its target and can park at a dead end of the grid
+// (a medical call 20 tiles away sat 70 s at a blocked block while the road network did connect). When a dispatched
+// responder has not moved for STUCK_SEC, plan a street route (BFS over road tiles) and feed it waypoint by waypoint
+// through the unit's order point; an unreachable site releases the responder so the dispatcher can try another.
+const STUCK_SEC = 3;
+const STUCK_MOVE_TILES = 0.6;
+/** Most street routes planned for one responder on one call before it is released. */
+const MAX_ROUTE_TRIES = 6;
+/** A waypoint counts as reached within this many tiles (units.ts stops a unit 0.9 short of its order point). */
+const WAYPOINT_REACHED_TILES = 0.95;
+
+export function planStreetRoute(
+  ctx: WorldContext,
+  fromX: number,
+  fromY: number,
+  goal: { x: number; y: number }
+): { x: number; y: number }[] | null {
+  const fx = Math.floor(fromX);
+  const fy = Math.floor(fromY);
+  let start: Tile | null = null;
+  let startD = Infinity;
+  for (let y = fy - 4; y <= fy + 4; y++) {
+    for (let x = fx - 4; x <= fx + 4; x++) {
+      const t = ctx.tiles[y]?.[x];
+      if (!t || !isRoadPassable(t)) continue;
+      const d = Math.hypot(x + 0.5 - fromX, y + 0.5 - fromY);
+      if (d < startD) {
+        startD = d;
+        start = t;
+      }
+    }
+  }
+  if (!start) return null;
+  const goalT = ctx.tiles[goal.y]?.[goal.x];
+  if (!goalT || !isRoadPassable(goalT)) return null;
+  const N = MAP_SIZE * MAP_SIZE;
+  const parent = new Int32Array(N).fill(-2);
+  const queue = new Int32Array(N);
+  let head = 0;
+  let tail = 0;
+  const s0 = start.y * MAP_SIZE + start.x;
+  const g0 = goal.y * MAP_SIZE + goal.x;
+  parent[s0] = -1;
+  queue[tail++] = s0;
+  while (head < tail && parent[g0] === -2) {
+    const cur = queue[head++];
+    const cx = cur % MAP_SIZE;
+    const cy = (cur - cx) / MAP_SIZE;
+    for (let k = 0; k < 4; k++) {
+      const nx = cx + (k === 0 ? 1 : k === 1 ? -1 : 0);
+      const ny = cy + (k === 2 ? 1 : k === 3 ? -1 : 0);
+      if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+      const ni = ny * MAP_SIZE + nx;
+      if (parent[ni] !== -2) continue;
+      const nt = ctx.tiles[ny][nx];
+      if (!isRoadPassable(nt)) continue;
+      parent[ni] = cur;
+      queue[tail++] = ni;
+    }
+  }
+  if (parent[g0] === -2) return null;
+  const tiles: { x: number; y: number }[] = [];
+  for (let c = g0; c !== -1; c = parent[c]) tiles.push({ x: c % MAP_SIZE, y: Math.floor(c / MAP_SIZE) });
+  tiles.reverse();
+  // Waypoints: the first tile, every corner, the last tile. A corner is aimed at 0.45 tile PAST its centre (still inside the corner tile), so the unit
+  // (which units.ts stops 0.9 short of its order point) ends up inside the corner tile, wherever the frame step lands, and its street follower can
+  // take the next leg; the first and last tiles are aimed at exactly.
+  const pts: { x: number; y: number }[] = [tiles[0]];
+  for (let i = 1; i < tiles.length - 1; i++) {
+    const a = tiles[i - 1];
+    const b = tiles[i];
+    const c = tiles[i + 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    if (dx !== c.x - b.x || dy !== c.y - b.y) pts.push({ x: b.x + dx * 0.45, y: b.y + dy * 0.45 });
+  }
+  if (tiles.length > 1) pts.push(tiles[tiles.length - 1]);
+  return pts;
+}
+
+function steerStuckResponder(ctx: WorldContext, rt: IncidentRuntime, inc: CityIncident, u: UnitAgent, dt: number): void {
+  let route = rt.routes.get(inc.id);
+  if (route && route.uid !== u.id) {
+    rt.routes.delete(inc.id);
+    route = undefined;
+  }
+  // units.ts starts work as soon as the unit is within 0.9 of its order point, which on a mid-route waypoint is not the
+  // incident: undo that false arrival (the work a frame or two did is negligible).
+  if (route && route.i < route.pts.length - 1 && inc.phase === 'on_scene' && distanceToFootprint(inc, u.x, u.y) > 1.7) {
+    inc.phase = 'active';
+    inc.progress = 0;
+    u.state = 'move';
+  }
+  if (u.state !== 'move' || inc.phase === 'on_scene') {
+    rt.watch.delete(inc.id);
+    rt.routes.delete(inc.id);
+    return;
+  }
+  if (route) {
+    while (
+      route.i < route.pts.length - 1 &&
+      Math.hypot(route.pts[route.i].x + 0.5 - u.x, route.pts[route.i].y + 0.5 - u.y) <= WAYPOINT_REACHED_TILES
+    ) {
+      route.i++;
+    }
+    u.orderX = route.pts[route.i].x;
+    u.orderY = route.pts[route.i].y;
+  }
+  // Stuck check (also on a route: a big frame step can overshoot a corner, so plan again from where the unit is).
+  const w = rt.watch.get(inc.id);
+  if (!w || w.uid !== u.id || Math.hypot(u.x - w.x, u.y - w.y) > STUCK_MOVE_TILES) {
+    rt.watch.set(inc.id, { uid: u.id, x: u.x, y: u.y, t: 0 });
+    return;
+  }
+  w.t += dt;
+  if (w.t < STUCK_SEC) return;
+  rt.watch.delete(inc.id);
+  const goal = route ? route.goal : u.orderX !== undefined && u.orderY !== undefined ? { x: u.orderX, y: u.orderY } : null;
+  const tries = route ? route.tries + 1 : 1;
+  const pts = goal && tries <= MAX_ROUTE_TRIES ? planStreetRoute(ctx, u.x, u.y, goal) : null;
+  if (!pts || !goal) {
+    // Cannot reach the site by street: give up this unit, the dispatcher may pick another.
+    rt.routes.delete(inc.id);
+    u.stateTimer = 0;
+    return;
+  }
+  rt.routes.set(inc.id, { uid: u.id, pts, i: 0, goal, tries });
+}
+
 /** Every frame: dispatches responders to unanswered incidents, frees dead/lost ones, drops faded resolved incidents. */
 export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
   const incs = ctx.incidents;
@@ -541,6 +696,8 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
         inc.holdingResponderId = undefined;
       }
       if (inc.resolvedSec >= INCIDENT_RESOLVED_LINGER_SEC) incs.splice(i, 1);
+      rt.watch.delete(inc.id); // [review-fix]
+      rt.routes.delete(inc.id);
       continue;
     }
     if (inc.responderId !== undefined) {
@@ -555,7 +712,14 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
         u.orderY = undefined;
         u.state = 'return';
         inc.responderId = undefined;
+        rt.watch.delete(inc.id); // [review-fix]
+        rt.routes.delete(inc.id);
+      } else {
+        steerStuckResponder(ctx, rt, inc, u, dt); // [review-fix]
       }
+    } else if (rt.routes.size > 0 || rt.watch.size > 0) {
+      rt.watch.delete(inc.id); // [review-fix]
+      rt.routes.delete(inc.id);
     }
     // [feat-budget-emergency]
     if (inc.responderId === undefined) {
@@ -586,7 +750,7 @@ function burnDown(ctx: WorldContext, inc: CityIncident): void {
   const civ = ctx.getCiv(inc.civId);
   if (civ && civ.id === ctx.chosenCivId) {
     ctx.addChronicle(
-      `🔥 ${labelOf(inc.structure)} at (${inc.x}, ${inc.y}) burned to the ground!`,
+      `🔥 The ${labelOf(inc.structure)} burned to the ground!`,
       'urgent',
       { x: inc.x, y: inc.y }
     );
@@ -665,7 +829,7 @@ function advanceIncident(ctx: WorldContext, inc: CityIncident, active: ReadonlyS
       });
       if (civ.id === ctx.chosenCivId) {
         ctx.addChronicle(
-          `🚨 The culprits got away from ${labelOf(inc.structure)} at (${inc.x}, ${inc.y}). More police patrols would help.`,
+          `🚨 The culprits got away from the ${labelOf(inc.structure)}. More police patrols would help.`,
           'warn',
           { x: inc.x, y: inc.y }
         );
@@ -775,13 +939,17 @@ export const HAZARD_CFG = {
   maxActive: { blackout: 2, flood: 2, medical: 3 } as Record<CivicHazardKind, number>,
   cooldownTicks: { blackout: 36, flood: 48, medical: 18 } as Record<CivicHazardKind, number>,
   /** Chance per scan visit of a qualifying building, before the multipliers. */
-  baseChance: { blackout: 0.00001, flood: 0.0002, medical: 0.00003 } as Record<CivicHazardKind, number>,
+  // [review-fix] blackout and medical doubled: at 0.00001 / 0.00003 a 3 game-hour session saw 2 blackouts and 4 calls.
+  baseChance: { blackout: 0.00002, flood: 0.0002, medical: 0.00006 } as Record<CivicHazardKind, number>,
   /** An unanswered blackout / flood gets one step worse after this many ticks (medical calls do not grow). */
   growTicks: { blackout: 12, flood: 10, medical: 0 } as Record<CivicHazardKind, number>,
   /** An unanswered hazard ends by itself (with a penalty) after this many ticks plus 4 per severity. */
   giveUpTicks: { blackout: 55, flood: 60, medical: 26 } as Record<CivicHazardKind, number>,
   minPopulation: { blackout: 40, flood: 0, medical: 60 } as Record<CivicHazardKind, number>,
 };
+
+/** [review-fix] Gold lost per severity step when a hazard ends unanswered (blackout: stock and trade, flood: clean-up, medical: bills). */
+const UNANSWERED_COST: Record<CivicHazardKind, number> = { blackout: 120, flood: 100, medical: 80 };
 
 /** Buildings repair crews roll out of (the public works yards). */
 export function isRepairDepot(st: StructureType): boolean {
@@ -818,7 +986,7 @@ function spawnFromStation(
   cy: number,
   perStation: number
 ): UnitAgent | null {
-  if (stations.length === 0 || ctx.units.length >= 260) return null;
+  if (stations.length === 0) return null; // [review-fix] no ambient 260 cap for responders (roomForResponder)
   if (fleet >= Math.min(MAX_RESPONDERS_PER_ROLE, stations.length * perStation)) return null;
   let home: Tile | null = null;
   let homeD = DISPATCH_RANGE;
@@ -830,6 +998,7 @@ function spawnFromStation(
     }
   }
   if (!home) return null;
+  if (!roomForResponder(ctx, inc.civId)) return null; // [review-fix]
   const civ = ctx.getCiv(inc.civId);
   return ctx.spawnUnit({
     role,
@@ -952,7 +1121,7 @@ function startCivicHazard(
   if (civ && civ.id === ctx.chosenCivId && !opts?.quiet) {
     const tx = HAZARD_TEXT[kind];
     ctx.addChronicle(
-      `${tx.icon} ${tx.start} ${labelOf(inc.structure)} at (${inc.x}, ${inc.y}). ${covered ? tx.covered : tx.uncovered}`,
+      `${tx.icon} ${tx.start} the ${labelOf(inc.structure)}. ${covered ? tx.covered : tx.uncovered}`,
       covered ? 'warn' : 'urgent',
       { x: inc.x, y: inc.y }
     );
@@ -981,7 +1150,8 @@ function advanceCivicHazard(
   }
   if (kind === 'blackout' && inc.phase === 'active') {
     // Shops and homes in the dark lose business.
-    civ.gold = Math.max(0, civ.gold - 0.25 * inc.severity);
+    // [review-fix] was 0.25 x severity: an unanswered blackout was a rounding error against the city's income.
+    civ.gold = Math.max(0, civ.gold - 2 * inc.severity);
   } else if (kind === 'flood') {
     const rate = inc.phase === 'on_scene' ? 0.3 : 1;
     const maxHp = t.maxHp || 100;
@@ -994,15 +1164,22 @@ function advanceCivicHazard(
     if (incidentCategory(inc.structure) === 'commercial') t.retailStock = Math.max(0, (t.retailStock ?? 50) - 2);
   }
   if (inc.phase !== 'active' || age < HAZARD_CFG.giveUpTicks[kind] + 4 * inc.severity) return;
-  const where = `${labelOf(inc.structure)} at (${inc.x}, ${inc.y})`;
+  const where = `the ${labelOf(inc.structure)}`; // [review-fix] name the building; the {x,y} payload still drives jump-to-location
   let text: string;
   if (kind === 'blackout') {
-    civ.gold = Math.max(0, civ.gold - 3 * inc.severity);
+    // [review-fix] an unanswered outage costs a few hundred gold (spoiled stock, idle shops) and a little health.
+    civ.gold = Math.max(0, civ.gold - UNANSWERED_COST.blackout * inc.severity);
+    addHealthDrain(civ, 3 * inc.severity);
     text = `⚡ Power at ${where} came back on its own after a long outage. Build a Power Plant, Substation, Water Tower or Town Hall nearby so repair crews can come, or raise the Water & Power budget.`;
   } else if (kind === 'flood') {
+    civ.gold = Math.max(0, civ.gold - UNANSWERED_COST.flood * inc.severity); // [review-fix] clean-up bill
     text = `🌊 The water at ${where} drained away by itself and left damage. Repair crews need a depot (Power Plant, Substation, Water Tower or Town Hall) and a road to the site.`;
   } else {
+    // [review-fix] was a one-point health dip that the 50/50 smoothing erased within two ticks; now a persistent drain
+    // (which the Health need, and so the city mood, feels for about 30 ticks) plus the hospital bill.
     civ.health = Math.max(0, civ.health - inc.severity);
+    addHealthDrain(civ, 5 * inc.severity);
+    civ.gold = Math.max(0, civ.gold - UNANSWERED_COST.medical * inc.severity);
     text = `🚑 No ambulance reached the patient at ${where}; neighbours drove them in. Build a Hospital within reach or raise Health funding.`;
   }
   if (civ.id === ctx.chosenCivId) ctx.addChronicle(text, 'warn', { x: inc.x, y: inc.y });

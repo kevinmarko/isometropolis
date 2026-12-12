@@ -20,6 +20,7 @@ import {
   fundingPct,
   parkDrynessBucket,
   serviceLineCost,
+  setKnownServiceCounts,
   setParkDrynessBucket,
   FUNDING_LOW_PCT,
 } from './budget.ts';
@@ -29,9 +30,22 @@ import { serviceKindOf } from './serviceCapacity.ts';
 import { MAX_TRANSIT_FLEET } from './transitEconomics.ts';
 
 export const BUDGET_SCAN_ROWS_PER_TICK = 16;
-/** Health funding below FUNDING_LOW_PCT costs 1 civic health every this many ticks (not below SICKNESS_HEALTH_FLOOR). */
+/** Kept for old imports; the sickness drain now runs every tick (see SICKNESS_MAX_DRAIN_PER_TICK). */
 export const SICKNESS_INTERVAL_TICKS = 10;
 export const SICKNESS_HEALTH_FLOOR = 30;
+/**
+ * [review-fix] Health funding below FUNDING_LOW_PCT (with a hospital) takes this many civic health points every tick at
+ * 0 % (scaled down linearly to 0 at 50 %). civAi relaxes civ.health halfway toward its target each tick, so a steady
+ * drain d holds health about 2 x d below where it would be (12 points at 0 %, 6 at 25 %) instead of washing out the way
+ * the old 1-point-per-10-ticks step did. Never below SICKNESS_HEALTH_FLOOR.
+ */
+export const SICKNESS_MAX_DRAIN_PER_TICK = 6;
+
+/** Civic health points the Health slider drains per tick at a funding level (0 at 50 % or more). */
+export function sicknessDrainPerTick(healthPct: number): number {
+  if (healthPct >= FUNDING_LOW_PCT) return 0;
+  return Math.round((SICKNESS_MAX_DRAIN_PER_TICK * (FUNDING_LOW_PCT - Math.max(0, healthPct))) / FUNDING_LOW_PCT);
+}
 
 interface BudgetRuntime {
   tiles: Tile[][] | null;
@@ -88,6 +102,9 @@ export function getServiceBuildingCounts(ctx: WorldContext, civId: number): Serv
   for (const l of ctx.transitLines ?? []) {
     if (l.civId === civId && l.mode !== 'ferry' && l.mode !== 'freight_rail' && l.mode !== 'tour_bus') c.transit++;
   }
+  // [review-fix] remember them for the happiness needs (budget.ts applyBudgetToNeeds scales by them)
+  const civ = ctx.getCiv(civId);
+  if (civ) setKnownServiceCounts(civ, c);
   return c;
 }
 
@@ -163,13 +180,10 @@ export function stepBudgetTick(ctx: WorldContext): void {
     const cost = fundingCostPerTick(civ.serviceFunding, counts);
     rt.lastCost.set(civ.id, cost);
     if (cost !== 0 && !ctx.infiniteMana) civ.gold = Math.max(0, Number((civ.gold - cost).toFixed(2)));
-    if (
-      fundingPct(civ, 'health') < FUNDING_LOW_PCT &&
-      counts.health > 0 &&
-      ctx.totalTicks % SICKNESS_INTERVAL_TICKS === 0 &&
-      civ.health > SICKNESS_HEALTH_FLOOR
-    ) {
-      civ.health = Math.max(SICKNESS_HEALTH_FLOOR, civ.health - 1);
+    // [review-fix] steady drain every tick (see SICKNESS_MAX_DRAIN_PER_TICK) so the effect survives civAi's smoothing
+    const drain = counts.health > 0 ? sicknessDrainPerTick(fundingPct(civ, 'health')) : 0;
+    if (drain > 0 && civ.health > SICKNESS_HEALTH_FLOOR) {
+      civ.health = Math.max(SICKNESS_HEALTH_FLOOR, civ.health - drain);
     }
     if (civ.id === ctx.chosenCivId) pruneExpressVehicles(ctx, civ);
   }

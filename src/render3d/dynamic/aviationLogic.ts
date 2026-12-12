@@ -58,14 +58,16 @@ export const DEFAULT_FLIGHT_GEOM: AirfieldFlightGeom = {
   runwayHalfU: 1.86,
   runwayY: 0.012,
   taxiV: 0.12,
-  apronV: 0.5,
+  // [review-fix] stand line moved towards the terminal / jet bridge end (matches AIRFIELD_LAYOUT.apronV)
+  apronV: 0.78,
   connectorLeftU: -1.5,
   connectorRightU: 1.5,
   circuitSide: -1,
-  circuitRadius: 1.8,
-  cruiseY: 1.6,
-  climbOut: 1.4,
-  approachDist: 2.4,
+  // [review-fix] a tighter, lower circuit: it used to reach ~3.2 tiles past each runway end at 1.6 tiles of height
+  circuitRadius: 1.25,
+  cruiseY: 1.0,
+  climbOut: 0.85,
+  approachDist: 1.7,
 };
 
 export interface PlaneSample {

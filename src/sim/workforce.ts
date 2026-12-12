@@ -602,7 +602,7 @@ export function evaluateCivWorkforceAndDemographics(
   // 1) 3-Tier Workforce Pipeline (Laborers -> Artisans -> Scholars & Engineers)
   // Scale campus & guild class sizes smoothly once a city grows into a large metropolis (pool > 180),
   // while keeping small-town bottlenecks crisp and 0 capacity whenever no facilities exist.
-  const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth');
+  const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth', 'education'); // [review-fix]
   const metroScale =
     1 + Math.min(6.5, Math.max(0, pool - 180) / 95) + Math.max(0, pool - 800) / 250;
   const facilityScale = eduBudgetMult * metroScale;

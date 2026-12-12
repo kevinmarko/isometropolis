@@ -5,6 +5,9 @@ import { isRepairDepot, responderRoleFor } from '../sim/incidents.ts';
 import { createArchetypeGeometries } from '../render3d/dynamic/models.ts';
 import { ARCHETYPE_IDS, ARCHETYPE_TINTABLE, POOL_CAPS } from '../render3d/dynamic/types.ts';
 import { VEHICLE_LIGHTS } from '../render3d/dynamic/vehicleLights.ts';
+import { EMERGENCY_BARS, EMERGENCY_DOT_SIZE, emergencyPhaseA, emitEmergencyBar, isRespondingUnit } from '../render3d/dynamic/emergencyLights.ts';
+import { LIGHT_BEACON_MIN_SIZE } from '../render3d/dynamic/materials.ts';
+import type { DynamicEmitter } from '../render3d/dynamic/types.ts';
 import type { UnitAgent } from '../types.ts';
 
 function repairCrew(world: WorldState, x: number, y: number): UnitAgent {
@@ -68,43 +71,66 @@ describe('repair_crew unit role', () => {
     expect(w2.units.some((o) => o.id === u.id && o.role === 'repair_crew')).toBe(true);
   });
 
-  it('has its own vehicle model with an amber light bar in the strobe bands, a pool and lights', () => {
+  it('has its own vehicle model with an unlit amber light bar, a pool and lights', () => {
     expect(ARCHETYPE_IDS).toContain('repair_crew');
     expect(POOL_CAPS.repair_crew).toBeGreaterThan(0);
     expect(ARCHETYPE_TINTABLE.repair_crew).toBe(false);
     expect(VEHICLE_LIGHTS.repair_crew).toBeDefined();
     const geo = createArchetypeGeometries().repair_crew;
     expect(geo.getAttribute('position').count).toBeGreaterThan(0);
+    // [review-fix] the bar no longer strobes by itself (a parked crew must not flash): nothing in the strobe bands
     const emis = geo.getAttribute('aEmis');
-    let strobeA = 0;
-    let strobeB = 0;
-    for (let i = 0; i < emis.count; i++) {
-      const e = emis.getX(i);
-      if (e > 2.85 && e <= 3.7) strobeA++;
-      else if (e > 3.7 && e <= 4.5) strobeB++;
-    }
-    // both halves of the bar, flashing in antiphase
-    expect(strobeA).toBeGreaterThan(0);
-    expect(strobeB).toBeGreaterThan(0);
+    for (let i = 0; i < emis.count; i++) expect(emis.getX(i) > 2.85 && emis.getX(i) <= 4.5).toBe(false);
+    expect(EMERGENCY_BARS.repair_crew).toBeDefined();
     geo.computeBoundingBox();
     const bb = geo.boundingBox!;
     expect(bb.max.x - bb.min.x).toBeLessThan(0.3);
     expect(bb.max.z - bb.min.z).toBeLessThan(0.4);
   });
 
-  it('ambulance and fire engine light bars alternate (one half in each strobe band)', () => {
+  it('ambulance and fire engine bars are unlit lenses; the flash is a glow dot only while responding', () => {
     const geos = createArchetypeGeometries();
     for (const id of ['medic_cart', 'fire_engine'] as const) {
       const emis = geos[id].getAttribute('aEmis');
-      let a = 0;
-      let b = 0;
-      for (let i = 0; i < emis.count; i++) {
-        const e = emis.getX(i);
-        if (e > 2.85 && e <= 3.7) a++;
-        else if (e > 3.7 && e <= 4.5) b++;
-      }
-      expect(a).toBeGreaterThan(0);
-      expect(b).toBeGreaterThan(0);
+      for (let i = 0; i < emis.count; i++) expect(emis.getX(i) > 2.85 && emis.getX(i) <= 4.5).toBe(false);
+      expect(EMERGENCY_BARS[id]).toBeDefined();
     }
+    // police keep the strobing bar on the code-3 model only
+    expect(EMERGENCY_BARS.police_car_code3).toBeDefined();
+    expect(EMERGENCY_BARS.police_car).toBeUndefined();
+  });
+
+  it('emits one beacon-sized, alternating dot per responding emergency vehicle and none for others', () => {
+    const dots: Array<{ x: number; y: number; z: number; r: number; g: number; b: number; size: number }> = [];
+    const em = {
+      emitVehicle() {},
+      emitWake() {},
+      emitTrailFromPoints() {},
+      emitLight(x: number, y: number, z: number, r: number, g: number, b: number, size: number) {
+        dots.push({ x, y, z, r, g, b, size });
+      },
+    } as DynamicEmitter;
+    expect(isRespondingUnit(undefined)).toBe(false);
+    expect(isRespondingUnit(7)).toBe(true);
+    expect(EMERGENCY_DOT_SIZE).toBeGreaterThan(LIGHT_BEACON_MIN_SIZE);
+    expect(emitEmergencyBar(em, 'sedan', 0, 0, 0, 0, 1, 0)).toBe(0);
+    expect(emitEmergencyBar(em, 'police_car', 0, 0, 0, 0, 1, 0)).toBe(0);
+    expect(dots).toHaveLength(0);
+    // find one time on each phase of the strobe
+    const tA = 0.05;
+    const tB = Math.PI / 16 + 0.05;
+    expect(emergencyPhaseA(tA)).toBe(true);
+    expect(emergencyPhaseA(tB)).toBe(false);
+    expect(emitEmergencyBar(em, 'police_car_code3', 10, 1, 20, 0, 1, tA)).toBe(1);
+    expect(emitEmergencyBar(em, 'police_car_code3', 10, 1, 20, 0, 1, tB)).toBe(1);
+    expect(dots[0].r).toBeGreaterThan(dots[0].b); // red phase
+    expect(dots[1].b).toBeGreaterThan(dots[1].r); // blue phase
+    expect(dots[0].x).not.toBeCloseTo(dots[1].x, 4); // the two lenses sit on opposite sides
+    for (const d of dots) {
+      expect(d.size).toBe(EMERGENCY_DOT_SIZE);
+      expect(d.y).toBeGreaterThan(1);
+    }
+    expect(emitEmergencyBar(em, 'repair_crew', 0, 0, 0, 1, 0, tA)).toBe(1);
+    expect(dots[2].r).toBeGreaterThan(dots[2].b); // amber
   });
 });

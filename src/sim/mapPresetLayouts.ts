@@ -224,6 +224,20 @@ function alpineFjordLayout(seed: number): PresetLayout {
   }
   const basins = basinCentres.map((c) => ({ x: c.x, y: c.y }));
 
+  // [review-fix] One main crest runs north to south a little inland of the capitals' valley: elevation 4 peaks sit along
+  // this line, with elevation 3 shoulders and hills on the flanks, so a snow line by elevation reads as a mountain range.
+  const crestKeys: Coord[] = [
+    { x: basinCentres[0].x + 18, y: 0.02 * N },
+    ...basinCentres.map((c, k) => ({ x: c.x + 17 + (hash2(k, 91, seed) - 0.5) * 8, y: c.y })),
+    { x: basinCentres[3].x + 14, y: 0.98 * N },
+  ];
+  const crestPts: Array<{ x: number; y: number; w: number }> = [];
+  for (let k = 0; k + 1 < crestKeys.length; k++) {
+    const seg = meander(crestKeys[k].x, crestKeys[k].y, crestKeys[k + 1].x, crestKeys[k + 1].y, 3.5, 2.2, phase(seed, 50 + k), 8, 8);
+    crestPts.push(...(k === 0 ? seg : seg.slice(1)));
+  }
+  const crest = makePath(crestPts);
+
   const shape: HeightShaper = (x, y, base) => {
     const edge = Math.max(Math.abs(x - half) / half, Math.abs(y - half) / half);
     const fall = Math.pow(edge, 2.4) * 0.55;
@@ -233,7 +247,17 @@ function alpineFjordLayout(seed: number): PresetLayout {
     const ridge = Math.pow(r1 * 0.7 + r2 * 0.3, 1.5);
     const cx = coastX(y);
     const inland = smoothstep(cx - 2, cx + 14, x);
-    const land = 0.32 + 0.66 * ridge * (0.55 + 0.45 * inland) + (base - 0.55) * 0.15 - fall;
+    // [review-fix] The ridge noise alone tops out at elevation 3 now (hills and shoulders); the crest adds the peaks.
+    let land = 0.39 + 0.42 * ridge * (0.55 + 0.45 * inland) + (base - 0.55) * 0.15 - fall;
+    const nearCrest = nearestOnPath(crest, x, y, 20);
+    if (nearCrest) {
+      // The crest pulls the ground up to a peak height of its own (mostly elevation 4, with saddles at 3), blended
+      // in over a few tiles, so the summit line is narrow no matter how high the surrounding ridge noise already is.
+      const crestH = 0.35 + 1.15 * fbm3(x * 0.05 + 9, y * 0.05, seed + 63);
+      const ends = smoothstep(0.03 * N, 0.15 * N, y) * (1 - smoothstep(0.86 * N, 0.97 * N, y));
+      const mask = Math.exp(-Math.pow(nearCrest.d / 5.5, 2)) * (0.4 + 0.6 * inland) * ends;
+      land = lerp(land, Math.max(land, crestH), mask);
+    }
     const coast = smoothstep(cx - 3, cx + 3, x);
     let h = lerp(0.08, land, coast);
 
@@ -349,65 +373,179 @@ function riverDeltaLayout(seed: number): PresetLayout {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// twin_peninsula: two long peninsulas on a northern landmass, a bay between them, an isthmus, harbour coves
+// twin_peninsula: two curving peninsulas on a northern landmass, a bay between them, an isthmus, harbour coves
 // ---------------------------------------------------------------------------------------------------------------
 
-function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-  const vx = bx - ax;
-  const vy = by - ay;
-  const len2 = vx * vx + vy * vy;
-  const t = len2 === 0 ? 0 : clampN(((px - ax) * vx + (py - ay) * vy) / len2, 0, 1);
-  return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+// [review-fix] The first version drew two ruler-straight capsules, a rectangle for the northern land and a dead-straight
+// isthmus. The shapes are now signed-distance curves (bent, tapering, bulging and necking with seeded noise) merged with a
+// smooth union so inner corners come out as fillets, the isthmus arcs and narrows in the middle, and the hill spine is
+// broken into separate clusters.
+
+/** A centreline with a radius at every vertex. */
+interface Curve {
+  xs: number[];
+  ys: number[];
+  rs: number[];
+}
+
+/** Signed distance to the curve's fat capsule chain (negative inside), plus the plain distance to the centreline. */
+function curveSdf(c: Curve, x: number, y: number): { sdf: number; d: number; r: number } {
+  let bestSdf = Infinity;
+  let bestD = Infinity;
+  let bestR = 0;
+  for (let i = 0; i + 1 < c.xs.length; i++) {
+    const ax = c.xs[i];
+    const ay = c.ys[i];
+    const vx = c.xs[i + 1] - ax;
+    const vy = c.ys[i + 1] - ay;
+    const len2 = vx * vx + vy * vy;
+    const u = len2 === 0 ? 0 : clampN(((x - ax) * vx + (y - ay) * vy) / len2, 0, 1);
+    const d = Math.hypot(x - (ax + vx * u), y - (ay + vy * u));
+    const r = lerp(c.rs[i], c.rs[i + 1], u);
+    if (d - r < bestSdf) {
+      bestSdf = d - r;
+      bestD = d;
+      bestR = r;
+    }
+  }
+  return { sdf: bestSdf, d: bestD, r: bestR };
+}
+
+/** The point at parameter t (0..1) along the curve, with the unit normal (pointing to +x side) and the radius there. */
+function curveAt(c: Curve, t: number): { x: number; y: number; nx: number; ny: number; r: number } {
+  const f = clampN(t, 0, 1) * (c.xs.length - 1);
+  const i = Math.min(c.xs.length - 2, Math.floor(f));
+  const u = f - i;
+  const x = lerp(c.xs[i], c.xs[i + 1], u);
+  const y = lerp(c.ys[i], c.ys[i + 1], u);
+  const tx = c.xs[i + 1] - c.xs[i];
+  const ty = c.ys[i + 1] - c.ys[i];
+  const len = Math.hypot(tx, ty) || 1;
+  let nx = -ty / len;
+  let ny = tx / len;
+  if (nx < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  return { x, y, nx, ny, r: lerp(c.rs[i], c.rs[i + 1], u) };
+}
+
+/** Smooth minimum (a polynomial union): like min(a, b) but fillets the join over about `k` tiles. */
+function smin(a: number, b: number, k: number): number {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.min(a, b) - h * h * k * 0.25;
+}
+
+/** Signed distance to a rounded box. */
+function roundedBox(x: number, y: number, cx: number, cy: number, hx: number, hy: number, rad: number): number {
+  const qx = Math.abs(x - cx) - hx + rad;
+  const qy = Math.abs(y - cy) - hy + rad;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad;
 }
 
 function twinPeninsulaLayout(seed: number): PresetLayout {
   const N = MAP_SIZE;
   const half = N / 2;
-  const r = 0.085 * N;
-  const west = { ax: 0.27 * N, ay: 0.2 * N, bx: 0.27 * N, by: 0.8 * N };
-  const east = { ax: 0.73 * N, ay: 0.2 * N, bx: 0.73 * N, by: 0.72 * N };
-  const isthmusY = 0.46 * N;
-  const isthmusHalf = 3.6;
+
+  /** A peninsula centreline from y0 to y1 that bends, bulges and tapers to a rounded tip. */
+  const peninsula = (ax: number, y0: number, y1: number, r0: number, r1: number, salt: number): Curve => {
+    const pa = phase(seed, salt);
+    const pb = phase(seed, salt + 1);
+    const steps = Math.ceil((y1 - y0) / 3);
+    const c: Curve = { xs: [], ys: [], rs: [] };
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const y = lerp(y0, y1, t);
+      // Swing grows toward the tip (the root is pinned to the northern land).
+      const swing = smoothstep(0, 0.35, t);
+      c.xs.push(ax + swing * (8 * Math.sin(t * 4.1 + pa) + 3.5 * Math.sin(t * 10.5 + pb)));
+      c.ys.push(y);
+      const bulge = 1 + 0.3 * (fbm3(t * 3.2 + salt, salt * 0.7, seed + 301) - 0.5) * 2;
+      c.rs.push(lerp(r0, r1, smoothstep(0.3, 1, t)) * bulge);
+    }
+    return c;
+  };
+  const westC = peninsula(0.27 * N, 0.14 * N, 0.82 * N, 0.092 * N, 0.056 * N, 1);
+  const eastC = peninsula(0.73 * N, 0.14 * N, 0.74 * N, 0.09 * N, 0.054 * N, 4);
+
+  // The isthmus arcs from the west arm to the east arm, widest where it joins them and narrowest in the middle.
+  const isthmus = ((): Curve => {
+    const pI = phase(seed, 9);
+    const yMid = 0.46 * N;
+    const xa = curveAt(westC, 0.5).x;
+    const xb = curveAt(eastC, 0.5).x;
+    const steps = 40;
+    const c: Curve = { xs: [], ys: [], rs: [] };
+    for (let i = 0; i <= steps; i++) {
+      const s = i / steps;
+      c.xs.push(lerp(xa, xb, s));
+      c.ys.push(yMid + 6.5 * Math.sin(s * Math.PI * 1.35 + pI) * Math.sin(s * Math.PI) + (fbm3(s * 4, 9.1, seed + 311) - 0.5) * 5);
+      const mid = Math.abs(s - 0.5) * 2;
+      c.rs.push(3.1 + 2.6 * mid * mid + 0.7 * (fbm3(s * 6, 3.3, seed + 313) - 0.5) * 2);
+    }
+    return c;
+  })();
+
+  // Harbour coves follow the arms' own faces (inner faces mostly, a larger one on each outer face).
   const coves: Array<{ x: number; y: number; r: number }> = [];
+  const addCove = (c: Curve, t: number, side: number, r: number): void => {
+    const p = curveAt(c, t);
+    coves.push({ x: p.x + side * p.nx * p.r * 0.9, y: p.y + side * p.ny * p.r * 0.9, r });
+  };
   for (let k = 0; k < 4; k++) {
-    const yy = (0.42 + k * 0.1) * N;
-    const jitter = (hash2(k, 77, seed) - 0.5) * 8;
-    coves.push({ x: west.ax + r * 0.9 + 1, y: yy + jitter, r: 4.5 });
-    coves.push({ x: east.ax - r * 0.9 - 1, y: yy + 12 + jitter, r: 4.5 });
+    const jt = (hash2(k, 77, seed) - 0.5) * 0.07;
+    addCove(westC, 0.5 + k * 0.12 + jt, 1, 4.5);
+    addCove(eastC, 0.58 + k * 0.1 + jt, -1, 4.5);
   }
-  coves.push({ x: west.ax - r * 0.9 - 1, y: 0.62 * N, r: 5 }, { x: east.ax + r * 0.9 + 1, y: 0.56 * N, r: 5 });
+  addCove(westC, 0.66, -1, 5);
+  addCove(eastC, 0.6, 1, 5);
 
+  // Capitals sit on the broad part of each arm, a little toward the bay, and in the middle of the northern land.
+  const spawnOn = (c: Curve, t: number, side: number): Coord => {
+    const p = curveAt(c, t);
+    const off = Math.max(0, p.r - 11);
+    return { x: Math.round(p.x + side * p.nx * off), y: Math.round(p.y + side * p.ny * off) };
+  };
   const spawns: Coord[] = [
-    { x: Math.round(west.ax + r - 9), y: Math.round(0.64 * N) },
-    { x: Math.round(east.ax - r + 9), y: Math.round(0.58 * N) },
-    { x: Math.round(half), y: Math.round(0.3 * N - 10) },
-  ];
+    spawnOn(westC, 0.7, 1),
+    spawnOn(eastC, 0.6, -1),
+    { x: Math.round(half + (hash2(3, 3, seed) - 0.5) * 12), y: Math.round(0.27 * N) },
+  ].map((c) => ({ x: clampN(c.x, 8, N - 9), y: clampN(c.y, 8, N - 9) }));
 
+  const pSpine = phase(seed, 12);
   const shape: HeightShaper = (x, y, base) => {
-    const coastNoise = (fbm3(x * 0.06, y * 0.06, seed + 71) - 0.5) * 9;
-    const dW = distToSegment(x, y, west.ax, west.ay, west.bx, west.by);
-    const dE = distToSegment(x, y, east.ax, east.ay, east.bx, east.by);
-    // Northern landmass joins both peninsulas: a band between y = 0.07N and y = 0.3N.
-    const bandD = Math.max(
-      Math.abs(y - 0.185 * N) - 0.115 * N,
-      Math.abs(x - half) - 0.4 * N
-    );
-    // Isthmus across the bay.
-    const isthD = Math.max(Math.abs(y - isthmusY) - isthmusHalf, Math.abs(x - half) - 0.3 * N);
-    const d = Math.min(dW - r, dE - r, bandD, isthD) + coastNoise;
+    // Coast roughness at two scales (broad headlands, then small points).
+    const coastNoise = (fbm3(x * 0.035, y * 0.035, seed + 71) - 0.5) * 16 + (fbm3(x * 0.09 + 20, y * 0.09, seed + 73) - 0.5) * 6;
+    const w = curveSdf(westC, x, y);
+    const e = curveSdf(eastC, x, y);
+    // The northern land: a rounded box whose southern shore sways.
+    const sway = 6 * Math.sin(x * 0.043 + pSpine) + 4 * Math.sin(x * 0.11 + pSpine * 1.7);
+    const band = roundedBox(x, y - sway * 0.5, half, 0.185 * N, 0.4 * N, 0.115 * N, 0.07 * N);
+    const isth = curveSdf(isthmus, x, y);
+    let d = smin(smin(w.sdf, e.sdf, 14), band, 16);
+    d = smin(d, isth.sdf, 7) + coastNoise;
     // d < 0 inside land. Flat top, beach slope, then sea.
     let h = lerp(0.5, 0.1, smoothstep(-9, 2.5, d));
-    // Spine of low hills down each peninsula.
-    const spine = Math.exp(-Math.pow(Math.min(Math.abs(x - west.ax), Math.abs(x - east.ax)) / 7, 2));
-    if (d < -4) h += 0.16 * spine * (0.6 + 0.8 * fbm3(x * 0.08, y * 0.08, seed + 79));
+    // Hills along each arm: a broken chain of clusters that wander off the centreline, not a straight spine.
+    if (d < -4) {
+      const nearW = w.d < e.d;
+      const arm = nearW ? w : e;
+      const lateral = arm.d + (fbm3(x * 0.07, y * 0.07, seed + 83) - 0.5) * 9;
+      const gate = smoothstep(0.5, 0.66, fbm3(x * 0.045 + 11, y * 0.045, seed + 87));
+      const spine = Math.exp(-Math.pow(lateral / 6, 2)) * gate;
+      h += 0.17 * spine * (0.6 + 0.8 * fbm3(x * 0.08, y * 0.08, seed + 79));
+    }
     h += (base - 0.55) * 0.12;
     // Harbour coves.
     for (const c of coves) {
       const dc = Math.hypot(x - c.x, y - c.y);
       if (dc < c.r + 2.5) h = Math.min(h, lerp(0.2, h, smoothstep(c.r - 1, c.r + 2.5, dc)));
     }
-    // Isthmus keeps its low sandy crown.
-    if (isthD < -1) h = Math.min(Math.max(h, 0.33), 0.43);
+    // The isthmus keeps a low sandy crown (only where it stands free of the arms and the northern land).
+    if (isth.sdf < -0.5) {
+      h = Math.max(h, 0.33);
+      if (w.sdf > 1 && e.sdf > 1 && band > 1) h = Math.min(h, 0.43);
+    }
     return h;
   };
   return { spawns, shape };
@@ -549,8 +687,79 @@ export function nearestSea(
   return best;
 }
 
-/** Carve a short channel and a small harbour basin so that open water lies within `maxDist` of the capital. */
-function ensureHarbour(tiles: Tile[][], s: Coord, maxDist: number): void {
+// [review-fix] Harbours, shores and island separation ---------------------------------------------------------------
+
+/** Cap a land tile's elevation (only ever lowers it) and settle its terrain and resources to match. */
+function lowerLandTo(t: Tile, cap: number): void {
+  if (t.elevation <= cap || t.elevation === 0) return;
+  t.elevation = cap as Tile['elevation'];
+  if (cap === 1) {
+    if (t.terrain === 'hill' || t.terrain === 'mountain') t.terrain = 'grass';
+    if (t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') {
+      t.resourceNode = 'none';
+      t.resourceAmount = 0;
+    }
+  } else if (t.terrain === 'mountain') {
+    t.terrain = 'hill';
+  }
+}
+
+/**
+ * Grade the land around freshly cut water so it reads as a shore and not as a cut-out: a ragged strip of beach sand at
+ * elevation 1 next to the water, then the ground climbs back one level at a time (cap 2, then 3) instead of dropping
+ * off a wall. Only lowers land; `keep` tiles (a capital's clearing) are left alone.
+ */
+function gradeShore(tiles: Tile[][], water: ReadonlyArray<number>, seed: number, keep: ReadonlyArray<Coord>): void {
+  const REACH = 7;
+  const dist = new Map<number, number>();
+  for (const p of water) {
+    const wx = p % MAP_SIZE;
+    const wy = (p - wx) / MAP_SIZE;
+    for (let dy = -REACH; dy <= REACH; dy++) {
+      for (let dx = -REACH; dx <= REACH; dx++) {
+        const x = wx + dx;
+        const y = wy + dy;
+        if (x < 2 || y < 2 || x >= MAP_SIZE - 2 || y >= MAP_SIZE - 2) continue;
+        const d = Math.hypot(dx, dy);
+        if (d > REACH) continue;
+        const k = y * MAP_SIZE + x;
+        const prev = dist.get(k);
+        if (prev === undefined || d < prev) dist.set(k, d);
+      }
+    }
+  }
+  for (const [k, d] of dist) {
+    const x = k % MAP_SIZE;
+    const y = (k - x) / MAP_SIZE;
+    const t = tiles[y][x];
+    if (t.elevation === 0 || t.terrain === 'lava') continue;
+    if (keep.some((s) => Math.hypot(s.x - x, s.y - y) < 6.4)) continue;
+    const sandR = 1.5 + 1.3 * vnoise(x * 0.31, y * 0.31, seed + 401);
+    if (d <= sandR) {
+      lowerLandTo(t, 1);
+      if (t.terrain !== 'sand') {
+        t.terrain = 'sand';
+        t.fertility = 24;
+        t.moisture = Math.max(t.moisture, 40);
+      }
+      t.resourceNode = 'none';
+      t.resourceAmount = 0;
+    } else if (d <= sandR + 2.2) {
+      lowerLandTo(t, 1);
+    } else if (d <= sandR + 4.2) {
+      lowerLandTo(t, 2);
+    } else {
+      lowerLandTo(t, 3);
+    }
+  }
+}
+
+/**
+ * Carve a short tapering channel and an oval harbour basin so that open water lies within `maxDist` of the capital.
+ * The channel is widest at the sea and narrows toward the basin, wanders a little and has ragged edges; the basin is an
+ * ellipse with a deep core and shallows round the rim; the shore is graded by `gradeShore`.
+ */
+function ensureHarbour(tiles: Tile[][], s: Coord, maxDist: number, seed: number, allSpawns: ReadonlyArray<Coord>): void {
   const water = labelRegions(tiles, isWaterTile);
   const sea = nearestSea(tiles, water, s, 90);
   if (!sea) return;
@@ -558,31 +767,100 @@ function ensureHarbour(tiles: Tile[][], s: Coord, maxDist: number): void {
   const len = Math.hypot(s.x - sea.x, s.y - sea.y);
   const ux = (s.x - sea.x) / len;
   const uy = (s.y - sea.y) / len;
-  // The basin sits eight tiles from the capital on the line to the sea; the channel runs from the sea to it.
-  const bx = s.x - ux * 8;
-  const by = s.y - uy * 8;
-  carveLine(tiles, sea.x, sea.y, bx, by, 1.5, (t) => toWater(t));
-  carveDisc(tiles, bx, by, 3.2, (t) => toWater(t));
-  // A sandy shore ring so docks have a landing.
-  for (let dy = -5; dy <= 5; dy++) {
-    for (let dx = -5; dx <= 5; dx++) {
-      const x = Math.round(bx) + dx;
-      const y = Math.round(by) + dy;
-      if (x < 2 || y < 2 || x >= MAP_SIZE - 2 || y >= MAP_SIZE - 2) continue;
-      const d = Math.hypot(x - bx, y - by);
-      const t = tiles[y][x];
-      if (d > 3.2 && d <= 4.7 && t.elevation > 0 && Math.hypot(x - s.x, y - s.y) > 6.5) {
-        if (t.elevation > 1 || t.terrain === 'mountain' || t.terrain === 'hill') {
-          toLand(t, 'sand');
-        } else if (t.terrain !== 'sand') {
-          t.terrain = 'sand';
-          t.fertility = 24;
-          t.resourceNode = 'none';
-          t.resourceAmount = 0;
+  const px = -uy;
+  const py = ux;
+  // The basin sits ten tiles from the capital on the line to the sea (nearer the sea if the sea is already close).
+  const back = Math.min(10.5, Math.max(3, len - 3));
+  const bx = s.x - ux * back;
+  const by = s.y - uy * back;
+  const ph = phase(seed + s.x * 31 + s.y * 17, 5);
+  const chanLen = Math.hypot(bx - sea.x, by - sea.y);
+  const cut: number[] = [];
+  const mark = (x: number, y: number, deep: boolean): void => {
+    if (x < 2 || y < 2 || x >= MAP_SIZE - 2 || y >= MAP_SIZE - 2) return;
+    if (Math.hypot(x - s.x, y - s.y) < 6.2) return;
+    const t = tiles[y][x];
+    if (t.terrain === 'lava') return;
+    const wasWater = t.elevation === 0;
+    toWater(t, deep || (wasWater && t.terrain === 'deep_water'));
+    if (!wasWater) cut.push(y * MAP_SIZE + x);
+  };
+  // Channel: a gently swaying centreline, wide at the sea and tapering to the basin, with ragged edges.
+  const x0 = Math.max(2, Math.floor(Math.min(sea.x, bx) - 6));
+  const x1 = Math.min(MAP_SIZE - 3, Math.ceil(Math.max(sea.x, bx) + 6));
+  const y0 = Math.max(2, Math.floor(Math.min(sea.y, by) - 6));
+  const y1 = Math.min(MAP_SIZE - 3, Math.ceil(Math.max(sea.y, by) + 6));
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      // Position along the channel (0 at the sea, 1 at the basin) and the sideways offset from the straight line.
+      const along = ((x - sea.x) * ux + (y - sea.y) * uy) / (chanLen || 1);
+      if (along < -0.08 || along > 1.02) continue;
+      const side = (x - sea.x) * px + (y - sea.y) * py;
+      const sway = 2.4 * Math.sin(along * Math.PI * 1.6 + ph) * Math.sin(Math.PI * clampN(along, 0, 1));
+      const hw = lerp(3.0, 1.7, clampN(along, 0, 1)) * (0.78 + 0.5 * vnoise(x * 0.33, y * 0.33, seed + 411));
+      const off = Math.abs(side - sway);
+      if (off < hw) mark(x, y, off < hw * 0.4 && along > 0.08);
+    }
+  }
+  // Basin: an ellipse (long axis along the channel), deep in the middle, with a ragged rim.
+  const a = 4.9;
+  const b = 3.5;
+  for (let y = Math.floor(by - 7); y <= Math.ceil(by + 7); y++) {
+    for (let x = Math.floor(bx - 7); x <= Math.ceil(bx + 7); x++) {
+      const du = (x - bx) * ux + (y - by) * uy;
+      const dp = (x - bx) * px + (y - by) * py;
+      const rho = Math.hypot(du / a, dp / b) / (0.82 + 0.36 * vnoise(x * 0.4, y * 0.4, seed + 421));
+      if (rho < 1) mark(x, y, rho < 0.5);
+    }
+  }
+  gradeShore(tiles, cut, seed, allSpawns);
+}
+
+/**
+ * Archipelago guarantee, the reverse of `ensureReachable`: capitals that share one landmass get a winding strait cut
+ * between them so every realm has an island of its own. Each landmass holding several capitals is divided Voronoi-style
+ * (distance to the capital plus low-frequency seeded noise, so the dividing line wanders) and a strait of 2-4 tiles is
+ * cut along the boundary, deep in the middle. Land on the far side of a strait that ends up too small is left to
+ * `pruneIslets`. Returns the number of tiles turned to water.
+ */
+export function separateCapitalIslands(tiles: Tile[][], spawns: Coord[], seed: number): number {
+  const land = labelRegions(tiles, (t) => t.elevation >= 1);
+  const capsIn = new Map<number, number[]>();
+  spawns.forEach((s, i) => {
+    const id = land.comp[s.y * MAP_SIZE + s.x];
+    if (id < 0) return;
+    const list = capsIn.get(id);
+    if (list) list.push(i);
+    else capsIn.set(id, [i]);
+  });
+  const cut: number[] = [];
+  for (const [id, caps] of capsIn) {
+    if (caps.length < 2) continue;
+    for (let y = 2; y < MAP_SIZE - 2; y++) {
+      for (let x = 2; x < MAP_SIZE - 2; x++) {
+        if (land.comp[y * MAP_SIZE + x] !== id) continue;
+        let best = Infinity;
+        let second = Infinity;
+        for (const k of caps) {
+          const warp = (fbm3(x * 0.045 + k * 13.7, y * 0.045 - k * 7.3, seed + 501 + k) - 0.5) * 34;
+          const sc = Math.hypot(x - spawns[k].x, y - spawns[k].y) + warp;
+          if (sc < best) {
+            second = best;
+            best = sc;
+          } else if (sc < second) second = sc;
         }
+        const strait = 7.5 + 4.0 * vnoise(x * 0.11, y * 0.11, seed + 509);
+        const margin = second - best;
+        if (margin >= strait) continue;
+        // Never cut into a capital's own clearing.
+        if (spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 8)) continue;
+        toWater(tiles[y][x], margin < strait * 0.3);
+        cut.push(y * MAP_SIZE + x);
       }
     }
   }
+  if (cut.length > 0) gradeShore(tiles, cut, seed, spawns);
+  return cut.length;
 }
 
 /** Remove islets (land regions not holding a capital) smaller than `minTiles`, turning them into shallows. */
@@ -660,10 +938,14 @@ function fertilizeBanks(tiles: Tile[][], radius: number): void {
 }
 
 /** The coastline and reachability guarantees for the new and the tuned presets. Mutates `tiles`. */
-export function finalizePresetMap(preset: MapPreset, tiles: Tile[][], spawns: Coord[]): void {
+export function finalizePresetMap(preset: MapPreset, tiles: Tile[][], spawns: Coord[], seed = 0): void {
   if (!GUARANTEED_PRESETS.has(preset)) return;
-  if (preset === 'archipelago_realms') pruneIslets(tiles, spawns, 90);
+  // [review-fix] every realm gets an island of its own (they used to share one landmass on most seeds)
+  if (preset === 'archipelago_realms') {
+    separateCapitalIslands(tiles, spawns, seed);
+    pruneIslets(tiles, spawns, 90);
+  }
   if (preset === 'river_delta') fertilizeBanks(tiles, 5);
-  for (const s of spawns) ensureHarbour(tiles, s, GUARANTEED_COAST_TILES);
+  for (const s of spawns) ensureHarbour(tiles, s, GUARANTEED_COAST_TILES, seed, spawns);
   ensureReachable(tiles, spawns);
 }

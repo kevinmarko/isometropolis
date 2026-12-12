@@ -18,7 +18,7 @@ import {
   buildAviationPlaneGeo,
 } from '../render3d/dynamic/aviation.ts';
 import type { DynamicEmitter } from '../render3d/dynamic/types.ts';
-import { AIRFIELD_LAYOUT } from '../render3d/buildings/aviationBuildings.ts';
+import { AIRFIELD_LAYOUT, airfieldLightSpots } from '../render3d/buildings/aviationBuildings.ts';
 import { stampAirportDemo } from '../sim/aviationDemo.ts';
 import { makeFlatAviationWorld } from './helpers/aviationWorld.ts';
 
@@ -166,7 +166,8 @@ describe('plane render pool', () => {
     const pool = new AviationPlanes3D(root);
     const em = new RecordingEmitter();
     const meshes = root.getObjectByName('aviation-planes-3d')!.children as THREE.InstancedMesh[];
-    expect(meshes).toHaveLength(2);
+    expect(meshes).toHaveLength(3); // near, far and the [review-fix] blob-shadow pool
+    expect(meshes.map((m) => m.name).sort()).toEqual(['aviation-plane-shadows', 'aviation-planes-far', 'aviation-planes-near']);
     for (const m of meshes) expect(m.instanceMatrix.count).toBe(AVIATION_PLANE_CAP);
 
     pool.update(w, 1, 0, 50, 50, 40, em);
@@ -207,6 +208,8 @@ describe('plane render pool', () => {
     }
     expect(day.lights).toBe(0);
     expect(night.lights).toBeGreaterThan(0);
+    // [review-fix] the runway / threshold / connector lights are emitted at night as dots: 24 edge + 6 green + 4 blue
+    expect(airfieldLightSpots()).toHaveLength(34);
 
     w.tiles[40][40].powered = false;
     pool.update(w, 500, 1, 42, 42, 40, night);

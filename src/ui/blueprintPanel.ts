@@ -188,17 +188,32 @@ export class BlueprintLibrary {
     });
   }
 
-  /** Add the blueprints in `text` (a library file or one blueprint). Never throws; bad entries are counted. */
-  public importJson(text: string): { added: number; rejected: number; error?: string } {
+  /** True when a saved blueprint has exactly this shape and contents (the name, id and date do not count). */
+  // [review-fix] U1: importing the same export twice used to create a duplicate card
+  public hasSameContent(bp: Blueprint): boolean {
+    const sig = JSON.stringify(bp.cells);
+    return this.items.some((b) => b.width === bp.width && b.height === bp.height && JSON.stringify(b.cells) === sig);
+  }
+
+  /**
+   * Add the blueprints in `text` (a library file or one blueprint). Never throws; bad entries are counted.
+   * A blueprint whose contents are already in the library is skipped and counted in `duplicates`.
+   */
+  public importJson(text: string): { added: number; rejected: number; duplicates: number; error?: string } {
     const parsed = parseLibraryJson(text);
-    if (parsed.error) return { added: 0, rejected: parsed.rejected, error: parsed.error };
+    if (parsed.error) return { added: 0, rejected: parsed.rejected, duplicates: 0, error: parsed.error };
     let added = 0;
+    let duplicates = 0;
     let rejected = parsed.rejected;
     for (const bp of parsed.blueprints) {
+      if (this.hasSameContent(bp)) {
+        duplicates++;
+        continue;
+      }
       if (this.add(bp)) added++;
       else rejected++;
     }
-    return { added, rejected };
+    return { added, rejected, duplicates };
   }
 }
 
@@ -223,6 +238,8 @@ export class BlueprintPanel {
   private dlg: HTMLDialogElement | null = null;
   private pending: BlueprintCaptureResult | null = null;
   private message = '';
+  /** When the dialog last opened (`performance.now()`); clicks outside it are ignored for a moment after that. */
+  private openedAt = 0;
 
   constructor(private readonly deps: BlueprintPanelDeps) {}
 
@@ -232,7 +249,10 @@ export class BlueprintPanel {
     d.id = 'blueprint-dialog';
     d.className = 'arch-catalog-dialog blueprint-dialog';
     d.setAttribute('aria-labelledby', 'blueprint-title');
-    d.setAttribute('closedby', 'any');
+    // [review-fix] U1: not closedby="any". The capture result opens from the pointerup/click that ended the drag, and the
+    // browser treated the trailing click as a click outside and light-dismissed it at once. Esc still closes it
+    // (closerequest); a click outside is handled below, and only once the dialog has been up for a moment.
+    d.setAttribute('closedby', 'closerequest');
     d.addEventListener('click', (e) => this.onClick(e));
     document.body.appendChild(d);
     this.dlg = d;
@@ -242,7 +262,10 @@ export class BlueprintPanel {
   public open(): void {
     const d = this.ensure();
     this.render();
-    if (!d.open) d.showModal();
+    if (!d.open) {
+      d.showModal();
+      this.openedAt = performance.now();
+    }
   }
 
   public close(): void {
@@ -339,7 +362,13 @@ export class BlueprintPanel {
       this.say(res.error);
       return;
     }
-    this.message = `Imported ${res.added} blueprint${res.added === 1 ? '' : 's'}.${res.rejected ? ` ${res.rejected} could not be used.` : ''}${
+    // [review-fix] U1: say when copies were skipped because the library already holds them
+    const dupNote = res.duplicates
+      ? res.added === 0
+        ? ` ${res.duplicates === 1 ? 'That blueprint is' : `Those ${res.duplicates} blueprints are`} already in your library, so nothing new was added.`
+        : ` ${res.duplicates} already in your library ${res.duplicates === 1 ? 'was' : 'were'} skipped.`
+      : '';
+    this.message = `Imported ${res.added} blueprint${res.added === 1 ? '' : 's'}.${dupNote}${res.rejected ? ` ${res.rejected} could not be used.` : ''}${
       this.deps.library.lastSaveError ? ` ${this.deps.library.lastSaveError}` : ''
     }`;
     this.render();
@@ -347,6 +376,14 @@ export class BlueprintPanel {
   }
 
   private onClick(e: MouseEvent): void {
+    // [review-fix] U1: a click on the backdrop (outside the box) closes the dialog, but never within 400 ms of it opening
+    const d = this.dlg;
+    if (d && e.target === d) {
+      const r = d.getBoundingClientRect();
+      const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      if (outside && performance.now() - this.openedAt > 400) this.close();
+      return;
+    }
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-bp-action]');
     if (!btn) return;
     const action = btn.dataset.bpAction;

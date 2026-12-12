@@ -3,10 +3,14 @@
  * Layout (origin = airfield top-left, airfield horizontal, apron facing +y):
  *
  *   x-1      x .. x+3
- *   road     airfield (4×2)          rows y, y+1
- *   road     terminal(2×1) tower hangar   row y+2   (tier 2: terminal + tower; tier 3 adds the hangar)
- *   road     terminal(2×1) bridge         row y+3   (tier 3: second terminal + jet bridge)
+ *   road     airfield (4×2)                         rows y, y+1
+ *   road     terminal(2×1) bridge hangar            row y+2   (tier 2: terminal; tier 3 adds the bridge and the hangar)
+ *   road     tower  terminal(2×1)                   row y+3   (tier 2: tower; tier 3: second terminal)
  *
+ * [review-fix] The jet bridge stands on the row touching the airfield (column x+2), so its aircraft end points at the
+ * apron stand at local u = +0.5 (AIRFIELD_LAYOUT.standU[2]) and its gate pod touches the second terminal; it used to
+ * sit behind the tower and point at nothing. The tower moved to (x, y+3) so every piece still chains to the first
+ * terminal (power spreads through touching pieces; the tier tests rely on it).
  * A road column at x-1 (rows y-1..y+4) touches the airfield, so every tier is road-connected.
  */
 import type { StructureType, Tile } from '../types.ts';
@@ -58,12 +62,12 @@ export function stampAirportDemo(world: AirportDemoWorld, x: number, y: number, 
   stamp(tiles, civId, x, y, 'airfield', 4, 2);
   if (tier >= 2) {
     stamp(tiles, civId, x, y + 2, 'air_terminal', 2, 1);
-    stamp(tiles, civId, x + 2, y + 2, 'control_tower', 1, 1);
+    stamp(tiles, civId, x, y + 3, 'control_tower', 1, 1); // [review-fix] was (x+2, y+2)
   }
   if (tier >= 3) {
     stamp(tiles, civId, x + 3, y + 2, 'hangar', 1, 1);
-    stamp(tiles, civId, x, y + 3, 'air_terminal', 2, 1);
-    stamp(tiles, civId, x + 2, y + 3, 'jet_bridge', 1, 1);
+    stamp(tiles, civId, x + 1, y + 3, 'air_terminal', 2, 1); // [review-fix] was (x, y+3)
+    stamp(tiles, civId, x + 2, y + 2, 'jet_bridge', 1, 1); // [review-fix] was (x+2, y+3): now beside the apron stand
   }
   return { x, y };
 }

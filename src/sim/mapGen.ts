@@ -181,20 +181,23 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
         height += 0.05;
         // [feat-worldgen-terraform] tuned: a ring-shaped rim (it used to be a solid cone with lava on the summit)
         // with three passes cut through it and a flat crater floor inside, so the crater can be reached and used.
+        // [review-fix] A steeper, higher rim: a narrow inner wall that climbs from the floor to elevation 4 in a few
+        // tiles, a longer outer slope, and a floor that stays flat right up to the foot of the wall.
         const rr = centerDist / scale;
-        let rim = Math.exp(-Math.pow((rr - 8.5) / 2.4, 2));
+        const rimC = 9.0;
+        let rim = Math.exp(-Math.pow((rr - rimC) / (rr < rimC ? 1.25 : 2.0), 2));
         const ang = Math.atan2(y - half, x - half);
         let pass = 0;
         for (let k = 0; k < 3; k++) {
           let da = Math.abs(ang - (Math.PI / 2 + k * ((Math.PI * 2) / 3)));
           if (da > Math.PI) da = Math.PI * 2 - da;
-          pass = Math.max(pass, Math.exp(-Math.pow((da * rr) / 1.9, 2)));
+          pass = Math.max(pass, Math.exp(-Math.pow((da * rr) / 1.7, 2)));
         }
         rim *= 1 - 0.88 * pass;
-        height += rim * 0.5;
-        if (rr < 7.2) {
-          const floor = 1 - Math.min(1, Math.max(0, (rr - 3.4) / 3.8));
-          height = height * (1 - floor * 0.85) + 0.45 * (floor * 0.85);
+        height += rim * 0.66;
+        if (rr < 7.6) {
+          const w = 0.92 * (1 - clamp((rr - 6.0) / 1.6, 0, 1));
+          height = height * (1 - w) + 0.45 * w;
         }
         // [/feat-worldgen-terraform]
       } else if (layout) {
@@ -248,8 +251,9 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
         resourceAmount = 140;
       }
 
-      if (preset === 'volcanic_caldera' && centerDist < 3.3 * scale) {
-        elevation = 2; // [feat-worldgen-terraform] was 4: the lake now sits in the crater floor, not on a summit
+      // [review-fix] a smaller lake (about 200 tiles, was about 320) sunk to the floor level: a crater lake, not a raised disc
+      if (preset === 'volcanic_caldera' && centerDist < (2.6 + (fbm(x * 0.16, y * 0.16, seed + 777) - 0.5) * 1.1) * scale) {
+        elevation = 1;
         terrain = 'lava';
         resourceNode = 'none';
         resourceAmount = 0;
@@ -380,7 +384,7 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
   });
 
   // [feat-worldgen-terraform] coastline near every capital and a route between capitals (new + tuned presets only)
-  finalizePresetMap(preset, tiles, spawns);
+  finalizePresetMap(preset, tiles, spawns, seed);
   // [/feat-worldgen-terraform]
 
   seedAncientRuins(tiles, spawns, seed);

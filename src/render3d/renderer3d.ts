@@ -20,7 +20,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SharedDepthGTAOPass, makeDepthTarget } from './postfx/sharedDepthGtao';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CameraRotation, CameraState, MAP_SIZE, Season, Tile } from '../types.ts';
+import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorners } from '../render/terrainMesh.ts';
@@ -341,7 +341,27 @@ function isBridgeTile(t: Tile | undefined): boolean {
   return Boolean(t && (t.structure === 'bridge' || t.structure === 'rail_bridge' || t.structure === 'drawbridge'));
 }
 
-export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): number {
+// [review-fix] L1: the lot builder reads the district's specialty (street props) and architecture theme through
+// `tile.districtId`, but neither lives on the tile, so `tileSig` could not see a specialty change and the chunk never
+// rebuilt. This maps district id -> a small hash of (specialization, archTheme); computeChunkSignature folds it in for
+// the tiles of the chunk, so a change dirties exactly the chunks that contain that district's tiles.
+export type DistrictSigMap = ReadonlyMap<number, number>;
+const NO_DISTRICT_SIGS: DistrictSigMap = new Map<number, number>();
+export function districtSigMap(districts: readonly CityDistrict[] | undefined): DistrictSigMap {
+  if (!districts || districts.length === 0) return NO_DISTRICT_SIGS;
+  let out: Map<number, number> | null = null;
+  for (let i = 0; i < districts.length; i++) {
+    const d = districts[i];
+    const spec = d.specialization;
+    const theme = d.archTheme;
+    if ((!spec || spec === 'general') && !theme) continue;
+    if (!out) out = new Map<number, number>();
+    out.set(d.id, (Math.imul(strSigId(spec ?? 'general'), 31) + strSigId(theme ?? '')) | 0);
+  }
+  return out ?? NO_DISTRICT_SIGS;
+}
+
+export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, districtSigs?: DistrictSigMap): number {
   let h = 7;
   const x0 = cx * CHUNK;
   const x1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK);
@@ -397,6 +417,20 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
         ) {
           hasSeamHighway = true;
         }
+      }
+    }
+  }
+  // [review-fix] L1: district specialty / theme of the tiles this chunk builds (see districtSigMap)
+  if (districtSigs && districtSigs.size > 0) {
+    for (let y = y0; y < y1; y++) {
+      const row = tiles[y];
+      for (let x = x0; x < x1; x++) {
+        const did = row[x].districtId;
+        if (did == null) continue;
+        const code = districtSigs.get(did);
+        if (code === undefined) continue;
+        h = (Math.imul(h, 16777619) ^ (y * MAP_SIZE + x)) | 0;
+        h = (Math.imul(h, 16777619) ^ code) | 0;
       }
     }
   }
@@ -1537,7 +1571,7 @@ export function collectChunksToEnqueueOnDirty(
   state: Pick<
     WorldState,
     'tiles' | 'renderDirtyVersion' | 'renderFullDirtyVersion' | 'dirtyTileCoords' | 'dirtyTileOverflow'
-  > & { dirtyTileSeqBase?: number; dirtyTileKind?: Uint8Array | null },
+  > & { dirtyTileSeqBase?: number; dirtyTileKind?: Uint8Array | null; districts?: CityDistrict[] }, // [review-fix] L1
   chunkSigs: ReadonlyArray<number>
 ): { chunks: number[]; fullScan: boolean; hasRoadRailDirty?: boolean; roadRailChunks?: Set<number> } {
   if (state.renderDirtyVersion === sync.lastDirtyVersion) {
@@ -1561,10 +1595,11 @@ export function collectChunksToEnqueueOnDirty(
 
   const chunks: number[] = [];
   if (fullDirtyChanged || start < 0 || overflowed || len === start) {
+    const dSigs = districtSigMap(state.districts); // [review-fix] L1
     for (let i = 0; i < chunkSigs.length; i++) {
       const cx = i % CHUNKS_PER_SIDE;
       const cy = Math.floor(i / CHUNKS_PER_SIDE);
-      if (computeChunkSignature(state.tiles, cx, cy) !== chunkSigs[i]) {
+      if (computeChunkSignature(state.tiles, cx, cy, dSigs) !== chunkSigs[i]) {
         chunks.push(i);
       }
     }
@@ -2378,6 +2413,11 @@ export class Renderer3D {
   public readonly districtLabels = new DistrictLabels3D(this.scene);
   /** Set by main.ts while Photo Mode is on (and around postcard export): the labels are not drawn. */
   public districtLabelsHidden = false;
+  /**
+   * [review-fix] L1: set true (each frame) while the 2D "district centroid" labels of sprites.ts are drawn (Zones overlay,
+   * paint / erase district tools): they already show the name plus the specialty badge, and the two sets used to overlap.
+   */
+  public districtLabelsLegacyShown = false;
   // [/feat-district-identity]
   private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
   /** Companion of the sun that only carries the moving-caster shadow map (intensity 0; perf/dynShadow.ts). */
@@ -2990,7 +3030,8 @@ void main() {
   }
 
   public dispose(): void {
-    this.districtLabels.dispose(); // [feat-district-identity]
+    // [review-fix] X: optional so a headless mock (Object.create(Renderer3D.prototype) in tests) that skips the constructor can still dispose
+    this.districtLabels?.dispose(); // [feat-district-identity]
     this.cancelPendingJob();
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
@@ -3278,7 +3319,7 @@ void main() {
         this._padBox.min.set(cx * CHUNK - 4, -2, cy * CHUNK - 4);
         this._padBox.max.set((cx + 1) * CHUNK + 4, 14, (cy + 1) * CHUNK + 4);
         if (this._frustum.intersectsBox(this._padBox)) {
-          entry.sig = computeChunkSignature(state.tiles, cx, cy);
+          entry.sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
           this.chunkSigs[i] = entry.sig;
           this.buildChunk(state, i, season);
           this._rebuiltIdx.push(i);
@@ -3340,7 +3381,7 @@ void main() {
         const entry = this.chunks[idx];
         const cx = idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(idx / CHUNKS_PER_SIDE);
-        const sig = computeChunkSignature(state.tiles, cx, cy);
+        const sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
         if (entry.built && this.pendingJob?.idx !== idx && entry.sig === sig) continue;
         changedChunks.push(idx);
       }
@@ -3383,7 +3424,7 @@ void main() {
         this.scanCursor = (this.scanCursor + 1) % this.chunks.length;
         const cx = i % CHUNKS_PER_SIDE;
         const cy = Math.floor(i / CHUNKS_PER_SIDE);
-        const sig = computeChunkSignature(state.tiles, cx, cy);
+        const sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
         if (this.chunks[i].sig !== sig) {
           this.enqueueChunk(i);
         }
@@ -3424,7 +3465,7 @@ void main() {
         const entry = this.chunks[idx];
         const cx = idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(idx / CHUNKS_PER_SIDE);
-        const sig = computeChunkSignature(state.tiles, cx, cy);
+        const sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
         if (entry.built && entry.sig === sig) continue;
         entry.sig = sig;
         this.chunkSigs[idx] = sig;
@@ -3453,7 +3494,7 @@ void main() {
           this.dirtyQueueSet.delete(cand);
           const cx = cand % CHUNKS_PER_SIDE;
           const cy = Math.floor(cand / CHUNKS_PER_SIDE);
-          const sig = computeChunkSignature(state.tiles, cx, cy);
+          const sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
           if (!this.chunks[cand].built || this.chunks[cand].sig !== sig) {
             nextIdx = cand;
             nextSig = sig;
@@ -3504,7 +3545,7 @@ void main() {
         // Re-check if tiles changed while slicing this chunk
         const cx = job.idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(job.idx / CHUNKS_PER_SIDE);
-        if (computeChunkSignature(state.tiles, cx, cy) !== entry.sig) {
+        if (computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */ !== entry.sig) {
           this.enqueueChunk(job.idx);
         }
         if (allBuilt && performance.now() - t0 >= budgetMs) break;
@@ -3637,8 +3678,9 @@ void main() {
       vw,
       vh,
       timeSec: opts.timeSec,
-      photoMode: this.districtLabelsHidden,
+      photoMode: this.districtLabelsHidden || this.districtLabelsLegacyShown, // [review-fix] L1
       swinging: Boolean(viewYaw || ox || oz),
+      incidents: state.incidents, // [review-fix] L1
     });
     // [/feat-district-identity]
     const isInteractiveFrame = this.interactiveCommitPending;

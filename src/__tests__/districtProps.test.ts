@@ -97,25 +97,92 @@ describe('district street props', () => {
     }
   });
 
-  it('keeps the prop share low (no lot gets more than a few, and most plans are small)', () => {
+  // [review-fix] L1: shares were raised (props were nearly invisible), so the ceilings moved: a lot may still carry at
+  // most three props and the average stays under 1.6 per lot, but a district must now read as different at a glance.
+  it('keeps the prop share bounded (no lot gets more than three, and most plans are small)', () => {
     for (const s of IDENTITY_SPECS) {
       let lotsWith = 0;
       let total = 0;
       const N = 2000;
       for (let i = 0; i < N; i++) {
-        const p = districtPropPlan(s, i % 50, Math.floor(i / 50), 'commercial');
+        const p = districtPropPlan(s, i % 50, Math.floor(i / 50), 'commercial', { st: 'bistro', waterside: true });
         total += p.length;
         if (p.length > 0) lotsWith++;
         expect(p.length).toBeLessThanOrEqual(3);
       }
-      expect(total / N).toBeLessThan(1.0); // under one prop per lot on average
-      expect(lotsWith / N).toBeLessThan(0.85);
+      expect(total / N).toBeLessThan(1.6);
+      expect(lotsWith / N).toBeGreaterThan(0.4); // noticeable: well over a third of eligible lots
     }
-    expect(PROP_CHANCE.food_truck + PROP_CHANCE.neon_arch).toBeLessThan(0.5);
+    expect(PROP_CHANCE.food_truck + PROP_CHANCE.neon_arch).toBeLessThan(0.75);
+    expect(PROP_CHANCE.lantern_string).toBeLessThan(0.5);
   });
 
-  it('night market props only go on shops, never on houses', () => {
+  it('night market trucks and arches only go on shops, never on houses (houses may get lantern strings)', () => {
     for (let i = 0; i < 300; i++) expect(districtPropPlan('night_market', i, 3, 'residential')).toEqual([]);
+    for (let i = 0; i < 300; i++) {
+      const p = districtPropPlan('night_market', i, 3, 'residential', { st: 'house' });
+      expect(p).not.toContain('food_truck');
+      expect(p).not.toContain('neon_arch');
+    }
+  });
+
+  // [review-fix] L1: the Night Market has few real shops, so the other street frontage gets lantern strings.
+  it('night market lantern strings go on residential / department-store frontage only, never on offices, banks or industry', () => {
+    let hits = 0;
+    for (let i = 0; i < 400; i++) if (districtPropPlan('night_market', i, 8, 'residential', { st: 'apartment' }).includes('lantern_string')) hits++;
+    expect(hits).toBeGreaterThan(100);
+    for (const st of ['office_tower', 'bank', 'stock_exchange', 'warehouse', 'factory', 'hospital', 'town_hall'] as StructureType[]) {
+      for (let i = 0; i < 300; i++) expect(districtPropPlan('night_market', i, 8, 'commercial', { st })).toEqual([]);
+    }
+    for (const spec of ['arts_district', 'financial_district', 'historic_waterfront'] as const) {
+      for (let i = 0; i < 100; i++) expect(districtPropPlan(spec, i, 8, 'residential', { st: 'apartment' })).not.toContain('lantern_string');
+    }
+  });
+
+  // [review-fix] L1: zone === 'commercial' also holds office towers and banks, which are not market stalls.
+  it('night market trucks and arches need a real shop, market or night venue, not an office tower on commercial land', () => {
+    for (const st of ['office_tower', 'bank', 'stock_exchange', 'business_park'] as StructureType[]) {
+      for (let i = 0; i < 200; i++) expect(districtPropPlan('night_market', i, 5, 'commercial', { st })).toEqual([]);
+    }
+    for (const st of ['house', 'apartment'] as StructureType[]) {
+      for (let i = 0; i < 200; i++) {
+        const p = districtPropPlan('night_market', i, 5, 'commercial', { st });
+        expect(p).not.toContain('food_truck');
+        expect(p).not.toContain('neon_arch');
+      }
+    }
+    for (const st of ['bistro', 'market', 'grocer', 'tavern', 'taproom', 'cocktail_bar', 'boutique_arcade', 'emporium', 'jazz_club', 'night_market'] as StructureType[]) {
+      let hits = 0;
+      for (let i = 0; i < 200; i++) if (districtPropPlan('night_market', i, 5, 'commercial', { st }).length > 0) hits++;
+      expect(hits, st).toBeGreaterThan(60); // about 60% of 200 get a truck or an arch
+    }
+  });
+
+  it('cafe tables need a shop; office towers get none (arts and waterfront)', () => {
+    for (const spec of ['arts_district', 'historic_waterfront'] as const) {
+      for (let i = 0; i < 300; i++) expect(districtPropPlan(spec, i, 9, 'commercial', { st: 'office_tower' })).not.toContain('cafe_tables');
+      let shopHits = 0;
+      for (let i = 0; i < 300; i++) if (districtPropPlan(spec, i, 9, 'commercial', { st: 'bistro' }).includes('cafe_tables')) shopHits++;
+      expect(shopHits).toBeGreaterThan(80);
+    }
+  });
+
+  it('historic waterfront widens to any lot beside water, a quay or a plaza (cafe tables) and lights more lanterns there', () => {
+    let tablesInland = 0;
+    let tablesQuay = 0;
+    let lanternInland = 0;
+    let lanternQuay = 0;
+    for (let i = 0; i < 400; i++) {
+      const inland = districtPropPlan('historic_waterfront', i, 4, 'residential', { st: 'house', waterside: false });
+      const quay = districtPropPlan('historic_waterfront', i, 4, 'residential', { st: 'house', waterside: true });
+      if (inland.includes('cafe_tables')) tablesInland++;
+      if (quay.includes('cafe_tables')) tablesQuay++;
+      if (inland.includes('lantern')) lanternInland++;
+      if (quay.includes('lantern')) lanternQuay++;
+    }
+    expect(tablesInland).toBe(0);
+    expect(tablesQuay).toBeGreaterThan(100);
+    expect(lanternQuay).toBeGreaterThan(lanternInland);
   });
 
   for (const spec of IDENTITY_SPECS) {

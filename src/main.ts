@@ -393,6 +393,14 @@ function blueprintsActive(): boolean {
   return activeBlueprintStamp !== null || blueprintCapture !== null;
 }
 
+/** Whether the city can pay `c` right now (same rule as the stamp check's shortfall). */
+// [review-fix] U1
+function blueprintAffordableNow(c: StampValidation['cost']): boolean {
+  if (state.infiniteMana) return true;
+  const civ = state.getChosenCiv();
+  return c.gold <= civ.gold && c.wood <= civ.wood && c.stone <= civ.stone && c.faith <= state.faith;
+}
+
 /** The blueprint with the mirrored pair applied: what a click would stamp. */
 function blueprintStampShape(s: BlueprintStampSession): Blueprint {
   return transformedBlueprint(s.shown, { ...IDENTITY_TRANSFORM, symmetry: s.symmetry });
@@ -509,12 +517,15 @@ function updateBlueprintPreview(): void {
     s.cacheKey = '';
     previewLabel = '';
     previewDetails = null;
+    // [review-fix] U1: replace the old tool's banner ("Inspect World ...") straight away, not on the first mouse move
+    syncBlueprintBanner('Move over the map to place it. Click to stamp · Q/E turn · X/Y flip · M mirrored pair · Esc or right-click cancels');
     return;
   }
   const shape = blueprintStampShape(s);
   const origin = originForCursor(shape, hoverTile);
   const key = `${origin.x},${origin.y}|${s.rev}|${s.symmetry ?? ''}|${state.renderDirtyVersion}|${state.chosenCivId}`;
-  if (s.cacheKey !== key || !s.validation || !blueprintGhostInput) {
+  // [review-fix] U1: the key ignores gold, so also redo the check when what the player can afford has flipped
+  if (s.cacheKey !== key || !s.validation || !blueprintGhostInput || blueprintAffordableNow(s.validation.cost) !== s.validation.affordable) {
     s.cacheKey = key;
     const v = validateStamp(state, shape, origin, state.chosenCivId);
     s.validation = v;
@@ -541,9 +552,17 @@ function updateBlueprintPreview(): void {
   const costText = free
     ? 'Free (Inf. Mana)'
     : `${v.cost.gold} gold, ${v.cost.stone} stone, ${v.cost.wood} wood`;
-  syncBlueprintBanner(
-    `${describeValidation(v)} (${costText}). Click to stamp · Q/E turn · X/Y flip · M mirrored pair · Esc or right-click cancels`
-  );
+  // [review-fix] U1: name the most common block reason; and when nothing can be built say so instead of "(0 gold, ...). Click to stamp"
+  const topBlock = (v.blockedReasons[0]?.reason ?? '').split(/[.!]\s/)[0].replace(/[.!\s]+$/, '');
+  const keys = 'Q/E turn · X/Y flip · M mirrored pair · Esc or right-click cancels';
+  if (v.canStamp) {
+    const why = v.blockedTiles > 0 && topBlock ? `, mostly: ${topBlock}` : '';
+    syncBlueprintBanner(`${describeValidation(v)}${why} (${costText}). Click to stamp · ${keys}`);
+  } else if (v.okTiles === 0 && v.noopTiles === 0) {
+    syncBlueprintBanner(`Nothing here can be built${topBlock ? `: ${topBlock}` : ''}. ${keys}`);
+  } else {
+    syncBlueprintBanner(`${describeValidation(v).replace(/\s*Nothing was built\.?$/, '')} · ${keys}`);
+  }
 }
 
 function commitBlueprintStamp(): void {
@@ -595,7 +614,9 @@ function finishBlueprintCapture(): void {
   } else {
     sound.playBlessing();
   }
-  blueprintPanel.showCapture(result);
+  // [review-fix] U1: open the result on the next tick, not inside the pointerup/click that ended the drag (that click used
+  // to light-dismiss the dialog about a second later, so the player never saw "Copied N tiles" or the name box).
+  window.setTimeout(() => blueprintPanel.showCapture(result), 60);
 }
 
 /** Stamp keys. Returns true when the key was a blueprint key (only while a stamp is armed). */
@@ -1465,8 +1486,30 @@ function toggleFollowCam(nearCoord?: Coord): void {
   sound.playClick();
 }
 
+// [review-fix] U1: closing a top-bar dialog (Blueprints, City Hall, World, ...) hands focus back to the button that opened
+// it, and the "keys belong to a focused control" rule below then muted every hotkey until the map was clicked. Drop that
+// focus once the dialog is gone. Only buttons: a text box the player is typing in keeps its keys.
+document.addEventListener(
+  'close',
+  (e) => {
+    if (!(e.target instanceof HTMLDialogElement)) return;
+    const blurOpener = (): void => {
+      const el = document.activeElement;
+      if (el instanceof HTMLButtonElement && !document.querySelector('dialog[open]')) el.blur();
+    };
+    blurOpener();
+    requestAnimationFrame(blurOpener);
+  },
+  true
+);
+
 function togglePhotoMode(force?: boolean): void {
   photoMode = force ?? !photoMode;
+  // [review-fix] U1: the Photo button keeps focus after a click, which muted the hotkeys (Q/E, ...) until the map was clicked
+  {
+    const photoBtn = document.getElementById('btn-photo-mode');
+    if (photoBtn && document.activeElement === photoBtn) photoBtn.blur();
+  }
   if (renderer3d) renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
   document.body.classList.toggle('photo-mode', photoMode);
   const bar = document.getElementById('photo-mode-bar');
@@ -1642,6 +1685,8 @@ function selectTool(tool: ToolId): void {
   cancelBlueprintModes(true);
   // [/feat-blueprints]
   if (smartFixMark && tool !== smartFixMark.tool) smartFixMark = null;
+  // [review-fix] U1: the floating building card covered the map once a build tool was armed
+  if (tool !== 'inspect' && tool !== 'pan' && inspectedBuilding) closeBuildingInspect();
   // A shortcut pressed mid-drag must not hand the dragged path to the new tool (X would demolish a road drag).
   if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
   if (curvePendingStart !== null && tool !== activeTool) cancelPointerGestures(false);
@@ -2746,7 +2791,8 @@ document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => 
     // [feat-district-identity] say why a newer specialty was refused, then put the picker back
     else {
       const d = state.districts.find((x) => x.id === activeId());
-      if (d) hud.announce(districtSpecBlocker(state, d, state.getChosenCiv(), dspec.value as DistrictSpecialization) ?? 'That specialization cannot be set.');
+      // [review-fix] U1: a visible toast, not only the sr-only status line (which is mute while a dialog is open)
+      if (d) hud.announceFailure(districtSpecBlocker(state, d, state.getChosenCiv(), dspec.value as DistrictSpecialization) ?? 'That specialization cannot be set.');
       hud.syncDistrictBrush(state);
     }
     // [/feat-district-identity]
@@ -3538,6 +3584,8 @@ canvas.addEventListener(
   (e) => {
     const labels = renderer3d?.districtLabels;
     if (e.button !== 0 || photoMode || !labels || spacePan.held) return;
+    // [review-fix] U1: with Zones, Roads, a stamp or a blueprint capture armed the click belongs to that tool, not the label
+    if (activeTool !== 'inspect' || blueprintsActive() || activeThemeParkStamp || activeCustomCoasterStamp || lineBuilderSession) return;
     const { sx, sy } = getCanvasCoords(e);
     const id = labels.pick(sx, sy);
     if (id === null) return;
@@ -3763,6 +3811,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 
+let districtLabelHoverActive = false; // [review-fix] X
 canvas.addEventListener('pointermove', (e) => {
   if (isBoxSelecting && selectionScreenRect) {
     const { sx, sy } = getCanvasCoords(e);
@@ -3782,6 +3831,28 @@ canvas.addEventListener('pointermove', (e) => {
   }
 
   const { sx, sy } = getCanvasCoords(e);
+  // [review-fix] X: over a district's floating name with the Inspect tool the cursor is a pointer ("Click to rename")
+  {
+    const overLabel =
+      activeTool === 'inspect' &&
+      !photoMode &&
+      !spacePan.held &&
+      !blueprintsActive() &&
+      !activeThemeParkStamp &&
+      !activeCustomCoasterStamp &&
+      !lineBuilderSession &&
+      renderer3d !== null &&
+      renderer3d.districtLabels.pick(sx, sy) !== null;
+    if (overLabel) {
+      canvas.style.cursor = 'pointer';
+      canvas.title = 'Click to rename';
+      districtLabelHoverActive = true;
+    } else if (districtLabelHoverActive) {
+      districtLabelHoverActive = false;
+      canvas.style.cursor = toolCursor();
+      canvas.removeAttribute('title');
+    }
+  }
   const picked = pickTileAtScreen(sx, sy);
   if (inBounds(picked.tx, picked.ty)) {
     hoverTile = { x: picked.tx, y: picked.ty };
@@ -4836,6 +4907,12 @@ function tick(now: number): void {
 
   const isPhotoMode = photoMode || document.body.classList.contains('photo-mode');
 
+  // [review-fix] U1: gold arrived or was spent while the cursor sat still on a stamp: refresh the banner without a mouse move
+  {
+    const bs = activeBlueprintStamp;
+    if (bs?.validation && blueprintAffordableNow(bs.validation.cost) !== bs.validation.affordable) updatePreview();
+  }
+
   const draw3D = renderer3d !== null && viewLayer === 'surface';
   const hasUrgent3D = draw3D && Boolean(renderer3d?.hasUrgentWork());
 
@@ -4906,6 +4983,8 @@ function tick(now: number): void {
   if (draw3D) {
     const r3 = renderer3d!;
     syncBuildingInspectCard();
+    // [review-fix] X: hide the 3D district pills while the old 2D centroid labels are drawn (same condition as render/sprites.ts)
+    r3.districtLabelsLegacyShown = !isPhotoMode && (overlay === 'zoning' || activeTool === 'paint_district' || activeTool === 'erase_district');
     if (isPhotoMode) {
       dataOverlayFlags.tourism = false;
       if (dataOverlays) dataOverlays.group.visible = false;

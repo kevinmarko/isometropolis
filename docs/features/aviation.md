@@ -16,7 +16,7 @@ noise near the runway. Brief: `.claude/worktrees/_briefs/D_aviation.md`.
 - Airport tier (`airportTier(civ)`, 0 none, 1 airfield, 2 regional, 3 international):
   - 1: airfield finished, powered, and a road touches the airfield or one of its pieces.
   - 2: + a control tower and a terminal.
-  - 3: + a second terminal, a hangar and a jet bridge (the jet bridge is Age III+).
+  - 3: + a second terminal, a hangar and a jet bridge (the jet bridge is Age III+). The demo layout (`sim/aviationDemo.ts`) puts the jet bridge on the airfield row so it points at the third stand (stand u = +0.5, `AIRFIELD_LAYOUT.standU`); the third parked plane sits at the bridge end. [review-fix]
   - Pieces count only when finished, powered, not burning and above 45% health (`isAirportPieceOperating`).
   - The classic one-piece airports still work as before and count as tier 2 (`regional_airport`) and tier 3
     (`international_airport`) while finished and powered.
@@ -26,7 +26,9 @@ noise near the runway. Brief: `.claude/worktrees/_briefs/D_aviation.md`.
   plane loops: parked, pushback and taxi out, takeoff, a circuit over the side of the field with more water nearby,
   landing, taxi back to its stand (`render3d/dynamic/aviationLogic.ts`). At night red/green wingtip and white tail nav
   lights glow, wing strobes and a red beacon flash, and landing lights show on takeoff and approach; by day none of
-  these show.
+  these show. The night dots are round, soft billboard sprites (see Rendering) with a minimum on-screen size so they read
+  at zoom 1.0 to 1.5, and the runway edge, threshold and approach lights are emitted as dots too (`emitRunwayLights`,
+  `airfieldLightSpots`). Each plane casts a soft blob shadow on the ground that fades and grows with height. [review-fix]
 - Minimap: pieces show in the airport colour (`render/minimap.ts`).
 
 ## Rates and limits
@@ -35,15 +37,16 @@ noise near the runway. Brief: `.claude/worktrees/_briefs/D_aviation.md`.
 | Costs (wood / stone / gold) | airfield 16/22/28, tower 8/14/16, terminal 14/18/24, hangar 10/10/12, jet bridge 6/10/18 (`STRUCTURE_DEFS`, `TOOL_DEFS`) |
 | Era | all Age II, jet bridge Age III |
 | Link distance | box gap <= `AIRPORT_LINK_GAP` (2): touching or one tile between |
-| Tourism arrival weight per modular complex | `AIRPORT_TOURISM_WEIGHT` tier 1: 18, 2: 58, 3: 135 (classic regional / international airports already use 58 / 135 in `tourism.ts`) |
+| Tourism arrival weight per modular complex | `AIRPORT_TOURISM_WEIGHT` tier 1: 18, 2: 58, 3: 135 (classic regional / international airports already use 58 / 135 in `tourism.ts`). Several modular airports count with diminishing returns (`AIRPORT_STACK_FACTORS`: best 100%, then 60%, 35%, 20%, 10% for the fifth and later); modular tier 3 is rated international (spend quality 1.55) like the classic one |
 | High-tech growth | `airportTechDemandMult(tier)` = 1 + 0.25 * (1 - 0.5^tier): x1.125, x1.1875, x1.21875; never above x1.25 (`AIRPORT_TECH_DEMAND.cap`); applied to office tower, business park and data center weights in downtown (tier 3) commercial growth of educated cities and tech office districts (`civAi.ts` `pickArchetypeForZone`) |
-| Runway noise | homes within `AIRPORT_NOISE.radius` (3) tiles of any operating airport footprint; "Clean air & quiet" loses share x `pointsPerShare` (30), at most `maxPenalty` (6) points (`aviationNoisePenalty`, `happiness.ts`) |
+| Runway noise | homes within `AIRPORT_NOISE.radius` (3) tiles of any operating airport footprint; "Clean air & quiet" loses the larger of share x `pointsPerShare` (30) and `maxPenalty` x (1 - e^(-noisy homes / 40)), at most `maxPenalty` (6) points (`aviationNoisePenalty`, `happiness.ts`): 20 noisy homes cost about 2.4 points in any size of city |
 | Planes per airport | `planesForTier(tier, 3)`: 1 / 2 / 3 |
 | Plane loop | `PLANE_PHASE_SEC`: parked 9, taxi_out 7, takeoff 5, circle 16, landing 6, taxi_in 7 = 50 s (`PLANE_CYCLE_SEC`) |
 | Plane pool | `AVIATION_PLANE_CAP` = 24 per model (near and far) |
 
 The tier is the best complex the civ runs, so several international airports give the same tech bonus as one; tourism
-weight does add up per complex, like the classic airports.
+weight adds up per complex with diminishing returns (see above), like the classic airports. A piece cannot be placed on another
+airport piece (a Hangar on an Airfield used to delete the runway): the preview shows "Overlaps another airport piece".
 
 ## How it is wired
 - `sim/aviation.ts`: pure rules (`collectAirportComplexes`, `modularAirportTier`, `computeAirportTier`,
@@ -73,11 +76,11 @@ weight does add up per complex, like the classic airports.
   office band (0.17..0.2). Unpowered or damaged lots emit zero.
 - Planes: `render3d/dynamic/aviation.ts` `AviationPlanes3D`, mounted in `dynamic3d.ts` next to the tourism vehicles.
   Render-only, not `UnitRole`s: the sim only needs the tier, so planes never use the 260-unit cap. Two InstancedMeshes
-  (near model 240 triangles, far model 60), no shadows, no allocation per frame, `count = 0; visible = false` when idle.
+  (near model 240 triangles, far model 60) plus one blob-shadow InstancedMesh (`aviation-plane-shadows`, a 14-segment radial fan, no shadow-map pass), no allocation per frame, `count = 0; visible = false` when idle.
   Airports further than `cullR + 14` from the camera target and planes further than `cullR + 6` are skipped; past
   `AVIATION_LOD.nearDist` (22) or at far zoom planes use the far model. Nav lights sit in the dynamic material's
   1.05..2.85 band, which the shader multiplies by the night factor (off by day); strobes, beacon and landing lights
-  are LightDotPool dots emitted only when the night factor is above 0.15.
+  are LightDotPool dots emitted only when the night factor is above 0.15. `LightDotPool` now draws a camera-facing round sprite (`getLightDotMaterial` in `dynamic/materials.ts`): a capped-brightness core plus a soft radial halo, with `LIGHT_BEACON_*` constants that keep it at least a few pixels wide at far zoom. The old octahedra had HDR colours up to about 5, which UnrealBloom turned into hard square blobs. [review-fix]
 - The full-map scan for airport tiles goes through the shared one-rescan-per-frame token (`RescanGate`); tiers are
   re-read from the cached airport tiles every `AVIATION_TIER_REFRESH_SEC` (2 s) on the wall clock, without a map scan.
 - Classic airports keep their own planes (`tourismVehicles.ts`), unchanged.
@@ -110,7 +113,7 @@ Not done (subagents do not run the dev server). The lead can stamp an airport wi
 - The noise penalty also applies near classic airports (they are tier 2 / 3 airports too), so an AI city with an
   airport next to homes is slightly less happy than before.
 - Planes of one airport can share the runway at the same moment; there is no runway separation.
-- The circuit ignores terrain and buildings under it (circuit height 1.6 above the field).
+- The circuit ignores terrain and buildings under it (cruise height 1.0 above the field, circuit radius 1.25, so planes read closer to the ground; the 50 s cycle is unchanged).
 - "Off-screen" culling is the camera-target radius used by the other dynamic pools, not a frustum test.
 - No jobs, upkeep or power demand were added for the pieces (`jobsProvidedBy`, `getTourismInfrastructureUpkeep`).
 - Visuals not checked in the browser, day or night.

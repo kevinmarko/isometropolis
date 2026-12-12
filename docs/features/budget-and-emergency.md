@@ -7,37 +7,49 @@ wave), cut from `main` at 608302d.
 
 ## What the player sees
 
-- **City Hall > City Budget** (new section in `index.html`, drawn by `src/ui/budgetPanel.ts`):
-  - a projected month: taxes in, extra service funding, ordinances and department budgets, bond payments, net
-    (`computeBudgetProjection`, `src/sim/budgetSystem.ts`);
-  - plain sentences for every visible consequence, e.g. "Parks are dry and weedy because funding is 40%. Raise Parks
-    to 50% or more to green them again." (`fundingNotes`, `src/sim/budget.ts`);
-  - three tax sliders (homes, shops and offices, factories), each with a "what this does" line (`taxSliderLine`);
-  - six funding sliders 0-150 %: Schools, Transit, Police, Fire, Health, Parks, each with its building count, its
-    monthly cost and a "what this does" line (`fundingSliderLine`);
-  - four Megaproject Bonds (Grand Works, Stadium, Theme Park, Airport) with their terms, or the plain reason they are
-    refused (credit floor, debt limit, 3-bond limit).
+- **City Hall > City Budget** (`index.html`, drawn by `src/ui/budgetPanel.ts`). It is a summary plus three folds; the old
+  flat tax slider and the department sliders are gone from City Hall:
+  - the summary, always visible: "Tax income (month)" (taxes only, so lower than the top bar's gold rate), extra service
+    funding, ordinances and department budgets, bond payments, and what is left (`computeBudgetProjection`,
+    `src/sim/budgetSystem.ts`), with plain sentences for every visible consequence, e.g. "Parks are dry and weedy because
+    funding is 40%. Raise Parks to 50% or more to green them again." (`fundingNotes`, `src/sim/budget.ts`);
+  - **Taxes** fold: three sliders (homes, shops and offices, factories), each with a "what this does" line
+    (`taxSliderLine`);
+  - **Service funding** fold: six sliders 0-150 %: Schools, Transit, Police, Fire, Health, Parks, each with its building
+    count, its monthly cost and a "what this does" line (`fundingSliderLine`);
+  - **Loans and bonds** fold: four Megaproject Bonds (Grand Works, Stadium, Theme Park, Airport) with their terms. Each
+    button shows "Rating after" and "Debt after" and is disabled, with the reason, when the loan would drop the credit
+    rating below A, or on the debt limit or the 3-bond limit. A bond carries a 1.5 % origination fee.
 - **Taxes** (`src/sim/budget.ts`). The three sector rates are the existing `Civilization.taxPolicy`
   (`src/sim/macroFinance.ts`). Moving a sector slider creates the policy with all three rates at the old flat
   `taxRate`, so a flat-rate save migrates without a schema bump. Once a civ has a split policy:
   - zone demand uses `taxDemandPull` (in `computeDetailedRciDemand`, `src/sim/civAi.ts`): 9 % neutral, lower tax lifts
     demand with diminishing returns (at most +14), higher tax drains it faster and faster (at most -18). A flat rate
     keeps the old linear term, so AI civs are unchanged;
-  - the Homes & rent need moves by `taxHappinessDelta` (at most +6, at least -12; household-weighted rate: 60 %
-    residential, 25 % commercial, 15 % industrial), applied in `computeHappiness` through `applyBudgetToNeeds`;
-  - tax income follows `taxRevenueFactor` (in `computeSplitTaxGoldPerTick`): fully collected up to 12 %, then
-    avoidance grows, so revenue peaks at 13 % and 16 % yields only what 8 % does.
+  - the Homes & rent need moves by `taxHappinessDelta` (at most +6, at least -16; household-weighted rate: 60 %
+    residential, 25 % commercial, 15 % industrial) and the Jobs need by `taxJobsDelta` (business rate, +4 below 8 % to
+    -10 at 16 %), applied in `computeHappiness` through `applyBudgetToNeeds`. Since the phase-2 review both apply to a
+    flat `taxRate` too (`effectiveTaxSchedule`);
+  - tax income: both paths use one rule (`macroFinance.ts`): base = population x 0.28 x (0.75 + 0.25 x retail),
+    split into sector shares by `taxSectorShares` (businesses 30-45 % once they employ anyone, divided between shops
+    and factories by their jobs), each taxed through `collectTaxGold` (rate x `taxRevenueFactor`: fully collected up to
+    12 %, peak at 13 %, 16 % yields what 8 % does). A flat rate (`computeFlatTaxGoldPerTick`) earns exactly what the same
+    rate on all three sliders earns.
 - **Service funding** (`Civilization.serviceFunding`, saved). 100 % is exactly the old behaviour. The funding effect
   is `fundingEffect(pct)` = 0.4 + 0.6 x pct / 100 (0 % 0.4, 50 % 0.7, 100 % 1, 150 % 1.3). It reaches the game through:
-  - station reach and strength: `getDepartmentBudgetMult` (`src/sim/constants.ts`) multiplies the department budget by
-    `serviceFundingDeptMult` (Fire & Safety: average of fire and police; Schools & Health: education and health; Roads &
-    Transit: transit). That scales fire/police coverage, crime and fire suppression, school reach and lore (tech), and
-    hospital reach, wherever the game already used the department budget;
+  - station reach and strength: `getDepartmentBudgetMult(civ, dept, service?)` (`src/sim/constants.ts`) multiplies the
+    department budget by `serviceFundingDeptMult`. With `service` named, each slider drives only its own service
+    (station reach in `getStructureServiceRadius` does this: police, fire, hospitals and schools each follow their own
+    slider); callers that do not name one still get the average of the two sliders of a shared department. The Transit
+    slider does not touch the Roads & Transit department (no road-capacity effect);
   - responders (`src/sim/emergencyResponse.ts`): drive speed x effect, on-scene work rate x effect, a dispatch delay of
     (1 - work rate) x 8 s when below 1, and 1 / 2 / 3 responders per station below 50 % / normal / at 120 %+;
-  - happiness: Safety (police and fire), Health and Green space (parks) needs move with the sliders;
+  - happiness: Safety (police and fire, each half), Health, Green space (parks) and Commute (transit) needs move with the
+    sliders, scaled by `serviceNeedCoverage` for the buildings (lines) the city has: no buildings, no bonus and no
+    penalty;
   - visible effects below 50 %: dry, weedy park lawns (terrain vertex colour), slow police and fire response, slow
-    ambulances, and with Health under 50 % civic health drops 1 every `SICKNESS_INTERVAL_TICKS` (10) ticks down to
+    ambulances, and with Health under 50 % (and a hospital) civic health loses `sicknessDrainPerTick` every tick (6 at 0 %,
+    3 at 25 %), which holds it about 12 / 6 points below normal against civAi's smoothing, never below
     `SICKNESS_HEALTH_FLOOR` (30). Transit at 120 %+ runs one extra express bus or tram on every line (civAi.ts line
     spawn), pruned again when funding drops (`pruneExpressVehicles`).
   - cost: every tick the treasury pays (or saves, below 100 %) buildings x upkeep per building x (pct - 100) / 100
@@ -45,7 +57,11 @@ wave), cut from `main` at 608302d.
 - **Megaproject Bonds** (`src/sim/finance.ts`, new tier `grand_megaproject`, `MunicipalBond.project` saved). Need a
   credit rating of `MEGAPROJECT_CREDIT_FLOOR` ('A') or better; all bond debt still owed plus the new repayment must stay
   under `megaprojectDebtCap` (3000 + 80 ticks of tax income); they count toward the usual 3-bond limit and pay down like
-  every bond. The three old tiers are untouched (only `issueBond('grand_megaproject')` routes to the new path).
+  every bond. Interest is `megaprojectInterestPct`: a yearly rate by credit (AAA 4, AA 5, A 6.5 %, plus the macro bump)
+  times the term in 96-tick years, and the city keeps the principal less a 1.5 % origination fee. The credit rating
+  (`computeCreditRating`) weighs debt against the city's means: leverage (debt / (60 ticks of tax + a quarter of cash and
+  reserve + 1500, cash capped at 20,000)) and debt service (installments / tax income), so a rich city can carry two or three
+  megaprojects at A or better while a small one falls below A after its first. The three old tiers are untouched (only `issueBond('grand_megaproject')` routes to the new path).
 - **New incidents** (`src/sim/incidents.ts`), each with a chronicle line on start, on resolution and on give-up, a
   Gazette headline (`civicHazardHeadlines`), an inspector badge (`src/ui/hud.ts`), a minimap colour and 3D effects:
   - `blackout` (power cut) at a powered building: costs 0.25 gold x severity a tick while unanswered, grows every 12
@@ -66,14 +82,15 @@ wave), cut from `main` at 608302d.
 |---|---|
 | Tax bounds (`TAX_RATE_MIN` / `TAX_RATE_MAX`) | 4 % .. 16 % (the bounds the game already used) |
 | Demand pull (`TAX_DEMAND_MAX_LIFT` / `_DRAIN`) | +14 / -18 |
-| Homes & rent from tax (`TAX_HAPPINESS_MAX_LIFT` / `_DROP`) | +6 / -12 |
+| Homes & rent from tax (`TAX_HAPPINESS_MAX_LIFT` / `_DROP`) | +6 / -16 |
+| Jobs from business tax (`TAX_JOBS_MAX_LIFT` / `_DROP`) | +4 / -10 |
 | Full collection up to (`TAX_FULL_COLLECTION_RATE`) | 12 %; factor 1 / (1 + ((r - 12) / 4)^2) above |
 | Funding range / step (`FUNDING_MIN_PCT`..`FUNDING_MAX_PCT`, `FUNDING_STEP_PCT`) | 0 .. 150 %, slider step 5 |
 | Visible problems below (`FUNDING_LOW_PCT`) | 50 % |
 | Express transit at (`EXPRESS_TRANSIT_PCT`) | 120 %, +1 vehicle per bus / tram line |
-| Upkeep per building at 100 % (`SERVICE_FUNDING_DEFS`) | schools 1.2, transit 1.0 per line, police 1.4, fire 1.4, health 1.6, parks 0.3 gold/tick |
+| Upkeep per building at 100 % (`SERVICE_FUNDING_DEFS`) | schools 2.0, transit 1.6 per line, police 2.4, fire 2.4, health 2.8, parks 0.5 gold/tick |
 | Max dispatch delay (`DISPATCH_DELAY_MAX_SEC`) | 8 real seconds (at 0 % funding: 4.8 s) |
-| Megaproject Bonds (`MEGAPROJECT_BOND_PROJECTS`) | Grand Works 2500 / 150 t, Stadium 3500 / 180 t, Theme Park 4000 / 200 t, Airport 5000 / 240 t; base rate 9 % plus the usual credit and macro bumps |
+| Megaproject Bonds (`MEGAPROJECT_BOND_PROJECTS`) | Grand Works 2500 / 150 t, Stadium 3500 / 180 t, Theme Park 4000 / 200 t, Airport 5000 / 240 t; `MEGAPROJECT_APR_BY_RATING` x term years, 1.5 % fee (`MEGAPROJECT_ORIGINATION_FEE_PCT`) |
 | Credit floor / debt cap | 'A'; 3000 + 80 x tax gold per tick |
 | Hazard warm-up / era (`HAZARD_CFG`) | 120 ticks, Age II+ |
 | Max live at once | blackout 2, flood 2, medical 3 |
@@ -107,7 +124,7 @@ How often hazards happen in a real city was not measured (the chances are first 
 - Transient: the new incidents (like all incidents), `CityIncident.supportId` / `waitSec`, the park dryness step
   (`getParkDrynessBucket`, module state set each tick from the saved funding), the building counts.
 - Default games: a civ without sliders pays nothing extra, responds at exactly the old speed (multipliers are exactly 1
-  and the old code path runs), and AI civs (flat tax) keep the old demand term and tax income.
+  and the old code path runs), AI civs (flat tax) keep the old demand term; their tax income is unchanged up to 12 % and follows the same collection curve above it, and the Homes & rent / Jobs needs now react to their flat rate.
 
 ## Rendering
 

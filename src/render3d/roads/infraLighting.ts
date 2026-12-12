@@ -39,6 +39,10 @@ const C = {
 /* Highway sign gantries                                                                                         */
 /* ------------------------------------------------------------------------------------------------------------- */
 
+/** [review-fix] Steady-glow tags (2 + glow level) of the gantry sign face and its legend rows. */
+export const SIGN_FACE_E = 2.32;
+export const SIGN_TEXT_E = 2.9;
+
 /** A gantry stands on every GANTRY_SPACING-th tile of a straight run (offset per lane so parallel runs stagger). */
 export const GANTRY_SPACING = 7;
 /** Position of the gantry along its tile (0..1); the median lamp stands at 0.5, so they never meet. */
@@ -214,9 +218,11 @@ export function emitGantryGeometry(ctx: ChunkBuildContext, site: GantrySite, bas
   for (let i = 0; i < panels; i++) {
     const lat = ((i + 0.5) / panels - 0.5) * (2 * postLat - 0.1);
     const y0 = baseY + H + 0.054;
-    box(powered ? ctx.batches.emissive : gS, lat, y0, 0.012, 0.15, pw, C.signGreen, powered ? { e: 2.5 } : {});
+    // [review-fix] The green face glowed as a flat pale-lime slab (2.5 = steady glow 0.5). Dimmer face (2.32 = 0.32) and
+    // unchanged text rows (2.9 = 0.9) so it reads as a lit sign with legend, not a lit rectangle.
+    box(powered ? ctx.batches.emissive : gS, lat, y0, 0.012, 0.15, pw, C.signGreen, powered ? { e: SIGN_FACE_E } : {});
     for (const row of [0.04, 0.09]) {
-      box(gE, lat, y0 + row, 0.02, 0.018, pw * 0.72, C.signWhite, powered ? { e: 2.9 } : {});
+      box(gE, lat, y0 + row, 0.02, 0.018, pw * 0.72, C.signWhite, powered ? { e: SIGN_TEXT_E } : {});
     }
   }
 
@@ -241,6 +247,8 @@ export const BUOY_LANE_MIN = 5;
 /** First mark pair sits this many tiles out from the port edge; then every BUOY_MARK_SPACING tiles. */
 export const BUOY_FIRST_MARK = 3;
 export const BUOY_MARK_SPACING = 3;
+/** Edge of the cube-shaped buoy lamp lens (world units; was 0.03). */
+export const BUOY_LAMP_SIZE = 0.075;
 /** Distance of each buoy from the lane centre line (tiles). */
 export const BUOY_HALF_WIDTH = 1.0;
 
@@ -361,7 +369,10 @@ export function emitBuoyGeometry(ctx: ChunkBuildContext, b: BuoySite): void {
     gS.cylinder(b.x, y0 + 0.05, b.z, 0.04, 0.05, C.buoyWhite, 8, 0.03, C.buoyWhite);
   }
   gS.cylinder(b.x, y0 + 0.1, b.z, 0.006, 0.07, C.buoyMast, 5);
-  gE.box(b.x, y0 + 0.17, b.z, 0.03, 0.03, 0.03, lamp, { e: buoyTag(b.pattern, b.phase) });
+  // [review-fix] The blink was a 0.03 cube: about 2 px at zoom 1.0-1.5, so the red / green flash was invisible there. A
+  // bigger lens (BUOY_LAMP_SIZE) with a slim collar below it keeps the blink readable; same GPU tag, same band.
+  gS.box(b.x, y0 + 0.165, b.z, BUOY_LAMP_SIZE * 0.6, 0.009, BUOY_LAMP_SIZE * 0.6, C.buoyMast);
+  gE.box(b.x, y0 + 0.176, b.z, BUOY_LAMP_SIZE, BUOY_LAMP_SIZE, BUOY_LAMP_SIZE, lamp, { e: buoyTag(b.pattern, b.phase) });
 }
 
 /* ------------------------------------------------------------------------------------------------------------- */

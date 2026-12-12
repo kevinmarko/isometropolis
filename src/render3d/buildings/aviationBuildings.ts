@@ -28,8 +28,10 @@ export const AIRFIELD_LAYOUT = {
   /** Parallel taxiway centreline (local v). */
   taxiV: 0.12,
   /** Apron stand line (local v) and stand positions (local u) where planes park. */
-  apronV: 0.5,
-  standU: [-0.9, -0.15, 0.6] as readonly number[],
+  // [review-fix] The stand line sits close to the terminal row so a parked nose-in plane ends at the airside edge of the
+  // apron, and the last stand lines up with the jet bridge tile (column x+2 -> local u = +0.5; see sim/aviationDemo.ts).
+  apronV: 0.78,
+  standU: [-0.9, -0.15, 0.5] as readonly number[],
   /** Connector taxiways (local u centres) between runway and taxiway. */
   connectorU: [-1.5, 1.5] as readonly number[],
 } as const;
@@ -79,6 +81,46 @@ function ctxOf(lot: Lot, longU: boolean): Ctx {
   }
   const boarded = lot.abandoned || lot.damaged || lot.scorched;
   return { f, hu, hv, active: lot.lit > 0 && !boarded, wc: (c: RGB): RGB => weatherCol(lot, c) };
+}
+
+export type AirfieldLightKind = 'edge' | 'green' | 'blue';
+
+export interface AirfieldLightSpot {
+  /** Position in the airfield frame (lot tiles, u along the runway, v towards the apron). */
+  u: number;
+  v: number;
+  kind: AirfieldLightKind;
+}
+
+/**
+ * Where the runway edge, threshold and connector lights sit (same numbers as `buildAirfield`), for the night light dots
+ * in dynamic/aviation.ts: baked lenses are a few pixels at gameplay zoom, the dots keep a minimum screen size.
+ */
+export function airfieldLightSpots(uSc = 1, vSc = 1): AirfieldLightSpot[] {
+  const L = AIRFIELD_LAYOUT;
+  const rwyV = L.runwayV * vSc;
+  const rwyHW = L.runwayHalfW * vSc;
+  const rwyHU = L.runwayHalfU * uSc;
+  const rv0 = rwyV - rwyHW;
+  const rv1 = rwyV + rwyHW;
+  const tv0 = L.taxiV * vSc - 0.07;
+  const out: AirfieldLightSpot[] = [];
+  for (let i = -6; i <= 6; i++) {
+    const u = i * 0.3 * uSc;
+    if (Math.abs(u) > rwyHU - 0.05) continue;
+    out.push({ u, v: rv0 - 0.03, kind: 'edge' });
+    let nearConnector = false;
+    for (const cu of L.connectorU) if (Math.abs(u - cu * uSc) < 0.14) nearConnector = true;
+    if (!nearConnector) out.push({ u, v: rv1 + 0.03, kind: 'edge' });
+  }
+  for (const sgn of [-1, 1]) {
+    for (let k = 0; k < 3; k++) out.push({ u: sgn * (rwyHU + 0.03), v: rwyV - rwyHW * 0.6 + k * rwyHW * 0.6, kind: 'green' });
+  }
+  for (const cu of L.connectorU) {
+    const u = cu * uSc;
+    out.push({ u: u - 0.11, v: (rv1 + tv0) * 0.5, kind: 'blue' }, { u: u + 0.11, v: (rv1 + tv0) * 0.5, kind: 'blue' });
+  }
+  return out;
 }
 
 /** Low airfield light: dark housing on the turf plus a lens that glows only when the lot is active. */
