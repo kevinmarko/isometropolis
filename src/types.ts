@@ -78,7 +78,10 @@ export type BridgeKind =
   | 'steel_arch'
   | 'cantilever_truss'
   | 'suspension'
-  | 'cable_stayed';
+  | 'cable_stayed'
+  // [feat-infra-lighting]
+  | 'tied_arch';
+// [/feat-infra-lighting]
 
 export type TransitMode =
   | 'bus'

@@ -7,7 +7,10 @@
  */
 import * as THREE from 'three';
 import { LCD_COLS, LCD_EMIS_BASE, LCD_EMIS_STEPS, lcdGlslSource } from './lcdSphere.ts';
-import { SMOKE_EMIS_BASE, SMOKE_GLSL_FRAG, SMOKE_GLSL_FRAG_DECL, SMOKE_GLSL_VERT, SMOKE_GLSL_VERT_DECL } from './smoke.ts';
+import { SMOKE_GLSL_FRAG, SMOKE_GLSL_FRAG_DECL, SMOKE_GLSL_VERT, SMOKE_GLSL_VERT_DECL } from './smoke.ts';
+// [feat-infra-lighting]
+import { INFRA_LIGHT_BASE, infraLightGlslBlock, infraLightGlslFunctions } from './infraLights.ts';
+// [/feat-infra-lighting]
 
 const nightUniform = { value: 0 };
 const timeUniform = { value: 0 };
@@ -179,7 +182,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\n' + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource()
+        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\n' + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource() + '\n' + infraLightGlslFunctions() // [feat-infra-lighting]
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -232,7 +235,11 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  }',
           // LCD cells (the Sphere casino): decode (row, col) from the emissive tag and animate from the shared clock.
           // Visible by day too (screens are always on); the night factor lifts them to full glow.
-          `  if (vEmis >= ${LCD_EMIS_BASE.toFixed(1)} && vEmis < ${SMOKE_EMIS_BASE.toFixed(1)}) {`,
+          // [feat-infra-lighting] bridge LED shows + channel buoys (10..12): animated on the GPU from uLcdTime. The LCD
+          // range below now ends where this band starts (was the smoke base, 16); LCD tags stay under 9.
+          infraLightGlslBlock(),
+          `  if (vEmis >= ${LCD_EMIS_BASE.toFixed(1)} && vEmis < ${INFRA_LIGHT_BASE.toFixed(1)}) {`,
+          // [/feat-infra-lighting]
           `    float q = floor((vEmis - ${LCD_EMIS_BASE.toFixed(1)}) * ${LCD_EMIS_STEPS.toFixed(1)} + 0.5);`,
           `    float lcdRow = floor(q / ${LCD_COLS.toFixed(1)});`,
           `    float lcdCol = q - lcdRow * ${LCD_COLS.toFixed(1)};`,

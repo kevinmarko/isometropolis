@@ -2406,6 +2406,9 @@ export const BRIDGE_KIND_ORDER: readonly BridgeKind[] = [
   'drawbridge',
   'steel_truss',
   'steel_arch',
+  // [feat-infra-lighting]
+  'tied_arch',
+  // [/feat-infra-lighting]
   'cantilever_truss',
   'suspension',
   'cable_stayed',
@@ -2592,6 +2595,26 @@ export const BRIDGE_KIND_DEFS: Record<BridgeKind, BridgeKindDef> = {
     allowRail: true,
     summary: 'Sleek modern white diamond-pylon cable-stayed landmark with fan stay cables & express capacity (Age III).',
   },
+  // [feat-infra-lighting]
+  tied_arch: {
+    id: 'tied_arch',
+    label: 'Tied-Arch Bowstring Bridge',
+    shortLabel: 'Tied Arch',
+    icon: '🏹',
+    minEra: 3,
+    allowDeepWater: true,
+    maxSpan: 20,
+    shipClearance: 'all',
+    speedMult: 1.15,
+    capMult: 1.4,
+    woodCost: 2,
+    stoneCost: 11,
+    goldCost: 11,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'Teal bowstring arch tied by the deck, with criss-cross hangers and an LED light show at night (Age III, deep water, max 20 tiles, road & rail).',
+  },
+  // [/feat-infra-lighting]
 };
 
 export interface RoadStyleDef {

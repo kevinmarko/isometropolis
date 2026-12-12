@@ -1705,6 +1705,11 @@ export function bridgeTowerLayout(kind: BridgeKind | undefined, spanLen: number,
     case 'cantilever_truss':
     case 'cable_stayed':
       return build(L >= 5 ? [...TWIN_TOWER_FRAC] : [0.5], ends);
+    // [feat-infra-lighting]
+    case 'tied_arch':
+      // One bowstring arch over the whole crossing: no towers, bearings and piers only at the two ends.
+      return build([], ends);
+    // [/feat-infra-lighting]
     default:
       return null;
   }
