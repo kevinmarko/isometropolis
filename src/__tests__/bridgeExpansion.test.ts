@@ -13,7 +13,7 @@ const NEW_BRIDGES: BridgeKind[] = ['covered_bridge', 'steel_arch', 'cantilever_t
 
 describe('Expanded 3D Bridge Archetypes', () => {
   it('registers all 4 new bridge kinds in BRIDGE_KIND_ORDER, BRIDGE_KIND_DEFS, and index.html toolbar', () => {
-    expect(BRIDGE_KIND_ORDER.length).toBe(10);
+    expect(BRIDGE_KIND_ORDER.length).toBe(11); // [feat-infra-lighting] tied_arch makes 11 (see bridgeTiedArch.test.ts)
     for (const kind of NEW_BRIDGES) {
       expect(BRIDGE_KIND_ORDER).toContain(kind);
       expect(BRIDGE_KIND_DEFS[kind]).toBeDefined();
