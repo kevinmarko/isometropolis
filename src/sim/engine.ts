@@ -7,6 +7,8 @@ import {
   type LandfillFootprint,
 } from './utilities/waste.ts';
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
+import { stepMilestonesTick } from './milestones.ts';
+import type { MilestoneNotice } from '../types.ts';
 import {
   SERVICE_MAX_LEVEL,
   type TransitCorridorKind,
@@ -948,6 +950,8 @@ export class WorldState implements WorldContext {
   public activeDilemma: CivicDilemma | null = null;
   public resolvedDilemmaIds: string[] = [];
   public rivalNews?: RivalNewsState;
+  /** Milestones waiting to be announced; the HUD empties this (not saved). */
+  public milestoneNotices: MilestoneNotice[] = [];
   /**
    * Service capacity phase-in (serviceCapacity.ts serviceRulesBlend): the tick a save from before the feature was
    * loaded at. Its services move from the old on/off coverage to the capacity rules over a few gameplay years.
@@ -4785,6 +4789,12 @@ export class WorldState implements WorldContext {
     this.rebuildTradeRoutes(true);
     this.evaluateVictories(true);
     this.newsFeed = generateCityHeadlines(this);
+    const playerCiv = this.getChosenCiv();
+    if (playerCiv.isAlive) {
+      const notice = stepMilestonesTick(this, playerCiv);
+      if (notice) this.milestoneNotices.push(notice);
+    }
+
     return { eraAdvanced };
   }
 
@@ -10125,6 +10135,7 @@ export class WorldState implements WorldContext {
         cities: (c.cities ?? []).map((ct) => ({ ...ct })),
         rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
         ordinances: { ...c.ordinances },
+        milestones: c.milestones ? { ...c.milestones } : undefined,
         budget: { ...createDefaultBudget(), ...(c.budget ?? {}) },
         relations: { ...c.relations },
         deityAspect: c.deityAspect ?? null,
@@ -10457,6 +10468,10 @@ export class WorldState implements WorldContext {
         residents: typeof c.residents === 'number' ? c.residents : c.population,
         lastPopGrowth: c.lastPopGrowth ?? 0,
         taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
+        milestones:
+          c.milestones && typeof c.milestones === 'object'
+            ? Object.fromEntries(Object.entries(c.milestones).filter(([, y]) => Number.isFinite(y)))
+            : undefined,
         ordinances: {
           ...createDefaultOrdinances(),
           ...(c.ordinances ?? {}),
@@ -10701,6 +10716,7 @@ export class WorldState implements WorldContext {
       .map((e) => ({ ...e }));
     this.effects = [];
     this.miracleHighlights = [];
+    this.milestoneNotices = [];
     this.markAllRenderDirty();
 
     let maxId = 100;
