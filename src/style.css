@@ -3376,6 +3376,166 @@ body.photo-mode .invasion-alert-bar {
   }
 }
 
+/* ---- City milestones: banner over the map (ui/milestoneBanner.ts) and City Hall list (ui/milestonesView.ts) ---- */
+.milestone-banner {
+  position: absolute;
+  /* Clear of the invasion bar below, the zoom column on the right and the tool hint and pickers on top. */
+  bottom: 58px;
+  left: 12px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(400px, calc(100% - 76px));
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(21, 23, 26, 0.95);
+  border: 1px solid var(--border-accent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+  line-height: 1.4;
+  /* Only its buttons take clicks; everywhere else the click still reaches the map. */
+  pointer-events: none;
+}
+
+.milestone-banner[hidden],
+body.photo-mode .milestone-banner {
+  display: none;
+}
+
+.milestone-banner button {
+  pointer-events: auto;
+}
+
+/* The underground view's bar sits along the bottom of the window: move up so it does not cover the banner. */
+body:has(#underground-bar:is(:popover-open, .\:popover-open)) .milestone-banner {
+  bottom: 140px;
+}
+
+.milestone-banner-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.milestone-banner-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.milestone-banner-text strong {
+  display: block;
+  color: var(--gold);
+  font-size: 13px;
+}
+
+#milestone-banner-lines {
+  white-space: pre-line;
+}
+
+.milestone-banner-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .milestone-banner {
+    transition: opacity 0.2s ease, translate 0.2s ease;
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
+}
+
+#city-milestones-section[hidden] {
+  display: none;
+}
+
+.milestone-earned,
+.milestone-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.milestone-earned {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.milestone-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.milestone-year {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.milestone-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.milestone-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+.milestone-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.milestone-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.milestone-bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 6px;
+  margin-block: 5px;
+  accent-color: var(--accent);
+}
+
+.milestone-goal,
+.milestone-reward {
+  margin: 0;
+  font-size: 11.5px;
+}
+
+.milestone-reward {
+  color: var(--text-muted);
+}
+
+.milestone-more {
+  margin-top: 8px;
+}
+
+.milestone-more summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
 /* ---- Utilities report (ui/utilityReport.ts): tabs, supply meter, responsive sources table ---- */
 .utilities-dialog {
   inline-size: min(40rem, 94vw);

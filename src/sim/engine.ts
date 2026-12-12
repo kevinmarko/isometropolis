@@ -7,6 +7,8 @@ import {
   type LandfillFootprint,
 } from './utilities/waste.ts';
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
+import { stepMilestonesTick } from './milestones.ts';
+import type { MilestoneNotice } from '../types.ts';
 import {
   SERVICE_MAX_LEVEL,
   type TransitCorridorKind,
@@ -55,7 +57,7 @@ import {
   computeCityAttractiveness,
   computeEconomyBreakdown,
   recalculateTerritories,
-  stepCivilizationsTick,
+  stepCivilizationsTickSteps,
 } from './civAi.ts';
 import { initialConstructionProgress } from './construction.ts';
 import {
@@ -903,6 +905,11 @@ export class WorldState implements WorldContext {
   public structureDirtyVersion = 0;
   /** True when a fast road/rail/zone commit deferred whole-map `evaluateCitySystems`. */
   public pendingCitySystemsSync = false;
+
+  /** The sliced macro tick under way, if any (see stepWorldTickSlice). Never saved. */
+  private tickSteps: Generator<string, { eraAdvanced: boolean }, void> | null = null;
+  private tickSliceRunning = false;
+  private finishedSliceTick: { eraAdvanced: boolean } | null = null;
   /**
    * AD9: bumped by markTileDirty near el-rail tiles (unless `topology` is false); the ramp fix-up (elRailRamps.ts)
    * recomputes only on change.
@@ -948,6 +955,8 @@ export class WorldState implements WorldContext {
   public activeDilemma: CivicDilemma | null = null;
   public resolvedDilemmaIds: string[] = [];
   public rivalNews?: RivalNewsState;
+  /** Milestones waiting to be announced; the HUD empties this (not saved). */
+  public milestoneNotices: MilestoneNotice[] = [];
   /**
    * Service capacity phase-in (serviceCapacity.ts serviceRulesBlend): the tick a save from before the feature was
    * loaded at. Its services move from the old on/off coverage to the capacity rules over a few gameplay years.
@@ -1981,6 +1990,7 @@ export class WorldState implements WorldContext {
   }
 
   public startScenario(scenarioId: ScenarioId): ActiveScenarioState {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const def = SCENARIO_DEFS[scenarioId];
     if (!def) return this.activeScenario as ActiveScenarioState;
     const fresh = new WorldState(def.preset, def.seed);
@@ -2833,6 +2843,7 @@ export class WorldState implements WorldContext {
 
   /** Saves a custom Mini-Park Studio design on `civId` and immediately refreshes theme park synergy & 3D rides. */
   public applyThemeParkMiniGameDesign(civId: number, design: ThemeParkMiniGameData): boolean {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const civ = this.getCiv(civId);
     if (!civ) return false;
     civ.themeParkMiniGame = {
@@ -2853,6 +2864,7 @@ export class WorldState implements WorldContext {
     ty: number,
     rawDesign: Partial<CustomCoasterDesign>
   ): { ok: boolean; reason?: string; origin?: Coord; design?: CustomCoasterDesign } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     if (tx < 0 || ty < 0 || tx >= MAP_SIZE || ty >= MAP_SIZE) {
       return { ok: false, reason: 'Tile out of bounds.' };
     }
@@ -2954,6 +2966,7 @@ export class WorldState implements WorldContext {
     oy: number,
     rot: 0 | 1 | 2 | 3 = 0
   ): { ok: boolean; reason?: string; origin?: Coord; design?: CustomCoasterDesign } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const check = this.validateCustomCoasterPlacement(civId, ox, oy);
     if (!check.ok) return { ok: false, reason: check.reason };
     const civ = this.getCiv(civId)!;
@@ -3158,6 +3171,7 @@ export class WorldState implements WorldContext {
     focusTile: Coord | null;
     plan: CompiledParkBlueprint;
   } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const check = this.validateThemeParkBlueprintPlacement(civId, design, ox, oy, rot);
     if (!check.ok) {
       return {
@@ -3579,6 +3593,7 @@ export class WorldState implements WorldContext {
     x: number,
     y: number
   ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const raw = this.tiles[y]?.[x];
     if (
       !raw ||
@@ -3624,6 +3639,7 @@ export class WorldState implements WorldContext {
     x: number,
     y: number
   ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const raw = this.tiles[y]?.[x];
     if (!raw) return { ok: false, reason: 'Not a transit building.' };
     const isSidewalkMetro =
@@ -3674,6 +3690,7 @@ export class WorldState implements WorldContext {
     y: number,
     preferredKind?: 'road' | TransitCorridorKind
   ): { ok: true; level: number; cost: number; kind: 'road' | TransitCorridorKind } | { ok: false; reason: string } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const t = this.tiles[y]?.[x];
     if (!t) return { ok: false, reason: 'Invalid tile.' };
     if (t.ownerCivId !== null && t.ownerCivId !== this.chosenCivId) {
@@ -3763,6 +3780,7 @@ export class WorldState implements WorldContext {
   ):
     | { ok: true; tiles: number; cost: number; kind: TransitCorridorKind }
     | { ok: false; reason: string } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const start = this.tiles[y]?.[x];
     if (!start) return { ok: false, reason: 'Invalid tile.' };
     const levelOf = (t: Tile): number | null => {
@@ -3829,6 +3847,7 @@ export class WorldState implements WorldContext {
   public upgradeTransitLineCapacity(
     lineId: string
   ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const line = this.transitLines.find((l) => l.id === lineId);
     if (!line) return { ok: false, reason: 'Transit line not found.' };
     if (line.civId !== this.chosenCivId) return { ok: false, reason: 'Not your transit line.' };
@@ -4320,6 +4339,7 @@ export class WorldState implements WorldContext {
 
   /** Reverse the last edit only: what it built, removed or spent. Sim time and everything else keep running. */
   public undo(): { restored: boolean; label?: string } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const entry = this.undoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
@@ -4334,6 +4354,7 @@ export class WorldState implements WorldContext {
   }
 
   public redo(): { restored: boolean; label?: string } {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const entry = this.redoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
@@ -4625,7 +4646,68 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  /** Runs one whole macro tick now (first finishing a half-done sliced one). */
   public stepWorldTick(): { eraAdvanced: boolean } {
+    this.finishWorldTick();
+    const steps = this.worldTickSteps();
+    let r = steps.next();
+    while (!r.done) r = steps.next();
+    return r.value;
+  }
+
+  /**
+   * The live game's way to run the macro tick without one long frame: each call runs the next phase of the tick
+   * (starting a new tick when none is under way) and reports whether the tick is now complete. Between phases the
+   * tiles are consistent and may be drawn and animated. Anything that edits or records the world calls
+   * `finishWorldTick()` first. Draining the phases gives the same world as `stepWorldTick()`.
+   */
+  public stepWorldTickSlice(): { done: boolean; eraAdvanced: boolean; phase: string } {
+    if (this.tickSliceRunning) return { done: false, eraAdvanced: false, phase: 'busy' };
+    const steps = (this.tickSteps ??= this.worldTickSteps());
+    this.tickSliceRunning = true;
+    let ok = false;
+    try {
+      const r = steps.next();
+      ok = true;
+      if (!r.done) return { done: false, eraAdvanced: false, phase: r.value };
+      this.tickSteps = null;
+      this.finishedSliceTick = {
+        eraAdvanced: r.value.eraAdvanced || (this.finishedSliceTick?.eraAdvanced ?? false),
+      };
+      return { done: true, eraAdvanced: r.value.eraAdvanced, phase: 'end' };
+    } finally {
+      this.tickSliceRunning = false;
+      if (!ok) this.tickSteps = null; // a phase threw: the generator is dead, so drop it rather than jam the clock
+    }
+  }
+
+  /** True while a sliced macro tick has phases left to run. */
+  public get worldTickInProgress(): boolean {
+    return this.tickSteps !== null;
+  }
+
+  /**
+   * The result of a sliced tick that completed since the last call (null if none), whichever way it was completed:
+   * the frame loop uses it to run its after-tick work (sounds, autosave) exactly once.
+   */
+  public takeFinishedWorldTick(): { eraAdvanced: boolean } | null {
+    const done = this.finishedSliceTick;
+    this.finishedSliceTick = null;
+    return done;
+  }
+
+  /**
+   * Completes a half-done sliced tick at once; does nothing otherwise (including when called from inside a phase).
+   * Returns the tick's result when this call finished one.
+   */
+  public finishWorldTick(): { eraAdvanced: boolean } | null {
+    if (!this.tickSteps || this.tickSliceRunning) return null;
+    let r = this.stepWorldTickSlice();
+    while (!r.done) r = this.stepWorldTickSlice();
+    return { eraAdvanced: r.eraAdvanced };
+  }
+
+  private *worldTickSteps(): Generator<string, { eraAdvanced: boolean }, void> {
     this.pendingCitySystemsSync = false;
     this.totalTicks++;
     this.advanceCalendars();
@@ -4645,7 +4727,7 @@ export class WorldState implements WorldContext {
 
     this.macroCycle = stepMacroEconomyTick(this);
     stepElementsTick(this);
-    const { eraAdvanced, systemsByCiv } = stepCivilizationsTick(this);
+    const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(this);
     stepIncidentsTick(this);
     stepEventsTick(this);
     stepHappinessTick(this);
@@ -4785,6 +4867,12 @@ export class WorldState implements WorldContext {
     this.rebuildTradeRoutes(true);
     this.evaluateVictories(true);
     this.newsFeed = generateCityHeadlines(this);
+    const playerCiv = this.getChosenCiv();
+    if (playerCiv.isAlive) {
+      const notice = stepMilestonesTick(this, playerCiv);
+      if (notice) this.milestoneNotices.push(notice);
+    }
+
     return { eraAdvanced };
   }
 
@@ -6984,6 +7072,7 @@ export class WorldState implements WorldContext {
   }
 
   public applyToolToTiles(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolApplyOutcome {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     if (coords.length === 0 || tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };
     }
@@ -7125,6 +7214,7 @@ export class WorldState implements WorldContext {
     civId: number,
     plan?: { coords?: Coord[]; dirByKey: Map<string, CardinalDir8>; diagEdgesByKey: Map<string, number>; curveGeomByKey?: Map<string, CurveTileGeom> }
   ): number {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const groupId = this.nextId();
     const allPts = [bore.entry, ...bore.interior, bore.exit];
     // Each mouth faces away from the tube, toward its own approach (entry and exit are opposite ends, whichever way
@@ -7269,6 +7359,7 @@ export class WorldState implements WorldContext {
     plan?: { diagEdgesByKey?: Map<string, number>; curveGeomByKey?: Map<string, CurveTileGeom> },
     canalKeys?: Set<string>
   ): number {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const bDef = BRIDGE_KIND_DEFS[bridgeKind];
     const groupId = this.nextId();
     let built = 0;
@@ -7401,6 +7492,7 @@ export class WorldState implements WorldContext {
     plan: CorridorDragPlan,
     opts?: { bridgeKind?: BridgeKind; approveTunnel?: boolean; tool?: ToolId; roadStyle?: RoadStyle }
   ): ToolApplyOutcome {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     if (!plan.valid || plan.coords.length === 0) {
       return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: plan.invalidReason ?? 'Invalid corridor plan.' };
     }
@@ -10059,6 +10151,7 @@ export class WorldState implements WorldContext {
   }
 
   public toSnapshot(): WorldSnapshot {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     return {
       version: 6,
       schemaRevision: ERA_SCHEMA_REVISION,
@@ -10125,6 +10218,7 @@ export class WorldState implements WorldContext {
         cities: (c.cities ?? []).map((ct) => ({ ...ct })),
         rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
         ordinances: { ...c.ordinances },
+        milestones: c.milestones ? { ...c.milestones } : undefined,
         budget: { ...createDefaultBudget(), ...(c.budget ?? {}) },
         relations: { ...c.relations },
         deityAspect: c.deityAspect ?? null,
@@ -10257,6 +10351,7 @@ export class WorldState implements WorldContext {
   }
 
   public restoreFromSnapshot(snap: WorldSnapshot, skipCityEval = false): void {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     // Saves before schemaRevision 8 stored five ages (I–V); fold them onto today's three.
     const eraOf = (snap.schemaRevision ?? 0) < ERA_SCHEMA_REVISION ? migrateLegacyEra : clampEra;
     // Edit diffs belong to the world they were recorded in.
@@ -10457,6 +10552,10 @@ export class WorldState implements WorldContext {
         residents: typeof c.residents === 'number' ? c.residents : c.population,
         lastPopGrowth: c.lastPopGrowth ?? 0,
         taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
+        milestones:
+          c.milestones && typeof c.milestones === 'object'
+            ? Object.fromEntries(Object.entries(c.milestones).filter(([, y]) => Number.isFinite(y)))
+            : undefined,
         ordinances: {
           ...createDefaultOrdinances(),
           ...(c.ordinances ?? {}),
@@ -10701,6 +10800,7 @@ export class WorldState implements WorldContext {
       .map((e) => ({ ...e }));
     this.effects = [];
     this.miracleHighlights = [];
+    this.milestoneNotices = [];
     this.markAllRenderDirty();
 
     let maxId = 100;
@@ -10750,6 +10850,7 @@ export class WorldState implements WorldContext {
   }
 
   public serialize(): string {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const mapSize = this.tiles.length;
     const totalTiles = mapSize * mapSize;
     const bytes = new Uint8Array(totalTiles * 11);
