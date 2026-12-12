@@ -21,6 +21,9 @@ import {
   neonDistrictSummary,
   type NightlifeSite,
 } from './nightlife.ts';
+// [feat-district-identity]
+import { applyIdentityTourism } from './districtIdentity.ts';
+// [/feat-district-identity]
 import {
   ArchaeologicalArtifact,
   ArtifactTheme,
@@ -1784,6 +1787,9 @@ export function evaluateCivTourism(
     }
 
     const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
+    // [feat-district-identity] Night Market income and Historic Waterfront ferry / cruise pull
+    if (district !== undefined) quarterVenueBonus += applyIdentityTourism(district, t, civ.era, gatewayEntries);
+    // [/feat-district-identity]
     if (district?.specialization === 'nightlife_quarter' && isNightlifeVenue(t.structure)) {
       quarterVenueBonus += NIGHTLIFE_VENUE_DEFS[t.structure].nightlifeGold * 0.15;
     }

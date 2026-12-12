@@ -31,6 +31,9 @@ import {
   DISTRICT_THEME_DEFS,
   computeDistrictSummaries,
 } from '../sim/districts.ts';
+// [feat-district-identity]
+import { districtSpecBlocker } from '../sim/districtIdentity.ts';
+// [/feat-district-identity]
 import { BUSINESS_DEAL_DEFS, BUSINESS_DEAL_ORDER, computeActiveDealsEffects } from '../sim/deals.ts';
 import { bridgeKindProblem } from '../sim/roadPlanner.ts';
 import {
@@ -922,6 +925,13 @@ export class ModalsController {
       if (state.setDistrictSpecialization(activeId, spec)) {
         this.renderCityHall();
         this.deps.onStateMutated(`District specialization updated.`, 'click');
+      } else {
+        // [feat-district-identity] a newer specialty with a requirement: put the picker back and say what is missing
+        const dist = state.districts.find((d) => d.id === activeId);
+        const why = dist ? districtSpecBlocker(state, dist, state.getChosenCiv(), spec) : null;
+        this.renderCityHall();
+        if (why) this.districtSpecHint.textContent = why;
+        // [/feat-district-identity]
       }
     });
 

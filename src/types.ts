@@ -532,7 +532,13 @@ export type DistrictSpecialization =
   | 'tech_office'
   | 'tourism_leisure'
   | 'nightlife_quarter'
-  | 'university_campus';
+  | 'university_campus'
+  // [feat-district-identity]
+  | 'arts_district'
+  | 'financial_district'
+  | 'historic_waterfront'
+  | 'night_market';
+  // [/feat-district-identity]
 
 export interface DistrictPolicies {
   highRiseBan: boolean;
@@ -571,6 +577,10 @@ export interface CityDistrict {
   congestionTier?: CongestionPricingTier;
   /** `totalTicks` until which an Urban Renewal Grant shields this district from new blight. */
   renewalUntilTick?: number;
+  // [feat-district-identity]
+  /** (saved) True once the player has typed a name; undefined = still the generated name. */
+  customName?: boolean;
+  // [/feat-district-identity]
 }
 
 export interface TransitLine {
@@ -1196,6 +1206,14 @@ export interface DistrictNeighborhoodReport {
   homeSmog?: number;
   /** Share (0-100) of the district's homes with no police cover or a high crime risk. */
   homeUnsafePct?: number;
+  // [feat-district-identity]
+  /** Finished buildings in the district (not saved; recomputed each pass). Absent on old reports. */
+  identityBuildings?: number;
+  /** Culture venues (museums, opera, library...) in the district. */
+  identityCultureVenues?: number;
+  /** Night venues and evening shops in the district. */
+  identityNightVenues?: number;
+  // [/feat-district-identity]
 }
 
 export interface NeighborhoodCivReport {

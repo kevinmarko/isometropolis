@@ -82,6 +82,9 @@ import {
   viewReceiverRect,
 } from './perf/shadowFit.ts';
 import { Weather3D } from './fx/weather3d.ts';
+// [feat-district-identity]
+import { DistrictLabels3D } from './districtLabels3d.ts';
+// [/feat-district-identity]
 
 export type Quality3D = 'low' | 'medium' | 'high';
 
@@ -2365,6 +2368,11 @@ export class Renderer3D {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene = new THREE.Scene();
   public readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
+  // [feat-district-identity] floating district names: one batched quad mesh (+1 draw call), hidden in Photo Mode
+  public readonly districtLabels = new DistrictLabels3D(this.scene);
+  /** Set by main.ts while Photo Mode is on (and around postcard export): the labels are not drawn. */
+  public districtLabelsHidden = false;
+  // [/feat-district-identity]
   private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
   /** Companion of the sun that only carries the moving-caster shadow map (intensity 0; perf/dynShadow.ts). */
   private readonly sunDyn = new THREE.DirectionalLight(0xffffff, 0);
@@ -2976,6 +2984,7 @@ void main() {
   }
 
   public dispose(): void {
+    this.districtLabels.dispose(); // [feat-district-identity]
     this.cancelPendingJob();
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
@@ -3610,6 +3619,22 @@ void main() {
     const visualTarget = this._visualTarget.set(target.x + ox, target.y, target.z + oz);
     this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+    // [feat-district-identity] labels read the final camera (after the swing yaw), so they never trail a pan or zoom
+    this.districtLabels.update({
+      districts: state.districts,
+      tiles: state.tiles,
+      mesh: getTerrainMeshCache(),
+      civId: state.chosenCivId,
+      version: state.renderDirtyVersion,
+      camera: this.camera,
+      zoom: cam.zoom,
+      vw,
+      vh,
+      timeSec: opts.timeSec,
+      photoMode: this.districtLabelsHidden,
+      swinging: Boolean(viewYaw || ox || oz),
+    });
+    // [/feat-district-identity]
     const isInteractiveFrame = this.interactiveCommitPending;
     const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, visualTarget);
 

@@ -208,6 +208,9 @@ import {
   ensureActiveDistrict,
   generateDistrictName,
 } from './districts.ts';
+// [feat-district-identity]
+import { cleanDistrictName, districtSpecBlocker } from './districtIdentity.ts';
+// [/feat-district-identity]
 import { acceptBusinessDeal, cancelBusinessDeal, generateAdvisorPetition } from './deals.ts';
 import {
   ALLIANCE_TRUST_REQ,
@@ -1805,17 +1808,24 @@ export class WorldState implements WorldContext {
 
   public renameDistrict(districtId: number, name: string): boolean {
     const d = this.districts.find((dist) => dist.id === districtId);
-    const cleaned = name.trim();
+    // [feat-district-identity] one cleaning rule for every rename box; a typed name is remembered as custom (saved)
+    const cleaned = cleanDistrictName(name);
     if (!d || !cleaned) return false;
-    d.name = cleaned.slice(0, 28);
+    d.name = cleaned;
+    d.customName = true;
+    // [/feat-district-identity]
     return true;
   }
 
   public setDistrictSpecialization(districtId: number, spec: DistrictSpecialization): boolean {
     const d = this.districts.find((dist) => dist.id === districtId);
     if (!d) return false;
+    // [feat-district-identity] the newer specialties have a plain-language requirement (age, water nearby)
+    if (districtSpecBlocker(this, d, this.getCiv(d.civId), spec) !== null) return false;
+    // [/feat-district-identity]
     d.specialization = spec;
     this.addChronicle(`${d.name} adopted ${DISTRICT_SPEC_DEFS[spec].label} specialization.`, 'info');
+    this.markAllRenderDirty(); // [feat-district-identity] street props follow the specialty
     evaluateCitySystems(this, { reuseBorders: true });
     return true;
   }

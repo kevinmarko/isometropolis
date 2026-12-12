@@ -4547,3 +4547,23 @@ dialog:modal {
   width: 100%;
 }
 /* [/feat-worldgen-terraform] */
+/* [feat-district-identity] rename box that opens when a district's floating name is clicked */
+.district-rename-input {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid rgba(229, 180, 84, 0.85);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.92);
+  color: #f8fafc;
+  font: 600 13px Inter, system-ui, sans-serif;
+  text-align: center;
+  outline: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.district-rename-input.is-invalid {
+  border-color: #f87171;
+}
+/* [/feat-district-identity] */

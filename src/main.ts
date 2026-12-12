@@ -155,6 +155,10 @@ import {
   type TileRect,
 } from './sim/blueprints.ts';
 // [/feat-blueprints]
+// [feat-district-identity]
+import { openDistrictRename } from './ui/districtRenameBox.ts';
+import { districtSpecBlocker } from './sim/districtIdentity.ts';
+// [/feat-district-identity]
 import { CurvePreview3D } from './render3d/curvePreview3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
@@ -1460,6 +1464,7 @@ function toggleFollowCam(nearCoord?: Coord): void {
 
 function togglePhotoMode(force?: boolean): void {
   photoMode = force ?? !photoMode;
+  if (renderer3d) renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
   document.body.classList.toggle('photo-mode', photoMode);
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.hidden = !photoMode;
@@ -1534,10 +1539,12 @@ function exportPhotoPostcard(): void {
     if (buildingHighlight) buildingHighlight.group.visible = false;
     if (smartFixMark3d) smartFixMark3d.group.visible = false;
     if (curvePreview3d) curvePreview3d.group.visible = false;
+    renderer3d.districtLabelsHidden = true; // [feat-district-identity] postcards never carry the district names
     renderer3d.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? performance.now() / 1000,
       dayTimeOverride: photoDayTimeOverride,
     });
+    renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
     octx.drawImage(canvas3d, pad, pad, canvas.width, canvas.height);
     if (!photoMode && !document.body.classList.contains('photo-mode')) {
       if (dataOverlays) dataOverlays.group.visible = prevDataVis;
@@ -2733,6 +2740,13 @@ document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => 
   });
   dspec.addEventListener('change', () => {
     if (state.setDistrictSpecialization(activeId(), dspec.value as DistrictSpecialization)) done('District specialization updated.');
+    // [feat-district-identity] say why a newer specialty was refused, then put the picker back
+    else {
+      const d = state.districts.find((x) => x.id === activeId());
+      if (d) hud.announce(districtSpecBlocker(state, d, state.getChosenCiv(), dspec.value as DistrictSpecialization) ?? 'That specialization cannot be set.');
+      hud.syncDistrictBrush(state);
+    }
+    // [/feat-district-identity]
   });
   dtheme.addEventListener('change', () => {
     if (state.setDistrictTheme(activeId(), dtheme.value as DistrictArchTheme)) done('District architectural theme updated.');
@@ -3513,6 +3527,42 @@ function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number
   const rect = canvas.getBoundingClientRect();
   return { sx: e.clientX - rect.left, sy: e.clientY - rect.top };
 }
+
+// [feat-district-identity] Click a district's floating name to rename it. Goes through the same
+// `state.renameDistrict` as the District panel and City Hall, so the name is validated and saved the same way.
+canvas.addEventListener(
+  'pointerdown',
+  (e) => {
+    const labels = renderer3d?.districtLabels;
+    if (e.button !== 0 || photoMode || !labels || spacePan.held) return;
+    const { sx, sy } = getCanvasCoords(e);
+    const id = labels.pick(sx, sy);
+    if (id === null) return;
+    const district = state.districts.find((d) => d.id === id);
+    if (!district) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    state.selectActiveDistrict(id);
+    const rect = canvas.getBoundingClientRect();
+    const box = labels.labelRect(id);
+    openDistrictRename({
+      x: rect.left + (box?.cx ?? sx),
+      y: rect.top + (box?.cy ?? sy),
+      width: Math.max(170, box?.w ?? 170),
+      initial: district.name,
+      onCommit: (name) => {
+        if (!state.renameDistrict(id, name)) return false;
+        hasUnsavedChanges = true;
+        hud.syncDistrictBrush(state);
+        hud.announce('District renamed.');
+        sound.playClick();
+        return true;
+      },
+    });
+  },
+  { capture: true }
+);
+// [/feat-district-identity]
 
 canvas.addEventListener('pointerdown', (e) => {
   flight = null;
@@ -4930,6 +4980,7 @@ function tick(now: number): void {
         curvePreview3d.update(frozenTimeSec ?? now / 1000);
       }
     }
+    r3.districtLabelsHidden = isPhotoMode; // [feat-district-identity]
     r3.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? now / 1000,
       dayTimeOverride: photoDayTimeOverride ?? tourDayOverride,
