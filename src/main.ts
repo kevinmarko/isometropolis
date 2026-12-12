@@ -1,4 +1,7 @@
 import { openArchitectureCatalog } from './ui/architectureCatalog.ts';
+// [feat-budget-emergency]
+import type { ServiceFundingId } from './types.ts';
+// [/feat-budget-emergency]
 import { canLotRedesign, describeLotDesign } from './render3d/buildings/designCatalog.ts';
 import { getMultiTileSize } from './sim/constants.ts';
 import { effectiveDesignSeed } from './sim/designSeed.ts';
@@ -4663,6 +4666,18 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
       return o ? startIncident(state, kind, o, severity) : null;
     },
+    // [feat-budget-emergency]
+    /**
+     * Starts a power cut, flood or medical call at the building on (x, y) (sim/incidents.ts); a repair crew or an
+     * ambulance is dispatched. `fund(id, pct)` sets a service funding slider (sim/budget.ts) for before/after shots.
+     */
+    startHazard: (kind: 'blackout' | 'flood' | 'medical', x: number, y: number, severity: 1 | 2 | 3 = 2) => {
+      const t = state.tiles[y]?.[x];
+      const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
+      return o ? startIncident(state, kind, o, severity) : null;
+    },
+    fund: (id: ServiceFundingId, pct: number) => state.setServiceFunding(id, pct),
+    // [/feat-budget-emergency]
     /** Starts a game, concert, parade or exhibition at the venue (or parade start road) on (x, y) (sim/events.ts). */
     startCityEvent: (kind: CityEventKind, x: number, y: number) => {
       const t = state.tiles[y]?.[x];

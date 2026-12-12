@@ -4,6 +4,9 @@
  */
 import { MAP_SIZE, Season, Tile } from '../types.ts';
 import { CAMPUS_STRUCTURES, PARK_STYLE_DEFS } from '../sim/constants.ts';
+// [feat-budget-emergency]
+import { getParkDrynessBucket } from '../sim/budget.ts';
+// [/feat-budget-emergency]
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
@@ -111,6 +114,12 @@ function seasonGrass(base: RGB, season: Season, h: number, snowy = true): RGB {
   return base;
 }
 
+// [feat-budget-emergency]
+const PARK_DRY_STRAW: RGB = rgb('#a89a5a');
+const PARK_DRY_DIRT: RGB = rgb('#7a6240');
+const PARK_DRY_WEED: RGB = rgb('#3f5a24');
+// [/feat-budget-emergency]
+
 function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy = true): RGB {
   const v = hash01(t.x, t.y, 7);
   if (t.terrain === 'lava') return C.lava;
@@ -131,6 +140,17 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
     // Beachfront boardwalks sit on sunlit golden sand; paved styles on stone; the rest on lawn
     if (t.parkStyle === 'beach_boardwalk') return mix(C.sand, C.sandWet, v * 0.22);
     if (t.parkStyle && PARK_STYLE_DEFS[t.parkStyle].paved) return mix(C.paving, C.pavingDark, v * 0.5);
+    // [feat-budget-emergency]
+    // Underfunded parks (Parks funding below 50%, sim/budget.ts): the lawn browns toward straw with bare dirt and
+    // dark weed tufts, by dryness step 1..4 (vertex colour only; renderer3d.ts tileSig redraws on a step change).
+    const dry = getParkDrynessBucket(t.ownerCivId);
+    if (dry > 0) {
+      const lawn = seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
+      const w = hash01(t.x, t.y, 31);
+      const patch = w < 0.18 * dry ? PARK_DRY_DIRT : w > 1 - 0.08 * dry ? PARK_DRY_WEED : PARK_DRY_STRAW;
+      return mix(lawn, patch, Math.min(0.85, 0.22 * dry));
+    }
+    // [/feat-budget-emergency]
     return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
   }
   if (steep >= 1.35) {

@@ -1,4 +1,7 @@
 import { applyStopEdit, renderStopEditorHtml, type StopEdit } from '../render/routeQuery.ts';
+// [feat-budget-emergency]
+import { bindBudgetPanel, renderBudgetPanel } from './budgetPanel.ts';
+// [/feat-budget-emergency]
 import { TRANSIT_LINE_COLOR_SWATCHES, TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
@@ -386,6 +389,9 @@ export class ModalsController {
   private cityRegionalBody = document.getElementById('city-regional-body');
   private cityTransitBody = document.getElementById('city-transit-manager-body');
   private cityFinanceBody = document.getElementById('city-finance-body');
+  // [feat-budget-emergency]
+  private cityBudgetBody = document.getElementById('city-budget-body');
+  // [/feat-budget-emergency]
   private cityWorkforceBody = document.getElementById('city-workforce-body');
   private cityTourismBody = document.getElementById('city-tourism-curation-body');
   private districtThemeSelect = document.getElementById('city-district-theme') as HTMLSelectElement | null;
@@ -919,6 +925,16 @@ export class ModalsController {
         );
       }
     });
+
+// [feat-budget-emergency]
+    bindBudgetPanel(this.cityBudgetBody, {
+      getState: () => this.deps.getState(),
+      onChanged: (message, good) => {
+        this.renderCityHall();
+        this.deps.onStateMutated(message, good ? 'blessing' : 'click');
+      },
+    });
+    // [/feat-budget-emergency]
 
     this.cityFinanceBody?.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
@@ -1722,6 +1738,10 @@ export class ModalsController {
           : '<p class="city-subhint">No active transit lines for this realm yet.</p>';
       this.cityTransitBody.innerHTML = `${splitHtml}${linesHtml}`;
     }
+
+    // [feat-budget-emergency]
+    renderBudgetPanel(this.cityBudgetBody, state);
+    // [/feat-budget-emergency]
 
     if (this.cityFinanceBody) {
       const rating = chosen.creditRating ?? computeCreditRating(chosen, sys);

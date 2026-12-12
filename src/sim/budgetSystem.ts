@@ -1,0 +1,237 @@
+/**
+ * City budget, world side (the rules are pure in `budget.ts`): counts each civ's service buildings, charges the
+ * funding sliders' budget line every tick, applies the slow effects (sickness from an underfunded health service,
+ * express transit pruning, dry parks) and builds the budget panel's monthly projection.
+ *
+ * Cost: `stepBudgetTick` does nothing for a civ without funding sliders (every AI civ, and the player until the
+ * sliders are first moved), so default games are unchanged. Building counts are refreshed from a slice of
+ * BUDGET_SCAN_ROWS_PER_TICK rows per tick (a full pass every MAP_SIZE / 16 ticks); the very first request does one
+ * full scan. Parks are repainted (markTileDirty) only when the dryness step changes.
+ */
+import type { Civilization, ServiceFundingId, Tile, WorldContext } from '../types.ts';
+import { MAP_SIZE } from '../types.ts';
+import {
+  SERVICE_FUNDING_IDS,
+  type ServiceBuildingCounts,
+  emptyServiceCounts,
+  expressExtraVehicles,
+  fundingCostPerTick,
+  fundingNotes,
+  fundingPct,
+  parkDrynessBucket,
+  serviceLineCost,
+  setParkDrynessBucket,
+  FUNDING_LOW_PCT,
+} from './budget.ts';
+import { paceMonthTicks } from './calendar.ts';
+import { isMultiTilePrimary } from './constants.ts';
+import { serviceKindOf } from './serviceCapacity.ts';
+import { MAX_TRANSIT_FLEET } from './transitEconomics.ts';
+
+export const BUDGET_SCAN_ROWS_PER_TICK = 16;
+/** Health funding below FUNDING_LOW_PCT costs 1 civic health every this many ticks (not below SICKNESS_HEALTH_FLOOR). */
+export const SICKNESS_INTERVAL_TICKS = 10;
+export const SICKNESS_HEALTH_FLOOR = 30;
+
+interface BudgetRuntime {
+  tiles: Tile[][] | null;
+  row: number;
+  pending: Map<number, ServiceBuildingCounts>;
+  counts: Map<number, ServiceBuildingCounts> | null;
+  lastCost: Map<number, number>;
+}
+
+const RUNTIME = new WeakMap<object, BudgetRuntime>();
+
+function runtimeOf(ctx: WorldContext): BudgetRuntime {
+  let rt = RUNTIME.get(ctx);
+  if (!rt || rt.tiles !== ctx.tiles) {
+    rt = { tiles: ctx.tiles, row: 0, pending: new Map(), counts: null, lastCost: new Map() };
+    RUNTIME.set(ctx, rt);
+  }
+  return rt;
+}
+
+/** Which funding slider a building answers to (null for everything else). Transit is counted per line, not per tile. */
+export function fundingIdForStructure(t: Pick<Tile, 'structure'>): ServiceFundingId | null {
+  if (t.structure === 'park') return 'parks';
+  const kind = serviceKindOf(t.structure);
+  return kind;
+}
+
+function scanRows(ctx: WorldContext, y0: number, y1: number, into: Map<number, ServiceBuildingCounts>): void {
+  for (let y = y0; y < y1; y++) {
+    const row = ctx.tiles[y];
+    if (!row) continue;
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.ownerCivId === null || t.buildProgress < 100 || t.structure === 'none') continue;
+      const id = fundingIdForStructure(t);
+      if (!id || !isMultiTilePrimary(t)) continue;
+      let c = into.get(t.ownerCivId);
+      if (!c) into.set(t.ownerCivId, (c = emptyServiceCounts()));
+      c[id]++;
+    }
+  }
+}
+
+/** Service buildings of a civ for the funding line (transit = the civ's bus, tram and rail lines). */
+export function getServiceBuildingCounts(ctx: WorldContext, civId: number): ServiceBuildingCounts {
+  const rt = runtimeOf(ctx);
+  if (!rt.counts) {
+    const all = new Map<number, ServiceBuildingCounts>();
+    scanRows(ctx, 0, MAP_SIZE, all);
+    rt.counts = all;
+  }
+  const c = { ...(rt.counts.get(civId) ?? emptyServiceCounts()) };
+  c.transit = 0;
+  for (const l of ctx.transitLines ?? []) {
+    if (l.civId === civId && l.mode !== 'ferry' && l.mode !== 'freight_rail' && l.mode !== 'tour_bus') c.transit++;
+  }
+  return c;
+}
+
+/** Gold the funding line charged a civ last tick (negative = saved). 0 before the first tick or without sliders. */
+export function getLastFundingCost(ctx: WorldContext, civId: number): number {
+  return RUNTIME.get(ctx)?.lastCost.get(civId) ?? 0;
+}
+
+function advanceCountScan(ctx: WorldContext, rt: BudgetRuntime): void {
+  if (!rt.counts) {
+    getServiceBuildingCounts(ctx, -1);
+    return;
+  }
+  const y0 = rt.row;
+  const y1 = Math.min(MAP_SIZE, y0 + BUDGET_SCAN_ROWS_PER_TICK);
+  scanRows(ctx, y0, y1, rt.pending);
+  rt.row = y1 >= MAP_SIZE ? 0 : y1;
+  if (rt.row === 0) {
+    rt.counts = rt.pending;
+    rt.pending = new Map();
+  }
+}
+
+/** Removes express vehicles (above the line's own fleet) once Transit funding drops below the express level. */
+function pruneExpressVehicles(ctx: WorldContext, civ: Civilization): void {
+  if (ctx.totalTicks % 8 !== 0) return;
+  for (const line of ctx.transitLines ?? []) {
+    if (line.civId !== civ.id || (line.mode !== 'bus' && line.mode !== 'tram')) continue;
+    const allowed = Math.max(1, Math.min(MAX_TRANSIT_FLEET, line.fleetSize ?? 1)) + expressExtraVehicles(civ, line.mode);
+    const role = line.mode;
+    let seen = 0;
+    for (let i = 0; i < ctx.units.length; i++) {
+      const u = ctx.units[i];
+      if (u.civId !== civ.id || u.role !== role || u.lineId !== line.id) continue;
+      seen++;
+      if (seen > allowed) {
+        ctx.units.splice(i, 1);
+        i--;
+      }
+    }
+  }
+}
+
+function repaintParks(ctx: WorldContext, civId: number): void {
+  if (!ctx.markTileDirty) return;
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.ownerCivId === civId && t.structure === 'park') ctx.markTileDirty(x, y);
+    }
+  }
+}
+
+/**
+ * Macro-tick hook (engine.ts stepWorldTick): charges the funding line and applies its slow effects. A no-op for every
+ * civ without funding sliders, except that the chosen civ's park look is kept in step (and cleared on a new game).
+ */
+export function stepBudgetTick(ctx: WorldContext): void {
+  const chosen = ctx.getCiv(ctx.chosenCivId);
+  if (chosen) {
+    const bucket = chosen.serviceFunding ? parkDrynessBucket(fundingPct(chosen, 'parks')) : 0;
+    if (setParkDrynessBucket(chosen.id, bucket)) repaintParks(ctx, chosen.id);
+  }
+  let any = false;
+  for (const c of ctx.civs) if (c.isAlive && c.serviceFunding) any = true;
+  if (!any) return;
+  const rt = runtimeOf(ctx);
+  advanceCountScan(ctx, rt);
+  for (const civ of ctx.civs) {
+    if (!civ.isAlive || !civ.serviceFunding) continue;
+    const counts = getServiceBuildingCounts(ctx, civ.id);
+    const cost = fundingCostPerTick(civ.serviceFunding, counts);
+    rt.lastCost.set(civ.id, cost);
+    if (cost !== 0 && !ctx.infiniteMana) civ.gold = Math.max(0, Number((civ.gold - cost).toFixed(2)));
+    if (
+      fundingPct(civ, 'health') < FUNDING_LOW_PCT &&
+      counts.health > 0 &&
+      ctx.totalTicks % SICKNESS_INTERVAL_TICKS === 0 &&
+      civ.health > SICKNESS_HEALTH_FLOOR
+    ) {
+      civ.health = Math.max(SICKNESS_HEALTH_FLOOR, civ.health - 1);
+    }
+    if (civ.id === ctx.chosenCivId) pruneExpressVehicles(ctx, civ);
+  }
+}
+
+export interface BudgetServiceLine {
+  id: ServiceFundingId;
+  pct: number;
+  buildings: number;
+  /** Gold per month this service's line costs at its funding (the 100 % share is part of normal upkeep). */
+  costPerMonth: number;
+}
+
+export interface BudgetProjection {
+  ticksPerMonth: number;
+  /** Tax income per month (all sectors, after the collection curve). */
+  taxPerMonth: number;
+  /** Extra (or saved, if negative) gold per month from the funding sliders. */
+  fundingPerMonth: number;
+  /** Ordinances and department budgets per month. */
+  upkeepPerMonth: number;
+  /** Bond installments per month. */
+  bondsPerMonth: number;
+  /** taxPerMonth - fundingPerMonth - upkeepPerMonth - bondsPerMonth. */
+  netPerMonth: number;
+  lines: BudgetServiceLine[];
+  notes: string[];
+}
+
+/** The budget panel's monthly numbers for a civ, from the last city report (`sys`) and the building counts. */
+export function computeBudgetProjection(
+  ctx: WorldContext,
+  civ: Civilization,
+  sys: { taxGoldPerTick: number; ordinanceUpkeepPerTick: number } | undefined
+): BudgetProjection {
+  const ticksPerMonth = paceMonthTicks(ctx.paceYearTicks || 96);
+  const counts = getServiceBuildingCounts(ctx, civ.id);
+  const perTick = {
+    tax: sys?.taxGoldPerTick ?? 0,
+    funding: fundingCostPerTick(civ.serviceFunding, counts),
+    upkeep: sys?.ordinanceUpkeepPerTick ?? 0,
+    bonds: (civ.bonds ?? []).reduce((s, b) => s + (b.remainingTicks > 0 ? b.paymentPerTick : 0), 0),
+  };
+  const m = (v: number): number => Math.round(v * ticksPerMonth);
+  const lines = SERVICE_FUNDING_IDS.map((id) => ({
+    id,
+    pct: fundingPct(civ, id),
+    buildings: counts[id],
+    costPerMonth: m(serviceLineCost(id, fundingPct(civ, id), counts[id])),
+  }));
+  const taxPerMonth = m(perTick.tax);
+  const fundingPerMonth = m(perTick.funding);
+  const upkeepPerMonth = m(perTick.upkeep);
+  const bondsPerMonth = m(perTick.bonds);
+  return {
+    ticksPerMonth,
+    taxPerMonth,
+    fundingPerMonth,
+    upkeepPerMonth,
+    bondsPerMonth,
+    netPerMonth: taxPerMonth - fundingPerMonth - upkeepPerMonth - bondsPerMonth,
+    lines,
+    notes: fundingNotes(civ, counts),
+  };
+}

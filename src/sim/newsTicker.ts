@@ -1,5 +1,8 @@
 import { FACTION_DEFS, FACTION_ORDER } from './factions.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+// [feat-budget-emergency]
+import { civicHazardHeadlines } from './emergencyResponse.ts';
+// [/feat-budget-emergency]
 import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from './events.ts';
 import { NewsHeadline, SupplyProblemCause, WorldContext } from '../types.ts';
 import { scenarioTimeLeftLabel } from './scenarios.ts';
@@ -450,6 +453,10 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
       });
     }
   }
+
+  // [feat-budget-emergency]
+  headlines.push(...civicHazardHeadlines(ctx)); // live blackouts, floods and medical calls (sim/emergencyResponse.ts)
+  // [/feat-budget-emergency]
 
   const neigh = chosen.neighborhoodReport;
   if (neigh) {

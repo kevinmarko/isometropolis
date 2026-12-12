@@ -7,6 +7,9 @@
  *   (plus a 1-tile border) changes. Each chunk = a handful of merged, vertex-coloured meshes.
  * - Sun/hemisphere lights + soft shadow map follow the day cycle; GTAO + bloom post-FX.
  */
+// [feat-budget-emergency]
+import { getParkDrynessBucket } from '../sim/budget.ts';
+// [/feat-budget-emergency]
 import { effectiveDesignSeed } from './buildings/designSeed.ts';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -183,6 +186,9 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + ((t.roadCondition ?? 100) < 60 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkStyle ?? '')) | 0;
+  // [feat-budget-emergency]
+  if (t.structure === 'park') h = (Math.imul(h, 31) + getParkDrynessBucket(t.ownerCivId)) | 0; // dry parks redraw
+  // [/feat-budget-emergency]
   h = (Math.imul(h, 31) + strSigId(t.casinoTheme ?? '')) | 0;
   h = (Math.imul(h, 31) + effectiveDesignSeed(t)) | 0; // a rerolled lot redraws
   h = (Math.imul(h, 31) + ((t.ordLook ?? 0) | 0)) | 0; // ordinance marks: green roofs, toll gantry, neon, heritage lamps

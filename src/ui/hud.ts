@@ -2556,6 +2556,18 @@ export class HudView {
       (i) => i.phase !== 'resolved' && tile.x >= i.x && tile.x < i.x + i.w && tile.y >= i.y && tile.y < i.y + i.h
     );
     if (liveIncident) {
+      // [feat-budget-emergency]
+      const hazardBadge =
+        liveIncident.kind === 'blackout'
+          ? `⚡Power cut${liveIncident.phase === 'on_scene' ? ' (repair crew working)' : ' - waiting for a repair crew'}`
+          : liveIncident.kind === 'flood'
+            ? `🌊Flooded${liveIncident.phase === 'on_scene' ? ' (being pumped out)' : ' - waiting for pumps'}`
+            : liveIncident.kind === 'medical'
+              ? `🚑Medical call${liveIncident.phase === 'on_scene' ? ' (ambulance here)' : ' - waiting for an ambulance'}`
+              : null;
+      if (hazardBadge) serviceBadges.push(hazardBadge);
+      else
+      // [/feat-budget-emergency]
       serviceBadges.push(
         liveIncident.kind === 'fire'
           ? `🔥Fire${liveIncident.phase === 'on_scene' ? ' (being fought)' : ' - no engine yet'}`

@@ -1716,7 +1716,11 @@ export type CreditRating = 'AAA' | 'AA' | 'A' | 'BBB' | 'Junk';
 
 export interface MunicipalBond {
   id: string;
-  tier: 'civic' | 'infrastructure' | 'megaproject';
+  tier: 'civic' | 'infrastructure' | 'megaproject'
+    // [feat-budget-emergency]
+    | 'grand_megaproject'
+    // [/feat-budget-emergency]
+    ;
   label: string;
   principal: number;
   remainingTicks: number;
@@ -1725,7 +1729,20 @@ export interface MunicipalBond {
   interestRatePct: number;
   arrears?: number;
   missedPayments?: number;
+  // [feat-budget-emergency]
+  /** The named megaproject a `grand_megaproject` bond pays for (sim/finance.ts MEGAPROJECT_BOND_PROJECTS), saved. */
+  project?: MegaprojectBondProjectId;
+  // [/feat-budget-emergency]
 }
+
+// [feat-budget-emergency]
+/** Services with a funding slider in the budget panel (sim/budget.ts). */
+export type ServiceFundingId = 'education' | 'transit' | 'police' | 'fire' | 'health' | 'parks';
+/** Funding per service in percent, 0..150 (100 = normal). */
+export type ServiceFunding = Record<ServiceFundingId, number>;
+/** Named megaprojects a Megaproject Bond can be raised for (sim/finance.ts). */
+export type MegaprojectBondProjectId = 'airport' | 'stadium' | 'theme_park' | 'grand_works';
+// [/feat-budget-emergency]
 
 export type ScenarioId =
   | 'gridlock_bay'
@@ -1996,6 +2013,13 @@ export interface Civilization {
   beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
+  // [feat-budget-emergency]
+  /**
+   * Per-service funding sliders 0..150 % (sim/budget.ts), saved. Undefined (old saves, AI civs) means every service at
+   * 100 %, which is exactly the behaviour before the budget panel existed.
+   */
+  serviceFunding?: ServiceFunding;
+  // [/feat-budget-emergency]
 }
 
 /** One war as remembered by a computer-run civ (keyed by the enemy's civ id in {@link AiRivalryState.wars}). */
@@ -2115,10 +2139,21 @@ export type UnitRole =
   | 'cargo_ship'
   | 'cruise_ship'
   | 'tour_bus'
-  | 'parade_float';
+  | 'parade_float'
+  // [feat-budget-emergency]
+  | 'repair_crew'
+  // [/feat-budget-emergency]
+  ;
 
 /** A fire or crime in progress at a commercial / industrial building (sim/incidents.ts). */
-export type IncidentKind = 'fire' | 'crime';
+export type IncidentKind = 'fire' | 'crime'
+  // [feat-budget-emergency]
+  // Civic hazards answered by ambulances (medic_cart) and repair crews (sim/incidents.ts, sim/emergencyResponse.ts)
+  | 'blackout'
+  | 'flood'
+  | 'medical'
+  // [/feat-budget-emergency]
+  ;
 
 /**
  * - `active`: nobody is on scene (a fire burns and spreads, a crime is under way).
@@ -2164,6 +2199,12 @@ export interface CityIncident {
    * the car parked for `ARREST_HOLD_SEC` so the suspect can be walked to it, then sends it home and clears this.
    */
   holdingResponderId?: number;
+  // [feat-budget-emergency]
+  /** Unit id of an ambulance sent as support to a serious fire (transient). */
+  supportId?: number;
+  /** Real seconds the incident has waited for a responder; dispatch starts once it passes the funding delay (transient). */
+  waitSec?: number;
+  // [/feat-budget-emergency]
 }
 
 /**

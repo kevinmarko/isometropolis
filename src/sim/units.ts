@@ -33,6 +33,9 @@ import { noteElementsTile } from './elements.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
+// [feat-budget-emergency]
+import { responderDriveMult } from './emergencyResponse.ts';
+// [/feat-budget-emergency]
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -382,7 +385,13 @@ function moveUnit(
         rStyle === 'cobble'
           ? Math.max(sDef.speedMult, cobbleLevelMult)
           : sDef.speedMult + (rStyle === 'dirt' ? Math.max(0, (cur.level ?? 1) - 1) * 0.1 : 0);
-      const isEmergencySiren = u.role === 'fire_engine' || u.role === 'police_car' || u.role === 'medic_cart';
+      const isEmergencySiren =
+        u.role === 'fire_engine' ||
+        u.role === 'police_car' ||
+        u.role === 'medic_cart' ||
+        // [feat-budget-emergency]
+        u.role === 'repair_crew';
+        // [/feat-budget-emergency]
       const isBusOrEmergency =
         u.role === 'bus' ||
         u.role === 'tram' ||
@@ -484,6 +493,9 @@ function moveUnit(
         (u.role === 'fire_engine' ||
           u.role === 'police_car' ||
           u.role === 'medic_cart' ||
+          // [feat-budget-emergency]
+          u.role === 'repair_crew' ||
+          // [/feat-budget-emergency]
           u.role === 'sanitation_truck' ||
           u.role === 'parade_float') &&
         rt.structure === 'pedestrian_street';
@@ -1618,7 +1630,15 @@ function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): bo
   const incs = ctx.incidents;
   const inc =
     u.orderTargetId !== undefined && incs
-      ? incs.find((i) => i.id === u.orderTargetId && i.responderId === u.id && i.phase !== 'resolved')
+      ? incs.find(
+          (i) =>
+            i.id === u.orderTargetId &&
+            (i.responderId === u.id ||
+              // [feat-budget-emergency] an ambulance standing by at a serious fire
+              i.supportId === u.id) &&
+            // [/feat-budget-emergency]
+            i.phase !== 'resolved'
+        )
       : undefined;
   if (!inc) {
     if (u.orderTargetId !== undefined) {
@@ -1640,10 +1660,24 @@ function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): bo
   u.ty = (u.orderY ?? inc.y) + 0.5;
   const atSpot = Math.hypot(u.tx - u.x, u.ty - u.y) <= 0.9;
   if (!atSpot && distanceToFootprint(inc, u.x, u.y) > EMERGENCY_WORK_RANGE) {
+    // [feat-budget-emergency] funding scales how fast a responder drives (exactly 1 at 100 %)
+    const driveMult = responderDriveMult(ctx, u.civId, u.role);
+    if (driveMult !== 1) {
+      moveUnit(ctx, u, dt, EMERGENCY_RESPONSE_SPEED * driveMult, 'land');
+      u.state = 'move';
+      return true;
+    }
+    // [/feat-budget-emergency]
     moveUnit(ctx, u, dt, EMERGENCY_RESPONSE_SPEED, 'land');
     u.state = 'move';
     return true;
   }
+  // [feat-budget-emergency] the standby ambulance parks at the fire; it does not fight it
+  if (inc.supportId === u.id && inc.responderId !== u.id) {
+    u.state = 'work';
+    return true;
+  }
+  // [/feat-budget-emergency]
   u.state = 'work';
   advanceResponse(ctx, inc, dt);
   if (inc.kind === 'fire' && ctx.rng() < dt * 5) {
@@ -3143,7 +3177,19 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       return true;
     }
 
+    // [feat-budget-emergency]
+    if (u.role === 'repair_crew') {
+      // Dispatched to blackouts and floods (sim/incidents.ts); otherwise parked at its depot.
+      if (stepEmergencyResponder(ctx, u, dt)) return true;
+      u.state = 'idle';
+      return true;
+    }
+    // [/feat-budget-emergency]
+
     if (u.role === 'medic_cart') {
+      // [feat-budget-emergency] the Ambulance answers medical calls and stands by at serious fires first
+      if (stepEmergencyResponder(ctx, u, dt)) return true;
+      // [/feat-budget-emergency]
       const sickSpot = throttledScan(u, SCAN_HAZARD, 26, () =>
         findNearestTile(ctx.tiles, u.x, u.y, 26, (t) => t.plagueTimer > 0 && t.ownerCivId === civ.id)
       );

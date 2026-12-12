@@ -339,6 +339,12 @@ export function incidentMinimapMark(
   const onScene = inc.phase === 'on_scene';
   const radius = 2.2 + inc.severity * 0.5 + pulse * 1.6;
   if (inc.kind === 'fire') return { color: onScene ? '#fdba74' : '#f97316', radius, alpha: 0.75 + 0.25 * pulse };
+  // [feat-budget-emergency]
+  // Power cut: amber; flood: teal; medical call: white with a red pulse
+  if (inc.kind === 'blackout') return { color: onScene ? '#fde68a' : '#f59e0b', radius, alpha: 0.75 + 0.25 * pulse };
+  if (inc.kind === 'flood') return { color: onScene ? '#99f6e4' : '#14b8a6', radius, alpha: 0.8 };
+  if (inc.kind === 'medical') return { color: pulse > 0.5 ? '#ef4444' : '#f8fafc', radius, alpha: 0.85 };
+  // [/feat-budget-emergency]
   // Crime: alternates red / blue like a light bar; steady blue once police are on scene
   const flip = Math.sin(nowMs * 0.012) > 0;
   return { color: onScene ? '#3b82f6' : flip ? '#ef4444' : '#3b82f6', radius, alpha: 0.85 };
@@ -463,6 +469,12 @@ export function renderMinimap(
       ctx.fillStyle = '#f472b6';
       ctx.fillRect(u.x * cell - 1.5, u.y * cell - 1.5, 3, 3);
     }
+    // [feat-budget-emergency]
+    else if (u.role === 'repair_crew') {
+      ctx.fillStyle = '#fb923c';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
+    }
+    // [/feat-budget-emergency]
   }
 
   // Fires (orange) and crimes (red / blue) in progress: a pulsing dot per live incident, nothing when there are none.

@@ -307,6 +307,13 @@ interface HistoryEntry {
 }
 import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
 import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
+// [feat-budget-emergency]
+import { standDownCivicHazards } from './incidents.ts';
+import { cloneServiceFunding, createDefaultServiceFunding, normalizeFundingPct, normalizeServiceFunding } from './budget.ts';
+import { type BudgetProjection, computeBudgetProjection, stepBudgetTick } from './budgetSystem.ts';
+import { issueMegaprojectBond } from './finance.ts';
+import type { MegaprojectBondProjectId, ServiceFundingId } from '../types.ts';
+// [/feat-budget-emergency]
 import { resetEventsRuntime, stepEventsRealtime, stepEventsTick } from './events.ts';
 import { stepHappinessTick } from './happiness.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
@@ -1574,6 +1581,11 @@ export class WorldState implements WorldContext {
         this.activeDilemma = this.pendingDilemmas[0] ?? null;
       }
     }
+    // [feat-budget-emergency]
+    // Live blackouts, floods and medical calls stand down with their switch (blackouts also need the power grid on).
+    if (turnedOff.includes('disasters')) standDownCivicHazards(this, ['blackout', 'flood', 'medical']);
+    else if (turnedOff.includes('powerGrid')) standDownCivicHazards(this, ['blackout']);
+    // [/feat-budget-emergency]
 
     const changed = CRISIS_KINDS.some((k) => wasOn(k) !== isCrisisEnabled(this, k));
     if (changed) {
@@ -1895,6 +1907,32 @@ export class WorldState implements WorldContext {
     );
     return refinanceBond(this, bondId, sys);
   }
+
+  // [feat-budget-emergency]
+  /** Sets one service's funding slider (0..150 %, sim/budget.ts) and re-evaluates the city so reach changes at once. */
+  public setServiceFunding(id: ServiceFundingId, pct: number, civId = this.chosenCivId): number {
+    const civ = this.getCiv(civId);
+    if (!civ) return 100;
+    if (!civ.serviceFunding) civ.serviceFunding = createDefaultServiceFunding();
+    const v = normalizeFundingPct(pct);
+    civ.serviceFunding[id] = v;
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    return v;
+  }
+
+  /** Issues a named Megaproject Bond for the chosen civ (credit floor and debt cap apply; sim/finance.ts). */
+  public issueMegaprojectBond(project: MegaprojectBondProjectId): { ok: boolean; bond?: MunicipalBond; reason?: string } {
+    const sys = evaluateCitySystems(this, { reuseBorders: true }).get(this.chosenCivId);
+    return issueMegaprojectBond(this, project, sys);
+  }
+
+  /** Monthly income / expense projection for the budget panel. */
+  public budgetProjection(civId = this.chosenCivId): BudgetProjection | null {
+    const civ = this.getCiv(civId);
+    if (!civ) return null;
+    return computeBudgetProjection(this, civ, getLatestCitySystemsReport(this, civ.id));
+  }
+  // [/feat-budget-emergency]
 
   public setTaxPolicy(partial: Partial<TaxPolicy>, civId = this.chosenCivId): TaxPolicy {
     const civ = this.getCiv(civId) ?? this.getChosenCiv();
@@ -4647,6 +4685,9 @@ export class WorldState implements WorldContext {
     stepElementsTick(this);
     const { eraAdvanced, systemsByCiv } = stepCivilizationsTick(this);
     stepIncidentsTick(this);
+    // [feat-budget-emergency]
+    stepBudgetTick(this);
+    // [/feat-budget-emergency]
     stepEventsTick(this);
     stepHappinessTick(this);
     stepVassalTributeTick(this);
@@ -10168,6 +10209,9 @@ export class WorldState implements WorldContext {
         contagionOutbreakSpreads: c.contagionOutbreakSpreads ?? 0,
         contagionCooldownTicks: c.contagionCooldownTicks ?? 0,
         taxPolicy: c.taxPolicy ? { ...c.taxPolicy } : undefined,
+        // [feat-budget-emergency]
+        serviceFunding: cloneServiceFunding(c.serviceFunding),
+        // [/feat-budget-emergency]
         reserveFundGold: typeof c.reserveFundGold === 'number' ? c.reserveFundGold : 0,
         envoyPrestigeCount: typeof c.envoyPrestigeCount === 'number' ? c.envoyPrestigeCount : 0,
         colonyCharters: cloneColonyCharters(c.colonyCharters),
@@ -10526,6 +10570,9 @@ export class WorldState implements WorldContext {
         contagionOutbreakSpreads: normalizeContagionCounter(c.contagionOutbreakSpreads),
         contagionCooldownTicks: normalizeContagionCounter(c.contagionCooldownTicks),
         taxPolicy: c.taxPolicy ? normalizeTaxPolicy(c.taxPolicy, c.taxRate ?? 9) : undefined,
+        // [feat-budget-emergency]
+        serviceFunding: normalizeServiceFunding(c.serviceFunding),
+        // [/feat-budget-emergency]
         reserveFundGold:
           typeof c.reserveFundGold === 'number' && Number.isFinite(c.reserveFundGold)
             ? Math.max(0, Number(c.reserveFundGold.toFixed(2)))

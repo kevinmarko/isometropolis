@@ -6,6 +6,9 @@ import {
   WorldContext,
 } from '../types.ts';
 import { computeCreditRating } from './finance.ts';
+// [feat-budget-emergency]
+import { taxRevenueFactor } from './budget.ts';
+// [/feat-budget-emergency]
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -400,9 +403,12 @@ export function computeSplitTaxGoldPerTick(
   const indBase =
     indJobs > 0 ? indJobs * 0.21 + Math.min(indJobs * 0.12, goodsProduced * 0.06) : 0;
 
-  const resTaxGold = Number((resBase * (policy.residentialTaxPct / 100)).toFixed(2));
-  const comTaxGold = Number((comBase * (policy.commercialTaxPct / 100)).toFixed(2));
-  const indTaxGold = Number((indBase * (policy.industrialTaxPct / 100)).toFixed(2));
+  // [feat-budget-emergency]
+  // Collection curve (sim/budget.ts taxRevenueFactor): exactly 1 up to 12 %; above it revenue peaks at 13 %, then falls.
+  const resTaxGold = Number((resBase * (policy.residentialTaxPct / 100) * taxRevenueFactor(policy.residentialTaxPct)).toFixed(2));
+  const comTaxGold = Number((comBase * (policy.commercialTaxPct / 100) * taxRevenueFactor(policy.commercialTaxPct)).toFixed(2));
+  const indTaxGold = Number((indBase * (policy.industrialTaxPct / 100) * taxRevenueFactor(policy.industrialTaxPct)).toFixed(2));
+  // [/feat-budget-emergency]
 
   const lvtBase = excessLv * (0.4 + pop * 0.012 + hvTiles * 0.035);
   const lvtGold =

@@ -1,3 +1,6 @@
+// [feat-budget-emergency]
+import { expressExtraVehicles, taxDemandPull } from './budget.ts';
+// [/feat-budget-emergency]
 import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
   SERVICE_MAX_LEVEL,
@@ -1246,9 +1249,13 @@ export function computeDetailedRciDemand(
   const resTaxRate = civ.taxPolicy ? civ.taxPolicy.residentialTaxPct : flatTaxRate;
   const comTaxRate = civ.taxPolicy ? civ.taxPolicy.commercialTaxPct : flatTaxRate;
   const indTaxRate = civ.taxPolicy ? civ.taxPolicy.industrialTaxPct : flatTaxRate;
-  const resTaxPull = clamp((9 - resTaxRate) * 2.5, -18, 14);
-  const comTaxPull = clamp((9 - comTaxRate) * 2.5, -18, 14);
-  const indTaxPull = clamp((9 - indTaxRate) * 2.5, -18, 14);
+  // [feat-budget-emergency]
+  // A split R/C/I schedule (the budget panel) uses the curved pull (sim/budget.ts taxDemandPull: diminishing lift
+  // below 9 %, growing drain above, same -18..+14 bounds); a flat rate keeps the old linear pull.
+  const resTaxPull = civ.taxPolicy ? taxDemandPull(resTaxRate) : clamp((9 - resTaxRate) * 2.5, -18, 14);
+  const comTaxPull = civ.taxPolicy ? taxDemandPull(comTaxRate) : clamp((9 - comTaxRate) * 2.5, -18, 14);
+  const indTaxPull = civ.taxPolicy ? taxDemandPull(indTaxRate) : clamp((9 - indTaxRate) * 2.5, -18, 14);
+  // [/feat-budget-emergency]
   const nightBonus = civ.ordinances?.night_markets ? 7 : 0;
   const clinicBonus = civ.ordinances?.free_clinics ? 5 : 0;
 
@@ -7129,7 +7136,11 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (ctx.units.length >= 260) break;
       const role = lineRoleForMode(line.mode);
       if (!role) continue;
-      const targetFleet = Math.max(1, Math.min(MAX_TRANSIT_FLEET, line.fleetSize ?? 1));
+      // [feat-budget-emergency]
+      // Transit funding at 120 %+ runs one express bus / tram per line on top of its fleet (sim/budget.ts).
+      const targetFleet =
+        Math.max(1, Math.min(MAX_TRANSIT_FLEET, line.fleetSize ?? 1)) + expressExtraVehicles(civ, line.mode);
+      // [/feat-budget-emergency]
       const boundCount = ctx.units.filter(
         (u) => u.civId === civ.id && u.role === role && u.lineId === line.id
       ).length;

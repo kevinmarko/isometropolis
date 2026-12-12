@@ -24,6 +24,9 @@ import {
   ZoneCategory,
   ZoneDensity,
 } from '../types.ts';
+// [feat-budget-emergency]
+import { serviceFundingDeptMult } from './budget.ts';
+// [/feat-budget-emergency]
 
 export interface EraDef {
   id: EraId;
@@ -2375,7 +2378,10 @@ export function isMunicipalVehicleRole(role: UnitRole): boolean {
     role === 'police_car' ||
     role === 'medic_cart' ||
     role === 'sanitation_truck' ||
-    role === 'delivery_van'
+    role === 'delivery_van' ||
+    // [feat-budget-emergency]
+    role === 'repair_crew'
+    // [/feat-budget-emergency]
   );
 }
 
@@ -5948,6 +5954,11 @@ export function getDepartmentBudgetMult(
 ): number {
   const rawPct = civ?.budget?.[dept];
   const pct = typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : 100;
+  // [feat-budget-emergency]
+  // Per-service funding sliders (sim/budget.ts) scale the department on top; a civ without sliders is unchanged.
+  const fundMult = serviceFundingDeptMult(civ as Pick<Civilization, 'serviceFunding'> | undefined, dept);
+  if (fundMult !== 1) return Math.max(0.25, Math.min(1.75, Math.max(0.5, Math.min(1.5, pct / 100)) * fundMult));
+  // [/feat-budget-emergency]
   return Math.max(0.5, Math.min(1.5, pct / 100));
 }
 
