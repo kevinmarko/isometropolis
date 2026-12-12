@@ -6,6 +6,10 @@ import { tileStyleEra } from './render/styleEra.ts';
 import { openLotDesignPicker } from './ui/lotDesignPicker.ts';
 import { startIncident } from './sim/incidents.ts';
 import { startCityEvent } from './sim/events.ts';
+// [feat-aviation]
+import { stampAirportDemo } from './sim/aviationDemo.ts';
+import { computeAirportTier } from './sim/aviation.ts';
+// [/feat-aviation]
 import type { CityEventKind, CustomCoasterDesign, ThemeParkMiniGameData } from './types.ts';
 import { CoasterDesignerModal } from './ui/coasterDesignerModal.ts';
 import { SoundEngine } from './audio.ts';
@@ -4669,6 +4673,13 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
       return o ? startCityEvent(state, kind, o) : null;
     },
+    // [feat-aviation] stamp a finished, powered modular airport (tier 1..3) at (x, y) for captures; returns its tier
+    aviationDemo: (x: number, y: number, tier: 1 | 2 | 3 = 3) => {
+      stampAirportDemo(state, x, y, tier);
+      state.markAllRenderDirty();
+      return computeAirportTier(state.tiles, state.chosenCivId);
+    },
+    // [/feat-aviation]
     focusTile: (x: number, y: number, zoom?: number) => {
       centerCameraOnTile(cam, x, y);
       if (typeof zoom === 'number' && Number.isFinite(zoom)) {

@@ -27,6 +27,9 @@ import {
   type VenueSite,
 } from './desirability.ts';
 import { venueClassOf } from './venueTypes.ts';
+// [feat-aviation]
+import { aviationNoisePenalty } from './aviation.ts';
+// [/feat-aviation]
 
 export type NeedId = 'safety' | 'health' | 'jobs' | 'homes' | 'commute' | 'air' | 'green' | 'culture' | 'fun';
 
@@ -418,12 +421,13 @@ function baseNeeds(civ: Civilization, sys: CitySystemsReport | undefined, fx: Ev
 
   const pollution = sys?.avgPollution ?? 5;
   const waste = sys?.avgWaste ?? 0;
+  const runwayNoise = aviationNoisePenalty(civ); // [feat-aviation] homes next to runways (max 6 points)
   const air = need(
     'air',
-    100 - pollution * 1.4 - waste * 0.25 - fx.airPenalty,
+    100 - pollution * 1.4 - waste * 0.25 - fx.airPenalty - runwayNoise,
     `Smog is ${pollution >= 40 ? 'heavy' : pollution >= 15 ? 'noticeable' : 'low'}.${
       fx.airPenalty > 1 ? ' Event crowds are adding noise and litter.' : ''
-    }`,
+    }${runwayNoise >= 1 ? ' Homes next to a runway complain about aircraft noise.' : ''}`,
     'Move factories away from homes, add trees and parks, and cover trash with disposal sites.'
   );
 

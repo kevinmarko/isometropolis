@@ -5,6 +5,7 @@ import { screenToTile } from './isoMath.ts';
 import { getServiceOverlayKind, serviceOverlayTint } from './serviceOverlay.ts';
 import { getUtilityLayer, utilityLayerMinimapHex } from './utilityOverlay.ts';
 import type { StructureType } from '../types.ts';
+import { isAviationPiece } from '../sim/aviation.ts'; // [feat-aviation]
 
 type ScratchCanvas = OffscreenCanvas | HTMLCanvasElement;
 
@@ -179,6 +180,7 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
   }
   if (overlay === 'tourism') {
     if (t.structure === 'regional_airport' || t.structure === 'international_airport') return '#38bdf8';
+    if (isAviationPiece(t.structure)) return '#38bdf8'; // [feat-aviation]
     if (t.structure === 'cruise_terminal') return '#06b6d4';
     if (t.structure === 'tour_bus_depot' || t.hasTourBusStop || t.manualStopKind === 'tour_bus') return '#fb923c';
     if (t.structure === 'grand_hotel' || t.structure === 'beach_resort') return '#facc15';
@@ -288,6 +290,7 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
   if (t.structure === 'ferry_terminal') return '#14b8a6';
   if (t.structure === 'cargo_seaport') return '#f59e0b';
   if (t.structure === 'regional_airport' || t.structure === 'international_airport') return '#38bdf8';
+  if (isAviationPiece(t.structure)) return '#38bdf8'; // [feat-aviation]
   if (t.structure === 'cruise_terminal') return '#06b6d4';
   if (t.structure === 'tour_bus_depot') return '#fb923c';
   if (t.structure === 'grand_hotel') return '#facc15';

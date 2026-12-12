@@ -39,6 +39,9 @@ import { KineticInfra3D, type RescanFrameBudget } from './dynamic/kineticInfra.t
 import { LandmarksAnim3D } from './dynamic/landmarksAnim.ts';
 import { StreetLife3D } from './dynamic/streetLife.ts';
 import { TourismVehicles3D } from './dynamic/tourismVehicles.ts';
+// [feat-aviation]
+import { AviationPlanes3D } from './dynamic/aviation.ts';
+// [/feat-aviation]
 import { markUsedRange } from './instanceUpload.ts';
 
 export class DynamicLayer3D {
@@ -67,6 +70,9 @@ export class DynamicLayer3D {
   public readonly landmarksAnim: LandmarksAnim3D;
   public readonly streetLife: StreetLife3D;
   public readonly tourismVehicles: TourismVehicles3D;
+  // [feat-aviation] planes for modular airports (render-only instanced pool)
+  public readonly aviation: AviationPlanes3D;
+  // [/feat-aviation]
   private readonly emitTourBusFn: (
     x: number,
     y: number,
@@ -157,6 +163,7 @@ export class DynamicLayer3D {
     this.landmarksAnim = new LandmarksAnim3D(this.root);
     this.streetLife = new StreetLife3D(this.root);
     this.tourismVehicles = new TourismVehicles3D(this.root);
+    this.aviation = new AviationPlanes3D(this.root); // [feat-aviation]
     this.emitTourBusFn = (x, y, z, dx, dy, dz, tintHex) => {
       this.tourismVehicles.emitTourBus(x, y, z, dx, dy, dz, tintHex);
     };
@@ -291,6 +298,7 @@ export class DynamicLayer3D {
       this.landmarksAnim.invalidate();
       this.streetLife.invalidate();
       this.tourismVehicles.invalidate();
+      this.aviation.invalidate(); // [feat-aviation]
     }
     mesh.rebuildIfNeeded(
       state.tiles,
@@ -312,6 +320,7 @@ export class DynamicLayer3D {
     this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy, deferRebuild);
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy, this.emitTourBusFn);
     this.tourismVehicles.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, rescanBudget);
+    this.aviation.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod, deferRebuild, rescanBudget); // [feat-aviation]
     // Fires / crimes before the people so the suspect always gets a slot in the shared pedestrian pool
     this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     // Blight, broken-down/damaged buildings, abandoned debris, smoldering ruins, and tile fires
@@ -380,6 +389,7 @@ export class DynamicLayer3D {
     this.landmarksAnim.dispose();
     this.streetLife.dispose();
     this.tourismVehicles.dispose();
+    this.aviation.dispose(); // [feat-aviation]
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.root.removeFromParent();

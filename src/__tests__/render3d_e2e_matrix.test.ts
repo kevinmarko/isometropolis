@@ -209,6 +209,13 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   cruise_terminal: true,
   tour_bus_depot: true,
   grand_hotel: true,
+  // [feat-aviation]
+  airfield: true,
+  control_tower: true,
+  air_terminal: true,
+  hangar: true,
+  jet_bridge: true,
+  // [/feat-aviation]
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -741,8 +748,8 @@ beforeAll(() => {
 
 describe('Tier 1 — StructureType × 146 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
   it('enforces exact 146 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(146); // +5 tourism gateways & hospitality landmarks
-    expect(NON_NONE_STRUCTURES).toHaveLength(145);
+    expect(ALL_STRUCTURES).toHaveLength(151); // +5 tourism gateways & hospitality landmarks, +5 modular airport pieces [feat-aviation]
+    expect(NON_NONE_STRUCTURES).toHaveLength(150); // [feat-aviation] +5
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

@@ -15,6 +15,9 @@ import { BUSINESS_BUILDERS, BusinessStructureType } from './businesses.ts';
 import { PARK_ATTRACTION_BUILDERS, ParkAttractionStructureType } from './parksAndAttractions.ts';
 import { VENUE_BUILDERS, VenueStructureType } from './venues.ts';
 import { TOURISM_TRANSPORT_BUILDERS, TourismTransportStructureType } from './tourismTransport.ts';
+// [feat-aviation]
+import { AVIATION_BUILDERS, type AviationStructureType } from './aviationBuildings.ts';
+// [/feat-aviation]
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -109,7 +112,8 @@ export type M2BuildingStructureType =
   | VenueStructureType
   | BusinessStructureType
   | ParkAttractionStructureType
-  | TourismTransportStructureType;
+  | TourismTransportStructureType
+  | AviationStructureType; // [feat-aviation]
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -123,6 +127,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...BUSINESS_BUILDERS,
   ...PARK_ATTRACTION_BUILDERS,
   ...TOURISM_TRANSPORT_BUILDERS,
+  ...AVIATION_BUILDERS, // [feat-aviation]
 };
 
 /**
@@ -782,6 +787,13 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   cruise_terminal: 'building',
   tour_bus_depot: 'building',
   grand_hotel: 'building',
+  // [feat-aviation] modular airport pieces (buildings/aviationBuildings.ts)
+  airfield: 'building',
+  control_tower: 'building',
+  air_terminal: 'building',
+  hangar: 'building',
+  jet_bridge: 'building',
+  // [/feat-aviation]
 };
 
 export function assertStructureCoverage(): {

@@ -1936,6 +1936,68 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 4,
     summary: '2×2 Luxury Hospitality Tower (Age II+): houses overnight tourists for room tax & boosts nearby Nightlife, Casinos, Sightseeing & Retail spending.',
   },
+  // [feat-aviation] modular airport pieces (sim/aviation.ts). Tier: airfield 1, + tower + terminal 2, + 2 terminals, hangar, jet bridge 3.
+  airfield: {
+    type: 'airfield',
+    label: 'Airfield',
+    woodCost: 16,
+    stoneCost: 22,
+    goldCost: 28,
+    maxHp: 260,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '4×2 airfield: runway, taxiway, windsock and apron. Needs a road next to it and power. Add a Control Tower and a Terminal beside it to grow it into a regional airport.',
+  },
+  control_tower: {
+    type: 'control_tower',
+    label: 'Control Tower',
+    woodCost: 8,
+    stoneCost: 14,
+    goldCost: 16,
+    maxHp: 160,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: 'Air traffic control tower. Build it next to an Airfield (needs power). With a Terminal it makes the airfield a regional airport.',
+  },
+  air_terminal: {
+    type: 'air_terminal',
+    label: 'Airport Terminal',
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 24,
+    maxHp: 220,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '2×1 passenger terminal. Build it next to an Airfield (needs power). One terminal and a tower make a regional airport; two terminals, a hangar and a jet bridge make it international.',
+  },
+  hangar: {
+    type: 'hangar',
+    label: 'Aircraft Hangar',
+    woodCost: 10,
+    stoneCost: 10,
+    goldCost: 12,
+    maxHp: 180,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: 'Maintenance hangar for an Airfield (needs power). Needed, with a jet bridge and a second terminal, for an international airport.',
+  },
+  jet_bridge: {
+    type: 'jet_bridge',
+    label: 'Jet Bridge',
+    woodCost: 6,
+    stoneCost: 10,
+    goldCost: 18,
+    maxHp: 140,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 2,
+    summary: 'Covered boarding bridge (Age III+). Build it next to a Terminal or the Airfield (needs power). Completes an international airport with two terminals and a hangar.',
+  },
+  // [/feat-aviation]
 
 };
 
@@ -2108,6 +2170,10 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'cruise_terminal') dims = { w: 3, h: 2 };
   else if (st === 'tour_bus_depot') dims = { w: 2, h: 1 };
   else if (st === 'grand_hotel') dims = { w: 2, h: 2 };
+  // [feat-aviation]
+  else if (st === 'airfield') dims = { w: 4, h: 2 };
+  else if (st === 'air_terminal') dims = { w: 2, h: 1 };
+  // [/feat-aviation]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -2247,6 +2313,13 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'transit_portal' &&
     st !== 'highway_ramp' &&
     st !== 'highway_interchange' &&
+    // [feat-aviation] airport pieces keep their fixed footprints (no drag-merging)
+    st !== 'airfield' &&
+    st !== 'control_tower' &&
+    st !== 'air_terminal' &&
+    st !== 'hangar' &&
+    st !== 'jet_bridge' &&
+    // [/feat-aviation]
     !isMegaWonder(st)
   );
 }
@@ -5851,6 +5924,83 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'Age II+ Grand Hotel (2×2): houses overnight visitors from Airports, Cruise Ships & Rail for room tax and boosts Nightlife, Casino & Retail spending.',
   },
+  // [feat-aviation]
+  civ_airfield: {
+    id: 'civ_airfield',
+    label: 'Decree: Airfield',
+    shortLabel: 'Airfield 4×2',
+    icon: '🛬',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 22,
+    goldCost: 28,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Airfield (4×2): a runway, taxiway, windsock and apron. Costs 16 wood, 22 stone, 28 gold. It needs a road next to it and power. Small planes fly in, bringing a few visitors. Homes right next to the runway get a little unhappy about the noise. Add a Control Tower and a Terminal beside it to grow it into a regional airport.',
+  },
+  civ_control_tower: {
+    id: 'civ_control_tower',
+    label: 'Decree: Control Tower',
+    shortLabel: 'Tower',
+    icon: '🗼',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 14,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Control Tower: costs 8 wood, 14 stone, 16 gold. Build it touching an Airfield (or one tile away), with power. A tower plus a Terminal makes the airfield a regional airport.',
+  },
+  civ_air_terminal: {
+    id: 'civ_air_terminal',
+    label: 'Decree: Airport Terminal',
+    shortLabel: 'Terminal 2×1',
+    icon: '🛄',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 24,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Airport Terminal (2×1): costs 14 wood, 18 stone, 24 gold. Build it touching an Airfield (or one tile away), with power. One terminal and a tower make a regional airport; two terminals, a hangar and a jet bridge make it international.',
+  },
+  civ_hangar: {
+    id: 'civ_hangar',
+    label: 'Decree: Aircraft Hangar',
+    shortLabel: 'Hangar',
+    icon: '🏗️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 10,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Aircraft Hangar: costs 10 wood, 10 stone, 12 gold. Build it touching an Airfield (or one tile away), with power. Needed for an international airport.',
+  },
+  civ_jet_bridge: {
+    id: 'civ_jet_bridge',
+    label: 'Decree: Jet Bridge',
+    shortLabel: 'Jet Bridge',
+    icon: '🌉',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 10,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III+ Jet Bridge: costs 6 wood, 10 stone, 18 gold. Build it touching a Terminal or the Airfield, with power. With two terminals and a hangar it makes the airfield an international airport.',
+  },
+  // [/feat-aviation]
 
   level_terrain: {
     id: 'level_terrain',

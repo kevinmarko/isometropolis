@@ -9,6 +9,9 @@ import {
   lotAreaRatio,
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
+// [feat-aviation]
+import { aviationArrivalWeight, aviationModularAirportCount, refreshCivAviation } from './aviation.ts';
+// [/feat-aviation]
 import { computeActiveDealsEffects } from './deals.ts';
 import { getNightModifiers, getSeasonalTourismModifiers } from './seasons.ts';
 import { advanceVenueEvent, isEventVenue, paradeRoadLoads, roadSurgeCap, venueSurgeLoads } from './events.ts';
@@ -1415,6 +1418,9 @@ export function evaluateCivTourism(
   params: EvaluateCivTourismParams
 ): TourismReport {
   const { ownedTiles, borderConnections, transitLines, ferryLinesCount, avgCrime } = params;
+  // [feat-aviation] airport tier + runway noise summary, rebuilt once per civ per city-systems pass
+  refreshCivAviation(ctx.tiles, civ, ownedTiles);
+  // [/feat-aviation]
   const tourism = ensureCivTourism(civ);
   const arch = recomputeCurationState(ctx, civ, ownedTiles);
   const seasonMods = getSeasonalTourismModifiers(ctx.season);
@@ -1677,6 +1683,12 @@ export function evaluateCivTourism(
           gatewayEntries.push({ tile: t, channel: 'airport', weight: 16 });
         }
         break;
+      // [feat-aviation] modular airfields share the airport channel's visitors on the inspector (arrivals come from
+      // civ.aviation, see aviationArrivalWeight)
+      case 'airfield':
+        if (t.powered) gatewayEntries.push({ tile: t, channel: 'airport', weight: 40 });
+        break;
+      // [/feat-aviation]
       case 'international_airport':
         if (t.powered) {
           intlAirportPoweredCount++;
@@ -2103,14 +2115,17 @@ export function evaluateCivTourism(
     regionalAirportUnpoweredCount +
     intlAirportPoweredCount +
     intlAirportUnpoweredCount;
-  const activeAirports = regionalAirportPoweredCount + intlAirportPoweredCount;
+  const activeAirports =
+    regionalAirportPoweredCount +
+    intlAirportPoweredCount +
+    aviationModularAirportCount(civ); // [feat-aviation] modular airfield complexes
   const airRoutes = ctx.tradeRoutes.filter(
     (r) => r.active && r.mode === 'air' && (r.fromCivId === civ.id || r.toCivId === civ.id)
   );
   const externalAirRoutes = airRoutes.filter((r) => r.fromCivId !== r.toCivId).length;
   const domesticAirRoutes = airRoutes.length - externalAirRoutes;
   // Prevent double-counting air trade routes when both airdock and modern airports exist
-  const airRoutesToAirport = airportTotal > 0;
+  const airRoutesToAirport = airportTotal > 0 || aviationArrivalWeight(civ) > 0; // [feat-aviation] modular airports too
   const airdockArrivals =
     airdockTotal === 0
       ? 0
@@ -2126,12 +2141,16 @@ export function evaluateCivTourism(
 
   const regionalAirportRaw = regionalAirportPoweredCount * 58 + regionalAirportUnpoweredCount * 16;
   const intlAirportRaw = intlAirportPoweredCount * 135 + intlAirportUnpoweredCount * 32;
+  // [feat-aviation] modular airport complexes add arrival weight by tier (18 / 58 / 135)
+  const modularAirportRaw = aviationArrivalWeight(civ);
+  // [/feat-aviation]
   const airportArrivals =
-    airportTotal === 0
+    airportTotal === 0 && modularAirportRaw === 0
       ? 0
       : Math.round(
           (regionalAirportRaw +
             intlAirportRaw +
+            modularAirportRaw +
             domesticAirRoutes * 24 +
             externalAirRoutes * 32) *
             appealMult *

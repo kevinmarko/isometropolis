@@ -118,6 +118,9 @@ import { venueEventDetailHtml } from './eventsView.ts';
 import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
 import { themeParkSynergyInspectorText } from '../sim/themeParkSynergy.ts';
 import { getTourismInfrastructureUpkeep } from '../sim/tourism.ts';
+// [feat-aviation]
+import { aviationInspectorHtml } from './aviationInspector.ts';
+// [/feat-aviation]
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
@@ -1451,6 +1454,13 @@ export class HudView {
       'civ_tour_bus_depot',
       'civ_tour_bus_stop',
       'civ_grand_hotel',
+      // [feat-aviation]
+      'civ_airfield',
+      'civ_control_tower',
+      'civ_air_terminal',
+      'civ_hangar',
+      'civ_jet_bridge',
+      // [/feat-aviation]
     ];
     for (const tid of tourismBtns) {
       const btn = this.getBuildToolbarBtn(tid);
@@ -2504,6 +2514,10 @@ export class HudView {
         <div class="insp-k"><strong>🚍 Tour Bus Stop</strong> — Curbside hop-on/hop-off sightseeing stop boosting nearby landmarks, theme parks, nightlife &amp; retail.</div>
       </div>`;
     }
+    // [feat-aviation] modular airport pieces: tier, what is missing, effects
+    const aviationCard = aviationInspectorHtml(state.tiles, tile);
+    if (aviationCard) tourismCardHtml = aviationCard;
+    // [/feat-aviation]
     const surgeVenue =
       isEventVenue(tile.structure) && ownerCiv?.tourism?.activeEventSurges
         ? ownerCiv.tourism.activeEventSurges.find((v) => v.x === anchorX && v.y === anchorY)
