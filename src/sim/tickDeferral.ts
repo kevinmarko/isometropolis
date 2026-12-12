@@ -1,8 +1,8 @@
 /**
  * Macro-tick deferral while the player is panning or zooming.
  *
- * `stepWorldTick()` is a ~190 ms burst on a big city; running it inside a frame the player is scrolling shows as a
- * hitch. While the camera is being driven by the player the tick waits (its time keeps accumulating, nothing is
+ * The macro tick is a burst of work on a big city (the live game spreads it over a few frames, the longest a few
+ * tens of ms: `WorldState.stepWorldTickSlice`); running it while the player is scrolling shows as a hitch. While the camera is being driven by the player the tick waits (its time keeps accumulating, nothing is
  * dropped), for at most `maxDeferSec` past the moment it became due so the sim never stalls under continuous
  * panning. Afterwards it catches up one tick per frame. With no camera input this changes nothing.
  */
