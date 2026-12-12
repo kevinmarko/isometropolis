@@ -24,6 +24,10 @@ import {
   ZoneCategory,
   ZoneDensity,
 } from '../types.ts';
+// [feat-budget-emergency]
+import { serviceFundingDeptMult } from './budget.ts';
+import type { ServiceFundingId } from '../types.ts'; // [review-fix]
+// [/feat-budget-emergency]
 
 export interface EraDef {
   id: EraId;
@@ -1936,6 +1940,68 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 4,
     summary: '2×2 Luxury Hospitality Tower (Age II+): houses overnight tourists for room tax & boosts nearby Nightlife, Casinos, Sightseeing & Retail spending.',
   },
+  // [feat-aviation] modular airport pieces (sim/aviation.ts). Tier: airfield 1, + tower + terminal 2, + 2 terminals, hangar, jet bridge 3.
+  airfield: {
+    type: 'airfield',
+    label: 'Airfield',
+    woodCost: 16,
+    stoneCost: 22,
+    goldCost: 28,
+    maxHp: 260,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '4×2 airfield: runway, taxiway, windsock and apron. Needs a road next to it and power. Add a Control Tower and a Terminal beside it to grow it into a regional airport.',
+  },
+  control_tower: {
+    type: 'control_tower',
+    label: 'Control Tower',
+    woodCost: 8,
+    stoneCost: 14,
+    goldCost: 16,
+    maxHp: 160,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: 'Air traffic control tower. Build it next to an Airfield (needs power). With a Terminal it makes the airfield a regional airport.',
+  },
+  air_terminal: {
+    type: 'air_terminal',
+    label: 'Airport Terminal',
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 24,
+    maxHp: 220,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '2×1 passenger terminal. Build it next to an Airfield (needs power). One terminal and a tower make a regional airport; two terminals, a hangar and a jet bridge make it international.',
+  },
+  hangar: {
+    type: 'hangar',
+    label: 'Aircraft Hangar',
+    woodCost: 10,
+    stoneCost: 10,
+    goldCost: 12,
+    maxHp: 180,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: 'Maintenance hangar for an Airfield (needs power). Needed, with a jet bridge and a second terminal, for an international airport.',
+  },
+  jet_bridge: {
+    type: 'jet_bridge',
+    label: 'Jet Bridge',
+    woodCost: 6,
+    stoneCost: 10,
+    goldCost: 18,
+    maxHp: 140,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 2,
+    summary: 'Covered boarding bridge (Age III+). Build it next to a Terminal or the Airfield (needs power). Completes an international airport with two terminals and a hangar.',
+  },
+  // [/feat-aviation]
 
 };
 
@@ -2108,6 +2174,10 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'cruise_terminal') dims = { w: 3, h: 2 };
   else if (st === 'tour_bus_depot') dims = { w: 2, h: 1 };
   else if (st === 'grand_hotel') dims = { w: 2, h: 2 };
+  // [feat-aviation]
+  else if (st === 'airfield') dims = { w: 4, h: 2 };
+  else if (st === 'air_terminal') dims = { w: 2, h: 1 };
+  // [/feat-aviation]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -2247,6 +2317,13 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'transit_portal' &&
     st !== 'highway_ramp' &&
     st !== 'highway_interchange' &&
+    // [feat-aviation] airport pieces keep their fixed footprints (no drag-merging)
+    st !== 'airfield' &&
+    st !== 'control_tower' &&
+    st !== 'air_terminal' &&
+    st !== 'hangar' &&
+    st !== 'jet_bridge' &&
+    // [/feat-aviation]
     !isMegaWonder(st)
   );
 }
@@ -2375,7 +2452,10 @@ export function isMunicipalVehicleRole(role: UnitRole): boolean {
     role === 'police_car' ||
     role === 'medic_cart' ||
     role === 'sanitation_truck' ||
-    role === 'delivery_van'
+    role === 'delivery_van' ||
+    // [feat-budget-emergency]
+    role === 'repair_crew'
+    // [/feat-budget-emergency]
   );
 }
 
@@ -2406,6 +2486,9 @@ export const BRIDGE_KIND_ORDER: readonly BridgeKind[] = [
   'drawbridge',
   'steel_truss',
   'steel_arch',
+  // [feat-infra-lighting]
+  'tied_arch',
+  // [/feat-infra-lighting]
   'cantilever_truss',
   'suspension',
   'cable_stayed',
@@ -2592,6 +2675,26 @@ export const BRIDGE_KIND_DEFS: Record<BridgeKind, BridgeKindDef> = {
     allowRail: true,
     summary: 'Sleek modern white diamond-pylon cable-stayed landmark with fan stay cables & express capacity (Age III).',
   },
+  // [feat-infra-lighting]
+  tied_arch: {
+    id: 'tied_arch',
+    label: 'Tied-Arch Bowstring Bridge',
+    shortLabel: 'Tied Arch',
+    icon: '🏹',
+    minEra: 3,
+    allowDeepWater: true,
+    maxSpan: 20,
+    shipClearance: 'all',
+    speedMult: 1.15,
+    capMult: 1.4,
+    woodCost: 2,
+    stoneCost: 11,
+    goldCost: 11,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'Teal bowstring arch tied by the deck, with criss-cross hangers and an LED light show at night (Age III, deep water, max 20 tiles, road & rail).',
+  },
+  // [/feat-infra-lighting]
 };
 
 export interface RoadStyleDef {
@@ -5851,6 +5954,83 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'Age II+ Grand Hotel (2×2): houses overnight visitors from Airports, Cruise Ships & Rail for room tax and boosts Nightlife, Casino & Retail spending.',
   },
+  // [feat-aviation]
+  civ_airfield: {
+    id: 'civ_airfield',
+    label: 'Decree: Airfield',
+    shortLabel: 'Airfield 4×2',
+    icon: '🛬',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 22,
+    goldCost: 28,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Airfield (4×2): a runway, taxiway, windsock and apron. Costs 16 wood, 22 stone, 28 gold. It needs a road next to it and power. Small planes fly in, bringing a few visitors. Homes right next to the runway get a little unhappy about the noise. Add a Control Tower and a Terminal beside it to grow it into a regional airport.',
+  },
+  civ_control_tower: {
+    id: 'civ_control_tower',
+    label: 'Decree: Control Tower',
+    shortLabel: 'Tower',
+    icon: '🗼',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 14,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Control Tower: costs 8 wood, 14 stone, 16 gold. Build it touching an Airfield (or one tile away), with power. A tower plus a Terminal makes the airfield a regional airport.',
+  },
+  civ_air_terminal: {
+    id: 'civ_air_terminal',
+    label: 'Decree: Airport Terminal',
+    shortLabel: 'Terminal 2×1',
+    icon: '🛄',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 24,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Airport Terminal (2×1): costs 14 wood, 18 stone, 24 gold. Build it touching an Airfield (or one tile away), with power. One terminal and a tower make a regional airport; two terminals, a hangar and a jet bridge make it international.',
+  },
+  civ_hangar: {
+    id: 'civ_hangar',
+    label: 'Decree: Aircraft Hangar',
+    shortLabel: 'Hangar',
+    icon: '🏗️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 10,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Aircraft Hangar: costs 10 wood, 10 stone, 12 gold. Build it touching an Airfield (or one tile away), with power. Needed for an international airport.',
+  },
+  civ_jet_bridge: {
+    id: 'civ_jet_bridge',
+    label: 'Decree: Jet Bridge',
+    shortLabel: 'Jet Bridge',
+    icon: '🌉',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 10,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III+ Jet Bridge: costs 6 wood, 10 stone, 18 gold. Build it touching a Terminal or the Airfield, with power. With two terminals and a hangar it makes the airfield an international airport.',
+  },
+  // [/feat-aviation]
 
   level_terrain: {
     id: 'level_terrain',
@@ -5897,6 +6077,68 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'Drag a winding elevation-0 river channel with automatic sandy/fertile banks and cliff waterfalls.',
   },
+  // [feat-worldgen-terraform] Sculpt brushes: width and strength come from the two sliders (sim/terraformBrushes.ts).
+  sculpt_river: {
+    id: 'sculpt_river',
+    label: 'Sculpt River',
+    shortLabel: 'Sculpt River',
+    icon: '🏞️',
+    category: 'terraform',
+    faithCost: 10,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag a river as wide as the brush. Stronger strokes grade steep banks down and dig a deep channel. Buildings and roads are left alone.',
+  },
+  sculpt_cliff: {
+    id: 'sculpt_cliff',
+    label: 'Sculpt Cliff',
+    shortLabel: 'Cliff',
+    icon: '🧗',
+    category: 'terraform',
+    faithCost: 12,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Raise a sheer ledge on the left of your drag, or a mesa with one click. Stronger strokes rise higher. Buildings and roads are left alone.',
+  },
+  sculpt_beach: {
+    id: 'sculpt_beach',
+    label: 'Sculpt Beach',
+    shortLabel: 'Beach+',
+    icon: '🏖️',
+    category: 'terraform',
+    faithCost: 6,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Turn the shore into sand: land near water becomes beach and shallows fill in. Stronger strokes reach the whole brush. Buildings and roads are left alone.',
+  },
+  sculpt_smooth: {
+    id: 'sculpt_smooth',
+    label: 'Sculpt Smooth',
+    shortLabel: 'Smooth+',
+    icon: '〰️',
+    category: 'terraform',
+    faithCost: 6,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Ease steep steps in the ground toward their neighbours without moving the shoreline. Buildings and roads are left alone.',
+  },
+  // [/feat-worldgen-terraform]
 };
 
 export interface DepartmentBudgetDef {
@@ -5944,10 +6186,17 @@ export function createDefaultBudget(): DepartmentBudget {
 
 export function getDepartmentBudgetMult(
   civ: Pick<Civilization, 'budget'> | undefined,
-  dept: DepartmentBudgetId
+  dept: DepartmentBudgetId,
+  /** [review-fix] The one service asking (police vs fire, education vs health); omitted = both sliders averaged. */
+  service?: ServiceFundingId
 ): number {
   const rawPct = civ?.budget?.[dept];
   const pct = typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : 100;
+  // [feat-budget-emergency]
+  // Per-service funding sliders (sim/budget.ts) scale the department on top; a civ without sliders is unchanged.
+  const fundMult = serviceFundingDeptMult(civ as Pick<Civilization, 'serviceFunding'> | undefined, dept, service);
+  if (fundMult !== 1) return Math.max(0.25, Math.min(1.75, Math.max(0.5, Math.min(1.5, pct / 100)) * fundMult));
+  // [/feat-budget-emergency]
   return Math.max(0.5, Math.min(1.5, pct / 100));
 }
 
@@ -6027,24 +6276,24 @@ export function getStructureServiceRadius(
   const rMult = lotRadiusMult(st, lotW, lotH);
   const transitDept = getDepartmentBudgetMult(civ, 'roadsTransit');
   switch (st) {
-    case 'hospital':
-      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'fire_station':
-      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow * rMult));
+    case 'hospital': // [review-fix] own slider
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'fire_station': // [review-fix] own slider
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice', 'fire') * grow * rMult));
     case 'police_station':
     case 'courthouse':
-    case 'citadel':
-      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow * rMult));
-    case 'school':
-      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'academy':
-      return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'library':
-      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'science_hall':
-      return Math.max(9, Math.round(15 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
-    case 'lecture_hall':
-      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'citadel': // [review-fix] own slider
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice', 'police') * grow * rMult));
+    case 'school': // [review-fix] own slider
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
+    case 'academy': // [review-fix] own slider
+      return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
+    case 'library': // [review-fix] own slider
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
+    case 'science_hall': // [review-fix] own slider
+      return Math.max(9, Math.round(15 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
+    case 'lecture_hall': // [review-fix] own slider
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
     case 'campus_dorm':
       return Math.max(5, Math.round(8 * rMult));
     case 'student_union':
@@ -6055,8 +6304,8 @@ export function getStructureServiceRadius(
       return Math.max(4, Math.round(5 * rMult));
     case 'campus_field':
       return Math.max(5, Math.round(6 * rMult));
-    case 'university':
-      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'university': // [review-fix] own slider
+      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
     case 'park':
       return Math.max(3, Math.round(3 * rMult));
     case 'shrine':

@@ -21,6 +21,7 @@ const KINDS: BridgeKind[] = [
   'cantilever_truss',
   'suspension',
   'cable_stayed',
+  'tied_arch', // [feat-infra-lighting]
 ];
 
 const ROW = 100;

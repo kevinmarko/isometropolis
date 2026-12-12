@@ -9,7 +9,9 @@
  * All builders scale with the lot (`hu`, `hv`; parks can be up to 4x4), respect the dark-lot rule (only
  * `lampPost` / `fountain` glow, and only when `lit > 0`), and keep sub-pixel props in `detail()`.
  */
-import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
+import { mix, rgb, shade, type RGB, type V3 } from '../geoKit.ts';
+// [review-fix] park dryness (sim/budget.ts steps 1..4) also wilts the planted lawn props of the styled parks
+import { getParkDrynessBucket } from '../../sim/budget.ts';
 import { emitBroadleafTree, emitConifer, seasonalLeafCol } from '../vegetation3d.ts';
 import { Frame, P, bench, detail, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
 import { hasWinterIceRink } from './seasonProps.ts';
@@ -27,6 +29,13 @@ const LINE = rgb('#f4f1e8');
 const STALL_STRIPES: RGB[] = [rgb('#d94a3a'), rgb('#2f7fc4'), rgb('#f0b429'), rgb('#3f9a52'), rgb('#9b59b6'), rgb('#e8833a')];
 const PRODUCE: RGB[] = [rgb('#e5533d'), rgb('#f2a93b'), rgb('#7cb342'), rgb('#f5d547'), rgb('#8e5bb0')];
 const FLOWERS: RGB[] = [rgb('#f472b6'), rgb('#facc15'), rgb('#f87171'), rgb('#c084fc'), rgb('#fb923c')];
+const DRY_PLANT = rgb('#a39a4a');
+const DRY_TURF = rgb('#b2a45a');
+/** [review-fix] Mixes a lawn / foliage colour toward its wilted tone by the owner's park dryness (identity at step 0). */
+function dried(lot: Lot, col: RGB, target: RGB = DRY_PLANT, k = 1): RGB {
+  const b = getParkDrynessBucket(lot.t.ownerCivId);
+  return b > 0 ? mix(col, target, Math.min(0.8, b * 0.2 * k)) : col;
+}
 const LEAF_PLANTER = rgb('#4f9a3a');
 const LEAF_SHADE = rgb('#3f8f3a');
 
@@ -34,16 +43,16 @@ const LEAF_SHADE = rgb('#3f8f3a');
 function planterTree(lot: Lot, u: number, v: number, s: number): void {
   const { f } = lot;
   const half = 0.05 * s + 0.02;
-  f.box(f.b.s, u, 0.004, v, half * 2, 0.028, half * 2, weatherCol(lot, P.limestone[2]), { top: weatherCol(lot, P.lawnDark) });
+  f.box(f.b.s, u, 0.004, v, half * 2, 0.028, half * 2, weatherCol(lot, P.limestone[2]), { top: weatherCol(lot, dried(lot, P.lawnDark, DRY_TURF)) });
   const q = f.p(u, 0.032, v);
-  const col = seasonalLeafCol(LEAF_PLANTER, lot.season, lot.season === 'Winter', Math.round(lot.tx * 7 + lot.ty * 13 + u * 11 + v * 17));
+  const col = seasonalLeafCol(dried(lot, LEAF_PLANTER), lot.season, lot.season === 'Winter', Math.round(lot.tx * 7 + lot.ty * 13 + u * 11 + v * 17));
   emitBroadleafTree(f.b.s, q[0], q[1], q[2], 0.62 * s, col, true);
 }
 
 /** Full-size shade tree standing on the ground at local (u, v). */
 function shadeTree(lot: Lot, u: number, v: number, s: number): void {
   const q = lot.f.p(u, 0.004, v);
-  const col = seasonalLeafCol(LEAF_SHADE, lot.season, lot.season === 'Winter', Math.round(lot.tx * 11 + lot.ty * 19 + u * 13 + v * 7));
+  const col = seasonalLeafCol(dried(lot, LEAF_SHADE), lot.season, lot.season === 'Winter', Math.round(lot.tx * 11 + lot.ty * 19 + u * 13 + v * 7));
   emitBroadleafTree(lot.f.b.s, q[0], q[1], q[2], s, col);
 }
 
@@ -251,7 +260,7 @@ export function buildFormalGarden(lot: Lot): void {
     pad(f, bu - bw, cw + 0.004, bu, bv - bw - 0.004, gravel, 0.004, 0.005);
   }
   // Parterres: hedge frames with flower strips inside
-  const hedge = wc(P.hedge);
+  const hedge = wc(dried(lot, P.hedge, DRY_PLANT, 0.8));
   const i0u = 0.05 * k + 0.02, i1u = bu - bw - 0.02, i0v = 0.05 * k + 0.02, i1v = bv - bw - 0.02;
   if (i1u - i0u > 0.06 && i1v - i0v > 0.06) {
     let q = 0;
@@ -485,7 +494,7 @@ export function buildSportsCourts(lot: Lot): void {
     const fu0 = -tu + lane, fu1 = tu - lane, fv0 = -tv + lane, fv1 = tv - lane;
     // 6 alternating mowed turf stripes (non-overlapping bands at top = 0.011)
     const stripeW = (fu1 - fu0) / 6;
-    const turfA = wc(rgb('#4b8747')), turfB = wc(rgb('#55944f'));
+    const turfA = wc(dried(lot, rgb('#4b8747'), DRY_TURF)), turfB = wc(dried(lot, rgb('#55944f'), DRY_TURF));
     for (let i = 0; i < 6; i++) {
       f.rbox(f.b.s, fu0 + i * stripeW, fv0, fu0 + (i + 1) * stripeW, fv1, 0.009, 0.0025, i % 2 === 0 ? turfA : turfB);
     }

@@ -24,6 +24,7 @@ import { BUS_LOOKAHEAD, BusHold, busRateTarget, busStopsForSignal, makeBusHold, 
 import { WALK_LOOKS, packPersonTint } from './peopleLook.ts';
 import { TURN_LOOKAHEAD, VEHICLE_LIGHTS, VehicleLightSpec, isBraking, nextBrakeHold, turnSignalSide } from './vehicleLights.ts';
 import { emitVehicleLights } from './traffic.ts';
+import { emitEmergencyBar, isRespondingUnit } from './emergencyLights.ts'; // [review-fix]
 import { RAIL_HEAD_Y, RAIL_TRACK_OFFSET, TRAM_TRACK_OFFSET, railHeadLiftAt, railTrackFactorAt } from '../roads/railGeom.ts';
 import { isElRailRamp } from '../../sim/elRailRamps.ts';
 import {
@@ -64,6 +65,9 @@ const ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   fire_engine: 'fire_engine',
   police_car: 'police_car',
   medic_cart: 'medic_cart',
+  // [feat-budget-emergency]
+  repair_crew: 'repair_crew',
+  // [/feat-budget-emergency]
   sanitation_truck: 'sanitation_truck',
   delivery_van: 'delivery_van',
   ferry: 'ferry',
@@ -728,6 +732,9 @@ function is3DRenderedUnitRole(role: UnitRole): boolean {
     role === 'fire_engine' ||
     role === 'police_car' ||
     role === 'medic_cart' ||
+    // [feat-budget-emergency]
+    role === 'repair_crew' ||
+    // [/feat-budget-emergency]
     role === 'sanitation_truck' ||
     role === 'delivery_van' ||
     role === 'ferry' ||
@@ -1373,6 +1380,9 @@ export class TransitManager {
         u.role === 'fire_engine' ||
         u.role === 'police_car' ||
         u.role === 'medic_cart' ||
+        // [feat-budget-emergency]
+        u.role === 'repair_crew' ||
+        // [/feat-budget-emergency]
         u.role === 'sanitation_truck' ||
         u.role === 'delivery_van'
       ) {
@@ -1412,6 +1422,9 @@ export class TransitManager {
           u.role === 'fire_engine' ||
           u.role === 'police_car' ||
           u.role === 'medic_cart' ||
+          // [feat-budget-emergency]
+          u.role === 'repair_crew' ||
+          // [/feat-budget-emergency]
           u.role === 'delivery_van')
       ) {
         track.histAccum += stepDt;
@@ -1468,6 +1481,8 @@ export class TransitManager {
         if (arch === 'police_car' && u.orderTargetId !== undefined) arch = 'police_car_code3';
         const tint = unitTint ?? (u.role === 'tram' ? 0xe6b333 : civColor);
         emitter.emitVehicle(arch, px, py, pz, track.hx, 0, track.hz, tint, 1);
+        // [review-fix] responding emergency / repair vehicles flash a readable glow dot at the bar (idle ones stay dark)
+        if (isRespondingUnit(u.orderTargetId)) emitEmergencyBar(emitter, arch, px, py, pz, track.hx, track.hz, timeSec, u.id * 0.37);
 
         // Emit Kelvin V-wakes behind moving water vessels only (validating wake emission coord in navigable water)
         if (isWater && track.wakeActive > 0.1) {

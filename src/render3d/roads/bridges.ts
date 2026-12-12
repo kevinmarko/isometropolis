@@ -20,7 +20,8 @@ import {
 import { emitCatenaryPortal, emitClampedBallast, emitDoubleTrackAlong } from './railTrack.ts';
 import { WATER_Y, groundHeightAt, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
-import { buildDeckFrames, emitSlopedBoxSoffit } from './elevated.ts';
+import { type DeckFrame, buildDeckFrames, emitSlopedBoxSoffit } from './elevated.ts';
+import { ledTag } from '../infraLights.ts'; // [feat-infra-lighting]
 import {
   type BridgeSpanInfo,
   SUSP_TOWER_FRAC,
@@ -90,6 +91,14 @@ const C = {
   stayShade: rgb('#cdd6e0'),
   stayCable: rgb('#c5d0dc'),
   stayLed: rgb('#dceeff'),
+  // [feat-infra-lighting] Tied-arch bowstring (teal ribs, white hangers) and the LED show line housing
+  tiedTeal: rgb('#2e7f86'),
+  tiedHi: rgb('#5fb0b6'),
+  tiedDark: rgb('#1d4e55'),
+  tiedBearing: rgb('#a7aeb6'),
+  ledLit: rgb('#dceeff'),
+  ledOff: rgb('#2a313a'),
+  // [/feat-infra-lighting]
   // Rail
   ballast: rgb('#524e48'),
   tieWood: rgb('#5a381e'),
@@ -101,7 +110,7 @@ const C = {
 };
 
 /** Emits a 3D strut/cable cylinder-like box between two 3D points `a` and `b`. */
-function emitStrut3D(g: GeoBatch, a: V3, b: V3, radius: number, col: RGB): void {
+function emitStrut3D(g: GeoBatch, a: V3, b: V3, radius: number, col: RGB, e = 0 /* [feat-infra-lighting] emissive tag */): void {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const dz = b[2] - a[2];
@@ -139,10 +148,10 @@ function emitStrut3D(g: GeoBatch, a: V3, b: V3, radius: number, col: RGB): void 
   const a0 = off(1, 1, a), a1 = off(-1, 1, a), a2 = off(-1, -1, a), a3 = off(1, -1, a);
   const b0 = off(1, 1, b), b1 = off(-1, 1, b), b2 = off(-1, -1, b), b3 = off(1, -1, b);
   const dark = shade(col, 0.88);
-  g.quad(a0, a1, b1, b0, col);
-  g.quad(a1, a2, b2, b1, dark);
-  g.quad(a2, a3, b3, b2, dark);
-  g.quad(a3, a0, b0, b3, col);
+  g.quad(a0, a1, b1, b0, col, e);
+  g.quad(a1, a2, b2, b1, dark, e);
+  g.quad(a2, a3, b3, b2, dark, e);
+  g.quad(a3, a0, b0, b3, col, e);
 }
 
 function bridgeFootingBottomY(mesh: TerrainMeshCache, tiles: Tile[][], t: Tile, px: number, pz: number): number {
@@ -325,6 +334,9 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
         : [tx, ty - info.indexInSpan + i];
   // Tower tiles come from the shared layout so boats (dynamic/transit.ts) steer around exactly these piers.
   const layout = bridgeTowerLayout('suspension', L, false)!;
+  // [feat-infra-lighting] deck-edge LED show line (GPU animated; dark housing when the tile is unpowered)
+  emitBridgeLedEdge(ctx, deckF, deckW, info.indexInSpan, t?.powered !== false, 1);
+  // [/feat-infra-lighting]
   const hasTowers = L >= 5;
   const sT0 = layout.fracs[0];
   const sT1 = layout.fracs[layout.fracs.length - 1];
@@ -1919,6 +1931,9 @@ function emitCableStayedTile(ctx: ChunkBuildContext, tx: number, ty: number, isR
   const L = Math.max(1, info.spanLen);
   // Tower / pier tiles come from the shared layout so boats (dynamic/transit.ts) steer around exactly these piers.
   const layout = bridgeTowerLayout('cable_stayed', L, isRail)!;
+  // [feat-infra-lighting] deck-edge LED show line (GPU animated; dark housing when the tile is unpowered)
+  emitBridgeLedEdge(ctx, deckF, deckW, info.indexInSpan, t?.powered !== false, bridgeSpanKey(info, tx, ty) % 2 === 0 ? 0 : 3);
+  // [/feat-infra-lighting]
   const twoTowers = L >= 5;
   const towerSs = layout.fracs;
   const towerTileIdx = layout.tiles;
@@ -2016,8 +2031,10 @@ function emitCableStayedTile(ctx: ChunkBuildContext, tx: number, ty: number, isR
       const kneeZ = tb.z + f.nz * side * (legOff * 0.24);
       emitStrut3D(gSolid, [lx, tb.y - 0.04, lz], [kneeX, kneeY, kneeZ], 0.095, C.stayWhite);
       // Upper sleek converging cable-anchor needle mast
-      const apexX = tb.x + f.nx * side * 0.05;
-      const apexZ = tb.z + f.nz * side * 0.05;
+      // [feat-infra-lighting] apex spread 0.05 -> 0.1: the two 0.075-thick needles overlapped near the apex (coplanar faces, z-fight)
+      const apexX = tb.x + f.nx * side * 0.1;
+      const apexZ = tb.z + f.nz * side * 0.1;
+      // [/feat-infra-lighting]
       emitStrut3D(gSolid, [kneeX, kneeY, kneeZ], [apexX, topY, apexZ], 0.075, C.stayWhite);
     }
     // Crisp horizontal white portal strut at knee height & vertical architectural LED spine strip
@@ -2053,6 +2070,214 @@ function emitCableStayedTile(ctx: ChunkBuildContext, tx: number, ty: number, isR
   }
 }
 
+// [feat-infra-lighting] ---------------------------------------------------------------------------------------------
+/** LED cells along one deck tile of a bridge edge line. */
+const LED_CELLS_PER_TILE = 8;
+
+/** A stable per-span number (the span's first tile), so every tile of one bridge picks the same LED show. */
+function bridgeSpanKey(info: BridgeSpanInfo, tx: number, ty: number): number {
+  const first = info.spanCoords?.[0];
+  const x0 = first ? first.x : info.axis === 'EW' ? tx - info.indexInSpan : tx;
+  const y0 = first ? first.y : info.axis === 'EW' ? ty : ty - info.indexInSpan;
+  return x0 * 73 + y0 * 151;
+}
+
+/**
+ * LED light lines just outside both deck edges. Powered: emissive cells tagged for the GPU show (the shader animates
+ * them from the shared clock, so nothing here changes per frame). Unpowered: the same geometry as a dark housing in
+ * the matte batch, so an unpowered bridge emits nothing. By day the shader shows the housing colour (glow x night).
+ */
+function emitBridgeLedEdge(ctx: ChunkBuildContext, deckF: DeckFrame[], deckW: number, indexInSpan: number, powered: boolean, mode: number): void {
+  const n = deckF.length - 1;
+  if (n < 1) return;
+  const g = powered ? ctx.batches.emissive : ctx.batches.solid;
+  const off = deckW * 0.5 + 0.013;
+  for (let i = 0; i < n; i++) {
+    const a = deckF[i];
+    const b = deckF[i + 1];
+    const cell = Math.floor(indexInSpan * LED_CELLS_PER_TILE + (i * LED_CELLS_PER_TILE) / n);
+    const e = powered ? ledTag(mode, cell) : 0;
+    for (const side of [-1, 1]) {
+      const pa: V3 = [a.x + a.nx * side * off, a.y - 0.04, a.z + a.nz * side * off];
+      const pb: V3 = [b.x + b.nx * side * off, b.y - 0.04, b.z + b.nz * side * off];
+      emitStrut3D(g, pa, pb, 0.011, powered ? C.ledLit : C.ledOff, e);
+    }
+  }
+}
+
+/**
+ * Tied-arch (bowstring) bridge: one teal arch rib per side rising from deck-level bearings at both ends of the
+ * crossing, tied by the deck girders, with criss-cross silver hangers (network arch) and an LED line along the top of
+ * each rib plus both deck edges. Road and rail. Piers only under the two end bearings (see `bridgeTowerLayout`).
+ */
+function emitTiedArchTile(ctx: ChunkBuildContext, tx: number, ty: number, isRail: boolean): void {
+  const { tiles, mesh } = ctx;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
+
+  const info = getBridgeSpanInfo(tiles, tx, ty);
+  const t = tiles[ty]?.[tx];
+  const cg = isRail ? getRailCurveGeom(t) : t?.curveGeom;
+  const latCount = info.spanCoords || info.diagAxis ? 1 : info.latMax - info.latMin + 1;
+  if (latCount >= 2 && !info.isLatPrimary) return;
+
+  const latCenter = (info.latMin + info.latMax + 1) * 0.5;
+  const deckW = latCount >= 2 ? 1.88 : 0.88;
+  const ribOff = latCount >= 2 ? 0.91 : 0.43;
+  const EW = info.axis === 'EW';
+  const powered = t?.powered !== false;
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info, latCenter, cg ? 6 : 4);
+  const deckF = buildDeckFrames(pts, 0, 0, cg?.tIn, cg?.tOut);
+  const { rotY } = lineTangent(pts);
+
+  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.1, C.tiedDark, -0.005);
+  if (!isRail) {
+    gGround.ribbon(pts, deckW, C.asphalt, 0);
+    emitSlopedCurb(gSolid, pts, deckW * 0.5 - 0.03, 0.06, -0.005, 0.06, C.tiedTeal, C.tiedHi, cg?.tIn, cg?.tOut, Boolean(cg));
+    emitSlopedCurb(gSolid, pts, -(deckW * 0.5 - 0.03), 0.06, -0.005, 0.06, C.tiedTeal, C.tiedHi, cg?.tIn, cg?.tOut, Boolean(cg));
+    if (latCount >= 2) {
+      emitSlopedCurb(gSolid, pts, 0, 0.055, -0.005, 0.06, C.concreteLight, C.concreteCap, cg?.tIn, cg?.tOut, Boolean(cg));
+      gGround.ribbon(pts, 0.018, C.yellow, 0.002, 0.08);
+      gGround.ribbon(pts, 0.018, C.yellow, 0.002, -0.08);
+      emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0.46, cg?.s0 ?? 0);
+      emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, -0.46, cg?.s0 ?? 0);
+    } else {
+      emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0, cg?.s0 ?? 0);
+    }
+  } else {
+    emitSlopedCurb(gSolid, pts, deckW * 0.5 - 0.03, 0.065, -0.005, 0.065, C.tiedDark, C.tiedHi, cg?.tIn, cg?.tOut, Boolean(cg));
+    emitSlopedCurb(gSolid, pts, -(deckW * 0.5 - 0.03), 0.065, -0.005, 0.065, C.tiedDark, C.tiedHi, cg?.tIn, cg?.tOut, Boolean(cg));
+  }
+
+  const L = Math.max(1, info.spanLen);
+  const layout = bridgeTowerLayout('tied_arch', L, isRail)!;
+  const rise = Math.min(1.9, Math.max(0.5, 0.15 * L));
+  const key = bridgeSpanKey(info, tx, ty);
+  const archMode = key % 2 === 0 ? 0 : 3;
+  const edgeMode = key % 3 === 0 ? 2 : 1;
+
+  const ptAlong = (u: number): { x: number; y: number; z: number; nx: number; nz: number } => {
+    const clamped = Math.max(0, Math.min(1, u));
+    const fMax = deckF.length - 1;
+    const pos = clamped * fMax;
+    const idx = Math.min(fMax - 1, Math.floor(pos));
+    const frac = pos - idx;
+    const a = deckF[idx];
+    const b = deckF[idx + 1];
+    const nx = a.nx + (b.nx - a.nx) * frac;
+    const nz = a.nz + (b.nz - a.nz) * frac;
+    const nl = Math.hypot(nx, nz) || 1;
+    return { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac, z: a.z + (b.z - a.z) * frac, nx: nx / nl, nz: nz / nl };
+  };
+  const at = (u: number, lat: number, y: number): V3 => {
+    const bp = ptAlong(u);
+    return [bp.x + bp.nx * lat, y, bp.z + bp.nz * lat];
+  };
+  /** Rib height above the deck at span fraction s (0..1): a parabola springing from the bearings. */
+  const ribLift = (s: number): number => {
+    const tn = s * 2 - 1;
+    return 0.09 + rise * (1 - tn * tn);
+  };
+
+  const ASEG = 6;
+  if (deckF.length >= 2) {
+    const clearY = isRail ? RAIL_HEAD_Y + RAIL_WIRE_H + 0.14 : 0.34;
+    const ribs: Array<{ y: number; lift: number }> = [];
+    for (let i = 0; i <= ASEG; i++) {
+      const u = i / ASEG;
+      ribs.push({ y: ptAlong(u).y, lift: ribLift((info.indexInSpan + u) / L) });
+    }
+    for (let i = 0; i < ASEG; i++) {
+      const ua = i / ASEG;
+      const ub = (i + 1) / ASEG;
+      const yA = ribs[i].y + ribs[i].lift;
+      const yB = ribs[i + 1].y + ribs[i + 1].lift;
+      const cell = info.indexInSpan * ASEG + i;
+      for (const side of [-1, 1]) {
+        const lat = side * ribOff;
+        emitStrut3D(gMetal, at(ua, lat, yA), at(ub, lat, yB), 0.036, C.tiedTeal);
+        // LED line riding on top of the rib
+        // (lifted along the rib's own "up" axis, 0.04 off a 0.036 rib: the LED faces never share a plane with the rib faces)
+        const ra = at(ua, lat, yA);
+        const rb = at(ub, lat, yB);
+        const ux = rb[0] - ra[0], uy = rb[1] - ra[1], uz = rb[2] - ra[2];
+        const ul = Math.hypot(ux, uy, uz) || 1;
+        const uh = Math.hypot(ux, uz) / ul || 1;
+        const up: V3 = [(-uy * ux) / ul / ul / uh, (ux * ux + uz * uz) / ul / ul / uh, (-uy * uz) / ul / ul / uh];
+        const la: V3 = [ra[0] + up[0] * 0.04, ra[1] + up[1] * 0.04, ra[2] + up[2] * 0.04];
+        const lb: V3 = [rb[0] + up[0] * 0.04, rb[1] + up[1] * 0.04, rb[2] + up[2] * 0.04];
+        if (powered) {
+          emitStrut3D(ctx.batches.emissive, la, lb, 0.012, C.ledLit, ledTag(archMode, cell));
+        } else {
+          emitStrut3D(gSolid, la, lb, 0.012, C.ledOff);
+        }
+        // Vertical hanger plus a criss-cross diagonal (network arch) down to the deck girder
+        if (ribs[i].lift > 0.16) {
+          emitStrut3D(gMetal, at(ua, lat, yA), at(ua, lat, ribs[i].y + 0.06), 0.008, C.stayCable);
+        }
+        if (i + 2 <= ASEG) {
+          const uc = (i + 2) / ASEG;
+          const yC = ribs[i + 2].y + ribs[i + 2].lift;
+          const down = (info.indexInSpan * ASEG + i) % 2 === 0;
+          const hi = down ? yA : yC;
+          const hiU = down ? ua : uc;
+          const loU = down ? uc : ua;
+          const loY = (down ? ribs[i + 2].y : ribs[i].y) + 0.06;
+          // the two crossing diagonals get different radii so their side faces never share a plane (z-fight at the X)
+          if (hi - loY > 0.2) emitStrut3D(gMetal, at(hiU, lat, hi), at(loU, lat, loY), down ? 0.006 : 0.0095, C.stayCable);
+        }
+      }
+      // Wind bracing between the two ribs where they clear the traffic
+      if (i % 2 === 0 && yA > ribs[i].y + clearY && yB > ribs[i + 1].y + clearY) {
+        emitStrut3D(gMetal, at(ua, -ribOff, yA), at(ua, ribOff, yA), 0.015, C.tiedHi);
+        emitStrut3D(gMetal, at(ua, -ribOff, yA), at(ub, ribOff, yB), 0.01, C.tiedTeal);
+        emitStrut3D(gMetal, at(ua, ribOff, yA), at(ub, -ribOff, yB), 0.01, C.tiedTeal);
+      }
+    }
+  }
+
+  // Deck-edge LED lines (tied girder light line)
+  emitBridgeLedEdge(ctx, deckF, deckW, info.indexInSpan, powered, edgeMode);
+
+  // Concrete bearings where the rib springs from the deck, at the two ends of the crossing
+  const bearings: Array<[boolean, number]> = [
+    [info.indexInSpan === 0, 0.08],
+    [info.indexInSpan === L - 1, 0.92],
+  ];
+  for (const [here, u] of bearings) {
+    if (!here || deckF.length < 2) continue;
+    const bp = ptAlong(u);
+    const tRot = Math.atan2(bp.nx, -bp.nz);
+    for (const side of [-1, 1]) {
+      gSolid.box(bp.x + bp.nx * side * ribOff, bp.y - 0.06, bp.z + bp.nz * side * ribOff, 0.14, 0.2, 0.12, C.tiedBearing, {
+        top: C.concreteCap,
+        rotY: tRot,
+      });
+    }
+  }
+
+  // Piers under the end bearings (same tiles the boats steer around)
+  if (!t?.underCanal && layout.pierTiles.includes(info.indexInSpan)) {
+    const midP = pts[Math.floor(pts.length / 2)];
+    const bot = t ? bridgeFootingBottomY(mesh, tiles, t, midP[0], midP[2]) : WATER_Y - 0.18;
+    emitBridgePier(gSolid, midP[0], midP[2], midP[1] - 0.1, 0.24, deckW * 0.82, bot, rotY);
+  }
+
+  if (isRail && t) {
+    for (let lane = 0; lane < latCount; lane++) {
+      const laneCenter = info.latMin + 0.5 + lane;
+      const laneTx = info.spanCoords || info.diagAxis ? tx : info.axis === 'NS' ? info.latMin + lane : tx;
+      const laneTy = info.spanCoords || info.diagAxis ? ty : EW ? info.latMin + lane : ty;
+      const laneTile = tiles[laneTy]?.[laneTx] ?? t;
+      const lanePts = info.spanCoords || info.diagAxis ? pts : sampleBridgeTileLine(ctx, laneTx, laneTy, info, laneCenter, 4);
+      const laneInfo = info.spanCoords || info.diagAxis ? info : getBridgeSpanInfo(tiles, laneTx, laneTy);
+      emitRailBridgeTrackAndCatenary(ctx, laneTx, laneTy, laneTile, laneInfo, lanePts, true, 0.34);
+    }
+  }
+}
+// [/feat-infra-lighting] --------------------------------------------------------------------------------------------
+
 function emitRailBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
   const { tiles } = ctx;
   const info = getBridgeSpanInfo(tiles, tx, ty);
@@ -2078,6 +2303,12 @@ function emitRailBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
     emitCableStayedTile(ctx, tx, ty, true);
     return;
   }
+  // [feat-infra-lighting]
+  if (kind === 'tied_arch') {
+    emitTiedArchTile(ctx, tx, ty, true);
+    return;
+  }
+  // [/feat-infra-lighting]
 
   const cg = getRailCurveGeom(t);
   let segs = 4;
@@ -2147,6 +2378,11 @@ export function emitBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t
     case 'steel_arch':
       emitSteelArchTile(ctx, tx, ty, false);
       break;
+    // [feat-infra-lighting]
+    case 'tied_arch':
+      emitTiedArchTile(ctx, tx, ty, false);
+      break;
+    // [/feat-infra-lighting]
     case 'cantilever_truss':
       emitCantileverTrussTile(ctx, tx, ty, false);
       break;

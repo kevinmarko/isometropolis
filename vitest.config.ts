@@ -110,6 +110,9 @@ export const HEAVY_TESTS = [
   'src/__tests__/streamChunkInvalidation.test.ts', // ~8 s
   'src/__tests__/editUndo.test.ts', // ~8 s
   'src/__tests__/constructionRender.test.ts', // ~9 s: strict coplanar sweeps across 10 structures x 4 stages x 4 rots x 5 themes
+  // [review-fix] X: measured by W1 on the worldgen / terraform work
+  'src/__tests__/mapPresets.test.ts', // ~25-36 s: builds every map preset
+  'src/__tests__/terraformBrushes.test.ts', // ~10 s
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

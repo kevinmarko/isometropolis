@@ -9,7 +9,9 @@ import { CHUNK, CHUNKS_PER_SIDE, groundHeightAt, hash01, isWaterTile } from './c
 import { GeoBatch, RGB, V3, mix, rgb, shade } from './geoKit.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { fbm2 } from './terrainField.ts';
-import { streamBedTest } from './terrain3d.ts';
+import { chunkHasLava, isNearLava, streamBedTest } from './terrain3d.ts';
+// [review-fix] underfunded parks yellow their planted trees
+import { getParkDrynessBucket } from '../sim/budget.ts';
 import { makeSurfaceHeightSampler } from './perf/surfaceMemo.ts';
 import { emitSummerBeachTile, isSummerBeachTile } from './buildings/seasonProps.ts';
 
@@ -192,6 +194,10 @@ function emitTreeBlob(g: GeoBatch, x: number, y: number, z: number, r: number, f
 /** Canopy growth of the far-LOD survivors when dense stands are thinned (2/3 of the trees, ~1.22x the area each). */
 const FAR_THIN_GROW = 1.1;
 
+/** [review-fix] Wilted canopy tones for dry parks (dryness step 1..4 mixes up to 0.55 of it into the leaf colour). */
+const DRY_LEAF = rgb('#a89c45');
+const DRY_PINE = rgb('#5d6b3a');
+
 const PARK_QUADRANTS: ReadonlyArray<[number, number]> = [
   [-0.29, -0.29],
   [0.29, -0.29],
@@ -211,6 +217,8 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const surfH = makeSurfaceHeightSampler(mesh, tiles);
   // Scenic stream tiles and their bed stay tree-free (shared by the near and far LOD emits below)
   const onStream = streamBedTest(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
+  // [review-fix] lava shores stay tree-free (2 tiles): only chunks near a lava lake run the per-tile check
+  const lavaChunk = chunkHasLava(tiles, x0, y0, x1, y1, 2);
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -224,6 +232,8 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         // In Autumn, keep quadrant 0 clear when an Autumn harvest stall occupies it (matches seasonProps.ts hash 7611).
         const autumnMarket = season === 'Autumn' && ps === 'classic' && hash01(tx, ty, 7611) <= 0.55;
         const skipQuad = autumnMarket ? 0 : hash01(tx, ty, 51) > 0.35 ? Math.floor(hash01(tx, ty, 52) * 4) : -1;
+        // [review-fix] dry park (sim/budget.ts steps 1..4): canopies wilt toward yellow-olive
+        const dryK = Math.min(0.55, getParkDrynessBucket(t.ownerCivId) * 0.14);
         for (let q = 0; q < 4; q++) {
           if (q === skipQuad) continue;
           const [qx, qz] = PARK_QUADRANTS[q];
@@ -236,6 +246,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
           const s = 0.72 + hash01(tx, ty, 80 + q) * 0.35;
           if (hash01(tx, ty, 90 + q) < 0.18) {
             let pc = PINE[q % PINE.length];
+            if (dryK > 0) pc = mix(pc, DRY_PINE, dryK);
             if (snowyWinter) pc = mix(pc, WINTER_PINE_FROST, 0.35);
             emitConifer(g, px, py, pz, s * 1.1, pc);
           } else {
@@ -243,6 +254,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
             if (season === 'Spring' && hash01(tx, ty, 95 + q) < 0.52) lc = SAKURA[(tx + ty + q) % SAKURA.length];
             else if (season === 'Autumn') lc = AUTUMN_LEAF[(tx * 3 + ty + q) % AUTUMN_LEAF.length];
             else if (season === 'Winter') lc = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.55) : WINTER_LEAF;
+            if (dryK > 0 && season !== 'Winter') lc = mix(lc, DRY_LEAF, dryK);
             emitBroadleafTree(g, px, py, pz, s, lc);
           }
         }
@@ -250,6 +262,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
       }
 
       if (t.structure !== 'none' || t.zone !== 'none' || t.elevatedDeck || t.isTunnel || t.tunnelTube) continue;
+      if (lavaChunk && isNearLava(tiles, tx, ty, 2)) continue; // [review-fix]
       if (isSummerBeachTile(tiles, tx, ty, season)) {
         emitSummerBeachTile(g, ctx.batches.metal, tx, ty, groundHeightAt(mesh, tiles, tx + 0.5, ty + 0.5));
         continue;
@@ -263,7 +276,16 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
       let pineBias = 0.15;
       // Forest tiles are already clustered by the world generator: keep every forest tile a dense stand
       if (t.terrain === 'forest') count = core ? 5 + Math.floor(r0 * 3) : edge ? 4 + Math.floor(r0 * 2) : 3 + Math.floor(r0 * 2);
-      else if (t.terrain === 'mountain') { count = core ? 3 + Math.floor(r0 * 3) : edge ? (r0 < 0.6 ? 2 : 1) : r0 < 0.3 ? 1 : 0; pineBias = 0.85; }
+      else if (t.terrain === 'mountain') {
+        count = core ? 3 + Math.floor(r0 * 3) : edge ? (r0 < 0.6 ? 2 : 1) : r0 < 0.3 ? 1 : 0;
+        pineBias = 0.85;
+        // [review-fix] treeline: the high mountain (elevation 3+) is rock and snow, not forest. Elevation 3 keeps a
+        // thin scatter of conifers (~40% of tiles, at most 2 trees), elevation 4 peaks almost none.
+        if (t.elevation >= 3) {
+          const keep = t.elevation >= 4 ? 0.07 : 0.4;
+          count = hash01(tx, ty, 6) < keep ? Math.min(count, t.elevation >= 4 ? 1 : 2) : 0;
+        }
+      }
       else if (t.terrain === 'hill') { count = core ? 3 + Math.floor(r0 * 3) : edge ? (r0 < 0.5 ? 1 : 0) : r0 < 0.1 ? 1 : 0; pineBias = 0.5; }
       else if (t.terrain === 'grass' || t.terrain === 'fertile') {
         count = core ? (r0 < 0.45 ? 1 + Math.floor(hash01(tx, ty, 4) * 3) : 0) : r0 < 0.03 ? 1 : 0;
@@ -287,7 +309,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         for (const n of nb) if (n && !isWaterTile(n) && t.elevation - n.elevation >= 1) cliffTop = true;
         // Only near groves (rarely elsewhere): a conifer on every lip traces the contours as man-made bands
         const lipP = core || edge ? 0.7 : 0.1;
-        if (cliffTop && count < 2 && t.terrain !== 'sand' && hash01(tx, ty, 5) < lipP) { count = core || edge ? 2 : 1; pineBias = 0.95; }
+        if (cliffTop && count < 2 && t.terrain !== 'sand' && !(t.terrain === 'mountain' && t.elevation >= 3) && hash01(tx, ty, 5) < lipP) { count = core || edge ? 2 : 1; pineBias = 0.95; } // [review-fix] no lip conifers above the treeline
       }
       // Hue patches: yellow-green meadows, deeper greens in grove cores
       const hueN = fbm2(tx * 0.13 + 31, ty * 0.13 - 7, 91);

@@ -210,6 +210,9 @@ import {
   ensureActiveDistrict,
   generateDistrictName,
 } from './districts.ts';
+// [feat-district-identity]
+import { cleanDistrictName, districtSpecBlocker } from './districtIdentity.ts';
+// [/feat-district-identity]
 import { acceptBusinessDeal, cancelBusinessDeal, generateAdvisorPetition } from './deals.ts';
 import {
   ALLIANCE_TRUST_REQ,
@@ -291,6 +294,22 @@ import {
   stepWeatherRealtime,
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
+// [feat-worldgen-terraform]
+import { worldNameForPreset } from './mapPresetInfo.ts';
+import {
+  DEFAULT_BRUSH_RADIUS,
+  DEFAULT_BRUSH_STRENGTH,
+  SCULPT_TOOL_KIND,
+  applySculptBrush,
+  brushFootprint,
+  brushScope,
+  clampBrushRadius,
+  clampBrushStrength,
+  isSculptTool,
+  sculptFootprintKey,
+  strokeCentres,
+} from './terraformBrushes.ts';
+// [/feat-worldgen-terraform]
 import { withCanonicalTileShape } from './tileShape.ts';
 import {
   applyEditPatch,
@@ -309,6 +328,14 @@ interface HistoryEntry {
 }
 import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
 import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
+import { AIRPORT_OVERLAP_REASON, airportPieceOverlap } from './aviation.ts'; // [review-fix]
+// [feat-budget-emergency]
+import { standDownCivicHazards } from './incidents.ts';
+import { cloneServiceFunding, createDefaultServiceFunding, normalizeFundingPct, normalizeServiceFunding } from './budget.ts';
+import { type BudgetProjection, computeBudgetProjection, stepBudgetTick } from './budgetSystem.ts';
+import { issueMegaprojectBond } from './finance.ts';
+import type { MegaprojectBondProjectId, ServiceFundingId } from '../types.ts';
+// [/feat-budget-emergency]
 import { resetEventsRuntime, stepEventsRealtime, stepEventsTick } from './events.ts';
 import { stepHappinessTick } from './happiness.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
@@ -675,6 +702,13 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'cruise_terminal',
   'tour_bus_depot',
   'grand_hotel',
+  // [feat-aviation] modular airport pieces (appended; never reorder)
+  'airfield',
+  'control_tower',
+  'air_terminal',
+  'hangar',
+  'jet_bridge',
+  // [/feat-aviation]
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -877,6 +911,15 @@ export class WorldState implements WorldContext {
   public autoZoneGridRoads = false;
   public roadAutoZone: RoadAutoZoneChoice = 'none';
   public terraformBrushRadius: 0 | 1 | 2 = 1;
+  // [feat-worldgen-terraform] Sculpt brush settings (player preferences, not saved) and the stroke behind the last preview.
+  public sculptRadius: number = DEFAULT_BRUSH_RADIUS;
+  public sculptStrength: number = DEFAULT_BRUSH_STRENGTH;
+  private sculptStroke: { key: string; centres: Coord[] } | null = null;
+  public setSculptBrush(radius: number, strength: number): void {
+    this.sculptRadius = clampBrushRadius(radius);
+    this.sculptStrength = clampBrushStrength(strength);
+  }
+  // [/feat-worldgen-terraform]
   public renderDirtyVersion = 1;
   public renderFullDirtyVersion = 1;
   /**
@@ -1022,6 +1065,9 @@ export class WorldState implements WorldContext {
     } else {
       this.worldName = 'Caldera of Fire';
     }
+    // [feat-worldgen-terraform] the presets added with the world-gen wave name themselves
+    this.worldName = worldNameForPreset(preset) ?? this.worldName;
+    // [/feat-worldgen-terraform]
 
     populateStarterWorlds(this, preset, spawns);
     recalculateTerritories(this);
@@ -1583,6 +1629,11 @@ export class WorldState implements WorldContext {
         this.activeDilemma = this.pendingDilemmas[0] ?? null;
       }
     }
+    // [feat-budget-emergency]
+    // Live blackouts, floods and medical calls stand down with their switch (blackouts also need the power grid on).
+    if (turnedOff.includes('disasters')) standDownCivicHazards(this, ['blackout', 'flood', 'medical']);
+    else if (turnedOff.includes('powerGrid')) standDownCivicHazards(this, ['blackout']);
+    // [/feat-budget-emergency]
 
     const changed = CRISIS_KINDS.some((k) => wasOn(k) !== isCrisisEnabled(this, k));
     if (changed) {
@@ -1779,17 +1830,24 @@ export class WorldState implements WorldContext {
 
   public renameDistrict(districtId: number, name: string): boolean {
     const d = this.districts.find((dist) => dist.id === districtId);
-    const cleaned = name.trim();
+    // [feat-district-identity] one cleaning rule for every rename box; a typed name is remembered as custom (saved)
+    const cleaned = cleanDistrictName(name);
     if (!d || !cleaned) return false;
-    d.name = cleaned.slice(0, 28);
+    d.name = cleaned;
+    d.customName = true;
+    // [/feat-district-identity]
     return true;
   }
 
   public setDistrictSpecialization(districtId: number, spec: DistrictSpecialization): boolean {
     const d = this.districts.find((dist) => dist.id === districtId);
     if (!d) return false;
+    // [feat-district-identity] the newer specialties have a plain-language requirement (age, water nearby)
+    if (districtSpecBlocker(this, d, this.getCiv(d.civId), spec) !== null) return false;
+    // [/feat-district-identity]
     d.specialization = spec;
     this.addChronicle(`${d.name} adopted ${DISTRICT_SPEC_DEFS[spec].label} specialization.`, 'info');
+    this.markAllRenderDirty(); // [feat-district-identity] street props follow the specialty
     evaluateCitySystems(this, { reuseBorders: true });
     return true;
   }
@@ -1904,6 +1962,32 @@ export class WorldState implements WorldContext {
     );
     return refinanceBond(this, bondId, sys);
   }
+
+  // [feat-budget-emergency]
+  /** Sets one service's funding slider (0..150 %, sim/budget.ts) and re-evaluates the city so reach changes at once. */
+  public setServiceFunding(id: ServiceFundingId, pct: number, civId = this.chosenCivId): number {
+    const civ = this.getCiv(civId);
+    if (!civ) return 100;
+    if (!civ.serviceFunding) civ.serviceFunding = createDefaultServiceFunding();
+    const v = normalizeFundingPct(pct);
+    civ.serviceFunding[id] = v;
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    return v;
+  }
+
+  /** Issues a named Megaproject Bond for the chosen civ (credit floor and debt cap apply; sim/finance.ts). */
+  public issueMegaprojectBond(project: MegaprojectBondProjectId): { ok: boolean; bond?: MunicipalBond; reason?: string } {
+    const sys = evaluateCitySystems(this, { reuseBorders: true }).get(this.chosenCivId);
+    return issueMegaprojectBond(this, project, sys);
+  }
+
+  /** Monthly income / expense projection for the budget panel. */
+  public budgetProjection(civId = this.chosenCivId): BudgetProjection | null {
+    const civ = this.getCiv(civId);
+    if (!civ) return null;
+    return computeBudgetProjection(this, civ, getLatestCitySystemsReport(this, civ.id));
+  }
+  // [/feat-budget-emergency]
 
   public setTaxPolicy(partial: Partial<TaxPolicy>, civId = this.chosenCivId): TaxPolicy {
     const civ = this.getCiv(civId) ?? this.getChosenCiv();
@@ -4263,6 +4347,45 @@ export class WorldState implements WorldContext {
     this.redoStack = [];
   }
 
+  // [feat-blueprints]
+  /**
+   * Run `body` (any number of tool applications) and record everything it changed as ONE undo step named `label`.
+   * The steps the individual tool calls would have recorded are dropped, so a single Undo reverses the whole run.
+   * When `keep(result)` is false (or `body` throws) every tile, stockpile and unit is put back as it was and nothing
+   * is recorded. Used by sim/blueprints.ts to stamp a whole blueprint as one edit.
+   */
+  public runAsOneEdit<T>(
+    label: string,
+    body: () => T,
+    keep: (result: T) => boolean = () => true
+  ): { result: T; kept: boolean } {
+    const cap = captureForEdit(this, undefined);
+    const undoBefore = this.undoStack.slice();
+    const redoBefore = this.redoStack.slice();
+    const putBack = (): void => {
+      const patch = diffSinceCapture(this, cap);
+      if (!isEmptyPatch(patch)) this.applyHistoryPatch(patch, 'before');
+    };
+    let result: T;
+    try {
+      result = body();
+    } catch (err) {
+      this.undoStack = undoBefore;
+      this.redoStack = redoBefore;
+      putBack();
+      throw err;
+    }
+    this.undoStack = undoBefore;
+    this.redoStack = redoBefore;
+    if (!keep(result)) {
+      putBack();
+      return { result, kept: false };
+    }
+    this.pushEditHistory(label, cap);
+    return { result, kept: true };
+  }
+  // [/feat-blueprints]
+
   /** Write one side of an edit diff and bring the derived city state, render caches and trade routes up to date. */
   private applyHistoryPatch(patch: EditPatch, side: 'before' | 'after'): void {
     applyEditPatch(this, patch, side);
@@ -4729,6 +4852,9 @@ export class WorldState implements WorldContext {
     stepElementsTick(this);
     const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(this);
     stepIncidentsTick(this);
+    // [feat-budget-emergency]
+    stepBudgetTick(this);
+    // [/feat-budget-emergency]
     stepEventsTick(this);
     stepHappinessTick(this);
     stepVassalTributeTick(this);
@@ -4917,6 +5043,15 @@ export class WorldState implements WorldContext {
   ): Coord[] {
     const def = TOOL_DEFS[tool];
     if (!inBounds(end.x, end.y)) return [];
+
+    // [feat-worldgen-terraform] Sculpt brushes preview the whole brush footprint and remember the stroke for apply.
+    if (isSculptTool(tool)) {
+      const centres = strokeCentres(inBounds(start.x, start.y) ? start : end, end);
+      const fp = brushFootprint(centres, this.sculptRadius);
+      this.sculptStroke = { key: sculptFootprintKey(fp), centres };
+      return fp.map((p) => ({ x: p % MAP_SIZE, y: Math.floor(p / MAP_SIZE) }));
+    }
+    // [/feat-worldgen-terraform]
 
     if (tool === 'civ_interchange_t' || tool === 'civ_interchange_clover') {
       const sz = tool === 'civ_interchange_clover' ? 4 : 3;
@@ -5384,6 +5519,13 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_cruise_terminal') return 'cruise_terminal';
     if (tool === 'civ_tour_bus_depot') return 'tour_bus_depot';
     if (tool === 'civ_grand_hotel') return 'grand_hotel';
+    // [feat-aviation]
+    if (tool === 'civ_airfield') return 'airfield';
+    if (tool === 'civ_control_tower') return 'control_tower';
+    if (tool === 'civ_air_terminal') return 'air_terminal';
+    if (tool === 'civ_hangar') return 'hangar';
+    if (tool === 'civ_jet_bridge') return 'jet_bridge';
+    // [/feat-aviation]
     if (tool === 'civ_lighthouse') return 'lighthouse';
     if (tool === 'civ_cathedral') return 'cathedral';
     if (tool === 'civ_observation_tower') return 'observation_tower';
@@ -5878,6 +6020,15 @@ export class WorldState implements WorldContext {
         // Same order of reasons as apply: age and wonder gates first, then a viaduct, then the site itself
         const viaduct = this.eraAllows(st) && this.footprintUnderViaduct(ox, oy, dispW, dispH, st);
         let reasonLabel = viaduct ? VIADUCT_BLOCK_REASON : `Need flat ${dispW}×${dispH} dry site`;
+        // [review-fix] say why a piece cannot go on an existing airfield / terminal
+        if (!viaduct) {
+          for (let dy = 0; dy < dispH; dy++) {
+            for (let dx = 0; dx < dispW; dx++) {
+              const ct = this.tiles[oy + dy]?.[ox + dx];
+              if (ct && airportPieceOverlap(st, ct.structure)) reasonLabel = AIRPORT_OVERLAP_REASON;
+            }
+          }
+        }
         if (isMegaWonder(st)) {
           const mwGate = getMegaWonderUnlockStatus(
             this,
@@ -5960,6 +6111,7 @@ export class WorldState implements WorldContext {
     let convertCount = 0;
     let sidewalkSubwayCount = 0;
     let underViaduct = false;
+    let airportBlocked = false; // [review-fix]
     const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
 
     for (let i = 0; i < coords.length; i++) {
@@ -5969,6 +6121,7 @@ export class WorldState implements WorldContext {
       const st = this.resolveDecreeStructure(tool, t);
       if (tool === 'civ_viaduct_station' ? !this.canPlaceViaductStation(t) : !this.canPlaceDecreeAt(t, st)) {
         underViaduct ||= tool !== 'civ_viaduct_station' && this.viaductInTheWay(t, st);
+        airportBlocked ||= airportPieceOverlap(st, t.structure); // [review-fix]
         continue;
       }
       const underExpressway =
@@ -6098,7 +6251,9 @@ export class WorldState implements WorldContext {
           ? `Requires ${ERA_DEFS[styleDef.minEra].name}`
           : underViaduct && this.eraAllows(sampleSt)
             ? VIADUCT_BLOCK_REASON
-            : 'Blocked';
+            : airportBlocked
+              ? AIRPORT_OVERLAP_REASON // [review-fix]
+              : 'Blocked';
 
     return {
       totalFaith: this.infiniteMana ? 0 : def.faithCost,
@@ -6313,6 +6468,7 @@ export class WorldState implements WorldContext {
         const ny = oy + dy;
         if (!inBounds(nx, ny)) return false;
         const cell = this.tiles[ny][nx];
+        if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
         if (
           cell.terrain === 'lava' ||
           cell.elevation !== base.elevation ||
@@ -6469,6 +6625,7 @@ export class WorldState implements WorldContext {
           const ny = t.y + dy;
           if (!inBounds(nx, ny)) return false;
           const cell = this.tiles[ny][nx];
+          if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
           if (
             cell.terrain === 'lava' ||
             cell.elevation !== baseElev ||
@@ -6481,6 +6638,7 @@ export class WorldState implements WorldContext {
       return true;
     }
     if (!this.canOverwriteCellWithDecree(t, chosen.id)) return false;
+    if (airportPieceOverlap(st, t.structure)) return false; // [review-fix] never delete a runway for a hangar
     // A road, rail or bridge drag never tears down an expressway interchange it (or an earlier drag) built at a
     // junction. Demolish and clear tools do not go through here.
     if (
@@ -6703,6 +6861,9 @@ export class WorldState implements WorldContext {
     plan?: CorridorDragPlan
   ): number[] | undefined {
     const def = TOOL_DEFS[tool];
+    // [feat-worldgen-terraform] A sculpt brush can only change its footprint and the ring around it: scope the undo to that.
+    if (def && isSculptTool(tool)) return brushScope(coords.map((c) => c.y * MAP_SIZE + c.x));
+    // [/feat-worldgen-terraform]
     if (
       !def ||
       def.category === 'terraform' ||
@@ -8721,6 +8882,50 @@ export class WorldState implements WorldContext {
       };
     }
 
+    // [feat-worldgen-terraform] Sculpt brushes: only the tiles they change are marked dirty (no whole-map redraw).
+    if (isSculptTool(tool)) {
+      if (!this.infiniteMana && this.faith < def.faithCost) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${def.faithCost} Faith for ${def.label}.` };
+      }
+      const packed = coords.map((c) => c.y * MAP_SIZE + c.x).sort((a, b) => a - b);
+      let centres = this.sculptStroke && this.sculptStroke.key === sculptFootprintKey(packed) ? this.sculptStroke.centres : null;
+      if (!centres) {
+        // No matching preview (a script or test applied raw tiles): treat the tiles as one brush centred on their middle.
+        let minX = MAP_SIZE;
+        let maxX = 0;
+        let minY = MAP_SIZE;
+        let maxY = 0;
+        for (const c of coords) {
+          minX = Math.min(minX, c.x);
+          maxX = Math.max(maxX, c.x);
+          minY = Math.min(minY, c.y);
+          maxY = Math.max(maxY, c.y);
+        }
+        centres = [{ x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) }];
+      }
+      const res = applySculptBrush({ tiles: this.tiles }, SCULPT_TOOL_KIND[tool], centres, {
+        radius: this.sculptRadius,
+        strength: this.sculptStrength,
+      });
+      if (res.changed > 0) {
+        for (const p of res.dirty) this.markTileDirty(p % MAP_SIZE, Math.floor(p / MAP_SIZE));
+        this.spendFaith(def.faithCost);
+        recalculateTerritories(this);
+        this.recalculatePopAndCap();
+        return { appliedCount: res.changed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
+      }
+      return {
+        appliedCount: 0,
+        faithSpent: 0,
+        sound: 'click',
+        reason:
+          res.skipped > 0
+            ? 'Buildings and roads are in the way here, and the brush leaves them alone.'
+            : 'The land here is already shaped that way.',
+      };
+    }
+    // [/feat-worldgen-terraform]
+
     if (def.category === 'terraform') {
       if (!this.infiniteMana && this.faith < def.faithCost) {
         return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${def.faithCost} Faith for ${def.label}.` };
@@ -10262,6 +10467,9 @@ export class WorldState implements WorldContext {
         contagionOutbreakSpreads: c.contagionOutbreakSpreads ?? 0,
         contagionCooldownTicks: c.contagionCooldownTicks ?? 0,
         taxPolicy: c.taxPolicy ? { ...c.taxPolicy } : undefined,
+        // [feat-budget-emergency]
+        serviceFunding: cloneServiceFunding(c.serviceFunding),
+        // [/feat-budget-emergency]
         reserveFundGold: typeof c.reserveFundGold === 'number' ? c.reserveFundGold : 0,
         envoyPrestigeCount: typeof c.envoyPrestigeCount === 'number' ? c.envoyPrestigeCount : 0,
         colonyCharters: cloneColonyCharters(c.colonyCharters),
@@ -10625,6 +10833,9 @@ export class WorldState implements WorldContext {
         contagionOutbreakSpreads: normalizeContagionCounter(c.contagionOutbreakSpreads),
         contagionCooldownTicks: normalizeContagionCounter(c.contagionCooldownTicks),
         taxPolicy: c.taxPolicy ? normalizeTaxPolicy(c.taxPolicy, c.taxRate ?? 9) : undefined,
+        // [feat-budget-emergency]
+        serviceFunding: normalizeServiceFunding(c.serviceFunding),
+        // [/feat-budget-emergency]
         reserveFundGold:
           typeof c.reserveFundGold === 'number' && Number.isFinite(c.reserveFundGold)
             ? Math.max(0, Number(c.reserveFundGold.toFixed(2)))

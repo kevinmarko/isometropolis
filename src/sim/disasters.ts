@@ -433,7 +433,7 @@ export function evaluateHazardResilience(
       }
     }
 
-    const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth');
+    const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth', 'health'); // [review-fix]
     // Crowding counts up to 3 lines: a big transit network is not a bigger epidemic by itself
     const rawRisk = Math.min(3, overcrowdedLines) * 22 + activePlagueTiles * 24;
     const hospitalRelief = hospitalCount * 14 * eduHealthMult;

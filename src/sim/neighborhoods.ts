@@ -18,6 +18,9 @@ import {
 } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { isClosableBusiness, isVacant } from './vacancy.ts';
+// [feat-district-identity]
+import { DISTRICT_IDENTITY_DEFS, identityActive, isCultureVenue, isIdentitySpec, isNightMarketVenue } from './districtIdentity.ts';
+// [/feat-district-identity]
 
 export const DISTRICT_RENEWAL_GRANT_GOLD_COST = 55;
 /** Ticks an Urban Renewal Grant shields its district from new blight (and speeds recovery). */
@@ -143,6 +146,10 @@ interface NeighborhoodBucketAccum {
   closedFactories: number;
   totalHomeSmog: number;
   unsafeHomes: number;
+  // [feat-district-identity]
+  cultureVenues: number;
+  nightVenues: number;
+  // [/feat-district-identity]
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -167,6 +174,10 @@ function createBucketAccum(district?: CityDistrict): NeighborhoodBucketAccum {
     closedFactories: 0,
     totalHomeSmog: 0,
     unsafeHomes: 0,
+    // [feat-district-identity]
+    cultureVenues: 0,
+    nightVenues: 0,
+    // [/feat-district-identity]
   };
 }
 
@@ -327,9 +338,15 @@ interface ComputedBucketMetrics {
   laborStaffingMult: number;
 }
 
-function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric = false): ComputedBucketMetrics {
+function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric = false, era = 1): ComputedBucketMetrics {
   const district = accum.district;
-  const preservePolicy = Boolean(district?.policies.historicPreservation) || citywideHistoric;
+  // [feat-district-identity] A Historic Waterfront carries its own heritage charter.
+  const waterfrontCharter = district?.specialization === 'historic_waterfront';
+  const idDef = identityActive(district?.specialization, era) ? DISTRICT_IDENTITY_DEFS[district!.specialization as keyof typeof DISTRICT_IDENTITY_DEFS] : undefined;
+  const idTourism = idDef?.tourismMult ?? 0;
+  const idStaffing = idDef?.staffing ?? 0;
+  // [/feat-district-identity]
+  const preservePolicy = Boolean(district?.policies.historicPreservation) || citywideHistoric || waterfrontCharter;
   const inclusionaryPolicy = Boolean(district?.policies.inclusionaryZoning);
 
   if (accum.buildingCount <= 0) {
@@ -413,11 +430,11 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
   let tourismHeritageMult = 1.0;
   if (status === 'blighted') {
     tourismHeritageMult = 0.9;
-  } else if (heritageScore >= 35 || preservePolicy) {
+  } else if (heritageScore >= 35 || preservePolicy || idTourism > 0) {
     const scoreBoost = clamp((heritageScore - 25) / 75, 0, 1) * 0.22;
     const policyBoost = preservePolicy ? 0.06 : 0;
     const leisureBoost = district?.specialization === 'tourism_leisure' ? 0.07 : 0;
-    const rawTourism = Math.max(1.04, 1.0 + scoreBoost + policyBoost + leisureBoost);
+    const rawTourism = Math.max(1.04, 1.0 + scoreBoost + policyBoost + leisureBoost + idTourism); // [feat-district-identity] + idTourism
     tourismHeritageMult = Number(clamp(rawTourism, 1.0, 1.35).toFixed(2));
   }
 
@@ -435,6 +452,9 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
     );
     laborStaffingMult = Number(clamp(1.02 + gentStrength * 0.04, 1.02, 1.06).toFixed(2));
   }
+  // [feat-district-identity]
+  if (idStaffing > 0 && status !== 'blighted') laborStaffingMult = Number((laborStaffingMult + idStaffing).toFixed(2));
+  // [/feat-district-identity]
 
   return {
     status,
@@ -521,7 +541,7 @@ export function evaluateNeighborhoods(
 
     const age = Math.max(0, currentYear - (t.builtYear ?? currentYear));
 
-    if (advanceTick && (district?.policies.historicPreservation || civ.ordinances?.historic_zone) && age >= 10 && !t.historic) {
+    if (advanceTick && (district?.policies.historicPreservation || district?.specialization === 'historic_waterfront' /* [feat-district-identity] */ || civ.ordinances?.historic_zone) && age >= 10 && !t.historic) {
       t.historic = true;
       syncHistoric = true;
     }
@@ -546,6 +566,12 @@ export function evaluateNeighborhoods(
 
     bucket.buildingCount++;
     bucket.totalAgeYears += age;
+    // [feat-district-identity]
+    if (district && isIdentitySpec(district.specialization)) {
+      if (isCultureVenue(t.structure)) bucket.cultureVenues++;
+      if (isNightMarketVenue(t.structure)) bucket.nightVenues++;
+    }
+    // [/feat-district-identity]
 
     if (t.historic) {
       bucket.historicLotCount++;
@@ -611,7 +637,7 @@ export function evaluateNeighborhoods(
   const citywideHistoric = Boolean(civ.ordinances?.historic_zone);
   for (const [districtId, accum] of bucketByDistrictId.entries()) {
     const d = accum.district!;
-    const m = finalizeBucketMetrics(accum, citywideHistoric);
+    const m = finalizeBucketMetrics(accum, citywideHistoric, civ.era);
     districtReports.push({
       districtId,
       districtName: d.name,
@@ -629,6 +655,11 @@ export function evaluateNeighborhoods(
       homeSmog: accum.residentialCount > 0 ? Math.round(accum.totalHomeSmog / accum.residentialCount) : 0,
       homeUnsafePct:
         accum.residentialCount > 0 ? Math.round((accum.unsafeHomes / accum.residentialCount) * 100) : 0,
+      // [feat-district-identity]
+      identityBuildings: accum.buildingCount,
+      identityCultureVenues: accum.cultureVenues,
+      identityNightVenues: accum.nightVenues,
+      // [/feat-district-identity]
     });
     closedShopsAll += accum.closedShops;
     closedFactoriesAll += accum.closedFactories;
@@ -646,7 +677,7 @@ export function evaluateNeighborhoods(
   }
 
   if (unassignedBucket.buildingCount > 0) {
-    const um = finalizeBucketMetrics(unassignedBucket, citywideHistoric);
+    const um = finalizeBucketMetrics(unassignedBucket, citywideHistoric, civ.era);
     const w = unassignedBucket.buildingCount;
     totalBuildings += w;
     totalAgeAll += unassignedBucket.totalAgeYears;
@@ -717,7 +748,7 @@ export function canRedevelopTile(
       const d = districts[i];
       if (d.id === tile.districtId) {
         if (
-          d.policies.historicPreservation === true &&
+          (d.policies.historicPreservation === true || d.specialization === 'historic_waterfront' /* [feat-district-identity] */) &&
           tile.structure !== 'none' &&
           tile.structure !== 'ruins'
         ) {

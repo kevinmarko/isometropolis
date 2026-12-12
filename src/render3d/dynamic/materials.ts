@@ -9,7 +9,7 @@ let vehicleMat: THREE.MeshStandardMaterial | null = null;
 let depthMat: THREE.MeshDepthMaterial | null = null;
 let wakeMat: THREE.ShaderMaterial | null = null;
 let trailMat: THREE.MeshBasicMaterial | null = null;
-let lightDotMat: THREE.MeshBasicMaterial | null = null;
+let lightDotMat: THREE.ShaderMaterial | null = null;
 let materialRefCount = 0;
 
 export function acquireDynamicMaterials(): void {
@@ -305,10 +305,87 @@ export function getNightTrailMaterial(): THREE.MeshBasicMaterial {
   return trailMat;
 }
 
-/** Unlit HDR material for vehicle light dots (per-instance colour, not tone-mapped so bloom picks them up). */
-export function getLightDotMaterial(): THREE.MeshBasicMaterial {
+/** Dots at least this big (world diameter) are "beacons": strobes, lamps, runway lights. They get a pixel-size floor. */
+export const LIGHT_BEACON_MIN_SIZE = 0.035;
+/** Beacon floor in screen pixels: core diameter and halo diameter (so they still read at zoom 1.0-1.8). */
+export const LIGHT_BEACON_CORE_PX = 3.4;
+export const LIGHT_BEACON_HALO_PX = 15;
+
+const LIGHT_DOT_VERT = `
+uniform float uViewW;
+uniform float uBeaconMin;
+uniform float uBeaconCorePx;
+uniform float uBeaconHaloPx;
+varying vec2 vP;
+varying vec3 vCol;
+varying float vCoreFrac;
+varying float vBeacon;
+void main() {
+  float size = instanceMatrix[0][0];
+  // Ortho camera: view units are world units, so pixels per unit follows the projection scale.
+  float pxPerUnit = max(abs(projectionMatrix[0][0]) * uViewW * 0.5, 1e-4);
+  float beacon = smoothstep(uBeaconMin - 0.004, uBeaconMin + 0.004, size);
+  float coreD = max(size, beacon * uBeaconCorePx / pxPerUnit);
+  float haloD = max(coreD * mix(2.8, 3.6, beacon), beacon * uBeaconHaloPx / pxPerUnit);
+  vec4 mv = modelViewMatrix * (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0));
+  // Camera-facing quad, nudged towards the camera by its radius so it does not slice into the ground or the body.
+  mv.xy += position.xy * haloD;
+  mv.z += haloD * 0.5;
+  gl_Position = projectionMatrix * mv;
+  vP = position.xy * 2.0;
+  vCoreFrac = coreD / haloD;
+  vBeacon = beacon;
+  #ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+  #else
+  vCol = vec3(1.0);
+  #endif
+}`;
+
+const LIGHT_DOT_FRAG = `
+uniform float uCoreMax;
+varying vec2 vP;
+varying vec3 vCol;
+varying float vCoreFrac;
+varying float vBeacon;
+void main() {
+  float r = length(vP);
+  if (r >= 1.0) discard;
+  float core = 1.0 - smoothstep(vCoreFrac * 0.62, vCoreFrac, r);
+  float m = max(max(vCol.r, vCol.g), max(vCol.b, 1e-3));
+  // Round, soft halo (radial falloff); the core is capped so a tiny very bright dot cannot bloom into a hard square.
+  float fall = 1.0 - smoothstep(vCoreFrac * 0.5, 1.0, r);
+  float halo = fall * fall * mix(0.34, 0.55, vBeacon);
+  vec3 hue = vCol / m;
+  vec3 coreCol = vCol * min(1.0, uCoreMax / m);
+  vec3 col = coreCol * core + hue * halo * min(m, 1.6) * 0.5;
+  gl_FragColor = vec4(col, 1.0);
+  #include <colorspace_fragment>
+}`;
+
+/**
+ * Additive, camera-facing round light sprite for vehicle lights, strobes and lamps (per-instance HDR colour, not tone
+ * mapped so bloom picks them up). A hard core plus a soft radial halo; beacon-sized dots keep a minimum pixel size.
+ */
+export function getLightDotMaterial(): THREE.ShaderMaterial {
   if (lightDotMat) return lightDotMat;
-  lightDotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
+  lightDotMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uViewW: { value: 1440 },
+      uBeaconMin: { value: LIGHT_BEACON_MIN_SIZE },
+      uBeaconCorePx: { value: LIGHT_BEACON_CORE_PX },
+      uBeaconHaloPx: { value: LIGHT_BEACON_HALO_PX },
+      uCoreMax: { value: 1.7 },
+    },
+    vertexShader: LIGHT_DOT_VERT,
+    fragmentShader: LIGHT_DOT_FRAG,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    fog: false,
+  });
   return lightDotMat;
 }
 

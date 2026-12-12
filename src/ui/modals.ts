@@ -1,4 +1,7 @@
 import { applyStopEdit, renderStopEditorHtml, type StopEdit } from '../render/routeQuery.ts';
+// [feat-budget-emergency]
+import { bindBudgetPanel, ratingAfterBondTier, ratingAfterText, ratingDrops, renderBudgetPanel } from './budgetPanel.ts';
+// [/feat-budget-emergency]
 import { TRANSIT_LINE_COLOR_SWATCHES, TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
@@ -15,13 +18,11 @@ import {
 import {
   BRIDGE_KIND_DEFS,
   BRIDGE_KIND_ORDER,
-  DEPARTMENT_BUDGET_DEFS,
   ERA_DEFS,
   MILITARY_STANCE_DEFS,
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   WAR_RELIC_ORDER,
-  createDefaultBudget,
   getUnitVeterancyRank,
   isViaductStation,
 } from '../sim/constants.ts';
@@ -31,6 +32,9 @@ import {
   DISTRICT_THEME_DEFS,
   computeDistrictSummaries,
 } from '../sim/districts.ts';
+// [feat-district-identity]
+import { districtSpecBlocker } from '../sim/districtIdentity.ts';
+// [/feat-district-identity]
 import { BUSINESS_DEAL_DEFS, BUSINESS_DEAL_ORDER, computeActiveDealsEffects } from '../sim/deals.ts';
 import { bridgeKindProblem } from '../sim/roadPlanner.ts';
 import {
@@ -91,6 +95,7 @@ import {
   CALENDAR_DEFAULTS,
   HISTORY_SAMPLE_TICKS,
   YEAR_LENGTH_PRESETS,
+  describeCalendarSpan, // [review-fix]
   formatGameDate,
   formatTicksAsRealTime,
   seasonForMonth,
@@ -133,6 +138,10 @@ function historyAgoLabel(s: HistorySample, nowTick: number): string {
 }
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { WorldState } from '../sim/engine.ts';
+// [feat-worldgen-terraform]
+import { createWorldMap } from '../sim/mapGen.ts';
+import { MAP_PRESET_INFO, MAP_PRESET_ORDER, previewPixels } from '../sim/mapPresetInfo.ts';
+// [/feat-worldgen-terraform]
 import {
   DEITY_ASPECT_DEFS,
   DEITY_ASPECT_ORDER,
@@ -178,7 +187,6 @@ import {
   CongestionPricingTier,
   Coord,
   DeityAspectId,
-  DepartmentBudgetId,
   DistrictArchTheme,
   DistrictPolicies,
   DistrictSpecialization,
@@ -323,6 +331,50 @@ export interface ModalsDependencies {
 
 /** The World dialog's "Rival civilizations" choice for newly generated maps; kept while the page is open. */
 let newWorldRivals = true;
+// [feat-worldgen-terraform] New-world picker: the thumbnails and the world you start share one seed, so what you see is what you get.
+let pickerSeed = Math.floor(Date.now() % 100000);
+const PREVIEW_PX = 64;
+const presetPreviewCache = new Map<string, Uint8ClampedArray>();
+function presetPreview(preset: MapPreset): Uint8ClampedArray {
+  const key = `${preset}:${pickerSeed}`;
+  let px = presetPreviewCache.get(key);
+  if (!px) {
+    const map = createWorldMap(preset, pickerSeed);
+    px = previewPixels(map.tiles, map.spawns, PREVIEW_PX);
+    presetPreviewCache.set(key, px);
+  }
+  return px;
+}
+function renderPresetCards(): string {
+  return MAP_PRESET_ORDER.map((id) => {
+    const info = MAP_PRESET_INFO[id];
+    return `<button type="button" class="secondary-btn preset-card" data-preset="${id}" title="${esc(info.blurb)}">
+      <canvas class="preset-thumb" width="${PREVIEW_PX}" height="${PREVIEW_PX}" data-preset-thumb="${id}" aria-hidden="true"></canvas>
+      <span class="preset-card-text"><strong>${info.icon} ${esc(info.label)}</strong><span class="insp-k">${esc(info.blurb)}</span></span>
+    </button>`;
+  }).join('');
+}
+/** Paint the thumbnails one per timer tick, so opening the dialog never freezes on seven map generations at once. */
+function paintPresetThumbs(root: ParentNode): void {
+  const canvases = [...root.querySelectorAll<HTMLCanvasElement>('canvas[data-preset-thumb]')];
+  let i = 0;
+  const step = (): void => {
+    const cv = canvases[i++];
+    if (!cv || !cv.isConnected) return;
+    const ctx2d = cv.getContext('2d');
+    if (ctx2d) {
+      const px = presetPreview(cv.dataset.presetThumb as MapPreset);
+      ctx2d.putImageData(new ImageData(new Uint8ClampedArray(px), PREVIEW_PX, PREVIEW_PX), 0, 0);
+    }
+    setTimeout(step, 0);
+  };
+  setTimeout(step, 0);
+}
+function rerollPickerSeed(): void {
+  pickerSeed = (pickerSeed * 7919 + 104729 + Math.floor(Date.now() % 997)) % 100000;
+  presetPreviewCache.clear();
+}
+// [/feat-worldgen-terraform]
 
 export class ModalsController {
   private pantheonDialog = document.getElementById('pantheon-dialog') as HTMLDialogElement;
@@ -353,10 +405,6 @@ export class ModalsController {
   private cityAppealSummary = document.getElementById('city-appeal-summary')!;
   private cityPillarsGrid = document.getElementById('city-pillars-grid')!;
   private cityRecommendationsList = document.getElementById('city-recommendations-list')!;
-  private cityCivName = document.getElementById('city-civ-name')!;
-  private cityTaxSlider = document.getElementById('city-tax-slider') as HTMLInputElement;
-  private cityTaxOutput = document.getElementById('city-tax-output') as HTMLOutputElement;
-  private cityTaxHint = document.getElementById('city-tax-hint')!;
   private progEmployment = document.getElementById('prog-employment') as HTMLProgressElement;
   private valEmployment = document.getElementById('val-employment')!;
   private progSupply = document.getElementById('prog-supply') as HTMLProgressElement;
@@ -388,6 +436,11 @@ export class ModalsController {
   private cityRegionalBody = document.getElementById('city-regional-body');
   private cityTransitBody = document.getElementById('city-transit-manager-body');
   private cityFinanceBody = document.getElementById('city-finance-body');
+  // [feat-budget-emergency]
+  private cityBudgetBody = document.getElementById('city-budget-body');
+  // [review-fix] the static "Loans and bonds" fold under City Budget (megaproject rows + the older bonds)
+  private cityLoansFold = document.getElementById('city-loans-fold');
+  // [/feat-budget-emergency]
   private cityWorkforceBody = document.getElementById('city-workforce-body');
   private cityTourismBody = document.getElementById('city-tourism-curation-body');
   private districtThemeSelect = document.getElementById('city-district-theme') as HTMLSelectElement | null;
@@ -469,27 +522,7 @@ export class ModalsController {
       });
     });
 
-    this.cityTaxSlider.addEventListener('input', () => {
-      const state = this.deps.getState();
-      const chosen = state.getChosenCiv();
-      const rate = state.setTaxRate(chosen.id, Number(this.cityTaxSlider.value));
-      this.renderCityHall();
-      this.deps.onStateMutated(`Municipal tax rate set to ${rate}%.`, 'click');
-    });
-
-    for (const slider of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-budget-dept]')) {
-      slider.addEventListener('input', () => {
-        const dept = slider.dataset.budgetDept as DepartmentBudgetId | undefined;
-        if (!dept) return;
-        const state = this.deps.getState();
-        const chosen = state.getChosenCiv();
-        const pct = state.setDepartmentBudget(chosen.id, dept, Number(slider.value));
-        const deptDef = DEPARTMENT_BUDGET_DEFS.find((d) => d.id === dept);
-        this.renderCityHall();
-        this.deps.onStateMutated(`${deptDef?.label ?? dept} budget set to ${pct}%.`, 'click');
-      });
-    }
-
+    // [review-fix] The old flat tax slider and the old department sliders were removed from City Hall: City Budget (budgetPanel.ts) is the one place.
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
       toggle.addEventListener('change', () => {
@@ -876,6 +909,13 @@ export class ModalsController {
       if (state.setDistrictSpecialization(activeId, spec)) {
         this.renderCityHall();
         this.deps.onStateMutated(`District specialization updated.`, 'click');
+      } else {
+        // [feat-district-identity] a newer specialty with a requirement: put the picker back and say what is missing
+        const dist = state.districts.find((d) => d.id === activeId);
+        const why = dist ? districtSpecBlocker(state, dist, state.getChosenCiv(), spec) : null;
+        this.renderCityHall();
+        if (why) this.districtSpecHint.textContent = why;
+        // [/feat-district-identity]
       }
     });
 
@@ -921,6 +961,20 @@ export class ModalsController {
         );
       }
     });
+
+// [feat-budget-emergency]
+    bindBudgetPanel(
+      this.cityBudgetBody,
+      {
+        getState: () => this.deps.getState(),
+        onChanged: (message, good) => {
+          this.renderCityHall();
+          this.deps.onStateMutated(message, good ? 'blessing' : 'click');
+        },
+      },
+      this.cityLoansFold
+    );
+    // [/feat-budget-emergency]
 
     this.cityFinanceBody?.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
@@ -1444,13 +1498,6 @@ export class ModalsController {
     const econ = computeEconomyBreakdown(state, chosen);
     const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });
     const sys = econ.systems;
-    const taxRate = Math.max(4, Math.min(16, Math.round(chosen.taxRate ?? 9)));
-    const taxTierLabel =
-      taxRate <= 6
-        ? 'Low Stimulus (Fast Growth)'
-        : taxRate <= 11
-          ? 'Balanced Standard'
-          : 'High Revenue (Slower Growth)';
 
     this.cityAppealBadge.textContent = `${attract.tierLabel} · ${attract.score}/100`;
     const moveInPhrase =
@@ -1498,36 +1545,6 @@ export class ModalsController {
         </li>`
       )
       .join('');
-
-    this.cityCivName.textContent = chosen.name;
-    this.cityTaxSlider.value = String(taxRate);
-    this.cityTaxSlider.style.setProperty('--attr-min', this.cityTaxSlider.min || '4');
-    this.cityTaxSlider.style.setProperty('--attr-max', this.cityTaxSlider.max || '16');
-    this.cityTaxSlider.style.setProperty('--control-value', String(taxRate));
-    this.cityTaxSlider.setAttribute(
-      'aria-valuetext',
-      `${taxRate}% — ${taxTierLabel} (+${sys.taxGoldPerTick.toFixed(1)} gold/tick)`
-    );
-    this.cityTaxOutput.textContent = `${taxRate}%`;
-    this.cityTaxHint.textContent = `${taxTierLabel} · +${sys.taxGoldPerTick.toFixed(1)} 🪙/t tax · -${sys.ordinanceUpkeepPerTick.toFixed(1)} 🪙/t ordinances & budget · -${sys.foodConsumedPerTick.toFixed(1)} 🌾/t food · Shortages: ${sys.unroadedBuildings} road · ${sys.unwateredBuildings} water · ${sys.unpoweredBuildings} power`;
-
-    const budget = { ...createDefaultBudget(), ...(chosen.budget ?? {}) };
-    for (const def of DEPARTMENT_BUDGET_DEFS) {
-      const pct = budget[def.id];
-      const slider = document.getElementById(`dept-slider-${def.id}`) as HTMLInputElement | null;
-      const output = document.getElementById(`dept-out-${def.id}`) as HTMLOutputElement | null;
-      if (slider) {
-        slider.value = String(pct);
-        slider.style.setProperty('--attr-min', slider.min || '50');
-        slider.style.setProperty('--attr-max', slider.max || '150');
-        slider.style.setProperty('--control-value', String(pct));
-        const tierDesc = pct < 90 ? 'Austerity funding' : pct > 110 ? 'Expanded funding' : 'Standard funding';
-        slider.setAttribute('aria-valuetext', `${pct}% — ${tierDesc} for ${def.label}`);
-      }
-      if (output) {
-        output.textContent = `${pct}%`;
-      }
-    }
 
     this.renderHistoryChart(state, chosen.name, sys.avgLandValue, sys.avgPollution, sys.avgTraffic, sys.transitPct);
 
@@ -1725,6 +1742,10 @@ export class ModalsController {
       this.cityTransitBody.innerHTML = `${splitHtml}${linesHtml}`;
     }
 
+    // [feat-budget-emergency]
+    renderBudgetPanel(this.cityBudgetBody, state, this.cityLoansFold);
+    // [/feat-budget-emergency]
+
     if (this.cityFinanceBody) {
       const rating = chosen.creditRating ?? computeCreditRating(chosen, sys);
       const bonds = chosen.bonds ?? [];
@@ -1739,7 +1760,11 @@ export class ModalsController {
           const def = BOND_TIERS[tier];
           const effRate = getEffectiveBondInterestPct(state, chosen, tier, sys);
           const disabled = rating === 'Junk' || bonds.length >= 3;
-          return `<button type="button" class="secondary-btn" data-bond-issue="${tier}" ${disabled ? 'disabled' : ''}>🏦 +${def.principal}🪙 (${effRate}% · ${def.totalTicks}t)</button>`;
+          // [review-fix] preview before the click: the rating the city would have after this loan (same rule as the real issue)
+          const after = disabled ? null : ratingAfterBondTier(state, chosen, sys, tier);
+          const cls = after === null ? '' : after === 'Junk' ? ' bond-preview--bad' : ratingDrops(rating, after) ? ' bond-preview--drop' : '';
+          const previewTxt = after === null ? '' : ratingAfterText(rating, after);
+          return `<button type="button" class="secondary-btn bond-btn" data-bond-issue="${tier}" ${disabled ? 'disabled' : ''} title="${esc(previewTxt)}"><span class="bond-btn-main">🏦 +${def.principal}🪙 (${effRate}% interest over ${esc(describeCalendarSpan(def.totalTicks, state.paceYearTicks))})</span>${previewTxt ? `<span class="bond-preview${cls}">${esc(previewTxt)}</span>` : ''}</button>`;
         })
         .join('');
       const bondsHtml =
@@ -1766,6 +1791,7 @@ export class ModalsController {
               })
               .join('')
           : '<div class="insp-k" style="margin-top:4px;">No active municipal bonds. Treasury debt is 0🪙.</div>';
+      // [review-fix] the three sector taxes live in City Budget > Taxes only; this card keeps just the land-value tax
       const mkTaxCtrl = (label: string, field: keyof TaxPolicy, val: number) => `
         <span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;">
           <span class="insp-k">${esc(label)}: <strong>${val}%</strong></span>
@@ -1782,13 +1808,10 @@ export class ModalsController {
         </div>
         <div class="regional-card" style="margin-bottom:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <strong>📊 Split Sector &amp; Land-Value Tax (LVT)</strong>
-            <span class="insp-k">Yield: <strong>+${sys.taxGoldPerTick.toFixed(1)}🪙/t</strong></span>
+            <strong>🗺️ Land-Value Tax (LVT)</strong>
+            <span class="insp-k">Home, shop and factory tax rates are set under Taxes, above.</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
-            ${mkTaxCtrl('🏠 Res', 'residentialTaxPct', taxPol.residentialTaxPct)}
-            ${mkTaxCtrl('🏪 Com', 'commercialTaxPct', taxPol.commercialTaxPct)}
-            ${mkTaxCtrl('🏭 Ind', 'industrialTaxPct', taxPol.industrialTaxPct)}
             ${mkTaxCtrl('🗺️ LVT', 'landValueTaxPct', taxPol.landValueTaxPct)}
           </div>
         </div>
@@ -4053,6 +4076,20 @@ export class ModalsController {
 
       ${this.renderSavedGamesSection(state)}
 
+      <!-- [review-fix] new-world picker moved up, right under Saved Games and above the pacing, crisis, calendar and scenario sections, so it is not buried at the bottom -->
+      <section class="modal-section">
+        <h3>Generate New ${MAP_SIZE}×${MAP_SIZE} World (${(MAP_SIZE * MAP_SIZE).toLocaleString()} Tiles)</h3>
+        <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-bottom:6px;" title="Untick for pure city building: your civilization alone, no computer players. Barbarian raids follow the Raids switch under Crises.">
+          <input type="checkbox" id="chk-new-world-rivals" ${newWorldRivals ? 'checked' : ''} />
+          <span>⚔️ Rival civilizations (computer players) on the maps below</span>
+        </label>
+        <div class="preset-grid">
+          <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
+          ${renderPresetCards() /* [feat-worldgen-terraform] picker with map thumbnails */}
+        </div>
+        <button type="button" id="btn-reroll-world-seed" class="mini-btn" style="margin-top:6px;" title="Roll a new map shape for every preset">🎲 New map shapes</button>
+      </section>
+
       <section class="modal-section">
         <h3>🛡️ Warfare &amp; Threat Pacing Mode</h3>
         ${
@@ -4134,20 +4171,6 @@ export class ModalsController {
         </div>
       </section>
 
-      <section class="modal-section">
-        <h3>Generate New ${MAP_SIZE}×${MAP_SIZE} World (${(MAP_SIZE * MAP_SIZE).toLocaleString()} Tiles)</h3>
-        <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-bottom:6px;" title="Untick for pure city building: your civilization alone, no computer players. Barbarian raids follow the Raids switch under Crises.">
-          <input type="checkbox" id="chk-new-world-rivals" ${newWorldRivals ? 'checked' : ''} />
-          <span>⚔️ Rival civilizations (computer players) on the maps below</span>
-        </label>
-        <div class="preset-grid">
-          <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
-          <button type="button" class="secondary-btn" data-preset="living_pantheon">🏛️ Pantheon Valley (Bustling Start)</button>
-          <button type="button" class="secondary-btn" data-preset="archipelago_realms">🏝️ Sunlit Archipelago</button>
-          <button type="button" class="secondary-btn" data-preset="twin_continents">🌉 Twin Continents</button>
-          <button type="button" class="secondary-btn" data-preset="volcanic_caldera">🌋 Caldera of Fire</button>
-        </div>
-      </section>
 
     `;
 
@@ -4236,13 +4259,22 @@ export class ModalsController {
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const preset = btn.dataset.preset as MapPreset;
-        const seed = Math.floor(Date.now() % 100000);
+        const seed = pickerSeed; // [feat-worldgen-terraform] the seed the thumbnail showed
         const next = new WorldState(preset, seed, false, { rivals: newWorldRivals });
         next.setYearLengthTicks(keepYearLength);
+        rerollPickerSeed(); // [feat-worldgen-terraform] next time the picker opens it shows fresh shapes
         this.deps.replaceState(next, preset);
         void closeTopLayer(this.worldDialog);
       });
     });
+
+    // [feat-worldgen-terraform]
+    paintPresetThumbs(this.worldBody);
+    document.getElementById('btn-reroll-world-seed')?.addEventListener('click', () => {
+      rerollPickerSeed();
+      paintPresetThumbs(this.worldBody);
+    });
+    // [/feat-worldgen-terraform]
 
     this.wireSavedGames();
   }

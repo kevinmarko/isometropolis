@@ -24,6 +24,9 @@ import { emitRailTrackTile, emitTunnelPortalTile } from './roads/tunnelsRail.ts'
 import { emitTramwayTile } from './roads/tramway.ts';
 import { emitOverpassDeck } from './roads/overpassDeck.ts';
 import { isOverpassTile } from './roads/overpassGeometry.ts';
+// [feat-infra-lighting]
+import { emitInfraLighting } from './roads/infraLighting.ts';
+// [/feat-infra-lighting]
 
 export {
   buildRoadSpline,
@@ -118,6 +121,10 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
           emitElRailViaductTile(ctx, tx, ty, t);
         }
       }
+
+      // [feat-infra-lighting]
+      emitInfraLighting(ctx, tx, ty, t);
+      // [/feat-infra-lighting]
     }
   }
 }

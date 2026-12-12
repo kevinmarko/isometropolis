@@ -162,6 +162,12 @@ export interface IncidentFxPlan {
 }
 
 export function planIncidentFx(inc: FxIncident): IncidentFxPlan {
+  // [feat-budget-emergency]
+  // Power cuts, floods and medical calls draw their own effects (planHazardFx): no flames, tape or suspect.
+  if (isHazardFxKind(inc.kind)) {
+    return { flames: 0, embers: 0, smoke: 0, steam: 0, spray: false, beacon: false, tape: false, suspect: 'none' };
+  }
+  // [/feat-budget-emergency]
   if (inc.kind === 'fire') {
     return {
       flames: flameCount(inc),
@@ -427,3 +433,64 @@ export function suspectPose(
 export function beaconRedPhase(timeSec: number, id = 0): boolean {
   return Math.sin(timeSec * 12.5 + id * 1.3) > 0;
 }
+
+// [feat-budget-emergency]
+// ---------------------------------------------------------------------------------------------------------------
+// Civic hazards: flood (water tint patch + ripples), blackout (dark patch, stuttering lights, sparks), medical (a
+// small hovering red-cross marker). Intensity follows the phase like the fire: full while unanswered, shrinking as
+// the crew works, fading after it is resolved.
+
+export type HazardFxKind = 'blackout' | 'flood' | 'medical';
+
+export function isHazardFxKind(kind: CityIncident['kind']): kind is HazardFxKind {
+  return kind === 'blackout' || kind === 'flood' || kind === 'medical';
+}
+
+const SEV_HAZARD = [0, 0.55, 0.8, 1] as const;
+
+/** 0..1 strength of a hazard's ground effect (flood water, blackout darkness, medical marker). 0 for fires and crimes. */
+export function hazardIntensity(inc: FxIncident): number {
+  if (!isHazardFxKind(inc.kind)) return 0;
+  const base = SEV_HAZARD[inc.severity] ?? SEV_HAZARD[1];
+  if (inc.kind === 'medical') return inc.phase === 'resolved' ? resolvedFade(inc) : 1;
+  if (inc.phase === 'active') return base;
+  if (inc.phase === 'on_scene') return base * (1 - 0.85 * clamp01(inc.progress));
+  return base * 0.15 * resolvedFade(inc);
+}
+
+export interface HazardFxPlan {
+  kind: HazardFxKind;
+  intensity: number;
+  /** Flood water or blackout darkness laid flat over the lot and its street. */
+  patch: boolean;
+  /** Expanding rings on the flood water. */
+  ripples: number;
+  /** Sparks at the blown transformer (blackout, while unrepaired). */
+  sparks: number;
+  /** Hovering red-cross marker (medical). */
+  marker: boolean;
+}
+
+export function planHazardFx(inc: FxIncident): HazardFxPlan | null {
+  if (!isHazardFxKind(inc.kind)) return null;
+  const k = hazardIntensity(inc);
+  return {
+    kind: inc.kind,
+    intensity: k,
+    patch: inc.kind !== 'medical' && k > 0.02,
+    ripples: inc.kind === 'flood' && k > 0.02 ? Math.min(4, Math.ceil(4 * k)) : 0,
+    sparks: inc.kind === 'blackout' ? (inc.phase === 'active' ? 3 : inc.phase === 'on_scene' ? 2 : 0) : 0,
+    marker: inc.kind === 'medical' && k > 0.02,
+  };
+}
+
+/**
+ * 0 or 0.25..1: whether the lights in a blacked-out block flicker back on this instant (short stutters at random-
+ * looking but deterministic moments, never steady).
+ */
+export function blackoutFlicker(timeSec: number, id: number): number {
+  const step = Math.floor(timeSec * 9);
+  const h = fxHash(id, step, 91);
+  return h > 0.82 ? 0.25 + 0.75 * fxHash(id, step, 92) : 0;
+}
+// [/feat-budget-emergency]

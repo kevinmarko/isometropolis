@@ -163,6 +163,11 @@
           <button type="button" id="btn-arch-catalog" class="nav-btn" title="Architecture Catalog: every building design, and which ones your city shows">
             <span aria-hidden="true">📚</span> Catalog
           </button>
+          <!-- [feat-blueprints] -->
+          <button type="button" id="btn-blueprints" class="nav-btn" title="Blueprints: copy a block of your city and stamp copies of it elsewhere">
+            <span aria-hidden="true">📐</span> Blueprints
+          </button>
+          <!-- [/feat-blueprints] -->
           <button type="button" id="btn-photo-mode" class="nav-btn" aria-pressed="false" title="Isometric Postcard Photo Mode (Shift+C)">
             <span aria-hidden="true">📷</span> Photo
           </button>
@@ -473,6 +478,9 @@
                   <button type="button" data-bridge-kind="drawbridge" aria-pressed="false" title="Bascule Drawbridge (Age II+, road only)">🌉 Drawbridge</button>
                   <button type="button" data-bridge-kind="steel_truss" aria-pressed="false" title="Steel Truss (Age II+, deep water)">🔩 Steel Truss</button>
                   <button type="button" data-bridge-kind="steel_arch" aria-pressed="false" title="Harbour Steel Through-Arch (Age II+, deep water, road &amp; rail)">🌈 Steel Arch</button>
+                  <!-- [feat-infra-lighting] -->
+                  <button type="button" data-bridge-kind="tied_arch" aria-pressed="false" title="Tied-Arch Bowstring Bridge (Age III, deep water, max 20 tiles, road &amp; rail, night LED show)">🏹 Tied Arch</button>
+                  <!-- [/feat-infra-lighting] -->
                   <button type="button" data-bridge-kind="cantilever_truss" aria-pressed="false" title="Forth Cantilever Steel Truss (Age II+, deep water, road &amp; rail)">🏗️ Cantilever</button>
                   <button type="button" data-bridge-kind="suspension" aria-pressed="false" title="Suspension Bridge (Age II+, deep water)">🌁 Suspension</button>
                   <button type="button" data-bridge-kind="cable_stayed" aria-pressed="false" title="Cable-Stayed Harp Span (Age III, deep water, road &amp; rail)">⛵ Cable-Stayed</button>
@@ -762,6 +770,28 @@
                   <span class="t-ico" aria-hidden="true">🗺️</span><span class="t-lbl">Tour Loop</span>
                 </button>
               </div>
+              <!-- [feat-aviation] modular airport pieces -->
+              <details class="smart-subpalette">
+                <summary>🛬 Build an Airport Piece by Piece (5)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Modular airport pieces" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_airfield" aria-pressed="false" title="Airfield (4×2, Age II+): runway, taxiway, windsock and apron. Costs 16 wood, 22 stone, 28 gold. Needs a road next to it and power. Add a Control Tower and a Terminal beside it to grow a regional airport.">
+                    <span class="t-ico" aria-hidden="true">🛬</span><span class="t-lbl">Airfield 4×2</span>
+                  </button>
+                  <button type="button" data-tool="civ_control_tower" aria-pressed="false" title="Control Tower (Age II+): costs 8 wood, 14 stone, 16 gold. Build it touching an Airfield, with power.">
+                    <span class="t-ico" aria-hidden="true">🗼</span><span class="t-lbl">Tower</span>
+                  </button>
+                  <button type="button" data-tool="civ_air_terminal" aria-pressed="false" title="Airport Terminal (2×1, Age II+): costs 14 wood, 18 stone, 24 gold. Build it touching an Airfield, with power. Tower + 1 terminal = regional airport.">
+                    <span class="t-ico" aria-hidden="true">🛄</span><span class="t-lbl">Terminal 2×1</span>
+                  </button>
+                  <button type="button" data-tool="civ_hangar" aria-pressed="false" title="Aircraft Hangar (Age II+): costs 10 wood, 10 stone, 12 gold. Build it touching an Airfield, with power. Needed for an international airport.">
+                    <span class="t-ico" aria-hidden="true">🏗️</span><span class="t-lbl">Hangar</span>
+                  </button>
+                  <button type="button" data-tool="civ_jet_bridge" aria-pressed="false" title="Jet Bridge (Age III+): costs 6 wood, 10 stone, 18 gold. Build it touching a Terminal. With 2 terminals and a hangar the airport becomes international.">
+                    <span class="t-ico" aria-hidden="true">🌉</span><span class="t-lbl">Jet Bridge</span>
+                  </button>
+                </div>
+              </details>
+              <!-- [/feat-aviation] -->
               <details class="smart-subpalette">
                 <summary>🎢 Resorts, Zoos &amp; Theme Parks (8)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Resorts, zoos and theme park attractions" aria-controls="city-canvas" class="tool-group">
@@ -837,7 +867,7 @@
                 <span>⚡ Pantheon &amp; Earth</span>
                 <button type="button" class="close-x" popovertarget="flyout-miracles" popovertargetaction="hide" aria-label="Close Pantheon flyout">✕</button>
               </div>
-              <div class="density-picker-card">
+              <div class="density-picker-card" id="earthworks-brush-card">
                 <span class="density-picker-lbl">Earthworks Brush Radius</span>
                 <div id="brush-size-toolbar" class="hud-toolbar density-btns" role="toolbar" focusgroup="toolbar wrap" aria-label="Terraform brush size">
                   <button type="button" data-brush-size="1" aria-pressed="true">1×1</button>
@@ -850,7 +880,7 @@
                 <button type="button" data-tool="lower_land" aria-pressed="false" title="Lower terrain / carve water (8⚡)"><span class="t-ico">🌊</span><span class="t-lbl">Lower</span></button>
                 <button type="button" data-tool="level_terrain" aria-pressed="false" title="Level terrain plateau to center elevation (8⚡)"><span class="t-ico">📏</span><span class="t-lbl">Level</span></button>
                 <button type="button" data-tool="smooth_slope" aria-pressed="false" title="Smooth terraced hillslopes (6⚡)"><span class="t-ico">〰️</span><span class="t-lbl">Smooth</span></button>
-                <button type="button" data-tool="carve_river" aria-pressed="false" title="Carve flowing river &amp; cliff waterfalls (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">River</span></button>
+                <button type="button" data-tool="carve_river" aria-pressed="false" title="Flowing river with cliff waterfalls (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">River</span></button>
                 <button type="button" data-tool="rain_cloud" aria-pressed="false" title="Summon Rain Cloud (C)"><span class="t-ico">🌧️</span><span class="t-lbl">Rain</span></button>
               </div>
               <details class="smart-subpalette">
@@ -866,6 +896,23 @@
                   <button type="button" data-tool="summon_avatar" aria-pressed="false" title="Divine Avatar (L)"><span class="t-ico">🪽</span><span class="t-lbl">Avatar</span></button>
                 </div>
               </details>
+              <!-- [feat-worldgen-terraform] Sculpt brushes: width and strength sliders drive all four -->
+              <details class="smart-subpalette">
+                <summary>🎨 Sculpt Brushes (4)</summary>
+                <div class="density-picker-card sculpt-sliders">
+                  <label class="density-picker-lbl" for="sculpt-radius">Brush width <output id="sculpt-radius-out">3</output> tiles</label>
+                  <input type="range" id="sculpt-radius" min="1" max="8" step="1" value="3" aria-label="Sculpt brush width in tiles" />
+                  <label class="density-picker-lbl" for="sculpt-strength">Strength <output id="sculpt-strength-out">60</output>%</label>
+                  <input type="range" id="sculpt-strength" min="10" max="100" step="5" value="60" aria-label="Sculpt brush strength in percent" />
+                </div>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Sculpt brushes" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="sculpt_river" aria-pressed="false" title="Carve a river: drag it as wide as the Sculpt brush width (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">Carve River</span></button>
+                  <button type="button" data-tool="sculpt_cliff" aria-pressed="false" title="Raise a sheer ledge left of your drag, or a mesa on one click (12⚡)"><span class="t-ico">🧗</span><span class="t-lbl">Cliff</span></button>
+                  <button type="button" data-tool="sculpt_beach" aria-pressed="false" title="Turn the shore into sand and fill shallows (6⚡)"><span class="t-ico">🏖️</span><span class="t-lbl">Make Beach</span></button>
+                  <button type="button" data-tool="sculpt_smooth" aria-pressed="false" title="Ease steep steps without moving the shoreline (6⚡)"><span class="t-ico">〰️</span><span class="t-lbl">Soften Land</span></button>
+                </div>
+              </details>
+              <!-- [/feat-worldgen-terraform] -->
               <details class="smart-subpalette">
                 <summary>🌋 Wrath &amp; Mythic Bosses (7)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Wrath and mythic bosses" aria-controls="city-canvas" class="tool-group">
@@ -1403,109 +1450,7 @@
           ></ul>
         </section>
 
-        <section class="modal-section">
-          <div class="slider-header">
-            <label for="city-tax-slider">Municipal Tax Rate (<span id="city-civ-name">Solaris</span>)</label>
-            <output id="city-tax-output" for="city-tax-slider" class="tax-output">9%</output>
-          </div>
-          <input
-            type="range"
-            id="city-tax-slider"
-            class="brand-slider"
-            min="4"
-            max="16"
-            step="1"
-            value="9"
-            aria-valuetext="9% — Balanced Standard"
-            style="--attr-min: 4; --attr-max: 16; --control-value: 9;"
-          />
-          <p id="city-tax-hint" class="city-subhint">Balanced civic levy · +0.0🪙/t tax · -0.0🪙/t ordinances</p>
-        </section>
-
-        <section class="modal-section">
-          <h3>Department Funding Allocations (50%–150%)</h3>
-          <div class="dept-budget-grid">
-            <div class="meter-card">
-              <div class="slider-header">
-                <label for="dept-slider-roadsTransit">🚌 Roads &amp; Transit</label>
-                <output id="dept-out-roadsTransit" for="dept-slider-roadsTransit" class="tax-output">100%</output>
-              </div>
-              <input
-                type="range"
-                id="dept-slider-roadsTransit"
-                class="brand-slider"
-                min="50"
-                max="150"
-                step="5"
-                value="100"
-                data-budget-dept="roadsTransit"
-                aria-valuetext="100% — Standard street &amp; transit funding"
-                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
-              />
-              <p class="city-subhint">Scales street capacity &amp; transit performance.</p>
-            </div>
-
-            <div class="meter-card">
-              <div class="slider-header">
-                <label for="dept-slider-firePolice">🚒 Fire &amp; Safety</label>
-                <output id="dept-out-firePolice" for="dept-slider-firePolice" class="tax-output">100%</output>
-              </div>
-              <input
-                type="range"
-                id="dept-slider-firePolice"
-                class="brand-slider"
-                min="50"
-                max="150"
-                step="5"
-                value="100"
-                data-budget-dept="firePolice"
-                aria-valuetext="100% — Standard fire &amp; precinct coverage"
-                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
-              />
-              <p class="city-subhint">Scales Fire Station &amp; Precinct protection radii.</p>
-            </div>
-
-            <div class="meter-card">
-              <div class="slider-header">
-                <label for="dept-slider-educationHealth">🎓 Schools &amp; Health</label>
-                <output id="dept-out-educationHealth" for="dept-slider-educationHealth" class="tax-output">100%</output>
-              </div>
-              <input
-                type="range"
-                id="dept-slider-educationHealth"
-                class="brand-slider"
-                min="50"
-                max="150"
-                step="5"
-                value="100"
-                data-budget-dept="educationHealth"
-                aria-valuetext="100% — Standard education &amp; clinic funding"
-                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
-              />
-              <p class="city-subhint">Scales School/University reach &amp; Hospital health.</p>
-            </div>
-
-            <div class="meter-card">
-              <div class="slider-header">
-                <label for="dept-slider-utilities">⚡ Water &amp; Power</label>
-                <output id="dept-out-utilities" for="dept-slider-utilities" class="tax-output">100%</output>
-              </div>
-              <input
-                type="range"
-                id="dept-slider-utilities"
-                class="brand-slider"
-                min="50"
-                max="150"
-                step="5"
-                value="100"
-                data-budget-dept="utilities"
-                aria-valuetext="100% — Standard utility &amp; sanitation funding"
-                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
-              />
-              <p class="city-subhint">Scales grid power output &amp; recycling radius.</p>
-            </div>
-          </div>
-        </section>
+        <!-- [review-fix] The old flat "Municipal Tax Rate" slider and the old "Department Funding Allocations" sliders were removed: City Budget (below) is the one place for taxes and funding. -->
 
         <section class="modal-section">
           <h3>Multi-Year City History Trends</h3>
@@ -1609,10 +1554,19 @@
           <div id="city-transit-manager-body"></div>
         </section>
 
-        <section class="modal-section" id="city-finance-section">
-          <h3>Municipal Bonds &amp; Credit Rating</h3>
-          <div id="city-finance-body"></div>
+        <!-- [feat-budget-emergency] [review-fix] one City Budget group: month summary first, then Taxes and Service funding folds (drawn into #city-budget-body), then the Loans and bonds fold below -->
+        <section class="modal-section" id="city-budget-section">
+          <h3>City Budget: Taxes, Service Funding, Loans &amp; Bonds</h3>
+          <div id="city-budget-body"></div>
+          <details class="budget-fold" id="city-loans-fold" data-fold="loans">
+            <summary><span class="budget-fold-title">Loans and bonds</span> <span class="budget-fold-sum insp-k" data-loans-summary></span></summary>
+            <div class="budget-fold-body">
+              <div data-budget-bonds></div>
+              <div id="city-finance-body"></div>
+            </div>
+          </details>
         </section>
+        <!-- [/feat-budget-emergency] -->
 
         <section class="modal-section" id="city-regional-section">
           <h3>Maritime Exports, Borders &amp; Cross-Civ Economy</h3>
@@ -1651,6 +1605,12 @@
                   <option value="tourism_leisure">Tourism &amp; Leisure Quarter (+30% Commerce)</option>
                   <option value="nightlife_quarter">🌃 Nightlife &amp; Neon Quarter (zoned commercial fills with venues)</option>
                   <option value="university_campus">🎓 University &amp; College Campus (+25% Lore &amp; Campus Synergy)</option>
+                  <!-- [feat-district-identity] -->
+                  <option value="arts_district">🎨 Arts District (Age II+: culture, cafes, tourism)</option>
+                  <option value="financial_district">🏦 Financial District (Age II+: banks, offices, busier streets)</option>
+                  <option value="historic_waterfront">⚓ Historic Waterfront (needs water nearby: heritage, ferries, 2-storey cap)</option>
+                  <option value="night_market">🏮 Night Market (Age II+: evening income, noisier)</option>
+                  <!-- [/feat-district-identity] -->
                 </select>
               </div>
               <div>

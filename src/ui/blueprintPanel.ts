@@ -1,0 +1,475 @@
+/**
+ * The Blueprints panel (top bar, "Blueprints"): the player's saved library of city blocks.
+ *
+ * - `BlueprintLibrary` is the storage: a list of blueprints kept in `localStorage` (every access wrapped in try/catch,
+ *   because browsers can throw on it) and exported / imported as versioned JSON. No DOM, so it is unit-tested.
+ * - `BlueprintPanel` is the dialog on top of it: capture a new block, name it, then stamp, rename, delete, export, import.
+ *
+ * The library is the player's own, not part of the world save (docs/features/blueprints.md).
+ */
+import {
+  MAX_NAME_LENGTH,
+  blueprintToJson,
+  cloneBlueprint,
+  parseBlueprint,
+  stampCost,
+  type Blueprint,
+  type BlueprintAxis,
+  type BlueprintCaptureResult,
+} from '../sim/blueprints.ts';
+
+/** The part of `Storage` the library uses. */
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export const LIBRARY_STORAGE_KEY = 'isometropolis.blueprints';
+export const LIBRARY_FORMAT = 'isometropolis-blueprints';
+export const LIBRARY_VERSION = 1;
+export const MAX_LIBRARY_SIZE = 60;
+/** Longest text the importer will read (a full 60-blueprint library is far below this). */
+export const MAX_IMPORT_CHARS = 2_000_000;
+
+/** `localStorage`, or null when the browser blocks it (reading the property itself can throw). */
+export function browserStorage(): StorageLike | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export interface LibraryParse {
+  blueprints: Blueprint[];
+  /** Entries that were dropped because they were damaged or from a newer game. */
+  rejected: number;
+  /** Plain-language reason when nothing usable was found. */
+  error?: string;
+}
+
+/** Read a library file (or one bare blueprint) from untrusted text. */
+export function parseLibraryJson(text: string): LibraryParse {
+  if (text.length > MAX_IMPORT_CHARS) return { blueprints: [], rejected: 0, error: 'That file is too big to be a blueprint library.' };
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { blueprints: [], rejected: 0, error: 'That is not a blueprint file (it is not valid JSON).' };
+  }
+  if (typeof data !== 'object' || data === null) return { blueprints: [], rejected: 0, error: 'That is not a blueprint file.' };
+  const rec = data as Record<string, unknown>;
+  let rawList: unknown[];
+  if (rec.format === LIBRARY_FORMAT) {
+    if (typeof rec.version === 'number' && rec.version > LIBRARY_VERSION) {
+      return { blueprints: [], rejected: 0, error: 'That file was made by a newer version of the game.' };
+    }
+    if (!Array.isArray(rec.blueprints)) return { blueprints: [], rejected: 0, error: 'That blueprint file has no blueprints in it.' };
+    rawList = rec.blueprints;
+  } else if ('cells' in rec) {
+    rawList = [data];
+  } else {
+    return { blueprints: [], rejected: 0, error: 'That is not a blueprint file.' };
+  }
+  const out: Blueprint[] = [];
+  let rejected = 0;
+  let firstError: string | undefined;
+  for (const raw of rawList.slice(0, MAX_LIBRARY_SIZE)) {
+    const r = parseBlueprint(raw);
+    if (r.ok && r.blueprint) out.push(r.blueprint);
+    else {
+      rejected++;
+      firstError ??= r.error;
+    }
+  }
+  rejected += Math.max(0, rawList.length - MAX_LIBRARY_SIZE);
+  if (out.length === 0) return { blueprints: [], rejected, error: firstError ?? 'There are no blueprints in that file.' };
+  return { blueprints: out, rejected };
+}
+
+/** The player's saved blueprints. */
+export class BlueprintLibrary {
+  private items: Blueprint[] = [];
+  /** Why the last save failed (storage blocked or full); empty when it worked. */
+  public lastSaveError = '';
+
+  constructor(
+    private readonly storage: StorageLike | null,
+    private readonly key: string = LIBRARY_STORAGE_KEY
+  ) {}
+
+  /** Read the saved library. Damaged entries are dropped, never thrown on. Returns how many were dropped. */
+  public load(): number {
+    this.items = [];
+    if (!this.storage) return 0;
+    let text: string | null = null;
+    try {
+      text = this.storage.getItem(this.key);
+    } catch {
+      return 0;
+    }
+    if (!text) return 0;
+    const parsed = parseLibraryJson(text);
+    this.items = parsed.blueprints;
+    return parsed.rejected;
+  }
+
+  /** Write the library. False (with `lastSaveError` set) when the browser refuses. */
+  public save(): boolean {
+    this.lastSaveError = '';
+    if (!this.storage) {
+      this.lastSaveError = 'This browser is not letting the game save blueprints. Use Export to keep them.';
+      return false;
+    }
+    try {
+      this.storage.setItem(this.key, this.exportJson());
+      return true;
+    } catch {
+      this.lastSaveError = 'The browser could not store the blueprints (storage is full or blocked). Use Export to keep them.';
+      return false;
+    }
+  }
+
+  public list(): Blueprint[] {
+    return this.items.map(cloneBlueprint);
+  }
+
+  public get(id: string): Blueprint | null {
+    const bp = this.items.find((b) => b.id === id);
+    return bp ? cloneBlueprint(bp) : null;
+  }
+
+  public get size(): number {
+    return this.items.length;
+  }
+
+  private uniqueId(base: string): string {
+    let id = base;
+    for (let n = 2; this.items.some((b) => b.id === id); n++) id = `${base}-${n}`;
+    return id;
+  }
+
+  /** Add a blueprint (its id is made unique). Returns null when the library is full. */
+  public add(bp: Blueprint, createdAt?: number): Blueprint | null {
+    if (this.items.length >= MAX_LIBRARY_SIZE) return null;
+    const copy = cloneBlueprint(bp);
+    copy.id = this.uniqueId(copy.id);
+    if (createdAt !== undefined) copy.createdAt = createdAt;
+    this.items.push(copy);
+    this.save();
+    return cloneBlueprint(copy);
+  }
+
+  public rename(id: string, name: string): boolean {
+    const bp = this.items.find((b) => b.id === id);
+    const clean = name.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, MAX_NAME_LENGTH);
+    if (!bp || !clean) return false;
+    bp.name = clean;
+    this.save();
+    return true;
+  }
+
+  public remove(id: string): boolean {
+    const i = this.items.findIndex((b) => b.id === id);
+    if (i < 0) return false;
+    this.items.splice(i, 1);
+    this.save();
+    return true;
+  }
+
+  /** The whole library (or the listed ids) as versioned JSON text. */
+  public exportJson(ids?: readonly string[]): string {
+    const chosen = ids ? this.items.filter((b) => ids.includes(b.id)) : this.items;
+    return JSON.stringify({
+      format: LIBRARY_FORMAT,
+      version: LIBRARY_VERSION,
+      blueprints: chosen.map((b) => JSON.parse(blueprintToJson(b)) as unknown),
+    });
+  }
+
+  /** True when a saved blueprint has exactly this shape and contents (the name, id and date do not count). */
+  // [review-fix] U1: importing the same export twice used to create a duplicate card
+  public hasSameContent(bp: Blueprint): boolean {
+    const sig = JSON.stringify(bp.cells);
+    return this.items.some((b) => b.width === bp.width && b.height === bp.height && JSON.stringify(b.cells) === sig);
+  }
+
+  /**
+   * Add the blueprints in `text` (a library file or one blueprint). Never throws; bad entries are counted.
+   * A blueprint whose contents are already in the library is skipped and counted in `duplicates`.
+   */
+  public importJson(text: string): { added: number; rejected: number; duplicates: number; error?: string } {
+    const parsed = parseLibraryJson(text);
+    if (parsed.error) return { added: 0, rejected: parsed.rejected, duplicates: 0, error: parsed.error };
+    let added = 0;
+    let duplicates = 0;
+    let rejected = parsed.rejected;
+    for (const bp of parsed.blueprints) {
+      if (this.hasSameContent(bp)) {
+        duplicates++;
+        continue;
+      }
+      if (this.add(bp)) added++;
+      else rejected++;
+    }
+    return { added, rejected, duplicates };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The dialog
+// ---------------------------------------------------------------------------------------------------------------
+
+const esc = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+export interface BlueprintPanelDeps {
+  library: BlueprintLibrary;
+  /** The player picked "Capture area": close the panel and let them drag a rectangle on the map. */
+  onStartCapture: () => void;
+  /** The player picked a blueprint to stamp (optionally as a mirrored pair across `symmetry`). */
+  onStartStamp: (bp: Blueprint, symmetry: BlueprintAxis | null) => void;
+  announce: (message: string) => void;
+  playClick?: () => void;
+}
+
+export class BlueprintPanel {
+  private dlg: HTMLDialogElement | null = null;
+  private pending: BlueprintCaptureResult | null = null;
+  private message = '';
+  /** When the dialog last opened (`performance.now()`); clicks outside it are ignored for a moment after that. */
+  private openedAt = 0;
+
+  constructor(private readonly deps: BlueprintPanelDeps) {}
+
+  private ensure(): HTMLDialogElement {
+    if (this.dlg && document.body.contains(this.dlg)) return this.dlg;
+    const d = document.createElement('dialog');
+    d.id = 'blueprint-dialog';
+    d.className = 'arch-catalog-dialog blueprint-dialog';
+    d.setAttribute('aria-labelledby', 'blueprint-title');
+    // [review-fix] U1: not closedby="any". The capture result opens from the pointerup/click that ended the drag, and the
+    // browser treated the trailing click as a click outside and light-dismissed it at once. Esc still closes it
+    // (closerequest); a click outside is handled below, and only once the dialog has been up for a moment.
+    d.setAttribute('closedby', 'closerequest');
+    d.addEventListener('click', (e) => this.onClick(e));
+    document.body.appendChild(d);
+    this.dlg = d;
+    return d;
+  }
+
+  public open(): void {
+    const d = this.ensure();
+    this.render();
+    if (!d.open) {
+      d.showModal();
+      this.openedAt = performance.now();
+    }
+  }
+
+  public close(): void {
+    this.dlg?.close();
+  }
+
+  /** Show a fresh capture so the player can name and keep it. */
+  public showCapture(result: BlueprintCaptureResult): void {
+    this.pending = result.ok ? result : null;
+    this.message = result.ok ? '' : result.summary;
+    this.open();
+  }
+
+  private render(): void {
+    const d = this.ensure();
+    const lib = this.deps.library;
+    const items = lib.list();
+    const pending = this.pending;
+    const pendingHtml =
+      pending && pending.blueprint
+        ? `<section class="bp-pending" aria-label="New blueprint">
+            <p class="ac-note">${esc(pending.summary)}</p>
+            <div class="bp-row">
+              <label for="bp-name-input">Name</label>
+              <input id="bp-name-input" type="text" maxlength="${MAX_NAME_LENGTH}" value="${esc(pending.blueprint.name)}" />
+              <button type="button" class="mini-btn" data-bp-action="save-pending">Save to library</button>
+              <button type="button" class="mini-btn" data-bp-action="discard-pending">Discard</button>
+            </div>
+          </section>`
+        : '';
+    const cards = items
+      .map((bp) => {
+        const cost = stampCost(bp);
+        const bits = [
+          cost.gold ? `${cost.gold} gold` : '',
+          cost.stone ? `${cost.stone} stone` : '',
+          cost.wood ? `${cost.wood} wood` : '',
+        ].filter(Boolean);
+        const id = esc(bp.id);
+        return `<li class="ac-card bp-card" data-bp-id="${id}">
+          <strong>${esc(bp.name)}</strong>
+          <span>${bp.width} x ${bp.height} tiles, ${bp.cells.length} filled. About ${bits.length ? bits.join(', ') : 'nothing'} on open land.</span>
+          <div class="bp-row">
+            <button type="button" class="mini-btn" data-bp-action="stamp" data-bp-id="${id}">Stamp</button>
+            <button type="button" class="mini-btn" data-bp-action="stamp-x" data-bp-id="${id}" title="Stamp it together with its mirror image on the right">Mirrored pair (left-right)</button>
+            <button type="button" class="mini-btn" data-bp-action="stamp-y" data-bp-id="${id}" title="Stamp it together with its mirror image below">Mirrored pair (top-bottom)</button>
+            <button type="button" class="mini-btn" data-bp-action="rename" data-bp-id="${id}">Rename</button>
+            <button type="button" class="mini-btn" data-bp-action="delete" data-bp-id="${id}">Delete</button>
+          </div>
+        </li>`;
+      })
+      .join('');
+    d.innerHTML = `<form method="dialog">
+      <div class="ac-head"><h2 id="blueprint-title">Blueprints</h2><button type="submit" value="" autofocus aria-label="Close blueprints">✕</button></div>
+      <p class="ac-note">Copy a block of your own city, keep it, and stamp copies elsewhere. While stamping: Q and E turn it, X and Y flip it, M stamps it with its mirror image, click builds, Esc cancels. One Undo reverses a whole stamp.</p>
+      <div class="bp-row">
+        <button type="button" class="mini-btn" data-bp-action="capture">Capture an area</button>
+        <button type="button" class="mini-btn" data-bp-action="export">Export all</button>
+        <button type="button" class="mini-btn" data-bp-action="import">Import text</button>
+        <input type="file" id="bp-file-input" accept="application/json,.json" hidden />
+      </div>
+      <p class="ac-note" id="bp-message" role="status">${esc(this.message)}</p>
+      ${pendingHtml}
+      <textarea id="bp-json-box" class="bp-json" rows="3" placeholder="Export puts your blueprints here as text. To import, paste a blueprint file here and press Import text, or pick a file." aria-label="Blueprint file text"></textarea>
+      <ul class="ac-grid" id="bp-list">${cards || '<li class="ac-empty">No blueprints yet. Capture an area to make one.</li>'}</ul>
+    </form>`;
+    const file = d.querySelector<HTMLInputElement>('#bp-file-input');
+    if (file) {
+      file.onchange = () => {
+        const f = file.files?.[0];
+        if (!f) return;
+        if (f.size > MAX_IMPORT_CHARS) {
+          this.say('That file is too big to be a blueprint library.');
+          return;
+        }
+        f.text().then(
+          (text) => this.doImport(text),
+          () => this.say('That file could not be read.')
+        );
+      };
+    }
+  }
+
+  private say(msg: string): void {
+    this.message = msg;
+    const el = this.dlg?.querySelector<HTMLElement>('#bp-message');
+    if (el) el.textContent = msg;
+    this.deps.announce(msg);
+  }
+
+  private doImport(text: string): void {
+    const res = this.deps.library.importJson(text);
+    if (res.error) {
+      this.say(res.error);
+      return;
+    }
+    // [review-fix] U1: say when copies were skipped because the library already holds them
+    const dupNote = res.duplicates
+      ? res.added === 0
+        ? ` ${res.duplicates === 1 ? 'That blueprint is' : `Those ${res.duplicates} blueprints are`} already in your library, so nothing new was added.`
+        : ` ${res.duplicates} already in your library ${res.duplicates === 1 ? 'was' : 'were'} skipped.`
+      : '';
+    this.message = `Imported ${res.added} blueprint${res.added === 1 ? '' : 's'}.${dupNote}${res.rejected ? ` ${res.rejected} could not be used.` : ''}${
+      this.deps.library.lastSaveError ? ` ${this.deps.library.lastSaveError}` : ''
+    }`;
+    this.render();
+    this.deps.announce(this.message);
+  }
+
+  private onClick(e: MouseEvent): void {
+    // [review-fix] U1: a click on the backdrop (outside the box) closes the dialog, but never within 400 ms of it opening
+    const d = this.dlg;
+    if (d && e.target === d) {
+      const r = d.getBoundingClientRect();
+      const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      if (outside && performance.now() - this.openedAt > 400) this.close();
+      return;
+    }
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-bp-action]');
+    if (!btn) return;
+    const action = btn.dataset.bpAction;
+    const id = btn.dataset.bpId ?? '';
+    const lib = this.deps.library;
+    this.deps.playClick?.();
+    switch (action) {
+      case 'capture':
+        this.close();
+        this.deps.onStartCapture();
+        break;
+      case 'save-pending': {
+        const pending = this.pending?.blueprint;
+        if (!pending) break;
+        const input = this.dlg?.querySelector<HTMLInputElement>('#bp-name-input');
+        const name = (input?.value ?? pending.name).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, MAX_NAME_LENGTH);
+        const saved = lib.add({ ...cloneBlueprint(pending), name: name || pending.name }, Date.now());
+        if (!saved) {
+          this.say('The library is full. Delete a blueprint first.');
+          break;
+        }
+        this.pending = null;
+        this.message = `Saved "${saved.name}".${lib.lastSaveError ? ` ${lib.lastSaveError}` : ''}`;
+        this.render();
+        this.deps.announce(this.message);
+        break;
+      }
+      case 'discard-pending':
+        this.pending = null;
+        this.message = '';
+        this.render();
+        break;
+      case 'stamp':
+      case 'stamp-x':
+      case 'stamp-y': {
+        const bp = lib.get(id);
+        if (!bp) break;
+        this.close();
+        this.deps.onStartStamp(bp, action === 'stamp-x' ? 'x' : action === 'stamp-y' ? 'y' : null);
+        break;
+      }
+      case 'rename': {
+        const bp = lib.get(id);
+        if (!bp) break;
+        const next = window.prompt('Name this blueprint', bp.name);
+        if (next !== null && lib.rename(id, next)) {
+          this.message = 'Renamed.';
+          this.render();
+        }
+        break;
+      }
+      case 'delete': {
+        const bp = lib.get(id);
+        if (bp && window.confirm(`Delete "${bp.name}"? This cannot be undone.`)) {
+          lib.remove(id);
+          this.message = 'Deleted.';
+          this.render();
+        }
+        break;
+      }
+      case 'export': {
+        const text = lib.exportJson();
+        const box = this.dlg?.querySelector<HTMLTextAreaElement>('#bp-json-box');
+        if (box) box.value = text;
+        try {
+          const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'isometropolis-blueprints.json';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+        } catch {
+          // Downloads can be blocked; the text box still holds the file.
+        }
+        this.say(`Exported ${lib.size} blueprint${lib.size === 1 ? '' : 's'}. The text is in the box below if the download was blocked.`);
+        break;
+      }
+      case 'import': {
+        const box = this.dlg?.querySelector<HTMLTextAreaElement>('#bp-json-box');
+        const text = box?.value.trim() ?? '';
+        if (text) this.doImport(text);
+        else this.dlg?.querySelector<HTMLInputElement>('#bp-file-input')?.click();
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}

@@ -1,0 +1,85 @@
+/* [review-fix] U2: City Hall budget folds, bond previews, inspector alerts, sculpt flyout and world dialog fixes.
+   Selectors are prefixed with an id or body so they win over style.css regardless of import order. */
+
+/* ---- City Hall: one City Budget group ------------------------------------------------------------------------ */
+#city-dialog .budget-summary { margin-bottom: 8px; }
+#city-dialog .budget-lines { display: grid; gap: 2px; margin-top: 6px; }
+#city-dialog .budget-line { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+#city-dialog .budget-line em { font-style: normal; color: var(--text-muted); font-size: 12px; }
+#city-dialog .budget-line--warn { color: #fbbf24; font-style: italic; opacity: 0.92; }
+#city-dialog .budget-line--warn strong { color: #fbbf24; }
+#city-dialog .budget-line--net { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--border-subtle); }
+#city-dialog .budget-footnote { margin-top: 6px; }
+#city-dialog .budget-notes { margin: 6px 0 0 16px; padding: 0; }
+#city-dialog .budget-row { margin-top: 8px; }
+
+#city-dialog details.budget-fold {
+  margin: 0 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+}
+#city-dialog details.budget-fold > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+#city-dialog details.budget-fold > summary .budget-fold-title { font-weight: 700; color: var(--text-main); }
+#city-dialog details.budget-fold > .budget-fold-body { padding: 0 10px 10px; }
+#city-dialog details.budget-fold[open] > summary { border-bottom: 1px solid var(--border-subtle); margin-bottom: 6px; }
+
+/* ---- bond buttons with their "after" preview ----------------------------------------------------------------- */
+#city-dialog button.bond-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  line-height: 1.25;
+  max-width: 100%;
+}
+#city-dialog button.bond-btn .bond-preview { font-size: 11px; font-weight: 500; color: var(--text-muted); }
+#city-dialog button.bond-btn .bond-preview--drop { color: #fbbf24; }
+#city-dialog button.bond-btn .bond-preview--bad { color: #fca5a5; }
+#city-dialog .budget-bond { margin-top: 6px; }
+#city-dialog .budget-bond-reason { color: #fca5a5; }
+#city-finance-body .bond-btn { margin: 2px 0; }
+
+/* ---- Living Inspector alert + floating Inspect card note ----------------------------------------------------- */
+body .insp-alert {
+  margin: 6px 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(120, 53, 15, 0.35);
+  color: #fde68a;
+}
+body .insp-alert--airport {
+  border-color: rgba(125, 211, 252, 0.5);
+  background: rgba(12, 74, 110, 0.35);
+  color: #bae6fd;
+}
+body .ux-card .ux-card-note { margin-top: 6px; }
+body .ux-card .ux-card-note-line {
+  padding: 3px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: left;
+}
+body .ux-card .ux-card-note-line + .ux-card-note-line { margin-top: 3px; }
+body .ux-card .ux-card-note-line--incident { background: rgba(120, 53, 15, 0.45); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.5); }
+body .ux-card .ux-card-note-line--airport { background: rgba(12, 74, 110, 0.4); color: #bae6fd; border: 1px solid rgba(125, 211, 252, 0.4); }
+
+/* ---- Pantheon flyout: hide the legacy 1x1 / 3x3 / 5x5 radius row while a Sculpt brush is armed ---------------- */
+#flyout-miracles:has(button[data-tool^="sculpt_"][aria-pressed="true"]) #earthworks-brush-card { display: none; }
+
+/* ---- World / Save dialog: keep the last control clear of the scroll edge ----------------------------------- */
+#world-dialog #world-dialog-body { padding-bottom: 20px; }
+#world-dialog #world-dialog-body > .modal-section:last-child { margin-bottom: 12px; }

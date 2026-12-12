@@ -209,6 +209,13 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   cruise_terminal: true,
   tour_bus_depot: true,
   grand_hotel: true,
+  // [feat-aviation]
+  airfield: true,
+  control_tower: true,
+  air_terminal: true,
+  hangar: true,
+  jet_bridge: true,
+  // [/feat-aviation]
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -240,6 +247,7 @@ const BRIDGE_KIND_EXHAUSTIVE: Record<BridgeKind, true> = {
   cantilever_truss: true,
   suspension: true,
   cable_stayed: true,
+  tied_arch: true, // [feat-infra-lighting]
 };
 const ALL_BRIDGE_KINDS = Object.keys(BRIDGE_KIND_EXHAUSTIVE) as BridgeKind[];
 
@@ -741,8 +749,8 @@ beforeAll(() => {
 
 describe('Tier 1 — StructureType × 146 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
   it('enforces exact 146 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(146); // +5 tourism gateways & hospitality landmarks
-    expect(NON_NONE_STRUCTURES).toHaveLength(145);
+    expect(ALL_STRUCTURES).toHaveLength(151); // +5 tourism gateways & hospitality landmarks, +5 modular airport pieces [feat-aviation]
+    expect(NON_NONE_STRUCTURES).toHaveLength(150); // [feat-aviation] +5
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
@@ -881,7 +889,7 @@ describe('Tier 1 — RoadStyle × 10, BridgeKind × 6, Elevated Decks & Tunnel P
   });
 
   it.each(ALL_BRIDGE_KINDS)('BridgeKind "%s" emits finite non-empty bridge geometry at BRIDGE_DECK_Y', (kind) => {
-    expect(BRIDGE_KIND_ORDER).toHaveLength(10);
+    expect(BRIDGE_KIND_ORDER).toHaveLength(11); // [feat-infra-lighting] tied_arch added (was 10)
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
     for (let dx = 0; dx < 3; dx++) {

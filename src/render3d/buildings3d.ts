@@ -7,6 +7,9 @@ import { getMultiTileSize, getStructureDensityTier, isMultiTilePrimary } from '.
 import { isAbandonedLook } from '../sim/vacancy.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from '../sim/stationAlignment.ts';
 import type { DistrictArchTheme, StructureType } from '../types.ts';
+// [feat-district-identity]
+import type { DistrictSpecialization } from '../types.ts';
+// [/feat-district-identity]
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
 import { effectiveDesignSeed, seededR } from './buildings/designSeed.ts';
@@ -47,6 +50,10 @@ import {
   weatherCol,
 } from './buildings/kit.ts';
 import { emitOrdinanceDressing } from './buildings/ordinanceDressing.ts';
+// [feat-district-identity]
+import { emitDistrictDressing } from './buildings/districtDressing.ts';
+import { isIdentitySpec } from '../sim/districtIdentity.ts';
+// [/feat-district-identity]
 import {
   BUILDING_BUILDERS,
   M2BuildingStructureType,
@@ -220,9 +227,13 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
   const { state, tiles, mesh, x0, y0, x1, y1, season, batches } = ctx;
   const b = { s: batches.solid, e: batches.emissive, g: batches.glass, m: batches.metal, beam: batches.beam, flag: batches.flag };
   const districtThemes = new Map<number, DistrictArchTheme>();
+  // [feat-district-identity] districts whose specialty draws street props (Arts, Financial, Waterfront, Night Market)
+  const identityDistricts = new Map<number, DistrictSpecialization>();
   for (const d of state.districts) {
     if (d.archTheme) districtThemes.set(d.id, d.archTheme);
+    if (isIdentitySpec(d.specialization)) identityDistricts.set(d.id, d.specialization);
   }
+  // [/feat-district-identity]
 
   const snowyWinter = season === 'Winter' && (typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter());
   for (let ty = y0; ty < y1; ty++) {
@@ -335,6 +346,12 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         }
         emitSpringCafeUmbrellas(lot);
         if (ordBits !== 0) emitOrdinanceDressing(lot, ordBits);
+        // [feat-district-identity]
+        if (identityDistricts.size > 0 && t.districtId != null) {
+          const idSpec = identityDistricts.get(t.districtId);
+          if (idSpec) emitDistrictDressing(lot, idSpec);
+        }
+        // [/feat-district-identity]
       }
 
       if (scorched) {
