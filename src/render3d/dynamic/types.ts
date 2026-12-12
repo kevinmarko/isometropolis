@@ -87,7 +87,11 @@ export type ArchetypeId =
   | 'hopper_car'
   | 'bus_trailer'
   | 'subway_cab'
-  | 'subway_car';
+  | 'subway_car'
+  // [feat-budget-emergency]
+  | 'repair_crew'
+  // [/feat-budget-emergency]
+  ;
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'sedan',
@@ -173,6 +177,9 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'bus_trailer',
   'subway_cab',
   'subway_car',
+  // [feat-budget-emergency]
+  'repair_crew',
+  // [/feat-budget-emergency]
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -259,6 +266,9 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   bus_trailer: 48,
   subway_cab: 96,
   subway_car: 128,
+  // [feat-budget-emergency]
+  repair_crew: 12,
+  // [/feat-budget-emergency]
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -346,6 +356,9 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   bus_trailer: true,
   subway_cab: true,
   subway_car: true,
+  // [feat-budget-emergency]
+  repair_crew: false,
+  // [/feat-budget-emergency]
 };
 
 /** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
@@ -433,6 +446,9 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   bus_trailer: false,
   subway_cab: false,
   subway_car: false,
+  // [feat-budget-emergency]
+  repair_crew: false,
+  // [/feat-budget-emergency]
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';

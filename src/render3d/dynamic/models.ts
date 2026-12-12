@@ -407,9 +407,10 @@ function buildFireEngine(): THREE.BufferGeometry {
   // Silver extension ladder on roof
   b.box(-0.012, 0.07, -0.02, 0.006, 0.01, L * 0.72, rgb('#cbd5e1'));
   b.box(0.012, 0.07, -0.02, 0.006, 0.01, L * 0.72, rgb('#cbd5e1'));
-  // Pulsing red + cyan roof strobe lightbar
-  b.box(-0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#ff2424'), { e: 3.2 });
-  b.box(0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#38bdf8'), { e: 3.2 });
+  // [review-fix] Roof light bar: two plain red lenses (no shader strobe). Responding engines flash a glow dot on them
+  // from emergencyLights.ts, so a parked engine no longer flashes.
+  b.box(-0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#e23a3a'));
+  b.box(0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#e23a3a'));
   addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.5 - 0.001, 0.022, 2.4, 2.0);
   return b.toGeometry();
 }
@@ -462,12 +463,44 @@ function buildMedicCart(): THREE.BufferGeometry {
   // Front cab
   b.taperedBox(0, 0.015, L * 0.38, W * 0.94, L * 0.22, W * 0.86, L * 0.15, 0.038, -0.006, white);
   b.box(0, 0.035, L * 0.4, W * 0.86, 0.015, L * 0.1, WIN_GLASS, { e: 0.4 });
-  // Strobe lightbar
-  b.box(-0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#38bdf8'), { e: 3.2 });
-  b.box(0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#ff2424'), { e: 3.2 });
+  // [review-fix] Light bar: white and red lenses, unlit (the flash is a glow dot while responding, emergencyLights.ts)
+  b.box(-0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#eef2f7'));
+  b.box(0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#e23a3a'));
   addHeadAndTailLights(b, W, L * 0.49 + 0.001, -L * 0.44 - 0.001, 0.021, 2.3, 2.0);
   return b.toGeometry();
 }
+
+// [feat-budget-emergency]
+/**
+ * Repair crew (sim role `repair_crew`): orange public-works utility truck with a white cab, a stowed boom and work
+ * bucket, a cable drum on the bed and an amber light bar ([review-fix] unlit lenses; the flash is a glow dot while on a job).
+ */
+function buildRepairCrew(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.19, W = 0.072;
+  const orange = rgb('#f97316');
+  const white = rgb('#f8fafc');
+  const steel = rgb('#94a3b8');
+  const amber = rgb('#fbbf24');
+  b.box(0, 0.008, 0, W * 0.92, 0.008, L * 0.95, CHASSIS);
+  addFourWheels(b, W, L * 0.32, -L * 0.3, 0.013);
+  // Cab (white) and utility bed (orange with white stripe and side lockers)
+  b.taperedBox(0, 0.015, L * 0.34, W * 0.96, L * 0.28, W * 0.88, L * 0.2, 0.042, -0.006, white);
+  b.box(0, 0.037, L * 0.38, W * 0.88, 0.015, L * 0.12, WIN_GLASS, { e: 0.4 });
+  b.box(0, 0.015, -L * 0.14, W, 0.03, L * 0.6, orange);
+  b.box(0, 0.026, -L * 0.14, W + 0.002, 0.006, L * 0.56, white);
+  b.box(0, 0.032, -L * 0.14, W * 0.98, 0.004, L * 0.58, rgb('#c2410c'));
+  // Cable drum and stowed boom with work bucket
+  b.wheelX(0, 0.045, -L * 0.3, 0.014, 0.03, rgb('#1f2937'));
+  b.box(0, 0.05, -L * 0.06, 0.008, 0.008, L * 0.5, steel);
+  b.box(0, 0.046, L * 0.17, 0.02, 0.02, 0.02, amber);
+  // [review-fix] Amber light bar on the cab roof: two unlit lenses (the flash is a glow dot while on a job)
+  b.box(-0.013, 0.061, L * 0.33, 0.018, 0.009, 0.013, amber);
+  b.box(0.013, 0.061, L * 0.33, 0.018, 0.009, 0.013, amber);
+  addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.45 - 0.001, 0.02, 2.3, 2.0);
+  return b.toGeometry();
+}
+// [/feat-budget-emergency]
 
 function buildSanitationTruck(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
@@ -1168,6 +1201,9 @@ function buildWildlife(): THREE.BufferGeometry {
 const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   sedan: 1.5, taxi: 1.5, van: 1.5, delivery_van: 1.5, cart: 1.5,
   truck: 1.35, bus: 1.35, bus_trailer: 1.35, fire_engine: 1.35, police_car: 1.5, police_car_code3: 1.5, medic_cart: 1.4, sanitation_truck: 1.35,
+  // [feat-budget-emergency]
+  repair_crew: 1.35,
+  // [/feat-budget-emergency]
   tram: 1.15, ferry: 1.9, cargo_ship: 1.75, boat: 1.6,
   pedestrian: 1.18, commuter: 1.18, worker: 1.18, scholar: 1.18, priest: 1.18,
 };
@@ -1232,5 +1268,8 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     bus_trailer: transitGeometry(() => new VehicleGeoBuilder(), buildBusTrailer),
     subway_cab: transitGeometry(() => new VehicleGeoBuilder(), buildSubwayCab),
     subway_car: transitGeometry(() => new VehicleGeoBuilder(), buildSubwayCar),
+    // [feat-budget-emergency]
+    repair_crew: buildRepairCrew(),
+    // [/feat-budget-emergency]
   };
 }

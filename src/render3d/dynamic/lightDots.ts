@@ -1,6 +1,7 @@
 /**
- * LightDotPool: one InstancedMesh of small unlit glowing dots (brake lights, turn signals, headlights).
- * Per-instance HDR colour, `toneMapped: false`, zero per-frame allocations.
+ * LightDotPool: one InstancedMesh of small unlit glowing dots (brake lights, turn signals, headlights, strobes).
+ * Each dot is a camera-facing round sprite (hard core + soft radial halo, see getLightDotMaterial), so night lights
+ * never show a square halo. Per-instance HDR colour, `toneMapped: false`, zero per-frame allocations.
  */
 import * as THREE from 'three';
 import { getLightDotMaterial } from './materials.ts';
@@ -13,10 +14,11 @@ export class LightDotPool {
   private readonly matArr: Float32Array;
   private readonly colArr: Float32Array;
   private n = 0;
+  private readonly sizeScratch = new THREE.Vector2();
 
   constructor(parent: THREE.Object3D) {
-    // Unit-diameter low-poly dot; per-instance scale sets the real size.
-    this.geometry = new THREE.OctahedronGeometry(0.5, 0);
+    // [review-fix] Unit quad billboarded in the vertex shader; per-instance scale (matrix element 0) is the dot diameter.
+    this.geometry = new THREE.PlaneGeometry(1, 1);
     this.mesh = new THREE.InstancedMesh(this.geometry, getLightDotMaterial(), MAX_LIGHT_DOTS);
     this.mesh.name = 'dynamic-light-dots';
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -31,6 +33,13 @@ export class LightDotPool {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
+    // Pixel-size floor for beacons needs the render-target width (the camera is orthographic).
+    const mat = this.mesh.material as THREE.ShaderMaterial;
+    this.mesh.onBeforeRender = (renderer: THREE.WebGLRenderer): void => {
+      const rt = renderer.getRenderTarget();
+      renderer.getDrawingBufferSize(this.sizeScratch);
+      mat.uniforms.uViewW.value = rt ? rt.width : this.sizeScratch.x;
+    };
     parent.add(this.mesh);
   }
 

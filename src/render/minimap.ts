@@ -5,6 +5,7 @@ import { screenToTile } from './isoMath.ts';
 import { getServiceOverlayKind, serviceOverlayTint } from './serviceOverlay.ts';
 import { getUtilityLayer, utilityLayerMinimapHex } from './utilityOverlay.ts';
 import type { StructureType } from '../types.ts';
+import { isAviationPiece } from '../sim/aviation.ts'; // [feat-aviation]
 
 type ScratchCanvas = OffscreenCanvas | HTMLCanvasElement;
 
@@ -179,6 +180,7 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
   }
   if (overlay === 'tourism') {
     if (t.structure === 'regional_airport' || t.structure === 'international_airport') return '#38bdf8';
+    if (isAviationPiece(t.structure)) return '#38bdf8'; // [feat-aviation]
     if (t.structure === 'cruise_terminal') return '#06b6d4';
     if (t.structure === 'tour_bus_depot' || t.hasTourBusStop || t.manualStopKind === 'tour_bus') return '#fb923c';
     if (t.structure === 'grand_hotel' || t.structure === 'beach_resort') return '#facc15';
@@ -288,6 +290,7 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
   if (t.structure === 'ferry_terminal') return '#14b8a6';
   if (t.structure === 'cargo_seaport') return '#f59e0b';
   if (t.structure === 'regional_airport' || t.structure === 'international_airport') return '#38bdf8';
+  if (isAviationPiece(t.structure)) return '#38bdf8'; // [feat-aviation]
   if (t.structure === 'cruise_terminal') return '#06b6d4';
   if (t.structure === 'tour_bus_depot') return '#fb923c';
   if (t.structure === 'grand_hotel') return '#facc15';
@@ -339,6 +342,12 @@ export function incidentMinimapMark(
   const onScene = inc.phase === 'on_scene';
   const radius = 2.2 + inc.severity * 0.5 + pulse * 1.6;
   if (inc.kind === 'fire') return { color: onScene ? '#fdba74' : '#f97316', radius, alpha: 0.75 + 0.25 * pulse };
+  // [feat-budget-emergency]
+  // Power cut: amber; flood: teal; medical call: white with a red pulse
+  if (inc.kind === 'blackout') return { color: onScene ? '#fde68a' : '#f59e0b', radius, alpha: 0.75 + 0.25 * pulse };
+  if (inc.kind === 'flood') return { color: onScene ? '#99f6e4' : '#14b8a6', radius, alpha: 0.8 };
+  if (inc.kind === 'medical') return { color: pulse > 0.5 ? '#ef4444' : '#f8fafc', radius, alpha: 0.85 };
+  // [/feat-budget-emergency]
   // Crime: alternates red / blue like a light bar; steady blue once police are on scene
   const flip = Math.sin(nowMs * 0.012) > 0;
   return { color: onScene ? '#3b82f6' : flip ? '#ef4444' : '#3b82f6', radius, alpha: 0.85 };
@@ -463,6 +472,12 @@ export function renderMinimap(
       ctx.fillStyle = '#f472b6';
       ctx.fillRect(u.x * cell - 1.5, u.y * cell - 1.5, 3, 3);
     }
+    // [feat-budget-emergency]
+    else if (u.role === 'repair_crew') {
+      ctx.fillStyle = '#fb923c';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
+    }
+    // [/feat-budget-emergency]
   }
 
   // Fires (orange) and crimes (red / blue) in progress: a pulsing dot per live incident, nothing when there are none.

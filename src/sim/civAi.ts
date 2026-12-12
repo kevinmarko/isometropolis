@@ -1,3 +1,7 @@
+// [feat-budget-emergency]
+import { effectiveTaxSchedule, expressExtraVehicles, taxDemandPull, taxGrowthMult } from './budget.ts';
+import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; // [review-fix]
+// [/feat-budget-emergency]
 import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
   SERVICE_MAX_LEVEL,
@@ -56,6 +60,9 @@ import { computeActiveDealsEffects } from './deals.ts';
 import { triggerCityCelebration } from './events.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
 import { getDistrictForTile } from './districts.ts';
+// [feat-district-identity]
+import { identityStructureGold, identityTierCap } from './districtIdentity.ts';
+// [/feat-district-identity]
 import { NIGHTLIFE_GROWTH_EVERY, planNightlifeQuarterGrowth } from './nightlifeGrowth.ts';
 import {
   NIGHTLIFE_VENUES,
@@ -162,6 +169,9 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
+// [feat-aviation]
+import { airportTechDemandMult, airportTier } from './aviation.ts';
+// [/feat-aviation]
 
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
@@ -701,6 +711,10 @@ export function highestSupportedTier(
   blockShare?: BlockInfraShare
 ): ZoneDensity {
   const district = getDistrictForTile(ctx, ctx.tiles[y][x]);
+  // [feat-district-identity] Historic Waterfront caps towers like a built-in high-rise ban
+  const identityCap = identityTierCap(district?.specialization);
+  if (identityCap !== null && target > identityCap) target = identityCap as ZoneDensity;
+  // [/feat-district-identity]
   const maxAllowed = district?.policies.highRiseBan ? (Math.min(target, 2) as ZoneDensity) : target;
   for (let d = maxAllowed; d >= 1; d--) {
     if (canSupportDensityTier(ctx, civ, x, y, d as ZoneDensity, blockShare)) {
@@ -819,12 +833,15 @@ export function pickArchetypeForZone(
     (civ!.educationLevel ?? 25) >= 58 &&
     lv >= 55 &&
     Boolean(t.powered);
-  const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
+  const techDistrict = Boolean(civ && civ.era >= 2) && (spec === 'tech_office' || spec === 'financial_district' /* [feat-district-identity] */);
   const cust = i.customerAccess / 100;
   const transit = i.transit / 100;
   const freight = i.freightAccess / 100;
   const workers = i.workerAccess / 100;
   const prime = Math.max(0, lv - 50) / 40;
+  // [feat-aviation] an airport lifts high-tech growth (offices, business parks, data centers); 1.0 without one
+  const airTech = airportTechDemandMult(airportTier(civ));
+  // [/feat-aviation]
 
   if (zone === 'commercial') {
     const pick = (rVal: number, opts: ReadonlyArray<readonly [StructureType, number]>): StructureType =>
@@ -900,9 +917,9 @@ export function pickArchetypeForZone(
     // Tier 3 Commercial: mix downtown office towers, corporate parks, data centers, showrooms & flagship retail
     if (techDistrict) {
       return pick(roll, [
-        ['office_tower', 0.58],
-        ['business_park', 0.34],
-        ['data_center', era >= 3 ? 0.34 : 0],
+        ['office_tower', 0.58 * airTech],
+        ['business_park', 0.34 * airTech],
+        ['data_center', era >= 3 ? 0.34 * airTech : 0],
         ['department_store', 0.14],
         ['showroom', 0.12],
         ['emporium', 0.1],
@@ -910,9 +927,9 @@ export function pickArchetypeForZone(
     }
     if (educatedCity) {
       return pick(roll, [
-        ['office_tower', 1.15 + transit * 0.7 + ((civ?.educationLevel ?? 0) / 100) * 0.5],
-        ['business_park', era >= 2 ? 0.42 + transit * 0.35 : 0],
-        ['data_center', era >= 3 ? 0.36 + ((civ?.educationLevel ?? 0) / 180) : 0],
+        ['office_tower', (1.15 + transit * 0.7 + ((civ?.educationLevel ?? 0) / 100) * 0.5) * airTech],
+        ['business_park', era >= 2 ? (0.42 + transit * 0.35) * airTech : 0],
+        ['data_center', era >= 3 ? (0.36 + ((civ?.educationLevel ?? 0) / 180)) * airTech : 0],
         ['department_store', era >= 2 ? 0.32 + cust * 0.35 : 0],
         ['showroom', era >= 2 ? 0.24 + cust * 0.25 : 0],
         ['emporium', 0.26 + cust * 0.3],
@@ -1094,7 +1111,7 @@ export function isArchetypeValidForZoneTier(
     return st === 'apartment';
   }
 
-  const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
+  const techDistrict = Boolean(civ && civ.era >= 2) && (spec === 'tech_office' || spec === 'financial_district' /* [feat-district-identity] */);
 
   if (zone === 'commercial') {
     if (st === 'grand_hotel' && era >= 2 && tier >= 2 && (spec === 'tourism_leisure' || spec === 'nightlife_quarter')) {
@@ -1246,9 +1263,13 @@ export function computeDetailedRciDemand(
   const resTaxRate = civ.taxPolicy ? civ.taxPolicy.residentialTaxPct : flatTaxRate;
   const comTaxRate = civ.taxPolicy ? civ.taxPolicy.commercialTaxPct : flatTaxRate;
   const indTaxRate = civ.taxPolicy ? civ.taxPolicy.industrialTaxPct : flatTaxRate;
-  const resTaxPull = clamp((9 - resTaxRate) * 2.5, -18, 14);
-  const comTaxPull = clamp((9 - comTaxRate) * 2.5, -18, 14);
-  const indTaxPull = clamp((9 - indTaxRate) * 2.5, -18, 14);
+  // [feat-budget-emergency]
+  // A split R/C/I schedule (the budget panel) uses the curved pull (sim/budget.ts taxDemandPull: diminishing lift
+  // below 9 %, growing drain above, same -18..+14 bounds); a flat rate keeps the old linear pull.
+  const resTaxPull = civ.taxPolicy ? taxDemandPull(resTaxRate) : clamp((9 - resTaxRate) * 2.5, -18, 14);
+  const comTaxPull = civ.taxPolicy ? taxDemandPull(comTaxRate) : clamp((9 - comTaxRate) * 2.5, -18, 14);
+  const indTaxPull = civ.taxPolicy ? taxDemandPull(indTaxRate) : clamp((9 - indTaxRate) * 2.5, -18, 14);
+  // [/feat-budget-emergency]
   const nightBonus = civ.ordinances?.night_markets ? 7 : 0;
   const clinicBonus = civ.ordinances?.free_clinics ? 5 : 0;
 
@@ -3652,6 +3673,13 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (zCat === 'industrial') c.indLotCells += area;
   const district = getDistrictForTile(ctx, t);
   const spec = district?.specialization ?? 'general';
+  // [feat-district-identity] Gold a building earns by standing in an Arts / Financial / Waterfront / Night Market district
+  if (spec !== 'general') {
+    const idGold = identityStructureGold(spec, t.structure, ctx.getCiv(t.ownerCivId)?.era ?? 1);
+    c.specialtyComGoldBonus += idGold.tourism * yieldWt;
+    c.techBonus += idGold.office * yieldWt;
+  }
+  // [/feat-district-identity]
 
   if (t.structure === 'town_hall') c.halls++;
   else if (t.structure === 'house') c.houses++;
@@ -3741,7 +3769,10 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.specialtyComCount += yieldWt;
     c.businessParkGoldBonus += 5.4 * yieldWt * lvlMult;
     c.businessParkLoreBonus += 1.8 * yieldWt * lvlMult;
-    if (spec === 'tech_office') c.techBonus += 1.1 * yieldWt;
+    if (spec === 'tech_office') {
+      c.techBonus += 1.3 * yieldWt;
+      c.specialtyLoreBonus += 1.8 * yieldWt; // [review-fix] tech_office is the lore / innovation district (Financial is the Gold one)
+    }
   } else if (t.structure === 'showroom') {
     c.specialtyComCount += yieldWt;
     c.specialtyComGoldBonus += 5.0 * yieldWt * lvlMult;
@@ -3749,7 +3780,10 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.specialtyComCount += yieldWt;
     c.dataCenterGoldBonus += 6.2 * yieldWt * lvlMult;
     c.dataCenterLoreBonus += 3.0 * yieldWt * lvlMult;
-    if (spec === 'tech_office') c.dataCenterTechBonus += 1.5 * yieldWt;
+    if (spec === 'tech_office') {
+      c.dataCenterTechBonus += 1.7 * yieldWt;
+      c.specialtyLoreBonus += 3.0 * yieldWt; // [review-fix]
+    }
   } else if (t.structure === 'logistics_hub') {
     c.specialtyIndCount += yieldWt;
     c.specialtyIndGoldBonus += 3.4 * yieldWt * lvlMult;
@@ -3766,7 +3800,10 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.specialtyIndGoldBonus += 4.8 * yieldWt * lvlMult;
   } else if (t.structure === 'office_tower') {
     c.offices += yieldWt;
-    if (spec === 'tech_office') c.techBonus += 1.4 * yieldWt;
+    if (spec === 'tech_office') {
+      c.techBonus += 1.6 * yieldWt;
+      c.specialtyLoreBonus += 2.4 * yieldWt; // [review-fix]
+    }
   } else if (t.structure === 'dock') c.docks++;
   else if (t.structure === 'barracks') c.barracks++;
   else if (t.structure === 'watchtower') c.towers++;
@@ -4366,7 +4403,7 @@ function computeRawYields(
     Math.max(0.2, baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold) -
     peakingFuelCost -
     mobilizationCost;
-  const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth');
+  const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth', 'education'); // [review-fix]
   const lore =
     (1.6 +
       shrineWt * 2.4 +
@@ -6995,7 +7032,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       ? computeStreetFestivalBonuses(civ.deityAspect, civ.population)
       : null;
 
-    const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth');
+    const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth', 'health'); // [review-fix]
     const hospitalCoverage = getHealthCoverage(ctx, civ.id);
     const factionMods = getFactionYieldModifiers(civ);
     const charterMods = getCharterBuffModifiers(civ);
@@ -7050,9 +7087,11 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       }
     }
     const peakHealthDelta = civ.utilityPeakReport?.residentialHealthDelta ?? 0;
+    // [review-fix] a persistent drain (unanswered medical calls, sickness; see emergencyResponse.ts addHealthDrain)
+    // lowers the target so the 50/50 smoothing below cannot wash it out in two ticks.
     const clampedHealth = Math.max(
       0,
-      Math.min(100, Math.min(100, rawHealth + seniorCareHealthDelta) + peakHealthDelta)
+      Math.min(100, Math.min(100, rawHealth + seniorCareHealthDelta) + peakHealthDelta - takeHealthDrain(civ))
     );
     civ.health = Math.max(
       0,
@@ -7145,20 +7184,46 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       (l) => l.civId === civ.id && l.path && l.path.length >= 2
     );
     for (const line of civRoutedLines) {
-      if (ctx.units.length >= 260) break;
+      // [review-fix] Line vehicles (and the express bus / tram the Transit slider bills for) may use the municipal
+      // reserve above the 260 ambient cap; before, a busy city (260+ units) never got its express vehicles but paid.
+      if (ctx.units.length >= MUNICIPAL_UNIT_CAP) break;
       const role = lineRoleForMode(line.mode);
       if (!role) continue;
-      const targetFleet = Math.max(1, Math.min(MAX_TRANSIT_FLEET, line.fleetSize ?? 1));
+      // [feat-budget-emergency]
+      // Transit funding at 120 %+ runs one express bus / tram per line on top of its fleet (sim/budget.ts).
+      const targetFleet =
+        Math.max(1, Math.min(MAX_TRANSIT_FLEET, line.fleetSize ?? 1)) + expressExtraVehicles(civ, line.mode);
+      // [/feat-budget-emergency]
       const boundCount = ctx.units.filter(
         (u) => u.civId === civ.id && u.role === role && u.lineId === line.id
       ).length;
       if (boundCount >= targetFleet) continue;
       const path = line.path!;
-      for (let k = boundCount; k < targetFleet && ctx.units.length < 260; k++) {
-        const wpIdx = Math.max(
+      for (let k = boundCount; k < targetFleet && ctx.units.length < MUNICIPAL_UNIT_CAP; k++) {
+        // [review-fix] Lines that share a route used to spawn their vehicles on the very same waypoint (ids 325/326 at
+        // one point). Start from the even slot and walk along the path; take the first spot at least 2.5 tiles from any
+        // same-kind vehicle, else (short routes) the spot farthest from all of them.
+        const baseIdx = Math.max(
           0,
           Math.min(path.length - 1, Math.floor((k / targetFleet) * (path.length - 1)))
         );
+        let wpIdx = baseIdx;
+        let bestGap = -1;
+        for (let probe = 0; probe < path.length; probe++) {
+          const cand = (baseIdx + probe) % path.length;
+          const cp = path[cand];
+          let gap = Infinity;
+          for (const o of ctx.units) {
+            if (o.role !== role) continue;
+            const d = Math.hypot(o.x - (cp.x + 0.5), o.y - (cp.y + 0.5));
+            if (d < gap) gap = d;
+          }
+          if (gap > bestGap) {
+            bestGap = gap;
+            wpIdx = cand;
+          }
+          if (gap >= 2.5) break;
+        }
         const sp = path[wpIdx];
         ctx.spawnUnit({
           role,
@@ -7825,7 +7890,11 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     );
     const civBorderCount = (ctx.borderConnections ?? []).filter((c) => c.civId === civ.id).length;
     const borderGrowthMult = 1 + Math.min(0.18, civBorderCount * 0.06);
-    const growthMult = seasonMods.growthMult * deityMods.popGrowthMult * borderGrowthMult;
+    // [review-fix] Taxes move the speed people move in at: +3% a point under 9%, -3% a point over (budget.ts taxGrowthMult).
+    const taxGrowth = taxGrowthMult(
+      effectiveTaxSchedule(civ) ?? { residentialTaxPct: 9, commercialTaxPct: 9, industrialTaxPct: 9 }
+    );
+    const growthMult = seasonMods.growthMult * deityMods.popGrowthMult * borderGrowthMult * taxGrowth;
     const delta = computeProjectedPopDelta(
       civ,
       attract.score,

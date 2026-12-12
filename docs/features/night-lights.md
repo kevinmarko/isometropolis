@@ -10,6 +10,7 @@
 - **Car head/tail lights**: already present (`addHeadAndTailLights` in `dynamic/models.ts`, HDR emissive via `dynamic/materials.ts`, plus curved night trails in `trails.ts`). Left as is; a ground beam wedge was not added because the dynamic material tints by vertex colour and a pale quad would show in daylight.
 - **Lamp pools**: existing instanced additive pools in `renderer3d` (`MAX_LAMP_POOLS`) judged good at night captures, unchanged.
 - **Bridge cable lights**: a warm 0.032 emissive bulb at every hanger top on both main cables (`roads/bridges.ts`, `C.cableLight`).
+- **Lava lakes** ([review-fix], `terrain3d.ts`): lava tiles are drawn per vertex (heat ramp: cooled crust at the shore, molten inside) into the emissive batch with tag 3.1 to 3.72 (the steady own-colour band), so they glow at night in their own colour and show no glow by day; a basalt rim darkens the vertices within about a tile of the lake, and `vegetation3d.ts` plants no trees within 2 tiles of lava.
 - **Landmark floodlights**: `floodlights(lot, ...)` in `buildings/landmarks.ts` (exported). Four or five ground fixtures with an upward spill strip, only when `lot.lit > 0` and not abandoned/damaged. Applied to Grand Central and Opera House.
 
 ## Tuning

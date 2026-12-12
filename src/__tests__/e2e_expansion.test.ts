@@ -2730,13 +2730,16 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
       }
     }
     expect(lavaCoords.length).toBeGreaterThan(0);
+    // [feat-worldgen-terraform] The caldera lava lake now sits at elevation 1 (it was 4); the test keeps its intent: winter changes nothing.
+    const lavaElevations = lavaCoords.map((c) => w.tiles[c.y][c.x].elevation);
     w.month = 11;
     w.stepWorldTick();
     expect(w.season).toBe('Winter');
-    for (const c of lavaCoords) {
+    lavaCoords.forEach((c, i) => {
       expect(w.tiles[c.y][c.x].terrain).toBe('lava');
-      expect(w.tiles[c.y][c.x].elevation).toBe(4);
-    }
+      expect(w.tiles[c.y][c.x].elevation).toBe(lavaElevations[i]);
+    });
+    // [/feat-worldgen-terraform]
   });
 
   // === F10 Boundaries ===

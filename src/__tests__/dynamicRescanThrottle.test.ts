@@ -321,7 +321,7 @@ describe('living-world systems use the gate', () => {
     }
   });
 
-  it('DynamicLayer3D: after a structure edit the four systems rescan on four different frames; deferRebuild holds them', () => {
+  it('DynamicLayer3D: after a structure edit the five systems rescan on five different frames; deferRebuild holds them', () => {
     const w = emptyWorld();
     const scene = new THREE.Scene();
     const dyn = new DynamicLayer3D(scene);
@@ -332,12 +332,13 @@ describe('living-world systems use the gate', () => {
       dyn.kineticInfra.rescanGate,
       dyn.landmarksAnim.rescanGate,
       dyn.streetLife.rescanGate,
+      dyn.aviation.rescanGate, // [feat-aviation] modular airport planes share the one-rescan-per-frame token
     ];
     const total = (): number => gates.reduce((n, g) => n + g.scanCount, 0);
     const target = new THREE.Vector3(50, 0, 50);
     try {
       dyn.update(w, 1.0, 0.0, target, 36);
-      expect(gates.map((g) => g.scanCount)).toEqual([1, 1, 1, 1]); // first frame: everything appears at once
+      expect(gates.map((g) => g.scanCount)).toEqual([1, 1, 1, 1, 1]); // first frame: everything appears at once
 
       w.markTileDirty(10, 10);
       // Panning / chunk rebuild frames, well past the throttle: nothing rescans
@@ -345,7 +346,7 @@ describe('living-world systems use the gate', () => {
         now += 1000;
         dyn.update(w, 1.0 + f, 0.0, target, 36, true);
       }
-      expect(total()).toBe(4);
+      expect(total()).toBe(5);
 
       const perFrame: number[] = [];
       for (let f = 0; f < 6; f++) {
@@ -354,8 +355,8 @@ describe('living-world systems use the gate', () => {
         dyn.update(w, 7.0, 0.0, target, 36, false);
         perFrame.push(total() - before);
       }
-      expect(perFrame).toEqual([1, 1, 1, 1, 0, 0]);
-      expect(gates.map((g) => g.scanCount)).toEqual([2, 2, 2, 2]);
+      expect(perFrame).toEqual([1, 1, 1, 1, 1, 0]);
+      expect(gates.map((g) => g.scanCount)).toEqual([2, 2, 2, 2, 2]);
 
       // Frozen animation clock (timeSec constant) with progress marks every frame: no rescans at all
       for (let f = 0; f < 60; f++) {
@@ -363,7 +364,7 @@ describe('living-world systems use the gate', () => {
         w.markTileDirty(f, 12, false, 'progress');
         dyn.update(w, 7.0, 0.0, target, 36, false);
       }
-      expect(total()).toBe(8);
+      expect(total()).toBe(10);
     } finally {
       dyn.dispose();
     }

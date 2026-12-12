@@ -21,6 +21,9 @@ import {
   WorldContext,
 } from '../types.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
+// [feat-worldgen-terraform]
+import { finalizePresetMap, getPresetLayout } from './mapPresetLayouts.ts';
+// [/feat-worldgen-terraform]
 import {
   createDefaultDemographics,
   createDefaultMigration,
@@ -118,9 +121,17 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
       { x: sp(64), y: sp(22) },
       { x: sp(42), y: sp(66) },
     ],
+    // [feat-worldgen-terraform] the real capitals of these come from their layout (mapPresetLayouts.ts)
+    alpine_fjord: [],
+    river_delta: [],
+    twin_peninsula: [],
+    // [/feat-worldgen-terraform]
   };
 
-  const spawns = presetSpawns[preset];
+  // [feat-worldgen-terraform]
+  const layout = getPresetLayout(preset, seed);
+  const spawns = layout ? layout.spawns : presetSpawns[preset];
+  // [/feat-worldgen-terraform]
   const baseFreq = 0.06 / Math.sqrt(scale);
 
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -151,8 +162,11 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
           height = Math.max(height, 0.42);
         }
       } else if (preset === 'archipelago_realms') {
-        const islandRad = 15 * scale;
-        height -= 0.14;
+        // [feat-worldgen-terraform] tuned: smaller islands and a lower sea floor keep the three realms on their own
+        // islands (they used to merge into one landmass), the capital sits closer to its shore.
+        const islandRad = 13 * scale;
+        height -= 0.17;
+        // [/feat-worldgen-terraform]
         for (const s of spawns) {
           const ds = dist(x, y, s.x, s.y);
           if (ds < islandRad) {
@@ -165,10 +179,31 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
         height = height + 0.06 - channel * 0.52;
       } else if (preset === 'volcanic_caldera') {
         height += 0.05;
-        const calderaRad = 9 * scale;
-        if (centerDist < calderaRad) {
-          height += (1 - centerDist / calderaRad) * 0.55;
+        // [feat-worldgen-terraform] tuned: a ring-shaped rim (it used to be a solid cone with lava on the summit)
+        // with three passes cut through it and a flat crater floor inside, so the crater can be reached and used.
+        // [review-fix] A steeper, higher rim: a narrow inner wall that climbs from the floor to elevation 4 in a few
+        // tiles, a longer outer slope, and a floor that stays flat right up to the foot of the wall.
+        const rr = centerDist / scale;
+        const rimC = 9.0;
+        let rim = Math.exp(-Math.pow((rr - rimC) / (rr < rimC ? 1.25 : 2.0), 2));
+        const ang = Math.atan2(y - half, x - half);
+        let pass = 0;
+        for (let k = 0; k < 3; k++) {
+          let da = Math.abs(ang - (Math.PI / 2 + k * ((Math.PI * 2) / 3)));
+          if (da > Math.PI) da = Math.PI * 2 - da;
+          pass = Math.max(pass, Math.exp(-Math.pow((da * rr) / 1.7, 2)));
         }
+        rim *= 1 - 0.88 * pass;
+        height += rim * 0.66;
+        if (rr < 7.6) {
+          const w = 0.92 * (1 - clamp((rr - 6.0) / 1.6, 0, 1));
+          height = height * (1 - w) + 0.45 * w;
+        }
+        // [/feat-worldgen-terraform]
+      } else if (layout) {
+        // [feat-worldgen-terraform] alpine_fjord, river_delta, twin_peninsula
+        height = layout.shape(x, y, height);
+        // [/feat-worldgen-terraform]
       }
 
       let elevation: ElevationLevel = 1;
@@ -216,8 +251,9 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
         resourceAmount = 140;
       }
 
-      if (preset === 'volcanic_caldera' && centerDist < 3.3 * scale) {
-        elevation = 4;
+      // [review-fix] a smaller lake (about 200 tiles, was about 320) sunk to the floor level: a crater lake, not a raised disc
+      if (preset === 'volcanic_caldera' && centerDist < (2.6 + (fbm(x * 0.16, y * 0.16, seed + 777) - 0.5) * 1.1) * scale) {
+        elevation = 1;
         terrain = 'lava';
         resourceNode = 'none';
         resourceAmount = 0;
@@ -346,6 +382,10 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
       tiles[bayY][pierX].terrain = 'sand';
     }
   });
+
+  // [feat-worldgen-terraform] coastline near every capital and a route between capitals (new + tuned presets only)
+  finalizePresetMap(preset, tiles, spawns, seed);
+  // [/feat-worldgen-terraform]
 
   seedAncientRuins(tiles, spawns, seed);
 

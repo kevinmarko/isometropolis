@@ -118,6 +118,12 @@ import { venueEventDetailHtml } from './eventsView.ts';
 import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
 import { themeParkSynergyInspectorText } from '../sim/themeParkSynergy.ts';
 import { getTourismInfrastructureUpkeep } from '../sim/tourism.ts';
+// [feat-aviation]
+import { aviationInspectorHtml } from './aviationInspector.ts';
+// [/feat-aviation]
+// [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
+import { inspectNotes, type InspectNote } from './inspectNotes.ts';
+import './reviewFixes.css';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
@@ -219,6 +225,12 @@ export class HudView {
   private flyoutRoadCurveBtn = document.getElementById('btn-flyout-road-curve') as HTMLButtonElement | null;
   private roadCurveEnabled = false;
   private inspectorEl = document.getElementById('tile-inspector')!;
+  // [review-fix] floating Inspect card note + dock scroll bookkeeping
+  private lastHudState: WorldState | null = null;
+  private inspectCardEl: HTMLElement | null = null;
+  private inspectCardObserver: MutationObserver | null = null;
+  private cardNoteKey = '';
+  private cardNoteSeenAt = 0;
   private tickerBtn = document.getElementById('ticker-msg-btn') as HTMLButtonElement;
   private tickerTrack = document.getElementById('ticker-track');
   private tickerPauseBtn = document.getElementById('ticker-pause') as HTMLButtonElement | null;
@@ -1455,6 +1467,13 @@ export class HudView {
       'civ_tour_bus_depot',
       'civ_tour_bus_stop',
       'civ_grand_hotel',
+      // [feat-aviation]
+      'civ_airfield',
+      'civ_control_tower',
+      'civ_air_terminal',
+      'civ_hangar',
+      'civ_jet_bridge',
+      // [/feat-aviation]
     ];
     for (const tid of tourismBtns) {
       const btn = this.getBuildToolbarBtn(tid);
@@ -1869,6 +1888,7 @@ export class HudView {
   }
 
   public updateInspector(tile: Tile | null, state: WorldState, routeQueryActive = false): void {
+    this.lastHudState = state; // [review-fix]
     if (!tile) {
       this.inspectorEl.textContent =
         'Hover or click any tile to inspect elevation, territory owner, fertility, structures, and nearby agents.';
@@ -1990,7 +2010,7 @@ export class HudView {
             .join(', ')
         : 'None';
 
-    const hazard =
+    const baseHazard =
       tile.terrain === 'lava'
         ? 'MOLTEN LAVA!'
         : tile.onFire > 0
@@ -2004,6 +2024,12 @@ export class HudView {
                 : tile.blessedTimer > 0
                   ? `Blessed (${tile.blessedTimer}t)`
                   : 'Calm';
+    // [review-fix] the Status row says what is going on when a power cut, flood, medical call, fire or crime is live
+    // here, instead of "Calm". Notes also feed the alert at the top of this card and the floating Inspect card.
+    const tileNotes: InspectNote[] = inspectNotes(state, tile);
+    const incidentNote = tileNotes.find((n) => n.kind === 'incident');
+    const hazard =
+      incidentNote && (baseHazard === 'Calm' || baseHazard.startsWith('Blessed')) ? (incidentNote.label ?? incidentNote.text) : baseHazard;
 
     const diag = diagnoseTileUpgrade(state, tile);
     const utilityNotice =
@@ -2508,6 +2534,10 @@ export class HudView {
         <div class="insp-k"><strong>🚍 Tour Bus Stop</strong> — Curbside hop-on/hop-off sightseeing stop boosting nearby landmarks, theme parks, nightlife &amp; retail.</div>
       </div>`;
     }
+    // [feat-aviation] modular airport pieces: tier, what is missing, effects
+    const aviationCard = aviationInspectorHtml(state.tiles, tile);
+    if (aviationCard) tourismCardHtml = aviationCard;
+    // [/feat-aviation]
     const surgeVenue =
       isEventVenue(tile.structure) && ownerCiv?.tourism?.activeEventSurges
         ? ownerCiv.tourism.activeEventSurges.find((v) => v.x === anchorX && v.y === anchorY)
@@ -2560,6 +2590,18 @@ export class HudView {
       (i) => i.phase !== 'resolved' && tile.x >= i.x && tile.x < i.x + i.w && tile.y >= i.y && tile.y < i.y + i.h
     );
     if (liveIncident) {
+      // [feat-budget-emergency]
+      const hazardBadge =
+        liveIncident.kind === 'blackout'
+          ? `⚡Power cut${liveIncident.phase === 'on_scene' ? ' (repair crew working)' : ' - waiting for a repair crew'}`
+          : liveIncident.kind === 'flood'
+            ? `🌊Flooded${liveIncident.phase === 'on_scene' ? ' (being pumped out)' : ' - waiting for pumps'}`
+            : liveIncident.kind === 'medical'
+              ? `🚑Medical call${liveIncident.phase === 'on_scene' ? ' (ambulance here)' : ' - waiting for an ambulance'}`
+              : null;
+      if (hazardBadge) serviceBadges.push(hazardBadge);
+      else
+      // [/feat-budget-emergency]
       serviceBadges.push(
         liveIncident.kind === 'fire'
           ? `🔥Fire${liveIncident.phase === 'on_scene' ? ' (being fought)' : ' - no engine yet'}`
@@ -2853,6 +2895,7 @@ export class HudView {
       <div class="insp-head-row">
         <div><strong>${esc(stName)}</strong>${monumentNote} <span class="insp-coord">(${tile.x}, ${tile.y})</span></div>
       </div>
+      ${tileNotes.map((n) => `<div class="insp-alert insp-alert--${n.kind}" role="status">${esc(n.text)}</div>`).join('')}
       ${actionsHtml}
       ${smartFixHtml}
       <div class="insp-grid">${summaryRows}</div>
@@ -2870,5 +2913,63 @@ export class HudView {
         <div class="insp-grid">${detailRows}</div>
       </details>
     `;
+    this.lastHudState = state;
+    this.syncInspectCardNote();
+  }
+
+  // [review-fix] ---- floating Inspect card: one compact line for an airport piece or a live incident ----------------
+  /**
+   * The floating card (#ux-building-card, drawn by uxTooling.ts) lists generic rows. This adds one line under them for
+   * an airport piece ("Regional airport - tier 2 of 3. Next: add a terminal") or a live incident on the building
+   * ("Power cut - a repair crew is on its way"), and scrolls the right dock to the Living Inspector the first time such
+   * a note appears. A MutationObserver puts the line back whenever the card redraws its rows.
+   */
+  private syncInspectCardNote(): void {
+    const state = this.lastHudState;
+    if (!state || typeof document === 'undefined') return;
+    const card = document.getElementById('ux-building-card');
+    if (!card || typeof card.querySelector !== 'function') return;
+    if (card !== this.inspectCardEl) {
+      this.inspectCardObserver?.disconnect();
+      this.inspectCardEl = card;
+      if (typeof MutationObserver !== 'undefined') {
+        this.inspectCardObserver = new MutationObserver(() => this.syncInspectCardNote());
+        this.inspectCardObserver.observe(card, { childList: true });
+      }
+    }
+    const existing = card.querySelector<HTMLElement>('.ux-card-note');
+    if (card.hidden) return;
+    const m = /Lot \((\d+), (\d+)\)/.exec(card.textContent ?? '');
+    const tile = m ? state.tiles[Number(m[2])]?.[Number(m[1])] : undefined;
+    const notes = tile ? inspectNotes(state, tile) : [];
+    if (notes.length === 0) {
+      existing?.remove();
+      return;
+    }
+    const sig = notes.map((n) => n.text).join('|');
+    const key = notes[0].key;
+    const now = Date.now();
+    const fresh = key !== this.cardNoteKey || now - this.cardNoteSeenAt > 4000;
+    this.cardNoteKey = key;
+    this.cardNoteSeenAt = now;
+    if (existing?.dataset.sig === sig) return;
+    const el = existing ?? document.createElement('div');
+    el.className = 'ux-card-note';
+    el.dataset.sig = sig;
+    el.innerHTML = notes.map((n) => `<div class="ux-card-note-line ux-card-note-line--${n.kind}">${esc(n.text)}</div>`).join('');
+    if (!existing) {
+      const dl = card.querySelector('dl');
+      if (dl?.parentElement === card) dl.insertAdjacentElement('afterend', el);
+      else card.appendChild(el);
+    }
+    if (fresh) this.scrollInspectorIntoView();
+  }
+
+  /** Bring the dock's Living Inspector card to the top of the right dock (it sits far below the fold). */
+  private scrollInspectorIntoView(): void {
+    const el = (this.inspectorEl.closest?.('.inspector-card') as HTMLElement | null) ?? this.inspectorEl;
+    if (typeof el.scrollIntoView !== 'function') return;
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ block: 'start', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   }
 }

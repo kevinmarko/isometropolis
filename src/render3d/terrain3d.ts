@@ -4,6 +4,9 @@
  */
 import { MAP_SIZE, Season, Tile } from '../types.ts';
 import { CAMPUS_STRUCTURES, PARK_STYLE_DEFS } from '../sim/constants.ts';
+// [feat-budget-emergency]
+import { getParkDrynessBucket } from '../sim/budget.ts';
+// [/feat-budget-emergency]
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
@@ -29,7 +32,14 @@ const C = {
   campusLimestone: rgb('#cdbb9c'),
   campusBrick: rgb('#b98f72'),
   lava: rgb('#d9480f'),
+  // [review-fix] lava lake ramp (cooled crust -> molten -> white-hot) and the basalt rim around it
+  lavaCrust: rgb('#4a1f12'),
+  lavaHot: rgb('#ffa42e'),
+  lavaRim: rgb('#352a25'),
   scorched: rgb('#4b4038'),
+  // [review-fix] alpine rock: the pale limestone ramp pulled cooler/greyer so high ground does not read as cliff strata
+  alpineRockA: rgb('#958d7d'),
+  alpineRockB: rgb('#aca594'),
   rock: rgb('#cfc2a6'),
   rockDark: rgb('#b6a684'),
   rockLight: rgb('#ddd2bb'),
@@ -64,6 +74,7 @@ const C = {
   stream: rgb('#4f93b8'),
   streamHi: rgb('#8cc3d9'),
   snow: rgb('#eef3f7'),
+  snowShade: rgb('#c4d2df'), // [review-fix] cooler snow in the lee of a ridge
   frost: rgb('#a9b3ad'), // mild winter: cold, muted, snowless
   autumn: rgb('#b8a548'),
   springTint: rgb('#86cc5a'),
@@ -111,6 +122,37 @@ function seasonGrass(base: RGB, season: Season, h: number, snowy = true): RGB {
   return base;
 }
 
+/** Smoothstep ramp 0..1 between e0 and e1. */
+function smooth01(e0: number, e1: number, v: number): number {
+  const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+// [feat-budget-emergency]
+const PARK_DRY_STRAW: RGB = rgb('#b9a55a');
+const PARK_DRY_DIRT: RGB = rgb('#8e6c40');
+// [review-fix] bucket 1-2 bleaches the lawn toward this pale, yellowed green before it turns to straw
+const PARK_DRY_PALE: RGB = rgb('#c9c46c');
+// [review-fix] dust on paved squares
+const PARK_DRY_DUST: RGB = rgb('#bba878');
+// [/feat-budget-emergency]
+
+/**
+ * [review-fix] Underfunded park lawn colour for dryness step 1..4 (sim/budget.ts). Step 2 is a clearly pale, yellowed
+ * lawn; step 4 is straw with bare dirt patches. `v` is the tile's own hash so a multi-tile park is patchy, never
+ * stripy; all inputs are deterministic (no flicker between rebuilds).
+ */
+export function dryParkLawn(lawn: RGB, dry: number, v: number, w: number): RGB {
+  if (dry <= 0) return lawn;
+  const pale = Math.min(1, dry / 2) * 0.66;
+  const straw = Math.max(0, (dry - 2) / 2) * 0.8;
+  let c = mix(lawn, PARK_DRY_PALE, pale);
+  if (straw > 0) c = mix(c, PARK_DRY_STRAW, straw);
+  const dirtP = 0.38 * Math.max(0, dry - 1) / 3;
+  if (w < dirtP) c = mix(c, PARK_DRY_DIRT, 0.5 + 0.12 * dry);
+  return shade(c, 0.93 + v * 0.14);
+}
+
 function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy = true): RGB {
   const v = hash01(t.x, t.y, 7);
   if (t.terrain === 'lava') return C.lava;
@@ -130,8 +172,21 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
     }
     // Beachfront boardwalks sit on sunlit golden sand; paved styles on stone; the rest on lawn
     if (t.parkStyle === 'beach_boardwalk') return mix(C.sand, C.sandWet, v * 0.22);
-    if (t.parkStyle && PARK_STYLE_DEFS[t.parkStyle].paved) return mix(C.paving, C.pavingDark, v * 0.5);
-    return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
+    if (t.parkStyle && PARK_STYLE_DEFS[t.parkStyle].paved) {
+      // [review-fix] dust gathers on unswept paved squares (town / market square) as funding drops
+      const dryP = getParkDrynessBucket(t.ownerCivId);
+      const stone = mix(C.paving, C.pavingDark, v * 0.5);
+      return dryP > 0 ? mix(stone, PARK_DRY_DUST, 0.1 + 0.1 * dryP + (hash01(t.x, t.y, 31) < 0.3 ? 0.08 : 0)) : stone;
+    }
+    // [feat-budget-emergency]
+    // Underfunded parks (Parks funding below 50%, sim/budget.ts): the lawn pales, yellows and finally browns to straw
+    // with bare dirt patches, by dryness step 1..4 (vertex colour only; renderer3d.ts tileSig redraws on a step change).
+    // [review-fix] the old mix (22% per step, weed tufts darker than the lawn) read as "slightly darker green"
+    const dry = getParkDrynessBucket(t.ownerCivId);
+    const lawn0 = mix(C.grassC, C.grassA, v * 0.4);
+    if (dry > 0) return seasonGrass(dryParkLawn(lawn0, dry, v, hash01(t.x, t.y, 31)), season, 0, snowy);
+    // [/feat-budget-emergency]
+    return seasonGrass(lawn0, season, 0, snowy);
   }
   if (steep >= 1.35) {
     const band = Math.floor(avgH / (ELEV_UNIT * 0.5)) % 3;
@@ -156,6 +211,56 @@ function isGrassyGround(t: Tile): boolean {
   if (t.structure === 'farm' || t.structure === 'park' || t.structure === 'campus_quad' || t.structure === 'campus_field') return false;
   if (isPavedRoadGround(t)) return false;
   return !(t.structure !== 'none' && URBAN_GROUND.has(t.structure));
+}
+
+/**
+ * [review-fix] Lava lake heat 0..1 for a lava tile: cool crust at the shore, molten in the middle, broken up by noise so
+ * the lake is plated and veined instead of one flat orange disc.
+ */
+function lavaHeat(tiles: Tile[][], tx: number, ty: number): number {
+  let ring = 3;
+  for (let r = 1; r <= 2 && ring === 3; r++) {
+    for (let dy = -r; dy <= r && ring === 3; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const n = tiles[ty + dy]?.[tx + dx];
+        if (!n || n.terrain !== 'lava') { ring = r; break; }
+      }
+    }
+  }
+  const base = ring === 1 ? 0.12 : ring === 2 ? 0.45 : 0.82;
+  const plates = fbm2(tx * 0.31 + 9, ty * 0.31 - 4, 61);
+  const veins = valueNoise2(tx * 0.9 + 3, ty * 0.9 + 11, 62);
+  return Math.min(1, Math.max(0, base + (plates - 0.5) * 0.85 + (veins - 0.5) * 0.3));
+}
+
+function lavaColor(heat: number): RGB {
+  return heat < 0.5 ? mix(C.lavaCrust, C.lava, heat * 2) : mix(C.lava, C.lavaHot, (heat - 0.5) * 2);
+}
+
+/** Emissive tag of a lava tile: band 3.0-4.0 is the steady "own colour" glow (night only, none by day), hotter = brighter. */
+function lavaEmis(heat: number): number {
+  return 3.1 + 0.62 * heat * heat;
+}
+
+/** True when any tile within `r` of (tx, ty) is lava (Chebyshev). */
+export function isNearLava(tiles: Tile[][], tx: number, ty: number, r: number): boolean {
+  for (let dy = -r; dy <= r; dy++) {
+    const row = tiles[ty + dy];
+    if (!row) continue;
+    for (let dx = -r; dx <= r; dx++) if (row[tx + dx]?.terrain === 'lava') return true;
+  }
+  return false;
+}
+
+/** True when the rect [x0 - m, x1 + m) x [y0 - m, y1 + m) holds any lava tile (cheap per-chunk gate for the lava passes). */
+export function chunkHasLava(tiles: Tile[][], x0: number, y0: number, x1: number, y1: number, m: number): boolean {
+  for (let y = Math.max(0, y0 - m); y < Math.min(MAP_SIZE, y1 + m); y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    for (let x = Math.max(0, x0 - m); x < Math.min(MAP_SIZE, x1 + m); x++) if (row[x]?.terrain === 'lava') return true;
+  }
+  return false;
 }
 
 /** Height of one limestone stratum (world units). Risers and cliff walls share the same global bands. */
@@ -1200,11 +1305,48 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   // Per-vertex ground colour (smooth large-scale grass variation, coastal-only beaches, crease shading)
   const S = mesh.stride;
   const vcCache = new Map<number, RGB>();
+  // [review-fix] lava lakes: vertices within ~3 tiles of lava darken into a cooled basalt rim (only chunks near lava pay for the scan);
+  // lavaRim returns the wobbled distance in tiles, 9 when no lava is near
+  const lavaChunk = chunkHasLava(tiles, x0, y0, x1, y1, 3);
+  const lavaRim = (vx: number, vy: number): number => {
+    // distance (tiles) from vertex (vx, vy) to the nearest lava tile square, wobbled so the rim is not a perfect offset curve
+    let best = 9;
+    for (let dy = -3; dy <= 2; dy++) {
+      const row = tiles[vy + dy];
+      if (!row) continue;
+      const ty0 = vy + dy;
+      const ddy = ty0 > vy ? ty0 - vy : ty0 + 1 < vy ? vy - (ty0 + 1) : 0;
+      for (let dx = -3; dx <= 2; dx++) {
+        if (row[vx + dx]?.terrain !== 'lava') continue;
+        const tx0 = vx + dx;
+        const ddx = tx0 > vx ? tx0 - vx : tx0 + 1 < vx ? vx - (tx0 + 1) : 0;
+        const d = Math.hypot(ddx, ddy);
+        if (d < best) best = d;
+      }
+    }
+    if (best >= 3) return 9;
+    return best + (valueNoise2(vx * 0.55 + 21, vy * 0.55 - 9, 66) - 0.5) * 0.9;
+  };
+  // [review-fix] heat at a lattice vertex: mean of the four surrounding tiles' lava heat (non-lava tiles count 0 = cold crust)
+  const lavaVHeat = new Map<number, number>();
+  const lavaVertexHeat = (vx: number, vy: number): number => {
+    const key = vy * S + vx;
+    const hit = lavaVHeat.get(key);
+    if (hit !== undefined) return hit;
+    let sum = 0;
+    for (let dy = -1; dy <= 0; dy++) for (let dx = -1; dx <= 0; dx++) {
+      const nt = tiles[vy + dy]?.[vx + dx];
+      if (nt && nt.terrain === 'lava') sum += lavaHeat(tiles, vx + dx, vy + dy);
+    }
+    const h = sum / 4;
+    lavaVHeat.set(key, h);
+    return h;
+  };
   const vertexColor = (vx: number, vy: number): RGB => {
     const key = vy * S + vx;
     const hit = vcCache.get(key);
     if (hit) return hit;
-    let cnt = 0, forest = 0, fertile = 0, hill = 0, beach = 0, dry = 0, scorched = 0;
+    let cnt = 0, forest = 0, fertile = 0, hill = 0, beach = 0, dry = 0, scorched = 0, mountain = 0;
     let campusN = 0;
     for (let dy = -1; dy <= 0; dy++) {
       for (let dx = -1; dx <= 0; dx++) {
@@ -1212,6 +1354,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         if (nt && nt.structure !== 'none' && CAMPUS_STRUCTURES.has(nt.structure)) campusN++;
         if (!nt || isWaterTile(nt)) continue;
         cnt++;
+        if (nt.terrain === 'mountain') mountain++; // [review-fix]
         if (nt.terrain === 'forest') forest++;
         else if (nt.terrain === 'fertile') fertile++;
         else if (nt.terrain === 'hill' || nt.terrain === 'mountain') hill++;
@@ -1246,6 +1389,38 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     else if (lap < -0.03) c = shade(c, 1.04);
     c = shade(c, 1 + Math.min(0.04, hv * ELEV_UNIT * 0.03));
     c = seasonGrass(c, season, hv * ELEV_UNIT, snowy);
+    // [review-fix] High ground: mountain tiles blend from alpine meadow into bare grey rock with height, and an altitude
+    // snow line caps the summits in every season (stronger and lower in a snowy Winter). Elevation 3 plateaus get a
+    // little scree and the odd snow patch, elevation 4 peaks are mostly rock under snow; ordinary hills (<= 2) are untouched.
+    if (mountain > 0 && cnt > 0 && hv > 1.8) {
+      const mf = mountain / cnt;
+      const nR = fbm2(vx * 0.21 + 5, vy * 0.21 + 17, 71);
+      const nS = valueNoise2(vx * 0.35 - 12, vy * 0.35 + 4, 72);
+      const alt = hv + (nR - 0.5) * 0.5;
+      const winterSnow = season === 'Winter' && snowy;
+      const rockT = smooth01(2.1, 3.7, alt);
+      const rockAmt = mf * (0.12 + 0.62 * rockT) * (winterSnow ? 0.55 : 1);
+      if (rockAmt > 0.001) {
+        const rockC = shade(mix(C.alpineRockA, C.alpineRockB, nR), 0.94 + nS * 0.12);
+        c = mix(c, rockC, rockAmt);
+      }
+      // Snow density rises with height and is broken up by noise, so peaks read as snow-capped rock, not a white sheet:
+      // roughly 3/4 covered at elevation 4, a few patches at 3 (a snowy Winter lowers the line and covers nearly all).
+      const nS2 = fbm2(vx * 0.33 + 40, vy * 0.33 - 13, 73);
+      const dens = (hv - 3.7) * 0.45 + (nS2 - 0.5) * 1.5 + (winterSnow ? 0.5 : season === 'Winter' ? 0.15 : 0);
+      const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.95 : 0.9);
+      if (snowAmt > 0.001) c = mix(c, mix(C.snow, C.snowShade, nS * 0.5), snowAmt);
+    }
+    // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeat)
+    if (lavaChunk) {
+      const d = lavaRim(vx, vy);
+      if (d < 3) {
+        const rim = 1 - smooth01(0.5, 1.3, d);
+        const ash = 1 - smooth01(1.2, 3.0, d);
+        c = mix(c, C.scorched, ash * 0.32);
+        c = mix(c, C.lavaRim, rim * 0.88);
+      }
+    }
     // Apron: ground around campus lots (the paths and gaps between them) warms toward the collegiate paving, fading
     // across the tile, so neighbouring halls, quads and fields stitch into one district
     if (campusN > 0) c = mix(c, C.campusLimestone, Math.min(0.6, campusN * 0.3));
@@ -1570,9 +1745,30 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         } else {
           const useDiag00_11 = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
           const avg = (h00 + h10 + h11 + h01) / 4;
-          const col = groundColor(t, season, steep, avg, snowy);
+          // [review-fix] lava tiles: per-vertex heat ramp (cool crust at the shore, molten inside; no tile checkerboard),
+          // drawn into the emissive batch so the lake glows at night (zero by day)
+          const lavaTile = t.terrain === 'lava';
           const p00: V3 = [tx, h00, ty], p10: V3 = [tx + 1, h10, ty];
           const p11: V3 = [tx + 1, h11, ty + 1], p01: V3 = [tx, h01, ty + 1];
+          if (lavaTile) {
+            const k00 = lavaVertexHeat(tx, ty), k10 = lavaVertexHeat(tx + 1, ty), k11 = lavaVertexHeat(tx + 1, ty + 1), k01 = lavaVertexHeat(tx, ty + 1);
+            const lg = ctx.batches.emissive ?? g;
+            // one glow value per tile (both triangles), so the night glow has no triangle-level steps
+            const tileE = lg === g ? 0 : lavaEmis((k00 + k10 + k11 + k01) / 4);
+            const lava3 = (a: V3, b: V3, c: V3, ka: number, kb: number, kc: number): void => {
+              if (!faceNormalInto(a, b, c, _fn)) return;
+              const ca = lavaColor(ka), cb = lavaColor(kb), cc = lavaColor(kc);
+              lg.pushTriRaw(a, b, c, _fn[0], _fn[1], _fn[2], ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2], tileE);
+            };
+            if (Math.abs(h00 - h11) <= Math.abs(h10 - h01)) {
+              lava3(p00, p01, p11, k00, k01, k11);
+              lava3(p00, p11, p10, k00, k11, k10);
+            } else {
+              lava3(p00, p01, p10, k00, k01, k10);
+              lava3(p10, p01, p11, k10, k01, k11);
+            }
+          } else {
+          const col = groundColor(t, season, steep, avg, snowy);
           // Split along the flatter diagonal for crisp facets
           const v = hash01(tx, ty, 21) * 0.03;
           const c1 = shade(col, 1.0 + v), c2 = shade(col, 0.985 + v);
@@ -1582,6 +1778,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           } else {
             g.tri(p00, p01, p10, c1);
             g.tri(p10, p01, p11, c2);
+          }
           }
         }
       }

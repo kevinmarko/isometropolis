@@ -78,7 +78,10 @@ export type BridgeKind =
   | 'steel_arch'
   | 'cantilever_truss'
   | 'suspension'
-  | 'cable_stayed';
+  | 'cable_stayed'
+  // [feat-infra-lighting]
+  | 'tied_arch';
+// [/feat-infra-lighting]
 
 export type TransitMode =
   | 'bus'
@@ -301,7 +304,15 @@ export type StructureType =
   | 'international_airport'
   | 'cruise_terminal'
   | 'tour_bus_depot'
-  | 'grand_hotel';
+  | 'grand_hotel'
+  // [feat-aviation] modular airport pieces (sim/aviation.ts)
+  | 'airfield'
+  | 'control_tower'
+  | 'air_terminal'
+  | 'hangar'
+  | 'jet_bridge'
+  // [/feat-aviation]
+  ;
 
 export type ToolId =
   | 'inspect'
@@ -482,9 +493,22 @@ export type ToolId =
   | 'civ_tour_bus_depot'
   | 'civ_tour_bus_stop'
   | 'civ_grand_hotel'
+  // [feat-aviation]
+  | 'civ_airfield'
+  | 'civ_control_tower'
+  | 'civ_air_terminal'
+  | 'civ_hangar'
+  | 'civ_jet_bridge'
+  // [/feat-aviation]
   | 'level_terrain'
   | 'smooth_slope'
-  | 'carve_river';
+  | 'carve_river'
+  // [feat-worldgen-terraform]
+  | 'sculpt_river'
+  | 'sculpt_cliff'
+  | 'sculpt_beach'
+  | 'sculpt_smooth';
+  // [/feat-worldgen-terraform]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -508,7 +532,13 @@ export type DistrictSpecialization =
   | 'tech_office'
   | 'tourism_leisure'
   | 'nightlife_quarter'
-  | 'university_campus';
+  | 'university_campus'
+  // [feat-district-identity]
+  | 'arts_district'
+  | 'financial_district'
+  | 'historic_waterfront'
+  | 'night_market';
+  // [/feat-district-identity]
 
 export interface DistrictPolicies {
   highRiseBan: boolean;
@@ -547,6 +577,10 @@ export interface CityDistrict {
   congestionTier?: CongestionPricingTier;
   /** `totalTicks` until which an Urban Renewal Grant shields this district from new blight. */
   renewalUntilTick?: number;
+  // [feat-district-identity]
+  /** (saved) True once the player has typed a name; undefined = still the generated name. */
+  customName?: boolean;
+  // [/feat-district-identity]
 }
 
 export interface TransitLine {
@@ -609,7 +643,12 @@ export type MapPreset =
   | 'living_pantheon'
   | 'archipelago_realms'
   | 'twin_continents'
-  | 'volcanic_caldera';
+  | 'volcanic_caldera'
+  // [feat-worldgen-terraform]
+  | 'alpine_fjord'
+  | 'river_delta'
+  | 'twin_peninsula';
+  // [/feat-worldgen-terraform]
 
 export interface Coord {
   x: number;
@@ -1167,6 +1206,14 @@ export interface DistrictNeighborhoodReport {
   homeSmog?: number;
   /** Share (0-100) of the district's homes with no police cover or a high crime risk. */
   homeUnsafePct?: number;
+  // [feat-district-identity]
+  /** Finished buildings in the district (not saved; recomputed each pass). Absent on old reports. */
+  identityBuildings?: number;
+  /** Culture venues (museums, opera, library...) in the district. */
+  identityCultureVenues?: number;
+  /** Night venues and evening shops in the district. */
+  identityNightVenues?: number;
+  // [/feat-district-identity]
 }
 
 export interface NeighborhoodCivReport {
@@ -1716,7 +1763,11 @@ export type CreditRating = 'AAA' | 'AA' | 'A' | 'BBB' | 'Junk';
 
 export interface MunicipalBond {
   id: string;
-  tier: 'civic' | 'infrastructure' | 'megaproject';
+  tier: 'civic' | 'infrastructure' | 'megaproject'
+    // [feat-budget-emergency]
+    | 'grand_megaproject'
+    // [/feat-budget-emergency]
+    ;
   label: string;
   principal: number;
   remainingTicks: number;
@@ -1725,7 +1776,20 @@ export interface MunicipalBond {
   interestRatePct: number;
   arrears?: number;
   missedPayments?: number;
+  // [feat-budget-emergency]
+  /** The named megaproject a `grand_megaproject` bond pays for (sim/finance.ts MEGAPROJECT_BOND_PROJECTS), saved. */
+  project?: MegaprojectBondProjectId;
+  // [/feat-budget-emergency]
 }
+
+// [feat-budget-emergency]
+/** Services with a funding slider in the budget panel (sim/budget.ts). */
+export type ServiceFundingId = 'education' | 'transit' | 'police' | 'fire' | 'health' | 'parks';
+/** Funding per service in percent, 0..150 (100 = normal). */
+export type ServiceFunding = Record<ServiceFundingId, number>;
+/** Named megaprojects a Megaproject Bond can be raised for (sim/finance.ts). */
+export type MegaprojectBondProjectId = 'airport' | 'stadium' | 'theme_park' | 'grand_works';
+// [/feat-budget-emergency]
 
 export type ScenarioId =
   | 'gridlock_bay'
@@ -2006,7 +2070,37 @@ export interface Civilization {
   beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
+  // [feat-aviation]
+  /**
+   * Airport tier and runway-noise summary (sim/aviation.ts `refreshCivAviation`). Derived: rebuilt on every
+   * city-systems pass, so a save that carries it is simply overwritten on load; absent means "no airport yet".
+   */
+  aviation?: CivAviationSummary;
+  // [/feat-aviation]
+  // [feat-budget-emergency]
+  /**
+   * Per-service funding sliders 0..150 % (sim/budget.ts), saved. Undefined (old saves, AI civs) means every service at
+   * 100 %, which is exactly the behaviour before the budget panel existed.
+   */
+  serviceFunding?: ServiceFunding;
+  // [/feat-budget-emergency]
 }
+
+// [feat-aviation]
+/** Per-civ airport summary written by sim/aviation.ts (derived each city-systems pass). */
+export interface CivAviationSummary {
+  /** 0 none, 1 airfield, 2 regional, 3 international (best complex the civ runs). */
+  tier: 0 | 1 | 2 | 3;
+  /** Operating airport complexes of any kind (modular and the classic one-piece airports). */
+  operatingAirports: number;
+  /** Operating modular complexes (built from an airfield plus pieces) and their summed tourism arrival weight. */
+  modularAirports: number;
+  modularArrivalWeight: number;
+  /** Homes within the runway noise radius, and all homes the civ has (for the share). */
+  noisyHomes: number;
+  totalHomes: number;
+}
+// [/feat-aviation]
 
 /** One war as remembered by a computer-run civ (keyed by the enemy's civ id in {@link AiRivalryState.wars}). */
 export interface AiWarRecord {
@@ -2125,10 +2219,21 @@ export type UnitRole =
   | 'cargo_ship'
   | 'cruise_ship'
   | 'tour_bus'
-  | 'parade_float';
+  | 'parade_float'
+  // [feat-budget-emergency]
+  | 'repair_crew'
+  // [/feat-budget-emergency]
+  ;
 
 /** A fire or crime in progress at a commercial / industrial building (sim/incidents.ts). */
-export type IncidentKind = 'fire' | 'crime';
+export type IncidentKind = 'fire' | 'crime'
+  // [feat-budget-emergency]
+  // Civic hazards answered by ambulances (medic_cart) and repair crews (sim/incidents.ts, sim/emergencyResponse.ts)
+  | 'blackout'
+  | 'flood'
+  | 'medical'
+  // [/feat-budget-emergency]
+  ;
 
 /**
  * - `active`: nobody is on scene (a fire burns and spreads, a crime is under way).
@@ -2174,6 +2279,12 @@ export interface CityIncident {
    * the car parked for `ARREST_HOLD_SEC` so the suspect can be walked to it, then sends it home and clears this.
    */
   holdingResponderId?: number;
+  // [feat-budget-emergency]
+  /** Unit id of an ambulance sent as support to a serious fire (transient). */
+  supportId?: number;
+  /** Real seconds the incident has waited for a responder; dispatch starts once it passes the funding delay (transient). */
+  waitSec?: number;
+  // [/feat-budget-emergency]
 }
 
 /**

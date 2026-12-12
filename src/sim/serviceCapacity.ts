@@ -817,7 +817,7 @@ export function buildServiceStations(
   const add = (byCiv: ReadonlyMap<number, Tile[]>, kind: ServiceKind, dept: 'firePolice' | 'educationHealth'): void => {
     for (const [civId, list] of byCiv) {
       const civ = civById.get(civId);
-      const mult = getDepartmentBudgetMult(civ, dept);
+      const mult = getDepartmentBudgetMult(civ, dept, kind); // [review-fix] each slider drives only its own service
       for (const tile of list) {
         const sz = getMultiTileSize(tile);
         const radius = getStructureServiceRadius(tile.structure, civ, tile.level, sz.w, sz.h) ?? 6;
@@ -830,7 +830,7 @@ export function buildServiceStations(
   add(hospitalsByCiv, 'health', 'educationHealth');
   for (const e of eduStations) {
     const civId = e.civId ?? -1;
-    const mult = getDepartmentBudgetMult(civById.get(civId), 'educationHealth');
+    const mult = getDepartmentBudgetMult(civById.get(civId), 'educationHealth', 'education'); // [review-fix]
     out.push({
       tile: e.t,
       civId,
@@ -961,7 +961,7 @@ export function forecastServiceStation(
       multiTileOrigin: mw * mh > 1 ? { x: cx, y: cy } : null,
       multiTileSize: mw * mh > 1 ? { w: mw, h: mh } : null,
     },
-    getDepartmentBudgetMult(civ, dept)
+    getDepartmentBudgetMult(civ, dept, kind) // [review-fix]
   );
   const tiles = ctx.tiles;
   const occ = kind === 'education' || kind === 'health' ? s.resOccupancy : s.occupancy;

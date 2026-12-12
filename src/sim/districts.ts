@@ -9,6 +9,9 @@ import {
   Tile,
   WorldContext,
 } from '../types.ts';
+// [feat-district-identity]
+import { DISTRICT_IDENTITY_DEFS } from './districtIdentity.ts';
+// [/feat-district-identity]
 
 export const DISTRICT_THEME_DEFS: Record<
   DistrictArchTheme,
@@ -100,7 +103,7 @@ export const DISTRICT_SPEC_DEFS: Record<
   tech_office: {
     label: 'High-Tech Office Park',
     badge: 'Tech HQ',
-    summary: 'Age II+ C/I plots promote cleanly to Office Towers (+25% local Gold & Lore).',
+    summary: 'The Lore district: Age II+ C/I plots promote cleanly to Office Towers, and its Business Parks, Data Centers and Offices add mostly Lore (and a little Gold).', // [review-fix]
   },
   tourism_leisure: {
     label: 'Tourism & Leisure Quarter',
@@ -117,6 +120,28 @@ export const DISTRICT_SPEC_DEFS: Record<
     badge: 'Campus',
     summary: 'Collegiate quarter: each Library, Dormitory, Science Hall, Quad & Field inside adds extra Lore (+0.6 to +2.2 each). Campus clusters also earn Synergy tiers (up to +35% Education capacity & reach, +50% Lore, +10% scholars, +8 Land Value).',
   },
+  // [feat-district-identity]
+  arts_district: {
+    label: 'Arts District',
+    badge: 'Arts',
+    summary: DISTRICT_IDENTITY_DEFS.arts_district.oneLine,
+  },
+  financial_district: {
+    label: 'Financial District',
+    badge: 'Finance',
+    summary: DISTRICT_IDENTITY_DEFS.financial_district.oneLine,
+  },
+  historic_waterfront: {
+    label: 'Historic Waterfront',
+    badge: 'Waterfront',
+    summary: DISTRICT_IDENTITY_DEFS.historic_waterfront.oneLine,
+  },
+  night_market: {
+    label: 'Night Market',
+    badge: 'Night Mkt',
+    summary: DISTRICT_IDENTITY_DEFS.night_market.oneLine,
+  },
+  // [/feat-district-identity]
 };
 
 const ATMOSPHERIC_DISTRICT_NAMES = [

@@ -27,6 +27,15 @@ import {
   type VenueSite,
 } from './desirability.ts';
 import { venueClassOf } from './venueTypes.ts';
+// [feat-aviation]
+import { aviationNoisePenalty } from './aviation.ts';
+// [/feat-aviation]
+// [feat-district-identity]
+import { applyDistrictIdentityMood } from './districtIdentity.ts';
+// [/feat-district-identity]
+// [feat-budget-emergency]
+import { applyBudgetToNeeds } from './budget.ts';
+// [/feat-budget-emergency]
 
 export type NeedId = 'safety' | 'health' | 'jobs' | 'homes' | 'commute' | 'air' | 'green' | 'culture' | 'fun';
 
@@ -418,12 +427,13 @@ function baseNeeds(civ: Civilization, sys: CitySystemsReport | undefined, fx: Ev
 
   const pollution = sys?.avgPollution ?? 5;
   const waste = sys?.avgWaste ?? 0;
+  const runwayNoise = aviationNoisePenalty(civ); // [feat-aviation] homes next to runways (max 6 points)
   const air = need(
     'air',
-    100 - pollution * 1.4 - waste * 0.25 - fx.airPenalty,
+    100 - pollution * 1.4 - waste * 0.25 - fx.airPenalty - runwayNoise,
     `Smog is ${pollution >= 40 ? 'heavy' : pollution >= 15 ? 'noticeable' : 'low'}.${
       fx.airPenalty > 1 ? ' Event crowds are adding noise and litter.' : ''
-    }`,
+    }${runwayNoise >= 1 ? ' Homes next to a runway complain about aircraft noise.' : ''}`,
     'Move factories away from homes, add trees and parks, and cover trash with disposal sites.'
   );
 
@@ -488,6 +498,9 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   const venues = getVenueSites(ctx);
   const isChosen = civ.id === ctx.chosenCivId;
   const needs = baseNeeds(civ, sys, fx);
+  // [feat-budget-emergency]
+  applyBudgetToNeeds(civ, needs); // tax schedule and funding sliders (sim/budget.ts); no-op without either
+  // [/feat-budget-emergency]
 
   const culture = summariseVenues(ctx, civ, 'culture', venues);
   const fun = summariseVenues(ctx, civ, 'fun', venues);
@@ -495,6 +508,7 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   const funSpot = isChosen && fun.coverage < VENUE_COVERAGE_TARGET ? neediestSpot(ctx, civ, venues, 'fun') : undefined;
   needs.push(venueNeed('culture', civ, culture, 0, cultureSpot, undefined));
   needs.push(venueNeed('fun', civ, fun, fx.funBonus, funSpot, fx.at));
+  applyDistrictIdentityMood(ctx, civ, needs); // [feat-district-identity]
 
   if (isChosen) {
     // Name a spot for the other wants too: the busiest housing area is where any of them lands first.
