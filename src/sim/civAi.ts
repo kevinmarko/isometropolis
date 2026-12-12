@@ -56,6 +56,9 @@ import { computeActiveDealsEffects } from './deals.ts';
 import { triggerCityCelebration } from './events.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
 import { getDistrictForTile } from './districts.ts';
+// [feat-district-identity]
+import { identityStructureGold, identityTierCap } from './districtIdentity.ts';
+// [/feat-district-identity]
 import { NIGHTLIFE_GROWTH_EVERY, planNightlifeQuarterGrowth } from './nightlifeGrowth.ts';
 import {
   NIGHTLIFE_VENUES,
@@ -701,6 +704,10 @@ export function highestSupportedTier(
   blockShare?: BlockInfraShare
 ): ZoneDensity {
   const district = getDistrictForTile(ctx, ctx.tiles[y][x]);
+  // [feat-district-identity] Historic Waterfront caps towers like a built-in high-rise ban
+  const identityCap = identityTierCap(district?.specialization);
+  if (identityCap !== null && target > identityCap) target = identityCap as ZoneDensity;
+  // [/feat-district-identity]
   const maxAllowed = district?.policies.highRiseBan ? (Math.min(target, 2) as ZoneDensity) : target;
   for (let d = maxAllowed; d >= 1; d--) {
     if (canSupportDensityTier(ctx, civ, x, y, d as ZoneDensity, blockShare)) {
@@ -819,7 +826,7 @@ export function pickArchetypeForZone(
     (civ!.educationLevel ?? 25) >= 58 &&
     lv >= 55 &&
     Boolean(t.powered);
-  const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
+  const techDistrict = Boolean(civ && civ.era >= 2) && (spec === 'tech_office' || spec === 'financial_district' /* [feat-district-identity] */);
   const cust = i.customerAccess / 100;
   const transit = i.transit / 100;
   const freight = i.freightAccess / 100;
@@ -1094,7 +1101,7 @@ export function isArchetypeValidForZoneTier(
     return st === 'apartment';
   }
 
-  const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
+  const techDistrict = Boolean(civ && civ.era >= 2) && (spec === 'tech_office' || spec === 'financial_district' /* [feat-district-identity] */);
 
   if (zone === 'commercial') {
     if (st === 'grand_hotel' && era >= 2 && tier >= 2 && (spec === 'tourism_leisure' || spec === 'nightlife_quarter')) {
@@ -3652,6 +3659,13 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (zCat === 'industrial') c.indLotCells += area;
   const district = getDistrictForTile(ctx, t);
   const spec = district?.specialization ?? 'general';
+  // [feat-district-identity] Gold a building earns by standing in an Arts / Financial / Waterfront / Night Market district
+  if (spec !== 'general') {
+    const idGold = identityStructureGold(spec, t.structure, ctx.getCiv(t.ownerCivId)?.era ?? 1);
+    c.specialtyComGoldBonus += idGold.tourism * yieldWt;
+    c.techBonus += idGold.office * yieldWt;
+  }
+  // [/feat-district-identity]
 
   if (t.structure === 'town_hall') c.halls++;
   else if (t.structure === 'house') c.houses++;

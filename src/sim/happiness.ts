@@ -27,6 +27,9 @@ import {
   type VenueSite,
 } from './desirability.ts';
 import { venueClassOf } from './venueTypes.ts';
+// [feat-district-identity]
+import { applyDistrictIdentityMood } from './districtIdentity.ts';
+// [/feat-district-identity]
 
 export type NeedId = 'safety' | 'health' | 'jobs' | 'homes' | 'commute' | 'air' | 'green' | 'culture' | 'fun';
 
@@ -495,6 +498,7 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   const funSpot = isChosen && fun.coverage < VENUE_COVERAGE_TARGET ? neediestSpot(ctx, civ, venues, 'fun') : undefined;
   needs.push(venueNeed('culture', civ, culture, 0, cultureSpot, undefined));
   needs.push(venueNeed('fun', civ, fun, fx.funBonus, funSpot, fx.at));
+  applyDistrictIdentityMood(ctx, civ, needs); // [feat-district-identity]
 
   if (isChosen) {
     // Name a spot for the other wants too: the busiest housing area is where any of them lands first.

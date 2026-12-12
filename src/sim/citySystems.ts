@@ -86,6 +86,9 @@ import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.ts';
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
+// [feat-district-identity]
+import { districtIdentityLandValue, isIdentitySpec } from './districtIdentity.ts';
+// [/feat-district-identity]
 import { isVacant } from './vacancy.ts';
 import { evaluateHazardResilience } from './disasters.ts';
 import { isNightlifeVenue, NIGHTLIFE_VENUE_DEFS } from './nightlife.ts';
@@ -5909,6 +5912,7 @@ export function evaluateCitySystems(
         (district?.policies.highRiseBan ? 10 : 0) +
         (district?.policies.taxRelief ? 8 : 0) +
         (district?.specialization === 'agri_food' ? 5 : 0) +
+        (district !== undefined && isIdentitySpec(district.specialization) ? districtIdentityLandValue(district, t, tiles, owner ? owner.era : 1) : 0) + // [feat-district-identity]
         (isDistrictRenewalActive(ctx, district) ? 8 : 0);
       const historicBonus = t.historic ? 6 + (owner?.ordinances?.historic_zone ? 5 : 0) : 0;
       const baseLv = t.elevation === 0 ? 45 : 34 + t.fertility * 0.14;
