@@ -24,6 +24,8 @@ import { createArchetypeGeometries } from './dynamic/models.ts';
 import { WakePool } from './dynamic/wakes.ts';
 import { NightTrailPool } from './dynamic/trails.ts';
 import { LightDotPool } from './dynamic/lightDots.ts';
+import { HeadlightPool } from './dynamic/headlightPools.ts';
+import { nightLightLevel } from './dynamic/vehicleLights.ts';
 import { TrafficManager } from './dynamic/traffic.ts';
 import { TransitManager } from './dynamic/transit.ts';
 import { PedestrianManager } from './dynamic/pedestrians.ts';
@@ -55,6 +57,7 @@ export class DynamicLayer3D {
   private readonly wakes: WakePool;
   private readonly trails: NightTrailPool;
   private readonly lightDots: LightDotPool;
+  private readonly headlights: HeadlightPool;
   private readonly traffic = new TrafficManager();
   private readonly transit = new TransitManager();
   private readonly pedestrians = new PedestrianManager();
@@ -151,6 +154,7 @@ export class DynamicLayer3D {
     this.wakes = new WakePool(this.root);
     this.trails = new NightTrailPool(this.root);
     this.lightDots = new LightDotPool(this.root);
+    this.headlights = new HeadlightPool(this.root);
     this.birds = new BirdFlocks(this.root);
     this.boats = new BoatFleet(this.root);
     this.beams = new LighthouseBeams(this.root);
@@ -200,6 +204,9 @@ export class DynamicLayer3D {
       },
       emitLight: (x, y, z, r, g, b, size) => {
         this.lightDots.add(x, y, z, r, g, b, size);
+      },
+      emitHeadlightPool: (x, y, z, dx, dy, dz, nose) => {
+        this.headlights.add(x, y, z, dx, dy, dz, nose);
       },
     };
   }
@@ -277,6 +284,7 @@ export class DynamicLayer3D {
     this.wakes.reset();
     this.trails.reset();
     this.lightDots.reset();
+    this.headlights.reset();
 
     const mesh = getTerrainMeshCache();
     if (this.lastStateRef !== state || this.lastTilesRef !== state.tiles) {
@@ -360,6 +368,7 @@ export class DynamicLayer3D {
     this.wakes.commit();
     this.trails.commit(nightFactor);
     this.lightDots.commit();
+    this.headlights.commit(nightLightLevel(nightFactor));
   }
 
   public dispose(): void {
@@ -373,6 +382,7 @@ export class DynamicLayer3D {
     this.wakes.dispose();
     this.trails.dispose();
     this.lightDots.dispose();
+    this.headlights.dispose();
     releaseDynamicMaterials();
     this.traffic.dispose();
     this.transit.dispose();

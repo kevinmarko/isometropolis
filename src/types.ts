@@ -1958,6 +1958,14 @@ export interface BusinessEcosystemReport {
   buildingNotes: Record<string, string>;
 }
 
+/** A just-earned milestone batch for the HUD to announce (not saved). */
+export interface MilestoneNotice {
+  civId: number;
+  ids: string[];
+  /** True when an existing city was credited on first check: no reward was paid. */
+  backfill: boolean;
+}
+
 export interface Civilization {
   id: number;
   name: string;
@@ -1987,6 +1995,8 @@ export interface Civilization {
   wonderBuilt: boolean;
   taxRate: number;
   ordinances: Record<CityOrdinanceId, boolean>;
+  /** City milestones earned: id -> pace year (saved). Undefined means never checked (old save or new city). */
+  milestones?: Record<string, number>;
   budget?: DepartmentBudget;
   relations: Record<number, RelationState>;
   deityAspect?: DeityAspectId | null;

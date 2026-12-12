@@ -20,3 +20,11 @@ Edit the ramps in `windowOffFraction` and the matching GLSL `WIN_SCHEDULE_GLSL` 
 - Town hall (`civic.ts`) and wonders (`wonders.ts`) are not floodlit; call the exported `floodlights()` from those builders.
 - Per-pane hash is not floor-correlated, and far-LOD merged bands hash per run.
 - No headlight ground beams.
+
+## Readable night streets (2026-12-12)
+
+This replaces the lamp-pool and headlight notes above. Streets were unreadable at night because pools had a very steep
+falloff, the night grade pushed dim amber light toward blue, and car light dots were under a pixel. Now: wider pools
+with a soft skirt, dim amber stays amber at night, one faint wash quad per powered street tile
+(`render3d/streetGlow.ts`, one draw call), headlight cones and tail glow per road vehicle
+(`dynamic/headlightPools.ts`, one draw call). Day is unchanged. Not checked by eye: low quality, rain or snow at night.

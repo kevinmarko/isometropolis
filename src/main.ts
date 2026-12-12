@@ -749,6 +749,43 @@ let activeTool: ToolId = 'inspect';
 let overlay: OverlayMode = 'none';
 let simSpeed: 0 | 1 | 2 | 4 = 1;
 
+// The macro tick runs in phases, one per frame (engine.stepWorldTickSlice), so no single frame carries all of it.
+// Anything the player does must see a whole tick: these listeners are registered first, in the capture phase, so a
+// half-done tick completes before any button, shortcut or dialog handler reads or edits the world.
+const CAMERA_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+for (const type of ['pointerdown', 'pointerup', 'click', 'dblclick', 'contextmenu', 'keydown', 'input', 'change', 'drop']) {
+  window.addEventListener(type, finishTickForInput, true);
+}
+function finishTickForInput(e: Event): void {
+  if (!state.worldTickInProgress) return;
+  // Starting a camera move must not stall: pan keys, and a press on the map (tools that build on press go through
+  // engine methods, which finish the tick themselves).
+  if (e.type === 'pointerdown' && e.target === canvas) return;
+  if (e instanceof KeyboardEvent && !e.ctrlKey && !e.metaKey && !e.altKey && e.target === document.body && CAMERA_KEYS.has(e.code)) return;
+  settleWorldTick();
+}
+
+/** Complete a half-done macro tick now (before recording or swapping the world) and run its after-tick work. */
+function settleWorldTick(): void {
+  state.finishWorldTick();
+  followUpWorldTick();
+}
+
+/** After-tick work, run once for each finished sliced tick, however it was finished. */
+function followUpWorldTick(): void {
+  const done = state.takeFinishedWorldTick();
+  if (!done) return;
+  hasUnsavedChanges = true;
+  if (done.eraAdvanced) {
+    sound.playEraAdvance();
+    syncBridgeKindToolbar();
+    hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+  }
+  if (state.totalTicks % 45 === 0) {
+    scheduleBackgroundAutosave();
+  }
+}
+
 const cam: CameraState = { x: 0, y: 0, zoom: 1.38, rotation: 0 };
 const initialCap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
 centerCameraOnTile(cam, initialCap.x, initialCap.y);
@@ -1132,6 +1169,7 @@ function saveWorld(
   opts: { asNew?: boolean; name?: string; intoId?: string } = {}
 ): SaveResult {
   let res: SaveResult;
+  settleWorldTick();
   try {
     const targetId = opts.asNew ? null : (opts.intoId ?? activeSlotId);
     res = saveSlots.saveSlot({
@@ -1167,6 +1205,7 @@ function saveWorld(
 
 /** Keep the running world's unsaved progress in its slot before it is swapped for another world. */
 function flushBeforeWorldSwap(): void {
+  settleWorldTick();
   if (hasUnsavedChanges) saveWorld(true);
 }
 
@@ -1250,6 +1289,8 @@ function scheduleBackgroundAutosave(): void {
   autosaveScheduled = true;
   const run = () => {
     autosaveScheduled = false;
+    // Mid-tick: saving now would force the rest of the tick into this frame. Try again in a moment.
+    if (state.worldTickInProgress) return scheduleBackgroundAutosave();
     if (!hasUnsavedChanges) return;
     saveWorld(true);
   };
@@ -4927,11 +4968,12 @@ function tick(now: number): void {
     }
 
     const tickDuration = secondsPerWorldTick(simSpeed);
-    // Hold a due macro tick (~190 ms on big cities) while the player pans, zooms, or swings a 90° turn;
+    // Hold a due macro tick while the player pans, zooms, or swings a 90° turn;
     // time keeps accumulating, then one tick per frame catches up (sim/tickDeferral.ts).
     const camInteractive = manualPanning || rotTween.active(performance.now()) || now - lastWheelAt < ZOOM_INTERACTIVE_MS;
     macroAccum = nextMacroAccum(macroAccum, dt, tickDuration, camInteractive);
     if (
+      !state.worldTickInProgress &&
       !pendingInteractiveCommit &&
       !hasUrgent3D &&
       !isPlacingDrag &&
@@ -4940,16 +4982,13 @@ function tick(now: number): void {
     ) {
       macroAccum -= tickDuration;
       didMacroTick = true;
-      const { eraAdvanced } = state.stepWorldTick();
-      hasUnsavedChanges = true;
-      if (eraAdvanced) {
-        sound.playEraAdvance();
-        syncBridgeKindToolbar();
-        hud.syncRoadStyleSelection(state.activeRoadStyle, state);
-      }
-      if (state.totalTicks % 45 === 0) {
-        scheduleBackgroundAutosave();
-      }
+      state.stepWorldTickSlice();
+    } else if (state.worldTickInProgress) {
+      didMacroTick = true;
+      // Next phase of the tick under way. Two when the following tick is already due (very low frame rates), so
+      // the city keeps its pace.
+      const { done } = state.stepWorldTickSlice();
+      if (!done && macroAccum >= tickDuration) state.stepWorldTickSlice();
     }
 
     hudAccum += dt;
@@ -4968,7 +5007,10 @@ function tick(now: number): void {
     }
   } else {
     state.stepVisualEffectsRealtime(dt);
+    // Paused with a tick half done: finish it, so a paused city is never left between phases.
+    if (state.worldTickInProgress) state.finishWorldTick();
   }
+  followUpWorldTick();
 
   maybeOpenPendingDilemma();
 
@@ -5187,6 +5229,7 @@ document.addEventListener('visibilitychange', () => {
   sound.setPageHidden(document.hidden);
   if (document.hidden) {
     stopRenderLoop();
+    settleWorldTick();
     if (hasUnsavedChanges) saveWorld(true);
   } else {
     startRenderLoop();
@@ -5194,15 +5237,20 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('pagehide', () => {
+  settleWorldTick();
   if (hasUnsavedChanges) saveWorld(true);
 });
 
 if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')) {
   (window as unknown as Record<string, unknown>).__isoDebug = {
-    getState: () => state,
+    getState: () => {
+      settleWorldTick();
+      return state;
+    },
     cam,
     /** Starts a fire or crime at the building on (x, y) so dispatch and visuals can be watched (sim/incidents.ts). */
     startIncident: (kind: 'fire' | 'crime', x: number, y: number, severity: 1 | 2 | 3 = 2) => {
+      settleWorldTick();
       const t = state.tiles[y]?.[x];
       const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
       return o ? startIncident(state, kind, o, severity) : null;
@@ -5221,6 +5269,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
     // [/feat-budget-emergency]
     /** Starts a game, concert, parade or exhibition at the venue (or parade start road) on (x, y) (sim/events.ts). */
     startCityEvent: (kind: CityEventKind, x: number, y: number) => {
+      settleWorldTick();
       const t = state.tiles[y]?.[x];
       const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
       return o ? startCityEvent(state, kind, o) : null;
@@ -5290,6 +5339,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       if (on && tour.active) tour.skip();
       debugNoDilemmas = on;
       simSpeed = on ? 0 : 1;
+      if (on) document.querySelector<HTMLButtonElement>('#milestone-banner [aria-label^="Dismiss"]')?.click();
       document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((dlg) => dlg.close());
     },
     loadShowcase: () => {

@@ -1051,6 +1051,17 @@
               <button type="button" id="btn-invasion-dismiss" class="mini-btn" aria-label="Dismiss invasion warning">Dismiss</button>
             </div>
           </div>
+          <div id="milestone-banner" class="milestone-banner" role="region" aria-label="City milestones" hidden>
+            <span class="milestone-banner-icon" aria-hidden="true">🏅</span>
+            <div class="milestone-banner-text">
+              <strong id="milestone-banner-heading"></strong>
+              <span id="milestone-banner-lines"></span>
+            </div>
+            <div class="milestone-banner-actions">
+              <button type="button" class="mini-btn" commandfor="city-dialog" command="show-modal">City Hall</button>
+              <button type="button" class="mini-btn" aria-label="Dismiss milestone notice">✕</button>
+            </div>
+          </div>
           <div
             class="zoom-controls"
             role="toolbar"
@@ -1420,6 +1431,8 @@
         <button type="button" commandfor="city-dialog" command="close" class="close-x" autofocus aria-label="Close city hall dialog">✕</button>
       </div>
       <div class="dialog-body">
+        <section class="modal-section" id="city-milestones-section" hidden></section>
+
         <section class="modal-section">
           <div class="slider-header">
             <h3>Population Magnet &amp; What Citizens Want</h3>

@@ -127,6 +127,7 @@ import './reviewFixes.css';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
+import { MilestoneBanner } from './milestoneBanner.ts';
 import {
   ArtifactTheme,
   CameraRotation,
@@ -628,6 +629,8 @@ export class HudView {
       btn.setAttribute('aria-pressed', String(btn.dataset.roadZone === choice));
     }
   }
+
+  private milestoneBanner = new MilestoneBanner((message) => this.announce(message));
 
   public announce(message: string, allowInsideModal = false): void {
     if (!allowInsideModal && document.querySelector('dialog[open]')) {
@@ -1240,6 +1243,7 @@ export class HudView {
   }
 
   public updateMetrics(state: WorldState, force = false): void {
+    this.milestoneBanner.receive(state.milestoneNotices);
     const chosen = state.getChosenCiv();
     this.currentSearchEra = state.infiniteMana ? MAX_ERA : chosen.era;
     const rush = getRushHourPhase(state.dayTime);

@@ -1996,6 +1996,12 @@ const BRAKE_SIZE = 0.02;
 const TAIL_SIZE = 0.015;
 const HEAD_SIZE = 0.018;
 const SIGNAL_SIZE = 0.018;
+// Night sizes: the day-sized dots are under a pixel at city zoom, so the lamps grow as they switch on.
+const BRAKE_NIGHT_SIZE = 0.038;
+const TAIL_NIGHT_SIZE = 0.034;
+const HEAD_NIGHT_SIZE = 0.042;
+/** Headlight offset of the sedan, the length the ground pool is shaped around. */
+const SEDAN_NOSE = VEHICLE_LIGHTS.sedan!.front;
 
 /** Emit brake lights, turn-signal blinkers and night head/tail lamps for one road car (allocation-free). */
 export function emitVehicleLights(
@@ -2027,7 +2033,9 @@ export function emitVehicleLights(
   // Rear pair: bright brake lamps, or dim red tail lamps at night.
   if (braking || night > 0) {
     const k = braking ? 1 : night * 0.33;
-    const size = braking ? BRAKE_SIZE : TAIL_SIZE;
+    const size = braking
+      ? BRAKE_SIZE + (BRAKE_NIGHT_SIZE - BRAKE_SIZE) * nl
+      : TAIL_SIZE + (TAIL_NIGHT_SIZE - TAIL_SIZE) * nl;
     const bx = px + fx * ls.rear;
     const bz = pz + fz * ls.rear;
     const by = py + ls.y + slope * ls.rear;
@@ -2040,8 +2048,10 @@ export function emitVehicleLights(
     const hz = pz + fz * ls.front;
     const hy = py + ls.y + slope * ls.front;
     const k = night;
-    emitter.emitLight(hx + rx * ls.lx, hy, hz + rz * ls.lx, 3.0 * k, 2.6 * k, 1.7 * k, HEAD_SIZE);
-    emitter.emitLight(hx - rx * ls.lx, hy, hz - rz * ls.lx, 3.0 * k, 2.6 * k, 1.7 * k, HEAD_SIZE);
+    const size = HEAD_SIZE + (HEAD_NIGHT_SIZE - HEAD_SIZE) * nl;
+    emitter.emitLight(hx + rx * ls.lx, hy, hz + rz * ls.lx, 3.0 * k, 2.6 * k, 1.7 * k, size);
+    emitter.emitLight(hx - rx * ls.lx, hy, hz - rz * ls.lx, 3.0 * k, 2.6 * k, 1.7 * k, size);
+    emitter.emitHeadlightPool?.(px, py, pz, dx, dy, dz, ls.front - SEDAN_NOSE);
   }
   // Blinking amber dots at the front and rear corner on the turning side (right normal = (-fz, fx)).
   if (signalOn) {

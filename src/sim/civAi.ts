@@ -6433,6 +6433,23 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   eraAdvanced: boolean;
   systemsByCiv: Map<number, CitySystemsReport>;
 } {
+  const steps = stepCivilizationsTickSteps(ctx);
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/**
+ * The civilization step as resumable phases, so the live game can run one per frame (WorldState.stepWorldTickSlice).
+ * Every `yield` sits between two whole-map passes, never inside `evaluateCitySystems` (it resets per-tile flags and
+ * sets them again), so tiles are consistent whenever the generator is suspended. Draining it at once is exactly
+ * `stepCivilizationsTick`.
+ */
+export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
+  string,
+  { eraAdvanced: boolean; systemsByCiv: Map<number, CitySystemsReport> },
+  void
+> {
   let eraAdvanced = false;
   const seasonMods = getSeasonalModifiers(ctx.season);
   // Random plague & blight outbreaks (and their spread) are a crisis the player can switch off.
@@ -6735,7 +6752,9 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   // Plague propagation & Density Upgrades (house, farm, market -> level 1..3)
   settleWaste(ctx); // trash totals -> disposal ratio, landfill fill, incinerator upkeep (utilities/waste.ts)
   retireFullLandfills(ctx); // auto-build civs cap a full landfill as a park once a replacement runs
+  yield 'tally';
   const systemsByCiv = evaluateCitySystems(ctx, { advanceNeighborhoodTick: true });
+  yield 'cityBefore';
   const widenedRoadCivs = new Set<number>();
   const wideRoom = wideRoadRoom(loop2Candidates);
 
@@ -7766,6 +7785,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     }
   }
 
+  yield 'civs';
   recalculateTerritories(ctx);
   ctx.recalculatePopAndCap();
   let zonePioneersMovedIn = false;
@@ -7798,7 +7818,9 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       autoCurateArtifactsInWorld(ctx, civ.id, curatableLandmarks);
     }
   }
+  yield 'territory';
   const postSystemsByCiv = evaluateCitySystems(ctx, { reuseBorders: true });
+  yield 'cityAfter';
 
   const postStatsByCiv = new Map<
     number,

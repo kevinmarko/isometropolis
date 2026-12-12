@@ -168,6 +168,8 @@ import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import { renderSupplyChain } from './supplyChainView.ts';
 import { renderEvents } from './eventsView.ts';
 import { renderHappiness } from './happinessView.ts';
+import { renderMilestonesSection } from './milestonesView.ts';
+import { getMilestoneProgress } from '../sim/milestones.ts';
 import { computeHappiness } from '../sim/happiness.ts';
 import { CRISIS_DEFS, CRISIS_KINDS, anyCrisisDisabled, isCrisisEnabled } from '../sim/crisisSettings.ts';
 import type {
@@ -1832,6 +1834,7 @@ export class ModalsController {
       `;
     }
 
+    this.renderCityMilestonesSection(state, chosen);
     this.renderCityHappinessSection(state, chosen);
     this.renderCityEventsSection(state, chosen);
     this.renderCitySupplyChainSection(state, chosen);
@@ -2667,6 +2670,16 @@ export class ModalsController {
         </div>`;
       }).join('')}
     </div>`;
+  }
+
+  /** City milestones: what has been earned, and how close the open ones are. */
+  private renderCityMilestonesSection(state: WorldState, chosen = state.getChosenCiv()): void {
+    const section = document.getElementById('city-milestones-section');
+    if (!section) return;
+    const moreOpen = Boolean(section.querySelector?.('details.milestone-more[open]'));
+    const html = renderMilestonesSection(getMilestoneProgress(state, chosen), moreOpen);
+    section.innerHTML = html;
+    section.hidden = html === '';
   }
 
   /** "What citizens want": overall mood, the top unmet wants with what to build and where, and what is going well. */
