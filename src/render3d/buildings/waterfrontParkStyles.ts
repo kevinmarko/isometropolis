@@ -28,6 +28,7 @@ import {
   windowedBlock,
   type Lot,
 } from './kit.ts';
+import { yardPaint } from './industrial.ts';
 import { CIV, parasol } from './civicKit.ts';
 import { emitFestoon } from './rideKit.ts';
 import { dayGlassTint, COOL_LIT, WARM_LIT } from './world/shared.ts';
@@ -912,6 +913,20 @@ function boardwalkPier(
  * Draws beach boardwalk architectural styles 1..3 (shore-aligned frame `f` already faces water on `+v`).
  * Style 0 stays on the classic cedar surf boardwalk in `parkStyles.ts`.
  */
+/** Striped beach towels laid out on the sand near the surf edge (near-LOD paint quads). */
+export function beachTowels(lot: Lot, f: Frame, hu: number, hv: number): void {
+  if (lot.abandoned || lot.damaged || lot.scorched) return;
+  const cols = [rgb('#e5533d'), rgb('#2f86c9'), rgb('#f2b82e'), rgb('#3aa86a')];
+  const n = hu >= 0.7 ? 6 : 4;
+  const off = Math.floor(lot.r(988) * cols.length);
+  for (let i = 0; i < n; i++) {
+    const u = -hu + 0.12 + ((hu * 2 - 0.24) * (i + 0.5)) / n;
+    const v = hv - 0.085 - (i % 2) * 0.05;
+    yardPaint(f, u - 0.028, v - 0.042, u + 0.028, v + 0.042, 0.003, weatherCol(lot, cols[(i + off) % cols.length]));
+    yardPaint(f, u - 0.028, v - 0.008, u + 0.028, v + 0.01, 0.0055, weatherCol(lot, rgb('#fbf4e2')));
+  }
+}
+
 export function buildBeachBoardwalkVariant(
   lot: Lot,
   f: Frame,
@@ -937,10 +952,11 @@ export function buildBeachBoardwalkVariant(
   const pScale = bigLot ? 1.85 : 1.05;
   const palmIn = bigLot ? 0.24 : 0.15;
   const stairW = Math.min(0.32, bwSpanU * 0.44);
+  beachTowels(lot, f, hu, hv);
 
   if (styleIdx === 1) {
     // Victorian Seaside Promenade: white painted timber promenade, scalloped bandstand, pastel striped cabanas & coastal palms
-    const deck = wc(rgb('#d9ceb8'));
+    const deck = wc(rgb('#c8a478'));
     const white = wc(WHITE_TRIM);
     const post = wc(P.limestone[2]);
     // Support pilings under promenade
@@ -1054,7 +1070,7 @@ export function buildBeachBoardwalkVariant(
     const trav = wc(TRAVERTINE);
     const terra = wc(TERRACOTTA);
     const cobalt = wc(COBALT);
-    f.box(s, 0, 0.016, bwCenterV, bwSpanU, 0.026, bwDepth, trav, { top: shade(trav, 1.03) });
+    f.box(s, 0, 0.016, bwCenterV, bwSpanU, 0.026, bwDepth, trav, { top: wc(rgb('#d3a47a')) });
     f.box(s, 0, 0.004, bwV1 + 0.034, Math.min(0.36, bwSpanU * 0.48), 0.014, 0.062, shade(trav, 0.92));
     // Low Mediterranean stone parapet balustrade along landward edge
     f.box(s, 0, 0.042, bwV0 + 0.022, bwSpanU - 0.04, 0.034, 0.028, shade(trav, 0.94), { top: trav });

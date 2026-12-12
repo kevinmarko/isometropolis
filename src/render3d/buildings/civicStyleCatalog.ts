@@ -87,9 +87,9 @@ const PATROL_BLUE = rgb('#27487f');
 const AMBULANCE_RED = rgb('#d23834');
 const GLASS_COOL = rgb('#5b7e96');
 const GLASS_TEAL = rgb('#4a838e');
-const ZINC_ROOF = rgb('#5c6670');
-const SLATE_LIFT = rgb('#4e5864');
-const MEMBRANE_DARK = rgb('#4b535c');
+const ZINC_ROOF = rgb('#6d8a90');
+const SLATE_LIFT = rgb('#5f6d82');
+const MEMBRANE_DARK = rgb('#77716a');
 const SOLAR_BLUE = rgb('#465e7a');
 const CEDAR = rgb('#b87c4b');
 const OCHRE_STUCCO = rgb('#dfc28c');
@@ -719,7 +719,7 @@ function buildSchoolMidCentury(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed);
-  recessedRoofMembrane(c, u0, v0, u1, splitV, topY, 0.018, 0.018, white);
+  recessedRoofMembrane(c, u0, v0, u1, splitV, topY, 0.018, 0.018, white, rgb('#7a9a5a'));
   // Crisp teal architectural spandrel band between floors (clears windowedBlock windows cleanly)
   ringBand(f, u0, v0, u1, splitV, py + FLOOR_H - 0.016, 0.016, 0.012, teal);
   // Twin glazed clerestory roof monitors stacked above recessed roof membrane
@@ -742,7 +742,7 @@ function buildSchoolMidCentury(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed + 11);
-  recessedRoofMembrane(c, u0, splitV + 0.012, wingU1, wingV1, wTop, 0.016, 0.016, teal);
+  recessedRoofMembrane(c, u0, splitV + 0.012, wingU1, wingV1, wTop, 0.016, 0.016, teal, rgb('#c0805a'));
   // Cantilevered mid-century concrete breezeway canopy with slim steel columns & teal fascia edge
   f.rbox(s, wingU1 + 0.002, splitV + 0.005, u1 - 0.04, splitV + 0.095, py + 0.105, 0.016, white);
   f.rbox(s, wingU1 + 0.002, splitV + 0.095, u1 - 0.04, splitV + 0.102, py + 0.107, 0.012, teal);
@@ -987,7 +987,7 @@ function buildHospitalArtDeco(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed);
-  recessedRoofMembrane(c, u0, v0, u1, v1, pTop, 0.018, 0.018, trim);
+  recessedRoofMembrane(c, u0, v0, u1, v1, pTop, 0.018, 0.018, trim, rgb('#a9795a'));
   // Setback 3-floor central medical tower
   const inU = (u1 - u0) * 0.17, inV = (v1 - v0) * 0.14;
   const tu0 = u0 + inU, tu1 = u1 - inU, tv0 = v0 + inV, tv1 = v1 - inV;
@@ -1003,7 +1003,7 @@ function buildHospitalArtDeco(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed + 23);
-  recessedRoofMembrane(c, tu0, tv0, tu1, tv1, tTop, 0.018, 0.016, trim);
+  recessedRoofMembrane(c, tu0, tv0, tu1, tv1, tTop, 0.018, 0.016, trim, rgb('#8f7a66'));
 
   // Vertical Art Deco limestone pilasters on front & side faces of tower
   detail(f, () => {
@@ -1132,7 +1132,7 @@ function buildHospitalGlass(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed);
-  recessedRoofMembrane(c, u0, v0, u1, v1, pTop, 0.018, 0.018, silver);
+  recessedRoofMembrane(c, u0, v0, u1, v1, pTop, 0.018, 0.018, silver, rgb('#6f8f58'));
 
   // Sleek blue-glass patient tower rising from rear/center of podium
   const tu0 = u0 + (u1 - u0) * 0.14, tu1 = u1 - (u1 - u0) * 0.14;
@@ -1161,7 +1161,7 @@ function buildHospitalGlass(lot: Lot): void {
 
   const tTop = pTop + 0.006 + towerH;
   f.rbox(s, tu0 - 0.01, tv0 - 0.01, tu1 + 0.01, tv1 + 0.01, tTop, 0.016, white);
-  recessedRoofMembrane(c, tu0 - 0.01, tv0 - 0.01, tu1 + 0.01, tv1 + 0.01, tTop + 0.016, 0.016, 0.014, white);
+  recessedRoofMembrane(c, tu0 - 0.01, tv0 - 0.01, tu1 + 0.01, tv1 + 0.01, tTop + 0.016, 0.016, 0.014, white, rgb('#7d8f9e'));
   // Rooftop helipad & aviation beacon (stacked above tower recessed membrane)
   rooftopHelipad(c, (tu0 + tu1) * 0.5, (tv0 + tv1) * 0.5, tTop + 0.022, Math.min(0.105, (tu1 - tu0) * 0.32));
   if (on) beacon(f, tu1 - 0.025, tv0 + 0.025, tTop + 0.022, 0.055);
@@ -1337,7 +1337,7 @@ function buildFireArtDeco(lot: Lot): void {
     bands: false,
     entrance: false,
   }, seed);
-  recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, terra);
+  recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, terra, rgb('#b5654c'));
   // Bold crimson Art Deco frieze band wrapping upper fire hall (clears windowedBlock top cornice)
   ringBand(f, u0, v0, u1, v1, topY - 0.038, 0.018, 0.014, red);
   // Stepped central hose & watch pylon rising cleanly above recessed membrane
@@ -1407,7 +1407,7 @@ function buildFireMidCentury(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed);
-  recessedRoofMembrane(c, u0, v0, hallU1, v1, hTop, 0.016, 0.016, white);
+  recessedRoofMembrane(c, u0, v0, hallU1, v1, hTop, 0.016, 0.016, white, rgb('#9c7a66'));
   // Wide cantilevered white fascia eyebrow above apparatus bays
   f.rbox(s, u0 - 0.008, v1 + 0.002, hallU1 + 0.008, v1 + 0.058, 0.158, 0.022, white, { top: red });
   const bays = [u0 + (hallU1 - u0) * 0.28, u0 + (hallU1 - u0) * 0.72];
@@ -1534,7 +1534,7 @@ function buildFireContemporary(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed);
-  recessedRoofMembrane(c, u0, v0, hallU1, v1, topY, 0.018, 0.016, cedar);
+  recessedRoofMembrane(c, u0, v0, hallU1, v1, topY, 0.018, 0.016, cedar, rgb('#6f8f56'));
   // Bold red cantilevered steel rain canopy over glazed sectional apparatus doors
   f.rbox(s, u0 - 0.006, v1 + 0.002, hallU1 + 0.006, v1 + 0.062, 0.154, 0.018, red);
   const bays = [u0 + (hallU1 - u0) * 0.28, u0 + (hallU1 - u0) * 0.72];
@@ -1691,7 +1691,7 @@ function buildPoliceArtDeco(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed);
-  recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, lime);
+  recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, lime, rgb('#a8785a'));
   ringBand(f, u0, v0, u1, v1, topY - 0.038, 0.018, 0.014, cobalt);
   // Fluted vertical Art Deco pilasters on front & flanks + rooftop HVAC
   detail(f, () => {
@@ -1746,7 +1746,7 @@ function buildPoliceModernist(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed);
-  recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, white);
+  recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, white, rgb('#5d7fa8'));
 
   // Crisp vertical concrete brise-soleil fins along upper facade + ground lobby posts + HVAC
   detail(f, () => {
@@ -2008,7 +2008,7 @@ function buildTrainArtDeco(lot: Lot): void {
     entrance: false,
     office: true,
   }, seed);
-  recessedRoofMembrane(c, -hu + 0.055, hV0, hu - 0.055, hV1, topY, 0.018, 0.016, terra);
+  recessedRoofMembrane(c, -hu + 0.055, hV0, hu - 0.055, hV1, topY, 0.018, 0.016, terra, rgb('#a4684e'));
   ringBand(f, -hu + 0.055, hV0, hu - 0.055, hV1, topY - 0.038, 0.018, 0.014, teal);
 
   // Asymmetric Art Deco stepped clock pylon on -u (distinct centroid in all 4 rotations)
@@ -2144,7 +2144,7 @@ function buildTrainContemporaryHub(lot: Lot): void {
   });
   const roofY = 0.008 + hallH;
   f.rbox(s, -hu + 0.045, hV0 - 0.004, hu - 0.045, hV1 + 0.004, roofY, 0.022, white, { top: zinc });
-  recessedRoofMembrane(c, -hu + 0.045, hV0 - 0.004, hu - 0.045, hV1 + 0.004, roofY + 0.022, 0.014, 0.014, white);
+  recessedRoofMembrane(c, -hu + 0.045, hV0 - 0.004, hu - 0.045, hV1 + 0.004, roofY + 0.022, 0.014, 0.014, white, rgb('#678f96'));
 
   // Asymmetric iconic steel-and-teal transit portal arch on -u (distinct centroid in all 4 rotations)
   const aU = -Math.min(hu - 0.16, 0.15);

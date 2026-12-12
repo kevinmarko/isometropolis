@@ -66,6 +66,7 @@ import {
   lotMetrics,
   rectRing,
 } from './shared.ts';
+import { fireEscape, nycRoof, yellowCab, nycStreet, nycKerb } from './dressing.ts';
 
 // ------------------------------------------------------------------ PALETTES
 const FLATBUSH_CLAPBOARD: RGB[] = [rgb('#9eb4a8'), rgb('#e4d6b5'), rgb('#9ab0c4'), rgb('#d4b4a8')];
@@ -163,7 +164,7 @@ export function buildNycVictorianFlatbush(lot: Lot): void {
 
   const clap = wc(pick(FLATBUSH_CLAPBOARD, lot.r(501)));
   const trim = wc(P.white);
-  const slate = wc(rgb('#38434f'));
+  const slate = wc(rgb('#6a5a72'));
   const deckCol = wc(rgb('#7e6048'));
   const brick = wc(rgb('#8e4434'));
 
@@ -248,6 +249,7 @@ export function buildNycVictorianFlatbush(lot: Lot): void {
   detail(f, () => {
     chimneyStack(f, bu1 - Math.min(0.11, (bu1 - bu0) * 0.24), bv0 + 0.10, roofTop - 0.06, 0.075, brick);
   });
+  nycKerb(lot);
 }
 
 /**
@@ -265,7 +267,7 @@ export function buildNycBronxRowhouse(lot: Lot): void {
   const limestone = wc(BRONX_LIMESTONE);
   const stoneTrim = wc(shade(BRONX_LIMESTONE, 1.06));
   const brick = wc(BRONX_BRICK);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.01);
 
@@ -357,6 +359,7 @@ export function buildNycBronxRowhouse(lot: Lot): void {
     }
     if (!boarded) lampPost(f, Math.max(-hu + 0.055, u0 + 0.02), Math.min(hv - 0.055, v1 - 0.01), 0.01, 0.082, on);
   });
+  nycKerb(lot);
 }
 
 /**
@@ -375,7 +378,7 @@ export function buildNycCornerPub(lot: Lot): void {
   const gold = wc(PUB_GOLD);
   const brick = wc(PUB_BRICK);
   const trim = wc(P.limestone[1]);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.01);
 
@@ -450,6 +453,8 @@ export function buildNycCornerPub(lot: Lot): void {
     chimneyStack(f, bu1 - Math.min(0.11, w * 0.16), bv0 + 0.09, yTop + 0.004, 0.08, brick);
     if (!boarded) lampPost(f, Math.min(hu - 0.05, u1 - 0.005), Math.min(hv - 0.05, v1 - 0.005), 0.01, 0.085, on);
   });
+  fireEscape(f, { side: 0, plane: bv1, half: (bu1 - bu0) / 2 }, bu1 - 0.14, 0.03, yTop, FLOOR_H);
+  fireEscape(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, 0.05, 0.03, yTop, FLOOR_H);
 }
 
 /**
@@ -468,7 +473,7 @@ export function buildNycAutoGarage(lot: Lot): void {
   const terra = wc(GARAGE_TERRA);
   const cream = wc(GARAGE_CREAM);
   const frameCol = wc(IRON_DARK);
-  const roof = wc(P.flatRoof[1]);
+  const roof = wc(rgb('#b1a898'));
 
   safePad(f, hu, hv, wc(P.concrete[0]), 0.01);
 
@@ -541,6 +546,8 @@ export function buildNycAutoGarage(lot: Lot): void {
     f.box(s, bu0 + w * 0.22, yRoof + 0.024, bv0 + d * 0.24, 0.09, 0.042, 0.08, wc(P.hvac));
     if (!boarded) lampPost(f, Math.min(hu - 0.05, u1 - 0.005), Math.min(hv - 0.05, v1 - 0.005), 0.01, 0.08, on);
   });
+  yellowCab(f, -w * 0.22, 0.01, lot.hv - 0.042);
+  yellowCab(f, w * 0.26, 0.01, lot.hv - 0.042);
 }
 
 // ================================================================== MEDIUM DENSITY (D2)
@@ -626,6 +633,7 @@ export function buildNycDakotaMansion(lot: Lot): void {
       lampPost(f, Math.min(hu - 0.055, bu1 - 0.04), Math.min(hv - 0.055, v1 - 0.005), 0.01, 0.085, on);
     }
   });
+  nycKerb(lot);
 }
 
 /**
@@ -643,7 +651,7 @@ export function buildNycChelseaBrick(lot: Lot): void {
   const brick = wc(CHELSEA_BRICK);
   const iron = wc(IRON_DARK);
   const stone = wc(P.limestone[2]);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.01);
 
@@ -698,6 +706,7 @@ export function buildNycChelseaBrick(lot: Lot): void {
     }
     if (!boarded) lampPost(f, Math.min(hu - 0.05, u1 - 0.008), Math.min(hv - 0.05, v1 - 0.008), 0.01, 0.085, on);
   });
+  fireEscape(f, { side: 0, plane: bv1, half: (bu1 - bu0) / 2 }, bu1 - 0.15, 0.012, yTop, FLOOR_H);
 }
 
 /**
@@ -714,7 +723,7 @@ export function buildNycArtDecoApt(lot: Lot): void {
   const cream = wc(CONCOURSE_CREAM);
   const ochre = wc(CONCOURSE_OCHRE);
   const terra = wc(rgb('#b56847'));
-  const roof = wc(P.flatRoof[1]);
+  const roof = wc(rgb('#b1a898'));
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.01);
 
@@ -877,6 +886,7 @@ export function buildNycTribecaCastIron(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, Math.min(hu - 0.05, u1 - 0.006), Math.min(hv - 0.05, v1 - 0.006), 0.01, 0.085, on);
   });
+  nycKerb(lot);
 }
 
 /**
@@ -893,7 +903,7 @@ export function buildNycHarlemRenaissance(lot: Lot): void {
   const ochre = wc(HARLEM_OCHRE);
   const stone = wc(HARLEM_STONE);
   const stoneHi = wc(shade(HARLEM_STONE, 1.05));
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.01);
 
@@ -964,6 +974,7 @@ export function buildNycHarlemRenaissance(lot: Lot): void {
   f.rbox(s, bu0 - 0.004, bv0 - 0.004, bu1 + 0.004, bv1 + 0.004, cTop + 0.001, 0.024, stone, { top: roof });
   // Rooftop stair bulkhead
   f.rbox(s, bu0 + w * 0.14, bv0 + d * 0.14, bu0 + w * 0.42, bv0 + d * 0.40, cTop + 0.026, 0.056, shade(ochre, 0.90), { top: roof });
+  nycRoof(f, bu0, bv0, bu1, bv1, cTop, seed, wc(rgb('#8a817a')));
 }
 
 /**
@@ -978,9 +989,9 @@ export function buildNycMeatpackingStudio(lot: Lot): void {
   const met = f.b.m;
 
   const brick = wc(MEATPACK_BRICK);
-  const steel = wc(IRON_DARK);
+  const steel = wc(rgb('#5f7186'));
   const glass = wc(MEATPACK_GLASS);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   safePad(f, hu, hv, wc(P.concrete[0]), 0.01);
 
@@ -1064,6 +1075,7 @@ export function buildNycMeatpackingStudio(lot: Lot): void {
   f.box(f.b.g, 0, yOverTop - 0.012, cv1 + 0.006, bw * 0.55, 0.010, 0.004, dayGlassTint(glass, COOL_LIT, on, 0.16), {
     e: on ? 0.92 : 0,
   });
+  nycKerb(lot);
 }
 
 // ================================================================== HIGH DENSITY (D3 — AGE 3 SKYSCRAPERS)
@@ -1084,9 +1096,10 @@ export function buildNycWoolworth(lot: Lot): void {
   const terraHi = wc(shade(WOOLWORTH_TERRA, 1.05));
   const copper = wc(WOOLWORTH_COPPER);
   const glass = wc(WOOLWORTH_GLASS);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const bu0 = u0 + 0.01;
   const bu1 = u1 - 0.01;
@@ -1236,6 +1249,7 @@ export function buildNycSeagram(lot: Lot): void {
   // 1. Iconic elevated pale-granite Park Avenue plaza plinth + crisp entry steps along +v
   const plazaH = 0.024;
   safePad(f, hu, hv, granite, plazaH);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
   // Subtle front plaza step lip (inside bounds)
   f.rbox(s, -w * 0.24, hv - 0.052, w * 0.24, hv - 0.036, 0.002, plazaH * 0.5, shade(granite, 0.92));
 
@@ -1360,6 +1374,7 @@ export function buildNycMetLife(lot: Lot): void {
   const louver = wc(METLIFE_LOUVER);
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   // 1. Broad Park Avenue podium base
   const podHW = w * 0.47;
@@ -1463,9 +1478,10 @@ export function buildNycHearstTower(lot: Lot): void {
   const stoneTrim = wc(shade(HEARST_STONE, 1.06));
   const steel = wc(HEARST_STEEL);
   const glass = wc(HEARST_GLASS);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   // 1. Historic 1928 6-story cast-stone Art Deco landmark base (Joseph Urban)
   const bu0 = u0 + 0.008;
@@ -1590,6 +1606,7 @@ export function buildNycOneVanderbilt(lot: Lot): void {
   const crownGlass = wc(rgb('#a4c8dc'));
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const hw = Math.min(w, d) * 0.41;
 
@@ -1725,6 +1742,7 @@ export function buildNyc30HudsonYards(lot: Lot): void {
   const deckCol = wc(HY30_DECK);
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   // Position main shaft slightly toward -v so the dramatic triangular Edge sky-deck cantilevers boldly toward +v
   // while keeping EVERY vertex strictly inside [-hu + 0.035, hu - 0.035] × [-hv + 0.035, hv - 0.035]!
@@ -1849,6 +1867,7 @@ export function buildNycCentralParkTower(lot: Lot): void {
   const darkSlot = wc(rgb('#2a3644'));
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const hd = Math.max(0.13, Math.min(w, d) * 0.25);
   const uLeft = -Math.min(w * 0.34, hu - 0.045);
@@ -1982,6 +2001,7 @@ export function buildNyc111West57(lot: Lot): void {
   const glass = wc(W57_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   // 1. Historic Steinway Hall limestone podium base
   const podHW = w * 0.42;
@@ -2089,6 +2109,7 @@ export function buildNycBankOfAmerica(lot: Lot): void {
   const silver = wc(BOA_SILVER);
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const hw = w * 0.40;
   const hd = d * 0.40;
@@ -2198,9 +2219,10 @@ export function buildNyc550Madison(lot: Lot): void {
   const granHi = wc(MADISON_TRIM);
   const granDark = wc(shade(MADISON_GRANITE, 0.84));
   const glass = wc(MADISON_GLASS);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const hw = Math.min(w * 0.31, hu - 0.08);
   const hd = Math.min(d * 0.25, hw * 0.78);

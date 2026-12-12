@@ -127,7 +127,7 @@ const DOOR_GREEN = rgb('#2f4a3a');
 export function buildBrickSubstation(lot: Lot): void {
   const { f, s, m, lit, wc, seed } = ctx(lot, 41);
   const { hu, hv, r } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a89c84')), 0, Y0);
 
   const yardW = Math.min(0.3, hu * 0.6);
   const u0 = -hu + 0.07, u1 = hu - 0.07 - yardW, v0 = -hv + 0.1, v1 = hv - 0.1;
@@ -249,7 +249,7 @@ export function buildTransmissionYard(lot: Lot): void {
   const { f, s, m, lit, wc, seed } = ctx(lot, 43);
   const { hu, hv, r } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, Y0);
-  pad(f, -hu + 0.05, -hv + 0.05, hu - 0.05, hv - 0.05, wc(P.gravel), Y0, 0.004);
+  pad(f, -hu + 0.05, -hv + 0.05, hu - 0.05, hv - 0.05, wc(rgb('#a69c8b')), Y0, 0.004);
   const g = Y0 + 0.004;
   fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, 0.05, wc(P.steelDark), 0.16, Y0);
   const steel = wc(P.steel);
@@ -420,7 +420,7 @@ export function buildPumpingStation(lot: Lot): void {
   // can't leave a gap, and needs no skirt sunk into the ground.
   const g = Math.max(0, hi) + Y0;
   const fb = Math.min(0, lo);
-  f.rbox(s, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, fb, g - fb, wc(P.limestone[3]), { top: wc(era >= 4 ? P.paving : P.gravel) });
+  f.rbox(s, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, fb, g - fb, wc(P.limestone[3]), { top: wc(era >= 4 ? rgb('#b3a58a') : P.gravel) });
   const modern = era >= 4;
 
   const u0 = -hu + 0.08, u1 = u0 + 0.46, v0 = -hv + 0.08, v1 = v0 + 0.36;

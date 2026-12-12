@@ -29,6 +29,7 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { glassPlanters, glassPlaza } from './dressing.ts';
 
 // Safe pad margin strictly inside [-hu + 0.015, hu - 0.015]
 const PAD_INSET = 0.032;
@@ -46,7 +47,7 @@ const TEAL_GLASS = rgb('#4a8d9e');
 const COBALT_GLASS = rgb('#4a76a8');
 const ICE_GLASS = rgb('#7ebcd8');
 const SOLAR_PV = rgb('#3c5578');
-const ROOF_MEMBRANE = rgb('#4c545e');
+const ROOF_MEMBRANE = rgb('#8b98a6');
 const DECK_WOOD = rgb('#a87c52');
 const TERRACE_TURF = rgb('#467850');
 const WALKWAY_STONE = rgb('#d4cab8');
@@ -352,6 +353,7 @@ export function buildGlassPavilionVilla(lot: Lot): void {
     true
   );
   f.rbox(s, monU0 - 0.008, monV0 - 0.008, monU1 + 0.008, monV1 + 0.008, monY0 + monH + 0.002, 0.006, white);
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 /** 2. Corner Skylight-Atrium Espresso Bar: angled glass conservatory bay, brushed aluminum frame & warm interior glow. */
@@ -435,6 +437,7 @@ export function buildGlassAtriumCafe(lot: Lot): void {
     emitStrut(f, met, [bayU0 - 0.004, glY0 + frontWallH + 0.006, bayV1 + 0.006], [bayU1 + 0.004, glY0 + frontWallH + 0.006, bayV1 + 0.006], 0.006, alum);
   });
   void d;
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 /** 3. Bauhaus Ribbon-Window Cube Townhouse: clean white geometric volumes, corner wrap-around steel windows & rooftop parapet terrace. */
@@ -512,6 +515,7 @@ export function buildGlassBauhausTownhouse(lot: Lot): void {
 
   // Clean articulated top cube roof cap
   framedRoofCap(f, wu0 + 0.008, wv0 + 0.008, pU1, pV1, y2, 0.020, 0.016, white, ROOF_MEMBRANE);
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 /** 4. Double-Height Steel & Glass Design Studio: sawtooth glass-and-steel studio roof with cantilevered mezzanine terrace. */
@@ -586,6 +590,7 @@ export function buildGlassLoftStudio(lot: Lot): void {
     f.tri(s, [wu0, rY, bv0], [wu0, rY, bv1], [wu0, rY + toothH, bv1], steel);
     f.tri(s, [wu1, rY, bv1], [wu1, rY, bv0], [wu1, rY + toothH, bv1], shade(steel, 1.08));
   }
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 // ================================================================== MEDIUM DENSITY (D2, 6)
@@ -703,6 +708,7 @@ export function buildGlassGalleriaBlock(lot: Lot): void {
       }
     }
   });
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 /** 6. Offset Cantilevered Glass Condo Block: dramatically shifted alternating glass-and-aluminum floor blocks with recessed balconies. */
@@ -783,6 +789,7 @@ export function buildGlassCantileverLoft(lot: Lot): void {
 
   // Crisp top cube parapet & recessed membrane roof
   framedRoofCap(f, lastU - bHw, lastV - bHd, lastU + bHw, lastV + bHd, curY - 0.004, 0.022, 0.016, silver, ROOF_MEMBRANE);
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 /** 7. Brushed-Steel Louvered Tech Office: crisp aluminum vertical brise-soleil louvers wrapping azure glass + rooftop solar deck. */
@@ -858,6 +865,7 @@ export function buildGlassLouverExchange(lot: Lot): void {
     f.quad(f.b.g, [-pvW * 0.5, yLo, vB], [pvW * 0.5, yLo, vB], [pvW * 0.5, yHi, vA], [-pvW * 0.5, yHi, vA], pv, 0);
     f.box(s, 0, yLo - 0.004, vB, pvW, 0.006, 0.006, alum);
   }
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 /** 8. Twin Mid-Rise Glass Blocks with Sky-Bridge: two sleek 5-story curtain-wall blocks joined high above ground by a suspended glass sky-bridge. */
@@ -931,6 +939,7 @@ export function buildGlassSkybridgeDuplex(lot: Lot): void {
   framedRoofCap(f, lU0, wv0, lU1, wv1, yL, 0.022, 0.016, silver, ROOF_MEMBRANE);
   framedRoofCap(f, rU0, wv0, rU1, wv1, yR, 0.022, 0.016, silver, ROOF_MEMBRANE);
   f.box(s, (lU0 + lU1) * 0.5, yL + 0.010, 0, blockW * 0.48, 0.042, (wv1 - wv0) * 0.42, shade(silver, 0.90));
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 /** 9. Faceted Curtain-Wall Terraced Apartment: chamfered octagonal-corner glass residential block with stepped penthouse decks. */
@@ -1013,6 +1022,7 @@ export function buildGlassCrystalTerrace(lot: Lot): void {
     false
   );
   framedGreenDeck(f, -hw3 * 0.68, -hd3 * 0.68, hw3 * 0.68, hd3 * 0.68, y3, 0.020, silver, turf);
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 /** 10. Stepped-Ribbon Glass Media Center: horizontal projecting white-steel slab ribbons wrapping recessed curved/chamfered blue glass. */
@@ -1083,6 +1093,7 @@ export function buildGlassWaveFacadeBlock(lot: Lot): void {
     true
   );
   f.box(s, 0, lanY0 + lanH + 0.002, 0, hw * 1.10, 0.008, hd * 0.92, white);
+  glassPlanters(lot.f, lot.hu, lot.hv);
 }
 
 // ================================================================== HIGH DENSITY (D3 — BESPOKE GLASS METROPOLIS SKYSCRAPERS, 10)
@@ -1099,6 +1110,7 @@ export function buildGlassDiagridSpire(lot: Lot): void {
   const glass = wc(AZURE_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   const podH = 0.072;
   const baseR = Math.min(w, d) * 0.42;
@@ -1181,6 +1193,7 @@ export function buildGlassTwinSkybridge(lot: Lot): void {
   const glass = wc(CRYSTAL_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   const podH = 0.078;
   f.rbox(s, u0 + 0.008, v0 + 0.008, u1 - 0.008, v1 - 0.008, 0.012, podH, shade(silver, 0.88), { top: silver });
@@ -1255,6 +1268,7 @@ export function buildGlassTwistingPrism(lot: Lot): void {
   const glass = wc(ICE_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   // Strictly bounded radius so every rotated vertex stays comfortably inside [-hu + 0.02, hu - 0.02]
   const baseR = Math.min(w, d) * 0.41;
@@ -1337,6 +1351,7 @@ export function buildGlassCantileverCrown(lot: Lot): void {
   const turf = wc(TERRACE_TURF);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   // Sleek podium plinth
   const podH = 0.074;
@@ -1434,6 +1449,7 @@ export function buildGlassBladeMonolith(lot: Lot): void {
   const glass = wc(AZURE_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   const hw = w * 0.44;
   const hd = Math.min(d * 0.36, hw * 0.82);
@@ -1522,6 +1538,7 @@ export function buildGlassStackedCubes(lot: Lot): void {
   const turf = wc(TERRACE_TURF);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   const totalH = Math.max(1.38, 1.66 * heightScale);
   const cubeH = totalH * 0.235;
@@ -1597,6 +1614,7 @@ export function buildGlassSteppedCrystal(lot: Lot): void {
   const glass = wc(ICE_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   const totalH = Math.max(1.44, 1.74 * heightScale);
   const baseHw = w * 0.43;
@@ -1685,6 +1703,7 @@ export function buildGlassExoskeletonTower(lot: Lot): void {
   const glass = wc(TEAL_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   const hw = w * 0.39;
   const hd = d * 0.36;
@@ -1781,6 +1800,7 @@ export function buildGlassSlopedSolarSail(lot: Lot): void {
   const pv = wc(SOLAR_PV);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   const podH = 0.068;
   f.rbox(s, u0 + 0.010, v0 + 0.010, u1 - 0.010, v1 - 0.010, 0.012, podH, shade(silver, 0.88), { top: silver });
@@ -1861,6 +1881,7 @@ export function buildGlassHelixPortal(lot: Lot): void {
   const turf = wc(TERRACE_TURF);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  glassPlaza(lot.f, lot.hu, lot.hv);
 
   // Monumental granite & glass split-atrium plaza plinth
   const podH = 0.078;

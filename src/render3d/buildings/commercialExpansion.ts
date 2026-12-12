@@ -50,6 +50,7 @@ import {
   type Lot,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import { paint, panes, planterBox, signBoard, stripes } from './civicKit.ts';
 import { dayGlassTint, emitStrut, COOL_LIT, WARM_LIT } from './world/shared.ts';
 import type { ComIndVariantEntry } from './commercialIndustrialVariants.ts';
 import { COMMERCIAL_EXPANSION_2_VARIANTS } from './commercialExpansion2.ts';
@@ -143,9 +144,9 @@ export function buildGlassConservatoryBakery(lot: Lot): void {
   // Rear 2-story warm brick bakehouse
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.78, vMid = -hv * 0.04;
   const topY = windowedBlock(f, u0, v0, u1, vMid, Y0, 2, {
-    wall: brick, trim: wc(rgb('#efe6d4')), roof: wc(rgb('#525a62')), lit: activeLit, boarded, parapet: false, clutter: false, office: true,
+    wall: brick, trim: wc(rgb('#efe6d4')), roof: wc(rgb('#5f9183')), lit: activeLit, boarded, parapet: false, clutter: false, office: true,
   }, seed);
-  pitchedRoof(f, u0, v0, u1, vMid, topY, 0.085, wc(rgb('#525a62')), { kind: 'hip', overhang: 0.018, trim: wc(rgb('#efe6d4')) });
+  pitchedRoof(f, u0, v0, u1, vMid, topY, 0.085, wc(rgb('#5f9183')), { kind: 'hip', overhang: 0.018, trim: wc(rgb('#efe6d4')) });
   chimneyStack(f, u1 - 0.14, (v0 + vMid) * 0.5, topY + 0.04, 0.12, brick, 0.032, !boarded && activeLit > 0);
 
   // Front arched glass conservatory sunroom with iron vault ribs, vertical mullions & ridge bar
@@ -179,9 +180,9 @@ export function buildGlassConservatoryBakery(lot: Lot): void {
 export function buildRooftopRamenHouse(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 257);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#787570')), 0, Y0);
-  const timber = wc(rgb('#6b4f3d'));
+  const timber = wc(rgb('#8a5636'));
   const cream = wc(rgb('#ece3d0'));
-  const tile = wc(rgb('#4b5460'));
+  const tile = wc(rgb('#3f7378'));
   const noren = wc(rgb('#b8382c'));
 
   const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.74, v1 = hv * 0.46;
@@ -209,6 +210,8 @@ export function buildRooftopRamenHouse(lot: Lot): void {
       lampPost(f, hu * 0.68, hv * 0.76, Y0, 0.085, activeLit > 0);
     }
   });
+  signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.13, 0.13, Y0 + FLOOR_H * 0.62, Y0 + FLOOR_H * 0.94, noren, cream, 3, 0.017);
+  planterBox(f, -hu * 0.74, hv * 0.72, Y0, 0.1, 0.07, timber);
 }
 
 /** 3. Timber Truss Farmers Market: soaring exposed-timber monitor roof over vibrant produce stalls & clock gable. */
@@ -254,10 +257,10 @@ export function buildCoveredFarmersPavilion(lot: Lot): void {
 export function buildCornerBookshopCafe(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 269);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b8b2a6')), 0, Y0);
-  const emerald = wc(rgb('#346a56'));
+  const emerald = wc(rgb('#3f8268'));
   const brick = wc(rgb('#a85842'));
   const cream = wc(rgb('#f2ead8'));
-  const slate = wc(rgb('#4d5660'));
+  const slate = wc(rgb('#a4614c'));
 
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.74, v1 = hv * 0.44;
   // Emerald timber ground shopfront
@@ -278,6 +281,9 @@ export function buildCornerBookshopCafe(lot: Lot): void {
     f.rbox(f.b.s, -hu * 0.62, hv * 0.56, -hu * 0.14, hv * 0.72, Y0, 0.044, wc(rgb('#8c623d')));
     if (!boarded) bench(f, hu * 0.44, hv * 0.66, true, Y0);
   });
+  panes(f, u1, (v0 + v1) / 2, 1, 0, -(v1 - v0) * 0.38, (v1 - v0) * 0.38, Y0 + 0.028, Y0 + FLOOR_H * 0.82, 3, wc(rgb('#9cc3c9')), activeLit > 0 ? 0.2 : 0);
+  signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.14, 0.14, Y0 + FLOOR_H * 0.9, Y0 + FLOOR_H * 1.11, cream, emerald, 4);
+  planterBox(f, -hu * 0.74, hv * 0.62, Y0, 0.08, 0.08, brick);
 }
 
 /** 5. Harbor Fish & Oyster Hall: nautical blue-and-white clapboard market hall with cupola weathervane & canopies. */
@@ -286,7 +292,7 @@ export function buildSeafoodOysterMarket(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a4a8ac')), 0, Y0);
   const navy = wc(rgb('#2b5276'));
   const white = wc(rgb('#eef2f6'));
-  const tin = wc(rgb('#5c6c78'));
+  const tin = wc(rgb('#6f9bb0'));
 
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.72, v1 = hv * 0.42;
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 1, {
@@ -306,6 +312,8 @@ export function buildSeafoodOysterMarket(lot: Lot): void {
     flagPole(f, hu * 0.68, hv * 0.68, Y0, 0.22, navy);
     if (!boarded) bench(f, -hu * 0.4, hv * 0.68, true, Y0);
   });
+  signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.13, 0.13, Y0 + 0.03, Y0 + 0.085, white, navy, 4, 0.012);
+  stripes(f, -hu * 0.7, hu * 0.5, v1 + 0.1, hv * 0.92, Y0 + 0.0025, 6, 0.012, wc(rgb('#c8a878')));
 }
 
 /** 6. Pergola Wine Bar & Enoteca: limestone wine cellar front, arched barrel bay & vine-draped rooftop tasting deck. */
@@ -318,7 +326,7 @@ export function buildVineyardWineBistro(lot: Lot): void {
 
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.74, v1 = hv * 0.44;
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 2, {
-    wall: lime, trim: wc(rgb('#f4ede0')), roof: wc(rgb('#9b8f7e')), lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, office: true,
+    wall: lime, trim: wc(rgb('#f4ede0')), roof: wc(rgb('#b87a5c')), lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, office: true,
   }, seed);
   parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, topY + 0.004, 0.028, 0.016, lime);
 
@@ -357,7 +365,7 @@ export function buildArtDecoJazzLounge(lot: Lot): void {
 
   const u0 = -hu * 0.84, u1 = hu * 0.72, v0 = -hv * 0.74, v1 = hv * 0.44;
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 2, {
-    wall: cream, trim: chrome, roof: wc(rgb('#525862')), lit: activeLit, boarded, parapet: false, clutter: false, office: true,
+    wall: cream, trim: chrome, roof: wc(rgb('#b4807a')), lit: activeLit, boarded, parapet: false, clutter: false, office: true,
   }, seed);
   // Chrome-trimmed parapet + curved rooftop mechanical drum (5th-facade polish)
   parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, topY + 0.004, 0.024, 0.016, chrome);
@@ -410,13 +418,13 @@ export function buildArtDecoJazzLounge(lot: Lot): void {
 export function buildCraftCoffeeRoastery(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 283);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c867e')), 0, Y0);
-  const brick = wc(rgb('#8a4636'));
+  const brick = wc(rgb('#a4553f'));
   const iron = wc(rgb('#4a525c'));
   const copper = wc(rgb('#c27642'));
 
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.78, v1 = hv * 0.36;
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 2, {
-    wall: brick, trim: iron, roof: wc(rgb('#525862')), lit: activeLit, boarded, parapet: false, clutter: false, shop: true, office: true,
+    wall: brick, trim: iron, roof: wc(rgb('#bd7a5e')), lit: activeLit, boarded, parapet: false, clutter: false, shop: true, office: true,
   }, seed);
   parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, topY + 0.004, 0.03, 0.018, brick);
   // Gleaming copper coffee-roaster cyclone stack + balancing rooftop skylight on right
@@ -435,6 +443,9 @@ export function buildCraftCoffeeRoastery(lot: Lot): void {
       bench(f, hu * 0.42, hv * 0.6, true, Y0 + 0.016);
     }
   });
+  signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.14, 0.14, Y0 + FLOOR_H * 1.12, Y0 + FLOOR_H * 1.36, wc(rgb('#3c2a20')), wc(rgb('#f3dfb8')), 4, 0.018);
+  planterBox(f, -hu * 0.72, hv * 0.63, Y0, 0.08, 0.08, iron);
+  planterBox(f, hu * 0.72, hv * 0.63, Y0, 0.08, 0.08, iron);
 }
 
 /** 9. Marble Flagship Luxury Boutique: fluted travertine & brushed-brass facade, tall arched vitrines & crown. */
@@ -521,7 +532,7 @@ export function buildAntiqueCurioEmporium(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b958c')), 0, Y0);
   const castIron = wc(rgb('#d8d2c6'));
   const trim = wc(rgb('#b89248'));
-  const slate = wc(rgb('#4d5662'));
+  const slate = wc(rgb('#587d70'));
 
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.78, v1 = hv * 0.6;
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 3, {
@@ -688,7 +699,7 @@ export function buildFurnitureDesignGallery(lot: Lot): void {
 
   // Lower gallery block with front showcase vitrine + side/rear architectural slot windows
   const h1 = FLOOR_H * 1.45;
-  f.rbox(f.b.s, -hu * 0.84, -hv * 0.76, hu * 0.64, hv * 0.24, Y0, h1, trav, { top: wc(rgb('#9b968d')) });
+  f.rbox(f.b.s, -hu * 0.84, -hv * 0.76, hu * 0.64, hv * 0.24, Y0, h1, trav, { top: wc(rgb('#c2a983')) });
   f.face(f.b.g, -hu * 0.1, hv * 0.24, 0, 1, -hu * 0.66, hu * 0.66, Y0 + 0.016, Y0 + h1 - 0.024, gCol, activeLit > 0 ? 0.21 : 0, 0.005);
   windowsAround(f, -hu * 0.84, -hv * 0.76, hu * 0.64, hv * 0.24, [Y0 + h1 * 0.5], 337, { lit: activeLit, winH: 0.044, office: true }, [1, 2, 3]);
 
@@ -706,7 +717,7 @@ export function buildFurnitureDesignGallery(lot: Lot): void {
     f.rbox(f.b.m, mu - 0.006, hv * 0.502, mu + 0.006, hv * 0.512, y2 + 0.024, h2 - 0.004, bronze);
   }
   const capY = y2 + 0.022 + h2 + 0.002;
-  f.rbox(f.b.s, -hu * 0.46, -hv * 0.48, hu * 0.84, hv * 0.52, capY, 0.022, trav, { top: wc(rgb('#787a7e')) });
+  f.rbox(f.b.s, -hu * 0.46, -hv * 0.48, hu * 0.84, hv * 0.52, capY, 0.022, trav, { top: wc(rgb('#76905a')) });
   parapet(f, -hu * 0.45, -hv * 0.47, hu * 0.83, hv * 0.51, capY + 0.024, 0.022, 0.014, trav);
   f.rbox(f.b.g, -hu * 0.2, -hv * 0.22, hu * 0.56, hv * 0.24, capY + 0.024, 0.016, gCol, { e: activeLit > 0 ? 0.19 : 0 });
   fasciaSign(f, -hu * 0.2, hu * 0.54, hv * 0.52, capY + 0.002, 0.018, WARM_SIGN, activeLit);
@@ -726,6 +737,8 @@ export function buildFurnitureDesignGallery(lot: Lot): void {
       lampPost(f, hu * 0.76, hv * 0.82, Y0, 0.09, activeLit > 0);
     }
   });
+  planterBox(f, hu * 0.74, -hv * 0.1, Y0, 0.07, 0.16, trav);
+  planterBox(f, hu * 0.74, hv * 0.28, Y0, 0.07, 0.16, trav);
 }
 
 /** 16. Domed Copper-Roof Savings Bank: octagonal limestone banking rotunda with patinated copper ribbed dome & portico. */
@@ -797,10 +810,10 @@ export function buildModernistVaultBank(lot: Lot): void {
   // Sculptural brushed-steel vault rotunda penthouse with radial security fins
   const vr = Math.min(hu, hv) * 0.34;
   const vcv = (v0 + v1) * 0.5;
-  f.cyl(f.b.m, 0, capY + 0.028, vcv, vr, 0.068, steel, 12);
+  f.cyl(f.b.m, 0, capY + 0.028, vcv, vr, 0.068, wc(rgb('#cdab62')), 12);
   for (let i = 0; i < 6; i++) {
     const ang = (i / 6) * Math.PI * 2;
-    f.box(f.b.m, Math.cos(ang) * (vr + 0.005), capY + 0.028, vcv + Math.sin(ang) * (vr + 0.005), 0.01, 0.068, 0.01, shade(steel, 0.78));
+    f.box(f.b.m, Math.cos(ang) * (vr + 0.005), capY + 0.028, vcv + Math.sin(ang) * (vr + 0.005), 0.01, 0.068, 0.01, wc(rgb('#b8914a')));
   }
   fasciaSign(f, -hu * 0.34, hu * 0.34, v1 + 0.014, capY + 0.006, 0.018, COOL_LED, activeLit, 3.88);
 
@@ -855,7 +868,7 @@ export function buildAlpineSkiOutfitters(lot: Lot): void {
 export function buildSawtoothCreativeStudio(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 359);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b9c9e')), 0, Y0);
-  const brick = wc(rgb('#a85a46'));
+  const brick = wc(rgb('#b9664c'));
   const steel = wc(rgb('#4d5764'));
   const glass = wc(rgb('#5b8ca4'));
   const sawGlass = dayGlassTint(glass, WARM_LIT, activeLit > 0, 0.15);
@@ -872,7 +885,7 @@ export function buildSawtoothCreativeStudio(lot: Lot): void {
     const tv1 = tv0 + toothW - 0.006;
     const ty = Y0 + hHall + 0.003;
     // Outward-facing steel roof slope (+Y, -V), glazed north skylight face (+V), and closed gable ends (-U, +U)
-    f.quad(f.b.s, [u0 + 0.01, ty + 0.068, tv1], [u1 - 0.01, ty + 0.068, tv1], [u1 - 0.01, ty, tv0], [u0 + 0.01, ty, tv0], steel);
+    f.quad(f.b.s, [u0 + 0.01, ty + 0.068, tv1], [u1 - 0.01, ty + 0.068, tv1], [u1 - 0.01, ty, tv0], [u0 + 0.01, ty, tv0], wc(rgb('#d9a05c')));
     f.quad(f.b.g, [u0 + 0.01, ty, tv1], [u1 - 0.01, ty, tv1], [u1 - 0.01, ty + 0.068, tv1], [u0 + 0.01, ty + 0.068, tv1], sawGlass, activeLit > 0 ? 0.2 : 0);
     f.tri(f.b.s, [u0 + 0.01, ty, tv0], [u0 + 0.01, ty, tv1], [u0 + 0.01, ty + 0.068, tv1], shade(steel, 0.9));
     f.tri(f.b.s, [u1 - 0.01, ty, tv1], [u1 - 0.01, ty, tv0], [u1 - 0.01, ty + 0.068, tv1], shade(steel, 0.9));
@@ -900,13 +913,15 @@ export function buildSawtoothCreativeStudio(lot: Lot): void {
       lampPost(f, hu * 0.74, hv * 0.78, Y0, 0.09, activeLit > 0);
     }
   });
+  stripes(f, -hu * 0.74, hu * 0.2, v1 + 0.04, hv * 0.84, Y0 + 0.0025, 4, 0.012, wc(rgb('#eeeae0')));
+  signBoard(f, -hu * 0.24, v1, 0, 1, -0.16, 0.16, Y0 + FLOOR_H * 1.52, Y0 + FLOOR_H * 1.8, wc(rgb('#f2e6cc')), steel, 4);
 }
 
 /** 20. Cantilevered R&D Tech Campus: twin offset dark-steel & glass bars linked by an elevated skywalk & solar canopy. */
 export function buildCantileverTechCampus(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 367);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#788088')), 0, Y0);
-  const darkSteel = wc(rgb('#4d5a68'));
+  const darkSteel = wc(rgb('#5d7690'));
   const silver = wc(rgb('#cfd6de'));
   const glass = dayGlassTint(wc(rgb('#5286a0')), COOL_LIT, activeLit > 0, 0.15);
 
@@ -940,7 +955,7 @@ export function buildCourtyardLawChambers(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 373);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c4bca8')), 0, Y0);
   const lime = wc(rgb('#e6dec8'));
-  const slate = wc(rgb('#4d5662'));
+  const slate = wc(rgb('#5d857c'));
 
   const u0 = -hu * 0.86, u1 = hu * 0.86, v0 = -hv * 0.78, v1 = hv * 0.64;
   // Back 3-story main range + two 2-story flanking wings (office schedule + classical ridge cupola)
@@ -975,8 +990,8 @@ export function buildCourtyardLawChambers(lot: Lot): void {
 export function buildTier4EdgeDataVault(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc } = mkCtx(lot, 379);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#4d535a')), 0, Y0);
-  const conc = wc(rgb('#9aa0a6'));
-  const dark = wc(rgb('#4c5660'));
+  const conc = wc(rgb('#bcb3a2'));
+  const dark = wc(rgb('#566878'));
 
   const u0 = -hu * 0.86, u1 = hu * 0.86, v0 = -hv * 0.78, v1 = hv * 0.44;
   const h = FLOOR_H * 2.55;
@@ -1029,7 +1044,7 @@ export function buildModularServerCampus(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc } = mkCtx(lot, 383);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#525860')), 0, Y0);
   const silver = wc(rgb('#d4dce2'));
-  const slate = wc(rgb('#4a5868'));
+  const slate = wc(rgb('#8499a8'));
   const cyan = rgb('#5ce4ff');
 
   // Twin parallel liquid-cooled server halls + perimeter parapets
@@ -1063,6 +1078,9 @@ export function buildModularServerCampus(lot: Lot): void {
   detail(f, () => {
     if (!boarded) car(f, 0, hv * 0.76, false, silver, Y0);
   });
+  panes(f, hu * 0.88, (-hv * 0.78 + hv * 0.54) / 2, 1, 0, -hv * 0.56, hv * 0.56, Y0 + FLOOR_H * 0.5, Y0 + FLOOR_H * 1.35, 4, wc(rgb('#46687e')));
+  signBoard(f, -hu * 0.49, hv * 0.54, 0, 1, -0.11, 0.11, Y0 + FLOOR_H * 0.9, Y0 + FLOOR_H * 1.3, wc(rgb('#1f7189')), silver, 3);
+  stripes(f, -hu * 0.8, hu * 0.8, hv * 0.57, hv * 0.6, Y0 + 0.0025, 2, 0.24, wc(rgb('#e8c84a')));
 }
 
 /** 24. Wedge-Prow Corner Office Block: chamfered wedge prow facade, rhythmic terracotta piers & sculpted crown. */
@@ -1347,6 +1365,7 @@ export function buildGlassShowroomPavilion(lot: Lot): void {
     f.tree(hu * 0.74, hv * 0.78, 0.48, 0.15, false, Y0);
     if (!boarded) bench(f, 0, hv * 0.78, true, Y0);
   });
+  paint(f, -hu * 0.62, v1 + 0.15, hu * 0.62, v1 + 0.2, Y0 + 0.0025, oak);
 }
 
 /** 30. Stepped Sky-Terrace Office Tower: cascading commercial mid-rise with 3 planted sky-garden terrace setbacks. */

@@ -13,8 +13,9 @@ import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { emitBroadleafTree, emitConifer, seasonalLeafCol } from '../vegetation3d.ts';
 import { Frame, P, bench, detail, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
 import { hasWinterIceRink } from './seasonProps.ts';
+import { yardBed, yardPaint, yardShrub } from './industrial.ts';
 import { emitFestoon, emitSweptProfile } from './rideKit.ts';
-import { buildBeachBoardwalkVariant } from './waterfrontParkStyles.ts';
+import { beachTowels, buildBeachBoardwalkVariant } from './waterfrontParkStyles.ts';
 
 const RUBBER_RED = rgb('#bd5d4a');
 const RUBBER_TEAL = rgb('#468f86');
@@ -63,7 +64,7 @@ export function buildTownSquare(lot: Lot): void {
   const k = Math.min(hu, hv) / 0.5;
   curb(lot, wc(P.limestone[3]));
   // Paving pattern: non-overlapping darker stone cross bands + raised compass disk (zero coplanar cross!)
-  const band = wc(shade(P.paving, 0.86));
+  const band = wc(rgb('#b8795a'));
   const bw = 0.045 * k;
   const dr = 0.23 * k;
   if (hv - 0.03 > dr + 0.01) {
@@ -76,7 +77,12 @@ export function buildTownSquare(lot: Lot): void {
   }
   // Layer heights (pad() is at least 0.006 tall): bands top 0.008, outer disk 0.012, inner disk 0.014
   f.cyl(f.b.s, 0, 0.008, 0, 0.24 * k, 0.004, wc(P.limestone[0]), 16);
-  f.cyl(f.b.s, 0, 0.012, 0, 0.2 * k, 0.003, wc(shade(P.limestone[2], 0.92)), 16);
+  f.cyl(f.b.s, 0, 0.012, 0, 0.2 * k, 0.003, wc(rgb('#c99a6e')), 16);
+  // flower beds in the four quarters of the square
+  for (const [i, [su, sv]] of ([[-1, -1], [1, -1], [-1, 1], [1, 1]] as const).entries()) {
+    const cu = su * hu * 0.5, cv = sv * hv * 0.62;
+    yardBed(lot, cu - 0.065 * k, cv - 0.022, cu + 0.065 * k, cv + 0.022, 0.001, 2, 971 + i);
+  }
   // Centrepiece: glowing turquoise fountain (replaced cleanly by Winter ice rink when active)
   const activeLit = boarded ? 0 : lit;
   if (!hasWinterIceRink(lot)) {
@@ -158,7 +164,10 @@ export function buildMarketSquare(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   curb(lot, wc(P.limestone[3]));
   // Central aisle in darker setts
-  pad(f, -0.05, -hv + 0.03, 0.05, hv - 0.03, wc(shade(P.paving, 0.84)), 0.002, 0.004);
+  pad(f, -0.05, -hv + 0.03, 0.05, hv - 0.03, wc(rgb('#b8795a')), 0.002, 0.004);
+  // warm setts under the stall columns
+  yardPaint(f, -hu + 0.05, -hv + 0.05, -0.07, hv - 0.05, -0.001, wc(rgb('#c6ab84')));
+  yardPaint(f, 0.07, -hv + 0.05, hu - 0.05, hv - 0.05, -0.001, wc(rgb('#c6ab84')));
   // Stall rows: columns either side of the aisle, rows along v
   const stepV = 0.25;
   const rows = Math.max(1, Math.floor((hv * 2 - 0.16) / stepV));
@@ -421,6 +430,11 @@ function court(lot: Lot, u: number, v: number, cu: number, cv: number, kind: num
   f.flat(s, u - cu + 0.02, v - cv + 0.02, u - cu + 0.02 + t, v + cv - 0.02, y, lc);
   f.flat(s, u + cu - 0.02 - t, v - cv + 0.02, u + cu - 0.02, v + cv - 0.02, y, lc);
   f.flat(s, u - cu + 0.02, v - t / 2, u + cu - 0.02, v + t / 2, y, lc);
+  // painted key / service boxes in a second colour, butting up to the end lines
+  const key = wc(rgb(kind === 0 ? '#e07b45' : kind === 1 ? '#4f9a5c' : '#4f8a5a'));
+  const ke = cv - 0.02 - t;
+  yardPaint(f, u - cu * 0.3, v - ke, u + cu * 0.3, v - ke + cv * 0.34, y, key);
+  yardPaint(f, u - cu * 0.3, v + ke - cv * 0.34, u + cu * 0.3, v + ke, y, key);
   detail(f, () => {
     if (kind === 0) {
       // basketball: hoop at each end (along v)
@@ -455,6 +469,14 @@ export function buildSportsCourts(lot: Lot): void {
   const { f, hu, hv, lit, abandoned, damaged, r } = lot;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
+  if (Math.min(hu, hv) < 1) {
+    // bushes in the corners outside the court fence
+    detail(f, () => {
+      yardShrub(f, -hu + 0.045, hv - 0.045, 0.004, 0.034, wc(rgb('#3f8f3a')));
+      yardShrub(f, hu - 0.045, hv - 0.045, 0.004, 0.03, wc(rgb('#d96f62')));
+      yardShrub(f, hu - 0.045, -hv + 0.045, 0.004, 0.034, wc(rgb('#3f8f3a')));
+    });
+  }
   if (Math.min(hu, hv) >= 1) {
     // Running track around a 6-stripe mowed stadium playing field!
     const activeLit = boarded ? 0 : lit;
@@ -710,6 +732,8 @@ export function buildBeachBoardwalk(lot: Lot): void {
   const deckCol = wc(CEDAR_DECK);
   const deckDark = wc(shade(CEDAR_DECK, 0.84));
   const postCol = wc(CEDAR_POST);
+
+  beachTowels(lot, f, hu, hv);
 
   // Landward raised cedar boardwalk promenade along the back edge (-hv side)
   const bwDepth = Math.min(0.28, hv * 0.52);

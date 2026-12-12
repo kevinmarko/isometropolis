@@ -39,6 +39,10 @@ import { BRICK, LIME_HI, LIME_LO, TEAL, TEAL_DARK, archFace, groundPlaza, pitche
 import { floodlights } from './landmarks.ts';
 import { CIV, civicVariant, pinnacle } from './civicKit.ts';
 
+/** Lifted blue slate: the kit's slate reads near-black from the iso camera. */
+const SLATE_ROOF = rgb('#62748f');
+const SLATE_DEEP = rgb('#52627f');
+
 const WARM = rgb('#ffd98a');
 const LANTERN = rgb('#fff3c4');
 const POST_RED = rgb('#b3261e');
@@ -86,7 +90,7 @@ export function buildCourthouse(lot: Lot): void {
   const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, floors, {
     wall: stone,
     trim,
-    roof: wc(P.slateDark),
+    roof: wc(rgb('#b8795c')),
     bayW: 0.13,
     piers: era >= 3,
     lit,
@@ -104,7 +108,7 @@ export function buildCourthouse(lot: Lot): void {
 
   // Grand 6-column neoclassical portico + recessed bronze portal + stepped ceremonial staircase
   const ph = Math.min(0.18, (u1 - u0) * 0.42);
-  portico(f, -ph, ph, v1 + 0.08, 0.08, plazaY, FLOOR_H * 1.8, 6, trim, true, wc(P.slate));
+  portico(f, -ph, ph, v1 + 0.08, 0.08, plazaY, FLOOR_H * 1.8, 6, trim, true, wc(SLATE_ROOF));
   archFace(f, s, 0, v1, 0, 1, 0, 0.042, plazaY, plazaY + 0.11, wc(P.door), 0, 0.007);
   if (on) {
     archFace(f, e, 0, v1, 0, 1, 0, 0.026, plazaY + 0.068, plazaY + 0.102, WARM, 2.68, 0.01);
@@ -176,7 +180,7 @@ export function buildPostOffice(lot: Lot): void {
   const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, 2, {
     wall: wc(modern ? CIV.concrete : civicVariant(lot, 2, 21) === 1 ? CIV.creamBrick : BRICK),
     trim,
-    roof: wc(modern ? CIV.concreteDark : P.slateDark),
+    roof: wc(modern ? rgb('#b8684e') : P.slateDark),
     bayW: 0.13,
     piers: true,
     lit,
@@ -188,7 +192,7 @@ export function buildPostOffice(lot: Lot): void {
 
   if (!modern) {
     // Classic Beaux-Arts Post Office: pitched slate roof, street-facing clock gable, stone corner quoins & entrance portico
-    const ridgeY = pitchedRoof(f, u0, v0, u1, v1, topY, 0.11, wc(P.slateDark), {
+    const ridgeY = pitchedRoof(f, u0, v0, u1, v1, topY, 0.11, wc(SLATE_DEEP), {
       kind: 'gable',
       ridgeU: false,
       overhang: 0.016,
@@ -285,7 +289,7 @@ export function buildMuseum(lot: Lot): void {
   const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, 2, {
     wall: stone,
     trim,
-    roof: wc(P.slate),
+    roof: wc(rgb('#b08466')),
     bayW: 0.24,
     piers: true,
     lit,
@@ -300,7 +304,7 @@ export function buildMuseum(lot: Lot): void {
   const pTop = windowedBlock(f, -pu, pv0, pu, pv1, topY, 1, {
     wall: shade(stone, 0.97),
     trim,
-    roof: wc(P.slate),
+    roof: wc(rgb('#b08466')),
     bayW: 0.14,
     lit,
     boarded,
@@ -429,7 +433,7 @@ export function buildCathedral(lot: Lot): void {
   });
   const stone = wc(era <= 2 ? CIV.sandstone : LIME_LO);
   const trim = wc(era <= 2 ? CIV.sandstoneDark : LIME_HI);
-  const slate = wc(P.slateDark);
+  const slate = wc(SLATE_DEEP);
   const gold = wc(P.gold);
   // Staggered storey heights: nave 0.155, transept 0.145, towers 0.15 keep every ledge on its own plane
   const floorH = 0.15;
@@ -801,14 +805,14 @@ export function buildLighthouse(lot: Lot): void {
   const cTop = windowedBlock(f, cu - hw, cv - hd, cu + hw, cv + hd, baseY, 1, {
     wall: wc(P.white),
     trim: wc(rgb('#2f4f6f')),
-    roof: wc(P.slate),
+    roof: wc(SLATE_ROOF),
     bayW: 0.1,
     lit: lot.lit,
     boarded,
     parapet: false,
     clutter: false,
   }, lot.tx * 61 + lot.ty);
-  pitchedRoof(f, cu - hw, cv - hd, cu + hw, cv + hd, cTop, 0.072, wc(P.slate), { kind: 'gable', ridgeU: !along, overhang: 0.012 });
+  pitchedRoof(f, cu - hw, cv - hd, cu + hw, cv + hd, cTop, 0.072, wc(SLATE_ROOF), { kind: 'gable', ridgeU: !along, overhang: 0.012 });
   f.box(s, cu + hw * 0.52, cTop + 0.02, cv, 0.028, 0.075, 0.028, wc(BRICK));
   if (on) {
     detail(f, () => f.cyl(e, tu, gy + 0.015, tv, r1 + 0.012, 0.003, WARM, 10, r1 + 0.012, undefined, 2.7));

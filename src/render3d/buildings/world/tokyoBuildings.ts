@@ -37,10 +37,11 @@ import {
   lotMetrics,
   rectRing,
 } from './shared.ts';
+import { sakuraPlaza, tokyoStreet } from './dressing.ts';
 
 const TOKYO_CONCRETE = rgb('#d2d5d9');
 const TOKYO_CEDAR = rgb('#5d3e28');
-const TOKYO_KAWARA = rgb('#3d4959');
+const TOKYO_KAWARA = rgb('#566a85');
 const TOKYO_PLASTER = rgb('#ebe7df');
 const TOKYO_BEIGE_TILE = rgb('#ddd5c6');
 const NOREN_RED = rgb('#c42e2e');
@@ -95,6 +96,7 @@ export function buildTokyoMicroHouse(lot: Lot): void {
 
   // Compact cantilevered roof terrace deck railing
   f.rbox(s, mu0 + 0.04, v0 + 0.06, mu1 - 0.04, v1 - 0.06, yTop + 0.004, 0.016, cedar);
+  tokyoStreet(lot, 'sign');
 }
 
 /** Shimokitazawa Corner Ramen & Izakaya Shop: timber/steel shopfront, red noren, glowing chochin lanterns & kanji sign. */
@@ -128,6 +130,7 @@ export function buildTokyoRamenShop(lot: Lot): void {
   }
   // Rooftop AC unit
   f.box(s, u0 + 0.14, y2 + 0.004, v0 + 0.14, 0.12, 0.045, 0.10, wc(P.hvac));
+  tokyoStreet(lot, 'lantern');
 }
 
 /** Setagaya Contemporary Suburban Japanese Home: crisp charcoal & white two-tone home with cedar screen & shed roof. */
@@ -176,6 +179,7 @@ export function buildTokyoSetagayaHome(lot: Lot): void {
       if (su0 > -hu + 0.14) f.tree(-hu + 0.10, hv - 0.10, 0.44, lot.r(462));
     }
   });
+  tokyoStreet(lot, 'sign');
 }
 
 /** Yanaka Kawara Tea House & Bakery: two-tiered plaster & dark-cedar traditional pavilion with deep tiled eaves. */
@@ -206,6 +210,7 @@ export function buildTokyoTeaHouse(lot: Lot): void {
     // Warm shoji lantern glowing near entrance
     f.box(f.b.e, 0, 0.012 + FLOOR_H * 0.55, v1 + 0.014, 0.032, 0.042, 0.020, WARM_LIT, { e: 1.25 });
   }
+  tokyoStreet(lot, 'lantern');
 }
 
 // ================================================================== MEDIUM DENSITY (D2)
@@ -267,6 +272,7 @@ export function buildTokyoOmotesandoBoutique(lot: Lot): void {
     on ? 0.21 : 0,
     true
   );
+  tokyoStreet(lot, 'sign');
 }
 
 /** Tokyo Manshon Mid-Rise Condo Block: beige ceramic-tiled urban apartment with continuous glass balconies & stair tower. */
@@ -305,6 +311,7 @@ export function buildTokyoManshon(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.052, 0.01, 0.085, on);
   });
+  tokyoStreet(lot, 'sign');
 }
 
 /** Akihabara Neon Arcade & Electronics Building: dense stacked multi-color LED billboards (strictly gated on `on`!). */
@@ -349,6 +356,7 @@ export function buildTokyoAkihabaraArcade(lot: Lot): void {
     const crownCol = pick(neonCols, lot.r(468));
     f.box(f.b.e, 0, yTop + 0.016, 0.018, topW - 0.03, 0.085, 0.006, crownCol, { e: 1.4 });
   }
+  tokyoStreet(lot, 'sign');
 }
 
 /** Nakagin-Inspired Metabolist Capsule Block: twin concrete shafts studded with cantilevered white living capsules! */
@@ -406,6 +414,7 @@ export function buildTokyoCapsuleBlock(lot: Lot): void {
       }
     }
   }
+  tokyoStreet(lot, 'sign');
 }
 
 // ================================================================== HIGH DENSITY (D3 — AGE 3 SKYSCRAPERS)
@@ -425,6 +434,7 @@ export function buildTokyoSompoTower(lot: Lot): void {
   const glass = wc(SOMPO_GLASS);
 
   pad(f, -hu + 0.036, -hv + 0.036, hu - 0.036, hv - 0.036, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   const maxHw = w * 0.45;
   const maxHd = Math.min(d * 0.38, maxHw * 0.85);
@@ -486,6 +496,7 @@ export function buildTokyoDocomoTower(lot: Lot): void {
   const roof = wc(P.flatRoof[0]);
 
   pad(f, -hu + 0.036, -hv + 0.036, hu - 0.036, hv - 0.036, wc(P.concrete[1]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   // 1. Broad lower pedestal block
   const y1 = windowedBlock(
@@ -564,6 +575,7 @@ export function buildTokyoToranomonTower(lot: Lot): void {
   const green = wc(rgb('#4d7d44'));
 
   pad(f, -hu + 0.036, -hv + 0.036, hu - 0.036, hv - 0.036, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   // 1. Cascading green terraced podium
   const pH = 0.10;

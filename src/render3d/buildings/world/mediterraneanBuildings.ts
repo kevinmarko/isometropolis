@@ -61,6 +61,7 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { awningStripes, climber, medGarden, medPlaza } from './dressing.ts';
 
 // ---------------------------------------------------------------------------
 // Classical Mediterranean Material Palette (all dark tones > 22% luminance)
@@ -269,6 +270,8 @@ export function buildMedTuscanVilla(lot: Lot): void {
   const cypV = Math.min(v1 - 0.026, bv1 + forecourt * 0.52);
   emitCypressPlanter(f, bu0 + 0.026, cypV, 0.012, 0.18, stone, cypress);
   emitCypressPlanter(f, bu1 - 0.026, cypV, 0.012, 0.19, stone, cypress);
+  medGarden(lot);
+  climber(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, -(bv1 - 0.1), yTop - 0.008);
 }
 
 /**
@@ -372,6 +375,8 @@ export function buildMedCycladicHouse(lot: Lot): void {
   // White cross/finial atop the Aegean dome
   const yPeak = yDrum + drumH + 0.014 + domeR * 0.92;
   f.cyl(s, domeU, yPeak - 0.002, domeV, 0.006, 0.026, white, 6);
+  medGarden(lot, rgb('#2b63b0'));
+  climber(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, -(bv1 - 0.1), hFront - 0.008);
 }
 
 /**
@@ -465,6 +470,8 @@ export function buildMedOsteriaCorner(lot: Lot): void {
     trim: stone,
   });
   chimneyStack(f, bu1 - (bu1 - bu0) * 0.24, (bv0 + bv1) * 0.5, yPeak - 0.032, 0.044, stone);
+  medGarden(lot, rgb('#2b63b0'));
+  climber(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, -(bv1 - 0.11), yTop - 0.008);
 }
 
 /**
@@ -539,6 +546,8 @@ export function buildMedCatalanTownhouse(lot: Lot): void {
   // Warm terracotta pitched roof nestled cleanly behind the front parapet
   const roofH = Math.max(0.070, Math.min(0.115, (bv1 - bv0) * 0.14));
   f.hip(s, 0, py + 0.002, (bv0 + bv1 - 0.024) * 0.5, bw - 0.012, bv1 - bv0 - 0.028, roofH, terra);
+  medGarden(lot, rgb('#2b63b0'));
+  climber(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, -(bv1 - 0.1), yTop - 0.008);
 }
 
 // ============================================================================
@@ -622,6 +631,8 @@ export function buildMedPalazzoLoggia(lot: Lot): void {
   // Low Florentine terracotta hipped roof
   const roofH = Math.max(0.085, Math.min(0.145, Math.min(w, d) * 0.14));
   f.hip(s, (bu0 + bu1) * 0.5, yC2 + 0.003, (bv0 + bv1) * 0.5, bu1 - bu0 + 0.020, bv1 - bv0 + 0.020, roofH, terra);
+  medGarden(lot);
+  climber(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, -(bv1 - 0.12), yTop - 0.008);
 }
 
 /**
@@ -711,6 +722,9 @@ export function buildMedVenetianCanalHouse(lot: Lot): void {
     // Flared Venetian terracotta funnel pot!
     f.cyl(s, cu, chY + 0.050, cv, 0.014, 0.034, terra, 8, 0.028, shade(terra, 0.85));
   }
+  medGarden(lot);
+  climber(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, -(bv1 - 0.12), yTop * 0.8 - 0.008);
+  awningStripes(f, { side: 0, plane: bv1, half: (bu1 - bu0) / 2 }, 0.08, 0.32, FLOOR_H * 0.9, rgb('#c23b3b'), rgb('#f3efe4'), 4, 0.022);
 }
 
 /**
@@ -799,6 +813,8 @@ export function buildMedRomanInsula(lot: Lot): void {
     f.box(s, cU0 + 0.016, 0.012, bv1 - 0.014, 0.024, 0.068, 0.024, trav);
     f.box(s, cU1 - 0.016, 0.012, bv1 - 0.014, 0.024, 0.068, 0.024, trav);
   }
+  medGarden(lot);
+  climber(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, -(bv1 - 0.1), yRight * 0.8 - 0.008);
 }
 
 /**
@@ -881,6 +897,9 @@ export function buildMedSevillePatioBlock(lot: Lot): void {
   const pyrY = mirBaseY + mirH + 0.020;
   f.hip(s, (mirU0 + mirU1) * 0.5, pyrY, (mirV0 + mirV1) * 0.5, mirW + 0.024, mirD + 0.024, 0.095, terra);
   f.cyl(f.b.m, (mirU0 + mirU1) * 0.5, pyrY + 0.094, (mirV0 + mirV1) * 0.5, 0.006, 0.028, MED_GOLD, 6, 0.003);
+  medGarden(lot, rgb('#2b63b0'));
+  climber(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, -(bv1 - 0.12), yTop * 0.85 - 0.008);
+  awningStripes(f, { side: 0, plane: bv1, half: (bu1 - bu0) / 2 }, -0.3, -0.06, FLOOR_H * 0.9, rgb('#2f6f9f'), rgb('#f3efe4'), 4, 0.04);
 }
 
 /**
@@ -985,6 +1004,7 @@ export function buildMedNeoclassicArcade(lot: Lot): void {
       }
     }
   });
+  medGarden(lot);
 }
 
 /**
@@ -1076,6 +1096,8 @@ export function buildMedCampanileResidence(lot: Lot): void {
   // Belfry entablature + steep terracotta pyramid spire!
   f.rbox(s, towerU0 - 0.006, towerV0 - 0.006, bu1 + 0.006, bv1 + 0.006, by0 + bellH + 0.002, 0.014, trav);
   f.hip(s, bcu, by0 + bellH + 0.018, bcv, tw + 0.024, tw + 0.024, 0.115, terra);
+  medGarden(lot);
+  climber(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, -(bv1 - 0.11), yWing * 0.85 - 0.008);
 }
 
 // ============================================================================
@@ -1101,6 +1123,7 @@ export function buildMedCampanileTower(lot: Lot): void {
   const gold = wc(MED_GOLD);
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   // Broad Istrian-marble loggetta base podium
   const podW = Math.min(w * 0.42, lot.hu - 0.03);
@@ -1213,6 +1236,7 @@ export function buildMedRomanTravertineTower(lot: Lot): void {
   const glass = wc(MED_AZURE_GLASS);
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   // Monumental 3-tier stepped Roman travertine monolith
   const hw1 = Math.min(w * 0.42, lot.hu - 0.035);
@@ -1280,6 +1304,7 @@ export function buildMedPantheonRotundaTower(lot: Lot): void {
   const gold = wc(MED_GOLD);
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   // Grand colonnaded square travertine classical podium base
   const podW = Math.min(w * 0.43, lot.hu - 0.032);
@@ -1411,6 +1436,7 @@ export function buildMedCatalanModernista(lot: Lot): void {
   const glass = wc(rgb('#5c89a6'));
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   // Undulating scalloped 12-point Gaudí/Modernista organic flower-wave ring
   const rxBase = Math.min(w * 0.40, rSafe * 0.86);
@@ -1497,6 +1523,7 @@ export function buildMedMediterraneanBelvedere(lot: Lot): void {
   const green = wc(MED_OLIVE_GREEN);
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   const hw = Math.min(w * 0.43, lot.hu - 0.032);
   const hd = Math.min(d * 0.40, lot.hv - 0.032);
@@ -1613,6 +1640,7 @@ export function buildMedAcropolisCrownTower(lot: Lot): void {
   const glass = wc(MED_AZURE_GLASS);
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   // Stepped classical marble crepidoma stylobate base
   const hw = Math.min(w * 0.39, lot.hu - 0.036);
@@ -1714,6 +1742,7 @@ export function buildMedGenoeseLanterna(lot: Lot): void {
   const glass = wc(rgb('#6b9bb8'));
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   // Stage 1: Broad gently battered (tapered) rusticated limestone lower tower (~52% of height)
   const hw1 = Math.min(w * 0.38, d * 0.38, lot.hu - 0.036);
@@ -1816,6 +1845,7 @@ export function buildMedMarseilleLimestone(lot: Lot): void {
   const green = wc(MED_OLIVE_GREEN);
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   // Crisp stepped contemporary sunlit slab
   const hw = Math.min(w * 0.42, lot.hu - 0.036);
@@ -1904,6 +1934,7 @@ export function buildMedMilaneseVelasca(lot: Lot): void {
   const glass = wc(rgb('#4d687d'));
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   // Slim lower Torre Velasca shaft (~56% of height)
   const hwLow = Math.min(w * 0.28, lot.hu - 0.04);
@@ -2006,6 +2037,7 @@ export function buildMedSolsticePalazzoTower(lot: Lot): void {
   const glass = wc(MED_AZURE_GLASS);
 
   safePad(lot, wc(MED_PAVING));
+  medPlaza(lot.f, lot.hu, lot.hv);
 
   const hw1 = Math.min(w * 0.44, lot.hu - 0.032);
   const hd1 = Math.min(d * 0.42, lot.hv - 0.032);

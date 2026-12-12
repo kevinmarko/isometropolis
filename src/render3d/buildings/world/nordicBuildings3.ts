@@ -52,6 +52,7 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { nordicPlaza, nordicYard } from './dressing.ts';
 
 // ------------------------------------------------------------------ NORDIC PALETTE (all dark tones >22% lum)
 
@@ -59,14 +60,14 @@ const AARHUS_YELLOW = rgb('#e6c96c');
 const HALF_TIMBER = rgb('#524034');
 const DANISH_CLAY = rgb('#b95239');
 const STAVANGER_WHITE = rgb('#f2efe8');
-const SLATE_LIFTED = rgb('#444d58');
+const SLATE_LIFTED = rgb('#65748a');
 const GRANITE_LIGHT = rgb('#8a8e94');
 const GRANITE_MID = rgb('#6c7178');
 const SODERMALM_OCHRE = rgb('#d79a3d');
 const BAKERY_AWNING = rgb('#2f6e49');
 const KAPYLA_SAGE = rgb('#8ba689');
 const KAPYLA_TERRA = rgb('#c4795d');
-const TIN_ROOF = rgb('#586674');
+const TIN_ROOF = rgb('#76899a');
 const OSLO_RED_BRICK = rgb('#a34a3c');
 const CREAM_STONE = rgb('#e7dfd0');
 const CPH_WHITE = rgb('#efece4');
@@ -466,6 +467,7 @@ export function buildNordicAarhusRowhouse(lot: Lot): void {
   // Red-brick chimney stack piercing the ridge
   chimneyStack(f, bu0 + bw * 0.72, (bv0 + bv1) * 0.5, roofTop - 0.04, 0.082, wc(OSLO_RED_BRICK));
   emitNordicLantern(f, bu1 - 0.025, Math.min(hv - 0.035, bv1 + 0.055), 0.010, 0.072, on);
+  nordicYard(lot);
 }
 
 /**
@@ -481,7 +483,7 @@ export function buildNordicStavangerWhiteHouse(lot: Lot): void {
 
   const white = wc(STAVANGER_WHITE);
   const trim = shade(white, 1.03);
-  const slate = wc(SLATE_LIFTED);
+  const slate = wc(rgb('#c4644a'));
   const stone = wc(GRANITE_LIGHT);
 
   safePad(f, hu, hv, wc(P.gravel));
@@ -577,6 +579,7 @@ export function buildNordicStavangerWhiteHouse(lot: Lot): void {
 
   chimneyStack(f, bu0 + (bu1 - bu0) * 0.28, (bv0 + bv1) * 0.5, roofTop - 0.035, 0.075, white);
   emitNordicLantern(f, bu0 + 0.02, Math.min(hv - 0.035, v1 - 0.015), 0.010, 0.074, on);
+  nordicYard(lot);
 }
 
 /**
@@ -676,6 +679,7 @@ export function buildNordicStockholmBakery(lot: Lot): void {
   });
   chimneyStack(f, bu0 + bw * 0.30, bv0 + bd * 0.45, roofTop - 0.03, 0.072, wc(OSLO_RED_BRICK));
   emitNordicLantern(f, Math.min(hu - 0.035, bu1 + 0.035), Math.min(hv - 0.035, bv1 + 0.045), 0.010, 0.074, on);
+  nordicYard(lot);
 }
 
 /**
@@ -770,6 +774,7 @@ export function buildNordicHelsinkiWoodenVilla(lot: Lot): void {
 
   chimneyStack(f, bu0 + (bu1 - bu0) * 0.68, (bv0 + bv1) * 0.5, roofTop - 0.035, 0.078, wc(OSLO_RED_BRICK));
   emitNordicLantern(f, bu1 - 0.015, Math.min(hv - 0.035, v1 - 0.015), 0.010, 0.072, on);
+  nordicYard(lot);
 }
 
 // ================================================================== D2 MEDIUM DENSITY (6 BUILDERS)
@@ -905,6 +910,7 @@ export function buildNordicOsloBrickCourtyard(lot: Lot): void {
   if (wingU0 - bu0 > 0.14 && backV1 - bv0 > 0.14) {
     emitFramedGreenRoof(f, bu0 + 0.012, bv0 + 0.012, wingU0 - 0.016, backV1 - 0.012, 0.012, white, wc(SEDUM_LUSH), seed + 31, 0.022, 0.014);
   }
+  nordicYard(lot);
 }
 
 /**
@@ -989,6 +995,7 @@ export function buildNordicCopenhagen8House(lot: Lot): void {
       { e: 0 }
     );
   }
+  nordicYard(lot);
 }
 
 /**
@@ -1118,6 +1125,7 @@ export function buildNordicStockholmWaterfront(lot: Lot): void {
   }
   void w;
   void d;
+  nordicYard(lot);
 }
 
 /**
@@ -1217,6 +1225,7 @@ export function buildNordicMalmoBo01Block(lot: Lot): void {
   const linkY = 0.012 + FLOOR_H * 1.8;
   f.rbox(s, lu1 + 0.002, lv0 + 0.06, ru0 - 0.002, rv1 - 0.06, linkY, 0.020, cedar);
   emitNordicLantern(f, ru0 + 0.03, bv1 - 0.018, 0.010, 0.075, on);
+  nordicYard(lot);
 }
 
 /**
@@ -1326,6 +1335,7 @@ export function buildNordicTrondheimWharf(lot: Lot): void {
   }
   void roofTop;
   emitNordicLantern(f, bu1 - 0.018, v1 - 0.028, deckY + 0.002, 0.070, on);
+  nordicYard(lot);
 }
 
 /**
@@ -1403,6 +1413,7 @@ export function buildNordicUppsalaTimberHall(lot: Lot): void {
     { e: on ? 0.155 : 0 }
   );
   f.rbox(s, cu0 - 0.008, midV - 0.026, cu1 + 0.008, midV + 0.026, yTop + 0.054, 0.010, spruceHi, { top: spruceHi });
+  nordicYard(lot);
 }
 
 // ================================================================== D3 REAL NORDIC SKYSCRAPERS (10 BUILDERS)
@@ -1425,6 +1436,7 @@ export function buildNordicBohrsTarn(lot: Lot): void {
   const glass = wc(BOHRS_GLASS);
 
   safePad(f, hu, hv, wc(P.paving));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const maxU = hu - 0.036;
   const maxV = hv - 0.036;
@@ -1519,6 +1531,7 @@ export function buildNordicKineum(lot: Lot): void {
   const glass = wc(KINEUM_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[2]));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const maxU = hu - 0.040;
   const maxV = hv - 0.040;
@@ -1627,6 +1640,7 @@ export function buildNordicGothiaEastTower(lot: Lot): void {
   const silver = wc(GOTHIA_SILVER);
 
   safePad(f, hu, hv, wc(P.concrete[1]));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const maxU = hu - 0.036;
   const maxV = hv - 0.036;
@@ -1728,6 +1742,7 @@ export function buildNordicStockholmOne(lot: Lot): void {
   const stone = wc(GRANITE_MID);
 
   safePad(f, hu, hv, wc(P.concrete[2]));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const rMax = Math.min(hu, hv) - 0.042;
   const rot = -Math.PI * 0.5;
@@ -1806,6 +1821,7 @@ export function buildNordicLillaBommen(lot: Lot): void {
   const glass = wc(LIPSTICK_GLASS);
 
   safePad(f, hu, hv, wc(P.paving));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const maxU = hu - 0.038;
   const maxV = hv - 0.038;
@@ -1889,6 +1905,7 @@ export function buildNordicLoisto(lot: Lot): void {
   const granite = wc(GRANITE_MID);
 
   safePad(f, hu, hv, wc(P.concrete[2]));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const maxU = hu - 0.038;
   const maxV = hv - 0.038;
@@ -2001,6 +2018,7 @@ export function buildNordicLumoOne(lot: Lot): void {
   const sedum = wc(SEDUM_LUSH);
 
   safePad(f, hu, hv, wc(P.paving));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const maxU = hu - 0.038;
   const maxV = hv - 0.038;
@@ -2097,6 +2115,7 @@ export function buildNordicDomusVista(lot: Lot): void {
   const glass = wc(DOMUS_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[1]));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const maxU = hu - 0.036;
   const maxV = hv - 0.036;
@@ -2193,6 +2212,7 @@ export function buildNordicHotelTorniTampere(lot: Lot): void {
   const glass = wc(TORNI_GLASS);
 
   safePad(f, hu, hv, wc(P.paving));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const maxU = hu - 0.056;
   const maxV = hv - 0.056;
@@ -2296,6 +2316,7 @@ export function buildNordicOsloKLP(lot: Lot): void {
   const sedum = wc(SEDUM_LUSH);
 
   safePad(f, hu, hv, wc(P.concrete[2]));
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   const maxU = hu - 0.036;
   const maxV = hv - 0.036;

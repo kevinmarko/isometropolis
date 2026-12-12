@@ -369,6 +369,18 @@ export function emitWindowedBand(
   return emittedAnyLit;
 }
 
+/** Floor count, floor height and spandrel height of an `emitCurtainRingStack` (dressing.ts aligns to these). */
+export function curtainBands(totalH: number, bands: number, masonry: boolean): { nBands: number; bandH: number; spH: number } {
+  const minBandH = 0.095;
+  const maxBandsByH = Math.max(2, Math.round(totalH / minBandH));
+  const nBands = Math.max(2, Math.min(bands, maxBandsByH));
+  const bandH = totalH / nBands;
+  const spH = masonry
+    ? Math.max(0.032, Math.min(0.052, bandH * 0.48))
+    : Math.max(0.020, Math.min(0.034, bandH * 0.33));
+  return { nBands, bandH, spH };
+}
+
 /**
  * Watertight flush-skinned curtain-wall prism: solid spandrel bands and individually mullioned
  * glass/emissive window panes share exact vertex rings with zero vertical slits, zero radial gaps,
@@ -390,13 +402,7 @@ export function emitCurtainRingStack(
   office = true,
   masonry = false
 ): number {
-  const minBandH = 0.095;
-  const maxBandsByH = Math.max(2, Math.round(totalH / minBandH));
-  const nBands = Math.max(2, Math.min(bands, maxBandsByH));
-  const bandH = totalH / nBands;
-  const spH = masonry
-    ? Math.max(0.032, Math.min(0.052, bandH * 0.48))
-    : Math.max(0.020, Math.min(0.034, bandH * 0.33));
+  const { nBands, bandH, spH } = curtainBands(totalH, bands, masonry);
   const effectiveSpandrel = contrastSpandrel(spandrelCol, glassCol);
 
   let anyLit = false;

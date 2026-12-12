@@ -84,8 +84,13 @@ import {
 } from './heroKit.ts';
 import { floodlights } from './landmarks.ts';
 import { buildCourthouse, buildMuseum, buildPostOffice, buildServicePlaza } from './civicExpansion.ts';
-import { CIV, blueLamps, civicVariant, hoop, marinaReach, parasol, pinnacle, ringBand, smallBoat, type SmallBoatKind } from './civicKit.ts';
+import { CIV, blueLamps, civicVariant, hoop, marinaReach, parasol, pinnacle, ringBand, smallBoat, type SmallBoatKind, paint } from './civicKit.ts';
 import { buildFerryPavilionVariant, buildMarinaClubhouseVariant, ferryStyleIndex, marinaStyleIndex } from './waterfrontParkStyles.ts';
+
+/** Lifted blue slate: the kit's slate reads near-black from the iso camera. */
+const SLATE_ROOF = rgb('#62748f');
+const SLATE_DEEP = rgb('#52627f');
+const HALL_TIMBER = rgb('#8a6342');
 
 export type CivicStructureType =
   | 'town_hall'
@@ -466,14 +471,14 @@ function buildTownHall(lot: Lot): void {
     const u0 = -hu + 0.09, u1 = hu - 0.09, v0 = -hv + 0.1, v1 = hv - 0.14;
     const baseTop = plinth(f, u0, v0, u1, v1, plazaY, 0.024, wc(P.limestone[3]), 0.008);
     const hallH = FLOOR_H * 1.35;
-    f.rbox(s, u0, v0, u1, v1, baseTop, hallH, wc(P.timber), { top: wc(P.wood) });
+    f.rbox(s, u0, v0, u1, v1, baseTop, hallH, wc(HALL_TIMBER), { top: wc(P.wood) });
     archFace(f, s, 0, v1, 0, 1, 0, 0.055, baseTop, baseTop + 0.12, wc(P.door), 0, 0.004);
     const rTop = pitchedRoof(f, u0, v0, u1, v1, baseTop + hallH, 0.14, wc(P.thatch), {
       kind: 'gable',
       ridgeU: true,
       overhang: 0.02,
       trim: wc(P.woodLight),
-      gableWall: wc(P.timber),
+      gableWall: wc(HALL_TIMBER),
       chimney: ridgeChimney(u0, v0, u1, v1, wc(P.limestone[3]), { kind: 'gable', ridgeU: true }),
     });
     if (!boarded) {
@@ -520,7 +525,7 @@ function buildTownHall(lot: Lot): void {
       const wTop = windowedBlock(f, wu0, wv0, wu1, wv1, plazaY, 2, {
         wall: wc(LIME_LO),
         trim,
-        roof: wc(P.slate),
+        roof: wc(SLATE_ROOF),
         bayW: 0.1,
         lit,
         boarded,
@@ -556,7 +561,7 @@ function buildTownHall(lot: Lot): void {
   const topY = windowedBlock(f, cu0, cv0, cu1, cv1, plazaY, centerFloors, {
     wall,
     trim,
-    roof: wc(P.slate),
+    roof: wc(SLATE_ROOF),
     bayW: 0.1,
     piers: true,
     lit,
@@ -725,7 +730,7 @@ function buildMayorsManor(lot: Lot): void {
     const uRes = uShapeCourtyardBlock(f, u0, v0, u1, v1, 0.008, 2, {
       wall: brick,
       trim: ivory,
-      roof: wc(P.slateDark),
+      roof: wc(SLATE_DEEP),
       bayW: 0.15,
       lit,
       boarded,
@@ -744,7 +749,7 @@ function buildMayorsManor(lot: Lot): void {
     topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, {
       wall: brick,
       trim: ivory,
-      roof: wc(P.slateDark),
+      roof: wc(SLATE_DEEP),
       bayW: 0.14,
       lit,
       boarded,
@@ -753,14 +758,14 @@ function buildMayorsManor(lot: Lot): void {
   }
 
   // Real sloped mansard roof + dormers + twin chimneys + grounded cupola
-  const mTop = mansard(f, roofU0, roofV0, roofU1, roofV1, topY, 0.075, wc(P.slateDark), boarded ? 0 : lit, seed);
+  const mTop = mansard(f, roofU0, roofV0, roofU1, roofV1, topY, 0.075, wc(SLATE_DEEP), boarded ? 0 : lit, seed);
   chimneyStack(f, roofU0 + 0.07, roofV0 + 0.07, topY + 0.03, 0.095, brick, 0.036);
   chimneyStack(f, roofU1 - 0.07, roofV0 + 0.07, topY + 0.03, 0.095, brick, 0.036);
 
   // Portico flush against front wall (v1) and steps clearing fence (v1 + 0.08 + 0.03 = hv - 0.07 < hv - 0.036)
   const portHalf = Math.min(0.15, (u1 - u0) * 0.26);
   const pV = hu >= 0.85 && hv >= 0.85 ? roofV1 + 0.075 : v1 + 0.075;
-  portico(f, -portHalf, portHalf, pV, 0.075, 0.008, FLOOR_H * 1.4, 4, ivory, true, wc(P.slate));
+  portico(f, -portHalf, portHalf, pV, 0.075, 0.008, FLOOR_H * 1.4, 4, ivory, true, wc(SLATE_ROOF));
   domeOnDrum(f, 0, (roofV0 + roofV1) / 2, mTop, Math.min(0.09, (roofU1 - roofU0) * 0.18), 0.042, ivory, wc(P.copper), false, boarded ? 0 : lit);
 
   if (!boarded) {
@@ -860,7 +865,7 @@ function buildHospital(lot: Lot): void {
     const hRes = hShapeBlock(f, u0, v0, u1, v1 - 0.04, plazaY, 2, {
       wall: brick,
       trim,
-      roof: wc(P.slate),
+      roof: wc(SLATE_ROOF),
       bayW: 0.14,
       lit,
       boarded,
@@ -1260,7 +1265,7 @@ function buildUniversity(lot: Lot): void {
   const topY = windowedBlock(f, u0, v0, u1, backV1, 0.008, 3, {
     wall,
     trim,
-    roof: wc(P.slate),
+    roof: wc(SLATE_ROOF),
     bayW: 0.14,
     piers: true,
     lit,
@@ -1271,7 +1276,7 @@ function buildUniversity(lot: Lot): void {
   const wTopL = windowedBlock(f, u0 + 0.004, backV1 + 0.002, u0 + wingW, v1, 0.008, 2, {
     wall: shade(wall, 0.97),
     trim,
-    roof: wc(P.slate),
+    roof: wc(SLATE_ROOF),
     bayW: 0.14,
     lit,
     boarded,
@@ -1282,7 +1287,7 @@ function buildUniversity(lot: Lot): void {
   const wTopR = windowedBlock(f, u1 - wingW, backV1 + 0.002, u1 - 0.004, v1, 0.008, 2, {
     wall: shade(wall, 0.97),
     trim,
-    roof: wc(P.slate),
+    roof: wc(SLATE_ROOF),
     bayW: 0.14,
     lit,
     boarded,
@@ -1564,7 +1569,7 @@ function buildAcademy(lot: Lot): void {
   const topY = windowedBlock(f, u0, v0, u1, v1 - 0.04, plazaY, 2, {
     wall,
     trim,
-    roof: wc(P.slate),
+    roof: wc(SLATE_ROOF),
     piers: true,
     lit,
     boarded,
@@ -1753,13 +1758,13 @@ function buildPoliceStation(lot: Lot): void {
     const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, 2, {
       wall: stone,
       trim: wc(P.timber),
-      roof: wc(P.slateDark),
+      roof: wc(SLATE_DEEP),
       bayW: 0.15,
       lit,
       boarded,
       parapet: false,
     }, seed);
-    pitchedRoof(f, u0, v0, u1, v1, topY, 0.1, wc(P.slateDark), {
+    pitchedRoof(f, u0, v0, u1, v1, topY, 0.1, wc(SLATE_DEEP), {
       kind: 'hip',
       overhang: 0.016,
       trim: ltrim,
@@ -1790,7 +1795,7 @@ function buildPoliceStation(lot: Lot): void {
     return;
   }
 
-  const slateNavy = wc(P.slateDark);
+  const slateNavy = wc(SLATE_DEEP);
   const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, 2, {
     wall: stone,
     trim: ltrim,
@@ -2104,7 +2109,7 @@ function buildTransitDepot(lot: Lot): void {
     const hw = Math.min(0.11, (vu1 - vu0) * 0.34);
     archFace(f, s, cu, v1, 0, 1, 0, hw + 0.015, 0.008, 0.155, stone, 0, 0.004);
     archFace(f, s, cu, v1, 0, 1, 0, hw, 0.008, 0.14, P.steelDark, 0, 0.007);
-    awning(f, 0, vu0 + 0.02, vu1 - 0.02, v1, 0.165, 0.055, wc(P.slateDark), 0.02);
+    awning(f, 0, vu0 + 0.02, vu1 - 0.02, v1, 0.165, 0.055, wc(SLATE_DEEP), 0.02);
     if (on) f.box(f.b.e, cu, 0.155, v1 + 0.024, hw * 1.2, 0.007, 0.012, WARM_LAMP, { e: 2.62 });
   }
 
@@ -2272,6 +2277,14 @@ function buildMetroStation(lot: Lot): void {
       propBollards(f, [[-0.12, hv - 0.045], [-0.04, hv - 0.045], [0.04, hv - 0.045], [0.12, hv - 0.045]], deckY, wc(P.steelDark));
     });
   }
+  // brick paving bands across the two side decks
+  for (const side of [-1, 1]) {
+    const inner = side * (swU + 0.07), outer = side * (hu - 0.06);
+    for (let k = 0; k < 4; k++) {
+      const bv = pitV0 + 0.02 + k * ((pitV1 - pitV0) / 4);
+      paint(f, Math.min(inner, outer), bv, Math.max(inner, outer), bv + 0.035, deckY + 0.0025, wc(rgb('#b47b62')));
+    }
+  }
 }
 
 function buildTrainStation(lot: Lot): void {
@@ -2405,7 +2418,7 @@ function buildTrainStation(lot: Lot): void {
       {
         wall: brick,
         trim: stone,
-        roof: wc(P.slate),
+        roof: wc(SLATE_ROOF),
         shop: true,
         awning: wc(P.copperDark),
         lit,
@@ -2414,7 +2427,7 @@ function buildTrainStation(lot: Lot): void {
       },
       seed
     );
-    pitchedRoof(f, -hu + 0.055, hallV0, splitU, hallV1, hallTop, 0.095, wc(P.slateDark), {
+    pitchedRoof(f, -hu + 0.055, hallV0, splitU, hallV1, hallTop, 0.095, wc(SLATE_DEEP), {
       kind: 'gable',
       overhang: 0.008,
       lit: on ? lit : 0,
@@ -2445,7 +2458,7 @@ function buildTrainStation(lot: Lot): void {
       0.003
     );
     clockFace(f, twMidU, hallV0 - 0.004, 0, -1, twTop - 0.06, 0.028, on);
-    f.hip(s, twMidU, twTop + 0.016, (hallV0 + pV0) * 0.5, twU1 - twU0 + 0.016, pV0 - hallV0 + 0.016, 0.075, wc(P.slateDark));
+    f.hip(s, twMidU, twTop + 0.016, (hallV0 + pV0) * 0.5, twU1 - twU0 + 0.016, pV0 - hallV0 + 0.016, 0.075, wc(SLATE_DEEP));
 
     // Optional 0.58 pedestrian skybridge walkway toward an adjacent elevated road
     const roadSides = localSides(elevatedRoadWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h), f.rot);
@@ -2526,7 +2539,7 @@ function buildTrainStation(lot: Lot): void {
     {
       wall: brick,
       trim: stone,
-      roof: wc(P.slate),
+      roof: wc(SLATE_ROOF),
       shop: true,
       awning: wc(P.copperDark),
       lit,
@@ -2536,7 +2549,7 @@ function buildTrainStation(lot: Lot): void {
     seed
   );
 
-  pitchedRoof(f, -hu + 0.06, hV0, hu - 0.06, hV1, topY, 0.105, wc(P.slateDark), {
+  pitchedRoof(f, -hu + 0.06, hV0, hu - 0.06, hV1, topY, 0.105, wc(SLATE_DEEP), {
     kind: 'gable',
     overhang: 0.01,
     dormers: 2,
@@ -2550,7 +2563,7 @@ function buildTrainStation(lot: Lot): void {
   // Asymmetric stone clock-pediment pavilion centered at u = -0.11 (distinct centroid across all 4 rotations)
   const clkU = -0.11;
   f.rbox(s, clkU - 0.055, hV0 - 0.012, clkU + 0.055, hV1 + 0.012, topY - 0.008, 0.09, stone);
-  pitchedRoof(f, clkU - 0.058, hV0 - 0.014, clkU + 0.058, hV1 + 0.014, topY + 0.082, 0.036, wc(P.slateDark), {
+  pitchedRoof(f, clkU - 0.058, hV0 - 0.014, clkU + 0.058, hV1 + 0.014, topY + 0.082, 0.036, wc(SLATE_DEEP), {
     kind: 'gable',
     ridgeU: false,
     overhang: 0.006,
@@ -2833,9 +2846,17 @@ function buildShrine(lot: Lot): void {
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.marble[1]), 0, 0.014);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? rgb('#93a75c') : P.marble[1]), 0, 0.014);
 
   if (era <= 1) {
+    // trodden earth around the altar, so the stone circle stands on turf rather than a white slab
+    detail(f, () => {
+      const rr = Math.min(hu, hv) * 0.34;
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2, b = ((k + 1) / 8) * Math.PI * 2;
+        f.tri(s, [0, 0.0165, 0], [Math.cos(b) * rr, 0.0165, Math.sin(b) * rr], [Math.cos(a) * rr, 0.0165, Math.sin(a) * rr], wc(rgb('#b49a6c')));
+      }
+    });
     // Megalithic stone circle: 3 solid Stonehenge-style trilithon arches (local polar quads, 100% seated & f.rot-invariant!) + tall baldachin + visible altar hearth
     const on = lit > 0 && !boarded;
     const ringR = Math.min(hu, hv) * 0.56;
@@ -2875,7 +2896,7 @@ function buildShrine(lot: Lot): void {
     }
     f.box(s, 0, 0.014, 0, 0.13, 0.048, 0.105, wc(P.limestone[2]));
     // Sacred altar hearth flame clearly visible beneath raised timber baldachin at night
-    f.cyl(s, 0, 0.062, 0, 0.034, 0.012, wc(P.slateDark), 8);
+    f.cyl(s, 0, 0.062, 0, 0.034, 0.012, wc(SLATE_DEEP), 8);
     if (on) {
       f.cyl(f.b.e, 0, 0.074, 0, 0.024, 0.018, rgb('#ffd970'), 6, 0.018, undefined, 2.76);
       f.cyl(f.b.e, 0, 0.092, 0, 0.018, 0.038, rgb('#ff7420'), 6, 0.002, undefined, 3.65);
@@ -3000,7 +3021,7 @@ function buildBarracks(lot: Lot): void {
   const seed = lot.tx * 137 + lot.ty;
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.gravel));
-  fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, 0.058, wc(era <= 1 ? P.timber : P.limestone[3]), Math.min(0.24, hu * 0.4));
+  fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, 0.058, wc(era <= 1 ? HALL_TIMBER : P.limestone[3]), Math.min(0.24, hu * 0.4));
 
   const u0 = -hu + 0.08, u1 = hu - 0.24;
   const v0 = -hv + 0.08, v1 = 0.06;
@@ -3009,7 +3030,7 @@ function buildBarracks(lot: Lot): void {
 
   if (era <= 1) {
     const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 1, {
-      wall: wc(P.timber),
+      wall: wc(HALL_TIMBER),
       trim: wc(P.woodLight),
       roof: wc(P.thatch),
       lit,
@@ -3023,7 +3044,7 @@ function buildBarracks(lot: Lot): void {
       chimney: ridgeChimney(u0, v0, u1, v1, wc(P.limestone[3]), { kind: 'gable' }),
     });
     // Timber watch platform
-    f.rbox(s, tU0, tV0, tU1, tV1, 0.008, 0.24, wc(P.timber));
+    f.rbox(s, tU0, tV0, tU1, tV1, 0.008, 0.24, wc(HALL_TIMBER));
     const tRoof = pitchedRoof(f, tU0, tV0, tU1, tV1, 0.248, 0.07, wc(P.thatch), { kind: 'hip', overhang: 0.014, trim: wc(P.wood) });
     if (!boarded) {
       flagPole(f, (tU0 + tU1) / 2, (tV0 + tV1) / 2, tRoof, 0.12, civCol);
@@ -3087,7 +3108,7 @@ function buildBarracks(lot: Lot): void {
       f.box(s, mu, kTop, mv, 0.028, 0.028, 0.028, shade(stone, 0.92));
     }
   }
-  f.rbox(s, tU0 + 0.025, tV0 + 0.025, tU1 - 0.025, tV1 - 0.025, kTop, 0.012, wc(P.slateDark));
+  f.rbox(s, tU0 + 0.025, tV0 + 0.025, tU1 - 0.025, tV1 - 0.025, kTop, 0.012, wc(SLATE_DEEP));
 
   if (!boarded) {
     flagPole(f, (tU0 + tU1) / 2, (tV0 + tV1) / 2, kTop + 0.012, 0.14, civCol);
@@ -3261,7 +3282,7 @@ function buildWatchtower(lot: Lot): void {
     f.box(f.b.e, 0, plazaY + 0.455, 0.161, 0.056, 0.016, 0.006, WARM_GLOW, { e: 2.42 });
     f.box(f.b.e, 0.161, plazaY + 0.455, 0, 0.006, 0.016, 0.056, WARM_GLOW, { e: 2.42 });
   }
-  const rTop = pitchedRoof(f, -0.158, -0.158, 0.158, 0.158, plazaY + 0.505, 0.18, wc(P.slateDark), {
+  const rTop = pitchedRoof(f, -0.158, -0.158, 0.158, 0.158, plazaY + 0.505, 0.18, wc(SLATE_DEEP), {
     kind: 'hip',
     overhang: 0.02,
     trim: timber,
@@ -3294,7 +3315,7 @@ function buildCitadel(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 139 + lot.ty;
 
-  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.slateDark), 0, 0.015);
+  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(SLATE_DEEP), 0, 0.015);
 
   const isModern = era >= 4;
   const stone = wc(isModern ? P.concrete[2] : P.limestone[1]);
@@ -3352,9 +3373,9 @@ function buildCitadel(lot: Lot): void {
     const tu = sgn * (gateHW + 0.022);
     f.cyl(s, tu, 0.015, bv1 + 0.012, 0.028, wallH + 0.055, shade(stone, 0.94), 8);
     if (!isModern) {
-      f.cyl(s, tu, wallTop + 0.055, bv1 + 0.012, 0.034, 0.05, wc(P.slate), 8, 0.002);
+      f.cyl(s, tu, wallTop + 0.055, bv1 + 0.012, 0.034, 0.05, wc(SLATE_ROOF), 8, 0.002);
     } else {
-      f.cyl(s, tu, wallTop + 0.055, bv1 + 0.012, 0.032, 0.014, wc(P.slateDark), 8);
+      f.cyl(s, tu, wallTop + 0.055, bv1 + 0.012, 0.032, 0.014, wc(SLATE_DEEP), 8);
     }
     if (on) {
       f.box(f.b.e, tu, 0.16, bv1 + 0.042, 0.013, 0.036, 0.012, isModern ? rgb('#78c8e8') : WARM_GLOW, { e: isModern ? 3.26 : 2.48 });
@@ -3366,10 +3387,10 @@ function buildCitadel(lot: Lot): void {
     f.cyl(s, cu, 0.015, cv, bR, 0.26, shade(stone, 0.94), 8);
     f.cyl(s, cu, 0.258, cv, bR * 1.09, 0.018, shade(stone, 0.88), 8);
     if (isModern) {
-      f.cyl(s, cu, 0.276, cv, bR * 1.05, 0.024, wc(P.slateDark), 8);
+      f.cyl(s, cu, 0.276, cv, bR * 1.05, 0.024, wc(SLATE_DEEP), 8);
       if (on) f.box(f.b.e, cu, 0.301, cv, 0.022, 0.012, 0.022, rgb('#b8dcff'), { e: 3.3 });
     } else {
-      f.cyl(s, cu, 0.276, cv, bR * 1.08, 0.095, wc(P.slate), 8, 0.002);
+      f.cyl(s, cu, 0.276, cv, bR * 1.08, 0.095, wc(SLATE_ROOF), 8, 0.002);
       if (on) {
         const su = Math.sign(cu) || 1, sv = Math.sign(cv) || 1;
         f.box(f.b.e, cu + su * bR * 0.68, 0.242, cv + sv * bR * 0.68, 0.018, 0.02, 0.018, WARM_LAMP, { e: 2.7 });
@@ -3385,7 +3406,7 @@ function buildCitadel(lot: Lot): void {
   const kTop = windowedBlock(f, kU0, kV0, kU1, kV1, 0.015, 4, {
     wall: shade(stone, 1.04),
     trim: wc(P.limestone[3]),
-    roof: wc(P.slateDark),
+    roof: wc(SLATE_DEEP),
     piers: true,
     parapet: isModern,
     lit,
@@ -3408,11 +3429,11 @@ function buildCitadel(lot: Lot): void {
   } else {
     // Historic Stone Keep: steep pitched slate roof + 4 corner bartizan keep pinnacles + golden finial & standard
     const kW = kU1 - kU0 - 0.02, kD = kV1 - kV0 - 0.02;
-    f.hip(s, 0, kTop, 0, kW, kD, 0.11, wc(P.slate));
+    f.hip(s, 0, kTop, 0, kW, kD, 0.11, wc(SLATE_ROOF));
     for (const [su, sv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const pu = su * (kW * 0.44), pv = sv * (kD * 0.44);
       f.cyl(s, pu, kTop, pv, 0.024, 0.055, shade(stone, 0.96), 6);
-      f.cyl(s, pu, kTop + 0.055, pv, 0.03, 0.055, wc(P.slate), 6, 0.002);
+      f.cyl(s, pu, kTop + 0.055, pv, 0.03, 0.055, wc(SLATE_ROOF), 6, 0.002);
     }
     if (on) f.box(f.b.e, 0, kTop + 0.11, 0, 0.022, 0.022, 0.022, WARM_LAMP, { e: 2.68 });
     if (!boarded) flagPole(f, 0, -0.01, kTop + 0.11, 0.15, civCol);
@@ -3678,12 +3699,12 @@ function buildMageTower(lot: Lot): void {
   // Weathered slate & dark limestone arcane observatory (zero banned/indigo hexes!)
   const plazaY = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, {
     col: wc(P.limestone[3]),
-    curb: wc(P.slateDark),
+    curb: wc(SLATE_DEEP),
     h: 0.01,
   });
 
-  const slateDark = wc(P.slateDark);
-  const slate = wc(P.slate);
+  const slateDark = wc(SLATE_DEEP);
+  const slate = wc(SLATE_ROOF);
   const stone = wc(P.limestone[2]);
 
   const isLit = !boarded && lit > 0;
@@ -3860,6 +3881,8 @@ function buildRuins(lot: Lot): void {
   f.cyl(s, 0.15, 0.008, 0.14, 0.036, 0.17, wc(P.limestone[1]), 8);
   f.cyl(s, -0.07, 0.008, 0.16, 0.034, 0.095, wc(P.limestone[2]), 8);
   f.hcylU(s, 0.01, 0.14, 0.28, 0.008 + 0.03, 0.03, wc(P.limestone[2]), 8);
+  // Grass and moss reclaiming the floor
+  for (const [mu0, mv0, mu1, mv1] of [[-0.06, -0.14, 0.2, -0.03], [-0.3, 0.2, -0.04, 0.34], [0.2, 0.02, 0.34, 0.2]]) paint(f, mu0, mv0, mu1, mv1, 0.0105, wc(rgb('#8d9b5a')));
   // Mossy rubble & wild tree
   f.dome(s, -0.18, 0.008, 0.25, 0.042, P.hedge, 6, 2, 0.9);
   f.box(s, 0.24, 0.008, 0.26, 0.055, 0.026, 0.045, shade(stone, 0.86), { rotY: 0.4 });
@@ -3890,7 +3913,7 @@ function townHallBelfry(lot: Lot, plazaY: number): void {
   const seed = lot.tx * 71 + lot.ty + 5;
   const wall = wc(era >= 5 ? LIME_HI : BRICK);
   const trim = wc(era >= 5 ? P.marble[2] : LIME_HI);
-  const roof = wc(P.slateDark);
+  const roof = wc(SLATE_DEEP);
   const copper = wc(TEAL);
 
   const u0 = -hu + 0.08, u1 = hu - 0.08, v0 = -hv + 0.12, v1 = hv - 0.26;
@@ -4437,7 +4460,7 @@ function universityGothic(lot: Lot): void {
   const du = u1 - u0, dv = v1 - v0;
   const wall = wc(era <= 2 ? LIME_LO : CIV.sandstone);
   const trim = wc(era <= 2 ? P.limestone[2] : CIV.creamBrickTrim);
-  const roofCol = wc(P.slateDark);
+  const roofCol = wc(SLATE_DEEP);
   const backV1 = v0 + dv * 0.46;
   const wingW = du * 0.27;
 
@@ -4562,7 +4585,7 @@ function universityModern(lot: Lot): void {
   const du = u1 - u0, dv = v1 - v0;
   const wall = wc(LIME_HI);
   const trim = wc(P.limestone[2]);
-  const slate = wc(P.slateDark);
+  const slate = wc(SLATE_DEEP);
 
   const plazaY = groundPlaza(f, -hu + 0.025, -hv + 0.025, hu - 0.025, hv - 0.025, 0.008, {
     col: wc(P.paving), curb: trim, h: 0.006,
@@ -4759,7 +4782,7 @@ function libraryAlt(lot: Lot, plazaY: number, u0: number, v0: number, u1: number
   const trim = wc(P.limestone[2]);
   const vb1 = v1 - 0.04;
   const topY = windowedBlock(f, u0, v0, u1, vb1, plazaY, 1, {
-    wall, trim, roof: wc(P.slate), piers: true, lit, boarded, entrance: false, clutter: false, floorH: FLOOR_H * 1.5,
+    wall, trim, roof: wc(SLATE_ROOF), piers: true, lit, boarded, entrance: false, clutter: false, floorH: FLOOR_H * 1.5,
   }, seed);
   const cv = (v0 + vb1) / 2;
   const dr = Math.min(0.2, (u1 - u0) * 0.3, (vb1 - v0) * 0.32);
@@ -4768,7 +4791,7 @@ function libraryAlt(lot: Lot, plazaY: number, u0: number, v0: number, u1: number
   f.cyl(s, 0, topY + 0.03, cv, dr * 1.08, 0.03, shade(trim, 0.95), 8);
   domeOnDrum(f, 0, cv, topY + 0.06, dr * 0.92, 0.05, wall, wc(P.copperDark), false, boarded ? 0 : lit);
   const portHalf = Math.min(0.18, (u1 - u0) * 0.3);
-  portico(f, -portHalf, portHalf, v1 + 0.02, 0.06, plazaY, FLOOR_H * 1.5, 6, trim, false, wc(P.slate));
+  portico(f, -portHalf, portHalf, v1 + 0.02, 0.06, plazaY, FLOOR_H * 1.5, 6, trim, false, wc(SLATE_ROOF));
   if (!boarded) {
     lampPost(f, -portHalf - 0.05, hv - 0.05, plazaY, 0.085, lit > 0);
     lampPost(f, portHalf + 0.05, hv - 0.05, plazaY, 0.085, lit > 0);
@@ -4903,7 +4926,7 @@ function buildLibrary(lot: Lot): void {
     const midV = (v0 + backV1) * 0.5;
     f.rbox(s, -skU, midV - skV, skU, midV + skV, topY + 0.004, 0.022, trim);
     f.rbox(f.b.g, -skU + 0.012, midV - skV + 0.012, skU - 0.012, midV + skV - 0.012, topY + 0.026, 0.028, GLASS_VAULT, on ? { e: 0.4 } : {});
-    f.rbox(s, -skU - 0.006, midV - skV - 0.006, skU + 0.006, midV + skV + 0.006, topY + 0.054, 0.01, wc(P.slateDark));
+    f.rbox(s, -skU - 0.006, midV - skV - 0.006, skU + 0.006, midV + skV + 0.006, topY + 0.054, 0.01, wc(SLATE_DEEP));
     // Vertical limestone brise-soleil fins & glass mullions
     detail(f, () => {
       const fins = Math.max(4, Math.min(10, Math.round(aw * 16)));
@@ -4950,7 +4973,7 @@ function buildLibrary(lot: Lot): void {
     {
       wall,
       trim,
-      roof: wc(P.slate),
+      roof: wc(SLATE_ROOF),
       piers: true,
       bayW: 0.14,
       lit,
@@ -4973,7 +4996,7 @@ function buildLibrary(lot: Lot): void {
       wingV1,
       plazaY,
       1,
-      { wall: shade(wall, 0.96), trim, roof: wc(P.slate), piers: true, bayW: 0.14, lit, boarded, entrance: false, clutter: false, floorH: flH * 1.15 },
+      { wall: shade(wall, 0.96), trim, roof: wc(SLATE_ROOF), piers: true, bayW: 0.14, lit, boarded, entrance: false, clutter: false, floorH: flH * 1.15 },
       seed + 11
     );
     const wTopR = windowedBlock(
@@ -4984,11 +5007,11 @@ function buildLibrary(lot: Lot): void {
       wingV1,
       plazaY,
       1,
-      { wall: shade(wall, 0.96), trim, roof: wc(P.slate), piers: true, bayW: 0.14, lit, boarded, entrance: false, clutter: false, floorH: flH * 1.15 },
+      { wall: shade(wall, 0.96), trim, roof: wc(SLATE_ROOF), piers: true, bayW: 0.14, lit, boarded, entrance: false, clutter: false, floorH: flH * 1.15 },
       seed + 23
     );
-    pitchedRoof(f, u0, wingV0, -coreU - 0.004, wingV1, wTopL, 0.055, wc(P.slateDark), { kind: 'hip', overhang: 0.012, trim });
-    pitchedRoof(f, coreU + 0.004, wingV0, u1, wingV1, wTopR, 0.055, wc(P.slateDark), { kind: 'hip', overhang: 0.012, trim });
+    pitchedRoof(f, u0, wingV0, -coreU - 0.004, wingV1, wTopL, 0.055, wc(SLATE_DEEP), { kind: 'hip', overhang: 0.012, trim });
+    pitchedRoof(f, coreU + 0.004, wingV0, u1, wingV1, wTopR, 0.055, wc(SLATE_DEEP), { kind: 'hip', overhang: 0.012, trim });
   }
 
   // Central domed rotunda reading room on an octagonal stone drum
@@ -5001,7 +5024,7 @@ function buildLibrary(lot: Lot): void {
   // Classical pedimented column portico + grand entry steps
   const portHalf = Math.min(0.22, coreU * 0.72);
   const cols = big ? 6 : 4;
-  portico(f, -portHalf, portHalf, mainV1 + 0.062, 0.06, plazaY, flH * (big ? 1.15 : 0.98), cols, trim, true, wc(P.slateDark));
+  portico(f, -portHalf, portHalf, mainV1 + 0.062, 0.06, plazaY, flH * (big ? 1.15 : 0.98), cols, trim, true, wc(SLATE_DEEP));
   // Grand steps down to the forecourt + bronze lion plinths
   detail(f, () => {
     f.box(s, 0, plazaY + 0.004, mainV1 + 0.088, portHalf * 1.7, 0.012, 0.038, shade(trim, 0.92));
@@ -5039,7 +5062,7 @@ function buildCampusDorm(lot: Lot): void {
   const dv = v1 - v0;
   const wall = wc(sandstoneStyle ? CIV.sandstone : P.bricks[0]);
   const trim = wc(sandstoneStyle ? CIV.creamBrickTrim : P.limestone[2]);
-  const roofCol = wc(P.slateDark);
+  const roofCol = wc(SLATE_DEEP);
   const ivyCol = wc(rgb('#2f6232'));
   const floors = Math.min(4, 2 + Math.floor(lv / 2));
 
@@ -5209,7 +5232,7 @@ function buildScienceHall(lot: Lot): void {
   if (canV1 - av1 >= 0.018) {
     const canY = plazaY + FLOOR_H * 0.84;
     const canW = Math.min(aw * 0.72, 0.24);
-    f.rbox(s, -canW, av1 + 0.006, canW, canV1, canY, 0.012, wc(P.slateDark), { top: trim });
+    f.rbox(s, -canW, av1 + 0.006, canW, canV1, canY, 0.012, wc(SLATE_DEEP), { top: trim });
     if (on) {
       f.box(f.b.e, 0, canY - 0.004, (av1 + 0.006 + canV1) * 0.5, canW * 1.6, 0.004, 0.012, WARM_LAMP, { e: 0.78 });
     }
@@ -5250,7 +5273,7 @@ function buildScienceHall(lot: Lot): void {
     const mpU0 = u0 + 0.055, mpU1 = Math.min(-0.06, u0 + du * 0.34);
     const mpV0 = v0 + 0.045, mpV1 = Math.min(ghV0 - 0.025, v0 + dv * 0.28);
     if (mpU1 - mpU0 > 0.1 && mpV1 - mpV0 > 0.07) {
-      f.rbox(s, mpU0, mpV0, mpU1, mpV1, topY + 0.003, 0.052, shade(trim, 0.94), { top: wc(P.slateDark) });
+      f.rbox(s, mpU0, mpV0, mpU1, mpV1, topY + 0.003, 0.052, shade(trim, 0.94), { top: wc(SLATE_DEEP) });
       detail(f, () => {
         // Twin stainless lab fume-hood exhaust stacks
         f.cyl(m, mpU0 + 0.036, topY + 0.055, (mpV0 + mpV1) * 0.5, 0.011, 0.055, P.steel, 6);
@@ -5551,7 +5574,7 @@ function buildCampusField(lot: Lot): void {
   }
   // Covered grandstand steel canopy roof with varsity team fascia
   const canopyY = 0.004 + 0.024 * steps + 0.048;
-  f.rbox(s, -blSpan * 0.48, blV0, blSpan * 0.48, blV0 + blDepth * 0.72, canopyY, 0.012, wc(P.slateDark), { top: crimson });
+  f.rbox(s, -blSpan * 0.48, blV0, blSpan * 0.48, blV0 + blDepth * 0.72, canopyY, 0.012, wc(SLATE_DEEP), { top: crimson });
   detail(f, () => {
     const posts = big ? 5 : 3;
     for (let i = 0; i < posts; i++) {
@@ -5589,7 +5612,7 @@ function buildCampusField(lot: Lot): void {
     const pbV = blV0 + blDepth * 0.28;
     f.box(s, 0, canopyY + 0.012, pbV, blSpan * 0.2, 0.038, blDepth * 0.34, wc(P.limestone[2]));
     f.box(f.b.g, 0, canopyY + 0.02, pbV + blDepth * 0.17 + 0.003, blSpan * 0.17, 0.022, 0.004, GLASS_DAY);
-    f.box(s, 0, canopyY + 0.05, pbV, blSpan * 0.22, 0.007, blDepth * 0.38, wc(P.slateDark));
+    f.box(s, 0, canopyY + 0.05, pbV, blSpan * 0.22, 0.007, blDepth * 0.38, wc(SLATE_DEEP));
   }
   if (fLv >= 3) {
     for (const side of [-1, 1]) {
@@ -5674,7 +5697,7 @@ function buildStudentUnion(lot: Lot): void {
   const dv = v1 - v0;
   const wall = wc(P.bricks[2]);
   const trim = wc(P.limestone[2]);
-  const roofCol = wc(P.slateDark);
+  const roofCol = wc(SLATE_DEEP);
   const floors = Math.min(3, 2 + Math.floor(lv / 3));
 
   const mainV1 = big ? v0 + dv * 0.56 : v1;
@@ -5825,9 +5848,9 @@ function buildLectureHall(lot: Lot): void {
       const wu0 = side < 0 ? u0 : rotR + 0.006;
       const wu1 = side < 0 ? -rotR - 0.006 : u1;
       const wt = windowedBlock(f, wu0, wV0, wu1, wV1, plazaY, 2, {
-        wall: shade(brick, 0.96), trim, roof: wc(P.slateDark), bayW: 0.13, piers: true, lit, boarded, parapet: false, entrance: false,
+        wall: shade(brick, 0.96), trim, roof: wc(SLATE_DEEP), bayW: 0.13, piers: true, lit, boarded, parapet: false, entrance: false,
       }, seed + (side < 0 ? 7 : 19));
-      pitchedRoof(f, wu0, wV0, wu1, wV1, wt, 0.07, wc(P.slateDark), { kind: 'hip', overhang: 0.012, trim });
+      pitchedRoof(f, wu0, wV0, wu1, wV1, wt, 0.07, wc(SLATE_DEEP), { kind: 'hip', overhang: 0.012, trim });
     }
   }
 
@@ -5879,7 +5902,7 @@ function buildLectureHall(lot: Lot): void {
   const portHW = Math.min(rotR * 0.72, 0.22);
   const portFront = Math.min(hv - 0.08, rotV + rotR + 0.075);
   const portDepth = Math.max(0.048, portFront - (rotV + rotR * 0.86));
-  portico(f, -portHW, portHW, portFront, portDepth, plazaY, rotH * 0.92, big ? 6 : 4, trim, true, wc(P.slateDark));
+  portico(f, -portHW, portHW, portFront, portDepth, plazaY, rotH * 0.92, big ? 6 : 4, trim, true, wc(SLATE_DEEP));
   detail(f, () => {
     // Gilded sunburst pediment medallion on the temple gable face
     f.cyl(m, 0, plazaY + rotH * 0.92 + 0.048, portFront + 0.006, 0.018, 0.008, P.gold, 8);
@@ -5939,7 +5962,7 @@ function buildCampusChapel(lot: Lot): void {
   });
   const stone = wc(CIV.sandstone);
   const trim = wc(CIV.creamBrickTrim);
-  const roofCol = wc(P.slateDark);
+  const roofCol = wc(SLATE_DEEP);
   const copper = wc(P.copper);
   const stainedLit = rgb('#ffb84d');
   const stainedDark = wc(rgb('#2e425c'));

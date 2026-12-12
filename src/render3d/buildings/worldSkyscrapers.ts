@@ -34,6 +34,7 @@ import {
   weatherCol,
   windowedBlock,
 } from './kit.ts';
+import { paint, planterBox } from './civicKit.ts';
 
 type Pt2 = [number, number];
 
@@ -43,6 +44,7 @@ const WARM_LIT = rgb('#ffe19c');
 const COOL_LIT = rgb('#d9f2ff');
 const AMBER_LIT = rgb('#ffbe66');
 const RED_BEACON = rgb('#ff3b30');
+const PLAZA_BRICK = rgb('#c08d70');
 const IRON_DARK = rgb('#242a32');
 
 // NYC palette
@@ -234,6 +236,21 @@ function emitStrut(f: Frame, bat: GeoBatch, a: V3, b: V3, halfThick: number, col
   }
 }
 
+/** Near-only forecourt: a brick paving band round the lot edge and a planter in each corner. */
+function dressPlaza(f: Frame, hu: number, hv: number, wc: (c: RGB) => RGB): void {
+  const a = hu - 0.05, b = hv - 0.05, w = 0.065, y = 0.0125;
+  const brick = wc(PLAZA_BRICK);
+  paint(f, -a, b - w, a, b, y, brick);
+  paint(f, -a, -b, a, -b + w, y, brick);
+  paint(f, -a, -b + w, -a + w, b - w, y, brick);
+  paint(f, a - w, -b + w, a, b - w, y, brick);
+  detail(f, () => {
+    // street trees on the two front corners and the side, planters behind
+    for (const [su, sv, k] of [[-1, 1, 0.2], [1, 1, 0.6], [1, -1, 0.9]]) f.tree(su * (hu - 0.13), sv * (hv - 0.13), 0.5, k);
+    for (const su of [-1, 1]) planterBox(f, su * (hu - 0.16), -(hv - 0.16), 0.01, 0.12, 0.08, wc(P.limestone[2]), wc(P.hedge));
+  });
+}
+
 /** Add a lit or dark spire beacon cleanly above `y` (never emissive when `!on`). */
 function emitSpireBeacon(f: Frame, u: number, v: number, y: number, r: number, h: number, on: boolean, col: RGB = RED_BEACON): void {
   if (on) {
@@ -260,7 +277,7 @@ export function buildNycEmpireState(lot: Lot): void {
   const stone = wc(ESB_LIMESTONE);
   const trim = wc(ESB_LIMESTONE_TRIM);
   const spandrel = wc(ESB_SPANDREL);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#a8937c'));
   const steel = wc(NIROSTA_STEEL);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
@@ -389,7 +406,7 @@ export function buildNycChrysler(lot: Lot): void {
   const brick = wc(CHRYSLER_BRICK);
   const darkBrick = wc(CHRYSLER_DARK_BRICK);
   const steel = wc(NIROSTA_STEEL);
-  const roof = wc(P.flatRoof[1]);
+  const roof = wc(rgb('#98a8b4'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
 
@@ -542,6 +559,7 @@ export function buildNycOneWtc(lot: Lot): void {
   const podiumCol = wc(rgb('#6b7b8a'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   // Half-width of square base (rotated corners still stay inside rSafe * sqrt(2) <= min(hu,hv)-MARGIN)
   const halfBase = Math.max(0.14, rSafe * 0.88);
@@ -643,10 +661,11 @@ export function buildNycFlatiron(lot: Lot): void {
   const stone = wc(FLATIRON_STONE);
   const baseStone = wc(FLATIRON_BASE);
   const trim = wc(shade(FLATIRON_STONE, 1.07));
-  const roof = wc(P.flatRoof[1]);
+  const roof = wc(rgb('#6f9e8c'));
   const glass = wc(rgb('#4d6272'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   // Wedge / Flatiron pentagon (clipped sharp nose pointing toward +v street front, broad rear base at v0)
   // Ordered decreasing-theta so outward normals & +Y cap are exact!
@@ -751,6 +770,7 @@ export function buildParisTourFirst(lot: Lot): void {
   const darkSteel = wc(P.steelDark);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   // Helper to build a single star-wing polygon extending along angle `ang`
   const makeWingRing = (ang: number, len: number, halfW: number, twist: number): Pt2[] => {
@@ -853,6 +873,7 @@ export function buildParisGrandeArche(lot: Lot): void {
   const dayTint = (base: RGB, litTint: RGB, amt = 0.16): RGB => (on ? mix(base, litTint, amt) : base);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   // Monumental near-cube proportions scaled to lot (taller cap so the iconic hollow hypercube reads boldly)
   const cubeW = Math.min(w * 0.92, d * 1.15);
@@ -990,9 +1011,10 @@ export function buildParisTourMontparnasse(lot: Lot): void {
 
   const glass = wc(MONTPARNASSE_GLASS);
   const bronze = wc(MONTPARNASSE_BRONZE);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#8d6b57'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   // Iconic elongated hexagonal almond / lozenge plan (long along u, tapered/pointed narrow ends)
   const hw = w * 0.44;
@@ -1161,6 +1183,7 @@ export function buildTokyoMetroGov(lot: Lot): void {
   const glass = wc(TOCHO_GLASS);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   const rectRing = (x0: number, z0: number, x1: number, z1: number): Pt2[] => [
     [x1, z1],
@@ -1261,6 +1284,7 @@ export function buildTokyoCocoonTower(lot: Lot): void {
   const baseDark = wc(rgb('#2f3b46'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   // Elliptical "cocoon" profile: slightly narrower at base, swelling around 35% height, tapering gracefully toward crown
   const maxRu = Math.max(0.12, rSafe * 0.84);
@@ -1345,6 +1369,7 @@ export function buildTokyoAzabudaiTower(lot: Lot): void {
   const green = wc(AZABUDAI_GREEN);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   // 1. Lush Heatherwick-inspired stepped green terraced podium ("modern urban village")
   const pH1 = 0.085;
@@ -1480,9 +1505,10 @@ export function buildTokyoMoriTower(lot: Lot): void {
   const champ = wc(MORI_CHAMPAGNE);
   const glass = wc(MORI_GLASS);
   const dark = wc(MORI_DARK);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#7891a3'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   const hw = w * 0.44;
   const hd = d * 0.44;
@@ -1597,6 +1623,7 @@ export function buildNordicTurningTorso(lot: Lot): void {
   const spine = wc(TORSO_SPINE);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   // Calatrava pentagonal cube cross-section (flat back at spine, pointed prow opposite) rotated by angle `rot`
   const rCube = Math.max(0.11, rSafe * 0.72);
@@ -1702,6 +1729,7 @@ export function buildNordicKarlatornet(lot: Lot): void {
   const bronze = wc(KARLA_BRONZE);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   const halfR = Math.max(0.11, rSafe * 0.66);
   const sqRing = (r: number, rot: number, offU = 0, offV = 0): Pt2[] => {
@@ -1800,6 +1828,7 @@ export function buildNordicMjostarnet(lot: Lot): void {
   const roof = wc(P.lawn);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   const tw = w * 0.62;
   const td = Math.min(d * 0.48, tw * 0.80);
@@ -1898,6 +1927,7 @@ export function buildNordicBarcodeRow(lot: Lot): void {
   const glass = wc(BARCODE_GLASS);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  dressPlaza(f, hu, hv, wc);
 
   const rectRing = (x0: number, z0: number, x1: number, z1: number): Pt2[] => [
     [x1, z1],

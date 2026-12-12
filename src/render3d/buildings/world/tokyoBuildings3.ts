@@ -39,6 +39,7 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { sakuraPlaza, tokyoStreet } from './dressing.ts';
 
 // Safe pad margin strictly inside [-hu + 0.015, hu - 0.015]
 const PAD_INSET = 0.032;
@@ -49,7 +50,7 @@ const CEDAR_NATURAL = rgb('#9c6b42');
 const HINOKI_LIGHT = rgb('#c4945e');
 const PLASTER_CRISP = rgb('#f1ece2');
 const CREAM_STUCCO = rgb('#ede3d2');
-const KAWARA_SLATE = rgb('#424e5e');
+const KAWARA_SLATE = rgb('#5a6b82');
 const CRIMSON_NOREN = rgb('#b82d32');
 const BAKERY_STRIPE = rgb('#c44d38');
 const BOARD_CONCRETE = rgb('#b9bec4');
@@ -59,7 +60,7 @@ const GALLERY_GLASS = rgb('#6ba2c2');
 const ALUMINUM_SILVER = rgb('#cfd6de');
 const EBISU_BRICK = rgb('#9e4d3c');
 const EBISU_STONE = rgb('#dfd5c3');
-const EBISU_SLATE = rgb('#465363');
+const EBISU_SLATE = rgb('#647388');
 const SHIMBASHI_TILE = rgb('#d7cfc0');
 const JIYU_WHITE = rgb('#f0ede6');
 const TORANOMON_GLASS = rgb('#5b94b8');
@@ -84,7 +85,7 @@ const NEC_WHITE = rgb('#e5e9ee');
 const NEC_GLASS = rgb('#4f708a');
 const GRAN_BLUE_GLASS = rgb('#63a4cc');
 const GRAN_SILVER = rgb('#e2e9f0');
-const ROOF_MEMBRANE = rgb('#4c525a');
+const ROOF_MEMBRANE = rgb('#868b92');
 const GARDEN_TURF = rgb('#48784e');
 
 const NEON_PALETTE: RGB[] = [
@@ -340,6 +341,7 @@ export function buildTokyoKagurazakaTownhouse(lot: Lot): void {
     lit: boarded ? 0 : lit,
     seed: seed + 31,
   });
+  tokyoStreet(lot, 'lantern');
 }
 
 /** 2. Kichijoji Timber-Trim Corner Bakery: warm cream stucco, cedar frame, striped cloth awning & standing-seam sloped roof. */
@@ -448,6 +450,7 @@ export function buildTokyoKichijojiBakery(lot: Lot): void {
       emitStrut(f, met, [ru, yBackTop + 0.006, ev0 + 0.01], [ru, yFrontTop + 0.006, ev1 - 0.01], 0.004, shade(seamRoof, 1.18));
     }
   });
+  tokyoStreet(lot, 'sign');
 }
 
 /** 3. Asakusa Kawara-Roof Shop House: two-tier traditional tile eaves, crimson noren awning & glowing chochin paper lantern. */
@@ -563,6 +566,7 @@ export function buildTokyoAsakusaShopHouse(lot: Lot): void {
     lit: boarded ? 0 : lit,
     seed: seed + 41,
   });
+  tokyoStreet(lot, 'lantern');
 }
 
 /** 4. Nakameguro Riverfront Concrete-and-Wood House: board-formed concrete cube, recessed cedar terrace & crisp roof deck. */
@@ -673,6 +677,7 @@ export function buildTokyoNakameguroHouse(lot: Lot): void {
   if (mw > 0.32 && upperV1 - wv0 > 0.24) {
     framedGreenDeck(f, wu0 + 0.04, wv0 + 0.04, wu0 + mw * 0.48, upperV1 - 0.04, y2 + 0.006, 0.020, conc, turf);
   }
+  tokyoStreet(lot, 'sign');
 }
 
 // ================================================================== MEDIUM DENSITY (D2, 6)
@@ -785,6 +790,7 @@ export function buildTokyoRoppongiGallery(lot: Lot): void {
     true
   );
   f.box(s, skU, skY0 + skH + 0.002, skV, skW + 0.010, 0.008, skD + 0.010, white);
+  tokyoStreet(lot, 'sign');
 }
 
 /** 6. Harajuku Faceted Timber-and-Glass Flagship: Kengo Kuma inspired interlocking cedar lattice wrapping luminous glass boutique. */
@@ -855,6 +861,7 @@ export function buildTokyoHarajukuFlagship(lot: Lot): void {
   const topHd = hd * 0.94;
   framedRoofCap(f, -topHw, -topHd, topHw, topHd, yTop, 0.024, 0.018, hinoki, ROOF_MEMBRANE);
   f.box(s, 0, yTop + 0.030, 0, hw * 2.02, 0.014, hd * 2.02, hinoki, { noBottom: false });
+  tokyoStreet(lot, 'sign');
 }
 
 /** 7. Ebisu Garden Red-Brick Residence: European-inspired Tokyo red-brick mid-rise, stone quoins, pitched slate roof & clock gable. */
@@ -954,6 +961,7 @@ export function buildTokyoEbisuBrickBlock(lot: Lot): void {
     shade(slate, 0.9)
   );
   clockFace(f, 0, gabV1 + 0.003, 0, 1, yTop + 0.006 + gabH * 0.56, Math.min(0.032, gabW * 0.24), on);
+  tokyoStreet(lot, 'sign');
 }
 
 /** 8. Ueno Brutalist-Concrete Cantilever Hall: Maekawa / Le Corbusier bold cantilevered concrete upper volume over piloti gallery. */
@@ -1057,6 +1065,7 @@ export function buildTokyoUenoCultureBlock(lot: Lot): void {
     dayGlassTint(glass, COOL_LIT, on, 0.14),
     { e: on ? 0.158 : 0 }
   );
+  tokyoStreet(lot, 'sign');
 }
 
 /** 9. Shimbashi Vertical-Sign Mid-Rise Office: compact tiled Tokyo office block, stacked balconies, penthouse & vertical neon blade sign. */
@@ -1150,6 +1159,7 @@ export function buildTokyoShimbashiOffice(lot: Lot): void {
   const phV0 = wv0 + 0.05;
   const phV1 = wv0 + (wv1 - wv0) * 0.52;
   f.rbox(s, phU0, phV0, phU1, phV1, yTop + 0.012, 0.072, shade(tile, 0.92), { top: trim });
+  tokyoStreet(lot, 'sign');
 }
 
 /** 10. Jiyugaoka Stepped-Balcony Boutique Block: crisp white plaster stepped terraces, glass railings & framed rooftop planters. */
@@ -1278,6 +1288,7 @@ export function buildTokyoJiyugaokaTerrace(lot: Lot): void {
 
   // Top roof framed garden deck
   framedGreenDeck(f, wu0 + 0.036, wv0 + 0.012, wu1 - 0.036, v3, y3, 0.022, white, turf);
+  tokyoStreet(lot, 'sign');
 }
 
 // ================================================================== HIGH DENSITY (D3 — REAL TOKYO SKYSCRAPERS, 10)
@@ -1295,6 +1306,7 @@ export function buildTokyoToranomonStation(lot: Lot): void {
   const turf = wc(GARDEN_TURF);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   const podH = 0.075;
   f.rbox(s, u0 + 0.006, v0 + 0.006, u1 - 0.006, v1 - 0.006, 0.012, podH, shade(frame, 0.88), { top: frame });
@@ -1397,6 +1409,7 @@ export function buildTokyoMidtownYaesu(lot: Lot): void {
   const turf = wc(GARDEN_TURF);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   // Crisp 2-level Yaesu transit podium
   const podH = 0.088;
@@ -1497,6 +1510,7 @@ export function buildTokyoMidtownHibiya(lot: Lot): void {
   const turf = wc(GARDEN_TURF);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   // Warm stone classical 3-story Hibiya podium (referencing the historic Sanshin Building)
   const podH = 0.24 * Math.min(1.25, heightScale);
@@ -1570,6 +1584,7 @@ export function buildTokyoOtemachiOne(lot: Lot): void {
   const turf = wc(GARDEN_TURF);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   // Planted Otemachi One forest-garden podium
   const podH = 0.095;
@@ -1664,6 +1679,7 @@ export function buildTokyoShinMarunouchi(lot: Lot): void {
   const glass = wc(SHINMARU_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   // Historic 3-story Marunouchi stone colonnade lower base (Michael Hopkins design)
   const baseH = 0.25 * Math.min(1.25, heightScale);
@@ -1763,6 +1779,7 @@ export function buildTokyoShinjukuNomura(lot: Lot): void {
   const glass = wc(NOMURA_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   const podH = 0.068;
   f.rbox(s, u0 + 0.012, v0 + 0.012, u1 - 0.012, v1 - 0.012, 0.012, podH, shade(white, 0.90), { top: white });
@@ -1822,6 +1839,7 @@ export function buildTokyoShinjukuILand(lot: Lot): void {
   const accentRed = wc(rgb('#c83834')); // Subtle nod to Shinjuku I-Land's famous LOVE plaza sculpture!
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   const podH = 0.064;
   f.rbox(s, u0 + 0.010, v0 + 0.010, u1 - 0.010, v1 - 0.010, 0.012, podH, shade(silver, 0.88), { top: silver });
@@ -1900,6 +1918,7 @@ export function buildTokyoKabukichoTower(lot: Lot): void {
   const accentCyan = rgb('#38bdf8');
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   // Vibrant Shinjuku entertainment podium
   const podH = 0.14 * Math.min(1.25, heightScale);
@@ -1987,6 +2006,7 @@ export function buildTokyoNECSupertower(lot: Lot): void {
   const glass = wc(NEC_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   const totalH = Math.max(1.48, 1.82 * heightScale);
   const hw = w * 0.43;
@@ -2108,6 +2128,7 @@ export function buildTokyoGrandTokyoNorth(lot: Lot): void {
   const glass = wc(GRAN_BLUE_GLASS);
 
   pad(f, -hu + PAD_INSET, -hv + PAD_INSET, hu - PAD_INSET, hv - PAD_INSET, wc(P.concrete[2]), 0, 0.01);
+  sakuraPlaza(lot.f, lot.hu, lot.hv);
 
   // Tokyo Station-front transparent glass entry canopy podium
   const podH = 0.070;

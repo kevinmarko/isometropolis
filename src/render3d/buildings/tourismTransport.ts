@@ -2393,7 +2393,7 @@ function buildGrandHotelResortTower(f: Frame, hu: number, hv: number, active: bo
   const pentU0 = twU0 + 0.12 * uSc, pentU1 = twU1 - 0.12 * uSc;
   const pentV0 = twV0 + 0.12 * vSc, pentV1 = twV1 - 0.12 * vSc;
   const pentH = 0.115;
-  f.rbox(s, pentU0, pentV0, pentU1, pentV1, twTop, pentH, travPale, { top: trav });
+  f.rbox(s, pentU0, pentV0, pentU1, pentV1, twTop, pentH, travPale, { top: wc(rgb('#6f9a55')) });
   emitGlazedFace(f, (pentU0 + pentU1) * 0.5, pentV1, 0, 1, -(pentU1 - pentU0) * 0.44, (pentU1 - pentU0) * 0.44, twTop + 0.016, twTop + pentH - 0.014, {
     bays: 4,
     mullionCol: travPale,

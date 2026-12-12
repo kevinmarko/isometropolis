@@ -221,8 +221,8 @@ export function buildArena(lot: Lot): void {
   const hs = Math.min(1.3, Math.max(1, Math.min(hu, hv)));
 
   const baseY = groundPlaza(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0, {
-    col: wc(rgb('#4a4e55')),
-    curb: wc(rgb('#2d3036')),
+    col: wc(rgb('#8b8f97')),
+    curb: wc(rgb('#b9b3a8')),
     h: 0.014,
   });
   const Y = (y: number): number => baseY + y * hs;
@@ -231,13 +231,13 @@ export function buildArena(lot: Lot): void {
   const segs = 16;
   const ru = hu - 0.1, rv = hv - 0.2, vc = -0.1;
   const pt = oval(ru, rv, vc);
-  const stone = wc(rgb('#2b2e34'));
-  const ledge = wc(rgb('#3a3e45'));
-  const glassA = wc(rgb('#1a1f27'));
-  const glassB = wc(rgb('#2a323c'));
-  const metalA = wc(rgb('#343a43'));
-  const metalB = wc(rgb('#454c56'));
-  const panelSilver = wc(rgb('#7c848d'));
+  const stone = wc(rgb('#454b57'));
+  const ledge = wc(rgb('#59616e'));
+  const glassA = wc(rgb('#263447'));
+  const glassB = wc(rgb('#37495f'));
+  const metalA = wc(rgb('#4c586a'));
+  const metalB = wc(rgb('#627086'));
+  const panelSilver = wc(rgb('#98a3b0'));
   const silver = wc(rgb('#aeb4bb'));
   const light = rgb('#e6f0ff');
   const accent = lot.civCol;

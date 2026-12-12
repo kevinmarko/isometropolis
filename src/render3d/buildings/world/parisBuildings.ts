@@ -17,7 +17,6 @@ import {
   cornice,
   detail,
   lampPost,
-  mansard,
   pad,
   pick,
   pitchedRoof,
@@ -42,10 +41,11 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { parisMansard as mansard, plazaCorners, parisKerb } from './dressing.ts';
 
 const PARIS_CREAM = rgb('#e5dccb');
-const PARIS_ZINC = rgb('#505f6e');
-const PARIS_ZINC_SLATE = rgb('#54606d');
+const PARIS_ZINC = rgb('#687b90');
+const PARIS_ZINC_SLATE = rgb('#68778c');
 const PARIS_OCHRE = rgb('#dbb785');
 const PARIS_MEULIERE = rgb('#b99f80');
 const PARIS_BRICK_DECO = rgb('#c27d58');
@@ -156,6 +156,7 @@ export function buildParisMontmartreAtelier(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.08, on);
   });
+  parisKerb(lot);
 }
 
 /** Île-de-France Meulière Stone Pavillon: cozy French millstone suburban villa with clay hip roof & garden. */
@@ -366,6 +367,7 @@ export function buildParisArtDecoImmeuble(lot: Lot): void {
     dayGlassTint(P.winDay, WARM_LIT, on, 0.16),
     { e: on ? 0.58 : 0 }
   );
+  parisKerb(lot);
 }
 
 // ================================================================== HIGH DENSITY (D3 — AGE 3 SKYSCRAPERS)
@@ -387,6 +389,7 @@ export function buildParisTourHekla(lot: Lot): void {
   const green = wc(MAJUNGA_GREEN);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Jean Nouvel's dramatic elongated prismatic diamond-lozenge plan tapering gently near the sky garden
   const hw = w * 0.44;
@@ -482,6 +485,7 @@ export function buildParisTourMajunga(lot: Lot): void {
   const green = wc(MAJUNGA_GREEN);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Pinched 6-point rounded-triangular Majunga plan (3 convex tips + 3 softly pinched waists)
   const r = Math.max(0.14, rSafe * 0.88);
@@ -585,6 +589,7 @@ export function buildParisTourTotal(lot: Lot): void {
   const rib = wc(TOTAL_RIB);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   const baseH = Math.max(1.06, 1.28 * heightScale);
   const tubeR = Math.max(0.065, rSafe * 0.36);
@@ -647,6 +652,7 @@ export function buildParisTourSaintGobain(lot: Lot): void {
   const green = wc(MAJUNGA_GREEN);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   const halfS = Math.max(0.12, rSafe * 0.74);
   const rotBox = (r: number, rot: number, ox: number, oz: number): Pt2[] => {

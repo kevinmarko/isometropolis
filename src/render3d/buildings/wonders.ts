@@ -678,7 +678,7 @@ function buildTitanFoundry(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   // 1. Basalt & concrete yard + perimeter curb + rail siding + cargo/ingots
-  const basalt = wc(rgb('#36393f'));
+  const basalt = wc(rgb('#666a72'));
   const conc = wc(CONCRETE);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, basalt, 0, 0.036);
   parapet(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0.036, 0.022, 0.032, conc);
@@ -706,7 +706,7 @@ function buildTitanFoundry(lot: Lot): void {
   // 2. Brick & steel 3-bay forge cathedral with north-light sawtooth roof
   const hallU0 = -hu + 0.34, hallU1 = hu - 0.34, hallV0 = -hv + 0.24, hallV1 = 0.34;
   plinth(f, hallU0, hallV0, hallU1, hallV1, 0.036, 0.036, conc, 0.006);
-  f.rbox(s, hallU0, hallV0, hallU1, hallV1, 0.072, 0.368, wc(BRICK), { top: wc(P.slateDark) });
+  f.rbox(s, hallU0, hallV0, hallU1, hallV1, 0.072, 0.368, wc(BRICK), { top: wc(rgb('#5d6b80')) });
   cornice(f, hallU0, hallV0, hallU1, hallV1, 0.44, conc, 0.014, 0.018);
 
   const baySpan = (hallU1 - hallU0) / 3;
@@ -720,7 +720,7 @@ function buildTitanFoundry(lot: Lot): void {
     // Steady pure-hue molten furnace arches (3.72, never sleeps at 1 AM!)
     archFace(f, active ? e : s, cu, hallV1, 0, 1, 0, 0.11, 0.072, 0.255, active ? EMBER_WARM : rgb('#222830'), active ? 3.72 : 0, 0.008);
   }
-  sawtooth(f, hallU0 - 0.02, hallV0 - 0.02, hallU1 + 0.02, hallV1 + 0.02, 0.458, 3, 0.13, wc(P.slateDark), rgb('#9fb7bf'), active ? 2.58 : 0);
+  sawtooth(f, hallU0 - 0.02, hallV0 - 0.02, hallU1 + 0.02, hallV1 + 0.02, 0.458, 3, 0.13, wc(rgb('#6a7890')), rgb('#9fb7bf'), active ? 2.58 : 0);
 
   // 3. Stone-and-iron molten casting trough, crucible spout & glowing molten pour cascade (3.76 steady!)
   parapet(f, -0.24, hallV1 + 0.002, 0.24, 1.02, 0.036, 0.052, 0.05, P.steelDark);

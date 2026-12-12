@@ -163,7 +163,7 @@ function buildCampsite(lot: Lot): void {
 
   // Compacted earth clearing + split-rail timber entrance fence + bold log trailhead arch
   const clrR = Math.min(hu, hv) * 0.78;
-  f.cyl(s, 0, 0.005, 0.02 * hv, clrR, 0.006, wc(rgb('#a48a66')), 12);
+  f.cyl(s, 0, 0.005, 0.02 * hv, clrR, 0.006, wc(rgb('#c4a578')), 12);
   const logCol = wc(rgb('#6e4a2b'));
   const archV = hv - 0.07;
   f.box(s, -0.11, 0.006, archV, 0.024, 0.165, 0.024, logCol);

@@ -104,12 +104,19 @@ function ctx(lot: Lot): Ctx {
 }
 
 const MEADOW = rgb('#7a9c4c');
-const TRAMPLED = rgb('#94895a');
-const EARTH = rgb('#8a7350');
+const TRAMPLED = rgb('#a5935f');
+const EARTH = rgb('#93764c');
 const EARTH_TOP = rgb('#7f8f4a');
 const DAUB: RGB[] = ['#d8c49a', '#cdb68a', '#e0cfa8', '#c9b080'].map(rgb);
-const TURF = rgb('#6f8a45');
-const STONE: RGB[] = ['#9a958a', '#a8a395', '#8e8a80', '#b0a898'].map(rgb);
+const TURF = rgb('#6f9642');
+/** Golden straw thatch (warmer than the shared one, so the cones separate from the meadow). */
+const THATCH = rgb('#c09650');
+const DIRT = rgb('#b09a6c');
+const SOIL = rgb('#7a5838');
+const LEAF = rgb('#5f9a3a');
+const BLOOMS: RGB[] = ['#f2d24a', '#f4f0e6', '#e0607a', '#a988d8', '#ef8a3a'].map(rgb);
+const BLUE_SLATE = rgb('#5e7896');
+const STONE: RGB[] = ['#aa9d87', '#b8a98f', '#9d927f', '#c0b095'].map(rgb);
 const WHITEWASH: RGB[] = ['#f4f1ea', '#efe9dc', '#f7f3ea', '#ece4d2'].map(rgb);
 const AEGEAN: RGB[] = ['#2f5f9c', '#2a7a9c', '#3a6fb0', '#2c8a8a'].map(rgb);
 const MUDBRICK: RGB[] = ['#c9a46a', '#bf9660', '#d2ae74', '#b88c5a'].map(rgb);
@@ -265,6 +272,67 @@ function wins(c: Ctx, u0: number, v0: number, u1: number, v1: number, sides: num
   windowsAround(c.f, u0, v0, u1, v1, ys, c.seed + k, { bays, wFrac, winH, lit: c.lit }, sides);
 }
 
+
+/* ------------------------------------------------------------------------------------------ */
+/* Ground dressing (shared by the home design files)                                           */
+/* Flat decals cost two triangles and shrubs four, all near-only; `layer` keeps overlapping    */
+/* decals on distinct heights so nothing z-fights.                                             */
+/* ------------------------------------------------------------------------------------------ */
+const LAYER = 0.0012;
+
+/** Flat ground (or deck / water surface) patch. `y` is the surface it lies on. */
+export function groundRect(f: Frame, u0: number, v0: number, u1: number, v1: number, col: RGB, layer = 1, y = Y0): void {
+  if (u1 - u0 < 0.004 || v1 - v0 < 0.004) return;
+  detail(f, () => f.flat(f.b.s, u0, v0, u1, v1, y + layer * LAYER, col));
+}
+
+/** Straight worn track / paved walk of width `w` from (au, av) to (bu, bv). */
+export function groundPath(f: Frame, au: number, av: number, bu: number, bv: number, w: number, col: RGB, layer = 2, y = Y0): void {
+  const len = Math.hypot(bu - au, bv - av);
+  if (len < 0.008) return;
+  const nu = (-(bv - av) / len) * (w / 2), nv = ((bu - au) / len) * (w / 2);
+  const h = y + layer * LAYER;
+  detail(f, () => quadUp(f, f.b.s, [au + nu, h, av + nv], [bu + nu, h, bv + nv], [bu - nu, h, bv - nv], [au - nu, h, av - nv], col));
+}
+
+/** Little pointed shrub / grass tuft / topiary (four faces). */
+export function shrub(f: Frame, u: number, v: number, r: number, col: RGB, h = r * 1.5, y = Y0): void {
+  detail(f, () => {
+    const s = f.b.s;
+    const t: V3 = [u, y + h, v];
+    const a: V3 = [u, y, v + r], b: V3 = [u + r, y, v], c: V3 = [u, y, v - r], d: V3 = [u - r, y, v];
+    f.tri(s, a, b, t, col);
+    f.tri(s, b, c, t, shade(col, 0.92));
+    f.tri(s, c, d, t, shade(col, 0.92));
+    f.tri(s, d, a, t, shade(col, 1.08));
+  });
+}
+
+/** A clump of blooms over a leafy patch. */
+export function flowerPatch(f: Frame, u: number, v: number, r: number, bloom: RGB, leaf: RGB, y = Y0): void {
+  groundRect(f, u - r * 1.1, v - r * 0.8, u + r * 1.1, v + r * 0.8, shade(leaf, 0.86), 3, y);
+  const q = r * 0.33;
+  for (const [du, dv] of [[-0.68, -0.25], [0, 0.35], [0.68, -0.2]]) groundRect(f, u + du * r - q, v + dv * r - q, u + du * r + q, v + dv * r + q, bloom, 5, y);
+}
+
+/** Tilled soil with `rows` green (or lavender, wheat...) rows running along u. */
+export function cropBed(f: Frame, u0: number, v0: number, u1: number, v1: number, soil: RGB, leaf: RGB, rows = 3, y = Y0): void {
+  if (u1 - u0 < 0.04 || v1 - v0 < 0.03) return;
+  groundRect(f, u0, v0, u1, v1, soil, 1, y);
+  const step = (v1 - v0) / rows;
+  for (let i = 0; i < rows; i++) groundRect(f, u0 + 0.008, v0 + i * step + step * 0.24, u1 - 0.008, v0 + i * step + step * 0.76, shade(leaf, 0.92 + (i % 2) * 0.16), 3, y);
+}
+
+/** A run of `n` flagstones from (au, av) to (bu, bv). */
+export function stepStones(f: Frame, au: number, av: number, bu: number, bv: number, n: number, col: RGB, s = 0.016, y = Y0): void {
+  s = Math.min(s, (Math.hypot(bu - au, bv - av) / n) * 0.48); // neighbours never overlap (same height)
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const u = au + (bu - au) * t, v = av + (bv - av) * t;
+    groundRect(f, u - s, v - s * 0.75, u + s, v + s * 0.75, shade(col, 0.94 + (i % 3) * 0.06), 4, y);
+  }
+}
+
 /* ------------------------------------------------------------------------------------------ */
 /* Era-1 houses                                                                                */
 /* ------------------------------------------------------------------------------------------ */
@@ -276,7 +344,7 @@ export function buildRoundhouse(lot: Lot): void {
   const m = Math.min(hu, hv);
   const twin = hu >= 0.45 && rnd(1) < 0.5;
   const daub = wc(pick(DAUB, rnd(2)));
-  const thatch = wc(shade(P.thatch, 0.86 + rnd(3) * 0.22));
+  const thatch = wc(shade(THATCH, 0.86 + rnd(3) * 0.22));
   const R = m * (twin ? 0.36 : 0.42) * (0.88 + rnd(4) * 0.12);
   const mu = twin ? -hu + 0.07 + R + 0.03 : (rnd(5) - 0.5) * 0.08;
   const mv = -hv * 0.12;
@@ -297,7 +365,13 @@ export function buildRoundhouse(lot: Lot): void {
       f.rbox(s, gu0 + 0.01, a + 0.006, gu1 - 0.01, a + (gv1 - gv0 - 0.02) / 3 - 0.006, Y0 + 0.005, 0.008, wc(shade(MEADOW, 0.85 + i * 0.08)));
     }
   }
+  // worn track from the porch to the gate, wild flowers and grass by the fence
+  groundPath(f, mu, mv + R + 0.02, 0, hv - 0.04, 0.06, wc(DIRT));
   if (!c.boarded) {
+    flowerPatch(f, -hu + 0.11, -hv + 0.11, 0.05, BLOOMS[Math.floor(rnd(30) * 5)], wc(LEAF));
+    flowerPatch(f, hu - 0.11, -hv + 0.12, 0.045, BLOOMS[Math.floor(rnd(31) * 5)], wc(LEAF));
+    for (let i = 0; i < 4; i++) shrub(f, -hu + 0.09 + rnd(32 + i) * 0.1 + i * hu * 0.42, -hv + 0.08, 0.022, wc(shade(LEAF, 0.85 + rnd(36 + i) * 0.3)));
+    cropBed(f, left ? gu0 : gu1 - 0.12, gv0 - 0.1, left ? gu0 + 0.12 : gu1, gv0 - 0.03, wc(SOIL), wc(rgb('#a9b84a')), 2);
     hearth(c, left ? hu * 0.5 : -hu * 0.5, hv * 0.5);
     detail(f, () => {
       // log pile against the house
@@ -318,7 +392,7 @@ export function buildLonghouse(lot: Lot): void {
   const v0 = -hv + 0.1, v1 = v0 + D;
   const stone = wc(pick(STONE, rnd(2)));
   const timber = wc(shade(P.timber, 1 + rnd(3) * 0.3));
-  const turf = wc(mix(TURF, P.thatch, rnd(4) * 0.35));
+  const turf = wc(mix(TURF, THATCH, rnd(4) * 0.3));
   f.rbox(s, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, Y0, 0.014, stone, { top: shade(stone, 1.06) });
   const wy = Y0 + 0.014, wh = 0.034;
   f.rbox(s, u0, v0, u1, v1, wy, wh, timber);
@@ -343,6 +417,18 @@ export function buildLonghouse(lot: Lot): void {
     });
   }
   wattle(c, -hu + 0.035, v1 + 0.05, hu - 0.035, hv - 0.035, 0.022, 0.12);
+  // the fenced yard: a track from the door, two strips of barley and kale, a haystack and grass tufts
+  groundPath(f, u0 + L * 0.3, v1 + 0.008, 0, hv - 0.04, 0.055, wc(DIRT));
+  if (!c.boarded) {
+    const yv0 = v1 + 0.09, yv1 = hv - 0.09;
+    if (yv1 - yv0 > 0.12) {
+      cropBed(f, -hu + 0.08, yv0, -hu * 0.42, yv1, wc(SOIL), wc(rgb('#c9b04a')), 4);
+      cropBed(f, hu * 0.42, yv0, hu - 0.08, yv0 + (yv1 - yv0) * 0.55, wc(SOIL), wc(LEAF), 3);
+      detail(f, () => f.cyl(s, -hu * 0.22, Y0, yv0 + 0.04, 0.045, 0.062, wc(THATCH), 7, 0));
+      for (let i = 0; i < 3; i++) shrub(f, hu * 0.12 + i * 0.07, yv1 - 0.02 - (i % 2) * 0.04, 0.02, wc(shade(LEAF, 0.85 + i * 0.12)));
+    }
+    flowerPatch(f, u0 + L * 0.52, v1 + 0.026, 0.038, BLOOMS[Math.floor(rnd(6) * 5)], wc(LEAF));
+  }
 }
 
 /**
@@ -372,12 +458,26 @@ export function buildStiltHouse(lot: Lot): void {
   const reed = wc(pick([REED, DAUB[1], rgb('#a8955e')], rnd(2)));
   const wy = DY + 0.01, wh = 0.05;
   f.rbox(s, cu - hw, cv - hw, cu + hw, cv + hw, wy, wh, reed);
-  const thatch = wc(shade(P.thatch, 0.9 + rnd(3) * 0.15));
+  const thatch = wc(shade(THATCH, 0.9 + rnd(3) * 0.15));
   const apex = pitchedRoof(f, cu - hw, cv - hw, cu + hw, cv + hw, wy + wh, 0.1 + rnd(4) * 0.04, thatch, { kind: 'gable', ridgeU: nu !== 0, overhang: 0.03, gableWall: reed, trim: shade(thatch, 0.8) });
   // door on the landward face
   doorway(c, cu - nu * hw, cv - nv * hw, -nu, -nv, 0.016, wy, wy + wh * 0.82, P.door, 30);
   windowRows(f, cu - hw, cv - hw, cu + hw, cv + hw, side === 0 ? 1 : side === 1 ? 0 : side === 2 ? 3 : 2, [wy + 0.016], c.seed, { bays: 1, wFrac: 0.3, winH: 0.02, lit: c.lit });
   smoke(c, cu, apex, cv, 2);
+  // land side: grass clumps, reeds on the shore, a vegetable strip and a trodden way to the ladder
+  if (!c.boarded) {
+    const tu = nv, tv = -nu; // along the shore
+    const lu = -nu * (hu * 0.55), lv = -nv * (hv * 0.55);
+    groundPath(f, cu - nu * (dh + 0.02), cv - nv * (dh + 0.02), lu, lv, 0.045, wc(DIRT), 2);
+    const bu = lu + tu * hu * 0.42, bv = lv + tv * hv * 0.42;
+    cropBed(f, bu - 0.085, bv - 0.07, bu + 0.085, bv + 0.07, wc(SOIL), wc(LEAF), 3, Y0 + 0.0024);
+    for (let i = 0; i < 5; i++) {
+      const k = (i - 2) * 0.3;
+      shrub(f, nu * (hu - 0.09) + tu * k * hu * 1.3, nv * (hv - 0.09) + tv * k * hv * 1.3, 0.024, wc(shade(REED, 0.82 + (i % 3) * 0.14)), 0.07);
+    }
+    flowerPatch(f, lu - tu * hu * 0.45, lv - tv * hv * 0.45, 0.06, BLOOMS[Math.floor(rnd(7) * 5)], wc(LEAF));
+    for (const k of [-1, 1]) shrub(f, lu + tu * k * hu * 0.68 - nu * 0.1, lv + tv * k * hv * 0.68 - nv * 0.1, 0.035, wc(shade(LEAF, 0.95 + k * 0.1)));
+  }
   // jetty from the deck to the lot edge on the water side
   const ju0 = nu === 0 ? cu - 0.022 : nu > 0 ? cu + dh : -hu + 0.02;
   const ju1 = nu === 0 ? cu + 0.022 : nu > 0 ? hu - 0.02 : cu - dh;
@@ -415,7 +515,7 @@ export function buildPitHouses(lot: Lot): void {
     const R = m * 0.24 * (0.85 + rnd(3 + i) * 0.25);
     const u = slots[j][0] * hu, v = slots[j][1] * hv;
     f.cyl(s, u, Y0, v, R, 0.016, earth, 10, R * 0.93, earthTop);
-    const roof = wc(i % 2 === 0 ? shade(P.thatch, 0.92 + rnd(8 + i) * 0.12) : TURF);
+    const roof = wc(i % 2 === 0 ? shade(THATCH, 0.92 + rnd(8 + i) * 0.12) : TURF);
     const apex = Y0 + 0.012 + R * 0.7 + 0.03;
     f.cyl(s, u, Y0 + 0.012, v, R * 0.9, R * 0.7 + 0.03, roof, 8, 0);
     // sunken entrance passage with a little gabled hood, door facing the yard (+v for back huts, -v for front ones)
@@ -426,7 +526,14 @@ export function buildPitHouses(lot: Lot): void {
     doorway(c, u, dir > 0 ? ev1 : ev0, 0, dir, 0.011, Y0, Y0 + 0.022, P.door, 40 + i);
     if (i === 0) smoke(c, u, apex, v, 2);
   }
+  // trodden ways between the huts and the hearth, tufts of grass along the fence
+  groundRect(f, -0.11, -0.07, 0.11, 0.11, wc(DIRT), 1);
+  groundPath(f, 0, 0.11, 0, hv - 0.04, 0.05, wc(DIRT), 2);
   if (!c.boarded) {
+    groundPath(f, -0.09, -0.03, -hu * 0.42, -hv * 0.3, 0.04, wc(DIRT), 3);
+    groundPath(f, 0.09, -0.03, hu * 0.4, -hv * 0.34, 0.04, wc(DIRT), 3);
+    for (let i = 0; i < 6; i++) shrub(f, (i % 2 === 0 ? -1 : 1) * (hu - 0.085), -hv * 0.7 + i * hv * 0.28, 0.022, wc(shade(LEAF, 0.8 + rnd(60 + i) * 0.35)));
+    cropBed(f, -hu * 0.22, -hv + 0.08, hu * 0.14, -hv + 0.17, wc(SOIL), wc(LEAF), 2);
     hearth(c, (rnd(12) - 0.5) * 0.1, 0.02);
     detail(f, () => {
       // drying rack with a stretched hide
@@ -446,17 +553,26 @@ export function buildBeehiveHuts(lot: Lot): void {
   const stone = wc(pick(STONE, rnd(1)));
   wallRing(f, -hu + 0.04, -hv + 0.04, hu - 0.04, hv - 0.04, Y0, 0.026, 0.016, wc(shade(stone, 0.94)), 0.13, (rnd(2) - 0.5) * 0.2);
   const m = Math.min(hu, hv);
+  const domeStone = pick([rgb('#c8ac80'), rgb('#bc9c72'), rgb('#d2bc92')], rnd(1));
   const n = rnd(3) < 0.55 ? 2 : 3;
   const spots: [number, number, number][] = n === 2 ? [[-0.36, -0.2, 0.27], [0.4, -0.36, 0.2]] : [[-0.42, -0.34, 0.22], [0.36, -0.36, 0.2], [0.34, 0.26, 0.17]];
   spots.forEach(([su, sv, sr], i) => {
     const R = m * sr * 1.5 * (0.9 + rnd(4 + i) * 0.2);
     const u = su * hu, v = sv * hv;
-    const col = wc(shade(stone, 0.95 + rnd(8 + i) * 0.1));
+    const col = wc(shade(domeStone, 0.95 + rnd(8 + i) * 0.1));
     f.dome(s, u, Y0, v, R, col, 9, 3, 1.15);
     f.rbox(s, u - 0.02, v + R * 0.8, u + 0.02, v + R + 0.022, Y0, 0.034, shade(col, 0.96), { top: shade(col, 1.04) });
     doorway(c, u, v + R + 0.022, 0, 1, 0.011, Y0, Y0 + 0.026, P.door, 50 + i);
     if (i === 0) smoke(c, u, Y0 + R * 1.15, v, 2);
   });
+  // gravel way from the gate, meadow flowers inside the wall
+  groundPath(f, (rnd(2) - 0.5) * 0.2, hv - 0.04, spots[0][0] * hu, spots[0][1] * hv + m * 0.42, 0.05, wc(DIRT));
+  if (!c.boarded) {
+    flowerPatch(f, -hu * 0.62, hv * 0.2, 0.05, BLOOMS[Math.floor(rnd(30) * 5)], wc(LEAF));
+    flowerPatch(f, hu * 0.64, -hv * 0.7, 0.045, BLOOMS[Math.floor(rnd(31) * 5)], wc(LEAF));
+    cropBed(f, hu * 0.3, hv * 0.24, hu - 0.1, hv * 0.52, wc(SOIL), wc(rgb('#a9b84a')), 3);
+    for (let i = 0; i < 3; i++) shrub(f, -hu + 0.1 + i * 0.055, -hv + 0.09 + i * 0.02, 0.024, wc(shade(LEAF, 0.85 + i * 0.12)));
+  }
   // standing stone and peat stack
   f.box(s, -hu * 0.55, Y0, hv * 0.5, 0.02, 0.085, 0.014, wc(shade(stone, 0.85)));
   f.rbox(s, hu * 0.1, -hv + 0.07, hu * 0.1 + 0.08, -hv + 0.11, Y0, 0.026, wc(rgb('#4a3a2c')), { top: wc(rgb('#5a4634')) });
@@ -496,6 +612,16 @@ export function buildDomus(lot: Lot): void {
   quadUp(f, s, [O[2], yo, O[1]], [O[0], yo, O[1]], [I[0], yi, I[1]], [I[2], yi, I[1]], roof);
   quadUp(f, s, [O[0], yo, O[1]], [O[0], yo, O[3]], [I[0], yi, I[3]], [I[0], yi, I[1]], darkR);
   quadUp(f, s, [O[2], yo, O[3]], [O[2], yo, O[1]], [I[2], yi, I[1]], [I[2], yi, I[3]], darkR);
+  // pale ridge tiles along the four hips, so the roof planes read as separate slopes
+  const ridgeCol = wc(rgb('#e2a276'));
+  detail(f, () => {
+    for (const [ou, ov2, iu, iv] of [[O[0], O[1], I[0], I[1]], [O[2], O[1], I[2], I[1]], [O[0], O[3], I[0], I[3]], [O[2], O[3], I[2], I[3]]]) {
+      const len = Math.hypot(iu - ou, iv - ov2);
+      const nu = (-(iv - ov2) / len) * 0.006, nv = ((iu - ou) / len) * 0.006;
+      quadUp(f, s, [ou + nu, yo + 0.003, ov2 + nv], [iu + nu, yi + 0.003, iv + nv], [iu - nu, yi + 0.003, iv - nv], [ou - nu, yo + 0.003, ov2 - nv], ridgeCol);
+    }
+  });
+  if (!c.boarded) for (const k of [-1, 1]) shrub(f, (u0 + u1) / 2 + k * 0.05, v1 + 0.028, 0.017, wc(P.hedge), 0.045);
   // wall skin up to the eave, eave fascia, and the inner skin under the compluvium
   const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
   f.face(s, um, v1, 0, 1, -W / 2, W / 2, top, yo, wall);
@@ -557,10 +683,10 @@ export function buildDomus(lot: Lot): void {
 export function buildGreekHouse(lot: Lot): void {
   const c = ctx(lot);
   const { f, s, hu, hv, wc, rnd, lit } = c;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#d9cfb8')));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#dcc9a0')));
   const white = wc(pick(WHITEWASH, rnd(1)));
   const accent = wc(pick(AEGEAN, rnd(2)));
-  const terrace = wc(rgb('#e3d9c4'));
+  const terrace = wc(rgb('#d9a678'));
   const u0 = -hu + 0.07, u1 = hu - 0.11, v0 = -hv + 0.07, v1 = hv - 0.1;
   const flip = rnd(3) < 0.5;
   const W = u1 - u0, D = v1 - v0;
@@ -599,6 +725,12 @@ export function buildGreekHouse(lot: Lot): void {
   }
   // low courtyard wall along the street with a gate, an olive tree and bougainvillea
   const fv = hv - 0.045;
+  stepStones(f, (su0 + su1) / 2, sv1 + 0.02, 0, fv - 0.02, 5, wc(rgb('#f1ead9')), 0.022);
+  if (!c.boarded) {
+    flowerPatch(f, -hu + 0.13, fv - 0.05, 0.055, wc(BLOOM), wc(LEAF));
+    flowerPatch(f, hu - 0.13, fv - 0.05, 0.05, BLOOMS[0], wc(LEAF));
+    for (const k of [-1, 1]) shrub(f, k * 0.085, fv - 0.035, 0.018, wc(P.hedge), 0.05);
+  }
   f.rbox(s, -hu + 0.05, fv - 0.012, -0.06, fv, Y0, 0.036, white, { top: shade(white, 1.02) });
   f.rbox(s, 0.06, fv - 0.012, hu - 0.05, fv, Y0, 0.036, white, { top: shade(white, 1.02) });
   if (!c.boarded) {
@@ -660,6 +792,15 @@ export function buildMudbrickHouse(lot: Lot): void {
   const wu = flip ? bu0 + 0.05 : bu1 - 0.05, wv = bv1 - 0.04;
   f.rbox(s, wu - 0.026, wv - 0.022, wu + 0.026, wv + 0.022, top, 0.07, mud, { top: plaster });
   f.face(s, wu, wv + 0.022, 0, 1, -0.016, 0.016, top + 0.034, top + 0.064, shade(mud, 0.45), 0, 0.003);
+  // woven mats and a garden strip in the courtyard
+  {
+    const mu = flip ? u1 - W * 0.24 : u0 + W * 0.24;
+    groundRect(f, mu - 0.06, bv1 + 0.035, mu + 0.06, bv1 + 0.1, wc(ROMAN_RED), 1);
+    groundRect(f, mu - 0.045, bv1 + 0.05, mu + 0.045, bv1 + 0.085, wc(rgb('#e0b860')), 3);
+    groundRect(f, mu - 0.02, bv1 + 0.06, mu + 0.02, bv1 + 0.075, wc(rgb('#2f7d7d')), 5);
+    const gu = flip ? u0 + W * 0.62 : u1 - W * 0.62;
+    if (!c.boarded) cropBed(f, gu - 0.09, v1 - 0.09, gu + 0.09, v1 - 0.025, wc(SOIL), wc(LEAF), 3);
+  }
   // courtyard wall, storeroom and palm
   const wallH = 0.04;
   wallRing(f, u0, bv1 + 0.004, u1, v1, Y0, wallH, 0.012, mud, 0.1, flip ? u1 - W * 0.3 : u0 + W * 0.3, false);
@@ -717,6 +858,11 @@ export function buildMudbrickTerrace(lot: Lot): void {
           f.box(s, hu0 + 0.02, top + 0.03, hv0 + 0.015, 0.028, 0.004, 0.004, wc(P.wood));
         });
       }
+      // a bright rug or drying fruit on some roofs
+      if (rnd(800 + k) < 0.32) {
+        const rug = wc(pick([ROMAN_RED, rgb('#2f7d7d'), rgb('#d9a23c'), rgb('#8a3f62')], rnd(820 + k)));
+        groundRect(f, a0 + cw * 0.52, b0 + rh * 0.55, a0 + cw * 0.86, b0 + rh * 0.86, rug, 4, top);
+      }
       // red ochre panel on some street-facing walls, a small vent window on others
       if (j === rows - 1) {
         if (rnd(600 + k) < 0.35) f.face(s, (a0 + a1) / 2, b1, 0, 1, -cw * 0.3, cw * 0.3, Y0 + h * 0.3, Y0 + h * 0.7, wc(ROMAN_RED), 0, 0.002);
@@ -739,7 +885,7 @@ export function buildCottageRow(lot: Lot): void {
   for (let i = 0; i < n; i++) {
     const a0 = u0 + i * (cw + gap), a1 = a0 + cw;
     const daub = wc(pick(DAUB, rnd(10 + i)));
-    const thatch = wc(shade(P.thatch, 0.86 + rnd(20 + i) * 0.22));
+    const thatch = wc(shade(THATCH, 0.86 + rnd(20 + i) * 0.22));
     const h = 0.05 + rnd(30 + i) * 0.03;
     const dv = (rnd(40 + i) - 0.5) * 0.04;
     const b0 = v0 + Math.max(0, dv), b1 = v1 + Math.min(0, dv);
@@ -752,6 +898,13 @@ export function buildCottageRow(lot: Lot): void {
     if (i % 2 === (rnd(60) < 0.5 ? 0 : 1) && hv - 0.04 - (b1 + 0.03) > 0.06) {
       f.rbox(s, a0 + 0.02, b1 + 0.04, a1 - 0.02, hv - 0.05, Y0, 0.005, wc(EARTH), { top: wc(shade(MEADOW, 0.8)) });
     }
+  }
+  // a path from every door to the lane, flowers under the windows
+  for (let i = 0; i < n; i++) {
+    const um = u0 + i * (cw + gap) + cw / 2;
+    const b1 = v1 + Math.min(0, (rnd(40 + i) - 0.5) * 0.04);
+    groundPath(f, um - cw * 0.18, b1, um - cw * 0.18, hv - 0.035, 0.032, wc(DIRT), 2);
+    if (!c.boarded) flowerPatch(f, um + cw * 0.22, b1 + 0.022, 0.034, BLOOMS[(i + Math.floor(rnd(61) * 5)) % 5], wc(LEAF));
   }
   smoke(c, u0 + cw / 2, Y0 + 0.14, (v0 + v1) / 2, 2);
   wattle(c, -hu + 0.03, v1 + 0.02, hu - 0.03, hv - 0.03, 0.02, 0.1);
@@ -783,7 +936,17 @@ export function buildPueblo(lot: Lot): void {
     f.rbox(s, tu0, tv1 - 0.008, tu1, tv1, top, 0.012, col, { top: shade(col, 1.04) });
     windowRows(f, tu0, v0, tu1, tv1, 0, [y + h * 0.42], c.seed + t, { bays: Math.max(2, Math.round((tu1 - tu0) / 0.14)), wFrac: 0.25, winH: h * 0.32, lit });
     if (t === 0) windowsAround(f, tu0, v0, tu1, tv1, [y + h * 0.42], c.seed + 9, { bays: 2, wFrac: 0.25, winH: h * 0.32, lit }, [1, 3]);
-    doorway(c, tu0 + (tu1 - tu0) * (0.25 + rnd(40 + t) * 0.5), tv1, 0, 1, 0.012, y + (t === 0 ? 0 : 0.002), y + h * 0.62, wc(P.door), 110 + t);
+    const du = tu0 + (tu1 - tu0) * (0.25 + rnd(40 + t) * 0.5);
+    doorway(c, du, tv1, 0, 1, 0.012, y + (t === 0 ? 0 : 0.002), y + h * 0.62, wc(P.door), 110 + t);
+    if (!c.boarded) {
+      detail(f, () => {
+        // painted turquoise lintel and a string of red chiles beside each door
+        f.face(s, du, tv1, 0, 1, -0.02, 0.02, y + h * 0.62, y + h * 0.7, wc(rgb('#2f9aa0')), 0, 0.006);
+        f.face(s, du + 0.026, tv1, 0, 1, -0.005, 0.005, y + h * 0.28, y + h * 0.66, wc(rgb('#c2382c')), 0, 0.006);
+      });
+      const rug = wc(pick([ROMAN_RED, rgb('#2f7d7d'), rgb('#d9a23c')], rnd(60 + t)));
+      groundRect(f, tu1 - 0.16, tv1 - step * 0.7, tu1 - 0.07, tv1 - step * 0.3, rug, 2, y + h);
+    }
     if (!c.boarded) {
       detail(f, () => {
         // vigas: beam ends just under the roof line
@@ -800,6 +963,8 @@ export function buildPueblo(lot: Lot): void {
     lu0 = tu0;
     lu1 = tu1;
   }
+  groundPath(f, 0, v1 + 0.004, 0, hv - 0.025, 0.07, wc(rgb('#e3cfa6')));
+  if (!c.boarded) for (const k of [-1, 1]) shrub(f, k * (hu - 0.09), hv - 0.07, 0.022, wc(rgb('#7f9a5a')));
   if (!c.boarded) f.dome(s, u0 + (u1 - u0) * (rnd(50) < 0.5 ? 0.18 : 0.82), Y0, hv - 0.06, 0.028, wc(shade(adobe, 0.9)), 7, 2, 1.05);
 }
 
@@ -867,6 +1032,9 @@ export function buildInsula(lot: Lot): void {
         for (const pv of [pv0, pv1]) f.rbox(s, pu0 - 0.003, pv - 0.003, pu1 + 0.003, pv + 0.003, top + 0.045, 0.005, wc(P.woodLight));
         for (let k = 0; k < 4; k++) f.rbox(s, pu0 + (k / 3) * (pu1 - pu0) - 0.003, pv0, pu0 + (k / 3) * (pu1 - pu0) + 0.003, pv1, top + 0.05, 0.004, wc(P.woodLight));
       });
+      groundRect(f, u0 + W * 0.62, v0 + 0.05, u1 - 0.04, (v0 + v1) / 2, wc(rgb('#b0785a')), 2, top);
+      groundRect(f, u0 + W * 0.65, v0 + 0.07, u1 - 0.06, (v0 + v1) / 2 - 0.02, wc(rgb('#d2b28c')), 4, top);
+      cropBed(f, u0 + W * 0.62, (v0 + v1) / 2 + 0.03, u1 - 0.1, v1 - 0.04, wc(SOIL), wc(LEAF), 3, top);
       f.dome(s, u1 - 0.06, top, v1 - 0.06, 0.03, wc(P.hedge), 6, 2, 0.8);
       pots(c, [[u1 - 0.05, v0 + 0.05], [u1 - 0.08, v0 + 0.05]], top);
     }
@@ -890,12 +1058,13 @@ export function buildGreekRow(lot: Lot): void {
     const fl = rnd(20 + i) < 0.45 ? 1 : 2;
     const h = FLOOR_H * (fl === 1 ? 1.2 : 2.05);
     const b1 = v1 - (rnd(30 + i) < 0.5 ? 0 : 0.012);
-    f.rbox(s, a0, v0, a1, b1, Y0, h, wall, { top: wc(rgb('#e3d9c4')) });
+    f.rbox(s, a0, v0, a1, b1, Y0, h, wall, { top: wc(pick([rgb('#dcab7c'), rgb('#e6c99c'), rgb('#cf9668')], rnd(80 + i))) });
     const top = Y0 + h;
     if (rnd(40 + i) < 0.3) pitchedRoof(f, a0 + 0.005, v0, a1 - 0.005, b1, top, 0.045, wc(pick(P.oldTownRoof, rnd(50 + i))), { kind: 'gable', ridgeU: true, overhang: 0.004, gableWall: wall });
     else {
       parapet(f, a0 + 0.002, v0 + 0.002, a1 - 0.002, b1 - 0.002, top, 0.012, 0.006, wall);
       pots(c, [[a0 + cw * 0.3, b1 - 0.03]], top);
+      if (!c.boarded && i % 2 === 0) groundRect(f, a0 + cw * 0.3, v0 + 0.06, a1 - cw * 0.3, v0 + (b1 - v0) * 0.3, wc(pick([rgb('#b5533c'), rgb('#d9a441'), rgb('#8a5f86')], rnd(85 + i))), 2, top);
     }
     const ys = fl === 1 ? [Y0 + 0.032] : [Y0 + 0.032, Y0 + FLOOR_H + 0.03];
     windowRows(f, a0 + cw * 0.4, v0, a1, b1, 0, ys, c.seed + i, { bays: 1, wFrac: 0.5, winH: FLOOR_H * 0.42, lit });
@@ -913,6 +1082,7 @@ export function buildGreekRow(lot: Lot): void {
   }
   if (!c.boarded) {
     f.dome(s, u0 + cw * (0.5 + Math.floor(rnd(70) * n)), Y0 + FLOOR_H * 0.9, v1 + 0.01, 0.026, wc(BLOOM), 6, 2, 0.8);
+    for (let i = 0; i < n; i += 2) flowerPatch(f, u0 + (i + 0.72) * cw, v1 + 0.026, 0.03, BLOOMS[i % 5], wc(LEAF));
   }
 }
 
@@ -925,7 +1095,7 @@ export function buildChieftainHall(lot: Lot): void {
   const { f, s, hu, hv, wc, rnd } = c;
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawnDark));
   const timber = wc(shade(P.timber, 1 + rnd(1) * 0.25));
-  const thatch = wc(shade(P.thatch, 0.88 + rnd(2) * 0.16));
+  const thatch = wc(shade(THATCH, 0.88 + rnd(2) * 0.16));
   // palisade
   const pal = wc(shade(P.wood, 0.85));
   wallRing(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, Y0, 0.05, 0.01, pal, 0.12);
@@ -942,6 +1112,22 @@ export function buildChieftainHall(lot: Lot): void {
   doorway(c, 0, v1, 0, 1, 0.022, wy, wy + wh * 0.8, P.door, 200);
   windowRows(f, u0, v0, u1, v1, 0, [wy + wh * 0.45], c.seed, { bays: Math.max(4, Math.round(L / 0.1)), wFrac: 0.16, winH: 0.014, lit: c.lit });
   smoke(c, u0 + L * 0.3, ridge, (v0 + v1) / 2);
+  // gate to porch track, painted war shields along the wall, kale and barley plots
+  groundPath(f, 0, v1 + 0.05, 0, hv - 0.035, 0.085, wc(DIRT), 2);
+  if (!c.boarded) {
+    detail(f, () => {
+      const shields = [P.red, GOLD, AEGEAN[0], P.white];
+      for (let k = 0; k < 4; k++) {
+        const su = (k < 2 ? -1 : 1) * L * (k % 2 === 0 ? 0.42 : 0.24);
+        f.face(s, su, v1, 0, 1, -0.012, 0.012, wy + 0.012, wy + 0.038, wc(shields[(k + Math.floor(rnd(11) * 4)) % 4]), 0, 0.006);
+      }
+    });
+    const yv0 = v1 + 0.1;
+    if (hv - 0.16 - yv0 > 0.06) {
+      cropBed(f, -hu * 0.5, yv0, -0.09, hv - 0.16, wc(SOIL), wc(rgb('#c9b04a')), 3);
+      flowerPatch(f, 0.13, yv0 + 0.03, 0.045, BLOOMS[Math.floor(rnd(12) * 5)], wc(LEAF));
+    }
+  }
   detail(f, () => {
     for (const pu of [u0 - 0.04, u1 + 0.04]) f.box(s, pu, ridge - 0.02, (v0 + v1) / 2, 0.008, 0.05, 0.008, timber);
   });
@@ -979,7 +1165,7 @@ export function buildGreatRoundhouse(lot: Lot): void {
   const R = m * (0.5 + rnd(1) * 0.08);
   const cu = (rnd(2) - 0.5) * Math.max(0, hu - R - 0.1), cv = -hv + 0.05 + R + 0.03;
   const daub = wc(pick(DAUB, rnd(3)));
-  const thatch = wc(shade(P.thatch, 0.86 + rnd(4) * 0.2));
+  const thatch = wc(shade(THATCH, 0.86 + rnd(4) * 0.2));
   // outer ambulatory wall (low) and inner drum (taller, its top inside the cone)
   f.cyl(s, cu, Y0, cv, R, 0.03, daub, 14, R, shade(daub, 0.8));
   f.cyl(s, cu, Y0, cv, R * 0.62, 0.07, shade(daub, 0.94), 12, R * 0.62, shade(daub, 0.8));
@@ -1003,6 +1189,17 @@ export function buildGreatRoundhouse(lot: Lot): void {
     hearth(c, cu + R * 0.7, pv1 + 0.05);
   }
   brazier(f, cu + 0.06, pv1 + 0.01, Y0, 0.7, c.lit > 0);
+  // track from the porch, a herb garden and flowers around the house
+  groundPath(f, cu, pv1 + 0.004, cu, hv - 0.035, 0.07, wc(DIRT), 2);
+  if (!c.boarded) {
+    cropBed(f, -hu + 0.07, -hv + 0.07, cu - R - 0.02, -hv + 0.24, wc(SOIL), wc(LEAF), 3);
+    for (let i = 0; i < 5; i++) {
+      const a = Math.PI * (0.08 + i * 0.21);
+      const su = cu + Math.cos(a) * (R + 0.075), sv = cv - Math.sin(a) * (R + 0.075) + R * 0.5;
+      if (Math.abs(su) < hu - 0.06 && Math.abs(sv) < hv - 0.06) shrub(f, su, sv, 0.024, wc(shade(LEAF, 0.82 + (i % 3) * 0.16)));
+    }
+    flowerPatch(f, cu - 0.12, Math.min(hv - 0.09, pv1 + 0.05), 0.045, BLOOMS[Math.floor(rnd(13) * 5)], wc(LEAF));
+  }
 }
 
 /** Ring-fort homestead (rath): a raised circular earthwork with a palisade, a great roundhouse and smaller huts. */
@@ -1014,15 +1211,21 @@ export function buildRingfort(lot: Lot): void {
   const bankH = 0.026;
   f.cyl(s, 0, Y0, 0, R, bankH, wc(EARTH), 16, R - 0.03, wc(rgb('#86a656')));
   const top = Y0 + bankH;
-  ringWall(f, 0, 0, R - 0.034, top, 0.045, 16, wc(shade(P.wood, 0.85)), 0.5);
+  ringWall(f, 0, 0, R - 0.034, top, 0.045, 16, wc(shade(P.woodLight, 1.04)), 0.5);
   for (const k of [-1, 1]) f.box(s, k * (R - 0.034) * Math.sin(Math.PI / 8), top, (R - 0.034) * Math.cos(Math.PI / 8), 0.014, 0.065, 0.014, wc(P.timber));
   // ramp from the gate down to the lot front
   f.rbox(s, -0.045, R - 0.04, 0.045, hv - 0.03, Y0, bankH - 0.003, wc(EARTH), { top: wc(TRAMPLED) });
   const big = R * 0.36;
   const daub = wc(pick(DAUB, rnd(1)));
-  const thatch = wc(shade(P.thatch, 0.88 + rnd(2) * 0.16));
+  const thatch = wc(shade(THATCH, 0.88 + rnd(2) * 0.16));
   const apex = hut(c, (rnd(3) - 0.5) * R * 0.12, -R * 0.3, top, big, daub, thatch, 210);
   smoke(c, 0, apex, -R * 0.3);
+  // the enclosure: trodden way in from the gate, a barley strip and a flower corner
+  groundPath(f, 0, R - 0.05, 0, -R * 0.3 + big, 0.055, wc(DIRT), 1, top);
+  if (!c.boarded) {
+    cropBed(f, -R * 0.66, -R * 0.14, -R * 0.3, R * 0.12, wc(SOIL), wc(rgb('#d2b64c')), 4, top);
+    flowerPatch(f, R * 0.56, -R * 0.1, R * 0.11, BLOOMS[Math.floor(rnd(14) * 5)], wc(LEAF), top);
+  }
   const n = rnd(4) < 0.5 ? 1 : 2;
   for (let i = 0; i < n; i++) {
     const r2 = R * 0.17;
@@ -1051,7 +1254,7 @@ export function buildCrannog(lot: Lot): void {
   f.cyl(s, 0, 0.004, pv, Ri, 0.022, wc(PLANK), 12, Ri, wc(rgb('#8f7a55')));
   const ty = 0.026;
   ringWall(f, 0, pv, Ri - 0.012, ty, 0.03, 12, wc(shade(P.wood, 0.85)), 0.7);
-  const apex = hut(c, 0, pv - Ri * 0.12, ty, Ri * 0.55, wc(pick(DAUB, rnd(1))), wc(shade(P.thatch, 0.9 + rnd(2) * 0.12)), 220);
+  const apex = hut(c, 0, pv - Ri * 0.12, ty, Ri * 0.55, wc(pick(DAUB, rnd(1))), wc(shade(THATCH, 0.9 + rnd(2) * 0.12)), 220);
   smoke(c, 0, apex, pv - Ri * 0.12);
   // causeway to the front of the lot
   f.rbox(s, -0.022, pv + Ri - 0.02, 0.022, hv - 0.03, 0.006, 0.014, wc(shade(PLANK, 0.9)));
@@ -1062,6 +1265,14 @@ export function buildCrannog(lot: Lot): void {
         f.box(s, Math.cos(a) * (Rw - 0.012), Y0, pv + Math.sin(a) * (Rw - 0.012), 0.012, 0.026, 0.012, wc(rgb('#8a9a4a')));
       }
       f.ellipsoid(s, Rw * 0.62, Y0 + 0.008, pv + Rw * 0.3, 0.05, 0.007, 0.012, wc(shade(P.wood, 0.8)), 6, 3);
+      // lily pads with the odd white bloom
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.9;
+        const lu = Math.cos(a) * Rw * 0.78, lv = pv + Math.sin(a) * Rw * 0.78;
+        f.flat(s, lu - 0.016, lv - 0.012, lu + 0.016, lv + 0.012, Y0 + 0.0075, wc(rgb('#4f9a48')));
+        if (i % 2 === 0) f.flat(s, lu - 0.005, lv - 0.004, lu + 0.005, lv + 0.004, Y0 + 0.009, wc(P.white));
+      }
+      for (const k of [-1, 1]) shrub(f, k * (hu - 0.09), hv - 0.1, 0.028, wc(shade(REED, 0.9)), 0.07);
     });
     brazier(f, 0.04, hv - 0.06, Y0, 0.7, c.lit > 0);
   }
@@ -1113,6 +1324,7 @@ export function buildVillaRustica(lot: Lot): void {
     f.cyl(s, gm, Y0 + 0.004, gvm + 0.02, 0.038, 0.012, stone, 10, 0.038, stone);
     f.cyl(c.g, gm, Y0 + 0.004, gvm + 0.02, 0.03, 0.0155, P.water, 10);
     if (!c.boarded) {
+      for (const [k, b] of [[-1, 2], [1, 4]] as const) flowerPatch(f, gm + k * (gu1 - gu0) * 0.25, gvm + 0.03, 0.045, BLOOMS[b], wc(P.hedge));
       f.tree(gu0 + 0.03, gv1 - 0.03, 0.4, rnd(4), true);
       f.tree(gu1 - 0.03, gv1 - 0.03, 0.4, rnd(5), true);
     }
@@ -1133,7 +1345,7 @@ export function buildPyrgos(lot: Lot): void {
   const floors = 3 + (rnd(4) < 0.35 ? 1 : 0);
   const fh = FLOOR_H * 0.95;
   const H = floors * fh;
-  f.rbox(s, tu0, tv0, tu1, tv1, Y0, H, stone, { top: wc(P.flatRoof[1]) });
+  f.rbox(s, tu0, tv0, tu1, tv1, Y0, H, stone, { top: wc(rgb('#d39b6e')) });
   const ys: number[] = [];
   for (let k = 1; k < floors; k++) ys.push(Y0 + k * fh + fh * 0.3);
   windowsAround(f, tu0, tv0, tu1, tv1, ys, c.seed, { bays: 2, wFrac: 0.26, winH: fh * 0.4, lit });
@@ -1147,6 +1359,13 @@ export function buildPyrgos(lot: Lot): void {
     f.rbox(s, ru0, tv0, ru1, tv0 + Math.min(0.18, tw * 0.75), Y0, FLOOR_H * 0.95, white);
     pitchedRoof(f, ru0, tv0, ru1, tv0 + Math.min(0.18, tw * 0.75), Y0 + FLOOR_H * 0.95, 0.045, wc(pick(P.oldTownRoof, rnd(5))), { kind: 'gable', ridgeU: true, overhang: 0.012, gableWall: white });
     windowRows(f, ru0, tv0, ru1, tv0 + Math.min(0.18, tw * 0.75), 0, [Y0 + 0.03], c.seed + 3, { bays: 3, wFrac: 0.3, winH: FLOOR_H * 0.4, lit });
+  }
+  // vine rows across the yard, flagged way to the tower door
+  stepStones(f, (tu0 + tu1) / 2, tv1 + 0.02, 0, yv1 - 0.03, 6, wc(rgb('#e6dbc0')), 0.02);
+  if (!c.boarded) {
+    const vu = flip ? -1 : 1;
+    cropBed(f, vu > 0 ? 0.07 : -hu + 0.1, tv1 + 0.04, vu > 0 ? hu - 0.1 : -0.07, tv1 + 0.16, wc(SOIL), wc(rgb('#6e9a3c')), 3);
+    flowerPatch(f, flip ? hu - 0.12 : -hu + 0.12, yv1 - 0.06, 0.04, BLOOMS[2], wc(LEAF));
   }
   // threshing floor and olives
   f.cyl(s, flip ? -hu * 0.4 : hu * 0.4, Y0, hv * 0.45, 0.075, 0.004, wc(rgb('#d8ccb0')), 12);
@@ -1198,6 +1417,15 @@ export function buildNileVilla(lot: Lot): void {
     f.rbox(c.g, -pw, gv0, pw, gv0 + 0.04, Y0 + 0.002, 0.007, P.water);
     f.rbox(s, -0.03, gv0 + 0.05, 0.03, gv1, Y0, 0.006, wc(P.limestone[1]));
     f.rbox(c.g, -0.02, gv0 + 0.04, 0.02, gv1 - 0.01, Y0 + 0.002, 0.007, P.water);
+    for (const k of [-1, 1]) {
+      const a = k < 0 ? u0 + 0.02 : 0.07, b = k < 0 ? -0.07 : u1 - 0.02;
+      groundRect(f, a, gv0 + 0.075, b, gv1 - 0.005, wc(rgb('#7f9e48')), 1);
+      if (!c.boarded) {
+        flowerPatch(f, a + (b - a) * 0.3, gv0 + 0.11, 0.035, BLOOMS[2], wc(LEAF));
+        flowerPatch(f, a + (b - a) * 0.72, gv1 - 0.04, 0.035, BLOOMS[0], wc(LEAF));
+      }
+    }
+    for (const k of [-1, 1]) groundRect(f, k * 0.11 - 0.011, gv0 + 0.012, k * 0.11 + 0.011, gv0 + 0.028, wc(rgb('#f0c8d8')), 1, Y0 + 0.009);
     if (!c.boarded) {
       palm(c, -pw - 0.06, (gv0 + gv1) / 2, Y0, 0.15 + rnd(3) * 0.04);
       palm(c, pw + 0.06, (gv0 + gv1) / 2 + 0.03, Y0, 0.14 + rnd(4) * 0.04);
@@ -1216,7 +1444,7 @@ export function buildGatehouseManor(lot: Lot): void {
   const oldTown = lot.district === 'oldtown';
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawnDark));
   const stone = wc(pick(STONE, rnd(1)));
-  const roof = wc(oldTown ? pick(P.oldTownRoof, rnd(2)) : rnd(2) < 0.55 ? P.slate : pick(P.oldTownRoof, rnd(3)));
+  const roof = wc(oldTown ? pick(P.oldTownRoof, rnd(2)) : rnd(2) < 0.55 ? BLUE_SLATE : pick(P.oldTownRoof, rnd(3)));
   const u0 = -hu + 0.05, u1 = hu - 0.05, v0 = -hv + 0.05, v1 = hv - 0.05;
   const wallH = 0.05;
   wallRing(f, u0, v0, u1, v1, Y0, wallH, 0.014, shade(stone, 0.95), 0.12);
@@ -1268,6 +1496,12 @@ export function buildGatehouseManor(lot: Lot): void {
   // court: gravel and a well
   f.rbox(s, -0.04, hv1 + 0.004, 0.04, v1 - gd - 0.012, Y0, 0.004, wc(P.gravel));
   f.cyl(s, flip ? -hu * 0.35 : hu * 0.35, Y0, (hv1 + v1) / 2, 0.022, 0.024, stone, 8, 0.022, rgb('#2c3a44'));
+  if (!c.boarded) {
+    // kitchen garden on the open side of the court, roses by the hall door
+    const g0 = flip ? u0 + 0.06 : 0.11, g1 = flip ? -0.11 : u1 - 0.06;
+    cropBed(f, g0, v1 - 0.2, g1, v1 - 0.075, wc(SOIL), wc(LEAF), 3);
+    for (const k of [-1, 1]) flowerPatch(f, k * 0.075, hv1 + 0.028, 0.03, BLOOMS[2], wc(LEAF));
+  }
   if (!c.boarded && hu > 0.6) f.tree(flip ? -hu * 0.55 : hu * 0.55, v1 - 0.08, 0.4, rnd(7));
 }
 
@@ -1304,7 +1538,14 @@ export function buildMoatedHouse(lot: Lot): void {
   // bridge over the moat to the front
   const bu = flip ? (a0 + a0 + W - wingW) / 2 : (a0 + wingW + a0 + W) / 2;
   f.rbox(s, bu - 0.03, iv1 - 0.01, bu + 0.03, hv - 0.03, Y0, 0.014, wc(PLANK), { top: wc(shade(PLANK, 1.1)) });
+  // gravel walk to the door, rose beds and lilies on the moat
+  groundRect(f, bu - 0.026, b0 + mainD + 0.012, bu + 0.026, iv1 - 0.008, wc(P.gravel), 1, y1);
   if (!c.boarded) {
+    const fu = flip ? bu - 0.085 : bu + 0.085;
+    flowerPatch(f, fu, iv1 - 0.05, 0.04, BLOOMS[2], wc(P.hedge), y1);
+    for (const k of [-1, 1]) {
+      groundRect(f, k * (hu - 0.09) - 0.015, mv1 - mw * 0.75, k * (hu - 0.09) + 0.015, mv1 - mw * 0.3, wc(rgb('#4f9a48')), 1, Y0 + 0.003);
+    }
     detail(f, () => {
       for (const k of [-1, 1]) f.rbox(s, bu + k * 0.027 - 0.003, iv1 - 0.01, bu + k * 0.027 + 0.003, mv1 + 0.01, Y0 + 0.014, 0.018, wc(P.timber));
     });
@@ -1319,7 +1560,7 @@ export function buildTowerHouse(lot: Lot): void {
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawnDark));
   const harl = wc(pick([rgb('#d9d1bf'), rgb('#cfc6b2'), rgb('#bdb6a6'), rgb('#e0cfb0')], rnd(1)));
   const stone = wc(pick(STONE, rnd(2)));
-  const roof = wc(P.slate);
+  const roof = wc(BLUE_SLATE);
   const flip = rnd(3) < 0.5;
   const tw = Math.min(0.26, Math.min(hu, hv) * 0.5), td = tw * 0.85;
   const tu0 = flip ? hu - 0.08 - tw : -hu + 0.08, tu1 = tu0 + tw, tv0 = -hv + 0.08, tv1 = tv0 + td;
@@ -1356,6 +1597,13 @@ export function buildTowerHouse(lot: Lot): void {
   if (lu1 - lu0 > 0.1) {
     f.rbox(s, lu0, tv0, lu1, tv0 + td * 0.7, Y0, FLOOR_H * 0.9, stone);
     pitchedRoof(f, lu0, tv0, lu1, tv0 + td * 0.7, Y0 + FLOOR_H * 0.9, 0.05, roof, { kind: 'gable', ridgeU: true, overhang: 0.01, gableWall: stone });
+  }
+  // barmkin garden: flagged way to the door and two beds
+  stepStones(f, (tu0 + tu1) / 2, tv1 + 0.025, 0, hv - 0.08, 5, wc(rgb('#cfc4ac')), 0.02);
+  if (!c.boarded) {
+    const g0 = flip ? -hu + 0.1 : 0.07, g1 = flip ? -0.07 : hu - 0.1;
+    cropBed(f, g0, hv * 0.05, g1, hv * 0.28, wc(SOIL), wc(LEAF), 3);
+    flowerPatch(f, flip ? hu * 0.55 : -hu * 0.55, hv * 0.55, 0.05, BLOOMS[Math.floor(rnd(8) * 5)], wc(P.hedge));
   }
   if (!c.boarded && hv > 0.4) f.tree(flip ? -hu * 0.5 : hu * 0.5, hv * 0.45, 0.4, rnd(5), true);
 }
@@ -1401,7 +1649,10 @@ export function buildMedVilla(lot: Lot): void {
     f.rbox(s, pu0, lv0 + 0.02, pu1, lv1, y1, 0.004, wc(P.white));
     f.flat(c.g, pu0 + 0.008, lv0 + 0.028, pu1 - 0.008, lv1 - 0.008, y1 + 0.006, P.water, c.lit > 0 ? 3.24 : 0);
   }
+  // lavender rows and a flagged walk below the terrace
+  stepStones(f, 0, tv1 + 0.06, 0, hv - 0.03, 4, wc(rgb('#e8dcc0')), 0.024);
   if (!c.boarded) {
+    for (const k of [-1, 1]) cropBed(f, k < 0 ? -hu + 0.15 : 0.07, tv1 + 0.07, k < 0 ? -0.07 : hu - 0.15, hv - 0.06, wc(rgb('#b8a070')), wc(rgb('#8f74c0')), 4);
     detail(f, () => {
       const qa = flip ? uu0 - 0.01 : uu1 + 0.01, qb = flip ? lu0 + 0.02 : lu1 - 0.02;
       const qu0 = Math.min(qa, qb), qu1 = Math.max(qa, qb);
@@ -1440,7 +1691,7 @@ export function buildGeorgianHouse(lot: Lot): void {
   windowsAround(f, u0, v0, u1, v1, ys, c.seed + 1, { bays: 2, wFrac: 0.4, winH: fh * 0.55, lit }, [1, 3]);
   const top = y1 + floors * fh;
   f.rbox(s, u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008, top - 0.004, 0.012, trim);
-  pitchedRoof(f, u0, v0, u1, v1, top + 0.008, 0.085, wc(P.slate), { kind: 'hip', overhang: 0.012, trim, dormers: 2, lit, seed: c.seed });
+  pitchedRoof(f, u0, v0, u1, v1, top + 0.008, 0.085, wc(BLUE_SLATE), { kind: 'hip', overhang: 0.012, trim, dormers: 2, lit, seed: c.seed });
   chimneyStack(f, u0 + 0.04, (v0 + v1) / 2, top + 0.03, 0.11, brick, 0.036);
   chimneyStack(f, u1 - 0.04, (v0 + v1) / 2, top + 0.03, 0.11, brick, 0.036);
   detail(f, () => {
@@ -1466,7 +1717,7 @@ export function buildGeorgianHouse(lot: Lot): void {
     }
   });
   // pedimented porch on two columns
-  portico(f, -0.05, 0.05, v1 + 0.04, 0.04, Y0, fh * 0.82, 2, trim, true, wc(P.slate));
+  portico(f, -0.05, 0.05, v1 + 0.04, 0.04, Y0, fh * 0.82, 2, trim, true, wc(BLUE_SLATE));
   doorway(c, 0, v1, 0, 1, 0.018, y1, y1 + fh * 0.7, wc(pick([P.door, rgb('#273a5c'), rgb('#26282b')], rnd(3))), 300);
   // pavilions on wide lots
   if (hu >= 0.7) {
@@ -1475,7 +1726,7 @@ export function buildGeorgianHouse(lot: Lot): void {
       if (a1 - a0 < 0.1) continue;
       f.rbox(s, a0, v0 + 0.03, a1, v0 + D * 0.7, Y0, fh * 1.1, brick);
       windowRows(f, a0, v0 + 0.03, a1, v0 + D * 0.7, 0, [Y0 + 0.03], c.seed + 5 + k, { bays: 2, wFrac: 0.4, winH: fh * 0.55, lit });
-      pitchedRoof(f, a0, v0 + 0.03, a1, v0 + D * 0.7, Y0 + fh * 1.1, 0.05, wc(P.slate), { kind: 'hip', overhang: 0.01, trim });
+      pitchedRoof(f, a0, v0 + 0.03, a1, v0 + D * 0.7, Y0 + fh * 1.1, 0.05, wc(BLUE_SLATE), { kind: 'hip', overhang: 0.01, trim });
     }
   }
   // carriage circle with a lawn island
@@ -1486,7 +1737,12 @@ export function buildGeorgianHouse(lot: Lot): void {
     f.cyl(s, 0, Y0, cv, cr * 0.55, 0.008, wc(P.lawnDark), 12);
     if (!c.boarded) f.dome(s, 0, Y0 + 0.008, cv, cr * 0.25, wc(P.hedge), 6, 2, 0.9);
   }
+  // gravel drive to the gate and flower borders along the front
+  groundRect(f, -0.035, cv + cr + 0.004, 0.035, hv - 0.025, wc(P.gravel), 1);
   if (!c.boarded) {
+    for (const k of [-1, 1]) {
+      for (let i = 0; i < 2; i++) flowerPatch(f, k * (0.12 + i * 0.11), v1 + 0.035, 0.038, BLOOMS[(i + (k > 0 ? 2 : 0)) % 5], wc(P.hedge));
+    }
     f.tree(-hu + 0.08, hv - 0.1, 0.48, rnd(4));
     f.tree(hu - 0.08, hv - 0.1, 0.48, rnd(5));
   }
@@ -1521,7 +1777,10 @@ export function buildFloatingVilla(lot: Lot): void {
     windowsAround(f, u - pw, v - pw, u + pw, v + pw, [py + 0.012], c.seed + i, { bays: 2, wFrac: 0.6, winH: 0.026, lit }, [0, 1, 3]);
     f.dome(s, u + R * 0.62, py, v + R * 0.3, R * 0.2, wc(P.hedge), 6, 2, 0.8);
   }
+  stepStones(f, 0, m - 0.05, 0, hv - 0.02, 3, wc(P.marble[0]), 0.026);
   if (!c.boarded) {
+    for (const [pu, pv, b] of [[-0.6, 0.55, 2], [0.62, 0.6, 0], [0.55, -0.62, 3]]) flowerPatch(f, pu * hu, pv * hv + (hv - m) * 0.4, 0.05, BLOOMS[b], wc(P.hedge));
+    for (const [pu, pv] of [[0.12, 0.62], [0.55, 0.45], [-0.6, -0.1]]) groundRect(f, pu * m - 0.022, pv * m - 0.016, pu * m + 0.022, pv * m + 0.016, wc(rgb('#56a860')), 1, Y0 + 0.014);
     f.tree(-hu + 0.06, hv - 0.06, 0.4, rnd(9), true);
     f.tree(hu - 0.06, hv - 0.06, 0.4, rnd(10), true);
   }
@@ -1558,6 +1817,11 @@ export function buildCrystalVilla(lot: Lot): void {
   if (pv1 - pv0 > 0.06) {
     f.rbox(s, -m * 0.5, pv0, m * 0.5, pv1, Y0, 0.006, marble);
     f.rbox(c.g, -m * 0.5 + 0.012, pv0 + 0.012, m * 0.5 - 0.012, pv1 - 0.012, Y0 + 0.006, 0.004, P.water, { e: lit > 0 ? 3.24 : 0 });
+  }
+  // marble walk and two ribbons of blossom either side of the pool
+  stepStones(f, 0, pv1, 0, hv - 0.02, 2, marble, 0.03);
+  if (!c.boarded) {
+    for (const k of [-1, 1]) flowerPatch(f, k * (m * 0.5 + 0.08), (pv0 + pv1) / 2, 0.05, BLOOMS[k < 0 ? 2 : 3], wc(P.hedge));
   }
   const ns = 3 + Math.floor(rnd(5) * 3);
   for (let i = 0; i < ns; i++) {
