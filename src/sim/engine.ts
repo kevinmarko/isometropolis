@@ -4244,6 +4244,45 @@ export class WorldState implements WorldContext {
     this.redoStack = [];
   }
 
+  // [feat-blueprints]
+  /**
+   * Run `body` (any number of tool applications) and record everything it changed as ONE undo step named `label`.
+   * The steps the individual tool calls would have recorded are dropped, so a single Undo reverses the whole run.
+   * When `keep(result)` is false (or `body` throws) every tile, stockpile and unit is put back as it was and nothing
+   * is recorded. Used by sim/blueprints.ts to stamp a whole blueprint as one edit.
+   */
+  public runAsOneEdit<T>(
+    label: string,
+    body: () => T,
+    keep: (result: T) => boolean = () => true
+  ): { result: T; kept: boolean } {
+    const cap = captureForEdit(this, undefined);
+    const undoBefore = this.undoStack.slice();
+    const redoBefore = this.redoStack.slice();
+    const putBack = (): void => {
+      const patch = diffSinceCapture(this, cap);
+      if (!isEmptyPatch(patch)) this.applyHistoryPatch(patch, 'before');
+    };
+    let result: T;
+    try {
+      result = body();
+    } catch (err) {
+      this.undoStack = undoBefore;
+      this.redoStack = redoBefore;
+      putBack();
+      throw err;
+    }
+    this.undoStack = undoBefore;
+    this.redoStack = redoBefore;
+    if (!keep(result)) {
+      putBack();
+      return { result, kept: false };
+    }
+    this.pushEditHistory(label, cap);
+    return { result, kept: true };
+  }
+  // [/feat-blueprints]
+
   /** Write one side of an edit diff and bring the derived city state, render caches and trade routes up to date. */
   private applyHistoryPatch(patch: EditPatch, side: 'before' | 'after'): void {
     applyEditPatch(this, patch, side);
