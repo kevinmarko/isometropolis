@@ -468,4 +468,6 @@ export interface DynamicEmitter {
   emitTrailFromPoints(pts: Float32Array, count: number, r: number, g: number, b: number, width?: number): void;
   /** Submit a small glowing light dot (brake/turn/head light) with HDR colour and diameter `size`. */
   emitLight(x: number, y: number, z: number, r: number, g: number, b: number, size: number): void;
+  /** Submit the light a road vehicle throws on the street at night; `nose` = extra length ahead of a sedan's. */
+  emitHeadlightPool?(x: number, y: number, z: number, dx: number, dy: number, dz: number, nose: number): void;
 }

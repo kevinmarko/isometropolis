@@ -24,6 +24,7 @@ import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorner
 import { getCameraRotation } from '../render/isoMath.ts';
 import { computeDayPhaseWeights, computeLightingRig, type DayPhaseWeights, type LightingPhase } from '../render/lighting.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, HIGHWAY_DECK_H, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
+import { StreetGlowLayer } from './streetGlow.ts';
 import { syncIsoCamera } from './isoCamera.ts';
 import { applyViewYaw, visualTowardCameraDirInto } from './cameraTween.ts';
 import { GeoBatch, applyGeoLod } from './geoKit.ts';
@@ -641,6 +642,8 @@ export const BLDG_LOD_ZOOM = 0.65;
 export const TERRAIN_LOD_ZOOM = 0.75;
 
 export const MAX_LAMP_POOLS = 16384;
+/** Drawn pool width as a fraction of the placement diameter. */
+const LAMP_POOL_SPREAD = 0.8;
 /** Minimum spacing of lamp-pool rebuilds while chunk rebuilds are still queued (see Renderer3D.render). */
 export const LAMP_POOL_REBUILD_MIN_MS = 250;
 export const LAMP_WARM: readonly [number, number, number] = [1.0, 0.55, 0.18];
@@ -1944,7 +1947,8 @@ void main() {
   col += uLift * (1.0 - col) * (1.0 - smoothstep(0.0, 0.35, l));
   // Night (Purkinje-style): dim, unlit surfaces drift to blue-teal while lamps/windows keep their warmth.
   float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;
-  float warm = clamp((col.r - col.b) * 2.0, 0.0, 1.0) * smoothstep(0.25, 0.6, l);
+  // Lamp-lit asphalt is dim, so warmth is judged by hue from a low luminance: street light stays amber.
+  float warm = clamp((col.r - col.b) * 5.0, 0.0, 1.0) * smoothstep(0.08, 0.3, l);
   col = mix(col, vec3(0.36, 0.64, 1.08) * (l * 1.02 + 0.008), dim * 0.8 * (1.0 - warm));
   // Golden hour: warm amber wash, slightly deeper/cooler shadows for long-light contrast.
   col *= mix(vec3(1.0), vec3(1.10, 0.92, 0.72), uGold);
@@ -1959,7 +1963,7 @@ void main() {
   float hw = smoothstep(0.55, 1.0, l);
   vec3 sT = uShadowTint / max(dot(uShadowTint, LW), 1e-3);
   vec3 hT = uHighTint / max(dot(uHighTint, LW), 1e-3);
-  col = mix(col, col * sT, sw * uShadowAmt * 2.0);
+  col = mix(col, col * sT, sw * uShadowAmt * 2.0 * (1.0 - warm * uNight));
   col = mix(col, col * hT, hw * uHighAmt * 2.0);
   vec2 d = (vUv - 0.5) * vec2(1.15, 1.0);
   float v = smoothstep(0.25, 0.85, length(d) * 1.4142);
@@ -2414,6 +2418,7 @@ export class Renderer3D {
   private readonly lampPoolMesh: THREE.InstancedMesh;
   private readonly lampPoolColorArr = new Float32Array(MAX_LAMP_POOLS * 3);
   private lampPoolColorAttr: THREE.InstancedBufferAttribute | null = null;
+  private readonly streetGlow = new StreetGlowLayer(getNightUniform());
   private lastLampPoolCount = 0;
   private lastLampPoolsTruncated = false;
   /** Last frame's lighting (non-allocating raw form; reused every frame, stringified only in getStats()). */
@@ -2586,6 +2591,7 @@ export class Renderer3D {
     }
     this.lampPoolMesh = this.createLampPoolMesh();
     this.scene.add(this.lampPoolMesh);
+    this.scene.add(this.streetGlow.mesh);
 
     const tileGeo = new THREE.PlaneGeometry(0.96, 0.96);
     tileGeo.rotateX(-Math.PI / 2);
@@ -2734,12 +2740,12 @@ varying vec3 vColor;
 void main() {
   float d = length(vUv * 2.0 - 1.0);
   if (d >= 1.0) discard;
-  // Subtle inverse-square core + restrained tail so powered street lamps cast grounded pools on pavement
-  // without washing out roads or competing with lit building windows.
+  // Bright core plus a soft skirt: the pool still reads at mid zoom, but the skirt stays low enough that
+  // neighbouring pools never sum into an amber blanket.
   float r = 1.0 - d;
-  float core = r * r * r * r * r;
-  float tail = r * r * r;
-  float falloff = (core * 0.16 + tail * 0.042) * smoothstep(1.0, 0.55, d);
+  float core = r * r * r * r;
+  float tail = r * r;
+  float falloff = (core * 0.3 + tail * 0.07) * smoothstep(1.0, 0.7, d);
   float visFade = smoothstep(0.05, 0.15, uNight);
   vec3 col = vColor * (falloff * uNight * visFade);
   gl_FragColor = vec4(col, 1.0);
@@ -2769,7 +2775,7 @@ void main() {
       this._tmpNorm.set(p.nx[i], p.ny[i], p.nz[i]);
       this._tmpQuat.setFromUnitVectors(_UP, this._tmpNorm);
       this._tmpPos.set(p.x[i], p.y[i], p.z[i]);
-      const d = p.diameter[i] * 0.74;
+      const d = p.diameter[i] * LAMP_POOL_SPREAD;
       this._tmpScale.set(d, 1, d);
       this._tmpMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
       this.lampPoolMesh.setMatrixAt(i, this._tmpMat);
@@ -2784,6 +2790,12 @@ void main() {
     if (this.lampPoolColorAttr) this.lampPoolColorAttr.needsUpdate = true;
     this.lastLampPoolCount = n;
     this.lastLampPoolsTruncated = result.truncated;
+    // The wash between the pools follows the same roads and power state, so it rebuilds with them.
+    this.streetGlow.rebuild(state.tiles, (surface, x, z) =>
+      surface === 'bridge'
+        ? getRoadDeckHeightAt(mesh, state.tiles, x, z, 'bridge') + 0.03
+        : groundHeightAt(mesh, state.tiles, x, z) + ROAD_LIFT + 0.028
+    );
     this.lastLampPoolRebuildMs = performance.now();
   }
 
@@ -3009,6 +3021,7 @@ void main() {
     }
     this.dynamic.dispose();
     this.weather.dispose();
+    this.streetGlow?.dispose();
     this.lampPoolMesh.geometry.dispose();
     (this.lampPoolMesh.material as THREE.Material).dispose();
     this.miracleTileMesh.geometry.dispose();
@@ -3688,6 +3701,7 @@ void main() {
     if (cam.zoom < TREE_LOD_ZOOM * 0.92) this.shadowFarTexel = true;
     else if (cam.zoom > TREE_LOD_ZOOM * 1.08) this.shadowFarTexel = false;
     this.lampPoolMesh.visible = nf > 0.05;
+    this.streetGlow.mesh.visible = nf > 0.3;
     if (nf > 0.05 && this.lampPoolsDirty) {
       // Coalesce rebuilds while chunk jobs are still pending (initial load / bulk edits rebuild a chunk most
       // frames): at most one per LAMP_POOL_REBUILD_MIN_MS then. Once the queue drains, the next frame rebuilds
