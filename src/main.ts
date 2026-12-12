@@ -1,6 +1,9 @@
 import { openArchitectureCatalog } from './ui/architectureCatalog.ts';
 import { canLotRedesign, describeLotDesign } from './render3d/buildings/designCatalog.ts';
 import { getMultiTileSize } from './sim/constants.ts';
+// [feat-worldgen-terraform]
+import { isSculptTool } from './sim/terraformBrushes.ts';
+// [/feat-worldgen-terraform]
 import { effectiveDesignSeed } from './sim/designSeed.ts';
 import { tileStyleEra } from './render/styleEra.ts';
 import { openLotDesignPicker } from './ui/lotDesignPicker.ts';
@@ -1282,6 +1285,19 @@ function toolCursor(): string {
   return activeTool === 'inspect' ? 'help' : 'crosshair';
 }
 
+// [feat-worldgen-terraform] Sculpt brush sliders (width in tiles, strength in percent) -> the world's brush settings.
+function syncSculptBrushFromSliders(): void {
+  const radius = document.getElementById('sculpt-radius') as HTMLInputElement | null;
+  const strength = document.getElementById('sculpt-strength') as HTMLInputElement | null;
+  if (!radius || !strength) return;
+  state.setSculptBrush(Number(radius.value), Number(strength.value) / 100);
+  const rOut = document.getElementById('sculpt-radius-out');
+  const sOut = document.getElementById('sculpt-strength-out');
+  if (rOut) rOut.textContent = String(state.sculptRadius);
+  if (sOut) sOut.textContent = String(Math.round(state.sculptStrength * 100));
+}
+// [/feat-worldgen-terraform]
+
 function selectTool(tool: ToolId): void {
   if (activeThemeParkStamp) activeThemeParkStamp = null;
   if (activeCustomCoasterStamp) activeCustomCoasterStamp = null;
@@ -1291,6 +1307,9 @@ function selectTool(tool: ToolId): void {
   if (curvePendingStart !== null && tool !== activeTool) cancelPointerGestures(false);
   if (tool !== activeTool) state.resetActiveDecreeRotation();
   activeTool = tool;
+  // [feat-worldgen-terraform] a sculpt brush starts with whatever the width and strength sliders show
+  if (isSculptTool(tool)) syncSculptBrushFromSliders();
+  // [/feat-worldgen-terraform]
   // Close any open rail flyout popover so the active tool banner & R hotkey are immediately unblocked.
   for (const pop of document.querySelectorAll<HTMLElement & { hidePopover?: () => void }>('.rail-flyout[popover="auto"]')) {
     try {
@@ -1612,6 +1631,15 @@ document.getElementById('build-toolbar')!.addEventListener('click', (e) => {
   }
   selectTool(toolAfterButtonClick(activeTool, tid));
 });
+
+// [feat-worldgen-terraform]
+for (const id of ['sculpt-radius', 'sculpt-strength']) {
+  document.getElementById(id)?.addEventListener('input', () => {
+    syncSculptBrushFromSliders();
+    updatePreview();
+  });
+}
+// [/feat-worldgen-terraform]
 
 document.getElementById('brush-size-toolbar')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-brush-size]');

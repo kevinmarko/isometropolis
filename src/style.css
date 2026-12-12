@@ -4487,3 +4487,29 @@ dialog:modal {
 .ac-card.seen {
   background: rgba(123, 224, 138, 0.07);
 }
+
+/* [feat-worldgen-terraform] new-world picker cards with map thumbnails, and the sculpt brush sliders */
+.preset-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.preset-thumb {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 5px;
+  background: #0b1220;
+  image-rendering: pixelated;
+}
+.preset-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sculpt-sliders input[type='range'] {
+  width: 100%;
+}
+/* [/feat-worldgen-terraform] */

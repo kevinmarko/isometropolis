@@ -21,6 +21,9 @@ import {
   WorldContext,
 } from '../types.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
+// [feat-worldgen-terraform]
+import { finalizePresetMap, getPresetLayout } from './mapPresetLayouts.ts';
+// [/feat-worldgen-terraform]
 import {
   createDefaultDemographics,
   createDefaultMigration,
@@ -118,9 +121,17 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
       { x: sp(64), y: sp(22) },
       { x: sp(42), y: sp(66) },
     ],
+    // [feat-worldgen-terraform] the real capitals of these come from their layout (mapPresetLayouts.ts)
+    alpine_fjord: [],
+    river_delta: [],
+    twin_peninsula: [],
+    // [/feat-worldgen-terraform]
   };
 
-  const spawns = presetSpawns[preset];
+  // [feat-worldgen-terraform]
+  const layout = getPresetLayout(preset, seed);
+  const spawns = layout ? layout.spawns : presetSpawns[preset];
+  // [/feat-worldgen-terraform]
   const baseFreq = 0.06 / Math.sqrt(scale);
 
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -151,8 +162,11 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
           height = Math.max(height, 0.42);
         }
       } else if (preset === 'archipelago_realms') {
-        const islandRad = 15 * scale;
-        height -= 0.14;
+        // [feat-worldgen-terraform] tuned: smaller islands and a lower sea floor keep the three realms on their own
+        // islands (they used to merge into one landmass), the capital sits closer to its shore.
+        const islandRad = 13 * scale;
+        height -= 0.17;
+        // [/feat-worldgen-terraform]
         for (const s of spawns) {
           const ds = dist(x, y, s.x, s.y);
           if (ds < islandRad) {
@@ -165,10 +179,28 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
         height = height + 0.06 - channel * 0.52;
       } else if (preset === 'volcanic_caldera') {
         height += 0.05;
-        const calderaRad = 9 * scale;
-        if (centerDist < calderaRad) {
-          height += (1 - centerDist / calderaRad) * 0.55;
+        // [feat-worldgen-terraform] tuned: a ring-shaped rim (it used to be a solid cone with lava on the summit)
+        // with three passes cut through it and a flat crater floor inside, so the crater can be reached and used.
+        const rr = centerDist / scale;
+        let rim = Math.exp(-Math.pow((rr - 8.5) / 2.4, 2));
+        const ang = Math.atan2(y - half, x - half);
+        let pass = 0;
+        for (let k = 0; k < 3; k++) {
+          let da = Math.abs(ang - (Math.PI / 2 + k * ((Math.PI * 2) / 3)));
+          if (da > Math.PI) da = Math.PI * 2 - da;
+          pass = Math.max(pass, Math.exp(-Math.pow((da * rr) / 1.9, 2)));
         }
+        rim *= 1 - 0.88 * pass;
+        height += rim * 0.5;
+        if (rr < 7.2) {
+          const floor = 1 - Math.min(1, Math.max(0, (rr - 3.4) / 3.8));
+          height = height * (1 - floor * 0.85) + 0.45 * (floor * 0.85);
+        }
+        // [/feat-worldgen-terraform]
+      } else if (layout) {
+        // [feat-worldgen-terraform] alpine_fjord, river_delta, twin_peninsula
+        height = layout.shape(x, y, height);
+        // [/feat-worldgen-terraform]
       }
 
       let elevation: ElevationLevel = 1;
@@ -217,7 +249,7 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
       }
 
       if (preset === 'volcanic_caldera' && centerDist < 3.3 * scale) {
-        elevation = 4;
+        elevation = 2; // [feat-worldgen-terraform] was 4: the lake now sits in the crater floor, not on a summit
         terrain = 'lava';
         resourceNode = 'none';
         resourceAmount = 0;
@@ -346,6 +378,10 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
       tiles[bayY][pierX].terrain = 'sand';
     }
   });
+
+  // [feat-worldgen-terraform] coastline near every capital and a route between capitals (new + tuned presets only)
+  finalizePresetMap(preset, tiles, spawns);
+  // [/feat-worldgen-terraform]
 
   seedAncientRuins(tiles, spawns, seed);
 

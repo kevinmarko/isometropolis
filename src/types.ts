@@ -484,7 +484,13 @@ export type ToolId =
   | 'civ_grand_hotel'
   | 'level_terrain'
   | 'smooth_slope'
-  | 'carve_river';
+  | 'carve_river'
+  // [feat-worldgen-terraform]
+  | 'sculpt_river'
+  | 'sculpt_cliff'
+  | 'sculpt_beach'
+  | 'sculpt_smooth';
+  // [/feat-worldgen-terraform]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -609,7 +615,12 @@ export type MapPreset =
   | 'living_pantheon'
   | 'archipelago_realms'
   | 'twin_continents'
-  | 'volcanic_caldera';
+  | 'volcanic_caldera'
+  // [feat-worldgen-terraform]
+  | 'alpine_fjord'
+  | 'river_delta'
+  | 'twin_peninsula';
+  // [/feat-worldgen-terraform]
 
 export interface Coord {
   x: number;

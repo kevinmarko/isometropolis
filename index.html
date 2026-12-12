@@ -866,6 +866,23 @@
                   <button type="button" data-tool="summon_avatar" aria-pressed="false" title="Divine Avatar (L)"><span class="t-ico">🪽</span><span class="t-lbl">Avatar</span></button>
                 </div>
               </details>
+              <!-- [feat-worldgen-terraform] Sculpt brushes: width and strength sliders drive all four -->
+              <details class="smart-subpalette">
+                <summary>🎨 Sculpt Brushes (4)</summary>
+                <div class="density-picker-card sculpt-sliders">
+                  <label class="density-picker-lbl" for="sculpt-radius">Brush width <output id="sculpt-radius-out">3</output> tiles</label>
+                  <input type="range" id="sculpt-radius" min="1" max="8" step="1" value="3" aria-label="Sculpt brush width in tiles" />
+                  <label class="density-picker-lbl" for="sculpt-strength">Strength <output id="sculpt-strength-out">60</output>%</label>
+                  <input type="range" id="sculpt-strength" min="10" max="100" step="5" value="60" aria-label="Sculpt brush strength in percent" />
+                </div>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Sculpt brushes" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="sculpt_river" aria-pressed="false" title="Drag a river as wide as the brush (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">River</span></button>
+                  <button type="button" data-tool="sculpt_cliff" aria-pressed="false" title="Raise a sheer ledge left of your drag, or a mesa on one click (12⚡)"><span class="t-ico">🧗</span><span class="t-lbl">Cliff</span></button>
+                  <button type="button" data-tool="sculpt_beach" aria-pressed="false" title="Turn the shore into sand and fill shallows (6⚡)"><span class="t-ico">🏖️</span><span class="t-lbl">Beach+</span></button>
+                  <button type="button" data-tool="sculpt_smooth" aria-pressed="false" title="Ease steep steps without moving the shoreline (6⚡)"><span class="t-ico">〰️</span><span class="t-lbl">Smooth+</span></button>
+                </div>
+              </details>
+              <!-- [/feat-worldgen-terraform] -->
               <details class="smart-subpalette">
                 <summary>🌋 Wrath &amp; Mythic Bosses (7)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Wrath and mythic bosses" aria-controls="city-canvas" class="tool-group">

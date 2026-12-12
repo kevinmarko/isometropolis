@@ -133,6 +133,10 @@ function historyAgoLabel(s: HistorySample, nowTick: number): string {
 }
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { WorldState } from '../sim/engine.ts';
+// [feat-worldgen-terraform]
+import { createWorldMap } from '../sim/mapGen.ts';
+import { MAP_PRESET_INFO, MAP_PRESET_ORDER, previewPixels } from '../sim/mapPresetInfo.ts';
+// [/feat-worldgen-terraform]
 import {
   DEITY_ASPECT_DEFS,
   DEITY_ASPECT_ORDER,
@@ -321,6 +325,50 @@ export interface ModalsDependencies {
 
 /** The World dialog's "Rival civilizations" choice for newly generated maps; kept while the page is open. */
 let newWorldRivals = true;
+// [feat-worldgen-terraform] New-world picker: the thumbnails and the world you start share one seed, so what you see is what you get.
+let pickerSeed = Math.floor(Date.now() % 100000);
+const PREVIEW_PX = 64;
+const presetPreviewCache = new Map<string, Uint8ClampedArray>();
+function presetPreview(preset: MapPreset): Uint8ClampedArray {
+  const key = `${preset}:${pickerSeed}`;
+  let px = presetPreviewCache.get(key);
+  if (!px) {
+    const map = createWorldMap(preset, pickerSeed);
+    px = previewPixels(map.tiles, map.spawns, PREVIEW_PX);
+    presetPreviewCache.set(key, px);
+  }
+  return px;
+}
+function renderPresetCards(): string {
+  return MAP_PRESET_ORDER.map((id) => {
+    const info = MAP_PRESET_INFO[id];
+    return `<button type="button" class="secondary-btn preset-card" data-preset="${id}" title="${esc(info.blurb)}">
+      <canvas class="preset-thumb" width="${PREVIEW_PX}" height="${PREVIEW_PX}" data-preset-thumb="${id}" aria-hidden="true"></canvas>
+      <span class="preset-card-text"><strong>${info.icon} ${esc(info.label)}</strong><span class="insp-k">${esc(info.blurb)}</span></span>
+    </button>`;
+  }).join('');
+}
+/** Paint the thumbnails one per timer tick, so opening the dialog never freezes on seven map generations at once. */
+function paintPresetThumbs(root: ParentNode): void {
+  const canvases = [...root.querySelectorAll<HTMLCanvasElement>('canvas[data-preset-thumb]')];
+  let i = 0;
+  const step = (): void => {
+    const cv = canvases[i++];
+    if (!cv || !cv.isConnected) return;
+    const ctx2d = cv.getContext('2d');
+    if (ctx2d) {
+      const px = presetPreview(cv.dataset.presetThumb as MapPreset);
+      ctx2d.putImageData(new ImageData(new Uint8ClampedArray(px), PREVIEW_PX, PREVIEW_PX), 0, 0);
+    }
+    setTimeout(step, 0);
+  };
+  setTimeout(step, 0);
+}
+function rerollPickerSeed(): void {
+  pickerSeed = (pickerSeed * 7919 + 104729 + Math.floor(Date.now() % 997)) % 100000;
+  presetPreviewCache.clear();
+}
+// [/feat-worldgen-terraform]
 
 export class ModalsController {
   private pantheonDialog = document.getElementById('pantheon-dialog') as HTMLDialogElement;
@@ -4129,11 +4177,9 @@ export class ModalsController {
         </label>
         <div class="preset-grid">
           <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
-          <button type="button" class="secondary-btn" data-preset="living_pantheon">🏛️ Pantheon Valley (Bustling Start)</button>
-          <button type="button" class="secondary-btn" data-preset="archipelago_realms">🏝️ Sunlit Archipelago</button>
-          <button type="button" class="secondary-btn" data-preset="twin_continents">🌉 Twin Continents</button>
-          <button type="button" class="secondary-btn" data-preset="volcanic_caldera">🌋 Caldera of Fire</button>
+          ${renderPresetCards() /* [feat-worldgen-terraform] picker with map thumbnails */}
         </div>
+        <button type="button" id="btn-reroll-world-seed" class="mini-btn" style="margin-top:6px;" title="Roll a new map shape for every preset">🎲 New map shapes</button>
       </section>
 
     `;
@@ -4223,13 +4269,22 @@ export class ModalsController {
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const preset = btn.dataset.preset as MapPreset;
-        const seed = Math.floor(Date.now() % 100000);
+        const seed = pickerSeed; // [feat-worldgen-terraform] the seed the thumbnail showed
         const next = new WorldState(preset, seed, false, { rivals: newWorldRivals });
         next.setYearLengthTicks(keepYearLength);
+        rerollPickerSeed(); // [feat-worldgen-terraform] next time the picker opens it shows fresh shapes
         this.deps.replaceState(next, preset);
         void closeTopLayer(this.worldDialog);
       });
     });
+
+    // [feat-worldgen-terraform]
+    paintPresetThumbs(this.worldBody);
+    document.getElementById('btn-reroll-world-seed')?.addEventListener('click', () => {
+      rerollPickerSeed();
+      paintPresetThumbs(this.worldBody);
+    });
+    // [/feat-worldgen-terraform]
 
     this.wireSavedGames();
   }
