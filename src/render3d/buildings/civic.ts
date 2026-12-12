@@ -785,6 +785,7 @@ function buildMayorsManor(lot: Lot): void {
 }
 
 function buildHospital(lot: Lot): void {
+  lot.f.plain = true; // white walls and the red cross are how a player spots it
   const { f, hu, hv, era, level, lit, abandoned, damaged } = lot;
   const s = f.b.s;
   const boarded = abandoned || damaged;

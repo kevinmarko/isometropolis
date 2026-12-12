@@ -906,6 +906,7 @@ function buildSchoolMediterranean(lot: Lot): void {
 
 /** 6. Beaux-Arts Pavilion Hospital: limestone wings, central copper-domed pavilion, mansard end-blocks & emergency drive. */
 function buildHospitalBeauxArts(lot: Lot): void {
+  lot.f.plain = true;
   const c = mkC(lot, 113);
   const { f, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.concrete[2]), curb: wc(P.limestone[1]), h: 0.008 });
@@ -967,6 +968,7 @@ function buildHospitalBeauxArts(lot: Lot): void {
 
 /** 7. Art Deco Medical Center: stepped buff-limestone setback tower, bronze spandrels, rooftop helipad & emergency bay. */
 function buildHospitalArtDeco(lot: Lot): void {
+  lot.f.plain = true;
   const c = mkC(lot, 127);
   const { f, s, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.concrete[2]), curb: wc(BUFF_LIME), h: 0.008 });
@@ -1042,6 +1044,7 @@ function buildHospitalArtDeco(lot: Lot): void {
 
 /** 8. Alpine Sun-Terrace Sanatorium: crisp white cantilevered balconies, teal glazed stair core & framed healing roof garden. */
 function buildHospitalSanatorium(lot: Lot): void {
+  lot.f.plain = true;
   const c = mkC(lot, 131);
   const { f, s, g, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.paving), curb: wc(P.white), h: 0.008 });
@@ -1112,6 +1115,7 @@ function buildHospitalSanatorium(lot: Lot): void {
 
 /** 9. Glass Atrium Medical Tower: reflective curtain-wall tower over cantilevered podium, crimson ER canopy & rooftop helipad. */
 function buildHospitalGlass(lot: Lot): void {
+  lot.f.plain = true;
   const c = mkC(lot, 137);
   const { f, s, g, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.concrete[1]), curb: wc(P.steel), h: 0.008 });
@@ -1188,6 +1192,7 @@ function buildHospitalGlass(lot: Lot): void {
 
 /** 10. Collegiate Brick Infirmary: gabled rust-brick wards, glazed solarium conservatory & herb garden courtyard. */
 function buildHospitalBrickInfirmary(lot: Lot): void {
+  lot.f.plain = true;
   const c = mkC(lot, 139);
   const { f, s, g, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(P.paving), curb: wc(P.limestone[2]), h: 0.008 });
@@ -2281,6 +2286,7 @@ function buildSchoolJapanese(lot: Lot): void {
 
 /** 27. Nordic Biophilic Healing Pavilion Hospital: cedar fins, warm glass conservatory atrium, lush healing roof garden, skylight monitor & helipad. */
 function buildHospitalNordic(lot: Lot): void {
+  lot.f.plain = true;
   const c = mkC(lot, 227);
   const { f, s, g, m, e, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const lime = wc(BUFF_LIME), white = wc(P.white), cedar = wc(CEDAR), turf = wc(TURF_ROOF);

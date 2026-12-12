@@ -3453,9 +3453,10 @@ function buildQuay(lot: Lot): void {
   const seed = lot.tx * 97 + lot.ty * 31;
 
   // Inset apron strictly inside ±(hu - 0.014) so zero Z-fighting with terrain3d seawall (±0.500) & coping (±0.512)
-  pad(f, -hu + 0.014, -hv + 0.014, hu - 0.014, hv - 0.014, wc(P.paving), 0, 0.014);
+  // one warm brick promenade for the whole waterfront (saturated, so the per-lot ground grade leaves it alone)
+  pad(f, -hu + 0.014, -hv + 0.014, hu - 0.014, hv - 0.014, wc(rgb('#cfa474')), 0, 0.014);
   const deckY = groundPlaza(f, -hu + 0.075, -hv + 0.075, hu - 0.075, hv - 0.075, 0.014, {
-    col: wc(rgb('#cbb694')),
+    col: wc(rgb('#bc805a')),
     curb: wc(P.limestone[1]),
     h: 0.008,
   });
@@ -3491,7 +3492,7 @@ function buildQuay(lot: Lot): void {
     {
       const [su0, sv0] = at(-0.4, 0.2);
       const [su1, sv1] = at(0.4, 0.2 + 0.012);
-      f.rbox(f.b.s, Math.min(su0, su1), Math.min(sv0, sv1), Math.max(su0, su1), Math.max(sv0, sv1), deckY, 0.003, wc(rgb('#b79f7c')));
+      f.rbox(f.b.s, Math.min(su0, su1), Math.min(sv0, sv1), Math.max(su0, su1), Math.max(sv0, sv1), deckY, 0.003, wc(rgb('#e8cd96')));
     }
     if (!boarded) {
       const lampT = r(10 + d) > 0.5 ? 0.3 : -0.3;
@@ -3550,7 +3551,7 @@ function buildQuay(lot: Lot): void {
         yardBed(lot, bu0, bv0, bu1, bv1, deckY, 3, 967 + d);
       }
       const [pu0, pv0, pu1, pv1] = span(0.44, 0.465, -0.4, 0.4);
-      yardPaint(f, pu0, pv0, pu1, pv1, deckY, wc(rgb('#a98d68')));
+      yardPaint(f, pu0, pv0, pu1, pv1, deckY, wc(rgb('#8f5b42')));
     }
 
     // coiled mooring rope and a lifebuoy stand at the water's edge

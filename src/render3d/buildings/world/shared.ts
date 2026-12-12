@@ -8,7 +8,7 @@
  */
 import type { GeoBatch, RGB, V3 } from '../../geoKit.ts';
 import { mix, rgb, shade } from '../../geoKit.ts';
-import { FLOOR_H, Frame, Lot, MARGIN, hash01, hasLod, weatherCol } from '../kit.ts';
+import { FLOOR_H, Frame, Lot, MARGIN, cityWall, hash01, hasLod, weatherCol } from '../kit.ts';
 
 export type Pt2 = [number, number];
 
@@ -101,6 +101,8 @@ export function emitLoft(
   capE = 0
 ): void {
   const n = bot.length;
+  // tall-enough bands are wall massing even though each facet is narrow (round towers, stepped bands)
+  if (bat === f.b.s && !e && y1 - y0 >= 0.03) sideCol = cityWall(f, sideCol);
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     const b0 = bot[i];
@@ -403,7 +405,7 @@ export function emitCurtainRingStack(
   masonry = false
 ): number {
   const { nBands, bandH, spH } = curtainBands(totalH, bands, masonry);
-  const effectiveSpandrel = contrastSpandrel(spandrelCol, glassCol);
+  const effectiveSpandrel = cityWall(f, contrastSpandrel(spandrelCol, glassCol));
 
   let anyLit = false;
 

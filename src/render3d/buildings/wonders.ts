@@ -32,6 +32,7 @@ import {
   shade,
   waterfrontGangway,
   weatherCol,
+  keepColours,
 } from './kit.ts';
 import {
   BRICK,
@@ -933,9 +934,9 @@ function buildWorldTreeSanctum(lot: Lot): void {
 }
 
 export const WONDER_BUILDERS: Record<WonderStructureType, (lot: Lot) => void> = {
-  wonder: buildWonder,
-  solar_colossus: buildSolarColossus,
-  poseidon_harbor: buildPoseidonHarbor,
-  titan_foundry: buildTitanFoundry,
-  world_tree_sanctum: buildWorldTreeSanctum,
+  wonder: keepColours(buildWonder),
+  solar_colossus: keepColours(buildSolarColossus),
+  poseidon_harbor: keepColours(buildPoseidonHarbor),
+  titan_foundry: keepColours(buildTitanFoundry),
+  world_tree_sanctum: keepColours(buildWorldTreeSanctum),
 };

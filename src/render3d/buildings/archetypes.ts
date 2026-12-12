@@ -62,6 +62,8 @@ import {
   gardenPool,
   lawn,
   emitFrontageProp,
+  glassTint,
+  cityRoof,
 } from './kit.ts';
 import { groundRect } from './homeVariants.ts';
 
@@ -132,7 +134,6 @@ function upperRow(base: number, shop: boolean, k: number): number {
 /* Glass curtain-wall office                                                                   */
 /* ------------------------------------------------------------------------------------------ */
 const CW_SPANDREL = rgb('#33404b');
-const CW_GLASS: RGB[] = [rgb('#7fa7b6'), rgb('#6f98ad'), rgb('#8fb4bf'), rgb('#7a9fb8')];
 const CW_TOP = rgb('#c6dbe2');
 const CW_BOT = rgb('#5f7d8c');
 const CW_FIN = rgb('#d9dfe3');
@@ -187,7 +188,7 @@ function curtainVolume(
     }
   }
   // slim aluminium crown band
-  f.rbox(f.b.m, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, y + h - 0.012, 0.014, CW_FIN);
+  f.rbox(f.b.m, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, y + h - 0.012, 0.014, CW_FIN, { top: cityRoof(f, P.flatRoof[2]) });
   return y + h;
 }
 
@@ -207,7 +208,7 @@ export function buildGlassOffice(lot: Lot): void {
   const floors = Math.max(7, Math.min(20, Math.round(7 + 12 * core), 6 + level * 3 + density * 2 + (area >= 4 ? 4 : 0)));
   const u0 = -hu + MARGIN + 0.02, u1 = hu - MARGIN - 0.02, v0 = -hv + MARGIN + 0.02, v1 = hv - MARGIN - 0.02;
   const seed = lot.tx * 59 + lot.ty * 7;
-  const tint = tintCol(lot, pick(CW_GLASS, r(410)), 411, 0.9);
+  const tint = tintCol(lot, glassTint(f.cx, f.cz), 411, 0.95);
 
   // 1. Lobby: dark recessed glass box under an overhanging slab carried on pilotis
   const lobbyH = FLOOR_H * 1.6;
@@ -1604,7 +1605,7 @@ export function buildPodiumTower(lot: Lot): void {
     shop: true, awning: null, cornice: true, parapet: true, clutter: false,
   }, seed);
   arcadeFront(f, u0, u1, v1, 0.008, FLOOR_H * 1.5 - 0.03, 0.05, Math.max(3, Math.round((u1 - u0) / 0.16)), shade(stone, 1.02), wc(P.limestone[1]));
-  const tint = tintCol(lot, pick(CW_GLASS, r(1933)), 1934, 0.9);
+  const tint = tintCol(lot, glassTint(f.cx, f.cz), 1934, 0.95);
   const tFl = floors - 3;
   const tiers = tFl >= 12 ? [0.55, 0.28, 0.17] : [0.65, 0.35];
   const insets = [0.08, 0.15, 0.21];

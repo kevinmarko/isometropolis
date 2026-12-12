@@ -11,6 +11,7 @@ import { HOME_DESIGNS } from './homes.ts';
 import { MORE_DESIGNS } from './moreDesigns.ts';
 import { MORE_HOME_DESIGNS } from './moreHomes.ts';
 import { OFFICE_DESIGNS } from './offices.ts';
+import { keepColours } from '../kit.ts';
 import { stratifiedIndex } from '../spatialVariety.ts';
 import type { RealWorldDesign } from './types.ts';
 
@@ -24,7 +25,7 @@ export const REAL_WORLD_DESIGNS: readonly RealWorldDesign[] = [
   ...CIVIC_DESIGNS,
   ...MORE_DESIGNS,
   ...COMMERCIAL_INDUSTRIAL_REAL_WORLD,
-];
+].map((d) => ({ ...d, build: keepColours(d.build) }));
 
 /** Share of eligible lots that take a real-world look; the rest keep the earlier designs. */
 export const REAL_WORLD_SHARE = 0.35;

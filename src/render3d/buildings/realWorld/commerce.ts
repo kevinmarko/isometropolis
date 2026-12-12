@@ -938,6 +938,7 @@ function bankRoof(c: Ctx, u0: number, v0: number, u1: number, v1: number, y: num
 function buildWalledBank(lot: Lot): void {
   const c = ctx(lot, 103);
   const { f, s, m, hu, hv, wc } = c;
+  f.plain = true; // a stone monument: its walls, roof and floodlit trim keep the authored colours
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
 
   const u0 = -hu + 0.055, u1 = hu - 0.055, v0 = -hv + 0.055, v1 = hv - 0.095;
