@@ -48,6 +48,7 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { solarGarden, windTurbine } from './dressing.ts';
 
 // ------------------------------------------------------------------ SOLARPUNK PALETTE (all tones >22% lum)
 
@@ -485,6 +486,7 @@ export function buildSolarTimberCottage(lot: Lot): void {
   }
 
   emitSolarLantern(f, bu1 - 0.02, Math.min(hv - 0.034, v1 - 0.016), 0.010, 0.072, on);
+  solarGarden(lot);
 }
 
 /**
@@ -560,6 +562,8 @@ export function buildSolarGreenhouseMarket(lot: Lot): void {
   }
   emitSolarLantern(f, -bw * 0.14, Math.min(hv - 0.034, bv1 + 0.048), 0.010, 0.072, on);
   emitSolarLantern(f, bw * 0.14, Math.min(hv - 0.034, bv1 + 0.048), 0.010, 0.072, on);
+  solarGarden(lot);
+  if (lot.hu < 0.9) windTurbine(lot.f, -lot.hu + 0.045, lot.hv - 0.05);
 }
 
 /**
@@ -628,6 +632,7 @@ export function buildSolarBambooCafe(lot: Lot): void {
     emitPlanterBalcony(f, canU1 - (canU1 - canU0) * 0.36, canV1 - 0.048, canU1 - 0.016, canV1 - 0.012, yDeck + 0.002, terra, wc(LEAF_SUNLIT), seed + 29);
   }
   emitSolarLantern(f, 0, Math.min(hv - 0.034, canV1 - 0.022), yDeck, 0.066, on);
+  solarGarden(lot);
 }
 
 /**
@@ -731,6 +736,8 @@ export function buildSolarEarthshipVilla(lot: Lot): void {
   void w;
   void d;
   emitSolarLantern(f, bu1 - 0.03, bv1 - 0.03, y1 + 0.028, 0.058, on);
+  solarGarden(lot);
+  if (lot.hu < 0.9) windTurbine(lot.f, -lot.hu + 0.045, lot.hv - 0.05);
 }
 
 // ================================================================== D2 MEDIUM DENSITY (6 BUILDERS)
@@ -798,6 +805,8 @@ export function buildSolarHangingGardenBlock(lot: Lot): void {
   const pergU1 = bu0 + bw * 0.50;
   const pergV1 = bv0 + (bv1 - bv0) * 0.48;
   emitSolarPergola(f, bu0 + 0.026, bv0 + 0.026, pergU1, pergV1, yTop + 0.020, 0.066, spruce, wc(SOLAR_PV));
+  solarGarden(lot);
+  if (lot.hu < 0.9) windTurbine(lot.f, -lot.hu + 0.045, lot.hv - 0.05);
 }
 
 /**
@@ -862,6 +871,8 @@ export function buildSolarGeodesicHall(lot: Lot): void {
   f.cyl(s, cu, yHall + 0.020, cv, domeR * 1.06, 0.028, cream, 12, domeR * 1.04, cream);
   const yApex = emitGeodesicDome(f, cu, cv, yHall + 0.050, domeR, 0.88, boarded ? rgb('#27353d') : glass, bronze, on, 0.148, 10, 4);
   emitSpireBeacon(f, cu, cv, yApex + 0.006, 0.009, 0.020, on, BEACON_GOLD);
+  solarGarden(lot);
+  if (lot.hu < 0.9) windTurbine(lot.f, -lot.hu + 0.045, lot.hv - 0.05);
 }
 
 /**
@@ -952,6 +963,8 @@ export function buildSolarBotanicArcade(lot: Lot): void {
     f.prismU(f.b.g, cu0, cu1, cv0, cv1, yTop + 0.018 + cH + 0.012, 0.056, gCol, shade(gCol, 0.92));
     f.rbox(f.b.m, cu0 - 0.004, (cv0 + cv1) * 0.5 - 0.006, cu1 + 0.004, (cv0 + cv1) * 0.5 + 0.006, yTop + 0.018 + cH + 0.068, 0.008, wc(BRONZE_WARM));
   }
+  solarGarden(lot);
+  if (lot.hu < 0.9) windTurbine(lot.f, -lot.hu + 0.045, lot.hv - 0.05);
 }
 
 /**
@@ -1023,6 +1036,8 @@ export function buildSolarTerraceCommons(lot: Lot): void {
   const topU1 = bu1 - (tiers - 1) * 0.016;
   emitFramedGardenDeck(f, topU0, bv0, topU1, prevV1, yPrev - 0.002, cream, sunlit, seed + 91, 0.024, 0.016, false);
   emitSolarPergola(f, topU0 + 0.024, bv0 + 0.022, topU1 - 0.024, prevV1 - 0.022, yPrev + 0.014, 0.068, spruce, wc(SOLAR_PV));
+  solarGarden(lot);
+  if (lot.hu < 0.9) windTurbine(lot.f, -lot.hu + 0.045, lot.hv - 0.05);
 }
 
 /**
@@ -1106,6 +1121,8 @@ export function buildSolarTimberCoop(lot: Lot): void {
     );
     emitShedRoof(f, s, wu0 - 0.008, wv0 - 0.006, wu1 + 0.008, wv1 + 0.008, scoopBase + 0.050, scoopBase + 0.128, true, cedar, spruce);
   }
+  solarGarden(lot);
+  if (lot.hu < 0.9) windTurbine(lot.f, -lot.hu + 0.045, lot.hv - 0.05);
 }
 
 /**
@@ -1207,6 +1224,8 @@ export function buildSolarWaterGardenLoft(lot: Lot): void {
   if (iv1 - pavV1 > 0.065 && iu1 - pavU0 > 0.10) {
     emitFramedGardenDeck(f, pavU0, pavV1 + 0.012, iu1, iv1, yTop + 0.004, cream, wc(LEAF_SUNLIT), seed + 53, 0.020, 0.012, true);
   }
+  solarGarden(lot);
+  if (lot.hu < 0.9) windTurbine(lot.f, -lot.hu + 0.045, lot.hv - 0.05);
 }
 
 // ================================================================== D3 LIVING PANTHEON SOLARPUNK TOWERS (10 BUILDERS)
@@ -1227,6 +1246,7 @@ export function buildSolarVerticalForest(lot: Lot): void {
   const leaf = wc(LEAF_EMERALD);
 
   safePad(f, hu, hv, wc(TRAVERTINE));
+  solarGarden(lot);
 
   const maxU = hu - 0.036;
   const maxV = hv - 0.036;
@@ -1315,6 +1335,7 @@ export function buildSolarPantheonDomeTower(lot: Lot): void {
   const leaf = wc(LEAF_EMERALD);
 
   safePad(f, hu, hv, wc(SANDSTONE_WARM));
+  solarGarden(lot);
 
   const maxR = Math.min(hu, hv) - 0.038;
 
@@ -1418,6 +1439,7 @@ export function buildSolarWindSpire(lot: Lot): void {
   const white = rgb('#e4e8ed');
 
   safePad(f, hu, hv, wc(TRAVERTINE));
+  solarGarden(lot);
 
   const maxU = hu - 0.036;
   const maxV = hv - 0.036;
@@ -1557,6 +1579,7 @@ export function buildSolarHangingArcology(lot: Lot): void {
   const sunlit = wc(LEAF_SUNLIT);
 
   safePad(f, hu, hv, wc(SANDSTONE_WARM));
+  solarGarden(lot);
 
   const maxU = hu - 0.036;
   const maxV = hv - 0.036;
@@ -1649,6 +1672,7 @@ export function buildSolarHelixTimberTower(lot: Lot): void {
   const leaf = wc(LEAF_EMERALD);
 
   safePad(f, hu, hv, wc(TRAVERTINE));
+  solarGarden(lot);
 
   const maxR = Math.min(hu, hv) - 0.040;
   const baseR = maxR * 0.74;
@@ -1800,6 +1824,7 @@ export function buildSolarLotusCrownTower(lot: Lot): void {
   const leaf = wc(LEAF_EMERALD);
 
   safePad(f, hu, hv, wc(SANDSTONE_WARM));
+  solarGarden(lot);
 
   const maxR = Math.min(hu, hv) - 0.040;
   const shaftR = maxR * 0.72;
@@ -1954,6 +1979,7 @@ export function buildSolarSolarCanopyTower(lot: Lot): void {
   const leaf = wc(LEAF_EMERALD);
 
   safePad(f, hu, hv, wc(TRAVERTINE));
+  solarGarden(lot);
 
   const maxU = hu - 0.034;
   const maxV = hv - 0.034;
@@ -2062,6 +2088,7 @@ export function buildSolarCascadingOasis(lot: Lot): void {
   const leaf = wc(LEAF_EMERALD);
 
   safePad(f, hu, hv, wc(SANDSTONE_WARM));
+  solarGarden(lot);
 
   const maxU = hu - 0.036;
   const maxV = hv - 0.036;
@@ -2183,6 +2210,7 @@ export function buildSolarBiophilicTwin(lot: Lot): void {
   const sunlit = wc(LEAF_SUNLIT);
 
   safePad(f, hu, hv, wc(TRAVERTINE));
+  solarGarden(lot);
 
   const maxU = hu - 0.036;
   const maxV = hv - 0.036;
@@ -2303,6 +2331,7 @@ export function buildSolarEmeraldSpire(lot: Lot): void {
   const leaf = wc(LEAF_EMERALD);
 
   safePad(f, hu, hv, wc(TRAVERTINE));
+  solarGarden(lot);
 
   const maxR = Math.min(hu, hv) - 0.038;
   const baseR = maxR * 0.78;

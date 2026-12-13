@@ -41,7 +41,6 @@ import {
   cornice,
   detail,
   lampPost,
-  mansard,
   pad,
   pitchedRoof,
   stripedAwning,
@@ -64,6 +63,7 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { parisMansard as mansard, plazaCorners, parisKerb } from './dressing.ts';
 
 // ---------------------------------------------------------------------------
 // Parisian Material Palette (all dark tones lifted > 22% luminance)
@@ -72,8 +72,8 @@ const PARIS_CREAM = rgb('#e8dfcd');
 const PARIS_LIMESTONE = rgb('#e1d5be');
 const PARIS_ASHLAR = rgb('#dfd3bc');
 const PARIS_OCHRE = rgb('#e2bc82');
-const PARIS_ZINC = rgb('#566574');
-const PARIS_SLATE = rgb('#475564');
+const PARIS_ZINC = rgb('#6d8196');
+const PARIS_SLATE = rgb('#63768d');
 const PARIS_EMERALD = rgb('#1b5b41');
 const PARIS_BRASS = rgb('#d6b152');
 const PARIS_SHUTTER = rgb('#3f554d');
@@ -420,6 +420,7 @@ export function buildParisBellevilleRowhouse(lot: Lot): void {
   }
 
   chimneyStack(f, bu0 + (bu1 - bu0) * 0.24, (bv0 + bv1) * 0.5, roofTop - 0.035, 0.052, brick);
+  parisKerb(lot);
 }
 
 /**
@@ -667,6 +668,7 @@ export function buildParisPlaceVosgesPavilion(lot: Lot): void {
   const chOff = Math.max(0.10, (bu1 - bu0) * 0.26);
   chimneyStack(f, (bu0 + bu1) * 0.5 - chOff, (bv0 + bv1) * 0.5, yRoofBase + roofH * 0.72, 0.072, brick);
   chimneyStack(f, (bu0 + bu1) * 0.5 + chOff, (bv0 + bv1) * 0.5, yRoofBase + roofH * 0.72, 0.072, brick);
+  parisKerb(lot);
 }
 
 /**
@@ -943,6 +945,7 @@ export function buildParisBeaubourgLoft(lot: Lot): void {
     f.cyl(met, du, yTop + 0.006, (bv0 + bv1) * 0.5 - 0.02, 0.016, 0.072, ductCols[i], 8);
     f.box(met, du, yTop + 0.078, (bv0 + bv1) * 0.5 - 0.012, 0.032, 0.024, 0.038, ductCols[i]);
   }
+  parisKerb(lot);
 }
 
 /**
@@ -1037,6 +1040,7 @@ export function buildParisAuteuilVilla(lot: Lot): void {
   detail(f, () => {
     emitStrut(f, met, [u2a + 0.01, y2 + 0.028, stepV - 0.012], [u2b - 0.01, y2 + 0.028, stepV - 0.012], 0.0035, IRON_DARK);
   });
+  parisKerb(lot);
 }
 
 /**
@@ -1152,6 +1156,7 @@ export function buildParisTourAlto(lot: Lot): void {
   const green = wc(PARIS_SKY_GREEN);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Flaring chamfered elliptical-octagonal footprint: slim at street, bold and wide near summit!
   const rxTop = Math.min(w * 0.43, lot.hu - 0.035);
@@ -1259,6 +1264,7 @@ export function buildParisTourLandscape(lot: Lot): void {
   const green = wc(PARIS_SKY_GREEN);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   const hw = w * 0.44;
   const hd = d * 0.40;
@@ -1345,6 +1351,7 @@ export function buildParisTourAurore(lot: Lot): void {
   const green = wc(PARIS_SKY_GREEN);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   const hw = w * 0.39;
   const hd = d * 0.32;
@@ -1435,6 +1442,7 @@ export function buildParisTourCB21(lot: Lot): void {
   const silver = wc(CB21_SILVER);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   const rx = Math.min(w * 0.43, lot.hu - 0.03);
   const rz = Math.min(d * 0.43, lot.hv - 0.03);
@@ -1517,6 +1525,7 @@ export function buildParisTourAriane(lot: Lot): void {
   const glass = wc(ARIANE_GLASS);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   const hw = w * 0.37;
   const hd = d * 0.37;
@@ -1587,6 +1596,7 @@ export function buildParisTourAdria(lot: Lot): void {
   const glass = wc(ADRIA_GLASS);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   const hw = w * 0.42;
   const hd = d * 0.34;
@@ -1664,6 +1674,7 @@ export function buildParisTourEgee(lot: Lot): void {
   const silver = wc(EGEE_SILVER);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Twin curved elliptical cylinders separated cleanly left & right along u
   const sep = w * 0.205;
@@ -1763,6 +1774,7 @@ export function buildParisTourSequana(lot: Lot): void {
   const green = wc(PARIS_SKY_GREEN);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Faceted curved boat/sail lens 8-point plan tapering gracefully upward
   const rxBase = Math.min(w * 0.44, lot.hu - 0.03);
@@ -1857,6 +1869,7 @@ export function buildParisTourManhattan(lot: Lot): void {
   const silver = wc(MANHATTAN_SILVER);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Iconic S-curved ribbon 12-vertex plan (strictly decreasing theta order -> outward normals!)
   const rx = Math.min(w * 0.43, lot.hu - 0.03);
@@ -1934,6 +1947,7 @@ export function buildParisTourLink(lot: Lot): void {
   const green = wc(PARIS_SKY_GREEN);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Twin asymmetrical towers (Taller Arche Tower on -u, Shorter Seine Tower on +u) separated by sky-bridge canyon
   const hw = w * 0.44;

@@ -8,7 +8,6 @@ import type { GeoBatch } from '../../geoKit.ts';
 import {
   Frame,
   Lot,
-  P,
   RGB,
   V3,
   WIN_DAY,
@@ -153,7 +152,7 @@ function buildCasaMila(lot: Lot): void {
   const lip = c.col('#e6dabc');
   const atticCol = c.col('#efe9da');
   const iron = c.col('#34302c');
-  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, c.wc(P.paving));
+  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, c.col('#d2c2a2'));
 
   const u0 = -hu + 0.07, u1 = hu - 0.07, v0 = -hv + 0.07, v1 = hv - 0.07;
   const ch = Math.min(u1 - u0, v1 - v0) * 0.24;
@@ -308,7 +307,7 @@ function buildHabitat(lot: Lot): void {
   const top = c.col('#bdb3a0');
   const green = c.col('#5f8f45');
   const frame = c.col('#6d675c');
-  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, c.wc(P.paving));
+  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, c.col('#d2c2a2'));
 
   const u0 = -hu + 0.05, u1 = hu - 0.05, v0 = -hv + 0.05, v1 = hv - 0.05;
   const nx = Math.max(3, Math.min(9, Math.round((u1 - u0) / 0.22)));
@@ -380,7 +379,7 @@ function buildMarinaCity(lot: Lot): void {
   const deck = c.col('#c7bfac');
   const shadow = c.col('#5d574f');
   const cars: RGB[] = ['#c0453a', '#3d6fa8', '#e8e4da', '#3d4a45', '#d8a531'].map((h) => c.col(h));
-  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, c.wc(P.paving));
+  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, c.col('#d2c2a2'));
 
   const R = Math.min(Math.min(hu, hv) * 0.43, 0.34);
   const tall = 1 + (R - 0.215) * 1.6;
@@ -506,7 +505,7 @@ function canalHouse(c: Ctx, ua: number, ub: number, v0: number, v1: number, idx:
   const bricks = ['#8c3a2a', '#5a2c24', '#a4533a', '#3d2f2d', '#7a3226', '#d8ccb0'];
   const wall = c.col(bricks[idx % bricks.length]);
   const white = c.col('#f2ede0');
-  const roofCol = c.col(idx % 2 ? '#4c4e56' : '#8d4f3a');
+  const roofCol = c.col(idx % 2 ? '#4c6c88' : '#a85a40');
   const door = c.col(['#1f4536', '#26303f', '#4a2320'][idx % 3]);
   const um = (ua + ub) / 2, w = ub - ua;
   const fh = 0.092;
@@ -623,7 +622,7 @@ function backGardens(c: Ctx, u0: number, u1: number, n: number, v0: number, v1: 
 function buildAmsterdam(lot: Lot): void {
   const c = ctx(lot);
   const { f, s, hu, hv } = c;
-  pad(f, -hu + 0.012, -hv + 0.012, hu - 0.012, hv - 0.012, c.col('#8f8379'));
+  pad(f, -hu + 0.012, -hv + 0.012, hu - 0.012, hv - 0.012, c.col('#b4a089'));
   const u0 = -hu + 0.045, u1 = hu - 0.045;
   const n = Math.max(3, Math.round((u1 - u0) / 0.22));
   const w = (u1 - u0) / n;
@@ -749,7 +748,7 @@ function shophouse(c: Ctx, ua: number, ub: number, v0: number, v1: number, idx: 
 function buildPeranakan(lot: Lot): void {
   const c = ctx(lot);
   const { f, s, hu, hv } = c;
-  pad(f, -hu + 0.012, -hv + 0.012, hu - 0.012, hv - 0.012, c.wc(P.paving));
+  pad(f, -hu + 0.012, -hv + 0.012, hu - 0.012, hv - 0.012, c.col('#d2c2a2'));
   const u0 = -hu + 0.045, u1 = hu - 0.045;
   const n = Math.max(3, Math.round((u1 - u0) / 0.235));
   const w = (u1 - u0) / n;
@@ -1021,10 +1020,10 @@ function buildMachiya(lot: Lot): void {
   const wood = c.col('#5a3b28');
   const woodDark = c.col('#3f2a1d');
   const plaster = c.col(c.rnd(1) < 0.5 ? '#e9dfc8' : '#d8b98a');
-  const tile = c.col('#585d66');
+  const tile = c.col('#647a92');
   const indigo = c.col(['#3c5fa8', '#a8392f', '#3f7a5c'][Math.floor(c.rnd(2) * 3)]);
   const bamboo = c.col('#c2a66a');
-  pad(f, -hu + 0.012, -hv + 0.012, hu - 0.012, hv - 0.012, c.col('#a49d8f'));
+  pad(f, -hu + 0.012, -hv + 0.012, hu - 0.012, hv - 0.012, c.col('#c4b69a'));
 
   const u0 = -0.4 * k, u1 = 0.4 * k, v0 = -0.04 * k, v1 = 0.36 * k;
   const gTop = Y0 + 0.158 * k, top = gTop + 0.095 * k;

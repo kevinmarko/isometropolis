@@ -39,6 +39,7 @@ import {
   weatherCol,
   windowRows,
 } from './kit.ts';
+import { yardDress, yardPaint, yardShrub } from './industrial.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 
@@ -380,8 +381,8 @@ export function buildOpenPit(lot: Lot): void {
   const { hu, hv, r, era } = lot;
   // before the motor age it is a stone quarry: pale cut faces, ox cart, shear-leg crane, cut blocks
   const ancient = era <= 3;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.gravel), 0, Y0);
-  const top = wc(ancient ? pick([P.limestone[0], P.limestone[2], P.marble[1]], r(4321)) : pick(ROCK_TOP, r(4321)));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a99472')), 0, Y0);
+  const top = wc(ancient ? pick([rgb('#d3ab72'), rgb('#c9b08a'), rgb('#cf9d78')], r(4321)) : pick(ROCK_TOP, r(4321)));
   const riser = wc(shade(top, 0.72));
 
   // terraces: rect k is inset 0.075*k; level k top at hk, from the rim (0.08) down to the floor
@@ -498,7 +499,8 @@ function shard(f: Frame, bat: GeoBatch, u: number, y: number, v: number, tip: V3
 export function buildCrystalRig(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed } = ctx(lot, 113);
   const { hu, hv, r } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#aaa5b2')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#7d7593')), 0, Y0);
+  yardPaint(f, -hu + 0.11, -hv + 0.13, hu - 0.11, -hv + 0.47, Y0, wc(rgb('#968db0')));
   const g = f.b.g;
   const oc = 0.04, ov = -hv + 0.3;
   f.dome(s, oc, Y0, ov, 0.19, wc(rgb('#77727e')), 8, 2, 0.4);
@@ -623,7 +625,8 @@ export function buildBloomery(lot: Lot): void {
 export function buildHammerSmithy(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed } = ctx(lot, 131);
   const { hu, hv, r, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 2 ? P.paving : rgb('#8f877a')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 2 ? rgb('#ac9674') : rgb('#8f8270')), 0, Y0);
+  yardDress(lot, true);
   const sg = lot.waterSides[3] && !lot.waterSides[1] ? -1 : 1;
   const stone = wc(P.limestone[3]);
   const race = millRace(f, hu, hv, sg, stone);
@@ -690,7 +693,11 @@ export function buildHammerSmithy(lot: Lot): void {
 export function buildStarForge(lot: Lot): void {
   const { f, s, m, boarded, lit, wc } = ctx(lot, 139);
   const { hu, hv } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(shade(MARBLE, 0.9)), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#82a35e')), 0, Y0);
+  detail(f, () => {
+    for (const [su, sv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) yardShrub(f, su * (hu - 0.09), sv * (hv - 0.2) - 0.02, Y0, 0.038, wc(rgb(su * sv > 0 ? '#47803a' : '#b45fb0')));
+  });
+  yardPaint(f, -0.07, Math.min(0.12, hv - 0.36) + 0.3, 0.07, hv - 0.04, Y0, wc(MARBLE));
   const marble = wc(MARBLE);
   const gold = wc(GOLD);
 

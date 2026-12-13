@@ -109,6 +109,8 @@ const DARK_RECESS = rgb('#1c222a');
 const COAL_DARK = rgb('#2d3138');
 const WARM_LANTERN = rgb('#fde68a');
 const FORGE_EMBER = rgb('#ea580c');
+/** Fired-clay, brown, moss and slate: pre-modern industry roofs, picked per lot so a district is not one orange. */
+const OLD_ROOFS = [P.terracotta, rgb('#a94f37'), rgb('#9a6a48'), rgb('#6f8268'), rgb('#5d6b7c'), P.terracottaDark];
 
 
 const GATE_ROADS = new Set<string>([
@@ -337,6 +339,131 @@ export function propRail(f: Frame, u0: number, v0: number, u1: number, v1: numbe
 /** Short posts guarding a doorway or a pipe. */
 export function propBollards(f: Frame, pts: [number, number][], y: number, col: RGB): void {
   for (const [u, v] of pts) f.box(f.b.s, u, y, v, 0.012, 0.028, 0.012, col, { top: HAZARD_YELLOW });
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Yard dressing (used across the industry / utility files). Near-view only, never emissive.   */
+/* Layering above a 0.008 pad: paint at +0.0045, planted beds are low kerbed boxes.            */
+/* ------------------------------------------------------------------------------------------ */
+const YARD_KERB = rgb('#d9d2c2');
+const YARD_GRASS = rgb('#5f9a42');
+const YARD_DRY = rgb('#8d7f52');
+const SHRUBS = [rgb('#3f8a38'), rgb('#57a344'), rgb('#2f7438'), rgb('#76a83c')];
+const BLOOMS = [rgb('#e0705a'), rgb('#e8b93c'), rgb('#b45fb0'), rgb('#e58aa8')];
+const CRATES = [rgb('#c0563c'), rgb('#3c7ca8'), rgb('#d39a34'), rgb('#4f8c5c'), rgb('#b98a55')];
+const PAINT_YELLOW = rgb('#e6b93e');
+const PAINT_WHITE = rgb('#e4e1d6');
+
+/** A small rounded bush (15 triangles). */
+export function yardShrub(f: Frame, u: number, v: number, y: number, r: number, col: RGB): void {
+  const s = f.b.s;
+  const at = (i: number, k: number, yy: number): [number, number, number] => {
+    const a = (i / 5) * Math.PI * 2 + 0.6;
+    return [u + Math.cos(a) * r * k, yy, v + Math.sin(a) * r * k];
+  };
+  const mid = y + r * 0.8;
+  const top: [number, number, number] = [u, y + r * 1.75, v];
+  for (let i = 0; i < 5; i++) {
+    f.quad(s, at(i, 0.6, y), at(i, 1, mid), at(i + 1, 1, mid), at(i + 1, 0.6, y), shade(col, 0.82));
+    f.tri(s, at(i, 1, mid), top, at(i + 1, 1, mid), col);
+  }
+}
+
+/** Painted rectangle on a yard or roof: `y` is the surface it lies on. */
+export function yardPaint(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, col: RGB): void {
+  detail(f, () => f.flat(f.b.s, u0, v0, u1, v1, y + 0.0045, col));
+}
+
+/**
+ * `n` strips up a sloping roof face whose eave line runs along u: thin ones read as corrugated-sheet seams, wide
+ * ones as skylights (2 triangles each). The face runs from (vEave, yEave) to (vRidge, yRidge); t0..t1 is the part
+ * of the slope covered, `wFrac` the share of each bay the strip fills.
+ */
+export function roofStrips(f: Frame, u0: number, u1: number, vEave: number, yEave: number, vRidge: number, yRidge: number, n: number, col: RGB, wFrac = 0.12, t0 = 0.04, t1 = 0.94): void {
+  detail(f, () => {
+    const bay = (u1 - u0) / n, w = bay * wFrac;
+    const at = (u: number, t: number): [number, number, number] => [u, yEave + (yRidge - yEave) * t + 0.0045, vEave + (vRidge - vEave) * t];
+    const front = vEave > vRidge;
+    for (let i = 0; i < n; i++) {
+      const a = u0 + bay * (i + 0.5) - w / 2, b = a + w;
+      if (front) f.quad(f.b.s, at(a, t0), at(b, t0), at(b, t1), at(a, t1), col);
+      else f.quad(f.b.s, at(b, t0), at(a, t0), at(a, t1), at(b, t1), col);
+    }
+  });
+}
+
+/** `n` horizontal bands across the same kind of roof face: tile or slate courses (2 triangles each). */
+export function roofCourses(f: Frame, u0: number, u1: number, vEave: number, yEave: number, vRidge: number, yRidge: number, n: number, col: RGB): void {
+  detail(f, () => {
+    const at = (u: number, t: number): [number, number, number] => [u, yEave + (yRidge - yEave) * t + 0.0045, vEave + (vRidge - vEave) * t];
+    const front = vEave > vRidge;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.62) / (n + 0.4), t2 = t + 0.34 / n;
+      if (front) f.quad(f.b.s, at(u0, t), at(u1, t), at(u1, t2), at(u0, t2), col);
+      else f.quad(f.b.s, at(u1, t), at(u0, t), at(u0, t2), at(u1, t2), col);
+    }
+  });
+}
+
+/** Kerbed planting bed with `shrubs` bushes spread along its long side. */
+export function yardBed(lot: Lot, u0: number, v0: number, u1: number, v1: number, y: number, shrubs: number, salt: number): void {
+  const f = lot.f;
+  const dead = lot.abandoned || lot.damaged || lot.scorched;
+  detail(f, () => {
+    f.rbox(f.b.s, u0, v0, u1, v1, y, 0.012, weatherCol(lot, YARD_KERB), { top: weatherCol(lot, dead ? YARD_DRY : YARD_GRASS) });
+    const alongU = u1 - u0 >= v1 - v0;
+    const r = Math.min(0.033, (alongU ? v1 - v0 : u1 - u0) * 0.52);
+    for (let i = 0; i < shrubs; i++) {
+      const t = (i + 0.5) / shrubs;
+      const h = lot.r(salt + i * 7);
+      const col = dead ? YARD_DRY : h > 0.84 ? BLOOMS[Math.floor(lot.r(salt + i * 7 + 3) * BLOOMS.length) % BLOOMS.length] : SHRUBS[Math.floor(h * 4.7) % SHRUBS.length];
+      yardShrub(f, alongU ? u0 + (u1 - u0) * t : (u0 + u1) / 2, alongU ? (v0 + v1) / 2 : v0 + (v1 - v0) * t, y + 0.012, r * (0.82 + lot.r(salt + i * 7 + 1) * 0.3), weatherCol(lot, col));
+    }
+  });
+}
+
+/** A short stack of coloured crates / drums-in-shrink-wrap (30 triangles). */
+export function yardCrates(lot: Lot, u: number, v: number, y: number, salt: number): void {
+  const f = lot.f;
+  detail(f, () => {
+    const c = (k: number): RGB => weatherCol(lot, CRATES[Math.floor(lot.r(salt + k) * CRATES.length) % CRATES.length]);
+    const a = c(1), b = c(2), d = c(3);
+    f.box(f.b.s, u - 0.022, y, v, 0.036, 0.03, 0.034, a, { top: shade(a, 1.12) });
+    f.box(f.b.s, u + 0.02, y, v + 0.004, 0.034, 0.028, 0.032, b, { top: shade(b, 1.12) });
+    f.box(f.b.s, u - 0.014, y + 0.03, v + 0.002, 0.026, 0.024, 0.026, d, { top: shade(d, 1.12) });
+  });
+}
+
+/**
+ * The street-front strip of an industrial lot: planted corners, sometimes a crate stack, and a painted lane line,
+ * varied per lot so neighbouring yards do not match. `lite` (~24 triangles) is for very small models.
+ */
+export function yardDress(lot: Lot, lite = false, y = 0.008): void {
+  const { f, hu, hv } = lot;
+  const pickV = lot.r(901);
+  const v0 = hv - 0.094, v1 = hv - 0.032;
+  const paint = weatherCol(lot, pickV > 0.5 ? PAINT_YELLOW : PAINT_WHITE);
+  const left = (): void => yardBed(lot, -hu + 0.034, v0, -hu * 0.6, v1, y, lite ? 1 : 2, 903);
+  const right = (): void => yardBed(lot, hu * 0.6, v0, hu - 0.034, v1, y, lite ? 1 : 2, 929);
+  if (lite) {
+    if (pickV > 0.5) right();
+    else left();
+    yardPaint(f, -hu * 0.5, v0 - 0.022, hu * 0.5, v0 - 0.01, y, paint);
+    return;
+  }
+  if (pickV < 0.34) {
+    left();
+    right();
+    yardPaint(f, -hu * 0.58, v0 - 0.021, hu * 0.58, v0 - 0.009, y, paint);
+  } else if (pickV < 0.67) {
+    left();
+    yardCrates(lot, hu * 0.76, hv - 0.066, y, 911);
+    for (let i = 0; i < 4; i++) yardPaint(f, -hu * 0.34 + i * hu * 0.22, v0 - 0.008, -hu * 0.34 + i * hu * 0.22 + 0.014, v1, y, paint);
+  } else {
+    right();
+    yardBed(lot, -hu + 0.036, v0, -hu * 0.22, v1, y, 3, 941);
+    yardPaint(f, -hu * 0.1, v0 - 0.021, hu * 0.56, v0 - 0.009, y, paint);
+  }
 }
 
 function buildFarm(lot: Lot): void {
@@ -768,7 +895,7 @@ function buildWorkshop(lot: Lot): void {
   const u0 = -hu + 0.07, u1 = hu - 0.07, v0 = -hv + 0.07, v1 = hv - 0.15;
   const wall = wc(era <= 2 ? P.stucco[1] : era === 3 ? pick(P.bricks, r(1)) : P.concrete[2]);
   const trim = wc(era <= 2 ? P.timber : P.limestone[2]);
-  const roof = wc(era <= 3 ? P.terracotta : P.slate);
+  const roof = wc(era <= 3 ? pick(OLD_ROOFS, r(904)) : P.slate);
 
   const rk = r(7);
   const topY = windowedBlock(
@@ -830,6 +957,7 @@ function buildWorkshop(lot: Lot): void {
         seed,
         chimney: { u: u0 + 0.08, v: v0 + 0.07, col: wc(P.bricks[0]) },
       });
+      roofCourses(f, u0, u1, v1 + 0.022, topY + 0.014, vm, topY + 0.119, 4, shade(roof, 0.86));
     } else if (rk < 0.70) {
       pitchedRoof(f, u0, v0, u1, v1, topY, 0.105, roof, {
         kind: era >= 2 && r(8) < 0.5 ? 'clipped_gable' : 'hip',
@@ -844,6 +972,7 @@ function buildWorkshop(lot: Lot): void {
       });
     } else if (era <= 2) {
       gambrelRoof(f, u0, v0, u1, v1, topY, 0.11, roof, wall, 0.018);
+      roofCourses(f, u0, u1, v1 + 0.012, topY - 0.008, v1 - (v1 - v0) * 0.1, topY + 0.068, 3, shade(roof, 0.86));
       // Front shed dormer + eave trim collar
       const du0 = u0 + 0.08, du1 = u1 - 0.08, dvm = vm + (v1 - vm) * 0.45;
       if (du1 - du0 > 0.12) {
@@ -979,6 +1108,7 @@ function buildWorkshop(lot: Lot): void {
 
   // Yard props
   cargoCrates(f, -hu + 0.15, hv - 0.075, deckY, seed, { count: 3, scale: 0.72 });
+  yardBed(lot, -0.23, hv - 0.08, -0.07, hv - 0.035, deckY, 2, 961);
   bench(f, hu - 0.17, hv - 0.075, true, deckY);
   if (era >= 3 && !boarded) {
     lampPost(f, hu - 0.08, hv - 0.07, deckY, 0.085, lit > 0);
@@ -1021,8 +1151,10 @@ function buildWarehouse(lot: Lot): void {
     }
     const roofBase = bBase + lowH + 0.006 + upH;
     const rk = r(6);
+    const tile = wc(pick(OLD_ROOFS, r(905)));
     if (rk < 0.45) {
-      pitchedRoof(f, u0, v0, u1, v1, roofBase, 0.105, wc(P.terracottaDark), {
+      roofCourses(f, u0, u1, v1 + 0.022, roofBase + 0.014, (v0 + v1) / 2, roofBase + 0.119, 4, shade(tile, 0.86));
+      pitchedRoof(f, u0, v0, u1, v1, roofBase, 0.105, tile, {
         kind: 'gable',
         ridgeU: true,
         overhang: 0.022,
@@ -1033,7 +1165,7 @@ function buildWarehouse(lot: Lot): void {
         seed,
       });
     } else if (rk < 0.75) {
-      pitchedRoof(f, u0, v0, u1, v1, roofBase, 0.105, wc(P.terracottaDark), {
+      pitchedRoof(f, u0, v0, u1, v1, roofBase, 0.105, tile, {
         kind: r(7) < 0.5 ? 'hip' : 'clipped_gable',
         ridgeU: true,
         overhang: 0.022,
@@ -1045,10 +1177,11 @@ function buildWarehouse(lot: Lot): void {
         chimney: { u: u1 - 0.08, v: v0 + 0.07, col: wc(P.bricks[0]) },
       });
     } else {
-      gambrelRoof(f, u0, v0, u1, v1, roofBase, 0.105, wc(P.terracottaDark), wallUp, 0.018);
+      gambrelRoof(f, u0, v0, u1, v1, roofBase, 0.105, tile, wallUp, 0.018);
+      roofCourses(f, u0, u1, v1 + 0.012, roofBase - 0.008, v1 - (v1 - v0) * 0.1, roofBase + 0.064, 3, shade(tile, 0.86));
       const du0 = u0 + 0.08, du1 = u1 - 0.08, vm = (v0 + v1) / 2;
       if (du1 - du0 > 0.12) {
-        f.rbox(s, du0, vm, du1, v1 - 0.006, roofBase, 0.056, wallUp, { top: wc(P.terracottaDark) });
+        f.rbox(s, du0, vm, du1, v1 - 0.006, roofBase, 0.056, wallUp, { top: tile });
         windowRows(f, du0, vm, du1, v1 - 0.006, 0, [roofBase + 0.014], seed + 17, {
           bays: Math.max(1, Math.round((du1 - du0) / 0.14)),
           wFrac: 0.5,
@@ -1068,6 +1201,7 @@ function buildWarehouse(lot: Lot): void {
       if (!boarded) propCart(f, hu - 0.18, hv - 0.07, 0.008, wc(P.wood), wc(P.thatch));
     });
     cargoCrates(f, -hu + 0.16, hv - 0.075, 0.008, seed, { count: 3, scale: 0.78, barrels: true });
+    yardBed(lot, -0.17, hv - 0.08, -0.04, hv - 0.035, 0.008, 2, 963);
     return;
   }
 
@@ -1127,6 +1261,15 @@ function buildWarehouse(lot: Lot): void {
           overhang: 0.01,
           trim: wc(P.steelDark),
           gableWall: wall,
+        });
+        detail(f, () => {
+          // glazed rooflights on the sunny (+u) slope
+          const ue = bu1 + 0.01, ye = 0.008 + h + 0.0185, yr = 0.008 + h + 0.0985;
+          const at = (t: number, v: number): [number, number, number] => [ue + (mid - ue) * t, ye + (yr - ye) * t, v];
+          for (const vf of [0.16, 0.44, 0.72]) {
+            const a = v0 + vf * (v1 - v0), b = a + (v1 - v0) * 0.12;
+            f.quad(s, at(0.2, b), at(0.2, a), at(0.78, a), at(0.78, b), wc(rgb('#a9c4cc')));
+          }
         });
       } else if (rk < 0.62) {
         const rise = Math.min(0.075, bw * 0.22);
@@ -1933,6 +2076,7 @@ function buildPowerPlant(lot: Lot): void {
       trim: wc(P.timber),
       gableWall: wc(P.bricks[0]),
     });
+    roofStrips(f, u0, u1, v1 + 0.02, hTop + 0.014, (0.02 + v1) / 2, hTop + 0.109, 6, wc(rgb('#9dbdc4')), 0.22, 0.16, 0.8);
     for (const sx of [-hu * 0.40, hu * 0.40]) {
       f.box(s, sx, 0.008, -hv + 0.14, 0.11, 0.06, 0.11, wc(P.limestone[2]));
       f.cyl(s, sx, 0.068, -hv + 0.14, 0.042, 0.42, wc(P.bricks[1]), 10, 0.028);
@@ -2123,7 +2267,7 @@ function buildSubstation(lot: Lot): void {
 
   // Concrete perimeter curb + crushed-stone gravel switchyard pad
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.008);
-  pad(f, -hu + 0.05, -hv + 0.05, hu - 0.05, hv - 0.05, wc(P.gravel), 0.008, 0.005);
+  pad(f, -hu + 0.05, -hv + 0.05, hu - 0.05, hv - 0.05, wc(rgb('#a69c8b')), 0.008, 0.005);
   fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, 0.048, wc(P.steelDark), 0.18, 0.008);
 
   // Control relay house at rear (-v)
@@ -2181,10 +2325,11 @@ function buildSubstation(lot: Lot): void {
   for (let i = 0; i < nTrans; i++) {
     const tu = -tSpan / 2 + (i / Math.max(1, nTrans - 1)) * tSpan;
     f.box(s, tu, 0.013, tv, 0.19, 0.016, 0.16, wc(P.concrete[1]));
-    f.box(m, tu, 0.029, tv, 0.13, 0.115, 0.11, wc(P.steelDark));
+    const tank = wc(era <= 3 ? rgb('#4f756b') : rgb('#55789a'));
+    f.box(m, tu, 0.029, tv, 0.13, 0.115, 0.11, tank);
     // Radiator cooling fins + oil conservator drum
-    f.box(m, tu - 0.074, 0.036, tv, 0.016, 0.095, 0.085, wc(P.steel));
-    f.box(m, tu + 0.074, 0.036, tv, 0.016, 0.095, 0.085, wc(P.steel));
+    f.box(m, tu - 0.074, 0.036, tv, 0.016, 0.095, 0.085, shade(tank, 1.3));
+    f.box(m, tu + 0.074, 0.036, tv, 0.016, 0.095, 0.085, shade(tank, 1.3));
     f.box(m, tu - 0.035, 0.144, tv - 0.025, 0.010, 0.022, 0.010, P.steel);
     f.box(m, tu + 0.035, 0.144, tv - 0.025, 0.010, 0.022, 0.010, P.steel);
     f.hcylU(m, tu - 0.05, tu + 0.05, tv - 0.025, 0.172, 0.019, wc(P.hvac), 8, true);
@@ -3308,9 +3453,10 @@ function buildQuay(lot: Lot): void {
   const seed = lot.tx * 97 + lot.ty * 31;
 
   // Inset apron strictly inside ±(hu - 0.014) so zero Z-fighting with terrain3d seawall (±0.500) & coping (±0.512)
-  pad(f, -hu + 0.014, -hv + 0.014, hu - 0.014, hv - 0.014, wc(P.paving), 0, 0.014);
+  // one warm brick promenade for the whole waterfront (saturated, so the per-lot ground grade leaves it alone)
+  pad(f, -hu + 0.014, -hv + 0.014, hu - 0.014, hv - 0.014, wc(rgb('#cfa474')), 0, 0.014);
   const deckY = groundPlaza(f, -hu + 0.075, -hv + 0.075, hu - 0.075, hv - 0.075, 0.014, {
-    col: wc(P.limestone[2]),
+    col: wc(rgb('#bc805a')),
     curb: wc(P.limestone[1]),
     h: 0.008,
   });
@@ -3346,7 +3492,7 @@ function buildQuay(lot: Lot): void {
     {
       const [su0, sv0] = at(-0.4, 0.2);
       const [su1, sv1] = at(0.4, 0.2 + 0.012);
-      f.rbox(f.b.s, Math.min(su0, su1), Math.min(sv0, sv1), Math.max(su0, su1), Math.max(sv0, sv1), deckY, 0.003, wc(rgb('#b79f7c')));
+      f.rbox(f.b.s, Math.min(su0, su1), Math.min(sv0, sv1), Math.max(su0, su1), Math.max(sv0, sv1), deckY, 0.003, wc(rgb('#e8cd96')));
     }
     if (!boarded) {
       const lampT = r(10 + d) > 0.5 ? 0.3 : -0.3;
@@ -3391,6 +3537,21 @@ function buildQuay(lot: Lot): void {
         const [tu2, tv2] = at(-tt * 0.3, 0.23);
         f.tree(tu2, tv2, 0.7, 0.8, false, deckY);
       }
+    }
+
+    // inland side of the promenade: two planted beds and a paving course between them and the walk
+    if (waterCount === 1 && !boarded) {
+      const span = (k0: number, k1: number, t0: number, t1: number): [number, number, number, number] => {
+        const [au, av] = at(t0, k0);
+        const [bu, bv] = at(t1, k1);
+        return [Math.min(au, bu), Math.min(av, bv), Math.max(au, bu), Math.max(av, bv)];
+      };
+      for (const [t0, t1] of [[-0.34, -0.1], [0.1, 0.34]]) {
+        const [bu0, bv0, bu1, bv1] = span(0.56, 0.63, t0, t1);
+        yardBed(lot, bu0, bv0, bu1, bv1, deckY, 3, 967 + d);
+      }
+      const [pu0, pv0, pu1, pv1] = span(0.44, 0.465, -0.4, 0.4);
+      yardPaint(f, pu0, pv0, pu1, pv1, deckY, wc(rgb('#8f5b42')));
     }
 
     // coiled mooring rope and a lifebuoy stand at the water's edge
@@ -3466,8 +3627,9 @@ function buildWall(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const conn = neighborLocalSides(tiles, tx, ty, lot.w, lot.h, f.rot, (nt) => WALL_NEIGHBORS.has(nt.structure));
   const anyConn = conn.some(Boolean);
-  const wallCol = wc(era === 1 ? P.timber : era >= 4 ? P.concrete[2] : P.limestone[1]);
-  const trimCol = wc(era === 1 ? P.wood : era >= 4 ? P.steelDark : P.limestone[3]);
+  const wallCol = wc(era === 1 ? rgb('#8d6440') : era >= 4 ? rgb('#cdbfa6') : P.limestone[1]);
+  const trimCol = wc(era === 1 ? rgb('#b58a58') : era >= 4 ? rgb('#66737f') : P.limestone[3]);
+  const bandCol = wc(era === 1 ? rgb('#c29a63') : era >= 5 ? rgb('#4f8f8a') : rgb('#a5694c'));
   const wH = era === 1 ? 0.22 : era >= 4 ? 0.34 : 0.28;
   const th = 0.11;
 
@@ -3492,6 +3654,18 @@ function buildWall(lot: Lot): void {
       trimCol
     );
     f.rbox(s, u0, v0, u1, v1, 0.024, wH - 0.024, wallCol, { top: trimCol });
+    if (era === 1 || era >= 4) {
+      // lashing rail on the palisade, brick or enamel course on the modern wall
+      detail(f, () => {
+        const y0 = era === 1 ? wH * 0.6 : 0.05, y1 = y0 + (era === 1 ? 0.022 : 0.034);
+        const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+        const half = (alongU ? u1 - u0 : v1 - v0) / 2 - 0.006;
+        for (const sg of [-1, 1]) {
+          if (alongU) f.face(s, cu, sg * (th / 2), 0, sg, -half, half, y0, y1, bandCol, 0, 0.003);
+          else f.face(s, sg * (th / 2), cv, sg, 0, -half, half, y0, y1, bandCol, 0, 0.003);
+        }
+      });
+    }
     if (era >= 2 && era <= 3) {
       // arrow slits on both faces
       detail(f, () => {

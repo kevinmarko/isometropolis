@@ -67,6 +67,7 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { fireEscape, nycRoof, nycStreet, nycKerb } from './dressing.ts';
 
 // ------------------------------------------------------------------ PALETTES
 const PARK_SLOPE_STONE = rgb('#e4dac4');
@@ -395,6 +396,7 @@ export function buildNycParkSlopeLimestone(lot: Lot): void {
     e: on ? 0.32 : 0,
   });
   emitSkylightMuntins(f, skyU, skyV, skyW, skyD, memY + 0.020, iron);
+  nycRoof(f, bu0, bv0, bu1, bv1, memY, seed);
 }
 
 /**
@@ -413,7 +415,7 @@ export function buildNycChinatownTenement(lot: Lot): void {
   const vermilion = wc(CHINATOWN_RED);
   const gold = wc(CHINATOWN_GOLD);
   const trim = wc(rgb('#d8cbb6'));
-  const darkRoof = wc(rgb('#4d4b48'));
+  const darkRoof = wc(rgb('#837d76'));
   const iron = wc(IRON_DARK);
   const glass = wc(rgb('#465a6e'));
 
@@ -498,6 +500,9 @@ export function buildNycChinatownTenement(lot: Lot): void {
   if (bw >= 0.30 && bd >= 0.26) {
     waterTank(f, bu1 - Math.min(0.11, bw * 0.24), bv0 + Math.min(0.11, bd * 0.26), memY + 0.004, 0.46);
   }
+  nycRoof(f, bu0, bv0, bu1, bv1, memY, seed);
+  fireEscape(f, { side: 0, plane: bv1, half: (bu1 - bu0) / 2 }, bu1 - 0.13, 0.012, yTop, FLOOR_H);
+  fireEscape(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, 0.04, 0.012, yTop, FLOOR_H);
 }
 
 /**
@@ -589,6 +594,7 @@ export function buildNycRedHookRowhouse(lot: Lot): void {
   const chH = roofH * 0.68;
   chimneyStack(f, bu0 + Math.min(0.065, bw * 0.14), bv0 + (bv1 - bv0) * 0.35, chY, chH, shade(brick, 0.92), 0.038);
   chimneyStack(f, bu1 - Math.min(0.065, bw * 0.14), bv0 + (bv1 - bv0) * 0.35, chY, chH, shade(brick, 0.92), 0.038);
+  fireEscape(f, { side: 1, plane: bu1, half: (bv1 - bv0) / 2 }, 0, 0.012, yTop, FLOOR_H);
 }
 
 /**
@@ -687,6 +693,7 @@ export function buildNycQueensBungalow(lot: Lot): void {
     gableWall: trim,
   });
   chimneyStack(f, bu1 - Math.min(0.08, bw * 0.18), bv0 + (bv1 - bv0) * 0.45, yTop + roofH * 0.44, roofH * 0.65, brick, 0.036);
+  nycKerb(lot);
 }
 
 // ================================================================== MEDIUM DENSITY (D2)
@@ -707,7 +714,7 @@ export function buildNycGramercyClub(lot: Lot): void {
   const stone = wc(GRAMERCY_STONE);
   const trim = wc(shade(GRAMERCY_STONE, 1.05));
   const iron = wc(IRON_DARK);
-  const darkRoof = wc(rgb('#4d4f52'));
+  const darkRoof = wc(rgb('#837d76'));
   const glass = wc(rgb('#465a6d'));
 
   safePad(f, hu, hv, wc(P.paving), 0.012);
@@ -823,6 +830,7 @@ export function buildNycGramercyClub(lot: Lot): void {
     { e: on ? 0.32 : 0 }
   );
   emitSkylightMuntins(f, 0, skyV, skyW, skyD, memY + 0.058, iron);
+  nycRoof(f, bu0, bv0, bu1, bv1, memY, seed + 1);
 }
 
 /**
@@ -840,7 +848,7 @@ export function buildNycFlatironLoft(lot: Lot): void {
   const trim = wc(shade(FLATIRON_CREAM, 1.05));
   const copper = wc(FLATIRON_COPPER);
   const glass = wc(rgb('#4c657c'));
-  const darkRoof = wc(rgb('#4b5458'));
+  const darkRoof = wc(rgb('#837d76'));
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.01);
 
@@ -916,6 +924,7 @@ export function buildNycFlatironLoft(lot: Lot): void {
     { e: on ? 0.145 : 0 }
   );
   emitSkylightMuntins(f, 0, skyV, skyW, skyD, yManTop + 0.046, shade(copper, 0.85));
+  nycKerb(lot);
 }
 
 /**
@@ -1022,6 +1031,7 @@ export function buildNycAnsoniaHotel(lot: Lot): void {
     const finY = domeY + tr * 1.38;
     f.cyl(met, tu, finY - 0.006, tv, 0.012, 0.045, gold, 6, 0);
   }
+  nycKerb(lot);
 }
 
 /**
@@ -1039,7 +1049,7 @@ export function buildNycBeresfordApt(lot: Lot): void {
   const buff = wc(BERESFORD_BUFF);
   const stone = wc(BERESFORD_STONE);
   const copper = wc(BERESFORD_COPPER);
-  const darkRoof = wc(rgb('#4b4b4c'));
+  const darkRoof = wc(rgb('#837d76'));
   const glass = wc(rgb('#485b6e'));
 
   safePad(f, hu, hv, wc(P.paving), 0.012);
@@ -1132,6 +1142,7 @@ export function buildNycBeresfordApt(lot: Lot): void {
     emitPyramid(f, met, pRing, pY0, tu, pY0 + pH, tv, copper);
     f.cyl(met, tu, pY0 + pH - 0.004, tv, 0.009, 0.026, shade(copper, 1.15), 4, 0);
   }
+  nycRoof(f, bu0, bv0, bu1, bv1, memY, seed);
 }
 
 /**
@@ -1149,7 +1160,7 @@ export function buildNycBrooklynWarehouse(lot: Lot): void {
   const brick = wc(NAVY_BRICK);
   const steel = wc(NAVY_STEEL);
   const trim = wc(rgb('#c5beb2'));
-  const roofDark = wc(rgb('#464a50'));
+  const roofDark = wc(rgb('#837d76'));
   const glass = wc(rgb('#53748c'));
 
   safePad(f, hu, hv, wc(P.asphalt), 0.01);
@@ -1244,7 +1255,7 @@ export function buildNycHudsonSquareLoft(lot: Lot): void {
   const terra = wc(HUDSON_TERRA);
   const brick = wc(HUDSON_BRICK);
   const stone = wc(rgb('#dfd5c3'));
-  const roofDark = wc(rgb('#4a4a4e'));
+  const roofDark = wc(rgb('#837d76'));
   const glass = wc(rgb('#4d687d'));
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.01);
@@ -1335,6 +1346,7 @@ export function buildNycHudsonSquareLoft(lot: Lot): void {
     waterTank(f, su1 - Math.min(0.10, sw * 0.24), sv0 + Math.min(0.10, sd * 0.26), penMemY + 0.004, 0.72);
     f.box(s, su0 + sw * 0.30, penMemY + 0.004, sv0 + sd * 0.36, sw * 0.34, 0.046, sd * 0.34, shade(brick, 0.90), { top: roofDark });
   }
+  fireEscape(f, { side: 0, plane: bv1, half: (bu1 - bu0) / 2 }, bu1 - 0.14, 0.012, yBase, FLOOR_H);
 }
 
 // ================================================================== HIGH DENSITY (D3 — REAL NYC SKYSCRAPERS)
@@ -1357,6 +1369,7 @@ export function buildNyc70Pine(lot: Lot): void {
   const silver = wc(rgb('#cdd5dd'));
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.012);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const bu0 = u0 + 0.014;
   const bu1 = u1 - 0.014;
@@ -1471,6 +1484,7 @@ export function buildNyc40WallStreet(lot: Lot): void {
   const glass = wc(WALL40_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.012);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const bu0 = u0 + 0.014;
   const bu1 = u1 - 0.014;
@@ -1577,6 +1591,7 @@ export function buildNycOneWorldwidePlaza(lot: Lot): void {
   const glass = wc(WWP_GLASS);
 
   safePad(f, hu, hv, wc(P.paving), 0.012);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const bu0 = u0 + 0.014;
   const bu1 = u1 - 0.014;
@@ -1683,6 +1698,7 @@ export function buildNycLeverHouse(lot: Lot): void {
   // 1. Pale terrazzo Park Ave ground plaza
   const plazaH = 0.016;
   safePad(f, hu, hv, plaza, plazaH);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const bu0 = u0 + 0.014;
   const bu1 = u1 - 0.014;
@@ -1855,6 +1871,7 @@ export function buildNyc270ParkAve(lot: Lot): void {
 
   const plazaH = 0.016;
   safePad(f, hu, hv, plaza, plazaH);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const bu0 = u0 + 0.016;
   const bu1 = u1 - 0.016;
@@ -1972,6 +1989,7 @@ export function buildNyc53W53(lot: Lot): void {
   const glass = wc(W53_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[0]), 0.012);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const hw0 = Math.max(0.22, (u1 - u0) * 0.45);
   const hd0 = Math.max(0.20, (v1 - v0) * 0.42);
@@ -2093,6 +2111,7 @@ export function buildNyc220CentralParkSouth(lot: Lot): void {
   const bronze = wc(rgb('#5b5046'));
 
   safePad(f, hu, hv, wc(P.paving), 0.012);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const bu0 = u0 + 0.014;
   const bu1 = u1 - 0.014;
@@ -2224,6 +2243,7 @@ export function buildNycSpiralHudsonYards(lot: Lot): void {
   const shrubCol = wc(rgb('#3f7a38'));
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.012);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const bu0 = u0 + 0.016;
   const bu1 = u1 - 0.016;
@@ -2340,6 +2360,7 @@ export function buildNycOne57(lot: Lot): void {
   const silver = wc(ONE57_SILVER);
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.012);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   // Slender Billionaires' Row slab footprint
   const bw = (u1 - u0) * 0.72;
@@ -2435,6 +2456,7 @@ export function buildNycGEBuilding570Lex(lot: Lot): void {
   const glass = wc(GE570_GLASS);
 
   safePad(f, hu, hv, wc(P.paving), 0.012);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const bu0 = u0 + 0.014;
   const bu1 = u1 - 0.014;

@@ -43,6 +43,7 @@ import {
   type Lot,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import { paint, signBoard, stripes } from './civicKit.ts';
 import { lorry, propForklift, propHoop, propLadder, propPallet, propRail, propValve } from './industrial.ts';
 
 export type BusinessStructureType =
@@ -2157,16 +2158,16 @@ function buildShowroom(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   const y0 = 0.008;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#525860')), 0, y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8d8a84')), 0, y0);
   // Display apron in lighter concrete
-  f.rbox(f.b.s, -hu * 0.88, hv * 0.14, hu * 0.88, hv * 0.86, y0, 0.005, wc(rgb('#c8c4bc')));
+  f.rbox(f.b.s, -hu * 0.88, hv * 0.14, hu * 0.88, hv * 0.86, y0, 0.005, wc(rgb('#ded6c6')));
   const y1 = y0 + 0.005;
 
   const accentPal = [rgb('#c83e36'), rgb('#2b6cb0'), rgb('#d68b28'), rgb('#2d8a68')];
   const accent = wc(pick(accentPal, lot.r(73)));
   const silver = wc(rgb('#e0e6ec'));
   const cladding = wc(rgb('#b8c2cc')); // lifted architectural aluminum cladding (art-director contrast polish)
-  const slate = wc(rgb('#5c6672'));
+  const slate = wc(rgb('#4f7088'));
   const glass = wc(rgb('#5c8ea8'));
 
   // Rear service & office solid box + front double-height glazed gallery pavilion
@@ -2174,7 +2175,7 @@ function buildShowroom(lot: Lot): void {
   const vBack = -hv * 0.82, vMid = -hv * 0.14, vFront = hv * 0.34;
   const hHall = FLOOR_H * 1.95;
 
-  f.rbox(f.b.s, u0, vBack, u1, vMid, y0, hHall, cladding, { top: wc(rgb('#6b747e')) });
+  f.rbox(f.b.s, u0, vBack, u1, vMid, y0, hHall, cladding, { top: wc(rgb('#c6b99c')) });
   // Articulated 5th-facade parapet + centered skylight lantern (strictly disjoint from flanking HVAC zones!)
   parapet(f, u0 + 0.01, vBack + 0.01, u1 - 0.01, vMid - 0.01, y0 + hHall + 0.004, 0.022, 0.016, silver);
   const skHalfU = Math.min(hu * 0.34, (u1 - u0) * 0.28);
@@ -2245,6 +2246,12 @@ function buildShowroom(lot: Lot): void {
       }
     }
   });
+  detail(f, () => {
+    // a coloured band along the canopy roof, the dealer's name on the pylon and bay lines on the apron
+    paint(f, u0 + 0.02, vFront + 0.06, u1 - 0.02, vFront + 0.11, roofY + 0.0345, accent);
+    signBoard(f, pU, pV + 0.028, 0, 1, -0.032, 0.032, y1 + 0.075, y1 + 0.135, silver, accent, 3);
+    stripes(f, -hu * 0.64, hu * 0.5, hv * 0.52, hv * 0.72, y1 + 0.0025, 4, 0.012, silver);
+  });
 }
 
 /**
@@ -2259,7 +2266,7 @@ function buildDataCenter(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   const y0 = 0.008;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#58626c')), 0, y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#90928c')), 0, y0);
 
   const shell = wc(rgb('#c8d2dc'));
   const darkRib = wc(rgb('#4d5866'));
@@ -2270,7 +2277,7 @@ function buildDataCenter(lot: Lot): void {
   const u0 = -hu * 0.84, u1 = hu * 0.84;
   const v0 = -hv * 0.8, v1 = hv * 0.28;
   const hallH = FLOOR_H * (1.8 + Math.min(2, lot.level) * 0.55);
-  f.rbox(f.b.s, u0, v0, u1, v1, y0, hallH, shell, { top: wc(rgb('#5a6470')) });
+  f.rbox(f.b.s, u0, v0, u1, v1, y0, hallH, shell, { top: wc(rgb('#8d9fae')) });
 
   // Vertical ribbed cooling louver fins on outer walls
   const ribN = Math.max(4, Math.round((u1 - u0) / 0.14));
@@ -2332,6 +2339,11 @@ function buildDataCenter(lot: Lot): void {
       lampPost(f, hu * 0.72, hv * 0.78, y0, 0.11, activeLit > 0);
     }
   });
+  detail(f, () => {
+    // the operator's sign over the ops wing and clipped planting along the frontage
+    signBoard(f, 0, opsV1 + 0.02, 0, 1, -0.11, 0.11, y0 + opsH - 0.052, y0 + opsH - 0.008, darkRib, cyan, 4);
+    for (const su of [-1, 1]) paint(f, su * hu * 0.75 - 0.075, hv * 0.72, su * hu * 0.75 + 0.075, hv * 0.86, y0 + 0.0025, wc(rgb('#6d9448')));
+  });
 }
 
 /**
@@ -2346,12 +2358,12 @@ function buildLogisticsHub(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   const y0 = 0.008;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#545a60')), 0, y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#7f848a')), 0, y0);
 
   const stripePal = [rgb('#d97724'), rgb('#2968a8'), rgb('#2b7d5e'), rgb('#b83c32')];
   const stripe = wc(pick(stripePal, lot.r(74)));
   const wall = wc(rgb('#d8dce0'));
-  const roofCol = wc(rgb('#6b737c'));
+  const roofCol = wc(rgb('#c2b7a0'));
   const dockDark = wc(rgb('#2a3036'));
 
   // Main fulfillment warehouse box sitting on rear 62% of parcel; front 38% is truck court
@@ -2400,6 +2412,10 @@ function buildLogisticsHub(lot: Lot): void {
       propPallet(f, u1 - 0.12, hv * 0.7, y0, wc(rgb('#c49658')));
       propForklift(f, -hu * 0.25, hv * 0.68, y0, 1, wc(rgb('#e2a628')));
     }
+  });
+  detail(f, () => {
+    // dock lane lines in the truck court
+    stripes(f, dockStartU, u1 - 0.04, v1 + 0.12, hv * 0.82, y0 + 0.0025, bays + 1, 0.012, wc(rgb('#f0c84c')));
   });
 }
 
@@ -2486,9 +2502,9 @@ function buildAutoPlant(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   const y0 = 0.008;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#4d535a')), 0, y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#7c7f80')), 0, y0);
 
-  const bodyCol = wc(pick([rgb('#6d7c8a'), rgb('#7d6c5d'), rgb('#5e7278')], lot.r(75)));
+  const bodyCol = wc(pick([rgb('#8399ab'), rgb('#a88a70'), rgb('#749498')], lot.r(75)));
   const trim = wc(rgb('#d2d8de'));
   const accent = wc(pick([rgb('#c94a34'), rgb('#d69324'), rgb('#2e6ea6')], lot.r(76)));
 
@@ -2496,12 +2512,12 @@ function buildAutoPlant(lot: Lot): void {
   const u0 = -hu * 0.88, u1 = hu * 0.88;
   const v0 = -hv * 0.86, v1 = hv * 0.24;
   const hallH = FLOOR_H * 2.15;
-  f.rbox(f.b.s, u0, v0, u1, v1, y0, hallH, bodyCol, { top: wc(rgb('#586068')) });
+  f.rbox(f.b.s, u0, v0, u1, v1, y0, hallH, bodyCol, { top: wc(rgb('#a49c8a')) });
 
   // Twin elevated rooftop clerestory monitors running along U
   const roofY = y0 + hallH + 0.004;
   for (const mv of [v0 + (v1 - v0) * 0.28, v0 + (v1 - v0) * 0.72]) {
-    f.rbox(f.b.s, u0 + 0.06, mv - 0.08, u1 - 0.06, mv + 0.08, roofY, 0.052, trim, { top: wc(rgb('#4a525a')) });
+    f.rbox(f.b.s, u0 + 0.06, mv - 0.08, u1 - 0.06, mv + 0.08, roofY, 0.052, trim, { top: wc(rgb('#b4654c')) });
     f.face(f.b.g, 0, mv + 0.08, 0, 1, -(u1 - u0) * 0.44, (u1 - u0) * 0.44, roofY + 0.01, roofY + 0.044, wc(rgb('#78a6c4')), activeLit > 0 ? 0.2 : 0, 0.004);
   }
 
@@ -2531,6 +2547,11 @@ function buildAutoPlant(lot: Lot): void {
       lampPost(f, -hu * 0.8, hv * 0.8, y0, 0.12, activeLit > 0);
       lampPost(f, hu * 0.8, hv * 0.8, y0, 0.12, activeLit > 0);
     }
+  });
+  detail(f, () => {
+    // test lane and parking bays on the delivery apron
+    stripes(f, -hu * 0.79, hu * 0.11, hv * 0.55, hv * 0.77, y0 + 0.0025, 4, 0.012, trim);
+    paint(f, -hu * 0.82, v1 + 0.09, hu * 0.24, v1 + 0.105, y0 + 0.0025, wc(rgb('#f0c84c')));
   });
 }
 

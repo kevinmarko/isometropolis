@@ -71,6 +71,7 @@ import {
   windowedBlock,
   windowsAround,
 } from './kit.ts';
+import { cropBed, flowerPatch, groundRect, shrub, stepStones } from './homeVariants.ts';
 import { archFace } from './heroKit.ts';
 
 export type LotBuilder = (lot: Lot) => void;
@@ -85,6 +86,9 @@ const NEON_ROSE = rgb('#ff66b8');
 const NEON_CYAN = rgb('#6ce8ff');
 const NEON_GOLD = rgb('#ffd968');
 const UNLIT_GLASS = rgb('#5d6874');
+const WARM_ROOF: RGB[] = ['#b4a48a', '#a08e76', '#c6b598', '#988872'].map(rgb);
+const LEAF = rgb('#57903c');
+const HEDGE_DEEP = rgb('#3f7c35');
 
 const CRAFTSMAN_WALLS: RGB[] = ['#7c8868', '#b58d59', '#8f6b4e', '#697a7c', '#a95c44', '#c9b07c'].map(rgb);
 const RIVER_STONE = rgb('#7f7a72');
@@ -205,7 +209,7 @@ export function buildCraftsmanBungalow(lot: Lot): void {
 
   const wall = wc(tintCol(lot, pick(CRAFTSMAN_WALLS, c.rnd(1)), 452));
   const trim = wc(rgb('#efe8d5'));
-  const roof = wc(pick([rgb('#8e5a3c'), rgb('#6b4c38'), rgb('#a8553b')], c.rnd(2)));
+  const roof = wc(pick([rgb('#b4643c'), rgb('#8c7444'), rgb('#62805c')], c.rnd(2)));
   const stone = wc(RIVER_STONE);
 
   const fl = lot.level >= 3 ? 2 : 1;
@@ -311,6 +315,10 @@ export function buildCraftsmanBungalow(lot: Lot): void {
     }
   });
   if (!c.boarded && hu > 0.65) f.tree(hu - 0.14, 0, 0.48, c.rnd(9));
+  // flower beds inside the front fence
+  if (!c.boarded) for (const [pu, col] of [[-0.66, BLOOMS[0]], [-0.4, BLOOMS[1]], [0.4, BLOOMS[3]], [0.66, BLOOMS[4]]] as const) {
+    flowerPatch(f, pu * hu, hv - 0.085, 0.048, col, HEDGE_DEEP);
+  }
 }
 
 /** Storybook English Tudor Revival cottage: brick base, cream stucco + dark half-timber cross-gable, tall chimney pots. */
@@ -436,7 +444,7 @@ export function buildButterflyMcmHouse(lot: Lot): void {
   const stone = wc(rgb('#a89b85'));
   const accent = wc(pick(MCM_ACCENT, c.rnd(3)));
   const soffit = wc(P.woodLight);
-  const roofTop = wc(pick([rgb('#5a6672'), rgb('#845944'), rgb('#68747f')], c.rnd(4)));
+  const roofTop = wc(pick([rgb('#4c8c92'), rgb('#b86a48'), rgb('#8c9a68')], c.rnd(4)));
 
   const lv = Math.min(3, Math.max(1, lot.level));
   const hLow = FLOOR_H * (1.08 + 0.07 * (lv - 1));
@@ -521,6 +529,12 @@ export function buildButterflyMcmHouse(lot: Lot): void {
     }
   });
   if (!c.boarded) f.tree(flip ? hu - 0.11 : -hu + 0.11, hv - 0.1, 0.46, c.rnd(9));
+  // stepping stones to the door and desert-modern planting
+  stepStones(f, doorU, v1 + 0.11, doorU, hv - 0.03, 3, wc(rgb('#e4dccb')), 0.028);
+  if (!c.boarded) {
+    const side = flip ? 1 : -1;
+    for (let i = 0; i < 3; i++) shrub(f, side * (hu - 0.2 - i * 0.075), hv - 0.07, 0.026, wc(shade(LEAF, 0.95 + i * 0.12)));
+  }
 }
 
 /** San Francisco "Painted Ladies" Victorian Italianate rowhouses with polychrome bays & high stoops. */
@@ -552,7 +566,7 @@ export function buildPaintedLadiesRow(lot: Lot): void {
     const hUnit = hash01(lot.tx * 11 + i, lot.ty, 454);
     const wall = wc(tintCol(lot, pick(PAINTED_LADIES, (hUnit + i * 0.29) % 1), 454 + i, 0.88));
     const accent = wc(pick([rgb('#7a2e3a'), rgb('#2e5d4b'), rgb('#d6a83e'), rgb('#364d6e')], hash01(i, lot.tx, 455)));
-    const roof = wc(pick([P.slate, P.slateDark, rgb('#5a4854')], hUnit));
+    const roof = wc(pick([rgb('#6c7e9c'), rgb('#8c5462'), rgb('#4e7c74')], hUnit));
     const fl = baseFl;
     const fh = FLOOR_H * (0.98 + (i % 2) * 0.05);
     const blind: number[] = [];
@@ -669,7 +683,7 @@ export function buildBauhausTerraceRow(lot: Lot): void {
       {
         wall,
         trim,
-        roof: wc(P.flatRoof[1]),
+        roof: wc(WARM_ROOF[1]),
         bayW: 0.16,
         wFrac: 0.72,
         lit: c.lit,
@@ -698,7 +712,7 @@ export function buildBauhausTerraceRow(lot: Lot): void {
           {
             wall: even ? wood : wc(P.modern[0]),
             trim,
-            roof: wc(P.flatRoof[0]),
+            roof: wc(WARM_ROOF[0]),
             bayW: 0.16,
             wFrac: 0.76,
             lit: c.lit,
@@ -926,7 +940,7 @@ export function buildDecoZigguratApartment(lot: Lot): void {
     {
       wall,
       trim,
-      roof: wc(P.flatRoof[0]),
+      roof: wc(WARM_ROOF[0]),
       bayW: 0.13,
       wFrac: 0.56,
       piers: true,
@@ -958,7 +972,7 @@ export function buildDecoZigguratApartment(lot: Lot): void {
     {
       wall: shade(wall, 1.03),
       trim,
-      roof: wc(P.flatRoof[1]),
+      roof: wc(WARM_ROOF[1]),
       bayW: 0.12,
       wFrac: 0.54,
       piers: true,
@@ -1150,7 +1164,7 @@ export function buildCornerBodega(lot: Lot): void {
     {
       wall: brick,
       trim,
-      roof: wc(P.flatRoof[0]),
+      roof: wc(WARM_ROOF[0]),
       bayW: 0.18,
       shop: true,
       shopUnits: false,
@@ -1185,7 +1199,7 @@ export function buildCornerBodega(lot: Lot): void {
 
   // Rooftop timber water tank + stair bulkhead
   if (!c.boarded && u1 - u0 > 0.28 && v1 - v0 > 0.28) {
-    f.box(s, u0 + 0.09, topY + 0.002, v0 + 0.09, 0.085, 0.055, 0.075, shade(brick, 0.92), { top: wc(P.flatRoof[1]) });
+    f.box(s, u0 + 0.09, topY + 0.002, v0 + 0.09, 0.085, 0.055, 0.075, shade(brick, 0.92), { top: wc(WARM_ROOF[1]) });
     detail(f, () => waterTank(f, u1 - 0.11, v0 + 0.11, topY + 0.002, 0.9));
   }
 
@@ -1212,6 +1226,10 @@ export function buildCornerBodega(lot: Lot): void {
     f.tree(-hu + 0.14, 0, 0.44, c.rnd(8));
     f.tree(hu - 0.14, 0, 0.44, c.rnd(9));
   }
+  // rooftop herb boxes and a timber sit-out behind the parapet
+  groundRect(f, u0 + 0.08, v0 + (v1 - v0) * 0.56, u0 + (u1 - u0) * 0.56, v1 - 0.08, wc(P.woodLight), 1, topY + 0.004);
+  cropBed(f, u0 + 0.11, v0 + (v1 - v0) * 0.6, u0 + (u1 - u0) * 0.3, v1 - 0.11, wc(rgb('#7a5838')), LEAF, 3, topY + 0.005);
+  if (!c.boarded) flowerPatch(f, u0 + (u1 - u0) * 0.44, v1 - 0.16, 0.05, BLOOMS[2], HEDGE_DEEP, topY + 0.004);
 }
 
 /** Vintage Art Deco neighborhood cinema / movie palace with tall neon blade sign & lit reader-board marquee. */
@@ -1240,18 +1258,18 @@ export function buildNeonCinemaPalace(lot: Lot): void {
 
   // Rear auditorium & fly-tower
   if (frontV0 - v0 > 0.14) {
-    f.rbox(s, u0 + 0.02, v0, u1 - 0.02, frontV0 - 0.004, Y0, audH, brick, { top: wc(P.flatRoof[0]) });
+    f.rbox(s, u0 + 0.02, v0, u1 - 0.02, frontV0 - 0.004, Y0, audH, brick, { top: wc(WARM_ROOF[0]) });
     f.barrelV(s, u0 + 0.05, u1 - 0.05, v0 + 0.03, frontV0 - 0.02, Y0 + audH, 0.055, wc(P.roofTones[2]), 8, 0, brick);
     const flyD = Math.min(0.18, (frontV0 - v0) * 0.45);
     if (flyD > 0.08) {
       f.rbox(s, u0 + 0.06, v0 + 0.01, u1 - 0.06, v0 + 0.01 + flyD, Y0 + audH + 0.002, FLOOR_H * (0.75 + 0.25 * (lv - 1)), shade(brick, 0.94), {
-        top: wc(P.flatRoof[1]),
+        top: wc(WARM_ROOF[1]),
       });
     }
   }
 
   // Ornate polychrome Deco headhouse
-  f.rbox(s, u0, frontV0, u1, v1, Y0, headH, cream, { top: wc(P.flatRoof[1]) });
+  f.rbox(s, u0, frontV0, u1, v1, Y0, headH, cream, { top: wc(WARM_ROOF[1]) });
   // Stepped Deco crown parapet
   const cw = (u1 - u0) * 0.56;
   f.rbox(s, -cw / 2, frontV0 + 0.02, cw / 2, v1 + 0.006, Y0 + headH, 0.048, burgundy, { top: gold });
@@ -1334,7 +1352,7 @@ export function buildRooftopTrattoria(lot: Lot): void {
   const deckY = topY + 0.003;
   const ku1 = u0 + (u1 - u0) * 0.34;
   const kv1 = v0 + (v1 - v0) * 0.42;
-  f.rbox(s, u0 + 0.028, v0 + 0.028, ku1, kv1, deckY, FLOOR_H * 0.88, shade(brick, 0.95), { top: wc(P.flatRoof[0]) });
+  f.rbox(s, u0 + 0.028, v0 + 0.028, ku1, kv1, deckY, FLOOR_H * 0.88, shade(brick, 0.95), { top: wc(WARM_ROOF[0]) });
   // Copper pizza/kitchen flue rising beside the rooftop kitchen
   f.cyl(c.m, ku1 + 0.022, deckY, v0 + 0.05, 0.012, FLOOR_H * 1.15, COPPER_KETTLE, 6);
 
@@ -1537,7 +1555,7 @@ export function buildCornerDepartmentStore(lot: Lot): void {
     {
       wall: shaftWall,
       trim,
-      roof: wc(P.flatRoof[0]),
+      roof: wc(WARM_ROOF[0]),
       bayW: 0.14,
       piers: true,
       lit: c.lit,
@@ -1712,7 +1730,7 @@ export function buildServiceGarage(lot: Lot): void {
   const h = FLOOR_H * (lot.level >= 2 ? 1.45 : 1.28);
 
   plinth(f, u0, v0, u1, gv1, Y0, 0.022, wc(P.concrete[2]), 0.004);
-  f.rbox(s, u0, v0, u1, gv1, Y0, h, enamel, { top: wc(P.flatRoof[0]) });
+  f.rbox(s, u0, v0, u1, gv1, Y0, h, enamel, { top: wc(WARM_ROOF[0]) });
   // Streamline racing-stripe parapet bands around top of garage
   f.rbox(s, u0 - 0.008, v0 - 0.008, u1 + 0.008, gv1 + 0.008, Y0 + h - 0.034, 0.014, stripe);
   f.rbox(s, u0 - 0.01, v0 - 0.01, u1 + 0.01, gv1 + 0.01, Y0 + h - 0.014, 0.016, enamel);
@@ -1752,7 +1770,7 @@ export function buildServiceGarage(lot: Lot): void {
     }
     // Pump island curb
     f.rbox(s, -cw * 0.42, (cv0 + cv1) / 2 - 0.028, cw * 0.42, (cv0 + cv1) / 2 + 0.028, Y0, 0.012, wc(P.concrete[1]));
-    f.box(s, 0, canY, (cv0 + cv1) / 2, cw, 0.028, cv1 - cv0, enamel, { noBottom: false, top: wc(P.flatRoof[1]) });
+    f.box(s, 0, canY, (cv0 + cv1) / 2, cw, 0.028, cv1 - cv0, enamel, { noBottom: false, top: wc(WARM_ROOF[1]) });
     coreGlowFace(c, 0, cv1, 0, 1, -cw * 0.46, cw * 0.46, canY + 0.006, canY + 0.022, stripe, stripe, 0.004, 0.95);
 
     // Tall roadside lollipop petrol/service sign
@@ -1775,6 +1793,9 @@ export function buildServiceGarage(lot: Lot): void {
   } else {
     coreGlowBox(c, 0, Y0 + h - 0.02, gv1 + 0.014, 0.12, 0.022, 0.012, NEON_GOLD, stripe, 0.95);
   }
+  // accent roof band and planters at the forecourt edge
+  groundRect(f, u0 + 0.06, v0 + 0.07, u1 - 0.06, v0 + 0.12, stripe, 1, Y0 + h + 0.003);
+  if (!c.boarded) for (const k of [-1, 1]) flowerPatch(f, k * (hu - 0.09), hv - 0.09, 0.045, k < 0 ? BLOOMS[1] : BLOOMS[0], HEDGE_DEEP);
 }
 
 /** Heritage red-brick stepped-gable brewhouse with copper brew kettles, grain silo & maltings kiln cowl. */
@@ -1788,7 +1809,7 @@ export function buildHeritageBrewery(lot: Lot): void {
 
   const brick = wc(tintCol(lot, pick([rgb('#9e4030'), rgb('#ad4f3a'), rgb('#8a382b')], c.rnd(1)), 457));
   const trim = wc(P.limestone[1]);
-  const slate = wc(P.slateDark);
+  const slate = wc(rgb('#547684'));
   const copper = wc(COPPER_KETTLE);
 
   // Split parcel into tall stepped-gable brewhouse (~62% width) + side kiln/silo yard (~38% width)

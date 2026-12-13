@@ -40,7 +40,6 @@ import {
   detail,
   hash01,
   lampPost,
-  mansard,
   pad,
   pitchedRoof,
   plinth,
@@ -64,6 +63,7 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { parisMansard as mansard, plazaCorners, parisKerb } from './dressing.ts';
 
 // ---------------------------------------------------------------------------
 // Parisian Material Palette
@@ -72,8 +72,8 @@ const PARIS_CREAM = rgb('#e6ddcc');
 const PARIS_LIMESTONE = rgb('#dfd4be');
 const PARIS_PLASTER = rgb('#efe5d2');
 const PARIS_OAK = rgb('#4a3425');
-const PARIS_SLATE = rgb('#44505d');
-const PARIS_ZINC = rgb('#536270');
+const PARIS_SLATE = rgb('#5b6b80');
+const PARIS_ZINC = rgb('#6b7f94');
 const PARIS_BRICK_CHIMNEY = rgb('#a9543e');
 const PARIS_LIBRAIRIE_GREEN = rgb('#1d523e');
 const PARIS_SHUTTER_SAGE = rgb('#4e6b5c');
@@ -102,8 +102,8 @@ const TRINITY_WHITE = rgb('#e4eaf0');
 const COEUR_SILVER = rgb('#dce2e8');
 const COEUR_GLASS = rgb('#6288a8');
 const COEUR_ATRIUM = rgb('#88b4d0');
-const AREVA_OBSIDIAN = rgb('#2b323e');
-const AREVA_GLASS = rgb('#3a4b5f');
+const AREVA_OBSIDIAN = rgb('#47566c');
+const AREVA_GLASS = rgb('#587799');
 const EQHO_GLASS = rgb('#5283ac');
 const EQHO_SILVER = rgb('#d1dae2');
 const GRANITE_CONCRETE = rgb('#d8dde3');
@@ -399,6 +399,7 @@ export function buildParisButteCottage(lot: Lot): void {
       f.rbox(s, gateHalf + 0.02, hedgeV - 0.022, bu1 - 0.01, hedgeV + 0.022, 0.012, 0.038, hedge);
     }
   });
+  parisKerb(lot);
 }
 
 /**
@@ -1057,6 +1058,7 @@ export function buildParisRiveGaucheModern(lot: Lot): void {
     }
   }
   f.rbox(s, bu0 + pIns, bv0 + pIns, bu1 - pIns, bv1 - pIns, yTop + 0.028 + pergH + 0.002, 0.014, white);
+  parisKerb(lot);
 }
 
 // ============================================================================
@@ -1081,6 +1083,7 @@ export function buildParisTourDuo(lot: Lot): void {
   const green = wc(PARIS_SKY_GREEN);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Two-stepped terraced riverside plinth with green landscaped decks
   const pH1 = 0.056;
@@ -1178,6 +1181,7 @@ export function buildParisTourD2(lot: Lot): void {
   const green = wc(PARIS_SKY_GREEN);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Rounded-ovoid Tour D2 cross-section (12-seg ellipse that swells subtly at mid-height like an egg)
   const segs = 12;
@@ -1279,6 +1283,7 @@ export function buildParisTourCarpeDiem(lot: Lot): void {
   const green = wc(PARIS_SKY_GREEN);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Faceted diamond-pleated 12-point plan (crisp sawtooth pleats on long facades + chamfered corners!)
   const hw = w * 0.41;
@@ -1387,6 +1392,7 @@ export function buildParisTourTrinity(lot: Lot): void {
   const coreDark = wc(PARIS_DARK_LOBBY);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   const baseH = Math.max(1.16, 1.42 * heightScale);
 
@@ -1490,6 +1496,7 @@ export function buildParisCoeurDefense(lot: Lot): void {
   const atrium = wc(COEUR_ATRIUM);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Curved-bow elongated slab ring (10-point sleek bowed tower footprint)
   const bowRing = (cu: number, hw: number, hd: number): Pt2[] => [
@@ -1610,6 +1617,7 @@ export function buildParisTourAreva(lot: Lot): void {
   const darkGlass = wc(AREVA_GLASS);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Minimal dark granite plinth
   const hw = w * 0.41;
@@ -1700,6 +1708,7 @@ export function buildParisTourEqho(lot: Lot): void {
   const silver = wc(EQHO_SILVER);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Sleek 14-point curved-lens elliptical plan (elongated eye/lens silhouette tapering gently upward)
   const segs = 14;
@@ -1782,6 +1791,7 @@ export function buildParisTourGranite(lot: Lot): void {
   const silver = wc(DUO_SILVER);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Bold chamfered-tip triangular prism pointing its architectural prow toward +v (strictly inside lot bounds!)
   const hw = w * 0.42;
@@ -1872,6 +1882,7 @@ export function buildParisTourT1(lot: Lot): void {
   const white = wc(T1_WHITE);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Curved folded-glass sail cross-section: smoothly bowed front arc + crisp folded angular back facade
   const hw = w * 0.42;
@@ -1983,6 +1994,7 @@ export function buildParisTribunal(lot: Lot): void {
   const darkLobby = wc(PARIS_DARK_LOBBY);
 
   safePad(lot, wc(P.concrete[2]));
+  plazaCorners(lot.f, lot.hu, lot.hv, PARIS_CREAM);
 
   // Monumental glazed judicial podium with crisp Renzo Piano white colonnade
   const podH = Math.max(0.11, 0.13 * heightScale);

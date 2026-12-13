@@ -22,6 +22,7 @@
 import type { GeoBatch } from '../geoKit.ts';
 import { hardstand } from './logisticsVariants.ts';
 import { archFace } from './heroKit.ts';
+import { panels, roofEdge, stripes } from './civicKit.ts';
 import {
   FLOOR_H,
   Frame,
@@ -317,7 +318,7 @@ export function buildDriveUpBank(lot: Lot): void {
   // the roof slab, carried on over the lanes to a row of steel posts
   const roofY = gy + gh;
   const era5 = lot.era >= 5;
-  f.rbox(s, pu0 - 0.02, pv0 - 0.02, lu1, pv1 + 0.03, roofY, 0.016, white, { top: era5 ? wc(P.greenRoof[0]) : shade(white, 0.92) });
+  f.rbox(s, pu0 - 0.02, pv0 - 0.02, lu1, pv1 + 0.03, roofY, 0.016, white, { top: era5 ? wc(P.greenRoof[0]) : wc(rgb('#d9ccae')) });
   for (const pv of [pv0, (pv0 + pv1) / 2, pv1]) f.box(m, lu1 - 0.012, Y0, pv, 0.012, roofY - Y0, 0.012, P.steel);
 
   // lanes and the teller island
@@ -350,6 +351,13 @@ export function buildDriveUpBank(lot: Lot): void {
       f.box(s, pu, Y0, pv1 + 0.06, 0.05, 0.02, 0.03, concrete);
       f.box(s, pu, Y0 + 0.02, pv1 + 0.06, 0.04, 0.012, 0.022, P.hedge);
     }
+  });
+  detail(f, () => {
+    // corporate-blue roof edge, skylights over the banking hall and painted parking bays behind
+    const top = roofY + 0.0185;
+    roofEdge(f, pu0 - 0.012, pv0 - 0.012, lu1 - 0.008, pv1 + 0.022, top, 0.022, wc(SIGN_BLUE));
+    panels(f, pu0 + 0.05, (pv0 + pv1) / 2 - 0.05, pu1 - 0.05, (pv0 + pv1) / 2 + 0.05, top, 3, wc(rgb('#6f9db6')));
+    if (backV > 0.16) stripes(f, pu0 - 0.02, pu0 + 0.46, pv0 - 0.14, pv0 - 0.04, Y0 + 0.0025, 5, 0.01, white);
   });
 }
 

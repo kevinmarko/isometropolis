@@ -43,7 +43,7 @@ import {
   tintCol,
   weatherCol,
 } from './kit.ts';
-import { buildElevatedFreightViaduct, emitLotRailCurve, emitLotRailSegment } from './industrial.ts';
+import { buildElevatedFreightViaduct, emitLotRailCurve, emitLotRailSegment, yardDress, yardPaint, yardShrub } from './industrial.ts';
 import { type BuildingRot, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { RAIL_SURFACE_HEAD_Y, collectLotRailSockets, toLocalSocket } from '../roads/railGeom.ts';
 import { buildScaled, mergedLotScale } from './lotScale.ts';
@@ -169,7 +169,7 @@ export function buildScrapYard(lot: Lot): void {
 function buildScrapYardAt(lot: Lot): void {
   const { f, s, m, lit, wc, seed, boarded } = ctx(lot, 101);
   const { hu, hv, r } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8f826c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9d8463')), 0, Y0);
   const board = wc(lot.era >= 3 ? rgb('#6b665e') : P.timber);
   fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, 0.05, board, 0.2, Y0);
 
@@ -188,7 +188,7 @@ function buildScrapYardAt(lot: Lot): void {
   for (const pu of [shU0 + 0.01, (shU0 + shU1) / 2, shU1 - 0.01]) f.box(m, pu, Y0, shV1 - 0.01, 0.01, 0.075, 0.01, wc(P.timber));
   f.rbox(s, shU0, shV0, shU1, shV0 + 0.012, Y0, 0.1, board);
   // sloping corrugated roof from the back wall down to the posts
-  const roofCol = wc(rgb('#8a8f94'));
+  const roofCol = wc(rgb('#a2603f'));
   f.quad(s, [shU0, Y0 + 0.085, shV1 + 0.01], [shU1, Y0 + 0.085, shV1 + 0.01], [shU1, Y0 + 0.11, shV0], [shU0, Y0 + 0.11, shV0], roofCol);
   f.quad(s, [shU0, Y0 + 0.11, shV0], [shU1, Y0 + 0.11, shV0], [shU1, Y0 + 0.085, shV1 + 0.01], [shU0, Y0 + 0.085, shV1 + 0.01], shade(roofCol, 0.7));
   detail(f, () => {
@@ -251,7 +251,8 @@ export function buildDropOffCentre(lot: Lot): void {
 function buildDropOffCentreAt(lot: Lot): void {
   const { f, s, m, lit, wc, seed, boarded } = ctx(lot, 103);
   const { hu, hv, r } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#767a80')), 0, Y0);
+  yardDress(lot, true, Y0);
   fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, 0.04, wc(rgb('#3f6b4a')), 0.24, Y0);
 
   // the deck: capped at 1.2 long so a big lot gets more yard, not more skips
@@ -322,7 +323,7 @@ export function buildGoodsShed(lot: Lot): void {
   const { r } = lot;
   const A = axes(lot);
   const { hL, hS } = A;
-  pad(f, -lot.hu + 0.02, -lot.hv + 0.02, lot.hu - 0.02, lot.hv - 0.02, wc(P.paving), 0, Y0);
+  pad(f, -lot.hu + 0.02, -lot.hv + 0.02, lot.hu - 0.02, lot.hv - 0.02, wc(rgb('#ab9b80')), 0, Y0);
 
   const railSidePos = A.longU ? lot.railSides[0] : lot.railSides[1];
   const railSideNeg = A.longU ? lot.railSides[2] : lot.railSides[3];
@@ -500,7 +501,10 @@ export function buildCrossDock(lot: Lot): void {
   const { r } = lot;
   const A = axes(lot);
   const { hL, hS } = A;
-  pad(f, -lot.hu + 0.02, -lot.hv + 0.02, lot.hu - 0.02, lot.hv - 0.02, wc(P.asphalt), 0, Y0);
+  pad(f, -lot.hu + 0.02, -lot.hv + 0.02, lot.hu - 0.02, lot.hv - 0.02, wc(rgb('#646a72')), 0, Y0);
+  // a painted lane line and one bush: the dock sits close to its triangle budget
+  yardPaint(f, -lot.hu * 0.5, lot.hv - 0.116, lot.hu * 0.5, lot.hv - 0.104, Y0, wc(rgb('#e8bf35')));
+  detail(f, () => yardShrub(f, -lot.hu + 0.07, lot.hv - 0.066, Y0, 0.034, wc(rgb('#4a8a3c'))));
 
   const railSidePos = A.longU ? lot.railSides[0] : lot.railSides[1];
   const railSideNeg = A.longU ? lot.railSides[2] : lot.railSides[3];
@@ -632,8 +636,17 @@ export function buildDecoGarage(lot: Lot): void {
   // forecourt capped beside the garage; paving only round them, grass verges beyond on merged lots
   const fcU0 = u1 + 0.05, fcU1 = Math.min(hu - 0.06, u1 + 0.42);
   hardstand(f, hu, hv, u0 - 0.05, v0 - 0.1, fcU1 + 0.05, hv, wc(P.paving), wc(P.lawn));
-  f.rbox(s, u0, v0, u1 - R, v1, Y0, H, stucco, { top: wc(P.flatRoof[0]) });
-  f.rbox(s, u1 - R, v0, u1, v1 - R, Y0, H, stucco, { top: wc(P.flatRoof[0]) });
+  f.rbox(s, u0, v0, u1 - R, v1, Y0, H, stucco, { top: wc(rgb('#5d646e')) });
+  f.rbox(s, u1 - R, v0, u1, v1 - R, Y0, H, stucco, { top: wc(rgb('#5d646e')) });
+  const bayW = (u1 - u0 - 0.24) / 4;
+  for (let i = 0; i <= 4; i++) yardPaint(f, u0 + 0.18 + i * bayW - 0.004, v0 + 0.05, u0 + 0.18 + i * bayW + 0.004, v0 + 0.2, Y0 + H, wc(rgb('#e8e2cf')));
+  detail(f, () => {
+    for (const [i, col] of [rgb('#c8564a'), rgb('#3f78ad')].entries()) {
+      const cu = u0 + 0.18 + (i * 2 + 0.5) * bayW;
+      f.box(s, cu, Y0 + H, v0 + 0.125, bayW * 0.55, 0.026, 0.1, wc(col), { top: shade(wc(col), 1.12) });
+      f.box(s, cu, Y0 + H + 0.026, v0 + 0.115, bayW * 0.5, 0.018, 0.05, wc(rgb('#dfe6ec')));
+    }
+  });
   // the corner drum stops 2 mm short of the roof: its cap would otherwise share the roof slabs' plane (z-fighting)
   f.cyl(s, u1 - R, Y0, v1 - R, R, H - 0.002, stucco, 10);
 
@@ -730,6 +743,13 @@ export function buildParkAndRide(lot: Lot): void {
       }
     }
   }
+  detail(f, () => {
+    // shrubs on the grass verge at the four corners
+    for (const [su, sv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      if (su > 0 && sv > 0) continue;
+      yardShrub(f, su * (hu - 0.055), sv * (hv - 0.07), Y0, 0.034, wc(rgb(su < 0 && sv > 0 ? '#d9745e' : '#4a8a3c')));
+    }
+  });
   // lighting columns between the rows
   const lv = -hv + 0.16 + (nRows > 1 ? 0.21 : 0.13);
   for (const lu of [ru0 + rowL * 0.25, ru0 + rowL * 0.75]) lightColumn(f, lu, lv, 0.2, lit);

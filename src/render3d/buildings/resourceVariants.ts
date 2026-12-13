@@ -31,7 +31,7 @@ import type { GeoBatch } from '../geoKit.ts';
 import type { Lot } from './kit.ts';
 import { Frame, P, RGB, detail, pad, pitchedRoof, plinth, rgb, shade, tintCol, pick, weatherCol } from './kit.ts';
 import type { VisualDistrict } from './districtStyle.ts';
-import { lorry, plume } from './industrial.ts';
+import { lorry, plume, yardDress, yardPaint, yardShrub } from './industrial.ts';
 import { strut } from './utilityVariants.ts';
 import { buildScaled, mergedLotScale } from './lotScale.ts';
 
@@ -319,7 +319,9 @@ const WRAP = rgb('#e6e2d6');
 export function buildTimberYard(lot: Lot): void {
   const { f, s, m, lit, wc } = ctx(lot, 73);
   const { hu, hv, r } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.gravel), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a5895e')), 0, Y0);
+  yardDress(lot, true, Y0);
+  yardPaint(f, -lot.hu + 0.06, lot.hv - 0.2, lot.hu * 0.2, lot.hv - 0.124, Y0, wc(SAWDUST));
 
   // sorted log decks, back-left
   const du0 = -hu + 0.06, du1 = du0 + Math.min(0.8, Math.max(0.34, hu - 0.1));
@@ -569,7 +571,7 @@ function buildCollieryAt(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 /* Open-cast quarry (mine, era 4–5)                                                            */
 /* ------------------------------------------------------------------------------------------ */
-const QUARRY_FLOOR = rgb('#b9ad94');
+const QUARRY_FLOOR = rgb('#b39468');
 const ROCK: RGB[] = ['#a89a80', '#c0b498', '#978a72'].map(rgb);
 const TRUCK_YELLOW = rgb('#e0a526');
 
@@ -644,7 +646,7 @@ export function buildOpenCastQuarry(lot: Lot): void {
 /* Village smithy (forge, era 1–2)                                                             */
 /* ------------------------------------------------------------------------------------------ */
 const RUBBLE: RGB[] = ['#a59a86', '#b3a891', '#9a8f7c', '#bdb19a'].map(rgb);
-const COBBLE = rgb('#a39d90');
+const COBBLE = rgb('#9c8c72');
 
 /**
  * Village smithy: an open-fronted rubble-stone smithy under thatch (era 1) or stone slates (era 2), a raised hearth
@@ -660,6 +662,9 @@ function buildVillageSmithyAt(lot: Lot): void {
   const { f, s, m, boarded, lit, wc } = ctx(lot, 97);
   const { hu, hv, r, era } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(COBBLE), 0, Y0);
+  detail(f, () => {
+    for (const [su, col] of [[-1, '#4a8a3c'], [1, '#d9745e']] as const) yardShrub(f, su * (lot.hu - 0.09), lot.hv - 0.1, Y0, 0.036, wc(rgb(col)));
+  });
   const stone = wc(tintCol(lot, pick(RUBBLE, r(951)), 952, 0.6));
   const timb = wc(P.timber);
 
@@ -739,7 +744,7 @@ export function buildIronworks(lot: Lot): void {
 function buildIronworksAt(lot: Lot): void {
   const { f, s, m, boarded, lit, wc } = ctx(lot, 101);
   const { hu, hv, r, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6a625a')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#7d6b59')), 0, Y0);
   const stone = wc(tintCol(lot, pick(FURNACE_STONE, r(961)), 962, 0.6));
   const timb = wc(P.timber);
 
@@ -828,7 +833,8 @@ const COIL = rgb('#8d949b');
 export function buildSteelWorks(lot: Lot): void {
   const { f, s, m, boarded, lit, wc } = ctx(lot, 103);
   const { hu, hv, r, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#666c74')), 0, Y0);
+  yardPaint(f, -lot.hu + 0.08, lot.hv - 0.075, lot.hu - 0.08, lot.hv - 0.062, Y0, wc(rgb('#e8bf35')));
   const clad = wc(tintCol(lot, pick(STEEL_CLAD, r(971)), 972, 0.5));
 
   // the shed

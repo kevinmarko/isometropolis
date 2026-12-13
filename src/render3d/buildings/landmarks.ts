@@ -33,6 +33,7 @@ import {
   shade,
   weatherCol,
   windowedBlock,
+  keepColours,
 } from './kit.ts';
 import {
   BEACON,
@@ -1616,15 +1617,15 @@ function buildSpaceport(lot: Lot): void {
 }
 
 export const LANDMARK_BUILDERS: Record<LandmarkStructureType, (lot: Lot) => void> = {
-  grand_central: buildGrandCentral,
-  cargo_seaport: buildCargoSeaport,
+  grand_central: keepColours(buildGrandCentral),
+  cargo_seaport: keepColours(buildCargoSeaport),
   // Age III (modern / astral look, era 4+) stadiums are the open-sided oval; Age II keeps the classical travertine bowl
-  stadium: (lot) => (lot.era >= 4 ? buildModernStadium(lot) : buildStadium(lot)),
-  opera_house: buildOperaHouse,
-  botanical_dome: buildBotanicalDome,
-  airdock: buildAirdock,
-  spaceport: buildSpaceport,
-  lighthouse: buildLighthouse,
-  cathedral: buildCathedral,
-  observation_tower: buildObservationTower,
+  stadium: keepColours((lot) => (lot.era >= 4 ? buildModernStadium(lot) : buildStadium(lot))),
+  opera_house: keepColours(buildOperaHouse),
+  botanical_dome: keepColours(buildBotanicalDome),
+  airdock: keepColours(buildAirdock),
+  spaceport: keepColours(buildSpaceport),
+  lighthouse: keepColours(buildLighthouse),
+  cathedral: keepColours(buildCathedral),
+  observation_tower: keepColours(buildObservationTower),
 };

@@ -57,6 +57,7 @@ import {
   windowRows,
   rowYs,
 } from './kit.ts';
+import { paint } from './civicKit.ts';
 
 export type NightlifeBuilderType = NightlifeVenue;
 export type LotBuilder = (lot: Lot) => void;
@@ -258,7 +259,7 @@ export function buildJazzClub(lot: Lot): void {
   const topY = windowedBlock(
     f, u0, v0, u1, v1, Y0, floors,
     {
-      wall: brick, trim, roof: wc(P.flatRoof[1]), bayW: 0.15, wFrac: 0.5,
+      wall: brick, trim, roof: wc(rgb('#b4807a')), bayW: 0.15, wFrac: 0.5,
       shop: true, awning: awn, lit: litFor(c), boarded: c.boarded, clutter: false,
       era: lot.era, style: lot.style, use: 'commercial',
     },
@@ -325,7 +326,7 @@ export function buildIzakayaAlley(lot: Lot): void {
   const sw = (total - gap * (n - 1)) / n;
   const vFront = hv - MARGIN - 0.05;
   const depth = Math.min(0.6, (hv - MARGIN) * 2 - 0.06);
-  const corrugated = wc(rgb('#5f7f86'));
+  const corrugated = wc(rgb('#3f8a96'));
 
   for (let i = 0; i < n; i++) {
     const uA = -total / 2 + i * (sw + gap);
@@ -484,7 +485,7 @@ export function buildKaraokeTower(lot: Lot): void {
   const topY = windowedBlock(
     f, u0, v0, u1, v1, Y0, floors,
     {
-      wall, trim: wc(shade(P.limestone[3], 0.8)), roof: wc(P.flatRoof[2]), bayW: 0.1, wFrac: 0.6,
+      wall, trim: wc(shade(P.limestone[3], 0.8)), roof: wc(rgb('#8a8ab8')), bayW: 0.1, wFrac: 0.6,
       shop: false, entrance: false, cornice: false, parapet: false, clutter: false,
       lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
     },
@@ -559,7 +560,7 @@ export function buildNightclub(lot: Lot): void {
   const v1 = hv - MARGIN - 0.07, v0 = -hv + MARGIN + 0.02;
   const H = FLOOR_H * 2.1;
   const wall = wc(shade(tintCol(lot, pick(P.concrete, c.rnd(1)), 469), 0.62));
-  const roofCol = wc(shade(P.flatRoof[2], 0.8));
+  const roofCol = wc(rgb('#54467a'));
 
   // Windowless concrete box with a thin parapet
   f.rbox(s, u0, v0, u1, v1, Y0, H, wall, { top: roofCol });
@@ -655,6 +656,13 @@ export function buildNightclub(lot: Lot): void {
       f.rbox(c.g, tu0 + 0.004, tv1 - 0.012, tu1 - 0.004, tv1 - 0.006, roofY + 0.072, 0.03, wc(P.curtain[2]));
     }
   }
+  detail(f, () => {
+    // a light-up tile floor on the roof terrace
+    for (const [k, col] of [c.n1, c.n2, NEON.amber].entries()) {
+      paint(f, u0 + 0.1 + k * 0.1, v1 - 0.2, u0 + 0.18 + k * 0.1, v1 - 0.12, roofY + 0.0025, wc(shade(col, 0.82)));
+      paint(f, u0 + 0.1 + k * 0.1, v1 - 0.1, u0 + 0.18 + k * 0.1, v1 - 0.04, roofY + 0.0025, wc(shade(k === 1 ? c.n1 : c.n2, 0.7)));
+    }
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -676,7 +684,7 @@ export function buildCabaretTheater(lot: Lot): void {
   const topY = windowedBlock(
     f, u0, v0, u1, v1, Y0, floors,
     {
-      wall: wine, trim: gold, roof: wc(P.flatRoof[1]), bayW: 0.14, wFrac: 0.5,
+      wall: wine, trim: gold, roof: wc(rgb('#b8745e')), bayW: 0.14, wFrac: 0.5,
       shop: false, entrance: false, cornice: true, parapet: true, clutter: false, piers: true,
       lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
     },
@@ -817,6 +825,11 @@ export function buildNightMarket(lot: Lot): void {
       glowCyl(c, side * (gu + 0.1) + (k - 1) * 0.026, Y0 + 0.17 - (k % 2) * 0.02, gv + 0.05, 0.014, 0.036, LANTERN_RED, 6, rgb('#a8362a'));
     }
   }
+  detail(f, () => {
+    // a brick-laid aisle with lighter bands down the middle of the market
+    const av0 = -hv + 0.29, av1 = gv - 0.06, bands = 7, step = (av1 - av0) / bands;
+    for (let k = 0; k < bands; k++) paint(f, -poleU * 0.72, av0 + k * step, poleU * 0.72, av0 + (k + 0.82) * step, Y0 + 0.0025, wc(rgb(k % 2 ? '#b9785a' : '#a4604a')));
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -3124,7 +3137,7 @@ export function buildPoolHall(lot: Lot): void {
   const topY = windowedBlock(
     f, u0, v0, u1, v1, Y0, floors,
     {
-      wall, trim, roof: wc(P.flatRoof[2]), bayW: 0.16, wFrac: 0.78,
+      wall, trim, roof: wc(rgb('#5f9a7c')), bayW: 0.16, wFrac: 0.78,
       shop: true, awning: wc(rgb('#1f6b45')), cornice: true, parapet: true, clutter: false,
       lit: litFor(c), boarded: c.boarded, era: lot.era, style: lot.style, use: 'commercial',
     },

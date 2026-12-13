@@ -52,6 +52,7 @@ import {
   weatherCol,
   windowRows,
 } from './kit.ts';
+import { yardBed, yardDress, yardPaint, yardShrub } from './industrial.ts';
 import { archFace } from './heroKit.ts';
 import { stratifiedPick } from './spatialVariety.ts';
 
@@ -135,7 +136,8 @@ function sheet(f: Frame, u: number, v: number, w: number, y0: number, y1: number
 export function buildPottersYard(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed, rr } = ctx(lot, 79);
   const { hu, hv, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? EARTH : P.paving), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? EARTH : rgb('#b9a07c')), 0, 0.008);
+  yardDress(lot, true);
   const y0 = 0.008;
 
   // cottage workshop at the back left
@@ -205,7 +207,8 @@ const CLOTH: RGB[] = ['#3c4f7c', '#b8463a', '#d8b54a', '#5f7d48', '#7a4868', '#e
 export function buildDyersYard(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed, rr } = ctx(lot, 83);
   const { hu, hv, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? EARTH : P.paving), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? EARTH : rgb('#a9987c')), 0, 0.008);
+  yardDress(lot, true);
   const y0 = 0.008;
 
   const u0 = -hu + 0.07, u1 = hu - 0.07, v0 = -hv + 0.07, v1 = v0 + 0.22 + (hv - 0.5) * 0.45;
@@ -276,7 +279,10 @@ const INFILL: RGB[] = ['#2f5d45', '#7a2a2a', '#273a5c', '#c99a2e', '#2f7d7d', '#
 export function buildArchWorkshop(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed, rr } = ctx(lot, 87);
   const { hu, hv, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 3 ? P.paving : P.asphalt), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 3 ? rgb('#a6987f') : rgb('#646a72')), 0, 0.008);
+  // the open forecourt: marked bays by day and one planted bed along the street
+  for (let i = 0; i < 3; i++) yardPaint(f, -0.02 + i * 0.13, hv - 0.24, -0.006 + i * 0.13, hv - 0.11, 0.008, wc(rgb('#e8e2cf')));
+  yardBed(lot, -hu + 0.05, hv - 0.11, -hu + 0.21, hv - 0.04, 0.008, 2, 931);
   const y0 = 0.008;
   // on deep lots the viaduct moves toward the middle and its arches open onto a back yard too
   const vc = -0.26 + (hv - 0.5) * 0.25;
@@ -354,7 +360,10 @@ const SHOP_CLAD: RGB[] = ['#c9b23a', '#2f5f9c', '#b8442f', '#e0ddd5', '#3d8a52',
 export function buildMachineShop(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed, rr } = ctx(lot, 91);
   const { hu, hv } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#626870')), 0, 0.008);
+  yardPaint(f, -hu + 0.08, hv - 0.21, hu - 0.24, hv - 0.195, 0.008, wc(rgb('#e8bf35')));
+  for (let i = 0; i < 3; i++) yardPaint(f, -0.05 + i * 0.1, hv - 0.17, -0.036 + i * 0.1, hv - 0.04, 0.008, wc(rgb('#e8e2cf')));
+  yardBed(lot, -hu + 0.05, -hv + 0.3, -hu + 0.11, hv - 0.2, 0.008, 1, 932);
   const y0 = 0.008;
   const u0 = -hu + 0.06, u1 = hu - 0.2, v0 = -hv + 0.07, v1 = hv - 0.24;
   const clad = wc(pick(SHOP_CLAD, rr(1)));
@@ -410,7 +419,9 @@ const POD_GLASS = rgb('#9aa8a2');
 export function buildFabricatorPod(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed, rr } = ctx(lot, 97);
   const { hu, hv } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.modern[3]), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8ba865')), 0, 0.008);
+  // pale stone walks across the lawn to the pods and the drone mast
+  yardPaint(f, -hu + 0.06, hv - 0.13, hu - 0.06, hv - 0.05, 0.008, wc(P.marble[1]));
   const y0 = 0.008;
   const marble = wc(pick(P.marble, rr(1)));
   const gold = wc(P.gold);
@@ -464,7 +475,7 @@ const HIDE: RGB[] = ['#b08a5a', '#9a7048', '#c9a476', '#8a5e3a'].map(rgb);
 export function buildTannery(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed, rr } = ctx(lot, 101);
   const { hu, hv, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? EARTH : P.paving), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? EARTH : rgb('#ab9272')), 0, 0.008);
   const y0 = 0.008;
   fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, era <= 1 ? 0.045 : 0.05, wc(era <= 1 ? P.wood : P.limestone[3]), 0.16, y0);
 
@@ -525,7 +536,8 @@ export function buildTannery(lot: Lot): void {
 export function buildKilnWorks(lot: Lot): void {
   const { f, s, boarded, lit, wc, seed, rr } = ctx(lot, 103);
   const { hu, hv, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? EARTH : P.paving), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? EARTH : rgb('#bb9b74')), 0, 0.008);
+  yardDress(lot, true);
   const y0 = 0.008;
   const clay = wc(tintCol(lot, pick(CLAY, rr(1)), 426));
   const wall = wc(era <= 1 ? pick(WATTLE, rr(2)) : P.stucco[4]);
@@ -588,7 +600,8 @@ const FULL_CLOTH: RGB[] = ['#efe6d2', '#e8dcc0', '#c9a43a', '#9a3a34', '#6e3d5c'
 export function buildFullery(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed, rr } = ctx(lot, 107);
   const { hu, hv } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#bca88a')), 0, 0.008);
+  yardDress(lot, true);
   const y0 = 0.008;
   const stucco = wc(tintCol(lot, pick(P.stucco, rr(1)), 426, 0.8));
   const ochre = wc(rgb('#9a3f2c'));
@@ -689,7 +702,7 @@ export function buildDecoFactory(lot: Lot): void {
 
   // production shed behind the front range, lower, with roof-light ridges
   const sH = H * 0.78;
-  f.rbox(s, u0 + 0.02, v0, u1 - 0.02, fv0, y0, sH, wc(P.concrete[2]), { top: wc(P.flatRoof[1]) });
+  f.rbox(s, u0 + 0.02, v0, u1 - 0.02, fv0, y0, sH, wc(P.concrete[2]), { top: wc(rgb('#5c8c80')) });
   windowRows(f, u0 + 0.02, v0, u1 - 0.02, fv0, 2, [y0 + sH * 0.55], seed + 5, { bays: Math.max(3, Math.round((u1 - u0) / 0.12)), wFrac: 0.7, winH: 0.03, lit: lit * 0.7, noFloors: true });
   const ridges = Math.max(1, Math.min(3, Math.floor((fv0 - v0 - 0.06) / 0.14)));
   for (let i = 0; i < ridges; i++) {
@@ -762,7 +775,7 @@ export function buildAstralFoundry(lot: Lot): void {
     const base = plinth(f, a, v0, b, v1, y0, 0.02, wc(P.limestone[0]), 0.006);
     f.rbox(s, a, v0, b, v1, base, H, marble);
     const top = cornice(f, a, v0, b, v1, base + H, gold, 0.012, 0.018);
-    f.rbox(s, a + 0.04, v0 + 0.04, b - 0.04, v1 - 0.04, top, 0.04, shade(marble, 0.95), { top: wc(P.flatRoof[3]) });
+    f.rbox(s, a + 0.04, v0 + 0.04, b - 0.04, v1 - 0.04, top, 0.04, shade(marble, 0.95), { top: wc(rgb('#4c6090')) });
     for (const d of [0, 1, 3]) {
       const width = d === 0 ? b - a : v1 - v0;
       windowRows(f, a, v0, b, v1, d, [base + 0.03], seed + d, { bays: Math.max(2, Math.round(width / 0.09)), wFrac: 0.3, winH: H * 0.6, lit, noFloors: true });
@@ -891,7 +904,13 @@ export function buildGreenFactory(lot: Lot): void {
 export function buildStaddleStore(lot: Lot): void {
   const { f, s, boarded, lit, wc, seed, rr } = ctx(lot, 117);
   const { hu, hv, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? EARTH : P.paving), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 1 ? rgb('#8d9a58') : rgb('#8fa35c')), 0, 0.008);
+  yardPaint(f, -0.11, -hv * 0.12, 0.05, hv - 0.04, 0.008, wc(rgb('#c2a878')));
+  detail(f, () => {
+    const straw = wc(rgb('#d9b75c'));
+    for (const [su, sv] of [[hu - 0.1, -hv + 0.1], [hu - 0.19, -hv + 0.11]]) f.cyl(s, su, 0.008, sv, 0.04, 0.05, straw, 6, 0.012);
+    yardShrub(f, -hu + 0.09, hv - 0.11, 0.008, 0.036, wc(rgb('#47803a')));
+  });
   const y0 = 0.008;
   fence(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, 0.035, wc(P.wood), 0.2, y0);
   const boards = wc(tintCol(lot, pick([P.wood, P.woodLight, rgb('#86684a')], rr(1)), 426, 0.8));
@@ -957,7 +976,7 @@ function courtRoof(f: Frame, u0: number, v0: number, u1: number, v1: number, y: 
 export function buildHorreum(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed, rr } = ctx(lot, 127);
   const { hu, hv } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a8987e')), 0, 0.008);
   const y0 = 0.008;
   const u0 = -hu + 0.06, u1 = hu - 0.06, v0 = -hv + 0.06, v1 = hv - 0.15;
   const d = Math.min(0.15, (u1 - u0) * 0.2, (v1 - v0) * 0.24);

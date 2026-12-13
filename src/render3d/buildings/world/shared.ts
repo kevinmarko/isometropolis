@@ -8,7 +8,7 @@
  */
 import type { GeoBatch, RGB, V3 } from '../../geoKit.ts';
 import { mix, rgb, shade } from '../../geoKit.ts';
-import { FLOOR_H, Frame, Lot, MARGIN, hash01, hasLod, weatherCol } from '../kit.ts';
+import { FLOOR_H, Frame, Lot, MARGIN, cityWall, hash01, hasLod, weatherCol } from '../kit.ts';
 
 export type Pt2 = [number, number];
 
@@ -101,6 +101,8 @@ export function emitLoft(
   capE = 0
 ): void {
   const n = bot.length;
+  // tall-enough bands are wall massing even though each facet is narrow (round towers, stepped bands)
+  if (bat === f.b.s && !e && y1 - y0 >= 0.03) sideCol = cityWall(f, sideCol);
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     const b0 = bot[i];
@@ -369,6 +371,18 @@ export function emitWindowedBand(
   return emittedAnyLit;
 }
 
+/** Floor count, floor height and spandrel height of an `emitCurtainRingStack` (dressing.ts aligns to these). */
+export function curtainBands(totalH: number, bands: number, masonry: boolean): { nBands: number; bandH: number; spH: number } {
+  const minBandH = 0.095;
+  const maxBandsByH = Math.max(2, Math.round(totalH / minBandH));
+  const nBands = Math.max(2, Math.min(bands, maxBandsByH));
+  const bandH = totalH / nBands;
+  const spH = masonry
+    ? Math.max(0.032, Math.min(0.052, bandH * 0.48))
+    : Math.max(0.020, Math.min(0.034, bandH * 0.33));
+  return { nBands, bandH, spH };
+}
+
 /**
  * Watertight flush-skinned curtain-wall prism: solid spandrel bands and individually mullioned
  * glass/emissive window panes share exact vertex rings with zero vertical slits, zero radial gaps,
@@ -390,14 +404,8 @@ export function emitCurtainRingStack(
   office = true,
   masonry = false
 ): number {
-  const minBandH = 0.095;
-  const maxBandsByH = Math.max(2, Math.round(totalH / minBandH));
-  const nBands = Math.max(2, Math.min(bands, maxBandsByH));
-  const bandH = totalH / nBands;
-  const spH = masonry
-    ? Math.max(0.032, Math.min(0.052, bandH * 0.48))
-    : Math.max(0.020, Math.min(0.034, bandH * 0.33));
-  const effectiveSpandrel = contrastSpandrel(spandrelCol, glassCol);
+  const { nBands, bandH, spH } = curtainBands(totalH, bands, masonry);
+  const effectiveSpandrel = cityWall(f, contrastSpandrel(spandrelCol, glassCol));
 
   let anyLit = false;
 

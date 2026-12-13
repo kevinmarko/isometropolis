@@ -106,6 +106,87 @@ export function ringBand(f: Frame, u0: number, v0: number, u1: number, v1: numbe
 }
 
 /* ------------------------------------------------------------------------------------------ */
+/* Downtown dressing: cheap near-only paint, roof articulation and signage                      */
+/* ------------------------------------------------------------------------------------------ */
+// Everything here is wrapped in detail(), so the far LOD never pays for it. Flat quads are 2 triangles, so even a
+// 150-triangle shed can take a painted forecourt, a sign and a few skylights inside its near budget.
+// Callers keep stacked paint at least 0.002 apart in y (or in wall offset) so nothing z-fights.
+
+/** One painted horizontal panel (paving, roof felt, skylight) at height y. */
+export function paint(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, col: RGB): void {
+  detail(f, () => f.flat(f.b.s, u0, v0, u1, v1, y, col));
+}
+
+/** `n` strips of width `w` running along v, spread evenly from u0 to u1 (parking bays, hazard bars, roof seams). */
+export function stripes(f: Frame, u0: number, u1: number, v0: number, v1: number, y: number, n: number, w: number, col: RGB): void {
+  detail(f, () => {
+    for (let i = 0; i < n; i++) {
+      const u = n === 1 ? (u0 + u1) / 2 : u0 + (i / (n - 1)) * (u1 - u0 - w) + w / 2;
+      f.flat(f.b.s, u - w / 2, v0, u + w / 2, v1, y, col);
+    }
+  });
+}
+
+/** `n` separate panels in a row along u with `gap` share of each cell left open (skylights, PV, felt patches). */
+export function panels(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, n: number, col: RGB, gap = 0.3, e = 0): void {
+  detail(f, () => {
+    const cell = (u1 - u0) / n;
+    for (let i = 0; i < n; i++) {
+      const a = u0 + i * cell + (cell * gap) / 2;
+      f.flat(e > 0 ? f.b.g : f.b.s, a, v0, a + cell * (1 - gap), v1, y, col, e);
+    }
+  });
+}
+
+/** Painted edge ring just inside a flat roof (8 triangles): crisp roofline without adding a parapet box. */
+export function roofEdge(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, w: number, col: RGB): void {
+  detail(f, () => {
+    const s = f.b.s;
+    f.flat(s, u0, v1 - w, u1, v1, y, col);
+    f.flat(s, u0, v0, u1, v0 + w, y, col);
+    f.flat(s, u0, v0 + w, u0 + w, v1 - w, y, col);
+    f.flat(s, u1 - w, v0 + w, u1, v1 - w, y, col);
+  });
+}
+
+/** `n` window panes on a vertical face with outward normal (nu, nv); `e` > 0 puts them on the glass batch, lit. */
+export function panes(f: Frame, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, n: number, col: RGB, e = 0, off = 0.004): void {
+  detail(f, () => {
+    const cell = (t1 - t0) / n;
+    for (let i = 0; i < n; i++) {
+      const a = t0 + i * cell + cell * 0.17;
+      f.face(f.b.g, cu, cv, nu, nv, a, a + cell * 0.66, y0, y1, col, e, off);
+    }
+  });
+}
+
+/** Painted signboard with `letters` light blocks suggesting a name (2 + 2 per letter triangles). Unlit paint. */
+export function signBoard(f: Frame, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, board: RGB, ink: RGB, letters: number, off = 0.004): void {
+  detail(f, () => {
+    f.face(f.b.s, cu, cv, nu, nv, t0, t1, y0, y1, board, 0, off);
+    if (letters <= 0) return;
+    const h = y1 - y0, inner = (t1 - t0) * 0.86, cell = inner / letters, a0 = t0 + (t1 - t0) * 0.07;
+    for (let i = 0; i < letters; i++) {
+      const a = a0 + i * cell + cell * 0.14;
+      f.face(f.b.s, cu, cv, nu, nv, a, a + cell * 0.72, y0 + h * 0.24, y1 - h * (i % 3 === 1 ? 0.34 : 0.22), ink, 0, off + 0.0025);
+    }
+  });
+}
+
+/** Small rooftop plant box / skylight upstand (10 triangles). */
+export function roofBox(f: Frame, u: number, v: number, y: number, su: number, sv: number, h: number, col: RGB, top?: RGB): void {
+  detail(f, () => f.box(f.b.s, u, y, v, su, h, sv, col, { top: top ?? shade(col, 1.12) }));
+}
+
+/** Planter with a clipped green top (20 triangles). */
+export function planterBox(f: Frame, u: number, v: number, y: number, su: number, sv: number, pot: RGB = rgb('#d6cbb4'), leaf: RGB = rgb('#4f8a3c')): void {
+  detail(f, () => {
+    f.box(f.b.s, u, y, v, su, 0.022, sv, pot);
+    f.box(f.b.s, u, y + 0.022, v, su * 0.78, 0.018, sv * 0.78, leaf);
+  });
+}
+
+/* ------------------------------------------------------------------------------------------ */
 /* Marina (leisure dock)                                                                        */
 /* ------------------------------------------------------------------------------------------ */
 const MARINA_INDUSTRY = new Set<string>([

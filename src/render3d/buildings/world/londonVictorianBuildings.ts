@@ -30,26 +30,89 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { Face, arches, awningStripes, bladeSign, block, bush, door, faces, floors, flowerBoxes, front, lamp, panel, plazaCorners, right, sillLine } from './dressing.ts';
 
 // ------------------------------------------------------------------ LONDON VICTORIAN PALETTE
 
-const LONDON_BRICK = rgb('#9c4a3c');
-const TERRACOTTA_RED = rgb('#b5563e');
-const STOCK_BRICK = rgb('#b9a07c');
+const LONDON_BRICK = rgb('#b25041');
+const TERRACOTTA_RED = rgb('#c8634a');
+const STOCK_BRICK = rgb('#cfb487');
 const PORTLAND_STONE = rgb('#e4decb');
 const CREAM_STUCCO = rgb('#ede5d2');
-const SLATE_ROOF = rgb('#4e5864');
-const LEAD_ROOF = rgb('#5c6672');
-const COPPER_GREEN = rgb('#5b8f7b');
-const PUB_GREEN = rgb('#355846');
-const PUB_OXBLOOD = rgb('#6f2c33');
-const ROYAL_GLASS = rgb('#53748a');
-const IRON_RAIL = rgb('#3c434d');
+const SLATE_ROOF = rgb('#5f6c84');
+const LEAD_ROOF = rgb('#76828f');
+const COPPER_GREEN = rgb('#5fa68c');
+const PUB_GREEN = rgb('#2f6e4d');
+const PUB_OXBLOOD = rgb('#8e303a');
+const ROYAL_GLASS = rgb('#5b88a8');
+const IRON_RAIL = rgb('#586377');
 const CHIMNEY_CLAY = rgb('#b87052');
 const GOLD_DIAL = rgb('#e5c158');
+const PILLAR_RED = rgb('#d8322c');
+const RAILING = rgb('#2b313b');
+const FRAME_WHITE = rgb('#f2eee2');
+const DOOR_COLS: readonly RGB[] = [rgb('#c4332f'), rgb('#2456a6'), rgb('#22262e'), rgb('#1f7a52'), rgb('#e0b12f')];
 
 function safePad(f: Frame, hu: number, hv: number, col: RGB): void {
   pad(f, -hu + 0.025, -hv + 0.025, hu - 0.025, hv - 0.025, col, 0, 0.01);
+}
+
+/** Black area railings along the pavement, with a gap for the front step. */
+function emitRailings(f: Frame, hw: number, v: number): void {
+  detail(f, () => {
+    for (const s of [-1, 1]) {
+      const a = s < 0 ? -hw : 0.055;
+      const b = s < 0 ? -0.055 : hw;
+      f.box(f.b.s, (a + b) / 2, 0.046, v, b - a, 0.008, 0.007, RAILING);
+      for (let i = 0; i <= 4; i++) {
+        const u = a + 0.006 + ((b - a - 0.012) * i) / 4;
+        f.quad(f.b.s, [u - 0.004, 0.01, v], [u + 0.004, 0.01, v], [u + 0.004, 0.046, v], [u - 0.004, 0.046, v], RAILING);
+      }
+    }
+  });
+}
+
+/** Red pillar box. */
+function emitPillarBox(f: Frame, u: number, v: number): void {
+  block(f, u, 0.01, v, 0.03, 0.055, 0.03, PILLAR_RED);
+  block(f, u, 0.065, v, 0.04, 0.012, 0.04, PILLAR_RED, shade(PILLAR_RED, 1.15));
+}
+
+/** Red telephone kiosk with glazed sides. */
+function emitPhoneBox(f: Frame, u: number, v: number, on: boolean): void {
+  block(f, u, 0.01, v, 0.046, 0.1, 0.046, PILLAR_RED);
+  block(f, u, 0.11, v, 0.052, 0.014, 0.052, PILLAR_RED, shade(PILLAR_RED, 1.18));
+  const glass = on ? rgb('#ffd98a') : rgb('#bfdcea');
+  const faceFront: Face = { side: 0, plane: v + 0.023, half: 1 };
+  const faceRight: Face = { side: 1, plane: u + 0.023, half: 1 };
+  panel(f, faceFront, u - 0.014, u + 0.014, 0.03, 0.096, glass, 0.0028, on ? 2.7 : 0, on ? f.b.e : f.b.s);
+  panel(f, faceRight, -v - 0.014, -v + 0.014, 0.03, 0.096, glass, 0.0028, on ? 2.7 : 0, on ? f.b.e : f.b.s);
+}
+
+/** A red double-decker waiting at the kerb. */
+function emitBus(f: Frame, u: number, v: number): void {
+  block(f, u, 0.022, v, 0.2, 0.09, 0.066, PILLAR_RED, shade(PILLAR_RED, 1.2));
+  const side: Face = { side: 0, plane: v + 0.033, half: 1 };
+  panel(f, side, u - 0.086, u + 0.086, 0.046, 0.064, FRAME_WHITE);
+  panel(f, side, u - 0.086, u + 0.086, 0.082, 0.1, rgb('#35506a'));
+  panel(f, side, u - 0.074, u - 0.044, 0.01, 0.03, RAILING);
+  panel(f, side, u + 0.044, u + 0.074, 0.01, 0.03, RAILING);
+}
+
+/** Painted stucco front: white sills on every floor of both visible walls. */
+function emitSills(f: Frame, hw: number, hd: number, y0: number, h: number, bands: number): void {
+  const rows = floors(y0, h, bands);
+  for (const face of faces(hw, hd)) for (const r of rows) sillLine(f, face, r.y, FRAME_WHITE, 0.011, 0.008);
+}
+
+/** Street life around the foot of a tower: a bus, a phone box, lamps and planting. */
+function emitLondonStreet(f: Frame, lot: Lot, on: boolean, boarded: boolean): void {
+  if (boarded) return;
+  plazaCorners(f, lot.hu, lot.hv, PORTLAND_STONE);
+  if (lot.hu < 0.9) return;
+  emitBus(f, lot.hu * 0.22, lot.hv - 0.065);
+  emitPhoneBox(f, -lot.hu * 0.3, lot.hv - 0.07, on);
+  lamp(f, -lot.hu * 0.02, 0.01, lot.hv - 0.06, on, 0.13);
 }
 
 /** Stacked pitched slate mansard with terracotta chimney pots (core so far LOD keeps the silhouette). */
@@ -125,6 +188,12 @@ export function buildLondonGeorgianTerrace(lot: Lot): void {
     emitFrontBay(f, -hw * 0.42, hd, hw * 0.36, 0.04, 0.02, 0.24, m.wc(CREAM_STUCCO), m.on);
     emitFrontBay(f, hw * 0.42, hd, hw * 0.36, 0.04, 0.02, 0.24, m.wc(CREAM_STUCCO), m.on);
   });
+  emitSills(f, hw * 0.96, hd * 0.96, 0.124, 0.34 * m.heightScale, 3);
+  if (!m.boarded) {
+    door(f, front(hw, hd), 0, 0.012, 0.055, 0.075, DOOR_COLS[m.seed % DOOR_COLS.length], FRAME_WHITE, true);
+    emitRailings(f, hw, lot.hv - 0.045);
+    emitPillarBox(f, lot.hu - 0.07, lot.hv - 0.075);
+  }
 }
 
 export function buildLondonVictorianPub(lot: Lot): void {
@@ -149,6 +218,17 @@ export function buildLondonVictorianPub(lot: Lot): void {
       f.box(f.b.e, hw * 0.8, 0.125, hd + 0.012, 0.045, 0.035, 0.012, GOLD_DIAL, { e: 2.85 });
     });
   }
+  // gold-lettered fascia, hanging sign, flower boxes and a kiosk out front
+  const face = front(hw, hd);
+  panel(f, face, -hw * 0.74, hw * 0.6, 0.126, 0.149, GOLD_DIAL, 0.012);
+  panel(f, face, -hw * 0.68, hw * 0.54, 0.132, 0.143, pubCol, 0.0148);
+  if (!m.boarded) {
+    const row = floors(0.154, 0.32 * m.heightScale, 3)[0];
+    flowerBoxes(f, front(hw * 0.94, hd * 0.94), row, m.seed, 2);
+    bladeSign(f, face, -hw * 0.86, 0.17, 0.075, pubCol, false, 0.06);
+    emitPhoneBox(f, -lot.hu + 0.08, lot.hv - 0.07, m.on);
+    lamp(f, hw * 0.3, 0.01, lot.hv - 0.055, m.on, 0.11);
+  }
 }
 
 export function buildLondonMayfairMews(lot: Lot): void {
@@ -164,9 +244,19 @@ export function buildLondonMayfairMews(lot: Lot): void {
   emitMansardCrown(f, hw, hd, yTop + 0.002, 0.10, SLATE_ROOF, 3);
   detail(f, () => {
     for (const s of [-0.45, 0.45]) {
-      f.box(f.b.s, s * hw, 0.014, hd + 0.005, hw * 0.38, 0.095, 0.008, PUB_GREEN, { noBottom: true });
+      f.box(f.b.s, s * hw, 0.014, hd + 0.005, hw * 0.38, 0.095, 0.008, DOOR_COLS[(m.seed + (s > 0 ? 2 : 0)) % DOOR_COLS.length], { noBottom: true });
     }
   });
+  const face = front(hw, hd);
+  for (const s of [-0.45, 0.45]) {
+    panel(f, face, s * hw - hw * 0.215, s * hw + hw * 0.215, 0.109, 0.121, FRAME_WHITE, 0.011);
+  }
+  if (!m.boarded) {
+    flowerBoxes(f, face, floors(0.012, 0.30 * m.heightScale, 2)[1], m.seed, 2);
+    door(f, face, 0, 0.012, 0.05, 0.08, DOOR_COLS[(m.seed + 1) % DOOR_COLS.length], FRAME_WHITE, true);
+    lamp(f, -hw * 0.85, 0.01, lot.hv - 0.06, m.on, 0.11);
+    emitPillarBox(f, lot.hu - 0.07, lot.hv - 0.07);
+  }
 }
 
 export function buildLondonChelseaTownhouse(lot: Lot): void {
@@ -183,6 +273,13 @@ export function buildLondonChelseaTownhouse(lot: Lot): void {
   detail(f, () => {
     emitFrontBay(f, 0, hd, hw * 0.56, 0.045, 0.11, 0.28, m.wc(PORTLAND_STONE), m.on);
   });
+  emitSills(f, hw * 0.94, hd * 0.94, 0.104, 0.40 * m.heightScale, 3);
+  if (!m.boarded) {
+    door(f, front(hw, hd), -hw * 0.6, 0.012, 0.05, 0.062, DOOR_COLS[(m.seed + 3) % DOOR_COLS.length], FRAME_WHITE);
+    door(f, front(hw, hd), hw * 0.6, 0.012, 0.05, 0.062, DOOR_COLS[(m.seed + 1) % DOOR_COLS.length], FRAME_WHITE);
+    emitRailings(f, hw, lot.hv - 0.05);
+    for (const s of [-1, 1]) bush(f, s * (lot.hu - 0.065), 0.01, lot.hv - 0.09, 0.028);
+  }
 }
 
 // ------------------------------------------------------------------ D2: MEDIUM DENSITY (6)
@@ -202,6 +299,14 @@ export function buildLondonKensingtonMansion(lot: Lot): void {
   for (const s of [-1, 1]) {
     const px = s * hw * 0.62;
     f.box(f.b.s, px, yTop + 0.004, hd * 0.62, hw * 0.42, 0.12, hd * 0.34, m.wc(PORTLAND_STONE), { top: TERRACOTTA_RED, noBottom: true });
+    // round window in each gable pavilion
+    panel(f, { side: 0, plane: hd * 0.79, half: hw }, px - 0.032, px + 0.032, yTop + 0.04, yTop + 0.092, ROYAL_GLASS);
+  }
+  emitSills(f, hw * 0.95, hd * 0.95, 0.134, 0.62 * m.heightScale, 5);
+  if (!m.boarded) {
+    door(f, front(hw, hd), 0, 0.012, 0.07, 0.085, DOOR_COLS[m.seed % DOOR_COLS.length], FRAME_WHITE, true);
+    emitRailings(f, hw, lot.hv - 0.03);
+    emitPhoneBox(f, lot.hu - 0.075, lot.hv - 0.07, m.on);
   }
 }
 
@@ -225,6 +330,12 @@ export function buildLondonRedBrickArcade(lot: Lot): void {
     rectRing(-hw * 0.68, -rArc * 0.28, hw * 0.68, rArc * 0.28),
     yTop + 0.002, yTop + 0.14, dayGlassTint(ROYAL_GLASS, WARM_LIT, m.on, 0.14), LEAD_ROOF, m.on ? 0.18 : 0, true
   );
+  if (!m.boarded) {
+    const face = front(hw, hd);
+    awningStripes(f, face, -hw * 0.84, hw * 0.84, 0.128, PUB_OXBLOOD, FRAME_WHITE, 8, 0.05);
+    awningStripes(f, right(hw, hd), -hd * 0.8, hd * 0.8, 0.128, PUB_GREEN, FRAME_WHITE, 6, 0.028);
+    emitPillarBox(f, -lot.hu + 0.07, lot.hv - 0.06);
+  }
 }
 
 export function buildLondonLeadenhallHall(lot: Lot): void {
@@ -241,6 +352,14 @@ export function buildLondonLeadenhallHall(lot: Lot): void {
   f.cyl(f.b.s, 0, yTop + 0.002, 0, r, 0.10, m.wc(PUB_OXBLOOD), 10);
   f.dome(f.b.g, 0, yTop + 0.104, 0, r * 0.92, dayGlassTint(ROYAL_GLASS, WARM_LIT, m.on, 0.14), 10, 4, 0.85, m.on ? 0.19 : 0);
   emitSpireBeacon(f, 0, 0, yTop + 0.104 + r * 0.78, 0.016, 0.08, m.on, GOLD_DIAL);
+  const rows = floors(0.012, 0.56 * m.heightScale, 4);
+  for (const face of faces(hw, hd)) arches(f, face, rows[rows.length - 1], PUB_OXBLOOD, 0.036);
+  if (!m.boarded) {
+    const face = front(hw, hd);
+    for (const s of [-0.5, 0.5]) awningStripes(f, face, s * hw - hw * 0.3, s * hw + hw * 0.3, 0.085, PUB_OXBLOOD, FRAME_WHITE, 5);
+    door(f, face, 0, 0.012, 0.075, 0.09, PUB_GREEN, GOLD_DIAL, true);
+    lamp(f, lot.hu - 0.07, 0.01, lot.hv - 0.055, m.on, 0.11);
+  }
 }
 
 export function buildLondonBelgraviaCrescent(lot: Lot): void {
@@ -260,6 +379,12 @@ export function buildLondonBelgraviaCrescent(lot: Lot): void {
     }
     f.box(f.b.s, 0, 0.164, hd + 0.025, hw * 0.88, 0.022, 0.05, m.wc(PORTLAND_STONE), { top: CREAM_STUCCO });
   });
+  if (!m.boarded) {
+    door(f, front(hw, hd), 0, 0.012, 0.055, 0.1, DOOR_COLS[(m.seed + 2) % DOOR_COLS.length], FRAME_WHITE, true);
+    emitRailings(f, hw, lot.hv - 0.03);
+    // clipped bay trees either side of the portico
+    for (const s of [-0.62, 0.62]) bush(f, s * hw, 0.01, hd + 0.04, 0.026, undefined, 0.03);
+  }
 }
 
 export function buildLondonSohoCornerHouse(lot: Lot): void {
@@ -273,6 +398,16 @@ export function buildLondonSohoCornerHouse(lot: Lot): void {
     0.154, 0.56 * m.heightScale, 4, m.wc(STOCK_BRICK), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 37, PORTLAND_STONE, false, true
   );
   emitMansardCrown(f, hw * 0.95, hd * 0.95, yTop + 0.002, 0.13, COPPER_GREEN, 2);
+  if (!m.boarded) {
+    const face = front(hw, hd);
+    for (let i = 0; i < 3; i++) {
+      const a = -hw * 0.9 + i * hw * 0.62;
+      panel(f, face, a, a + hw * 0.52, 0.03, 0.09, m.on ? rgb('#ffd27a') : rgb('#c3dbe6'), 0.004, m.on ? 2.7 : 0, m.on ? f.b.e : f.b.s);
+      awningStripes(f, face, a - 0.01, a + hw * 0.52 + 0.01, 0.1, DOOR_COLS[(i * 2) % DOOR_COLS.length], FRAME_WHITE, 4, 0.045);
+    }
+    bladeSign(f, right(hw, hd), hd * 0.6, 0.18, 0.13, rgb('#ff4fa0'), m.on, 0.028);
+    emitPhoneBox(f, lot.hu - 0.075, lot.hv - 0.065, m.on);
+  }
 }
 
 export function buildLondonBloomsburySquareBlock(lot: Lot): void {
@@ -285,6 +420,12 @@ export function buildLondonBloomsburySquareBlock(lot: Lot): void {
     0.012, 0.58 * m.heightScale, 4, m.wc(LONDON_BRICK), ROYAL_GLASS, WARM_LIT, m.on, m.seed + 41, PORTLAND_STONE, false, true
   );
   emitMansardCrown(f, hw, hd, yTop + 0.002, 0.14, SLATE_ROOF, 4);
+  emitSills(f, hw, hd, 0.012, 0.58 * m.heightScale, 4);
+  if (!m.boarded) {
+    door(f, front(hw, hd), 0, 0.012, 0.065, 0.09, DOOR_COLS[(m.seed + 4) % DOOR_COLS.length], FRAME_WHITE, true);
+    emitRailings(f, hw, lot.hv - 0.035);
+    for (const s of [-1, 1]) bush(f, s * (lot.hu - 0.06), 0.01, lot.hv - 0.085, 0.03, undefined, 0.04);
+  }
 }
 
 // ------------------------------------------------------------------ D3: LONDON SKYLINE & NEO-GOTHIC TOWERS (10)
@@ -315,6 +456,15 @@ export function buildLondonClockSpireTower(lot: Lot): void {
   f.box(dialB, s * 1.05 + 0.006, y2 + 0.032, 0, 0.008, 0.10, s * 1.1, dialC, { e: dialE });
   f.box(dialB, -(s * 1.05 + 0.006), y2 + 0.032, 0, 0.008, 0.10, s * 1.1, dialC, { e: dialE });
   emitGothicSpire(f, s * 1.02, y2 + 0.164, 0.34 * m.heightScale, SLATE_ROOF, m.on, GOLD_DIAL);
+  // clock hands and rims on the two visible dials
+  for (const side of [0, 1] as const) {
+    const dial: Face = { side, plane: s * 1.05 + 0.01, half: s };
+    panel(f, dial, -0.007, 0.007, y2 + 0.076, y2 + 0.124, RAILING);
+    panel(f, dial, 0.008, 0.045, y2 + 0.076, y2 + 0.088, RAILING);
+    panel(f, dial, -s * 0.56, s * 0.56, y2 + 0.134, y2 + 0.146, RAILING);
+    panel(f, dial, -s * 0.56, s * 0.56, y2 + 0.018, y2 + 0.03, RAILING);
+  }
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 
 export function buildLondonNeoGothicExchange(lot: Lot): void {
@@ -331,6 +481,7 @@ export function buildLondonNeoGothicExchange(lot: Lot): void {
     y1 + 0.002, 0.72 * m.heightScale, 6, m.wc(LONDON_BRICK), ROYAL_GLASS, AMBER_LIT, m.on, m.seed + 59, PORTLAND_STONE, true, true
   );
   emitGothicSpire(f, Math.min(hw, hd) * 0.58, y2 + 0.002, 0.30 * m.heightScale, COPPER_GREEN, m.on, RED_BEACON);
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 
 export function buildLondonPortlandStoneTower(lot: Lot): void {
@@ -352,6 +503,7 @@ export function buildLondonPortlandStoneTower(lot: Lot): void {
   );
   f.dome(f.b.s, 0, y3 + 0.002, 0, Math.min(hw, hd) * 0.46, COPPER_GREEN, 10, 4, 0.85);
   emitSpireBeacon(f, 0, 0, y3 + Math.min(hw, hd) * 0.42, 0.016, 0.08, m.on, RED_BEACON);
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 
 export function buildLondonGherkinDiagrid(lot: Lot): void {
@@ -371,6 +523,7 @@ export function buildLondonGherkinDiagrid(lot: Lot): void {
   const rCap = Math.max(0.06, rBase * 0.56);
   f.dome(f.b.g, 0, yTop + 0.002, 0, rCap, dayGlassTint(ROYAL_GLASS, COOL_LIT, m.on, 0.16), 12, 4, 0.95, m.on ? 0.19 : 0);
   emitSpireBeacon(f, 0, 0, yTop + rCap * 0.95, 0.015, 0.06, m.on, RED_BEACON);
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 
 export function buildLondonShardGlassSpire(lot: Lot): void {
@@ -394,6 +547,7 @@ export function buildLondonShardGlassSpire(lot: Lot): void {
     yTop + 0.002, yTop + 0.26 * m.heightScale, dayGlassTint(ROYAL_GLASS, COOL_LIT, m.on, 0.15), COOL_LIT, m.on ? 0.20 : 0, true
   );
   emitSpireBeacon(f, 0, 0, yTop + 0.26 * m.heightScale, 0.014, 0.06, m.on, RED_BEACON);
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 
 export function buildLondonCheesegraterWedge(lot: Lot): void {
@@ -407,6 +561,7 @@ export function buildLondonCheesegraterWedge(lot: Lot): void {
     0.012, 1.40 * m.heightScale, 10, m.wc(IRON_RAIL), ROYAL_GLASS, COOL_LIT, m.on, m.seed + 83, LEAD_ROOF, true, false
   );
   emitSpireBeacon(f, 0, -hd * 0.45, yTop, 0.016, 0.08, m.on, RED_BEACON);
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 
 export function buildLondonWalkieTalkieCurve(lot: Lot): void {
@@ -424,6 +579,7 @@ export function buildLondonWalkieTalkieCurve(lot: Lot): void {
   );
   // Sky-garden glass dome on top
   f.box(f.b.g, 0, yTop + 0.002, 0, hw * 1.7, 0.12, hd * 1.6, dayGlassTint(ROYAL_GLASS, WARM_LIT, m.on, 0.15), { e: m.on ? 0.19 : 0 });
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 
 export function buildLondonStPaulDomeTower(lot: Lot): void {
@@ -442,6 +598,7 @@ export function buildLondonStPaulDomeTower(lot: Lot): void {
   );
   f.dome(f.b.s, 0, y2 + 0.002, 0, rDrum * 0.96, LEAD_ROOF, 12, 5, 1.05);
   emitSpireBeacon(f, 0, 0, y2 + rDrum * 1.02, 0.018, 0.12, m.on, GOLD_DIAL);
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 
 export function buildLondonCanaryClockTower(lot: Lot): void {
@@ -458,6 +615,7 @@ export function buildLondonCanaryClockTower(lot: Lot): void {
   const tip = rectRing(-0.02, -0.02, 0.02, 0.02);
   emitLoft(f, f.b.m, bot, tip, y1 + 0.002, y1 + 0.28 * m.heightScale, LEAD_ROOF, PORTLAND_STONE, 0, true);
   emitSpireBeacon(f, 0, 0, y1 + 0.28 * m.heightScale, 0.016, 0.08, m.on, RED_BEACON);
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 
 export function buildLondonVictorianIronTower(lot: Lot): void {
@@ -482,5 +640,6 @@ export function buildLondonVictorianIronTower(lot: Lot): void {
       f.cyl(f.b.s, sx * hw * 0.82, y1 + 0.164, sz * hd * 0.82, Math.min(hw, hd) * 0.16, 0.12, SLATE_ROOF, 6, 0.008);
     }
   }
+  emitLondonStreet(f, lot, m.on, m.boarded);
 }
 

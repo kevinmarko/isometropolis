@@ -43,6 +43,7 @@ import {
   arcadeFront,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import { paint, stripes } from './civicKit.ts';
 import { emitElevatedSkybridgeStubs } from './industrial.ts';
 
 type W = (c: RGB) => RGB;
@@ -367,6 +368,11 @@ export function buildMetroPavilion(lot: Lot): void {
   const { boarded, lit, wc } = ctx(lot);
   const on = lit > 0;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b5b0a6')));
+  detail(f, () => {
+    // tactile paving stripes leading to the doors and along the kerb
+    for (let k = 0; k < 3; k++) paint(f, -0.11 + k * 0.08, hv - 0.2, -0.05 + k * 0.08, hv - 0.05, 0.0105, wc(rgb('#d9a648')));
+    stripes(f, -hu + 0.05, -hu + 0.21, -hv + 0.05, hv - 0.05, 0.0105, 5, 0.05, wc(rgb('#a8765c')));
+  });
   const pavScale = hu >= 0.9 ? Math.min(1.65, 0.78 + hu * 0.34) : 1;
   const u0 = -0.2 * pavScale, u1 = 0.2 * pavScale, v0 = -0.14 * pavScale, v1 = 0.16 * pavScale;
   const h = FLOOR_H * (hu >= 0.9 ? 1.25 : 1.1);
@@ -398,7 +404,7 @@ export function buildMetroPavilion(lot: Lot): void {
   f.rbox(m, u0 - 0.003, v0 - 0.003, u1 + 0.003, v1 + 0.003, 0.014 + h * 0.72, 0.006, P.steelDark);
   // Cantilevered white roof slab + framed flush central 5th-facade skylight (`2.14`) + slender front steel columns
   const roofY = 0.008 + h;
-  f.rbox(s, u0 - 0.1, v0 - 0.06, u1 + 0.1, v1 + 0.12, roofY, 0.014, wc(rgb('#d9dcdf')), { top: wc(rgb('#eef0f2')) });
+  f.rbox(s, u0 - 0.1, v0 - 0.06, u1 + 0.1, v1 + 0.12, roofY, 0.014, wc(rgb('#d9dcdf')), { top: wc(rgb('#5f9aa6')) });
   for (const cu of [u0 - 0.072, u1 + 0.072]) {
     f.cyl(m, cu, 0.008, v1 + 0.088, 0.008, h, P.steelDark, 6);
   }

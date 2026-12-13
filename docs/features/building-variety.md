@@ -347,3 +347,10 @@ Round 4 captures are in `captures/ad5/r4/`: day close-ups of all twelve designs 
 - The round-4 house types are chosen by hash, not by neighbourhood, so a Queen Anne can stand next to an A-frame in a mixed suburb. That is fine for an organic suburb; a planned estate of identical houses would need a district-level choice.
 - The strip mall picks the main street by street-run length (round 7 follow-up). Two equally long streets keep the frame front, which can still be the busier-looking one's side street. A real road class would settle it.
 - A district's arch theme is not tile state, so changing it does not change chunk signatures; it is applied by a full redraw.
+
+## City colour grade and contact sheets (2026-12-12)
+
+Most designs are authored in cream, white and grey, so whole blocks read as one pale mass at play zoom. `kit.ts`
+(`gradeCol`) now gives pale walls, flat roofs and lot pads a per-lot hue, colour only. Wrap a builder in
+`keepColours(...)` when its colour is part of its identity (real-world designs, landmarks, wonders do; hospitals set
+`lot.f.plain`). `tools/designSheet.mjs` renders every design as labelled sheets; `--compare <dir>` shows before|after.

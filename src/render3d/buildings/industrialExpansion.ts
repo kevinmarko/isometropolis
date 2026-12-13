@@ -53,6 +53,9 @@ import {
   propStripes,
   propValve,
   propVent,
+  roofStrips,
+  yardDress,
+  yardPaint,
 } from './industrial.ts';
 import { dayGlassTint, emitStrut, COOL_LIT, WARM_LIT } from './world/shared.ts';
 import type { ComIndVariantEntry } from './commercialIndustrialVariants.ts';
@@ -110,8 +113,9 @@ function indBeacon(f: Lot['f'], u: number, v: number, y: number, col: RGB, lit: 
 export function buildArtisanGlassworks(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 409);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#78726a')), 0, Y0);
+  yardDress(lot);
   const brick = wc(rgb('#9c4c38'));
-  const roof = wc(rgb('#564f48'));
+  const roof = wc(rgb('#8e5440'));
   const iron = wc(rgb('#4d555e'));
 
   const u0 = -hu * 0.86, u1 = hu * 0.24, v0 = -hv * 0.74, v1 = hv * 0.36;
@@ -167,8 +171,9 @@ export function buildArtisanGlassworks(lot: Lot): void {
 export function buildBoatbuildingShed(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 419);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c867a')), 0, Y0);
+  yardDress(lot, true);
   const plank = wc(rgb('#9b744c'));
-  const roof = wc(rgb('#4d5a64'));
+  const roof = wc(rgb('#4d7d74'));
   const trim = wc(rgb('#e6dfd0'));
 
   const u0 = -hu * 0.86, u1 = hu * 0.46, v0 = -hv * 0.78, v1 = hv * 0.32;
@@ -200,10 +205,11 @@ export function buildBoatbuildingShed(lot: Lot): void {
 /** 3. CNC Tool & Die Works: corrugated charcoal-and-ochre shed with clerestory monitor & coolant tanks. */
 export function buildPrecisionToolDieShop(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 421);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#5c6268')), 0, Y0);
-  const charcoal = wc(rgb('#485058'));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#807a70')), 0, Y0);
+  yardDress(lot);
+  const charcoal = wc(rgb('#5b6976'));
   const ochre = wc(rgb('#d49838'));
-  const roof = wc(rgb('#6e7882'));
+  const roof = wc(rgb('#8f999f'));
 
   const u0 = -hu * 0.88, u1 = hu * 0.64, v0 = -hv * 0.78, v1 = hv * 0.32;
   const h = FLOOR_H * 1.85;
@@ -270,9 +276,10 @@ export function buildPrecisionToolDieShop(lot: Lot): void {
 export function buildStoneMasonryYard(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 431);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b968d')), 0, Y0);
+  yardDress(lot, true);
   const stone = wc(rgb('#d8d2c6'));
   const crane = wc(rgb('#c8822e'));
-  const dark = wc(rgb('#484e54'));
+  const dark = wc(rgb('#7d5846'));
 
   // Rear stone-cutting shed
   const u0 = -hu * 0.86, u1 = hu * 0.86, v0 = -hv * 0.78, vMid = -hv * 0.14;
@@ -311,6 +318,7 @@ export function buildStoneMasonryYard(lot: Lot): void {
 export function buildCeramicTileKiln(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 433);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c7e70')), 0, Y0);
+  yardDress(lot);
   const terra = wc(rgb('#b85c3a'));
   const cream = wc(rgb('#dfd2bc'));
   const roof = wc(rgb('#8c4028'));
@@ -369,10 +377,11 @@ export function buildCeramicTileKiln(lot: Lot): void {
 /** 6. Specialty Coachbuilder Garage: streamlined white-and-crimson masonry shop with curved glass corner office. */
 export function buildCustomCoachworks(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 439);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#62666c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#807d74')), 0, Y0);
+  yardDress(lot, true);
   const white = wc(rgb('#eceae4'));
   const crimson = wc(rgb('#a82e32'));
-  const roof = wc(rgb('#4c525a'));
+  const roof = wc(rgb('#7a8086'));
 
   const u0 = -hu * 0.86, u1 = hu * 0.68, v0 = -hv * 0.76, v1 = hv * 0.34;
   const h = FLOOR_H * 1.7;
@@ -406,9 +415,10 @@ export function buildCustomCoachworks(lot: Lot): void {
 /** 7. Architectural Metal & Foundry Shop: soot-weathered brick gable hall with riveted monitor & glowing louver strip. */
 export function buildCopperSmithyWorks(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 443);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#5a5652')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#7c7066')), 0, Y0);
+  yardDress(lot);
   const brick = wc(rgb('#7e483a'));
-  const iron = wc(rgb('#4a525a'));
+  const iron = wc(rgb('#55756a'));
 
   const u0 = -hu * 0.86, u1 = hu * 0.86, v0 = -hv * 0.78, v1 = hv * 0.34;
   const h = FLOOR_H * 1.95;
@@ -449,9 +459,10 @@ export function buildCopperSmithyWorks(lot: Lot): void {
 export function buildLumberKilnPlaningMill(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 449);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c7c64')), 0, Y0);
+  yardDress(lot);
   const timber = wc(rgb('#9b6c40'));
   const alum = wc(rgb('#b8c2ca'));
-  const roof = wc(rgb('#4d5860'));
+  const roof = wc(rgb('#8f4c36'));
 
   // Main timber planing mill on -u
   const u0 = -hu * 0.88, uMid = hu * 0.14, v0 = -hv * 0.78, v1 = hv * 0.32;
@@ -459,6 +470,7 @@ export function buildLumberKilnPlaningMill(lot: Lot): void {
   f.rbox(f.b.s, u0, v0, uMid, v1, Y0, h, timber);
   windowsAround(f, u0, v0, uMid, v1, [Y0 + 0.03, Y0 + FLOOR_H * 1.02], seed, { lit: activeLit, winH: 0.042, office: true }, [0, 3]);
   f.prismU(f.b.s, u0 - 0.015, uMid + 0.015, v0 - 0.015, v1 + 0.015, Y0 + h + 0.002, 0.088, roof, timber);
+  roofStrips(f, u0, uMid, v1 + 0.015, Y0 + h + 0.002, (v0 + v1) * 0.5, Y0 + h + 0.09, 8, shade(roof, 0.8), 0.14);
 
   // Twin corrugated aluminum steam dry-kiln chambers on +u with rooftop steam exhaust hoods & overhead steam pipe
   const kilnH = FLOOR_H * 1.35;
@@ -495,6 +507,7 @@ export function buildLumberKilnPlaningMill(lot: Lot): void {
 export function buildChocolateConfectionery(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 457);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b948a')), 0, Y0);
+  yardDress(lot);
   const cocoa = wc(rgb('#764a38'));
   const cream = wc(rgb('#efe4cc'));
   const roof = wc(rgb('#4d555e'));
@@ -528,9 +541,10 @@ export function buildChocolateConfectionery(lot: Lot): void {
 export function buildGrainFlourRollerMill(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 461);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b958b')), 0, Y0);
+  yardDress(lot);
   const brick = wc(rgb('#9c4a38'));
   const conc = wc(rgb('#d8d4c8'));
-  const roof = wc(rgb('#4d5258'));
+  const roof = wc(rgb('#74493c'));
 
   // Stately 4-story brick roller-mill building on -u
   const topY = windowedBlock(f, -hu * 0.88, -hv * 0.76, hu * 0.04, hv * 0.46, Y0, 4, {
@@ -561,7 +575,8 @@ export function buildGrainFlourRollerMill(lot: Lot): void {
 /** 11. Tiled Creamery & Cheese Works: hygienic white-glazed brick plant with gleaming milk silos & blue loading bay. */
 export function buildIndustrialDairyCreamery(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 463);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#788088')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8f918c')), 0, Y0);
+  yardDress(lot);
   const white = wc(rgb('#f0f3f6'));
   const dairyBlue = wc(rgb('#2b6cb0'));
   const steel = wc(rgb('#c8d2dc'));
@@ -616,8 +631,9 @@ export function buildIndustrialDairyCreamery(lot: Lot): void {
 export function buildDistilleryStillhouse(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 467);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c867c')), 0, Y0);
+  yardDress(lot);
   const stone = wc(rgb('#b8b0a0'));
-  const slate = wc(rgb('#4c5560'));
+  const slate = wc(rgb('#566470'));
   const copper = wc(rgb('#c8763e'));
 
   // Left glazed stillhouse showing reflective glass bay in f.b.g (warm night glow, sleek glass by day)
@@ -662,7 +678,8 @@ export function buildDistilleryStillhouse(lot: Lot): void {
 /** 13. Stainless Craft Canning Brewery: charcoal-and-copper modern brewhouse with rank of 4 conical stainless fermenters. */
 export function buildModernCanningBrewery(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 479);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#5a6066')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#827a6c')), 0, Y0);
+  yardDress(lot);
   const charcoal = wc(rgb('#4b545e'));
   const copper = wc(rgb('#c87c42'));
   const steel = wc(rgb('#d2dce4'));
@@ -717,6 +734,7 @@ export function buildModernCanningBrewery(lot: Lot): void {
 export function buildSpinningWeavingMill(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 487);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#78726a')), 0, Y0);
+  yardDress(lot);
   const brick = wc(rgb('#964234'));
   const trim = wc(rgb('#d8cebc'));
   const slate = wc(rgb('#4c545e'));
@@ -771,9 +789,10 @@ export function buildSpinningWeavingMill(lot: Lot): void {
 export function buildRailSpurTransloadShed(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 491);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#585e64')), 0, Y0);
+  yardDress(lot, true);
   const conc = wc(rgb('#b8b6b0'));
   const steel = wc(rgb('#3e5a74'));
-  const roof = wc(rgb('#788490'));
+  const roof = wc(rgb('#a96a48'));
 
   // Raised concrete transload platform + enclosed freight office on -u
   f.rbox(f.b.s, -hu * 0.88, -hv * 0.72, hu * 0.88, hv * 0.24, Y0, 0.044, conc);
@@ -802,7 +821,8 @@ export function buildRailSpurTransloadShed(lot: Lot): void {
 /** 16. Express Parcel Air-Cargo Hub: sweeping curved-truss white & aviation-amber hall, courier bays & mezzanine. */
 export function buildAirCargoSortHub(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 499);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#545a62')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#7a776f')), 0, Y0);
+  yardDress(lot);
   const white = wc(rgb('#e8edf2'));
   const amber = wc(rgb('#e09428'));
   const navy = wc(rgb('#425e80'));
@@ -864,7 +884,8 @@ export function buildAirCargoSortHub(lot: Lot): void {
 /** 17. Concrete Silo & Aggregate Depot: elevated hopper bins, angled enclosed conveyor gallery & weighbridge booth. */
 export function buildBulkAggregateTerminal(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc } = mkCtx(lot, 503);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6b6862')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8b8070')), 0, Y0);
+  yardDress(lot);
   const conc = wc(rgb('#bab6ae'));
   const steel = wc(rgb('#4d5a66'));
   const rust = wc(rgb('#b86034'));
@@ -917,10 +938,11 @@ export function buildBulkAggregateTerminal(lot: Lot): void {
 /** 18. Bowstring-Truss Freight Depot: barrel-vaulted bowstring-truss brick warehouse with end clerestory & truck apron. */
 export function buildArchTrussHangarDepot(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 509);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#62666c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#807d74')), 0, Y0);
+  yardDress(lot);
   const brick = wc(rgb('#96503e'));
   const trim = wc(rgb('#dad2c4'));
-  const roof = wc(rgb('#58626c'));
+  const roof = wc(rgb('#6f857a'));
 
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.78, v1 = hv * 0.3;
   const h = FLOOR_H * 1.65;
@@ -977,7 +999,8 @@ export function buildArchTrussHangarDepot(lot: Lot): void {
 /** 19. Automated Cube-Storage Depot: tall windowless fluted-aluminum AS/RS rack tower with cyan light bar & dispatch dock. */
 export function buildVerticalAutomatedTower(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc } = mkCtx(lot, 521);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#4d535c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#72747a')), 0, Y0);
+  yardDress(lot);
   const alum = wc(rgb('#cfd8e0'));
   const slate = wc(rgb('#485666'));
 
@@ -1040,9 +1063,10 @@ export function buildVerticalAutomatedTower(lot: Lot): void {
 /** 20. Coastal Reefer & Crate Depot: twin ribbed maritime sheds flanking an active stacked shipping container yard. */
 export function buildPortContainerDepot(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, rr } = mkCtx(lot, 523);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#586068')), 0, Y0);
-  const shedCol = wc(rgb('#5e7282'));
-  const roof = wc(rgb('#8894a0'));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#807c72')), 0, Y0);
+  yardDress(lot, true);
+  const shedCol = wc(rgb('#4d818e'));
+  const roof = wc(rgb('#b4704c'));
 
   // Left & right narrow maritime storage sheds with rooftop parapets, vents & roll-up doors
   const h = FLOOR_H * 1.5;
@@ -1085,7 +1109,8 @@ export function buildPortContainerDepot(lot: Lot): void {
 /** 21. EV Battery Cell Gigafactory: silver-white clean mega-hall, emerald corporate ribbon, solar roof & dry-room towers. */
 export function buildBatteryGigaplant(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 541);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#525a62')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#78766e')), 0, Y0);
+  yardDress(lot);
   const white = wc(rgb('#e6ecf2'));
   const emerald = wc(rgb('#268a62'));
   const solar = wc(rgb('#30527a'));
@@ -1148,8 +1173,9 @@ export function buildBatteryGigaplant(lot: Lot): void {
 /** 22. Heavy Turbine & Steel Works: towering high-bay dark-steel smelter hall, stepped crane monitor & twin blast stacks. */
 export function buildTurbineHeavyFoundry(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 547);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#525860')), 0, Y0);
-  const steel = wc(rgb('#4e5864'));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#77766f')), 0, Y0);
+  yardDress(lot);
+  const steel = wc(rgb('#65717d'));
   const rust = wc(rgb('#8c4632'));
   const safetyOrange = wc(rgb('#d8742a'));
 
@@ -1203,7 +1229,8 @@ export function buildTurbineHeavyFoundry(lot: Lot): void {
 /** 23. Photonics & Optics Cleanroom: ultra-clean white composite pavilion, glass lab wing & exterior stainless ducts. */
 export function buildOpticsLaserCleanroom(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 557);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#687078')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8a887e')), 0, Y0);
+  yardDress(lot, true);
   const white = wc(rgb('#eef2f6'));
   const steel = wc(rgb('#bac6d2'));
   const glass = wc(rgb('#4d8ca8'));
@@ -1222,6 +1249,7 @@ export function buildOpticsLaserCleanroom(lot: Lot): void {
   const ry = Y0 + h + 0.004;
   parapet(f, -hu * 0.85, -hv * 0.77, hu * 0.85, -hv * 0.05, ry, 0.026, 0.016, white);
   f.rbox(f.b.m, -hu * 0.44, -hv * 0.58, hu * 0.34, -hv * 0.24, ry, 0.068, steel);
+  for (let i = 0; i < 4; i++) yardPaint(f, -hu * 0.72 + i * hu * 0.36, -hv * 0.19, -hu * 0.5 + i * hu * 0.36, -hv * 0.09, Y0 + h, wc(rgb('#4d86a8')));
   indBeacon(f, -hu * 0.15, hv * 0.54, Y0 + FLOOR_H * 1.78, CLEAN_CYAN, activeLit);
   void seed;
 
@@ -1236,7 +1264,8 @@ export function buildOpticsLaserCleanroom(lot: Lot): void {
 /** 24. Biopharma Fermentation Facility: clinical white processing block, glass bioreactor atrium & sterile buffer tanks. */
 export function buildVaccineBioreactorPlant(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 563);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#727a82')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#89897f')), 0, Y0);
+  yardDress(lot);
   const white = wc(rgb('#f0f4f6'));
   const teal = wc(rgb('#28888c'));
   const steel = wc(rgb('#c8d4de'));
@@ -1269,10 +1298,11 @@ export function buildVaccineBioreactorPlant(lot: Lot): void {
 /** 25. Automotive Paint & Assembly Hall: two-tier metallic assembly line, robotics gallery & finished-car staging bay. */
 export function buildEvTestTrackAssembly(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 569);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#525860')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#77766f')), 0, Y0);
+  yardDress(lot, true);
   const silver = wc(rgb('#cfd6de'));
   const royal = wc(rgb('#265288'));
-  const roof = wc(rgb('#626c76'));
+  const roof = wc(rgb('#8e969e'));
 
   // Main wide assembly line hall + vehicle roll-out bay doors + perimeter parapet
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.8, v1 = hv * 0.22;
@@ -1307,9 +1337,10 @@ export function buildEvTestTrackAssembly(lot: Lot): void {
 /** 26. Aerospace & Avionics Assembly: wide-span matte-titanium hangar, arched truss roof & rooftop radar radome. */
 export function buildDroneAvionicsWorks(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 571);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#586068')), 0, Y0);
-  const titan = wc(rgb('#8a949e'));
-  const dark = wc(rgb('#48525e'));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#807c72')), 0, Y0);
+  yardDress(lot);
+  const titan = wc(rgb('#a6b0ba'));
+  const dark = wc(rgb('#56647a'));
   const radome = wc(rgb('#f0f4f8'));
 
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.8, v1 = hv * 0.34;
@@ -1351,6 +1382,7 @@ export function buildDroneAvionicsWorks(lot: Lot): void {
 export function buildHeritagePrintBindery(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 577);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#78746d')), 0, Y0);
+  yardDress(lot);
   const brick = wc(rgb('#9b4d3b'));
   const trim = wc(rgb('#ded5c4'));
   const slate = wc(rgb('#4c545e'));
@@ -1378,7 +1410,8 @@ export function buildHeritagePrintBindery(lot: Lot): void {
 /** 28. Urban Vertical Hydroponic Facility: clean-ag white block crowned with full-span glass greenhouse & cisterns. */
 export function buildRooftopHydroponicFarm(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 587);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6b747c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8e8c82')), 0, Y0);
+  yardDress(lot);
   const white = wc(rgb('#eceff2'));
   const green = wc(rgb('#3e8854'));
   const glass = dayGlassTint(wc(rgb('#6ca6b8')), COOL_LIT, activeLit > 0, 0.15);
@@ -1420,7 +1453,8 @@ export function buildRooftopHydroponicFarm(lot: Lot): void {
 /** 29. Automated Cold-Chain Cross-Dock: insulated drive-through hub with twin dock aprons, chillers & solar array. */
 export function buildColdChainCrossDock(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc } = mkCtx(lot, 593);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#586068')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#807c72')), 0, Y0);
+  yardDress(lot, true);
   const ice = wc(rgb('#e4ecf2'));
   const cobalt = wc(rgb('#2a68a8'));
   const solar = wc(rgb('#30527a'));
@@ -1455,7 +1489,8 @@ export function buildColdChainCrossDock(lot: Lot): void {
 /** 30. Turbine Blade & Composite Works: long-span white-and-sky-blue arched molding hall with staged blade cradles. */
 export function buildWindBladeCompositePlant(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 599);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#58626c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#747a7e')), 0, Y0);
+  yardDress(lot);
   const white = wc(rgb('#ebf0f5'));
   const sky = wc(rgb('#3480b8'));
   const roof = wc(rgb('#b8c4ce'));
