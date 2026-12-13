@@ -29,6 +29,8 @@ import {
   fundingSliderLine,
   taxGrowthMult,
   taxHappinessDelta,
+  taxExtraBuildShare, // [review-fix] E3
+  taxExtraMines, // [review-fix] E3
   taxHousingTurnShare,
   taxSliderLine,
 } from '../sim/budget.ts';
@@ -235,10 +237,17 @@ function taxesHtml(state: WorldState, opts?: FoldOpts): string {
   // [review-fix] E2: say what the rates do to growth (budget.ts taxGrowthMult, taxHousingTurnShare).
   const growthPct = Math.round(taxGrowthMult(policy) * 100);
   const turnPct = Math.round(taxHousingTurnShare(policy) * 100);
+  // [review-fix] E3: and what low rates add (budget.ts taxExtraBuildShare, taxExtraMines)
+  const extraPct = Math.round(taxExtraBuildShare(policy) * 100);
+  const lowTaxText =
+    extraPct > 0 || taxExtraMines(policy) > 0
+      ? ` With taxes this low, auto-build also adds a mine when stone runs short${extraPct > 0 ? `, and on ${extraPct}% of its turns a new home leaves room for one more building` : ''}.`
+      : '';
   const growthText =
     growthPct === 100 && turnPct === 100
       ? 'Newcomers move in at the usual speed. Higher taxes bring more gold but slow growth.'
-      : `Newcomers move in at ${growthPct}% of the usual speed${turnPct < 100 ? `, and auto-build adds new homes on only ${turnPct}% of its turns` : ''}. Higher taxes bring more gold but slow growth.`;
+      : `Newcomers move in at ${growthPct}% of the usual speed${turnPct < 100 ? `, and auto-build adds new homes on only ${turnPct}% of its turns` : ''}.${lowTaxText} Higher taxes bring more gold but slow growth.`;
+  // [/review-fix]
   const body = `
       <div class="insp-k">Yield now: about ${Math.round(proj?.taxPerMonth ?? 0)} gold a month. ${moodText}</div>
       <div class="insp-k" data-budget-growth>${esc(growthText)}</div>

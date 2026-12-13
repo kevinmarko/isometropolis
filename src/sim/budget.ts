@@ -20,8 +20,10 @@
  *     at 13 % and fall after, which made 14-16 % a trap (less income AND slower growth).
  *   - growth (`taxGrowthMult`, `taxHousingTurn`): [review-fix] E2. Exactly 1 at 9 % (the default pace is the old one). Away
  *     from 9 % the move-in speed moves 2 % per point of a growth-weighted rate (homes 40 %, shops 30 %, factories 30 %),
- *     and above 9 % the auto-builder also skips some housing turns (`TAX_HOUSING_CFG`). Low taxes do NOT yet make a
- *     bigger city; see the wave handover, open follow-up 2.
+ *     and above 9 % the auto-builder also skips some housing turns (`TAX_HOUSING_CFG`). [review-fix] E3: below 9 % the
+ *     player's auto-builder adds a mine before its next home while stone is short (`taxWantsStoneMine`) and on some
+ *     plans a new home does not use up the plan (`taxExtraBuildTurn`); a low-tax city used to starve of stone (it sat
+ *     at its housing cap, every plan went to homes, the stone makers never got a turn) and ended smaller than at 9 %.
  * At or below 12 % the revenue factor is exactly 1.
  *
  * Funding. `Civilization.serviceFunding` holds 0..150 % per service (undefined = all 100 %, identical to before).
@@ -357,12 +359,28 @@ export function growthTaxRate(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'com
  *     builds one thing per plan, so extra housing turns crowd out the other builds the city needs.
  *   - skipPerPoint: above 9 %, this share of housing turns per point is skipped (16 %: 7 points), floored at minTurnShare.
  *   - moveInSlope: the move-in speed changes by this much per point (gentle; 1 at 9 %).
+ *   [review-fix] E3, the low-tax side (player only; computer civs already place up to 3 builds a plan). Measured
+ *   (8 seeds, 4 pace years, all three at 4 %, before this fix): a low-tax city fills its homes faster, sits at its
+ *   housing cap on more plans (about 60 % vs 48 % of ticks), so its one build a plan goes to homes; the stone makers
+ *   further down the wishlist (a second mine, factories, a recycling centre) never get a turn, stone sits below the 22
+ *   an apartment needs on 33-79 % of ticks (about 1 % at 9 %), the builder falls back to small townhouses and the city
+ *   ends about 9 % smaller than at 9 %. Both rules count growth-weighted points below 9 % past `lowTaxDeadZone`:
+ *   - lowTaxDeadZone: points below 9 % that change nothing here (1.5: a cut on shops or factories alone, which would
+ *     otherwise earn about as much as 9 % AND grow bigger, i.e. free money).
+ *   - extraBuildPerPoint: on this share of plans per point (capped at 1) a new home does not use up the plan; the
+ *     builder then places one non-housing build in the same plan (homes 4 %: 30 % of plans; all three 4 %: all).
+ *   - extraMinesPerPoint / stoneShortAt: while stone is below stoneShortAt (an apartment's stone gate), the builder
+ *     adds a mine before its next home, up to 1 + ceil(points x extraMinesPerPoint) mines (homes 4 %: 2; all 4 %: 3).
  */
 export const TAX_HOUSING_CFG = {
   lookaheadPerPoint: 0,
   skipPerPoint: 0.035,
   minTurnShare: 0.3,
   moveInSlope: 0.02,
+  extraBuildPerPoint: 0.6, // [review-fix] E3
+  stoneShortAt: 22, // [review-fix] E3
+  extraMinesPerPoint: 0.4, // [review-fix] E3
+  lowTaxDeadZone: 1.5, // [review-fix] E3
 };
 
 /** How fast people move in at a tax schedule (the population step's fill speed, civAi.ts): exactly 1 at 9 %. */
@@ -401,6 +419,60 @@ export function taxHousingTurn(
   if (share >= 1) return true;
   const k = Math.max(0, Math.floor(planIndex));
   return Math.floor((k + 1) * share) > Math.floor(k * share);
+}
+// [/review-fix]
+
+// [review-fix] E3
+/** Share of the player's plans on which a new home leaves room for one more (non-housing) build: 0 at or above 9 %. */
+export function taxExtraBuildShare(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const pts = lowTaxBuildPoints(policy);
+  if (pts <= 0) return 0;
+  return Math.min(1, pts * TAX_HOUSING_CFG.extraBuildPerPoint);
+}
+
+/** Growth-weighted points below 9 % past the dead zone (0 at or above 9 %, and for a cut on shops or factories alone). */
+export function lowTaxBuildPoints(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const off = growthTaxOffset(policy);
+  if (off >= 0) return 0;
+  const pts = -off - TAX_HOUSING_CFG.lowTaxDeadZone;
+  return pts > 1e-9 ? pts : 0; // float noise at the edge of the dead zone counts as 0
+}
+
+/**
+ * Whether plan number `planIndex` gets the low-tax extra build (a home placed on it does not end the plan): evenly
+ * spread, deterministic, never at or above 9 %.
+ */
+export function taxExtraBuildTurn(
+  policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>,
+  planIndex: number
+): boolean {
+  const share = taxExtraBuildShare(policy);
+  if (share <= 0) return false;
+  if (share >= 1) return true;
+  const k = Math.max(0, Math.floor(planIndex));
+  return Math.floor((k + 1) * share) > Math.floor(k * share);
+}
+// [/review-fix]
+
+// [review-fix] E3
+/**
+ * Below 9 %, mines the player's auto-builder may hold beyond its usual one while stone is short (0 at or above 9 %):
+ * `extraMinesPerPoint` per point of growth-weighted rate, rounded up.
+ */
+export function taxExtraMines(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const pts = lowTaxBuildPoints(policy);
+  if (pts <= 0) return 0;
+  return Math.ceil(pts * TAX_HOUSING_CFG.extraMinesPerPoint - 1e-9);
+}
+
+/** Whether a low-tax player city that is short of stone should add a mine before its next home. */
+export function taxWantsStoneMine(
+  policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>,
+  stone: number,
+  mines: number
+): boolean {
+  const extra = taxExtraMines(policy);
+  return extra > 0 && stone < TAX_HOUSING_CFG.stoneShortAt && mines < 1 + extra;
 }
 // [/review-fix]
 
