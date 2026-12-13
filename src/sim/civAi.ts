@@ -7890,7 +7890,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     );
     const civBorderCount = (ctx.borderConnections ?? []).filter((c) => c.civId === civ.id).length;
     const borderGrowthMult = 1 + Math.min(0.18, civBorderCount * 0.06);
-    // [review-fix] Taxes move the speed people move in at: +3% a point under 9%, -3% a point over (budget.ts taxGrowthMult).
+    // [review-fix] E: taxes set the speed people move in at (budget.ts taxGrowthMult). The population sits on the housing
+    // cap and new homes are only built when the city is nearly full, so a slower fill also slows building: this is
+    // what makes a high-tax city reliably smaller, and a low-tax one bigger.
     const taxGrowth = taxGrowthMult(
       effectiveTaxSchedule(civ) ?? { residentialTaxPct: 9, commercialTaxPct: 9, industrialTaxPct: 9 }
     );

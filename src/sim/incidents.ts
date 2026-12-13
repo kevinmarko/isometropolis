@@ -10,7 +10,7 @@
  *  - `stepIncidentsTick` runs once per world tick (1.35 s at 1x): starts incidents, grows them, applies damage.
  *  - `stepIncidentsRealtime` runs every frame: dispatches responders and fades resolved incidents out.
  *    The responder's own driving and on-scene work live in `stepEmergencyResponder` (units.ts), which reports progress
- *    here through `advanceResponse` / `resolveIncident`.
+ *    here through `advanceResponse` / `resolveIncident`. It drives along a planned street route (sim/responderPath.ts).
  *
  * Only the chosen civ has incidents (AI cities are not simulated at this level). The 'disasters' crisis toggle switches
  * fires off. State is transient and not saved: `incidents` starts empty on load.
@@ -37,6 +37,7 @@ import { STRUCTURE_DEFS, getMultiTileSize, getStructureZoneCategory, isMultiTile
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isNightlifeVenue } from './nightlife.ts';
+import { clearStreetRoute } from './responderPath.ts'; // [review-fix]
 import { getServiceStrength } from './serviceCapacity.ts';
 // [feat-budget-emergency]
 import { getDepartmentBudgetMult } from './constants.ts';
@@ -111,9 +112,6 @@ interface IncidentRuntime {
   hazardRow: number;
   nextHazardTick: Record<CivicHazardKind, number>;
   // [/feat-budget-emergency]
-  // [review-fix] stuck-responder rescue (see steerStuckResponder)
-  watch: Map<number, { uid: number; x: number; y: number; t: number }>;
-  routes: Map<number, { uid: number; pts: { x: number; y: number }[]; i: number; goal: { x: number; y: number }; tries: number }>;
 }
 
 const RUNTIME = new WeakMap<object, IncidentRuntime>();
@@ -131,8 +129,6 @@ function runtimeOf(ctx: WorldContext): IncidentRuntime {
       hazardRow: 0,
       nextHazardTick: { blackout: 0, flood: 0, medical: 0 },
       // [/feat-budget-emergency]
-      watch: new Map(),
-      routes: new Map(),
     };
     RUNTIME.set(ctx, rt);
   }
@@ -463,6 +459,7 @@ export function hasStationFor(ctx: WorldContext, kind: IncidentKind): boolean {
 
 function assignResponder(ctx: WorldContext, inc: CityIncident, u: UnitAgent): void {
   const ap = approachPoint(ctx, inc, u.x, u.y);
+  clearStreetRoute(u); // [review-fix] a fresh call plans a fresh street route
   inc.responderId = u.id;
   u.orderTargetId = inc.id;
   u.orderX = ap.x;
@@ -549,135 +546,6 @@ function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
   assignResponder(ctx, inc, best);
 }
 
-// [review-fix] The street follower in units.ts steers greedily toward its target and can park at a dead end of the grid
-// (a medical call 20 tiles away sat 70 s at a blocked block while the road network did connect). When a dispatched
-// responder has not moved for STUCK_SEC, plan a street route (BFS over road tiles) and feed it waypoint by waypoint
-// through the unit's order point; an unreachable site releases the responder so the dispatcher can try another.
-const STUCK_SEC = 3;
-const STUCK_MOVE_TILES = 0.6;
-/** Most street routes planned for one responder on one call before it is released. */
-const MAX_ROUTE_TRIES = 6;
-/** A waypoint counts as reached within this many tiles (units.ts stops a unit 0.9 short of its order point). */
-const WAYPOINT_REACHED_TILES = 0.95;
-
-export function planStreetRoute(
-  ctx: WorldContext,
-  fromX: number,
-  fromY: number,
-  goal: { x: number; y: number }
-): { x: number; y: number }[] | null {
-  const fx = Math.floor(fromX);
-  const fy = Math.floor(fromY);
-  let start: Tile | null = null;
-  let startD = Infinity;
-  for (let y = fy - 4; y <= fy + 4; y++) {
-    for (let x = fx - 4; x <= fx + 4; x++) {
-      const t = ctx.tiles[y]?.[x];
-      if (!t || !isRoadPassable(t)) continue;
-      const d = Math.hypot(x + 0.5 - fromX, y + 0.5 - fromY);
-      if (d < startD) {
-        startD = d;
-        start = t;
-      }
-    }
-  }
-  if (!start) return null;
-  const goalT = ctx.tiles[goal.y]?.[goal.x];
-  if (!goalT || !isRoadPassable(goalT)) return null;
-  const N = MAP_SIZE * MAP_SIZE;
-  const parent = new Int32Array(N).fill(-2);
-  const queue = new Int32Array(N);
-  let head = 0;
-  let tail = 0;
-  const s0 = start.y * MAP_SIZE + start.x;
-  const g0 = goal.y * MAP_SIZE + goal.x;
-  parent[s0] = -1;
-  queue[tail++] = s0;
-  while (head < tail && parent[g0] === -2) {
-    const cur = queue[head++];
-    const cx = cur % MAP_SIZE;
-    const cy = (cur - cx) / MAP_SIZE;
-    for (let k = 0; k < 4; k++) {
-      const nx = cx + (k === 0 ? 1 : k === 1 ? -1 : 0);
-      const ny = cy + (k === 2 ? 1 : k === 3 ? -1 : 0);
-      if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
-      const ni = ny * MAP_SIZE + nx;
-      if (parent[ni] !== -2) continue;
-      const nt = ctx.tiles[ny][nx];
-      if (!isRoadPassable(nt)) continue;
-      parent[ni] = cur;
-      queue[tail++] = ni;
-    }
-  }
-  if (parent[g0] === -2) return null;
-  const tiles: { x: number; y: number }[] = [];
-  for (let c = g0; c !== -1; c = parent[c]) tiles.push({ x: c % MAP_SIZE, y: Math.floor(c / MAP_SIZE) });
-  tiles.reverse();
-  // Waypoints: the first tile, every corner, the last tile. A corner is aimed at 0.45 tile PAST its centre (still inside the corner tile), so the unit
-  // (which units.ts stops 0.9 short of its order point) ends up inside the corner tile, wherever the frame step lands, and its street follower can
-  // take the next leg; the first and last tiles are aimed at exactly.
-  const pts: { x: number; y: number }[] = [tiles[0]];
-  for (let i = 1; i < tiles.length - 1; i++) {
-    const a = tiles[i - 1];
-    const b = tiles[i];
-    const c = tiles[i + 1];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    if (dx !== c.x - b.x || dy !== c.y - b.y) pts.push({ x: b.x + dx * 0.45, y: b.y + dy * 0.45 });
-  }
-  if (tiles.length > 1) pts.push(tiles[tiles.length - 1]);
-  return pts;
-}
-
-function steerStuckResponder(ctx: WorldContext, rt: IncidentRuntime, inc: CityIncident, u: UnitAgent, dt: number): void {
-  let route = rt.routes.get(inc.id);
-  if (route && route.uid !== u.id) {
-    rt.routes.delete(inc.id);
-    route = undefined;
-  }
-  // units.ts starts work as soon as the unit is within 0.9 of its order point, which on a mid-route waypoint is not the
-  // incident: undo that false arrival (the work a frame or two did is negligible).
-  if (route && route.i < route.pts.length - 1 && inc.phase === 'on_scene' && distanceToFootprint(inc, u.x, u.y) > 1.7) {
-    inc.phase = 'active';
-    inc.progress = 0;
-    u.state = 'move';
-  }
-  if (u.state !== 'move' || inc.phase === 'on_scene') {
-    rt.watch.delete(inc.id);
-    rt.routes.delete(inc.id);
-    return;
-  }
-  if (route) {
-    while (
-      route.i < route.pts.length - 1 &&
-      Math.hypot(route.pts[route.i].x + 0.5 - u.x, route.pts[route.i].y + 0.5 - u.y) <= WAYPOINT_REACHED_TILES
-    ) {
-      route.i++;
-    }
-    u.orderX = route.pts[route.i].x;
-    u.orderY = route.pts[route.i].y;
-  }
-  // Stuck check (also on a route: a big frame step can overshoot a corner, so plan again from where the unit is).
-  const w = rt.watch.get(inc.id);
-  if (!w || w.uid !== u.id || Math.hypot(u.x - w.x, u.y - w.y) > STUCK_MOVE_TILES) {
-    rt.watch.set(inc.id, { uid: u.id, x: u.x, y: u.y, t: 0 });
-    return;
-  }
-  w.t += dt;
-  if (w.t < STUCK_SEC) return;
-  rt.watch.delete(inc.id);
-  const goal = route ? route.goal : u.orderX !== undefined && u.orderY !== undefined ? { x: u.orderX, y: u.orderY } : null;
-  const tries = route ? route.tries + 1 : 1;
-  const pts = goal && tries <= MAX_ROUTE_TRIES ? planStreetRoute(ctx, u.x, u.y, goal) : null;
-  if (!pts || !goal) {
-    // Cannot reach the site by street: give up this unit, the dispatcher may pick another.
-    rt.routes.delete(inc.id);
-    u.stateTimer = 0;
-    return;
-  }
-  rt.routes.set(inc.id, { uid: u.id, pts, i: 0, goal, tries });
-}
-
 /** Every frame: dispatches responders to unanswered incidents, frees dead/lost ones, drops faded resolved incidents. */
 export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
   const incs = ctx.incidents;
@@ -696,8 +564,6 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
         inc.holdingResponderId = undefined;
       }
       if (inc.resolvedSec >= INCIDENT_RESOLVED_LINGER_SEC) incs.splice(i, 1);
-      rt.watch.delete(inc.id); // [review-fix]
-      rt.routes.delete(inc.id);
       continue;
     }
     if (inc.responderId !== undefined) {
@@ -706,20 +572,14 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
         inc.responderId = undefined;
         if (inc.phase === 'on_scene') inc.phase = 'active';
       } else if (u.stateTimer <= 0 && inc.phase !== 'on_scene') {
-        // Could not get there in time (blocked street): give up and let another unit try.
+        // Could not get there in time, or the street follower (sim/responderPath.ts) found no way: give up and let
+        // another unit try.
         u.orderTargetId = undefined;
         u.orderX = undefined;
         u.orderY = undefined;
         u.state = 'return';
         inc.responderId = undefined;
-        rt.watch.delete(inc.id); // [review-fix]
-        rt.routes.delete(inc.id);
-      } else {
-        steerStuckResponder(ctx, rt, inc, u, dt); // [review-fix]
       }
-    } else if (rt.routes.size > 0 || rt.watch.size > 0) {
-      rt.watch.delete(inc.id); // [review-fix]
-      rt.routes.delete(inc.id);
     }
     // [feat-budget-emergency]
     if (inc.responderId === undefined) {
@@ -1078,6 +938,7 @@ function stepFireSupport(ctx: WorldContext, inc: CityIncident): void {
   }
   if (!best) return;
   const ap = approachPoint(ctx, inc, best.x, best.y);
+  clearStreetRoute(best); // [review-fix]
   inc.supportId = best.id;
   best.orderTargetId = inc.id;
   best.orderX = ap.x;

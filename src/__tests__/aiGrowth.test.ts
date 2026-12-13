@@ -696,12 +696,15 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
     }
     const mean = pops.reduce((a, b) => a + b, 0) / pops.length;
     // Pre-#13 baseline for this seed (docs/reviews/pr13-review.md): 3,385 people; the stalled PR #13 city had 2,350
-    expect(mean, `player population per variation: ${pops.join(', ')}`).toBeGreaterThanOrEqual(3385 * 0.85);
+    // [review-fix] E: taxes now set the move-in speed (budget.ts taxGrowthMult; 0.795 at the default 9 %, so 4 % can
+    // grow faster), which makes the default city grow on purpose about 10-15 % slower than before: bar 0.85 -> 0.78.
+    // Measured on this build: 2963, 2722, 2565 (mean 2750).
+    expect(mean, `player population per variation: ${pops.join(', ')}`).toBeGreaterThanOrEqual(3385 * 0.78);
     // The mean alone would let one run sit at the stalled 2,350 level if the other two ran high, so every variation
-    // also needs its own floor: 2,600 sits just under the lowest run seen on a healthy build (2,602, above) and
-    // 250 people clear of the 2,350 stall.
+    // also needs its own floor: [review-fix] E: 2,480 (was 2,600) sits under the lowest run seen with the tax growth
+    // curve (2,565) and 130 people clear of the 2,350 stall.
     for (const [i, pop] of pops.entries()) {
-      expect(pop, `player population of variation ${i} (all: ${pops.join(', ')})`).toBeGreaterThanOrEqual(2600);
+      expect(pop, `player population of variation ${i} (all: ${pops.join(', ')})`).toBeGreaterThanOrEqual(2480);
     }
   }, SHOWCASE_SIM_TIMEOUT_MS);
 

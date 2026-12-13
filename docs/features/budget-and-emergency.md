@@ -31,10 +31,16 @@ wave), cut from `main` at 608302d.
     -10 at 16 %), applied in `computeHappiness` through `applyBudgetToNeeds`. Since the phase-2 review both apply to a
     flat `taxRate` too (`effectiveTaxSchedule`);
   - tax income: both paths use one rule (`macroFinance.ts`): base = population x 0.28 x (0.75 + 0.25 x retail),
-    split into sector shares by `taxSectorShares` (businesses 30-45 % once they employ anyone, divided between shops
+    split into sector shares by `taxSectorShares` (businesses 35-50 % once they employ anyone, divided between shops
     and factories by their jobs), each taxed through `collectTaxGold` (rate x `taxRevenueFactor`: fully collected up to
-    12 %, peak at 13 %, 16 % yields what 8 % does). A flat rate (`computeFlatTaxGoldPerTick`) earns exactly what the same
-    rate on all three sliders earns.
+    12 %, then each extra point earns a little less, but income still rises to 16 %, about 19 % above 13 %; there is no
+    Laffer peak inside the slider). A flat rate (`computeFlatTaxGoldPerTick`) earns exactly what the same rate on all
+    three sliders earns;
+  - growth: `taxGrowthMult` scales how fast people move in (civAi population step) on a growth-weighted rate (homes
+    40 %, shops 30 %, factories 30 %): 0.92 at 4 %, 0.795 at 9 %, 0.62 at 16 %. Population sits on the housing cap and
+    homes are only added when the city is nearly full, so this sets the city's growth: measured over 8 seeds and 4 pace
+    years, all three sliders at 4 / 13 / 16 % give about +4 / -11 / -21 % population against 9 % (scripts in
+    `captures/followups/e/`). Every rate is a trade-off: lower means a bigger city and less gold, higher the reverse.
 - **Service funding** (`Civilization.serviceFunding`, saved). 100 % is exactly the old behaviour. The funding effect
   is `fundingEffect(pct)` = 0.4 + 0.6 x pct / 100 (0 % 0.4, 50 % 0.7, 100 % 1, 150 % 1.3). It reaches the game through:
   - station reach and strength: `getDepartmentBudgetMult(civ, dept, service?)` (`src/sim/constants.ts`) multiplies the
@@ -43,7 +49,10 @@ wave), cut from `main` at 608302d.
     slider); callers that do not name one still get the average of the two sliders of a shared department. The Transit
     slider does not touch the Roads & Transit department (no road-capacity effect);
   - responders (`src/sim/emergencyResponse.ts`): drive speed x effect, on-scene work rate x effect, a dispatch delay of
-    (1 - work rate) x 8 s when below 1, and 1 / 2 / 3 responders per station below 50 % / normal / at 120 %+;
+    (1 - work rate) x 8 s when below 1, and 1 / 2 / 3 responders per station below 50 % / normal / at 120 %+.
+    Responders drive a street route planned once at dispatch (`src/sim/responderPath.ts`; also on the way home), so a
+    dead end of the grid no longer parks them; with no street connection they drive straight and are released if that
+    stalls, and on scene is judged against the building footprint;
   - happiness: Safety (police and fire, each half), Health, Green space (parks) and Commute (transit) needs move with the
     sliders, scaled by `serviceNeedCoverage` for the buildings (lines) the city has: no buildings, no bonus and no
     penalty;
@@ -84,7 +93,8 @@ wave), cut from `main` at 608302d.
 | Demand pull (`TAX_DEMAND_MAX_LIFT` / `_DRAIN`) | +14 / -18 |
 | Homes & rent from tax (`TAX_HAPPINESS_MAX_LIFT` / `_DROP`) | +6 / -16 |
 | Jobs from business tax (`TAX_JOBS_MAX_LIFT` / `_DROP`) | +4 / -10 |
-| Full collection up to (`TAX_FULL_COLLECTION_RATE`) | 12 %; factor 1 / (1 + ((r - 12) / 4)^2) above |
+| Full collection up to (`TAX_FULL_COLLECTION_RATE`) | 12 %; above it revenue index 12 + 0.95x - 0.025x^2 (x = points above 12) |
+| Move-in speed (`taxGrowthMult`) | 0.92 at 4 %, -0.025 per point of the 40/30/30 growth-weighted rate |
 | Funding range / step (`FUNDING_MIN_PCT`..`FUNDING_MAX_PCT`, `FUNDING_STEP_PCT`) | 0 .. 150 %, slider step 5 |
 | Visible problems below (`FUNDING_LOW_PCT`) | 50 % |
 | Express transit at (`EXPRESS_TRANSIT_PCT`) | 120 %, +1 vehicle per bus / tram line |
@@ -147,7 +157,7 @@ How often hazards happen in a real city was not measured (the chances are first 
 
 ## Tests
 
-- `src/__tests__/budget.test.ts` (20): tax curves and bounds, Laffer shape, split tax income, flat-rate migration,
+- `src/__tests__/budget.test.ts` (20): tax curves and bounds, income rising to 16 % and growth falling with the rate, split tax income, flat-rate migration,
   demand and happiness moves within bounds, funding effect / department multiplier / cost / clamps, visible effects
   below 50 % (dry park look, repaint, `tileSig` change, notes, slower police), funding charged to the treasury,
   express transit, bond tiers unchanged, credit floor (BBB refused, civic bond still allowed), megaproject issue, debt

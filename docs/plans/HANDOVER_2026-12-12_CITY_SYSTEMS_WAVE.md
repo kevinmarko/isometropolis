@@ -18,14 +18,14 @@ Seven features, built by six build agents in parallel worktrees, merged in the o
 - **Review-driven rendering fixes:** Alpine rock and snow by height, lava heat ramp that glows at night (emissive tags 3.1 to 3.72), dry-park lawn tint (`dryParkLawn()`), round flashing beacons on responding emergency units only (`render3d/dynamic/emergencyLights.ts`), soft round light dots instead of octahedra.
 
 ## 2. Gotchas learned (save yourself the hunt)
-- **Responder stall root cause is in `src/sim/units.ts`.** Ambulances dead-ended in the street follower. It was worked around from `incidents.ts` (`planStreetRoute`, `steerStuckResponder`, municipal cap `MUNICIPAL_UNIT_CAP = 300`). A proper path follower in `units.ts` is the real fix.
+- **Responder stall root cause is in `src/sim/units.ts`.** Ambulances dead-ended in the street follower. It was worked around from `incidents.ts` (`planStreetRoute`, `steerStuckResponder`, municipal cap `MUNICIPAL_UNIT_CAP = 300`). A proper path follower in `units.ts` is the real fix. **Fixed (fix/wave-followups):** `stepEmergencyResponder` now drives a planned street route (`src/sim/responderPath.ts`, plan once per goal, replan on a broken road / stall), home too; the `incidents.ts` workaround is gone (the municipal cap stays).
 - **Chunk signature:** any new per-district visual must be folded into `computeChunkSignature` or chunks will not rebuild when the district changes.
 - **Park dryness updates only on a running sim tick.** In captures, wait about 12 s with `shotMode(false)` before taking the shot; a frozen clock gives identical fresh and dry images.
 - **Emissive bands (`materials3d.ts`):** 0.12 to 0.228 office windows, 0.23 to 0.88 residential, 0.90 to 2.0 neon only, 2.5+ steady accents; the 3.0 to 4.0 band is the steady own-colour band (lava uses 3.1 to 3.72). Pick the band before choosing a number.
 - **A stray `*.test.ts` outside `src/` fails the whole suite** (`assertEveryTestFileRuns`). Scratch tests in `captures/` must be deleted.
 - **Count pins:** `smartToolbar.test.ts` and `toolDeselect.test.ts` pin toolbar counts; adding tools means bumping them.
 - **Capture tooling:** `tools/captureLib.mjs` `shoot()` reloads the showcase on its first call unless `window.__capInit = true`; Vite HMR from other sessions can reset the capture page. Node must be v26 (`export PATH=/opt/homebrew/bin:$PATH`).
-- Tax rates 14 to 16 percent are past the income peak by design; only 4 to 13 percent are real income choices, and 4 percent is not a reliable growth win.
+- **Tax curve (follow-up PR):** tax income now rises over the whole 4 to 16 percent range (flatter above 12); growth falls with the rate through `taxGrowthMult` in `budget.ts` (0.92 at 4 percent, 0.795 at 9, 0.695 at 13, 0.62 at 16, weighted 40 percent homes, 30 shops, 30 factories). Growth falls reliably for residential and for all three sliders together; commercial and industrial on their own have small effects (industrial alone: 4 percent is about equal to 9). Population sits on the housing cap and new homes are only built when the city is nearly full (`nearCap` gate in `civAi.ts` `chooseAiBuild`), so to make 4 percent win the default 9 percent city now grows about 10 to 15 percent slower than before (about 3434 vs 3850 people after 4 pace years on the same seeds). `TAX_GROWTH_TOP` in `budget.ts` is the knob; raising it to about 1.0 restores the old pace but 4 percent stops beating 9. `aiGrowth.test.ts` thresholds were lowered on purpose (default bar 0.85 to 0.78 of 3385, floor 2600 to 2480).
 
 ## 3. Verification
 After merging `main` (PR #147) into the branch: `npx tsc --noEmit` clean, `npm run build` ok (only the usual large-chunk warning), `npx vitest run --maxWorkers=2` 301 files / 3979 tests passed in 1049 s.
@@ -35,13 +35,14 @@ After merging `main` (PR #147) into the branch: `npx tsc --noEmit` clean, `npm r
 - **Not checked:** tied-arch spans other than 11 tiles; cable-stayed hidden coplanar faces at 10+ tiles; the real Age III gate in the UI; the paired highway viaduct; LED shows at zoom 0.55; the real treasury effect of the funding sliders over a long run; ambulance standby for serious fires; airport tier-3 inspector text via a real click; Photo Mode hiding labels; dense multi-district label overlap; the blackout shot did not show a clear blackout, so blackout lighting was not re-captured after the final polish.
 
 ## 4. Open follow-ups (none started)
-1. Proper path follower for emergency units in `src/sim/units.ts` (see Gotchas).
-2. Buoy and bridge-cable square halos at night: chunk emissive in `bridges.ts` / `renderer3d.ts`.
-3. Lighter turf patch beside the airport runway (an airport-lot lawn).
-4. Lava turns white under a snowy Winter: needs a change in `materials3d.ts` `WX_SURFACE`.
+1. Fixed in the follow-up PR: responder path follower (`src/sim/responderPath.ts`), round bloom for night lights (`bloomBlurCoefficients` in `materials3d.ts`, applied in `renderer3d.ts`), airport lot turf blends with the terrain, lava keeps its colour under snow (`isLavaEmis`), blackout lighting re-captured, tax curve (see Gotchas).
+2. Structural tax fix: let the tax schedule change how fast housing is built (the `nearCap` gate in `civAi.ts` `chooseAiBuild`) instead of slowing move-in, which would keep the default pace and still make low taxes a growth win. Needs a design decision first.
+3. Industrial-only and commercial-only low tax give little or no growth bonus; cheap industry seems to bring offsetting side effects, not investigated.
+4. Lava heat ramp at night shows per-tile steps (checkerboard).
 5. Flat slabs at Alpine fjord heads and River Delta ponds; the cliff brush wedges look like the existing mesh.
 6. Warm lamp cone on highway gantry signs (sign emissive went 2.5 to 2.32 but the cone was not changed).
-7. Deviations to know about: `medic_cart` is reused for ambulances; the budget reuses the existing `taxPolicy`; E made a few out-of-brief hook edits; modular airport tier 3 and classic airports both get the noise and tech effects; the extra `lantern_string` district prop was kept on purpose.
+7. An open drawbridge on the only street link makes a responder use up its replans and be released; there is no dedicated wait at the bridge. The dispatcher may re-send the nearest unit to an unreachable site about every 3 s (bounded).
+8. Deviations to know about: `medic_cart` is reused for ambulances; the budget reuses the existing `taxPolicy`; E made a few out-of-brief hook edits; modular airport tier 3 and classic airports both get the noise and tech effects; the extra `lantern_string` district prop was kept on purpose.
 - Do not touch the sessions and checkouts listed in `.claude/skills/land-change/SKILL.md` "Never touch".
 
 ## 5. How to run it

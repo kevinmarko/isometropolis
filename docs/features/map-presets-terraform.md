@@ -108,3 +108,4 @@ Not done by this worker (lead runs `playtest` and `art-review`). Only ASCII view
 - `populateStarterWorlds` gives non-pantheon presets the plain frontier camp, with no starter harbour dock.
 - Preview/draw of the brush footprint reuses the existing drag preview; no special cursor ring.
 - `src/sim/smartTools.ts` was edited (new subpalette and keywords) although it is not on the hot-file list.
+- Lava under snow: the snow blend in the emissive material (`getEmissiveMaterial` in `materials3d.ts`) skips emissive tags 3.1..3.72 (`isLavaEmis`), so the Caldera lava lake stays orange-red in a snowy Winter, day and night. It used to turn white. Everything else below tag 4.0 still takes snow.

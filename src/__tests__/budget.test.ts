@@ -21,6 +21,7 @@ import {
   taxHappinessDelta,
   taxRevenueFactor,
   taxRevenueIndex,
+  taxGrowthMult,
 } from '../sim/budget.ts';
 import { getServiceBuildingCounts, sicknessDrainPerTick, stepBudgetTick } from '../sim/budgetSystem.ts';
 import { getDepartmentBudgetMult, getStructureDensityTier, getStructureZoneCategory, STRUCTURE_DEFS } from '../sim/constants.ts';
@@ -109,18 +110,38 @@ describe('tax curves', () => {
     );
   });
 
-  it('revenue goes up then down (Laffer-style), and is untouched at 12% or less', () => {
+  // [review-fix] E: revenue rises over the whole slider (no rate is a trap), flatter above 12%.
+  it('revenue rises at every rate, flattens above 12%, and is untouched at 12% or less', () => {
     for (let r = 4; r <= 12; r++) expect(taxRevenueFactor(r)).toBe(1);
-    expect(taxRevenueIndex(13)).toBeGreaterThan(taxRevenueIndex(11));
-    expect(taxRevenueIndex(13)).toBeGreaterThan(taxRevenueIndex(15));
-    expect(taxRevenueIndex(16)).toBeLessThan(taxRevenueIndex(10));
-    let peak = 4;
-    for (let r = 4; r <= 16; r++) if (taxRevenueIndex(r) > taxRevenueIndex(peak)) peak = r;
-    expect(peak).toBeGreaterThan(9);
-    expect(peak).toBeLessThan(14);
+    for (let r = 4; r < 16; r++) expect(taxRevenueIndex(r + 1)).toBeGreaterThan(taxRevenueIndex(r));
+    // each point above 12% earns less than a full point, and less than the point before it
+    for (let r = 12; r < 15; r++) {
+      const step = taxRevenueIndex(r + 1) - taxRevenueIndex(r);
+      expect(step).toBeLessThan(1);
+      expect(step).toBeGreaterThan(taxRevenueIndex(r + 2) - taxRevenueIndex(r + 1));
+    }
+    expect(taxRevenueIndex(16) / taxRevenueIndex(13)).toBeGreaterThan(1.12);
+    expect(taxRevenueFactor(16)).toBeLessThan(1);
   });
 
-  it('split tax income follows the curve (same as before up to 12%, less at 16% than at 12%)', () => {
+  // [review-fix] E: lower taxes, faster move-in, on every slider (the population step's fill speed, civAi.ts).
+  it('growth: people move in faster at lower taxes, on every slider', () => {
+    const p = (r: number, c: number, i: number) => ({ residentialTaxPct: r, commercialTaxPct: c, industrialTaxPct: i });
+    for (let r = 4; r < 16; r++) {
+      expect(taxGrowthMult(p(r + 1, r + 1, r + 1))).toBeLessThan(taxGrowthMult(p(r, r, r)));
+      expect(taxGrowthMult(p(r + 1, 9, 9))).toBeLessThan(taxGrowthMult(p(r, 9, 9)));
+      expect(taxGrowthMult(p(9, r + 1, 9))).toBeLessThan(taxGrowthMult(p(9, r, 9)));
+      expect(taxGrowthMult(p(9, 9, r + 1))).toBeLessThan(taxGrowthMult(p(9, 9, r)));
+    }
+    // 4% stays under the knee (about 1) where building, not filling, limits growth, so it still pays off
+    expect(taxGrowthMult(p(4, 4, 4))).toBeLessThan(0.95);
+    expect(taxGrowthMult(p(4, 4, 4)) - taxGrowthMult(p(9, 9, 9))).toBeGreaterThan(0.1);
+    expect(taxGrowthMult(p(16, 16, 16))).toBeGreaterThan(0.55);
+    // residents feel their own tax most
+    expect(taxGrowthMult(p(16, 9, 9))).toBeLessThan(taxGrowthMult(p(9, 16, 9)));
+  });
+
+  it('split tax income follows the curve (linear up to 12%, still rising but flatter to 16%)', () => {
     const civ = { taxRate: 9, taxPolicy: normalizeTaxPolicy({ residentialTaxPct: 10, commercialTaxPct: 10, industrialTaxPct: 10 }, 9) } as Civilization;
     const inputs = { population: 2000, comJobs: 400, indJobs: 300, goodsProduced: 200, avgLandValue: 40, retailMult: 1 };
     const at = (r: number) => {
@@ -130,8 +151,10 @@ describe('tax curves', () => {
     const t8 = at(8);
     const t10 = at(10);
     expect(t10 / t8).toBeCloseTo(10 / 8, 1); // linear below the knee
-    expect(at(12)).toBeGreaterThan(at(16));
-    expect(at(16)).toBeLessThan(t10);
+    // [review-fix] E: income keeps rising to 16%, a little flatter above 12%
+    expect(at(16)).toBeGreaterThan(at(13));
+    expect(at(13)).toBeGreaterThan(at(12));
+    expect(at(16) / at(12)).toBeLessThan(16 / 12);
   });
 
   it('old flat-rate saves migrate: all three sector rates start at the old rate', () => {
@@ -392,18 +415,22 @@ describe('economy review fixes', () => {
   const split = (r: number, c = r, i = r) =>
     computeSplitTaxGoldPerTick({ taxRate: 9, taxPolicy: normalizeTaxPolicy({ residentialTaxPct: r, commercialTaxPct: c, industrialTaxPct: i, landValueTaxPct: 0 }, 9) } as Civilization, inputs);
 
-  it('a flat rate earns exactly what the same rate on all three sliders earns, Laffer curve included', () => {
-    for (const r of [4, 9, 12, 13, 16]) {
+  it('a flat rate earns exactly what the same rate on all three sliders earns, collection curve included', () => {
+    for (const r of [4, 9, 12, 13, 14, 15, 16]) {
       expect(computeFlatTaxGoldPerTick(inputs.population, r, inputs.retailMult)).toBeCloseTo(split(r).totalTaxGold, 1);
     }
-    expect(computeFlatTaxGoldPerTick(3000, 16, 1)).toBeLessThan(computeFlatTaxGoldPerTick(3000, 13, 1));
+    // [review-fix] E: no Laffer drop inside the slider any more: 16% earns more than 13%
+    expect(computeFlatTaxGoldPerTick(3000, 16, 1)).toBeGreaterThan(computeFlatTaxGoldPerTick(3000, 13, 1));
   });
 
   it('the shop and factory sliders each move their own income visibly', () => {
     const base = split(9);
     expect(split(9, 13, 9).comTaxGold - base.comTaxGold).toBeGreaterThan(base.totalTaxGold * 0.04);
     expect(split(9, 9, 13).indTaxGold - base.indTaxGold).toBeGreaterThan(base.totalTaxGold * 0.03);
-    expect(split(9, 16, 9).comTaxGold).toBeLessThan(split(9, 13, 9).comTaxGold);
+    // [review-fix] E: each sector's income keeps rising to the top of its slider (it used to fall above 13%)
+    expect(split(9, 16, 9).comTaxGold).toBeGreaterThan(split(9, 13, 9).comTaxGold);
+    expect(split(9, 9, 16).indTaxGold).toBeGreaterThan(split(9, 9, 13).indTaxGold);
+    expect(split(16, 9, 9).resTaxGold).toBeGreaterThan(split(13, 9, 9).resTaxGold);
   });
 
   it('flat-rate civs feel taxes too; police, fire, education and health are separate dials', () => {

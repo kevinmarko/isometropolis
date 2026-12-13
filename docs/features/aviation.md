@@ -117,3 +117,4 @@ Not done (subagents do not run the dev server). The lead can stamp an airport wi
 - "Off-screen" culling is the camera-target radius used by the other dynamic pools, not a frustum test.
 - No jobs, upkeep or power demand were added for the pieces (`jobsProvidedBy`, `getTourismInfrastructureUpkeep`).
 - Visuals not checked in the browser, day or night.
+- Lot lawn: the airfield, regional airport and international airport no longer paint a turf pad or mown stripe (it read as a lighter rectangle with a hard edge beside the runway and ignored the season). The two classic airports left `URBAN_GROUND` in `terrain3d.ts`, so every airport lot stands on the natural terrain colour.

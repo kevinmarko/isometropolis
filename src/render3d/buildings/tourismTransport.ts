@@ -79,8 +79,6 @@ const PAINT_WHITE = rgb('#eceae2');
 const PAINT_YELLOW = P.yellow; // #e2b23a
 const PAINT_SAFETY_RED = rgb('#c84440');
 
-const TURF_VERGE = rgb('#629642');
-const TURF_STRIPE = rgb('#6ea34c');
 
 const NAUTICAL_WHITE = rgb('#f2f0ea');
 const CREAM_SHELL = rgb('#ece9e0');
@@ -675,8 +673,7 @@ function buildRegionalAirport(lot: Lot): void {
   const rwyV1 = rwyV + rwyHW;
 
   // 1. Airfield turf verge base (`y = 0..0.008`) + subtle mowed strip along rear verge
-  pad(f, -hu + 0.01, -hv + 0.01, hu - 0.01, hv - 0.01, wc(TURF_VERGE), 0, turfTop);
-  f.rbox(s, -hu + 0.04, -hv + 0.03, hu - 0.04, rwyV0 - 0.03, turfTop, 0.002, wc(TURF_STRIPE));
+  // [review-fix] turf pad and mown stripe removed: the terrain is already grass; the painted rectangle read as a lighter patch.
 
   // 2. Full-length regional runway (`y = 0.008..0.012`) split into 5 flush non-overlapping zones (zero overlap!)
   const rwyAsph = wc(ASPHALT_RUNWAY);
@@ -969,8 +966,7 @@ function buildInternationalAirport(lot: Lot): void {
   const glassCol = wc(GLASS_TERMINAL);
 
   // 1. Airfield turf base (`y = 0..0.008`) + mowed north verge strip
-  pad(f, -hu + 0.01, -hv + 0.01, hu - 0.01, hv - 0.01, wc(TURF_VERGE), 0, turfTop);
-  f.rbox(s, -hu + 0.04, -hv + 0.03, hu - 0.04, rwyV0 - 0.04, turfTop, 0.002, wc(TURF_STRIPE));
+  // [review-fix] turf pad and mown stripe removed: the terrain is already grass; the painted rectangle read as a lighter patch.
 
   // 2. Flagship wide runway (`u ∈ [-2.38, +2.38]`) + blast pads at ends (`[-2.47, -2.382]` & `[+2.382, +2.47]`)
   const blastOuter = Math.min(hu - 0.025, rwyHU + 0.095 * uSc);

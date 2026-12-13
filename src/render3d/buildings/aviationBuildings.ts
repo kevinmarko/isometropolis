@@ -1,6 +1,6 @@
 /**
  * 3D models for the modular airport pieces (sim/aviation.ts, docs/features/aviation.md):
- *  - `airfield` (4×2): turf, asphalt runway with markings, two connector taxiways, parallel taxiway, concrete apron
+ *  - `airfield` (4×2): asphalt runway (the lot stands on the natural terrain, no painted turf) with markings, two connector taxiways, parallel taxiway, concrete apron
  *    with stand markings, windsock, runway edge / threshold / taxiway lights.
  *  - `control_tower` (1×1): concrete base, tapered shaft, glazed cab, roof cap, antenna and red obstruction beacon.
  *  - `air_terminal` (2×1): low terminal hall with a glass airside facade, deep canopy roof, landside kerb and sign.
@@ -36,8 +36,6 @@ export const AIRFIELD_LAYOUT = {
   connectorU: [-1.5, 1.5] as readonly number[],
 } as const;
 
-const TURF = rgb('#669a45');
-const TURF_STRIPE = rgb('#71a650');
 const ASPHALT = P.asphalt;
 const ASPHALT_TAXI = rgb('#585c63');
 const APRON = P.concrete[2];
@@ -151,9 +149,8 @@ function buildAirfield(lot: Lot): void {
   const rv0 = rwyV - rwyHW;
   const rv1 = rwyV + rwyHW;
 
-  // Turf base and a mown stripe behind the runway
-  pad(f, -hu + 0.01, -hv + 0.01, hu - 0.01, hv - 0.01, wc(TURF), 0, turfTop);
-  f.rbox(s, -hu + 0.05, -hv + 0.03, hu - 0.05, rv0 - 0.06, turfTop, 0.002, wc(TURF_STRIPE));
+  // [review-fix] No turf pad or mown stripe: the terrain under the lot is already grass, and the painted rectangle was a
+  // lighter, differently tinted patch with a hard edge (and it ignored the season). The runway and apron sit straight on it.
 
   // Runway
   f.rbox(s, -rwyHU, rv0, rwyHU, rv1, turfTop, rwyTop - turfTop, wc(ASPHALT));

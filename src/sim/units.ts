@@ -36,6 +36,7 @@ import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
 // [feat-budget-emergency]
 import { responderDriveMult } from './emergencyResponse.ts';
 // [/feat-budget-emergency]
+import { type StreetGoal, clearStreetRoute, driveAlongStreets } from './responderPath.ts'; // [review-fix]
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -1620,6 +1621,38 @@ function findStrayFire(ctx: WorldContext, u: UnitAgent, civId: number, dt: numbe
 const EMERGENCY_RESPONSE_SPEED = 4.6;
 /** A responder this close to the building's footprint starts work even when it cannot reach the exact street tile. */
 const EMERGENCY_WORK_RANGE = 1.7;
+// [review-fix] street follower for responders (sim/responderPath.ts)
+/** A street tile whose centre is this close to the footprint ends a responder's route (inside EMERGENCY_WORK_RANGE). */
+const EMERGENCY_ROUTE_GOAL_RANGE = EMERGENCY_WORK_RANGE - 0.15;
+/** The route home ends at a street tile beside the station; the unit then drives the last bit straight. */
+const HOME_ROUTE_GOAL_RANGE = 1.2;
+/** Route key for the return home (incident ids are positive). */
+const HOME_ROUTE_KEY = -1;
+/** Reused goal objects (no allocation per frame). */
+const RESPONDER_GOAL: StreetGoal = { key: 0, x: 0, y: 0, w: 1, h: 1, range: 1 };
+const HOME_GOAL: StreetGoal = { key: HOME_ROUTE_KEY, x: 0, y: 0, w: 1, h: 1, range: HOME_ROUTE_GOAL_RANGE };
+/** The world the follower's move callback drives in (set around each driveAlongStreets call; avoids a closure). */
+let activeMoveCtx: WorldContext | null = null;
+function moveActiveLand(u: UnitAgent, dt: number, speed: number): boolean {
+  return activeMoveCtx ? moveUnit(activeMoveCtx, u, dt, speed, 'land') : true;
+}
+
+/** One frame of a responder's drive home. True once it is home (or blocked right at it, as moveUnit reports). */
+function driveHome(ctx: WorldContext, u: UnitAgent, dt: number): boolean {
+  const speed = EMERGENCY_RESPONSE_SPEED * 0.7;
+  const homeX = u.homeX + 0.5;
+  const homeY = u.homeY + 0.5;
+  if (Math.hypot(homeX - u.x, homeY - u.y) > HOME_ROUTE_GOAL_RANGE + 1) {
+    HOME_GOAL.x = u.homeX;
+    HOME_GOAL.y = u.homeY;
+    const step = driveAlongStreets(ctx.tiles, u, dt, speed, HOME_GOAL, homeX, homeY, moveActiveLand);
+    if (step === 'moving') return false;
+  }
+  u.tx = homeX;
+  u.ty = homeY;
+  return moveUnit(ctx, u, dt, speed, 'land');
+}
+// [/review-fix]
 
 /**
  * Drives a dispatched fire engine / police car (see sim/incidents.ts) to its incident along the streets, works there
@@ -1649,29 +1682,52 @@ function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): bo
     }
     if (u.state === 'work' && isHeld(ctx, u.id)) return true; // arrest hold: stay parked
     if (u.state === 'return') {
-      u.tx = u.homeX + 0.5;
-      u.ty = u.homeY + 0.5;
-      if (moveUnit(ctx, u, dt, EMERGENCY_RESPONSE_SPEED * 0.7, 'land')) u.state = 'idle';
+      // [review-fix] home along the streets too; the last tiles (or the whole way, with no street route) go straight
+      activeMoveCtx = ctx;
+      const step = driveHome(ctx, u, dt);
+      activeMoveCtx = null;
+      if (step) {
+        clearStreetRoute(u);
+        u.state = 'idle';
+      }
       return true;
     }
+    clearStreetRoute(u); // [review-fix]
     return false;
   }
-  u.tx = (u.orderX ?? inc.x) + 0.5;
-  u.ty = (u.orderY ?? inc.y) + 0.5;
-  const atSpot = Math.hypot(u.tx - u.x, u.ty - u.y) <= 0.9;
-  if (!atSpot && distanceToFootprint(inc, u.x, u.y) > EMERGENCY_WORK_RANGE) {
+  // [review-fix] Arrival is decided against the incident footprint only; the street follower (sim/responderPath.ts)
+  // plans the route once at dispatch and drives it tile by tile, so a dead end of the grid cannot park the unit.
+  if (distanceToFootprint(inc, u.x, u.y) > EMERGENCY_WORK_RANGE) {
     // [feat-budget-emergency] funding scales how fast a responder drives (exactly 1 at 100 %)
-    const driveMult = responderDriveMult(ctx, u.civId, u.role);
-    if (driveMult !== 1) {
-      moveUnit(ctx, u, dt, EMERGENCY_RESPONSE_SPEED * driveMult, 'land');
-      u.state = 'move';
-      return true;
-    }
+    const speed = EMERGENCY_RESPONSE_SPEED * responderDriveMult(ctx, u.civId, u.role);
     // [/feat-budget-emergency]
-    moveUnit(ctx, u, dt, EMERGENCY_RESPONSE_SPEED, 'land');
+    const goal = RESPONDER_GOAL;
+    goal.key = inc.id;
+    goal.x = inc.x;
+    goal.y = inc.y;
+    goal.w = inc.w;
+    goal.h = inc.h;
+    goal.range = EMERGENCY_ROUTE_GOAL_RANGE;
+    const directX = (u.orderX ?? inc.x) + 0.5;
+    const directY = (u.orderY ?? inc.y) + 0.5;
+    activeMoveCtx = ctx;
+    const step = driveAlongStreets(ctx.tiles, u, dt, speed, goal, directX, directY, moveActiveLand);
+    if (step === 'done') {
+      // End of the street route but not yet in range (only when the goal tile is out of work range): finish straight.
+      u.tx = directX;
+      u.ty = directY;
+      moveUnit(ctx, u, dt, speed, 'land');
+    }
+    activeMoveCtx = null;
+    if (step === 'unreachable') {
+      // No street connection and driving straight stalls: give the call up (stepIncidentsRealtime / stepFireSupport
+      // release the unit when its timer runs out, and the dispatcher may send another).
+      u.stateTimer = 0;
+    }
     u.state = 'move';
     return true;
   }
+  clearStreetRoute(u); // [review-fix] on scene: the next leg (home) plans its own route
   // [feat-budget-emergency] the standby ambulance parks at the fire; it does not fight it
   if (inc.supportId === u.id && inc.responderId !== u.id) {
     u.state = 'work';

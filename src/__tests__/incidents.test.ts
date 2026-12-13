@@ -139,8 +139,15 @@ describe('fire response', () => {
 
     runRealtime(world, INCIDENT_RESOLVED_LINGER_SEC + 1);
     expect(world.incidents).toHaveLength(0);
-    runRealtime(world, 30);
-    expect(Math.hypot(engine!.x - 60.5, engine!.y - 69.5)).toBeLessThan(1.5); // back at the station
+    // [review-fix] P: back at the station. Once home an idle engine patrols the street beside it (2.2 tiles away at the
+    // far end), so where a single snapshot lands depends on drive timing: check that it got home, then stays near.
+    let closest = Infinity;
+    for (let t = 0; t < 30; t += 0.1) {
+      world.stepRealtime(0.1);
+      closest = Math.min(closest, Math.hypot(engine!.x - 60.5, engine!.y - 69.5));
+    }
+    expect(closest).toBeLessThan(0.5);
+    expect(Math.hypot(engine!.x - 60.5, engine!.y - 69.5)).toBeLessThan(3);
     expect(engine!.orderTargetId).toBeUndefined();
   });
 
