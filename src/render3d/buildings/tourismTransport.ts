@@ -27,6 +27,7 @@ import {
   hasLod,
   hash01,
   hvac,
+  keepColours,
   lampPost,
   mooringBollard,
   orientedFrame,
@@ -2514,8 +2515,10 @@ function buildGrandHotel(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 
 export const TOURISM_TRANSPORT_BUILDERS: Record<TourismTransportStructureType, (lot: Lot) => void> = {
-  regional_airport: buildRegionalAirport,
-  international_airport: buildInternationalAirport,
+  // [review-fix] airports keep their authored colours (runway, apron, terminal), like the airfield: the city colour grade
+  // would otherwise tint the pale lot pad with a ground hue, which brought back the lighter turf patch beside the runway
+  regional_airport: keepColours(buildRegionalAirport),
+  international_airport: keepColours(buildInternationalAirport),
   cruise_terminal: buildCruiseTerminal,
   tour_bus_depot: buildTourBusDepot,
   grand_hotel: buildGrandHotel,
