@@ -1,5 +1,12 @@
 // [feat-budget-emergency]
-import { effectiveTaxSchedule, expressExtraVehicles, taxDemandPull, taxGrowthMult } from './budget.ts';
+import {
+  effectiveTaxSchedule,
+  expressExtraVehicles,
+  taxDemandPull,
+  taxGrowthMult,
+  taxHousingLookahead,
+  taxHousingTurn,
+} from './budget.ts';
 import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; // [review-fix]
 // [/feat-budget-emergency]
 import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
@@ -5951,10 +5958,18 @@ export function chooseAiBuild(
 
   const pendingHousingCap =
     ((pend.house ?? 0) + (pend.townhouse ?? 0) + (pend.villa ?? 0) + (pend.apartment ?? 0)) * 7;
+  // [review-fix] E2: taxes set how early and how often homes are built (budget.ts taxHousingLookahead /
+  // taxHousingTurn): below 9 % the builder looks further ahead, above it some housing turns are skipped. Both are
+  // exactly neutral at 9 % on all three sliders (lookahead 0, every turn allowed), so the default pace is unchanged.
+  const taxSched = effectiveTaxSchedule(civ);
+  const taxLookahead = taxSched ? taxHousingLookahead(taxSched, pop) : 0;
   const nearCap = cpu
-    ? pop + 4 + pop * AI_GROWTH_CFG.housingMarginPopFrac >= civ.housingCap + pendingHousingCap
-    : pop + 4 >= civ.housingCap;
-  const housingTurn = !cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0;
+    ? pop + 4 + pop * AI_GROWTH_CFG.housingMarginPopFrac + taxLookahead >= civ.housingCap + pendingHousingCap
+    : pop + 4 + taxLookahead >= civ.housingCap;
+  const taxPlanEvery = cpu ? AI_GROWTH_CFG.planEveryTicks : AI_GROWTH_CFG.playerPlanEveryTicks;
+  const taxTurn = !taxSched || taxHousingTurn(taxSched, Math.floor(o.tick / taxPlanEvery) + civ.id);
+  const housingTurn = (!cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0) && taxTurn;
+  // [/review-fix]
   const housingKind: StructureType =
     isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
   const charterFee = cpu ? aiTownCharterFee(have('town_hall', stat.halls), pop) : Infinity;
@@ -7890,7 +7905,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     );
     const civBorderCount = (ctx.borderConnections ?? []).filter((c) => c.civId === civ.id).length;
     const borderGrowthMult = 1 + Math.min(0.18, civBorderCount * 0.06);
-    // [review-fix] Taxes move the speed people move in at: +3% a point under 9%, -3% a point over (budget.ts taxGrowthMult).
+    // [review-fix] E2: taxes nudge the speed people move in at (budget.ts taxGrowthMult, exactly 1 at 9 %); the main
+    // tax lever on growth is how fast homes get built (chooseAiBuild nearCap / housingTurn).
     const taxGrowth = taxGrowthMult(
       effectiveTaxSchedule(civ) ?? { residentialTaxPct: 9, commercialTaxPct: 9, industrialTaxPct: 9 }
     );

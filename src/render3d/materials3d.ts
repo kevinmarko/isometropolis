@@ -114,6 +114,32 @@ function patchWeather(
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${surface}`);
 }
 
+/**
+ * [review-fix] Emissive tags of lava tiles (`lavaEmis` in terrain3d.ts: 3.1 + 0.62 * heat^2, heat 0..1). The snow
+ * blend in `WX_SURFACE` skips this band so molten lava stays orange-red in Winter. GLSL and `isLavaEmis` share the bounds.
+ */
+export const LAVA_EMIS_MIN = 3.1;
+export const LAVA_EMIS_MAX = 3.72;
+/** Half-width of the float32 / rounding slack either side of the lava band (shader and CPU mirror). */
+export const LAVA_EMIS_SLACK = 0.01;
+/** CPU mirror of the GLSL lava test in `getEmissiveMaterial`: true when the `aEmis` tag belongs to lava. */
+export function isLavaEmis(e: number): boolean {
+  return e > LAVA_EMIS_MIN - LAVA_EMIS_SLACK && e < LAVA_EMIS_MAX + LAVA_EMIS_SLACK;
+}
+
+/**
+ * [review-fix] Gaussian taps for one UnrealBloomPass blur pass. three's stock pass uses sigma = kernel radius but only
+ * samples radius-1 taps, so each blur is almost a flat box: every tiny bright light (bridge cable LEDs, buoy lamps)
+ * bloomed into a hard SQUARE halo. Here sigma is `sigmaScale * radius`, which makes the last tap fall to a few percent
+ * of the centre, so the halo is round and soft while spreading about as far as before. Index 0 is the centre tap.
+ */
+export function bloomBlurCoefficients(kernelRadius: number, sigmaScale = 0.45): number[] {
+  const sigma = Math.max(1e-3, kernelRadius * sigmaScale);
+  const out: number[] = [];
+  for (let i = 0; i < kernelRadius; i++) out.push((0.39894 * Math.exp((-0.5 * i * i) / (sigma * sigma))) / sigma);
+  return out;
+}
+
 export function setMaterialsNightFactor(nf: number): void {
   nightUniform.value = nf;
 }
@@ -317,7 +343,8 @@ export function getEmissiveMaterial(): THREE.MeshStandardMaterial {
     const emissiveKey = stdEmisMat.customProgramCacheKey();
     stdEmisMat.onBeforeCompile = (shader, renderer) => {
       emissivePatch.call(stdEmisMat, shader, renderer);
-      patchWeather(shader, `\nif (vEmis < 4.0) ${WX_SURFACE}`);
+      // [review-fix] lava (tags 3.1..3.72) keeps its heat ramp under snow: it used to be blended towards white in Winter.
+      patchWeather(shader, `\nif (vEmis < 4.0 && !(vEmis > ${(LAVA_EMIS_MIN - LAVA_EMIS_SLACK).toFixed(2)} && vEmis < ${(LAVA_EMIS_MAX + LAVA_EMIS_SLACK).toFixed(2)})) ${WX_SURFACE}`);
     };
     stdEmisMat.customProgramCacheKey = () => `${emissiveKey}-wx`;
   }

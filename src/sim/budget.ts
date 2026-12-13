@@ -14,9 +14,14 @@
  *     higher tax drains it, faster as it climbs (at most -18). Applied per sector in civAi computeDetailedRciDemand.
  *   - happiness (`taxHappinessDelta`): the "Homes & rent" need moves by +6 at most (cheap) to -12 at most (dear),
  *     on a household-weighted rate (residential 60 %, commercial 25 %, industrial 15 %).
- *   - revenue (`taxRevenueFactor`): up to 12 % every point is collected; above it avoidance grows, so revenue
- *     (rate x factor) peaks at 13 % and falls after (a Laffer-style curve: 16 % yields only as much as 8 %).
- * At or below 12 % the factor is exactly 1, and civs without a split policy (all AI civs) are untouched.
+ *   - revenue (`taxRevenueFactor`): up to 12 % every point is collected; above it some of each extra point goes
+ *     unpaid, so revenue (rate x factor) keeps rising to the top of the slider but flattens (each point above 12 %
+ *     earns a little less than the one before; 16 % earns about 19 % more than 13 %). [review-fix] E: it used to peak
+ *     at 13 % and fall after, which made 14-16 % a trap (less income AND slower growth).
+ *   - growth (`taxGrowthMult`): [review-fix] E. A city's population sits on its housing cap and new homes are only
+ *     added when it is nearly full, so the speed people move in at sets how fast the city grows. The multiplier falls
+ *     with a growth-weighted rate (homes 40 %, shops 30 %, factories 30 %): 0.92 at 4 %, 0.795 at 9 %, 0.62 at 16 %.
+ * At or below 12 % the revenue factor is exactly 1.
  *
  * Funding. `Civilization.serviceFunding` holds 0..150 % per service (undefined = all 100 %, identical to before).
  * Each service has an upkeep per building at 100 %; the budget line charges the difference from 100 % every tick
@@ -274,19 +279,26 @@ export function taxHappinessDelta(
   return clamp(v, -TAX_HAPPINESS_MAX_DROP, TAX_HAPPINESS_MAX_LIFT);
 }
 
-/** Share of the nominal tax actually collected at a rate: 1 up to 12 %, then falling as avoidance grows. */
+// [review-fix] E: revenue rises over the whole slider (no Laffer peak inside 4..16 %), flatter above 12 %.
+/** Revenue points each rate point above TAX_FULL_COLLECTION_RATE earns at first (0.95), and how fast that slips. */
+export const TAX_TOP_POINT_YIELD = 0.95;
+export const TAX_TOP_POINT_SLIP = 0.025;
+
+/** Relative revenue at a rate (rate x collected share): equal to the rate up to 12 %, then 12 + 0.95x - 0.025x^2. */
+export function taxRevenueIndex(rate: number): number {
+  const r = clamp(Number.isFinite(rate) ? rate : TAX_NEUTRAL_RATE, TAX_RATE_MIN, TAX_RATE_MAX);
+  if (r <= TAX_FULL_COLLECTION_RATE) return r;
+  const x = r - TAX_FULL_COLLECTION_RATE;
+  return TAX_FULL_COLLECTION_RATE + TAX_TOP_POINT_YIELD * x - TAX_TOP_POINT_SLIP * x * x;
+}
+
+/** Share of the nominal tax actually collected at a rate: 1 up to 12 %, then a little less (0.96 at 16 %). */
 export function taxRevenueFactor(rate: number): number {
   const r = clamp(Number.isFinite(rate) ? rate : TAX_NEUTRAL_RATE, TAX_RATE_MIN, TAX_RATE_MAX);
   if (r <= TAX_FULL_COLLECTION_RATE) return 1;
-  const over = (r - TAX_FULL_COLLECTION_RATE) / 4;
-  return 1 / (1 + over * over);
+  return taxRevenueIndex(r) / r;
 }
-
-/** Relative revenue at a rate (rate x collected share): rises to a peak at 13 % and falls after. */
-export function taxRevenueIndex(rate: number): number {
-  const r = clamp(Number.isFinite(rate) ? rate : TAX_NEUTRAL_RATE, TAX_RATE_MIN, TAX_RATE_MAX);
-  return r * taxRevenueFactor(r);
-}
+// [/review-fix]
 
 // [review-fix] ---- one tax schedule for both paths ------------------------------------------------------------------
 
@@ -320,14 +332,74 @@ export function taxJobsDelta(policy: Pick<TaxPolicy, 'commercialTaxPct' | 'indus
   return 0;
 }
 
+// [review-fix] E2: taxes act on how fast housing gets BUILT, not (much) on how fast people move in. A city's population
+// sits on its housing cap, so the move-in speed barely matters; what sets growth is how early and how often the
+// auto-builder adds homes (civAi.ts chooseAiBuild `nearCap` / `housingTurn`). Below the neutral rate it looks further
+// ahead (builds homes before the city is full); above it, it skips some housing turns. At the neutral schedule
+// (9 % on all three sliders) every effect here is exactly zero / one, so the default city plays exactly as before.
+/** Weighted distance from the neutral rate (homes 40 %, shops 30 %, factories 30 %); exactly 0 when all three are 9 %. */
+export function growthTaxOffset(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const d = (v: number): number => clamp(Number.isFinite(v) ? v : TAX_NEUTRAL_RATE, TAX_RATE_MIN, TAX_RATE_MAX) - TAX_NEUTRAL_RATE;
+  return d(policy.residentialTaxPct) * 0.4 + d(policy.commercialTaxPct) * 0.3 + d(policy.industrialTaxPct) * 0.3;
+}
+
+/** Growth-weighted rate: homes feel their own tax most; shops and factories hire (and so draw people) less when taxed. */
+export function growthTaxRate(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  return TAX_NEUTRAL_RATE + growthTaxOffset(policy);
+}
+
 /**
- * Growth multiplier for a household-weighted tax rate: 1 at 9 %, +2 % a point lower (1.10 at 4 %), -2 % a point higher
- * (0.86 at 16 %). Applied in the population step (civAi.ts growthMult). [review-fix] X: was 3 % a point; with the demand,
- * happiness and jobs effects already in, 3 % put a young city's 16 % rate about 13 % under 9 %.
+ * Tax growth knobs (per point of growth-weighted rate away from 9 %):
+ *   - lookaheadPerPoint: below 9 %, the auto-builder wants new homes once the population is within this share of
+ *     itself per point of the housing cap. OFF (0): measured (captures/followups/e2, 8 seeds, 4 pace years, all three
+ *     at 4 %) it makes low taxes WORSE: 0.006 -> -17 %, 0.002 -> -9 %, 0.0008 -> -10 % vs 9 % (0 -> -9 %). The player
+ *     builds one thing per plan, so extra housing turns crowd out the other builds the city needs.
+ *   - skipPerPoint: above 9 %, this share of housing turns per point is skipped (16 %: 7 points), floored at minTurnShare.
+ *   - moveInSlope: the move-in speed changes by this much per point (gentle; 1 at 9 %).
  */
+export const TAX_HOUSING_CFG = {
+  lookaheadPerPoint: 0,
+  skipPerPoint: 0.035,
+  minTurnShare: 0.3,
+  moveInSlope: 0.02,
+};
+
+/** How fast people move in at a tax schedule (the population step's fill speed, civAi.ts): exactly 1 at 9 %. */
 export function taxGrowthMult(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
-  const r = clamp(householdTaxRate(policy), TAX_RATE_MIN, TAX_RATE_MAX);
-  return clamp(1 + (TAX_NEUTRAL_RATE - r) * 0.02, 0.75, 1.2); // [review-fix] X
+  const off = growthTaxOffset(policy);
+  if (off === 0) return 1;
+  return clamp(1 - off * TAX_HOUSING_CFG.moveInSlope, 0.75, 1.2);
+}
+
+/** Extra people of look-ahead before the auto-builder wants homes (civAi.ts nearCap): 0 at or above 9 %. */
+export function taxHousingLookahead(
+  policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>,
+  population: number
+): number {
+  const off = growthTaxOffset(policy);
+  if (off >= 0) return 0;
+  return Math.max(0, population) * -off * TAX_HOUSING_CFG.lookaheadPerPoint;
+}
+
+/** Share of plans on which the auto-builder may add homes: 1 at or below 9 %, falling above it. */
+export function taxHousingTurnShare(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const off = growthTaxOffset(policy);
+  if (off <= 0) return 1;
+  return Math.max(TAX_HOUSING_CFG.minTurnShare, 1 - off * TAX_HOUSING_CFG.skipPerPoint);
+}
+
+/**
+ * Whether plan number `planIndex` is a housing turn at this schedule: evenly spread, deterministic (no randomness),
+ * always true at or below 9 %.
+ */
+export function taxHousingTurn(
+  policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>,
+  planIndex: number
+): boolean {
+  const share = taxHousingTurnShare(policy);
+  if (share >= 1) return true;
+  const k = Math.max(0, Math.floor(planIndex));
+  return Math.floor((k + 1) * share) > Math.floor(k * share);
 }
 // [/review-fix]
 
@@ -343,7 +415,7 @@ export function taxSliderLine(sector: 'residential' | 'commercial' | 'industrial
         : `demand for ${zone} is unchanged`;
   const collect =
     taxRevenueFactor(rate) < 0.999
-      ? `; at this rate ${Math.round((1 - taxRevenueFactor(rate)) * 100)}% of it goes unpaid, so raising it further earns less`
+      ? `; about ${Math.max(1, Math.round((1 - taxRevenueFactor(rate)) * 100))}% of it goes unpaid, so each point up here earns a little less (but still more)` // [review-fix] E
       : '';
   return `${rate}%: ${demand}${collect}.`;
 }

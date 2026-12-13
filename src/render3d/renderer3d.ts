@@ -33,6 +33,7 @@ import { applyViewYaw, visualTowardCameraDirInto } from './cameraTween.ts';
 import { GeoBatch, applyGeoLod } from './geoKit.ts';
 import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
 import {
+  bloomBlurCoefficients,
   getEmissiveMaterial,
   getGlassMaterial,
   getMetalMaterial, getBeamMaterial, getFlagMaterial,
@@ -2945,6 +2946,12 @@ void main() {
       }
     }
     const bloom = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.35, 0.55, 0.92);
+    // [review-fix] Round, soft halos: the stock blur kernels are near-boxes (see bloomBlurCoefficients), which drew a
+    // hard square around every tiny bright light at night.
+    for (const m of bloom.separableBlurMaterials) {
+      const r = (m.defines as Record<string, number>).KERNEL_RADIUS;
+      m.uniforms.gaussianCoefficients.value = bloomBlurCoefficients(r);
+    }
     composer.addPass(bloom);
     this.bloom = bloom;
     composer.addPass(new OutputPass());

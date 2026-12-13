@@ -28,3 +28,12 @@ falloff, the night grade pushed dim amber light toward blue, and car light dots 
 with a soft skirt, dim amber stays amber at night, one faint wash quad per powered street tile
 (`render3d/streetGlow.ts`, one draw call), headlight cones and tail glow per road vehicle
 (`dynamic/headlightPools.ts`, one draw call). Day is unchanged. Not checked by eye: low quality, rain or snow at night.
+
+## Round bloom halos (follow-up fix)
+Tiny bright lights (bridge cable and hanger LEDs, harbour buoy lamps) used to show a faint hard SQUARE glow at night.
+Cause: three's `UnrealBloomPass` blur uses `sigma = kernel radius` but only samples `radius - 1` taps, so each blur is
+almost a flat box and a one or two pixel light bloomed into a box. `renderer3d.ts` now replaces the blur taps with
+`bloomBlurCoefficients(radius)` (`materials3d.ts`, sigma = 0.45 x radius), which gives a round, soft halo of about the
+same reach. Applies to every light, not just these; emissive bands are unchanged. Checked at zoom 1.15 and 2.4 on the
+bridges view and a harbour (`captures/followups/R/`).
+

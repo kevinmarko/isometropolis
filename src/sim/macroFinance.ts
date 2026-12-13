@@ -392,8 +392,8 @@ export function taxIncomeBase(population: number, retailMult: number): number {
 }
 
 /**
- * How the taxable base splits between homes, shops and factories. Businesses carry 30 % of it once they employ anyone,
- * rising to 45 % as jobs approach 30 % of the population; shops and factories divide that by their job counts, pulled
+ * How the taxable base splits between homes, shops and factories. Businesses carry 35 % of it once they employ anyone,
+ * rising to 50 % as jobs approach 30 % of the population; shops and factories divide that by their job counts, pulled
  * toward an even split (so a sector with a few jobs still has a base worth taxing). A sector with no jobs has no base.
  * The three shares always add up to 1, so one rate on all three sliders earns exactly the flat rate.
  */
@@ -407,7 +407,7 @@ export function taxSectorShares(
   const i = Math.max(0, indJobs);
   const jobs = c + i;
   if (jobs <= 0 || pop <= 0) return { res: 1, com: 0, ind: 0 };
-  const biz = 0.3 + 0.15 * Math.min(1, jobs / (pop * 0.3));
+  const biz = 0.35 + 0.15 * Math.min(1, jobs / (pop * 0.3)); // [review-fix] E: was 0.3 (shops and factories carry more)
   let comFrac = 0.2 + 0.6 * (c / jobs);
   if (c === 0) comFrac = 0;
   if (i === 0) comFrac = 1;

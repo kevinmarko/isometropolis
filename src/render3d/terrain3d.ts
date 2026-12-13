@@ -104,7 +104,8 @@ const URBAN_GROUND = new Set<string>([
   'logistics_hub', 'pharma_lab', 'auto_plant',
   'theme_park_gate', 'roller_coaster', 'ferris_wheel', 'water_park', 'theme_plaza',
   // tourism gateways & hospitality
-  'regional_airport', 'international_airport', 'cruise_terminal', 'tour_bus_depot', 'grand_hotel',
+  // [review-fix] regional_airport / international_airport removed: their lot stands on the natural grass (the painted turf pad was a lighter patch)
+  'cruise_terminal', 'tour_bus_depot', 'grand_hotel',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */
@@ -239,7 +240,7 @@ function lavaColor(heat: number): RGB {
 }
 
 /** Emissive tag of a lava tile: band 3.0-4.0 is the steady "own colour" glow (night only, none by day), hotter = brighter. */
-function lavaEmis(heat: number): number {
+export function lavaEmis(heat: number): number { // [review-fix] exported for followupRender.test.ts
   return 3.1 + 0.62 * heat * heat;
 }
 
