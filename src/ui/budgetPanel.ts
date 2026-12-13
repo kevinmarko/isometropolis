@@ -29,6 +29,7 @@ import {
   fundingSliderLine,
   taxGrowthMult,
   taxHappinessDelta,
+  taxHousingTurnShare,
   taxSliderLine,
 } from '../sim/budget.ts';
 import {
@@ -231,9 +232,13 @@ function taxesHtml(state: WorldState, opts?: FoldOpts): string {
       : mood < 0
         ? `Residents feel these rates (${mood} on Homes &amp; rent).`
         : 'Residents do not mind these rates.';
-  // [review-fix] E: say what the rates do to growth (budget.ts taxGrowthMult), so low and high rates read as a trade-off.
+  // [review-fix] E2: say what the rates do to growth (budget.ts taxGrowthMult, taxHousingTurnShare).
   const growthPct = Math.round(taxGrowthMult(policy) * 100);
-  const growthText = `Newcomers move in at ${growthPct}% of the usual speed (lower taxes, faster growth; higher taxes, more gold but slower growth).`;
+  const turnPct = Math.round(taxHousingTurnShare(policy) * 100);
+  const growthText =
+    growthPct === 100 && turnPct === 100
+      ? 'Newcomers move in at the usual speed. Higher taxes bring more gold but slow growth.'
+      : `Newcomers move in at ${growthPct}% of the usual speed${turnPct < 100 ? `, and auto-build adds new homes on only ${turnPct}% of its turns` : ''}. Higher taxes bring more gold but slow growth.`;
   const body = `
       <div class="insp-k">Yield now: about ${Math.round(proj?.taxPerMonth ?? 0)} gold a month. ${moodText}</div>
       <div class="insp-k" data-budget-growth>${esc(growthText)}</div>

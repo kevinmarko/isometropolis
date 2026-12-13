@@ -332,32 +332,75 @@ export function taxJobsDelta(policy: Pick<TaxPolicy, 'commercialTaxPct' | 'indus
   return 0;
 }
 
-// [review-fix] E: growth on a growth-weighted rate (homes 40 %, shops 30 %, factories 30 %), steep enough to show.
+// [review-fix] E2: taxes act on how fast housing gets BUILT, not (much) on how fast people move in. A city's population
+// sits on its housing cap, so the move-in speed barely matters; what sets growth is how early and how often the
+// auto-builder adds homes (civAi.ts chooseAiBuild `nearCap` / `housingTurn`). Below the neutral rate it looks further
+// ahead (builds homes before the city is full); above it, it skips some housing turns. At the neutral schedule
+// (9 % on all three sliders) every effect here is exactly zero / one, so the default city plays exactly as before.
+/** Weighted distance from the neutral rate (homes 40 %, shops 30 %, factories 30 %); exactly 0 when all three are 9 %. */
+export function growthTaxOffset(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const d = (v: number): number => clamp(Number.isFinite(v) ? v : TAX_NEUTRAL_RATE, TAX_RATE_MIN, TAX_RATE_MAX) - TAX_NEUTRAL_RATE;
+  return d(policy.residentialTaxPct) * 0.4 + d(policy.commercialTaxPct) * 0.3 + d(policy.industrialTaxPct) * 0.3;
+}
+
 /** Growth-weighted rate: homes feel their own tax most; shops and factories hire (and so draw people) less when taxed. */
 export function growthTaxRate(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
-  return policy.residentialTaxPct * 0.4 + policy.commercialTaxPct * 0.3 + policy.industrialTaxPct * 0.3;
+  return TAX_NEUTRAL_RATE + growthTaxOffset(policy);
 }
-
-/** Move-in speed at the lowest rate, and the speed lost per point of growth-weighted rate above it. */
-export const TAX_GROWTH_TOP = 0.92;
-export const TAX_GROWTH_SLOPE = 0.025;
 
 /**
- * How fast people move in at a tax schedule (multiplies the population step's fill speed, civAi.ts): 0.92 at 4 %,
- * 0.795 at 9 %, 0.695 at 13 %, 0.62 at 16 % (all three sliders at that rate; one slider alone moves 40 % (homes) or
- * 30 % (shops, factories) of that). Measured (captures/followups/e, 8 seeds, 4 pace years): all three at 4 / 13 / 16 %
- * give about +4 / -11 / -21 % population against 9 %. The population sits on the housing cap and new homes are only added when the
- * city is nearly full, so the fill speed is what sets how fast the city grows. Even 4 % stays a little under the
- * speed at which building, not filling, becomes the limit: above that knee a faster fill adds nothing, so a lower
- * rate would stop paying off.
+ * Tax growth knobs (per point of growth-weighted rate away from 9 %):
+ *   - lookaheadPerPoint: below 9 %, the auto-builder wants new homes once the population is within this share of
+ *     itself per point of the housing cap. OFF (0): measured (captures/followups/e2, 8 seeds, 4 pace years, all three
+ *     at 4 %) it makes low taxes WORSE: 0.006 -> -17 %, 0.002 -> -9 %, 0.0008 -> -10 % vs 9 % (0 -> -9 %). The player
+ *     builds one thing per plan, so extra housing turns crowd out the other builds the city needs.
+ *   - skipPerPoint: above 9 %, this share of housing turns per point is skipped (16 %: 7 points), floored at minTurnShare.
+ *   - moveInSlope: the move-in speed changes by this much per point (gentle; 1 at 9 %).
  */
+export const TAX_HOUSING_CFG = {
+  lookaheadPerPoint: 0,
+  skipPerPoint: 0.035,
+  minTurnShare: 0.3,
+  moveInSlope: 0.02,
+};
+
+/** How fast people move in at a tax schedule (the population step's fill speed, civAi.ts): exactly 1 at 9 %. */
 export function taxGrowthMult(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
-  const g = clamp(growthTaxRate(policy), TAX_RATE_MIN, TAX_RATE_MAX);
-  return TAX_GROWTH_TOP - (g - TAX_RATE_MIN) * TAX_GROWTH_SLOPE;
+  const off = growthTaxOffset(policy);
+  if (off === 0) return 1;
+  return clamp(1 - off * TAX_HOUSING_CFG.moveInSlope, 0.75, 1.2);
 }
-// [/review-fix]
 
+/** Extra people of look-ahead before the auto-builder wants homes (civAi.ts nearCap): 0 at or above 9 %. */
+export function taxHousingLookahead(
+  policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>,
+  population: number
+): number {
+  const off = growthTaxOffset(policy);
+  if (off >= 0) return 0;
+  return Math.max(0, population) * -off * TAX_HOUSING_CFG.lookaheadPerPoint;
+}
 
+/** Share of plans on which the auto-builder may add homes: 1 at or below 9 %, falling above it. */
+export function taxHousingTurnShare(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const off = growthTaxOffset(policy);
+  if (off <= 0) return 1;
+  return Math.max(TAX_HOUSING_CFG.minTurnShare, 1 - off * TAX_HOUSING_CFG.skipPerPoint);
+}
+
+/**
+ * Whether plan number `planIndex` is a housing turn at this schedule: evenly spread, deterministic (no randomness),
+ * always true at or below 9 %.
+ */
+export function taxHousingTurn(
+  policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>,
+  planIndex: number
+): boolean {
+  const share = taxHousingTurnShare(policy);
+  if (share >= 1) return true;
+  const k = Math.max(0, Math.floor(planIndex));
+  return Math.floor((k + 1) * share) > Math.floor(k * share);
+}
 // [/review-fix]
 
 /** Plain-language line for a sector tax slider. */

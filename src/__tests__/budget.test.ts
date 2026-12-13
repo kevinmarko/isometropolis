@@ -124,19 +124,19 @@ describe('tax curves', () => {
     expect(taxRevenueFactor(16)).toBeLessThan(1);
   });
 
-  // [review-fix] E: lower taxes, faster move-in, on every slider (the population step's fill speed, civAi.ts).
-  it('growth: people move in faster at lower taxes, on every slider', () => {
+  // [review-fix] E2: move-in speed is exactly 1 at 9 % (default pace unchanged) and falls gently with the rate, on every
+  // slider. The main growth lever is the housing build pace (taxHousing.test.ts).
+  it('growth: move-in speed is exactly 1 at 9 % and falls with taxes on every slider', () => {
     const p = (r: number, c: number, i: number) => ({ residentialTaxPct: r, commercialTaxPct: c, industrialTaxPct: i });
+    expect(taxGrowthMult(p(9, 9, 9))).toBe(1);
     for (let r = 4; r < 16; r++) {
       expect(taxGrowthMult(p(r + 1, r + 1, r + 1))).toBeLessThan(taxGrowthMult(p(r, r, r)));
       expect(taxGrowthMult(p(r + 1, 9, 9))).toBeLessThan(taxGrowthMult(p(r, 9, 9)));
       expect(taxGrowthMult(p(9, r + 1, 9))).toBeLessThan(taxGrowthMult(p(9, r, 9)));
       expect(taxGrowthMult(p(9, 9, r + 1))).toBeLessThan(taxGrowthMult(p(9, 9, r)));
     }
-    // 4% stays under the knee (about 1) where building, not filling, limits growth, so it still pays off
-    expect(taxGrowthMult(p(4, 4, 4))).toBeLessThan(0.95);
-    expect(taxGrowthMult(p(4, 4, 4)) - taxGrowthMult(p(9, 9, 9))).toBeGreaterThan(0.1);
-    expect(taxGrowthMult(p(16, 16, 16))).toBeGreaterThan(0.55);
+    expect(taxGrowthMult(p(16, 16, 16))).toBeGreaterThan(0.8);
+    expect(taxGrowthMult(p(4, 4, 4))).toBeLessThan(1.15);
     // residents feel their own tax most
     expect(taxGrowthMult(p(16, 9, 9))).toBeLessThan(taxGrowthMult(p(9, 16, 9)));
   });
