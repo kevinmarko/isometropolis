@@ -39,9 +39,16 @@ wave), cut from `main` at 608302d.
   - growth: `taxGrowthMult` scales how fast people move in (civAi population step) on a growth-weighted rate (homes
     40 %, shops 30 %, factories 30 %): exactly 1 at 9 % (default pace unchanged), +-2 % per point. Above 9 % the
     auto-builder also skips some housing turns (`taxHousingTurn`, `TAX_HOUSING_CFG.skipPerPoint` 3.5 % a point, 16 %:
-    about 75 % of turns), the same rule for AI civs. Measured (8 seeds, 4 pace years; the scratch scripts were not kept in the repo): all
-    three at 16 % ends about 27 % smaller than 9 % on 8/8 seeds. Low taxes do NOT yet make a bigger city: all three at
-    4 % ends about 7-9 % smaller than 9 % whatever growth lever is used (open follow-up in the wave handover).
+    about 75 % of turns), the same rule for AI civs. Below 9 % (player only, past a 1.5-point dead zone of the
+    growth-weighted rate, so a cut on shops or factories alone changes nothing here) the auto-builder adds a mine before
+    its next home while stone is under 22 (`taxWantsStoneMine`; up to 2 mines at homes 4 %, 3 at all three 4 %), and on
+    some plans a new home does not use up the plan, so one more non-housing building goes up (`taxExtraBuildTurn`;
+    homes 4 %: 30 % of plans, all three 4 %: every plan). Why: a low-tax city fills its homes faster, so its one build
+    a plan went to homes, the stone makers never got a turn, stone ran out and the builder fell back to small
+    townhouses. Measured (8 seeds, 4 pace years, solo `living_pantheon`, auto-build on; the scratch scripts were not
+    kept in the repo; mean end population vs 9 %): all three at 4 % +10 % (bigger on 7/8 seeds, tax income about 55 %
+    of 9 %), homes alone at 4 % +10 % (8/8), shops alone -3 %, factories alone -6 %, all three at 13 % -12 %, at
+    16 % -28 % (8/8 smaller).
 - **Service funding** fold: six sliders 0-150 %: Schools, Transit, Police, Fire, Health, Parks, each with its building
     count, its monthly cost and a "what this does" line (`fundingSliderLine`);
   - **Loans and bonds** fold: four Megaproject Bonds (Grand Works, Stadium, Theme Park, Airport) with their terms. Each

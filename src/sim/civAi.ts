@@ -4,8 +4,10 @@ import {
   expressExtraVehicles,
   taxDemandPull,
   taxGrowthMult,
+  taxExtraBuildTurn, // [review-fix] E3
   taxHousingLookahead,
   taxHousingTurn,
+  taxWantsStoneMine, // [review-fix] E3
 } from './budget.ts';
 import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; // [review-fix]
 // [/feat-budget-emergency]
@@ -5923,6 +5925,9 @@ export function pickAiWaterBuild(
   return wantTower ? 'water_tower' : null;
 }
 
+/** [review-fix] E3: the homes the auto-builder places (chooseAiBuild housingKind). */
+const AI_HOME_KINDS: readonly StructureType[] = ['house', 'townhouse', 'apartment'];
+
 export function chooseAiBuild(
   ctx: WorldContext,
   civ: Civilization,
@@ -5998,6 +6003,13 @@ export function chooseAiBuild(
   // The player's auto-build sits at its housing cap on nearly every plan, so housing would always win; unpowered
   // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first
   pick('power_plant', !cpu && powerShort);
+  // [review-fix] E3: a low-tax player city fills its homes faster and spends its stone on them; below 9 % it adds a
+  // mine before the next home while stone is short (budget.ts taxWantsStoneMine; never at or above 9 %)
+  pick(
+    'mine',
+    () => !cpu && !!taxSched && taxWantsStoneMine(taxSched, civ.stone, own('mine', stat.mines)) && !!siteFor('mine')
+  );
+  // [/review-fix]
   pick(housingKind, nearCap && housingTurn);
   // Urgent Era 2+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
   pick('power_plant', cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
@@ -7679,7 +7691,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
 
     if (shouldPlan) {
       // A rich computer civ may start a second (or third) build in the same tick
-      const maxBuilds = !isComputer
+      let maxBuilds = !isComputer // [review-fix] E3: let (the low-tax extra build below raises it)
         ? 1
         : civ.gold >= AI_GROWTH_CFG.tripleBuildGold
           ? 3
@@ -7706,6 +7718,12 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         return siteCache.get(k) ?? null;
       };
       aiUpgradeOverloadedService(ctx, civ, AI_GROWTH_CFG.doubleBuildGold);
+      // [review-fix] E3: below 9 % a home placed by the player's plan leaves room for one non-housing build (budget.ts
+      // taxExtraBuildTurn), so a low-tax city that sits at its housing cap still builds the mines, factories and
+      // services further down the wishlist. Never at or above 9 % (the default plan is unchanged).
+      const lowTaxSched = !isComputer ? effectiveTaxSchedule(civ) : undefined;
+      let extraBuild = !!lowTaxSched && taxExtraBuildTurn(lowTaxSched, Math.floor(ctx.totalTicks / planEvery) + civ.id);
+      // [/review-fix]
       let built = 0;
       let crowded = false;
       // A pick that cannot be afforded or sited is skipped so the next wish still gets its chance this tick.
@@ -7766,6 +7784,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         if (desired === 'town_hall') misses.clear(); // a new town opens new land
         pending[desired] = (pending[desired] ?? 0) + 1;
         built++;
+        // [review-fix] E3: the low-tax extra build: a home does not end the plan; the next pick may not be a home
+        if (extraBuild && AI_HOME_KINDS.includes(desired)) {
+          extraBuild = false;
+          maxBuilds++;
+          for (const k of AI_HOME_KINDS) skip.add(k);
+        }
+        // [/review-fix]
       }
       if (crowded && isComputer) markAiTownsCrowded(ctx, civ);
     }
