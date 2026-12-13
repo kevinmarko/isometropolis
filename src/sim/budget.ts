@@ -18,9 +18,10 @@
  *     unpaid, so revenue (rate x factor) keeps rising to the top of the slider but flattens (each point above 12 %
  *     earns a little less than the one before; 16 % earns about 19 % more than 13 %). [review-fix] E: it used to peak
  *     at 13 % and fall after, which made 14-16 % a trap (less income AND slower growth).
- *   - growth (`taxGrowthMult`): [review-fix] E. A city's population sits on its housing cap and new homes are only
- *     added when it is nearly full, so the speed people move in at sets how fast the city grows. The multiplier falls
- *     with a growth-weighted rate (homes 40 %, shops 30 %, factories 30 %): 0.92 at 4 %, 0.795 at 9 %, 0.62 at 16 %.
+ *   - growth (`taxGrowthMult`, `taxHousingTurn`): [review-fix] E2. Exactly 1 at 9 % (the default pace is the old one). Away
+ *     from 9 % the move-in speed moves 2 % per point of a growth-weighted rate (homes 40 %, shops 30 %, factories 30 %),
+ *     and above 9 % the auto-builder also skips some housing turns (`TAX_HOUSING_CFG`). Low taxes do NOT yet make a
+ *     bigger city; see the wave handover, open follow-up 2.
  * At or below 12 % the revenue factor is exactly 1.
  *
  * Funding. `Civilization.serviceFunding` holds 0..150 % per service (undefined = all 100 %, identical to before).

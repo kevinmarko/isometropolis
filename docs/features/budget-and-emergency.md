@@ -39,7 +39,7 @@ wave), cut from `main` at 608302d.
   - growth: `taxGrowthMult` scales how fast people move in (civAi population step) on a growth-weighted rate (homes
     40 %, shops 30 %, factories 30 %): exactly 1 at 9 % (default pace unchanged), +-2 % per point. Above 9 % the
     auto-builder also skips some housing turns (`taxHousingTurn`, `TAX_HOUSING_CFG.skipPerPoint` 3.5 % a point, 16 %:
-    about 75 % of turns), the same rule for AI civs. Measured (8 seeds, 4 pace years, `captures/followups/e2/`): all
+    about 75 % of turns), the same rule for AI civs. Measured (8 seeds, 4 pace years; the scratch scripts were not kept in the repo): all
     three at 16 % ends about 27 % smaller than 9 % on 8/8 seeds. Low taxes do NOT yet make a bigger city: all three at
     4 % ends about 7-9 % smaller than 9 % whatever growth lever is used (open follow-up in the wave handover).
 - **Service funding** fold: six sliders 0-150 %: Schools, Transit, Police, Fire, Health, Parks, each with its building
@@ -47,27 +47,6 @@ wave), cut from `main` at 608302d.
   - **Loans and bonds** fold: four Megaproject Bonds (Grand Works, Stadium, Theme Park, Airport) with their terms. Each
     button shows "Rating after" and "Debt after" and is disabled, with the reason, when the loan would drop the credit
     rating below A, or on the debt limit or the 3-bond limit. A bond carries a 1.5 % origination fee.
-- **Taxes** (`src/sim/budget.ts`). The three sector rates are the existing `Civilization.taxPolicy`
-  (`src/sim/macroFinance.ts`). Moving a sector slider creates the policy with all three rates at the old flat
-  `taxRate`, so a flat-rate save migrates without a schema bump. Once a civ has a split policy:
-  - zone demand uses `taxDemandPull` (in `computeDetailedRciDemand`, `src/sim/civAi.ts`): 9 % neutral, lower tax lifts
-    demand with diminishing returns (at most +14), higher tax drains it faster and faster (at most -18). A flat rate
-    keeps the old linear term, so AI civs are unchanged;
-  - the Homes & rent need moves by `taxHappinessDelta` (at most +6, at least -16; household-weighted rate: 60 %
-    residential, 25 % commercial, 15 % industrial) and the Jobs need by `taxJobsDelta` (business rate, +4 below 8 % to
-    -10 at 16 %), applied in `computeHappiness` through `applyBudgetToNeeds`. Since the phase-2 review both apply to a
-    flat `taxRate` too (`effectiveTaxSchedule`);
-  - tax income: both paths use one rule (`macroFinance.ts`): base = population x 0.28 x (0.75 + 0.25 x retail),
-    split into sector shares by `taxSectorShares` (businesses 35-50 % once they employ anyone, divided between shops
-    and factories by their jobs), each taxed through `collectTaxGold` (rate x `taxRevenueFactor`: fully collected up to
-    12 %, then each extra point earns a little less, but income still rises to 16 %, about 19 % above 13 %; there is no
-    Laffer peak inside the slider). A flat rate (`computeFlatTaxGoldPerTick`) earns exactly what the same rate on all
-    three sliders earns;
-  - growth: `taxGrowthMult` scales how fast people move in (civAi population step) on a growth-weighted rate (homes
-    40 %, shops 30 %, factories 30 %): 0.92 at 4 %, 0.795 at 9 %, 0.62 at 16 %. Population sits on the housing cap and
-    homes are only added when the city is nearly full, so this sets the city's growth: measured over 8 seeds and 4 pace
-    years, all three sliders at 4 / 13 / 16 % give about +4 / -11 / -21 % population against 9 % (scripts in
-    `captures/followups/e/`). Every rate is a trade-off: lower means a bigger city and less gold, higher the reverse.
 - **Service funding** (`Civilization.serviceFunding`, saved). 100 % is exactly the old behaviour. The funding effect
   is `fundingEffect(pct)` = 0.4 + 0.6 x pct / 100 (0 % 0.4, 50 % 0.7, 100 % 1, 150 % 1.3). It reaches the game through:
   - station reach and strength: `getDepartmentBudgetMult(civ, dept, service?)` (`src/sim/constants.ts`) multiplies the
