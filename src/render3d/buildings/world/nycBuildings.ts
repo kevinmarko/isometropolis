@@ -40,6 +40,7 @@ import {
   lotMetrics,
   rectRing,
 } from './shared.ts';
+import { Face, fireEscape, nycRoof, panel, yellowCab, nycStreet, nycKerb } from './dressing.ts';
 
 const QUEENS_BRICK: RGB[] = [rgb('#9f4b39'), rgb('#8f4232'), rgb('#ab5c44'), rgb('#854033')];
 const CAST_IRON_CREAM = rgb('#ece7dc');
@@ -107,6 +108,7 @@ export function buildNycQueensRowhouse(lot: Lot): void {
     chimneyStack(f, u0 + Math.min(0.14, w * 0.22), v0 + 0.12, roofTop - 0.04, 0.06, brick);
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.08, on);
   });
+  nycKerb(lot);
 }
 
 /** NYC Corner Bodega & Delicatessen: 2-story brick corner storefront, striped awning, produce & glowing sign. */
@@ -118,7 +120,7 @@ export function buildNycBodega(lot: Lot): void {
 
   const brick = wc(pick(QUEENS_BRICK, lot.r(465)));
   const trim = wc(P.limestone[1]);
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
   const floors = clampFloorCount(lot, 2, 3);
@@ -153,6 +155,7 @@ export function buildNycBodega(lot: Lot): void {
     f.box(s, w * 0.24, 0.012, standV, Math.min(0.14, w * 0.24), 0.034, 0.036, wc(rgb('#4d9a3e')));
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.085, on);
   });
+  fireEscape(f, { side: 0, plane: v1, half: w / 2 }, u1 - 0.14, 0.012, yTop, FLOOR_H);
 }
 
 /** Classic Manhattan Streamline Stainless-Steel Diner Car with chrome overhang & neon rooftop sign. */
@@ -197,6 +200,9 @@ export function buildNycDiner(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.085, on);
   });
+  const fr: Face = { side: 0, plane: lot.hv - 0.061, half: 1 };
+  if (!boarded) for (let i = 0; i < 2; i++) panel(f, fr, -0.16 + i * 0.2, -0.04 + i * 0.2, 0.012, 0.03, rgb('#38b7b0'), 0.012);
+  yellowCab(f, lot.hu - 0.1, 0.01, lot.hv - 0.04);
 }
 
 /** West Village Historic Brick Carriage House with arched timber carriage doors & skylight studio dormer. */
@@ -240,6 +246,7 @@ export function buildNycCarriageHouse(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, u0 + 0.04, hv - 0.04, 0.01, 0.08, on);
   });
+  nycKerb(lot);
 }
 
 // ================================================================== MEDIUM DENSITY (D2)
@@ -253,7 +260,7 @@ export function buildNycSohoCastIron(lot: Lot): void {
 
   const cream = wc(CAST_IRON_CREAM);
   const trim = wc(shade(CAST_IRON_CREAM, 0.90));
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
 
@@ -282,6 +289,8 @@ export function buildNycSohoCastIron(lot: Lot): void {
     f.box(met, 0, 0.012, v1 + 0.018, w * 0.86, 0.026, 0.026, IRON_DARK);
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.085, on);
   });
+  nycRoof(f, u0, v0, u1, v1, yTop + 0.027, seed, wc(rgb('#8f8a84')));
+  fireEscape(f, { side: 0, plane: v1, half: w / 2 }, u1 - 0.14, 0.012, yTop, FLOOR_H);
 }
 
 /** Upper West Side / Fifth Ave Beaux-Arts Limestone Mansion with rusticated base, mansard roof & copper cresting. */
@@ -322,6 +331,7 @@ export function buildNycUwsLimestone(lot: Lot): void {
       lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.085, on);
     }
   });
+  nycKerb(lot);
 }
 
 /** Brooklyn DUMBO Brick Warehouse Loft: rugged brick factory conversion with multi-pane glazing & wooden water tower. */
@@ -334,7 +344,7 @@ export function buildNycDumboLoft(lot: Lot): void {
 
   const brick = wc(DUMBO_BRICK);
   const trim = wc(rgb('#3d4249'));
-  const roof = wc(P.flatRoof[0]);
+  const roof = wc(rgb('#9d958a'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
   const floors = Math.max(3, Math.min(6, Math.round(4.2 * Math.min(1.35, heightScale))));
@@ -359,6 +369,7 @@ export function buildNycDumboLoft(lot: Lot): void {
     f.box(met, 0, 0.012 + FLOOR_H * 0.85, v1 + 0.020, Math.min(0.32, w * 0.45), 0.014, 0.032, IRON_DARK);
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.085, on);
   });
+  fireEscape(f, { side: 0, plane: v1, half: w / 2 }, u1 - 0.15, 0.012, yTop, FLOOR_H);
 }
 
 /** Midtown Art Deco Boutique Hotel: warm buff-terracotta setbacks, gold lobby marquee & stepped rooftop crown. */
@@ -371,7 +382,7 @@ export function buildNycMidtownHotel(lot: Lot): void {
   const terra = wc(rgb('#c8a782'));
   const trim = wc(rgb('#e3d3b8'));
   const gold = wc(rgb('#c99f44'));
-  const roof = wc(P.flatRoof[1]);
+  const roof = wc(rgb('#b1a898'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
 
@@ -439,6 +450,7 @@ export function buildNyc30Rock(lot: Lot): void {
   const roof = wc(P.flatRoof[0]);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   // Slender monumental slab depth (d * 0.56) stepping symmetrically inward along u (30 Rock's signature cascade!)
   const sd = Math.min(d * 0.62, w * 0.72);
@@ -536,6 +548,7 @@ export function buildNycCitigroupCenter(lot: Lot): void {
   const stiltCol = wc(shade(CITI_ALUMINUM, 0.88));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   const halfS = Math.min(w, d) * 0.40;
   const stiltH = Math.max(0.18, 0.22 * heightScale);
@@ -607,6 +620,7 @@ export function buildNyc432Park(lot: Lot): void {
   const windDark = wc(rgb('#262d36'));
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  nycStreet(lot.f, lot.hu, lot.hv, rgb('#b9b4aa'));
 
   // Ultra-slender pencil footprint (1:15 proportions adapted cleanly for isometric visibility!)
   const halfS = Math.max(0.11, Math.min(w, d) * 0.27);

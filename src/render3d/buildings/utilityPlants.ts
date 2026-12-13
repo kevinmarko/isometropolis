@@ -36,6 +36,7 @@ import {
   propStripes,
   propValve,
   propVent,
+  yardShrub,
 } from './industrial.ts';
 import { LANDFILL_STEPS, landfillFillBucket } from '../../sim/utilities/waste.ts';
 
@@ -399,10 +400,16 @@ function buildWindTurbine(lot: Lot): void {
   const f = lot.f;
   const { s, wc, lit, boarded } = c;
   const { hu, hv } = lot;
-  const grass = wc(pick(['#8fb065', '#9ab86c', '#86a860'].map(rgb), lot.r(711)));
+  const grass = wc(pick(['#5f8a38', '#6a923c', '#568234'].map(rgb), lot.r(711)));
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, grass, 0, 0.008);
   const y0 = 0.008;
   const white = wc(rgb('#eef0ee'));
+  detail(f, () => {
+    // ripening crop rows in the back field, a gravel crane pad under the tower and hedge bushes
+    for (let i = 0; i < 4; i++) f.flat(s, -hu + 0.07, -hv + 0.07 + i * 0.07, -0.13, -hv + 0.11 + i * 0.07, y0 + 0.0022, wc(rgb('#d9b85a')));
+    f.flat(s, -0.11, -0.11, 0.21, 0.11, y0 + 0.0026, wc(rgb('#b5aa92')));
+    for (const [i, pu] of [-hu + 0.08, -hu + 0.15].entries()) yardShrub(f, pu, hv - 0.09, y0, 0.032 - i * 0.004, wc(rgb('#47803a')));
+  });
   const Ht = 0.78 + lot.r(712) * 0.06;
   f.cyl(s, 0, y0, 0, 0.07, 0.012, wc(P.concrete[2]), 10);
   f.cyl(s, 0, y0 + 0.012, 0, 0.03, Ht, white, 10, 0.014, shade(white, 0.95));
@@ -429,7 +436,7 @@ function buildWindTurbine(lot: Lot): void {
 function buildSolarFarm(lot: Lot): void {
   const c = ctx(lot);
   const { g, s, wc, L, S } = c;
-  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#a8b58a')), 0, 0.008);
+  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#779748')), 0, 0.008);
   const y0 = 0.008;
   const panel = wc(rgb('#2c4a73'));
   const frame = wc(rgb('#9aa0a8'));
@@ -501,7 +508,7 @@ function buildNuclearPlant(lot: Lot): void {
   const c = ctx(lot);
   const { g, s, m, e, wc, L, S } = c;
   const y0 = 0.008;
-  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#aba89d')), 0, 0.008);
+  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#74914c')), 0, 0.008);
   const conc = wc(rgb('#dcd7cc'));
   const steel = wc(P.steel);
   const steelDark = wc(P.steelDark);
@@ -648,9 +655,17 @@ function buildWaterWell(lot: Lot): void {
   const f = lot.f;
   const { s, wc } = c;
   const { hu, hv } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(pick(['#a9b583', '#b3b88a', '#9fb07c'].map(rgb), lot.r(721))), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(pick(['#648a3a', '#6d9240', '#5c8236'].map(rgb), lot.r(721))), 0, 0.008);
   const y0 = 0.008;
   const stone = wc(pick(P.limestone, lot.r(722)));
+  detail(f, () => {
+    // cobbled apron round the well and flower bushes at two corners
+    const cob = wc(rgb('#c2b49a'));
+    f.flat(s, -0.18, -0.13, 0.18, 0.13, y0 + 0.0024, cob);
+    f.flat(s, -0.13, -0.18, 0.13, -0.13, y0 + 0.0024, cob);
+    yardShrub(f, -hu + 0.1, -hv + 0.1, y0, 0.042, wc(rgb('#47803a')));
+    yardShrub(f, hu - 0.1, -hv + 0.11, y0, 0.034, wc(rgb('#d96f62')));
+  });
   // stone well ring: wall, dark water, a rim
   f.cyl(s, 0, y0, 0, 0.115, 0.09, stone, 12, 0.115, wc(WATER_DARK));
   ringBand(f, s, 0, 0, 0.1, y0 + 0.09, 0.016, 0.034, 12, shade(stone, 1.05));
@@ -681,7 +696,7 @@ function buildWaterPump(lot: Lot): void {
   const f = lot.f;
   const { s, m, e, wc } = c;
   const { hu, hv } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(CONCRETE), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a89a7c')), 0, 0.008);
   const y0 = 0.008;
   const d = shoreDir(lot);
   const [du, dv] = DIRS[d];
@@ -899,7 +914,7 @@ function buildWaterTower(lot: Lot): void {
 function buildWaterTreatment(lot: Lot): void {
   const c = ctx(lot);
   const { g, s, m, e, wc, L, S } = c;
-  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(CONCRETE), 0, 0.008);
+  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#a39c8b')), 0, 0.008);
   const y0 = 0.008;
   const conc = wc(rgb('#d4cfc4'));
   const steelDark = wc(P.steelDark);
@@ -1010,7 +1025,7 @@ function buildSewageOutfall(lot: Lot): void {
   const f = lot.f;
   const { s, wc } = c;
   const { hu, hv } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a9a48e')), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6f8444')), 0, 0.008);
   const y0 = 0.008;
   const d = shoreDir(lot);
   const [du, dv] = DIRS[d];
@@ -1024,11 +1039,20 @@ function buildSewageOutfall(lot: Lot): void {
   // pipe: big box run to the headwall, with an access chamber (manhole) on top
   const pl = 0.24;
   const pcu = du * (0.0 + pl / 2 + 0.02), pcv = dv * (0.0 + pl / 2 + 0.02);
-  f.box(s, pcu, y0, pcv, du !== 0 ? pl : 0.07, 0.07, du !== 0 ? 0.07 : pl, conc, { top: shade(conc, 1.08) });
+  const rust = wc(rgb('#9a6446'));
+  f.box(s, pcu, y0, pcv, du !== 0 ? pl : 0.07, 0.07, du !== 0 ? 0.07 : pl, rust, { top: shade(rust, 1.14) });
   f.cyl(s, pcu - du * 0.04, y0 + 0.07, pcv - dv * 0.04, 0.026, 0.012, wc(P.steelDark), 8);
   f.box(s, du * 0.43, y0, dv * 0.43, du !== 0 ? 0.04 : 0.16, 0.1, du !== 0 ? 0.16 : 0.04, shade(conc, 0.9), { top: shade(conc, 1.0) });
   // stained discharge mouth
   f.face(s, du * 0.43 + du * 0.02, dv * 0.43 + dv * 0.02, du, dv, -0.025, 0.025, y0 + 0.02, y0 + 0.07, rgb('#3b3a2c'), 0, 0.002);
+  detail(f, () => {
+    // reed clumps either side of the pipe run
+    const side = du !== 0 ? 1 : -1;
+    for (const k of [-1, 1]) {
+      const a = 0.27, b = k * 0.24 * side;
+      yardShrub(f, du * a + dv * b, dv * a + du * b, y0, 0.036, wc(rgb('#5f7f3c')));
+    }
+  });
   glowBox(c, hcu + dv * 0.09, y0 + 0.17, hcv + du * 0.09, 0.022);
   detail(f, () => {
     // Guard rail on the headwall and a warning plate on the valve house
@@ -1041,7 +1065,7 @@ function buildSewageOutfall(lot: Lot): void {
 function buildSewagePlant(lot: Lot): void {
   const c = ctx(lot);
   const { g, s, m, e, wc, L, S } = c;
-  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(CONCRETE), 0, 0.008);
+  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#7d9754')), 0, 0.008);
   const y0 = 0.008;
   const conc = wc(rgb('#d1ccc0'));
   const steelDark = wc(P.steelDark);
@@ -1194,12 +1218,12 @@ function buildLandfill(lot: Lot): void {
   const wc = (col: RGB): RGB => weatherCol(lot, col);
   const s = f.b.s;
   const steps = landfillFillBucket(lot.t?.landfillFill);
-  const soil = wc(rgb('#7a6a4c'));
-  const rubbish = wc(rgb('#8d8a7e'));
-  const cover = wc(rgb('#6d8a4a'));
-  const bales = wc(rgb('#a39b8a'));
-  const cols: RGB[] = [soil, steps >= 3 ? rubbish : bales, steps >= 4 ? cover : rubbish, steps >= 5 ? cover : bales];
-  const capCol = steps >= 5 ? cover : wc(rgb('#7f7b6e'));
+  const soil = wc(rgb('#8a623f'));
+  const rubbish = wc(rgb('#8f9296'));
+  const cover = wc(rgb('#5f8c42'));
+  const bales = wc(rgb('#b9a374'));
+  const cols: RGB[] = [cover, steps >= 3 ? rubbish : soil, steps >= 4 ? cover : bales, steps >= 5 ? cover : soil];
+  const capCol = steps >= 5 ? cover : wc(rgb('#8c8a80'));
 
   // Compact 1x1 or 1xN sanitary trench/berm (strictly inside [-hu+0.03, hu-0.03] x [-hv+0.03, hv-0.03])
   if (Math.min(hu, hv) < 0.9) {
@@ -1233,7 +1257,7 @@ function buildLandfill(lot: Lot): void {
   }
 
   // 2x2..6x6 terraced rectangular sanitary berm spanning [-hu+0.28, hu-0.28] x [-hv+0.28, hv-0.38]
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9a8f6e')), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a58a62')), 0, 0.008);
   const y0 = 0.008;
   const mu0 = -hu + 0.28, mu1 = hu - 0.28, mv0 = -hv + 0.28, mv1 = hv - 0.38;
   const Hm = 0.05 + (steps / LANDFILL_STEPS) * 0.52;
@@ -1247,6 +1271,27 @@ function buildLandfill(lot: Lot): void {
       top: shade(wc(rgb('#a8a08f')), 1.06),
     });
   }
+
+  detail(f, () => {
+    // wind-blown litter on the open tip and screening bushes along the back fence
+    if (steps < 5) {
+      const litter = [rgb('#e8e4da'), rgb('#4d82b8'), rgb('#c8564a'), rgb('#e0b840')];
+      for (let i = 0; i < 5; i++) {
+        const pu = crown.cu + (lot.r(970 + i) - 0.5) * crown.topRu * 1.7;
+        const pv = crown.cv + (lot.r(980 + i) - 0.5) * crown.topRv * 1.7;
+        f.flat(s, pu, pv, pu + 0.045, pv + 0.035, y0 + Hm + 0.0022 + i * 0.0002, wc(litter[i % 4]));
+      }
+    }
+    // haul road climbing the front face to the crown
+    if (!boarded) {
+      const ts = [0, 0.28, 0.56, 0.82, 1], ks = [1, 0.86, 0.7, 0.54, 0.38];
+      const mid = (mv0 + mv1) / 2, half = (mv1 - mv0) / 2;
+      const road = wc(rgb('#d2b98c'));
+      const at = (k: number, du: number): [number, number, number] => [mu1 - (mu1 - mu0) * (0.2 + k * 0.08) + du, y0 + Hm * ts[k] + 0.0035, mid + half * ks[k]];
+      for (let k = 0; k < 4; k++) f.quad(s, at(k, 0), at(k, 0.11), at(k + 1, 0.11), at(k + 1, 0), road);
+    }
+    for (let i = 0; i < 4; i++) yardShrub(f, -hu + 0.16, -hv + 0.3 + i * ((2 * hv - 0.7) / 3), y0, 0.065, wc(rgb('#3f7436')));
+  });
 
   // Methane gas-flare vents across the crown plateau
   const wide = Math.max(hu, hv) >= 1.9;
@@ -1445,7 +1490,7 @@ function buildPlasmaGasifier(lot: Lot): void {
   const c = ctx(lot);
   const { g, s, wc, L, S, lit } = c;
 
-  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#c5c2b8')), 0, 0.008);
+  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#b3b7a0')), 0, 0.008);
   const y0 = 0.008;
 
   const hallWall = wc(rgb('#eaedea'));

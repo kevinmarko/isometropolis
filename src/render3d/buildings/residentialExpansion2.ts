@@ -53,6 +53,7 @@ import {
   windowsAround,
   type Lot,
 } from './kit.ts';
+import { cropBed, flowerPatch, groundPath, groundRect, shrub, stepStones } from './homeVariants.ts';
 import { COOL_LIT, WARM_LIT, dayGlassTint, emitStrut } from './world/shared.ts';
 import { archFace } from './heroKit.ts';
 import type { ResidentialExpansionEntry } from './residentialExpansion.ts';
@@ -73,6 +74,14 @@ const Y0 = 0.008;
 const PORCH_GLOW = rgb('#ffd480');
 const POOL_WATER = rgb('#38b6d4');
 const COOL_LED = rgb('#c8ecff');
+const ROSE = rgb('#e0607a');
+const MARIGOLD = rgb('#f2c03c');
+const LAVENDER = rgb('#a48ad8');
+const DAISY = rgb('#f6f2e6');
+const LEAF = rgb('#57903c');
+const BOX_HEDGE = rgb('#3f7c35');
+const BED_SOIL = rgb('#7a5838');
+const DECK_WOOD = rgb('#b4895a');
 
 function mkCtx(lot: Lot, prime: number): RCtx {
   const boarded = lot.abandoned || lot.damaged || lot.scorched;
@@ -134,7 +143,7 @@ export function buildStorybookHalfTimber(lot: Lot): void {
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6a9648')), 0);
   const plaster = wc(pick([rgb('#f0e7d4'), rgb('#ebd9b8'), rgb('#e8e0cf')], rr(1)));
   const timber = wc(rgb('#684e3a'));
-  const roof = wc(pick([rgb('#8c4936'), rgb('#694c3c'), rgb('#535b64')], rr(2)));
+  const roof = wc(pick([rgb('#8c4936'), rgb('#694c3c'), rgb('#7a5a68')], rr(2)));
   const trim = wc(rgb('#dfd4be'));
   const stone = wc(rgb('#908a80'));
 
@@ -204,6 +213,7 @@ export function buildStorybookHalfTimber(lot: Lot): void {
     fence(f, -hu + 0.04, hv * 0.44, hu - 0.04, hv - 0.04, 0.032, trim, 0.14, Y0);
     f.tree(-hu * 0.64, hv * 0.54, 0.56, 0.14, false, Y0);
   });
+  if (!boarded) for (const [pu, col] of [[-0.62, ROSE], [-0.34, LAVENDER], [0.34, MARIGOLD], [0.62, ROSE]] as const) flowerPatch(f, pu * hu, hv * 0.55, 0.048, col, BOX_HEDGE);
 }
 
 /** 2. Swiss Log Balcony Chalet: rubble-stone base, honey-spruce log body, deep low-slope gable & carved balconies. */
@@ -213,7 +223,7 @@ export function buildSwissAlpineChalet(lot: Lot): void {
   const stone = wc(rgb('#8c867c'));
   const spruce = wc(pick([rgb('#b37d4a'), rgb('#9e6b3e'), rgb('#c28c56')], rr(1)));
   const darkWood = wc(rgb('#684e3a'));
-  const roof = wc(rgb('#525962'));
+  const roof = wc(rgb('#8a5a40'));
   const cream = wc(rgb('#ece5d6'));
 
   const u0 = -hu * 0.72, u1 = hu * 0.72;
@@ -277,6 +287,9 @@ export function buildSwissAlpineChalet(lot: Lot): void {
     f.tree(hu * 0.64, hv * 0.54, 0.56, 0.31, true, Y0);
     if (!boarded) bench(f, hu * 0.3, hv * 0.66, true, Y0);
   });
+  // log stack, gravel walk and alpine flowers
+  groundPath(f, 0, v1 + 0.1, 0, hv - 0.03, 0.09, wc(rgb('#cdc0a4')));
+  if (!boarded) for (const [pu, pv, col] of [[-0.4, 0.74, ROSE], [-0.2, 0.6, DAISY], [0.62, 0.78, MARIGOLD], [0.34, 0.84, LAVENDER]] as const) flowerPatch(f, pu * hu, pv * hv, 0.045, col, LEAF);
 }
 
 /** 3. Provence Lavender Stone Farmhouse: honey-limestone L-wing mas, terracotta roofs, sage shutters & lavender rows. */
@@ -369,7 +382,7 @@ export function buildKoreanHanokCourtyard(lot: Lot): void {
   const granite = wc(rgb('#9b968d'));
   const pine = wc(rgb('#8c5d36'));
   const hanji = wc(rgb('#f2ece0'));
-  const giwa = wc(rgb('#4b535d'));
+  const giwa = wc(rgb('#54707e'));
   const eaveTrim = wc(rgb('#c8bfa8'));
   const glass = dayGlassTint(wc(rgb('#6b8492')), WARM_LIT, activeLit > 0, 0.15);
 
@@ -504,7 +517,7 @@ export function buildMoroccanRiadCourtyard(lot: Lot): void {
 
 /** 6. English Thatched Cob Cottage: limewashed cob walls, thick rounded golden-ochre thatch roof & stone chimney. */
 export function buildEnglishThatchedCob(lot: Lot): void {
-  const { f, hu, hv, activeLit, wc, seed, rr } = mkCtx(lot, 631);
+  const { f, hu, hv, activeLit, wc, seed, rr, boarded } = mkCtx(lot, 631);
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6b9c4a')), 0);
   const cob = wc(pick([rgb('#f4ede0'), rgb('#efe2c8'), rgb('#f2e2d4')], rr(1)));
   const thatch = wc(pick([rgb('#b89658'), rgb('#a8874e'), rgb('#c2a264')], rr(2)));
@@ -553,6 +566,11 @@ export function buildEnglishThatchedCob(lot: Lot): void {
     f.dome(f.b.s, hu * 0.42, Y0 + 0.004, hv * 0.38, 0.032, wc(rgb('#e6a8b4')), 6, 3, 0.9);
     f.tree(hu * 0.64, hv * 0.56, 0.58, 0.18, false, Y0);
   });
+  // cottage garden
+  stepStones(f, 0, v1 + 0.05, 0, hv * 0.42, 4, wc(rgb('#c4bba8')), 0.026);
+  if (!boarded) {
+    for (const [pu, pv, col] of [[-0.66, 0.34, LAVENDER], [-0.4, 0.7, ROSE], [-0.12, 0.72, DAISY], [0.3, 0.68, MARIGOLD], [0.18, 0.36, LAVENDER], [-0.2, 0.36, ROSE]] as const) flowerPatch(f, pu * hu, pv * hv, 0.048, col, BOX_HEDGE);
+  }
 }
 
 /** 7. Queenslander Timber Veranda House: elevated timber stumps, undercroft lattice, wrap-around veranda & pyramid roof. */
@@ -562,7 +580,7 @@ export function buildQueenslanderVerandaHouse(lot: Lot): void {
   const wall = wc(pick([rgb('#eef1ec'), rgb('#d6e2d8'), rgb('#e8dfc8'), rgb('#d6e0e8')], rr(1)));
   const trim = wc(rgb('#f6f4ee'));
   const timber = wc(rgb('#785538'));
-  const tinRoof = wc(pick([rgb('#6a7682'), rgb('#7c868e'), rgb('#745248')], rr(2)));
+  const tinRoof = wc(pick([rgb('#5f8c9c'), rgb('#9aa894'), rgb('#745248')], rr(2)));
 
   const u0 = -hu * 0.78, u1 = hu * 0.78;
   const v0 = -hv * 0.72, v1 = hv * 0.34;
@@ -631,6 +649,12 @@ export function buildQueenslanderVerandaHouse(lot: Lot): void {
     f.tree(hu * 0.64, hv * 0.6, 0.52, 0.42, false, Y0);
     if (!boarded) bench(f, -hu * 0.45, v1 - 0.04, true, coreY);
   });
+  // path to the stairs and tropical beds
+  groundPath(f, 0, v1 + 0.13, 0, hv - 0.03, 0.09, wc(rgb('#c4ae88')));
+  if (!boarded) for (const [pu, col] of [[-0.36, rgb('#e8623c')], [0.36, ROSE]] as const) {
+    flowerPatch(f, pu * hu, hv * 0.74, 0.06, col, BOX_HEDGE);
+    shrub(f, pu * 1.45 * hu, hv * 0.76, 0.034, wc(rgb('#62a044')));
+  }
 }
 
 /** 8. California Spanish Mission Bungalow: ivory stucco, curved Mission-bell parapet gable, red clay tile & arch loggia. */
@@ -700,7 +724,7 @@ export function buildPrairieHorizontalBrick(lot: Lot): void {
   const brick = wc(pick([rgb('#a86b4c'), rgb('#b57c54'), rgb('#985a40')], rr(1)));
   const limestone = wc(rgb('#e5dcc8'));
   const stucco = wc(rgb('#efe6d2'));
-  const roof = wc(rgb('#5a5046'));
+  const roof = wc(rgb('#8c6248'));
   const glass = dayGlassTint(wc(rgb('#4d6b7c')), WARM_LIT, activeLit > 0, 0.15);
 
   // Broad horizontal 1st-storey Roman brick base extending wide across lot
@@ -758,7 +782,7 @@ export function buildCraftsmanTaperedBungalow(lot: Lot): void {
   const shingle = wc(pick([rgb('#7b8668'), rgb('#966c4c'), rgb('#867458'), rgb('#6e7d78')], rr(1)));
   const trim = wc(rgb('#efe8d8'));
   const stone = wc(rgb('#8c857a'));
-  const roof = wc(rgb('#525860'));
+  const roof = wc(rgb('#6c7c52'));
   const cedar = wc(rgb('#785032'));
 
   const u0 = -hu * 0.74, u1 = hu * 0.74;
@@ -828,6 +852,9 @@ export function buildCraftsmanTaperedBungalow(lot: Lot): void {
     f.tree(-hu * 0.66, hv * 0.56, 0.56, 0.25, false, Y0);
     if (!boarded) bench(f, -hu * 0.44, (pv0 + pv1) * 0.5, true, pY);
   });
+  // front walk and cottage flower beds
+  groundPath(f, 0, pv1 + 0.05, 0, hv - 0.03, 0.09, wc(rgb('#cbbfa6')));
+  if (!boarded) for (const [pu, col] of [[-0.66, ROSE], [-0.34, MARIGOLD], [0.34, LAVENDER], [0.66, DAISY]] as const) flowerPatch(f, pu * hu, pv1 + 0.045, 0.05, col, BOX_HEDGE);
 }
 
 /** 11. Painted-Lady Bay-Window Victorian: polychrome pastel siding, stacked chamfered bay window & ornate bargeboard gable. */
@@ -842,7 +869,7 @@ export function buildPaintedLadyVictorian(lot: Lot): void {
   ];
   const [wallRaw, trimRaw, accentRaw] = pick(palettes, rr(1));
   const wall = wc(wallRaw), trim = wc(trimRaw), accent = wc(accentRaw);
-  const roof = wc(rgb('#4d5560'));
+  const roof = wc(rgb('#6c5274'));
 
   const u0 = -hu * 0.68, u1 = hu * 0.68;
   const v0 = -hv * 0.68, v1 = hv * 0.24;
@@ -899,6 +926,7 @@ export function buildPaintedLadyVictorian(lot: Lot): void {
     fence(f, -hu + 0.04, hv * 0.44, hu - 0.04, hv - 0.04, 0.038, wc(rgb('#485058')), 0.15, Y0);
     f.tree(-hu * 0.64, hv * 0.62, 0.5, 0.19, false, Y0);
   });
+  if (!boarded) for (const [pu, col] of [[-0.38, ROSE], [-0.16, DAISY], [0.62, MARIGOLD]] as const) flowerPatch(f, pu * hu, hv * 0.56, 0.048, col, BOX_HEDGE);
 }
 
 /** 12. Desert Rammed-Earth Modern: stratified ochre-terracotta monoliths, cantilevered steel shade roof & plunge pool. */
@@ -981,7 +1009,7 @@ export function buildDesertRammedEarthModern(lot: Lot): void {
 /** 13. Japanese Minimalist Cedar Cube: charred yakisugi cantilevered cube over pale plaster & hinoki slatted screen. */
 export function buildJapaneseMinimalistCedar(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 673);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b8b4ac')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c8bc9e')), 0, Y0);
   const plaster = wc(rgb('#f0ede6'));
   const yakisugi = wc(rgb('#4a5058')); // lifted dark charred cedar >= #464e58
   const hinoki = wc(rgb('#c89c68'));
@@ -1038,13 +1066,17 @@ export function buildJapaneseMinimalistCedar(lot: Lot): void {
     f.tree(-hu * 0.58, hv * 0.52, 0.46, 0.22, false, Y0);
     if (!boarded) emitFrontageProp(f, hu * 0.38, hv * 0.64, Y0, 'rack', yakisugi);
   });
+  // moss roof garden beside the skylight
+  groundRect(f, 0.05, skV0, scU - 0.04, skV1, wc(rgb('#76924c')), 1, roofTop + 0.001);
+  for (let i = 0; i < 3; i++) groundRect(f, 0.09 + i * 0.06, skV0 + 0.04 + i * 0.05, 0.12 + i * 0.06, skV0 + 0.07 + i * 0.05, wc(rgb('#d8d0bc')), 3, roofTop + 0.001);
+  stepStones(f, hu * 0.36, v1 + 0.09, hu * 0.36, hv - 0.04, 4, wc(rgb('#8c8a82')), 0.03);
 }
 
 /** 14. Nordic Black-Clad Glass Cabin: lifted charcoal standing-seam gable shell with recessed glowing birch-and-glass atrium. */
 export function buildNordicBlackGlassCabin(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 677);
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#547e44')), 0);
-  const blackClad = wc(rgb('#485058')); // lifted >= #464e58
+  const blackClad = wc(rgb('#465060')); // lifted >= #464e58
   const birch = wc(rgb('#d9ba8c'));
   const roofTrim = wc(rgb('#cfd6dc'));
   const glass = dayGlassTint(wc(rgb('#4e7b94')), WARM_LIT, activeLit > 0, 0.15);
@@ -1098,6 +1130,9 @@ export function buildNordicBlackGlassCabin(lot: Lot): void {
     f.tree(hu * 0.66, hv * 0.52, 0.56, 0.32, true, Y0);
     if (!boarded) bench(f, -hu * 0.22, (v1 + deckV1) * 0.5, true, Y0 + 0.018);
   });
+  // gravel walk and meadow flowers by the deck
+  groundPath(f, 0, deckV1, 0, hv - 0.03, 0.08, wc(rgb('#cfc6b0')));
+  if (!boarded) for (const [pu, col] of [[-0.32, DAISY], [0.34, MARIGOLD]] as const) flowerPatch(f, pu * hu, hv * 0.72, 0.05, col, LEAF);
 }
 
 // ============================================================================
@@ -1107,11 +1142,11 @@ export function buildNordicBlackGlassCabin(lot: Lot): void {
 /** 15. Brooklyn Limestone Brownstone: rusticated base, grand projecting stoop, polygonal bay & carved cornice. */
 export function buildBrooklynLimestoneBrownstone(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 683);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a49e94')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#beb098')), 0, Y0);
   const stone = wc(pick([rgb('#9b725e'), rgb('#b8a992'), rgb('#866252'), rgb('#cbbca4')], rr(1)));
   const trim = wc(rgb('#e6dcc8'));
   const iron = wc(rgb('#4c5560'));
-  const roof = wc(rgb('#5c6066'));
+  const roof = wc(rgb('#8e6a58'));
 
   const u0 = -hu * 0.88, u1 = hu * 0.88;
   const v0 = -hv * 0.72, v1 = hv * 0.44;
@@ -1160,16 +1195,23 @@ export function buildBrooklynLimestoneBrownstone(lot: Lot): void {
     fence(f, u0, v1 + 0.12, stoopU - 0.1, hv - 0.04, 0.038, iron, 0, Y0);
     if (!boarded) lampPost(f, u0 + 0.08, hv - 0.06, Y0, 0.088, activeLit > 0);
   });
+  // roof garden on the brownstone: timber deck, herb boxes, flower tubs
+  {
+    const ry = topY + 0.029;
+    groundRect(f, u0 + 0.05, hv * 0.02, u1 - 0.05, v1 - 0.05, wc(DECK_WOOD), 1, ry);
+    cropBed(f, u0 + 0.08, hv * 0.08, u0 + 0.3, v1 - 0.09, wc(BED_SOIL), LEAF, 3, ry + 0.004);
+    if (!boarded) for (const [pu, col] of [[0.3, ROSE], [0.55, DAISY]] as const) flowerPatch(f, pu * hu, v1 - 0.12, 0.05, col, BOX_HEDGE, ry + 0.004);
+  }
 }
 
 /** 16. San Francisco Painted Victorian Row: twin contrasting pastel rowhouses with dual stacked bay windows & tall cornices. */
 export function buildSfPaintedVictorianRow(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 691);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b4aea2')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c6b8a0')), 0, Y0);
   const colA = wc(pick([rgb('#c4d8e2'), rgb('#e6c2b0'), rgb('#c8d8b8')], rr(1)));
   const colB = wc(pick([rgb('#e4d49c'), rgb('#d6bed8'), rgb('#b8d4c8')], rr(2)));
   const trim = wc(rgb('#f6f2e8'));
-  const roof = wc(rgb('#565e68'));
+  const roof = wc(rgb('#806456'));
   const iron = wc(rgb('#485058'));
 
   const v0 = -hv * 0.72, v1 = hv * 0.44;
@@ -1212,6 +1254,8 @@ export function buildSfPaintedVictorianRow(lot: Lot): void {
     // Tall ornate false-front Italianate parapet cornice + 3-sided rear/side parapets, glazed skylights & chimneys
     cornice(f, tu0, v0, tu1, v1, topY + 0.004, trim, 0.018, 0.022);
     const pY = topY + 0.03;
+    // warm tar-and-gravel roof behind the false front
+    groundRect(f, tu0 + 0.018, v0 + 0.018, tu1 - 0.018, v1 - 0.04, wc(rgb(idx === 0 ? '#b89c80' : '#a8907c')), 1, topY + 0.027);
     f.rbox(f.b.s, tu0, v1 - 0.026, tu1, v1, pY, idx === 0 ? 0.036 : 0.028, wall, { top: trim });
     const midU = (tu0 + tu1) * 0.5;
     if (idx === 0) {
@@ -1246,10 +1290,10 @@ export function buildSfPaintedVictorianRow(lot: Lot): void {
 /** 17. Parisian Haussmann Corner Terrace: cut-limestone ashlar, continuous iron balconies & zinc-grey mansard roof. */
 export function buildParisHaussmannTerrace(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 701);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b8b2a6')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c8bca2')), 0, Y0);
   const limestone = wc(pick([rgb('#ebe2cf'), rgb('#e4d9c4'), rgb('#efe7d6')], rr(1)));
   const trim = wc(rgb('#f5efe0'));
-  const zinc = wc(rgb('#5b646e'));
+  const zinc = wc(rgb('#68849e'));
   const iron = wc(rgb('#4c5560'));
 
   const u0 = -hu * 0.88, u1 = hu * 0.88;
@@ -1299,10 +1343,10 @@ export function buildParisHaussmannTerrace(lot: Lot): void {
 /** 18. Boston Bowfront Brick Rowhouse: deep Back Bay red brick with curved cylindrical bowfront & slate mansard. */
 export function buildBostonBowfrontBrick(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 709);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a8a096')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#bca68e')), 0, Y0);
   const brick = wc(pick([rgb('#9e4c3c'), rgb('#a85442'), rgb('#8e4234')], rr(1)));
   const limestone = wc(rgb('#e4dcc8'));
-  const slate = wc(rgb('#4d5560'));
+  const slate = wc(rgb('#665a6c'));
   const glass = dayGlassTint(wc(rgb('#4c6b7e')), WARM_LIT, activeLit > 0, 0.15);
 
   const u0 = -hu * 0.86, u1 = hu * 0.86;
@@ -1363,12 +1407,12 @@ export function buildBostonBowfrontBrick(lot: Lot): void {
 /** 19. Bruges Stepped-Brick Guild Row: twin narrow medieval Flemish brick houses with dramatic twin crow-stepped gables. */
 export function buildBrugesSteppedGuildRow(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 719);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b958a')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b09c82')), 0, Y0);
   const brickA = wc(pick([rgb('#a6523b'), rgb('#b87446'), rgb('#964636')], rr(1)));
   const brickB = wc(pick([rgb('#d4b884'), rgb('#c88b5a'), rgb('#b45c44')], rr(2)));
   const coping = wc(rgb('#ece3cf'));
   const roofA = wc(rgb('#a84d38'));
-  const roofB = wc(rgb('#525b66'));
+  const roofB = wc(rgb('#4e7666'));
 
   const v0 = -hv * 0.72, v1 = hv * 0.52;
   const gap = 0.008;
@@ -1478,7 +1522,7 @@ export function buildLisbonAzulejoRowhouse(lot: Lot): void {
 /** 21. Copenhagen Pastel Canal Row: twin cheerful Nyhavn saffron & dusty-rose townhomes with steep red-tile roofs. */
 export function buildCopenhagenPastelCanal(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 733);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a49e94')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#bcae94')), 0, Y0);
   const colA = wc(pick([rgb('#e4b856'), rgb('#d67862'), rgb('#6e9cb2')], rr(1)));
   const colB = wc(pick([rgb('#c96858'), rgb('#7ca48e'), rgb('#e2c878')], rr(2)));
   const white = wc(rgb('#f4f2ec'));
@@ -1538,12 +1582,12 @@ export function buildCopenhagenPastelCanal(lot: Lot): void {
 /** 22. Dublin Brick Fanlight Terrace: Georgian red brick, vibrant jewel-toned door crowned by semicircular fanlight arch. */
 export function buildDublinBrickFanlight(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 739);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#aba69c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#bfb098')), 0, Y0);
   const brick = wc(pick([rgb('#a44e3c'), rgb('#924436'), rgb('#b25a44')], rr(1)));
   const granite = wc(rgb('#d8d3c8'));
   const doorCol = wc(pick([rgb('#265a8c'), rgb('#286e4c'), rgb('#a82e34'), rgb('#c9942a')], rr(2)));
   const iron = wc(rgb('#4c5560'));
-  const roof = wc(rgb('#525a64'));
+  const roof = wc(rgb('#5c7a8e'));
 
   const u0 = -hu * 0.88, u1 = hu * 0.88;
   const v0 = -hv * 0.72, v1 = hv * 0.46;
@@ -1589,7 +1633,7 @@ export function buildDublinBrickFanlight(lot: Lot): void {
 /** 23. Tokyo Narrow Pencil-Lot Townhome: architectural concrete & cedar 3.5-storey infill with tucked carport & sky deck. */
 export function buildTokyoPencilTownhome(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 743);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9c9fa4')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c0b8a4')), 0, Y0);
   const concrete = wc(rgb('#d2d4d6'));
   const cedar = wc(rgb('#b48252'));
   const steel = wc(rgb('#4a525c'));
@@ -1646,9 +1690,9 @@ export function buildTokyoPencilTownhome(lot: Lot): void {
 /** 24. Amsterdam Brick-and-Glass Canal Row: slender Dutch brick piers framing double-height glazing & zinc penthouse. */
 export function buildAmsterdamBrickGlassRow(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 751);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b958c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b4a086')), 0, Y0);
   const brick = wc(pick([rgb('#8c4c3c'), rgb('#7c463a'), rgb('#9e5842')], rr(1)));
-  const zinc = wc(rgb('#58626e'));
+  const zinc = wc(rgb('#5a848a'));
   const trim = wc(rgb('#e6e2d8'));
   const glass = dayGlassTint(wc(rgb('#4d7a94')), WARM_LIT, activeLit > 0, 0.15);
 
@@ -1856,7 +1900,7 @@ export function buildKyotoTeaGardenEstate(lot: Lot): void {
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#5b8844')), 0);
   const plaster = wc(rgb('#eee6d6'));
   const cedar = wc(rgb('#785234'));
-  const roof = wc(rgb('#4a525c')); // lifted charcoal slate >= #464e58
+  const roof = wc(rgb('#56687c')); // lifted charcoal slate >= #464e58
   const trim = wc(rgb('#d6ccb6'));
   const glass = dayGlassTint(wc(rgb('#6e868c')), WARM_LIT, activeLit > 0, 0.15);
 
@@ -1918,7 +1962,7 @@ export function buildHamptonsShingleGambrel(lot: Lot): void {
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#649646')), 0);
   const shingle = wc(pick([rgb('#9e9588'), rgb('#ada496'), rgb('#8f887d')], rr(1)));
   const white = wc(rgb('#f6f4ee'));
-  const roof = wc(rgb('#545b64'));
+  const roof = wc(rgb('#8c7460'));
   const brick = wc(rgb('#9b4d3e'));
 
   // Gravel circular-style forecourt pad
@@ -1979,6 +2023,7 @@ export function buildHamptonsShingleGambrel(lot: Lot): void {
     f.tree(-hu * 0.66, hv * 0.5, 0.56, 0.15, false, Y0);
     if (!boarded) bench(f, -hu * 0.36, (v1 + pv1) * 0.5, true, pY);
   });
+  if (!boarded) for (const k of [-1, 1]) flowerPatch(f, k * hu * 0.66, hv * 0.6, 0.052, k < 0 ? rgb('#8ca8e0') : DAISY, BOX_HEDGE);
 }
 
 /** 29. Lake Como Terraced Lakeside Villa: neoclassical ochre stucco manor on balustraded stone garden terrace. */
@@ -2112,7 +2157,7 @@ export function buildPalmSpringsButterflyVilla(lot: Lot): void {
   const white = wc(rgb('#f4f2ec'));
   const accent = wc(pick([rgb('#48a4a8'), rgb('#e48c44'), rgb('#d8b24c')], rr(1)));
   const stone = wc(rgb('#b8a890'));
-  const roofCol = wc(rgb('#cfd4da'));
+  const roofCol = wc(rgb('#e2ceac'));
   const glass = dayGlassTint(wc(rgb('#4c889e')), WARM_LIT, activeLit > 0, 0.15);
 
   const u0 = -hu * 0.8, u1 = hu * 0.8;
@@ -2180,16 +2225,22 @@ export function buildPalmSpringsButterflyVilla(lot: Lot): void {
     }
     f.dome(f.b.s, hu * 0.68, Y0 + 0.004, hv * 0.82, 0.028, wc(rgb('#688a54')), 6, 3, 0.8);
   });
+  // desert planting and stepping stones across the gravel
+  stepStones(f, -hu * 0.44, v1 + 0.05, -hu * 0.44, hv - 0.04, 5, wc(rgb('#f2e8d4')), 0.03);
+  if (!boarded) {
+    for (let i = 0; i < 4; i++) shrub(f, -hu * 0.86 + i * 0.07, hv * 0.86, 0.026, wc(rgb('#7a9a5c')), 0.05 + (i % 2) * 0.025);
+    flowerPatch(f, -hu * 0.2, hv * 0.84, 0.05, rgb('#e8623c'), rgb('#7a9a5c'));
+  }
 }
 
 /** 32. Glass-Pavilion Infinity Hillside Estate: cantilevered travertine & brushed-steel slabs with infinity aqua pool. */
 export function buildGlassPavilionHillsideEstate(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 811);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#aba69c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c2b298')), 0, Y0);
   const travertine = wc(rgb('#e6dcc8'));
   const steel = wc(rgb('#4d555f'));
   const teak = wc(rgb('#9b6d42'));
-  const roofCol = wc(rgb('#bec4ca'));
+  const roofCol = wc(rgb('#c8b898'));
   const glass = dayGlassTint(wc(rgb('#4c849e')), WARM_LIT, activeLit > 0, 0.15);
 
   // Elevated travertine hillside plinth deck + cantilevered infinity-edge aqua lap pool on +v
@@ -2237,6 +2288,10 @@ export function buildGlassPavilionHillsideEstate(lot: Lot): void {
     f.tree(-hu * 0.66, hv * 0.76, 0.52, 0.24, false, Y0);
     if (!boarded) bench(f, -hu * 0.56, hv * 0.14, true, slab1Y + 0.022);
   });
+  // sedum roof on the floating canopy and hillside planting
+  groundRect(f, u20 + 0.02, v20 + 0.02, u21 - 0.02, v21 - 0.02, wc(rgb('#7c9a50')), 1, roof2Y + 0.016);
+  groundRect(f, u20 + 0.06, v20 + 0.06, (u20 + u21) * 0.5, v21 - 0.06, wc(rgb('#94ac58')), 3, roof2Y + 0.016);
+  if (!boarded) for (let i = 0; i < 5; i++) shrub(f, -hu * 0.2 + i * 0.11, hv * 0.76, 0.032, wc(shade(LEAF, 0.9 + (i % 3) * 0.12)));
 }
 
 // ============================================================================
@@ -2246,7 +2301,7 @@ export function buildGlassPavilionHillsideEstate(lot: Lot): void {
 /** 33. Milanese Loggia Terracotta Flats: warm Milanese terracotta-pink & travertine flats with stacked arched loggias. */
 export function buildMilaneseLoggiaFlats(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 821);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b4aca0')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c8b89c')), 0, Y0);
   const terra = wc(pick([rgb('#d48e78'), rgb('#cf846e'), rgb('#dc9e82')], rr(1)));
   const trav = wc(rgb('#eee6d6'));
   const iron = wc(rgb('#4a525c'));
@@ -2368,10 +2423,10 @@ export function buildBarcelonaEixampleBlock(lot: Lot): void {
 /** 35. New York Pre-War Water-Tower Flats: warm-brown brick & limestone base, grand canopy & rooftop wooden water tower. */
 export function buildNyPrewarWaterTowerFlats(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 827);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b9892')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b4a68c')), 0, Y0);
   const brick = wc(pick([rgb('#9e5842'), rgb('#a8684c'), rgb('#8c4e3e'), rgb('#b47858')], rr(1)));
   const limestone = wc(rgb('#e6decb'));
-  const roof = wc(rgb('#6b6862'));
+  const roof = wc(rgb('#8c7860'));
   const awningCol = wc(pick([rgb('#386854'), rgb('#923e3e'), rgb('#3a5882')], rr(2)));
 
   const u0 = -hu * 0.86, u1 = hu * 0.86;
@@ -2604,6 +2659,13 @@ export function buildSingaporeSkyBreezeTower(lot: Lot): void {
       f.tree(tu * 1.4, hv * 0.72, 0.52, 0.34, false, Y0);
     }
   });
+  // timber sun deck and planting on the canopy roof
+  {
+    const ry = canY + 0.016;
+    groundRect(f, u0 + 0.04, v0 + 0.04, u1 - 0.04, v1 - 0.04, wc(DECK_WOOD), 1, ry);
+    cropBed(f, u0 + 0.07, v0 + 0.07, -0.04, v1 - 0.07, wc(rgb('#4f8a3c')), wc(rgb('#72ac4a')), 3, ry + 0.004);
+    if (!boarded) for (const [pu, col] of [[0.34, ROSE], [0.62, MARIGOLD]] as const) flowerPatch(f, pu * hu, (v0 + v1) * 0.5, 0.055, col, LEAF, ry + 0.004);
+  }
 }
 
 /** 38. Stockholm Pastel Courtyard Flats: warm Nordic ochre/coral stucco block, granite base, steep slate roof & birches. */
@@ -2613,7 +2675,7 @@ export function buildStockholmPastelCourtyard(lot: Lot): void {
   const stucco = wc(pick([rgb('#e4b868'), rgb('#d8886e'), rgb('#e8cfa0'), rgb('#c8a282')], rr(1)));
   const granite = wc(rgb('#888a8e'));
   const trim = wc(rgb('#f4f0e6'));
-  const slate = wc(rgb('#4c545e')); // lifted >= #464e58
+  const slate = wc(rgb('#5c7e74')); // lifted >= #464e58
 
   const u0 = -hu * 0.86, u1 = hu * 0.86;
   const v0 = -hv * 0.76, v1 = hv * 0.52;
@@ -2682,7 +2744,7 @@ export function buildStockholmPastelCourtyard(lot: Lot): void {
 /** 39. Tokyo Modular Micro-Balcony Tower: sculptural staggered cantilevered concrete & cedar pods around central core. */
 export function buildTokyoModularMicroTower(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 857);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9fa4aa')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c2b8a2')), 0, Y0);
   const concrete = wc(rgb('#d6d9dc'));
   const darkCore = wc(rgb('#525a64'));
   const cedar = wc(rgb('#b88654'));
@@ -2712,7 +2774,7 @@ export function buildTokyoModularMicroTower(lot: Lot): void {
     const mv1 = Math.min(hv - 0.08, v1 + dv);
     const podCol = i % 2 === 0 ? concrete : shade(concrete, 0.94);
 
-    f.rbox(f.b.s, mu0, mv0, mu1, mv1, curY, tierH, podCol, { top: darkCore });
+    f.rbox(f.b.s, mu0, mv0, mu1, mv1, curY, tierH, podCol, { top: wc(rgb('#a08c70')) });
     // Sliding panoramic glass front & cedar-soffit micro-balcony ledge
     const isLit = activeLit > 0 && (i === 0 || hash01(seed + i * 29, 13, 571) < activeLit * 0.82);
     f.face(f.b.g, (mu0 + mu1) * 0.5, mv1, 0, 1, -(mu1 - mu0) * 0.4, (mu1 - mu0) * 0.4, curY + 0.024, curY + tierH - 0.018, isLit ? glass : wc(rgb('#4a6274')), isLit ? 0.56 : 0, 0.004);

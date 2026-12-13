@@ -29,6 +29,7 @@ import {
   weatherCol,
   windowedBlock,
 } from './kit.ts';
+import { door, gableTri, nordicYard, planter, tokyoStreet, yellowCab } from './world/dressing.ts';
 import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 import {
@@ -738,10 +739,10 @@ export {
 const NYC_BROWNSTONE: RGB[] = [rgb('#7c5642'), rgb('#8c624b'), rgb('#6e4c3a'), rgb('#946e54')];
 const NYC_BRICK: RGB[] = [rgb('#994a39'), rgb('#884134'), rgb('#a45a42'), rgb('#7d3e33')];
 const PARIS_LIMESTONE: RGB[] = [rgb('#e5dccb'), rgb('#dfd4be'), rgb('#d7cbb4')];
-const PARIS_ZINC: RGB[] = [rgb('#556372'), rgb('#4c5a68'), rgb('#5e6d7c')];
+const PARIS_ZINC: RGB[] = [rgb('#6b7f94'), rgb('#647589'), rgb('#74879b')];
 const TOKYO_CEDAR = rgb('#5c3d28');
 const TOKYO_PLASTER: RGB[] = [rgb('#e8e4dc'), rgb('#dde1e6'), rgb('#d4d9df')];
-const TOKYO_KAWARA = rgb('#525d6b');
+const TOKYO_KAWARA = rgb('#586c88');
 const TOKYO_SIGN_COLS: RGB[] = [rgb('#ef4444'), rgb('#38bdf8'), rgb('#f59e0b'), rgb('#ec4899'), rgb('#22c55e')];
 const NORDIC_WALLS: RGB[] = [rgb('#9b342b'), rgb('#c79238'), rgb('#4a667c'), rgb('#b84534'), rgb('#5e7360')];
 const NORDIC_SPRUCE = rgb('#cfa778');
@@ -858,6 +859,8 @@ export function buildNycBrownstone(lot: Lot): void {
       lampPost(f, u1 - 0.03, hv - 0.04, yBase, 0.085, on);
     }
   });
+  planter(f, -hu + 0.06, 0.01, hv - 0.045, wc(rgb('#cbbfa8')));
+  planter(f, hu - 0.06, 0.01, hv - 0.045, wc(rgb('#cbbfa8')));
 }
 
 /** Classic Manhattan Pre-War Brick Apartment / SoHo Loft / Setback Tower with fire escapes & wooden water tower. */
@@ -974,6 +977,7 @@ export function buildNycPreWarTower(lot: Lot): void {
     f.box(s, 0, crownTop + 0.004, 0, 0.05, 0.05, 0.05, limestone);
     f.box(f.b.e, 0, crownTop + 0.056, 0, 0.032, 0.024, 0.032, WARM_LANTERN, { e: 1.1 });
   }
+  yellowCab(f, -hu + 0.1, 0.012, hv - 0.028);
 }
 
 // ------------------------------------------------------------------ 2. Parisian Haussmann & Beaux-Arts
@@ -1044,6 +1048,10 @@ export function buildParisianMansard(lot: Lot): void {
       lampPost(f, u0 + 0.04, hv - 0.04, y0, 0.085, on);
     }
   });
+  detail(f, () => {
+    if (!boarded) lampPost(f, u1 - 0.035, hv - 0.035, y0, 0.085, on);
+  });
+  planter(f, -hu + 0.06, y0, hv - 0.045, trim);
 }
 
 /** Grand Parisian Beaux-Arts pavilion/townhouse with rusticated base, slate hip roof & copper cresting. */
@@ -1056,8 +1064,8 @@ export function buildBeauxArtsPavilion(lot: Lot): void {
 
   const cream = wc(pick(PARIS_LIMESTONE, lot.r(466)));
   const trim = wc(shade(cream, 1.09));
-  const slate = wc(PARIS_ZINC[1]);
-  const copper = wc(rgb('#5d9a86'));
+  const slate = wc(rgb('#6fae98'));
+  const copper = wc(rgb('#d9b148'));
   const s = f.b.s;
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
@@ -1104,6 +1112,10 @@ export function buildBeauxArtsPavilion(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, y0, 0.085, on);
   });
+  const face = { side: 0 as const, plane: v1, half: w / 2 };
+  gableTri(f, face, -pedW / 2 - 0.01, pedW / 2 + 0.01, yTop + 0.045, 0.055, trim, 0.026);
+  door(f, face, 0, y0, 0.07, 0.09, wc(rgb('#2f5d52')), trim, true, 0.012);
+  planter(f, -hu + 0.06, y0, hv - 0.045, trim);
 }
 
 // ------------------------------------------------------------------ 3. Tokyo Contemporary & Machiya
@@ -1194,6 +1206,7 @@ export function buildTokyoMachiya(lot: Lot): void {
       f.box(f.b.e, u1 - 0.09, y1 - 0.036, v1 + 0.034, 0.026, 0.034, 0.026, WARM_LANTERN, { e: 1.3 });
     }
   });
+  tokyoStreet(lot, 'lantern');
 }
 
 /** Modern Tokyo slim mixed-use apartment / Shinjuku pencil tower with recessed glass balconies & vertical signage. */
@@ -1267,6 +1280,7 @@ export function buildTokyoPencilTower(lot: Lot): void {
       f.box(f.b.e, signU + 0.010, signY + 0.01, v1 - 0.08, 0.006, signH - 0.02, 0.042, signCol, { e: 1.45 });
     }
   }
+  tokyoStreet(lot, 'sign');
 }
 
 // ------------------------------------------------------------------ 4. Nordic Timber & Mass-Timber
@@ -1281,7 +1295,7 @@ export function buildNordicGableHouse(lot: Lot): void {
 
   const wall = wc(pick(NORDIC_WALLS, lot.r(461)));
   const trim = wc(NORDIC_TRIM);
-  const slate = wc(rgb('#556372'));
+  const slate = wc(rgb('#bf5a45'));
   const s = f.b.s;
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn), 0, 0.01);
@@ -1336,6 +1350,7 @@ export function buildNordicGableHouse(lot: Lot): void {
     chimneyStack(f, u0 + Math.min(0.16, w * 0.25), 0, roofTop - 0.04, 0.085, wc(rgb('#7e3b31')));
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, y0, 0.08, on);
   });
+  nordicYard(lot);
 }
 
 /** Contemporary Scandinavian mass-timber apartment & office block with warm spruce fins & green sedum roof garden. */
@@ -1420,6 +1435,7 @@ export function buildNordicMassTimber(lot: Lot): void {
       pad(f, pU0 + 0.02, pV0 + 0.02, pU1 - 0.02, pV1 - 0.02, sedum, pTop + 0.003, 0.010);
     }
   }
+  nordicYard(lot);
 }
 
 // ------------------------------------------------------------------ Dispatch

@@ -27,6 +27,7 @@ import {
   type Lot,
 } from '../kit.ts';
 import type { RealWorldDesign } from './types.ts';
+import { paint, panels, stripes } from '../civicKit.ts';
 
 const Y0 = 0.008;
 
@@ -55,11 +56,11 @@ function buildRingWall(
     const i0x = c0 * rIn, i0z = s0 * rIn;
     const i1x = c1 * rIn, i1z = s1 * rIn;
     // Outer wall
-    f.quad(batch, [o0x, y, o0z], [o1x, y, o1z], [o1x, y + h, o1z], [o0x, y + h, o0z], col, emis);
+    f.quad(batch, [o1x, y, o1z], [o0x, y, o0z], [o0x, y + h, o0z], [o1x, y + h, o1z], col, emis);
     // Inner courtyard wall
-    f.quad(batch, [i1x, y, i1z], [i0x, y, i0z], [i0x, y + h, i0z], [i1x, y + h, i1z], sideC, emis);
+    f.quad(batch, [i0x, y, i0z], [i1x, y, i1z], [i1x, y + h, i1z], [i0x, y + h, i0z], sideC, emis);
     // Top roof ring
-    f.quad(batch, [i0x, y + h, i0z], [o0x, y + h, o0z], [o1x, y + h, o1z], [i1x, y + h, i1z], topC, 0);
+    f.quad(batch, [i0x, y + h, i0z], [i1x, y + h, i1z], [o1x, y + h, o1z], [o0x, y + h, o0z], topC, 0);
   }
 }
 
@@ -71,7 +72,7 @@ function buildAppleParkRing(lot: Lot): void {
   const wc = (c: RGB) => weatherCol(lot, c);
 
   // Lush meadow lawn base
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6b945c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#78a455')), 0, Y0);
   const rMax = Math.min(hu, hv) - 0.055;
   const rOut = rMax * 0.92;
   const rIn = rOut * 0.56;
@@ -91,7 +92,7 @@ function buildAppleParkRing(lot: Lot): void {
     y += finH + 0.002;
   }
   // Rooftop photovoltaic solar ring on top of the 4th canopy
-  buildRingWall(lot, rIn + 0.012, rOut - 0.012, y + 0.002, 0.01, segs, wc(rgb('#2a4668')), f.b.g, 0);
+  buildRingWall(lot, rIn + 0.012, rOut - 0.012, y + 0.002, 0.01, segs, wc(rgb('#3d6a96')), f.b.g, 0);
 
   // Inner courtyard pond + orchard trees (near-only detail)
   f.cyl(f.b.g, 0, Y0 + 0.006, 0, rIn * 0.36, 0.006, rgb('#3cb4d0'), 12, rIn * 0.36, undefined, activeLit > 0 ? 3.1 : 0);
@@ -162,6 +163,11 @@ function buildJohnsonWaxHq(lot: Lot): void {
     }
     if (!boarded) lampPost(f, hu * 0.68, hv * 0.76, Y0, 0.1, activeLit > 0);
   });
+  detail(f, () => {
+    // the Great Workroom's lily-pad skylights on the podium roof
+    panels(f, u0 + 0.08, v1 - 0.15, u1 - 0.08, v1 - 0.08, Y0 + pH * 1.02 + 0.0085, 6, pyrex, 0.45);
+    panels(f, hu * 0.14, v0 + 0.1, u1 - 0.08, v0 + 0.18, Y0 + pH * 1.02 + 0.0085, 3, pyrex, 0.45);
+  });
 }
 
 /** 3. BMW Welt, Munich (`showroom`): Twisted hourglass glass Double Cone & sweeping stainless-steel Cloud roof. */
@@ -171,8 +177,8 @@ function buildBmwWeltShowroom(lot: Lot): void {
   const activeLit = boarded ? 0 : lit;
   const wc = (c: RGB) => weatherCol(lot, c);
 
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b8bcc2')), 0, Y0);
-  const steel = wc(rgb('#d4dce4'));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#cdc6b8')), 0, Y0);
+  const steel = wc(rgb('#e2e9f0'));
   const pvDark = wc(rgb('#344252'));
   const glass = wc(rgb('#6296b4'));
 
@@ -211,6 +217,11 @@ function buildBmwWeltShowroom(lot: Lot): void {
       lampPost(f, hu * 0.72, hv * 0.76, Y0, 0.11, activeLit > 0);
     }
   });
+  detail(f, () => {
+    // standing seams on the cloud roof and a red-carpet approach to the cone
+    stripes(f, hu * 0.3, hu * 0.82, -hv * 0.72, hv * 0.54, roofY + 0.0385, 4, 0.016, wc(rgb('#8fa6bc')));
+    paint(f, cU - 0.05, cV + rBase + 0.01, cU + 0.05, hv * 0.9, Y0 + 0.0025, wc(rgb('#b04a3c')));
+  });
 }
 
 /** 4. Renault Distribution Centre / The Spectrum, Swindon (`logistics_hub`): Bright Renault-yellow steel masts & tension umbrellas. */
@@ -220,7 +231,7 @@ function buildRenaultYellowMasts(lot: Lot): void {
   const activeLit = boarded ? 0 : lit;
   const wc = (c: RGB) => weatherCol(lot, c);
 
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#585e64')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#71777d')), 0, Y0);
   const yellow = wc(rgb('#f0be24')); // signature Renault-yellow structural steel
   const silver = wc(rgb('#d4dce2'));
   const roofMem = wc(rgb('#c8cdd2'));
@@ -261,6 +272,11 @@ function buildRenaultYellowMasts(lot: Lot): void {
       lampPost(f, -hu * 0.78, hv * 0.76, Y0, 0.11, activeLit > 0);
     }
   });
+  detail(f, () => {
+    // roof lights between the masts and yellow bay lines on the apron
+    panels(f, u0 + 0.13, (v0 + v1) * 0.5 - 0.05, u1 - 0.13, (v0 + v1) * 0.5 + 0.05, roofY + 0.0025, 4, glass, 0.45);
+    stripes(f, -hu * 0.72, hu * 0.72, hv * 0.78, hv * 0.9, Y0 + 0.0025, 6, 0.014, yellow);
+  });
 }
 
 /** 5. Lingotto Building, Turin (`auto_plant`): 5-storey reinforced-concrete grid factory with banked rooftop oval test track. */
@@ -271,7 +287,7 @@ function buildLingottoTestTrack(lot: Lot): void {
   const wc = (c: RGB) => weatherCol(lot, c);
   const seed = lot.tx * 131 + lot.ty * 59;
 
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#62666c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8d8a82')), 0, Y0);
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.82, v1 = hv * 0.56;
   const conc = wc(rgb('#d6d0c4'));
   const trackGrey = wc(rgb('#4d535a'));
@@ -318,6 +334,13 @@ function buildLingottoTestTrack(lot: Lot): void {
       lampPost(f, hu * 0.72, hv * 0.76, Y0, 0.11, activeLit > 0);
     }
   });
+  detail(f, () => {
+    // lane markings on the two straights of the rooftop track
+    if (gV0 - v0 > 0.1) {
+      stripes(f, u0 + 0.06 + bankW, u1 - 0.06 - bankW, gV0 - 0.04, gV0 - 0.028, ry + 0.0025, 5, 0.05, wc(rgb('#f2ead4')));
+      stripes(f, u0 + 0.06 + bankW, u1 - 0.06 - bankW, gV1 + 0.028, gV1 + 0.04, ry + 0.0025, 5, 0.05, wc(rgb('#f2ead4')));
+    }
+  });
 }
 
 /** 6. Gläserne Manufaktur / Transparent Factory, Dresden (`auto_plant`): All-glass pavilion & cylindrical glass Car Tower. */
@@ -327,13 +350,13 @@ function buildTransparentCarFactory(lot: Lot): void {
   const activeLit = boarded ? 0 : lit;
   const wc = (c: RGB) => weatherCol(lot, c);
 
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6b945e')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#77a356')), 0, Y0);
   f.rbox(f.b.s, -hu * 0.86, -hv * 0.84, hu * 0.86, hv * 0.82, Y0, 0.006, wc(rgb('#d6d2c8')));
   const y1 = Y0 + 0.006;
 
   const glass = wc(rgb('#6aa0bc'));
   const maple = wc(rgb('#c89c66')); // signature maple-wood assembly floor glow
-  const alum = wc(rgb('#dce2e8'));
+  const alum = wc(rgb('#e4e9ee'));
 
   // Transparent glass assembly pavilion on left/center with warm maple floor deck visible through glass
   const u0 = -hu * 0.8, u1 = hu * 0.18, v0 = -hv * 0.74, v1 = hv * 0.56;
@@ -367,6 +390,11 @@ function buildTransparentCarFactory(lot: Lot): void {
       lampPost(f, hu * 0.72, hv * 0.72, y1, 0.11, activeLit > 0);
     }
   });
+  detail(f, () => {
+    // roof lights on the pavilion and a tree-lined walk to the tower
+    panels(f, u0 + 0.05, v0 + 0.12, u1 - 0.05, v1 - 0.12, y1 + 0.024 + pavH + 0.0285, 3, glass, 0.3);
+    for (const k of [0, 1, 2, 3]) paint(f, -hu * 0.7 + k * hu * 0.36, hv * 0.64, -hu * 0.56 + k * hu * 0.36, hv * 0.7, y1 + 0.0025, wc(rgb('#4f7a3c')));
+  });
 }
 
 /** 7. McLaren Technology Centre, Woking (`pharma_lab`): Sweeping curved-glass crescent campus & formal semicircular lake. */
@@ -377,10 +405,10 @@ function buildMcLarenCrescentCampus(lot: Lot): void {
   const wc = (c: RGB) => weatherCol(lot, c);
 
   // Green Surrey park landscape
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#628f58')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6f9c52')), 0, Y0);
   const r = Math.min(hu, hv) - 0.055;
   const silver = wc(rgb('#dce4ec'));
-  const roofGrey = wc(rgb('#66727e'));
+  const roofGrey = wc(rgb('#aab9c6'));
   const glass = wc(rgb('#4d86a4'));
   const h = FLOOR_H * 1.85;
   const segs = 12;
@@ -392,8 +420,8 @@ function buildMcLarenCrescentCampus(lot: Lot): void {
     const x0 = Math.cos(a0) * r, z0 = Math.sin(a0) * r;
     const x1 = Math.cos(a1) * r, z1 = Math.sin(a1) * r;
     // Curved rear wall & roof pie wedge
-    f.quad(f.b.s, [x0, Y0, z0], [x1, Y0, z1], [x1, Y0 + h, z1], [x0, Y0 + h, z0], silver);
-    f.tri(f.b.s, [0, Y0 + h, 0], [x0, Y0 + h, z0], [x1, Y0 + h, z1], roofGrey);
+    f.quad(f.b.s, [x1, Y0, z1], [x0, Y0, z0], [x0, Y0 + h, z0], [x1, Y0 + h, z1], silver);
+    f.tri(f.b.s, [0, Y0 + h, 0], [x1, Y0 + h, z1], [x0, Y0 + h, z0], i % 2 ? roofGrey : shade(roofGrey, 1.1));
   }
   // Sweeping straight/gently curved lakeside glass facade along v = 0 + cantilevered silver roof overhang
   f.face(f.b.g, 0, 0, 0, 1, -r * 0.96, r * 0.96, Y0 + 0.01, Y0 + h - 0.02, glass, activeLit > 0 ? 0.2 : 0, 0.005);
@@ -419,6 +447,17 @@ function buildMcLarenCrescentCampus(lot: Lot): void {
       lampPost(f, r * 0.72, 0.09, Y0, 0.1, activeLit > 0);
     }
   });
+  detail(f, () => {
+    // slot roof lights across the crescent
+    for (let i = 0; i < 3; i++) paint(f, -r * (0.56 - i * 0.1), -r * (0.3 + i * 0.2), r * (0.56 - i * 0.1), -r * (0.23 + i * 0.2), Y0 + h + 0.0025, glass);
+    // lakeside terrace and clipped planting beyond the water
+    paint(f, -r * 0.98, 0.085, -r * 0.55, 0.115, Y0 + 0.0025, wc(rgb('#d9d2c2')));
+    paint(f, r * 0.55, 0.085, r * 0.98, 0.115, Y0 + 0.0025, wc(rgb('#d9d2c2')));
+    for (const su of [-1, 1]) {
+      paint(f, su * hu * 0.9 - 0.035, hv * 0.62, su * hu * 0.9 + 0.035, hv * 0.9, Y0 + 0.0025, wc(rgb('#4f7a3c')));
+      paint(f, su * hu * 0.68 - 0.06, hv * 0.84, su * hu * 0.68 + 0.06, hv * 0.9, Y0 + 0.0025, wc(rgb('#d8a84e')));
+    }
+  });
 }
 
 /** 8. Van Nelle Factory, Rotterdam (`factory`): Modernist glass-and-steel daylight factory, diagonal conveyor bridges & rooftop tearoom rotunda. */
@@ -428,7 +467,7 @@ function buildVanNelleFactory(lot: Lot): void {
   const activeLit = boarded ? 0 : lit;
   const wc = (c: RGB) => weatherCol(lot, c);
 
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#5d6268')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8d877c')), 0, Y0);
   const cream = wc(rgb('#e4e6e8'));
   const steel = wc(rgb('#788490'));
   const glass = wc(rgb('#6496b2'));
@@ -437,7 +476,7 @@ function buildVanNelleFactory(lot: Lot): void {
   const u0 = -hu * 0.86, u1 = hu * 0.86;
   const mV0 = -hv * 0.82, mV1 = -hv * 0.14;
   const mainH = FLOOR_H * 3.5;
-  f.rbox(f.b.s, u0, mV0, u1, mV1, Y0, mainH, cream, { top: wc(rgb('#66707a')) });
+  f.rbox(f.b.s, u0, mV0, u1, mV1, Y0, mainH, cream, { top: wc(rgb('#b9a88a')) });
   // Continuous horizontal steel-and-glass daylight bands wrapping front & sides
   for (let fl = 0; fl < 4; fl++) {
     const fy = Y0 + 0.03 + fl * (FLOOR_H * 0.82);
@@ -454,7 +493,7 @@ function buildVanNelleFactory(lot: Lot): void {
   // Parallel lower expedition & warehouse bar across internal factory street (+v)
   const wV0 = hv * 0.28, wV1 = hv * 0.78;
   const whH = FLOOR_H * 1.35;
-  f.rbox(f.b.s, u0, wV0, u1, wV1, Y0, whH, cream, { top: wc(rgb('#66707a')) });
+  f.rbox(f.b.s, u0, wV0, u1, wV1, Y0, whH, cream, { top: wc(rgb('#82995c')) });
   f.face(f.b.g, 0, wV1, 0, 1, -(u1 - u0) * 0.46, (u1 - u0) * 0.46, Y0 + 0.04, Y0 + whH - 0.03, glass, activeLit > 0 ? 0.19 : 0, 0.005);
 
   // Iconic diagonal enclosed glass-and-steel conveyor bridges spanning high across the factory street!
@@ -466,7 +505,7 @@ function buildVanNelleFactory(lot: Lot): void {
     f.quad(f.b.m, [bU0, yHi, mV1 + 0.008], [bU1, yHi, mV1 + 0.008], [bU1, yLo, wV0 - 0.008], [bU0, yLo, wV0 - 0.008], steel);
     f.quad(f.b.g, [bU0, yHi, mV1 + 0.008], [bU0, yLo, wV0 - 0.008], [bU0, yLo + 0.055, wV0 - 0.008], [bU0, yHi + 0.055, mV1 + 0.008], glass, activeLit > 0 ? 0.2 : 0);
     f.quad(f.b.g, [bU1, yLo, wV0 - 0.008], [bU1, yHi, mV1 + 0.008], [bU1, yHi + 0.055, mV1 + 0.008], [bU1, yLo + 0.055, wV0 - 0.008], glass, activeLit > 0 ? 0.2 : 0);
-    f.quad(f.b.m, [bU0, yHi + 0.055, mV1 + 0.008], [bU1, yHi + 0.055, mV1 + 0.008], [bU1, yLo + 0.055, wV0 - 0.008], [bU0, yLo + 0.055, wV0 - 0.008], cream);
+    f.quad(f.b.m, [bU1, yHi + 0.055, mV1 + 0.008], [bU0, yHi + 0.055, mV1 + 0.008], [bU0, yLo + 0.055, wV0 - 0.008], [bU1, yLo + 0.055, wV0 - 0.008], cream);
   }
 
   detail(f, () => {
@@ -478,6 +517,11 @@ function buildVanNelleFactory(lot: Lot): void {
       lampPost(f, -hu * 0.72, hv * 0.06, Y0, 0.1, activeLit > 0);
       lampPost(f, hu * 0.72, hv * 0.06, Y0, 0.1, activeLit > 0);
     }
+  });
+  detail(f, () => {
+    // factory street markings and a skylight run on the low bar
+    stripes(f, -hu * 0.8, hu * 0.8, hv * 0.04, hv * 0.075, Y0 + 0.0025, 6, 0.09, cream);
+    panels(f, u0 + 0.06, wV0 + 0.04, u1 - 0.06, wV0 + 0.09, Y0 + whH + 0.0025, 5, glass, 0.3);
   });
 }
 

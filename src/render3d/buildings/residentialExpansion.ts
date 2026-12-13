@@ -56,6 +56,7 @@ import { dayGlassTint, WARM_LIT, emitStrut } from './world/shared.ts';
 import { archFace } from './heroKit.ts';
 import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
+import { cropBed, flowerPatch, groundPath, groundRect, shrub, stepStones } from './homeVariants.ts';
 import { RESIDENTIAL_EXPANSION_2_VARIANTS } from './residentialExpansion2.ts';
 
 export interface ResidentialExpansionEntry {
@@ -84,6 +85,12 @@ const Y0 = 0.008;
 const PORCH_GLOW = rgb('#ffd480');
 const POOL_WATER = rgb('#38b6d4');
 const TURF_ROOF = rgb('#7a9e4c');
+const ROSE = rgb('#e0607a');
+const MARIGOLD = rgb('#f2c03c');
+const LAVENDER = rgb('#a48ad8');
+const DAISY = rgb('#f6f2e6');
+const LEAF = rgb('#57903c');
+const BOX_HEDGE = rgb('#3f7c35');
 
 function mkCtx(lot: Lot, prime: number): RCtx {
   const boarded = lot.abandoned || lot.damaged || lot.scorched;
@@ -130,7 +137,7 @@ export function buildCapeCodCottage(lot: Lot): void {
   const v0 = -hv * 0.68, v1 = hv * 0.24;
   const wall = wc(pick([rgb('#e8e4da'), rgb('#c8c2b4'), rgb('#b8c6ce'), rgb('#d6c6a8')], rr(1)));
   const trim = wc(rgb('#f4f1ea'));
-  const roof = wc(rgb('#535962'));
+  const roof = wc(pick([rgb('#8a5a44'), rgb('#5c7288'), rgb('#7b6a58')], rr(3)));
   const doorCol = wc(pick([rgb('#8c2d2d'), rgb('#386854'), rgb('#3a5a82')], rr(2)));
 
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 1, {
@@ -163,6 +170,14 @@ export function buildCapeCodCottage(lot: Lot): void {
     f.tree(-hu * 0.66, hv * 0.56, 0.68, 0.18, false, Y0);
     if (!boarded) bench(f, hu * 0.5, hv * 0.54, true, Y0);
   });
+  // cottage garden inside the picket fence
+  if (!boarded) {
+    for (const k of [-1, 1]) {
+      flowerPatch(f, k * hu * 0.42, v1 + 0.05, 0.055, k < 0 ? ROSE : MARIGOLD, LEAF);
+      shrub(f, k * 0.11, v1 + 0.045, 0.028, wc(BOX_HEDGE));
+    }
+    cropBed(f, hu * 0.24, hv * 0.46, hu * 0.72, hv * 0.72, wc(rgb('#7a5838')), LEAF, 3);
+  }
 }
 
 /** 2. Alpine A-Frame Chalet: dramatic steep triangular timber roof, glazed gable prow, upper balcony & hearth chimney. */
@@ -173,7 +188,7 @@ export function buildAFrameChalet(lot: Lot): void {
   const v0 = -hv * 0.68, v1 = hv * 0.28;
   const baseH = 0.045;
   const timber = wc(pick([rgb('#725036'), rgb('#845c3a'), rgb('#644730')], rr(1)));
-  const roofCol = wc(pick([rgb('#485866'), rgb('#6e4434'), rgb('#4a6050')], rr(2)));
+  const roofCol = wc(pick([rgb('#4f7494'), rgb('#9a5038'), rgb('#4e7c58')], rr(2)));
   const deckCol = wc(rgb('#a47c52'));
   const trimCol = wc(rgb('#e6dfd0'));
 
@@ -245,7 +260,7 @@ export function buildSaltboxColonial(lot: Lot): void {
   const vFront = hv * 0.3, vMid = -hv * 0.14, vBack = -hv * 0.68;
   const wall = wc(pick([rgb('#dcd5c4'), rgb('#b8c2be'), rgb('#c9a679'), rgb('#d6c6b2')], rr(1)));
   const trim = wc(rgb('#f2eee4'));
-  const roof = wc(rgb('#58534d'));
+  const roof = wc(rgb('#88503c'));
 
   // 2-storey front block + 1-storey rear lean-to (separated cleanly so inner faces never z-fight)
   const frontTop = windowedBlock(f, u0, vMid + 0.012, u1, vFront, Y0, 2, {
@@ -284,6 +299,13 @@ export function buildSaltboxColonial(lot: Lot): void {
     pad(f, -0.05, vFront + 0.01, 0.05, hv - 0.03, wc(rgb('#aba395')), Y0, 0.004);
     f.tree(hu * 0.66, hv * 0.62, 0.65, 0.18, false, Y0);
   });
+  // flagged walk, herb beds and a flower border
+  stepStones(f, 0, vFront + 0.03, 0, hv - 0.04, 6, wc(rgb('#cfc7b6')), 0.026);
+  if (!boarded) {
+    cropBed(f, -hu * 0.74, hv * 0.46, -hu * 0.2, hv * 0.8, wc(rgb('#7a5838')), LEAF, 4);
+    for (const k of [-1, 1]) flowerPatch(f, k * hu * 0.45, vFront + 0.05, 0.05, k < 0 ? LAVENDER : ROSE, LEAF);
+    for (let i = 0; i < 3; i++) shrub(f, hu * (0.3 + i * 0.18), hv * 0.82, 0.026, wc(BOX_HEDGE));
+  }
 }
 
 /** 4. Santa Fe Adobe Casita: warm ochre stepped parapet stucco, protruding timber vigas, turquoise portal & courtyard wall. */
@@ -359,16 +381,22 @@ export function buildAdobePuebloHome(lot: Lot): void {
     fence(f, -hu * 0.78, v1 + 0.18, hu * 0.78, hv - 0.05, 0.044, adobe, 0.18, Y0);
     if (!boarded) bench(f, -hu * 0.5, hv * 0.56, true, Y0);
   });
+  // flagstones to the portal, desert planting inside the adobe wall
+  stepStones(f, 0, v1 + 0.04, 0, hv - 0.06, 5, wc(rgb('#dcc8a0')), 0.028);
+  if (!boarded) {
+    for (const k of [-1, 1]) flowerPatch(f, k * hu * 0.55, hv * 0.62, 0.05, rgb('#d8583c'), rgb('#7f9a5a'));
+    shrub(f, hu * 0.3, hv * 0.72, 0.03, wc(rgb('#6f9268')), 0.07);
+  }
 }
 
 /** 5. Kyoto Timber Machiya: dark cedar lattice facade, overlapping tiled eaves (hisashi), stone lantern & pebble court. */
 export function buildJapaneseMachiya(lot: Lot): void {
-  const { f, hu, hv, activeLit, wc, seed } = mkCtx(lot, 131);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b968d')), 0, Y0);
+  const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 131);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#bfb49c')), 0, Y0);
   const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.74, v1 = hv * 0.42;
   const cedar = wc(rgb('#5e4a3b'));
   const plaster = wc(rgb('#e8e2d4'));
-  const tile = wc(rgb('#4a5460'));
+  const tile = wc(rgb('#586c80'));
   const eaveTrim = wc(rgb('#d8d0be'));
 
   const h1 = FLOOR_H * 0.96;
@@ -401,6 +429,12 @@ export function buildJapaneseMachiya(lot: Lot): void {
     f.cyl(f.b.s, hu * 0.58, Y0, hv * 0.68, 0.018, 0.055, wc(rgb('#88847c')), 6);
     f.tree(-hu * 0.6, hv * 0.68, 0.52, 0.15, false, Y0);
   });
+  // moss garden with raked gravel and stepping stones
+  groundRect(f, -hu + 0.07, v1 + 0.1, -hu * 0.2, hv - 0.06, wc(rgb('#6f8f4a')), 1);
+  groundRect(f, hu * 0.22, v1 + 0.1, hu - 0.07, hv - 0.06, wc(rgb('#e0d8c0')), 1);
+  for (let i = 0; i < 3; i++) groundRect(f, hu * 0.24, v1 + 0.13 + i * 0.075, hu - 0.09, v1 + 0.145 + i * 0.075, wc(rgb('#cbc0a4')), 3);
+  stepStones(f, 0, v1 + 0.09, 0, hv - 0.03, 5, wc(rgb('#8c8a82')), 0.028);
+  if (!boarded) for (let i = 0; i < 3; i++) shrub(f, -hu * (0.34 + i * 0.16), hv * (0.6 + (i % 2) * 0.16), 0.028, wc(shade(BOX_HEDGE, 0.95 + i * 0.1)));
 }
 
 /** 6. Nordic Grass-Roof Cabin: red-ochre timber walls, crisp white trim, lush turf roof & firewood veranda. */
@@ -465,6 +499,11 @@ export function buildNordicSodCottage(lot: Lot): void {
     f.tree(hu * 0.66, -hv * 0.62, 0.6, 0.19, true, Y0);
     if (!boarded) bench(f, hu * 0.35, v1 + 0.09, true, Y0 + 0.022);
   });
+  // worn path to the steps, meadow flowers in the yard
+  groundPath(f, 0, porchV1 + 0.05, 0, hv - 0.03, 0.08, wc(rgb('#c4b08a')));
+  if (!boarded) {
+    for (const [pu, pv, col] of [[-0.42, 0.7, DAISY], [0.4, 0.74, MARIGOLD], [-0.16, 0.82, LAVENDER], [0.82, 0.18, DAISY]] as const) flowerPatch(f, pu * hu, pv * hv, 0.05, col, LEAF);
+  }
 }
 
 /** 7. Queen Anne Turret House: pastel clapboard, wrap-around veranda, octagonal corner witch-hat turret. */
@@ -474,7 +513,7 @@ export function buildVictorianQueenAnne(lot: Lot): void {
   const u0 = -hu * 0.7, u1 = hu * 0.72, v0 = -hv * 0.68, v1 = hv * 0.28;
   const wall = wc(pick([rgb('#d4a6b4'), rgb('#9ab8ae'), rgb('#dec48c'), rgb('#a4b4cf'), rgb('#c9a490')], rr(1)));
   const trim = wc(rgb('#f4efe4'));
-  const roof = wc(rgb('#47505a'));
+  const roof = wc(rgb('#7c4a5c'));
 
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 2, {
     wall,
@@ -501,6 +540,14 @@ export function buildVictorianQueenAnne(lot: Lot): void {
     }
     fence(f, -hu + 0.04, hv * 0.44, hu - 0.04, hv - 0.04, 0.034, trim, 0.16, Y0);
   });
+  // front walk and rose borders along the veranda
+  groundPath(f, -hu * 0.18, v1 + 0.15, 0, hv - 0.04, 0.08, wc(rgb('#cfc2ac')));
+  if (!boarded) {
+    for (const k of [-1, 1]) {
+      flowerPatch(f, k * hu * 0.5 - 0.04, v1 + 0.2, 0.055, k < 0 ? ROSE : DAISY, LEAF);
+      shrub(f, k * hu * 0.78, hv * 0.62, 0.034, wc(BOX_HEDGE));
+    }
+  }
 }
 
 /** 8. Mid-Century Split-Level Home: staggered two-height low-pitch roofs, clerestory ribbon windows & carport. */
@@ -510,7 +557,7 @@ export function buildMidCenturySplitLevel(lot: Lot): void {
   const cream = wc(rgb('#ebe6da'));
   const cedar = wc(rgb('#9b6b43'));
   const accent = wc(pick([rgb('#d46a44'), rgb('#3a8a88'), rgb('#d8a63c'), rgb('#4c749e')], rr(1)));
-  const roof = wc(rgb('#525860'));
+  const roof = wc(rgb('#8a7a68'));
 
   // Left 2-level split wing + crisp white fascia rim + framed skylight
   const lu0 = -hu * 0.8, lu1 = hu * 0.06, lv0 = -hv * 0.68, lv1 = hv * 0.24;
@@ -547,6 +594,12 @@ export function buildMidCenturySplitLevel(lot: Lot): void {
     if (!boarded) car(f, (ru0 + ru1) * 0.5, hv * 0.62, false, accent, Y0 + 0.004);
     f.tree(-hu * 0.64, hv * 0.62, 0.6, 0.16, false, Y0);
   });
+  // flagstones to the door and a planted rock bed
+  stepStones(f, (lu0 + lu1) * 0.5, lv1 + 0.11, (lu0 + lu1) * 0.5, hv - 0.04, 4, wc(rgb('#dcd4c2')), 0.03);
+  if (!boarded) {
+    for (let i = 0; i < 3; i++) shrub(f, -hu * 0.78 + i * 0.07, lv1 + 0.06, 0.028, wc(shade(BOX_HEDGE, 0.9 + i * 0.12)));
+    flowerPatch(f, -hu * 0.22, hv * 0.7, 0.06, MARIGOLD, LEAF);
+  }
 }
 
 /** 9. Coastal Veranda Beach House: elevated timber pilings, breezy turquoise siding, wrap sun deck & tin hip roof. */
@@ -594,15 +647,22 @@ export function buildCoastalStiltBungalow(lot: Lot): void {
     f.tree(-hu * 0.68, hv * 0.68, 0.56, 0.16, false, Y0);
     f.tree(hu * 0.68, hv * 0.66, 0.52, 0.15, false, Y0);
   });
+  // boardwalk to the steps, dune grass and beach towels
+  groundPath(f, 0, v1 + 0.15, 0, hv - 0.03, 0.09, wc(rgb('#bd9a6c')));
+  if (!boarded) {
+    for (let i = 0; i < 6; i++) shrub(f, (i % 2 ? 1 : -1) * (hu - 0.09 - (i % 3) * 0.04), -hv * 0.5 + i * hv * 0.2, 0.022, wc(rgb('#a4ac5c')), 0.055);
+    groundRect(f, -hu * 0.51, hv * 0.62, -hu * 0.43, hv * 0.84, wc(rgb('#d8583c')), 2);
+    groundRect(f, hu * 0.38, hv * 0.62, hu * 0.46, hv * 0.84, wc(rgb('#2f8aa0')), 2);
+  }
 }
 
 /** 10. Modern Courtyard Atrium Home: minimalist limestone-and-cedar U-pavilion wrapping a lit reflecting pool. */
 export function buildCourtyardAtriumHouse(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 157);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b8b3a8')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#d2c4a6')), 0, Y0);
   const stone = wc(rgb('#e6e0d4'));
   const cedar = wc(rgb('#8c613c'));
-  const darkRoof = wc(rgb('#4c525a'));
+  const darkRoof = wc(rgb('#a2907a'));
 
   const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.78, v1 = hv * 0.66;
   const hMain = FLOOR_H * 1.3;
@@ -651,6 +711,10 @@ export function buildCourtyardAtriumHouse(lot: Lot): void {
       lampPost(f, hu * 0.72, hv - 0.06, Y0, 0.08, activeLit > 0);
     }
   });
+  // planted borders beside the pool and a flagged entry
+  groundRect(f, u0 + wingW + 0.012, pv0, pu0 - 0.02, pv1, wc(rgb('#6c9648')), 1);
+  groundRect(f, pu1 + 0.02, pv0, u1 - wingW - 0.012, pv1, wc(rgb('#6c9648')), 1);
+  stepStones(f, 0, v1, 0, hv - 0.03, 4, wc(rgb('#efe8d8')), 0.03);
 }
 
 // ============================================================================
@@ -660,13 +724,13 @@ export function buildCourtyardAtriumHouse(lot: Lot): void {
 /** 11. Amsterdam Neck-Gable Canal House: narrow paired brick facades with white stepped/neck gables & hoisting beam. */
 export function buildAmsterdamCanalHouse(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 163);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c867e')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b09c86')), 0, Y0);
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.76, v1 = hv * 0.62;
   const midU = (u0 + u1) * 0.5;
   const brickA = wc(pick([rgb('#984836'), rgb('#685248'), rgb('#8c543e'), rgb('#4c6054')], rr(1)));
   const brickB = wc(pick([rgb('#7e493c'), rgb('#505e56'), rgb('#a45842'), rgb('#62524c')], rr(2)));
   const trim = wc(rgb('#f0ebe0'));
-  const roof = wc(rgb('#525a64'));
+  const roof = wc(rgb('#934c3c'));
 
   const topA = windowedBlock(f, u0, v0, midU - 0.006, v1, Y0, 3, {
     wall: brickA, trim, roof, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false,
@@ -719,16 +783,19 @@ export function buildAmsterdamCanalHouse(lot: Lot): void {
     emitFrontageProp(f, midU, hv - 0.06, Y0, 'rack', wc(rgb('#4a535e')));
     if (!boarded) lampPost(f, u0 + 0.06, hv - 0.06, Y0, 0.085, activeLit > 0);
   });
+  // brick canal-side paving bands and tulip tubs
+  groundRect(f, -hu + 0.03, hv - 0.1, hu - 0.03, hv - 0.075, wc(rgb('#8c5a48')), 1);
+  if (!boarded) for (const [cu, col] of [[cA, ROSE], [cB, MARIGOLD]] as const) flowerPatch(f, cu + 0.085, v1 + 0.05, 0.035, col, LEAF);
 }
 
 /** 12. Georgian Cream Stucco Terrace: classical symmetrical cream bays, iron balconies & mansard attic. */
 export function buildLondonGeorgianTerrace(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 167);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b958c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#bcb09a')), 0, Y0);
   const u0 = -hu * 0.9, u1 = hu * 0.9, v0 = -hv * 0.72, v1 = hv * 0.56;
   const cream = wc(rgb('#ece4d0'));
   const rusticated = wc(rgb('#d8ceba'));
-  const slate = wc(rgb('#4e5662'));
+  const slate = wc(rgb('#56708a'));
   const iron = wc(rgb('#48505a'));
 
   plinth(f, u0, v0, u1, v1, Y0, 0.034, rusticated);
@@ -737,6 +804,8 @@ export function buildLondonGeorgianTerrace(lot: Lot): void {
   }, seed);
   cornice(f, u0, v0, u1, v1, topY + 0.002, wc(rgb('#f4efe4')), 0.018, 0.016);
   mansard(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, topY + 0.02, 0.085, slate, activeLit, seed + 11);
+  // warm leaded roof flat above the mansard
+  groundRect(f, u0 + 0.06, v0 + 0.06, u1 - 0.06, v1 - 0.06, wc(rgb('#a8967c')), 1, topY + 0.105);
   // Paired Georgian end-wall chimneys on mansard flanks
   f.box(f.b.s, u0 + 0.07, topY + 0.06, (v0 + v1) * 0.5, 0.038, 0.095, 0.056, wc(rgb('#a45a44')));
   f.box(f.b.s, u1 - 0.07, topY + 0.06, (v0 + v1) * 0.5, 0.038, 0.095, 0.056, wc(rgb('#a45a44')));
@@ -763,6 +832,9 @@ export function buildLondonGeorgianTerrace(lot: Lot): void {
     fence(f, u0, v1 + 0.12, u1, hv - 0.04, 0.038, iron, 0.16, Y0);
     if (!boarded) lampPost(f, hu * 0.76, hv - 0.06, Y0, 0.085, activeLit > 0);
   });
+  // chequered entry walk and clipped bay trees behind the railings
+  stepStones(f, 0, v1 + 0.13, 0, hv - 0.02, 4, wc(rgb('#f0ead8')), 0.04);
+  if (!boarded) for (const k of [-1, 1]) for (const d of [0.34, 0.6]) shrub(f, k * hu * d, v1 + 0.16, 0.028, wc(BOX_HEDGE), 0.06);
 }
 
 /** 13. Charleston Piazza Rowhouse: pastel stucco narrow house with double-tier side veranda piazzas & tin hip roof. */
@@ -771,7 +843,7 @@ export function buildCharlestonSingleHouse(lot: Lot): void {
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6b9452')), 0);
   const pastel = wc(pick([rgb('#e8c4c0'), rgb('#c8dfcf'), rgb('#f0dfb0'), rgb('#c4d4e4'), rgb('#e8cfb4')], rr(1)));
   const trim = wc(rgb('#f5f2ea'));
-  const tin = wc(rgb('#66747e'));
+  const tin = wc(rgb('#a8503e'));
 
   // Main narrow tall body on -u side + double-tiered side piazza veranda on +u side
   const u0 = -hu * 0.8, uMid = hu * 0.24, u1 = hu * 0.72;
@@ -819,21 +891,24 @@ export function buildCharlestonSingleHouse(lot: Lot): void {
     f.tree(hu * 0.56, hv * 0.72, 0.54, 0.16, false, Y0);
     if (!boarded) bench(f, -hu * 0.3, hv * 0.72, true, Y0);
   });
+  // brick garden walk with azaleas
+  groundPath(f, (uMid + u1) * 0.5, v1 + 0.02, (uMid + u1) * 0.5, hv - 0.03, 0.08, wc(rgb('#b0705a')));
+  if (!boarded) for (const [pu, col] of [[-0.62, ROSE], [-0.3, DAISY], [0.04, ROSE]] as const) flowerPatch(f, pu * hu, v1 + 0.06, 0.05, col, BOX_HEDGE);
 }
 
 /** 14. Montreal Spiral-Stair Duplex: red brick triplex row with curving exterior iron stairs & bracket cornice. */
 export function buildMontrealDuplexStair(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 179);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c8882')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b4a894')), 0, Y0);
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.74, v1 = hv * 0.42;
   const brick = wc(pick([rgb('#964234'), rgb('#864438'), rgb('#a8543a'), rgb('#7a5044')], rr(1)));
   const trim = wc(rgb('#d8d0c2'));
   const iron = wc(rgb('#48525e'));
 
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 3, {
-    wall: brick, trim, roof: wc(rgb('#525862')), lit: activeLit, boarded, parapet: true, clutter: false,
+    wall: brick, trim, roof: wc(rgb('#8f8272')), lit: activeLit, boarded, parapet: true, clutter: false,
   }, seed);
-  cornice(f, u0, v0, u1, v1, topY + 0.002, iron, 0.024, 0.024);
+  cornice(f, u0, v0, u1, v1, topY + 0.002, wc(rgb('#a8927a')), 0.024, 0.024);
   // 5th-facade stair bulkhead & twin brick chimneys
   f.rbox(f.b.s, -hu * 0.24, -hv * 0.42, hu * 0.24, -hv * 0.08, topY + 0.004, 0.068, brick, { top: iron });
   f.box(f.b.s, -hu * 0.56, topY + 0.004, -hv * 0.3, 0.034, 0.075, 0.034, brick);
@@ -853,6 +928,15 @@ export function buildMontrealDuplexStair(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, -hu * 0.76, hv - 0.06, Y0, 0.085, activeLit > 0);
   });
+  // little front gardens either side of the stair
+  for (const k of [-1, 1]) groundRect(f, k < 0 ? u0 : 0.2, v1 + 0.05, k < 0 ? -0.16 : u1, hv - 0.09, wc(rgb('#6c9648')), 1);
+  if (!boarded) {
+    for (const [pu, col] of [[-0.66, ROSE], [-0.38, MARIGOLD], [0.46, LAVENDER], [0.72, ROSE]] as const) flowerPatch(f, pu * hu, v1 + 0.14, 0.045, col, BOX_HEDGE);
+  }
+  // tar-beach roof: a timber deck, a parasol-red mat and herb boxes
+  groundRect(f, -hu * 0.62, hv * 0.02, hu * 0.1, v1 - 0.08, wc(rgb('#b4895a')), 1, topY + 0.028);
+  groundRect(f, -hu * 0.46, hv * 0.08, -hu * 0.22, v1 - 0.14, wc(rgb('#c8503c')), 3, topY + 0.028);
+  cropBed(f, hu * 0.24, hv * 0.04, hu * 0.7, v1 - 0.1, wc(rgb('#8c6642')), LEAF, 3, topY + 0.028);
 }
 
 /** 15. Scandinavian Gable Townhouses: rhythmic charcoal-and-pine steep gable townhomes with tall vertical glazing. */
@@ -862,8 +946,8 @@ export function buildScandiTimberRow(lot: Lot): void {
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.72, v1 = hv * 0.48;
   const gap = 0.024;
   const wUnit = (u1 - u0 - gap * 2) / 3;
-  const cols = [wc(rgb('#4e5862')), wc(rgb('#c89c68')), wc(rgb('#54646c'))];
-  const roofs = [wc(rgb('#4b535c')), wc(rgb('#58626c')), wc(rgb('#4f5962'))];
+  const cols = [wc(rgb('#e0d8c8')), wc(rgb('#d29c5c')), wc(rgb('#b85440'))];
+  const roofs = [wc(rgb('#9a4638')), wc(rgb('#4a6c80')), wc(rgb('#5a7458'))];
   const trimCol = wc(rgb('#e6dfd2'));
 
   const doorAccents = [wc(rgb('#c85a3a')), wc(rgb('#2e6c64')), wc(rgb('#c49038'))];
@@ -906,16 +990,21 @@ export function buildScandiTimberRow(lot: Lot): void {
     f.tree(-hu * 0.72, hv * 0.74, 0.48, 0.15, true, Y0);
     if (!boarded) bench(f, hu * 0.56, hv * 0.74, true, Y0);
   });
+  // planters and birch shrubs between the decks and the street
+  if (!boarded) {
+    for (let i = 0; i < 3; i++) flowerPatch(f, u0 + i * (wUnit + gap) + wUnit * 0.5, v1 + 0.19, 0.045, [MARIGOLD, DAISY, ROSE][i], LEAF);
+    for (const k of [-1, 1]) shrub(f, k * hu * 0.3, hv * 0.78, 0.03, wc(LEAF));
+  }
 }
 
 /** 16. Cobblestone Mews Carriage Homes: converted brick coach-houses with arched carriage bays & attic dormers. */
 export function buildMewsCarriageRow(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 191);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8b8378')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#ac9c86')), 0, Y0);
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.72, v1 = hv * 0.48;
   const brick = wc(pick([rgb('#a45a44'), rgb('#c8b698'), rgb('#8f523e')], rr(1)));
   const doorCol = wc(pick([rgb('#2a5c46'), rgb('#3a5e8a'), rgb('#8c2e32')], rr(2)));
-  const slate = wc(rgb('#484e56'));
+  const slate = wc(rgb('#7e564c'));
 
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 2, {
     wall: brick, trim: wc(rgb('#ece4d4')), roof: slate, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false,
@@ -934,6 +1023,9 @@ export function buildMewsCarriageRow(lot: Lot): void {
       car(f, hu * 0.36, hv * 0.72, true, wc(rgb('#3d5a73')), Y0);
     }
   });
+  // cobbled mews lane with a flower barrel by each arch
+  for (let i = 0; i < 9; i++) groundRect(f, -hu + 0.1 + i * ((2 * hu - 0.24) / 8), v1 + 0.05 + (i % 2) * 0.05, -hu + 0.135 + i * ((2 * hu - 0.24) / 8), v1 + 0.085 + (i % 2) * 0.05, wc(rgb('#968874')), 2);
+  if (!boarded) for (const k of [-1, 1]) flowerPatch(f, k * hu * 0.66, v1 + 0.035, 0.035, k < 0 ? ROSE : MARIGOLD, BOX_HEDGE);
 }
 
 // ============================================================================
@@ -985,7 +1077,7 @@ export function buildFrenchChateauManor(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c8bfa8')), 0, Y0);
   const lime = wc(rgb('#ebe4d4'));
   const trim = wc(rgb('#f6f2e8'));
-  const slate = wc(rgb('#4c5868'));
+  const slate = wc(rgb('#546c8c'));
 
   const u0 = -hu * 0.72, u1 = hu * 0.72, v0 = -hv * 0.68, v1 = hv * 0.18;
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, 2, {
@@ -1007,6 +1099,10 @@ export function buildFrenchChateauManor(lot: Lot): void {
     lawn(f, 0.14, hv * 0.34, hu * 0.76, hv - 0.06, wc(rgb('#588442')), Y0 + 0.004);
     if (!boarded) fountain(f, 0, hv * 0.56, 0.08, Y0 + 0.004, activeLit > 0);
   });
+  if (!boarded) for (const k of [-1, 1]) {
+    flowerPatch(f, k * hu * 0.34, hv * 0.52, 0.05, k < 0 ? ROSE : LAVENDER, BOX_HEDGE, Y0 + 0.012);
+    flowerPatch(f, k * hu * 0.58, hv * 0.72, 0.045, MARIGOLD, BOX_HEDGE, Y0 + 0.012);
+  }
 }
 
 /** 19. Balinese Resort Courtyard Villa: twin tiered dark-shingle pavilions around a glowing lap pool & lava-stone wall. */
@@ -1054,8 +1150,8 @@ export function buildBaliTropicalPavilion(lot: Lot): void {
 /** 20. Cantilevered Glass Cliff Villa: white-concrete upper box cantilevered over dark stone plinth & infinity pool. */
 export function buildCantileverCliffVilla(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 211);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#787a7c')), 0, Y0);
-  const slate = wc(rgb('#4d535c'));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b0a48e')), 0, Y0);
+  const slate = wc(rgb('#6c5c50'));
   const white = wc(rgb('#eef0f2'));
   const glass = wc(rgb('#527f96'));
 
@@ -1093,6 +1189,9 @@ export function buildCantileverCliffVilla(lot: Lot): void {
     }
     if (!boarded) car(f, -hu * 0.48, hv * 0.62, false, wc(rgb('#d8dde2')), Y0);
   });
+  // timber deck boards and boulder planting
+  stepStones(f, -hu * 0.2, hv * 0.3, -hu * 0.2, hv - 0.03, 5, wc(rgb('#d8d0bc')), 0.034);
+  if (!boarded) for (let i = 0; i < 4; i++) shrub(f, -hu * 0.86 + i * 0.075, hv * 0.82, 0.03, wc(shade(BOX_HEDGE, 0.9 + (i % 2) * 0.2)));
 }
 
 /** 21. Arts & Crafts Half-Timber Manor: sweeping clay-tile roof, projecting stone bay windows & clustered brick chimneys. */
@@ -1137,7 +1236,7 @@ export function buildEnglishArtsCraftsManor(lot: Lot): void {
 /** 22. Viennese Gemeindebau Courtyard: monumental warm terracotta perimeter block with arched courtyard portal. */
 export function buildViennaCourtyardBlock(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed, rr } = mkCtx(lot, 227);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9b958c')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#bcb09a')), 0, Y0);
   const stucco = wc(pick([rgb('#cf7c5e'), rgb('#d8a66e'), rgb('#c98c72'), rgb('#d8be8c')], rr(1)));
   const trim = wc(rgb('#efe6d4'));
   const roof = wc(rgb('#8e4432'));
@@ -1169,9 +1268,9 @@ export function buildViennaCourtyardBlock(lot: Lot): void {
 /** 23. Stepped Concrete Terrace Flats: ziggurat-stepped concrete & timber balcony tiers with planted sky-terraces. */
 export function buildBrutalistTerraceFlats(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 229);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c8d8e')), 0, Y0);
-  const conc = wc(rgb('#b8b4aa'));
-  const timber = wc(rgb('#966840'));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b8ac96')), 0, Y0);
+  const conc = wc(rgb('#cbbfa8'));
+  const timber = wc(rgb('#a8704a'));
   const planter = wc(rgb('#558442'));
 
   const tiers = lot.level >= 3 ? 5 : 4;
@@ -1182,7 +1281,7 @@ export function buildBrutalistTerraceFlats(lot: Lot): void {
     const vBack = -hv * (0.82 - t * 0.04);
     const tu0 = -hu * 0.86 + insetU, tu1 = hu * 0.86 - insetU;
     const h = FLOOR_H * 1.15;
-    f.rbox(f.b.s, tu0, vBack, tu1, vFront, y, h, t % 2 === 0 ? conc : shade(conc, 0.94), { top: wc(rgb('#787a7c')) });
+    f.rbox(f.b.s, tu0, vBack, tu1, vFront, y, h, t % 2 === 0 ? conc : shade(conc, 0.94), { top: wc(rgb('#a89478')) });
     // Continuous warm cedar terrace balustrade & greenery on each step
     f.rbox(f.b.s, tu0 + 0.01, vFront + 0.004, tu1 - 0.01, vFront + 0.036, y + 0.004, 0.028, timber);
     windowsAround(f, tu0, vBack, tu1, vFront, [y + 0.034], seed + t * 23, { lit: activeLit, winH: 0.048 });
@@ -1197,13 +1296,16 @@ export function buildBrutalistTerraceFlats(lot: Lot): void {
   const topVFront = hv * (0.7 - (tiers - 1) * 0.16);
   const topVBack = -hv * (0.82 - (tiers - 1) * 0.04);
   parapet(f, -hu * 0.85 + topInsetU, topVBack + 0.01, hu * 0.85 - topInsetU, topVFront - 0.01, y + 0.002, 0.022, 0.014, conc);
-  f.rbox(f.b.s, -hu * 0.28, -hv * 0.56, hu * 0.28, -hv * 0.22, y + 0.002, 0.06, conc, { top: wc(rgb('#6e747a')) });
+  f.rbox(f.b.s, -hu * 0.28, -hv * 0.56, hu * 0.28, -hv * 0.22, y + 0.002, 0.06, conc, { top: wc(rgb('#8a7a64')) });
   porchLantern(f, 0, hv * 0.72, Y0 + 0.08, activeLit);
 
   detail(f, () => {
     if (!boarded) bench(f, -hu * 0.45, hv * 0.84, true, Y0);
     f.tree(hu * 0.68, hv * 0.82, 0.5, 0.15, false, Y0);
   });
+  // flower boxes on the entry level and a paved walk
+  stepStones(f, 0, hv * 0.76, 0, hv - 0.02, 3, wc(rgb('#e2dac6')), 0.05);
+  if (!boarded) for (const [pu, col] of [[-0.66, ROSE], [-0.24, MARIGOLD], [0.34, LAVENDER]] as const) flowerPatch(f, pu * hu, hv * 0.79, 0.04, col, BOX_HEDGE);
 }
 
 /** 24. Riviera Arch-Balcony Apartments: coral & cream mid-rise with recessed arched balconies, striped shades & roof pergola. */
@@ -1249,9 +1351,9 @@ export function buildMediterraneanBalconyFlats(lot: Lot): void {
 /** 25. Cross-Laminated Timber Mid-Rise: warm glulam-framed mid-rise with staggered timber loggias & solar greenhouse crown. */
 export function buildNordicMassTimberTower(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 239);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#aba89f')), 0, Y0);
-  const pine = wc(rgb('#cfa06c'));
-  const charcoal = wc(rgb('#4b5560'));
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c6b99e')), 0, Y0);
+  const pine = wc(rgb('#e0b478'));
+  const charcoal = wc(rgb('#76604c'));
   const glass = dayGlassTint(wc(rgb('#5a869c')), WARM_LIT, activeLit > 0, 0.15);
 
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.78, v1 = hv * 0.64;
@@ -1272,7 +1374,7 @@ export function buildNordicMassTimberTower(lot: Lot): void {
   // Rooftop glass solar greenhouse conservatory with opaque timber ridge frame
   const ghY = topY + 0.005;
   f.rbox(f.b.g, -hu * 0.44, -hv * 0.42, hu * 0.44, hv * 0.28, ghY, 0.088, glass, { e: activeLit > 0 ? 0.48 : 0 });
-  f.prismU(f.b.s, -hu * 0.45, hu * 0.45, -hv * 0.43, hv * 0.29, ghY + 0.09, 0.052, charcoal, pine);
+  f.prismU(f.b.s, -hu * 0.45, hu * 0.45, -hv * 0.43, hv * 0.29, ghY + 0.09, 0.052, wc(rgb('#5f8c74')), pine);
   f.rbox(f.b.s, -hu * 0.46, -hv * 0.08, hu * 0.46, -hv * 0.05, ghY + 0.138, 0.014, pine);
   porchLantern(f, 0, v1 + 0.016, Y0 + FLOOR_H * 0.85, activeLit);
 
@@ -1285,7 +1387,7 @@ export function buildNordicMassTimberTower(lot: Lot): void {
 /** 26. Biophilic Sky-Garden Tower: sculpted white high-rise with double-height vegetated sky-balcony pockets & glass crown. */
 export function buildBioTowerApartments(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 241);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b8bcc0')), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#cfc4aa')), 0, Y0);
   const white = wc(rgb('#eff2f5'));
   const glass = wc(rgb('#53849c'));
   const leaf = wc(rgb('#4d8842'));
@@ -1326,6 +1428,12 @@ export function buildBioTowerApartments(lot: Lot): void {
     f.tree(hu * 0.72, hv * 0.82, 0.48, 0.16, false, Y0);
     if (!boarded) lampPost(f, 0, hv - 0.05, Y0, 0.09, activeLit > 0);
   });
+  // sedum and blossom on the crown roof
+  {
+    const ry = y + 0.119;
+    groundRect(f, crownU0 + 0.055, crownV0 + 0.055, crownU1 - 0.055, crownV1 - 0.055, leaf, 1, ry);
+    if (!boarded) for (const [pu, col] of [[-0.3, MARIGOLD], [0.28, ROSE]] as const) flowerPatch(f, pu * hu, (crownV0 + crownV1) * 0.5, 0.05, col, LEAF, ry);
+  }
 }
 
 /** 27. Pacific Northwest Cedar Pavilion: deep overhanging shed roofs, exposed glulam beams & river-stone hearth. */
@@ -1334,7 +1442,7 @@ export function buildPacificNorthwestModern(lot: Lot): void {
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#527c44')), 0);
   const cedar = wc(rgb('#9b6b42'));
   const stone = wc(rgb('#848078'));
-  const roof = wc(rgb('#4d555e'));
+  const roof = wc(rgb('#54745e'));
   const glass = dayGlassTint(wc(rgb('#547e94')), WARM_LIT, activeLit > 0, 0.15);
 
   const u0 = -hu * 0.76, u1 = hu * 0.76, v0 = -hv * 0.68, v1 = hv * 0.26;
@@ -1387,6 +1495,9 @@ export function buildPacificNorthwestModern(lot: Lot): void {
     f.tree(hu * 0.7, hv * 0.6, 0.62, 0.21, true, Y0);
     if (!boarded) bench(f, 0, v1 + 0.1, true, Y0 + 0.02);
   });
+  // gravel walk and ferns among the firs
+  groundPath(f, 0, v1 + 0.205, 0, hv - 0.02, 0.1, wc(rgb('#c0b498')));
+  if (!boarded) for (let i = 0; i < 6; i++) shrub(f, (i < 3 ? -1 : 1) * (hu * 0.22 + (i % 3) * 0.075), hv * 0.66 + (i % 2) * 0.05, 0.03, wc(shade(rgb('#5f9a48'), 0.9 + (i % 3) * 0.12)), 0.035);
 }
 
 /** 28. Savannah Iron-Stoop Rowhouse: warm brick & tabby stucco twin facades with elevated double-branch garden stoops. */
@@ -1396,7 +1507,7 @@ export function buildSavannahFederalRow(lot: Lot): void {
   const brick = wc(pick([rgb('#b26c56'), rgb('#c8b698'), rgb('#a86452'), rgb('#d6c6a8')], rr(1)));
   const trim = wc(rgb('#f2ece0'));
   const iron = wc(rgb('#4a535e'));
-  const roof = wc(rgb('#525b64'));
+  const roof = wc(rgb('#5f8c7c'));
 
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.72, v1 = hv * 0.44;
   // Raised rusticated basement plinth
@@ -1419,6 +1530,11 @@ export function buildSavannahFederalRow(lot: Lot): void {
     fence(f, u0, v1 + 0.18, u1, hv - 0.04, 0.04, iron, 0.24, Y0);
     if (!boarded) lampPost(f, -hu * 0.74, hv - 0.06, Y0, 0.085, activeLit > 0);
   });
+  // garden beds either side of the stoop
+  if (!boarded) for (const k of [-1, 1]) {
+    flowerPatch(f, k * hu * 0.45, v1 + 0.09, 0.055, k < 0 ? ROSE : DAISY, BOX_HEDGE);
+    flowerPatch(f, k * hu * 0.7, v1 + 0.09, 0.045, LAVENDER, BOX_HEDGE);
+  }
 }
 
 /** 29. Malibu Curved-Glass Ocean Villa: stepped white stucco decks, curved lounge glass bay & turquoise lap pool. */

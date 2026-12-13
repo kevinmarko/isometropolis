@@ -37,6 +37,7 @@ import {
   weatherCol,
   windowRows,
 } from './kit.ts';
+import { yardPaint, yardShrub } from './industrial.ts';
 
 interface Ctx {
   f: Frame;
@@ -305,7 +306,7 @@ export function buildDairyFarm(lot: Lot): void {
 
   // twin silos behind the paddock, against the back fence
   const glassLined = era >= 4 && r(614) < 0.6;
-  const siloCol = wc(glassLined ? rgb('#2e4266') : P.concrete[2]);
+  const siloCol = wc(glassLined ? rgb('#3f74a8') : P.concrete[2]);
   const capCol = wc(glassLined ? P.white : P.steel);
   const R = 0.052;
   const siloH = 0.3 + (era >= 4 ? 0.06 : 0) + r(615) * 0.04;
@@ -454,6 +455,11 @@ export function buildOrchard(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed } = ctx(lot, 71);
   const { hu, hv, r, era, season } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn), 0, Y0);
+  // worn cart track from the packing shed to the road, and bee-friendly flowers beside it
+  yardPaint(f, hu - 0.13, -hv + 0.24, hu - 0.065, hv - 0.035, Y0, wc(rgb('#c4a876')));
+  detail(f, () => {
+    for (let i = 0; i < 3; i++) yardShrub(f, -hu + 0.07 + i * 0.075, hv - 0.04, Y0, 0.024, wc(rgb(i === 1 ? '#e8b93c' : '#e58aa8')));
+  });
 
   // farmhouse and packing shed along the back
   const wall = wc(era <= 2 ? P.stucco[1] : era === 3 ? pick(P.bricks, r(681)) : r(682) < 0.6 ? P.white : P.stucco[3]);
@@ -571,6 +577,10 @@ export function buildVineyard(lot: Lot): void {
       f.cyl(m, cu, Y0, vv0 + 0.004, 0.004, 0.046, P.wood, 3, 0);
       f.cyl(m, cu, Y0, vv1 - 0.004, 0.004, 0.046, P.wood, 3, 0);
     }
+  });
+  // a rose bush at the head of every third row, as vintners do
+  detail(f, () => {
+    for (let i = 0; i < nRows; i += 3) yardShrub(f, vu0 + (i + 0.5) * step, vv1 + 0.022, Y0, 0.022, wc(rgb('#d9546a')));
   });
   // cypresses along the right edge of the house yard
   if (!boarded) {

@@ -42,6 +42,7 @@ import {
   lotMetrics,
   rectRing,
 } from './shared.ts';
+import { nordicPlaza, nordicYard } from './dressing.ts';
 
 const NYHAVN_PALETTE: RGB[] = [
   rgb('#d99b38'), // Nyhavn ochre yellow
@@ -57,7 +58,7 @@ const DARK_PINE = rgb('#5b412c');
 const DANISH_BRICK = rgb('#9c4435');
 const COPPER_PATINA = rgb('#5d9a86');
 const TERRACOTTA_TILE = rgb('#b25238');
-const NORDIC_SLATE = rgb('#546270');
+const NORDIC_SLATE = rgb('#6f8398');
 const NORDIC_SPRUCE = rgb('#d2a874');
 const NORDIC_GLASS = rgb('#6288a6');
 const NORRA_CONCRETE = rgb('#b9b1a5');
@@ -126,6 +127,7 @@ export function buildNordicNyhavnHouse(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.08, on);
   });
+  nordicYard(lot);
 }
 
 /** Scandinavian Funkis White Villa (Stockholm/Oslo): crisp white modernist cube, corner ribbon windows & pine deck. */
@@ -156,6 +158,7 @@ export function buildNordicFunkisVilla(lot: Lot): void {
   });
   // Rooftop subtle solar panel tilt
   f.box(s, (uSplit + u1) * 0.5, y2 + 0.004, 0, Math.max(0.08, (u1 - uSplit) * 0.45), 0.014, Math.max(0.08, d * 0.36), wc(rgb('#2a3b52')));
+  nordicYard(lot);
 }
 
 /** Norwegian Turf-Roof Timber Cabin / Villa: warm honey-log Nordic villa topped with a framed living green turf roof! */
@@ -241,6 +244,7 @@ export function buildNordicTurfTimber(lot: Lot): void {
     chimneyStack(f, bu0 + Math.min(0.14, du * 0.25), bv0 + dv * 0.28, roofTop - 0.04, 0.075, wc(rgb('#6e7075')));
     if (!boarded) lampPost(f, bu1 - 0.02, hv - 0.04, 0.01, 0.075, on);
   });
+  nordicYard(lot);
 }
 
 /** Nordic Corner Fika Bakery & Café: ochre/sage Scandinavian storefront with striped awning & standing-seam roof. */
@@ -281,6 +285,7 @@ export function buildNordicFikaCafe(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, u0 + 0.04, hv - 0.04, 0.01, 0.08, on);
   });
+  nordicYard(lot);
 }
 
 // ================================================================== MEDIUM DENSITY (D2)
@@ -333,6 +338,7 @@ export function buildNordicBrickKarre(lot: Lot): void {
     undefined,
     on ? 0.72 : 0
   );
+  nordicYard(lot);
 }
 
 /** BIG / Ørestad Stepped Green-Terrace Block: dramatically descending cascading sedum-and-spruce Nordic housing! */
@@ -383,6 +389,7 @@ export function buildNordicSteppedTerrace(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.08, on);
   });
+  nordicYard(lot);
 }
 
 /** Scandinavian Waterfront Glass-and-Spruce Office: sleek dark-slate piers, blue glazing & exposed warm timber fins. */
@@ -427,6 +434,7 @@ export function buildNordicWaterfrontOffice(lot: Lot): void {
   const pD = d * 0.48;
   f.box(s, 0, yTop + 0.003, -d * 0.08, pW, 0.075, pD, spruce, { top: sedum });
   emitRoofFrame(f, s, -pW * 0.5, -d * 0.08 - pD * 0.5, pW * 0.5, -d * 0.08 + pD * 0.5, yTop + 0.080, 0.012, 0.012, spruce, wc(FUNKIS_WHITE));
+  nordicYard(lot);
 }
 
 /** Bergen Bryggen Stepped-Timber Merchant Row: twin contrasting steep-gabled Nordic timber warehouses! */
@@ -458,6 +466,7 @@ export function buildNordicBryggenRow(lot: Lot): void {
   detail(f, () => {
     if (!boarded) lampPost(f, u1 - 0.04, hv - 0.04, 0.01, 0.08, on);
   });
+  nordicYard(lot);
 }
 
 // ================================================================== HIGH DENSITY (D3 — AGE 3 SKYSCRAPERS)
@@ -479,6 +488,7 @@ export function buildNordicNorraTornen(lot: Lot): void {
   const glass = wc(NORRA_GLASS);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   // Core structural tower shaft (watertight!) studded with alternating cantilevered OMA pixel cubes!
   const coreHw = w * 0.31;
@@ -558,6 +568,7 @@ export function buildNordicSaraKulturhus(lot: Lot): void {
   const sedum = wc(TURF_GREEN);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   // 1. Broad 4-story cultural hall podium (theater, art gallery & library) with framed sedum roof terrace
   const pH = Math.max(0.24, 0.28 * heightScale);
@@ -642,6 +653,7 @@ export function buildNordicLighthouseAarhus(lot: Lot): void {
   const blue = wc(LIGHTHOUSE_BLUE);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, 0.01);
+  nordicPlaza(lot.f, lot.hu, lot.hv);
 
   // Rounded-rhombus wave-prow footprint (8-point sleek nautical bow pointing toward +u / +v!)
   const prowRing = (rx: number, rz: number, cx = 0, cz = 0): Pt2[] => [

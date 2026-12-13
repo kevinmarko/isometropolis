@@ -343,7 +343,7 @@ export function buildGasworks(lot: Lot): void {
 /* Coal-fired power station                                                                    */
 /* ------------------------------------------------------------------------------------------ */
 const COAL_BRICK: RGB[] = ['#8e4a36', '#9a5a42', '#7f4434', '#a0644a'].map(rgb);
-const STATION_CLAD: RGB[] = ['#9aa3a8', '#8c979e', '#a8a49a', '#7f8c94'].map(rgb);
+const STATION_CLAD: RGB[] = ['#a8b4ba', '#b98a6a', '#c2b6a0', '#8ea2b0'].map(rgb);
 const COAL = rgb('#2b2a2b');
 const COOLING = rgb('#cfcac0');
 
@@ -374,7 +374,7 @@ export function buildCoalStation(lot: Lot): void {
   const c = ctx(lot, 101);
   const { f, s, m, boarded, lit, wc, seed } = c;
   const { hu, hv, r, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a99f8b')), 0, 0.008);
   const y0 = 0.008;
   const wide = hu >= 0.9, deep = hv >= 0.9;
   const brickEra = era <= 3;

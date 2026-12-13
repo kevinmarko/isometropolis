@@ -60,6 +60,7 @@ import {
   windowRows,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import { roofEdge } from './civicKit.ts';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Shared helpers                                                                              */
@@ -119,6 +120,25 @@ const POMPEII = rgb('#9e3a2c');
 const COPPER = rgb('#c27a45');
 const NEON: RGB[] = ['#ff5ad0', '#5ae8ff', '#ffd45a', '#8aff7a'].map(rgb);
 const SKY_METAL = rgb('#cfd6e0');
+
+/**
+ * Ground dressing: irregular six-sided patches painted just above the pad (grass tufts, worn earth). Each spot is
+ * [u, v, half width, half depth], u / v as fractions of the lot half-size; spots must not overlap. Near-only.
+ */
+function ground(c: Ctx, col: RGB, spots: ReadonlyArray<readonly [number, number, number, number]>): void {
+  const y = Y0 + 0.0025;
+  const tone = c.wc(col);
+  for (const [fu, fv, a, b] of spots) {
+    const u = fu * c.hu, v = fv * c.hv;
+    const west: V3 = [u - a, y, v], east: V3 = [u + a, y, v - b * 0.15];
+    c.f.quad(c.s, west, [u - a * 0.45, y, v + b], [u + a * 0.55, y, v + b * 0.7], east, tone);
+    c.f.quad(c.s, west, east, [u + a * 0.4, y, v - b], [u - a * 0.6, y, v - b * 0.75], tone);
+  }
+}
+
+const GRASS = rgb('#88994c');
+const DRY_GRASS = rgb('#ab9759');
+const TRAIL = rgb('#b59c6b');
 
 /** Lamp / lantern body: steady incandescent emissive (e = 2.88) when powered, dull glass otherwise. Outside detail(). */
 function lamp(c: Ctx, u: number, y: number, v: number, sz: number, col: RGB = WARM, e = 2.88): void {
@@ -258,6 +278,11 @@ export function buildBarterRing(lot: Lot): void {
   // two torches at the open front
   torch(c, -0.1, hv - 0.09);
   torch(c, 0.1, hv - 0.09);
+  detail(f, () => {
+    ground(c, GRASS, [[-0.72, -0.74, 0.07, 0.045], [0.76, -0.68, 0.055, 0.04], [-0.78, 0.66, 0.06, 0.04], [0.68, 0.74, 0.075, 0.05]]);
+    ground(c, DRY_GRASS, [[-0.5, -0.82, 0.045, 0.03], [0.5, -0.82, 0.05, 0.032], [-0.82, -0.3, 0.035, 0.05], [0.84, 0.22, 0.035, 0.05], [-0.48, 0.82, 0.05, 0.03]]);
+    ground(c, TRAIL, [[0, 0.5, 0.03, 0.045], [0.04, 0.68, 0.035, 0.045], [-0.01, 0.86, 0.04, 0.04]]);
+  });
 }
 
 /** Era 1 trading post: raised log store on stilts, trade counter under a hide awning, fur bales and crates. */
@@ -295,6 +320,11 @@ export function buildTradingPost(lot: Lot): void {
     }
     cargoCrates(f, u1 + 0.02, v0 + 0.06, Y0, c.seed, { count: 3, scale: 0.7 });
     basket(c, u0 - 0.03, v1 + 0.08, pick(PRODUCE, rr(c, 445, 2)));
+  });
+  detail(f, () => {
+    ground(c, GRASS, [[-0.76, 0.72, 0.075, 0.05], [0.74, 0.78, 0.06, 0.04], [0.8, 0.3, 0.035, 0.055], [-0.82, 0.2, 0.035, 0.06]]);
+    ground(c, DRY_GRASS, [[-0.46, 0.84, 0.05, 0.03], [0.42, 0.56, 0.055, 0.035], [-0.6, 0.48, 0.045, 0.03]]);
+    ground(c, TRAIL, [[0, 0.66, 0.045, 0.05], [0.08, 0.86, 0.05, 0.035]]);
   });
 }
 
@@ -340,6 +370,10 @@ export function buildStoa(lot: Lot): void {
   lamp(c, u0 + 0.04, Y0 + 0.06, hv - 0.06, 0.016, FIRE);
   f.box(s, u0 + 0.04, Y0, hv - 0.06, 0.012, 0.06, 0.012, wc(P.steelDark));
   void boarded;
+  detail(f, () => {
+    // a mosaic band across the agora
+    for (let i = 0; i < 7; i++) f.flat(s, hu * (-0.62 + i * 0.19), hv * 0.82, hu * (-0.53 + i * 0.19), hv * 0.9, Y0 + 0.0025, wc(i % 2 ? P.terracotta : rgb('#4f7a8c')));
+  });
 }
 
 /** Era 2 macellum: three ranges of tabernae round a paved court, a gate on the street and a round tholos. */
@@ -449,6 +483,10 @@ export function buildMarketCross(lot: Lot): void {
       const su = u0 + 0.015 + ((i + 0.5) / (n - 1)) * (u1 - u0 - 0.03);
       f.box(s, su, Y0, (v0 + v1) / 2 + 0.04, 0.07, 0.028, 0.04, wc(P.woodLight), { top: wc(pick(PRODUCE, hash01(c.seed, i, 448))) });
     }
+  });
+  detail(f, () => {
+    // a brick-banded market square with a paved walk out to the street
+    roofEdge(f, -hu * 0.86, v1 + 0.08, hu * 0.86, hv * 0.9, Y0 + 0.0025, 0.022, wc(rgb('#a8604a')));
   });
 }
 
@@ -754,6 +792,10 @@ export function buildStrongTower(lot: Lot): void {
   torch(c, -0.05, wv1 + 0.02, 0.07);
   torch(c, 0.05, wv1 + 0.02, 0.07);
   if (!boarded) detail(f, () => cargoCrates(f, hu0 + 0.03, hv1 + 0.05, Y0, c.seed, { count: 2, scale: 0.6, barrels: true }));
+  detail(f, () => {
+    ground(c, TRAIL, [[0, 0.62, 0.035, 0.05], [-0.1, 0.4, 0.04, 0.05], [-0.22, 0.16, 0.035, 0.045]]);
+    ground(c, GRASS, [[-0.74, 0.5, 0.05, 0.05], [0.62, -0.68, 0.07, 0.045], [0.36, -0.54, 0.045, 0.03], [-0.66, 0.24, 0.035, 0.035]]);
+  });
 }
 
 /** Era 2–3 money-changers' loggia: bankers' tables under a colonnade (era 2) or arcade (era 3), strongroom behind. */
@@ -766,7 +808,7 @@ export function buildMoneyChanger(lot: Lot): void {
   const vb = v0 + (v1 - v0) * 0.48;
   const wall = wc(roman ? pick([P.stucco[1], P.stucco[4]], rr(c, 443)) : pick(P.limestone, rr(c, 443)));
   const trim = wc(P.limestone[2]);
-  const roof = wc(roman ? P.terracotta : P.slate);
+  const roof = wc(roman ? P.terracotta : rgb('#5f9180'));
   const H = FLOOR_H * 1.7;
   // strongroom with small barred windows
   f.rbox(s, u0, v0, u1, vb, Y0, H, wall);
@@ -890,6 +932,11 @@ export function buildCrystalVault(lot: Lot): void {
     f.cyl(g, su, sy - 0.024, sv, 0.0005, 0.024, tint, 6, 0.018);
   }
   for (const t of [-1, 1]) lampPost(f, t * (hu - 0.08), hv - 0.06, Y0, 0.1, lit > 0);
+  detail(f, () => {
+    // an inlaid border round the plaza and a walk up to the portal
+    roofEdge(f, -hu * 0.86, -hv * 0.86, hu * 0.86, hv * 0.86, Y0 + 0.0025, 0.022, wc(rgb('#8d9cc8')));
+    f.flat(s, -0.04, cv + R * 1.45, 0.04, hv * 0.78, Y0 + 0.0025, wc(rgb('#a9bcdc')));
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -937,6 +984,12 @@ export function buildMeadHall(lot: Lot): void {
     f.box(s, u1 - 0.12, Y0, v1 + 0.09, 0.14, 0.02, 0.03, wc(P.wood));
     for (let k = 0; k < 2; k++) f.cyl(s, u1 - 0.03, Y0, v1 + 0.06 + k * 0.035, 0.014, 0.03, wc(P.wood), 6);
   });
+  detail(f, () => {
+    ground(c, TRAIL, [[0, 0.2, 0.035, 0.05], [0.03, 0.44, 0.04, 0.055], [-0.01, 0.68, 0.045, 0.055], [0.02, 0.88, 0.05, 0.035]]);
+    ground(c, GRASS, [[0.72, 0.74, 0.08, 0.055], [0.46, 0.86, 0.05, 0.03], [-0.74, 0.84, 0.07, 0.04], [-0.46, 0.8, 0.05, 0.035], [0.82, 0.36, 0.035, 0.055]]);
+    // herb and leek beds behind the ale bench
+    for (let k = 0; k < 4; k++) f.flat(s, hu * 0.28, hv * (0.34 + k * 0.085), hu * 0.62, hv * (0.375 + k * 0.085), Y0 + 0.0025, wc(k % 2 ? rgb('#6f9440') : rgb('#5f4a32')));
+  });
 }
 
 /** Era 1 round alehouse: thatched roundhouse with a porch, brewing fire and cauldron, a store roundhouse on big lots. */
@@ -974,6 +1027,12 @@ export function buildRoundAlehouse(lot: Lot): void {
     // log benches round the fire and ale jars by the porch
     for (const a of [0.4, 2.2, 4.2]) f.hcylU(s, fu + Math.cos(a) * 0.07 - 0.03, fu + Math.cos(a) * 0.07 + 0.03, fv + Math.sin(a) * 0.07, Y0 + 0.01, 0.01, wc(P.wood), 5, true);
     for (let k = 0; k < 3; k++) f.cyl(s, cu + 0.06 + k * 0.024, Y0, pv1 + 0.02, 0.01, 0.026, wc(P.terracotta), 6, 0.006);
+  });
+  detail(f, () => {
+    ground(c, TRAIL, [[-0.12, 0.6, 0.04, 0.05], [-0.1, 0.84, 0.05, 0.04]]);
+    ground(c, GRASS, [[-0.76, -0.72, 0.075, 0.05], [-0.8, -0.24, 0.035, 0.055], [0.1, -0.84, 0.06, 0.035], [0.82, 0.02, 0.035, 0.055], [0.62, 0.82, 0.07, 0.04]]);
+    // a fenced kitchen garden of furrows in the front corner
+    for (let k = 0; k < 5; k++) f.flat(s, -hu * 0.8, hv * (0.36 + k * 0.1), -hu * 0.36, hv * (0.405 + k * 0.1), Y0 + 0.0025, wc(k % 2 ? rgb('#6f9440') : rgb('#5f4a32')));
   });
 }
 
@@ -1024,7 +1083,7 @@ export function buildCoachingInn(lot: Lot): void {
   const fd = Math.min(0.2, hv * 0.42), vF0 = v1 - fd;
   const wall = wc(era <= 2 ? pick([P.stucco[0], P.stucco[4]], rr(c, 443)) : era === 3 ? pick([P.stucco[3], P.oldTown[2]], rr(c, 443)) : pick(P.bricks, rr(c, 443)));
   const trim = wc(era === 3 ? P.timber : P.limestone[1]);
-  const roof = wc(era <= 2 ? P.terracotta : era === 3 ? P.terracottaDark : P.slate);
+  const roof = wc(era <= 2 ? P.terracotta : era === 3 ? P.terracottaDark : rgb('#5f83a3'));
   const H = FLOOR_H * 2.05, aw = 0.045, aH = FLOOR_H * 1.1;
   // front range: two blocks either side of a real carriage passage, bridged above it
   f.rbox(s, u0, vF0, -aw, v1, Y0, H, wall);
@@ -1104,7 +1163,7 @@ export function buildPub(lot: Lot): void {
     });
   }
   const top = uy + uH;
-  pitchedRoof(f, u0 - jet, v0 - jet, u1 + jet, v1 + jet, top, Math.min(0.12, (v1 - v0) * 0.4), wc(old ? P.terracottaDark : P.slate), {
+  pitchedRoof(f, u0 - jet, v0 - jet, u1 + jet, v1 + jet, top, Math.min(0.12, (v1 - v0) * 0.4), wc(old ? P.terracottaDark : pick([rgb('#5f83a3'), rgb('#a4604a'), rgb('#5f8c78')], rr(c, 448))), {
     kind: old ? 'gable' : 'hip',
     ridgeU: true,
     overhang: 0.018,
@@ -1145,7 +1204,7 @@ export function buildBrewpub(lot: Lot): void {
   f.rbox(s, u0, v0, u1, vh, Y0, H, wall);
   windowRows(f, u0, v0, u1, vh, 1, [Y0 + 0.04], c.seed, { bays: 3, wFrac: 0.5, winH: H * 0.5, lit, noFloors: true, warm: true });
   if (future) f.barrelU(s, u0, u1, v0, vh, Y0 + H, 0.06, wc(SKY_METAL), 8, 0, shade(wall, 0.95));
-  else pitchedRoof(f, u0, v0, u1, vh, Y0 + H, 0.08, wc(rgb('#5f6670')), { kind: 'gable', ridgeU: true, overhang: 0.012, gableWall: wall });
+  else pitchedRoof(f, u0, v0, u1, vh, Y0 + H, 0.08, wc(rgb('#5f8c7a')), { kind: 'gable', ridgeU: true, overhang: 0.012, gableWall: wall });
   // glass tank room in front of the hall: frame, glass walls, flat roof, tanks rising through it
   const tH = FLOOR_H * 1.05, tv1 = v1;
   for (const [pu, pv] of [[u0 + 0.008, tv1 - 0.008], [u1 - 0.008, tv1 - 0.008]]) f.box(m, pu, Y0, pv, 0.012, tH, 0.012, P.steelDark);

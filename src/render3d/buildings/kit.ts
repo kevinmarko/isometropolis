@@ -14,6 +14,7 @@ import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer, seaso
 import type { WorldState } from '../../sim/engine.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { smokeTag } from '../smoke.ts';
+import { stratifiedIndex } from './spatialVariety.ts';
 
 export { rgb, shade, mix, FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile };
 export type { RGB, V3 };
@@ -131,13 +132,105 @@ export const P = {
   hvac: rgb('#b9bcbf'),
   red: rgb('#b8382f'),
   yellow: rgb('#e2b23a'),
-  awnings: ['#2e7d4f', '#b02e2e', '#2a4a8c', '#c0662a', '#5a3d6e', '#2f7d7d'].map(rgb),
+  awnings: ['#229a55', '#d63a30', '#2c63c4', '#ea7a1c', '#8c48ac', '#119c97'].map(rgb),
   containers: ['#b8442f', '#2f5f9c', '#d0822f', '#3d8a52', '#e0ddd5', '#2f8a8a', '#8c3a5a', '#c9b23a'].map(rgb),
   cars: ['#c43a31', '#e8e6e0', '#2f4a7a', '#3a3d42', '#c9a23a', '#6b7a8a', '#8a2f2f'].map(rgb),
 };
 
 export function pick<T>(arr: T[], h: number): T {
   return arr[Math.min(arr.length - 1, Math.floor(h * arr.length))];
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* City colour grade                                                                           */
+/*                                                                                             */
+/* Most designs are authored in cream, white, beige and grey, so from the play camera whole    */
+/* blocks read as one pale mass. Every large pale surface that goes through `Frame` takes a    */
+/* per-building hue: walls keep their value and gain a colour, flat roofs and lot pads get a   */
+/* coloured covering. Colour only (no geometry), solid batch only (windows, glass and night    */
+/* glow are untouched), saturated colours (brick, tile, copper, awnings) are left as authored. */
+/* ------------------------------------------------------------------------------------------ */
+/** Wall hues; the `null` slot keeps the authored cream / stone so streets still have a calm neighbour. */
+const WALL_HUES: (RGB | null)[] = [
+  rgb('#e8b866'), // honey
+  rgb('#e08b6c'), // coral
+  rgb('#94bb86'), // sage
+  null,
+  rgb('#86afd6'), // harbour blue
+  rgb('#f0d16c'), // butter
+  rgb('#cc7654'), // terracotta stucco
+  rgb('#dc9c9a'), // rose
+  rgb('#d99a4e'), // ochre
+  rgb('#7fbcb4'), // verdigris render
+];
+const ROOF_HUES: RGB[] = ['#c0603f', '#54769c', '#77975f', '#3f9883', '#cfa35c', '#a9544e', '#9c8c7a', '#c27f3c'].map(rgb);
+const GROUND_HUES: RGB[] = ['#b98a66', '#7ea454', '#c2a070', '#a97d68', '#8bab5c'].map(rgb);
+
+type GradeRole = 'wall' | 'roof' | 'ground';
+
+/** True for the pale, washed-out colours the grade may recolour (sRGB-ish value and relative chroma). */
+function isPaleNeutral(c: RGB, minValue: number, maxChroma: number): boolean {
+  const r = Math.sqrt(c[0]), g = Math.sqrt(c[1]), b = Math.sqrt(c[2]);
+  const hi = Math.max(r, g, b), lo = Math.min(r, g, b);
+  return hi > minValue && hi - lo < maxChroma * hi;
+}
+
+/** Above zero while a `keepColours` builder runs, so frames it creates itself (turned, lifted) are exempt too. */
+let keeping = 0;
+
+function gradeCol(cx: number, cz: number, col: RGB, role: GradeRole): RGB {
+  if (keeping > 0) return col;
+  const tx = Math.floor(cx), tz = Math.floor(cz);
+  if (role === 'wall') {
+    if (!isPaleNeutral(col, 0.62, 0.36)) return col;
+    const hue = WALL_HUES[stratifiedIndex(tx, tz, WALL_HUES.length, 1201)];
+    if (!hue) return col;
+    // keep the authored value (a touch lower so white blocks stop glaring), move the hue
+    const k = (lum(col) * 0.93) / lum(hue);
+    return mix(col, [Math.min(1, hue[0] * k), Math.min(1, hue[1] * k), Math.min(1, hue[2] * k)], 0.8);
+  }
+  if (role === 'roof') {
+    if (!isPaleNeutral(col, 0.4, 0.3)) return col;
+    const hue = ROOF_HUES[stratifiedIndex(tx, tz, ROOF_HUES.length, 1202)];
+    // lighter authored surfaces (field) stay lighter than darker ones (rim) on the same roof
+    const k = Math.max(0.62, Math.min(1.14, Math.sqrt(lum(col) / 0.38)));
+    return mix(col, shade(hue, k), 0.9);
+  }
+  if (!isPaleNeutral(col, 0.56, 0.34) || lum(col) > 0.72) return col; // painted lines stay white
+  const hue = GROUND_HUES[stratifiedIndex(tx, tz, GROUND_HUES.length, 1203)];
+  const k = Math.max(0.72, Math.min(1.08, Math.sqrt(lum(col) / 0.45)));
+  return mix(col, shade(hue, k), 0.82);
+}
+
+/** Wraps a builder whose colours are part of its identity (famous buildings, wonders, white hospitals). */
+export function keepColours(build: (lot: Lot) => void): (lot: Lot) => void {
+  return (lot: Lot): void => {
+    keeping++;
+    try {
+      build(lot);
+    } finally {
+      keeping--;
+    }
+  };
+}
+
+/** The city grade for a wall colour that will be emitted in pieces too small for `Frame` to recognise. */
+export function cityWall(f: Frame, col: RGB): RGB {
+  return f.plain ? col : gradeCol(f.cx, f.cz, col, 'wall');
+}
+
+/** The city grade for a roof lid that `Frame` does not see (metal slabs, hand-built fans). */
+export function cityRoof(f: Frame, col: RGB): RGB {
+  return f.plain ? col : gradeCol(f.cx, f.cz, col, 'roof');
+}
+
+/**
+ * Lot pads and paving versus roofs, by the height of the plane above the lot. Role depends on the
+ * plane and the colour only, never on the size of the piece: parts laid flush on one another in the
+ * same colour must still match after grading, or they flicker against each other.
+ */
+function flatRole(topY: number): GradeRole {
+  return topY < 0.07 ? 'ground' : 'roof';
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -148,6 +241,13 @@ export class Frame {
   readonly Uz: number;
   readonly Vx: number;
   readonly Vz: number;
+  /** Set for lots that must keep their authored colours (building sites: bare concrete and earth). */
+  plain = false;
+  /** The solid batch or one of its LOD children (some details are written straight into those). */
+  private isSolid(bat: GeoBatch): boolean {
+    const s = this.b.s;
+    return bat === s || bat === s.lodNear || bat === s.lodFar;
+  }
   constructor(
     public readonly b: Batches,
     public readonly cx: number,
@@ -182,7 +282,12 @@ export class Frame {
   }
   box(bat: GeoBatch, u: number, y: number, v: number, su: number, sy: number, sv: number, col: RGB, opts: { top?: RGB; noBottom?: boolean; e?: number; rotY?: number } = {}): void {
     const q = this.p(u, y, v);
-    bat.box(q[0], q[1], q[2], this.odd ? sv : su, sy, this.odd ? su : sv, col, { noBottom: true, ...opts });
+    let side = col, top = opts.top;
+    if (this.isSolid(bat) && !opts.e && !this.plain) {
+      side = gradeCol(this.cx, this.cz, col, 'wall');
+      top = gradeCol(this.cx, this.cz, top ?? col, flatRole(y + sy));
+    }
+    bat.box(q[0], q[1], q[2], this.odd ? sv : su, sy, this.odd ? su : sv, side, { noBottom: true, ...opts, top });
   }
   /** Box from local rect corners. */
   rbox(bat: GeoBatch, u0: number, v0: number, u1: number, v1: number, y: number, h: number, col: RGB, opts: { top?: RGB; e?: number } = {}): void {
@@ -200,7 +305,12 @@ export class Frame {
     const dst = bat.sink ?? bat;
     const start = dst.emis.length;
     const q = this.p(u, y, v);
-    bat.cylinder(q[0], q[1], q[2], r, h, col, seg, topR, cap);
+    let side = col, top = cap;
+    if (this.isSolid(bat) && !e && !this.plain) {
+      side = gradeCol(this.cx, this.cz, col, 'wall');
+      top = gradeCol(this.cx, this.cz, cap ?? col, flatRole(y + h));
+    }
+    bat.cylinder(q[0], q[1], q[2], r, h, side, seg, topR, top);
     if (e > 0) {
       for (let i = start; i < dst.emis.length; i++) dst.emis[i] = e;
       dst.useEmis = true;
@@ -217,6 +327,11 @@ export class Frame {
     }
   }
   quad(bat: GeoBatch, a: V3, b: V3, c: V3, d: V3, col: RGB, e = 0): void {
+    if (this.isSolid(bat) && !e && !this.plain) {
+      const yLo = Math.min(a[1], b[1], c[1], d[1]);
+      const dy = Math.max(a[1], b[1], c[1], d[1]) - yLo;
+      col = gradeCol(this.cx, this.cz, col, dy >= 0.004 ? 'wall' : flatRole(yLo));
+    }
     bat.quad(this.p(a[0], a[1], a[2]), this.p(b[0], b[1], b[2]), this.p(c[0], c[1], c[2]), this.p(d[0], d[1], d[2]), col, e);
   }
   tri(bat: GeoBatch, a: V3, b: V3, c: V3, col: RGB, e = 0): void {
@@ -2458,7 +2573,11 @@ export function decoCrown(f: Frame, u0: number, v0: number, u1: number, v1: numb
 
 const GLASS_SPANDREL = rgb('#3a444d');
 const GLASS_MULLION = rgb('#cfd6dc');
-const GLASS_BASE = rgb('#86a2b4');
+/** Curtain-wall glass, one hue per tower so neighbouring slabs are not the same grey-blue. */
+export const GLASS_TINTS: RGB[] = ['#4f9fca', '#35a69a', '#6c8fd2', '#c29a62', '#62ab84', '#86a2b4'].map(rgb);
+export function glassTint(cx: number, cz: number): RGB {
+  return GLASS_TINTS[stratifiedIndex(Math.floor(cx), Math.floor(cz), GLASS_TINTS.length, 1204)];
+}
 const GLASS_TOP = rgb('#c3d6e0');
 const GLASS_BOT = rgb('#667f93');
 
@@ -2473,7 +2592,7 @@ export function curtainTower(lot: Lot, u0: number, v0: number, u1: number, v1: n
   const boarded = !!o.boarded;
   const lit = boarded ? 0 : o.lit ?? lot.lit;
   const seed = o.seed ?? lot.tx * 37 + lot.ty;
-  const baseTint = tintCol(lot, GLASS_BASE, 170, 0.8);
+  const baseTint = tintCol(lot, glassTint(f.cx, f.cz), 170, 0.9);
   const tiers: [number, number][] = o.needle
     ? [[0.55, 1], [0.3, 0.72], [0.15, 0.46]]
     : o.setbacks
@@ -3094,6 +3213,7 @@ function emitOctPrism(
   const c = Math.max(0.01, Math.min(chamfer, (u1 - u0) * 0.28, (v1 - v0) * 0.28));
   const y1 = y + h;
   const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+  if (!f.plain && u1 - u0 > 0.1 && v1 - v0 > 0.1) topCol = gradeCol(f.cx, f.cz, topCol, 'roof'); // the lid is a fan of triangles
   const ring: [number, number][] = [
     [u0 + c, v1],
     [u1 - c, v1],

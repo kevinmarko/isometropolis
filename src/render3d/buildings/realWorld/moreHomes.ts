@@ -26,6 +26,7 @@ import {
   weatherCol,
   windowRows,
 } from '../kit.ts';
+import { flowerPatch } from '../homeVariants.ts';
 import type { RealWorldDesign } from './types.ts';
 
 const Y0 = 0.008;
@@ -197,11 +198,11 @@ function ringStrip(
 function buildGambleHouse(lot: Lot): void {
   const c = ctx(lot);
   const { f, s, hu, hv } = c;
-  const shingle = c.col('#7c523c');
+  const shingle = c.col('#a8704a');
   const darkTeak = c.col('#4e3628');
   const creamTrim = c.col('#ebe0cc');
   const stone = c.col('#8d867b');
-  const roof = c.col('#5a4b40');
+  const roof = c.col('#748256');
   const lawnCol = c.wc(P.lawn);
 
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, lawnCol);
@@ -286,6 +287,8 @@ function buildGambleHouse(lot: Lot): void {
       f.tree(Math.min(hu - 0.09, u1 + 0.06), -hv + 0.10, 0.48, c.rnd(13));
     }
   });
+  // front-yard colour
+  if (!c.boarded) for (const [u, v, bloom] of [[-hu * 0.62, hv - 0.075, '#f2c03c'], [hu * 0.62, hv - 0.075, '#e0607a'], [-hu * 0.4, hv - 0.075, '#f6f2e6']] as const) flowerPatch(f, u, v, 0.046, c.col(bloom), c.col('#3f7c35'));
 }
 
 /* ========================================================================================== */
@@ -298,7 +301,7 @@ function buildStahlHouse(lot: Lot): void {
   const travertine = c.col('#ddd4c3');
   const warmTimber = c.col('#b58458');
   const poolCol = c.boarded ? c.col('#5a676c') : c.col('#44bfd6');
-  const roofCol = c.col('#cfd2d6');
+  const roofCol = c.col('#e4d4b4');
 
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(P.lawn));
   const { u0, u1, v0, v1 } = houseBounds(hu, hv, 0.80, 0.66, 0.12);
@@ -357,6 +360,8 @@ function buildStahlHouse(lot: Lot): void {
     }
     porchLantern(c, rightU0 - 0.016, roofY - 0.016, v1 + 0.014, 0.014);
   });
+  // front-yard colour
+  if (!c.boarded) for (const [u, v, bloom] of [[-hu * 0.6, hv - 0.065, '#e8623c'], [hu * 0.6, hv - 0.065, '#a48ad8']] as const) flowerPatch(f, u, v, 0.046, c.col(bloom), c.col('#3f7c35'));
 }
 
 /* ========================================================================================== */
@@ -367,7 +372,7 @@ function buildTaosAdobe(lot: Lot): void {
   const { f, s, hu, hv } = c;
   const adobe = c.col('#cfa072');
   const adobeWarm = c.col('#c49061');
-  const roofEarth = c.col('#b58559');
+  const roofEarth = c.col('#cc9a68');
   const cedar = c.col('#593d28');
   const turquoise = c.col('#339fa8');
   const plazaCol = c.col('#cbb18e');
@@ -443,6 +448,8 @@ function buildTaosAdobe(lot: Lot): void {
     }
     porchLantern(c, doorU + 0.044, Y0 + 0.052, v1 + 0.008, 0.014);
   });
+  // front-yard colour
+  if (!c.boarded) for (const [u, v, bloom] of [[-hu * 0.6, hv - 0.08, '#d8583c'], [hu * 0.56, hv - 0.09, '#f2c03c'], [-hu * 0.3, hv - 0.075, '#a48ad8']] as const) flowerPatch(f, u, v, 0.046, c.col(bloom), c.col('#3f7c35'));
 }
 
 /* ========================================================================================== */
@@ -453,7 +460,7 @@ function buildCotswoldCottage(lot: Lot): void {
   const { f, s, hu, hv } = c;
   const honeyStone = c.col('#d4b98a');
   const warmStone = c.col('#c6a979');
-  const stoneSlate = c.col('#747065');
+  const stoneSlate = c.col('#a08a62');
   const oak = c.col('#574030');
   const cream = c.col('#eee8da');
   const doorCol = c.col('#335847');
@@ -532,6 +539,8 @@ function buildCotswoldCottage(lot: Lot): void {
       if (hu > 0.6) f.tree(hu - 0.09, hv - 0.11, 0.45, c.rnd(18));
     }
   });
+  // front-yard colour
+  if (!c.boarded) for (const [u, v, bloom] of [[-hu * 0.6, hv - 0.1, '#a48ad8'], [-hu * 0.36, hv - 0.1, '#e0607a'], [hu * 0.6, hv - 0.1, '#f2c03c']] as const) flowerPatch(f, u, v, 0.046, c.col(bloom), c.col('#3f7c35'));
 }
 
 /* ========================================================================================== */
@@ -542,8 +551,8 @@ function buildAlpineChalet(lot: Lot): void {
   const { f, s, hu, hv } = c;
   const stonePlinth = c.col('#e4dfd4');
   const larch = c.col('#a66f3f');
-  const darkTimber = c.col('#5d3e26');
-  const shingleRoof = c.col('#685648');
+  const darkTimber = c.col('#80522e');
+  const shingleRoof = c.col('#9a6044');
   const geranium = c.col('#d9383a');
 
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(P.lawn));
@@ -609,6 +618,8 @@ function buildAlpineChalet(lot: Lot): void {
       f.tree(hu - 0.09, -hv + 0.09, 0.52, c.rnd(22), true);
     }
   });
+  // front-yard colour
+  if (!c.boarded) for (const [u, v, bloom] of [[-hu * 0.62, hv - 0.075, '#e0607a'], [hu * 0.62, hv - 0.075, '#f6f2e6'], [hu * 0.4, hv - 0.075, '#a48ad8']] as const) flowerPatch(f, u, v, 0.046, c.col(bloom), c.col('#3f7c35'));
 }
 
 /* ========================================================================================== */
@@ -618,7 +629,7 @@ function buildQueenslander(lot: Lot): void {
   const c = ctx(lot);
   const { f, s, hu, hv } = c;
   const wallPalette = ['#f2eee4', '#dce6db', '#efe3c6', '#dae4ea'];
-  const roofPalette = ['#a64438', '#4c735c', '#6c7c88', '#b5563c'];
+  const roofPalette = ['#b0483a', '#4c8068', '#5c8aa4', '#c05e3e'];
   const wall = c.col(wallPalette[Math.floor(c.rnd(1) * wallPalette.length)]);
   const tinRoof = c.col(roofPalette[Math.floor(c.rnd(2) * roofPalette.length)]);
   const white = c.col('#f6f4ee');
@@ -705,6 +716,8 @@ function buildQueenslander(lot: Lot): void {
       f.tree(hu - 0.09, -hv + 0.09, 0.50, c.rnd(26));
     }
   });
+  // front-yard colour
+  if (!c.boarded) for (const [u, v, bloom] of [[-hu * 0.6, hv - 0.075, '#e8623c'], [hu * 0.6, hv - 0.075, '#e0607a']] as const) flowerPatch(f, u, v, 0.046, c.col(bloom), c.col('#3f7c35'));
 }
 
 /* ========================================================================================== */
@@ -872,7 +885,7 @@ function buildGeorgianBathTerrace(lot: Lot): void {
   const bathStone = c.col('#e4d2ad');
   const bathTrim = c.col('#efe2c5');
   const bathRust = c.col('#d4c099');
-  const slate = c.col('#576370');
+  const slate = c.col('#68869c');
   const iron = c.col('#272b30');
 
   // Front manicured Bath emerald lawn strip + stone paving + leafy rear garden
@@ -954,6 +967,8 @@ function buildGeorgianBathTerrace(lot: Lot): void {
       f.tree(0, (-hv + 0.05 + v0 - 0.04) * 0.5, 0.44, c.rnd(50));
     }
   });
+  // front-yard colour
+  if (!c.boarded) for (const [u, v, bloom] of [[-hu * 0.62, hv - 0.056, '#e0607a'], [-hu * 0.2, hv - 0.056, '#f6f2e6'], [hu * 0.2, hv - 0.056, '#a48ad8'], [hu * 0.62, hv - 0.056, '#f2c03c']] as const) flowerPatch(f, u, v, 0.046, c.col(bloom), c.col('#3f7c35'));
 }
 
 /* ========================================================================================== */
@@ -965,7 +980,7 @@ function buildFrenchQuarterCreole(lot: Lot): void {
   const walls = ['#d99b6a', '#c96f56', '#e0b878', '#cf8972', '#d7be96'];
   const shutterCol = c.col('#27543e');
   const iron = c.col('#252a2e');
-  const slateRoof = c.col('#59626b');
+  const slateRoof = c.col('#4f7f80');
   const clayRoof = c.col('#a85038');
 
   const v1 = hv - 0.13;
@@ -1275,7 +1290,7 @@ function buildFujianTulou(lot: Lot): void {
   const { f, s, hu, hv } = c;
   const rammedEarth = c.col('#c69d6d');
   const earthBase = c.col('#8d8174');
-  const clayRoof = c.col('#4e555e');
+  const clayRoof = c.col('#7c6a62');
   const darkWood = c.col('#5a3d29');
   const redLantern = rgb('#ff8652');
 
@@ -1349,6 +1364,8 @@ function buildFujianTulou(lot: Lot): void {
       f.tree(hu - 0.09, -hv + 0.09, 0.46, c.rnd(72));
     }
   });
+  // front-yard colour
+  if (!c.boarded) for (const [u, v, bloom] of [[-hu + 0.1, hv - 0.09, '#e0607a'], [hu - 0.1, hv - 0.09, '#f2c03c']] as const) flowerPatch(f, u, v, 0.046, c.col(bloom), c.col('#3f7c35'));
 }
 
 /* ========================================================================================== */

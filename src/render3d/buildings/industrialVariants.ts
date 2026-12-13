@@ -54,7 +54,7 @@ import {
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
 import { harbourCrane } from './archetypes.ts';
-import { isOpenWaterSide, lorry, mooredBoat, plume, propLadder, propVent } from './industrial.ts';
+import { isOpenWaterSide, lorry, mooredBoat, plume, propLadder, propVent, yardDress } from './industrial.ts';
 
 interface Ctx {
   f: Frame;
@@ -487,7 +487,8 @@ const HUT_COLS: RGB[] = ['#9aa3a6', '#6f7f5a', '#a4553a', '#c9c1a8', '#5f7f8f'].
 export function buildQuonsetWorkshop(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed } = ctx(lot, 53);
   const { hu, hv, r } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(r(531) < 0.5 ? P.gravel : P.asphalt), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(r(531) < 0.5 ? rgb('#998a70') : rgb('#6b7078')), 0, 0.008);
+  yardDress(lot, true);
   const y0 = 0.008;
   const hw = Math.min(0.2, hu * 0.38);
   const v0 = -hv + 0.1, v1 = hv - 0.17;
@@ -566,7 +567,8 @@ const COWL_WHITE = rgb('#ece6d8');
 export function buildMaltings(lot: Lot): void {
   const { f, s, boarded, lit, wc, seed } = ctx(lot, 59);
   const { hu, hv, r, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 2 ? P.paving : P.asphalt), 0, 0.008);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 2 ? P.paving : rgb('#897c6c')), 0, 0.008);
+  yardDress(lot, true);
   const y0 = 0.008;
   const u0 = -hu + 0.07, u1 = hu - 0.07;
   const K = Math.min(0.3, (u1 - u0) * 0.36);

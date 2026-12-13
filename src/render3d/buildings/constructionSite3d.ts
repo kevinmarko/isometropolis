@@ -1863,6 +1863,7 @@ function buildLargeSite(lot: Lot, layout: ConstructionSiteLayout, pal: SitePalet
 /* Public entry point                                                                          */
 /* ------------------------------------------------------------------------------------------ */
 export function buildConstructionSite3D(lot: Lot): void {
+  lot.f.plain = true; // bare concrete and earth, not the finished city's colour grade
   const layout = computeConstructionLayout(
     lot.st,
     lot.w,

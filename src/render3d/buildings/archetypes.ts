@@ -62,7 +62,10 @@ import {
   gardenPool,
   lawn,
   emitFrontageProp,
+  glassTint,
+  cityRoof,
 } from './kit.ts';
+import { groundRect } from './homeVariants.ts';
 
 /** Steady architectural illuminated clock dial (e = 2.86, never neon-flickering) with bezel and hands. */
 function steadyClockFace(f: Frame, cu: number, cv: number, nu: number, nv: number, y: number, r: number, isLit: boolean): void {
@@ -131,7 +134,6 @@ function upperRow(base: number, shop: boolean, k: number): number {
 /* Glass curtain-wall office                                                                   */
 /* ------------------------------------------------------------------------------------------ */
 const CW_SPANDREL = rgb('#33404b');
-const CW_GLASS: RGB[] = [rgb('#7fa7b6'), rgb('#6f98ad'), rgb('#8fb4bf'), rgb('#7a9fb8')];
 const CW_TOP = rgb('#c6dbe2');
 const CW_BOT = rgb('#5f7d8c');
 const CW_FIN = rgb('#d9dfe3');
@@ -186,7 +188,7 @@ function curtainVolume(
     }
   }
   // slim aluminium crown band
-  f.rbox(f.b.m, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, y + h - 0.012, 0.014, CW_FIN);
+  f.rbox(f.b.m, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, y + h - 0.012, 0.014, CW_FIN, { top: cityRoof(f, P.flatRoof[2]) });
   return y + h;
 }
 
@@ -206,7 +208,7 @@ export function buildGlassOffice(lot: Lot): void {
   const floors = Math.max(7, Math.min(20, Math.round(7 + 12 * core), 6 + level * 3 + density * 2 + (area >= 4 ? 4 : 0)));
   const u0 = -hu + MARGIN + 0.02, u1 = hu - MARGIN - 0.02, v0 = -hv + MARGIN + 0.02, v1 = hv - MARGIN - 0.02;
   const seed = lot.tx * 59 + lot.ty * 7;
-  const tint = tintCol(lot, pick(CW_GLASS, r(410)), 411, 0.9);
+  const tint = tintCol(lot, glassTint(f.cx, f.cz), 411, 0.95);
 
   // 1. Lobby: dark recessed glass box under an overhanging slab carried on pilotis
   const lobbyH = FLOOR_H * 1.6;
@@ -316,7 +318,7 @@ export function buildGlassOffice(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 /* Brick warehouse converted to lofts                                                          */
 /* ------------------------------------------------------------------------------------------ */
-const LOFT_BRICK: RGB[] = [rgb('#8f4a35'), rgb('#7d4030'), rgb('#9a5a3e'), rgb('#86503a'), rgb('#6f3c2e')];
+const LOFT_BRICK: RGB[] = [rgb('#b0603f'), rgb('#9e5238'), rgb('#bd7248'), rgb('#a86646'), rgb('#965040')];
 const LOFT_TRIM = rgb('#d8cbb2');
 const LOFT_IRON = rgb('#2f3438');
 const GHOST_SIGN = rgb('#e6dcc4');
@@ -348,9 +350,9 @@ export function buildLoftWarehouse(lot: Lot): void {
   const penthouse = !boarded && r(424) < 0.4;
 
   // massing + stone base course + corbelled brick cornice
-  f.rbox(s, u0, v0, u1, v1, y0, H, wall, { top: shade(wall, 0.7) });
+  f.rbox(s, u0, v0, u1, v1, y0, H - 0.002, wall, { top: shade(wall, 0.7) }); // 2 mm under the cornice top: no coplanar roof
   f.rbox(s, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, y0, 0.035, wc(shade(P.limestone[3], 0.86)));
-  f.rbox(s, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, y0 + H - 0.03, 0.03, shade(wall, 0.82), { top: shade(wall, 0.75) });
+  f.rbox(s, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, y0 + H - 0.03, 0.03, shade(wall, 0.82), { top: wc(rgb('#a8927c')) });
   // floor string courses every two floors (warehouse floor plates)
   for (let k = 2; k < floors; k += 2) {
     f.rbox(s, u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004, y0 + k * fh - 0.004, 0.008, shade(wall, 0.86));
@@ -384,7 +386,7 @@ export function buildLoftWarehouse(lot: Lot): void {
   const teeth = Math.max(2, Math.round((sv1 - sv0) / 0.13));
   const tw = (sv1 - sv0) / teeth;
   const toothH = 0.06;
-  const roofCol = wc(rgb('#5b5f63'));
+  const roofCol = wc(rgb('#6e909c'));
   for (let i = 0; i < teeth; i++) {
     const a = sv0 + i * tw, b = a + tw;
     // sloped roof plane rising toward +v, vertical glazed face at +v
@@ -478,7 +480,7 @@ export function buildLoftWarehouse(lot: Lot): void {
 /* Corrugated-metal port shed                                                                  */
 /* ------------------------------------------------------------------------------------------ */
 const SHED_COLS: RGB[] = [rgb('#5f8f96'), rgb('#a4553a'), rgb('#8d969c'), rgb('#4f7396'), rgb('#cfc6b0'), rgb('#6f8a5c')];
-const SHED_BRICK = rgb('#8a4634');
+const SHED_BRICK = rgb('#b06244');
 const BUMPER_Y = rgb('#e0b030');
 
 /**
@@ -496,7 +498,7 @@ export function buildCorrugatedShed(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, 0.008);
   const u0 = -hu + 0.06, u1 = hu - 0.06, v0 = -hv + 0.06, v1 = hv - 0.2;
   const metal = wc(tintCol(lot, pick(SHED_COLS, r(430)), 431, 0.9));
-  const roofCol = wc(shade(pick(SHED_COLS, r(432)), 0.8));
+  const roofCol = wc(shade(pick(SHED_COLS, r(432)), 0.96));
   const y0 = 0.008;
   const plinthH = 0.04;
   const H = FLOOR_H * 2.1;
@@ -721,10 +723,12 @@ export function marinaPontoons(lot: Lot, d: number, reach = 0.62): void {
 /* ------------------------------------------------------------------------------------------ */
 /* Empty zoned lot (replaces the 2D "cracked ground" zone pad in 3D; AD5 / review bug 7)       */
 /* ------------------------------------------------------------------------------------------ */
-const LOT_GRAVEL = rgb('#a59a86');
-const LOT_TRACK = rgb('#8f8572');
+const LOT_GRAVEL = rgb('#bda577');
+const LOT_TRACK = rgb('#9c8258');
 const LOT_MOWN: [RGB, RGB] = [rgb('#6f9a44'), rgb('#7ea84e')];
-const LOT_WEEDS: RGB[] = [rgb('#6b8f3a'), rgb('#7d9a45'), rgb('#5f8a3a')];
+const LOT_WEEDS: RGB[] = [rgb('#6b9a3a'), rgb('#8ab04a'), rgb('#5f9a3a'), rgb('#d8b83c')];
+const LOT_DIRT = rgb('#97764c');
+const LOT_HOARDING: Record<string, RGB> = { commercial: rgb('#c89458'), industrial: rgb('#b8b2a2') };
 const ZONE_SIGN: Record<string, RGB> = { residential: rgb('#4f8a55'), commercial: rgb('#3f6f9a'), industrial: rgb('#c0862e') };
 const SIGN_BOARD = rgb('#f2efe6');
 const PICKET = rgb('#ece6d6');
@@ -1230,6 +1234,11 @@ export function buildEmptyLot(lot: Lot): void {
     // tyre tracks: two darker strips running in from the street
     const tu = (r(1803) - 0.5) * 0.3;
     for (const du of [-0.05, 0.05]) f.flat(s, tu + du - 0.016, v0 + 0.08, tu + du + 0.016, v1 - 0.01, 0.008, LOT_TRACK);
+    // grass coming through and a patch of turned earth
+    groundRect(f, u0 + 0.07, v0 + 0.08, u0 + 0.25, v0 + 0.2, LOT_WEEDS[0], 2);
+    groundRect(f, u0 + 0.1, v0 + 0.17, u0 + 0.19, v0 + 0.27, LOT_WEEDS[1], 3);
+    groundRect(f, u1 - 0.3, v1 - 0.27, u1 - 0.1, v1 - 0.13, LOT_DIRT, 4);
+    groundRect(f, u1 - 0.18, v0 + 0.3, u1 - 0.07, v0 + 0.42, LOT_WEEDS[0], 5);
     detail(f, () => {
       for (let i = 0; i < 5; i++) {
         const wu = u0 + 0.05 + r(1810 + i) * (u1 - u0 - 0.1), wv = v0 + 0.05 + r(1820 + i) * (v1 - v0 - 0.1);
@@ -1264,7 +1273,7 @@ export function buildEmptyLot(lot: Lot): void {
         f.rbox(s, a0, b0, a1, b1, 0.006, 0.006, fc);
         f.rbox(s, a0, b0, a1, b1, 0.024, 0.006, fc);
       } else {
-        f.rbox(f.b.m, a0, b0, a1, b1, 0.006, fh, mix(MESH, LOT_GRAVEL, 0.35));
+        f.rbox(s, a0, b0, a1, b1, 0.006, fh, LOT_HOARDING[zone ?? ''] ?? mix(MESH, LOT_GRAVEL, 0.35));
       }
     };
     const post = (pu: number, pv: number): void => f.box(f.b.m, pu, 0.006, pv, 0.01, fh + 0.006, 0.01, picket ? shade(PICKET, 0.92) : P.steelDark);
@@ -1596,7 +1605,7 @@ export function buildPodiumTower(lot: Lot): void {
     shop: true, awning: null, cornice: true, parapet: true, clutter: false,
   }, seed);
   arcadeFront(f, u0, u1, v1, 0.008, FLOOR_H * 1.5 - 0.03, 0.05, Math.max(3, Math.round((u1 - u0) / 0.16)), shade(stone, 1.02), wc(P.limestone[1]));
-  const tint = tintCol(lot, pick(CW_GLASS, r(1933)), 1934, 0.9);
+  const tint = tintCol(lot, glassTint(f.cx, f.cz), 1934, 0.95);
   const tFl = floors - 3;
   const tiers = tFl >= 12 ? [0.55, 0.28, 0.17] : [0.65, 0.35];
   const insets = [0.08, 0.15, 0.21];
@@ -1953,7 +1962,7 @@ export function buildFinOffice(lot: Lot): void {
 /* AD5 round 4: Prairie-style villa                                                            */
 /* ------------------------------------------------------------------------------------------ */
 const PRAIRIE_BRICK: RGB[] = ['#b5774a', '#c9a27a', '#a8643f', '#d8b98a', '#9b5a3c'].map(rgb);
-const PRAIRIE_ROOF: RGB[] = ['#5f7a5a', '#4f5862', '#5a6a58', '#a24d38', '#6b5a4a', '#46525c'].map(rgb);
+const PRAIRIE_ROOF: RGB[] = ['#6a8a5c', '#8c5a44', '#5f7c72', '#b0563c', '#84684a', '#8a7a54'].map(rgb);
 
 /**
  * Prairie School villa: a long, low composition of a two-storey centre and single-storey wings, all
@@ -2134,6 +2143,7 @@ export function buildDiner(lot: Lot): void {
   // plinth then body: centre box + full round ends (16-gons; no axis-aligned faces, so no coplanar sides)
   f.rbox(s, -L / 2 - 0.01, vc - R - 0.01, L / 2 + 0.01, vc + R + 0.01, 0.008, 0.008, wc(P.concrete[2]));
   const roofTop = shade(steel, 1.06);
+  groundRect(f, -L / 2 - 0.07, vc - R - 0.06, L / 2 + 0.07, vc + R + 0.11, wc(rgb('#d9bd92')), 2);
   f.rbox(s, a0, vc - R, a1, vc + R, y0, H, steel, { top: roofTop });
   for (const eu of [a0, a1]) f.cyl(s, eu, y0, vc, R, H, steel, 16, R, roofTop);
   // enamel stripe band under the windows and a thinner one above
@@ -2525,7 +2535,7 @@ const BRONZE_DECO = rgb('#8a6a3a');
 /* ------------------------------------------------------------------------------------------ */
 /* AD5 round 4: Brutalist office                                                               */
 /* ------------------------------------------------------------------------------------------ */
-const RAW_CONCRETE: RGB[] = ['#8f8b83', '#9a958b', '#857f76', '#948c80'].map(rgb);
+const RAW_CONCRETE: RGB[] = ['#b4ac9c', '#c0b6a2', '#aaa08e', '#b8ac98'].map(rgb);
 
 /**
  * Brutalist office (5–9 storeys): board-marked concrete in three bands that each cantilever further

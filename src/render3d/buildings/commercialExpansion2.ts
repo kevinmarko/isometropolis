@@ -48,6 +48,7 @@ import {
   type Lot,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import { paint, signBoard, stripes } from './civicKit.ts';
 import { dayGlassTint, emitStrut, COOL_LIT, WARM_LIT } from './world/shared.ts';
 import type { ComIndVariantEntry } from './commercialIndustrialVariants.ts';
 
@@ -138,7 +139,7 @@ export function buildParisianCornerBrasserie(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c4bba8')), 0, Y0);
   const stone = wc(rgb('#ece3d0'));
   const trim = wc(rgb('#dfd4be'));
-  const slate = wc(rgb('#525d6b'));
+  const slate = wc(rgb('#6b87a3'));
   const burgundy = wc(rgb('#8c2c38'));
   const brass = wc(rgb('#c9a452'));
   const glass = dayGlassTint(wc(rgb('#547b92')), WARM_LIT, activeLit > 0, 0.15);
@@ -497,6 +498,11 @@ export function buildRetroChromeRoadsideDiner(lot: Lot): void {
       emitFrontageProp(f, -hu * 0.76, hv * 0.68, Y0, 'bench', chrome);
     }
   });
+
+  detail(f, () => {
+    stripes(f, -hu * 0.7, hu * 0.5, v1 + 0.11, v1 + 0.19, Y0 + 0.0025, 6, 0.075, chrome);
+    signBoard(f, -hu * 0.45, v1, 0, 1, -0.1, 0.1, Y0 + 0.012, Y0 + 0.048, teal, chrome, 4, 0.006);
+  });
 }
 
 /** 7. Corner Spice & Dry-Goods Bazaar: sun-baked sandstone souk with twin vaulted bays & vibrant spice bins. */
@@ -569,7 +575,7 @@ export function buildCoveredFishmongerArcade(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#aeb4b8')), 0, Y0);
   const clapboard = wc(rgb('#6b8294'));
   const white = wc(rgb('#edeae2'));
-  const roofBlue = wc(rgb('#4d6072'));
+  const roofBlue = wc(rgb('#4d86a6'));
   const navy = wc(rgb('#385674'));
   const glass = dayGlassTint(wc(rgb('#6898ac')), WARM_LIT, activeLit > 0, 0.15);
 
@@ -683,7 +689,7 @@ export function buildVinylJazzListeningBar(lot: Lot): void {
   f.rbox(f.b.g, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, Y0 + h1 + 0.004, 0.048, glass, { e: activeLit > 0 ? 0.22 : 0 });
   const uY = Y0 + h1 + 0.056;
   const h2 = FLOOR_H * 0.95;
-  f.rbox(f.b.s, u0 - 0.016, v0 - 0.012, u1 + 0.016, v1 + 0.012, uY, h2, walnut, { top: wc(rgb('#525862')) });
+  f.rbox(f.b.s, u0 - 0.016, v0 - 0.012, u1 + 0.016, v1 + 0.012, uY, h2, walnut, { top: wc(rgb('#7a4a66')) });
   // Vertical walnut acoustic fins along front facade
   const nFins = 7;
   for (let i = 0; i < nFins; i++) {
@@ -789,7 +795,7 @@ export function buildVictorianApothecaryPerfumery(lot: Lot): void {
   f.rbox(f.b.s, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, Y0 + gH + 0.004, 0.02, cream);
   const uY = Y0 + gH + 0.028;
   const uH = FLOOR_H * 1.5;
-  f.rbox(f.b.s, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, uY, uH, plum, { top: wc(rgb('#585e68')) });
+  f.rbox(f.b.s, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, uY, uH, plum, { top: wc(rgb('#71545f')) });
   windowsAround(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, [uY + 0.032, uY + FLOOR_H * 0.85], seed, {
     lit: activeLit,
     winH: 0.056,
@@ -807,7 +813,7 @@ export function buildVictorianApothecaryPerfumery(lot: Lot): void {
   f.cyl(f.b.m, tu, tTop + 0.146, tv, 0.012, 0.036, gold, 6, 0.004);
 
   // Main pitched slate-blue roof behind turret + gilded apothecary sign bar
-  pitchedRoof(f, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, tTop + 0.006, 0.11, wc(rgb('#54606e')), {
+  pitchedRoof(f, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, tTop + 0.006, 0.11, wc(rgb('#6d5a7a')), {
     kind: 'hip',
     overhang: 0.02,
     trim: cream,
@@ -829,7 +835,7 @@ export function buildArtisanCheeseCharcuterieHall(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c4baa4')), 0, Y0);
   const honey = wc(rgb('#c88b4e'));
   const limestone = wc(rgb('#ece2cc'));
-  const slate = wc(rgb('#525d68'));
+  const slate = wc(rgb('#5f8f7c'));
   const butter = wc(rgb('#e2bc52'));
   const green = wc(rgb('#3c6e4e'));
   const copper = wc(rgb('#6aa090'));
@@ -895,7 +901,7 @@ export function buildGlassFrontBoulangerieMill(lot: Lot): void {
   // Main buff-brick mill hall + double-height steel-mullioned showcase bakery front
   f.rbox(f.b.s, u0, v0, u1, v1 - 0.08, Y0, h, buff, { top: wc(rgb('#686e76')) });
   f.rbox(f.b.g, u0 + 0.02, v1 - 0.076, u1 - 0.02, v1, Y0 + 0.012, h - 0.024, glass, { e: activeLit > 0 ? 0.21 : 0 });
-  f.rbox(f.b.m, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, Y0 + h + 0.004, 0.024, steel);
+  f.rbox(f.b.m, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, Y0 + h + 0.004, 0.024, wc(rgb('#b0654a')));
   // Vertical blackened-steel showcase mullions
   for (let i = 0; i <= 3; i++) {
     const mu = u0 + 0.03 + (i / 3) * (u1 - u0 - 0.06);
@@ -926,6 +932,10 @@ export function buildGlassFrontBoulangerieMill(lot: Lot): void {
       lampPost(f, hu * 0.76, hv * 0.74, Y0, 0.09, activeLit > 0);
     }
   });
+
+  detail(f, () => {
+    signBoard(f, (u0 + u1) * 0.5, v1 + 0.014, 0, 1, -0.14, 0.14, Y0 + h - 0.075, Y0 + h - 0.026, buff, steel, 4);
+  });
 }
 
 /** 15. Nordic Smørrebrød Deli: pale birch-slat Scandinavian pavilion with asymmetric zinc shed roof & glass corner. */
@@ -933,7 +943,7 @@ export function buildNordicSmorrebrodDeli(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc } = mkCtx(lot, 809, 595);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c8ccc6')), 0, Y0);
   const birch = wc(rgb('#dfc49a'));
-  const zinc = wc(rgb('#6b7782'));
+  const zinc = wc(rgb('#cc6e52'));
   const slate = wc(rgb('#525c66'));
   const glass = dayGlassTint(wc(rgb('#5d8fa4')), WARM_LIT, activeLit > 0, 0.15);
 
@@ -991,15 +1001,19 @@ export function buildNordicSmorrebrodDeli(lot: Lot): void {
       emitFrontageProp(f, hu * 0.48, hv * 0.72, Y0, 'rack', slate);
     }
   });
+
+  detail(f, () => {
+    stripes(f, -hu * 0.46, hu * 0.76, v1 + 0.12, hv * 0.9, Y0 + 0.0025, 7, 0.018, birch);
+  });
 }
 
 /** 16. Lantern Izakaya Alley Grill: charred-cedar two-story yakitori grillhouse with irimoya tiled roof & glowing chochin row. */
 export function buildLanternIzakayaAlleyGrill(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 811, 596);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8c887e')), 0, Y0);
-  const cedar = wc(rgb('#64544c'));
+  const cedar = wc(rgb('#7a5646'));
   const plaster = wc(rgb('#ece4d4'));
-  const tile = wc(rgb('#4d5662'));
+  const tile = wc(rgb('#3f7480'));
   const indigo = wc(rgb('#385272'));
   const red = wc(rgb('#c83e32'));
   const glass = dayGlassTint(wc(rgb('#788e96')), WARM_LIT, activeLit > 0, 0.15);
@@ -1117,7 +1131,7 @@ export function buildGrandBrickMerchantExchange(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b8b0a2')), 0, Y0);
   const brick = wc(rgb('#a44838'));
   const sandstone = wc(rgb('#d2be9e'));
-  const slate = wc(rgb('#4e5a66'));
+  const slate = wc(rgb('#5a8c80'));
   const glass = dayGlassTint(wc(rgb('#547a8e')), WARM_LIT, activeLit > 0, 0.15);
 
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.78, v1 = hv * 0.48;
@@ -1167,7 +1181,7 @@ export function buildTimberMusicalAtelier(lot: Lot): void {
   const cedar = wc(rgb('#a87446'));
   const darkWood = wc(rgb('#6a523e'));
   const cream = wc(rgb('#efe6d2'));
-  const slate = wc(rgb('#525e6c'));
+  const slate = wc(rgb('#5f8c78'));
   const brass = wc(rgb('#d6ae4c'));
   const burgundy = wc(rgb('#8c303a'));
   const glass = dayGlassTint(wc(rgb('#5b8092')), WARM_LIT, activeLit > 0, 0.15);
@@ -1309,6 +1323,10 @@ export function buildCeramicTileShowroom(lot: Lot): void {
       emitFrontageProp(f, 0, hv * 0.82, Y0, 'bench', cobalt);
     }
   });
+
+  detail(f, () => {
+    stripes(f, -hu * 0.55, hu * 0.55, hv * 0.76, hv * 0.9, Y0 + 0.0025, 6, 0.09, terracotta);
+  });
 }
 
 /** 22. Beaux-Arts Marble Trust Bank: Carrara marble temple bank with 6-column pedimented portico & arched banking hall. */
@@ -1365,7 +1383,7 @@ export function buildTimberGlassCreditUnion(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c4c8c0')), 0, Y0);
   const glulam = wc(rgb('#b8844c'));
   const stone = wc(rgb('#ded8cc'));
-  const roofDark = wc(rgb('#525b64'));
+  const roofDark = wc(rgb('#8a5f44'));
   const glass = dayGlassTint(wc(rgb('#568ca0')), COOL_LIT, activeLit > 0, 0.15);
 
   const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.74, v1 = hv * 0.36;
@@ -1555,7 +1573,7 @@ export function buildLuxuryCoutureCornerMaison(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#d6cfc4')), 0, Y0);
   const travertine = wc(rgb('#f0e8da'));
   const champagne = wc(rgb('#d6ba82'));
-  const zinc = wc(rgb('#58626e'));
+  const zinc = wc(rgb('#667d92'));
   const glass = dayGlassTint(wc(rgb('#5c8296')), WARM_LIT, activeLit > 0, 0.15);
 
   const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.78, v1 = hv * 0.46;
@@ -1644,6 +1662,11 @@ export function buildSolarCanopyEvShowroom(lot: Lot): void {
       emitFrontageProp(f, -hu * 0.72, hv * 0.76, Y0, 'planter', silver);
     }
   });
+
+  detail(f, () => {
+    stripes(f, -hu * 0.7, hu * 0.7, hv * 0.62, hv * 0.9, Y0 + 0.0025, 4, 0.02, white);
+    paint(f, -hu * 0.74, hv * 0.34, hu * 0.74, hv * 0.4, Y0 + 0.0025, wc(rgb('#4fb286')));
+  });
 }
 
 // ============================================================================
@@ -1656,7 +1679,7 @@ export function buildChicagoTerracottaBayOffice(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a8a298')), 0, Y0);
   const terra = wc(rgb('#bc6848'));
   const cream = wc(rgb('#ebe0cc'));
-  const roofDark = wc(rgb('#525862'));
+  const roofDark = wc(rgb('#a3988a'));
   const glass = dayGlassTint(OFFICE_GLASS, WARM_LIT, activeLit > 0, 0.15);
 
   const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.78, v1 = hv * 0.56;
@@ -1902,7 +1925,7 @@ export function buildTwinBridgeBiotechPark(lot: Lot): void {
   for (let i = 0; i < floors; i++) rowList.push(Y0 + i * FLOOR_H + 0.028);
   for (const [wu0, wu1, sOff] of [[lU0, lU1, 0], [rU0, rU1, 17]] as const) {
     f.rbox(f.b.g, wu0, v0, wu1, v1, Y0, h, glass, { e: activeLit > 0 ? 0.19 : 0 });
-    f.rbox(f.b.s, wu0 - 0.008, v0 - 0.008, wu1 + 0.008, v1 + 0.008, Y0 + h + 0.004, 0.022, silver, { top: wc(rgb('#646e78')) });
+    f.rbox(f.b.s, wu0 - 0.008, v0 - 0.008, wu1 + 0.008, v1 + 0.008, Y0 + h + 0.004, 0.022, silver, { top: wc(rgb('#86a06a')) });
     windowsAround(f, wu0, v0, wu1, v1, rowList, seed + sOff, { lit: activeLit, winH: 0.052, col: glass, office: true });
     parapet(f, wu0 + 0.008, v0 + 0.008, wu1 - 0.008, v1 - 0.008, Y0 + h + 0.03, 0.024, 0.014, tealMetal);
   }
@@ -1937,7 +1960,7 @@ export function buildCourtyardBrickLegalChambers(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#bfb8aa')), 0, Y0);
   const brick = wc(rgb('#a44838'));
   const limestone = wc(rgb('#ece3d0'));
-  const slate = wc(rgb('#505c68'));
+  const slate = wc(rgb('#6682a0'));
   const glass = dayGlassTint(OFFICE_GLASS, WARM_LIT, activeLit > 0, 0.15);
 
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.8, v1 = hv * 0.56;
@@ -1987,8 +2010,8 @@ export function buildCourtyardBrickLegalChambers(lot: Lot): void {
 export function buildGeothermalDataBunker(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc } = mkCtx(lot, 941, 596);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#787e84')), 0, Y0);
-  const concrete = wc(rgb('#a8adb2'));
-  const darkMetal = wc(rgb('#4e5864'));
+  const concrete = wc(rgb('#c3bcab'));
+  const darkMetal = wc(rgb('#586c7c'));
   const stainless = wc(rgb('#cfd6dc'));
   const turf = wc(rgb('#4e8242'));
   const glass = dayGlassTint(wc(rgb('#46768c')), COOL_LIT, activeLit > 0, 0.15);
@@ -2043,7 +2066,7 @@ export function buildModularTimberCladDataCenter(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc } = mkCtx(lot, 947, 597);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a4aca4')), 0, Y0);
   const cedar = wc(rgb('#b88450'));
-  const slate = wc(rgb('#4d5864'));
+  const slate = wc(rgb('#637d6c'));
   const pvBlue = wc(rgb('#34527a'));
   const silver = wc(rgb('#cfd6dc'));
   const glass = dayGlassTint(wc(rgb('#4c8498')), COOL_LIT, activeLit > 0, 0.15);
@@ -2085,6 +2108,12 @@ export function buildModularTimberCladDataCenter(lot: Lot): void {
     if (!boarded) {
       mooringBollard(f, -hu * 0.24, hv * 0.74, Y0, 0.85, slate);
       mooringBollard(f, hu * 0.24, hv * 0.74, Y0, 0.85, slate);
+    }
+  });
+
+  detail(f, () => {
+    for (const pu of [u0 + podW * 0.5, u1 - podW * 0.5]) {
+      signBoard(f, pu, pu < 0 ? v1 : v1 - 0.06, 0, 1, -0.07, 0.07, Y0 + 0.018, Y0 + 0.062, silver, pvBlue, 3);
     }
   });
 }
@@ -2140,8 +2169,8 @@ export function buildCylindricalGlassObservatoryOffice(lot: Lot): void {
 export function buildBrutalistWaffleCivicOffice(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 967, 599);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a8a49c')), 0, Y0);
-  const concrete = wc(rgb('#cfc8ba'));
-  const darkConc = wc(rgb('#8c867c'));
+  const concrete = wc(rgb('#e0d5bf'));
+  const darkConc = wc(rgb('#a8906c'));
   const glass = dayGlassTint(OFFICE_GLASS, WARM_LIT, activeLit > 0, 0.15);
 
   // Inverted ziggurat Brutalist massing: compact recessed lobby expanding outward on upper waffle-slab decks
@@ -2192,7 +2221,7 @@ export function buildBrutalistWaffleCivicOffice(lot: Lot): void {
 export function buildCantileverSkyBridgeMediaHq(lot: Lot): void {
   const { f, hu, hv, boarded, activeLit, wc, seed } = mkCtx(lot, 971, 581);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#787e86')), 0, Y0);
-  const charcoal = wc(rgb('#4d5560'));
+  const charcoal = wc(rgb('#566a80'));
   const silver = wc(rgb('#ccd4dc'));
   const coral = wc(rgb('#d85a48'));
   const glass = dayGlassTint(wc(rgb('#4b7c96')), COOL_LIT, activeLit > 0, 0.15);

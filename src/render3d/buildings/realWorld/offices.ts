@@ -53,7 +53,11 @@ const MEMBRANE = rgb('#5d6268');
  */
 export function floodlight(f: Frame, on: boolean, e: number, draw: (bat: GeoBatch) => void, dead: GeoBatch = f.b.s): void {
   if (!on) {
+    // floodlit parts skip the city colour grade when lit, so keep the same stone when dark
+    const plain = f.plain;
+    f.plain = true;
     draw(dead);
+    f.plain = plain;
     return;
   }
   const into = f.b.e.sink ?? f.b.e;

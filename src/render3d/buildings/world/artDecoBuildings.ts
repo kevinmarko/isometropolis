@@ -57,6 +57,7 @@ import {
   rectRing,
   regularRing,
 } from './shared.ts';
+import { bladeSign, decoInlay, decoPlaza, decoUrns, panel, parasol, sunburst } from './dressing.ts';
 
 // ------------------------------------------------------------------ PALETTES
 const DECO_CREAM = rgb('#efe4cd');
@@ -77,7 +78,7 @@ const DECO_COPPER = rgb('#589481');
 const DECO_CHROME = rgb('#d6dde3');
 const DECO_GLASS = rgb('#4a6074');
 const DECO_AQUA_GLASS = rgb('#5d8e9a');
-const DECO_DARK_ROOF = rgb('#4b4b4f');
+const DECO_DARK_ROOF = rgb('#8d8378');
 
 // ------------------------------------------------------------------ SHARED HELPERS
 function safePad(f: Frame, hu: number, hv: number, col: RGB, h = 0.01): void {
@@ -300,6 +301,9 @@ export function buildDecoSunburstCottage(lot: Lot): void {
     e: on ? 0.32 : 0,
   });
   f.box(s, 0, memY + 0.024, skV, skW + 0.016, 0.008, skD + 0.016, terra, { top: shade(terra, 1.06) });
+  decoInlay(f, bu0, bv0, bu1, bv1, memY + 0.002, gold, terra);
+  sunburst(f, { side: 0 as const, plane: bv1, half: (bu1 - bu0) / 2 }, 0, FLOOR_H * 0.95, 0.075, gold);
+  decoUrns(f, hu, hv, cream);
 }
 
 /**
@@ -340,7 +344,7 @@ export function buildDecoStreamlineCafe(lot: Lot): void {
   // Cantilevered wrap-around brushed-chrome Streamline canopy
   const canY0 = 0.014 + baseH + 0.002;
   const rCan = chamferedOctRing(hw + 0.036, hd + 0.036, ch + 0.016);
-  emitLoft(f, met, rCan, rCan, canY0, canY0 + 0.022, chrome, shade(chrome, 1.06), 0, true);
+  emitLoft(f, met, rCan, rCan, canY0, canY0 + 0.022, wc(rgb('#e8735a')), chrome, 0, true);
 
   // Upper recessed Streamline stucco clerestory story with 3 crisp chrome horizontal speed-stripes
   const upY0 = canY0 + 0.026;
@@ -358,7 +362,7 @@ export function buildDecoStreamlineCafe(lot: Lot): void {
     WARM_LIT,
     on,
     seed,
-    chrome,
+    wc(rgb('#3f9a9e')),
     true
   );
 
@@ -372,6 +376,9 @@ export function buildDecoStreamlineCafe(lot: Lot): void {
   f.box(met, 0, yUpTop + 0.004, upHD - 0.018, 0.016, finH, 0.055, tealTrim, { top: chrome });
   if (on) {
     f.box(f.b.e, 0, yUpTop + 0.016, upHD + 0.014, 0.022, 0.048, 0.008, neonCol, { e: 1.30 });
+  }
+  for (const du of [-hw * 0.55, hw * 0.55]) {
+    parasol(f, du, 0.012, Math.min(hv - 0.075, hd + 0.075), rgb(du < 0 ? '#3fa6a8' : '#f2b63c'), 0.05);
   }
 }
 
@@ -457,6 +464,9 @@ export function buildDecoBrickTownhouse(lot: Lot): void {
   const memY = emitRoofDeck(f, bu0, bv0, bu1, bv1, yTop + 0.002, 0.020, 0.022, sand, roofDark);
   emitSteppedParapetCrown(f, bu0 + 0.014, bu1 - 0.014, bv1 - 0.002, yTop + 0.024, 0.068, brown, sand, gold);
   f.box(s, bu1 - Math.min(0.10, bw * 0.24), memY + 0.004, bv0 + 0.09, 0.065, 0.038, 0.065, shade(brown, 0.90), { top: roofDark });
+  decoInlay(f, bu0, bv0, bu1, bv1, memY + 0.002, sand, brown);
+  sunburst(f, { side: 0 as const, plane: bv1, half: (bu1 - bu0) / 2 }, 0, FLOOR_H * 0.95, 0.07, gold);
+  decoUrns(f, hu, hv, sand);
 }
 
 /**
@@ -566,6 +576,9 @@ export function buildDecoMarqueeShop(lot: Lot): void {
   const memY = emitRoofDeck(f, bu0, bv0, bu1, bv1, yTop + 0.002, 0.022, 0.022, copper, roofDark);
   emitSteppedParapetCrown(f, bu0 + 0.04, bu1 - 0.04, bv1 - 0.002, yTop + 0.026, 0.068, sand, copper, brass);
   f.box(s, 0, memY + 0.004, (bv0 + bv1) * 0.5, bw * 0.28, 0.026, (bv1 - bv0) * 0.24, shade(terra, 0.90), { top: roofDark });
+  decoInlay(f, bu0, bv0, bu1, bv1, memY + 0.002, copper, sand);
+  bladeSign(f, { side: 0 as const, plane: bv1, half: (bu1 - bu0) / 2 }, (bu1 - bu0) * 0.4, FLOOR_H * 1.9, 0.11, rgb('#e2574c'), on, 0.045);
+  decoUrns(f, hu, hv, sand);
 }
 
 // ================================================================== MEDIUM DENSITY (D2)
@@ -655,6 +668,7 @@ export function buildDecoChevronCourt(lot: Lot): void {
   });
   // Recessed penthouse mechanical room on rear pavilion roof
   f.box(s, 0, memY + 0.004, (bv0 + backV1) * 0.5, bw * 0.34, 0.048, (backV1 - bv0) * 0.40, brick, { top: roofDark });
+  decoUrns(f, hu, hv, sand);
 }
 
 /**
@@ -702,14 +716,14 @@ export function buildDecoStreamlineApt(lot: Lot): void {
     for (let k = 1; k <= 4; k++) {
       const by = 0.014 + (k / 5) * bodyH - 0.008;
       const rBand = chamferedOctRing(hw + 0.016, hd + 0.016, ch + 0.006);
-      emitLoft(f, met, rBand, rBand, by, by + 0.014, k % 2 === 0 ? chrome : shade(cream, 1.05), chrome, 0, true);
+      emitLoft(f, met, rBand, rBand, by, by + 0.014, k % 2 === 0 ? chrome : wc(rgb('#e58a6c')), chrome, 0, true);
     }
   });
 
   // Nautical rooftop chrome parapet rail + glazed Streamline solarium penthouse!
   const parY = yTop + 0.004;
   const rPar = chamferedOctRing(hw * 0.96, hd * 0.96, ch * 0.96);
-  emitLoft(f, s, rPar, rPar, parY, parY + 0.022, cream, chrome, 0, true);
+  emitLoft(f, s, rPar, rPar, parY, parY + 0.022, cream, wc(rgb('#7fb0ad')), 0, true);
   const solHW = hw * 0.56;
   const solHD = hd * 0.52;
   const solY0 = parY + 0.025;
@@ -729,7 +743,8 @@ export function buildDecoStreamlineApt(lot: Lot): void {
   );
   // Crisp overhanging brushed-chrome solarium roof slab
   const rSolRoof = chamferedOctRing(solHW + 0.022, solHD + 0.022, ch * 0.72);
-  emitLoft(f, met, rSolRoof, rSolRoof, solY0 + solH + 0.002, solY0 + solH + 0.018, chrome, shade(chrome, 1.06), 0, true);
+  emitLoft(f, met, rSolRoof, rSolRoof, solY0 + solH + 0.002, solY0 + solH + 0.018, chrome, wc(rgb('#e58a6c')), 0, true);
+  decoUrns(f, hu, hv, cream);
 }
 
 /**
@@ -824,6 +839,8 @@ export function buildDecoTerracottaExchange(lot: Lot): void {
     f.box(met, 0, memY + 0.028, (bv0 + bv1) * 0.5 + attD * 0.5 + 0.005, attW * 0.26, 0.044, 0.008, gold);
   });
   f.box(s, 0, memY + 0.094, (bv0 + bv1) * 0.5, attW * 0.55, 0.032, attD * 0.55, sand, { top: roofDark });
+  sunburst(f, { side: 0 as const, plane: bv1, half: (bu1 - bu0) / 2 }, 0, cornTop - 0.075, 0.07, gold, 0.016);
+  decoUrns(f, hu, hv, sand);
 }
 
 /**
@@ -918,6 +935,8 @@ export function buildDecoCopperMansardLoft(lot: Lot): void {
     e: on ? 0.148 : 0,
   });
   f.box(met, 0, skyY + 0.046, 0, bw * 0.38, 0.008, bd * 0.30, shade(copper, 0.92), { top: copper });
+  sunburst(f, { side: 0 as const, plane: bv1, half: (bu1 - bu0) / 2 }, 0, cornTop - 0.075, 0.068, rgb('#e2c058'), 0.016);
+  decoUrns(f, hu, hv, stone);
 }
 
 /**
@@ -1045,6 +1064,8 @@ export function buildDecoSunburstHotel(lot: Lot): void {
   if (on) {
     f.box(f.b.e, pcu, penMem + postH - 0.004, pcv, 0.016, 0.012, 0.016, WARM_LIT, { e: 1.25 });
   }
+  sunburst(f, { side: 0 as const, plane: bv1, half: (bu1 - bu0) / 2 }, 0, 0.03 + FLOOR_H * 0.9, 0.085, gold, 0.048);
+  decoUrns(f, hu, hv, cream);
 }
 
 /**
@@ -1136,6 +1157,12 @@ export function buildDecoPylonGallery(lot: Lot): void {
   const skD = bd * 0.44;
   f.box(s, 0, memY + 0.004, (bv0 + bv1) * 0.5, skW, 0.028, skD, stone);
   f.prismU(f.b.g, -skW * 0.46, skW * 0.46, (bv0 + bv1) * 0.5 - skD * 0.42, (bv0 + bv1) * 0.5 + skD * 0.42, memY + 0.034, 0.068, dayGlassTint(glass, COOL_LIT, on, 0.14), shade(bronze, 1.08));
+  decoInlay(f, bu0, bv0, bu1, bv1, memY + 0.002, rgb('#d9b148'), rgb('#4f8a96'));
+  for (const t of [-0.28, 0.28]) {
+    const face = { side: 0 as const, plane: bv1, half: (bu1 - bu0) / 2 };
+    panel(f, face, t * (bu1 - bu0) - 0.028, t * (bu1 - bu0) + 0.028, yTop - 0.17, yTop - 0.02, rgb('#c23b3b'), 0.0215);
+  }
+  decoUrns(f, hu, hv, trim);
 }
 
 // ================================================================== HIGH DENSITY (D3 — BESPOKE ART DECO SKYSCRAPERS)
@@ -1160,6 +1187,7 @@ export function buildDecoGildedZiggurat(lot: Lot): void {
   const glass = wc(DECO_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;
@@ -1252,6 +1280,7 @@ export function buildDecoRadiatorSpire(lot: Lot): void {
   const glass = wc(rgb('#4d5866'));
 
   safePad(f, hu, hv, wc(P.concrete[0]), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;
@@ -1369,6 +1398,7 @@ export function buildDecoSunburstBeacon(lot: Lot): void {
   const glass = wc(DECO_GLASS);
 
   safePad(f, hu, hv, wc(P.paving), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;
@@ -1482,6 +1512,7 @@ export function buildDecoTwinPylonTower(lot: Lot): void {
   const glass = wc(DECO_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;
@@ -1588,6 +1619,7 @@ export function buildDecoEmeraldSpire(lot: Lot): void {
   const glass = wc(DECO_AQUA_GLASS);
 
   safePad(f, hu, hv, wc(P.paving), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;
@@ -1693,6 +1725,7 @@ export function buildDecoStreamlineSlab(lot: Lot): void {
   const glass = wc(DECO_AQUA_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;
@@ -1783,6 +1816,7 @@ export function buildDecoOctagonCrown(lot: Lot): void {
   const glass = wc(DECO_GLASS);
 
   safePad(f, hu, hv, wc(P.paving), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;
@@ -1884,6 +1918,7 @@ export function buildDecoRedBrickCitadel(lot: Lot): void {
   const glass = wc(DECO_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[1]), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;
@@ -1985,6 +2020,7 @@ export function buildDecoAmberLanternTower(lot: Lot): void {
   const glass = wc(DECO_GLASS);
 
   safePad(f, hu, hv, wc(P.paving), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;
@@ -2079,6 +2115,7 @@ export function buildDecoGrandDecoExchange(lot: Lot): void {
   const glass = wc(DECO_GLASS);
 
   safePad(f, hu, hv, wc(P.concrete[2]), 0.012);
+  decoPlaza(lot.f, lot.hu, lot.hv);
 
   const bw = u1 - u0 - 0.028;
   const bd = v1 - v0 - 0.028;

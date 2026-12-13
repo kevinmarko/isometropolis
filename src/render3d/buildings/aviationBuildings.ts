@@ -12,7 +12,7 @@
  * lot; window glass uses the office band (0.12..0.228). Fine props sit in `detail()`; nothing shares a face plane.
  */
 import { mix, rgb, type RGB } from '../geoKit.ts';
-import { Frame, P, detail, orientedFrame, pad, weatherCol, type Lot } from './kit.ts';
+import { Frame, P, detail, keepColours, orientedFrame, pad, weatherCol, type Lot } from './kit.ts';
 
 export type AviationStructureType = 'airfield' | 'control_tower' | 'air_terminal' | 'hangar' | 'jet_bridge';
 
@@ -344,9 +344,9 @@ function buildJetBridge(lot: Lot): void {
 }
 
 export const AVIATION_BUILDERS: Record<AviationStructureType, (lot: Lot) => void> = {
-  airfield: buildAirfield,
-  control_tower: buildControlTower,
-  air_terminal: buildAirTerminal,
-  hangar: buildHangar,
-  jet_bridge: buildJetBridge,
+  airfield: keepColours(buildAirfield), // runways, aprons and terminals keep their authored colours
+  control_tower: keepColours(buildControlTower),
+  air_terminal: keepColours(buildAirTerminal),
+  hangar: keepColours(buildHangar),
+  jet_bridge: keepColours(buildJetBridge),
 };

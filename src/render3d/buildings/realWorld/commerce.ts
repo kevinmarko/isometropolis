@@ -801,7 +801,7 @@ function buildTiledPub(lot: Lot): void {
   }
   cornice(f, u0, v0, u1, v1, top - 0.027, cream, 0.022, 0.025);
   parapet(f, u0, v0, u1, v1, top, 0.032, 0.018, render);
-  f.hip(s, (u0 + u1) / 2, top + 0.002, (v0 + v1) / 2, u1 - u0 - 0.07, v1 - v0 - 0.07, 0.11, wc(P.slate));
+  f.hip(s, (u0 + u1) / 2, top + 0.002, (v0 + v1) / 2, u1 - u0 - 0.07, v1 - v0 - 0.07, 0.11, wc(rgb('#8a5a52')));
   chimneyStack(f, u0 + 0.09, (v0 + v1) / 2, top + 0.02, 0.11, shade(render, 0.9), 0.04, c.lit > 0);
   chimneyStack(f, u1 - 0.09, v0 + 0.09, top + 0.02, 0.1, shade(render, 0.9), 0.038);
   // painted name board on the parapet, and an urn on each corner
@@ -938,6 +938,7 @@ function bankRoof(c: Ctx, u0: number, v0: number, u1: number, v1: number, y: num
 function buildWalledBank(lot: Lot): void {
   const c = ctx(lot, 103);
   const { f, s, m, hu, hv, wc } = c;
+  f.plain = true; // a stone monument: its walls, roof and floodlit trim keep the authored colours
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
 
   const u0 = -hu + 0.055, u1 = hu - 0.055, v0 = -hv + 0.055, v1 = hv - 0.095;
