@@ -1,0 +1,13 @@
+# Builder 14: indHeavy
+File: src/render3d/buildings/catalog/indHeavy.ts (exists; fill the exported IND_HEAVY_CATALOG array, keep its name and type). Salt band 3650-3699.
+Pool: commercial/industrial variant pool (selectCommercialIndustrialVariantEntry in commercialIndustrialVariants.ts). Entry: ComIndVariantEntry { name: camelCase unique, label, style, fn, structures: [...], minEra }; type-only import from '../commercialIndustrialVariants.ts' (never runtime values, it imports your file). Always set label and style (the Living Inspector shows them). Allowed structures (the test checks): factory, food_plant, brewery, textile_plant, auto_plant, pharma_lab. Give each entry 1-3 structures; spread entries over the allowed list so every structure gets several. Do not set minEra below the structure's own era (taproom/cocktail_bar/boutique_arcade/department_store/showroom/business_park/office_tower/textile_plant/auto_plant/logistics_hub/freight_depot 2, pharma_lab/electronics_plant/data_center 3, the rest 1).
+Heavy plants on 1x1..3x3: chimneys, silos, tanks, gantries, conveyors, loading yards. Smoke is NOT modelled here (no particles); use chimney geometry only. Industrial lights are steady (2.5+) or window bands; no neon.
+Sibling: commercialExpansion.ts / commercialExpansion2.ts / industrialExpansion.ts / industrialExpansion2.ts / commercialIndustrialVariants.ts (BuildCtx-style helpers; copy small ones). You may import runtime helpers from kit.ts, world/shared.ts, businesses.ts is private (do not import). Grep the existing name lists so you do not redo an existing look. Add-building 2d rules apply: stratifiedPick for any internal sub-variants.
+Era spread: 10 Age I (minEra 1), 13 Age II (2-3), 12 Age III (4-5). Avoid Hong Kong, Chicago, Gulf, Latin American, Dutch, Istanbul as themes.
+Starter list (swap freely):
+Factory: blast-furnace works, saw-toothed weaving shed, brick boiler-house with tall chimney, foundry with cupola, glassworks with cone kiln, potteries with bottle kilns, rolling mill, shipyard hall, locomotive works, cement works, soda ash plant, arsenal.
+Food plant/brewery: grain mill with silos, sugar refinery, cannery, dairy with tanks, bakery works, copper-kettle brewery, malt house with kiln roofs, distillery warehouses, meat-packing, chocolate factory.
+Textile: cotton mill with water wheel, wool mill with sawtooth, jute mill, dye works, denim factory.
+Auto plant: assembly hall with test track, stamping plant, EV gigafactory, engine works.
+Pharma: glass-and-steel lab plant, cleanroom block, biotech pilot plant, vaccine plant.
+Group key for check.sh: indHeavy
