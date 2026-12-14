@@ -123,3 +123,74 @@ describe('alpine high ground', () => {
     expect(mid.solid.vertexCount).toBeLessThan(hill.solid.vertexCount);
   }, 60000);
 });
+
+// Shoreline lips: the wall between a flat bank and the water on a straight shore (water west of x = SHORE).
+describe('shoreline lips', () => {
+  const cx = 3, cy = 3;
+  const SHORE = cx * CHUNK + 5;
+  const MID = cy * CHUNK + Math.floor(CHUNK / 2); // rows above are sand, rows below are grass
+  let ctx: ChunkBuildContext;
+  beforeAll(() => {
+    const world = new WorldState('living_pantheon', 11);
+    for (let y = (cy - 1) * CHUNK; y < (cy + 2) * CHUNK; y++) {
+      for (let x = (cx - 1) * CHUNK; x < (cx + 2) * CHUNK; x++) {
+        const wet = x < SHORE;
+        Object.assign(world.tiles[y][x], {
+          terrain: wet ? 'water' : y < MID ? 'sand' : 'grass',
+          elevation: wet ? 0 : 1,
+          structure: 'none',
+          zone: 'none',
+          elevatedDeck: undefined,
+          isTunnel: false,
+          tunnelTube: undefined,
+        });
+      }
+    }
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+    ctx = makeCtx(world, mesh, cx, cy);
+    buildTerrainChunk(ctx);
+  }, 60000);
+
+  interface Vert { x: number; y: number; z: number; ny: number; col: number[] }
+  const triangles = (g: GeoBatch): Vert[][] => {
+    const out: Vert[][] = [];
+    for (let i = 0; i + 2 < g.pos.length / 3; i += 3) {
+      out.push([0, 1, 2].map((k) => {
+        const v = (i + k) * 3;
+        return { x: g.pos[v], y: g.pos[v + 1], z: g.pos[v + 2], ny: g.nor[v + 1], col: [g.col[v], g.col[v + 1], g.col[v + 2]] };
+      }));
+    }
+    return out;
+  };
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
+  /** Triangles of the vertical face standing exactly on the shore line, strictly inside the given rows. */
+  const onShore = (g: GeoBatch, z0: number, z1: number): Vert[][] =>
+    triangles(g).filter((t) => t.every((v) => near(v.x, SHORE) && v.z >= z0 && v.z <= z1) && t.some((v) => v.y < -0.05));
+
+  it('a sand bank is part of the beach: the ground colour and lighting, no separate tan wall', () => {
+    const z0 = cy * CHUNK + 1, z1 = MID - 2;
+    expect(onShore(ctx.batches.solid, z0, z1)).toHaveLength(0); // no flat-coloured wall strip
+    const lips = onShore(ctx.batches.ground, z0, z1);
+    expect(lips.length).toBeGreaterThanOrEqual((z1 - z0) * 2);
+    // the flat ground's own colour at each shore vertex (up to the ground's +-2% facet jitter)
+    const flat = triangles(ctx.batches.ground).filter((t) => t.every((v) => near(v.y, 0))).flat().filter((v) => near(v.x, SHORE));
+    for (const v of lips.flat()) {
+      expect(v.ny).toBe(1); // lit like the flat beach, not like a shaded wall
+      const same = flat.filter((f) => near(f.z, v.z));
+      expect(same.length).toBeGreaterThan(0);
+      expect(Math.min(...same.map((f) => Math.max(...f.col.map((c, i) => Math.abs(c - v.col[i])))))).toBeLessThan(0.03);
+    }
+  });
+
+  it('a grass bank lip closes onto the ground edge (no see-through slot behind it)', () => {
+    const z0 = MID + 2, z1 = (cy + 1) * CHUNK - 1;
+    // lip faces: bottom edge proud of the shore by 0.02, top edge at ground height
+    const proud = triangles(ctx.batches.solid).filter(
+      (t) => t.every((v) => v.z >= z0 && v.z <= z1) && t.some((v) => near(v.x, SHORE - 0.02) && v.y < -0.01)
+    );
+    expect(proud.length).toBeGreaterThan(0);
+    for (const t of proud) for (const v of t) if (near(v.y, 0)) expect(v.x).toBeCloseTo(SHORE, 6);
+    expect(proud.some((t) => t.some((v) => near(v.y, 0) && near(v.x, SHORE)))).toBe(true);
+  });
+});

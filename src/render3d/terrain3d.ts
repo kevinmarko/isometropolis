@@ -357,6 +357,7 @@ function clipScratchPolyY(nIn: number, y0: number, y1: number): number {
 }
 
 const _fn: V3 = [0, 0, 0];
+const UP: V3 = [0, 1, 0];
 const _qn0: V3 = [0, 0, 0];
 const _qn1: V3 = [0, 0, 0];
 const _qn: V3 = [0, 0, 0];
@@ -502,6 +503,17 @@ function farStrataQuad(g: GeoBatch, a: V3, b: V3, c: V3, d: V3, n: V3, sandy: bo
   return true;
 }
 
+/**
+ * The waterline lip of a sand shore (the 'bank' wall between the flat beach and the water): it is drawn into the ground
+ * batch with the beach's own edge colour and an up normal, so it shades as part of the sand. A flat `sandWet` vertical
+ * face drew a thin tan strip along every jagged shoreline.
+ */
+interface BeachLip {
+  batch: GeoBatch;
+  /** Ground colour at a point on the tile edge. */
+  colorAt(x: number, z: number): RGB;
+}
+
 /** Vertical wall between two ground edges (higher side a0/a1, lower side b0/b1). */
 function emitWall(
   g: GeoBatch,
@@ -515,7 +527,8 @@ function emitWall(
   kind: 'cliff' | 'seawall' | 'pad' | 'edge' | 'bank',
   tx: number,
   ty: number,
-  lip: RGB | null = null
+  lip: RGB | null = null,
+  beach: BeachLip | null = null
 ): void {
   // Ensure wall faces `facing` (outward toward the low side)
   const dx = p1[0] - p0[0];
@@ -590,9 +603,18 @@ function emitWall(
       // dark ledge shadow under the grass lip, then the bright lip itself
       emitSegment(g, a[0] + facing[0] * 0.004, a[1] + facing[1] * 0.004, b[0] + facing[0] * 0.004, b[1] + facing[1] * 0.004,
         Math.max(la, ha - lipH - ledgeH), Math.max(la, ha - lipH), Math.max(lb, hb - lipH - ledgeH), Math.max(lb, hb - lipH), C.ledgeShadow);
-      emitSegment(g, a[0] + facing[0] * o, a[1] + facing[1] * o, b[0] + facing[0] * o, b[1] + facing[1] * o,
-        Math.max(la, ha - lipH), ha, Math.max(lb, hb - lipH), hb, mix(lip, C.cliffLip, 0.6));
+      // bottom edge proud of the wall by `o`, top edge ON the ground edge: a vertical lip standing at `o` left an open
+      // slot between it and the ground that showed the sky as a thin pale line along grassy banks
+      const lya = Math.max(la, ha - lipH), lyb = Math.max(lb, hb - lipH);
+      g.quad([a[0] + facing[0] * o, lya, a[1] + facing[1] * o], [b[0] + facing[0] * o, lyb, b[1] + facing[1] * o],
+        [b[0], hb, b[1]], [a[0], ha, a[1]], mix(lip, C.cliffLip, 0.6));
     }
+  } else if (kind === 'bank' && beach) {
+    const ca = beach.colorAt(a[0], a[1]), cb = beach.colorAt(b[0], b[1]);
+    const A0: V3 = [a[0], la, a[1]], B0: V3 = [b[0], lb, b[1]];
+    const B1: V3 = [b[0], hb, b[1]], A1: V3 = [a[0], ha, a[1]];
+    pushTri(beach.batch, A0, B0, B1, UP, ca, cb, cb);
+    pushTri(beach.batch, A0, B1, A1, UP, ca, cb, ca);
   } else {
     const col = kind === 'seawall' ? C.seawall : kind === 'bank' ? C.sandWet : C.pavingDark;
     emitSegment(g, a[0], a[1], b[0], b[1], la, ha, lb, hb, col);
@@ -1581,10 +1603,11 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     facing: [number, number],
     kind: 'cliff' | 'seawall' | 'pad' | 'edge' | 'bank',
     hiX: number,
-    hiY: number
+    hiY: number,
+    beach: BeachLip | null = null
   ): void => {
     if (blocks.length === 0) {
-      emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiX, hiY);
+      emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiX, hiY, null, beach);
       return;
     }
     const cuts = [0, 1];
@@ -1626,7 +1649,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
 
       if (active.length === 0) {
         if (h0 >= l0 - 1e-4 || h1 >= l1 - 1e-4) {
-          emitWall(walls, q0, q1, Math.max(h0, l0), Math.max(h1, l1), l0, l1, facing, kind, hiX, hiY);
+          emitWall(walls, q0, q1, Math.max(h0, l0), Math.max(h1, l1), l0, l1, facing, kind, hiX, hiY, null, beach);
         }
         continue;
       }
@@ -1659,14 +1682,16 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             facing,
             kind === 'seawall' ? 'pad' : kind,
             hiX,
-            hiY
+            hiY,
+            null,
+            beach
           );
         }
         curLo0 = Math.max(curLo0, iv.top + 0.002);
         curLo1 = Math.max(curLo1, iv.top + 0.002);
       }
       if (h0 >= curLo0 - 1e-4 && h1 >= curLo1 - 1e-4 && Math.max(h0 - curLo0, h1 - curLo1) > 0.004) {
-        emitWall(walls, q0, q1, Math.max(h0, curLo0), Math.max(h1, curLo1), curLo0, curLo1, facing, kind, hiX, hiY);
+        emitWall(walls, q0, q1, Math.max(h0, curLo0), Math.max(h1, curLo1), curLo0, curLo1, facing, kind, hiX, hiY, null, beach);
       }
     }
   };
@@ -1871,9 +1896,16 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         if (kind === 'cliff' && !hiPad && hiTile.terrain !== 'sand' && drop >= 0.85 && hash01(hiTile.x * 5 + side.length, hiTile.y, 350) < (loWater ? 0.44 : 0.28)) {
           emitCliffOutcrop(p0, p1, hiA, hiB, loA, loB, facing, hiTile.x * 5 + side.length, hiTile.y, loWater);
         }
+        // Sand bank: continue the beach's own colour down to the water (see BeachLip)
+        let beach: BeachLip | null = null;
+        if (kind === 'bank' && isGrassyGround(hiTile)) {
+          const c0 = vertexColor(p0[0], p0[1]), c1 = vertexColor(p1[0], p1[1]);
+          beach = { batch: g, colorAt: (x, z) => mix(c0, c1, side === 'E' ? z - p0[1] : x - p0[0]) };
+        }
+
         if (!hasMasonry) {
           const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) && hiTile.terrain !== 'sand' ? seasonGrass(C.fertile, season, 0, snowy) : null;
-          emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip);
+          emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip, beach);
           return;
         }
 
@@ -1885,7 +1917,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         addNeighborOverhang(blocks, tiles[ty + p1dy]?.[tx + p1dx], false, edgeAxis, edgeCoord);
         addNeighborOverhang(blocks, tiles[ny + p1dy]?.[nx + p1dx], false, edgeAxis, edgeCoord);
 
-        emitClippedWall(blocks, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y);
+        emitClippedWall(blocks, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, beach);
       };
       if (tx + 1 < N) edgeX(tx + 1, ty, 'E');
       if (ty + 1 < N) edgeX(tx, ty + 1, 'S');

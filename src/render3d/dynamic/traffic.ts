@@ -8,7 +8,7 @@ import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { HIGHWAY_DECK_H, hash01 } from '../coords3d.ts';
 import { getCloverleafPaths } from '../roads/splines.ts';
 import { isOverpassTile, overpassCrossMask } from '../roads/overpassGeometry.ts';
-import { isDrawbridgeBlocked } from './drawbridgeState.ts';
+import { isDrawbridgeBlocked, mustStopForDrawbridge, noteDrawbridgeVehicle } from './drawbridgeState.ts';
 import { P } from '../buildings/kit.ts';
 import { CONGESTED_TRAFFIC_LOAD } from '../../sim/trafficThresholds.ts';
 import { ArchetypeId, DIR8_VEC, DynamicEmitter, LayerHint } from './types.ts';
@@ -1754,20 +1754,24 @@ export class TrafficManager {
       const ty = clamp(Math.floor(wz), 0, MAP_SIZE - 1);
       const curTile = tiles[ty]?.[tx];
 
+      // A leaf does not lift with a car on it
+      if (st.layerHint === 'surface' && curTile?.structure === 'drawbridge') noteDrawbridgeVehicle(tx, ty);
+
       // Check traffic signal & open drawbridge stop conditions on surface roads
       let shouldStop = false;
-      const onOpenDrawbridge = isDrawbridgeBlocked(curTile, tx, ty);
-      if (st.layerHint === 'surface' && !st.isHighway && !st.isDirt) {
-        // Look slightly ahead along path for red traffic light or open drawbridge (clear span if already on it)
+      if (st.layerHint === 'surface') {
+        // Look slightly ahead along path for red traffic light or open drawbridge (only traffic lights skip highways)
         const lookS = a.s + a.dir * 0.42;
         if (lookS >= 0 && lookS <= spl.totalLen) {
           spl.sampleAt(lookS, this.trailSampleOut);
           const ax = clamp(Math.floor(this.trailSampleOut[0]), 0, MAP_SIZE - 1);
           const az = clamp(Math.floor(this.trailSampleOut[2]), 0, MAP_SIZE - 1);
           const aheadTile = tiles[az]?.[ax];
-          if (!onOpenDrawbridge && isDrawbridgeBlocked(aheadTile, ax, az)) {
+          if (mustStopForDrawbridge(curTile, tx, ty, aheadTile, ax, az)) {
             shouldStop = true;
           } else if (
+            !st.isHighway &&
+            !st.isDirt &&
             this.signalMask[az * MAP_SIZE + ax] === 1 &&
             (ax !== tx || az !== ty) &&
             // Stop line is before the FIRST junction: a car already inside a junction box (or a run of back-to-back
@@ -1868,6 +1872,16 @@ export class TrafficManager {
       }
       // The half-ring is longer than the straight chord the car progresses along, so cars ease off inside roundabouts
       if (curTile?.structure === 'roundabout' && st.layerHint === 'surface') adv *= 0.72;
+      // A car too fast to brake in time still never rolls onto a raised deck
+      if (adv > 0 && st.layerHint === 'surface') {
+        spl.sampleAt(clamp(a.s + a.dir * adv, 0, spl.totalLen), this.trailSampleOut);
+        const ax = clamp(Math.floor(this.trailSampleOut[0]), 0, MAP_SIZE - 1);
+        const az = clamp(Math.floor(this.trailSampleOut[2]), 0, MAP_SIZE - 1);
+        if (mustStopForDrawbridge(curTile, tx, ty, tiles[az]?.[ax], ax, az)) {
+          adv = 0;
+          a.speed = 0;
+        }
+      }
       a.s += a.dir * adv;
       if (st.isOd && a.s >= spl.totalLen) {
         // Arrived: removed at the destination, respawns at the origin after a short pause (never wraps through the street).
