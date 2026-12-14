@@ -2024,8 +2024,10 @@ function emitCableStayedTile(ctx: ChunkBuildContext, tx: number, ty: number, isR
       const lz = tb.z + f.nz * side * legOff;
       const footX = tb.x + f.nx * side * (legOff * 0.62);
       const footZ = tb.z + f.nz * side * (legOff * 0.62);
-      // Below deck: splayed concrete pier leg
-      emitStrut3D(gSolid, [footX, baseY + 0.18, footZ], [lx, tb.y, lz], 0.12, C.stayShade);
+      // Below deck: splayed concrete pier leg. Radius 0.116, not 0.12: the tower sits at a multiple of 0.04 of a tile
+      // (TWIN_TOWER_FRAC 0.24 * span), so a 0.12 leg put its side face exactly on the tile seam, coplanar with the deck
+      // curb end cap there (spans of 12 and 13 tiles).
+      emitStrut3D(gSolid, [footX, baseY + 0.18, footZ], [lx, tb.y, lz], 0.116, C.stayShade);
       // Above deck to diamond knee: sweeping inward A-frame leg
       const kneeX = tb.x + f.nx * side * (legOff * 0.24);
       const kneeZ = tb.z + f.nz * side * (legOff * 0.24);

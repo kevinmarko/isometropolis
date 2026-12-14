@@ -51,8 +51,8 @@ const C = {
   rockC: rgb('#76736c'),
   earth: rgb('#755c38'),
   earthDark: rgb('#55402b'),
-  paving: rgb('#bdb7a8'),
-  pavingDark: rgb('#a6a092'),
+  paving: rgb('#b0a791'),
+  pavingDark: rgb('#9b937e'),
   seawall: rgb('#c4b393'),
   seawallTop: rgb('#e6dcc4'),
   waterline: rgb('#8a8670'),
@@ -78,7 +78,7 @@ const C = {
   frost: rgb('#a9b3ad'), // mild winter: cold, muted, snowless
   autumn: rgb('#b8a548'),
   springTint: rgb('#86cc5a'),
-  plaza: rgb('#d8d2c3'),
+  plaza: rgb('#cec6b1'),
   farm: rgb('#c8b26a'),
 };
 
@@ -215,24 +215,33 @@ function isGrassyGround(t: Tile): boolean {
 }
 
 /**
- * [review-fix] Lava lake heat 0..1 for a lava tile: cool crust at the shore, molten in the middle, broken up by noise so
- * the lake is plated and veined instead of one flat orange disc.
+ * [review-fix] Lava lake heat 0..1 at a lattice VERTEX: cool crust at the shore, molten inside, broken up by noise so the
+ * lake is plated and veined instead of one flat orange disc. It is a continuous function of the vertex position (distance
+ * to the nearest non-lava tile square plus noise sampled at the vertex), so neighbouring tiles share their edge values and
+ * the ramp has no per-tile steps. (It used to be the mean of four tiles' ring-quantised heat, which left plateaus.)
  */
-function lavaHeat(tiles: Tile[][], tx: number, ty: number): number {
-  let ring = 3;
-  for (let r = 1; r <= 2 && ring === 3; r++) {
-    for (let dy = -r; dy <= r && ring === 3; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        const n = tiles[ty + dy]?.[tx + dx];
-        if (!n || n.terrain !== 'lava') { ring = r; break; }
-      }
+function lavaHeatAt(tiles: Tile[][], vx: number, vy: number): number {
+  // distance (tiles) from the vertex to the nearest non-lava tile square (off-map counts as non-lava), capped at 3
+  let d = 3;
+  for (let dy = -3; dy <= 2; dy++) {
+    const ty0 = vy + dy;
+    const ddy = ty0 > vy ? ty0 - vy : ty0 + 1 < vy ? vy - (ty0 + 1) : 0;
+    const row = tiles[ty0];
+    for (let dx = -3; dx <= 2; dx++) {
+      if (row && row[vx + dx]?.terrain === 'lava') continue;
+      const tx0 = vx + dx;
+      const ddx = tx0 > vx ? tx0 - vx : tx0 + 1 < vx ? vx - (tx0 + 1) : 0;
+      const dd = Math.hypot(ddx, ddy);
+      if (dd < d) d = dd;
     }
   }
-  const base = ring === 1 ? 0.12 : ring === 2 ? 0.45 : 0.82;
-  const plates = fbm2(tx * 0.31 + 9, ty * 0.31 - 4, 61);
-  const veins = valueNoise2(tx * 0.9 + 3, ty * 0.9 + 11, 62);
-  return Math.min(1, Math.max(0, base + (plates - 0.5) * 0.85 + (veins - 0.5) * 0.3));
+  const sm = (e0: number, e1: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  const base = 0.1 + 0.62 * sm(0, 3, d);
+  const plates = fbm2(vx * 0.31 + 9, vy * 0.31 - 4, 61);
+  const veins = valueNoise2(vx * 0.5 + 3, vy * 0.5 + 11, 62);
+  const noiseAmt = 0.35 + 0.65 * sm(0, 1.5, d); // the shore stays cold crust, the middle gets the full plating
+  // capped at 0.8 so the hottest plates stay orange (lavaHot is a yellow-orange, never near white)
+  return Math.min(0.8, Math.max(0.04, base + ((plates - 0.5) * 0.7 + (veins - 0.5) * 0.16) * noiseAmt));
 }
 
 function lavaColor(heat: number): RGB {
@@ -1328,18 +1337,13 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     if (best >= 3) return 9;
     return best + (valueNoise2(vx * 0.55 + 21, vy * 0.55 - 9, 66) - 0.5) * 0.9;
   };
-  // [review-fix] heat at a lattice vertex: mean of the four surrounding tiles' lava heat (non-lava tiles count 0 = cold crust)
+  // [review-fix] heat at a lattice vertex (continuous in the vertex position, see lavaHeatAt), cached per chunk build
   const lavaVHeat = new Map<number, number>();
   const lavaVertexHeat = (vx: number, vy: number): number => {
     const key = vy * S + vx;
     const hit = lavaVHeat.get(key);
     if (hit !== undefined) return hit;
-    let sum = 0;
-    for (let dy = -1; dy <= 0; dy++) for (let dx = -1; dx <= 0; dx++) {
-      const nt = tiles[vy + dy]?.[vx + dx];
-      if (nt && nt.terrain === 'lava') sum += lavaHeat(tiles, vx + dx, vy + dy);
-    }
-    const h = sum / 4;
+    const h = lavaHeatAt(tiles, vx, vy);
     lavaVHeat.set(key, h);
     return h;
   };
@@ -1412,7 +1416,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.95 : 0.9);
       if (snowAmt > 0.001) c = mix(c, mix(C.snow, C.snowShade, nS * 0.5), snowAmt);
     }
-    // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeat)
+    // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeatAt)
     if (lavaChunk) {
       const d = lavaRim(vx, vy);
       if (d < 3) {
@@ -1754,12 +1758,16 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           if (lavaTile) {
             const k00 = lavaVertexHeat(tx, ty), k10 = lavaVertexHeat(tx + 1, ty), k11 = lavaVertexHeat(tx + 1, ty + 1), k01 = lavaVertexHeat(tx, ty + 1);
             const lg = ctx.batches.emissive ?? g;
-            // one glow value per tile (both triangles), so the night glow has no triangle-level steps
-            const tileE = lg === g ? 0 : lavaEmis((k00 + k10 + k11 + k01) / 4);
+            // [review-fix] the glow tag is per VERTEX too (lavaEmis of the vertex heat, all inside the 3.1..3.72 band): the night
+            // shader derives the glow colour from the normalised vertex hue, so brightness comes from this tag alone and one
+            // tag per tile drew a checkerboard of flat squares. The varying interpolates the tag across the tile.
+            const flat = lg === g;
             const lava3 = (a: V3, b: V3, c: V3, ka: number, kb: number, kc: number): void => {
               if (!faceNormalInto(a, b, c, _fn)) return;
               const ca = lavaColor(ka), cb = lavaColor(kb), cc = lavaColor(kc);
-              lg.pushTriRaw(a, b, c, _fn[0], _fn[1], _fn[2], ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2], tileE);
+              lg.pushVertex(a[0], a[1], a[2], _fn[0], _fn[1], _fn[2], ca[0], ca[1], ca[2], flat ? 0 : lavaEmis(ka));
+              lg.pushVertex(b[0], b[1], b[2], _fn[0], _fn[1], _fn[2], cb[0], cb[1], cb[2], flat ? 0 : lavaEmis(kb));
+              lg.pushVertex(c[0], c[1], c[2], _fn[0], _fn[1], _fn[2], cc[0], cc[1], cc[2], flat ? 0 : lavaEmis(kc));
             };
             if (Math.abs(h00 - h11) <= Math.abs(h10 - h01)) {
               lava3(p00, p01, p11, k00, k01, k11);

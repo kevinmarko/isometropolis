@@ -5,6 +5,9 @@ import {
   taxDemandPull,
   taxGrowthMult,
   taxExtraBuildTurn, // [review-fix] E3
+  taxSectorExtraCopies, // [review-fix] E4
+  TAX_HOUSING_CFG, // [review-fix] E4
+  TAX_SECTOR_KINDS, // [review-fix] E4
   taxHousingLookahead,
   taxHousingTurn,
   taxWantsStoneMine, // [review-fix] E3
@@ -6208,6 +6211,41 @@ export function chooseAiBuild(
   // The player's auto-build keeps its original late town-hall rule
   pick('town_hall', !cpu && stat.halls < 2 && era >= 2 && civ.gold >= 30 && civ.stone >= 25);
   pick('wonder', era >= 2 && !civ.wonderBuilt && own('wonder', 0) < 1 && civ.gold >= 60 && civ.stone >= 50);
+  // [review-fix] E4: a cut on shops or factories alone: the player's auto-builder adds more of that sector, last on its
+  // wishlist and only while stone is not short (budget.ts taxSectorExtraCopies; never at or above 9 %). Fewest copies first.
+  if (!cpu && taxSched && civ.stone >= TAX_HOUSING_CFG.stoneShortAt) {
+    const sectorCounts: Partial<Record<StructureType, number>> = {
+      market: stat.markets,
+      tavern: stat.taverns,
+      bank: stat.banks,
+      emporium: stat.emporiums,
+      workshop: stat.workshops,
+      forge: stat.forges,
+      factory: stat.factories,
+      lumber_camp: stat.mills,
+    };
+    const sectorReady: Partial<Record<StructureType, boolean>> = {
+      tavern: pop >= 14,
+      bank: era >= 2 && pop >= 24,
+      emporium: era >= 2 && civ.gold >= 38,
+      forge: pop >= 10,
+      factory: era >= 2 && civ.stone >= 28,
+    };
+    for (const sector of ['commercial', 'industrial'] as const) {
+      const copies = taxSectorExtraCopies(taxSched, sector);
+      if (copies <= 0 || res.d !== null) continue;
+      let best: StructureType | null = null;
+      let bestN = Infinity;
+      for (const k of TAX_SECTOR_KINDS[sector]) {
+        const n = own(k, sectorCounts[k] ?? 0);
+        if (sectorReady[k] === false || (skip && skip.has(k)) || n >= 1 + copies || n >= bestN) continue;
+        best = k;
+        bestN = n;
+      }
+      if (best) pick(best, true);
+    }
+  }
+  // [/review-fix]
   // Fallback housing: while housing is thin, or (computer civs) when nothing else is wanted and the cap is near
   pick(
     isLateKingdoms(civ) ? 'apartment' : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',

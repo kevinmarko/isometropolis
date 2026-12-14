@@ -40,6 +40,7 @@ import type {
   DepartmentBudgetId,
   ServiceFunding,
   ServiceFundingId,
+  StructureType,
   TaxPolicy,
   UnitRole,
 } from '../types.ts';
@@ -371,6 +372,19 @@ export function growthTaxRate(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'com
  *     builder then places one non-housing build in the same plan (homes 4 %: 30 % of plans; all three 4 %: all).
  *   - extraMinesPerPoint / stoneShortAt: while stone is below stoneShortAt (an apartment's stone gate), the builder
  *     adds a mine before its next home, up to 1 + ceil(points x extraMinesPerPoint) mines (homes 4 %: 2; all 4 %: 3).
+ *   [review-fix] E4, a cut on shops or factories alone (measured over 8 seeds, 4 pace years, vs 9 %): the city ended
+ *   7 % (shops 4 %) and 10 % (factories 4 %) SMALLER and its shops and factories did not grow. Two causes. (1) The same
+ *   stone starvation as above: the cut fills homes a little faster, the one build per plan goes to homes, no second
+ *   mine is built, stone sat under 22 on 38-40 % of ticks (14 % at 9 %). The dead zone kept the mine rule off there
+ *   too, but a mine only removes a self-inflicted shortage and cannot be free money, so it follows `stoneMinePoints`
+ *   instead: from this many growth-weighted points below 9 % (a shops or factories cut alone is 1.2-1.5) the stone rule
+ *   applies at the same `extraMinesPerPoint`. (2) The shop and factory demand lift is real but invisible: an
+ *   auto-built city has far more workers than jobs, so shop and factory demand already sit at the 98 cap at any tax.
+ *   So the player's auto-builder also grows the cheap sector directly: for every `1 / sectorExtraPerPoint` points the
+ *   sector's own rate is under 9 % it may hold one more copy of each shop kind (market, tavern, bank, emporium) or
+ *   factory kind (workshop, forge, factory, lumber camp), after everything else on its wishlist and only while stone
+ *   is not short (`taxSectorExtraCopies`). Income still drops (the extra jobs move more of the business tax base into
+ *   the sector taxed at the lower rate).
  */
 export const TAX_HOUSING_CFG = {
   lookaheadPerPoint: 0,
@@ -381,6 +395,8 @@ export const TAX_HOUSING_CFG = {
   stoneShortAt: 22, // [review-fix] E3
   extraMinesPerPoint: 0.4, // [review-fix] E3
   lowTaxDeadZone: 1.5, // [review-fix] E3
+  stoneMinePoints: 1, // [review-fix] E4
+  sectorExtraPerPoint: 0.4, // [review-fix] E4
 };
 
 /** How fast people move in at a tax schedule (the population step's fill speed, civAi.ts): exactly 1 at 9 %. */
@@ -465,14 +481,48 @@ export function taxExtraMines(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'com
   return Math.ceil(pts * TAX_HOUSING_CFG.extraMinesPerPoint - 1e-9);
 }
 
+/**
+ * [review-fix] E4: mines beyond the usual one a below-9 % schedule may hold while stone is short. Like `taxExtraMines`,
+ * but with no dead zone: a cut on shops or factories alone (1.2-1.5 growth-weighted points) fills homes faster too
+ * and starved of stone just the same. Zero below `stoneMinePoints` points under 9 % and at or above 9 %.
+ */
+export function taxStoneMines(policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>): number {
+  const off = growthTaxOffset(policy);
+  const sectorRule =
+    -off >= TAX_HOUSING_CFG.stoneMinePoints ? Math.ceil(-off * TAX_HOUSING_CFG.extraMinesPerPoint - 1e-9) : 0;
+  return Math.max(taxExtraMines(policy), sectorRule);
+}
+
 /** Whether a low-tax player city that is short of stone should add a mine before its next home. */
 export function taxWantsStoneMine(
   policy: Pick<TaxPolicy, 'residentialTaxPct' | 'commercialTaxPct' | 'industrialTaxPct'>,
   stone: number,
   mines: number
 ): boolean {
-  const extra = taxExtraMines(policy);
+  const extra = taxStoneMines(policy);
   return extra > 0 && stone < TAX_HOUSING_CFG.stoneShortAt && mines < 1 + extra;
+}
+// [/review-fix]
+
+// [review-fix] E4
+/** The structures the player's auto-builder adds more of when the tax on their sector is cut (both are zone-category matches). */
+export const TAX_SECTOR_KINDS: Record<'commercial' | 'industrial', readonly StructureType[]> = {
+  commercial: ['market', 'tavern', 'bank', 'emporium'],
+  industrial: ['workshop', 'forge', 'factory', 'lumber_camp'],
+};
+
+/**
+ * Extra copies of each shop kind (commercial) or factory kind (industrial) the player's auto-builder may hold when the
+ * sector's own rate is under 9 %: floor(points x `sectorExtraPerPoint`), so 4 % gives 2, 6 % gives 1, 7 % and up
+ * nothing. Zero at or above 9 %, so the default city is unchanged.
+ */
+export function taxSectorExtraCopies(
+  policy: Pick<TaxPolicy, 'commercialTaxPct' | 'industrialTaxPct'>,
+  sector: 'commercial' | 'industrial'
+): number {
+  const raw = sector === 'commercial' ? policy.commercialTaxPct : policy.industrialTaxPct;
+  const rate = clamp(Number.isFinite(raw) ? raw : TAX_NEUTRAL_RATE, TAX_RATE_MIN, TAX_RATE_MAX);
+  return Math.max(0, Math.floor((TAX_NEUTRAL_RATE - rate) * TAX_HOUSING_CFG.sectorExtraPerPoint + 1e-9));
 }
 // [/review-fix]
 

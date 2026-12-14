@@ -6,6 +6,7 @@
 //   --files a,b      only designs from these source files (e.g. homeVariants,shopVariants,world/nycBuildings)
 //   --filter t,u     only designs whose id, label or structure contains one of these (or /regex/ on the id)
 //   --night          night view (default: day)
+//   --winter         snowy Winter (default: Summer)
 //   --rot 0..3       camera rotation (default 0)
 //   --size WxH       force this footprint on every selected design (e.g. 2x2)
 //   --compare dir    before | after sheets against an earlier run's folder (its index.json and images); also lists
@@ -41,7 +42,7 @@ const opt = (n, d = null) => {
   if (i + 1 >= args.length || args[i + 1].startsWith('--')) throw new Error(`--${n} needs a value`);
   return args[i + 1];
 };
-const KNOWN = ['files', 'filter', 'night', 'rot', 'size', 'compare', 'cols', 'rows', 'cell', 'out', 'list', 'help'];
+const KNOWN = ['files', 'filter', 'night', 'winter', 'rot', 'size', 'compare', 'cols', 'rows', 'cell', 'out', 'list', 'help'];
 for (const a of args) {
   if (a.startsWith('--') && !KNOWN.includes(a.slice(2))) throw new Error(`unknown option ${a} (see --help)`);
 }
@@ -59,6 +60,7 @@ const dims = (v) => {
 const FILES = list(opt('files')).map((f) => f.replace(/\.ts$/, ''));
 const FILTER = list(opt('filter'));
 const NIGHT = args.includes('--night');
+const SEASON = args.includes('--winter') ? 'Winter' : 'Summer';
 const ROT = Number(opt('rot', '0'));
 const SIZE = opt('size') ? dims(opt('size')) : null;
 const COMPARE = opt('compare') ? path.resolve(ROOT, opt('compare')) : null;
@@ -156,7 +158,7 @@ try {
   await page.waitForFunction(() => !!window.__ds, null, { timeout: 300000 });
 
   console.log('listing designs...');
-  const all = await page.evaluate(() => window.__ds.list());
+  const all = await page.evaluate((s) => window.__ds.list(s), SEASON);
   const chosen = all.filter(selected);
   console.log(`${chosen.length} of ${all.length} designs selected (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
   if (!chosen.length) {
@@ -170,8 +172,8 @@ try {
     let baseline = null;
     if (COMPARE) {
       baseline = JSON.parse(fs.readFileSync(path.join(COMPARE, 'index.json'), 'utf8'));
-      if (baseline.night !== NIGHT || baseline.rot !== ROT) {
-        console.warn(`warning: the baseline is ${baseline.night ? 'night' : 'day'}, rot ${baseline.rot}; this run differs`);
+      if (baseline.night !== NIGHT || baseline.rot !== ROT || (baseline.season ?? 'Summer') !== SEASON) {
+        console.warn(`warning: the baseline is ${baseline.night ? 'night' : 'day'}, ${baseline.season ?? 'Summer'}, rot ${baseline.rot}; this run differs`);
       }
     }
 
@@ -186,7 +188,7 @@ try {
       const designs = byFile.get(file).sort((a, b) => a.structure.localeCompare(b.structure) || a.id.localeCompare(b.id, 'en', { numeric: true }));
       const per = COLS * ROWS;
       for (let i = 0; i < designs.length; i += per) {
-        const name = `${file.replace(/\.ts$/, '').replace(/[/\\]/g, '_')}_${String(i / per + 1).padStart(2, '0')}${NIGHT ? '_night' : ''}.png`;
+        const name = `${file.replace(/\.ts$/, '').replace(/[/\\]/g, '_')}_${String(i / per + 1).padStart(2, '0')}${NIGHT ? '_night' : ''}${SEASON === 'Winter' ? '_winter' : ''}.png`;
         sheets.push({ name, file, designs: designs.slice(i, i + per), page: i / per + 1, pages: Math.ceil(designs.length / per) });
       }
     }
@@ -201,7 +203,7 @@ try {
     }
     const changed = [];
     const index = {
-      generated: new Date().toISOString(), ...sourceState(), night: NIGHT, rot: ROT, cell: CELL, totalDesigns: all.length, designs: {}, sheets: [], errors: [],
+      generated: new Date().toISOString(), ...sourceState(), night: NIGHT, season: SEASON, rot: ROT, cell: CELL, totalDesigns: all.length, designs: {}, sheets: [], errors: [],
     };
     const loaded = new Set();
     let done = 0;
@@ -221,8 +223,8 @@ try {
         }
       }
       const result = await page.evaluate((o) => window.__ds.renderSheet(o), {
-        ids: s.designs.map((d) => d.id), cols: COLS, cellW: CELL.w, cellH: CELL.h, night: NIGHT, rot: ROT, size: SIZE, before,
-        title: `${s.file}  (${s.page}/${s.pages})  ${NIGHT ? 'night' : 'day'}`,
+        ids: s.designs.map((d) => d.id), cols: COLS, cellW: CELL.w, cellH: CELL.h, night: NIGHT, season: SEASON, rot: ROT, size: SIZE, before,
+        title: `${s.file}  (${s.page}/${s.pages})  ${NIGHT ? 'night' : 'day'}${SEASON === 'Winter' ? ' winter' : ''}`,
       });
       fs.writeFileSync(path.join(OUT, s.name), Buffer.from(result.png, 'base64'));
       index.sheets.push(s.name);

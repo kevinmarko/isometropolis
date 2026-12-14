@@ -36,7 +36,7 @@ import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
 // [feat-budget-emergency]
 import { responderDriveMult } from './emergencyResponse.ts';
 // [/feat-budget-emergency]
-import { type StreetGoal, clearStreetRoute, driveAlongStreets } from './responderPath.ts'; // [review-fix]
+import { type StreetGoal, clearStreetRoute, driveAlongStreets, isWaitingForBridge } from './responderPath.ts'; // [review-fix]
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -1724,7 +1724,8 @@ function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): bo
       // release the unit when its timer runs out, and the dispatcher may send another).
       u.stateTimer = 0;
     }
-    u.state = 'move';
+    // [review-fix] D: held still at an open drawbridge shows as idle (the call is still its order); sirens follow orderTargetId
+    u.state = isWaitingForBridge(u) ? 'idle' : 'move';
     return true;
   }
   clearStreetRoute(u); // [review-fix] on scene: the next leg (home) plans its own route

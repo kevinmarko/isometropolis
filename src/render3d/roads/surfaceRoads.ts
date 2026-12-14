@@ -32,8 +32,13 @@ const C = {
   asphalt: rgb('#495059'),
   asphaltDark: rgb('#3d434b'),
   asphaltHwy: rgb('#383f48'),
-  sidewalk: rgb('#c4beb0'),
-  sidewalkJoint: rgb('#b8ae9e'),
+  // Pavement (art pass 2026-12-13): the old flat #c4beb0 read as pale grey next to the coloured buildings. Warmer and
+  // about 10 percent darker (sidewalkTone() varies it per stretch), joints a step darker, and a kerb that reads:
+  // a light kerbstone lip on top (curbStone) over a dark riser (curbFace).
+  sidewalk: rgb('#b2a691'),
+  sidewalkJoint: rgb('#978b77'),
+  curbStone: rgb('#cdc3ad'),
+  curbFace: rgb('#766f64'),
   curb: rgb('#8f8a80'),
   curbDark: rgb('#8f8778'),
   white: rgb('#f1f5f9'),
@@ -79,7 +84,7 @@ const C = {
   // Lamps & Emissives
   warmLamp: rgb('#fef08a'),
   coolLamp: rgb('#e0f2fe'),
-  lampPool: rgb('#c4beb0'), // = sidewalk tone so the pool is invisible by day
+  lampPool: rgb('#b2a691'), // = sidewalk tone so the pool is invisible by day
   // Roundabout / Flowers / Fountain
   flowerRed: rgb('#e11d48'),
   flowerGold: rgb('#f59e0b'),
@@ -109,6 +114,27 @@ const C = {
   umbrellaBlue: rgb('#0284c7'),
   leaf: rgb('#46983b'),
 };
+
+/** Base sidewalk colour (shared with the elevated-road entrance apron). */
+export const SIDEWALK_BASE: RGB = C.sidewalk;
+
+/** Four close paving tones (cool, warm, light, grey-brown): one is picked per 4x4-tile stretch so a street is not one flat slab. */
+const SIDEWALK_TONES: readonly RGB[] = [rgb('#b2a691'), rgb('#aaa08e'), rgb('#b9ab93'), rgb('#ad9f8a')];
+/** The same four for old cobbled streets, which keep their lighter, sandier stone. */
+const COBBLE_SIDEWALK_TONES: readonly RGB[] = [rgb('#c6b99b'), rgb('#bdb294'), rgb('#cdbf9e'), rgb('#c1b496')];
+
+/** Sidewalk paving tone of the 4x4-tile stretch that tile (tx, ty) belongs to (deterministic, no per-tile noise). */
+export function sidewalkTone(tx: number, ty: number, cobble = false): RGB {
+  const tones = cobble ? COBBLE_SIDEWALK_TONES : SIDEWALK_TONES;
+  return tones[Math.floor(hash01(tx >> 2, ty >> 2, 41) * tones.length) % tones.length];
+}
+
+/**
+ * Width of the kerbstone lip along a road edge (tiles) and how far it sits above the sidewalk top. 4.5 mm clears the
+ * 2 mm lamp-pool decals on the same sidewalk by more than the 1 mm coplanar probe threshold.
+ */
+const KERB_LIP_W = 0.022;
+const KERB_LIP_LIFT = 0.0045;
 
 /**
  * Custom sloped curb/parapet strip along a polyline: emits true sloped quads
@@ -1106,6 +1132,14 @@ function emitBusText(g: GeoBatch, cx: number, cz: number, dx: number, dz: number
   }
 }
 
+/** Light kerbstone strip laid on the sidewalk along one road edge a-b, `dist` tiles deep toward the sidewalk side `inward`. */
+function emitKerbLip(gGround: GeoBatch, hi: TileHeightInfo, a: P2, b: P2, inward: P2, h: number, dist = KERB_LIP_W): void {
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-4) return;
+  const a2: P2 = [a[0] + inward[0] * dist, a[1] + inward[1] * dist];
+  const b2: P2 = [b[0] + inward[0] * dist, b[1] + inward[1] * dist];
+  emitConformingPoly(gGround, hi, [a, b, b2, a2], h + KERB_LIP_LIFT, C.curbStone);
+}
+
 function emitCurvedSidewalkAndCurbs(
   ctx: ChunkBuildContext,
   hi: TileHeightInfo,
@@ -1114,13 +1148,14 @@ function emitCurvedSidewalkAndCurbs(
   kCurb: number,
   h: number,
   col: RGB,
+  paved: boolean,
   startTan?: [number, number],
   endTan?: [number, number]
 ): void {
   if (pts.length < 2) return;
   const gGround = ctx.batches.ground;
   const gSolid = ctx.batches.solid;
-  const curbC = shade(col, 0.84);
+  const curbC = paved ? C.curbFace : shade(col, 0.84);
   const bot = -0.02;
   const n = pts.length;
   const tangents: P2[] = new Array(n);
@@ -1180,6 +1215,18 @@ function emitCurvedSidewalkAndCurbs(
       const w1 = Math.hypot(o1[0] - i1[0], o1[1] - i1[1]);
       if (w0 > 0.005 || w1 > 0.005) {
         emitConformingPoly(gGround, hi, [i0, o0, o1, i1], h, col);
+        if (paved && h > 0.002 && w0 > KERB_LIP_W * 2 && w1 > KERB_LIP_W * 2) {
+          // kerbstone along the road edge: from the inner point toward the outer one
+          const k0 = KERB_LIP_W / w0;
+          const k1 = KERB_LIP_W / w1;
+          emitConformingPoly(
+            gGround,
+            hi,
+            [i0, i1, [i1[0] + (o1[0] - i1[0]) * k1, i1[1] + (o1[1] - i1[1]) * k1], [i0[0] + (o0[0] - i0[0]) * k0, i0[1] + (o0[1] - i0[1]) * k0]],
+            h + KERB_LIP_LIFT,
+            C.curbStone
+          );
+        }
       }
       if (h > 0.002) {
         const [nx, nz] = normals[i];
@@ -1220,12 +1267,14 @@ function emitSidewalkApron(
   const hasS = (orthoMask & 4) !== 0;
   const hasW = (orthoMask & 8) !== 0;
   const h = isGrassVerge ? 0.002 : sidewalkH;
-  const curbC = shade(col, 0.84);
+  // Pavement gets the kerbstone lip and a dark riser; grass verges and the highway's concrete shoulder keep the plain edge.
+  const paved = !isGrassVerge && col !== C.jerseyBase && h > 0.002;
+  const curbC = paved ? C.curbFace : shade(col, 0.84);
   const bot = -0.02;
 
   if (curveCenterline && curveCenterline.length >= 2) {
     void armCount;
-    emitCurvedSidewalkAndCurbs(ctx, hi, curveCenterline, kRoad, kCurb, h, col, startTan, endTan);
+    emitCurvedSidewalkAndCurbs(ctx, hi, curveCenterline, kRoad, kCurb, h, col, paved, startTan, endTan);
     return;
   }
 
@@ -1261,6 +1310,23 @@ function emitSidewalkApron(
       emitCurbRiserSeg(gSolid, hi, bc.innerCorner[0], bc.innerCorner[1], bc.innerArc[segs][0], bc.innerArc[segs][1], -bc.sx, 0, h, bot, curbC);
       emitCurbRiserSeg(gSolid, hi, bc.outerArc[segs][0], bc.outerArc[segs][1], bc.outerU0V1[0], bc.outerU0V1[1], -bc.sx, 0, h, bot, curbC);
     }
+    if (paved) {
+      // kerbstone along both arcs: the arcs share the pivot (inner corner), so the lip is the arc scaled toward / away from it
+      const [pvx, pvz] = bc.innerCorner;
+      const rIn = Math.hypot(bc.innerArc[0][0] - pvx, bc.innerArc[0][1] - pvz);
+      const rOut = Math.hypot(bc.outerArc[0][0] - pvx, bc.outerArc[0][1] - pvz);
+      const kIn = rIn > KERB_LIP_W * 2.5 ? (rIn - KERB_LIP_W) / rIn : 0;
+      const kOut = (rOut + KERB_LIP_W) / rOut;
+      const scaled = (p: P2, k: number): P2 => [pvx + (p[0] - pvx) * k, pvz + (p[1] - pvz) * k];
+      for (let i = 0; i < segs; i++) {
+        if (kIn > 0) {
+          const a = bc.innerArc[i], b = bc.innerArc[i + 1];
+          emitConformingPoly(gGround, hi, [a, b, scaled(b, kIn), scaled(a, kIn)], h + KERB_LIP_LIFT, C.curbStone);
+        }
+        const c = bc.outerArc[i], d = bc.outerArc[i + 1];
+        emitConformingPoly(gGround, hi, [c, d, scaled(d, kOut), scaled(c, kOut)], h + KERB_LIP_LIFT, C.curbStone);
+      }
+    }
     if (!isGrassVerge && h > 0.002) {
       const midO = bc.outerArc[Math.floor(segs / 2)];
       const jx0 = midO[0] + (bc.outerCorner[0] - midO[0]) * 0.08;
@@ -1294,6 +1360,16 @@ function emitSidewalkApron(
         emitCurbRiserSeg(gSolid, hi, aPt[0], aPt[1], bPt[0], bPt[1], tx + 0.5 - mx, ty + 0.5 - mz, h, bot, curbC);
         emitCurbRiserSeg(gSolid, hi, cPt[0], cPt[1], aPt[0], aPt[1], cPt[0] - (tx + 0.5), cPt[1] - (ty + 0.5), h, bot, curbC);
         emitCurbRiserSeg(gSolid, hi, cPt[0], cPt[1], bPt[0], bPt[1], cPt[0] - (tx + 0.5), cPt[1] - (ty + 0.5), h, bot, curbC);
+        if (paved) {
+          // kerbstone along the road edge a-b: the edge scaled toward the corner c, so it stays inside the pad
+          const dEdge = Math.abs((bPt[0] - aPt[0]) * (cPt[1] - aPt[1]) - (bPt[1] - aPt[1]) * (cPt[0] - aPt[0])) / (Math.hypot(bPt[0] - aPt[0], bPt[1] - aPt[1]) || 1);
+          if (dEdge > KERB_LIP_W * 2.5) {
+            const k = 1 - KERB_LIP_W / dEdge;
+            const a2: P2 = [cPt[0] + (aPt[0] - cPt[0]) * k, cPt[1] + (aPt[1] - cPt[1]) * k];
+            const b2: P2 = [cPt[0] + (bPt[0] - cPt[0]) * k, cPt[1] + (bPt[1] - cPt[1]) * k];
+            emitConformingPoly(gGround, hi, [aPt, bPt, b2, a2], h + KERB_LIP_LIFT, C.curbStone);
+          }
+        }
       }
     }
     void kCurb;
@@ -1301,6 +1377,8 @@ function emitSidewalkApron(
   }
 
   // Case 3: Ortho / intersection / straight / cul-de-sac 3×3 grid with greedy rectangle merging
+  // A lone tile with no street arm (a stub, just placed) keeps the plain edge: no kerbstone ring around it.
+  const lipOn = paved && orthoMask !== 0;
   const cm = Math.max(0.06, 0.5 - kRoad);
   const xGrid = [tx, tx + cm, tx + 1 - cm, tx + 1];
   const zGrid = [ty, ty + cm, ty + 1 - cm, ty + 1];
@@ -1362,6 +1440,8 @@ function emitSidewalkApron(
           rxEnd++;
         }
         emitCurbRiserSeg(gSolid, hi, xGrid[rx], zGrid[rz], xGrid[rxEnd], zGrid[rz], 0, dirZ, h, bot, curbC);
+        // rows 1 and 2 are the road edges; rows 0 and 3 are the tile border
+        if (lipOn && rz > 0 && rz < 3) emitKerbLip(gGround, hi, [xGrid[rx], zGrid[rz]], [xGrid[rxEnd], zGrid[rz]], [0, -dirZ], h);
         rx = rxEnd;
       }
     }
@@ -1387,6 +1467,7 @@ function emitSidewalkApron(
           rzEnd++;
         }
         emitCurbRiserSeg(gSolid, hi, xGrid[rx], zGrid[rz], xGrid[rx], zGrid[rzEnd], dirX, 0, h, bot, curbC);
+        if (lipOn && rx > 0 && rx < 3) emitKerbLip(gGround, hi, [xGrid[rx], zGrid[rz]], [xGrid[rx], zGrid[rzEnd]], [-dirX, 0], h);
         rz = rzEnd;
       }
     }
@@ -1397,17 +1478,19 @@ function emitSidewalkApron(
     const jLift = h + 0.0015;
     const jHalf = 0.006;
     const pad = cm * 0.05;
+    // the joint stops short of the kerbstone lip, so the two never share a plane
+    const lipGap = lipOn ? KERB_LIP_W + 0.002 : pad;
     if (!hasN && active[0][1]) {
-      emitConformingQuad(gGround, hi, tx + 0.5 - jHalf, ty + pad, tx + 0.5 + jHalf, ty + cm - pad, jLift, C.sidewalkJoint);
+      emitConformingQuad(gGround, hi, tx + 0.5 - jHalf, ty + pad, tx + 0.5 + jHalf, ty + cm - lipGap, jLift, C.sidewalkJoint);
     }
     if (!hasS && active[2][1]) {
-      emitConformingQuad(gGround, hi, tx + 0.5 - jHalf, ty + 1 - cm + pad, tx + 0.5 + jHalf, ty + 1 - pad, jLift, C.sidewalkJoint);
+      emitConformingQuad(gGround, hi, tx + 0.5 - jHalf, ty + 1 - cm + lipGap, tx + 0.5 + jHalf, ty + 1 - pad, jLift, C.sidewalkJoint);
     }
     if (!hasW && active[1][0]) {
-      emitConformingQuad(gGround, hi, tx + pad, ty + 0.5 - jHalf, tx + cm - pad, ty + 0.5 + jHalf, jLift, C.sidewalkJoint);
+      emitConformingQuad(gGround, hi, tx + pad, ty + 0.5 - jHalf, tx + cm - lipGap, ty + 0.5 + jHalf, jLift, C.sidewalkJoint);
     }
     if (!hasE && active[1][2]) {
-      emitConformingQuad(gGround, hi, tx + 1 - cm + pad, ty + 0.5 - jHalf, tx + 1 - pad, ty + 0.5 + jHalf, jLift, C.sidewalkJoint);
+      emitConformingQuad(gGround, hi, tx + 1 - cm + lipGap, ty + 0.5 - jHalf, tx + 1 - pad, ty + 0.5 + jHalf, jLift, C.sidewalkJoint);
     }
   }
   void kCurb;
@@ -1938,7 +2021,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   } else if (style === 'bike_green') {
     emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0, C.grassVergeDark, true, curvePtsForSidewalk, spline.startTan, spline.endTan, topo.armCount);
   } else if (spec.hasSidewalk) {
-    const swCol = style === 'cobble' ? rgb('#dfd4be') : C.sidewalk;
+    const swCol = sidewalkTone(tx, ty, style === 'cobble');
     emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, spec.sidewalkH, swCol, false, curvePtsForSidewalk, spline.startTan, spline.endTan, topo.armCount);
   } else if (style === 'highway') {
     // Concrete shoulder apron
@@ -2799,7 +2882,7 @@ export function emitRoundaboutTile(ctx: ChunkBuildContext, tx: number, ty: numbe
   const cz = ty + 0.5;
 
   // Full limestone plaza apron
-  gGround.quad([tx, baseY, ty], [tx, baseY, ty + 1], [tx + 1, baseY, ty + 1], [tx + 1, baseY, ty], C.sidewalk);
+  gGround.quad([tx, baseY, ty], [tx, baseY, ty + 1], [tx + 1, baseY, ty + 1], [tx + 1, baseY, ty], sidewalkTone(tx, ty));
 
   // 4 corner planted islands with stone curb, shrubs & broadleaf trees (ref2 #8)
   const cornerPts: ReadonlyArray<[number, number, number, number]> = [
@@ -2898,7 +2981,7 @@ export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number
 
   // Full concrete toll plaza apron + asphalt lanes
   gGround.quad([tx, baseY, ty], [tx, baseY, ty + 1], [tx + 1, baseY, ty + 1], [tx + 1, baseY, ty], C.asphaltDark);
-  gGround.box(cx, baseY + 0.002, cz, isNS ? 0.94 : 0.24, 0.004, isNS ? 0.24 : 0.94, C.sidewalk, { noBottom: true });
+  gGround.box(cx, baseY + 0.002, cz, isNS ? 0.94 : 0.24, 0.004, isNS ? 0.24 : 0.94, sidewalkTone(tx, ty), { noBottom: true });
 
   // Toll booths (2 booths flanking center/outer islands)
   for (const off of [-0.28, 0, 0.28]) {
@@ -3083,7 +3166,7 @@ export function emitOverpassUnderpass(ctx: ChunkBuildContext, tx: number, ty: nu
             ? C.asphaltDark
             : C.asphalt;
   if (spec.hasSidewalk) {
-    emitSidewalkApron(ctx, tx, ty, hi, mask, 0, spec.kRoad, spec.kCurb, spec.sidewalkH, C.sidewalk, false);
+    emitSidewalkApron(ctx, tx, ty, hi, mask, 0, spec.kRoad, spec.kCurb, spec.sidewalkH, sidewalkTone(tx, ty), false);
   } else if (style === 'highway') {
     emitSidewalkApron(ctx, tx, ty, hi, mask, 0, spec.kRoad, spec.kCurb, 0.012, C.jerseyBase, false);
   }

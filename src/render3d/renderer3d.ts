@@ -41,6 +41,8 @@ import {
   getStdMaterial,
   getTerrainMaterial,
   setMaterialsNightFactor,
+  setMaterialsSideShade,
+  sideShadeStrength,
   setMaterialsDayTime,
   setMaterialsSkyColor,
   setMaterialsTime,
@@ -3725,6 +3727,11 @@ void main() {
     );
     this.sun.intensity *= 1 - 0.5 * overcast;
     this.hemi.intensity *= 1 + 0.25 * overcast;
+    // Walls facing away from the sun take less fill light (materials3d.ts); overcast and night fade it out.
+    if (this.lastLighting) {
+      const sunDir = this.lastLighting.sunDirection;
+      setMaterialsSideShade(sunDir.x, sunDir.z, sideShadeStrength(this.lastLighting.weights.nightVis, overcast));
+    }
     if (this.lastLighting) {
       // Record the overcast-adjusted intensities in place (the raw state is recomputed every frame).
       this.lastLighting.sunIntensity = this.sun.intensity;

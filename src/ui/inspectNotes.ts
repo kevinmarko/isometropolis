@@ -7,7 +7,7 @@
  */
 import type { WorldState } from '../sim/engine.ts';
 import type { CityIncident, Tile } from '../types.ts';
-import { AIRPORT_TIER_LABELS, findComplexForTile, isAirportStructure, isAviationPiece, nextTierAdvice } from '../sim/aviation.ts';
+import { AIRPORT_TIER_LABELS, airportProblems, findComplexForTile, isAirportStructure, isAviationPiece } from '../sim/aviation.ts';
 
 export interface InspectNote {
   kind: 'incident' | 'airport';
@@ -103,7 +103,8 @@ export function airportNote(tiles: Tile[][], tile: Tile): InspectNote | null {
     return null;
   }
   const label = AIRPORT_TIER_LABELS[c.tier];
-  const advice = nextTierAdvice(c);
+  const p = airportProblems(c);
+  const advice = p.broken[0] ?? p.advice;
   const head = c.tier > 0 ? `${label} - tier ${c.tier} of 3` : 'Airport not open yet - tier 0 of 3';
   const text = advice ? `${head}. Next: ${shortAdvice(advice)}` : c.tier >= 3 ? `${head}, fully built` : head;
   return { kind: 'airport', text, key: `airport:${c.anchorX},${c.anchorY}:${c.tier}` };

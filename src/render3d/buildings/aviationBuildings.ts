@@ -8,10 +8,14 @@
  *  - `jet_bridge` (1×1): gate pod, glazed boarding tube on legs and a rotunda at the aircraft end.
  *
  * The runway always runs along the lot's long axis (`AIRFIELD_LAYOUT`, shared with dynamic/aviation.ts so the planes
- * taxi on the painted lines). Lights use steady architectural bands (2.6..3.9) and emit only on a powered, intact
+ * taxi on the painted lines). Lights use steady architectural bands (2.55..3.9) and emit only on a powered, intact
  * lot; window glass uses the office band (0.12..0.228). Fine props sit in `detail()`; nothing shares a face plane.
+ *
+ * Night: airports work round the clock. An office-band window below about 0.2 is off on most lots after 23:00, and
+ * faces with the same colour on one tile switch together. So the tower cab is steady (CAB_EMIS), and the terminal and
+ * jet bridge use the bright end of the office band (CONCOURSE_EMIS) with several glass shades that switch separately.
  */
-import { mix, rgb, type RGB } from '../geoKit.ts';
+import { mix, rgb, shade, type RGB } from '../geoKit.ts';
 import { Frame, P, detail, keepColours, orientedFrame, pad, weatherCol, type Lot } from './kit.ts';
 
 export type AviationStructureType = 'airfield' | 'control_tower' | 'air_terminal' | 'hangar' | 'jet_bridge';
@@ -58,6 +62,12 @@ const STEEL = P.steel;
 const HANGAR_WALL = rgb('#c9ccd0');
 const HANGAR_ROOF = rgb('#8f9aa6');
 const HANGAR_DOOR = rgb('#6f7a86');
+/** Steady band (no window schedule): the control tower cab is staffed all night. */
+const CAB_EMIS = 2.55;
+/** Bright end of the office band: about two lit windows in three stay on after midnight (as the classic airports). */
+const CONCOURSE_EMIS = 0.215;
+/** Slight shade steps between glass panes, so the night schedule does not switch a whole facade at once. */
+const PANE_SHADES = [1, 0.95, 1.04, 0.91, 1.07, 0.93, 1.02, 0.89] as const;
 
 interface Ctx {
   f: Frame;
@@ -246,7 +256,7 @@ function buildControlTower(lot: Lot): void {
   f.cyl(s, 0, shaftY0, -0.18, 0.085, cabY - shaftY0, wc(TOWER_WHITE), 8, 0.065);
   f.cyl(s, 0, cabY, -0.18, 0.12, 0.02, wc(HOUSING), 8, 0.14);
   const glassCol = active ? mix(wc(GLASS), GLASS_LIT, 0.12) : wc(GLASS);
-  f.cyl(f.b.g, 0, cabY + 0.02, -0.18, 0.14, 0.075, glassCol, 8, 0.15, undefined, active ? 0.2 : 0);
+  f.cyl(f.b.g, 0, cabY + 0.02, -0.18, 0.14, 0.075, glassCol, 8, 0.15, undefined, active ? CAB_EMIS : 0);
   f.cyl(s, 0, cabY + 0.095, -0.18, 0.16, 0.018, wc(HOUSING), 8, 0.12);
   detail(f, () => {
     f.cyl(f.b.m, 0.04, cabY + 0.113, -0.18, 0.006, 0.09, wc(STEEL), 5, 0.004);
@@ -270,11 +280,16 @@ function buildAirTerminal(lot: Lot): void {
   // Hall
   const h = 0.15;
   f.rbox(s, -hu + 0.1, -0.3, hu - 0.1, 0.22, 0.008, h, wc(CONCRETE_LIGHT));
-  // Glass facades on both long sides, set 4 mm proud of the walls
+  // Glass facades on both long sides, set 4 mm proud of the walls, in four panes with slim piers between them
   const glassCol = active ? mix(wc(GLASS), GLASS_LIT, 0.14) : wc(GLASS);
-  const e = active ? 0.18 : 0;
-  f.rbox(f.b.g, -hu + 0.16, 0.224, hu - 0.16, 0.228, 0.03, 0.1, glassCol, { e });
-  f.rbox(f.b.g, -hu + 0.16, -0.306, hu - 0.16, -0.302, 0.03, 0.1, glassCol, { e });
+  const e = active ? CONCOURSE_EMIS : 0;
+  const paneW = (2 * (hu - 0.16)) / 4;
+  for (let i = 0; i < 4; i++) {
+    const p0 = -hu + 0.16 + i * paneW + (i > 0 ? 0.006 : 0);
+    const p1 = -hu + 0.16 + (i + 1) * paneW - (i < 3 ? 0.006 : 0);
+    f.rbox(f.b.g, p0, 0.224, p1, 0.228, 0.03, 0.1, shade(glassCol, PANE_SHADES[i]), { e });
+    f.rbox(f.b.g, p0, -0.306, p1, -0.302, 0.03, 0.1, shade(glassCol, PANE_SHADES[i + 4]), { e });
+  }
   // Deep canopy roof overhanging the kerb
   f.rbox(s, -hu + 0.06, -0.33, hu - 0.06, 0.3, 0.008 + h, 0.022, wc(ROOF_GREY), { top: wc(rgb('#b2b8be')) });
   detail(f, () => {
@@ -329,8 +344,12 @@ function buildJetBridge(lot: Lot): void {
   const th = 0.06;
   f.rbox(s, -0.05, -0.3, 0.05, 0.176, ty, th, wc(TOWER_WHITE), { top: wc(ROOF_GREY) });
   const glassCol = active ? mix(wc(GLASS), GLASS_LIT, 0.14) : wc(GLASS);
-  f.rbox(f.b.g, 0.052, -0.28, 0.056, 0.16, ty + 0.018, 0.026, glassCol, { e: active ? 0.18 : 0 });
-  f.rbox(f.b.g, -0.056, -0.28, -0.052, 0.16, ty + 0.018, 0.026, glassCol, { e: active ? 0.18 : 0 });
+  // Two window strips per side (four shades), so the tube is rarely dark from end to end
+  const e = active ? CONCOURSE_EMIS : 0;
+  [[-0.28, -0.066], [-0.054, 0.16]].forEach(([v0, v1], i) => {
+    f.rbox(f.b.g, 0.052, v0, 0.056, v1, ty + 0.018, 0.026, shade(glassCol, PANE_SHADES[i]), { e });
+    f.rbox(f.b.g, -0.056, v0, -0.052, v1, ty + 0.018, 0.026, shade(glassCol, PANE_SHADES[i + 4]), { e });
+  });
   // Rotunda + wheel leg at the aircraft end, plain leg mid-span
   f.cyl(s, 0, 0.008, -0.33, 0.07, ty + th + 0.012 - 0.008, wc(HOUSING), 8, 0.07, wc(ROOF_GREY));
   f.cyl(f.b.m, 0, 0.008, -0.05, 0.016, ty - 0.008, wc(STEEL), 6);

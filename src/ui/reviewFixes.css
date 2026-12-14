@@ -83,3 +83,6 @@ body .ux-card .ux-card-note-line--airport { background: rgba(12, 74, 110, 0.4); 
 /* ---- World / Save dialog: keep the last control clear of the scroll edge ----------------------------------- */
 #world-dialog #world-dialog-body { padding-bottom: 20px; }
 #world-dialog #world-dialog-body > .modal-section:last-child { margin-bottom: 12px; }
+
+/* ---- Photo Mode: the Line Builder bar sits inside the viewport, so hide it with the rest of the HUD ------------- */
+body.photo-mode #line-builder-bar { display: none; }

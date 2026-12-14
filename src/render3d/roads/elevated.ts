@@ -36,7 +36,7 @@ import {
   getRoadDeckHeightAt,
   roadWidthSpec,
 } from './splines.ts';
-import { emitSlopedCurb } from './surfaceRoads.ts';
+import { SIDEWALK_BASE, emitSlopedCurb } from './surfaceRoads.ts';
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
 import {
   ARM_STEPS,
@@ -2186,7 +2186,7 @@ export function emitHighwayRampTile(ctx: ChunkBuildContext, tx: number, ty: numb
       [fApron.x + fApron.nx * 0.28, y1, fApron.z + fApron.nz * 0.28],
       [fApron.x - fApron.nx * 0.28, y1, fApron.z - fApron.nz * 0.28],
       [f0.x - f0.nx * 0.44, y0, f0.z - f0.nz * 0.44],
-      C.fascia
+      SIDEWALK_BASE // the sidewalk it flares out of (was the pale deck fascia tone)
     );
     gGround.quad(
       [f0.x + f0.nx * 0.31, y0 + 0.0008, f0.z + f0.nz * 0.31],

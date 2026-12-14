@@ -32,7 +32,7 @@ import { getTerrainMeshCache } from '../../render/sprites.ts';
 import { tileStyleEra } from '../../render/styleEra.ts';
 import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
-import { getNightUniform, getTimeUniform } from '../materials3d.ts';
+import { getNightUniform, getTimeUniform, patchSideShade } from '../materials3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { getBridgeDeckHeightWithInfo, getBridgeSpanInfo, type BridgeSpanInfo } from '../roads/splines.ts';
 import { clearDrawbridgeLiftPhases, setDrawbridgeLiftPhase } from './drawbridgeState.ts';
@@ -1058,8 +1058,9 @@ if (vEmis > 0.01 && vEmis <= 1.05) {
 }
 vec3 totalEmissiveRadiance = emissive + kEmisOut;`
       );
+    patchSideShade(shader);
   };
-  mat.customProgramCacheKey = () => cacheKey;
+  mat.customProgramCacheKey = () => `${cacheKey}-side`;
   return mat;
 }
 

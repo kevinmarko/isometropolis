@@ -31,7 +31,7 @@ describe('low-tax build rules (pure)', () => {
     }
   });
 
-  it('a cut on shops or factories alone stays inside the dead zone (no extra builds, no extra mine)', () => {
+  it('a cut on shops or factories alone stays inside the dead zone (no extra home builds, no dead-zone mine; its stone rule is in taxSectorGrowth.test.ts)', () => {
     for (const sched of [p(9, 4, 9), p(9, 9, 4)]) {
       expect(lowTaxBuildPoints(sched)).toBe(0);
       expect(taxExtraMines(sched)).toBe(0);
