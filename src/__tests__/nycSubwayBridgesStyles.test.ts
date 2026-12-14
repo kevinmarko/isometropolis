@@ -238,6 +238,11 @@ describe('3D Subway Rolling Stock & NYC Subway-to-Rail Portal Through-Running', 
   });
 });
 
+const realWorldThemes = new Set(['nyc_brownstone', 'parisian_haussmann', 'tokyo_modern', 'nordic_timber']);
+// The six catalog-700 themes: 35 buildings each, split 8 low / 11 medium / 16 high density.
+const catalogThemes = new Set(['hong_kong_kowloon', 'chicago_prairie', 'gulf_arabesque', 'latin_colonial', 'dutch_canal', 'ottoman_bosphorus']);
+const perTheme = (theme: string, world: number, catalog: number, classic: number): number => (realWorldThemes.has(theme) ? world : catalogThemes.has(theme) ? catalog : classic);
+
 describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Classic Themes)', () => {
   it('registers all 8 DistrictArchTheme entries in DISTRICT_THEME_DEFS and index.html', async () => {
     const fsMod = (await import('node:fs' as string)) as { readFileSync(p: string, enc: string): string };
@@ -251,20 +256,11 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
     expect(html).toContain('id="btn-ug-portal"');
   });
 
-  it('directly builds all 578 style buildings (57 per real-world style, 35 per catalog style, 20 per classic style) cleanly across 1x1, 2x2, and 3x3 lots with zero z-fighting, strict bounds, LOD crown retention, and lit=0 zero-emissive', () => {
-    const w = makeFlatWorld();
-    const civ = w.getChosenCiv();
-    const mesh = new TerrainMeshCache();
-    mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
-
+  it('has the expected style counts and every theme dispatches its whole catalog', () => {
     const skyscrapers = WORLD_STYLE_BUILDERS.filter((e) => e.skyscraper);
     expect(skyscrapers.length).toBe(274);
     expect(WORLD_STYLE_BUILDERS.length).toBe(578);
 
-    const realWorldThemes = new Set(['nyc_brownstone', 'parisian_haussmann', 'tokyo_modern', 'nordic_timber']);
-    // The six catalog-700 themes: 35 buildings each, split 8 low / 11 medium / 16 high density.
-    const catalogThemes = new Set(['hong_kong_kowloon', 'chicago_prairie', 'gulf_arabesque', 'latin_colonial', 'dutch_canal', 'ottoman_bosphorus']);
-    const perTheme = (theme: string, world: number, catalog: number, classic: number): number => (realWorldThemes.has(theme) ? world : catalogThemes.has(theme) ? catalog : classic);
     for (const theme of WORLD_STYLE_THEMES) {
       const inTheme = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme);
       expect(inTheme.length, `${theme} total builder count`).toBe(perTheme(theme, 57, 35, 20));
@@ -272,153 +268,6 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
       expect(inTheme.filter((e) => e.density === 2).length, `${theme} D2 count`).toBe(perTheme(theme, 17, 11, 6));
       expect(inTheme.filter((e) => e.density === 3).length, `${theme} D3 count`).toBe(perTheme(theme, 27, 16, 10));
     }
-
-    const triCounts = new Map<string, number>();
-    const overlapFailures: string[] = [];
-    const degenFailures: string[] = [];
-
-    for (const entry of WORLD_STYLE_BUILDERS) {
-      const sizes: Array<[number, number]> = entry.skyscraper ? [[1, 1], [2, 2], [3, 3]] : [[1, 1], [2, 2]];
-      for (const [lotW, lotH] of sizes) {
-        for (const litOn of [true, false]) {
-          const tx = 40;
-          const ty = 40;
-          const b = {
-            s: new GeoBatch(),
-            e: new GeoBatch(),
-            g: new GeoBatch(),
-            m: new GeoBatch(),
-          };
-          b.s.enableLod();
-          b.e.enableLod();
-          b.g.enableLod();
-          b.m.enableLod();
-
-          const cx = tx + lotW * 0.5;
-          const cz = ty + lotH * 0.5;
-          const f = new Frame(b, cx, cz, 0, 0);
-          const tile = w.tiles[ty][tx];
-          tile.structure = entry.st;
-          tile.level = entry.skyscraper ? 3 : 2;
-          tile.buildProgress = 100;
-          tile.powered = litOn;
-          tile.roadConnected = litOn;
-
-          const lot: Lot = {
-            t: tile,
-            st: entry.st,
-            tx,
-            ty,
-            w: lotW,
-            h: lotH,
-            hu: lotW * 0.5,
-            hv: lotH * 0.5,
-            y0: 0,
-            f,
-            era: 5,
-            level: entry.skyscraper ? 3 : 2,
-            density: entry.density,
-            style: 'glass',
-            theme: entry.theme,
-            lit: litOn ? 0.72 : 0,
-            abandoned: false,
-            damaged: false,
-            scorched: false,
-            waterSides: [false, false, false, false],
-            railSides: [false, false, false, false],
-            waterWorld: [false, false, false, false],
-            railWorld: [false, false, false, false],
-            season: 'Summer',
-            r: (salt: number) => (((tx * 73 + ty * 31 + salt * 19) % 997) / 997),
-            civCol: [0.3, 0.6, 0.9],
-            tiles: w.tiles,
-            mesh,
-            state: w,
-          };
-
-          entry.fn(lot);
-
-          const coreBats = [b.s, b.e, b.g, b.m];
-          const nearBats = [b.s, b.e, b.g, b.m, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!];
-          const farBats = [b.s, b.e, b.g, b.m, b.s.lodFar!, b.e.lodFar!, b.g.lodFar!, b.m.lodFar!];
-
-          let totalVerts = 0;
-          let maxNearY = 0;
-          let maxFarY = 0;
-          const minX = tx - 0.025;
-          const maxX = tx + lotW + 0.025;
-          const minZ = ty - 0.025;
-          const maxZ = ty + lotH + 0.025;
-
-          for (const bat of nearBats) {
-            totalVerts += bat.vertexCount;
-            const pos = bat.pos;
-            let degenCount = 0;
-            for (let i = 0; i < pos.length; i += 9) {
-              const ax = pos[i + 3] - pos[i], ay = pos[i + 4] - pos[i + 1], az = pos[i + 5] - pos[i + 2];
-              const bx = pos[i + 6] - pos[i], by = pos[i + 7] - pos[i + 1], bz = pos[i + 8] - pos[i + 2];
-              const a2 = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
-              if (a2 <= 1e-8) degenCount++;
-            }
-            if (degenCount > 0 && litOn) {
-              degenFailures.push(`${entry.name} ${lotW}x${lotH}: ${degenCount} degenerate tris`);
-            }
-            for (let i = 0; i < pos.length; i += 3) {
-              const x = pos[i];
-              const y = pos[i + 1];
-              const z = pos[i + 2];
-              expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `${entry.name} ${lotW}x${lotH} finite`).toBe(true);
-              expect(x, `${entry.name} ${lotW}x${lotH} x >= minX`).toBeGreaterThanOrEqual(minX);
-              expect(x, `${entry.name} ${lotW}x${lotH} x <= maxX`).toBeLessThanOrEqual(maxX);
-              expect(z, `${entry.name} ${lotW}x${lotH} z >= minZ`).toBeGreaterThanOrEqual(minZ);
-              expect(z, `${entry.name} ${lotW}x${lotH} z <= maxZ`).toBeLessThanOrEqual(maxZ);
-              expect(y, `${entry.name} ${lotW}x${lotH} y >= 0`).toBeGreaterThanOrEqual(-1e-5);
-              if (y > maxNearY) maxNearY = y;
-            }
-          }
-          for (const bat of farBats) {
-            const pos = bat.pos;
-            for (let i = 1; i < pos.length; i += 3) {
-              if (pos[i] > maxFarY) maxFarY = pos[i];
-            }
-          }
-
-          expect(totalVerts, `${entry.name} ${lotW}x${lotH} emits vertices`).toBeGreaterThan(60);
-          expect(totalVerts / 3, `${entry.name} ${lotW}x${lotH} stays within 12k triangle budget`).toBeLessThan(12000);
-          expect(maxFarY, `${entry.name} ${lotW}x${lotH} lodFar retains skyline crown`).toBeGreaterThanOrEqual(maxNearY - 0.09);
-
-          if (entry.skyscraper && lotW === 2 && litOn) {
-            expect(maxNearY, `${entry.name} 2x2 skyscraper rises tall`).toBeGreaterThan(1.0);
-            triCounts.set(entry.name, Math.round(totalVerts / 3));
-          }
-
-          if (!litOn) {
-            let maxE = 0;
-            for (const eb of [b.e, b.e.lodNear!, b.e.lodFar!, b.g, b.g.lodNear!, b.g.lodFar!]) {
-              for (let i = 0; i < eb.emis.length; i++) {
-                if (eb.emis[i] > maxE) maxE = eb.emis[i];
-              }
-            }
-            expect(maxE, `${entry.name} ${lotW}x${lotH} must emit zero emissive when lit=0`).toBe(0);
-          } else {
-            let maxE = 0;
-            for (const eb of [b.e, b.e.lodNear!, b.g, b.g.lodNear!]) {
-              for (let i = 0; i < eb.emis.length; i++) {
-                if (eb.emis[i] > maxE) maxE = eb.emis[i];
-              }
-            }
-            expect(maxE, `${entry.name} ${lotW}x${lotH} glows at night when powered`).toBeGreaterThan(0);
-
-            const overlaps = findCoplanarOverlaps([...coreBats, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!]);
-            if (overlaps.length > 0) {
-              overlapFailures.push(`${entry.name} ${lotW}x${lotH}: ${overlaps.length} overlaps (${JSON.stringify(overlaps[0])})`);
-            }
-          }
-        }
-      }
-    }
-    expect(degenFailures, 'zero degenerate triangles across all 578 style buildings').toEqual([]);
-    expect(overlapFailures, 'zero coplanar z-fighting across all 578 style buildings').toEqual([]);
 
     // Verify all 8 themes dispatch rich variety across Low (D1), Medium (D2), and High (D3 / Age 3) densities
     for (const theme of WORLD_STYLE_THEMES) {
@@ -442,10 +291,165 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
       expect(seenD2.size, `${theme} D2 dispatched variety`).toBeGreaterThanOrEqual(perTheme(theme, 17, 11, 6));
       expect(seenD3.size, `${theme} D3 skyscraper dispatched variety`).toBe(perTheme(theme, 27, 16, 10));
     }
+  });
 
-    expect(civ.id).toBeGreaterThanOrEqual(0);
-    expect(triCounts.size).toBe(274);
-  }, 420_000);
+  for (const theme of WORLD_STYLE_THEMES) {
+    it(`directly builds every ${theme} style building cleanly across 1x1, 2x2, and 3x3 lots with zero z-fighting, strict bounds, LOD crown retention, and lit=0 zero-emissive`, () => {
+      const w = makeFlatWorld();
+      const civ = w.getChosenCiv();
+      const mesh = new TerrainMeshCache();
+      mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
+      const inThemeBuilders = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme);
+      const triCounts = new Map<string, number>();
+      const overlapFailures: string[] = [];
+      const degenFailures: string[] = [];
+
+      for (const entry of inThemeBuilders) {
+        const sizes: Array<[number, number]> = entry.skyscraper ? [[1, 1], [2, 2], [3, 3]] : [[1, 1], [2, 2]];
+        for (const [lotW, lotH] of sizes) {
+          for (const litOn of [true, false]) {
+            const tx = 40;
+            const ty = 40;
+            const b = {
+              s: new GeoBatch(),
+              e: new GeoBatch(),
+              g: new GeoBatch(),
+              m: new GeoBatch(),
+            };
+            b.s.enableLod();
+            b.e.enableLod();
+            b.g.enableLod();
+            b.m.enableLod();
+
+            const cx = tx + lotW * 0.5;
+            const cz = ty + lotH * 0.5;
+            const f = new Frame(b, cx, cz, 0, 0);
+            const tile = w.tiles[ty][tx];
+            tile.structure = entry.st;
+            tile.level = entry.skyscraper ? 3 : 2;
+            tile.buildProgress = 100;
+            tile.powered = litOn;
+            tile.roadConnected = litOn;
+
+            const lot: Lot = {
+              t: tile,
+              st: entry.st,
+              tx,
+              ty,
+              w: lotW,
+              h: lotH,
+              hu: lotW * 0.5,
+              hv: lotH * 0.5,
+              y0: 0,
+              f,
+              era: 5,
+              level: entry.skyscraper ? 3 : 2,
+              density: entry.density,
+              style: 'glass',
+              theme: entry.theme,
+              lit: litOn ? 0.72 : 0,
+              abandoned: false,
+              damaged: false,
+              scorched: false,
+              waterSides: [false, false, false, false],
+              railSides: [false, false, false, false],
+              waterWorld: [false, false, false, false],
+              railWorld: [false, false, false, false],
+              season: 'Summer',
+              r: (salt: number) => (((tx * 73 + ty * 31 + salt * 19) % 997) / 997),
+              civCol: [0.3, 0.6, 0.9],
+              tiles: w.tiles,
+              mesh,
+              state: w,
+            };
+
+            entry.fn(lot);
+
+            const coreBats = [b.s, b.e, b.g, b.m];
+            const nearBats = [b.s, b.e, b.g, b.m, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!];
+            const farBats = [b.s, b.e, b.g, b.m, b.s.lodFar!, b.e.lodFar!, b.g.lodFar!, b.m.lodFar!];
+
+            let totalVerts = 0;
+            let maxNearY = 0;
+            let maxFarY = 0;
+            const minX = tx - 0.025;
+            const maxX = tx + lotW + 0.025;
+            const minZ = ty - 0.025;
+            const maxZ = ty + lotH + 0.025;
+
+            for (const bat of nearBats) {
+              totalVerts += bat.vertexCount;
+              const pos = bat.pos;
+              let degenCount = 0;
+              for (let i = 0; i < pos.length; i += 9) {
+                const ax = pos[i + 3] - pos[i], ay = pos[i + 4] - pos[i + 1], az = pos[i + 5] - pos[i + 2];
+                const bx = pos[i + 6] - pos[i], by = pos[i + 7] - pos[i + 1], bz = pos[i + 8] - pos[i + 2];
+                const a2 = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+                if (a2 <= 1e-8) degenCount++;
+              }
+              if (degenCount > 0 && litOn) {
+                degenFailures.push(`${entry.name} ${lotW}x${lotH}: ${degenCount} degenerate tris`);
+              }
+              for (let i = 0; i < pos.length; i += 3) {
+                const x = pos[i];
+                const y = pos[i + 1];
+                const z = pos[i + 2];
+                expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `${entry.name} ${lotW}x${lotH} finite`).toBe(true);
+                expect(x, `${entry.name} ${lotW}x${lotH} x >= minX`).toBeGreaterThanOrEqual(minX);
+                expect(x, `${entry.name} ${lotW}x${lotH} x <= maxX`).toBeLessThanOrEqual(maxX);
+                expect(z, `${entry.name} ${lotW}x${lotH} z >= minZ`).toBeGreaterThanOrEqual(minZ);
+                expect(z, `${entry.name} ${lotW}x${lotH} z <= maxZ`).toBeLessThanOrEqual(maxZ);
+                expect(y, `${entry.name} ${lotW}x${lotH} y >= 0`).toBeGreaterThanOrEqual(-1e-5);
+                if (y > maxNearY) maxNearY = y;
+              }
+            }
+            for (const bat of farBats) {
+              const pos = bat.pos;
+              for (let i = 1; i < pos.length; i += 3) {
+                if (pos[i] > maxFarY) maxFarY = pos[i];
+              }
+            }
+
+            expect(totalVerts, `${entry.name} ${lotW}x${lotH} emits vertices`).toBeGreaterThan(60);
+            expect(totalVerts / 3, `${entry.name} ${lotW}x${lotH} stays within 12k triangle budget`).toBeLessThan(12000);
+            expect(maxFarY, `${entry.name} ${lotW}x${lotH} lodFar retains skyline crown`).toBeGreaterThanOrEqual(maxNearY - 0.09);
+
+            if (entry.skyscraper && lotW === 2 && litOn) {
+              expect(maxNearY, `${entry.name} 2x2 skyscraper rises tall`).toBeGreaterThan(1.0);
+              triCounts.set(entry.name, Math.round(totalVerts / 3));
+            }
+
+            if (!litOn) {
+              let maxE = 0;
+              for (const eb of [b.e, b.e.lodNear!, b.e.lodFar!, b.g, b.g.lodNear!, b.g.lodFar!]) {
+                for (let i = 0; i < eb.emis.length; i++) {
+                  if (eb.emis[i] > maxE) maxE = eb.emis[i];
+                }
+              }
+              expect(maxE, `${entry.name} ${lotW}x${lotH} must emit zero emissive when lit=0`).toBe(0);
+            } else {
+              let maxE = 0;
+              for (const eb of [b.e, b.e.lodNear!, b.g, b.g.lodNear!]) {
+                for (let i = 0; i < eb.emis.length; i++) {
+                  if (eb.emis[i] > maxE) maxE = eb.emis[i];
+                }
+              }
+              expect(maxE, `${entry.name} ${lotW}x${lotH} glows at night when powered`).toBeGreaterThan(0);
+
+              const overlaps = findCoplanarOverlaps([...coreBats, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!]);
+              if (overlaps.length > 0) {
+                overlapFailures.push(`${entry.name} ${lotW}x${lotH}: ${overlaps.length} overlaps (${JSON.stringify(overlaps[0])})`);
+              }
+            }
+          }
+        }
+      }
+      expect(degenFailures, `zero degenerate triangles across all ${theme} style buildings`).toEqual([]);
+      expect(overlapFailures, `zero coplanar z-fighting across all ${theme} style buildings`).toEqual([]);
+      expect(civ.id).toBeGreaterThanOrEqual(0);
+      expect(triCounts.size, `${theme} skyscrapers with distinct triangle counts`).toBe(inThemeBuilders.filter((e) => e.skyscraper).length);
+    }, 420_000);
+  }
 
   it('builds finite, zero-z-fighting geometry and obeys strict lit=0 zero-emissive invariant via chunk pipeline for every theme', () => {
     const w = makeFlatWorld();
