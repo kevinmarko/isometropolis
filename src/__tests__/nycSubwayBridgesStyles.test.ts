@@ -242,7 +242,7 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
   it('registers all 8 DistrictArchTheme entries in DISTRICT_THEME_DEFS and index.html', async () => {
     const fsMod = (await import('node:fs' as string)) as { readFileSync(p: string, enc: string): string };
     const html = fsMod.readFileSync(new URL('../../index.html', import.meta.url).pathname, 'utf-8');
-    expect(WORLD_STYLE_THEMES.size).toBe(11);
+    expect(WORLD_STYLE_THEMES.size).toBe(17);
     for (const theme of WORLD_STYLE_THEMES) {
       expect(DISTRICT_THEME_DEFS[theme]).toBeDefined();
       expect(DISTRICT_THEME_DEFS[theme].label.length).toBeGreaterThan(4);
@@ -251,24 +251,26 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
     expect(html).toContain('id="btn-ug-portal"');
   });
 
-  it('directly builds all 308 style buildings (57 per real-world style + 20 per classic style) cleanly across 1x1, 2x2, and 3x3 lots with zero z-fighting, strict bounds, LOD crown retention, and lit=0 zero-emissive', () => {
+  it('directly builds all 578 style buildings (57 per real-world style, 35 per catalog style, 20 per classic style) cleanly across 1x1, 2x2, and 3x3 lots with zero z-fighting, strict bounds, LOD crown retention, and lit=0 zero-emissive', () => {
     const w = makeFlatWorld();
     const civ = w.getChosenCiv();
     const mesh = new TerrainMeshCache();
     mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
 
     const skyscrapers = WORLD_STYLE_BUILDERS.filter((e) => e.skyscraper);
-    expect(skyscrapers.length).toBe(178);
-    expect(WORLD_STYLE_BUILDERS.length).toBe(368);
+    expect(skyscrapers.length).toBe(274);
+    expect(WORLD_STYLE_BUILDERS.length).toBe(578);
 
     const realWorldThemes = new Set(['nyc_brownstone', 'parisian_haussmann', 'tokyo_modern', 'nordic_timber']);
+    // The six catalog-700 themes: 35 buildings each, split 8 low / 11 medium / 16 high density.
+    const catalogThemes = new Set(['hong_kong_kowloon', 'chicago_prairie', 'gulf_arabesque', 'latin_colonial', 'dutch_canal', 'ottoman_bosphorus']);
+    const perTheme = (theme: string, world: number, catalog: number, classic: number): number => (realWorldThemes.has(theme) ? world : catalogThemes.has(theme) ? catalog : classic);
     for (const theme of WORLD_STYLE_THEMES) {
       const inTheme = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme);
-      const isWorld = realWorldThemes.has(theme);
-      expect(inTheme.length, `${theme} total builder count`).toBe(isWorld ? 57 : 20);
-      expect(inTheme.filter((e) => e.density === 1).length, `${theme} D1 count`).toBe(isWorld ? 13 : 4);
-      expect(inTheme.filter((e) => e.density === 2).length, `${theme} D2 count`).toBe(isWorld ? 17 : 6);
-      expect(inTheme.filter((e) => e.density === 3).length, `${theme} D3 count`).toBe(isWorld ? 27 : 10);
+      expect(inTheme.length, `${theme} total builder count`).toBe(perTheme(theme, 57, 35, 20));
+      expect(inTheme.filter((e) => e.density === 1).length, `${theme} D1 count`).toBe(perTheme(theme, 13, 8, 4));
+      expect(inTheme.filter((e) => e.density === 2).length, `${theme} D2 count`).toBe(perTheme(theme, 17, 11, 6));
+      expect(inTheme.filter((e) => e.density === 3).length, `${theme} D3 count`).toBe(perTheme(theme, 27, 16, 10));
     }
 
     const triCounts = new Map<string, number>();
@@ -415,12 +417,11 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
         }
       }
     }
-    expect(degenFailures, 'zero degenerate triangles across all 308 style buildings').toEqual([]);
-    expect(overlapFailures, 'zero coplanar z-fighting across all 308 style buildings').toEqual([]);
+    expect(degenFailures, 'zero degenerate triangles across all 578 style buildings').toEqual([]);
+    expect(overlapFailures, 'zero coplanar z-fighting across all 578 style buildings').toEqual([]);
 
     // Verify all 8 themes dispatch rich variety across Low (D1), Medium (D2), and High (D3 / Age 3) densities
     for (const theme of WORLD_STYLE_THEMES) {
-      const isWorld = realWorldThemes.has(theme);
       const seenD1 = new Set<string>();
       const seenD2 = new Set<string>();
       const seenD3 = new Set<string>();
@@ -437,13 +438,13 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
         const info3 = describeExplicitWorldStyleBuilding('office_tower', tx, 30, 3, 3, d3Level, theme);
         if (info3) seenD3.add(info3.label);
       }
-      expect(seenD1.size, `${theme} D1 dispatched variety`).toBeGreaterThanOrEqual(isWorld ? 13 : 4);
-      expect(seenD2.size, `${theme} D2 dispatched variety`).toBeGreaterThanOrEqual(isWorld ? 17 : 6);
-      expect(seenD3.size, `${theme} D3 skyscraper dispatched variety`).toBe(isWorld ? 27 : 10);
+      expect(seenD1.size, `${theme} D1 dispatched variety`).toBeGreaterThanOrEqual(perTheme(theme, 13, 8, 4));
+      expect(seenD2.size, `${theme} D2 dispatched variety`).toBeGreaterThanOrEqual(perTheme(theme, 17, 11, 6));
+      expect(seenD3.size, `${theme} D3 skyscraper dispatched variety`).toBe(perTheme(theme, 27, 16, 10));
     }
 
     expect(civ.id).toBeGreaterThanOrEqual(0);
-    expect(triCounts.size).toBe(178);
+    expect(triCounts.size).toBe(274);
   }, 420_000);
 
   it('builds finite, zero-z-fighting geometry and obeys strict lit=0 zero-emissive invariant via chunk pipeline for every theme', () => {
@@ -517,5 +518,5 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
         }
       }
     }
-  }, 120_000);
+  }, 420_000);
 });
