@@ -62,6 +62,18 @@ What is still high, and why: era 1 pools have only 2 or 3 eligible looks, so the
 share (house 21%). The base building has its own colour variety. These are short menus, not clustering, and the test
 excludes them.
 
+## Things the catalog must not override
+
+- **Rail-served freight depots keep the base look.** Only the base depot draws the siding that meets a ground track
+  and the spur for an elevated viaduct. `registry.ts` `depotKeepsBaseDesign` (ground rail sockets, or
+  `resolveStationElevationMode !== 'ground'`) makes `pickVariant` return null for such a depot, and
+  `describeRciExpansionBuilding` mirrors it so the Living Inspector never names a look that is not drawn. Found by
+  `r5RailFreightAlignment` and `elevatedDepotFlank`. A depot with no track still rotates through the whole catalog.
+- **Hospital rooftop windsock and landing beacon.** `dynamic/landmarksAnim.ts` `resolveHospitalRoofAnchor` only knew
+  the three base hospital roofs, so a hospital with a catalog look got its windsock and beacon floating in mid-air.
+  It now takes `tiles` and `designSeed` and returns null for real-world and catalog civic looks (same call the
+  Living Inspector makes, `describeCivicWaterfrontBuilding`). `landmarksAnim.test.ts` covers both cases.
+
 ## Rates and limits
 
 | Rule | Value |
@@ -83,6 +95,11 @@ excludes them.
   (strict z-fight on every residential look at 1x1 and 2x2), `waterAndCivicVariety`, `commercialIndustrialAndVariety`.
   `waterAndCivicVariety` checks the original 30 civic styles (`ORIGINAL_CIVIC_STYLES`); the pool is now 100.
 - `rciExpansionVariety` scans a 148x148 window for reachability because pools passed 100 looks.
+- Hard-coded counts moved with the new styles: `render3d_e2e_matrix` (18 district themes), `nycSubwayBridgesStyles`
+  (17 world-style themes, 578 builders, 274 skyscrapers; the six new themes split 8 / 11 / 16 by density).
+  `tourismBuildings3d` finds the three grand hotel looks by lot (2x2), not by tile.
+- `HEAVY_TESTS` gained `realWorldBuildings`, `catalog700`, `nycSubwayBridgesStyles`,
+  `commercialIndustrialAndVariety` and `waterAndCivicVariety` (all run well over 8 s).
 
 ## Known limits
 
