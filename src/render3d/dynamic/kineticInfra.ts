@@ -35,7 +35,17 @@ import { hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { getNightUniform, getTimeUniform, patchSideShade } from '../materials3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { getBridgeDeckHeightWithInfo, getBridgeSpanInfo, type BridgeSpanInfo } from '../roads/splines.ts';
-import { clearDrawbridgeLiftPhases, setDrawbridgeLiftPhase } from './drawbridgeState.ts';
+import {
+  DRAWBRIDGE_HINGE_U,
+  type DrawbridgeLeafSeat,
+  clearDrawbridgeLiftPhases,
+  drawbridgeLeafRun,
+  drawbridgeLeafSeat,
+  clearDrawbridgeVehicles,
+  isDrawbridgeLeafOccupied,
+  setDrawbridgeLeafTile,
+  setDrawbridgeLiftPhase,
+} from './drawbridgeState.ts';
 import { lotLocalToWorld, resolveRideLotFrame, type RideLotFrame } from '../buildings/ridePaths.ts';
 import { P, SIDE_N, localSides, resolveStyle, waterWorldSides, type Frame, type Lot } from '../buildings/kit.ts';
 import { lotDistrict } from '../buildings/districtStyle.ts';
@@ -1221,17 +1231,25 @@ interface CachedFoundryCrane {
   phase0: number;
 }
 
+/** Lift phase at which the gates are fully down and the leaves have not started (see `drawbridgeKinematics`). */
+const GATE_PHASE = 0.25;
+/** Longest the leaves wait for a vehicle to get off before lifting anyway (seconds). */
+const LEAF_CLEAR_MAX_SEC = 2.5;
+
 interface CachedDrawbridgeLeafTile {
   key: number;
   tx: number;
   ty: number;
   cx: number;
   cz: number;
-  deckY: number;
   axis: 'EW' | 'NS';
   leafSides: ReadonlyArray<-1 | 1>;
+  /** One per entry of `leafSides`. */
+  seats: DrawbridgeLeafSeat[];
   /** Map keys (`ty * MAP_SIZE + tx`) of every drawbridge tile in this leaf's span, lateral lanes included. */
   spanKeys: number[];
+  /** Keys of this leaf tile and the lanes beside it. */
+  leafKeys: number[];
 }
 
 interface CachedFountain {
@@ -1531,6 +1549,8 @@ export class KineticInfra3D {
   private readonly windmillAngle = new Map<number, number>();
   /** Smooth persistent drawbridge open progress `∈ [0, 1]` keyed by `ty * MAP_SIZE + tx`. */
   private readonly drawbridgePhase = new Map<number, number>();
+  /** Seconds each rising leaf has waited for vehicles to drive off it. */
+  private readonly leafClearWait = new Map<number, number>();
   /** Scratch: max published phase per span tile this frame. */
   private _wx = 0;
   private _wy = 0;
@@ -1881,17 +1901,24 @@ export class KineticInfra3D {
           if (!this.drawbridgePhase.has(key)) {
             this.drawbridgePhase.set(key, t.drawbridgeOpen ? 1 : 0);
           }
-          const deckY = getBridgeDeckHeightWithInfo(mesh, tiles, tx, ty, 0.5, 0.5, info);
+          const isEW = info.axis === 'EW';
+          const deckYAt = (u: number): number =>
+            getBridgeDeckHeightWithInfo(mesh, tiles, tx, ty, isEW ? 0.5 + u : 0.5, isEW ? 0.5 : 0.5 + u, info);
+          const spanKeys = collectDrawbridgeSpanKeys(tiles, info, tx, ty);
+          // A straight wide bridge lifts every lane here; on a diagonal or curve only this tile is known to
+          const straight = !info.diagAxis && !info.spanCoords;
+          const leafKeys = !straight ? [key] : spanKeys.filter((k) => (isEW ? k % MAP_SIZE === tx : Math.floor(k / MAP_SIZE) === ty));
           drawbridges.push({
+            leafKeys,
             key,
             tx,
             ty,
             cx: tx + 0.5,
             cz: ty + 0.5,
-            deckY,
             axis: info.axis,
             leafSides,
-            spanKeys: collectDrawbridgeSpanKeys(tiles, info, tx, ty),
+            seats: leafSides.map((s) => drawbridgeLeafSeat(deckYAt, s, drawbridgeLeafRun(leafSides.length))),
+            spanKeys,
           });
           continue;
         }
@@ -2600,15 +2627,18 @@ export class KineticInfra3D {
 
         const kin = drawbridgeKinematics(phase, safeTime);
         const powered = t.powered !== false && t.missingUtility !== 'power';
-        const cosL = Math.cos(kin.leafAngleRad);
-        const sinL = Math.sin(kin.leafAngleRad);
+        const lift = kin.leafAngleRad / LEAF_OPEN_RAD;
         const cosG = Math.cos(kin.gateAngleRad);
         const sinG = Math.sin(kin.gateAngleRad);
         const targetLeafPool = db.leafSides.length === 1 ? this.drawbridgeLeafLongPool : this.drawbridgeLeafPool;
 
         for (let li = 0; li < db.leafSides.length; li++) {
           const s = db.leafSides[li];
-          const hingeU = -0.38 * s;
+          const seat = db.seats[li];
+          const hingeU = -DRAWBRIDGE_HINGE_U * s;
+          const pitch = seat.closedPitch + (seat.openPitch - seat.closedPitch) * lift;
+          const cosL = Math.cos(pitch);
+          const sinL = Math.sin(pitch);
           // Forward unit along leaf (`F`) and lateral right-hand axis (`L = F × Y`)
           const fwdX = db.axis === 'EW' ? s : 0;
           const fwdZ = db.axis === 'NS' ? s : 0;
@@ -2618,7 +2648,7 @@ export class KineticInfra3D {
           const hx = db.axis === 'EW' ? db.cx + hingeU : db.cx;
           const hz = db.axis === 'NS' ? db.cz + hingeU : db.cz;
 
-          // Pitch bascule leaf cleanly up around exact hinge [hx, deckY, hz] at 1:1 scale (no X distortion!)
+          // Pitch bascule leaf up around the exact hinge [hx, hingeY, hz]; X is stretched only to span a sloped seat
           this.composeBasis(
             cosL * fwdX,
             sinL,
@@ -2630,8 +2660,9 @@ export class KineticInfra3D {
             0,
             latZ,
             hx,
-            db.deckY,
-            hz
+            seat.hingeY,
+            hz,
+            seat.stretch
           );
           this.emitInstance(targetLeafPool, this._mat, false);
 
@@ -2639,6 +2670,8 @@ export class KineticInfra3D {
           const gateU = -0.455 * s;
           const gxBase = db.axis === 'EW' ? db.cx + gateU : db.cx;
           const gzBase = db.axis === 'NS' ? db.cz + gateU : db.cz;
+          // Height of the sloped apron under the pedestals
+          const gateY = seat.edgeY + (seat.hingeY - seat.edgeY) * ((0.5 - 0.455) / (0.5 - DRAWBRIDGE_HINGE_U));
           // Approach-edge halo coordinate just outside tile seam (`u = -0.515 * s`, strictly T5-04 compliant!)
           const lightU = -0.515 * s;
           const lxBase = db.axis === 'EW' ? db.cx + lightU : db.cx;
@@ -2651,7 +2684,7 @@ export class KineticInfra3D {
             const flashOn = powered && kin.lightsActive && sideIdx === kin.lampPhase;
 
             // Grounded yellow/black gate pedestal + built-in bright red emissive signal mast on curb top
-            this.composeBasis(fwdX, 0, fwdZ, 0, 1, 0, latX, 0, latZ, px, db.deckY + 0.02, pz);
+            this.composeBasis(fwdX, 0, fwdZ, 0, 1, 0, latX, 0, latZ, px, gateY + 0.02, pz);
             this.emitInstance(this.drawbridgePostPool, this._mat, flashOn);
 
             // Red/white striped barrier arm (length 0.33) swinging inward across roadway (`inward = -sideSign * L`)
@@ -2669,7 +2702,7 @@ export class KineticInfra3D {
               0,
               inX,
               px,
-              db.deckY + 0.064,
+              gateY + 0.064,
               pz
             );
             this.emitInstance(this.drawbridgeGatePool, this._mat, powered && kin.lightsActive);
@@ -2678,7 +2711,7 @@ export class KineticInfra3D {
             if (flashOn && emitter) {
               const lx = lxBase + latX * (sideSign * 0.345);
               const lz = lzBase + latZ * (sideSign * 0.345);
-              emitter.emitLight(lx, db.deckY + 0.155, lz, 1.0, 0.15, 0.12, 0.12);
+              emitter.emitLight(lx, gateY + 0.155, lz, 1.0, 0.15, 0.12, 0.12);
             }
           }
         }
@@ -2824,6 +2857,9 @@ export class KineticInfra3D {
   private updateDrawbridgePhases(tiles: Tile[][], effDt: number): void {
     const pub = this._pubPhase;
     pub.clear();
+    for (const db of this.drawbridges) {
+      for (const k of db.leafKeys) setDrawbridgeLeafTile(k % MAP_SIZE, Math.floor(k / MAP_SIZE));
+    }
     for (let i = 0; i < this.drawbridges.length; i++) {
       const db = this.drawbridges[i];
       const t = tiles[db.ty]?.[db.tx];
@@ -2836,10 +2872,23 @@ export class KineticInfra3D {
         phase = target;
       } else if (effDt > 0) {
         const maxStep = KINETIC_INFRA_CFG.drawbridgeSlewRate * effDt;
-        if (phase < target) phase = Math.min(target, phase + maxStep);
+        // Gates down, then the leaves wait (not for long) for anything still on them
+        let goal = target;
+        const waited = this.leafClearWait.get(db.key) ?? 0;
+        if (
+          target > phase &&
+          phase <= GATE_PHASE &&
+          waited < LEAF_CLEAR_MAX_SEC &&
+          db.spanKeys.some(isDrawbridgeLeafOccupied)
+        ) {
+          this.leafClearWait.set(db.key, waited + effDt);
+          goal = GATE_PHASE;
+        }
+        if (phase < goal) phase = Math.min(goal, phase + maxStep);
         else if (phase > target) phase = Math.max(target, phase - maxStep);
       }
       this.drawbridgePhase.set(db.key, phase);
+      if (target === 0) this.leafClearWait.delete(db.key);
       const keys = db.spanKeys;
       for (let k = 0; k < keys.length; k++) {
         const prev = pub.get(keys[k]);
@@ -2849,12 +2898,14 @@ export class KineticInfra3D {
     for (const [key, phase] of pub) {
       setDrawbridgeLiftPhase(key % MAP_SIZE, Math.floor(key / MAP_SIZE), phase);
     }
+    clearDrawbridgeVehicles();
   }
 
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     clearDrawbridgeLiftPhases();
+    clearDrawbridgeVehicles();
     for (let i = 0; i < this.allPools.length; i++) {
       const pool = this.allPools[i];
       pool.mesh.dispose();

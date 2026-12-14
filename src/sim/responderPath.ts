@@ -22,6 +22,7 @@
  *
  * Deterministic: no randomness; ties go to the first tile in scan / queue order.
  */
+import { mustStopForDrawbridge } from '../render3d/dynamic/drawbridgeState.ts';
 import { MAP_SIZE, type Tile, type UnitAgent } from '../types.ts';
 import { isRoadPassable } from './maritime.ts';
 
@@ -334,12 +335,21 @@ export function driveAlongStreets(
   // [review-fix] An open drawbridge on this run: drive to the tile before it, then wait for it to close.
   const here = Math.floor(u.y) * MAP_SIZE + Math.floor(u.x);
   let bk = -1;
-  for (let k = Math.max(r.i, 1); k <= j; k++) {
-    const bc = path[k];
-    if (bc === here) continue; // already on it (it opened under the unit): moveUnit's escape rules apply
+  const hx = here % MAP_SIZE;
+  const hy = (here - hx) / MAP_SIZE;
+  const hereTile = tiles[hy]?.[hx];
+  let onSpan = isOpenBridge(hereTile); // it opened under the unit: drive off rather than wait on the raised deck
+  // Only tiles beyond the unit count: the run still lists the ones it has already driven over.
+  const at = path.indexOf(here, Math.max(r.i - 1, 0));
+  for (let k = Math.max(r.i, at + 1, 1); k <= j; k++) {
+    const bc: number = path[k];
     const bx = bc % MAP_SIZE;
-    if (isOpenBridge(tiles[(bc - bx) / MAP_SIZE]?.[bx])) {
-      bk = k;
+    const by = (bc - bx) / MAP_SIZE;
+    const bt = tiles[by]?.[bx];
+    if (!isOpenBridge(bt)) {
+      onSpan = false;
+    } else if (!onSpan || mustStopForDrawbridge(hereTile, hx, hy, bt, bx, by)) {
+      bk = k; // ahead of the unit, or the leaf ahead of one still on the fixed approach deck
       break;
     }
   }

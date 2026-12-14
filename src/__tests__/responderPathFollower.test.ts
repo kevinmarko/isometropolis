@@ -466,3 +466,30 @@ describe('the dispatcher does not re-send a unit that gave up on a site', () => 
     expect(isOnGiveUpCooldown(world, a.id + 1, unitId)).toBe(false);
   });
 });
+
+describe('a bridge that opens under a responder', () => {
+  it('lets the unit drive off a long span instead of waiting on the raised deck', () => {
+    const { world, civId } = makeChannelTown({});
+    extraLink(world, civId, 64); // shorter than the x = 52 link, with water on both sides
+    for (const y of [72, 73, 74]) drawbridgeAt(world, civId, 64, y);
+    const boat = spawnBoat(world, civId, 80.5, 73.5);
+    const inc = startIncident(world, 'medical', world.tiles[77][92], 1, { quiet: true })!;
+    const step = 0.05;
+    let caught = false;
+    let onDeckSec = 0;
+    for (let t = 0; t < 40 && inc.phase !== 'on_scene' && inc.phase !== 'resolved'; t += step) {
+      const u = world.units.find((o) => o.id === inc.responderId);
+      if (u && Math.floor(u.x) === 64 && Math.floor(u.y) === 73) caught = true;
+      // Once the unit is mid-span a ship arrives and stays, so the whole span stays up.
+      boat.x = caught ? 64.5 : 80.5;
+      boat.y = 73.5;
+      boat.hp = 30;
+      world.stepRealtime(step);
+      if (caught && u && Math.floor(u.x) === 64 && u.y >= 72 && u.y < 75) onDeckSec += step;
+    }
+    expect(caught).toBe(true);
+    expect(world.tiles[73][64].drawbridgeOpen).toBe(true);
+    expect(onDeckSec).toBeLessThan(3);
+    expect(inc.phase).toBe('on_scene');
+  });
+});

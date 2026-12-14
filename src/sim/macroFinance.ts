@@ -485,10 +485,11 @@ export function getTaxFactionDeltas(policy: TaxPolicy): {
   if (p.residentialTaxPct <= 8 && p.landValueTaxPct > 0) {
     ecologists += 9 - p.residentialTaxPct;
   }
+  // Heavy industry tax pleases them; a cut costs nothing here. Smog from the extra factories already lowers their
+  // approval (factions.ts), and a charge on the rate itself (-5 at 4 %) pushed a clean city just under the 83 that
+  // gives +6 appeal, so homes filled slower and a factory tax cut shrank the city (tools/taxSweep.ts, 8 seeds: -6 %).
   if (p.industrialTaxPct >= 12) {
     ecologists += Math.round((p.industrialTaxPct - 11) * 1.2);
-  } else if (p.industrialTaxPct <= 6) {
-    ecologists -= Math.round((7 - p.industrialTaxPct) * 1.5);
   }
 
   const clean = (n: number) => {

@@ -54,7 +54,9 @@ wave), cut from `main` at 608302d.
     shops alone -1 % (income 89 %), factories alone -5 % (84 %), 13 % -16 %, 16 % -32 % (8/8 smaller). A cut on shops
     or factories alone is a jobs and income lever, not a growth lever, and the panel says so (`taxBusinessOnlyCut`):
     the population sits on its housing cap, and shop and factory demand is already at its ceiling (98) with about 7
-    workers per job.
+    workers per job. Later (2026-12-14): the factories-only shortfall was an Ecologist approval penalty on the low
+    rate itself (`getTaxFactionDeltas`), now removed; factories alone at 4 % ends -1.5 % (noise) and all three at
+    4 % +17 % (8 seeds).
 - **Service funding** fold: six sliders 0-150 %: Schools, Transit, Police, Fire, Health, Parks, each with its building
     count, its monthly cost and a "what this does" line (`fundingSliderLine`);
   - **Loans and bonds** fold: four Megaproject Bonds (Grand Works, Stadium, Theme Park, Airport) with their terms. Each

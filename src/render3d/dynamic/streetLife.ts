@@ -35,7 +35,7 @@ import {
   isTrafficAxisGreen,
   sampleWorldHeight,
 } from './paths.ts';
-import { isDrawbridgeBlocked } from './drawbridgeState.ts';
+import { mustStopForDrawbridge, noteDrawbridgeVehicle } from './drawbridgeState.ts';
 import type { DynamicEmitter } from './types.ts';
 import { nightLightLevel } from './vehicleLights.ts';
 import { LIVING_WORLD_RESCAN, RescanGate, smallDetailRadius, type RescanFrameBudget } from './kineticInfra.ts';
@@ -1622,17 +1622,19 @@ export class StreetLife3D {
       const ty = clamp(Math.floor(wz), 0, MAP_SIZE - 1);
       const curTile = tiles[ty]?.[tx];
 
+      // A leaf does not lift with a vehicle on it
+      if (curTile?.structure === 'drawbridge') noteDrawbridgeVehicle(tx, ty);
+
       // Traffic signal & open drawbridge compliance
       let shouldStop = false;
-      // Gate on the animated leaves (shared with traffic/pedestrians), not just the instant sim flag
-      const onOpenDrawbridge = isDrawbridgeBlocked(curTile, tx, ty);
       const lookS = a.s + a.dir * 0.44;
       if (lookS >= 0 && lookS <= spl.totalLen) {
         spl.sampleAt(lookS, this._lookOut);
         const ax = clamp(Math.floor(this._lookOut[0]), 0, MAP_SIZE - 1);
         const az = clamp(Math.floor(this._lookOut[2]), 0, MAP_SIZE - 1);
         const aheadTile = tiles[az]?.[ax];
-        if (!onOpenDrawbridge && isDrawbridgeBlocked(aheadTile, ax, az)) {
+        // Gate on the animated leaves (shared with traffic/pedestrians), not just the instant sim flag
+        if (mustStopForDrawbridge(curTile, tx, ty, aheadTile, ax, az)) {
           shouldStop = true;
         } else if (
           this.signalMask[az * MAP_SIZE + ax] === 1 &&
@@ -1648,6 +1650,13 @@ export class StreetLife3D {
       if (a.speed > targetSpeed) a.speed = Math.max(targetSpeed, a.speed - stepDt * 3.0);
       else a.speed = Math.min(targetSpeed, a.speed + stepDt * 1.9);
 
+      // A vehicle that cannot brake in time still never rolls onto a raised deck
+      if (a.speed > 0) {
+        spl.sampleAt(clamp(a.s + a.dir * a.speed * stepDt, 0, spl.totalLen), this._lookOut);
+        const ax = clamp(Math.floor(this._lookOut[0]), 0, MAP_SIZE - 1);
+        const az = clamp(Math.floor(this._lookOut[2]), 0, MAP_SIZE - 1);
+        if (mustStopForDrawbridge(curTile, tx, ty, tiles[az]?.[ax], ax, az)) a.speed = 0;
+      }
       this.advanceAlongRoute(a, route, stepDt);
 
       const hLen = Math.hypot(dx, dz) || 1;
