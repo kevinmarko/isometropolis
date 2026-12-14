@@ -5,10 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   TAX_HOUSING_CFG,
   TAX_SECTOR_KINDS,
-  taxExtraMines,
   taxSectorExtraCopies,
-  taxStoneMines,
-  taxWantsStoneMine,
 } from '../sim/budget.ts';
 import { chooseAiBuild, createEmptyCounts } from '../sim/civAi.ts';
 import type { CitySystemsReport } from '../sim/citySystems.ts';
@@ -49,26 +46,6 @@ describe('sector tax cut rules (pure)', () => {
       const n = taxSectorExtraCopies(p(9, c, 9), 'commercial');
       expect(n).toBeGreaterThanOrEqual(prev);
       prev = n;
-    }
-  });
-
-  it('ask for a second mine on a shops-only or factories-only cut (no dead zone), but not on a one-point nudge', () => {
-    for (const sched of [p(9, 4, 9), p(9, 9, 4), p(9, 5, 9), p(9, 9, 5)]) {
-      expect(taxExtraMines(sched)).toBe(0); // the dead-zone rule is untouched
-      expect(taxStoneMines(sched)).toBe(1);
-      expect(taxWantsStoneMine(sched, TAX_HOUSING_CFG.stoneShortAt - 1, 1)).toBe(true);
-      expect(taxWantsStoneMine(sched, TAX_HOUSING_CFG.stoneShortAt, 1)).toBe(false);
-      expect(taxWantsStoneMine(sched, 0, 2)).toBe(false);
-    }
-    expect(taxStoneMines(p(9, 8, 9))).toBe(0);
-    expect(taxStoneMines(p(8, 9, 9))).toBe(0);
-  });
-
-  it('leave the homes-only and all-sector counts as they were, and are off at 9 % and above', () => {
-    expect(taxStoneMines(p(4, 9, 9))).toBe(taxExtraMines(p(4, 9, 9)));
-    expect(taxStoneMines(p(4, 4, 4))).toBe(taxExtraMines(p(4, 4, 4)));
-    for (let r = 9; r <= 16; r++) {
-      for (const sched of [p(r, r, r), p(r, 9, 9), p(9, r, 9), p(9, 9, r)]) expect(taxStoneMines(sched)).toBe(0);
     }
   });
 });

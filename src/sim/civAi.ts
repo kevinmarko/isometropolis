@@ -5928,6 +5928,9 @@ export function pickAiWaterBuild(
   return wantTower ? 'water_tower' : null;
 }
 
+/** [review-fix] T: the schedule a civ with no tax rate at all is treated as (9 % on all three). */
+const NEUTRAL_TAX_SCHED = { residentialTaxPct: 9, commercialTaxPct: 9, industrialTaxPct: 9 } as const;
+
 /** [review-fix] E3: the homes the auto-builder places (chooseAiBuild housingKind). */
 const AI_HOME_KINDS: readonly StructureType[] = ['house', 'townhouse', 'apartment'];
 
@@ -6007,10 +6010,15 @@ export function chooseAiBuild(
   // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first
   pick('power_plant', !cpu && powerShort);
   // [review-fix] E3: a low-tax player city fills its homes faster and spends its stone on them; below 9 % it adds a
-  // mine before the next home while stone is short (budget.ts taxWantsStoneMine; never at or above 9 %)
+  // mine before the next home while stone is short (budget.ts taxWantsStoneMine).
+  // [review-fix] T: at every rate the player holds a second mine while stone is short (budget.ts playerStoneMineCap);
+  // with one mine wished a 9 % city's size hung on whether a duplicate wish placed a second one early.
   pick(
     'mine',
-    () => !cpu && !!taxSched && taxWantsStoneMine(taxSched, civ.stone, own('mine', stat.mines)) && !!siteFor('mine')
+    () =>
+      !cpu &&
+      taxWantsStoneMine(taxSched ?? NEUTRAL_TAX_SCHED, civ.stone, own('mine', stat.mines)) &&
+      !!siteFor('mine')
   );
   // [/review-fix]
   pick(housingKind, nearCap && housingTurn);

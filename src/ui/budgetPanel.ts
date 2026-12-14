@@ -30,7 +30,9 @@ import {
   taxGrowthMult,
   taxHappinessDelta,
   taxExtraBuildShare, // [review-fix] E3
-  taxExtraMines, // [review-fix] E3
+  playerStoneMineCap, // [review-fix] T
+  taxBusinessOnlyCut, // [review-fix] T
+  taxSectorExtraCopies, // [review-fix] E4
   taxHousingTurnShare,
   taxSliderLine,
 } from '../sim/budget.ts';
@@ -239,14 +241,27 @@ function taxesHtml(state: WorldState, opts?: FoldOpts): string {
   const turnPct = Math.round(taxHousingTurnShare(policy) * 100);
   // [review-fix] E3: and what low rates add (budget.ts taxExtraBuildShare, taxExtraMines)
   const extraPct = Math.round(taxExtraBuildShare(policy) * 100);
-  const lowTaxText =
-    extraPct > 0 || taxExtraMines(policy) > 0
-      ? ` With taxes this low, auto-build also adds a mine when stone runs short${extraPct > 0 ? `, and on ${extraPct}% of its turns a new home leaves room for one more building` : ''}.`
-      : '';
+  // [review-fix] T: every rate keeps 2 mines while stone is short; only the extra ones are a low-tax effect
+  const mineCap = playerStoneMineCap(policy);
+  // [review-fix] E4: a cut on shops or factories also lets auto-build add more of them (budget.ts taxSectorExtraCopies)
+  const moreOf = [
+    taxSectorExtraCopies(policy, 'commercial') > 0 ? 'shops' : '',
+    taxSectorExtraCopies(policy, 'industrial') > 0 ? 'factories' : '',
+  ].filter(Boolean);
+  const lowParts = [
+    moreOf.length ? `adds a few more ${moreOf.join(' and ')}` : '',
+    mineCap > 2 ? `keeps up to ${mineCap} mines going when stone runs short` : '',
+    extraPct > 0 ? `on ${extraPct}% of its turns lets a new home leave room for one more building` : '',
+  ].filter(Boolean);
+  const lowTaxText = lowParts.length ? ` With taxes this low, auto-build ${lowParts.join('; ')}.` : '';
+  // [review-fix] T: a cut on shops or factories alone does not grow the city (measured; budget.ts taxBusinessOnlyCut)
+  const businessText = taxBusinessOnlyCut(policy)
+    ? ' Lower shop and factory taxes help businesses and the Jobs need, but they do not bring more people: people need homes. Lower the homes rate to grow faster.'
+    : '';
   const growthText =
     growthPct === 100 && turnPct === 100
       ? 'Newcomers move in at the usual speed. Higher taxes bring more gold but slow growth.'
-      : `Newcomers move in at ${growthPct}% of the usual speed${turnPct < 100 ? `, and auto-build adds new homes on only ${turnPct}% of its turns` : ''}.${lowTaxText} Higher taxes bring more gold but slow growth.`;
+      : `Newcomers move in at ${growthPct}% of the usual speed${turnPct < 100 ? `, and auto-build adds new homes on only ${turnPct}% of its turns` : ''}.${lowTaxText}${businessText} Higher taxes bring more gold but slow growth.`;
   // [/review-fix]
   const body = `
       <div class="insp-k">Yield now: about ${Math.round(proj?.taxPerMonth ?? 0)} gold a month. ${moodText}</div>
