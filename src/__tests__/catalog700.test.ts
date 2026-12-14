@@ -212,7 +212,8 @@ export const GROUPS: Group[] = [
   realGroup('rwCivic', GLOBAL_CIVIC_DESIGNS, CIVIC_REAL),
 ];
 
-const ONLY = process.env.CATALOG_ONLY?.split(',').map((s) => s.trim()).filter(Boolean);
+const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const ONLY = ENV.CATALOG_ONLY?.split(',').map((s: string) => s.trim()).filter(Boolean);
 const ACTIVE = ONLY?.length ? GROUPS.filter((g) => ONLY.includes(g.key)) : GROUPS;
 const PER_FILE = 35;
 

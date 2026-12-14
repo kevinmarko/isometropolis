@@ -82,13 +82,13 @@ export interface CivicStyleEntry {
   maxEra?: number;
 }
 
-const ROAD_YELLOW = rgb('#d8ac2e');
-const CHALK = rgb('#ece8da');
-const FIRE_RED = rgb('#c2362a');
-const PATROL_BLUE = rgb('#27487f');
-const AMBULANCE_RED = rgb('#d23834');
-const GLASS_COOL = rgb('#5b7e96');
-const GLASS_TEAL = rgb('#4a838e');
+export const ROAD_YELLOW = rgb('#d8ac2e');
+export const CHALK = rgb('#ece8da');
+export const FIRE_RED = rgb('#c2362a');
+export const PATROL_BLUE = rgb('#27487f');
+export const AMBULANCE_RED = rgb('#d23834');
+export const GLASS_COOL = rgb('#5b7e96');
+export const GLASS_TEAL = rgb('#4a838e');
 const ZINC_ROOF = rgb('#6d8a90');
 const SLATE_LIFT = rgb('#5f6d82');
 const MEMBRANE_DARK = rgb('#77716a');
@@ -101,14 +101,14 @@ const BRONZE = rgb('#826849');
 const COBALT = rgb('#2f598f');
 const AQUA_PANEL = rgb('#589ea6');
 const TURF_ROOF = rgb('#789d4c');
-const DARK_IRON = rgb('#484f58');
-const DOOR_DARK = rgb('#4b545e');
-const WARM_GLOW = rgb('#ffd98a');
-const SIGNAL_GREEN = rgb('#64e888');
+export const DARK_IRON = rgb('#484f58');
+export const DOOR_DARK = rgb('#4b545e');
+export const WARM_GLOW = rgb('#ffd98a');
+export const SIGNAL_GREEN = rgb('#64e888');
 const LUGGAGE_TAN = rgb('#b87844');
 const LUGGAGE_NAVY = rgb('#3a5c88');
 
-interface CCtx {
+export interface CCtx {
   lot: Lot;
   f: Lot['f'];
   s: Lot['f']['b']['s'];
@@ -124,7 +124,7 @@ interface CCtx {
   seed: number;
 }
 
-function mkC(lot: Lot, prime: number): CCtx {
+export function mkC(lot: Lot, prime: number): CCtx {
   const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const activeLit = boarded ? 0 : lot.lit;
   return {
@@ -152,7 +152,7 @@ function mkC(lot: Lot, prime: number): CCtx {
  * Articulated 5th-facade flat roof: crisp perimeter parapet + recessed dark membrane
  * stacked cleanly above windowedBlock's roof plane (zero coplanar overlap).
  */
-function recessedRoofMembrane(
+export function recessedRoofMembrane(
   c: CCtx,
   u0: number,
   v0: number,
@@ -176,7 +176,7 @@ function recessedRoofMembrane(
 }
 
 /** Mechanical penthouse / elevator bulkhead with coping cap and proud louver grill. */
-function roofPenthouse(
+export function roofPenthouse(
   c: CCtx,
   u: number,
   v: number,
@@ -196,7 +196,7 @@ function roofPenthouse(
 }
 
 /** Traditional masonry chimney with projecting stone cap and twin clay pots. */
-function roofChimney(c: CCtx, u: number, v: number, baseY: number, w: number, h: number, brickCol: RGB, capCol: RGB): void {
+export function roofChimney(c: CCtx, u: number, v: number, baseY: number, w: number, h: number, brickCol: RGB, capCol: RGB): void {
   const { f, s, wc } = c;
   f.box(s, u, baseY, v, w, h, w, brickCol);
   f.box(s, u, baseY + h, v, w + 0.01, 0.01, w + 0.01, capCol);
@@ -209,7 +209,7 @@ function roofChimney(c: CCtx, u: number, v: number, baseY: number, w: number, h:
 }
 
 /** Framed rooftop skylight monitor with dayGlassTint glazing. */
-function roofSkylight(
+export function roofSkylight(
   c: CCtx,
   u: number,
   v: number,
@@ -238,7 +238,7 @@ function roofSkylight(
 }
 
 /** Historic pitched-roof ridge louver ventilator. */
-function roofVentilator(c: CCtx, u: number, v: number, baseY: number, bodyCol: RGB, capCol: RGB): void {
+export function roofVentilator(c: CCtx, u: number, v: number, baseY: number, bodyCol: RGB, capCol: RGB): void {
   detail(c.f, () => {
     c.f.box(c.s, u, baseY, v, 0.042, 0.032, 0.042, bodyCol);
     c.f.cyl(c.s, u, baseY + 0.032, v, 0.034, 0.026, capCol, 4, 0.004);
@@ -246,7 +246,7 @@ function roofVentilator(c: CCtx, u: number, v: number, baseY: number, bodyCol: R
 }
 
 /** Alternating stone corner quoins on historic facades (near-only detail, clears plinth & cornice). */
-function cornerQuoins(
+export function cornerQuoins(
   c: CCtx,
   u0: number,
   v0: number,
@@ -284,14 +284,14 @@ function cornerQuoins(
 }
 
 /** Two-riser stone entry stairs projecting proud of vWall (+v). */
-function frontSteps(c: CCtx, u0: number, u1: number, vWall: number, depth: number, baseY: number, col: RGB): void {
+export function frontSteps(c: CCtx, u0: number, u1: number, vWall: number, depth: number, baseY: number, col: RGB): void {
   const { f, s } = c;
   f.rbox(s, u0 - 0.012, vWall + 0.002, u1 + 0.012, vWall + depth, baseY + 0.002, 0.012, shade(col, 0.92));
   f.rbox(s, u0 - 0.004, vWall + 0.002, u1 + 0.004, vWall + depth * 0.56, baseY + 0.014, 0.012, col);
 }
 
 /** Compact brushed-steel civic bicycle rack (near-only detail). */
-function bikeRack(c: CCtx, u: number, v: number, baseY: number): void {
+export function bikeRack(c: CCtx, u: number, v: number, baseY: number): void {
   detail(c.f, () => {
     const { f, m, wc } = c;
     f.box(m, u, baseY + 0.002, v, 0.068, 0.004, 0.022, wc(DARK_IRON));
@@ -304,7 +304,7 @@ function bikeRack(c: CCtx, u: number, v: number, baseY: number): void {
 }
 
 /** Sculpted architectural stone/timber planter box with green shrub (near-only detail). */
-function planterBox(c: CCtx, u: number, v: number, baseY: number, su: number, sv: number, boxCol: RGB): void {
+export function planterBox(c: CCtx, u: number, v: number, baseY: number, su: number, sv: number, boxCol: RGB): void {
   detail(c.f, () => {
     const { f, s, wc } = c;
     f.box(s, u, baseY + 0.002, v, su, 0.02, sv, boxCol, { top: shade(boxCol, 1.06) });
@@ -314,7 +314,7 @@ function planterBox(c: CCtx, u: number, v: number, baseY: number, su: number, sv
 }
 
 /** Classic street-curb fire hydrant (near-only detail). */
-function fireHydrant(c: CCtx, u: number, v: number, baseY: number): void {
+export function fireHydrant(c: CCtx, u: number, v: number, baseY: number): void {
   detail(c.f, () => {
     const { f, s, m } = c;
     f.cyl(s, u, baseY + 0.002, v, 0.009, 0.026, FIRE_RED, 6);
@@ -324,7 +324,7 @@ function fireHydrant(c: CCtx, u: number, v: number, baseY: number): void {
 }
 
 /** Row of crisp architectural security bollards (near-only detail). */
-function securityBollards(c: CCtx, u0: number, u1: number, v: number, baseY: number, count: number, col: RGB): void {
+export function securityBollards(c: CCtx, u0: number, u1: number, v: number, baseY: number, count: number, col: RGB): void {
   if (count < 2 || u1 <= u0 + 0.05) return;
   detail(c.f, () => {
     for (let i = 0; i < count; i++) {
@@ -336,7 +336,7 @@ function securityBollards(c: CCtx, u0: number, u1: number, v: number, baseY: num
 }
 
 /** Flanking architectural wall sconces above/beside fire apparatus bays (steady e = 2.80 when lit). */
-function baySconces(c: CCtx, bays: readonly number[], bayHW: number, vWall: number, ySconce: number): void {
+export function baySconces(c: CCtx, bays: readonly number[], bayHW: number, vWall: number, ySconce: number): void {
   detail(c.f, () => {
     const { f, s, m, e, on, wc } = c;
     const pts = [bays[0] - bayHW - 0.016, (bays[0] + bays[bays.length - 1]) * 0.5, bays[bays.length - 1] + bayHW + 0.016];
@@ -352,7 +352,7 @@ function baySconces(c: CCtx, bays: readonly number[], bayHW: number, vWall: numb
 }
 
 /** Crisp 3D red cross emblem mounted on a wall plane (normal = +v). */
-function redCrossBadge(c: CCtx, u: number, vWall: number, yMid: number, size: number): void {
+export function redCrossBadge(c: CCtx, u: number, vWall: number, yMid: number, size: number): void {
   const r = size * 0.5;
   const arm = size * 0.17;
   const backW = size * 0.62;
@@ -364,7 +364,7 @@ function redCrossBadge(c: CCtx, u: number, vWall: number, yMid: number, size: nu
 }
 
 /** Emergency ambulance / hospital drop-off lane & parked ambulance prop. */
-function hospitalEmergencyYard(c: CCtx, laneV0: number, laneV1: number, baseY: number): void {
+export function hospitalEmergencyYard(c: CCtx, laneV0: number, laneV1: number, baseY: number): void {
   const { f, s, hu, on, boarded, wc } = c;
   const laneU0 = -hu + 0.08;
   const laneU1 = hu - 0.08;
@@ -391,7 +391,7 @@ function hospitalEmergencyYard(c: CCtx, laneV0: number, laneV1: number, baseY: n
 }
 
 /** Fire engine parked on the concrete apron + yellow keep-clear stripes + hydrant. */
-function fireStationYard(c: CCtx, bays: readonly number[], bayHW: number, vFront: number): void {
+export function fireStationYard(c: CCtx, bays: readonly number[], bayHW: number, vFront: number): void {
   const { f, s, m, hu, hv, boarded, on, wc } = c;
   const aU = Math.max(-hu + 0.04, bays[0] - bayHW - 0.02);
   const bU = Math.min(hu - 0.04, bays[bays.length - 1] + bayHW + 0.02);
@@ -432,7 +432,7 @@ function fireStationYard(c: CCtx, bays: readonly number[], bayHW: number, vFront
 }
 
 /** Police patrol bays with white stall lines, bollards & parked black-and-white cruisers. */
-function policePatrolYard(c: CCtx, vFront: number, plazaY: number): void {
+export function policePatrolYard(c: CCtx, vFront: number, plazaY: number): void {
   const { f, s, hu, hv, boarded, on, wc } = c;
   if (hv - 0.035 <= vFront + 0.06) return;
   const yBay = plazaY + 0.003;
@@ -461,7 +461,7 @@ function policePatrolYard(c: CCtx, vFront: number, plazaY: number): void {
 }
 
 /** School playground court with painted boundary lines, center line, hopscotch grid & basketball hoop. */
-function schoolCourtYard(c: CCtx, u0: number, v0: number, u1: number, v1: number, baseY: number, courtCol: RGB): void {
+export function schoolCourtYard(c: CCtx, u0: number, v0: number, u1: number, v1: number, baseY: number, courtCol: RGB): void {
   const { f, s, wc } = c;
   if (u1 - u0 < 0.18 || v1 - v0 < 0.12) return;
   const yC = baseY + 0.003;
@@ -492,7 +492,7 @@ function schoolCourtYard(c: CCtx, u0: number, v0: number, u1: number, v1: number
 }
 
 /** Clean rooftop helipad stacked cleanly above a flat roof (zero coplanar overlap). */
-function rooftopHelipad(c: CCtx, u: number, v: number, roofY: number, r: number): void {
+export function rooftopHelipad(c: CCtx, u: number, v: number, roofY: number, r: number): void {
   const { f, s, wc } = c;
   f.cyl(s, u, roofY + 0.004, v, r, 0.01, wc(P.asphalt), 16);
   f.cyl(s, u, roofY + 0.014, v, r * 0.84, 0.003, ROAD_YELLOW, 16);
@@ -505,7 +505,7 @@ function rooftopHelipad(c: CCtx, u: number, v: number, roofY: number, r: number)
 }
 
 /** Lived-in train platform furniture: safety railings, signal mast, departure sign & traveler luggage. */
-function stationPlatformDetails(
+export function stationPlatformDetails(
   c: CCtx,
   platV0: number,
   platV1: number,
@@ -1845,7 +1845,7 @@ function buildPoliceNordic(lot: Lot): void {
 // TRAIN STATIONS (5 architectural styles — ground-mode stations with exact v = 0 rail alignment)
 // ============================================================================
 
-function emitStationTrackAndPlatform(c: CCtx, platCol: RGB, edgeCol: RGB): { platV0: number; platV1: number; platMidV: number } {
+export function emitStationTrackAndPlatform(c: CCtx, platCol: RGB, edgeCol: RGB): { platV0: number; platV1: number; platMidV: number } {
   const { f, s, hu, hv, wc } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0, 0.008);
   emitLotRailSegment(f, -hu, 0, hu, 0, 0.008, {
@@ -1862,7 +1862,7 @@ function emitStationTrackAndPlatform(c: CCtx, platCol: RGB, edgeCol: RGB): { pla
   return { platV0, platV1, platMidV: (platV0 + platV1) * 0.5 };
 }
 
-function finishTrainStation(lot: Lot): void {
+export function finishTrainStation(lot: Lot): void {
   if (hasAdjacentElevatedRoad(lot.tiles, lot.tx, lot.ty, lot.w, lot.h)) {
     emitElevatedSkybridgeStubs(lot, { baseY: 0.008, towerAlign: 'pos' });
   }
@@ -2761,6 +2761,11 @@ function buildTrainMidCenturyFolded(lot: Lot): void {
 // CATALOG & SPATIALLY ANTI-CLUSTERED PICKER
 // ============================================================================
 
+/**
+ * The helpers above (mkC, the yard / platform / roof helpers and palette constants) are exported for the civic catalogs in
+ * catalog/. Those files import this module while this module imports them, so they may use these only inside builder
+ * functions, never at their module top level.
+ */
 export const CIVIC_STYLE_VARIANTS: readonly CivicStyleEntry[] = [
   // Schools (6)
   { id: 'school_georgian_academy', label: 'Georgian Brick Academy', style: 'Collegiate Georgian', fn: buildSchoolGeorgian, structure: 'school', minEra: 2 },
