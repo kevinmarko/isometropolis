@@ -9,7 +9,8 @@ STATE=/tmp/claude-0/s/576287958283/scratchpad/catalog700
 mkdir -p "$STATE"
 cd "$ROOT"
 echo "== waiting for a test slot (other agents may be testing) =="
-flock "$STATE/vitest.lock" env CATALOG_ONLY="$KEY" timeout 900 npx vitest run src/__tests__/catalog700.test.ts --maxWorkers=1 > "$STATE/test-$KEY.log" 2>&1
+flock -w 150 "$STATE/vitest.lock" env CATALOG_ONLY="$KEY" timeout 400 npx vitest run src/__tests__/catalog700.test.ts --maxWorkers=1 > "$STATE/test-$KEY.log" 2>&1
+[ $? -ne 0 ] && [ ! -s "$STATE/test-$KEY.log" ] && echo "BUSY: no test slot after 2.5 min (others are testing); wait a minute and run the check again; run the check again."
 grep -E "✓|×|Tests  " "$STATE/test-$KEY.log" | sed 's/^ *//' | head -20
 # The failure list prints as an array diff; show the received lines.
 if grep -q "×" "$STATE/test-$KEY.log"; then
