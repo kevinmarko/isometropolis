@@ -242,14 +242,23 @@ export function tileFlags(mesh: TerrainMeshCache, t: Tile | undefined): number {
 }
 
 /**
- * Cache key of tile (tx, ty) computed from the live tiles: the flags of its 3x3 neighbourhood. Together with the
- * mesh's `blockStamp` for the tile's block, this covers every input of naturalTileSurface (see TileHeightCache in
- * overlays3d.ts and the corner cache behind surfaceViewTileCorners in renderer3d.ts).
+ * Cache key of tile (tx, ty) computed from the live tiles: the flags of its 3x3 neighbourhood and its one-tile-beach
+ * corners (which read further out). Together with the mesh's `blockStamp` for the tile's block, this covers every
+ * input of naturalTileSurface (see TileHeightCache in overlays3d.ts and the corner cache behind
+ * surfaceViewTileCorners in renderer3d.ts).
  */
 export function liveTileKey(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): number {
   let key = 0;
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) key = (key << 2) | tileFlags(mesh, tiles[ty + dy]?.[tx + dx]);
-  return key;
+  return surfaceKey(key, isNaturalTile(mesh, tiles[ty]?.[tx]), tiles, tx, ty);
+}
+
+/**
+ * Completes a tile's cache key from the packed flags of its 3x3 neighbourhood, for callers that keep their own flag
+ * snapshot (the tint job). Only natural tiles have a surface that depends on anything further out.
+ */
+export function surfaceKey(flagsKey: number, natural: boolean, tiles: Tile[][], tx: number, ty: number): number {
+  return (flagsKey << 4) | (natural ? beachRampCorners(tiles, tx, ty) : 0);
 }
 
 /** 1 when every tile touching mesh vertex (vx,vy) is natural (and the vertex is not on the map border). */
@@ -277,6 +286,76 @@ const BEACH_NONE = 99;
 const BEACH_W = 1.9;
 const SAND_BEACH_W = 1.15;
 const SAND_BLUFF_W = 0.9;
+/** Strand kept flat at the waterline behind a one-tile beach (stair-step corners sit this far "inland" on the field). */
+const SOFT_STRAND_W = 0.6;
+
+/**
+ * True when mesh vertex (vx,vy) is the inland edge of a one-tile-wide beach: bare sand meets other bare land there
+ * and every sand tile at the vertex itself touches water (8 neighbours). A wider beach's inland sand does not, and
+ * sand islands and spits have no other land at the vertex. Vertices on the waterline are never one, so the shore
+ * edge stays exactly where the shore walls expect it.
+ */
+export function isThinBeachEdge(tiles: Tile[][], vx: number, vy: number): boolean {
+  let sand = false;
+  let other = false;
+  for (let dy = -1; dy <= 0; dy++) {
+    for (let dx = -1; dx <= 0; dx++) {
+      const t = tiles[vy + dy]?.[vx + dx];
+      if (!t || isWaterTile(t) || !isBareLand(t)) return false;
+      if (t.terrain !== 'sand') other = true;
+      else if (touchesWater(tiles, vx + dx, vy + dy)) sand = true;
+      else return false;
+    }
+  }
+  return sand && other;
+}
+
+/** Open ground: nothing built or zoned on it, and not lava or burnt earth. */
+function isBareLand(t: Tile): boolean {
+  return t.structure === 'none' && t.zone === 'none' && !t.elevatedDeck && t.terrain !== 'lava' && t.terrain !== 'scorched';
+}
+
+/** How far (in mesh vertices) the gentle one-tile-beach ramp spreads from a strip's inland edge. */
+const RAMP_REACH = 1;
+
+/**
+ * Which corners of tile (tx, ty) take the gentle ramp instead of the sand bluff: bit 0 = (0,0), 1 = (1,0),
+ * 2 = (1,1), 3 = (0,1). A corner does when it, or a vertex next to it, is a one-tile strip's inland edge, so the
+ * bluff never survives as loose stubs where a stair-stepped coast alternates between one and two tiles of sand.
+ */
+export function beachRampCorners(tiles: Tile[][], tx: number, ty: number): number {
+  // No sand in the window the test reads: the common inland case, answered without walking the vertices
+  let sand = false;
+  for (let y = ty - RAMP_REACH - 1; y <= ty + RAMP_REACH + 1 && !sand; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    for (let x = tx - RAMP_REACH - 1; x <= tx + RAMP_REACH + 1; x++) {
+      if (row[x]?.terrain === 'sand') { sand = true; break; }
+    }
+  }
+  if (!sand) return 0;
+  let mask = 0;
+  for (let dy = -RAMP_REACH; dy <= 1 + RAMP_REACH; dy++) {
+    for (let dx = -RAMP_REACH; dx <= 1 + RAMP_REACH; dx++) {
+      if (!isThinBeachEdge(tiles, tx + dx, ty + dy)) continue;
+      if (dx <= RAMP_REACH && dy <= RAMP_REACH) mask |= 1;
+      if (dx >= 1 - RAMP_REACH && dy <= RAMP_REACH) mask |= 2;
+      if (dx >= 1 - RAMP_REACH && dy >= 1 - RAMP_REACH) mask |= 4;
+      if (dx <= RAMP_REACH && dy >= 1 - RAMP_REACH) mask |= 8;
+    }
+  }
+  return mask;
+}
+
+function touchesWater(tiles: Tile[][], tx: number, ty: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const t = tiles[ty + dy]?.[tx + dx];
+      if (t && isWaterTile(t)) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Beach-cap eligibility of mesh vertex (vx,vy): every touching land tile is natural and at most elevation 1
@@ -297,6 +376,15 @@ function beachVertexKind(mesh: TerrainMeshCache, tiles: Tile[][], vx: number, vy
     }
   }
   return sandy;
+}
+
+/**
+ * The ramp that replaces the sand bluff behind a one-tile beach: flat at the waterline (so the shore edge stays on the
+ * water), then a gentle climb that tops out where the bluff profile does.
+ */
+function softCap(d: number): number {
+  const u = Math.min(1, Math.max(0, (d - SOFT_STRAND_W) / (SAND_BEACH_W + SAND_BLUFF_W - SOFT_STRAND_W)));
+  return ELEV_UNIT * u * u * (3 - 2 * u);
 }
 
 /** Cap height for shore distance d (tiles inland); `sandy` in [0,1] blends the two shore profiles. */
@@ -385,6 +473,9 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   const e00 = b00 >= 0 ? 1 : 0, e10 = b10 >= 0 ? 1 : 0, e11 = b11 >= 0 ? 1 : 0, e01 = b01 >= 0 ? 1 : 0;
   const s00 = Math.max(0, b00), s10 = Math.max(0, b10), s11 = Math.max(0, b11), s01 = Math.max(0, b01);
   const sdfArr = anyCap ? shoreF : null;
+  // Corners that trade the sand bluff for the grass shore's smooth, unterraced ramp (one-tile beaches)
+  const ramp = sdfArr ? beachRampCorners(tiles, tx, ty) : 0;
+  const n00 = ramp & 1, n10 = (ramp >> 1) & 1, n11 = (ramp >> 2) & 1, n01 = (ramp >> 3) & 1;
   const blend = (fx: number, fz: number): number => {
     const h = hLin(fx, fz);
     const w = w00 * (1 - fx) * (1 - fz) + w10 * fx * (1 - fz) + w11 * fx * fz + w01 * (1 - fx) * fz;
@@ -397,7 +488,12 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
     // Terrace the cap too: the beach stays a flat strand and the climb to the plateau is one crisp riser.
     const prof = beachProfile(d, sandy);
     if (prof >= BEACH_NONE) return v;
-    return Math.min(v, terraceH(prof) + (1 - elig) * BEACH_NONE);
+    let cap = terraceH(prof);
+    // Behind a one-tile strip the riser fades into a smooth ramp: it would read as a stray tan line. The weight is
+    // bilinear between the corners, so neighbouring tiles agree along their shared edge.
+    const soft = n00 * (1 - fx) * (1 - fz) + n10 * fx * (1 - fz) + n11 * fx * fz + n01 * (1 - fx) * fz;
+    if (soft > 0) cap += (softCap(d) - cap) * soft;
+    return Math.min(v, cap + (1 - elig) * BEACH_NONE);
   };
   // Corner-only shortcut only when the smooth field is flat over the tile too (every vertex in the window equal):
   // a "flat" tile beside a terraced riser is not linear along its shared edges, and assuming so tore triangular

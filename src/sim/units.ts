@@ -24,7 +24,7 @@ import {
   isNavigableWater,
   isRoadPassable,
 } from './maritime.ts';
-import { getDrawbridgeLiftPhase } from '../render3d/dynamic/drawbridgeState.ts';
+import { getDrawbridgeLiftPhase, unitsWaitingAtBridge } from '../render3d/dynamic/drawbridgeState.ts';
 import { getDeityModifiers } from './pantheon.ts';
 import { builderProgressPerSecond } from './construction.ts';
 import { isNonHostileRelation } from './regional.ts';
@@ -384,6 +384,7 @@ function moveUnit(
   }
 
   if (mode === 'water' && heldAtBridge.has(u)) return false; // waiting for a drawbridge to rise
+  unitsWaitingAtBridge.delete(u);
 
   const cur = tileAt(tiles, u.x, u.y);
   let speed = baseSpeed;
@@ -515,7 +516,8 @@ function moveUnit(
           u.role === 'sanitation_truck' ||
           u.role === 'parade_float') &&
         rt.structure === 'pedestrian_street';
-      if (rt.structure === 'drawbridge' && rt.drawbridgeOpen) continue;
+      // A raised drawbridge is still the way to go (they wait at it), unless it has stayed up too long
+      if (rt.structure === 'drawbridge' && rt.drawbridgeOpen && !isWorthWaitingFor(rt)) continue;
       if (
         !isRoadPassable(rt) &&
         rt.structure !== 'transit_depot' &&
@@ -587,6 +589,10 @@ function moveUnit(
       u.y = ny;
     } else if (!blockedWall && cur && !isPassableLand(cur) && stepEscapeUnpassableLand(ctx, u, cur, nextTile, nx, ny, step)) {
       // Escaped water / mountain onto adjacent passable land
+    } else if (!blockedWall && cur && nextTile?.drawbridgeOpen && isPassableLand(cur) && isWorthWaitingFor(nextTile)) {
+      // Stand at the end of a raised drawbridge until it is down, rather than turning aside
+      unitsWaitingAtBridge.add(u);
+      return false;
     } else if (blockedWall && nextTile && isMythicBoss(u.role)) {
       u.tx = nextTile.x + 0.5;
       u.ty = nextTile.y + 0.5;
@@ -1575,6 +1581,16 @@ const vesselWakes = new WeakMap<UnitAgent, VesselWake>();
 /** Seconds each open drawbridge tile has been open. */
 const bridgeOpenSec = new WeakMap<Tile, number>();
 
+/**
+ * People on foot wait for a raised span, but not for one that has been up this long (sim seconds), e.g. with a ship
+ * moored beside it: then they look for another way.
+ */
+export const UNIT_BRIDGE_WAIT_MAX_SEC = 40;
+
+function isWorthWaitingFor(t: Tile): boolean {
+  return t.structure === 'drawbridge' && (bridgeOpenSec.get(t) ?? 0) < UNIT_BRIDGE_WAIT_MAX_SEC;
+}
+
 function isVesselRole(role: UnitAgent['role']): boolean {
   return role === 'ferry' || role === 'cargo_ship' || role === 'cruise_ship' || role === 'warship' || role === 'boat';
 }
@@ -2562,7 +2578,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.stateTimer = 1.05;
         } else if (
           (arrived || Math.hypot(u.x - prevX, u.y - prevY) < 0.01 * dt) &&
-          distToTarget > 1.8
+          distToTarget > 1.8 &&
+          !unitsWaitingAtBridge.has(u)
         ) {
           if (!tryVillagerFerryCrossing(ctx, civ, u)) {
             u.railDestX = undefined;
@@ -2673,7 +2690,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.state = 'idle';
         } else if (
           Math.hypot(u.x - prevX, u.y - prevY) < 0.01 * dt &&
-          distToDrop > 1.8
+          distToDrop > 1.8 &&
+          !unitsWaitingAtBridge.has(u)
         ) {
           tryVillagerFerryCrossing(ctx, civ, u);
         }

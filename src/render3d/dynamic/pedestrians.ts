@@ -12,12 +12,18 @@ import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from '../../sim/sta
 import { isAbandonedLook } from '../../sim/vacancy.ts';
 import { CHUNK, WATER_Y, groundHeightAt, hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { isNaturalTile, terrainSurfaceHeightAt } from '../terrainField.ts';
-import { roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
+import { getRoadDeckHeightAt, roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
 import { frontRot } from '../buildings/kit.ts';
 import { isRideOperating } from '../buildings/ridePaths.ts';
 import { precipitationAt } from '../fx/weather3d.ts';
 import { ArchetypeId, DynamicEmitter, POOL_CAPS } from './types.ts';
-import { isDrawbridgeBlocked } from './drawbridgeState.ts';
+import {
+  isDrawbridgeBlocked,
+  isDrawbridgeLeafLifted,
+  isDrawbridgeLeafTile,
+  noteDrawbridgeVehicle,
+  unitsWaitingAtBridge,
+} from './drawbridgeState.ts';
 import { clamp } from './paths.ts';
 import { WalkTripManager } from './walkTrips.ts';
 import {
@@ -216,6 +222,8 @@ const THIN_BLEND_2 = 10;
  */
 const SITTER_FULL_R = 14;
 const KEEP_BINS = 1024;
+/** Pace (tiles/s) at which a person drawn away from the sim position at a drawbridge walks back to it. */
+const BRIDGE_CATCH_UP = 2.5;
 
 function smoothstep01(t: number): number {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -287,6 +295,11 @@ interface PersonTrack {
   lastZ: number;
   moving: boolean;
   lastSeenStamp: number;
+  /** Where the figure is drawn: the sim position, except around a raised drawbridge leaf. */
+  drawX: number;
+  drawZ: number;
+  /** Drawn away from the sim position (waiting at a leaf, or catching back up). */
+  offSim: boolean;
 }
 
 /**
@@ -1486,6 +1499,60 @@ export class PedestrianManager {
     return r;
   }
 
+  /**
+   * Sets where a person or land unit is drawn. The sim lets one already on a span walk on over it, and may step one
+   * onto leaves that are still coming down. Neither is drawn on a lifted leaf: an opening span puts it on the fixed
+   * deck past the leaves, a closing one keeps it waiting short of them. Those the sim holds at the end of a raised
+   * span stand there, spread back a little so they do not stack on one point.
+   */
+  private placeAtDrawbridge(tiles: Tile[][], u: UnitAgent, track: PersonTrack, dt: number): void {
+    const tx = clamp(Math.floor(u.x), 0, MAP_SIZE - 1);
+    const ty = clamp(Math.floor(u.y), 0, MAP_SIZE - 1);
+    const tile = tiles[ty]?.[tx];
+    let x = u.x;
+    let z = u.y;
+    let onLeaf = false;
+    const waiting = unitsWaitingAtBridge.has(u);
+    if (waiting) {
+      track.moving = false;
+      const back = (u.id % 5) * 0.07;
+      x -= track.hx * back;
+      z -= track.hz * back;
+    }
+    if (tile?.structure === 'drawbridge') {
+      noteDrawbridgeVehicle(tx, ty); // the leaves wait for people to get off, as they do for cars
+      onLeaf = isDrawbridgeLeafLifted(tx, ty);
+      if (onLeaf) {
+        const alongX = Math.abs(track.hx) >= Math.abs(track.hz);
+        const ahead = (alongX ? track.hx : track.hz) >= 0 ? 1 : -1;
+        const step = tile.drawbridgeOpen ? ahead : -ahead;
+        if (!tile.drawbridgeOpen) track.moving = false; // standing, waiting for the leaves
+        let k = alongX ? tx : ty;
+        for (let n = 0; n < 2 && isDrawbridgeLeafTile(alongX ? k : tx, alongX ? ty : k); n++) k += step;
+        // Just inside the first fixed tile; people spread out rather than stand on one point
+        const inset = 0.07 + (u.id % 5) * 0.06;
+        const edge = k + (step > 0 ? inset : 1 - inset);
+        if (alongX) x = edge;
+        else z = edge;
+      }
+    }
+    if (onLeaf || waiting || track.offSim) {
+      const dx = x - track.drawX;
+      const dz = z - track.drawZ;
+      const gap = Math.hypot(dx, dz);
+      const max = BRIDGE_CATCH_UP * dt;
+      if (gap > max && gap < 3) {
+        track.drawX += (dx / gap) * max;
+        track.drawZ += (dz / gap) * max;
+        track.offSim = true;
+        return;
+      }
+      track.offSim = onLeaf || waiting;
+    }
+    track.drawX = x;
+    track.drawZ = z;
+  }
+
   private sampleUnitGroundY(
     mesh: TerrainMeshCache,
     tiles: Tile[][],
@@ -1512,9 +1579,6 @@ export class PedestrianManager {
     }
 
     if (tile) {
-      if (isDrawbridgeBlocked(tile, tx, ty)) {
-        return this.groundResult(WATER_Y, true);
-      }
       if ((tile.isTunnel || tile.tunnelTube) && !tile.tunnelTube?.isPortal) {
         return this.groundResult(groundHeightAt(mesh, tiles, px, pz), true);
       }
@@ -1541,7 +1605,11 @@ export class PedestrianManager {
       if (st === 'pedestrian_street' || st === 'roundabout' || st === 'toll_booth') {
         return this.groundResult(surfaceRoadYAt(mesh, tiles, px, pz), false);
       }
-      if (st === 'road' || st === 'bridge' || st === 'drawbridge') {
+      if (st === 'bridge' || st === 'drawbridge') {
+        // On the deck, not on the water under it
+        return this.groundResult(getRoadDeckHeightAt(mesh, tiles, px, pz, 'bridge'), false);
+      }
+      if (st === 'road') {
         const spec = roadWidthSpec(tile.roadStyle ?? 'cobble', tile.level);
         const fx = px - tx;
         const fz = pz - ty;
@@ -1641,6 +1709,9 @@ export class PedestrianManager {
           lastZ: u.y,
           moving: u.state !== 'idle' && distToTarget > 0.03,
           lastSeenStamp: stamp,
+          drawX: u.x,
+          drawZ: u.y,
+          offSim: false,
         };
         this.tracks.set(u.id, track);
       } else {
@@ -1671,11 +1742,19 @@ export class PedestrianManager {
         track.lastZ = u.y;
       }
 
-      const ddx = u.x - targetX;
-      const ddz = u.y - targetZ;
+      if (u.role === 'warship' || u.role === 'kraken' || u.role === 'dragon' || u.role === 'avatar') {
+        track.drawX = u.x;
+        track.drawZ = u.y;
+      } else {
+        this.placeAtDrawbridge(tiles, u, track, stepDt);
+      }
+      const px = track.drawX;
+      const pz = track.drawZ;
+      const ddx = px - targetX;
+      const ddz = pz - targetZ;
       if (ddx * ddx + ddz * ddz > (CIVILIAN_UNIT_ARCH[u.role] ? viewR2 : cullR2)) continue;
 
-      const sampled = this.sampleUnitGroundY(mesh, tiles, u, u.x, u.y, timeSec);
+      const sampled = this.sampleUnitGroundY(mesh, tiles, u, px, pz, timeSec);
       if (sampled.skip) continue;
 
       const isWinged = u.role === 'dragon' || u.role === 'avatar';
@@ -1684,7 +1763,7 @@ export class PedestrianManager {
         ? Math.abs(Math.cos(timeSec * 8.5 + u.id * 1.7)) * 0.0025
         : 0;
       const tint = this.getUnitTint(state, u, raining);
-      emitter.emitVehicle(arch, u.x, sampled.y + bounce, u.y, track.hx, 0, track.hz, tint, 1, swing);
+      emitter.emitVehicle(arch, px, sampled.y + bounce, pz, track.hx, 0, track.hz, tint, 1, swing);
       if (arch === 'pedestrian') reservedPed++;
     }
     const rawAmbient = ambientBudgetFor(viewR);
