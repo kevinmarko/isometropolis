@@ -1692,7 +1692,7 @@ function buildScandiLakesideModern(lot: Lot): void {
   const c = mk(lot, 3517);
   const { f, hu, hv, bu, bv, wc } = c;
   lawnAll(c, rgb('#6f9a58'));
-  const black = rgb('#48535f'), birch = rgb('#e2c9a0'), roof = rgb('#37414c');
+  const black = rgb('#dcc49a'), birch = rgb('#7a5c3c'), roof = rgb('#37414c');
   // lake across the front with stone shore
   const lv = bv * 0.5;
   f.rbox(f.b.g, -hu + 0.03, lv, hu - 0.03, hv - 0.03, 0, 0.012, wc(rgb('#3f7f98')));
@@ -1703,9 +1703,10 @@ function buildScandiLakesideModern(lot: Lot): void {
   const b0 = bu * 0.0, b1 = bu * 0.7, bv0 = -bv * 0.5, bv1 = bv * 0.08;
   const bt = blk(c, b0, bv0, b1, bv1, Y0, 1, black, birch, roof, 75, { wFrac: 0.3, bands: false, floorH: FLOOR_H * 1.1, winH: 0.04 });
   shedRoof(c, b0, bv0, b1, bv1, bt, 0.1, false, roof, black, 0.03);
-  glassFace(c, 0, bv1, 0, 1, b0 + 0.04, b1 - 0.04, Y0 + 0.016, bt - 0.012, rgb('#6f9bb0'), 0.58);
+  glassFace(c, 0, bv1, 0, 1, b0 + 0.04, b1 - 0.04, Y0 + 0.016, bt - 0.012, rgb('#6f9bb0'), 0.82);
+  glassFace(c, 0, av1, 0, 1, a0 + 0.07, a1 - 0.07, Y0 + 0.022, at - 0.02, rgb('#6f9bb0'), 0.78);
   f.rbox(f.b.s, b0 - 0.02, bv1, b1 + 0.04, bv1 + 0.1, Y0, 0.014, wc(birch), { top: wc(shade(birch, 1.06)) });
-  door(c, a1 - 0.1, av1, Y0 + 0.004, 0.04, 0.08, rgb('#d8cdb4'));
+  door(c, a1 - 0.05, av1, Y0 + 0.004, 0.04, 0.08, rgb('#3a2c20'));
   lantern(c, a1 - 0.04, av1 + 0.016, Y0 + 0.08);
   // sauna cabin with smoke
   const sa0 = -bu * 0.8, sa1 = -bu * 0.5;
@@ -1868,7 +1869,7 @@ function buildEarthShelteredVilla(lot: Lot): void {
   const c = mk(lot, 3529);
   const { f, hu, hv, bu, bv, wc } = c;
   lawnAll(c, rgb('#74a452'));
-  const conc = rgb('#d0ccc0'), grass = rgb('#6fa44c'), stone = rgb('#ece6d6');
+  const conc = rgb('#eae6da'), grass = rgb('#6fa44c'), stone = rgb('#fbf8ee'), sedum = rgb('#b4b672');
   const u0 = -bu * 0.56, u1 = bu * 0.56, v0 = -bv * 0.7, v1 = -bv * 0.14;
   const h = FLOOR_H * 1.1;
   f.rbox(f.b.s, u0, v0, u1, v1, Y0, h, wc(conc));
@@ -1879,8 +1880,11 @@ function buildEarthShelteredVilla(lot: Lot): void {
     f.rbox(f.b.s, u1 + o - 0.06, v0 - 0.06 * (3 - i) * 0.5, u1 + o + 0.06, v1 - 0.0, Y0, Math.max(0.02, hh - 0.0), wc(shade(grass, 0.9)), { top: wc(grass) });
   }
   // planted roof framed by coping
-  parapet(f, u0, v0, u1, v1, Y0 + h, 0.018, 0.018, wc(stone));
-  f.rbox(f.b.s, u0 + 0.018, v0 + 0.018, u1 - 0.018, v1 - 0.018, Y0 + h - 0.004, 0.01, wc(grass));
+  parapet(f, u0, v0, u1, v1, Y0 + h, 0.034, 0.022, wc(stone));
+  f.rbox(f.b.s, u0 + 0.022, v0 + 0.022, u1 - 0.022, v1 - 0.022, Y0 + h - 0.004, 0.01, wc(sedum));
+  // pale glazed front either side of the entrance drum
+  glassFace(c, 0, v1, 0, 1, u0 + 0.03, -0.2, Y0 + 0.024, Y0 + h - 0.02, rgb('#9cc4cc'), 0.8);
+  glassFace(c, 0, v1, 0, 1, 0.2, u1 - 0.03, Y0 + 0.024, Y0 + h - 0.02, rgb('#9cc4cc'), 0.8);
   for (const [u, v] of [[-bu * 0.3, -bv * 0.4], [bu * 0.3, -bv * 0.5]] as const) {
     f.dome(f.b.g, u, Y0 + h + 0.01, v, 0.05, dayGlassTint(wc(rgb('#7fb0b8')), WARM_LIT, c.on, 0.15), 8, 3, 0.7, c.on ? 0.55 : 0);
   }
@@ -1888,12 +1892,15 @@ function buildEarthShelteredVilla(lot: Lot): void {
   shrub(f, -bu * 0.1, -bv * 0.2, 0.03, wc(HEDGE), 0.05, Y0 + h + 0.008);
   // glazed drum entrance
   const dr = 0.16, dv = v1 + 0.02;
-  f.cyl(f.b.g, 0, Y0, dv, dr, h - 0.012, dayGlassTint(wc(rgb('#79a9b4')), WARM_LIT, c.on, 0.15), 14, dr, wc(conc), c.on ? 0.55 : 0);
+  f.cyl(f.b.g, 0, Y0, dv, dr, h - 0.012, dayGlassTint(wc(rgb('#79a9b4')), WARM_LIT, c.on, 0.15), 14, dr, wc(conc), c.on ? 0.8 : 0);
   f.cyl(f.b.s, 0, Y0 + h - 0.012, dv, dr + 0.012, 0.016, wc(stone), 14, dr + 0.012, wc(stone));
+  // bright concrete entry portal over the door
+  f.rbox(f.b.s, -0.1, v1 + 0.02 + dr - 0.01, 0.1, v1 + 0.02 + dr + 0.07, Y0 + 0.088, 0.014, wc(stone));
+  for (const sg of [-1, 1]) f.rbox(f.b.s, sg * 0.1 - 0.01, v1 + 0.02 + dr + 0.05, sg * 0.1 + 0.01, v1 + 0.02 + dr + 0.07, Y0, 0.088, wc(stone));
   door(c, 0, v1 + 0.02 + dr, Y0 + 0.004, 0.04, 0.07, rgb('#6b4a30'));
   lantern(c, 0.07, v1 + 0.02 + dr + 0.014, Y0 + 0.07);
   // reflecting pond and path
-  basin(c, -bu * 0.7, bv * 0.4, bu * 0.7, bv * 0.7, Y0, stone, rgb('#4aa0b8'));
+  basin(c, -bu * 0.5, bv * 0.5, bu * 0.5, bv * 0.7, Y0, stone, rgb('#4aa0b8'));
   groundPath(f, 0, v1 + dr + 0.04, 0, bv * 0.4, 0.05, wc(rgb('#cbc3b0')));
   tree(c, -bu * 0.8, -bv * 0.84, 0.6);
   tree(c, bu * 0.82, bv * 0.2, 0.55);
@@ -1909,19 +1916,37 @@ function buildRammedEarthWinery(lot: Lot): void {
   const c = mk(lot, 3533);
   const { f, hu, hv, bu, bv, wc } = c;
   lawnAll(c, rgb('#9aae62'));
-  const tones = [rgb('#c99a68'), rgb('#b88454'), rgb('#d6ae7e'), rgb('#a8764a')];
-  const corten = rgb('#a85d3a');
-  const u0 = -bu * 0.74, u1 = bu * 0.2, v0 = -bv * 0.78, v1 = -bv * 0.3;
-  const layers = 5, lh = FLOOR_H * 1.2 / layers;
-  for (let i = 0; i < layers; i++) f.rbox(f.b.s, u0, v0, u1, v1, Y0 + i * lh, lh, wc(tones[i % 4]), { top: wc(tones[i % 4]) });
-  const top = Y0 + layers * lh;
-  glassFace(c, 0, v1, 0, 1, u0 + 0.1, u1 - 0.08, Y0 + 0.014, top - 0.014, rgb('#7fa6ae'), 0.55, 0.0075);
-  for (let i = 0; i <= 4; i++) post(c, u0 + 0.1 + ((u1 - u0 - 0.18) * i) / 4, v1 + 0.008, Y0 + 0.014, top - Y0 - 0.028, rgb('#3e444b'), 0.008);
-  f.rbox(f.b.s, u0 - 0.04, v0 - 0.04, u1 + 0.07, v1 + 0.12, top, 0.016, wc(corten), { top: wc(shade(corten, 1.12)) });
-  door(c, u0 + 0.05, v1, Y0 + 0.004, 0.04, 0.07, rgb('#3e3228'));
-  lantern(c, u0 + 0.1, v1 + 0.016, Y0 + 0.07);
+  const tones = [rgb('#d6ad7c'), rgb('#c4915f'), rgb('#e2bd90'), rgb('#b4825a')];
+  const corten = rgb('#b4663f');
+  const layer = (u0: number, v0: number, u1: number, v1: number, y: number, n: number, lh: number): number => {
+    for (let i = 0; i < n; i++) f.rbox(f.b.s, u0, v0, u1, v1, y + i * lh, lh, wc(tones[i % 4]), { top: wc(tones[i % 4]) });
+    return y + n * lh;
+  };
+  // two-storey rammed-earth house with striated banding and lit windows
+  const hu0 = -bu * 0.86, hu1 = -bu * 0.4, hv0 = -bv * 0.8, hv1 = -bv * 0.26;
+  const hTop = layer(hu0, hv0, hu1, hv1, Y0, 8, (FLOOR_H * 2.1) / 8);
+  f.rbox(f.b.s, hu0 - 0.02, hv0 - 0.02, hu1 + 0.02, hv1 + 0.03, hTop, 0.014, wc(corten), { top: wc(shade(corten, 1.12)) });
+  for (const fl of [0, 1]) {
+    for (const t of [0.28, 0.72]) {
+      const tu = hu0 + (hu1 - hu0) * t;
+      glassFace(c, 0, hv1, 0, 1, tu - 0.026, tu + 0.026, Y0 + 0.03 + fl * FLOOR_H, Y0 + 0.03 + fl * FLOOR_H + 0.07, rgb('#7fa6ae'), 0.78);
+    }
+  }
+  glassFace(c, hu1, 0, 1, 0, (hv0 + hv1) / 2 - 0.05, (hv0 + hv1) / 2 + 0.05, Y0 + 0.04 + FLOOR_H, Y0 + 0.11 + FLOOR_H, rgb('#7fa6ae'), 0.75);
+  door(c, hu1 - 0.07, hv1, Y0 + 0.004, 0.04, 0.07, rgb('#3e3228'));
+  lantern(c, hu1 - 0.13, hv1 + 0.016, Y0 + 0.07);
+  // low tasting room with a stepped roof and a clerestory band
+  const u0 = -bu * 0.32, u1 = bu * 0.2, v0 = -bv * 0.78, v1 = -bv * 0.3;
+  const top = layer(u0, v0, u1, v1, Y0, 5, (FLOOR_H * 1.2) / 5);
+  glassFace(c, 0, v1, 0, 1, u0 + 0.04, u1 - 0.04, Y0 + 0.014, top - 0.014, rgb('#7fa6ae'), 0.78);
+  for (let i = 0; i <= 3; i++) post(c, u0 + 0.04 + ((u1 - u0 - 0.08) * i) / 3, v1 + 0.012, Y0 + 0.014, top - Y0 - 0.028, rgb('#3e444b'), 0.008);
+  const vm = (v0 + v1) / 2, step = 0.05;
+  f.rbox(f.b.s, u0 - 0.03, vm, u1 + 0.03, v1 + 0.12, top, 0.016, wc(corten), { top: wc(shade(corten, 1.12)) });
+  f.rbox(f.b.s, u0 - 0.03, v0 - 0.04, u1 + 0.03, vm - 0.004, top + step, 0.016, wc(corten), { top: wc(shade(corten, 1.12)) });
+  glassFace(c, 0, vm - 0.004, 0, 1, u0 - 0.02, u1 + 0.02, top + 0.018, top + step - 0.002, rgb('#9cc4cc'), 0.85);
+  door(c, u0 + 0.06, v1, Y0 + 0.004, 0.04, 0.07, rgb('#3e3228'));
   // barrel-vault cellar with end walls
-  const cu0 = bu * 0.3, cu1 = bu * 0.78, cv0 = -bv * 0.7, cv1 = -bv * 0.2;
+  const cu0 = bu * 0.34, cu1 = bu * 0.8, cv0 = -bv * 0.7, cv1 = -bv * 0.2;
   f.rbox(f.b.s, cu0, cv0, cu1, cv1, Y0, 0.05, wc(tones[2]));
   f.barrelU(f.b.s, cu0, cu1, cv0, cv1, Y0 + 0.05, 0.1, wc(shade(rgb('#9a9a92'), 1.1)), 8, 0, wc(tones[0]));
   for (let i = 0; i < 4; i++) f.cyl(f.b.s, cu0 + 0.06 + i * 0.06, Y0, cv1 + 0.04, 0.02, 0.034, wc(rgb('#8a5a36')), 7);
@@ -1944,12 +1969,12 @@ function buildSolarSawtoothEstate(lot: Lot): void {
   lawnAll(c, rgb('#78a856'));
   const timber = rgb('#b88a58'), white = rgb('#f0eee6'), pv = rgb('#3f5f88');
   const u0 = -bu * 0.74, u1 = bu * 0.52, v0 = -bv * 0.8, v1 = -bv * 0.26;
-  const top = blk(c, u0, v0, u1, v1, Y0, 1, timber, white, white, 81, { wFrac: 0.4, bands: false, floorH: FLOOR_H * 1.1 });
+  const top = blk(c, u0, v0, u1, v1, Y0, 2, timber, white, white, 81, { wFrac: 0.4, bands: false, floorH: FLOOR_H * 1.0 });
   const teeth = 4, toothH = 0.07, dv = (v1 - v0) / teeth;
   for (let i = 0; i < teeth; i++) {
     const va = v0 + i * dv, vb = va + dv;
     f.quad(f.b.s, [u1 + 0.01, top, va], [u0 - 0.01, top, va], [u0 - 0.01, top + toothH, vb], [u1 + 0.01, top + toothH, vb], wc(i % 2 ? shade(pv, 1.08) : pv));
-    glassFace(c, 0, vb, 0, 1, u0 + 0.01, u1 - 0.01, top, top + toothH, rgb('#8fb8c2'), 0.5, 0.0015);
+    glassFace(c, 0, vb, 0, 1, u0 + 0.01, u1 - 0.01, top, top + toothH, rgb('#8fb8c2'), 0, 0.0015);
     f.tri(f.b.s, [u1 + 0.01, top, va], [u1 + 0.01, top + toothH, vb], [u1 + 0.01, top, vb], wc(shade(white, 0.88)));
     f.tri(f.b.s, [u0 - 0.01, top, va], [u0 - 0.01, top, vb], [u0 - 0.01, top + toothH, vb], wc(shade(white, 0.84)));
   }

@@ -55,7 +55,7 @@ Measured with `antiClustering700.test.ts` (44x44 probe map through the real `pic
 |---|---|---|
 | 1x1 lots | 13 of 92 | 7 of 92 |
 | 2x2 lots | 46 of 85 | 8 of 92 |
-| 3x3 lots | 24 of 79 | 11 of 91 |
+| 3x3 lots | 24 of 79 | 12 of 91 |
 
 What is still high, and why: era 1 pools have only 2 or 3 eligible looks, so the plain base building holds most lots
 (office tower 40%, emporium and warehouse about 17%); rare 3x3 estate houses, townhouses and villas keep a large base

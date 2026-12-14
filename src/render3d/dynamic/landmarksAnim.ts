@@ -33,6 +33,8 @@ import { getNightUniform, getTimeUniform } from '../materials3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { MARGIN } from '../buildings/kit.ts';
 import { civicVariant } from '../buildings/civicKit.ts';
+import { effectiveDesignSeed, seededR, seededXY } from '../buildings/designSeed.ts';
+import { describeCivicWaterfrontBuilding } from '../buildings/registry.ts';
 import { selectRealWorldDesign } from '../buildings/realWorld/index.ts';
 import {
   getWaterParkSpec,
@@ -321,7 +323,7 @@ function windowedBlockTopY(y: number, floors: number, floorH = FLOOR_H): number 
 /**
  * Pure Hospital rooftop anchor resolver mirroring `buildings3d.ts` + `registry.ts` + `civic.ts`
  * exactly for all 3 Era ≥ 4 hospital designs (`hospitalTwinSlab`, `hospitalCrossWards`, standard
- * `buildHospital`), returning `null` for Era < 4 or real-world `sun_terrace_hospital`.
+ * `buildHospital`), returning `null` for Era < 4, a real-world hospital, or (when `tiles` is given) a catalog civic look.
  */
 export function resolveHospitalRoofAnchor(
   tx: number,
@@ -332,13 +334,20 @@ export function resolveHospitalRoofAnchor(
   hu: number,
   hv: number,
   era: number,
-  theme: DistrictArchTheme = 'auto_era'
+  theme: DistrictArchTheme = 'auto_era',
+  tiles?: Tile[][],
+  designSeed = 0
 ): HospitalRoofAnchor | null {
   if (era < 4) return null;
 
-  // Match `registry.ts` `withDistrict('hospital', ...)` real-world override check (`sun_terrace_hospital`)
-  const rw = selectRealWorldDesign('hospital', (salt) => hash01(tx, ty, salt), w * h, era, 'mixed', theme, tx, ty);
+  // Match `registry.ts` `realWorldVariant`: the same lot-unit lattice coordinates and the same dice as the renderer.
+  const [dx, dy] = seededXY(tx, ty, designSeed, w, h);
+  const rw = selectRealWorldDesign('hospital', seededR(tx, ty, designSeed), w * h, era, 'mixed', theme, dx, dy);
   if (rw !== null) return null;
+  // A catalog civic look (the 15 hospital designs in `civicStyleCatalog.ts`) has its own roof, so the three base
+  // layouts below do not describe it and the windsock and beacon would float in mid-air. This is the same call the
+  // Living Inspector makes, so the two always agree.
+  if (tiles && describeCivicWaterfrontBuilding('hospital', tiles, tx, ty, w, h, era, theme, designSeed) !== null) return null;
 
   const du = 2 * hu - 0.04;
   const dv = 2 * hv - 0.04;
@@ -2239,7 +2248,7 @@ export class LandmarksAnim3D {
           const civ = state.getCiv(t.ownerCivId);
           const era = tileStyleEra(t.structureEra || civ?.era || 1, x, y);
           const theme: DistrictArchTheme = (t.districtId != null ? districtThemes.get(t.districtId) : undefined) ?? 'auto_era';
-          const anchor = resolveHospitalRoofAnchor(x, y, t, sz.w, sz.h, fr.hu, fr.hv, era, theme);
+          const anchor = resolveHospitalRoofAnchor(x, y, t, sz.w, sz.h, fr.hu, fr.hv, era, theme, tiles, effectiveDesignSeed(t));
           if (anchor) {
             hs.push({ tx: x, ty: y, frame: fr, operating, seed, anchor });
           }

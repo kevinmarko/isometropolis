@@ -7,6 +7,7 @@ import { hash01, tileBaseY } from '../render3d/coords3d.ts';
 import { setCivicVariantOverride } from '../render3d/buildings/civicKit.ts';
 import { selectRealWorldDesign } from '../render3d/buildings/realWorld/index.ts';
 import { resolveRideLotFrame } from '../render3d/buildings/ridePaths.ts';
+import { describeCivicWaterfrontBuilding } from '../render3d/buildings/registry.ts';
 import {
   LANDMARKS_ANIM_CFG,
   LandmarksAnim3D,
@@ -544,6 +545,28 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
     } finally {
       anim.dispose();
     }
+  });
+
+  it('puts no windsock or beacon on a hospital that takes a catalog civic look (they would float in mid-air)', () => {
+    const w = setupFlatGrassWorld(9206, 3);
+    const stubTile = { variant: 0, level: 1 } as Tile;
+    let catalogAt: [number, number] | null = null;
+    let baseAt: [number, number] | null = null;
+    for (let y = 10; y < 60 && (!catalogAt || !baseAt); y++) {
+      for (let x = 10; x < 60 && (!catalogAt || !baseAt); x++) {
+        const rw = selectRealWorldDesign('hospital', (s) => hash01(x, y, s), 1, 4, 'mixed', 'auto_era', x, y);
+        if (rw) continue;
+        const catalog = describeCivicWaterfrontBuilding('hospital', w.tiles, x, y, 1, 1, 4, 'auto_era') !== null;
+        if (catalog && !catalogAt) catalogAt = [x, y];
+        if (!catalog && !baseAt) baseAt = [x, y];
+      }
+    }
+    expect(catalogAt).not.toBeNull();
+    expect(baseAt).not.toBeNull();
+    // A catalog look has its own roof: no anchor when the tile grid is given, so nothing is drawn in the air.
+    expect(resolveHospitalRoofAnchor(catalogAt![0], catalogAt![1], stubTile, 1, 1, 0.5, 0.5, 4, 'auto_era', w.tiles)).toBeNull();
+    // A base hospital design still gets its rooftop windsock and beacon.
+    expect(resolveHospitalRoofAnchor(baseAt![0], baseAt![1], stubTile, 1, 1, 0.5, 0.5, 4, 'auto_era', w.tiles)).not.toBeNull();
   });
 
   it('resolves all 3 Era >= 4 hospital variants accurately, skips Era < 4 & sun_terrace_hospital, and animates airdock & hospital radars/windsocks/beacons', () => {

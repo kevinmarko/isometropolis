@@ -229,14 +229,14 @@ function buildSchoolTimberHouse(lot: Lot): void {
     f.rbox(s, tu - 0.05, tv - 0.022, tu + 0.05, tv + 0.022, py + 0.024, 0.006, wc(rgb('#8a5a3c')));
     for (const sz of [-1, 1]) f.rbox(s, tu - 0.05, tv + sz * 0.034 - 0.008, tu + 0.05, tv + sz * 0.034 + 0.008, py + 0.014, 0.005, wc(rgb('#8a5a3c')));
     for (const sx of [-1, 1]) f.box(s, tu + sx * 0.04, py + 0.006, tv, 0.006, 0.02, 0.07, wc(rgb('#6a4a30')));
-    for (let i = 0; i < 3; i++) f.rbox(s, bw / 2 + 0.05 + i * 0.05, vB + 0.06, bw / 2 + 0.085 + i * 0.05, vB + 0.2, py + 0.004, 0.012, wc(rgb('#5a8a3c')), { top: wc(rgb('#6b9a45')) });
+    for (let i = 0; i < 3; i++) f.rbox(s, bw / 2 + 0.04 + i * 0.04, vB + 0.06, bw / 2 + 0.065 + i * 0.04, vB + 0.2, py + 0.004, 0.012, wc(rgb('#5a8a3c')), { top: wc(rgb('#6b9a45')) });
   });
   if (!boarded) {
     picketFence(c, -hu + 0.03, hu - 0.03, hv - 0.026, py, 0.04, wc(rgb('#f1ece0')), -0.06, 0.06);
     flagPole(f, -bw / 2 - 0.07, vF + 0.07, py, 0.2, lot.civCol);
     bench(f, bw / 2 + 0.08, vF + 0.04, true, py);
     f.tree(hu - 0.1, vB + 0.06, 0.8, rnd(lot, 1), false, py);
-    f.tree(-hu + 0.08, vB + 0.1, 0.9, rnd(lot, 2), false, py);
+    f.tree(-hu + 0.12, vB + 0.1, 0.8, rnd(lot, 2), false, py);
   }
 }
 
@@ -2003,7 +2003,7 @@ function buildPoliceFortress(lot: Lot): void {
 /** Harbour police pier station: quayside station house, timber pier and moored patrol launches on the water behind. */
 function buildPoliceHarbour(lot: Lot): void {
   const c = mkC(lot, 409);
-  const { f, s, g, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
+  const { f, s, m, hu, hv, activeLit, boarded, on, wc, seed } = c;
   const py = site(c, rgb('#b9b3a2'), rgb('#7d8790'));
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, vF = hv - MARGIN - 0.14;
   const white = wc(rgb('#eef0ec')), navy = wc(rgb('#2f4d73')), timber = wc(rgb('#9b7650')), roofC = wc(rgb('#35597a'));
