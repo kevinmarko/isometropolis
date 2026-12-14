@@ -1876,8 +1876,10 @@ function buildEarthShelteredVilla(lot: Lot): void {
   // stepped berm banks on three sides
   for (let i = 0; i < 3; i++) {
     const o = 0.06 + i * 0.06, hh = h - 0.03 * (i + 1) + 0.02;
-    f.rbox(f.b.s, u0 - o - 0.06, v0 - 0.06 * (3 - i) * 0.5, u0 - o + 0.06 - 0.0, v1 - 0.0, Y0, Math.max(0.02, hh - 0.0), wc(shade(grass, 0.9)), { top: wc(grass) });
-    f.rbox(f.b.s, u1 + o - 0.06, v0 - 0.06 * (3 - i) * 0.5, u1 + o + 0.06, v1 - 0.0, Y0, Math.max(0.02, hh - 0.0), wc(shade(grass, 0.9)), { top: wc(grass) });
+    const lo = Math.max(-hu + 0.01, u0 - o - 0.06), hi = Math.min(hu - 0.01, u1 + o + 0.06);
+    const bz0 = Math.max(-hv + 0.01, v0 - 0.06 * (3 - i) * 0.5);
+    f.rbox(f.b.s, lo, bz0, Math.max(lo + 0.02, u0 - o + 0.06), v1 - 0.0, Y0, Math.max(0.02, hh - 0.0), wc(shade(grass, 0.9)), { top: wc(grass) });
+    f.rbox(f.b.s, Math.min(hi - 0.02, u1 + o - 0.06), bz0, hi, v1 - 0.0, Y0, Math.max(0.02, hh - 0.0), wc(shade(grass, 0.9)), { top: wc(grass) });
   }
   // planted roof framed by coping
   parapet(f, u0, v0, u1, v1, Y0 + h, 0.034, 0.022, wc(stone));
