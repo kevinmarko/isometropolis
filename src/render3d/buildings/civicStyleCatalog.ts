@@ -2861,7 +2861,7 @@ export function selectCivicStyleEntry(
   const baseSlots = st === 'fire_station' ? 3 : st === 'train_station' || st === 'library' || st === 'courthouse' || st === 'post_office' ? 1 : 2;
   const totalSlots = fits.length + baseSlots;
   const salt = 562 + st.length * 13 + st.charCodeAt(0) * 7;
-  const [dx, dy] = seededXY(tx, ty, designSeed);
+  const [dx, dy] = seededXY(tx, ty, designSeed, w, h);
   const slot = stratifiedIndex(dx, dy, totalSlots, salt);
   if (slot < baseSlots) return null;
   return fits[slot - baseSlots];

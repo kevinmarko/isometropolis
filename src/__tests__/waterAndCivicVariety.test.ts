@@ -197,12 +197,16 @@ describe('Shoreline, water polish & cliff/waterfall terrain features', () => {
   }, 30_000);
 });
 
-describe('Civic & Train Station Architectural Style Catalog (30 styles)', () => {
+// The first 30 entries are the original six looks per type; the 700-design catalog appends more to the same pools.
+const ORIGINAL_CIVIC_STYLES = CIVIC_STYLE_VARIANTS.slice(0, 30);
+const ORIGINAL_CIVIC_TYPES = [...CIVIC_STYLE_TYPES].filter((st) => ORIGINAL_CIVIC_STYLES.some((e) => e.structure === st));
+
+describe('Civic & Train Station Architectural Style Catalog (30 original styles, more appended)', () => {
   it('covers 6 distinct architectural styles for each of school, hospital, fire_station, police_station, train_station', () => {
-    expect(CIVIC_STYLE_VARIANTS.length).toBe(30);
-    for (const st of CIVIC_STYLE_TYPES) {
-      const entries = CIVIC_STYLE_VARIANTS.filter((e) => e.structure === st);
-      expect(entries.length, st).toBe(6);
+    expect(CIVIC_STYLE_VARIANTS.length).toBeGreaterThanOrEqual(30);
+    for (const st of ORIGINAL_CIVIC_TYPES) {
+      expect(ORIGINAL_CIVIC_STYLES.filter((e) => e.structure === st).length, st).toBe(6);
+      expect(CIVIC_STYLE_VARIANTS.filter((e) => e.structure === st).length, st).toBeGreaterThanOrEqual(6);
     }
   });
 
@@ -238,16 +242,16 @@ describe('Civic & Train Station Architectural Style Catalog (30 styles)', () => 
   }, 60_000);
 
   it('every style within a structure type produces distinct geometry, and train stations have distinct rotation centroids', () => {
-    for (const st of CIVIC_STYLE_TYPES) {
+    for (const st of ORIGINAL_CIVIC_TYPES) {
       const sigs = new Set<string>();
-      for (const entry of CIVIC_STYLE_VARIANTS.filter((e) => e.structure === st)) {
+      for (const entry of ORIGINAL_CIVIC_STYLES.filter((e) => e.structure === st)) {
         const res = buildLot(entry.fn, { st, era: 5 });
         sigs.add(res.batches.map((b) => b.pos.length).join(':'));
       }
       expect(sigs.size, st).toBe(6);
     }
     // Check train station styles have distinct centroids across all 4 rotations
-    for (const entry of CIVIC_STYLE_VARIANTS.filter((e) => e.structure === 'train_station')) {
+    for (const entry of ORIGINAL_CIVIC_STYLES.filter((e) => e.structure === 'train_station')) {
       const centroids = new Set<string>();
       for (const rot of [0, 1, 2, 3]) {
         const res = buildLot(entry.fn, { st: 'train_station', rot, era: 5 });
@@ -267,7 +271,7 @@ describe('Civic & Train Station Architectural Style Catalog (30 styles)', () => 
 
   it('picker spreads cleanly across all 6 styles per type and stays aligned with Living Inspector descriptions', () => {
     const tiles = mkGrid(24);
-    for (const st of CIVIC_STYLE_TYPES) {
+    for (const st of ORIGINAL_CIVIC_TYPES) {
       const seen = new Set<string>();
       let inspectedCount = 0;
       for (let ty = 2; ty < 18; ty++) {
@@ -284,7 +288,8 @@ describe('Civic & Train Station Architectural Style Catalog (30 styles)', () => 
           }
         }
       }
-      expect(seen.size, st).toBe(6);
+      // every original look still shows up in the window, next to the catalog's newer ones
+      for (const e of ORIGINAL_CIVIC_STYLES.filter((x) => x.structure === st)) expect(seen.has(e.id), `${st} ${e.id}`).toBe(true);
       expect(inspectedCount, st).toBeGreaterThan(20);
     }
   });

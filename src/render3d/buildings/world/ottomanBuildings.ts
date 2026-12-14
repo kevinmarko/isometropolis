@@ -28,7 +28,7 @@ import {
   regularRing,
 } from './shared.ts';
 import type { LotMetrics, Pt2 } from './shared.ts';
-import { Face, awningStripes, balcony, bush, cone, door, floors, lamp, panel } from './dressing.ts';
+import { Face, awningStripes, balcony, bush, cone, door, dormer, floors, lamp, panel } from './dressing.ts';
 
 const OFF = 0.004;
 const TERRA = rgb('#c4623f');
@@ -46,8 +46,6 @@ const PLASTER_RED = rgb('#c85a45');
 const PLASTER_LILAC = rgb('#b9a4d0');
 const HONEY = rgb('#dcb988');
 const HONEY_DARK = rgb('#c49c68');
-const TUFF = rgb('#dcb89c');
-const TUFF_TOP = rgb('#e6c8ae');
 const STONE = rgb('#c9c2b2');
 const STONE_DARK = rgb('#a79f8f');
 const MARBLE = rgb('#eee7d6');
@@ -292,23 +290,32 @@ export function buildOttoSafranboluKonak(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, PAVE);
+  ground(f, lot, rgb('#a9a08a'));
   const hw = m.w * 0.3, hd = m.d * 0.25, cv = -m.d * 0.09;
   const gH = 0.085 * k, g = 0.012 + gH;
   f.box(f.b.s, 0, 0.012, cv, hw * 2, gH, hd * 2, m.wc(STONE), { top: STONE_DARK });
   for (const s of [-1, 1]) win(f, 0, cv + hd, s * hw * 0.55 - 0.016, s * hw * 0.55 + 0.016, 0.034, Math.min(g - 0.018, 0.07), m.on);
-  const uw = hw + 0.045, ud = hd + 0.045, hU = 0.17 * k;
+  const uw = hw + 0.07, ud = hd + 0.07, hU = 0.19 * k;
+  f.box(f.b.s, 0, g - 0.011, cv, uw * 2, 0.014, ud * 2, TIMBER_DARK);
   const y1 = vol(f, m, 0, cv, uw, ud, g + 0.003, hU, 2, PLASTER, GLASS, WARM_LIT, 1, { masonry: false, top: TIMBER_DARK });
-  timberFrame(f, 0, cv, uw, ud, g + 0.003, y1 - 0.01);
-  brackets(f, 0, cv, hw, hd, 0.045, g);
+  timberFrame(f, 0, cv, uw, ud, g + 0.003, y1 - 0.01, 4);
+  brackets(f, 0, cv, hw, hd, 0.07, g - 0.011, 5);
   const fl = floors(g + 0.003, hU, 2, false);
-  cumba(f, 0, cv + ud, -uw * 0.42, 0.12, fl[1].y - 0.012, fl[1].h + 0.03, 0.04, PLASTER, GLASS, m.on, TERRA_LIGHT);
-  hipRoof(f, 0, cv, uw, ud, y1, 0.1 * k, TERRA, 0.07);
+  cumba(f, 0, cv + ud, -uw * 0.45, 0.14, fl[1].y - 0.012, fl[1].h + 0.03, 0.045, PLASTER, GLASS, m.on, TERRA_LIGHT);
+  cumba(f, 0, cv + ud, uw * 0.45, 0.14, fl[0].y - 0.012, fl[0].h + 0.03, 0.045, PLASTER, GLASS, m.on, TERRA_LIGHT);
+  cumba(f, 1, uw, cv + ud * 0.2, 0.14, fl[1].y - 0.012, fl[1].h + 0.03, 0.045, PLASTER, GLASS, m.on, TERRA_LIGHT);
+  const yr = hipRoof(f, 0, cv, uw, ud, y1, 0.07 * k, TERRA_DARK, 0.04);
+  detail(f, () => f.box(f.b.s, 0, yr - 0.006, cv, uw * 2 - ud * 2 + 0.06, 0.012, 0.02, TIMBER_DARK));
+  detail(f, () => {
+    f.box(f.b.s, -uw * 0.5, y1 + 0.03, cv - ud * 0.25, 0.036, 0.06, 0.032, PLASTER, { top: TERRA_DARK });
+    f.box(f.b.s, -uw * 0.5, y1 + 0.09, cv - ud * 0.25, 0.022, 0.014, 0.02, TERRA);
+  });
   if (!m.boarded) {
     detail(f, () => door(f, fc(0, cv + hd), hw * 0.1, 0.012, 0.05, Math.min(0.06, gH - 0.01), TIMBER_DARK, STONE_DARK));
-    yardWall(f, -uw - 0.03, uw + 0.03, cv + ud + 0.02, lot.hv - 0.05, 0.04, STONE);
+    yardWall(f, -uw - 0.03, uw + 0.03, cv + ud + 0.05, lot.hv - 0.05, 0.04, STONE);
     bush(f, hw * 0.8, 0.012, lot.hv - 0.14, 0.05, GREEN, 0.05);
     lamp(f, -0.06, 0.012, lot.hv - 0.06, m.on, 0.1);
+    lantern(f, hw * 0.1 + 0.06, 0.06, cv + hd + 0.015, m.on);
   }
 }
 
@@ -316,24 +323,27 @@ export function buildOttoCappadociaStoneHouse(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, rgb('#cdbb9d'));
-  const hw = m.w * 0.3, hd = m.d * 0.24, cv = -m.d * 0.12;
-  const h1 = 0.11 * k, y1 = 0.012 + h1;
-  f.box(f.b.s, 0, 0.012, cv, hw * 2, h1, hd * 2, m.wc(TUFF), { top: TUFF_TOP });
-  const h2 = 0.09 * k, u2 = hw * 0.28, v2 = cv - hd * 0.3;
-  f.box(f.b.s, u2, y1, v2, hw * 1.0, h2, hd * 1.1, m.wc(shade(TUFF, 1.04)), { top: TUFF_TOP });
+  const CREAM = rgb('#ecdcbc'), CREAM_TOP = rgb('#f3e7cc'), CREAM_D = rgb('#d3c09b');
+  ground(f, lot, rgb('#9a8662'));
+  const hw = m.w * 0.33, hd = m.d * 0.25, cv = -m.d * 0.1;
+  const h1 = 0.12 * k, y1 = 0.012 + h1;
+  f.box(f.b.s, 0, 0.012, cv, hw * 2, h1, hd * 2, m.wc(CREAM), { top: CREAM_TOP });
+  const h2 = 0.1 * k, u2 = hw * 0.3, v2 = cv - hd * 0.3, w2 = hw * 1.0;
+  f.box(f.b.s, u2, y1, v2, w2, h2, hd * 1.1, m.wc(shade(CREAM, 1.03)), { top: CREAM_TOP });
   const y2 = y1 + h2;
-  domeAt(f, u2 - hw * 0.15, v2, y2 + 0.002, 0.07, 0.025, TUFF, TUFF_TOP, 10);
+  f.box(f.b.s, u2 + w2 * 0.2, y2, v2 - 0.02, w2 * 0.45, 0.07 * k, hd * 0.7, m.wc(CREAM_D), { top: CREAM_TOP });
+  domeAt(f, u2 - w2 * 0.22, v2, y2 + 0.002, 0.075, 0.025, CREAM, CREAM_TOP, 10);
   const cx = -hw * 1.12, cz = cv - hd * 0.2;
-  f.cyl(f.b.s, cx, 0.012, cz, 0.085, 0.24 * k, m.wc(TUFF), 8, 0.045);
-  f.dome(f.b.s, cx, 0.012 + 0.24 * k, cz, 0.065, shade(TUFF, 0.8), 8, 3, 0.7);
+  f.cyl(f.b.s, cx, 0.012, cz, 0.09, 0.26 * k, m.wc(CREAM), 8, 0.045);
+  f.dome(f.b.s, cx, 0.012 + 0.26 * k, cz, 0.07, shade(CREAM_D, 0.85), 8, 3, 0.7);
   const fp = cv + hd;
-  archWin(f, 0, fp, -hw * 0.5, 0.05, 0.03, 0.05 * k, m.on);
-  archWin(f, 0, fp, hw * 0.55, 0.05, 0.03, 0.05 * k, m.on);
-  detail(f, () => door(f, fc(0, fp), 0, 0.012, 0.045, 0.06 * k, IZNIK, TUFF_TOP, false));
-  archWin(f, 0, v2 + hd * 0.55, u2, 0.04, y1 + 0.02, 0.04 * k, m.on);
+  for (const a of [-0.62, -0.25, 0.5]) archWin(f, 0, fp, a * hw, 0.055, 0.03, 0.055 * k, m.on);
+  detail(f, () => door(f, fc(0, fp), 0.12 * hw, 0.012, 0.045, 0.065 * k, IZNIK, CREAM_TOP, false));
+  for (const a of [-0.2, 0.3]) archWin(f, 0, v2 + hd * 0.55, u2 + a * w2, 0.045, y1 + 0.025, 0.05 * k, m.on);
+  for (const a of [-0.45, 0, 0.45]) archWin(f, 1, hw, cv + a * hd, 0.045, 0.03, 0.05 * k, m.on);
+  archWin(f, 1, u2 + w2 / 2, v2, 0.04, y1 + 0.025, 0.05 * k, m.on);
   detail(f, () => {
-    for (let i = 0; i < 4; i++) f.box(f.b.s, hw + 0.035, 0.012, cv + hd * 0.6 - i * 0.05, 0.05, 0.025 * (i + 1), 0.05, shade(TUFF, 0.92), { top: TUFF_TOP });
+    for (let i = 0; i < 4; i++) f.box(f.b.s, -hw - 0.035, 0.012, cv + hd * 0.7 - i * 0.05, 0.05, 0.027 * (i + 1), 0.05, shade(CREAM, 0.92), { top: CREAM_TOP });
     for (const s of [-1, 1]) f.box(f.b.s, -hw * 0.5 + s * 0.05, y1, cv + hd * 0.4, 0.01, 0.05, 0.01, TIMBER_DARK);
     f.box(f.b.s, -hw * 0.5, y1 + 0.05, cv + hd * 0.4, 0.14, 0.008, 0.06, GREEN_DARK, { top: GREEN });
     const rows = lot.hv > 0.9 ? 3 : 2;
@@ -347,27 +357,32 @@ export function buildOttoBlackSeaTimberHouse(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, rgb('#a9b99a'));
-  const hw = m.w * 0.26, hd = m.d * 0.2, cv = -m.d * 0.06;
-  const pH = 0.07 * k, y0 = 0.012 + pH;
-  f.box(f.b.s, 0, 0.012, cv, hw * 2 - 0.06, pH, hd * 2 - 0.06, shade(TIMBER_DARK, 1.3));
+  ground(f, lot, rgb('#8fa07f'));
+  const hw = m.w * 0.27, hd = m.d * 0.21, cv = -m.d * 0.06;
+  const pH = 0.09 * k, y0 = 0.012 + pH;
+  f.box(f.b.s, 0, 0.012, cv, hw * 2 - 0.06, pH - 0.012, hd * 2 - 0.06, shade(TIMBER_DARK, 1.3));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) f.box(f.b.s, sx * (hw - 0.03), 0.012, cv + sz * (hd - 0.03), 0.06, pH, 0.06, m.wc(STONE_DARK), { top: STONE });
-  const hU = 0.17 * k;
+  const hU = 0.24 * k;
   const y1 = vol(f, m, 0, cv, hw, hd, y0 + 0.003, hU, 2, TIMBER, GLASS, WARM_LIT, 3, { masonry: false, top: TIMBER_DARK });
   const fl = floors(y0 + 0.003, hU, 2, false);
   const by = fl[1].y - 0.012;
   f.box(f.b.s, 0, by, cv + hd + 0.04, hw * 1.92, 0.012, 0.07, TIMBER_DARK, { top: TIMBER });
+  for (const a of [-0.55, 0.55]) win(f, 0, cv + hd, a * hw - 0.03, a * hw + 0.03, fl[0].y + 0.01, fl[0].y + fl[0].h - 0.01, m.on, OFF * 2);
   detail(f, () => {
     for (let i = 0; i <= 8; i++) f.box(f.b.s, -hw * 0.93 + (hw * 1.86 * i) / 8, by + 0.012, cv + hd + 0.07, 0.008, 0.035, 0.008, TIMBER_DARK);
     f.box(f.b.s, 0, by + 0.047, cv + hd + 0.07, hw * 1.9, 0.008, 0.012, TIMBER_DARK);
     for (let i = 0; i < 4; i++) f.box(f.b.s, -hw * 0.6 + i * hw * 0.4, by + 0.02, cv + hd + 0.062, 0.016, 0.026, 0.016, rgb('#f0c640'));
   });
-  gableRoof(f, 0, cv, hw, hd, y1, 0.115 * k, rgb('#7fa18f'), true, 0.085);
+  gableRoof(f, 0, cv, hw, hd, y1, 0.115 * k, rgb('#4f6a64'), true, 0.085);
   detail(f, () => {
     f.box(f.b.s, hw * 0.6, y1 + 0.02, cv - hd * 0.3, 0.03, 0.09, 0.03, IRON);
     for (let j = 0; j < 3; j++) f.box(f.b.s, 0, 0.012, cv + hd + 0.14 + j * 0.055, m.w * 0.78, 0.022, 0.016, GREEN_DARK, { top: GREEN });
   });
-  if (!m.boarded) lamp(f, hw * 0.5, 0.012, lot.hv - 0.06, m.on, 0.1);
+  if (!m.boarded) {
+    lamp(f, hw * 0.5, 0.012, lot.hv - 0.06, m.on, 0.1);
+    lantern(f, -hw * 0.9, by + 0.06, cv + hd + 0.07, m.on);
+    lantern(f, hw * 0.9, by + 0.06, cv + hd + 0.07, m.on);
+  }
   kerb(f, lot, m);
 }
 
@@ -375,7 +390,7 @@ export function buildOttoMardinHoneyHouse(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, rgb('#cdb892'));
+  ground(f, lot, rgb('#8a7658'));
   const hw = m.w * 0.34, hd = m.d * 0.3, cv = -m.d * 0.04;
   const cvB = cv - hd * 0.45, hdB = hd * 0.55, cvF = cv + hd * 0.55, hdF = hd * 0.45;
   const yB = vol(f, m, 0, cvB, hw, hdB, 0.012, 0.22 * k, 3, HONEY, GLASS, WARM_LIT, 4, { top: HONEY_DARK });
@@ -384,11 +399,15 @@ export function buildOttoMardinHoneyHouse(lot: Lot): void {
   roofDeck(f, 0, cvF, hw, hdF, yF, HONEY_DARK, false);
   domeAt(f, -hw * 0.35, cvB, yB + 0.002, 0.085, 0.03, HONEY, shade(HONEY, 1.1), 10);
   const fp = cvF + hdF;
-  for (const a of [-0.6, -0.2, 0.55]) archWin(f, 0, fp, a * hw, 0.045, 0.026, 0.045 * k, m.on);
+  for (const a of [-0.7, -0.35, 0.5, 0.8]) archWin(f, 0, fp, a * hw, 0.045, 0.026, 0.045 * k, m.on);
+  const fpB = cvB + hdB;
+  for (const a of [-0.7, -0.1, 0.35, 0.75]) win(f, 0, fpB, a * hw - 0.02, a * hw + 0.02, 0.012 + 0.16 * k, 0.012 + 0.2 * k, m.on, OFF * 2);
+  for (const a of [-0.5, 0, 0.5]) win(f, 1, hw, cvF + a * hdF, cvF + a * hdF + 0.04, 0.03, 0.03 + 0.05 * k, m.on, OFF * 2);
   detail(f, () => {
-    door(f, fc(0, fp), 0.2 * hw, 0.012, 0.04, 0.055 * k, IZNIK, HONEY_DARK, true);
+    door(f, fc(0, fp), 0.12 * hw, 0.012, 0.04, 0.055 * k, IZNIK, HONEY_DARK, true);
     for (let i = 0; i < 4; i++) f.box(f.b.s, hw + 0.03, 0.012, cvF + hdF * 0.7 - i * 0.05, 0.05, 0.03 * (i + 1), 0.05, HONEY_DARK, { top: HONEY });
-    wp(f, 1, hw, cvB - hdB, cvB + hdB, yB - 0.03, yB - 0.015, HONEY_DARK, OFF * 2);
+    wp(f, 0, fp, -hw, hw, 0.012 + 0.13 * k - 0.03, 0.012 + 0.13 * k - 0.016, shade(HONEY_DARK, 0.7), OFF * 2);
+    wp(f, 0, fpB, -hw, hw, yB - 0.034, yB - 0.02, shade(HONEY_DARK, 0.7), OFF * 3);
   });
   kerb(f, lot, m);
 }
@@ -397,7 +416,7 @@ export function buildOttoArastaStalls(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, PAVE);
+  ground(f, lot, rgb('#8a8272'));
   const n = lot.hu >= 0.9 ? 5 : 4;
   const hw = m.w * 0.45, hd = m.d * 0.22, cv = -m.d * 0.05;
   const cw = (hw * 2) / n, pH = 0.1 * k, ySp = 0.012 + pH;
@@ -405,7 +424,7 @@ export function buildOttoArastaStalls(lot: Lot): void {
   f.box(f.b.s, 0, 0.012, cv - hd + 0.03, hw * 2, pH, 0.04, m.wc(shade(HONEY, 0.85)), { top: HONEY_DARK });
   for (let i = 0; i <= n; i++) f.box(f.b.s, -hw + i * cw, 0.012, cv, 0.03, pH, hd * 2, m.wc(HONEY), { top: HONEY_DARK });
   const c = Math.floor(n / 2);
-  const cols = [IZNIK_RED, IZNIK, TERRA_LIGHT, GREEN, GOLD];
+  const cols = [IZNIK_RED, IZNIK, GOLD, GREEN, IZNIK_TURQ];
   for (let i = 0; i < n; i++) {
     const u0 = -hw + i * cw, u1 = u0 + cw, uc = (u0 + u1) / 2;
     if (i === c) {
@@ -413,7 +432,7 @@ export function buildOttoArastaStalls(lot: Lot): void {
       f.box(f.b.s, uc, ySp + 0.02, cv, cw * 0.9, 0.07 * k, cw * 0.9, m.wc(HONEY), { top: HONEY_DARK });
       domeAt(f, uc, cv, ySp + 0.02 + 0.07 * k + 0.002, cw * 0.4, 0, HONEY, LEAD, 12);
     } else {
-      f.barrelV(f.b.s, u0, u1, cv - hd, front, ySp, 0.065, i % 2 === 0 ? HONEY : HONEY_DARK, 8, 0, shade(HONEY, 0.9));
+      f.barrelV(f.b.s, u0, u1, cv - hd, front, ySp, 0.065, i % 2 === 0 ? TERRA : TERRA_DARK, 8, 0, shade(HONEY, 0.9));
       archWin(f, 0, front, uc, cw * 0.5, ySp, 0.03, m.on);
     }
     f.box(f.b.s, uc, 0.012, front - 0.05, cw * 0.78, 0.03, 0.04, TIMBER, { top: TIMBER_DARK });
@@ -421,6 +440,10 @@ export function buildOttoArastaStalls(lot: Lot): void {
     cone(f, uc, 0.042, front - 0.05, 0.018, 0.03, SPICES[(i + m.seed) % SPICES.length]);
     cone(f, uc + cw * 0.22, 0.042, front - 0.05, 0.014, 0.022, SPICES[(i + 3) % SPICES.length]);
     lantern(f, u0 + 0.015, ySp - 0.05, front + 0.01, m.on);
+    lantern(f, u1 - 0.015, ySp - 0.05, front + 0.01, m.on);
+    detail(f, () => {
+      if (m.on) f.box(f.b.e, uc, 0.05, front - 0.1, cw * 0.4, 0.03, 0.01, rgb('#ffbe66'), { e: 2.7 });
+    });
   }
   detail(f, () => {
     for (let i = 0; i < n; i++) f.box(f.b.s, -hw + (i + 0.3) * cw, 0.012, front + 0.07, 0.04, 0.03, 0.03, rgb('#d8c9a0'));
@@ -432,11 +455,12 @@ export function buildOttoKahvehaneTeaGarden(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, rgb('#b9b49a'));
+  ground(f, lot, rgb('#8e9a78'));
   const hw = m.w * 0.3, hd = m.d * 0.14, cv = -m.d * 0.27;
-  const y1 = vol(f, m, 0, cv, hw, hd, 0.012, 0.15 * k, 2, PLASTER_SKY, GLASS, WARM_LIT, 6, { masonry: false, top: TIMBER_DARK });
-  hipRoof(f, 0, cv, hw, hd, y1, 0.08 * k, TERRA, 0.07);
+  const y1 = vol(f, m, 0, cv, hw, hd, 0.012, 0.17 * k, 2, PLASTER_SKY, GLASS, WARM_LIT, 6, { masonry: false, top: TIMBER_DARK });
+  hipRoof(f, 0, cv, hw, hd, y1, 0.08 * k, TERRA, 0.05);
   const fp = cv + hd;
+  for (const a of [0.2, 0.6]) win(f, 0, fp, a * hw - 0.04, a * hw + 0.04, 0.03, 0.03 + 0.07 * k, m.on, OFF * 2);
   detail(f, () => {
     door(f, fc(0, fp), -hw * 0.5, 0.012, 0.05, 0.07 * k, TIMBER_DARK, MARBLE);
     f.box(f.b.s, hw * 0.55, y1 + 0.02, cv - hd * 0.3, 0.03, 0.08, 0.03, IRON);
@@ -445,17 +469,19 @@ export function buildOttoKahvehaneTeaGarden(lot: Lot): void {
   f.box(f.b.s, 0, ph, pv, hw * 1.7, 0.01, 0.22, TIMBER, { top: GREEN });
   detail(f, () => {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) f.box(f.b.s, sx * hw * 0.83, 0.012, pv + sz * 0.1, 0.014, ph - 0.012, 0.014, TIMBER_DARK);
-    for (const [u, v, c] of [[-hw * 0.4, pv, 0], [hw * 0.35, pv, 1], [0, pv + 0.07, 2]] as const) {
+    const tabs: Array<[number, number]> = [[-hw * 0.5, pv - 0.03], [0, pv - 0.03], [hw * 0.5, pv - 0.03], [-hw * 0.3, pv + 0.07], [hw * 0.3, pv + 0.07], [0, pv + 0.17]];
+    tabs.forEach(([u, v], c) => {
       f.cyl(f.b.s, u, 0.012, v, 0.024, 0.026, MARBLE, 8);
-      f.cyl(f.b.s, u + 0.04, 0.012, v, 0.01, 0.018, TIMBER_DARK, 6);
-      cone(f, u, 0.04, v, 0.022, 0.014, cols3[c]);
-    }
+      for (const s of [-1, 1]) f.cyl(f.b.s, u + s * 0.04, 0.012, v, 0.01, 0.016, TIMBER_DARK, 6);
+      cone(f, u, 0.04, v, 0.022, 0.014, cols3[c % 3]);
+    });
   });
-  lantern(f, -hw * 0.5, ph - 0.03, pv + 0.1, m.on);
-  lantern(f, hw * 0.5, ph - 0.03, pv + 0.1, m.on);
-  const tu = Math.min(lot.hu - 0.12, hw * 1.05);
-  f.cyl(f.b.s, tu, 0.012, lot.hv * 0.35, 0.02, 0.13, TIMBER_DARK, 6);
-  f.ellipsoid(f.b.s, tu, 0.17, lot.hv * 0.35, 0.12, 0.07, 0.12, GREEN_DARK, 8, 4);
+  for (let i = 0; i < 6; i++) lantern(f, -hw * 0.8 + i * hw * 0.32, ph - 0.03, pv + 0.115, m.on);
+  for (let i = 0; i < 4; i++) lantern(f, -hw * 0.75 + i * hw * 0.5, ph - 0.03, pv - 0.115, m.on);
+  const tu = Math.min(lot.hu - 0.16, hw * 1.05), tv = lot.hv * 0.4;
+  f.cyl(f.b.s, tu, 0.012, tv, 0.024, 0.14, TIMBER_DARK, 6);
+  f.ellipsoid(f.b.s, tu, 0.2, tv, 0.15, 0.09, 0.15, GREEN_DARK, 8, 4);
+  f.ellipsoid(f.b.s, tu - 0.08, 0.17, tv + 0.04, 0.09, 0.06, 0.09, GREEN, 8, 3);
   kerb(f, lot, m);
 }
 const cols3: readonly RGB[] = [IZNIK_RED, IZNIK, GOLD];
@@ -494,14 +520,18 @@ export function buildOttoBosphorusYali(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, rgb('#cbbf9f'));
+  ground(f, lot, rgb('#b2a688'));
   const hw = m.w * 0.42, hd = m.d * 0.17, cv = -m.d * 0.16;
-  const y1 = vol(f, m, 0, cv, hw, hd, 0.012, 0.22 * k, 2, rgb('#b9503f'), GLASS, WARM_LIT, 12, { masonry: false, top: TIMBER_DARK });
-  hipRoof(f, 0, cv, hw, hd, y1, 0.09 * k, TERRA_LIGHT, 0.09);
+  const wall = rgb('#b9503f');
+  const y1 = vol(f, m, 0, cv, hw, hd, 0.012, 0.22 * k, 2, wall, GLASS, WARM_LIT, 12, { masonry: false, top: TIMBER_DARK });
+  const yr = hipRoof(f, 0, cv, hw, hd, y1, 0.09 * k, TERRA_LIGHT, 0.09);
+  detail(f, () => f.box(f.b.s, 0, yr - 0.008, cv, hw * 2 - hd * 2 + 0.06, 0.014, 0.022, TERRA_DARK));
   const fp = cv + hd;
-  cumba(f, 0, fp, 0, hw * 0.5, 0.012 + 0.09 * k, 0.12 * k, 0.05, rgb('#b9503f'), GLASS, m.on, MARBLE);
+  cumba(f, 0, fp, 0, hw * 0.5, 0.012 + 0.09 * k, 0.12 * k, 0.05, wall, GLASS, m.on, MARBLE);
+  for (const s of [-1, 1]) cumba(f, 0, fp, s * hw * 0.68, hw * 0.2, 0.012 + 0.09 * k, 0.1 * k, 0.035, wall, GLASS, m.on, MARBLE);
+  for (const a of [-0.85, -0.3, 0.3, 0.85]) archWin(f, 0, fp, a * hw, 0.05, 0.02, 0.05 * k, m.on);
   detail(f, () => {
-    for (const a of [-0.65, -0.35, 0.35, 0.65]) wp(f, 0, fp, a * hw - 0.02, a * hw + 0.02, 0.02, 0.07 * k, TIMBER_DARK, OFF);
+    wp(f, 0, fp, -hw, hw, 0.012 + 0.088 * k, 0.012 + 0.098 * k, MARBLE, OFF * 2);
     f.box(f.b.s, hw * 0.6, y1 + 0.02, cv - hd * 0.3, 0.035, 0.07, 0.03, MARBLE);
   });
   const w0 = fp + 0.09;
@@ -514,6 +544,7 @@ export function buildOttoBosphorusYali(lot: Lot): void {
   if (!m.boarded) {
     lamp(f, 0.06, 0.016, fp + 0.14, m.on, 0.09);
     lamp(f, -0.06, 0.016, fp + 0.14, m.on, 0.09);
+    for (const a of [-0.8, -0.4, 0.4, 0.8]) lantern(f, a * hw, 0.13 * k, fp + 0.02, m.on);
   }
 }
 
@@ -540,21 +571,21 @@ export function buildOttoPeraArtNouveauFlats(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, PAVE);
+  ground(f, lot, rgb('#a29c8e'));
   const hw = m.w * 0.36, hd = m.d * 0.3, cv = -m.d * 0.04;
-  const wall = pick([PLASTER_OCHRE, PLASTER_ROSE, PLASTER, PLASTER_SKY], lot.r(3258));
+  const wall = pick([PLASTER_OCHRE, PLASTER_LEMON, PLASTER_SKY], lot.r(3258));
   const gH = 0.07 * k, g = 0.012 + gH;
   f.box(f.b.s, 0, 0.012, cv, hw * 2, gH, hd * 2, m.wc(STONE), { top: STONE_DARK });
   shops(f, cv + hd, -hw * 0.9, hw * 0.9, 0.02, gH - 0.03, 3, m.on, m.seed);
   const hU = 0.34 * k;
   const y1 = vol(f, m, 0, cv, hw, hd, g + 0.002, hU, 4, wall, GLASS, WARM_LIT, 13, { top: STONE });
-  for (const s of [-1, 1]) roundBay(f, s * hw * 0.62, cv + hd, 0.055, g + 0.09 * k, 0.2 * k, 3, m.wc(wall), m.on, COPPER);
+  for (const s of [-1, 1]) roundBay(f, s * hw * 0.58, cv + hd + 0.01, 0.075, g + 0.07 * k, 0.24 * k, 3, m.wc(wall), m.on, COPPER);
   detail(f, () => {
-    balcony(f, fc(0, cv + hd), 0, hw * 0.5, g + 0.005, STONE, IRON, 0.03);
+    balcony(f, fc(0, cv + hd), 0, hw * 0.4, g + 0.005, STONE, IRON, 0.03);
     f.box(f.b.s, 0, y1 - 0.012, cv, hw * 2 + 0.03, 0.014, hd * 2 + 0.03, STONE, { top: MARBLE });
   });
-  const roofCol = pick([COPPER, SLATE, TERRA], lot.r(3259));
-  emitLoft(f, f.b.s, rectRing(-hw, cv - hd, hw, cv + hd), rectRing(-hw * 0.78, cv - hd * 0.78, hw * 0.78, cv + hd * 0.78), y1 + 0.004, y1 + 0.004 + 0.075 * k, roofCol, shade(roofCol, 1.1), 0, true);
+  emitLoft(f, f.b.s, rectRing(-hw, cv - hd, hw, cv + hd), rectRing(-hw * 0.78, cv - hd * 0.78, hw * 0.78, cv + hd * 0.78), y1 + 0.004, y1 + 0.004 + 0.075 * k, COPPER, shade(COPPER, 1.1), 0, true);
+  f.barrelU(f.b.s, -hw * 0.28, hw * 0.28, cv + hd - 0.03, cv + hd + 0.012, y1 + 0.006, 0.075, STONE, 10, 0, MARBLE);
   if (!m.boarded) detail(f, () => door(f, fc(0, cv + hd), 0, 0.012, 0.05, gH - 0.01, IRON, MARBLE, true));
   kerb(f, lot, m);
 }
@@ -563,12 +594,12 @@ export function buildOttoKamondoNeoBaroque(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, PAVE);
+  ground(f, lot, rgb('#9a9a92'));
   const hw = m.w * 0.4, hd = m.d * 0.26, cv = -m.d * 0.1;
   const gH = 0.08 * k, g = 0.012 + gH;
   f.box(f.b.s, 0, 0.012, cv, hw * 2, gH, hd * 2, m.wc(STONE), { top: STONE_DARK });
   const hU = 0.33 * k;
-  const y1 = vol(f, m, 0, cv, hw, hd, g + 0.002, hU, 4, PLASTER, GLASS, WARM_LIT, 14, { top: STONE });
+  const y1 = vol(f, m, 0, cv, hw, hd, g + 0.002, hU, 4, rgb('#c9d3cf'), GLASS, WARM_LIT, 14, { top: STONE });
   const pw = hw * 0.34;
   f.box(f.b.s, 0, g + 0.002, cv + hd + 0.02, pw * 2, hU, 0.04, m.wc(MARBLE), { top: STONE });
   f.barrelU(f.b.s, -pw, pw, cv + hd - 0.0, cv + hd + 0.04, y1, 0.05, STONE, 8, 0, MARBLE);
@@ -584,10 +615,11 @@ export function buildOttoKamondoNeoBaroque(lot: Lot): void {
   });
   emitLoft(f, f.b.s, rectRing(-hw, cv - hd, hw, cv + hd), rectRing(-hw * 0.8, cv - hd * 0.8, hw * 0.8, cv + hd * 0.8), y1 + 0.004, y1 + 0.004 + 0.1 * k, SLATE, shade(SLATE, 1.1), 0, true);
   detail(f, () => {
-    for (const a of [-0.6, -0.2, 0.2, 0.6]) {
-      f.box(f.b.s, a * hw, y1 + 0.01, cv + hd * 0.9, 0.04, 0.045, 0.03, STONE, { top: SLATE });
-    }
+    for (const a of [-0.65, -0.3, 0.3, 0.65]) dormer(f, fc(0, cv + hd * 0.99), a * hw, y1 + 0.012, 0.05, 0.04, STONE, SLATE, 0.03);
   });
+  const sx = -hw * 0.62, sz = cv - hd * 0.4;
+  f.box(f.b.s, sx, y1 + 0.1 * k, sz, 0.12, 0.07, 0.12, m.wc(MARBLE), { top: STONE });
+  f.hip(f.b.s, sx, y1 + 0.1 * k + 0.07, sz, 0.15, 0.15, 0.07, COPPER);
   if (!m.boarded) lamp(f, hw * 0.9, 0.012, cv + hd + 0.08, m.on, 0.1);
   kerb(f, lot, m);
 }
@@ -596,20 +628,25 @@ export function buildOttoCihangirCumbaFlats(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, PAVE);
-  const hw = m.w * 0.34, hd = m.d * 0.3, cv = -m.d * 0.05;
+  ground(f, lot, rgb('#a39c8c'));
+  const hw = m.w * 0.33, hd = m.d * 0.29, cv = -m.d * 0.05;
   const wall = pick([PLASTER_MINT, PLASTER_LEMON, PLASTER_ROSE, PLASTER_SKY], lot.r(3260));
   const hU = 0.46 * k;
-  const y1 = vol(f, m, 0, cv, hw, hd, 0.012, hU, 5, wall, GLASS, WARM_LIT, 15, { top: STONE });
+  const y0 = vol(f, m, 0, cv, hw, hd, 0.012, hU, 5, wall, GLASS, WARM_LIT, 15, { top: STONE });
   const fl = floors(0.012, hU, 5, true);
   for (let i = 1; i < fl.length; i++) {
-    if (i % 2 === 1) cumba(f, 0, cv + hd, -hw * 0.45, 0.13, fl[i].y - 0.01, fl[i].h + 0.02, 0.04, TIMBER, GLASS, m.on, TERRA_LIGHT);
-    else cumba(f, 1, hw, cv + hd * 0.3, 0.12, fl[i].y - 0.01, fl[i].h + 0.02, 0.04, TIMBER, GLASS, m.on, TERRA_LIGHT);
+    if (i % 2 === 1) cumba(f, 0, cv + hd, -hw * 0.4, 0.17, fl[i].y - 0.01, fl[i].h + 0.02, 0.06, TIMBER, GLASS, m.on, TERRA_LIGHT);
+    else cumba(f, 1, hw, cv + hd * 0.2, 0.15, fl[i].y - 0.01, fl[i].h + 0.02, 0.06, TIMBER, GLASS, m.on, TERRA_LIGHT);
   }
-  roofDeck(f, 0, cv, hw, hd, y1, TERRA_DARK);
+  f.box(f.b.s, 0, y0 - 0.002, cv, hw * 2 + 0.07, 0.022, hd * 2 + 0.07, TIMBER_DARK, { top: TERRA_DARK });
+  const y1 = y0 + 0.02;
+  roofDeck(f, 0, cv, hw + 0.03, hd + 0.03, y1, TERRA_DARK, false);
   detail(f, () => {
-    balcony(f, fc(0, cv + hd), hw * 0.4, 0.14, fl[2].y - 0.005, STONE, IRON, 0.03);
-    cone(f, hw * 0.5, y1 + 0.03, cv - hd * 0.5, 0.03, 0.015, IRON);
+    f.cyl(f.b.s, -hw * 0.45, y1 + 0.002, cv - hd * 0.4, 0.05, 0.07, rgb('#8c96a2'), 8);
+    f.box(f.b.s, hw * 0.4, y1 + 0.002, cv - hd * 0.1, 0.1, 0.06, 0.09, PLASTER, { top: TERRA_DARK });
+    f.hip(f.b.s, hw * 0.4, y1 + 0.062, cv - hd * 0.1, 0.12, 0.11, 0.035, TERRA);
+    cone(f, hw * 0.55, y1 + 0.002, cv + hd * 0.45, 0.03, 0.015, IRON);
+    balcony(f, fc(0, cv + hd), hw * 0.45, 0.14, fl[2].y - 0.005, STONE, IRON, 0.03);
     for (let i = 0; i < 4; i++) wp(f, 0, cv + hd, -hw * 0.9 + i * 0.03, -hw * 0.9 + i * 0.03 + 0.02, fl[3].y + 0.01, fl[3].y + 0.04, TULIPS[i], OFF * 7);
   });
   shops(f, cv + hd, -hw * 0.9, hw * 0.1, 0.02, 0.05, 2, m.on, m.seed);
@@ -745,19 +782,23 @@ export function buildOttoBeyogluMeyhane(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, PAVE);
+  ground(f, lot, rgb('#9d9788'));
   const hw = m.w * 0.3, hd = m.d * 0.3, cv = -m.d * 0.08;
   const gH = 0.07 * k, g = 0.012 + gH;
   f.box(f.b.s, 0, 0.012, cv, hw * 2, gH, hd * 2, m.wc(rgb('#8a5a44')), { top: STONE_DARK });
   const fp = cv + hd;
   win(f, 0, fp, -hw * 0.9, hw * 0.5, 0.025, gH - 0.01, m.on);
   awningStripes(f, fc(0, fp), -hw * 0.95, hw * 0.95, gH + 0.005, IZNIK_RED, MARBLE, 8, 0.07);
-  const hU = 0.3 * k, uw = hw + 0.03, ud = hd + 0.03;
+  const hU = 0.32 * k, uw = hw + 0.03, ud = hd + 0.03;
   const y1 = vol(f, m, 0, cv, uw, ud, g + 0.003, hU, 3, PLASTER_LILAC, GLASS, WARM_LIT, 25, { masonry: false, top: TIMBER_DARK });
   const fl = floors(g + 0.003, hU, 3, false);
   cumba(f, 0, cv + ud, hw * 0.35, 0.14, fl[1].y - 0.01, fl[1].h + 0.02, 0.04, TIMBER, GLASS, m.on, TERRA_LIGHT);
-  gableRoof(f, 0, cv, uw, ud, y1, 0.09 * k, TERRA, false, 0.04);
+  cumba(f, 1, uw, cv, 0.14, fl[2].y - 0.01, fl[2].h + 0.02, 0.04, TIMBER, GLASS, m.on, TERRA_LIGHT);
+  gableRoof(f, 0, cv, uw, ud, y1, 0.07 * k, TERRA, false, 0.012);
   detail(f, () => {
+    dormer(f, fc(1, uw + 0.012), -cv + ud * 0.45, y1 + 0.012, 0.05, 0.035, PLASTER, TERRA_DARK, 0.03);
+    dormer(f, fc(1, uw + 0.012), -cv - ud * 0.45, y1 + 0.012, 0.05, 0.035, PLASTER, TERRA_DARK, 0.03);
+    f.box(f.b.s, -uw * 0.5, y1 + 0.02, cv - ud * 0.5, 0.036, 0.1, 0.034, PLASTER_RED, { top: STONE });
     for (let i = 0; i < 4; i++) {
       const u = -hw * 0.7 + i * hw * 0.45, v = fp + 0.1 + (i % 2) * 0.07;
       f.cyl(f.b.s, u, 0.012, v, 0.026, 0.022, TIMBER, 8);
@@ -1022,18 +1063,22 @@ export function buildOttoSpiralDomeTower(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, MARBLE);
+  ground(f, lot, rgb('#a9a597'));
   const r = Math.min(m.w, m.d) * 0.2;
-  const y1 = shaft(f, m, () => regularRing(16, r, r), 0.012, 1.25 * k, 10, STONE, GLASS, COOL_LIT, 48, MARBLE);
+  const oct = (rr: number): Pt2[] => regularRing(8, rr, rr, Math.PI / 8);
+  const yb = shaft(f, m, () => oct(r * 1.35), 0.012, 0.2 * k, 2, STONE, GLASS_TEAL, COOL_LIT, 48, MARBLE);
+  const y1 = shaft(f, m, () => oct(r), yb + 0.002, 1.1 * k, 9, PLASTER_OCHRE, GLASS, COOL_LIT, 49, MARBLE);
   detail(f, () => {
-    for (let i = 0; i < 12; i++) {
-      const a = i * 0.9, y = 0.06 + i * 0.1 * k;
-      f.box(f.b.s, Math.cos(a) * (r + 0.012), y, Math.sin(a) * (r + 0.012), 0.05, 0.05, 0.05, i % 2 ? IZNIK : IZNIK_TURQ);
+    for (let i = 0; i < 24; i++) {
+      const a = i * 0.62 + Math.PI / 8, y = yb + 0.03 + i * 0.045 * k;
+      const rr = r * 0.93 + 0.012;
+      f.box(f.b.s, Math.cos(a) * rr, y, Math.sin(a) * rr, 0.045, 0.045, 0.045, i % 2 ? IZNIK : IZNIK_TURQ);
     }
   });
-  f.cyl(f.b.s, 0, y1 + 0.002, 0, r * 0.92, 0.05, STONE, 16);
-  f.dome(f.b.s, 0, y1 + 0.052, 0, r * 0.95, LEAD, 16, 5, 0.9);
-  f.cyl(f.b.m, 0, y1 + 0.052 + r * 0.85, 0, 0.007, 0.07, GOLD, 5, 0.002);
+  f.box(f.b.s, 0, y1 + 0.002, 0, r * 2.2, 0.02, r * 2.2, TERRA, { top: TERRA_LIGHT });
+  f.cyl(f.b.s, 0, y1 + 0.022, 0, r * 0.9, 0.05, STONE, 8);
+  f.dome(f.b.s, 0, y1 + 0.072, 0, r * 0.95, LEAD, 8, 3, 0.95);
+  f.cyl(f.b.m, 0, y1 + 0.072 + r * 0.9, 0, 0.007, 0.07, GOLD, 5, 0.002);
   plaza(f, lot, m);
 }
 
@@ -1141,16 +1186,16 @@ export function buildOttoSailViewTower(lot: Lot): void {
   const m = lotMetrics(lot);
   const f = lot.f;
   const k = hk(m);
-  ground(f, lot, MARBLE);
-  const hw = m.w * 0.22, hd = m.d * 0.22;
+  ground(f, lot, rgb('#8d99a6'));
+  const hw = m.w * 0.26, hd = m.d * 0.25;
   const dRing = (): Pt2[] => regularRing(14, hw, hd).map(([x, z]): Pt2 => [x, Math.max(z, -hd * 0.55)]);
-  const y1 = shaft(f, m, dRing, 0.012, 1.55 * k, 11, PLASTER, GLASS_TEAL, WARM_LIT, 61, MARBLE, false);
-  const sail = 0.3 * k;
-  const a: V3 = [-hw * 0.7, y1 + 0.002, 0], b: V3 = [hw * 0.7, y1 + 0.002, 0], c: V3 = [hw * 0.3, y1 + 0.002 + sail, 0];
+  const y1 = shaft(f, m, dRing, 0.012, 1.55 * k, 11, PLASTER, GLASS_TEAL, COOL_LIT, 61, MARBLE, true);
+  const sail = 0.36 * k;
+  const a: V3 = [-hw * 1.0, y1 + 0.002, 0], b: V3 = [hw * 1.0, y1 + 0.002, 0], c: V3 = [hw * 0.45, y1 + 0.002 + sail, 0];
   f.tri(f.b.s, a, b, c, MARBLE);
   f.tri(f.b.s, b, a, c, shade(MARBLE, 0.9));
-  f.box(f.b.s, 0, y1 + 0.002, 0, hw * 1.6, 0.02, hd * 1.2, STONE, { top: IZNIK });
-  emitSpireBeacon(f, hw * 0.3, 0, y1 + 0.002 + sail, 0.01, 0.05, m.on, RED_BEACON);
+  f.box(f.b.s, 0, y1 + 0.002, 0, hw * 2.0, 0.02, hd * 1.2, STONE, { top: IZNIK });
+  emitSpireBeacon(f, hw * 0.45, 0, y1 + 0.002 + sail, 0.01, 0.05, m.on, RED_BEACON);
   detail(f, () => {
     const { nBands, bandH } = curtainBands(1.55 * k, 11, false);
     for (let b2 = 1; b2 < nBands; b2 += 2) f.box(f.b.s, 0, 0.012 + b2 * bandH, hd * 0.9 + 0.02, hw * 1.2, 0.008, 0.04, MARBLE);

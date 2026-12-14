@@ -11,7 +11,7 @@
  * the 0.12-0.88 bands, neon signs 0.9-2.0, steady accents 2.5+; fine props in `detail()`; random salts 3500-3549.
  */
 import type { ComIndVariantEntry } from '../commercialIndustrialVariants.ts';
-import { rgb, shade, mix, type RGB } from '../../geoKit.ts';
+import { rgb, shade, type RGB } from '../../geoKit.ts';
 import {
   FLOOR_H,
   awning,
@@ -397,7 +397,7 @@ function buildPavementCafeParasols(lot: Lot): void {
         const u = -hu * 0.62 + (i + 0.5) * ((hu * 1.24) / cols);
         const v = tv0 + (j + 0.5) * ((tv1 - tv0 - 0.02) / rows);
         cafeTable(c, u, Y0 + 0.002, v, K(c, '#f4efe2'));
-        parasol(f, u, v, Y0 + 0.002, sp(c, PAR, i, j));
+        parasol(f, u + 0.011, v + 0.007, Y0 + 0.002, sp(c, PAR, i, j));
       }
     }
     planter(c, -hu * 0.74, Y0 + 0.002, tv1 - 0.03, 0.045, 0.02);
@@ -433,7 +433,7 @@ function buildCoachingInnCourtyard(lot: Lot): void {
   f.rbox(s, up0 - 0.004, uv1, up1 + 0.004, uv1 + 0.008, topL + uh - 0.016, 0.014, beam);
   // carriage-arch back wall in shadow plus lintel beam
   f.face(s, 0, vm + 0.004, 0, 1, -aw, aw, Y0 + 0.01, topL - 0.01, shade(beam, 0.75), 0, 0.002);
-  f.rbox(s, -aw - 0.006, vm, aw + 0.006, vf + 0.012, topL - 0.024, 0.018, beam);
+  f.rbox(s, -aw, vm, aw, vf + 0.012, topL - 0.024, 0.018, beam);
   // roofs: tall front gable, lower wings
   pitchedRoof(f, up0, uv0, up1, uv1, topL + uh, 0.15, tile, { kind: 'gable', ridgeU: true, overhang: 0.03, gableWall: plaster, trim: beam });
   const ww = Math.max(0.17, hu * 0.32);
@@ -441,14 +441,14 @@ function buildCoachingInnCourtyard(lot: Lot): void {
   for (const side of [-1, 1]) {
     const a = side < 0 ? u0 : u1 - ww;
     const topW = walls(c, a, wv0, a + ww, vm - 0.004, Y0, 1, { wall: plaster, trim: beam, win, gh: 0.14, cornice: false, blind: [side < 0 ? 1 : 3] });
-    pitchedRoof(f, a, wv0, a + ww, vm - 0.004, topW, 0.1, tile, { kind: 'gable', ridgeU: false, overhang: 0.024, gableWall: plaster, trim: beam });
+    pitchedRoof(f, a, wv0, a + ww, vm - 0.004, topW, 0.07, tile, { kind: 'gable', ridgeU: false, overhang: 0.024, gableWall: plaster, trim: beam });
   }
   // cobbled yard, cart, well, hay
   patch(c, u0 + ww + 0.02, wv0, u1 - ww - 0.02, vm - 0.006, '#9b9483');
   patch(c, -aw, vm, aw, hv - 0.03, '#9b9483', 0.003);
   frontDoor(c, u1 - 0.2, vf, Y0, 0.05, 0.1, K(c, '#3b2b22'), beam);
   lamp(c, u1 - 0.12, Y0 + 0.1, vf + 0.014, 0.014, 0.022, 0.014, rgb('#ffd890'), 2.6);
-  f.box(f.b.m, -aw - 0.035, Y0 + 0.16, vf + 0.04, 0.006, 0.006, 0.07, STEEL);
+  f.box(f.b.m, -aw - 0.035, Y0 + 0.16, vf + 0.04, 0.004, 0.006, 0.07, STEEL);
   f.box(s, -aw - 0.035, Y0 + 0.113, vf + 0.07, 0.006, 0.05, 0.05, shade(plaster, 1.05));
   detail(f, () => {
     f.box(s, 0.0, Y0 + 0.003, -hv * 0.3, 0.1, 0.02, 0.05, OAK_DARK, { top: OAK });
@@ -542,28 +542,28 @@ function buildTeaHouseLanterns(lot: Lot): void {
   ground(c, '#b4ad9c');
   patch(c, -hu * 0.9, hv * 0.38, hu * 0.9, hv - 0.04, '#c9c2ae');
   const u0 = -hu * 0.62, u1 = hu * 0.62, v0 = -hv * 0.6, v1 = hv * 0.26;
-  const wood = K(c, '#8a5f3b'), plaster = K(c, '#f0e9d6'), roof = K(c, '#5f6e80');
+  const wood = K(c, '#8a5f3b'), plaster = K(c, '#f0e9d6'), roof = K(c, '#8a4a38');
   // raised veranda deck (engawa) and the room
   f.rbox(s, u0 - 0.07, v0 - 0.05, u1 + 0.07, v1 + 0.09, Y0, 0.03, wood, { top: K(c, '#b58a5e') });
-  const wy = Y0 + 0.03, wh = 0.1;
+  const wy = Y0 + 0.03, wh = 0.135;
   f.rbox(s, u0, v0, u1, v1, wy, wh, plaster, { top: shade(plaster, 0.8) });
   // dark timber frame grid with warm shoji panes on the front and sides
   const n = Math.max(3, Math.round((u1 - u0) / 0.13));
   for (let i = 0; i <= n; i++) {
     const a = u0 + (i / n) * (u1 - u0);
     f.rbox(s, a - 0.005, v1, a + 0.005, v1 + 0.008, wy, wh, K(c, '#4a3322'));
-    if (i < n) pane(c, 0, v1, 0, 1, a + 0.008, a + (u1 - u0) / n - 0.008, wy + 0.012, wy + wh - 0.012, K(c, '#d8d2bc'), 0.55, 0.004);
+    if (i < n) pane(c, 0, v1, 0, 1, a + 0.008, a + (u1 - u0) / n - 0.008, wy + 0.012, wy + wh - 0.012, K(c, '#d8d2bc'), 0.85, 0.004);
   }
   f.rbox(s, u0 - 0.005, v1, u1 + 0.005, v1 + 0.008, wy + wh - 0.012, 0.012, K(c, '#4a3322'));
   for (const d of [1, 3]) windowRows(f, u0, v0, u1, v1, d, [wy + 0.025], c.seed + d, { bays: 3, wFrac: 0.6, winH: 0.06, col: K(c, '#d8d2bc'), lit: c.lit, sill: null, lintel: null, mullion: null });
   // deep hipped roof with wide eaves
-  const rt = pitchedRoof(f, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, wy + wh, 0.15, roof, { kind: 'hip', overhang: 0.075, trim: K(c, '#8a96a6') });
+  const rt = pitchedRoof(f, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, wy + wh, 0.12, roof, { kind: 'hip', overhang: 0.05, trim: K(c, '#5a3a2a') });
   f.cyl(f.b.m, 0, rt - 0.006, (v0 + v1) / 2, 0.012, 0.03, K(c, '#c9b06a'), 6, 0.004);
   // paper lanterns hung from the front eave, stone path, gate and maple
   for (let i = 0; i < 2 + c.sz; i++) {
     const u = u0 + 0.02 + (i + 0.5) * ((u1 - u0 - 0.04) / (2 + c.sz));
-    f.cyl(f.b.s, u, wy + wh - 0.04, v1 + 0.06, 0.003, 0.032, K(c, '#3a2a1e'), 4);
-    lamp(c, u, wy + wh - 0.066, v1 + 0.06, 0.02, 0.028, 0.02, rgb('#ff6a3d'), 2.6);
+    f.cyl(f.b.s, u, wy + wh - 0.044, v1 + 0.05, 0.003, 0.04, K(c, '#3a2a1e'), 4);
+    lamp(c, u, wy + wh - 0.08, v1 + 0.05, 0.03, 0.04, 0.03, rgb('#ff4a2a'), 2.6);
   }
   detail(f, () => {
     for (let i = 0; i < 4; i++) f.box(s, 0, Y0 + 0.002, hv * 0.48 + i * 0.045, 0.045, 0.006, 0.03, rgb('#9a9a92'));
@@ -588,7 +588,7 @@ function buildThatchedCiderHouse(lot: Lot): void {
   frontDoor(c, u0 + (u1 - u0) * 0.62, v1, Y0, 0.05, 0.1, K(c, '#4a3322'), beam);
   lamp(c, u0 + (u1 - u0) * 0.62 + 0.05, Y0 + 0.1, v1 + 0.012, 0.014, 0.022, 0.014, rgb('#ffd890'), 2.6);
   // deep thatch, rolled ridge and chimney
-  const rt = pitchedRoof(f, u0, v0, u1, v1, top, 0.17, K(c, '#c9a45c'), { kind: 'hip', overhang: 0.035, trim: K(c, '#a8863f'), ridgeCap: true });
+  const rt = pitchedRoof(f, u0, v0, u1, v1, top, 0.17, K(c, '#9a7a42'), { kind: 'hip', overhang: 0.035, trim: K(c, '#6e5528'), ridgeCap: true });
   f.rbox(s, u0 + 0.12, (v0 + v1) / 2 - 0.012, u1 - 0.12, (v0 + v1) / 2 + 0.012, rt - 0.004, 0.012, K(c, '#8c6a32'));
   chimneyStack(f, u0 + 0.1, (v0 + v1) / 2, top + 0.04, 0.15, K(c, '#8a7f70'), 0.05, c.on);
   // barrels, cider press, hay and orchard trees
@@ -782,13 +782,15 @@ function buildRiversideSmokehouse(lot: Lot): void {
   patch(c, -hu * 0.9, hv * 0.55, hu * 0.9, hv * 0.92, '#8a8068', 0.003);
   const w = Math.min(0.7, hu * 1.1), d = Math.min(0.62, hv * 1.2), vc = -hv * 0.2;
   const h = 0.32;
-  f.gable(s, 0, Y0, vc, w, d, h, K(c, '#8a6444'), false, 0);
+  f.gable(s, 0, Y0, vc, w, d, h, K(c, '#b48a5a'), false, 0);
   const vfront = vc + d / 2;
   f.face(s, 0, vfront, 0, 1, -0.032, 0.032, Y0, Y0 + 0.1, K(c, '#33241c'), 0, 0.004);
   pane(c, 0, vfront, 0, 1, -0.045, 0.045, Y0 + 0.13, Y0 + 0.19, K(c, '#4d6572'), 0.6, 0.004);
+  pane(c, 0, vfront, 0, 1, -0.026, 0.026, Y0 + 0.006, Y0 + 0.094, K(c, '#8a5a30'), 0.85, 0.0065);
   f.rbox(f.b.s, -0.025, vc - d * 0.25, 0.025, vc + d * 0.25, Y0 + h - 0.002, 0.026, OAK_DARK, { top: shade(OAK_DARK, 1.2) });
-  pole(c, 0.0, Y0 + h + 0.02, vc - d * 0.2, 0.06, STEEL, 0.006);
-  if (c.on) smokePuffs(f, 0, Y0 + h + 0.085, vc - d * 0.2, 0.02, 4);
+  f.box(s, 0, Y0 + h + 0.024, vc - d * 0.2, 0.034, 0.05, 0.034, K(c, '#8a7f70'), { top: K(c, '#4a4640') });
+  lamp(c, 0, Y0 + h + 0.074, vc - d * 0.2, 0.022, 0.008, 0.022, rgb('#ff7a3a'), 2.6);
+  if (c.on) smokePuffs(f, 0, Y0 + h + 0.095, vc - d * 0.2, 0.02, 4);
   detail(f, () => {
     for (const sd of [-1, 1]) {
       const ru = sd * hu * 0.55;
@@ -811,9 +813,9 @@ function buildMeadHallLonghouse(lot: Lot): void {
   const u0 = -hu * 0.8, u1 = hu * 0.8, v0 = -hv * 0.52, v1 = hv * 0.26;
   const plank = K(c, '#7a5a3e'), wy = Y0, wh = 0.08;
   f.rbox(s, u0, v0, u1, v1, wy, wh, plank, { top: shade(plank, 0.8) });
-  const turf = K(c, '#7a9a4c');
+  const turf = K(c, '#5e4a34');
   f.prismU(s, u0 - 0.03, u1 + 0.03, v0 - 0.05, v1 + 0.05, wy + wh, 0.21, turf, K(c, '#5a3e2a'));
-  f.rbox(s, u0 - 0.03, (v0 + v1) / 2 - 0.008, u1 + 0.03, (v0 + v1) / 2 + 0.008, wy + wh + 0.205, 0.012, K(c, '#4a3322'));
+  f.rbox(s, u0 - 0.024, (v0 + v1) / 2 - 0.008, u1 + 0.024, (v0 + v1) / 2 + 0.008, wy + wh + 0.205, 0.012, K(c, '#e2c06a'));
   for (const side of [-1, 1]) {
     const u = side * (hu * 0.8 + 0.01);
     f.box(s, u, wy + wh + 0.19, (v0 + v1) / 2, 0.012, 0.07, 0.012, K(c, '#4a3322'));
@@ -824,7 +826,9 @@ function buildMeadHallLonghouse(lot: Lot): void {
   if (c.on) smokePuffs(f, 0, wy + wh + 0.25, (v0 + v1) / 2, 0.02, 4);
   // door, lit doorway, shields
   f.face(s, 0, v1, 0, 1, -0.04, 0.04, wy + 0.004, wy + 0.074, K(c, '#33241c'), 0, 0.004);
-  pane(c, 0, v1, 0, 1, -0.028, 0.028, wy + 0.01, wy + 0.062, K(c, '#6a4a30'), 0.65, 0.009);
+  pane(c, 0, v1, 0, 1, -0.028, 0.028, wy + 0.01, wy + 0.062, K(c, '#6a4a30'), 0.85, 0.009);
+  for (const sd of [-1, 1]) lamp(c, sd * 0.062, wy + 0.04, v1 + 0.014, 0.012, 0.022, 0.012, rgb('#ff9a40'), 2.6);
+  lamp(c, 0, wy + wh + 0.222, (v0 + v1) / 2 + 0.0225, 0.04, 0.014, 0.006, rgb('#ff9a40'), 2.6);
   const SH = [rgb('#b8382f'), rgb('#e0b83a'), rgb('#2c63c4'), rgb('#efe6d2')];
   const ns = 4 + c.sz * 2;
   for (let i = 0; i < ns; i++) {
@@ -986,10 +990,12 @@ function buildLongTableBeerHall(lot: Lot): void {
     const v = v0 + 0.02 + (i / (np - 1)) * (v1 - v0 - 0.04);
     for (const u of [u0 + 0.012, u1 - 0.012]) f.box(s, u, Y0, v, 0.018, ph, 0.018, post);
   }
-  for (const u of [u0 + 0.012, u1 - 0.012]) f.rbox(s, u - 0.012, v0, u + 0.012, v1, Y0 + 0.04, 0.03, K(c, '#9a9488'));
+  for (const u of [u0 + 0.02, u1 - 0.02]) f.rbox(s, u - 0.012, v0 + 0.03, u + 0.012, v1, Y0 + 0.04, 0.03, K(c, '#9a9488'));
   f.rbox(s, u0, v0, u1, v0 + 0.03, Y0, ph, K(c, '#7a5a3e'), { top: K(c, '#6a4a30') });
-  pitchedRoof(f, u0 - 0.01, v0, u1 + 0.01, v1, Y0 + ph, 0.15, K(c, '#b0583a'), { kind: 'gable', ridgeU: false, overhang: 0.035, gableWall: K(c, '#e8dcc0'), trim: post });
+  pitchedRoof(f, u0 - 0.01, v0, u1 + 0.01, v1, Y0 + ph, 0.11, K(c, '#9a4a32'), { kind: 'gable', ridgeU: false, overhang: 0.035, gableWall: K(c, '#e8dcc0'), trim: post });
   f.rbox(s, u0, v1 - 0.01, u1, v1 + 0.004, Y0 + ph - 0.016, 0.016, post);
+  bulbs(c, u0 + 0.02, v1 - 0.03, u1 - 0.02, v1 - 0.03, Y0 + ph - 0.03, 5 + 2 * c.sz);
+  bulbs(c, u0 + 0.02, v0 + 0.05, u1 - 0.02, v0 + 0.05, Y0 + ph - 0.03, 5 + 2 * c.sz);
   frontSign(c, -hu * 0.3, hu * 0.3, v1 + 0.004, Y0 + ph + 0.025, Y0 + ph + 0.065, K(c, '#2e3a46'), rgb('#ffdfa0'), 6, 0.004, 1.2);
   // copper brewing tanks and bar counter at the back
   for (let i = 0; i < 3; i++) {
@@ -1002,12 +1008,12 @@ function buildLongTableBeerHall(lot: Lot): void {
   const nt = Math.max(3, Math.round((u1 - u0) / 0.22));
   for (let i = 0; i < nt; i++) {
     const u = u0 + (i + 0.5) * ((u1 - u0) / nt);
-    f.rbox(s, u - 0.016, v0 + 0.18, u + 0.016, v1 - 0.06, Y0 + 0.003 + 0.02, 0.008, K(c, '#b8905c'));
-    for (const dv of [0.06, 0.4]) f.rbox(s, u - 0.016, v0 + 0.18 + dv * (v1 - v0 - 0.24), u - 0.012, v0 + 0.19 + dv * (v1 - v0 - 0.24), Y0 + 0.003, 0.02, OAK_DARK);
+    f.rbox(s, u - 0.022, v0 + 0.18, u + 0.022, v1 - 0.06, Y0 + 0.003 + 0.02, 0.008, K(c, '#d4aa72'));
+    for (const dv of [0.06, 0.4]) f.rbox(s, u - 0.022, v0 + 0.18 + dv * (v1 - v0 - 0.24), u - 0.017, v0 + 0.19 + dv * (v1 - v0 - 0.24), Y0 + 0.003, 0.02, OAK_DARK);
     detail(f, () => {
       for (const sd of [-1, 1]) f.rbox(s, u + sd * 0.03 - 0.008, v0 + 0.2, u + sd * 0.03 + 0.008, v1 - 0.08, Y0 + 0.003, 0.014, K(c, '#8a6440'));
     });
-    lamp(c, u, Y0 + ph - 0.05, (v0 + v1) / 2 + (i % 2) * 0.1, 0.016, 0.024, 0.016, rgb('#ffd890'), 2.6);
+    for (const dv of [-0.1, 0.12]) lamp(c, u, Y0 + ph - 0.075, (v0 + v1) / 2 + dv, 0.024, 0.032, 0.024, rgb('#ffd890'), 2.6);
   }
 }
 
@@ -1018,15 +1024,21 @@ function buildSpeakeasyHiddenDoor(lot: Lot): void {
   const s = f.b.s;
   ground(c, '#8f8f8c');
   const u0 = -hu * 0.58, u1 = hu * 0.52, v0 = -hv * 0.8, v1 = hv * 0.04;
-  const brick = K(c, '#7c4636'), trim = K(c, '#a9a39a');
+  const brick = K(c, '#6f8a78'), trim = K(c, '#ece4cf');
   const top = walls(c, u0, v0, u1, v1, Y0, 3, { wall: brick, trim, win: K(c, '#3a4656'), shop: true, top: K(c, '#6a6560') });
   shopfront(c, u0 + 0.03, u1 - 0.03, v1, Y0, 0.13, { glass: K(c, '#566a72'), frame: K(c, '#d8d2c0'), fascia: K(c, '#5a7a80'), rise: K(c, '#8a8a84'), door: K(c, '#2a2a2c'), units: 3, doorI: 0 });
   frontSign(c, u0 + 0.14, u1 - 0.06, v1 + 0.012, Y0 + 0.108, Y0 + 0.13, K(c, '#5a7a80'), rgb('#dfe8e0'), 6, 0.0035, 0.95);
   lamp(c, u0 + 0.03 + 0.03, Y0 + 0.11, v1 + 0.02, 0.014, 0.014, 0.014, rgb('#ff3a2a'), 2.6);
-  parapet(f, u0, v0, u1, v1, top, 0.028, 0.02, K(c, '#b8b0a2'));
+  shopAwning(c, u0 + 0.03, u1 - 0.03, v1, Y0, 0.13, K(c, '#c8382f'), K(c, '#f4efe2'), 0.06);
+  parapet(f, u0, v0, u1, v1, top, 0.028, 0.02, K(c, '#ece4cf'));
+  // stepped brick parapet and a tall chimney give a distinct roofline
+  f.rbox(s, u0 + 0.1, v1 - 0.03, u1 - 0.1, v1, top + 0.028, 0.03, K(c, '#ece4cf'));
+  f.rbox(s, u0 + 0.2, v1 - 0.03, u1 - 0.2, v1, top + 0.058, 0.026, K(c, '#6f8a78'));
+  chimneyStack(f, u1 - 0.08, v0 + 0.1, top, 0.1, K(c, '#8a4a3a'), 0.05, c.on);
   // barber pole
-  const bx = u0 + 0.01, by = Y0 + 0.05;
-  for (let i = 0; i < 4; i++) f.cyl(s, bx - 0.02, by + i * 0.014, v1 + 0.03, 0.007, 0.014, i % 2 ? rgb('#f2f0ea') : rgb('#c8382f'), 6);
+  const bx = u0 + 0.01, by = Y0 + 0.03;
+  for (let i = 0; i < 8; i++) f.cyl(s, bx - 0.02, by + i * 0.014, v1 + 0.03, 0.007, 0.014, i % 2 ? rgb('#f2f0ea') : rgb('#c8382f'), 6);
+  f.cyl(s, bx - 0.02, by + 0.112, v1 + 0.03, 0.009, 0.01, K(c, '#c9b06a'), 6);
   // fire escape up the right wall
   for (let fl = 0; fl < 3; fl++) {
     const y = Y0 + 0.13 + fl * FLOOR_H - 0.01;
@@ -1068,7 +1080,7 @@ function buildIceCreamConeSign(lot: Lot): void {
       const v = v1 + 0.14;
       if (v > hv - 0.05) break;
       cafeTable(c, u, Y0, v, K(c, '#f48fb1'), K(c, '#f4f0e6'));
-      parasol(f, u, v, Y0, sp(c, [rgb('#f07a9a'), rgb('#7fd0b0'), rgb('#f4e08a')], i));
+      parasol(f, u + 0.011, v + 0.007, Y0, sp(c, [rgb('#f07a9a'), rgb('#7fd0b0'), rgb('#f4e08a')], i));
     }
     planter(c, -hu * 0.62, Y0, hv - 0.06, 0.05, 0.02, rgb('#6aa86a'));
   });
@@ -1081,7 +1093,7 @@ function buildJazzCellarClub(lot: Lot): void {
   const s = f.b.s;
   ground(c, '#8d8d90');
   const u0 = -hu * 0.74, u1 = hu * 0.74, v0 = -hv * 0.8, v1 = -hv * 0.02;
-  const brick = K(c, '#4a5a7a'), trim = K(c, '#c9c6bd');
+  const brick = K(c, '#7f93b2'), trim = K(c, '#e4e0d4');
   const top = walls(c, u0, v0, u1, v1, Y0, 3, { wall: brick, trim, win: K(c, '#3a4a60'), gh: 0.15, plinth: K(c, '#2a3040') });
   parapet(f, u0, v0, u1, v1, top, 0.028, 0.02, K(c, '#c9c6bd'));
   // cellar light-well with area railing, glass-block grate and a door up a short stoop
@@ -1092,7 +1104,8 @@ function buildJazzCellarClub(lot: Lot): void {
   for (let k = 0; k < 3; k++) f.rbox(s, 0.0, v1 + 0.02 + k * 0.02, 0.1, v1 + 0.04 + k * 0.02, Y0, 0.036 - k * 0.012, K(c, '#a8a49a'));
   f.face(s, 0, v1, 0, 1, 0.02, 0.08, Y0 + 0.05, Y0 + 0.13, K(c, '#1c1e22'), 0, 0.0065);
   if (!c.boarded) stripedAwning(f, 0, -0.01, 0.12, v1 + 0.01, Y0 + 0.13, 0.075, rgb('#1c1e22'), rgb('#f2f0ea'), 0.022);
-  // vertical neon blade sign and rooftop JAZZ board
+  // bold neon band across the front, vertical blade sign and rooftop JAZZ board
+  neon(c, 0, v1, 0, 1, u0 + 0.05, u1 - 0.05, Y0 + 0.107, Y0 + 0.14, rgb('#ff4aa8'), 1.3, 0.009);
   f.box(f.b.m, u1 - 0.05, Y0 + 0.3, v1 + 0.02, 0.006, 0.006, 0.05, STEEL);
   lamp(c, u1 - 0.05, Y0 + 0.14, v1 + 0.05, 0.012, 0.2, 0.05, rgb('#ff4aa8'), 1.3);
   f.rbox(s, -0.24, v1 - 0.034, 0.24, v1 - 0.01, top + 0.0, 0.11, K(c, '#232634'), { top: K(c, '#4a5060') });
@@ -1111,11 +1124,14 @@ function buildCornerBodegaWalkup(lot: Lot): void {
   const s = f.b.s;
   ground(c, '#9c9c98');
   const u0 = -hu * 0.7, u1 = hu * 0.7, v0 = -hv * 0.82, v1 = hv * 0.0;
-  const top = walls(c, u0, v0, u1, v1, Y0, 3, { wall: K(c, '#b4562f'), trim: K(c, '#d9ccb4'), win: K(c, '#3f4f60'), shop: true, blind: [1], top: K(c, '#6c6a66') });
+  const top = walls(c, u0, v0, u1, v1, Y0, 3, { wall: K(c, '#d9814f'), trim: K(c, '#f1e6cc'), win: K(c, '#3f4f60'), shop: true, blind: [1], top: K(c, '#6c6a66') });
   shopfront(c, u0 + 0.03, u1 - 0.03, v1, Y0, 0.13, { glass: K(c, '#566e78'), frame: K(c, '#1f6f45'), fascia: K(c, '#1f6f45'), rise: K(c, '#3a3a3c'), door: K(c, '#2a2a2c'), ink: rgb('#ffe27a'), letters: 7, units: Math.max(3, c.sz * 3), doorI: 0 });
-  shopAwning(c, u0 + 0.03, u1 - 0.03, v1, Y0, 0.13, K(c, '#1f6f45'), undefined, 0.07);
+  shopAwning(c, u0 + 0.03, u1 - 0.03, v1, Y0, 0.13, K(c, '#1f6f45'), K(c, '#f4efe2'), 0.07);
+  // corner blade sign
+  f.box(f.b.m, u1 + 0.012, Y0 + 0.17, v1 + 0.02, 0.024, 0.006, 0.006, STEEL);
+  lamp(c, u1 + 0.03, Y0 + 0.12, v1 + 0.02, 0.012, 0.1, 0.05, rgb('#ffcf3a'), 2.6);
   neon(c, 0, v1, 0, 1, u1 - 0.17, u1 - 0.07, Y0 + 0.07, Y0 + 0.095, rgb('#ff4a3a'), 1.3, 0.0065);
-  parapet(f, u0, v0, u1, v1, top, 0.03, 0.02, K(c, '#d9ccb4'));
+  parapet(f, u0, v0, u1, v1, top, 0.03, 0.02, K(c, '#f1e6cc'));
   // painted ad on the blind right wall
   const AD = [rgb('#f2d24a'), rgb('#c8382f'), rgb('#f4f0e6')];
   for (let i = 0; i < 3; i++) f.face(s, u1, 0, 1, 0, -(v1 - 0.06), -(v0 + 0.06), Y0 + 0.2 + i * 0.07, Y0 + 0.2 + i * 0.07 + 0.06, sp(c, AD, i), 0, 0.006);
@@ -1180,24 +1196,23 @@ function buildSakeKuraTaproom(lot: Lot): void {
   ground(c, '#b0a994');
   const u0 = -hu * 0.74, u1 = hu * 0.74, v0 = -hv * 0.78, v1 = hv * 0.0;
   const gh = 0.14;
-  f.rbox(s, u0, v0, u1, v1, Y0, gh, K(c, '#3a4048'), { top: K(c, '#6a6a66') });
+  f.rbox(s, u0, v0, u1, v1, Y0, gh, K(c, '#eee8da'), { top: K(c, '#8a8478') });
   const wy = Y0 + gh;
   f.rbox(s, u0, v0, u1, v1, wy, 0.11, K(c, '#f1ede2'), { top: K(c, '#8a8070') });
   // white plaster lattice on the dark lower wall (front face)
   const nv = Math.max(6, Math.round((u1 - u0) / 0.07));
   for (let i = 0; i <= nv; i++) {
     const u = u0 + 0.01 + (i / nv) * (u1 - u0 - 0.02);
-    f.face(s, 0, v1, 0, 1, u - 0.003, u + 0.003, Y0 + 0.03, wy - 0.01, K(c, '#f1ede2'), 0, 0.004);
+    f.face(s, 0, v1, 0, 1, u - 0.003, u + 0.003, Y0 + 0.03, wy - 0.01, K(c, '#2c3138'), 0, 0.004);
   }
-  for (const y of [Y0 + 0.06, Y0 + 0.095]) f.face(s, 0, v1, 0, 1, u0 + 0.01, u1 - 0.01, y, y + 0.006, K(c, '#f1ede2'), 0, 0.006);
+  for (const y of [Y0 + 0.06, Y0 + 0.095]) f.face(s, 0, v1, 0, 1, u0 + 0.01, u1 - 0.01, y, y + 0.006, K(c, '#2c3138'), 0, 0.006);
   for (const d of [0, 1, 2, 3]) {
     const width = d % 2 === 0 ? u1 - u0 : v1 - v0;
     windowRows(f, u0, v0, u1, v1, d, [wy + 0.025], c.seed + d, { bays: Math.max(2, Math.round(width / 0.2)), wFrac: 0.5, winH: 0.06, col: K(c, '#46566a'), lit: c.lit, sill: K(c, '#8a6a4a'), lintel: null, mullion: null });
   }
   // low eave roof over the ground floor and the main tile roof
-  if (!c.boarded) awning(f, 0, u0 - 0.004, u1 + 0.004, v1 + 0.004, Y0 + gh - 0.04, 0.075, K(c, '#6a7686'), 0.04);
-  const rt = pitchedRoof(f, u0, v0, u1, v1, wy + 0.11, 0.14, K(c, '#6a7686'), { kind: 'gable', ridgeU: true, overhang: 0.032, gableWall: K(c, '#f1ede2'), trim: K(c, '#3a4048') });
-  for (const sd of [-1, 1]) f.box(s, sd * (hu * 0.74 + 0.012), rt - 0.012, (v0 + v1) / 2, 0.018, 0.026, 0.02, K(c, '#3a4048'));
+  if (!c.boarded) awning(f, 0, u0 - 0.004, u1 + 0.004, v1 + 0.004, Y0 + gh - 0.04, 0.075, K(c, '#454c52'), 0.04);
+  pitchedRoof(f, u0, v0, u1, v1, wy + 0.11, 0.17, K(c, '#454c52'), { kind: 'hip', overhang: 0.04, trim: K(c, '#f1ede2'), ridgeCap: true });
   // noren curtain over the door, cedar ball, barrels and a stone lantern
   f.face(s, 0, v1, 0, 1, -0.04, 0.04, Y0 + 0.085, Y0 + 0.125, K(c, '#2a4a8a'), 0, 0.008);
   f.face(s, 0, v1, 0, 1, -0.012, 0.012, Y0 + 0.095, Y0 + 0.115, K(c, '#f4f0e6'), 0, 0.0105);
@@ -1228,7 +1243,7 @@ function buildCrepeKioskPlaza(lot: Lot): void {
     if ((i + j) % 2) continue;
     patch(c, -hu + 0.06 + i * cw, -hv + 0.06 + j * ch, -hu + 0.06 + (i + 1) * cw, -hv + 0.06 + (j + 1) * ch, '#d8d0bc', 0.0025);
   }
-  const r = Math.min(0.17, Math.min(hu, hv) * 0.36), ku = 0, kv = -hv * 0.1, bh = 0.1;
+  const r = Math.min(0.24, Math.min(hu, hv) * 0.46), ku = 0, kv = -hv * 0.12, bh = 0.12;
   f.cyl(s, ku, Y0, kv, r, bh, K(c, '#f1e6cc'), 8, r, K(c, '#8a7a60'));
   f.cyl(s, ku, Y0, kv, r * 1.06, 0.022, K(c, '#6a4a30'), 8, r * 1.06);
   for (let k = 0; k < 8; k++) {
@@ -1239,21 +1254,31 @@ function buildCrepeKioskPlaza(lot: Lot): void {
     const A: [number, number] = [mx + (ax - mx) * 0.7 + nxu, mz + (az - mz) * 0.7 + nzu];
     const B: [number, number] = [mx + (bx - mx) * 0.7 + nxu, mz + (bz - mz) * 0.7 + nzu];
     const gl = dayGlassTint(K(c, '#5a7a88'), WARM_LIT, c.on, 0.15);
-    f.quad(f.b.g, [ku + B[0], Y0 + 0.03, kv + B[1]], [ku + A[0], Y0 + 0.03, kv + A[1]], [ku + A[0], Y0 + 0.088, kv + A[1]], [ku + B[0], Y0 + 0.088, kv + B[1]], gl, c.on ? 0.6 : 0);
+    f.quad(f.b.g, [ku + B[0], Y0 + 0.03, kv + B[1]], [ku + A[0], Y0 + 0.03, kv + A[1]], [ku + A[0], Y0 + 0.108, kv + A[1]], [ku + B[0], Y0 + 0.108, kv + B[1]], gl, c.on ? 0.8 : 0);
   }
-  coneWedges(f, ku, Y0 + bh, kv, r + 0.035, 0.11, K(c, '#c8412f'), K(c, '#f4ecd8'), 8);
-  f.cyl(f.b.m, ku, Y0 + bh + 0.105, kv, 0.004, 0.04, K(c, '#c9a452'), 5, 0.002);
-  lamp(c, ku, Y0 + bh + 0.148, kv, 0.012, 0.012, 0.012, rgb('#ffdfa0'), 2.6);
+  coneWedges(f, ku, Y0 + bh, kv, r + 0.04, 0.14, K(c, '#c8412f'), K(c, '#f4ecd8'), 8);
+  f.cyl(f.b.m, ku, Y0 + bh + 0.135, kv, 0.004, 0.04, K(c, '#c9a452'), 5, 0.002);
+  lamp(c, ku, Y0 + bh + 0.178, kv, 0.012, 0.012, 0.012, rgb('#ffdfa0'), 2.6);
+  // covered serving counter with a striped awning on the street side
+  f.box(s, 0, Y0 + 0.056, kv + r + 0.012, 0.16, 0.014, 0.05, K(c, '#8a6440'), { top: K(c, '#d4aa7a') });
+  if (!c.boarded) stripedAwning(f, 0, -0.08, 0.08, kv + r + 0.045, Y0 + 0.092, 0.04, rgb('#c8412f'), rgb('#f4ecd8'), 0.02);
+  lamp(c, 0, Y0 + 0.07, kv + r + 0.028, 0.1, 0.008, 0.006, rgb('#ffd890'), 2.6);
+  // lantern strings between corner poles
+  const lpu = hu * 0.66, lpv = hv * 0.72;
+  for (const pu2 of [-lpu, lpu]) for (const pv2 of [-lpv, lpv]) pole(c, pu2, Y0, pv2, 0.2, STEEL, 0.005);
+  bulbs(c, -lpu, lpv, lpu, lpv, Y0 + 0.2, 4 + 2 * c.sz);
+  bulbs(c, -lpu, -lpv, lpu, -lpv, Y0 + 0.2, 4 + 2 * c.sz);
+  bulbs(c, -lpu, -lpv, -lpu, lpv, Y0 + 0.2, 4 + 2 * c.sz);
+  bulbs(c, lpu, -lpv, lpu, lpv, Y0 + 0.2, 4 + 2 * c.sz);
   const n = 3 + c.sz * 2;
   detail(f, () => {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + 0.4;
-      const tu = Math.cos(a) * (r + 0.17 + 0.1 * (c.sz - 1)), tv = kv + Math.sin(a) * (r + 0.15 + 0.1 * (c.sz - 1));
+      const tu = Math.cos(a) * (r + 0.11 + 0.1 * (c.sz - 1)), tv = kv + Math.sin(a) * (r + 0.11 + 0.1 * (c.sz - 1));
       if (Math.abs(tu) > hu - 0.08 || Math.abs(tv) > hv - 0.08) continue;
       cafeTable(c, tu, Y0 + 0.0025, tv, K(c, '#f4efe2'));
-      parasol(f, tu, tv, Y0 + 0.0025, sp(c, [rgb('#c8412f'), rgb('#2c63c4'), rgb('#f0c24a')], i));
+      parasol(f, tu + 0.011, tv + 0.007, Y0 + 0.0025, sp(c, [rgb('#c8412f'), rgb('#2c63c4'), rgb('#f0c24a')], i));
     }
-    f.box(s, 0, Y0, kv + r + 0.05, 0.03, 0.05, 0.004, K(c, '#2a2f2c'), { top: K(c, '#2a2f2c') });
   });
   bushTree(c, -hu * 0.78, Y0, -hv * 0.74, 0.07, K(c, '#5e9a48'), 0.05);
   bushTree(c, hu * 0.78, Y0, -hv * 0.74, 0.07, K(c, '#6aa84e'), 0.05);
@@ -1313,15 +1338,17 @@ function buildGlassBoxKopitiam(lot: Lot): void {
   const u0 = -hu * 0.62, u1 = hu * 0.62, v0 = -hv * 0.6, v1 = hv * 0.14, h = 0.17;
   f.rbox(s, u0, v0, u1, v1, Y0, 0.012, K(c, '#8a8a88'), { top: K(c, '#c9c6bd') });
   const nf = Math.max(4, Math.round((u1 - u0) / 0.2));
-  glassWall(c, 0, v1, u0, u1, Y0 + 0.012, Y0 + h, K(c, '#4a6e7c'), nf, 0.55);
-  glassWall(c, 2, v0, u0, u1, Y0 + 0.012, Y0 + h, K(c, '#4a6e7c'), nf, 0.55);
-  glassWall(c, 1, u1, v0, v1, Y0 + 0.012, Y0 + h, K(c, '#4a6e7c'), 4, 0.55);
-  glassWall(c, 3, u0, v0, v1, Y0 + 0.012, Y0 + h, K(c, '#4a6e7c'), 4, 0.55);
+  glassWall(c, 0, v1, u0, u1, Y0 + 0.012, Y0 + h, K(c, '#4a6e7c'), nf, 0.8);
+  glassWall(c, 2, v0, u0, u1, Y0 + 0.012, Y0 + h, K(c, '#4a6e7c'), nf, 0.8);
+  glassWall(c, 1, u1, v0, v1, Y0 + 0.012, Y0 + h, K(c, '#4a6e7c'), 4, 0.8);
+  glassWall(c, 3, u0, v0, v1, Y0 + 0.012, Y0 + h, K(c, '#4a6e7c'), 4, 0.8);
   // broad roof slab, timber soffit slats and a framed green roof
   const ry = Y0 + h;
   f.rbox(s, u0 - 0.1, v0 - 0.06, u1 + 0.1, v1 + 0.15, ry, 0.022, K(c, '#e8e6e0'), { top: K(c, '#d8d6d0') });
   parapet(f, u0 - 0.1, v0 - 0.06, u1 + 0.1, v1 + 0.15, ry + 0.022, 0.026, 0.02, K(c, '#f6f4ee'));
-  f.flat(s, u0 - 0.08, v0 - 0.04, u1 + 0.08, v1 + 0.13, ry + 0.0245, K(c, '#6a9a4a'));
+  f.flat(s, u0 - 0.08, v0 - 0.04, u1 + 0.08, v1 + 0.13, ry + 0.0245, K(c, '#d8d2c0'));
+  f.flat(s, u0 + 0.04, v0 + 0.02, u1 - 0.04, v1 + 0.04, ry + 0.0275, K(c, '#4f8a4a'));
+  for (let i = 0; i < nf - 1; i++) lamp(c, u0 + (i + 1) * ((u1 - u0) / nf), Y0 + h - 0.045, (v0 + v1) / 2, 0.026, 0.02, 0.026, rgb('#ffd890'), 2.6);
   for (const du of [u0 - 0.06, u1 + 0.06]) for (const dv of [v1 + 0.11]) f.box(f.b.m, du, Y0, dv, 0.012, h, 0.012, K(c, '#4a525c'));
   detail(f, () => {
     for (let i = 0; i < 9; i++) f.box(s, u0 + (i + 0.5) * ((u1 - u0) / 9), ry - 0.016, v1 + 0.12, 0.008, 0.016, 0.06, K(c, '#b58a5c'));
@@ -1333,7 +1360,7 @@ function buildGlassBoxKopitiam(lot: Lot): void {
     }
     lampPost(f, hu * 0.72, hv - 0.06, Y0, 0.1, c.on);
   });
-  frontSign(c, -0.2, 0.2, v1 + 0.15, ry + 0.003, ry + 0.021, K(c, '#1f6f6f'), rgb('#ffffff'), 7, 0.005, 1.1);
+  frontSign(c, -(u1 - u0) * 0.42, (u1 - u0) * 0.42, v1 + 0.15, ry + 0.003, ry + 0.021, K(c, '#1f6f6f'), rgb('#ffffff'), 8, 0.005, 1.3);
 }
 
 /** 26. Bubble-tea tower: slim pastel three-storey shop with round windows and a giant lidded cup and straw on the roof. */
@@ -1385,29 +1412,38 @@ function buildFoodTruckCourt(lot: Lot): void {
     for (let i = 0; i < per; i++) {
       const u = -hu * 0.74 + (i + 0.5) * ((hu * 1.4) / per);
       const col = sp(c, TR, i, r);
-      f.rbox(s, u - 0.065, v - 0.03, u + 0.03, v + 0.03, Y0 + 0.012, 0.062, col, { top: shade(col, 1.15) });
-      f.rbox(s, u + 0.03, v - 0.03, u + 0.07, v + 0.03, Y0 + 0.012, 0.042, shade(col, 0.9), { top: shade(col, 1.05) });
-      f.face(f.b.g, 0, v + 0.03, 0, 1, u - 0.045, u + 0.01, Y0 + 0.038, Y0 + 0.062, dayGlassTint(K(c, '#3a4a58'), WARM_LIT, c.on, 0.15), c.on ? 0.6 : 0, 0.004);
-      if (!c.boarded) awning(f, 0, u - 0.05, u + 0.015, v + 0.03, Y0 + 0.054, 0.032, shade(col, 0.8), 0.014);
+      f.rbox(s, u - 0.09, v - 0.04, u + 0.04, v + 0.04, Y0 + 0.012, 0.085, col, { top: shade(col, 1.15) });
+      f.rbox(s, u + 0.04, v - 0.04, u + 0.085, v + 0.04, Y0 + 0.012, 0.055, shade(col, 0.9), { top: shade(col, 1.05) });
+      pane(c, 0, v + 0.04, 0, 1, u - 0.076, u - 0.022, Y0 + 0.042, Y0 + 0.08, K(c, '#3a4a58'), 0.8, 0.004);
+      neon(c, 0, v + 0.04, 0, 1, u - 0.012, u + 0.034, Y0 + 0.04, Y0 + 0.088, rgb('#ffcf7a'), 1.3, 0.006);
+      if (!c.boarded) awning(f, 0, u - 0.082, u - 0.016, v + 0.04, Y0 + 0.078, 0.034, shade(col, 0.8), 0.014);
       detail(f, () => {
-        f.box(s, u - 0.04, Y0, v + 0.0, 0.016, 0.014, 0.07, rgb('#2a2a2c'));
-        f.box(s, u + 0.04, Y0, v + 0.0, 0.016, 0.014, 0.07, rgb('#2a2a2c'));
+        f.box(s, u - 0.055, Y0, v, 0.02, 0.02, 0.07, rgb('#2a2a2c'));
+        f.box(s, u + 0.06, Y0, v, 0.02, 0.02, 0.07, rgb('#2a2a2c'));
       });
     }
   }
+  // open pavilion with a lit serving counter and pendant lamps
+  const pw = Math.min(0.2, hu * 0.4), pv0 = hv * 0.2, pv1 = hv * 0.2 + 0.28, py = Y0 + 0.14;
+  for (const pu2 of [-pw, pw]) for (const pv2 of [pv0, pv1]) f.box(s, pu2, Y0, pv2, 0.012, 0.14, 0.012, K(c, '#6a4a30'));
+  f.rbox(s, -pw - 0.03, pv0 - 0.03, pw + 0.03, pv1 + 0.03, py, 0.016, K(c, '#c8412f'), { top: K(c, '#e8e0cc') });
+  frontSign(c, -pw, pw, pv1 + 0.03, py + 0.002, py + 0.014, K(c, '#2e3a46'), rgb('#ffdfa0'), 5, 0.004, 1.2);
+  f.box(s, 0, Y0 + 0.003, pv0 + 0.05, pw * 2 - 0.04, 0.04, 0.04, K(c, '#8a6440'), { top: K(c, '#d4aa7a') });
+  lamp(c, 0, Y0 + 0.124, pv0 + 0.04, pw * 2 - 0.08, 0.008, 0.008, rgb('#ffd890'), 2.6);
+  for (let i = 0; i < 3; i++) lamp(c, -pw * 0.6 + i * pw * 0.6, Y0 + 0.098, (pv0 + pv1) / 2 + 0.03, 0.018, 0.024, 0.018, rgb('#ffd890'), 2.6);
   // string-light poles and bulbs
-  const pu = hu * 0.72, pv0 = -hv * 0.2, pv1 = hv * 0.5;
-  for (const su of [-pu, pu]) for (const sv of [pv0, pv1]) pole(c, su, Y0, sv, 0.2, STEEL, 0.005);
-  bulbs(c, -pu, pv0, pu, pv0, Y0 + 0.2, 4 + 2 * c.sz);
-  bulbs(c, -pu, pv1, pu, pv1, Y0 + 0.2, 4 + 2 * c.sz);
+  const pu = hu * 0.72, pl0 = -hv * 0.2, pl1 = hv * 0.5;
+  for (const su of [-pu, pu]) for (const sv of [pl0, pl1]) pole(c, su, Y0, sv, 0.2, STEEL, 0.005);
+  bulbs(c, -pu, pl0, pu, pl0, Y0 + 0.2, 4 + 2 * c.sz);
+  bulbs(c, -pu, pl1, pu, pl1, Y0 + 0.2, 4 + 2 * c.sz);
   // container bar on the right
   const bu = hu * 0.74;
   f.rbox(s, bu - 0.08, hv * 0.1 - 0.0, bu + 0.08, hv * 0.1 + 0.2, Y0 + 0.012, 0.07, K(c, '#2f6f8a'), { top: K(c, '#4a8aa8') });
   lamp(c, bu, Y0 + 0.052, hv * 0.1 + 0.2 + 0.004, 0.1, 0.014, 0.004, rgb('#ffdfa0'), 1.2);
   detail(f, () => {
     for (let i = 0; i < 2 + c.sz; i++) {
-      const u = -hu * 0.5 + i * ((hu * 1.0) / (1 + c.sz));
-      const v = hv * 0.25 + (i % 2) * 0.1;
+      const u = -pw * 0.7 + i * ((pw * 1.4) / (1 + c.sz));
+      const v = pv0 + 0.16 + (i % 2) * 0.06;
       f.box(s, u, Y0 + 0.004, v, 0.06, 0.016, 0.026, K(c, '#b58a5c'), { top: K(c, '#d4aa7a') });
       f.box(s, u, Y0 + 0.004, v - 0.026, 0.06, 0.01, 0.012, K(c, '#8a6440'));
       f.box(s, u, Y0 + 0.004, v + 0.026, 0.06, 0.01, 0.012, K(c, '#8a6440'));
@@ -1458,7 +1494,9 @@ function buildTikiBarPalapa(lot: Lot): void {
   const bamboo = K(c, '#c4a45a');
   for (const u of [-pu, pu]) for (const v of [pv0, pv1]) f.cyl(s, u, Y0, v, 0.012, ph, bamboo, 6);
   f.rbox(s, -pu - 0.012, pv0 - 0.012, pu + 0.012, pv1 + 0.012, Y0 + ph - 0.016, 0.014, K(c, '#8a6a3a'));
-  f.hip(s, 0, Y0 + ph - 0.002, (pv0 + pv1) / 2, (pu + 0.06) * 2, (pv1 - pv0) + 0.12, 0.17, K(c, '#c9a45c'));
+  f.hip(s, 0, Y0 + ph - 0.002, (pv0 + pv1) / 2, (pu + 0.06) * 2, (pv1 - pv0) + 0.12, 0.17, K(c, '#7a5a2c'));
+  for (let i = 0; i < 6 + 2 * c.sz; i++) f.box(s, -pu - 0.04 + (i + 0.5) * ((2 * pu + 0.08) / (6 + 2 * c.sz)), Y0 + ph - 0.056, pv1 + 0.066, 0.016, 0.034, 0.008, i % 2 ? K(c, '#d8b45e') : K(c, '#8a6a32'));
+  bulbs(c, -pu, pv1 + 0.085, pu, pv1 + 0.085, Y0 + ph - 0.02, 5 + 2 * c.sz);
   f.rbox(s, -pu - 0.06, pv1 + 0.052, pu + 0.06, pv1 + 0.06, Y0 + ph - 0.036, 0.034, K(c, '#9a7a3a'));
   f.cyl(f.b.m, 0, Y0 + ph + 0.165, (pv0 + pv1) / 2, 0.004, 0.04, K(c, '#8a6a3a'), 5, 0.002);
   // rattan bar with stools and back shelf
@@ -1478,8 +1516,8 @@ function buildTikiBarPalapa(lot: Lot): void {
   }
   for (let i = 0; i < 2 + c.sz; i++) {
     const tu = -hu * 0.74 + i * ((hu * 1.48) / (1 + c.sz));
-    pole(c, tu, Y0, hv * 0.62, 0.09, K(c, '#8a6a3a'), 0.004);
-    lamp(c, tu, Y0 + 0.09, hv * 0.62, 0.014, 0.02, 0.014, rgb('#ff9a40'), 2.7);
+    pole(c, tu, Y0, hv * 0.62, 0.12, K(c, '#8a6a3a'), 0.004);
+    lamp(c, tu, Y0 + 0.12, hv * 0.62, 0.02, 0.03, 0.02, rgb('#ff9a40'), 2.7);
   }
   palm(c, -hu * 0.72, Y0 + 0.003, -hv * 0.7, 0.2, K(c, '#4a9a4a'));
   palm(c, hu * 0.72, Y0 + 0.003, hv * 0.5, 0.16, K(c, '#5aa85a'));
@@ -1508,7 +1546,7 @@ function buildFoodCoopGreenhouse(lot: Lot): void {
   f.quad(f.b.g, [gu1, gy, gv0], [gu0, gy, gv0], [gu0, gy + gr, gm], [gu1, gy + gr, gm], shade(gl, 0.92), ge);
   f.tri(f.b.g, [gu0, gy, gv0], [gu0, gy, gv1], [gu0, gy + gr, gm], shade(gl, 0.9), ge);
   f.tri(f.b.g, [gu1, gy, gv1], [gu1, gy, gv0], [gu1, gy + gr, gm], shade(gl, 0.9), ge);
-  f.rbox(f.b.m, gu0, gm - 0.005, gu1, gm + 0.005, gy + gr - 0.004, 0.01, K(c, '#e8ecec'));
+  f.rbox(f.b.m, gu0 + 0.004, gm - 0.005, gu1 - 0.004, gm + 0.005, gy + gr - 0.004, 0.01, K(c, '#e8ecec'));
   for (let i = 0; i < 2; i++) {
     const pv = v0 + 0.1 + i * 0.1;
     slopePanel(f, f.b.g, u1 - 0.34, u1 - 0.06, pv, top + 0.012, pv + 0.07, top + 0.05, K(c, '#2a3f66'));
@@ -1553,7 +1591,7 @@ function buildConvenienceForecourt(lot: Lot): void {
   }
   // price totem
   const tu = hu * 0.8, tv = hv * 0.7;
-  f.box(s, tu, Y0, tv, 0.016, 0.26, 0.016, K(c, '#e8e8e4'));
+  f.box(s, tu, Y0, tv, 0.016, 0.26, 0.012, K(c, '#e8e8e4'));
   f.box(s, tu, Y0 + 0.2, tv, 0.06, 0.1, 0.016, K(c, '#2c5aa8'));
   neon(c, 0, tv + 0.008, 0, 1, tu - 0.025, tu + 0.025, Y0 + 0.26, Y0 + 0.285, rgb('#ff4a3a'), 1.3, 0.003);
   neon(c, 0, tv + 0.008, 0, 1, tu - 0.025, tu + 0.025, Y0 + 0.225, Y0 + 0.25, rgb('#ffdf6a'), 1.3, 0.003);
@@ -1584,41 +1622,51 @@ function buildContainerTaproomDeck(lot: Lot): void {
   const s = f.b.s;
   ground(c, '#8f8f8a');
   patch(c, -hu * 0.9, -hv * 0.9, hu * 0.9, hv * 0.9, '#a09a8a', 0.003);
-  const ch = 0.085, vA0 = -hv * 0.62, vA1 = vA0 + 0.18;
-  const uA0 = -hu * 0.74, uA1 = hu * 0.08, uB1 = hu * 0.74;
+  const ch = 0.085, vA0 = -hv * 0.5, vA1 = vA0 + 0.2;
+  const uA0 = -hu * 0.64, uA1 = 0, uB1 = hu * 0.64;
+  const hatchMid = (uA1 + uB1) / 2;
   containerBox(c, uA0, vA0, uA1, vA1, Y0, ch, K(c, '#a8402f'));
   containerBox(c, uA1, vA0, uB1, vA1, Y0, ch, K(c, '#2f7a7a'), false);
-  // open hatch bar on the second container: dark opening, lit bar glass, flap awning
+  neon(c, 0, vA1, 0, 1, uA0 + 0.04, uA1 - 0.04, Y0 + 0.036, Y0 + 0.058, rgb('#ffcf7a'), 1.3, 0.008);
+  // open hatch bar on the second container: dark opening, lit bar glass, lit counter, flap awning
   f.face(f.b.m, 0, vA1, 0, 1, uA1 + 0.04, uB1 - 0.04, Y0 + 0.012, Y0 + ch - 0.012, K(c, '#1c2026'), 0, 0.003);
-  pane(c, 0, vA1, 0, 1, uA1 + 0.05, uB1 - 0.05, Y0 + 0.024, Y0 + ch - 0.024, K(c, '#7a5a3a'), 0.62, 0.0055);
+  pane(c, 0, vA1, 0, 1, uA1 + 0.05, uB1 - 0.05, Y0 + 0.024, Y0 + ch - 0.024, K(c, '#7a5a3a'), 0.85, 0.0055);
+  f.box(s, hatchMid, Y0, vA1 + 0.022, uB1 - uA1 - 0.12, 0.034, 0.028, K(c, '#8a6440'), { top: K(c, '#d4aa7a') });
+  lamp(c, hatchMid, Y0 + ch - 0.032, vA1 + 0.012, uB1 - uA1 - 0.14, 0.008, 0.006, rgb('#ffd890'), 2.6);
   if (!c.boarded) awning(f, 0, uA1 + 0.03, uB1 - 0.03, vA1 + 0.004, Y0 + ch - 0.014 - 0.02, 0.05, K(c, '#e0a82f'), 0.02);
   // upper container, cantilevered toward the street
   containerBox(c, uA0, vA0 + 0.0, uA0 + 0.18, vA0 + 0.46, Y0 + ch, ch, K(c, '#d9a23a'), false);
   f.face(f.b.m, 0, vA0 + 0.46, 0, 1, uA0 + 0.03, uA0 + 0.15, Y0 + ch + 0.02, Y0 + ch + 0.066, K(c, '#1c2026'), 0, 0.003);
-  pane(c, 0, vA0 + 0.46, 0, 1, uA0 + 0.04, uA0 + 0.14, Y0 + ch + 0.026, Y0 + ch + 0.06, K(c, '#7a5a3a'), 0.6, 0.0055);
-  f.rbox(f.b.m, uA0 + 0.004, vA0 + 0.0, uA0 + 0.014, vA0 + 0.46, Y0 + ch - 0.004, 0.006, K(c, '#4a525c'));
+  pane(c, 0, vA0 + 0.46, 0, 1, uA0 + 0.04, uA0 + 0.14, Y0 + ch + 0.026, Y0 + ch + 0.06, K(c, '#7a5a3a'), 0.8, 0.0055);
+  f.rbox(f.b.m, uA0 + 0.004, vA0 + 0.004, uA0 + 0.014, vA0 + 0.46, Y0 + ch - 0.004, 0.006, K(c, '#4a525c'));
   for (const u of [uA0 + 0.02, uA0 + 0.16]) f.box(f.b.m, u, Y0, vA0 + 0.44, 0.012, ch, 0.012, K(c, '#4a525c'));
-  // roof deck over the bar with rail, tables and string lights
+  // timber deck in front of the bar with string lights
+  const du1 = uB1 + 0.04, dv1 = vA1 + 0.3;
+  patch(c, uA0, vA1, du1, dv1, '#b58a5c', 0.0055);
+  for (const pu2 of [uA0 + 0.02, du1 - 0.02]) pole(c, pu2, Y0, dv1, 0.2, STEEL, 0.005);
+  bulbs(c, uA0 + 0.02, dv1, du1 - 0.02, dv1, Y0 + 0.2, 6 + 2 * c.sz);
+  bulbs(c, uA0 + 0.02, dv1, uA0 + 0.02, vA0 + 0.46, Y0 + 0.2, 3);
+  // roof deck over the bar with rail, tables and a stair
   const dy = Y0 + ch;
   f.rbox(s, uA1 - 0.02, vA0 - 0.02, uB1 + 0.0, vA1 + 0.04, dy, 0.01, K(c, '#b58a5c'), { top: K(c, '#c9a070') });
   detail(f, () => {
     rail3(c, uA1 - 0.02, vA0 - 0.02, uB1, vA1 + 0.04, 0.03, K(c, '#3d4650'), 0.06, dy + 0.01);
     for (let i = 0; i < 2; i++) cafeTable(c, uA1 + 0.1 + i * 0.12, dy + 0.01, (vA0 + vA1) / 2, K(c, '#e8e0d0'));
-    for (let k = 0; k < 5; k++) f.box(s, uB1 + 0.012 + (k % 2) * 0.02, Y0 + k * 0.017, vA1 - 0.04 + 0.0, 0.03, 0.017, 0.02, K(c, '#a09a8a'));
+    for (let k = 0; k < 5; k++) f.box(s, uB1 + 0.012 + (k % 2) * 0.02, Y0 + k * 0.016, vA1 - 0.04 + 0.0, 0.03, 0.016, 0.02, K(c, '#a09a8a'));
   });
   bulbs(c, uA1 - 0.02, vA1 + 0.04, uB1, vA1 + 0.04, dy + 0.05, 5);
-  // fermenters and picnic tables
+  // fermenters beside the containers
   for (let i = 0; i < 2; i++) {
-    const u = hu * 0.5 + i * 0.07;
-    f.cyl(f.b.m, u, Y0 + 0.02, hv * 0.3, 0.026, 0.1, K(c, '#c9ccd0'), 8, 0.026, K(c, '#e0e2e4'));
-    f.cyl(f.b.m, u, Y0 + 0.0, hv * 0.3, 0.004, 0.02, K(c, '#c9ccd0'), 5, 0.004);
+    const u = hu * 0.74 + i * 0.07;
+    f.cyl(f.b.m, u, Y0 + 0.02, vA0 - 0.09, 0.026, 0.1, K(c, '#c9ccd0'), 8, 0.026, K(c, '#e0e2e4'));
+    f.cyl(f.b.m, u, Y0 + 0.0, vA0 - 0.09, 0.004, 0.02, K(c, '#c9ccd0'), 5, 0.004);
   }
   detail(f, () => {
     for (let i = 0; i < 2 + c.sz; i++) {
-      const u = -hu * 0.62 + i * 0.16, v = hv * 0.3 + (i % 2) * 0.12;
-      f.box(s, u, Y0 + 0.004, v, 0.07, 0.016, 0.03, K(c, '#b58a5c'), { top: K(c, '#d4aa7a') });
-      f.box(s, u, Y0 + 0.004, v - 0.03, 0.07, 0.01, 0.012, K(c, '#8a6440'));
-      f.box(s, u, Y0 + 0.004, v + 0.03, 0.07, 0.01, 0.012, K(c, '#8a6440'));
+      const u = uA0 + 0.1 + i * 0.16, v = vA1 + 0.12 + (i % 2) * 0.1;
+      f.box(s, u, Y0 + 0.006, v, 0.07, 0.016, 0.03, K(c, '#8a6440'), { top: K(c, '#d4aa7a') });
+      f.box(s, u, Y0 + 0.006, v - 0.03, 0.07, 0.01, 0.012, K(c, '#6a4a30'));
+      f.box(s, u, Y0 + 0.006, v + 0.03, 0.07, 0.01, 0.012, K(c, '#6a4a30'));
     }
   });
 }
@@ -1673,24 +1721,18 @@ function buildVerticalFarmMarketTower(lot: Lot): void {
   // grow tower
   const tu0 = -hu * 0.32, tu1 = hu * 0.32, tv0 = -hv * 0.6, tv1 = -hv * 0.1, nF = c.sz >= 3 ? 8 : 6, fh = 0.1;
   let y = top + 0.026;
-  const glass = K(c, '#6a5a78');
+  f.rbox(s, tu0, tv0, tu1, tv1, y, nF * fh, K(c, '#dcd6e6'), { top: K(c, '#9aa88a') });
+  const rowsY: number[] = [];
   for (let k = 0; k < nF; k++) {
-    f.rbox(s, tu0 - 0.008, tv0 - 0.008, tu1 + 0.008, tv1 + 0.008, y, 0.012, K(c, '#f0f0ec'));
-    const gy0 = y + 0.012, gy1 = y + fh;
-    const e = k % 2 === 0 ? 0.75 : 0.5;
-    const tint = c.on ? mix(glass, rgb('#ff6ad0'), 0.35) : glass;
-    for (const [sd, plane, a0, a1] of [[0, tv1, tu0, tu1], [2, tv0, tu0, tu1], [1, tu1, tv0, tv1], [3, tu0, tv0, tv1]] as const) {
-      const n = sd % 2 === 0 ? 3 : 2;
-      const step = (a1 - a0) / n;
-      for (let i = 0; i < n; i++) {
-        const p = a0 + i * step + 0.006, q = a0 + (i + 1) * step - 0.006;
-        const [cu, cv, nu, nv, t0, t1] = sd === 0 ? [0, plane, 0, 1, p, q] : sd === 2 ? [0, plane, 0, -1, -q, -p] : sd === 1 ? [plane, 0, 1, 0, -q, -p] : [plane, 0, -1, 0, p, q];
-        f.face(f.b.g, cu, cv, nu, nv, t0, t1, gy0, gy1, tint, c.on ? e : 0, 0);
-      }
-    }
-    for (const [pu, pv] of [[tu0, tv0], [tu1, tv0], [tu0, tv1], [tu1, tv1]]) f.box(f.b.m, pu, gy0, pv, 0.012, fh - 0.012, 0.012, K(c, '#e8ecec'));
-    y += fh;
+    f.rbox(s, tu0 - 0.008, tv0 - 0.008, tu1 + 0.008, tv1 + 0.008, y + k * fh + 0.004, 0.012, K(c, '#f0f0ec'));
+    neon(c, 0, tv1 + 0.008, 0, 1, tu0, tu1, y + k * fh + 0.006, y + k * fh + 0.012, rgb('#ff6ad0'), 1.3, 0.003);
+    rowsY.push(y + k * fh + 0.034);
   }
+  for (const d of [0, 1, 2, 3]) {
+    const width = d % 2 === 0 ? tu1 - tu0 : tv1 - tv0;
+    windowRows(f, tu0, tv0, tu1, tv1, d, rowsY, c.seed + d * 9, { bays: Math.max(2, Math.round(width / 0.12)), wFrac: 0.55, winH: 0.05, col: K(c, '#6a4a78'), lit: c.lit, sill: null, lintel: null, mullion: null });
+  }
+  y += nF * fh;
   f.rbox(s, tu0 - 0.008, tv0 - 0.008, tu1 + 0.008, tv1 + 0.008, y, 0.014, K(c, '#f0f0ec'), { top: K(c, '#6a9a5a') });
   pole(c, 0, y + 0.014, (tv0 + tv1) / 2, 0.1, K(c, '#e8ecec'), 0.006);
   for (let b = 0; b < 3; b++) {

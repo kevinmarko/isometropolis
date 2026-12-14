@@ -61,6 +61,7 @@ import {
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
 import { roofEdge } from './civicKit.ts';
+import { latticeXY } from './designSeed.ts';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Shared helpers                                                                              */
@@ -1464,7 +1465,7 @@ function choose(lot: Lot, opts: Opt[]): LotBuilder | null {
   const customRng = Math.abs(roll - hash01(lot.tx, lot.ty, 441)) > 1e-9;
   if (!customRng) {
     const salt = 441 + lot.era * 17 + list.length * 7;
-    return list[stratifiedIndex(lot.tx, lot.ty, list.length, salt)][0];
+    return list[stratifiedIndex(...latticeXY(lot), list.length, salt)][0];
   }
   let total = 0;
   for (const [, w] of list) total += w;

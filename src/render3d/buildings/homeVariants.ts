@@ -56,6 +56,7 @@ import {
   windowRows,
   windowsAround,
 } from './kit.ts';
+import { latticeXY } from './designSeed.ts';
 
 /** Same shape as registry.ts's LotBuilder (kept local so this file does not import the registry). */
 export type LotBuilder = (lot: Lot) => void;
@@ -1884,7 +1885,7 @@ function choose(lot: Lot, salt: number, table: [number, LotBuilder | null][]): L
       else variants.push(b);
     }
     if (k < baseW || variants.length === 0) return null;
-    return variants[stratifiedIndex(lot.tx, lot.ty, variants.length, salt + lot.era * 11)];
+    return variants[stratifiedIndex(...latticeXY(lot), variants.length, salt + lot.era * 11)];
   }
   let acc = 0;
   for (const [w, b] of table) {

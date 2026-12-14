@@ -57,6 +57,7 @@ import {
   INTL_AIRPORT_LAYOUT,
   REGIONAL_AIRPORT_LAYOUT,
 } from './tourismLayout.ts';
+import { latticeXY } from './designSeed.ts';
 
 export type TourismTransportStructureType =
   | 'regional_airport'
@@ -2499,7 +2500,7 @@ function buildGrandHotel(lot: Lot): void {
   const active = lot.lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 173 + lot.ty * 97 + 731;
-  const variant = stratifiedIndex(lot.tx, lot.ty, 3, 731);
+  const variant = stratifiedIndex(...latticeXY(lot), 3, 731);
 
   if (variant === 0) {
     buildGrandHotelBelleEpoque(f, hu, hv, active, wc, seed);

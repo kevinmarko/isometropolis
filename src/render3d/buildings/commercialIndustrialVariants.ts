@@ -1657,7 +1657,10 @@ export function selectCommercialIndustrialVariantEntry(
   // For types that also have downstream AD5/SC3K/World-Style pickers in this era, leave ~58% of lots
   // for them while stratifying the ~42% share across all eligible commercial/industrial park variants.
   // (warehouse has no downstream picker in era >= 3, so it gets full base+variant lattice stratification!)
-  const hasDownstream = SHARED_DOWNSTREAM_TYPES.has(st) && !(st === 'warehouse' && era >= 3);
+  // granary and freight_depot have almost nothing downstream (one 45-50% roll for a single look), so reserving 58% of
+  // their lots for it left the plain base building on over half the lots and ~1 in 3 neighbours identical.
+  // They take the full base+variant lattice instead; the downstream pickers still run on the base slot.
+  const hasDownstream = SHARED_DOWNSTREAM_TYPES.has(st) && !(st === 'warehouse' && era >= 3) && !DISTRICT_FREE_GUARD.has(st);
   if (hasDownstream) {
     if (r(508) >= 0.42) return null;
     return eligible[stratifiedIndex(tx, ty, eligible.length, salt)];
@@ -1676,7 +1679,7 @@ export function pickCommercialIndustrialVariant(
   lot: Lot,
   d: VisualDistrict
 ): LotBuilder | null {
-  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t), lot.w, lot.h);
   return selectCommercialIndustrialVariantEntry(
     st,
     dx,

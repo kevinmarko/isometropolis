@@ -14,6 +14,7 @@ import { GeoBatch } from '../render3d/geoKit.ts';
 import { Frame, type Lot } from '../render3d/buildings/kit.ts';
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import { findCoplanarOverlaps } from './helpers/render3dProbe.ts';
+import { COPLANAR_STRICT, coplanarHits } from './helpers/coplanarProbe.ts';
 import { WORLD_STYLE_BUILDERS, describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
 import { RESIDENTIAL_EXPANSION_VARIANTS, selectResidentialExpansionEntry } from '../render3d/buildings/residentialExpansion.ts';
 import { COMMERCIAL_INDUSTRIAL_VARIANTS, selectCommercialIndustrialVariantEntry } from '../render3d/buildings/commercialIndustrialVariants.ts';
@@ -246,6 +247,7 @@ interface BuildResult {
   nonFinite: number;
   degen: number;
   overlaps: number;
+  strict: number;
   overlapSample: string;
 }
 
@@ -296,7 +298,7 @@ function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: numb
   item.fn(lot);
   const near = [b.s, b.e, b.g, b.m, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!];
   const far = [b.s, b.e, b.g, b.m, b.s.lodFar!, b.e.lodFar!, b.g.lodFar!, b.m.lodFar!];
-  const res: BuildResult = { verts: 0, maxNearY: 0, maxFarY: 0, maxEmis: 0, colSum: 0, outOfLot: 0, nonFinite: 0, degen: 0, overlaps: 0, overlapSample: '' };
+  const res: BuildResult = { verts: 0, maxNearY: 0, maxFarY: 0, maxEmis: 0, colSum: 0, outOfLot: 0, nonFinite: 0, degen: 0, overlaps: 0, strict: 0, overlapSample: '' };
   const minX = tx - 0.025;
   const maxX = tx + size + 0.025;
   const minZ = ty - 0.025;
@@ -327,6 +329,8 @@ function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: numb
   if (lit) {
     const hits = findCoplanarOverlaps([b.s, b.e, b.g, b.m, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!]);
     res.overlaps = hits.length;
+    // the same 2e-5 m2 bar the older variety suites hold their designs to (rciExpansionVariety, realWorldBuildings)
+    res.strict = coplanarHits(near, COPLANAR_STRICT);
     if (hits.length) res.overlapSample = JSON.stringify(hits[0]);
   }
   return res;
@@ -426,6 +430,7 @@ for (const group of ACTIVE) {
               if (!lit && r.maxEmis > 0) failures.push(`${tag}: emissive ${r.maxEmis} on an unpowered lot`);
               if (lit && r.maxEmis <= 0) failures.push(`${tag}: no emissive at all when powered`);
               if (lit && r.degen) failures.push(`${tag}: ${r.degen} degenerate triangles`);
+              if (lit && r.strict) failures.push(`${tag}: ${r.strict} strict z-fight overlaps (coplanar faces over 2e-5 m2; run with CPDBG=1 for positions)`);
               if (lit && r.overlaps) failures.push(`${tag}: ${r.overlaps} coplanar overlaps (z-fighting), e.g. ${r.overlapSample}`);
               if (group.kind === 'theme' && lit && size === 2) {
                 if (item.density === 3 && r.maxNearY <= 1.0) failures.push(`${tag}: D3 skyscraper only ${r.maxNearY.toFixed(2)} tall (needs > 1.0)`);
@@ -441,6 +446,7 @@ for (const group of ACTIVE) {
           }
         }
       }
+      if (failures.length) console.log(`CATALOG_FAILURES ${group.key}\n${failures.join('\n')}`);
       expect(failures).toEqual([]);
     }, 600_000);
   });

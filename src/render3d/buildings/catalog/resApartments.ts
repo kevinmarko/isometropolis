@@ -140,6 +140,49 @@ function roofOver(c: C, u0: number, v0: number, u1: number, v1: number, y: numbe
   });
 }
 
+/** Front-facing wallhead gable standing on the street wall at v = edge: a short wall block with a tiled gable roof (ridge along v). */
+function frontGable(c: C, uc: number, w: number, edge: number, y: number, wallH: number, depth: number, wall: RGB, roofCol: RGB, trim: RGB, gh: number): number {
+  const f = c.f, s = f.b.s;
+  f.rbox(s, uc - w / 2, edge - depth, uc + w / 2, edge + 0.004, y, wallH, wall, { top: trim });
+  f.gable(s, uc, y + wallH + 0.002, edge - depth / 2 + 0.002, w + 0.012, depth + 0.008, gh, roofCol, false, 0.006);
+  return y + wallH + 0.002 + gh;
+}
+
+/** Dormers on a +u mansard face (the street-side dormers come from `mansard`). */
+function sideDormers(c: C, u: number, v0: number, v1: number, y: number, h: number, col: RGB, n: number, k0: number): void {
+  const f = c.f, s = f.b.s;
+  for (let k = 0; k < n; k++) {
+    const dv = v0 + ((k + 0.5) / n) * (v1 - v0);
+    f.box(s, u, y + h * 0.1, dv, 0.04, h * 0.62, 0.045, col, { top: shade(col, 0.8) });
+    const on = c.lit > 0 && hash01(c.seed + k0 + k, 3, 3456) < c.lit;
+    f.face(on ? f.b.e : s, u + 0.02, dv, 1, 0, -0.0145, 0.0145, y + h * 0.2, y + h * 0.58, on ? mix(WIN_DAY, WARM_PANE, 0.07) : WIN_DAY, on ? 0.85 : 0, 0.002);
+  }
+}
+
+/** Jutting timber oriel (mashrabiya) on side 0 (+v at v = edge) or 1 (+u at u = edge), `floors` storeys tall. */
+function oriel(c: C, side: 0 | 1, t: number, edge: number, y0: number, floors: number, w: number, depth: number, wood: RGB, k0: number): number {
+  const f = c.f, s = f.b.s;
+  const h = floors * FLOOR_H - 0.012;
+  const dark = shade(wood, 0.5), slat = shade(wood, 1.3);
+  if (side === 0) f.rbox(s, t - w / 2, edge, t + w / 2, edge + depth, y0, h, wood, { top: shade(wood, 0.8) });
+  else f.rbox(s, edge, t - w / 2, edge + depth, t + w / 2, y0, h, wood, { top: shade(wood, 0.8) });
+  const nu = side === 0 ? 0 : 1, nv = side === 0 ? 1 : 0;
+  const cu = side === 0 ? t : edge + depth, cv = side === 0 ? edge + depth : t;
+  for (let k = 0; k < floors; k++) pane(c, cu, cv, nu, nv, -w * 0.4, w * 0.4, y0 + k * FLOOR_H + 0.016, y0 + (k + 1) * FLOOR_H - 0.014, k0 + k, dark, 0.003);
+  detail(f, () => {
+    for (let k = 0; k < floors; k++) {
+      for (let i = 0; i < 5; i++) {
+        const dt = -w * 0.34 + (i / 4) * w * 0.68;
+        const su = side === 0 ? t + dt : cu + 0.0045, sv = side === 0 ? cv + 0.0045 : t + dt;
+        f.box(s, su, y0 + k * FLOOR_H + 0.016, sv, side === 0 ? 0.004 : 0.003, FLOOR_H - 0.03, side === 0 ? 0.003 : 0.004, slat);
+      }
+    }
+  });
+  // little hipped cap
+  f.rbox(s, side === 0 ? t - w / 2 - 0.006 : edge - 0.004, side === 0 ? edge - 0.004 : t - w / 2 - 0.006, side === 0 ? t + w / 2 + 0.006 : edge + depth + 0.006, side === 0 ? edge + depth + 0.006 : t + w / 2 + 0.006, y0 + h, 0.012, shade(wood, 0.7));
+  return y0 + h + 0.012;
+}
+
 // ============================================================================
 // AGE I (minEra 1): vernacular masonry, mud brick and timber. No plate glass, no concrete.
 // ============================================================================
@@ -151,21 +194,26 @@ function buildRomanInsula(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#b8ab8e')), 0, Y0);
   const brick = c.wc(pick([rgb('#c0714a'), rgb('#b8643f'), rgb('#c97f55')], c.rr(1)));
   const trav = c.wc(rgb('#e6d8b8'));
-  const tile = c.wc(rgb('#c4693f'));
+  const tile = c.wc(rgb('#a4502f'));
   const timber = c.wc(rgb('#8a5e3a'));
   const u0 = -hu * 0.86, u1 = hu * 0.86, v0 = -hv * 0.8, v1 = hv * 0.58;
   const floors = (c.tall ? 5 : 4) + (c.big ? 1 : 0);
   const gH = FLOOR_H * 1.5;
   const topY = windowedBlock(f, u0, v0, u1, v1, Y0, floors, blk(c, brick, trav, tile, { shop: true, cornice: false, winH: 0.05, wFrac: 0.5 }), c.seed);
-  // shop arcade (tabernae) under the first balcony
+  // tall shop arcade (tabernae) under the first balcony
   const nArc = Math.max(3, Math.round((u1 - u0) / 0.13));
-  arcadeFront(f, u0 + 0.01, u1 - 0.01, v1, Y0, 0.1, 0.05, nArc, trav, c.wc(rgb('#9a8a6c')));
-  // timber maeniana balconies on the first two upper floors
-  for (let k = 0; k < 2 && k < floors - 1; k++) {
+  arcadeFront(f, u0 + 0.01, u1 - 0.01, v1, Y0, 0.12, 0.05, nArc, trav, c.wc(rgb('#9a8a6c')));
+  // open timber maeniana balconies on every upper floor
+  for (let k = 0; k < floors - 1; k++) {
     balconyRow(f, u0 + 0.05, u1 - 0.05, v1 + 0.004, Y0 + gH + k * FLOOR_H + 0.02, 0.04, timber, shade(timber, 0.8), false);
   }
-  // low hipped terracotta roof
-  roofOver(c, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, topY, 0.06, tile, { kind: 'hip', overhang: 0.022 });
+  // tiled roof split into separate gabled bays with white-washed gable walls
+  const nb = c.big ? 4 : 3;
+  const bw = (u1 - u0 - 0.06) / nb;
+  for (let i = 0; i < nb; i++) {
+    const a = u0 + 0.03 + i * bw + 0.006, b = u0 + 0.03 + (i + 1) * bw - 0.006;
+    roofOver(c, a, v0 + 0.03, b, v1 - 0.03, topY, 0.05 + (i % 2) * 0.03, tile, { kind: 'gable', ridgeU: false, overhang: 0.008, gableWall: brick, trim: trav });
+  }
   lantern(c, 0, v1 + 0.032, Y0 + 0.088);
   detail(f, () => {
     for (let i = 0; i < 3; i++) f.cyl(f.b.s, u0 + 0.08 + i * 0.045, Y0, v1 + 0.075, 0.014, 0.034, c.wc(rgb('#b8683c')), 6, 0.008);
@@ -196,7 +244,7 @@ function buildShibamTowerHouses(lot: Lot): void {
       f.box(f.b.s, mu, yt + 0.022, mv, 0.02, 0.018, 0.02, lime);
     }
     const dc = (u0 + u1) / 2;
-    archFace(f, f.b.s, dc, v1, 0, 1, 0, 0.026, Y0 + 0.012, Y0 + 0.085, c.wc(rgb('#4b3322')), 0, 0.006);
+    archFace(f, f.b.s, dc, v1, 0, 1, 0, 0.026, Y0 + 0.012, Y0 + 0.085, c.wc(rgb('#4b3322')), 0, 0.009);
     if (i === 1) lantern(c, dc + 0.05, v1 + 0.012, Y0 + 0.07);
   });
   detail(f, () => {
@@ -214,31 +262,38 @@ function buildMedinaMashrabiyaTenement(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#c4b392')), 0, Y0);
   const stone = c.wc(pick([rgb('#dcc9a2'), rgb('#d3bf98'), rgb('#e0cfae')], c.rr(1)));
   const trim = c.wc(rgb('#f0e6cf'));
-  const wood = c.wc(rgb('#8c5c36'));
-  const roof = c.wc(rgb('#bfae8c'));
+  const wood = c.wc(rgb('#6f4426'));
+  const roof = c.wc(rgb('#dcc48e'));
   const ov = 0.03;
   const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.8, v1 = hv * 0.5;
   const upF = c.tall || c.big ? 3 : 2;
+  const um = u0 + (u1 - u0) * 0.4;
   const y1 = windowedBlock(f, u0, v0, u1, v1, Y0, 1, blk(c, stone, trim, roof, { cornice: false, bands: false, winH: 0.045, wFrac: 0.38 }), c.seed);
-  const top = windowedBlock(f, u0 - ov, v0, u1, v1 + ov, y1, upF, blk(c, shade(stone, 1.03), trim, roof, { cornice: false, bands: false, winH: 0.05, wFrac: 0.4 }), c.seed + 9);
-  const nb = c.big ? 3 : 2;
+  // varied heights: a taller left house, a lower right house, each with its own roof terrace
+  const topA = windowedBlock(f, u0 - ov, v0, um, v1 + ov, y1, upF + 1, blk(c, shade(stone, 1.03), trim, roof, { cornice: false, bands: false, winH: 0.05, wFrac: 0.4, blind: [1] }), c.seed + 9);
+  const topB = windowedBlock(f, um, v0, u1, v1 + ov, y1, upF, blk(c, shade(stone, 0.98), trim, roof, { cornice: false, bands: false, winH: 0.05, wFrac: 0.4, blind: [3] }), c.seed + 11);
+  parapet(f, u0 - ov, v0, um, v1 + ov, topA, 0.03, 0.016, trim);
+  parapet(f, um, v0, u1, v1 + ov, topB, 0.03, 0.016, trim);
+  // jutting timber mashrabiya oriels
+  oriel(c, 0, (u0 - ov + um) / 2, v1 + ov, y1 + 0.005, upF + 1, Math.min(0.17, (um - u0) * 0.5), 0.06, wood, 10);
+  const nb = c.big ? 2 : 1;
   for (let i = 0; i < nb; i++) {
-    const uc = u0 - ov + ((i + 0.5) / nb) * (u1 - u0 + ov);
-    bayStack(f, uc, v1 + ov, y1 + 0.005, upF, FLOOR_H, Math.min(0.15, ((u1 - u0) / nb) * 0.42), 0.04, wood, trim, shade(wood, 0.7), c.lit, c.seed + i * 3, 0);
+    const uc = um + ((i + 0.5) / nb) * (u1 - um);
+    oriel(c, 0, uc, v1 + ov, y1 + 0.005, upF, Math.min(0.17, ((u1 - um) / nb) * 0.55), 0.06, wood, 20 + i * 4);
   }
-  parapet(f, u0 - ov, v0, u1, v1 + ov, top, 0.03, 0.016, trim);
-  // roof terrace: whitewashed stair hut with a small dome, water jars
-  f.rbox(f.b.s, -hu * 0.5, -hv * 0.6, -hu * 0.2, -hv * 0.25, top, 0.06, trim, { top: shade(trim, 0.9) });
-  f.dome(f.b.s, -hu * 0.35, top + 0.06, -hv * 0.425, Math.min(0.045, hu * 0.16), trim, 8, 3, 0.9);
-  archFace(f, f.b.s, -hu * 0.35, -hv * 0.25, 0, 1, 0, 0.012, top, top + 0.045, c.wc(rgb('#4b3322')), 0, 0.004);
+  oriel(c, 1, (v0 + v1) / 2, u1, y1 + 0.005, upF, 0.17, 0.055, wood, 40);
+  // stepped roof terrace: stair hut with a small dome on the tall house, shaded pergola and water jars on the low one
+  const hu0 = -hu * 0.7, hu1 = -hu * 0.42, hv0 = -hv * 0.66, hv1 = -hv * 0.34;
+  f.rbox(f.b.s, hu0, hv0, hu1, hv1, topA, 0.06, trim, { top: shade(trim, 0.9) });
+  f.dome(f.b.s, (hu0 + hu1) / 2, topA + 0.06, (hv0 + hv1) / 2, Math.min(0.045, hu * 0.16), trim, 8, 3, 0.9);
+  archFace(f, f.b.s, (hu0 + hu1) / 2, hv1, 0, 1, 0, 0.012, topA, topA + 0.045, c.wc(rgb('#4b3322')), 0, 0.004);
+  const pu0 = um + 0.06, pu1 = u1 - 0.06;
+  for (const pu of [pu0, pu1]) for (const pv of [v0 + 0.1, v0 + 0.3 * (v1 - v0) + 0.1]) f.box(f.b.s, pu, topB, pv, 0.012, 0.07, 0.012, wood);
+  f.rbox(f.b.s, pu0 - 0.01, v0 + 0.09, pu1 + 0.01, v0 + 0.3 * (v1 - v0) + 0.11, topB + 0.07, 0.008, wood, { top: shade(wood, 1.2) });
   detail(f, () => {
-    for (let i = 0; i < nb; i++) {
-      const uc = u0 - ov + ((i + 0.5) / nb) * (u1 - u0 + ov);
-      for (const du of [-0.05, 0.05]) f.box(f.b.s, uc + du, y1 - 0.016, v1 + 0.012, 0.012, 0.02, 0.026, shade(wood, 0.8));
-    }
-    for (let i = 0; i < 3; i++) f.cyl(f.b.s, hu * 0.3 + i * 0.03, top, -hv * 0.35, 0.012, 0.03, c.wc(rgb('#b87a4c')), 6, 0.007);
+    for (let i = 0; i < 3; i++) f.cyl(f.b.s, um + 0.08 + i * 0.03, topB, v1 - 0.05, 0.012, 0.03, c.wc(rgb('#b87a4c')), 6, 0.007);
   });
-  archFace(f, f.b.s, u0 + (u1 - u0) * 0.3, v1, 0, 1, 0, 0.03, Y0 + 0.012, Y0 + 0.09, c.wc(rgb('#43301f')), 0, 0.007);
+  archFace(f, f.b.s, u0 + (u1 - u0) * 0.3, v1, 0, 1, 0, 0.03, Y0 + 0.012, Y0 + 0.09, c.wc(rgb('#43301f')), 0, 0.009);
   lantern(c, u0 + (u1 - u0) * 0.3 + 0.055, v1 + 0.012, Y0 + 0.07);
 }
 
@@ -283,66 +338,82 @@ function buildTyroleanFarmhouseFlats(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#86a866')), 0, Y0);
   const stucco = c.wc(rgb('#efe6d2'));
   const wood = c.wc(rgb('#a9773f'));
-  const dark = c.wc(rgb('#7d5530'));
-  const shingle = c.wc(rgb('#8d8478'));
-  const u0 = -hu * 0.74, u1 = hu * 0.74, v0 = -hv * 0.78, v1 = hv * 0.6;
+  const dark = c.wc(rgb('#5e3d1f'));
+  const shingle = c.wc(rgb('#6a5d52'));
+  const u0 = -hu * 0.7, u1 = hu * 0.7, v0 = -hv * 0.76, v1 = hv * 0.56;
   const y1 = windowedBlock(f, u0, v0, u1, v1, Y0, 2, blk(c, stucco, wood, shingle, { cornice: false, bands: false, wFrac: 0.46, winH: 0.05 }), c.seed);
   const upN = c.tall || c.big ? 3 : 2;
   const top = windowedBlock(f, u0, v0, u1, v1, y1, upN, blk(c, wood, dark, shingle, { cornice: false, wFrac: 0.42, winH: 0.05, win: rgb('#3e5060') }), c.seed + 7);
   for (let k = 0; k < upN; k++) {
     const by = y1 + k * FLOOR_H + 0.02;
-    balconyRow(f, u0 + 0.03, u1 - 0.03, v1 + 0.004, by, 0.045, wood, dark, false);
-    balconyRow(f, v0 + 0.06, v1 - 0.03, u1 + 0.004, by, 0.04, wood, dark, false, 1);
-    balconyRow(f, v0 + 0.06, v1 - 0.03, u0 - 0.004, by, 0.04, wood, dark, false, 3);
+    balconyRow(f, u0 + 0.03, u1 - 0.03, v1 + 0.004, by, 0.05, wood, dark, false);
+    balconyRow(f, v0 + 0.06, v1 - 0.03, u1 + 0.004, by, 0.045, wood, dark, false, 1);
+    balconyRow(f, v0 + 0.06, v1 - 0.03, u0 - 0.004, by, 0.045, wood, dark, false, 3);
   }
-  roofOver(c, u0, v0, u1, v1, top, 0.15, shingle, { kind: 'gable', ridgeU: false, overhang: 0.05, trim: dark, gableWall: wood });
+  // timber posts carry the balconies down to the ground
+  for (const pu of [u0 + 0.035, 0, u1 - 0.035]) f.box(f.b.s, pu, Y0, v1 + 0.046, 0.014, top - Y0 - 0.02, 0.014, dark);
+  // wide chalet roof: low pitch, deep eaves, dormers on the long slopes
+  roofOver(c, u0, v0, u1, v1, top, 0.13, shingle, { kind: 'gable', ridgeU: false, overhang: 0.075, trim: dark, gableWall: wood, dormers: 2 });
   chimneyStack(f, u1 - 0.1, v0 + 0.12, top + 0.05, 0.08, c.wc(rgb('#a8a096')), 0.04, c.lit > 0);
   lantern(c, 0, v1 + 0.016, Y0 + 0.07);
   detail(f, () => {
-    // stacked firewood against the left wall, a flower-box row, a garden path
+    // stacked firewood against the left wall, stones weighting the roof, a garden path
     for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) f.box(f.b.s, u0 - 0.03, Y0 + r * 0.012, v0 + 0.1 + i * 0.026, 0.02, 0.012, 0.022, shade(wood, 0.85 + r * 0.06));
-    f.rbox(f.b.s, -0.014, v1 + 0.05, 0.014, hv - 0.03, Y0, 0.003, c.wc(rgb('#b9b3a4')));
+    f.rbox(f.b.s, -0.014, v1 + 0.06, 0.014, hv - 0.03, Y0, 0.003, c.wc(rgb('#b9b3a4')));
   });
 }
 
-// Real reference: medieval hospices (Hospices de Beaune, Hospital of St Cross): cloistered hospital block with a chapel and a bell-fleche. Generic plan.
+// Real reference: English almshouse infirmaries (St Cross Hospital, Winchester; Lord Leycester Hospital, Warwick): honey-stone infirmary hall with aisle lean-to, stair tower with spire and a physic garden. Generic L plan.
 function buildMedievalHospiceBlock(lot: Lot): void {
   const c = mk(lot, 3471);
   const { f, hu, hv } = c;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#a9a58e')), 0, Y0);
-  const stone = c.wc(pick([rgb('#cfc6ae'), rgb('#c8bea4'), rgb('#d6ccb4')], c.rr(1)));
-  const trim = c.wc(rgb('#ebe4d2'));
-  const slate = c.wc(rgb('#5f6d7c'));
-  const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.84, v1 = hv * 0.7;
-  const d = Math.max(0.17, (u1 - u0) * 0.24);
-  const bd = Math.max(0.17, (v1 - v0) * 0.3);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#a8b088')), 0, Y0);
+  const stone = c.wc(pick([rgb('#d8b878'), rgb('#d0b070'), rgb('#dcc08a')], c.rr(1)));
+  const trim = c.wc(rgb('#f2e6c8'));
+  const tile = c.wc(rgb('#a8472c'));
+  const spire = c.wc(rgb('#4f7a6a'));
+  const hd = Math.min(0.34, Math.max(0.2, hv * 0.46));
+  const tw = Math.min(0.26, hd);
+  const hallU0 = -hu * 0.38, hallU1 = hu * 0.28;
+  const vf = hv * 0.02;
+  const hallV0 = vf - hd;
   const fl = c.tall ? 3 : 2;
-  const cw = Math.max(0.12, (u1 - u0) * 0.17);
-  const st = blk(c, stone, trim, slate, { cornice: false, winH: 0.05, wFrac: 0.45 });
-  // back range: left wing / chapel / right wing
-  const bL = windowedBlock(f, u0, v0, -cw, v0 + bd, Y0, fl, { ...st, blind: [1] }, c.seed);
-  const bR = windowedBlock(f, cw, v0, u1, v0 + bd, Y0, fl, { ...st, blind: [3] }, c.seed + 3);
-  const bC = windowedBlock(f, -cw, v0, cw, v0 + bd, Y0, fl + 1, { ...st, blind: [1, 3], wFrac: 0.3, winH: 0.07 }, c.seed + 5);
-  roofOver(c, u0 + 0.01, v0 + 0.01, -cw, v0 + bd - 0.01, bL, 0.1, slate, { ridgeU: true, overhang: 0.016 });
-  roofOver(c, cw, v0 + 0.01, u1 - 0.01, v0 + bd - 0.01, bR, 0.1, slate, { ridgeU: true, overhang: 0.016 });
-  const rc = roofOver(c, -cw + 0.004, v0 + 0.01, cw - 0.004, v0 + bd - 0.01, bC, 0.15, slate, { ridgeU: false, overhang: 0.014 });
-  // bell-fleche on the chapel ridge
-  f.cyl(f.b.s, 0, rc, v0 + bd / 2, 0.022, 0.05, trim, 8, 0.02);
-  f.cyl(f.b.s, 0, rc + 0.05, v0 + bd / 2, 0.026, 0.1, slate, 8, 0);
-  f.cyl(f.b.m, 0, rc + 0.15, v0 + bd / 2, 0.004, 0.035, rgb('#d7b14a'), 4, 0.002);
-  // side wings
-  const wl = windowedBlock(f, u0, v0 + bd, u0 + d, v1, Y0, fl, { ...st, blind: [2] }, c.seed + 11);
-  const wr = windowedBlock(f, u1 - d, v0 + bd, u1, v1, Y0, fl, { ...st, blind: [2] }, c.seed + 13);
-  roofOver(c, u0 + 0.01, v0 + bd + 0.002, u0 + d - 0.01, v1 - 0.01, wl, 0.1, slate, { ridgeU: false, overhang: 0.016 });
-  roofOver(c, u1 - d + 0.01, v0 + bd + 0.002, u1 - 0.01, v1 - 0.01, wr, 0.1, slate, { ridgeU: false, overhang: 0.016 });
-  // cloister walk along the back range, well and lawn in the garth, gate wall with a gap
-  arcadeFront(f, u0 + d + 0.01, u1 - d - 0.01, v0 + bd, Y0, 0.07, 0.04, Math.max(3, Math.round((u1 - u0 - 2 * d) / 0.11)), trim, c.wc(rgb('#8a8272')));
-  f.rbox(f.b.s, u0 + d + 0.02, v0 + bd + 0.05, u1 - d - 0.02, v1 - 0.04, Y0, 0.004, c.wc(rgb('#7fa860')));
-  f.cyl(f.b.s, 0, Y0 + 0.004, (v0 + bd + v1) / 2 + 0.02, 0.022, 0.026, c.wc(rgb('#a29c8c')), 8, 0.022, shade(c.wc(rgb('#8a8272')), 0.6));
-  f.rbox(f.b.s, u0 + d, v1 - 0.02, -0.04, v1, Y0, 0.045, stone, { top: trim });
-  f.rbox(f.b.s, 0.04, v1 - 0.02, u1 - d, v1, Y0, 0.045, stone, { top: trim });
-  lantern(c, 0.055, v1 + 0.008, Y0 + 0.06);
-  detail(f, () => bench(f, -hu * 0.3, (v0 + bd + v1) / 2 + 0.05, true, Y0 + 0.004));
+  const st = blk(c, stone, trim, tile, { cornice: false, winH: 0.06, wFrac: 0.4 });
+  // long infirmary hall (ridge along the lane) with a low aisle lean-to on the front
+  const hallTop = windowedBlock(f, hallU0, hallV0, hallU1, vf, Y0, fl, { ...st, blind: [1, 3] }, c.seed);
+  roofOver(c, hallU0 + 0.004, hallV0 + 0.01, hallU1 - 0.004, vf - 0.01, hallTop, 0.13, tile, { kind: 'gable', ridgeU: true, overhang: 0.004, gableWall: stone, dormers: 2 });
+  const aisleD = 0.09;
+  const aisleTop = windowedBlock(f, hallU0, vf, hallU1, vf + aisleD, Y0, 1, { ...st, blind: [2], winH: 0.055 }, c.seed + 2);
+  shed(c, hallU0, vf, hallU1, vf + aisleD, aisleTop, 0.04, 2, tile);
+  // square stair tower with a steep green spire at the west end
+  const tu0 = hallU0 - tw;
+  const tTop = windowedBlock(f, tu0, vf - tw, hallU0, vf, Y0, fl + 2, { ...st, blind: [1], wFrac: 0.3, winH: 0.07 }, c.seed + 3);
+  const ts = roofOver(c, tu0 + 0.006, vf - tw + 0.006, hallU0 - 0.006, vf - 0.006, tTop, 0.2, spire, { kind: 'hip', overhang: 0.012 });
+  f.cyl(f.b.m, (tu0 + hallU0) / 2, ts, vf - tw / 2, 0.004, 0.04, rgb('#d7b14a'), 4, 0.002);
+  // chapel / kitchen wing running back from the east end (L plan)
+  const wv0 = -hv * 0.84, wu1 = hu * 0.78;
+  const wTop = windowedBlock(f, hallU1, wv0, wu1, vf, Y0, fl, { ...st, blind: [3], wFrac: 0.34, winH: 0.065 }, c.seed + 5);
+  roofOver(c, hallU1 + 0.006, wv0 + 0.01, wu1 - 0.01, vf - 0.01, wTop, 0.11, tile, { kind: 'gable', ridgeU: false, overhang: 0.012, gableWall: stone, dormers: 1 });
+  chimneyStack(f, wu1 - 0.06, wv0 + 0.1, wTop + 0.04, 0.1, c.wc(rgb('#a8734f')), 0.04, false);
+  // walled physic garden in front: beds, a well and fruit trees
+  const gv0 = vf + aisleD + 0.03, gv1 = hv - 0.05, gu0 = -hu * 0.8, gu1 = hu * 0.8;
+  const wall = c.wc(rgb('#cfc4a8'));
+  f.rbox(f.b.s, gu0, gv0, gu1, gv0 + 0.012, Y0, 0.03, wall, { top: trim });
+  f.rbox(f.b.s, gu0, gv0, gu0 + 0.012, gv1, Y0, 0.03, wall, { top: trim });
+  f.rbox(f.b.s, gu1 - 0.012, gv0, gu1, gv1, Y0, 0.03, wall, { top: trim });
+  f.rbox(f.b.s, gu0, gv1 - 0.012, -0.05, gv1, Y0, 0.03, wall, { top: trim });
+  f.rbox(f.b.s, 0.05, gv1 - 0.012, gu1, gv1, Y0, 0.03, wall, { top: trim });
+  const bedCol = c.wc(rgb('#5e4630'));
+  const nb = Math.max(2, Math.floor((gu1 - gu0 - 0.1) / 0.17));
+  for (let i = 0; i < nb; i++) {
+    const bu = gu0 + 0.05 + (i / nb) * (gu1 - gu0 - 0.1);
+    f.rbox(f.b.s, bu, gv0 + 0.04, bu + (gu1 - gu0 - 0.1) / nb - 0.03, gv0 + 0.1, Y0, 0.012, bedCol, { top: c.wc(i % 2 ? rgb('#7fae5a') : rgb('#9bb85a')) });
+  }
+  f.cyl(f.b.s, 0, Y0, (gv0 + gv1) / 2 + 0.03, 0.025, 0.03, c.wc(rgb('#a29c8c')), 8, 0.025, shade(wall, 0.6));
+  f.tree(-hu * 0.55, gv1 - 0.08, 0.17, c.rr(2), false, Y0);
+  f.tree(hu * 0.55, gv1 - 0.08, 0.17, c.rr(3), false, Y0);
+  lantern(c, 0.07, gv1 + 0.004, Y0 + 0.05);
+  detail(f, () => bench(f, hu * 0.3, (gv0 + gv1) / 2 + 0.06, true, Y0));
 }
 
 // ============================================================================
@@ -354,22 +425,29 @@ function buildGlasgowBayTenement(lot: Lot): void {
   const c = mk(lot, 3473);
   const { f, hu, hv } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#aaa496')), 0, Y0);
-  const sand = c.wc(pick([rgb('#b0583e'), rgb('#d9b98a'), rgb('#c9a070')], c.rr(1)));
-  const trim = c.wc(rgb('#efe3c8'));
-  const slate = c.wc(rgb('#5f6a76'));
-  const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.8, v1 = hv * 0.6;
+  const sand = c.wc(pick([rgb('#d9b98a'), rgb('#cfa878'), rgb('#dcc194')], c.rr(1)));
+  const trim = c.wc(rgb('#f3e8cf'));
+  const slate = c.wc(rgb('#46505b'));
+  const roofC = c.wc(rgb('#c9a77c'));
+  const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.8, v1 = hv * 0.56;
   const fl = (c.tall ? 5 : 4) + (c.big ? 1 : 0);
-  const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, sand, trim, slate, { winH: 0.055, wFrac: 0.5 }), c.seed);
+  const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, sand, trim, roofC, { winH: 0.055, wFrac: 0.5 }), c.seed);
   const span = u1 - u0;
-  for (const uc of [u0 + span * 0.25, u0 + span * 0.75]) {
-    bayStack(f, uc, v1, Y0 + FLOOR_H, fl - 1, FLOOR_H, Math.min(0.15, span * 0.2), 0.04, shade(sand, 1.03), trim, slate, c.lit, c.seed + Math.round(uc * 100), 0);
+  const nb = c.big ? 3 : 2;
+  const bw = Math.min(0.2, (span / nb) * 0.55);
+  for (let i = 0; i < nb; i++) {
+    const uc = u0 + ((i + 0.5) / nb) * span;
+    // full-height canted bay with a slate cap, and a wallhead gable rising above it
+    bayStack(f, uc, v1, Y0 + FLOOR_H, fl - 1, FLOOR_H, bw, 0.065, shade(sand, 1.04), trim, slate, c.lit, c.seed + Math.round(uc * 100), 0);
+    frontGable(c, uc, bw * 0.95, v1, top, 0.05, 0.05, shade(sand, 1.02), slate, trim, 0.07);
   }
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.006);
-  roofOver(c, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.01, top, 0.1, slate, { kind: 'hip', overhang: 0.02, dormers: 2 });
-  stacks(c, [-span * 0.3, span * 0.3], 0, top + 0.06, shade(sand, 0.85), 0.09);
+  // sandstone parapet skyline with a run of chimney heads on the back wall
+  parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.03, top + 0.002, 0.026, 0.016, trim);
+  stacks(c, [-span * 0.3, -span * 0.1, span * 0.1, span * 0.3], v0 + 0.07, top + 0.004, shade(sand, 0.85), 0.11);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
   lantern(c, 0.06, v1 + 0.012, Y0 + 0.07);
   detail(f, () => {
-    f.rbox(f.b.m, u0, v1 + 0.062, u1, v1 + 0.066, Y0, 0.03, IRON);
+    f.rbox(f.b.m, u0, v1 + 0.072, u1, v1 + 0.076, Y0, 0.03, IRON);
   });
 }
 
@@ -380,18 +458,28 @@ function buildHaussmannCornerFlats(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#b4ad9f')), 0, Y0);
   const cream = c.wc(rgb('#e3d7bd'));
   const trim = c.wc(rgb('#f4ecd8'));
-  const zinc = c.wc(rgb('#7d8c9a'));
-  const u0 = -hu * 0.84, u1 = hu * 0.78, v0 = -hv * 0.8, v1 = hv * 0.58;
+  const slate = c.wc(rgb('#4d5662'));
+  const dome = c.wc(rgb('#6fa28f'));
+  const u0 = -hu * 0.84, u1 = hu * 0.72, v0 = -hv * 0.8, v1 = hv * 0.55;
   const fl = 5 + (c.big ? 1 : 0);
   const gH = FLOOR_H * 1.5;
-  const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, cream, trim, zinc, { shop: true, winH: 0.055 }), c.seed);
+  const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, cream, trim, slate, { shop: true, winH: 0.055 }), c.seed);
+  // continuous iron balcony bands on the 2nd and 5th floors, round the corner
   for (const k of [0, 3]) {
-    if (k < fl - 1) balconyRow(f, u0 + 0.04, u1 - 0.07, v1 + 0.004, Y0 + gH + k * FLOOR_H + 0.02, 0.04, trim, IRON, true);
+    if (k >= fl - 1) continue;
+    const y = Y0 + gH + k * FLOOR_H + 0.02;
+    balconyRow(f, u0 + 0.04, u1 - 0.12, v1 + 0.004, y, 0.04, trim, IRON, false);
+    balconyRow(f, v0 + 0.05, v1 - 0.12, u1 + 0.004, y, 0.04, trim, IRON, false, 1);
   }
-  mansard(f, u0, v0, u1, v1, top, 0.1, zinc, c.lit, c.seed);
-  cornerTurret(f, u1, v1, Y0 + 0.02, top - Y0 - 0.028, 0.055, cream, trim, c.wc(rgb('#5f8f80')), c.lit, c.seed, false);
-  stacks(c, [u0 + 0.1, u0 + 0.2, 0.1], v0 + 0.1, top + 0.1, c.wc(rgb('#a8734f')), 0.06, 0.03);
-  stripedAwning(f, 0, u0 + 0.05, u1 - 0.12, v1 + 0.004, Y0 + 0.09, 0.04, c.wc(rgb('#a8423a')), trim);
+  // tall zinc mansard with dormers on both street faces
+  const mh = 0.12;
+  mansard(f, u0, v0, u1, v1, top, mh, slate, c.lit, c.seed);
+  sideDormers(c, u1 - 0.0165, v0 + 0.1, v1 - 0.16, top, mh, slate, Math.min(4, Math.max(2, Math.round((v1 - v0 - 0.26) / 0.22))), 20);
+  // domed corner pavilion rising clear of the mansard
+  const tr = 0.08;
+  cornerTurret(f, u1 - 0.01, v1 - 0.01, Y0 + 0.02, top + 0.16 - (Y0 + 0.02), tr, cream, trim, dome, c.lit, c.seed, false);
+  stacks(c, [u0 + 0.1, u0 + 0.2, 0.0], v0 + 0.1, top + mh, c.wc(rgb('#a8734f')), 0.06, 0.03);
+  stripedAwning(f, 0, u0 + 0.05, u1 - 0.18, v1 + 0.004, Y0 + 0.09, 0.04, c.wc(rgb('#a8423a')), trim);
   lantern(c, u0 + 0.06, v1 + 0.012, Y0 + 0.1);
 }
 
@@ -424,7 +512,7 @@ function buildBudapestGanghaz(lot: Lot): void {
   f.tree(0, (v0 + v1) / 2, 0.2, c.rr(2), false, Y0 + 0.004);
   // arched carriage gate and a small attic pediment
   f.rbox(f.b.s, -0.05, v1, 0.05, v1 + 0.012, Y0 + 0.07, 0.016, trim);
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.04, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#3b2c24')), 0, 0.006);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.04, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#3b2c24')), 0, 0.009);
   f.prismU(f.b.s, -0.15, 0.15, v1 - 0.04, v1 + 0.01, top + 0.02, 0.05, trim, shade(trim, 0.9));
   lantern(c, 0.07, v1 + 0.014, Y0 + 0.07);
 }
@@ -436,16 +524,24 @@ function buildPragueTurretTenement(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#b0aa9c')), 0, Y0);
   const pastel = c.wc(pick([rgb('#e7c4c8'), rgb('#cfe0c4'), rgb('#f0dcae')], c.rr(1)));
   const trim = c.wc(rgb('#f6efe2'));
-  const tiles = c.wc(rgb('#b4573c'));
-  const u0 = -hu * 0.78, u1 = hu * 0.78, v0 = -hv * 0.8, v1 = hv * 0.58;
+  const tiles = c.wc(rgb('#a84a30'));
+  const u0 = -hu * 0.76, u1 = hu * 0.78, v0 = -hv * 0.8, v1 = hv * 0.56;
   const fl = 4 + (c.tall ? 1 : 0);
   const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, pastel, trim, tiles, { shop: true, winH: 0.055 }), c.seed);
-  cornerTurret(f, u0, v1, Y0 + FLOOR_H, top - Y0 - FLOOR_H - 0.008, 0.05, pastel, trim, c.wc(rgb('#6ea594')), c.lit, c.seed, true);
-  roofOver(c, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, top, 0.14, tiles, { kind: 'gable', ridgeU: false, overhang: 0.012, gableWall: pastel });
-  steppedGable(f, u0 + 0.12, u1 - 0.12, v1, top, 0.1, pastel, trim, 4);
+  // tall copper-capped corner turret rising well above the eaves
+  cornerTurret(f, u0 + 0.01, v1, Y0 + FLOOR_H, top + 0.07 - (Y0 + FLOOR_H), 0.07, pastel, trim, c.wc(rgb('#5f9f8c')), c.lit, c.seed, true);
+  // roof cut into three smaller gables, the centre one taller and fronted by a stepped gable
+  const nb = 3;
+  const gw = (u1 - u0 - 0.04) / nb;
+  for (let i = 0; i < nb; i++) {
+    const a = u0 + 0.02 + i * gw + 0.005, b = u0 + 0.02 + (i + 1) * gw - 0.005;
+    roofOver(c, a, v0 + 0.02, b, v1 - 0.02, top, i === 1 ? 0.15 : 0.1, tiles, { kind: 'gable', ridgeU: false, overhang: 0.008, gableWall: pastel, dormers: i === 1 ? 0 : 1 });
+  }
+  const um = u0 + 0.02 + gw * 1.5;
+  steppedGable(f, um - gw / 2 + 0.03, um + gw / 2 - 0.03, v1, top, 0.1, pastel, trim, 4);
   f.rbox(f.b.s, u1 - 0.018, v1, u1, v1 + 0.005, Y0, top - Y0 - 0.04, trim);
-  stripedAwning(f, 0, u0 + 0.12, u1 - 0.04, v1 + 0.004, Y0 + 0.09, 0.04, c.wc(rgb('#2f6d5a')), trim);
-  lantern(c, u0 + 0.12, v1 + 0.012, Y0 + 0.1);
+  stripedAwning(f, 0, u0 + 0.14, u1 - 0.04, v1 + 0.004, Y0 + 0.09, 0.04, c.wc(rgb('#2f6d5a')), trim);
+  lantern(c, u0 + 0.14, v1 + 0.012, Y0 + 0.1);
 }
 
 // Real reference: Odessa courtyard houses with glazed wooden galleries (verandas) and neo-Renaissance street fronts.
@@ -453,29 +549,49 @@ function buildOdessaGalleryBlock(lot: Lot): void {
   const c = mk(lot, 3481);
   const { f, hu, hv } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#b5ae9c')), 0, Y0);
-  const lime = c.wc(rgb('#e8dcc0'));
+  const lime = c.wc(rgb('#ead8b0'));
   const trim = c.wc(rgb('#fffaf0'));
-  const roof = c.wc(rgb('#8c8a84'));
-  const u0 = -hu * 0.8, u1 = hu * 0.74, v0 = -hv * 0.8, v1 = hv * 0.6;
+  const green = c.wc(rgb('#4d7a62'));
+  const teal = rgb('#3f8f86');
+  const u0 = -hu * 0.8, u1 = hu * 0.74, v0 = -hv * 0.82, v1 = hv * 0.6;
+  const vm = v0 + (v1 - v0) * 0.42;
+  const d = Math.max(0.15, (u1 - u0) * 0.26);
   const fl = 4 + (c.tall ? 1 : 0);
-  const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, lime, trim, roof, { parapet: true, winH: 0.055 }), c.seed);
-  for (let k = 1; k <= 2 && k < fl; k++) balconyRow(f, u0 + 0.06, u1 - 0.06, v1 + 0.004, Y0 + k * FLOOR_H + 0.02, 0.04, trim, IRON, true);
-  f.prismU(f.b.s, -0.16, 0.16, v1 - 0.04, v1 + 0.01, top + 0.02, 0.05, trim, shade(trim, 0.9));
-  // glazed wooden galleries climbing the left flank
-  const teal = rgb('#4a8f86');
+  const fw = fl - 1;
+  const st = blk(c, lime, trim, green, { winH: 0.055 });
+  // U-plan: street range plus two wings round a courtyard that opens to the back
+  const top = windowedBlock(f, u0, vm, u1, v1, Y0, fl, st, c.seed);
+  const topW = windowedBlock(f, u0, v0, u0 + d, vm, Y0, fw, { ...st, blind: [0] }, c.seed + 3);
+  windowedBlock(f, u1 - d, v0, u1, vm, Y0, fw, { ...st, blind: [0] }, c.seed + 5);
+  for (let k = 1; k < fw; k++) {
+    const y = Y0 + k * FLOOR_H;
+    // glazed wooden galleries wrapping the courtyard faces
+    f.rbox(f.b.s, u0 + d, v0 + 0.03, u0 + d + 0.046, vm - 0.02, y + 0.004, 0.008, c.wc(teal));
+    glassBox(c, u0 + d + 0.004, v0 + 0.034, u0 + d + 0.042, vm - 0.024, y + 0.012, 0.075, teal, k * 3);
+    f.rbox(f.b.s, u1 - d - 0.046, v0 + 0.03, u1 - d, vm - 0.02, y + 0.004, 0.008, c.wc(teal));
+    glassBox(c, u1 - d - 0.042, v0 + 0.034, u1 - d - 0.004, vm - 0.024, y + 0.012, 0.075, teal, k * 3 + 1);
+  }
   for (let k = 1; k < fl; k++) {
     const y = Y0 + k * FLOOR_H;
-    f.rbox(f.b.s, u0 - 0.044, v0 + 0.075, u0, v1 - 0.115, y + 0.004, 0.008, c.wc(teal));
-    glassBox(c, u0 - 0.04, v0 + 0.08, u0 - 0.004, v1 - 0.12, y + 0.012, 0.075, teal, k);
-  }
-  detail(f, () => {
-    for (let k = 1; k < fl - 1; k++) {
-      const y = Y0 + k * FLOOR_H;
-      emitStrut(f, f.b.m, [u0 - 0.046, y + 0.012, v0 + 0.09], [u0 - 0.046, y + 0.012 + FLOOR_H, v1 - 0.13], 0.003, IRON);
+    f.rbox(f.b.s, u0 + d + 0.05, vm - 0.046, u1 - d - 0.05, vm, y + 0.004, 0.008, c.wc(teal));
+    glassBox(c, u0 + d + 0.05, vm - 0.042, u1 - d - 0.05, vm - 0.004, y + 0.012, 0.075, teal, k * 3 + 2);
+    // veranda down the street-side flank
+    if (k < fw) {
+      f.rbox(f.b.s, u1, v0 + 0.04, u1 + 0.046, v1 - 0.14, y + 0.004, 0.008, c.wc(teal));
+      glassBox(c, u1 + 0.004, v0 + 0.044, u1 + 0.042, v1 - 0.144, y + 0.012, 0.075, teal, 50 + k);
     }
-  });
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.006);
-  stacks(c, [-0.2 * hu, 0.25 * hu], -hv * 0.3, top + 0.02, c.wc(rgb('#a8734f')), 0.07, 0.03);
+  }
+  f.rbox(f.b.s, u0 + d + 0.06, v0 + 0.05, u1 - d - 0.06, vm - 0.06, Y0, 0.004, c.wc(rgb('#a79f8e')));
+  // green painted-iron hip roof on the street range with dormers and a glazed belvedere, gabled wings
+  roofOver(c, u0 + 0.01, vm + 0.01, u1 - 0.01, v1 - 0.01, top, 0.1, green, { kind: 'hip', overhang: 0.02, dormers: 3, trim: trim });
+  const bv = (vm + v1) / 2;
+  f.rbox(f.b.s, -0.045, bv - 0.035, 0.045, bv + 0.035, top + 0.085, 0.06, trim, { top: shade(trim, 0.9) });
+  pane(c, 0, bv + 0.035, 0, 1, -0.03, 0.03, top + 0.095, top + 0.135, 61, WIN_DAY, 0.003);
+  f.hip(f.b.s, 0, top + 0.145, bv, 0.11, 0.09, 0.045, green);
+  roofOver(c, u0 + 0.01, v0 + 0.01, u0 + d - 0.01, vm - 0.01, topW, 0.07, green, { kind: 'gable', ridgeU: false, overhang: 0.012, gableWall: lime });
+  roofOver(c, u1 - d + 0.01, v0 + 0.01, u1 - 0.01, vm - 0.01, topW, 0.07, green, { kind: 'gable', ridgeU: false, overhang: 0.012, gableWall: lime });
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
+  stacks(c, [-0.3 * hu, 0.3 * hu], vm + 0.1, top + 0.03, c.wc(rgb('#a8734f')), 0.07, 0.03);
   lantern(c, 0.06, v1 + 0.012, Y0 + 0.07);
 }
 
@@ -497,7 +613,7 @@ function buildMumbaiMarineDriveDeco(lot: Lot): void {
   if (c.lit > 0) f.box(f.b.e, u0 + 0.05, Y0 + 0.2, v1 + 0.012, 0.014, 0.16, 0.012, rgb('#ff5a8a'), { e: 1.2 });
   else f.box(f.b.s, u0 + 0.05, Y0 + 0.2, v1 + 0.012, 0.014, 0.16, 0.012, rgb('#8a6a74'));
   lantern(c, 0, v1 + 0.012, Y0 + 0.1);
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.03, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#3b4a52')), 0, 0.006);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.03, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#3b4a52')), 0, 0.009);
 }
 
 // Real reference: Shanghai lilong (shikumen) lanes: two terraces of grey-brick houses facing a lane, stepped horse-head fire walls, stone-framed gate.
@@ -505,30 +621,42 @@ function buildShanghaiLilongBlock(lot: Lot): void {
   const c = mk(lot, 3485);
   const { f, hu, hv } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#a5a093')), 0, Y0);
-  const brick = c.wc(pick([rgb('#9a928a'), rgb('#a39a90'), rgb('#948b84')], c.rr(1)));
+  const brick = c.wc(pick([rgb('#a89c90'), rgb('#b0a498'), rgb('#a4988c')], c.rr(1)));
   const red = c.wc(rgb('#b05a44'));
-  const stone = c.wc(rgb('#d8d0c0'));
-  const roof = c.wc(rgb('#7a8590'));
+  const stone = c.wc(rgb('#e0d8c6'));
+  const white = c.wc(rgb('#f2eee2'));
+  const tile = c.wc(rgb('#8d97a2'));
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.84, v1 = hv * 0.8;
-  const lw = 0.06;
+  const lw = 0.07;
   const fl = 2 + (c.tall ? 1 : 0);
   f.rbox(f.b.s, -lw, v0, lw, v1, Y0, 0.003, c.wc(rgb('#8f8b80')));
   const rowEnd = v1 - 0.05;
   const n = Math.max(2, Math.round((rowEnd - v0) / 0.22));
-  for (const [ru0, ru1] of [[u0, -lw - 0.002], [lw + 0.002, u1]] as Array<[number, number]>) {
-    const top = windowedBlock(f, ru0, v0, ru1, rowEnd, Y0, fl, blk(c, brick, red, roof, { cornice: false, winH: 0.055, wFrac: 0.45 }), c.seed + (ru0 < 0 ? 0 : 41));
-    roofOver(c, ru0 + 0.01, v0 + 0.01, ru1 - 0.01, rowEnd - 0.01, top, 0.08, roof, { kind: 'gable', ridgeU: false, overhang: 0.01, trim: red });
-    for (let i = 1; i < n; i++) {
-      const vv = v0 + ((rowEnd - v0) * i) / n;
-      f.rbox(f.b.s, ru0, vv - 0.006, ru1, vv + 0.006, top, 0.06, brick, { top: stone });
-      const w = ru1 - ru0;
-      f.rbox(f.b.s, ru0 + w * 0.28, vv - 0.006, ru1 - w * 0.28, vv + 0.006, top + 0.06, 0.03, brick, { top: stone });
+  const L = (rowEnd - v0) / n;
+  const rows: Array<[number, number, number]> = [[u0, -lw - 0.002, 1], [lw + 0.002, u1, -1]];
+  for (const [ru0, ru1, dir] of rows) {
+    const top = windowedBlock(f, ru0, v0, ru1, rowEnd, Y0, fl, blk(c, brick, red, tile, { cornice: false, winH: 0.06, wFrac: 0.58 }), c.seed + (dir > 0 ? 0 : 41));
+    const lane = dir > 0 ? ru1 : ru0;
+    for (let i = 0; i < n; i++) {
+      const va = v0 + i * L, vb = va + L, vc = (va + vb) / 2;
+      // one tiled gable per house, white gable walls, grey ridge
+      roofOver(c, ru0 + 0.012, va + 0.012, ru1 - 0.012, vb - 0.012, top, 0.065, tile, { kind: 'gable', ridgeU: true, overhang: 0.006, gableWall: white, trim: white });
+      // stone-framed lane doorway with a dark arched door
+      const o0 = dir > 0 ? lane : lane - 0.012, o1 = dir > 0 ? lane + 0.012 : lane;
+      f.rbox(f.b.s, o0, vc - 0.04, o1, vc - 0.03, Y0, 0.085, stone);
+      f.rbox(f.b.s, o0, vc + 0.03, o1, vc + 0.04, Y0, 0.085, stone);
+      f.rbox(f.b.s, dir > 0 ? lane : lane - 0.016, vc - 0.044, dir > 0 ? lane + 0.016 : lane, vc + 0.044, Y0 + 0.085, 0.016, stone, { top: shade(stone, 1.05) });
+      archFace(f, f.b.s, lane, vc, dir, 0, 0, 0.03, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#3b2c24')), 0, 0.009);
+      if (i > 0) {
+        // low white fire wall between neighbours with a grey coping
+        f.rbox(f.b.s, ru0 + 0.02, va - 0.005, ru1 - 0.02, va + 0.005, top, 0.045, white, { top: tile });
+      }
     }
   }
-  // stone-framed lane gate
+  // stone-framed lane gate with a tiled hood
   for (const s of [-1, 1]) f.box(f.b.s, s * (lw + 0.02), Y0, rowEnd + 0.02, 0.022, 0.1, 0.022, stone);
   f.rbox(f.b.s, -lw - 0.034, rowEnd + 0.008, lw + 0.034, rowEnd + 0.032, Y0 + 0.1, 0.03, stone, { top: shade(stone, 1.05) });
-  f.prismU(f.b.s, -lw - 0.02, lw + 0.02, rowEnd + 0.01, rowEnd + 0.03, Y0 + 0.13, 0.03, red, shade(red, 0.9));
+  f.prismU(f.b.s, -lw - 0.02, lw + 0.02, rowEnd + 0.01, rowEnd + 0.03, Y0 + 0.13, 0.03, tile, shade(white, 0.95));
   lantern(c, lw + 0.02, rowEnd + 0.034, Y0 + 0.07);
 }
 
@@ -537,32 +665,39 @@ function buildNycFireEscapeTenement(lot: Lot): void {
   const c = mk(lot, 3487);
   const { f, hu, hv } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#a8a49a')), 0, Y0);
-  const brick = c.wc(pick([rgb('#a4473a'), rgb('#9b4a3c'), rgb('#b25a40')], c.rr(1)));
-  const stone = c.wc(rgb('#d8cfc0'));
-  const tin = c.wc(rgb('#8a7766'));
+  const brick = c.wc(pick([rgb('#c3694b'), rgb('#cc765a'), rgb('#bb6246')], c.rr(1)));
+  const stone = c.wc(rgb('#e6dccb'));
+  const tin = c.wc(rgb('#b8a48c'));
+  const ink = c.wc(rgb('#1f2227'));
+  const chalk = c.wc(rgb('#f4f4ee'));
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.82, v1 = hv * 0.55;
   const fl = 5 + (c.tall ? 1 : 0) + (c.big ? 1 : 0);
   const gH = FLOOR_H * 1.5;
   const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, brick, stone, tin, { shop: true, awning: c.wc(rgb('#2f7d5a')), winH: 0.055 }), c.seed);
   const span = u1 - u0;
-  const ew = Math.min(0.2, span * 0.3);
-  const escapes = c.big ? [u0 + span * 0.2, u0 + span * 0.7] : [u0 + span * 0.28];
+  const ew = Math.min(0.24, span * 0.32);
+  const escapes = c.big ? [u0 + span * 0.14, u0 + span * 0.47, u0 + span * 0.8 - ew * 0.5] : [u0 + span * 0.2, u0 + span * 0.6];
+  // black platforms, white rails and zigzag stairs: the old-law tenement signature
   for (const eu of escapes) {
     for (let k = 0; k < fl - 1; k++) {
       const y = Y0 + gH + k * FLOOR_H + 0.012;
-      f.rbox(f.b.m, eu, v1, eu + ew, v1 + 0.035, y, 0.004, IRON);
-      detail(f, () => {
-        f.rbox(f.b.m, eu, v1 + 0.032, eu + ew, v1 + 0.035, y + 0.004, 0.02, IRON);
-        if (k < fl - 2) {
-          const x0 = k % 2 ? eu + 0.01 : eu + ew - 0.01;
-          const x1 = k % 2 ? eu + ew - 0.01 : eu + 0.01;
-          emitStrut(f, f.b.m, [x0, y + 0.004, v1 + 0.02], [x1, y + FLOOR_H, v1 + 0.02], 0.003, IRON);
-        }
-      });
+      f.rbox(f.b.s, eu, v1, eu + ew, v1 + 0.036, y, 0.008, ink);
+      f.rbox(f.b.s, eu, v1 + 0.033, eu + ew, v1 + 0.036, y + 0.008, 0.02, chalk);
+      f.rbox(f.b.s, eu, v1 + 0.004, eu + 0.003, v1 + 0.033, y + 0.008, 0.02, chalk);
+      f.rbox(f.b.s, eu + ew - 0.003, v1 + 0.004, eu + ew, v1 + 0.033, y + 0.008, 0.02, chalk);
+      if (k < fl - 2) {
+        const x0 = k % 2 ? eu + 0.012 : eu + ew - 0.012;
+        const x1 = k % 2 ? eu + ew - 0.012 : eu + 0.012;
+        const ya = y + 0.008, yb = y + FLOOR_H + 0.008;
+        f.quad(f.b.s, [x0, ya, v1 + 0.008], [x0, ya, v1 + 0.028], [x1, yb, v1 + 0.028], [x1, yb, v1 + 0.008], ink);
+        f.quad(f.b.s, [x0, ya, v1 + 0.028], [x0, ya, v1 + 0.008], [x1, yb, v1 + 0.008], [x1, yb, v1 + 0.028], chalk);
+      }
     }
   }
   parapet(f, u0, v0, u1, v1, top, 0.03, 0.016, stone);
-  waterTank(f, u1 - 0.1, v0 + 0.12, top, Math.min(1.1, hu * 1.4));
+  // two wooden water tanks and a brick stair bulkhead on the roof
+  waterTank(f, u1 - 0.1, v0 + 0.12, top, Math.min(1.3, hu * 1.6));
+  waterTank(f, u1 - 0.24, v0 + 0.2, top, Math.min(1.0, hu * 1.2));
   f.rbox(f.b.s, u0 + 0.06, v0 + 0.08, u0 + 0.16, v0 + 0.16, top, 0.05, brick, { top: stone });
   if (c.lit > 0) f.box(f.b.e, u1 - 0.1, Y0 + 0.2, v1 + 0.012, 0.014, 0.1, 0.012, rgb('#6aff9a'), { e: 1.1 });
   else f.box(f.b.s, u1 - 0.1, Y0 + 0.2, v1 + 0.012, 0.014, 0.1, 0.012, rgb('#6a8a74'));
@@ -602,28 +737,30 @@ function buildEdinburghLand(lot: Lot): void {
   const c = mk(lot, 3491);
   const { f, hu, hv } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#a39f94')), 0, Y0);
-  const stone = c.wc(rgb('#b4ad9f'));
-  const trim = c.wc(rgb('#d8d2c4'));
-  const slate = c.wc(rgb('#5f6a76'));
-  const u0 = -hu * 0.62, u1 = hu * 0.62, v0 = -hv * 0.8, v1 = hv * 0.5;
-  const fl = 6 + (c.tall ? 1 : 0) + (c.big ? 1 : 0);
+  const stone = c.wc(pick([rgb('#cdb48a'), rgb('#c8ad82'), rgb('#d2bb92')], c.rr(1)));
+  const trim = c.wc(rgb('#eadfc4'));
+  const slate = c.wc(rgb('#2f3842'));
+  const u0 = -hu * 0.6, u1 = hu * 0.6, v0 = -hv * 0.8, v1 = hv * 0.5;
+  const fl = 7 + (c.tall ? 1 : 0) + (c.big ? 1 : 0);
   const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, stone, trim, slate, { cornice: false, winH: 0.055, wFrac: 0.48 }), c.seed);
-  roofOver(c, u0, v0, u1, v1, top, 0.1, slate, { kind: 'gable', ridgeU: true, overhang: 0.004 });
+  // steep dark slate roof with dormers, between crow-stepped gable ends
+  roofOver(c, u0, v0, u1, v1, top, 0.15, slate, { kind: 'gable', ridgeU: true, overhang: 0.004, dormers: 2 });
   const vm = (v0 + v1) / 2;
   for (const s of [-1, 1]) {
     const edge = s > 0 ? u1 : u0;
     const a = s > 0 ? edge - 0.02 : edge - 0.012;
     const b = s > 0 ? edge + 0.012 : edge + 0.02;
-    const steps = 4;
-    const sh = 0.026;
+    const steps = 5;
+    const sh = 0.03;
     for (let k = 0; k < steps; k++) {
       const half = ((v1 - v0) / 2) * (1 - k / steps);
       f.rbox(f.b.s, a, vm - half, b, vm + half, top + k * sh - (k === 0 ? 0.004 : 0), sh + (k === 0 ? 0.004 : 0), stone, { top: trim });
     }
-    chimneyStack(f, s * (u1 - 0.03), vm, top + steps * sh - 0.004, 0.07, c.wc(rgb('#8a7e72')), 0.03, false);
+    chimneyStack(f, s * (u1 - 0.03), vm, top + steps * sh - 0.004, 0.1, c.wc(rgb('#8a7e72')), 0.034, false);
   }
-  cornerTurret(f, 0, v1, Y0 + 0.02, top - Y0 - 0.068, 0.055, stone, trim, slate, c.lit, c.seed, true);
-  archFace(f, f.b.s, u0 + 0.07, v1, 0, 1, 0, 0.026, Y0 + 0.01, Y0 + 0.08, c.wc(rgb('#3b2c24')), 0, 0.006);
+  // projecting turnpike stair turret with a slate spire
+  cornerTurret(f, 0, v1, Y0 + 0.02, top + 0.06 - (Y0 + 0.02), 0.07, stone, trim, slate, c.lit, c.seed, true);
+  archFace(f, f.b.s, u0 + 0.07, v1, 0, 1, 0, 0.026, Y0 + 0.01, Y0 + 0.08, c.wc(rgb('#3b2c24')), 0, 0.009);
   lantern(c, u1 - 0.07, v1 + 0.012, Y0 + 0.07);
 }
 
@@ -686,7 +823,7 @@ function buildMadridCorrala(lot: Lot): void {
     const n = Math.max(3, Math.floor((u1 - u0 - 2 * d) / 0.05));
     for (let i = 0; i < n; i++) f.box(f.b.s, u0 + d + 0.04 + i * 0.05, y, cm + 0.031, 0.03, 0.03, 0.004, cloth[i % 4]);
   });
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.036, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.006);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.036, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
   lantern(c, 0.07, v1 + 0.012, Y0 + 0.07);
 }
 
@@ -697,18 +834,23 @@ function buildTurinLibertyBlock(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#b3ae9e')), 0, Y0);
   const sage = c.wc(rgb('#cdd9b4'));
   const trim = c.wc(rgb('#f3ecd8'));
-  const copper = c.wc(rgb('#5f9a88'));
-  const u0 = -hu * 0.8, u1 = hu * 0.8, v0 = -hv * 0.8, v1 = hv * 0.52;
+  const copper = c.wc(rgb('#3f8a78'));
+  const u0 = -hu * 0.78, u1 = hu * 0.78, v0 = -hv * 0.8, v1 = hv * 0.5;
   const fl = 5 + (c.big ? 1 : 0);
   const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, sage, trim, copper, { winH: 0.055 }), c.seed);
-  for (const tu of [u0 + 0.06, u1 - 0.06]) cornerTurret(f, tu, v1, Y0 + 0.02, top - Y0 - 0.028, 0.055, sage, trim, copper, c.lit, c.seed, false);
-  for (const k of [1, 3]) if (k < fl) balconyRow(f, u0 + 0.14, u1 - 0.14, v1 + 0.004, Y0 + k * FLOOR_H + 0.02, 0.04, trim, IRON, true);
-  mansard(f, u0, v0, u1, v1, top, 0.09, copper, c.lit, c.seed);
+  // wrought-iron balcony bands across the front on the 2nd and 4th floors
+  for (const k of [1, 3]) if (k < fl) balconyRow(f, u0 + 0.14, u1 - 0.14, v1 + 0.004, Y0 + k * FLOOR_H + 0.02, 0.04, trim, IRON, false);
+  // copper mansard, then round corner bows that climb past it to green domed caps
+  const mh = 0.1;
+  mansard(f, u0, v0, u1, v1, top, mh, copper, c.lit, c.seed);
+  for (const tu of [u0 + 0.075, u1 - 0.075]) {
+    cornerTurret(f, tu, v1, Y0 + 0.02, top + mh + 0.04 - (Y0 + 0.02), 0.075, sage, trim, copper, c.lit, c.seed + Math.round(tu * 40), false);
+  }
   detail(f, () => {
     const n = Math.max(4, Math.round((u1 - u0) / 0.08));
     for (let i = 0; i < n; i++) f.box(f.b.s, u0 + 0.04 + ((i + 0.5) / n) * (u1 - u0 - 0.08), top - 0.075, v1 + 0.006, 0.014, 0.014, 0.004, i % 2 ? c.wc(rgb('#e08aa0')) : c.wc(rgb('#f2c14e')));
   });
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.006);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
   lantern(c, 0.07, v1 + 0.012, Y0 + 0.07);
 }
 
@@ -759,9 +901,9 @@ function buildCopenhagenYellowBrickFlats(lot: Lot): void {
   roofOver(c, u0 + 0.01, vf0 + 0.01, u1 - 0.01, v1 - 0.01, top, 0.13, tile, { kind: 'gable', ridgeU: true, overhang: 0.012, dormers: 3, chimney: true });
   // rear baghus wing along the left side
   const bw = Math.min(0.3, span * 0.4);
-  const bt = windowedBlock(f, u0, -hv * 0.8, u0 + bw, vf0, Y0, 3, blk(c, shade(yellow, 0.95), trim, tile, { winH: 0.05 }), c.seed + 9);
-  roofOver(c, u0 + 0.01, -hv * 0.8 + 0.01, u0 + bw - 0.01, vf0 - 0.01, bt, 0.07, tile, { kind: 'hip', overhang: 0.012 });
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.006);
+  const bt = windowedBlock(f, u0 + 0.014, -hv * 0.8, u0 + bw, vf0 - 0.016, Y0, 3, blk(c, shade(yellow, 0.95), trim, tile, { winH: 0.05 }), c.seed + 9);
+  roofOver(c, u0 + 0.024, -hv * 0.8 + 0.01, u0 + bw - 0.01, vf0 - 0.026, bt, 0.07, tile, { kind: 'hip', overhang: 0.012 });
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
   emitFrontageProp(f, u0 + 0.12, v1 + 0.075, Y0, 'rack');
   emitFrontageProp(f, u1 - 0.12, v1 + 0.075, Y0, 'rack');
   lantern(c, 0.07, v1 + 0.012, Y0 + 0.1);
@@ -823,7 +965,7 @@ function buildKhrushchyovkaPanelBlock(lot: Lot): void {
   const ent = Math.max(2, Math.round((u1 - u0) / 0.4));
   for (let i = 0; i < ent; i++) {
     const x = u0 + ((i + 0.5) / ent) * (u1 - u0);
-    f.rbox(f.b.s, x - 0.05, v1, x + 0.05, v1 + 0.04, Y0 + 0.09, 0.008, panel);
+    f.rbox(f.b.s, x - 0.05, v1 + 0.002, x + 0.05, v1 + 0.04, Y0 + 0.09, 0.008, panel);
     door(c, x, v1, Y0, 0.04, 0.075, c.wc(rgb('#4a5a6a')));
     for (let k = 1; k < fl; k++) balconyRow(f, x + 0.06, x + 0.14, v1 + 0.004, Y0 + k * FLOOR_H + 0.015, 0.03, shade(panel, 0.95), c.wc(rgb('#6aa0b0')), false);
     if (i === 0) lantern(c, x + 0.06, v1 + 0.012, Y0 + 0.08);
@@ -832,7 +974,7 @@ function buildKhrushchyovkaPanelBlock(lot: Lot): void {
     const nj = Math.max(6, Math.round((u1 - u0) / 0.12));
     for (let j = 1; j < nj; j++) {
       const x = u0 + (j / nj) * (u1 - u0);
-      f.rbox(f.b.s, x - 0.0015, v1, x + 0.0015, v1 + 0.005, Y0 + 0.03, fl * FLOOR_H - 0.03, seam);
+      f.rbox(f.b.s, x - 0.0015, v1 + 0.001, x + 0.0015, v1 + 0.005, Y0 + 0.03, fl * FLOOR_H - 0.03, seam);
     }
     // yard: sandpit, swing frame, laundry poles, benches, poplars
     const yv = hv * 0.62;
@@ -892,28 +1034,32 @@ function buildHabitatStackedCubes(lot: Lot): void {
   const conc = c.wc(rgb('#d0cbbd'));
   const white = c.wc(rgb('#f3f0e6'));
   const green = c.wc(rgb('#6ba04a'));
-  const s = 0.17 * Math.max(1, hu * 0.9);
+  const s = 0.17 * Math.max(1, hu * 1.25);
   const gap = 0.014;
   const n = Math.max(3, Math.floor((2 * hu * 0.86) / (s + gap)));
-  const m = Math.max(3, Math.floor((2 * hv * 0.8) / (s + gap)));
+  const m = Math.max(3, Math.floor((2 * hv * 0.72) / (s + gap)));
   const hc = s * 0.8;
   let idx = 0;
   for (let j = 0; j < m; j++) {
     for (let i = 0; i < n; i++) {
-      const x = ((i + 0.5) / n - 0.5) * (n * (s + gap)) ;
-      const z = ((j + 0.5) / m - 0.5) * (m * (s + gap)) - 0.0;
+      const x = ((i + 0.5) / n - 0.5) * (n * (s + gap));
+      const z = ((j + 0.5) / m - 0.5) * (m * (s + gap));
       const back = 1 - j / Math.max(1, m - 1);
       const mid = 1 - Math.abs(i - (n - 1) / 2) / Math.max(1, n / 2);
       const lvl = Math.max(1, Math.min(4, 1 + Math.round(back * 2 + mid * 0.8 + c.rr(10 + ((i * 7 + j * 3) % 30)) * 0.9 - 0.4)));
       for (let k = 0; k < lvl; k++) {
-        const sh = k % 2 ? Math.min(0.03, (hu * 0.86 - Math.abs(x) - s / 2 - 0.02)) : 0;
+        const sh = k % 2 ? Math.min(0.005, (hu * 0.86 - Math.abs(x) - s / 2 - 0.02)) : 0;
         const cx = x + (sh > 0 ? sh * (i % 2 ? 1 : -1) : 0);
         const y = Y0 + k * hc;
         const isTop = k === lvl - 1;
         f.rbox(f.b.s, cx - s / 2, z - s / 2, cx + s / 2, z + s / 2, y, hc, k % 2 ? white : conc, { top: green });
-        pane(c, cx, z + s / 2, 0, 1, -s * 0.3, s * 0.12, y + hc * 0.3, y + hc * 0.72, idx++);
-        pane(c, cx + s / 2, z, 1, 0, -s * 0.28, s * 0.28, y + hc * 0.3, y + hc * 0.72, idx++);
-        if (isTop) parapet(f, cx - s / 2, z - s / 2, cx + s / 2, z + s / 2, y + hc, 0.012, 0.008, white);
+        // one wide lit window on the street face stays in the far LOD; the side window and parapet are near-only
+        pane(c, cx, z + s / 2, 0, 1, -s * 0.34, s * 0.34, y + hc * 0.24, y + hc * 0.78, idx++);
+        const sideIdx = idx++;
+        detail(f, () => {
+          pane(c, cx + s / 2, z, 1, 0, -s * 0.3, s * 0.3, y + hc * 0.28, y + hc * 0.74, sideIdx);
+          if (isTop) parapet(f, cx - s / 2, z - s / 2, cx + s / 2, z + s / 2, y + hc, 0.012, 0.008, white);
+        });
       }
     }
   }
@@ -1215,6 +1361,7 @@ function buildColivingPixelTower(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#a5aa98')), 0, Y0);
   const white = c.wc(rgb('#f2f0ea'));
   const grey = c.wc(rgb('#b8bcc0'));
+  const roofDark = c.wc(rgb('#454b53'));
   const cols = [rgb('#f2a65a'), rgb('#5fb7a8'), rgb('#f2d36b'), rgb('#e8e6e0'), rgb('#c76f8a'), rgb('#7aa6d8')];
   const nm = 4 + (c.tall ? 1 : 0) + (c.big ? 1 : 0);
   const hw = hu * 0.45, hd = hv * 0.4;
@@ -1232,8 +1379,10 @@ function buildColivingPixelTower(lot: Lot): void {
     const o: Partial<BlockStyle> = { cornice: false, bands: false, wFrac: 0.7, winH: 0.06 };
     if (m === 0) Object.assign(o, { shop: true, awning: c.wc(rgb('#5fb7a8')) });
     y = windowedBlock(f, cu - w, cv - d, cu + w, cv + d, y, 2, blk(c, c.wc(cols[(m + Math.floor(c.rr(2) * 6)) % 6]), white, grey, o), c.seed + m * 11);
+    // dark membrane over every roof so no pale slab blows out at night
+    f.rbox(f.b.s, cu - w + 0.012, cv - d + 0.012, cu + w - 0.012, cv + d - 0.012, y + 0.002, 0.004, roofDark);
     if (m === nm - 1) {
-      parapet(f, cu - w, cv - d, cu + w, cv + d, y, 0.02, 0.012, white);
+      parapet(f, cu - w, cv - d, cu + w, cv + d, y, 0.02, 0.012, roofDark);
       glassBox(c, cu - w * 0.5, cv - d * 0.5, cu + w * 0.2, cv + d * 0.4, y, 0.06, rgb('#8fc4dc'), 77);
       for (let i = 0; i < 4; i++) f.box(f.b.m, cu + w * 0.45, y, cv - d * 0.6 + i * d * 0.35, 0.006, 0.04, 0.006, IRON);
       lantern(c, cu + w * 0.45, cv + d * 0.1, y + 0.04);

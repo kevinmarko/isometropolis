@@ -1757,6 +1757,6 @@ export function pickResidentialExpansionVariant(
   lot: Lot,
   d: VisualDistrict
 ): LotBuilder | null {
-  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t), lot.w, lot.h);
   return selectResidentialExpansionEntry(st, dx, dy, lot.era, d, lot.theme ?? 'auto_era', lot.r)?.fn ?? null;
 }

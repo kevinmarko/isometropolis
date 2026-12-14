@@ -73,6 +73,7 @@ const LEAF = rgb('#3f8a45');
 const LEAF_DK = rgb('#2c6a3a');
 const PALM_TRUNK = rgb('#8a6a48');
 const CONCRETE = rgb('#c2bcae');
+const TAR = rgb('#6a665f');
 const CONCRETE_DK = rgb('#8f897d');
 const SILVER = rgb('#b4bcc6');
 const ZINC = rgb('#9fb2c2');
@@ -356,7 +357,7 @@ function oldCar(f: Frame, u: number, v: number, col: RGB, alongU = true): void {
     const L = 0.1, W = 0.04;
     f.box(f.b.m, u, 0.012, v, alongU ? L : W, 0.02, alongU ? W : L, col, { top: shade(col, 1.08) });
     f.box(f.b.g, u + (alongU ? -0.004 : 0), 0.032, v + (alongU ? 0 : -0.004), alongU ? L * 0.46 : W * 0.88, 0.016, alongU ? W * 0.88 : L * 0.46, GLASS_DEEP, { top: WHITE });
-    f.box(f.b.m, u + (alongU ? -L * 0.46 : 0), 0.028, v + (alongU ? 0 : -L * 0.46), alongU ? 0.012 : W, 0.014, alongU ? W : 0.012, shade(col, 0.88));
+    f.box(f.b.m, u + (alongU ? -L * 0.46 : 0), 0.028, v + (alongU ? 0 : -L * 0.46), alongU ? 0.012 : W + 0.01, 0.014, alongU ? W + 0.01 : 0.012, shade(col, 0.88));
   });
 }
 
@@ -522,11 +523,12 @@ export function buildLatinOaxacaCasa(lot: Lot): void {
   const hw = c.bw * 0.86, hd = c.bd * 0.56, cv = -c.bd * 0.32;
   const y0 = 0.012, h = 0.25 * c.hs;
   const top = stack(c, () => rr(0, cv, hw, hd), y0, h, 2, PINK, GLASS, WARM_LIT, WHITE, { salt: 1 });
-  roofDeck(c, 0, cv, hw, hd, top, WHITE, CONCRETE);
-  f.box(f.b.s, hw * 0.32, top, cv - hd * 0.3, hw * 0.6, 0.075, hd * 0.8, c.wc(COBALT), { top: c.wc(WHITE) });
-  tinaco(f, hw * 0.32, top + 0.075, cv - hd * 0.3, 0.028);
+  tileRoof(c, -hw, cv - hd, hw, cv + hd, top + 0.002, 0.1 * c.hs, TILE_RED, 'gable', 0.03, false);
   const [fw, rw] = walls(0, cv, hw, hd);
   const rows = bandRows(y0, h, 2);
+  panel(f, fw.face, -hw + 0.012, hw - 0.012, top - 0.026, top - 0.01, COBALT, 0.0035);
+  panel(f, rw.face, -hd + 0.012 - cv, hd - 0.012 - cv, top - 0.026, top - 0.01, COBALT, 0.0035);
+  court(c, -c.bw * 0.7, cv + hd + 0.01, c.bw * 0.7, c.hv - 0.1, PAVER);
   dado(c, fw, y0, y0 + 0.04, MARIGOLD);
   dado(c, rw, y0, y0 + 0.04, MARIGOLD);
   shutterSet(c, fw, rows, COBALT);
@@ -631,11 +633,11 @@ export function buildLatinHavanaPersianasHouse(lot: Lot): void {
   const hw = c.bw * 0.84, hd = c.bd * 0.5, cv = -c.bd * 0.22;
   const y0 = 0.012, h = 0.26 * c.hs;
   const top = stack(c, () => rr(0, cv, hw, hd), y0, h, 2, MINT, GLASS, WARM_LIT, WHITE, { salt: 5 });
-  roofDeck(c, 0, cv, hw, hd, top, WHITE, TERRA, 0.026);
+  tileRoof(c, -hw, cv - hd, hw, cv + hd, top + 0.002, 0.08 * c.hs, TILE_RED, 'hip', 0.026);
   const [fw, rw] = walls(0, cv, hw, hd);
   const rows = bandRows(y0, h, 2);
-  louvres(c, fw, rows, GREEN);
-  louvres(c, rw, rows, GREEN);
+  louvres(c, fw, rows, GREEN, 2);
+  louvres(c, rw, rows, GREEN, 2);
   const fv = cv + hd;
   // portal: columns carrying a flat terrace with a balustrade
   court(c, -hw * 0.92, fv, hw * 0.92, fv + 0.12, STONE);
@@ -798,7 +800,7 @@ export function buildLatinHaciendaCourtyardVilla(lot: Lot): void {
   wings.forEach(([cu, cv, ww, dd], i) => {
     const top = stack(c, () => rr(cu, cv, ww, dd), y0, h, 2, i === 0 ? OCHRE : ADOBE, GLASS, WARM_LIT, STONE, { salt: 12 + i });
     tops.push(top);
-    tileRoof(c, cu - ww, cv - dd, cu + ww, cv + dd, top + 0.002, 0.06 * c.hs, TILE_RED, 'hip', 0.018);
+    tileRoof(c, cu - ww, cv - dd, cu + ww, cv + dd, top + 0.002, [0.078, 0.05, 0.062, 0.064][i] * c.hs, TILE_RED, 'hip', 0.018);
   });
   const [fw, rw] = walls(0, hd - t / 2, hw, t / 2);
   dado(c, fw, y0, y0 + 0.036, TERRA);
@@ -861,7 +863,12 @@ export function buildLatinHavanaPortales(lot: Lot): void {
   f.rbox(f.b.s, -gw, -gd, gw, gd, y0, gh, c.wc(PEACH), { top: c.wc(CREAM) });
   const yu = y0 + gh;
   const top = stack(c, () => rr(0, 0, hw, hd), yu, h, 4, AQUA, GLASS, WARM_LIT, WHITE, { salt: 20 });
-  roofDeck(c, 0, 0, hw, hd, top, WHITE, TERRA, 0.026);
+  roofDeck(c, 0, 0, hw, hd, top, PEACH, TAR, 0.03);
+  f.box(f.b.s, hw * 0.45, top, hd * 0.1, hw * 0.28, 0.07, hd * 0.3, c.wc(PEACH), { top: c.wc(WHITE) });
+  detail(f, () => {
+    for (let i = 0; i < 5; i++) f.box(f.b.s, -hw * 0.9 + i * hw * 0.2, top + 0.03, hd * 0.8, 0.01, 0.05, 0.01, c.wc(WOOD_DK));
+    bunting(f, -hw * 0.9, hd * 0.8, hw * 0.1, hd * 0.8, top + 0.075, 7, FLAGS, c.seed, 0.02, 0.012);
+  });
   tinaco(f, -hw * 0.5, top, -hd * 0.3, 0.03);
   tinaco(f, hw * 0.3, top, -hd * 0.45, 0.026);
   const [fw, rw] = walls(0, 0, hw, hd);
@@ -875,8 +882,16 @@ export function buildLatinHavanaPortales(lot: Lot): void {
     const m = Math.max(3, Math.round((hd * 2) / 0.17));
     for (let i = 1; i <= m; i++) f.cyl(f.b.s, hw - 0.035, y0, -hd + 0.03 + ((hd * 2 - 0.06) * i) / m, 0.015, colH, c.wc(WHITE), 8);
   });
-  shopGlass(c, { side: 0, plane: gd, half: gw }, -gw * 0.9, gw * 0.9, y0 + 0.014, y0 + 0.09);
-  shopGlass(c, { side: 1, plane: gw, half: gd }, -gd * 0.9, gd * 0.9, y0 + 0.014, y0 + 0.09);
+  const gf: Face = { side: 0, plane: gd, half: gw };
+  const gr: Face = { side: 1, plane: gw, half: gd };
+  const shade0 = rgb('#5a3d30');
+  for (let i = 0; i < 4; i++) {
+    const t = -gw * 0.75 + (gw * 1.5 * i) / 3;
+    archPanel(f, gf, t, y0 + 0.004, gw * 0.19, 0.05, c.wc(shade0), 0.004);
+  }
+  for (let i = 0; i < 3; i++) archPanel(f, gr, -gd * 0.6 + (gd * 1.2 * i) / 2, y0 + 0.004, gd * 0.2, 0.05, c.wc(shade0), 0.004);
+  shopGlass(c, gf, -gw * 0.9, gw * 0.9, y0 + 0.014, y0 + 0.04, 0.008);
+  shopGlass(c, gr, -gd * 0.9, gd * 0.9, y0 + 0.014, y0 + 0.04, 0.008);
   if (c.boarded) return;
   oldCar(f, -c.bw * 0.4, c.hv - 0.045, rgb('#4fb3d9'), true);
   lampAt(c, c.bw * 0.95, c.hv - 0.05, 0.14);
@@ -1049,7 +1064,7 @@ export function buildLatinCobaltCourtyardVilla(lot: Lot): void {
     f.box(f.b.s, 0, py + i * 0.03, -hd * 0.25, s * 2, 0.03, s * 1.7, c.wc(shade(CONCRETE_DK, 1.15 + i * 0.06)), { top: c.wc(shade(CONCRETE, 1 + i * 0.05)) });
   }
   // back wall
-  f.box(f.b.s, 0, 0.01, -hd + 0.03, (hw - t) * 2, 0.1, 0.03, c.wc(COBALT), { top: c.wc(WHITE) });
+  f.box(f.b.s, 0, 0.01, -hd + 0.03, (hw - t) * 2 - 0.03, 0.1, 0.03, c.wc(COBALT), { top: c.wc(WHITE) });
   if (c.boarded) return;
   cactus(f, -hw * 0.4, hd * 0.25, 0.1, 0.016);
   agave(f, hw * 0.4, hd * 0.2, 0.05, 0.016);
@@ -1313,23 +1328,23 @@ export function buildLatinTorreBBVA(lot: Lot): void {
   const cells = 5;
   const ch = th / cells;
   detail(f, () => {
-    const colr = c.wc(rgb('#aab6c4'));
+    const colr = c.wc(rgb('#f2f6fb'));
     for (let k = 0; k < cells; k++) {
       const ya = 0.02 + k * ch, yb = ya + ch;
       for (let i = 0; i < 3; i++) {
         const ua = -sw + (sw * 2 * i) / 3, ub = ua + (sw * 2) / 3;
-        emitStrut(f, f.b.m, [ua, ya, sd + 0.008], [ub, yb, sd + 0.008], 0.004, colr);
-        emitStrut(f, f.b.m, [ub, ya, sd + 0.008], [ua, yb, sd + 0.008], 0.004, colr);
+        emitStrut(f, f.b.m, [ua, ya, sd + 0.008], [ub, yb, sd + 0.008], 0.0075, colr);
+        emitStrut(f, f.b.m, [ub, ya, sd + 0.008], [ua, yb, sd + 0.008], 0.0075, colr);
       }
       for (let i = 0; i < 2; i++) {
         const va = sd - (sd * 2 * i) / 2, vb = va - sd;
-        emitStrut(f, f.b.m, [sw + 0.008, ya, va], [sw + 0.008, yb, vb], 0.004, colr);
-        emitStrut(f, f.b.m, [sw + 0.008, ya, vb], [sw + 0.008, yb, va], 0.004, colr);
+        emitStrut(f, f.b.m, [sw + 0.008, ya, va], [sw + 0.008, yb, vb], 0.0075, colr);
+        emitStrut(f, f.b.m, [sw + 0.008, ya, vb], [sw + 0.008, yb, va], 0.0075, colr);
       }
     }
   });
   const crown = stack(c, () => rr(0, 0, sw * 0.8, sd * 0.8), top + 0.002, 0.14 * hs, 2, SILVER, GLASS_DEEP, COOL_LIT, SILVER, { ...OFFICE, salt: 7 });
-  if (c.on) f.box(f.b.e, 0, crown, 0, sw * 0.9, 0.03, sd * 0.9, rgb('#bfe6ff'), { e: 2.6 });
+  if (c.on) f.box(f.b.g, 0, crown, 0, sw * 0.9, 0.03, sd * 0.9, dayGlassTint(GLASS_DEEP, COOL_LIT, true, 0.16), { e: 0.19 });
   else f.box(f.b.s, 0, crown, 0, sw * 0.9, 0.03, sd * 0.9, SILVER);
   bandedMast(c, 0, 0, crown + 0.03, 0.18 * hs, SILVER, WHITE, 3, 0.01);
   towerStreet(c);
@@ -1348,9 +1363,9 @@ export function buildLatinTorreMayor(lot: Lot): void {
   const ch = s * 0.16;
   const pw = Math.min(c.bw, s * 1.35), pd = Math.min(c.bd, s * 1.2);
   const y0 = stack(c, () => rr(0, 0, pw, pd), 0.012, 0.18 * hs, 2, SILVER, GLASS_TEAL, COOL_LIT, CONCRETE, { ...OFFICE, salt: 8 });
-  const y1 = stack(c, () => ringCut(0, 0, s * 0.74, s * 0.66, [ch, ch, ch, ch]), y0 + 0.002, 0.9 * hs, 9, GLASS_BRONZE, GLASS_TEAL, COOL_LIT, SILVER, { ...OFFICE, salt: 9 });
+  const y1 = stack(c, () => ringCut(0, 0, s * 0.74, s * 0.66, [ch, ch, ch, ch]), y0 + 0.002, 0.9 * hs, 9, rgb('#c3ccd2'), rgb('#5aa9b4'), COOL_LIT, SILVER, { ...OFFICE, salt: 9 });
   const band = stack(c, () => ringCut(0, 0, s * 0.76, s * 0.68, [ch, ch, ch, ch]), y1 + 0.002, 0.1 * hs, 2, SILVER, GLASS_DEEP, COOL_LIT, SILVER, { ...OFFICE, salt: 10 });
-  const y2 = stack(c, () => ringCut(0, 0, s * 0.5, s * 0.44, [ch * 0.7, ch * 0.7, ch * 0.7, ch * 0.7]), band + 0.002, 0.34 * hs, 4, SILVER, GLASS_TEAL, COOL_LIT, CONCRETE, { ...OFFICE, salt: 11 });
+  const y2 = stack(c, () => ringCut(0, 0, s * 0.5, s * 0.44, [ch * 0.7, ch * 0.7, ch * 0.7, ch * 0.7]), band + 0.002, 0.34 * hs, 4, rgb('#c3ccd2'), rgb('#5aa9b4'), COOL_LIT, CONCRETE, { ...OFFICE, salt: 11 });
   // notched crown: two asymmetric fins
   f.box(f.b.s, -s * 0.2, y2, -s * 0.05, s * 0.18, 0.14 * hs, s * 0.3, c.wc(SILVER), { top: c.wc(WHITE) });
   f.box(f.b.s, s * 0.22, y2, s * 0.05, s * 0.14, 0.07 * hs, s * 0.26, c.wc(SILVER), { top: c.wc(WHITE) });
@@ -1367,9 +1382,9 @@ export function buildLatinGranTorreSantiago(lot: Lot): void {
   const pw = c.bw * 0.96, pd = c.bd * 0.9;
   const py = stack(c, () => rr(0, 0, pw, pd), 0.012, 0.16 * hs, 2, SILVER, GLASS_BLUE, COOL_LIT, CONCRETE, { ...OFFICE, salt: 12 });
   const ch = s * 0.1;
-  const y1 = stack(c, () => ringCut(0, 0, s * 0.55, s * 0.5, [ch, ch, ch, ch]), py + 0.002, 1.55 * hs, 14, GLASS_DEEP, GLASS_BLUE, COOL_LIT, SILVER, { ...OFFICE, salt: 13 });
-  const y2 = stack(c, () => ringCut(0, 0, s * 0.4, s * 0.36, [ch, ch, ch, ch]), y1 + 0.002, 0.2 * hs, 2, GLASS_DEEP, GLASS_BLUE, COOL_LIT, SILVER, { ...OFFICE, salt: 14 });
-  const y3 = stack(c, () => rr(0, 0, s * 0.22, s * 0.2), y2 + 0.002, 0.1 * hs, 2, SILVER, GLASS_BLUE, COOL_LIT, WHITE, { ...OFFICE, salt: 15 });
+  const y1 = stack(c, () => ringCut(0, 0, s * 0.74, s * 0.66, [ch, ch, ch, ch]), py + 0.002, 1.55 * hs, 14, rgb('#6f9cc6'), rgb('#5b97cf'), COOL_LIT, SILVER, { office: false, masonry: false, salt: 13 });
+  const y2 = stack(c, () => ringCut(0, 0, s * 0.5, s * 0.46, [ch, ch, ch, ch]), y1 + 0.002, 0.2 * hs, 2, rgb('#6f9cc6'), rgb('#5b97cf'), COOL_LIT, SILVER, { office: false, masonry: false, salt: 14 });
+  const y3 = stack(c, () => rr(0, 0, s * 0.28, s * 0.26), y2 + 0.002, 0.1 * hs, 2, SILVER, GLASS_BLUE, COOL_LIT, WHITE, { ...OFFICE, salt: 15 });
   bandedMast(c, 0, 0, y3, 0.22 * hs, SILVER, RED, 4, 0.008);
   neonBoard(c, { side: 0, plane: pd, half: pw }, -pw * 0.35, pw * 0.35, 0.012 + 0.09 * hs, 0.012 + 0.14 * hs, COBALT, NEON_CYAN, 1.3);
   void f;
@@ -1383,11 +1398,11 @@ export function buildLatinTorreColpatria(lot: Lot): void {
   const s = tws(c), hs = c.hs;
   ground(c, PAVER);
   const pw = Math.min(c.bw, s * 1.25), pd = Math.min(c.bd, s * 1.1);
-  const y0 = stack(c, () => rr(0, 0, pw, pd), 0.012, 0.16 * hs, 2, rgb('#9a7458'), GLASS_BRONZE, AMBER_LIT, CONCRETE, { ...OFFICE, salt: 16 });
-  const y1 = stack(c, () => rr(0, 0, s * 0.54, s * 0.46), y0 + 0.002, 1.2 * hs, 11, rgb('#9a7458'), GLASS_BRONZE, AMBER_LIT, CONCRETE, { ...OFFICE, salt: 17 });
-  const y2 = stack(c, () => rr(0, 0, s * 0.46, s * 0.4), y1 + 0.002, 0.2 * hs, 3, rgb('#b08a6a'), GLASS_BRONZE, AMBER_LIT, WHITE, { ...OFFICE, salt: 18 });
+  const y0 = stack(c, () => rr(0, 0, pw, pd), 0.012, 0.16 * hs, 2, rgb('#c9a07c'), rgb('#9fa6a8'), AMBER_LIT, CONCRETE, { ...OFFICE, salt: 16 });
+  const y1 = stack(c, () => rr(0, 0, s * 0.68, s * 0.58), y0 + 0.002, 1.2 * hs, 11, rgb('#c9a07c'), rgb('#9fa6a8'), AMBER_LIT, CONCRETE, { ...OFFICE, salt: 17 });
+  const y2 = stack(c, () => rr(0, 0, s * 0.6, s * 0.52), y1 + 0.002, 0.2 * hs, 3, rgb('#d8b08c'), rgb('#9fa6a8'), AMBER_LIT, WHITE, { ...OFFICE, salt: 18 });
   const leds = [NEON_CYAN, NEON_PINK, NEON_GOLD, rgb('#8cff7a')];
-  const cw = s * 0.46, cd = s * 0.4;
+  const cw = s * 0.6, cd = s * 0.52;
   for (let i = 0; i < 4; i++) {
     const u = -cw * 0.75 + i * cw * 0.5;
     const col = leds[(i + c.seed) % 4];
@@ -1449,16 +1464,16 @@ export function buildLatinBriseSoleilTower(lot: Lot): void {
   const { f } = c;
   const s = tws(c), hs = c.hs;
   ground(c, PAVER);
-  const w = s * 0.78, d = s * 0.42;
+  const w = Math.min(c.bw, s * 1.05), d = s * 0.5;
   const gy = 0.012 + 0.12;
   detail(f, () => {
     for (let i = 0; i < 4; i++) f.cyl(f.b.s, -w * 0.8 + (w * 1.6 * i) / 3, 0.012, d * 0.6, 0.016, 0.12, c.wc(CONCRETE), 8);
   });
   f.rbox(f.b.s, -w * 0.5, -d * 0.6, w * 0.5, d * 0.2, 0.012, 0.12, c.wc(shade(CONCRETE, 0.9)), { top: c.wc(CONCRETE) });
-  const top = stack(c, () => rr(0, 0, w, d), gy, 1.02 * hs, 9, rgb('#d9a77a'), GLASS_TEAL, COOL_LIT, CONCRETE, { office: true, masonry: true, salt: 26 });
+  const top = stack(c, () => rr(0, 0, w, d), gy, 1.02 * hs, 9, rgb('#f0d8b4'), rgb('#6aa6ae'), AMBER_LIT, CONCRETE, { office: false, masonry: true, salt: 26 });
   detail(f, () => {
     const n = Math.max(6, Math.round((w * 2) / 0.07));
-    for (let i = 0; i <= n; i++) f.box(f.b.s, -w + 0.01 + ((w * 2 - 0.02) * i) / n, gy, d + 0.02, 0.012, 1.0 * hs, 0.04, c.wc(rgb('#cf8f5f')), { top: c.wc(CONCRETE) });
+    for (let i = 0; i <= n; i++) f.box(f.b.s, -w + 0.01 + ((w * 2 - 0.02) * i) / n, gy, d + 0.02, 0.012, 1.0 * hs, 0.04, c.wc(rgb('#e8c08e')), { top: c.wc(CONCRETE) });
   });
   // end wall tile mural
   const rf = { side: 1, plane: w, half: d } as const;
@@ -1554,12 +1569,13 @@ export function buildLatinKavanagh(lot: Lot): void {
   ];
   let y = 0.012;
   steps.forEach(([wk, dk, hk, b], i) => {
-    y = stack(c, () => ringCut(0, 0, s * wk, s * dk, [ch, 0, 0, ch]), y, hk * hs, b, WHITE, GLASS, WARM_LIT, WHITE, { salt: 33 + i, masonry: false });
+    y = stack(c, () => ringCut(0, 0, s * wk, s * dk, [ch, 0, 0, ch]), y, hk * hs, b, rgb('#f0c4a0'), GLASS_TEAL, WARM_LIT, TURQ, { salt: 33 + i, masonry: false });
     f.box(f.b.s, 0, y, s * dk * 0.98, s * wk * 1.7, 0.02, 0.02, c.wc(LEAF), { top: c.wc(shade(LEAF, 1.2)) });
     y += 0.004;
   });
-  f.box(f.b.s, 0, y, 0, s * 0.22, 0.12 * hs, s * 0.2, c.wc(CREAM), { top: c.wc(WHITE) });
-  emitSpireBeacon(f, 0, 0, y + 0.12 * hs, 0.012, 0.07, c.on, RED_BEACON);
+  f.cyl(f.b.s, 0, y, 0, s * 0.2, 0.07 * hs, c.wc(rgb('#f6dcc4')), 12, s * 0.2, c.wc(TURQ));
+  f.dome(f.b.s, 0, y + 0.07 * hs, 0, s * 0.19, c.wc(COPPER), 12, 4, 1.1);
+  emitSpireBeacon(f, 0, 0, y + 0.07 * hs + s * 0.19 * 1.05, 0.012, 0.07, c.on, RED_BEACON);
   towerStreet(c);
 }
 
@@ -1623,7 +1639,7 @@ export function buildLatinColonnadeBankTower(lot: Lot): void {
   const y1 = stack(c, () => rr(0, 0, w, d), 0.012, 0.3 * hs, 3, STONE, GLASS, WARM_LIT, CREAM, { salt: 44 });
   const cn = 7;
   for (let i = 0; i < cn; i++) f.cyl(f.b.s, -w * 0.88 + (w * 1.76 * i) / (cn - 1), 0.012, d + 0.05, 0.02, 0.28 * hs, c.wc(WHITE), 8, 0.018, c.wc(WHITE));
-  f.box(f.b.s, 0, 0.012 + 0.28 * hs, d + 0.04, w * 2, 0.025, 0.1, c.wc(WHITE), { top: c.wc(CREAM) });
+  f.box(f.b.s, 0, 0.012 + 0.28 * hs, d + 0.04, w * 2 + 0.03, 0.025, 0.1, c.wc(WHITE), { top: c.wc(CREAM) });
   const y2 = stack(c, () => rr(0, 0, w * 0.78, d * 0.78), y1 + 0.002, 0.8 * hs, 7, rgb('#e4d6b4'), GLASS, WARM_LIT, STONE, { salt: 45 });
   const y3 = stack(c, () => rr(0, 0, w * 0.5, d * 0.5), y2 + 0.002, 0.2 * hs, 2, STONE, GLASS, WARM_LIT, CREAM, { salt: 46 });
   detail(f, () => {

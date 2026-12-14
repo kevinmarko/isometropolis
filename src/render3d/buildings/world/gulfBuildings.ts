@@ -74,6 +74,8 @@ const CHAMPAGNE = rgb('#ddd0b0');
 const BRONZE = rgb('#b98f5a');
 const CONCRETE = rgb('#d6d0c2');
 const WATER = rgb('#4fb7cf');
+const POOL_GLOW = rgb('#157f95');
+const DIAMOND = rgb('#8fc4e0');
 const SAIL_WHITE = rgb('#f4f1ea');
 const GRASS = rgb('#6db35a');
 const ROOF_PALE = rgb('#d9ccb0');
@@ -382,6 +384,17 @@ export function buildGulfBastakiya(lot: Lot): void {
     f.cyl(sb, hw * 0.45, 0.0125, vB + (vF - vB) * 0.5, 0.035, 0.035, SAND_DK, 8, 0.035, WATER);
   });
   lamp(f, hw * 0.15, 0.0125, vF - 0.06, m.on, 0.09);
+  // second, shorter barjeel and a shaded arcade along the courtyard side of the house
+  windTower(f, -hw + 0.13, vB - 0.13, 0.1, top, 0.09 * k, SAND_LT, TURQ_DK);
+  const ay = 0.01 + 0.11 * k;
+  f.rbox(sb, -hw + 0.03, vB + 0.005, hw - 0.03, vB + 0.06, ay, 0.014, TEAK, { top: TEAK_DK });
+  detail(f, () => {
+    const nC = 4;
+    for (let i = 0; i <= nC; i++) f.box(sb, -hw + 0.04 + ((hw * 2 - 0.08) * i) / nC, 0.0125, vB + 0.05, 0.012, ay - 0.0125, 0.012, WHITEWASH);
+    for (let i = 0; i < 6; i++) f.box(sb, -hw + 0.06 + ((hw * 2 - 0.12) * i) / 5, ay + 0.014, vB + 0.032, 0.01, 0.008, 0.06, TEAK);
+  });
+  palm(f, hw * 0.55, vB + (vF - vB) * 0.72, 0.12 * k, 31, 0.0125);
+  if (lot.hu > 0.9) palm(f, -hw * 0.1, vB + (vF - vB) * 0.8, 0.1 * k, 32, 0.0125);
 }
 
 // Muharraq pearl-merchant house (Manama, Bahrain Pearling Path): coral-stone block with timber oriels and a crenellated roof.
@@ -409,6 +422,16 @@ export function buildGulfMuharraqCoral(lot: Lot): void {
   });
   palm(f, hw + 0.0, hd + 0.06, 0.13 * k, 2);
   lamp(f, -hw * 0.05, 0.01, hd + 0.05, m.on, 0.09);
+  // coral-block courses: alternating pale and dark bands, a stepped second volume and a terrace pergola
+  for (const [by, bc] of [[0.01 + 0.04 * k, SAND_LT], [0.01 + 0.085 * k, CORAL], [0.01 + 0.19 * k, CORAL_DK]] as Array<[number, RGB]>) {
+    f.rbox(sb, -hw - 0.004, -hd - 0.004, hw + 0.004, hd + 0.004, by, 0.01, bc);
+  }
+  const tw = masonryBody(f, m, () => rectRing(-hw * 0.55, -hd * 0.6, hw * 0.1, hd * 0.5), top, 0.1 * k, 2, CORAL, WIN_DARK, SAND_LT, 12);
+  roofParapet(f, -hw * 0.55, -hd * 0.6, hw * 0.1, hd * 0.5, tw, 0.02, SAND_LT);
+  detail(f, () => {
+    for (const [pu, pv] of [[hw * 0.3, hd * 0.0], [hw * 0.85, hd * 0.0], [hw * 0.3, hd * 0.7], [hw * 0.85, hd * 0.7]]) f.box(sb, pu, top, pv, 0.012, 0.07, 0.012, TEAK_DK);
+    f.rbox(sb, hw * 0.25, -0.02, hw * 0.9, hd * 0.75, top + 0.07, 0.01, THATCH);
+  });
 }
 
 // Omani fortified house (Muscat / Nizwa vernacular): whitewashed block, round crenellated corner tower, studded gate.
@@ -476,8 +499,25 @@ export function buildGulfNajdiMud(lot: Lot): void {
   for (const [cu, cv] of [[-hw, vc - hd], [hw, vc - hd], [-hw, vc + hd], [hw, vc + hd]]) {
     const ox = cu < 0 ? 0.03 : -0.03;
     const oz = cv < vc ? 0.03 : -0.03;
-    f.hip(sb, cu + ox, top + 0.034, cv + oz, 0.06, 0.06, 0.05, MUD_DK);
+    const tcu = cu + ox * 0.92;
+    const tcv = cv + oz * 0.92;
+    emitLoft(f, sb, rotRect(tcu, tcv, 0.034, 0.034), rotRect(tcu, tcv, 0.02, 0.02), top + 0.034, top + 0.15 * k, MUD_DK, MUD_LT, 0, true);
+    detail(f, () => {
+      f.box(sb, tcu, top + 0.034 + 0.03, tcv + (oz > 0 ? 0.034 : -0.034) * 0.0, 0.012, 0.02, 0.012, SLOT);
+    });
   }
+  detail(f, () => {
+    // triangular window cut-outs on the right wall and a lower frieze on the front
+    for (let i = 0; i < 4; i++) {
+      const t = -hd + ((i + 0.5) * hd * 2) / 4;
+      gableTri(f, rt, t - 0.018, t + 0.018, 0.01 + 0.06 * k, 0.034, SLOT, OFF * 2);
+    }
+    const nT = Math.max(3, Math.round((hw * 2) / 0.1));
+    for (let i = 0; i < nT; i++) {
+      const t = -hw + ((i + 0.5) * hw * 2) / nT;
+      gableTri(f, fr, t - 0.016, t + 0.016, 0.01 + 0.06 * k, 0.03, SLOT, OFF * 2);
+    }
+  });
   // single-storey wing with a walled yard
   const wu0 = -hw;
   const wu1 = hw;
@@ -545,7 +585,7 @@ export function buildGulfCoffeeMajlis(lot: Lot): void {
   const top = masonryBody(f, m, () => rectRing(-hw, vA, hw, vB), 0.01, 0.2 * k, 2, SAND, WIN_TEAL, SAND_LT, 51);
   f.rbox(sb, -hw - 0.006, vA - 0.006, hw + 0.006, vB + 0.006, top - 0.044, 0.016, TURQ);
   roofParapet(f, -hw, vA, hw, vB, top, 0.024, SAND_LT);
-  domeAt(f, -hw * 0.35, (vA + vB) / 2, top, 0.075 * k, SAND_LT, TURQ_DK, 0.04);
+  domeAt(f, -hw * 0.4, (vA + vB) / 2, top, 0.115 * k, SAND_LT, TURQ_DK, 0.05);
   // porch: flat slab on slim columns with pointed-arch bays behind
   const pv1 = m.v1 - 0.045;
   const pv0 = vB + 0.01;
@@ -575,6 +615,17 @@ export function buildGulfCoffeeMajlis(lot: Lot): void {
   }
   f.dome(sb, du, sy + 0.068, dv, 0.014, GOLD_DK, 6, 2, 1);
   palm(f, -hw - 0.0, pv1 - 0.03, 0.13 * k, 7);
+  // roof majlis tent on posts, rug and a water tank
+  const tu = hw * 0.55;
+  const tv = (vA + vB) / 2;
+  detail(f, () => {
+    for (const [pu, pv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) f.box(sb, tu + pu * hw * 0.3, top, tv + pv * (vB - vA) * 0.3, 0.012, 0.08 * k, 0.012, TEAK_DK);
+    f.flat(sb, tu - hw * 0.28, tv - (vB - vA) * 0.28, tu + hw * 0.28, tv + (vB - vA) * 0.28, top + 0.0015, TERRA);
+  });
+  f.hip(sb, tu, top + 0.08 * k, tv, hw * 0.7, (vB - vA) * 0.7, 0.07 * k, TURQ);
+  roofKit(f, -hw * 0.7, vB - 0.1, top, 3);
+  // second forecourt palm
+  if (lot.hu > 0.9) palm(f, hw, pv1 - 0.03, 0.12 * k, 8);
 }
 
 // Mashrabiya courtyard townhouse (Al Fahidi / Deira old town, Dubai): timber oriels, turquoise shutters, roof pergola.
@@ -644,7 +695,7 @@ export function buildGulfPalmVilla(lot: Lot): void {
   const pz1 = gv1 - (gv1 - gv0) * 0.2;
   f.rbox(sb, -pw, pz0, pw, pz1, 0.0, 0.02, STEEL, { top: STEEL });
   const wy = 0.0225;
-  if (m.on) f.flat(f.b.e, -pw + 0.012, pz0 + 0.012, pw - 0.012, pz1 - 0.012, wy, WATER, 2.6);
+  if (m.on) f.flat(f.b.e, -pw + 0.012, pz0 + 0.012, pw - 0.012, pz1 - 0.012, wy, POOL_GLOW, 2.5);
   else f.flat(sb, -pw + 0.012, pz0 + 0.012, pw - 0.012, pz1 - 0.012, wy, shade(WATER, 0.9));
   palm(f, -hw + 0.04, gv0 + 0.05, 0.16 * k, 9, 0.0125);
   palm(f, hw - 0.04, gv0 + 0.08, 0.14 * k, 10, 0.0125);
@@ -778,9 +829,9 @@ export function buildGulfDohaScreenBlock(lot: Lot): void {
     const v = -hd + (hd * 2 * i) / nR;
     f.box(sb, hw + so, sy0, v, 0.014, sy1 - sy0, 0.012, TURQ_DK, { top: TURQ });
   }
-  f.rbox(sb, -hw - 0.01, hd + so - 0.012, hw + so + 0.01, hd + so + 0.012, sy1, 0.022, WHITEWASH, { top: SAND_LT });
+  f.rbox(sb, -hw - 0.01, hd + so - 0.012, hw + so + 0.017, hd + so + 0.012, sy1, 0.022, WHITEWASH, { top: SAND_LT });
   f.rbox(sb, hw + so - 0.012, -hd - 0.01, hw + so + 0.012, hd + so - 0.012, sy1, 0.022, WHITEWASH, { top: SAND_LT });
-  f.rbox(sb, -hw - 0.01, hd + so - 0.012, hw + so + 0.01, hd + so + 0.012, sy0 - 0.022, 0.022, WHITEWASH, { top: SAND_LT });
+  f.rbox(sb, -hw - 0.01, hd + so - 0.012, hw + so + 0.017, hd + so + 0.012, sy0 - 0.022, 0.022, WHITEWASH, { top: SAND_LT });
   detail(f, () => {
     // diagonal lattice across the front screen
     const bandsN = 5;
@@ -901,7 +952,7 @@ export function buildGulfArabicCompound(lot: Lot): void {
   const pc = Math.min(cw * 0.7, 0.2);
   for (const c of [-pc, -pc / 3, pc / 3, pc]) f.cyl(sb, c, 0.01, vB + 0.07, 0.014, 0.21 * k, WHITEWASH, 8, 0.014, SAND_LT);
   f.rbox(sb, -pc - 0.04, vB + 0.02, pc + 0.04, vB + 0.1, 0.01 + 0.21 * k, 0.02, SAND_LT);
-  f.prismU(sb, -pc - 0.04, pc + 0.04, vB + 0.02, vB + 0.1, 0.01 + 0.23 * k, 0.07, WHITEWASH, SAND);
+  f.prismU(sb, -pc - 0.05, pc + 0.05, vB + 0.02, vB + 0.11, 0.01 + 0.23 * k + 0.004, 0.07, WHITEWASH, SAND);
   door(f, { side: 0, plane: vB, half: cw }, 0, 0.01, 0.07, 0.12, TEAK_DK, GOLD_DK, true);
   // domed majlis pavilion on the left
   const pu0 = -hw;
@@ -924,7 +975,7 @@ export function buildGulfArabicCompound(lot: Lot): void {
   // fountain circle
   const fc = (vB + 0.1 + vF - 0.03) / 2;
   f.cyl(sb, 0, 0.0125, fc, 0.05, 0.025, STEEL, 12, 0.05, STEEL);
-  if (m.on) f.cyl(f.b.e, 0, 0.0375, fc, 0.042, 0.003, WATER, 12, 0.042, WATER, 2.6);
+  if (m.on) f.cyl(f.b.e, 0, 0.0375, fc, 0.042, 0.003, POOL_GLOW, 12, 0.042, POOL_GLOW, 2.5);
   else f.cyl(sb, 0, 0.0375, fc, 0.042, 0.003, WATER, 12, 0.042, WATER);
   palm(f, -hw + 0.06, vF - 0.1, 0.16 * k, 14, 0.01);
   palm(f, hw - 0.06, vF - 0.1, 0.14 * k, 15, 0.01);
@@ -953,14 +1004,14 @@ export function buildGulfSouqWaqif(lot: Lot): void {
     const nB = 5;
     for (let i = 0; i < nB; i++) {
       const v = vA + 0.04 + ((vF - vA - 0.08) * i) / (nB - 1);
-      f.box(sb, -g + 0.006, 0.01 + 0.2 * k, v, 0.012, 0.014, 0.014, TRUNK);
-      f.box(sb, g - 0.006, 0.01 + 0.15 * k, v, 0.012, 0.014, 0.014, TRUNK);
+      f.box(sb, -g + 0.007, 0.01 + 0.2 * k, v, 0.01, 0.014, 0.014, TRUNK);
+      f.box(sb, g - 0.007, 0.01 + 0.15 * k, v, 0.01, 0.014, 0.014, TRUNK);
     }
   });
   // alley canopy: cross beams and slats, lanterns, lit shopfront strips
   const cy = 0.01 + 0.24 * k;
-  f.rbox(sb, -g, vA + m.d * 0.3, g, vF, cy, 0.012, TEAK, { top: TEAK });
-  detail(f, () => slatCanopy(f, -g, g, vA + m.d * 0.3, vF, cy + 0.012, 5, TEAK_DK));
+  f.rbox(sb, -g, vA + m.d * 0.3, g, vF - 0.025, cy, 0.012, TEAK, { top: TEAK });
+  detail(f, () => slatCanopy(f, -g + 0.01, g - 0.01, vA + m.d * 0.3, vF - 0.025, cy + 0.012, 5, TEAK_DK));
   for (let i = 0; i < 3; i++) {
     const v = vA + m.d * 0.3 + 0.07 + i * ((vF - vA - m.d * 0.3 - 0.14) / 2);
     lantern(f, m, 0, v, cy - 0.05, 0.03, i % 2 === 0 ? LED_GOLD : TURQ);
@@ -1156,7 +1207,7 @@ export function buildGulfDomedBank(lot: Lot): void {
   const pv1 = hd + 0.11;
   f.rbox(sb, -0.19, hd, 0.19, pv1, 0.01 + 0.17 * k, 0.02, SAND_LT, { top: SAND_DK });
   for (const c of [-0.17, -0.057, 0.057, 0.17]) f.cyl(sb, c, 0.01, pv1 - 0.02, 0.014, 0.17 * k, WHITEWASH, 8, 0.014, SAND_LT);
-  f.prismU(sb, -0.19, 0.19, hd, pv1, 0.01 + 0.19 * k, 0.06, SAND_LT, SAND);
+  f.prismU(sb, -0.2, 0.2, hd, pv1 + 0.01, 0.01 + 0.19 * k + 0.004, 0.06, SAND_LT, SAND);
   door(f, fr, 0, 0.01, 0.1, 0.12, TEAK_DK, GOLD_DK, true);
   if (m.on) f.box(f.b.e, 0, 0.01 + 0.215 * k, pv1 + 0.004, 0.16, 0.024, 0.006, LED_GOLD, { e: 1.2 });
   else f.box(sb, 0, 0.01 + 0.215 * k, pv1 + 0.004, 0.16, 0.024, 0.006, GOLD_DK);
@@ -1298,7 +1349,7 @@ export function buildGulfAlBahar(lot: Lot): void {
       }
     });
     mast(f, m, cu, cv, body, 0.015, 0.16);
-    glowLoft(f, m, regularRing(12, r * 0.92, r * 0.92, 0, cu, cv), regularRing(12, r * 0.92, r * 0.92, 0, cu, cv), body - 0.001, body + 0.03, LED_GOLD, 1.2, true);
+    glowLoft(f, m, regularRing(12, r * 0.92, r * 0.92, 0, cu, cv), regularRing(12, r * 0.92, r * 0.92, 0, cu, cv), body - 0.001, body + 0.03, LED_GOLD, 1.0, false);
   });
 }
 
@@ -1362,7 +1413,7 @@ export function buildGulfDohaTower(lot: Lot): void {
   const r = hu * 0.34;
   const H = 1.62 * tk;
   const n = 16;
-  const top = towerBody(f, m, () => regularRing(n, r, r, 0), 0.01, H, 14, SAND_LT, GLASS_GOLD, 281, { lit: WARM_LIT });
+  const top = towerBody(f, m, () => regularRing(n, r, r, 0), 0.01, H, 14, SAND_LT, DIAMOND, 281, { lit: COOL_LIT });
   for (let b = 0; b < 6; b++) {
     const y = 0.01 + (H * (b + 1)) / 7;
     emitLoft(f, f.b.s, regularRing(n, r + 0.03, r + 0.03, 0), regularRing(n, r + 0.03, r + 0.03, 0), y, y + 0.024, BRONZE, shade(BRONZE, 1.15), 0, false);
@@ -1398,28 +1449,32 @@ export function buildGulfKingdomCentre(lot: Lot): void {
   const tk = towerK(lot);
   const hu = Math.min(lot.hu, 1.5);
   plaza(f, lot, m, 7);
-  const hw = hu * 0.5;
-  const hd = hu * 0.2;
-  const lowH = 1.1 * tk;
-  let y = towerBody(f, m, () => rectRing(-hw, -hd, hw, hd), 0.01, lowH, 11, STEEL, GLASS_SKY, 291);
-  const steps = 4;
-  const stepH = 0.16 * tk;
-  const bridgeY = y;
-  const legTops: number[] = [];
+  const hw = hu * 0.52;
+  const hd = hu * 0.19;
+  const lowH = 0.55 * tk;
+  let y = towerBody(f, m, () => rectRing(-hw, -hd, hw, hd), 0.01, lowH, 5, STEEL, GLASS_SKY, 291);
+  // two legs frame a through-opening that widens toward the top (the parabolic arch)
+  const steps = 5;
+  const stepH = 0.23 * tk;
+  const gaps = [0.36, 0.4, 0.46, 0.55, 0.68];
+  let bridgeY = y;
+  let topL = y;
+  let topR = y;
   for (let s = 0; s < steps; s++) {
-    const g = hw * (0.2 + 0.17 * s);
-    const topL = towerBody(f, m, () => rectRing(-hw, -hd, -g, hd), y, stepH, 2, STEEL, GLASS_SKY, 292 + s * 2);
-    const topR = towerBody(f, m, () => rectRing(g, -hd, hw, hd), y, stepH, 2, STEEL, GLASS_SKY, 293 + s * 2);
+    const g = hw * gaps[s];
+    topL = towerBody(f, m, () => rectRing(-hw, -hd, -g, hd), y, stepH, 2, STEEL, GLASS_SKY, 292 + s * 2);
+    topR = towerBody(f, m, () => rectRing(g, -hd, hw, hd), y, stepH, 2, STEEL, GLASS_SKY, 293 + s * 2);
     y = topL;
-    if (s === steps - 1) legTops.push(topL, topR);
+    if (s === 3) bridgeY = y;
   }
-  // sky deck across the lowest part of the opening
-  const g0 = hw * 0.2;
-  f.rbox(f.b.s, -g0 - 0.01, -hd * 0.8, g0 + 0.01, hd * 0.8, bridgeY - 0.002, 0.07, STEEL_DK, { top: STEEL });
-  f.rbox(f.b.s, -g0, -hd * 0.8 - 0.004, g0, hd * 0.8 + 0.004, bridgeY + 0.014, 0.034, GLASS_SKY);
-  glowLoft(f, m, rectRing(-g0, -hd * 0.8, g0, hd * 0.8), rectRing(-g0, -hd * 0.8, g0, hd * 0.8), bridgeY + 0.07, bridgeY + 0.082, LED_MAGENTA, 1.3, false);
-  mast(f, m, -hw * 0.6, 0, legTops[0], 0.01, 0.16);
-  mast(f, m, hw * 0.6, 0, legTops[1] + 0.0, 0.01, 0.12);
+  // sky-bridge bar spanning the opening between the legs, with a lit underside strip
+  const g3 = hw * gaps[3];
+  f.rbox(f.b.s, -g3 - 0.012, -hd * 0.85, g3 + 0.012, hd * 0.85, bridgeY - 0.05, 0.09, STEEL_DK, { top: STEEL });
+  f.rbox(f.b.g, -g3 + 0.0, -hd * 0.85 - 0.006, g3 - 0.0, hd * 0.85 + 0.006, bridgeY - 0.035, 0.05, GLASS_SKY);
+  if (m.on) f.box(f.b.e, 0, bridgeY - 0.056, 0, g3 * 2, 0.006, hd * 1.7, LED_MAGENTA, { e: 1.3 });
+  else f.box(f.b.s, 0, bridgeY - 0.056, 0, g3 * 2, 0.006, hd * 1.7, TILE_BLUE);
+  mast(f, m, -hw * 0.8, 0, topL, 0.01, 0.16);
+  mast(f, m, hw * 0.8, 0, topR, 0.01, 0.12);
 }
 
 // Al Faisaliah Tower (Riyadh): tapering faceted shaft carrying a golden glass globe and a spire.
@@ -1538,12 +1593,12 @@ export function buildGulfPrincess(lot: Lot): void {
   const tk = towerK(lot);
   const hu = Math.min(lot.hu, 1.5);
   plaza(f, lot, m, 12);
-  const hw = hu * 0.27;
-  const hd = hu * 0.27;
-  let y = towerBody(f, m, () => chamfered(hw, hd, hw * 0.28), 0.01, 1.36 * tk, 14, BRONZE, GLASS_GOLD, 341, { lit: WARM_LIT, office: false });
+  const hw = hu * 0.34;
+  const hd = hu * 0.3;
+  let y = towerBody(f, m, () => chamfered(hw, hd, hw * 0.28), 0.01, 1.36 * tk, 14, CHAMPAGNE, GLASS_SILVER, 341, { lit: WARM_LIT });
   for (let i = 1; i <= 3; i++) {
     const s = 1 - 0.18 * i;
-    y = towerBody(f, m, () => chamfered(hw * s, hd * s, hw * 0.28 * s), y, 0.14 * tk, 2, BRONZE, GLASS_GOLD, 345 + i, { lit: WARM_LIT, office: false });
+    y = towerBody(f, m, () => chamfered(hw * s, hd * s, hw * 0.28 * s), y, 0.14 * tk, 2, CHAMPAGNE, GLASS_SILVER, 345 + i, { lit: WARM_LIT });
   }
   f.cyl(f.b.m, 0, y, 0, hw * 0.12, 0.1 * tk, STEEL, 8, hw * 0.05);
   mast(f, m, 0, 0, y + 0.1 * tk, hw * 0.05, 0.34 * tk);
@@ -1574,15 +1629,20 @@ export function buildGulfAlmas(lot: Lot): void {
   const tk = towerK(lot);
   const hu = Math.min(lot.hu, 1.5);
   plaza(f, lot, m, 14);
-  const ru = hu * 0.34;
-  const rv = hu * 0.26;
-  const H = 1.08 * tk;
-  const top = towerBody(f, m, () => regularRing(6, ru, rv, 0), 0.01, H, 11, BRONZE, GLASS_GOLD, 361);
+  const ru = hu * 0.42;
+  const rv = hu * 0.33;
+  const H = 1.2 * tk;
+  const top = towerBody(f, m, () => regularRing(6, ru, rv, 0), 0.01, H, 12, STEEL, DIAMOND, 361);
   const crownTop = regularRing(6, ru * 0.5, rv * 0.5, 0, ru * 0.12, 0);
-  emitLoft(f, f.b.s, regularRing(6, ru, rv, 0), crownTop, top, top + 0.15 * tk, GOLD_DK, GOLD, 0, true);
+  emitLoft(f, f.b.s, regularRing(6, ru, rv, 0), crownTop, top, top + 0.15 * tk, SAND_LT, GOLD, 0, true);
   emitLoft(f, f.b.s, crownTop, regularRing(6, ru * 0.12, rv * 0.12, 0, ru * 0.2, 0), top + 0.15 * tk, top + 0.26 * tk, GOLD, SAND_LT, 0, true);
   glowLoft(f, m, regularRing(6, ru * 1.01, rv * 1.01, 0), regularRing(6, ru * 1.01, rv * 1.01, 0), top - 0.05, top - 0.02, LED_GOLD, 1.2, false);
   mast(f, m, ru * 0.2, 0, top + 0.26 * tk, 0.011, 0.14);
+  // prism facet ribs up the six corners
+  const rib = regularRing(6, ru, rv, 0);
+  for (const [px, pz] of rib) {
+    f.box(f.b.s, px * 1.012, 0.01, pz * 1.012, 0.02, H, 0.02, GOLD, { top: GOLD });
+  }
 }
 
 // Museum of the Future (Dubai): an elliptical steel torus on a green mound, its facade cut by lit calligraphy slits.
@@ -1616,18 +1676,20 @@ export function buildGulfFutureTorus(lot: Lot): void {
     f.quad(sb, [ou0, oy0, d], [ou1, oy1, d], [iu1, iy1, d], [iu0, iy0, d], shade(col, sh));
     f.quad(sb, [iu0, iy0, -d], [iu1, iy1, -d], [ou1, oy1, -d], [ou0, oy0, -d], shade(col, 0.82 * sh));
     f.quad(sb, [ou0, oy0, -d], [ou1, oy1, -d], [ou1, oy1, d], [ou0, oy0, d], shade(STEEL_DK, 1.15 * sh));
-    f.quad(sb, [iu0, iy0, d], [iu1, iy1, d], [iu1, iy1, -d], [iu0, iy0, -d], shade(STEEL_DK, 0.95 * sh));
+    // inner ring: a steady glowing band by night, plain steel when the lot is dark
+    if (m.on) f.quad(f.b.e, [iu0, iy0, d - 0.006], [iu1, iy1, d - 0.006], [iu1, iy1, -d + 0.006], [iu0, iy0, -d + 0.006], i % 2 === 0 ? LED_CYAN : LED_GOLD, 2.5);
+    else f.quad(sb, [iu0, iy0, d], [iu1, iy1, d], [iu1, iy1, -d], [iu0, iy0, -d], shade(STEEL_DK, 0.95 * sh));
     // calligraphy slits on the front face (office window band when lit)
-    if (i % 2 === 0) {
-      const mu0 = lerp(ou0, iu0, 0.35);
-      const my0 = lerp(oy0, iy0, 0.35);
-      const mu1 = lerp(ou1, iu1, 0.35);
-      const my1 = lerp(oy1, iy1, 0.35);
-      const nu0 = lerp(ou0, iu0, 0.7);
-      const ny0 = lerp(oy0, iy0, 0.7);
-      const nu1 = lerp(ou1, iu1, 0.7);
-      const ny1 = lerp(oy1, iy1, 0.7);
-      const e = m.on ? 0.15 + 0.05 * ((i * 7) % 4) / 3 : 0;
+    {
+      const mu0 = lerp(ou0, iu0, 0.3);
+      const my0 = lerp(oy0, iy0, 0.3);
+      const mu1 = lerp(ou1, iu1, 0.3);
+      const my1 = lerp(oy1, iy1, 0.3);
+      const nu0 = lerp(ou0, iu0, 0.75);
+      const ny0 = lerp(oy0, iy0, 0.75);
+      const nu1 = lerp(ou1, iu1, 0.75);
+      const ny1 = lerp(oy1, iy1, 0.75);
+      const e = m.on ? 0.17 + 0.05 * ((i * 7) % 4) / 3 : 0;
       f.quad(f.b.g, [mu0, my0, d + 0.004], [mu1, my1, d + 0.004], [nu1, ny1, d + 0.004], [nu0, ny0, d + 0.004], m.on ? mix(GLASS_BLUE, WARM_LIT, 0.15) : GLASS_BLUE, e);
     }
   }

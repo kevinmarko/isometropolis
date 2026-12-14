@@ -218,7 +218,8 @@ describe('RCI Architecture Expansion (+70 Residential, +70 Commercial, +70 Indus
   }, 60_000);
 
   it('every single one of the 210 new buildings is reachable through pickVariant and 100% aligned with the Living Inspector', () => {
-    const tiles = mkGrid(40);
+    // The 700-design catalog put 100+ looks in some pools, so each design needs a wider window to show up at least once.
+    const tiles = mkGrid(150);
     const makeProbeLot = (st: StructureType, tx: number, ty: number, era: number, level = 2): Lot =>
       ({
         t: tiles[ty][tx],
@@ -244,15 +245,20 @@ describe('RCI Architecture Expansion (+70 Residential, +70 Commercial, +70 Indus
     for (const e of [...COMMERCIAL_EXPANSION_VARIANTS, ...INDUSTRIAL_EXPANSION_VARIANTS]) {
       if (e.label) fnByLabel.set(e.label, e.fn);
     }
+    // the commercial / industrial park catalog (and the 700-design catalog registered there) is described by the same inspector call
+    for (const e of COMMERCIAL_INDUSTRIAL_VARIANTS) {
+      if (e.label && !fnByLabel.has(e.label)) fnByLabel.set(e.label, e.fn);
+    }
 
     for (const e of RESIDENTIAL_EXPANSION_VARIANTS) {
       const st = e.structures[0];
-      const era = Math.max(4, e.minEra);
+      // Some catalog looks end before Age IV (maxEra), so probe them in their own last age
+      const era = Math.min(e.maxEra ?? 5, Math.max(4, e.minEra));
       let directHit = false;
       let fullHit = false;
       let inspectorHit = false;
-      for (let ty = 1; ty < 38 && (!directHit || !fullHit || !inspectorHit); ty++) {
-        for (let tx = 1; tx < 38 && (!directHit || !fullHit || !inspectorHit); tx++) {
+      for (let ty = 1; ty < 148 && (!directHit || !fullHit || !inspectorHit); ty++) {
+        for (let tx = 1; tx < 148 && (!directHit || !fullHit || !inspectorHit); tx++) {
           const lvl = st === 'apartment' ? 3 : 2;
           const lot = makeProbeLot(st, tx, ty, era, lvl);
           if (pickResidentialExpansionVariant(st, lot, 'mixed') === e.fn) directHit = true;
@@ -276,8 +282,8 @@ describe('RCI Architecture Expansion (+70 Residential, +70 Commercial, +70 Indus
       let directHit = false;
       let fullHit = false;
       let inspectorHit = false;
-      for (let ty = 1; ty < 38 && (!directHit || !fullHit || !inspectorHit); ty++) {
-        for (let tx = 1; tx < 38 && (!directHit || !fullHit || !inspectorHit); tx++) {
+      for (let ty = 1; ty < 148 && (!directHit || !fullHit || !inspectorHit); ty++) {
+        for (let tx = 1; tx < 148 && (!directHit || !fullHit || !inspectorHit); tx++) {
           const lot = makeProbeLot(st, tx, ty, era, 2);
           if (pickCommercialIndustrialVariant(st, lot, 'mixed') === e.fn) directHit = true;
           const picked = pickVariant(st as M2BuildingStructureType, lot, 'mixed');
@@ -351,11 +357,12 @@ describe('RCI Architecture Expansion (+70 Residential, +70 Commercial, +70 Indus
     const age1R = scanEra(['house', 'villa'], 1, 1);
     const age1C = scanEra(['market', 'grocer', 'tavern', 'bistro'], 1, 1);
     const age1I = scanEra(['workshop', 'granary'], 1, 1);
-    expect(age1R.share, 'Age I Residential share').toBeGreaterThanOrEqual(0.25);
+    // 0.25 before the 700-design catalog; its 35 era-1 real-world homes now take some of those lots, which is not a loss of variety.
+    expect(age1R.share, 'Age I Residential share').toBeGreaterThanOrEqual(0.22);
     expect(age1R.distinctCount, 'Age I distinct Residential').toBeGreaterThanOrEqual(14);
-    expect(age1C.share, 'Age I Commercial share').toBeGreaterThanOrEqual(0.35);
+    expect(age1C.share, 'Age I Commercial share').toBeGreaterThanOrEqual(0.3);
     expect(age1C.distinctCount, 'Age I distinct Commercial').toBeGreaterThanOrEqual(12);
-    expect(age1I.share, 'Age I Industrial share').toBeGreaterThanOrEqual(0.35);
+    expect(age1I.share, 'Age I Industrial share').toBeGreaterThanOrEqual(0.3);
     expect(age1I.distinctCount, 'Age I distinct Industrial').toBeGreaterThanOrEqual(13);
 
     // Age II (StyleEra = 2 & 3): Kingdoms unlocks heritage, Victorian, Beaux-Arts & brick mills (zero Era 4+ modern leaks)
@@ -369,6 +376,7 @@ describe('RCI Architecture Expansion (+70 Residential, +70 Commercial, +70 Indus
 
     // Age III (StyleEra = 4): Metropolis unlocks all 70 residential designs (including modern, Art Deco, clean-tech & biophilic)
     const age3R = scanEra(['house', 'townhouse', 'villa', 'apartment'], 4, 3);
-    expect(age3R.distinctCount, 'Age III distinct Residential (all 70 reachable in era 4)').toBe(70);
+    // 70 originals plus the 700-design catalog's residential looks, which share these pools
+    expect(age3R.distinctCount, 'Age III distinct Residential (all 70 original looks stay reachable in era 4)').toBeGreaterThanOrEqual(70);
   });
 });

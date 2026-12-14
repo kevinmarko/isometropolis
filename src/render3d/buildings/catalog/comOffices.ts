@@ -184,7 +184,7 @@ function lobby(c: C, v: number, halfW: number, y: number, h: number, canopyHex =
   f.face(f.b.g, 0, v, 0, 1, -halfW, halfW, y + 0.004, y + h, glassOf(c, glassHex, WARM_LIT), c.on ? GLOW : 0, 0.008);
   f.rbox(f.b.m, -halfW - 0.02, v + 0.004, halfW + 0.02, v + 0.075, y + h, 0.011, col(c, canopyHex));
   detail(f, () => {
-    for (const t of [-halfW, 0, halfW]) f.box(f.b.m, t, y + 0.004, v + 0.012, 0.006, h - 0.004, 0.004, col(c, '#4c535b'));
+    for (const t of [-halfW, 0, halfW]) f.box(f.b.m, t, y + 0.004, v + 0.012, 0.006, h - 0.004, 0.0065, col(c, '#4c535b'));
   });
 }
 
@@ -338,7 +338,7 @@ function buildTerracottaRibbon(lot: Lot): void {
   const n = floorsOf(c, 6) + Math.floor(lot.r(3601) * 2);
   const H = n * 0.1;
   const y1 = Y0 + baseH;
-  const top = shaft(c, () => rect(0, 0, w, d), y1, H, '#c0684a', '#3f5d70', { masonry: true, tint: WARM_LIT, top: '#a9573c', seed: 11 });
+  const top = shaft(c, () => rect(0, 0, w, d), y1, H, '#d27a58', '#3f6a82', { masonry: true, tint: WARM_LIT, top: '#b4633f', seed: 11 });
   detail(f, () => {
     for (const [su, sv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       f.rbox(f.b.s, su * w - 0.017, sv * d - 0.017, su * w + 0.017, sv * d + 0.017, y1, H - 0.012, col(c, '#a9573c'));
@@ -346,7 +346,7 @@ function buildTerracottaRibbon(lot: Lot): void {
   });
   const cTop = cornice(f, -w, -d, w, d, top, col(c, '#d98d6b'), 0.016, 0.028);
   const pw = w * 0.6, pd = d * 0.58;
-  const pTop = shaft(c, () => rect(0, 0, pw, pd), cTop, 0.2, '#c0684a', '#3f5d70', { masonry: true, tint: WARM_LIT, top: '#a9573c', seed: 29 });
+  const pTop = shaft(c, () => rect(0, 0, pw, pd), cTop, 0.2, '#d27a58', '#3f6a82', { masonry: true, tint: WARM_LIT, top: '#b4633f', seed: 29 });
   roofPlant(c, -pw, -pd, pw, pd, pTop, { par: '#e6c3a8', units: 2 });
   hvac(f, w * 0.72, -d * 0.3, cTop, 0.1, 0.06, 0.05);
   flagPole(f, -w * 0.82, d * 0.7, cTop, 0.15, col(c, '#2f6d9c'));
@@ -380,8 +380,8 @@ function buildBrutalistSlab(lot: Lot): void {
     const fins = Math.max(6, Math.round(w * 2 / 0.16));
     for (let i = 0; i <= fins; i++) {
       const fu = -w + 0.01 + (i / fins) * (2 * w - 0.02);
-      f.rbox(f.b.s, fu - 0.005, d - 0.002, fu + 0.005, d + 0.04, y + 0.004, n * FLOOR_H, shade(concrete, 0.94));
-      f.rbox(f.b.s, fu - 0.005, -d - 0.04, fu + 0.005, -d + 0.002, y + 0.004, n * FLOOR_H, shade(concrete, 0.94));
+      f.rbox(f.b.s, fu - 0.005, d - 0.007, fu + 0.005, d + 0.04, y + 0.004, n * FLOOR_H, shade(concrete, 0.94));
+      f.rbox(f.b.s, fu - 0.005, -d - 0.04, fu + 0.005, -d + 0.007, y + 0.004, n * FLOOR_H, shade(concrete, 0.94));
     }
   });
   // heavy parapet, stair cores at both ends, tank
@@ -517,8 +517,8 @@ function buildSlopedTopTower(lot: Lot): void {
   // wedge crown: tall at the back, dropping to the roof line at the front
   const hb = 0.36;
   const sideC = col(c, '#d6dbdf');
-  const glass = glassOf(c, '#7fb1cc', WARM_LIT);
-  oq(f, f.b.g, [[-hw, top + hb, -hd], [hw, top + hb, -hd], [hw, top, hd], [-hw, top, hd]], [0, 1, 1], glass, c.on ? GLOW : 0);
+  const glass = glassOf(c, '#3f8fc0', COOL_LIT);
+  oq(f, f.b.g, [[-hw, top + hb, -hd], [hw, top + hb, -hd], [hw, top, hd], [-hw, top, hd]], [0, 1, 1], glass, c.on ? 0.13 : 0);
   oq(f, f.b.s, [[-hw, top, -hd], [-hw, top + hb, -hd], [-hw, top, hd]], [-1, 0, 0], sideC);
   oq(f, f.b.s, [[hw, top, -hd], [hw, top + hb, -hd], [hw, top, hd]], [1, 0, 0], shade(sideC, 0.9));
   oq(f, f.b.s, [[-hw, top, -hd], [hw, top, -hd], [hw, top + hb, -hd], [-hw, top + hb, -hd]], [0, 0, -1], shade(sideC, 0.86));
@@ -672,8 +672,8 @@ function buildBridgeTwinTowers(lot: Lot): void {
   for (const lvl of [Math.max(3, Math.round(nA * 0.45)), nA - 1]) {
     const by = podTop + lvl * 0.1;
     f.rbox(f.b.g, x0, -hdT * 0.5, x1, hdT * 0.5, by, 0.092, glassOf(c, '#6aa6c4', WARM_LIT), { e: c.on ? GLOW : 0 });
-    f.rbox(f.b.m, x0, -hdT * 0.56, x1, hdT * 0.56, by - 0.012, 0.014, col(c, '#e3e7ea'));
-    f.rbox(f.b.m, x0, -hdT * 0.56, x1, hdT * 0.56, by + 0.092, 0.012, col(c, '#e3e7ea'));
+    f.rbox(f.b.m, x0 - 0.006, -hdT * 0.56, x1 + 0.006, hdT * 0.56, by - 0.012, 0.014, col(c, '#e3e7ea'));
+    f.rbox(f.b.m, x0 - 0.006, -hdT * 0.56, x1 + 0.006, hdT * 0.56, by + 0.092, 0.012, col(c, '#e3e7ea'));
   }
   roofPlant(c, -off - hwT, -hdT, -off + hwT, hdT, topA, { par: '#eef0f0', units: 1, plantH: 0.05 });
   // helipad on the taller tower
@@ -737,14 +737,14 @@ function buildStreamlineOffice(lot: Lot): void {
   plaza(c, [-hw, -hd, hw, hd], '#c9c2b2');
   const n = floorsOf(c, 6, 4);
   const H = n * 0.1;
-  const top = shaft(c, () => stadium(0, 0, hw, hd, hd, 4), Y0, H, '#f2ecdf', '#3e566a', { masonry: true, tint: WARM_LIT, seed: 19, top: '#e4ddcd' });
-  const upper = shaft(c, () => stadium(0, 0, hw * 0.6, hd * 0.66, hd * 0.66, 4), top, 0.2, '#f2ecdf', '#3e566a', { masonry: true, tint: WARM_LIT, seed: 31, top: '#e4ddcd' });
+  const top = shaft(c, () => stadium(0, 0, hw, hd, hd, 4), Y0, H, '#e2d6bb', '#35566e', { masonry: true, tint: WARM_LIT, seed: 19, top: '#cfc5ae' });
+  const upper = shaft(c, () => stadium(0, 0, hw * 0.6, hd * 0.66, hd * 0.66, 4), top, 0.2, '#e2d6bb', '#35566e', { masonry: true, tint: WARM_LIT, seed: 31, top: '#cfc5ae' });
   // navy speed-line stripes along the straight run
   const sl = hw - hd;
-  for (const k of [Math.round(n * 0.33), Math.round(n * 0.66)]) {
+  for (const k of [1, Math.round(n * 0.33), Math.round(n * 0.66), n - 1]) {
     const sy = Y0 + k * 0.1 + 0.004;
-    f.rbox(f.b.s, -sl, hd + 0.002, sl, hd + 0.01, sy, 0.014, col(c, '#2d4a6c'));
-    f.rbox(f.b.s, -sl, -hd - 0.01, sl, -hd - 0.002, sy, 0.014, col(c, '#2d4a6c'));
+    f.rbox(f.b.s, -sl, hd + 0.002, sl, hd + 0.012, sy, 0.024, col(c, '#233f60'));
+    f.rbox(f.b.s, -sl, -hd - 0.012, sl, -hd - 0.002, sy, 0.024, col(c, '#233f60'));
   }
   // stacked-disc entrance canopy
   f.cyl(f.b.s, 0, Y0 + 0.11, hd + 0.06, 0.11, 0.012, col(c, '#f5f0e4'), 12);
@@ -840,14 +840,21 @@ function buildSailCrownTower(lot: Lot): void {
 function buildDoubleSkinTower(lot: Lot): void {
   const c = mk(lot, 179);
   const { f } = c;
-  const hw = Math.min(c.R * 0.72, c.hu - 0.14), hd = Math.min(c.R * 0.72, c.hv - 0.14);
-  plaza(c, [-hw - 0.06, -hd - 0.06, hw + 0.06, hd + 0.06], '#c2c5c3', { conifer: true });
+  const hw = Math.min(c.R * 0.84, c.hu - 0.17), hd = Math.min(c.R * 0.84, c.hv - 0.17);
+  plaza(c, [-hw - 0.1, -hd - 0.1, hw + 0.1, hd + 0.1], '#c2c5c3');
   const n = floorsOf(c, 13, 9);
   const H = n * 0.1;
-  const y0 = Y0 + 0.004;
-  const top = shaft(c, () => rect(0, 0, hw, hd), y0, H, '#cfd6da', '#4d8fa8', { seed: 11, top: '#e3e7e9' });
-  const blade = col(c, '#e2e8eb');
-  const ledge = col(c, '#aeb8be');
+  // two-storey glazed podium wider than the louvred shaft
+  const pw = Math.min(hw + 0.1, c.hu - 0.04), pd = Math.min(hd + 0.1, c.hv - 0.04);
+  const podTop = Y0 + FLOOR_H * 2;
+  f.rbox(f.b.s, -pw, -pd, pw, pd, Y0, FLOOR_H * 2, col(c, '#8e9aa2'), { top: col(c, '#c4cbd0') });
+  windowsAround(f, -pw, -pd, pw, pd, rowYs(Y0 + 0.01, 2, FLOOR_H, 0.026), c.seed + 3, {
+    lit: c.on ? lot.lit : 0, winH: 0.06, col: col(c, '#3f6f8a'), office: true, bays: Math.max(4, Math.round(pw * 9)), sill: col(c, '#6f7b83'),
+  });
+  const y0 = podTop + 0.004;
+  const top = shaft(c, () => rect(0, 0, hw, hd), y0, H, '#cfd6da', '#3f7f9c', { seed: 11, top: '#e3e7e9' });
+  const blade = col(c, '#7d8d96');
+  const ledge = col(c, '#98a4ab');
   const bw = 0.004;
   const nu = Math.max(4, Math.round((2 * hw) / 0.075));
   const nv = Math.max(4, Math.round((2 * hd) / 0.075));
@@ -869,7 +876,7 @@ function buildDoubleSkinTower(lot: Lot): void {
   f.rbox(f.b.s, -hw - 0.056, -hd - 0.056, hw + 0.056, hd + 0.056, y0 + H - 0.012, 0.012, ledge);
   // roof: PV table and plant
   roofPlant(c, -hw, -hd, hw, hd, top, { par: '#e9eded', units: 2 });
-  lobby(c, hd + 0.05, 0.1, Y0, 0.1, '#9aa5ac');
+  lobby(c, pd, 0.1, Y0, 0.1, '#9aa5ac');
 }
 
 /** 17. Solar-fin tower: a glass slab whose street and sun sides carry a sloped photovoltaic louvre on every floor. */
@@ -912,7 +919,7 @@ function buildSteppedZiggurat(lot: Lot): void {
   const s = (i: number): number => S * (1 - 0.17 * i);
   for (let i = 0; i < T; i++) {
     const fl = i === 0 ? tf + 1 : tf;
-    const next = winBox(c, -s(i), -s(i), s(i), s(i), y, fl, i % 2 ? '#dccfaa' : '#d3c39b', '#4a5a66', { roofHex: '#b8a982', winH: 0.055, bays: Math.max(3, Math.round(s(i) * 8)), seed: 60 + i, sill: '#9c8d68' });
+    const next = winBox(c, -s(i), -s(i), s(i), s(i), y, fl, i % 2 ? '#dccfaa' : '#d3c39b', '#4a5a66', { roofHex: '#b8a982', winH: 0.04, bays: Math.max(6, Math.round(s(i) * 15)), seed: 60 + i, sill: '#9c8d68' });
     if (i < T - 1) {
       const d = s(i) - s(i + 1);
       if (d > 0.07) {
@@ -951,12 +958,14 @@ function buildGlassLanternTower(lot: Lot): void {
   const n = floorsOf(c, 12, 8);
   const top = shaft(c, () => ring, podTop, n * 0.1, '#dfe3e6', '#4a86a6', { seed: 18, top: '#e9ecee' });
   const lw = w * 0.66, lh = 0.3;
-  f.rbox(f.b.g, -lw, -lw, lw, lw, top, lh, glassOf(c, '#9fcbe0', WARM_LIT), { e: c.on ? GLOW : 0 });
+  f.rbox(f.b.g, -lw, -lw, lw, lw, top, lh, glassOf(c, '#5f93ad', COOL_LIT), { e: c.on ? 0.14 : 0 });
   const led = c.on ? rgb('#d6f1ff') : col(c, '#aab4bb');
   const bat = c.on ? f.b.e : f.b.m;
   const e = c.on ? ACCENT : 0;
-  for (const [pu, pv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) f.rbox(bat, pu * lw - 0.007 + (pu > 0 ? 0.004 : -0.004), pv * lw - 0.007 + (pv > 0 ? 0.004 : -0.004), pu * lw + 0.007 + (pu > 0 ? 0.004 : -0.004), pv * lw + 0.007 + (pv > 0 ? 0.004 : -0.004), top, lh + 0.01, led, { e });
-  for (const k of [0, 0.5]) f.rbox(bat, -lw - 0.003, -lw - 0.003, lw + 0.003, lw + 0.003, top + k * lh, 0.007, led, { e });
+  const mull = col(c, '#3a4650');
+  for (const [pu, pv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) f.rbox(f.b.m, pu * lw - 0.007 + (pu > 0 ? 0.004 : -0.004), pv * lw - 0.007 + (pv > 0 ? 0.004 : -0.004), pu * lw + 0.007 + (pu > 0 ? 0.004 : -0.004), pv * lw + 0.007 + (pv > 0 ? 0.004 : -0.004), top, lh + 0.01, mull);
+  for (const k of [0.5]) f.rbox(f.b.m, -lw - 0.003, -lw - 0.003, lw + 0.003, lw + 0.003, top + k * lh, 0.007, mull);
+  f.rbox(bat, -lw - 0.003, -lw - 0.003, lw + 0.003, lw + 0.003, top + 0.002, 0.004, led, { e });
   f.rbox(f.b.m, -lw - 0.012, -lw - 0.012, lw + 0.012, lw + 0.012, top + lh + 0.004, 0.012, col(c, '#e4e8ea'));
   f.cyl(f.b.m, 0, top + lh + 0.016, 0, 0.005, 0.1, col(c, '#d0d5d9'), 5, 0.003);
   beaconAt(c, 0, 0, top + lh + 0.116, 0.02);
@@ -1028,7 +1037,7 @@ function buildMassTimberMidrise(lot: Lot): void {
     f.rbox(f.b.s, u - 0.006, -d - 0.014, u + 0.006, -d - 0.002, Y0 + 0.004, n * FLOOR_H, glulam);
   }
   for (let k = 1; k <= n; k++) {
-    f.rbox(f.b.s, -w - 0.006, -d - 0.006, w + 0.006, d + 0.006, Y0 + k * FLOOR_H - 0.012, 0.012, edge);
+    f.rbox(f.b.s, -w - 0.013, -d - 0.006, w + 0.013, d + 0.006, Y0 + k * FLOOR_H - 0.012, 0.012, edge);
   }
   for (let k = 2; k < n; k += 2) {
     const bu = (k % 4 === 0 ? -1 : 1) * w * 0.4;
@@ -1074,7 +1083,7 @@ function buildContainerOffice(lot: Lot): void {
   const { f, hu } = c;
   const Lc = 0.34, Wc = 0.1, Hc = 0.088;
   const m = Math.max(1, Math.min(4, Math.floor((2 * (hu - 0.06) - Lc / 2) / Lc)));
-  const levels = c.k > 1.1 ? 4 : 3;
+  const levels = c.k > 1.1 ? 5 : 4;
   const pool2 = ['#c4533a', '#2f6fa3', '#d99a2b', '#3f8f6a', '#e6e1d4', '#7a4f8c'].map((h) => col(c, h));
   plaza(c, [-(m * Lc) / 2 - 0.1, -0.12, (m * Lc) / 2 + 0.1, 0.12], '#c2b9a2');
   for (let lv = 0; lv < levels; lv++) {
@@ -1088,7 +1097,7 @@ function buildContainerOffice(lot: Lot): void {
         f.rbox(f.b.m, cu - Lc / 2 + 0.002, v0, cu + Lc / 2 - 0.002, v0 + Wc, y, Hc - 0.002, paint, { top: shade(paint, 1.12) });
         const vf = r === 0 ? v0 : v0 + Wc;
         const vn = r === 0 ? -1 : 1;
-        f.face(f.b.g, cu, vf, 0, vn, -Lc * 0.32, Lc * 0.32, y + 0.022, y + 0.062, glassOf(c, '#4a7690', WARM_LIT), c.on && (i + lv + r) % 2 === 0 ? GLOW : 0, 0.004);
+        f.face(f.b.g, cu, vf, 0, vn, -Lc * 0.32, Lc * 0.32, y + 0.022, y + 0.062, glassOf(c, '#4a7690', WARM_LIT), c.on && (i + lv + r) % 3 !== 2 ? GLOW : 0, 0.004);
       }
     }
   }
@@ -1096,6 +1105,15 @@ function buildContainerOffice(lot: Lot): void {
   const dw = (m * Lc) / 2;
   f.rbox(f.b.s, -dw * 0.7, -0.1, dw * 0.7, 0.1, ty, 0.01, col(c, '#a87b4c'), { top: col(c, '#c4975f') });
   f.rbox(f.b.s, dw * 0.72, -0.1, dw * 0.72 + 0.07, 0.1, ty, 0.03, col(c, '#4f8a3e'), { top: col(c, '#69a84c') });
+  // glazed roof-top studio on the deck
+  f.rbox(f.b.g, -dw * 0.34, -0.065, dw * 0.34, 0.065, ty + 0.01, 0.062, glassOf(c, '#4a7690', WARM_LIT), { e: c.on ? GLOW : 0 });
+  f.rbox(f.b.m, -dw * 0.34 - 0.008, -0.073, dw * 0.34 + 0.008, 0.073, ty + 0.072, 0.008, col(c, '#4c535b'));
+  // street-side timber deck with festoon lights
+  const dk = Math.min(0.2, c.hv - 0.07);
+  f.rbox(f.b.s, -dw * 0.62, 0.125, dw * 0.62, dk, Y0, 0.012, col(c, '#a87b4c'), { top: col(c, '#c4975f') });
+  for (const su of [-1, 1]) f.box(f.b.m, su * dw * 0.6, Y0 + 0.012, dk - 0.012, 0.005, 0.07, 0.005, col(c, '#4c535b'));
+  const bulb = c.on ? f.b.e : f.b.m;
+  for (let i = 0; i < 7; i++) f.box(bulb, -dw * 0.6 + (i / 6) * dw * 1.2, Y0 + 0.07 - Math.sin((i / 6) * Math.PI) * 0.012, dk - 0.012, 0.005, 0.006, 0.005, c.on ? rgb('#ffd98a') : col(c, '#8a8f94'), c.on ? { e: ACCENT } : {});
   if (c.on) for (let i = 0; i < 4; i++) f.box(f.b.e, -dw * 0.55 + i * dw * 0.37, ty + 0.1, 0, 0.014, 0.012, 0.014, rgb('#ffe4a0'), { e: ACCENT });
   for (const su of [-dw * 0.7, dw * 0.7]) f.box(f.b.m, su, ty, 0, 0.012, 0.1, 0.012, col(c, '#4c535b'));
   f.rbox(f.b.m, -dw * 0.7, -0.01, dw * 0.7, 0.01, ty + 0.1, 0.008, col(c, '#4c535b'));
@@ -1166,7 +1184,7 @@ function buildTiltUpCampus(lot: Lot): void {
       const g = Math.max(3, Math.round((u1 - u0) / 0.11));
       for (let i = 1; i < g; i++) {
         const gu = u0 + ((u1 - u0) * i) / g;
-        f.rbox(f.b.s, gu - 0.0025, bv1, gu + 0.0025, bv1 + 0.004, Y0 + 0.012, h - 0.07, col(c, '#8c887d'));
+        f.rbox(f.b.s, gu - 0.0025, bv1, gu + 0.0025, bv1 + 0.009, Y0 + 0.012, h - 0.07, col(c, '#8c887d'));
       }
     });
     hvac(f, (u0 + u1) / 2, (bv0 + bv1) / 2, Y0 + h, Math.min(0.12, (u1 - u0) * 0.2), 0.06, 0.04);
@@ -1196,14 +1214,14 @@ function buildCourtyardResearchCampus(lot: Lot): void {
   const t = Math.max(0.12, Math.min(0.2, hu * 0.3));
   ground(c, '#bfb9a6');
   const fl = Math.max(2, Math.round(c.k * 2.4));
-  const wing = (u0: number, v0: number, u1: number, v1: number, seed: number): void => {
+  const wing = (u0: number, v0: number, u1: number, v1: number, seed: number, rh = 0.1): void => {
     const roofY = winBox(c, u0, v0, u1, v1, Y0, fl, '#dcd2b8', '#43607a', { roofHex: '#8c8a80', winH: 0.06, bays: Math.max(2, Math.round(Math.max(u1 - u0, v1 - v0) / 0.13)), seed, sill: '#b7aa8a' });
-    pitchedRoof(f, u0, v0, u1, v1, roofY, 0.1, col(c, '#5f9a8c'), { kind: 'hip', overhang: 0.016, trim: col(c, '#ece4cf') });
+    pitchedRoof(f, u0, v0, u1, v1, roofY, rh, col(c, '#5f9a8c'), { kind: 'hip', overhang: 0.016, trim: col(c, '#ece4cf') });
   };
   wing(-hw, hd - t, hw, hd, 80);
   wing(-hw, -hd, hw, -hd + t, 90);
-  wing(hw - t, -hd + t + 0.004, hw, hd - t - 0.004, 100);
-  wing(-hw, -hd + t + 0.004, -hw + t, hd - t - 0.004, 110);
+  wing(hw - t, -hd + t + 0.004, hw, hd - t - 0.004, 100, 0.082);
+  wing(-hw, -hd + t + 0.004, -hw + t, hd - t - 0.004, 110, 0.082);
   // courtyard lawn, crossing paths and fountain
   const iu0 = -hw + t + 0.016, iu1 = hw - t - 0.016, iv0 = -hd + t + 0.016, iv1 = hd - t - 0.016;
   if (iu1 - iu0 > 0.1 && iv1 - iv0 > 0.1) {
@@ -1236,7 +1254,7 @@ function buildLakesideCampus(lot: Lot): void {
   // glass sky-bridge at second floor and timber footbridge near the front
   const by = Y0 + 0.2;
   f.rbox(f.b.g, -gap - 0.012, -hv * 0.34 - 0.05, gap + 0.012, -hv * 0.34 + 0.05, by, 0.09, glassOf(c, '#7db1c8', WARM_LIT), { e: c.on ? GLOW : 0 });
-  f.rbox(f.b.m, -gap - 0.012, -hv * 0.34 - 0.056, gap + 0.012, -hv * 0.34 + 0.056, by - 0.008, 0.01, col(c, '#e3e7ea'));
+  f.rbox(f.b.m, -gap - 0.02, -hv * 0.34 - 0.056, gap + 0.02, -hv * 0.34 + 0.056, by - 0.008, 0.01, col(c, '#e3e7ea'));
   const fy = hv * 0.52;
   f.rbox(f.b.s, -pu - 0.04, fy - 0.035, pu + 0.04, fy + 0.035, Y0 + 0.01, 0.012, col(c, '#b58a58'), { top: col(c, '#caa06c') });
   detail(f, () => {
@@ -1362,11 +1380,20 @@ function buildChillerYardShed(lot: Lot): void {
   ground(c, '#aaaeb0');
   const v0 = -hv + 0.08, v1 = Math.min(-hv + 0.08 + hv * 0.7, hv * 0.05);
   const u0 = -hu + 0.08, u1 = hu - 0.08;
-  const h = FLOOR_H * 1.7;
+  const h = FLOOR_H * 2.1;
   const wall = col(c, '#d4d7d8');
   f.rbox(f.b.s, u0, v0, u1, v1, Y0, h, wall, { top: col(c, '#9ea3a5') });
   f.rbox(f.b.s, u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004, Y0 + h - 0.045, 0.026, col(c, '#2f6fa8'));
-  parapet(f, u0, v0, u1, v1, Y0 + h, 0.02, 0.014, col(c, '#eceae4'));
+  parapet(f, u0, v0, u1, v1, Y0 + h, 0.034, 0.024, col(c, '#eceae4'));
+  // office-band slot windows and a glazed door on the front wall
+  const sw = Math.max(3, Math.round((u1 - u0) / 0.2));
+  for (let i = 0; i < sw; i++) {
+    const wu = u0 + 0.06 + ((u1 - u0 - 0.12) * (i + 0.5)) / sw;
+    if (Math.abs(wu - (u0 + u1) / 2) < 0.07) continue;
+    f.face(f.b.g, wu, v1, 0, 1, -0.03, 0.03, Y0 + 0.112, Y0 + 0.134, glassOf(c, '#4d6f86', WARM_LIT), c.on && (i + c.lot.tx) % 4 !== 3 ? GLOW : 0, 0.007);
+  }
+  f.face(f.b.g, (u0 + u1) / 2, v1, 0, 1, -0.045, 0.045, Y0 + 0.004, Y0 + 0.095, glassOf(c, '#4d6f86', WARM_LIT), c.on ? GLOW : 0, 0.009);
+  f.rbox(f.b.m, (u0 + u1) / 2 - 0.06, v1 + 0.004, (u0 + u1) / 2 + 0.06, v1 + 0.05, Y0 + 0.1, 0.008, col(c, '#59626b'));
   detail(f, () => {
     const n = Math.max(3, Math.round((u1 - u0) / 0.09));
     for (let i = 0; i < n; i++) {
@@ -1381,10 +1408,10 @@ function buildChillerYardShed(lot: Lot): void {
   const yv0 = v1 + 0.05, yv1 = hv - 0.06;
   if (yv1 - yv0 > 0.1) {
     const cols2 = Math.max(2, Math.round((u1 - u0) / 0.13));
-    const rows = yv1 - yv0 > 0.3 ? 2 : 1;
+    const rows = yv1 - yv0 > 0.42 ? 3 : yv1 - yv0 > 0.3 ? 2 : 1;
     for (let r = 0; r < rows; r++) for (let i = 0; i < cols2; i++) {
       if (r === rows - 1 && i === Math.floor(cols2 / 2) && cols2 > 3) continue;
-      cooler(c, u0 + 0.07 + ((u1 - u0 - 0.14) * i) / Math.max(1, cols2 - 1), yv0 + 0.045 + r * 0.095, Y0);
+      cooler(c, u0 + 0.075 + ((u1 - u0 - 0.15) * i) / Math.max(1, cols2 - 1), yv0 + 0.058 + r * 0.11, Y0, 1.25);
     }
     fence(f, u0 - 0.01, yv0 - 0.02, u1 + 0.01, hv - 0.04, 0.03, col(c, '#8a9299'), 0.1, Y0);
     f.hcylU(f.b.s, u1 - 0.22, u1 - 0.04, yv1 - 0.04, Y0 + 0.04, 0.035, col(c, '#e6e2d6'), 8);
@@ -1439,7 +1466,7 @@ function buildBermDataCentre(lot: Lot): void {
   ground(c, '#a9ad9f');
   const w = hu - 0.3 > 0.15 ? hu - 0.3 : hu - 0.16, d = Math.min(hv * 0.5, 0.42);
   const vc = -hv * 0.2;
-  const h = 0.16;
+  const h = 0.2;
   const conc = col(c, '#cfcfc8');
   f.rbox(f.b.s, -w, vc - d, w, vc + d, Y0, h, conc, { top: col(c, '#5f9a48') });
   parapet(f, -w, vc - d, w, vc + d, Y0 + h, 0.018, 0.012, col(c, '#ecebe4'));
@@ -1463,7 +1490,19 @@ function buildBermDataCentre(lot: Lot): void {
   if (c.on) f.face(f.b.e, 0, fv + 0.03, 0, 1, -0.18, 0.18, Y0 + h - 0.045, Y0 + h - 0.038, rgb('#7cf0b0'), ACCENT, 0.008);
   for (let i = 0; i < 3; i++) {
     const su = -w * 0.5 + i * w * 0.5;
-    f.cyl(f.b.m, su, Y0 + h, vc - d * 0.3, 0.02, 0.07, col(c, '#98a2aa'), 8, 0.016, col(c, '#c4cacd'));
+    f.cyl(f.b.m, su, Y0 + h, vc + d * 0.5, 0.022, 0.09, col(c, '#98a2aa'), 8, 0.018, col(c, '#c4cacd'));
+  }
+  // rooftop plant hall with louvred front and lit control-room slots
+  const px = w * 0.36, pz0 = vc - d * 0.8, pz1 = vc + d * 0.1;
+  f.rbox(f.b.s, -px, pz0, px, pz1, Y0 + h, 0.1, col(c, '#d9dcd8'), { top: col(c, '#9ea5a8') });
+  f.rbox(f.b.m, -px - 0.006, pz0 - 0.006, px + 0.006, pz1 + 0.006, Y0 + h + 0.09, 0.016, col(c, '#59626b'));
+  for (let i = 0; i < 5; i++) {
+    const lu = -px + 0.03 + ((2 * px - 0.06) * (i + 0.5)) / 5;
+    f.face(f.b.m, lu, pz1, 0, 1, -0.022, 0.022, Y0 + h + 0.014, Y0 + h + 0.05, col(c, '#6c767d'), 0, 0.004);
+    f.face(f.b.g, lu, pz1, 0, 1, -0.022, 0.022, Y0 + h + 0.058, Y0 + h + 0.078, glassOf(c, '#4d6f86', WARM_LIT), c.on && i !== 2 ? GLOW : 0, 0.008);
+  }
+  for (let i = 0; i < 4; i++) {
+    f.face(f.b.g, -0.165 + i * 0.07, fv + 0.03, 0, 1, -0.018, 0.018, Y0 + 0.14, Y0 + 0.16, glassOf(c, '#4d6f86', WARM_LIT), c.on ? GLOW : 0, 0.012);
   }
   const pv = col(c, '#3d63ad');
   for (let i = 0; i < 3; i++) {
@@ -1479,34 +1518,48 @@ function buildLiquidCoolingPods(lot: Lot): void {
   const c = mk(lot, 281);
   const { f, hu, hv } = c;
   ground(c, '#b4b8ba');
+  // hero element: a long pod hall at the back with two cooling towers on its roof
+  const hu0 = -hu + 0.1, hu1 = hu - 0.1;
+  const hv0 = -hv + 0.08, hv1 = -hv + 0.08 + Math.min(0.3, hv * 0.6);
+  const hh = 0.17;
+  f.rbox(f.b.s, hu0, hv0, hu1, hv1, Y0, hh, col(c, '#dfe3e5'), { top: col(c, '#aeb4b8') });
+  f.rbox(f.b.s, hu0 - 0.004, hv0 - 0.004, hu1 + 0.004, hv1 + 0.004, Y0 + hh - 0.05, 0.028, col(c, '#2f78c0'));
+  parapet(f, hu0, hv0, hu1, hv1, Y0 + hh, 0.03, 0.022, col(c, '#eef0f1'));
+  const slots = Math.max(4, Math.round((hu1 - hu0) / 0.17));
+  for (let i = 0; i < slots; i++) {
+    const lu = hu0 + 0.07 + ((hu1 - hu0 - 0.14) * (i + 0.5)) / slots;
+    f.face(f.b.g, lu, hv1, 0, 1, -0.035, 0.035, Y0 + 0.05, Y0 + 0.088, glassOf(c, '#6fb4cc', COOL_LIT), c.on && (i + lot.tx) % 5 !== 4 ? GLOW : 0, 0.007);
+    if (c.on) f.face(f.b.e, lu, hv1, 0, 1, -0.035, 0.035, Y0 + 0.03, Y0 + 0.037, rgb('#5fd8ff'), ACCENT, 0.012);
+  }
+  const tu = Math.min(0.2, (hu1 - hu0) * 0.24);
+  for (const sx of [-1, 1]) {
+    const tcx = sx * tu, tcz = (hv0 + hv1) / 2;
+    f.cyl(f.b.s, tcx, Y0 + hh, tcz, 0.085, 0.17, col(c, '#cfd5d8'), 12, 0.065);
+    f.cyl(f.b.m, tcx, Y0 + hh + 0.17, tcz, 0.07, 0.014, col(c, '#4c535b'), 12, 0.07, col(c, '#2b3036'));
+    detail(f, () => f.cyl(f.b.m, tcx, Y0 + hh + 0.184, tcz, 0.012, 0.03, col(c, '#8d949a'), 5, 0.008));
+  }
+  // pods grouped in a tight bay in front of the hall
   const cols2 = Math.max(2, Math.min(4, Math.floor((2 * hu - 0.2) / 0.27)));
   const rows = hv > 0.8 ? 3 : 2;
   const pw = 0.22, pd = 0.12, ph = 0.085;
-  const rowGap = Math.min(0.2, (2 * hv - 0.3 - rows * pd) / Math.max(1, rows));
-  const startV = -hv + 0.1 + pd / 2;
+  const startV = hv1 + 0.07 + pd / 2;
   for (let r = 0; r < rows; r++) {
-    const pv = startV + r * (pd + Math.max(0.06, rowGap));
-    if (pv + pd / 2 > hv - 0.22) break;
+    const pv = startV + r * (pd + 0.045);
+    if (pv + pd / 2 > hv - 0.2) break;
     for (let i = 0; i < cols2; i++) {
       const pu = (i - (cols2 - 1) / 2) * 0.27;
       f.rbox(f.b.s, pu - pw / 2, pv - pd / 2, pu + pw / 2, pv + pd / 2, Y0, ph, col(c, '#e8ecee'), { top: col(c, '#c7ccd0') });
       f.rbox(f.b.s, pu - pw / 2 - 0.004, pv - pd / 2 - 0.004, pu + pw / 2 + 0.004, pv + pd / 2 + 0.004, Y0, 0.012, col(c, '#8e98a1'));
-      f.face(f.b.g, pu, pv + pd / 2, 0, 1, -pw * 0.35, pw * 0.35, Y0 + 0.03, Y0 + 0.062, glassOf(c, '#6fb4cc', COOL_LIT), 0, 0.004);
+      f.face(f.b.g, pu, pv + pd / 2, 0, 1, -pw * 0.35, pw * 0.35, Y0 + 0.03, Y0 + 0.062, glassOf(c, '#6fb4cc', COOL_LIT), c.on ? GLOW : 0, 0.004);
       if (c.on) f.face(f.b.e, pu, pv + pd / 2, 0, 1, -pw * 0.3, pw * 0.3, Y0 + 0.018, Y0 + 0.024, rgb('#5fd8ff'), ACCENT, 0.007);
       f.hcylU(f.b.m, pu - pw * 0.4, pu + pw * 0.4, pv, Y0 + ph + 0.012, 0.01, col(c, '#3f86c8'), 6);
     }
-    // coolant manifold running along the row's back edge
     f.hcylU(f.b.m, -(cols2 * 0.27) / 2, (cols2 * 0.27) / 2, pv - pd / 2 - 0.02, Y0 + 0.014, 0.008, col(c, '#2f78c0'), 6);
   }
   // dry-cooler bank across the front
   const cv = hv - 0.12;
   const nb = Math.max(2, Math.floor((2 * hu - 0.2) / 0.12));
   for (let i = 0; i < nb; i++) cooler(c, -hu + 0.1 + 0.05 + (i * (2 * hu - 0.3)) / Math.max(1, nb - 1), cv, Y0, 0.9);
-  // service building
-  const sx = hu - 0.1;
-  f.rbox(f.b.s, sx - 0.06, -hv + 0.06, sx + 0.06, -hv + 0.16, Y0, 0.09, col(c, '#d8dcde'), { top: col(c, '#9ea3a5') });
-  if (c.on) f.face(f.b.e, sx, -hv + 0.16, 0, 1, -0.04, 0.04, Y0 + 0.03, Y0 + 0.06, rgb('#e8f4ff'), GLOW, 0.004);
-  else f.face(f.b.g, sx, -hv + 0.16, 0, 1, -0.04, 0.04, Y0 + 0.03, Y0 + 0.06, col(c, '#4d6f86'), 0, 0.004);
   if (!c.boarded) lampPost(f, -hu + 0.07, hv - 0.06, Y0, 0.09, c.on);
 }
 

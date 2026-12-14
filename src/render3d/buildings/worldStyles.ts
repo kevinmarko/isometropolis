@@ -5,7 +5,7 @@
  * Pure deterministic builders using reserved salts 461–469. All emissive faces are strictly gated on
  * `lit > 0 && !boarded`, and all facade projections keep clean offsets so zero coplanar faces z-fight.
  */
-import { seededR } from './designSeed.ts';
+import { latticeXY, seededR, seededXY } from './designSeed.ts';
 import type { DistrictArchTheme, StructureType } from '../../types.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { RGB, rgb, shade } from '../geoKit.ts';
@@ -2529,7 +2529,7 @@ export function pickExplicitWorldStyleVariant(st: StructureType, lot: Lot): LotB
   if (!WORLD_STYLE_THEMES.has(lot.theme)) return null;
   const r463 = lot.r(463);
   const customRng = Math.abs(r463 - hash01(lot.tx, lot.ty, 463)) > 1e-9;
-  const entry = selectEntryForTheme(lot.theme, st, lot.tx, lot.ty, lot.level, lot.w * lot.h, customRng ? r463 : undefined);
+  const entry = selectEntryForTheme(lot.theme, st, ...latticeXY(lot), lot.level, lot.w * lot.h, customRng ? r463 : undefined);
   return entry ? entry.fn : null;
 }
 
@@ -2554,8 +2554,8 @@ export function pickOrganicWorldStyleVariant(st: StructureType, lot: Lot, d: Vis
   const customRng = Math.abs(r463 - hash01(lot.tx, lot.ty, 463)) > 1e-9;
   const chosen = customRng
     ? ORGANIC_WORLD_THEMES[Math.min(ORGANIC_WORLD_THEMES.length - 1, Math.floor(lot.r(462) * ORGANIC_WORLD_THEMES.length))]
-    : ORGANIC_WORLD_THEMES[stratifiedIndex(lot.tx, lot.ty, ORGANIC_WORLD_THEMES.length, 462 + st.length * 13)];
-  const entry = selectEntryForTheme(chosen, st, lot.tx, lot.ty, lot.level, area, customRng ? r463 : undefined);
+    : ORGANIC_WORLD_THEMES[stratifiedIndex(...latticeXY(lot), ORGANIC_WORLD_THEMES.length, 462 + st.length * 13)];
+  const entry = selectEntryForTheme(chosen, st, ...latticeXY(lot), lot.level, area, customRng ? r463 : undefined);
   return entry ? entry.fn : null;
 }
 
@@ -2575,6 +2575,7 @@ export function describeExplicitWorldStyleBuilding(
 ): { label: string; city: string; skyscraper: boolean } | null {
   if (!WORLD_STYLE_THEMES.has(theme)) return null;
   // A rerolled lot uses the seeded dice exactly as pickExplicitWorldStyleVariant does (a custom `r463` bypasses the lattice).
-  const entry = selectEntryForTheme(theme, st, tx, ty, level, w * h, seed ? seededR(tx, ty, seed)(463) : undefined);
+  const [lx, ly] = seededXY(tx, ty, 0, w, h);
+  const entry = selectEntryForTheme(theme, st, lx, ly, level, w * h, seed ? seededR(tx, ty, seed)(463) : undefined);
   return entry ? { label: entry.label, city: entry.city, skyscraper: entry.skyscraper } : null;
 }

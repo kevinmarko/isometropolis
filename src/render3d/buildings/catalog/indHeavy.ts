@@ -87,12 +87,23 @@ function wins(c: C, u0: number, v0: number, u1: number, v1: number, y: number, f
   for (const s of sides) windowRows(c.f, u0, v0, u1, v1, s, ys, c.seed + s * 7, { office: true, lit: c.lit, winH: fh * 0.55, ...o });
 }
 
-/** Tapered round chimney shaft with optional stone bands, a corbel collar and a dark flue cap. */
+/**
+ * Telescoping round chimney: four straight tiers stepping in from r0 to r1 (no tilted faces, so stone bands and the
+ * collar never share a plane with the shaft), optional stone bands at fractions of the height, and a flue cap.
+ */
 function shaft(c: C, u: number, v: number, y: number, h: number, r0: number, r1: number, hex: string, capHex = '#3f444a', bands: number[] = [], bandHex = '#d9d0bb', seg = 10): number {
   const f = c.f, s = f.b.s;
-  f.cyl(s, u, y, v, r0, h, c.col(hex), seg, r1, c.col(capHex));
-  for (const t of bands) f.cyl(s, u, y + h * t, v, (r0 + (r1 - r0) * t) * 1.09, 0.016, c.col(bandHex), seg);
-  f.cyl(s, u, y + h - 0.034, v, r1 * 1.17, 0.024, c.col(bandHex), seg);
+  const tiers = 4, th = h / tiers;
+  for (let i = 0; i < tiers; i++) {
+    const r = r0 + (r1 - r0) * (i / (tiers - 1));
+    f.cyl(s, u, y + i * th, v, r, th, c.col(hex), seg, r, c.col(i === tiers - 1 ? capHex : hex));
+  }
+  for (const t of bands) {
+    const i = Math.min(tiers - 1, Math.floor(t * tiers));
+    const r = r0 + (r1 - r0) * (i / (tiers - 1));
+    f.cyl(s, u, y + h * t - 0.006, v, r + 0.007, 0.012, c.col(bandHex), seg);
+  }
+  f.cyl(s, u, y + h - 0.03, v, r1 + 0.009, 0.02, c.col(bandHex), seg);
   return y + h;
 }
 
@@ -134,7 +145,7 @@ function sawtooth(c: C, u0: number, u1: number, v0: number, v1: number, y: numbe
 function portal(c: C, u0: number, u1: number, v: number, y: number, h: number, span: number, hex = '#d9a638', trolley = 0.5): void {
   const f = c.f, m = f.b.m, col = c.col(hex), dark = c.col('#6d7782');
   const t = 0.014;
-  for (const uu of [u0, u1]) for (const vv of [v - span / 2, v + span / 2]) f.box(m, uu, y, vv, t, h, t, col);
+  for (const uu of [u0, u1]) for (const vv of [v - span / 2, v + span / 2]) f.box(m, uu, y, vv, t, h - 0.004, t, col);
   for (const vv of [v - span / 2, v + span / 2]) f.rbox(m, u0 - t / 2, vv - t * 0.7, u1 + t / 2, vv + t * 0.7, y + h, 0.02, col);
   for (const uu of [u0, u1]) f.rbox(m, uu - t * 0.7, v - span / 2, uu + t * 0.7, v + span / 2, y + h - 0.012, 0.012, dark);
   const tu = u0 + (u1 - u0) * trolley;
@@ -257,15 +268,15 @@ function buildCupolaFoundry(lot: Lot): void {
   const s = f.b.s;
   ground(c, '#9a8f7c');
   const u0 = -hu * 0.86, u1 = hu * 0.3, v0 = -hv * 0.72, v1 = hv * 0.28, h = FLOOR_H * 1.5;
-  const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
-  f.rbox(s, u0, v0, u1, v1, Y0, h, c.col('#a85a42'), { top: c.col('#8f8a80') });
+  const vm = (v0 + v1) / 2;
+  f.rbox(s, u0, v0, u1, v1, Y0, h, c.col('#7d4a3c'), { top: c.col('#6c6a66') });
   wins(c, u0, v0, u1, v1, Y0, 1, [0, 3], { bays: 5, winH: 0.075, wFrac: 0.55, lintel: c.col('#d9cfb6') });
-  f.gable(s, um, Y0 + h, vm, u1 - u0, v1 - v0, 0.07, c.col('#8d97a0'), true, 0.016);
-  // raised clerestory monitor along the ridge
+  // flat, soot-dark roof with a stepped clerestory monitor (no gable, so it reads apart from the boiler house)
+  roofEdge(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, Y0 + h + 0.003, 0.02, c.col('#c8442f'));
   const mu0 = u0 + 0.1, mu1 = u1 - 0.1;
-  f.rbox(s, mu0, vm - 0.07, mu1, vm + 0.07, Y0 + h + 0.03, 0.06, c.col('#9aa3ab'), { top: c.col('#6c7783') });
-  glass(c, (mu0 + mu1) / 2, vm + 0.07, 0, 1, -(mu1 - mu0) / 2 + 0.02, (mu1 - mu0) / 2 - 0.02, Y0 + h + 0.045, Y0 + h + 0.082, '#8fb4c8', 0.004);
-  glass(c, (mu0 + mu1) / 2, vm - 0.07, 0, -1, -(mu1 - mu0) / 2 + 0.02, (mu1 - mu0) / 2 - 0.02, Y0 + h + 0.045, Y0 + h + 0.082, '#8fb4c8', 0.004);
+  f.rbox(s, mu0, vm - 0.07, mu1, vm + 0.07, Y0 + h, 0.07, c.col('#9aa3ab'), { top: c.col('#6c7783') });
+  glass(c, (mu0 + mu1) / 2, vm + 0.07, 0, 1, -(mu1 - mu0) / 2 + 0.02, (mu1 - mu0) / 2 - 0.02, Y0 + h + 0.014, Y0 + h + 0.058, '#8fb4c8', 0.004);
+  glass(c, (mu0 + mu1) / 2, vm - 0.07, 0, -1, -(mu1 - mu0) / 2 + 0.02, (mu1 - mu0) / 2 - 0.02, Y0 + h + 0.014, Y0 + h + 0.058, '#8fb4c8', 0.004);
   // cupola furnace: rusty iron shell on legs, spark-arrestor hood, charging platform and ramp
   const cu = hu * 0.58, cv = -hv * 0.18, ch = 0.4 * k;
   for (const [du, dv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) f.box(f.b.m, cu + du * 0.045, Y0, cv + dv * 0.045, 0.014, 0.05, 0.014, c.col('#7d848c'));
@@ -276,6 +287,10 @@ function buildCupolaFoundry(lot: Lot): void {
   f.rbox(f.b.m, cu - 0.1, cv + 0.07, cu + 0.1, cv + 0.12, Y0 + 0.05 + ch * 0.62, 0.008, c.col('#8e99a4'));
   incline(c, [cu + 0.05, Y0 + 0.05 + ch * 0.62, cv + 0.12], [cu + 0.05, Y0 + 0.004, hv * 0.78], '#8a949e');
   incline(c, [cu - 0.05, Y0 + 0.05 + ch * 0.62, cv + 0.12], [cu - 0.05, Y0 + 0.004, hv * 0.78], '#8a949e');
+  // charging house on the platform, with a lit hatch
+  const chy = Y0 + 0.05 + ch * 0.62;
+  f.rbox(s, cu - 0.09, cv + 0.075, cu + 0.09, cv + 0.118, chy + 0.006, 0.05, c.col('#a85a42'), { top: c.col('#c8442f') });
+  glow(c, cu, chy + 0.02, cv + 0.118, 0.06, 0.022, 0.012, '#ffb454');
   glow(c, cu, Y0 + 0.06, cv + 0.066, 0.034, 0.028, 0.014, '#ff8f2e');
   // ladle crane post and slag heap
   f.cyl(f.b.m, hu * 0.2, Y0, hv * 0.55, 0.01, 0.2, c.col('#7d848c'), 6);
@@ -284,7 +299,7 @@ function buildCupolaFoundry(lot: Lot): void {
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 4; i++) f.box(f.b.s, -hu * 0.6 + i * 0.09, Y0, hv * 0.62, 0.06, 0.022, 0.05, c.col('#c9b896'));
-    propCart(f, -hu * 0.1, hv * 0.62, Y0, c.col('#7a5a3c'), c.col('#4f5359'));
+    propCart(f, -hu * 0.1, hv * 0.84, Y0, c.col('#7a5a3c'), c.col('#4f5359'));
     lampPost(f, hu * 0.42, hv * 0.82, Y0, 0.1, c.on);
   });
 }
@@ -317,7 +332,7 @@ function buildBlastFurnaceWorks(lot: Lot): void {
   // skip incline from the ore bins behind
   incline(c, [fu - 0.035, topY - 0.02, fv - 0.06], [fu - 0.035, Y0 + 0.06, -hv * 0.86], '#8a949e', 0.006);
   incline(c, [fu + 0.035, topY - 0.02, fv - 0.06], [fu + 0.035, Y0 + 0.06, -hv * 0.86], '#8a949e', 0.006);
-  for (let i = 0; i < 4; i++) f.rbox(s, -hu * 0.86 + i * 0.1 * hu * 1.4, -hv * 0.9, -hu * 0.86 + i * 0.1 * hu * 1.4 + 0.08, -hv * 0.72, Y0, 0.07, c.col(i % 2 ? '#9d6b4a' : '#b0846a'), { top: c.col('#5f646b') });
+  for (let i = 0; i < 4; i++) f.rbox(s, -hu * 0.86 + i * 0.22 * hu, -hv * 0.9, -hu * 0.86 + i * 0.22 * hu + 0.08, -hv * 0.72, Y0, 0.07, c.col(i % 2 ? '#9d6b4a' : '#b0846a'), { top: c.col('#5f646b') });
   // cast house with a glowing tap hole and a slag heap
   const cu0 = -hu * 0.8, cu1 = hu * 0.12, cv0 = hv * 0.2, cv1 = hv * 0.62, ch = FLOOR_H * 1.3;
   f.rbox(s, cu0, cv0, cu1, cv1, Y0, ch, c.col('#b9ae98'), { top: c.col('#8f8a80') });
@@ -552,7 +567,7 @@ function buildRickhouseDistillery(lot: Lot): void {
   barrelStack(c, -hu * 0.05, hv * 0.62, Y0, 3);
   detail(f, () => {
     if (boarded) return;
-    for (let i = 0; i < 3; i++) f.box(f.b.s, -hu * 0.74 + i * 0.12, Y0 + 0.0065, hv * 0.26, 0.09, 0.03, 0.03, c.col('#7a5a3c'));
+    for (let i = 0; i < 3; i++) f.box(f.b.s, -hu * 0.74 + i * 0.12, Y0 + 0.0065, hv * 0.26, 0.09, 0.03, 0.038, c.col('#7a5a3c'));
     lampPost(f, -hu * 0.82, hv * 0.8, Y0, 0.1, c.on);
   });
 }
@@ -634,13 +649,23 @@ function buildJuteMillCampanile(lot: Lot): void {
   const u0 = -hu * 0.84, u1 = hu * 0.3, v0 = -hv * 0.55, v1 = hv * 0.4, fl = 4, h = FLOOR_H * fl;
   const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
   f.rbox(s, u0, v0, u1, v1, Y0, h, c.col('#a8503c'), { top: c.col('#8f8a80') });
+  const wu1 = -hu * 0.4;
   for (let i = 0; i <= 4; i++) {
     const pu = u0 + ((u1 - u0) * i) / 4;
+    if (pu < wu1 + 0.01) continue;
     f.box(s, Math.min(u1 - 0.008, Math.max(u0 + 0.008, pu)), Y0, v1 + 0.004, 0.016, h - 0.006, 0.008, c.col('#e0d6bd'));
   }
+  // loading-arcade wing makes the plan an L: low teal-roofed range with dark arches on the street side
+  const wu0 = u0 + 0.02, wv1 = v1 + 0.18, wh = FLOOR_H * 2;
+  f.rbox(s, wu0, v1 - 0.01, wu1, wv1, Y0, wh, c.col('#c08a62'), { top: c.col('#2f7a74') });
+  for (let i = 0; i < 4; i++) {
+    const au = wu0 + 0.04 + i * ((wu1 - wu0 - 0.08) / 3);
+    f.face(s, au, wv1, 0, 1, -0.022, 0.022, Y0, Y0 + 0.07, c.col('#3f444a'), 0, 0.004);
+  }
+  glow(c, (wu0 + wu1) / 2, Y0 + wh - 0.045, wv1, 0.1, 0.02, 0.012, '#ffb454');
   wins(c, u0, v0, u1, v1, Y0, fl, [0, 1, 3], { bays: 4, winH: 0.055, wFrac: 0.3, lintel: c.col('#e0d6bd') });
   f.rbox(s, u0 - 0.012, v0 - 0.012, u1 + 0.012, v1 + 0.012, Y0 + h - 0.002, 0.024, c.col('#efe6d0'), { top: c.col('#d9cfb6') });
-  f.gable(s, um, Y0 + h + 0.022, vm, u1 - u0 + 0.02, v1 - v0 + 0.02, 0.1, c.col('#6c7783'), true, 0.016);
+  f.gable(s, um, Y0 + h + 0.022, vm, u1 - u0 + 0.02, v1 - v0 + 0.02, 0.1, c.col('#4d6a86'), true, 0.016);
   // bell cupola on the ridge
   f.box(s, um, Y0 + h + 0.1, vm, 0.06, 0.05, 0.06, c.col('#efe6d0'), { top: c.col('#6c7783') });
   f.hip(s, um, Y0 + h + 0.15, vm, 0.07, 0.07, 0.04, c.col('#6c7783'));
@@ -652,7 +677,8 @@ function buildJuteMillCampanile(lot: Lot): void {
   for (const [nu, nv] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as Array<[number, number]>) {
     f.face(s, cu + nu * 0.045, cv + nv * 0.045, nu, nv, -0.026, 0.026, top + 0.008, top + 0.042, c.col('#4e545c'), 0, 0.004);
   }
-  f.hip(s, cu, top + 0.05, cv, 0.11, 0.11, 0.07, c.col('#6c7783'));
+  f.dome(s, cu, top + 0.05, cv, 0.052, c.col('#2f7a74'), 10, 3, 1.0);
+  f.cyl(s, cu, top + 0.05 + 0.052, cv, 0.006, 0.05, c.col('#d9a638'), 6, 0.002);
   // bale yard
   for (let i = 0; i < 6; i++) {
     f.box(s, hu * 0.05 + (i % 3) * 0.075, Y0 + (i >= 3 ? 1 : 0) * 0.034, hv * 0.66, 0.065, 0.034, 0.045, c.col(i % 2 ? '#b89a62' : '#c8ab72'), { top: c.col('#d6bd88') });
@@ -660,7 +686,7 @@ function buildJuteMillCampanile(lot: Lot): void {
   glow(c, -hu * 0.3, Y0 + 0.02, v1 + 0.012, 0.05, 0.04, 0.008, '#ffb454');
   detail(f, () => {
     if (boarded) return;
-    lorry(f, -hu * 0.3, hv * 0.74, Y0, true, c.col('#5c7a58'), c.col('#e4dccb'));
+    lorry(f, -hu * 0.04, hv * 0.86, Y0, true, c.col('#5c7a58'), c.col('#e4dccb'));
     propCart(f, hu * 0.4, hv * 0.76, Y0, c.col('#7a5a3c'), c.col('#c8ab72'));
     lampPost(f, hu * 0.82, hv * 0.82, Y0, 0.1, c.on);
   });
@@ -791,7 +817,7 @@ function buildCementKilnWorks(lot: Lot): void {
     f.rbox(f.b.m, pu - fw - 0.01, pv - fw - 0.01, pu + fw + 0.01, pv + fw + 0.01, py, 0.01, c.col('#8f98a2'));
     if (i < 4) {
       f.cyl(s, pu - 0.025, py + 0.01, pv, 0.04, 0.05, c.col('#c9c6bc'), 10, 0.04, c.col('#8f98a2'));
-      f.cyl(s, pu - 0.025, py - 0.06, pv, 0.012, 0.07, c.col('#b4b0a6'), 10, 0.04);
+      f.cyl(s, pu - 0.025, py - 0.06, pv, 0.012, 0.06, c.col('#b4b0a6'), 10, 0.04);
     }
   }
   f.cyl(s, pu + 0.03, Y0 + th * 0.9, pv, 0.03, 0.1 * k, c.col('#d3d0c6'), 10, 0.024, c.col('#8f98a2'));
@@ -803,11 +829,20 @@ function buildCementKilnWorks(lot: Lot): void {
     f.hcylU(f.b.m, ku - 0.012, ku + 0.012, kv, kyc, kr * 1.12, c.col('#6f7882'), 10, false);
   }
   f.rbox(s, hu * 0.7, kv - 0.06, hu * 0.86, kv + 0.06, Y0, 0.16, c.col('#9aa3ab'), { top: c.col('#7b838b') });
-  glow(c, hu * 0.7 + 0.004, Y0 + 0.1, kv, 0.012, 0.04, 0.045, '#ff7a2a');
+  glow(c, hu * 0.7 + 0.004, Y0 + 0.08, kv, 0.012, 0.07, 0.07, '#ff7a2a');
+  // steady work lamps on the tower platforms and a lit control cabin
+  for (const i of [2, 4]) {
+    const ly = Y0 + (th * i) / 4.4 + 0.012;
+    glow(c, pu + fw + 0.01, ly, pv + fw + 0.01, 0.014, 0.014, 0.014, '#ffd9a0', 2.6);
+    glow(c, pu - fw - 0.01, ly, pv + fw + 0.01, 0.014, 0.014, 0.014, '#ffd9a0', 2.6);
+  }
+  glow(c, pu + 0.03, Y0 + th * 0.9 + 0.1 * k + 0.01, pv, 0.016, 0.014, 0.016, '#ffd9a0', 2.6);
+  glow(c, -hu * 0.61, Y0 + 0.012, hv * 0.8, 0.07, 0.06, 0.012, '#ffb454');
   // clinker silos and a crusher shed with an inclined belt up to the tower
   for (const [su, sv] of [[hu * 0.36, -hv * 0.62], [hu * 0.7, -hv * 0.62]] as Array<[number, number]>) silo(c, su, sv, Y0, 0.46 * k, 0.075, '#d3d0c6', '#9a968c', 3);
   f.rbox(s, -hu * 0.86, hv * 0.42, -hu * 0.36, hv * 0.8, Y0, FLOOR_H * 1.3, c.col('#bdb8ac'), { top: c.col('#8f8a80') });
   f.hip(s, -hu * 0.61, Y0 + FLOOR_H * 1.3, hv * 0.61, hu * 0.5 + 0.02, hv * 0.38 + 0.02, 0.05, c.col('#8f99a3'));
+  wins(c, -hu * 0.86, hv * 0.42, -hu * 0.36, hv * 0.8, Y0 + 0.05, 1, [0, 3], { bays: 3, winH: 0.05, wFrac: 0.5 }, FLOOR_H);
   incline(c, [-hu * 0.5, Y0 + FLOOR_H * 1.3, hv * 0.42], [pu + 0.02, Y0 + th * 0.55, pv + fw + 0.02], '#8e99a4', 0.008);
   detail(f, () => {
     if (boarded) return;
@@ -833,8 +868,10 @@ function buildRoyalArsenal(lot: Lot): void {
   // gatehouse: two crenellated towers around a dark arch
   const gv = hv - e - wt / 2;
   for (const gu of [-hu * 0.34, hu * 0.34]) {
-    f.box(s, gu, Y0, gv, 0.12, 0.26, 0.1, c.col('#b4724e'), { top: c.col('#c9bba0') });
-    for (const [mu, mv] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1]]) f.box(s, gu + mu * 0.045, Y0 + 0.26, gv + mv * 0.035, 0.026, 0.028, 0.026, c.col('#c9bba0'));
+    f.box(s, gu, Y0, gv, 0.17, 0.3, 0.1, c.col('#b4724e'), { top: c.col('#c9bba0') });
+    for (const [mu, mv] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1]]) f.box(s, gu + mu * 0.065, Y0 + 0.3, gv + mv * 0.035, 0.026, 0.028, 0.026, c.col('#c9bba0'));
+    glow(c, gu, Y0 + 0.2, gv + 0.05, 0.03, 0.05, 0.012, '#ffd08a');
+    glow(c, gu, Y0 + 0.07, gv + 0.05, 0.04, 0.03, 0.012, '#ffb454');
   }
   f.rbox(s, -hu * 0.34, gv - 0.05, hu * 0.34, gv + 0.05, Y0 + 0.17, 0.09, c.col('#b4724e'), { top: c.col('#c9bba0') });
   f.box(s, 0, Y0, gv + 0.054, hu * 0.3, 0.16, 0.008, c.col('#566068'));
@@ -844,11 +881,17 @@ function buildRoyalArsenal(lot: Lot): void {
     f.barrelV(s, mu - 0.13, mu + 0.13, -hv * 0.62, hv * 0.2, Y0 + 0.1, 0.07, c.col('#78a456'), 8, 0, c.col('#b4724e'));
     f.box(s, mu, Y0, hv * 0.2 + 0.006, 0.1, 0.075, 0.012, c.col('#566068'));
   }
+  // barracks block on the right of the parade ground, with lit windows
+  const bu0 = hu * 0.22, bu1 = hu * 0.84, bv0 = hv * 0.3, bv1 = hv * 0.56, bh = FLOOR_H * 2;
+  f.rbox(s, bu0, bv0, bu1, bv1, Y0, bh, c.col('#c08a62'), { top: c.col('#8f8a80') });
+  f.hip(s, (bu0 + bu1) / 2, Y0 + bh, (bv0 + bv1) / 2, bu1 - bu0 + 0.02, bv1 - bv0 + 0.02, 0.06, c.col('#6c7783'));
+  wins(c, bu0, bv0, bu1, bv1, Y0, 2, [0, 3], { bays: 4, winH: 0.06, wFrac: 0.5, lintel: c.col('#d9cfb6') }, FLOOR_H);
   // forge shop with a chimney, a flag and stacked shot
   f.rbox(s, -hu * 0.2, -hv * 0.86, hu * 0.2, -hv * 0.5, Y0, FLOOR_H * 1.2, c.col('#a6604a'), { top: c.col('#8f8a80') });
   f.gable(s, 0, Y0 + FLOOR_H * 1.2, -hv * 0.68, hu * 0.4, hv * 0.36, 0.05, c.col('#6c7783'), true, 0.012);
   shaft(c, hu * 0.12, -hv * 0.78, Y0 + FLOOR_H * 1.2, 0.22 * c.k, 0.022, 0.016, '#a6604a', '#3f444a', [], '#dccfb4', 8);
-  glow(c, 0, Y0 + 0.012, -hv * 0.5 + 0.008, 0.04, 0.04, 0.008, '#ffa24a');
+  glow(c, 0, Y0 + 0.012, -hv * 0.5 + 0.008, 0.06, 0.05, 0.008, '#ffa24a');
+  wins(c, -hu * 0.2, -hv * 0.86, hu * 0.2, -hv * 0.5, Y0 + 0.06, 1, [0], { bays: 3, winH: 0.05, wFrac: 0.4 }, FLOOR_H);
   for (let i = 0; i < 3; i++) f.cyl(s, -hu * 0.08 + i * 0.06, Y0, hv * 0.4, 0.02, 0.022, c.col('#6f7882'), 6, 0.012);
   detail(f, () => {
     if (boarded) return;
@@ -954,10 +997,10 @@ function buildDaylightAssemblyWorks(lot: Lot): void {
     glass(c, u0, (v0 + v1) / 2, -1, 0, -(v1 - v0) / 2 + 0.012, (v1 - v0) / 2 - 0.012, y0, y1, '#7aa3bc', 0.003);
   }
   for (let i = 0; i <= 5; i++) {
-    f.box(s, u0 + ((u1 - u0) * i) / 5, Y0, v1 + 0.004, 0.016, h, 0.012, c.col('#d3cfc2'));
+    f.box(s, u0 + ((u1 - u0) * i) / 5, Y0, v1 + 0.004, 0.016, h - 0.008, 0.012, c.col('#d3cfc2'));
   }
   for (let i = 0; i <= 3; i++) {
-    f.box(s, u1 + 0.004, Y0, v0 + ((v1 - v0) * i) / 3, 0.012, h, 0.016, c.col('#d3cfc2'));
+    f.box(s, u1 + 0.004, Y0, v0 + ((v1 - v0) * i) / 3, 0.012, h - 0.008, 0.016, c.col('#d3cfc2'));
   }
   // roof: glazed monitor, stair bulkhead and a water tank
   f.rbox(s, u0 + 0.12, -hv * 0.3, u1 - 0.12, hv * 0.02, Y0 + h, 0.05, c.col('#aeb6bd'), { top: c.col('#7b838b') });
@@ -985,15 +1028,14 @@ function buildEngineTestWorks(lot: Lot): void {
   const s = f.b.s;
   ground(c, '#8e8a80');
   const u0 = -hu * 0.86, u1 = hu * 0.26, v0 = -hv * 0.74, v1 = hv * 0.06, h = FLOOR_H * 2.3;
-  const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+  const vm = (v0 + v1) / 2;
   f.rbox(s, u0, v0, u1, v1, Y0, h, c.col('#9a5440'), { top: c.col('#8f8a80') });
-  wins(c, u0, v0, u1, v1, Y0, 1, [0, 3], { bays: 5, winH: 0.11, wFrac: 0.5, lintel: c.col('#d9cfb6'), sill: c.col('#d9cfb6') }, FLOOR_H * 1.7);
-  f.gable(s, um, Y0 + h, vm, u1 - u0, v1 - v0, 0.09, c.col('#7d8791'), true, 0.016);
-  f.rbox(s, u0 + 0.08, vm - 0.03, u1 - 0.08, vm + 0.03, Y0 + h + 0.06, 0.04, c.col('#6c7783'), { top: c.col('#8f98a2') });
-  for (let i = 0; i < 5; i++) {
-    const lu = u0 + 0.14 + i * ((u1 - u0 - 0.28) / 4);
-    f.face(s, lu, vm + 0.03, 0, 1, -0.02, 0.02, Y0 + h + 0.07, Y0 + h + 0.09, c.col('#4e545c'), 0, 0.004);
-  }
+  wins(c, u0, v0, u1, v1, Y0, 2, [0, 1, 3], { bays: 5, winH: 0.06, wFrac: 0.5, lintel: c.col('#d9cfb6'), sill: c.col('#d9cfb6') }, FLOOR_H * 1.1);
+  // flat roof with a raised glazed monitor over the erecting bay (no gable, so it reads apart from the boiler house)
+  roofEdge(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, Y0 + h + 0.003, 0.02, c.col('#d9d3c4'));
+  const mu0 = u0 + 0.07, mu1 = u1 - 0.07;
+  f.rbox(s, mu0, vm - 0.05, mu1, vm + 0.05, Y0 + h, 0.06, c.col('#6c7783'), { top: c.col('#8f98a2') });
+  for (const sg of [1, -1]) glass(c, (mu0 + mu1) / 2, vm + sg * 0.05, 0, sg, -(mu1 - mu0) / 2 + 0.012, (mu1 - mu0) / 2 - 0.012, Y0 + h + 0.012, Y0 + h + 0.05, '#8fb4c8', 0.004);
   // test-cell row along the right edge: brick bays with one exhaust stub each
   const n = lot.w >= 2 ? 6 : 5;
   for (let i = 0; i < n; i++) {
@@ -1002,8 +1044,8 @@ function buildEngineTestWorks(lot: Lot): void {
     f.box(s, cu - 0.1, Y0, cv, 0.01, 0.1, 0.07, c.col('#4e545c'));
     const sh = (0.15 + 0.2 * lot.r(3651 + i)) * k;
     f.cyl(f.b.m, cu + 0.05, Y0 + 0.14, cv, 0.011, sh, c.col('#8f98a2'), 6, 0.009, c.col('#3f444a'));
-    f.cyl(f.b.m, cu + 0.05, Y0 + 0.14 + sh - 0.012, cv, 0.016, 0.012, c.col('#6f7882'), 6);
-    glow(c, cu - 0.1 - 0.004, Y0 + 0.116, cv, 0.008, 0.016, 0.03, '#ffb454');
+    f.cyl(f.b.m, cu + 0.05, Y0 + 0.14 + sh - 0.024, cv, 0.016, 0.012, c.col('#6f7882'), 8);
+    glow(c, cu - 0.1, Y0 + 0.106, cv, 0.012, 0.026, 0.07, '#ffb454');
   }
   portal(c, -hu * 0.76, hu * 0.1, hv * 0.62, Y0, 0.2, 0.14, '#d9a638', 0.6);
   detail(f, () => {
@@ -1030,8 +1072,8 @@ function buildDenimFinishingMill(lot: Lot): void {
   // drum dryers on a plinth
   f.rbox(s, hu * 0.2, -hv * 0.6, hu * 0.86, hv * 0.12, Y0, 0.03, c.col('#a8a69e'), { top: c.col('#bdb8ac') });
   for (let i = 0; i < 4; i++) {
-    const dv = -hv * 0.5 + i * hv * 0.18;
-    f.hcylU(f.b.m, hu * 0.26, hu * 0.8, dv, Y0 + 0.08, 0.05, c.col(i % 2 ? '#8fa6bc' : '#9db4c8'), 10, true);
+    const dv = -hv * 0.56 + i * hv * 0.19;
+    f.hcylU(f.b.m, hu * 0.26, hu * 0.8, dv, Y0 + 0.07, 0.04, c.col(i % 2 ? '#8fa6bc' : '#9db4c8'), 10, true);
     for (const du of [hu * 0.3, hu * 0.76]) f.box(f.b.m, du, Y0 + 0.03, dv, 0.012, 0.03, 0.05, c.col('#6f7882'));
   }
   // indigo vat yard
@@ -1103,7 +1145,11 @@ function buildEvGigaHall(lot: Lot): void {
     for (let i = 1; i < 6; i++) f.flat(s, u0 + 0.05 + ((u1 - u0 - 0.1) * i) / 6 - 0.003, v0 + 0.04, u0 + 0.05 + ((u1 - u0 - 0.1) * i) / 6 + 0.003, v1 - 0.04, Y0 + h + 0.006, c.col('#b8c6d6'));
   }
   glass(c, 0, bays[1][1] + 0.006, 0, 1, -(u1 - u0) / 2 + 0.05, (u1 - u0) / 2 - 0.05, Y0 + 0.17, Y0 + 0.23, '#7aa3bc', 0.012);
-  glass(c, 0, bays[2][1] + 0.006, 0, 1, -(u1 - u0) / 2 + 0.05, (u1 - u0) / 2 - 0.05, Y0 + 0.05, Y0 + 0.11, '#7aa3bc', 0.012);
+  glass(c, 0, bays[2][1] + 0.006, 0, 1, -(u1 - u0) / 2 + 0.05, (u1 - u0) / 2 - 0.05, Y0 + 0.098, Y0 + 0.156, '#7aa3bc', 0.012);
+  // lit dock-door strip along the low bay, and office-band windows on the long end walls
+  for (let i = 0; i < 6; i++) glow(c, u0 + 0.14 + i * ((u1 - u0 - 0.28) / 5), Y0 + 0.006, bays[2][1], 0.07, 0.07, 0.012, '#ffd08a');
+  wins(c, u0, bays[0][0], u1, bays[0][1], Y0, 3, [1, 3], { bays: 4, winH: 0.06, wFrac: 0.5 }, FLOOR_H * 1.2);
+  wins(c, u0, bays[1][0], u1, bays[1][1], Y0, 2, [1, 3], { bays: 4, winH: 0.06, wFrac: 0.5 }, FLOOR_H * 1.15);
   // charging canopy with a steady cyan strip
   const cy = Y0 + 0.08;
   f.rbox(s, -hu * 0.62, hv * 0.52, hu * 0.62, hv * 0.8, cy, 0.012, c.col('#e8ecef'), { top: c.col('#c9d0d6') });
@@ -1159,7 +1205,7 @@ function buildGlassSteelLabPlant(lot: Lot): void {
   const s = f.b.s;
   ground(c, '#a5a9ac');
   const u0 = -hu * 0.8, u1 = hu * 0.3, v0 = -hv * 0.6, v1 = hv * 0.3, fl = 3, fh = FLOOR_H * 1.05, h = fl * fh;
-  f.rbox(s, u0, v0, u1, v1, Y0, h, c.col('#7a93a8'), { top: c.col('#a8b0b8') });
+  f.rbox(s, u0, v0, u1, v1, Y0, h, c.col('#7a93a8'), { top: c.col('#6f8f78') });
   for (let i = 0; i <= fl; i++) f.rbox(s, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, Y0 + i * fh - (i === fl ? 0.02 : 0), 0.012, c.col('#e8ecef'));
   for (let i = 0; i < fl; i++) {
     const y0 = Y0 + i * fh + 0.014, y1 = Y0 + (i + 1) * fh - 0.002;
@@ -1182,6 +1228,17 @@ function buildGlassSteelLabPlant(lot: Lot): void {
   f.rbox(s, u0 + 0.06, v0 + 0.06, u0 + 0.3, v0 + 0.2, Y0 + h, 0.05, c.col('#b8bcc0'), { top: c.col('#d3d6d9') });
   for (let i = 0; i < 3; i++) f.cyl(f.b.m, u1 - 0.08 - i * 0.07, Y0 + h, v0 + 0.08, 0.012, 0.07 + i * 0.03, c.col('#cfd6dc'), 8, 0.01, c.col('#6f7882'));
   deck(c, u0, v0, u1, v1, Y0 + h + 0.0, '#e8ecef', '#7da4bc', 0);
+  // rooftop lab pods under glass domes
+  for (let i = 0; i < 3; i++) {
+    const pu = u0 + 0.1 + i * 0.16, pv = v1 - 0.09;
+    f.cyl(f.b.m, pu, Y0 + h + 0.004, pv, 0.05, 0.02, c.col('#f2f4f6'), 12, 0.05, c.col('#d3d6d9'));
+    f.dome(f.b.g, pu, Y0 + h + 0.024, pv, 0.045, c.wc(dayGlassTint(rgb('#9ec6dc'), COOL_LIT, c.on, 0.15)), 10, 3, 0.8, c.on ? 0.19 : 0);
+  }
+  // lit office slits on the front, schedule per floor
+  for (let i = 0; i < fl; i++) {
+    if (lot.r(3660 + i) < 0.3) continue;
+    for (let b = 0; b < 4; b++) glow(c, u0 + ((b + 0.5) * (u1 - u0)) / 4, Y0 + i * fh + 0.04, v1, 0.07, 0.024, 0.012, '#fff0d0', 2.6);
+  }
   // gas tanks and service dock behind
   f.hcylU(f.b.m, -hu * 0.7, -hu * 0.3, -hv * 0.8, Y0 + 0.04, 0.035, c.col('#eef0f2'), 10, true);
   f.hcylU(f.b.m, -hu * 0.2, hu * 0.2, -hv * 0.8, Y0 + 0.04, 0.035, c.col('#eef0f2'), 10, true);
@@ -1218,6 +1275,10 @@ function buildCleanroomBlock(lot: Lot): void {
     f.cyl(f.b.m, hu * 0.66, Y0 + 0.12, cv, 0.045, 0.008, c.col('#4e545c'), 10);
   }
   glow(c, (u0 + u1) / 2, Y0 + h * 0.62 + 0.008, v1 + 0.018, (u1 - u0) * 0.8, 0.008, 0.004, '#8fe8ff', 3.2);
+  // cool LED window rows on the long wall
+  for (let r = 0; r < 2; r++) {
+    for (let i = 0; i < 6; i++) glow(c, u0 + 0.08 + i * ((u1 - u0 - 0.16) / 5), Y0 + (r === 0 ? 0.03 : h * 0.62 + 0.05), v1, 0.046, 0.022, 0.012, '#bfefff', 2.8);
+  }
   f.box(f.b.g, (u0 + u1) / 2 + 0.2, Y0, v1 + 0.04, 0.12, 0.09, 0.07, c.wc(dayGlassTint(rgb('#9ec6dc'), COOL_LIT, c.on, 0.15)), { e: c.on ? 0.19 : 0 });
   detail(f, () => {
     if (boarded) return;
@@ -1227,13 +1288,17 @@ function buildCleanroomBlock(lot: Lot): void {
 }
 
 /** Biotech pilot plant: a glazed pilot hall beside a courtyard of exposed stainless bioreactors on a steel catwalk. */
+function vm0(a: number, b: number): number {
+  return (a + b) / 2;
+}
+
 function buildBiotechPilotPlant(lot: Lot): void {
   const c = mk(lot, 373);
   const { f, hu, hv, k, boarded } = c;
   const s = f.b.s;
   ground(c, '#a7aaad');
   const u0 = -hu * 0.84, u1 = hu * 0.1, v0 = -hv * 0.6, v1 = hv * 0.2, h = FLOOR_H * 2.2;
-  f.rbox(s, u0, v0, u1, v1, Y0, h, c.col('#8fa6b8'), { top: c.col('#b8bcc0') });
+  f.rbox(s, u0, v0, u1, v1, Y0, h, c.col('#86a8b4'), { top: c.col('#6f9a86') });
   for (let i = 0; i < 2; i++) {
     const y0 = Y0 + 0.012 + i * (h / 2), y1 = Y0 + (i + 1) * (h / 2) - 0.006;
     glass(c, (u0 + u1) / 2, v1, 0, 1, -(u1 - u0) / 2 + 0.01, (u1 - u0) / 2 - 0.01, y0, y1, '#6f9bb8', 0.003);
@@ -1241,7 +1306,16 @@ function buildBiotechPilotPlant(lot: Lot): void {
   }
   f.rbox(s, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, Y0 + h / 2 - 0.006, 0.012, c.col('#e8ecef'));
   f.rbox(s, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, Y0 + h - 0.006, 0.012, c.col('#e8ecef'));
-  deck(c, u0, v0, u1, v1, Y0 + h + 0.006, '#e8ecef', '#7da4bc', 1);
+  deck(c, u0, v0, u1, v1, Y0 + h + 0.006, '#e8ecef', '#7da4bc', 0);
+  // roof gantry over the pilot hall and two glass bioreactor domes
+  portal(c, u0 + 0.08, u1 - 0.08, vm0(v0, v1), Y0 + h + 0.006, 0.08, 0.2, '#d9a638', 0.4);
+  for (let i = 0; i < 2; i++) {
+    const du = u0 + 0.12 + i * 0.16, dv = v1 - 0.06;
+    f.cyl(f.b.m, du, Y0 + h + 0.006, dv, 0.045, 0.02, c.col('#d3dae0'), 12, 0.045, c.col('#b8c0c8'));
+    f.dome(f.b.g, du, Y0 + h + 0.026, dv, 0.04, c.wc(dayGlassTint(rgb('#9ec6dc'), COOL_LIT, c.on, 0.15)), 10, 3, 0.8, c.on ? 0.19 : 0);
+  }
+  // clean-LED slits on the front of each floor
+  for (let i = 0; i < 2; i++) for (let b = 0; b < 4; b++) glow(c, u0 + ((b + 0.5) * (u1 - u0)) / 4, Y0 + 0.04 + i * (h / 2), v1, 0.06, 0.022, 0.012, '#bfefff', 2.8);
   // exposed bioreactors
   const vessels: Array<[number, number, number, number]> = [[0.34, -0.5, 0.07, 0.4], [0.68, -0.42, 0.055, 0.32], [0.38, -0.02, 0.05, 0.28], [0.72, 0.1, 0.075, 0.46]];
   for (const [vu, vv, r, vh] of vessels) {
@@ -1355,7 +1429,10 @@ function buildSprayDryerDairy(lot: Lot): void {
   f.rbox(s, u0, v0, u1, v1, Y0, h, c.col('#dfe4e8'), { top: c.col('#b8c0c8') });
   f.rbox(s, u0 - 0.003, v1 - 0.002, u1 + 0.003, v1 + 0.008, Y0 + 0.06, 0.024, c.col('#2f7d4f'));
   deck(c, u0, v0, u1, v1, Y0 + h, '#f2f4f6', '#7da4bc', 1);
-  wins(c, u0, v0, u1, v1, Y0 + 0.095, 1, [0], { bays: 5, winH: 0.05, wFrac: 0.6 }, FLOOR_H);
+  wins(c, u0, v0, u1, v1, Y0 + 0.085, 1, [0, 1, 3], { bays: 5, winH: 0.05, wFrac: 0.6 }, FLOOR_H);
+  for (let i = 0; i < 3; i++) glow(c, u0 + 0.12 + i * 0.2, Y0 + 0.006, v1, 0.07, 0.05, 0.012, '#ffd08a');
+  for (const t of [0.2, 0.38]) glow(c, tu, Y0 + 0.11 + t * k, tv + tr * 0.95, 0.02, 0.03, 0.012, '#ffd08a', 2.8);
+  glow(c, tu, Y0 + 0.11 + 0.55 * k + 0.044, tv, 0.01, 0.01, 0.01, '#ffd08a', 2.8);
   f.rbox(s, hu * 0.3, hv * 0.38, hu * 0.86, hv * 0.8, Y0 + 0.1, 0.012, c.col('#e8ecef'), { top: c.col('#c9d0d6') });
   for (const [pu, pv] of [[hu * 0.32, hv * 0.4], [hu * 0.84, hv * 0.4], [hu * 0.32, hv * 0.78], [hu * 0.84, hv * 0.78]]) f.box(f.b.m, pu, Y0, pv, 0.012, 0.1, 0.012, c.col('#9aa3ab'));
   glow(c, hu * 0.58, Y0 + 0.088, hv * 0.8 - 0.004, hu * 0.4, 0.006, 0.006, '#8fe8ff', 3.2);
@@ -1382,6 +1459,7 @@ function buildMegaBreweryTankFarm(lot: Lot): void {
       f.cyl(f.b.m, tu, Y0 + 0.1, tv, rr, hh, c.col('#d8dfe6'), 12, rr, c.col('#b8c0c8'));
       f.cyl(f.b.m, tu, Y0 + 0.1 + hh * 0.55, tv, rr * 1.03, 0.022, c.col(brandHex), 12);
       f.dome(f.b.m, tu, Y0 + 0.1 + hh, tv, rr, c.col('#cfd8e0'), 12, 3, 0.45);
+      glow(c, tu, Y0 + 0.1 + hh + rr * 0.45 + 0.002, tv, 0.016, 0.012, 0.016, '#ffd9a0', 2.6);
     }
   }
   // glass brewhouse with copper kettles on its roof
@@ -1394,9 +1472,11 @@ function buildMegaBreweryTankFarm(lot: Lot): void {
     f.cyl(f.b.m, ku, Y0 + h, (v0 + v1) / 2, 0.04, 0.05, c.col('#c0724a'), 10, 0.04, c.col('#d08a58'));
     f.dome(f.b.m, ku, Y0 + h + 0.05, (v0 + v1) / 2, 0.04, c.col('#d4905c'), 10, 3, 0.7);
   }
+  wins(c, u0, v0, u1, v1, Y0 + 0.02, 1, [1], { bays: 3, winH: 0.06, wFrac: 0.5 }, FLOOR_H);
   // packaging hall behind with a conveyor bridge
   f.rbox(s, -hu * 0.86, -hv * 0.86, hu * 0.3, -hv * 0.5, Y0, 0.15, c.col('#dfe4e8'), { top: c.col('#b8c0c8') });
   f.rbox(s, -hu * 0.86 - 0.003, -hv * 0.5 - 0.002, hu * 0.3 + 0.003, -hv * 0.5 + 0.008, Y0 + 0.05, 0.024, c.col(brandHex));
+  wins(c, -hu * 0.86, -hv * 0.86, hu * 0.3, -hv * 0.5, Y0 + 0.075, 1, [0], { bays: 8, winH: 0.04, wFrac: 0.5 }, FLOOR_H);
   incline(c, [hu * 0.3, Y0 + 0.12, -hv * 0.68], [u0 + 0.01, Y0 + 0.17, -hv * 0.3], '#8e99a4', 0.012);
   glow(c, hu * 0.58, Y0 + 0.012, v1 + 0.012, 0.06, 0.03, 0.006, '#ffd27a', 2.8);
   detail(f, () => {
@@ -1419,7 +1499,9 @@ function buildFloatGlassLine(lot: Lot): void {
   silo(c, -hu * 0.74, vm, Y0 + 0.3 * k, 0.12 * k, 0.05, '#cfd6dc', '#9aa3ab', 1, 0.5, 10);
   // melter, tin bath, lehr, cutting hall
   f.rbox(s, -hu * 0.62, v0, -hu * 0.28, v1, Y0, 0.2, c.col('#8f99a3'), { top: c.col('#7b838b') });
-  glow(c, -hu * 0.45, Y0 + 0.11, v1 + 0.006, hu * 0.24, 0.014, 0.012, '#ff7a2a');
+  glow(c, -hu * 0.45, Y0 + 0.08, v1 + 0.006, hu * 0.28, 0.04, 0.012, '#ff7a2a');
+  wins(c, -hu * 0.86, v0, -hu * 0.62, v1, Y0, 3, [0], { bays: 1, winH: 0.05, wFrac: 0.5 }, 0.09);
+  for (let i = 0; i < 3; i++) glow(c, -hu * 0.2 + (i - 1) * 0.06, Y0 + 0.04, v1 - 0.03, 0.03, 0.02, 0.012, '#ffb454');
   f.rbox(s, -hu * 0.28, v0 + 0.03, hu * 0.0, v1 - 0.03, Y0, 0.1, c.col('#b4bcc4'), { top: c.col('#8f98a2') });
   f.rbox(s, hu * 0.0, v0 + 0.05, hu * 0.5, v1 - 0.05, Y0, 0.08, c.col('#9ab0c4'), { top: c.col('#6f8fb0') });
   stripes(f, hu * 0.02, hu * 0.48, v0 + 0.06, v1 - 0.06, Y0 + 0.082, 6, 0.012, c.col('#c9d6e2'));
@@ -1474,7 +1556,7 @@ function buildTextileRecyclingPlant(lot: Lot): void {
   // colourful bale stacks
   const palette = ['#c9a24a', '#c8442f', '#3f6fa8', '#6b9a74', '#d6d0c2', '#8a5a8a'];
   for (let i = 0; i < 8; i++) {
-    const bu = -hu * 0.74 + (i % 4) * 0.11 * (hu + 0.3) * 0.7, lvl = i >> 2, bv = hv * 0.5;
+    const bu = -hu * 0.74 + (i % 4) * 0.11 * (hu + 0.3) * 0.9, lvl = i >> 2, bv = hv * 0.5;
     f.box(s, bu, Y0 + lvl * 0.04, bv, 0.09 * (0.5 + hu * 0.5), 0.04, 0.06, c.col(palette[(i * 5 + stratifiedIndex(lot.tx, lot.ty, 6, 3654)) % 6]), { top: c.col('#e8e4d8') });
   }
   glow(c, hu * 0.7, Y0 + 0.012, hv * 0.3, 0.02, 0.02, 0.02, '#8ff0b0', 3.0);
@@ -1494,14 +1576,20 @@ function buildHydrogenElectrolyserWorks(lot: Lot): void {
   const cols = lot.w >= 2 ? 4 : 3;
   for (let r = 0; r < 2; r++) {
     for (let i = 0; i < cols; i++) {
-      const mu = -hu * 0.78 + (i * (hu * 1.0)) / Math.max(1, cols - 1) * 0.9, mv = -hv * 0.58 + r * hv * 0.34;
+      const mu = -hu * 0.78 + (i * (hu * 1.0)) / Math.max(1, cols - 1) * 0.9, mv = -hv * 0.34 + r * hv * 0.28;
       f.box(s, mu, Y0, mv, 0.15, 0.075, 0.07, c.col('#eef0f2'), { top: c.col('#c9d0d6') });
       f.box(s, mu, Y0 + 0.02, mv + 0.036, 0.15, 0.016, 0.004, c.col('#2f6fb0'));
       glow(c, mu + 0.05, Y0 + 0.048, mv + 0.037, 0.014, 0.014, 0.004, '#7cf2d0', 3.2);
       detail(f, () => propVent(f, mu - 0.04, mv, Y0 + 0.075, c.col('#8f98a2')));
     }
   }
-  pipeU(c, -hu * 0.86, hu * 0.2, -hv * 0.38, Y0 + 0.1, 0.008, '#c9d0d6');
+  pipeU(c, -hu * 0.86, hu * 0.2, -hv * 0.34, Y0 + 0.1, 0.008, '#c9d0d6');
+  // hero electrolyser hall behind the module grid, with lit status lights and a window band
+  const hl0 = -hu * 0.86, hl1 = hu * 0.0, hb0 = -hv * 0.92, hb1 = -hv * 0.58;
+  f.rbox(s, hl0, hb0, hl1, hb1, Y0, 0.18, c.col('#eef0f2'), { top: c.col('#c9d0d6') });
+  f.barrelU(s, hl0, hl1, hb0, hb1, Y0 + 0.18, 0.04, c.col('#9fb4c6'), 8, 0, c.col('#eef0f2'));
+  wins(c, hl0, hb0, hl1, hb1, Y0 + 0.02, 1, [0], { bays: 6, winH: 0.06, wFrac: 0.5 }, FLOOR_H);
+  for (let i = 0; i < 5; i++) glow(c, hl0 + 0.06 + i * ((hl1 - hl0 - 0.12) / 4), Y0 + 0.13, hb1, 0.014, 0.014, 0.012, '#7cf2d0', 3.2);
   // two spheres on leg rings
   for (const [su, sv] of [[hu * 0.5, -hv * 0.5], [hu * 0.5, hv * 0.0]] as Array<[number, number]>) {
     for (let i = 0; i < 6; i++) {
