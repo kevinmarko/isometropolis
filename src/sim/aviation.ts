@@ -439,7 +439,14 @@ export function refreshCivAviation(tiles: Tile[][], civ: Civilization, ownedTile
 /** What a modular complex still needs for the next tier, in plain words (inspector). Empty at tier 3. */
 export function nextTierAdvice(c: AirportComplex): string {
   if (c.kind !== 'modular') return '';
-  if (!c.airfieldOk) return c.powered ? 'Finish building the airfield.' : 'Connect the airfield to power.';
+  if (!c.airfieldOk) {
+    const f = c.linked.find((t) => t.structure === 'airfield');
+    if (f && !c.powered) return 'Connect the airfield to power.';
+    if (f && (f.onFire ?? 0) > 0) return 'The airfield is on fire. Put the fire out.';
+    if (f && f.buildProgress >= 80 && f.maxHp > 0 && f.hp < f.maxHp * 0.45) return 'The airfield is badly damaged.';
+    if (f && (f.plagueTimer ?? 0) > 0) return 'The airfield is closed by sickness.';
+    return 'Finish building the airfield.';
+  }
   if (!c.powered) return 'Connect the airfield to power.';
   if (!c.roadConnected) return 'Build a road next to the airfield or one of its buildings.';
   if (c.tier === 1) {
@@ -456,6 +463,63 @@ export function nextTierAdvice(c: AirportComplex): string {
     return `Add ${need.join(', ')} to make it an international airport.`;
   }
   return '';
+}
+
+const PIECE_DISPLAY: Record<string, string> = {
+  airfield: 'Airfield',
+  control_tower: 'Control Tower',
+  air_terminal: 'Airport Terminal',
+  hangar: 'Aircraft Hangar',
+  jet_bridge: 'Jet Bridge',
+};
+
+function pluralPiece(name: string, n: number): string {
+  return n === 1 ? name : `${n} ${name}s`;
+}
+
+/** Why a placed piece is not working (no sentence), mirrors `isAirportPieceOperating`. */
+function brokenWhy(t: Tile): { verb: string; verbPlural: string } {
+  if ((t.onFire ?? 0) > 0) return { verb: 'is on fire', verbPlural: 'are on fire' };
+  if (t.buildProgress < 80) return { verb: 'is still being built', verbPlural: 'are still being built' };
+  if (t.maxHp > 0 && t.hp < t.maxHp * 0.45) return { verb: 'is badly damaged', verbPlural: 'are badly damaged' };
+  if ((t.plagueTimer ?? 0) > 0) return { verb: 'is closed by sickness', verbPlural: 'are closed by sickness' };
+  return { verb: 'has no power: connect it to power', verbPlural: 'have no power: connect them to power' };
+}
+
+/**
+ * What is wrong with a modular airport, in plain words. `broken`: pieces that are built but not working, identical
+ * reasons grouped ("2 Airport Terminals have no power: ..."). `advice`: what to add for the next tier; a piece that
+ * is built but not working is never asked for again. Both are empty for classic airports.
+ */
+export function airportProblems(c: AirportComplex): { broken: string[]; advice: string } {
+  if (c.kind !== 'modular') return { broken: [], advice: '' };
+  const groups = new Map<string, { type: string; why: ReturnType<typeof brokenWhy>; n: number }>();
+  for (const t of c.linked) {
+    if (isAirportPieceOperating(t)) continue;
+    const why = brokenWhy(t);
+    const key = `${t.structure}|${why.verb}`;
+    const g = groups.get(key);
+    if (g) g.n++;
+    else groups.set(key, { type: t.structure, why, n: 1 });
+  }
+  const broken = [...groups.values()].map((g) => {
+    const name = PIECE_DISPLAY[g.type] ?? 'Airport building';
+    return g.n === 1 ? `The ${name} ${g.why.verb}.` : `${pluralPiece(name, g.n)} ${g.why.verbPlural}.`;
+  });
+  if (!c.airfieldOk) return { broken, advice: '' };
+  const built = (st: string): number => c.linked.filter((t) => t.structure === st).length;
+  const all = {
+    ...c,
+    towers: built('control_tower'),
+    terminals: built('air_terminal'),
+    hangars: built('hangar'),
+    jetBridges: built('jet_bridge'),
+  };
+  const nothingToAdd =
+    c.roadConnected &&
+    all.towers >= 1 &&
+    (c.tier === 1 ? all.terminals >= 1 : all.terminals >= 2 && all.hangars >= 1 && all.jetBridges >= 1);
+  return { broken, advice: nothingToAdd ? '' : nextTierAdvice(all) };
 }
 
 /** The complex (any civ) a tile belongs to, for the inspector. Scans a small box around the tile only. */

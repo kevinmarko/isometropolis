@@ -30,6 +30,8 @@ export type HeightShaper = (x: number, y: number, baseHeight: number) => number;
 export interface PresetLayout {
   spawns: Coord[];
   shape: HeightShaper;
+  /** [review-fix] fu3/S: places (fjord heads) whose shore `finalizePresetMap` grades into soft banks. Optional. */
+  softSpots?: Coord[];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -83,6 +85,11 @@ function lerp(a: number, b: number, t: number): number {
 
 function clampN(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
+}
+
+/** [review-fix] fu3/S: a seeded shoreline wobble in [-amp, +amp] tiles with a wavelength of about three tiles. */
+function shoreJag(x: number, y: number, seed: number, amp: number): number {
+  return (vnoise(x * 0.33 + 7.1, y * 0.33 - 3.7, seed + 613) - 0.5) * 2 * amp;
 }
 
 /** A phase in [0, 2pi) that depends only on the seed and a salt. */
@@ -263,8 +270,10 @@ function alpineFjordLayout(seed: number): PresetLayout {
 
     for (const fj of fjords) {
       const near = nearestOnPath(fj, x, y, 3.4);
-      if (near && near.d < near.w + 3.2) {
-        const wall = smoothstep(near.w, near.w + 3.2, near.d);
+      // [review-fix] fu3/S: a small seeded wobble on the distance keeps the fjord's walls from running ruler-straight along
+      // 45 degree tile staircases (the straight edges read as flat tan and green slabs at the head).
+      if (near && near.d + shoreJag(x, y, seed, 0.9) < near.w + 3.2) {
+        const wall = smoothstep(near.w, near.w + 3.2, near.d + shoreJag(x, y, seed, 0.9));
         h = Math.min(h, lerp(0.09, h, wall));
       }
     }
@@ -282,7 +291,7 @@ function alpineFjordLayout(seed: number): PresetLayout {
     }
     return h;
   };
-  return { spawns, shape };
+  return { spawns, shape, softSpots: heads };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -359,11 +368,18 @@ function riverDeltaLayout(seed: number): PresetLayout {
     let h = 0.4 + 0.1 * (fbm3(x * 0.05, y * 0.05, seed + 11) - 0.5) * 2 + (base - 0.55) * 0.08 + rise + hillsN - fallX;
     const seaMask = smoothstep(-4, 6, y - ySea(x));
     h = lerp(h, 0.07, seaMask);
-    if (py > 0.52 && py < 0.8 && fbm3(x * 0.09 + 40, y * 0.09, seed + 23) > 0.7) h = Math.min(h, 0.22);
+    // [review-fix] fu3/S: the ponds were a hard noise threshold (everything above 0.7 dropped to the same shallow 0.22), so
+    // each one came out as a small flat-bottomed, straight-edged shallow polygon that the water shader paints as a pale
+    // pad. Now the pond floor sinks smoothly with the noise: a sand rim, a shallow ring, and a deep core in the bigger ones.
+    if (py > 0.52 && py < 0.8) {
+      const pn = fbm3(x * 0.09 + 40, y * 0.09, seed + 23);
+      if (pn > 0.63) h = Math.min(h, lerp(h, 0.03, smoothstep(0.63, 0.75, pn)));
+    }
     for (const s of segs) {
       const near = nearestOnPath(s.path, x, y, 2.4);
-      if (near && near.d < near.w + 2) {
-        const bank = smoothstep(near.w, near.w + 2, near.d);
+      // [review-fix] fu3/S: ragged banks (see the fjords): the wobble is small against the channel widths of 1.7 to 3.5
+      if (near && near.d + shoreJag(x, y, seed, 0.7) < near.w + 2) {
+        const bank = smoothstep(near.w, near.w + 2, near.d + shoreJag(x, y, seed, 0.7));
         h = Math.min(h, lerp(s.depthH, h, bank));
       }
     }
@@ -709,8 +725,19 @@ function lowerLandTo(t: Tile, cap: number): void {
  * elevation 1 next to the water, then the ground climbs back one level at a time (cap 2, then 3) instead of dropping
  * off a wall. Only lowers land; `keep` tiles (a capital's clearing) are left alone.
  */
-function gradeShore(tiles: Tile[][], water: ReadonlyArray<number>, seed: number, keep: ReadonlyArray<Coord>): void {
-  const REACH = 7;
+function gradeShore(
+  tiles: Tile[][],
+  water: ReadonlyArray<number>,
+  seed: number,
+  keep: ReadonlyArray<Coord>,
+  thin = false
+): void {
+  // [review-fix] fu3/S: the beach used to be a uniform 1.5 to 2.8 tile ring of sand at elevation 1 and the ground then
+  // stepped up 1-2-3 every two tiles. In the 3D view the sand tiles read as a flat tan slab (the renderer gives sand a
+  // flat strand and a crisp bluff), with straight 45 degree edges wherever the water edge was a tile staircase. Now the
+  // beach is a thin, patchy strand (1 to 2.2 tiles, widest only where a slow noise says so), the bank behind it is grass or fertile
+  // land, and the climb back to the ridge is spread over about nine tiles (caps 1, 2, 3, each band about 2.4 tiles) so the bank is graded.
+  const REACH = 9;
   const dist = new Map<number, number>();
   for (const p of water) {
     const wx = p % MAP_SIZE;
@@ -734,7 +761,11 @@ function gradeShore(tiles: Tile[][], water: ReadonlyArray<number>, seed: number,
     const t = tiles[y][x];
     if (t.elevation === 0 || t.terrain === 'lava') continue;
     if (keep.some((s) => Math.hypot(s.x - x, s.y - y) < 6.4)) continue;
-    const sandR = 1.5 + 1.3 * vnoise(x * 0.31, y * 0.31, seed + 401);
+    const patch = smoothstep(0.35, 0.72, vnoise(x * 0.13, y * 0.13, seed + 433));
+    const fine = vnoise(x * 0.45, y * 0.45, seed + 401);
+    // Harbours and straits: a one-tile strand all round, wider in patches (1.0 to 2.2 tiles). Fjord heads (`thin`): only
+    // patches of beach (0.6 to 1.7 tiles, so many stretches are plain grass bank), the rest of the bank is natural ground.
+    const sandR = thin ? 0.6 + 1.1 * patch * (0.4 + 0.8 * fine) : 1.0 + 1.0 * patch * (0.4 + 0.8 * fine);
     if (d <= sandR) {
       lowerLandTo(t, 1);
       if (t.terrain !== 'sand') {
@@ -744,12 +775,16 @@ function gradeShore(tiles: Tile[][], water: ReadonlyArray<number>, seed: number,
       }
       t.resourceNode = 'none';
       t.resourceAmount = 0;
-    } else if (d <= sandR + 2.2) {
-      lowerLandTo(t, 1);
-    } else if (d <= sandR + 4.2) {
-      lowerLandTo(t, 2);
-    } else {
-      lowerLandTo(t, 3);
+      continue;
+    }
+    if (d <= sandR + 1.6) lowerLandTo(t, 1);
+    else if (d <= sandR + 4.0) lowerLandTo(t, 2);
+    else lowerLandTo(t, 3);
+    // A leftover sand tile behind the strand turns to grass, so the bank is not a tan plateau.
+    if (t.terrain === 'sand' && t.elevation >= 1 && d > sandR + (thin ? 0 : 0.6)) {
+      t.terrain = 'grass';
+      t.fertility = 60;
+      t.moisture = Math.max(t.moisture, 55);
     }
   }
 }
@@ -909,6 +944,23 @@ function ensureReachable(tiles: Tile[][], spawns: Coord[]): number {
   return laid;
 }
 
+/**
+ * [review-fix] fu3/S: water bodies of 1 to 11 tiles (the leftovers of pond noise and of channels that crossed a pond) are
+ * filled with fertile ground: at that size they only ever drew as a tiny flat pale pad with straight edges.
+ */
+function fillPuddles(tiles: Tile[][], maxTiles: number): void {
+  const water = labelRegions(tiles, isWaterTile);
+  for (let y = 0; y < MAP_SIZE; y++) {
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const id = water.comp[y * MAP_SIZE + x];
+      if (id < 0 || water.sizes[id] > maxTiles) continue;
+      const t = tiles[y][x];
+      if (t.structure !== 'none') continue;
+      toLand(t, 'fertile');
+    }
+  }
+}
+
 /** Wetland banks: grass next to open water turns fertile on the delta. */
 function fertilizeBanks(tiles: Tile[][], radius: number): void {
   const mark = new Uint8Array(MAP_SIZE * MAP_SIZE);
@@ -940,12 +992,32 @@ function fertilizeBanks(tiles: Tile[][], radius: number): void {
 /** The coastline and reachability guarantees for the new and the tuned presets. Mutates `tiles`. */
 export function finalizePresetMap(preset: MapPreset, tiles: Tile[][], spawns: Coord[], seed = 0): void {
   if (!GUARANTEED_PRESETS.has(preset)) return;
+  // [review-fix] fu3/S: grade the bank round every fjord head (thin strand, grass behind it, a gradual climb) so the head is
+  // not a flat tan plateau under a wall.
+  const soft = getPresetLayout(preset, seed)?.softSpots;
+  if (soft) {
+    for (const c of soft) {
+      const water: number[] = [];
+      for (let dy = -8; dy <= 8; dy++) {
+        for (let dx = -8; dx <= 8; dx++) {
+          const x = c.x + dx;
+          const y = c.y + dy;
+          if (x < 2 || y < 2 || x >= MAP_SIZE - 2 || y >= MAP_SIZE - 2) continue;
+          if (Math.hypot(dx, dy) <= 8 && tiles[y][x].elevation === 0) water.push(y * MAP_SIZE + x);
+        }
+      }
+      gradeShore(tiles, water, seed, spawns, true);
+    }
+  }
   // [review-fix] every realm gets an island of its own (they used to share one landmass on most seeds)
   if (preset === 'archipelago_realms') {
     separateCapitalIslands(tiles, spawns, seed);
     pruneIslets(tiles, spawns, 90);
   }
-  if (preset === 'river_delta') fertilizeBanks(tiles, 5);
+  if (preset === 'river_delta') {
+    fillPuddles(tiles, 11); // [review-fix] fu3/S
+    fertilizeBanks(tiles, 5);
+  }
   for (const s of spawns) ensureHarbour(tiles, s, GUARANTEED_COAST_TILES, seed, spawns);
   ensureReachable(tiles, spawns);
 }

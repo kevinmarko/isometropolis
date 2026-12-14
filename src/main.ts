@@ -3624,7 +3624,8 @@ canvas.addEventListener(
   'pointerdown',
   (e) => {
     const labels = renderer3d?.districtLabels;
-    if (e.button !== 0 || photoMode || !labels || spacePan.held) return;
+    // the underground view does not redraw the 3D labels, so the last drawn ones must not stay clickable
+    if (e.button !== 0 || photoMode || viewLayer !== 'surface' || !labels || spacePan.held) return;
     // [review-fix] U1: with Zones, Roads, a stamp or a blueprint capture armed the click belongs to that tool, not the label
     if (activeTool !== 'inspect' || blueprintsActive() || activeThemeParkStamp || activeCustomCoasterStamp || lineBuilderSession) return;
     const { sx, sy } = getCanvasCoords(e);
@@ -3877,6 +3878,7 @@ canvas.addEventListener('pointermove', (e) => {
     const overLabel =
       activeTool === 'inspect' &&
       !photoMode &&
+      viewLayer === 'surface' &&
       !spacePan.held &&
       !blueprintsActive() &&
       !activeThemeParkStamp &&
@@ -4438,7 +4440,7 @@ window.addEventListener('keydown', (e) => {
     togglePhotoMode();
     return;
   }
-  if (e.key === 'Escape' && lineBuilderSession) {
+  if (e.key === 'Escape' && lineBuilderSession && !photoMode) {
     closeLineBuilder();
     hud.announce('Closed Line Builder.');
     sound.playClick();
