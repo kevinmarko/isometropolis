@@ -1,5 +1,5 @@
 /**
- * Shared animated drawbridge state: the single source road users (traffic, pedestrians, street-life service
+ * Shared animated drawbridge state: the single source road users (traffic, walkers, street-life service
  * vehicles) read to decide whether a drawbridge tile is passable.
  *
  * `t.drawbridgeOpen` flips instantly in the sim, but `KineticInfra3D` slews the bascule leaves over ~2 s. Gating on
@@ -14,8 +14,11 @@ import { MAP_SIZE, type Tile } from '../../types.ts';
 const liftPhase = new Map<number, number>();
 /** Tiles that carry a moving leaf (the other tiles of a span are fixed approach deck). */
 const leafTiles = new Set<number>();
-/** Drawbridge tiles with a road vehicle on them since the leaves last moved. */
+/** Drawbridge tiles with a road vehicle or a walker on them since the leaves last moved. */
 const vehicleTiles = new Set<number>();
+
+/** Sim people standing at the end of a raised span until it comes down (set by `sim/units.ts`, never saved). */
+export const unitsWaitingAtBridge = new WeakSet<object>();
 
 /** Called by `KineticInfra3D` each frame for every tile of a tracked drawbridge span. */
 export function setDrawbridgeLiftPhase(tx: number, ty: number, phase: number): void {
@@ -33,14 +36,28 @@ export function setDrawbridgeLeafTile(tx: number, ty: number): void {
   leafTiles.add(ty * MAP_SIZE + tx);
 }
 
-/** Called by road traffic for each vehicle on a drawbridge tile. */
+/** Called by road traffic for each vehicle on a drawbridge tile, and by the walkers for each person on one. */
 export function noteDrawbridgeVehicle(tx: number, ty: number): void {
   vehicleTiles.add(ty * MAP_SIZE + tx);
 }
 
-/** True when a vehicle is on a moving leaf at this map key, so the leaf should not lift yet. */
+/** True when someone is on a moving leaf at this map key, so the leaf should not lift yet. */
 export function isDrawbridgeLeafOccupied(key: number): boolean {
   return leafTiles.has(key) && vehicleTiles.has(key);
+}
+
+/** Lift phase up to which only the gates move and the leaves are still flat (see `drawbridgeKinematics`). */
+const LEAVES_FLAT_PHASE = 0.25;
+
+/** True when this tile carries a moving leaf (as published by `KineticInfra3D`). */
+export function isDrawbridgeLeafTile(tx: number, ty: number): boolean {
+  return leafTiles.has(ty * MAP_SIZE + tx);
+}
+
+/** True when the leaf on this tile is visibly off the flat, so nothing should be drawn standing on it. */
+export function isDrawbridgeLeafLifted(tx: number, ty: number): boolean {
+  const key = ty * MAP_SIZE + tx;
+  return leafTiles.has(key) && (liftPhase.get(key) ?? 0) > LEAVES_FLAT_PHASE;
 }
 
 /** Called by `KineticInfra3D` once it has read the vehicles of this frame. */

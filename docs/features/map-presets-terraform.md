@@ -35,6 +35,7 @@ In the 3D view the first versions showed flat tan slabs at the Alpine fjord head
 - Delta ponds were a hard noise threshold dropping to one shallow height (small flat-bottomed polygons the water shader paints pale). The pond floor now sinks smoothly with the noise (sand rim, shallow ring, deep core), and `fillPuddles` turns water bodies of 11 tiles or fewer into fertile ground. Every pond of 20 tiles or more has at least 6 deep tiles (tested on seeds 2026, 7, 99).
 - The tuned Archipelago and Caldera fingerprints changed again because they share `gradeShore` (re-pinned in `mapPresets.test.ts`). Alpine and Delta are not hash-pinned.
 - Renderer (`terrain3d.ts` `emitWall`): the sand bank wall that drew a tan line is now part of the beach surface, and the slit between the grass lip and the ground is closed. Still there: low land within about 2.5 tiles of water is tinted sand whatever its terrain, so one-tile strips of sand tiles read as a thin tan line or small teeth on staircase shores. The cliff-brush dark wedges are the same terrain mesh, left alone.
+- One-tile beaches (`terrainField.ts` `isThinBeachEdge`, `beachRampCorners`): where sand one tile wide meets other bare land, the sand bluff is replaced by a smooth ramp that is flat at the water. The extra corners are part of the height cache key (`surfaceKey`, shared with the tint overlays) and of the chunk signature.
 
 ### Archipelago and Caldera tuning (the only intended change to old presets)
 Measured on seed 2026 before the change:

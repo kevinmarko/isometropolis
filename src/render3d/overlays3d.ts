@@ -26,7 +26,7 @@ import { findNetworkGaps, type NetworkGaps } from '../sim/networkDiagnostics.ts'
 import { OVERLAY_ROAD_STRUCTURES, OverlayTileIndex, findNetworkGapsIndexed, type OverlayDirtySource } from './overlayTileIndex.ts';
 import { overpassLift } from './roads/overpassGeometry.ts';
 import { getCloverleafPaths, getRoadDeckHeightAt, type Vec3 } from './roads/splines.ts';
-import { liveTileKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
+import { liveTileKey, surfaceKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
 
 export type DataOverlayId = 'traffic' | 'landValue' | 'pollution' | 'tourism';
 export type TintOverlayId = 'landValue' | 'pollution' | 'tourism';
@@ -928,7 +928,7 @@ export function* tintGeometryJob(
       if ((kind === 'pollution' || kind === 'tourism') && Math.max(c0, c1, c2, c3) < 0.03) continue;
       let key = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) key = (key << 2) | flagAt(tx + dx, ty + dy);
-      const o = cache.lookup(mesh, tiles, tx, ty, key);
+      const o = cache.lookup(mesh, tiles, tx, ty, surfaceKey(key, (flagAt(tx, ty) & 1) === 1, tiles, tx, ty));
       // corners of the 3x3 sample grid: (0,0) (1,0) (1,1) (0,1)
       const h0 = H[o];
       const h1 = H[o + 2];

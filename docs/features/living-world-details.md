@@ -14,6 +14,7 @@ Real-time 60 FPS animated living-city details wired into `DynamicLayer3D` (`src/
 - **Smooth-Lifting Bascule Drawbridges (`drawbridge`, `bridgeKind === 'drawbridge'`)**:
   - `ChunkBuildContext.dynamicDrawbridgeLeaves` (enabled in live `renderer3d.ts`, omitted in standalone static tests like `T5-03`) delegates bascule leaf rendering on leaf tiles (`leafSides.length > 0`) to `KineticInfra3D` while retaining static piers, masonry towers, canal walls, and non-leaf approach spans.
   - Two-stage maritime interlock sequence (`0.00 → 0.25`: red/white striped warning barrier gates swing `88° → 0°` with alternating powered red flashers; `0.25 → 1.00`: twin solid steel-soffit + asphalt bascule leaves lift `0° → 52°`; reverses leaves-first, then gates-up).
+  - Walkers and villagers wait short of the leaves while the bridge is up and cross once it is fully down; anyone already on a leaf hurries off.
 - **Animated Fountains & Wind-Fluttering Civ Flags**:
   - Parabolic arcing water jets, dancing central water crowns, and expanding basin ripple rings across park, plaza, civic, landmark, market, and resort fountains (soft aqua night uplight when lit; shut off during freezing snowy winters or on unpowered/boarded lots).
   - Optional `ChunkBatches.flag` + `getFlagMaterial()` (`materials3d.ts`, near-LOD tagged via `tagLod(..., 'near')`) animates all 44+ `flagPole()` pennants in the vertex shader (`aEmis` stores hoist-to-fly `[0..1]`, zero emissive glow, zero CPU cost per frame, transparent fallback to `f.b.s` in tests without `flag`).

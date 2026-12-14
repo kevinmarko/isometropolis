@@ -12,7 +12,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, hypot3, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { smokeTag } from './smoke.ts';
-import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
+import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo } from './roads/splines.ts';
 import { emitTerraceGrid } from './perf/terrainLod.ts';
 import { farStrataGroup, farTerrainMergeOn, mergePlainTiles, quadFoldOk } from './perf/farTerrainMerge.ts';
@@ -1451,6 +1451,9 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     // Apron: ground around campus lots (the paths and gaps between them) warms toward the collegiate paving, fading
     // across the tile, so neighbouring halls, quads and fields stitch into one district
     if (campusN > 0) c = mix(c, C.campusLimestone, Math.min(0.6, campusN * 0.3));
+    // One-tile beaches would read as a stray tan line, so their sand is drawn solid to the strip's inland edge and
+    // fades over the tile behind it.
+    const thin = isThinBeachEdge(tiles, vx, vy) ? 1 : 0;
     if (beach > 0 && cnt > 0) {
       const sdf = shoreSdfAt(tiles, mesh, vx, vy);
       // narrow wet band hugging the waterline; beach tapers out by 2.5 tiles inland and fades off above elev 1.25
@@ -1462,7 +1465,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const sandC = shade(mix(mix(C.sand, C.sandWet, wet), C.sandSheen, sheen * 0.4), 1 + nz * 0.08 + streak * 0.04);
       const taper = Math.min(1, Math.max(0, (sdf + 6.0) / 0.8));
       const lowBeach = Math.max(0, Math.min(1, (1.25 - hv) / 0.25));
-      c = mix(c, sandC, Math.min(1, (beach / cnt) * 1.6) * taper * lowBeach);
+      const amt = Math.max(Math.min(1, (beach / cnt) * 1.6), thin);
+      c = mix(c, sandC, amt * taper * lowBeach);
     }
     vcCache.set(key, c);
     return c;
@@ -1723,7 +1727,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           const c11 = vertexColor(tx + 1, ty + 1), c01 = vertexColor(tx, ty + 1);
           const P = (i: number, j: number): V3 => [tx + i / sub, sampleH(i, j), ty + j / sub];
           const terraced = surf.sub > 1 || isNaturalTile(mesh, t);
-          const sandy = t.terrain === 'sand';
+          // (the gentle ramp behind a one-tile beach counts as sand: no grass slope-darkening facets on it)
+          const sandy = t.terrain === 'sand' || beachRampCorners(tiles, tx, ty) !== 0;
           const emit = (a: V3, b: V3, c: V3, salt: number, quadN: V3 | null, farGroup: number): void => {
             const jit = 1 + (hash01(tx * 8 + Math.round((a[0] + b[0] + c[0]) * 4), ty * 8 + Math.round((a[2] + b[2] + c[2]) * 4), 23 + salt) - 0.5) * 0.04;
             colAtInto(_ca, c00, c10, c11, c01, a[0] - tx, a[2] - ty);
