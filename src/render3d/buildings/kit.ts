@@ -724,6 +724,18 @@ export function resolveStyle(theme: DistrictArchTheme, era: number): Style {
       return 'classical';
     case 'neo_seoul_cyberpunk':
       return 'glass';
+    case 'hong_kong_kowloon':
+      return 'glass';
+    case 'chicago_prairie':
+      return 'brick';
+    case 'gulf_arabesque':
+      return 'glass';
+    case 'latin_colonial':
+      return 'classical';
+    case 'dutch_canal':
+      return 'brick';
+    case 'ottoman_bosphorus':
+      return 'classical';
     default:
       if (era <= 2) return 'medieval';
       if (era === 3) return 'classical';

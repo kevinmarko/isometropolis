@@ -51,6 +51,11 @@ import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
 import { INDUSTRIAL_EXPANSION_VARIANTS } from './industrialExpansion.ts';
+import { COM_SHOPS_FOOD_CATALOG } from './catalog/comShopsFood.ts';
+import { COM_RETAIL_BANKS_CATALOG } from './catalog/comRetailBanks.ts';
+import { COM_OFFICES_CATALOG } from './catalog/comOffices.ts';
+import { IND_HEAVY_CATALOG } from './catalog/indHeavy.ts';
+import { IND_LOGISTICS_CATALOG } from './catalog/indLogistics.ts';
 
 interface BuildCtx {
   f: Lot['f'];
@@ -1589,6 +1594,12 @@ export const COMMERCIAL_INDUSTRIAL_VARIANTS: readonly ComIndVariantEntry[] = [
   // Expanded commercial & industrial catalogs (+30 commercial, +30 industrial = 96 total)
   ...COMMERCIAL_EXPANSION_VARIANTS,
   ...INDUSTRIAL_EXPANSION_VARIANTS,
+  // 700-design catalog wave: 3 commercial + 2 industrial catalogs of 35
+  ...COM_SHOPS_FOOD_CATALOG,
+  ...COM_RETAIL_BANKS_CATALOG,
+  ...COM_OFFICES_CATALOG,
+  ...IND_HEAVY_CATALOG,
+  ...IND_LOGISTICS_CATALOG,
 ];
 
 const BY_STRUCT = new Map<StructureType, ComIndVariantEntry[]>();

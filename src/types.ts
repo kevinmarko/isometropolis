@@ -561,7 +561,13 @@ export type DistrictArchTheme =
   | 'nordic_timber'
   | 'london_victorian'
   | 'venetian_waterfront'
-  | 'neo_seoul_cyberpunk';
+  | 'neo_seoul_cyberpunk'
+  | 'hong_kong_kowloon'
+  | 'chicago_prairie'
+  | 'gulf_arabesque'
+  | 'latin_colonial'
+  | 'dutch_canal'
+  | 'ottoman_bosphorus';
 
 export type CongestionPricingTier = 'off' | 'standard' | 'peak_surge';
 export type TransitScheduleMode = 'all_day' | 'rush_express' | 'night_owl';

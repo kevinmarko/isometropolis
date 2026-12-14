@@ -264,6 +264,12 @@ const ARCH_THEME_EXHAUSTIVE: Record<DistrictArchTheme, true> = {
   london_victorian: true,
   venetian_waterfront: true,
   neo_seoul_cyberpunk: true,
+  hong_kong_kowloon: true,
+  chicago_prairie: true,
+  gulf_arabesque: true,
+  latin_colonial: true,
+  dutch_canal: true,
+  ottoman_bosphorus: true,
 };
 const ALL_ARCH_THEMES = Object.keys(ARCH_THEME_EXHAUSTIVE) as DistrictArchTheme[];
 

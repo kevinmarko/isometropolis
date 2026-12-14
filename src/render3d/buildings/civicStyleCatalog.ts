@@ -69,6 +69,8 @@ import {
 import { dayGlassTint, WARM_LIT, COOL_LIT } from './world/shared.ts';
 import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
+import { CIVIC_SERVICES_CATALOG } from './catalog/civicServices.ts';
+import { CIVIC_CULTURE_TRANSIT_CATALOG } from './catalog/civicCultureTransit.ts';
 
 export interface CivicStyleEntry {
   id: string;
@@ -2795,6 +2797,9 @@ export const CIVIC_STYLE_VARIANTS: readonly CivicStyleEntry[] = [
   { id: 'train_alpine_chalet', label: 'Alpine Timber Chalet Depot', style: 'Alpine Railway', fn: buildTrainAlpineChalet, structure: 'train_station', minEra: 1 },
   { id: 'train_contemporary_hub', label: 'Contemporary Glass-Canopy Hub', style: 'Contemporary Transit', fn: buildTrainContemporaryHub, structure: 'train_station', minEra: 4 },
   { id: 'train_midcentury_folded', label: 'Mid-Century Folded-Plate Terminal', style: 'Mid-Century Modern', fn: buildTrainMidCenturyFolded, structure: 'train_station', minEra: 3 },
+  // 700-design catalog wave: civic services and culture/transit catalogs of 35
+  ...CIVIC_SERVICES_CATALOG,
+  ...CIVIC_CULTURE_TRANSIT_CATALOG,
 ];
 
 export const CIVIC_STYLE_TYPES = new Set<StructureType>([
@@ -2803,6 +2808,10 @@ export const CIVIC_STYLE_TYPES = new Set<StructureType>([
   'fire_station',
   'police_station',
   'train_station',
+  // First civic style variants for these three (700-design catalog wave)
+  'library',
+  'courthouse',
+  'post_office',
 ]);
 
 const BY_TYPE = new Map<StructureType, CivicStyleEntry[]>();
@@ -2844,7 +2853,7 @@ export function selectCivicStyleEntry(
   if (!fits.length) return null;
   // Unified 2D lattice slot allocation: base AD6 designs occupy slots [0 .. baseSlots - 1],
   // and catalog styles occupy slots [baseSlots .. totalSlots - 1] in the same stratified lattice.
-  const baseSlots = st === 'fire_station' ? 3 : st === 'train_station' ? 1 : 2;
+  const baseSlots = st === 'fire_station' ? 3 : st === 'train_station' || st === 'library' || st === 'courthouse' || st === 'post_office' ? 1 : 2;
   const totalSlots = fits.length + baseSlots;
   const salt = 562 + st.length * 13 + st.charCodeAt(0) * 7;
   const [dx, dy] = seededXY(tx, ty, designSeed);

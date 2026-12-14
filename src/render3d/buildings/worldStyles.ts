@@ -432,6 +432,12 @@ import {
   buildNeoSeoulYeouidoFinBlade,
   buildNeoSeoulYongsanTechHub,
 } from './world/neoSeoulBuildings.ts';
+import { HONG_KONG_ENTRIES } from './world/hongKongBuildings.ts';
+import { CHICAGO_ENTRIES } from './world/chicagoBuildings.ts';
+import { GULF_ENTRIES } from './world/gulfBuildings.ts';
+import { LATIN_COLONIAL_ENTRIES } from './world/latinColonialBuildings.ts';
+import { DUTCH_ENTRIES } from './world/dutchBuildings.ts';
+import { OTTOMAN_ENTRIES } from './world/ottomanBuildings.ts';
 
 export {
   buildNordicAaltoBrick,
@@ -1452,6 +1458,12 @@ export const WORLD_STYLE_THEMES: ReadonlySet<DistrictArchTheme> = new Set<Distri
   'london_victorian',
   'venetian_waterfront',
   'neo_seoul_cyberpunk',
+  'hong_kong_kowloon',
+  'chicago_prairie',
+  'gulf_arabesque',
+  'latin_colonial',
+  'dutch_canal',
+  'ottoman_bosphorus',
 ]);
 
 export interface WorldStyleBuilderEntry {
@@ -1879,6 +1891,14 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'neoSeoulNeonArcology', label: 'Songdo Stepped Neon Arcology', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulNeonArcology, st: 'apartment' },
   { name: 'neoSeoulPulseMonolith', label: 'Seocho Tri-Band Pulse Monolith', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulPulseMonolith, st: 'apartment' },
   { name: 'neoSeoulHanRiverCrown', label: 'Han River Neo-Pagoda Megatower', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulHanRiverCrown, st: 'office_tower' },
+  // ======================== 700-design catalog wave: six new district themes, 35 buildings each (8 D1 + 11 D2 + 16 D3).
+  // Each theme file owns its entries; selectEntryForTheme picks them by structure and density (pickGenericTheme).
+  ...HONG_KONG_ENTRIES,
+  ...CHICAGO_ENTRIES,
+  ...GULF_ENTRIES,
+  ...LATIN_COLONIAL_ENTRIES,
+  ...DUTCH_ENTRIES,
+  ...OTTOMAN_ENTRIES,
 ];
 
 const ENTRY_BY_NAME: Readonly<Record<string, WorldStyleBuilderEntry>> = Object.fromEntries(
@@ -2459,8 +2479,46 @@ function selectEntryForTheme(
       return null;
 
     default:
-      return null;
+      return pickGenericTheme(theme, st, tall, pickFromNames);
   }
+}
+
+/**
+ * Which entry structures and densities can stand on a lot of a requested structure, for district themes that own their
+ * entry list (the 700-design catalog wave). Mirrors the hand-written lists of the older themes: low-rise types draw
+ * from D1/D2, tall lots from D3, and offices and exchanges from the whole skyline set.
+ */
+const GENERIC_THEME_SLOTS: Partial<Record<StructureType, { short: [readonly StructureType[], readonly number[]]; tall?: [readonly StructureType[], readonly number[]] }>> = {
+  house: { short: [['house', 'townhouse', 'villa'], [1]] },
+  market: { short: [['market', 'tavern', 'house'], [1, 2]] },
+  tavern: { short: [['tavern', 'market', 'house'], [1, 2]] },
+  townhouse: { short: [['townhouse', 'villa', 'house', 'apartment'], [1, 2]] },
+  villa: { short: [['villa', 'townhouse', 'house', 'apartment'], [1, 2]] },
+  bank: { short: [['bank', 'emporium', 'office_tower'], [2, 3]] },
+  emporium: { short: [['emporium', 'bank', 'market', 'apartment'], [2]], tall: [['emporium', 'bank', 'office_tower'], [3]] },
+  apartment: { short: [['apartment', 'townhouse', 'villa', 'emporium'], [2]], tall: [['apartment', 'office_tower'], [3]] },
+  office_tower: { short: [['office_tower', 'apartment', 'bank', 'emporium'], [3]] },
+  stock_exchange: { short: [['office_tower', 'bank', 'apartment', 'emporium'], [3]] },
+};
+
+const GENERIC_THEME_CACHE = new Map<string, readonly string[]>();
+
+function pickGenericTheme(
+  theme: DistrictArchTheme,
+  st: StructureType,
+  tall: boolean,
+  pickFromNames: (names: readonly string[]) => WorldStyleBuilderEntry
+): WorldStyleBuilderEntry | null {
+  const slot = GENERIC_THEME_SLOTS[st];
+  if (!slot) return null;
+  const key = `${theme}|${st}|${tall ? 1 : 0}`;
+  let names = GENERIC_THEME_CACHE.get(key);
+  if (!names) {
+    const [types, densities] = tall && slot.tall ? slot.tall : slot.short;
+    names = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme && types.includes(e.st) && densities.includes(e.density)).map((e) => e.name);
+    GENERIC_THEME_CACHE.set(key, names);
+  }
+  return names.length ? pickFromNames(names) : null;
 }
 
 /**
