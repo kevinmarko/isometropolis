@@ -30,23 +30,30 @@ Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file
 - Small groups of lots: a menu with few designs at an early era keeps the base building on about 63 percent of lots. That is the menu size, not the picker.
 
 ## 3. Verification
-- `npx tsc --noEmit`: clean. `npm run build`: passes (16.9 s).
-- Last full local run before the final test split: 307 files, 4598 tests, 4595 passed, 3 failed. The failures were the `nycSubwayBridgesStyles` timeout (fixed by the per-theme split) and two `r2RoadLatency` timing assertions (not related, see below).
-- Sim and economy tests (`aiGrowth`, `businessesAndEconomy`, `civAiRuinsRedevelop`, `nightlifeGrowth`, `redevelopmentStability`, `taxLowGrowth`, `tourismEconomy`, `abandonedLook`): 8 files, 70 tests pass.
-- Catalog and variety suites pass: `catalog700` 61, `realWorldBuildings` 871, `antiClustering700` 5, `waterAndCivicVariety` 9, `commercialIndustrialAndVariety` 7, `rciExpansionVariety` 4, `buildingVariety` 13, `sc3kZoningAndVariety` 12, `landmarksAnim` 8.
-- Anti-clustering, rows with 6 or more designs and over 5 percent of touching repeats: 1x1 lots 13 to 7 of 92, 2x2 lots 46 to 8 of 92, 3x3 lots 24 to 12 of 91.
-- GitHub Actions on the latest push fails only on `r2RoadLatency` (105 ms against a 100 ms limit). That is wall-clock timing in code this PR does not touch, and main's own runs fail or cancel too. Actions is not a merge gate (see CLAUDE.md).
-- `nycSubwayBridgesStyles.test.ts` after the per-theme split: 1 file, 24 tests passed, 11 min 19 s on 2 cores (`--testTimeout=420000`).
-- Day contact sheets of all 20 files were regenerated and looked over after the builders' fixes (night sheets were not). Habitat (`habitat_stacked_cubes`) measures 2470 near / 1256 far triangles on its sheet. Hospital sheets show a floating pole and drone: that is the sheet tool forcing a design onto a lot, so the game's rooftop-gear check sees an ordinary hospital; in the game the pick and the check agree (`landmarksAnim.test.ts`).
-- **Not checked:** night sheets; Builders' own renders were not looked at before the art pass;  lighthouse beams (`dynamic/lighthouseBeams.ts`) and shoreline polygons around the ferry and lighthouse are still unfixed art items. No playtest in the real game (cloud session has no preview browser); looks were reviewed only on contact sheets from `tools/designSheet.mjs`.
+- `npx tsc --noEmit` clean; `npm run build` passed on the first pass (not re-run after the second pass, see below).
+- First pass, last full local run: 307 files, 4598 tests, 4595 passed. The 3 failures were the `nycSubwayBridgesStyles` timeout (fixed by the per-theme split, 24 tests pass in 11 min 19 s) and two `r2RoadLatency` timing assertions (unrelated, wall-clock flake; GitHub Actions fails only on it, 105 ms vs 100 ms; Actions is not a merge gate).
+- Sim and economy tests (8 files, 70 tests) pass: the catalog is render-only.
+- Anti-clustering, rows with 6 or more designs and over 5 percent touching repeats: 1x1 13 to 7, 2x2 46 to 8, 3x3 24 to 12.
+
+### Second pass (six agents, 2026-12-14 afternoon)
+- Night sheets of all 17 catalog files were reviewed and fixed (windows in the wrong emissive band, blown cream roofs, dark facades, lit entrances for fire, police and hospital lots). Day sheets of all 20 files were reviewed earlier.
+- Pools in `catalog/resVillas.ts` now use `POOL_E = 2.6` (steady accent band); big glass walls came down to 0.42-0.5 so no residential window is above 0.88.
+- Lighthouse beams (`dynamic/lighthouseBeams.ts`): 1.5 tiles long, radius 0.11, opacity 0.3, fade baked into vertex colour (dark at the lantern, peak about 0.5 tile out, black at the tip); still one instanced mesh; secondary tiles of a multi-tile lot no longer spawn beams. Test: `lighthouseBeamSoft.test.ts`. The beam origin still comes from `lighthouseBeacon` in `civicExpansion.ts`, which uses the standard tower height, not the Smeaton lantern.
+- Shoreline art: `smeaton_oak_lighthouse` had a full-lot opaque blue slab (now an inset shingle pad); `tools/designSheet/page.ts` fades bare test terrain past the lot. The `bayfront_clock_ferry` pier and boat sit on the land side when the water is on the +v side; lot orientation was left alone.
+- Real-world homes (`realWorld/globalHomes.ts`): all 35 doc comments now say Reference / Verified / Not verified. 18 had geometry fixes against sources (Wikipedia, ArchDaily, UNESCO, Historic England and similar). Conflicts left as is: Unite d'Habitation storeys (12 vs 18 in two sources); Painted Ladies turrets unsourced. Table: `rw5/accuracy.md` in the session scratchpad, summarised in each design's doc comment. `globalCommerce` and `globalCivic` were not re-verified; the world themes and `catalog/*` looks are still stylised from memory.
+- In-game playtest (headless Chromium via `window.__isoDebug`, showcase city): 0 console errors over about 10 sessions; the six themes painted onto a district render distinct skylines day and night; mid zoom 601k-632k triangles, 113 draw calls (base 622k, 113); no hospital with a catalog look draws a floating windsock or ring (resolver scanned over all 256 design seeds: no anchor for 178 catalog or 35 real-world looks; base looks keep theirs). The pole seen on sheets is the sheet tool forcing designs onto lots.
+- Found and fixed in play: the Collegiate Brick Infirmary (`civicStyleCatalog.ts`) went nearly dark at night; it now has a lit casualty door and four lit ward windows.
+- Tests re-run after the second pass: `catalog700`, `realWorldBuildings`, `antiClustering700`, `lighthouseBeamSoft`, `aiHighwaysLandmarks`, `landmarksAnim`, `rciExpansionVariety`, `waterAndCivicVariety`, `commercialIndustrialAndVariety` (982 tests pass, 2 min 55 s); `civicWaterfront`, `decayAndFireFx`, `constructionRender` (19 pass).
+- **Not checked:** beams with full bloom in a real GPU build (headless used SwiftShader); the Smeaton lantern height; `globalCommerce`/`globalCivic` accuracy; dark roofs in the Dutch, Ottoman and Latin themes stay near-black under the blue night ambient (lifted only slightly); big single glass faces are on or off per face in the shader (the glass lantern tower top and the heritage glass cube stay dark, the Vancouver tower blooms mid-floor, from shared window-row lighting in `kit.ts`); the Hancock tower is black by design.
 
 ## 4. Open follow-ups (none started)
-1. Look at the new looks in the real game (`playtest` skill) in a painted district and on a rebuilt block, day and night. Contact sheets show single lots, not streets.
-2. Provenance: most real-world designs were modelled from memory; only `globalCommerce`, `globalCivic` and part of `globalHomes` came from fetched pages. Check landmarks against photos before calling them accurate.
-3. Pool lights in `catalog/resVillas.ts` use emissive 0.5; the building brief lists pool glow as 2.5+. Two `c.on ? 0.5 : 0` spots if an art review wants them brighter.
-4. Saved cities will see some lots change look after loading, because the pick pool grew. The sim state is unchanged.
-5. `r2RoadLatency` is flaky on a loaded machine; raise its limit or make it relative if it keeps blocking.
-6. New themes have no era field; every theme can appear in every era.
+1. Playtest in a painted district on a real GPU, and with a player-built city rather than the showcase (the showcase is mostly base looks).
+2. Provenance of the world-theme and `catalog/*` looks (still from memory) and of `globalCommerce` / `globalCivic`.
+3. Painted Hong Kong and Gulf districts show a few similar tan or striped cylindrical towers near each other (different designs, same family). Add a second silhouette family if it bothers anyone.
+4. Industrial lots get no ground lamp pools (set in `renderer3d.ts`), so night industrial reads dark between buildings.
+5. Saved cities will see some lots change look after loading, because the pick pool grew. The sim state is unchanged.
+6. `r2RoadLatency` is flaky on a loaded machine; raise its limit or make it relative.
+7. New themes have no era field; every theme can appear in every era.
 
 ## 5. How to run it
 - Look at designs: `PLAYWRIGHT_PATH=/opt/npm-tools/node_modules/playwright node tools/designSheet.mjs --files catalog/resHouses --size 2x2 [--night] --out <dir>`; batches in `tools/catalog700/sheets.sh` and `sheetsRealWorld.sh`.

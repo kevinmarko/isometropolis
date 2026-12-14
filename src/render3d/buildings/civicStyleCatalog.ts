@@ -1241,6 +1241,16 @@ function buildHospitalBrickInfirmary(lot: Lot): void {
   redCrossBadge(c, midMainU, v1, py + FLOOR_H * 1.32, 0.082);
   hospitalEmergencyYard(c, v1 + 0.06, hv - 0.035, py);
   if (!boarded) {
+    // Night read: a lit casualty door under the stone hood and a lit ward window pair on each floor either side of
+    // it, so the infirmary never goes fully dark when the shader's random window schedule leaves its brick quiet.
+    // Residential window band (0.23-0.88); proud of the wall face by 0.0075 or more to stay clear of the window rows.
+    const warm = dayGlassTint(GLASS_TEAL, WARM_LIT, on, 0.15);
+    f.rbox(g, midMainU - 0.026, v1 + 0.0085, midMainU + 0.026, v1 + 0.0135, py + 0.012, 0.074, warm, { e: on ? 0.55 : 0 });
+    for (const du of [-0.14, 0.14]) {
+      for (const fl of [0.38, 1.38]) {
+        f.rbox(g, midMainU + du - 0.025, v1 + 0.0085, midMainU + du + 0.025, v1 + 0.0135, py + FLOOR_H * fl, 0.05, warm, { e: on ? 0.5 : 0 });
+      }
+    }
     lampPost(f, u1 - 0.06, hv - 0.04, py, 0.085, on);
     lampPost(f, -hu + 0.06, hv - 0.04, py, 0.085, on);
     planterBox(c, midMainU - 0.095, v1 + 0.028, py, 0.036, 0.032, brick);

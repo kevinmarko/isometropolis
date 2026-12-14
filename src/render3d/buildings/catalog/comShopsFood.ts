@@ -828,6 +828,8 @@ function buildMeadHallLonghouse(lot: Lot): void {
   f.face(s, 0, v1, 0, 1, -0.04, 0.04, wy + 0.004, wy + 0.074, K(c, '#33241c'), 0, 0.004);
   pane(c, 0, v1, 0, 1, -0.028, 0.028, wy + 0.01, wy + 0.062, K(c, '#6a4a30'), 0.85, 0.009);
   for (const sd of [-1, 1]) lamp(c, sd * 0.062, wy + 0.04, v1 + 0.014, 0.012, 0.022, 0.012, rgb('#ff9a40'), 2.6);
+  // firelit hall seen through two slit windows in the +u gable wall
+  for (const q of [-0.045, 0.045]) pane(c, u1, (v0 + v1) / 2, 1, 0, q - 0.018, q + 0.018, wy + 0.026, wy + 0.062, K(c, '#6a4a30'), 0.6, 0.006);
   lamp(c, 0, wy + wh + 0.222, (v0 + v1) / 2 + 0.0225, 0.04, 0.014, 0.006, rgb('#ff9a40'), 2.6);
   const SH = [rgb('#b8382f'), rgb('#e0b83a'), rgb('#2c63c4'), rgb('#efe6d2')];
   const ns = 4 + c.sz * 2;
@@ -1306,10 +1308,10 @@ function buildIronGlassMarketHall(lot: Lot): void {
   f.rbox(s, -nw, v0, nw, v1, Y0, Hn, brick, { top: K(c, '#6a6560') });
   f.rbox(s, -nw - 0.008, v0 - 0.008, nw + 0.008, v1 + 0.008, Y0, 0.032, K(c, '#6a4a3a'));
   f.rbox(s, -nw - 0.01, v0 - 0.01, nw + 0.01, v1 + 0.01, Y0 + Hn - 0.024, 0.02, trim);
-  archFace(f, f.b.g, 0, Y0 + 0.07, v1 + 0.004, nw * 0.7, 0.07, dayGlassTint(K(c, '#4a6a78'), WARM_LIT, c.on, 0.15), 8, c.on ? 0.6 : 0);
+  archFace(f, f.b.g, 0, Y0 + 0.07, v1 + 0.004, nw * 0.7, 0.07, dayGlassTint(K(c, '#4a6a78'), WARM_LIT, c.on, 0.15), 8, c.on ? 0.3 : 0);
   f.rbox(s, -nw * 0.7, v1, nw * 0.7, v1 + 0.01, Y0 + 0.03, 0.04, K(c, '#2a1c16'));
   const gl = dayGlassTint(K(c, '#6a8a98'), WARM_LIT, c.on, 0.15);
-  f.barrelV(f.b.g, -nw, nw, v0, v1, Y0 + Hn, 0.1, gl, 8, c.on ? 0.5 : 0, K(c, '#6a6560'));
+  f.barrelV(f.b.g, -nw, nw, v0, v1, Y0 + Hn, 0.1, gl, 8, c.on ? 0.26 : 0, K(c, '#6a6560'));
   detail(f, () => {
     for (let i = 0; i < 5; i++) {
       const v = v0 + 0.03 + (i / 4) * (v1 - v0 - 0.06);
@@ -1517,7 +1519,7 @@ function buildTikiBarPalapa(lot: Lot): void {
   for (let i = 0; i < 2 + c.sz; i++) {
     const tu = -hu * 0.74 + i * ((hu * 1.48) / (1 + c.sz));
     pole(c, tu, Y0, hv * 0.62, 0.12, K(c, '#8a6a3a'), 0.004);
-    lamp(c, tu, Y0 + 0.12, hv * 0.62, 0.02, 0.03, 0.02, rgb('#ff9a40'), 2.7);
+    lamp(c, tu, Y0 + 0.12, hv * 0.62, 0.03, 0.046, 0.03, rgb('#ff9a40'), 2.7);
   }
   palm(c, -hu * 0.72, Y0 + 0.003, -hv * 0.7, 0.2, K(c, '#4a9a4a'));
   palm(c, hu * 0.72, Y0 + 0.003, hv * 0.5, 0.16, K(c, '#5aa85a'));
@@ -1540,7 +1542,7 @@ function buildFoodCoopGreenhouse(lot: Lot): void {
   parapet(f, u0, v0, u1, v1, top, 0.026, 0.02, K(c, '#f0ece0'));
   // glass greenhouse and PV rows on the roof
   const gu0 = u0 + 0.08, gu1 = u0 + (u1 - u0) * 0.58, gv0 = v0 + 0.08, gv1 = v1 - 0.08;
-  const gl = dayGlassTint(K(c, '#7aa8a0'), WARM_LIT, c.on, 0.15), ge = c.on ? 0.45 : 0;
+  const gl = dayGlassTint(K(c, '#7aa8a0'), WARM_LIT, c.on, 0.15), ge = c.on ? 0.26 : 0;
   const gm = (gv0 + gv1) / 2, gr = 0.08, gy = top + 0.003;
   f.quad(f.b.g, [gu0, gy, gv1], [gu1, gy, gv1], [gu1, gy + gr, gm], [gu0, gy + gr, gm], gl, ge);
   f.quad(f.b.g, [gu1, gy, gv0], [gu0, gy, gv0], [gu0, gy + gr, gm], [gu1, gy + gr, gm], shade(gl, 0.92), ge);

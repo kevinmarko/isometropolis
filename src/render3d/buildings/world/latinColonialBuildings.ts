@@ -273,6 +273,8 @@ function archPanel(f: Frame, face: Face, t: number, y: number, halfW: number, re
 function archDoor(c: Ctx, w: Wall, t: number, y: number, halfW: number, rect: number, col: RGB, frame: RGB = WHITE): void {
   archPanel(c.f, w.face, w.off + t, y, halfW + 0.012, rect + 0.006, frame, 0.0042);
   archPanel(c.f, w.face, w.off + t, y, halfW, rect, col, 0.0062);
+  // lit fanlight (residential band): glass by day, a warm doorway glow at night
+  archPanel(c.f, w.face, w.off + t, y + rect * 0.42, halfW * 0.55, rect * 0.34, dayGlassTint(GLASS, WARM_LIT, c.on, 0.15), 0.0085, c.on ? 0.68 : 0, c.f.b.g);
 }
 
 /** Papel picado / laundry bunting between two points at height `y` (double-sided triangles). */
@@ -1307,6 +1309,13 @@ export function buildLatinTorreReforma(lot: Lot): void {
     detail(f, () => {
       for (let i = 0; i < 5; i++) f.box(f.b.s, wu, 0.05 + i * (wallH / 5.4), gd * 0.75 + 0.004, s * 0.2, 0.014, 0.004, CONCRETE_DK);
     });
+    // lit service slits in the concrete wing walls (office band) so the wings do not read as dead slabs at night
+    const slit = dayGlassTint(GLASS_TEAL, COOL_LIT, c.on, 0.14);
+    for (let i = 0; i < 5; i++) {
+      const sy = 0.05 + i * (wallH / 5.4) + wallH / 10.8 - 0.012;
+      panel(f, { side: 0, plane: gd * 0.75, half: s * 0.14 }, wu - s * 0.09, wu + s * 0.09, sy, sy + 0.024, slit, 0.006, c.on ? 0.2 : 0, f.b.g);
+      if (sg > 0) panel(f, { side: 1, plane: wu + s * 0.14, half: gd * 0.75 }, -gd * 0.6, gd * 0.6, sy, sy + 0.024, slit, 0.006, c.on ? 0.2 : 0, f.b.g);
+    }
   }
   // sky-garden notch: planted terrace
   f.box(f.b.s, 0, y1 + 0.002, 0, gw * 2.2, 0.01, gd * 2.2, c.wc(LEAF), { top: c.wc(shade(LEAF, 1.15)) });
@@ -1479,6 +1488,8 @@ export function buildLatinBriseSoleilTower(lot: Lot): void {
   const rf = { side: 1, plane: w, half: d } as const;
   panel(f, rf, -d * 0.9, d * 0.9, gy + 0.05, gy + 0.9 * hs, c.wc(AZURE), 0.0045);
   panel(f, rf, -d * 0.5, d * 0.5, gy + 0.2 * hs, gy + 0.7 * hs, c.wc(WHITE), 0.0065);
+  // stairwell glass strip up the end wall (residential band) so the tile mural reads as a lit end by night
+  panel(f, rf, -d * 0.1, d * 0.1, gy + 0.12 * hs, gy + 0.8 * hs, dayGlassTint(GLASS, AMBER_LIT, c.on, 0.15), 0.0095, c.on ? 0.6 : 0, f.b.g);
   // roof pergola
   f.box(f.b.s, 0, top, 0, w * 1.4, 0.012, d * 1.2, c.wc(CONCRETE), { top: c.wc(WHITE) });
   emitSpireBeacon(f, w * 0.7, 0, top + 0.012, 0.01, 0.06, c.on, RED_BEACON);

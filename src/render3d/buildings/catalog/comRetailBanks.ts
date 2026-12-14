@@ -71,7 +71,7 @@ function glz(c: C, hex: string, cool = true): RGB {
   return dayGlassTint(c.k(hex), cool ? COOL_LIT : WARM_LIT, c.lit > 0, 0.15);
 }
 
-/** Office-band window emissive (0.12-0.228). Zero on dark lots. */
+/** Office-band window emissive (0.12-0.228). 0.2 maps to the shader's late-shift 'always lit' level; 0.22+ saturates to flat white, so never use it on big glass. Zero on dark lots. */
 function winE(c: C, k = 0.2): number {
   return c.lit > 0 ? k : 0;
 }
@@ -267,7 +267,9 @@ function buildGreekTempleBank(lot: Lot): void {
   glow(c, hu * 0.34, ys, z1 + 0.04, 0.016, 0.05, 0.016, '#ffc878');
   if (c.lit > 0) {
     // floodlit tympanum and uplights at the foot of every front column
-    f.tri(f.b.e, [pu0 - 0.004, ent + 0.034, pv1 + 0.02], [pu1 + 0.004, ent + 0.034, pv1 + 0.02], [0, ent + 0.034 + ph, pv1 + 0.02], rgb('#d2b27e'), 2.5);
+    // (a lit relief inset in the pediment, not the whole tympanum, so it never blows out to a flat cream triangle)
+    const pc = (pu0 + pu1) / 2, pa = (pu1 - pu0) / 2;
+    f.tri(f.b.e, [pc - pa * 0.42, ent + 0.034 + ph * 0.22, pv1 + 0.02], [pc + pa * 0.42, ent + 0.034 + ph * 0.22, pv1 + 0.02], [pc, ent + 0.034 + ph * 0.7, pv1 + 0.02], rgb('#d2b27e'), 2.5);
     for (const u of us) f.box(f.b.e, u, ys, pv1 + r + 0.016, 0.012, 0.016, 0.008, rgb('#ffd8a0'), { e: 2.8 });
   }
   detail(f, () => {
@@ -739,7 +741,7 @@ function buildVaultDoorBank(lot: Lot): void {
   f.gable(f.b.s, 0, top + 0.022, v1 - 0.03, R * 3.2, 0.06, R * 0.55, trim, false, 0.004);
   for (const u of [-hu * 0.5, hu * 0.5]) {
     f.box(f.b.s, u, top + 0.004, -hv * 0.15, 0.14, 0.03, 0.12, shade(granite, 0.9), { top: trim });
-    f.box(f.b.g, u, top + 0.034, -hv * 0.15, 0.1, 0.012, 0.08, glz(c, '#8aa8b4'), { e: winE(c) });
+    f.box(f.b.g, u, top + 0.034, -hv * 0.15, 0.1, 0.012, 0.08, glz(c, '#8aa8b4'), { e: winE(c, 0.14) });
   }
   detail(f, () => {
     for (let i = 0; i < 12; i++) {
@@ -1105,7 +1107,7 @@ function buildBrutalistBank(lot: Lot): void {
   f.flat(f.b.s, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, ry + 0.004, c.k('#9a9a96'));
   for (const u of spread(u0 + 0.1, u1 - 0.1, 3)) {
     f.box(f.b.s, u, ry + 0.004, -hv * 0.1, 0.14, 0.06, 0.14, conc, { top: concD });
-    f.box(f.b.g, u, ry + 0.064, -hv * 0.1, 0.1, 0.014, 0.1, glz(c, '#8aa8b4'), { e: winE(c) });
+    f.box(f.b.g, u, ry + 0.064, -hv * 0.1, 0.1, 0.014, 0.1, glz(c, '#8aa8b4'), { e: winE(c, 0.14) });
   }
   detail(f, () => bench(f, -hu * 0.3, hv * 0.8, true));
 }
@@ -1419,8 +1421,8 @@ function buildTwinBankTower(lot: Lot): void {
   const pTop = glassBlock(c, -hu * 0.82, -hv * 0.8, hu * 0.82, hv * 0.4, Y0, 2, { glass: glz(c, '#6a98ae'), core: c.k('#4a5c6a'), slab, roof: slab, bayW: 0.14 });
   f.rbox(f.b.s, -hu * 0.78, -hv * 0.76, hu * 0.78, hv * 0.36, pTop, 0.008, c.k('#6a9a4a'), { top: c.k('#6fa650') });
   const tw = hu * 0.34;
-  const tallTop = glassBlock(c, -hu * 0.7, -hv * 0.62, -hu * 0.7 + tw, -hv * 0.62 + hv * 0.5, pTop, 7, { glass: glz(c, '#5a88a2'), core: c.k('#41546a'), slab, roof: slab, bayW: 0.1, e: 0.22 });
-  const shortTop = glassBlock(c, hu * 0.7 - tw, -hv * 0.62, hu * 0.7, -hv * 0.62 + hv * 0.5, pTop, 4, { glass: glz(c, '#6a98ae'), core: c.k('#46586a'), slab, roof: slab, bayW: 0.1, e: 0.22 });
+  const tallTop = glassBlock(c, -hu * 0.7, -hv * 0.62, -hu * 0.7 + tw, -hv * 0.62 + hv * 0.5, pTop, 7, { glass: glz(c, '#5a88a2'), core: c.k('#41546a'), slab, roof: slab, bayW: 0.1, e: 0.2 });
+  const shortTop = glassBlock(c, hu * 0.7 - tw, -hv * 0.62, hu * 0.7, -hv * 0.62 + hv * 0.5, pTop, 4, { glass: glz(c, '#6a98ae'), core: c.k('#46586a'), slab, roof: slab, bayW: 0.1, e: 0.2 });
   const by = pTop + FLOOR_H * 3.2;
   f.rbox(f.b.s, -hu * 0.7 + tw - 0.02, -hv * 0.5, hu * 0.7 - tw + 0.02, -hv * 0.5 + 0.06, by, 0.04, slab);
   f.rbox(f.b.g, -hu * 0.7 + tw - 0.01, -hv * 0.5 + 0.008, hu * 0.7 - tw + 0.01, -hv * 0.5 + 0.052, by + 0.008, 0.024, glz(c, '#8ab4c6'), { e: winE(c) });

@@ -54,6 +54,9 @@ const TILE_GREEN = rgb('#4f9c7c');
 const TILE_GREY = rgb('#808a94');
 const TERRACOTTA = rgb('#c4694a');
 const RED_BRICK = rgb('#b65c44');
+/** Lifted tile / brick tones (night-review): deep reds collapse to black under the blue night ambient. */
+const TILE_LIFT = rgb('#e2917a');
+const BRICK_LIFT = rgb('#cf7a62');
 const GRANITE = rgb('#c1bcaf');
 const GRANITE_DK = rgb('#8f8b82');
 const COPPER = rgb('#5fae9a');
@@ -496,6 +499,29 @@ function glassPanel(c: C, face: Face, t0: number, t1: number, y0: number, y1: nu
   panel(c.f, face, t0, t1, y0, y1, dayGlassTint(GLASS_BLUE, WARM_LIT, lit, 0.15), out, lit ? resE(h01(k, 3, 17)) : 0, c.f.b.g);
 }
 
+/** Always-lit doorway glow (residential band), a glass panel so it stays dark glass by day. */
+function litDoor(c: C, face: Face, t0: number, t1: number, y0: number, y1: number, out = 0.0045): void {
+  panel(c.f, face, t0, t1, y0, y1, dayGlassTint(GLASS_BLUE, WARM_LIT, c.on, 0.15), out, c.on ? 0.74 : 0, c.f.b.g);
+}
+
+/** Pool at night: dark water body with a few under-water lamps (steady 2.5+ band), never one flat glowing panel. */
+function litPool(c: C, u0: number, v0: number, u1: number, v1: number, y: number, deckTop = y): void {
+  const f = c.f;
+  const water = shade(POOL, 1.0);
+  f.rbox(f.b.s, u0, v0, u1, v1, y, 0.003, water, { top: water });
+  if (!c.on) return;
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const long = du >= dv;
+  const n = Math.max(3, Math.min(6, Math.floor((long ? du : dv) / 0.09)));
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const lu = long ? u0 + du * t : u0 + du * 0.5;
+    const lv = long ? v0 + dv * 0.5 : v0 + dv * t;
+    f.box(f.b.e, lu, deckTop + 0.002, lv, 0.034, 0.003, 0.034, rgb('#7fe4f0'), { e: 2.5 });
+  }
+}
+
 // ------------------------------------------------------------------ D1: LOW DENSITY (8)
 
 // Kowloon tong lau (Chinese tenement shophouse): 3-4 storeys, cantilevered balconies, shop at street level, rooftop huts.
@@ -578,6 +604,7 @@ function buildTaiOStilt(lot: Lot): void {
   glassPanel(c, ff, -hw * 0.3, -hw * 0.18, wy + 0.05, wy + 0.1, 9);
   glassPanel(c, ff, hw * 0.18, hw * 0.3, wy + 0.05, wy + 0.1, 10);
   panel(f, ff, -0.025, 0.025, wy + 0.002, wy + 0.09, WOOD_DK, 0.003);
+  litDoor(c, ff, -0.016, 0.016, wy + 0.008, wy + 0.075);
   glassPanel(c, fa, au - 0.02, au + 0.02, wy + 0.04, wy + 0.08, 6);
   // porch lanterns, drying rack with hanging fish, a net and the boat
   detail(f, () => {
@@ -632,6 +659,7 @@ function buildHakkaVillage(lot: Lot): void {
   f.box(f.b.s, 0, 0.01, gv, 0.17, 0.12, 0.072, c.wc(shade(brick, 1.12)), { top: brick });
   f.gable(f.b.s, 0, 0.13, gv, 0.17, 0.072, 0.06, TILE_GREEN, true, 0.016);
   panel(f, { side: 0, plane: gv + 0.036, half: 0.085 }, -0.03, 0.03, 0.012, 0.08, rgb('#a03a2c'), 0.003);
+  litDoor(c, { side: 0, plane: gv + 0.036, half: 0.085 }, -0.02, 0.02, 0.02, 0.074);
   detail(f, () => {
     for (const u of [-0.058, 0.058]) f.box(c.on ? f.b.e : f.b.s, u, 0.07, gv + 0.04, 0.02, 0.026, 0.02, RED_LANTERN, c.on ? { e: 2.7 } : {});
   });
@@ -647,6 +675,7 @@ function buildHakkaVillage(lot: Lot): void {
   });
   const hf: Face = { side: 0, plane: hv + wv * 0.17, half: wu * 0.36 };
   panel(f, hf, -0.032, 0.032, 0.012, 0.085, rgb('#a03a2c'), 0.003);
+  litDoor(c, hf, -0.02, 0.02, 0.02, 0.078);
   glassPanel(c, hf, -wu * 0.26, -wu * 0.1, 0.05, 0.095, 7);
   glassPanel(c, hf, wu * 0.1, wu * 0.26, 0.05, 0.095, 8);
   detail(f, () => {
@@ -660,7 +689,7 @@ function buildHakkaVillage(lot: Lot): void {
       const vz = -wv * 0.2 + i * wv * 0.3;
       const bu = su * wu * 0.72;
       f.box(f.b.s, bu, 0.01, vz, wu * 0.28, 0.065, wv * 0.2, c.wc(shade(CONCRETE, 1.05 - i * 0.04)), { top: CONCRETE });
-      f.gable(f.b.s, bu, 0.075, vz, wu * 0.28, wv * 0.2, 0.045, i % 2 ? TILE_GREY : TERRACOTTA, false, 0.005);
+      f.gable(f.b.s, bu, 0.075, vz, wu * 0.28, wv * 0.2, 0.045, i % 2 ? TILE_GREY : TILE_LIFT, false, 0.005);
       if (c.on && h01(i + (su > 0 ? 3 : 0), 5, 18) < 0.8) detail(f, () => f.box(f.b.g, bu - su * (wu * 0.14 + 0.003), 0.035, vz, 0.004, 0.026, 0.03, dayGlassTint(GLASS_BLUE, WARM_LIT, true, 0.15), { e: resE(h01(i, su, 19)) }));
     }
   }
@@ -679,7 +708,7 @@ function buildPeakBungalow(lot: Lot): void {
   f.box(f.b.s, 0, 0.01, cv, hw * 2 + 0.03, 0.038, hd * 2 + 0.03, GRANITE_DK, { top: GRANITE });
   const y0 = 0.05;
   const H = 0.18;
-  stack(c, () => rect(hw, hd, 0, cv), y0, H, 2, shade(RED_BRICK, 1.18), GLASS_BLUE, WARM_LIT, { salt: 5 });
+  stack(c, () => rect(hw, hd, 0, cv), y0, H, 2, BRICK_LIFT, GLASS_BLUE, WARM_LIT, { salt: 5 });
   const g = fl(y0, H, 2);
   const ff: Face = { side: 0, plane: cv + hd, half: hw };
   const fr: Face = { side: 1, plane: hw, half: hd };
@@ -687,6 +716,7 @@ function buildPeakBungalow(lot: Lot): void {
   panel(f, ff, -hw, hw, g.rows[1].y - g.spH + 0.004, g.rows[1].y - 0.005, WHITEWASH, 0.004);
   shutters(f, ff, g.rows, rgb('#3c7d52'), 1);
   shutters(f, { ...fr, plane: hw }, g.rows, rgb('#3c7d52'), 1);
+  litDoor(c, ff, -0.022, 0.022, g.rows[0].y, g.rows[0].y + 0.07);
   // ground-floor veranda: slender columns, flat roof slab, upper balcony rail
   const vy = g.rows[0].y + g.rows[0].h + 0.004;
   const vd = 0.055;
@@ -700,7 +730,7 @@ function buildPeakBungalow(lot: Lot): void {
     for (const lu of [-hw * 0.55, 0, hw * 0.55]) f.box(c.on ? f.b.e : f.b.s, lu, vy - 0.026, cv + hd + vd * 0.5, 0.014, 0.014, 0.014, c.on ? WARM_LIT : STEEL, c.on ? { e: 2.7 } : {});
   });
   // hipped roof with two chimneys
-  f.hip(f.b.s, 0, g.top + 0.002, cv, hw * 2 + 0.07, hd * 2 + 0.07, 0.085, rgb('#d8694a'));
+  f.hip(f.b.s, 0, g.top + 0.002, cv, hw * 2 + 0.07, hd * 2 + 0.07, 0.085, TILE_LIFT);
   for (const s of [-1, 1]) {
     f.box(f.b.s, s * hw * 0.42, g.top + 0.03, cv - hd * 0.1, 0.03, 0.1, 0.028, RED_BRICK, { top: WHITEWASH });
     detail(f, () => f.box(f.b.s, s * hw * 0.42, g.top + 0.13, cv - hd * 0.1, 0.018, 0.016, 0.016, TERRACOTTA));
@@ -849,7 +879,7 @@ function buildSheungWanArcade(lot: Lot): void {
   const rt = g.top + 0.014;
   f.box(f.b.s, 0, g.top + 0.002, 0, hw * 2 + 0.03, 0.012, hd * 2 + 0.03, shade(TONG_CREAM, 0.95), { top: shade(CONCRETE, 1.05) });
   parapet(f, -hw, -hd, hw, hd, rt, 0.018, 0.012, WHITEWASH);
-  f.gable(f.b.s, -hw * 0.3, rt, -hd * 0.15, hw * 0.8, hd * 0.7, 0.05, TERRACOTTA, true, 0.01);
+  f.gable(f.b.s, -hw * 0.3, rt, -hd * 0.15, hw * 0.8, hd * 0.7, 0.05, TILE_LIFT, true, 0.01);
   detail(f, () => f.box(f.b.s, hw * 0.55, rt, -hd * 0.2, 0.028, 0.06, 0.028, RED_BRICK, { top: WHITEWASH }));
   detail(f, () => {
     for (let i = 0; i < 3; i++) {
@@ -897,8 +927,7 @@ function buildRepulseBayVilla(lot: Lot): void {
   const pv1 = hv - 0.06;
   if (pv1 - pv0 > 0.1) {
     slab(c, -hw * 0.8, pv0, hw * 0.2, pv1, WHITEWASH, 0.01, 0.004);
-    const pc = c.on ? f.b.e : f.b.s;
-    f.rbox(pc, -hw * 0.8 + 0.02, pv0 + 0.02, hw * 0.2 - 0.02, pv1 - 0.02, 0.014, 0.003, POOL, c.on ? { e: 2.5 } : { top: POOL });
+    litPool(c, -hw * 0.8 + 0.02, pv0 + 0.02, hw * 0.2 - 0.02, pv1 - 0.02, 0.014);
     detail(f, () => {
       for (let i = 0; i < 2; i++) f.box(f.b.s, hw * 0.45 + i * 0.05, 0.012, (pv0 + pv1) / 2, 0.034, 0.012, 0.016, WHITEWASH, { top: TONG_BLUE });
     });
@@ -1140,8 +1169,7 @@ function buildShekOVilla(lot: Lot): void {
   // timber deck, glass rail and infinity pool on the lower roof
   const dkY = g1.top + 0.002;
   f.box(f.b.s, -hw1 * 0.3, dkY, cv1, hw1 * 1.1, 0.008, hd1 * 2 - 0.02, WOOD, { top: shade(WOOD, 1.12) });
-  const pc = c.on ? f.b.e : f.b.s;
-  f.rbox(pc, -hw1 * 0.72, cv1 - hd1 * 0.5, -hw1 * 0.1, cv1 + hd1 * 0.6, dkY + 0.008, 0.004, POOL, c.on ? { e: 2.5 } : { top: POOL });
+  litPool(c, -hw1 * 0.72, cv1 - hd1 * 0.5, -hw1 * 0.1, cv1 + hd1 * 0.6, dkY + 0.008);
   detail(f, () => {
     f.box(f.b.g, -hw1 * 0.3, dkY + 0.008, cv1 + hd1 - 0.012, hw1 * 1.1, 0.026, 0.004, dayGlassTint(GLASS_SILVER, COOL_LIT, c.on, 0.12));
     f.box(f.b.s, -hw1 * 0.3, dkY + 0.034, cv1 + hd1 - 0.012, hw1 * 1.1, 0.004, 0.008, WHITEWASH);
@@ -1215,8 +1243,8 @@ function buildLanKwaiFongBar(lot: Lot): void {
   const y0 = 0.012;
   const tiers = [
     { cv: c.bd * 0.5, H: 0.17, w: hw, col: rgb('#d9b78f') },
-    { cv: 0, H: 0.3, w: hw * 0.92, col: rgb('#d5826a') },
-    { cv: -c.bd * 0.5, H: 0.44, w: hw * 0.84, col: rgb('#b9704f') },
+    { cv: 0, H: 0.3, w: hw * 0.92, col: rgb('#e49d86') },
+    { cv: -c.bd * 0.5, H: 0.44, w: hw * 0.84, col: rgb('#d78f70') },
   ];
   const gs = tiers.map((t, i) => {
     const H = t.H * c.hs;
@@ -1262,7 +1290,7 @@ function buildWesternMarket(lot: Lot): void {
   const hd = c.bd * 0.8;
   const y0 = 0.012;
   const H = 0.36 * c.hs;
-  stack(c, () => rect(hw, hd), y0, H, 4, RED_BRICK, GLASS_BLUE, WARM_LIT, { salt: 47 });
+  stack(c, () => rect(hw, hd), y0, H, 4, BRICK_LIFT, GLASS_BLUE, WARM_LIT, { salt: 47 });
   const g = fl(y0, H, 4);
   const ff = front(hw, hd);
   const fr = right(hw, hd);
@@ -1275,11 +1303,11 @@ function buildWesternMarket(lot: Lot): void {
   // slate hall roof with a raised glazed clerestory monitor
   f.gable(f.b.s, 0, g.top + 0.002, 0, hw * 2 - 0.02, hd * 2 - 0.02, 0.1, rgb('#6f7d92'), true, 0.016);
   f.box(f.b.s, 0, g.top + 0.06, 0, hw * 1.4, 0.05, hd * 0.5, WHITEWASH);
-  f.box(f.b.g, 0, g.top + 0.07, hd * 0.25 + 0.004, hw * 1.2, 0.03, 0.004, dayGlassTint(GLASS_BLUE, WARM_LIT, c.on, 0.14), c.on ? { e: 0.3 } : {});
+  f.box(f.b.g, 0, g.top + 0.07, hd * 0.25 + 0.004, hw * 1.2, 0.03, 0.004, dayGlassTint(GLASS_BLUE, WARM_LIT, c.on, 0.14), c.on ? { e: 0.5 } : {});
   f.gable(f.b.s, 0, g.top + 0.11, 0, hw * 1.4, hd * 0.5, 0.045, rgb('#6f7d92'), true, 0.012);
   // corner turrets with copper domes, front gable with clock
   for (const s of [-1, 1]) {
-    f.cyl(f.b.s, s * (hw - 0.04), g.top + 0.002, hd - 0.04, 0.05, 0.1, c.wc(shade(RED_BRICK, 1.05)), 10, 0.05, GRANITE);
+    f.cyl(f.b.s, s * (hw - 0.04), g.top + 0.002, hd - 0.04, 0.05, 0.1, c.wc(BRICK_LIFT), 10, 0.05, GRANITE);
     f.dome(f.b.s, s * (hw - 0.04), g.top + 0.102, hd - 0.04, 0.055, COPPER, 10, 4, 1.0);
   }
   f.tri(f.b.s, [-0.1, g.top, hd + 0.003], [0.1, g.top, hd + 0.003], [0, g.top + 0.09, hd + 0.003], GRANITE);
@@ -1360,12 +1388,14 @@ function buildDomedColonialBank(lot: Lot): void {
   f.box(f.b.s, 0, y0 + 0.21, pv - 0.01, hw * 1.12, 0.03, 0.09, WHITEWASH, { top: GRANITE });
   f.tri(f.b.s, [-hw * 0.58, y0 + 0.24, pv + 0.036], [hw * 0.58, y0 + 0.24, pv + 0.036], [0, y0 + 0.3, pv + 0.036], rgb('#e8e2d2'));
   panel(f, ff, -0.03, 0.03, y0 + 0.002, y0 + 0.1, rgb('#5a3b2c'), 0.004);
+  litDoor(c, ff, -0.02, 0.02, y0 + 0.01, y0 + 0.088, 0.006);
   // balustraded wings, drum and copper dome
   parapet(f, -hw, cv - hd, hw, cv + hd, g.top + 0.002, 0.02, 0.016, WHITEWASH);
   const dr = Math.min(hw, hd) * 0.4;
   f.cyl(f.b.s, 0, g.top + 0.002, cv, dr, 0.07, c.wc(WHITEWASH), 12, dr, GRANITE);
   f.dome(f.b.s, 0, g.top + 0.072, cv, dr * 0.94, COPPER, 12, 5, 1.05);
   f.cyl(f.b.m, 0, g.top + 0.072 + dr * 0.98, cv, 0.01, 0.05, GOLD, 6, 0.004);
+  if (c.on) f.box(f.b.e, 0, g.top + 0.072 + dr * 0.98 + 0.05, cv, 0.014, 0.014, 0.014, WARM_LIT, { e: 2.7 });
   if (c.on) f.box(f.b.e, 0, g.top + 0.03, cv + dr + 0.003, 0.03, 0.03, 0.004, WARM_LIT, { e: 2.7 });
   // bronze lions beside the steps
   detail(f, () => {

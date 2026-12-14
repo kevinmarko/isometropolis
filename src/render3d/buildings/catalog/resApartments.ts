@@ -113,11 +113,11 @@ function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, 
   else f.face(f.b.s, cu, cv, nu, nv, t0, t1, y0, y1, day, 0, off);
 }
 
-/** Glass box in the glass batch: reflective by day, residential glow at night on some boxes. */
+/** Glass box in the glass batch: reflective by day, a soft residential glow (0.3, so a lit roof or gallery box never blows out to flat cream) at night on some boxes. */
 function glassBox(c: C, u0: number, v0: number, u1: number, v1: number, y: number, h: number, base: RGB, k: number): void {
   const on = c.lit > 0 && hash01(c.seed + k * 11, k * 5 + 1, 3454) < c.lit * 0.8;
   const col = dayGlassTint(c.wc(base), WARM_LIT, on, 0.15);
-  c.f.rbox(c.f.b.g, u0, v0, u1, v1, y, h, col, on ? { e: 0.55 } : {});
+  c.f.rbox(c.f.b.g, u0, v0, u1, v1, y, h, col, on ? { e: 0.3 } : {});
 }
 
 /** A run of chimney stacks along a ridge or parapet. */

@@ -69,10 +69,40 @@ function ground(c: C, hex: string): void {
   pad(c.f, -c.hu + 0.025, -c.hv + 0.025, c.hu - 0.025, c.hv - 0.025, c.col(hex), 0, Y0);
 }
 
-/** Steady furnace / lamp / indicator accent (e >= 2.5); a dull housing when the lot is dark. */
+/**
+ * Steady furnace / lamp / indicator accent (e >= 2.5); a dull housing when the lot is dark. Thin plates (door lights,
+ * furnace mouths, status strips) are widened by 1.7x in their two face-parallel dimensions and small cubes (beacons,
+ * lamps) by 1.6x so the glow still reads from the wide night view; the thin axis (the offset from the wall) is kept.
+ */
 function glow(c: C, u: number, y: number, v: number, su: number, sy: number, sv: number, hex: string, e = 2.9, offHex = '#6f6962'): void {
+  const mn = Math.min(su, sy, sv), mx = Math.max(su, sy, sv);
+  if (mx <= 0.02) {
+    su *= 1.6; sy *= 1.6; sv *= 1.6;
+  } else if (mn <= 0.02) {
+    // widen the face-parallel dimensions of a thin plate, but never a long strip or a panel in a regular row
+    const grow = (d: number): number => (d > mn * 1.01 && d < 0.065 ? d * 1.7 : d);
+    su = grow(su); sy = grow(sy); sv = grow(sv);
+  }
   if (c.on) c.f.box(c.f.b.e, u, y, v, su, sy, sv, rgb(hex), { e });
   else c.f.box(c.f.b.s, u, y, v, su, sy, sv, c.col(offHex));
+}
+
+/**
+ * Row of `n` loading-bay doors on a +v (side 'v') or +u (side 'u') wall: a dark roller door by day and a warm lit pane
+ * across its upper part at night (steady accent band, never a window band). Stands 0.02 proud of the wall so it clears
+ * the window rows and any trim bands.
+ */
+function bays(c: C, side: 'v' | 'u', a0: number, a1: number, wall: number, y: number, n: number, hex = '#ffc979', dh = 0.06): void {
+  const f = c.f;
+  const cell = (a1 - a0) / n;
+  const hw = Math.min(0.034, cell * 0.3);
+  const nu = side === 'v' ? 0 : 1, nv = side === 'v' ? 1 : 0;
+  for (let i = 0; i < n; i++) {
+    const a = a0 + cell * (i + 0.5);
+    const cu = side === 'v' ? a : wall, cv = side === 'v' ? wall : a;
+    f.face(f.b.s, cu, cv, nu, nv, -hw, hw, y, y + dh, c.col('#59636d'), 0, 0.02);
+    if (c.on) f.face(f.b.e, cu, cv, nu, nv, -hw * 0.82, hw * 0.82, y + dh * 0.42, y + dh * 0.9, rgb(hex), 2.6, 0.024);
+  }
 }
 
 /** Daytime-reflective glass pane (both lit and unlit go to the glass batch; night glow is the shader's job). */
@@ -957,6 +987,7 @@ function buildBakeryWorks(lot: Lot): void {
   signBoard(f, um, v1, 0, 1, -0.2, 0.2, Y0 + h * 0.74, Y0 + h * 0.92, c.col('#efe6d0'), c.col('#a8503c'), 6, 0.009);
   shaft(c, u0 + 0.08, v0 + 0.08, Y0 + h, 0.6 * k, 0.034, 0.024, '#b8704e', '#3f444a', [0.3, 0.6, 0.85], '#efe6d0', 10);
   glow(c, u1 + 0.006, Y0 + 0.04, vm, 0.012, 0.05, 0.06, '#ff9f3c');
+  bays(c, 'v', u0 + 0.12, u1 - 0.12, v1, Y0 + 0.004, 3);
   for (const [su, sv] of [[hu * 0.62, -hv * 0.6], [hu * 0.62, -hv * 0.1]] as Array<[number, number]>) {
     f.cyl(s, su, Y0 + 0.07, sv, 0.055, 0.3 * k, c.col('#eef0f2'), 10, 0.055, c.col('#c9d0d6'));
     f.cyl(s, su, Y0, sv, 0.012, 0.07, c.col('#c9d0d6'), 8, 0.055);
@@ -1013,6 +1044,7 @@ function buildDaylightAssemblyWorks(lot: Lot): void {
   sawtooth(c, b0, b1, bv0, bv1, Y0 + bh, 3, 0.06, '#7d8791', '#b4624a');
   wins(c, b0, bv0, b1, bv1, Y0, 1, [0, 1], { bays: 3, winH: 0.06, wFrac: 0.5 });
   glow(c, (b0 + b1) / 2, Y0 + 0.012, bv1 + 0.008, 0.05, 0.036, 0.008, '#ffb454');
+  bays(c, 'v', b0 + 0.06, b1 - 0.06, bv1, Y0 + 0.004, 3);
   detail(f, () => {
     if (boarded) return;
     const cols = ['#c43a31', '#e8e6e0', '#2f4a7a', '#c9a23a', '#e8e6e0', '#6b7a8a'];
@@ -1048,6 +1080,7 @@ function buildEngineTestWorks(lot: Lot): void {
     glow(c, cu - 0.1, Y0 + 0.106, cv, 0.012, 0.026, 0.07, '#ffb454');
   }
   portal(c, -hu * 0.76, hu * 0.1, hv * 0.62, Y0, 0.2, 0.14, '#d9a638', 0.6);
+  bays(c, 'v', u0 + 0.08, u1 - 0.08, v1, Y0 + 0.004, 3);
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 3; i++) f.box(f.b.s, -hu * 0.6 + i * hu * 0.3, Y0, hv * 0.62, 0.07, 0.045, 0.05, c.col('#6f7882'), { top: c.col('#8f98a2') });

@@ -246,9 +246,14 @@ const HOME_PAL_DOORS = ['#b8322c', '#2f5d9b', '#2f7d4f', '#e0b030', '#7a3b8a', '
 /* ========================================================================================== */
 
 /**
- * Anne Hathaway's Cottage, Shottery (Stratford-upon-Avon). Verified via Wikipedia / Shakespeare Birthplace Trust
- * listings: a 12-room timber-framed Tudor farmhouse (15th century core) under a deep thatched roof, with a brick
- * and stone ground storey and large chimneys, set in a cottage garden. Not verified: exact room layout, chimney count.
+ * Reference: Anne Hathaway's Cottage, Shottery (Stratford-upon-Avon).
+ * Verified: Wikipedia ("a twelve-roomed former farmhouse", earliest part 1463, taller 17th-century section added
+ * 1610-24, timber framing, thatched roof, several chimneys, cottage garden laid out with Ellen Willmott in 1920);
+ * Historic England list entry 1298551 (timber frame with brick and plaster infill on a coursed limestone rubble
+ * plinth, thatch, "single storey with attic", brick stacks with tapering caps, four dormers incl. one eyebrow, a
+ * canted oriel in the left wing).
+ * Not verified / simplified: the plan is a plain range plus one cross-wing (listing describes a through-passage
+ * plan); the oriel and eyebrow dormer are not modelled (three plain dormers); thatch and plaster colours assumed.
  */
 function buildHathawayCottage(lot: Lot): void {
   const c = mk(lot);
@@ -260,9 +265,10 @@ function buildHathawayCottage(lot: Lot): void {
   const stone = c.col('#a79a82');
   const thatch = c.col('#b89a58');
   const brick = c.col('#a8553f');
-  const h1 = 0.1, h2 = 0.075;
+  // Historic England: one storey plus attic, so the wall is low and the upper windows sit in the thatch dormers.
+  const h1 = 0.1, h2 = 0.05;
   const y0 = G;
-  // stone / brick ground storey plinth and plastered, timbered main range
+  // limestone rubble plinth and plastered, timbered main range
   f.rbox(s, u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004, y0, 0.03, stone, { top: shade(stone, 1.05) });
   f.rbox(s, u0, v0, u1, v1, y0 + 0.03, h1 + h2 - 0.03, plaster);
   const yTop = y0 + h1 + h2;
@@ -272,7 +278,7 @@ function buildHathawayCottage(lot: Lot): void {
   f.rbox(s, u0 + 0.01, v1 - 0.02, wu1, wv1, y0 + 0.03, h1 + h2 - 0.03, shade(plaster, 0.97));
   f.rbox(s, u0 + 0.006, v1 - 0.02, wu1 + 0.004, wv1 + 0.004, y0, 0.03, stone);
   pitchedRoof(f, u0 + 0.01, v1 - 0.02, wu1, wv1, yTop, 0.15, thatch, { kind: 'gable', ridgeU: false, overhang: 0.034, gableWall: plaster, trim: shade(thatch, 0.82) });
-  pitchedRoof(f, u0, v0, u1, v1 - 0.04, yTop, 0.2, thatch, { kind: 'gable', ridgeU: true, overhang: 0.05, gableWall: plaster, trim: shade(thatch, 0.82), dormers: 2, lit: c.lit, seed: c.seed });
+  pitchedRoof(f, u0, v0, u1, v1 - 0.04, yTop, 0.2, thatch, { kind: 'gable', ridgeU: true, overhang: 0.05, gableWall: plaster, trim: shade(thatch, 0.82), dormers: 3, lit: c.lit, seed: c.seed });
   // chimneys through the thatch
   for (const cu of [u1 - 0.09, u0 + (u1 - u0) * 0.58]) {
     f.box(s, cu, yTop + 0.06, v0 + (v1 - v0) * 0.3, 0.07, 0.19, 0.06, brick, { top: shade(brick, 0.8) });
@@ -281,12 +287,10 @@ function buildHathawayCottage(lot: Lot): void {
   // windows and door
   const front = v1 - 0.0;
   winRow(c, (wu1 + u0) / 2, wv1, 0, 1, -0.06, 0.06, 2, y0 + 0.05, 0.04, 11, 0.5);
-  winRow(c, (wu1 + u0) / 2, wv1, 0, 1, -0.06, 0.06, 2, y0 + 0.125, 0.032, 21, 0.5);
   winRow(c, (wu1 + u1) / 2 + 0.1, front, 0, 1, -0.16, 0.16, 3, y0 + 0.05, 0.04, 31, 0.5);
-  winRow(c, (wu1 + u1) / 2 + 0.1, front, 0, 1, -0.16, 0.16, 3, y0 + 0.125, 0.032, 41, 0.5);
   doorAt(c, (wu1 + u1) / 2 - 0.06, front, 0, 1, 0, 0.04, y0 + 0.032, 0.066, c.col('#3b2c22'));
-  winGrid(c, u0, v0, u1, v1, 2, y0 + 0.05, 2, 0.075, 5, 0.036, 51);
-  winGrid(c, u0, v0, u1, v1, 1, y0 + 0.05, 2, 0.075, 2, 0.036, 61);
+  winGrid(c, u0, v0, u1, v1, 2, y0 + 0.05, 1, 0.075, 5, 0.036, 51);
+  winGrid(c, u0, v0, u1, v1, 1, y0 + 0.05, 1, 0.075, 2, 0.036, 61);
   detail(f, () => {
     // exposed close-studded timber frame
     const nS = Math.max(6, Math.round((u1 - u0) / 0.06));
@@ -310,9 +314,13 @@ function buildHathawayCottage(lot: Lot): void {
 }
 
 /**
- * Gassho-zukuri farmhouse, Ogimachi, Shirakawa-go (UNESCO, Gifu). Verified via Japan ministry (MLIT) and Wikipedia
- * listings: steep thatched roofs said to resemble hands in prayer (roughly 60 degrees so snow slides off), timber
- * frame tied without nails, several working floors under the roof. Not verified: exact storey count per house.
+ * Reference: Gassho-zukuri farmhouse, Ogimachi, Shirakawa-go (UNESCO, Gifu).
+ * Verified: Agency for Cultural Affairs page (bunka.go.jp, Shirakawa-go outline): roof angle "almost 60 degrees",
+ * steep gable roof, attic split into two or three working levels (up to four in the largest houses), large shoji
+ * windows in the gable-end walls, truss tops lashed with witch-hazel rope and doweled; MLIT page: miscanthus thatch,
+ * re-thatched every 20 to 30 years.
+ * Not verified / simplified: roof rise is set so the slope is about 60 degrees; the real gable-end wall leans outward
+ * toward the top in Shirakawa-go (drawn vertical here); kura storehouse and veg plots are generic; thatch colour assumed.
  */
 function buildGasshoFarmhouse(lot: Lot): void {
   const c = mk(lot);
@@ -330,7 +338,7 @@ function buildGasshoFarmhouse(lot: Lot): void {
   f.rbox(s, u0, v0, u1, v1, y0 + 0.022, 0.15, wood);
   const eave = y0 + 0.172;
   // giant steep A-roof, gable end (the "praying hands") facing the street
-  pitchedRoof(f, u0, v0, u1, v1, eave, 0.34, thatch, { kind: 'gable', ridgeU: false, overhang: 0.045, gableWall: wood, trim: shade(thatch, 0.8) });
+  pitchedRoof(f, u0, v0, u1, v1, eave, 0.5, thatch, { kind: 'gable', ridgeU: false, overhang: 0.045, gableWall: wood, trim: shade(thatch, 0.8) });
   // lean-to entrance porch roof and rear shed
   f.rbox(s, u0 + 0.05, v1, u1 - 0.12, v1 + 0.07, y0 + 0.02, 0.012, woodDk);
   f.quad(s, [u0 + 0.04, y0 + 0.125, v1 + 0.085], [u1 - 0.1, y0 + 0.125, v1 + 0.085], [u1 - 0.1, y0 + 0.158, v1 + 0.004], [u0 + 0.04, y0 + 0.158, v1 + 0.004], shade(thatch, 1.03));
@@ -342,13 +350,15 @@ function buildGasshoFarmhouse(lot: Lot): void {
   winRow(c, gf.cu, v1, 0, 1, -0.17, 0.17, 3, y0 + 0.06, 0.05, 25, 0.5);
   winRow(c, gf.cu, v1, 0, 1, -0.11, 0.11, 2, y0 + 0.22, 0.045, 35, 0.5);
   winRow(c, gf.cu, v1, 0, 1, -0.05, 0.05, 1, y0 + 0.31, 0.04, 45, 0.5);
+  winRow(c, gf.cu, v1, 0, 1, -0.04, 0.04, 1, y0 + 0.41, 0.04, 47, 0.5);
   winRow(c, gf.cu, v0, 0, -1, -0.15, 0.15, 3, y0 + 0.06, 0.05, 55, 0.5);
   winRow(c, gf.cu, v0, 0, -1, -0.1, 0.1, 2, y0 + 0.22, 0.045, 65, 0.5);
+  winRow(c, gf.cu, v0, 0, -1, -0.05, 0.05, 1, y0 + 0.31, 0.04, 67, 0.5);
   doorAt(c, gf.cu, v1, 0, 1, 0.02, 0.07, y0 + 0.022, 0.1, paper, 2);
   detail(f, () => {
     // exposed gable framing members, hearth-smoke vent ridge cap and a veg plot with a storehouse
     f.face(s, gf.cu, v1, 0, 1, -0.2, 0.2, y0 + 0.172, y0 + 0.18, woodDk, 0, 0.0045);
-    f.face(s, gf.cu, v1, 0, 1, -0.0035, 0.0035, y0 + 0.022, y0 + 0.5, woodDk, 0, 0.0035);
+    f.face(s, gf.cu, v1, 0, 1, -0.0035, 0.0035, y0 + 0.022, y0 + 0.62, woodDk, 0, 0.0035);
     lantern(c, u1 - 0.1, y0 + 0.1, v1 + 0.02);
     for (const [pu, pv] of [[-hu + 0.12, hv - 0.12], [-hu + 0.12, hv - 0.2]] as const) {
       f.rbox(s, pu - 0.07, pv - 0.025, pu + 0.07, pv + 0.025, G, 0.012, c.col('#5a4332'), { top: c.col('#4c8a3c') });
@@ -364,9 +374,12 @@ function buildGasshoFarmhouse(lot: Lot): void {
 }
 
 /**
- * Icelandic turf farm after Glaumbaer (Skagafjordur). Verified via Iceland National Museum / UNESCO tentative listing
- * pages: a cluster of timber gable fronts joined by narrow turf-covered rooms and a long passage, stone-and-turf walls,
- * grass-covered roofs. Not verified: number of gables (Glaumbaer has six), exact plan.
+ * Reference: Glaumbaer turf farm, Skagafjordur (Iceland).
+ * Verified: Wikipedia (Glaumbaer): the complex has thirteen turf houses, six with front-facing gables, and the walls
+ * use "very small stones" unusual for the area; the Skagafjordur Folk Museum took the houses over in 1948 and opened
+ * in 1952.
+ * Not verified / simplified: the long rear passage, the tarred timber gable fronts, the colours and the yard wall are
+ * from general knowledge of Icelandic turf farms, not a fetched source; gable count is 3 to 6 depending on lot width.
  */
 function buildTurfFarm(lot: Lot): void {
   const c = mk(lot);
@@ -380,7 +393,7 @@ function buildTurfFarm(lot: Lot): void {
   const stone = c.col('#8e887c');
   const y0 = G;
   const u0 = -hu + 0.1, u1 = hu - 0.1;
-  const n = Math.max(3, Math.min(5, Math.round((u1 - u0) / 0.2)));
+  const n = Math.max(3, Math.min(6, Math.round((u1 - u0) / 0.2)));
   const edges = unitEdges(u0, u1, n);
   const v1 = Math.min(hv - 0.17, 0.14), v0 = Math.max(-hv + 0.1, v1 - 0.46);
   // long turf-banked passage spine at the rear linking every gable room
@@ -416,10 +429,13 @@ function buildTurfFarm(lot: Lot): void {
 }
 
 /**
- * Robie House, Chicago (Frank Lloyd Wright, 1909-10). Verified via Wikipedia / Wright Trust listings: a Prairie
- * School house of long thin Roman bricks, strongly horizontal low-pitched hipped roofs with deep cantilevered
- * overhangs, bands of art-glass windows, staggered two-storey and one-storey masses and a walled terrace.
- * Not verified: exact dimensions and roof tile colour.
+ * Reference: Frederick C. Robie House, Chicago (Frank Lloyd Wright, 1909-10).
+ * Verified: Wikipedia (Robie House): custom 1 5/8 x 11 5/8 in bricks laid long and thin (violet, red and orange with
+ * dark flecks), red Ludowici tile roofs, several shallow hip roofs with deep cantilevered eaves, three stories read as
+ * a single storey plus attic, two offset rectangular "vessels" (about 60 x 155 ft), horizontal bands of art-glass
+ * casements, a long second-floor balcony with a brick parapet, attached three-car garage.
+ * Not verified / simplified: only two levels are drawn (the real house has three); the lot-limited plan is deeper
+ * and shorter than the real 155 x 60 ft; the limestone coping and the planters are from general knowledge.
  */
 function buildRobieHouse(lot: Lot): void {
   const c = mk(lot);
@@ -427,7 +443,7 @@ function buildRobieHouse(lot: Lot): void {
   groundLawn(c);
   const brick = c.col('#b86a45');
   const lime = c.col('#e4dcc6');
-  const tile = c.col('#b9784f');
+  const tile = c.col('#a9462f');
   const y0 = G;
   const bw = Math.min((hu - 0.06) * 2, 0.88);
   const u0 = -bw / 2, u1 = bw / 2;
@@ -462,9 +478,13 @@ function buildRobieHouse(lot: Lot): void {
 }
 
 /**
- * Rietveld Schroder House, Utrecht (1924). Verified via MoMA / Rietveld Schroder Huis listings: a De Stijl house of
- * flat white, grey and black planes with primary red, yellow and blue accents on frames and slabs, cantilevered
- * balconies, sliding glazed corners, built as the end of a brick terrace. Not verified: precise colour of each slab.
+ * Reference: Rietveld Schroder House, Prins Hendriklaan 50, Utrecht (Gerrit Rietveld, 1924).
+ * Verified: Wikipedia (Schroder house): two storeys; at the end of a terrace, sharing a wall with the last house;
+ * surfaces white and shades of grey, window and door frames black, "some linear elements" in primary colours; detached
+ * facade components allowing balconies; concrete only in foundations and balconies, walls brick and plaster; windows
+ * open 90 degrees; the upper floor is one open zone divided by sliding and revolving panels.
+ * Not verified / simplified: the exact placement of each primary-colour line (here thin red and blue strips, a
+ * yellow post and a blue balcony rail); black window frames are not drawn; slab sizes are approximate.
  */
 function buildSchroderHouse(lot: Lot): void {
   const c = mk(lot);
@@ -491,15 +511,16 @@ function buildSchroderHouse(lot: Lot): void {
   const slabY = y0 + h1 + 0.004 + h2;
   // slab planes (roof, balcony, canopy) and slender posts in primary colours
   f.rbox(s, um - 0.03, v0 - 0.01, u1 + 0.05, v1 - 0.04, slabY, 0.014, dark, { top: grey });
-  f.rbox(s, u1 - 0.04, v1 - 0.16, u1 + 0.09, v1 + 0.05, y0 + h1 + 0.004, 0.012, blue, { top: shade(blue, 1.15) });
+  f.rbox(s, u1 - 0.04, v1 - 0.16, u1 + 0.09, v1 + 0.05, y0 + h1 + 0.004, 0.012, grey, { top: shade(grey, 1.05) });
+  f.rbox(s, u1 - 0.04, v1 + 0.044, u1 + 0.09, v1 + 0.05, y0 + h1 + 0.016, 0.006, blue);
   f.rbox(s, u0 + 0.03, v1 - 0.01, u0 + 0.24, v1 + 0.09, y0 + h1 - 0.004, 0.012, grey, { top: shade(grey, 1.05) });
   f.box(s, u1 + 0.085, y0 + 0.003, v1 + 0.045, 0.008, h1 + 0.017, 0.008, red);
   f.box(s, u0 + 0.235, y0 + 0.003, v1 + 0.085, 0.008, h1 - 0.007, 0.008, yellow);
   // primary-colour planes standing on the roof slab, and a blue and a red panel on the street front
   f.rbox(s, u1 - 0.17, v0 + 0.03, u1 - 0.152, v1 - 0.07, slabY + 0.014, 0.1, red);
   f.rbox(s, um + 0.07, v0 + 0.05, um + 0.15, v0 + 0.066, slabY + 0.014, 0.06, yellow);
-  f.rbox(s, u1 - 0.1, v1, u1 - 0.01, v1 + 0.014, y0, h1, blue);
-  f.rbox(s, u0 + 0.005, v1, u0 + 0.05, v1 + 0.014, y0, h1, red);
+  f.rbox(s, u1 - 0.04, v1, u1 - 0.02, v1 + 0.014, y0, h1, blue);
+  f.rbox(s, u0 + 0.005, v1, u0 + 0.025, v1 + 0.014, y0, h1, red);
   // glazed windows with black frames
   const g1 = sideGeom(u0, v0, u1, v1, 0);
   winRow(c, (u0 + 0.06 + u1 - 0.12) / 2, v1, 0, 1, -(u1 - u0 - 0.18) / 2, (u1 - u0 - 0.18) / 2, 4, y0 + 0.035, 0.08, 141, 0.6);
@@ -517,9 +538,14 @@ function buildSchroderHouse(lot: Lot): void {
 }
 
 /**
- * Farnsworth House, Plano, Illinois (Mies van der Rohe, 1951). Verified via Wikipedia / NPS listings: a single-room
- * glass and white-painted steel pavilion (about 77 x 28 ft) lifted on eight I-beam columns above a flood plain, with
- * a lower travertine terrace and a central service core. Not verified: exact column spacing.
+ * Reference: Farnsworth House, Plano, Illinois (Mies van der Rohe, completed 1951).
+ * Verified: Wikipedia (Farnsworth House): floor slab about 77 1/4 x 28 2/3 ft; eight white-enamelled H-section steel
+ * columns, four per long side at 22 ft spacing, so the slabs overhang the outer pair by about 5.5 ft; raised 5 ft 3 in
+ * above the ground; a travertine terrace at an intermediate level with two travertine stair flights; a 13 x 25 ft
+ * primavera-wood service core slightly north of centre in an otherwise open plan; precast-concrete roof on steel
+ * girders; single glass panes wrapping the corners.
+ * Not verified / simplified: terrace outline and stair position; the core is drawn as one box; the roof is a flat
+ * slab (the real one slopes to a central drain spout); column section is a plain square post.
  */
 function buildFarnsworthHouse(lot: Lot): void {
   const c = mk(lot);
@@ -530,15 +556,17 @@ function buildFarnsworthHouse(lot: Lot): void {
   const wood = c.col('#9a6a45');
   const bw = Math.min((hu - 0.1) * 2, 0.84);
   const u0 = -bw / 2, u1 = bw / 2;
-  const v0 = -0.2, v1 = Math.min(hv - 0.16, 0.2);
+  // plan ratio 77:28.7 ft is about 2.7:1
+  const v0 = -0.155, v1 = Math.min(hv - 0.16, 0.155);
   const lift = 0.07;
   const fy = G + lift;
   const wallH = 0.118;
-  // eight white columns, floor and roof slabs
+  // eight white columns outside the long slab edges, set in about 7% from each end (5.5 ft of 77 ft), then slabs
   const cols = 4;
+  const colIn = bw * 0.0725;
   for (let i = 0; i < cols; i++) {
-    const cu = u0 + 0.03 + ((u1 - u0 - 0.06) * i) / (cols - 1);
-    for (const cv of [v0 + 0.012, v1 - 0.012]) f.box(s, cu, G, cv, 0.014, lift + wallH, 0.014, white);
+    const cu = u0 + colIn + ((bw - 2 * colIn) * i) / (cols - 1);
+    for (const cv of [v0 - 0.002, v1 + 0.002]) f.box(s, cu, G, cv, 0.014, lift + wallH, 0.014, white);
   }
   f.rbox(s, u0, v0, u1, v1, fy - 0.012, 0.012, white, { top: shade(white, 0.96) });
   f.rbox(s, u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004, fy + wallH, 0.012, white, { top: c.col('#6c6e6c') });
@@ -550,8 +578,9 @@ function buildFarnsworthHouse(lot: Lot): void {
   const glass = dayGlassTint(GLASS, COOL_LIT, c.lit > 0, 0.1);
   const gy = fy + 0.0, gh = wallH - 0.004;
   f.rbox(g, u0 + 0.006, v0 + 0.006, u1 - 0.006, v1 - 0.006, gy, gh, glass, { e: c.lit > 0 ? 0.3 : 0 });
-  const cu0 = (u0 + u1) / 2 - 0.09, cu1 = (u0 + u1) / 2 + 0.08;
-  f.rbox(s, cu0, v0 + 0.07, cu1, v1 - 0.07, fy, wallH - 0.012, wood, { top: shade(wood, 0.9) });
+  // core is 25 x 13 ft: long along the house, set toward the back wall
+  const cu0 = (u0 + u1) / 2 - bw * 0.16, cu1 = (u0 + u1) / 2 + bw * 0.16;
+  f.rbox(s, cu0, v0 + 0.02, cu1, v0 + 0.02 + 0.14, fy, wallH - 0.012, wood, { top: shade(wood, 0.9) });
   if (c.lit > 0) {
     // warm interior glow in the open living area (residential band)
     f.flat(c.e, u0 + 0.02, v1 - 0.06, cu0 - 0.01, v1 - 0.02, fy + 0.035, mix(GLASS, WARM_LIT, 0.35), 0.42);
@@ -572,9 +601,13 @@ function buildFarnsworthHouse(lot: Lot): void {
 }
 
 /**
- * Casa das Canoas, Rio de Janeiro (Oscar Niemeyer, 1953). Verified via Iconic Houses / Wikipedia listings: Niemeyer's
- * own house, a free-form concrete roof slab on thin pilotis over curved glass walls, a boulder left in place
- * passing through the living space, and a kidney-shaped pool. Not verified: slab outline (approximated).
+ * Reference: Casa das Canoas, Sao Conrado, Rio de Janeiro (Oscar Niemeyer's own house).
+ * Verified: Architectuul entry: designed 1951 and used as the family house until 1965; a curved flat roof on light
+ * steel columns over transparent glass walls; a curving pool; set in tropical forest so the house seems to
+ * disappear into the landscape.
+ * Not verified / simplified: the boulder passing through the living space, the kidney outline of the pool and the
+ * roof slab outline (a wobbly ellipse here); the Iconic Houses page failed to load, so the 1953 completion date from
+ * the earlier note is not confirmed; hillside terrain is not modelled.
  */
 function buildCanoasHouse(lot: Lot): void {
   const c = mk(lot);
@@ -623,9 +656,12 @@ function buildCanoasHouse(lot: Lot): void {
 }
 
 /**
- * Casa do Penedo ("Stone House"), Fafe, Portugal (built 1972-74). Verified via Wikipedia: four huge granite boulders
- * form its foundation, walls and ceiling. Other details (windows, rock-cut pool, wooden door) come from news and
- * travel articles. Not verified: exact boulder placement; the masonry infill and pool are approximated.
+ * Reference: Casa do Penedo ("Stone House"), Fafe, Portugal.
+ * Verified: Wikipedia (Casa do Penedo): construction 1972 to 1974; "built from four large boulders that serve as the
+ * foundation, walls and ceiling of the house" (that sentence carries a citation-needed tag); no mains electricity.
+ * Not verified / simplified: which boulder does what (two side boulders, a bridging roof boulder and a garden rock
+ * are drawn), the masonry infill, the door and windows, and the rock-cut pool and terrace are from memory of travel
+ * photos, not a fetched source.
  */
 function buildPenedoHouse(lot: Lot): void {
   const c = mk(lot);
@@ -666,9 +702,13 @@ function buildPenedoHouse(lot: Lot): void {
 }
 
 /**
- * Cube Houses (Kubuswoningen), Rotterdam (Piet Blom, 1984). Verified via Wikipedia / ArchDaily listings: cubes tilted
- * 45 degrees and set on hexagonal concrete pylons over a pedestrian bridge, forming a stylised forest of cube-trees,
- * with small windows on every face. Not verified: exact cladding colours (ochre-yellow cubes assumed).
+ * Reference: Cube Houses (Kubuswoningen), Overblaak, Rotterdam (Piet Blom; 1977 plan, built 1984).
+ * Verified: Wikipedia (Cube house): 38 small cubes plus two "super-cubes", each cube tilted onto a corner on a
+ * hexagonal concrete pylon, about 100 m2 per home, fibre-cement panel cladding on a timber frame; masterclass.com /
+ * ArchDaily: the development bridges the Blaak road and carries a promenade of shops, each home has three levels with
+ * the top floor a small pyramid, the pylon is the "trunk" holding the stair, a 1998 renovation added zinc roofs.
+ * Not verified / simplified: cladding colours (sources do not say; ochre-yellow walls with darker top and bottom faces
+ * assumed); the window layout (one small window per face); one to three cubes per lot, not the full cluster.
  */
 function buildCubeHouse(lot: Lot): void {
   const c = mk(lot);
@@ -751,9 +791,13 @@ function rowBox(hu: number, hv: number, depth: number, front = 0.1): { u0: numbe
 }
 
 /**
- * Bryggen Hanseatic wharf, Bergen. Verified via UNESCO / Riksantikvaren listings: rows of narrow timber merchant
- * houses with gables to the harbour, rebuilt after fires (about a quarter date after 1702). Not verified: colours
- * (painted ochre, red and white assumed), storey counts, hoist-beam detail.
+ * Reference: Bryggen, the old Hanseatic wharf, Bergen (UNESCO World Heritage).
+ * Verified: UNESCO list entry 59: narrow rows of two- to three-storey wooden buildings ("gard") along passages
+ * parallel to the docks, gabled facades facing the harbour, mainly log construction with column-and-beam galleries,
+ * rebuilt after every fire so today's look dates from after 1702, about 62 buildings remain; Wikipedia: fires in 1702
+ * and 1955, about a quarter of the buildings date from after 1702.
+ * Not verified / simplified: the painted colours (ochre, red, cream assumed), the hoist beam over each loft hatch, the
+ * brick-tile roof colour, and the stone fire-proof storerooms at the back (not modelled).
  */
 function buildBryggen(lot: Lot): void {
   const c = mk(lot);
@@ -768,7 +812,7 @@ function buildBryggen(lot: Lot): void {
   f.rbox(s, u0, v1, u1, v1 + 0.1, G, 0.012, c.col('#8a6a48'), { top: c.col('#9b7a54') });
   for (let i = 0; i < n; i++) {
     const a = edges[i] + 0.004, b = edges[i + 1] - 0.004;
-    const fl = 3 + ((i + Math.floor(c.rnd(4) * 3)) % 2);
+    const fl = 2 + ((i + Math.floor(c.rnd(4) * 3)) % 2); // UNESCO: two to three storeys
     const wall = palPick(c, pal, i);
     const hh = fl * 0.085;
     f.rbox(s, a, v0, b, v1, G, hh, wall);
@@ -787,9 +831,14 @@ function buildBryggen(lot: Lot): void {
 }
 
 /**
- * Rainbow Row, East Bay Street, Charleston (13 pastel houses, c.1741-1845). Verified via Wikipedia: thirteen buildings
- * with shared party walls, pastel colours from the 1930s-40s restoration, ground-floor shops under living floors, one
- * Flemish-gabled house. Not verified: shutters, per-house storey counts, dormer count.
+ * Reference: Rainbow Row, 79-107 East Bay Street, Charleston, South Carolina.
+ * Verified: Wikipedia (Rainbow Row): thirteen buildings between Tradd and Elliott Streets; the southernmost dates from
+ * about 1845; most had shops on the ground floor and living space above; the pastel colours began with Dorothy
+ * Legge's 1931 restoration of 99-101 East Bay (pink, from a colonial Caribbean scheme) and most houses were restored
+ * by 1945; some of the houses are four storeys and 95 East Bay is a four-storey house with a "Flemish gable" roofline
+ * (modelled here as the stepped gable on one house).
+ * Not verified / simplified: which houses are three or four storeys, shutters (drawn as a generic dark green pair),
+ * dormers and roof pitches, and the exact pastel set.
  */
 function buildRainbowRow(lot: Lot): void {
   const c = mk(lot);
@@ -807,8 +856,15 @@ function buildRainbowRow(lot: Lot): void {
     const hh = fl * 0.092;
     f.rbox(s, a, v0, b, v1, G, hh, wall);
     f.rbox(s, a - 0.001, v1 - 0.0, b + 0.001, v1 + 0.006, G + hh - 0.012, 0.012, c.col('#f6f2e6'));
-    pitchedRoof(f, a, v0, b, v1 - 0.01, G + hh + 0.012, 0.08, c.col('#6c5a52'), { kind: 'hip', overhang: 0.008, dormers: i % 2, lit: c.lit, seed: c.seed + i });
     const cu = (a + b) / 2;
+    if (i === 2) {
+      // the Flemish-gabled house (95 East Bay): street-facing gable hidden behind a three-step shaped parapet
+      pitchedRoof(f, a, v0, b, v1 - 0.01, G + hh + 0.012, 0.07, c.col('#6c5a52'), { kind: 'gable', ridgeU: false, overhang: 0.008, gableWall: wall });
+      const gw = b - a;
+      f.rbox(f.b.s, a, v1 - 0.012, b, v1, G + hh, 0.03, wall);
+      f.rbox(f.b.s, cu - gw * 0.3, v1 - 0.012, cu + gw * 0.3, v1, G + hh + 0.03, 0.03, wall);
+      f.rbox(f.b.s, cu - gw * 0.14, v1 - 0.012, cu + gw * 0.14, v1, G + hh + 0.06, 0.04, wall, { top: c.col('#f6f2e6') });
+    } else pitchedRoof(f, a, v0, b, v1 - 0.01, G + hh + 0.012, 0.08, c.col('#6c5a52'), { kind: 'hip', overhang: 0.008, dormers: i % 2, lit: c.lit, seed: c.seed + i });
     for (let l = 0; l < fl; l++) {
       if (l === 0) {
         doorAt(c, cu - (b - a) * 0.2, v1, 0, 1, 0, 0.034, G + 0.004, 0.058, c.col('#2f2a26'), 2, true);
@@ -828,9 +884,13 @@ function buildRainbowRow(lot: Lot): void {
 }
 
 /**
- * Nyhavn, Copenhagen. Verified via Wikipedia / Visit Copenhagen listings: a 17th-century canal harbour lined by tall
- * brightly painted 17th-18th century townhouses with wooden ships moored in the canal. Not verified: colour set and
- * exact house heights; boats are generic wooden sailing boats.
+ * Reference: Nyhavn, Copenhagen.
+ * Verified: Wikipedia (Nyhavn): the 450 m canal was dug 1670-75 under Christian V; the north side has brightly coloured
+ * townhouses of wood, brick and plaster, the south side has grander mansions and Charlottenborg Palace; No. 9 is the
+ * oldest house (1681); the quay is lined with historic wooden ships (veteran-ship harbour since 1977) and was
+ * pedestrianised in 1980.
+ * Not verified / simplified: house storey counts (3 to 5 drawn), the colour set, roof forms, and the two moored boats,
+ * which are generic. Only the colourful north-side row is drawn, not the south side.
  */
 function buildNyhavn(lot: Lot): void {
   const c = mk(lot);
@@ -871,9 +931,14 @@ function buildNyhavn(lot: Lot): void {
 }
 
 /**
- * Painted Ladies, Alamo Square, San Francisco (Queen Anne / Stick-Eastlake row, 1890s). Verified via Wikipedia and
- * SF Planning walking-tour listings: a row of colourful Victorians with bay windows, steep gables and decorative
- * trim. Not verified: which house carries the turret (a corner turret is added for silhouette) and exact colours.
+ * Reference: "Painted Ladies" / Postcard Row, 710-722 Steiner Street, Alamo Square, San Francisco.
+ * Verified: Wikipedia (Painted Ladies): built 1892-96 by developer Matthew Kavanaugh, the row is also called the
+ * "Seven Sisters"; SF Planning Alamo Square walking tour: Queen Anne houses of 1892-95; Hooked on Houses: seven
+ * houses, originally painted "chalky white", repainted in many colours from 1963; 714 Steiner has three storeys and
+ * large bay windows.
+ * Not verified / simplified: no fetched source says the Steiner houses have corner turrets (a generic Queen Anne trait),
+ * so the one or two conical turrets are kept only for silhouette and are NOT a claim about the real row; the cross
+ * gable over each bay, the stoop and the paint colours are stylised; 3 to 6 houses are drawn instead of seven.
  */
 function buildPaintedLadies(lot: Lot): void {
   const c = mk(lot);
@@ -930,9 +995,14 @@ function buildPaintedLadies(lot: Lot): void {
 }
 
 /**
- * Georgian terrace, Merrion Square, Dublin. Verified via Buildings of Ireland / Dublin tourism listings: flat-fronted
- * red-brown brick terraces, windows shrinking floor by floor, fanlights over bright doors, stone steps and basement
- * railings. Not verified: the exact door colours (varied bright palette used).
+ * Reference: Georgian terrace, Merrion Square, Dublin (c. 1762-1820).
+ * Verified: National Inventory of Architectural Heritage (buildingsofireland.ie, 15 Merrion Square, c. 1765-70): three
+ * bays wide, four storeys over a basement, brown Flemish-bond brick front, granite string course and brown brick
+ * parapet with granite coping, upper-floor sash windows that get smaller toward the top, a round-headed door with a
+ * fanlight, open pediment and granite platform with three steps, basement area enclosed by wrought-iron railings,
+ * pitched slate roof behind the parapet.
+ * Not verified / simplified: the bright door colour set is generic; the rusticated granite ground floor, Ionic door
+ * columns and the slate roof are not drawn (flat brick ground floor, flat parapet roof with chimney stacks).
  */
 function buildDublinGeorgian(lot: Lot): void {
   const c = mk(lot);
@@ -971,9 +1041,14 @@ function buildDublinGeorgian(lot: Lot): void {
 }
 
 /**
- * Bo-Kaap (Malay Quarter), Cape Town. Verified via Wikipedia / Cape Town Tourism listings: 18th-19th century small
- * terraced houses in strong painted colours, flat parapet roofs, raised stoeps, mosques with minarets. Not verified:
- * which colours sit together on a street; the minaret is a generic white mosque tower.
+ * Reference: Bo-Kaap (Malay Quarter), Signal Hill slope, Cape Town.
+ * Verified: Wikipedia (Bo-Kaap): Jan de Waal began building rental houses (huurhuisjes) in 1763, with Cape Dutch and
+ * Cape Georgian housing added 1790-1825 and rows of narrow deep houses after emancipation in 1834; houses have a front
+ * terrace (voorstoep) with benches; Auwal Mosque (Dorp Street, 1794) was the first mosque, Nurul Islam followed in
+ * 1844; streets are cobbled. The article says the bright colours are often attributed to freedom after emancipation but
+ * flags that as unsupported and says the bright-colour tradition seems to date from the late 20th century.
+ * Not verified / simplified: flat parapet roofs, the colour set, and the minaret (a generic white tower with a green
+ * dome; the page does not say whether the Auwal Mosque has a minaret); the parked cars are filler.
  */
 function buildBoKaap(lot: Lot): void {
   const c = mk(lot);
@@ -1022,9 +1097,14 @@ function buildBoKaap(lot: Lot): void {
 }
 
 /**
- * Rue Mallet-Stevens, Paris 16e (1927). Verified via Wikipedia / Paris tourism listings: a private street of modernist
- * cubist houses by Robert Mallet-Stevens with interlocking white volumes, balconies and glazed stair towers. Not
- * verified: individual house massing (a stepped composite is modelled).
+ * Reference: Rue Mallet-Stevens, Paris 16e (Robert Mallet-Stevens, built from 1927).
+ * Verified: Untapped Cities article: a narrow private street of heavy plain volumes in white and grey concrete, windows
+ * at different heights, steps up to a small balcony, a recessed porch, yellow used sparingly (window blinds and above
+ * the recessed entrance), a black door with a white nameplate, a central tower with decorative glasswork. (Wikipedia
+ * page for the street could not be fetched, so the date is from the article's context only.)
+ * Not verified / simplified: house count (five on the page; 2 to 3 are drawn), the tower is drawn as a boxy stair
+ * tower with a glazed strip, though the article calls the tower round; the stepped massing is a composite, not a
+ * copy of any one house.
  */
 function buildMalletStevens(lot: Lot): void {
   const c = mk(lot);
@@ -1048,7 +1128,7 @@ function buildMalletStevens(lot: Lot): void {
     f.rbox(s, a + 0.06, v0 + 0.06, a + 0.14, v1 - 0.16, G + h1 + 0.116, 0.06, body, { top: grey });
     // glazed stair tower rising beside the entrance
     const tu0 = b - 0.07, tu1 = b - 0.002;
-    f.rbox(s, tu0, v1 - 0.12, tu1, v1 - 0.01, G, h1 + 0.2, grey);
+    f.rbox(s, tu0, v1 - 0.12, tu1, v1 - 0.01, G, h1 + 0.2, shade(white, 0.97), { top: grey });
     f.rbox(g, tu0 + 0.008, v1 - 0.01, tu1 - 0.008, v1 - 0.006, G + 0.02, h1 + 0.17, dayGlassTint(GLASS, WARM_LIT, c.lit > 0, 0.12), { e: c.lit > 0 ? 0.42 : 0 });
     // round-ended balcony slab with a black rail
     f.rbox(s, a + 0.02, v1 - 0.02, a + 0.16, v1 + 0.05, G + h1 - 0.012, 0.012, dark, { top: grey });
@@ -1057,6 +1137,8 @@ function buildMalletStevens(lot: Lot): void {
     winRow(c, a + 0.1, v1 - 0.1, 0, 1, -0.05, 0.05, 1, G + h1 + 0.03, 0.06, 1310 + i * 9, 0.7);
     doorAt(c, cu - 0.02, v1 - 0.02, 0, 1, 0, 0.034, G, 0.065, dark);
     detail(f, () => {
+      // sparing yellow band over the recessed entrance
+      f.face(s, cu - 0.02, v1 - 0.02, 0, 1, -0.024, 0.024, G + 0.07, G + 0.08, c.col('#e2b830'), 0, 0.0045);
       f.face(s, cu, v1 - 0.02, 0, 1, -(b - a) * 0.4, (b - a) * 0.4, G + h1 - 0.02, G + h1 - 0.012, dark, 0, 0.0045);
       lantern(c, a + 0.03, G + 0.1, v1 + 0.0 - 0.008, 0.012);
       winGrid(c, a, v0, b, v1, 2, G + 0.04, 1, 0.1, 3, 0.05, 1330 + i * 7, 0.5);
@@ -1067,9 +1149,13 @@ function buildMalletStevens(lot: Lot): void {
 }
 
 /**
- * Kranhaeuser (Crane Houses), Rheinauhafen, Cologne (2006-2010, Linster and Teherani). Verified via Wikipedia:
- * three buildings shaped like upside-down L-shaped harbour cranes, about 62 m high, on the river quay. Not verified:
- * facade finish (pale stone and glass assumed); heights scaled down for a townhouse lot.
+ * Reference: Kranhaeuser (Crane Houses), Rheinauhafen, Cologne (Alfons Linster and Hadi Teherani / BRT Architekten).
+ * Verified: Wikipedia (Kranhaus): construction began 16 October 2006 and the first building was completed in 2008; three
+ * buildings about 62 m high shaped as an upside-down L to recall harbour cranes, each about 70 x 34 m, the south
+ * and middle ones with 15 office levels and the north one with 18 levels and 133 apartments; world-architects.com
+ * describes a 70 m horizontal boom; e-architect.com gives about 60 m and an inverted letter L.
+ * Not verified / simplified: facade finish (pale stone with dark panels assumed), the struts under the arm, the floor
+ * count (5 or 6 drawn, scaled down from 15-18), and how the arm meets the quay.
  */
 function buildKranhaus(lot: Lot): void {
   const c = mk(lot);
@@ -1118,9 +1204,14 @@ function buildKranhaus(lot: Lot): void {
 /* ========================================================================================== */
 
 /**
- * Katsura Imperial Villa, Kyoto (17th century). Verified via Wikipedia: three shoin-style buildings (Old Shoin, Middle
- * Shoin, New Palace) in a staggered plan, irimoya roofs, a pond with tea houses (Shokin-tei thatched). Not verified:
- * exact roof covering colour (shingle grey-brown assumed) and pavilion sizes.
+ * Reference: Katsura Imperial Villa, Kyoto (founded by Prince Toshihito, 17th century).
+ * Verified: Wikipedia (Katsura Imperial Villa): the Old, Middle and New Shoin buildings, with the villa plan described
+ * as "sprawling and pinwheel-like"; irimoya (hip-and-gable) roofs with kokerabuki (thin wooden shingle) covering;
+ * floors raised on posts; a pond dug by 1624 and extended later; teahouses, of which the Shokin-tei has a thatched
+ * roof, an unfloored loggia facing the pond and natural oak-log eave supports; shoji screens.
+ * Not verified / simplified: the page does not use the word "staggered" (the stepped three-pavilion line is the usual
+ * description of the plan but is not confirmed by a fetched source); irimoya roofs are drawn as plain hip roofs; the
+ * shingle colour, pavilion sizes and the stone lantern and stepping stones are generic.
  */
 function buildKatsura(lot: Lot): void {
   const c = mk(lot);
@@ -1164,9 +1255,15 @@ function buildKatsura(lot: Lot): void {
 }
 
 /**
- * Villa d'Este, Tivoli (Renaissance, 1560s-70s). Verified via Wikipedia: a palace crowning a steep hillside garden of
- * terraces, cypress alleys and many fountains (Hundred Fountains walk, Oval Fountain). Not verified: palace window
- * count; terrace and fountain layout is stylised.
+ * Reference: Villa d'Este, Tivoli (Cardinal Ippolito II d'Este; building began 1560, garden by Pirro Ligorio).
+ * Verified: Wikipedia (Villa d'Este): the villa sits at the top of a steep slope with the garden descending below it
+ * (visitors in the cardinal's day entered at the bottom and climbed); the 200 m Vialone terrace (1568-69) runs between
+ * the villa and the gardens; a double loggia of travertine (1566-77) is attached to the garden facade in the centre of
+ * that terrace, its upper level a terrace for the cardinal's apartments; garden laid out on a central axis with cross
+ * axes; Oval Fountain 1565-70, Hundred Fountains (nearly 300 spouts in three canals) 1566-77, water organ 1571;
+ * cypresses in the Rotonda.
+ * Not verified / simplified: the palace colour (ochre assumed), its storey count (three drawn), the number of terraces
+ * (three drawn, the real garden has many more), and the fountain positions and layout, which are stylised.
  */
 function buildVillaDEste(lot: Lot): void {
   const c = mk(lot);
@@ -1184,10 +1281,19 @@ function buildVillaDEste(lot: Lot): void {
   pitchedRoof(f, -pw / 2, pv0, pw / 2, pv1, y0 + 0.314, 0.06, roof, { kind: 'hip', overhang: 0.02 });
   for (let l = 0; l < 3; l++) winRow(c, 0, pv1, 0, 1, -pw * 0.42, pw * 0.42, Math.max(3, Math.round(pw / 0.12)), y0 + 0.04 + l * 0.095, 0.052, 1700 + l * 31, 0.45);
   winGrid(c, -pw / 2, pv0, pw / 2, pv1, 1, y0 + 0.04, 3, 0.095, 3, 0.052, 1790, 0.5);
-  doorAt(c, 0, pv1, 0, 1, 0, 0.05, y0, 0.08, c.col('#5a3d28'), 2);
+  // double travertine loggia attached to the centre of the garden facade; its upper level is the cardinal's terrace
+  const trav = c.col('#ddd3b9');
+  const archDk = c.col('#3b3530');
+  f.rbox(s, -0.17, pv1, 0.17, pv1 + 0.05, y0, 0.2, trav, { top: shade(trav, 0.92) });
+  for (let tier = 0; tier < 2; tier++) {
+    for (let k = 0; k < 3; k++) {
+      const au = -0.11 + k * 0.11;
+      f.face(s, 0, pv1 + 0.05, 0, 1, au - 0.03, au + 0.03, y0 + 0.015 + tier * 0.1, y0 + 0.085 + tier * 0.1, archDk, 0, 0.004);
+    }
+  }
   // stepped garden terraces down toward the street, each lower than the last, with a central stair
   const terr = [0.05, 0.036, 0.022];
-  const t0 = pv1 + 0.04;
+  const t0 = pv1 + 0.075;
   const tl = (hv - 0.08 - t0) / terr.length;
   for (let i = 0; i < terr.length; i++) {
     const a = t0 + i * tl, b = a + tl - 0.01;
@@ -1212,9 +1318,15 @@ function buildVillaDEste(lot: Lot): void {
 }
 
 /**
- * Chateau de Chenonceau, Loire (1514-22, gallery bridge 1570s). Verified via Wikipedia / Masterclass listings: a
- * Renaissance chateau with a square tower, and a two-storey gallery carried on arches over the River Cher. Not
- * verified: arch count (five assumed), corner turret details.
+ * Reference: Chateau de Chenonceau, Chenonceaux, Loire (Indre-et-Loire).
+ * Verified: Wikipedia (Chateau de Chenonceau): chateau built 1514-22 for Thomas Bohier on the foundations of an old
+ * mill, extended to span the Cher; the bridge was built 1556-59 (Philibert de l'Orme) and the gallery on it 1570-76
+ * (Jean Bullant), dedicated 1577; Bohier kept the 15th-century Marques keep; Bluffton University and Masterclass pages:
+ * the keep is a round tower, the chateau is a rectangle with round angle-towers, the gallery is two storeys plus an
+ * attic; archiseek: the gallery is 60 m long and 6 m wide.
+ * Not verified / simplified: arch count (structurae lists a 7-span bridge, other sources say five; six piers are drawn,
+ * so five arches), exact slate and stone colours, the keep is not drawn separately, and the river is a short slab
+ * rather than a full-width Cher. The gallery crosses the river (river runs along v, gallery along u).
  */
 function buildChenonceau(lot: Lot): void {
   const c = mk(lot);
@@ -1223,42 +1335,50 @@ function buildChenonceau(lot: Lot): void {
   const white = c.col('#efe7d0');
   const slate = c.col('#5d6a7a');
   const y0 = G;
-  // river across the lot with the gallery on arches
-  const rv0 = -0.12, rv1 = 0.12;
-  f.rbox(g, -hu + 0.03, rv0 - 0.04, hu - 0.03, rv1 + 0.04, 0.0, G + 0.004, c.col('#4a86a0'), { top: c.col('#5a96b0') });
+  // gallery: long and narrow (60 x 6 m), carried on piers over the river; the chateau block is wider than the gallery
+  const gv0 = -0.07, gv1 = 0.07;
   const gu0 = -hu * 0.2, gu1 = hu - 0.1;
   const npier = 6;
+  const pierU = (i: number): number => gu0 + ((gu1 - gu0 - 0.04) * i) / (npier - 1) + 0.02;
+  // river flows across the lot (along v), so the gallery bridges it
+  f.rbox(g, pierU(0) + 0.018, -hv + 0.03, pierU(npier - 1) - 0.018, hv - 0.03, 0.0, G + 0.004, c.col('#4a86a0'), { top: c.col('#5a96b0') });
   for (let i = 0; i < npier; i++) {
-    const pu = gu0 + ((gu1 - gu0 - 0.04) * i) / (npier - 1) + 0.02;
-    f.rbox(s, pu - 0.018, rv0, pu + 0.018, rv1, y0, 0.07, white, { top: shade(white, 0.9) });
+    const pu = pierU(i);
+    f.rbox(s, pu - 0.018, gv0, pu + 0.018, gv1, y0, 0.07, white, { top: shade(white, 0.9) });
   }
-  f.rbox(s, gu0, rv0, gu1, rv1, y0 + 0.07, 0.16, white, { top: c.col('#9a9486') });
-  pitchedRoof(f, gu0, rv0, gu1, rv1, y0 + 0.23, 0.08, slate, { kind: 'gable', ridgeU: true, overhang: 0.016, dormers: 2, lit: c.lit, seed: c.seed });
-  for (let l = 0; l < 2; l++) winRow(c, (gu0 + gu1) / 2, rv1, 0, 1, -(gu1 - gu0) * 0.45, (gu1 - gu0) * 0.45, 6, y0 + 0.09 + l * 0.075, 0.045, 1800 + l * 29, 0.5);
-  winRow(c, (gu0 + gu1) / 2, rv0, 0, -1, -(gu1 - gu0) * 0.45, (gu1 - gu0) * 0.45, 6, y0 + 0.09, 0.045, 1830, 0.5);
-  // main chateau block and the square Marques tower on the near bank
+  f.rbox(s, gu0, gv0, gu1, gv1, y0 + 0.07, 0.16, white, { top: c.col('#9a9486') });
+  pitchedRoof(f, gu0, gv0, gu1, gv1, y0 + 0.23, 0.08, slate, { kind: 'gable', ridgeU: true, overhang: 0.016, dormers: 2, lit: c.lit, seed: c.seed });
+  for (let l = 0; l < 2; l++) winRow(c, (gu0 + gu1) / 2, gv1, 0, 1, -(gu1 - gu0) * 0.45, (gu1 - gu0) * 0.45, 6, y0 + 0.09 + l * 0.075, 0.045, 1800 + l * 29, 0.5);
+  winRow(c, (gu0 + gu1) / 2, gv0, 0, -1, -(gu1 - gu0) * 0.45, (gu1 - gu0) * 0.45, 6, y0 + 0.09, 0.045, 1830, 0.5);
+  // main chateau block (a rectangle on the old mill piers) with round angle-towers at its corners
   const mu0 = -hu + 0.1, mu1 = gu0 + 0.02;
-  const mv0 = rv0 - 0.02, mv1 = rv1 + 0.02;
+  const mv0 = -0.15, mv1 = 0.15;
   f.rbox(s, mu0, mv0, mu1, mv1, y0, 0.24, white);
   pitchedRoof(f, mu0, mv0, mu1, mv1, y0 + 0.24, 0.17, slate, { kind: 'hip', overhang: 0.016, dormers: 1, lit: c.lit, seed: c.seed + 3, trim: shade(white, 0.9) });
   for (let l = 0; l < 3; l++) winRow(c, (mu0 + mu1) / 2, mv1, 0, 1, -(mu1 - mu0) * 0.34, (mu1 - mu0) * 0.34, 2, y0 + 0.03 + l * 0.075, 0.045, 1850 + l * 7, 0.5);
   winGrid(c, mu0, mv0, mu1, mv1, 3, y0 + 0.03, 3, 0.075, 2, 0.045, 1880, 0.5);
-  for (const [tu, tv] of [[mu0 + 0.005, mv1 - 0.005], [mu1 - 0.005, mv1 - 0.005]] as const) {
+  for (const [tu, tv] of [[mu0 + 0.005, mv1 - 0.005], [mu1 - 0.005, mv1 - 0.005], [mu0 + 0.005, mv0 + 0.005], [mu1 - 0.005, mv0 + 0.005]] as const) {
     f.cyl(s, tu, y0, tv, 0.034, 0.27, shade(white, 1.02), 8);
     f.cyl(s, tu, y0 + 0.27, tv, 0.042, 0.1, slate, 8, 0);
   }
   detail(f, () => {
     lantern(c, (mu0 + mu1) / 2, y0 + 0.1, mv1 + 0.012);
-    // formal parterre hedges on the lawn
-    for (const [pu, pv] of [[-hu * 0.5, hv - 0.2], [hu * 0.1, hv - 0.2], [hu * 0.1, -hv + 0.15]] as const) f.rbox(s, pu - 0.1, pv - 0.06, pu + 0.1, pv + 0.06, G, 0.014, c.col('#3f7c35'), { top: c.col('#4f9040') });
+    // formal parterre hedges on the lawn beside the chateau
+    for (const [pu, pv] of [[-hu * 0.5, hv - 0.2], [-hu * 0.5, -hv + 0.2]] as const) f.rbox(s, pu - 0.1, pv - 0.06, pu + 0.1, pv + 0.06, G, 0.014, c.col('#3f7c35'), { top: c.col('#4f9040') });
   });
-  tree(c, hu - 0.1, hv - 0.12, 0.5, 35);
+  tree(c, hu - 0.09, hv - 0.12, 0.5, 35);
 }
 
 /**
- * Monticello, Charlottesville (Thomas Jefferson, 1768-1809). Verified via Monticello.org / Wikipedia: a red-brick
- * Palladian mansion with white Doric porticoes, an octagonal dome room, a balustraded roof and terrace outbuildings
- * set into the hillside. Not verified: exact dome colour (pale grey-green assumed) and portico column count (four).
+ * Reference: Monticello, Charlottesville, Virginia (Thomas Jefferson; begun 1768, remodelled from 1794, finished 1809).
+ * Verified: Wikipedia (Monticello): neoclassical with Palladian influence; the main entrance is through the columned
+ * portico of the East Front; the octagonal dome sits above the West Front, in place of a second-storey portico; the
+ * West Front shows a modest villa with a lower floor set into the hillside; small outlying pavilions north and south;
+ * monticello.org house FAQ: mostly red brick with limestone mortar, East Front columns are stone, North and South
+ * Terraces built 1801-03, the North Pavilion finished 1808, the dome room is 44 ft 7 in high to the oculus.
+ * Not verified / simplified: dome colour (pale grey-green assumed) and the column count and order (four plain columns
+ * drawn); the roof balustrade is drawn as small posts; the terrace wings are simple boxes. The street front drawn here
+ * is the East Front, so the dome is placed toward the rear.
  */
 function buildMonticello(lot: Lot): void {
   const c = mk(lot);
@@ -1275,10 +1395,11 @@ function buildMonticello(lot: Lot): void {
   detail(f, () => {
     for (let i = 0; i <= 12; i++) f.box(s, -bw / 2 + (bw * i) / 12, y0 + 0.266, v1 - 0.004, 0.005, 0.016, 0.005, white);
   });
-  // octagonal dome on a drum, centred
-  f.cyl(s, 0, y0 + 0.266, (v0 + v1) / 2, 0.1, 0.07, shade(brick, 1.03), 8);
-  f.cyl(s, 0, y0 + 0.336, (v0 + v1) / 2, 0.108, 0.012, white, 8);
-  f.dome(s, 0, y0 + 0.348, (v0 + v1) / 2, 0.095, c.col('#aab6a8'), 8, 4, 0.7);
+  // octagonal dome on a drum, over the west (garden) front at the back of the house
+  const dv = v0 + 0.13;
+  f.cyl(s, 0, y0 + 0.266, dv, 0.1, 0.07, shade(brick, 1.03), 8);
+  f.cyl(s, 0, y0 + 0.336, dv, 0.108, 0.012, white, 8);
+  f.dome(s, 0, y0 + 0.348, dv, 0.095, c.col('#aab6a8'), 8, 4, 0.7);
   winRow(c, 0, v1, 0, 1, -bw * 0.4, bw * 0.4, 5, y0 + 0.03, 0.07, 1900, 0.45);
   winRow(c, 0, v1, 0, 1, -bw * 0.4, bw * 0.4, 5, y0 + 0.14, 0.06, 1920, 0.45);
   winGrid(c, -bw / 2, v0, bw / 2, v1, 1, y0 + 0.03, 2, 0.11, 2, 0.06, 1940, 0.5);
@@ -1306,16 +1427,22 @@ function buildMonticello(lot: Lot): void {
 }
 
 /**
- * Ennis House, Los Angeles (Frank Lloyd Wright, 1924). Verified via Wikipedia: Mayan Revival house of patterned
- * concrete textile blocks made from site granite, stepped hillside terraces and retaining walls, a main house and
- * garage wing, flat roofs on many levels. Not verified: wall batter angle and block pattern (stylised).
+ * Reference: Ennis House, Los Feliz hillside, Los Angeles (Frank Lloyd Wright, 1923-25).
+ * Verified: Wikipedia (Ennis House): permits May 1924, garage wing done December 1924, main house essentially finished
+ * August 1925; concrete textile blocks of decomposed site granite, sand, gravel and cement, buff in colour from the
+ * site dirt, about 16 x 16 in; a main building and a garage wing separated by an enclosed motor court with a footbridge;
+ * about 6,000 sq ft, main living floor upstairs over the entrance hall; large textile-block retaining walls on three
+ * sides; offset blocks make the walls look battered and the masses step back like a Mayan temple; roof slabs on 14
+ * levels with some ziggurat-like towers; pool terrace on the north side.
+ * Not verified / simplified: the batter angle, the textile-block pattern (dark square insets), the number of terrace
+ * steps and the garage wing (only on wide lots); the pool terrace is not drawn.
  */
 function buildEnnis(lot: Lot): void {
   const c = mk(lot);
   const { f, s, hu, hv } = c;
   groundLawn(c, c.col('#7ba35a'));
-  const block = c.col('#8d7556');
-  const blockDk = c.col('#6a553e');
+  const block = c.col('#b39b74');
+  const blockDk = c.col('#8d7656');
   const y0 = G;
   const u0 = -hu + 0.1, u1 = hu - 0.1;
   // two stepped retaining terraces down to the street
@@ -1324,9 +1451,9 @@ function buildEnnis(lot: Lot): void {
   // main house: battered two-storey block, stepped tower and a flat roof deck
   const mu0 = u0 + 0.05, mu1 = Math.min(u1 - 0.05, mu0 + 0.7);
   const mv0 = -hv + 0.1, mv1 = Math.min(hv - 0.34, mv0 + 0.5);
-  frustum(f, s, mu0, mv0, mu1, mv1, y0 + 0.098, 0.2, 0.026, block, c.col('#a8957a'));
-  frustum(f, s, mu0 + 0.1, mv0 + 0.08, mu0 + 0.32, mv1 - 0.1, y0 + 0.298, 0.13, 0.02, shade(block, 1.04), c.col('#a8957a'));
-  frustum(f, s, mu1 - 0.22, mv0 + 0.06, mu1 - 0.06, mv0 + 0.26, y0 + 0.298, 0.06, 0.014, block, c.col('#a8957a'));
+  frustum(f, s, mu0, mv0, mu1, mv1, y0 + 0.098, 0.2, 0.026, block, c.col('#cdbb97'));
+  frustum(f, s, mu0 + 0.1, mv0 + 0.08, mu0 + 0.32, mv1 - 0.1, y0 + 0.298, 0.13, 0.02, shade(block, 1.04), c.col('#cdbb97'));
+  frustum(f, s, mu1 - 0.22, mv0 + 0.06, mu1 - 0.06, mv0 + 0.26, y0 + 0.298, 0.06, 0.014, block, c.col('#cdbb97'));
   const fw = mu1 - mu0;
   // battered plinth carrying the main block down to the lawn
   frustum(f, s, mu0 - 0.014, mv0 - 0.014, mu1 + 0.014, mv1 + 0.014, y0, 0.098, 0.014, blockDk);
@@ -1347,16 +1474,21 @@ function buildEnnis(lot: Lot): void {
   // garage wing across a motor court
   const gu0 = Math.min(u1 - 0.0, mu1 + 0.0) - 0.0;
   if (hu > 0.7) {
-    frustum(f, s, gu0 - 0.02, mv0 + 0.1, u1, mv0 + 0.36, y0, 0.12, 0.016, block, c.col('#a8957a'));
+    frustum(f, s, gu0 - 0.02, mv0 + 0.1, u1, mv0 + 0.36, y0, 0.12, 0.016, block, c.col('#cdbb97'));
   }
   cypress(c, -hu + 0.09, hv - 0.1, 0.34);
   cypress(c, hu - 0.09, hv - 0.1, 0.34);
 }
 
 /**
- * Villa Tugendhat, Brno (Mies van der Rohe, 1930). Verified via the official Tugendhat site / Wikipedia: a flat-roofed
- * modernist villa, closed street-side upper floor, a fully glazed living floor stepping down the garden with an
- * onyx wall, terraces and exposed cruciform steel columns. Not verified: terrace stair positions.
+ * Reference: Villa Tugendhat, Brno (Mies van der Rohe, built 1929-30).
+ * Verified: Wikipedia (Villa Tugendhat): three storeys on a slope; the main entrance is from the street on the upper
+ * (third) storey, which holds the entrance hall and bedrooms; the main living floor below it is a curtain wall of large
+ * windows on the garden side with a terrace, two of the windows lower fully into the floor; a brown-gold onyx wall
+ * from the Atlas Mountains divides the living room; reinforced concrete and an iron frame instead of load-bearing
+ * walls; service level below. (The official tugendhat site's materials PDF could not be opened.)
+ * Not verified / simplified: the cruciform chrome columns (drawn as slim round posts, the page does not mention
+ * them); the roof (flat slab assumed); the white walls and the onyx wall are not drawn separately; stair positions.
  */
 function buildTugendhat(lot: Lot): void {
   const c = mk(lot);
@@ -1396,9 +1528,14 @@ function buildTugendhat(lot: Lot): void {
 }
 
 /**
- * Casa Malaparte, Capri (Adalberto Libera / Curzio Malaparte, 1938-42). Verified via Wikipedia / ArchDaily listings:
- * a long red-ochre block on a rocky promontory, with a wide wedge-shaped stair rising to a flat roof terrace that
- * carries a curved white freestanding wall. Not verified: exact window layout; heights approximated.
+ * Reference: Casa Malaparte (Villa Malaparte), Punta Massullo, Capri (conceived about 1937; Adalberto Libera, with
+ * Curzio Malaparte and the stonemason Adolfo Amitrano).
+ * Verified: Wikipedia (Casa Malaparte): a "red masonry box" on a cliff 32 m above the sea; "reverse pyramidal stairs
+ * leading to the roof patio"; a "freestanding curving white wall of increasing height" on the roof; the original
+ * entrance was carved through the outside staircase and moved to the side in 1940; reached by 99 steps from the sea.
+ * Not verified / simplified: the stair is drawn flaring wider toward the top (my reading of "reverse pyramidal"; the
+ * page does not say which end is wide); house dimensions, floor count and window layout are approximate; the cliff
+ * base is a two-step rock block.
  */
 function buildMalaparte(lot: Lot): void {
   const c = mk(lot);
@@ -1420,7 +1557,7 @@ function buildMalaparte(lot: Lot): void {
   // wedge stair: stacked shrinking steps rising to the roof terrace from the street side
   const ns = 8;
   for (let i = 0; i < ns; i++) {
-    const sw = 0.2 - i * 0.012;
+    const sw = 0.09 + i * 0.015; // reverse pyramid: narrow at the foot, wide at the roof
     f.rbox(s, -sw, v1 + 0.0 - 0.004, sw, v1 + 0.2 - i * 0.022, by + i * 0.03, 0.03, shade(red, 1.05), { top: c.col('#e8cdb0') });
   }
   // curved white wall on the terrace
@@ -1430,8 +1567,10 @@ function buildMalaparte(lot: Lot): void {
     const a0 = Math.PI * 0.1 + (i / 8) * Math.PI * 0.8, a1 = Math.PI * 0.1 + ((i + 1) / 8) * Math.PI * 0.8;
     const p0: [number, number] = [-bl * 0.2 + Math.cos(a0) * wr, v0 + bd * 0.5 + Math.sin(a0) * wr];
     const p1: [number, number] = [-bl * 0.2 + Math.cos(a1) * wr, v0 + bd * 0.5 + Math.sin(a1) * wr];
-    wallCW(f, s, p1, p0, wy, wy + 0.07, white);
-    f.quad(s, [p1[0], wy + 0.07, p1[1]], [p0[0], wy + 0.07, p0[1]], [p0[0] - Math.cos(a0) * 0.008, wy + 0.07, p0[1] - Math.sin(a0) * 0.008], [p1[0] - Math.cos(a1) * 0.008, wy + 0.07, p1[1] - Math.sin(a1) * 0.008], white);
+    // wall height grows along the arc (0.03 up to 0.11)
+    const h0 = 0.03 + (i / 8) * 0.08, h1 = 0.03 + ((i + 1) / 8) * 0.08;
+    f.quad(s, [p1[0], wy, p1[1]], [p0[0], wy, p0[1]], [p0[0], wy + h0, p0[1]], [p1[0], wy + h1, p1[1]], white);
+    f.quad(s, [p1[0], wy + h1, p1[1]], [p0[0], wy + h0, p0[1]], [p0[0] - Math.cos(a0) * 0.008, wy + h0, p0[1] - Math.sin(a0) * 0.008], [p1[0] - Math.cos(a1) * 0.008, wy + h1, p1[1] - Math.sin(a1) * 0.008], white);
   }
   for (let l = 0; l < 3; l++) winRow(c, 0, v1, 0, 1, -bl * 0.4, bl * 0.4, 5, by + 0.04 + l * 0.075, 0.034, 2200 + l * 17, 0.35);
   winGrid(c, -bl / 2, v0, bl / 2, v1, 2, by + 0.04, 3, 0.075, 5, 0.034, 2260, 0.35);
@@ -1444,27 +1583,35 @@ function buildMalaparte(lot: Lot): void {
 }
 
 /**
- * Villa dall'Ava, Saint-Cloud, Paris (OMA / Rem Koolhaas, 1985-91). Verified via ArchDaily / Wikipedia listings: a
- * glass-walled lower storey on thin round pilotis, stacked upper volumes in corrugated metal and concrete, and a
- * rooftop swimming pool overlooking the city. Not verified: exact stacking and the cladding colours (silver-grey).
+ * Reference: Villa dall'Ava, Saint-Cloud, Paris (OMA / Rem Koolhaas, 1985-91, completed 1991).
+ * Verified: ArchDaily AD Classics: a street-level garage, the main volume and a garden along an east-west axis, rising
+ * three storeys to a roof deck; communal spaces are a glass box in the garden; slender steel columns painted black and
+ * grey carry the larger apartment over the street side; both apartments cantilever over the garden and are clad in
+ * horizontally corrugated aluminium, one plain aluminium and the other red from a copper lacquer; the pool sits on the
+ * roof with its water surface just below roof level and no guard rail.
+ * Not verified / simplified: the exact stacking of the two apartments and the full-height poured concrete wall (not
+ * drawn as a separate wall), the pool outline, and the 1,350 m2 floor area is not scaled to anything.
  */
 function buildDallAva(lot: Lot): void {
   const c = mk(lot);
   const { f, s, g, hu, hv } = c;
   groundLawn(c, c.col('#6fa24f'));
   const metal = c.col('#c3c8ce');
+  const red = c.col('#b5442f');
   const white = c.col('#f0f0ec');
+  const colDk = c.col('#3b3e43');
+  const colGr = c.col('#7f858b');
   const y0 = G;
   const bw = Math.min(hu * 2 - 0.2, 0.72);
   const v0 = -0.2, v1 = Math.min(hv - 0.22, 0.2);
   const gl = dayGlassTint(GLASS, WARM_LIT, c.lit > 0, 0.12);
   // transparent ground floor with thin round columns
   f.rbox(g, -bw / 2 + 0.02, v0 + 0.02, bw / 2 - 0.02, v1 - 0.02, y0 + 0.004, 0.11, gl, { e: c.lit > 0 ? 0.34 : 0 });
-  for (let i = 0; i < 5; i++) for (const cv of [v0 + 0.01, v1 - 0.01]) f.cyl(c.m, -bw / 2 + 0.03 + i * ((bw - 0.06) / 4), y0, cv, 0.007, 0.13, white, 6);
+  for (let i = 0; i < 5; i++) for (const cv of [v0 + 0.01, v1 - 0.01]) f.cyl(c.m, -bw / 2 + 0.03 + i * ((bw - 0.06) / 4), y0, cv, 0.007, 0.13, (i + (cv < 0 ? 0 : 1)) % 2 === 0 ? colDk : colGr, 6);
   // upper levels: corrugated metal box cantilevered toward the street, plus a rear concrete box
   f.rbox(s, -bw / 2, v0, bw / 2, v1 + 0.06, y0 + 0.12, 0.012, white);
   f.rbox(s, -bw / 2 + 0.02, v0 + 0.03, bw / 2 - 0.1, v1 + 0.05, y0 + 0.132, 0.1, metal, { top: c.col('#a9aeb4') });
-  f.rbox(s, -bw / 2 + 0.1, v0 + 0.0, bw / 2, v0 + 0.2, y0 + 0.132, 0.13, white, { top: c.col('#c8c8c2') });
+  f.rbox(s, -bw / 2 + 0.1, v0 + 0.0, bw / 2, v0 + 0.2, y0 + 0.132, 0.13, red, { top: shade(red, 0.9) });
   // roof pool with a bright rim, glowing at night
   const pu0 = -bw / 2 + 0.04, pu1 = bw / 2 - 0.2;
   const py = y0 + 0.234;
@@ -1473,7 +1620,9 @@ function buildDallAva(lot: Lot): void {
   winRow(c, 0, v1 + 0.05, 0, 1, -bw * 0.3, bw * 0.3, 4, y0 + 0.15, 0.055, 2300, 0.55);
   winRow(c, 0, v1 - 0.02, 0, 1, -bw * 0.4, bw * 0.4, 6, y0 + 0.03, 0.07, 2310, 0.35);
   detail(f, () => {
-    for (let i = 0; i < 12; i++) f.face(s, -bw * 0.05, v1 + 0.05, 0, 1, -bw * 0.4 + i * 0.058, -bw * 0.4 + i * 0.058 + 0.003, y0 + 0.135, y0 + 0.23, shade(metal, 0.82), 0, 0.0045);
+    // horizontal corrugation ribs on the aluminium box front, kept clear of the window row (0.15 to 0.205)
+    const cuM = (-bw / 2 + 0.02 + bw / 2 - 0.1) / 2, hwM = (bw - 0.12) / 2 - 0.01;
+    for (const yy of [0.138, 0.144, 0.212, 0.218, 0.224]) f.face(s, cuM, v1 + 0.05, 0, 1, -hwM, hwM, y0 + yy, y0 + yy + 0.003, shade(metal, 0.78), 0, 0.0045);
     lantern(c, bw / 2 - 0.05, y0 + 0.2, v0 + 0.21, 0.012);
   });
   tree(c, -hu + 0.1, hv - 0.1, 0.55, 42);
@@ -1501,9 +1650,12 @@ function rows4(c: C, u0: number, v0: number, u1: number, v1: number, y: number, 
 }
 
 /**
- * Glasgow tenement, e.g. Victorian red-sandstone closes. Verified via Historic Environment Scotland listings and the
- * National Trust (Tenement House): four-storey blocks of red or blond sandstone with a common stair ("close") entry,
- * canted bay windows and slate roofs with chimney heads. Not verified: any single named street.
+ * Reference: Glasgow tenement (generic Victorian red-sandstone block, not a single named street).
+ * Verified: Wikipedia (Tenement): Glasgow tenements are generally three to five storeys, usually no taller than the
+ * street is wide, and "virtually all" were built in red or blonde sandstone in the 19th and early 20th centuries.
+ * Not verified / simplified: the common stair "close" entry with its lamp, the canted bay windows, the slate hip
+ * roof with dormers and the chimney stacks are from general knowledge (no Historic Environment Scotland or National
+ * Trust page was fetched, despite what an earlier version of this note claimed); the tile-lined close is not modelled.
  */
 function buildGlasgowTenement(lot: Lot): void {
   const c = mk(lot);
@@ -1540,9 +1692,15 @@ function buildGlasgowTenement(lot: Lot): void {
 }
 
 /**
- * The Dakota, New York (Henry Hardenbergh, 1880-84). Verified via Wikipedia: German Renaissance apartment house of
- * buff brick and sandstone around an H-shaped central courtyard, about 56 m, with steep slate roofs, gables, dormers
- * and turrets and a central carriage arch. Not verified: gate detail (a dark arch is modelled).
+ * Reference: The Dakota, Central Park West at 72nd Street, New York (Henry J. Hardenbergh, 1880-84).
+ * Verified: Wikipedia (The Dakota): nine storeys (most of the building is seven, with two-storey gables and garrets
+ * rising to four), 185 ft (56 m); buff brick on the main facades (red on the west elevation), sandstone raised
+ * basement with Nova Scotia sandstone trim and terracotta; a largely square plan around a central H-shaped courtyard
+ * about 90 ft long; slate roofs with gables at each corner and over the 72nd Street entrance, a hip roof on the
+ * central Central Park West section, dormers, turrets, finials, flagpoles; the main entrance is a double-height arch
+ * about 16 ft wide and 20 ft tall (a porte-cochere).
+ * Not verified / simplified: floors drawn are 5 (7 on large lots), so the proportions are squat; the H-shaped court is
+ * drawn as an open court with two short wings projecting in from the sides; the arch is a dark panel on the front.
  */
 function buildDakota(lot: Lot): void {
   const c = mk(lot);
@@ -1568,6 +1726,20 @@ function buildDakota(lot: Lot): void {
     pitchedRoof(f, a, b, d, e, G + hh, 0.1, slate, { kind: 'hip', overhang: 0.008, dormers: i < 2 ? 2 : 1, lit: c.lit, seed: c.seed + i, trim });
   });
   f.rbox(s, u0 - 0.006, v1 - 0.004, u1 + 0.006, v1 + 0.006, G + 0.035 + FLOOR_H * 1.6, 0.012, trim);
+  // H-shaped court: two lower side wings reach into the court from the east and west ranges
+  const cw = u1 - u0 - 2 * t, cd = v1 - v0 - 2 * t;
+  const st = Math.min(t * 0.5, cw * 0.28);
+  const sv = cd * 0.2;
+  const vc = (v0 + v1) / 2;
+  const shh = hh - 0.07;
+  const stubs: Array<[number, number, number, number, number[]]> = [
+    [u0 + t - 0.01, vc - sv, u0 + t + st, vc + sv, [0, 2, 1]],
+    [u1 - t - st, vc - sv, u1 - t + 0.01, vc + sv, [0, 2, 3]],
+  ];
+  stubs.forEach(([a, b, d, e, sides], k) => {
+    f.rbox(s, a, b, d, e, G + 0.035, shh - 0.035, brick, { top: shade(slate, 0.8) });
+    rows4(c, a, b, d, e, G + 0.05, fl - 2, c.seed + 95 + k, { bayW: 0.12, wf: 0.5, sill: trim, sides });
+  });
   // outside faces and courtyard faces
   rows4(c, u0, v0, u1, v1, G + 0.05, fl - 1, c.seed, { bayW: 0.1, wf: 0.5, sill: trim });
   rows4(c, u0 + t, v1 - t, u1 - t, v1, G + 0.05, fl - 1, c.seed + 91, { bayW: 0.12, wf: 0.5, sides: [2] });
@@ -1590,9 +1762,13 @@ function buildDakota(lot: Lot): void {
 }
 
 /**
- * Karl-Marx-Hof, Vienna (Karl Ehn, 1927-30). Verified via Wikipedia: a municipal housing block about 1,100 m long
- * in Red Vienna, with large central arches, towers and landscaped courtyards. Not verified: floor count, exact
- * colours (ochre-salmon walls and cream trim assumed), flagpole detail.
+ * Reference: Karl-Marx-Hof, Heiligenstadt, Vienna (Karl Ehn, 1927-30; renovated 1989-92).
+ * Verified: Wikipedia (Karl-Marx-Hof): 1,100 m long, 1,382 apartments of 30-60 m2, built on only 18.5% of a
+ * 156,000 m2 site with the rest as play areas and gardens, shared laundries, baths, kindergartens, a library and
+ * doctors' offices; Ehn was a follower of Otto Wagner.
+ * Not verified / simplified: the page says nothing about the facade, so the salmon walls with cream trim, the taller
+ * central gate block with three big arches and towers, the red banding and the five floors are from memory; one 3x3
+ * lot only holds a short stretch of the 1.1 km block.
  */
 function buildKarlMarxHof(lot: Lot): void {
   const c = mk(lot);
@@ -1634,9 +1810,15 @@ function buildKarlMarxHof(lot: Lot): void {
 }
 
 /**
- * Kavanagh Building, Buenos Aires (Sanchez, Lagos and de la Torre, 1934-36). Verified via Wikipedia: 120 m, 31
- * floors, a reinforced-concrete rationalist/Art Deco tower with symmetrical setbacks (a ziggurat profile following
- * the 1916 New York zoning pattern). Not verified: tier proportions, balcony rounding; scaled down.
+ * Reference: Edificio Kavanagh, Retiro, Buenos Aires (Gregorio Sanchez, Ernesto Lagos and Luis Maria de la Torre,
+ * designed 1934, opened 2 January 1936).
+ * Verified: Wikipedia (Kavanagh Building): 120 m and 31 floors, 105 apartments; International Style / rationalism with
+ * Art Deco touches; a reinforced-concrete frame; large prismatic volumes with symmetrical setbacks in a ziggurat-like
+ * stepping required by a municipal zoning rule, and no external ornament; footprint about 2,400 m2; upper apartments
+ * have terrace gardens; billed in 1936 as the tallest reinforced-concrete building in the world.
+ * Not verified / simplified: the cream concrete colour, the rounded balcony bands, the tier proportions (four setbacks
+ * are drawn) and the lobby door; floors are scaled down to about 14 to 16 and an earlier claim that the stepping
+ * "follows the 1916 New York zoning pattern" is dropped, because the page only mentions a municipal rule.
  */
 function buildKavanagh(lot: Lot): void {
   const c = mk(lot);
@@ -1668,9 +1850,14 @@ function buildKavanagh(lot: Lot): void {
 }
 
 /**
- * Narkomfin Building, Moscow (Ginzburg and Milinis, 1928-32). Verified via Wikipedia: a constructivist "transitional"
- * communal house, five inhabited floors on pilotis, a roof garden, a glazed communal block joined by a covered
- * bridge, colour scheme by Hinnerk Scheper. Not verified: ribbon-window proportions, exact colours.
+ * Reference: Narkomfin Building, Novinsky Boulevard, Moscow (Moisei Ginzburg and Ignaty Milinis; designed 1928, finished
+ * 1932).
+ * Verified: Wikipedia (Narkomfin Building): the residential block has five inhabited floors and 54 units, raised on
+ * pilotis (the ground floor was later infilled with flats), with a penthouse and roof garden; an enclosed bridge joins
+ * it to a smaller glazed block of communal facilities (kitchens, creche, laundry, library, gym); colour scheme by
+ * Bauhaus student Hinnerk Scheper; renovation finished July 2020.
+ * Not verified / simplified: the ribbon-window proportions (the page does not mention them), the actual Scheper
+ * colours (white, cream and one orange accent assumed), the exact length, and the rooftop garden layout.
  */
 function buildNarkomfin(lot: Lot): void {
   const c = mk(lot);
@@ -1713,9 +1900,15 @@ function buildNarkomfin(lot: Lot): void {
 }
 
 /**
- * Unite d'Habitation, Marseille (Le Corbusier, 1947-52). From memory (the Wikipedia fetch failed): about 140 m long,
- * 56 m tall, 18 storeys on massive pilotis, deep loggias with coloured side walls, a rooftop terrace with ventilation
- * stack, running track and nursery. Not verified: floor count and dimensions; scaled and simplified here.
+ * Reference: Unite d'Habitation (Cite Radieuse), Marseille (Le Corbusier, 1947-52).
+ * Verified: Irish Times "vital statistics": 137 m long, 24 m wide, 56 m high, 18 floors, 337 apartments in 23 types,
+ * about 1,600 residents, with a nursery school, hotel, shops, offices and a gymnasium; Wikipedia (Unite d'habitation,
+ * the general article, which lists 12 storeys in its infobox and so disagrees with the 18 above): pilotis carrying
+ * the whole building, two-level apartments with wide "streets in the sky" corridors every third floor, bare
+ * board-marked concrete (beton brut), and a roof terrace with sculptural ventilation stacks, a running track, a
+ * paddling pool and a children's art school.
+ * Not verified / simplified: the coloured loggia side walls (four colours, from memory), the roof gym vault, and the
+ * pilotis count (five pairs drawn); only 8 to 10 floors are drawn, so the slab is squatter than the real 2.4:1.
  */
 function buildUnite(lot: Lot): void {
   const c = mk(lot);
@@ -1765,9 +1958,14 @@ function buildUnite(lot: Lot): void {
 }
 
 /**
- * Barbican Estate, London (Chamberlin, Powell and Bon, 1965-76). Verified via Wikipedia: three 123 m / 42-storey
- * towers (Cromwell, Lauderdale, Shakespeare) and terrace blocks up to seven floors above a raised podium around a
- * lake, in exposed concrete. Not verified: tower balcony outline (pointed, triangular plan assumed), barrel roofs.
+ * Reference: Barbican Estate, City of London (Chamberlin, Powell and Bon; built 1965-76).
+ * Verified: Wikipedia (Barbican Estate): three towers (Cromwell 1973, Lauderdale 1974, Shakespeare 1976) of 42 storeys
+ * and 123 m, 14 terrace blocks rising up to seven floors above the podium, a raised podium walkway level, a lake with
+ * green squares, exposed concrete; barbicanliving.co.uk: the towers look triangular (strictly polygonal) with
+ * triangular projecting balconies of curved form, and three flats per floor, one on each side.
+ * Not verified / simplified: barrel-vaulted roofs on the terrace blocks (not confirmed by a fetched source, kept as a
+ * stylised cue), the concrete colours, the pointed balcony wedges (drawn straight, not curved), and the arrangement of
+ * blocks around the lake. The barbican.org.uk facts page was not opened (permission not granted).
  */
 function buildBarbican(lot: Lot): void {
   const c = mk(lot);
@@ -1834,16 +2032,22 @@ function buildBarbican(lot: Lot): void {
 }
 
 /**
- * Torre Velasca, Milan (BBPR, 1950-58). Verified via Wikipedia: a 26-storey (about 106 m) tower of reinforced concrete
- * with stone cladding whose upper volume overhangs the shaft on exposed diagonal struts, evoking Lombard medieval
- * towers. Not verified: cladding colour (warm sand assumed), strut count; heights scaled down.
+ * Reference: Torre Velasca, Milan (BBPR: Banfi, Belgiojoso, Peressutti, Rogers; built 1956-58).
+ * Verified: Wikipedia (Torre Velasca): 26 storeys, reinforced concrete, with the cantilevered upper section carried on
+ * exposed diagonal trusses, "mushroom-like" in outline (height quoted as 106 m in the text but 98 m in the infobox);
+ * Architectural Record: the facade is plaster over a reinforced-concrete frame, originally pink and later weathered
+ * grey, renewed in a pink mineral plaster; a ring of three-storey diagonal struts springs from the 15th floor of the
+ * narrower lower volume to carry the wider upper block; the top is a copper-covered mansard roof.
+ * Not verified / simplified: the exact pink (dusty pink drawn), the strut count (two per face), the upper-to-lower
+ * floor split (four over seven here, real is roughly eight over eighteen), and the roof is drawn as a plain hip roof in
+ * copper brown, not a true mansard.
  */
 function buildTorreVelasca(lot: Lot): void {
   const c = mk(lot);
   const { f, s, hu, hv } = c;
   groundPad(c, P.paving);
-  const wall = c.col('#c9a984');
-  const strut = c.col('#a98c6a');
+  const wall = c.col('#d3a699'); // original pink plaster
+  const strut = c.col('#b88a7c');
   const y0 = G;
   const a = Math.min(hu - 0.14, 0.3), b = Math.min(hv - 0.14, 0.3);
   const fl = 7 + (hu > 0.8 ? 3 : 0);
@@ -1866,7 +2070,7 @@ function buildTorreVelasca(lot: Lot): void {
   const uy = y0 + sh;
   f.rbox(s, -a - ov, -b - ov, a + ov, b + ov, uy, ufl * fh, shade(wall, 1.03), { top: shade(wall, 0.8) });
   rows4(c, -a - ov, -b - ov, a + ov, b + ov, uy + 0.03, ufl, c.seed + 5, { fh, bayW: 0.09, wf: 0.5, sill: strut });
-  pitchedRoof(f, -a - ov, -b - ov, a + ov, b + ov, uy + ufl * fh, 0.12, c.col('#7a6a5c'), { kind: 'hip', overhang: 0.01, trim: strut });
+  pitchedRoof(f, -a - ov, -b - ov, a + ov, b + ov, uy + ufl * fh, 0.12, c.col('#8a5d44'), { kind: 'hip', overhang: 0.01, trim: strut });
   f.cyl(c.m, 0, uy + ufl * fh + 0.12, 0, 0.004, 0.1, c.col('#8a9098'), 4, 0.002);
   if (c.lit > 0) f.box(c.e, 0, uy + ufl * fh + 0.22, 0, 0.012, 0.012, 0.012, rgb('#ff5a4a'), { e: 1.2 });
   doorAt(c, 0, b, 0, 1, 0, 0.06, y0, 0.08, c.col('#2f2a26'), 2, true);
@@ -1874,9 +2078,14 @@ function buildTorreVelasca(lot: Lot): void {
 }
 
 /**
- * Walden 7, Sant Just Desvern, Barcelona (Ricardo Bofill, 1970-75). Verified via Wikipedia: 18 towers up to 16 floors,
- * seven interlocking courtyards ("vertical labyrinth"), small uniform windows, exterior of red ceramic tile (mostly
- * repainted in 1995), interiors blue, purple and yellow. Not verified: tower layout here is a simplified ring.
+ * Reference: Walden 7, Sant Just Desvern, Barcelona (Ricardo Bofill and Anna Bofill, Taller de Arquitectura; built
+ * 1972-75, refurbished 1993-95).
+ * Verified: Wikipedia (Walden 7): 18 towers displaced from their base so they curve and touch each other, 16 floors,
+ * seven interconnecting courtyards ("vertical labyrinth"), small uniform windows, originally covered in small red
+ * ceramic tiles that fell off, most replaced by red paint in 1995 (tiles remain only on the small balconies), interior
+ * colours blue, purple and yellow, 446 original flats built from 28 m2 modules.
+ * Not verified / simplified: the tower layout (a 2x2 or 3x3 grid of blocks with a courtyard here, not 18 curved
+ * towers), the exact red tone, and the painted courtyard panels.
  */
 function buildWalden7(lot: Lot): void {
   const c = mk(lot);
@@ -1911,9 +2120,13 @@ function buildWalden7(lot: Lot): void {
 }
 
 /**
- * Bosco Verticale, Milan (Stefano Boeri Architetti, 2014). Verified via Wikipedia: two towers (116 m and 84 m)
- * with deep staggered concrete balconies planted with about 800 trees, gunmetal grey porcelain-stoneware facade.
- * Not verified: tree species and per-floor planting pattern (stylised).
+ * Reference: Bosco Verticale, Porta Nuova, Milan (Stefano Boeri Architetti; built from 2009, opened October 2014).
+ * Verified: Wikipedia (Bosco Verticale): two residential towers (116 m and 84 m in the intro, 110 m and 76 m with 26 and
+ * 18 floors in a later section, which the page does not reconcile), reinforced-concrete balconies about 3.3 m deep
+ * protruding on all four sides in a staggered, asymmetric pattern, large-format matte gunmetal-grey porcelain stoneware
+ * cladding, planted with roughly 730-800 trees plus thousands of shrubs, the two towers joined by an L-shaped base.
+ * Not verified / simplified: tree species and the per-floor planting pattern, the L-shaped base (not drawn), the
+ * balcony depth ratio and the rooftop planting; tower heights are drawn at about 1.4:1, in line with 26 to 18 floors.
  */
 function buildBoscoVerticale(lot: Lot): void {
   const c = mk(lot);
@@ -1924,7 +2137,7 @@ function buildBoscoVerticale(lot: Lot): void {
   const y0 = G;
   const towers: Array<{ cu: number; cv: number; a: number; fl: number }> = [
     { cu: -hu * 0.38, cv: 0, a: Math.min(0.2, hu * 0.36), fl: 11 + (hu > 0.8 ? 4 : 0) },
-    { cu: hu * 0.42, cv: hv * 0.05, a: Math.min(0.17, hu * 0.32), fl: 7 + (hu > 0.8 ? 3 : 0) },
+    { cu: hu * 0.42, cv: hv * 0.05, a: Math.min(0.17, hu * 0.32), fl: 8 + (hu > 0.8 ? 3 : 0) },
   ];
   towers.forEach((t, ti) => {
     const a = t.a, b = a * 0.9;

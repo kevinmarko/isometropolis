@@ -53,7 +53,7 @@ const DOOR_GREY = rgb('#4b545e');
 const IRON_GREY = rgb('#555e69');
 const SLATE_BLUE = rgb('#667589');
 /** Deliberate roof colours that the pale-neutral roof grading leaves alone (dark zinc or chromatic). */
-const ROOF_ZINC = rgb('#566069');
+const ROOF_ZINC = rgb('#79858f');
 
 /* -------------------------------------------------------------------------------------------- */
 /* Shared helpers                                                                                */
@@ -177,7 +177,11 @@ function forecourt(c: CCtx, L: Layout, y: number, spread: number): void {
   const { f, hv, on, boarded } = c;
   if (boarded) return;
   const v = Math.min(hv - 0.06, L.vF + 0.08);
-  for (const k of [-1, 1]) lampPost(f, k * spread, v, y, 0.095, on);
+  for (const k of [-1, 1]) {
+    lampPost(f, k * spread, v, y, 0.095, on);
+    // oversized steady globe around the lamp lens so the forecourt reads as lit from the wide view
+    if (on) detail(f, () => f.box(c.e, k * spread, y + 0.046, v, 0.03, 0.03, 0.03, rgb('#fef08a'), { e: 2.75 }));
+  }
   bench(f, -spread * 0.55, Math.min(hv - 0.05, L.vF + 0.1), true, y);
 }
 
@@ -262,6 +266,19 @@ function platformFurniture(c: CCtx, platMidV: number, benchU: number): void {
   bench(f, benchU, platMidV, true, 0.064);
   lampPost(f, -hu + 0.08, platMidV, 0.064, 0.085, on);
   lampPost(f, hu - 0.08, platMidV, 0.064, 0.085, on);
+  if (on) {
+    // lit platform-edge dashes beside the yellow safety line (steady accent band), so the platform reads at night
+    const n = Math.max(4, Math.round((2 * hu - 0.3) / 0.14));
+    const span = 2 * hu - 0.3;
+    for (let i = 0; i < n; i++) {
+      const u0 = -hu + 0.15 + (span * i) / n + 0.012;
+      f.rbox(c.e, u0, 0.154, u0 + span / n - 0.024, 0.164, 0.064, 0.003, WARM, { e: 2.6 });
+    }
+    // oversized globes on the two end lamps
+    detail(f, () => {
+      for (const k of [-1, 1]) f.box(c.e, k * (hu - 0.08), 0.064 + 0.037, platMidV, 0.028, 0.028, 0.028, rgb('#fef08a'), { e: 2.75 });
+    });
+  }
 }
 
 /* -------------------------------------------------------------------------------------------- */
@@ -758,6 +775,7 @@ function buildLibGothic(lot: Lot): void {
   for (const [du, dv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) f.cyl(s, tu + du * 0.07, y + 0.4, L.vF - 0.07 + dv * 0.07, 0.01, 0.07, stone, 4, 0);
   f.cyl(m, tu, y + 0.56, L.vF - 0.07, 0.004, 0.05, P.gold, 4, 0.001);
   archFace(f, s, -side * 0.2, L.vF, 0, 1, 0, 0.036, y + 0.0, y + 0.09, wc(DOOR_GREY), 0, 0.0125);
+  if (on) archFace(f, c.e, -side * 0.2, L.vF, 0, 1, 0, 0.022, y + 0.02, y + 0.082, WARM, 2.7, 0.0165);
   forecourt(c, L, y, 0.4);
   lotTrees(c, L, 2);
 }
@@ -1049,6 +1067,7 @@ function buildCourtBrutalist(lot: Lot): void {
   f.rbox(s, side * 0.1 - 0.16, L.vF - 0.04, side * 0.1 + 0.16, L.vF + 0.1, y + 0.16, 0.03, conc, { top: roofDk });
   for (const k of [-1, 1]) f.box(s, side * 0.1 + k * 0.14, y, L.vF + 0.07, 0.03, 0.16, 0.03, conc, { top: roofDk });
   squareDoor(c, side * 0.1, L.vF - 0.04, y + 0.012, 0.05, 0.1, wc(DOOR_GREY));
+  if (c.on) c.f.face(c.e, side * 0.1, L.vF + 0.1, 0, 1, -0.13, 0.13, y + 0.168, y + 0.182, WARM, 2.7, 0.004);
   scalesOfJustice(c, -side * 0.25, y + 0.1, L.vF + 0.02, wc(rgb('#8a6d3a')));
   roofPenthouse(c, -side * 0.2, L.vM, y + 0.4, 0.14, 0.1, 0.05, lightC, conc);
   forecourt(c, L, y, 0.42);
@@ -1245,6 +1264,7 @@ function buildPostBrutalist(lot: Lot): void {
     const du = -L.bw + 0.14 + ((2 * L.bw - 0.28) * i) / (dock - 1);
     f.face(s, du, L.vF - 0.08, 0, 1, -0.04, 0.04, y + 0.01, y + 0.1, wc(rgb('#6a7280')), 0, 0.0075);
     f.face(s, du, L.vF - 0.08, 0, 1, -0.046, 0.046, y + 0.1, y + 0.108, red, 0, 0.0095);
+    if (c.on) f.face(c.e, du, L.vF - 0.08, 0, 1, -0.03, 0.03, y + 0.066, y + 0.092, WARM, 2.6, 0.012);
   }
   f.rbox(s, -L.bw, L.vF - 0.08, L.bw, L.vF - 0.02, y + 0.12, 0.014, lightC, { top: roofDk });
   mailVan(c, -L.bw + 0.14, Math.min(c.hv - 0.05, L.vF + 0.0), y, 1, rgb('#f2f0ea'), rgb('#c2362a'));

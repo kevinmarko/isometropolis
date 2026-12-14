@@ -489,6 +489,9 @@ function buildTongkonan(lot: Lot): void {
   f.rbox(s, -0.15, bv1, -0.09, bv1 + 0.03, fy - 0.03, 0.01, wood);
   f.rbox(s, -0.15, bv1, -0.09, bv1 + 0.05, Y0, 0.012, wood);
   lantern(c, -0.06, bv1 + 0.014, fy + 0.05);
+  lantern(c, 0.2, bv1 + 0.014, fy + 0.05);
+  pane(c, bu0, (bv0 + bv1) / 2, -1, 0, -0.04, 0.04, fy + 0.034, fy + 0.058, yel);
+  pane(c, bu1, (bv0 + bv1) / 2, 1, 0, -0.04, 0.04, fy + 0.034, fy + 0.058, yel);
   saddleRoof(f, 0, (bv0 + bv1) / 2, m * 0.7, (bv1 - bv0) / 2 + 0.06, fy + wh + 0.012, fy + wh + 0.045, 0.11, thatch, k('#b9482e'));
   // buffalo-horn post with stacked skulls
   const px = m * 0.62, pz = vs + m * 0.18;
@@ -853,7 +856,7 @@ function buildDogtrot(lot: Lot): void {
   for (const sg of [-1, 1]) {
     f.box(s, sg * (L + 0.05), Y0, (v0 + v1) / 2, 0.07, 0.19, 0.1, stone, { top: shade(stone, 0.85) });
     f.box(s, sg * (L + 0.05), Y0 + 0.19, (v0 + v1) / 2, 0.05, 0.1, 0.07, stone, { top: shade(stone, 0.85) });
-    for (const wu of [sg * (L - 0.04), sg * (L - 2 * w + 0.04)]) pane(c, wu, v1, 0, 1, wu - 0.024, wu + 0.024, yb + 0.04, yb + 0.085, k('#3a2a1c'));
+    for (const wu of [sg * (L - 0.04), sg * (L - 2 * w + 0.04)]) pane(c, wu, v1, 0, 1, wu - 0.03, wu + 0.03, yb + 0.032, yb + 0.088, k('#3a2a1c'));
   }
   // the open breezeway glows warm at night: lit back wall and hanging lamps
   f.face(f.b.g, 0, v0, 0, 1, -(L - 2 * w) + 0.02, L - 2 * w - 0.02, yb + 0.012, yb + 0.085, dayGlassTint(WINDAY, WARM_LIT, c.lit > 0, 0.15), c.lit > 0 ? 0.62 : 0, 0.003);
@@ -865,6 +868,7 @@ function buildDogtrot(lot: Lot): void {
   door(c, -L + w, v1, Y0 + 0.014, 0.046, 0.065, k('#4a3424'));
   door(c, L - w, v1, Y0 + 0.014, 0.046, 0.065, k('#4a3424'));
   lantern(c, 0, pv - 0.01, yb + wh - 0.045);
+  for (const sg of [-1, 1]) lantern(c, sg * (L - 0.05), pv - 0.01, yb + wh - 0.045);
   detail(f, () => {
     fence(f, -hu + 0.04, pv + 0.06, hu - 0.04, hv - 0.04, 0.034, k('#8a6a44'), 0.14, Y0);
     f.box(s, -L + 0.1, Y0 + 0.014, pv - 0.05, 0.04, 0.022, 0.03, k('#7a5a3a'));

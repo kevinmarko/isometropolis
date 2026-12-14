@@ -1419,7 +1419,7 @@ function buildMews(lot: Lot): void {
       const yt = y1 + 0.108;
       f.rbox(sb, u.a, u.v1 - 0.016, u.b, u.v1, yt, 0.02, cc.wc(rgb('#d9d4c8')), { top: cc.wc(rgb('#efece4')) });
       deck(f, u.a, u.v0, u.b, u.v1 - 0.016, yt + 0.002, cc.wc(rgb('#5f8a48')));
-      f.rbox(gb, u.a + 0.05, u.v0 + 0.06, u.m - 0.01, u.v0 + 0.2, yt + 0.003, 0.02, dayRoofGlass(cc), { e: cc.lit > 0 ? 0.55 : 0 });
+      f.rbox(gb, u.a + 0.05, u.v0 + 0.06, u.m - 0.01, u.v0 + 0.2, yt + 0.003, 0.02, dayRoofGlass(cc), { e: cc.lit > 0 ? 0.26 : 0 });
       f.rbox(sb, u.a + 0.04, u.v0 + 0.05, u.a + 0.05, u.v0 + 0.21, yt + 0.003, 0.012, cc.wc(rgb('#2e343a')));
       f.rbox(sb, u.m + 0.03, u.v1 - 0.12, u.b - 0.03, u.v1 - 0.03, yt + 0.003, 0.012, cc.wc(rgb('#6e5a48')), { top: cc.wc(LEAF) });
       f.rbox(sb, u.m + 0.04, u.v0 + 0.05, u.b - 0.04, u.v0 + 0.14, yt + 0.003, 0.05, cc.wc(rgb('#2f353b')), { top: cc.wc(rgb('#1f2428')) });

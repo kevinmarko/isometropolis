@@ -321,6 +321,17 @@ function lantern(f: Frame, m: LotMetrics, u: number, v: number, y: number, h: nu
   else f.box(f.b.s, u, y + h, v, 0.02, 0.02, 0.02, shade(col, 0.7));
 }
 
+/** A row of warm string-light bulbs under a canopy (steady 2.5+ accent band); dark pegs when unpowered. Near-only. */
+function bulbRow(f: Frame, m: LotMetrics, u0: number, u1: number, v: number, y: number, n: number): void {
+  detail(f, () => {
+    for (let i = 0; i < n; i++) {
+      const u = u0 + ((u1 - u0) * (i + 0.5)) / n;
+      if (m.on) f.box(f.b.e, u, y, v, 0.02, 0.018, 0.02, LED_GOLD, { e: 2.7 });
+      else f.box(f.b.s, u, y, v, 0.02, 0.018, 0.02, GOLD_DK);
+    }
+  });
+}
+
 /** Water tank + AC boxes on a flat roof (near-only; kept clear of crowns). */
 function roofKit(f: Frame, u: number, v: number, y: number, seed: number): void {
   detail(f, () => {
@@ -595,6 +606,7 @@ export function buildGulfCoffeeMajlis(lot: Lot): void {
     f.cyl(sb, cu, 0.01, pv1 - 0.02, 0.011, 0.1, WHITEWASH, 7);
   }
   f.rbox(sb, -hw, pv0, hw, pv1, 0.108, 0.018, SAND_LT, { top: SAND_DK });
+  bulbRow(f, m, -hw + 0.05, hw - 0.05, (pv0 + pv1) / 2, 0.089, nCol + 1);
   const fr: Face = { side: 0, plane: vB, half: hw };
   detail(f, () => {
     for (let i = 0; i < 3; i++) pointedArch(f, fr, -hw * 0.6 + i * hw * 0.6, 0.01, 0.07, 0.07, WIN_TEAL, SAND_LT);
@@ -695,8 +707,15 @@ export function buildGulfPalmVilla(lot: Lot): void {
   const pz1 = gv1 - (gv1 - gv0) * 0.2;
   f.rbox(sb, -pw, pz0, pw, pz1, 0.0, 0.02, STEEL, { top: STEEL });
   const wy = 0.0225;
-  if (m.on) f.flat(f.b.e, -pw + 0.012, pz0 + 0.012, pw - 0.012, pz1 - 0.012, wy, POOL_GLOW, 2.5);
-  else f.flat(sb, -pw + 0.012, pz0 + 0.012, pw - 0.012, pz1 - 0.012, wy, shade(WATER, 0.9));
+  // dark water body with a row of under-water lamps (steady 2.5+ band): one flat glowing panel blows out at night
+  f.flat(sb, -pw + 0.012, pz0 + 0.012, pw - 0.012, pz1 - 0.012, wy, shade(WATER, 0.78));
+  if (m.on) {
+    const nl = 3;
+    for (let i = 0; i < nl; i++) {
+      const lv = pz0 + 0.012 + ((pz1 - pz0 - 0.024) * (i + 0.5)) / nl;
+      for (const lu of [-pw * 0.62, pw * 0.62]) f.box(f.b.e, lu, wy - 0.001, lv, 0.03, 0.003, 0.03, POOL_GLOW, { e: 2.5 });
+    }
+  }
   palm(f, -hw + 0.04, gv0 + 0.05, 0.16 * k, 9, 0.0125);
   palm(f, hw - 0.04, gv0 + 0.08, 0.14 * k, 10, 0.0125);
   palm(f, hw - 0.05, gv1 - 0.04, 0.12 * k, 11, 0.0125);
@@ -1082,7 +1101,7 @@ export function buildGulfDhowCafe(lot: Lot): void {
   roofParapet(f, -hw, cv0, hw * 0.1, cv1, top, 0.024, SAND_LT);
   const px0 = hw * 0.1 + 0.02;
   const py = 0.01 + 0.15 * k;
-  f.rbox(sb, px0, cv0, hw, cv1 + 0.06, py, 0.012, TEAK, { top: TEAK_DK });
+  f.rbox(sb, px0, cv0, hw, cv1 + 0.06, py, 0.012, TEAK, { top: shade(TEAK, 1.3) });
   detail(f, () => {
     for (const [pu, pv] of [[px0 + 0.012, cv0 + 0.012], [hw - 0.012, cv0 + 0.012], [px0 + 0.012, cv1 + 0.048], [hw - 0.012, cv1 + 0.048]]) {
       f.box(sb, pu, 0.01, pv, 0.012, py - 0.01, 0.012, TEAK_DK);
@@ -1093,6 +1112,7 @@ export function buildGulfDhowCafe(lot: Lot): void {
       f.box(sb, u, 0.04, (cv0 + cv1) / 2 + 0.03, 0.008, 0.05, 0.008, STEEL_DK);
     }
   });
+  bulbRow(f, m, px0 + 0.03, hw - 0.03, (cv0 + cv1) / 2 + 0.03, py - 0.012, 4);
   palm(f, -hw + 0.03, m.v1 - 0.06, 0.14 * k, 17);
   lamp(f, hw - 0.04, 0.01, m.v1 - 0.06, m.on, 0.09);
 }
@@ -1677,8 +1697,8 @@ export function buildGulfFutureTorus(lot: Lot): void {
     f.quad(sb, [iu0, iy0, -d], [iu1, iy1, -d], [ou1, oy1, -d], [ou0, oy0, -d], shade(col, 0.82 * sh));
     f.quad(sb, [ou0, oy0, -d], [ou1, oy1, -d], [ou1, oy1, d], [ou0, oy0, d], shade(STEEL_DK, 1.15 * sh));
     // inner ring: a steady glowing band by night, plain steel when the lot is dark
-    if (m.on) f.quad(f.b.e, [iu0, iy0, d - 0.006], [iu1, iy1, d - 0.006], [iu1, iy1, -d + 0.006], [iu0, iy0, -d + 0.006], i % 2 === 0 ? LED_CYAN : LED_GOLD, 2.5);
-    else f.quad(sb, [iu0, iy0, d], [iu1, iy1, d], [iu1, iy1, -d], [iu0, iy0, -d], shade(STEEL_DK, 0.95 * sh));
+    if (m.on && i % 2 === 0) f.quad(f.b.e, [iu0, iy0, d - 0.006], [iu1, iy1, d - 0.006], [iu1, iy1, -d + 0.006], [iu0, iy0, -d + 0.006], i % 4 === 0 ? LED_CYAN : LED_GOLD, 2.5);
+    else f.quad(sb, [iu0, iy0, d], [iu1, iy1, d], [iu1, iy1, -d], [iu0, iy0, -d], shade(STEEL_DK, 1.05 * sh));
     // calligraphy slits on the front face (office window band when lit)
     {
       const mu0 = lerp(ou0, iu0, 0.3);
@@ -1733,6 +1753,26 @@ export function buildGulfSailBank(lot: Lot): void {
     const h1 = 0.12 + (1.72 * tk - 0.12) * Math.pow(s1, 1.5) + 0.35 * tk * (1 - s1);
     f.quad(f.b.s, [u0, 0.12, v0], [u1, 0.12, v1], [u1, h1, v1], [u0, h0, v0], i % 2 === 0 ? SAIL_WHITE : shade(SAIL_WHITE, 0.95));
     f.quad(f.b.s, [u0, h0, v0 - 0.004], [u1, h1, v1 - 0.004], [u1, 0.12, v1 - 0.004], [u0, 0.12, v0 - 0.004], shade(SAIL_WHITE, 0.8));
+  }
+  // the sail is floodlit at night: slim vertical LED ribs on its street face (neon band, never a whole lit panel)
+  if (m.on) {
+    for (let i = 0; i < n; i++) {
+      const s0 = i / n;
+      const s1 = (i + 1) / n;
+      const u0 = lerp(-ru * 1.08, ru * 1.08, s0);
+      const u1 = lerp(-ru * 1.08, ru * 1.08, s1);
+      const v0 = vs + 0.09 * Math.sin(s0 * Math.PI);
+      const v1 = vs + 0.09 * Math.sin(s1 * Math.PI);
+      const h0 = 0.12 + (1.72 * tk - 0.12) * Math.pow(s0, 1.5) + 0.35 * tk * (1 - s0);
+      const h1 = 0.12 + (1.72 * tk - 0.12) * Math.pow(s1, 1.5) + 0.35 * tk * (1 - s1);
+      const ua = lerp(u0, u1, 0.42);
+      const ub = lerp(u0, u1, 0.58);
+      const va = lerp(v0, v1, 0.42) + 0.004;
+      const vb = lerp(v0, v1, 0.58) + 0.004;
+      const ta = lerp(h0, h1, 0.42) - 0.03;
+      const tb = lerp(h0, h1, 0.58) - 0.03;
+      f.quad(f.b.e, [ua, 0.16, va], [ub, 0.16, vb], [ub, tb, vb], [ua, ta, va], i % 2 === 0 ? LED_CYAN : LED_MAGENTA, 1.1);
+    }
   }
   const tipH = 0.12 + (1.72 * tk - 0.12);
   emitStrut(f, f.b.m, [ru * 1.08, 0.12, vs], [ru * 1.08, tipH + 0.02, vs], 0.012, STEEL_DK);

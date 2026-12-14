@@ -86,10 +86,33 @@ function pane(k: K, cu: number, cv: number, nu: number, nv: number, t0: number, 
   k.f.face(k.f.b.g, cu, cv, nu, nv, t0, t1, y0, y1, k.wc(day), on ? (office ? 0.17 : 0.55) : 0, off);
 }
 
-/** Steady glowing accent that goes fully dark (plain solid) when unpowered. */
+/**
+ * Steady glowing accent that goes fully dark (plain solid) when unpowered. Small beacons and thin plates are enlarged
+ * (1.6x on every dimension of 0.05 or less, never the thin axis of a plate) so they still read from the night view;
+ * long strips keep their length.
+ */
 function glow(k: K, u: number, y: number, v: number, su: number, sy: number, sv: number, col: RGB, e = 2.9): void {
+  const mn = Math.min(su, sy, sv);
+  const big = (d: number): number => (d <= 0.05 && d > mn * 1.01 ? d * 1.6 : d);
+  if (mn <= 0.02) {
+    const cube = Math.max(su, sy, sv) <= 0.03;
+    su = cube || su > mn ? big(su) : su;
+    sy = cube || sy > mn ? big(sy) : sy;
+    sv = cube || sv > mn ? big(sv) : sv;
+    if (cube) {
+      su = Math.max(su, mn * 1.6);
+      sy = Math.max(sy, mn * 1.6);
+      sv = Math.max(sv, mn * 1.6);
+    }
+  }
   if (k.on) k.f.box(k.f.b.e, u, y, v, su, sy, sv, col, { e });
   else k.f.box(k.f.b.s, u, y, v, su, sy, sv, shade(col, 0.55));
+}
+
+/** Warm light spilling from an open door or lit bay: a steady accent pane on a vertical face, dark when unpowered. */
+function litDoor(k: K, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, e = 2.6, off = 0.012): void {
+  if (!k.on) return;
+  k.f.face(k.f.b.e, cu, cv, nu, nv, t0, t1, y0, y1, rgb('#ffc979'), e, off);
 }
 
 /** Row of roller / dock doors on the +v wall plane `v`. */
@@ -101,6 +124,7 @@ function docks(k: K, v: number, u0: number, u1: number, n: number, y0: number, y
     const b = u0 + (i + 1) * cell - cell * 0.14;
     f.face(f.b.s, 0, v, 0, 1, a, b, y0, y1, col, 0, 0.004);
     f.face(f.b.s, 0, v, 0, 1, a - 0.006, b + 0.006, y1, y1 + 0.01, trim, 0, 0.005);
+    litDoor(k, 0, v, 0, 1, a + (b - a) * 0.12, b - (b - a) * 0.12, y0 + (y1 - y0) * 0.5, y1 - (y1 - y0) * 0.08, 2.5, 0.009);
   }
 }
 
@@ -201,6 +225,7 @@ function buildTitheBarn(lot: Lot): void {
   f.rbox(f.b.s, -pw, v1 - 0.04, pw, v1 + 0.15, Y0, h - 0.008, oak, { top: thatch });
   pitchedRoof(f, -pw, v1 - 0.12, pw, v1 + 0.15, Y0 + h - 0.008, pw * 0.95, thatch, { kind: 'gable', ridgeU: false, overhang: 0.01, trim: shade(thatch, 0.8), gableWall: oak });
   f.face(f.b.s, 0, v1 + 0.15, 0, 1, -pw * 0.64, pw * 0.64, Y0 + 0.004, Y0 + h * 0.84, shade(oak, 0.45), 0, 0.005);
+  litDoor(k, 0, v1 + 0.15, 0, 1, -pw * 0.4, pw * 0.4, Y0 + 0.03, Y0 + h * 0.62, 2.5, 0.0095);
   glow(k, -pw * 0.5, Y0 + h * 0.86, v1 + 0.158, 0.02, 0.016, 0.012, AMBER);
   glow(k, pw * 0.5, Y0 + h * 0.86, v1 + 0.158, 0.02, 0.016, 0.012, AMBER);
   pane(k, u1 * 0.56, v1, 0, 1, -0.012, 0.012, Y0 + 0.08, Y0 + 0.13);
@@ -218,7 +243,7 @@ function buildStaddleGranary(lot: Lot): void {
   const { f, hu, hv } = k;
   ground(k, C(k, '#7f9a5c'));
   const u0 = -hu * 0.36, u1 = hu * 0.36, v0 = -hv * 0.4, v1 = hv * 0.26;
-  const stone = C(k, '#dccfb2'), slate = C(k, '#434c58'), oak = C(k, '#7a5a3a');
+  const stone = C(k, '#dccfb2'), slate = C(k, '#66717f'), oak = C(k, '#7a5a3a');
   const baseY = Y0 + 0.056;
   const nu = 3, nv = 3;
   for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
@@ -232,6 +257,7 @@ function buildStaddleGranary(lot: Lot): void {
   pitchedRoof(f, u0, v0, u1, v1, baseY + h, (u1 - u0) * 0.6, slate, { kind: 'gable', ridgeU: false, overhang: 0.014, trim: shade(stone, 0.9), gableWall: stone });
   f.face(f.b.s, 0, v1, 0, 1, -0.024, 0.024, baseY + 0.01, baseY + 0.1, oak, 0, 0.005);
   pane(k, u1 * 0.66, v1, 0, 1, -0.008, 0.008, baseY + 0.06, baseY + 0.098);
+  litDoor(k, 0, v1, 0, 1, -0.017, 0.017, baseY + 0.025, baseY + 0.09, 2.5, 0.0095);
   for (let i = 0; i < 4; i++) f.rbox(f.b.s, -0.036 - i * 0.0, v1 + 0.004 + (3 - i) * 0.014, 0.036, v1 + 0.004 + (4 - i) * 0.014, baseY - 0.056 + i * 0.014, 0.014, shade(stone, 0.95));
   glow(k, 0, baseY + 0.108, v1 + 0.006, 0.02, 0.012, 0.008, AMBER);
   f.box(f.b.s, u1 + 0.07, Y0, v1 + 0.02, 0.01, 0.1, 0.01, oak);
@@ -397,6 +423,7 @@ function buildWheelwrightYard(lot: Lot): void {
     f.hcylV(f.b.m, v0 + 0.031, v0 + 0.049, u, Y0 + 0.054, 0.0215, STEEL_DK, 8, true);
   }
   glow(k, hu * 0.5, Y0 + 0.07, v1 - 0.03, 0.03, 0.012, 0.018, AMBER);
+  litDoor(k, 0, v0 + 0.03, 0, 1, u0 + 0.05, u1 - 0.05, Y0 + 0.104, Y0 + 0.109, 2.5, 0.006);
   // tyring plate in the yard
   f.cyl(f.b.s, hu * 0.36, Y0, hv * 0.34, 0.15, 0.008, C(k, '#5d5f62'), 14, 0.15, C(k, '#6e7074'));
   if (k.on) f.cyl(f.b.e, hu * 0.36, Y0 + 0.008, hv * 0.34, 0.11, 0.004, rgb('#ff9a48'), 14, 0.11, undefined, 2.9);
@@ -425,6 +452,7 @@ function buildChairmakerLogYard(lot: Lot): void {
     f.face(f.b.s, 0, v1, 0, 1, u - 0.004, u + 0.004, Y0, Y0 + h, shade(batten, 0.66), 0, 0.0035);
   }
   f.face(f.b.s, 0, v1, 0, 1, u0 + 0.03, u0 + 0.14, Y0 + 0.004, Y0 + h * 0.8, shade(oak, 0.6), 0, 0.0055);
+  litDoor(k, 0, v1, 0, 1, u0 + 0.05, u0 + 0.12, Y0 + 0.03, Y0 + h * 0.55, 2.5, 0.0095);
   pane(k, u1 - 0.05, v1, 0, 1, -0.02, 0.02, Y0 + 0.05, Y0 + 0.1, false, 0.0055);
   pitchedRoof(f, u0, v0, u1, v1, Y0 + h, (v1 - v0) * 0.36, shingle, { kind: 'gable', ridgeU: true, overhang: 0.014, trim: oak, gableWall: batten, chimney: { u: u1 - 0.05, v: v0 + 0.1 }, dormers: 2, lit: k.lit, seed: k.seed });
   // log yard
@@ -604,6 +632,7 @@ function buildRailGoodsShed(lot: Lot): void {
   for (let i = 0; i < 4; i++) {
     const uc = u0 + (i + 0.5) * ((u1 - u0) / 4);
     f.face(f.b.s, 0, v1, 0, 1, uc - 0.04, uc + 0.04, Y0 + 0.052, Y0 + 0.13, C(k, '#4a5560'), 0, 0.005);
+    litDoor(k, 0, v1, 0, 1, uc - 0.03, uc + 0.03, Y0 + 0.07, Y0 + 0.12, 2.5, 0.011);
   }
   // raised platform and canopy
   f.rbox(f.b.s, u0, v1 + 0.004, u1, v1 + 0.15, Y0, 0.036, C(k, '#a8a396'), { top: C(k, '#bdb8aa') });
@@ -634,7 +663,7 @@ function buildRailGoodsShed(lot: Lot): void {
 function buildBusCoachDepot(lot: Lot): void {
   const k = mk(lot, 3714);
   const { f, hu, hv } = k;
-  ground(k, C(k, '#6e7176'));
+  ground(k, C(k, '#8a8d92'));
   const u0 = -hu * 0.86, u1 = hu * 0.3, v0 = -hv * 0.82, v1 = hv * 0.1;
   const wall = C(k, '#d6cfb8'), roofC = C(k, '#8d98a4'), dark = C(k, '#3d444c'), red = C(k, '#b8382f');
   const rise = 0.1, wallH = 0.1;
@@ -648,6 +677,7 @@ function buildBusCoachDepot(lot: Lot): void {
   for (let i = 0; i < n; i++) {
     const a = u0 + i * bw, b = a + bw;
     f.face(f.b.s, 0, v1, 0, 1, a + 0.02, b - 0.02, Y0 + 0.004, Y0 + wallH - 0.006, dark, 0, 0.005);
+    litDoor(k, 0, v1, 0, 1, a + 0.05, b - 0.05, Y0 + 0.03, Y0 + wallH - 0.02, 2.5, 0.009);
   }
   // dispatch office with a flat roof and sign
   f.rbox(f.b.s, u1 + 0.02, v0 + 0.1, u1 + hu * 0.4, v1 - 0.05, Y0, 0.12, C(k, '#e8e3d6'), { top: C(k, '#9aa0a6') });
@@ -737,7 +767,7 @@ function buildTruckStopCanopy(lot: Lot): void {
   f.box(f.b.m, hu * 0.7, Y0, hv * 0.4, 0.016, 0.34, 0.016, steel);
   f.box(f.b.s, hu * 0.7, Y0 + 0.28, hv * 0.4, 0.09, 0.1, 0.014, red);
   glow(k, hu * 0.7, Y0 + 0.31, hv * 0.4 + 0.009, 0.07, 0.034, 0.004, rgb('#fff3d0'), 1.4);
-  glow(k, hu * 0.7, Y0 + 0.288, hv * 0.4 + 0.009, 0.07, 0.014, 0.004, rgb('#ff6a4a'), 1.4);
+  glow(k, hu * 0.7, Y0 + 0.283, hv * 0.4 + 0.009, 0.07, 0.014, 0.004, rgb('#ff6a4a'), 1.4);
   // rigs parked at the back
   for (let i = 0; i < 3; i++) lorry(f, -hu * 0.62 + i * hu * 0.5, -hv * 0.62, Y0, false, k.wc(P_CONT[(i * 3 + 1) % 8]), C(k, '#e8e2d2'));
   detail(f, () => {
@@ -837,7 +867,7 @@ function buildDualApronCrossDock(lot: Lot): void {
 function buildRampRepairGarage(lot: Lot): void {
   const k = mk(lot, 3719);
   const { f, hu, hv } = k;
-  ground(k, C(k, '#6d7075'));
+  ground(k, C(k, '#8a8d92'));
   const u0 = -hu * 0.8, u1 = hu * 0.2, v0 = -hv * 0.7, v1 = hv * 0.3;
   const tile = C(k, '#e0dac6'), green = C(k, '#2f7a5e'), dark = C(k, '#3f4650');
   const h = FLOOR_H * 2.0;
@@ -847,6 +877,7 @@ function buildRampRepairGarage(lot: Lot): void {
   for (let i = 0; i < 2; i++) {
     const uc = u0 + (u1 - u0) * (0.28 + i * 0.44);
     f.face(f.b.s, 0, v1, 0, 1, uc - 0.07, uc + 0.07, Y0 + 0.004, Y0 + 0.098, dark, 0, 0.005);
+    litDoor(k, 0, v1, 0, 1, uc - 0.055, uc + 0.055, Y0 + 0.03, Y0 + 0.09, 2.5, 0.0095);
     f.face(f.b.s, 0, v1, 0, 1, uc - 0.07, uc + 0.07, Y0 + 0.098, Y0 + 0.108, green, 0, 0.0055);
   }
   wins(k, [u0, v0, u1, v1], [0], [Y0 + FLOOR_H * 1.25], { winH: 0.055, bays: 4, office: true });
@@ -988,6 +1019,7 @@ function buildAmmoniaColdStore(lot: Lot): void {
   f.rbox(f.b.s, u0 - 0.106, v0 + 0.034, u0 - 0.034, v0 + 0.106, Y0 + 0.52, 0.012, C(k, '#d6cab0'));
   // insulated dock door under a canopy, ice blocks
   f.face(f.b.s, 0, v1, 0, 1, hu * 0.1 - 0.06, hu * 0.1 + 0.06, Y0 + 0.004, Y0 + 0.1, C(k, '#f2f4f4'), 0, 0.005);
+  litDoor(k, 0, v1, 0, 1, hu * 0.1 - 0.04, hu * 0.1 + 0.04, Y0 + 0.03, Y0 + 0.095, 2.5, 0.0095);
   f.rbox(f.b.s, hu * 0.1 - 0.1, v1, hu * 0.1 + 0.1, v1 + 0.1, Y0 + 0.12, 0.012, C(k, '#4a6a86'));
   glow(k, hu * 0.1, Y0 + 0.114, v1 + 0.05, 0.06, 0.006, 0.04, ice, 2.6);
   for (let i = 0; i < 6; i++) f.box(f.b.s, -hu * 0.6 + (i % 3) * 0.05, Y0 + (i / 3 | 0) * 0.03, hv * 0.5, 0.045, 0.03, 0.04, ice, { top: C(k, '#eef7fb') });
@@ -1239,11 +1271,11 @@ function buildMicrofactoryCell(lot: Lot): void {
 function buildEvFreightDepot(lot: Lot): void {
   const k = mk(lot, 3731);
   const { f, hu, hv } = k;
-  ground(k, C(k, '#5f6468'));
+  ground(k, C(k, '#8a9096'));
   const cu0 = -hu * 0.86, cu1 = hu * 0.86, cv0 = -hv * 0.1, cv1 = hv * 0.7;
   const cy = Y0 + 0.22;
   for (let i = 0; i < 4; i++) for (const pv of [cv0 + 0.04, cv1 - 0.04]) f.box(f.b.m, cu0 + 0.05 + i * ((cu1 - cu0 - 0.1) / 3), Y0, pv, 0.014, 0.22, 0.014, STEEL);
-  f.quad(f.b.g, [cu0, cy + 0.01, cv1], [cu1, cy + 0.01, cv1], [cu1, cy + 0.05, cv0], [cu0, cy + 0.05, cv0], C(k, '#2a4670'));
+  f.quad(f.b.g, [cu0, cy + 0.01, cv1], [cu1, cy + 0.01, cv1], [cu1, cy + 0.05, cv0], [cu0, cy + 0.05, cv0], C(k, '#4a72a8'));
   f.rbox(f.b.s, cu0 - 0.006, cv1 - 0.006, cu1 + 0.006, cv1 + 0.01, cy - 0.004, 0.02, C(k, '#e8ecee'));
   for (let i = 0; i < 4; i++) {
     const uu = cu0 + 0.12 + i * ((cu1 - cu0 - 0.24) / 3);
@@ -1261,6 +1293,7 @@ function buildEvFreightDepot(lot: Lot): void {
   }
   f.rbox(f.b.s, hu * 0.3, -hv * 0.7, hu * 0.8, -hv * 0.3, Y0, 0.09, C(k, '#dfe3e2'), { top: C(k, '#8a9096') });
   pane(k, hu * 0.55, -hv * 0.3, 0, 1, -hu * 0.2, hu * 0.2, Y0 + 0.03, Y0 + 0.074, true, 0.004);
+  litDoor(k, hu * 0.55, -hv * 0.3, 0, 1, hu * 0.22, hu * 0.25, Y0 + 0.012, Y0 + 0.07, 2.5, 0.009);
   f.box(f.b.s, hu * 0.1, Y0, -hv * 0.5, 0.05, 0.04, 0.04, C(k, '#a8b0b8'), { top: C(k, '#c8ced4') });
   detail(f, () => lamps(k, hv * 0.92));
 }
@@ -1307,7 +1340,10 @@ function buildGrainBunkerStore(lot: Lot): void {
     const uu = u0 + 0.06 + i * ((u1 - u0 - 0.12) / 4);
     barrelRibU(f, f.b.m, uu - 0.006, uu + 0.006, v0, v1, Y0 + 0.09, 0.12, shade(roofC, 0.75), 10, 0.006, -0.002);
   }
-  for (let i = 0; i < 3; i++) f.face(f.b.s, 0, v1, 0, 1, u0 + 0.1 + i * 0.18, u0 + 0.2 + i * 0.18, Y0 + 0.004, Y0 + 0.08, C(k, '#4c5560'), 0, 0.005);
+  for (let i = 0; i < 3; i++) {
+    f.face(f.b.s, 0, v1, 0, 1, u0 + 0.1 + i * 0.18, u0 + 0.2 + i * 0.18, Y0 + 0.004, Y0 + 0.08, C(k, '#4c5560'), 0, 0.005);
+    litDoor(k, 0, v1, 0, 1, u0 + 0.11 + i * 0.18, u0 + 0.19 + i * 0.18, Y0 + 0.03, Y0 + 0.076, 2.5, 0.009);
+  }
   // bucket elevator tower and inclined conveyor gallery
   const tu = u1 + 0.1, tv = -hv * 0.3;
   f.rbox(f.b.s, tu - 0.05, tv - 0.05, tu + 0.05, tv + 0.05, Y0, 0.42, red, { top: shade(red, 0.8) });
@@ -1329,7 +1365,7 @@ function buildGrainBunkerStore(lot: Lot): void {
 function buildBatterySwapStation(lot: Lot): void {
   const k = mk(lot, 3734);
   const { f, hu, hv } = k;
-  ground(k, C(k, '#686c70'));
+  ground(k, C(k, '#868a8e'));
   const u0 = -hu * 0.7, u1 = hu * 0.7, v0 = -hv * 0.7, v1 = hv * 0.1;
   const white = C(k, '#ecefee'), green = C(k, '#2fae6a');
   f.rbox(f.b.s, u0, v0, u1, v1, Y0, 0.14, white, { top: C(k, '#aab0b4') });

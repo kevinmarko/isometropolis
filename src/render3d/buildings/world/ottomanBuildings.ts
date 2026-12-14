@@ -31,11 +31,11 @@ import type { LotMetrics, Pt2 } from './shared.ts';
 import { Face, awningStripes, balcony, bush, cone, door, dormer, floors, lamp, panel } from './dressing.ts';
 
 const OFF = 0.004;
-const TERRA = rgb('#c4623f');
-const TERRA_LIGHT = rgb('#d9794f');
-const TERRA_DARK = rgb('#a24a30');
-const TIMBER = rgb('#a8703f');
-const TIMBER_DARK = rgb('#7a4a2c');
+const TERRA = rgb('#d07050');
+const TERRA_LIGHT = rgb('#e48a64');
+const TERRA_DARK = rgb('#c06448');
+const TIMBER = rgb('#b98450');
+const TIMBER_DARK = rgb('#98643e');
 const PLASTER = rgb('#efe3c8');
 const PLASTER_OCHRE = rgb('#e8c27a');
 const PLASTER_ROSE = rgb('#e7a89a');
@@ -57,15 +57,14 @@ const GOLD = rgb('#e3b94a');
 const GLASS = rgb('#5b88a8');
 const GLASS_TEAL = rgb('#3f93a8');
 const GLASS_DEEP = rgb('#4577a3');
-const IRON = rgb('#46505c');
-const SLATE = rgb('#6f7c8c');
+const IRON = rgb('#5d6977');
+const SLATE = rgb('#8794a8');
 const COPPER = rgb('#6aa890');
 const PAVE = rgb('#bdb6a6');
 const GREEN = rgb('#4f9440');
 const GREEN_DARK = rgb('#2f6e38');
 const GREEN_BED = rgb('#5aa04a');
 const WATER = rgb('#4f93c7');
-const TULIP_RED = rgb('#d8365a');
 const TULIPS: readonly RGB[] = [rgb('#e0334c'), rgb('#f4c542'), rgb('#e9748a'), rgb('#f08a3c')];
 const SPICES: readonly RGB[] = [rgb('#c8321c'), rgb('#e6a92c'), rgb('#8a2a2a'), rgb('#6f9a3f'), rgb('#b4693a'), rgb('#e8742c')];
 
@@ -1260,8 +1259,8 @@ export function buildOttoTulipBankTower(lot: Lot): void {
   const yP = vol(f, m, 0, 0, hw * 1.9, hd * 1.8, 0.012, 0.16 * k, 2, MARBLE, GLASS, AMBER_LIT, 69, { top: STONE });
   const y1 = shaft(f, m, () => chRing(0, 0, hw, hd, 0.03), yP + 0.002, 1.35 * k, 10, STONE, GLASS_DEEP, COOL_LIT, 70, MARBLE);
   const r = Math.min(hw, hd) * 1.3;
-  const petal = dayGlassTint(TULIP_RED, WARM_LIT, m.on, 0.12);
-  const e = m.on ? 0.19 : 0;
+  const petal = dayGlassTint(rgb('#e8607e'), WARM_LIT, m.on, 0.12);
+  const e = m.on ? 0.17 : 0; // crown glow stays a soft office-band wash, not a lit solid
   emitLoft(f, f.b.s, regularRing(10, r * 0.55, r * 0.55), regularRing(10, r * 0.45, r * 0.45), y1 + 0.002, y1 + 0.03, GOLD, shade(GOLD, 1.1), 0, true);
   emitLoft(f, f.b.g, starRing(r * 0.5, 0.8), starRing(r * 1.0, 0.62), y1 + 0.032, y1 + 0.032 + 0.14 * k, petal, petal, e, false);
   emitLoft(f, f.b.g, starRing(r * 1.0, 0.62), starRing(r * 0.6, 0.45), y1 + 0.172 * 1 + (0.14 * k - 0.14), y1 + 0.032 + 0.3 * k, shade(petal, 1.1), shade(petal, 1.1), e, true);

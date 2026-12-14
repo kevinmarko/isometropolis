@@ -1015,10 +1015,12 @@ function buildKinkakuji(lot: Lot): void {
 function buildEddystone(lot: Lot): void {
   const c = ctx(lot, 293);
   const { f, s, hu, hv, ys, wc } = c;
-  // sea slab runs to the lot edge so no bare terrain seam shows around the rock
-  f.rbox(s, -hu, -hv, hu, hv, 0, 0.006, wc(rgb('#3b7f9c')));
-  const rk = Math.min(hu, hv) - 0.1;
-  f.cyl(s, 0, 0.004, 0, rk, 0.05, wc(rgb('#6c6a63')), 9, rk * 0.8, wc(rgb('#7d7a70')));
+  // Shingle shore pad inset inside the lot (the old full-lot blue "sea slab" read as a hard-edged blue polygon on the
+  // land tile). The water is the real water beside the lot; the pad is 0.01 high, so every face clears the ground.
+  const padTop = 0.01;
+  pad(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, wc(rgb('#a79f88')), 0, padTop);
+  const rk = Math.min(hu, hv) - 0.12;
+  f.cyl(s, 0, padTop, 0, rk, 0.044, wc(rgb('#6c6a63')), 9, rk * 0.8, wc(rgb('#7d7a70')));
   const H = 0.78 * ys, r0 = 0.15 * Math.min(1, 0.7 + 0.3 * Math.min(hu, hv) / 0.5), r1 = r0 * 0.5;
   const yb = 0.054;
   const pts: [number, number][] = [];
@@ -1039,7 +1041,7 @@ function buildEddystone(lot: Lot): void {
   f.dome(c.m, 0, gy + 0.101, 0, lr * 1.1, wc(rgb('#8a3a2a')), 8, 3, 0.9);
   f.box(c.m, 0, gy + 0.101 + lr, 0, 0.012, 0.03, 0.012, wc(P.gold));
   for (const [u, v] of [[-0.3, 0.3], [0.32, -0.25], [0.2, 0.34]] as const) {
-    if (Math.abs(u) < hu - 0.1 && Math.abs(v) < hv - 0.1) f.box(s, u, 0.004, v, 0.07, 0.03, 0.05, wc(rgb('#6a6860')));
+    if (Math.abs(u) < hu - 0.1 && Math.abs(v) < hv - 0.1) f.box(s, u, padTop, v, 0.07, 0.03, 0.05, wc(rgb('#6a6860')));
   }
 }
 
@@ -1349,6 +1351,11 @@ function buildFerryBuilding(lot: Lot): void {
   f.box(c.m, 0, top + th - fh * 3 + 0.14 * ys, v1 - 0.09, 0.008, 0.04, 0.008, wc(P.gold));
   // pier side: boardwalk, pilings and a ferry
   f.rbox(s, -hu + 0.01, -hv + 0.01, hu - 0.01, v0, 0.0, 0.016, wc(rgb('#8a7455')));
+  // plank seams, so the boardwalk reads as timber and not as one flat brown polygon (each strip stands 0.008 proud)
+  detail(f, () => {
+    const seam = wc(rgb('#6f5b41'));
+    for (let v = -hv + 0.07; v < v0 - 0.03; v += 0.07) f.rbox(s, -hu + 0.02, v, hu - 0.02, v + 0.006, 0.016, 0.008, seam);
+  });
   f.rbox(s, -0.3, -hv + 0.05, 0.3, -hv + 0.15, 0.012, 0.03, wc(rgb('#f1efe8')), { top: wc(rgb('#aab4bb')) });
   f.rbox(s, -0.2, -hv + 0.06, 0.2, -hv + 0.12, 0.042, 0.03, wc(rgb('#3e6f94')));
   windowRow(c, -0.3, -hv + 0.05, 0.3, -hv + 0.15, 0.02, 0.04, { key: 270, pitch: 0.07, sides: [0], wFrac: 0.6 });

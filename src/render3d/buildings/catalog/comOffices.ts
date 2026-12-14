@@ -518,14 +518,16 @@ function buildSlopedTopTower(lot: Lot): void {
   const hb = 0.36;
   const sideC = col(c, '#d6dbdf');
   const glass = glassOf(c, '#3f8fc0', COOL_LIT);
-  oq(f, f.b.g, [[-hw, top + hb, -hd], [hw, top + hb, -hd], [hw, top, hd], [-hw, top, hd]], [0, 1, 1], glass, c.on ? 0.13 : 0);
+  oq(f, f.b.g, [[-hw, top + hb, -hd], [hw, top + hb, -hd], [hw, top, hd], [-hw, top, hd]], [0, 1, 1], glass, c.on ? 0.16 : 0);
   oq(f, f.b.s, [[-hw, top, -hd], [-hw, top + hb, -hd], [-hw, top, hd]], [-1, 0, 0], sideC);
   oq(f, f.b.s, [[hw, top, -hd], [hw, top + hb, -hd], [hw, top, hd]], [1, 0, 0], shade(sideC, 0.9));
   oq(f, f.b.s, [[-hw, top, -hd], [hw, top, -hd], [hw, top + hb, -hd], [-hw, top + hb, -hd]], [0, 0, -1], shade(sideC, 0.86));
   emitStrut(f, f.b.m, [-hw, top + hb, -hd], [-hw, top, hd], 0.006, col(c, '#f1f3f4'));
   emitStrut(f, f.b.m, [hw, top + hb, -hd], [hw, top, hd], 0.006, col(c, '#f1f3f4'));
   emitStrut(f, f.b.m, [0, top + hb, -hd], [0, top, hd], 0.005, col(c, '#f1f3f4'));
-  f.rbox(f.b.m, -hw, -hd - 0.014, hw, -hd, top + hb - 0.006, 0.014, col(c, '#f1f3f4'));
+  // the crown's high edge is a steady LED fascia when powered (the sloped glass alone goes black when its pane drops out)
+  if (c.on) f.rbox(f.b.e, -hw, -hd - 0.014, hw, -hd, top + hb - 0.006, 0.014, rgb('#d6f1ff'), { e: ACCENT });
+  else f.rbox(f.b.m, -hw, -hd - 0.014, hw, -hd, top + hb - 0.006, 0.014, col(c, '#f1f3f4'));
   parapet(f, -podW, -podD, podW, podD, podTop, 0.02, 0.014, col(c, '#e9e6dd'));
   for (const hu2 of [-0.5, 0.5]) hvac(f, hu2 * podW, (hd + podD) / 2, podTop, 0.09, 0.05, 0.04);
   beaconAt(c, 0, -hd + 0.02, top + hb + 0.01, 0.07);
@@ -958,7 +960,7 @@ function buildGlassLanternTower(lot: Lot): void {
   const n = floorsOf(c, 12, 8);
   const top = shaft(c, () => ring, podTop, n * 0.1, '#dfe3e6', '#4a86a6', { seed: 18, top: '#e9ecee' });
   const lw = w * 0.66, lh = 0.3;
-  f.rbox(f.b.g, -lw, -lw, lw, lw, top, lh, glassOf(c, '#5f93ad', COOL_LIT), { e: c.on ? 0.14 : 0 });
+  f.rbox(f.b.g, -lw, -lw, lw, lw, top, lh, glassOf(c, '#5f93ad', COOL_LIT), { e: c.on ? 0.2 : 0 });
   const led = c.on ? rgb('#d6f1ff') : col(c, '#aab4bb');
   const bat = c.on ? f.b.e : f.b.m;
   const e = c.on ? ACCENT : 0;
@@ -966,6 +968,8 @@ function buildGlassLanternTower(lot: Lot): void {
   for (const [pu, pv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) f.rbox(f.b.m, pu * lw - 0.007 + (pu > 0 ? 0.004 : -0.004), pv * lw - 0.007 + (pv > 0 ? 0.004 : -0.004), pu * lw + 0.007 + (pu > 0 ? 0.004 : -0.004), pv * lw + 0.007 + (pv > 0 ? 0.004 : -0.004), top, lh + 0.01, mull);
   for (const k of [0.5]) f.rbox(f.b.m, -lw - 0.003, -lw - 0.003, lw + 0.003, lw + 0.003, top + k * lh, 0.007, mull);
   f.rbox(bat, -lw - 0.003, -lw - 0.003, lw + 0.003, lw + 0.003, top + 0.002, 0.004, led, { e });
+  // second steady LED ring under the cap so the lantern crown still reads when its glass faces drop out late at night
+  f.rbox(bat, -lw - 0.003, -lw - 0.003, lw + 0.003, lw + 0.003, top + lh - 0.014, 0.004, led, { e });
   f.rbox(f.b.m, -lw - 0.012, -lw - 0.012, lw + 0.012, lw + 0.012, top + lh + 0.004, 0.012, col(c, '#e4e8ea'));
   f.cyl(f.b.m, 0, top + lh + 0.016, 0, 0.005, 0.1, col(c, '#d0d5d9'), 5, 0.003);
   beaconAt(c, 0, 0, top + lh + 0.116, 0.02);

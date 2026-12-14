@@ -304,6 +304,11 @@ const paint = (lot: Lot, salt: number): RGB => PAINTS[stratifiedIndex(lot.tx, lo
 
 const dayGlass = (g: RGB, on: boolean): RGB => dayGlassTint(g, WARM_LIT, on, 0.15);
 
+/** Lit fanlight over a front door (residential band): glass by day, a warm porch glow at night. */
+function doorGlow(f: Frame, face: Face, t: number, y: number, w: number, h: number, on: boolean): void {
+  panel(f, face, t - w * 0.3, t + w * 0.3, y + h * 0.3, y + h * 0.88, dayGlass(GLASS, on), 0.0105, on ? 0.7 : 0, f.b.g);
+}
+
 // ------------------------------------------------------------------ SMALL SHAPES
 
 /** Lean-to roof sloping along u: low edge at uLow, high edge at uHigh. */
@@ -377,6 +382,7 @@ export function buildChiPrairieHouse(lot: Lot): void {
   pitchedRoof(f, wcu - whw, wcv - whd, wcu + whw, wcv + whd, wtop, 0.04, wc(TILE), { kind: 'hip', overhang: 0.05, trim: wc(LIME) });
   if (m.boarded) return;
   door(f, front(hw, hd), -hw * 0.35, y0 + 0.034, 0.05, 0.062, wc(DOOR_RED), wc(LIME));
+  doorGlow(f, front(hw, hd), -hw * 0.35, y0 + 0.034, 0.05, 0.062, on);
   for (const [a, b] of [[-hu + 0.05, -0.07], [0.07, hu - 0.05]]) {
     f.rbox(f.b.s, a, hv - 0.075, b, hv - 0.06, 0.01, 0.03, wc(LIME), { top: wc(LIME) });
   }
@@ -407,6 +413,7 @@ export function buildChiBrickBungalow(lot: Lot): void {
   for (const s of [-1, 1]) f.box(f.b.s, pu + s * 0.062, y0 + 0.03, hd + 0.08, 0.016, 0.06, 0.016, brick, { top: wc(LIME) });
   f.gable(f.b.s, pu, y0 + 0.088, hd + 0.045, 0.16, 0.1, 0.045, wc(SLATE), false, 0.01);
   door(f, front(hw, hd), pu, y0 + 0.03, 0.04, 0.06, wc(DOOR_GREEN), wc(LIME));
+  doorGlow(f, front(hw, hd), pu, y0 + 0.03, 0.04, 0.06, on);
   const wood = rgb('#ece8dc');
   for (const [a, b] of [[-hu + 0.05, -0.07], [0.07, hu - 0.05]]) f.rbox(f.b.s, a, hv - 0.07, b, hv - 0.062, 0.01, 0.026, wood);
   pad(f, -0.04, hd + 0.09, 0.04, hv - 0.07, wc(CONCRETE), 0.01, 0.006);
@@ -443,6 +450,7 @@ export function buildChiGreystoneTwoFlat(lot: Lot): void {
   f.box(f.b.s, hw * 0.4, ct + 0.003, -hd * 0.3, 0.12, 0.03, 0.09, wc(rgb('#8d8f95')), { top: wc(rgb('#9ea1a8')) });
   if (m.boarded) return;
   door(f, front(hw, hd), hw * 0.5, y1 + 0.003, 0.05, 0.075, wc(DOOR_BLUE), wc(LIME), true);
+  doorGlow(f, front(hw, hd), hw * 0.5, y1 + 0.003, 0.05, 0.075, on);
   stoop(f, hw * 0.5, hd + 0.0, 0.1, 3, 0.017, 0.03, wc(LIME), wc(CONCRETE));
   ironRail(f, -hw, hw * 0.5 - 0.07, hv - 0.06);
   ironRail(f, hw * 0.5 + 0.07, hw, hv - 0.06);
@@ -475,6 +483,7 @@ export function buildChiWorkersCottage(lot: Lot): void {
   shedU(f, ku - 0.09, -hw + 0.012, -hd * 0.5 - 0.01, hd * 0.3 + 0.01, wtop, wtop + 0.03, sh, shade(clap, 0.85));
   if (m.boarded) return;
   door(f, front(hw, hd), 0, y1 + 0.003, 0.04, 0.062, wc(DOOR_GREEN), wc(LIME));
+  doorGlow(f, front(hw, hd), 0, y1 + 0.003, 0.04, 0.062, on);
   stoop(f, 0, hd, 0.09, 3, 0.013, 0.026, wc(WOOD), wc(WOOD));
   const wh = rgb('#ece8dc');
   detail(f, () => {
@@ -567,6 +576,7 @@ export function buildChiWrigleyTavern(lot: Lot): void {
   });
   awning(f, 0, cu - hw * 0.9, cu + hw * 0.9, hd, y0 + 0.095, 0.05, wc(NAVY), 0.022);
   door(f, fr, cu - hw * 0.4, y0 + 0.012, 0.055, 0.08, wc(DOOR_RED), wc(LIME));
+  doorGlow(f, fr, cu - hw * 0.4, y0 + 0.012, 0.055, 0.08, on);
   neon(f, fr, cu + hw * 0.1, cu + hw * 0.75, y0 + 0.135, y0 + 0.165, rgb('#ff4338'), on, 0.006, 1.3);
   bladeSign(f, rt, -0.05, y0 + 0.14, 0.13, rgb('#3d7bff'), on, 0.04, 1.4);
   elTrack(f, -hv + 0.1, hv - 0.1, hu - 0.09, 0.22, true, on, true);
@@ -1233,7 +1243,7 @@ export function buildChiWrigleyBuilding(lot: Lot): void {
     const dy = yt + 0.002 + (sh - d) / 2;
     const dc = on ? rgb('#f4ecd0') : wc(rgb('#efe6c8'));
     const bat = on ? f.b.e : f.b.s;
-    const e = on ? 1.0 : 0;
+    const e = on ? 2.6 : 0; // clock dials: steady 2.5+ accent band (the 0.9-2.0 band flickers)
     f.box(bat, u, dy, cs + 0.004, d, d, 0.006, dc, { e });
     f.box(bat, u + cs + 0.004, dy, 0, 0.006, d, d, dc, { e });
     f.box(bat, u, dy, -cs - 0.004, d, d, 0.006, dc, { e });
@@ -1363,7 +1373,7 @@ export function buildChiMonadnock(lot: Lot): void {
     f.box(f.b.s, t, y1 + rws[1].y - y1, hd + 0.018, hw * 0.34, rws[12].y + rws[12].h - rws[1].y, 0.036, brick, { top: brick });
     // discrete panes per floor (three sashes between mullions) instead of one continuous lit bar
     for (const r of rws.slice(1)) {
-      for (const sg of [-1, 0, 1]) f.box(f.b.g, t + sg * hw * 0.095, r.y + r.h * 0.1, hd + 0.0385, hw * 0.07, r.h * 0.78, 0.005, dayGlass(GLASS, on), { e: on ? 0.13 : 0 });
+      for (const sg of [-1, 0, 1]) f.box(f.b.g, t + sg * hw * 0.095, r.y + r.h * 0.1, hd + 0.0385, hw * 0.07, r.h * 0.78, 0.005, dayGlass(GLASS, on), { e: on ? 0.2 : 0 });
     }
   }
   const flare = emitLoft;

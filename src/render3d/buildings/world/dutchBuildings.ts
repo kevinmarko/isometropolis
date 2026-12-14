@@ -35,9 +35,9 @@ import { Face, Floor, arches, awningStripes, bays, bladeSign, bush, chimney, con
 
 // ------------------------------------------------------------------ DUTCH PALETTE (all tones lifted well clear of black)
 
-const BRICK = rgb('#b4553f');
-const BRICK_DARK = rgb('#8f4d3b');
-const BRICK_BROWN = rgb('#a06646');
+const BRICK = rgb('#c8705a');
+const BRICK_DARK = rgb('#b6705c');
+const BRICK_BROWN = rgb('#b87a5a');
 const BRICK_PALE = rgb('#c98a66');
 const YELLOW_BRICK = rgb('#d6b878');
 const WHITE = rgb('#f4f1e7');
@@ -45,13 +45,13 @@ const STONE = rgb('#ddd5c2');
 const TRAVERTINE = rgb('#e6dcc3');
 const CONCRETE = rgb('#bdb9b0');
 const CONCRETE_DARK = rgb('#8d9097');
-const PANTILE = rgb('#c4603c');
-const PANTILE_DARK = rgb('#8a5a52');
-const SLATE = rgb('#707d90');
+const PANTILE = rgb('#d8785a');
+const PANTILE_DARK = rgb('#b9807c');
+const SLATE = rgb('#8794a8');
 const THATCH = rgb('#bd9d60');
 const THATCH_RIDGE = rgb('#876a3f');
 const TIMBER_GREEN = rgb('#4a8a5e');
-const TIMBER_BROWN = rgb('#8a5c3a');
+const TIMBER_BROWN = rgb('#a2704a');
 const TIMBER_LIGHT = rgb('#b8895a');
 const COPPER = rgb('#c27a4c');
 const VERDIGRIS = rgb('#6fb39a');
@@ -74,13 +74,13 @@ const CHEESE = rgb('#e9b941');
 const DOOR_COLS: readonly RGB[] = [rgb('#c4332f'), rgb('#2456a6'), rgb('#1f7a52'), rgb('#e0b12f'), rgb('#7a4a8f')];
 
 const W_OUT = 0.003;
-const OXBLOOD = rgb('#7a3b34');
-const CHARCOAL = rgb('#5d5862');
-const BITUMEN = rgb('#4f535b');
+const OXBLOOD = rgb('#ad6a62');
+const CHARCOAL = rgb('#9a95a2');
+const BITUMEN = rgb('#a3a9b2'); // pale gravel ballast: dark roofs collapse to black under the blue night ambient
 const ZAANS_GREEN = rgb('#63b86f');
-const THATCH_DARK = rgb('#6f5530');
-const BRICK_WARM = rgb('#b0604a');
-const BRICK_CAFE = rgb('#8c5a3c');
+const THATCH_DARK = rgb('#8c7040');
+const BRICK_WARM = rgb('#ca806a');
+const BRICK_CAFE = rgb('#b98062');
 const HAY = rgb('#d9b45a');
 const CLAY_POT = rgb('#b8653f');
 
