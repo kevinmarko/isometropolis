@@ -393,7 +393,7 @@ describe('3D Tourism Gateways & Hospitality Landmarks', () => {
       let found = false;
       for (let ty = 18; ty <= 26 && !found; ty++) {
         for (let tx = 18; tx <= 26 && !found; tx++) {
-          if (stratifiedIndex(tx, ty, 3, 731) === v) {
+          if (stratifiedIndex(Math.floor(tx / 2), Math.floor(ty / 2), 3, 731) === v) {
             variantCoords.push([tx, ty, v]);
             found = true;
           }
