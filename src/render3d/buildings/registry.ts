@@ -2,6 +2,7 @@
  * Exhaustive 81-StructureType coverage registry for M2 3D buildings & parks.
  * Partition: 1 empty ('none') + 11 M1 transport ('roads3d.ts') + 1 park ('vegetation3d.ts'+'buildings3d.ts') + 68 M2 buildings = 81.
  */
+import { collectLotRailSockets } from '../roads/railGeom.ts';
 import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
 import type { Lot } from './kit.ts';
 import { MODULAR_BUILDERS, ModularStructureType } from './modular.ts';
@@ -430,6 +431,8 @@ function realWorldVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistri
 export function pickVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const explicit = pickExplicitWorldStyleVariant(st, lot);
   if (explicit) return explicit;
+  // A freight depot with a track attached keeps its base design: only that one draws the siding that meets the rail.
+  if (st === 'freight_depot' && lot.tiles && collectLotRailSockets(lot.tiles, lot.tx, lot.ty, lot.w, lot.h).length > 0) return null;
   let v = realWorldVariant(st, lot, d) ?? districtVariant(st, lot, d);
   for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, lot, d);
   return v;
@@ -537,6 +540,8 @@ export function describeRciExpansionBuilding(
   seed = 0
 ): { label: string; style: string } | null {
   if (theme !== 'auto_era') return null;
+  // Same rule as `pickVariant`: a rail-served freight depot is drawn with its base design.
+  if (st === 'freight_depot' && collectLotRailSockets(tiles, tx, ty, w, h).length > 0) return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
   const r = seededR(tx, ty, seed);
