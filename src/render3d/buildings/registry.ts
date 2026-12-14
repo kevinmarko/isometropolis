@@ -3,6 +3,7 @@
  * Partition: 1 empty ('none') + 11 M1 transport ('roads3d.ts') + 1 park ('vegetation3d.ts'+'buildings3d.ts') + 68 M2 buildings = 81.
  */
 import { collectLotRailSockets } from '../roads/railGeom.ts';
+import { resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
 import type { Lot } from './kit.ts';
 import { MODULAR_BUILDERS, ModularStructureType } from './modular.ts';
@@ -427,12 +428,21 @@ function realWorldVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistri
   return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era', dx, dy)?.build ?? null;
 }
 
+/**
+ * True when a freight depot has a track on the ground (rail sockets) or a viaduct beside it. Only the base depot draws
+ * the siding or the elevated spur that meets the rail, so such a depot never takes a catalog look.
+ */
+function depotKeepsBaseDesign(tiles: Tile[][], tx: number, ty: number, w: number, h: number, rot: BuildingRot): boolean {
+  return collectLotRailSockets(tiles, tx, ty, w, h).length > 0 || resolveStationElevationMode(tiles, tx, ty, w, h, rot) !== 'ground';
+}
+
 /** Explicit world style theme first (if painted on the district), then real-world looks, then districtVariant, then round-8 pickers. */
 export function pickVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const explicit = pickExplicitWorldStyleVariant(st, lot);
   if (explicit) return explicit;
-  // A freight depot with a track attached keeps its base design: only that one draws the siding that meets the rail.
-  if (st === 'freight_depot' && lot.tiles && collectLotRailSockets(lot.tiles, lot.tx, lot.ty, lot.w, lot.h).length > 0) return null;
+  // A freight depot with a track attached, or served from a viaduct, keeps its base design: only that one draws the
+  // siding or spur that meets the rail.
+  if (st === 'freight_depot' && lot.tiles && depotKeepsBaseDesign(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, (lot.f?.rot ?? 0) as BuildingRot)) return null;
   let v = realWorldVariant(st, lot, d) ?? districtVariant(st, lot, d);
   for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, lot, d);
   return v;
@@ -541,7 +551,7 @@ export function describeRciExpansionBuilding(
 ): { label: string; style: string } | null {
   if (theme !== 'auto_era') return null;
   // Same rule as `pickVariant`: a rail-served freight depot is drawn with its base design.
-  if (st === 'freight_depot' && collectLotRailSockets(tiles, tx, ty, w, h).length > 0) return null;
+  if (st === 'freight_depot' && depotKeepsBaseDesign(tiles, tx, ty, w, h, (tiles[ty]?.[tx]?.buildingRot ?? frontRot(tiles, tx, ty, w, h)) as BuildingRot)) return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
   const r = seededR(tx, ty, seed);
