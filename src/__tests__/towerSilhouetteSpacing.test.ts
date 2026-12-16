@@ -8,6 +8,7 @@ import {
   WORLD_STYLE_BUILDERS,
   describeExplicitWorldStyleBuilding,
   isSilhouetteSlot,
+  silhouetteSlotCell,
 } from '../render3d/buildings/worldStyles.ts';
 
 const THEMES: DistrictArchTheme[] = ['hong_kong_kowloon', 'gulf_arabesque'];
@@ -85,6 +86,67 @@ describe('round towers stand apart (Hong Kong and Gulf districts)', () => {
         expect(round / (SPAN * SPAN)).toBeLessThan(0.3);
       });
     }
+  }
+
+  for (const theme of THEMES) {
+    it(`${theme}: a round office, apartment, bank or emporium never touches another round tower of any type`, () => {
+      const grids = TALL_TYPES.map((st) => grid(theme, st));
+      const isRound = (i: number, j: number) => grids.some((g) => ROUND_LABELS.has(g[j][i]));
+      let touching = 0;
+      for (let j = 0; j < SPAN; j++) {
+        for (let i = 0; i < SPAN; i++) {
+          if (!isRound(i, j)) continue;
+          for (const [ni, nj] of neighbours(i, j)) {
+            if (ni < 0 || nj < 0 || ni >= SPAN || nj >= SPAN) continue;
+            if (isRound(ni, nj)) touching++;
+          }
+        }
+      }
+      expect(touching).toBe(0);
+    });
+  }
+
+  it('slot cells are exact integer steps of the slot lattice', () => {
+    for (let y = -10; y < 10; y++) {
+      for (let x = -10; x < 10; x++) {
+        const cell = silhouetteSlotCell(x, y, 733);
+        if (!cell) continue;
+        expect(Number.isInteger(cell[0]) && Number.isInteger(cell[1])).toBe(true);
+        // stepping one cell in the lattice basis moves 1 across and 2 along, which is the next slot
+        const next = silhouetteSlotCell(x + 1, y + 2, 733);
+        expect(next).not.toBeNull();
+        expect(next![0]).toBe(cell[0] + 1);
+        expect(next![1]).toBe(cell[1]);
+      }
+    }
+  });
+
+  for (const theme of THEMES) {
+    it(`${theme}: neighbouring round towers (next slot over) are different designs, and the whole family is used`, () => {
+      const g = grid(theme, 'office_tower');
+      const seen = new Set<string>();
+      let same = 0;
+      for (let j = 0; j < SPAN; j++) {
+        for (let i = 0; i < SPAN; i++) {
+          const me = g[j][i];
+          if (!ROUND_LABELS.has(me)) continue;
+          seen.add(me);
+          for (let dj = -2; dj <= 2; dj++) {
+            for (let di = -2; di <= 2; di++) {
+              const d2 = di * di + dj * dj;
+              if (d2 === 0 || d2 > 5) continue;
+              const ni = i + di;
+              const nj = j + dj;
+              if (ni < 0 || nj < 0 || ni >= SPAN || nj >= SPAN) continue;
+              if (g[nj][ni] === me) same++;
+            }
+          }
+        }
+      }
+      expect(same).toBe(0);
+      const familySize = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme && e.silhouette === 'round').length;
+      expect(seen.size).toBe(familySize);
+    });
   }
 
   it('round towers are still part of each skyline (not tagged away to nothing)', () => {

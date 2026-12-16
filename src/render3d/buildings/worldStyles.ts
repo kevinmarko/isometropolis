@@ -2485,7 +2485,7 @@ function selectEntryForTheme(
       return null;
 
     default:
-      return pickGenericTheme(theme, st, tall, pickFromNames, tx, ty, salt, overrideRoll !== undefined);
+      return pickGenericTheme(theme, st, tall, pickFromNames, tx, ty, overrideRoll !== undefined);
   }
 }
 
@@ -2493,11 +2493,57 @@ function selectEntryForTheme(
  * Lots where a tagged silhouette family may stand: one lot in five, on a quincunx lattice. Two such lots are never
  * orthogonal or diagonal neighbours (the nearest pair is 1 across and 2 along, about 2.2 lots apart), so a street of
  * towers cannot line up three round drums, while the rest of the lots keep the full lattice rotation of the other
- * designs. Pure on (tx, ty, salt), like `stratifiedIndex`, so the renderer and the inspector agree.
+ * designs. Returns the lot's cell in the slot lattice's own basis, (1, 2) and (-2, 1) lots (one step is one neighbouring
+ * slot), or null when the lot is not a slot. Pure on (tx, ty, salt), like `stratifiedIndex`, so the renderer and the
+ * inspector agree.
  */
+export function silhouetteSlotCell(tx: number, ty: number, salt: number): [number, number] | null {
+  const c = salt % 5;
+  const k = (((tx + 2 * ty + c) % 5) + 5) % 5;
+  if (k !== 0) return null;
+  return [(tx + 2 * ty + c) / 5, (-2 * tx + ty - 2 * c) / 5];
+}
+
 export function isSilhouetteSlot(tx: number, ty: number, salt: number): boolean {
-  const k = (((tx + 2 * ty + (salt % 5)) % 5) + 5) % 5;
-  return k === 0;
+  return silhouetteSlotCell(tx, ty, salt) !== null;
+}
+
+/**
+ * Steps between slot cells that should land on different round designs, most important first: the next slot over
+ * (about 2.2 lots away), then one slot along a street row, along a street column, and along the two diagonals.
+ */
+const SLOT_STEPS: ReadonlyArray<readonly [number, number]> = [[1, 0], [0, 1], [1, -2], [2, 1], [3, -1], [-1, -3]];
+const SLOT_SHEAR_CACHE = new Map<number, number>();
+
+/**
+ * Index of the round design for a slot cell. A plain lattice over the cell can be constant along a street (three designs
+ * on a stride-2 lattice repeat one design down a whole row), so the cell is sheared by the smallest factor that keeps the
+ * most important steps on different designs. Index differences of a lattice do not depend on where you stand, so checking
+ * the origin against each step is exact.
+ */
+function silhouetteIndex(a: number, b: number, count: number, salt: number): number {
+  if (count <= 1) return 0;
+  const key = count * 65537 + (salt & 0xffff);
+  let shear = SLOT_SHEAR_CACHE.get(key);
+  if (shear === undefined) {
+    const home = stratifiedIndex(0, 0, count, salt);
+    let best = 0;
+    let bestScore: boolean[] = [];
+    for (let k = 0; k < count; k++) {
+      const score = SLOT_STEPS.map(([du, dv]) => stratifiedIndex(du, dv + k * du, count, salt) !== home);
+      const better = (() => {
+        for (let i = 0; i < score.length; i++) if (score[i] !== bestScore[i]) return score[i] === true;
+        return false;
+      })();
+      if (k === 0 || better) {
+        best = k;
+        bestScore = score;
+      }
+    }
+    shear = best;
+    SLOT_SHEAR_CACHE.set(key, shear);
+  }
+  return stratifiedIndex(a, b + shear * a, count, salt);
 }
 
 /**
@@ -2527,7 +2573,6 @@ function pickGenericTheme(
   pickFromNames: (names: readonly string[]) => WorldStyleBuilderEntry,
   tx: number,
   ty: number,
-  salt: number,
   rerolled: boolean
 ): WorldStyleBuilderEntry | null {
   const slot = GENERIC_THEME_SLOTS[st];
@@ -2547,7 +2592,14 @@ function pickGenericTheme(
   if (family.length === 0) return pickFromNames(names);
   const rest = names.filter((n) => ENTRY_BY_NAME[n].silhouette !== 'round');
   if (rest.length < 4) return pickFromNames(names);
-  return pickFromNames(isSilhouetteSlot(tx, ty, salt) ? family : rest);
+  // The slots depend on the theme only, never on the structure type: an office, an apartment and a bank on neighbouring
+  // lots all share one pattern, so a round apartment tower cannot stand next to a round office tower.
+  const themeSalt = 463 + theme.length * 31 + theme.charCodeAt(0) * 17;
+  const cell = silhouetteSlotCell(tx, ty, themeSalt);
+  if (!cell) return pickFromNames(rest);
+  // Choose the round design by the slot's own cell, not by (tx, ty): the slots sit 5 apart along a row, so a lattice over
+  // the raw lot position (also mod 5 for five designs) would give every round tower in a row the same design.
+  return ENTRY_BY_NAME[family[silhouetteIndex(cell[0], cell[1], family.length, themeSalt + 29)]];
 }
 
 /**
