@@ -1273,8 +1273,8 @@ export function buildOttoTulipBankTower(lot: Lot): void {
 
 // ------------------------------------------------------------------ REGISTRY
 
-const E = (name: string, label: string, city: string, density: 1 | 2 | 3, st: WorldStyleBuilderEntry['st'], fn: (lot: Lot) => void): WorldStyleBuilderEntry => ({
-  name, label, city, density, skyscraper: density === 3, theme: 'ottoman_bosphorus', fn, st,
+const E = (name: string, label: string, city: string, density: 1 | 2 | 3, st: WorldStyleBuilderEntry['st'], fn: (lot: Lot) => void, silhouette?: 'round'): WorldStyleBuilderEntry => ({
+  name, label, city, density, skyscraper: density === 3, theme: 'ottoman_bosphorus', fn, st, ...(silhouette ? { silhouette } : {}),
 });
 
 export const OTTOMAN_ENTRIES: readonly WorldStyleBuilderEntry[] = [
@@ -1299,17 +1299,17 @@ export const OTTOMAN_ENTRIES: readonly WorldStyleBuilderEntry[] = [
   E('ottoOttomanBank', 'Ottoman Bank Neoclassical Banking Hall', 'Istanbul', 2, 'bank', buildOttoOttomanBank),
   E('ottoLeventTwinTowers', 'Levent Twin Glass Towers', 'Istanbul', 3, 'office_tower', buildOttoLeventTwinTowers),
   E('ottoSkyGardenTower', 'Sky-Garden Stacked Office Tower', 'Istanbul', 3, 'office_tower', buildOttoSkyGardenTower),
-  E('ottoSkylandTwins', 'Skyland Wave Twin Towers', 'Istanbul', 3, 'office_tower', buildOttoSkylandTwins),
+  E('ottoSkylandTwins', 'Skyland Wave Twin Towers', 'Istanbul', 3, 'office_tower', buildOttoSkylandTwins, 'round'),
   E('ottoDiamondCrownTower', 'Diamond Crown Office Tower', 'Istanbul', 3, 'office_tower', buildOttoDiamondCrownTower),
   E('ottoIznikFinSlab', 'Levent Iznik-Fin Slab Tower', 'Istanbul', 3, 'office_tower', buildOttoIznikFinSlab),
   E('ottoFacetedWedgeTower', 'Maslak Faceted Wedge-Top Tower', 'Istanbul', 3, 'office_tower', buildOttoFacetedWedgeTower),
   E('ottoWideEaveSetbackTower', 'Maslak Wide-Eave Setback Tower', 'Istanbul', 3, 'office_tower', buildOttoWideEaveSetbackTower),
-  E('ottoSpiralDomeTower', 'Spiral-Tile Dome-Crown Round Tower', 'Istanbul', 3, 'office_tower', buildOttoSpiralDomeTower),
+  E('ottoSpiralDomeTower', 'Spiral-Tile Dome-Crown Round Tower', 'Istanbul', 3, 'office_tower', buildOttoSpiralDomeTower, 'round'),
   E('ottoPortalPylonTower', 'Bosphorus Portal Pylon Tower', 'Istanbul', 3, 'office_tower', buildOttoPortalPylonTower),
-  E('ottoGalataStoneTower', 'Galata Stone Drum Tower', 'Istanbul', 3, 'office_tower', buildOttoGalataStoneTower),
+  E('ottoGalataStoneTower', 'Galata Stone Drum Tower', 'Istanbul', 3, 'office_tower', buildOttoGalataStoneTower, 'round'),
   E('ottoSteppedTerraceResidence', 'Hillside Stepped Residential Terraces', 'Istanbul', 3, 'apartment', buildOttoSteppedTerraceResidence),
   E('ottoPodiumBalconyTower', 'Podium Balcony-Band Residence Tower', 'Istanbul', 3, 'apartment', buildOttoPodiumBalconyTower),
-  E('ottoSailViewTower', 'Bosphorus Sail-View Residence Tower', 'Istanbul', 3, 'apartment', buildOttoSailViewTower),
+  E('ottoSailViewTower', 'Bosphorus Sail-View Residence Tower', 'Istanbul', 3, 'apartment', buildOttoSailViewTower, 'round'),
   E('ottoRenewalBlock', 'Urban Renewal Pastel Tower Block', 'Istanbul', 3, 'apartment', buildOttoRenewalBlock),
   E('ottoCanyonMall', 'Kanyon-Style Canyon Mall Complex', 'Istanbul', 3, 'emporium', buildOttoCanyonMall),
   E('ottoTulipBankTower', 'Tulip-Crowned Bank Tower', 'Istanbul', 3, 'bank', buildOttoTulipBankTower),

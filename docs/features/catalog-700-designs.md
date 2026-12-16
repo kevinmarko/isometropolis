@@ -84,23 +84,37 @@ excludes them.
 | Office windows / residential windows / neon / accents | emissive 0.12-0.228 / 0.23-0.88 / 0.90-2.0 / 2.5+ |
 | `thin()` salts | 801-899, kept apart from the older 401-425 and 461-469 |
 
-## Round towers stand apart (Hong Kong and Gulf)
+## Round towers stand apart (Hong Kong, Gulf and Ottoman)
 
 Different designs of one plan-view family read as one building repeated: three round drums in a row, or a round
 apartment tower beside a round office tower. `WorldStyleBuilderEntry.silhouette?: 'round'` (`worldStyles.ts`) tags
 them: Hopewell Centre, Highcliff and IFC Two (Hong Kong); Aldar disc, Doha lattice cylinder, Al Bahar drums, Almas and
-Rose Tower (Gulf). In `pickGenericTheme` a tagged family may stand only on `silhouetteSlotCell` lots, one in five on a
-quincunx (nearest slots 1 across and 2 along, never orthogonal or diagonal neighbours), and the slot pattern depends on
-the theme only, so every structure type shares it. The other lots rotate through the untagged designs (only used while
-those make a pool of 4 or more). The round design on a slot comes from `silhouetteIndex`: a lattice over the slot's own
-cell, sheared by the smallest factor that keeps neighbouring slots and a street row on different designs. A lattice over
-the raw lot position locked every round tower in a row to one design (five slots 5 lots apart on a mod-5 lattice).
-Rerolled lots (custom `lot.r`) skip all this. Test: `towerSilhouetteSpacing.test.ts`.
+Rose Tower (Gulf); Galata Stone Drum, Sail View, Skyland Twins and Spiral Dome (Ottoman). Chicago has one round design
+(Marina City), Latin Colonial and Dutch Canal none, so a family of one or none is left untagged (`pickGenericTheme`
+skips any family under 2).
+
+Rules in `pickGenericTheme`:
+- Only 1x1 lots take the round family. Slots are counted in lot units, so a 1x1 beside a 2x2 or 3x3 could put two round
+  towers closer than a lot apart; in a packed mix of lot sizes 27 to 34 of every 100 round towers touched another.
+  With 1x1 only, the same mixes measured 0 touching pairs. Multi-tile lots rotate through the untagged designs.
+- A 1x1 round tower may stand only on a `silhouetteSlotCell` lot, one in five on a quincunx (nearest slots 1 across and
+  2 along, never orthogonal or diagonal neighbours). The slot pattern depends on the theme only, so every structure type
+  shares it.
+- The other lots rotate through the untagged designs (only used while those make a pool of 4 or more).
+- The round design on a slot comes from `silhouetteIndex`: a lattice over the slot's own cell, sheared by the smallest
+  factor that keeps neighbouring slots and a street row on different designs. A lattice over the raw lot position locked
+  every round tower in a row to one design (five slots 5 lots apart on a mod-5 lattice).
+- Rerolled lots (custom `lot.r`) skip all this.
+
+Cost: round towers are about 15% of 1x1 tall lots and never appear on 2x2 or 3x3 lots. Measured in a grown city
+(three seeds, all 1x1) and the showcase city: 0 touching round pairs. Test: `towerSilhouetteSpacing.test.ts`.
 
 ## Tests
 
-- `towerSilhouetteSpacing.test.ts` (17): tags, slot lattice, no touching round towers within or across structure types,
-  no design repeating beside itself, every round design still used.
+- `towerSilhouetteSpacing.test.ts` (29): tags (Hong Kong, Gulf, Ottoman; none on Chicago, Latin Colonial, Dutch), slot
+  lattice, no touching round towers within or across structure types on 1x1 grids, no design repeating beside itself,
+  every round design still used, multi-tile lots never round, and a packed mix of 1x1, 2x2 and 3x3 lots (12 layouts per
+  theme) with zero touching round towers.
 
 - `catalog700.test.ts`: per group (20) clean geometry on every footprint, powered and dark, strict z-fight, far LOD
   keeps the crown, unique looks, plus cross-pool unique ids. `CATALOG_ONLY=<key>` runs one group.
@@ -119,8 +133,11 @@ Rerolled lots (custom `lot.r`) skip all this. Test: `towerSilhouetteSpacing.test
 
 ## Known limits
 
-- Art review was done from contact sheets only (day and night, `tools/designSheet.mjs`); nobody zoomed in or measured
-  luminance. Real-world designs were mostly modelled from memory; only `globalCommerce`, `globalCivic` and part of
+- Night glow was measured once (2026-12-16, powered lots, window area on walls): the new looks light slightly less of
+  their walls than the originals (see the handover, fourth pass). Nothing was tuned to match; the new themes sit inside
+  the spread of the older themes except Chicago (masonry with punched windows).
+- Art review was done from contact sheets, plus one real-GPU session and one night capture; nobody zoomed in on every
+  design. Real-world designs were mostly modelled from memory; only `globalCommerce`, `globalCivic` and part of
   `globalHomes` fetched reference pages.
 - The six theme builders have no era field, so those looks are not era-gated.
 - A few landmarks exist twice on purpose with different takes (Kavanagh, Torre Velasca, Unite d'Habitation, Bo-Kaap,

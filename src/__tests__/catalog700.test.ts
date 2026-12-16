@@ -369,6 +369,8 @@ for (const group of ACTIVE) {
         const probes: Array<[StructureType, number, number]> = [
           ['house', 1, 1], ['market', 1, 1], ['tavern', 1, 1], ['townhouse', 1, 1], ['villa', 1, 1], ['bank', 2, 1],
           ['emporium', 2, 1], ['emporium', 3, 4], ['apartment', 2, 1], ['apartment', 3, 4], ['office_tower', 3, 4],
+          // Round-plan towers (Hong Kong, Gulf, Ottoman) only stand on single-tile lots, so tall 1x1 lots are probed too.
+          ['apartment', 3, 1], ['office_tower', 3, 1], ['bank', 3, 1], ['emporium', 3, 1],
         ];
         for (const [st, level, area] of probes) {
           for (let y = 0; y < 24; y++) {

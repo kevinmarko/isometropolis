@@ -275,6 +275,8 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
       const seenD2 = new Set<string>();
       const seenD3 = new Set<string>();
       const d3Level = theme === 'brick_art_deco' ? 4 : 3;
+      const roundLabels = new Set(WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme && e.silhouette === 'round').map((e) => e.label));
+      const hasRound = roundLabels.size > 0;
       for (let tx = 5; tx < 320; tx++) {
         for (const st of ['house', 'market', 'tavern'] as const) {
           const info = describeExplicitWorldStyleBuilding(st, tx, 20, 1, 1, 1, theme);
@@ -286,6 +288,14 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
         }
         const info3 = describeExplicitWorldStyleBuilding('office_tower', tx, 30, 3, 3, d3Level, theme);
         if (info3) seenD3.add(info3.label);
+        // Round-plan towers only stand on single-tile lots (see towerSilhouetteSpacing.test.ts), so a 1x1 row is scanned
+        // as well; without it the round designs of Hong Kong, Gulf and Ottoman would be unreachable here.
+        if (hasRound) {
+          for (const st of ['office_tower', 'apartment', 'bank'] as const) {
+            const info1 = describeExplicitWorldStyleBuilding(st, tx, 31, 1, 1, d3Level, theme);
+            if (info1 && roundLabels.has(info1.label)) seenD3.add(info1.label);
+          }
+        }
       }
       expect(seenD1.size, `${theme} D1 dispatched variety`).toBeGreaterThanOrEqual(perTheme(theme, 13, 8, 4));
       expect(seenD2.size, `${theme} D2 dispatched variety`).toBeGreaterThanOrEqual(perTheme(theme, 17, 11, 6));

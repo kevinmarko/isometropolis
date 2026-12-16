@@ -2485,7 +2485,7 @@ function selectEntryForTheme(
       return null;
 
     default:
-      return pickGenericTheme(theme, st, tall, pickFromNames, tx, ty, overrideRoll !== undefined);
+      return pickGenericTheme(theme, st, tall, pickFromNames, tx, ty, overrideRoll !== undefined, area > 1);
   }
 }
 
@@ -2573,7 +2573,8 @@ function pickGenericTheme(
   pickFromNames: (names: readonly string[]) => WorldStyleBuilderEntry,
   tx: number,
   ty: number,
-  rerolled: boolean
+  rerolled: boolean,
+  multiTile: boolean
 ): WorldStyleBuilderEntry | null {
   const slot = GENERIC_THEME_SLOTS[st];
   if (!slot) return null;
@@ -2589,12 +2590,17 @@ function pickGenericTheme(
   // Keep a tagged silhouette family (round towers) to its own sparse lots and rotate the rest through the other designs.
   // Only when the other designs still make a pool of 4 or more, which is what keeps the "no touching repeats" guarantee.
   const family = names.filter((n) => ENTRY_BY_NAME[n].silhouette === 'round');
-  if (family.length === 0) return pickFromNames(names);
+  // A family of one cannot repeat beside itself (the lattice already prevents that) and would be forced onto every slot lot.
+  if (family.length < 2) return pickFromNames(names);
   const rest = names.filter((n) => ENTRY_BY_NAME[n].silhouette !== 'round');
   if (rest.length < 4) return pickFromNames(names);
   // The slots depend on the theme only, never on the structure type: an office, an apartment and a bank on neighbouring
   // lots all share one pattern, so a round apartment tower cannot stand next to a round office tower.
   const themeSalt = 463 + theme.length * 31 + theme.charCodeAt(0) * 17;
+  // Only 1x1 lots take the family. The slots are exact for lots of one size, but a lot cannot see its neighbour's size, so
+  // a 1x1 slot beside a 2x2 or 3x3 slot could touch it (about 3 in 10 round towers in a packed mix of sizes). Multi-tile
+  // lots rotate through the other designs instead, which also keeps the guarantee for every mix of lot sizes.
+  if (multiTile) return pickFromNames(rest);
   const cell = silhouetteSlotCell(tx, ty, themeSalt);
   if (!cell) return pickFromNames(rest);
   // Choose the round design by the slot's own cell, not by (tx, ty): the slots sit 5 apart along a row, so a lattice over

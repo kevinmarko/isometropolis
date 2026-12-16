@@ -1,7 +1,8 @@
-// Round-plan towers in the Hong Kong and Gulf districts are different designs of one silhouette family (Hopewell,
-// Highcliff and IFC Two; the Aldar disc, Doha lattice cylinder, Al Bahar drums, Almas and Rose Tower). Three of them
-// side by side read as one tower repeated, so the picker lets the family stand only on a sparse quincunx of lots
-// (`isSilhouetteSlot`) and rotates every other lot through the remaining designs.
+// Round-plan towers are different designs of one silhouette family: Hopewell, Highcliff and IFC Two (Hong Kong); the
+// Aldar disc, Doha lattice cylinder, Al Bahar drums, Almas and Rose Tower (Gulf); Sail View, Galata Stone, Skyland
+// Twins and Spiral Dome (Ottoman). Three of them side by side read as one tower repeated, so the picker lets the family
+// stand only on a sparse quincunx of 1x1 lots (`silhouetteSlotCell`) and rotates every other lot, and every multi-tile
+// lot, through the remaining designs.
 import { describe, expect, it } from 'vitest';
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import {
@@ -11,19 +12,20 @@ import {
   silhouetteSlotCell,
 } from '../render3d/buildings/worldStyles.ts';
 
-const THEMES: DistrictArchTheme[] = ['hong_kong_kowloon', 'gulf_arabesque'];
+const THEMES: DistrictArchTheme[] = ['hong_kong_kowloon', 'gulf_arabesque', 'ottoman_bosphorus'];
+const UNTAGGED: DistrictArchTheme[] = ['chicago_prairie', 'latin_colonial', 'dutch_canal'];
 const TALL_TYPES: StructureType[] = ['office_tower', 'apartment', 'bank', 'emporium'];
 const SPAN = 40; // lots per side
 
 const ROUND_LABELS = new Set(WORLD_STYLE_BUILDERS.filter((e) => e.silhouette === 'round').map((e) => e.label));
 
-/** The design picked for every 2x2 tall lot on a SPAN x SPAN grid of lot positions (the lattice is sampled in lot units). */
+/** The design picked for every 1x1 level-3 lot on a SPAN x SPAN grid of tiles. */
 function grid(theme: DistrictArchTheme, st: StructureType): string[][] {
   const rows: string[][] = [];
   for (let j = 0; j < SPAN; j++) {
     const row: string[] = [];
     for (let i = 0; i < SPAN; i++) {
-      const d = describeExplicitWorldStyleBuilding(st, i * 2, j * 2, 2, 2, 3, theme);
+      const d = describeExplicitWorldStyleBuilding(st, i, j, 1, 1, 3, theme);
       row.push(d ? d.label : '(none)');
     }
     rows.push(row);
@@ -37,13 +39,20 @@ function neighbours(i: number, j: number): Array<[number, number]> {
   return out;
 }
 
-describe('round towers stand apart (Hong Kong and Gulf districts)', () => {
-  it('tags the round-plan towers of both themes', () => {
+function lcg(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+}
+
+describe('round towers stand apart (Hong Kong, Gulf and Ottoman districts)', () => {
+  it('tags the round-plan towers of the three themes and no others', () => {
     const tagged = WORLD_STYLE_BUILDERS.filter((e) => e.silhouette === 'round');
-    expect(tagged.filter((e) => e.theme === 'hong_kong_kowloon').map((e) => e.name).sort()).toEqual(['hkHighcliff', 'hkHopewellCentre', 'hkIfcTwo']);
-    expect(tagged.filter((e) => e.theme === 'gulf_arabesque').map((e) => e.name).sort()).toEqual([
-      'gulfAlBahar', 'gulfAldarDisc', 'gulfAlmas', 'gulfDohaTower', 'gulfRoseTower',
-    ]);
+    const names = (t: DistrictArchTheme) => tagged.filter((e) => e.theme === t).map((e) => e.name).sort();
+    expect(names('hong_kong_kowloon')).toEqual(['hkHighcliff', 'hkHopewellCentre', 'hkIfcTwo']);
+    expect(names('gulf_arabesque')).toEqual(['gulfAlBahar', 'gulfAldarDisc', 'gulfAlmas', 'gulfDohaTower', 'gulfRoseTower']);
+    expect(names('ottoman_bosphorus')).toEqual(['ottoGalataStoneTower', 'ottoSailViewTower', 'ottoSkylandTwins', 'ottoSpiralDomeTower']);
+    // Chicago has one round design (Marina City), Latin Colonial and Dutch Canal none: a family of one is not tagged.
+    for (const t of UNTAGGED) expect(names(t)).toEqual([]);
   });
 
   it('the slot lattice never puts two round towers on touching lots, and covers about one lot in five', () => {
@@ -59,6 +68,21 @@ describe('round towers stand apart (Hong Kong and Gulf districts)', () => {
     }
     expect(slots / (5 * 24 * 24)).toBeGreaterThan(0.18);
     expect(slots / (5 * 24 * 24)).toBeLessThan(0.22);
+  });
+
+  it('slot cells are exact integer steps of the slot lattice', () => {
+    for (let y = -10; y < 10; y++) {
+      for (let x = -10; x < 10; x++) {
+        const cell = silhouetteSlotCell(x, y, 733);
+        if (!cell) continue;
+        expect(Number.isInteger(cell[0]) && Number.isInteger(cell[1])).toBe(true);
+        // one step of 1 across and 2 along is the next slot: the first cell coordinate goes up by one, the second stays
+        const next = silhouetteSlotCell(x + 1, y + 2, 733);
+        expect(next).not.toBeNull();
+        expect(next![0]).toBe(cell[0] + 1);
+        expect(next![1]).toBe(cell[1]);
+      }
+    }
   });
 
   for (const theme of THEMES) {
@@ -82,13 +106,10 @@ describe('round towers stand apart (Hong Kong and Gulf districts)', () => {
         }
         expect(touchingRound).toBe(0);
         expect(touchingSame).toBe(0);
-        // the family still shows up (it is a quarter of the menu or less, never removed, never the majority)
-        expect(round / (SPAN * SPAN)).toBeLessThan(0.3);
+        expect(round / (SPAN * SPAN)).toBeLessThan(0.3); // the family is a minority of the skyline
       });
     }
-  }
 
-  for (const theme of THEMES) {
     it(`${theme}: a round office, apartment, bank or emporium never touches another round tower of any type`, () => {
       const grids = TALL_TYPES.map((st) => grid(theme, st));
       const isRound = (i: number, j: number) => grids.some((g) => ROUND_LABELS.has(g[j][i]));
@@ -104,24 +125,7 @@ describe('round towers stand apart (Hong Kong and Gulf districts)', () => {
       }
       expect(touching).toBe(0);
     });
-  }
 
-  it('slot cells are exact integer steps of the slot lattice', () => {
-    for (let y = -10; y < 10; y++) {
-      for (let x = -10; x < 10; x++) {
-        const cell = silhouetteSlotCell(x, y, 733);
-        if (!cell) continue;
-        expect(Number.isInteger(cell[0]) && Number.isInteger(cell[1])).toBe(true);
-        // stepping one cell in the lattice basis moves 1 across and 2 along, which is the next slot
-        const next = silhouetteSlotCell(x + 1, y + 2, 733);
-        expect(next).not.toBeNull();
-        expect(next![0]).toBe(cell[0] + 1);
-        expect(next![1]).toBe(cell[1]);
-      }
-    }
-  });
-
-  for (const theme of THEMES) {
     it(`${theme}: neighbouring round towers (next slot over) are different designs, and the whole family is used`, () => {
       const g = grid(theme, 'office_tower');
       const seen = new Set<string>();
@@ -144,8 +148,60 @@ describe('round towers stand apart (Hong Kong and Gulf districts)', () => {
         }
       }
       expect(same).toBe(0);
-      const familySize = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme && e.silhouette === 'round').length;
-      expect(seen.size).toBe(familySize);
+      expect(seen.size).toBe(WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme && e.silhouette === 'round').length);
+    });
+
+    it(`${theme}: multi-tile lots never take a round design`, () => {
+      for (const size of [2, 3]) {
+        for (const st of TALL_TYPES) {
+          for (let j = 0; j < 30; j++) {
+            for (let i = 0; i < 30; i++) {
+              const d = describeExplicitWorldStyleBuilding(st, i * size, j * size, size, size, 3, theme);
+              expect(d).not.toBeNull();
+              expect(ROUND_LABELS.has(d!.label)).toBe(false);
+            }
+          }
+        }
+      }
+    });
+
+    it(`${theme}: in a packed mix of 1x1, 2x2 and 3x3 lots no two round towers touch`, () => {
+      // Worst case for the old lot-unit slots: lots of different sizes packed edge to edge with no streets between.
+      for (const [share1x1, big] of [[0.7, 2], [0.5, 2], [0.7, 3], [0.5, 3]] as const) {
+        for (let seed = 1; seed <= 3; seed++) {
+          const rnd = lcg(seed * 7919 + big);
+          const N = 70;
+          const occ = Array.from({ length: N }, () => new Array<boolean>(N).fill(false));
+          const lots: Array<{ x: number; y: number; m: number; round: boolean }> = [];
+          for (let y = 0; y < N; y++) {
+            for (let x = 0; x < N; x++) {
+              if (occ[y][x]) continue;
+              let m = rnd() < share1x1 ? 1 : big;
+              const free = (s: number) => {
+                if (x + s > N || y + s > N) return false;
+                for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (occ[y + j][x + i]) return false;
+                return true;
+              };
+              while (m > 1 && !free(m)) m--;
+              for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) occ[y + j][x + i] = true;
+              const st = TALL_TYPES[(x + 3 * y) % TALL_TYPES.length];
+              const d = describeExplicitWorldStyleBuilding(st, x, y, m, m, 3, theme);
+              lots.push({ x, y, m, round: !!d && ROUND_LABELS.has(d.label) });
+            }
+          }
+          const rounds = lots.filter((l) => l.round);
+          expect(rounds.length).toBeGreaterThan(50);
+          let touching = 0;
+          for (let a = 0; a < rounds.length; a++) {
+            for (let b = a + 1; b < rounds.length; b++) {
+              const p = rounds[a];
+              const q = rounds[b];
+              if (p.x <= q.x + q.m && q.x <= p.x + p.m && p.y <= q.y + q.m && q.y <= p.y + p.m) touching++;
+            }
+          }
+          expect(touching, `${theme} share1x1=${share1x1} big=${big} seed=${seed}`).toBe(0);
+        }
+      }
     });
   }
 
@@ -159,8 +215,8 @@ describe('round towers stand apart (Hong Kong and Gulf districts)', () => {
 
   it('a tile always gets the same design (pure on position)', () => {
     for (const theme of THEMES) {
-      const a = describeExplicitWorldStyleBuilding('office_tower', 14, 22, 2, 2, 3, theme);
-      const b = describeExplicitWorldStyleBuilding('office_tower', 14, 22, 2, 2, 3, theme);
+      const a = describeExplicitWorldStyleBuilding('office_tower', 14, 22, 1, 1, 3, theme);
+      const b = describeExplicitWorldStyleBuilding('office_tower', 14, 22, 1, 1, 3, theme);
       expect(a).toEqual(b);
     }
   });
