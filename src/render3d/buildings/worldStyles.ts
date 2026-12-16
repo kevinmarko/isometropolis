@@ -1475,6 +1475,12 @@ export interface WorldStyleBuilderEntry {
   theme: DistrictArchTheme;
   fn: LotBuilder;
   st: StructureType;
+  /**
+   * Plan-view family, for the generic themes only. Towers that share a family read as the same building from the iso
+   * camera even when they are different designs (three round drums in a row look like one tower repeated), so
+   * `pickGenericTheme` lets a tagged family stand only on a sparse set of lots. Leave it off for ordinary prisms.
+   */
+  silhouette?: 'round';
 }
 
 export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
@@ -2479,8 +2485,19 @@ function selectEntryForTheme(
       return null;
 
     default:
-      return pickGenericTheme(theme, st, tall, pickFromNames);
+      return pickGenericTheme(theme, st, tall, pickFromNames, tx, ty, salt, overrideRoll !== undefined);
   }
+}
+
+/**
+ * Lots where a tagged silhouette family may stand: one lot in five, on a quincunx lattice. Two such lots are never
+ * orthogonal or diagonal neighbours (the nearest pair is 1 across and 2 along, about 2.2 lots apart), so a street of
+ * towers cannot line up three round drums, while the rest of the lots keep the full lattice rotation of the other
+ * designs. Pure on (tx, ty, salt), like `stratifiedIndex`, so the renderer and the inspector agree.
+ */
+export function isSilhouetteSlot(tx: number, ty: number, salt: number): boolean {
+  const k = (((tx + 2 * ty + (salt % 5)) % 5) + 5) % 5;
+  return k === 0;
 }
 
 /**
@@ -2507,7 +2524,11 @@ function pickGenericTheme(
   theme: DistrictArchTheme,
   st: StructureType,
   tall: boolean,
-  pickFromNames: (names: readonly string[]) => WorldStyleBuilderEntry
+  pickFromNames: (names: readonly string[]) => WorldStyleBuilderEntry,
+  tx: number,
+  ty: number,
+  salt: number,
+  rerolled: boolean
 ): WorldStyleBuilderEntry | null {
   const slot = GENERIC_THEME_SLOTS[st];
   if (!slot) return null;
@@ -2518,7 +2539,15 @@ function pickGenericTheme(
     names = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme && types.includes(e.st) && densities.includes(e.density)).map((e) => e.name);
     GENERIC_THEME_CACHE.set(key, names);
   }
-  return names.length ? pickFromNames(names) : null;
+  if (!names.length) return null;
+  if (rerolled) return pickFromNames(names);
+  // Keep a tagged silhouette family (round towers) to its own sparse lots and rotate the rest through the other designs.
+  // Only when the other designs still make a pool of 4 or more, which is what keeps the "no touching repeats" guarantee.
+  const family = names.filter((n) => ENTRY_BY_NAME[n].silhouette === 'round');
+  if (family.length === 0) return pickFromNames(names);
+  const rest = names.filter((n) => ENTRY_BY_NAME[n].silhouette !== 'round');
+  if (rest.length < 4) return pickFromNames(names);
+  return pickFromNames(isSilhouetteSlot(tx, ty, salt) ? family : rest);
 }
 
 /**

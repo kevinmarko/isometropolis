@@ -1930,8 +1930,9 @@ const entry = (
   label: string,
   density: 1 | 2 | 3,
   st: WorldStyleBuilderEntry['st'],
-  fn: (lot: Lot) => void
-): WorldStyleBuilderEntry => ({ name, label, city: 'Hong Kong', density, skyscraper: density === 3, theme: 'hong_kong_kowloon', fn, st });
+  fn: (lot: Lot) => void,
+  silhouette?: 'round'
+): WorldStyleBuilderEntry => ({ name, label, city: 'Hong Kong', density, skyscraper: density === 3, theme: 'hong_kong_kowloon', fn, st, ...(silhouette ? { silhouette } : {}) });
 
 export const HONG_KONG_ENTRIES: readonly WorldStyleBuilderEntry[] = [
   // D1
@@ -1959,15 +1960,15 @@ export const HONG_KONG_ENTRIES: readonly WorldStyleBuilderEntry[] = [
   entry('hkBankOfChinaTower', 'Bank of China Tower', 3, 'office_tower', buildBankOfChina),
   entry('hkHsbcMainBuilding', 'HSBC Main Building', 3, 'office_tower', buildHsbcMain),
   entry('hkIccTower', 'ICC Kowloon Tower', 3, 'office_tower', buildIcc),
-  entry('hkIfcTwo', 'IFC Two Tower', 3, 'office_tower', buildIfcTwo),
+  entry('hkIfcTwo', 'IFC Two Tower', 3, 'office_tower', buildIfcTwo, 'round'),
   entry('hkCentralPlaza', 'Central Plaza Pyramid Mast Tower', 3, 'office_tower', buildCentralPlaza),
   entry('hkTheCenter', 'The Center Neon Tower', 3, 'office_tower', buildTheCenter),
   entry('hkLippoCentre', 'Lippo Centre Bolt-on Bays', 3, 'office_tower', buildLippoCentre),
   entry('hkJardineHouse', 'Jardine House Porthole Tower', 3, 'office_tower', buildJardineHouse),
   entry('hkCheungKongCenter', 'Cheung Kong Center', 3, 'office_tower', buildCheungKongCenter),
-  entry('hkHopewellCentre', 'Hopewell Centre Round Tower', 3, 'office_tower', buildHopewellCentre),
+  entry('hkHopewellCentre', 'Hopewell Centre Round Tower', 3, 'office_tower', buildHopewellCentre, 'round'),
   entry('hkTheArch', 'The Arch Portal Residences', 3, 'apartment', buildTheArch),
-  entry('hkHighcliff', 'Highcliff Slender Tower', 3, 'apartment', buildHighcliff),
+  entry('hkHighcliff', 'Highcliff Slender Tower', 3, 'apartment', buildHighcliff, 'round'),
   entry('hkHarbourfrontLandmark', 'Harbourfront Landmark Cruciform', 3, 'apartment', buildHarbourfrontLandmark),
   entry('hkPublicHousingTrident', 'Public Housing Trident Block', 3, 'apartment', buildPublicHousing),
   entry('hkTimesSquare', 'Times Square LED Mall Towers', 3, 'emporium', buildTimesSquare),
