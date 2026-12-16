@@ -84,7 +84,23 @@ excludes them.
 | Office windows / residential windows / neon / accents | emissive 0.12-0.228 / 0.23-0.88 / 0.90-2.0 / 2.5+ |
 | `thin()` salts | 801-899, kept apart from the older 401-425 and 461-469 |
 
+## Round towers stand apart (Hong Kong and Gulf)
+
+Different designs of one plan-view family read as one building repeated: three round drums in a row, or a round
+apartment tower beside a round office tower. `WorldStyleBuilderEntry.silhouette?: 'round'` (`worldStyles.ts`) tags
+them: Hopewell Centre, Highcliff and IFC Two (Hong Kong); Aldar disc, Doha lattice cylinder, Al Bahar drums, Almas and
+Rose Tower (Gulf). In `pickGenericTheme` a tagged family may stand only on `silhouetteSlotCell` lots, one in five on a
+quincunx (nearest slots 1 across and 2 along, never orthogonal or diagonal neighbours), and the slot pattern depends on
+the theme only, so every structure type shares it. The other lots rotate through the untagged designs (only used while
+those make a pool of 4 or more). The round design on a slot comes from `silhouetteIndex`: a lattice over the slot's own
+cell, sheared by the smallest factor that keeps neighbouring slots and a street row on different designs. A lattice over
+the raw lot position locked every round tower in a row to one design (five slots 5 lots apart on a mod-5 lattice).
+Rerolled lots (custom `lot.r`) skip all this. Test: `towerSilhouetteSpacing.test.ts`.
+
 ## Tests
+
+- `towerSilhouetteSpacing.test.ts` (17): tags, slot lattice, no touching round towers within or across structure types,
+  no design repeating beside itself, every round design still used.
 
 - `catalog700.test.ts`: per group (20) clean geometry on every footprint, powered and dark, strict z-fight, far LOD
   keeps the crown, unique looks, plus cross-pool unique ids. `CATALOG_ONLY=<key>` runs one group.
