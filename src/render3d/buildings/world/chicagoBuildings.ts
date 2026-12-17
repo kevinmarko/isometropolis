@@ -132,6 +132,13 @@ function chamferRing(hw: number, hd: number, c: number): Pt2[] {
   ];
 }
 
+/**
+ * Half-mullion share of a bay on Chicago masonry (default 0.30 leaves a window only 40% of its bay; a night
+ * measurement of the 16 tall designs gave the lowest lit-wall share of any theme, 0.135 to 0.18 for the stone towers).
+ * 0.18 keeps the heavy piers and spandrels but gives a window 64% of the bay.
+ */
+const CHI_MULL = 0.18;
+
 function spandrelH(fh: number, masonry: boolean): number {
   const s = masonry ? Math.max(0.03, Math.min(0.052, fh * 0.46)) : Math.max(0.02, Math.min(0.034, fh * 0.33));
   return Math.min(s, fh * 0.55);
@@ -183,7 +190,7 @@ function levels(
     const rm = ringFn((i + sp / fh) / n);
     const r1 = ringFn((i + 1) / n);
     emitLoft(f, f.b.s, r0, rm, ya, ya + sp, wallG, undefined, 0, false);
-    const lit = emitWindowedBand(f, rm, r1, ya + sp, ya + fh, wallG, glass, litCol, m.on, i, n, seed, i === n - 1 && !any, office, masonry);
+    const lit = emitWindowedBand(f, rm, r1, ya + sp, ya + fh, wallG, glass, litCol, m.on, i, n, seed, i === n - 1 && !any, office, masonry, masonry ? CHI_MULL : undefined);
     if (lit) any = true;
   }
   const yEnd = y0 + h;
@@ -1620,8 +1627,9 @@ const e = (
   label: string,
   density: 1 | 2 | 3,
   st: WorldStyleBuilderEntry['st'],
-  fn: (lot: Lot) => void
-): WorldStyleBuilderEntry => ({ name, label, city: 'Chicago', density, skyscraper: density === 3, theme: 'chicago_prairie', fn, st });
+  fn: (lot: Lot) => void,
+  silhouette?: WorldStyleBuilderEntry['silhouette']
+): WorldStyleBuilderEntry => ({ name, label, city: 'Chicago', density, skyscraper: density === 3, theme: 'chicago_prairie', fn, st, ...(silhouette ? { silhouette } : {}) });
 
 export const CHICAGO_ENTRIES: readonly WorldStyleBuilderEntry[] = [
   e('chiPrairieHouse', 'Prairie School Hipped-Eave House', 1, 'house', buildChiPrairieHouse),
@@ -1646,17 +1654,17 @@ export const CHICAGO_ENTRIES: readonly WorldStyleBuilderEntry[] = [
   e('chiWillisTower', 'Bundled-Tube Black Supertall (Willis)', 3, 'office_tower', buildChiWillisTower),
   e('chiHancockCenter', 'X-Braced Tapered Obelisk (Hancock)', 3, 'office_tower', buildChiHancockCenter),
   e('chiAonCenter', 'Chamfered White Slab Tower (Aon)', 3, 'office_tower', buildChiAonCenter),
-  e('chiTribuneTower', 'Gothic Buttressed Crown Tower (Tribune)', 3, 'office_tower', buildChiTribuneTower),
+  e('chiTribuneTower', 'Gothic Buttressed Crown Tower (Tribune)', 3, 'office_tower', buildChiTribuneTower, 'stepped'),
   e('chiWrigleyBuilding', 'Twin White Terracotta Clock Towers (Wrigley)', 3, 'office_tower', buildChiWrigleyBuilding),
-  e('chiBoardOfTrade', 'Deco Pyramid Tower with Ceres Statue', 3, 'office_tower', buildChiBoardOfTrade),
-  e('chiCarbideCarbon', 'Green Terracotta Gold-Crown Tower', 3, 'office_tower', buildChiCarbideCarbon),
-  e('chi311Wacker', 'Lit Rotunda Crown Tower (311 Wacker)', 3, 'office_tower', buildChi311Wacker),
-  e('chiTwoPrudential', 'Spired Granite Setback Tower (Prudential)', 3, 'office_tower', buildChiTwoPrudential),
+  e('chiBoardOfTrade', 'Deco Pyramid Tower with Ceres Statue', 3, 'office_tower', buildChiBoardOfTrade, 'stepped'),
+  e('chiCarbideCarbon', 'Green Terracotta Gold-Crown Tower', 3, 'office_tower', buildChiCarbideCarbon, 'stepped'),
+  e('chi311Wacker', 'Lit Rotunda Crown Tower (311 Wacker)', 3, 'office_tower', buildChi311Wacker, 'stepped'),
+  e('chiTwoPrudential', 'Spired Granite Setback Tower (Prudential)', 3, 'office_tower', buildChiTwoPrudential, 'stepped'),
   e('chiMonadnock', 'Monadnock Brick Bay-Window Slab', 3, 'office_tower', buildChiMonadnock),
   e('chiAquaTower', 'Wavy-Balcony Glass Tower (Aqua)', 3, 'apartment', buildChiAquaTower),
   e('chiMarinaCity', 'Corn-Cob Twin Towers (Marina City)', 3, 'apartment', buildChiMarinaCity),
   e('chiLakePointTower', 'Y-Plan Bronze Glass Tower (Lake Point)', 3, 'apartment', buildChiLakePointTower),
   e('chiLakeShoreDrive', 'Mies Black Steel Twin Slabs (Lake Shore Drive)', 3, 'apartment', buildChiLakeShoreDrive),
   e('chiMerchandiseMart', 'Merchandise Mart Deco Mega-Block', 3, 'emporium', buildChiMerchandiseMart),
-  e('chiColonnadeBank', 'Colonnaded LaSalle Street Bank Tower', 3, 'bank', buildChiColonnadeBank),
+  e('chiColonnadeBank', 'Colonnaded LaSalle Street Bank Tower', 3, 'bank', buildChiColonnadeBank, 'stepped'),
 ];

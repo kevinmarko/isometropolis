@@ -1,8 +1,9 @@
-// Round-plan towers are different designs of one silhouette family: Hopewell, Highcliff and IFC Two (Hong Kong); the
-// Aldar disc, Doha lattice cylinder, Al Bahar drums, Almas and Rose Tower (Gulf); Sail View, Galata Stone, Skyland
-// Twins and Spiral Dome (Ottoman). Three of them side by side read as one tower repeated, so the picker lets the family
-// stand only on a sparse quincunx of 1x1 lots (`silhouetteSlotCell`) and rotates every other lot, and every multi-tile
-// lot, through the remaining designs.
+// Towers of one plan-view family are different designs: round drums (Hopewell, Highcliff and IFC Two in Hong Kong; the
+// Aldar disc, Doha cylinder, Al Bahar, Almas and Rose Tower in the Gulf; Sail View, Galata Stone, Skyland Twins and
+// Spiral Dome in Ottoman districts) and Chicago's stepped wedding-cake towers (Board of Trade, Carbide and Carbon, 311
+// Wacker, Two Prudential, Tribune, LaSalle Colonnade Bank). Three of them side by side read as one tower repeated, so
+// the picker lets a family stand only on a sparse quincunx of 1x1 lots (`silhouetteSlotCell`) and rotates every other
+// lot, and every multi-tile lot, through the remaining designs.
 import { describe, expect, it } from 'vitest';
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import {
@@ -12,12 +13,12 @@ import {
   silhouetteSlotCell,
 } from '../render3d/buildings/worldStyles.ts';
 
-const THEMES: DistrictArchTheme[] = ['hong_kong_kowloon', 'gulf_arabesque', 'ottoman_bosphorus'];
-const UNTAGGED: DistrictArchTheme[] = ['chicago_prairie', 'latin_colonial', 'dutch_canal'];
+const THEMES: DistrictArchTheme[] = ['hong_kong_kowloon', 'gulf_arabesque', 'ottoman_bosphorus', 'chicago_prairie'];
+const UNTAGGED: DistrictArchTheme[] = ['latin_colonial', 'dutch_canal'];
 const TALL_TYPES: StructureType[] = ['office_tower', 'apartment', 'bank', 'emporium'];
 const SPAN = 40; // lots per side
 
-const ROUND_LABELS = new Set(WORLD_STYLE_BUILDERS.filter((e) => e.silhouette === 'round').map((e) => e.label));
+const FAMILY_LABELS = new Set(WORLD_STYLE_BUILDERS.filter((e) => e.silhouette !== undefined).map((e) => e.label));
 
 /** The design picked for every 1x1 level-3 lot on a SPAN x SPAN grid of tiles. */
 function grid(theme: DistrictArchTheme, st: StructureType): string[][] {
@@ -44,15 +45,26 @@ function lcg(seed: number): () => number {
   return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
 }
 
-describe('round towers stand apart (Hong Kong, Gulf and Ottoman districts)', () => {
-  it('tags the round-plan towers of the three themes and no others', () => {
-    const tagged = WORLD_STYLE_BUILDERS.filter((e) => e.silhouette === 'round');
+describe('tower families stand apart (round: Hong Kong, Gulf, Ottoman; stepped: Chicago)', () => {
+  it('tags the tower families of four themes and no others', () => {
+    const tagged = WORLD_STYLE_BUILDERS.filter((e) => e.silhouette !== undefined);
     const names = (t: DistrictArchTheme) => tagged.filter((e) => e.theme === t).map((e) => e.name).sort();
     expect(names('hong_kong_kowloon')).toEqual(['hkHighcliff', 'hkHopewellCentre', 'hkIfcTwo']);
     expect(names('gulf_arabesque')).toEqual(['gulfAlBahar', 'gulfAldarDisc', 'gulfAlmas', 'gulfDohaTower', 'gulfRoseTower']);
     expect(names('ottoman_bosphorus')).toEqual(['ottoGalataStoneTower', 'ottoSailViewTower', 'ottoSkylandTwins', 'ottoSpiralDomeTower']);
-    // Chicago has one round design (Marina City), Latin Colonial and Dutch Canal none: a family of one is not tagged.
+    expect(names('chicago_prairie')).toEqual(['chi311Wacker', 'chiBoardOfTrade', 'chiCarbideCarbon', 'chiColonnadeBank', 'chiTribuneTower', 'chiTwoPrudential']);
+    // Latin Colonial and Dutch Canal have no family; Chicago's single round design (Marina City) is not a family.
     for (const t of UNTAGGED) expect(names(t)).toEqual([]);
+  });
+
+  it('a theme tags one kind only (its slot pattern is shared, two kinds would fight for the same lots)', () => {
+    const kinds = new Map<string, Set<string>>();
+    for (const e of WORLD_STYLE_BUILDERS) {
+      if (e.silhouette === undefined) continue;
+      if (!kinds.has(e.theme)) kinds.set(e.theme, new Set());
+      kinds.get(e.theme)!.add(e.silhouette);
+    }
+    for (const [theme, set] of kinds) expect(set.size, theme).toBe(1);
   });
 
   it('the slot lattice never puts two round towers on touching lots, and covers about one lot in five', () => {
@@ -95,11 +107,11 @@ describe('round towers stand apart (Hong Kong, Gulf and Ottoman districts)', () 
         for (let j = 0; j < SPAN; j++) {
           for (let i = 0; i < SPAN; i++) {
             const me = g[j][i];
-            if (ROUND_LABELS.has(me)) round++;
+            if (FAMILY_LABELS.has(me)) round++;
             for (const [ni, nj] of neighbours(i, j)) {
               if (ni < 0 || nj < 0 || ni >= SPAN || nj >= SPAN) continue;
               const other = g[nj][ni];
-              if (ROUND_LABELS.has(me) && ROUND_LABELS.has(other)) touchingRound++;
+              if (FAMILY_LABELS.has(me) && FAMILY_LABELS.has(other)) touchingRound++;
               if (me === other) touchingSame++;
             }
           }
@@ -112,7 +124,7 @@ describe('round towers stand apart (Hong Kong, Gulf and Ottoman districts)', () 
 
     it(`${theme}: a round office, apartment, bank or emporium never touches another round tower of any type`, () => {
       const grids = TALL_TYPES.map((st) => grid(theme, st));
-      const isRound = (i: number, j: number) => grids.some((g) => ROUND_LABELS.has(g[j][i]));
+      const isRound = (i: number, j: number) => grids.some((g) => FAMILY_LABELS.has(g[j][i]));
       let touching = 0;
       for (let j = 0; j < SPAN; j++) {
         for (let i = 0; i < SPAN; i++) {
@@ -133,7 +145,7 @@ describe('round towers stand apart (Hong Kong, Gulf and Ottoman districts)', () 
       for (let j = 0; j < SPAN; j++) {
         for (let i = 0; i < SPAN; i++) {
           const me = g[j][i];
-          if (!ROUND_LABELS.has(me)) continue;
+          if (!FAMILY_LABELS.has(me)) continue;
           seen.add(me);
           for (let dj = -2; dj <= 2; dj++) {
             for (let di = -2; di <= 2; di++) {
@@ -148,7 +160,7 @@ describe('round towers stand apart (Hong Kong, Gulf and Ottoman districts)', () 
         }
       }
       expect(same).toBe(0);
-      expect(seen.size).toBe(WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme && e.silhouette === 'round').length);
+      expect(seen.size).toBe(WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme && e.silhouette !== undefined).length);
     });
 
     it(`${theme}: multi-tile lots never take a round design`, () => {
@@ -158,7 +170,7 @@ describe('round towers stand apart (Hong Kong, Gulf and Ottoman districts)', () 
             for (let i = 0; i < 30; i++) {
               const d = describeExplicitWorldStyleBuilding(st, i * size, j * size, size, size, 3, theme);
               expect(d).not.toBeNull();
-              expect(ROUND_LABELS.has(d!.label)).toBe(false);
+              expect(FAMILY_LABELS.has(d!.label)).toBe(false);
             }
           }
         }
@@ -186,7 +198,7 @@ describe('round towers stand apart (Hong Kong, Gulf and Ottoman districts)', () 
               for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) occ[y + j][x + i] = true;
               const st = TALL_TYPES[(x + 3 * y) % TALL_TYPES.length];
               const d = describeExplicitWorldStyleBuilding(st, x, y, m, m, 3, theme);
-              lots.push({ x, y, m, round: !!d && ROUND_LABELS.has(d.label) });
+              lots.push({ x, y, m, round: !!d && FAMILY_LABELS.has(d.label) });
             }
           }
           const rounds = lots.filter((l) => l.round);
@@ -208,7 +220,7 @@ describe('round towers stand apart (Hong Kong, Gulf and Ottoman districts)', () 
   it('round towers are still part of each skyline (not tagged away to nothing)', () => {
     for (const theme of THEMES) {
       const seen = new Set<string>();
-      for (const st of TALL_TYPES) for (const row of grid(theme, st)) for (const l of row) if (ROUND_LABELS.has(l)) seen.add(l);
+      for (const st of TALL_TYPES) for (const row of grid(theme, st)) for (const l of row) if (FAMILY_LABELS.has(l)) seen.add(l);
       expect(seen.size).toBeGreaterThanOrEqual(2);
     }
   });

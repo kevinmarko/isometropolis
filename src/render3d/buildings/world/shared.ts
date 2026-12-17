@@ -223,7 +223,9 @@ export function emitWindowedBand(
   seed: number,
   forceOneLit = false,
   office = true,
-  masonry = false
+  masonry = false,
+  /** Half-mullion share of a bay (each side). Default 0.30 masonry / 0.16 glass; lower = wider windows, more night glow. */
+  mullFrac?: number
 ): boolean {
   const n = bot.length;
   const grad = 0.94 + 0.10 * (totalBands > 1 ? bandIdx / (totalBands - 1) : 0.5);
@@ -288,7 +290,7 @@ export function emitWindowedBand(
       : Math.min(0.16, Math.max(0.055, 0.022 / edgeLen));
     const span = 1 - 2 * endPier;
     const bayStep = span / bays;
-    const halfMul = bays > 1 ? bayStep * (masonry ? 0.30 : 0.16) : 0;
+    const halfMul = bays > 1 ? bayStep * (mullFrac ?? (masonry ? 0.30 : 0.16)) : 0;
 
     const emitSeg = (bat: GeoBatch, sA: number, sB: number, col: RGB, eVal: number): void => {
       if (sB - sA < 1e-4) return;
@@ -402,7 +404,9 @@ export function emitCurtainRingStack(
   seed: number,
   topCol?: RGB,
   office = true,
-  masonry = false
+  masonry = false,
+  /** Half-mullion share of a bay (see `emitWindowedBand`). */
+  mullFrac?: number
 ): number {
   const { nBands, bandH, spH } = curtainBands(totalH, bands, masonry);
   const effectiveSpandrel = cityWall(f, contrastSpandrel(spandrelCol, glassCol));
@@ -439,7 +443,8 @@ export function emitCurtainRingStack(
       seed,
       isLast && !anyLit,
       office,
-      masonry
+      masonry,
+      mullFrac
     );
     if (bandLit) anyLit = true;
 

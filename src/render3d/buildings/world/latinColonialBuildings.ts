@@ -151,6 +151,12 @@ function ringCut(cu: number, cv: number, hw: number, hd: number, cuts: readonly 
   return pts;
 }
 
+/**
+ * Half-mullion share of a bay on Latin Colonial masonry. The default 0.30 leaves a window 40% of its bay, and a night
+ * measurement put five tall designs at 0.09 to 0.15 lit wall share; 0.18 gives a window 64% of the bay.
+ */
+const LATIN_MULL = 0.18;
+
 interface StackOpts {
   office?: boolean;
   masonry?: boolean;
@@ -159,7 +165,7 @@ interface StackOpts {
 
 /** Windowed wall stack (spandrel + mullioned panes); returns the roof lid height. Lit panes only when powered. */
 function stack(c: Ctx, ring: (t: number) => Pt2[], y: number, h: number, bands: number, wall: RGB, glass: RGB, lit: RGB, top: RGB, o: StackOpts = {}): number {
-  return emitCurtainRingStack(c.f, ring, y, h, bands, c.wc(wall), glass, lit, c.on, c.seed + (o.salt ?? 0), c.wc(top), o.office ?? false, o.masonry ?? true);
+  return emitCurtainRingStack(c.f, ring, y, h, bands, c.wc(wall), glass, lit, c.on, c.seed + (o.salt ?? 0), c.wc(top), o.office ?? false, o.masonry ?? true, (o.masonry ?? true) ? LATIN_MULL : undefined);
 }
 
 /** Flat roof with a parapet and a coloured roof field. `y` = lid height. */

@@ -1477,10 +1477,12 @@ export interface WorldStyleBuilderEntry {
   st: StructureType;
   /**
    * Plan-view family, for the generic themes only. Towers that share a family read as the same building from the iso
-   * camera even when they are different designs (three round drums in a row look like one tower repeated), so
-   * `pickGenericTheme` lets a tagged family stand only on a sparse set of lots. Leave it off for ordinary prisms.
+   * camera even when they are different designs (three round drums in a row, or three stepped wedding-cake towers, look
+   * like one tower repeated), so `pickGenericTheme` lets a tagged family stand only on a sparse set of 1x1 lots. Leave it
+   * off for ordinary prisms. A theme tags ONE kind: the slot pattern is shared, so two kinds would fight for the same
+   * lots (`towerSilhouetteSpacing.test.ts` checks it).
    */
-  silhouette?: 'round';
+  silhouette?: 'round' | 'stepped';
 }
 
 export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
@@ -2587,12 +2589,12 @@ function pickGenericTheme(
   }
   if (!names.length) return null;
   if (rerolled) return pickFromNames(names);
-  // Keep a tagged silhouette family (round towers) to its own sparse lots and rotate the rest through the other designs.
+  // Keep a tagged silhouette family (round or stepped towers) to its own sparse lots and rotate the rest through the other designs.
   // Only when the other designs still make a pool of 4 or more, which is what keeps the "no touching repeats" guarantee.
-  const family = names.filter((n) => ENTRY_BY_NAME[n].silhouette === 'round');
+  const family = names.filter((n) => ENTRY_BY_NAME[n].silhouette !== undefined);
   // A family of one cannot repeat beside itself (the lattice already prevents that) and would be forced onto every slot lot.
   if (family.length < 2) return pickFromNames(names);
-  const rest = names.filter((n) => ENTRY_BY_NAME[n].silhouette !== 'round');
+  const rest = names.filter((n) => ENTRY_BY_NAME[n].silhouette === undefined);
   if (rest.length < 4) return pickFromNames(names);
   // The slots depend on the theme only, never on the structure type: an office, an apartment and a bank on neighbouring
   // lots all share one pattern, so a round apartment tower cannot stand next to a round office tower.
