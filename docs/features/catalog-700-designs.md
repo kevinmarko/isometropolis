@@ -84,13 +84,15 @@ excludes them.
 | Office windows / residential windows / neon / accents | emissive 0.12-0.228 / 0.23-0.88 / 0.90-2.0 / 2.5+ |
 | `thin()` salts | 801-899, kept apart from the older 401-425 and 461-469 |
 
-## Round towers stand apart (Hong Kong, Gulf and Ottoman)
+## Round and stepped towers stand apart (Hong Kong, Gulf, Ottoman, Chicago)
 
 Different designs of one plan-view family read as one building repeated: three round drums in a row, or a round
-apartment tower beside a round office tower. `WorldStyleBuilderEntry.silhouette?: 'round'` (`worldStyles.ts`) tags
-them: Hopewell Centre, Highcliff and IFC Two (Hong Kong); Aldar disc, Doha lattice cylinder, Al Bahar drums, Almas and
-Rose Tower (Gulf); Galata Stone Drum, Sail View, Skyland Twins and Spiral Dome (Ottoman). Chicago has one round design
-(Marina City), Latin Colonial and Dutch Canal none, so a family of one or none is left untagged (`pickGenericTheme`
+apartment tower beside a round office tower. `WorldStyleBuilderEntry.silhouette?: 'round' | 'stepped'` (`worldStyles.ts`) tags
+them (a theme tags one kind only, because the slot pattern is shared): Hopewell Centre, Highcliff and IFC Two (Hong Kong); Aldar disc, Doha lattice cylinder, Al Bahar drums, Almas and
+Rose Tower (Gulf); Galata Stone Drum, Sail View, Skyland Twins and Spiral Dome (Ottoman). Chicago's family is
+`'stepped'`, the wedding-cake setback towers: Tribune Tower, Board of Trade, Carbide and Carbon, 311 Wacker, Two
+Prudential and Colonnade Bank (its one round design, Marina City, stays untagged). Latin Colonial and Dutch Canal have
+no such family, so a family of one or none is left untagged (`pickGenericTheme`
 skips any family under 2).
 
 Rules in `pickGenericTheme`:
@@ -109,9 +111,16 @@ Rules in `pickGenericTheme`:
 Cost: round towers are about 15% of 1x1 tall lots and never appear on 2x2 or 3x3 lots. Measured in a grown city
 (three seeds, all 1x1) and the showcase city: 0 touching round pairs. Test: `towerSilhouetteSpacing.test.ts`.
 
+## Window share (Chicago and Latin Colonial)
+
+`emitWindowedBand` / `emitCurtainRingStack` take an optional `mullFrac` (half-width of a masonry window as a share of the
+bay step; default 0.30 masonry, 0.16 glass). `CHI_MULL` and `LATIN_MULL` are 0.18, so these two themes' masonry towers
+show more window and light more wall at night. Measured lit wall share (3x3, powered): Chicago median 0.169 to 0.217,
+Latin Colonial lowest five 0.089-0.150 to 0.124-0.205 (median 0.251 unchanged).
+
 ## Tests
 
-- `towerSilhouetteSpacing.test.ts` (29): tags (Hong Kong, Gulf, Ottoman; none on Chicago, Latin Colonial, Dutch), slot
+- `towerSilhouetteSpacing.test.ts` (38): tags (Hong Kong, Gulf, Ottoman round; Chicago stepped; none on Latin Colonial, Dutch; one kind per theme), slot
   lattice, no touching round towers within or across structure types on 1x1 grids, no design repeating beside itself,
   every round design still used, multi-tile lots never round, and a packed mix of 1x1, 2x2 and 3x3 lots (12 layouts per
   theme) with zero touching round towers.
