@@ -115,6 +115,63 @@ function patchWeather(
 }
 
 /**
+ * Daytime face shading. The fill (hemisphere + environment) lights every wall about equally, so at city zoom the lit and
+ * shaded faces of a building ran together. Walls turned away from the sun now get less of that fill: their indirect
+ * diffuse is cut by up to `SIDE_SHADE_DAY`, fading out as the surface tilts up (normal y 0.3 to 0.7). Lit walls, roofs, flat ground, sky reflections, emissive light and night are
+ * untouched, and dark facades only take part of the cut so they do not crush to black. Off (strength 0) until the
+ * renderer sets it.
+ */
+export const SIDE_SHADE_DAY = 0.22;
+/** xy = horizontal sun direction (world x, z; unit length), z = strength. */
+const sideShadeUniform = { value: new THREE.Vector3(0, 0, 0) };
+
+/** Strength for the current sky: full by day, none at full night, fading out under rain or snow cloud. */
+export function sideShadeStrength(nightVis: number, overcast: number): number {
+  return SIDE_SHADE_DAY * (1 - Math.min(1, Math.max(0, nightVis))) * (1 - Math.min(1, Math.max(0, overcast)));
+}
+
+export function setMaterialsSideShade(sunX: number, sunZ: number, strength: number): void {
+  const len = Math.hypot(sunX, sunZ) || 1;
+  sideShadeUniform.value.set(sunX / len, sunZ / len, strength);
+}
+
+export function getSideShadeUniform(): { value: THREE.Vector3 } {
+  return sideShadeUniform;
+}
+
+/**
+ * CPU mirror of the GLSL in `patchSideShade`: the multiplier on a surface's indirect diffuse light, from its world
+ * normal (x, z), the unit horizontal sun direction, its linear albedo luminance and the strength.
+ */
+export function sideShadeFactor(nx: number, nz: number, sunX: number, sunZ: number, albedoLum: number, strength: number, ny = 0): number {
+  const away = Math.min(1, Math.max(0, -(nx * sunX + nz * sunZ) / 0.6)) * (1 - sstep(0.3, 0.7, Math.abs(ny)));
+  return 1 - strength * away * (0.35 + 0.65 * sstep(0.03, 0.2, albedoLum));
+}
+
+/**
+ * Applied to every building-part material (std, emissive, glass, metal, and the dynamic construction / landmark / kinetic
+ * ones, so a building does not change shade when its animation ends). Terrain, water, vehicles and people are left out on
+ * purpose: cliffs keep their own shading and moving units are small.
+ */
+export function patchSideShade(shader: { uniforms: Record<string, { value: unknown }>; fragmentShader: string }): void {
+  shader.uniforms.uSideShade = sideShadeUniform;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 uSideShade;')
+    .replace(
+      '#include <lights_fragment_end>',
+      [
+        '#include <lights_fragment_end>',
+        '{',
+        '  vec3 ssN = inverseTransformDirection(normal, viewMatrix);',
+        '  float ssAway = clamp(-dot(ssN.xz, uSideShade.xy) / 0.6, 0.0, 1.0) * (1.0 - smoothstep(0.3, 0.7, abs(ssN.y)));',
+        '  float ssAlb = mix(0.35, 1.0, smoothstep(0.03, 0.2, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))));',
+        '  reflectedLight.indirectDiffuse *= 1.0 - uSideShade.z * ssAway * ssAlb;',
+        '}',
+      ].join('\n')
+    );
+}
+
+/**
  * [review-fix] Emissive tags of lava tiles (`lavaEmis` in terrain3d.ts: 3.1 + 0.62 * heat^2, heat 0..1). The snow
  * blend in `WX_SURFACE` skips this band so molten lava stays orange-red in Winter. GLSL and `isLavaEmis` share the bounds.
  */
@@ -289,8 +346,9 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '}',
         ].join('\n')
       );
+    patchSideShade(shader);
   };
-  mat.customProgramCacheKey = () => `emis7-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
+  mat.customProgramCacheKey = () => `emis7-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}-side`;
 }
 
 /** Sky-reflection only (no aEmis attribute required), for painted metal. */
@@ -311,8 +369,9 @@ function patchReflect(mat: THREE.MeshStandardMaterial, reflect: number): void {
           '}',
         ].join('\n')
       );
+    patchSideShade(shader);
   };
-  mat.customProgramCacheKey = () => `refl-${reflect.toFixed(2)}`;
+  mat.customProgramCacheKey = () => `refl-${reflect.toFixed(2)}-side`;
 }
 
 let stdMat: THREE.MeshStandardMaterial | null = null;
@@ -326,8 +385,11 @@ let terrainMat: THREE.MeshStandardMaterial | null = null;
 export function getStdMaterial(): THREE.MeshStandardMaterial {
   if (!stdMat) {
     stdMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.0, flatShading: true });
-    stdMat.onBeforeCompile = (shader) => patchWeather(shader);
-    stdMat.customProgramCacheKey = () => 'std-wx1';
+    stdMat.onBeforeCompile = (shader) => {
+      patchWeather(shader);
+      patchSideShade(shader);
+    };
+    stdMat.customProgramCacheKey = () => 'std-wx1-side';
   }
   return stdMat;
 }

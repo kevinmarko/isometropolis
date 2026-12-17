@@ -41,6 +41,8 @@ import {
   getStdMaterial,
   getTerrainMaterial,
   setMaterialsNightFactor,
+  setMaterialsSideShade,
+  sideShadeStrength,
   setMaterialsDayTime,
   setMaterialsSkyColor,
   setMaterialsTime,
@@ -48,7 +50,9 @@ import {
 import { buildTerrainChunk, takeStreamDirtyChunks } from './terrain3d.ts';
 import {
   SHORE_HALO,
+  beachRampCorners,
   isNaturalTile,
+  isThinBeachEdge,
   liveTileKey,
   naturalTileSurface,
   terrainSurfaceHeightAt,
@@ -458,6 +462,21 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
       const v = (effElev << 2) | (isPad << 1) | wBit;
       h = (Math.imul(h, 16777619) ^ ((yy * MAP_SIZE + xx) * 31 + v)) | 0;
     }
+  }
+  // One-tile beaches (terrainField.ts) read sand and bare ground past the ring above. Fold what they decide along the
+  // chunk's border, so only an edit that changes a beach here rebuilds it.
+  for (let i = 0; i <= CHUNK; i++) {
+    const vx = x0 + i, vy = y0 + i;
+    const thin =
+      (isThinBeachEdge(tiles, vx, y0) ? 1 : 0) | (isThinBeachEdge(tiles, vx, y1) ? 2 : 0) |
+      (isThinBeachEdge(tiles, x0, vy) ? 4 : 0) | (isThinBeachEdge(tiles, x1, vy) ? 8 : 0);
+    let ramp = 0;
+    if (i < CHUNK) {
+      ramp =
+        beachRampCorners(tiles, vx, y0) | (beachRampCorners(tiles, vx, y1 - 1) << 4) |
+        (beachRampCorners(tiles, x0, vy) << 8) | (beachRampCorners(tiles, x1 - 1, vy) << 12);
+    }
+    if (thin || ramp) h = (Math.imul(h, 16777619) ^ ((i << 20) | (ramp << 4) | thin)) | 0;
   }
   // A merged lot whose origin is in this chunk can stick out up to 3 tiles past it, and its builder reads its whole
   // footprint and the ring around it (frontage, water and rail sides): fold the tiles of that ring the window missed.
@@ -3725,6 +3744,11 @@ void main() {
     );
     this.sun.intensity *= 1 - 0.5 * overcast;
     this.hemi.intensity *= 1 + 0.25 * overcast;
+    // Walls facing away from the sun take less fill light (materials3d.ts); overcast and night fade it out.
+    if (this.lastLighting) {
+      const sunDir = this.lastLighting.sunDirection;
+      setMaterialsSideShade(sunDir.x, sunDir.z, sideShadeStrength(this.lastLighting.weights.nightVis, overcast));
+    }
     if (this.lastLighting) {
       // Record the overcast-adjusted intensities in place (the raw state is recomputed every frame).
       this.lastLighting.sunIntensity = this.sun.intensity;

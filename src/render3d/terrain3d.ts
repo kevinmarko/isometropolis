@@ -12,7 +12,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, hypot3, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { smokeTag } from './smoke.ts';
-import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
+import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo } from './roads/splines.ts';
 import { emitTerraceGrid } from './perf/terrainLod.ts';
 import { farStrataGroup, farTerrainMergeOn, mergePlainTiles, quadFoldOk } from './perf/farTerrainMerge.ts';
@@ -51,8 +51,8 @@ const C = {
   rockC: rgb('#76736c'),
   earth: rgb('#755c38'),
   earthDark: rgb('#55402b'),
-  paving: rgb('#bdb7a8'),
-  pavingDark: rgb('#a6a092'),
+  paving: rgb('#b0a791'),
+  pavingDark: rgb('#9b937e'),
   seawall: rgb('#c4b393'),
   seawallTop: rgb('#e6dcc4'),
   waterline: rgb('#8a8670'),
@@ -78,7 +78,7 @@ const C = {
   frost: rgb('#a9b3ad'), // mild winter: cold, muted, snowless
   autumn: rgb('#b8a548'),
   springTint: rgb('#86cc5a'),
-  plaza: rgb('#d8d2c3'),
+  plaza: rgb('#cec6b1'),
   farm: rgb('#c8b26a'),
 };
 
@@ -215,24 +215,33 @@ function isGrassyGround(t: Tile): boolean {
 }
 
 /**
- * [review-fix] Lava lake heat 0..1 for a lava tile: cool crust at the shore, molten in the middle, broken up by noise so
- * the lake is plated and veined instead of one flat orange disc.
+ * [review-fix] Lava lake heat 0..1 at a lattice VERTEX: cool crust at the shore, molten inside, broken up by noise so the
+ * lake is plated and veined instead of one flat orange disc. It is a continuous function of the vertex position (distance
+ * to the nearest non-lava tile square plus noise sampled at the vertex), so neighbouring tiles share their edge values and
+ * the ramp has no per-tile steps. (It used to be the mean of four tiles' ring-quantised heat, which left plateaus.)
  */
-function lavaHeat(tiles: Tile[][], tx: number, ty: number): number {
-  let ring = 3;
-  for (let r = 1; r <= 2 && ring === 3; r++) {
-    for (let dy = -r; dy <= r && ring === 3; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        const n = tiles[ty + dy]?.[tx + dx];
-        if (!n || n.terrain !== 'lava') { ring = r; break; }
-      }
+function lavaHeatAt(tiles: Tile[][], vx: number, vy: number): number {
+  // distance (tiles) from the vertex to the nearest non-lava tile square (off-map counts as non-lava), capped at 3
+  let d = 3;
+  for (let dy = -3; dy <= 2; dy++) {
+    const ty0 = vy + dy;
+    const ddy = ty0 > vy ? ty0 - vy : ty0 + 1 < vy ? vy - (ty0 + 1) : 0;
+    const row = tiles[ty0];
+    for (let dx = -3; dx <= 2; dx++) {
+      if (row && row[vx + dx]?.terrain === 'lava') continue;
+      const tx0 = vx + dx;
+      const ddx = tx0 > vx ? tx0 - vx : tx0 + 1 < vx ? vx - (tx0 + 1) : 0;
+      const dd = Math.hypot(ddx, ddy);
+      if (dd < d) d = dd;
     }
   }
-  const base = ring === 1 ? 0.12 : ring === 2 ? 0.45 : 0.82;
-  const plates = fbm2(tx * 0.31 + 9, ty * 0.31 - 4, 61);
-  const veins = valueNoise2(tx * 0.9 + 3, ty * 0.9 + 11, 62);
-  return Math.min(1, Math.max(0, base + (plates - 0.5) * 0.85 + (veins - 0.5) * 0.3));
+  const sm = (e0: number, e1: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  const base = 0.1 + 0.62 * sm(0, 3, d);
+  const plates = fbm2(vx * 0.31 + 9, vy * 0.31 - 4, 61);
+  const veins = valueNoise2(vx * 0.5 + 3, vy * 0.5 + 11, 62);
+  const noiseAmt = 0.35 + 0.65 * sm(0, 1.5, d); // the shore stays cold crust, the middle gets the full plating
+  // capped at 0.8 so the hottest plates stay orange (lavaHot is a yellow-orange, never near white)
+  return Math.min(0.8, Math.max(0.04, base + ((plates - 0.5) * 0.7 + (veins - 0.5) * 0.16) * noiseAmt));
 }
 
 function lavaColor(heat: number): RGB {
@@ -348,6 +357,7 @@ function clipScratchPolyY(nIn: number, y0: number, y1: number): number {
 }
 
 const _fn: V3 = [0, 0, 0];
+const UP: V3 = [0, 1, 0];
 const _qn0: V3 = [0, 0, 0];
 const _qn1: V3 = [0, 0, 0];
 const _qn: V3 = [0, 0, 0];
@@ -493,6 +503,17 @@ function farStrataQuad(g: GeoBatch, a: V3, b: V3, c: V3, d: V3, n: V3, sandy: bo
   return true;
 }
 
+/**
+ * The waterline lip of a sand shore (the 'bank' wall between the flat beach and the water): it is drawn into the ground
+ * batch with the beach's own edge colour and an up normal, so it shades as part of the sand. A flat `sandWet` vertical
+ * face drew a thin tan strip along every jagged shoreline.
+ */
+interface BeachLip {
+  batch: GeoBatch;
+  /** Ground colour at a point on the tile edge. */
+  colorAt(x: number, z: number): RGB;
+}
+
 /** Vertical wall between two ground edges (higher side a0/a1, lower side b0/b1). */
 function emitWall(
   g: GeoBatch,
@@ -506,7 +527,8 @@ function emitWall(
   kind: 'cliff' | 'seawall' | 'pad' | 'edge' | 'bank',
   tx: number,
   ty: number,
-  lip: RGB | null = null
+  lip: RGB | null = null,
+  beach: BeachLip | null = null
 ): void {
   // Ensure wall faces `facing` (outward toward the low side)
   const dx = p1[0] - p0[0];
@@ -581,9 +603,18 @@ function emitWall(
       // dark ledge shadow under the grass lip, then the bright lip itself
       emitSegment(g, a[0] + facing[0] * 0.004, a[1] + facing[1] * 0.004, b[0] + facing[0] * 0.004, b[1] + facing[1] * 0.004,
         Math.max(la, ha - lipH - ledgeH), Math.max(la, ha - lipH), Math.max(lb, hb - lipH - ledgeH), Math.max(lb, hb - lipH), C.ledgeShadow);
-      emitSegment(g, a[0] + facing[0] * o, a[1] + facing[1] * o, b[0] + facing[0] * o, b[1] + facing[1] * o,
-        Math.max(la, ha - lipH), ha, Math.max(lb, hb - lipH), hb, mix(lip, C.cliffLip, 0.6));
+      // bottom edge proud of the wall by `o`, top edge ON the ground edge: a vertical lip standing at `o` left an open
+      // slot between it and the ground that showed the sky as a thin pale line along grassy banks
+      const lya = Math.max(la, ha - lipH), lyb = Math.max(lb, hb - lipH);
+      g.quad([a[0] + facing[0] * o, lya, a[1] + facing[1] * o], [b[0] + facing[0] * o, lyb, b[1] + facing[1] * o],
+        [b[0], hb, b[1]], [a[0], ha, a[1]], mix(lip, C.cliffLip, 0.6));
     }
+  } else if (kind === 'bank' && beach) {
+    const ca = beach.colorAt(a[0], a[1]), cb = beach.colorAt(b[0], b[1]);
+    const A0: V3 = [a[0], la, a[1]], B0: V3 = [b[0], lb, b[1]];
+    const B1: V3 = [b[0], hb, b[1]], A1: V3 = [a[0], ha, a[1]];
+    pushTri(beach.batch, A0, B0, B1, UP, ca, cb, cb);
+    pushTri(beach.batch, A0, B1, A1, UP, ca, cb, ca);
   } else {
     const col = kind === 'seawall' ? C.seawall : kind === 'bank' ? C.sandWet : C.pavingDark;
     emitSegment(g, a[0], a[1], b[0], b[1], la, ha, lb, hb, col);
@@ -1328,18 +1359,13 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     if (best >= 3) return 9;
     return best + (valueNoise2(vx * 0.55 + 21, vy * 0.55 - 9, 66) - 0.5) * 0.9;
   };
-  // [review-fix] heat at a lattice vertex: mean of the four surrounding tiles' lava heat (non-lava tiles count 0 = cold crust)
+  // [review-fix] heat at a lattice vertex (continuous in the vertex position, see lavaHeatAt), cached per chunk build
   const lavaVHeat = new Map<number, number>();
   const lavaVertexHeat = (vx: number, vy: number): number => {
     const key = vy * S + vx;
     const hit = lavaVHeat.get(key);
     if (hit !== undefined) return hit;
-    let sum = 0;
-    for (let dy = -1; dy <= 0; dy++) for (let dx = -1; dx <= 0; dx++) {
-      const nt = tiles[vy + dy]?.[vx + dx];
-      if (nt && nt.terrain === 'lava') sum += lavaHeat(tiles, vx + dx, vy + dy);
-    }
-    const h = sum / 4;
+    const h = lavaHeatAt(tiles, vx, vy);
     lavaVHeat.set(key, h);
     return h;
   };
@@ -1412,7 +1438,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.95 : 0.9);
       if (snowAmt > 0.001) c = mix(c, mix(C.snow, C.snowShade, nS * 0.5), snowAmt);
     }
-    // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeat)
+    // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeatAt)
     if (lavaChunk) {
       const d = lavaRim(vx, vy);
       if (d < 3) {
@@ -1425,6 +1451,9 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     // Apron: ground around campus lots (the paths and gaps between them) warms toward the collegiate paving, fading
     // across the tile, so neighbouring halls, quads and fields stitch into one district
     if (campusN > 0) c = mix(c, C.campusLimestone, Math.min(0.6, campusN * 0.3));
+    // One-tile beaches would read as a stray tan line, so their sand is drawn solid to the strip's inland edge and
+    // fades over the tile behind it.
+    const thin = isThinBeachEdge(tiles, vx, vy) ? 1 : 0;
     if (beach > 0 && cnt > 0) {
       const sdf = shoreSdfAt(tiles, mesh, vx, vy);
       // narrow wet band hugging the waterline; beach tapers out by 2.5 tiles inland and fades off above elev 1.25
@@ -1436,7 +1465,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const sandC = shade(mix(mix(C.sand, C.sandWet, wet), C.sandSheen, sheen * 0.4), 1 + nz * 0.08 + streak * 0.04);
       const taper = Math.min(1, Math.max(0, (sdf + 6.0) / 0.8));
       const lowBeach = Math.max(0, Math.min(1, (1.25 - hv) / 0.25));
-      c = mix(c, sandC, Math.min(1, (beach / cnt) * 1.6) * taper * lowBeach);
+      const amt = Math.max(Math.min(1, (beach / cnt) * 1.6), thin);
+      c = mix(c, sandC, amt * taper * lowBeach);
     }
     vcCache.set(key, c);
     return c;
@@ -1577,10 +1607,11 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     facing: [number, number],
     kind: 'cliff' | 'seawall' | 'pad' | 'edge' | 'bank',
     hiX: number,
-    hiY: number
+    hiY: number,
+    beach: BeachLip | null = null
   ): void => {
     if (blocks.length === 0) {
-      emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiX, hiY);
+      emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiX, hiY, null, beach);
       return;
     }
     const cuts = [0, 1];
@@ -1622,7 +1653,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
 
       if (active.length === 0) {
         if (h0 >= l0 - 1e-4 || h1 >= l1 - 1e-4) {
-          emitWall(walls, q0, q1, Math.max(h0, l0), Math.max(h1, l1), l0, l1, facing, kind, hiX, hiY);
+          emitWall(walls, q0, q1, Math.max(h0, l0), Math.max(h1, l1), l0, l1, facing, kind, hiX, hiY, null, beach);
         }
         continue;
       }
@@ -1655,14 +1686,16 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             facing,
             kind === 'seawall' ? 'pad' : kind,
             hiX,
-            hiY
+            hiY,
+            null,
+            beach
           );
         }
         curLo0 = Math.max(curLo0, iv.top + 0.002);
         curLo1 = Math.max(curLo1, iv.top + 0.002);
       }
       if (h0 >= curLo0 - 1e-4 && h1 >= curLo1 - 1e-4 && Math.max(h0 - curLo0, h1 - curLo1) > 0.004) {
-        emitWall(walls, q0, q1, Math.max(h0, curLo0), Math.max(h1, curLo1), curLo0, curLo1, facing, kind, hiX, hiY);
+        emitWall(walls, q0, q1, Math.max(h0, curLo0), Math.max(h1, curLo1), curLo0, curLo1, facing, kind, hiX, hiY, null, beach);
       }
     }
   };
@@ -1694,7 +1727,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           const c11 = vertexColor(tx + 1, ty + 1), c01 = vertexColor(tx, ty + 1);
           const P = (i: number, j: number): V3 => [tx + i / sub, sampleH(i, j), ty + j / sub];
           const terraced = surf.sub > 1 || isNaturalTile(mesh, t);
-          const sandy = t.terrain === 'sand';
+          // (the gentle ramp behind a one-tile beach counts as sand: no grass slope-darkening facets on it)
+          const sandy = t.terrain === 'sand' || beachRampCorners(tiles, tx, ty) !== 0;
           const emit = (a: V3, b: V3, c: V3, salt: number, quadN: V3 | null, farGroup: number): void => {
             const jit = 1 + (hash01(tx * 8 + Math.round((a[0] + b[0] + c[0]) * 4), ty * 8 + Math.round((a[2] + b[2] + c[2]) * 4), 23 + salt) - 0.5) * 0.04;
             colAtInto(_ca, c00, c10, c11, c01, a[0] - tx, a[2] - ty);
@@ -1754,12 +1788,16 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           if (lavaTile) {
             const k00 = lavaVertexHeat(tx, ty), k10 = lavaVertexHeat(tx + 1, ty), k11 = lavaVertexHeat(tx + 1, ty + 1), k01 = lavaVertexHeat(tx, ty + 1);
             const lg = ctx.batches.emissive ?? g;
-            // one glow value per tile (both triangles), so the night glow has no triangle-level steps
-            const tileE = lg === g ? 0 : lavaEmis((k00 + k10 + k11 + k01) / 4);
+            // [review-fix] the glow tag is per VERTEX too (lavaEmis of the vertex heat, all inside the 3.1..3.72 band): the night
+            // shader derives the glow colour from the normalised vertex hue, so brightness comes from this tag alone and one
+            // tag per tile drew a checkerboard of flat squares. The varying interpolates the tag across the tile.
+            const flat = lg === g;
             const lava3 = (a: V3, b: V3, c: V3, ka: number, kb: number, kc: number): void => {
               if (!faceNormalInto(a, b, c, _fn)) return;
               const ca = lavaColor(ka), cb = lavaColor(kb), cc = lavaColor(kc);
-              lg.pushTriRaw(a, b, c, _fn[0], _fn[1], _fn[2], ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2], tileE);
+              lg.pushVertex(a[0], a[1], a[2], _fn[0], _fn[1], _fn[2], ca[0], ca[1], ca[2], flat ? 0 : lavaEmis(ka));
+              lg.pushVertex(b[0], b[1], b[2], _fn[0], _fn[1], _fn[2], cb[0], cb[1], cb[2], flat ? 0 : lavaEmis(kb));
+              lg.pushVertex(c[0], c[1], c[2], _fn[0], _fn[1], _fn[2], cc[0], cc[1], cc[2], flat ? 0 : lavaEmis(kc));
             };
             if (Math.abs(h00 - h11) <= Math.abs(h10 - h01)) {
               lava3(p00, p01, p11, k00, k01, k11);
@@ -1863,9 +1901,16 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         if (kind === 'cliff' && !hiPad && hiTile.terrain !== 'sand' && drop >= 0.85 && hash01(hiTile.x * 5 + side.length, hiTile.y, 350) < (loWater ? 0.44 : 0.28)) {
           emitCliffOutcrop(p0, p1, hiA, hiB, loA, loB, facing, hiTile.x * 5 + side.length, hiTile.y, loWater);
         }
+        // Sand bank: continue the beach's own colour down to the water (see BeachLip)
+        let beach: BeachLip | null = null;
+        if (kind === 'bank' && isGrassyGround(hiTile)) {
+          const c0 = vertexColor(p0[0], p0[1]), c1 = vertexColor(p1[0], p1[1]);
+          beach = { batch: g, colorAt: (x, z) => mix(c0, c1, side === 'E' ? z - p0[1] : x - p0[0]) };
+        }
+
         if (!hasMasonry) {
           const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) && hiTile.terrain !== 'sand' ? seasonGrass(C.fertile, season, 0, snowy) : null;
-          emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip);
+          emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip, beach);
           return;
         }
 
@@ -1877,7 +1922,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         addNeighborOverhang(blocks, tiles[ty + p1dy]?.[tx + p1dx], false, edgeAxis, edgeCoord);
         addNeighborOverhang(blocks, tiles[ny + p1dy]?.[nx + p1dx], false, edgeAxis, edgeCoord);
 
-        emitClippedWall(blocks, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y);
+        emitClippedWall(blocks, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, beach);
       };
       if (tx + 1 < N) edgeX(tx + 1, ty, 'E');
       if (ty + 1 < N) edgeX(tx, ty + 1, 'S');

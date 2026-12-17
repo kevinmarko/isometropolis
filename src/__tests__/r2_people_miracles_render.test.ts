@@ -353,7 +353,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
         stateTimer: 0,
       });
     }
-    // Also spawn a villager inside open drawbridge (25.5, 25.5) -> must be suppressed
+    // Also spawn a villager on an open drawbridge (25.5, 25.5) -> stays visible, not suppressed
     world.spawnUnit({
       role: 'villager',
       civId: 1,
@@ -384,8 +384,8 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       const im = scene.getObjectByName(meshName) as THREE.InstancedMesh;
       expect(im.count, `${meshName} emitted`).toBeGreaterThan(0);
     }
-    // Open drawbridge villager was skipped -> only 1 villager emitted
-    expect(pedMesh.count).toBe(1);
+    // The villager on the open drawbridge is drawn too (people do not vanish when a span rises)
+    expect(pedMesh.count).toBe(2);
 
     // cullR = 0 clears all active instances
     dyn.update(world, 0.016, 3.5, 0.38, new THREE.Vector3(25, 0, 26), 0, 0.0);

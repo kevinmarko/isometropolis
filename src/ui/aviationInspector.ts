@@ -7,7 +7,7 @@ import {
   airportTechDemandMult,
   findComplexForTile,
   isAviationPiece,
-  nextTierAdvice,
+  airportProblems,
 } from '../sim/aviation.ts';
 import type { Tile } from '../types.ts';
 
@@ -32,21 +32,23 @@ export function aviationInspectorHtml(tiles: Tile[][], tile: Tile): string {
     const hint =
       tile.structure === 'airfield'
         ? 'Waiting for its first survey.'
-        : 'Not part of an airport yet. Move it so it touches an Airfield (or is one tile away).';
+        : 'Not part of an airport yet. Build an Airfield next to it (touching or one tile away), or build this again beside your Airfield.';
     return `<div class="insp-upgrade"><div class="insp-k"><strong>${name}</strong> — ${escHtml(hint)}</div></div>`;
   }
   const label = AIRPORT_TIER_LABELS[c.tier];
-  const advice = nextTierAdvice(c);
+  const { broken, advice } = airportProblems(c);
+  const status = c.tier > 0 ? `part of: <strong>${escHtml(label)}</strong> (tier ${c.tier} of 3)` : 'part of an airport that is not open yet (tier 0 of 3)';
   const techPct = Math.round((airportTechDemandMult(c.tier) - 1) * 100);
-  const counts = `Tower ${c.towers} · Terminals ${c.terminals} · Hangars ${c.hangars} · Jet bridges ${c.jetBridges}`;
+  const counts = `Working: Tower ${c.towers} · Terminals ${c.terminals} · Hangars ${c.hangars} · Jet bridges ${c.jetBridges}`;
   const effect =
     c.tier > 0
       ? `Brings visitors by air and lifts office and tech growth by ${techPct}%. Homes within 3 tiles of the runway are a little less happy (noise).`
       : 'Not operating, so no planes, visitors or business boost yet.';
   return `<div class="insp-upgrade">
-    <div class="insp-k"><strong>${name}</strong> — part of: <strong>${escHtml(label)}</strong> (tier ${c.tier} of 3)</div>
+    <div class="insp-k"><strong>${name}</strong> — ${status}</div>
     <div class="insp-k">${escHtml(counts)}</div>
     <div class="insp-k">${escHtml(effect)}</div>
+    ${broken.map((b) => `<div class="insp-k">⚠️ ${escHtml(b)}</div>`).join('')}
     ${advice ? `<div class="insp-k">Next: ${escHtml(advice)}</div>` : ''}
   </div>`;
 }

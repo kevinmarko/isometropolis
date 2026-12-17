@@ -27,7 +27,7 @@ This replaces the lamp-pool and headlight notes above. Streets were unreadable a
 falloff, the night grade pushed dim amber light toward blue, and car light dots were under a pixel. Now: wider pools
 with a soft skirt, dim amber stays amber at night, one faint wash quad per powered street tile
 (`render3d/streetGlow.ts`, one draw call), headlight cones and tail glow per road vehicle
-(`dynamic/headlightPools.ts`, one draw call). Day is unchanged. Not checked by eye: low quality, rain or snow at night.
+(`dynamic/headlightPools.ts`, one draw call). Day is unchanged. Checked by eye after the round-bloom fix (2026-12-13, `captures/fu3/G/`): low quality (no bloom pass at all, so no halo squares; cheaper than medium/high), rain and snow at night, and a classic `regional_airport` in snowy Winter all look right; no code change was needed.
 
 ## Round bloom halos (follow-up fix)
 Tiny bright lights (bridge cable and hanger LEDs, harbour buoy lamps) used to show a faint hard SQUARE glow at night.

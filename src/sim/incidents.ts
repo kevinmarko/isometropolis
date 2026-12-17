@@ -86,6 +86,12 @@ const MAX_RESPONDERS_PER_ROLE = 6;
 const RESPONDERS_PER_STATION = 2;
 /** How often (real seconds) the dispatcher looks at unanswered incidents. */
 const DISPATCH_INTERVAL_SEC = 0.4;
+/**
+ * [review-fix] D: a unit released from an incident because it could not get there (no street route and driving straight
+ * stalls, an open drawbridge that stayed open, or the call timer ran out) is not sent to that incident again for this
+ * long (seconds of the dispatcher's clock). Another unit, or the same one after the cooldown, may still try.
+ */
+export const UNREACHABLE_COOLDOWN_SEC = 30;
 
 export type EmergencyRole = Extract<UnitRole, 'fire_engine' | 'police_car'>
   // [feat-budget-emergency]
@@ -112,6 +118,10 @@ interface IncidentRuntime {
   hazardRow: number;
   nextHazardTick: Record<CivicHazardKind, number>;
   // [/feat-budget-emergency]
+  /** [review-fix] Dispatcher clock (seconds, advanced by stepIncidentsRealtime). */
+  clockSec: number;
+  /** [review-fix] incident id -> (unit id -> clock time until which that unit is not re-sent). Transient, never saved. */
+  giveUps: Map<number, Map<number, number>>;
 }
 
 const RUNTIME = new WeakMap<object, IncidentRuntime>();
@@ -129,6 +139,8 @@ function runtimeOf(ctx: WorldContext): IncidentRuntime {
       hazardRow: 0,
       nextHazardTick: { blackout: 0, flood: 0, medical: 0 },
       // [/feat-budget-emergency]
+      clockSec: 0,
+      giveUps: new Map(),
     };
     RUNTIME.set(ctx, rt);
   }
@@ -457,6 +469,33 @@ export function hasStationFor(ctx: WorldContext, kind: IncidentKind): boolean {
   return (kind === 'fire' ? s.fire : s.police).length > 0;
 }
 
+/** [review-fix] Remembers that unit `unitId` gave up on incident `incId` (it will not be re-sent for the cooldown). */
+function noteGiveUp(rt: IncidentRuntime, incId: number, unitId: number): void {
+  let m = rt.giveUps.get(incId);
+  if (!m) {
+    m = new Map();
+    rt.giveUps.set(incId, m);
+  }
+  m.set(unitId, rt.clockSec + UNREACHABLE_COOLDOWN_SEC);
+}
+
+function onGiveUpCooldown(rt: IncidentRuntime, incId: number, unitId: number): boolean {
+  const until = rt.giveUps.get(incId)?.get(unitId);
+  if (until === undefined) return false;
+  if (rt.clockSec >= until) {
+    const m = rt.giveUps.get(incId)!;
+    m.delete(unitId);
+    if (m.size === 0) rt.giveUps.delete(incId);
+    return false;
+  }
+  return true;
+}
+
+/** True while `unitId` may not be sent to incident `incId` because it gave up on it (tests and debugging). */
+export function isOnGiveUpCooldown(ctx: WorldContext, incId: number, unitId: number): boolean {
+  return onGiveUpCooldown(runtimeOf(ctx), incId, unitId);
+}
+
 function assignResponder(ctx: WorldContext, inc: CityIncident, u: UnitAgent): void {
   const ap = approachPoint(ctx, inc, u.x, u.y);
   clearStreetRoute(u); // [review-fix] a fresh call plans a fresh street route
@@ -483,11 +522,13 @@ function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
   let best: UnitAgent | null = null;
   let bestD = DISPATCH_RANGE;
   let fleet = 0;
+  const rt = runtimeOf(ctx); // [review-fix]
   for (const u of ctx.units) {
     if (u.role !== role || u.civId !== inc.civId || u.hp <= 0) continue;
     fleet++;
     if (u.orderTargetId !== undefined) continue;
     if (isHeld(ctx, u.id)) continue;
+    if (onGiveUpCooldown(rt, inc.id, u.id)) continue; // [review-fix] it could not reach this one a moment ago
     const d = Math.hypot(u.x - cx, u.y - cy);
     if (d < bestD) {
       bestD = d;
@@ -551,6 +592,7 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
   const incs = ctx.incidents;
   if (!incs || incs.length === 0 || dt <= 0) return;
   const rt = runtimeOf(ctx);
+  rt.clockSec += dt; // [review-fix]
   rt.dispatchClock += dt;
   const dispatchNow = rt.dispatchClock >= DISPATCH_INTERVAL_SEC;
   if (dispatchNow) rt.dispatchClock = 0;
@@ -563,7 +605,10 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
         if (held && held.hp > 0 && held.orderTargetId === undefined) held.state = 'return';
         inc.holdingResponderId = undefined;
       }
-      if (inc.resolvedSec >= INCIDENT_RESOLVED_LINGER_SEC) incs.splice(i, 1);
+      if (inc.resolvedSec >= INCIDENT_RESOLVED_LINGER_SEC) {
+        incs.splice(i, 1);
+        rt.giveUps.delete(inc.id); // [review-fix]
+      }
       continue;
     }
     if (inc.responderId !== undefined) {
@@ -573,7 +618,8 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
         if (inc.phase === 'on_scene') inc.phase = 'active';
       } else if (u.stateTimer <= 0 && inc.phase !== 'on_scene') {
         // Could not get there in time, or the street follower (sim/responderPath.ts) found no way: give up and let
-        // another unit try.
+        // another unit try (not this one again for UNREACHABLE_COOLDOWN_SEC).
+        noteGiveUp(rt, inc.id, u.id); // [review-fix]
         u.orderTargetId = undefined;
         u.orderX = undefined;
         u.orderY = undefined;
@@ -903,7 +949,10 @@ function stepFireSupport(ctx: WorldContext, inc: CityIncident): void {
   if (inc.phase === 'resolved') return;
   if (inc.supportId !== undefined) {
     const u = ctx.units.find((o) => o.id === inc.supportId);
-    if (!u || u.hp <= 0 || u.orderTargetId !== inc.id || (u.stateTimer <= 0 && u.state !== 'work')) releaseSupport(ctx, inc);
+    if (!u || u.hp <= 0 || u.orderTargetId !== inc.id || (u.stateTimer <= 0 && u.state !== 'work')) {
+      if (u && u.hp > 0 && u.orderTargetId === inc.id) noteGiveUp(runtimeOf(ctx), inc.id, u.id); // [review-fix]
+      releaseSupport(ctx, inc);
+    }
     return;
   }
   if (inc.severity < 2) return;
@@ -918,6 +967,7 @@ function stepFireSupport(ctx: WorldContext, inc: CityIncident): void {
     if (u.role !== 'medic_cart' || u.civId !== inc.civId || u.hp <= 0) continue;
     fleet++;
     if (u.orderTargetId !== undefined || isHeld(ctx, u.id)) continue;
+    if (onGiveUpCooldown(runtimeOf(ctx), inc.id, u.id)) continue; // [review-fix]
     const d = Math.hypot(u.x - cx, u.y - cy);
     if (d < bestD) {
       bestD = d;

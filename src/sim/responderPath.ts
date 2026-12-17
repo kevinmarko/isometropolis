@@ -13,8 +13,16 @@
  * Following a route allocates nothing. Routes live in a WeakMap keyed by the unit object, so they are never saved and
  * die with the unit; a load starts with no routes and the first frame plans again.
  *
+ * Open drawbridges ([review-fix] D): a drawbridge is a street tile whether it is open or closed (`isRoadPassable`), so a
+ * route may cross one. An open bridge ahead is not a stall: the unit drives to the tile before it and waits there
+ * (`isWaitingForBridge`), up to `BRIDGE_WAIT_MAX_SEC`, without using up its replans. The bridge opens only while a ship
+ * is within about 2 tiles, so it normally closes again within a few seconds. If it is still open after the wait the
+ * route is planned once more with open bridges counted as cut (another street, if there is one); with none the goal is
+ * given up as unreachable.
+ *
  * Deterministic: no randomness; ties go to the first tile in scan / queue order.
  */
+import { mustStopForDrawbridge } from '../render3d/dynamic/drawbridgeState.ts';
 import { MAP_SIZE, type Tile, type UnitAgent } from '../types.ts';
 import { isRoadPassable } from './maritime.ts';
 
@@ -28,6 +36,15 @@ export const MAX_ROUTE_REPLANS = 4;
 const POINT_REACHED = 0.15;
 /** Progress (tiles) that resets the stuck clock. */
 const PROGRESS_EPS = 0.2;
+/**
+ * [review-fix] Longest a responder waits at one open drawbridge (seconds of the frame clock it drives on). A bridge opens
+ * while a ship is within ~2 tiles of it; a ship crosses that in about 3 to 6 s, so this is one full cycle plus a margin.
+ */
+export const BRIDGE_WAIT_MAX_SEC = 14;
+
+function isOpenBridge(t: Tile | undefined): boolean {
+  return t !== undefined && t.structure === 'drawbridge' && t.drawbridgeOpen === true;
+}
 
 /**
  * Outcome of one frame of `driveAlongStreets`: still driving ('moving'), at the end of the street route (the caller
@@ -62,6 +79,10 @@ interface StreetRoute {
   bestD: number;
   stuckSec: number;
   replans: number;
+  /** [review-fix] Seconds spent waiting at the current open drawbridge (0 when none is in the way). */
+  waitSec: number;
+  /** [review-fix] True during a frame the unit held still at an open drawbridge. */
+  waiting: boolean;
 }
 
 const ROUTES = new WeakMap<UnitAgent, StreetRoute>();
@@ -99,18 +120,28 @@ export function planStreetRoute(
   tiles: Tile[][],
   fromX: number,
   fromY: number,
-  goal: Pick<StreetGoal, 'x' | 'y' | 'w' | 'h' | 'range'>
+  goal: Pick<StreetGoal, 'x' | 'y' | 'w' | 'h' | 'range'>,
+  opts?: { avoidOpenBridges?: boolean } // [review-fix] count an open drawbridge as cut (default: it is a street)
 ): Int32Array | null {
+  const avoidOpen = opts?.avoidOpenBridges === true;
   const fx = Math.floor(fromX);
   const fy = Math.floor(fromY);
   // Collect entry tiles, then sort them by cost (insertion sort; at most 81, stable so ties keep scan order).
   let nEntry = 0;
-  for (let y = fy - ROUTE_ENTRY_RADIUS; y <= fy + ROUTE_ENTRY_RADIUS; y++) {
+  // [review-fix] Avoiding open bridges (a unit already waiting beside one): it is on a street, so it enters right here.
+  // The wider entry search below would take a street tile across the channel, which it can only reach over the bridge.
+  const own = tiles[fy]?.[fx];
+  if (avoidOpen && own && isRoadPassable(own) && !isOpenBridge(own)) {
+    entryIdx[0] = fy * MAP_SIZE + fx;
+    entryCost[0] = 0;
+    nEntry = 1;
+  }
+  for (let y = fy - ROUTE_ENTRY_RADIUS; nEntry === 0 && y <= fy + ROUTE_ENTRY_RADIUS; y++) {
     if (y < 0 || y >= MAP_SIZE) continue;
     for (let x = fx - ROUTE_ENTRY_RADIUS; x <= fx + ROUTE_ENTRY_RADIUS; x++) {
       if (x < 0 || x >= MAP_SIZE) continue;
       const t = tiles[y]?.[x];
-      if (!t || !isRoadPassable(t)) continue;
+      if (!t || !isRoadPassable(t) || (avoidOpen && isOpenBridge(t))) continue;
       const cost = Math.round(Math.hypot(x + 0.5 - fromX, y + 0.5 - fromY));
       let k = nEntry++;
       while (k > 0 && entryCost[k - 1] > cost) {
@@ -175,7 +206,7 @@ export function planStreetRoute(
       const ni = ny * MAP_SIZE + nx;
       if (seen[ni] === gen) continue;
       const nt = tiles[ny]?.[nx];
-      if (!nt || !isRoadPassable(nt)) continue;
+      if (!nt || !isRoadPassable(nt) || (avoidOpen && isOpenBridge(nt))) continue;
       seen[ni] = gen;
       parent[ni] = cur;
       dist[ni] = nd;
@@ -196,6 +227,11 @@ export function clearStreetRoute(u: UnitAgent): void {
   ROUTES.delete(u);
 }
 
+/** [review-fix] True while the unit is holding still at an open drawbridge for it to close (as of its last drive frame). */
+export function isWaitingForBridge(u: UnitAgent): boolean {
+  return ROUTES.get(u)?.waiting === true;
+}
+
 /** The unit's current street route as tile indices, or null (tests and debugging). */
 export function peekStreetRoute(u: UnitAgent): Int32Array | null {
   return ROUTES.get(u)?.path ?? null;
@@ -203,16 +239,17 @@ export function peekStreetRoute(u: UnitAgent): Int32Array | null {
 
 const PLAN_GOAL = { x: 0, y: 0, w: 1, h: 1, range: 1 };
 
-function replan(r: StreetRoute, u: UnitAgent): void {
+function replan(r: StreetRoute, u: UnitAgent, avoidOpenBridges = false): void {
   PLAN_GOAL.x = r.gx;
   PLAN_GOAL.y = r.gy;
   PLAN_GOAL.w = r.gw;
   PLAN_GOAL.h = r.gh;
   PLAN_GOAL.range = r.range;
-  r.path = planStreetRoute(r.tiles, u.x, u.y, PLAN_GOAL);
+  r.path = planStreetRoute(r.tiles, u.x, u.y, PLAN_GOAL, avoidOpenBridges ? { avoidOpenBridges: true } : undefined);
   r.i = 0;
   r.bestD = Infinity;
   r.stuckSec = 0;
+  r.waitSec = 0;
 }
 
 /** True while every tile of the route from `from` on is still a road. */
@@ -241,6 +278,7 @@ export function driveAlongStreets(
   move: (u: UnitAgent, dt: number, speed: number) => boolean
 ): StreetStep {
   let r = ROUTES.get(u);
+  if (r) r.waiting = false; // [review-fix]
   if (
     !r ||
     r.tiles !== tiles ||
@@ -264,6 +302,8 @@ export function driveAlongStreets(
       bestD: Infinity,
       stuckSec: 0,
       replans: 0,
+      waitSec: 0,
+      waiting: false,
     };
     ROUTES.set(u, r);
     replan(r, u);
@@ -292,6 +332,54 @@ export function driveAlongStreets(
     while (j + 1 < path.length && path[j + 1] - path[j] === d0) j++;
   }
   if (!routeIntact(tiles, path, r.i, j)) return replanOrGiveUp(r, u);
+  // [review-fix] An open drawbridge on this run: drive to the tile before it, then wait for it to close.
+  const here = Math.floor(u.y) * MAP_SIZE + Math.floor(u.x);
+  let bk = -1;
+  const hx = here % MAP_SIZE;
+  const hy = (here - hx) / MAP_SIZE;
+  const hereTile = tiles[hy]?.[hx];
+  let onSpan = isOpenBridge(hereTile); // it opened under the unit: drive off rather than wait on the raised deck
+  // Only tiles beyond the unit count: the run still lists the ones it has already driven over.
+  const at = path.indexOf(here, Math.max(r.i - 1, 0));
+  for (let k = Math.max(r.i, at + 1, 1); k <= j; k++) {
+    const bc: number = path[k];
+    const bx = bc % MAP_SIZE;
+    const by = (bc - bx) / MAP_SIZE;
+    const bt = tiles[by]?.[bx];
+    if (!isOpenBridge(bt)) {
+      onSpan = false;
+    } else if (!onSpan || mustStopForDrawbridge(hereTile, hx, hy, bt, bx, by)) {
+      bk = k; // ahead of the unit, or the leaf ahead of one still on the fixed approach deck
+      break;
+    }
+  }
+  if (bk >= 0) {
+    const ac = path[bk - 1];
+    const ax = ac % MAP_SIZE;
+    const ay = (ac - ax) / MAP_SIZE;
+    u.tx = ax + 0.5;
+    u.ty = ay + 0.5;
+    if (Math.hypot(u.tx - u.x, u.ty - u.y) > POINT_REACHED) {
+      // Still on the way to the approach tile: an ordinary drive (moveUnit never overshoots its target).
+      move(u, dt, speed);
+      const da = Math.hypot(u.tx - u.x, u.ty - u.y);
+      if (da < r.bestD - PROGRESS_EPS) {
+        r.bestD = da;
+        r.stuckSec = 0;
+      } else if (da > POINT_REACHED) {
+        r.stuckSec += dt;
+        if (r.stuckSec >= ROUTE_STUCK_SEC) return replanOrGiveUp(r, u);
+      }
+      return 'moving';
+    }
+    r.waiting = true;
+    r.waitSec += dt;
+    r.bestD = Infinity;
+    r.stuckSec = 0;
+    if (r.waitSec >= BRIDGE_WAIT_MAX_SEC) return bridgeWaitExpired(r, u);
+    return 'moving';
+  }
+  r.waitSec = 0;
   const c = path[j];
   const cx = c % MAP_SIZE;
   const cy = (c - cx) / MAP_SIZE;
@@ -319,6 +407,19 @@ export function driveAlongStreets(
     if (r.stuckSec >= ROUTE_STUCK_SEC) return replanOrGiveUp(r, u);
   }
   return 'moving';
+}
+
+/** [review-fix] The bridge stayed open for the whole wait: try another street once, else give the goal up. */
+function bridgeWaitExpired(r: StreetRoute, u: UnitAgent): StreetStep {
+  r.replans++;
+  if (r.replans <= MAX_ROUTE_REPLANS) {
+    replan(r, u, true);
+    if (r.path) return 'moving';
+  }
+  r.path = null;
+  r.bestD = 0;
+  r.stuckSec = ROUTE_STUCK_SEC;
+  return 'unreachable';
 }
 
 function replanOrGiveUp(r: StreetRoute, u: UnitAgent): StreetStep {

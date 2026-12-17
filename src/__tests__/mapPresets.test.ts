@@ -11,6 +11,7 @@ import {
   SEA_MIN_TILES,
   isBuildableTile,
   isWaterTile,
+  getPresetLayout,
   labelRegions,
   nearestSea,
 } from '../sim/mapPresetLayouts.ts';
@@ -242,8 +243,9 @@ describe('map presets: the originals did not drift', () => {
     it(`${preset} was tuned on purpose: it no longer matches main, and is pinned to the tuned output`, () => {
       const tuned: Record<string, Record<number, string>> = {
         // [review-fix] re-pinned after islands were separated, harbours reshaped and the caldera rim rebuilt
-        archipelago_realms: { 2026: '88d49243', 7: 'ed1142d0' },
-        volcanic_caldera: { 2026: 'd022ab64', 7: '7b6e064e' },
+        // [review-fix] fu3/S: re-pinned again after gradeShore grew a thin patchy beach and a longer bank climb
+        archipelago_realms: { 2026: '48222b71', 7: 'fd2d7cfe' },
+        volcanic_caldera: { 2026: 'b54bd968', 7: '1ae17b5' },
       };
       for (const seed of [2026, 7]) {
         const fp = fingerprint(createWorldMap(preset, seed));
@@ -505,6 +507,56 @@ describe('map presets: review fixes', () => {
       });
       expect(seas[0]).toBeGreaterThanOrEqual(0);
       expect(new Set(seas).size).toBe(1);
+    }
+  });
+
+  // [review-fix] fu3/S: flat tan slabs at fjord heads and pale flat pads for delta ponds
+  it('Alpine Fjords: the bank round every fjord head is graded (no walls, no tan plateau of sand)', () => {
+    for (const seed of [SEED, 7, 99]) {
+      const m = map('alpine_fjord', seed);
+      const heads = getPresetLayout('alpine_fjord', seed)?.softSpots ?? [];
+      expect(heads.length).toBe(4);
+      for (const h of heads) {
+        let wall = 0;
+        let sand = 0;
+        let water = 0;
+        for (let dy = -9; dy <= 9; dy++) {
+          for (let dx = -9; dx <= 9; dx++) {
+            if (Math.hypot(dx, dy) > 9) continue;
+            const t = m.tiles[h.y + dy][h.x + dx];
+            if (t.elevation === 0) {
+              water++;
+              continue;
+            }
+            if (t.terrain === 'sand') sand++;
+            for (const [ox, oy] of [[1, 0], [0, 1]] as const) {
+              const n = m.tiles[h.y + dy + oy][h.x + dx + ox];
+              if (n.elevation >= 1 && Math.abs(n.elevation - t.elevation) >= 2) wall++;
+            }
+          }
+        }
+        expect(water).toBeGreaterThan(30); // the head really is water
+        expect(wall).toBeLessThanOrEqual(2);
+        expect(sand).toBeLessThanOrEqual(45); // a thin strand, not a sand plateau
+      }
+    }
+  });
+
+  it('River Delta: no puddles under 12 tiles, and every real pond has a deep core (it drew as a flat pale pad)', () => {
+    for (const seed of [SEED, 7, 99]) {
+      const m = map('river_delta', seed);
+      const water = labelRegions(m.tiles, isWaterTile);
+      const deep = water.sizes.map(() => 0);
+      for (let y = 0; y < MAP_SIZE; y++) {
+        for (let x = 0; x < MAP_SIZE; x++) {
+          const id = water.comp[y * MAP_SIZE + x];
+          if (id >= 0 && m.tiles[y][x].terrain === 'deep_water') deep[id]++;
+        }
+      }
+      water.sizes.forEach((n, id) => {
+        expect(n).toBeGreaterThanOrEqual(12);
+        if (n >= 20 && n < SEA_MIN_TILES) expect(deep[id]).toBeGreaterThanOrEqual(6);
+      });
     }
   });
 

@@ -9,6 +9,8 @@ import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { GeoBatch } from '../render3d/geoKit.ts';
 import { hash01 } from '../render3d/coords3d.ts';
 import { buildRoadsChunk } from '../render3d/roads3d.ts';
+import { emitBridgeTile } from '../render3d/roads/bridges.ts';
+import { getRoadDeckHeightAt } from '../render3d/roads/splines.ts';
 import type { ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import { resolveRideLotFrame, lotLocalToWorld } from '../render3d/buildings/ridePaths.ts';
 import { stratifiedIndex } from '../render3d/buildings/spatialVariety.ts';
@@ -17,7 +19,13 @@ import {
   drawbridgeKinematics,
   windSpeedFactor,
 } from '../render3d/dynamic/kineticInfra.ts';
-import { clearDrawbridgeLiftPhases, getDrawbridgeLiftPhase, isDrawbridgeBlocked } from '../render3d/dynamic/drawbridgeState.ts';
+import {
+  clearDrawbridgeLiftPhases,
+  getDrawbridgeLiftPhase,
+  isDrawbridgeBlocked,
+  mustStopForDrawbridge,
+  noteDrawbridgeVehicle,
+} from '../render3d/dynamic/drawbridgeState.ts';
 import type { DynamicEmitter } from '../render3d/dynamic/types.ts';
 import { MAP_SIZE, type StructureType, type Tile, type WeatherCell } from '../types.ts';
 
@@ -541,7 +549,7 @@ describe('KineticInfra3D smooth-lifting bascule drawbridges & bridges.ts integra
     expect(dynamicBatches.emissive.vertexCount).toBeGreaterThan(0);
   });
 
-  it('smoothly slews drawbridge gates & leaves on toggle, uses dedicated short/long pools at 1:1 scale, and guards T5-04 light dots', () => {
+  it('smoothly slews drawbridge gates & leaves on toggle, uses dedicated short/long pools, and guards T5-04 light dots', () => {
     const world = createEmptyWorld();
     // 1-tile drawbridge at (30, 30) -> 2 short leaves in kin-drawbridge-leaves
     world.tiles[30][30].terrain = 'water';
@@ -586,17 +594,23 @@ describe('KineticInfra3D smooth-lifting bascule drawbridges & bridges.ts integra
     expect(leafLongPool.count).toBe(2);
     expect(lights.length).toBe(0);
 
-    // Verify 1:1 un-distorted scale on both short and long leaf pools
+    // Leaves are never widened or thickened; along the road they stretch only enough to span a sloped seat
     const pTmp = new THREE.Vector3();
     const qTmp = new THREE.Quaternion();
     const sTmp = new THREE.Vector3();
     const mTmp = new THREE.Matrix4();
     leafPool.getMatrixAt(0, mTmp);
     mTmp.decompose(pTmp, qTmp, sTmp);
-    expect(sTmp.x).toBeCloseTo(1, 4);
+    expect(sTmp.x).toBeGreaterThanOrEqual(1);
+    expect(sTmp.x).toBeLessThan(1.4);
+    expect(sTmp.y).toBeCloseTo(1, 4);
+    expect(sTmp.z).toBeCloseTo(1, 4);
     leafLongPool.getMatrixAt(0, mTmp);
     mTmp.decompose(pTmp, qTmp, sTmp);
-    expect(sTmp.x).toBeCloseTo(1, 4);
+    expect(sTmp.x).toBeGreaterThanOrEqual(1);
+    expect(sTmp.x).toBeLessThan(1.4);
+    expect(sTmp.y).toBeCloseTo(1, 4);
+    expect(sTmp.z).toBeCloseTo(1, 4);
 
     const leafTipY = (idx: number): number => {
       const m = new THREE.Matrix4();
@@ -623,9 +637,17 @@ describe('KineticInfra3D smooth-lifting bascule drawbridges & bridges.ts integra
       expect(lx < 30 || lx > 31).toBe(true);
     }
 
-    // After another 2.5s (phase = 1.0), gates horizontal and short leaves fully lifted ~52°!
+    // After another 2.5s (phase = 1.0), gates horizontal and short leaves fully lifted (at least 52°)
     kin.update(world, 2.5, 3.0, 0.5, 33, 30, 50, emitter);
-    expect(leafTipY(0)).toBeGreaterThan(closedLeafY + 0.28);
+    const openLeafY = leafTipY(0);
+    const hingeToTip = (): number => {
+      const m = new THREE.Matrix4();
+      leafPool.getMatrixAt(0, m);
+      const d = new THREE.Vector3(0.38, 0, 0).applyMatrix4(m).sub(new THREE.Vector3(0, 0, 0).applyMatrix4(m));
+      return Math.asin(d.y / d.length());
+    };
+    expect(hingeToTip()).toBeGreaterThan((51 * Math.PI) / 180);
+    expect(openLeafY).toBeGreaterThan(closedLeafY + 0.1);
 
     // Unpowered drawbridge emits ZERO warning flasher lights!
     lights.length = 0;
@@ -638,14 +660,154 @@ describe('KineticInfra3D smooth-lifting bascule drawbridges & bridges.ts integra
     db1.drawbridgeOpen = false;
     kin.update(world, 1.0, 4.1, 0.5, 33, 30, 50, emitter); // phase ~0.58
     const loweringLeafY = leafTipY(0);
-    expect(loweringLeafY).toBeGreaterThan(closedLeafY + 0.05);
-    expect(loweringLeafY).toBeLessThan(closedLeafY + 0.28);
+    expect(loweringLeafY).toBeGreaterThan(closedLeafY + 0.01);
+    expect(loweringLeafY).toBeLessThan(openLeafY - 0.01);
 
     kin.update(world, 2.0, 6.1, 0.5, 33, 30, 50, emitter); // phase = 0
     expect(leafTipY(0)).toBeCloseTo(closedLeafY, 4);
     expect(gateTipY(0)).toBeCloseTo(openGateY, 3);
 
     kin.dispose();
+  });
+});
+
+describe('short drawbridge spans meet the road', () => {
+  // On a 1 or 2 tile crossing the deck climbs from the shore inside the leaf's own length. A level leaf at mid-span
+  // height left the whole bridge floating above the road, with cars driving underneath it.
+  for (const len of [1, 2]) {
+    it(`${len}-tile span: lowered leaves and aprons follow the road deck, raised leaves clear a hull`, () => {
+      const world = createEmptyWorld();
+      const x0 = 30;
+      const y = 30;
+      for (let x = x0; x < x0 + len; x++) {
+        world.tiles[y][x].terrain = 'water';
+        world.tiles[y][x].elevation = 0;
+        const db = placeStruct(world, x, y, 'drawbridge');
+        db.roadStyle = 'street';
+        db.roadDir = 2;
+        db.bridgeKind = 'drawbridge';
+        db.bridgeGroupId = 31;
+        db.drawbridgeOpen = false;
+      }
+      for (const x of [x0 - 1, x0 + len]) {
+        const road = placeStruct(world, x, y, 'road');
+        road.roadStyle = 'street';
+        road.roadDir = 2;
+      }
+      world.markAllRenderDirty();
+      const mesh = getTerrainMeshCache();
+      mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion, undefined, undefined, world.renderFullDirtyVersion);
+      const road = (x: number) => getRoadDeckHeightAt(mesh, world.tiles, x, y + 0.5);
+
+      const root = new THREE.Group();
+      const kin = new KineticInfra3D(root);
+      const { emitter } = makeMockEmitter();
+      kin.update(world, 0.016, 0.0, 0.5, x0, y, 50, emitter);
+      const pool = findPool(root, len === 1 ? 'kin-drawbridge-leaves' : 'kin-drawbridge-leaves-long');
+      const run = len === 1 ? 0.38 : 0.86;
+      const at = (i: number, localX: number): THREE.Vector3 => {
+        const m = new THREE.Matrix4();
+        pool.getMatrixAt(i, m);
+        return new THREE.Vector3(localX, 0, 0).applyMatrix4(m);
+      };
+      expect(pool.count).toBe(2);
+      const lowered: number[] = [];
+      for (let i = 0; i < pool.count; i++) {
+        for (let k = 0; k <= 4; k++) {
+          const p = at(i, (run * k) / 4);
+          expect(Math.abs(p.y - road(p.x))).toBeLessThan(0.08);
+        }
+        lowered.push(at(i, run).y);
+      }
+
+      const batches = {
+        solid: new GeoBatch(),
+        emissive: new GeoBatch(),
+        glass: new GeoBatch(),
+        metal: new GeoBatch(),
+        ground: new GeoBatch(),
+        water: new GeoBatch(),
+      };
+      for (let x = x0; x < x0 + len; x++) {
+        emitBridgeTile(
+          { state: world, tiles: world.tiles, mesh, x0: 16, y0: 16, x1: 48, y1: 48, season: 'Summer', dynamicDrawbridgeLeaves: true, batches },
+          x,
+          y,
+          world.tiles[y][x]
+        );
+      }
+      // The aprons start at road height at both ends of the crossing
+      for (const edge of [x0, x0 + len]) {
+        const { pos } = batches.ground;
+        const ys: number[] = [];
+        for (let i = 0; i < batches.ground.vertexCount; i++) {
+          if (Math.abs(pos[i * 3] - edge) < 0.01) ys.push(pos[i * 3 + 1]);
+        }
+        expect(ys.length).toBeGreaterThan(0);
+        for (const h of ys) expect(Math.abs(h - road(edge === x0 ? edge + 0.001 : edge - 0.001))).toBeLessThan(0.02);
+      }
+
+      // Fully raised: just in from the hinge the leaf is above where the lowered deck was
+      for (let x = x0; x < x0 + len; x++) world.tiles[y][x].drawbridgeOpen = true;
+      kin.update(world, 3.0, 3.0, 0.5, x0, y, 50, emitter);
+      for (let i = 0; i < pool.count; i++) {
+        const hinge = at(i, 0);
+        const tip = at(i, run);
+        const k = 0.1 / Math.abs(tip.x - hinge.x);
+        expect(hinge.y + (tip.y - hinge.y) * k).toBeGreaterThan(lowered[i] + 0.1);
+      }
+      kin.dispose();
+      clearDrawbridgeLiftPhases();
+    });
+  }
+});
+
+describe('canal drawbridge crossing', () => {
+  it('no canal bank stands proud of the road across the carriageway', () => {
+    const world = createEmptyWorld();
+    const x = 30;
+    const y = 30;
+    for (let cy = y - 2; cy <= y + 2; cy++) if (cy !== y) placeStruct(world, x, cy, 'canal');
+    const db = placeStruct(world, x, y, 'drawbridge');
+    db.underCanal = true;
+    db.roadStyle = 'street';
+    db.roadDir = 2;
+    db.bridgeKind = 'drawbridge';
+    db.bridgeGroupId = 32;
+    for (const rx of [x - 1, x + 1]) {
+      const road = placeStruct(world, rx, y, 'road');
+      road.roadStyle = 'street';
+      road.roadDir = 2;
+    }
+    world.markAllRenderDirty();
+    const mesh = getTerrainMeshCache();
+    mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion, undefined, undefined, world.renderFullDirtyVersion);
+    const batches = {
+      solid: new GeoBatch(),
+      emissive: new GeoBatch(),
+      glass: new GeoBatch(),
+      metal: new GeoBatch(),
+      ground: new GeoBatch(),
+      water: new GeoBatch(),
+    };
+    emitBridgeTile(
+      { state: world, tiles: world.tiles, mesh, x0: 16, y0: 16, x1: 48, y1: 48, season: 'Summer', dynamicDrawbridgeLeaves: true, batches },
+      x,
+      y,
+      db
+    );
+    for (const edge of [x, x + 1]) {
+      const limit = getRoadDeckHeightAt(mesh, world.tiles, edge === x ? x + 0.001 : x + 0.999, y + 0.5) + 0.01;
+      const { pos } = batches.solid;
+      let highest = -Infinity;
+      for (let i = 0; i < batches.solid.vertexCount; i++) {
+        const [vx, vy, vz] = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+        // the bank occupies the 0.12 strip inside each crossed edge; the middle of its end faces is what a car would hit
+        if (Math.abs(vx - edge) <= 0.121 && vz > y - 0.001 && vz < y + 1.001 && Math.abs(vz - y) < 0.01) highest = Math.max(highest, vy);
+      }
+      expect(highest).toBeGreaterThan(-Infinity);
+      expect(highest).toBeLessThanOrEqual(limit);
+    }
   });
 });
 
@@ -694,6 +856,49 @@ describe('KineticInfra3D published drawbridge lift phase', () => {
     }
     kin.dispose();
     expect(getDrawbridgeLiftPhase(50, 30)).toBeUndefined();
+  });
+
+  it('leaves wait, gates down, for a vehicle still on them, but not forever', () => {
+    const world = createEmptyWorld();
+    const span = buildSpan(world, 30, 30, 2, 42);
+    world.markAllRenderDirty();
+    const kin = new KineticInfra3D(new THREE.Group());
+    const { emitter } = makeMockEmitter();
+    kin.update(world, 0.1, 0, 0.5, 30, 30, 50, emitter);
+    span.forEach((t) => (t.drawbridgeOpen = true));
+    let time = 0;
+    const run = (seconds: number, carOnLeaf: boolean): number => {
+      for (let i = 0; i < Math.round(seconds * 10); i++) {
+        if (carOnLeaf) noteDrawbridgeVehicle(30, 30);
+        time += 0.1;
+        kin.update(world, 0.1, time, 0.5, 30, 30, 50, emitter);
+      }
+      return getDrawbridgeLiftPhase(31, 30)!; // the other leaf waits with it
+    };
+    expect(run(1.5, true)).toBeCloseTo(0.25, 5);
+    expect(run(0.5, false)).toBeGreaterThan(0.4); // it drove off: up they go
+
+    // A car that never leaves holds them only a few seconds
+    span.forEach((t) => (t.drawbridgeOpen = false));
+    run(5, false);
+    span.forEach((t) => (t.drawbridgeOpen = true));
+    expect(run(7, true)).toBe(1);
+    kin.dispose();
+  });
+
+  it('publishes which tile of a span holds the leaves', () => {
+    const world = createEmptyWorld();
+    const span = buildSpan(world, 30, 30, 3, 41);
+    world.markAllRenderDirty();
+    const kin = new KineticInfra3D(new THREE.Group());
+    const { emitter } = makeMockEmitter();
+    span.forEach((t) => (t.drawbridgeOpen = true));
+    kin.update(world, 3.0, 3.0, 0.5, 30, 30, 50, emitter);
+    const stop = (from: number, to: number) => mustStopForDrawbridge(span[from], 30 + from, 30, span[to], 30 + to, 30);
+    expect(stop(0, 1)).toBe(true);
+    expect(stop(2, 1)).toBe(true);
+    expect(stop(1, 2)).toBe(false);
+    kin.dispose();
   });
 
   it('still slews and publishes phase for drawbridges outside the cull radius', () => {

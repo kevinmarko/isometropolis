@@ -42,6 +42,12 @@ const C = {
 /** [review-fix] Steady-glow tags (2 + glow level) of the gantry sign face and its legend rows. */
 export const SIGN_FACE_E = 2.32;
 export const SIGN_TEXT_E = 2.9;
+/**
+ * Steady-glow tag of the lamp heads under the gantry beam. Was 2.75 (glow 0.75) when the sign face was 2.5; the face
+ * went to 2.32, so the lamps (and the warm-tinted bloom they cast over the sign) come down the same ~0.65x to 0.48.
+ * Stays in the 2.3..3 steady band the gantry tests expect.
+ */
+export const GANTRY_LAMP_E = 2.48;
 
 /** A gantry stands on every GANTRY_SPACING-th tile of a straight run (offset per lane so parallel runs stagger). */
 export const GANTRY_SPACING = 7;
@@ -230,7 +236,7 @@ export function emitGantryGeometry(ctx: ChunkBuildContext, site: GantrySite, bas
   const lamps = site.kind === 'viaduct' ? 5 : 3;
   for (let i = 0; i < lamps; i++) {
     const lat = ((i + 0.5) / lamps - 0.5) * (2 * postLat - 0.16);
-    box(gE, lat, baseY + H - 0.046, 0.06, 0.014, 0.05, powered ? C.lampCool : C.lampOff, powered ? { e: 2.75 } : {});
+    box(gE, lat, baseY + H - 0.046, 0.06, 0.014, 0.05, powered ? C.lampCool : C.lampOff, powered ? { e: GANTRY_LAMP_E } : {});
   }
 }
 

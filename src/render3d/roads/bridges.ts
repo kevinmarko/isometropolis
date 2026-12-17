@@ -21,6 +21,7 @@ import { emitCatenaryPortal, emitClampedBallast, emitDoubleTrackAlong } from './
 import { WATER_Y, groundHeightAt, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
 import { type DeckFrame, buildDeckFrames, emitSlopedBoxSoffit } from './elevated.ts';
+import { DRAWBRIDGE_HINGE_U, drawbridgeLeafRun, drawbridgeLeafSeat } from '../dynamic/drawbridgeState.ts';
 import { ledTag } from '../infraLights.ts'; // [feat-infra-lighting]
 import {
   type BridgeSpanInfo,
@@ -714,7 +715,7 @@ function emitWoodenTrestleTile(ctx: ChunkBuildContext, tx: number, ty: number): 
   }
 }
 
-function emitCanalChannelUnderBridge(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
+function emitCanalChannelUnderBridge(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile, roadAxis?: 'EW' | 'NS'): void {
   const { tiles } = ctx;
   const gSolid = ctx.batches.solid;
   const gGlass = ctx.batches.glass;
@@ -727,10 +728,15 @@ function emitCanalChannelUnderBridge(ctx: ChunkBuildContext, tx: number, ty: num
   const m = topo.canalMask;
   const wallTop = baseY + 0.055;
   const wallBot = baseY - 0.15;
-  if ((m & 1) === 0) gSolid.box(cx, wallBot, ty + 0.06, 1.0, wallTop - wallBot, 0.12, C.canalStone, { top: C.canalCoping });
-  if ((m & 4) === 0) gSolid.box(cx, wallBot, ty + 0.94, 1.0, wallTop - wallBot, 0.12, C.canalStone, { top: C.canalCoping });
-  if ((m & 8) === 0) gSolid.box(tx + 0.06, wallBot, cz, 0.12, wallTop - wallBot, 1.0, C.canalStone, { top: C.canalCoping });
-  if ((m & 2) === 0) gSolid.box(tx + 0.94, wallBot, cz, 0.12, wallTop - wallBot, 1.0, C.canalStone, { top: C.canalCoping });
+  // A bank the road crosses would stand proud of the deck as a kerb across both lanes (the road meets the tile edge at
+  // ground level), so it is sunk under the road. The drawbridge's tower plinths close the corners.
+  const bank = (bx: number, bz: number, sx: number, sz: number, crossed: boolean): void => {
+    gSolid.box(bx, wallBot, bz, sx, (crossed ? baseY + 0.004 : wallTop) - wallBot, sz, C.canalStone, { top: C.canalCoping });
+  };
+  if ((m & 1) === 0) bank(cx, ty + 0.06, 1.0, 0.12, roadAxis === 'NS');
+  if ((m & 4) === 0) bank(cx, ty + 0.94, 1.0, 0.12, roadAxis === 'NS');
+  if ((m & 8) === 0) bank(tx + 0.06, cz, 0.12, 1.0, roadAxis === 'EW');
+  if ((m & 2) === 0) bank(tx + 0.94, cz, 0.12, 1.0, roadAxis === 'EW');
 }
 
 function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
@@ -751,7 +757,7 @@ function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
 
   // If placed on dry land/canal (elevation > 0), emit recessed canal water & bank walls under the drawbridge
   if (t.structure === 'drawbridge' && t.elevation > 0) {
-    emitCanalChannelUnderBridge(ctx, tx, ty, t);
+    emitCanalChannelUnderBridge(ctx, tx, ty, t, info.axis);
   }
 
   // Twin stone/masonry operator towers on piers at outer span ends (mirrored on both ends for 1-tile drawbridge)
@@ -799,28 +805,19 @@ function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
   if (ctx.dynamicDrawbridgeLeaves && leafSides.length > 0) {
     const apronAsphalt = rgb('#495059');
     const isEW = info.axis === 'EW';
+    const deckYAt = (u: number): number =>
+      getBridgeDeckHeightWithInfo(ctx.mesh, tiles, tx, ty, isEW ? 0.5 + u : 0.5, isEW ? 0.5 : 0.5 + u, info);
     for (const s of leafSides) {
-      const uMid = -0.44 * s;
-      const ax = isEW ? cx + uMid : cx;
-      const az = isEW ? cz : cz + uMid;
-      // Solid abutment soffit box strictly inside pier inner faces (±0.38)
-      gSolid.box(ax, deckY - 0.044, az, isEW ? 0.12 : 0.74, 0.042, isEW ? 0.74 : 0.12, C.steelDark, {
-        top: C.steelMid,
-      });
-      // Matte asphalt approach apron matching surfaceRoads.ts (#495059)
-      gGround.box(ax, deckY - 0.002, az, isEW ? 0.12 : 0.64, 0.006, isEW ? 0.64 : 0.12, apronAsphalt, {
-        top: apronAsphalt,
-        sides: C.steelMid,
-        noBottom: true,
-      });
-      // Raised steel/stone curb shoulders supporting traffic barrier pedestals at lat = ±0.345
+      // Fixed approach apron from the tile edge to the hinge, sloped to meet the road on short bridges
+      const seat = drawbridgeLeafSeat(deckYAt, s, drawbridgeLeafRun(leafSides.length));
+      const at = (u: number, y: number): V3 => (isEW ? [cx + u, y, cz] : [cx, y, cz + u]);
+      const apron = [at(-0.5 * s, seat.edgeY), at(-DRAWBRIDGE_HINGE_U * s, seat.hingeY)];
+      emitSlopedBoxSoffit(gSolid, apron, 0.74, 0.044, C.steelDark, -0.002);
+      // Matte asphalt matching surfaceRoads.ts (#495059)
+      gGround.ribbon(apron, 0.64, apronAsphalt, 0.004);
+      // Raised steel/stone curb shoulders supporting traffic barrier pedestals at lat = +-0.345
       for (const sg of [-1, 1]) {
-        const kx = isEW ? ax : cx + sg * 0.345;
-        const kz = isEW ? cz + sg * 0.345 : az;
-        gSolid.box(kx, deckY - 0.002, kz, isEW ? 0.12 : 0.05, 0.022, isEW ? 0.05 : 0.12, C.steelMid, {
-          top: C.steelLight,
-          noBottom: true,
-        });
+        emitSlopedCurb(gSolid, apron, sg * 0.345, 0.02, -0.002, 0.05, C.steelMid, C.steelLight);
       }
     }
     return;
@@ -2024,8 +2021,10 @@ function emitCableStayedTile(ctx: ChunkBuildContext, tx: number, ty: number, isR
       const lz = tb.z + f.nz * side * legOff;
       const footX = tb.x + f.nx * side * (legOff * 0.62);
       const footZ = tb.z + f.nz * side * (legOff * 0.62);
-      // Below deck: splayed concrete pier leg
-      emitStrut3D(gSolid, [footX, baseY + 0.18, footZ], [lx, tb.y, lz], 0.12, C.stayShade);
+      // Below deck: splayed concrete pier leg. Radius 0.116, not 0.12: the tower sits at a multiple of 0.04 of a tile
+      // (TWIN_TOWER_FRAC 0.24 * span), so a 0.12 leg put its side face exactly on the tile seam, coplanar with the deck
+      // curb end cap there (spans of 12 and 13 tiles).
+      emitStrut3D(gSolid, [footX, baseY + 0.18, footZ], [lx, tb.y, lz], 0.116, C.stayShade);
       // Above deck to diamond knee: sweeping inward A-frame leg
       const kneeX = tb.x + f.nx * side * (legOff * 0.24);
       const kneeZ = tb.z + f.nz * side * (legOff * 0.24);

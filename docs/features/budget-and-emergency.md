@@ -40,15 +40,23 @@ wave), cut from `main` at 608302d.
     40 %, shops 30 %, factories 30 %): exactly 1 at 9 % (default pace unchanged), +-2 % per point. Above 9 % the
     auto-builder also skips some housing turns (`taxHousingTurn`, `TAX_HOUSING_CFG.skipPerPoint` 3.5 % a point, 16 %:
     about 75 % of turns), the same rule for AI civs. Below 9 % (player only, past a 1.5-point dead zone of the
-    growth-weighted rate, so a cut on shops or factories alone changes nothing here) the auto-builder adds a mine before
-    its next home while stone is under 22 (`taxWantsStoneMine`; up to 2 mines at homes 4 %, 3 at all three 4 %), and on
+    growth-weighted rate, so a cut on shops or factories alone changes nothing here) the auto-builder may add a third
+    mine before its next home while stone is under 22 (`taxWantsStoneMine` / `playerStoneMineCap`: 3 at all three 4 %;
+    at every rate, 9 % included, it holds 2 while stone is short), and on
     some plans a new home does not use up the plan, so one more non-housing building goes up (`taxExtraBuildTurn`;
     homes 4 %: 30 % of plans, all three 4 %: every plan). Why: a low-tax city fills its homes faster, so its one build
     a plan went to homes, the stone makers never got a turn, stone ran out and the builder fell back to small
     townhouses. Measured (8 seeds, 4 pace years, solo `living_pantheon`, auto-build on; the scratch scripts were not
     kept in the repo; mean end population vs 9 %): all three at 4 % +10 % (bigger on 7/8 seeds, tax income about 55 %
     of 9 %), homes alone at 4 % +10 % (8/8), shops alone -3 %, factories alone -6 %, all three at 13 % -12 %, at
-    16 % -28 % (8/8 smaller).
+    16 % -28 % (8/8 smaller). Since the second-mine rule (`tools/taxSweep.ts`, same 8 seeds): 9 % mean 3866 -> 4045
+    people, worst seed 3379 -> 3793; all three at 4 % +5 % (7/8, income 53 %), homes alone at 4 % +5 % (8/8, 68 %),
+    shops alone -1 % (income 89 %), factories alone -5 % (84 %), 13 % -16 %, 16 % -32 % (8/8 smaller). A cut on shops
+    or factories alone is a jobs and income lever, not a growth lever, and the panel says so (`taxBusinessOnlyCut`):
+    the population sits on its housing cap, and shop and factory demand is already at its ceiling (98) with about 7
+    workers per job. Later (2026-12-14): the factories-only shortfall was an Ecologist approval penalty on the low
+    rate itself (`getTaxFactionDeltas`), now removed; factories alone at 4 % ends -1.5 % (noise) and all three at
+    4 % +17 % (8 seeds).
 - **Service funding** fold: six sliders 0-150 %: Schools, Transit, Police, Fire, Health, Parks, each with its building
     count, its monthly cost and a "what this does" line (`fundingSliderLine`);
   - **Loans and bonds** fold: four Megaproject Bonds (Grand Works, Stadium, Theme Park, Airport) with their terms. Each
@@ -65,7 +73,9 @@ wave), cut from `main` at 608302d.
     (1 - work rate) x 8 s when below 1, and 1 / 2 / 3 responders per station below 50 % / normal / at 120 %+.
     Responders drive a street route planned once at dispatch (`src/sim/responderPath.ts`; also on the way home), so a
     dead end of the grid no longer parks them; with no street connection they drive straight and are released if that
-    stalls, and on scene is judged against the building footprint;
+    stalls, and on scene is judged against the building footprint. An open drawbridge ahead is waited out at the tile
+    before it (up to 14 s, shown as idle, no replans used); if it stays open the unit tries another street once, else is
+    released, and the dispatcher does not re-send a unit that gave up on a call for 30 s (`UNREACHABLE_COOLDOWN_SEC`);
   - happiness: Safety (police and fire, each half), Health, Green space (parks) and Commute (transit) needs move with the
     sliders, scaled by `serviceNeedCoverage` for the buildings (lines) the city has: no buildings, no bonus and no
     penalty;

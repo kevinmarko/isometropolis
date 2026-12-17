@@ -37,6 +37,7 @@ import { VENUE_BUILDERS } from '../../src/render3d/buildings/venues.ts';
 import { BUSINESS_BUILDERS } from '../../src/render3d/buildings/businesses.ts';
 import { PARK_ATTRACTION_BUILDERS } from '../../src/render3d/buildings/parksAndAttractions.ts';
 import { TOURISM_TRANSPORT_BUILDERS } from '../../src/render3d/buildings/tourismTransport.ts';
+import { AVIATION_BUILDERS } from '../../src/render3d/buildings/aviationBuildings.ts';
 import { stratifiedIndex } from '../../src/render3d/buildings/spatialVariety.ts';
 import { setCivicVariantOverride } from '../../src/render3d/buildings/civicKit.ts';
 import { buildGasPeaker, buildSolarFarm, buildWindFarm } from '../../src/render3d/buildings/powerVariants.ts';
@@ -80,6 +81,7 @@ const BASE: Record<string, LotFn> = {
   ...BUSINESS_BUILDERS,
   ...PARK_ATTRACTION_BUILDERS,
   ...TOURISM_TRANSPORT_BUILDERS,
+  ...AVIATION_BUILDERS,
 };
 const TABLE_FILES: [Record<string, unknown>, string][] = [
   [MODULAR_BUILDERS, 'modular.ts'],
@@ -93,6 +95,7 @@ const TABLE_FILES: [Record<string, unknown>, string][] = [
   [BUSINESS_BUILDERS, 'businesses.ts'],
   [PARK_ATTRACTION_BUILDERS, 'parksAndAttractions.ts'],
   [TOURISM_TRANSPORT_BUILDERS, 'tourismTransport.ts'],
+  [AVIATION_BUILDERS, 'aviationBuildings.ts'],
 ];
 
 /** Structures whose designs expect open water on the lot's front side. */
@@ -311,6 +314,9 @@ function include(m: Measure, u: number, v: number): void {
 }
 
 /** Triangle counts, a geometry hash and the bounds of design `d`, from the game's own chunk builders. */
+/** Season the designs are measured (and enumerated, for de-duplication) in; set before the first list() / renderSheet(). */
+let measureSeason: 'Summer' | 'Winter' = 'Summer';
+
 function measure(d: Design): Measure {
   const o = place(d);
   syncTerrain();
@@ -319,7 +325,7 @@ function measure(d: Design): Measure {
   const cy = Math.floor(o.y / CHUNK) * CHUNK;
   const ctx: ChunkBuildContext = {
     state, tiles: state.tiles, mesh: getTerrainMeshCache(), x0: cx, y0: cy, x1: cx + CHUNK, y1: cy + CHUNK,
-    season: 'Summer', batches,
+    season: measureSeason, batches,
   };
   const out: Measure = { near: 0, far: 0, hash: 2166136261, view: [Infinity, -Infinity, Infinity, -Infinity], y0: Infinity, y1: -Infinity };
   try {
@@ -498,7 +504,7 @@ function pickerDesigns(claimed: Set<LotFn>, out: Design[]): void {
   const none = [false, false, false, false];
   const lot = {
     t, tx: 16, ty: 16, hu: 0.5, hv: 0.5, theme: 'auto_era', f: { rot: 0 }, r: () => r, y0: 0, railSides: none,
-    railWorld: none, lit: 0.7, abandoned: false, damaged: false, scorched: false, season: 'Summer',
+    railWorld: none, lit: 0.7, abandoned: false, damaged: false, scorched: false, season: measureSeason,
   } as unknown as Lot;
   for (const st of types) {
     t.structure = st;
@@ -732,6 +738,14 @@ function unusedDesigns(out: Design[]): void {
 let DESIGNS: Design[] | null = null;
 const MEASURES = new Map<string, Measure>();
 
+/** Switches the season designs are enumerated and measured in (hashes, triangle counts and framing all depend on it). */
+function setSeason(season: 'Summer' | 'Winter'): void {
+  if (season === measureSeason) return;
+  measureSeason = season;
+  DESIGNS = null;
+  MEASURES.clear();
+}
+
 function allDesigns(): Design[] {
   if (DESIGNS) return DESIGNS;
   const out: Design[] = [];
@@ -766,6 +780,8 @@ interface SheetOptions {
   cellW: number;
   cellH: number;
   night: boolean;
+  /** 'Winter' draws the snowy look (white terrain, snow on roofs and paving). */
+  season: 'Summer' | 'Winter';
   rot: 0 | 1 | 2 | 3;
   size: { w: number; h: number } | null;
   title: string;
@@ -827,9 +843,15 @@ function drawDesign(d: Design, opts: SheetOptions, rw: number, rh: number): Subj
   const dayTime = opts.night ? 0.92 : 0.38;
   view.dayTime = dayTime;
   const chunk = Math.floor(o.y / CHUNK) * (state.tiles.length / CHUNK) + Math.floor(o.x / CHUNK);
-  groundChunks(chunk);
-  withBuilder(d, () => r.buildChunk(view, chunk, 'Summer'));
-  const renderOpts = { timeSec: 12, dayTimeOverride: dayTime, seasonOverride: 'Summer' as const };
+  groundChunks(chunk, opts.season);
+  withBuilder(d, () => r.buildChunk(view, chunk, opts.season));
+  const renderOpts = { timeSec: 12, dayTimeOverride: dayTime, seasonOverride: opts.season };
+  // the clock is frozen, so snow cover would never ease in: set it outright
+  const winter = opts.season === 'Winter' ? 1 : 0;
+  const wx = (window as unknown as { __wx: { season?: string; winter: number } }).__wx;
+  wx.season = opts.season;
+  wx.winter = winter;
+  (renderer as unknown as { weather: { winter: number } }).weather.winter = winter;
   for (let i = 0; i < 2; i++) {
     r.lampPoolsDirty = true;
     r.forceShadowNext = true;
@@ -884,15 +906,16 @@ function fadeGround(g: CanvasRenderingContext2D, s: Subject, rw: number, rh: num
 
 /** Ground chunks around the lot's chunk; rebuilt only when the terrain (water) changes or the lot moves. */
 const builtGround = new Map<number, string>();
-function groundChunks(centre: number): void {
+function groundChunks(centre: number, season: 'Summer' | 'Winter'): void {
   const side = state.tiles.length / CHUNK;
   const r = renderer as unknown as { buildChunk(s: WorldState, idx: number, season: string): void };
-  const stamp = terrainVersionWater && lastLot ? `water ${lastLot.x},${lastLot.y},${lastLot.w},${lastLot.h}` : 'flat';
+  const water = terrainVersionWater && lastLot ? `water ${lastLot.x},${lastLot.y},${lastLot.w},${lastLot.h}` : 'flat';
+  const stamp = `${season} ${water}`;
   for (let dy = -3; dy <= 3; dy++) {
     for (let dx = -3; dx <= 3; dx++) {
       const idx = centre + dy * side + dx;
       if (idx === centre || builtGround.get(idx) === stamp) continue;
-      r.buildChunk(state, idx, 'Summer');
+      r.buildChunk(state, idx, season);
       builtGround.set(idx, stamp);
     }
   }
@@ -902,6 +925,7 @@ function groundChunks(centre: number): void {
 interface Cell { x: number; y: number; w: number; h: number; near: number; far: number; hash: number }
 
 async function renderSheet(opts: SheetOptions): Promise<{ png: string; cells: Record<string, Cell>; errors: string[] }> {
+  if (opts.season !== measureSeason) setSeason(opts.season);
   if (opts.rot !== viewRot || opts.size) MEASURES.clear(); // cached extents are per view rotation and footprint
   viewRot = opts.rot;
   const byId = new Map(allDesigns().map((d) => [d.id, d]));
@@ -1011,11 +1035,13 @@ function init(): void {
 init();
 
 (window as unknown as Record<string, unknown>).__ds = {
-  list: () =>
-    allDesigns().map((d) => ({
+  list: (season: 'Summer' | 'Winter' = 'Summer') => {
+    setSeason(season);
+    return allDesigns().map((d) => ({
       id: d.id, file: d.file, label: d.label, structure: d.st, group: d.group, footprint: `${d.w}x${d.h}`, era: d.era,
       level: d.level, theme: d.theme, district: d.district, slot: d.slot, aliases: d.aliases, usedBy: d.usedBy,
-    })),
+    }));
+  },
   /** Builder functions of the building modules that nothing drawn or enumerated so far has called. */
   neverRan: () => {
     const ran = (globalThis as { __dsRan?: Set<string> }).__dsRan ?? new Set<string>();

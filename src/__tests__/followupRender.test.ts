@@ -15,11 +15,11 @@ import {
   getEmissiveMaterial,
   isLavaEmis,
 } from '../render3d/materials3d.ts';
-import { lavaEmis } from '../render3d/terrain3d.ts';
+import { buildTerrainChunk, lavaEmis } from '../render3d/terrain3d.ts';
 import { WorldState } from '../sim/engine.ts';
 import { STRUCTURE_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
 import type { StructureType } from '../types.ts';
-import { OX, OY, build, resetPatch } from './helpers/render3dProbe.ts';
+import { OX, OY, build, ctxFor, resetPatch } from './helpers/render3dProbe.ts';
 
 describe('bloom blur kernel (round halos)', () => {
   it('falls off to a small fraction of the centre tap, unlike the stock near-box kernel', () => {
@@ -66,6 +66,34 @@ describe('lava stays lava under snow', () => {
     expect(frag).toMatch(/if \(vEmis < 4\.0 && !\(vEmis > 3\.09 && vEmis < 3\.73\)\)/);
     // the snow blend itself is still there
     expect(frag).toContain('cover');
+  });
+});
+
+describe('lava heat ramp is smooth at night (no per-tile checkerboard)', () => {
+  // [review-fix] the glow tag used to be one value per tile; it is per vertex now, so neighbouring tiles share edge values
+  it('the glow tag varies across each lava triangle, stays in the lava band and is continuous between tiles', () => {
+    const world = new WorldState();
+    const mesh = new TerrainMeshCache();
+    resetPatch(world);
+    for (let y = OY - 4; y <= OY + 4; y++) for (let x = OX - 4; x <= OX + 4; x++) world.tiles[y][x].terrain = 'lava';
+    world.markAllRenderDirty();
+    mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+    const ctx = ctxFor(world, mesh, 1, 1);
+    buildTerrainChunk(ctx);
+    const emis = ctx.batches.emissive.emis;
+    const pos = ctx.batches.emissive.pos;
+    expect(emis.length).toBeGreaterThan(9 * 6);
+    let varying = 0;
+    const atVertex = new Map<string, number>();
+    for (let i = 0; i < emis.length; i++) {
+      expect(isLavaEmis(emis[i]), `vertex ${i} tag ${emis[i]}`).toBe(true);
+      const key = `${pos[i * 3].toFixed(3)},${pos[i * 3 + 2].toFixed(3)}`;
+      const seen = atVertex.get(key);
+      if (seen !== undefined) expect(emis[i]).toBeCloseTo(seen, 9); // one lattice vertex, one tag, whichever tile or triangle emits it
+      atVertex.set(key, emis[i]);
+    }
+    for (let i = 0; i + 2 < emis.length; i += 3) if (Math.abs(emis[i] - emis[i + 1]) > 1e-6 || Math.abs(emis[i] - emis[i + 2]) > 1e-6) varying++;
+    expect(varying).toBeGreaterThan(emis.length / 3 / 2);
   });
 });
 

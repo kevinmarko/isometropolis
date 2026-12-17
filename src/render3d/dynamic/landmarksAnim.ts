@@ -29,7 +29,7 @@ import { tileStyleEra } from '../../render/styleEra.ts';
 import { MAP_SIZE, type DistrictArchTheme, type StructureType, type Tile } from '../../types.ts';
 import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { FLOOR_H, hash01 } from '../coords3d.ts';
-import { getNightUniform, getTimeUniform } from '../materials3d.ts';
+import { getNightUniform, getTimeUniform, patchSideShade } from '../materials3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { MARGIN } from '../buildings/kit.ts';
 import { civicVariant } from '../buildings/civicKit.ts';
@@ -1307,8 +1307,9 @@ if (vEmis > 2.0) {
 }
 vec3 totalEmissiveRadiance = emissive + lEmisOut;`
       );
+    patchSideShade(shader);
   };
-  mat.customProgramCacheKey = () => 'iso-landmarks-anim-v1';
+  mat.customProgramCacheKey = () => 'iso-landmarks-anim-v1-side';
   return mat;
 }
 

@@ -23,7 +23,7 @@ import { isAbandonedLook } from '../../sim/vacancy.ts';
 import { MAP_SIZE, type StructureType, type Tile } from '../../types.ts';
 import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { hash01, tileBaseY } from '../coords3d.ts';
-import { getNightUniform, getTimeUniform } from '../materials3d.ts';
+import { getNightUniform, getTimeUniform, patchSideShade } from '../materials3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import {
   computeConstructionLayout,
@@ -695,8 +695,9 @@ if (vEmis > 0.01 && vEmis <= 1.05) {
 }
 vec3 totalEmissiveRadiance = emissive + cEmisOut;`
       );
+    patchSideShade(shader);
   };
-  mat.customProgramCacheKey = () => 'iso-construction-machinery-v1';
+  mat.customProgramCacheKey = () => 'iso-construction-machinery-v1-side';
   return mat;
 }
 
