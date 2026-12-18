@@ -1,4 +1,4 @@
-# CI: on pull requests and on pushes to main, two jobs run in parallel:
+# CI: when run by hand (Actions tab > CI > Run workflow), two jobs run in parallel:
 #
 # - "Build and fast tests" (~2.5 min): `npm run build` is `tsc --noEmit && vite build`, so it covers the type check
 #   (vitest strips types without checking them, so tests alone would miss type errors), then `npm run test:fast`
@@ -10,23 +10,18 @@
 #   locally. GitHub's 2-vCPU runner runs each test ~2.2x slower than a 4-core dev machine, so this job raises the
 #   default per-test timeout to 45 s with TEST_TIMEOUT_MS (vitest.config.ts); that timeout is a hard per-test ceiling,
 #   not only a hang detector.
-#   To save Actions minutes it skips draft PRs: it runs on pushes to main, manual runs, and PRs that are not drafts
-#   (including the moment a draft is marked "Ready for review", hence `ready_for_review` below).
 name: CI
 
+# Manual only (2026-12-17). Testing is local: run `npm run check` before every commit and merge (docs/HANDOFF.md,
+# "Verify"). The automatic runs on pull requests and pushes to main kept failing and sent a failure email for every
+# push, so they are off. Use the "Run workflow" button in the Actions tab to run it by hand.
 on:
-  pull_request:
-    # The default types plus ready_for_review, so marking a draft ready runs the full suite right away.
-    types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
-  workflow_dispatch: # "Run workflow" button in the Actions tab
+  workflow_dispatch:
 
-# A newer push to the same PR cancels the run still going for the old one. Runs on main are never cancelled, so every
-# commit that lands on main gets a complete result.
+# One run per ref at a time; manual runs are never cancelled by a newer one.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 # Read-only token: this workflow never writes to the repository.
 permissions:

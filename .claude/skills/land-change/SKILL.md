@@ -7,7 +7,7 @@ description: Take a finished Isometropolis change from working tree to merged on
 
 For the local Mac checkout. A Claude cloud session works on its assigned `callingallships/*` branch, opens a draft PR and leaves merging to the user (`gh pr` porcelain is blocked there; it uses `gh api`).
 
-The local test run is the merge gate. GitHub Actions fails on billing; ignore those failures and never wait on CI.
+The local test run (`npm run check`) is the merge gate. GitHub Actions runs only by hand; never wait on CI.
 
 ## Steps
 

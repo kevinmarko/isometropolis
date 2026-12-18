@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "perf:bench": "node tools/perfbench.mjs",
-    "test:fast": "vitest run --project fast"
+    "test:fast": "vitest run --project fast",
+    "check": "npm run build && npm test"
   },
   "dependencies": {
     "@oddbird/popover-polyfill": "^0.7.3",

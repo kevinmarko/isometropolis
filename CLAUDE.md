@@ -13,10 +13,11 @@ npx vitest run <file>           # one test file; add --testTimeout=60000 for hea
 npm run test:fast               # skips HEAVY_TESTS (vitest.config.ts)
 npm test                        # full suite, ~2 min on 4 cores
 npm run build                   # tsc + vite build
+npm run check                   # build (tsc + vite) then the full suite: the pre-merge check
 ```
 
-Before merging: `npx tsc --noEmit && npm run build && npm test`. Testing is local; ignore GitHub Actions (it fails on
-billing and is not a merge gate).
+Before merging: `npm run check` (`tsc --noEmit && vite build`, then the full suite). Testing is local; GitHub Actions
+runs only by hand and is not a merge gate.
 
 ## Layout
 
