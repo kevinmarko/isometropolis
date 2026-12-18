@@ -21,7 +21,7 @@ on:
 # One run per ref at a time; manual runs are never cancelled by a newer one.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 # Read-only token: this workflow never writes to the repository.
 permissions:
