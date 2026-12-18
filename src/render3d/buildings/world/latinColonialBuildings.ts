@@ -254,6 +254,67 @@ function ironBalconies(c: Ctx, w: Wall, rows: readonly Floor[], every: number, s
   });
 }
 
+/** Wrought-iron Juliet balcony (shallow iron guard rail and bracket sill) on selected windows. */
+function julietBalconies(c: Ctx, w: Wall, rows: readonly Floor[], every: number, rail: RGB = IRON): void {
+  const bs = bays(w.face.half);
+  detail(c.f, () => {
+    for (const row of rows) {
+      bs.forEach((b, i) => {
+        if (i % every !== 0) return;
+        const t0 = w.off + b.t - b.w * 0.56;
+        const t1 = w.off + b.t + b.w * 0.56;
+        const y = row.y;
+        const d = 0.018;
+        panel(c.f, w.face, t0, t1, y - 0.004, y + 0.004, rail, d);
+        panel(c.f, w.face, t0, t1, y + 0.022, y + 0.027, rail, d);
+        const n = Math.max(2, Math.round((t1 - t0) / 0.014));
+        for (let k = 0; k <= n; k++) {
+          const tp = t0 + 0.002 + ((t1 - t0 - 0.006) * k) / n;
+          panel(c.f, w.face, tp, tp + 0.004, y + 0.004, y + 0.022, rail, d - 0.002);
+        }
+      });
+    }
+  });
+}
+
+/** Colourful stucco window trim frames (sills, lintels and side jambs) on selected windows (near only). */
+function stuccoFrames(c: Ctx, w: Wall, rows: readonly Floor[], col: RGB, every = 1): void {
+  const bs = bays(w.face.half);
+  const tc = c.wc(col);
+  detail(c.f, () => {
+    for (const row of rows) {
+      bs.forEach((b, i) => {
+        if (i % every !== 0) return;
+        const t0 = w.off + b.t - b.w * 0.54;
+        const t1 = w.off + b.t + b.w * 0.54;
+        const jw = Math.min(0.008, b.w * 0.14);
+        panel(c.f, w.face, t0 - jw, t1 + jw, row.y + row.h, row.y + row.h + 0.008, tc, 0.0015);
+        panel(c.f, w.face, t0 - jw, t1 + jw, row.y - 0.007, row.y, shade(tc, 0.92), 0.0016);
+        panel(c.f, w.face, t0 - jw, t0, row.y, row.y + row.h, tc, 0.0015);
+        panel(c.f, w.face, t1, t1 + jw, row.y, row.y + row.h, tc, 0.0015);
+      });
+    }
+  });
+}
+
+/** Terracotta barrel-tile eave band along the street & side eaves (near only). */
+function tileEaveBand(c: Ctx, cu: number, cv: number, hw: number, hd: number, y: number, col: RGB = TILE_RED, ov = 0.024): void {
+  detail(c.f, () => {
+    const tc = c.wc(col);
+    const dk = shade(tc, 0.8);
+    const nU = Math.max(4, Math.round((hw * 2) / 0.045));
+    for (let i = 0; i < nU; i++) {
+      const u = cu - hw + ((hw * 2) * (i + 0.5)) / nU;
+      c.f.box(c.f.b.s, u, y - 0.016, cv + hd + ov * 0.5 + 0.002, 0.022, 0.008, ov, i % 2 === 0 ? tc : dk, { top: tc });
+    }
+    const nV = Math.max(3, Math.round((hd * 2) / 0.045));
+    for (let i = 0; i < nV; i++) {
+      const v = cv - hd + ((hd * 2) * (i + 0.5)) / nV;
+      c.f.box(c.f.b.s, cu + hw + ov * 0.5 + 0.002, y - 0.016, v, ov, 0.008, 0.022, i % 2 === 0 ? tc : dk, { top: tc });
+    }
+  });
+}
+
 /** Round-headed opening (rectangle + half disc) painted on a wall. */
 function archPanel(f: Frame, face: Face, t: number, y: number, halfW: number, rect: number, col: RGB, out = 0.004, e = 0, bat?: GeoBatch): void {
   detail(f, () => {
@@ -532,8 +593,11 @@ export function buildLatinOaxacaCasa(lot: Lot): void {
   const y0 = 0.012, h = 0.25 * c.hs;
   const top = stack(c, () => rr(0, cv, hw, hd), y0, h, 2, PINK, GLASS, WARM_LIT, WHITE, { salt: 1 });
   tileRoof(c, -hw, cv - hd, hw, cv + hd, top + 0.002, 0.1 * c.hs, TILE_RED, 'gable', 0.03, false);
+  tileEaveBand(c, 0, cv, hw, hd, top + 0.002, TILE_RED, 0.026);
   const [fw, rw] = walls(0, cv, hw, hd);
   const rows = bandRows(y0, h, 2);
+  stuccoFrames(c, fw, rows, WHITE, 1);
+  julietBalconies(c, fw, rows.slice(1), 2);
   panel(f, fw.face, -hw + 0.012, hw - 0.012, top - 0.026, top - 0.01, COBALT, 0.0035);
   panel(f, rw.face, -hd + 0.012 - cv, hd - 0.012 - cv, top - 0.026, top - 0.01, COBALT, 0.0035);
   court(c, -c.bw * 0.7, cv + hd + 0.01, c.bw * 0.7, c.hv - 0.1, PAVER);
@@ -564,8 +628,10 @@ export function buildLatinCartagenaBalconyCasa(lot: Lot): void {
   const y0 = 0.012, h = 0.3 * c.hs;
   const top = stack(c, () => rr(0, cv, hw, hd), y0, h, 2, MARIGOLD, GLASS, WARM_LIT, CREAM, { salt: 2 });
   tileRoof(c, -hw, cv - hd, hw, cv + hd, top + 0.002, 0.075 * c.hs, TILE_RED, 'hip', 0.03);
+  tileEaveBand(c, 0, cv, hw, hd, top + 0.002, TILE_RED, 0.026);
   const [fw, rw] = walls(0, cv, hw, hd);
   const rows = bandRows(y0, h, 2);
+  stuccoFrames(c, fw, rows, WHITE, 1);
   const fv = cv + hd;
   const bdp = 0.07;
   const by = rows[1].y - 0.014;
@@ -600,8 +666,11 @@ export function buildLatinAndeanAdobeHouse(lot: Lot): void {
   const y0 = 0.012, h = 0.21 * c.hs;
   const top = stack(c, () => rr(0, cv, hw, hd), y0, h, 2, WHITE, GLASS, WARM_LIT, STONE, { salt: 3 });
   tileRoof(c, -hw, cv - hd, hw, cv + hd, top + 0.002, 0.1 * c.hs, TILE_RED, 'gable', 0.04, true);
+  tileEaveBand(c, 0, cv, hw, hd, top + 0.002, TILE_RED, 0.03);
   const [fw, rw] = walls(0, cv, hw, hd);
   const rows = bandRows(y0, h, 2);
+  stuccoFrames(c, fw, rows, GREEN, 1);
+  julietBalconies(c, fw, rows.slice(1), 2);
   shutterSet(c, fw, rows, GREEN);
   shutterSet(c, rw, rows, GREEN, 2);
   archDoor(c, fw, 0, y0, 0.03, 0.055, GREEN, STONE);
@@ -616,6 +685,7 @@ export function buildLatinAndeanAdobeHouse(lot: Lot): void {
   const su = -c.bw + sw + 0.01, sv = -c.bd + sd + 0.01;
   const stop = stack(c, () => rr(su, sv, sw, sd), y0, 0.14 * c.hs, 2, ADOBE, GLASS, WARM_LIT, ADOBE_DK, { salt: 4 });
   roofDeck(c, su, sv, sw, sd, stop, ADOBE_DK, TILE_RED, 0.016);
+  tinaco(f, su, stop + 0.003, sv, 0.022);
   detail(f, () => {
     chimneyBox(f, hw * 0.55, top + 0.04, cv - hd * 0.3);
   });
@@ -642,8 +712,11 @@ export function buildLatinHavanaPersianasHouse(lot: Lot): void {
   const y0 = 0.012, h = 0.26 * c.hs;
   const top = stack(c, () => rr(0, cv, hw, hd), y0, h, 2, MINT, GLASS, WARM_LIT, WHITE, { salt: 5 });
   tileRoof(c, -hw, cv - hd, hw, cv + hd, top + 0.002, 0.08 * c.hs, TILE_RED, 'hip', 0.026);
+  tileEaveBand(c, 0, cv, hw, hd, top + 0.002, TILE_RED, 0.022);
   const [fw, rw] = walls(0, cv, hw, hd);
   const rows = bandRows(y0, h, 2);
+  stuccoFrames(c, fw, rows, WHITE, 1);
+  julietBalconies(c, fw, rows.slice(1), 1);
   louvres(c, fw, rows, GREEN, 2);
   louvres(c, rw, rows, GREEN, 2);
   const fv = cv + hd;
@@ -717,8 +790,11 @@ export function buildLatinCantina(lot: Lot): void {
   const y0 = 0.012, h = 0.22 * c.hs;
   const top = stack(c, () => rr(0, cv, hw, hd), y0, h, 2, TURQ, GLASS, AMBER_LIT, CREAM, { salt: 7 });
   tileRoof(c, -hw, cv - hd, hw, cv + hd, top + 0.002, 0.07 * c.hs, TILE_RED, 'gable', 0.03, true);
+  tileEaveBand(c, 0, cv, hw, hd, top + 0.002, TILE_RED, 0.024);
   const [fw, rw] = walls(0, cv, hw, hd);
   const rows = bandRows(y0, h, 2);
+  stuccoFrames(c, fw, rows.slice(1), CREAM, 1);
+  julietBalconies(c, fw, rows.slice(1), 1);
   talaveraStrip(f, fw.face, -hw + 0.012, hw - 0.012, y0, 0.026);
   talaveraStrip(f, rw.face, -hd + 0.012 - cv, hd - 0.012 - cv, y0, 0.026, 1);
   shutterSet(c, fw, rows.slice(1), CORAL);
@@ -740,11 +816,10 @@ export function buildLatinCantina(lot: Lot): void {
       for (const d of [-1, 1]) f.cyl(f.b.s, u + d * 0.04, 0.016, fv + 0.07, 0.01, 0.018, RED, 6);
     }
   });
-  if (c.on) {
-    detail(f, () => f.box(f.b.e, hw * 0.88, y0 + 0.07, fv + 0.012, 0.014, 0.09, 0.012, NEON_PINK, { e: 1.3 }));
-  } else {
-    detail(f, () => f.box(f.b.s, hw * 0.88, y0 + 0.07, fv + 0.012, 0.014, 0.09, 0.012, shade(NEON_PINK, 0.8)));
-  }
+  detail(f, () => {
+    f.box(f.b.m, hw * 0.88 - 0.01, y0 + 0.11, fv + 0.006, 0.022, 0.006, 0.012, IRON);
+    f.box(c.on ? f.b.e : f.b.s, hw * 0.88, y0 + 0.07, fv + 0.012, 0.014, 0.09, 0.012, c.on ? NEON_PINK : shade(NEON_PINK, 0.65), { e: c.on ? 1.3 : 0 });
+  });
   agave(f, -hw * 0.9, c.hv - 0.05, 0.04);
   lampAt(c, hw * 0.9, c.hv - 0.05, 0.12);
 }
@@ -770,10 +845,12 @@ export function buildLatinGuanajuatoHillside(lot: Lot): void {
     roofDeck(c, t.cu, t.cv, t.hw, hd, top, t.roof, CONCRETE, 0.02);
     const [fw, rw] = walls(t.cu, t.cv, t.hw, hd);
     const rows = bandRows(base + 0.002, h, 2);
+    stuccoFrames(c, fw, rows, WHITE, 1);
+    julietBalconies(c, fw, rows.slice(1), 2);
     shutterSet(c, fw, rows, t.shut, 1);
     shutterSet(c, rw, rows, t.shut, 2);
     archDoor(c, fw, 0.0, base + 0.002, 0.026, 0.05, t.shut === WHITE ? COBALT : WHITE, WHITE);
-    if (i === 2) tinaco(f, t.cu - t.hw * 0.5, top, t.cv - hd * 0.3, 0.026);
+    if (i === 0 || i === 2) tinaco(f, t.cu - t.hw * 0.5, top + 0.003, t.cv - hd * 0.3, 0.026);
   });
   if (c.boarded) return;
   // public stair up the right edge
@@ -811,13 +888,16 @@ export function buildLatinHaciendaCourtyardVilla(lot: Lot): void {
     tileRoof(c, cu - ww, cv - dd, cu + ww, cv + dd, top + 0.002, [0.078, 0.05, 0.062, 0.064][i] * c.hs, TILE_RED, 'hip', 0.018);
   });
   const [fw, rw] = walls(0, hd - t / 2, hw, t / 2);
+  const fRows = bandRows(y0, h, 2);
+  stuccoFrames(c, fw, fRows, WHITE, 1);
+  tileEaveBand(c, 0, hd - t / 2, hw, t / 2, tops[0] + 0.002, TILE_RED, 0.016);
   dado(c, fw, y0, y0 + 0.036, TERRA);
   dado(c, rw, y0, y0 + 0.036, TERRA);
   archDoor(c, fw, 0, y0, 0.04, 0.07, WOOD_DK, STONE);
   // court
   const cu0 = -hw + t, cu1 = hw - t, cv0 = -hd + t, cv1 = hd - t;
   court(c, cu0, cv0, cu1, cv1, PAVER);
-  // arcade columns along the inner walls
+  // arched courtyard colonnade along the inner walls
   detail(f, () => {
     const colH = 0.12;
     const place = (u: number, v: number): void => f.cyl(f.b.s, u, 0.016, v, 0.009, colH, c.wc(STONE), 6);
@@ -827,12 +907,16 @@ export function buildLatinHaciendaCourtyardVilla(lot: Lot): void {
       place(u, cv1 - 0.02);
       place(u, cv0 + 0.02);
     }
+    f.box(f.b.s, (cu0 + cu1) / 2, 0.016 + colH, cv1 - 0.02, cu1 - cu0 - 0.02, 0.016, 0.022, c.wc(WHITE), { top: c.wc(CREAM) });
+    f.box(f.b.s, (cu0 + cu1) / 2, 0.016 + colH, cv0 + 0.02, cu1 - cu0 - 0.02, 0.016, 0.022, c.wc(WHITE), { top: c.wc(CREAM) });
     const nV = Math.max(2, Math.round((cv1 - cv0) / 0.11));
     for (let i = 1; i < nV; i++) {
       const v = cv0 + 0.02 + ((cv1 - cv0 - 0.04) * i) / nV;
       place(cu0 + 0.02, v);
       place(cu1 - 0.02, v);
     }
+    f.box(f.b.s, cu0 + 0.02, 0.016 + colH, (cv0 + cv1) / 2, 0.022, 0.016, cv1 - cv0 - 0.02, c.wc(WHITE), { top: c.wc(CREAM) });
+    f.box(f.b.s, cu1 - 0.02, 0.016 + colH, (cv0 + cv1) / 2, 0.022, 0.016, cv1 - cv0 - 0.02, c.wc(WHITE), { top: c.wc(CREAM) });
   });
   // fountain
   f.cyl(f.b.s, 0, 0.016, 0, 0.075, 0.03, c.wc(STONE), 12, 0.07, c.wc(AZURE));
@@ -881,6 +965,7 @@ export function buildLatinHavanaPortales(lot: Lot): void {
   tinaco(f, hw * 0.3, top, -hd * 0.45, 0.026);
   const [fw, rw] = walls(0, 0, hw, hd);
   const rows = bandRows(yu, h, 4);
+  stuccoFrames(c, fw, rows, WHITE, 1);
   ironBalconies(c, fw, rows, 1, WHITE, IRON, 0.036);
   ironBalconies(c, rw, rows.slice(1), 2, WHITE, IRON, 0.03);
   detail(f, () => {
@@ -925,6 +1010,7 @@ export function buildLatinBelleEpoqueFlats(lot: Lot): void {
   });
   const [fw, rw] = walls(0, 0, hw, hd);
   const rows = bandRows(y0, h, 4);
+  stuccoFrames(c, fw, rows, WHITE, 1);
   ironBalconies(c, fw, [rows[1], rows[3]], 1, STONE, IRON, 0.03, 1.5);
   ironBalconies(c, rw, [rows[1]], 2, STONE, IRON, 0.03, 1.3);
   // corner rotunda
@@ -962,9 +1048,9 @@ export function buildLatinCondesaDecoFlats(lot: Lot): void {
       f.cyl(f.b.s, hw - 0.04, r.y - 0.012, hd - 0.04, 0.062, 0.012, c.wc(WHITE), 10, 0.062, c.wc(CREAM));
     }
   });
-  // vertical fin sign
+  // vertical Deco fin (steady 2.65 architectural accent)
   f.box(f.b.s, hw - 0.1, upper, hd - 0.1, 0.03, 0.16, 0.03, c.wc(WHITE), { top: c.wc(TURQ) });
-  if (c.on) f.box(f.b.e, hw - 0.1, upper + 0.02, hd - 0.082, 0.014, 0.12, 0.004, NEON_CYAN, { e: 1.3 });
+  if (c.on) detail(f, () => f.box(f.b.e, hw - 0.1, upper + 0.02, hd - 0.082, 0.014, 0.12, 0.004, NEON_CYAN, { e: 2.65 }));
   archDoor(c, walls(0, 0, hw, hd)[0], -hw * 0.3, y0, 0.032, 0.05, TURQ, WHITE);
   if (c.boarded) return;
   lampAt(c, -c.bw * 0.9, c.hv - 0.05, 0.13);
@@ -988,10 +1074,13 @@ export function buildLatinValparaisoStack(lot: Lot): void {
     const top = stack(c, () => rr(cu, cv, hw, hd), y, h, 2, cols[i], GLASS, WARM_LIT, roofs[i], { salt: 25 + i });
     const [fw, rw] = walls(cu, cv, hw, hd);
     const rows = bandRows(y, h, 2);
+    stuccoFrames(c, fw, rows, WHITE, 2);
+    julietBalconies(c, fw, rows.slice(1), 2);
     shutterSet(c, fw, rows, WHITE, 2);
     shutterSet(c, rw, rows, WHITE, 3);
     if (i < 3) {
       parapet(f, cu - hw, cv - hd, cu + hw, cv + hd, top, 0.018, 0.014, c.wc(roofs[i]));
+      if (i === 2) tinaco(f, cu + hw * 0.45, top + 0.003, cv - hd * 0.25, 0.024);
       detail(f, () => {
         bunting(f, cu - hw * 0.8, cv + hd * 0.6, cu + hw * 0.3, cv + hd * 0.6, top + 0.07, 6, FLAGS, c.seed + i, 0.02, 0.01);
         pole(f, cu - hw * 0.8, cv + hd * 0.6, 0.07, WOOD_DK);
@@ -1020,7 +1109,9 @@ export function buildLatinLaBocaConventillo(lot: Lot): void {
     y = stack(c, () => rr(0, 0, hw, hd), y, 0.17 * c.hs, 2, fl[i], GLASS, WARM_LIT, WHITE, { salt: 30 + i }) + 0.002;
   }
   tileRoof(c, -hw, -hd, hw, hd, y, 0.11 * c.hs, TURQ, 'gable', 0.03, false);
+  tileEaveBand(c, 0, 0, hw, hd, y, TURQ, 0.024);
   const [fw] = walls(0, 0, hw, hd);
+  stuccoFrames(c, fw, bandRows(ys[0], 0.17 * c.hs, 2), WHITE, 1);
   const wood = c.wc(WOOD);
   for (let i = 1; i < 3; i++) {
     const by = ys[i] + 0.04;
@@ -1058,13 +1149,25 @@ export function buildLatinCobaltCourtyardVilla(lot: Lot): void {
     roofDeck(c, cu, cv, ww, dd, top, WHITE, TERRA, 0.02);
     const [fw, rw] = walls(cu, cv, ww, dd);
     const rows = bandRows(y0, h * k, 2);
+    stuccoFrames(c, fw, rows, MARIGOLD, 2);
     shutterSet(c, fw, rows, MARIGOLD, 2);
     shutterSet(c, rw, rows, MARIGOLD, 2);
     dado(c, fw, y0, y0 + 0.035, TERRA);
+    if (i === 1) tinaco(f, cu, top + 0.003, cv, 0.024);
   });
   archDoor(c, walls(0, hd - t / 2, hw, t / 2)[0], 0, y0, 0.04, 0.07, MARIGOLD, WHITE);
   const cz0 = -hd + 0.03, cz1 = hd - t;
   court(c, -hw + t, cz0, hw - t, cz1, PAVER);
+  // arched courtyard colonnade along the front wing inner wall
+  detail(f, () => {
+    const colH = 0.13;
+    const nC = Math.max(3, Math.round(((hw - t) * 2) / 0.12));
+    for (let i = 0; i <= nC; i++) {
+      const u = -hw + t + 0.02 + (((hw - t) * 2 - 0.04) * i) / nC;
+      f.cyl(f.b.s, u, 0.016, cz1 - 0.02, 0.009, colH, c.wc(WHITE), 6);
+    }
+    f.box(f.b.s, 0, 0.016 + colH, cz1 - 0.02, (hw - t) * 2 - 0.02, 0.016, 0.022, c.wc(MARIGOLD), { top: c.wc(WHITE) });
+  });
   // stepped stone pyramid
   const py = 0.016;
   for (let i = 0; i < 3; i++) {
@@ -1148,8 +1251,11 @@ export function buildLatinPulqueria(lot: Lot): void {
   roofDeck(c, 0, cv, hw, hd, top, COBALT, CONCRETE, 0.026);
   const [fw, rw] = walls(0, cv, hw, hd);
   const rows = bandRows(y0, h, 3);
+  stuccoFrames(c, fw, rows.slice(1), WHITE, 1);
+  julietBalconies(c, fw, rows.slice(1), 2);
   shutterSet(c, fw, rows.slice(1), COBALT, 1);
   shutterSet(c, rw, rows.slice(1), COBALT, 2);
+  tinaco(f, -hw * 0.5, top + 0.003, cv - hd * 0.3, 0.026);
   // mural: sun, maguey leaves and bands
   panel(f, fw.face, -hw * 0.9, hw * 0.9, y0 + 0.004, y0 + 0.04, MARIGOLD, 0.0045);
   panel(f, fw.face, -hw * 0.84, -hw * 0.4, y0 + 0.05, y0 + 0.11, TURQ, 0.0048);
@@ -1466,6 +1572,8 @@ export function buildLatinEdificioMartinelli(lot: Lot): void {
   const mw = w * 0.5, md = d * 0.46;
   const my = stack(c, () => rr(-w * 0.2, -d * 0.1, mw, md), y2 + 0.032, 0.1 * hs, 2, rgb('#f0e2c0'), GLASS, WARM_LIT, STONE, { salt: 25 });
   tileRoof(c, -w * 0.2 - mw, -d * 0.1 - md, -w * 0.2 + mw, -d * 0.1 + md, my + 0.002, 0.07, TILE_RED, 'hip', 0.016);
+  tileEaveBand(c, -w * 0.2, -d * 0.1, mw, md, my + 0.002, TILE_RED, 0.014);
+  tinaco(f, w * 0.48, y2 + 0.032, -d * 0.4, 0.026);
   detail(f, () => {
     for (let i = 0; i < 8; i++) f.box(f.b.s, -w * 0.9 + i * w * 0.25, y2 + 0.032, d * 0.9, 0.012, 0.03, 0.012, c.wc(WHITE));
   });
@@ -1571,28 +1679,48 @@ export function buildLatinEdificioItalia(lot: Lot): void {
   towerStreet(c);
 }
 
-/** Edificio Kavanagh (Buenos Aires, 1936, ~120 m): white Rationalist tower stepping back in planted terraces. */
+/** Edificio Kavanagh (Buenos Aires, 1936, ~120 m): vivid stepped Art Deco ziggurat with turquoise fins, planted terraces and illuminated crown. */
 export function buildLatinKavanagh(lot: Lot): void {
   const c = ctx(lot);
   const { f } = c;
   const s = tws(c), hs = c.hs;
   ground(c, PAVER);
-  const ch = s * 0.12;
-  const steps: Array<[number, number, number, number]> = [
-    [0.92, 0.84, 0.42, 5],
-    [0.74, 0.68, 0.34, 4],
-    [0.56, 0.52, 0.3, 3],
-    [0.38, 0.36, 0.26, 3],
+  const peach = rgb('#f0c4a0');
+  const ch = s * 0.14;
+  // Base + telescoping stepped Art Deco wings and central spine
+  const y0 = 0.012;
+  const y1 = stack(c, () => ringCut(0, 0, s * 0.96, s * 0.84, [ch, 0, 0, ch]), y0, 0.34 * hs, 4, peach, GLASS_TEAL, WARM_LIT, TURQ, { salt: 33, masonry: false });
+  const y2 = stack(c, () => ringCut(0, -s * 0.06, s * 0.78, s * 0.66, [ch * 0.9, 0, 0, ch * 0.9]), y1 + 0.004, 0.38 * hs, 4, rgb('#f4cfb0'), GLASS_TEAL, WARM_LIT, TURQ, { salt: 34, masonry: false });
+  const y3 = stack(c, () => ringCut(0, -s * 0.1, s * 0.56, s * 0.48, [ch * 0.75, 0, 0, ch * 0.75]), y2 + 0.004, 0.36 * hs, 4, peach, GLASS_TEAL, WARM_LIT, GOLD, { salt: 35, masonry: false });
+  const y4 = stack(c, () => ringCut(0, -s * 0.12, s * 0.34, s * 0.32, [ch * 0.5, 0, 0, ch * 0.5]), y3 + 0.004, 0.32 * hs, 3, rgb('#f6dcc4'), GLASS_TEAL, WARM_LIT, TURQ, { salt: 36, masonry: false });
+  // Planted terrace ledges & vivid turquoise/gold Deco setback trim
+  const terraces: Array<[number, number, number, number]> = [
+    [y1, 0, s * 0.84, s * 0.96],
+    [y2, -s * 0.06, s * 0.66, s * 0.78],
+    [y3, -s * 0.1, s * 0.48, s * 0.56],
   ];
-  let y = 0.012;
-  steps.forEach(([wk, dk, hk, b], i) => {
-    y = stack(c, () => ringCut(0, 0, s * wk, s * dk, [ch, 0, 0, ch]), y, hk * hs, b, rgb('#f0c4a0'), GLASS_TEAL, WARM_LIT, TURQ, { salt: 33 + i, masonry: false });
-    f.box(f.b.s, 0, y, s * dk * 0.98, s * wk * 1.7, 0.02, 0.02, c.wc(LEAF), { top: c.wc(shade(LEAF, 1.2)) });
-    y += 0.004;
+  for (const [ty, cv, dk, wk] of terraces) {
+    f.box(f.b.s, 0, ty, cv + dk * 0.92, wk * 1.5, 0.022, 0.026, c.wc(LEAF), { top: c.wc(shade(LEAF, 1.2)) });
+    detail(f, () => {
+      for (const sg of [-1, 1]) f.box(f.b.s, sg * wk * 0.45, ty + 0.022, cv + dk * 0.92, 0.018, 0.012, 0.018, PINK);
+    });
+  }
+  // Vertical Art Deco turquoise & gold pilasters framing the central prow
+  detail(f, () => {
+    for (const sg of [-1, 1]) {
+      f.box(f.b.s, sg * s * 0.24, y0, s * 0.84 + 0.006, 0.02, 0.34 * hs, 0.014, c.wc(TURQ), { top: c.wc(GOLD) });
+      f.box(f.b.s, sg * s * 0.18, y1 + 0.004, -s * 0.06 + s * 0.66 + 0.006, 0.018, 0.38 * hs, 0.014, c.wc(TURQ), { top: c.wc(GOLD) });
+      f.box(f.b.s, sg * s * 0.12, y2 + 0.004, -s * 0.1 + s * 0.48 + 0.006, 0.016, 0.68 * hs, 0.014, c.wc(GOLD), { top: c.wc(TURQ) });
+    }
   });
-  f.cyl(f.b.s, 0, y, 0, s * 0.2, 0.07 * hs, c.wc(rgb('#f6dcc4')), 12, s * 0.2, c.wc(TURQ));
-  f.dome(f.b.s, 0, y + 0.07 * hs, 0, s * 0.19, c.wc(COPPER), 12, 4, 1.1);
-  emitSpireBeacon(f, 0, 0, y + 0.07 * hs + s * 0.19 * 1.05, 0.012, 0.07, c.on, RED_BEACON);
+  archDoor(c, walls(0, 0, s * 0.96, s * 0.84)[0], 0, y0, 0.055, 0.075, WOOD_DK, TURQ);
+  // Vivid Art Deco stepped lantern crown
+  const cz = -s * 0.12;
+  f.rbox(f.b.s, -s * 0.28, cz - s * 0.26, s * 0.28, cz + s * 0.26, y4 + 0.002, 0.05 * hs, c.wc(TURQ), { top: c.wc(GOLD) });
+  if (c.on) f.box(f.b.e, 0, y4 + 0.012, cz + s * 0.264, s * 0.24, 0.03 * hs, 0.006, NEON_GOLD, { e: 2.65 });
+  f.cyl(f.b.s, 0, y4 + 0.002 + 0.05 * hs, cz, s * 0.17, 0.07 * hs, c.wc(rgb('#f6dcc4')), 12, s * 0.15, c.wc(GOLD));
+  f.dome(f.b.s, 0, y4 + 0.002 + 0.12 * hs, cz, s * 0.16, c.wc(COPPER), 12, 4, 1.15);
+  emitSpireBeacon(f, 0, cz, y4 + 0.002 + 0.12 * hs + s * 0.16 * 1.1, 0.012, 0.07, c.on, RED_BEACON);
   towerStreet(c);
 }
 
@@ -1622,6 +1750,7 @@ export function buildLatinPilotisSlab(lot: Lot): void {
     for (let i = 0; i < 6; i++) f.box(f.b.s, -w * 0.85 + i * w * 0.34, gy + 0.1 + (i % 3) * 0.2 * hs, fv, w * 0.14, 0.02, 0.012, c.wc(cols[i % 4]));
   });
   roofDeck(c, 0, 0, w, d, top, WHITE, LEAF, 0.024);
+  tinaco(f, -w * 0.6, top + 0.004, 0, 0.026);
   emitSpireBeacon(f, w * 0.9, 0, top + 0.024, 0.009, 0.05, c.on, RED_BEACON);
   towerStreet(c);
 }
@@ -1640,7 +1769,10 @@ export function buildLatinGlassDepartmentTower(lot: Lot): void {
     for (let i = 0; i < 6; i++) f.box(f.b.s, 0, py + 0.01 + i * 0.16 * hs, s * 0.54 + 0.012, s * 1.1, 0.012, 0.03, c.wc(SILVER), { top: c.wc(WHITE) });
   });
   const front = { side: 0, plane: pd, half: pw } as const;
-  neonBoard(c, front, -pw * 0.7, pw * 0.7, 0.012 + 0.2 * hs, 0.012 + 0.27 * hs, rgb('#1f2430'), NEON_PINK, 1.5);
+  detail(f, () => {
+    panel(f, front, -pw * 0.72, pw * 0.72, 0.012 + 0.195 * hs, 0.012 + 0.275 * hs, c.wc(SILVER), 0.0038);
+  });
+  neonBoard(c, front, -pw * 0.7, pw * 0.7, 0.012 + 0.2 * hs, 0.012 + 0.27 * hs, rgb('#3e4654'), NEON_PINK, 1.5);
   awningRow(c, { face: front, off: 0 }, 0.12);
   bandedMast(c, 0, 0, y2, 0.12 * hs, SILVER, RED, 3, 0.008);
   towerStreet(c);

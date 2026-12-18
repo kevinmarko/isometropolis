@@ -28,7 +28,7 @@ import {
   weatherCol,
   windowRows,
 } from '../kit.ts';
-import { dayGlassTint, WARM_LIT, COOL_LIT } from '../world/shared.ts';
+import { dayGlassTint, emitStrut, WARM_LIT, COOL_LIT } from '../world/shared.ts';
 import { flowerPatch } from '../homeVariants.ts';
 import type { RealWorldDesign } from './types.ts';
 
@@ -288,7 +288,7 @@ function buildHathawayCottage(lot: Lot): void {
   const front = v1 - 0.0;
   winRow(c, (wu1 + u0) / 2, wv1, 0, 1, -0.06, 0.06, 2, y0 + 0.05, 0.04, 11, 0.5);
   winRow(c, (wu1 + u1) / 2 + 0.1, front, 0, 1, -0.16, 0.16, 3, y0 + 0.05, 0.04, 31, 0.5);
-  doorAt(c, (wu1 + u1) / 2 - 0.06, front, 0, 1, 0, 0.04, y0 + 0.032, 0.066, c.col('#3b2c22'));
+  doorAt(c, (wu1 + u1) / 2 - 0.06, front, 0, 1, 0, 0.04, y0 + 0.032, 0.066, c.col('#4d3d32'));
   winGrid(c, u0, v0, u1, v1, 2, y0 + 0.05, 1, 0.075, 5, 0.036, 51);
   winGrid(c, u0, v0, u1, v1, 1, y0 + 0.05, 1, 0.075, 2, 0.036, 61);
   detail(f, () => {
@@ -328,7 +328,7 @@ function buildGasshoFarmhouse(lot: Lot): void {
   groundLawn(c, c.col('#6d9f47'));
   const { u0, u1, v0, v1 } = houseBox(hu, hv, 0.5, 0.56, 0.16);
   const wood = c.col('#6f5239');
-  const woodDk = c.col('#43322a');
+  const woodDk = c.col('#4d3b32');
   const thatch = c.col('#b29552');
   const paper = c.col('#d8cba4');
   const stone = c.col('#8f8a80');
@@ -492,7 +492,7 @@ function buildSchroderHouse(lot: Lot): void {
   groundLawn(c, c.col('#74a64e'));
   const white = c.col('#f1efe8');
   const grey = c.col('#b9b8b4');
-  const dark = c.col('#2f3236');
+  const dark = c.col('#3e4247');
   const red = c.col('#c8342b');
   const blue = c.col('#2f56a6');
   const yellow = c.col('#e8bf2f');
@@ -820,7 +820,7 @@ function buildBryggen(lot: Lot): void {
     const cu = (a + b) / 2;
     for (let l = 0; l < fl; l++) winRow(c, cu, v1, 0, 1, -(b - a) * 0.34, (b - a) * 0.34, 2, G + 0.03 + l * 0.085, 0.036, 100 + i * 11 + l * 5, 0.55);
     // loading hatch in the gable with a hoist beam
-    f.face(s, cu, v1, 0, 1, -0.014, 0.014, G + hh + 0.05, G + hh + 0.09, c.col('#3a2a20'), 0, 0.006);
+    f.face(s, cu, v1, 0, 1, -0.014, 0.014, G + hh + 0.05, G + hh + 0.09, c.col('#4c3b2f'), 0, 0.006);
     detail(f, () => {
       f.box(c.m, cu, G + hh + 0.13, v1 + 0.03, 0.006, 0.006, 0.07, c.col('#3a3e44'));
       winGrid(c, a, v0, b, v1, 1, G + 0.03, fl, 0.085, 1, 0.036, 900 + i * 9, 0.5);
@@ -867,7 +867,7 @@ function buildRainbowRow(lot: Lot): void {
     } else pitchedRoof(f, a, v0, b, v1 - 0.01, G + hh + 0.012, 0.08, c.col('#6c5a52'), { kind: 'hip', overhang: 0.008, dormers: i % 2, lit: c.lit, seed: c.seed + i });
     for (let l = 0; l < fl; l++) {
       if (l === 0) {
-        doorAt(c, cu - (b - a) * 0.2, v1, 0, 1, 0, 0.034, G + 0.004, 0.058, c.col('#2f2a26'), 2, true);
+        doorAt(c, cu - (b - a) * 0.2, v1, 0, 1, 0, 0.034, G + 0.004, 0.058, c.col('#453e38'), 2, true);
         winRow(c, cu + (b - a) * 0.22, v1, 0, 1, -0.02, 0.02, 1, G + 0.025, 0.04, 200 + i, 1);
       } else winRow(c, cu, v1, 0, 1, -(b - a) * 0.36, (b - a) * 0.36, 2, G + l * 0.092 + 0.025, 0.044, 300 + i * 13 + l * 3, 0.5);
     }
@@ -1034,7 +1034,7 @@ function buildDublinGeorgian(lot: Lot): void {
     }
     detail(f, () => {
       lantern(c, cu + 0.045, G + 0.12, v1 + 0.012, 0.012);
-      f.rbox(s, a + 0.01, v1 + 0.06, b - 0.01, v1 + 0.066, G, 0.035, c.col('#2a2d32'));
+      f.rbox(s, a + 0.01, v1 + 0.06, b - 0.01, v1 + 0.066, G, 0.035, c.col('#3c4148'));
     });
   }
   winGrid(c, u0, v0, u1, v1, 2, G + 0.06, 4, 0.1, n * 2, 0.055, 1500, 0.5);
@@ -1055,35 +1055,57 @@ function buildBoKaap(lot: Lot): void {
   const { f, s, hu, hv } = c;
   groundPad(c, c.col('#bfa98a'));
   const { u0, u1, v0, v1 } = rowBox(hu, hv, 0.46, 0.15);
-  const n = Math.max(3, Math.round((u1 - u0) / 0.24));
+  const n = Math.max(3, Math.round((u1 - u0) / 0.23));
   const edges = unitEdges(u0, u1, n);
   const pal = ['#2fa6a0', '#e8668f', '#f1d03a', '#7ccf4a', '#9b5ac8', '#f08a2e', '#4a82d6'];
+  const white = c.col('#f6f2e8');
+  const stoepCol = c.col('#d9ceb8');
   const mosque = n >= 3 ? n - 1 : -1;
+  // Signal Hill sloped plinth step-up along the terrace
   for (let i = 0; i < n; i++) {
-    const a = edges[i] + 0.002, b = edges[i + 1] - 0.002;
-    const cu = (a + b) / 2;
+    const a = edges[i] + 0.003, b = edges[i + 1] - 0.003;
+    const cu = (a + b) / 2, w = b - a;
     const wall = palPick(c, pal, i * 3);
-    const hh = i % 3 === 1 ? 0.17 : 0.2;
-    f.rbox(s, a, v0, b, v1, G, hh, wall, { top: shade(wall, 0.7) });
-    f.rbox(s, a - 0.001, v0, b + 0.001, v1 + 0.001, G + hh, 0.016, c.col('#f4f0e4'));
-    // raised stoep with a step and a low rail
-    f.rbox(s, a + 0.01, v1, b - 0.01, v1 + 0.05, G, 0.022, c.col('#d7cdb8'));
-    doorAt(c, cu - (b - a) * 0.22, v1, 0, 1, 0, 0.034, G + 0.022, 0.07, c.col('#f4efe2'), 2);
-    winRow(c, cu + (b - a) * 0.2, v1, 0, 1, -0.03, 0.03, 1, G + 0.05, 0.05, 1100 + i, 1, 0.005, i % 2 === 0);
-    if (hh > 0.18) winRow(c, cu, v1, 0, 1, -(b - a) * 0.3, (b - a) * 0.3, 2, G + 0.12, 0.05, 1120 + i * 3, 0.5, 0.005, i % 3 !== 1);
+    const stepY = G + (i % 4) * 0.006;
+    if (stepY > G) f.rbox(s, a, v0, b, v1 + 0.055, G, stepY - G, c.col('#a89b84'));
+    const hh = i === mosque ? 0.21 : [0.18, 0.23, 0.2, 0.24][i % 4];
+    f.rbox(s, a, v0, b, v1, stepY, hh, wall, { top: shade(wall, 0.72) });
+    // Crisp white Cape-Malay parapet coping + stepped center pediment on alternating houses
+    f.rbox(s, a - 0.001, v0 - 0.001, b + 0.001, v1 + 0.002, stepY + hh, 0.016, white);
+    if (i !== mosque && i % 2 === 0) {
+      f.rbox(s, cu - w * 0.26, v1 - 0.014, cu + w * 0.26, v1 + 0.003, stepY + hh + 0.016, 0.022, wall, { top: white });
+      f.rbox(s, cu - w * 0.13, v1 - 0.014, cu + w * 0.13, v1 + 0.003, stepY + hh + 0.038, 0.018, white);
+    }
+    // Raised front voorstoep with side steps & low balustrade piers
+    f.rbox(s, a + 0.006, v1, b - 0.006, v1 + 0.054, stepY, 0.024, stoepCol, { top: shade(stoepCol, 1.05) });
+    doorAt(c, cu - w * 0.22, v1, 0, 1, 0, 0.034, stepY + 0.024, 0.07, white, 2, true);
+    winRow(c, cu + w * 0.2, v1, 0, 1, -0.03, 0.03, 1, stepY + 0.052, 0.052, 1100 + i, 1, 0.005, i % 2 === 0);
+    if (hh > 0.19) winRow(c, cu, v1, 0, 1, -w * 0.3, w * 0.3, 2, stepY + 0.125, 0.05, 1120 + i * 3, 0.5, 0.005, i % 3 !== 1);
     detail(f, () => {
-      f.rbox(s, a + 0.01, v1 + 0.044, b - 0.01, v1 + 0.05, G + 0.022, 0.02, shade(wall, 0.85));
-      winGrid(c, a, v0, b, v1, 2, G + 0.06, hh > 0.18 ? 2 : 1, 0.07, 2, 0.05, 1200 + i * 5, 0.5);
+      // Corner quoins, white window frames, and front voorstoep balustrade
+      f.rbox(s, a + 0.006, v1 + 0.046, b - 0.006, v1 + 0.054, stepY + 0.024, 0.02, shade(wall, 0.85));
+      for (const pu of [a + 0.01, b - 0.01]) f.box(s, pu, stepY + 0.024, v1 + 0.05, 0.012, 0.03, 0.012, white);
+      f.face(s, a, (v0 + v1) / 2, -1, 0, -(v1 - v0) * 0.04, (v1 - v0) * 0.04, stepY, stepY + hh, white, 0, 0.002);
+      winGrid(c, a, v0, b, v1, 2, stepY + 0.06, hh > 0.19 ? 2 : 1, 0.07, 2, 0.05, 1200 + i * 5, 0.5);
     });
     if (i === mosque) {
-      f.cyl(s, cu, G + hh + 0.016, (v0 + v1) / 2, 0.035, 0.2, c.col('#f6f2e8'), 8);
-      f.cyl(s, cu, G + hh + 0.216, (v0 + v1) / 2, 0.044, 0.014, c.col('#2f8a5a'), 8);
-      f.dome(s, cu, G + hh + 0.23, (v0 + v1) / 2, 0.036, c.col('#2f8a5a'), 8, 3, 1.3);
-      f.cyl(c.m, cu, G + hh + 0.27, (v0 + v1) / 2, 0.004, 0.05, c.col('#c9a640'), 4);
-      if (c.lit > 0) lantern(c, cu, G + hh + 0.19, (v0 + v1) / 2 + 0.036, 0.012);
+      // Auwal Mosque corner pavilion: stepped octagonal drum, taller minaret with balcony & green onion dome
+      const mv = (v0 + v1) / 2;
+      f.rbox(s, a + 0.015, v0 + 0.02, b - 0.015, v1 - 0.02, stepY + hh + 0.016, 0.032, white);
+      f.dome(s, cu - w * 0.14, stepY + hh + 0.048, mv, w * 0.24, c.col('#3c8a5e'), 8, 3, 0.9);
+      const mu = cu + w * 0.18;
+      f.cyl(s, mu, stepY + hh + 0.016, mv, 0.036, 0.24, white, 8);
+      f.cyl(s, mu, stepY + hh + 0.19, mv, 0.046, 0.012, c.col('#2f8a5a'), 8);
+      f.cyl(s, mu, stepY + hh + 0.256, mv, 0.046, 0.014, c.col('#2f8a5a'), 8);
+      f.dome(s, mu, stepY + hh + 0.27, mv, 0.038, c.col('#2f8a5a'), 8, 3, 1.3);
+      f.cyl(c.m, mu, stepY + hh + 0.315, mv, 0.004, 0.055, c.col('#c9a640'), 4);
+      if (c.lit > 0 && !c.boarded) lantern(c, mu, stepY + hh + 0.21, mv + 0.038, 0.012);
     }
   }
-  // street trees and parked cars fill the lane in front of the stoeps, and a planted back court behind
+  // Cobblestone lane pavers, street trees and parked cars
+  detail(f, () => {
+    for (let k = 0; k < 6; k++) f.rbox(s, u0 + 0.04 + k * ((u1 - u0 - 0.08) / 5), v1 + 0.08, u0 + 0.07 + k * ((u1 - u0 - 0.08) / 5), v1 + 0.11, G, 0.004, c.col('#9e9280'));
+  });
   for (let i = 0; i < 3; i++) {
     const cu = u0 + 0.14 + i * ((u1 - u0 - 0.28) / 2);
     const carCol = c.col(['#d9d6cf', '#3a5f8a', '#b83a34'][(i + Math.floor(c.rnd(31) * 3)) % 3]);
@@ -1113,7 +1135,7 @@ function buildMalletStevens(lot: Lot): void {
   const white = c.col('#f6f5f0');
   const warm = c.col('#d9a98a');
   const grey = c.col('#a9aeb5');
-  const dark = c.col('#2c3138');
+  const dark = c.col('#3c424b');
   const { u0, u1, v0, v1 } = rowBox(hu, hv, 0.46, 0.16);
   const n = Math.max(2, Math.round((u1 - u0) / 0.34));
   const edges = unitEdges(u0, u1, n);
@@ -1283,7 +1305,7 @@ function buildVillaDEste(lot: Lot): void {
   winGrid(c, -pw / 2, pv0, pw / 2, pv1, 1, y0 + 0.04, 3, 0.095, 3, 0.052, 1790, 0.5);
   // double travertine loggia attached to the centre of the garden facade; its upper level is the cardinal's terrace
   const trav = c.col('#ddd3b9');
-  const archDk = c.col('#3b3530');
+  const archDk = c.col('#47403b');
   f.rbox(s, -0.17, pv1, 0.17, pv1 + 0.05, y0, 0.2, trav, { top: shade(trav, 0.92) });
   for (let tier = 0; tier < 2; tier++) {
     for (let k = 0; k < 3; k++) {
@@ -1412,7 +1434,7 @@ function buildMonticello(lot: Lot): void {
     f.gable(s, 0, y0 + 0.218, sv + 0.04, 0.32, 0.08, 0.06, white, false, 0.004);
     return y0 + 0.28;
   })();
-  doorAt(c, 0, v1, 0, 1, 0, 0.04, y0, 0.08, c.col('#2f2a26'), 2);
+  doorAt(c, 0, v1, 0, 1, 0, 0.04, y0, 0.08, c.col('#453e38'), 2);
   // terrace wings with end pavilions, low and brick
   for (const sd of [-1, 1]) {
     const a = sd * (bw / 2), b = sd * Math.min(hu - 0.08, bw / 2 + 0.2);
@@ -1682,7 +1704,7 @@ function buildGlasgowTenement(lot: Lot): void {
   }
   // arched close entry with a lamp
   const eu = u0 + (u1 - u0) / (2 * nb) + (u1 - u0) / nb * 0.5;
-  doorAt(c, eu, v1, 0, 1, 0, 0.05, G, 0.08, c.col('#2f2a26'), 2, true);
+  doorAt(c, eu, v1, 0, 1, 0, 0.05, G, 0.08, c.col('#453e38'), 2, true);
   f.rbox(s, eu - 0.04, v1, eu + 0.04, v1 + 0.012, G + 0.098, 0.014, trim);
   detail(f, () => {
     lantern(c, eu + 0.055, G + 0.1, v1 + 0.012);
@@ -1748,7 +1770,7 @@ function buildDakota(lot: Lot): void {
   rows4(c, u1 - t, v0 + t, u1, v1 - t, G + 0.05, fl - 1, c.seed + 94, { bayW: 0.12, wf: 0.5, sides: [3] });
   // carriage arch at the centre of the front wing, with corner gable turrets
   const au = 0;
-  f.rbox(s, au - 0.05, v1, au + 0.05, v1 + 0.006, G + 0.035, 0.1, c.col('#2a2724'));
+  f.rbox(s, au - 0.05, v1, au + 0.05, v1 + 0.006, G + 0.035, 0.1, c.col('#443f3a'));
   f.rbox(s, au - 0.06, v1 + 0.0, au + 0.06, v1 + 0.012, G + 0.135, 0.016, trim);
   for (const cu of [u0 + 0.02, u1 - 0.02]) {
     f.cyl(s, cu, G + hh - 0.04, v1 - 0.02, 0.03, 0.1, shade(brick, 1.03), 8);
@@ -1790,8 +1812,8 @@ function buildKarlMarxHof(lot: Lot): void {
   f.rbox(s, -gw / 2 - 0.006, v0 - 0.006, gw / 2 + 0.006, v1 + 0.046, G + hh + 0.1, 0.016, cream);
   for (let i = 0; i < 3; i++) {
     const au = -gw / 2 + gw * ((i + 0.5) / 3);
-    f.rbox(s, au - 0.045, v1 + 0.04, au + 0.045, v1 + 0.044, G, 0.2, c.col('#2f2a28'));
-    f.cyl(s, au, G + 0.2, v1 + 0.04, 0.045, 0.004, c.col('#2f2a28'), 8);
+    f.rbox(s, au - 0.045, v1 + 0.04, au + 0.045, v1 + 0.044, G, 0.2, c.col('#453f3c'));
+    f.cyl(s, au, G + 0.2, v1 + 0.04, 0.045, 0.004, c.col('#453f3c'), 8);
     f.rbox(s, au - 0.05, v1 + 0.036, au + 0.05, v1 + 0.047, G + 0.198, 0.014, cream);
   }
   winRow(c, 0, v1 + 0.04, 0, 1, -gw * 0.4, gw * 0.4, 6, G + 0.26, 0.05, 2500, 0.5);
@@ -1824,29 +1846,52 @@ function buildKavanagh(lot: Lot): void {
   const c = mk(lot);
   const { f, s, hu, hv } = c;
   groundPad(c, P.paving);
-  const conc = c.col('#e0d8c8');
-  const trim = c.col('#f2eee2');
-  const tiers: Array<[number, number, number]> = [[0.94, 3, 0], [0.74, 4, 0], [0.54, 3, 0], [0.36, 3, 0]];
+  const conc = c.col('#e4dccb');
+  const trim = c.col('#f3efe4');
+  const rib = c.col('#c8bfad');
+  const garden = c.col('#689a4c');
   const sc = hu > 0.8 ? 1.2 : 1;
-  let y = G;
-  const bu = hu - 0.05, bv = hv - 0.08;
-  tiers.forEach(([k, base, _x], ti) => {
-    const fl = Math.round(base * sc) + (ti === 0 ? 0 : 1);
-    const a = bu * k, b = bv * k;
-    f.rbox(s, -a, -b, a, b, y, fl * FLOOR_H, conc, { top: shade(trim, 0.8) });
-    rows4(c, -a, -b, a, b, y + 0.03, fl, c.seed + ti * 13, { bayW: 0.09, wf: 0.55, sill: trim });
-    // rounded balcony bands at the top of each floor group, then a setback ledge
-    f.rbox(s, -a - 0.012, -b - 0.012, a + 0.012, b + 0.012, y + fl * FLOOR_H, 0.014, trim);
-    detail(f, () => {
-      for (let l = 1; l < fl; l += 2) f.rbox(s, -a - 0.008, -b - 0.008, a + 0.008, b + 0.008, y + l * FLOOR_H - 0.006, 0.008, trim);
-    });
-    y += fl * FLOOR_H + 0.014;
+  const bu = hu - 0.06, bv = hv - 0.08;
+  // Asymmetric Art Deco prow-and-wings massing: broad lower base, stepped side wings, slender tall central spine
+  const baseFl = Math.round(3 * sc);
+  const baseH = baseFl * FLOOR_H;
+  f.rbox(s, -bu, -bv * 0.92, bu, bv * 0.92, G, baseH, conc, { top: shade(trim, 0.82) });
+  rows4(c, -bu, -bv * 0.92, bu, bv * 0.92, G + 0.03, baseFl, c.seed, { bayW: 0.09, wf: 0.54, sill: trim });
+  f.rbox(s, -bu - 0.01, -bv * 0.92 - 0.01, bu + 0.01, bv * 0.92 + 0.01, G + baseH, 0.014, trim);
+  const wingFl = Math.round(4 * sc);
+  const wingH = wingFl * FLOOR_H;
+  const wu = bu * 0.78, wv = bv * 0.74;
+  const wy = G + baseH + 0.014;
+  f.rbox(s, -wu, -wv, wu, wv, wy, wingH, conc, { top: shade(trim, 0.84) });
+  rows4(c, -wu, -wv, wu, wv, wy + 0.03, wingFl, c.seed + 13, { bayW: 0.09, wf: 0.54, sill: trim });
+  f.rbox(s, -wu - 0.01, -wv - 0.01, wu + 0.01, wv + 0.01, wy + wingH, 0.014, trim);
+  // Terrace gardens on the lateral setback roofs
+  for (const sg of [-1, 1]) {
+    f.rbox(s, sg * wu * 0.55 - 0.05, -wv * 0.65, sg * wu * 0.55 + 0.05, wv * 0.65, wy + wingH + 0.014, 0.014, garden);
+  }
+  // Tall slender central spine + forward prow step-back
+  const sy = wy + wingH + 0.014;
+  const spFl1 = Math.round(4 * sc), spFl2 = Math.round(3 * sc);
+  const su1 = bu * 0.44, sv1 = bv * 0.68;
+  f.rbox(s, -su1, -sv1, su1, sv1, sy, spFl1 * FLOOR_H, shade(conc, 1.02), { top: shade(trim, 0.85) });
+  rows4(c, -su1, -sv1, su1, sv1, sy + 0.03, spFl1, c.seed + 29, { bayW: 0.085, wf: 0.56, sill: trim });
+  f.rbox(s, -su1 - 0.01, -sv1 - 0.01, su1 + 0.01, sv1 + 0.01, sy + spFl1 * FLOOR_H, 0.014, trim);
+  const sy2 = sy + spFl1 * FLOOR_H + 0.014;
+  const su2 = bu * 0.28, sv2 = bv * 0.48;
+  f.rbox(s, -su2, -sv2, su2, sv2, sy2, spFl2 * FLOOR_H, trim, { top: shade(trim, 0.86) });
+  rows4(c, -su2, -sv2, su2, sv2, sy2 + 0.03, spFl2, c.seed + 41, { bayW: 0.08, wf: 0.56, sill: rib });
+  const y = sy2 + spFl2 * FLOOR_H;
+  // Stepped Deco penthouse + mast + steady aviation beacon
+  f.rbox(s, -su2 * 0.72, -sv2 * 0.72, su2 * 0.72, sv2 * 0.72, y, 0.05, trim, { top: shade(trim, 0.85) });
+  f.rbox(s, -0.04, -0.04, 0.04, 0.04, y + 0.05, 0.045, rib);
+  f.cyl(c.m, 0, y + 0.095, 0, 0.005, 0.14, c.col('#8a9098'), 5, 0.002);
+  if (c.lit > 0 && !c.boarded) f.box(c.e, 0, y + 0.235, 0, 0.014, 0.014, 0.014, rgb('#ff4a38'), { e: 2.8 });
+  doorAt(c, 0, bv * 0.92, 0, 1, 0, 0.06, G, 0.075, c.col('#453e38'), 2, true);
+  detail(f, () => {
+    for (const du of [-su1 * 0.55, su1 * 0.55]) f.box(s, du, sy, sv1 + 0.006, 0.012, spFl1 * FLOOR_H, 0.012, rib);
+    for (const [pu, pv] of [[-bu * 0.88, bv * 0.5], [bu * 0.88, bv * 0.5]]) f.rbox(s, pu - 0.04, pv - 0.08, pu + 0.04, pv + 0.08, wy, 0.016, garden);
+    lantern(c, 0.09, G + 0.1, bv * 0.92 + 0.012);
   });
-  f.rbox(s, -0.05, -0.05, 0.05, 0.05, y, 0.07, trim, { top: shade(trim, 0.85) });
-  f.cyl(c.m, 0, y + 0.07, 0, 0.005, 0.14, c.col('#8a9098'), 5, 0.002);
-  if (c.lit > 0) f.box(c.e, 0, y + 0.21, 0, 0.014, 0.014, 0.014, rgb('#ff5a4a'), { e: 1.2 });
-  doorAt(c, 0, bv * 0.94, 0, 1, 0, 0.06, G, 0.075, c.col('#2f2a26'), 2, true);
-  detail(f, () => lantern(c, 0.09, G + 0.1, bv * 0.94 + 0.012));
 }
 
 /**
@@ -1916,42 +1961,55 @@ function buildUnite(lot: Lot): void {
   groundLawn(c, c.col('#76a24e'));
   const conc = c.col('#b5aea0');
   const concDk = c.col('#8f897c');
+  const concLt = c.col('#d7d1c4');
   const cols = ['#d9433a', '#e8c030', '#3a68b0', '#3a9a5a'];
   const y0 = G;
-  const u0 = -hu + 0.05, u1 = hu - 0.05;
-  const v0 = -0.14, v1 = 0.14;
-  const lift = 0.1;
+  const u0 = -hu + 0.06, u1 = hu - 0.06;
+  const v0 = -0.15, v1 = 0.15;
+  const lift = 0.11;
   const fl = 8 + (hu > 0.8 ? 2 : 0);
-  const hh = fl * FLOOR_H * 0.9;
-  const n = Math.max(3, Math.min(8, Math.round((u1 - u0) / 0.12)));
+  const fh = FLOOR_H * 0.9;
+  const hh = fl * fh;
+  const n = Math.max(4, Math.min(8, Math.round((u1 - u0) / 0.12)));
+  // Heavy flared sculptural paired pilotis + thick soffit table
   for (let i = 0; i <= 4; i++) {
-    const pu = u0 + 0.04 + ((u1 - u0 - 0.08) * i) / 4;
-    for (const cv of [v0 + 0.05, v1 - 0.05]) frustum(f, s, pu - 0.025, cv - 0.03, pu + 0.025, cv + 0.03, y0, lift, 0.008, concDk);
+    const pu = u0 + 0.05 + ((u1 - u0 - 0.1) * i) / 4;
+    for (const cv of [v0 + 0.05, v1 - 0.05]) frustum(f, s, pu - 0.032, cv - 0.032, pu + 0.032, cv + 0.032, y0, lift - 0.012, 0.012, concDk);
   }
+  f.rbox(s, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, y0 + lift - 0.012, 0.012, concLt);
   f.rbox(s, u0, v0, u1, v1, y0 + lift, hh, conc, { top: concDk });
-  // loggia grid: window panes in each bay, coloured side fins on alternating bays
   for (let sd = 0; sd < 4; sd += 2) {
-    windowRows(f, u0, v0, u1, v1, sd, rowYs(y0 + lift + 0.01, fl, FLOOR_H * 0.9, 0.02), c.seed + sd, { bays: n, wFrac: 0.58, winH: FLOOR_H * 0.5, lit: c.lit, col: WIN_DAY, sill: concDk });
+    windowRows(f, u0, v0, u1, v1, sd, rowYs(y0 + lift + 0.01, fl, fh, 0.02), c.seed + sd, { bays: n, wFrac: 0.58, winH: FLOOR_H * 0.5, lit: c.lit, col: WIN_DAY, sill: concDk });
   }
-  windowRows(f, u0, v0, u1, v1, 1, rowYs(y0 + lift + 0.01, fl, FLOOR_H * 0.9, 0.02), c.seed + 3, { bays: 2, wFrac: 0.5, winH: FLOOR_H * 0.5, lit: c.lit });
-  windowRows(f, u0, v0, u1, v1, 3, rowYs(y0 + lift + 0.01, fl, FLOOR_H * 0.9, 0.02), c.seed + 5, { bays: 2, wFrac: 0.5, winH: FLOOR_H * 0.5, lit: c.lit });
+  windowRows(f, u0, v0, u1, v1, 1, rowYs(y0 + lift + 0.01, fl, fh, 0.02), c.seed + 3, { bays: 2, wFrac: 0.5, winH: FLOOR_H * 0.5, lit: c.lit });
+  windowRows(f, u0, v0, u1, v1, 3, rowYs(y0 + lift + 0.01, fl, fh, 0.02), c.seed + 5, { bays: 2, wFrac: 0.5, winH: FLOOR_H * 0.5, lit: c.lit });
+  // 3D projecting polychrome brise-soleil loggia fins + mid-height rue interieure belt
   const bwid = (u1 - u0) / n;
   for (let i = 0; i < n; i++) {
     const col = c.col(cols[(i + Math.floor(c.rnd(7) * 4)) % 4]);
+    const fu = u0 + (i + 0.14) * bwid;
     for (let l = 0; l < fl; l += 2) {
-      const cu = u0 + (i + 0.5) * bwid;
-      f.face(s, cu, v1, 0, 1, -bwid * 0.5 + 0.004, -bwid * 0.5 + 0.014, y0 + lift + l * FLOOR_H * 0.9 + 0.01, y0 + lift + (l + 2) * FLOOR_H * 0.9, col, 0, 0.0095);
+      f.box(s, fu, y0 + lift + l * fh + 0.01, v1 + 0.008, 0.012, fh * 1.9, 0.018, col);
+      f.box(s, fu, y0 + lift + l * fh + 0.01, v0 - 0.008, 0.012, fh * 1.9, 0.018, col);
     }
   }
-  // roof terrace: parapet, curved gym vault, ventilation stack, nursery block
+  const midY = y0 + lift + Math.floor(fl / 2) * fh - 0.006;
+  f.rbox(s, u0 - 0.012, v0 - 0.012, u1 + 0.012, v1 + 0.012, midY, 0.014, concLt);
+  // Sculptural Corbusian roof landscape: continuous running-track parapet, barrel-vault gym, twin flared vent stacks & paddling pool
   const ry = y0 + lift + hh;
-  parapet(f, u0, v0, u1, v1, ry, 0.018, 0.01, c.col('#d7d1c4'));
-  f.barrelU(s, u0 + 0.2, u0 + 0.46, v0 + 0.06, v0 + 0.2, ry, 0.045, c.col('#cfc8b8'), 8, 0, concDk);
-  f.cyl(s, u1 - 0.18, ry, 0.0, 0.032, 0.09, conc, 8, 0.026, concDk);
-  f.rbox(s, u1 - 0.3, v0 + 0.05, u1 - 0.1, v0 + 0.14, ry, 0.03, c.col('#e8d9b0'), { top: concDk });
+  parapet(f, u0, v0, u1, v1, ry, 0.022, 0.01, concLt);
+  f.barrelU(s, u0 + 0.14, u0 + 0.42, v0 + 0.05, v0 + 0.22, ry, 0.065, c.col('#cfc8b8'), 8, 0, concDk);
+  for (const vu of [u1 - 0.16, u1 - 0.34]) {
+    f.cyl(s, vu, ry, 0.02, 0.022, 0.05, conc, 8, 0.018);
+    f.cyl(s, vu, ry + 0.05, 0.02, 0.018, 0.055, concLt, 8, 0.032, concDk);
+  }
+  f.rbox(s, u0 + 0.46, v0 + 0.06, u0 + 0.62, v0 + 0.2, ry, 0.014, c.col('#e8d9b0'));
+  if (c.lit > 0 && !c.boarded) f.flat(c.e, u0 + 0.47, v0 + 0.07, u0 + 0.61, v0 + 0.19, ry + 0.0155, c.col('#68c8e0'), 2.55);
+  else f.flat(s, u0 + 0.47, v0 + 0.07, u0 + 0.61, v0 + 0.19, ry + 0.0155, c.col('#4a8fa8'));
   detail(f, () => {
-    doorAt(c, 0, v1, 0, 1, 0, 0.05, y0 + lift - 0.0, 0.0001 + 0.04, c.col('#2f2a26'));
+    doorAt(c, 0, v1, 0, 1, 0, 0.05, y0 + lift, 0.04, c.col('#453e38'));
     lantern(c, u1 - 0.1, y0 + lift - 0.03, v1 - 0.02);
+    for (let i = 0; i < 4; i++) f.box(s, u0 + 0.16 + i * 0.07, ry + 0.055, v0 + 0.135, 0.008, 0.016, 0.16, concDk);
   });
   tree(c, hu - 0.1, hv - 0.1, 0.5, 48);
   tree(c, -hu + 0.1, hv - 0.1, 0.5, 49);
@@ -1972,63 +2030,70 @@ function buildBarbican(lot: Lot): void {
   const { f, s, hu, hv } = c;
   groundPad(c, c.col('#9a968c'));
   const conc = c.col('#9e9a90');
-  const concLt = c.col('#cfcabd');
+  const concDk = c.col('#7c7870');
+  const concLt = c.col('#d4cfc2');
   const towerCol = c.col('#b4b0a4');
   const y0 = G;
-  const fl = 11 + (hu > 0.8 ? 4 : 0);
-  const R = Math.min(0.29, hu * 0.58, hv * 0.58);
-  const cu = hu > 0.8 ? -hu * 0.45 : -hu * 0.3;
-  const cv = -hv * 0.25;
-  // triangular tower, walked clockwise
-  const P3: Array<[number, number]> = [0, 1, 2].map((i) => {
-    const a = Math.PI / 2 - (i * Math.PI * 2) / 3;
-    return [cu + Math.cos(a) * R, cv + Math.sin(a) * R] as [number, number];
-  });
-  const hh = fl * 0.1;
-  ringCW(f, s, P3, y0, y0 + hh, towerCol);
-  // top cap
-  f.tri(s, [P3[0][0], y0 + hh, P3[0][1]], [P3[2][0], y0 + hh, P3[2][1]], [P3[1][0], y0 + hh, P3[1][1]], concLt);
-  // pale balcony slab bands wrapping the tower every third floor
-  const bandPts = P3.map((p): [number, number] => [cu + (p[0] - cu) * (R + 0.012) / R, cv + (p[1] - cv) * (R + 0.012) / R]);
-  for (let l = 2; l < fl; l += 3) ringCW(f, s, bandPts, y0 + l * 0.1 - 0.004, y0 + l * 0.1 + 0.008, c.col('#d8d3c6'));
-  for (let e = 0; e < 3; e++) {
-    const a = P3[e], b = P3[(e + 1) % 3];
-    for (let l = 0; l < fl; l++) {
-      const y = y0 + 0.03 + l * 0.1;
-      segWin(c, a, b, 0.2, 0.4, y, y + 0.05, 2800 + e * 97 + l * 7, 0.004);
-      segWin(c, a, b, 0.6, 0.8, y, y + 0.05, 2900 + e * 97 + l * 7, 0.004);
-    }
-    // pointed balcony wedges at every third floor
-    detail(f, () => {
-      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-      const dx = b[0] - a[0], dz = b[1] - a[1];
-      const len = Math.hypot(dx, dz);
-      const nx = -dz / len, nz = dx / len;
-      for (let l = 1; l < fl; l += 3) {
-        const y = y0 + l * 0.1;
-        const t0: [number, number] = [mx - dx * 0.2, mz - dz * 0.2], t1: [number, number] = [mx + dx * 0.2, mz + dz * 0.2];
-        const tip: [number, number] = [mx + nx * 0.05, mz + nz * 0.05];
-        f.tri(s, [t0[0], y + 0.01, t0[1]], [t1[0], y + 0.01, t1[1]], [tip[0], y + 0.01, tip[1]], concLt);
-        f.quad(s, [t0[0], y, t0[1]], [tip[0], y, tip[1]], [tip[0], y + 0.01, tip[1]], [t0[0], y + 0.01, t0[1]], conc);
-        f.quad(s, [tip[0], y, tip[1]], [t1[0], y, t1[1]], [t1[0], y + 0.01, t1[1]], [tip[0], y + 0.01, tip[1]], conc);
-      }
+  // Build one tall triangular tower on 1x1, or a staggered pair of Brutalist triangle towers on 2x2+ lots
+  const specs: Array<{ cu: number; cv: number; R: number; fl: number; rot: number }> = hu > 0.75
+    ? [
+        { cu: -hu * 0.44, cv: -hv * 0.24, R: Math.min(0.28, hu * 0.36), fl: 14, rot: Math.PI / 2 },
+        { cu: hu * 0.4, cv: -hv * 0.3, R: Math.min(0.24, hu * 0.32), fl: 11, rot: -Math.PI / 2 },
+      ]
+    : [{ cu: -hu * 0.28, cv: -hv * 0.24, R: Math.min(0.27, hu * 0.54, hv * 0.54), fl: 11, rot: Math.PI / 2 }];
+  // Raised highwalk podium linking the towers above ground
+  const podH = 0.055;
+  f.rbox(s, -hu + 0.06, -hv + 0.06, hu - 0.06, 0.04, y0, podH, concDk, { top: concLt });
+  specs.forEach(({ cu, cv, R, fl, rot }, ti) => {
+    const P3: Array<[number, number]> = [0, 1, 2].map((i) => {
+      const a = rot - (i * Math.PI * 2) / 3;
+      return [cu + Math.cos(a) * R, cv + Math.sin(a) * R] as [number, number];
     });
-  }
-  // terrace block with barrel-vaulted roofs and the lake in front
-  const bu0 = Math.max(cu + R + 0.08, -hu + 0.1), bu1 = hu - 0.06;
-  const bv0 = -hv + 0.08, bv1 = bv0 + 0.26;
-  if (bu1 - bu0 > 0.2) {
-    const tfl = 5;
+    const hh = fl * 0.1;
+    ringCW(f, s, P3, y0 + podH, y0 + podH + hh, towerCol);
+    f.tri(s, [P3[0][0], y0 + podH + hh, P3[0][1]], [P3[2][0], y0 + podH + hh, P3[2][1]], [P3[1][0], y0 + podH + hh, P3[1][1]], concLt);
+    // Iconic twin Barbican penthouse roof crescent fins
+    for (const sgn of [-1, 1]) f.rbox(s, cu - R * 0.42, cv + sgn * 0.04 - 0.012, cu + R * 0.42, cv + sgn * 0.04 + 0.012, y0 + podH + hh, 0.05, concLt);
+    const bandPts = P3.map((p): [number, number] => [cu + (p[0] - cu) * (R + 0.014) / R, cv + (p[1] - cv) * (R + 0.014) / R]);
+    for (let l = 2; l < fl; l += 2) ringCW(f, s, bandPts, y0 + podH + l * 0.1 - 0.004, y0 + podH + l * 0.1 + 0.008, concLt);
+    for (let e = 0; e < 3; e++) {
+      const a = P3[e], b = P3[(e + 1) % 3];
+      for (let l = 0; l < fl; l++) {
+        const y = y0 + podH + 0.03 + l * 0.1;
+        segWin(c, a, b, 0.2, 0.4, y, y + 0.05, 2800 + ti * 300 + e * 97 + l * 7, 0.004);
+        segWin(c, a, b, 0.6, 0.8, y, y + 0.05, 2900 + ti * 300 + e * 97 + l * 7, 0.004);
+      }
+      detail(f, () => {
+        const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+        const dx = b[0] - a[0], dz = b[1] - a[1];
+        const len = Math.hypot(dx, dz);
+        const nx = -dz / len, nz = dx / len;
+        for (let l = 1; l < fl; l += 2) {
+          const y = y0 + podH + l * 0.1;
+          const t0: [number, number] = [mx - dx * 0.22, mz - dz * 0.22], t1: [number, number] = [mx + dx * 0.22, mz + dz * 0.22];
+          const tip: [number, number] = [mx + nx * 0.054, mz + nz * 0.054];
+          f.tri(s, [t0[0], y + 0.01, t0[1]], [t1[0], y + 0.01, t1[1]], [tip[0], y + 0.01, tip[1]], concLt);
+          f.quad(s, [t0[0], y, t0[1]], [tip[0], y, tip[1]], [tip[0], y + 0.01, tip[1]], [t0[0], y + 0.01, t0[1]], conc);
+          f.quad(s, [tip[0], y, tip[1]], [t1[0], y, t1[1]], [t1[0], y + 0.01, t1[1]], [tip[0], y + 0.01, tip[1]], conc);
+        }
+      });
+    }
+  });
+  // Barrel-vaulted terrace block + Barbican lake & stepped lakeside terrace
+  const bu0 = -hu + 0.08, bu1 = Math.min(hu - 0.08, 0.2);
+  const bv0 = 0.06, bv1 = Math.min(hv - 0.26, 0.34);
+  if (bv1 - bv0 > 0.12 && bu1 - bu0 > 0.16) {
+    const tfl = 4;
     f.rbox(s, bu0, bv0, bu1, bv1, y0, tfl * 0.095, conc, { top: concLt });
-    rows4(c, bu0, bv0, bu1, bv1, y0 + 0.03, tfl, c.seed + 3, { bayW: 0.1, wf: 0.6, fh: 0.095, sill: concLt, sides: [0, 2, 1] });
-    f.barrelU(s, bu0 + 0.01, bu1 - 0.01, bv0 + 0.02, bv1 - 0.02, y0 + tfl * 0.095, 0.05, c.col('#8f8c84'), 8, 0, concLt);
+    rows4(c, bu0, bv0, bu1, bv1, y0 + 0.03, tfl, c.seed + 3, { bayW: 0.1, wf: 0.6, fh: 0.095, sill: concLt, sides: [0, 1] });
+    f.barrelU(s, bu0 + 0.01, bu1 - 0.01, bv0 + 0.02, bv1 - 0.02, y0 + tfl * 0.095, 0.048, c.col('#8f8c84'), 8, 0, concLt);
   }
-  const lv0 = Math.min(bv1 + 0.1, hv - 0.2), lv1 = hv - 0.06;
+  const lv0 = Math.max(bv1 + 0.04, hv * 0.25), lv1 = hv - 0.06;
   if (lv1 - lv0 > 0.06) {
-    f.rbox(c.g, -hu + 0.08, lv0, hu - 0.08, lv1, 0.0, G + 0.003, c.col('#4a7f98'), { top: c.col('#5a8fa8') });
-    if (c.lit > 0) f.cyl(c.e, hu * 0.3, G + 0.004, (lv0 + lv1) / 2, 0.02, 0.003, c.col('#cfe8f0'), 8, 0.02, c.col('#cfe8f0'), 2.6);
+    f.rbox(c.g, -hu + 0.08, lv0, hu - 0.08, lv1, 0.0, G + 0.003, c.col('#447c94'), { top: c.col('#568ea6') });
+    if (c.lit > 0 && !c.boarded) f.cyl(c.e, hu * 0.3, G + 0.004, (lv0 + lv1) / 2, 0.024, 0.003, c.col('#cfe8f0'), 8, 0.024, c.col('#cfe8f0'), 2.6);
   }
-  detail(f, () => lantern(c, -hu + 0.1, y0 + 0.04, hv - 0.2));
+  detail(f, () => lantern(c, -hu + 0.1, y0 + podH + 0.03, 0.04));
 }
 
 /**
@@ -2046,35 +2111,50 @@ function buildTorreVelasca(lot: Lot): void {
   const c = mk(lot);
   const { f, s, hu, hv } = c;
   groundPad(c, P.paving);
-  const wall = c.col('#d3a699'); // original pink plaster
+  const wall = c.col('#d6a496'); // rose-mineral plaster
   const strut = c.col('#b88a7c');
+  const rib = c.col('#e8c2b4');
+  const roofCol = c.col('#7c5642');
   const y0 = G;
-  const a = Math.min(hu - 0.14, 0.3), b = Math.min(hv - 0.14, 0.3);
+  const a = Math.min(hu - 0.15, 0.28), b = Math.min(hv - 0.15, 0.28);
   const fl = 7 + (hu > 0.8 ? 3 : 0);
   const fh = FLOOR_H * 0.95;
   const sh = fl * fh;
-  const ov = 0.1;
-  // narrow shaft
-  f.rbox(s, -a, -b, a, b, y0, sh, wall, { top: shade(wall, 0.8) });
+  const ov = 0.105;
+  // Narrow lower shaft with dense vertical precast piers
+  f.rbox(s, -a, -b, a, b, y0, sh - 0.005, wall, { top: shade(wall, 0.8) });
   rows4(c, -a, -b, a, b, y0 + 0.03, fl, c.seed, { fh, bayW: 0.09, wf: 0.5, sill: strut });
-  // diagonal struts: two per face from the shaft up to the overhanging upper volume
-  const sy = y0 + sh - 0.28;
-  for (const t of [-0.55, 0.55]) {
-    f.quad(s, [t * a - 0.025, sy, b], [t * a + 0.025, sy, b], [t * (a + ov) + 0.03, y0 + sh, b + ov], [t * (a + ov) - 0.03, y0 + sh, b + ov], strut);
-    f.quad(s, [t * a + 0.025, sy, -b], [t * a - 0.025, sy, -b], [t * (a + ov) - 0.03, y0 + sh, -b - ov], [t * (a + ov) + 0.03, y0 + sh, -b - ov], shade(strut, 0.85));
-    f.quad(s, [a, sy, t * b + 0.025], [a, sy, t * b - 0.025], [a + ov, y0 + sh, t * (b + ov) - 0.03], [a + ov, y0 + sh, t * (b + ov) + 0.03], shade(strut, 0.92));
-    f.quad(s, [-a, sy, t * b - 0.025], [-a, sy, t * b + 0.025], [-a - ov, y0 + sh, t * (b + ov) + 0.03], [-a - ov, y0 + sh, t * (b + ov) - 0.03], shade(strut, 0.8));
+  // 3D structural diagonal struts supporting the overhanging mushroom head
+  const sy = y0 + sh - 0.26;
+  for (const t of [-0.58, 0.58]) {
+    emitStrut(f, s, [t * a, sy, b], [t * (a + ov), y0 + sh, b + ov], 0.018, strut);
+    emitStrut(f, s, [t * a, sy, -b], [t * (a + ov), y0 + sh, -b - ov], 0.018, shade(strut, 0.88));
+    emitStrut(f, s, [a, sy, t * b], [a + ov, y0 + sh, t * (b + ov)], 0.018, shade(strut, 0.94));
+    emitStrut(f, s, [-a, sy, t * b], [-a - ov, y0 + sh, t * (b + ov)], 0.018, shade(strut, 0.84));
   }
-  // overhanging upper block and steep hipped roof
+  // Overhanging upper block with chamfered soffit collar & vertical ribs
   const ufl = 4;
   const uy = y0 + sh;
+  f.rbox(s, -a - ov * 0.72, -b - ov * 0.72, a + ov * 0.72, b + ov * 0.72, uy - 0.028, 0.025, shade(strut, 0.9));
   f.rbox(s, -a - ov, -b - ov, a + ov, b + ov, uy, ufl * fh, shade(wall, 1.03), { top: shade(wall, 0.8) });
   rows4(c, -a - ov, -b - ov, a + ov, b + ov, uy + 0.03, ufl, c.seed + 5, { fh, bayW: 0.09, wf: 0.5, sill: strut });
-  pitchedRoof(f, -a - ov, -b - ov, a + ov, b + ov, uy + ufl * fh, 0.12, c.col('#8a5d44'), { kind: 'hip', overhang: 0.01, trim: strut });
-  f.cyl(c.m, 0, uy + ufl * fh + 0.12, 0, 0.004, 0.1, c.col('#8a9098'), 4, 0.002);
-  if (c.lit > 0) f.box(c.e, 0, uy + ufl * fh + 0.22, 0, 0.012, 0.012, 0.012, rgb('#ff5a4a'), { e: 1.2 });
-  doorAt(c, 0, b, 0, 1, 0, 0.06, y0, 0.08, c.col('#2f2a26'), 2, true);
-  detail(f, () => lantern(c, 0.1, y0 + 0.1, b + 0.012));
+  // Steep stepped mansard roof + corner penthouse chimney shafts + steady aviation beacon
+  const ry = uy + ufl * fh;
+  f.rbox(s, -a - ov - 0.01, -b - ov - 0.01, a + ov + 0.01, b + ov + 0.01, ry + 0.002, 0.012, rib);
+  pitchedRoof(f, -a - ov, -b - ov, a + ov, b + ov, ry + 0.016, 0.11, roofCol, { kind: 'hip', overhang: 0.012, trim: strut });
+  const cw = (a + ov) * 0.52, cd = (b + ov) * 0.52;
+  f.rbox(s, -cw, -cd, cw, cd, ry + 0.07, 0.08, shade(roofCol, 1.08), { top: rib });
+  f.cyl(c.m, 0, ry + 0.15, 0, 0.004, 0.1, c.col('#8a9098'), 4, 0.002);
+  if (c.lit > 0 && !c.boarded) f.box(c.e, 0, ry + 0.25, 0, 0.012, 0.012, 0.012, rgb('#ff4a38'), { e: 2.8 });
+  doorAt(c, 0, b, 0, 1, 0, 0.06, y0, 0.08, c.col('#453e38'), 2, true);
+  detail(f, () => {
+    for (const q of [-0.55, 0, 0.55]) {
+      f.box(s, q * a, y0, b + 0.006, 0.012, sh, 0.01, rib);
+      f.box(s, q * (a + ov), uy, b + ov + 0.006, 0.012, ufl * fh, 0.01, rib);
+      f.box(s, a + ov + 0.006, uy, q * (b + ov), 0.01, ufl * fh, 0.012, rib);
+    }
+    lantern(c, 0.1, y0 + 0.1, b + 0.012);
+  });
 }
 
 /**

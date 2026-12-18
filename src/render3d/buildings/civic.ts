@@ -386,7 +386,8 @@ function runningTrack(f: Lot['f'], u0: number, v0: number, u1: number, v1: numbe
 function roofCross(f: Lot['f'], u: number, v: number, y: number, r: number, white: RGB, nightLit = false): void {
   const s = f.b.s;
   const redBat = nightLit ? f.b.e : s;
-  const redE = nightLit ? 2.52 : 0;
+  // Pure-hue steady wash (3.24 -> vE=0.24, well below the 0.84 night bloom threshold) so the cross reads crisp red without blooming into a bright disc.
+  const redE = nightLit ? 3.24 : 0;
   const pr = r * 1.35;
   f.rbox(s, u - pr, v - pr, u + pr, v + pr, y, 0.008, white);
   const t = r * 0.36, top = y + 0.0095;
@@ -947,7 +948,7 @@ function buildHospital(lot: Lot): void {
   // Non-overlapping 3-piece red medical cross on proud white backing plaque (subtle steady night readability when powered)
   const hospOn = lit > 0 && !boarded;
   const markBat = hospOn ? f.b.e : s;
-  const markE = hospOn ? { e: 2.52 } : {};
+  const markE = hospOn ? { e: 3.24 } : {};
   f.box(s, 0, tTop - 0.11, tv1 + 0.008, 0.125, 0.125, 0.012, white);
   const crossV = tv1 + 0.016;
   f.box(markBat, 0, tTop - 0.152, crossV, 0.028, 0.088, 0.006, P.red, markE);
@@ -4214,7 +4215,7 @@ function hospitalCrossWards(lot: Lot, plazaY: number): void {
 
   // Red cross over the main doors (subtle steady night readability when powered)
   const markBat = on ? f.b.e : s;
-  const markE = on ? { e: 2.52 } : {};
+  const markE = on ? { e: 3.24 } : {};
   const crossV = wv1 + 0.008;
   f.box(s, 0, midTop - 0.17, crossV, 0.17, 0.17, 0.012, white);
   f.box(markBat, 0, midTop - 0.155, crossV + 0.009, 0.044, 0.14, 0.006, P.red, markE);
@@ -4322,7 +4323,7 @@ function hospitalTwinSlab(lot: Lot, plazaY: number): void {
 
   // Red cross plaque on the lower slab (subtle steady night readability when powered)
   const markBat = on ? f.b.e : s;
-  const markE = on ? { e: 2.52 } : {};
+  const markE = on ? { e: 3.24 } : {};
   const rcu = (R[0] + R[1]) / 2;
   f.box(s, rcu, topR - 0.11, tv1 + 0.008, 0.125, 0.125, 0.012, white);
   const crossV = tv1 + 0.016;

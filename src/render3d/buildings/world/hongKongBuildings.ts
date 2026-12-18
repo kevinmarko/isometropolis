@@ -140,8 +140,8 @@ function mk(lot: Lot, hsMax = 1): C {
 /** hash01 with the salt kept inside the 3000-3049 band. */
 const h01 = (a: number, b: number, k: number): number => hash01(a, b, 3000 + (k % 50));
 
-/** Neon tube brightness, always inside the 0.90-2.0 sign band. */
-const neonE = (i: number): number => 1.0 + (Math.abs(i) % 6) * 0.14;
+/** Neon tube brightness, strictly inside the 1.2-1.4 neon-sign band. */
+const neonE = (i: number): number => 1.2 + (Math.abs(i) % 5) * 0.04;
 
 /** Lit window brightness on a residential lot (0.23-0.88 band). */
 const resE = (h: number): number => 0.42 + h * 0.34;
@@ -266,7 +266,7 @@ function blade(c: C, face: Face, t: number, y: number, h: number, col: RGB, i: n
       const yy = y + 0.012 + (k * (h - 0.024)) / n;
       const bu = q[0] + (along ? sw / 2 + 0.0015 : 0);
       const bv = q[2] + (along ? 0 : sw / 2 + 0.0015);
-      f.box(bat, bu, yy, bv, along ? 0.003 : depth * 0.7, bh, along ? depth * 0.7 : 0.003, bar, e > 0 ? { e: e + 0.1 } : {});
+      f.box(bat, bu, yy, bv, along ? 0.003 : depth * 0.7, bh, along ? depth * 0.7 : 0.003, bar, e > 0 ? { e: Math.min(1.4, e + 0.06) } : {});
     }
   });
 }
@@ -280,11 +280,11 @@ function fascia(c: C, face: Face, t0: number, t1: number, y: number, h: number, 
     const w = t1 - t0;
     wallBox(f, face, (t0 + t1) / 2, y, 0.004, w, h, 0.014, c.on ? col : shade(col, 0.9), bat, e);
     const bar = c.on ? mix(col, NEON_WHITE, 0.55) : NEON_WHITE;
-    wallBox(f, face, (t0 + t1) / 2, y + h * 0.24, 0.0185, w * 0.8, h * 0.52, 0.003, bar, bat, e > 0 ? e + 0.1 : 0);
+    wallBox(f, face, (t0 + t1) / 2, y + h * 0.24, 0.0185, w * 0.8, h * 0.52, 0.003, bar, bat, e > 0 ? Math.min(1.4, e + 0.06) : 0);
   });
 }
 
-/** Window A/C units hung under the windows of an `emitCurtainRingStack` wall. */
+/** Window A/C compressor boxes hung under the windows of an `emitCurtainRingStack` wall. */
 function acGrid(c: C, face: Face, y0: number, H: number, nBands: number, k: number, density = 0.55, masonry = true): void {
   const rows = floors(y0, H, nBands, masonry);
   const bs = bays(face.half, masonry);
@@ -293,10 +293,28 @@ function acGrid(c: C, face: Face, y0: number, H: number, nBands: number, k: numb
       bs.forEach((b, bi) => {
         if (h01(c.seed + ri * 13 + bi * 7 + k, ri * 5 + bi + k, 11) > density) return;
         const w = Math.min(0.036, b.w * 0.78);
+        const tu = b.t + (h01(bi, ri + k, 13) - 0.5) * b.w * 0.2;
         const tone = 0.9 + h01(ri + k, bi, 12) * 0.12;
-        wallBox(c.f, face, b.t + (h01(bi, ri + k, 13) - 0.5) * b.w * 0.2, row.y + 0.003, 0.003, w, 0.022, 0.022, shade(AC_WHITE, tone));
+        wallBox(c.f, face, tu, row.y + 0.003, 0.003, w, 0.022, 0.022, shade(AC_WHITE, tone));
+        wallBox(c.f, face, tu, row.y + 0.007, 0.025, w * 0.72, 0.014, 0.003, STEEL_DK);
       })
     );
+  });
+}
+
+/** Ground-floor recessed street arcade colonnade piers + proud shopfront fascia/lights (near-only). */
+function streetArcade(c: C, hw: number, hd: number, y0: number, arcH: number, nPiers = 4, col: RGB = WHITEWASH): void {
+  const f = c.f;
+  detail(f, () => {
+    for (let i = 0; i <= nPiers; i++) {
+      const u = -hw + 0.02 + ((hw * 2 - 0.04) * i) / nPiers;
+      f.box(f.b.s, u, y0, hd + 0.018, 0.016, arcH, 0.016, col, { top: CONCRETE });
+    }
+    f.box(f.b.s, 0, y0 + arcH, hd + 0.014, hw * 2, 0.012, 0.026, shade(col, 0.94));
+    for (let i = 0; i < nPiers; i++) {
+      const u = -hw + 0.02 + ((hw * 2 - 0.04) * (i + 0.5)) / nPiers;
+      f.box(c.on ? f.b.e : f.b.s, u, y0 + arcH - 0.008, hd + 0.014, 0.012, 0.008, 0.012, c.on ? WARM_LIT : STEEL, c.on ? { e: 2.7 } : {});
+    }
   });
 }
 
@@ -442,11 +460,11 @@ function slopeBackUp(f: Frame, bat: GeoBatch, u0: number, v0: number, u1: number
   f.quad(bat, [u0, yFront, v1], [u1, yFront, v1], [u1, yBack, v0], [u0, yBack, v0], col, e);
 }
 
-/** LED crown / neon band ring around a rectangle (proud of the walls), emissive only when powered. */
-function ledBand(c: C, hw: number, hd: number, y: number, h: number, col: RGB, i: number, out = 0.006): void {
+/** LED crown / architectural accent band ring around a rectangle (proud of walls), steady 2.74 glow when powered. */
+function ledBand(c: C, hw: number, hd: number, y: number, h: number, col: RGB, _i: number, out = 0.006): void {
   const f = c.f;
   const bat = c.on ? f.b.e : f.b.s;
-  const e = c.on ? neonE(i) : 0;
+  const e = c.on ? 2.74 : 0;
   const cc = c.on ? col : shade(mix(col, NEON_WHITE, 0.5), 0.92);
   const o = e > 0 ? { e } : {};
   f.box(bat, 0, y, hd + out / 2, hw * 2 + out * 2, h, out, cc, o);
@@ -545,8 +563,10 @@ function buildTongLau(lot: Lot): void {
   }
   acGrid(c, ff, y0, H, 3, 1, 0.5);
   acGrid(c, fr, y0, H, 3, 2, 0.45);
-  // shop awning + fascia + neon blades
+  // shop arcade piers + awning + fascia + neon blades
+  streetArcade(c, hw, hd, y0, g.rows[1].y - y0 - g.spH, 3, shade(wall, 1.06));
   awningStripes(f, ff, -hw * 0.9, hw * 0.1, g.rows[0].y + 0.012, TAXI_RED, WHITEWASH, 6, 0.045);
+  awningStripes(f, fr, -hd * 0.75, hd * 0.75, g.rows[0].y + 0.012, TIN_BLUE, WHITEWASH, 5, 0.036);
   fascia(c, ff, -hw * 0.86, hw * 0.46, g.rows[1].y - g.spH + 0.004, g.spH - 0.008, NEON[(c.r(2) * 3 | 0) + 2], 1);
   blade(c, ff, hw - 0.05, y0 + 0.07, 0.17, NEON[0], 2);
   blade(c, fr, hd * 0.5, y0 + 0.1, 0.12, NEON[4], 3, 0.04);
@@ -762,8 +782,11 @@ function buildDaiPaiDong(lot: Lot): void {
   const g = fl(0.012, H, 2);
   const bf: Face = { side: 0, plane: bv + bdp, half: bw };
   acGrid(c, bf, 0.012, H, 2, 4, 0.55);
+  balcony(f, bf, 0, bw * 0.65, g.rows[1].y - 0.004, TONG_CREAM, IRON, 0.03);
+  awningStripes(f, bf, -bw * 0.85, bw * 0.3, g.rows[0].y + 0.008, TIN_GREEN, WHITEWASH, 6, 0.04);
   roofKit(c, -bw, bv - bdp, bw, bv + bdp, g.top, 3, { tanks: 1, shed: false, ac: 2 });
   blade(c, bf, bw - 0.08, 0.04, 0.12, NEON[1], 4, 0.04);
+  blade(c, bf, -bw + 0.08, 0.05, 0.11, NEON[4], 5, 0.04);
   // stalls down both sides
   const tarps = [TIN_RED, TIN_BLUE, rgb('#e8e4d8'), TIN_GREEN];
   for (const s of [-1, 1]) {
@@ -817,12 +840,16 @@ function buildChaChaanTeng(lot: Lot): void {
     for (let i = 0; i < m; i++) panel(f, fr, -hd + (i * hd * 2) / m, -hd + ((i + 1) * hd * 2) / m - 0.002, y0, y0 + 0.03, i % 2 ? rgb('#3f9e72') : WHITEWASH, 0.0035);
   });
   awningStripes(f, ff, -hw * 0.95, hw * 0.95, g.rows[0].y + 0.004, TAXI_RED, WHITEWASH, 10, 0.05);
+  awningStripes(f, fr, -hd * 0.8, hd * 0.8, g.rows[0].y + 0.004, TIN_GREEN, WHITEWASH, 6, 0.04);
+  balcony(f, ff, -hw * 0.35, hw * 0.6, g.rows[1].y - 0.004, rgb('#e7e0c8'), IRON, 0.032);
   fascia(c, ff, -hw * 0.8, hw * 0.3, g.rows[1].y - g.spH + 0.004, g.spH - 0.008, NEON[3], 6);
   blade(c, ff, hw - 0.05, 0.05, Math.min(0.28, g.top - 0.05 + 0.02), NEON[0], 7, 0.07);
   blade(c, ff, -hw + 0.06, 0.12, Math.min(0.14, g.top - 0.12 + 0.02), NEON[4], 8, 0.045);
+  blade(c, fr, hd * 0.5, 0.06, 0.14, NEON[2], 9, 0.045);
   acGrid(c, ff, y0, H, 2, 5, 0.4);
   acGrid(c, fr, y0, H, 2, 6, 0.4);
   roofKit(c, -hw, -hd, hw, hd, g.top, 6, { tanks: 1, shed: false, ac: 0 });
+  tank(c, hw * 0.52, g.top + 0.003, hd * 0.45, 0.028, 0.034);
   // stair bulkhead, a rack of A/C units and a rooftop signboard on the back half of the roof
   f.box(f.b.s, -hw * 0.55, g.top + 0.003, -hd * 0.45, hw * 0.34, 0.05, hd * 0.4, rgb('#d9d2bd'), { top: TIN_BLUE });
   detail(f, () => {
@@ -874,21 +901,27 @@ function buildSheungWanArcade(lot: Lot): void {
   const fr = right(hw, hd);
   shutters(f, ff, g.rows, rgb('#3d7f58'), 1);
   shutters(f, fr, g.rows, rgb('#3d7f58'), 1);
+  balcony(f, ff, -hw * 0.45, hw * 0.58, g.rows[1].y - 0.004, shade(wall, 1.12), IRON, 0.034);
+  balcony(f, ff, hw * 0.45, hw * 0.58, g.rows[1].y - 0.004, shade(wall, 1.12), IRON, 0.034);
+  awningStripes(f, ff, -hw * 0.92, hw * 0.92, aY - 0.014, TIN_RED, WHITEWASH, 8, 0.042);
+  acGrid(c, ff, aY, H, 2, 6, 0.45);
   acGrid(c, fr, aY, H, 2, 7, 0.35);
-  // tiled hip roof, chimney
+  // tiled hip roof, rooftop water tank, chimney
   const rt = g.top + 0.014;
   f.box(f.b.s, 0, g.top + 0.002, 0, hw * 2 + 0.03, 0.012, hd * 2 + 0.03, shade(TONG_CREAM, 0.95), { top: shade(CONCRETE, 1.05) });
   parapet(f, -hw, -hd, hw, hd, rt, 0.018, 0.012, WHITEWASH);
   f.gable(f.b.s, -hw * 0.3, rt, -hd * 0.15, hw * 0.8, hd * 0.7, 0.05, TILE_LIFT, true, 0.01);
+  tank(c, hw * 0.55, rt + 0.002, hd * 0.45, 0.028, 0.034);
   detail(f, () => f.box(f.b.s, hw * 0.55, rt, -hd * 0.2, 0.028, 0.06, 0.028, RED_BRICK, { top: WHITEWASH }));
   detail(f, () => {
     for (let i = 0; i < 3; i++) {
       f.box(c.on ? f.b.e : f.b.s, -hw * 0.6 + i * hw * 0.6, aY - 0.032, hd - 0.058, 0.016, 0.016, 0.016, c.on ? WARM_LIT : STEEL, c.on ? { e: 2.7 } : {});
     }
   });
-  // hanging blade signs inside the arcade
+  // hanging blade signs inside the arcade & projecting upper neon blade
   blade(c, { side: 0, plane: hd - 0.03, half: hw }, -hw * 0.4, 0.045, 0.05, NEON[6], 9, 0.04);
   blade(c, { side: 0, plane: hd - 0.03, half: hw }, hw * 0.45, 0.045, 0.05, NEON[2], 10, 0.04);
+  blade(c, ff, hw - 0.04, aY + 0.02, 0.16, NEON[0], 11, 0.05);
   kerb(c, 5);
 }
 
@@ -956,6 +989,11 @@ function buildMongKokWalkup(lot: Lot): void {
   const fr = right(hw, hd);
   acGrid(c, ff, y0, H, 6, 8, 0.75);
   acGrid(c, fr, y0, H, 6, 9, 0.7);
+  streetArcade(c, hw, hd, y0, g.rows[1].y - y0 - g.spH, 3, shade(wall, 1.04));
+  for (let k = 2; k < g.n; k += 2) {
+    balcony(f, ff, -hw * 0.46, hw * 0.55, g.rows[k].y - 0.004, shade(wall, 1.08), IRON, 0.032);
+    balcony(f, ff, hw * 0.46, hw * 0.55, g.rows[k].y - 0.004, shade(wall, 1.08), IRON, 0.032);
+  }
   // layered neon: tall blades at different heights, a shop fascia and a mid-height horizontal board
   blade(c, ff, hw - 0.05, y0 + 0.06, 0.3, NEON[0], 0, 0.075);
   blade(c, ff, -hw + 0.05, y0 + 0.2, 0.26, NEON[2], 1, 0.07);
@@ -1002,10 +1040,17 @@ function buildMonsterBuilding(lot: Lot): void {
   const ff: Face = { side: 0, plane: hd, half: hw };
   acGrid(c, ff, y0, Hs[0], 7, 10, 0.65);
   acGrid(c, { side: 1, plane: hw, half: hd - 2 * tw }, y0, Hs[3], 7, 11, 0.6);
+  streetArcade(c, hw, hd, y0, gF.rows[1].y - y0 - gF.spH, 4, shade(wall, 1.05));
+  awningStripes(f, ff, -hw * 0.88, hw * 0.88, gF.rows[0].y + 0.01, TAXI_RED, WHITEWASH, 10, 0.042);
+  for (let k = 2; k < gF.n; k += 2) {
+    balcony(f, ff, -hw * 0.55, hw * 0.45, gF.rows[k].y - 0.004, shade(wall, 1.08), IRON, 0.03);
+    balcony(f, ff, hw * 0.55, hw * 0.45, gF.rows[k].y - 0.004, shade(wall, 1.08), IRON, 0.03);
+  }
   // gaping dark entrance arch under the front wing and a strip of shops
   panel(f, ff, -0.05, 0.05, y0, y0 + 0.075, rgb('#4d5058'), 0.004);
   blade(c, ff, hw - 0.06, y0 + 0.05, 0.22, NEON[0], 12, 0.06);
   blade(c, ff, -hw + 0.06, y0 + 0.12, 0.2, NEON[2], 13, 0.06);
+  blade(c, { side: 1, plane: hw, half: hd - 2 * tw }, 0, y0 + 0.08, 0.18, NEON[4], 14, 0.05);
   roofKit(c, -hw, hd - 2 * tw, hw, hd, gF.top, 10, { tanks: 2, shed: false });
   roofKit(c, -hw, -hd, hw, -hd + 2 * tw, gB.top, 11, { tanks: 1 });
   roofKit(c, -hw, -hd + 2 * tw, -hw + 2 * tu, hd - 2 * tw, gL.top, 12, { tanks: 0, ac: 2, shed: false });
@@ -1037,8 +1082,15 @@ function buildChoiHungEstate(lot: Lot): void {
   }
   const gF = fl(y0, Hf, 5);
   const gB = fl(y0, Hb, 6);
-  acGrid(c, { side: 0, plane: c.bd * 0.55 + tw, half: hw }, y0, Hf, 5, 14, 0.4);
-  acGrid(c, { side: 1, plane: hw, half: tw }, y0, Hf, 5, 15, 0.3);
+  const ffSlab: Face = { side: 0, plane: c.bd * 0.55 + tw, half: hw };
+  acGrid(c, ffSlab, y0, Hf, 5, 14, 0.45);
+  acGrid(c, { side: 1, plane: hw, half: tw }, y0, Hf, 5, 15, 0.35);
+  streetArcade(c, hw, c.bd * 0.55 + tw, y0, gF.rows[1].y - y0 - gF.spH, 5, WHITEWASH);
+  awningStripes(f, ffSlab, -hw * 0.85, hw * 0.85, gF.rows[0].y + 0.008, TIN_GREEN, WHITEWASH, 10, 0.04);
+  for (let k = 1; k < gF.n; k += 2) {
+    balcony(f, ffSlab, -hw * 0.5, hw * 0.45, gF.rows[k].y - 0.004, WHITEWASH, IRON, 0.028);
+    balcony(f, ffSlab, hw * 0.5, hw * 0.45, gF.rows[k].y - 0.004, WHITEWASH, IRON, 0.028);
+  }
   void gB;
   roofKit(c, -hw, c.bd * 0.55 - tw, hw, c.bd * 0.55 + tw, gF.top, 14, { tanks: 2, shed: false });
   roofKit(c, -hw, -c.bd * 0.62 - tw, hw, -c.bd * 0.62 + tw, gB.top, 15, { tanks: 2 });
@@ -1077,6 +1129,11 @@ function buildChungkingMansions(lot: Lot): void {
   const fr = right(hw, hd);
   acGrid(c, ff, y0, H, 6, 16, 0.8);
   acGrid(c, fr, y0, H, 6, 17, 0.8);
+  streetArcade(c, hw, hd, y0, g.rows[1].y - y0 - g.spH, 4, rgb('#d6cdb6'));
+  awningStripes(f, ff, -hw * 0.9, hw * 0.9, g.rows[0].y + 0.008, TAXI_RED, WHITEWASH, 10, 0.04);
+  for (let k = 2; k < g.n; k += 2) {
+    balcony(f, ff, 0, hw * 0.6, g.rows[k].y - 0.004, rgb('#c7bca4'), IRON, 0.03);
+  }
   // string of small shop signs along the arcade and one long fascia
   fascia(c, ff, -hw * 0.95, hw * 0.95, g.rows[1].y - g.spH + 0.004, g.spH - 0.008, NEON[4], 17);
   for (let i = 0; i < 5; i++) blade(c, ff, -hw * 0.8 + i * hw * 0.4, y0 + 0.02, 0.05 + (i % 2) * 0.03, NEON[(i * 3 + 1) % 8], 18 + i, 0.04);
@@ -1141,7 +1198,11 @@ function buildMidLevelsDeco(lot: Lot): void {
   f.box(f.b.m, hw * 0.6, g.top + 0.002, hd * 0.2, 0.005, 0.12, 0.005, STEEL);
   detail(f, () => f.box(f.b.s, hw * 0.6 + 0.012, g.top + 0.1, hd * 0.2, 0.024, 0.014, 0.003, TAXI_RED));
   acGrid(c, ff, y0, H, 5, 19, 0.3, false);
+  acGrid(c, right(hw, hd), y0, H, 5, 20, 0.3, false);
+  awningStripes(f, ff, -hw * 0.72, -hw * 0.05, g.rows[0].y + 0.01, TIN_BLUE, WHITEWASH, 5, 0.042);
+  tank(c, -hw * 0.55, g.top + 0.002, hd * 0.35, 0.028, 0.032);
   blade(c, ff, -hw + 0.05, y0 + 0.06, 0.15, NEON[6], 24, 0.05);
+  blade(c, ff, hw * 0.25, y0 + 0.08, 0.14, NEON[4], 25, 0.045);
   detail(f, () => {
     f.box(f.b.s, -hw * 0.5, 0.012, hd + 0.04, 0.06, 0.03, 0.03, WHITEWASH, { top: LEAF });
   });
@@ -1514,6 +1575,10 @@ function buildIcc(lot: Lot): void {
   const hd = c.bd * 0.6;
   const T = 2.15 * c.hs;
   let y = podium(c, c.bw * 0.9, c.bd * 0.8, 0.14, rgb('#d6dade'), GLASS_BLUE, 69);
+  streetArcade(c, c.bw * 0.9, c.bd * 0.8, 0.012, 0.08, 4, rgb('#d6dade'));
+  detail(f, () => {
+    f.box(f.b.g, 0, 0.012, c.bd * 0.8 + 0.036, c.bw * 0.52, 0.012, 0.06, dayGlassTint(GLASS_BLUE, COOL_LIT, c.on, 0.14), c.on ? { e: 0.18 } : {});
+  });
   const sec = [
     { h: 0.5, a: 1.0, b: 0.9 },
     { h: 0.32, a: 0.8, b: 0.7 },
@@ -1540,10 +1605,21 @@ function buildIfcTwo(lot: Lot): void {
   const hd = c.bd * 0.64;
   const T = 2.05 * c.hs;
   const y1 = podium(c, c.bw * 0.86, c.bd * 0.78, 0.12, rgb('#cfd5da'), GLASS_BLUE, 73);
+  streetArcade(c, c.bw * 0.86, c.bd * 0.78, 0.012, 0.075, 4, rgb('#cfd5da'));
+  detail(f, () => {
+    f.box(f.b.g, 0, 0.012, c.bd * 0.78 + 0.034, c.bw * 0.48, 0.012, 0.055, dayGlassTint(GLASS_SILVER, COOL_LIT, c.on, 0.14), c.on ? { e: 0.18 } : {});
+  });
   const yT = stack(c, (t) => chamfered(hw * (1 - 0.4 * t), hd * (1 - 0.4 * t), 0.2 * (1 - 0.3 * t)), y1 + 0.002, T * 0.86, bandsFor(T * 0.86), STEEL, GLASS_SILVER, COOL_LIT, { office: true, masonry: false, salt: 74 });
   const k = 0.6;
   const yC = stack(c, (t) => chamfered(hw * k * (1 - 0.3 * t), hd * k * (1 - 0.3 * t), 0.14), yT + 0.002, T * 0.14, 2, shade(STEEL, 1.05), GLASS_SILVER, COOL_LIT, { office: true, masonry: false, salt: 75 });
   f.dome(f.b.m, 0, yC + 0.002, 0, Math.min(hw, hd) * k * 0.62, rgb('#d9dfe4'), 12, 4, 0.8);
+  detail(f, () => {
+    const rD = Math.min(hw, hd) * k * 0.64;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      emitStrut(f, f.b.m, [Math.cos(a) * rD, yC + 0.004, Math.sin(a) * rD], [0, yC + 0.002 + Math.min(hw, hd) * 0.42, 0], 0.004, STEEL_DK);
+    }
+  });
   f.cyl(f.b.m, 0, yC + 0.002 + Math.min(hw, hd) * 0.4, 0, 0.007, 0.14, STEEL_DK, 6, 0.003);
   emitSpireBeacon(f, 0, 0, yC + 0.002 + Math.min(hw, hd) * 0.4 + 0.14, 0.01, 0.03, c.on, RED_BEACON);
   towerFoot(c, 21);
@@ -1577,7 +1653,7 @@ function buildCentralPlaza(lot: Lot): void {
     nb = sc(upper, 1.0 - i * 0.02);
     y = stack(c, () => nb, y, stripe, 2, rgb('#e6c860'), rgb('#cdc47a'), WARM_LIT, { office: true, masonry: false, salt: 78 + i });
     const ring = sc(nb, 1.012);
-    emitLoft(f, c.on ? f.b.e : f.b.s, ring, ring, y - 0.02, y - 0.006, c.on ? NEON[[0, 4, 2, 3][i]] : shade(NEON[[0, 4, 2, 3][i]], 0.9), undefined, c.on ? neonE(i + 1) : 0, false);
+    emitLoft(f, c.on ? f.b.e : f.b.s, ring, ring, y - 0.02, y - 0.006, c.on ? NEON[[0, 4, 2, 3][i]] : shade(NEON[[0, 4, 2, 3][i]], 0.9), undefined, c.on ? 2.74 : 0, false);
     y += 0.002;
   }
   const tip = sc(base, 0.07);
@@ -1596,6 +1672,8 @@ function buildTheCenter(lot: Lot): void {
   const hd = c.bd * 0.4;
   const T = 1.9 * c.hs;
   const y1 = podium(c, c.bw * 0.86, c.bd * 0.74, 0.11, rgb('#cdd3d9'), GLASS_BLUE, 82);
+  streetArcade(c, c.bw * 0.86, c.bd * 0.74, 0.012, 0.075, 4, rgb('#cdd3d9'));
+  blade(c, front(c.bw * 0.86, c.bd * 0.74), c.bw * 0.72, 0.02, 0.11, NEON[2], 7, 0.045);
   const y2 = stack(c, () => rect(hw, hd), y1 + 0.002, T * 0.9, bandsFor(T * 0.9), rgb('#8d9bab'), GLASS_NAVY, COOL_LIT, { office: true, masonry: false, salt: 83 });
   const y3 = stack(c, () => rect(hw * 0.8, hd * 0.8), y2 + 0.002, T * 0.1, 2, rgb('#8d9bab'), GLASS_NAVY, COOL_LIT, { office: true, masonry: false, salt: 84 });
   // colour-changing neon bands across both street walls every few floors, vertical neon on the corners
@@ -1709,11 +1787,16 @@ function buildCheungKongCenter(lot: Lot): void {
   const hd = c.bd * 0.42;
   const T = 1.6 * c.hs;
   const y1 = podium(c, c.bw * 0.82, c.bd * 0.74, 0.1, rgb('#d3d8dc'), GLASS_BLUE, 90);
+  streetArcade(c, c.bw * 0.82, c.bd * 0.74, 0.012, 0.07, 4, rgb('#d3d8dc'));
+  detail(f, () => {
+    f.box(f.b.g, 0, 0.012, c.bd * 0.74 + 0.032, c.bw * 0.45, 0.012, 0.05, dayGlassTint(GLASS_BLUE, COOL_LIT, c.on, 0.14), c.on ? { e: 0.18 } : {});
+  });
   const y2 = stack(c, (t) => rect(hw * (1 - 0.05 * t), hd * (1 - 0.05 * t)), y1 + 0.002, T * 0.84, bandsFor(T * 0.84), rgb('#a9bccb'), GLASS_BLUE, COOL_LIT, { office: true, masonry: false, salt: 91 });
   const y3 = stack(c, () => rect(hw * 0.88, hd * 0.88), y2 + 0.002, T * 0.08, 2, rgb('#a9bccb'), GLASS_BLUE, COOL_LIT, { office: true, masonry: false, salt: 92 });
   const y4 = stack(c, () => rect(hw * 0.78, hd * 0.78), y3 + 0.002, T * 0.06, 2, rgb('#a9bccb'), GLASS_BLUE, COOL_LIT, { office: true, masonry: false, salt: 93 });
   wedge(c, hw * 0.7, hd * 0.7, y4 + 0.002, 0.04, 0.16, rgb('#b9c9d6'), rgb('#e0e7ec'));
   ledBand(c, hw * 0.78, hd * 0.78, y4 - 0.03, 0.01, NEON[6], 4);
+  tank(c, -hw * 0.35, y4 + 0.002, hd * 0.4, 0.024, 0.028);
   f.cyl(f.b.m, 0, y4 + 0.162, -hd * 0.45, 0.007, 0.12, STEEL_DK, 6, 0.003);
   emitSpireBeacon(f, 0, -hd * 0.45, y4 + 0.282, 0.01, 0.03, c.on, RED_BEACON);
   towerFoot(c, 26);
@@ -1727,6 +1810,10 @@ function buildHopewellCentre(lot: Lot): void {
   const r = Math.min(c.bw, c.bd) * 0.56;
   const T = 1.5 * c.hs;
   const y1 = podium(c, c.bw * 0.84, c.bd * 0.74, 0.1, rgb('#cfc7b4'), GLASS_GOLD, 95);
+  const pf = front(c.bw * 0.84, c.bd * 0.74);
+  streetArcade(c, c.bw * 0.84, c.bd * 0.74, 0.012, 0.07, 4, rgb('#cfc7b4'));
+  awningStripes(f, pf, -c.bw * 0.72, c.bw * 0.72, 0.076, TIN_ORANGE, WHITEWASH, 8, 0.04);
+  blade(c, pf, c.bw * 0.72, 0.02, 0.1, NEON[4], 12, 0.045);
   const y2 = stack(c, () => regularRing(16, r, r, 0), y1 + 0.002, T, bandsFor(T), rgb('#cdbd9f'), GLASS_GOLD, WARM_LIT, { office: true, masonry: true, salt: 96 });
   const ringB = regularRing(16, r * 0.9, r * 0.9, 0);
   const ringM = regularRing(16, r * 1.14, r * 1.14, 0);
@@ -1791,6 +1878,8 @@ function buildHighcliff(lot: Lot): void {
     return pts;
   };
   const y1 = podium(c, c.bw * 0.74, c.bd * 0.7, 0.1, rgb('#d8cdb5'), GLASS_GOLD, 100);
+  streetArcade(c, c.bw * 0.74, c.bd * 0.7, 0.012, 0.07, 3, rgb('#d8cdb5'));
+  tank(c, -hw * 0.35, y1 + 0.002, hdB * 0.4, 0.026, 0.03);
   const y2 = stack(c, (t) => bow(1 - 0.1 * t), y1 + 0.002, T * 0.8, bandsFor(T * 0.8), rgb('#dccfb0'), GLASS_GOLD, WARM_LIT, { office: false, masonry: false, salt: 101 });
   const y3 = stack(c, (t) => bow(0.84 - 0.1 * t), y2 + 0.002, T * 0.14, 2, rgb('#e2d6ba'), GLASS_GOLD, WARM_LIT, { office: false, masonry: false, salt: 102 });
   emitLoft(f, f.b.m, bow(0.7), bow(0.12), y3 + 0.002, y3 + 0.002 + T * 0.1, rgb('#e6dcc4'), rgb('#f0e8d4'), 0, true);
@@ -1809,14 +1898,17 @@ function buildHarbourfrontLandmark(lot: Lot): void {
   const w = a * 0.4;
   const T = 1.42 * c.hs;
   const y1 = podium(c, c.bw * 0.82, c.bd * 0.76, 0.1, rgb('#d3d6d6'), GLASS_BLUE, 103);
+  streetArcade(c, c.bw * 0.82, c.bd * 0.76, 0.012, 0.07, 4, rgb('#d3d6d6'));
   const star = (k: number): Pt2[] => starRing(4, a * k, w * k, Math.PI / 2);
   const y2 = stack(c, (t) => star(1 - 0.06 * t), y1 + 0.002, T * 0.86, bandsFor(T * 0.86), rgb('#e1e5e6'), GLASS_BLUE, WARM_LIT, { office: false, masonry: false, salt: 104 });
   const y3 = stack(c, () => star(0.72), y2 + 0.002, T * 0.14, 2, rgb('#d6dcde'), GLASS_BLUE, WARM_LIT, { office: false, masonry: false, salt: 105 });
   f.cyl(f.b.m, 0, y3 + 0.003, 0, 0.008, 0.16, STEEL_DK, 6, 0.004);
   emitSpireBeacon(f, 0, 0, y3 + 0.163, 0.01, 0.03, c.on, RED_BEACON);
-  // lit crowns at the wing tips
+  // steady architectural crown lights at the wing tips (strictly gated on c.on)
   for (const [du, dv] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
-    neonBox(c, du * a * 0.66, y3 - 0.008, dv * a * 0.66, 0.05, 0.012, 0.05, NEON[(du + 2 * dv + 8) % 8], 8);
+    const tipCol = NEON[(du + 2 * dv + 8) % 8];
+    if (c.on) f.box(f.b.e, du * a * 0.66, y3 - 0.008, dv * a * 0.66, 0.05, 0.012, 0.05, tipCol, { e: 2.74 });
+    else f.box(f.b.s, du * a * 0.66, y3 - 0.008, dv * a * 0.66, 0.05, 0.012, 0.05, shade(mix(tipCol, NEON_WHITE, 0.5), 0.92));
   }
   towerFoot(c, 30);
 }
@@ -1833,13 +1925,18 @@ function buildPublicHousing(lot: Lot): void {
   const ring = starRing(3, a, w, Math.PI / 2);
   const wall = [rgb('#e5d9b4'), rgb('#d7e3d0'), rgb('#e8ccc0')][Math.floor(c.r(30) * 3)];
   const y1 = stack(c, () => ring, y0, T, bandsFor(T), wall, GLASS_BLUE, AMBER_LIT, { office: false, masonry: true, salt: 107 });
-  // coloured stair-core stripes at the wing ends, access-balcony fins and laundry on the street wing
+  // coloured stair-core stripes at the wing ends, access-balcony fins, AC units, street arcade & laundry
   const end: Face = { side: 0, plane: a, half: w };
   const stripes = [TONG_YELLOW, TONG_BLUE, TONG_PINK];
+  const gP = fl(y0, T, bandsFor(T), true);
+  acGrid(c, end, y0, T, bandsFor(T), 31, 0.65);
+  awningStripes(f, end, -w * 0.9, w * 0.9, gP.rows[0].y + 0.008, TIN_GREEN, WHITEWASH, 6, 0.04);
   detail(f, () => {
     stripes.forEach((col, i) => panel(f, end, -w + (i * 2 * w) / 3 + 0.004, -w + ((i + 1) * 2 * w) / 3 - 0.004, y0, y1 - 0.01, col, 0.004));
     for (let k = 1; k < 7; k++) wallBox(f, end, 0, y0 + (k * T) / 8, 0.002, w * 2, 0.006, 0.014, WHITEWASH);
+    for (const s of [-1, 1]) f.box(f.b.s, s * (w - 0.012), y0, a + 0.016, 0.014, 0.075, 0.014, WHITEWASH);
   });
+  balcony(f, end, 0, w * 1.4, gP.rows[1].y - 0.006, WHITEWASH, IRON, 0.028);
   laundry(c, end, -w * 0.5, y0 + T * 0.56, 0);
   laundry(c, end, w * 0.4, y0 + T * 0.69, 1);
   laundry(c, end, w * 0.1, y0 + T * 0.31, 2);
@@ -1850,9 +1947,10 @@ function buildPublicHousing(lot: Lot): void {
   }
   f.box(f.b.s, 0, y1 + 0.003, 0, 0.1, 0.045, 0.1, CONCRETE_DK);
   f.cyl(f.b.m, 0, y1 + 0.048, 0, 0.006, 0.1, STEEL_DK, 6, 0.003);
-  if (c.on) f.box(f.b.e, 0, y1 + 0.148, 0, 0.012, 0.012, 0.012, RED_BEACON, { e: 1.2 });
+  if (c.on) f.box(f.b.e, 0, y1 + 0.148, 0, 0.012, 0.012, 0.012, RED_BEACON, { e: 3.72 });
   else f.box(f.b.m, 0, y1 + 0.148, 0, 0.012, 0.012, 0.012, IRON);
   blade(c, end, w - 0.02, y0 + 0.04, 0.1, NEON[0], 9, 0.04);
+  blade(c, end, -w + 0.02, y0 + 0.06, 0.11, NEON[4], 10, 0.04);
   towerFoot(c, 31);
 }
 

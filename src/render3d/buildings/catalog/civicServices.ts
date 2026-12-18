@@ -166,6 +166,15 @@ function picketFence(c: CCtx, u0: number, u1: number, v: number, y: number, h: n
   });
 }
 
+/** Articulated 5th-facade flat roof: perimeter parapet + recessed dark membrane (zero coplanar overlap). */
+function roofCap(c: CCtx, u0: number, v0: number, u1: number, v1: number, roofY: number, parCol: RGB, memHex = '#77716a', parH = 0.018, parTh = 0.014): void {
+  parapet(c.f, u0, v0, u1, v1, roofY, parH, parTh, parCol);
+  const iu0 = u0 + parTh + 0.003, iu1 = u1 - parTh - 0.003, iv0 = v0 + parTh + 0.003, iv1 = v1 - parTh - 0.003;
+  if (iu1 > iu0 + 0.02 && iv1 > iv0 + 0.02) {
+    c.f.flat(c.s, iu0, iv0, iu1, iv1, roofY + 0.0032, c.wc(rgb(memHex)));
+  }
+}
+
 /** Seed helper in this file's salt band. */
 function rnd(lot: Lot, k: number): number {
   return lot.r(3750 + (k % 50));
@@ -194,7 +203,7 @@ function buildSchoolTimberHouse(lot: Lot): void {
   const yRidge = topY + rh + 0.014;
   // belfry on the ridge, front-weighted (non-detail: it is the crown)
   const cv = vF - 0.07;
-  f.box(s, 0, yRidge + 0.004, cv, 0.074, 0.036, 0.074, trim);
+  f.box(s, 0, yRidge - 0.012, cv, 0.074, 0.052, 0.074, trim);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) f.box(s, sx * 0.028, yRidge + 0.04, cv + sz * 0.028, 0.01, 0.05, 0.01, trim);
   f.box(m, 0, yRidge + 0.052, cv, 0.026, 0.026, 0.026, P.gold);
   if (on) f.box(c.e, 0, yRidge + 0.046, cv + 0.002, 0.02, 0.016, 0.02, GLOW, { e: 2.7 });
@@ -269,7 +278,7 @@ function buildSchoolBoardSchool(lot: Lot): void {
   }
   // central ventilating fleche
   const my = topY + 0.12 + 0.014;
-  f.box(s, 0, my, (v0 + vF) / 2, 0.06, 0.05, 0.06, stone);
+  f.box(s, 0, my - 0.012, (v0 + vF) / 2, 0.06, 0.062, 0.06, stone);
   f.cyl(s, 0, my + 0.05, (v0 + vF) / 2, 0.034, 0.05, wc(rgb('#6a7f78')), 8, 0.018);
   f.cyl(s, 0, my + 0.1, (v0 + vF) / 2, 0.02, 0.07, slate, 8, 0);
   f.cyl(m, 0, my + 0.17, (v0 + vF) / 2, 0.003, 0.03, P.gold, 4, 0.001);
@@ -310,6 +319,7 @@ function buildSchoolBeauxArtsHigh(lot: Lot): void {
   mansard(f, u0, v0, u0 + pw, vF + 0.036, lTop, 0.07, copper, activeLit, seed);
   mansard(f, u1 - pw, v0, u1, vF + 0.036, rTop, 0.07, copper, activeLit, seed + 2);
   // balustraded roof of the central range and the rotunda dome
+  roofCap(c, u0 + pw + gap, v0, u1 - pw - gap, vF, cTop, trim, '#7a756c', 0.022, 0.014);
   f.rbox(s, u0 + pw + gap, vF - 0.014, u1 - pw - gap, vF, cTop + 0.004, 0.026, trim);
   const dr = Math.min(0.12, (u1 - u0) * 0.13);
   domeOnDrum(f, 0, (v0 + vF) / 2 - 0.01, cTop, dr, 0.05, trim, copper, true, activeLit);
@@ -348,6 +358,7 @@ function buildSchoolStreamline(lot: Lot): void {
   ringBand(f, u0, v0, u1, vF, py + FLOOR_H - 0.006, 0.012, 0.01, teal);
   ringBand(f, u0, v0, u1, vF, topY - 0.03, 0.012, 0.01, teal);
   f.rbox(s, u0 - 0.01, v0 - 0.01, u1 + 0.01, vF + 0.01, topY, 0.02, white, { top: wc(rgb('#8f9aa0')) });
+  roofCap(c, u0 - 0.01, v0 - 0.01, u1 + 0.01, vF + 0.01, topY + 0.02, white, '#7a8389', 0.016, 0.014);
   // rounded stair tower on the street corner
   const tr = 0.085, tu = u0 + tr + 0.01, tv = vF - tr + 0.03;
   const th = FLOOR_H * 3.05;
@@ -364,9 +375,10 @@ function buildSchoolStreamline(lot: Lot): void {
   for (const sx of [-1, 1]) f.cyl(m, eu + sx * 0.085, py, vF + 0.075, 0.006, 0.1, P.steel, 6);
   paneRow(c, eu - 0.05, eu + 0.05, vF, py + 0.015, py + 0.09, 2, GLASS, COOL_LIT, 0.18, 0.009);
   signStrip(c, eu - 0.07, eu + 0.07, vF, py + 0.11, 0.02, rgb('#cfe9ff'));
-  roofPenthouse(c, 0.18, (v0 + vF) / 2, topY + 0.02, 0.12, 0.09, 0.05, white, teal);
+  roofPenthouse(c, 0.18, (v0 + vF) / 2, topY + 0.0232, 0.12, 0.09, 0.05, white, teal);
   detail(f, () => {
     for (const rr of [0.014, 0.034]) f.rbox(m, u0 + 0.03, vF - 0.004 + 0.02, u1 - 0.03, vF + 0.002 + 0.02, topY + 0.024 + rr, 0.004, P.steel);
+    hvac(f, -0.14, (v0 + vF) / 2, topY + 0.0232, 0.07, 0.05, 0.03);
   });
   schoolCourtYard(c, u0 + 0.12, vF + 0.1, u1 - 0.04, hv - 0.06, py, rgb('#3d7f88'));
   if (!boarded) {
@@ -406,7 +418,7 @@ function buildSchoolOpenAir(lot: Lot): void {
     const vm = (vb + vf) / 2;
     slopedRoof(c, cu - pw / 2 - 0.012, vb - 0.01, cu + pw / 2 + 0.012, vm, gy + 0.102, 0.012, 0.05, roofC, timber);
     slopedRoof(c, cu - pw / 2 - 0.012, vm + 0.004, cu + pw / 2 + 0.012, vf + 0.05, gy + 0.102, 0.05, 0.012, shade(roofC, 1.08), timber);
-    if (on) f.box(c.e, cu, gy + 0.1, vf + 0.02, 0.05, 0.004, 0.012, GLOW, { e: 2.6 });
+    if (on) f.box(c.e, cu, gy + 0.1, vf + 0.02, 0.05, 0.004, 0.012, GLOW, { e: 2.7 });
     // beds of lessons on the lawn in front
     f.rbox(s, cu - 0.05, vf + 0.058, cu + 0.05, vf + 0.088, gy, 0.01, timber);
   }
@@ -453,12 +465,13 @@ function buildSchoolBrutalist(lot: Lot): void {
     f.rbox(s, u0 - 0.012, vF + 0.026, u1 + 0.012, vF + 0.07, uc + 0.036 + k * FLOOR_H, 0.014, hood, { top: concLt });
   }
   f.rbox(s, u0, v0, u1, vF + 0.03, topY, 0.026, conc, { top: concLt });
+  roofCap(c, u0, v0, u1, vF + 0.03, topY + 0.026, concLt, '#7a7770', 0.018, 0.014);
   // service / stair tower with slit windows
   const tw = 0.13;
   f.rbox(s, u1 - tw - 0.02, v0 + 0.03, u1 - 0.02, v0 + 0.03 + tw, topY + 0.026, 0.12, conc, { top: concLt });
   for (const dy of [0.03, 0.07, 0.1]) f.face(g, u1 - tw / 2 - 0.02, v0 + 0.03 + tw, 0, 1, -0.012, 0.012, topY + 0.026 + dy, topY + 0.026 + dy + 0.02, dayGlassTint(GLASS_DEEP, COOL_LIT, on, 0.14), on ? 0.17 : 0, 0.004);
   detail(f, () => {
-    for (let i = 0; i < 4; i++) f.box(m, -hu * 0.4 + i * 0.07, topY + 0.026, (v0 + vF) / 2, 0.05, 0.026, 0.05, P.hvac);
+    for (let i = 0; i < 4; i++) f.box(m, -hu * 0.4 + i * 0.07, topY + 0.0292, (v0 + vF) / 2, 0.05, 0.026, 0.05, P.hvac);
   });
   // sports hall: monolithic box with sawtooth roof lights, rear corner
   const sh0 = u0 + 0.02;
@@ -466,7 +479,7 @@ function buildSchoolBrutalist(lot: Lot): void {
   f.rbox(s, sh0, vF + 0.12, sh1, hv - 0.15, py, 0.15, conc, { top: concLt });
   for (let k = 0; k < 3; k++) {
     const a = vF + 0.14 + k * ((hv - 0.15 - vF - 0.14) / 3);
-    f.rbox(g, sh0 + 0.02, a, sh1 - 0.02, a + 0.016, py + 0.151, 0.03, dayGlassTint(GLASS, COOL_LIT, on, 0.14), { e: on ? 0.17 : 0 });
+    f.rbox(g, sh0 + 0.02, a, sh1 - 0.02, a + 0.016, py + 0.15, 0.03, dayGlassTint(GLASS, COOL_LIT, on, 0.14), { e: on ? 0.17 : 0 });
   }
   schoolCourtYard(c, sh1 + 0.06, vF + 0.12, u1 - 0.04, hv - 0.06, py, rgb('#6c7f8f'));
   frontSteps(c, 0.0, 0.2, vF - 0.012, 0.05, py, concLt);
@@ -600,7 +613,9 @@ function buildSchoolSportsCollege(lot: Lot): void {
   signStrip(c, gu0 + 0.05, u1 - 0.05, vF, py + 0.16, 0.026, rgb('#ffe6a8'));
   frontDoor(c, (u0 + split) / 2, vF, py + 0.012, 0.06, 0.075, rgb('#2f5d8a'));
   f.rbox(s, (u0 + split) / 2 - 0.05, vF + 0.002, (u0 + split) / 2 + 0.05, vF + 0.05, py + 0.095, 0.012, stone);
-  roofPenthouse(c, u0 + 0.12, (v0 + vF) / 2, topY + 0.02, 0.09, 0.07, 0.04, brick, stone);
+  f.flat(s, u0 + 0.024, v0 + 0.024, split - 0.024, vF - 0.024, topY + 0.0032, wc(rgb('#77716a')));
+  roofPenthouse(c, u0 + 0.12, (v0 + vF) / 2, topY + 0.0032, 0.09, 0.07, 0.04, brick, stone);
+  detail(f, () => hvac(f, split - 0.09, (v0 + vF) / 2, topY + 0.0032, 0.06, 0.05, 0.03));
   // playing field: grass pitch, white lines, goals, running track and floodlight masts
   const fv0 = vF + 0.1, fv1 = hv - 0.06;
   if (fv1 > fv0 + 0.12) {
@@ -793,6 +808,7 @@ function buildHospitalBeauxDome(lot: Lot): void {
   for (const sx of [-1, 1]) {
     const a = sx < 0 ? -gB : gA, b = sx < 0 ? -gA : gB;
     const gTop = windowedBlock(f, a, v0 + 0.05, b, vF - 0.03, py, 1, { ...base, blind: sx < 0 ? [1, 3] : [1, 3] }, seed + 3 + sx);
+    roofCap(c, a, v0 + 0.05, b, vF - 0.03, gTop, trim, '#7a756c', 0.016, 0.012);
     f.rbox(s, a, vF - 0.03 - 0.014, b, vF - 0.03, gTop + 0.004, 0.024, trim);
     const pa = sx < 0 ? u0 : u1 - pw, pb = sx < 0 ? u0 + pw : u1;
     const pTop = windowedBlock(f, pa, v0, pb, vF + 0.03, py, 2, { ...base, blind: sx < 0 ? [1] : [3] }, seed + 9 + sx);
@@ -801,6 +817,7 @@ function buildHospitalBeauxDome(lot: Lot): void {
     const top = colonnade(c, pc - 0.06, pc + 0.06, vF + 0.03, 0.03, py, FLOOR_H * 1.2, 3, trim);
     pediment(c, pc - 0.06, pc + 0.06, vF + 0.03, 0.03, top, 0.03, trim, copper);
   }
+  roofCap(c, -cw / 2, v0, cw / 2, vF, cTop, trim, '#7a756c', 0.022, 0.014);
   f.rbox(s, -cw / 2 - 0.01, vF - 0.012, cw / 2 + 0.01, vF, cTop + 0.004, 0.028, trim);
   const dr = 0.095;
   domeOnDrum(f, 0, (v0 + vF) / 2 - 0.02, cTop, dr, 0.055, trim, copper, true, activeLit);
@@ -875,6 +892,7 @@ function buildHospitalModernSan(lot: Lot): void {
     clutter: false, bands: false, cornice: false, entrance: false, blind: [1],
   }, seed);
   f.rbox(s, u0 + 0.05, slabV0 - 0.01, u1 - 0.09, vF + 0.01, top, 0.02, white, { top: wc(rgb('#cfd2cc')) });
+  roofCap(c, u0 + 0.05, slabV0 - 0.01, u1 - 0.09, vF + 0.01, top + 0.02, white, '#7a7c76', 0.016, 0.012);
   // balcony slabs and rails on each floor
   for (let fl = 1; fl <= 3; fl++) {
     const by = py + fl * FLOOR_H - 0.012;
@@ -890,7 +908,7 @@ function buildHospitalModernSan(lot: Lot): void {
     wall: white, trim: mustard, roof: roofC, bayW: 0.12 * k, wFrac: 0.7, lit: activeLit, boarded, parapet: false, clutter: false, bands: false,
     cornice: false, entrance: false, blind: [0],
   }, seed + 5);
-  roofSkylight(c, u0 + 0.17, (v0 + slabV0) / 2, dTop + 0.002, 0.1, 0.07, 0.03, white, GLASS, COOL_LIT, 0.17);
+  roofSkylight(c, u0 + 0.17, (v0 + slabV0) / 2, dTop + 0.0012, 0.1, 0.07, 0.03, white, GLASS, COOL_LIT, 0.17);
   // curved stair drum with glass slot at the right end
   const tr = 0.075, tu = u1 - 0.1 + tr - 0.03, tv = vF - 0.08;
   f.cyl(s, tu, py, tv, tr, FLOOR_H * 3.3, white, 14, tr);
@@ -905,6 +923,7 @@ function buildHospitalModernSan(lot: Lot): void {
     clutter: false, bands: false, cornice: false, entrance: false, blind: [2],
   }, seed + 9);
   f.rbox(s, u0 + 0.35, v0 + 0.0, u1 - 0.05, v0 + 0.21, wTop, 0.016, white, { top: wc(rgb('#cfd2cc')) });
+  roofCap(c, u0 + 0.35, v0 + 0.0, u1 - 0.05, v0 + 0.21, wTop + 0.016, white, '#7a7c76', 0.014, 0.012);
   const gdU0 = u0 + 0.34, gdU1 = u1 - 0.04, gdV0 = v0 + 0.25, gdV1 = slabV0 - 0.05;
   lawn(f, gdU0, gdV0, gdU1, gdV1, wc(P.lawn), py);
   f.rbox(s, gdU0 + 0.03, gdV0 + 0.04, gdU1 - 0.03, gdV0 + 0.1, py + 0.006, 0.004, wc(rgb('#d9cfae')));
@@ -941,18 +960,20 @@ function buildHospitalBrutalist(lot: Lot): void {
   }, seed);
   f.rbox(s, u0 - 0.008, v0 - 0.008, u1 + 0.008, vF + 0.008, pTop, 0.02, conc, { top: lt });
   const ry = pTop + 0.02;
+  roofCap(c, u0 - 0.008, v0 - 0.008, u1 + 0.008, vF + 0.008, ry, lt, '#747068', 0.016, 0.014);
   const tw = (u1 - u0) * 0.3;
   const towerStyle = {
     wall: conc, trim: dk, roof: lt, bayW: 0.14 * k, winH: FLOOR_H * 0.42, wFrac: 0.88, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, office: true,
   };
-  const aTop = windowedBlock(f, u0 + 0.02, v0 + 0.04, u0 + 0.02 + tw, vF - 0.12, ry, 4, towerStyle, seed + 3);
-  const bTop = windowedBlock(f, u1 - 0.02 - tw, v0 + 0.04, u1 - 0.02, vF - 0.12, ry, 5, { ...towerStyle, bayW: 0.16 * k }, seed + 6);
+  const aTop = windowedBlock(f, u0 + 0.02, v0 + 0.04, u0 + 0.02 + tw, vF - 0.12, ry + 0.0032, 4, towerStyle, seed + 3);
+  const bTop = windowedBlock(f, u1 - 0.02 - tw, v0 + 0.04, u1 - 0.02, vF - 0.12, ry + 0.0032, 5, { ...towerStyle, bayW: 0.16 * k }, seed + 6);
   for (const [a, b, top] of [[u0 + 0.02, u0 + 0.02 + tw, aTop], [u1 - 0.02 - tw, u1 - 0.02, bTop]] as Array<[number, number, number]>) {
     f.rbox(s, a - 0.012, v0 + 0.03, b + 0.012, vF - 0.108, top, 0.022, conc, { top: lt });
+    roofCap(c, a - 0.012, v0 + 0.03, b + 0.012, vF - 0.108, top + 0.022, lt, '#747068', 0.016, 0.012);
     detail(f, () => {
       const n = Math.max(3, Math.round((b - a) / 0.07));
-      for (let i = 0; i <= n; i++) f.box(s, a + ((b - a) * i) / n, ry, vF - 0.118, 0.016, top - ry + 0.004, 0.022, dk);
+      for (let i = 0; i <= n; i++) f.box(s, a + ((b - a) * i) / n, ry + 0.0032, vF - 0.118, 0.016, top - ry - 0.0032 + 0.004, 0.022, dk);
     });
   }
   // skybridge between the towers (glazed tube with concrete cheeks)
@@ -964,10 +985,10 @@ function buildHospitalBrutalist(lot: Lot): void {
     f.rbox(s, bu0, v0 + 0.13, bu1, v0 + 0.14 + 0.09, sy - 0.012, 0.012, dk, { top: dk });
   }
   // service core and plant
-  f.rbox(s, -0.05, v0 + 0.05, 0.05, v0 + 0.15, ry, 0.2, dk, { top: lt });
+  f.rbox(s, -0.05, v0 + 0.05, 0.05, v0 + 0.15, ry + 0.0032, 0.2, dk, { top: lt });
   detail(f, () => {
-    hvac(f, 0.0, (vF + v0) / 2, ry, 0.08, 0.06, 0.04);
-    f.cyl(m, -0.15, ry, vF - 0.2, 0.012, 0.09, P.steelDark, 6);
+    hvac(f, 0.0, (vF + v0) / 2, ry + 0.0032, 0.08, 0.06, 0.04);
+    f.cyl(m, -0.15, ry + 0.0032, vF - 0.2, 0.012, 0.09, P.steelDark, 6);
   });
   // heavy ER canopy and red cross
   f.rbox(s, -0.2, vF + 0.002, 0.2, vF + 0.09, py + 0.1, 0.03, lt, { top: lt });
@@ -1014,9 +1035,7 @@ function buildHospitalAtrium(lot: Lot): void {
   const deckY = rTop + 0.06;
   const hu2 = u1 - ww / 2, hv2 = (v0 + vF - 0.05) / 2;
   f.rbox(s, hu2 - hpR - 0.016, hv2 - hpR - 0.016, hu2 + hpR + 0.016, hv2 + hpR + 0.016, deckY, 0.012, white, { top: wc(rgb('#9aa0a4')) });
-  detail(f, () => {
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) f.box(m, hu2 + sx * (hpR + 0.004), rTop + 0.01, hv2 + sz * (hpR + 0.004), 0.008, 0.05, 0.008, P.steel);
-  });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) f.box(m, hu2 + sx * (hpR + 0.004), rTop + 0.003, hv2 + sz * (hpR + 0.004), 0.008, deckY - (rTop + 0.003), 0.008, P.steel);
   rooftopHelipad(c, hu2, hv2, deckY + 0.012, hpR);
   if (on) beacon(f, hu2 + hpR, hv2 - hpR, deckY + 0.012, 0.03);
   // ER canopy and forecourt
@@ -1202,7 +1221,7 @@ function bayLights(c: CCtx, u: number, vWall: number, y0: number, hw: number, h:
   const ya = y0 + h * (arch ? 0.4 : 0.56), yb = y0 + h * (arch ? 0.62 : 0.82);
   for (let i = 0; i < 3; i++) {
     const t0 = -half + i * (w + gap);
-    c.f.face(c.e, u, vWall, 0, 1, t0, t0 + w, ya, yb, BAY_LIT, 2.6, off);
+    c.f.face(c.e, u, vWall, 0, 1, t0, t0 + w, ya, yb, BAY_LIT, 2.7, off);
   }
 }
 
@@ -1260,7 +1279,7 @@ function fireYard(c: CCtx, bays: readonly number[], bayHW: number, vFront: numbe
   f.flat(s, aU, vFront + 0.018, bU, hv - 0.026, yA, wc(rgb('#c8c4ba')));
   if (on) {
     // light spilling from the open bays onto the apron (steady accent band, flat, clear of the guide lines)
-    for (const b of bays) f.flat(c.e, b - bayHW * 0.9, vFront + 0.02, b + bayHW * 0.9, vFront + 0.034, yA + 0.0035, BAY_LIT, 2.5);
+    for (const b of bays) f.flat(c.e, b - bayHW * 0.9, vFront + 0.02, b + bayHW * 0.9, vFront + 0.034, yA + 0.0035, BAY_LIT, 2.7);
   }
   const nDash = Math.max(4, Math.round((bU - aU) / 0.07));
   const step = (bU - aU) / nDash;
@@ -1363,7 +1382,7 @@ function buildFireItalianate(lot: Lot): void {
   });
   // cupola
   const cu = (u0 + hallU1) / 2, cv = (v0 + vF) / 2;
-  f.box(s, cu, rt - 0.004, cv, 0.07, 0.04, 0.07, trim);
+  f.box(s, cu, rt - 0.012, cv, 0.07, 0.048, 0.07, trim);
   paneRow(c, cu - 0.026, cu + 0.026, cv + 0.035, rt + 0.004, rt + 0.034, 2, GLASS, WARM_LIT, 0.2, 0.004);
   spire(c, cu, rt + 0.036, cv, 0.06, 0.05, red, 4);
   // hose tower with open arcaded belfry
@@ -1475,11 +1494,12 @@ function buildFireModerne(lot: Lot): void {
   f.rbox(s, u0 - 0.008, v0 - 0.008, hallU1, vF + 0.008, top, 0.016, white, { top: wc(rgb('#565e66')) });
   // stepped streamline roof: a set-back watch room with a ribbon of glazing and red speed-line cap, plus plant
   const pu0 = u0 + 0.14, pu1 = hallU1 - 0.2, pv0 = v0 + 0.12, pv1 = vF - 0.12, pyb = top + 0.016;
-  f.rbox(s, pu0, pv0, pu1, pv1, pyb, FLOOR_H * 0.85, white, { top: red });
-  paneRow(c, pu0 + 0.02, pu1 - 0.02, pv1, pyb + 0.026, pyb + 0.07, 4, GLASS, WARM_LIT, 0.2, 0.004);
+  roofCap(c, u0 - 0.008, v0 - 0.008, hallU1, vF + 0.008, pyb, white, '#5e666e', 0.014, 0.012);
+  f.rbox(s, pu0, pv0, pu1, pv1, pyb + 0.0032, FLOOR_H * 0.85, white, { top: red });
+  paneRow(c, pu0 + 0.02, pu1 - 0.02, pv1, pyb + 0.029, pyb + 0.073, 4, GLASS, WARM_LIT, 0.2, 0.004);
   detail(f, () => {
-    hvac(f, hallU1 - 0.1, v0 + 0.13, pyb, 0.08, 0.06, 0.034);
-    hvac(f, u0 + 0.1, v0 + 0.24, pyb, 0.06, 0.05, 0.03);
+    hvac(f, hallU1 - 0.1, v0 + 0.13, pyb + 0.0032, 0.08, 0.06, 0.034);
+    hvac(f, u0 + 0.1, v0 + 0.24, pyb + 0.0032, 0.06, 0.05, 0.03);
   });
   ringBand(f, u0, v0, hallU1, vF, FB + 0.17, 0.014, 0.008, red);
   ringBand(f, u0, v0, hallU1, vF, FB + 0.2, 0.006, 0.008, red);
@@ -1548,7 +1568,7 @@ function buildFireGoogie(lot: Lot): void {
   f.cyl(m, pu, FB, pv, 0.007, 0.36, P.steel, 6);
   const neon = rgb('#ff8a5c');
   const star = (dv: number): void => {
-    const e = on ? 1.4 : 0;
+    const e = on ? 2.75 : 0;
     const bat = on ? c.e : s;
     const col = on ? neon : wc(rgb('#a05a3a'));
     f.quad(bat, [pu - 0.07, py0 + 0.05, pv + dv], [pu, py0 - 0.03, pv + dv], [pu + 0.07, py0 + 0.05, pv + dv], [pu, py0 + 0.13, pv + dv], col, e);
@@ -1587,15 +1607,16 @@ function buildFireBrutalist(lot: Lot): void {
     bands: false, cornice: false, entrance: false, office: true,
   }, seed);
   f.rbox(s, u0, v0, hallU1, vF + 0.03, top, 0.026, conc, { top: lt });
-  roofPenthouse(c, -0.05, v0 + 0.1, top + 0.026, 0.12, 0.08, 0.05, dk, lt);
+  roofCap(c, u0, v0, hallU1, vF + 0.03, top + 0.026, lt, '#6d6a63', 0.016, 0.012);
+  roofPenthouse(c, -0.05, v0 + 0.1, top + 0.0292, 0.12, 0.08, 0.05, dk, lt);
   // deep vertical sunshade ribs over the cantilever, and a plant deck on the roof
   const nR = Math.max(5, Math.round((hallU1 - u0) / 0.085));
   for (let i = 0; i <= nR; i++) {
     f.box(s, u0 + 0.012 + ((hallU1 - u0 - 0.024) * i) / nR, gy + 0.004, vF + 0.054, 0.014, top - gy - 0.012, 0.048, dk, { top: lt });
   }
   detail(f, () => {
-    hvac(f, 0.12, v0 + 0.14, top + 0.026, 0.1, 0.07, 0.04);
-    hvac(f, 0.2, vF - 0.08, top + 0.026, 0.07, 0.05, 0.03);
+    hvac(f, 0.12, v0 + 0.14, top + 0.0292, 0.1, 0.07, 0.04);
+    hvac(f, 0.2, vF - 0.08, top + 0.0292, 0.07, 0.05, 0.03);
   });
   // hose tower: heavy slab with vertical slots and a red cap stripe
   const th = FLOOR_H * 4.2;
@@ -1632,11 +1653,11 @@ function buildFireGreen(lot: Lot): void {
   detail(f, () => {
     for (let i = 0; i < 3; i++) {
       const pu = u0 + 0.08 + i * ((hallU1 - u0 - 0.16) / 2);
-      f.box(m, pu, top + 0.013, v0 + 0.1, 0.12, 0.006, 0.07, P.steel);
-      f.box(g, pu, top + 0.019, v0 + 0.1, 0.11, 0.004, 0.06, wc(rgb('#43607f')));
+      f.box(m, pu, top + 0.0125, v0 + 0.1, 0.12, 0.006, 0.07, P.steel);
+      f.box(g, pu, top + 0.0185, v0 + 0.1, 0.11, 0.004, 0.06, wc(rgb('#43607f')));
     }
   });
-  roofSkylight(c, 0.0, vF - 0.1, top + 0.013, 0.12, 0.06, 0.03, white, GLASS, COOL_LIT, 0.17);
+  roofSkylight(c, 0.0, vF - 0.1, top + 0.0125, 0.12, 0.06, 0.03, white, GLASS, COOL_LIT, 0.17);
   const bays = [u0 + (hallU1 - u0) * 0.28, u0 + (hallU1 - u0) * 0.72];
   const bayHW = Math.min(0.08, (hallU1 - u0) * 0.15);
   for (const b of bays) {
@@ -1923,6 +1944,7 @@ function buildPoliceStreamline(lot: Lot): void {
   }, seed);
   for (const fl of [1, 2]) ringBand(f, u0, v0, u1, vF, py + 0.05 + fl * FLOOR_H - 0.006, 0.012, 0.008, blue);
   f.rbox(s, u0 - 0.008, v0 - 0.008, u1 + 0.008, vF + 0.008, top, 0.016, white, { top: wc(rgb('#8f9aa0')) });
+  roofCap(c, u0 - 0.008, v0 - 0.008, u1 + 0.008, vF + 0.008, top + 0.016, white, '#7a8389', 0.014, 0.012);
   // rounded front corners
   for (const sx of [-1, 1]) {
     f.cyl(s, sx * (hu - MARGIN - 0.05), py + 0.05, vF - 0.05, 0.062, FLOOR_H * 3 + 0.03, white, 12, 0.062);
@@ -1930,13 +1952,14 @@ function buildPoliceStreamline(lot: Lot): void {
   }
   // stepped central tower with emblem disc
   const tw = Math.min(0.2, (u1 - u0) * 0.26);
-  const t2 = windowedBlock(f, -tw, v0 + 0.08, tw, vF - 0.1, top + 0.016, 2, {
+  const t2 = windowedBlock(f, -tw, v0 + 0.08, tw, vF - 0.1, top + 0.0192, 2, {
     wall: white, trim: blue, roof: roofC, bayW: 0.14 * k, winH: FLOOR_H * 0.5, wFrac: 0.8, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, office: true,
   }, seed + 3);
   f.rbox(s, -tw - 0.008, v0 + 0.072, tw + 0.008, vF - 0.092, t2, 0.016, blue, { top: white });
-  f.cyl(m, 0, t2 + 0.016, (v0 + vF) / 2, 0.005, 0.2, P.steel, 6);
-  if (on) beacon(f, 0, (v0 + vF) / 2, t2 + 0.216, 0.02);
+  roofCap(c, -tw - 0.008, v0 + 0.072, tw + 0.008, vF - 0.092, t2 + 0.016, white, '#7a8389', 0.012, 0.01);
+  f.cyl(m, 0, t2 + 0.0192, (v0 + vF) / 2, 0.005, 0.2, P.steel, 6);
+  if (on) beacon(f, 0, (v0 + vF) / 2, t2 + 0.2192, 0.02);
   disc(c, 0, vF - 0.1, 0, 1, 0, top + 0.016 + FLOOR_H, 0.04, on ? rgb('#cfe3ff') : blue, on ? 2.7 : 0, 0.006);
   // entry: black granite surround with glass doors and steady name band
   f.rbox(s, -0.1, vF + 0.002, 0.1, vF + 0.05, py + 0.0, 0.1, granite, { top: wc(rgb('#6a7480')) });
@@ -2055,8 +2078,8 @@ function buildPoliceFortress(lot: Lot): void {
   // roof: helipad on the keep, plant room and air handlers
   const rmid = (v0 + 0.04 + vF) / 2;
   rooftopHelipad(c, -0.12, rmid, top, 0.11);
-  roofPenthouse(c, 0.24, rmid + 0.02, top + 0.002, 0.14, 0.1, 0.05, lt, stone);
-  detail(f, () => hvac(f, 0.22, rmid - 0.12, top, 0.07, 0.05, 0.03));
+  roofPenthouse(c, 0.24, rmid + 0.02, top + 0.0012, 0.14, 0.1, 0.05, lt, stone);
+  detail(f, () => hvac(f, 0.22, rmid - 0.12, top + 0.0012, 0.07, 0.05, 0.03));
   policeYard(c, vF + 0.06, py);
   if (!boarded) flagPole(f, 0.34, v0 + 0.1, top + 0.03, 0.13, lot.civCol);
 }
@@ -2111,6 +2134,7 @@ function buildPoliceHarbour(lot: Lot): void {
   if (on) beacon(f, mu, (vS + vF) / 2, rt + 0.2, 0.02);
   // boathouse bay on the right (open to the quay) and entry
   f.rbox(s, u1 - 0.2, vS + 0.012, u1 - 0.02, vF, py, 0.14, navy, { top: wc(rgb('#8f9aa0')) });
+  roofCap(c, u1 - 0.2, vS + 0.012, u1 - 0.02, vF, py + 0.14, white, '#7a8389', 0.014, 0.01);
   f.face(s, (u1 - 0.2 + u1 - 0.02) / 2, vF, 0, 1, -0.06, 0.06, py + 0.01, py + 0.11, wc(rgb('#d9dcd6')), 0, 0.004);
   archDoor(c, (u0 + 0.02 + u1 - 0.2) / 2, vF, py + 0.02, 0.03, py + FLOOR_H * 0.9, DOOR, true);
   signStrip(c, mu - 0.1, mu + 0.1, vF, py + FLOOR_H * 1.1, 0.02, rgb('#cfe3ff'));
@@ -2133,12 +2157,13 @@ function buildPoliceBrutalist(lot: Lot): void {
     bands: false, cornice: false, entrance: false, office: true,
   }, seed);
   f.rbox(s, u0 - 0.006, v0 - 0.006, u1 + 0.006, vF + 0.026, top, 0.03, conc, { top: wc(rgb('#8d8a82')) });
+  roofCap(c, u0 - 0.006, v0 - 0.006, u1 + 0.006, vF + 0.026, top + 0.03, lt, '#6d6a63', 0.018, 0.014);
   // roof plant: air handlers, a cooling stack and a service hatch
   detail(f, () => {
-    hvac(f, -0.22, v0 + 0.2, top + 0.03, 0.12, 0.08, 0.045);
-    hvac(f, 0.1, v0 + 0.2, top + 0.03, 0.1, 0.07, 0.04);
-    hvac(f, 0.22, (v0 + vF) / 2 + 0.05, top + 0.03, 0.08, 0.06, 0.035);
-    f.cyl(m, -0.3, top + 0.03, (v0 + vF) / 2 + 0.1, 0.03, 0.06, P.steelDark, 8, 0.026);
+    hvac(f, -0.22, v0 + 0.2, top + 0.0332, 0.12, 0.08, 0.045);
+    hvac(f, 0.1, v0 + 0.2, top + 0.0332, 0.1, 0.07, 0.04);
+    hvac(f, 0.22, (v0 + vF) / 2 + 0.05, top + 0.0332, 0.08, 0.06, 0.035);
+    f.cyl(m, -0.3, top + 0.0332, (v0 + vF) / 2 + 0.1, 0.03, 0.06, P.steelDark, 8, 0.026);
   });
   // deep vertical fins and slit windows on the cantilever
   detail(f, () => {
@@ -2151,11 +2176,11 @@ function buildPoliceBrutalist(lot: Lot): void {
   paneRow(c, -0.05, 0.05, vF - 0.06, py + 0.05, py + 0.095, 2, GLASS_DEEP, COOL_LIT, 0.18, 0.004);
   signStrip(c, -0.1, 0.1, vF + 0.082, py + 0.03, 0.016, rgb('#cfe3ff'));
   // comms mast and dishes on the roof (the crown)
-  f.rbox(s, u1 - 0.14, v0 + 0.06, u1 - 0.04, v0 + 0.16, top + 0.03, 0.08, dk, { top: lt });
-  f.cyl(m, u1 - 0.09, top + 0.11, v0 + 0.11, 0.008, 0.3, P.steelDark, 6, 0.004);
-  f.cyl(s, u1 - 0.09, top + 0.3, v0 + 0.11 + 0.03, 0.03, 0.01, wc(rgb('#d8dad4')), 10, 0.012);
-  if (on) beacon(f, u1 - 0.09, v0 + 0.11, top + 0.41, 0.02);
-  roofSkylight(c, -0.12, (v0 + vF) / 2, top + 0.03, 0.14, 0.08, 0.03, dk, GLASS_DEEP, COOL_LIT, 0.17);
+  f.rbox(s, u1 - 0.14, v0 + 0.06, u1 - 0.04, v0 + 0.16, top + 0.0332, 0.08, dk, { top: lt });
+  f.cyl(m, u1 - 0.09, top + 0.1132, v0 + 0.11, 0.008, 0.3, P.steelDark, 6, 0.004);
+  f.cyl(s, u1 - 0.09, top + 0.3032, v0 + 0.11 + 0.03, 0.03, 0.01, wc(rgb('#d8dad4')), 10, 0.012);
+  if (on) beacon(f, u1 - 0.09, v0 + 0.11, top + 0.4132, 0.02);
+  roofSkylight(c, -0.12, (v0 + vF) / 2, top + 0.0332, 0.14, 0.08, 0.03, dk, GLASS_DEEP, COOL_LIT, 0.17);
   // fortified portal: two blank concrete piers and a heavy lintel over the entry, with anti-ram bollards beside it
   for (const sx of [-1, 1]) f.rbox(s, sx * 0.18 - 0.022, vF + 0.05, sx * 0.18 + 0.022, vF + 0.11, py, 0.14, dk, { top: lt });
   f.rbox(s, -0.2, vF + 0.05, 0.2, vF + 0.11, py + 0.14, 0.032, conc, { top: lt });

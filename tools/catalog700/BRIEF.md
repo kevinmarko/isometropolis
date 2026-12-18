@@ -1,8 +1,8 @@
 # 700-design catalog wave: builder brief
 
 You are one of 20 builder agents. Each owns **one file** and adds **35 new building designs** to Isometropolis, a
-SimCity-style isometric city builder (TypeScript, three.js, merged vertex-colour batches). The repo is
-`/home/claude/isometropolis` on branch `feat/catalog-700-designs`. Your file, its pool, its structure types and your
+SimCity-style isometric city builder (TypeScript, three.js, merged vertex-colour batches). Run all commands from the
+repo root (or your assigned worktree) on branch `feat/catalog-700-designs`. Your file, its pool, its structure types and your
 random-salt band are in your own prompt.
 
 ## Read first (in this order, skim the long ones)
@@ -68,11 +68,11 @@ random-salt band are in your own prompt.
 ## Checking your work
 
 ```bash
-cd /home/claude/isometropolis && tools/catalog700/check.sh <yourGroupKey> <path/to/your/file.ts>
+tools/catalog700/check.sh <yourGroupKey> <path/to/your/file.ts>
 ```
 
-Run it with a Bash timeout of 600000 ms. It waits for a free test slot (other agents share 2 CPUs), runs only your
-group's tests, then prints the type errors in your file from a shared type-check that refreshes every ~2 minutes
+Run it from the repo root with a Bash timeout of 600000 ms. It runs only your group's tests (serializing via `flock`
+when available), then runs a fresh `tsc --noEmit` check and prints any type errors in your file
 (`noUnusedLocals` / `noUnusedParameters` are errors, so prefix unused parameters with `_` and delete unused imports).
 If it prints BUSY, wait a minute and run it again. Write all 35 first, then check; aim for at most 4-5 check runs.
 Done means: your group's tests all pass and your file has no type errors.

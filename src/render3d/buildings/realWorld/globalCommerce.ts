@@ -48,7 +48,7 @@ const Y = 0.008;
 const GLASS = rgb('#56708a');
 const WARM = rgb('#ffd48a');
 const BOARD = rgb('#5b4a3a');
-const DARK_DOOR = rgb('#3b2a1e');
+const DARK_DOOR = rgb('#4b392c');
 
 interface Ctx {
   lot: Lot;
@@ -384,8 +384,11 @@ function buildFlatiron(lot: Lot): void {
   emitLoft(f, c.s, big, big, y, y + 0.045, c.col('#e8ddc2'), c.col('#d3c7a8'), 0, true);
   const py = y + 0.045;
   stack(c, () => scaleRing(ring(), 0.6), py, 0.1, rgb('#d6cbae'), rgb('#5d7184'), rgb('#bdb396'), 4, true);
+  // Ref: Flatiron Building, New York (Burnham, 1902) — triangular terracotta wedge with rusticated base & deep cornice.
   detail(f, () => {
     for (const s of [-1, 1]) f.box(c.s, s * tu * 0.9, Y, bv + 0.03, 0.02, 0.05, 0.02, c.col('#6a8f4a'));
+    for (let i = -1; i <= 1; i++) f.box(c.s, i * tu * 0.45, Y + baseH, bv - 0.004, 0.012, 0.82 * c.k, 0.012, c.col('#d9ccaa'));
+    f.box(c.s, 0, py + 0.1, 0, 0.06, 0.03, 0.06, c.col('#c4bda6'));
   });
   treeSpots(c, [[-hu + 0.12, hv - 0.12], [hu - 0.12, hv - 0.12]], Y, [[-tu, bv, tu, pv]]);
   lampPost(f, 0, pv + 0.0, Y, 0.09, c.on);
@@ -423,6 +426,11 @@ function buildWoolworth(lot: Lot): void {
   }
   f.cyl(c.s, 0, y6 + 0.14, sv, 0.003, 0.05, c.col('#d7b14a'), 4);
   door(c, 0, bv, 0, 1, 0, 0.05, Y, Y + 0.1, 0.006);
+  // Ref: Woolworth Building, New York (Cass Gilbert, 1913) — Gothic terracotta tower with copper pyramid & corner pinnacles.
+  detail(f, () => {
+    for (const u of [-sr * 0.5, 0, sr * 0.5]) f.box(c.s, u, y1, bv + 0.009, 0.012, y2 - y1 - 0.004, 0.01, c.col('#e4dec8'));
+    for (const s of [-1, 1]) f.box(c.s, s * (bu - 0.05), y1 + 0.002, bv - 0.06, 0.06, 0.018, 0.06, c.col('#6f9a52'));
+  });
   treeSpots(c, cornerSpots(c, 0.1));
 }
 
@@ -496,6 +504,11 @@ function buildTelefonica(lot: Lot): void {
   }
   arch(c, 0, V, 0, 1, 0, 0.06, Y + 0.02, Y + 0.14, 5, 0.007, GLASS, 5);
   if (c.on) f.box(c.e, 0, Y + 0.14, V + 0.01, 0.1, 0.012, 0.01, rgb('#ffe3a6'), { e: 2.6 });
+  // Ref: Edificio Telefonica, Madrid (Cardenas, 1929) — stepped stone telecom tower with illuminated clock dial.
+  detail(f, () => {
+    for (let i = -2; i <= 2; i++) f.box(c.s, i * U * 0.36, Y + 0.15, V + 0.006, 0.014, top - Y - 0.18, 0.01, trim);
+    f.rbox(c.s, -tw * 0.9, -tv * 0.9, tw * 0.9, tv * 0.9, top, 0.014, c.col('#8f969c'));
+  });
 }
 
 /** Clock dial helper: steady 2.5+ glow when lit. */
@@ -532,9 +545,15 @@ function buildAgbar(lot: Lot): void {
   for (let i = 0; i < dome.length - 1; i++) {
     emitLoft(f, c.g, oval(1, dome[i] * 0.93), oval(1, dome[i + 1] * 0.93), y + i * 0.045, y + (i + 1) * 0.045, gcol, shade(gcol, 1.05), c.on ? 0.17 : 0, i === dome.length - 2);
   }
+  f.cyl(c.m, 0, y + 0.18, 0, 0.006, 0.06, c.col('#cfd6dc'), 5, 0.002);
+  // Ref: Torre Glories / Agbar, Barcelona (Nouvel, 2005) — polychrome bullet tower with brise-soleil louvres & glass dome.
   detail(f, () => {
     const ring = oval(0.4, 1.02);
-    for (let i = 0; i < 24; i += 3) f.box(c.m, ring[i][0], Y, ring[i][1], 0.02, 0.06, 0.02, c.col('#aeb4b8'));
+    for (let i = 0; i < 24; i += 3) {
+      f.box(c.m, ring[i][0], Y, ring[i][1], 0.02, 0.06, 0.02, c.col('#aeb4b8'));
+      f.box(c.m, ring[i][0] * 0.99, Y + 0.12, ring[i][1] * 0.99, 0.008, 1.3 * c.k, 0.008, c.col('#cfd6dc'));
+    }
+    f.rbox(c.s, -rx * 0.45, rz * 0.95, rx * 0.45, rz * 1.12, Y + 0.08, 0.014, c.col('#bfc5ca'));
   });
   treeSpots(c, cornerSpots(c, 0.11));
   pool(c, -R * 0.6, c.hv - 0.2, R * 0.6, c.hv - 0.11, Y, c.col('#c9c3b6'));
@@ -574,6 +593,10 @@ function buildCommerzbank(lot: Lot): void {
   y = stack(c, full, y, 0.22 * c.k, steel, glass, rgb('#aab3b8'), 20);
   mast(c, 0, 0, y, 0.3, 0.012);
   if (c.on) f.box(c.e, 0, y - 0.12, 0, 0.03, 0.05, 0.03, rgb('#ffd870'), { e: 2.6 });
+  // Ref: Commerzbank Tower, Frankfurt (Foster, 1997) — rounded-triangle steel tower with spiral sky gardens & mast.
+  detail(f, () => {
+    for (const p of full()) f.box(c.m, p[0] * 1.005, Y, p[1] * 1.005, 0.01, y - Y, 0.01, c.col('#d0d6da'));
+  });
   treeSpots(c, cornerSpots(c, 0.11));
 }
 
@@ -594,11 +617,18 @@ function buildSalesforce(lot: Lot): void {
   const wt = w(1) * 0.95;
   for (const [du, dv] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) f.box(c.m, du * wt * 0.9, top, dv * wt * 0.9, 0.014, 0.3, 0.014, c.col('#e4e9ec'));
   for (let i = 1; i <= 3; i++) f.rbox(c.m, -wt, -wt, wt, wt, top + i * 0.075, 0.008, c.col('#e4e9ec'));
-  if (c.on) f.box(c.e, 0, top, 0, wt * 0.9, 0.28, wt * 0.9, rgb('#bcd8ff'), { e: 1.0 });
+  if (c.on) f.box(c.e, 0, top, 0, wt * 0.9, 0.28, wt * 0.9, rgb('#bcd8ff'), { e: 2.65 });
   else f.box(c.s, 0, top, 0, wt * 0.9, 0.28, wt * 0.9, c.col('#7d8a94'));
+  f.rbox(c.m, -wt * 0.96, -wt * 0.96, wt * 0.96, wt * 0.96, top + 0.285, 0.015, c.col('#e4e9ec'));
+  // Ref: Salesforce Tower, San Francisco (Pelli, 2018) — tapering glass obelisk with white fins & steady LED crown.
   detail(f, () => {
     const t = c.hv - 0.1;
     for (const s of [-1, 1]) f.box(c.s, s * (R + 0.08), Y, t, 0.07, 0.03, 0.05, c.col('#9ab08a'));
+    for (const q of [-0.55, 0, 0.55]) {
+      f.box(c.m, q * R * 0.85, Y, R * 0.98, 0.008, H * 0.96, 0.008, c.col('#edf1f4'));
+      f.box(c.m, R * 0.98, Y, q * R * 0.85, 0.008, H * 0.96, 0.008, c.col('#edf1f4'));
+    }
+    for (let i = -2; i <= 2; i++) f.box(c.m, i * wt * 0.35, top, wt + 0.004, 0.006, 0.28, 0.006, c.col('#e4e9ec'));
   });
   treeSpots(c, cornerSpots(c, 0.11));
 }
@@ -676,6 +706,11 @@ function buildBryantPark(lot: Lot): void {
   const H = 1.8 * c.k;
   const top = stack(c, ring, pod, H, rgb('#b9c6cd'), rgb('#7fa0b6'), rgb('#9aa8b0'), 2);
   mast(c, -ru * 0.3, -vf * 0.3, top, 0.42 * c.k, 0.014);
+  // Ref: One Bryant Park, New York (Cook+Fox, 2009) — faceted crystal diagrid tower with rooftop spire.
+  detail(f, () => {
+    for (const s of [-1, 1]) f.box(c.s, s * (U - 0.08), pod, V - 0.12, 0.12, 0.018, 0.08, c.col('#78a45c'));
+    f.box(c.m, 0, top, 0, ru * 0.6, 0.025, vf * 0.5, c.col('#9aa8b0'));
+  });
   treeSpots(c, [[hu - 0.12, hv - 0.06], [hu - 0.12, -hv + 0.12]]);
 }
 
@@ -733,6 +768,10 @@ function buildHarrods(lot: Lot): void {
   for (const s of [-1, 1]) glowLine(c, s * U, V + 0.015, s * U, V + 0.015, Y + 0.02, c.col('#efe2c4'), 0.007);
   door(c, 0, V, 0, 1, 0, 0.06, Y + 0.012, Y + 0.1, 0.007, false);
   if (!c.boarded) flagPole(f, U * 0.5, V - 0.05, top, 0.14, c.lot.civCol);
+  // Ref: Harrods, London (Stephens, 1905) — buff terracotta store with copper domes & outline lights.
+  detail(f, () => {
+    for (let i = -3; i <= 3; i++) f.box(c.s, i * U * 0.25, Y + 0.11, V + 0.012, 0.014, top - Y - 0.18, 0.008, c.col('#efe2c4'));
+  });
   treeSpots(c, [[-hu + 0.1, hv - 0.06], [hu - 0.1, hv - 0.06]]);
 }
 
@@ -758,6 +797,9 @@ function buildGaleriesLafayette(lot: Lot): void {
       const a = (i / 14) * Math.PI * 2;
       f.box(c.s, Math.cos(a) * r * 0.99, top, Math.sin(a) * r * 0.99, 0.014, drumH + 0.012, 0.014, c.col('#efe6d0'));
     }
+    // Ref: Galeries Lafayette Haussmann, Paris (Chanut, 1912) — neo-Byzantine stained-glass dome & rooftop terrace.
+    for (let i = -2; i <= 2; i++) f.box(c.s, i * U * 0.34, Y + 0.11, V + 0.006, 0.014, top - Y - 0.16, 0.01, c.col('#efe6d0'));
+    for (const s of [-1, 1]) f.rbox(c.s, s * (U * 0.3), V - 0.16, s * (U * 0.68), V - 0.04, top, 0.02, c.col('#74a254'));
   });
   for (const [du, dv] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
     f.cyl(c.s, du * (U - 0.07), top, dv * (V - 0.07), 0.05, 0.06, c.col('#e0d3b6'), 8);
@@ -870,8 +912,14 @@ function buildSanMiguel(lot: Lot): void {
     f.rbox(c.s, s * U - 0.03, V - 0.03, s * U + 0.03, V + 0.01, Y + 0.04, gh + 0.06, c.col('#d4cdbd'), { top: c.col('#a9a398') });
   }
   door(c, 0, V, 0, 1, 0, 0.06, Y + 0.045, Y + 0.2, 0.01);
+  // Ref: Mercado de San Miguel, Madrid (Dube, 1916) — wrought-iron & glass market hall with corner limestone piers.
   detail(f, () => {
     for (let i = 0; i < 4; i++) tableSet(c, -U * 0.6 + i * U * 0.4, hv - 0.04, Y);
+    for (const s of [-1, 1]) {
+      f.cyl(c.m, s * (U - 0.01), Y + 0.04 + gh, V - 0.01, 0.012, 0.06, iron, 6, 0.004);
+      f.rbox(c.s, s * (U + 0.01), -V * 0.5, s * (U + 0.055), V * 0.5, Y + 0.16, 0.014, c.col('#7a3b34'));
+    }
+    for (let i = -2; i <= 2; i++) f.box(c.m, i * U * 0.35, Y + 0.04 + gh + 0.16, 0, 0.008, 0.025, 0.008, iron);
   });
   treeSpots(c, [[-hu + 0.06, -hv + 0.1], [hu - 0.06, -hv + 0.1]]);
 }
@@ -893,7 +941,7 @@ function buildKatzDeli(lot: Lot): void {
   sign(c, 0, V, 0, 1, -U * 0.85, U * 0.85, Y + 0.17, Y + 0.215, rgb('#ff4a3a'), 0.95, 0.018);
   sign(c, U, 0, 1, 0, -V * 0.7, V * 0.7, Y + 0.17, Y + 0.2, rgb('#ff4a3a'), 0.95, 0.028);
   sign(c, U, V - 0.05, 1, 0, -0.04, 0.04, Y + 0.1, Y + 0.3, rgb('#ff4a3a'), 0.95, 0.021);
-  const fe = c.col('#2e3338');
+  const fe = c.col('#3d4248');
   const fx = U + 0.03;
   for (let fl = 1; fl < 4; fl++) {
     const y = Y + 0.04 + fl * 0.105;
@@ -904,6 +952,11 @@ function buildKatzDeli(lot: Lot): void {
   for (const [du, dv] of [[-0.06, -0.05], [0.06, -0.05], [-0.06, 0.05], [0.06, 0.05]]) f.box(c.m, du, wy, dv, 0.008, 0.05, 0.008, fe);
   f.cyl(c.s, 0, wy + 0.05, 0, 0.07, 0.09, c.col('#8a6a46'), 10, 0.07, c.col('#6a4f36'));
   emitLoft(f, c.s, regularRing(10, 0.08, 0.08), regularRing(10, 0.004, 0.004), wy + 0.14, wy + 0.2, c.col('#6a4f36'), c.col('#6a4f36'), 0, true);
+  // Ref: Katz's Delicatessen, New York (1949 front) — brick corner tenement with neon signs, fire escape & water tower.
+  detail(f, () => {
+    f.rbox(c.s, -U + 0.04, -V + 0.04, -U + 0.14, -V + 0.14, wy, 0.035, c.col('#9aa0a6'));
+    for (let i = -1; i <= 1; i++) f.box(c.m, i * U * 0.6, Y, V + 0.08, 0.012, 0.032, 0.012, fe);
+  });
   treeSpots(c, [[-hu + 0.08, hv - 0.06]]);
 }
 
@@ -923,14 +976,18 @@ function buildCafeCentral(lot: Lot): void {
   for (const s of [-1, 1]) {
     f.cyl(c.s, s * (U - 0.03), top, V - 0.03, 0.035, 0.1, wall, 8);
     emitLoft(f, c.s, regularRing(8, 0.04, 0.04, 0, s * (U - 0.03), V - 0.03), regularRing(8, 0.004, 0.004, 0, s * (U - 0.03), V - 0.03), top + 0.1, top + 0.22, c.col('#5f6c7a'), c.col('#5f6c7a'), 0, true);
+    f.cyl(c.m, s * (U - 0.03), top + 0.22, V - 0.03, 0.004, 0.05, c.col('#d7b14a'), 4, 0.001);
   }
   for (let i = 0; i < 5; i++) {
     const u = -U * 0.8 + i * U * 0.4;
     arch(c, 0, V, 0, 1, u, 0.035, Y + 0.05, Y + 0.14, 20 + i, 0.009, GLASS, 5);
   }
   glowLine(c, -U * 0.5, V + 0.02, U * 0.5, V + 0.02, Y + 0.17, c.col('#d7b14a'));
+  // Ref: Cafe Central, Palais Ferstel, Vienna (1876) — neo-Gothic stone arcades, corner turrets & steep slate roof.
   detail(f, () => {
     for (let i = 0; i < 3; i++) tableSet(c, -U * 0.5 + i * U * 0.5, hv - 0.05, Y);
+    for (let i = -2; i <= 2; i++) f.box(c.s, i * U * 0.38, Y + 0.02, V + 0.006, 0.014, top - Y - 0.04, 0.01, c.col('#ece0c2'));
+    f.rbox(c.m, -U * 0.72, hv - 0.09, U * 0.72, hv - 0.08, Y + 0.02, 0.012, c.col('#4c535b'));
   });
 }
 
@@ -955,9 +1012,12 @@ function buildCafeFlore(lot: Lot): void {
   f.box(c.s, -U * 0.1, top, -V * 0.35, 0.03, 0.08, 0.03, c.col('#a4473a'));
   sign(c, 0, V, 0, 1, -U * 0.55, U * 0.55, Y + 0.115, Y + 0.14, rgb('#f4e9cf'), 0.95, 0.016);
   door(c, U * 0.7, V, 0, 1, 0, 0.03, Y + 0.012, Y + 0.09, 0.008, false);
+  // Ref: Cafe de Flore, Paris — Saint-Germain corner cafe with green awnings, rattan terrace & round turret.
   detail(f, () => {
     for (let i = 0; i < 4; i++) tableSet(c, -U * 0.7 + i * U * 0.45, V + 0.065, Y);
     f.box(c.m, hu - 0.07, Y, hv - 0.07, 0.03, 0.09, 0.03, c.col('#2f5d45'));
+    for (let i = -2; i <= 2; i++) f.box(c.s, i * U * 0.34, Y + 0.14, V + 0.005, 0.012, top - Y - 0.16, 0.008, c.col('#f2e9d2'));
+    f.rbox(c.s, -U * 0.7, -V * 0.1, -U * 0.2, V * 0.45, top, 0.025, c.col('#6ea052'));
   });
   lantern(c, -U + 0.02, Y + 0.1, V + 0.012);
 }
@@ -986,10 +1046,12 @@ function buildTripInn(lot: Lot): void {
   const tw = windowedBlock(f, U * 0.4, v0, U, V - 0.05, Y, 3, { wall: c.col('#d8c7a6'), trim: c.col('#5a4636'), roof: c.col('#8a5a3c'), lit: c.lit, boarded: c.boarded, clutter: false, entrance: false, cornice: false, parapet: false, bayW: 0.12 }, c.seed + 5);
   pitchedRoof(f, U * 0.4, v0, U, V - 0.05, tw, 0.12, c.col('#a24d38'), { kind: 'hip', overhang: 0.02 });
   door(c, -U * 0.4, V, 0, 1, 0, 0.035, Y + 0.012, Y + 0.1, 0.012, false);
+  // Ref: Ye Olde Trip to Jerusalem, Nottingham — whitewashed half-timbered inn carved into sandstone cliff.
   detail(f, () => {
     for (let i = 0; i < 6; i++) f.box(c.s, -U + 0.05 + i * (U * 1.3 / 6), Y + 0.04, V + 0.011, 0.012, 0.18, 0.006, c.col('#4a382a'));
-    f.box(c.m, -U * 0.1, Y + 0.17, V + 0.04, 0.012, 0.012, 0.05, c.col('#2e3338'));
+    f.box(c.m, -U * 0.1, Y + 0.17, V + 0.04, 0.012, 0.012, 0.05, c.col('#3d4248'));
     f.box(c.s, -U * 0.1, Y + 0.12, V + 0.06, 0.05, 0.045, 0.006, c.col('#e8d9a8'));
+    f.rbox(c.s, -U * 0.65, b0 + 0.02, U * 0.4, b0 + cliffD * 0.65, Y + 0.34, 0.014, c.col('#c2b290'));
   });
   lantern(c, -U * 0.6, Y + 0.12, V + 0.015);
 }
@@ -1023,7 +1085,12 @@ function buildBurlingtonArcade(lot: Lot): void {
   f.rbox(c.s, -a - 0.02, V - 0.05, a + 0.02, V + 0.012, Y + 0.17, 0.1, c.col('#efe6d0'), { top: c.col('#bdb6a4') });
   arch(c, 0, V, 0, 1, 0, a * 0.8, Y + 0.01, Y + 0.17, 7, 0.006, rgb('#d9c07a'), 6);
   sign(c, 0, V + 0.012, 0, 1, -a * 0.6, a * 0.6, Y + 0.19, Y + 0.22, rgb('#e8c870'), 0.95, 0.004);
-  detail(f, () => f.box(c.s, a + 0.05, Y, V + 0.03, 0.02, 0.07, 0.02, c.col('#2b2f3a')));
+  // Ref: Burlington Arcade, London (Ware, 1819) — Regency two-storey shopping arcade under a glazed ridge vault.
+  detail(f, () => {
+    f.box(c.s, a + 0.05, Y, V + 0.03, 0.02, 0.07, 0.02, c.col('#3b404d'));
+    for (const s of [-1, 1]) f.box(c.s, s * (a + 0.06), Y + 0.02, V + 0.019, 0.016, 0.22, 0.01, c.col('#f2e9d2'));
+    f.rbox(c.s, -a - 0.025, V - 0.06, a + 0.025, V + 0.016, Y + 0.272, 0.016, c.col('#f2e9d2'));
+  });
   lantern(c, -a - 0.03, Y + 0.12, V + 0.01);
 }
 
@@ -1057,6 +1124,9 @@ function buildGalleriaVittorio(lot: Lot): void {
       const u = -U + (i / 8) * 2 * U;
       f.box(c.m, u, spring, 0, 0.006, 0.006, 2 * a, c.col('#4c535b'));
     }
+    // Ref: Galleria Vittorio Emanuele II, Milan (Mengoni, 1877) — cruciform glass-vaulted arcade & octagonal dome.
+    for (const s of [-1, 1]) f.box(c.s, s * (a + 0.09), Y + 0.02, V + 0.012, 0.022, top - Y, 0.014, c.col('#f0e6cc'));
+    f.cyl(c.s, 0, spring + 0.054 + dr * 0.72, 0, 0.028, 0.03, c.col('#efe6d0'), 8);
   });
 }
 
@@ -1165,9 +1235,12 @@ function buildRaffles(lot: Lot): void {
   sign(c, 0, V + 0.09, 0, 1, -0.1, 0.1, Y + 0.108, Y + 0.13, rgb('#ffd890'), 0.95, 0.012);
   flagPole(f, 0, V - 0.12, top + 0.06, 0.14, c.lot.civCol);
   treeSpots(c, [[-U + 0.05, hv - 0.07], [U - 0.05, hv - 0.07], [-U * 0.45, hv - 0.07], [U * 0.45, hv - 0.07]]);
+  // Ref: Raffles Hotel, Singapore (1899) — white colonial verandah arcades with hipped slate roof & palm court.
   detail(f, () => {
     lampPost(f, -U * 0.2, hv - 0.06, Y, 0.09, c.on);
     lampPost(f, U * 0.2, hv - 0.06, Y, 0.09, c.on);
+    f.rbox(c.m, -U, V + 0.078, U, V + 0.088, Y + 0.115, 0.024, c.col('#e6dfd0'));
+    for (const s of [-1, 1]) f.rbox(c.s, s * U * 0.45 - 0.05, V + 0.02, s * U * 0.45 + 0.05, V + 0.08, top, 0.024, c.col('#6f7a78'));
   });
 }
 
@@ -1182,15 +1255,25 @@ function buildGuinnessStorehouse(lot: Lot): void {
   const { f, hu, hv } = c;
   ground(c, c.col('#9d988e'));
   const U = hu - 0.09, V = hv - 0.09;
-  const top = windowedBlock(f, -U, -V, U, V, Y, 6, { wall: c.col('#b9784f'), trim: c.col('#8a9096'), roof: c.col('#7a766f'), lit: c.lit, boarded: c.boarded, clutter: false, shop: true, awning: c.col('#2a2a2a'), bayW: 0.12, wFrac: 0.7, piers: true }, c.seed);
+  const top = windowedBlock(f, -U, -V, U, V, Y, 6, { wall: c.col('#b9784f'), trim: c.col('#8a9096'), roof: c.col('#7a766f'), lit: c.lit, boarded: c.boarded, clutter: false, shop: true, awning: c.col('#3d3d3d'), bayW: 0.12, wFrac: 0.7, piers: true }, c.seed);
   const r = Math.min(U, V) * 0.45;
   f.cyl(c.g, 0, top, 0, r, 0.075, c.wc(rgb('#8fb6c4')), 12, r, c.col('#5a5f66'), c.on ? 0.17 : 0);
   f.cyl(c.m, 0, top + 0.075, 0, r * 1.06, 0.01, c.col('#c9d0d6'), 12, r * 1.06);
   const pr = r * 0.5;
-  emitLoft(f, c.g, regularRing(10, pr * 0.6, pr * 0.6), regularRing(10, pr, pr), top + 0.085, top + 0.27, c.wc(rgb('#4a3426')), c.col('#4a3426'), c.on ? 0.14 : 0, false);
+  emitLoft(f, c.g, regularRing(10, pr * 0.6, pr * 0.6), regularRing(10, pr, pr), top + 0.085, top + 0.27, c.wc(rgb('#4c3628')), c.col('#4c3628'), c.on ? 0.14 : 0, false);
   emitLoft(f, c.s, regularRing(10, pr, pr), regularRing(10, pr * 0.98, pr * 0.98), top + 0.27, top + 0.3, c.col('#f2ead8'), c.col('#f6efe0'), 0, true);
+  f.rbox(c.s, -U + 0.02, -V + 0.02, U - 0.02, V - 0.02, top, 0.014, c.col('#9aa0a6'));
+  // Ref: Guinness Storehouse, Dublin (1902) — Chicago-style brick & steel frame crowned by pint-shaped Gravity Bar.
   detail(f, () => {
-    for (let i = 0; i < 4; i++) f.box(c.m, -U + 0.1 + i * (2 * U - 0.2) / 3, Y, V + 0.012, 0.012, 0.18, 0.012, c.col('#3a3d42'));
+    for (let i = 0; i < 4; i++) {
+      const pu = -U + 0.1 + i * (2 * U - 0.2) / 3;
+      f.box(c.m, pu, Y, V + 0.012, 0.012, top - Y, 0.012, c.col('#3d4248'));
+      f.box(c.s, pu, Y + 0.01, V + 0.02, 0.028, 0.11, 0.018, c.col('#8a9096'));
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      f.box(c.m, Math.cos(a) * r * 1.02, top + 0.014, Math.sin(a) * r * 1.02, 0.008, 0.06, 0.008, c.col('#c9d0d6'));
+    }
   });
   door(c, 0, V, 0, 1, 0, 0.05, Y + 0.012, Y + 0.12, 0.008, false);
   treeSpots(c, [[-hu + 0.08, hv - 0.05], [hu - 0.08, hv - 0.05]]);
@@ -1332,6 +1415,9 @@ function buildBootsD10(lot: Lot): void {
   f.rbox(c.g, -U * 0.6, -V * 0.5, U * 0.6, V * 0.5, top, 0.035, c.wc(rgb('#6f948f')), { top: c.col('#56706c') });
   detail(f, () => {
     for (let i = 0; i <= 4; i++) f.box(c.m, -U * 0.6 + (i / 4) * 1.2 * U, top + 0.035, 0, 0.008, 0.008, V * 1.0, c.col('#3f4a48'));
+    // Ref: Boots Factory D10, Beeston (Owen Williams, 1938) — mushroom-column concrete frame with full glass bays & atrium.
+    for (let i = -2; i <= 2; i++) f.box(c.s, i * U * 0.36, Y, V + 0.006, 0.012, top - Y, 0.01, c.col('#d6d3ca'));
+    f.rbox(c.s, -U * 0.72, -V * 0.62, U * 0.72, V * 0.62, top, 0.012, c.col('#bfbcb2'));
   });
   if (c.on) {
     // a few whole floors lit: warm ribbons on the long front and back
@@ -1374,9 +1460,12 @@ function buildAlbertDock(lot: Lot): void {
   for (let i = 0; i <= nC; i++) f.cyl(c.m, cu0 + (i / nC) * (cu1 - cu0), Y, -V + d + 0.025, 0.012, 0.1, c.col('#4a4a4c'), 6);
   const nV = clamp(Math.round((cv1 - cv0 + 0.1) / 0.12), 2, 10);
   for (let i = 0; i <= nV; i++) for (const u of [cu0 - 0.002, cu1 + 0.002]) f.cyl(c.m, u + (u < 0 ? 0.0 : 0.0), Y, -V + d + 0.1 + (i / nV) * (V - 0.1 - (-V + d + 0.1)), 0.011, 0.1, c.col('#4a4a4c'), 6);
+  // Ref: Royal Albert Dock, Liverpool (1846) — U-shaped brick warehouses on cast-iron Doric columns around a basin.
   detail(f, () => {
     f.rbox(c.s, -0.04, V - 0.05, 0.04, V, Y, 0.02, c.col('#b0a898'));
     for (let i = 0; i < 4; i++) f.box(c.s, -cu1 * 0.6 + i * 0.12, Y + 0.003, cv1 - 0.03, 0.05, 0.03, 0.02, c.col(['#c43a31', '#2f4a7a', '#c9a23a', '#3d8a52'][i]));
+    for (const u of [-U + d * 0.5, U - d * 0.5]) f.gable(c.s, u, top, V - 0.08, d * 0.7, 0.14, 0.05, brick, false, 0.008);
+    for (const s of [-1, 1]) f.cyl(c.m, s * (U - d - 0.04), Y, V - 0.04, 0.014, 0.032, c.col('#4a4a4c'), 6);
   });
   lantern(c, -U + 0.03, Y + 0.11, V + 0.0);
   void top;
@@ -1416,6 +1505,11 @@ function buildBottleKilns(lot: Lot): void {
   }
   f.rbox(c.s, -0.1, V - 0.015, 0.1, V, Y, 0.1, c.col('#8a8f94'));
   door(c, U - d * 0.5, -V + d, 0, 1, 0, 0.03, Y + 0.012, Y + 0.08, 0.018, false);
+  // Ref: Gladstone Pottery Museum, Stoke-on-Trent — cobbled pottery yard with banded brick bottle kilns & workshops.
+  detail(f, () => {
+    for (let i = 0; i < 4; i++) f.box(c.s, -U * 0.35 + i * 0.14, Y, V - 0.12, 0.04, 0.025, 0.035, c.col('#c29f6e'));
+    f.box(c.m, -0.12, Y, V - 0.018, 0.012, 0.09, 0.012, c.col('#4c535b'));
+  });
   lantern(c, U - d, Y + 0.09, -V + d + 0.0);
 }
 
@@ -1444,6 +1538,12 @@ function buildBeurs(lot: Lot): void {
   f.cyl(c.m, tu, tt + 0.16, (tv0 + tv1) / 2, 0.004, 0.07, c.col('#d7b14a'), 4, 0.001);
   arch(c, U * 0.25, V, 0, 1, 0, 0.07, Y + 0.012, Y + 0.14, 9, 0.016, GLASS, 5);
   door(c, U * 0.25, V, 0, 1, 0, 0.045, Y + 0.012, Y + 0.12, 0.02, true);
+  // Ref: Beurs van Berlage, Amsterdam (1903) — red-brick stock exchange with glazed hall roofs & corner clock tower.
+  detail(f, () => {
+    for (let i = -2; i <= 2; i++) f.box(c.s, i * U * 0.36, Y, V + 0.008, 0.018, top - Y, 0.012, stone);
+    for (let i = -1; i <= 1; i++) f.box(c.s, U * 0.25 + i * 0.14, Y + 0.01, V + 0.01, 0.016, 0.14, 0.014, stone);
+    f.rbox(c.s, -U + 0.03, -V + 0.03, U - 0.03, V - 0.03, top, 0.014, stone);
+  });
   treeSpots(c, [[hu - 0.08, hv - 0.06], [-hu + 0.08, -hv + 0.06]]);
 }
 
@@ -1467,7 +1567,7 @@ function buildFedPalazzo(lot: Lot): void {
     grid(c, sd, -sd.w / 2 + 0.03, sd.w / 2 - 0.03, Y + 0.23, H - 0.1, cols, Math.max(2, Math.round((H - 0.33) / 0.1)), 20, { wf: 0.5, hf: 0.6, office: true });
     const cw = (sd.w - 0.06) / cols;
     detail(f, () => {
-      for (let i = 0; i < cols; i++) for (const q of [-0.5, 0, 0.5]) f.face(c.m, sd.cu, sd.cv, sd.nu, sd.nv, -sd.w / 2 + 0.03 + (i + 0.5) * cw + q * cw * 0.42 - 0.002, -sd.w / 2 + 0.03 + (i + 0.5) * cw + q * cw * 0.42 + 0.002, Y + 0.05, Y + 0.2, c.col('#1f2326'), 0, 0.007);
+      for (let i = 0; i < cols; i++) for (const q of [-0.5, 0, 0.5]) f.face(c.m, sd.cu, sd.cv, sd.nu, sd.nv, -sd.w / 2 + 0.03 + (i + 0.5) * cw + q * cw * 0.42 - 0.002, -sd.w / 2 + 0.03 + (i + 0.5) * cw + q * cw * 0.42 + 0.002, Y + 0.05, Y + 0.2, c.col('#3c4248'), 0, 0.007);
     });
   }
   for (const y of [Y + 0.22, H - 0.1]) f.rbox(c.s, -U - 0.012, -V - 0.012, U + 0.012, V + 0.012, y - 0.012, 0.014, c.col('#e0d4b6'));
@@ -1475,6 +1575,11 @@ function buildFedPalazzo(lot: Lot): void {
   const T = Math.min(U, V) * 0.5;
   f.rbox(c.s, -T, -T, T, T, Y + H, 0.18, shade(stone, 1.03), { top: c.col('#8d8a84') });
   grid(c, sidesOf(-T, -T, T, T)[0], -T + 0.03, T - 0.03, Y + H + 0.04, Y + H + 0.15, 3, 1, 50, { office: true });
+  // Ref: Federal Reserve Bank of New York (York & Sawyer, 1924) — rusticated Florentine stone palazzo with wrought grilles.
+  detail(f, () => {
+    for (const [du, dv] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) f.box(c.s, du * U, Y + 0.035, dv * V, 0.03, H - 0.1, 0.03, c.col('#b9ac8e'));
+    f.rbox(c.s, -U + 0.04, -V + 0.04, U - 0.04, V - 0.04, Y + H, 0.016, c.col('#cfc2a4'));
+  });
   door(c, 0, V, 0, 1, 0, 0.05, Y + 0.012, Y + 0.17, 0.012, true);
   lantern(c, -0.12, Y + 0.18, V + 0.012);
   lantern(c, 0.12, Y + 0.18, V + 0.012);

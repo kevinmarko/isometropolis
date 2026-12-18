@@ -16,7 +16,7 @@
  * Real references are named above each builder; heights and proportions are stylised for the iso view.
  */
 import type { GeoBatch, RGB, V3 } from '../../geoKit.ts';
-import { mix, rgb, shade } from '../../geoKit.ts';
+import { rgb, shade } from '../../geoKit.ts';
 import { Frame, Lot, detail, pad, parapet } from '../kit.ts';
 import type { WorldStyleBuilderEntry } from '../worldStyles.ts';
 import {
@@ -24,6 +24,7 @@ import {
   COOL_LIT,
   RED_BEACON,
   WARM_LIT,
+  dayGlassTint,
   emitCurtainRingStack,
   emitLoft,
   emitSpireBeacon,
@@ -249,7 +250,7 @@ function slotsOn(f: Frame, u: number, v: number, su: number, sv: number, y0: num
   }
 }
 
-/** Barjeel (wind tower): shaft, vented head with louvre slots, overhanging hip cap. Returns the top y. */
+/** Barjeel (wind tower): shaft, vented head with louvre slots & timber slats, overhanging hip cap. Returns the top y. */
 function windTower(f: Frame, u: number, v: number, s: number, y: number, h: number, wall: RGB, trim: RGB): number {
   const sb = f.b.s;
   const shaftH = h * 0.62;
@@ -259,10 +260,66 @@ function windTower(f: Frame, u: number, v: number, s: number, y: number, h: numb
   const hs = s * 1.1;
   f.box(sb, u, hy, v, hs, headH, hs, shade(wall, 0.94), { top: trim });
   slotsOn(f, u, v, hs, hs, hy + headH * 0.14, hy + headH * 0.86, 3, SLOT);
+  // Barjeel horizontal timber louvers across the wind-catcher vents and projecting tie poles
+  detail(f, () => {
+    const b = boxFaces(u, v, hs, hs);
+    const yLo = hy + headH * 0.24;
+    const yHi = hy + headH * 0.76;
+    for (let j = 0; j < 2; j++) {
+      const ly = j === 0 ? yLo : yHi;
+      panel(f, b.fr, b.tf - hs * 0.43, b.tf + hs * 0.43, ly - 0.003, ly + 0.003, TEAK_DK, OFF * 2.4);
+      panel(f, b.rt, b.tr - hs * 0.43, b.tr + hs * 0.43, ly - 0.003, ly + 0.003, TEAK_DK, OFF * 2.4);
+    }
+    for (const d of [-hs * 0.28, hs * 0.28]) {
+      f.box(sb, u + d, hy - 0.006, v + hs * 0.56, 0.007, 0.007, 0.018, TRUNK);
+      f.box(sb, u + hs * 0.56, hy - 0.006, v + d, 0.018, 0.007, 0.007, TRUNK);
+    }
+  });
   const cy = hy + headH;
   f.box(sb, u, cy, v, s * 1.32, 0.012, s * 1.32, trim, { top: shade(trim, 1.08) });
   f.hip(sb, u, cy + 0.012, v, s * 1.2, s * 1.2, h * 0.06, shade(trim, 0.92));
   return cy + 0.012 + h * 0.06;
+}
+
+/** Rooftop mashrabiya shade canopy: slim teak/stone posts with slatted pergola roof (near-only). */
+function mashrabiyaCanopy(f: Frame, cu: number, cv: number, hw: number, hd: number, y: number, h: number, col: RGB = TEAK): void {
+  detail(f, () => {
+    const sb = f.b.s;
+    const dk = shade(col, 0.78);
+    for (const [pu, pv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      f.box(sb, cu + pu * hw * 0.85, y, cv + pv * hd * 0.85, 0.011, h, 0.011, dk);
+    }
+    f.rbox(sb, cu - hw, cv - hd, cu + hw, cv - hd + 0.014, y + h, 0.01, col);
+    f.rbox(sb, cu - hw, cv + hd - 0.014, cu + hw, cv + hd, y + h, 0.01, col);
+    const nS = Math.max(3, Math.round((hw * 2) / 0.036));
+    for (let i = 0; i <= nS; i++) {
+      const su = cu - hw * 0.9 + ((hw * 1.8) * i) / nS;
+      f.box(sb, su, y + h + 0.002, cv, 0.009, 0.009, hd * 1.9, shade(col, 1.12));
+    }
+  });
+}
+
+/** Octagonal courtyard fountain with turquoise water basin and central finial spout (near-only). */
+function courtyardFountain(f: Frame, u: number, v: number, y: number, r = 0.048, rim: RGB = SAND_LT): void {
+  detail(f, () => {
+    const sb = f.b.s;
+    f.cyl(sb, u, y, v, r, 0.022, rim, 8, r, shade(rim, 0.9));
+    f.cyl(sb, u, y + 0.022, v, r * 0.8, 0.004, WATER, 8, r * 0.8, WATER);
+    f.cyl(sb, u, y + 0.026, v, r * 0.22, 0.026, SAND_DK, 8, r * 0.14, rim);
+    f.dome(f.b.m, u, y + 0.052, v, r * 0.16, GOLD, 6, 2, 1.0);
+  });
+}
+
+/** Near-only filigree crown collar & ribs around a tower spire (stays below mast top so far LOD matches). */
+function spireCrownDetail(f: Frame, u: number, v: number, y: number, r: number, h: number, col: RGB = GOLD): void {
+  detail(f, () => {
+    f.cyl(f.b.m, u, y, v, r * 1.35, 0.012, col, 8, r * 1.15, shade(col, 1.1));
+    f.cyl(f.b.m, u, y + h * 0.45, v, r * 1.05, 0.01, col, 8, r * 0.9, shade(col, 1.1));
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      emitStrut(f, f.b.m, [u + Math.cos(a) * r * 1.25, y, v + Math.sin(a) * r * 1.25], [u, y + h * 0.48, v], 0.0032, STEEL_DK);
+    }
+  });
 }
 
 /** Lattice (mashrabiya) screen: timber frame with a chequer of dark openings. Near-only. */
@@ -394,6 +451,8 @@ export function buildGulfBastakiya(lot: Lot): void {
   detail(f, () => {
     f.cyl(sb, hw * 0.45, 0.0125, vB + (vF - vB) * 0.5, 0.035, 0.035, SAND_DK, 8, 0.035, WATER);
   });
+  courtyardFountain(f, -hw * 0.12, vB + (vF - vB) * 0.48, 0.0125, 0.046, SAND_LT);
+  mashrabiyaCanopy(f, 0, (vA + vB) / 2, hw * 0.28, (vB - vA) * 0.26, top, 0.065 * k, TEAK);
   lamp(f, hw * 0.15, 0.0125, vF - 0.06, m.on, 0.09);
   // second, shorter barjeel and a shaded arcade along the courtyard side of the house
   windTower(f, -hw + 0.13, vB - 0.13, 0.1, top, 0.09 * k, SAND_LT, TURQ_DK);
@@ -474,7 +533,9 @@ export function buildGulfOmaniFort(lot: Lot): void {
     for (let i = 0; i < 3; i++) panel(f, { side: 0, plane: vF, half: hw }, -hw * 0.35 - 0.02 + i * 0.02, -hw * 0.35 - 0.012 + i * 0.02, 0.03, 0.036, GOLD_DK, OFF * 3.6);
   });
   f.flat(sb, -hw + 0.03, vc + hd, tu - tr - 0.02, vF - 0.03, 0.0125, PAVER_DK);
-  palm(f, -hw * 0.45, vc + hd + (vF - vc - hd) * 0.5, 0.14 * k, 3, 0.0125);
+  palm(f, -hw * 0.45, vc + hd + (vF - vc - hd) * 0.5, 0.15 * k, 3, 0.0125);
+  courtyardFountain(f, -hw * 0.12, vc + hd + (vF - vc - hd) * 0.52, 0.0125, 0.042, WHITEWASH);
+  mashrabiyaCanopy(f, -hw * 0.22, vc, hw * 0.35, hd * 0.5, top + 0.002, 0.06 * k, TEAK);
   lantern(f, m, tu - tr - 0.05, vF - 0.06, 0.0125, 0.07, LED_GOLD);
 }
 
@@ -540,6 +601,8 @@ export function buildGulfNajdiMud(lot: Lot): void {
   f.flat(sb, wu0 + 0.03, vc + hd, wu1 - 0.03, vF - 0.03, 0.0125, SAND);
   palm(f, -hw * 0.45, vc + hd + (vF - vc - hd) * 0.5, 0.15 * k, 4, 0.0125);
   palm(f, hw * 0.1, vc + hd + (vF - vc - hd) * 0.6, 0.12 * k, 5, 0.0125);
+  courtyardFountain(f, hw * 0.42, vc + hd + (vF - vc - hd) * 0.48, 0.0125, 0.04, MUD_LT);
+  mashrabiyaCanopy(f, 0, vc, hw * 0.36, hd * 0.44, top + 0.002, 0.06 * k, TEAK_DK);
   lamp(f, -hw * 0.1, 0.0125, vF - 0.05, m.on, 0.08);
 }
 
@@ -613,14 +676,14 @@ export function buildGulfCoffeeMajlis(lot: Lot): void {
     // low majlis cushions and a coffee table under the porch
     for (let i = 0; i < 3; i++) f.box(sb, -hw * 0.5 + i * hw * 0.5, 0.01, pv1 - 0.08, 0.1, 0.022, 0.05, i % 2 === 0 ? TERRA : TILE_BLUE, { top: shade(TERRA, 1.2) });
   });
-  // dallah (coffee pot) sign on a pole: gold neon when powered
+  // dallah (coffee pot) sign on a pole: steady architectural gold glow when powered (zero when !m.on)
   const du = hw - 0.06;
   const dv = pv1 - 0.02;
   f.cyl(f.b.m, du, 0.01, dv, 0.006, 0.26 * k, STEEL_DK, 5, 0.005);
   const sy = 0.01 + 0.26 * k;
   if (m.on) {
-    f.ellipsoid(f.b.e, du, sy + 0.035, dv, 0.03, 0.035, 0.03, LED_GOLD, 8, 5, 1.3);
-    f.box(f.b.e, du + 0.03, sy + 0.045, dv, 0.035, 0.012, 0.012, LED_GOLD, { e: 1.3 });
+    f.ellipsoid(f.b.e, du, sy + 0.035, dv, 0.03, 0.035, 0.03, LED_GOLD, 8, 5, 2.75);
+    f.box(f.b.e, du + 0.03, sy + 0.045, dv, 0.035, 0.012, 0.012, LED_GOLD, { e: 2.75 });
   } else {
     f.ellipsoid(f.b.s, du, sy + 0.035, dv, 0.03, 0.035, 0.03, GOLD_DK, 8, 5);
     f.box(f.b.s, du + 0.03, sy + 0.045, dv, 0.035, 0.012, 0.012, GOLD_DK);
@@ -669,6 +732,7 @@ export function buildGulfMashrabiyaTownhouse(lot: Lot): void {
     for (let i = 0; i < 5; i++) f.box(sb, -hw * 0.55 + i * hw * 0.275, top + 0.07, vc, 0.012, 0.01, hd * 1.2, TEAK);
   });
   palm(f, gu0 + (gu1 - gu0) * 0.5, hv - 0.32 * 0, 0.13 * k, 8);
+  courtyardFountain(f, gu0 + (gu1 - gu0) * 0.5, hv - 0.09, 0.01, 0.038, SAND_LT);
   lamp(f, -hw - 0.04, 0.01, hv - 0.03, m.on, 0.09);
 }
 
@@ -767,6 +831,7 @@ export function buildGulfDeiraBalcony(lot: Lot): void {
   bladeSign(f, fr, hw * 0.82, 0.18, 0.09, TERRA, m.on, 0.04, 1.3);
   roofParapet(f, -hw, -hd, hw, hd, top, 0.028, WHITEWASH);
   roofKit(f, -hw * 0.5, 0, top, 2);
+  mashrabiyaCanopy(f, 0, hd * 0.38, hw * 0.48, hd * 0.32, top + 0.002, 0.065 * k, TEAK);
   detail(f, () => {
     f.rbox(sb, hw - 0.17, -hd + 0.04, hw - 0.05, -hd + 0.14, top, 0.07, CONCRETE, { top: STEEL });
   });
@@ -996,6 +1061,10 @@ export function buildGulfArabicCompound(lot: Lot): void {
   f.cyl(sb, 0, 0.0125, fc, 0.05, 0.025, STEEL, 12, 0.05, STEEL);
   if (m.on) f.cyl(f.b.e, 0, 0.0375, fc, 0.042, 0.003, POOL_GLOW, 12, 0.042, POOL_GLOW, 2.5);
   else f.cyl(sb, 0, 0.0375, fc, 0.042, 0.003, WATER, 12, 0.042, WATER);
+  detail(f, () => {
+    f.cyl(sb, 0, 0.0405, fc, 0.014, 0.024, SAND_LT, 8, 0.01, WHITEWASH);
+    f.dome(f.b.m, 0, 0.0645, fc, 0.012, GOLD, 6, 2, 1);
+  });
   palm(f, -hw + 0.06, vF - 0.1, 0.16 * k, 14, 0.01);
   palm(f, hw - 0.06, vF - 0.1, 0.14 * k, 15, 0.01);
   lamp(f, -gap - 0.08, 0.01, vF - 0.05, m.on, 0.1);
@@ -1146,7 +1215,7 @@ export function buildGulfGoldSouq(lot: Lot): void {
     if (m.on) f.box(f.b.e, 0, 0.01 + 0.13 * k + 0.016, av1 - 0.008, hw * 2 - 0.04, 0.026, 0.012, LED_GOLD, { e });
     else f.box(sb, 0, 0.01 + 0.13 * k + 0.016, av1 - 0.008, hw * 2 - 0.04, 0.026, 0.012, GOLD_DK);
   };
-  strip(1.2);
+  strip(2.72);
   detail(f, () => {
     for (let i = 0; i < nC; i++) {
       const u = -hw + 0.02 + ((hw * 2 - 0.04) * (i + 0.5)) / nC;
@@ -1192,9 +1261,10 @@ export function buildGulfWindTowerMall(lot: Lot): void {
     f.box(sb, -0.14, 0.01, hd + 0.06, 0.012, 0.12, 0.012, SAND_LT);
     f.box(sb, 0.14, 0.01, hd + 0.06, 0.012, 0.12, 0.012, SAND_LT);
   });
-  // glowing arcade sign strip (neon band)
-  if (m.on) f.box(f.b.e, 0, 0.01 + H / 3 + 0.03, hd + 0.006, hw * 1.2, 0.03, 0.006, LED_CYAN, { e: 1.2 });
+  // glowing arcade sign strip (steady architectural glow)
+  if (m.on) f.box(f.b.e, 0, 0.01 + H / 3 + 0.03, hd + 0.006, hw * 1.2, 0.03, 0.006, LED_CYAN, { e: 2.75 });
   else f.box(sb, 0, 0.01 + H / 3 + 0.03, hd + 0.006, hw * 1.2, 0.03, 0.006, TURQ_DK);
+  mashrabiyaCanopy(f, 0, hd * 0.62, hw * 0.42, hd * 0.22, top + 0.002, 0.06 * k, TEAK);
   palmCorners(f, lot.hu, lot.hv, 0.16, 21);
   if (lot.hu > 0.9) palm(f, 0, hd + 0.18, 0.12 * k, 21);
   lamp(f, hw * 0.6, 0.01, hd + 0.1, m.on, 0.09);
@@ -1229,7 +1299,7 @@ export function buildGulfDomedBank(lot: Lot): void {
   for (const c of [-0.17, -0.057, 0.057, 0.17]) f.cyl(sb, c, 0.01, pv1 - 0.02, 0.014, 0.17 * k, WHITEWASH, 8, 0.014, SAND_LT);
   f.prismU(sb, -0.2, 0.2, hd, pv1 + 0.01, 0.01 + 0.19 * k + 0.004, 0.06, SAND_LT, SAND);
   door(f, fr, 0, 0.01, 0.1, 0.12, TEAK_DK, GOLD_DK, true);
-  if (m.on) f.box(f.b.e, 0, 0.01 + 0.215 * k, pv1 + 0.004, 0.16, 0.024, 0.006, LED_GOLD, { e: 1.2 });
+  if (m.on) f.box(f.b.e, 0, 0.01 + 0.215 * k, pv1 + 0.004, 0.16, 0.024, 0.006, LED_GOLD, { e: 2.75 });
   else f.box(sb, 0, 0.01 + 0.215 * k, pv1 + 0.004, 0.16, 0.024, 0.006, GOLD_DK);
   // steps
   f.rbox(sb, -0.22, pv1, 0.22, pv1 + 0.05, 0.01, 0.014, SAND_DK, { top: SAND });
@@ -1301,6 +1371,7 @@ export function buildGulfBurjSpire(lot: Lot): void {
   const coreTop = towerBody(f, m, () => regularRing(8, cr, cr, 0), 0.01 + coreH + 0.04, Hb - coreH - 0.04, 4, STEEL, GLASS_SILVER, 230);
   f.cyl(f.b.m, 0, coreTop, 0, cr * 0.7, 0.14 * tk, STEEL, 8, cr * 0.25);
   mast(f, m, 0, 0, coreTop + 0.14 * tk, cr * 0.22, 0.4 * tk);
+  spireCrownDetail(f, 0, 0, coreTop + 0.14 * tk, cr * 0.26, 0.32 * tk, GOLD);
   detail(f, () => {
     for (let i = 0; i < 3; i++) {
       const a = Math.PI / 2 + (i * Math.PI * 2) / 3;
@@ -1327,8 +1398,9 @@ export function buildGulfEmiratesTowers(lot: Lot): void {
     const top = towerBody(f, m, () => ring, podTop, H - podTop, Math.round((H - podTop) / 0.13), STEEL, idx === 0 ? GLASS_SKY : GLASS_SILVER, 242 + idx);
     const tip = regularRing(3, r * 0.1, r * 0.1, Math.PI / 6 + idx * 0.2, cu, cv);
     emitLoft(f, f.b.s, ring, tip, top, top + 0.17, STEEL_DK, STEEL, 0, true);
-    glowLoft(f, m, regularRing(3, r + 0.014, r + 0.014, Math.PI / 6 + idx * 0.2, cu, cv), regularRing(3, r + 0.014, r + 0.014, Math.PI / 6 + idx * 0.2, cu, cv), top - 0.07, top - 0.03, LED_CYAN, 1.2, false);
+    glowLoft(f, m, regularRing(3, r + 0.014, r + 0.014, Math.PI / 6 + idx * 0.2, cu, cv), regularRing(3, r + 0.014, r + 0.014, Math.PI / 6 + idx * 0.2, cu, cv), top - 0.07, top - 0.03, LED_CYAN, 2.75, false);
     mast(f, m, cu, cv, top + 0.17, 0.014, idx === 0 ? 0.28 : 0.18);
+    spireCrownDetail(f, cu, cv, top + 0.17, 0.018, idx === 0 ? 0.22 : 0.14, STEEL);
   });
 }
 
@@ -1369,7 +1441,8 @@ export function buildGulfAlBahar(lot: Lot): void {
       }
     });
     mast(f, m, cu, cv, body, 0.015, 0.16);
-    glowLoft(f, m, regularRing(12, r * 0.92, r * 0.92, 0, cu, cv), regularRing(12, r * 0.92, r * 0.92, 0, cu, cv), body - 0.001, body + 0.03, LED_GOLD, 1.0, false);
+    spireCrownDetail(f, cu, cv, body, 0.022, 0.12, GOLD);
+    glowLoft(f, m, regularRing(12, r * 0.92, r * 0.92, 0, cu, cv), regularRing(12, r * 0.92, r * 0.92, 0, cu, cv), body - 0.001, body + 0.03, LED_GOLD, 2.72, false);
   });
 }
 
@@ -1386,7 +1459,7 @@ export function buildGulfAldarDisc(lot: Lot): void {
   const top = towerBody(f, m, () => regularRing(24, R * 0.9, R * 0.9, 0), podTop, H - podTop, 12, STEEL, GLASS_SILVER, 262);
   // chamfered coin edge, LED rim and a helipad disc
   emitLoft(f, f.b.s, regularRing(24, R * 0.9, R * 0.9, 0), regularRing(24, R * 0.8, R * 0.8, 0), top, top + 0.04, STEEL, STEEL, 0, true);
-  glowLoft(f, m, regularRing(24, R * 0.905, R * 0.905, 0), regularRing(24, R * 0.905, R * 0.905, 0), top - 0.03, top - 0.003, LED_CYAN, 1.3, false);
+  glowLoft(f, m, regularRing(24, R * 0.905, R * 0.905, 0), regularRing(24, R * 0.905, R * 0.905, 0), top - 0.03, top - 0.003, LED_CYAN, 2.75, false);
   f.cyl(f.b.s, 0, top + 0.04, 0, R * 0.34, 0.012, WHITEWASH, 16, R * 0.34, TURQ);
   mast(f, m, R * 0.5, 0, top + 0.04, 0.012, 0.14);
   detail(f, () => {
@@ -1458,8 +1531,9 @@ export function buildGulfDohaTower(lot: Lot): void {
   });
   emitLoft(f, f.b.s, regularRing(n, r, r, 0), regularRing(n, r * 0.84, r * 0.84, 0), top, top + 0.05, SAND_LT, STEEL, 0, true);
   f.dome(f.b.s, 0, top + 0.05, 0, r * 0.84, STEEL, 16, 4, 0.55);
-  glowLoft(f, m, regularRing(n, r * 1.01, r * 1.01, 0), regularRing(n, r * 1.01, r * 1.01, 0), top - 0.05, top - 0.02, LED_GOLD, 1.3, false);
+  glowLoft(f, m, regularRing(n, r * 1.01, r * 1.01, 0), regularRing(n, r * 1.01, r * 1.01, 0), top - 0.05, top - 0.02, LED_GOLD, 2.75, false);
   mast(f, m, 0, 0, top + 0.05 + r * 0.46, 0.01, 0.12);
+  spireCrownDetail(f, 0, 0, top + 0.05 + r * 0.46, 0.016, 0.1, GOLD);
 }
 
 // Kingdom Centre (Riyadh): slab tower crowned by a huge parabolic opening, bridged by a sky deck.
@@ -1491,7 +1565,7 @@ export function buildGulfKingdomCentre(lot: Lot): void {
   const g3 = hw * gaps[3];
   f.rbox(f.b.s, -g3 - 0.012, -hd * 0.85, g3 + 0.012, hd * 0.85, bridgeY - 0.05, 0.09, STEEL_DK, { top: STEEL });
   f.rbox(f.b.g, -g3 + 0.0, -hd * 0.85 - 0.006, g3 - 0.0, hd * 0.85 + 0.006, bridgeY - 0.035, 0.05, GLASS_SKY);
-  if (m.on) f.box(f.b.e, 0, bridgeY - 0.056, 0, g3 * 2, 0.006, hd * 1.7, LED_MAGENTA, { e: 1.3 });
+  if (m.on) f.box(f.b.e, 0, bridgeY - 0.056, 0, g3 * 2, 0.006, hd * 1.7, LED_MAGENTA, { e: 2.78 });
   else f.box(f.b.s, 0, bridgeY - 0.056, 0, g3 * 2, 0.006, hd * 1.7, TILE_BLUE);
   mast(f, m, -hw * 0.8, 0, topL, 0.01, 0.16);
   mast(f, m, hw * 0.8, 0, topR, 0.01, 0.12);
@@ -1515,8 +1589,9 @@ export function buildGulfFaisaliah(lot: Lot): void {
   }
   f.ellipsoid(f.b.g, 0, gy, 0, gr, gr, gr, GLASS_GOLD, 12, 8, 0);
   f.cyl(f.b.s, 0, gy - 0.012, 0, gr * 1.02, 0.024, GOLD_DK, 12, gr * 1.02, GOLD);
-  glowLoft(f, m, regularRing(12, gr * 1.03, gr * 1.03, 0), regularRing(12, gr * 1.03, gr * 1.03, 0), gy + 0.03, gy + 0.05, LED_GOLD, 1.2, false);
+  glowLoft(f, m, regularRing(12, gr * 1.03, gr * 1.03, 0), regularRing(12, gr * 1.03, gr * 1.03, 0), gy + 0.03, gy + 0.05, LED_GOLD, 2.75, false);
   mast(f, m, 0, 0, gy + gr * 0.95, 0.012, 0.3 * tk);
+  spireCrownDetail(f, 0, 0, gy + gr * 0.95, 0.02, 0.24 * tk, GOLD);
 }
 
 // Capital Gate (Abu Dhabi): the "leaning tower", 18 degrees of incline with a diagrid skin and a cantilevered crown.
@@ -1555,7 +1630,7 @@ export function buildGulfCapitalGate(lot: Lot): void {
   const crown = ring(1);
   const cu = (crown[0][0] + crown[2][0]) / 2;
   f.rbox(f.b.s, cu - hw * 1.25, -hd * 1.25, cu + hw * 1.25, hd * 1.5, top - 0.002, 0.07, STEEL_DK, { top: STEEL });
-  glowLoft(f, m, rectRing(cu - hw * 1.26, -hd * 1.26, cu + hw * 1.26, hd * 1.51), rectRing(cu - hw * 1.26, -hd * 1.26, cu + hw * 1.26, hd * 1.51), top + 0.02, top + 0.032, LED_CYAN, 1.3, false);
+  glowLoft(f, m, rectRing(cu - hw * 1.26, -hd * 1.26, cu + hw * 1.26, hd * 1.51), rectRing(cu - hw * 1.26, -hd * 1.26, cu + hw * 1.26, hd * 1.51), top + 0.02, top + 0.032, LED_CYAN, 2.75, false);
   mast(f, m, cu, 0, top + 0.068, 0.012, 0.12);
 }
 
@@ -1577,12 +1652,13 @@ export function buildGulfIndexTower(lot: Lot): void {
   const base = chamfered(hw, hd, hw * 0.22, cu, 0);
   const rake = chamfered(hw * 0.7, hd * 0.2, hw * 0.1, cu, hd * 0.75);
   emitLoft(f, f.b.s, base, rake, top, top + 0.16 * tk, STEEL_DK, STEEL, 0, true);
-  // vertical LED ribbon on the front face
+  // vertical LED ribbon on the front face (steady architectural glow, zero when !m.on)
   const ry0 = 0.05;
   const ry1 = top - 0.02;
-  if (m.on) f.box(f.b.e, cu + hw * 0.55, ry0, hd + 0.01, 0.026, ry1 - ry0, 0.008, LED_MAGENTA, { e: 1.3 });
+  if (m.on) f.box(f.b.e, cu + hw * 0.55, ry0, hd + 0.01, 0.026, ry1 - ry0, 0.008, LED_MAGENTA, { e: 2.75 });
   else f.box(f.b.s, cu + hw * 0.55, ry0, hd + 0.01, 0.026, ry1 - ry0, 0.008, TILE_BLUE);
   mast(f, m, cu, hd * 0.75, top + 0.16 * tk, 0.012, 0.22);
+  spireCrownDetail(f, cu, hd * 0.75, top + 0.16 * tk, 0.016, 0.16, STEEL);
 }
 
 // Cayan Tower / Infinity Tower (Dubai Marina): a 90-degree helical twist over its full height.
@@ -1597,7 +1673,7 @@ export function buildGulfCayanTwist(lot: Lot): void {
   const H = 1.5 * tk;
   const top = towerBody(f, m, (t) => rotRect(0, 0, hw, hd, t * Math.PI * 0.5 - 0.2), 0.01, H, 16, STEEL, GLASS_BLUE, 331, { lit: WARM_LIT, office: false });
   const rot = Math.PI * 0.5 - 0.2;
-  glowLoft(f, m, rotRect(0, 0, hw * 1.01, hd * 1.01, rot), rotRect(0, 0, hw * 1.01, hd * 1.01, rot), top - 0.05, top - 0.02, LED_CYAN, 1.2, false);
+  glowLoft(f, m, rotRect(0, 0, hw * 1.01, hd * 1.01, rot), rotRect(0, 0, hw * 1.01, hd * 1.01, rot), top - 0.05, top - 0.02, LED_CYAN, 2.72, false);
   f.rbox(f.b.s, -0.001 - hw * 0.4, -hd * 0.4, hw * 0.4, hd * 0.4, top + 0.001, 0.05, STEEL_DK, { top: STEEL });
   mast(f, m, 0, 0, top + 0.05, 0.012, 0.14);
   // low pool deck and cabanas
@@ -1622,7 +1698,8 @@ export function buildGulfPrincess(lot: Lot): void {
   }
   f.cyl(f.b.m, 0, y, 0, hw * 0.12, 0.1 * tk, STEEL, 8, hw * 0.05);
   mast(f, m, 0, 0, y + 0.1 * tk, hw * 0.05, 0.34 * tk);
-  glowLoft(f, m, chamfered(hw * 1.01, hd * 1.01, hw * 0.28), chamfered(hw * 1.01, hd * 1.01, hw * 0.28), 0.01 + 1.3 * tk, 0.01 + 1.32 * tk, LED_GOLD, 1.2, false);
+  spireCrownDetail(f, 0, 0, y + 0.1 * tk, hw * 0.08, 0.26 * tk, GOLD);
+  glowLoft(f, m, chamfered(hw * 1.01, hd * 1.01, hw * 0.28), chamfered(hw * 1.01, hd * 1.01, hw * 0.28), 0.01 + 1.3 * tk, 0.01 + 1.32 * tk, LED_GOLD, 2.74, false);
 }
 
 // Rose Rayhaan (Dubai): slim oval tower narrowing to a pointed, ribbed crown and a long needle.
@@ -1638,8 +1715,9 @@ export function buildGulfRoseTower(lot: Lot): void {
   const sc = (t: number): number => (t < 0.7 ? 1 : Math.max(0.28, 1 - 0.72 * Math.pow((t - 0.7) / 0.3, 1.4)));
   const top = towerBody(f, m, (t) => regularRing(16, ru * sc(t), rv * sc(t), 0), 0.01, H, 16, CHAMPAGNE, GLASS_SILVER, 351, { lit: WARM_LIT, office: false });
   emitLoft(f, f.b.s, regularRing(16, ru * 0.28, rv * 0.28, 0), regularRing(16, ru * 0.04, rv * 0.04, 0), top, top + 0.16, BRONZE, GOLD, 0, true);
-  glowLoft(f, m, regularRing(16, ru * 0.3, rv * 0.3, 0), regularRing(16, ru * 0.3, rv * 0.3, 0), top - 0.05, top - 0.02, LED_MAGENTA, 1.3, false);
+  glowLoft(f, m, regularRing(16, ru * 0.3, rv * 0.3, 0), regularRing(16, ru * 0.3, rv * 0.3, 0), top - 0.05, top - 0.02, LED_MAGENTA, 2.76, false);
   mast(f, m, 0, 0, top + 0.16, 0.01, 0.34);
+  spireCrownDetail(f, 0, 0, top + 0.16, 0.016, 0.24, GOLD);
 }
 
 // Almas Tower (Jumeirah Lakes Towers, Dubai): faceted "diamond" hexagon prism with a gem-cut sloping crown.
@@ -1656,8 +1734,9 @@ export function buildGulfAlmas(lot: Lot): void {
   const crownTop = regularRing(6, ru * 0.5, rv * 0.5, 0, ru * 0.12, 0);
   emitLoft(f, f.b.s, regularRing(6, ru, rv, 0), crownTop, top, top + 0.15 * tk, SAND_LT, GOLD, 0, true);
   emitLoft(f, f.b.s, crownTop, regularRing(6, ru * 0.12, rv * 0.12, 0, ru * 0.2, 0), top + 0.15 * tk, top + 0.26 * tk, GOLD, SAND_LT, 0, true);
-  glowLoft(f, m, regularRing(6, ru * 1.01, rv * 1.01, 0), regularRing(6, ru * 1.01, rv * 1.01, 0), top - 0.05, top - 0.02, LED_GOLD, 1.2, false);
+  glowLoft(f, m, regularRing(6, ru * 1.01, rv * 1.01, 0), regularRing(6, ru * 1.01, rv * 1.01, 0), top - 0.05, top - 0.02, LED_GOLD, 2.74, false);
   mast(f, m, ru * 0.2, 0, top + 0.26 * tk, 0.011, 0.14);
+  spireCrownDetail(f, ru * 0.2, 0, top + 0.26 * tk, 0.016, 0.1, GOLD);
   // prism facet ribs up the six corners
   const rib = regularRing(6, ru, rv, 0);
   for (const [px, pz] of rib) {
@@ -1710,7 +1789,7 @@ export function buildGulfFutureTorus(lot: Lot): void {
       const nu1 = lerp(ou1, iu1, 0.75);
       const ny1 = lerp(oy1, iy1, 0.75);
       const e = m.on ? 0.17 + 0.05 * ((i * 7) % 4) / 3 : 0;
-      f.quad(f.b.g, [mu0, my0, d + 0.004], [mu1, my1, d + 0.004], [nu1, ny1, d + 0.004], [nu0, ny0, d + 0.004], m.on ? mix(GLASS_BLUE, WARM_LIT, 0.15) : GLASS_BLUE, e);
+      f.quad(f.b.g, [mu0, my0, d + 0.004], [mu1, my1, d + 0.004], [nu1, ny1, d + 0.004], [nu0, ny0, d + 0.004], dayGlassTint(GLASS_BLUE, WARM_LIT, m.on, 0.15), e);
     }
   }
   // entrance pavilion
@@ -1771,12 +1850,13 @@ export function buildGulfSailBank(lot: Lot): void {
       const vb = lerp(v0, v1, 0.58) + 0.004;
       const ta = lerp(h0, h1, 0.42) - 0.03;
       const tb = lerp(h0, h1, 0.58) - 0.03;
-      f.quad(f.b.e, [ua, 0.16, va], [ub, 0.16, vb], [ub, tb, vb], [ua, ta, va], i % 2 === 0 ? LED_CYAN : LED_MAGENTA, 1.1);
+      f.quad(f.b.e, [ua, 0.16, va], [ub, 0.16, vb], [ub, tb, vb], [ua, ta, va], i % 2 === 0 ? LED_CYAN : LED_MAGENTA, 2.74);
     }
   }
   const tipH = 0.12 + (1.72 * tk - 0.12);
   emitStrut(f, f.b.m, [ru * 1.08, 0.12, vs], [ru * 1.08, tipH + 0.02, vs], 0.012, STEEL_DK);
   emitSpireBeacon(f, ru * 1.08, vs, tipH + 0.02, 0.012, 0.05, m.on, RED_BEACON);
+  spireCrownDetail(f, ru * 1.08, vs, tipH - 0.08, 0.018, 0.08, STEEL);
 }
 
 // ------------------------------------------------------------------ REGISTRY

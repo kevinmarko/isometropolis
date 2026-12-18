@@ -6,10 +6,11 @@
  * emissive on an unpowered or boarded lot, and every powered plant carries at least one steady furnace, lamp or
  * indicator accent.
  */
-import { rgb, type RGB } from '../../geoKit.ts';
+import { rgb, shade, type RGB } from '../../geoKit.ts';
 import {
   FLOOR_H,
   car,
+  container,
   detail,
   fence,
   lampPost,
@@ -22,7 +23,7 @@ import {
   type Lot,
   type WinOpts,
 } from '../kit.ts';
-import { lorry, propBarrel, propCart, propForklift, propLadder, propPallet, propStripes, propVent } from '../industrial.ts';
+import { lorry, propBarrel, propBollards, propCart, propForklift, propLadder, propPallet, propStripes, propVent } from '../industrial.ts';
 import { COOL_LIT, dayGlassTint, emitStrut } from '../world/shared.ts';
 import { panels, roofBox, roofEdge, signBoard, stripes } from '../civicKit.ts';
 import { stratifiedIndex } from '../spatialVariety.ts';
@@ -103,6 +104,123 @@ function bays(c: C, side: 'v' | 'u', a0: number, a1: number, wall: number, y: nu
     f.face(f.b.s, cu, cv, nu, nv, -hw, hw, y, y + dh, c.col('#59636d'), 0, 0.02);
     if (c.on) f.face(f.b.e, cu, cv, nu, nv, -hw * 0.82, hw * 0.82, y + dh * 0.42, y + dh * 0.9, rgb(hex), 2.6, 0.024);
   }
+  detail(f, () => {
+    const dk = c.col('#2c3036'), ylw = c.col('#e8b83a');
+    for (let i = 0; i < n; i++) {
+      const a = a0 + cell * (i + 0.5);
+      for (const da of [-hw - 0.006, hw + 0.006]) {
+        const bu = side === 'v' ? a + da : wall + 0.025;
+        const bv = side === 'v' ? wall + 0.025 : a + da;
+        f.box(f.b.s, bu, y - 0.002, bv, 0.009, 0.02, 0.009, dk, { top: ylw });
+      }
+    }
+    if (side === 'v' && wall + 0.045 < c.hv - 0.03) {
+      propBollards(f, [[a0 - 0.012, wall + 0.042], [a1 + 0.012, wall + 0.042]], Y0, dk);
+    }
+  });
+}
+
+/** Projecting loading-dock canopy on +v wall with tie-rods and under-canopy bay lights (e = 2.75 when lit). */
+function dockCanopy(c: C, u0: number, u1: number, vWall: number, depth: number, y: number, roofHex: string, trimHex: string): void {
+  const f = c.f;
+  const d = Math.min(depth, Math.max(0.028, c.hv - 0.035 - vWall));
+  if (d < 0.025 || u1 - u0 < 0.08) return;
+  f.rbox(f.b.s, u0, vWall + 0.003, u1, vWall + d, y, 0.009, c.col(trimHex), { top: c.col(roofHex) });
+  detail(f, () => {
+    const nTies = Math.max(2, Math.min(5, Math.round((u1 - u0) / 0.25) + 1));
+    for (let i = 0; i < nTies; i++) {
+      const tu = nTies === 1 ? (u0 + u1) / 2 : u0 + 0.03 + (i / (nTies - 1)) * (u1 - u0 - 0.06);
+      f.box(f.b.m, tu, y + 0.018, vWall + d * 0.56, 0.005, 0.026, d * 0.58, c.col('#5a636c'));
+    }
+    const nLts = Math.max(1, Math.min(4, Math.round((u1 - u0) / 0.3)));
+    for (let i = 0; i < nLts; i++) {
+      const lu = u0 + ((i + 0.5) / nLts) * (u1 - u0);
+      if (c.on) f.box(f.b.e, lu, y - 0.004, vWall + d * 0.55, 0.024, 0.004, 0.014, rgb('#ffb85a'), { e: 2.75 });
+      else f.box(f.b.s, lu, y - 0.004, vWall + d * 0.55, 0.024, 0.004, 0.014, c.col('#6a727a'));
+    }
+  });
+}
+
+/** Rooftop or yard cyclone dust collector with conical hopper, support frame & intake duct. */
+function cycloneCollector(c: C, u: number, v: number, baseY: number, hex: string, ductU: number, ductV: number, ductY: number): void {
+  const f = c.f;
+  const col = c.col(hex), dk = c.col('#5a636c'), st = c.col('#8a939c');
+  f.cyl(f.b.s, u, baseY + 0.032, v, 0.028, 0.056, col, 10, 0.042, shade(col, 1.08));
+  f.cyl(f.b.s, u, baseY + 0.088, v, 0.042, 0.05, shade(col, 0.96), 10, 0.042, shade(col, 1.1));
+  f.cyl(f.b.m, u, baseY + 0.138, v, 0.016, 0.036, dk, 8, 0.02, st);
+  detail(f, () => {
+    for (const [du, dv] of [[-0.032, -0.032], [0.032, -0.032], [-0.032, 0.032], [0.032, 0.032]] as [number, number][]) {
+      f.box(f.b.m, u + du, baseY, v + dv, 0.007, 0.088, 0.007, dk);
+    }
+    const minU = Math.min(u, ductU), maxU = Math.max(u, ductU);
+    const minV = Math.min(v, ductV), maxV = Math.max(v, ductV);
+    if (maxU - minU > maxV - minV && maxU - minU > 0.02) {
+      f.rbox(f.b.m, minU, v - 0.012, maxU, v + 0.012, ductY, 0.022, st);
+    } else if (maxV - minV > 0.02) {
+      f.rbox(f.b.m, u - 0.012, minV, u + 0.012, maxV, ductY, 0.022, st);
+    }
+  });
+}
+
+/** Overhead dual-pipe rack bridge spanning between (u0,v0) and (u1,v1) above yard lanes. */
+function pipeBridge(c: C, u0: number, v0: number, u1: number, v1: number, baseY: number, h: number, hex1: string, hex2: string): void {
+  const f = c.f;
+  const dk = c.col('#5a636c'), st = c.col('#8a939c'), col1 = c.col(hex1), col2 = c.col(hex2);
+  const alongU = Math.abs(u1 - u0) >= Math.abs(v1 - v0);
+  if (alongU) {
+    const a = Math.min(u0, u1), b = Math.max(u0, u1), vm = (v0 + v1) / 2;
+    if (b - a < 0.05) return;
+    for (const pu of [a + 0.015, b - 0.015]) {
+      for (const dv of [-0.022, 0.022]) f.box(f.b.m, pu, baseY, vm + dv, 0.009, h, 0.009, dk);
+      f.rbox(f.b.m, pu - 0.006, vm - 0.028, pu + 0.006, vm + 0.028, baseY + h - 0.008, 0.008, dk);
+    }
+    f.hcylU(f.b.m, a, b, vm - 0.012, baseY + h + 0.008, 0.01, col1, 8, true);
+    f.hcylU(f.b.m, a, b, vm + 0.012, baseY + h + 0.008, 0.01, col2, 8, true);
+    detail(f, () => {
+      f.rbox(f.b.m, a, vm - 0.024, b, vm + 0.024, baseY + h - 0.006, 0.005, st);
+    });
+  } else {
+    const a = Math.min(v0, v1), b = Math.max(v0, v1), um = (u0 + u1) / 2;
+    if (b - a < 0.05) return;
+    for (const pv of [a + 0.015, b - 0.015]) {
+      for (const du of [-0.022, 0.022]) f.box(f.b.m, um + du, baseY, pv, 0.009, h, 0.009, dk);
+      f.rbox(f.b.m, um - 0.028, pv - 0.006, um + 0.028, pv + 0.006, baseY + h - 0.008, 0.008, dk);
+    }
+    f.rbox(f.b.m, um - 0.019, a, um - 0.005, b, baseY + h, 0.014, col1);
+    f.rbox(f.b.m, um + 0.005, a, um + 0.019, b, baseY + h, 0.014, col2);
+    detail(f, () => {
+      f.rbox(f.b.m, um - 0.024, a, um + 0.024, b, baseY + h - 0.006, 0.005, st);
+    });
+  }
+}
+
+/** Sawtooth skylight monitors mounted on a flat roof (glazed north-facing strip in glass batch). */
+function sawtoothMonitor(c: C, u0: number, u1: number, v0: number, v1: number, y: number, n: number, rise: number, roofHex: string, glassHex = '#7fa9c4'): void {
+  const f = c.f;
+  const s = f.b.s, step = (v1 - v0) / n, roof = c.col(roofHex);
+  for (let i = 0; i < n; i++) {
+    const va = v0 + i * step + 0.004, vb = v0 + (i + 1) * step - 0.004;
+    if (vb - va < 0.04) continue;
+    f.quad(s, [u1, y, va], [u0, y, va], [u0, y + rise, vb], [u1, y + rise, vb], shade(roof, i % 2 ? 0.96 : 1.03));
+    glass(c, (u0 + u1) / 2, vb, 0, 1, -(u1 - u0) / 2 + 0.008, (u1 - u0) / 2 - 0.008, y + 0.003, y + rise - 0.003, glassHex, 0.002);
+    f.tri(s, [u1, y, va], [u1, y + rise, vb], [u1, y, vb], shade(roof, 0.8));
+    f.tri(s, [u0, y, va], [u0, y, vb], [u0, y + rise, vb], shade(roof, 0.8));
+  }
+}
+
+/** Warm yard floodlight lamp post (e = 2.75 ONLY when powered & unboarded; mast outside detail for Far LOD). */
+function yardFlood(c: C, u: number, v: number, h = 0.22): void {
+  const f = c.f;
+  const cu = Math.max(-c.hu + 0.045, Math.min(c.hu - 0.045, u));
+  const cv = Math.max(-c.hv + 0.045, Math.min(c.hv - 0.045, v));
+  const dk = c.col('#5a636c'), st = c.col('#8a939c');
+  f.cyl(f.b.m, cu, Y0, cv, 0.007, h, dk, 6, 0.005, st);
+  f.box(f.b.s, cu, Y0 + h, cv, 0.034, 0.012, 0.022, dk);
+  if (c.boarded) return;
+  detail(f, () => {
+    if (c.on) f.box(f.b.e, cu, Y0 + h - 0.006, cv, 0.028, 0.008, 0.018, rgb('#fef08a'), { e: 2.75 });
+    else f.box(f.b.s, cu, Y0 + h - 0.006, cv, 0.028, 0.008, 0.018, rgb('#8b9096'));
+  });
 }
 
 /** Daytime-reflective glass pane (both lit and unlit go to the glass batch; night glow is the shader's job). */
@@ -491,12 +609,15 @@ function buildHoistFlourMill(lot: Lot): void {
     f.cyl(s, bu, Y0 + 0.14 * k, bv, 0.104, 0.01, c.col('#5c6670'), 8);
   }
   incline(c, [u1, Y0 + h * 0.8, -hv * 0.1], [bu - 0.05, Y0 + 0.3 * k + 0.05, -hv * 0.1], '#8e99a4');
+  cycloneCollector(c, hu * 0.2, -hv * 0.2, Y0, '#d3dae0', hu * 0.44, -hv * 0.2, Y0 + 0.14);
   detail(f, () => {
     if (boarded) return;
     propCart(f, -hu * 0.4, hv * 0.7, Y0, c.col('#7a5a3c'), c.col('#e8dfc9'));
     for (let i = 0; i < 4; i++) f.box(f.b.s, hu * 0.1 + (i % 2) * 0.05, Y0 + (i >> 1) * 0.02, hv * 0.62, 0.045, 0.02, 0.03, c.col('#e8dfc9'));
+    propBollards(f, [[bu - 0.12, hv * 0.56], [bu + 0.12, hv * 0.56]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.6, hv * 0.78, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Victorian tower brewery: cream brewhouse with a copper hipped roof and ventilator, plus open copper kettles. */
@@ -525,13 +646,16 @@ function buildCopperKettleBrewhouse(lot: Lot): void {
     f.cyl(f.b.m, ku, Y0 + 0.19, kv, 0.018, 0.06, c.col('#c0724a'), 8, 0.012);
   }
   glow(c, ku, Y0 + 0.052, hv * 0.3 + 0.006, 0.06, 0.03, 0.01, '#ffa24a');
+  pipeBridge(c, u1, -hv * 0.2, ku - 0.08, -hv * 0.2, Y0, 0.14, '#c0724a', '#d08a58');
   barrelStack(c, -hu * 0.5, hv * 0.62, Y0, 3);
   barrelStack(c, -hu * 0.1, hv * 0.7, Y0, 4);
   detail(f, () => {
     if (boarded) return;
     lorry(f, hu * 0.5, hv * 0.72, Y0, true, c.col('#8c3a2e'), c.col('#e4dccb'));
+    propBollards(f, [[hu * 0.3, hv * 0.34], [hu * 0.82, hv * 0.34]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.8, hv * 0.8, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Malt house: three square kiln towers with pyramidal roofs and lantern vents over a long floor maltings. */
@@ -561,12 +685,15 @@ function buildMaltHouseKilns(lot: Lot): void {
   wins(c, u0, v0, u1, v1, Y0, 2, [1, 3], { bays: 4, winH: 0.05, wFrac: 0.4 }, FLOOR_H * 0.9);
   f.gable(s, 0, Y0 + h, (v0 + v1) / 2, u1 - u0, v1 - v0, 0.08, c.col('#7a8590'), true, 0.016);
   glow(c, -hu * 0.58, Y0 + 0.01, -hv * 0.5 + 0.106, 0.05, 0.04, 0.01, '#ffa24a');
+  dockCanopy(c, -hu * 0.35, hu * 0.35, v1, 0.05, Y0 + 0.095, '#7a8590', '#e0d6bd');
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 5; i++) f.box(f.b.s, -hu * 0.5 + i * 0.07, Y0, hv * 0.72, 0.04, 0.026, 0.03, c.col('#d8c58a'));
+    propBollards(f, [[-hu * 0.4, hv * 0.64], [hu * 0.4, hv * 0.64]], Y0, c.col('#5a636c'));
     lorry(f, hu * 0.4, hv * 0.76, Y0, true, c.col('#6f7f58'), c.col('#e4dccb'));
     lampPost(f, hu * 0.8, hv * 0.8, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Whisky bonded warehouses: three gabled rickhouses with slit windows, barrel yards, a rail spur and a still house. */
@@ -598,8 +725,10 @@ function buildRickhouseDistillery(lot: Lot): void {
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 3; i++) f.box(f.b.s, -hu * 0.74 + i * 0.12, Y0 + 0.0065, hv * 0.26, 0.09, 0.03, 0.038, c.col('#7a5a3c'));
+    propBollards(f, [[-hu * 0.64, hv * 0.74], [hu * 0.1, hv * 0.74]], Y0, c.col('#5a636c'));
     lampPost(f, -hu * 0.82, hv * 0.8, Y0, 0.1, c.on);
   });
+  yardFlood(c, hu * 0.84, hv * 0.18, 0.22);
 }
 
 /** Sugar refinery: a six-storey brick block with a louvred top floor and sugar-loaf finial, pan house and quay crane. */
@@ -633,11 +762,14 @@ function buildSugarRefineryBlock(lot: Lot): void {
   f.cyl(f.b.m, -hu * 0.72, Y0, hv * 0.66, 0.012, 0.26, c.col('#7d848c'), 6);
   incline(c, [-hu * 0.72, Y0 + 0.24, hv * 0.66], [-hu * 0.72 + 0.24, Y0 + 0.3, hv * 0.66], '#d9a638', 0.007);
   glow(c, hu * 0.2, Y0 + 0.02, v1 + 0.01, 0.05, 0.04, 0.008, '#ffb454');
+  dockCanopy(c, u0 + 0.05, u1 - 0.05, v1, 0.05, Y0 + 0.095, '#6c7783', '#e0d6bd');
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 5; i++) f.box(f.b.s, hu * 0.1 + (i % 3) * 0.05, Y0 + (i / 3 >= 1 ? 0.022 : 0), hv * 0.6, 0.045, 0.022, 0.035, c.col('#e8dfc9'));
+    propBollards(f, [[-hu * 0.64, hv * 0.72], [hu * 0.02, hv * 0.72]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.74, hv * 0.78, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /* ============================================================================================ */
@@ -662,12 +794,16 @@ function buildSawtoothWeavingShed(lot: Lot): void {
   glow(c, hu * 0.73, Y0 + 0.012, -hv * 0.34 + 0.008, 0.04, 0.04, 0.008, '#ffa24a');
   // loading doors and a covered cart bay on the front
   f.rbox(s, -hu * 0.5, v1, -hu * 0.1, v1 + 0.06, Y0, 0.075, c.col('#6c7783'), { top: c.col('#8a949e') });
+  dockCanopy(c, hu * 0.02, hu * 0.52, v1, 0.05, Y0 + 0.088, '#6c7783', '#e0d6bd');
+  cycloneCollector(c, hu * 0.72, hv * 0.18, Y0, '#cfd6dc', hu * 0.6, hv * 0.18, Y0 + 0.09);
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 4; i++) f.box(f.b.s, hu * 0.14 + (i % 2) * 0.06, Y0 + (i >> 1) * 0.022, hv * 0.7, 0.05, 0.022, 0.035, c.col('#efe6d0'));
+    propBollards(f, [[-hu * 0.52, v1 + 0.08], [-hu * 0.08, v1 + 0.08]], Y0, c.col('#5a636c'));
     lorry(f, -hu * 0.3, hv * 0.76, Y0, true, c.col('#51708a'), c.col('#e4dccb'));
     lampPost(f, hu * 0.6, hv * 0.82, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.2);
 }
 
 /** Jute mill: a four-storey brick block beside a tall bracketed campanile chimney, with a bale yard. */
@@ -718,8 +854,10 @@ function buildJuteMillCampanile(lot: Lot): void {
     if (boarded) return;
     lorry(f, -hu * 0.04, hv * 0.86, Y0, true, c.col('#5c7a58'), c.col('#e4dccb'));
     propCart(f, hu * 0.4, hv * 0.76, Y0, c.col('#7a5a3c'), c.col('#c8ab72'));
+    propBollards(f, [[cu - 0.1, hv * 0.06], [cu + 0.1, hv * 0.06]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.82, hv * 0.82, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Dye works: a long brick hall, two louvred timber drying towers and a yard of coloured dye vats. */
@@ -753,12 +891,15 @@ function buildDyeWorksDryingTowers(lot: Lot): void {
     f.cyl(s, vu, Y0, vv, 0.065, 0.05, c.col('#8c6a44'), 10, 0.065, c.col(pick));
     f.cyl(s, vu, Y0 + 0.012, vv, 0.069, 0.01, c.col('#6f7882'), 10);
   }
+  pipeBridge(c, u1, -hv * 0.3, hu * 0.48, -hv * 0.3, Y0, 0.16, '#8e99a4', '#c0724a');
   glow(c, hu * 0.56, Y0 + 0.012, -hv * 0.58 + 0.095, 0.04, 0.04, 0.008, '#ffa24a');
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 3; i++) f.box(f.b.s, hu * 0.5 + i * 0.05, Y0, hv * 0.6, 0.04, 0.05, 0.03, c.col(liquors[(i * 2) % 6]));
+    propBollards(f, [[-hu * 0.76, hv * 0.32], [hu * 0.4, hv * 0.32]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.82, hv * 0.82, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Steel rolling mill: stepped high-bay and aisle sheds, a roller-table run-out with a glowing slab and a yard crane. */
@@ -796,8 +937,10 @@ function buildRollingMillHall(lot: Lot): void {
   detail(f, () => {
     if (boarded) return;
     lampPost(f, hu * 0.82, hv * 0.84, Y0, 0.1, c.on);
+    propBollards(f, [[-hu * 0.82, tv + 0.05], [hu * 0.48, tv + 0.05]], Y0, c.col('#5a636c'));
     propStripes(f, 0, a1, 0, 1, -0.05, 0.05, Y0 + 0.02, Y0 + 0.07);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Ship-building yard: a barrel-vaulted fabrication hall behind a berth with a hull on keel blocks under a portal crane. */
@@ -826,11 +969,17 @@ function buildShipbuildingBerth(lot: Lot): void {
   f.rbox(f.b.m, -hu * 0.45, hullV + 0.1, hu * 0.1, hullV + 0.108, Y0 + 0.1, 0.006, c.col('#a6794c'));
   f.rbox(s, u0, hv * 0.4, u0 + 0.2, hv * 0.72, Y0, FLOOR_H * 1.2, c.col('#b8603f'), { top: c.col('#8f8a80') });
   f.hip(s, u0 + 0.1, Y0 + FLOOR_H * 1.2, hv * 0.56, 0.22, hv * 0.32 + 0.02, 0.05, c.col('#6c7783'));
+  if (hu >= 0.8) {
+    container(f, hu * 0.65, Y0 + 0.012, -hv * 0.12, true, c.col('#2f5f9c'));
+    container(f, hu * 0.65, Y0 + 0.082, -hv * 0.12, true, c.col('#d0822f'));
+  }
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 4; i++) f.rbox(f.b.s, hu * 0.3 + i * 0.06, hv * 0.4, hu * 0.3 + i * 0.06 + 0.04, hv * 0.46, Y0 + 0.012, 0.022, c.col('#6c7783'));
+    propBollards(f, [[u0 + 0.24, hv * 0.56], [hu * 0.74, hv * 0.56]], Y0 + 0.012, c.col('#5a636c'));
     lampPost(f, hu * 0.82, hv * 0.84, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.24);
 }
 
 /** Cement works: a four-stage preheater tower, an inclined rotary kiln on piers, clinker silos and a crusher. */
@@ -877,8 +1026,10 @@ function buildCementKilnWorks(lot: Lot): void {
   detail(f, () => {
     if (boarded) return;
     lorry(f, hu * 0.3, hv * 0.72, Y0, true, c.col('#d8d5ca'), c.col('#c8442f'));
+    propBollards(f, [[-hu * 0.32, hv * 0.6], [-hu * 0.32, hv * 0.82]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.82, hv * 0.84, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.18, 0.24);
 }
 
 /** Royal arsenal: a walled compound with a crenellated twin-tower gatehouse and earth-covered vaulted magazines. */
@@ -929,6 +1080,7 @@ function buildRoyalArsenal(lot: Lot): void {
     f.hcylU(f.b.m, -hu * 0.2, hu * 0.04, hv * 0.62, Y0 + 0.012, 0.011, c.col('#6f7882'), 6, true);
     lampPost(f, hu * 0.22, hv * 0.6, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.72, hv * 0.6, 0.18);
 }
 
 /** Meat-packing house: a brick killing floor with a roof water tank, a raised livestock ramp over pens and a white cold store. */
@@ -961,11 +1113,14 @@ function buildMeatPackingHouse(lot: Lot): void {
   }
   track(c, hu * 0.9 - 0.04, -hv * 0.7, hu * 0.9, hv * 0.84, false);
   glow(c, hu * 0.5, Y0 + 0.012, hv * 0.04 + 0.008, 0.06, 0.036, 0.008, '#bfefff', 2.6);
+  dockCanopy(c, hu * 0.24, hu * 0.76, hv * 0.04, 0.05, Y0 + 0.09, '#8f99a3', '#e6e2d6');
   detail(f, () => {
     if (boarded) return;
     lorry(f, hu * 0.4, hv * 0.4, Y0, false, c.col('#e8e4d8'), c.col('#c8442f'));
+    propBollards(f, [[hu * 0.2, hv * 0.1], [hu * 0.8, hv * 0.1]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.1, hv * 0.8, Y0, 0.1, c.on);
   });
+  yardFlood(c, hu * 0.82, hv * 0.84, 0.22);
 }
 
 /** Bakery works: a cream brick bakehouse with ridge lanterns, a banded oven chimney, flour silos and a van canopy. */
@@ -988,6 +1143,7 @@ function buildBakeryWorks(lot: Lot): void {
   shaft(c, u0 + 0.08, v0 + 0.08, Y0 + h, 0.6 * k, 0.034, 0.024, '#b8704e', '#3f444a', [0.3, 0.6, 0.85], '#efe6d0', 10);
   glow(c, u1 + 0.006, Y0 + 0.04, vm, 0.012, 0.05, 0.06, '#ff9f3c');
   bays(c, 'v', u0 + 0.12, u1 - 0.12, v1, Y0 + 0.004, 3);
+  dockCanopy(c, u0 + 0.1, u1 - 0.1, v1, 0.048, Y0 + 0.088, '#a8503c', '#efe6d0');
   for (const [su, sv] of [[hu * 0.62, -hv * 0.6], [hu * 0.62, -hv * 0.1]] as Array<[number, number]>) {
     f.cyl(s, su, Y0 + 0.07, sv, 0.055, 0.3 * k, c.col('#eef0f2'), 10, 0.055, c.col('#c9d0d6'));
     f.cyl(s, su, Y0, sv, 0.012, 0.07, c.col('#c9d0d6'), 8, 0.055);
@@ -1007,6 +1163,7 @@ function buildBakeryWorks(lot: Lot): void {
     }
     lampPost(f, hu * 0.6, hv * 0.8, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Daylight assembly works: a four-floor concrete frame with glazed bays between projecting slabs, plus a sawtooth body shop. */
@@ -1045,12 +1202,14 @@ function buildDaylightAssemblyWorks(lot: Lot): void {
   wins(c, b0, bv0, b1, bv1, Y0, 1, [0, 1], { bays: 3, winH: 0.06, wFrac: 0.5 });
   glow(c, (b0 + b1) / 2, Y0 + 0.012, bv1 + 0.008, 0.05, 0.036, 0.008, '#ffb454');
   bays(c, 'v', b0 + 0.06, b1 - 0.06, bv1, Y0 + 0.004, 3);
+  dockCanopy(c, b0 + 0.04, b1 - 0.04, bv1, 0.048, Y0 + 0.088, '#7d8791', '#d3cfc2');
   detail(f, () => {
     if (boarded) return;
     const cols = ['#c43a31', '#e8e6e0', '#2f4a7a', '#c9a23a', '#e8e6e0', '#6b7a8a'];
     for (let i = 0; i < 6; i++) car(f, -hu * 0.7 + (i % 3) * hu * 0.3, hv * 0.52 + (i >> 1 >= 1 ? 1 : 0) * 0 + Math.floor(i / 3) * hv * 0.22, true, c.col(cols[i]), Y0);
     lampPost(f, hu * 0.78, hv * 0.82, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Engine works: a gabled erecting hall with a louvred ridge and a comb of test cells, each with its own exhaust stub. */
@@ -1081,12 +1240,15 @@ function buildEngineTestWorks(lot: Lot): void {
   }
   portal(c, -hu * 0.76, hu * 0.1, hv * 0.62, Y0, 0.2, 0.14, '#d9a638', 0.6);
   bays(c, 'v', u0 + 0.08, u1 - 0.08, v1, Y0 + 0.004, 3);
+  dockCanopy(c, u0 + 0.06, u1 - 0.06, v1, 0.05, Y0 + 0.088, '#8f98a2', '#d9cfb6');
+  cycloneCollector(c, u1 - 0.08, v0 + 0.09, Y0 + h, '#cfd6dc', u1 - 0.16, v0 + 0.09, Y0 + h + 0.01);
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 3; i++) f.box(f.b.s, -hu * 0.6 + i * hu * 0.3, Y0, hv * 0.62, 0.07, 0.045, 0.05, c.col('#6f7882'), { top: c.col('#8f98a2') });
     propPallet(f, hu * 0.18, hv * 0.72, Y0, c.col('#6f7882'));
     lampPost(f, hu * 0.3, hv * 0.84, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Denim factory: indigo dye vats and drum dryers around a brick mill with a rooftop water tank and bale dock. */
@@ -1115,12 +1277,16 @@ function buildDenimFinishingMill(lot: Lot): void {
     f.cyl(s, vu, Y0, vv, 0.05, 0.05, c.col('#6c7783'), 10, 0.05, c.col('#2b4a9a'));
   }
   glow(c, (u0 + u1) / 2, Y0 + 0.012, v1 + 0.012, 0.06, 0.036, 0.008, '#ffb454');
+  pipeBridge(c, u1, -hv * 0.24, hu * 0.26, -hv * 0.24, Y0, 0.14, '#8fa6bc', '#3a5ca8');
+  dockCanopy(c, u0 + 0.05, u1 - 0.05, v1, 0.05, Y0 + 0.095, '#3a5ca8', '#efe6d0');
   detail(f, () => {
     if (boarded) return;
     for (let i = 0; i < 5; i++) f.box(f.b.s, hu * 0.3 + (i % 3) * 0.055, Y0 + (i >= 3 ? 0.026 : 0), hv * 0.52, 0.05, 0.026, 0.035, c.col('#efe9da'));
     lorry(f, hu * 0.5, hv * 0.74, Y0, true, c.col('#3a5ca8'), c.col('#e4dccb'));
+    propBollards(f, [[u0 + 0.04, v1 + 0.06], [u1 - 0.04, v1 + 0.06]], Y0, c.col('#5a636c'));
     lampPost(f, -hu * 0.82, hv * 0.82, Y0, 0.1, c.on);
   });
+  yardFlood(c, hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Lager brewery: a stepped cream brewhouse tower under a verdigris roof, a brick chimney, and grass-roofed lagering cellars. */
@@ -1188,6 +1354,12 @@ function buildEvGigaHall(lot: Lot): void {
   f.rbox(s, -hu * 0.62, hv * 0.52, hu * 0.62, hv * 0.8, cy, 0.012, c.col('#e8ecef'), { top: c.col('#c9d0d6') });
   for (const [pu, pv] of [[-hu * 0.6, hv * 0.55], [hu * 0.6, hv * 0.55], [-hu * 0.6, hv * 0.78], [hu * 0.6, hv * 0.78]]) f.box(f.b.m, pu, Y0, pv, 0.012, 0.08, 0.012, c.col('#9aa3ab'));
   glow(c, 0, cy - 0.006, hv * 0.8 - 0.004, hu * 1.1, 0.006, 0.006, '#8fe8ff', 3.4);
+  dockCanopy(c, u0 + 0.1, u1 - 0.1, bays[2][1], 0.05, Y0 + 0.092, '#2f6fb0', '#e8ecef');
+  sawtoothMonitor(c, u0 + 0.08, u1 - 0.08, bays[0][0] + 0.06, bays[0][1] - 0.06, Y0 + 0.4 + 0.008, 2, 0.036, '#a8b0b8');
+  if (hu >= 0.8) {
+    container(f, -hu * 0.78, Y0, hv * 0.56, false, c.col('#2f6fb0'));
+    container(f, -hu * 0.78, Y0 + 0.07, hv * 0.56, false, c.col('#e8a428'));
+  }
   detail(f, () => {
     if (boarded) return;
     const cols = ['#e8e6e0', '#c43a31', '#2f4a7a', '#e8e6e0'];
@@ -1196,8 +1368,10 @@ function buildEvGigaHall(lot: Lot): void {
       f.box(f.b.s, cu, Y0, hv * 0.66, 0.012, 0.03, 0.012, c.col('#eef0f2'));
       car(f, cu, hv * 0.72, false, c.col(cols[i]), Y0);
     }
+    propBollards(f, [[-hu * 0.64, hv * 0.82], [hu * 0.64, hv * 0.82]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.8, hv * 0.62, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.24);
 }
 
 /** Rooftop test-track plant (after the Lingotto works, Turin): a ribbon-windowed block topped by an oval track and a glass bubble. */
@@ -1223,12 +1397,15 @@ function buildRooftopTrackPlant(lot: Lot): void {
   f.cyl(s, du, Y0, 0, 0.12, h + 0.032, c.col('#c9c3ae'), 14, 0.12, c.col('#b8b2a0'));
   for (let i = 0; i < 7; i++) f.cyl(s, du, Y0 + 0.04 + i * 0.06, 0, 0.124, 0.014, c.col('#6f7882'), 14);
   glow(c, 0, Y0 + 0.012, v1 + 0.012, 0.08, 0.04, 0.008, '#ffd27a');
+  dockCanopy(c, -0.18, 0.18, v1, 0.05, Y0 + 0.095, '#b8b2a0', '#efeadb');
   detail(f, () => {
     if (boarded) return;
     const cols = ['#c43a31', '#e8e6e0', '#2f4a7a', '#c9a23a'];
     for (let i = 0; i < 4; i++) car(f, -hu * 0.5 + i * hu * 0.3, hv * 0.8, true, c.col(cols[i]), Y0);
+    propBollards(f, [[-0.2, v1 + 0.06], [0.2, v1 + 0.06]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.8, hv * 0.8, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.24);
 }
 
 /** Glass-and-steel laboratory plant: a curtain-walled block with X-braced front, glazed barrel atrium and fume stacks. */
@@ -1313,11 +1490,14 @@ function buildCleanroomBlock(lot: Lot): void {
     for (let i = 0; i < 6; i++) glow(c, u0 + 0.08 + i * ((u1 - u0 - 0.16) / 5), Y0 + (r === 0 ? 0.03 : h * 0.62 + 0.05), v1, 0.046, 0.022, 0.012, '#bfefff', 2.8);
   }
   f.box(f.b.g, (u0 + u1) / 2 + 0.2, Y0, v1 + 0.04, 0.12, 0.09, 0.07, c.wc(dayGlassTint(rgb('#9ec6dc'), COOL_LIT, c.on, 0.15)), { e: c.on ? 0.19 : 0 });
+  pipeBridge(c, u1, v0 + 0.34, hu * 0.54, v0 + 0.34, Y0, 0.15, '#cfd6dc', '#2f6fb0');
   detail(f, () => {
     if (boarded) return;
     lorry(f, -hu * 0.4, hv * 0.7, Y0, true, c.col('#e8e4d8'), c.col('#2f6fb0'));
+    propBollards(f, [[hu * 0.44, hv * 0.22], [hu * 0.84, hv * 0.22]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.8, hv * 0.7, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Biotech pilot plant: a glazed pilot hall beside a courtyard of exposed stainless bioreactors on a steel catwalk. */
@@ -1362,11 +1542,14 @@ function buildBiotechPilotPlant(lot: Lot): void {
   f.rbox(f.b.m, hu * 0.24, -hv * 0.5, hu * 0.8, -hv * 0.42 + 0.012, Y0 + 0.2, 0.008, c.col('#9aa3ab'));
   pipeV(c, -hv * 0.5, hv * 0.1, hu * 0.54, Y0 + 0.24, 0.008, '#c9d0d6');
   for (let i = 0; i < 3; i++) f.box(s, hu * 0.2 + i * 0.1, Y0, hv * 0.62, 0.08, 0.06, 0.05, c.col('#eef0f2'), { top: c.col('#c9d0d6') });
+  pipeBridge(c, u1, -hv * 0.2, hu * 0.34, -hv * 0.2, Y0, 0.16, '#cfd6dc', '#86a8b4');
   detail(f, () => {
     if (boarded) return;
     propLadder(f, hu * 0.72, hv * 0.1 + 0.08, 0, 1, Y0 + 0.04, Y0 + 0.3, c.col('#8e99a4'));
+    propBollards(f, [[hu * 0.18, hv * 0.48], [hu * 0.82, hv * 0.48]], Y0, c.col('#5a636c'));
     lampPost(f, -hu * 0.7, hv * 0.7, Y0, 0.1, c.on);
   });
+  yardFlood(c, hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Vaccine plant: two white octagonal pods with ring glazing, a glass link, a fill-finish hall, WFI tanks and cold-chain boxes. */
@@ -1396,12 +1579,19 @@ function buildVaccinePodPlant(lot: Lot): void {
   f.cyl(f.b.m, -hu * 0.74, Y0, hv * 0.4, 0.012, 0.52 * k, c.col('#cfd6dc'), 8, 0.009, c.col('#6f7882'));
   glow(c, -hu * 0.74, Y0 + 0.52 * k + 0.004, hv * 0.4, 0.016, 0.012, 0.016, '#ff6a5a');
   glow(c, hu * 0.36, Y0 + 0.012, v1 + 0.016, 0.06, 0.03, 0.006, '#bfefff', 2.8);
+  dockCanopy(c, u0 + 0.05, u1 - 0.05, v1, 0.05, Y0 + 0.09, '#2f6fb0', '#eef0f2');
+  if (hu >= 0.8) {
+    container(f, -hu * 0.68, Y0, hv * 0.78, true, c.col('#2f6fb0'));
+    container(f, -hu * 0.68, Y0 + 0.07, hv * 0.78, true, c.col('#e8ecef'));
+  }
   detail(f, () => {
     if (boarded) return;
     f.box(f.b.s, -hu * 0.1, Y0, hv * 0.78, 0.2, 0.07, 0.07, c.col('#e8ecef'), { top: c.col('#c9d0d6') });
     f.box(f.b.s, hu * 0.3, Y0, hv * 0.78, 0.2, 0.07, 0.07, c.col('#cfd6dc'), { top: c.col('#c9d0d6') });
+    propBollards(f, [[u0 + 0.04, v1 + 0.06], [u1 - 0.04, v1 + 0.06]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.82, hv * 0.8, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Electric-arc mini-mill: a tall melt shop with a glowing louvre, a baghouse comb, twin stacks and a magnet-crane scrap yard. */
@@ -1436,8 +1626,10 @@ function buildArcFurnaceMiniMill(lot: Lot): void {
   detail(f, () => {
     if (boarded) return;
     lorry(f, hu * 0.5, hv * 0.74, Y0, true, c.col('#8a5a48'), c.col('#e4dccb'));
+    propBollards(f, [[-hu * 0.82, hv * 0.78], [hu * 0.14, hv * 0.78]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.8, hv * 0.84, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.24);
 }
 
 /** Dairy powder plant: a tall spray-dryer tower on legs with an inverted-cone hopper, milk silos, a tanker bay and process hall. */
@@ -1469,11 +1661,15 @@ function buildSprayDryerDairy(lot: Lot): void {
   f.rbox(s, hu * 0.3, hv * 0.38, hu * 0.86, hv * 0.8, Y0 + 0.1, 0.012, c.col('#e8ecef'), { top: c.col('#c9d0d6') });
   for (const [pu, pv] of [[hu * 0.32, hv * 0.4], [hu * 0.84, hv * 0.4], [hu * 0.32, hv * 0.78], [hu * 0.84, hv * 0.78]]) f.box(f.b.m, pu, Y0, pv, 0.012, 0.1, 0.012, c.col('#9aa3ab'));
   glow(c, hu * 0.58, Y0 + 0.088, hv * 0.8 - 0.004, hu * 0.4, 0.006, 0.006, '#8fe8ff', 3.2);
+  pipeBridge(c, tu + tr, -hv * 0.3, hu * 0.36, -hv * 0.3, Y0, 0.18, '#e8ecef', '#2f7d4f');
+  cycloneCollector(c, u1 - 0.08, v0 + 0.09, Y0 + h + 0.002, '#e0e5e9', u0 + 0.1, v0 + 0.09, Y0 + h + 0.02);
   detail(f, () => {
     if (boarded) return;
     lorry(f, hu * 0.58, hv * 0.58, Y0, true, c.col('#d3dae0'), c.col('#2f7d4f'));
+    propBollards(f, [[hu * 0.28, hv * 0.82], [hu * 0.86, hv * 0.82]], Y0, c.col('#5a636c'));
     lampPost(f, -hu * 0.7, hv * 0.82, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.24);
 }
 
 /** Industrial megabrewery: cylindroconical fermenters on legs in a tank farm, a copper-domed glass brewhouse and a packaging hall. */
@@ -1512,12 +1708,15 @@ function buildMegaBreweryTankFarm(lot: Lot): void {
   wins(c, -hu * 0.86, -hv * 0.86, hu * 0.3, -hv * 0.5, Y0 + 0.075, 1, [0], { bays: 8, winH: 0.04, wFrac: 0.5 }, FLOOR_H);
   incline(c, [hu * 0.3, Y0 + 0.12, -hv * 0.68], [u0 + 0.01, Y0 + 0.17, -hv * 0.3], '#8e99a4', 0.012);
   glow(c, hu * 0.58, Y0 + 0.012, v1 + 0.012, 0.06, 0.03, 0.006, '#ffd27a', 2.8);
+  pipeBridge(c, hu * 0.1, -hv * 0.25, u0, -hv * 0.25, Y0, 0.16, '#d8dfe6', '#c0724a');
   detail(f, () => {
     if (boarded) return;
     lorry(f, hu * 0.5, hv * 0.72, Y0, true, c.col(brandHex), c.col('#e4dccb'));
     for (let i = 0; i < 3; i++) propPallet(f, -hu * 0.6 + i * 0.09, hv * 0.76, Y0, c.col('#c8d0d8'));
+    propBollards(f, [[-hu * 0.68, hv * 0.62], [hu * 0.16, hv * 0.62]], Y0, c.col('#5a636c'));
     lampPost(f, -hu * 0.8, hv * 0.84, Y0, 0.1, c.on);
   });
+  yardFlood(c, hu * 0.84, hv * 0.84, 0.24);
 }
 
 /** Float-glass line: batch tower, glowing melter, tin bath, long annealing lehr and cutting hall, with A-frame glass racks. */
@@ -1551,12 +1750,15 @@ function buildFloatGlassLine(lot: Lot): void {
     f.rbox(f.b.m, ru - 0.1, hv * 0.34 - 0.004, ru + 0.1, hv * 0.34 + 0.004, Y0, 0.012, c.col('#6f7882'));
     f.rbox(f.b.m, ru - 0.1, hv * 0.62 - 0.004, ru + 0.1, hv * 0.62 + 0.004, Y0, 0.012, c.col('#6f7882'));
   }
+  sawtoothMonitor(c, hu * 0.04, hu * 0.46, v0 + 0.08, v1 - 0.08, Y0 + 0.084, 2, 0.032, '#9ab0c4');
   detail(f, () => {
     if (boarded) return;
     propForklift(f, hu * 0.6, hv * 0.78, Y0, 1, c.col('#d9a638'));
+    propBollards(f, [[-hu * 0.8, hv * 0.68], [hu * 0.46, hv * 0.68]], Y0, c.col('#5a636c'));
     lorry(f, -hu * 0.2, hv * 0.84, Y0, true, c.col('#c8d0d8'), c.col('#e4dccb'));
     lampPost(f, hu * 0.82, hv * 0.84, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Textile recycling plant: a sorting shed with a PV mono-pitch roof, a cyclone line, a fibre silo and colourful bale stacks. */
@@ -1596,8 +1798,10 @@ function buildTextileRecyclingPlant(lot: Lot): void {
   detail(f, () => {
     if (boarded) return;
     propForklift(f, hu * 0.4, hv * 0.66, Y0, 1, c.col('#d9a638'));
+    propBollards(f, [[-hu * 0.78, hv * 0.6], [hu * 0.24, hv * 0.6]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.82, hv * 0.8, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /** Green-hydrogen works: a grid of white electrolyser modules, two spherical H2 tanks on legs, fin-fan coolers and a PV row. */
@@ -1650,11 +1854,14 @@ function buildHydrogenElectrolyserWorks(lot: Lot): void {
   glass(c, hu * 0.74, hv * 0.46, 0, 1, -hu * 0.1, hu * 0.1, Y0 + 0.03, Y0 + 0.08, '#7aa3bc', 0.004);
   f.cyl(f.b.m, hu * 0.78, Y0, -hv * 0.84, 0.012, 0.55 * k, c.col('#cfd6dc'), 8, 0.009, c.col('#6f7882'));
   glow(c, hu * 0.78, Y0 + 0.55 * k + 0.004, -hv * 0.84, 0.016, 0.012, 0.016, '#ff4a3a');
+  pipeBridge(c, hu * 0.0, -hv * 0.72, hu * 0.42, -hv * 0.72, Y0, 0.15, '#eef0f2', '#2f6fb0');
   detail(f, () => {
     if (boarded) return;
     lorry(f, -hu * 0.1, hv * 0.62, Y0, true, c.col('#dfe4e8'), c.col('#2f6fb0'));
+    propBollards(f, [[hu * 0.36, hv * 0.12], [hu * 0.64, hv * 0.12]], Y0, c.col('#5a636c'));
     lampPost(f, hu * 0.5, hv * 0.8, Y0, 0.1, c.on);
   });
+  yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
 }
 
 /* ============================================================================================ */

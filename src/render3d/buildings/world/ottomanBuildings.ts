@@ -188,7 +188,7 @@ function gableRoof(f: Frame, cu: number, cv: number, hw: number, hd: number, y: 
   f.gable(f.b.s, cu, y + 0.004, cv, hw * 2, hd * 2, h, col, ridgeU, over);
   return y + 0.004 + h;
 }
-/** Drum + dome + gold finial; returns the top y. */
+/** Drum + dome + gilded copper finial (alem); returns the top y. */
 function domeAt(f: Frame, cu: number, cv: number, y: number, r: number, drumH: number, wall: RGB, dome: RGB, seg = 12): number {
   let yy = y;
   if (drumH > 0) {
@@ -198,6 +198,11 @@ function domeAt(f: Frame, cu: number, cv: number, y: number, r: number, drumH: n
   f.dome(f.b.s, cu, yy + 0.001, cv, r * 1.02, dome, seg, 4, 0.9);
   const top = yy + 0.001 + r * 1.02 * 0.9;
   f.cyl(f.b.m, cu, top - 0.004, cv, 0.007, 0.05, GOLD, 5, 0.002);
+  detail(f, () => {
+    f.dome(f.b.m, cu, top + 0.006, cv, 0.011, GOLD, 6, 2, 1.0);
+    f.dome(f.b.m, cu, top + 0.024, cv, 0.008, GOLD, 6, 2, 1.0);
+    f.box(f.b.m, cu, top + 0.042, cv, 0.018, 0.005, 0.005, GOLD);
+  });
   return top + 0.046;
 }
 /** Parapet frame and rooftop kit on a flat roof slab whose top is `y`. */
@@ -226,7 +231,7 @@ function yardWall(f: Frame, uL: number, uR: number, vB: number, vF: number, h: n
     for (const s of [-1, 1]) f.box(f.b.s, (s * gap) / 2, 0.012, vF, 0.024, h * 1.5, 0.03, top);
   });
 }
-/** Boxed timber oriel (cumba) hung from a wall. */
+/** Boxed timber oriel (cumba) hung from a wall with carved brackets and sill moulding. */
 function cumba(f: Frame, side: 0 | 1, plane: number, a: number, w: number, y: number, h: number, depth: number, wall: RGB, glass: RGB, on: boolean, cap: RGB): void {
   const o0 = plane + OFF;
   const oc = o0 + depth / 2;
@@ -238,7 +243,11 @@ function cumba(f: Frame, side: 0 | 1, plane: number, a: number, w: number, y: nu
   if (side === 0) f.hip(f.b.s, a, y + h + 0.002, oc, w + 0.024, depth + 0.024, 0.03, cap);
   else f.hip(f.b.s, oc, y + h + 0.002, a, depth + 0.024, w + 0.024, 0.03, cap);
   detail(f, () => {
-    for (const s of [-0.34, 0.34]) emitStrut(f, f.b.s, pt(side, a + s * w, y - 0.03, plane + 0.002), pt(side, a + s * w, y, plane + depth), 0.004, TIMBER_DARK);
+    ob(f, f.b.s, side, a, y - 0.008, oc, w + 0.012, 0.008, depth + 0.006, TIMBER_DARK);
+    ob(f, f.b.s, side, a, y + h * 0.18, o0 + depth + 0.01, w * 0.8, 0.007, 0.008, TIMBER_DARK);
+    for (const s of [-0.36, 0, 0.36]) {
+      emitStrut(f, f.b.s, pt(side, a + s * w, y - 0.034, plane + 0.002), pt(side, a + s * w, y - 0.004, plane + depth), 0.0042, TIMBER_DARK);
+    }
   });
 }
 /** Dark timber posts and beams on the two street-visible walls. */
@@ -271,6 +280,64 @@ function iznik(f: Frame, side: 0 | 1, plane: number, a0: number, a1: number, y0:
   wp(f, side, plane, a0 + ia, a1 - ia, y0 + iy, y1 - iy, IZNIK_TURQ, OFF * 2);
   const c = (a0 + a1) / 2, cy = (y0 + y1) / 2, s = Math.min(a1 - a0, y1 - y0) * 0.12;
   wp(f, side, plane, c - s, c + s, cy - s, cy + s, MARBLE, OFF * 2.5);
+}
+/** Continuous horizontal Iznik turquoise/cobalt ceramic frieze band (near-only). */
+function iznikFrieze(f: Frame, side: 0 | 1, plane: number, a0: number, a1: number, y0: number, y1: number, tiles = 6): void {
+  detail(f, () => {
+    wp(f, side, plane, a0, a1, y0, y1, IZNIK, OFF * 1.4);
+    const step = (a1 - a0) / tiles;
+    for (let i = 0; i < tiles; i++) {
+      const ta = a0 + i * step + step * 0.14;
+      const tb = a0 + (i + 1) * step - step * 0.14;
+      wp(f, side, plane, ta, tb, y0 + (y1 - y0) * 0.18, y1 - (y1 - y0) * 0.18, i % 2 === 0 ? IZNIK_TURQ : MARBLE, OFF * 2.1);
+    }
+  });
+}
+/** Courtyard marble shadirvan fountain with turquoise water bowl & brass spout (near-only). */
+function shadirvan(f: Frame, u: number, v: number, y: number, r = 0.048): void {
+  detail(f, () => {
+    f.cyl(f.b.s, u, y, v, r, 0.02, MARBLE, 8, r, STONE);
+    f.cyl(f.b.s, u, y + 0.02, v, r * 0.78, 0.004, WATER, 8, r * 0.78, WATER);
+    f.cyl(f.b.s, u, y + 0.024, v, r * 0.22, 0.024, MARBLE, 8, r * 0.14, STONE);
+    f.dome(f.b.m, u, y + 0.048, v, r * 0.15, GOLD, 6, 2, 1.0);
+  });
+}
+/** Slim dark Mediterranean cypress tree in a stone planter (near-only). */
+function cypressTree(f: Frame, u: number, v: number, y: number, h = 0.16): void {
+  detail(f, () => {
+    f.box(f.b.s, u, y, v, 0.032, 0.016, 0.032, STONE_DARK, { top: MARBLE });
+    f.cyl(f.b.s, u, y + 0.016, v, 0.007, 0.024, TIMBER_DARK, 5);
+    cone(f, u, y + 0.036, v, 0.024, h, GREEN_DARK);
+  });
+}
+/** Stepped stone Bosphorus water-stairs descending into the strait with mooring bollards (near-only). */
+function waterStairs(f: Frame, cu: number, vEdge: number, w: number, yTop: number): void {
+  detail(f, () => {
+    for (let i = 0; i < 4; i++) {
+      const sh = Math.max(0.004, yTop * (1 - i * 0.22));
+      f.box(f.b.s, cu, 0.0145, vEdge + 0.004 + i * 0.021, w, sh, 0.019, STONE_DARK, { top: MARBLE });
+    }
+    for (const s of [-1, 1]) {
+      f.box(f.b.s, cu + s * (w * 0.5 + 0.013), 0.0145, vEdge + 0.03, 0.018, yTop + 0.012, 0.095, STONE, { top: MARBLE });
+      f.cyl(f.b.m, cu + s * (w * 0.5 + 0.013), 0.0265 + yTop, vEdge + 0.055, 0.007, 0.014, IRON, 6);
+    }
+  });
+}
+/** Articulated tower mechanical penthouse with louver screen & steady architectural crown lighting. */
+function mechPenthouse(f: Frame, cu: number, cv: number, hw: number, hd: number, y: number, h: number, wall: RGB, glowCol: RGB, on: boolean): void {
+  f.box(f.b.s, cu, y, cv, hw * 2, h, hd * 2, wall, { top: MARBLE });
+  detail(f, () => {
+    const nL = 3;
+    for (let i = 0; i < nL; i++) {
+      const ly = y + h * (0.24 + i * 0.24);
+      wp(f, 0, cv + hd, cu - hw * 0.78, cu + hw * 0.78, ly, ly + 0.006, IRON, OFF * 1.8);
+      wp(f, 1, cu + hw, cv - hd * 0.78, cv + hd * 0.78, ly, ly + 0.006, IRON, OFF * 1.8);
+    }
+  });
+  if (on) {
+    f.box(f.b.e, cu, y + h - 0.012, cv + hd + 0.004, hw * 1.8, 0.008, 0.006, glowCol, { e: 2.72 });
+    f.box(f.b.e, cu + hw + 0.004, y + h - 0.012, cv, 0.006, 0.008, hd * 1.8, glowCol, { e: 2.72 });
+  }
 }
 /** Ground-floor shop row with awnings on a front wall. */
 function shops(f: Frame, plane: number, a0: number, a1: number, y: number, h: number, n: number, on: boolean, seed: number): void {
@@ -313,6 +380,8 @@ export function buildOttoSafranboluKonak(lot: Lot): void {
     detail(f, () => door(f, fc(0, cv + hd), hw * 0.1, 0.012, 0.05, Math.min(0.06, gH - 0.01), TIMBER_DARK, STONE_DARK));
     yardWall(f, -uw - 0.03, uw + 0.03, cv + ud + 0.05, lot.hv - 0.05, 0.04, STONE);
     bush(f, hw * 0.8, 0.012, lot.hv - 0.14, 0.05, GREEN, 0.05);
+    shadirvan(f, -hw * 0.45, cv + ud + (lot.hv - cv - ud) * 0.48, 0.012, 0.044);
+    cypressTree(f, hw * 0.65, cv + ud + 0.08, 0.012, 0.15);
     lamp(f, -0.06, 0.012, lot.hv - 0.06, m.on, 0.1);
     lantern(f, hw * 0.1 + 0.06, 0.06, cv + hd + 0.015, m.on);
   }
@@ -349,6 +418,8 @@ export function buildOttoCappadociaStoneHouse(lot: Lot): void {
     for (let j = 0; j < rows; j++) f.box(f.b.s, 0, 0.012, cv + hd + 0.1 + j * 0.06, hw * 1.5, 0.024, 0.018, GREEN_DARK, { top: GREEN_BED });
   });
   if (!m.boarded) lamp(f, hw * 0.9, 0.012, cv + hd + 0.03, m.on, 0.09);
+  iznikFrieze(f, 0, fp, -hw * 0.85, hw * 0.85, y1 - 0.022, y1 - 0.008, 6);
+  cypressTree(f, hw * 0.85, cv + hd + 0.09, 0.012, 0.14);
   kerb(f, lot, m);
 }
 
@@ -381,7 +452,9 @@ export function buildOttoBlackSeaTimberHouse(lot: Lot): void {
     lamp(f, hw * 0.5, 0.012, lot.hv - 0.06, m.on, 0.1);
     lantern(f, -hw * 0.9, by + 0.06, cv + hd + 0.07, m.on);
     lantern(f, hw * 0.9, by + 0.06, cv + hd + 0.07, m.on);
+    cypressTree(f, -hw * 0.85, cv + hd + 0.1, 0.012, 0.14);
   }
+  brackets(f, 0, cv, hw, hd, 0.04, by, 4);
   kerb(f, lot, m);
 }
 
@@ -408,6 +481,9 @@ export function buildOttoMardinHoneyHouse(lot: Lot): void {
     wp(f, 0, fp, -hw, hw, 0.012 + 0.13 * k - 0.03, 0.012 + 0.13 * k - 0.016, shade(HONEY_DARK, 0.7), OFF * 2);
     wp(f, 0, fpB, -hw, hw, yB - 0.034, yB - 0.02, shade(HONEY_DARK, 0.7), OFF * 3);
   });
+  iznikFrieze(f, 0, fp, -hw * 0.82, hw * 0.82, 0.012 + 0.13 * k - 0.014, 0.012 + 0.13 * k, 6);
+  shadirvan(f, -hw * 0.45, cvF + hdF + 0.11, 0.012, 0.04);
+  cypressTree(f, hw * 0.75, cvF + hdF + 0.12, 0.012, 0.14);
   kerb(f, lot, m);
 }
 
@@ -447,6 +523,7 @@ export function buildOttoArastaStalls(lot: Lot): void {
   detail(f, () => {
     for (let i = 0; i < n; i++) f.box(f.b.s, -hw + (i + 0.3) * cw, 0.012, front + 0.07, 0.04, 0.03, 0.03, rgb('#d8c9a0'));
   });
+  iznikFrieze(f, 0, front, -hw * 0.9, hw * 0.9, ySp - 0.016, ySp - 0.002, 8);
   kerb(f, lot, m);
 }
 
@@ -481,6 +558,8 @@ export function buildOttoKahvehaneTeaGarden(lot: Lot): void {
   f.cyl(f.b.s, tu, 0.012, tv, 0.024, 0.14, TIMBER_DARK, 6);
   f.ellipsoid(f.b.s, tu, 0.2, tv, 0.15, 0.09, 0.15, GREEN_DARK, 8, 4);
   f.ellipsoid(f.b.s, tu - 0.08, 0.17, tv + 0.04, 0.09, 0.06, 0.09, GREEN, 8, 3);
+  shadirvan(f, -hw * 0.55, pv + 0.14, 0.012, 0.042);
+  cypressTree(f, -hw * 0.85, pv - 0.04, 0.012, 0.16);
   kerb(f, lot, m);
 }
 const cols3: readonly RGB[] = [IZNIK_RED, IZNIK, GOLD];
@@ -512,6 +591,7 @@ export function buildOttoBalatColourRow(lot: Lot): void {
   detail(f, () => {
     for (let i = 0; i < 5; i++) wp(f, 0, cv0 + dv[3] + hd, hwT * 0.3 + i * 0.03, hwT * 0.3 + i * 0.03 + 0.02, 0.2 * k, 0.235 * k, TULIPS[i % 4], OFF * 6);
   });
+  cypressTree(f, -hwT + 0.04, cv0 + hd + 0.11, 0.012, 0.13);
   kerb(f, lot, m);
 }
 
@@ -537,9 +617,12 @@ export function buildOttoBosphorusYali(lot: Lot): void {
   if (w0 < lot.hv - 0.06) {
     f.flat(f.b.s, -lot.hu + 0.03, w0, lot.hu - 0.03, lot.hv - 0.03, 0.014, WATER);
     f.box(f.b.s, 0, 0.016, fp + 0.075, 0.1, 0.012, 0.13, TIMBER, { top: TIMBER_DARK });
+    waterStairs(f, -hw * 0.45, w0 - 0.012, 0.11, 0.028);
     f.ellipsoid(f.b.s, hw * 0.55, 0.026, w0 + 0.1, 0.02, 0.012, 0.085, TIMBER_DARK, 8, 4);
     f.box(f.b.s, hw * 0.55, 0.036, w0 + 0.1, 0.03, 0.01, 0.05, IZNIK_RED);
   }
+  iznikFrieze(f, 0, fp, -hw * 0.85, hw * 0.85, y1 - 0.022, y1 - 0.008, 7);
+  cypressTree(f, -hw * 0.88, fp + 0.04, 0.012, 0.16);
   if (!m.boarded) {
     lamp(f, 0.06, 0.016, fp + 0.14, m.on, 0.09);
     lamp(f, -0.06, 0.016, fp + 0.14, m.on, 0.09);
@@ -585,6 +668,7 @@ export function buildOttoPeraArtNouveauFlats(lot: Lot): void {
   });
   emitLoft(f, f.b.s, rectRing(-hw, cv - hd, hw, cv + hd), rectRing(-hw * 0.78, cv - hd * 0.78, hw * 0.78, cv + hd * 0.78), y1 + 0.004, y1 + 0.004 + 0.075 * k, COPPER, shade(COPPER, 1.1), 0, true);
   f.barrelU(f.b.s, -hw * 0.28, hw * 0.28, cv + hd - 0.03, cv + hd + 0.012, y1 + 0.006, 0.075, STONE, 10, 0, MARBLE);
+  iznikFrieze(f, 0, cv + hd, -hw * 0.9, hw * 0.9, y1 - 0.03, y1 - 0.014, 6);
   if (!m.boarded) detail(f, () => door(f, fc(0, cv + hd), 0, 0.012, 0.05, gH - 0.01, IRON, MARBLE, true));
   kerb(f, lot, m);
 }
@@ -649,6 +733,7 @@ export function buildOttoCihangirCumbaFlats(lot: Lot): void {
     for (let i = 0; i < 4; i++) wp(f, 0, cv + hd, -hw * 0.9 + i * 0.03, -hw * 0.9 + i * 0.03 + 0.02, fl[3].y + 0.01, fl[3].y + 0.04, TULIPS[i], OFF * 7);
   });
   shops(f, cv + hd, -hw * 0.9, hw * 0.1, 0.02, 0.05, 2, m.on, m.seed);
+  iznikFrieze(f, 0, cv + hd, -hw * 0.9, hw * 0.9, y0 - 0.018, y0 - 0.004, 6);
   kerb(f, lot, m);
 }
 
@@ -678,7 +763,9 @@ export function buildOttoIzmirLevantineBlock(lot: Lot): void {
     f.box(f.b.s, 0, 0.012, cv + 0.1, 0.02, 0.07, 0.02, TIMBER_DARK);
   });
   bush(f, 0, 0.012, cv + hd * 0.2, 0.07, GREEN, 0.08);
-  detail(f, () => f.cyl(f.b.s, hw * 0.3, 0.012, cv + hd * 0.1, 0.03, 0.03, STONE, 8));
+  shadirvan(f, hw * 0.3, cv + hd * 0.1, 0.012, 0.044);
+  cypressTree(f, -hw * 0.3, cv + hd * 0.1, 0.012, 0.17);
+  iznikFrieze(f, 0, cv - hd + hBack * 2, -hw * 0.35, hw * 0.35, yB - 0.024, yB - 0.008, 5);
   kerb(f, lot, m);
 }
 
@@ -697,10 +784,12 @@ export function buildOttoOrtakoyTownhouse(lot: Lot): void {
   roundBay(f, cu - hw * 0.55, cv + hd, 0.05, 0.012 + 0.1 * k, 0.28 * k, 3, m.wc(wall), m.on, TERRA);
   const y2 = vol(f, m, cu + hw * 2.0, cv, hw * 0.8, hd * 0.9, 0.012, 0.3 * k, 3, PLASTER, GLASS, WARM_LIT, 20, { top: STONE });
   hipRoof(f, cu + hw * 2.0, cv, hw * 0.8, hd * 0.9, y2, 0.06 * k, TERRA, 0.025);
+  cumba(f, 0, cv + hd * 0.9, cu + hw * 2.0, hw * 0.9, 0.012 + 0.15 * k, 0.11 * k, 0.038, PLASTER, GLASS, m.on, TERRA_LIGHT);
   shops(f, fp, cu - hw * 0.9, cu + hw * 0.9, 0.02, 0.05, 2, m.on, m.seed);
   const w0 = fp + 0.12;
   if (w0 < lot.hv - 0.06) {
     f.flat(f.b.s, -lot.hu + 0.03, w0, lot.hu - 0.03, lot.hv - 0.03, 0.014, WATER);
+    waterStairs(f, cu + hw * 1.9, w0 - 0.012, 0.09, 0.026);
     detail(f, () => {
       f.box(f.b.s, cu, 0.016, fp + 0.07, hw * 1.8, 0.012, 0.1, TIMBER, { top: TIMBER_DARK });
       for (const a of [-0.5, 0.5]) {
@@ -734,13 +823,12 @@ export function buildOttoBursaKonakVilla(lot: Lot): void {
   cumba(f, 0, cvB + hd + 0.03, hw * 0.3, 0.14, fl[1].y - 0.01, fl[1].h + 0.02, 0.04, TIMBER, GLASS, m.on, TERRA_LIGHT);
   cumba(f, 0, cvB + hd + 0.03, hw * 0.75, 0.12, fl[1].y - 0.01, fl[1].h + 0.02, 0.04, TIMBER, GLASS, m.on, TERRA_LIGHT);
   const cx = hw * 0.2, cz = cvS + sd * 0.2;
-  detail(f, () => {
-    f.cyl(f.b.s, cx, 0.012, cz, 0.05, 0.02, STONE, 10);
-    if (m.on) f.cyl(f.b.s, cx, 0.032, cz, 0.04, 0.004, WATER, 10);
-  });
+  shadirvan(f, cx, cz, 0.012, 0.052);
+  iznikFrieze(f, 0, cvB + hd + 0.03, -hw * 0.75, hw * 0.1, g + 0.01, g + 0.03, 5);
   yardWall(f, -hw, hw, cvB + hd + 0.1, lot.hv - 0.05, 0.05, STONE, 0.14);
   bush(f, hw * 0.65, 0.012, cvS + sd * 0.5, 0.06, GREEN, 0.06);
-  detail(f, () => cone(f, hw * 0.9, 0.012, cvS + sd * 0.7, 0.03, 0.18, GREEN_DARK));
+  cypressTree(f, hw * 0.9, cvS + sd * 0.7, 0.012, 0.18);
+  cypressTree(f, -hw * 0.35, cvS + sd * 0.8, 0.012, 0.15);
   if (!m.boarded) lamp(f, 0.08, 0.012, lot.hv - 0.06, m.on, 0.1);
 }
 
@@ -773,6 +861,8 @@ export function buildOttoSpiceBazaarLHall(lot: Lot): void {
   });
   for (let i = 0; i < 3; i++) cone(f, -hw * 0.7 + i * 0.07, 0.012, fpA + 0.08, 0.02, 0.03, SPICES[(i + m.seed) % 6]);
   shops(f, fpA, -hw * 0.9, cuR - wd * 1.1, 0.02, 0.06, 3, m.on, m.seed);
+  iznikFrieze(f, 0, fpA, -hw * 0.9, cuR - wd * 1.1, yA - 0.026, yA - 0.01, 6);
+  cypressTree(f, -hw * 0.92, fpA + 0.1, 0.012, 0.16);
   lantern(f, fpR + 0.02, 0.1, cvB + hdB + 0.1, m.on);
   kerb(f, lot, m);
 }
@@ -838,6 +928,8 @@ export function buildOttoGrandBazaarHall(lot: Lot): void {
     }
   });
   archWin(f, 0, fp + 0.01, 0, hw * 0.16, 0.02, 0.1 * k, m.on);
+  iznikFrieze(f, 0, fp, -hw * 0.92, -hw * 0.24, y1 - 0.024, y1 - 0.008, 4);
+  iznikFrieze(f, 0, fp, hw * 0.24, hw * 0.92, y1 - 0.024, y1 - 0.008, 4);
   lantern(f, -hw * 0.25, 0.14, fp + 0.04, m.on);
   lantern(f, hw * 0.25, 0.14, fp + 0.04, m.on);
   kerb(f, lot, m);
@@ -872,6 +964,8 @@ export function buildOttoPeraPassage(lot: Lot): void {
       for (const s of [-1, 1]) f.box(f.b.s, -hw * 0.8 + i * hw * 0.4, y1 + 0.04, cv + s * (rw + 0.03), 0.04, 0.03, 0.03, STONE, { top: SLATE });
     }
   });
+  iznikFrieze(f, 0, fp, -hw * 0.9, -hw * 0.25, y1 - 0.024, y1 - 0.008, 4);
+  iznikFrieze(f, 0, fp, hw * 0.25, hw * 0.9, y1 - 0.024, y1 - 0.008, 4);
   kerb(f, lot, m);
 }
 
@@ -904,6 +998,10 @@ export function buildOttoOttomanBank(lot: Lot): void {
   domeAt(f, 0, cv - hd * 0.3, y1 + 0.022, dr, 0.04, MARBLE, LEAD, 14);
   for (const s of [-1, 1]) archWin(f, 0, fp, s * hw * 0.7, 0.05, g + 0.03, 0.09 * k, m.on);
   detail(f, () => door(f, fc(0, fp + 0.06), 0, 0.012, 0.05, 0.09, IRON, GOLD));
+  iznikFrieze(f, 0, fp, -hw * 0.92, -pw * 1.1, y1 - 0.026, y1 - 0.01, 4);
+  iznikFrieze(f, 0, fp, pw * 1.1, hw * 0.92, y1 - 0.026, y1 - 0.01, 4);
+  shadirvan(f, -hw * 0.65, fp + 0.14, 0.012, 0.04);
+  cypressTree(f, hw * 0.72, fp + 0.14, 0.012, 0.16);
   if (!m.boarded) {
     detail(f, () => f.box(f.b.s, hw * 0.92, 0.012, fp + 0.1, 0.008, 0.2, 0.008, IRON));
     lamp(f, -hw * 0.9, 0.012, fp + 0.1, m.on, 0.1);
@@ -935,9 +1033,13 @@ export function buildOttoLeventTwinTowers(lot: Lot): void {
   const yA = shaft(f, m, () => chRing(-c, 0, tw, td, 0.03), yP + 0.002, 1.45 * k, 10, GLASS_DEEP, GLASS_TEAL, COOL_LIT, 30, LEAD);
   const yB = shaft(f, m, () => chRing(c, 0, tw, td, 0.03), yP + 0.002, 1.2 * k, 9, GLASS_DEEP, GLASS, COOL_LIT, 31, LEAD);
   f.box(f.b.g, 0, yB - 0.28 * k, 0, c * 2 - tw * 2 + 0.06, 0.08, td * 0.8, dayGlassTint(GLASS, COOL_LIT, m.on, 0.14), { e: m.on ? 0.19 : 0 });
-  f.box(f.b.s, -c, yA + 0.002, 0, tw * 1.2, 0.07, td * 1.2, IZNIK, { top: LEAD });
+  mechPenthouse(f, -c, 0, tw * 0.65, td * 0.65, yA + 0.002, 0.07, IZNIK, COOL_LIT, m.on);
   beacon(f, m, -c, 0, yA + 0.072);
   emitLoft(f, f.b.s, rectRing(c - tw, -td, c + tw, td), rectRing(c - 0.02, -0.02, c + 0.02, 0.02), yB + 0.002, yB + 0.16, LEAD, IZNIK, 0, true);
+  if (m.on) {
+    emitLoft(f, f.b.e, chRing(-c, 0, tw * 1.01, td * 1.01, 0.03), chRing(-c, 0, tw * 1.01, td * 1.01, 0.03), yA - 0.04, yA - 0.015, IZNIK_TURQ, IZNIK_TURQ, 2.72, false);
+    emitLoft(f, f.b.e, rectRing(c - tw * 1.01, -td * 1.01, c + tw * 1.01, td * 1.01), rectRing(c - tw * 1.01, -td * 1.01, c + tw * 1.01, td * 1.01), yB - 0.035, yB - 0.01, COOL_LIT, COOL_LIT, 2.7, false);
+  }
   roofDeck(f, 0, 0, hw, hd, yP, MARBLE, false);
   plaza(f, lot, m);
 }
@@ -966,7 +1068,8 @@ export function buildOttoSkyGardenTower(lot: Lot): void {
     }
   }
   roofDeck(f, y > 0 ? sh : 0, 0, hw, hd, y, MARBLE);
-  beacon(f, m, sh, 0, y + 0.034);
+  mechPenthouse(f, sh, 0, hw * 0.45, hd * 0.45, y + 0.032, 0.055, LEAD, COOL_LIT, m.on);
+  beacon(f, m, sh, 0, y + 0.087);
   plaza(f, lot, m);
 }
 
@@ -982,8 +1085,15 @@ export function buildOttoSkylandTwins(lot: Lot): void {
   const yA = shaft(f, m, wave(-c, 0), yP + 0.002, 1.62 * k, 11, GLASS_DEEP, GLASS_TEAL, COOL_LIT, 38, LEAD);
   const yB = shaft(f, m, wave(c, 1.6), yP + 0.002, 1.4 * k, 10, GLASS_DEEP, GLASS, COOL_LIT, 39, LEAD);
   f.dome(f.b.g, -c, yA + 0.002, -m.d * 0.1, ru * 0.9, dayGlassTint(GLASS, COOL_LIT, m.on, 0.15), 12, 4, 0.8, m.on ? 0.19 : 0);
+  if (m.on) {
+    emitLoft(f, f.b.e, ellRing(-c, -m.d * 0.1, ru * 1.02, rv * 1.02, 14), ellRing(-c, -m.d * 0.1, ru * 1.02, rv * 1.02, 14), yA - 0.03, yA - 0.008, IZNIK_TURQ, IZNIK_TURQ, 2.74, false);
+    emitLoft(f, f.b.e, ellRing(c, -m.d * 0.1, ru * 1.02, rv * 1.02, 14), ellRing(c, -m.d * 0.1, ru * 1.02, rv * 1.02, 14), yB - 0.03, yB - 0.008, WARM_LIT, WARM_LIT, 2.72, false);
+  }
   beacon(f, m, -c, -m.d * 0.1, yA + 0.002 + ru * 0.72);
   f.dome(f.b.s, c, yB + 0.002, -m.d * 0.1, ru * 0.85, LEAD, 12, 4, 0.6);
+  detail(f, () => {
+    f.cyl(f.b.s, c, yB + 0.002 + ru * 0.52, -m.d * 0.1, ru * 0.35, 0.02, MARBLE, 10);
+  });
   plaza(f, lot, m);
 }
 
@@ -996,8 +1106,17 @@ export function buildOttoDiamondCrownTower(lot: Lot): void {
   const y1 = shaft(f, m, () => chRing(0, 0, hw, hd, 0.035), 0.012, 1.35 * k, 9, STONE, GLASS_DEEP, COOL_LIT, 40, MARBLE);
   const y2 = shaft(f, m, (t) => chRing(0, 0, hw * (1 + 0.3 * t), hd * (1 + 0.3 * t), 0.04), y1 + 0.002, 0.2 * k, 2, STONE, GLASS_TEAL, COOL_LIT, 41, MARBLE);
   emitLoft(f, f.b.m, chRing(0, 0, hw * 1.3, hd * 1.3, 0.04), chRing(0, 0, 0.02, 0.02, 0.005), y2 + 0.002, y2 + 0.34 * k, LEAD, MARBLE, 0, true);
+  if (m.on) {
+    emitLoft(f, f.b.e, chRing(0, 0, hw * 1.31, hd * 1.31, 0.04), chRing(0, 0, hw * 1.31, hd * 1.31, 0.04), y2 - 0.024, y2 - 0.002, COOL_LIT, COOL_LIT, 2.76, false);
+  }
+  detail(f, () => {
+    const r0 = chRing(0, 0, hw * 1.31, hd * 1.31, 0.04);
+    for (let i = 0; i < r0.length; i += 2) {
+      emitStrut(f, f.b.m, [r0[i][0], y2 + 0.004, r0[i][1]], [0, y2 + 0.33 * k, 0], 0.0038, GOLD);
+    }
+    iznik(f, 0, hd, -hw * 0.5, hw * 0.5, 0.05, 0.14);
+  });
   beacon(f, m, 0, 0, y2 + 0.34 * k);
-  detail(f, () => iznik(f, 0, hd, -hw * 0.5, hw * 0.5, 0.05, 0.14));
   plaza(f, lot, m);
 }
 
@@ -1016,9 +1135,10 @@ export function buildOttoIznikFinSlab(lot: Lot): void {
     iznik(f, 0, cv + hd + 0.025, fu - 0.03, fu + 0.03, 0.5 * k, 0.9 * k);
   });
   roofDeck(f, -0.1, cv, hw - 0.1, hd, y1, MARBLE);
-  detail(f, () => {
-    for (let i = 0; i < 4; i++) f.box(f.b.m, -hw * 0.6 + i * hw * 0.3, y1 + 0.004, cv, 0.1, 0.03, 0.05, SLATE);
-  });
+  mechPenthouse(f, -0.1, cv, (hw - 0.1) * 0.55, hd * 0.55, y1 + 0.032, 0.05, SLATE, IZNIK_TURQ, m.on);
+  if (m.on) {
+    f.box(f.b.e, fu, 0.012 + 1.3 * k - 0.02, cv + hd + 0.028, 0.06, 0.04, 0.006, IZNIK_TURQ, { e: 2.74 });
+  }
   beacon(f, m, fu, cv, 0.012 + 1.3 * k);
   plaza(f, lot, m);
 }
@@ -1033,6 +1153,13 @@ export function buildOttoFacetedWedgeTower(lot: Lot): void {
   const y1 = shaft(f, m, (t) => chRing(0, 0, hw * (1 - 0.18 * t), hd * (1 - 0.18 * t), 0.03), yS + 0.002, 1.55 * k, 11, GLASS_DEEP, GLASS, COOL_LIT, 44, LEAD);
   const e = hw * 0.82;
   wedgeRoof(f, f.b.m, -e, e, -hd * 0.82, hd * 0.82, y1 + 0.002, 0.26 * k, rgb('#b6c4d2'));
+  if (m.on) {
+    emitLoft(f, f.b.e, chRing(0, 0, hw * 0.84, hd * 0.84, 0.03), chRing(0, 0, hw * 0.84, hd * 0.84, 0.03), y1 - 0.026, y1 - 0.004, COOL_LIT, COOL_LIT, 2.72, false);
+  }
+  detail(f, () => {
+    f.box(f.b.s, 0, y1 + 0.004, -hd * 0.4, e * 1.1, 0.055, hd * 0.45, SLATE, { top: MARBLE });
+    iznikFrieze(f, 0, hd * 1.35, -hw * 0.9, hw * 0.9, 0.012 + 0.18 * k, 0.012 + 0.2 * k, 5);
+  });
   beacon(f, m, 0, -hd * 0.78, y1 + 0.002 + 0.26 * k);
   plaza(f, lot, m);
 }
@@ -1054,7 +1181,11 @@ export function buildOttoWideEaveSetbackTower(lot: Lot): void {
   const yr = hipRoof(f, 0, 0, hw, hd, y, 0.12 * k, TERRA, 0.025);
   f.cyl(f.b.m, 0, yr - 0.004, 0, 0.012, 0.12, GOLD, 6, 0.003);
   emitSpireBeacon(f, 0, 0, yr + 0.116, 0.01, 0.05, m.on, RED_BEACON);
-  detail(f, () => iznik(f, 0, m.d * 0.24 + 0.002, -0.07, 0.07, 0.06, 0.15));
+  detail(f, () => {
+    iznik(f, 0, m.d * 0.24 + 0.002, -0.07, 0.07, 0.06, 0.15);
+    for (const s of [-1, 1]) emitStrut(f, f.b.s, [s * hw * 0.7, y - 0.03, hd + 0.002], [s * hw * 0.7, y - 0.004, hd + 0.045], 0.004, TIMBER_DARK);
+    if (m.on) f.box(f.b.e, 0, y - 0.03, hd + 0.048, hw * 1.4, 0.008, 0.006, WARM_LIT, { e: 2.7 });
+  });
   plaza(f, lot, m);
 }
 
@@ -1078,6 +1209,11 @@ export function buildOttoSpiralDomeTower(lot: Lot): void {
   f.cyl(f.b.s, 0, y1 + 0.022, 0, r * 0.9, 0.05, STONE, 8);
   f.dome(f.b.s, 0, y1 + 0.072, 0, r * 0.95, LEAD, 8, 3, 0.95);
   f.cyl(f.b.m, 0, y1 + 0.072 + r * 0.9, 0, 0.007, 0.07, GOLD, 5, 0.002);
+  if (m.on) emitLoft(f, f.b.e, oct(r * 1.02), oct(r * 1.02), y1 - 0.02, y1, IZNIK_TURQ, IZNIK_TURQ, 2.72, false);
+  detail(f, () => {
+    f.dome(f.b.m, 0, y1 + 0.088 + r * 0.9, 0, 0.011, GOLD, 6, 2, 1.0);
+    f.box(f.b.m, 0, y1 + 0.132 + r * 0.9, 0, 0.018, 0.005, 0.005, GOLD);
+  });
   plaza(f, lot, m);
 }
 
@@ -1091,6 +1227,7 @@ export function buildOttoPortalPylonTower(lot: Lot): void {
   let top = 0;
   for (const s of [-1, 1]) {
     top = shaft(f, m, (t) => chRing(s * c, 0, lw * (1 - 0.25 * t), ld * (1 - 0.2 * t), 0.02), 0.012, h, 11, STONE, GLASS_DEEP, COOL_LIT, s > 0 ? 49 : 50, SLATE);
+    if (m.on) emitLoft(f, f.b.e, chRing(s * c, 0, lw * 0.77, ld * 0.82, 0.02), chRing(s * c, 0, lw * 0.77, ld * 0.82, 0.02), top - 0.03, top - 0.008, COOL_LIT, COOL_LIT, 2.75, false);
     beacon(f, m, s * c, 0, top);
   }
   for (const fr of [0.42, 0.7, 0.95]) {
@@ -1127,7 +1264,12 @@ export function buildOttoGalataStoneTower(lot: Lot): void {
   });
   const y2 = emitCurtainRingStack(f, () => regularRing(16, r * 0.86, r * 0.86), y1 + 0.034, 0.26 * k, 3, m.wc(HONEY), GLASS, AMBER_LIT, m.on, m.seed + 53, STONE, false, true);
   emitLoft(f, f.b.s, regularRing(16, r * 0.95, r * 0.95), regularRing(16, 0.015, 0.015), y2 + 0.002, y2 + 0.3 * k, LEAD, shade(LEAD, 1.1), 0, true);
+  detail(f, () => {
+    f.dome(f.b.m, 0, y2 + 0.27 * k, 0, 0.013, GOLD, 6, 2, 1.0);
+    if (m.on) f.cyl(f.b.e, 0, y1 + 0.004, 0, r * 1.18, 0.012, WARM_LIT, 12, r * 1.18, WARM_LIT, 2.7);
+  });
   beacon(f, m, 0, 0, y2 + 0.3 * k);
+  cypressTree(f, -r * 1.4, r * 1.3, 0.012, 0.16);
   plaza(f, lot, m);
 }
 
@@ -1154,6 +1296,13 @@ export function buildOttoSteppedTerraceResidence(lot: Lot): void {
     }
   }
   beacon(f, m, hw * 0.6, -hd + ds / 2, 0.012 + hs[4] * k + 0.032);
+  cypressTree(f, -hw * 0.78, hd + 0.07, 0.012, 0.14);
+  if (m.on) {
+    for (let i = 0; i < n - 1; i++) {
+      const v1 = hd - i * ds;
+      f.box(f.b.e, 0, 0.012 + hs[i] * k + 0.014, v1 - 0.012, hw * 1.6, 0.006, 0.006, WARM_LIT, { e: 2.68 });
+    }
+  }
   plaza(f, lot, m);
 }
 
@@ -1177,6 +1326,8 @@ export function buildOttoPodiumBalconyTower(lot: Lot): void {
     }
   });
   hipRoof(f, 0, 0, hw * 0.6, hd * 0.6, y1, 0.1 * k, TERRA, 0.06);
+  if (m.on) emitLoft(f, f.b.e, rectRing(-hw * 1.02, -hd * 1.02, hw * 1.02, hd * 1.02), rectRing(-hw * 1.02, -hd * 1.02, hw * 1.02, hd * 1.02), y1 - 0.03, y1 - 0.008, WARM_LIT, WARM_LIT, 2.7, false);
+  iznikFrieze(f, 0, pd, -pw * 0.85, pw * 0.85, yP - 0.024, yP - 0.008, 6);
   beacon(f, m, 0, 0, y1 + 0.106);
   plaza(f, lot, m);
 }
@@ -1194,6 +1345,7 @@ export function buildOttoSailViewTower(lot: Lot): void {
   f.tri(f.b.s, a, b, c, MARBLE);
   f.tri(f.b.s, b, a, c, shade(MARBLE, 0.9));
   f.box(f.b.s, 0, y1 + 0.002, 0, hw * 2.0, 0.02, hd * 1.2, STONE, { top: IZNIK });
+  if (m.on) f.box(f.b.e, 0, y1 + 0.022, hd * 0.6 + 0.004, hw * 1.8, 0.01, 0.006, IZNIK_TURQ, { e: 2.74 });
   emitSpireBeacon(f, hw * 0.45, 0, y1 + 0.002 + sail, 0.01, 0.05, m.on, RED_BEACON);
   detail(f, () => {
     const { nBands, bandH } = curtainBands(1.55 * k, 11, false);
@@ -1223,6 +1375,8 @@ export function buildOttoRenewalBlock(lot: Lot): void {
     });
   }
   kerb(f, lot, m);
+  iznikFrieze(f, 0, 0.38 * m.d, -0.26 * m.w, 0.26 * m.w, 0.012 + 0.12 * k, 0.012 + 0.14 * k, 6);
+  cypressTree(f, -0.36 * m.w, 0.32 * m.d, 0.012, 0.15);
   plaza(f, lot, m);
 }
 
@@ -1243,10 +1397,12 @@ export function buildOttoCanyonMall(lot: Lot): void {
   }
   const tu = m.w * 0.33;
   const yT = shaft(f, m, () => chRing(tu, cvA, m.w * 0.09, m.d * 0.11, 0.025), 0.012, 1.3 * k, 9, STONE, GLASS_DEEP, COOL_LIT, 68, LEAD);
-  beacon(f, m, tu, cvA, yT);
+  mechPenthouse(f, tu, cvA, m.w * 0.065, m.d * 0.08, yT + 0.002, 0.055, LEAD, COOL_LIT, m.on);
+  beacon(f, m, tu, cvA, yT + 0.057);
   detail(f, () => {
     for (let i = 0; i < 4; i++) f.box(f.b.s, cu - hw * 0.8 + i * hw * 0.5, 0.016, (gapA + gapB) / 2, 0.06, 0.02 + (i % 2) * 0.01, 0.03, STONE_DARK, { top: GREEN_BED });
   });
+  shadirvan(f, cu, cvB + hdB + 0.065, 0.012, 0.04);
   plaza(f, lot, m);
 }
 
@@ -1265,8 +1421,10 @@ export function buildOttoTulipBankTower(lot: Lot): void {
   emitLoft(f, f.b.g, starRing(r * 0.5, 0.8), starRing(r * 1.0, 0.62), y1 + 0.032, y1 + 0.032 + 0.14 * k, petal, petal, e, false);
   emitLoft(f, f.b.g, starRing(r * 1.0, 0.62), starRing(r * 0.6, 0.45), y1 + 0.172 * 1 + (0.14 * k - 0.14), y1 + 0.032 + 0.3 * k, shade(petal, 1.1), shade(petal, 1.1), e, true);
   emitSpireBeacon(f, 0, 0, y1 + 0.032 + 0.3 * k, 0.01, 0.06, m.on, RED_BEACON);
+  iznikFrieze(f, 0, hd * 1.8, -hw * 1.6, hw * 1.6, yP - 0.022, yP - 0.006, 6);
   detail(f, () => {
     for (let i = 0; i < 6; i++) f.box(f.b.s, -hw * 1.5 + i * hw * 0.6, 0.012, hd * 1.8 + 0.03, 0.014, 0.12 * k, 0.014, MARBLE, { top: STONE });
+    if (m.on) emitLoft(f, f.b.e, chRing(0, 0, hw * 1.01, hd * 1.01, 0.03), chRing(0, 0, hw * 1.01, hd * 1.01, 0.03), y1 - 0.025, y1 - 0.005, GOLD, GOLD, 2.75, false);
   });
   plaza(f, lot, m);
 }

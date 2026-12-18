@@ -64,6 +64,8 @@ const SANDSTONE = rgb('#b78f6b');
 const GOLD = rgb('#dcb44e');
 const SLATE = rgb('#6f7a8c');
 const TAR = rgb('#8a857b');
+const ROOF_MEMBRANE = rgb('#464d56'); // recessed charcoal roof membrane (>22% luminance)
+const MECH_DARK = rgb('#3c444e'); // lifted dark steel mechanical louver tone (>22% luminance)
 const TILE = rgb('#bd6a46');
 const IRON = rgb('#4f5967');
 const STEEL_LT = rgb('#a5aeb9');
@@ -316,6 +318,55 @@ function doorGlow(f: Frame, face: Face, t: number, y: number, w: number, h: numb
   panel(f, face, t - w * 0.3, t + w * 0.3, y + h * 0.3, y + h * 0.88, dayGlass(GLASS, on), 0.0105, on ? 0.7 : 0, f.b.g);
 }
 
+/** Wide cantilevered timber eave soffit & fascia slab under a Prairie roof (near only). */
+function cantileverEaves(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, ov: number, timber: RGB, trim: RGB): void {
+  detail(f, () => {
+    f.rbox(f.b.s, u0 - ov, v0 - ov, u1 + ov, v1 + ov, y - 0.012, 0.009, timber, { top: trim });
+  });
+}
+
+/** Horizontal terracotta or stone spandrel moldings & window sill bands across floors (near only). */
+function spandrelMoldings(f: Frame, face: Face, rws: ReadonlyArray<{ y: number; h: number }>, col: RGB, tOff = 0, out = 0.0048): void {
+  detail(f, () => {
+    for (const r of rws) {
+      panel(f, face, tOff - face.half + 0.012, tOff + face.half - 0.012, r.y - 0.008, r.y - 0.002, col, out);
+    }
+  });
+}
+
+/** Ornate stone arched portal with paired pilasters, keystone hood and glazed fanlight (near only). */
+function ornateArchEntry(f: Frame, face: Face, t: number, y: number, w: number, h: number, doorCol: RGB, stoneCol: RGB, on: boolean, out = 0.0045): void {
+  detail(f, () => {
+    const pw = w * 0.16;
+    panel(f, face, t - w * 0.62, t + w * 0.62, y, y + h + 0.018, stoneCol, out);
+    panel(f, face, t - w * 0.62, t - w * 0.62 + pw, y, y + h + 0.014, shade(stoneCol, 1.08), out + 0.0025);
+    panel(f, face, t + w * 0.62 - pw, t + w * 0.62, y, y + h + 0.014, shade(stoneCol, 1.08), out + 0.0025);
+    panel(f, face, t - w * 0.42, t + w * 0.42, y, y + h * 0.72, doorCol, out + 0.0022);
+    panel(f, face, t - w * 0.36, t + w * 0.36, y + h * 0.74, y + h + 0.006, dayGlassTint(GLASS, WARM_LIT, on, 0.15), out + 0.0028, on ? 0.65 : 0, f.b.g);
+    panel(f, face, t - w * 0.68, t + w * 0.68, y + h + 0.018, y + h + 0.03, shade(stoneCol, 1.06), out + 0.003);
+    panel(f, face, t - 0.01, t + 0.01, y + h + 0.014, y + h + 0.036, shade(stoneCol, 1.12), out + 0.0045);
+  });
+}
+
+/** Inset dark roof membrane inside a parapet or roof rim. */
+function roofMembrane(f: Frame, cu: number, cv: number, hw: number, hd: number, y: number, col: RGB = ROOF_MEMBRANE): void {
+  if (hw > 0.04 && hd > 0.04) f.flat(f.b.s, cu - hw + 0.02, cv - hd + 0.02, cu + hw - 0.02, cv + hd - 0.02, y, col);
+}
+
+/** Modern glass tower recessed lobby curtain wall with slender mullions (dayGlassTint). */
+function podiumLobby(f: Frame, cu: number, cv: number, hw: number, hd: number, y0: number, h: number, glassCol: RGB, litCol: RGB, trimCol: RGB, on: boolean): void {
+  const gl = dayGlassTint(glassCol, litCol, on, 0.15);
+  f.box(f.b.g, cu, y0, cv, hw * 1.92, h, hd * 1.92, gl, { e: on ? 0.2 : 0 });
+  detail(f, () => {
+    const n = Math.max(3, Math.round((hw * 2) / 0.14));
+    for (let i = 0; i <= n; i++) {
+      const u = cu - hw * 0.88 + (hw * 1.76 * i) / n;
+      f.box(f.b.m, u, y0 + 0.002, cv + hd * 0.97 + 0.002, 0.008, h - 0.004, 0.008, trimCol);
+      f.box(f.b.m, u, y0 + 0.002, cv - hd * 0.97 - 0.002, 0.008, h - 0.004, 0.008, trimCol);
+    }
+  });
+}
+
 // ------------------------------------------------------------------ SMALL SHAPES
 
 /** Lean-to roof sloping along u: low edge at uLow, high edge at uHigh. */
@@ -381,12 +432,16 @@ export function buildChiPrairieHouse(lot: Lot): void {
   pitchedRoof(f, -hw, -hd, hw, hd, top, 0.07 * hl, wc(TILE), {
     kind: 'hip', overhang: 0.075, thickness: 0.016, trim: wc(LIME), chimney: { u: hw * 0.12, v: 0, col: wc(ROMAN), h: 0.11 },
   });
+  cantileverEaves(f, -hw, -hd, hw, hd, top, 0.085, wc(WOOD), wc(LIME));
   const wcu = hw * 0.55;
   const wcv = hd + D * 0.09;
   const whw = hw * 0.36;
   const whd = D * 0.1;
   const wtop = levels(f, rectAt(wcu, wcv, whw, whd), y0, 0.1, 1, wc(ROMAN), GLASS, m, 2, { topCol: wc(LIME) });
   pitchedRoof(f, wcu - whw, wcv - whd, wcu + whw, wcv + whd, wtop, 0.04, wc(TILE), { kind: 'hip', overhang: 0.05, trim: wc(LIME) });
+  cantileverEaves(f, wcu - whw, wcv - whd, wcu + whw, wcv + whd, wtop, 0.055, wc(WOOD), wc(LIME));
+  sillLine(f, front(hw, hd), y0 + h2 * 0.5 + 0.008, wc(LIME), 0.009, 0.008);
+  sillLine(f, right(hw, hd), y0 + h2 * 0.5 + 0.008, wc(LIME), 0.009, 0.008);
   if (m.boarded) return;
   door(f, front(hw, hd), -hw * 0.35, y0 + 0.034, 0.05, 0.062, wc(DOOR_RED), wc(LIME));
   doorGlow(f, front(hw, hd), -hw * 0.35, y0 + 0.034, 0.05, 0.062, on);
@@ -395,6 +450,8 @@ export function buildChiPrairieHouse(lot: Lot): void {
   }
   planter(f, -hu + 0.065, 0.04, hv - 0.0675, wc(LIME), LEAF, 0.03);
   planter(f, hu - 0.065, 0.04, hv - 0.0675, wc(LIME), LEAF, 0.03);
+  planter(f, -hw * 0.72, 0.012, hd + 0.036, wc(LIME), LEAF, 0.024);
+  planter(f, hw * 0.05, 0.012, hd + 0.036, wc(LIME), LEAF, 0.024);
   pad(f, -0.045, hd + 0.01, 0.045, hv - 0.075, wc(CONCRETE), 0.01, 0.006);
   lamp(f, 0.12, 0.01, hv - 0.068, on, 0.1);
 }
@@ -414,6 +471,9 @@ export function buildChiBrickBungalow(lot: Lot): void {
     kind: 'gable', ridgeU: true, overhang: 0.035, gableWall: brick, trim: wc(LIME), dormers: 1, lit: m.boarded ? 0 : lot.lit, seed: m.seed + 4,
     chimney: { u: hw * 0.5, v: -hd * 0.25, col: wc(BRICK_DK), h: 0.1 },
   });
+  cantileverEaves(f, -hw, -hd, hw, hd, top, 0.042, wc(WOOD), wc(LIME));
+  sillLine(f, front(hw, hd), y0 + 0.032, wc(LIME), 0.008, 0.01);
+  sillLine(f, right(hw, hd), y0 + 0.032, wc(LIME), 0.008, 0.01);
   if (m.boarded) return;
   const pu = -hw * 0.25;
   f.rbox(f.b.s, pu - 0.07, hd, pu + 0.07, hd + 0.09, y0, 0.03, wc(LIME), { top: wc(CONCRETE) });
@@ -421,6 +481,8 @@ export function buildChiBrickBungalow(lot: Lot): void {
   f.gable(f.b.s, pu, y0 + 0.088, hd + 0.045, 0.16, 0.1, 0.045, wc(SLATE), false, 0.01);
   door(f, front(hw, hd), pu, y0 + 0.03, 0.04, 0.06, wc(DOOR_GREEN), wc(LIME));
   doorGlow(f, front(hw, hd), pu, y0 + 0.03, 0.04, 0.06, on);
+  planter(f, pu + 0.12, 0.012, hd + 0.04, wc(LIME), LEAF, 0.024);
+  planter(f, -hu + 0.08, 0.012, hv - 0.095, wc(LIME), LEAF, 0.024);
   const wood = rgb('#ece8dc');
   for (const [a, b] of [[-hu + 0.05, -0.07], [0.07, hu - 0.05]]) f.rbox(f.b.s, a, hv - 0.07, b, hv - 0.062, 0.01, 0.026, wood);
   pad(f, -0.04, hd + 0.09, 0.04, hv - 0.07, wc(CONCRETE), 0.01, 0.006);
@@ -443,7 +505,8 @@ export function buildChiGreystoneTwoFlat(lot: Lot): void {
   const top = levels(f, rect(hw, hd), y1, h2, 2, stone, GLASS, m, 5, { topCol: roofCoat });
   const ct = cornice(f, -hw, -hd, hw, hd, top, wc(LIME), 0.022, 0.026);
   parapet(f, -hw, -hd, hw, hd, ct, 0.026, 0.018, wc(LIME));
-  f.flat(f.b.s, -hw + 0.018, -hd + 0.018, hw - 0.018, hd - 0.018, ct + 0.003, roofCoat);
+  roofMembrane(f, 0, 0, hw, hd, ct + 0.003);
+  roofKit(f, -hw * 0.45, -hd * 0.4, ct + 0.003, 0.85, 0);
   const bu = -hw * 0.4;
   const bw = hw * 0.5;
   const rws = rows(y1, h2, 2);
@@ -454,10 +517,10 @@ export function buildChiGreystoneTwoFlat(lot: Lot): void {
     f.box(f.b.g, bu, r.y + r.h * 0.05, hd + 0.0625, bw * 0.78, r.h * 0.9, 0.005, dayGlass(GLASS, on), { e: on ? 0.55 : 0 });
   }
   sillLine(f, front(hw, hd), y1 + h2 / 2 + 0.01, wc(LIME), 0.008, 0.01);
+  sillLine(f, right(hw, hd), y1 + h2 / 2 + 0.01, wc(LIME), 0.008, 0.01);
   f.box(f.b.s, hw * 0.4, ct + 0.003, -hd * 0.3, 0.12, 0.03, 0.09, wc(rgb('#8d8f95')), { top: wc(rgb('#9ea1a8')) });
   if (m.boarded) return;
-  door(f, front(hw, hd), hw * 0.5, y1 + 0.003, 0.05, 0.075, wc(DOOR_BLUE), wc(LIME), true);
-  doorGlow(f, front(hw, hd), hw * 0.5, y1 + 0.003, 0.05, 0.075, on);
+  ornateArchEntry(f, front(hw, hd), hw * 0.5, y1 + 0.003, 0.055, 0.075, wc(DOOR_BLUE), wc(LIME), on);
   stoop(f, hw * 0.5, hd + 0.0, 0.1, 3, 0.017, 0.03, wc(LIME), wc(CONCRETE));
   ironRail(f, -hw, hw * 0.5 - 0.07, hv - 0.06);
   ironRail(f, hw * 0.5 + 0.07, hw, hv - 0.06);
@@ -480,6 +543,7 @@ export function buildChiWorkersCottage(lot: Lot): void {
   pitchedRoof(f, -hw, -hd, hw, hd, top, 0.11 * hl, sh, {
     kind: 'gable', ridgeU: false, overhang: 0.03, gableWall: clap, trim: wc(LIME), chimney: { u: hw * 0.45, v: -hd * 0.3, col: wc(BRICK), h: 0.08 },
   });
+  cantileverEaves(f, -hw, -hd, hw, hd, top, 0.034, wc(WOOD), wc(LIME));
   // clapboard courses in the spandrel
   for (const face of [front(hw, hd), right(hw, hd)]) {
     for (let i = 0; i < 3; i++) panel(f, face, -face.half + 0.01, face.half - 0.01, y1 + 0.007 + i * 0.011, y1 + 0.01 + i * 0.011, shade(clap, 0.8), 0.0035);
@@ -548,6 +612,10 @@ export function buildChiMaxwellMarket(lot: Lot): void {
   });
   const pu = -hu + 0.1;
   f.box(f.b.m, pu, 0.01, hv - 0.1, 0.012, 0.3, 0.012, IRON);
+  detail(f, () => {
+    f.box(f.b.m, pu, 0.256, hv - 0.1, 0.128, 0.004, 0.018, IRON);
+    f.box(f.b.m, pu, 0.33, hv - 0.1, 0.128, 0.004, 0.018, IRON);
+  });
   f.box(on ? f.b.e : f.b.s, pu, 0.26, hv - 0.1, 0.12, 0.07, 0.014, on ? rgb('#ffb02e') : rgb('#c98d28'), { e: on ? 1.3 : 0 });
   lamp(f, hu - 0.06, 0.01, hv - 0.06, on, 0.12);
 }
@@ -561,8 +629,10 @@ export function buildChiWrigleyTavern(lot: Lot): void {
   const cu = -W * 0.06;
   const hw = W * 0.32;
   const hd = D * 0.3;
-  const top = levels(f, rectAt(cu, 0, hw, hd), y0, 0.26, 2, wc(BUFF), GLASS, m, 9, { topCol: wc(TAR) });
+  const top = levels(f, rectAt(cu, 0, hw, hd), y0, 0.26, 2, wc(BUFF), GLASS, m, 9, { topCol: wc(ROOF_MEMBRANE) });
   parapet(f, cu - hw, -hd, cu + hw, hd, top, 0.035, 0.02, wc(LIME));
+  roofMembrane(f, cu, 0, hw, hd, top + 0.003);
+  spandrelMoldings(f, { side: 0, plane: hd, half: hw }, rows(y0, 0.26, 2), wc(LIME), cu);
   const fr: Face = { side: 0, plane: hd, half: hw };
   const rt: Face = { side: 1, plane: cu + hw, half: hd };
   // bleachers
@@ -611,9 +681,11 @@ export function buildChiPullmanRowhouse(lot: Lot): void {
       kind: 'gable', ridgeU: false, overhang: 0.012, gableWall: brick, trim: wc(LIME), ridgeCap: true,
       chimney: { u: cu + (i % 2 === 0 ? 1 : -1) * uw * 0.28, v: -hd * 0.3, col: wc(BRICK_DK), h: 0.09 },
     });
+    sillLine(f, { side: 0, plane: hd, half: uw / 2 }, y0 + 0.09, wc(LIME), 0.008, 0.006);
     if (!m.boarded) {
       door(f, { side: 0, plane: hd, half: uw / 2 }, cu, y0 + 0.012, 0.04, 0.062, wc([DOOR_RED, DOOR_GREEN, DOOR_BLUE, DOOR_RED][i]), wc(LIME));
       stoop(f, cu, hd, 0.07, 2, 0.01, 0.024, wc(LIME), wc(CONCRETE));
+      if (i % 2 === 0) planter(f, cu - uw * 0.25, 0.012, hd + 0.03, wc(LIME), LEAF, 0.018);
     }
   }
   if (!m.boarded) lamp(f, lot.hu - 0.07, 0.01, lot.hv - 0.06, on, 0.11);
@@ -635,6 +707,8 @@ export function buildChiOakParkQueenAnne(lot: Lot): void {
   pitchedRoof(f, cu - hw, cv - hd, cu + hw, cv + hd, top, 0.15 * hl, roofC, {
     kind: 'hip', overhang: 0.03, trim: wc(LIME), chimney: { u: cu - hw * 0.3, v: cv, col: wc(BRICK), h: 0.1 },
   });
+  cantileverEaves(f, cu - hw, cv - hd, cu + hw, cv + hd, top, 0.038, wc(WOOD), wc(LIME));
+  sillLine(f, { side: 0, plane: cv + hd, half: hw }, y0 + 0.1 * hl, wc(LIME), 0.008, 0.008);
   const wu = cu - hw * 0.38;
   const wv = cv + hd;
   const wtop = levels(f, rectAt(wu, wv, hw * 0.42, D * 0.08), y0, 0.27 * hl, 3, body2, GLASS, m, 15, { masonry: false, topCol: body2 });
@@ -683,8 +757,12 @@ export function buildChiCourtyardApartments(lot: Lot): void {
   parapet(f, -hw, -hd, -hw + ww, hd, top, 0.03, 0.018, wc(LIME));
   parapet(f, hw - ww, -hd, hw, hd, top, 0.03, 0.018, wc(LIME));
   parapet(f, -hw + ww, -hd, hw - ww, -hd + wd, top, 0.03, 0.018, wc(LIME));
-  roofKit(f, -hw + ww / 2, -hd * 0.3, top, 1, 0);
-  roofKit(f, hw - ww / 2, hd * 0.2, top, 0.9, 0);
+  roofMembrane(f, -hw + ww / 2, 0, ww / 2, hd, top + 0.003);
+  roofMembrane(f, hw - ww / 2, 0, ww / 2, hd, top + 0.003);
+  roofMembrane(f, 0, -hd + wd / 2, hw - ww, wd / 2, top + 0.003);
+  spandrelMoldings(f, front(hw, hd), rows(y0, H, 3), wc(LIME));
+  roofKit(f, -hw + ww / 2, -hd * 0.3, top + 0.003, 1, 0);
+  roofKit(f, hw - ww / 2, hd * 0.2, top + 0.003, 0.9, 1);
   // court garden
   const cu0 = -hw + ww + 0.02;
   const cu1 = hw - ww - 0.02;
@@ -722,6 +800,8 @@ export function buildChiThreeFlat(lot: Lot): void {
     chimney: { u: -hw * 0.5, v: -hd * 0.3, col: wc(BRICK_DK), h: 0.09 },
   });
   const rws = rows(y1, H, 3);
+  spandrelMoldings(f, front(hw, hd), rws, wc(LIME));
+  spandrelMoldings(f, right(hw, hd), rws, wc(LIME));
   f.box(f.b.s, 0, y1, hd + 0.025, hw * 0.7, H + 0.03, 0.05, wc(LIME), { top: wc(LIME) });
   for (const r of rws) f.box(f.b.g, 0, r.y + r.h * 0.05, hd + 0.0525, hw * 0.56, r.h * 0.9, 0.005, dayGlass(GLASS, on), { e: on ? 0.55 : 0 });
   if (m.boarded) return;
@@ -773,6 +853,7 @@ export function buildChiLincolnParkWalkup(lot: Lot): void {
   // slate mansard storey instead of a flat tar roof
   mansard(f, -hw, -hd, hw, hd, ct, 0.1 * Math.min(1.1, hs), wc(rgb('#4b5a5c')), m.boarded ? 0 : lot.lit, m.seed + 24);
   const rws = rows(y1, H, 4);
+  spandrelMoldings(f, front(hw, hd), rws, wc(LIME));
   // three projecting brownstone bays, full height, each with a bracketed copper cap
   for (const t of [-hw * 0.6, 0, hw * 0.6]) {
     f.box(f.b.s, t, y1, hd + 0.03, hw * 0.3, H * 0.9, 0.06, brown, { top: brown });
@@ -803,15 +884,18 @@ export function buildChiLoftBlock(lot: Lot): void {
   const top = levels(f, rect(hw, hd), y0, H, 5, wall, GLASS_PALE, m, 25, { masonry: false, topCol: wc(TAR) });
   const ct = cornice(f, -hw, -hd, hw, hd, top, wc(shade(BUFF, 0.85)), 0.026, 0.028);
   parapet(f, -hw, -hd, hw, hd, ct, 0.022, 0.016, wc(shade(BUFF, 0.85)));
-  f.flat(f.b.s, -hw + 0.016, -hd + 0.016, hw - 0.016, hd - 0.016, ct + 0.003, wc(TAR));
+  roofMembrane(f, 0, 0, hw, hd, ct + 0.003);
   const rws = rows(y0, H, 5, false);
+  spandrelMoldings(f, front(hw, hd), rws, wc(LIME));
+  spandrelMoldings(f, right(hw, hd), rws, wc(LIME));
   chicagoWindows(f, front(hw, hd), rws, wc(rgb('#3d4650')));
   chicagoWindows(f, right(hw, hd), rws, wc(rgb('#3d4650')));
   // glass penthouse set back from the cornice
-  f.box(f.b.g, -hw * 0.3, ct + 0.003, -hd * 0.15, hw * 0.8, 0.07, hd * 0.9, dayGlass(GLASS, on), { e: on ? 0.5 : 0 });
+  f.box(f.b.g, -hw * 0.3, ct + 0.003, -hd * 0.15, hw * 0.8, 0.07, hd * 0.9, dayGlassTint(GLASS, WARM_LIT, on, 0.15), { e: on ? 0.5 : 0 });
   f.rbox(f.b.s, -hw * 0.7, -hd * 0.6, hw * 0.1, hd * 0.3, ct + 0.073, 0.008, wc(LIME));
   roofKit(f, hw * 0.5, -hd * 0.3, ct + 0.003, 1.35, 1);
   if (m.boarded) return;
+  ornateArchEntry(f, front(hw, hd), -hw * 0.2, y0 + 0.012, 0.06, 0.065, wc(IRON), wc(LIME), on);
   awning(f, 0, -hw * 0.5, hw * 0.1, hd, y0 + 0.085, 0.05, wc(IRON), 0.02);
   panel(f, front(hw, hd), -hw * 0.5, hw * 0.1, y0 + 0.012, y0 + 0.07, wc(rgb('#47505a')), 0.004);
   panel(f, right(hw, hd), -hd * 0.7, hd * 0.1, ct - 0.2, ct - 0.1, wc(rgb('#ebe4d2')), 0.004);
@@ -848,7 +932,7 @@ export function buildChiGoldCoastMansion(lot: Lot): void {
   const fr: Face = { side: 0, plane: cv + hd, half: hw };
   const px = hw * 0.35;
   f.rbox(f.b.s, px - 0.1, cv + hd, px + 0.1, cv + hd + 0.07, y0, 0.06, shade(stone, 1.1), { top: shade(stone, 1.1) });
-  door(f, fr, px, y0 + 0.06, 0.07, 0.085, wc(rgb('#3d2c22')), wc(LIME), true);
+  ornateArchEntry(f, fr, px, y0 + 0.06, 0.075, 0.085, wc(rgb('#584034')), wc(LIME), on);
   stoop(f, px, cv + hd + 0.07, 0.14, 2, 0.022, 0.03, wc(LIME), wc(CONCRETE));
   for (const [a, b] of [[-hu + 0.04, -0.12], [0.12, hu - 0.04]]) f.rbox(f.b.s, a, hv - 0.07, b, hv - 0.058, 0.01, 0.034, wc(LIME), { top: wc(LIME) });
   for (const s of [-1, 1]) block(f, s * 0.12, 0.01, hv - 0.064, 0.03, 0.07, 0.03, wc(LIME), wc(CONCRETE));
@@ -939,12 +1023,13 @@ export function buildChiJazzLounge(lot: Lot): void {
   const hd = D * 0.3;
   const H = 0.38 * Math.min(1.1, hs);
   const dark = wc(rgb('#626a78'));
-  const top = levels(f, rectAt(cu, 0, hw, hd), y0, H, 3, wc(rgb('#d6ccb2')), GLASS, m, 35, { masonry: true, topCol: wc(TAR) });
+  const top = levels(f, rectAt(cu, 0, hw, hd), y0, H, 3, wc(rgb('#d6ccb2')), GLASS, m, 35, { masonry: true, topCol: wc(ROOF_MEMBRANE) });
   f.rbox(f.b.s, cu - hw - 0.006, -hd - 0.006, cu + hw + 0.006, hd + 0.006, y0, 0.13, dark, { top: dark });
   for (let i = 0; i < 3; i++) {
     const k = 1 - i * 0.2;
     f.rbox(f.b.s, cu - hw * k, -hd * k, cu + hw * k, hd * k, top + i * 0.022, 0.022, wc(i % 2 === 0 ? LIME : GOLD), { top: wc(i % 2 === 0 ? LIME : GOLD) });
   }
+  roofMembrane(f, cu, 0, hw * 0.6, hd * 0.6, top + 0.068);
   const fr: Face = { side: 0, plane: hd, half: hw };
   for (let i = 0; i < 4; i++) {
     const t = cu - hw * 0.75 + i * hw * 0.5;
@@ -953,7 +1038,7 @@ export function buildChiJazzLounge(lot: Lot): void {
   roofKit(f, cu - hw * 0.5, -hd * 0.4, top + 0.066, 0.8, 0);
   if (m.boarded) return;
   f.rbox(f.b.s, cu - hw * 0.4, hd, cu + hw * 0.4, hd + 0.07, y0 + 0.11, 0.012, wc(GOLD), { top: wc(rgb('#f0d98a')) });
-  door(f, fr, cu, y0 + 0.012, 0.06, 0.09, wc(rgb('#3a2630')), wc(GOLD), false, 0.009);
+  door(f, fr, cu, y0 + 0.012, 0.06, 0.09, wc(rgb('#543a47')), wc(GOLD), false, 0.009);
   neon(f, fr, cu - hw * 0.35, cu + hw * 0.35, y0 + 0.124, y0 + 0.138, rgb('#ff5ab4'), on, 0.009, 1.4);
   bladeSign(f, { side: 1, plane: cu + hw, half: hd }, -hd * 0.8, y0 + 0.2, 0.2, rgb('#ff2fa0'), on, 0.05, 1.5);
   detail(f, () => {
@@ -976,12 +1061,14 @@ export function buildChiRelianceStore(lot: Lot): void {
   const y1 = y0 + base;
   const top = levels(f, rect(hw, hd), y1, H, 7, wc(TERRA), GLASS_PALE, m, 36, { masonry: false, topCol: wc(TAR) });
   const ct = cornice(f, -hw, -hd, hw, hd, top, wc(TERRA), 0.05, 0.022);
-  // roof deck: terracotta parapet around a dark tar roof, with a stair bulkhead and a tank
+  // roof deck: terracotta parapet around a recessed dark roof membrane, with a stair bulkhead and a tank
   parapet(f, -hw, -hd, hw, hd, ct, 0.03, 0.02, wc(TERRA));
-  f.flat(f.b.s, -hw + 0.02, -hd + 0.02, hw - 0.02, hd - 0.02, ct + 0.003, wc(rgb('#6d6a66')));
+  roofMembrane(f, 0, 0, hw, hd, ct + 0.003);
   f.box(f.b.s, -hw * 0.45, ct + 0.003, -hd * 0.2, 0.16, 0.05, 0.1, wc(TERRA), { top: wc(rgb('#8d8a84')) });
-  roofKit(f, hw * 0.4, -hd * 0.2, ct + 0.003, 0.9, 0);
+  roofKit(f, hw * 0.4, -hd * 0.2, ct + 0.003, 0.9, 1);
   const rws = rows(y1, H, 7, false);
+  spandrelMoldings(f, front(hw, hd), rws, wc(LIME));
+  spandrelMoldings(f, right(hw, hd), rws, wc(LIME));
   const nb = 3;
   // oriel bays: a terracotta frame with one pane per floor, divided by pier mullions (not one big lit slab)
   const paneE = on ? 0.14 : 0;
@@ -1006,7 +1093,7 @@ export function buildChiRelianceStore(lot: Lot): void {
   }
   if (m.boarded) return;
   for (const t of [-hw * 0.55, 0, hw * 0.55]) awningStripes(f, front(hw, hd), t - hw * 0.25, t + hw * 0.25, y0 + 0.085, wc(AWN[1]), wc(AWN[5]), 4, 0.045);
-  door(f, front(hw, hd), 0, y0 + 0.012, 0.06, 0.06, wc(IRON), wc(TERRA));
+  ornateArchEntry(f, front(hw, hd), 0, y0 + 0.012, 0.065, 0.065, wc(IRON), wc(TERRA), on);
   lamp(f, lot.hu - 0.07, 0.01, lot.hv - 0.06, on, 0.12);
 }
 
@@ -1024,8 +1111,12 @@ export function buildChiIronworkCornerStore(lot: Lot): void {
   const H = 0.4 * Math.min(1.1, hs);
   const top = levels(f, rect(hw, hd), y1, H, 4, wc(TERRA), GLASS_PALE, m, 37, { masonry: false, topCol: wc(TAR) });
   const ct = cornice(f, -hw, -hd, hw, hd, top, wc(TERRA), 0.03, 0.026);
-  void ct;
+  parapet(f, -hw, -hd, hw, hd, ct, 0.024, 0.016, wc(TERRA));
+  roofMembrane(f, 0, 0, hw, hd, ct + 0.003);
+  roofKit(f, -hw * 0.4, -hd * 0.3, ct + 0.003, 0.9, 1);
   const rws = rows(y1, H, 4, false);
+  spandrelMoldings(f, front(hw, hd), rws, wc(LIME));
+  spandrelMoldings(f, right(hw, hd), rws, wc(LIME));
   chicagoWindows(f, front(hw, hd), rws, wc(rgb('#8a9aa0')));
   chicagoWindows(f, right(hw, hd), rws, wc(rgb('#8a9aa0')));
   const r = Math.min(hw, hd) * 0.3;
@@ -1035,12 +1126,14 @@ export function buildChiIronworkCornerStore(lot: Lot): void {
   coneRoof(f, tu, tv, ttop, r * 0.95, 0.07, wc(COPPER), 12);
   if (m.boarded) return;
   const fr = front(hw, hd);
+  ornateArchEntry(f, fr, 0, y0 + 0.012, 0.06, 0.07, wc(IRON), wc(GOLD), on);
   for (let i = 0; i < 6; i++) {
     const t = -hw * 0.9 + i * hw * 0.28;
-    panel(f, fr, t, t + hw * 0.18, y0 + 0.02, y0 + 0.11, wc(rgb('#2c3d47')), 0.004);
+    if (Math.abs(t + hw * 0.09) < 0.045) continue;
+    panel(f, fr, t, t + hw * 0.18, y0 + 0.02, y0 + 0.11, wc(rgb('#3c4c57')), 0.004);
     panel(f, fr, t - 0.004, t + hw * 0.18 + 0.004, y0 + 0.11, y0 + 0.118, wc(GOLD), 0.0055);
   }
-  panel(f, right(hw, hd), -hd * 0.8, hd * 0.2, y0 + 0.02, y0 + 0.11, wc(rgb('#2c3d47')), 0.004);
+  panel(f, right(hw, hd), -hd * 0.8, hd * 0.2, y0 + 0.02, y0 + 0.11, wc(rgb('#3c4c57')), 0.004);
   lamp(f, lot.hu - 0.07, 0.01, lot.hv - 0.06, on, 0.12);
 }
 
@@ -1088,10 +1181,13 @@ export function buildChiLightCourtBank(lot: Lot): void {
   parapet(f, -hw, -hd, hw, -hd + t, top, 0.03, 0.016, wc(LIME));
   parapet(f, -hw, -hd + t, -hw + t, hd - t, top, 0.03, 0.016, wc(LIME));
   parapet(f, hw - t, -hd + t, hw, hd - t, top, 0.03, 0.016, wc(LIME));
+  roofMembrane(f, 0, hd - t / 2, hw, t / 2, top + 0.003);
+  roofKit(f, -hw * 0.65, -hd + t * 0.5, top + 0.003, 0.85, 1);
+  spandrelMoldings(f, front(hw, hd), rows(y1, H, 3), wc(LIME));
   if (m.boarded) return;
   const fr = front(hw, hd);
   arches(f, fr, { y: y0 + 0.02, h: base - 0.02 }, wc(LIME), 0.03, 1);
-  door(f, fr, 0, y0 + 0.012, 0.07, 0.07, wc(rgb('#7a5a2c')), wc(GOLD), true);
+  ornateArchEntry(f, fr, 0, y0 + 0.012, 0.075, 0.072, wc(rgb('#7a5a2c')), wc(GOLD), on);
   neon(f, fr, -0.1, 0.1, y1 + 0.004, y1 + 0.03, rgb('#f6c64a'), on, 0.006, 1.1);
   lamp(f, lot.hu - 0.07, 0.01, lot.hv - 0.06, on, 0.12);
   lamp(f, -lot.hu + 0.07, 0.01, lot.hv - 0.06, on, 0.12);
@@ -1125,14 +1221,21 @@ export function buildChiWillisTower(lot: Lot): void {
   const fl: Record<number, [number, number]> = { 50: [0.4, 5], 66: [0.58, 7], 90: [0.79, 9], 108: [1, 11] };
   const Hmax = 2.0 * hs;
   const dark = wc(rgb('#667587'));
+  podiumLobby(f, 0, 0, hw * 0.96, hw * 0.96, y0, 0.065, GLASS_DK, COOL_LIT, wc(STEEL_LT), on);
   grid.forEach((row, r) => row.forEach((k, c) => {
     const [frac, n] = fl[k];
     const cu = -hw + s * (c + 0.5);
     const cv = -hw + s * (r + 0.5);
     const h = Hmax * frac;
-    const top = levels(f, rectAt(cu, cv, s / 2 - 0.004, s / 2 - 0.004), y0, h, n, dark, GLASS_DK, m, 50 + r * 3 + c, { office: true, topCol: wc(rgb('#8f98a3')) });
-    if (h > 0.6) for (const t of [0.36, 0.7]) f.rbox(f.b.s, cu - s / 2 - 0.003, cv - s / 2 - 0.003, cu + s / 2 + 0.003, cv + s / 2 + 0.003, y0 + h * t, 0.04, wc(rgb('#1e2329')));
-    if (k === 108) mast(f, cu, cv, top, 0.16 + (c === 0 ? 0.04 : 0), on);
+    const top = levels(f, rectAt(cu, cv, s / 2 - 0.004, s / 2 - 0.004), y0, h, n, dark, GLASS_DK, m, 50 + r * 3 + c, { office: true, topCol: wc(ROOF_MEMBRANE) });
+    if (h > 0.6) for (const t of [0.36, 0.7]) {
+      f.rbox(f.b.s, cu - s / 2 - 0.003, cv - s / 2 - 0.003, cu + s / 2 + 0.003, cv + s / 2 + 0.003, y0 + h * t, 0.04, wc(MECH_DARK), { top: wc(STEEL_LT) });
+      detail(f, () => f.rbox(f.b.s, cu - s / 2 - 0.005, cv - s / 2 - 0.005, cu + s / 2 + 0.005, cv + s / 2 + 0.005, y0 + h * t - 0.005, 0.005, wc(STEEL_LT)));
+    }
+    detail(f, () => {
+      f.rbox(f.b.s, cu - s * 0.22, cv - s * 0.22, cu + s * 0.22, cv + s * 0.22, top, 0.016, wc(MECH_DARK), { top: wc(STEEL_LT) });
+    });
+    if (k === 108) mast(f, cu, cv, top + 0.016, 0.16 + (c === 0 ? 0.04 : 0), on);
   }));
 }
 
@@ -1144,10 +1247,11 @@ export function buildChiHancockCenter(lot: Lot): void {
   const hd = D * 0.2;
   const podium = 0.08;
   f.rbox(f.b.s, -hw * 1.5, -hd * 1.9, hw * 1.5, hd * 1.9, 0.012, podium, wc(LIME), { top: wc(LIME) });
+  podiumLobby(f, 0, 0, hw * 1.46, hd * 1.84, 0.018, podium - 0.012, GLASS_DK, COOL_LIT, wc(STEEL_LT), on);
   const y0 = 0.012 + podium + 0.002;
   const H = 1.9 * hs;
   const k1 = 0.64;
-  const top = levels(f, taper(hw, hd, 1, k1), y0, H, 16, wc(rgb('#454d59')), GLASS_DK, m, 60, { office: true, topCol: wc(rgb('#6f7782')) });
+  const top = levels(f, taper(hw, hd, 1, k1), y0, H, 16, wc(rgb('#454d59')), GLASS_DK, m, 60, { office: true, topCol: wc(ROOF_MEMBRANE) });
   const secs = 5;
   const o = 0.012;
   for (let i = 0; i < secs; i++) {
@@ -1157,7 +1261,7 @@ export function buildChiHancockCenter(lot: Lot): void {
     const kb = 1 + (k1 - 1) * t1;
     const ya = y0 + H * t0;
     const yb = y0 + H * t1;
-    f.rbox(f.b.s, -hw * kb - 0.008, -hd * kb - 0.008, hw * kb + 0.008, hd * kb + 0.008, yb - 0.012, 0.022, wc(rgb('#3a414b')));
+    f.rbox(f.b.s, -hw * kb - 0.008, -hd * kb - 0.008, hw * kb + 0.008, hd * kb + 0.008, yb - 0.012, 0.022, wc(MECH_DARK), { top: wc(STEEL_LT) });
     for (const sg of [-1, 1]) {
       emitStrut(f, f.b.s, [-sg * hw * ka, ya, hd * ka + o], [sg * hw * kb, yb, hd * kb + o], 0.01, wc(STEEL_LT));
       emitStrut(f, f.b.s, [-sg * hw * ka, ya, -hd * ka - o], [sg * hw * kb, yb, -hd * kb - o], 0.01, wc(STEEL_LT));
@@ -1165,8 +1269,11 @@ export function buildChiHancockCenter(lot: Lot): void {
       emitStrut(f, f.b.s, [-hw * ka - o, ya, -sg * hd * ka], [-hw * kb - o, yb, sg * hd * kb], 0.01, wc(STEEL_LT));
     }
   }
-  mast(f, -hw * 0.3, 0, top, 0.22, on);
-  mast(f, hw * 0.3, 0, top, 0.16, on);
+  detail(f, () => {
+    f.rbox(f.b.s, -hw * k1 * 0.6, -hd * k1 * 0.6, hw * k1 * 0.6, hd * k1 * 0.6, top, 0.02, wc(MECH_DARK), { top: wc(STEEL_LT) });
+  });
+  mast(f, -hw * 0.3, 0, top + 0.02, 0.22, on);
+  mast(f, hw * 0.3, 0, top + 0.02, 0.16, on);
 }
 
 // Aon Center (Standard Oil Building, 1973): a very tall, slender white tower with chamfered corners and a plain mechanical crown.
@@ -1179,11 +1286,12 @@ export function buildChiAonCenter(lot: Lot): void {
   const y0 = 0.012;
   const H = 2.0 * hs;
   const ch = Math.min(0.09, hw * 0.14);
-  const top = levels(f, () => chamferRing(hw, hd, ch), y0, H, 18, wc(rgb('#e8eaec')), GLASS, m, 70, { office: true, topCol: wc(rgb('#aab0b8')) });
+  const top = levels(f, () => chamferRing(hw, hd, ch), y0, H, 18, wc(rgb('#e8eaec')), GLASS, m, 70, { office: true, topCol: wc(ROOF_MEMBRANE) });
+  podiumLobby(f, 0, 0, hw * 0.88, hd * 0.88, y0, 0.07, GLASS, COOL_LIT, wc(STEEL_LT), on);
   // the four chamfers read as darker faces
   cornerPosts(f, hw, hd, ch, y0, y0 + H, wc(rgb('#c4c9cf')));
   penthouse(f, 0, 0, top, hw * 1.0, hd * 1.0, 0.07, wc(rgb('#d4d8dc')));
-  penthouse(f, hw * 0.2, -hd * 0.2, top + 0.07, hw * 0.4, hd * 0.4, 0.05, wc(rgb('#bfc5cb')));
+  penthouse(f, hw * 0.2, -hd * 0.2, top + 0.07, hw * 0.4, hd * 0.4, 0.05, wc(ROOF_MEMBRANE));
   detail(f, () => {
     for (const face of [front(hw, hd), right(hw, hd)]) {
       for (let i = 0; i < 6; i++) {
@@ -1204,8 +1312,10 @@ export function buildChiTribuneTower(lot: Lot): void {
   const y0 = 0.012;
   const stone = wc(rgb('#dfd5b6'));
   const H1 = 1.15 * hs;
-  const top1 = levels(f, rect(hw, hd), y0, H1, 12, stone, GLASS, m, 80, { topCol: stone });
+  const top1 = levels(f, rect(hw, hd), y0, H1, 12, stone, GLASS, m, 80, { topCol: wc(ROOF_MEMBRANE) });
   const rws = rows(y0, H1, 12);
+  spandrelMoldings(f, front(hw, hd), rws.slice(1, 11), wc(LIME));
+  ornateArchEntry(f, front(hw, hd), 0, y0 + 0.012, 0.08, 0.095, wc(rgb('#584034')), wc(LIME), on);
   arches(f, front(hw, hd), rws[11], wc(shade(LIME, 0.9)), 0.03);
   arches(f, right(hw, hd), rws[11], wc(shade(LIME, 0.9)), 0.03);
   const h2 = hw * 0.8;
@@ -1235,7 +1345,9 @@ export function buildChiWrigleyBuilding(lot: Lot): void {
   const hd = D * 0.24;
   const y0 = 0.012;
   const white = wc(rgb('#f3efe3'));
-  const base = levels(f, rect(hw, hd), y0, 0.3, 3, white, GLASS, m, 90, { topCol: white });
+  const base = levels(f, rect(hw, hd), y0, 0.3, 3, white, GLASS, m, 90, { topCol: wc(ROOF_MEMBRANE) });
+  spandrelMoldings(f, front(hw, hd), rows(y0, 0.3, 3), wc(TERRA));
+  ornateArchEntry(f, front(hw, hd), 0, y0 + 0.012, 0.08, 0.09, wc(rgb('#584034')), wc(LIME), on);
   const ua = -hw * 0.5;
   const ub = hw * 0.5;
   const wa = hw * 0.3;
@@ -1279,9 +1391,10 @@ export function buildChiBoardOfTrade(lot: Lot): void {
   const hd = D * 0.3;
   const y0 = 0.012;
   const stone = wc(rgb('#d9d0b6'));
-  const t1 = levels(f, rect(hw, hd), y0, 0.5 * hs, 5, stone, GLASS, m, 100, { topCol: stone });
+  const t1 = levels(f, rect(hw, hd), y0, 0.5 * hs, 5, stone, GLASS, m, 100, { topCol: wc(ROOF_MEMBRANE) });
+  spandrelMoldings(f, front(hw, hd), rows(y0, 0.5 * hs, 5), wc(LIME));
   belt(f, hw, hd, t1 - 0.03, wc(GOLD), 0.014, 0.008);
-  const t2 = levels(f, rect(hw * 0.7, hd * 0.7), t1 + 0.002, 0.46 * hs, 5, stone, GLASS, m, 101, { topCol: stone });
+  const t2 = levels(f, rect(hw * 0.7, hd * 0.7), t1 + 0.002, 0.46 * hs, 5, stone, GLASS, m, 101, { topCol: wc(ROOF_MEMBRANE) });
   belt(f, hw * 0.7, hd * 0.7, t2 - 0.03, wc(GOLD), 0.014, 0.008);
   const t3 = levels(f, rect(hw * 0.45, hd * 0.45), t2 + 0.002, 0.4 * hs, 4, stone, GLASS, m, 102, { topCol: stone });
   const py = 0.2;
@@ -1295,7 +1408,7 @@ export function buildChiBoardOfTrade(lot: Lot): void {
   f.dome(f.b.s, 0, sy + 0.13, 0, 0.014, wc(rgb('#dfe5ea')), 6, 2);
   emitSpireBeacon(f, 0, 0, sy + 0.15, 0.01, 0.04, on, RED_BEACON);
   if (!m.boarded) {
-    door(f, front(hw, hd), 0, y0 + 0.012, 0.08, 0.1, wc(rgb('#6b5328')), wc(GOLD), true);
+    ornateArchEntry(f, front(hw, hd), 0, y0 + 0.012, 0.085, 0.1, wc(rgb('#6b5328')), wc(GOLD), on);
     for (const s of [-1, 1]) f.box(f.b.s, s * hw * 0.5, y0, hd + 0.02, 0.05, 0.14, 0.04, wc(LIME), { top: wc(GOLD) });
   }
 }
@@ -1309,7 +1422,9 @@ export function buildChiCarbideCarbon(lot: Lot): void {
   const y0 = 0.012;
   const green = wc(TERRA_GREEN);
   const gold = wc(GOLD);
-  const t1 = levels(f, rect(hw, hd), y0, 0.78 * hs, 8, green, GLASS, m, 110, { topCol: green });
+  const t1 = levels(f, rect(hw, hd), y0, 0.78 * hs, 8, green, GLASS, m, 110, { topCol: wc(ROOF_MEMBRANE) });
+  spandrelMoldings(f, front(hw, hd), rows(y0, 0.78 * hs, 8), gold);
+  ornateArchEntry(f, front(hw, hd), 0, y0 + 0.012, 0.075, 0.085, wc(IRON), gold, on);
   belt(f, hw, hd, t1 - 0.025, gold, 0.012, 0.006);
   const t2 = levels(f, rect(hw * 0.76, hd * 0.76), t1 + 0.002, 0.6 * hs, 6, green, GLASS, m, 111, { topCol: green });
   belt(f, hw * 0.76, hd * 0.76, t2 - 0.025, gold, 0.012, 0.006);
@@ -1330,8 +1445,9 @@ export function buildChi311Wacker(lot: Lot): void {
   const hd = D * 0.3;
   const y0 = 0.012;
   const gr = wc(rgb('#d6d1c4'));
-  const t1 = levels(f, rect(hw, hd), y0, 1.08 * hs, 13, gr, GLASS, m, 120, { office: true, topCol: gr });
-  const t2 = levels(f, rect(hw * 0.82, hd * 0.82), t1 + 0.002, 0.3 * hs, 3, gr, GLASS, m, 121, { office: true, topCol: gr });
+  const t1 = levels(f, rect(hw, hd), y0, 1.08 * hs, 13, gr, GLASS, m, 120, { office: true, topCol: wc(ROOF_MEMBRANE) });
+  podiumLobby(f, 0, 0, hw * 0.96, hd * 0.96, y0, 0.085, GLASS_PALE, WARM_LIT, wc(LIME), on);
+  const t2 = levels(f, rect(hw * 0.82, hd * 0.82), t1 + 0.002, 0.3 * hs, 3, gr, GLASS, m, 121, { office: true, topCol: wc(ROOF_MEMBRANE) });
   const t3 = levels(f, rect(hw * 0.62, hd * 0.62), t2 + 0.002, 0.2 * hs, 2, gr, GLASS, m, 122, { office: true, topCol: wc(rgb('#e4e0d4')) });
   const r = Math.min(hw, hd) * 0.5;
   const ring = regularRing(16, r, r, 0);
@@ -1353,8 +1469,9 @@ export function buildChiTwoPrudential(lot: Lot): void {
   const hd = D * 0.24;
   const y0 = 0.012;
   const gr = wc(rgb('#cbc5b8'));
-  const t1 = levels(f, rect(hw, hd), y0, 1.15 * hs, 14, gr, GLASS, m, 130, { office: true, topCol: gr });
-  const t2 = levels(f, rect(hw * 0.84, hd * 0.84), t1 + 0.002, 0.18 * hs, 2, gr, GLASS, m, 131, { office: true, topCol: gr });
+  const t1 = levels(f, rect(hw, hd), y0, 1.15 * hs, 14, gr, GLASS, m, 130, { office: true, topCol: wc(ROOF_MEMBRANE) });
+  podiumLobby(f, 0, 0, hw * 0.96, hd * 0.96, y0, 0.08, GLASS_PALE, COOL_LIT, wc(STEEL_LT), on);
+  const t2 = levels(f, rect(hw * 0.84, hd * 0.84), t1 + 0.002, 0.18 * hs, 2, gr, GLASS, m, 131, { office: true, topCol: wc(ROOF_MEMBRANE) });
   const t3 = levels(f, rect(hw * 0.62, hd * 0.62), t2 + 0.002, 0.14 * hs, 2, gr, GLASS, m, 132, { office: true, topCol: gr });
   const r = Math.min(hw, hd) * 0.42;
   const t4 = levels(f, () => regularRing(8, r, r, Math.PI / 8), t3 + 0.002, 0.14, 2, wc(rgb('#dfe3e6')), GLASS_PALE, m, 133, { office: true, topCol: wc(rgb('#dfe3e6')) });
@@ -1374,8 +1491,9 @@ export function buildChiMonadnock(lot: Lot): void {
   const H = 1.1 * hs;
   f.rbox(f.b.s, -hw - 0.016, -hd - 0.016, hw + 0.016, hd + 0.016, y0, 0.07, wc(shade(rgb('#b0705a'), 0.85)), { top: wc(shade(rgb('#b0705a'), 0.85)) });
   const y1 = y0 + 0.07;
-  const top = levels(f, rect(hw, hd), y1, H, 13, brick, GLASS, m, 140, { topCol: wc(TAR) });
+  const top = levels(f, rect(hw, hd), y1, H, 13, brick, GLASS, m, 140, { topCol: wc(ROOF_MEMBRANE) });
   const rws = rows(y1, H, 13);
+  spandrelMoldings(f, front(hw, hd), rws.slice(1), wc(shade(brick, 0.88)));
   for (const t of [-hw * 0.6, 0, hw * 0.6]) {
     f.box(f.b.s, t, y1 + rws[1].y - y1, hd + 0.018, hw * 0.34, rws[12].y + rws[12].h - rws[1].y, 0.036, brick, { top: brick });
     // discrete panes per floor (three sashes between mullions) instead of one continuous lit bar
@@ -1385,11 +1503,11 @@ export function buildChiMonadnock(lot: Lot): void {
   }
   const flare = emitLoft;
   flare(f, f.b.s, rectRing(-hw, -hd, hw, hd), rectRing(-hw - 0.03, -hd - 0.03, hw + 0.03, hd + 0.03), top, top + 0.05, brick, wc(brick), 0, false);
-  f.rbox(f.b.s, -hw - 0.03, -hd - 0.03, hw + 0.03, hd + 0.03, top + 0.05, 0.016, wc(shade(rgb('#b0705a'), 1.15)), { top: wc(TAR) });
-  roofKit(f, hw * 0.5, 0, top + 0.066, 1.1, 0);
+  f.rbox(f.b.s, -hw - 0.03, -hd - 0.03, hw + 0.03, hd + 0.03, top + 0.05, 0.016, wc(shade(rgb('#b0705a'), 1.15)), { top: wc(ROOF_MEMBRANE) });
+  roofKit(f, hw * 0.5, 0, top + 0.066, 1.1, 1);
   if (!m.boarded) {
     elTrack(f, -hv + 0.1, hv - 0.1, hu - 0.09, 0.26, true, on, true);
-    door(f, front(hw, hd), 0, y1 + 0.004, 0.07, 0.1, wc(rgb('#3e2a22')), wc(LIME), true);
+    ornateArchEntry(f, front(hw, hd), 0, y1 + 0.004, 0.075, 0.095, wc(rgb('#5a3f34')), wc(LIME), on);
   }
 }
 
@@ -1431,12 +1549,13 @@ export function buildChiAquaTower(lot: Lot): void {
   const pw = W * 0.36;
   const pd = D * 0.38;
   f.rbox(f.b.s, -pw, -pd, pw, pd, y0, 0.07, wc(LIME), { top: wc(rgb('#76b05a')) });
+  podiumLobby(f, 0, 0, pw * 0.94, pd * 0.94, y0, 0.062, GLASS_PALE, COOL_LIT, wc(STEEL_LT), on);
   parapet(f, -pw, -pd, pw, pd, y0 + 0.07, 0.022, 0.016, wc(rgb('#f2f0e8')));
   const ys = y0 + 0.075;
   const H = 1.7 * hs;
   const n = 15;
   const wall = wc(rgb('#f1f2f0'));
-  const top = levels(f, rect(hw, hd), ys, H, n, wall, GLASS, m, 150, { topCol: wc(rgb('#76b05a')) });
+  const top = levels(f, rect(hw, hd), ys, H, n, wall, GLASS, m, 150, { topCol: wc(ROOF_MEMBRANE) });
   const fh = H / n;
   for (let k = 1; k < n; k++) {
     const ring = waveRing(hw + 0.004, hd + 0.004, 0.06, k * 1.7 + lot.tx);
@@ -1493,6 +1612,7 @@ export function buildChiMarinaCity(lot: Lot): void {
     if (idx === 0) mast(f, cu, cv, top + 0.06, 0.08, on);
   });
   pad(f, -W * 0.44, hv - 0.34, W * 0.44, hv - 0.1, wc(rgb('#3f7fa8')), 0.01, 0.006);
+  f.box(f.b.g, 0, y0, -D * 0.04, W * 0.3, 0.065, D * 0.2, dayGlassTint(GLASS, WARM_LIT, on, 0.15), { e: on ? 0.2 : 0 });
   if (!m.boarded) detail(f, () => {
     for (const u of [-W * 0.2, W * 0.15]) f.box(f.b.s, u, 0.016, hv - 0.22, 0.09, 0.016, 0.034, rgb('#f2f0e8'), { top: rgb('#d94a3e') });
   });
@@ -1526,10 +1646,11 @@ export function buildChiLakePointTower(lot: Lot): void {
   const y0 = 0.012;
   const pr = yRing(R * 1.15, w * 1.25, Math.PI / 2);
   emitLoft(f, f.b.s, pr, pr, y0, y0 + 0.07, wc(LIME), wc(rgb('#79b25c')), 0, true);
+  podiumLobby(f, 0, 0, R * 0.9, R * 0.9, y0, 0.062, BRONZE_GL, WARM_LIT, wc(IRON), on);
   const ys = y0 + 0.072;
   const H = 1.5 * hs;
   const ring = yRing(R, w, Math.PI / 2);
-  const top = levels(f, () => ring, ys, H, 14, wc(rgb('#b3a58a')), BRONZE_GL, m, 170, { topCol: wc(rgb('#8f8a80')) });
+  const top = levels(f, () => ring, ys, H, 14, wc(rgb('#b3a58a')), BRONZE_GL, m, 170, { topCol: wc(ROOF_MEMBRANE) });
   const c = Math.min(W, D) * 0.1;
   penthouse(f, 0, 0, top, c, c, 0.07, wc(rgb('#a39c8e')));
   mast(f, 0, 0, top + 0.07, 0.08, on);
@@ -1562,10 +1683,11 @@ export function buildChiLakeShoreDrive(lot: Lot): void {
       f.box(f.b.s, u, y0, cv + sd - 0.02, 0.016, lift, 0.016, steel);
       f.box(f.b.s, u, y0, cv - sd + 0.02, 0.016, lift, 0.016, steel);
     }
-    f.box(f.b.g, cu, y0, cv, sw * 2 - 0.06, lift * 0.95, sd * 2 - 0.08, dayGlass(GLASS, on), { e: on ? 0.5 : 0 });
+    f.box(f.b.g, cu, y0, cv, sw * 2 - 0.06, lift * 0.95, sd * 2 - 0.08, dayGlassTint(GLASS, COOL_LIT, on, 0.15), { e: on ? 0.5 : 0 });
     parapet(f, cu - sw, cv - sd, cu + sw, cv + sd, top, 0.02, 0.014, wc(rgb('#7b828c')));
-    if (k === 0) roofKit(f, cu + sw * 0.4, cv, top, 1, 0);
-    else penthouse(f, cu, cv, top, 0.12, 0.2, 0.06, wc(rgb('#7b828c')));
+    roofMembrane(f, cu, cv, sw, sd, top + 0.003);
+    if (k === 0) roofKit(f, cu + sw * 0.4, cv, top + 0.003, 1, 0);
+    else penthouse(f, cu, cv, top + 0.003, 0.12, 0.2, 0.06, wc(rgb('#7b828c')));
   }
 }
 
@@ -1578,14 +1700,17 @@ export function buildChiMerchandiseMart(lot: Lot): void {
   const hd = D * 0.28;
   const y0 = 0.012;
   const stone = wc(rgb('#d9ceb2'));
-  const t1 = levels(f, rect(hw, hd), y0, 0.9 * hs, 8, stone, GLASS, m, 190, { topCol: wc(TAR) });
+  const t1 = levels(f, rect(hw, hd), y0, 0.9 * hs, 8, stone, GLASS, m, 190, { topCol: wc(ROOF_MEMBRANE) });
   parapet(f, -hw, -hd, hw, hd, t1, 0.028, 0.018, wc(LIME));
+  roofMembrane(f, 0, 0, hw, hd, t1 + 0.003);
+  spandrelMoldings(f, front(hw, hd), rows(y0, 0.9 * hs, 8), wc(LIME));
   const t2 = levels(f, rect(hw * 0.34, hd * 0.7), t1 + 0.002, 0.5 * hs, 5, stone, GLASS, m, 191, { topCol: stone });
   const t3 = levels(f, rect(hw * 0.2, hd * 0.45), t2 + 0.002, 0.24 * hs, 3, stone, GLASS, m, 192, { topCol: stone });
   f.rbox(f.b.s, -hw * 0.14, -hd * 0.3, hw * 0.14, hd * 0.3, t3 + 0.002, 0.05, wc(GOLD), { top: wc(GOLD) });
   mast(f, 0, 0, t3 + 0.052, 0.1, on, GOLD);
-  roofKit(f, hw * 0.7, 0, t1 + 0.003, 1.2, 0);
+  roofKit(f, hw * 0.7, 0, t1 + 0.003, 1.2, 1);
   if (m.boarded) return;
+  ornateArchEntry(f, front(hw, hd), 0, y0 + 0.012, 0.08, 0.09, wc(IRON), wc(GOLD), on);
   for (let i = 0; i < 6; i++) f.box(f.b.s, -hw * 0.75 + i * hw * 0.3, y0, hd + 0.016, 0.034, 0.22, 0.03, wc(LIME), { top: wc(LIME) });
   f.rbox(f.b.s, -hw * 0.9, hd, hw * 0.9, hd + 0.03, y0 + 0.22, 0.02, wc(GOLD));
   elTrack(f, -hu + 0.1, hu - 0.1, hv - 0.075, 0.2, false, on, true);
@@ -1599,8 +1724,9 @@ export function buildChiColonnadeBank(lot: Lot): void {
   const hd = D * 0.3;
   const y0 = 0.012;
   const stone = wc(rgb('#dad2ba'));
-  const t1 = levels(f, rect(hw, hd), y0, 0.38 * hs, 3, stone, GLASS, m, 200, { topCol: stone });
-  const t2 = levels(f, rect(hw * 0.68, hd * 0.68), t1 + 0.002, 0.95 * hs, 9, stone, GLASS, m, 201, { topCol: stone });
+  const t1 = levels(f, rect(hw, hd), y0, 0.38 * hs, 3, stone, GLASS, m, 200, { topCol: wc(ROOF_MEMBRANE) });
+  spandrelMoldings(f, front(hw, hd), rows(y0, 0.38 * hs, 3), wc(LIME));
+  const t2 = levels(f, rect(hw * 0.68, hd * 0.68), t1 + 0.002, 0.95 * hs, 9, stone, GLASS, m, 201, { topCol: wc(ROOF_MEMBRANE) });
   const t3 = levels(f, rect(hw * 0.5, hd * 0.5), t2 + 0.002, 0.2 * hs, 2, stone, GLASS, m, 202, { topCol: wc(COPPER) });
   const pb = rectRing(-hw * 0.5, -hd * 0.5, hw * 0.5, hd * 0.5);
   const pt = rectRing(-0.025, -0.025, 0.025, 0.025);
@@ -1617,7 +1743,7 @@ export function buildChiColonnadeBank(lot: Lot): void {
   f.rbox(f.b.s, -hw * 0.9, hd + 0.0, hw * 0.9, hd + 0.08, ey, 0.03, wc(LIME), { top: wc(LIME) });
   f.gable(f.b.s, 0, ey + 0.03, hd + 0.04, hw * 1.8, 0.08, 0.07, wc(rgb('#cfc7ae')), false, 0.004);
   f.rbox(f.b.s, -hw * 0.9, hd, hw * 0.9, hd + 0.08, y0, 0.02, wc(LIME), { top: wc(CONCRETE) });
-  if (!m.boarded) door(f, front(hw, hd), 0, y0 + 0.01, 0.08, 0.12, wc(rgb('#6b5328')), wc(GOLD), true);
+  if (!m.boarded) ornateArchEntry(f, front(hw, hd), 0, y0 + 0.01, 0.085, 0.12, wc(rgb('#6b5328')), wc(GOLD), on);
 }
 
 // ------------------------------------------------------------------ REGISTRY

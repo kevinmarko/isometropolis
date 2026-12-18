@@ -184,11 +184,12 @@ function lobby(c: C, v: number, halfW: number, y: number, h: number, canopyHex =
   f.face(f.b.g, 0, v, 0, 1, -halfW, halfW, y + 0.004, y + h, glassOf(c, glassHex, WARM_LIT), c.on ? GLOW : 0, 0.008);
   f.rbox(f.b.m, -halfW - 0.02, v + 0.004, halfW + 0.02, v + 0.075, y + h, 0.011, col(c, canopyHex));
   detail(f, () => {
+    f.rbox(f.b.m, -halfW - 0.022, v + 0.068, halfW + 0.022, v + 0.077, y + h + 0.003, 0.005, col(c, '#eceee8'));
     for (const t of [-halfW, 0, halfW]) f.box(f.b.m, t, y + 0.004, v + 0.012, 0.006, h - 0.004, 0.0065, col(c, '#4c535b'));
   });
 }
 
-/** Flat-roof crown dressing: perimeter parapet, optional plant room, rooftop units. Returns the plant-room top y. */
+/** Flat-roof crown dressing: perimeter parapet, recessed dark roof membrane, articulated plant penthouse, cooling tower & units. */
 function roofPlant(
   c: C,
   u0: number,
@@ -200,19 +201,33 @@ function roofPlant(
 ): number {
   const { f } = c;
   const w = u1 - u0, d = v1 - v0;
-  if (!o.noParapet && w > 0.18 && d > 0.18) parapet(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, y, 0.02, 0.014, col(c, o.par ?? '#e8e6e0'));
+  if (!o.noParapet && w > 0.18 && d > 0.18) {
+    parapet(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, y, 0.02, 0.014, col(c, o.par ?? '#e8e6e0'));
+    f.flat(f.b.s, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, y + 0.0025, col(c, '#464d56'));
+  }
   const ph = o.plantH ?? 0.06;
   let top = y;
   if (w > 0.26 && d > 0.26) {
     const pw = w * 0.26, pd = d * 0.22;
     const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2 - d * 0.1;
-    f.rbox(f.b.s, cu - pw, cv - pd, cu + pw, cv + pd, y, ph, col(c, o.plant ?? '#aeb4ba'), { top: col(c, '#d4d8dc') });
-    top = y + ph;
+    f.rbox(f.b.s, cu - pw, cv - pd, cu + pw, cv + pd, y + 0.0025, ph, col(c, o.plant ?? '#aeb4ba'), { top: col(c, '#d4d8dc') });
+    f.rbox(f.b.s, cu - pw * 0.6, cv - pd * 0.6, cu + pw * 0.6, cv + pd * 0.6, y + 0.0025 + ph, 0.018, col(c, '#c4c9ce'), { top: col(c, '#e4e7ea') });
+    detail(f, () => {
+      for (let i = 0; i < 3; i++) {
+        const ly = y + 0.014 + i * (ph * 0.24);
+        if (ly + 0.006 < y + ph) f.face(f.b.m, cu, cv + pd, 0, 1, -pw * 0.72, pw * 0.72, ly, ly + 0.005, col(c, '#5c646d'), 0, 0.003);
+      }
+      if (w > 0.36 && d > 0.32) {
+        const ctu = u0 + w * 0.22, ctv = v0 + d * 0.28;
+        f.cyl(f.b.s, ctu, y + 0.0025, ctv, 0.032, 0.036, col(c, '#c4c8cb'), 8, 0.032, col(c, '#4c535b'));
+      }
+    });
+    top = y + 0.0025 + ph;
   }
   const n = o.units ?? 2;
   for (let i = 0; i < n; i++) {
     const uu = u0 + w * (0.2 + 0.6 * ((i + 0.5) / n));
-    hvac(f, uu, v0 + d * 0.78, y, Math.min(0.09, w * 0.14), Math.min(0.07, d * 0.1), 0.034 + 0.008 * (i % 2), col(c, '#c4c8cb'));
+    hvac(f, uu, v0 + d * 0.78, y + 0.0025, Math.min(0.09, w * 0.14), Math.min(0.07, d * 0.1), 0.034 + 0.008 * (i % 2), col(c, '#c4c8cb'));
   }
   return top;
 }
@@ -430,6 +445,9 @@ function buildZigZagGlass(lot: Lot): void {
   }
   roofPlant(c, prev[0], prev[1], prev[2], prev[3], y, { par: '#f4f4f0', units: 3 });
   beaconAt(c, prev[0] + 0.08, prev[1] + 0.08, y + 0.02);
+  detail(c.f, () => {
+    for (const s of [-1, 1]) c.f.cyl(c.f.b.m, s * (pw * 0.45), Y0, pd + 0.09, 0.008, 0.032, col(c, '#5c646d'), 6);
+  });
 }
 
 /** 4. Twisting tower: a square floor plate that rotates and tapers as it climbs, on a round glazed podium. */
@@ -440,6 +458,7 @@ function buildTwistingTower(lot: Lot): void {
   const rp = Math.min(hw0 * 1.38, c.a - 0.05);
   plaza(c, [-rp, -rp, rp, rp], '#c2c6c8', { conifer: true });
   const podTop = shaft(c, () => regularRing(16, rp, rp), Y0, 0.2, '#e2e6e9', '#6aa2c0', { seed: 3 });
+  lobby(c, rp, 0.11, Y0 + 0.002, 0.13, '#dfe4e7');
   f.cyl(f.b.s, 0, podTop, 0, rp * 0.97, 0.008, col(c, '#f0f1ee'), 16);
   const n = floorsOf(c, 15, 10);
   const H = n * 0.1;
@@ -450,6 +469,9 @@ function buildTwistingTower(lot: Lot): void {
   f.cyl(f.b.s, 0, top, 0, hw1 * 0.74, 0.012, col(c, '#cfd4d8'), 8);
   roofPlant(c, -hw1 * 0.6, -hw1 * 0.6, hw1 * 0.6, hw1 * 0.6, top + 0.012, { noParapet: true, units: 1, plantH: 0.04 });
   beaconAt(c, 0, 0, top + 0.05, 0.08);
+  detail(f, () => {
+    f.cyl(f.b.m, 0.05, top + 0.012, -0.05, 0.022, 0.028, col(c, '#b4bac0'), 8, 0.022, col(c, '#4c535b'));
+  });
 }
 
 /** 5. Hex-grid facade: a six-sided glass tower wrapped in a honeycomb steel diagrid, with a stepped crown. */
@@ -529,7 +551,11 @@ function buildSlopedTopTower(lot: Lot): void {
   if (c.on) f.rbox(f.b.e, -hw, -hd - 0.014, hw, -hd, top + hb - 0.006, 0.014, rgb('#d6f1ff'), { e: ACCENT });
   else f.rbox(f.b.m, -hw, -hd - 0.014, hw, -hd, top + hb - 0.006, 0.014, col(c, '#f1f3f4'));
   parapet(f, -podW, -podD, podW, podD, podTop, 0.02, 0.014, col(c, '#e9e6dd'));
-  for (const hu2 of [-0.5, 0.5]) hvac(f, hu2 * podW, (hd + podD) / 2, podTop, 0.09, 0.05, 0.04);
+  f.flat(f.b.s, -podW + 0.02, -podD + 0.02, podW - 0.02, podD - 0.02, podTop + 0.0025, col(c, '#464d56'));
+  for (const hu2 of [-0.5, 0.5]) hvac(f, hu2 * podW, (hd + podD) / 2, podTop + 0.0025, 0.09, 0.05, 0.04);
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * (podW * 0.65), podTop + 0.0025, (hd + podD) * 0.45, 0.026, 0.032, col(c, '#c4c8cb'), 8, 0.026, col(c, '#4c535b'));
+  });
   beaconAt(c, 0, -hd + 0.02, top + hb + 0.01, 0.07);
 }
 
@@ -616,6 +642,9 @@ function buildCrossBracedTower(lot: Lot): void {
   roofPlant(c, -hw, -hd, hw, hd, top, { par: '#e9ece8', units: 2 });
   f.cyl(f.b.m, 0, top, 0, 0.006, 0.17, col(c, '#d8dcdf'), 5, 0.003);
   beaconAt(c, 0, 0, top + 0.17, 0.02);
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * (hw * 0.6), Y0, pd + 0.085, 0.007, 0.03, col(c, '#5c646d'), 6);
+  });
 }
 
 /** 9. Brick-and-timber creative office: a converted brick loft with a timber-clad attic floor, boiler chimney and beer-garden yard. */
@@ -684,6 +713,9 @@ function buildBridgeTwinTowers(lot: Lot): void {
   f.box(f.b.s, off, topB + 0.016, 0, hwT * 0.36, 0.004, hwT * 0.1, col(c, '#d63a30'));
   beaconAt(c, -off, 0, topA + 0.05, 0.08);
   if (c.on) for (const [du, dv] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) f.box(f.b.e, off + du * hwT * 0.9, topB + 0.012, dv * hwT * 0.9, 0.012, 0.01, 0.012, rgb('#ffd27a'), { e: ACCENT });
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * (pu * 0.6), Y0, pv + 0.085, 0.007, 0.03, col(c, '#5c646d'), 6);
+  });
 }
 
 /** 11. Tapered obelisk: a stone-clad office shaft narrowing to a pyramidion, standing in a reflecting-pool forecourt. */
@@ -710,11 +742,15 @@ function buildTaperedObelisk(lot: Lot): void {
   oq(f, f.b.s, [P0, P3, A], [-1, 1, 0], shade(stone, 0.9));
   if (c.on) f.cyl(f.b.e, 0, top + apex - 0.02, 0, 0.012, 0.05, rgb('#ffe9a8'), 6, 0.004, undefined, ACCENT);
   else f.cyl(f.b.m, 0, top + apex - 0.02, 0, 0.012, 0.05, col(c, '#cdb26a'), 6, 0.004);
-  // twin reflecting pools flanking the approach
+  // twin reflecting pools flanking the approach + lobby canopy
+  lobby(c, hw0 * 1.15, 0.1, Y0 + 0.048, 0.11, '#cfc8b6');
   const px = Math.min(hw0 * 1.2, c.hu - 0.18);
   if (c.hv - hw0 * 1.5 > 0.2) {
     for (const s of [-1, 1]) pool(c, s * px - 0.05, hw0 * 1.1, s * px + 0.05, c.hv - 0.14, Y0, '#62b0cc');
   }
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.15, Y0 + 0.048, hw0 * 1.28, 0.008, 0.034, col(c, '#9a9382'), 6);
+  });
 }
 
 /** Rounded-end ring: a stadium outline (decreasing-theta winding), `n` segments per cap. */
@@ -754,11 +790,14 @@ function buildStreamlineOffice(lot: Lot): void {
   f.cyl(f.b.m, hu * 0.0 + 0.07, Y0, hd + 0.1, 0.006, 0.11, col(c, '#8d949a'), 5);
   f.cyl(f.b.m, -0.07, Y0, hd + 0.1, 0.006, 0.11, col(c, '#8d949a'), 5);
   roofPlant(c, -hw * 0.5, -hd * 0.5, hw * 0.5, hd * 0.5, upper, { par: '#f6f1e5', units: 2, noParapet: true });
-  // vertical neon blade sign standing at the +u end
+  // vertical architectural pylon light stripe standing at the +u end
   const sx = hw + 0.035;
   f.rbox(f.b.s, sx - 0.012, -0.014, sx + 0.012, 0.014, Y0, H + 0.04, col(c, '#f5f0e4'));
-  if (c.on) f.rbox(f.b.e, sx - 0.0045, 0.014, sx + 0.0045, 0.0205, Y0 + 0.12, H - 0.16, rgb('#ff6a4a'), { e: 1.3 });
+  if (c.on) f.rbox(f.b.e, sx - 0.0045, 0.014, sx + 0.0045, 0.0205, Y0 + 0.12, H - 0.16, rgb('#ff6a4a'), { e: 2.7 });
   flagPole(f, -hw * 0.5, hd - 0.04, top, 0.12, col(c, '#2d4a6c'));
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.12, Y0, hd + 0.12, 0.007, 0.03, col(c, '#8d949a'), 6);
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -786,6 +825,9 @@ function buildCantileverBoxTower(lot: Lot): void {
   roofPlant(c, -hwc, -hdc, hwc, hdc, top, { par: '#eceeef', units: 1 });
   beaconAt(c, hwc * 0.5, -hdc * 0.5, top + 0.04, 0.06);
   lobby(c, hdc, 0.1, Y0 + 0.002, 0.1, '#7d8790');
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.14, Y0, hdc + 0.09, 0.007, 0.03, steel, 6);
+  });
 }
 
 /** 14. Atrium courtyard office: four wings round a glass-vaulted atrium, the side wings a few floors lower. */
@@ -806,6 +848,9 @@ function buildAtriumCourtyardOffice(lot: Lot): void {
   for (const sv of [-1, 0, 1]) f.rbox(f.b.m, -hw + t, sv * (hd - t) - 0.005, hw - t, sv * (hd - t) + 0.005, topE - 0.002, 0.004, col(c, '#e6eaec'));
   roofPlant(c, -hw * 0.8, hd - t, hw * 0.8, hd, topN, { par: '#f3efe3', units: 2, plantH: 0.04 });
   lobby(c, hd, 0.12, Y0 + 0.002, 0.1, '#8d8a80');
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.16, Y0, hd + 0.09, 0.007, 0.03, col(c, '#7a8288'), 6);
+  });
 }
 
 /** 15. Sail-crown tower: a stadium-plan glass tower topped by a curved white sail fin with an LED edge. */
@@ -833,8 +878,13 @@ function buildSailCrownTower(lot: Lot): void {
   }
   oq(f, f.b.s, [[-ux, top, tk], [-ux, top, -tk], [-ux, top + hs(0), -tk], [-ux, top + hs(0), tk]], [-1, 0, 0], shade(white, 0.9));
   oq(f, f.b.s, [[ux, top, tk], [ux, top, -tk], [ux, top + hs(1), -tk], [ux, top + hs(1), tk]], [1, 0, 0], shade(white, 0.9));
-  hvac(f, -hw * 0.5, hd * 0.55, top, 0.09, 0.05, 0.04);
-  hvac(f, hw * 0.5, hd * 0.55, top, 0.09, 0.05, 0.04);
+  parapet(f, -hw, -hd, hw, hd, top, 0.02, 0.014, col(c, '#eef0f2'));
+  f.flat(f.b.s, -hw + 0.018, -hd + 0.018, hw - 0.018, hd - 0.018, top + 0.0025, col(c, '#464d56'));
+  hvac(f, -hw * 0.5, hd * 0.55, top + 0.0025, 0.09, 0.05, 0.04);
+  hvac(f, hw * 0.5, hd * 0.55, top + 0.0025, 0.09, 0.05, 0.04);
+  detail(f, () => {
+    f.cyl(f.b.m, hw * 0.65, top + 0.0025, -hd * 0.55, 0.028, 0.034, col(c, '#c4c8cb'), 8, 0.028, col(c, '#4c535b'));
+  });
   lobby(c, Math.min(hd * 1.5, c.hv - 0.06) - 0.002, 0.1, Y0, 0.12, '#8a949c');
 }
 
@@ -879,6 +929,9 @@ function buildDoubleSkinTower(lot: Lot): void {
   // roof: PV table and plant
   roofPlant(c, -hw, -hd, hw, hd, top, { par: '#e9eded', units: 2 });
   lobby(c, pd, 0.1, Y0, 0.1, '#9aa5ac');
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.14, Y0, pd + 0.09, 0.007, 0.03, ledge, 6);
+  });
 }
 
 /** 17. Solar-fin tower: a glass slab whose street and sun sides carry a sloped photovoltaic louvre on every floor. */
@@ -896,16 +949,21 @@ function buildSolarFinTower(lot: Lot): void {
     oq(f, f.b.m, [[-hw + 0.01, y, hd + 0.003], [hw - 0.01, y, hd + 0.003], [hw - 0.01, y + 0.03, hd + 0.062], [-hw + 0.01, y + 0.03, hd + 0.062]], [0, 1, 1], i % 2 ? pv : shade(pv, 0.93));
     oq(f, f.b.m, [[hw + 0.003, y, -hd + 0.01], [hw + 0.003, y, hd - 0.01], [hw + 0.062, y + 0.03, hd - 0.01], [hw + 0.062, y + 0.03, -hd + 0.01]], [1, 1, 0], i % 2 ? pv : shade(pv, 0.93));
   }
-  // roof PV rows on stands + small vertical wind turbine
+  parapet(f, -hw, -hd, hw, hd, top, 0.018, 0.012, col(c, '#eef0f2'));
+  f.flat(f.b.s, -hw + 0.016, -hd + 0.016, hw - 0.016, hd - 0.016, top + 0.0025, col(c, '#464d56'));
+  // roof PV rows on stands + small vertical wind turbine + cooling tower
   const rows = 3;
   for (let r = 0; r < rows; r++) {
     const v = -hd * 0.55 + r * hd * 0.5;
-    oq(f, f.b.m, [[-hw * 0.8, top + 0.01, v - 0.05], [hw * 0.8, top + 0.01, v - 0.05], [hw * 0.8, top + 0.05, v + 0.05], [-hw * 0.8, top + 0.05, v + 0.05]], [0, 1, 0.4], pv);
-    f.rbox(f.b.s, -hw * 0.8, v - 0.05, hw * 0.8, v + 0.05, top, 0.012, col(c, '#b9bec2'));
+    oq(f, f.b.m, [[-hw * 0.8, top + 0.012, v - 0.05], [hw * 0.8, top + 0.012, v - 0.05], [hw * 0.8, top + 0.052, v + 0.05], [-hw * 0.8, top + 0.052, v + 0.05]], [0, 1, 0.4], pv);
+    f.rbox(f.b.s, -hw * 0.8, v - 0.05, hw * 0.8, v + 0.05, top + 0.0025, 0.012, col(c, '#b9bec2'));
   }
   f.cyl(f.b.m, hw * 0.7, top, hd * 0.8, 0.006, 0.12, col(c, '#d8dcdf'), 6);
   f.cyl(f.b.m, hw * 0.7, top + 0.04, hd * 0.8, 0.02, 0.05, col(c, '#eef0f1'), 6, 0.016);
   beaconAt(c, -hw * 0.8, hd * 0.8, top, 0.08);
+  detail(f, () => {
+    f.cyl(f.b.m, -hw * 0.65, top + 0.0025, hd * 0.72, 0.024, 0.032, col(c, '#c4c8cb'), 8, 0.024, col(c, '#4c535b'));
+  });
   lobby(c, hd, 0.11, Y0 + 0.002, 0.1, '#7a8a94');
 }
 
@@ -945,6 +1003,9 @@ function buildSteppedZiggurat(lot: Lot): void {
   if (c.on) f.cyl(f.b.e, 0, y + 0.116, 0, 0.022, 0.05, rgb('#ffdc8a'), 6, 0.006, undefined, ACCENT);
   else f.cyl(f.b.m, 0, y + 0.116, 0, 0.022, 0.05, col(c, '#d2a63c'), 6, 0.006);
   lobby(c, s(0), 0.1, Y0, 0.1, '#8a7a55');
+  detail(f, () => {
+    for (const sg of [-1, 1]) f.cyl(f.b.m, sg * 0.14, Y0, s(0) + 0.09, 0.007, 0.032, col(c, '#8a7a55'), 6);
+  });
 }
 
 /** 19. Glass lantern tower: an octagonal tower crowned by a three-floor glass lantern edged in steady LED strips. */
@@ -974,6 +1035,9 @@ function buildGlassLanternTower(lot: Lot): void {
   f.cyl(f.b.m, 0, top + lh + 0.016, 0, 0.005, 0.1, col(c, '#d0d5d9'), 5, 0.003);
   beaconAt(c, 0, 0, top + lh + 0.116, 0.02);
   lobby(c, podW, 0.12, Y0 + 0.002, 0.14, '#7d8790');
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.16, Y0, podW + 0.09, 0.007, 0.032, col(c, '#7d8790'), 6);
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1000,6 +1064,10 @@ function buildPostmodernGabledTower(lot: Lot): void {
   for (const cu of [-0.15, -0.05, 0.05, 0.15]) f.cyl(f.b.s, cu, Y0 + 0.012, pz, 0.014, 0.2, col(c, '#f1e3d2'), 8, 0.012, col(c, '#e4d6c3'));
   f.rbox(f.b.s, -0.2, d, 0.2, d + 0.11, Y0 + 0.212, 0.02, col(c, '#f1e3d2'), { top: col(c, '#d6c6b4') });
   f.face(f.b.g, 0, d, 0, 1, -0.11, 0.11, Y0 + 0.012, Y0 + 0.2, glassOf(c, '#46657a', WARM_LIT), c.on ? GLOW : 0, 0.008);
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.23, Y0, d + 0.13, 0.007, 0.032, col(c, '#8a7a68'), 6);
+    hvac(f, -w * 0.45, -d * 0.45, roofY + 0.04, 0.08, 0.05, 0.035);
+  });
 }
 
 /** 21. Stacked-drum tower: five round floor drums, each a different size and shifted off-centre, divided by white slab rims. */
@@ -1022,6 +1090,10 @@ function buildStackedDrumTower(lot: Lot): void {
   }
   roofPlant(c, R * offs[4] - 0.14, -0.14, R * offs[4] + 0.14, 0.14, y, { noParapet: true, units: 1, plantH: 0.04 });
   beaconAt(c, R * offs[4], 0, y + 0.04, 0.07);
+  lobby(c, R * radii[0], 0.11, Y0 + 0.002, 0.11, '#8d969e');
+  detail(f, () => {
+    f.cyl(f.b.m, R * offs[4] + 0.06, y, -0.04, 0.022, 0.028, col(c, '#b4bac0'), 8, 0.022, col(c, '#4c535b'));
+  });
 }
 
 /** 22. Mass-timber mid-rise: glulam grid, CLT slab edges, stepped balconies and a planted, PV-topped roof. */
@@ -1079,6 +1151,9 @@ function buildNeedleObservationTower(lot: Lot): void {
   f.cyl(f.b.m, 0, yp + 0.119, cv, 0.02, 0.22, col(c, '#d5d9dc'), 6, 0.004);
   beaconAt(c, 0, cv, yp + 0.339, 0.03);
   lobby(c, -a * 0.14, 0.12, Y0 + 0.002, 0.14);
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.16, Y0, -a * 0.05, 0.007, 0.032, col(c, '#8b939c'), 6);
+  });
 }
 
 /** 24. Container creative office: three or four storeys of coloured shipping containers, offset like blocks, with a roof deck. */
@@ -1122,6 +1197,10 @@ function buildContainerOffice(lot: Lot): void {
   for (const su of [-dw * 0.7, dw * 0.7]) f.box(f.b.m, su, ty, 0, 0.012, 0.1, 0.012, col(c, '#4c535b'));
   f.rbox(f.b.m, -dw * 0.7, -0.01, dw * 0.7, 0.01, ty + 0.1, 0.008, col(c, '#4c535b'));
   emitStrut(f, f.b.m, [-dw - 0.02, Y0, 0.15], [-dw + 0.1, Y0 + levels * Hc, 0.15], 0.006, col(c, '#59626b'));
+  detail(f, () => {
+    hvac(f, -dw * 0.56, -0.02, ty + 0.01, 0.06, 0.04, 0.03, col(c, '#c4c8cb'));
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * (dw * 0.5), Y0, dk + 0.02, 0.006, 0.028, col(c, '#4c535b'), 6);
+  });
 }
 
 /** 25. Notched pinwheel tower: four glass wings of different heights spiralling out from a taller core. */
@@ -1145,6 +1224,9 @@ function buildPinwheelTower(lot: Lot): void {
   const topC = shaft(c, () => rect(0, 0, 0.3 * R, 0.3 * R), Y0, (n + 2) * 0.1, '#d3d9dd', '#3f7ea4', { seed: 66, top: '#e6e9eb' });
   roofPlant(c, -0.3 * R, -0.3 * R, 0.3 * R, 0.3 * R, topC, { par: '#eef0f0', units: 1, plantH: 0.04 });
   beaconAt(c, 0, 0, topC + 0.04, 0.08);
+  detail(c.f, () => {
+    c.f.cyl(c.f.b.m, 0.06, topC, -0.06, 0.022, 0.028, col(c, '#b4bac0'), 8, 0.022, col(c, '#4c535b'));
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1236,6 +1318,10 @@ function buildCourtyardResearchCampus(lot: Lot): void {
     if (!c.boarded) for (const [su, sv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) f.tree(su * (iu1 - 0.07), sv * (iv1 - 0.07), 0.42, 0.3, false, Y0 + 0.006);
   }
   lobby(c, hd + 0.002, 0.12, Y0 + 0.002, 0.11, '#6a9a8c');
+  detail(f, () => {
+    for (const s of [-1, 1]) bench(f, s * 0.14, (iv0 + iv1) * 0.5, true, Y0 + 0.008);
+    hvac(f, -hw + t * 0.5, -hd + t * 0.5, Y0 + fl * FLOOR_H + 0.06, 0.06, 0.04, 0.03);
+  });
 }
 
 /** 28. Lakeside campus: two glass pavilions across a pond, joined by a sky-bridge and a timber footbridge. */
@@ -1292,6 +1378,9 @@ function buildHillsideStartup(lot: Lot): void {
     }
     if (!c.boarded) f.tree(-cu * 0.9, vF - dep * 0.2, 0.42, 0.3 + i * 0.2, false, Y0 + h);
   }
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.07, Y0 + 0.02, hv - 0.09, 0.007, 0.028, col(c, '#6a737c'), 6);
+  });
 }
 
 /** 30. Glass loop campus: a three-storey glass ring in eight facets round a lawn, a round pond and a green roof. */
@@ -1318,6 +1407,12 @@ function buildGlassLoopCampus(lot: Lot): void {
     }
   }
   if (!c.boarded) lampPost(f, 0.12, c.hv - 0.07, Y0, 0.09, c.on);
+  detail(f, () => {
+    for (const k of [0, 2, 4, 6]) {
+      const th = (k * Math.PI) / 4;
+      hvac(f, Rc * Math.cos(th), Rc * Math.sin(th), Y0 + fl * 0.1, 0.05, 0.04, 0.028);
+    }
+  });
 }
 
 /** 31. Village-style campus: brick and timber office cottages round a green, with a clock tower and a lane. */
@@ -1447,16 +1542,20 @@ function buildTowerDataCentre(lot: Lot): void {
   if (c.on) for (const sgn of [-1, 1]) f.rbox(f.b.e, sgn * (w - 0.02) - 0.008, d + 0.002, sgn * (w - 0.02) + 0.008, d + 0.01, Y0 + 0.02, H - 0.04, rgb('#7cf0b0'), { e: ACCENT });
   const ry = Y0 + H;
   parapet(f, -w, -d, w, d, ry, 0.026, 0.016, col(c, '#eceae4'));
+  f.flat(f.b.s, -w + 0.02, -d + 0.02, w - 0.02, d - 0.02, ry + 0.0025, col(c, '#464d56'));
   // cooling-tower row, chiller plant and exhaust stacks
   const nt = Math.max(2, Math.round(w / 0.14));
   for (let i = 0; i < nt; i++) {
     const tu = -w + 0.1 + ((2 * w - 0.2) * i) / Math.max(1, nt - 1);
-    f.rbox(f.b.s, tu - 0.05, -d * 0.3 - 0.05, tu + 0.05, -d * 0.3 + 0.05, ry, 0.06, col(c, '#c4cacf'), { top: col(c, '#e0e4e6') });
-    f.cyl(f.b.m, tu, ry + 0.06, -d * 0.3, 0.036, 0.012, col(c, '#4c535b'), 8, 0.03);
+    f.rbox(f.b.s, tu - 0.05, -d * 0.3 - 0.05, tu + 0.05, -d * 0.3 + 0.05, ry + 0.0025, 0.06, col(c, '#c4cacf'), { top: col(c, '#e0e4e6') });
+    f.cyl(f.b.m, tu, ry + 0.0625, -d * 0.3, 0.036, 0.012, col(c, '#4c535b'), 8, 0.03);
   }
-  f.rbox(f.b.s, -w * 0.5, d * 0.25, w * 0.5, d * 0.7, ry, 0.05, col(c, '#b9bec2'), { top: col(c, '#d8dcde') });
-  for (const su of [-w * 0.8, w * 0.8]) f.cyl(f.b.m, su, ry, d * 0.5, 0.016, 0.16, col(c, '#98a2aa'), 8, 0.012);
+  f.rbox(f.b.s, -w * 0.5, d * 0.25, w * 0.5, d * 0.7, ry + 0.0025, 0.05, col(c, '#b9bec2'), { top: col(c, '#d8dcde') });
+  for (const su of [-w * 0.8, w * 0.8]) f.cyl(f.b.m, su, ry + 0.0025, d * 0.5, 0.016, 0.16, col(c, '#98a2aa'), 8, 0.012);
   lobby(c, d, 0.1, Y0 + 0.002, 0.09, '#6a7882');
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.14, Y0, d + 0.085, 0.007, 0.028, col(c, '#5c646d'), 6);
+  });
   // fenced generator yard beside the hall
   if (c.hu - w > 0.14) {
     for (const sv of [-0.07, 0.07]) f.rbox(f.b.s, w + 0.03, sv - 0.04, Math.min(c.hu - 0.04, w + 0.15), sv + 0.04, Y0, 0.05, col(c, '#58709a'), { top: col(c, '#6d86b2') });
@@ -1515,6 +1614,9 @@ function buildBermDataCentre(lot: Lot): void {
     oq(f, f.b.m, [[-w * 0.7, Y0 + 0.012, pv0], [w * 0.7, Y0 + 0.012, pv0], [w * 0.7, Y0 + 0.05, pv0 + 0.04], [-w * 0.7, Y0 + 0.05, pv0 + 0.04]], [0, 1, 0.5], pv);
     f.rbox(f.b.s, -w * 0.7, pv0, w * 0.7, pv0 + 0.04, Y0 + 0.004, 0.008, col(c, '#b9bec2'));
   }
+  detail(f, () => {
+    for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.22, Y0, fv + 0.04, 0.007, 0.03, col(c, '#59626b'), 6);
+  });
 }
 
 /** 35. Liquid-cooling pods: rows of white immersion-cooling pods with coolant manifolds, view slots and dry-cooler banks. */

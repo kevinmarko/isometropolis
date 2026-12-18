@@ -96,7 +96,7 @@ function blk(c: C, wall: RGB, trim: RGB, roof: RGB, o: Partial<BlockStyle> = {})
 /** Steady lantern (2.85 band); a dull unlit box when dark. */
 function lantern(c: C, u: number, v: number, y: number, col: RGB = LANTERN): void {
   const f = c.f;
-  if (c.lit > 0) f.box(f.b.e, u, y, v, 0.018, 0.02, 0.018, col, { e: 2.85 });
+  if (c.lit > 0 && !c.boarded) f.box(f.b.e, u, y, v, 0.018, 0.02, 0.018, col, { e: 2.85 });
   else f.box(f.b.s, u, y, v, 0.018, 0.02, 0.018, rgb('#565c64'));
 }
 
@@ -108,14 +108,14 @@ function door(c: C, u: number, vEdge: number, y: number, w: number, h: number, c
 /** One custom window pane on a vertical plane (lit with the residential schedule when powered). */
 function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, k: number, day: RGB = WIN_DAY, off = 0.004): void {
   const f = c.f;
-  const on = c.lit > 0 && hash01(c.seed + k * 13, k * 7 + 3, 3452) < c.lit * 0.85;
+  const on = c.lit > 0 && !c.boarded && hash01(c.seed + k * 13, k * 7 + 3, 3452) < c.lit * 0.85;
   if (on) f.face(f.b.e, cu, cv, nu, nv, t0, t1, y0, y1, mix(day, WARM_PANE, 0.1), 0.5 + hash01(c.seed + k, 5, 3453) * 0.3, off);
   else f.face(f.b.s, cu, cv, nu, nv, t0, t1, y0, y1, day, 0, off);
 }
 
 /** Glass box in the glass batch: reflective by day, a soft residential glow (0.3, so a lit roof or gallery box never blows out to flat cream) at night on some boxes. */
 function glassBox(c: C, u0: number, v0: number, u1: number, v1: number, y: number, h: number, base: RGB, k: number): void {
-  const on = c.lit > 0 && hash01(c.seed + k * 11, k * 5 + 1, 3454) < c.lit * 0.8;
+  const on = c.lit > 0 && !c.boarded && hash01(c.seed + k * 11, k * 5 + 1, 3454) < c.lit * 0.8;
   const col = dayGlassTint(c.wc(base), WARM_LIT, on, 0.15);
   c.f.rbox(c.f.b.g, u0, v0, u1, v1, y, h, col, on ? { e: 0.3 } : {});
 }
@@ -154,9 +154,61 @@ function sideDormers(c: C, u: number, v0: number, v1: number, y: number, h: numb
   for (let k = 0; k < n; k++) {
     const dv = v0 + ((k + 0.5) / n) * (v1 - v0);
     f.box(s, u, y + h * 0.1, dv, 0.04, h * 0.62, 0.045, col, { top: shade(col, 0.8) });
-    const on = c.lit > 0 && hash01(c.seed + k0 + k, 3, 3456) < c.lit;
+    const on = c.lit > 0 && !c.boarded && hash01(c.seed + k0 + k, 3, 3456) < c.lit;
     f.face(on ? f.b.e : s, u + 0.02, dv, 1, 0, -0.0145, 0.0145, y + h * 0.2, y + h * 0.58, on ? mix(WIN_DAY, WARM_PANE, 0.07) : WIN_DAY, on ? 0.85 : 0, 0.002);
   }
+}
+
+/** Near-only entry stoop with two stone steps and slim iron railings clear of the door slab. */
+function stoop(c: C, u: number, vEdge: number, w = 0.09, col: RGB = rgb('#ded7c8')): void {
+  const f = c.f, sc = c.wc(col);
+  detail(f, () => {
+    f.rbox(f.b.s, u - w / 2, vEdge + 0.006, u + w / 2, vEdge + 0.028, Y0, 0.012, sc, { top: shade(sc, 1.08) });
+    f.rbox(f.b.s, u - w / 2, vEdge + 0.028, u + w / 2, vEdge + 0.048, Y0, 0.006, shade(sc, 0.94), { top: sc });
+    for (const sgn of [-1, 1]) {
+      f.box(f.b.m, u + sgn * (w / 2 - 0.004), Y0 + 0.006, vEdge + 0.036, 0.005, 0.028, 0.005, IRON);
+    }
+  });
+}
+
+/** Near-only hedged front garden strip (skipped when boarded). */
+function frontHedge(c: C, u0: number, u1: number, v: number, d = 0.024): void {
+  if (c.boarded || u1 - u0 < 0.06) return;
+  const f = c.f;
+  detail(f, () => {
+    f.rbox(f.b.s, u0, v - d / 2, u1, v + d / 2, Y0, 0.022, c.wc(GREEN_DEEP), { top: c.wc(GREEN) });
+    const n = Math.max(2, Math.floor((u1 - u0) / 0.08));
+    for (let i = 0; i < n; i++) {
+      const pu = u0 + ((i + 0.5) / n) * (u1 - u0);
+      f.dome(f.b.s, pu, Y0 + 0.02, v, 0.014, c.wc(i % 2 ? GREEN : GREEN_DEEP), 5, 2, 0.9);
+    }
+  });
+}
+
+/** Near-only slim rooftop pergola (height <= 0.05 to keep far LOD crown budget). */
+function roofPergola(c: C, u0: number, v0: number, u1: number, v1: number, y: number, col: RGB, h = 0.042): void {
+  const f = c.f;
+  detail(f, () => {
+    for (const pu of [u0 + 0.006, u1 - 0.006]) {
+      for (const pv of [v0 + 0.006, v1 - 0.006]) {
+        f.box(f.b.m, pu, y, pv, 0.007, h, 0.007, IRON);
+      }
+    }
+    const n = Math.max(3, Math.round((u1 - u0) / 0.04));
+    for (let i = 0; i < n; i++) {
+      const pu = u0 + (i / (n - 1)) * (u1 - u0);
+      f.rbox(f.b.s, pu - 0.004, v0, pu + 0.004, v1, y + h, 0.006, col);
+    }
+  });
+}
+
+/** Near-only rooftop mechanical penthouse with louver vents (<= 0.048 tall). */
+function mechPenthouse(c: C, u: number, v: number, y: number, su: number, sv: number, h: number, wall: RGB, trim: RGB): void {
+  const f = c.f;
+  detail(f, () => {
+    f.box(f.b.s, u, y, v, su, h, sv, wall, { top: trim });
+    f.face(f.b.s, u, v + sv / 2, 0, 1, -su * 0.34, su * 0.34, y + h * 0.25, y + h * 0.78, shade(wall, 0.72), 0, 0.002);
+  });
 }
 
 /** Jutting timber oriel (mashrabiya) on side 0 (+v at v = edge) or 1 (+u at u = edge), `floors` storeys tall. */
@@ -244,7 +296,7 @@ function buildShibamTowerHouses(lot: Lot): void {
       f.box(f.b.s, mu, yt + 0.022, mv, 0.02, 0.018, 0.02, lime);
     }
     const dc = (u0 + u1) / 2;
-    archFace(f, f.b.s, dc, v1, 0, 1, 0, 0.026, Y0 + 0.012, Y0 + 0.085, c.wc(rgb('#4b3322')), 0, 0.009);
+    archFace(f, f.b.s, dc, v1, 0, 1, 0, 0.026, Y0 + 0.012, Y0 + 0.085, c.wc(rgb('#573c29')), 0, 0.009);
     if (i === 1) lantern(c, dc + 0.05, v1 + 0.012, Y0 + 0.07);
   });
   detail(f, () => {
@@ -286,14 +338,14 @@ function buildMedinaMashrabiyaTenement(lot: Lot): void {
   const hu0 = -hu * 0.7, hu1 = -hu * 0.42, hv0 = -hv * 0.66, hv1 = -hv * 0.34;
   f.rbox(f.b.s, hu0, hv0, hu1, hv1, topA, 0.06, trim, { top: shade(trim, 0.9) });
   f.dome(f.b.s, (hu0 + hu1) / 2, topA + 0.06, (hv0 + hv1) / 2, Math.min(0.045, hu * 0.16), trim, 8, 3, 0.9);
-  archFace(f, f.b.s, (hu0 + hu1) / 2, hv1, 0, 1, 0, 0.012, topA, topA + 0.045, c.wc(rgb('#4b3322')), 0, 0.004);
+  archFace(f, f.b.s, (hu0 + hu1) / 2, hv1, 0, 1, 0, 0.012, topA, topA + 0.045, c.wc(rgb('#573c29')), 0, 0.004);
   const pu0 = um + 0.06, pu1 = u1 - 0.06;
   for (const pu of [pu0, pu1]) for (const pv of [v0 + 0.1, v0 + 0.3 * (v1 - v0) + 0.1]) f.box(f.b.s, pu, topB, pv, 0.012, 0.07, 0.012, wood);
   f.rbox(f.b.s, pu0 - 0.01, v0 + 0.09, pu1 + 0.01, v0 + 0.3 * (v1 - v0) + 0.11, topB + 0.07, 0.008, wood, { top: shade(wood, 1.2) });
   detail(f, () => {
     for (let i = 0; i < 3; i++) f.cyl(f.b.s, um + 0.08 + i * 0.03, topB, v1 - 0.05, 0.012, 0.03, c.wc(rgb('#b87a4c')), 6, 0.007);
   });
-  archFace(f, f.b.s, u0 + (u1 - u0) * 0.3, v1, 0, 1, 0, 0.03, Y0 + 0.012, Y0 + 0.09, c.wc(rgb('#43301f')), 0, 0.009);
+  archFace(f, f.b.s, u0 + (u1 - u0) * 0.3, v1, 0, 1, 0, 0.03, Y0 + 0.012, Y0 + 0.09, c.wc(rgb('#523c29')), 0, 0.009);
   lantern(c, u0 + (u1 - u0) * 0.3 + 0.055, v1 + 0.012, Y0 + 0.07);
 }
 
@@ -444,7 +496,7 @@ function buildGlasgowBayTenement(lot: Lot): void {
   // sandstone parapet skyline with a run of chimney heads on the back wall
   parapet(f, u0 + 0.01, v0 + 0.01, u1 - 0.01, v1 - 0.03, top + 0.002, 0.026, 0.016, trim);
   stacks(c, [-span * 0.3, -span * 0.1, span * 0.1, span * 0.3], v0 + 0.07, top + 0.004, shade(sand, 0.85), 0.11);
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#4c3c30')), 0, 0.009);
   lantern(c, 0.06, v1 + 0.012, Y0 + 0.07);
   detail(f, () => {
     f.rbox(f.b.m, u0, v1 + 0.072, u1, v1 + 0.076, Y0, 0.03, IRON);
@@ -481,6 +533,10 @@ function buildHaussmannCornerFlats(lot: Lot): void {
   stacks(c, [u0 + 0.1, u0 + 0.2, 0.0], v0 + 0.1, top + mh, c.wc(rgb('#a8734f')), 0.06, 0.03);
   stripedAwning(f, 0, u0 + 0.05, u1 - 0.18, v1 + 0.004, Y0 + 0.09, 0.04, c.wc(rgb('#a8423a')), trim);
   lantern(c, u0 + 0.06, v1 + 0.012, Y0 + 0.1);
+  detail(f, () => {
+    for (let i = 0; i < 2; i++) f.tree(u0 + 0.12 + i * (u1 - u0 - 0.32), hv * 0.8, 0.13, c.rr(11 + i), false, Y0);
+    bench(f, (u0 + u1) / 2 - 0.08, hv * 0.78, true, Y0);
+  });
 }
 
 // Real reference: Budapest Gangház (bérház): perimeter block round a courtyard with open access galleries (függőfolyosó) and a grand arched gate.
@@ -512,9 +568,13 @@ function buildBudapestGanghaz(lot: Lot): void {
   f.tree(0, (v0 + v1) / 2, 0.2, c.rr(2), false, Y0 + 0.004);
   // arched carriage gate and a small attic pediment
   f.rbox(f.b.s, -0.05, v1, 0.05, v1 + 0.012, Y0 + 0.07, 0.016, trim);
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.04, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#3b2c24')), 0, 0.009);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.04, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#4c3c30')), 0, 0.009);
   f.prismU(f.b.s, -0.15, 0.15, v1 - 0.04, v1 + 0.01, top + 0.02, 0.05, trim, shade(trim, 0.9));
   lantern(c, 0.07, v1 + 0.014, Y0 + 0.07);
+  stoop(c, 0, v1, 0.1, trim);
+  frontHedge(c, u0 + 0.04, -0.12, hv * 0.86);
+  frontHedge(c, 0.12, u1 - 0.04, hv * 0.86);
+  chimneyStack(f, u0 + d * 0.5, v0 + dv * 0.5, top + 0.01, 0.05, c.wc(rgb('#a8734f')), 0.032, false);
 }
 
 // Real reference: Prague Art Nouveau / neo-Renaissance tenements (pastel sgraffito facade, copper-capped corner turret, stepped gable, steep tile roof).
@@ -542,6 +602,11 @@ function buildPragueTurretTenement(lot: Lot): void {
   f.rbox(f.b.s, u1 - 0.018, v1, u1, v1 + 0.005, Y0, top - Y0 - 0.04, trim);
   stripedAwning(f, 0, u0 + 0.14, u1 - 0.04, v1 + 0.004, Y0 + 0.09, 0.04, c.wc(rgb('#2f6d5a')), trim);
   lantern(c, u0 + 0.14, v1 + 0.012, Y0 + 0.1);
+  chimneyStack(f, u1 - 0.1, v0 + 0.1, top + 0.04, 0.07, c.wc(rgb('#a8734f')), 0.034, false);
+  detail(f, () => {
+    emitFrontageProp(f, u0 + 0.08, hv * 0.8, Y0, 'planter');
+    emitFrontageProp(f, u1 - 0.08, hv * 0.8, Y0, 'bench');
+  });
 }
 
 // Real reference: Odessa courtyard houses with glazed wooden galleries (verandas) and neo-Renaissance street fronts.
@@ -590,9 +655,12 @@ function buildOdessaGalleryBlock(lot: Lot): void {
   f.hip(f.b.s, 0, top + 0.145, bv, 0.11, 0.09, 0.045, green);
   roofOver(c, u0 + 0.01, v0 + 0.01, u0 + d - 0.01, vm - 0.01, topW, 0.07, green, { kind: 'gable', ridgeU: false, overhang: 0.012, gableWall: lime });
   roofOver(c, u1 - d + 0.01, v0 + 0.01, u1 - 0.01, vm - 0.01, topW, 0.07, green, { kind: 'gable', ridgeU: false, overhang: 0.012, gableWall: lime });
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#4c3c30')), 0, 0.009);
   stacks(c, [-0.3 * hu, 0.3 * hu], vm + 0.1, top + 0.03, c.wc(rgb('#a8734f')), 0.07, 0.03);
   lantern(c, 0.06, v1 + 0.012, Y0 + 0.07);
+  stoop(c, 0, v1, 0.09, trim);
+  frontHedge(c, u0 + 0.04, -0.1, hv * 0.82);
+  frontHedge(c, 0.1, u1 - 0.04, hv * 0.82);
 }
 
 // Real reference: Marine Drive, Mumbai: Art Deco apartment blocks (pastel stucco, horizontal chajja ribbons, rounded corners, stepped crowns, neon fins).
@@ -610,10 +678,18 @@ function buildMumbaiMarineDriveDeco(lot: Lot): void {
   for (let k = 1; k < fl; k++) balconyRow(f, u0 + 0.02, u1 - 0.06, v1 + 0.004, Y0 + k * FLOOR_H + 0.012, 0.04, k % 2 ? teal : coral, cream, false);
   f.cyl(f.b.s, u1, Y0, v1, 0.05, top - Y0 + 0.03, peach, 10, 0.05, cream);
   decoCrown(f, u0 + 0.06, v0 + 0.06, u1 - 0.06, v1 - 0.06, top, peach, cream, c.lit, c.seed, true);
-  if (c.lit > 0) f.box(f.b.e, u0 + 0.05, Y0 + 0.2, v1 + 0.012, 0.014, 0.16, 0.012, rgb('#ff5a8a'), { e: 1.2 });
+  if (c.lit > 0 && !c.boarded) f.box(f.b.e, u0 + 0.05, Y0 + 0.2, v1 + 0.012, 0.014, 0.16, 0.012, rgb('#ff5a8a'), { e: 1.2 });
   else f.box(f.b.s, u0 + 0.05, Y0 + 0.2, v1 + 0.012, 0.014, 0.16, 0.012, rgb('#8a6a74'));
   lantern(c, 0, v1 + 0.012, Y0 + 0.1);
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.03, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#3b4a52')), 0, 0.009);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.03, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#42535c')), 0, 0.009);
+  stoop(c, 0, v1, 0.085, cream);
+  roofPergola(c, u0 + 0.08, v0 + 0.08, u1 - 0.14, v1 - 0.1, top, cream, 0.04);
+  detail(f, () => {
+    for (const pu of [-hu * 0.65, hu * 0.62]) {
+      f.cyl(f.b.s, pu, Y0, hv * 0.8, 0.007, 0.11, c.wc(rgb('#7a5b3c')), 5, 0.005);
+      f.dome(f.b.s, pu, Y0 + 0.11, hv * 0.8, 0.042, c.wc(GREEN), 6, 2, 0.5);
+    }
+  });
 }
 
 // Real reference: Shanghai lilong (shikumen) lanes: two terraces of grey-brick houses facing a lane, stepped horse-head fire walls, stone-framed gate.
@@ -646,7 +722,7 @@ function buildShanghaiLilongBlock(lot: Lot): void {
       f.rbox(f.b.s, o0, vc - 0.04, o1, vc - 0.03, Y0, 0.085, stone);
       f.rbox(f.b.s, o0, vc + 0.03, o1, vc + 0.04, Y0, 0.085, stone);
       f.rbox(f.b.s, dir > 0 ? lane : lane - 0.016, vc - 0.044, dir > 0 ? lane + 0.016 : lane, vc + 0.044, Y0 + 0.085, 0.016, stone, { top: shade(stone, 1.05) });
-      archFace(f, f.b.s, lane, vc, dir, 0, 0, 0.03, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#3b2c24')), 0, 0.009);
+      archFace(f, f.b.s, lane, vc, dir, 0, 0, 0.03, Y0 + 0.01, Y0 + 0.085, c.wc(rgb('#4c3c30')), 0, 0.009);
       if (i > 0) {
         // low white fire wall between neighbours with a grey coping
         f.rbox(f.b.s, ru0 + 0.02, va - 0.005, ru1 - 0.02, va + 0.005, top, 0.045, white, { top: tile });
@@ -658,6 +734,13 @@ function buildShanghaiLilongBlock(lot: Lot): void {
   f.rbox(f.b.s, -lw - 0.034, rowEnd + 0.008, lw + 0.034, rowEnd + 0.032, Y0 + 0.1, 0.03, stone, { top: shade(stone, 1.05) });
   f.prismU(f.b.s, -lw - 0.02, lw + 0.02, rowEnd + 0.01, rowEnd + 0.03, Y0 + 0.13, 0.03, tile, shade(white, 0.95));
   lantern(c, lw + 0.02, rowEnd + 0.034, Y0 + 0.07);
+  detail(f, () => {
+    for (const pv of [-hv * 0.45, hv * 0.35]) {
+      lampPost(f, 0, pv, Y0, 0.075, c.lit > 0 && !c.boarded);
+    }
+    emitFrontageProp(f, -hu * 0.5, hv * 0.88, Y0, 'planter');
+    emitFrontageProp(f, hu * 0.5, hv * 0.88, Y0, 'planter');
+  });
 }
 
 // Real reference: Lower East Side, New York "old-law" tenements (red brick, iron fire escapes, pressed-tin cornice, ground-floor shops, roof water tank).
@@ -668,7 +751,7 @@ function buildNycFireEscapeTenement(lot: Lot): void {
   const brick = c.wc(pick([rgb('#c3694b'), rgb('#cc765a'), rgb('#bb6246')], c.rr(1)));
   const stone = c.wc(rgb('#e6dccb'));
   const tin = c.wc(rgb('#b8a48c'));
-  const ink = c.wc(rgb('#1f2227'));
+  const ink = c.wc(rgb('#3c4048'));
   const chalk = c.wc(rgb('#f4f4ee'));
   const u0 = -hu * 0.84, u1 = hu * 0.84, v0 = -hv * 0.82, v1 = hv * 0.55;
   const fl = 5 + (c.tall ? 1 : 0) + (c.big ? 1 : 0);
@@ -699,9 +782,14 @@ function buildNycFireEscapeTenement(lot: Lot): void {
   waterTank(f, u1 - 0.1, v0 + 0.12, top, Math.min(1.3, hu * 1.6));
   waterTank(f, u1 - 0.24, v0 + 0.2, top, Math.min(1.0, hu * 1.2));
   f.rbox(f.b.s, u0 + 0.06, v0 + 0.08, u0 + 0.16, v0 + 0.16, top, 0.05, brick, { top: stone });
-  if (c.lit > 0) f.box(f.b.e, u1 - 0.1, Y0 + 0.2, v1 + 0.012, 0.014, 0.1, 0.012, rgb('#6aff9a'), { e: 1.1 });
+  if (c.lit > 0 && !c.boarded) f.box(f.b.e, u1 - 0.1, Y0 + 0.2, v1 + 0.012, 0.014, 0.1, 0.012, rgb('#6aff9a'), { e: 1.1 });
   else f.box(f.b.s, u1 - 0.1, Y0 + 0.2, v1 + 0.012, 0.014, 0.1, 0.012, rgb('#6a8a74'));
   lantern(c, u0 + 0.05, v1 + 0.012, Y0 + 0.07);
+  stoop(c, u0 + 0.1, v1, 0.08, stone);
+  detail(f, () => {
+    f.cyl(f.b.m, u0 + 0.11, top + 0.05, v0 + 0.12, 0.008, 0.04, IRON, 6);
+    emitFrontageProp(f, u1 - 0.16, hv * 0.82, Y0, 'bench');
+  });
 }
 
 // Real reference: London mansion blocks (red brick and Portland stone, Dutch gables on advanced end pavilions, tall chimneys, entrance canopy).
@@ -727,9 +815,12 @@ function buildLondonMansionBlock(lot: Lot): void {
     bayStack(f, (a + b) / 2, v1 + adv, Y0 + FLOOR_H, fl - 2, FLOOR_H, Math.min(0.12, (b - a) * 0.5), 0.035, brick, stone, slate, c.lit, c.seed + Math.round(a * 50), 0);
   }
   stacks(c, [u0 + pav + 0.06, 0, u1 - pav - 0.06], 0, top + 0.07, c.wc(rgb('#8c4a38')), 0.1);
-  door(c, 0, v1, Y0, 0.05, 0.08, c.wc(rgb('#2f3d48')));
+  door(c, 0, v1, Y0, 0.05, 0.08, c.wc(rgb('#3c4954')));
   f.rbox(f.b.s, -0.05, v1, 0.05, v1 + 0.035, Y0 + 0.09, 0.01, stone);
   lantern(c, 0.07, v1 + 0.014, Y0 + 0.07);
+  stoop(c, 0, v1, 0.09, stone);
+  frontHedge(c, u0 + pav + 0.03, -0.09, hv * 0.78);
+  frontHedge(c, 0.09, u1 - pav - 0.03, hv * 0.78);
 }
 
 // Real reference: Edinburgh Old Town "lands" (tall grey sandstone tenements, crow-stepped gables, chimney heads, projecting turnpike stair turret).
@@ -739,7 +830,7 @@ function buildEdinburghLand(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, c.wc(rgb('#a39f94')), 0, Y0);
   const stone = c.wc(pick([rgb('#cdb48a'), rgb('#c8ad82'), rgb('#d2bb92')], c.rr(1)));
   const trim = c.wc(rgb('#eadfc4'));
-  const slate = c.wc(rgb('#2f3842'));
+  const slate = c.wc(rgb('#3c424a'));
   const u0 = -hu * 0.6, u1 = hu * 0.6, v0 = -hv * 0.8, v1 = hv * 0.5;
   const fl = 7 + (c.tall ? 1 : 0) + (c.big ? 1 : 0);
   const top = windowedBlock(f, u0, v0, u1, v1, Y0, fl, blk(c, stone, trim, slate, { cornice: false, winH: 0.055, wFrac: 0.48 }), c.seed);
@@ -760,8 +851,12 @@ function buildEdinburghLand(lot: Lot): void {
   }
   // projecting turnpike stair turret with a slate spire
   cornerTurret(f, 0, v1, Y0 + 0.02, top + 0.06 - (Y0 + 0.02), 0.07, stone, trim, slate, c.lit, c.seed, true);
-  archFace(f, f.b.s, u0 + 0.07, v1, 0, 1, 0, 0.026, Y0 + 0.01, Y0 + 0.08, c.wc(rgb('#3b2c24')), 0, 0.009);
+  archFace(f, f.b.s, u0 + 0.07, v1, 0, 1, 0, 0.026, Y0 + 0.01, Y0 + 0.08, c.wc(rgb('#4c3c30')), 0, 0.009);
   lantern(c, u1 - 0.07, v1 + 0.012, Y0 + 0.07);
+  stoop(c, u0 + 0.07, v1, 0.08, trim);
+  detail(f, () => {
+    emitFrontageProp(f, u1 - 0.14, hv * 0.78, Y0, 'planter');
+  });
 }
 
 /** Mono-pitch roof (high edge on `hi`: 0 +v, 1 +u, 2 -v, 3 -u) with its riser and end triangles. */
@@ -823,7 +918,7 @@ function buildMadridCorrala(lot: Lot): void {
     const n = Math.max(3, Math.floor((u1 - u0 - 2 * d) / 0.05));
     for (let i = 0; i < n; i++) f.box(f.b.s, u0 + d + 0.04 + i * 0.05, y, cm + 0.031, 0.03, 0.03, 0.004, cloth[i % 4]);
   });
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.036, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.036, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#4c3c30')), 0, 0.009);
   lantern(c, 0.07, v1 + 0.012, Y0 + 0.07);
 }
 
@@ -850,7 +945,7 @@ function buildTurinLibertyBlock(lot: Lot): void {
     const n = Math.max(4, Math.round((u1 - u0) / 0.08));
     for (let i = 0; i < n; i++) f.box(f.b.s, u0 + 0.04 + ((i + 0.5) / n) * (u1 - u0 - 0.08), top - 0.075, v1 + 0.006, 0.014, 0.014, 0.004, i % 2 ? c.wc(rgb('#e08aa0')) : c.wc(rgb('#f2c14e')));
   });
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#4c3c30')), 0, 0.009);
   lantern(c, 0.07, v1 + 0.012, Y0 + 0.07);
 }
 
@@ -903,10 +998,12 @@ function buildCopenhagenYellowBrickFlats(lot: Lot): void {
   const bw = Math.min(0.3, span * 0.4);
   const bt = windowedBlock(f, u0 + 0.014, -hv * 0.8, u0 + bw, vf0 - 0.016, Y0, 3, blk(c, shade(yellow, 0.95), trim, tile, { winH: 0.05 }), c.seed + 9);
   roofOver(c, u0 + 0.024, -hv * 0.8 + 0.01, u0 + bw - 0.01, vf0 - 0.026, bt, 0.07, tile, { kind: 'hip', overhang: 0.012 });
-  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#3b2c24')), 0, 0.009);
+  archFace(f, f.b.s, 0, v1, 0, 1, 0, 0.034, Y0 + 0.01, Y0 + 0.09, c.wc(rgb('#4c3c30')), 0, 0.009);
   emitFrontageProp(f, u0 + 0.12, v1 + 0.075, Y0, 'rack');
   emitFrontageProp(f, u1 - 0.12, v1 + 0.075, Y0, 'rack');
   lantern(c, 0.07, v1 + 0.012, Y0 + 0.1);
+  stoop(c, 0, v1, 0.09, trim);
+  frontHedge(c, u0 + 0.04, -0.1, hv * 0.85);
 }
 
 // ============================================================================
@@ -943,11 +1040,16 @@ function buildUniteSlabOnPilotis(lot: Lot): void {
   parapet(f, u0, v0, u1, v1, top, 0.02, 0.015, frame);
   // roof terrace: paddling pool, creche vault, vent block and tapered chimney
   f.rbox(f.b.s, u0 + 0.1, v0 + 0.05, u0 + 0.3, v0 + 0.14, top, 0.012, frame);
-  f.rbox(f.b.g, u0 + 0.112, v0 + 0.062, u0 + 0.288, v0 + 0.128, top + 0.014, 0.008, dayGlassTint(c.wc(rgb('#38b6d4')), WARM_LIT, c.lit > 0, 0.1), c.lit > 0 ? { e: 3.0 } : {});
+  f.rbox(f.b.g, u0 + 0.112, v0 + 0.062, u0 + 0.288, v0 + 0.128, top + 0.014, 0.008, dayGlassTint(c.wc(rgb('#38b6d4')), WARM_LIT, c.lit > 0 && !c.boarded, 0.14), c.lit > 0 && !c.boarded ? { e: 2.6 } : {});
   f.barrelU(f.b.s, u1 - 0.34, u1 - 0.1, v0 + 0.04, v1 - 0.05, top, 0.035, c.wc(rgb('#e2b43a')), 8, 0, shade(conc, 0.9));
   f.rbox(f.b.s, -0.1, v0 + 0.05, 0.06, v1 - 0.06, top, 0.05, conc, { top: frame });
   f.cyl(f.b.s, u0 + 0.4, top, 0, 0.03, 0.09, conc, 8, 0.016, frame);
   lantern(c, 0, v1 + 0.02, Y0 + 0.1);
+  roofPergola(c, -0.1, v0 + 0.05, 0.08, v1 - 0.06, top + 0.05, conc, 0.035);
+  detail(f, () => {
+    for (const pu of [-hu * 0.65, hu * 0.65]) f.tree(pu, hv * 0.72, 0.15, c.rr(4), false, Y0);
+    bench(f, 0, hv * 0.7, true, Y0);
+  });
 }
 
 // Real reference: Soviet Khrushchyovka (series 1-464, 1-335): five-storey prefabricated panel block with stair entrances, loggia balconies and a shallow roof.
@@ -1133,8 +1235,11 @@ function buildParkHillDeckAccess(lot: Lot): void {
       t++;
     }
     f.rbox(f.b.s, su0 + 0.04, sv0 + 0.04, su0 + 0.1, sv0 + 0.1, y, 0.04, frame, { top: shade(frame, 0.9) });
+    mechPenthouse(c, (su0 + su1) / 2 + 0.04, (sv0 + sv1) / 2, y, 0.06, 0.05, 0.035, frame, shade(frame, 0.85));
   });
   lantern(c, 0, hv * 0.45 + 0.02, Y0 + 0.06);
+  frontHedge(c, -hu * 0.72, -0.12, hv * 0.76);
+  frontHedge(c, 0.12, hu * 0.72, hv * 0.76);
 }
 
 /** Pointed (prow) balcony: a triangular slab with solid rails, seen from both sides. side 0 +v, 1 +u. */
@@ -1230,6 +1335,12 @@ function buildSlopedCourtyardRamp(lot: Lot): void {
   f.rbox(f.b.s, u0 + d + 0.02, va + 0.04, u1 - d - 0.02, vb - 0.04, Y0, 0.004, c.wc(rgb('#bdb7a4')));
   f.tree(0, (va + vb) / 2, 0.22, c.rr(2), false, Y0 + 0.004);
   lantern(c, 0.06, v1 + 0.012, Y0 + 0.05);
+  stoop(c, 0, v1, 0.09, trim);
+  roofPergola(c, -0.16, v0 + 0.05, 0.16, v0 + dv - 0.05, yHi + 0.02, trim, 0.04);
+  detail(f, () => {
+    bench(f, -0.16, (va + vb) / 2, true, Y0 + 0.004);
+    bench(f, 0.16, (va + vb) / 2, true, Y0 + 0.004);
+  });
 }
 
 /** Seven-segment digit in a flat face on the plane v = edge (blue on a white wall). */
@@ -1273,9 +1384,10 @@ function buildSeoulDanjiTowers(lot: Lot): void {
     digit(c, 1, uc - dw * 1.5, v1, dy, dw, 0.06, blue);
     digit(c, 0, uc, v1, dy, dw, 0.06, blue);
     digit(c, k + 1, uc + dw * 1.5, v1, dy, dw, 0.06, blue);
-    if (c.lit > 0) f.box(f.b.e, uc, top - 0.035, v1 + 0.009, tw * 0.5, 0.008, 0.004, rgb('#8ad0ff'), { e: 1.3 });
+    if (c.lit > 0 && !c.boarded) f.box(f.b.e, uc, top - 0.035, v1 + 0.009, tw * 0.5, 0.008, 0.004, rgb('#8ad0ff'), { e: 2.65 });
     f.rbox(f.b.s, uc - 0.04, v0 + 0.04, uc + 0.04, v0 + 0.1, top, 0.03, blue, { top: shade(blue, 1.3) });
     door(c, uc, v1, Y0, 0.05, 0.07, c.wc(rgb('#3a4a5a')));
+    stoop(c, uc, v1, 0.08, white);
   }
   lantern(c, 0, v1 + 0.012, Y0 + 0.08);
   detail(f, () => {
@@ -1320,7 +1432,7 @@ function buildLisbonPastelInfill(lot: Lot): void {
         }
       });
     }
-    if (i !== 2) door(c, (x0 + x1) / 2, v1, Y0, 0.036, 0.07, c.wc(rgb('#3b2c24')));
+    if (i !== 2) door(c, (x0 + x1) / 2, v1, Y0, 0.036, 0.07, c.wc(rgb('#4c3c30')));
     if (i === 0) lantern(c, (x0 + x1) / 2 + 0.04, v1 + 0.012, Y0 + 0.08);
   }
 }
@@ -1337,13 +1449,13 @@ function buildVancouverPodiumTower(lot: Lot): void {
   const pt = windowedBlock(f, u0, v0, u1, v1, Y0, 3, blk(c, brick, trim, grey, { parapet: true, cornice: false, winH: 0.06 }), c.seed);
   f.rbox(f.b.s, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, pt, 0.01, shade(GREEN_DEEP, 0.9), { top: GREEN });
   f.rbox(f.b.s, u1 - 0.24, v0 + 0.06, u1 - 0.06, v0 + 0.14, pt + 0.01, 0.01, trim);
-  f.rbox(f.b.g, u1 - 0.228, v0 + 0.072, u1 - 0.072, v0 + 0.128, pt + 0.022, 0.006, dayGlassTint(c.wc(rgb('#38b6d4')), WARM_LIT, c.lit > 0, 0.1), c.lit > 0 ? { e: 3.0 } : {});
+  f.rbox(f.b.g, u1 - 0.228, v0 + 0.072, u1 - 0.072, v0 + 0.128, pt + 0.022, 0.006, dayGlassTint(c.wc(rgb('#38b6d4')), WARM_LIT, c.lit > 0 && !c.boarded, 0.14), c.lit > 0 && !c.boarded ? { e: 2.6 } : {});
   // townhouse stoops along the front
   const nu = Math.max(3, Math.round((u1 - u0) / 0.16));
   for (let i = 0; i < nu; i++) {
     const x = u0 + ((i + 0.5) / nu) * (u1 - u0);
     f.rbox(f.b.s, x - 0.03, v1, x + 0.03, v1 + 0.03, Y0, 0.014, trim);
-    door(c, x, v1, Y0 + 0.014, 0.03, 0.06, c.wc(pick([rgb('#2f5f9c'), rgb('#c8382f'), rgb('#2f3d48')], c.rr(5 + (i % 5)))));
+    door(c, x, v1, Y0 + 0.014, 0.03, 0.06, c.wc(pick([rgb('#2f5f9c'), rgb('#c8382f'), rgb('#3c4954')], c.rr(5 + (i % 5)))));
   }
   const tu0 = -hu * 0.38, tu1 = hu * 0.38, tv0 = -hv * 0.55, tv1 = hv * 0.1;
   const tf = 10 + (c.tall ? 4 : 0) + (c.big ? 3 : 0);
@@ -1352,6 +1464,10 @@ function buildVancouverPodiumTower(lot: Lot): void {
   parapet(f, tu0, tv0, tu1, tv1, tt, 0.02, 0.012, trim);
   glassBox(c, tu0 + 0.05, tv0 + 0.05, tu1 - 0.05, tv1 - 0.05, tt, 0.06, rgb('#8fc4dc'), 99);
   lantern(c, 0, v1 + 0.03, Y0 + 0.07);
+  if (tu0 - u0 > 0.12) roofPergola(c, u0 + 0.04, v0 + 0.06, tu0 - 0.03, v1 - 0.08, pt + 0.01, trim, 0.042);
+  detail(f, () => {
+    for (const pu of [-hu * 0.68, hu * 0.68]) f.tree(pu, hv * 0.8, 0.14, c.rr(7), false, Y0);
+  });
 }
 
 // Co-living pixel tower: stacked two-storey modules, each shifted and coloured differently, with a glass lounge crown (generic, not a specific building).
@@ -1386,8 +1502,11 @@ function buildColivingPixelTower(lot: Lot): void {
       glassBox(c, cu - w * 0.5, cv - d * 0.5, cu + w * 0.2, cv + d * 0.4, y, 0.06, rgb('#8fc4dc'), 77);
       for (let i = 0; i < 4; i++) f.box(f.b.m, cu + w * 0.45, y, cv - d * 0.6 + i * d * 0.35, 0.006, 0.04, 0.006, IRON);
       lantern(c, cu + w * 0.45, cv + d * 0.1, y + 0.04);
+      roofPergola(c, cu - w * 0.5, cv - d * 0.5, cu + w * 0.2, cv + d * 0.4, y + 0.06, white, 0.025);
     }
   }
+  frontHedge(c, -hu * 0.7, -0.1, hv * 0.8);
+  detail(f, () => bench(f, hu * 0.45, hv * 0.8, true, Y0));
 }
 
 // Real reference: solarpunk stepped terrace housing: each terrace carries tilted PV rows and a planted strip, with a vertical-axis wind turbine on the crown.
@@ -1462,8 +1581,11 @@ function buildVelascaMushroomTower(lot: Lot): void {
   }
   const top = windowedBlock(f, -ou, -ov, ou, ov, y1, 3, blk(c, pink, trim, roof, { cornice: false, wFrac: 0.5, winH: 0.055 }), c.seed + 5);
   roofOver(c, -ou + 0.02, -ov + 0.02, ou - 0.02, ov - 0.02, top, 0.08, roof, { kind: 'hip', overhang: 0.016 });
-  door(c, 0, v1, Y0, 0.06, 0.08, c.wc(rgb('#3b2c24')));
+  door(c, 0, v1, Y0, 0.06, 0.08, c.wc(rgb('#4c3c30')));
   lantern(c, 0.06, v1 + 0.012, Y0 + 0.07);
+  stoop(c, 0, v1, 0.09, trim);
+  mechPenthouse(c, -ou * 0.45, -ov * 0.45, top, 0.06, 0.05, 0.04, pink, trim);
+  frontHedge(c, -hu * 0.72, -0.1, hv * 0.8);
 }
 
 // Real reference: Trellick Tower, London (Erno Goldfinger, 1972): a concrete slab with a separate lift and service tower joined by bridges, boiler house on top.
@@ -1490,6 +1612,13 @@ function buildTrellickServiceTowerSlab(lot: Lot): void {
   f.cyl(f.b.s, su1 - 0.1, top, 0, 0.024, 0.08, conc, 8, 0.016, dark);
   door(c, (su0 + su1) / 2, sv1, Y0, 0.06, 0.08, accent);
   lantern(c, (su0 + su1) / 2 + 0.07, sv1 + 0.012, Y0 + 0.08);
+  stoop(c, (su0 + su1) / 2, sv1, 0.1, conc);
+  mechPenthouse(c, su0 + 0.24, sv0 + 0.08, top, 0.06, 0.05, 0.04, conc, accent);
+  frontHedge(c, su0 + 0.04, -0.12, hv * 0.72);
+  detail(f, () => {
+    bench(f, hu * 0.35, hv * 0.72, true, Y0);
+    f.tree(-hu * 0.75, hv * 0.76, 0.15, c.rr(9), false, Y0);
+  });
 }
 
 // ============================================================================

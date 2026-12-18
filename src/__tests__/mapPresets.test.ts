@@ -20,7 +20,14 @@ import { MAP_PRESET_LABELS } from '../sim/saveSlots.ts';
 import { MAP_SIZE, type MapPreset } from '../types.ts';
 
 const ALL: readonly MapPreset[] = MAP_PRESET_ORDER;
-const NEW_PRESETS: readonly MapPreset[] = ['alpine_fjord', 'river_delta', 'twin_peninsula'];
+const NEW_PRESETS: readonly MapPreset[] = [
+  'alpine_fjord',
+  'river_delta',
+  'twin_peninsula',
+  'atoll_lagoon',
+  'canyon_gorge',
+  'coastal_highlands',
+];
 const SEED = 2026;
 
 const cache = new Map<string, MapGenResult>();
@@ -67,9 +74,9 @@ function fingerprint(m: MapGenResult): string {
 }
 
 describe('map presets: the list', () => {
-  it('has seven presets, each named, labelled for the saved-games list and given a world name', () => {
-    expect(ALL).toHaveLength(7);
-    expect(new Set(ALL).size).toBe(7);
+  it('has ten presets, each named, labelled for the saved-games list and given a world name', () => {
+    expect(ALL).toHaveLength(10);
+    expect(new Set(ALL).size).toBe(10);
     for (const id of ALL) {
       expect(MAP_PRESET_INFO[id].label.length).toBeGreaterThan(3);
       expect(MAP_PRESET_INFO[id].blurb.length).toBeGreaterThan(20);

@@ -11,6 +11,7 @@ import {
   ElevationLevel,
   EraId,
   MAP_SIZE,
+  MapGenOptions,
   MapPreset,
   RelationState,
   ResourceNode,
@@ -93,7 +94,29 @@ export interface MapGenResult {
   spawns: Coord[];
 }
 
-export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
+/** Deterministic integer seed parser supporting both numeric strings ("2026") and text seeds ("Tokyo Bay"). */
+export function hashSeedString(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return 2026;
+  if (/^\d+$/.test(trimmed)) {
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) return Math.abs(Math.floor(parsed)) % 100000;
+  }
+  let h = 2166136261;
+  for (let i = 0; i < trimmed.length; i++) {
+    h ^= trimmed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return 1 + ((h >>> 0) % 99999);
+}
+
+export function createWorldMap(preset: MapPreset, seed = 2026, opts: MapGenOptions = {}): MapGenResult {
+  const waterShift = clamp(opts.waterLevel ?? 0, -0.5, 0.5);
+  const mountainShift = clamp(opts.mountains ?? 0, -0.5, 0.5);
+  const forestShift = clamp(opts.forests ?? 0, -0.5, 0.5);
+  const extraRivers = clamp(Math.round(opts.rivers ?? 0), 0, 4);
+  const resourceShift = clamp(opts.resources ?? 0, -0.5, 0.5);
+
   const rng = mulberry32(seed);
   const tiles: Tile[][] = [];
   const half = MAP_SIZE / 2;
@@ -125,6 +148,9 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
     alpine_fjord: [],
     river_delta: [],
     twin_peninsula: [],
+    atoll_lagoon: [],
+    canyon_gorge: [],
+    coastal_highlands: [],
     // [/feat-worldgen-terraform]
   };
 
@@ -201,9 +227,18 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
         }
         // [/feat-worldgen-terraform]
       } else if (layout) {
-        // [feat-worldgen-terraform] alpine_fjord, river_delta, twin_peninsula
+        // [feat-worldgen-terraform] alpine_fjord, river_delta, twin_peninsula, atoll_lagoon, canyon_gorge, coastal_highlands
         height = layout.shape(x, y, height);
         // [/feat-worldgen-terraform]
+      }
+
+      if (waterShift !== 0) {
+        height -= waterShift * 0.22;
+      }
+      if (mountainShift > 0 && height > 0.38) {
+        height += (height - 0.38) * mountainShift * 1.15;
+      } else if (mountainShift < 0 && height > 0.45) {
+        height -= (height - 0.45) * Math.abs(mountainShift) * 1.15;
       }
 
       let elevation: ElevationLevel = 1;
@@ -220,35 +255,41 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
       } else if (height < 0.56) {
         elevation = 1;
         const moist = fbm(x * 0.10 + 30, y * 0.10 + 30, seed + 111);
-        if (moist > 0.64) {
+        const effMoist = forestShift !== 0 ? moist + forestShift * 0.26 : moist;
+        if (effMoist > 0.64) {
           terrain = 'forest';
           resourceNode = 'timber';
-          resourceAmount = 75 + Math.floor(rng() * 45);
-        } else if (moist > 0.52) {
+          const baseAmt = 75 + Math.floor(rng() * 45);
+          resourceAmount = resourceShift !== 0 ? Math.max(15, Math.round(baseAmt * (1 + resourceShift * 0.9))) : baseAmt;
+        } else if (effMoist > 0.52) {
           terrain = 'fertile';
-          if (rng() < 0.22) {
+          const berryProb = resourceShift !== 0 ? clamp(0.22 * (1 + resourceShift * 1.2), 0.02, 0.9) : 0.22;
+          if (rng() < berryProb) {
             resourceNode = 'berries';
-            resourceAmount = 45;
+            resourceAmount = resourceShift !== 0 ? Math.max(15, Math.round(45 * (1 + resourceShift * 0.9))) : 45;
           }
         } else {
           terrain = 'grass';
-          if (rng() < 0.05) {
+          const berryProb = resourceShift !== 0 ? clamp(0.05 * (1 + resourceShift * 1.5), 0.01, 0.5) : 0.05;
+          if (rng() < berryProb) {
             resourceNode = 'berries';
-            resourceAmount = 40;
+            resourceAmount = resourceShift !== 0 ? Math.max(15, Math.round(40 * (1 + resourceShift * 0.9))) : 40;
           }
         }
       } else if (height < 0.69) {
         elevation = 2;
         terrain = 'hill';
-        if (rng() < 0.55) {
+        const hillProb = resourceShift !== 0 ? clamp(0.55 * (1 + resourceShift * 1.1), 0.05, 0.95) : 0.55;
+        if (rng() < hillProb) {
           resourceNode = rng() < 0.28 ? 'gold_ore' : 'stone';
-          resourceAmount = 100 + Math.floor(rng() * 70);
+          const baseAmt = 100 + Math.floor(rng() * 70);
+          resourceAmount = resourceShift !== 0 ? Math.max(20, Math.round(baseAmt * (1 + resourceShift * 0.9))) : baseAmt;
         }
       } else {
         elevation = height > 0.78 ? 4 : 3;
         terrain = 'mountain';
         resourceNode = rng() < 0.32 ? 'gold_ore' : 'stone';
-        resourceAmount = 140;
+        resourceAmount = resourceShift !== 0 ? Math.max(25, Math.round(140 * (1 + resourceShift * 0.9))) : 140;
       }
 
       // [review-fix] a smaller lake (about 200 tiles, was about 320) sunk to the floor level: a crater lake, not a raised disc
@@ -383,6 +424,10 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
     }
   });
 
+  if (extraRivers > 0) {
+    carveExtraRivers(tiles, spawns, seed, extraRivers);
+  }
+
   // [feat-worldgen-terraform] coastline near every capital and a route between capitals (new + tuned presets only)
   finalizePresetMap(preset, tiles, spawns, seed);
   // [/feat-worldgen-terraform]
@@ -390,6 +435,59 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
   seedAncientRuins(tiles, spawns, seed);
 
   return { tiles, spawns };
+}
+
+/** Deterministically carves `count` winding freshwater rivers into low/mid terrain without erasing capitals. */
+function carveExtraRivers(tiles: Tile[][], spawns: Coord[], seed: number, count: number): void {
+  const N = MAP_SIZE;
+  const specs: Array<{ x0: number; y0: number; x1: number; y1: number; w0: number; w1: number }> = [
+    { x0: 0.14 * N, y0: 0.14 * N, x1: 0.86 * N, y1: 0.84 * N, w0: 1.4, w1: 2.8 },
+    { x0: 0.86 * N, y0: 0.16 * N, x1: 0.18 * N, y1: 0.86 * N, w0: 1.3, w1: 2.6 },
+    { x0: 0.52 * N, y0: 0.08 * N, x1: 0.48 * N, y1: 0.92 * N, w0: 1.4, w1: 2.7 },
+    { x0: 0.08 * N, y0: 0.48 * N, x1: 0.92 * N, y1: 0.52 * N, w0: 1.3, w1: 2.5 },
+  ];
+  for (let i = 0; i < count && i < specs.length; i++) {
+    const s = specs[i];
+    const ph = hash2D(i + 7, i * 13 + 3, seed + 4999) * Math.PI * 2;
+    const amp = 10 + hash2D(i + 19, 31, seed + 5003) * 14;
+    const dx = s.x1 - s.x0;
+    const dy = s.y1 - s.y0;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const steps = Math.ceil(len * 1.1);
+    for (let st = 0; st <= steps; st++) {
+      const t = st / steps;
+      const swing = Math.sin(t * Math.PI * 3.5 + ph) * amp * Math.sin(t * Math.PI);
+      const cx = s.x0 + dx * t + nx * swing;
+      const cy = s.y0 + dy * t + ny * swing;
+      const w = s.w0 + (s.w1 - s.w0) * t;
+      const reach = Math.ceil(w + 2.5);
+      for (let oy = -reach; oy <= reach; oy++) {
+        for (let ox = -reach; ox <= reach; ox++) {
+          const tx = Math.round(cx + ox);
+          const ty = Math.round(cy + oy);
+          if (tx <= 1 || ty <= 1 || tx >= N - 2 || ty >= N - 2) continue;
+          const tile = tiles[ty][tx];
+          if (tile.terrain === 'lava') continue;
+          if (spawns.some((sp) => Math.hypot(tx - sp.x, ty - sp.y) < 7.5)) continue;
+          const d = Math.hypot(tx - cx, ty - cy);
+          if (d <= w) {
+            tile.elevation = 0;
+            tile.terrain = 'water';
+            tile.moisture = 100;
+            tile.fertility = 15;
+            tile.resourceNode = 'none';
+            tile.resourceAmount = 0;
+          } else if (d <= w + 2.1 && tile.elevation === 1 && (tile.terrain === 'grass' || tile.terrain === 'sand')) {
+            tile.terrain = 'fertile';
+            tile.fertility = 86;
+            tile.moisture = 78;
+          }
+        }
+      }
+    }
+  }
 }
 
 function seedAncientRuins(tiles: Tile[][], spawns: Coord[], seed: number): void {

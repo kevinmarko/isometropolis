@@ -43,7 +43,8 @@ import {
   buildPodiumTower,
 } from './archetypes.ts';
 import { effectiveDesignSeed, latticeXY, seededR, seededXY } from './designSeed.ts';
-import { cornerSide, coreFactor, frontRot, hash01, resolveStyle } from './kit.ts';
+import { tileBaseY } from '../coords3d.ts';
+import { cornerSide, coreFactor, frontRot, hash01, resolveStyle, waterWorldSides } from './kit.ts';
 import {
   buildBandshell,
   buildBeauxArtsOpera,
@@ -74,7 +75,7 @@ import { pickWorkshopVariant } from './workshopVariants.ts';
 import { pickShopVariant } from './shopVariants.ts';
 import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
-import { pickExplicitWorldStyleVariant, pickOrganicWorldStyleVariant } from './worldStyles.ts';
+import { describeExplicitWorldStyleBuilding, pickExplicitWorldStyleVariant, pickOrganicWorldStyleVariant } from './worldStyles.ts';
 import { hasRealWorldDesigns, selectRealWorldDesign } from './realWorld/index.ts';
 import {
   COMMERCIAL_INDUSTRIAL_VARIANT_TYPES,
@@ -549,16 +550,22 @@ export function describeRciExpansionBuilding(
   theme: DistrictArchTheme,
   seed = 0
 ): { label: string; style: string } | null {
-  if (theme !== 'auto_era') return null;
+  if (describeExplicitWorldStyleBuilding(st, tx, ty, w, h, level, theme, seed)) return null;
+  const tile = tiles[ty]?.[tx];
+  const rot = (
+    tile?.buildingRot !== undefined
+      ? tile.buildingRot
+      : usesAutoAlignmentRot(st)
+        ? resolveBuildingPlacementRot(tiles, st, tx, ty, w, h, null)
+        : frontRot(tiles, tx, ty, w, h)
+  ) as BuildingRot;
   // Same rule as `pickVariant`: a rail-served freight depot is drawn with its base design.
-  if (st === 'freight_depot' && depotKeepsBaseDesign(tiles, tx, ty, w, h, (tiles[ty]?.[tx]?.buildingRot ?? frontRot(tiles, tx, ty, w, h)) as BuildingRot)) return null;
+  if (st === 'freight_depot' && depotKeepsBaseDesign(tiles, tx, ty, w, h, rot)) return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
   const r = seededR(tx, ty, seed);
   const [dx, dy] = seededXY(tx, ty, seed, w, h);
   if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, dx, dy)) return null;
-  const tile = tiles[ty]?.[tx];
-  const rot = tile?.buildingRot ?? frontRot(tiles, tx, ty, w, h);
   const probeLot = {
     t: tile,
     st,
@@ -620,16 +627,8 @@ export function describeCivicWaterfrontBuilding(
   }
   if (st === 'dock' && tile) {
     // Check whether this dock renders as a leisure marina (same reach check as buildWaterfrontPier)
-    const waterWorld = [false, false, false, false];
-    for (let x = tx; x < tx + w; x++) {
-      if (tiles[ty + h]?.[x]?.terrain === 'water' || tiles[ty + h]?.[x]?.terrain === 'deep_water') waterWorld[0] = true;
-      if (tiles[ty - 1]?.[x]?.terrain === 'water' || tiles[ty - 1]?.[x]?.terrain === 'deep_water') waterWorld[2] = true;
-    }
-    for (let y = ty; y < ty + h; y++) {
-      if (tiles[y]?.[tx + w]?.terrain === 'water' || tiles[y]?.[tx + w]?.terrain === 'deep_water') waterWorld[1] = true;
-      if (tiles[y]?.[tx - 1]?.terrain === 'water' || tiles[y]?.[tx - 1]?.terrain === 'deep_water') waterWorld[3] = true;
-    }
-    const probe = { tx, ty, w, h, era, y0: (tile.elevation ?? 1) * 0.42, tiles, waterWorld } as unknown as Lot;
+    const waterWorld = waterWorldSides(tiles, tx, ty, w, h);
+    const probe = { tx, ty, w, h, era, y0: tileBaseY(tile), tiles, waterWorld } as unknown as Lot;
     const rot = tile.buildingRot;
     const reach = rot !== undefined ? (waterWorld[rot] ? marinaReach(probe, rot) : -1) : marinaReach(probe);
     if (reach >= 1) {
@@ -639,9 +638,11 @@ export function describeCivicWaterfrontBuilding(
     return null;
   }
   if (!CIVIC_STYLE_TYPES.has(st)) return null;
+  const t = st as M2BuildingStructureType;
+  const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
   const [dx, dy] = seededXY(tx, ty, designSeed, w, h);
   const r = seededR(tx, ty, designSeed);
-  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, 'mixed', theme, dx, dy)) return null;
+  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, dx, dy)) return null;
   const rot: BuildingRot = (
     tile?.buildingRot !== undefined
       ? tile.buildingRot

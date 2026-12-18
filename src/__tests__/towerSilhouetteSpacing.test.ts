@@ -5,13 +5,26 @@
 // the picker lets a family stand only on a sparse quincunx of 1x1 lots (`silhouetteSlotCell`) and rotates every other
 // lot, and every multi-tile lot, through the remaining designs.
 import { describe, expect, it } from 'vitest';
-import type { DistrictArchTheme, StructureType } from '../types.ts';
+import type { DistrictArchTheme, StructureType, Tile } from '../types.ts';
 import {
   WORLD_STYLE_BUILDERS,
   describeExplicitWorldStyleBuilding,
   isSilhouetteSlot,
+  pickExplicitWorldStyleVariant,
   silhouetteSlotCell,
 } from '../render3d/buildings/worldStyles.ts';
+import { buildDesignCatalog, describeLotDesign } from '../render3d/buildings/designCatalog.ts';
+import { seededR } from '../render3d/buildings/designSeed.ts';
+import { COMMERCIAL_INDUSTRIAL_VARIANTS } from '../render3d/buildings/commercialIndustrialVariants.ts';
+import { CIVIC_STYLE_VARIANTS } from '../render3d/buildings/civicStyleCatalog.ts';
+import {
+  describeCivicWaterfrontBuilding,
+  describeRciExpansionBuilding,
+  pickVariant,
+  type M2BuildingStructureType,
+} from '../render3d/buildings/registry.ts';
+import { hash01, type Lot } from '../render3d/buildings/kit.ts';
+import { DISTRICT_THEME_DEFS } from '../sim/districts.ts';
 
 const THEMES: DistrictArchTheme[] = ['hong_kong_kowloon', 'gulf_arabesque', 'ottoman_bosphorus', 'chicago_prairie'];
 const UNTAGGED: DistrictArchTheme[] = ['latin_colonial', 'dutch_canal'];
@@ -231,5 +244,84 @@ describe('tower families stand apart (round: Hong Kong, Gulf, Ottoman; stepped: 
       const b = describeExplicitWorldStyleBuilding('office_tower', 14, 22, 1, 1, 3, theme);
       expect(a).toEqual(b);
     }
+  });
+
+  it('renderer and Living Inspector agree across 1x1, 2x2, 3x3 lots and non-zero designSeed rerolls', () => {
+    const fnByWorldLabel = new Map(WORLD_STYLE_BUILDERS.map((e) => [e.label, e.fn]));
+    const fnByComIndLabel = new Map(COMMERCIAL_INDUSTRIAL_VARIANTS.filter((e) => e.label).map((e) => [e.label!, e.fn]));
+    const fnByCivicLabel = new Map(CIVIC_STYLE_VARIANTS.map((e) => [e.label, e.fn]));
+    const N = 24;
+    const tiles: Tile[][] = Array.from({ length: N }, (_, y) =>
+      Array.from({ length: N }, (_, x) => ({ x, y, structure: 'none', zone: 'none', level: 3, elevation: 1, multiTileOrigin: null }) as unknown as Tile)
+    );
+
+    const makeLot = (st: StructureType, tx: number, ty: number, size: number, level: number, theme: DistrictArchTheme, seed: number): Lot =>
+      ({
+        t: { ...tiles[ty][tx], structure: st, designSeed: seed || undefined, designSeedSt: seed ? st : undefined },
+        st,
+        tx,
+        ty,
+        w: size,
+        h: size,
+        era: 4,
+        level,
+        density: level,
+        style: 'glass',
+        theme,
+        tiles,
+        f: { rot: 0 },
+        waterSides: [false, false, false, false],
+        railSides: [false, false, false, false],
+        r: seed ? seededR(tx, ty, seed) : (s: number) => hash01(tx, ty, s),
+      }) as unknown as Lot;
+
+    // 1. All 6 new district themes across 1x1, 2x2, 3x3 and seed 0 / 5 / 17
+    for (const theme of [...THEMES, ...UNTAGGED]) {
+      expect(DISTRICT_THEME_DEFS[theme]).toBeDefined();
+      for (const size of [1, 2, 3]) {
+        for (const seed of [0, 5, 17]) {
+          for (const [st, level] of [['house', 1], ['apartment', 2], ['office_tower', 3], ['emporium', 3]] as const) {
+            const tx = 4 * size;
+            const ty = 5 * size;
+            const lot = makeLot(st, tx, ty, size, level, theme, seed);
+            const picked = pickExplicitWorldStyleVariant(st, lot);
+            const desc = describeExplicitWorldStyleBuilding(st, tx, ty, size, size, level, theme, seed);
+            expect(desc).not.toBeNull();
+            expect(picked).toBe(fnByWorldLabel.get(desc!.label));
+          }
+        }
+      }
+      // Industrial / commercial-industrial lots inside themed districts must still match describeRciExpansionBuilding
+      const facLot = makeLot('factory', 8, 8, 2, 2, theme, 3);
+      const facPicked = pickVariant('factory', facLot, 'mixed');
+      const facDesc = describeRciExpansionBuilding('factory', tiles, 8, 8, 2, 2, 4, 2, theme, 3);
+      if (facDesc) expect(facPicked).toBe(fnByComIndLabel.get(facDesc.label));
+    }
+
+    // 2. Oldtown civic style parity (library/courthouse/post_office use lotDistrict, not hardcoded 'mixed')
+    const civicFns = new Set(CIVIC_STYLE_VARIANTS.map((e) => e.fn));
+    tiles[10][10].historic = true;
+    tiles[10][10].structure = 'house';
+    for (const st of ['library', 'courthouse', 'post_office'] as const) {
+      for (let x = 9; x <= 12; x++) {
+        for (const seed of [0, 7]) {
+          const lot = makeLot(st, x, 11, 1, 1, 'auto_era', seed);
+          const picked = pickVariant(st as M2BuildingStructureType, lot, 'oldtown');
+          const desc = describeCivicWaterfrontBuilding(st, tiles, x, 11, 1, 1, 4, 'auto_era', seed);
+          if (desc) expect(picked).toBe(fnByCivicLabel.get(desc.label));
+          else expect(picked !== null && civicFns.has(picked)).toBe(false);
+        }
+      }
+    }
+
+    // 3. All 6 new themes' entries are present in the Architecture Catalog
+    const catalogLabels = new Set(buildDesignCatalog().map((c) => c.label));
+    for (const theme of [...THEMES, ...UNTAGGED]) {
+      const themeEntries = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme);
+      expect(themeEntries.length).toBe(35);
+      for (const e of themeEntries) expect(catalogLabels.has(e.label), `${theme}:${e.label}`).toBe(true);
+    }
+    const lotD = describeLotDesign('office_tower', tiles, 4, 4, 2, 2, 4, 3, 'hong_kong_kowloon', 9);
+    expect(lotD?.fixed).toBe(false);
   });
 });

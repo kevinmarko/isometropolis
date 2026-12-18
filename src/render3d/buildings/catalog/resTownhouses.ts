@@ -28,6 +28,7 @@ import {
 } from '../kit.ts';
 import { archFace } from '../heroKit.ts';
 import { flowerPatch, groundRect, shrub } from '../homeVariants.ts';
+import { WARM_LIT, dayGlassTint } from '../world/shared.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
 
 type Fr = Lot['f'];
@@ -163,7 +164,7 @@ function steps(c: C, du: number, half: number, vFront: number, rise: number, n: 
 
 /** Steady porch lantern (a dull box when the lot is dark). */
 function lantern(c: C, u: number, v: number, y: number): void {
-  if (c.lit > 0) c.f.box(c.f.b.e, u, y, v, 0.018, 0.02, 0.018, LANTERN, { e: 2.85 });
+  if (c.lit > 0 && !c.boarded) c.f.box(c.f.b.e, u, y, v, 0.018, 0.02, 0.018, LANTERN, { e: 2.85 });
   else c.f.box(c.f.b.s, u, y, v, 0.018, 0.02, 0.018, rgb('#6d737c'));
 }
 
@@ -324,8 +325,8 @@ function flowerBox(c: C, u: number, v: number, y: number, w: number, bloom?: RGB
 
 /** Round-headed door / window recess on the front plane. */
 function archAt(c: C, u: number, vFace: number, hw: number, y0: number, y1: number, col: RGB, lit = false, k = 0): void {
-  if (lit && c.lit > 0) {
-    archFace(c.f, c.f.b.e, 0, vFace, 0, 1, u, hw, y0, y1, mix(col, rgb('#ffcf7a'), 0.12), 0.35 + 0.4 * hash01(c.seed + k, 5, 3360), 0.004);
+  if (lit && c.lit > 0 && !c.boarded) {
+    archFace(c.f, c.f.b.g, 0, vFace, 0, 1, u, hw, y0, y1, dayGlassTint(col, WARM_LIT, true, 0.15), 0.35 + 0.4 * hash01(c.seed + k, 5, 3360), 0.004);
   } else {
     archFace(c.f, c.f.b.s, 0, vFace, 0, 1, u, hw, y0, y1, col, 0, 0.004);
   }
@@ -333,9 +334,8 @@ function archAt(c: C, u: number, vFace: number, hw: number, y0: number, y1: numb
 
 /** A single bright pane of glass-or-lit-window on the front plane (used where windowRows cannot reach). */
 function pane(c: C, u0: number, u1: number, y0: number, y1: number, v: number, k: number, day: RGB = GLASS_DAY): void {
-  const on = c.lit > 0 && hash01(c.seed + k * 13, k + 4, 3362) < Math.min(0.9, c.lit * 0.9);
-  if (on) fq(c.f, c.f.b.e, u0, u1, y0, y1, v + 0.004, mix(day, rgb('#ffcf7a'), 0.1), 0.42 + 0.3 * hash01(c.seed + k, 9, 3363));
-  else fq(c.f, c.f.b.s, u0, u1, y0, y1, v + 0.004, day);
+  const on = c.lit > 0 && !c.boarded && hash01(c.seed + k * 13, k + 4, 3362) < Math.min(0.9, c.lit * 0.9);
+  fq(c.f, c.f.b.g, u0, u1, y0, y1, v + 0.004, dayGlassTint(day, WARM_LIT, on, 0.15), on ? 0.42 + 0.3 * hash01(c.seed + k, 9, 3363) : 0);
 }
 
 function mergons(f: Fr, a: number, b: number, v: number, y: number, n: number, col: RGB, depth = 0.012): void {
@@ -417,7 +417,7 @@ function buildYork(lot: Lot): void {
         });
       }
       const dw = 0.045;
-      f.rbox(sb, u.doorU - dw / 2, u.v1 + 0.005, u.doorU + dw / 2, u.v1 + 0.012, u.y, 0.072, cc.wc(rgb('#4a3426')));
+      f.rbox(sb, u.doorU - dw / 2, u.v1 + 0.005, u.doorU + dw / 2, u.v1 + 0.012, u.y, 0.072, cc.wc(rgb('#573f30')));
     },
     roof: (cc, u) => {
       const vTop = u.v1 + jet * (u.fl - 1);
@@ -452,7 +452,7 @@ function buildHaveli(lot: Lot): void {
     trim: rgb('#ead9b2'), base: 0.025, baseCol: rgb('#a8553f'), fh: 0.095,
     win: { h: 0.048, w: 0.4, bays: () => 2, lintel: rgb('#ead9b2'), ground: false },
     roof: (cc, u) => {
-      const arch = cc.wc(rgb('#4a2f22'));
+      const arch = cc.wc(rgb('#573c29'));
       archAt(cc, u.m, u.v1, 0.03, u.y, u.y + 0.075, arch);
       f.rbox(sb, u.m - 0.045, u.v1 + 0.0015, u.m + 0.045, u.v1 + 0.003, u.y + 0.082, 0.01, cream);
       // chhajja eaves and a jharokha oriel
@@ -476,6 +476,9 @@ function buildHaveli(lot: Lot): void {
         f.dome(sb, cu, cy + 0.058, cv, 0.05, cc.wc(rgb('#e8d5a4')), 10, 3);
         f.cyl(f.b.m, cu, cy + 0.098, cv, 0.004, 0.026, rgb('#d9b24a'), 5, 0.001);
       }
+      detail(f, () => {
+        if (!cc.boarded) shrub(f, u.a + 0.03, u.v1 + 0.06, 0.016, LEAF_DARK, 0.028, Y0);
+      });
     },
   });
 }
@@ -545,7 +548,7 @@ function buildNagaya(lot: Lot): void {
       if (cc.lit > 0) fq(f, f.b.e, u.a + 0.02, u.b - 0.02, u.y + 0.022, u.y + h1 - 0.016, u.v1 + 0.0045, rgb('#e8c58a'), 0.5 + 0.3 * u.r);
       fq(f, sb, u.a + 0.008, u.b - 0.008, u.y + h1 + 0.014, u.y + h1 + h2 - 0.022, u.v1 + 0.003, cc.wc(rgb('#d4c5a2')));
       const wx = u.m, ww = Math.min(0.1, u.w * 0.42);
-      pane(cc, wx - ww / 2, wx + ww / 2, u.y + h1 + 0.022, u.y + h1 + 0.062, u.v1 + 0.0015, u.i, rgb('#4a4036'));
+      pane(cc, wx - ww / 2, wx + ww / 2, u.y + h1 + 0.022, u.y + h1 + 0.062, u.v1 + 0.0015, u.i, rgb('#52473c'));
       for (let k = 0; k < 4; k++) fq(f, sb, wx - ww / 2 + (k + 0.5) * (ww / 4) - 0.0015, wx - ww / 2 + (k + 0.5) * (ww / 4) + 0.0015, u.y + h1 + 0.02, u.y + h1 + 0.064, u.v1 + 0.0075, wood);
       // door with a blue-grey noren curtain
       const dc = u.doorU;
@@ -559,7 +562,7 @@ function buildNagaya(lot: Lot): void {
       f.rbox(sb, u.a, u.v0, u.b, u.v1, u.y + u.fh * 1.85, top - (u.y + u.fh * 1.85), u.col);
       gableU(f, u.a, u.b, u.v0, u.v1, top, 0.062, tile, 0.016, cc.wc(rgb('#cbbfa2')));
       f.rbox(sb, u.a + 0.003, (u.v0 + u.v1) / 2 - 0.008, u.b - 0.003, (u.v0 + u.v1) / 2 + 0.008, top + 0.06, 0.008, cc.wc(rgb('#9a8f80')));
-      f.rbox(sb, u.a + u.w * 0.62, u.v0 + 0.05, u.a + u.w * 0.62 + 0.04, u.v0 + 0.09, top + 0.04, 0.07, cc.wc(rgb('#9a5a46')), { top: cc.wc(rgb('#3a3430')) });
+      f.rbox(sb, u.a + u.w * 0.62, u.v0 + 0.05, u.a + u.w * 0.62 + 0.04, u.v0 + 0.09, top + 0.04, 0.07, cc.wc(rgb('#9a5a46')), { top: cc.wc(rgb('#4c3c30')) });
       detail(f, () => {
         for (const sgn of [-1, 1]) f.box(sb, sgn > 0 ? u.b - 0.012 : u.a + 0.012, top + 0.082, u.m * 0 + (u.v0 + u.v1) / 2, 0.016, 0.014, 0.05, tile);
       });
@@ -587,7 +590,7 @@ function buildLyon(lot: Lot): void {
       if (u.i === 1 || u.n === 1) {
         const px = u.a + u.w * (u.doorU > u.m ? 0.28 : 0.72);
         f.rbox(sb, px - 0.034, u.v1, px + 0.034, u.v1 + 0.006, u.y, 0.088, cc.wc(rgb('#efe3c8')));
-        archAt(cc, px, u.v1 + 0.006, 0.026, u.y, u.y + 0.082, cc.wc(rgb('#2d2a28')));
+        archAt(cc, px, u.v1 + 0.006, 0.026, u.y, u.y + 0.082, cc.wc(rgb('#3d3a36')));
       }
       // corbelled eave course (genoise) and low terracotta roof
       f.rbox(sb, u.a + 0.002, u.v1 - 0.004, u.b - 0.002, u.v1 + 0.016, u.top - 0.016, 0.012, cc.wc(rgb('#efe3c8')));
@@ -597,8 +600,9 @@ function buildLyon(lot: Lot): void {
       for (const q of u.w > 0.3 ? [0.27, 0.73] : [0.5]) dormer(cc, u.a + u.w * q, 0.055, u.top, u.v1 + 0.03, (u.v0 + u.v1) / 2, rh, u.col, tile, cc.seed + u.i * 4 + Math.round(q * 10));
       if (u.i === u.n - 1) {
         turret(f, u.b - 0.075, u.v0 + 0.075, u.y, 0.07, u.top - u.y + 0.03, cc.wc(rgb('#d6b078')), 0.07, tile, 12);
-        fq(f, sb, u.b - 0.092, u.b - 0.082, u.y + 0.2, u.y + 0.26, u.v0 + 0.15, cc.wc(rgb('#2d2a28')));
+        fq(f, sb, u.b - 0.092, u.b - 0.082, u.y + 0.2, u.y + 0.26, u.v0 + 0.15, cc.wc(rgb('#3d3a36')));
       }
+      chimneyStack(f, u.a + 0.05, u.v0 + 0.08, u.top + 0.02, 0.05, cc.wc(rgb('#c47458')), 0.034);
     },
   });
 }
@@ -638,6 +642,7 @@ function buildPrague(lot: Lot): void {
       f.dome(sb, u.m, u.top + ah + 0.046, u.v1 - 0.01, 0.013, white, 8, 3);
       archAt(cc, u.m, u.v1, aw * 0.2, u.top + 0.012, u.top + ah - 0.008, cc.wc(rgb('#7a5a4a')));
       f.hip(sb, u.m, u.top, (u.v0 + u.v1 - 0.02) / 2, u.w + 0.02, u.v1 - 0.02 - u.v0, 0.085, cc.wc(rgb('#b5553f')));
+      chimneyStack(f, u.a + 0.05, u.v0 + 0.08, u.top + 0.03, 0.05, cc.wc(rgb('#b86852')), 0.032);
     },
   });
 }
@@ -655,7 +660,7 @@ function buildTallinn(lot: Lot): void {
   const ty = c.hv * 0.14;
   turret(f, tx, ty, Y0, towerR, 0.34, stone, 0.2, c.wc(rgb('#a8483a')), 14);
   detail(f, () => {
-    for (let k = 0; k < 3; k++) f.rbox(sb, tx - 0.007, ty + towerR - 0.004, tx + 0.007, ty + towerR + 0.003, Y0 + 0.08 + k * 0.08, 0.034, c.wc(rgb('#3a3834')));
+    for (let k = 0; k < 3; k++) f.rbox(sb, tx - 0.007, ty + towerR - 0.004, tx + 0.007, ty + towerR + 0.003, Y0 + 0.08 + k * 0.08, 0.034, c.wc(rgb('#45423d')));
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2;
       f.box(sb, tx + Math.cos(a) * (towerR + 0.006), Y0 + 0.335, ty + Math.sin(a) * (towerR + 0.006), 0.016, 0.014, 0.016, stone);
@@ -697,7 +702,7 @@ function buildValletta(lot: Lot): void {
     palette: [rgb('#dcc08a'), rgb('#d4b57c'), rgb('#e0c996')],
     trim: rgb('#ece0c0'), base: 0.03, baseCol: rgb('#b49e76'), fh: 0.098, bands: rgb('#ece0c0'),
     win: { h: 0.05, w: 0.4, bays: () => 2, lintel: rgb('#ece0c0'), upper: true },
-    door: { w: 0.05, h: 0.08, col: rgb('#3a4a5c'), frame: rgb('#ece0c0'), steps: 2 },
+    door: { w: 0.05, h: 0.08, col: rgb('#425469'), frame: rgb('#ece0c0'), steps: 2 },
     roof: (cc, u) => {
       const gw = Math.min(0.21, u.w * 0.62);
       const gy = u.y + u.fh * (u.fl > 3 ? 2 : 1) + 0.006;
@@ -766,7 +771,7 @@ function buildRoyalMile(lot: Lot): void {
     palette: [rgb('#9d988c'), rgb('#aba596'), rgb('#928d82'), rgb('#a39c8c')],
     trim: rgb('#d3cdbd'), base: 0.025, baseCol: rgb('#85807a'), fh: 0.082,
     win: { h: 0.044, w: 0.4, bays: (u) => (u.w > 0.34 ? 3 : 2), lintel: rgb('#c9c3b2') },
-    door: { w: 0.044, h: 0.066, col: rgb('#3f3a36'), frame: rgb('#d3cdbd'), steps: 1, pos: (u) => (u.i % 2 ? 0.8 : 0.2) },
+    door: { w: 0.044, h: 0.066, col: rgb('#45403b'), frame: rgb('#d3cdbd'), steps: 1, pos: (u) => (u.i % 2 ? 0.8 : 0.2) },
     roof: (cc, u) => {
       const rh = 0.09;
       gableU(f, u.a, u.b, u.v0, u.v1, u.top, rh, slate, 0.012, u.col);
@@ -783,8 +788,11 @@ function buildRoyalMile(lot: Lot): void {
       if (u.i === 1 || u.n === 1) {
         const px = u.a + u.w * 0.5;
         f.rbox(sb, px - 0.03, u.v1, px + 0.03, u.v1 + 0.006, u.y, 0.08, cc.wc(rgb('#d3cdbd')));
-        archAt(cc, px, u.v1 + 0.006, 0.022, u.y, u.y + 0.074, cc.wc(rgb('#25221f')));
+        archAt(cc, px, u.v1 + 0.006, 0.022, u.y, u.y + 0.074, cc.wc(rgb('#3d3a36')));
       }
+      detail(f, () => {
+        if (!cc.boarded) shrub(f, u.a + 0.03, u.v1 + 0.06, 0.014, LEAF_DARK, 0.024, Y0);
+      });
       if (u.i === u.n - 1) {
         const tr = 0.04;
         const ty = u.top - 0.12;
@@ -820,7 +828,7 @@ function buildBern(lot: Lot): void {
       }
       for (let q = 0; q < nA; q++) {
         const cu = u.a + (q + 0.5) * bw;
-        archAt(cc, cu, vf + 0.004, bw * 0.34, u.y + 0.004, u.y + 0.066, cc.wc(rgb('#3a352f')));
+        archAt(cc, cu, vf + 0.004, bw * 0.34, u.y + 0.004, u.y + 0.066, cc.wc(rgb('#4c3c30')));
       }
       shutters(cc, u, 1, nA, 0.42, 0.052, cc.wc(rgb('#c04a3c')), u.v1);
       shutters(cc, u, 2, nA, 0.42, 0.052, cc.wc(rgb('#f2eee4')), u.v1);
@@ -829,6 +837,7 @@ function buildBern(lot: Lot): void {
       f.rbox(sb, u.m - 0.06, (u.v0 + u.v1) / 2 + 0.04, u.m + 0.06, (u.v0 + u.v1) / 2 + 0.09, u.top + 0.04, 0.06, u.col);
       windowRows(f, u.m - 0.06, (u.v0 + u.v1) / 2 + 0.04, u.m + 0.06, (u.v0 + u.v1) / 2 + 0.09, 0, [u.top + 0.05], cc.seed + u.i, { bays: 2, wFrac: 0.5, winH: 0.04, lit: cc.lit });
       f.prismU(sb, u.m - 0.07, u.m + 0.07, (u.v0 + u.v1) / 2 + 0.03, (u.v0 + u.v1) / 2 + 0.1, u.top + 0.1, 0.03, roof);
+      chimneyStack(f, u.a + 0.05, u.v0 + 0.08, u.top + 0.04, 0.05, cc.wc(rgb('#a86852')), 0.034);
     },
   });
 }
@@ -849,18 +858,18 @@ function buildTrinity(lot: Lot): void {
     palette: [rgb('#a8503f'), rgb('#b8654a'), rgb('#9e4a3c'), rgb('#b55a42')],
     trim: rgb('#efece4'), base: 0.034, baseCol: rgb('#e7e3da'), fh: 0.094, bands: rgb('#e7e3da'),
     win: { h: 0.05, w: 0.5, bays: () => 1, lintel: rgb('#efece4'), sill: rgb('#efece4') },
-    door: { w: 0.042, h: 0.068, col: rgb('#2f4a3a'), frame: rgb('#efece4'), steps: 3, stepCol: rgb('#f2efe8'), pos: (u) => (u.i % 2 ? 0.74 : 0.26) },
+    door: { w: 0.042, h: 0.068, col: rgb('#395a46'), frame: rgb('#efece4'), steps: 3, stepCol: rgb('#f2efe8'), pos: (u) => (u.i % 2 ? 0.74 : 0.26) },
     roof: (cc, u) => {
-      shutters(cc, u, 1, 1, 0.5, 0.05, cc.wc(rgb('#3d4a58')));
-      shutters(cc, u, 2, 1, 0.5, 0.05, cc.wc(rgb('#3d4a58')));
+      shutters(cc, u, 1, 1, 0.5, 0.05, cc.wc(rgb('#445261')));
+      shutters(cc, u, 2, 1, 0.5, 0.05, cc.wc(rgb('#445261')));
       f.rbox(sb, u.a - 0.002, u.v1 - 0.014, u.b + 0.002, u.v1 + 0.016, u.top, 0.022, cc.wc(rgb('#efece4')), { top: cc.wc(rgb('#d9d4c6')) });
       // steep slate roof with a dormer and a ridge chimney (the flat grey lid read as a bare orange slab)
       const rh = 0.12;
-      const slate = cc.wc(rgb(u.i % 2 ? '#3f4a56' : '#5a3d38'));
+      const slate = cc.wc(rgb(u.i % 2 ? '#45515e' : '#5a3d38'));
       const ridgeV = (u.v0 + u.v1 - 0.014) / 2;
       gableU(f, u.a, u.b, u.v0, u.v1 - 0.014, u.top, rh, slate, 0.012, u.col);
       dormer(cc, u.m, 0.07, u.top, u.v1 - 0.002, ridgeV, rh, u.col, slate, cc.seed + u.i);
-      f.rbox(sb, u.b - 0.07, ridgeV - 0.03, u.b - 0.012, ridgeV + 0.03, u.top + 0.05, 0.12, cc.wc(rgb('#8a4a3a')), { top: cc.wc(rgb('#3a3430')) });
+      f.rbox(sb, u.b - 0.07, ridgeV - 0.03, u.b - 0.012, ridgeV + 0.03, u.top + 0.05, 0.12, cc.wc(rgb('#8a4a3a')), { top: cc.wc(rgb('#4c3c30')) });
       f.rbox(sb, u.m - 0.006, ridgeV - 0.5 * (u.v1 - u.v0) + 0.02, u.m + 0.006, ridgeV + 0.5 * (u.v1 - u.v0) - 0.02, u.top + rh - 0.003, 0.01, cc.wc(rgb('#d9d4c6')));
       detail(f, () => {
         for (let k = 0; k < 3; k++) f.rbox(sb, u.a + 0.02 + k * 0.06, u.v1 + 0.012, u.a + 0.034 + k * 0.06, u.v1 + 0.02, u.top - 0.004, 0.01, cc.wc(rgb('#efece4')));
@@ -882,7 +891,7 @@ function buildBaltimore(lot: Lot): void {
     palette: [rgb('#a2493a'), rgb('#b05a44'), rgb('#9a4436'), rgb('#ad5240')],
     trim: rgb('#f0ece2'), base: 0.04, baseCol: rgb('#d7d3c6'), fh: 0.098,
     win: { h: 0.052, w: 0.42, bays: () => 2, lintel: rgb('#f0ece2'), sill: rgb('#f0ece2') },
-    door: { w: 0.048, h: 0.07, col: rgb('#3b4f66'), frame: rgb('#f0ece2'), steps: 4, stepCol: rgb('#f4f1ea'), pos: (u) => (u.i % 2 ? 0.76 : 0.24) },
+    door: { w: 0.048, h: 0.07, col: rgb('#425870'), frame: rgb('#f0ece2'), steps: 4, stepCol: rgb('#f4f1ea'), pos: (u) => (u.i % 2 ? 0.76 : 0.24) },
     roof: (cc, u) => {
       f.rbox(sb, u.a - 0.002, u.v1 - 0.01, u.b + 0.002, u.v1 + 0.02, u.top, 0.016, cc.wc(rgb('#f0ece2')));
       mansardU(cc, u.a + 0.002, u.v0, u.b - 0.002, u.v1, u.top + 0.016, 0.08, cc.wc(rgb('#6f7b8a')), u.i);
@@ -935,6 +944,9 @@ function buildBoKaap(lot: Lot): void {
       f.tri(sb, [u.m - 0.05, u.top + 0.028, u.v1 + 0.0035], [u.m + 0.05, u.top + 0.028, u.v1 + 0.0035], [u.m, u.top + 0.07, u.v1 + 0.0035], u.col);
       f.flat(sb, u.a, u.v0, u.b, u.v1 - 0.012, u.top + 0.003, cc.wc(rgb('#8f8a82')));
       f.rbox(sb, u.a + 0.02, u.v0 + 0.02, u.a + 0.05, u.v0 + 0.05, u.top + 0.003, 0.04, cc.wc(rgb('#b5524a')));
+      detail(f, () => {
+        if (!cc.boarded) flowerPatch(f, u.doorU > u.m ? u.a + 0.04 : u.b - 0.04, u.v1 + 0.06, 0.022, rgb('#e8708a'), LEAF, Y0);
+      });
     },
   });
 }
@@ -945,7 +957,7 @@ function buildMelbourne(lot: Lot): void {
   const c = mk(lot, 15);
   const { f } = c;
   const sb = f.b.s;
-  const iron = c.wc(rgb('#3f4650'));
+  const iron = c.wc(rgb('#464e59'));
   row(c, {
     ground: rgb('#b3ab98'), unitW: 0.34, weights: [1, 1, 1], v0f: -0.8, v1f: 0.16, inset: 0.035,
     floors: (_i, _n, r) => (r > 0.7 ? 3 : 2),
@@ -986,7 +998,7 @@ function buildNewTown(lot: Lot): void {
   const c = mk(lot, 16);
   const { f } = c;
   const sb = f.b.s;
-  const iron = c.wc(rgb('#444b54'));
+  const iron = c.wc(rgb('#4b525c'));
   const stoneL = rgb('#d2c9b0');
   const stoneH = c.wc(rgb('#ddd5be'));
   row(c, {
@@ -995,7 +1007,7 @@ function buildNewTown(lot: Lot): void {
     palette: [stoneL, rgb('#cdc4ab')],
     trim: rgb('#e8e0cc'), base: 0.05, baseCol: rgb('#a6a090'), fh: 0.092, bands: rgb('#e8e0cc'),
     win: { h: 0.06, w: 0.4, bays: () => 2, lintel: rgb('#e8e0cc') },
-    door: { w: 0.044, h: 0.07, col: rgb('#2f3b4a'), frame: rgb('#e8e0cc'), steps: 3, stepCol: rgb('#c9c2ae'), pos: () => 0.5 },
+    door: { w: 0.044, h: 0.07, col: rgb('#394859'), frame: rgb('#e8e0cc'), steps: 3, stepCol: rgb('#c9c2ae'), pos: () => 0.5 },
     roof: (cc, u) => {
       const pav = u.i === 0 || u.i === u.n - 1 || (u.n >= 5 && u.i === Math.floor(u.n / 2)) || (u.n < 5 && u.i === Math.floor(u.n / 2));
       f.rbox(sb, u.a - 0.002, u.v1 - 0.012, u.b + 0.002, u.v1 + 0.016, u.top, 0.02, stoneH);
@@ -1005,7 +1017,7 @@ function buildNewTown(lot: Lot): void {
           const x = u.a + 0.012 + k * ((u.w - 0.024) / Math.max(3, Math.round(u.w / 0.04) - 1));
           f.rbox(sb, x - 0.004, u.v1 - 0.004, x + 0.004, u.v1 + 0.004, u.top + 0.02, 0.014, stoneH);
         }
-        f.rbox(f.b.s, u.a + 0.01, u.v1 + 0.032, u.b - 0.01, u.v1 + 0.062, Y0, 0.002, cc.wc(rgb('#3a3d44')));
+        f.rbox(f.b.s, u.a + 0.01, u.v1 + 0.032, u.b - 0.01, u.v1 + 0.062, Y0, 0.002, cc.wc(rgb('#444850')));
         fence(f, u.a + 0.005, u.v1 + 0.03, u.b - 0.005, u.v1 + 0.075, 0.034, iron, 0.05, Y0);
       });
       if (pav) f.tri(sb, [u.m - 0.08, u.top + 0.036, u.v1 + 0.008], [u.m + 0.08, u.top + 0.036, u.v1 + 0.008], [u.m, u.top + 0.08, u.v1 + 0.008], stoneH);
@@ -1054,10 +1066,10 @@ function buildCrescent(lot: Lot): void {
       const wh = k === 0 ? 0.052 : 0.06;
       const yb = y0 + k * fh + (k === 0 ? 0.026 : 0.02);
       for (const t of [-0.26, 0.26]) {
-        const on = c.lit > 0 && hash01(c.seed + i * 7 + k * 3 + (t > 0 ? 1 : 0), k + 2, 3380) < Math.min(0.85, c.lit * 0.85 + 0.15);
+        const on = c.lit > 0 && !c.boarded && hash01(c.seed + i * 7 + k * 3 + (t > 0 ? 1 : 0), k + 2, 3380) < Math.min(0.85, c.lit * 0.85 + 0.15);
         const pcx = cu + tu * len * t, pcz = cv + tv * len * t;
         const hw = Math.min(0.02, len * 0.12);
-        f.face(on ? f.b.e : sb, pcx, pcz, -tv, tu, -hw, hw, yb, yb + wh, on ? rgb('#ffd890') : GLASS_DAY, on ? 0.5 + 0.3 * hash01(c.seed + i, k, 3381) : 0, 0.004);
+        f.face(f.b.g, pcx, pcz, -tv, tu, -hw, hw, yb, yb + wh, dayGlassTint(GLASS_DAY, WARM_LIT, on, 0.15), on ? 0.5 + 0.3 * hash01(c.seed + i, k, 3381) : 0, 0.004);
         f.face(sb, pcx, pcz, -tv, tu, -hw - 0.005, hw + 0.005, yb + wh, yb + wh + 0.006, c.wc(rgb('#f4ead0')), 0, 0.003);
       }
     }
@@ -1079,7 +1091,7 @@ function buildCrescent(lot: Lot): void {
     }
     for (let k = 0; k < nseg; k++) {
       const [px, pv] = pt(R - 0.05, k, uMax);
-      f.box(f.b.m, px, Y0, pv, 0.004, 0.03, 0.004, c.wc(rgb('#414850')));
+      f.box(f.b.m, px, Y0, pv, 0.004, 0.03, 0.004, c.wc(rgb('#474f58')));
     }
   });
 }
@@ -1119,8 +1131,8 @@ function buildDcTurret(lot: Lot): void {
             const w = 0.014;
             const yb = u.y + k * u.fh + 0.03;
             const tu = Math.cos(an), tv = -Math.sin(an);
-            const on = cc.lit > 0 && hash01(cc.seed + k * 5 + Math.round(an * 10), u.i, 3365) < cc.lit;
-            f.quad(on ? f.b.e : sb, [px - tu * w, yb, pv - tv * w], [px + tu * w, yb, pv + tv * w], [px + tu * w, yb + 0.05, pv + tv * w], [px - tu * w, yb + 0.05, pv - tv * w], on ? rgb('#e8c58a') : GLASS_DAY, on ? 0.5 : 0);
+            const on = cc.lit > 0 && !cc.boarded && hash01(cc.seed + k * 5 + Math.round(an * 10), u.i, 3365) < cc.lit;
+            f.quad(f.b.g, [px - tu * w, yb, pv - tv * w], [px + tu * w, yb, pv + tv * w], [px + tu * w, yb + 0.05, pv + tv * w], [px - tu * w, yb + 0.05, pv - tv * w], dayGlassTint(GLASS_DAY, WARM_LIT, on, 0.15), on ? 0.5 : 0);
           }
         }
         f.cyl(sb, tx, u.top - 0.004, u.v1 + 0.012, tr + 0.012, 0.114, slate, 12, 0);
@@ -1156,7 +1168,7 @@ function buildGeorgetown(lot: Lot): void {
     palette: [rgb('#a8503f'), rgb('#e0ce98'), rgb('#b5614a'), rgb('#bec4c8')],
     trim: rgb('#f2efe6'), base: 0.034, baseCol: rgb('#a89c8a'), fh: 0.1,
     win: { h: 0.058, w: 0.4, bays: () => 2, lintel: rgb('#f2efe6'), sill: rgb('#f2efe6') },
-    door: { w: 0.044, h: 0.066, col: rgb('#2f3d4c'), frame: rgb('#f2efe6'), steps: 3, pos: () => 0.5 },
+    door: { w: 0.044, h: 0.066, col: rgb('#394a5c'), frame: rgb('#f2efe6'), steps: 3, pos: () => 0.5 },
     roof: (cc, u) => {
       for (let k = 1; k < u.fl; k++) shutters(cc, u, k, 2, 0.4, 0.058, cc.wc(rgb('#454f5c')));
       shutters(cc, u, 0, 1, 0.4, 0.058, cc.wc(rgb('#454f5c')));
@@ -1166,6 +1178,9 @@ function buildGeorgetown(lot: Lot): void {
       gableU(f, u.a, u.b, u.v0, u.v1, u.top, rh, slate, 0.012, u.col);
       for (const s of [0.27, 0.73]) dormer(cc, u.a + u.w * s, 0.06, u.top, u.v1 + 0.012, (u.v0 + u.v1) / 2, rh, cc.wc(rgb('#f2efe6')), slate, cc.seed + u.i * 3 + Math.round(s * 9), 0.05);
       for (const x of [u.a + 0.03, u.b - 0.03]) chimneyStack(f, x, (u.v0 + u.v1) / 2 - 0.02, u.top + 0.03, 0.09, cc.wc(rgb('#9a4a3c')), 0.036);
+      detail(f, () => {
+        if (!cc.boarded) for (const sx of [u.a + 0.04, u.b - 0.04]) shrub(f, sx, u.v1 + 0.055, 0.014, LEAF_DARK, 0.024, Y0);
+      });
     },
   });
 }
@@ -1176,7 +1191,7 @@ function buildBrussels(lot: Lot): void {
   const c = mk(lot, 20);
   const { f } = c;
   const sb = f.b.s;
-  const iron = c.wc(rgb('#3d4a44'));
+  const iron = c.wc(rgb('#44524b'));
   row(c, {
     ground: rgb('#b4ab98'), unitW: 0.38, weights: [1.1, 0.9, 1], v0f: -0.8, v1f: 0.22,
     floors: () => 3,
@@ -1193,8 +1208,8 @@ function buildBrussels(lot: Lot): void {
         for (const an of [-0.5, 0, 0.5]) {
           const px = bx + Math.sin(an) * (bw / 2 + 0.004), pv = u.v1 + 0.02 + Math.cos(an) * (bw / 2 + 0.004);
           const tu = Math.cos(an), tv = -Math.sin(an), w = 0.015, yb = u.y + 0.02 + (k - 1) * u.fh + 0.03;
-          const on = cc.lit > 0 && hash01(cc.seed + k * 5 + Math.round(an * 10), u.i, 3366) < cc.lit;
-          f.quad(on ? f.b.e : sb, [px - tu * w, yb, pv - tv * w], [px + tu * w, yb, pv + tv * w], [px + tu * w, yb + 0.05, pv + tv * w], [px - tu * w, yb + 0.05, pv - tv * w], on ? rgb('#e8c58a') : GLASS_DAY, on ? 0.5 : 0);
+          const on = cc.lit > 0 && !cc.boarded && hash01(cc.seed + k * 5 + Math.round(an * 10), u.i, 3366) < cc.lit;
+          f.quad(f.b.g, [px - tu * w, yb, pv - tv * w], [px + tu * w, yb, pv + tv * w], [px + tu * w, yb + 0.05, pv + tv * w], [px - tu * w, yb + 0.05, pv - tv * w], dayGlassTint(GLASS_DAY, WARM_LIT, on, 0.15), on ? 0.5 : 0);
         }
       }
       // arched window pair on the plain side, first and second floors
@@ -1230,10 +1245,10 @@ function buildBrussels(lot: Lot): void {
       f.cyl(sb, u.m + 0.07, u.top, u.v1 - 0.009, 0.026, 0.04, u.col, 10, 0.026, cc.wc(rgb('#a8b8a8')));
       f.rbox(sb, u.m + 0.095, u.v1 - 0.018, u.b - 0.01, u.v1, u.top, 0.016, u.col, { top: cc.wc(rgb('#a8b8a8')) });
       const bh = 0.1;
-      const slate = cc.wc(rgb('#3b4a4a'));
+      const slate = cc.wc(rgb('#435454'));
       const vr = (u.v0 + u.v1 - 0.018) / 2;
       gableU(f, u.a, u.b, u.v0, u.v1 - 0.018, u.top, bh, slate, 0.0, u.col);
-      f.rbox(sb, u.a + 0.002, vr - 0.008, u.b - 0.002, vr + 0.008, u.top + bh - 0.003, 0.01, cc.wc(rgb('#2a3434')));
+      f.rbox(sb, u.a + 0.002, vr - 0.008, u.b - 0.002, vr + 0.008, u.top + bh - 0.003, 0.01, cc.wc(rgb('#3c424a')));
       for (const q of [0.3, 0.7]) dormer(cc, u.a + u.w * q, 0.06, u.top, u.v1 - 0.018, vr, bh, u.col, cc.wc(rgb('#4fa088')), cc.seed + u.i * 3 + Math.round(q * 10));
     },
   });
@@ -1252,7 +1267,7 @@ function buildRiga(lot: Lot): void {
     palette: [rgb('#4a8cba'), rgb('#d6a63a'), rgb('#7eab80'), rgb('#cf7462'), rgb('#9aa4cc')],
     trim: rgb('#eee4cc'), base: 0.03, baseCol: rgb('#9c968a'), fh: 0.084, bands: rgb('#eee4cc'),
     win: { h: 0.048, w: 0.4, bays: (u) => (u.w > 0.38 ? 3 : 2), lintel: rgb('#eee4cc'), upper: true },
-    door: { w: 0.056, h: 0.07, col: rgb('#3f3a36'), frame: rgb('#eee4cc'), steps: 2, pos: () => 0.5 },
+    door: { w: 0.056, h: 0.07, col: rgb('#45403b'), frame: rgb('#eee4cc'), steps: 2, pos: () => 0.5 },
     roof: (cc, u) => {
       for (const sgn of [-1, 1]) {
         f.rbox(sb, u.doorU + sgn * 0.044 - 0.007, u.v1 + 0.004, u.doorU + sgn * 0.044 + 0.007, u.v1 + 0.02, u.y, 0.075, cream);
@@ -1269,6 +1284,7 @@ function buildRiga(lot: Lot): void {
       f.rbox(sb, u.m - 0.07, u.v1 - 0.016, u.m + 0.07, u.v1, u.top + 0.022, 0.05, u.col, { top: cream });
       f.tri(sb, [u.m - 0.07, u.top + 0.072, u.v1 - 0.0155], [u.m + 0.07, u.top + 0.072, u.v1 - 0.0155], [u.m, u.top + 0.12, u.v1 - 0.0155], cream);
       f.cyl(f.b.m, u.m, u.top + 0.116, u.v1 - 0.02, 0.006, 0.07, rgb('#c9a24a'), 6, 0);
+      chimneyStack(f, u.a + 0.04, u.v0 + 0.08, u.top + 0.03, 0.06, cc.wc(rgb('#b86a54')), 0.034);
     },
   });
 }
@@ -1288,7 +1304,7 @@ function buildVienna(lot: Lot): void {
     roof: (cc, u) => {
       const gx = u.i % 2 ? u.b - 0.06 : u.a + 0.06;
       f.rbox(sb, gx - 0.042, u.v1, gx + 0.042, u.v1 + 0.006, u.y, 0.09, cc.wc(rgb('#f6f0e0')));
-      archAt(cc, gx, u.v1 + 0.006, 0.033, u.y, u.y + 0.082, cc.wc(rgb('#3a352f')));
+      archAt(cc, gx, u.v1 + 0.006, 0.033, u.y, u.y + 0.082, cc.wc(rgb('#4c3c30')));
       f.tri(sb, [gx - 0.01, u.y + 0.082, u.v1 + 0.0075], [gx + 0.01, u.y + 0.082, u.v1 + 0.0075], [gx, u.y + 0.092, u.v1 + 0.0075], cc.wc(rgb('#a8a08e')));
       for (const px of [u.a + 0.006, u.b - 0.006]) fq(f, sb, px - 0.006, px + 0.006, u.y, u.top, u.v1 + 0.003, cc.wc(rgb('#f6f0e0')));
       for (let q = 0; q < 3; q++) {
@@ -1298,7 +1314,8 @@ function buildVienna(lot: Lot): void {
       const roof = cc.wc(rgb(u.i % 2 ? '#b85c42' : '#76808c'));
       f.hip(sb, u.m, u.top, (u.v0 + u.v1) / 2, u.w + 0.03, u.v1 - u.v0 + 0.04, 0.085, roof);
       f.hip(sb, u.m, u.top + 0.02, u.v1 - 0.03, 0.06, 0.06, 0.04, roof);
-      if (u.i === 0) lampPost(f, u.a + 0.02, cc.hv * 0.76 - 0.06, Y0, 0.1, cc.lit > 0);
+      if (u.i === 0) lampPost(f, u.a + 0.02, cc.hv * 0.76 - 0.06, Y0, 0.1, cc.lit > 0 && !cc.boarded);
+      chimneyStack(f, u.b - 0.05, u.v0 + 0.08, u.top + 0.03, 0.05, cc.wc(rgb('#b86852')), 0.034);
     },
   });
 }
@@ -1337,6 +1354,7 @@ function buildQuebec(lot: Lot): void {
         windowRows(f, cu - 0.027, vd - 0.04, cu + 0.027, vd, 0, [yb + 0.01], cc.seed + u.i * 2 + Math.round(s * 9), { bays: 1, wFrac: 0.6, winH: 0.04, lit: cc.lit });
         gableV(f, cu - 0.033, cu + 0.033, vd - 0.04, vd, yb + 0.06, 0.03, tin, cc.wc(rgb('#e8e2d0')), 0.008);
       }
+      chimneyStack(f, u.b - 0.04, vm, u.top + h1 + h2 - 0.02, 0.05, cc.wc(rgb('#a29c90')), 0.034);
     },
   });
 }
@@ -1366,7 +1384,7 @@ function buildBrutalist(lot: Lot): void {
       const y1 = y + 0.1;
       f.rbox(sb, u.a, u.v0, u.b, u.v1, y1, 2 * fh, u.col, { top: cc.wc(rgb('#9a9890')) });
       const y2 = y1 + 2 * fh;
-      f.rbox(sb, u.a, u.v0, u.b, u.v1 - step, y2, 2 * fh, shade(u.col, 0.95), { top: cc.wc(rgb('#4a4845')) });
+      f.rbox(sb, u.a, u.v0, u.b, u.v1 - step, y2, 2 * fh, shade(u.col, 0.95), { top: cc.wc(rgb('#52504c')) });
       for (let k = 0; k < 4; k++) {
         const yy = (k < 2 ? y1 + k * fh : y2 + (k - 2) * fh) + 0.022;
         const vf = k < 2 ? u.v1 : u.v1 - step;
@@ -1381,13 +1399,13 @@ function buildBrutalist(lot: Lot): void {
       f.rbox(sb, u.a - 0.0, u.v1 - 0.012, u.b, u.v1 + 0.0, y1 + 2 * fh, 0.026, cc.wc(rgb('#b0aea6')), { top: cc.wc(rgb('#5a5855')) });
       // stepped terrace decks in a dark value, with a rust-orange planter wall on every other house
       deck(f, u.a + 0.004, u.v1 - step + 0.052, u.b - 0.004, u.v1 - 0.012, y1 + 2 * fh + 0.003, cc.wc(rgb('#46443f')));
-      deck(f, u.a + 0.004, u.v0 + 0.02, u.b - 0.004, u.v1 - step - 0.012, y2 + 2 * fh + 0.003, cc.wc(rgb('#3f3d3a')));
-      f.rbox(sb, u.a + 0.002, u.v0 + 0.004, u.b - 0.002, u.v0 + 0.018, y2 + 2 * fh, 0.03, cc.wc(rgb('#7a7873')), { top: cc.wc(rgb('#4a4845')) });
+      deck(f, u.a + 0.004, u.v0 + 0.02, u.b - 0.004, u.v1 - step - 0.012, y2 + 2 * fh + 0.003, cc.wc(rgb('#474440')));
+      f.rbox(sb, u.a + 0.002, u.v0 + 0.004, u.b - 0.002, u.v0 + 0.018, y2 + 2 * fh, 0.03, cc.wc(rgb('#7a7873')), { top: cc.wc(rgb('#52504c')) });
       f.rbox(sb, u.a + 0.004, u.v1 - step - 0.026, u.b - 0.004, u.v1 - step - 0.012, y2 + 2 * fh, 0.024, cc.wc(rgb(u.i % 2 ? '#b2552f' : '#7a7873')), { top: cc.wc(LEAF) });
       f.rbox(sb, u.doorU - 0.02, u.v1 - 0.04, u.doorU + 0.02, u.v1 - 0.036, y, 0.072, cc.wc(rgb('#d9782f')));
       if (u.i === u.n - 1) {
         f.rbox(sb, u.b - 0.07, u.v0 + 0.02, u.b - 0.01, u.v0 + 0.12, y2 + 2 * fh, 0.11, cc.wc(rgb('#a8a69e')), { top: cc.wc(rgb('#8a8880')) });
-        fq(f, sb, u.b - 0.052, u.b - 0.046, y2 + 2 * fh + 0.01, y2 + 2 * fh + 0.1, u.v0 + 0.12 + 0.002, cc.wc(rgb('#33383e')));
+        fq(f, sb, u.b - 0.052, u.b - 0.046, y2 + 2 * fh + 0.01, y2 + 2 * fh + 0.1, u.v0 + 0.12 + 0.002, cc.wc(rgb('#3e454d')));
       } else {
         f.rbox(sb, u.a + 0.06, u.v0 + 0.04, u.a + 0.13, u.v0 + 0.12, y2 + 2 * fh, 0.03, cc.wc(rgb('#9a9890')));
       }
@@ -1415,14 +1433,14 @@ function buildMews(lot: Lot): void {
       for (let k = 1; k < 7; k++) fq(f, sb, u.m - gw / 2, u.m + gw / 2, y + k * 0.011, y + k * 0.011 + 0.0025, u.v1 + 0.0145, cc.wc(rgb('#7e5434')));
       const y1 = y + 0.108;
       f.rbox(sb, u.a, u.v0, u.b, u.v1, y1, 0.108, shade(u.col, 1.04), { top: cc.wc(rgb('#d9d4c8')) });
-      windowRows(f, u.a + 0.02, u.v0, u.b - 0.02, u.v1, 0, [y1 + 0.022], cc.seed + u.i, { bays: 2, wFrac: 0.9, winH: 0.074, lit: Math.min(1, cc.lit * 1.4), col: rgb('#6a8296'), mullion: rgb('#2e343a') });
+      windowRows(f, u.a + 0.02, u.v0, u.b - 0.02, u.v1, 0, [y1 + 0.022], cc.seed + u.i, { bays: 2, wFrac: 0.9, winH: 0.074, lit: Math.min(1, cc.lit * 1.4), col: rgb('#6a8296'), mullion: rgb('#3c424a') });
       const yt = y1 + 0.108;
       f.rbox(sb, u.a, u.v1 - 0.016, u.b, u.v1, yt, 0.02, cc.wc(rgb('#d9d4c8')), { top: cc.wc(rgb('#efece4')) });
       deck(f, u.a, u.v0, u.b, u.v1 - 0.016, yt + 0.002, cc.wc(rgb('#5f8a48')));
-      f.rbox(gb, u.a + 0.05, u.v0 + 0.06, u.m - 0.01, u.v0 + 0.2, yt + 0.003, 0.02, dayRoofGlass(cc), { e: cc.lit > 0 ? 0.26 : 0 });
-      f.rbox(sb, u.a + 0.04, u.v0 + 0.05, u.a + 0.05, u.v0 + 0.21, yt + 0.003, 0.012, cc.wc(rgb('#2e343a')));
+      f.rbox(gb, u.a + 0.05, u.v0 + 0.06, u.m - 0.01, u.v0 + 0.2, yt + 0.003, 0.02, dayRoofGlass(cc), { e: cc.lit > 0 && !cc.boarded ? 0.26 : 0 });
+      f.rbox(sb, u.a + 0.04, u.v0 + 0.05, u.a + 0.05, u.v0 + 0.21, yt + 0.003, 0.012, cc.wc(rgb('#3c424a')));
       f.rbox(sb, u.m + 0.03, u.v1 - 0.12, u.b - 0.03, u.v1 - 0.03, yt + 0.003, 0.012, cc.wc(rgb('#6e5a48')), { top: cc.wc(LEAF) });
-      f.rbox(sb, u.m + 0.04, u.v0 + 0.05, u.b - 0.04, u.v0 + 0.14, yt + 0.003, 0.05, cc.wc(rgb('#2f353b')), { top: cc.wc(rgb('#1f2428')) });
+      f.rbox(sb, u.m + 0.04, u.v0 + 0.05, u.b - 0.04, u.v0 + 0.14, yt + 0.003, 0.05, cc.wc(rgb('#3c424a')), { top: cc.wc(rgb('#d9d4c8')) });
       detail(f, () => {
         f.rbox(gb, u.a + 0.012, u.v1 - 0.012, u.b - 0.012, u.v1 - 0.008, yt + 0.02, 0.026, dayRoofGlass(cc));
         for (let k = 0; k < 6; k++) groundRect(f, u.a + 0.02 + k * 0.07, u.v1 + 0.06, u.a + 0.075 + k * 0.07, u.v1 + 0.085, cc.wc(k % 2 ? rgb('#7e7a74') : rgb('#9a968e')), 2, Y0);
@@ -1433,7 +1451,7 @@ function buildMews(lot: Lot): void {
 }
 
 function dayRoofGlass(c: C): RGB {
-  return c.wc(c.lit > 0 ? mix(rgb('#6a8fa8'), rgb('#ffe19c'), 0.12) : rgb('#6a8fa8'));
+  return dayGlassTint(c.wc(rgb('#6a8fa8')), WARM_LIT, c.lit > 0 && !c.boarded, 0.15);
 }
 
 // Berlin Baugruppe co-housing: five storeys of white render, ochre, timber and grey fronts, each house with its own
@@ -1467,7 +1485,7 @@ function buildBaugruppe(lot: Lot): void {
       if (kind === 2) {
         for (let q = 0; q < 3; q++) {
           const x0 = u.a + 0.03 + q * ((u.w - 0.06) / 3);
-          f.quad(sb, [x0, roofY + 0.004, u.v0 + 0.14], [x0 + (u.w - 0.06) / 3 - 0.008, roofY + 0.004, u.v0 + 0.14], [x0 + (u.w - 0.06) / 3 - 0.008, roofY + 0.04, u.v0 + 0.06], [x0, roofY + 0.04, u.v0 + 0.06], cc.wc(rgb('#1f3a66')));
+          f.quad(sb, [x0, roofY + 0.004, u.v0 + 0.14], [x0 + (u.w - 0.06) / 3 - 0.008, roofY + 0.004, u.v0 + 0.14], [x0 + (u.w - 0.06) / 3 - 0.008, roofY + 0.04, u.v0 + 0.06], [x0, roofY + 0.04, u.v0 + 0.06], cc.wc(rgb('#305082')));
         }
       }
       const gx0 = u.a + 0.04, gx1 = u.b - 0.04, gv0 = u.v1 - 0.12, gv1 = u.v1 - 0.03;
@@ -1476,6 +1494,11 @@ function buildBaugruppe(lot: Lot): void {
       f.rbox(f.b.m, gx0, gv0, gx1, gv1, u.top + 0.055, 0.006, cc.wc(rgb('#e6e2d8')));
       if (kind !== 2) f.rbox(sb, u.a + 0.03, u.v0 + 0.03, u.a + 0.12, u.v0 + 0.1, u.top + 0.01, 0.012, cc.wc(rgb('#6e5a48')), { top: cc.wc(LEAF) });
       if (u.i === 1 || u.n === 1) f.rbox(sb, u.b - 0.09, u.v0 + 0.04, u.b - 0.03, u.v0 + 0.12, u.top + 0.003, 0.08, slab, { top: cc.wc(rgb('#9c9a94')) });
+      detail(f, () => {
+        // glazed rooftop sunroom box on middle house + front planter shrub
+        if (u.i === 1 || u.n === 1) f.rbox(f.b.g, u.a + 0.04, u.v0 + 0.05, u.b - 0.11, u.v0 + 0.12, u.top + 0.012, 0.036, dayRoofGlass(cc), { e: cc.lit > 0 && !cc.boarded ? 0.3 : 0 });
+        if (!cc.boarded) shrub(f, u.doorU > u.m ? u.a + 0.04 : u.b - 0.04, u.v1 + 0.05, 0.015, LEAF, 0.025, Y0);
+      });
     },
   });
 }
@@ -1532,7 +1555,7 @@ function buildDagagu(lot: Lot): void {
     body: (cc, u) => {
       const y1 = Y0 + 0.095;
       f.rbox(sb, u.a, u.v0, u.b, u.v1 - 0.1, Y0, 0.095, cc.wc(rgb('#8a8680')));
-      f.rbox(sb, u.a + 0.004, u.v1 - 0.1, u.b - 0.004, u.v1 - 0.012, Y0, 0.002, cc.wc(rgb('#2e302f')));
+      f.rbox(sb, u.a + 0.004, u.v1 - 0.1, u.b - 0.004, u.v1 - 0.012, Y0, 0.002, cc.wc(rgb('#3d3a36')));
       for (const x of [u.a + 0.02, u.m, u.b - 0.02]) f.rbox(sb, x - 0.012, u.v1 - 0.032, x + 0.012, u.v1, Y0, 0.095, cc.wc(rgb('#b8b4ac')));
       f.rbox(sb, u.a, u.v0, u.b, u.v1, y1, 3 * u.fh, u.col, { top: cc.wc(rgb('#8a8c90')) });
       for (let k = 0; k < 3; k++) {
@@ -1576,7 +1599,7 @@ function buildSmallLot(lot: Lot): void {
     ground: rgb('#b3b0a6'), unitW: 0.36, gap: 0.07, v0f: -0.8, v1f: 0.2, inset: 0.04,
     floors: () => 3,
     palette: [rgb('#f0eee8'), rgb('#bcbcb8'), rgb('#e0cfae'), rgb('#d2d4d2')],
-    trim: rgb('#2f353b'), base: 0, fh: 0.095,
+    trim: rgb('#e8e4da'), base: 0, fh: 0.095,
     body: (cc, u) => {
       const y = Y0, fh = u.fh;
       const o2 = u.i % 2 ? 0.04 : 0.0;
@@ -1590,10 +1613,10 @@ function buildSmallLot(lot: Lot): void {
       f.rbox(sb, u.a + 0.03, u.v0, u.b - 0.03, u.v1 - 0.05, y + 2 * fh, fh, u.col, { top: cc.wc(rgb('#8a8c90')) });
       windowRows(f, u.a + 0.03, u.v0, u.b - 0.03, u.v1 - 0.05, 0, [y + 2 * fh + 0.022], cc.seed + u.i * 3, { bays: 2, wFrac: 0.75, winH: 0.056, lit: cc.lit, col: rgb('#4a6074') });
       const top = y + 3 * fh;
-      f.rbox(sb, u.a + 0.03, u.v0, u.b - 0.03, u.v1 - 0.05, top, 0.006, cc.wc(rgb('#2f353b')));
+      f.rbox(sb, u.a + 0.03, u.v0, u.b - 0.03, u.v1 - 0.05, top, 0.006, cc.wc(rgb('#e8e4da')));
       f.rbox(f.b.g, u.a + 0.034, u.v1 - 0.09, u.b - 0.034, u.v1 - 0.086, top + 0.006, 0.026, dayRoofGlass(cc));
-      for (const x of [u.a + 0.05, u.b - 0.058]) f.rbox(f.b.m, x, u.v0 + 0.06, x + 0.008, u.v0 + 0.068, top + 0.006, 0.05, cc.wc(rgb('#2f353b')));
-      f.rbox(f.b.m, u.a + 0.05, u.v0 + 0.06, u.b - 0.05, u.v0 + 0.068, top + 0.056, 0.006, cc.wc(rgb('#2f353b')));
+      for (const x of [u.a + 0.05, u.b - 0.058]) f.rbox(f.b.m, x, u.v0 + 0.06, x + 0.008, u.v0 + 0.068, top + 0.006, 0.05, cc.wc(rgb('#3c424a')));
+      f.rbox(f.b.m, u.a + 0.05, u.v0 + 0.06, u.b - 0.05, u.v0 + 0.068, top + 0.056, 0.006, cc.wc(rgb('#e8e4da')));
       if (u.i < u.n - 1) {
         const px = u.b + 0.035;
         f.cyl(sb, px, Y0, u.v1 + 0.02, 0.006, 0.14, cc.wc(rgb('#8a6a4a')), 5, 0.005);
@@ -1628,7 +1651,7 @@ function buildInfill(lot: Lot): void {
       const y1 = y + 0.1;
       const upper = u.i % 2 ? cc.wc(rgb('#9ca4ac')) : cc.wc(rgb('#c09a6a'));
       f.rbox(sb, u.a, u.v0, u.b, u.v1 + cant, y1, 0.105, upper, { top: cc.wc(rgb('#6e747a')) });
-      windowRows(f, u.a + 0.03, u.v0, u.b - 0.03, u.v1 + cant, 0, [y1 + 0.024], cc.seed + u.i, { bays: 2, wFrac: 0.78, winH: 0.06, lit: cc.lit, col: rgb('#506a7e'), mullion: rgb('#2f353b') });
+      windowRows(f, u.a + 0.03, u.v0, u.b - 0.03, u.v1 + cant, 0, [y1 + 0.024], cc.seed + u.i, { bays: 2, wFrac: 0.78, winH: 0.06, lit: cc.lit, col: rgb('#506a7e'), mullion: rgb('#3c424a') });
       detail(f, () => {
         for (let k = 1; k < 10; k++) {
           const x = u.a + k * (u.w / 10);
@@ -1663,7 +1686,7 @@ function buildInfill(lot: Lot): void {
       });
       f.tri(sb, [u.b, top, u.v1 + cant + 0.012], [u.b, top, u.v0], [u.b, top + 0.07, u.v0], upper);
       f.tri(sb, [u.a, top, u.v0], [u.a, top, u.v1 + cant + 0.012], [u.a, top + 0.07, u.v0], upper);
-      f.rbox(f.b.m, u.a + 0.03, u.v0 + 0.03, u.a + 0.036, u.v0 + 0.036, top + 0.07, 0.03, cc.wc(rgb('#2f353b')));
+      f.rbox(f.b.m, u.a + 0.03, u.v0 + 0.03, u.a + 0.036, u.v0 + 0.036, top + 0.07, 0.03, cc.wc(rgb('#3c424a')));
       lantern(cc, sx0 - 0.014, u.v1 - 0.01, y + 0.06);
     },
   });
@@ -1694,7 +1717,7 @@ function buildClt(lot: Lot): void {
       f.rbox(sb, u.a + 0.02, u.v1, u.m + 0.03, u.v1 + 0.05, by, 0.008, cc.wc(rgb('#b88e5a')), { top: cc.wc(rgb('#c9a06a')) });
       detail(f, () => {
         for (const x of [u.a + 0.026, u.m + 0.024]) f.box(sb, x, Y0 + 0.022, u.v1 + 0.044, 0.008, by - Y0 - 0.022, 0.008, cc.wc(rgb('#b88e5a')));
-        f.rbox(sb, u.a + 0.02, u.v1 + 0.046, u.m + 0.03, u.v1 + 0.05, by + 0.008, 0.026, cc.wc(rgb('#d8ecf0')));
+        f.rbox(f.b.g, u.a + 0.02, u.v1 + 0.046, u.m + 0.03, u.v1 + 0.05, by + 0.008, 0.026, dayGlassTint(cc.wc(rgb('#9cc2d4')), WARM_LIT, cc.lit > 0 && !cc.boarded, 0.15));
       });
       f.rbox(sb, u.a - 0.002, u.v0 + 0.002, u.b + 0.002, u.v1 + 0.002, u.top, 0.022, cc.wc(rgb('#c9a06a')), { top: cc.wc(rgb('#e4c492')) });
       f.rbox(sb, u.a + 0.012, u.v0 + 0.012, u.b - 0.012, u.v1 - 0.012, u.top + 0.012, 0.012, cc.wc(rgb('#5f9a52')), { top: cc.wc(rgb('#6aa65a')) });
@@ -1725,11 +1748,14 @@ function buildSolarRow(lot: Lot): void {
         const va = u.v0 + k * depth, vb = va + depth;
         const y = u.top + 0.016;
         f.quad(f.b.g, [u.a + 0.004, y + h, va], [u.a + 0.004, y, vb], [u.b - 0.004, y, vb], [u.b - 0.004, y + h, va], shade(pv, 0.95 + 0.04 * (k % 2)));
-        f.face(f.b.g, (u.a + u.b) / 2, va, 0, -1, -(u.b - u.a) / 2 + 0.004, (u.b - u.a) / 2 - 0.004, y, y + h, cc.wc(rgb('#a6c8d6')), 0, 0);
+        f.face(f.b.g, (u.a + u.b) / 2, va, 0, -1, -(u.b - u.a) / 2 + 0.004, (u.b - u.a) / 2 - 0.004, y, y + h, dayGlassTint(cc.wc(rgb('#a6c8d6')), WARM_LIT, cc.lit > 0 && !cc.boarded, 0.15), cc.lit > 0 && !cc.boarded ? 0.35 : 0, 0);
         f.tri(sb, [u.b - 0.004, y, vb], [u.b - 0.004, y, va], [u.b - 0.004, y + h, va], cc.wc(rgb('#e2ddd0')));
         f.tri(sb, [u.a + 0.004, y, va], [u.a + 0.004, y, vb], [u.a + 0.004, y + h, va], cc.wc(rgb('#e2ddd0')));
       }
       f.cyl(sb, u.b - 0.03, Y0, u.v0 + 0.03, 0.018, 0.08, cc.wc(rgb('#7e8a92')), 8, 0.018, cc.wc(rgb('#a8b2b8')));
+      detail(f, () => {
+        if (!cc.boarded) shrub(f, u.doorU > u.m ? u.a + 0.04 : u.b - 0.04, u.v1 + 0.06, 0.015, LEAF, 0.026, Y0);
+      });
     },
   });
 }

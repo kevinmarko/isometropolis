@@ -429,6 +429,7 @@ import {
   InvasionKind,
   MAP_SIZE,
   LEGACY_MAX_MAP_SIZE,
+  MapGenOptions,
   MapPreset,
   MilitaryStance,
   MiracleHighlight,
@@ -772,6 +773,8 @@ const LEGACY_CLASSIC_DILEMMA_GOLD_COST: Record<string, number | undefined> = {
 export interface WorldOptions {
   /** false: no computer civilizations (solo city building). Default true. */
   rivals?: boolean;
+  /** Optional parametric terrain overrides from the Map Generator Studio. */
+  mapGen?: MapGenOptions;
 }
 
 /**
@@ -1049,7 +1052,7 @@ export class WorldState implements WorldContext {
       this.civs = [];
       return;
     }
-    const { tiles, spawns } = createWorldMap(preset, seed);
+    const { tiles, spawns } = createWorldMap(preset, seed, opts.mapGen);
     this.tiles = tiles;
     const civs = createInitialCivs(spawns);
     // The player's civ is the first preset (id 1); a solo world keeps only it.
