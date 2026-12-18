@@ -561,7 +561,13 @@ export type DistrictArchTheme =
   | 'nordic_timber'
   | 'london_victorian'
   | 'venetian_waterfront'
-  | 'neo_seoul_cyberpunk';
+  | 'neo_seoul_cyberpunk'
+  | 'hong_kong_kowloon'
+  | 'chicago_prairie'
+  | 'gulf_arabesque'
+  | 'latin_colonial'
+  | 'dutch_canal'
+  | 'ottoman_bosphorus';
 
 export type CongestionPricingTier = 'off' | 'standard' | 'peak_surge';
 export type TransitScheduleMode = 'all_day' | 'rush_express' | 'night_owl';
@@ -647,8 +653,25 @@ export type MapPreset =
   // [feat-worldgen-terraform]
   | 'alpine_fjord'
   | 'river_delta'
-  | 'twin_peninsula';
+  | 'twin_peninsula'
+  | 'atoll_lagoon'
+  | 'canyon_gorge'
+  | 'coastal_highlands';
   // [/feat-worldgen-terraform]
+
+/** Parametric climate & terrain modifiers for the Map Generator Studio. All zero/omitted = preset default. */
+export interface MapGenOptions {
+  /** Sea level offset: -0.5 (low sea) .. 0 (default) .. +0.5 (high sea / more islands). */
+  waterLevel?: number;
+  /** Mountain & ridge intensity: -0.5 (flatter plains) .. 0 (default) .. +0.5 (tall peaks). */
+  mountains?: number;
+  /** Forest & lushness bias: -0.5 (arid/open) .. 0 (default) .. +0.5 (dense woods). */
+  forests?: number;
+  /** Extra winding rivers carved across lowlands: 0 (preset default) .. 4. */
+  rivers?: number;
+  /** Natural resource richness (ore, stone, timber, berries): -0.5 (scarce) .. 0 (default) .. +0.5 (abundant). */
+  resources?: number;
+}
 
 export interface Coord {
   x: number;

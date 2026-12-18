@@ -181,6 +181,7 @@
               Oracles <span id="oracle-badge" class="badge-count" hidden>0</span>
             </button>
             <button type="button" id="btn-miracles" class="nav-btn danger-btn" commandfor="miracles-dialog" command="show-modal">Wrath</button>
+            <button type="button" id="btn-map-generator" class="nav-btn" commandfor="map-gen-dialog" command="show-modal" title="Customize world archetype, seed, sea level, mountains, forests, and rivers">🗺️ Maps</button>
             <button type="button" id="btn-world" class="nav-btn" commandfor="world-dialog" command="show-modal">World / Save</button>
           </nav>
         </div>
@@ -1425,6 +1426,18 @@
       </div>
     </dialog>
 
+    <dialog id="map-gen-dialog" class="map-gen-dialog" closedby="any" aria-labelledby="map-gen-title">
+      <div class="dialog-head">
+        <h2 id="map-gen-title">🗺️ Map Generator Studio</h2>
+        <button type="button" commandfor="map-gen-dialog" command="close" class="close-x" autofocus aria-label="Close map generator studio">✕</button>
+      </div>
+      <div id="map-gen-dialog-body" class="dialog-body map-gen-body"></div>
+      <div class="dialog-foot map-gen-foot">
+        <button type="button" commandfor="map-gen-dialog" command="close" class="secondary-btn">Cancel</button>
+        <button type="button" id="map-gen-generate-btn" class="primary-btn map-gen-launch-btn">🗺️ Generate &amp; Play Map</button>
+      </div>
+    </dialog>
+
     <dialog id="city-dialog" closedby="any" aria-labelledby="city-dialog-title" class="city-dialog">
       <div class="dialog-head">
         <h2 id="city-dialog-title">🏛️ Municipal City Hall &amp; Infrastructure</h2>
@@ -1628,6 +1641,12 @@
                   <option value="london_victorian">London Victorian &amp; City Skyline</option>
                   <option value="venetian_waterfront">Venetian &amp; Adriatic Waterfront</option>
                   <option value="neo_seoul_cyberpunk">Cyberpunk / Neo-Seoul Skyline</option>
+                  <option value="hong_kong_kowloon">Hong Kong Kowloon &amp; Victoria Harbour</option>
+                  <option value="chicago_prairie">Chicago School &amp; Prairie Skyline</option>
+                  <option value="gulf_arabesque">Gulf Arabesque &amp; Dubai Skyline</option>
+                  <option value="latin_colonial">Latin Colonial &amp; Mexico City Skyline</option>
+                  <option value="dutch_canal">Dutch Canal &amp; Rotterdam Skyline</option>
+                  <option value="ottoman_bosphorus">Ottoman &amp; Bosphorus Skyline</option>
                 </select>
               </div>
             </div>

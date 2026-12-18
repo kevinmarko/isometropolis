@@ -326,6 +326,8 @@ export interface ModalsDependencies {
   saveSlots?: SavedGamesApi;
   /** Wall-clock seconds per world tick at the current sim speed, or null while paused (peace-offer countdown). */
   getSecondsPerTick?: () => number | null;
+  /** Opens the full Map Generator Studio modal with custom seeds & terrain sliders. */
+  openMapGenerator?: () => void;
 }
 
 
@@ -4087,7 +4089,10 @@ export class ModalsController {
           <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
           ${renderPresetCards() /* [feat-worldgen-terraform] picker with map thumbnails */}
         </div>
-        <button type="button" id="btn-reroll-world-seed" class="mini-btn" style="margin-top:6px;" title="Roll a new map shape for every preset">🎲 New map shapes</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;">
+          <button type="button" id="btn-reroll-world-seed" class="mini-btn" title="Roll a new map shape for every preset">🎲 New map shapes</button>
+          <button type="button" id="btn-open-map-studio" class="primary-btn">🗺️ Open Map Generator Studio…</button>
+        </div>
       </section>
 
       <section class="modal-section">
@@ -4273,6 +4278,13 @@ export class ModalsController {
     document.getElementById('btn-reroll-world-seed')?.addEventListener('click', () => {
       rerollPickerSeed();
       paintPresetThumbs(this.worldBody);
+    });
+    document.getElementById('btn-open-map-studio')?.addEventListener('click', () => {
+      const openStudio = this.deps.openMapGenerator;
+      if (!openStudio) return;
+      void closeTopLayer(this.worldDialog).then(() => {
+        openStudio();
+      });
     });
     // [/feat-worldgen-terraform]
 

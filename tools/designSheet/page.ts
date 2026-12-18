@@ -14,6 +14,7 @@ import { towardCameraDir, worldToViewGrid } from '../../src/render3d/isoCamera.t
 import { PX_PER_UNIT, CHUNK, hash01, tileBaseY } from '../../src/render3d/coords3d.ts';
 import type { GeoBatch } from '../../src/render3d/geoKit.ts';
 import type { ChunkBatches, ChunkBuildContext } from '../../src/render3d/chunkTypes.ts';
+import { BEAM_CFG } from '../../src/render3d/dynamic/lighthouseBeams.ts';
 import { getTerrainMeshCache } from '../../src/render/sprites.ts';
 import { WorldState } from '../../src/sim/engine.ts';
 import {
@@ -799,7 +800,10 @@ async function loadImage(key: string, url: string): Promise<void> {
   images.set(key, img);
 }
 
-function drawDesign(d: Design, opts: SheetOptions, rw: number, rh: number): void {
+/** Where the design and its lot sit in the rendered image, in render pixels, and how many pixels one world unit is. */
+interface Subject { x0: number; y0: number; x1: number; y1: number; unit: number }
+
+function drawDesign(d: Design, opts: SheetOptions, rw: number, rh: number): Subject {
   const o = place(d);
   syncTerrain();
   const m = MEASURES.get(d.id)!;
@@ -814,6 +818,12 @@ function drawDesign(d: Design, opts: SheetOptions, rw: number, rh: number): void
   let [u0, u1, v0, v1] = frame.view;
   // moving parts live in the dynamic layer, outside the static geometry
   if (d.st === 'wind_turbine' || d.st === 'ferris_wheel') v1 += (v1 - v0) * 0.3;
+  // the lantern's beam sweeps round the lot at night, so leave room for most of it (it is also a dynamic-layer part)
+  if (d.st === 'lighthouse' && opts.night) {
+    const reach = BEAM_CFG.length * 0.5;
+    u0 -= reach;
+    u1 += reach;
+  }
   const pxPerUnit = Math.min((rw * 0.9) / (u1 - u0), (rh * 0.9) / (v1 - v0));
   // eighth-octave steps, so a small change to a design does not change its framing
   const zoom = Math.min(11, Math.max(0.8, 2 ** (Math.floor(Math.log2(pxPerUnit / PX_PER_UNIT) * 8) / 8)));
@@ -847,6 +857,51 @@ function drawDesign(d: Design, opts: SheetOptions, rw: number, rh: number): void
     r.forceShadowNext = true;
     renderer.render(view, cam, rw, rh, renderOpts);
   }
+  const unit = zoom * PX_PER_UNIT;
+  return {
+    x0: rw / 2 + (u0 - uc) * unit, x1: rw / 2 + (u1 - uc) * unit,
+    y0: rh / 2 - (v1 - vc) * unit, y1: rh / 2 - (v0 - vc) * unit,
+    unit,
+  };
+}
+
+/**
+ * Small lots hit the zoom cap, so the cell is mostly the contact sheet's bare test ground: a flat grass world with a
+ * straight shoreline, whose beach bluffs, quay walls and chunk-edge cuts are the terrain's own and not the design's.
+ * Fade it into the sheet background beyond the lot and the building, so it neither fills the cell nor ends in a hard
+ * cut at the cell edge. A design that already fills the cell is left untouched (its window reaches past every edge).
+ */
+let fadeLayer: HTMLCanvasElement | null = null;
+let fadeMask: HTMLCanvasElement | null = null;
+function fadeGround(g: CanvasRenderingContext2D, s: Subject, rw: number, rh: number, dx: number, dy: number, dw: number, dh: number): void {
+  const keep = 0.3 * s.unit, soft = 0.6 * s.unit;
+  const far = soft * 4; // window sides that are past the canvas reach beyond it, so the blur never fades the cell edge
+  const side = (v: number, lo: boolean, max: number): number => {
+    const w = lo ? v - keep : v + keep;
+    return lo ? (w <= 0 ? -far : w) : (w >= max ? max + far : w);
+  };
+  const x0 = side(s.x0, true, rw), x1 = side(s.x1, false, rw), y0 = side(s.y0, true, rh), y1 = side(s.y1, false, rh);
+  if (x0 <= -far && y0 <= -far && x1 >= rw + far && y1 >= rh + far) {
+    g.drawImage(canvas, 0, 0, rw, rh, dx, dy, dw, dh);
+    return;
+  }
+  const layer = (fadeLayer ??= document.createElement('canvas'));
+  const mask = (fadeMask ??= document.createElement('canvas'));
+  for (const c of [layer, mask]) { c.width = rw; c.height = rh; }
+  const m = mask.getContext('2d')!;
+  m.clearRect(0, 0, rw, rh);
+  m.filter = `blur(${(soft / 2).toFixed(1)}px)`;
+  m.fillStyle = '#fff';
+  m.fillRect(x0, y0, x1 - x0, y1 - y0);
+  m.filter = 'none';
+  const l = layer.getContext('2d')!;
+  l.globalCompositeOperation = 'source-over';
+  l.clearRect(0, 0, rw, rh);
+  l.drawImage(canvas, 0, 0, rw, rh, 0, 0, rw, rh);
+  l.globalCompositeOperation = 'destination-in';
+  l.drawImage(mask, 0, 0);
+  l.globalCompositeOperation = 'source-over';
+  g.drawImage(layer, 0, 0, rw, rh, dx, dy, dw, dh);
 }
 
 /** Ground chunks around the lot's chunk; rebuilt only when the terrain (water) changes or the lot moves. */
@@ -921,8 +976,8 @@ async function renderSheet(opts: SheetOptions): Promise<{ png: string; cells: Re
     }
     const ax = x + (opts.before ? cellW : 0);
     try {
-      drawDesign(d, opts, rw, rh);
-      g.drawImage(canvas, 0, 0, rw, rh, ax, y, cellW, cellH);
+      const subject = drawDesign(d, opts, rw, rh);
+      fadeGround(g, subject, rw, rh, ax, y, cellW, cellH);
     } catch (e) {
       errors.push(`${d.id}: ${String((e as Error)?.stack ?? e)}`);
       g.fillStyle = '#600';

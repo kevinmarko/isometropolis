@@ -2242,7 +2242,7 @@ function buildStripMallFacing(lot: Lot): void {
     era: lot.era, style: lot.style, use: 'commercial',
   }, seed);
   // raised concrete sidewalk apron along the storefront (clear of parking cv0 = v1 + 0.10)
-  f.rbox(s, u0 - 0.01, v1, u1 + 0.01, v1 + 0.078, 0.008, 0.006, wc(P.concrete[2]));
+  f.rbox(s, u0 - 0.01, v1 - 0.004, u1 + 0.01, v1 + 0.078, 0.008, 0.006, wc(P.concrete[2])); // starts inside the wall so its back face is not on the shop front plane
   // raised sign parapet (false front) over the canopy, then the canopy slab on posts
   f.rbox(s, u0 + 0.004, v1 - 0.01, u1 - 0.004, v1 + 0.012, topY, 0.03, band, { top: shade(band, 0.9) });
   const cy = 0.008 + FLOOR_H * 1.2;

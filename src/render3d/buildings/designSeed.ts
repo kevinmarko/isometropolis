@@ -16,7 +16,21 @@ export function seededR(tx: number, ty: number, seed: number): (salt: number) =>
   return (salt: number) => hash01(sx, sy, salt);
 }
 
-/** Lattice coordinates for the picks that index by position (stratified lattices). Seed 0 returns the real tile. */
-export function seededXY(tx: number, ty: number, seed: number): [number, number] {
-  return seed ? [tx + seed * 13, ty + seed * 29] : [tx, ty];
+/**
+ * Lattice coordinates for the picks that index by position (stratified lattices). Seed 0 returns the real tile.
+ *
+ * The lattice only guarantees "no repeat next door" when neighbouring picks sit one cell apart. A 2x2 or 3x3 lot's
+ * neighbour starts 2 or 3 tiles away, which skips straight past the guarantee (and for some pool sizes lands on the
+ * same index again). So a lot of w x h tiles samples the lattice in lot units: the next lot over is one step away.
+ * 1x1 lots are unchanged, so existing cities keep their looks.
+ */
+export function seededXY(tx: number, ty: number, seed: number, w = 1, h = 1): [number, number] {
+  const lx = w > 1 ? Math.floor(tx / w) : tx;
+  const ly = h > 1 ? Math.floor(ty / h) : ty;
+  return seed ? [lx + seed * 13, ly + seed * 29] : [lx, ly];
+}
+
+/** Lattice coordinates of a lot (see `seededXY`), for pickers that use the real, unseeded tile. */
+export function latticeXY(lot: { tx: number; ty: number; w?: number; h?: number }): [number, number] {
+  return seededXY(lot.tx, lot.ty, 0, lot.w, lot.h);
 }

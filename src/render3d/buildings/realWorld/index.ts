@@ -11,6 +11,9 @@ import { HOME_DESIGNS } from './homes.ts';
 import { MORE_DESIGNS } from './moreDesigns.ts';
 import { MORE_HOME_DESIGNS } from './moreHomes.ts';
 import { OFFICE_DESIGNS } from './offices.ts';
+import { GLOBAL_HOME_DESIGNS } from './globalHomes.ts';
+import { GLOBAL_COMMERCE_DESIGNS } from './globalCommerce.ts';
+import { GLOBAL_CIVIC_DESIGNS } from './globalCivic.ts';
 import { keepColours } from '../kit.ts';
 import { stratifiedIndex } from '../spatialVariety.ts';
 import type { RealWorldDesign } from './types.ts';
@@ -25,6 +28,10 @@ export const REAL_WORLD_DESIGNS: readonly RealWorldDesign[] = [
   ...CIVIC_DESIGNS,
   ...MORE_DESIGNS,
   ...COMMERCIAL_INDUSTRIAL_REAL_WORLD,
+  // 700-design catalog wave: 105 more real-world looks
+  ...GLOBAL_HOME_DESIGNS,
+  ...GLOBAL_COMMERCE_DESIGNS,
+  ...GLOBAL_CIVIC_DESIGNS,
 ].map((d) => ({ ...d, build: keepColours(d.build) }));
 
 /** Share of eligible lots that take a real-world look; the rest keep the earlier designs. */

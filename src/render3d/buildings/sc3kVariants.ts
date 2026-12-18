@@ -73,6 +73,7 @@ import {
 } from './kit.ts';
 import { cropBed, flowerPatch, groundRect, shrub, stepStones } from './homeVariants.ts';
 import { archFace } from './heroKit.ts';
+import { latticeXY } from './designSeed.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 
@@ -1948,7 +1949,7 @@ export function pickSc3kVariant(st: StructureType, lot: Lot, d: VisualDistrict):
   const pickRoll = lot.r(452);
   const customRng = Math.abs(pickRoll - hash01(lot.tx, lot.ty, 452)) > 1e-9;
   const chooseFrom = (pool: readonly LotBuilder[], salt: number): LotBuilder =>
-    customRng ? pool[Math.min(pool.length - 1, Math.floor(pickRoll * pool.length))] : stratifiedPick(pool, lot.tx, lot.ty, salt);
+    customRng ? pool[Math.min(pool.length - 1, Math.floor(pickRoll * pool.length))] : stratifiedPick(pool, ...latticeXY(lot), salt);
   const area = lot.w * lot.h;
   const small = area <= 2;
   const mediumOrSmaller = area <= 4;

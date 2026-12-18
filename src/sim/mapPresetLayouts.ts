@@ -9,13 +9,23 @@
 import { Coord, MAP_SIZE, MapPreset, Tile } from '../types.ts';
 
 /** The presets this module shapes. The four original presets keep their inline code in mapGen.ts. */
-export const LAYOUT_PRESETS: ReadonlySet<MapPreset> = new Set<MapPreset>(['alpine_fjord', 'river_delta', 'twin_peninsula']);
+export const LAYOUT_PRESETS: ReadonlySet<MapPreset> = new Set<MapPreset>([
+  'alpine_fjord',
+  'river_delta',
+  'twin_peninsula',
+  'atoll_lagoon',
+  'canyon_gorge',
+  'coastal_highlands',
+]);
 
 /** Presets that get the coastline / reachability guarantees (the new ones plus the two deliberately tuned ones). */
 export const GUARANTEED_PRESETS: ReadonlySet<MapPreset> = new Set<MapPreset>([
   'alpine_fjord',
   'river_delta',
   'twin_peninsula',
+  'atoll_lagoon',
+  'canyon_gorge',
+  'coastal_highlands',
   'archipelago_realms',
   'volcanic_caldera',
 ]);
@@ -567,11 +577,213 @@ function twinPeninsulaLayout(seed: number): PresetLayout {
   return { spawns, shape };
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// atoll_lagoon: coral ring enclosing a sheltered lagoon, deep reef channels, and a central motu peak
+// ---------------------------------------------------------------------------------------------------------------
+
+function atollLagoonLayout(seed: number): PresetLayout {
+  const N = MAP_SIZE;
+  const half = N / 2;
+  const rot = phase(seed, 91);
+  // Three capitals sit at 0, 2pi/3, 4pi/3 around the atoll ring; reef channels sit halfway between them.
+  const capAngles = [rot + 0.18, rot + 0.18 + (Math.PI * 2) / 3, rot + 0.18 + (Math.PI * 4) / 3];
+  const passAngles = capAngles.map((a) => a + Math.PI / 3);
+  const ringR = 0.295 * N;
+
+  const spawns: Coord[] = capAngles.map((a) => ({
+    x: clampN(Math.round(half + Math.cos(a) * ringR), 10, N - 11),
+    y: clampN(Math.round(half + Math.sin(a) * ringR), 10, N - 11),
+  }));
+
+  const angDiff = (a: number, b: number): number => {
+    let d = Math.abs(a - b) % (Math.PI * 2);
+    if (d > Math.PI) d = Math.PI * 2 - d;
+    return d;
+  };
+
+  const shape: HeightShaper = (x, y, base) => {
+    const dx = x - half;
+    const dy = y - half;
+    const r = Math.hypot(dx, dy);
+    const a = Math.atan2(dy, dx);
+    const wobble =
+      (fbm3(x * 0.032, y * 0.032, seed + 211) - 0.5) * 14 +
+      (fbm3(x * 0.085 + 9, y * 0.085, seed + 223) - 0.5) * 5;
+    // Slightly thicker around capital arcs, narrower near pass angles
+    let passCut = 0;
+    for (const pa of passAngles) {
+      passCut = Math.max(passCut, Math.exp(-Math.pow(angDiff(a, pa) / 0.23, 2)));
+    }
+    const bandWidth = 0.115 * N * (1 - 0.85 * passCut);
+    const ringDist = Math.abs(r - (ringR + wobble * 0.45)) - bandWidth;
+    // Central motu peak islet + two small outer barrier cays
+    const motuDist = r - (0.068 * N + wobble * 0.25);
+    const d = smin(ringDist, motuDist, 6);
+
+    let h = lerp(0.49, 0.12, smoothstep(-6, 3.5, d));
+    // Coral limestone bluffs along high crest of the ring & central peak
+    if (d < -3 && passCut < 0.35) {
+      const crest = smoothstep(0.52, 0.72, fbm3(x * 0.055 + 4, y * 0.055, seed + 229));
+      h += 0.16 * crest;
+    }
+    if (r < 0.05 * N) {
+      h += 0.22 * (1 - r / (0.05 * N));
+    }
+    h += (base - 0.52) * 0.11;
+    // Carve clean navigable deep-water reef passes through the ring
+    if (passCut > 0.45 && r > 0.14 * N && r < 0.45 * N) {
+      h = Math.min(h, lerp(0.22, 0.09, smoothstep(0.45, 0.85, passCut)));
+    }
+    return h;
+  };
+  return { spawns, shape };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// canyon_gorge: terraced desert/alpine plateaus bisected by a winding gorge river into a broad southern bay
+// ---------------------------------------------------------------------------------------------------------------
+
+function canyonGorgeLayout(seed: number): PresetLayout {
+  const N = MAP_SIZE;
+  const half = N / 2;
+  const p0 = phase(seed, 31);
+  const p1 = phase(seed, 32);
+
+  // Main winding canyon river from NE uplands to SW harbour bay
+  const trunk = makePath([
+    ...meander(0.84 * N, 0.12 * N, 0.52 * N, 0.46 * N, 16, 2.0, p0, 2.8, 3.8),
+    ...meander(0.52 * N, 0.46 * N, 0.28 * N, 0.88 * N, 15, 2.0, p1, 3.8, 6.4),
+  ]);
+  const tributary = makePath(meander(0.14 * N, 0.22 * N, 0.52 * N, 0.46 * N, 11, 2.0, p0 + 1.4, 2.2, 3.2));
+
+  const spawns: Coord[] = [
+    { x: Math.round(0.39 * N), y: Math.round(0.57 * N) }, // Central gorge terrace
+    { x: Math.round(0.71 * N), y: Math.round(0.28 * N) }, // Upper NE canyon bend
+    { x: Math.round(0.68 * N), y: Math.round(0.74 * N) }, // Southern coastal headland bench
+  ].map((c) => ({ x: clampN(c.x, 10, N - 11), y: clampN(c.y, 10, N - 11) }));
+
+  const shape: HeightShaper = (x, y, base) => {
+    const edge = Math.max(Math.abs(x - half) / half, Math.abs(y - half) / half);
+    const coastNoise = (fbm3(x * 0.04, y * 0.04, seed + 313) - 0.5) * 0.14;
+    // Broad landmass dropping cleanly into southern harbor & western bay
+    const southBay = Math.max(0, (y - 0.77 * N) / (0.23 * N));
+    let h = 0.52 + (base - 0.5) * 0.18 + coastNoise - Math.pow(Math.max(0, edge - 0.74) / 0.26, 1.8) * 0.42;
+    h -= Math.pow(southBay, 1.5) * 0.34;
+
+    // Canyon mesa walls flanking the gorge, leaving broad valley terraces and outer plains
+    const nt = nearestOnPath(trunk, x, y, 26);
+    const nb = nearestOnPath(tributary, x, y, 20);
+    let dMin = Infinity;
+    let wAt = 3;
+    if (nt && nt.d - nt.w < dMin) {
+      dMin = nt.d - nt.w;
+      wAt = nt.w;
+    }
+    if (nb && nb.d - nb.w < dMin) {
+      dMin = nb.d - nb.w;
+      wAt = nb.w;
+    }
+
+    if (dMin < Infinity) {
+      if (dMin <= 0) {
+        h = 0.14 + Math.max(0, (dMin + wAt) / Math.max(1, wAt)) * 0.05;
+      } else if (dMin < 7) {
+        // Build-friendly fertile riverbank terrace
+        h = lerp(0.28, 0.47, smoothstep(0, 5.5, dMin));
+      } else if (dMin < 17) {
+        // Dramatic canyon mesa ridge overlooking the river terrace
+        const wall = Math.sin(smoothstep(7, 17, dMin) * Math.PI);
+        const strata = smoothstep(0.42, 0.68, fbm3(x * 0.055, y * 0.055, seed + 331));
+        h = Math.max(h, 0.58 + wall * 0.22 * (0.45 + 0.55 * strata));
+      }
+    }
+
+    // Keep southern plateau coastal bench reachable & fertile around third spawn
+    for (const s of spawns) {
+      const ds = Math.hypot(x - s.x, y - s.y);
+      if (ds < 14) {
+        h = lerp(h, 0.44, 0.72 * (1 - smoothstep(4, 14, ds)));
+      }
+    }
+    return h;
+  };
+  return { spawns, shape };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// coastal_highlands: rolling green highlands cascading into scalloped eastern/southern bays & offshore islets
+// ---------------------------------------------------------------------------------------------------------------
+
+function coastalHighlandsLayout(seed: number): PresetLayout {
+  const N = MAP_SIZE;
+  const p0 = phase(seed, 51);
+  const p1 = phase(seed, 52);
+
+  // Coast runs SW -> NE diagonally across the lower-right half with broad scalloped harbour coves
+  const coastYAt = (x: number): number =>
+    N * (0.82 - 0.36 * (x / N)) +
+    14 * Math.sin((x / N) * 10 + p0) +
+    7 * Math.sin((x / N) * 23 + p1);
+
+  const spawns: Coord[] = [
+    { x: Math.round(0.24 * N), y: Math.round(coastYAt(0.24 * N) - 9) },
+    { x: Math.round(0.52 * N), y: Math.round(coastYAt(0.52 * N) - 9) },
+    { x: Math.round(0.77 * N), y: Math.round(coastYAt(0.77 * N) - 9) },
+  ].map((c) => ({ x: clampN(c.x, 10, N - 11), y: clampN(c.y, 10, N - 11) }));
+
+  // Two scenic barrier islets offshore to frame the bays
+  const islets = [
+    { x: Math.round(0.42 * N), y: Math.round(0.82 * N), r: 15 },
+    { x: Math.round(0.76 * N), y: Math.round(0.72 * N), r: 17 },
+  ];
+
+  const shape: HeightShaper = (x, y, base) => {
+    const cy = coastYAt(x);
+    const inland = (cy - y) / (N * 0.42);
+    const ridgeNoise = fbm3(x * 0.045, y * 0.045, seed + 409);
+    const coveWobble = (fbm3(x * 0.08 + 7, y * 0.08, seed + 419) - 0.5) * 10;
+
+    // Gentle beach slope across coastline, terraced coastal plains, then high green bluffs inland
+    let h = lerp(0.11, 0.48, smoothstep(-7, 13, cy - y + coveWobble));
+    if (inland > 0.16) {
+      const climb = smoothstep(0.16, 0.95, inland);
+      h += climb * (0.14 + 0.24 * smoothstep(0.38, 0.72, ridgeNoise));
+    }
+    h += (base - 0.5) * 0.16;
+
+    // Trim far NW corner gently so interior ridges feel natural without hitting hard borders everywhere
+    const nwDist = Math.hypot(x - 0.05 * N, y - 0.05 * N);
+    if (nwDist < 12) h -= (1 - nwDist / 12) * 0.1;
+
+    // Offshore barrier islets
+    for (const isl of islets) {
+      const di = Math.hypot(x - isl.x, y - isl.y) + coveWobble * 0.35;
+      if (di < isl.r + 5) {
+        const islH = lerp(0.56, 0.14, smoothstep(isl.r - 4, isl.r + 4, di));
+        h = Math.max(h, islH);
+      }
+    }
+
+    // Coastal plains around spawns stay gently graded for founding harbours
+    for (const s of spawns) {
+      const ds = Math.hypot(x - s.x, y - s.y);
+      if (ds < 14) {
+        h = lerp(h, 0.43, 0.75 * (1 - smoothstep(4, 14, ds)));
+      }
+    }
+    return h;
+  };
+  return { spawns, shape };
+}
+
 /** Capital positions and the height shaper for a layout preset, or null for the four original presets. */
 export function getPresetLayout(preset: MapPreset, seed: number): PresetLayout | null {
   if (preset === 'alpine_fjord') return alpineFjordLayout(seed);
   if (preset === 'river_delta') return riverDeltaLayout(seed);
   if (preset === 'twin_peninsula') return twinPeninsulaLayout(seed);
+  if (preset === 'atoll_lagoon') return atollLagoonLayout(seed);
+  if (preset === 'canyon_gorge') return canyonGorgeLayout(seed);
+  if (preset === 'coastal_highlands') return coastalHighlandsLayout(seed);
   return null;
 }
 
@@ -1014,7 +1226,7 @@ export function finalizePresetMap(preset: MapPreset, tiles: Tile[][], spawns: Co
     separateCapitalIslands(tiles, spawns, seed);
     pruneIslets(tiles, spawns, 90);
   }
-  if (preset === 'river_delta') {
+  if (preset === 'river_delta' || preset === 'canyon_gorge') {
     fillPuddles(tiles, 11); // [review-fix] fu3/S
     fertilizeBanks(tiles, 5);
   }

@@ -217,12 +217,13 @@ describe('Commercial & Industrial Parks, New Companies/Factories/Warehouses & Sp
     expect(coreCatalog).toBeGreaterThan(500);
 
     // Every single commercial/industrial variant is reachable through pickCommercialIndustrialVariant
-    const tiles = mkGrid(12);
+    // The pools grew past 100 looks per structure (700-design catalog), so scan a window wide enough for each to appear.
+    const tiles = mkGrid(96);
     for (const entry of COMMERCIAL_INDUSTRIAL_VARIANTS) {
       const st = entry.structures[0];
       let seen = false;
-      for (let ty = 0; ty < 12 && !seen; ty++) {
-        for (let tx = 0; tx < 12 && !seen; tx++) {
+      for (let ty = 0; ty < 96 && !seen; ty++) {
+        for (let tx = 0; tx < 96 && !seen; tx++) {
           const lot = {
             t: tiles[ty][tx],
             st,

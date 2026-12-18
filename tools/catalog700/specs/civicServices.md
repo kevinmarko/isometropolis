@@ -1,0 +1,13 @@
+# Builder 16: civicServices
+File: src/render3d/buildings/catalog/civicServices.ts (exists; fill the exported CIVIC_SERVICES_CATALOG array, keep its name and type). Salt band 3750-3799.
+Pool: civic style catalog (selectCivicStyleEntry in civicStyleCatalog.ts). Entry: CivicStyleEntry { id: snake_case unique, label, style, fn, structure: one of 'school' | 'hospital' | 'fire_station' | 'police_station', minEra, maxEra? }; type-only import from '../civicStyleCatalog.ts'.
+Runtime helpers: civicStyleCatalog.ts exports mkC, CCtx, yard/platform/roof helpers and palette constants (hospitalEmergencyYard, fireStationYard, policePatrolYard, schoolCourtYard, emitStationTrackAndPlatform, stationPlatformDetails, finishTrainStation, roofPenthouse, roofSkylight, cornerQuoins, frontSteps, ROAD_YELLOW, CHALK, ...). It imports your file while you import it: use them ONLY inside builder functions, never at module top level (no top-level const x = IMPORTED). Copy palette values with rgb('#..') locally instead of reading imported constants at top level.
+Spread about 9 schools, 9 hospitals, 8 fire stations, 9 police stations. Service yards are required (see helpers).
+Existing entries (do not redo): grep CIVIC_STYLE_VARIANTS in civicStyleCatalog.ts. Existing base designs live in civic.ts; yard markings must be kept for service buildings.
+Era spread: 12 Age I-II (minEra 1-2), 12 Age II-III (3), 11 Age III (4-5).
+Starter list (swap freely):
+Schools: one-room timber schoolhouse with bell cupola, Victorian board school with separate boys/girls doors, Beaux-Arts high school, Streamline Moderne school, open-air school pavilions, Brutalist comprehensive, campus-style glass school, Montessori courtyard school, sports-college with gym.
+Hospitals: medieval hospice cloister, Nightingale pavilion ward blocks, Beaux-Arts hospital with dome, Art Deco tower hospital, Modernist sanatorium (not alpine, existing), Brutalist teaching hospital, glass-atrium hospital with helipad roof, children's hospital with colourful facade, field-hospital-style modular.
+Fire stations: timber hose house with tower, Victorian engine house with hose-drying tower, Spanish Revival firehouse, Art Moderne station, Googie-style station, Brutalist station, modern green-roof station, airport-crash-station look, volunteer firehouse with flag.
+Police stations: watch-house with lantern, gendarmerie courtyard, Victorian station with blue lamp, Streamline Moderne HQ, Brutalist precinct, glass community police hub, fortress-style HQ, mounted-police stable station, harbour police pier station.
+Group key for check.sh: civicServices

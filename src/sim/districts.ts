@@ -65,6 +65,30 @@ export const DISTRICT_THEME_DEFS: Record<
     label: 'Cyberpunk / Neo-Seoul Skyline',
     summary: '20 Neo-Seoul buildings across all densities: neon-eaved hanok courtyards, Euljiro shops, Gangnam media facades, skybridge twins & 10 holographic cyberpunk megatowers.',
   },
+  hong_kong_kowloon: {
+    label: 'Hong Kong Kowloon & Victoria Harbour',
+    summary: '35 Hong Kong buildings across all densities: tong lau shophouses, neon-signed Kowloon walk-ups, Peak villas, Central banks & 16 Victoria Harbour skyscrapers.',
+  },
+  chicago_prairie: {
+    label: 'Chicago School & Prairie Skyline',
+    summary: '35 Chicago buildings across all densities: Prairie houses, greystones, Chicago-window loft blocks, terracotta department stores & 16 Loop skyscrapers.',
+  },
+  gulf_arabesque: {
+    label: 'Gulf Arabesque & Dubai Skyline',
+    summary: '35 Gulf buildings across all densities: wind-tower courtyard houses, souks, mashrabiya-screened blocks & 16 Dubai, Doha and Abu Dhabi skyscrapers.',
+  },
+  latin_colonial: {
+    label: 'Latin Colonial & Mexico City Skyline',
+    summary: '35 Latin American buildings across all densities: painted colonial casas, tiled cantinas, Havana arcades, Art Deco blocks & 16 Mexico City, Bogota and Sao Paulo towers.',
+  },
+  dutch_canal: {
+    label: 'Dutch Canal & Rotterdam Skyline',
+    summary: '35 Dutch buildings across all densities: gabled canal houses, brick Amsterdam School blocks, cube houses, market halls & 16 Rotterdam skyscrapers.',
+  },
+  ottoman_bosphorus: {
+    label: 'Ottoman & Bosphorus Skyline',
+    summary: '35 Istanbul buildings across all densities: timber konak houses, yali waterfront mansions, domed bazaars & 16 Levent and Maslak skyscrapers.',
+  },
 };
 
 export const DISTRICT_PALETTE = [

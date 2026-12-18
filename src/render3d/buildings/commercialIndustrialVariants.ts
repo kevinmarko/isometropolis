@@ -51,6 +51,11 @@ import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
 import { INDUSTRIAL_EXPANSION_VARIANTS } from './industrialExpansion.ts';
+import { COM_SHOPS_FOOD_CATALOG } from './catalog/comShopsFood.ts';
+import { COM_RETAIL_BANKS_CATALOG } from './catalog/comRetailBanks.ts';
+import { COM_OFFICES_CATALOG } from './catalog/comOffices.ts';
+import { IND_HEAVY_CATALOG } from './catalog/indHeavy.ts';
+import { IND_LOGISTICS_CATALOG } from './catalog/indLogistics.ts';
 
 interface BuildCtx {
   f: Lot['f'];
@@ -1589,6 +1594,12 @@ export const COMMERCIAL_INDUSTRIAL_VARIANTS: readonly ComIndVariantEntry[] = [
   // Expanded commercial & industrial catalogs (+30 commercial, +30 industrial = 96 total)
   ...COMMERCIAL_EXPANSION_VARIANTS,
   ...INDUSTRIAL_EXPANSION_VARIANTS,
+  // 700-design catalog wave: 3 commercial + 2 industrial catalogs of 35
+  ...COM_SHOPS_FOOD_CATALOG,
+  ...COM_RETAIL_BANKS_CATALOG,
+  ...COM_OFFICES_CATALOG,
+  ...IND_HEAVY_CATALOG,
+  ...IND_LOGISTICS_CATALOG,
 ];
 
 const BY_STRUCT = new Map<StructureType, ComIndVariantEntry[]>();
@@ -1646,7 +1657,10 @@ export function selectCommercialIndustrialVariantEntry(
   // For types that also have downstream AD5/SC3K/World-Style pickers in this era, leave ~58% of lots
   // for them while stratifying the ~42% share across all eligible commercial/industrial park variants.
   // (warehouse has no downstream picker in era >= 3, so it gets full base+variant lattice stratification!)
-  const hasDownstream = SHARED_DOWNSTREAM_TYPES.has(st) && !(st === 'warehouse' && era >= 3);
+  // granary and freight_depot have almost nothing downstream (one 45-50% roll for a single look), so reserving 58% of
+  // their lots for it left the plain base building on over half the lots and ~1 in 3 neighbours identical.
+  // They take the full base+variant lattice instead; the downstream pickers still run on the base slot.
+  const hasDownstream = SHARED_DOWNSTREAM_TYPES.has(st) && !(st === 'warehouse' && era >= 3) && !DISTRICT_FREE_GUARD.has(st);
   if (hasDownstream) {
     if (r(508) >= 0.42) return null;
     return eligible[stratifiedIndex(tx, ty, eligible.length, salt)];
@@ -1665,7 +1679,7 @@ export function pickCommercialIndustrialVariant(
   lot: Lot,
   d: VisualDistrict
 ): LotBuilder | null {
-  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t), lot.w, lot.h);
   return selectCommercialIndustrialVariantEntry(
     st,
     dx,

@@ -58,6 +58,10 @@ import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 import { cropBed, flowerPatch, groundPath, groundRect, shrub, stepStones } from './homeVariants.ts';
 import { RESIDENTIAL_EXPANSION_2_VARIANTS } from './residentialExpansion2.ts';
+import { RES_HOUSES_CATALOG } from './catalog/resHouses.ts';
+import { RES_TOWNHOUSES_CATALOG } from './catalog/resTownhouses.ts';
+import { RES_VILLAS_CATALOG } from './catalog/resVillas.ts';
+import { RES_APARTMENTS_CATALOG } from './catalog/resApartments.ts';
 
 export interface ResidentialExpansionEntry {
   id: string;
@@ -1698,6 +1702,11 @@ export const RESIDENTIAL_EXPANSION_VARIANTS: readonly ResidentialExpansionEntry[
   { id: 'deco_twin_tower_apartments', label: 'Art Deco Twin-Crown Apartments', style: 'Pre-War Twin Tower', fn: buildDecoTwinTowerApartments, structures: ['apartment'], minEra: 4 },
   // +40 Expansion Wave 2 (reaching 70 Residential)
   ...RESIDENTIAL_EXPANSION_2_VARIANTS,
+  // 700-design catalog wave: 35 each of houses, townhouses, villas and apartments
+  ...RES_HOUSES_CATALOG,
+  ...RES_TOWNHOUSES_CATALOG,
+  ...RES_VILLAS_CATALOG,
+  ...RES_APARTMENTS_CATALOG,
 ];
 
 const BY_STRUCT = new Map<StructureType, ResidentialExpansionEntry[]>();
@@ -1748,6 +1757,6 @@ export function pickResidentialExpansionVariant(
   lot: Lot,
   d: VisualDistrict
 ): LotBuilder | null {
-  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t), lot.w, lot.h);
   return selectResidentialExpansionEntry(st, dx, dy, lot.era, d, lot.theme ?? 'auto_era', lot.r)?.fn ?? null;
 }

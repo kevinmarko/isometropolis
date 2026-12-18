@@ -65,9 +65,30 @@ export const MAP_PRESET_INFO: Readonly<Record<MapPreset, MapPresetInfo>> = {
     icon: '⚓',
     blurb: 'Two long peninsulas around a bay, joined by an isthmus. Natural harbours everywhere.',
   },
+  atoll_lagoon: {
+    id: 'atoll_lagoon',
+    label: 'Emerald Atoll',
+    worldName: 'Emerald Atoll',
+    icon: '🐚',
+    blurb: 'A coral-ringed lagoon dotted with reef passes and a central motu isle. Ideal for ports and bridges.',
+  },
+  canyon_gorge: {
+    id: 'canyon_gorge',
+    label: 'Grand Gorge',
+    worldName: 'Grand Gorge',
+    icon: '🏜️',
+    blurb: 'A winding river canyon cuts between terraced plateaus into a southern bay. Bridges unite high mesas.',
+  },
+  coastal_highlands: {
+    id: 'coastal_highlands',
+    label: 'Coastal Highlands',
+    worldName: 'Coastal Highlands',
+    icon: '🌊',
+    blurb: 'Rolling green bluffs tumble toward sheltered harbour coves and offshore barrier islets.',
+  },
 };
 
-/** Picker order: the original four first, then the new maps. */
+/** Picker order: the original four first, then the newer curated terrain maps. */
 export const MAP_PRESET_ORDER: readonly MapPreset[] = [
   'living_pantheon',
   'archipelago_realms',
@@ -76,6 +97,9 @@ export const MAP_PRESET_ORDER: readonly MapPreset[] = [
   'alpine_fjord',
   'river_delta',
   'twin_peninsula',
+  'atoll_lagoon',
+  'canyon_gorge',
+  'coastal_highlands',
 ];
 
 /** `saveSlots.MAP_PRESET_LABELS` entries for the presets added with the world-gen wave. */
@@ -83,7 +107,52 @@ export const NEW_MAP_PRESET_LABELS: Readonly<Record<string, string>> = {
   alpine_fjord: MAP_PRESET_INFO.alpine_fjord.label,
   river_delta: MAP_PRESET_INFO.river_delta.label,
   twin_peninsula: MAP_PRESET_INFO.twin_peninsula.label,
+  atoll_lagoon: MAP_PRESET_INFO.atoll_lagoon.label,
+  canyon_gorge: MAP_PRESET_INFO.canyon_gorge.label,
+  coastal_highlands: MAP_PRESET_INFO.coastal_highlands.label,
 };
+
+/** Summary statistics for a generated map, displayed live in the Map Generator Studio. */
+export interface MapStats {
+  waterPct: number;
+  buildablePct: number;
+  forestPct: number;
+  highlandPct: number;
+  fertilePct: number;
+  resourceNodes: number;
+}
+
+export function computeMapStats(tiles: Tile[][]): MapStats {
+  let total = 0;
+  let water = 0;
+  let buildable = 0;
+  let forest = 0;
+  let highland = 0;
+  let fertile = 0;
+  let resourceNodes = 0;
+  for (let y = 0; y < tiles.length; y++) {
+    const row = tiles[y];
+    for (let x = 0; x < row.length; x++) {
+      const t = row[x];
+      total++;
+      if (t.elevation === 0) water++;
+      else if (t.elevation === 1 && t.terrain !== 'lava') buildable++;
+      if (t.terrain === 'forest') forest++;
+      if (t.terrain === 'hill' || t.terrain === 'mountain') highland++;
+      if (t.terrain === 'fertile') fertile++;
+      if (t.resourceNode !== 'none') resourceNodes++;
+    }
+  }
+  const denom = Math.max(1, total);
+  return {
+    waterPct: Math.round((water / denom) * 100),
+    buildablePct: Math.round((buildable / denom) * 100),
+    forestPct: Math.round((forest / denom) * 100),
+    highlandPct: Math.round((highland / denom) * 100),
+    fertilePct: Math.round((fertile / denom) * 100),
+    resourceNodes,
+  };
+}
 
 /** The world name for a preset, or undefined for an id this build does not know (an old or hand-edited save). */
 export function worldNameForPreset(preset: string): string | undefined {
@@ -119,8 +188,13 @@ export function previewPixels(tiles: Tile[][], spawns: ReadonlyArray<{ x: number
       const t = tiles[ty][tx];
       let c = PREVIEW_COLORS[t.terrain] ?? PREVIEW_COLORS.grass;
       if (t.terrain === 'mountain' && t.elevation >= 4) c = SNOW;
-      // A little relief: darker low land, lighter high land.
-      const shade = t.elevation === 0 ? 1 : 0.9 + t.elevation * 0.06;
+      // NW->SE relief hillshading so ridges, fjords, and valleys pop in miniature.
+      const nx = Math.max(0, tx - 1);
+      const ny = Math.max(0, ty - 1);
+      const sx = Math.min(MAP_SIZE - 1, tx + 1);
+      const sy = Math.min(MAP_SIZE - 1, ty + 1);
+      const grad = (tiles[ty][nx].elevation - tiles[ty][sx].elevation) + (tiles[ny][tx].elevation - tiles[sy][tx].elevation);
+      const shade = t.elevation === 0 ? 1 : Math.max(0.76, Math.min(1.24, 0.92 + t.elevation * 0.055 + grad * 0.06));
       const i = (py * size + px) * 4;
       out[i] = Math.min(255, c[0] * shade);
       out[i + 1] = Math.min(255, c[1] * shade);

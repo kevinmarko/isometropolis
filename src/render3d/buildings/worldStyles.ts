@@ -5,7 +5,7 @@
  * Pure deterministic builders using reserved salts 461–469. All emissive faces are strictly gated on
  * `lit > 0 && !boarded`, and all facade projections keep clean offsets so zero coplanar faces z-fight.
  */
-import { seededR } from './designSeed.ts';
+import { latticeXY, seededR, seededXY } from './designSeed.ts';
 import type { DistrictArchTheme, StructureType } from '../../types.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { RGB, rgb, shade } from '../geoKit.ts';
@@ -432,6 +432,12 @@ import {
   buildNeoSeoulYeouidoFinBlade,
   buildNeoSeoulYongsanTechHub,
 } from './world/neoSeoulBuildings.ts';
+import { HONG_KONG_ENTRIES } from './world/hongKongBuildings.ts';
+import { CHICAGO_ENTRIES } from './world/chicagoBuildings.ts';
+import { GULF_ENTRIES } from './world/gulfBuildings.ts';
+import { LATIN_COLONIAL_ENTRIES } from './world/latinColonialBuildings.ts';
+import { DUTCH_ENTRIES } from './world/dutchBuildings.ts';
+import { OTTOMAN_ENTRIES } from './world/ottomanBuildings.ts';
 
 export {
   buildNordicAaltoBrick,
@@ -1452,6 +1458,12 @@ export const WORLD_STYLE_THEMES: ReadonlySet<DistrictArchTheme> = new Set<Distri
   'london_victorian',
   'venetian_waterfront',
   'neo_seoul_cyberpunk',
+  'hong_kong_kowloon',
+  'chicago_prairie',
+  'gulf_arabesque',
+  'latin_colonial',
+  'dutch_canal',
+  'ottoman_bosphorus',
 ]);
 
 export interface WorldStyleBuilderEntry {
@@ -1463,6 +1475,14 @@ export interface WorldStyleBuilderEntry {
   theme: DistrictArchTheme;
   fn: LotBuilder;
   st: StructureType;
+  /**
+   * Plan-view family, for the generic themes only. Towers that share a family read as the same building from the iso
+   * camera even when they are different designs (three round drums in a row, or three stepped wedding-cake towers, look
+   * like one tower repeated), so `pickGenericTheme` lets a tagged family stand only on a sparse set of 1x1 lots. Leave it
+   * off for ordinary prisms. A theme tags ONE kind: the slot pattern is shared, so two kinds would fight for the same
+   * lots (`towerSilhouetteSpacing.test.ts` checks it).
+   */
+  silhouette?: 'round' | 'stepped';
 }
 
 export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
@@ -1879,6 +1899,14 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   { name: 'neoSeoulNeonArcology', label: 'Songdo Stepped Neon Arcology', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulNeonArcology, st: 'apartment' },
   { name: 'neoSeoulPulseMonolith', label: 'Seocho Tri-Band Pulse Monolith', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulPulseMonolith, st: 'apartment' },
   { name: 'neoSeoulHanRiverCrown', label: 'Han River Neo-Pagoda Megatower', city: 'Neo-Seoul', density: 3, skyscraper: true, theme: 'neo_seoul_cyberpunk', fn: buildNeoSeoulHanRiverCrown, st: 'office_tower' },
+  // ======================== 700-design catalog wave: six new district themes, 35 buildings each (8 D1 + 11 D2 + 16 D3).
+  // Each theme file owns its entries; selectEntryForTheme picks them by structure and density (pickGenericTheme).
+  ...HONG_KONG_ENTRIES,
+  ...CHICAGO_ENTRIES,
+  ...GULF_ENTRIES,
+  ...LATIN_COLONIAL_ENTRIES,
+  ...DUTCH_ENTRIES,
+  ...OTTOMAN_ENTRIES,
 ];
 
 const ENTRY_BY_NAME: Readonly<Record<string, WorldStyleBuilderEntry>> = Object.fromEntries(
@@ -2459,8 +2487,127 @@ function selectEntryForTheme(
       return null;
 
     default:
-      return null;
+      return pickGenericTheme(theme, st, tall, pickFromNames, tx, ty, overrideRoll !== undefined, area > 1);
   }
+}
+
+/**
+ * Lots where a tagged silhouette family may stand: one lot in five, on a quincunx lattice. Two such lots are never
+ * orthogonal or diagonal neighbours (the nearest pair is 1 across and 2 along, about 2.2 lots apart), so a street of
+ * towers cannot line up three round drums, while the rest of the lots keep the full lattice rotation of the other
+ * designs. Returns the lot's cell in the slot lattice's own basis, (1, 2) and (-2, 1) lots (one step is one neighbouring
+ * slot), or null when the lot is not a slot. Pure on (tx, ty, salt), like `stratifiedIndex`, so the renderer and the
+ * inspector agree.
+ */
+export function silhouetteSlotCell(tx: number, ty: number, salt: number): [number, number] | null {
+  const c = salt % 5;
+  const k = (((tx + 2 * ty + c) % 5) + 5) % 5;
+  if (k !== 0) return null;
+  return [(tx + 2 * ty + c) / 5, (-2 * tx + ty - 2 * c) / 5];
+}
+
+export function isSilhouetteSlot(tx: number, ty: number, salt: number): boolean {
+  return silhouetteSlotCell(tx, ty, salt) !== null;
+}
+
+/**
+ * Steps between slot cells that should land on different round designs, most important first: the next slot over
+ * (about 2.2 lots away), then one slot along a street row, along a street column, and along the two diagonals.
+ */
+const SLOT_STEPS: ReadonlyArray<readonly [number, number]> = [[1, 0], [0, 1], [1, -2], [2, 1], [3, -1], [-1, -3]];
+const SLOT_SHEAR_CACHE = new Map<number, number>();
+
+/**
+ * Index of the round design for a slot cell. A plain lattice over the cell can be constant along a street (three designs
+ * on a stride-2 lattice repeat one design down a whole row), so the cell is sheared by the smallest factor that keeps the
+ * most important steps on different designs. Index differences of a lattice do not depend on where you stand, so checking
+ * the origin against each step is exact.
+ */
+function silhouetteIndex(a: number, b: number, count: number, salt: number): number {
+  if (count <= 1) return 0;
+  const key = count * 65537 + (salt & 0xffff);
+  let shear = SLOT_SHEAR_CACHE.get(key);
+  if (shear === undefined) {
+    const home = stratifiedIndex(0, 0, count, salt);
+    let best = 0;
+    let bestScore: boolean[] = [];
+    for (let k = 0; k < count; k++) {
+      const score = SLOT_STEPS.map(([du, dv]) => stratifiedIndex(du, dv + k * du, count, salt) !== home);
+      const better = (() => {
+        for (let i = 0; i < score.length; i++) if (score[i] !== bestScore[i]) return score[i] === true;
+        return false;
+      })();
+      if (k === 0 || better) {
+        best = k;
+        bestScore = score;
+      }
+    }
+    shear = best;
+    SLOT_SHEAR_CACHE.set(key, shear);
+  }
+  return stratifiedIndex(a, b + shear * a, count, salt);
+}
+
+/**
+ * Which entry structures and densities can stand on a lot of a requested structure, for district themes that own their
+ * entry list (the 700-design catalog wave). Mirrors the hand-written lists of the older themes: low-rise types draw
+ * from D1/D2, tall lots from D3, and offices and exchanges from the whole skyline set.
+ */
+const GENERIC_THEME_SLOTS: Partial<Record<StructureType, { short: [readonly StructureType[], readonly number[]]; tall?: [readonly StructureType[], readonly number[]] }>> = {
+  house: { short: [['house', 'townhouse', 'villa'], [1]] },
+  market: { short: [['market', 'tavern', 'house'], [1, 2]] },
+  tavern: { short: [['tavern', 'market', 'house'], [1, 2]] },
+  townhouse: { short: [['townhouse', 'villa', 'house', 'apartment'], [1, 2]] },
+  villa: { short: [['villa', 'townhouse', 'house', 'apartment'], [1, 2]] },
+  bank: { short: [['bank', 'emporium', 'office_tower'], [2, 3]] },
+  emporium: { short: [['emporium', 'bank', 'market', 'apartment'], [2]], tall: [['emporium', 'bank', 'office_tower'], [3]] },
+  apartment: { short: [['apartment', 'townhouse', 'villa', 'emporium'], [2]], tall: [['apartment', 'office_tower'], [3]] },
+  office_tower: { short: [['office_tower', 'apartment', 'bank', 'emporium'], [3]] },
+  stock_exchange: { short: [['office_tower', 'bank', 'apartment', 'emporium'], [3]] },
+};
+
+const GENERIC_THEME_CACHE = new Map<string, readonly string[]>();
+
+function pickGenericTheme(
+  theme: DistrictArchTheme,
+  st: StructureType,
+  tall: boolean,
+  pickFromNames: (names: readonly string[]) => WorldStyleBuilderEntry,
+  tx: number,
+  ty: number,
+  rerolled: boolean,
+  multiTile: boolean
+): WorldStyleBuilderEntry | null {
+  const slot = GENERIC_THEME_SLOTS[st];
+  if (!slot) return null;
+  const key = `${theme}|${st}|${tall ? 1 : 0}`;
+  let names = GENERIC_THEME_CACHE.get(key);
+  if (!names) {
+    const [types, densities] = tall && slot.tall ? slot.tall : slot.short;
+    names = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme && types.includes(e.st) && densities.includes(e.density)).map((e) => e.name);
+    GENERIC_THEME_CACHE.set(key, names);
+  }
+  if (!names.length) return null;
+  if (rerolled) return pickFromNames(names);
+  // Keep a tagged silhouette family (round or stepped towers) to its own sparse lots and rotate the rest through the other designs.
+  // Only when the other designs still make a pool of 4 or more, which is what keeps the "no touching repeats" guarantee.
+  const family = names.filter((n) => ENTRY_BY_NAME[n].silhouette !== undefined);
+  // A family of one cannot repeat beside itself (the lattice already prevents that) and would be forced onto every slot lot.
+  if (family.length < 2) return pickFromNames(names);
+  const rest = names.filter((n) => ENTRY_BY_NAME[n].silhouette === undefined);
+  if (rest.length < 4) return pickFromNames(names);
+  // The slots depend on the theme only, never on the structure type: an office, an apartment and a bank on neighbouring
+  // lots all share one pattern, so a round apartment tower cannot stand next to a round office tower.
+  const themeSalt = 463 + theme.length * 31 + theme.charCodeAt(0) * 17;
+  // Only 1x1 lots take the family. The slots are exact for lots of one size, but a lot cannot see its neighbour's size, so
+  // a 1x1 slot beside a 2x2 or 3x3 slot could touch it (about 3 in 10 round towers in a packed mix of sizes). Multi-tile
+  // lots rotate through the other designs instead, which also keeps the guarantee for every mix of lot sizes.
+  if (multiTile) return pickFromNames(rest);
+  const cell = silhouetteSlotCell(tx, ty, themeSalt);
+  if (!cell) return pickFromNames(rest);
+  // Choose the round design by the slot's own cell, not by (tx, ty): the slots sit 5 apart along a row, so a lattice over
+  // the raw lot position (also mod 5 for five designs) would give every round tower in a row the same design.
+  return ENTRY_BY_NAME[family[silhouetteIndex(cell[0], cell[1], family.length, themeSalt + 29)]];
 }
 
 /**
@@ -2471,7 +2618,7 @@ export function pickExplicitWorldStyleVariant(st: StructureType, lot: Lot): LotB
   if (!WORLD_STYLE_THEMES.has(lot.theme)) return null;
   const r463 = lot.r(463);
   const customRng = Math.abs(r463 - hash01(lot.tx, lot.ty, 463)) > 1e-9;
-  const entry = selectEntryForTheme(lot.theme, st, lot.tx, lot.ty, lot.level, lot.w * lot.h, customRng ? r463 : undefined);
+  const entry = selectEntryForTheme(lot.theme, st, ...latticeXY(lot), lot.level, lot.w * lot.h, customRng ? r463 : undefined);
   return entry ? entry.fn : null;
 }
 
@@ -2496,8 +2643,8 @@ export function pickOrganicWorldStyleVariant(st: StructureType, lot: Lot, d: Vis
   const customRng = Math.abs(r463 - hash01(lot.tx, lot.ty, 463)) > 1e-9;
   const chosen = customRng
     ? ORGANIC_WORLD_THEMES[Math.min(ORGANIC_WORLD_THEMES.length - 1, Math.floor(lot.r(462) * ORGANIC_WORLD_THEMES.length))]
-    : ORGANIC_WORLD_THEMES[stratifiedIndex(lot.tx, lot.ty, ORGANIC_WORLD_THEMES.length, 462 + st.length * 13)];
-  const entry = selectEntryForTheme(chosen, st, lot.tx, lot.ty, lot.level, area, customRng ? r463 : undefined);
+    : ORGANIC_WORLD_THEMES[stratifiedIndex(...latticeXY(lot), ORGANIC_WORLD_THEMES.length, 462 + st.length * 13)];
+  const entry = selectEntryForTheme(chosen, st, ...latticeXY(lot), lot.level, area, customRng ? r463 : undefined);
   return entry ? entry.fn : null;
 }
 
@@ -2517,6 +2664,7 @@ export function describeExplicitWorldStyleBuilding(
 ): { label: string; city: string; skyscraper: boolean } | null {
   if (!WORLD_STYLE_THEMES.has(theme)) return null;
   // A rerolled lot uses the seeded dice exactly as pickExplicitWorldStyleVariant does (a custom `r463` bypasses the lattice).
-  const entry = selectEntryForTheme(theme, st, tx, ty, level, w * h, seed ? seededR(tx, ty, seed)(463) : undefined);
+  const [lx, ly] = seededXY(tx, ty, 0, w, h);
+  const entry = selectEntryForTheme(theme, st, lx, ly, level, w * h, seed ? seededR(tx, ty, seed)(463) : undefined);
   return entry ? { label: entry.label, city: entry.city, skyscraper: entry.skyscraper } : null;
 }

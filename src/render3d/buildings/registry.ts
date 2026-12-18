@@ -2,6 +2,8 @@
  * Exhaustive 81-StructureType coverage registry for M2 3D buildings & parks.
  * Partition: 1 empty ('none') + 11 M1 transport ('roads3d.ts') + 1 park ('vegetation3d.ts'+'buildings3d.ts') + 68 M2 buildings = 81.
  */
+import { collectLotRailSockets } from '../roads/railGeom.ts';
+import { resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
 import type { Lot } from './kit.ts';
 import { MODULAR_BUILDERS, ModularStructureType } from './modular.ts';
@@ -40,8 +42,9 @@ import {
   buildParisianBlock,
   buildPodiumTower,
 } from './archetypes.ts';
-import { effectiveDesignSeed, seededR, seededXY } from './designSeed.ts';
-import { cornerSide, coreFactor, frontRot, hash01, resolveStyle } from './kit.ts';
+import { effectiveDesignSeed, latticeXY, seededR, seededXY } from './designSeed.ts';
+import { tileBaseY } from '../coords3d.ts';
+import { cornerSide, coreFactor, frontRot, hash01, resolveStyle, waterWorldSides } from './kit.ts';
 import {
   buildBandshell,
   buildBeauxArtsOpera,
@@ -72,7 +75,7 @@ import { pickWorkshopVariant } from './workshopVariants.ts';
 import { pickShopVariant } from './shopVariants.ts';
 import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
-import { pickExplicitWorldStyleVariant, pickOrganicWorldStyleVariant } from './worldStyles.ts';
+import { describeExplicitWorldStyleBuilding, pickExplicitWorldStyleVariant, pickOrganicWorldStyleVariant } from './worldStyles.ts';
 import { hasRealWorldDesigns, selectRealWorldDesign } from './realWorld/index.ts';
 import {
   COMMERCIAL_INDUSTRIAL_VARIANT_TYPES,
@@ -141,6 +144,22 @@ export function isMidRiseLot(lot: Lot): boolean {
 }
 
 /**
+ * A spatial gate for "this lot takes the special look, otherwise the base building or a catalog look".
+ * An independent coin flip per lot puts two special lots side by side a quarter of the time at 50%. When the look is
+ * not a custom roll, the gate is a checkerboard that drifts slowly (0.52 / 0.48 of a cycle per step along x / y), so
+ * about `share` of lots pass and two orthogonal neighbours almost never both pass while `share` is at most 1/2.
+ * It is deliberately not a small-modulus lattice: those lock onto any design pool whose size shares a factor with
+ * them (an even pool behind a 2-way gate would never show half its looks). A custom `lot.r` (tests, pinned designs)
+ * keeps the plain threshold.
+ */
+function thin(lot: Lot, customRng: boolean, v2: number, share: number, salt: number): boolean {
+  if (customRng) return v2 < share;
+  const [x, y] = latticeXY(lot);
+  const v = 0.5 * (x + y) + 0.02 * (x - y) + salt * 0.6180339887;
+  return v - Math.floor(v) < share;
+}
+
+/**
  * District identity (docs/features/buildings-districts.md): picks a district archetype or a style override
  * for the lot, or returns null to keep the base builder. Render-only; never touches the sim.
  */
@@ -161,8 +180,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       if (d === 'financial' && roll < 0.36) {
         return stratifiedPick(
           [buildPodiumTower, buildFinOffice, buildGlassOffice, buildArtDecoOffice, buildStreamlineOffice, buildChicagoOffice],
-          lot.tx,
-          lot.ty,
+          ...latticeXY(lot),
           403
         );
       }
@@ -172,7 +190,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
         const pool = lot.era >= 4
           ? [buildMidRiseOffice, buildStreamlineOffice, buildFinOffice, buildArtDecoOffice, buildBrutalistOffice, buildChicagoOffice]
           : [buildMidRiseOffice, buildStreamlineOffice, buildFinOffice, buildArtDecoOffice, buildChicagoOffice];
-        return stratifiedPick(pool, lot.tx, lot.ty, 404);
+        return stratifiedPick(pool, ...latticeXY(lot), 404);
       }
       return null;
     case 'apartment':
@@ -188,7 +206,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
           if (customRng) {
             return pool[Math.min(pool.length - 1, Math.floor((v2 / share) * pool.length))];
           }
-          return stratifiedPick(pool, lot.tx, lot.ty, 410);
+          return stratifiedPick(pool, ...latticeXY(lot), 410);
         }
       }
       return null;
@@ -202,7 +220,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
           if (customRng) {
             return pool[Math.min(pool.length - 1, Math.floor((v2 / share) * pool.length))];
           }
-          return stratifiedPick(pool, lot.tx, lot.ty, suburban ? 408 : 409);
+          return stratifiedPick(pool, ...latticeXY(lot), suburban ? 408 : 409);
         }
       }
       return null;
@@ -210,22 +228,22 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       // AD5 round 4: Victorian iron-and-glass market hall (stratified so neighboring markets never double-up)
       if (d === 'financial' || lot.era < 2 || lot.era > 4) return null;
       return customRng
-        ? (v2 < 0.25 ? buildMarketHall : null)
-        : (stratifiedIndex(lot.tx, lot.ty, 4, 423) === 0 ? buildMarketHall : null);
+        ? (thin(lot, customRng, v2, 0.25, 801) ? buildMarketHall : null)
+        : (stratifiedIndex(...latticeXY(lot), 4, 423) === 0 ? buildMarketHall : null);
     case 'villa':
       // AD5 round 4: Prairie-school (era 3+) and Modernist (era 4+) villas; old town keeps its villas
       if (d === 'oldtown' || lot.era < 3 || v2 >= 0.28) return null;
       if (lot.era >= 4) {
         if (customRng) return v2 < 0.14 ? buildModernistVilla : buildPrairieVilla;
-        return stratifiedPick([buildPrairieVilla, buildModernistVilla], lot.tx, lot.ty, 412);
+        return stratifiedPick([buildPrairieVilla, buildModernistVilla], ...latticeXY(lot), 412);
       }
       return buildPrairieVilla;
     case 'tavern':
-      if (d === 'oldtown' && small && v2 < 0.4) return buildMixedUse;
+      if (d === 'oldtown' && small && thin(lot, customRng, v2, 0.4, 851)) return buildMixedUse;
       if (d !== 'oldtown' && d !== 'financial' && lot.era >= 3 && small && v2 < 0.34) {
         if (lot.era >= 4) {
           if (customRng) return v2 < 0.17 ? buildCornerCafe : buildDiner;
-          return stratifiedPick([buildCornerCafe, buildDiner], lot.tx, lot.ty, 411);
+          return stratifiedPick([buildCornerCafe, buildDiner], ...latticeXY(lot), 411);
         }
         return buildCornerCafe;
       }
@@ -234,19 +252,19 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     // the original design about half the time so cities differ; modern designs need era 4+.
     case 'stadium':
       // the modern oval bowl is the stadium; a four-stand football ground is the occasional alternative
-      return lot.era >= 4 && v2 < 0.2 ? buildFootballGround : null;
+      return lot.era >= 4 && thin(lot, customRng, v2, 0.2, 802) ? buildFootballGround : null;
     case 'opera_house':
-      return v2 < 0.5 ? buildBeauxArtsOpera : null;
+      return thin(lot, customRng, v2, 0.5, 803) ? buildBeauxArtsOpera : null;
     case 'botanical_dome':
-      return lot.era >= 4 && v2 < 0.5 ? buildBiomeDomes : null;
+      return lot.era >= 4 && thin(lot, customRng, v2, 0.5, 804) ? buildBiomeDomes : null;
     case 'mayors_manor':
-      return v2 < 0.5 ? buildTudorManor : null;
+      return thin(lot, customRng, v2, 0.5, 805) ? buildTudorManor : null;
     case 'metro_station':
-      return lot.era >= 4 && v2 < 0.5 ? buildMetroPavilion : null;
+      return lot.era >= 4 && thin(lot, customRng, v2, 0.5, 806) ? buildMetroPavilion : null;
     case 'transit_depot':
-      return lot.era >= 4 && v2 < 0.5 ? buildBusGarage : null;
+      return lot.era >= 4 && thin(lot, customRng, v2, 0.5, 807) ? buildBusGarage : null;
     case 'amphitheater':
-      return lot.era >= 4 && v2 < 0.5 ? buildBandshell : null;
+      return lot.era >= 4 && thin(lot, customRng, v2, 0.5, 808) ? buildBandshell : null;
     case 'townhouse':
       if (d === 'portFringe' && roll < 0.18) return buildLoftWarehouse;
       if (d === 'oldtown') return (l) => BASE_BUILDERS.townhouse({ ...l, style: 'medieval' });
@@ -257,121 +275,121 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       // AD5 round 5: dock warehouses on the old waterfront, tank farms in the modern port, balanced sheds/lofts inland
       // Inland lots leave ~74% to pickCommercialIndustrialVariant (modern warehouse/logistics designs)
       if (d === 'port' && lot.era === 3) {
-        if (v2 >= 0.65) return null;
+        if (!thin(lot, customRng, v2, 0.65, 871)) return null;
         if (customRng) return v2 < 0.42 ? buildBondedWarehouse : buildCorrugatedShed;
-        return stratifiedPick([buildBondedWarehouse, buildCorrugatedShed], lot.tx, lot.ty, 416);
+        return stratifiedPick([buildBondedWarehouse, buildCorrugatedShed], ...latticeXY(lot), 416);
       }
-      if ((d === 'port' || d === 'portFringe') && lot.era >= 2 && lot.era <= 3 && v2 < 0.5) return buildBondedWarehouse;
+      if ((d === 'port' || d === 'portFringe') && lot.era >= 2 && lot.era <= 3 && thin(lot, customRng, v2, 0.5, 852)) return buildBondedWarehouse;
       if (d === 'port' && lot.era >= 4) {
-        if (v2 >= 0.55) return null;
+        if (!thin(lot, customRng, v2, 0.55, 872)) return null;
         if (customRng) return v2 < 0.28 ? buildTankFarm : buildCorrugatedShed;
-        return stratifiedPick([buildTankFarm, buildCorrugatedShed], lot.tx, lot.ty, 415);
+        return stratifiedPick([buildTankFarm, buildCorrugatedShed], ...latticeXY(lot), 415);
       }
       if (d !== 'port' && lot.era >= 4) {
-        if (v2 >= 0.26) return null;
+        if (!thin(lot, customRng, v2, 0.26, 873)) return null;
         if (customRng) return v2 < 0.14 ? buildDistributionCentre : buildLoftWarehouse;
-        return stratifiedPick([buildDistributionCentre, buildLoftWarehouse], lot.tx, lot.ty, 417);
+        return stratifiedPick([buildDistributionCentre, buildLoftWarehouse], ...latticeXY(lot), 417);
       }
       if (d !== 'port' && lot.era === 3 && roll < 0.14) return buildLoftWarehouse;
       return null;
     // AD5 round 5: industrial alternatives. Balanced so workshopVariants, sc3k & commercialIndustrialVariants all appear.
     case 'factory':
-      if (lot.era === 2) return v2 < 0.24 ? buildTextileMill : null;
+      if (lot.era === 2) return thin(lot, customRng, v2, 0.24, 809) ? buildTextileMill : null;
       if (lot.era === 3 && v2 < 0.44) {
         if (customRng) return v2 < 0.22 ? buildTextileMill : buildDaylightFactory;
-        return stratifiedPick([buildTextileMill, buildDaylightFactory], lot.tx, lot.ty, 418);
+        return stratifiedPick([buildTextileMill, buildDaylightFactory], ...latticeXY(lot), 418);
       }
       if (lot.era === 4) {
         return customRng
-          ? (v2 < 0.22 ? buildDaylightFactory : null)
-          : (stratifiedIndex(lot.tx, lot.ty, 5, 425) === 0 ? buildDaylightFactory : null);
+          ? (thin(lot, customRng, v2, 0.22, 810) ? buildDaylightFactory : null)
+          : (stratifiedIndex(...latticeXY(lot), 5, 425) === 0 ? buildDaylightFactory : null);
       }
       return null;
     case 'workshop':
       if (lot.era < 3 || d === 'oldtown') return null;
       return customRng
-        ? (v2 < 0.25 ? buildQuonsetWorkshop : null)
-        : (stratifiedIndex(lot.tx, lot.ty, 4, 424) === 0 ? buildQuonsetWorkshop : null);
+        ? (thin(lot, customRng, v2, 0.25, 811) ? buildQuonsetWorkshop : null)
+        : (stratifiedIndex(...latticeXY(lot), 4, 424) === 0 ? buildQuonsetWorkshop : null);
     case 'granary':
-      return lot.era >= 2 && lot.era <= 4 && v2 < 0.45 ? buildMaltings : null;
+      return lot.era >= 2 && lot.era <= 4 && thin(lot, customRng, v2, 0.45, 812) ? buildMaltings : null;
     case 'quay':
-      return d === 'port' && lot.era >= 3 && v2 < 0.6 ? buildWorkingQuay : null;
+      return d === 'port' && lot.era >= 3 && thin(lot, customRng, v2, 0.6, 813) ? buildWorkingQuay : null;
     // AD5 round 6: the agricultural edge and utilities. The base farm (homestead / windmill / barn / greenhouse)
     // and the base substation keep roughly 35-40% of lots in every era.
     case 'farm': {
-      if (lot.era <= 1) return v2 < 0.45 ? buildLonghouseFarm : null;
+      if (lot.era <= 1) return thin(lot, customRng, v2, 0.45, 814) ? buildLonghouseFarm : null;
       if (customRng) {
-        if (lot.era === 2) return v2 < 0.3 ? buildLonghouseFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
-        if (lot.era === 3) return v2 < 0.3 ? buildDairyFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
-        return v2 < 0.25 ? buildGrainFarm : v2 < 0.45 ? buildDairyFarm : v2 < 0.55 ? buildOrchard : v2 < 0.65 ? buildVineyard : null;
+        if (lot.era === 2) return v2 < 0.3 ? buildLonghouseFarm : v2 < 0.45 ? buildOrchard : thin(lot, customRng, v2, 0.6, 815) ? buildVineyard : null;
+        if (lot.era === 3) return v2 < 0.3 ? buildDairyFarm : v2 < 0.45 ? buildOrchard : thin(lot, customRng, v2, 0.6, 816) ? buildVineyard : null;
+        return v2 < 0.25 ? buildGrainFarm : v2 < 0.45 ? buildDairyFarm : v2 < 0.55 ? buildOrchard : thin(lot, customRng, v2, 0.65, 817) ? buildVineyard : null;
       }
       if (v2 >= (lot.era >= 4 ? 0.65 : 0.6)) return null;
-      if (lot.era === 2) return stratifiedPick([buildLonghouseFarm, buildOrchard, buildVineyard], lot.tx, lot.ty, 405);
-      if (lot.era === 3) return stratifiedPick([buildDairyFarm, buildOrchard, buildVineyard], lot.tx, lot.ty, 406);
-      return stratifiedPick([buildGrainFarm, buildDairyFarm, buildOrchard, buildVineyard], lot.tx, lot.ty, 407);
+      if (lot.era === 2) return stratifiedPick([buildLonghouseFarm, buildOrchard, buildVineyard], ...latticeXY(lot), 405);
+      if (lot.era === 3) return stratifiedPick([buildDairyFarm, buildOrchard, buildVineyard], ...latticeXY(lot), 406);
+      return stratifiedPick([buildGrainFarm, buildDairyFarm, buildOrchard, buildVineyard], ...latticeXY(lot), 407);
     }
     case 'substation':
       if (lot.era <= 3) {
-        if (customRng) return v2 < 0.5 ? buildBrickSubstation : null;
-        return stratifiedPick([null, buildBrickSubstation], lot.tx, lot.ty, 419);
+        if (customRng) return thin(lot, customRng, v2, 0.5, 818) ? buildBrickSubstation : null;
+        return stratifiedPick([null, buildBrickSubstation], ...latticeXY(lot), 419);
       }
       if (lot.era === 4) {
-        if (customRng) return v2 < 0.3 ? buildBrickSubstation : v2 < 0.6 ? buildTransmissionYard : null;
-        return stratifiedPick([null, buildBrickSubstation, buildTransmissionYard], lot.tx, lot.ty, 419);
+        if (customRng) return v2 < 0.3 ? buildBrickSubstation : thin(lot, customRng, v2, 0.6, 819) ? buildTransmissionYard : null;
+        return stratifiedPick([null, buildBrickSubstation, buildTransmissionYard], ...latticeXY(lot), 419);
       }
       // compact gas-insulated halls suit the dense core; open switching yards the edge
-      if (d === 'financial') return v2 < 0.75 ? buildGisHall : null;
-      if (customRng) return v2 < 0.3 ? buildTransmissionYard : v2 < 0.6 ? buildGisHall : null;
-      return stratifiedPick([null, buildTransmissionYard, buildGisHall], lot.tx, lot.ty, 420);
+      if (d === 'financial') return thin(lot, customRng, v2, 0.75, 820) ? buildGisHall : null;
+      if (customRng) return v2 < 0.3 ? buildTransmissionYard : thin(lot, customRng, v2, 0.6, 821) ? buildGisHall : null;
+      return stratifiedPick([null, buildTransmissionYard, buildGisHall], ...latticeXY(lot), 420);
     case 'aqueduct':
       // only a lone tile (the base draws a castellum / water tower there); runs of aqueduct stay as they are
       return lot.era >= 3 && v2 < 0.55 && isLoneAqueduct(lot) ? buildPumpingStation : null;
     // power_plant is the Coal Power Plant now (utilities overhaul); wind, solar and gas are real types with their own
     // models (utilityPlants.ts), so only the coal-age looks remain here: town gas, then coal, then the domed base.
     case 'power_plant':
-      if (lot.era <= 2) return v2 < 0.4 ? buildGasworks : null;
+      if (lot.era <= 2) return thin(lot, customRng, v2, 0.4, 822) ? buildGasworks : null;
       if (lot.era === 3) {
-        if (customRng) return v2 < 0.3 ? buildGasworks : v2 < 0.65 ? buildCoalStation : null;
-        return stratifiedPick([null, buildGasworks, buildCoalStation], lot.tx, lot.ty, 422);
+        if (customRng) return v2 < 0.3 ? buildGasworks : thin(lot, customRng, v2, 0.65, 823) ? buildCoalStation : null;
+        return stratifiedPick([null, buildGasworks, buildCoalStation], ...latticeXY(lot), 422);
       }
-      return v2 < 0.35 ? buildCoalStation : null;
+      return thin(lot, customRng, v2, 0.35, 824) ? buildCoalStation : null;
     // AD5 round 7. Banks read the district: a jewel-box bank is a small-town bank, not a financial-district one, and
     // a drive-up bank does not belong in the old town.
     case 'bank':
       if (lot.era <= 1) return null;
-      if (lot.era === 2) return v2 < 0.45 ? buildPalazzoBank : null;
+      if (lot.era === 2) return thin(lot, customRng, v2, 0.45, 825) ? buildPalazzoBank : null;
       if (lot.era === 3) {
-        if (d === 'financial') return v2 < 0.25 ? buildPalazzoBank : null;
-        if (v2 >= 0.44) return null;
+        if (d === 'financial') return thin(lot, customRng, v2, 0.25, 826) ? buildPalazzoBank : null;
+        if (!thin(lot, customRng, v2, 0.44, 874)) return null;
         if (customRng) return v2 < 0.22 ? buildPalazzoBank : buildJewelBoxBank;
-        return stratifiedPick([buildPalazzoBank, buildJewelBoxBank], lot.tx, lot.ty, 413);
+        return stratifiedPick([buildPalazzoBank, buildJewelBoxBank], ...latticeXY(lot), 413);
       }
       if (lot.era === 4) {
-        if (d === 'financial') return v2 < 0.3 ? buildDriveUpBank : null;
-        if (d === 'oldtown') return v2 < 0.3 ? buildJewelBoxBank : null;
-        if (v2 >= 0.46) return null;
+        if (d === 'financial') return thin(lot, customRng, v2, 0.3, 827) ? buildDriveUpBank : null;
+        if (d === 'oldtown') return thin(lot, customRng, v2, 0.3, 828) ? buildJewelBoxBank : null;
+        if (!thin(lot, customRng, v2, 0.46, 875)) return null;
         if (customRng) return v2 < 0.23 ? buildJewelBoxBank : buildDriveUpBank;
-        return stratifiedPick([buildJewelBoxBank, buildDriveUpBank], lot.tx, lot.ty, 414);
+        return stratifiedPick([buildJewelBoxBank, buildDriveUpBank], ...latticeXY(lot), 414);
       }
-      return v2 < 0.45 && d !== 'oldtown' ? buildDriveUpBank : null;
+      return d !== 'oldtown' && thin(lot, customRng, v2, 0.45, 850) ? buildDriveUpBank : null;
     case 'stock_exchange':
-      if (lot.era === 3 || lot.era === 4) return v2 < 0.5 ? buildBrickBourse : null;
-      return lot.era >= 5 && v2 < 0.55 ? buildTradingPavilion : null;
+      if (lot.era === 3 || lot.era === 4) return thin(lot, customRng, v2, 0.5, 829) ? buildBrickBourse : null;
+      return lot.era >= 5 && thin(lot, customRng, v2, 0.55, 830) ? buildTradingPavilion : null;
     case 'recycling_center':
-      if (lot.era === 2) return v2 < 0.5 ? buildScrapYard : null;
-      if (lot.era === 3) return v2 < 0.4 ? buildScrapYard : null;
-      if (lot.era === 4) return v2 < 0.4 ? buildDropOffCentre : null;
-      return lot.era >= 5 && v2 < 0.5 ? buildDropOffCentre : null;
+      if (lot.era === 2) return thin(lot, customRng, v2, 0.5, 831) ? buildScrapYard : null;
+      if (lot.era === 3) return thin(lot, customRng, v2, 0.4, 832) ? buildScrapYard : null;
+      if (lot.era === 4) return thin(lot, customRng, v2, 0.4, 833) ? buildDropOffCentre : null;
+      return lot.era >= 5 && thin(lot, customRng, v2, 0.5, 834) ? buildDropOffCentre : null;
     case 'freight_depot':
-      if (lot.era === 2 || lot.era === 3) return v2 < 0.5 ? buildGoodsShed : null;
-      return lot.era >= 4 && v2 < 0.5 ? buildCrossDock : null;
+      if (lot.era === 2 || lot.era === 3) return thin(lot, customRng, v2, 0.5, 835) ? buildGoodsShed : null;
+      return lot.era >= 4 && thin(lot, customRng, v2, 0.5, 836) ? buildCrossDock : null;
     case 'parking_garage':
-      if (lot.era === 3) return v2 < 0.45 ? buildDecoGarage : null;
+      if (lot.era === 3) return thin(lot, customRng, v2, 0.45, 837) ? buildDecoGarage : null;
       if (lot.era === 4) {
-        if (customRng) return v2 < 0.3 ? buildDecoGarage : v2 < 0.6 ? buildParkAndRide : null;
-        return stratifiedPick([null, buildDecoGarage, buildParkAndRide], lot.tx, lot.ty, 421);
+        if (customRng) return v2 < 0.3 ? buildDecoGarage : thin(lot, customRng, v2, 0.6, 838) ? buildParkAndRide : null;
+        return stratifiedPick([null, buildDecoGarage, buildParkAndRide], ...latticeXY(lot), 421);
       }
-      return lot.era >= 5 && v2 < 0.45 ? buildParkAndRide : null;
+      return lot.era >= 5 && thin(lot, customRng, v2, 0.45, 839) ? buildParkAndRide : null;
     // the resource trades pick their designs in resourceVariants.ts (its own file, to ease merges)
     case 'lumber_camp':
     case 'mine':
@@ -407,14 +425,25 @@ const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistr
 ];
 
 function realWorldVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
-  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t));
+  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t), lot.w, lot.h);
   return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era', dx, dy)?.build ?? null;
+}
+
+/**
+ * True when a freight depot has a track on the ground (rail sockets) or a viaduct beside it. Only the base depot draws
+ * the siding or the elevated spur that meets the rail, so such a depot never takes a catalog look.
+ */
+function depotKeepsBaseDesign(tiles: Tile[][], tx: number, ty: number, w: number, h: number, rot: BuildingRot): boolean {
+  return collectLotRailSockets(tiles, tx, ty, w, h).length > 0 || resolveStationElevationMode(tiles, tx, ty, w, h, rot) !== 'ground';
 }
 
 /** Explicit world style theme first (if painted on the district), then real-world looks, then districtVariant, then round-8 pickers. */
 export function pickVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const explicit = pickExplicitWorldStyleVariant(st, lot);
   if (explicit) return explicit;
+  // A freight depot with a track attached, or served from a viaduct, keeps its base design: only that one draws the
+  // siding or spur that meets the rail.
+  if (st === 'freight_depot' && lot.tiles && depotKeepsBaseDesign(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, (lot.f?.rot ?? 0) as BuildingRot)) return null;
   let v = realWorldVariant(st, lot, d) ?? districtVariant(st, lot, d);
   for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, lot, d);
   return v;
@@ -499,7 +528,7 @@ export function describeRealWorldBuilding(
   if (!hasRealWorldDesigns(st)) return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
-  const [dx, dy] = seededXY(tx, ty, seed);
+  const [dx, dy] = seededXY(tx, ty, seed, w, h);
   const d = selectRealWorldDesign(st, seededR(tx, ty, seed), w * h, era, district, theme, dx, dy);
   return d ? { label: d.label, inspiredBy: d.inspiredBy } : null;
 }
@@ -521,14 +550,22 @@ export function describeRciExpansionBuilding(
   theme: DistrictArchTheme,
   seed = 0
 ): { label: string; style: string } | null {
-  if (theme !== 'auto_era') return null;
+  if (describeExplicitWorldStyleBuilding(st, tx, ty, w, h, level, theme, seed)) return null;
+  const tile = tiles[ty]?.[tx];
+  const rot = (
+    tile?.buildingRot !== undefined
+      ? tile.buildingRot
+      : usesAutoAlignmentRot(st)
+        ? resolveBuildingPlacementRot(tiles, st, tx, ty, w, h, null)
+        : frontRot(tiles, tx, ty, w, h)
+  ) as BuildingRot;
+  // Same rule as `pickVariant`: a rail-served freight depot is drawn with its base design.
+  if (st === 'freight_depot' && depotKeepsBaseDesign(tiles, tx, ty, w, h, rot)) return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
   const r = seededR(tx, ty, seed);
-  const [dx, dy] = seededXY(tx, ty, seed);
+  const [dx, dy] = seededXY(tx, ty, seed, w, h);
   if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, dx, dy)) return null;
-  const tile = tiles[ty]?.[tx];
-  const rot = tile?.buildingRot ?? frontRot(tiles, tx, ty, w, h);
   const probeLot = {
     t: tile,
     st,
@@ -590,16 +627,8 @@ export function describeCivicWaterfrontBuilding(
   }
   if (st === 'dock' && tile) {
     // Check whether this dock renders as a leisure marina (same reach check as buildWaterfrontPier)
-    const waterWorld = [false, false, false, false];
-    for (let x = tx; x < tx + w; x++) {
-      if (tiles[ty + h]?.[x]?.terrain === 'water' || tiles[ty + h]?.[x]?.terrain === 'deep_water') waterWorld[0] = true;
-      if (tiles[ty - 1]?.[x]?.terrain === 'water' || tiles[ty - 1]?.[x]?.terrain === 'deep_water') waterWorld[2] = true;
-    }
-    for (let y = ty; y < ty + h; y++) {
-      if (tiles[y]?.[tx + w]?.terrain === 'water' || tiles[y]?.[tx + w]?.terrain === 'deep_water') waterWorld[1] = true;
-      if (tiles[y]?.[tx - 1]?.terrain === 'water' || tiles[y]?.[tx - 1]?.terrain === 'deep_water') waterWorld[3] = true;
-    }
-    const probe = { tx, ty, w, h, era, y0: (tile.elevation ?? 1) * 0.42, tiles, waterWorld } as unknown as Lot;
+    const waterWorld = waterWorldSides(tiles, tx, ty, w, h);
+    const probe = { tx, ty, w, h, era, y0: tileBaseY(tile), tiles, waterWorld } as unknown as Lot;
     const rot = tile.buildingRot;
     const reach = rot !== undefined ? (waterWorld[rot] ? marinaReach(probe, rot) : -1) : marinaReach(probe);
     if (reach >= 1) {
@@ -609,9 +638,11 @@ export function describeCivicWaterfrontBuilding(
     return null;
   }
   if (!CIVIC_STYLE_TYPES.has(st)) return null;
-  const [dx, dy] = seededXY(tx, ty, designSeed);
+  const t = st as M2BuildingStructureType;
+  const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
+  const [dx, dy] = seededXY(tx, ty, designSeed, w, h);
   const r = seededR(tx, ty, designSeed);
-  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, 'mixed', theme, dx, dy)) return null;
+  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, dx, dy)) return null;
   const rot: BuildingRot = (
     tile?.buildingRot !== undefined
       ? tile.buildingRot

@@ -173,7 +173,8 @@ import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from '
 import { OrthographicCamera, Vector3, type Object3D } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
 import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render3d/dynamicPicker.ts';
-import { ModalsController } from './ui/modals.ts';
+import { ModalsController, type ModalsDependencies } from './ui/modals.ts';
+import { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
 import { ThemeParkMinigameStudio } from './ui/themeParkMinigameModal.ts';
 import {
   compileMiniParkBlueprint,
@@ -1342,7 +1343,7 @@ function resetUiForNewWorld(): void {
   syncBridgeKindToolbar();
 }
 
-const modals = new ModalsController({
+const modalsDeps: ModalsDependencies = {
   getState: () => state,
   replaceState: (nextState, presetUsed, mapLabel) => {
     // The old city stays in its slot; the new world gets a slot of its own on its first save.
@@ -1367,6 +1368,7 @@ const modals = new ModalsController({
     sound.playBlessing();
     maybeOpenPendingDilemma();
   },
+  openMapGenerator: () => mapGeneratorModal.open(),
   focusTile: (coord) => {
     centerCameraOnTile(cam, coord.x, coord.y);
     selectedTile = coord;
@@ -1431,6 +1433,13 @@ const modals = new ModalsController({
     exportToFile: (id) => exportSlotToFile(id),
     importFromFile: (file) => importSlotFromFile(file),
   },
+};
+
+const modals = new ModalsController(modalsDeps);
+const mapGeneratorModal = new MapGeneratorModal({
+  getState: () => state,
+  replaceState: modalsDeps.replaceState,
+  onUiFeedback: modalsDeps.onUiFeedback,
 });
 
 /** True while the underground view was opened by the subway-curve auto-switch (so only that switch closes it again). */

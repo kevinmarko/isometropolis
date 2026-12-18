@@ -6,8 +6,10 @@
  * still fades to nothing exactly where it meets the hill.
  *
  * Batch geometry is baked once per chunk, so anything that moves every frame lives in the dynamic layer. One
- * InstancedMesh holds every beam (1 draw call). The cone fades from a bright apex to black at the rim; with
- * additive blending black adds nothing, so the beam fades out along its length without a custom shader.
+ * InstancedMesh holds every beam (1 draw call). The cone is a short, narrow shaft whose vertex colour rises from black
+ * at the lantern (so it does not wash over the lot and the tower), peaks just past the lot edge and falls back to
+ * black at the far end; with additive blending black adds nothing, so the beam fades in and out along its length
+ * without a custom shader. Kept dim on purpose: bloom turns anything brighter into a blown-white wedge.
  * Lantern positions come from `lighthouseBeacon()`, the same numbers the lighthouse model is built from.
  */
 import * as THREE from 'three';
@@ -20,14 +22,14 @@ export const BEAM_CFG = {
   /** Lighthouses drawn at once (two cone instances each). */
   cap: 32,
   /** Cone length and rim radius, in tiles. */
-  length: 2.6,
-  radius: 0.2,
+  length: 1.5,
+  radius: 0.11,
   /** Radians per second (one turn ~8 s). */
   spin: 0.8,
   /** Beams start to show at this night factor and are full strength by `fullNight`. */
   showNight: 0.2,
   fullNight: 0.6,
-  maxOpacity: 0.55,
+  maxOpacity: 0.3,
   /** Re-scan the map for lighthouses at most this often (seconds), and only when tiles changed. */
   rescanSec: 1,
   /** Terrain march step along each cone (tiles), and the shortest stub worth drawing. */
@@ -51,19 +53,39 @@ export function clearLength(tiles: Tile[][], x: number, y: number, z: number, ya
   return BEAM_CFG.length;
 }
 
+/** Brightness along the beam (fraction of its length -> 0..1): dark at the lantern, peak past the lot, dark at the tip. */
+const BEAM_PROFILE: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [0.1, 0.3],
+  [0.32, 1],
+  [0.55, 0.45],
+  [0.78, 0.14],
+  [1, 0],
+];
+const BEAM_TINT = [0.62, 0.55, 0.38];
+
 function beamGeometry(): THREE.BufferGeometry {
   const seg = 12;
   const pos: number[] = [];
   const col: number[] = [];
-  const apex = [1.0, 0.93, 0.72];
-  // One cone along +Z; each lighthouse draws two instances, half a turn apart
-  for (let i = 0; i < seg; i++) {
-    const a0 = (i / seg) * Math.PI * 2;
-    const a1 = ((i + 1) / seg) * Math.PI * 2;
-    const L = BEAM_CFG.length;
-    const r = BEAM_CFG.radius;
-    pos.push(0, 0, 0, Math.cos(a0) * r, Math.sin(a0) * r * 0.6, L, Math.cos(a1) * r, Math.sin(a1) * r * 0.6, L);
-    col.push(...apex, 0, 0, 0, 0, 0, 0);
+  const L = BEAM_CFG.length;
+  const r = BEAM_CFG.radius;
+  const vert = (t: number, a: number, k: number): void => {
+    pos.push(Math.cos(a) * r * t, Math.sin(a) * r * t * 0.6, L * t);
+    col.push(BEAM_TINT[0] * k, BEAM_TINT[1] * k, BEAM_TINT[2] * k);
+  };
+  // One cone along +Z in rings; each lighthouse draws two instances, half a turn apart
+  for (let j = 0; j < BEAM_PROFILE.length - 1; j++) {
+    const [t0, k0] = BEAM_PROFILE[j];
+    const [t1, k1] = BEAM_PROFILE[j + 1];
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2;
+      const a1 = ((i + 1) / seg) * Math.PI * 2;
+      if (j > 0) {
+        vert(t0, a0, k0); vert(t1, a0, k1); vert(t0, a1, k0);
+      }
+      vert(t0, a1, k0); vert(t1, a0, k1); vert(t1, a1, k1);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -127,6 +149,8 @@ export class LighthouseBeams {
       for (let x = 0; x < MAP_SIZE; x++) {
         const t = row[x];
         if (t.structure !== 'lighthouse') continue;
+        // a lot bigger than one tile has one lantern, on its origin tile (not one per tile)
+        if (t.multiTileOrigin && (t.multiTileOrigin.x !== t.x || t.multiTileOrigin.y !== t.y)) continue;
         const b = lighthouseBeacon(t, tiles, state.getCiv(t.ownerCivId)?.era);
         if (b) out.push({ ...b, phase: hash01(x, y, 97) * Math.PI * 2 });
         if (out.length >= BEAM_CFG.cap) break;

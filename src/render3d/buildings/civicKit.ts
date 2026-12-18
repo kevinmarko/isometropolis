@@ -4,6 +4,7 @@
  */
 import { ELEV_UNIT, P, WIN_DAY, detail, isWaterTile, rgb, shade, type Frame, type Lot, type RGB } from './kit.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
+import { latticeXY } from './designSeed.ts';
 
 let variantOverride: number | null = null;
 
@@ -27,7 +28,7 @@ export function isCivicVariantOverridden(): boolean {
 export function civicVariant(lot: Pick<Lot, 'tx' | 'ty' | 't'>, n: number, salt: number): number {
   if (n <= 1) return 0;
   if (variantOverride !== null) return ((variantOverride % n) + n) % n;
-  const h = stratifiedIndex(lot.tx, lot.ty, n, 900 + salt);
+  const h = stratifiedIndex(...latticeXY(lot), n, 900 + salt);
   return (((h + (lot.t.variant | 0)) % n) + n) % n;
 }
 

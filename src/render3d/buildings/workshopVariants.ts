@@ -55,6 +55,7 @@ import {
 import { yardBed, yardDress, yardPaint, yardShrub } from './industrial.ts';
 import { archFace } from './heroKit.ts';
 import { stratifiedPick } from './spatialVariety.ts';
+import { latticeXY } from './designSeed.ts';
 
 type LotBuilder = (lot: Lot) => void;
 
@@ -1046,7 +1047,7 @@ export function pickWorkshopVariant(st: StructureType, lot: Lot, d: VisualDistri
   ): LotBuilder | null => {
     if (k >= share) return null;
     if (Math.abs(k - hash01(lot.tx, lot.ty, rngSalt)) > 1e-9) return customFallback();
-    return stratifiedPick(pool, lot.tx, lot.ty, stratSalt);
+    return stratifiedPick(pool, ...latticeXY(lot), stratSalt);
   };
   switch (st) {
     case 'workshop': {
