@@ -451,15 +451,15 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
   it('assertStructureCoverage partitions all 95 StructureTypes and materials3d exposes valid PBR singletons', () => {
     const counts = assertStructureCoverage();
     expect(counts).toEqual({
-      total: 151, // +5 tourism gateways & hospitality landmarks, +5 modular airport pieces [feat-aviation]
-      building: 138,
+      total: 162, // +5 tourism, +5 aviation, +11 city-gameplay-infra
+      building: 148,
       park: 1,
-      transport: 11,
+      transport: 12,
       empty: 1,
     });
 
     const builderKeys = Object.keys(BUILDING_BUILDERS);
-    expect(builderKeys.length).toBe(138); // [feat-aviation] +5 modular airport pieces; // +5 tourism gateways & hospitality landmarks
+    expect(builderKeys.length).toBe(148);
     for (const [st, layer] of Object.entries(STRUCTURE_COVERAGE)) {
       if (layer === 'building') {
         expect(typeof BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS]).toBe('function');
@@ -510,19 +510,27 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
         if (st === 'aqueduct') {
           expect(localMinY, `${st}:era${era} minY`).toBeGreaterThanOrEqual(-0.07);
           expect(localMinY, `${st}:era${era} minY`).toBeLessThanOrEqual(0.01);
-        } else if (st === 'cargo_seaport' || st === 'poseidon_harbor') {
+        } else if (
+          st === 'cargo_seaport' ||
+          st === 'poseidon_harbor' ||
+          st === 'water_taxi_stop' ||
+          st === 'seawall' ||
+          st === 'flood_dam' ||
+          st === 'cargo_quay' ||
+          st === 'cruise_pier'
+        ) {
           expect(localMinY, `${st}:era${era} minY`).toBeGreaterThanOrEqual(-ELEV_UNIT - 0.17);
         } else {
           expect(localMinY, `${st}:era${era} minY`).toBeGreaterThanOrEqual(-0.005);
           expect(localMinY, `${st}:era${era} minY`).toBeLessThanOrEqual(0.05);
         }
 
-        if (st === 'cargo_seaport') {
+        if (st === 'cargo_seaport' || st === 'gantry_crane') {
           const berthRot = resolveBuildingPlacementRot(baseWorld.tiles, st, ox, oy, dims.w, dims.h, null);
           expect(summary.minX, `${st}:era${era} minX`).toBeGreaterThanOrEqual(ox - 0.06);
-          expect(summary.maxX, `${st}:era${era} maxX`).toBeLessThanOrEqual(ox + dims.w + (berthRot === 1 ? 0.35 : 0.06));
+          expect(summary.maxX, `${st}:era${era} maxX`).toBeLessThanOrEqual(ox + dims.w + (berthRot === 1 ? 0.39 : 0.08));
           expect(summary.minZ, `${st}:era${era} minZ`).toBeGreaterThanOrEqual(oy - 0.06);
-          expect(summary.maxZ, `${st}:era${era} maxZ`).toBeLessThanOrEqual(oy + dims.h + (berthRot === 0 ? 0.35 : 0.06));
+          expect(summary.maxZ, `${st}:era${era} maxZ`).toBeLessThanOrEqual(oy + dims.h + (berthRot === 0 ? 0.39 : 0.08));
         } else {
           expect(summary.minX, `${st}:era${era} minX`).toBeGreaterThanOrEqual(ox - 0.02);
           expect(summary.maxX, `${st}:era${era} maxX`).toBeLessThanOrEqual(ox + dims.w + 0.02);

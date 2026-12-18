@@ -24,6 +24,8 @@ import {
   isNavigableWater,
   isRoadPassable,
 } from './maritime.ts';
+import { findWaterTaxiNetwork, isWaterTaxiNavigable } from './canalsAndFlood.ts';
+import { recordFreightDeliveryProfit } from './exportContracts.ts';
 import { getDrawbridgeLiftPhase, unitsWaitingAtBridge } from '../render3d/dynamic/drawbridgeState.ts';
 import { getDeityModifiers } from './pantheon.ts';
 import { builderProgressPerSecond } from './construction.ts';
@@ -55,6 +57,7 @@ import {
 } from './warfare.ts';
 import {
   Civilization,
+  Coord,
   MAP_SIZE,
   MilitaryStance,
   Tile,
@@ -905,12 +908,17 @@ function clearCargoShipCache(u: UnitAgent): void {
 
 function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
   const homePort = ctx.tiles[u.homeY]?.[u.homeX];
-  if (!homePort || homePort.structure !== 'cargo_seaport') {
+  if (!homePort || (homePort.structure !== 'cargo_seaport' && homePort.structure !== 'cargo_quay')) {
     u.hp = 0;
     return;
   }
   if (homePort.blockaded) {
     u.stateTimer = 1.0;
+    return;
+  }
+  if ((u.berthTimer ?? 0) > 0) {
+    u.berthTimer = Math.max(0, (u.berthTimer ?? 0) - dt);
+    u.animPhase += dt * 2;
     return;
   }
   const speed = (2.5 + eraWeight(civ.era) * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
@@ -1019,6 +1027,7 @@ function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     u.railDestX = undefined;
     u.railDestY = undefined;
     clearCargoShipCache(u);
+    u.berthTimer = 7.5;
     u.state = 'idle';
     u.stateTimer = 0.6;
     return;
@@ -1154,9 +1163,221 @@ function findBestCruiseBerthWater(
   );
 }
 
+function findWaterTaxiPath(
+  tiles: Tile[][],
+  startX: number,
+  startY: number,
+  goalX: number,
+  goalY: number
+): Coord[] | null {
+  const h = tiles.length;
+  const w = tiles[0]?.length ?? 0;
+  if (h === 0 || w === 0) return null;
+  const sx = Math.max(0, Math.min(w - 1, Math.floor(startX)));
+  const sy = Math.max(0, Math.min(h - 1, Math.floor(startY)));
+  const gx = Math.max(0, Math.min(w - 1, Math.floor(goalX)));
+  const gy = Math.max(0, Math.min(h - 1, Math.floor(goalY)));
+  if (sx === gx && sy === gy) return [{ x: gx, y: gy }];
+
+  const visited = new Uint8Array(w * h);
+  const parent = new Int32Array(w * h).fill(-1);
+  const queue: number[] = [];
+  const startIdx = sy * w + sx;
+  const goalIdx = gy * w + gx;
+  visited[startIdx] = 1;
+  queue.push(startIdx);
+
+  let head = 0;
+  let found = false;
+  while (head < queue.length && queue.length < 1000) {
+    const idx = queue[head++];
+    if (idx === goalIdx) {
+      found = true;
+      break;
+    }
+    const cx = idx % w;
+    const cy = Math.floor(idx / w);
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const nIdx = ny * w + nx;
+      if (visited[nIdx]) continue;
+      if (isWaterTaxiNavigable(tiles[ny]?.[nx])) {
+        visited[nIdx] = 1;
+        parent[nIdx] = idx;
+        queue.push(nIdx);
+      }
+    }
+  }
+  if (!found) return null;
+  const out: Coord[] = [];
+  let cur = goalIdx;
+  while (cur !== -1) {
+    out.push({ x: cur % w, y: Math.floor(cur / w) });
+    cur = parent[cur];
+  }
+  out.reverse();
+  return out;
+}
+
+function stepWaterTaxiUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
+  const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
+  if (!homeTile || homeTile.ownerCivId !== civ.id || (homeTile.structure !== 'water_taxi_stop' && homeTile.structure !== 'ferry_terminal' && homeTile.structure !== 'quay')) {
+    u.hp = 0;
+    return;
+  }
+
+  if ((u.berthTimer ?? 0) > 0) {
+    u.berthTimer = Math.max(0, (u.berthTimer ?? 0) - dt);
+    u.animPhase += dt * 2.5;
+    return;
+  }
+
+  const speed = (2.15 + eraWeight(civ.era) * 0.28) * getDeityModifiers(civ.deityAspect, civ.deityPerkTier ?? 1, (civ.festivalTimer ?? 0) > 0).ferrySpeedMult;
+  u.animPhase += dt * 5.5;
+
+  if (!u.cachedPath || u.cachedPath.length < 2) {
+    const net = findWaterTaxiNetwork(ctx.tiles, civ.id);
+    const cluster = net.clusters.find((c) => c.some((s) => s.x === u.homeX && s.y === u.homeY));
+    if (!cluster || cluster.length < 2) {
+      u.hp = 0;
+      return;
+    }
+    const targetStop =
+      cluster.find((s) => s.x === u.railDestX && s.y === u.railDestY) ??
+      cluster.find((s) => s.x !== u.homeX || s.y !== u.homeY) ??
+      cluster[0];
+    const startWater = cluster.find((s) => s.x === u.homeX && s.y === u.homeY)?.waterCoord ?? {
+      x: Math.floor(u.x),
+      y: Math.floor(u.y),
+    };
+    const path = findWaterTaxiPath(ctx.tiles, startWater.x, startWater.y, targetStop.waterCoord.x, targetStop.waterCoord.y);
+    if (!path || path.length < 2) {
+      u.stateTimer = 2.0;
+      return;
+    }
+    u.cachedPath = path;
+    u.cachedPathIdx = path.length >= 2 && path[0].x === Math.floor(u.x) && path[0].y === Math.floor(u.y) ? 1 : 0;
+    u.railDestX = targetStop.x;
+    u.railDestY = targetStop.y;
+  }
+
+  const path = u.cachedPath;
+  let idx = Math.max(0, Math.min(path.length - 1, u.cachedPathIdx ?? 0));
+  const target = path[idx];
+  u.tx = target.x + 0.5;
+  u.ty = target.y + 0.5;
+  const dx = u.tx - u.x;
+  const dy = u.ty - u.y;
+  const d = Math.hypot(dx, dy);
+  const step = speed * dt;
+  if (d <= step + 0.05) {
+    u.x = u.tx;
+    u.y = u.ty;
+    const dir = u.routeDir ?? 1;
+    idx += dir;
+    if (idx >= path.length || idx < 0) {
+      u.routeDir = dir === 1 ? -1 : 1;
+      u.cachedPathIdx = dir === 1 ? path.length - 1 : 0;
+      u.berthTimer = 1.6;
+      civ.gold += 0.45;
+    } else {
+      u.cachedPathIdx = idx;
+    }
+  } else if (d > 0.001) {
+    u.x += (dx / d) * step;
+    u.y += (dy / d) * step;
+  }
+}
+
+function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
+  const homeRoad = ctx.tiles[u.homeY]?.[u.homeX];
+  const destX = u.railDestX;
+  const destY = u.railDestY;
+  const destRoad = destX !== undefined && destY !== undefined ? ctx.tiles[destY]?.[destX] : undefined;
+  if (!homeRoad || !isRoadPassable(homeRoad) || !destRoad || !isRoadPassable(destRoad)) {
+    u.hp = 0;
+    return;
+  }
+
+  if ((u.berthTimer ?? 0) > 0) {
+    u.berthTimer = Math.max(0, (u.berthTimer ?? 0) - dt);
+    return;
+  }
+
+  const speed = 2.6 + eraWeight(civ.era) * 0.25;
+  u.animPhase += dt * 4;
+
+  if (!u.cachedPath || u.cachedPath.length < 1) {
+    const path = findShortestGridPath(
+      { x: Math.floor(u.x), y: Math.floor(u.y) },
+      { x: destX!, y: destY! },
+      (px, py) => isRoadPassable(ctx.tiles[py]?.[px]),
+      140
+    );
+    if (!path || path.length < 1) {
+      u.stateTimer = 2.0;
+      return;
+    }
+    u.cachedPath = path;
+    u.cachedPathIdx = path.length >= 2 && path[0].x === Math.floor(u.x) && path[0].y === Math.floor(u.y) ? 1 : 0;
+  }
+
+  const path = u.cachedPath;
+  let idx = Math.max(0, Math.min(path.length - 1, u.cachedPathIdx ?? 0));
+  const target = path[idx];
+  u.tx = target.x + 0.5;
+  u.ty = target.y + 0.5;
+  const dx = u.tx - u.x;
+  const dy = u.ty - u.y;
+  const d = Math.hypot(dx, dy);
+  const step = speed * dt;
+  if (d <= step + 0.05) {
+    u.x = u.tx;
+    u.y = u.ty;
+    idx++;
+    if (idx >= path.length) {
+      const chain = u.cargoChain ?? 'food';
+      const val = u.cargoValue ?? 2.0;
+      if (u.state !== 'return') {
+        recordFreightDeliveryProfit(civ, chain, val, 1);
+        ctx.spawnEffect({
+          type: 'spark',
+          x: u.x,
+          y: u.y,
+          timer: 0.4,
+          maxTimer: 0.4,
+          color: '#f59e0b',
+        });
+      }
+      const prevHomeX = u.homeX;
+      const prevHomeY = u.homeY;
+      u.homeX = destX!;
+      u.homeY = destY!;
+      u.railDestX = prevHomeX;
+      u.railDestY = prevHomeY;
+      u.state = u.state === 'return' ? 'move' : 'return';
+      u.cachedPath = undefined;
+      u.cachedPathIdx = undefined;
+      u.berthTimer = 1.4;
+    } else {
+      u.cachedPathIdx = idx;
+    }
+  } else if (d > 0.001) {
+    u.x += (dx / d) * step;
+    u.y += (dy / d) * step;
+  }
+}
+
 function stepCruiseShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
   const homePort = ctx.tiles[u.homeY]?.[u.homeX];
-  if (!homePort || homePort.structure !== 'cruise_terminal') {
+  if (!homePort || (homePort.structure !== 'cruise_terminal' && homePort.structure !== 'cruise_pier')) {
     u.hp = 0;
     return;
   }
@@ -1438,6 +1659,8 @@ function findNearestFoe(
       other.role === 'ferry' ||
       other.role === 'cargo_ship' ||
       other.role === 'cruise_ship' ||
+      other.role === 'water_taxi' ||
+      other.role === 'freight_truck' ||
       other.role === 'tour_bus'
     ) {
       continue;
@@ -1592,7 +1815,14 @@ function isWorthWaitingFor(t: Tile): boolean {
 }
 
 function isVesselRole(role: UnitAgent['role']): boolean {
-  return role === 'ferry' || role === 'cargo_ship' || role === 'cruise_ship' || role === 'warship' || role === 'boat';
+  return (
+    role === 'ferry' ||
+    role === 'cargo_ship' ||
+    role === 'cruise_ship' ||
+    role === 'water_taxi' ||
+    role === 'warship' ||
+    role === 'boat'
+  );
 }
 
 /** Tracks the vessel's heading from the distance it covered since last frame; a vessel we are holding keeps it. */
@@ -3153,7 +3383,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     // Passenger and freight vessels stopped short of a rising drawbridge (gunboats hold in moveUnit and can still fire)
-    if (heldAtBridge.has(u) && (u.role === 'ferry' || u.role === 'cargo_ship' || u.role === 'cruise_ship')) return true;
+    if (heldAtBridge.has(u) && (u.role === 'ferry' || u.role === 'cargo_ship' || u.role === 'cruise_ship' || u.role === 'water_taxi')) return true;
 
     if (u.role === 'ferry') {
       const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
@@ -3286,6 +3516,16 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
     if (u.role === 'cruise_ship') {
       stepCruiseShipUnit(ctx, u, civ, dt);
+      return true;
+    }
+
+    if (u.role === 'water_taxi') {
+      stepWaterTaxiUnit(ctx, u, civ, dt);
+      return true;
+    }
+
+    if (u.role === 'freight_truck') {
+      stepFreightTruckUnit(ctx, u, civ, dt);
       return true;
     }
 

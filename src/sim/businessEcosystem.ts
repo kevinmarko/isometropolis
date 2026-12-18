@@ -31,6 +31,7 @@ import {
 import { isNightlifeVenue } from './nightlife.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isVacant } from './vacancy.ts';
+import { getEnabledPortImportCommodities } from './exportContracts.ts';
 
 export interface CommodityMeta {
   kind: CommodityKind;
@@ -80,6 +81,24 @@ export const COMMODITY_META: Record<CommodityKind, CommodityMeta> = {
     label: 'Tech & Appliances',
     shortLabel: 'Tech Goods',
   },
+  steel_alloys: {
+    kind: 'steel_alloys',
+    icon: '🔩',
+    label: 'Steel Alloys',
+    shortLabel: 'Steel',
+  },
+  automobiles: {
+    kind: 'automobiles',
+    icon: '🚗',
+    label: 'Automobiles & EVs',
+    shortLabel: 'Autos',
+  },
+  semiconductors: {
+    kind: 'semiconductors',
+    icon: '💠',
+    label: 'Semiconductors',
+    shortLabel: 'Chips',
+  },
 };
 
 const ALL_COMMODITIES: readonly CommodityKind[] = [
@@ -93,6 +112,9 @@ const ALL_COMMODITIES: readonly CommodityKind[] = [
   'furniture_goods',
   'apparel_goods',
   'tech_goods',
+  'steel_alloys',
+  'automobiles',
+  'semiconductors',
 ];
 
 const SPECIALTY_COMMODITIES: readonly CommodityKind[] = [
@@ -101,6 +123,9 @@ const SPECIALTY_COMMODITIES: readonly CommodityKind[] = [
   'furniture_goods',
   'apparel_goods',
   'tech_goods',
+  'steel_alloys',
+  'automobiles',
+  'semiconductors',
 ];
 
 /** What raw commodity an upstream producer needs to earn a B2B processing bonus. */
@@ -114,7 +139,9 @@ const UPSTREAM_INPUT_NEEDED: Partial<Record<StructureType, readonly CommodityKin
   factory: ['raw_ore', 'raw_timber', 'raw_stone'],
   electronics_plant: ['raw_ore', 'manufactured_goods'],
   pharma_lab: ['grain_food', 'raw_ore'],
-  auto_plant: ['raw_ore', 'raw_timber', 'manufactured_goods'],
+  steel_mill: ['raw_ore'],
+  auto_plant: ['steel_alloys', 'raw_ore', 'raw_timber', 'manufactured_goods'],
+  semiconductor_fab: ['tech_goods', 'raw_ore'],
   logistics_hub: ['manufactured_goods', 'processed_food'],
 };
 
@@ -127,13 +154,13 @@ export const COMMERCIAL_SOUGHT_COMMODITIES: Partial<Record<StructureType, readon
   taproom: ['brewed_goods', 'processed_food'],
   cocktail_bar: ['brewed_goods', 'apparel_goods'],
   boutique_arcade: ['apparel_goods', 'furniture_goods', 'tech_goods'],
-  showroom: ['furniture_goods', 'tech_goods', 'manufactured_goods'],
-  business_park: ['tech_goods', 'processed_food', 'manufactured_goods'],
-  data_center: ['tech_goods', 'manufactured_goods'],
-  department_store: ['apparel_goods', 'furniture_goods', 'processed_food', 'tech_goods', 'manufactured_goods'],
-  emporium: ['manufactured_goods', 'furniture_goods', 'apparel_goods', 'tech_goods'],
+  showroom: ['automobiles', 'furniture_goods', 'tech_goods', 'manufactured_goods'],
+  business_park: ['semiconductors', 'tech_goods', 'processed_food', 'manufactured_goods'],
+  data_center: ['semiconductors', 'tech_goods', 'manufactured_goods'],
+  department_store: ['automobiles', 'semiconductors', 'apparel_goods', 'furniture_goods', 'processed_food', 'tech_goods', 'manufactured_goods'],
+  emporium: ['automobiles', 'semiconductors', 'manufactured_goods', 'furniture_goods', 'apparel_goods', 'tech_goods'],
   bank: ['manufactured_goods', 'tech_goods'],
-  office_tower: ['tech_goods', 'processed_food', 'manufactured_goods'],
+  office_tower: ['semiconductors', 'tech_goods', 'processed_food', 'manufactured_goods'],
 };
 
 const HOSPITALITY_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -220,6 +247,8 @@ export function getBusinessTileCommodities(
           : ['raw_stone', 'raw_ore'];
     case 'dock':
     case 'cargo_seaport':
+    case 'cargo_quay':
+    case 'rail_transfer_yard':
       return t.blockaded ? [] : ['grain_food', 'manufactured_goods'];
     case 'food_plant':
       return ['processed_food'];
@@ -231,8 +260,13 @@ export function getBusinessTileCommodities(
       return ['apparel_goods', 'manufactured_goods'];
     case 'electronics_plant':
     case 'pharma_lab':
-    case 'auto_plant':
       return ['tech_goods', 'manufactured_goods'];
+    case 'auto_plant':
+      return ['automobiles', 'tech_goods', 'manufactured_goods'];
+    case 'steel_mill':
+      return ['steel_alloys', 'manufactured_goods'];
+    case 'semiconductor_fab':
+      return ['semiconductors', 'tech_goods'];
     case 'logistics_hub':
       return ['manufactured_goods', 'processed_food'];
     case 'workshop':
@@ -260,21 +294,32 @@ export interface BusinessEcosystemEvaluation {
 }
 
 function tileHasDeliveryAccess(tiles: Tile[][], t: Tile): boolean {
-  if (t.roadConnected) return true;
+  const ox = t.multiTileOrigin?.x ?? t.x;
+  const oy = t.multiTileOrigin?.y ?? t.y;
+  const { w: mw, h: mh } = getMultiTileSize(t);
   const h = tiles.length;
   const w = tiles[0]?.length ?? 0;
-  for (const [dx, dy] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ] as const) {
-    const nx = t.x + dx;
-    const ny = t.y + dy;
-    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-    const nt = tiles[ny][nx];
-    if (isRoadPassable(nt.structure) || nt.structure === 'pedestrian_street' || nt.structure === 'rail_track') {
-      return true;
+  for (let dy = 0; dy < mh; dy++) {
+    for (let dx = 0; dx < mw; dx++) {
+      const cx = ox + dx;
+      const cy = oy + dy;
+      const cell = tiles[cy]?.[cx];
+      if (!cell) continue;
+      if (cell.roadConnected) return true;
+      for (const [nxOfs, nyOfs] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const nx = cx + nxOfs;
+        const ny = cy + nyOfs;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nt = tiles[ny][nx];
+        if (isRoadPassable(nt.structure) || nt.structure === 'pedestrian_street' || nt.structure === 'rail_track') {
+          return true;
+        }
+      }
     }
   }
   return false;
@@ -286,7 +331,7 @@ function tileHasDeliveryAccess(tiles: Tile[][], t: Tile): boolean {
  */
 export function evaluateBusinessEcosystem(
   tiles: Tile[][],
-  civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport'>,
+  civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports'>,
   ownedTiles?: readonly Tile[]
 ): BusinessEcosystemEvaluation {
   const civTiles: Tile[] = [];
@@ -317,6 +362,8 @@ export function evaluateBusinessEcosystem(
   const anchorsAndOffices: Tile[] = [];
   const homes: Tile[] = [];
   const magnets: Tile[] = [];
+  const plazas: Tile[] = [];
+  const activePorts: Tile[] = [];
   let hasLogisticsHub = false;
 
   let hospitalityCount = 0;
@@ -331,6 +378,9 @@ export function evaluateBusinessEcosystem(
     const vac = isVacant(t);
 
     if (!vac) {
+      if ((st === 'cargo_seaport' || st === 'cargo_quay') && !t.blockaded) {
+        activePorts.push(t);
+      }
       const em = getBusinessTileCommodities(t);
       if (em.length > 0) {
         for (let k = 0; k < em.length; k++) {
@@ -350,6 +400,11 @@ export function evaluateBusinessEcosystem(
 
     if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment') {
       homes.push(t);
+      continue;
+    }
+
+    if (st === 'pedestrian_street') {
+      plazas.push(t);
       continue;
     }
 
@@ -392,6 +447,22 @@ export function evaluateBusinessEcosystem(
         anchorsAndOffices.push(t);
       }
       activeDistinctCommercialTypes.add(st);
+    }
+  }
+
+  // Credit Port Imports through active non-blockaded cargo_seaport / cargo_quay hubs
+  if (activePorts.length > 0) {
+    const importedKinds = getEnabledPortImportCommodities(civ);
+    if (importedKinds.length > 0) {
+      for (const imp of importedKinds) {
+        commoditySupplierCounts.set(imp, (commoditySupplierCounts.get(imp) ?? 0) + activePorts.length);
+        let arr = commoditySuppliersList.get(imp);
+        if (!arr) {
+          arr = [];
+          commoditySuppliersList.set(imp, arr);
+        }
+        for (const pTile of activePorts) arr.push(pTile);
+      }
     }
   }
 
@@ -558,6 +629,31 @@ export function evaluateBusinessEcosystem(
     } else if (RETAIL_STRUCTURES.has(st) && nearbyMagnet) {
       mult += 0.08;
       parts.push('Tourist Stroll (+8%)');
+    }
+
+    // Car-free Pedestrian Plaza / Night Market / Café Promenade foot-traffic revenue uplift
+    if (plazas.length > 0) {
+      let bestPlazaPct = 0;
+      let bestPlazaName = '';
+      for (let pi = 0; pi < plazas.length; pi++) {
+        const pt = plazas[pi];
+        if (Math.max(Math.abs(pt.x - c.x), Math.abs(pt.y - c.y)) > 2) continue;
+        const pStyle = pt.plazaStyle ?? 'cobble_plaza';
+        const pct = pStyle === 'night_market_street' ? 25 : pStyle === 'cafe_promenade' ? 18 : 12;
+        if (pct > bestPlazaPct) {
+          bestPlazaPct = pct;
+          bestPlazaName =
+            pStyle === 'night_market_street'
+              ? 'Night Market'
+              : pStyle === 'cafe_promenade'
+                ? 'Café Promenade'
+                : 'Pedestrian Plaza';
+        }
+      }
+      if (bestPlazaPct > 0) {
+        mult += bestPlazaPct / 100;
+        parts.push(`${bestPlazaName} (+${bestPlazaPct}%)`);
+      }
     }
 
     const finalOutputMult = Number(Math.min(1.85, mult).toFixed(2));

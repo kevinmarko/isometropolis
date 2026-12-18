@@ -465,6 +465,12 @@ export function renderMinimap(
     } else if (u.role === 'cruise_ship') {
       ctx.fillStyle = '#67e8f9';
       ctx.fillRect(u.x * cell - 1.75, u.y * cell - 1.75, 3.5, 3.5);
+    } else if (u.role === 'water_taxi') {
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
+    } else if (u.role === 'freight_truck') {
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
     } else if (u.role === 'tour_bus') {
       ctx.fillStyle = '#fb7185';
       ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);

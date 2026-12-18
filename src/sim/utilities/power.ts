@@ -23,6 +23,7 @@ import { isCrisisEnabled } from '../crisisSettings.ts';
 import { powerPlantCapacityMw } from '../gridCrises.ts';
 import { getNightModifiers } from '../seasons.ts';
 import { isPowerSourceType } from './common.ts';
+import { computeFloodDamHydroMw } from '../canalsAndFlood.ts';
 import { incineratorMw, plasmaGasifierMw } from './waste.ts';
 
 function eraIndex(era: number): 1 | 2 | 3 {
@@ -179,6 +180,8 @@ export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: T
       return incineratorMw(ctx, civ, t);
     case 'plasma_gasifier':
       return plasmaGasifierMw(t);
+    case 'flood_dam':
+      return computeFloodDamHydroMw(ctx.tiles, t);
     default:
       return 0;
   }

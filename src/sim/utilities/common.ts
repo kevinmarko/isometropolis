@@ -12,6 +12,7 @@ export const POWER_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureT
   'nuclear_plant',
   'incinerator',
   'plasma_gasifier',
+  'flood_dam',
 ]);
 
 export const WATER_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -63,6 +64,7 @@ export function isIntakeWater(t: Tile | undefined | null): boolean {
   if (!t || t.terrain === 'lava') return false;
   if (
     t.structure === 'canal' ||
+    t.structure === 'canal_footbridge' ||
     t.structure === 'drawbridge' ||
     (t.structure === 'rail_bridge' && Boolean(t.underCanal))
   ) {

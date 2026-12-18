@@ -3025,11 +3025,20 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
   const { mesh, tiles } = ctx;
   const gGround = ctx.batches.ground;
   const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
+  const gEmis = ctx.batches.emissive;
   const hi = makeTileHeightInfo(mesh, tiles, tx, ty);
   const yAt = hi.yAt;
+  const pStyle = t.plazaStyle ?? 'cobble_plaza';
+  const powered = t.powered !== false && t.missingUtility !== 'power';
 
   // Mosaic plaza pavers (4x4 checkerboard pattern, conforming across sloped diagonal creases)
-  const paverCols = [C.paverA, C.paverB, C.paverC];
+  const paverCols =
+    pStyle === 'night_market_street'
+      ? [rgb('#6c615a'), rgb('#837062'), rgb('#9a644e')]
+      : pStyle === 'cafe_promenade'
+        ? [rgb('#cdb695'), rgb('#dac8aa'), rgb('#b89577')]
+        : [C.paverA, C.paverB, C.paverC];
   const N = 4;
   for (let pz = 0; pz < N; pz++) {
     for (let px = 0; px < N; px++) {
@@ -3042,33 +3051,175 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
     }
   }
 
-  // Planter box + tree on alternating tiles
-  if ((tx + ty) % 2 === 0) {
-    const px = tx + 0.24, pz = ty + 0.24;
-    const py = yAt(px, pz);
-    gSolid.box(px, py, pz, 0.16, 0.03, 0.16, C.stone, { top: C.medianGrass });
-    emitSeasonalRoadTree(ctx, gSolid, px, py + 0.03, pz, 0.52, C.leaf);
+  // Car-free cast-iron bollards along edges bordering driveable roads (never blocking adjacent pedestrian plazas)
+  const isDriveableAdj = (nx: number, ny: number): boolean => {
+    const nt = tiles[ny]?.[nx];
+    if (!nt) return false;
+    return (
+      nt.structure === 'road' ||
+      nt.structure === 'roundabout' ||
+      nt.structure === 'bridge' ||
+      nt.structure === 'toll_booth'
+    );
+  };
+  const emitBollardPlinth = (bx: number, bz: number): void => {
+    const by = yAt(bx, bz);
+    gSolid.box(bx, by, bz, 0.036, 0.01, 0.036, C.stone);
+  };
+  const emitBollardPost = (bx: number, bz: number): void => {
+    const by = yAt(bx, bz);
+    gMetal.cylinder(bx, by + 0.01, bz, 0.012, 0.048, C.iron, 5);
+    gMetal.box(bx, by + 0.058, bz, 0.022, 0.008, 0.022, rgb('#c9a24d'));
+  };
+  const offsets = [0.22, 0.5, 0.78];
+  const nDrv = isDriveableAdj(tx, ty - 1);
+  const sDrv = isDriveableAdj(tx, ty + 1);
+  const wDrv = isDriveableAdj(tx - 1, ty);
+  const eDrv = isDriveableAdj(tx + 1, ty);
+  const emitSide = (fn: (bx: number, bz: number) => void): void => {
+    if (nDrv) for (const ox of offsets) fn(tx + ox, ty + 0.075);
+    if (sDrv) for (const ox of offsets) fn(tx + ox, ty + 0.925);
+    if (wDrv) for (const oz of offsets) fn(tx + 0.075, ty + oz);
+    if (eDrv) for (const oz of offsets) fn(tx + 0.925, ty + oz);
+  };
+  nearOnly(gSolid, () => emitSide(emitBollardPlinth));
+  nearOnly(gMetal, () => emitSide(emitBollardPost));
+
+  if (pStyle === 'night_market_street') {
+    // Flanking colorful night-market vendor stalls (leaving central walkway clear)
+    const stallColors: readonly RGB[] = [
+      rgb('#d94632'),
+      rgb('#ea8c1e'),
+      rgb('#0ea5a4'),
+      rgb('#d946ef'),
+      rgb('#eab308'),
+    ];
+    const hasStopOrSubway = Boolean(t.hasSubwayStation || t.hasBusStop || t.manualStopKind);
+    if (!hasStopOrSubway) {
+      const stalls: ReadonlyArray<readonly [number, number, number]> = [
+        [tx + 0.21, ty + 0.24, 0],
+        [tx + 0.79, ty + 0.76, 1],
+      ];
+      for (const [sx, sz, sIdx] of stalls) {
+        const sy = yAt(sx, sz);
+        const roofCol = stallColors[(tx + ty * 3 + sIdx * 2) % stallColors.length];
+        // Wooden vendor counter & dark framing posts
+        gSolid.box(sx, sy, sz, 0.2, 0.055, 0.14, rgb('#6e4a2e'), { top: rgb('#a37952') });
+        for (const px of [-0.085, 0.085]) {
+          for (const pz of [-0.055, 0.055]) {
+            gMetal.box(sx + px, sy + 0.055, sz + pz, 0.014, 0.1, 0.014, C.iron);
+          }
+        }
+        // Bright market canopy + night menu lantern strip
+        gSolid.box(sx, sy + 0.155, sz, 0.24, 0.022, 0.18, roofCol, { top: shade(roofCol, 1.1) });
+        if (powered) {
+          gEmis.box(sx, sy + 0.115, sz, 0.16, 0.018, 0.11, rgb('#ffdf8a'), { e: 0.35 });
+        }
+      }
+    }
+
+    // Overhead catenary string-light poles & glowing festive lanterns spanning diagonally across street
+    const ax = tx + 0.14;
+    const az = ty + 0.14;
+    const bx = tx + 0.86;
+    const bz = ty + 0.86;
+    const ay = yAt(ax, az);
+    const by = yAt(bx, bz);
+    gMetal.cylinder(ax, ay, az, 0.012, 0.3, C.iron, 6);
+    gMetal.cylinder(bx, by, bz, 0.012, 0.3, C.iron, 6);
+
+    const spanTopA = ay + 0.285;
+    const spanTopB = by + 0.285;
+    const mx = (ax + bx) * 0.5;
+    const mz = (az + bz) * 0.5;
+    const my = (spanTopA + spanTopB) * 0.5 - 0.032;
+    gMetal.box(mx, my + 0.01, mz, 0.01, 0.008, Math.hypot(bx - ax, bz - az), C.iron);
+    const lanternPalette: readonly RGB[] = [rgb('#ff5938'), rgb('#ffbe3b'), rgb('#ffe999')];
+    for (let k = 0; k < 5; k++) {
+      const f = (k + 0.5) / 5;
+      const lx = ax + (bx - ax) * f;
+      const lz = az + (bz - az) * f;
+      const sag = 4 * f * (1 - f) * 0.042;
+      const ly = spanTopA + (spanTopB - spanTopA) * f - sag - 0.016;
+      const lCol = lanternPalette[(k + tx + ty) % lanternPalette.length];
+      if (powered) {
+        gEmis.box(lx, ly, lz, 0.03, 0.036, 0.03, lCol, { e: 2.68 });
+      } else {
+        gSolid.box(lx, ly, lz, 0.03, 0.036, 0.03, shade(lCol, 0.55));
+      }
+    }
+    emitBench(gSolid, tx + 0.24, yAt(tx + 0.24, ty + 0.78), ty + 0.78, 0);
+  } else if (pStyle === 'cafe_promenade') {
+    // Twin café umbrella patio clusters, terracotta planters, and overhead warm fairy lights
+    if ((tx + ty) % 2 === 0) {
+      const px = tx + 0.22;
+      const pz = ty + 0.22;
+      const py = yAt(px, pz);
+      gSolid.box(px, py, pz, 0.14, 0.032, 0.14, C.stone, { top: C.medianGrass });
+      emitSeasonalRoadTree(ctx, gSolid, px, py + 0.032, pz, 0.48, C.leaf);
+    }
+    const patios: ReadonlyArray<readonly [number, number, RGB]> = [
+      [tx + 0.72, ty + 0.28, C.umbrellaRed],
+      [tx + 0.72, ty + 0.72, C.umbrellaBlue],
+    ];
+    for (const [ux, uz, uCol] of patios) {
+      const uy = yAt(ux, uz);
+      gMetal.cylinder(ux, uy, uz, 0.009, 0.14, C.iron, 5);
+      gSolid.dome(ux, uy + 0.11, uz, 0.098, uCol, 8, 2, 0.55);
+      emitSidewalkCafeSet(gSolid, gMetal, ux, uy - 0.002, uz);
+    }
+    if (!t.hasSubwayStation && !t.hasBusStop && !t.manualStopKind) {
+      emitSidewalkPlanter(gSolid, tx + 0.24, yAt(tx + 0.24, ty + 0.52) - 0.002, ty + 0.52, 0.09, 0.055);
+    }
+    emitBench(gSolid, tx + 0.25, yAt(tx + 0.25, ty + 0.78), ty + 0.78, 0);
+    // Warm overhead fairy-light bulbs
+    for (const [px, pz] of [
+      [tx + 0.15, ty + 0.85],
+      [tx + 0.85, ty + 0.15],
+    ] as const) {
+      const py = yAt(px, pz);
+      gMetal.cylinder(px, py, pz, 0.01, 0.24, C.iron, 5);
+    }
+    for (let k = 0; k < 4; k++) {
+      const f = (k + 0.5) / 4;
+      const fx = tx + 0.15 + 0.7 * f;
+      const fz = ty + 0.85 - 0.7 * f;
+      const fy = yAt(fx, fz) + 0.23 - 4 * f * (1 - f) * 0.03;
+      if (powered) {
+        gEmis.box(fx, fy, fz, 0.02, 0.02, 0.02, rgb('#ffe99a'), { e: 2.62 });
+      }
+    }
+  } else {
+    // Classic Cobblestone Plaza: Planter box + tree on alternating tiles
+    if ((tx + ty) % 2 === 0) {
+      const px = tx + 0.24, pz = ty + 0.24;
+      const py = yAt(px, pz);
+      gSolid.box(px, py, pz, 0.16, 0.03, 0.16, C.stone, { top: C.medianGrass });
+      emitSeasonalRoadTree(ctx, gSolid, px, py + 0.03, pz, 0.52, C.leaf);
+    }
+    // Café umbrella + bistro table & stools
+    if (hash01(tx, ty, 33) > 0.35) {
+      const ux = tx + 0.72, uz = ty + 0.68;
+      const uy = yAt(ux, uz);
+      gMetal.cylinder(ux, uy, uz, 0.009, 0.14, C.iron, 5);
+      gSolid.dome(ux, uy + 0.11, uz, 0.095, (tx + ty) % 2 === 0 ? C.umbrellaRed : C.umbrellaBlue, 8, 2, 0.55);
+      emitSidewalkCafeSet(gSolid, gMetal, ux, uy - 0.002, uz);
+    }
+    // Odd-tile market stall / flower planter / bike rack (clear of tree at even tiles, lamp at 0.82/0.18, subway at 0.87/0.13)
+    if ((tx + ty) % 2 === 1 && !t.hasSubwayStation && !t.hasBusStop && !t.manualStopKind) {
+      const px = tx + 0.26, pz = ty + 0.26;
+      const py = yAt(px, pz) - 0.002;
+      const hp = hash01(tx, ty, 331);
+      if (hp < 0.4) emitSidewalkPlanter(gSolid, px, py, pz, 0.08, 0.05);
+      else if (hp < 0.75) emitSidewalkKioskOrMailbox(gSolid, px, py, pz, true, false);
+      else emitSidewalkBikeRack(gMetal, px, py, pz, false);
+    }
+    // Bench & warm pedestrian streetlamp
+    emitBench(gSolid, tx + 0.25, yAt(tx + 0.25, ty + 0.76), ty + 0.76, 0);
   }
-  // Café umbrella + bistro table & stools
-  if (hash01(tx, ty, 33) > 0.35) {
-    const ux = tx + 0.72, uz = ty + 0.68;
-    const uy = yAt(ux, uz);
-    ctx.batches.metal.cylinder(ux, uy, uz, 0.009, 0.14, C.iron, 5);
-    gSolid.dome(ux, uy + 0.11, uz, 0.095, (tx + ty) % 2 === 0 ? C.umbrellaRed : C.umbrellaBlue, 8, 2, 0.55);
-    emitSidewalkCafeSet(gSolid, ctx.batches.metal, ux, uy - 0.002, uz);
-  }
-  // Odd-tile market stall / flower planter / bike rack (clear of tree at even tiles, lamp at 0.82/0.18, subway at 0.87/0.13)
-  if ((tx + ty) % 2 === 1 && !t.hasSubwayStation && !t.hasBusStop && !t.manualStopKind) {
-    const px = tx + 0.26, pz = ty + 0.26;
-    const py = yAt(px, pz) - 0.002;
-    const hp = hash01(tx, ty, 331);
-    if (hp < 0.4) emitSidewalkPlanter(gSolid, px, py, pz, 0.08, 0.05);
-    else if (hp < 0.75) emitSidewalkKioskOrMailbox(gSolid, px, py, pz, true, false);
-    else emitSidewalkBikeRack(ctx.batches.metal, px, py, pz, false);
-  }
-  // Bench & warm pedestrian streetlamp (pool sampled at lamp's own XZ so sloped tiles stay grounded)
-  emitBench(gSolid, tx + 0.25, yAt(tx + 0.25, ty + 0.76), ty + 0.76, 0);
-  emitStreetLamp(ctx, tx + 0.82, yAt(tx + 0.82, ty + 0.18), ty + 0.18, 0.20, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.002, false, undefined, t.powered !== false);
+
+  // Warm pedestrian globe streetlamp on all styles
+  emitStreetLamp(ctx, tx + 0.82, yAt(tx + 0.82, ty + 0.18), ty + 0.18, 0.20, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.002, false, undefined, powered);
 
   emitRoadOverlays(ctx, tx, ty, t, hi, 0, 0.35, 0);
 }
@@ -3076,15 +3227,19 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
 export function emitCanalTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
   const { tiles } = ctx;
   const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
   const gGlass = ctx.batches.glass;
   const gEmis = ctx.batches.emissive;
 
   const topo = computeRoadTileTopology(tiles, tx, ty);
   const m = topo.canalMask; // N=1, E=2, S=4, W=8
   const baseY = tileBaseY(t);
-  const wallTop = baseY + 0.055;
+  const wallTop = baseY + 0.058;
   const wallBot = Math.min(WATER_Y - 0.15, baseY - 0.15);
-  const rimW = 0.13;
+  const rimW = 0.132;
+  const isVenetian = t.canalStyle === 'venetian' || (!t.canalStyle && t.structureEra <= 2);
+  const wallCol = isVenetian ? rgb('#a58b74') : C.canalStone;
+  const copingCol = isVenetian ? rgb('#e6dcc9') : C.canalCoping;
 
   // Recessed visible canal water surface above land quad when elevation >= 1
   if (t.elevation > 0) {
@@ -3092,12 +3247,12 @@ export function emitCanalTile(ctx: ChunkBuildContext, tx: number, ty: number, t:
     gGlass.quad([tx, wy, ty], [tx, wy, ty + 1], [tx + 1, wy, ty + 1], [tx + 1, wy, ty], C.canalWater, 2.08);
   }
 
-  // Retaining walls & stone coping only on non-water-connected edges
+  // Retaining walls & dressed ashlar coping only on non-water-connected edges
   const emitBankWall = (cx: number, cz: number, sx: number, sz: number): void => {
     const h = wallTop - wallBot;
-    gSolid.box(cx, wallBot, cz, sx, h, sz, C.canalStone, { top: C.canalCoping });
-    // Coping lip slightly wider
-    gSolid.box(cx, wallTop - 0.018, cz, sx + 0.02, 0.022, sz + 0.02, C.canalCoping);
+    gSolid.box(cx, wallBot, cz, sx, h, sz, wallCol, { top: copingCol });
+    // Coping lip slightly wider and stepped cleanly above wallTop
+    gSolid.box(cx, wallTop - 0.016, cz, sx + 0.022, 0.02, sz + 0.022, copingCol);
   };
 
   if ((m & 1) === 0) emitBankWall(tx + 0.5, ty + rimW * 0.5, 1.0, rimW);
@@ -3105,24 +3260,144 @@ export function emitCanalTile(ctx: ChunkBuildContext, tx: number, ty: number, t:
   if ((m & 8) === 0) emitBankWall(tx + rimW * 0.5, ty + 0.5, rimW, 1.0);
   if ((m & 2) === 0) emitBankWall(tx + 1 - rimW * 0.5, ty + 0.5, rimW, 1.0);
 
+  // Near-LOD wrought-iron waterside railings & Venetian pali da casada mooring poles
+  nearOnly(gMetal, () => {
+    const railH = 0.044;
+    if ((m & 1) === 0) {
+      gMetal.box(tx + 0.5, wallTop + railH, ty + 0.115, 0.9, 0.008, 0.008, C.iron);
+      gMetal.box(tx + 0.18, wallTop, ty + 0.115, 0.01, railH, 0.01, C.iron);
+      gMetal.box(tx + 0.82, wallTop, ty + 0.115, 0.01, railH, 0.01, C.iron);
+    }
+    if ((m & 4) === 0) {
+      gMetal.box(tx + 0.5, wallTop + railH, ty + 0.885, 0.9, 0.008, 0.008, C.iron);
+      gMetal.box(tx + 0.18, wallTop, ty + 0.885, 0.01, railH, 0.01, C.iron);
+      gMetal.box(tx + 0.82, wallTop, ty + 0.885, 0.01, railH, 0.01, C.iron);
+    }
+    if ((m & 8) === 0) {
+      gMetal.box(tx + 0.115, wallTop + railH, ty + 0.5, 0.008, 0.008, 0.9, C.iron);
+    }
+    if ((m & 2) === 0) {
+      gMetal.box(tx + 0.885, wallTop + railH, ty + 0.5, 0.008, 0.008, 0.9, C.iron);
+    }
+  });
+  nearOnly(gSolid, () => {
+    if (isVenetian && (tx + ty) % 2 === 1) {
+      const poleCol = (tx + ty) % 4 === 1 ? rgb('#b91c1c') : rgb('#1d4ed8');
+      if ((m & 1) === 0) {
+        gSolid.cylinder(tx + 0.72, wallBot, ty + 0.165, 0.014, wallTop - wallBot + 0.095, poleCol, 6);
+        gSolid.cylinder(tx + 0.72, wallTop + 0.045, ty + 0.165, 0.016, 0.025, rgb('#f8fafc'), 6);
+      } else if ((m & 8) === 0) {
+        gSolid.cylinder(tx + 0.165, wallBot, ty + 0.72, 0.014, wallTop - wallBot + 0.095, poleCol, 6);
+        gSolid.cylinder(tx + 0.165, wallTop + 0.045, ty + 0.72, 0.016, 0.025, rgb('#f8fafc'), 6);
+      }
+    }
+  });
+
   // Corner mooring bollards & canal lanterns on dry banks
   if ((m & 1) === 0 && (m & 8) === 0) {
-    gSolid.cylinder(tx + 0.08, wallTop, ty + 0.08, 0.022, 0.045, C.iron, 6);
+    gSolid.cylinder(tx + 0.08, wallTop + 0.004, ty + 0.08, 0.022, 0.045, C.iron, 6);
   }
   if ((m & 4) === 0 && (m & 2) === 0) {
-    gSolid.cylinder(tx + 0.92, wallTop, ty + 0.92, 0.022, 0.045, C.iron, 6);
+    gSolid.cylinder(tx + 0.92, wallTop + 0.004, ty + 0.92, 0.022, 0.045, C.iron, 6);
   }
   if ((tx + ty) % 2 === 0) {
     const canalLit = t.powered !== false;
     const lampCol = canalLit ? C.warmLamp : C.oilLamp;
-    const lampE = canalLit ? 1.0 : 2.48;
+    const lampE = canalLit ? 2.55 : 0.95;
     if ((m & 1) === 0) {
-      gSolid.cylinder(tx + 0.5, wallTop, ty + 0.06, 0.011, 0.16, C.iron, 6);
-      gEmis.box(tx + 0.5, wallTop + 0.16, ty + 0.06, 0.032, 0.032, 0.032, lampCol, { e: lampE });
+      gSolid.cylinder(tx + 0.5, wallTop + 0.004, ty + 0.06, 0.011, 0.16, C.iron, 6);
+      gEmis.box(tx + 0.5, wallTop + 0.164, ty + 0.06, 0.032, 0.032, 0.032, lampCol, { e: lampE });
     } else if ((m & 8) === 0) {
-      gSolid.cylinder(tx + 0.06, wallTop, ty + 0.5, 0.011, 0.16, C.iron, 6);
-      gEmis.box(tx + 0.06, wallTop + 0.16, ty + 0.5, 0.032, 0.032, 0.032, lampCol, { e: lampE });
+      gSolid.cylinder(tx + 0.06, wallTop + 0.004, ty + 0.5, 0.011, 0.16, C.iron, 6);
+      gEmis.box(tx + 0.06, wallTop + 0.164, ty + 0.5, 0.032, 0.032, 0.032, lampCol, { e: lampE });
     }
+  }
+}
+
+/**
+ * Arched Venice/Amsterdam-style masonry pedestrian footbridge over a canal or narrow waterway.
+ * Keeps clear navigation headroom below the arch crown for gondolas and water taxis.
+ */
+export function emitCanalFootbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
+  const { tiles } = ctx;
+  const gSolid = ctx.batches.solid;
+  const gGlass = ctx.batches.glass;
+  const gEmis = ctx.batches.emissive;
+
+  const baseY = tileBaseY(t);
+  const topo = computeRoadTileTopology(tiles, tx, ty);
+  const m = topo.canalMask;
+  const wallTop = baseY + 0.056;
+  const wallBot = Math.min(WATER_Y - 0.15, baseY - 0.15);
+  const rimW = 0.125;
+
+  if (t.elevation > 0) {
+    const wy = baseY + 0.016;
+    gGlass.quad([tx, wy, ty], [tx, wy, ty + 1], [tx + 1, wy, ty + 1], [tx + 1, wy, ty], C.canalWater, 2.08);
+    // Side walls only on dry edges
+    const bankH = wallTop - wallBot;
+    if ((m & 1) === 0) gSolid.box(tx + 0.5, wallBot, ty + rimW * 0.5, 1.0, bankH, rimW, C.canalStone, { top: C.canalCoping });
+    if ((m & 4) === 0) gSolid.box(tx + 0.5, wallBot, ty + 1 - rimW * 0.5, 1.0, bankH, rimW, C.canalStone, { top: C.canalCoping });
+    if ((m & 8) === 0) gSolid.box(tx + rimW * 0.5, wallBot, ty + 0.5, rimW, bankH, 1.0, C.canalStone, { top: C.canalCoping });
+    if ((m & 2) === 0) gSolid.box(tx + 1 - rimW * 0.5, wallBot, ty + 0.5, rimW, bankH, 1.0, C.canalStone, { top: C.canalCoping });
+  }
+
+  // Span along X (rot === 1, crossing N-S canal) or along Z (rot === 0, crossing E-W canal)
+  const spanX = (t.buildingRot ?? 0) % 2 === 1;
+  const stoneWarm = rgb('#d4cbb8');
+  const stoneTrim = rgb('#eae3d2');
+  const brickArch = rgb('#a6634b');
+  const deckW = 0.34;
+  const crownLift = 0.145;
+  const waterRef = t.elevation > 0 ? baseY + 0.02 : WATER_Y;
+
+  // Stone abutments at both bank ends
+  const emitSpanBox = (along: number, botY: number, h: number, len: number, width: number, col: RGB, topCol?: RGB): void => {
+    const cx = spanX ? tx + along : tx + 0.5;
+    const cz = spanX ? ty + 0.5 : ty + along;
+    const sx = spanX ? len : width;
+    const sz = spanX ? width : len;
+    gSolid.box(cx, botY, cz, sx, h, sz, col, topCol ? { top: topCol } : undefined);
+  };
+
+  // Abutment piers (avoid overlapping canal bank walls by extending down to waterRef - 0.08)
+  emitSpanBox(0.08, waterRef - 0.08, 0.135, 0.16, deckW + 0.04, C.canalStone, stoneTrim);
+  emitSpanBox(0.92, waterRef - 0.08, 0.135, 0.16, deckW + 0.04, C.canalStone, stoneTrim);
+
+  // Stepped arch segments (7 non-overlapping steps forming a clean Venetian/Amsterdam humpback arch)
+  const steps = 7;
+  for (let i = 0; i < steps; i++) {
+    const u = (i + 0.5) / steps; // 0..1 across tile
+    const archCurve = Math.sin(u * Math.PI);
+    const stepTop = waterRef + 0.065 + archCurve * crownLift;
+    const stepLen = 0.84 / steps;
+    const along = 0.08 + stepLen * (i + 0.5);
+    const deckThick = 0.042;
+    emitSpanBox(along, stepTop - deckThick, deckThick, stepLen + 0.008, deckW, brickArch, stoneWarm);
+    // Low stone parapet walls flanking both sides of the footbridge deck
+    const paraH = 0.046;
+    const offset = deckW * 0.5 - 0.022;
+    const px = spanX ? tx + along : tx + 0.5 - offset;
+    const pz = spanX ? ty + 0.5 - offset : ty + along;
+    const qx = spanX ? tx + along : tx + 0.5 + offset;
+    const qz = spanX ? ty + 0.5 + offset : ty + along;
+    const sx = spanX ? stepLen + 0.006 : 0.036;
+    const sz = spanX ? 0.036 : stepLen + 0.006;
+    gSolid.box(px, stepTop, pz, sx, paraH, sz, stoneTrim);
+    gSolid.box(qx, stepTop, qz, sx, paraH, sz, stoneTrim);
+  }
+
+  // Warm crown lanterns on the middle parapet piers
+  const crownY = waterRef + 0.065 + crownLift + 0.046;
+  const lit = t.powered !== false;
+  const lCol = lit ? C.warmLamp : C.oilLamp;
+  const lEmis = lit ? 2.55 : 0.9;
+  const sideOff = deckW * 0.5 - 0.022;
+  for (const sgn of [-1, 1]) {
+    const lx = spanX ? tx + 0.5 : tx + 0.5 + sgn * sideOff;
+    const lz = spanX ? ty + 0.5 + sgn * sideOff : ty + 0.5;
+    gSolid.cylinder(lx, crownY, lz, 0.009, 0.095, C.iron, 6);
+    gEmis.box(lx, crownY + 0.096, lz, 0.024, 0.026, 0.024, lCol, { e: lEmis });
   }
 }
 

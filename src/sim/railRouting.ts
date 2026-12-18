@@ -32,7 +32,14 @@ type NodeKind = 'ground' | 'deck' | 'ramp' | 'link';
 
 function isRailStop(t: Tile): boolean {
   const s = t.structure;
-  return s === 'train_station' || s === 'grand_central' || s === 'freight_depot' || s === 'cargo_seaport' || s === 'transit_portal';
+  return (
+    s === 'train_station' ||
+    s === 'grand_central' ||
+    s === 'freight_depot' ||
+    s === 'cargo_seaport' ||
+    s === 'rail_transfer_yard' ||
+    s === 'transit_portal'
+  );
 }
 
 function isElevatedCapableStop(t: Tile): boolean {

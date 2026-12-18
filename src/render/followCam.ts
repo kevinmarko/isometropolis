@@ -63,6 +63,8 @@ const PRIORITY_ROLES: ReadonlyArray<UnitAgent['role']> = [
   'tram',
   'bus',
   'ferry',
+  'water_taxi',
+  'freight_truck',
   'fire_engine',
   'police_car',
   'medic_cart',

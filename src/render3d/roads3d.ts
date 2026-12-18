@@ -13,6 +13,7 @@ import {
   emitInterchangeTile,
 } from './roads/elevated.ts';
 import {
+  emitCanalFootbridgeTile,
   emitCanalTile,
   emitOverpassUnderpass,
   emitPedestrianStreetTile,
@@ -94,6 +95,9 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
             break;
           case 'canal':
             emitCanalTile(ctx, tx, ty, t);
+            break;
+          case 'canal_footbridge':
+            emitCanalFootbridgeTile(ctx, tx, ty, t);
             break;
           case 'rail_track':
             // An el-rail ramp on ground track draws its own sloped track (pass 2)

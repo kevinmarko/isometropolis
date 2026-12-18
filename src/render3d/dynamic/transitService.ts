@@ -41,6 +41,7 @@ export const TRANSIT_MODE_SPECS: Record<TransitMode, TransitModeSpec> = {
   rail: { cruise: 2.9, accel: 0.85, dwell: 2.2, terminusDwell: 3.6 },
   freight_rail: { cruise: 2.1, accel: 0.45, dwell: 0, terminusDwell: 4.5 },
   ferry: { cruise: 1.15, accel: 0.35, dwell: 0, terminusDwell: 3.8 },
+  water_taxi: { cruise: 1.25, accel: 0.55, dwell: 1.2, terminusDwell: 2.4 },
 };
 
 // ------------------------------------------------------------------ colours
@@ -69,6 +70,7 @@ export const TRANSIT_MODE_PALETTE: Record<TransitMode, readonly string[]> = {
   metro: ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2'],
   freight_rail: ['#c2410c', '#3b5b7a', '#4d7c0f'],
   ferry: ['#38bdf8', '#0ea5e9'],
+  water_taxi: ['#06b6d4', '#0284c7'],
 };
 
 function hashId(id: string): number {
@@ -97,6 +99,7 @@ export const TRANSIT_MODE_ICON: Record<TransitMode, string> = {
   rail: '🚆',
   freight_rail: '🚂',
   ferry: '⛴️',
+  water_taxi: '🚤',
 };
 
 // ------------------------------------------------------------------ route planning
