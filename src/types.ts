@@ -38,6 +38,10 @@ export type ViewLayerMode = 'surface' | 'underground';
  */
 export type ParkStyle = 'classic' | 'garden' | 'town_square' | 'playground' | 'sports' | 'market_square' | 'beach_boardwalk';
 
+export type PlazaStyle = 'cobble_plaza' | 'night_market_street' | 'cafe_promenade';
+export type CanalStyle = 'venetian' | 'dutch' | 'modern';
+export type InterchangeKind = 'cloverleaf' | 't_junction' | 'diamond' | 'trumpet' | 'stack';
+
 /** Resort design of a `neon_casino` tile. Undefined = the lot's own roll (the old random look), so old saves are unchanged. */
 export type CasinoTheme =
   | 'pyramid'
@@ -91,7 +95,8 @@ export type TransitMode =
   | 'el_rail'
   | 'rail'
   | 'freight_rail'
-  | 'ferry';
+  | 'ferry'
+  | 'water_taxi';
 
 export type CommuteMode =
   | 'walk'
@@ -103,13 +108,15 @@ export type CommuteMode =
   | 'tram'
   | 'subway'
   | 'rail'
-  | 'ferry';
+  | 'ferry'
+  | 'water_taxi';
 
 export interface ElevatedDeckState {
   kind: 'highway' | 'el_rail';
   roadDir?: CardinalDir8;
   partnerOffset?: Coord;
   interchangeId?: number;
+  interchangeKind?: InterchangeKind;
   isRamp?: boolean;
   rampConnectDir?: CardinalDir8;
   /** AD9 el-rail ramps (sim/elRailRamps.ts): ramp length in tiles and this tile's step (0 = low end). */
@@ -312,6 +319,18 @@ export type StructureType =
   | 'hangar'
   | 'jet_bridge'
   // [/feat-aviation]
+  // [feat-city-gameplay-infra] canals/flood, modular seaports, specialized industry (appended; never reorder PACKED_STRUCTURES)
+  | 'canal_footbridge'
+  | 'water_taxi_stop'
+  | 'seawall'
+  | 'flood_dam'
+  | 'cargo_quay'
+  | 'gantry_crane'
+  | 'rail_transfer_yard'
+  | 'container_yard'
+  | 'cruise_pier'
+  | 'steel_mill'
+  | 'semiconductor_fab'
   ;
 
 export type ToolId =
@@ -507,8 +526,25 @@ export type ToolId =
   | 'sculpt_river'
   | 'sculpt_cliff'
   | 'sculpt_beach'
-  | 'sculpt_smooth';
+  | 'sculpt_smooth'
   // [/feat-worldgen-terraform]
+  // [feat-city-gameplay-infra]
+  | 'civ_canal_footbridge'
+  | 'civ_water_taxi_stop'
+  | 'civ_seawall'
+  | 'civ_flood_dam'
+  | 'civ_cargo_quay'
+  | 'civ_gantry_crane'
+  | 'civ_rail_transfer_yard'
+  | 'civ_container_yard'
+  | 'civ_cruise_pier'
+  | 'civ_interchange_diamond'
+  | 'civ_interchange_trumpet'
+  | 'civ_interchange_stack'
+  | 'civ_roundabout_grand'
+  | 'civ_avenue_tram_corridor'
+  | 'civ_steel_mill'
+  | 'civ_semiconductor_fab';
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -760,6 +796,10 @@ export interface Tile {
   roadStyle?: RoadStyle;
   /** Park tiles only: the chosen style (undefined = 'classic'). */
   parkStyle?: ParkStyle;
+  /** (saved) Pedestrian plaza tiles only: visual & gameplay style (undefined = 'cobble_plaza'). */
+  plazaStyle?: PlazaStyle;
+  /** (saved) Canal tiles only: architectural bank style (undefined = district/era default). */
+  canalStyle?: CanalStyle;
   /** Casino tiles only: the chosen resort design (undefined = rolled from the lot). */
   casinoTheme?: CasinoTheme;
   /** Roller coaster tiles only: player-customized 3D coaster blueprint (undefined = default Cyclone). */
@@ -1139,7 +1179,10 @@ export type CommodityKind =
   | 'brewed_goods'
   | 'furniture_goods'
   | 'apparel_goods'
-  | 'tech_goods';
+  | 'tech_goods'
+  | 'steel_alloys'
+  | 'automobiles'
+  | 'semiconductors';
 
 export interface DistrictSupplyStatus {
   districtId: number;
@@ -2107,6 +2150,60 @@ export interface Civilization {
    */
   serviceFunding?: ServiceFunding;
   // [/feat-budget-emergency]
+  /** Derived modular seaport complex summary (not saved; rebuilt in evaluateCitySystems). */
+  seaport?: CivSeaportSummary;
+  /** (saved) Configured seaport raw-material imports (sim/exportContracts.ts). */
+  portImports?: PortImportConfig;
+  /** (saved) Available, active, and completed regional/maritime export contracts (sim/exportContracts.ts). */
+  exportContracts?: ExportContract[];
+  /** (saved) Rolling supply-chain delivery profits, import spend, and export earnings (sim/exportContracts.ts). */
+  supplyProfits?: SupplyChainProfitLedger;
+}
+
+export interface CivSeaportSummary {
+  tier: 0 | 1 | 2 | 3;
+  complexCount: number;
+  cargoQuays: number;
+  gantryCranes: number;
+  railTransferYards: number;
+  containerYards: number;
+  cruisePiers: number;
+  exportCapacityBonus: number;
+  cruiseArrivalWeight: number;
+}
+
+export type SupplyChainId = 'food' | 'timber' | 'steel_auto' | 'clean_tech';
+
+export interface PortImportConfig {
+  enabled: boolean;
+  grain?: boolean;
+  timber?: boolean;
+  ore?: boolean;
+  silicon?: boolean;
+}
+
+export interface ExportContract {
+  id: string;
+  title: string;
+  chain: SupplyChainId;
+  commodity: CommodityKind;
+  targetUnits: number;
+  deliveredUnits: number;
+  rewardGold: number;
+  tariffPerUnit: number;
+  startedTick?: number;
+  deadlineTick?: number;
+  status: 'available' | 'active' | 'completed' | 'expired';
+}
+
+export interface SupplyChainProfitLedger {
+  food: number;
+  timber: number;
+  steel_auto: number;
+  clean_tech: number;
+  importSpend: number;
+  exportEarnings: number;
+  totalDeliveredCount: number;
 }
 
 // [feat-aviation]
@@ -2246,6 +2343,8 @@ export type UnitRole =
   // [feat-budget-emergency]
   | 'repair_crew'
   // [/feat-budget-emergency]
+  | 'water_taxi'
+  | 'freight_truck'
   ;
 
 /** A fire or crime in progress at a commercial / industrial building (sim/incidents.ts). */
@@ -2413,6 +2512,12 @@ export interface UnitAgent {
   cachedPath?: Coord[];
   cachedPathIdx?: number;
   cachedGoalKey?: string;
+  /** Seconds remaining while a cargo ship is moored alongside a quay/seaport berth for crane loading. */
+  berthTimer?: number;
+  /** Specialized chain carried by a `freight_truck`. */
+  cargoChain?: SupplyChainId;
+  /** Gold value credited when this `freight_truck` completes its delivery leg. */
+  cargoValue?: number;
 }
 
 export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';

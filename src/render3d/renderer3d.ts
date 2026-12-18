@@ -195,6 +195,8 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + ((t.roadCondition ?? 100) < 60 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkStyle ?? '')) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.plazaStyle ?? '')) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.canalStyle ?? '')) | 0;
   // [feat-budget-emergency]
   if (t.structure === 'park') h = (Math.imul(h, 31) + getParkDrynessBucket(t.ownerCivId)) | 0; // dry parks redraw
   // [/feat-budget-emergency]
@@ -220,6 +222,7 @@ export function tileSig(t: Tile): number {
     h = (Math.imul(h, 31) + ((ed.interchangeId ?? -1) | 0)) | 0;
     h = (Math.imul(h, 31) + (ed.rampLen ?? 0) * 3 + (ed.rampStep ?? 0)) | 0;
     if (ed.atGrade) h = (Math.imul(h, 31) + ed.atGrade.y * MAP_SIZE + ed.atGrade.x + (ed.atGrade.stem ?? 0) * 7) | 0;
+    if (ed.interchangeKind) h = (Math.imul(h, 31) + strSigId(ed.interchangeKind)) | 0;
     if (ed.diagEdges) h = (Math.imul(h, 31) + (ed.diagEdges | 0)) | 0;
     if (ed.curveGeom) {
       const cg = ed.curveGeom;
@@ -339,6 +342,7 @@ const SIG_NON_PAD_STRUCTURES = new Set<string>([
   'rail_track',
   'rail_bridge',
   'canal',
+  'canal_footbridge',
   'aqueduct',
   'pedestrian_street',
 ]);
@@ -400,7 +404,7 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
         if (!interchangeOrigins.includes(ok)) interchangeOrigins.push(ok);
       }
       if (inChunkY && x >= x0 && x < x1) {
-        if (isWaterTile(t) || (t.structure === 'canal' && t.elevation === 0)) {
+        if (isWaterTile(t) || ((t.structure === 'canal' || t.structure === 'canal_footbridge') && t.elevation === 0)) {
           if (x < wMinX) wMinX = x;
           if (x > wMaxX) wMaxX = x;
           if (y < wMinY) wMinY = y;
@@ -907,7 +911,7 @@ function forEachLampPoolCandidate(
         }
       } else if (st === 'toll_booth') {
         if (powered) emit(1, tx + 0.5, ty + 0.5, 2.1, 'ground', LAMP_COOL);
-      } else if (st === 'canal' && (tx + ty) % 2 === 0) {
+      } else if ((st === 'canal' || st === 'canal_footbridge') && (tx + ty) % 2 === 0) {
         const m = computeRoadTileTopology(tiles, tx, ty).canalMask;
         if ((m & 1) === 0 || (m & 8) === 0) {
           emit(powered ? 1 : 2, tx + 0.18, ty + 0.18, powered ? 1.7 : 0.9, 'fixed', powered ? LAMP_WARM : LAMP_OIL, tileBaseY(t) + 0.062);

@@ -83,7 +83,15 @@ import {
   waterfrontGangway,
 } from './heroKit.ts';
 import { floodlights } from './landmarks.ts';
-import { buildCourthouse, buildMuseum, buildPostOffice, buildServicePlaza } from './civicExpansion.ts';
+import {
+  buildCourthouse,
+  buildFloodDam,
+  buildMuseum,
+  buildPostOffice,
+  buildSeawall,
+  buildServicePlaza,
+  buildWaterTaxiStop,
+} from './civicExpansion.ts';
 import { CIV, blueLamps, civicVariant, hoop, marinaReach, parasol, pinnacle, ringBand, smallBoat, type SmallBoatKind, paint } from './civicKit.ts';
 import { buildFerryPavilionVariant, buildMarinaClubhouseVariant, ferryStyleIndex, marinaStyleIndex } from './waterfrontParkStyles.ts';
 
@@ -126,7 +134,10 @@ export type CivicStructureType =
   | 'courthouse'
   | 'post_office'
   | 'museum'
-  | 'service_plaza';
+  | 'service_plaza'
+  | 'water_taxi_stop'
+  | 'seawall'
+  | 'flood_dam';
 
 const GLASS_DAY = rgb('#86a2b4');
 const GLASS_VAULT = rgb('#9fb7bf');
@@ -6162,4 +6173,7 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   post_office: buildPostOffice,
   museum: buildMuseum,
   service_plaza: buildServicePlaza,
+  water_taxi_stop: buildWaterTaxiStop,
+  seawall: buildSeawall,
+  flood_dam: buildFloodDam,
 };

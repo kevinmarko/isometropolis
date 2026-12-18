@@ -314,6 +314,7 @@ function isInterchangeCrossConnected(
   const dir = (nt.elevatedDeck?.roadDir ?? nt.roadDir ?? 4) as CardinalDir8;
   const upperNS = dir === 0 || dir === 4;
   const ag = nt.elevatedDeck?.atGrade;
+
   if (ag) {
     // Ground-expressway interchange: both roads leave it on the junction's row and column; a T has no arm on the
     // side away from its joining road. `side` is the interchange's side facing the approaching tile.
@@ -594,10 +595,14 @@ function isCanalWaterConn(t: Tile | undefined): boolean {
   return (
     isWaterTile(t) ||
     t.structure === 'canal' ||
+    t.structure === 'canal_footbridge' ||
     t.structure === 'drawbridge' ||
+    t.structure === 'flood_dam' ||
     t.structure === 'dock' ||
     t.structure === 'ferry_terminal' ||
-    t.structure === 'cargo_seaport'
+    t.structure === 'cargo_seaport' ||
+    t.structure === 'cargo_quay' ||
+    t.structure === 'cruise_pier'
   );
 }
 
@@ -2436,6 +2441,8 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
   let lxStart = x0Extent;
   let lxEnd = x1Extent;
 
+  const iKind = tile.elevatedDeck?.interchangeKind;
+
   if (ag) {
     // Footprint extent in local coords: the junction need not sit in the middle of a 4x4
     const PLATEAU = 0.5;
@@ -2471,9 +2478,9 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       const [ux, uz] = toWorld(0, lz);
       upperDeck.push([ux, upperY, uz]);
     }
-    if (w >= 4 && h >= 4) {
-      lxStart = crossSpec!.hasNeg ? x0Extent : Math.max(x0Extent + 0.35, -1.52);
-      lxEnd = crossSpec!.hasPos ? x1Extent : Math.min(x1Extent - 0.35, 1.52);
+    if (iKind === 'diamond' || iKind === 'stack' || (w >= 4 && h >= 4)) {
+      lxStart = crossSpec!.hasNeg ? x0Extent : Math.max(x0Extent + 0.35, iKind === 'stack' ? -2.2 : -1.52);
+      lxEnd = crossSpec!.hasPos ? x1Extent : Math.min(x1Extent - 0.35, iKind === 'stack' ? 2.2 : 1.52);
       lowerCapStart = !crossSpec!.hasNeg;
       lowerCapEnd = !crossSpec!.hasPos;
     } else {
@@ -2506,7 +2513,106 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
   const upperU = (lz: number): number => (lz - z0Extent) / Math.max(1e-6, z1Extent - z0Extent);
   const lowerU = (lx: number): number => (lx - lxStart) / Math.max(1e-6, lxEnd - lxStart);
 
-  if (w >= 4 && h >= 4) {
+  if (iKind === 'diamond') {
+    // 3x3 Diamond Interchange: 4 crisp quadrant slip ramps linking upper outer lanes to lower cross-arterial
+    for (const [sxSign, szSign] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ] as const) {
+      const ctrl: Array<[number, number]> = [
+        [0.34 * sxSign, 1.38 * szSign],
+        [0.58 * sxSign, 0.92 * szSign],
+        [0.92 * sxSign, 0.58 * szSign],
+        [1.38 * sxSign, 0.34 * szSign],
+      ];
+      const dense = catmullRom2D(ctrl, 4);
+      const pts: Vec3[] = dense.map(([lx, lz], idx) => {
+        const u = idx / Math.max(1, dense.length - 1);
+        let y = upperY + (lowerY - upperY) * smoothstep01(u);
+        if (idx > 0 && idx < dense.length - 1 && (u < 0.14 || u > 0.86)) y -= 0.0012;
+        const [wx, wz] = toWorld(lx, lz);
+        return [wx, y, wz];
+      });
+      if (sxSign * szSign > 0) pts.reverse();
+      loops.push(pts);
+      pushInterval(sxSign < 0 ? upperOpenRight : upperOpenLeft, upperU(0.88 * szSign), upperU(1.42 * szSign));
+      pushInterval(szSign > 0 ? lowerOpenPos : lowerOpenNeg, lowerU(0.88 * sxSign), lowerU(1.42 * sxSign));
+    }
+  } else if (iKind === 'trumpet') {
+    // 4x3 / 3x4 Trumpet Interchange: 1 sweeping loop ramp + 1 direct slip ramp on the stem road
+    const sxSign: 1 | -1 = crossSpec?.stemSign ?? 1;
+    const uEdge = Math.max(1.15, Math.min(Math.abs(x0Extent), Math.abs(x1Extent)) - 0.15);
+    const vEdge = Math.max(1.15, Math.min(Math.abs(z0Extent), Math.abs(z1Extent)) - 0.15);
+    const loopCtrl: Array<[number, number]> = [
+      [uEdge * sxSign, 0.2],
+      [0.65 * sxSign, 0.24],
+      [-0.52 * sxSign, 0.36],
+      [-0.96 * sxSign, 0.72],
+      [-0.78 * sxSign, 1.06],
+      [-0.44 * sxSign, 0.94],
+      [-0.3 * sxSign, 0.22],
+    ];
+    const slipCtrl: Array<[number, number]> = [
+      [uEdge * sxSign, -0.22],
+      [1.06 * sxSign, -0.34],
+      [0.86 * sxSign, -0.92],
+      [0.44 * sxSign, -vEdge * 0.92],
+      [0.32 * sxSign, -0.24],
+    ];
+    loopEyes.push(toWorld(-0.7 * sxSign, 0.76));
+    loopEyeRadius = 0.085;
+    for (const [isLoop, ctrl] of [
+      [true, loopCtrl],
+      [false, slipCtrl],
+    ] as const) {
+      const dense = catmullRom2D(ctrl, 4);
+      const pts: Vec3[] = dense.map(([lx, lz], idx) => {
+        const u = idx / Math.max(1, dense.length - 1);
+        let y = lowerY + (upperY - lowerY) * smoothstep01(u);
+        if (idx > 0 && idx < dense.length - 1 && (u < 0.15 || u > 0.85)) y -= 0.0012;
+        const [wx, wz] = toWorld(lx, lz);
+        return [wx, y, wz];
+      });
+      if (!isLoop) pts.reverse();
+      loops.push(pts);
+    }
+    pushInterval(sxSign < 0 ? upperOpenRight : upperOpenLeft, upperU(0.15), upperU(0.65));
+    pushInterval(sxSign > 0 ? upperOpenRight : upperOpenLeft, upperU(-0.75), upperU(-0.15));
+    pushInterval(lowerOpenPos, lowerU(0.6 * sxSign), lowerU(uEdge * sxSign));
+    pushInterval(lowerOpenNeg, lowerU(0.6 * sxSign), lowerU(uEdge * sxSign));
+  } else if (iKind === 'stack') {
+    // 5x5 4-Level Stack Interchange: Levels 3 (upperY+0.16) & 4 (upperY+0.32) flyover directional ramps
+    for (const [sxSign, szSign] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ] as const) {
+      const peakY = sxSign * szSign > 0 ? upperY + 0.16 : upperY + 0.32;
+      const ctrl: Array<[number, number]> = [
+        [0.44 * sxSign, 2.3 * szSign],
+        [0.86 * sxSign, 1.62 * szSign],
+        [1.18 * sxSign, 1.18 * szSign],
+        [1.62 * sxSign, 0.86 * szSign],
+        [2.3 * sxSign, 0.44 * szSign],
+      ];
+      const dense = catmullRom2D(ctrl, 5);
+      const pts: Vec3[] = dense.map(([lx, lz], idx) => {
+        const u = idx / Math.max(1, dense.length - 1);
+        const baseDeckY = upperY * (1 - u) + lowerY * u;
+        const arch = Math.sin(Math.PI * u);
+        const y = baseDeckY * (1 - arch) + peakY * arch;
+        const [wx, wz] = toWorld(lx, lz);
+        return [wx, y, wz];
+      });
+      if (sxSign * szSign > 0) pts.reverse();
+      loops.push(pts);
+      pushInterval(sxSign < 0 ? upperOpenRight : upperOpenLeft, upperU(1.45 * szSign), upperU(2.35 * szSign));
+      pushInterval(szSign > 0 ? lowerOpenPos : lowerOpenNeg, lowerU(1.45 * sxSign), lowerU(2.35 * sxSign));
+    }
+  } else if (w >= 4 && h >= 4) {
     // 4 classic 270-degree cloverleaf loop ramps, one per quadrant (mirror-symmetric around (cx, cz)).
     // Each loop merges tangentially out of/into the flyover gore and lower cross-road gore with zero stub caps,
     // oriented clockwise for true right-hand-drive traffic (NW/SE ascend lower->upper; NE/SW descend upper->lower).

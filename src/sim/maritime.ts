@@ -55,7 +55,7 @@ export function isRoadPassable(
 
 export function computeSeaportExportReport(
   ctx: Pick<WorldContext, 'tiles' | 'units'>,
-  civ: Pick<Civilization, 'id' | 'era'>,
+  civ: Pick<Civilization, 'id' | 'era' | 'seaport'>,
   goodsProduced: number,
   goodsDemanded: number,
   goldMult = 1.0,
@@ -75,7 +75,7 @@ export function computeSeaportExportReport(
       if (
         t &&
         t.ownerCivId === civ.id &&
-        t.structure === 'cargo_seaport' &&
+        (t.structure === 'cargo_seaport' || t.structure === 'cargo_quay') &&
         t.buildProgress >= 100 &&
         isMultiTilePrimary(t)
       ) {
@@ -94,7 +94,7 @@ export function computeSeaportExportReport(
         if (!t) continue;
         if (
           t.ownerCivId === civ.id &&
-          t.structure === 'cargo_seaport' &&
+          (t.structure === 'cargo_seaport' || t.structure === 'cargo_quay') &&
           t.buildProgress >= 100 &&
           isMultiTilePrimary(t)
         ) {
@@ -115,7 +115,8 @@ export function computeSeaportExportReport(
 
   const capPerPort = 28 + eraWeight(civ.era) * 6;
   const shipBoost = 1 + Math.min(1.0, activeCargoShips * 0.25);
-  const maxCapacity = activeSeaports * capPerPort * shipBoost;
+  const modularBonus = civ.seaport?.exportCapacityBonus ?? 0;
+  const maxCapacity = activeSeaports * capPerPort * shipBoost + modularBonus;
   const exportedGoods =
     activeSeaports > 0 && surplusGoods > 0
       ? Number(Math.min(surplusGoods, maxCapacity).toFixed(2))
@@ -156,8 +157,14 @@ export function findCargoShipTargets(
   if (isNavigableWater(startTile)) {
     seeds.push({ x: from.x, y: from.y });
   } else if (startTile) {
-    const fw = startTile.structure === 'cargo_seaport' ? (startTile.multiTileSize?.w ?? 2) : 1;
-    const fh = startTile.structure === 'cargo_seaport' ? (startTile.multiTileSize?.h ?? 2) : 1;
+    const fw =
+      startTile.structure === 'cargo_seaport' || startTile.structure === 'cargo_quay'
+        ? (startTile.multiTileSize?.w ?? 2)
+        : 1;
+    const fh =
+      startTile.structure === 'cargo_seaport' || startTile.structure === 'cargo_quay'
+        ? (startTile.multiTileSize?.h ?? (startTile.structure === 'cargo_quay' ? 1 : 2))
+        : 1;
     const ox = startTile.multiTileOrigin?.x ?? from.x;
     const oy = startTile.multiTileOrigin?.y ?? from.y;
     for (let dy = -1; dy <= fh; dy++) {
@@ -219,6 +226,7 @@ export function findCargoShipTargets(
         !nt.blockaded &&
         (nt.structure === 'dock' ||
           nt.structure === 'cargo_seaport' ||
+          nt.structure === 'cargo_quay' ||
           nt.structure === 'ferry_terminal')
       ) {
         const otherCiv = ctx.civs.find((c) => c.id === nt.ownerCivId);
@@ -357,7 +365,9 @@ export function findCruiseShipTargets(
         nt.ownerCivId !== civId &&
         nt.buildProgress >= 100 &&
         !nt.blockaded &&
-        (nt.structure === 'cruise_terminal' || nt.structure === 'ferry_terminal')
+        (nt.structure === 'cruise_terminal' ||
+          nt.structure === 'cruise_pier' ||
+          nt.structure === 'ferry_terminal')
       ) {
         const otherCiv = civs.find((c) => c.id === nt.ownerCivId);
         if (!otherCiv || !otherCiv.isAlive) continue;

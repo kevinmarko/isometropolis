@@ -13,6 +13,7 @@ import {
   MusterRoleChoice,
   OverlayMode,
   ParkStyle,
+  PlazaStyle,
   RoadStyle,
   StructureType,
   Tile,
@@ -2002,6 +2003,140 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     summary: 'Covered boarding bridge (Age III+). Build it next to a Terminal or the Airfield (needs power). Completes an international airport with two terminals and a hangar.',
   },
   // [/feat-aviation]
+  // [feat-city-gameplay-infra]
+  canal_footbridge: {
+    type: 'canal_footbridge',
+    label: 'Canal Footbridge',
+    woodCost: 2,
+    stoneCost: 4,
+    goldCost: 2,
+    maxHp: 90,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 1,
+    summary: 'Arched stone pedestrian bridge spanning an urban canal. Citizens walk across while gondolas and water taxis pass underneath.',
+  },
+  water_taxi_stop: {
+    type: 'water_taxi_stop',
+    label: 'Water Taxi Landing',
+    woodCost: 4,
+    stoneCost: 4,
+    goldCost: 4,
+    maxHp: 110,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Canalside boarding landing. Place 2+ landings along connected canals or rivers to auto-dispatch gondolas and water buses.',
+  },
+  seawall: {
+    type: 'seawall',
+    label: 'Coastal Seawall',
+    woodCost: 1,
+    stoneCost: 5,
+    goldCost: 2,
+    maxHp: 180,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 1,
+    summary: 'Reinforced stone-and-riprap floodwall protecting low islands and river deltas from coastal storm surges.',
+  },
+  flood_dam: {
+    type: 'flood_dam',
+    label: 'Delta Flood Dam',
+    woodCost: 6,
+    stoneCost: 16,
+    goldCost: 14,
+    maxHp: 280,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Storm-closing flood barrier and clean hydroelectric spillway (Age II+): shields river basins from surges and generates +14–22 MW.',
+  },
+  cargo_quay: {
+    type: 'cargo_quay',
+    label: 'Cargo Quay',
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 18,
+    maxHp: 240,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: '2×1 modular container wharf (Age II+). Place on waterfront next to road or rail; snap Gantry Cranes, Rail Transfer Yards, Container Yards & Cruise Piers beside it.',
+  },
+  gantry_crane: {
+    type: 'gantry_crane',
+    label: 'Port Gantry Crane',
+    woodCost: 4,
+    stoneCost: 10,
+    goldCost: 14,
+    maxHp: 160,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: 'Ship-to-shore container crane (Age II+). Place beside a Cargo Quay to boost loading speed and grow into a Container Terminal.',
+  },
+  rail_transfer_yard: {
+    type: 'rail_transfer_yard',
+    label: 'Rail-to-Ship Transfer Yard',
+    woodCost: 8,
+    stoneCost: 16,
+    goldCost: 20,
+    maxHp: 220,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '2×2 intermodal rail yard (Age II+). Links freight rail directly to modular seaports for zero-congestion exports & imports.',
+  },
+  container_yard: {
+    type: 'container_yard',
+    label: 'Container Storage Yard',
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 10,
+    maxHp: 160,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: '2×1 ISO container stack yard (Age II+). Buffers seaport exports and boosts terminal tier.',
+  },
+  cruise_pier: {
+    type: 'cruise_pier',
+    label: 'Modular Cruise Pier',
+    woodCost: 10,
+    stoneCost: 14,
+    goldCost: 22,
+    maxHp: 200,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '2×1 waterfront passenger pier (Age II+). Docks ocean cruise ships alongside modular seaports for tourism.',
+  },
+  steel_mill: {
+    type: 'steel_mill',
+    label: 'Steel Mill & Rolling Works',
+    woodCost: 10,
+    stoneCost: 18,
+    goldCost: 24,
+    maxHp: 240,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '2×2 heavy industrial mill (Age II+): refines Iron Ore or Port Imports into Steel Alloys for Auto Plants & export contracts.',
+  },
+  semiconductor_fab: {
+    type: 'semiconductor_fab',
+    label: 'Clean-Tech Semiconductor Fab',
+    woodCost: 10,
+    stoneCost: 20,
+    goldCost: 34,
+    maxHp: 230,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 3,
+    summary: '2×2 zero-smog high-tech fab (Age III): produces Semiconductors for Electronics Plants, Data Centers & high-value export contracts.',
+  },
+  // [/feat-city-gameplay-infra]
 
 };
 
@@ -2058,6 +2193,8 @@ export const SPECIALTY_INDUSTRIAL_STRUCTURES: ReadonlySet<StructureType> = new S
   'logistics_hub',
   'pharma_lab',
   'auto_plant',
+  'steel_mill',
+  'semiconductor_fab',
 ]);
 
 export const CAMPUS_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -2178,6 +2315,10 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'airfield') dims = { w: 4, h: 2 };
   else if (st === 'air_terminal') dims = { w: 2, h: 1 };
   // [/feat-aviation]
+  // [feat-city-gameplay-infra]
+  else if (st === 'cargo_quay' || st === 'container_yard' || st === 'cruise_pier') dims = { w: 2, h: 1 };
+  else if (st === 'rail_transfer_yard' || st === 'steel_mill' || st === 'semiconductor_fab') dims = { w: 2, h: 2 };
+  // [/feat-city-gameplay-infra]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -2324,6 +2465,17 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'hangar' &&
     st !== 'jet_bridge' &&
     // [/feat-aviation]
+    // [feat-city-gameplay-infra]
+    st !== 'canal_footbridge' &&
+    st !== 'water_taxi_stop' &&
+    st !== 'seawall' &&
+    st !== 'flood_dam' &&
+    st !== 'cargo_quay' &&
+    st !== 'gantry_crane' &&
+    st !== 'rail_transfer_yard' &&
+    st !== 'container_yard' &&
+    st !== 'cruise_pier' &&
+    // [/feat-city-gameplay-infra]
     !isMegaWonder(st)
   );
 }
@@ -2436,6 +2588,14 @@ const NON_BUILDING_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_highway_ramp',
   'civ_interchange_t',
   'civ_interchange_clover',
+  'civ_interchange_diamond',
+  'civ_interchange_trumpet',
+  'civ_interchange_stack',
+  'civ_roundabout_grand',
+  'civ_avenue_tram_corridor',
+  'civ_canal_footbridge',
+  'civ_seawall',
+  'civ_flood_dam',
 ]);
 
 export function isRotatableBuildingTool(tool: ToolId): boolean {
@@ -2787,6 +2947,48 @@ export const PARK_STYLES: readonly ParkStyle[] = ['classic', 'garden', 'town_squ
 /** Style of a park tile (undefined = classic). */
 export function parkStyleOf(t: { parkStyle?: ParkStyle }): ParkStyle {
   return t.parkStyle ?? 'classic';
+}
+
+export interface PlazaStyleDef {
+  id: PlazaStyle;
+  label: string;
+  icon: string;
+  revenueBonusPct: number;
+  landValueBonus: number;
+  summary: string;
+}
+
+export const PLAZA_STYLE_DEFS: Record<PlazaStyle, PlazaStyleDef> = {
+  cobble_plaza: {
+    id: 'cobble_plaza',
+    label: 'Cobblestone Plaza',
+    icon: '🧱',
+    revenueBonusPct: 12,
+    landValueBonus: 10,
+    summary: 'Car-free European cobblestone promenade with trees, café tables, benches & road-edge bollards (+12% adjacent shop revenue).',
+  },
+  night_market_street: {
+    id: 'night_market_street',
+    label: 'Night Market Street',
+    icon: '🏮',
+    revenueBonusPct: 25,
+    landValueBonus: 14,
+    summary: 'Lantern-lit night market street with food stalls, overhead string lights & street performers (+25% shop & dining revenue).',
+  },
+  cafe_promenade: {
+    id: 'cafe_promenade',
+    label: 'Café Promenade',
+    icon: '☕',
+    revenueBonusPct: 18,
+    landValueBonus: 15,
+    summary: 'Sunny terracotta terrace with striped awnings, bistro seating, string lights & street buskers (+18% hospitality & shop revenue).',
+  },
+};
+
+export const PLAZA_STYLES: readonly PlazaStyle[] = ['cobble_plaza', 'night_market_street', 'cafe_promenade'];
+
+export function plazaStyleOf(t: { plazaStyle?: PlazaStyle }): PlazaStyle {
+  return t.plazaStyle ?? 'cobble_plaza';
 }
 
 /** trafficLoad (0-100) at or above which a road counts as congested. Shared by the city report, overlays and advisors. */
@@ -3171,7 +3373,9 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
     st === 'electronics_plant' ||
     st === 'logistics_hub' ||
     st === 'pharma_lab' ||
-    st === 'auto_plant'
+    st === 'auto_plant' ||
+    st === 'steel_mill' ||
+    st === 'semiconductor_fab'
   ) {
     return 'industrial';
   }
@@ -3220,6 +3424,8 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'logistics_hub',
   'pharma_lab',
   'auto_plant',
+  'steel_mill',
+  'semiconductor_fab',
 ]);
 
 export function getStructureDensityTier(st: StructureType): ZoneDensity {
@@ -6031,6 +6237,248 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     description: 'Age III+ Jet Bridge: costs 6 wood, 10 stone, 18 gold. Build it touching a Terminal or the Airfield, with power. With two terminals and a hangar it makes the airfield an international airport.',
   },
   // [/feat-aviation]
+  // [feat-city-gameplay-infra]
+  civ_canal_footbridge: {
+    id: 'civ_canal_footbridge',
+    label: 'Decree: Canal Footbridge',
+    shortLabel: 'Footbridge',
+    icon: '🌉',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 4,
+    goldCost: 2,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Arched stone footbridge over an existing canal: lets citizens cross while water taxis & gondolas pass below.',
+  },
+  civ_water_taxi_stop: {
+    id: 'civ_water_taxi_stop',
+    label: 'Decree: Water Taxi Landing',
+    shortLabel: 'Water Taxi',
+    icon: '🚤',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 4,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Canalside landing. Place 2+ landings along connected canals or rivers to auto-dispatch gondolas & water buses.',
+  },
+  civ_seawall: {
+    id: 'civ_seawall',
+    label: 'Decree: Coastal Seawall',
+    shortLabel: 'Seawall',
+    icon: '🧱',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 1,
+    stoneCost: 5,
+    goldCost: 2,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag along shores and river islands to build stone floodwalls that shield lowlands from coastal storm surges.',
+  },
+  civ_flood_dam: {
+    id: 'civ_flood_dam',
+    label: 'Decree: Delta Flood Dam',
+    shortLabel: 'Flood Dam',
+    icon: '🌊',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 16,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ storm-closing flood barrier & clean hydro dam: protects river deltas and generates +14–22 MW.',
+  },
+  civ_cargo_quay: {
+    id: 'civ_cargo_quay',
+    label: 'Decree: Cargo Quay',
+    shortLabel: 'Cargo Quay',
+    icon: '🚢',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 2×1 Modular Cargo Quay: anchor for modular container terminals. Snap cranes, rail transfer yards & container yards beside it.',
+  },
+  civ_gantry_crane: {
+    id: 'civ_gantry_crane',
+    label: 'Decree: Port Gantry Crane',
+    shortLabel: 'Gantry Crane',
+    icon: '🏗️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 10,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Ship-to-Shore Gantry Crane: loads berthed container ships beside a Cargo Quay.',
+  },
+  civ_rail_transfer_yard: {
+    id: 'civ_rail_transfer_yard',
+    label: 'Decree: Rail-to-Ship Yard',
+    shortLabel: 'Rail Yard',
+    icon: '🚂',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 16,
+    goldCost: 20,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 2×2 Rail-to-Ship Transfer Yard: connects freight rail directly into modular seaports.',
+  },
+  civ_container_yard: {
+    id: 'civ_container_yard',
+    label: 'Decree: Container Yard',
+    shortLabel: 'Containers',
+    icon: '📦',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 2×1 ISO Container Storage Yard: expands modular port export & import capacity.',
+  },
+  civ_cruise_pier: {
+    id: 'civ_cruise_pier',
+    label: 'Decree: Modular Cruise Pier',
+    shortLabel: 'Cruise Pier',
+    icon: '🛳️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 14,
+    goldCost: 22,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 2×1 Modular Cruise Pier: docks ocean cruise liners alongside your waterfront.',
+  },
+  civ_roundabout_grand: {
+    id: 'civ_roundabout_grand',
+    label: 'Smart Stamp: Grand 3×3 Roundabout',
+    shortLabel: 'Roundabout 3×3',
+    icon: '🔄',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 14,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'One-click 3×3 multi-lane roundabout with a landscaped central fountain plaza (-85% intersection delay).',
+  },
+  civ_interchange_diamond: {
+    id: 'civ_interchange_diamond',
+    label: 'Smart Stamp: Diamond Interchange',
+    shortLabel: 'Diamond 3×3',
+    icon: '💎',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 22,
+    goldCost: 26,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 3×3 Diamond Highway Interchange (R rotates): raised expressway over surface avenue with 4 straight slip ramps.',
+  },
+  civ_interchange_trumpet: {
+    id: 'civ_interchange_trumpet',
+    label: 'Smart Stamp: Trumpet Interchange',
+    shortLabel: 'Trumpet 4×3',
+    icon: '🎺',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 28,
+    goldCost: 34,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 4×3 Trumpet Interchange (R rotates): free-flow 3-way expressway junction with sweeping loop & flyover.',
+  },
+  civ_interchange_stack: {
+    id: 'civ_interchange_stack',
+    label: 'Smart Stamp: 4-Level Stack Interchange',
+    shortLabel: 'Stack 5×5',
+    icon: '🛣️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 48,
+    goldCost: 60,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III 5×5 4-Level Stack Interchange (R rotates): ultra-high-capacity 4-way expressway flyovers with zero weaving.',
+  },
+  civ_avenue_tram_corridor: {
+    id: 'civ_avenue_tram_corridor',
+    label: 'Smart Stamp: Avenue + Center Tramway',
+    shortLabel: 'Ave+Tram',
+    icon: '🚋',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 16,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Avenue with center-median tramway (R rotates 6×1 stamp, or drag a corridor to auto-place center tram stops).',
+  },
+  civ_steel_mill: {
+    id: 'civ_steel_mill',
+    label: 'Decree: Steel Mill',
+    shortLabel: 'Steel Mill',
+    icon: '⚒️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 18,
+    goldCost: 24,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 2×2 Steel Mill: turns Iron Ore or Port Imports into Steel Alloys for Auto Plants & export contracts.',
+  },
+  civ_semiconductor_fab: {
+    id: 'civ_semiconductor_fab',
+    label: 'Decree: Semiconductor Fab',
+    shortLabel: 'Chip Fab',
+    icon: '💠',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 20,
+    goldCost: 34,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III 2×2 Clean-Tech Semiconductor Fab: zero-smog wafer plant supplying Tech & Export Contracts.',
+  },
+  // [/feat-city-gameplay-infra]
 
   level_terrain: {
     id: 'level_terrain',

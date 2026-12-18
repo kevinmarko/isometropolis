@@ -704,6 +704,7 @@ export class PedestrianManager {
           this.addShopfrontIdlers(tiles, t, x, y, R, candidates);
           this.addVenueQueues(tiles, t, x, y, R, queue);
         } else if (st === 'pedestrian_street') {
+          const pStyle = t.plazaStyle ?? 'cobble_plaza';
           for (let k = 0; k < 2; k++) {
             const off = k === 0 ? -0.09 : 0.09;
             const speed = 0.26 + R(10 + k) * 0.14;
@@ -720,7 +721,66 @@ export class PedestrianManager {
               })
             );
           }
-          if (R(50) < 0.3) this.pushChatPair(x + 0.3 + R(51) * 0.4, y + 0.5 + (R(52) < 0.5 ? -0.2 : 0.2), 0, true, R, candidates);
+          // Evening Night Market & Café Promenade crowd boost
+          if (pStyle === 'night_market_street' || pStyle === 'cafe_promenade') {
+            const extraEvening = pStyle === 'night_market_street' ? 3 : 2;
+            for (let k = 0; k < extraEvening; k++) {
+              const speed = 0.22 + R(60 + k) * 0.12;
+              queue.push(
+                walkerFrom(
+                  makePerson('pedestrian', (s) => R(120 + k * 14 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BAG], R(135 + k))),
+                  'plaza_line',
+                  {
+                    ax: x + 0.2 + (k % 2) * 0.6,
+                    az: y + 0.2 + Math.floor(k / 2) * 0.4,
+                    bx: x + 0.8 - (k % 2) * 0.6,
+                    bz: y + 0.78 - Math.floor(k / 2) * 0.35,
+                    speed,
+                    phase: R(140 + k) * 0.75,
+                    isRoadSurface: true,
+                    nightOnly: true,
+                    cadence: cadenceFor(speed, 1),
+                  }
+                )
+              );
+            }
+          }
+          // Deterministic Street Performers + semicircle of spectators
+          if (R(85) < (pStyle === 'night_market_street' ? 0.52 : 0.32) && !t.hasSubwayStation && !t.manualStopKind) {
+            const pxCenter = x + 0.5;
+            const pzCenter = y + 0.52;
+            candidates.push(
+              walkerFrom(makePerson('pedestrian', (s) => R(180 + s), LOOK_HAT), 'park_orbit', {
+                ax: pxCenter,
+                az: pzCenter,
+                radius: 0.045,
+                speed: 0.22,
+                phase: R(185),
+                isRoadSurface: true,
+                cadence: 1.5,
+              })
+            );
+            for (let sp = 0; sp < 3; sp++) {
+              const ang = -Math.PI * 0.75 + sp * (Math.PI * 0.55) + R(190 + sp) * 0.25;
+              const sr = 0.17 + R(195 + sp) * 0.04;
+              candidates.push(
+                walkerFrom(
+                  makePerson('pedestrian', (s) => R(210 + sp * 12 + s), pickFrom([LOOK_CASUAL, LOOK_BAG], R(225 + sp))),
+                  'idle',
+                  {
+                    ax: pxCenter + Math.cos(ang) * sr,
+                    az: pzCenter + Math.sin(ang) * sr,
+                    isRoadSurface: true,
+                    phase: R(230 + sp),
+                    dirX: -Math.cos(ang),
+                    dirZ: -Math.sin(ang),
+                  }
+                )
+              );
+            }
+          } else if (R(50) < 0.3) {
+            this.pushChatPair(x + 0.3 + R(51) * 0.4, y + 0.5 + (R(52) < 0.5 ? -0.2 : 0.2), 0, true, R, candidates);
+          }
         } else if (
           (st === 'park' ||
             st === 'campsite' ||

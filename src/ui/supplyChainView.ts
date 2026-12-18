@@ -8,12 +8,20 @@
  */
 import type {
   BusinessEcosystemReport,
+  Civilization,
   DistrictSupplyStatus,
   SpatialSupplyChainReport,
   SupplyProblem,
   SupplyProblemCause,
 } from '../types.ts';
 import { COMMODITY_META } from '../sim/businessEcosystem.ts';
+import {
+  PORT_IMPORT_CHANNEL_META,
+  SUPPLY_CHAINS,
+  SUPPLY_CHAIN_ORDER,
+  ensureCivSupplyEconomy,
+  type PortImportChannel,
+} from '../sim/exportContracts.ts';
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -121,7 +129,51 @@ function ecosystemHtml(eco: BusinessEcosystemReport): string {
     <div class="supply-grid">${flowCells}</div>`;
 }
 
-export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEcosystemReport): string {
+function contractsAndImportsHtml(civ: Civilization): string {
+  const { portImports, exportContracts, supplyProfits } = ensureCivSupplyEconomy(civ);
+  const channels: PortImportChannel[] = ['grain', 'timber', 'ore', 'silicon'];
+  const importBtns = channels
+    .map((ch) => {
+      const m = PORT_IMPORT_CHANNEL_META[ch];
+      const on = Boolean(portImports[ch]);
+      return `<button type="button" class="mini-btn" data-port-import="${ch}" aria-pressed="${on}" title="Import ${esc(m.label)} through active Seaport / Cargo Quay (−${m.tariffPerTick}🪙/t tariff)">${m.icon} ${esc(m.label)} ${on ? 'ON' : 'OFF'}</button>`;
+    })
+    .join('');
+
+  const profitChips = SUPPLY_CHAIN_ORDER.map((id) => {
+    const def = SUPPLY_CHAINS[id];
+    const amt = supplyProfits[id] ?? 0;
+    return `<div class="supply-cell"><span class="supply-cell-n">${def.icon} ${esc(def.label)}</span> <strong>+${amt.toFixed(1)}🪙</strong></div>`;
+  }).join('');
+
+  const contractCards = exportContracts
+    .map((c) => {
+      const pct = c.targetUnits > 0 ? Math.min(100, Math.round((c.deliveredUnits / c.targetUnits) * 100)) : 0;
+      const meta = COMMODITY_META[c.commodity];
+      const actionBtn =
+        c.status === 'available'
+          ? `<button type="button" class="mini-btn" data-accept-contract="${esc(c.id)}">Accept (+${c.rewardGold}🪙)</button>`
+          : c.status === 'active'
+            ? `<button type="button" class="mini-btn" data-cancel-contract="${esc(c.id)}">Cancel</button>`
+            : `<span class="supply-badge supply-ok">Completed +${c.rewardGold}🪙</span>`;
+      return `<div class="regional-card${c.status === 'active' ? ' supply-info-card' : ''}" data-contract-id="${esc(c.id)}">
+        <div class="supply-district-head"><strong>${meta.icon} ${esc(c.title)}</strong>${actionBtn}</div>
+        <div class="insp-k">Deliver ${c.deliveredUnits}/${c.targetUnits} ${esc(meta.shortLabel)} (${pct}%) · Reward <strong>+${c.rewardGold}🪙</strong></div>
+      </div>`;
+    })
+    .join('');
+
+  return `<div class="slider-header" style="margin-top:12px;">
+      <h4>🚛 Specialized Industry Profits, Port Imports &amp; Export Contracts</h4>
+      <span class="insp-k">Deliveries <strong>${supplyProfits.totalDeliveredCount}</strong> · Exports <strong>+${supplyProfits.exportEarnings.toFixed(1)}🪙</strong> · Tariffs <strong>−${supplyProfits.importSpend.toFixed(1)}🪙</strong></span>
+    </div>
+    <div class="supply-grid">${profitChips}</div>
+    <div class="slider-header" style="margin-top:8px;"><span>⚓ Seaport Raw Imports</span><span class="insp-k">Feeds factories when local extractors are scarce</span></div>
+    <div class="hud-toolbar" style="flex-wrap:wrap;gap:6px;margin:6px 0;">${importBtns}</div>
+    <div class="regional-grid">${contractCards}</div>`;
+}
+
+export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEcosystemReport, civ?: Civilization): string {
   const problems = sp.problems ?? [];
   const ok = sp.stockoutBuildingCount === 0 && problems.length === 0;
   const headCls = ok ? 'supply-headline supply-headline-ok' : 'supply-headline supply-headline-bad';
@@ -136,6 +188,7 @@ export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEc
       ? `<div class="regional-grid supply-districts">${sp.districtStatuses.map(districtHtml).join('')}</div>`
       : '<p class="city-subhint">Paint Named Districts (🗺️ District+) to see supply status for each neighborhood.</p>';
   const ecoBlock = eco ? ecosystemHtml(eco) : '';
+  const contractsBlock = civ ? contractsAndImportsHtml(civ) : '';
   return `<div class="slider-header">
       <h3>📦 Spatial Supply Chain: are my shops stocked?</h3>
       <span class="insp-k">Supply score <strong>×${sp.spatialSupplyMult.toFixed(2)}</strong></span>
@@ -144,5 +197,6 @@ export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEc
     ${problemBlock}
     ${pipelineHtml(sp)}
     ${ecoBlock}
+    ${contractsBlock}
     ${districts}`;
 }

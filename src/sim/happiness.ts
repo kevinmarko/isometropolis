@@ -510,6 +510,29 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   needs.push(venueNeed('fun', civ, fun, fx.funBonus, funSpot, fx.at));
   applyDistrictIdentityMood(ctx, civ, needs); // [feat-district-identity]
 
+  // Car-free pedestrian plazas & night market streets boost walkability (green) & lively street fun
+  let plazaWalkScore = 0;
+  let nightMarketFun = 0;
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.ownerCivId === civ.id && t.structure === 'pedestrian_street' && t.buildProgress >= 80) {
+        plazaWalkScore += t.plazaStyle === 'cafe_promenade' ? 1.5 : 1.0;
+        if (t.plazaStyle === 'night_market_street') nightMarketFun += 1.5;
+        else if (t.plazaStyle === 'cafe_promenade') nightMarketFun += 0.8;
+      }
+    }
+  }
+  if (plazaWalkScore > 0) {
+    const greenNeed = needs.find((n) => n.id === 'green');
+    if (greenNeed) greenNeed.score = round(clamp(greenNeed.score + Math.min(8, plazaWalkScore), 0, 100));
+    const funNeed = needs.find((n) => n.id === 'fun');
+    if (funNeed && nightMarketFun > 0) {
+      funNeed.score = round(clamp(funNeed.score + Math.min(8, nightMarketFun), 0, 100));
+    }
+  }
+
   if (isChosen) {
     // Name a spot for the other wants too: the busiest housing area is where any of them lands first.
     let generic: { x: number; y: number } | undefined;

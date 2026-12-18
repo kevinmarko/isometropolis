@@ -63,7 +63,9 @@ export type BusinessStructureType =
   | 'data_center'
   | 'logistics_hub'
   | 'pharma_lab'
-  | 'auto_plant';
+  | 'auto_plant'
+  | 'steel_mill'
+  | 'semiconductor_fab';
 
 /** Emits a steady warm mill/flagship clock dial without neon-band flicker (`e = 2.86` when lit). */
 function steadyClockDial(
@@ -2555,6 +2557,103 @@ function buildAutoPlant(lot: Lot): void {
   });
 }
 
+/**
+ * 18. Steel Mill & Rolling Works (`steel_mill`): Heavy industrial rolling hall, twin
+ * blast furnace towers, cowper hot-blast stoves, slag crane bay, and molten furnace glow.
+ */
+function buildSteelMill(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
+  const boarded = abandoned || damaged || scorched;
+  const activeLit = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+
+  const y0 = 0.008;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6b6e72')), 0, y0);
+  const millSteel = wc(rgb('#535b64'));
+  const roofCol = wc(rgb('#3b424a'));
+  const rustTrim = wc(rgb('#b85228'));
+
+  // Main long-span rolling mill shed + stepped clerestory monitor
+  const hallH = FLOOR_H * 2.2;
+  f.rbox(f.b.s, -hu + 0.08, -hv * 0.12, hu * 0.35, hv * 0.52, y0, hallH, millSteel, { top: roofCol });
+  f.rbox(f.b.s, -hu + 0.14, hv * 0.05, hu * 0.28, hv * 0.32, y0 + hallH, 0.06, rustTrim, { top: roofCol });
+  if (activeLit > 0) {
+    f.box(f.b.e, -hu * 0.3, y0 + hallH + 0.025, hv * 0.18, hu * 0.65, 0.02, 0.01, rgb('#ff9f43'), { e: 0.35 });
+  }
+
+  // Twin blast furnace towers & cowper stove domes on East yard
+  const bx = hu * 0.58;
+  for (const [bz, fh] of [
+    [-hv * 0.36, 0.38],
+    [hv * 0.18, 0.3],
+  ] as const) {
+    f.cyl(f.b.m, bx, y0, bz, 0.12, fh, rustTrim, 10);
+    f.cyl(f.b.m, bx, y0 + fh, bz, 0.08, 0.06, millSteel, 8);
+    f.cyl(f.b.s, bx - 0.12, y0, bz + 0.06, 0.05, fh * 0.72, millSteel, 8);
+    if (activeLit > 0) {
+      f.box(f.b.e, bx, y0 + 0.05, bz + 0.122, 0.08, 0.04, 0.01, rgb('#ff6b2c'), { e: 2.6 });
+    }
+  }
+  chimneyStack(f, -hu * 0.74, -hv * 0.54, y0, 0.36, rustTrim, 0.052, !boarded && activeLit > 0);
+
+  detail(f, () => {
+    // Coiled steel rolls & iron ore bunkers staged outside
+    for (let k = -1; k <= 1; k++) {
+      f.cyl(f.b.m, -hu * 0.45 + k * 0.16, y0, hv * 0.72, 0.042, 0.06, wc(rgb('#cbd5e1')), 8);
+    }
+    cargoCrates(f, hu * 0.5, hv * 0.68, y0, 1, { count: 3 });
+    lampPost(f, -hu * 0.8, hv * 0.8, y0, 0.12, activeLit > 0);
+  });
+}
+
+/**
+ * 19. Semiconductor Cleanroom Fab (`semiconductor_fab`): Zero-smog ultra-clean white &
+ * cyan-glazed wafer fabrication campus with rooftop HEPA filtration pods & solar arrays.
+ */
+function buildSemiconductorFab(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
+  const boarded = abandoned || damaged || scorched;
+  const activeLit = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+
+  const y0 = 0.008;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#cbd5e1')), 0, y0);
+  const cleanWhite = wc(rgb('#f1f5f9'));
+  const cyanAccent = wc(rgb('#06b6d4'));
+  const glass = wc(rgb('#38bdf8'));
+  const darkMetal = wc(rgb('#334155'));
+
+  // Main ISO cleanroom fabrication block
+  const fabH = FLOOR_H * 1.9;
+  f.rbox(f.b.s, -hu * 0.82, -hv * 0.72, hu * 0.82, hv * 0.38, y0, fabH, cleanWhite, { top: wc(rgb('#e2e8f0')) });
+  // Signature glowing cyan cleanroom band + frosted glass curtain vestibule
+  f.rbox(f.b.s, -hu * 0.84, -hv * 0.74, hu * 0.84, hv * 0.4, y0 + fabH - 0.04, 0.036, darkMetal);
+  if (activeLit > 0) {
+    f.box(f.b.e, 0, y0 + fabH - 0.022, hv * 0.405, hu * 1.56, 0.02, 0.008, cyanAccent, { e: 2.62 });
+  }
+  f.rbox(f.b.g, -hu * 0.54, hv * 0.38, hu * 0.14, hv * 0.66, y0, FLOOR_H * 1.35, glass, {
+    e: activeLit > 0 ? 0.22 : 0,
+  });
+
+  // Rooftop HEPA cleanroom air handlers & angled solar PV rows
+  hvac(f, -hu * 0.45, -hv * 0.35, y0 + fabH, 0.24, 0.18, 0.055, wc(rgb('#d8e0e6')));
+  hvac(f, -hu * 0.45, hv * 0.08, y0 + fabH, 0.22, 0.16, 0.05, wc(rgb('#d8e0e6')));
+  for (const rz of [-hv * 0.4, -hv * 0.05]) {
+    f.box(f.b.s, hu * 0.34, y0 + fabH + 0.02, rz, hu * 0.62, 0.016, 0.22, wc(rgb('#1e3a8a')));
+  }
+
+  detail(f, () => {
+    // Ultrapure nitrogen / wafer gas spheres on concrete pad + sleek EVs
+    f.cyl(f.b.m, hu * 0.55, y0, hv * 0.6, 0.055, 0.14, cleanWhite, 10);
+    f.dome(f.b.m, hu * 0.55, y0 + 0.14, hv * 0.6, 0.055, cleanWhite, 10, 4, 0.7);
+    if (!boarded) {
+      car(f, -hu * 0.62, hv * 0.74, true, cyanAccent, y0);
+      lampPost(f, -hu * 0.76, hv * 0.8, y0, 0.11, activeLit > 0);
+      lampPost(f, hu * 0.76, hv * 0.8, y0, 0.11, activeLit > 0);
+    }
+  });
+}
+
 export const BUSINESS_BUILDERS: Record<BusinessStructureType, (lot: Lot) => void> = {
   bistro: buildBistro,
   grocer: buildGrocer,
@@ -2573,4 +2672,6 @@ export const BUSINESS_BUILDERS: Record<BusinessStructureType, (lot: Lot) => void
   logistics_hub: buildLogisticsHub,
   pharma_lab: buildPharmaLab,
   auto_plant: buildAutoPlant,
+  steel_mill: buildSteelMill,
+  semiconductor_fab: buildSemiconductorFab,
 };

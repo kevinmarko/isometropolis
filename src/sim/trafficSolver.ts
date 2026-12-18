@@ -163,7 +163,6 @@ function isDriveable(t: Tile | undefined): boolean {
     t.structure === 'highway_ramp' ||
     t.structure === 'highway_interchange' ||
     t.structure === 'gate' ||
-    t.structure === 'pedestrian_street' ||
     Boolean(t.elevatedDeck?.kind === 'highway') ||
     Boolean(t.tunnelTube?.kind === 'road')
   );
@@ -213,6 +212,7 @@ function emptyModeSplit(): Record<CommuteMode, number> {
     subway: 0,
     rail: 0,
     ferry: 0,
+    water_taxi: 0,
   };
 }
 
@@ -318,7 +318,6 @@ function isGroundRoad(t: Tile): boolean {
     t.structure === 'roundabout' ||
     t.structure === 'toll_booth' ||
     t.structure === 'gate' ||
-    t.structure === 'pedestrian_street' ||
     Boolean(t.tunnelTube?.kind === 'road')
   );
 }
@@ -3412,7 +3411,20 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         const vcRaw = Math.min(3, totalLoad / cap);
         VC_RATIO_BUF[idx] = vcRaw;
         const vcRatio = Number(vcRaw.toFixed(2));
-        const roundMult = t.structure === 'roundabout' ? 0.25 : getEffectiveRoadStyle(t) === 'one_way' ? 0.65 : 1.0;
+        const roundMult =
+          t.structure === 'highway_interchange'
+            ? t.elevatedDeck?.interchangeKind === 'stack'
+              ? 0.12
+              : t.elevatedDeck?.interchangeKind === 'trumpet'
+                ? 0.18
+                : t.elevatedDeck?.interchangeKind === 'diamond'
+                  ? 0.28
+                  : 0.2
+            : t.structure === 'roundabout'
+              ? 0.25
+              : getEffectiveRoadStyle(t) === 'one_way'
+                ? 0.65
+                : 1.0;
         const delaySec = vcRatio > 0.72 ? Math.round(Math.min(90, Math.pow(vcRatio - 0.55, 2) * 34 * roundMult)) : 0;
         t.bottleneckDelaySec = delaySec > 0 ? delaySec : undefined;
         if (delaySec >= 12) {

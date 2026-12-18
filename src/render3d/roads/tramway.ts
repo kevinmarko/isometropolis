@@ -28,11 +28,14 @@ import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 
 const TC = {
   bed: rgb('#5d6470'),
+  median: rgb('#9ea6b2'),
+  shelter: rgb('#2c5aa0'),
   rail: rgb('#c9d2dc'),
   wire: rgb('#2d3238'),
 };
 
-/** Lift of the tram bed and rail strips above the road surface. */
+/** Lift of the raised center avenue tramway median, track bed, and rails above road surface. */
+export const TRAM_MEDIAN_Y = 0.005;
 export const TRAM_BED_Y = 0.0062;
 export const TRAM_RAIL_Y = 0.0076;
 /** Cap on the extra curvature-proportional lift of interior tram track points. */
@@ -165,6 +168,17 @@ export function emitTramwayTile(ctx: ChunkBuildContext, tx: number, ty: number, 
       emitConformingTrackRibbon(gMetal, mesh, tiles, tx, ty, track, 0.012, TC.rail, TRAM_RAIL_Y, TRAM_GAUGE_HALF);
       emitConformingTrackRibbon(gMetal, mesh, tiles, tx, ty, track, 0.012, TC.rail, TRAM_RAIL_Y, -TRAM_GAUGE_HALF);
       nearOnly(gMetal, () => gMetal.ribbon(track, 0.006, TC.wire, TRAM_WIRE_H));
+    }
+    // Raised center-island tramway median & boarding shelter on Avenue + Center Tramway corridors
+    if (getEffectiveRoadStyle(t) === 'avenue_4lane') {
+      emitConformingTrackRibbon(gGround, mesh, tiles, tx, ty, centre, TRAM_TRACK_OFFSET * 2 + 0.08, TC.median, TRAM_MEDIAN_Y);
+      if (t.manualStopKind === 'tram') {
+        const mid = centre[Math.floor(centre.length / 2)];
+        const sy = yAt(mid[0], mid[2]) + TRAM_MEDIAN_Y;
+        ctx.batches.solid.box(mid[0], sy, mid[2], 0.055, 0.018, 0.055, TC.median);
+        ctx.batches.solid.box(mid[0], sy + 0.068, mid[2], 0.05, 0.012, 0.14, TC.shelter);
+        gMetal.box(mid[0], sy + 0.018, mid[2], 0.012, 0.05, 0.012, TC.wire);
+      }
     }
     // Span-wire poles sample pavement height at each kerb pole position rather than tile centre
   }

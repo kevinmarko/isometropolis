@@ -173,7 +173,8 @@ export function isStage1ExtractorOrPort(st: StructureType): boolean {
     st === 'lumber_camp' ||
     st === 'mine' ||
     st === 'dock' ||
-    st === 'cargo_seaport'
+    st === 'cargo_seaport' ||
+    st === 'cargo_quay'
   );
 }
 
@@ -190,12 +191,19 @@ export function isStage2TrueProcessor(st: StructureType): boolean {
     st === 'textile_plant' ||
     st === 'electronics_plant' ||
     st === 'pharma_lab' ||
-    st === 'auto_plant'
+    st === 'auto_plant' ||
+    st === 'steel_mill' ||
+    st === 'semiconductor_fab'
   );
 }
 
 export function isStage2LogisticsBuffer(st: StructureType): boolean {
-  return st === 'warehouse' || st === 'freight_depot' || st === 'logistics_hub';
+  return (
+    st === 'warehouse' ||
+    st === 'freight_depot' ||
+    st === 'logistics_hub' ||
+    st === 'rail_transfer_yard'
+  );
 }
 
 export function isStage2Processor(st: StructureType): boolean {
@@ -249,6 +257,8 @@ export function getTileCommodityKinds(t: Pick<Tile, 'structure' | 'resourceNode'
           : ['raw_stone', 'raw_ore'];
     case 'dock':
     case 'cargo_seaport':
+    case 'cargo_quay':
+    case 'rail_transfer_yard':
       return t.blockaded ? [] : ['grain_food', 'manufactured_goods'];
     case 'food_plant':
       return ['processed_food'];
@@ -260,8 +270,13 @@ export function getTileCommodityKinds(t: Pick<Tile, 'structure' | 'resourceNode'
       return ['apparel_goods', 'manufactured_goods'];
     case 'electronics_plant':
     case 'pharma_lab':
-    case 'auto_plant':
       return ['tech_goods', 'manufactured_goods'];
+    case 'auto_plant':
+      return ['automobiles', 'tech_goods', 'manufactured_goods'];
+    case 'steel_mill':
+      return ['steel_alloys', 'manufactured_goods'];
+    case 'semiconductor_fab':
+      return ['semiconductors', 'tech_goods'];
     case 'logistics_hub':
       return ['manufactured_goods', 'processed_food'];
     case 'workshop':
@@ -322,6 +337,8 @@ function isFreightRailTile(t: Tile | undefined, civId: number): boolean {
     t.structure === 'grand_central' ||
     t.structure === 'freight_depot' ||
     t.structure === 'cargo_seaport' ||
+    t.structure === 'cargo_quay' ||
+    t.structure === 'rail_transfer_yard' ||
     t.structure === 'transit_portal' ||
     t.elevatedDeck?.kind === 'el_rail' ||
     t.tunnelTube?.kind === 'rail' ||
@@ -333,6 +350,7 @@ function isRailTerminalStructure(st: StructureType): boolean {
   return (
     st === 'freight_depot' ||
     st === 'cargo_seaport' ||
+    st === 'rail_transfer_yard' ||
     st === 'train_station' ||
     st === 'grand_central' ||
     st === 'transit_portal'
@@ -351,6 +369,8 @@ function isMaritimeBargePassable(t: Tile | undefined, civId: number): boolean {
   if (
     (t.structure === 'dock' ||
       t.structure === 'cargo_seaport' ||
+      t.structure === 'cargo_quay' ||
+      t.structure === 'rail_transfer_yard' ||
       t.structure === 'poseidon_harbor') &&
     t.buildProgress >= 80 &&
     t.ownerCivId === civId
@@ -379,6 +399,8 @@ function isMaritimeTransferAnchor(t: Tile | undefined, civId: number): boolean {
     t.structure === 'canal' ||
     t.structure === 'dock' ||
     t.structure === 'cargo_seaport' ||
+    t.structure === 'cargo_quay' ||
+    t.structure === 'rail_transfer_yard' ||
     t.structure === 'poseidon_harbor'
   );
 }
@@ -701,16 +723,16 @@ class SupplyChainScratch {
 
     const st = t.structure;
     if (isStage1ExtractorOrPort(st)) {
-      if ((st === 'dock' || st === 'cargo_seaport') && t.blockaded) {
+      if ((st === 'dock' || st === 'cargo_seaport' || st === 'cargo_quay') && t.blockaded) {
         this.blockadedPorts.push(t);
       } else {
         this.extractors.push(t);
         this.allOwnedIndustrials.push(t);
-        if (st === 'cargo_seaport' && !t.blockaded) {
+        if ((st === 'cargo_seaport' || st === 'cargo_quay') && !t.blockaded) {
           this.activeSeaportHubCount++;
         }
       }
-      if ((st === 'dock' || st === 'cargo_seaport') && !t.blockaded) {
+      if ((st === 'dock' || st === 'cargo_seaport' || st === 'cargo_quay') && !t.blockaded) {
         this.maritimeEndpointCount++;
         this.markBargeRing(t);
       }

@@ -69,6 +69,7 @@ import {
   OVERLAY_DEFS,
   ROAD_STYLE_DEFS,
   PARK_STYLE_DEFS,
+  PLAZA_STYLE_DEFS,
   ROAD_STYLE_ORDER,
   STRUCTURE_DEFS,
   TOOL_DEFS,
@@ -78,6 +79,7 @@ import {
   MAX_ERA,
 } from './sim/constants.ts';
 import { WorldState } from './sim/engine.ts';
+import { isRoadStampTool, previewRoadStamp } from './sim/roadStamps.ts';
 import { bridgeKindProblem } from './sim/roadPlanner.ts';
 import { createShowcaseMetropolis } from './sim/showcaseCity.ts';
 import { isUnitGarrisoned } from './sim/units.ts';
@@ -96,6 +98,7 @@ import {
   OverlayMode,
   RoadAutoZoneChoice,
   ParkStyle,
+  PlazaStyle,
   CasinoTheme,
   DistrictSpecialization,
   DistrictArchTheme,
@@ -1866,6 +1869,9 @@ function updatePreview(): void {
     return;
   }
   // [/feat-blueprints]
+  if (!isRoadStampTool(activeTool)) {
+    blueprintGhostInput = null;
+  }
   if (activeCustomCoasterStamp) {
     currentCorridorPlan = null;
     if (!hoverTile) {
@@ -1952,6 +1958,7 @@ function updatePreview(): void {
     previewLabel = '';
     previewDetails = null;
     currentCorridorPlan = null;
+    blueprintGhostInput = null;
     return;
   }
   const start = isPlacingDrag && dragStartTile ? dragStartTile : hoverTile;
@@ -2018,6 +2025,26 @@ function updatePreview(): void {
   previewDetails = res;
   previewCostFaith = res.totalFaith;
   previewLabel = res.label;
+  if (isRoadStampTool(activeTool)) {
+    const sp = previewRoadStamp(state, activeTool, previewTiles, state.activeDecreeRotation);
+    const tilesOut: GhostInput['tiles'] = [];
+    const validSet = new Set(sp.validCoords.map((c) => `${c.x},${c.y}`));
+    let minX = MAP_SIZE;
+    let minY = MAP_SIZE;
+    let maxX = -1;
+    let maxY = -1;
+    for (const c of sp.coords) {
+      if (c.x < minX) minX = c.x;
+      if (c.y < minY) minY = c.y;
+      if (c.x > maxX) maxX = c.x;
+      if (c.y > maxY) maxY = c.y;
+      tilesOut.push({ x: c.x, y: c.y, state: validSet.has(`${c.x},${c.y}`) ? 'ok' : 'blocked' });
+    }
+    blueprintGhostInput =
+      maxX >= minX
+        ? { tiles: tilesOut, outline: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } }
+        : null;
+  }
   syncRotateLabel();
 }
 
@@ -2878,6 +2905,32 @@ document.getElementById('park-style-toolbar')!.addEventListener('click', (e) => 
   hud.syncParkStyleSelection(style);
   updatePreview();
   hud.announce(`Park style set to ${PARK_STYLE_DEFS[style].label}`);
+  sound.playClick();
+});
+
+document.getElementById('plaza-style-toolbar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-plaza-style]');
+  const style = btn?.dataset.plazaStyle as PlazaStyle | undefined;
+  if (!style || !(style in PLAZA_STYLE_DEFS)) return;
+  state.setPlazaStyle(style);
+  if (activeTool !== 'civ_plaza') selectTool('civ_plaza');
+  else hud.syncToolSelection(activeTool, state);
+  hud.syncPlazaStyleSelection(style, state.activePlazaBrushSize);
+  updatePreview();
+  hud.announce(`Plaza style set to ${PLAZA_STYLE_DEFS[style].label}`);
+  sound.playClick();
+});
+
+document.getElementById('plaza-brush-toolbar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-plaza-brush]');
+  const sz = Number(btn?.dataset.plazaBrush);
+  if (sz !== 1 && sz !== 2 && sz !== 3) return;
+  state.setPlazaBrushSize(sz);
+  if (activeTool !== 'civ_plaza') selectTool('civ_plaza');
+  else hud.syncToolSelection(activeTool, state);
+  hud.syncPlazaStyleSelection(state.activePlazaStyle, sz);
+  updatePreview();
+  hud.announce(`Plaza brush set to ${sz}×${sz}`);
   sound.playClick();
 });
 

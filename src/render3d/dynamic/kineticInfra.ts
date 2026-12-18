@@ -31,7 +31,7 @@ import { MAP_SIZE, type DistrictArchTheme, type StructureType, type Tile, type W
 import { getTerrainMeshCache } from '../../render/sprites.ts';
 import { tileStyleEra } from '../../render/styleEra.ts';
 import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
-import { hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
+import { WATER_Y, hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { getNightUniform, getTimeUniform, patchSideShade } from '../materials3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { getBridgeDeckHeightWithInfo, getBridgeSpanInfo, type BridgeSpanInfo } from '../roads/splines.ts';
@@ -72,6 +72,7 @@ export const KINETIC_INFRA_CFG = {
   drawbridgePostCap: 256,
   fountainJetCap: 3072,
   fountainRippleCap: 512,
+  floodDamGateCap: 64,
   /** Minimum seconds between full-map rescans of the same world (see `LIVING_WORLD_RESCAN`). */
   rescanSec: 2.5,
   drawbridgeSlewRate: 0.42,
@@ -313,7 +314,10 @@ const KINETIC_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'farm',
   'cargo_seaport',
   'quay',
+  'gantry_crane',
+  'rail_transfer_yard',
   'titan_foundry',
+  'flood_dam',
   ...FOUNTAIN_STRUCTURES,
 ]);
 
@@ -1252,6 +1256,12 @@ interface CachedDrawbridgeLeafTile {
   leafKeys: number[];
 }
 
+interface CachedFloodDam {
+  tx: number;
+  ty: number;
+  frame: RideLotFrame;
+}
+
 interface CachedFountain {
   tx: number;
   ty: number;
@@ -1534,15 +1544,20 @@ export class KineticInfra3D {
   private readonly drawbridgePostPool: KinInstPool;
   private readonly fountainJetPool: KinInstPool;
   private readonly fountainRipplePool: KinInstPool;
+  private readonly floodDamGatePool: KinInstPool;
   private readonly allPools: KinInstPool[];
 
   private turbines: CachedTurbine[] = [];
   private windmills: CachedWindmill[] = [];
   private seaportCranes: CachedSeaportCrane[] = [];
+  private modularGantryCranes: CachedSeaportCrane[] = [];
+  private railYardCranes: CachedSeaportCrane[] = [];
   private quayCranes: CachedQuayCrane[] = [];
   private foundryCranes: CachedFoundryCrane[] = [];
   private drawbridges: CachedDrawbridgeLeafTile[] = [];
   private fountains: CachedFountain[] = [];
+  private floodDams: CachedFloodDam[] = [];
+  private floodGateClosed = 0;
 
   /** Smooth persistent rotor angles keyed by `ty * MAP_SIZE + tx` (prevents jumps on wind gusts). */
   private readonly turbineAngle = new Map<number, number>();
@@ -1705,6 +1720,15 @@ export class KineticInfra3D {
       KINETIC_INFRA_CFG.fountainRippleCap,
       { alpha: true, shadows: false }
     );
+    const damGateGeo = new THREE.BoxGeometry(0.6, 0.14, 0.045);
+    damGateGeo.translate(0, 0.07, 0);
+    this.floodDamGatePool = createKinInstPool(
+      this.group,
+      'kin-flood-dam-gates',
+      damGateGeo,
+      this.metalMat,
+      KINETIC_INFRA_CFG.floodDamGateCap
+    );
 
     this.allPools = [
       this.turbine3Pool,
@@ -1723,6 +1747,7 @@ export class KineticInfra3D {
       this.drawbridgePostPool,
       this.fountainJetPool,
       this.fountainRipplePool,
+      this.floodDamGatePool,
     ];
   }
 
@@ -1827,10 +1852,13 @@ export class KineticInfra3D {
     const turbines: CachedTurbine[] = [];
     const windmills: CachedWindmill[] = [];
     const seaportCranes: CachedSeaportCrane[] = [];
+    const modularGantryCranes: CachedSeaportCrane[] = [];
+    const railYardCranes: CachedSeaportCrane[] = [];
     const quayCranes: CachedQuayCrane[] = [];
     const foundryCranes: CachedFoundryCrane[] = [];
     const drawbridges: CachedDrawbridgeLeafTile[] = [];
     const fountains: CachedFountain[] = [];
+    const floodDams: CachedFloodDam[] = [];
 
     const activeTurbineKeys = new Set<number>();
     const activeWindmillKeys = new Set<number>();
@@ -1930,6 +1958,12 @@ export class KineticInfra3D {
           continue;
         }
 
+        if (st === 'flood_dam') {
+          const fr = resolveRideLotFrame(tiles, t, tx, ty);
+          floodDams.push({ tx, ty, frame: fr });
+          continue;
+        }
+
         // 1A. Wind Turbines
         if (st === 'wind_turbine') {
           const fr = resolveRideLotFrame(tiles, t, tx, ty);
@@ -1992,6 +2026,46 @@ export class KineticInfra3D {
             { tx, ty, frame: fr, cu: -fr.hu * 0.42, craneIdx: 0, phase0: basePhase },
             { tx, ty, frame: fr, cu: fr.hu * 0.42, craneIdx: 1, phase0: (basePhase + 0.42) % 1 }
           );
+          continue;
+        }
+
+        // 2A-mod. Modular Ship-to-Shore Gantry Crane (1x1)
+        if (st === 'gantry_crane') {
+          const baseFr = resolveRideLotFrame(tiles, t, tx, ty);
+          const waterWorld = waterWorldSides(tiles, tx, ty, 1, 1);
+          const waterIdx = waterWorld.findIndex(Boolean);
+          const rot =
+            t.buildingRot !== undefined
+              ? ((t.buildingRot % 4) + 4) % 4
+              : waterIdx >= 0
+                ? waterIdx
+                : baseFr.rot;
+          const fr = frameWithRot(tx, ty, 1, 1, tileBaseY(t), rot);
+          modularGantryCranes.push({
+            tx,
+            ty,
+            frame: fr,
+            cu: 0,
+            craneIdx: 0,
+            phase0: hash01(tx, ty, 737),
+          });
+          continue;
+        }
+
+        // 2A-rmg. Intermodal Rail-Transfer Yard Overhead RMG Crane (2x2)
+        if (st === 'rail_transfer_yard') {
+          const sz = getMultiTileSize(t);
+          const baseFr = resolveRideLotFrame(tiles, t, tx, ty);
+          const rot = baseFr.hu < baseFr.hv ? (baseFr.rot + 1) % 4 : baseFr.rot;
+          const fr = frameWithRot(tx, ty, sz.w, sz.h, tileBaseY(t), rot);
+          railYardCranes.push({
+            tx,
+            ty,
+            frame: fr,
+            cu: 0,
+            craneIdx: 0,
+            phase0: hash01(tx, ty, 739),
+          });
           continue;
         }
 
@@ -2171,10 +2245,13 @@ export class KineticInfra3D {
     this.turbines = turbines;
     this.windmills = windmills;
     this.seaportCranes = seaportCranes;
+    this.modularGantryCranes = modularGantryCranes;
+    this.railYardCranes = railYardCranes;
     this.quayCranes = quayCranes;
     this.foundryCranes = foundryCranes;
     this.drawbridges = drawbridges;
     this.fountains = fountains;
+    this.floodDams = floodDams;
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -2389,6 +2466,134 @@ export class KineticInfra3D {
             0.068,
             0.196
           );
+          this.emitInstance(this.containerPool, this._mat, !inactive, CONTAINER_HEX[colIdx]);
+        }
+      }
+
+      // 2A-mod. Modular Seaport Ship-to-Shore Gantry Cranes (accelerated loading when cargo_ship berths)
+      const berthedShips: Array<{ x: number; y: number }> = [];
+      for (let ui = 0; ui < state.units.length; ui++) {
+        const u = state.units[ui];
+        if (u.role === 'cargo_ship' && u.hp > 0 && (u.berthTimer ?? 0) > 0) {
+          berthedShips.push({ x: u.x, y: u.y });
+        }
+      }
+      for (let i = 0; i < this.modularGantryCranes.length; i++) {
+        const cr = this.modularGantryCranes[i];
+        const fr = cr.frame;
+        const dx = fr.cx - targetX;
+        const dz = fr.cz - targetZ;
+        if (dx * dx + dz * dz > cull2) continue;
+
+        const t = tiles[cr.ty]?.[cr.tx];
+        if (!t || t.structure !== 'gantry_crane') continue;
+        const inactive = isTileBoarded(t) || Boolean(t.blockaded) || isTileUnpowered(t);
+        let shipBerthedNear = false;
+        for (let bi = 0; bi < berthedShips.length; bi++) {
+          const bs = berthedShips[bi];
+          if (Math.hypot(bs.x - (cr.tx + 0.5), bs.y - (cr.ty + 0.5)) <= 3.5) {
+            shipBerthedNear = true;
+            break;
+          }
+        }
+        const trolleyTopY = 0.62;
+        const trolleyBotY = 0.585;
+        const vBerth = 0.78;
+        const vQuay = -0.32;
+        const periodSec = shipBerthedNear ? 8.5 : 15.0;
+        const cycleTime = safeTime / periodSec + cr.phase0;
+        const cycleIdx = Math.floor(cycleTime);
+
+        let vPos: number;
+        let spreaderY: number;
+        let hasContainer: boolean;
+        let sway: number;
+        if (inactive) {
+          vPos = 0.12;
+          spreaderY = 0.42;
+          hasContainer = false;
+          sway = 0;
+        } else {
+          const ev = evaluateGantryCycle(this._gantry, cycleTime, vBerth, vQuay, 0.44, 0.06, 0.085);
+          vPos = ev.v;
+          spreaderY = ev.spreaderY;
+          hasContainer = ev.hasContainer;
+          sway = ev.sway;
+        }
+
+        this.toWorld(fr, cr.cu, trolleyTopY, vPos);
+        const txW = this._wx, tyW = this._wy, tzW = this._wz;
+        this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, txW, tyW, tzW, 0.74, 0.85, 0.74);
+        this.emitInstance(this.gantryTrolleyPool, this._mat, !inactive, '#e05b28');
+
+        if (!inactive && nightFactor > 0.2 && emitter) {
+          emitter.emitLight(txW, tyW - 0.045, tzW, 1.0, 0.84, 0.56, shipBerthedNear ? 0.2 : 0.12);
+        }
+
+        const swayV = vPos + sway;
+        const cableTopY = fr.y0 + trolleyBotY;
+        const cableBotY = fr.y0 + spreaderY + 0.018;
+        this.toWorld(fr, cr.cu - 0.02, 0, swayV);
+        const cLx = this._wx, cLz = this._wz;
+        this.toWorld(fr, cr.cu + 0.02, 0, swayV);
+        const cRx = this._wx, cRz = this._wz;
+        this.emitCable(cLx, cableBotY, cableTopY, cLz);
+        this.emitCable(cRx, cableBotY, cableTopY, cRz);
+
+        this.toWorld(fr, cr.cu, spreaderY, swayV);
+        const sxW = this._wx, syW = this._wy, szW = this._wz;
+        this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, sxW, syW, szW, 0.58, 0.82, 0.78);
+        this.emitInstance(this.craneSpreaderPool, this._mat, !inactive, '#e8b228');
+
+        if (hasContainer) {
+          const colIdx = Math.abs(cycleIdx * 5 + cr.tx * 7 + cr.ty * 11) % CONTAINER_HEX.length;
+          this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, sxW, syW + 0.002, szW, 0.06, 0.056, 0.16);
+          this.emitInstance(this.containerPool, this._mat, !inactive, CONTAINER_HEX[colIdx]);
+        }
+      }
+
+      // 2A-rmg. Intermodal Rail-Transfer Yard RMG Shuttle
+      for (let i = 0; i < this.railYardCranes.length; i++) {
+        const rc = this.railYardCranes[i];
+        const fr = rc.frame;
+        const dx = fr.cx - targetX;
+        const dz = fr.cz - targetZ;
+        if (dx * dx + dz * dz > cull2) continue;
+
+        const t = tiles[rc.ty]?.[rc.tx];
+        if (!t || t.structure !== 'rail_transfer_yard') continue;
+        const inactive = isTileBoarded(t) || Boolean(t.blockaded) || isTileUnpowered(t);
+        const bridgeU = inactive ? 0 : Math.sin(safeTime * 0.45 + rc.phase0 * 6.283) * 0.34;
+        const vRail = -0.34;
+        const vStack = 0.28;
+        const cycleTime = safeTime / 11.0 + rc.phase0;
+        const cycleIdx = Math.floor(cycleTime);
+        const ev = evaluateGantryCycle(this._gantry, cycleTime, vRail, vStack, 0.34, 0.09, 0.055);
+        const vPos = inactive ? -0.05 : ev.v;
+        const spreaderY = inactive ? 0.32 : ev.spreaderY;
+        const hasContainer = !inactive && ev.hasContainer;
+
+        this.toWorld(fr, bridgeU, 0.43, vPos);
+        this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, this._wx, this._wy, this._wz, 0.68, 0.8, 0.68);
+        this.emitInstance(this.gantryTrolleyPool, this._mat, !inactive, '#1d5ca8');
+
+        const cableTopY = fr.y0 + 0.405;
+        const cableBotY = fr.y0 + spreaderY + 0.018;
+        this.toWorld(fr, bridgeU - 0.02, 0, vPos);
+        const cLx = this._wx, cLz = this._wz;
+        this.toWorld(fr, bridgeU + 0.02, 0, vPos);
+        const cRx = this._wx, cRz = this._wz;
+        this.emitCable(cLx, cableBotY, cableTopY, cLz);
+        this.emitCable(cRx, cableBotY, cableTopY, cRz);
+
+        this.toWorld(fr, bridgeU, spreaderY, vPos);
+        const sxW = this._wx, syW = this._wy, szW = this._wz;
+        this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, sxW, syW, szW, 0.56, 0.78, 0.74);
+        this.emitInstance(this.craneSpreaderPool, this._mat, !inactive, '#e8b228');
+
+        if (hasContainer) {
+          const colIdx = Math.abs(cycleIdx * 7 + rc.tx * 3 + rc.ty * 9) % CONTAINER_HEX.length;
+          this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, sxW, syW + 0.002, szW, 0.16, 0.056, 0.068);
           this.emitInstance(this.containerPool, this._mat, !inactive, CONTAINER_HEX[colIdx]);
         }
       }
@@ -2835,6 +3040,34 @@ export class KineticInfra3D {
       }
     }
 
+    // Storm-closing radial floodgates on Delta Flood Dams
+    if (cullR > 0 && this.floodDams.length > 0) {
+      const cull2 = (cullR + 4) * (cullR + 4);
+      const tiles = state.tiles;
+      const stormActive = Boolean(
+        state.weather?.some((w) => (w.type === 'storm' || w.type === 'tornado') && w.duration > 0)
+      );
+      const goal = stormActive ? 1 : 0;
+      if (effDt > 0) {
+        this.floodGateClosed += (goal - this.floodGateClosed) * Math.min(1, effDt * 2.2);
+      } else {
+        this.floodGateClosed = goal;
+      }
+      for (let i = 0; i < this.floodDams.length; i++) {
+        const fd = this.floodDams[i];
+        const fr = fd.frame;
+        const dx = fr.cx - targetX;
+        const dz = fr.cz - targetZ;
+        if (dx * dx + dz * dz > cull2) continue;
+        const t = tiles[fd.ty]?.[fd.tx];
+        if (!t || t.structure !== 'flood_dam') continue;
+        const baseY = Math.min(fr.y0, WATER_Y - 0.06);
+        const gateY = baseY + 0.14 - this.floodGateClosed * 0.11;
+        this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, fr.cx, gateY, fr.cz, 1, 1, 1);
+        this.emitInstance(this.floodDamGatePool, this._mat, !isTileBoarded(t), undefined);
+      }
+    }
+
     this.activeCounts.windTurbines = this.turbine3Pool.count + this.turbine2Pool.count;
     this.activeCounts.windmills = this.windmillPool.count;
     this.activeCounts.gantryCranes = this.gantryTrolleyPool.count + this.foundryTrolleyPool.count;
@@ -2918,10 +3151,13 @@ export class KineticInfra3D {
     this.turbines.length = 0;
     this.windmills.length = 0;
     this.seaportCranes.length = 0;
+    this.modularGantryCranes.length = 0;
+    this.railYardCranes.length = 0;
     this.quayCranes.length = 0;
     this.foundryCranes.length = 0;
     this.drawbridges.length = 0;
     this.fountains.length = 0;
+    this.floodDams.length = 0;
     this.turbineAngle.clear();
     this.windmillAngle.clear();
     this.drawbridgePhase.clear();
