@@ -3,13 +3,14 @@ import { WorldState } from '../sim/engine.ts';
 import {
   RESERVE_LINK_GAP,
   RESERVE_PIECES,
-  RESERVE_TIER_ARRIVALS,
   collectReserveComplexes,
   findNaturalSetpieces,
   findReserveComplexAt,
   invalidateReserveCache,
   isReservePiece,
   refreshCivNatureReserve,
+  reefClimateOf,
+  reserveCacheStats,
   reservePlacementVeto,
   reserveRelaxesTerrain,
   reserveTier,
@@ -17,7 +18,7 @@ import {
 } from '../sim/natureReserve.ts';
 import { computeHappiness, invalidateHappinessCache } from '../sim/happiness.ts';
 import { evaluateCivTourism } from '../sim/tourism.ts';
-import { reserveInspectorHtml } from '../ui/reserveInspector.ts';
+import { reserveInspectorHtml, reserveNextSteps } from '../ui/reserveInspector.ts';
 import type { StructureType, Tile } from '../types.ts';
 
 /** Flat dry grass (elevation 1) from 10..50 in both directions, owned by the chosen civ. */
@@ -127,6 +128,57 @@ describe('natural setpieces', () => {
       w.tiles[y][x].elevation = 1;
     }
     expect(kinds('tropical')).toEqual([]);
+  });
+
+  it('finds geothermal vents on dry land beside lava, and not on the lava itself', () => {
+    const w = makeWorld();
+    for (const x of [30, 31, 32]) w.tiles[30][x].terrain = 'lava';
+    const found = findNaturalSetpieces(w.tiles, 24, 24, 38, 38).filter((s) => s.kind === 'geothermal');
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    for (const s of found) expect(w.tiles[s.y][s.x].terrain).not.toBe('lava');
+    // two lava tiles are not enough
+    w.tiles[30][32].terrain = 'grass';
+    expect(findNaturalSetpieces(w.tiles, 24, 24, 38, 38).filter((s) => s.kind === 'geothermal')).toEqual([]);
+  });
+
+  it('coral reefs also count on the atoll preset, whatever its climate, and nowhere else', () => {
+    expect(reefClimateOf('temperate', 'atoll_lagoon')).toBe('tropical');
+    expect(reefClimateOf('tropical', 'living_pantheon')).toBe('tropical');
+    expect(reefClimateOf('temperate', 'living_pantheon')).toBe('temperate');
+    expect(reefClimateOf(undefined, 'alpine_fjord')).toBeUndefined();
+
+    const reefWorld = (climate: 'temperate' | 'tropical', preset: 'living_pantheon' | 'atoll_lagoon'): WorldState => {
+      const w = makeWorld();
+      w.climate = climate;
+      w.mapPreset = preset;
+      for (let y = 30; y <= 33; y++) {
+        for (let x = 30; x <= 33; x++) {
+          w.tiles[y][x].terrain = 'water';
+          w.tiles[y][x].elevation = 0;
+        }
+      }
+      // a lodge + two trails + an enclosure beside the shallows (reef is the only setpiece)
+      put(w, 'reserve_lodge', 26, 30);
+      put(w, 'nature_boardwalk', 28, 30);
+      put(w, 'nature_boardwalk', 29, 30);
+      put(w, 'wildlife_enclosure', 26, 32);
+      w.markTileDirty(26, 30);
+      return w;
+    };
+    const tierOf = (w: WorldState): number => {
+      refreshCivNatureReserve(w, w.getChosenCiv()!);
+      return w.getChosenCiv()!.natureReserve!.bestTier;
+    };
+    expect(tierOf(reefWorld('temperate', 'living_pantheon'))).toBe(1);
+    expect(tierOf(reefWorld('tropical', 'living_pantheon'))).toBe(2);
+    expect(tierOf(reefWorld('temperate', 'atoll_lagoon'))).toBe(2);
+    // and a dome on a slope beside that reef relaxes on the atoll, but not on a temperate map
+    const atoll = reefWorld('temperate', 'atoll_lagoon');
+    const temperate = reefWorld('temperate', 'living_pantheon');
+    refreshCivNatureReserve(atoll, atoll.getChosenCiv()!);
+    refreshCivNatureReserve(temperate, temperate.getChosenCiv()!);
+    expect(reserveRelaxesTerrain('botanical_dome', 36, 30, atoll.tiles)).toBe(true);
+    expect(reserveRelaxesTerrain('botanical_dome', 36, 30, temperate.tiles)).toBe(false);
   });
 
   it('deep water is not a reef', () => {
@@ -271,13 +323,42 @@ describe('placement', () => {
     expect(reservePlacementVeto('nature_boardwalk', 28, 28, w.tiles)).toContain('dry land');
   });
 
+  it('leaves docks, arcade piers and marina berths over shallow water to the waterfront rules', () => {
+    const w = makeWorld();
+    for (let y = 30; y <= 32; y++) {
+      for (let x = 30; x <= 33; x++) {
+        w.tiles[y][x].terrain = 'water';
+        w.tiles[y][x].elevation = 0;
+      }
+    }
+    for (const st of ['dock', 'arcade_pier', 'marina_berth'] as StructureType[]) {
+      expect(reservePlacementVeto(st, 30, 30, w.tiles, 2, 1)).toBeNull();
+      expect(reservePlacementVeto(st, 31, 31, w.tiles, 1, 1)).toBeNull();
+    }
+  });
+
+  it('a setpiece 6 tiles from the site relaxes the rules, 7 tiles does not', () => {
+    const w = makeWorld();
+    // dome footprint x 33..34, y 30..31; box distance to (40,30) is 6, to (41,30) is 7
+    w.tiles[30][40].hasWaterfall = true;
+    expect(reserveRelaxesTerrain('botanical_dome', 33, 30, w.tiles)).toBe(true);
+    w.tiles[30][40].hasWaterfall = undefined;
+    w.tiles[30][41].hasWaterfall = true;
+    expect(reserveRelaxesTerrain('botanical_dome', 33, 30, w.tiles)).toBe(false);
+  });
+
   it('never edits terrain or elevation, and ignores structures it does not govern', () => {
     const w = makeWorld();
     w.tiles[30][30].hasWaterfall = true;
-    const before = JSON.stringify(w.tiles[30].map((t) => [t.terrain, t.elevation, t.resourceNode]));
+    const snap = (): string =>
+      JSON.stringify([30, 31].map((y) => w.tiles[y].map((t) => [t.terrain, t.elevation, t.resourceNode, t.structure])));
+    w.tiles[31][32].terrain = 'forest';
+    w.tiles[31][32].resourceNode = 'timber';
+    w.tiles[31][32].elevation = 2;
+    const before = snap();
     reservePlacementVeto('botanical_dome', 31, 30, w.tiles, 2, 2);
     reserveRelaxesTerrain('botanical_dome', 31, 30, w.tiles);
-    expect(JSON.stringify(w.tiles[30].map((t) => [t.terrain, t.elevation, t.resourceNode]))).toBe(before);
+    expect(snap()).toBe(before);
     for (const st of ['road', 'zoo', 'dock', 'none'] as StructureType[]) {
       expect(reservePlacementVeto(st, 30, 30, w.tiles, 4, 4)).toBeNull();
     }
@@ -371,7 +452,7 @@ describe('complexes and tiers', () => {
     expect(w.tiles[20][20].structure).toBe('reserve_lodge');
   });
 
-  it('a World Heritage Reserve is built from the full piece set beside a canyon', () => {
+  it('a World Heritage Reserve is built from the full piece set beside a waterfall', () => {
     const w = makeWorld();
     const civ = w.getChosenCiv()!;
     // sea to the south for the aquarium, a setpiece to the north
@@ -390,7 +471,7 @@ describe('complexes and tiers', () => {
     refreshCivNatureReserve(w, civ);
     const c = only(w);
     expect(c).toMatchObject({ lodges: 1, trails: 2, enclosures: 1, domes: 1, towers: 1, aquariums: 1, tier: 3 });
-    expect(civ.natureReserve).toMatchObject({ complexes: 1, bestTier: 3, arrivalWeight: RESERVE_TIER_ARRIVALS[3] });
+    expect(civ.natureReserve).toMatchObject({ complexes: 1, bestTier: 3, arrivalWeight: 110, wellbeing: 6 });
   });
 
   it('an unfinished or burning piece does not count', () => {
@@ -478,7 +559,8 @@ describe('effects', () => {
     const before = tourismOf(w);
     tierTwo(w);
     refreshCivNatureReserve(w, civ);
-    expect(civ.natureReserve!.arrivalWeight).toBe(RESERVE_TIER_ARRIVALS[2]);
+    expect(civ.natureReserve!.arrivalWeight).toBe(55);
+    expect(civ.natureReserve!.wellbeing).toBe(4);
     expect(tourismOf(w)).toBeGreaterThan(before);
   });
 
@@ -506,14 +588,44 @@ describe('effects', () => {
     expect(after - before).toBeLessThanOrEqual(6);
   });
 
-  it('the pass is cheap when nothing changed', () => {
+  it('a single complex gives exactly 20 / 55 / 110 visitors and 2 / 4 / 6 wellbeing at tiers 1 / 2 / 3', () => {
     const w = makeWorld();
     const civ = w.getChosenCiv()!;
     trailhead(w);
     refreshCivNatureReserve(w, civ);
-    const t0 = performance.now();
-    for (let i = 0; i < 200; i++) refreshCivNatureReserve(w, civ);
-    expect(performance.now() - t0).toBeLessThan(500);
+    expect(civ.natureReserve).toMatchObject({ bestTier: 1, arrivalWeight: 20, wellbeing: 2 });
+    put(w, 'wildlife_enclosure', 24, 20);
+    w.tiles[18][21].hasWaterfall = true;
+    refreshCivNatureReserve(w, civ);
+    expect(civ.natureReserve).toMatchObject({ bestTier: 2, arrivalWeight: 55, wellbeing: 4 });
+    put(w, 'botanical_dome', 26, 20);
+    put(w, 'observation_tower', 28, 20);
+    for (const x of [30, 31, 32, 33]) put(w, 'nature_boardwalk', x, 20);
+    refreshCivNatureReserve(w, civ);
+    expect(civ.natureReserve).toMatchObject({ bestTier: 3, arrivalWeight: 110, wellbeing: 6 });
+  });
+
+  it('only structure edits re-walk the map for lodges, not construction progress or an idle pass', () => {
+    const w = makeWorld();
+    const civ = w.getChosenCiv()!;
+    trailhead(w);
+    refreshCivNatureReserve(w, civ);
+    const walks = reserveCacheStats.walks;
+    for (let i = 0; i < 50; i++) refreshCivNatureReserve(w, civ);
+    expect(reserveCacheStats.walks).toBe(walks);
+    // a construction step only dirties for rendering: the structure version does not move
+    const rv = w.renderDirtyVersion;
+    const sv = w.structureDirtyVersion;
+    w.markTileDirty(40, 40, false, 'progress');
+    w.renderDirtyVersion++;
+    expect(w.renderDirtyVersion).toBeGreaterThan(rv);
+    expect(w.structureDirtyVersion).toBe(sv);
+    refreshCivNatureReserve(w, civ);
+    expect(reserveCacheStats.walks).toBe(walks);
+    // a real structure change walks once
+    w.markTileDirty(40, 40);
+    refreshCivNatureReserve(w, civ);
+    expect(reserveCacheStats.walks).toBe(walks + 1);
     expect(civ.natureReserve!.bestTier).toBe(1);
   });
 });
@@ -558,6 +670,20 @@ describe('inspector', () => {
     expect(c.tier).toBe(3);
     expect(reserveInspectorHtml(c)).toContain('World Heritage Reserve');
     expect(reserveInspectorHtml(c)).not.toContain('to reach');
+  });
+
+  it('says to finish a lodge that is still being built', () => {
+    const w = makeWorld();
+    put(w, 'reserve_lodge', 20, 20);
+    w.tiles[20][20].buildProgress = 30;
+    w.tiles[20][21].buildProgress = 30;
+    const c = findReserveComplexAt(w.tiles, w.tiles[20][20])!;
+    expect(c.lodgesUnfinished).toBe(1);
+    const html = reserveInspectorHtml(c);
+    expect(html).toContain('Finish building your Reserve Lodge to reach Trailhead');
+    expect(html).not.toContain('Add a Reserve Lodge');
+    // no lodge at all would say add one
+    expect(reserveNextSteps({ ...c, lodgesUnfinished: 0 })[0]).toBe('Add a Reserve Lodge to reach Trailhead');
   });
 
   it('a lone dome or an empty tile has no complex', () => {

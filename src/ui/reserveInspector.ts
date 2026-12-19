@@ -1,7 +1,7 @@
 /**
  * Nature Reserve Inspector card (mirrors `src/ui/seaportInspector.ts`).
  *
- * Wiring (hud.ts, next to the seaport card): `const reserveCard = reserveInspectorForTile(state.tiles, tile, state.climate);
+ * Wiring (hud.ts, next to the seaport card; the climate is optional, the city pass already records it for reefs): `const reserveCard = reserveInspectorForTile(state.tiles, tile);
  * if (reserveCard) tourismCardHtml = reserveCard;`
  */
 import {
@@ -36,7 +36,13 @@ export function reserveNextSteps(c: ReserveComplex): string[] {
   const next = (c.tier + 1) as ReserveTier;
   const goal = RESERVE_TIER_LABELS[next];
   if (c.tier === 0) {
-    if (c.lodges < 1) steps.push(`Add a Reserve Lodge to reach ${goal}`);
+    if (c.lodges < 1) {
+      steps.push(
+        c.lodgesUnfinished > 0
+          ? `Finish building your Reserve Lodge to reach ${goal}`
+          : `Add a Reserve Lodge to reach ${goal}`
+      );
+    }
     if (c.trails < 2) {
       const more = 2 - c.trails;
       steps.push(`Add ${more === 1 ? 'a Nature Boardwalk segment' : `${more} Nature Boardwalk segments`} to reach ${goal}`);

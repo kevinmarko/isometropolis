@@ -14,7 +14,7 @@
  * Nothing here ever edits a tile's terrain or elevation: a reserve is built beside the setpiece, not through it.
  */
 import { MAP_SIZE } from '../types.ts';
-import type { Civilization, StructureType, Tile, WorldClimate, WorldContext } from '../types.ts';
+import type { Civilization, MapPreset, StructureType, Tile, WorldClimate, WorldContext } from '../types.ts';
 import { getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 import { SEAPORT_STACK_FACTORS, SEAPORT_STACK_TAIL } from './seaport.ts';
 
@@ -182,6 +182,14 @@ export function findNaturalSetpieces(
 // The climate of a world is not passed to the placement veto, so the city pass records it per tiles array.
 const CLIMATE_BY_TILES = new WeakMap<Tile[][], WorldClimate>();
 
+/**
+ * The climate to scan reefs with. The renderer draws coral reefs on tropical climates AND on the Emerald Atoll map
+ * preset (`getClimateWaterPalette`), so an atoll world counts as tropical here whatever its climate setting says.
+ */
+export function reefClimateOf(climate: WorldClimate | undefined, preset: MapPreset | undefined): WorldClimate | undefined {
+  return preset === 'atoll_lagoon' ? 'tropical' : climate;
+}
+
 function boxDistance(px: number, py: number, x0: number, y0: number, x1: number, y1: number): number {
   return Math.max(0, x0 - px, px - x1, y0 - py, py - y1);
 }
@@ -329,6 +337,8 @@ export interface ReserveComplex {
   y1: number;
   tier: ReserveTier;
   lodges: number;
+  /** Lodges still under construction (or damaged): present, but not counted yet. */
+  lodgesUnfinished: number;
   trails: number;
   enclosures: number;
   domes: number;
@@ -444,6 +454,7 @@ function buildComplex(
   opts: ReserveCollectOptions | undefined
 ): ReserveComplex {
   let lodges = 0;
+  let lodgesUnfinished = 0;
   let trails = 0;
   let enclosures = 0;
   let domes = 0;
@@ -461,7 +472,10 @@ function buildComplex(
     x1 = Math.max(x1, m.x1);
     y1 = Math.max(y1, m.y1);
     if (m.st === 'reserve_lodge' && (!anchor || m.y0 < anchor.y0 || (m.y0 === anchor.y0 && m.x0 < anchor.x0))) anchor = m;
-    if (!isReservePieceOperating(m.t)) continue;
+    if (!isReservePieceOperating(m.t)) {
+      if (m.st === 'reserve_lodge') lodgesUnfinished++;
+      continue;
+    }
     pieces.push(m.t);
     if (m.st === 'reserve_lodge') lodges++;
     else if (m.st === 'nature_boardwalk') trails++;
@@ -486,6 +500,7 @@ function buildComplex(
     y1,
     tier,
     lodges,
+    lodgesUnfinished,
     trails,
     enclosures,
     domes,
@@ -578,8 +593,13 @@ function scanLodges(tiles: Tile[][]): Tile[] {
   return out;
 }
 
+/** Diagnostics for tests: how many full-map lodge walks have run. */
+export const reserveCacheStats = { walks: 0 };
+
 function cacheFor(ctx: WorldContext): ReserveCache {
-  const version = (ctx as { renderDirtyVersion?: number }).renderDirtyVersion;
+  // Same key as structureCensus.ts: `structureDirtyVersion` skips the progress-only dirtying of every construction step
+  const v = ctx as { structureDirtyVersion?: number; renderDirtyVersion?: number };
+  const version = v.structureDirtyVersion ?? v.renderDirtyVersion;
   const entry = CACHE.get(ctx);
   const age = entry ? ctx.totalTicks - entry.scanTick : 0;
   if (entry && entry.tiles === ctx.tiles && entry.version === version && age >= 0 && age < RESCAN_TICKS) {
@@ -589,6 +609,7 @@ function cacheFor(ctx: WorldContext): ReserveCache {
     }
     return entry;
   }
+  reserveCacheStats.walks++;
   const next: ReserveCache = {
     tiles: ctx.tiles,
     version,
@@ -602,11 +623,12 @@ function cacheFor(ctx: WorldContext): ReserveCache {
 
 /**
  * Rebuilds `civ.natureReserve` (derived, not saved). Cost is bounded: the map is walked for lodges only when a tile
- * edit moved `renderDirtyVersion` (or every `RESCAN_TICKS` ticks as a safety net); otherwise it reads the cached
+ * edit moved `structureDirtyVersion` (or every `RESCAN_TICKS` ticks as a safety net); otherwise it reads the cached
  * lodge list, flood-fills the few pieces around each and reuses the cached setpiece lookups.
  */
 export function refreshCivNatureReserve(ctx: WorldContext, civ: Civilization): void {
-  const climate = (ctx as { climate?: WorldClimate }).climate;
+  const c = ctx as { climate?: WorldClimate; mapPreset?: MapPreset };
+  const climate = reefClimateOf(c.climate, c.mapPreset);
   if (climate) CLIMATE_BY_TILES.set(ctx.tiles, climate);
   const cache = cacheFor(ctx);
   const complexes = collectReserveComplexes(ctx.tiles, civ.id, cache.lodges, {
