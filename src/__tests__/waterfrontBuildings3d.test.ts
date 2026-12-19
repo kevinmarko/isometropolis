@@ -494,7 +494,7 @@ describe('beach life', () => {
 
   it('summer emits umbrellas, towels and lifeguard stand props; winter emits none', () => {
     const kinds = new Set(planBeachLife('Summer', 20, zone, 11).map((p) => p.kind));
-    expect([...kinds].sort()).toEqual(['lifeguard', 'lounger', 'towel', 'umbrella']);
+    expect([...kinds].sort()).toEqual(['lifeguard', 'lounger', 'sandcastle', 'towel', 'umbrella', 'volleyball']);
     for (const season of ['Winter', 'Spring', 'Autumn']) expect(planBeachLife(season, 20, zone, 11), season).toEqual([]);
     const summer = frameFlat();
     emitBeachLife(summer.f, fakeLot('Summer'), 20, zone);

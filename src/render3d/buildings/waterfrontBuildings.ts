@@ -12,7 +12,7 @@
  * has a one-box far-LOD stand-in; neon and lamps glow only when lit and not boarded up.
  */
 import { CIV, parasol, smallBoat, type SmallBoatKind } from './civicKit.ts';
-import { emitBeachLife, countSandTiles, type BeachZone } from './beachLife.ts';
+import { emitBeachLife, countSandTiles, SEASIDE_PALETTE, type BeachZone } from './beachLife.ts';
 import {
   ELEV_UNIT,
   P,
@@ -77,6 +77,12 @@ export const FERRIS_WHEEL_COL = rgb('#e6edf4');
 export const FERRIS_FAR_COL = rgb('#cfd9e2');
 const GONDOLAS: readonly RGB[] = [rgb('#e5483d'), rgb('#3b82c4'), rgb('#f2c14e'), rgb('#3fae7a')];
 const DINGHY_CRADLE = rgb('#5b6168');
+/** Weathered piling timber: lighter than the kit's near-black so the legs read against the sea and keep their rows. */
+const PILE_TIMBER = rgb('#6a4c36');
+/** Steady string-light bulbs (a steady accent, above the flickering neon band). */
+const STRING_LIGHT = rgb('#ffe9b0');
+const FLOAT_GREY = rgb('#a9b3b9');
+const SAIL_CREAM = rgb('#fbf8ee');
 
 /* ------------------------------------------------------------------------------------------ */
 /* Vector helpers                                                                              */
@@ -269,7 +275,7 @@ function pilesUnder(site: Site, s0: number, s1: number, tHalf: number, col: RGB,
 /* ------------------------------------------------------------------------------------------ */
 const DECK_HW = 0.34;
 
-/** Ferris wheel on an A-frame (axle along v). Near-LOD detail; a lit rim of bulbs at night. */
+/** Ferris wheel on an A-frame (axle along v). Near-LOD detail; a lit rim of bulbs and a neon hub at night. */
 function ferrisWheel(f: Frame, uc: number, vc: number, y: number, R: number, on: boolean): void {
   const hub = y + R + 0.07;
   const up: V3 = [0, 0, 1];
@@ -277,41 +283,66 @@ function ferrisWheel(f: Frame, uc: number, vc: number, y: number, R: number, on:
   const pt = (k: number): V3 => [uc + R * Math.cos((k / N) * Math.PI * 2), hub + R * Math.sin((k / N) * Math.PI * 2), vc];
   const m = f.b.m;
   detail(f, () => {
-    for (const dv of [-0.04, 0.04]) {
-      for (const du of [-0.13, 0.13]) beam(f, m, [uc + du, y, vc + dv], [uc, hub, vc + dv], 0.012, FERRIS_WHEEL_COL, 0, up);
+    // chunky A-frame: the wheel is the pier's skyline, so its legs and rim are thick enough to read at play zoom
+    for (const dv of [-0.045, 0.045]) {
+      for (const du of [-0.17, 0.17]) beam(f, m, [uc + du, y, vc + dv], [uc, hub, vc + dv], 0.02, FERRIS_WHEEL_COL, 0, up);
     }
-    for (let k = 0; k < N; k++) beam(f, m, pt(k), pt(k + 1), 0.012, FERRIS_WHEEL_COL, 0, up);
-    for (let k = 0; k < N; k += 2) beam(f, m, [uc, hub, vc], pt(k), 0.008, FERRIS_WHEEL_COL, 0, up);
-    f.box(m, uc, hub - 0.018, vc, 0.036, 0.036, 0.1, P.steelDark);
+    for (let k = 0; k < N; k++) beam(f, m, pt(k), pt(k + 1), 0.02, FERRIS_WHEEL_COL, 0, up);
+    for (let k = 0; k < N; k += 2) beam(f, m, [uc, hub, vc], pt(k), 0.011, FERRIS_WHEEL_COL, 0, up);
+    f.box(m, uc, hub - 0.026, vc, 0.052, 0.052, 0.12, P.steelDark);
+    f.box(f.b.s, uc, hub - 0.026, vc - 0.062, 0.03, 0.03, 0.004, GONDOLAS[0]);
     for (let k = 1; k < N; k += 2) {
       const p = pt(k);
-      f.box(f.b.s, p[0], p[1] - 0.042, vc, 0.036, 0.032, 0.03, GONDOLAS[(k >> 1) % GONDOLAS.length]);
-      f.box(m, p[0], p[1] - 0.012, vc, 0.004, 0.012, 0.004, P.steelDark);
+      f.box(f.b.s, p[0], p[1] - 0.058, vc, 0.046, 0.04, 0.04, GONDOLAS[(k >> 1) % GONDOLAS.length], { top: shade(GONDOLAS[(k >> 1) % GONDOLAS.length], 1.15) });
+      f.box(m, p[0], p[1] - 0.018, vc, 0.005, 0.018, 0.005, P.steelDark);
     }
     if (on) {
       for (let k = 0; k < N; k += 2) {
         const p = pt(k);
-        f.box(f.b.e, p[0], p[1] - 0.007, vc, 0.014, 0.014, 0.034, k % 4 === 0 ? NEON_PINK : NEON_CYAN, { e: 1 });
+        f.box(f.b.e, p[0], p[1] - 0.009, vc, 0.018, 0.018, 0.04, k % 4 === 0 ? NEON_PINK : NEON_CYAN, { e: 1 });
       }
+      f.box(f.b.e, uc, hub - 0.015, vc - 0.065, 0.03, 0.03, 0.004, NEON_PINK, { e: 1 });
     }
   });
-  farOnly(f, () => f.box(m, uc, hub - R, vc, R * 2, R * 2, 0.02, FERRIS_FAR_COL));
+  farOnly(f, () => f.box(m, uc, hub - R, vc, R * 2, R * 2, 0.034, FERRIS_FAR_COL));
 }
 
-/** A small steel-coaster loop on two columns with entry and exit ramps (axis along v). Near-LOD detail. */
+/** A small steel-coaster loop on columns with entry and exit ramps (axis along v). Near-LOD detail. */
 function coasterLoop(f: Frame, uc: number, vc: number, y: number, R: number): void {
   const up: V3 = [0, 0, 1];
   const N = 10;
-  const yc = y + 0.03 + R;
+  const yc = y + 0.05 + R;
   const pt = (k: number): V3 => [uc + R * Math.sin((k / N) * Math.PI * 2), yc - R * Math.cos((k / N) * Math.PI * 2), vc];
   const m = f.b.m;
   detail(f, () => {
-    for (let k = 0; k < N; k++) beam(f, m, pt(k), pt(k + 1), 0.012, COASTER_COL, 0, up);
-    beam(f, m, [uc - R * 2.3, y + 0.08, vc], pt(0), 0.012, COASTER_COL, 0, up);
-    beam(f, m, [uc + R * 2.3, y + 0.08, vc], pt(0), 0.012, COASTER_COL, 0, up);
-    for (const du of [-R * 2.3, R * 2.3, 0]) f.box(f.b.s, uc + du, y, vc, 0.012, du === 0 ? 0.03 : 0.08, 0.012, P.steelDark);
-    f.box(f.b.s, uc, y + 0.006, vc, 0.03, 0.01, 0.026, GONDOLAS[0]);
+    for (let k = 0; k < N; k++) beam(f, m, pt(k), pt(k + 1), 0.018, COASTER_COL, 0, up);
+    beam(f, m, [uc - R * 2.2, y + 0.11, vc], pt(0), 0.018, COASTER_COL, 0, up);
+    beam(f, m, [uc + R * 2.2, y + 0.11, vc], pt(0), 0.018, COASTER_COL, 0, up);
+    for (const du of [-R * 2.2, R * 2.2]) f.box(f.b.s, uc + du, y, vc, 0.014, 0.11, 0.014, P.steelDark);
+    f.box(f.b.s, uc, y + 0.05, vc, 0.036, 0.012, 0.03, GONDOLAS[0]);
   });
+}
+
+/** Blade sign on the hall roof: a navy board with a neon frame and amber lettering, readable from both long sides. */
+function bladeSign(f: Frame, u: number, y: number, on: boolean, boarded: boolean, wc: (c: RGB) => RGB): void {
+  const s = f.b.s, e = f.b.e;
+  const half = 0.17, h = 0.12;
+  const frame = on ? NEON_PINK : NEON_OFF_PINK, word = on ? NEON_AMBER : NEON_OFF_AMBER;
+  for (const du of [-half + 0.03, half - 0.03]) f.box(s, u + du, y, 0, 0.012, 0.05, 0.012, wc(P.steelDark));
+  f.box(s, u, y + 0.05, 0, half * 2, h, 0.012, wc(SIGN_BOARD));
+  for (const sd of [-1, 1] as const) {
+    const bat = on ? e : s, em = on ? 1 : 0;
+    // frame bars
+    faceAt(f, bat, 'v', sd * 0.0065, sd, u - half + 0.008, u + half - 0.008, y + 0.05 + h - 0.014, y + 0.05 + h - 0.006, frame, em, 0.002);
+    faceAt(f, bat, 'v', sd * 0.0065, sd, u - half + 0.008, u + half - 0.008, y + 0.05 + 0.006, y + 0.05 + 0.014, frame, em, 0.002);
+    // six amber letter blocks
+    for (let i = 0; i < 6; i++) {
+      const a = u - 0.135 + i * 0.047;
+      faceAt(f, bat, 'v', sd * 0.0065, sd, a, a + 0.032, y + 0.05 + 0.034, y + 0.05 + 0.086, word, em, 0.002);
+    }
+  }
+  if (!boarded) f.box(s, u, y + 0.05 + h, 0, 0.012, 0.03, 0.012, wc(P.steelDark));
+  if (on) f.box(e, u, y + 0.05 + h + 0.03, 0, 0.022, 0.016, 0.022, STRING_LIGHT, { e: 2.6 });
 }
 
 export function buildArcadePier(lot: Lot): void {
@@ -325,7 +356,7 @@ export function buildArcadePier(lot: Lot): void {
 
   // Deck and pilings
   deckRect(site, -1, 1, -DECK_HW, DECK_HW, wc(PIER_SIDE), wc(PIER_TOP));
-  pilesUnder(site, -1, 1, DECK_HW - 0.04, wc(P.timber));
+  pilesUnder(site, -1, 1, DECK_HW - 0.04, wc(PILE_TIMBER));
   detail(f, () => {
     for (let i = 1; i < 8; i++) f.flat(s, -0.99, -DECK_HW + i * 0.085 - 0.002, 0.99, -DECK_HW + i * 0.085 + 0.002, Z + 0.0016, wc(rgb('#7e5d3f')));
   });
@@ -336,6 +367,8 @@ export function buildArcadePier(lot: Lot): void {
     f.rbox(m, -0.99, v - 0.007, 0.95, v + 0.007, Z + 0.05, 0.012, wc(RAIL));
     detail(f, () => {
       for (let i = 0; i < 8; i++) f.box(s, -0.95 + i * 0.27, Z, v, 0.014, 0.05, 0.014, wc(RAIL));
+      // string-light bulbs on three posts a side: steady warm accents at night, cream caps by day
+      if (!boarded) for (const i of [0, 3, 6]) f.box(on ? e : s, -0.95 + i * 0.27, Z + 0.05, v, 0.02, 0.016, 0.02, on ? STRING_LIGHT : wc(RAIL), on ? { e: 2.6 } : {});
     });
   }
   f.rbox(m, 0.943, -DECK_HW + 0.015, 0.957, DECK_HW - 0.015, Z + 0.05, 0.012, wc(RAIL));
@@ -358,7 +391,7 @@ export function buildArcadePier(lot: Lot): void {
   const winCol = on ? GLOW_WINDOW : WIN_DAY;
   const pinkCol = on ? NEON_PINK : NEON_OFF_PINK, cyanCol = on ? NEON_CYAN : NEON_OFF_CYAN, amberCol = on ? NEON_AMBER : NEON_OFF_AMBER;
   for (const sd of [-1, 1] as const) {
-    for (let i = 0; i < 4; i++) faceAt(f, gl, 'v', sd * hw, sd, -0.57 + i * 0.15, -0.47 + i * 0.15, Z + 0.05, Z + 0.11, winCol, on && !boarded ? 1 : 0, 0.003);
+    for (let i = 0; i < 4; i++) faceAt(f, gl, 'v', sd * hw, sd, -0.57 + i * 0.15, -0.47 + i * 0.15, Z + 0.05, Z + 0.11, winCol, on ? 0.6 : 0, 0.003);
     faceAt(f, on ? e : s, 'v', sd * hw, sd, -0.6, 0.0, Z + 0.118, Z + 0.126, pinkCol, on ? 1 : 0, 0.004);
     faceAt(f, on ? e : s, 'v', sd * hw, sd, -0.6, 0.0, Z + 0.034, Z + 0.042, cyanCol, on ? 1 : 0, 0.004);
   }
@@ -366,22 +399,26 @@ export function buildArcadePier(lot: Lot): void {
   faceAt(f, s, 'u', h1, 1, -0.22, 0.22, Z + 0.088, Z + 0.134, wc(SIGN_BOARD), 0, 0.004);
   for (let i = 0; i < 6; i++) faceAt(f, on ? e : s, 'u', h1, 1, -0.19 + i * 0.065, -0.19 + i * 0.065 + 0.05, Z + 0.098, Z + 0.126, amberCol, on ? 1 : 0, 0.007);
   for (const dv of [-0.085, 0.005]) faceAt(f, s, 'u', h1, 1, dv, dv + 0.08, Z, Z + 0.07, wc(DOOR), 0, 0.004);
-  faceAt(f, gl, 'u', h1, 1, -0.085, 0.085, Z + 0.07, Z + 0.082, winCol, on ? 1 : 0, 0.004);
+  faceAt(f, gl, 'u', h1, 1, -0.085, 0.085, Z + 0.07, Z + 0.082, winCol, on ? 0.6 : 0, 0.004);
   // landward end: a window and a neon band
-  faceAt(f, gl, 'u', h0, -1, -0.1, 0.1, Z + 0.05, Z + 0.1, winCol, on ? 1 : 0, 0.003);
+  faceAt(f, gl, 'u', h0, -1, -0.1, 0.1, Z + 0.05, Z + 0.1, winCol, on ? 0.6 : 0, 0.003);
   faceAt(f, on ? e : s, 'u', h0, -1, -0.24, 0.24, Z + 0.118, Z + 0.126, cyanCol, on ? 1 : 0, 0.004);
   if (!boarded) flagPole(f, -0.3, 0, Z + H + 0.075, 0.12, lot.civCol);
 
   // Gate arch at the landward end, "PIER" in lights
-  for (const v of [-0.3, 0.3]) f.box(s, -0.97, Z, v, 0.024, 0.2, 0.024, wc(ARCADE_TRIM));
-  f.box(s, -0.97, Z + 0.2, 0, 0.026, 0.06, 0.64, wc(SIGN_BOARD));
+  for (const v of [-0.3, 0.3]) f.box(s, -0.97, Z, v, 0.026, 0.27, 0.026, wc(ARCADE_TRIM));
+  f.box(s, -0.97, Z + 0.27, 0, 0.028, 0.08, 0.68, wc(SIGN_BOARD));
   for (const sd of [-1, 1] as const) {
-    for (let i = 0; i < 4; i++) faceAt(f, on ? e : s, 'u', -0.97 + sd * 0.0135, sd, -0.14 + i * 0.075 - 0.0, -0.14 + i * 0.075 + 0.055, Z + 0.215, Z + 0.245, amberCol, on ? 1 : 0, 0.0015);
+    for (let i = 0; i < 4; i++) faceAt(f, on ? e : s, 'u', -0.97 + sd * 0.015, sd, -0.14 + i * 0.075 - 0.0, -0.14 + i * 0.075 + 0.055, Z + 0.288, Z + 0.342, amberCol, on ? 1 : 0, 0.0015);
+    // neon pennant bars along the top and bottom of the board
+    faceAt(f, on ? e : s, 'u', -0.97 + sd * 0.015, sd, -0.32, 0.32, Z + 0.344, Z + 0.35, pinkCol, on ? 1 : 0, 0.0015);
+    faceAt(f, on ? e : s, 'u', -0.97 + sd * 0.015, sd, -0.32, 0.32, Z + 0.272, Z + 0.278, cyanCol, on ? 1 : 0, 0.0015);
   }
 
   // Rides (near-LOD detail)
-  ferrisWheel(f, 0.68, 0, Z, 0.2, on);
-  coasterLoop(f, 0.27, -0.2, Z, 0.08);
+  ferrisWheel(f, 0.66, 0, Z, 0.27, on);
+  coasterLoop(f, 0.25, -0.2, Z, 0.09);
+  bladeSign(f, -0.3, Z + H + 0.075, on, boarded, wc);
 
   // Seaward lamp
   f.box(m, 0.93, Z, 0, 0.012, 0.18, 0.012, P.steelDark);
@@ -393,16 +430,45 @@ export function buildArcadePier(lot: Lot): void {
     bench(f, 0.5, -0.27, true, Z);
   }
   detail(f, () => {
-    // lifebuoys on the rail, a bin by the arch and a ticket stub board
+    // lifebuoys on the rail and a bin by the arch
     for (const v of [-0.31, 0.31]) f.cyl(s, 0.32, Z + 0.02, v, 0.022, 0.012, wc(P.red), 8, 0.022, wc(P.white));
     f.cyl(s, -0.88, Z, -0.26, 0.016, 0.034, wc(P.steelDark), 6, 0.018, wc(P.steel));
-    f.box(s, -0.88, Z, 0.26, 0.044, 0.04, 0.02, wc(rgb('#e8b64a')));
   });
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* Marina berth                                                                                */
 /* ------------------------------------------------------------------------------------------ */
+/** Bermuda-rigged main sail and a coloured jib, drawn as double-sided triangles so they read from both sides. */
+function sailRig(f: Frame, cu: number, cv: number, yd: number, len: number, dir: 1 | -1, jibCol: RGB): void {
+  const s = f.b.s;
+  const mu = cu + dir * len * 0.1;
+  const hb = yd + 0.045;
+  const sail = (a: V3, b: V3, c: V3, col: RGB): void => {
+    f.tri(s, a, b, c, col);
+    f.tri(s, [a[0], a[1], a[2] + 0.0012], [c[0], c[1], c[2] + 0.0012], [b[0], b[1], b[2] + 0.0012], col);
+  };
+  sail([mu, hb, cv], [mu, yd + 0.195, cv], [mu - dir * len * 0.39, hb, cv], SAIL_CREAM);
+  sail([mu + dir * 0.004, yd + 0.18, cv], [mu + dir * len * 0.4, yd + 0.03, cv], [mu + dir * 0.004, yd + 0.03, cv], jibCol);
+}
+
+/** "MARINA" harbour arch over the gangway head: two posts, a navy board, amber neon letters and a cyan top bar. */
+function harbourArch(f: Frame, v: number, Z: number, on: boolean, wc: (c: RGB) => RGB): void {
+  const s = f.b.s, e = f.b.e;
+  const hw = 0.115, top = Z + 0.17;
+  for (const sd of [-1, 1]) f.box(s, sd * hw, Z, v, 0.014, 0.17, 0.014, wc(ARCADE_TRIM));
+  f.box(s, 0, top - 0.005, v, hw * 2 + 0.014, 0.055, 0.012, wc(SIGN_BOARD));
+  const word = on ? NEON_AMBER : NEON_OFF_AMBER, bar = on ? NEON_CYAN : NEON_OFF_CYAN;
+  for (const sd of [-1, 1] as const) {
+    const bat = on ? e : s, em = on ? 1 : 0;
+    for (let i = 0; i < 6; i++) {
+      const a = -0.095 + i * 0.033;
+      faceAt(f, bat, 'v', v + sd * 0.0065, sd, a, a + 0.022, top + 0.006, top + 0.04, word, em, 0.0015);
+    }
+    faceAt(f, bat, 'v', v + sd * 0.0065, sd, -hw, hw, top + 0.044, top + 0.05, bar, em, 0.0015);
+  }
+}
+
 export function buildMarinaBerth(lot: Lot): void {
   const site = orientSite(lot, 'v');
   const { f } = site;
@@ -416,7 +482,7 @@ export function buildMarinaBerth(lot: Lot): void {
 
   // Landing stage: a flush plank apron over land, a deck on pilings over water, bollards and lamps
   deckRect(site, -1, 0.12, -0.3, 0.3, wc(PIER_SIDE), wc(PIER_TOP));
-  pilesUnder(site, -1, 0.12, 0.26, wc(P.timber));
+  pilesUnder(site, -1, 0.12, 0.26, wc(PILE_TIMBER));
   detail(f, () => {
     for (let i = 1; i < 6; i++) f.flat(s, -0.3 + i * 0.1 - 0.002, -0.99, -0.3 + i * 0.1 + 0.002, 0.11, Z + 0.0016, wc(rgb('#7e5d3f')));
   });
@@ -438,6 +504,9 @@ export function buildMarinaBerth(lot: Lot): void {
     for (const dv of [-0.05, 0.05]) f.box(s, 0.14, Z, -0.78 + dv, 0.008, 0.036, 0.008, wc(P.timber));
     for (const [i, col] of [P.red, P.yellow, rgb('#2f7d7d')].entries()) f.box(s, 0.14, Z + 0.04, -0.84 + i * 0.05, 0.15, 0.012, 0.034, wc(col));
     f.cyl(s, 0.2, Z + 0.03, -0.35, 0.026, 0.012, wc(P.red), 8, 0.026, wc(P.white));
+    // fuel dock pump: red column with a white cap and a hose bracket
+    f.box(s, -0.34, Z, -0.18, 0.04, 0.085, 0.034, wc(P.red), { top: wc(P.white) });
+    f.box(s, -0.34, Z + 0.05, -0.158, 0.026, 0.02, 0.006, wc(P.steelDark));
     f.box(m, 0.2, Z, -0.35, 0.006, 0.04, 0.006, P.steelDark);
     f.box(s, 0.12, Z, -0.52, 0.06, 0.04, 0.04, wc(rgb('#3b82c4')), { top: wc(P.white) });
   });
@@ -447,7 +516,7 @@ export function buildMarinaBerth(lot: Lot): void {
   gangway(f, 0, 0.1, 0.5, Z, pontTop, 0.1, wc(P.wood), P.steelDark);
 
   // Floating spine pontoon + finger slips (grey floats, warm timber decking), sitting on the water surface
-  const floatCol = wc(CIV.float), deck = wc(CIV.pontoon);
+  const floatCol = wc(FLOAT_GREY), deck = wc(CIV.pontoon);
   const vS0 = 0.5, vS1 = 0.96;
   f.rbox(s, -0.03, vS0, 0.03, vS1, wy - 0.012, 0.042, floatCol, { top: deck });
   const fv = [0.6, 0.76, 0.92];
@@ -458,7 +527,7 @@ export function buildMarinaBerth(lot: Lot): void {
 
   // Guide piles at the finger tips and the spine end, standing on the seabed
   for (const [u, v] of [[-0.225, 0.6], [0.225, 0.6], [-0.225, 0.92], [0.225, 0.92], [-0.06, 0.945], [0.06, 0.945]]) {
-    timberPiling(f, u, v, pontTop + 0.1, site.botY, 0.012, wc(P.timber));
+    timberPiling(f, u, v, pontTop + 0.1, site.botY, 0.014, wc(PILE_TIMBER));
   }
 
   // One to three moored craft in the slips between the fingers
@@ -473,9 +542,18 @@ export function buildMarinaBerth(lot: Lot): void {
     const [side, gap] = slots[(first + i) % 4];
     const bv = (fv[gap] + fv[gap + 1]) / 2;
     const kind = kinds[(k0 + i) % 3];
-    const len = kind === 'cruiser' ? 0.15 : kind === 'sail' ? 0.14 : 0.11;
+    // boats fill their slips: long enough to read from the street, a stripe or sail in the seaside palette
+    const len = kind === 'cruiser' ? 0.185 : kind === 'sail' ? 0.18 : 0.14;
     const dir: 1 | -1 = hash01(lot.tx + i, lot.ty, 77) < 0.5 ? 1 : -1;
-    smallBoat(f, side * (0.042 + len / 2), bv, wy, len, kind === 'runabout' ? 0.05 : 0.06, dir, kind);
+    const beamW = kind === 'runabout' ? 0.062 : 0.08;
+    const bu = side * (0.042 + len / 2);
+    smallBoat(f, bu, bv, wy, len, beamW, dir, kind);
+    const hue = SEASIDE_PALETTE[Math.floor(hash01(lot.tx + i * 5, lot.ty, 79) * SEASIDE_PALETTE.length)];
+    if (kind === 'sail') sailRig(f, bu, bv, wy + 0.026, len, dir, hue);
+    else f.box(s, bu - dir * len * 0.19, wy - 0.008, bv, len * 0.6, 0.008, beamW + 0.006, wc(hue));
+    // a mooring line from the bow to the cleat on the nearer finger
+    const cleatV = fv[gap + 1] - 0.011;
+    detail(f, () => beam(f, m, [bu + dir * len * 0.38, wy + 0.026, bv + beamW * 0.3], [side * 0.19, pontTop + 0.006, cleatV], 0.004, wc(rgb('#e9dfc4'))));
   }
 
   detail(f, () => {
@@ -488,6 +566,8 @@ export function buildMarinaBerth(lot: Lot): void {
     lampPost(f, 0, 0.7, pontTop, 0.09, on);
     lampPost(f, 0, 0.88, pontTop, 0.09, on);
   }
+  // Harbour arch over the gangway: a neon "MARINA" board you can read from the water
+  if (!boarded) harbourArch(f, 0.04, Z, on, wc);
   // Channel marker at the spine end
   f.box(m, 0, pontTop, 0.955, 0.01, 0.07, 0.01, P.steelDark);
   if (!boarded) f.box(on ? e : s, 0, pontTop + 0.07, 0.955, 0.022, 0.018, 0.022, on ? RED_LIGHT : rgb('#7d4b47'), on ? { e: 1 } : {});
@@ -531,6 +611,22 @@ export function buildYachtClub(lot: Lot): void {
   const u0 = -hu + 0.1, u1 = hu - 0.68, v0 = -hv + 0.08, v1 = -0.04;
   const top = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, { wall, trim: wc(P.white), roof, bayW: 0.12, lit: lot.lit, boarded, parapet: false, bands: true }, seed);
   pitchedRoof(f, u0, v0, u1, v1, top, 0.1, roof, { kind: 'gable', overhang: 0.02, trim: wc(P.white), gableWall: wall, dormers: 1, lit: boarded ? 0 : lot.lit, seed });
+  // Cupola on the ridge: verdigris cap, glazed sides, a brass vane and a steady lantern at night
+  {
+    const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, cy = top + 0.07, ch = 0.075, cw = 0.1;
+    const copper = wc(rgb('#4f9d8c'));
+    f.box(s, cu, cy, cv, cw, ch, cw, wall, { top: wall });
+    f.box(s, cu, cy + ch - 0.008, cv, cw + 0.014, 0.008, cw + 0.014, wc(P.white));
+    f.hip(s, cu, cy + ch, cv, cw + 0.02, cw + 0.02, 0.06, copper);
+    const cwin = on ? GLOW_WINDOW : WIN_DAY;
+    for (const sd of [-1, 1] as const) {
+      faceAt(f, f.b.g, 'v', cv + sd * (cw / 2), sd, cu - 0.032, cu + 0.032, cy + 0.016, cy + 0.06, cwin, on ? 0.5 : 0, 0.002);
+      faceAt(f, f.b.g, 'u', cu + sd * (cw / 2), sd, cv - 0.032, cv + 0.032, cy + 0.016, cy + 0.06, cwin, on ? 0.5 : 0, 0.002);
+    }
+    f.cyl(m, cu, cy + ch + 0.06, cv, 0.003, 0.05, P.steelDark, 4);
+    f.box(m, cu, cy + ch + 0.09, cv, 0.05, 0.004, 0.004, wc(P.gold));
+    if (!boarded) f.box(on ? e : s, cu, cy + ch + 0.062, cv, 0.016, 0.016, 0.016, on ? STRING_LIGHT : wc(rgb('#8c8776')), on ? { e: 2.6 } : {});
+  }
   // terrace
   const tv1 = 0.24;
   f.rbox(s, u0, v1, u1, tv1, 0.008, 0.014, wc(PIER_SIDE), { top: wc(PIER_TOP) });
@@ -541,9 +637,9 @@ export function buildYachtClub(lot: Lot): void {
   });
   if (!boarded) {
     const span = u1 - u0;
-    parasol(f, u0 + span * 0.2, 0.1, 0.03, wc(P.red));
+    parasol(f, u0 + span * 0.2, 0.1, 0.03, wc(SEASIDE_PALETTE[0]));
     parasol(f, u0 + span * 0.5, 0.14, 0.03, wc(CIV.canvas));
-    parasol(f, u0 + span * 0.8, 0.1, 0.03, wc(rgb('#2f6fb3')));
+    parasol(f, u0 + span * 0.8, 0.1, 0.03, wc(SEASIDE_PALETTE[3]));
     detail(f, () => {
       for (const k of [0.2, 0.5, 0.8]) {
         const tu = u0 + span * k;
@@ -626,6 +722,26 @@ function nearestSea(lot: Lot): number {
   return best;
 }
 
+/** A small palm for the landward verge: a leaning trunk and a crown of drooping fronds (fine detail, near view only). */
+function palm(f: Frame, u: number, v: number, y: number, phase: number, wc: (c: RGB) => RGB): void {
+  detail(f, () => {
+    const s = f.b.s;
+    const trunk = wc(rgb('#8a6a48')), H = 0.15;
+    f.cyl(s, u, y, v, 0.0145, H, trunk, 5, 0.009, wc(rgb('#6f5439')));
+    const FR = [wc(rgb('#4f9a3d')), wc(rgb('#3f8a35')), wc(rgb('#5fa845'))];
+    const hub: V3 = [u, y + H, v];
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7 + phase) * Math.PI * 2;
+      const dx = Math.cos(a), dz = Math.sin(a);
+      const mid: V3 = [u + dx * 0.05, y + H + 0.012, v + dz * 0.05];
+      const end: V3 = [u + dx * 0.115, y + H - 0.028, v + dz * 0.115];
+      const px = -dz * 0.024, pz = dx * 0.024;
+      oquad(f, s, hub, [mid[0] + px, mid[1], mid[2] + pz], end, [mid[0] - px, mid[1], mid[2] - pz], [0, 1, 0], FR[k % 3]);
+    }
+    f.box(s, u + 0.01, y + H - 0.012, v + 0.008, 0.016, 0.016, 0.016, wc(rgb('#7a5a3a')));
+  });
+}
+
 export function buildShoreBoardwalk(lot: Lot): void {
   const sea = nearestSea(lot);
   const { f, hu, hv } = orientedFrame(lot, sea >= 0 ? sea : lot.f.rot);
@@ -698,19 +814,24 @@ export function buildShoreBoardwalk(lot: Lot): void {
       }
     });
   }
-  // snack kiosk on the landward verge: cream body, striped awning, a lit serving window
-  if (!link(2)) {
+  // snack kiosk on the landward verge: cream body, striped awning, a lit serving window. Along a run of boardwalk
+  // only about two tiles in three get one, each in its own seaside colours; the others get a palm and a planter.
+  const kioskRoofs: readonly RGB[] = [CIV.clubRoof, SEASIDE_PALETTE[1], SEASIDE_PALETTE[0], SEASIDE_PALETTE[3]];
+  const kioskHere = lot.r(33) >= 0.32;
+  const awningCol = SEASIDE_PALETTE[Math.floor(lot.r(32) * SEASIDE_PALETTE.length)];
+  if (!link(2) && kioskHere) {
     const k0 = -0.34, k1 = -0.04, kv0 = -0.485, kv1 = -0.35, kc = (k0 + k1) / 2;
     f.box(s, kc, 0, (kv0 + kv1) / 2, k1 - k0, 0.1, kv1 - kv0, wc(rgb('#f4ead2')));
-    f.gable(s, kc, 0.1, (kv0 + kv1) / 2, k1 - k0 + 0.03, kv1 - kv0 + 0.03, 0.04, wc(CIV.clubRoof), true, 0.01);
+    f.gable(s, kc, 0.1, (kv0 + kv1) / 2, k1 - k0 + 0.03, kv1 - kv0 + 0.03, 0.04, wc(kioskRoofs[Math.floor(lot.r(31) * kioskRoofs.length)]), true, 0.01);
     f.box(s, kc, 0.05, kv1 + 0.012, k1 - k0 - 0.02, 0.012, 0.024, wc(CEDAR));
     faceAt(f, f.b.g, 'v', kv1, 1, k0 + 0.04, k1 - 0.04, 0.062, 0.094, on ? GLOW_WINDOW : WIN_DAY, on ? 1 : 0, 0.003);
     f.box(s, kc, 0.1, kv1 + 0.032, k1 - k0, 0.008, 0.06, wc(P.white));
     detail(f, () => {
-      for (let i = 0; i < 6; i += 2) f.box(s, k0 + 0.025 + i * 0.05, 0.1, kv1 + 0.033, 0.05, 0.009, 0.064, wc(P.red));
+      for (let i = 0; i < 6; i += 2) f.box(s, k0 + 0.025 + i * 0.05, 0.1, kv1 + 0.033, 0.05, 0.009, 0.064, wc(awningCol));
     });
     for (const u of [k0 + 0.005, k1 - 0.005]) f.box(s, u, 0, kv1 + 0.058, 0.008, 0.1, 0.008, wc(P.white));
   }
+  if (!boarded && (!link(2) && (!kioskHere || lot.r(34) < 0.4))) palm(f, kioskHere ? -0.44 : -0.2, -0.43, 0.0, lot.r(35), wc);
   // end posts where the walk stops short of a neighbour
   for (const [side, local] of [[-1, 3], [1, 1]] as const) {
     if (link(local)) continue;
