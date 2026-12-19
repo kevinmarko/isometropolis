@@ -42,6 +42,7 @@ const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 15_000;
 
 export const HEAVY_TESTS = [
   'src/__tests__/spectacles.test.ts', // ~9 s: regatta, drone show and parade world runs
+  'src/__tests__/waterfrontBuildings3d.test.ts', // ~7 s: every waterfront piece through the 3D builders
   'src/__tests__/bridgeZFight.test.ts', // ~15 s: coplanar probe over many bridge spans
   'src/__tests__/e2e_expansion.test.ts', // ~100 s, 214 tests: tiered end-to-end workloads
   'src/__tests__/simulation.test.ts', // ~85 s: full civ simulation runs

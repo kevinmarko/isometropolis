@@ -6,6 +6,7 @@ import {
   PARADE_MIN_ROUTE,
   buildParadeRoute,
   paradeRoadLoads,
+  makeRegattaEvent,
   startCityEvent,
   stepEventsTick,
   triggerCityCelebration,
@@ -26,14 +27,21 @@ import { renderEvents } from '../ui/eventsView.ts';
 import { MAP_SIZE, type CityEvent, type Coord, type StructureType, type Tile } from '../types.ts';
 
 // A3 fills listBerthTiles concurrently; these tests drive it through a mock so they do not depend on that work.
-const berthMock = vi.hoisted(() => ({ berths: [] as Array<{ x: number; y: number }> }));
+const berthMock = vi.hoisted(() => ({ berths: [] as Array<{ x: number; y: number }>, calls: 0 }));
 vi.mock('../sim/waterfront.ts', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../sim/waterfront.ts')>();
-  return { ...orig, listBerthTiles: () => berthMock.berths };
+  return {
+    ...orig,
+    listBerthTiles: () => {
+      berthMock.calls++;
+      return berthMock.berths;
+    },
+  };
 });
 
 beforeEach(() => {
   berthMock.berths = [];
+  berthMock.calls = 0;
 });
 
 function setStruct(world: WorldState, ox: number, oy: number, st: StructureType, civId: number): Tile {
@@ -323,6 +331,44 @@ describe('triggering spectacles', () => {
     expect(world.events ?? []).toEqual([]);
   });
 
+  it('a player-hosted regatta on open water with no dock or berth is refused, not started "off the Harbor Dock"', () => {
+    const { world, civId } = makeTown({ lake: true });
+    world.tiles[58][85].structure = 'none'; // the lake is there, the dock is not
+    const civ = world.getChosenCiv();
+    const before = civ.gold;
+    const res = triggerSpectacle(world, civId, 'regatta', 90, 58);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('Build a Marina Berth or Dock on open water first');
+    expect(civ.gold).toBe(before);
+    expect((world.events ?? []).some((e) => e.kind === 'regatta')).toBe(false);
+  });
+
+  it('a regatta names the harbor it really leaves from, and never a dock that is not there', () => {
+    const withDock = makeTown({ lake: true });
+    const a = triggerSpectacle(withDock.world, withDock.civId, 'regatta', 85, 58);
+    expect(a.ok).toBe(true);
+    if (a.ok) expect(a.event.title).toMatch(/Dock/);
+
+    const berthOnly = makeTown({ lake: true });
+    berthOnly.world.tiles[58][85].structure = 'none';
+    berthMock.berths = [{ x: 87, y: 58 }]; // a berth's water-side tile has no structure of its own
+    const b = triggerSpectacle(berthOnly.world, berthOnly.civId, 'regatta', 87, 58);
+    expect(b.ok).toBe(true);
+    if (b.ok) {
+      expect(b.event.title).toMatch(/Marina Berth/);
+      expect(b.event.title).not.toMatch(/Dock/);
+    }
+
+    // a start with no harbor structure at all (an event built straight onto open water) is titled after the bay
+    const bay = makeTown({ lake: true });
+    bay.world.tiles[58][85].structure = 'none';
+    const course = buildRegattaCourse(bay.world.tiles, { x: 90, y: 58 });
+    expect(course).not.toBeNull();
+    const ev = makeRegattaEvent(bay.world, bay.world.getChosenCiv(), { x: 90, y: 58, structure: 'none' }, course!, 'season');
+    expect(ev.title).toBe('Harbor regatta on the bay');
+  });
+
   it('drone show by day -> refused "Drone shows start after dark", gold unchanged', () => {
     const { world, civId } = makeTown();
     const civ = world.getChosenCiv();
@@ -400,6 +446,7 @@ describe('seasonal regatta', () => {
     one.world.season = 'Summer';
     one.world.paceYear = 3;
     berthMock.berths = [{ x: 85, y: 58 }];
+    one.world.getChosenCiv().waterfront = { leisureScore: 0, arcadeIncome: 0, berths: 1, wellbeing: 0 }; // the census agrees with the berths
     stepEvents(one.world, 30);
     expect((one.world.events ?? []).some((e) => e.kind === 'regatta')).toBe(false);
 
@@ -410,6 +457,7 @@ describe('seasonal regatta', () => {
       { x: 85, y: 58 },
       { x: 85, y: 60 },
     ];
+    two.world.getChosenCiv().waterfront = { leisureScore: 0, arcadeIncome: 0, berths: 2, wellbeing: 0 };
     stepEvents(two.world, 30);
     const regattas = (): CityEvent[] => (two.world.events ?? []).filter((e) => e.kind === 'regatta');
     expect(regattas().length).toBe(1);
@@ -427,6 +475,29 @@ describe('seasonal regatta', () => {
     winter.world.paceYear = 3;
     stepEvents(winter.world, 30);
     expect((winter.world.events ?? []).some((e) => e.kind === 'regatta')).toBe(false);
+  });
+});
+
+describe('seasonal regatta berth gate', () => {
+  it('skips the full-map berth walk while the cached waterfront census shows fewer than 2 berths', () => {
+    const { world } = makeTown({ lake: true });
+    world.season = 'Summer';
+    world.paceYear = 3;
+    berthMock.berths = [
+      { x: 85, y: 58 },
+      { x: 85, y: 60 },
+    ];
+    const civ = world.getChosenCiv();
+    civ.waterfront = { leisureScore: 0, arcadeIncome: 0, berths: 1, wellbeing: 0 };
+    stepEvents(world, 30);
+    expect(berthMock.calls).toBe(0);
+    expect((world.events ?? []).some((e) => e.kind === 'regatta')).toBe(false);
+
+    // the census now shows a fleet: the real check runs and the regatta starts as before
+    civ.waterfront = { leisureScore: 0, arcadeIncome: 0, berths: 2, wellbeing: 0 };
+    stepEvents(world, 30);
+    expect(berthMock.calls).toBeGreaterThan(0);
+    expect((world.events ?? []).filter((e) => e.kind === 'regatta').length).toBe(1);
   });
 });
 

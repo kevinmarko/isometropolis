@@ -187,9 +187,10 @@ interface RegattaStart {
 
 /**
  * Where a regatta leaves from and its course: the nearest marina berth (A3's `listBerthTiles`), else a dock or other
- * harbor structure of the civ, else the hinted tile itself when it is beside open water. Null with no usable water.
+ * harbor structure of the civ, else (seasonal only, `requireHarbor` false) the hinted tile itself when it is beside open
+ * water. Null with no usable water.
  */
-function findRegattaStart(ctx: WorldContext, civId: number, hint: Coord): RegattaStart | null {
+function findRegattaStart(ctx: WorldContext, civId: number, hint: Coord, requireHarbor = false): RegattaStart | null {
   const byDistance = (a: Coord, b: Coord): number => Math.hypot(a.x - hint.x, a.y - hint.y) - Math.hypot(b.x - hint.x, b.y - hint.y);
   const berths = listBerthTiles(ctx.tiles, civId).slice().sort(byDistance);
   const harbor: Coord[] = [];
@@ -201,10 +202,16 @@ function findRegattaStart(ctx: WorldContext, civId: number, hint: Coord): Regatt
     }
   }
   harbor.sort(byDistance);
-  const candidates = [...berths.slice(0, 3), ...harbor.slice(0, 3), hint];
+  // A regatta the player hosts must leave from a real berth or dock; only the seasonal one may use the hinted shore.
+  const berthKeys = new Set(berths.map((b) => b.y * MAP_SIZE + b.x));
+  const candidates = requireHarbor ? [...berths.slice(0, 3), ...harbor.slice(0, 3)] : [...berths.slice(0, 3), ...harbor.slice(0, 3), hint];
   for (const c of candidates) {
     const course = buildRegattaCourse(ctx.tiles, c);
-    if (course) return { x: c.x, y: c.y, structure: ctx.tiles[c.y]?.[c.x]?.structure ?? 'none', course };
+    if (!course) continue;
+    // A berth's water-side tile has no structure of its own: name the berth, not a dock that may not exist.
+    const here = ctx.tiles[c.y]?.[c.x]?.structure ?? 'none';
+    const structure = here === 'none' && berthKeys.has(c.y * MAP_SIZE + c.x) ? 'marina_berth' : here;
+    return { x: c.x, y: c.y, structure, course };
   }
   return null;
 }
@@ -288,7 +295,7 @@ function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hi
 
   // What the spectacle needs on the map and the clock comes first: that is what the player has to build or wait for.
   if (kind === 'regatta') {
-    const start = findRegattaStart(ctx, civId, hint);
+    const start = findRegattaStart(ctx, civId, hint, true);
     if (!start) return { ok: false, reason: 'Build a Marina Berth or Dock on open water first' };
     launch = (c) => makeRegattaEvent(ctx, c, start, start.course, 'player');
   } else if (kind === 'drone_show') {
@@ -388,6 +395,9 @@ export function stepSpectacleSeasons(ctx: WorldContext, civ: Civilization): void
   if (civ.population < MIN_POP_FOR_REGATTA) return;
   if (activeBigCount(ctx) >= MAX_BIG_EVENTS) return;
   if ((ctx.events ?? []).some((e) => e.kind === 'regatta' && e.phase !== 'done')) return;
+  // The cached census (rebuilt each city evaluation) says cheaply when there is no fleet to race; the full-map berth
+  // walk only runs once it might. With no census yet (a world not evaluated), fall through to the real check.
+  if (civ.waterfront !== undefined && civ.waterfront.berths < 2) return;
   if (listBerthTiles(ctx.tiles, civ.id).length < 2) return;
   const hint = civ.capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
   const start = findRegattaStart(ctx, civ.id, hint);

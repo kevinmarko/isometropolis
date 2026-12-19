@@ -6707,6 +6707,71 @@ export class WorldState implements WorldContext {
     );
   }
 
+  /** A dome / tower that may use the relaxed (sloping, tree-keeping) footprint rule: a setpiece is near the site. */
+  private canRelaxFootprint(st: StructureType, ox: number, oy: number): boolean {
+    return (st === 'botanical_dome' || st === 'observation_tower') && reserveRelaxesTerrain(st, ox, oy, this.tiles);
+  }
+
+  /**
+   * True when a dome / tower at this footprint is placed by the relaxed rule: it fails the normal flat-site test but
+   * passes the relaxed one. Used to keep the trees and resource nodes under it.
+   */
+  private placedByRelaxedFootprint(ox: number, oy: number, mw: number, mh: number, st: StructureType): boolean {
+    if (!this.canRelaxFootprint(st, ox, oy)) return false;
+    const base = this.tiles[oy]?.[ox];
+    if (!base) return false;
+    const civId = this.getChosenCiv().id;
+    return (
+      !this.footprintCellsFit(ox, oy, mw, mh, st, base, false, civId, false) &&
+      this.footprintCellsFit(ox, oy, mw, mh, st, base, false, civId, true)
+    );
+  }
+
+  /** Per-cell footprint test shared by the normal and the relaxed placement rule. */
+  private footprintCellsFit(
+    ox: number,
+    oy: number,
+    mw: number,
+    mh: number,
+    st: StructureType,
+    base: Tile,
+    overWater: boolean,
+    civId: number,
+    relaxed: boolean
+  ): boolean {
+    for (let dy = 0; dy < mh; dy++) {
+      for (let dx = 0; dx < mw; dx++) {
+        const nx = ox + dx;
+        const ny = oy + dy;
+        if (!inBounds(nx, ny)) return false;
+        const cell = this.tiles[ny][nx];
+        if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
+        if (seaportPieceOverlap(st, cell.structure)) return false;
+        if (overWater) {
+          // shallow open water with nothing on it, or flat shore land (never deep water, never a bridge or dock)
+          const shallow = cell.elevation === 0 && cell.terrain === 'water' && cell.structure === 'none';
+          if (!shallow && cell.elevation !== 1) return false;
+        } else if (relaxed) {
+          // up to one step of slope, dry land only, nothing built (trees and resource nodes are fine)
+          if (cell.elevation <= 0 || Math.abs(cell.elevation - base.elevation) > 1) return false;
+          if (cell.structure !== 'none' || cell.terrain === 'water' || cell.terrain === 'deep_water') return false;
+        } else if (cell.elevation !== base.elevation) {
+          return false;
+        }
+        if (
+          cell.terrain === 'lava' ||
+          !this.canOverwriteCellWithDecree(cell, civId) ||
+          (!EL_RAIL_INLINE_STOPS.has(st)
+            ? isViaductOverhead(cell, this.tiles)
+            : isViaductOverhead(cell, this.tiles) && cell.structure !== 'none' && cell.structure !== 'rail_track')
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   private canPlaceMultiTileAt(
     ox: number,
     oy: number,
@@ -6739,8 +6804,6 @@ export class WorldState implements WorldContext {
     const base = this.tiles[oy]?.[ox];
     // [feat-living-waterfronts] arcade piers and marina berths may stand partly over shallow water
     const overWater = st === 'arcade_pier' || st === 'marina_berth';
-    // Domes and towers may sit on gently uneven ground and keep its trees and resources (sim/natureReserve.ts)
-    const relaxed = (st === 'botanical_dome' || st === 'observation_tower') && reserveRelaxesTerrain(st, ox, oy, this.tiles);
     if (!base || base.elevation >= 3 || (base.elevation <= 0 && !overWater)) return false;
     if (
       (st === 'cargo_seaport' ||
@@ -6752,35 +6815,12 @@ export class WorldState implements WorldContext {
       return false;
     }
 
-    for (let dy = 0; dy < mh; dy++) {
-      for (let dx = 0; dx < mw; dx++) {
-        const nx = ox + dx;
-        const ny = oy + dy;
-        if (!inBounds(nx, ny)) return false;
-        const cell = this.tiles[ny][nx];
-        if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
-        if (seaportPieceOverlap(st, cell.structure)) return false;
-        if (overWater) {
-          // shallow open water with nothing on it, or flat shore land (never deep water, never a bridge or dock)
-          const shallow = cell.elevation === 0 && cell.terrain === 'water' && cell.structure === 'none';
-          if (!shallow && cell.elevation !== 1) return false;
-        } else if (relaxed) {
-          // up to one step of slope, dry land only, nothing built (trees and resource nodes are fine)
-          if (cell.elevation <= 0 || Math.abs(cell.elevation - base.elevation) > 1) return false;
-          if (cell.structure !== 'none' || cell.terrain === 'water' || cell.terrain === 'deep_water') return false;
-        } else if (cell.elevation !== base.elevation) {
-          return false;
-        }
-        if (
-          cell.terrain === 'lava' ||
-          !this.canOverwriteCellWithDecree(cell, chosen.id) ||
-          (!EL_RAIL_INLINE_STOPS.has(st)
-            ? isViaductOverhead(cell, this.tiles)
-            : isViaductOverhead(cell, this.tiles) && cell.structure !== 'none' && cell.structure !== 'rail_track')
-        ) {
-          return false;
-        }
-      }
+    // Normal footprint rule first (flat ground, own buildings may be replaced). Only when that fails does a dome or
+    // tower beside a natural setpiece get the relaxed rule (gentle slope, keeps trees and resources, never clears a
+    // building), so a flat site behaves exactly as it did before the setpiece rule existed.
+    if (!this.footprintCellsFit(ox, oy, mw, mh, st, base, overWater, chosen.id, false)) {
+      if (!this.canRelaxFootprint(st, ox, oy)) return false;
+      if (!this.footprintCellsFit(ox, oy, mw, mh, st, base, overWater, chosen.id, true)) return false;
     }
 
     if (this.placementVeto(st, ox, oy, mw, mh) !== null) return false; // [feat-living-waterfronts]
@@ -9256,12 +9296,16 @@ export class WorldState implements WorldContext {
       let budget = perTile > 0 ? Math.floor(chosen.gold / perTile) : Number.POSITIVE_INFINITY;
       let painted = 0;
       let skipped = 0;
+      let foreign = 0;
+      let channel = 0;
       for (const c of centres) {
         if (budget <= 0) break;
-        const res = paintBeach(this.tiles, c, this.sculptRadius, this.sculptStrength, budget);
+        const res = paintBeach(this.tiles, c, this.sculptRadius, this.sculptStrength, budget, chosen.id);
         for (const p of res.touched) this.markTileDirty(p.x, p.y);
         painted += res.touched.length;
         skipped += res.skipped;
+        foreign += res.foreign ?? 0;
+        channel += res.channel ?? 0;
         budget -= res.touched.length;
       }
       if (painted > 0) {
@@ -9275,9 +9319,13 @@ export class WorldState implements WorldContext {
         faithSpent: 0,
         sound: 'click',
         reason:
-          skipped > 0
-            ? 'Buildings, roads and deep water are in the way here, and the beach brush leaves them alone.'
-            : 'There is no shore to paint here: aim the brush where land meets shallow water.',
+          channel > 0
+            ? 'Filling this water would cut a dock or port off from the sea, so the beach brush leaves it open.'
+            : foreign > 0
+              ? 'This shore belongs to another civilization, so the beach brush leaves it alone.'
+              : skipped > 0
+                ? 'Buildings, roads and deep water are in the way here, and the beach brush leaves them alone.'
+                : 'There is no shore to paint here: aim the brush where land meets shallow water.',
       };
     }
     // [/feat-living-waterfronts]
@@ -9976,7 +10024,9 @@ export class WorldState implements WorldContext {
                 ? `${siteVeto} (${ox}, ${oy}).`
               : needsCoast
                 ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
-                : `${stDef.label} requires a flat ${dispW}×${dispH} buildable site (${ox}, ${oy}).`,
+                : this.canRelaxFootprint(st, ox, oy)
+                  ? `${stDef.label} needs a ${dispW}×${dispH} site that is flat, or gently sloping ground clear of buildings (${ox}, ${oy}).`
+                  : `${stDef.label} requires a flat ${dispW}×${dispH} buildable site (${ox}, ${oy}).`,
           };
         }
         const faithNeed = this.infiniteMana ? 0 : Math.round(def.faithCost * (1 - affinityDiscount));
@@ -10042,7 +10092,7 @@ export class WorldState implements WorldContext {
                   ? undefined
                   : resolveBuildingPlacementRot(this.tiles, st, ox, oy, mw, mh, null);
         // [feat-living-waterfronts] a relaxed dome / tower keeps the trees and resources it stands among
-        const keepTerrain = (st === 'botanical_dome' || st === 'observation_tower') && reserveRelaxesTerrain(st, ox, oy, this.tiles);
+        const keepTerrain = this.placedByRelaxedFootprint(ox, oy, mw, mh, st);
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
             this.clearCellForOverwrite(ox + dx, oy + dy);

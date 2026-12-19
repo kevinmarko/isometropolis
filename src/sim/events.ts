@@ -1280,7 +1280,9 @@ export function makeRegattaEvent(
   const venue = (start.structure !== 'none' && STRUCTURE_DEFS[start.structure as StructureType] ? start.structure : 'dock') as StructureType;
   const ev = newRecord(ctx, 'regatta', { x: start.x, y: start.y, w: 1, h: 1, structure: venue }, ctx.totalTicks, attendance, clamp(attendance / 6000, 0.05, 1));
   ev.id += (SPECTACLE_ID_SALT.regatta ?? 0) * 2 ** 40;
+  // Never name a dock that is not there: a start with no harbor structure is titled after the bay instead.
   if (customTitle) ev.title = customTitle;
+  else if (start.structure === 'none' || !STRUCTURE_DEFS[start.structure as StructureType]) ev.title = 'Harbor regatta on the bay';
   ev.course = course;
   ev.trigger = trigger;
   ev.winner = regattaWinnerIndex(ev.id);

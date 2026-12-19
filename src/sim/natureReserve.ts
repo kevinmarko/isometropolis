@@ -622,9 +622,10 @@ function cacheFor(ctx: WorldContext): ReserveCache {
 }
 
 /**
- * Rebuilds `civ.natureReserve` (derived, not saved). Cost is bounded: the map is walked for lodges only when a tile
- * edit moved `structureDirtyVersion` (or every `RESCAN_TICKS` ticks as a safety net); otherwise it reads the cached
- * lodge list, flood-fills the few pieces around each and reuses the cached setpiece lookups.
+ * Rebuilds `civ.natureReserve` (derived, not saved). The lodge list is cached on `structureDirtyVersion` (or re-walked
+ * every `RESCAN_TICKS` ticks as a safety net), but that version rises nearly every tick in a live city, so expect a
+ * map walk on most calls. The cost stays small (about 0.1 to 0.6 ms in a full city); a quiet map reads the cached lodge
+ * list, flood-fills the few pieces around each and reuses the cached setpiece lookups.
  */
 export function refreshCivNatureReserve(ctx: WorldContext, civ: Civilization): void {
   const c = ctx as { climate?: WorldClimate; mapPreset?: MapPreset };

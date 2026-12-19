@@ -148,10 +148,12 @@ try a lodge on water, an aquarium inland, or a dome on a slope next to and away 
 
 ## Per-tick cost
 
-The map is walked for lodges only when `structureDirtyVersion` moves (the key `structureCensus.ts` uses, so progress-only
-dirtying does not count) or every `RESCAN_TICKS = 30` ticks as a safety net. Otherwise the cached lodge list is rechecked,
-the few pieces around each lodge are flood-filled and setpiece lookups are memoised by bounds. Tests that write tiles
-directly call `invalidateReserveCache(ctx)`.
+The lodge cache is keyed on `structureDirtyVersion` (the key `structureCensus.ts` uses) plus a `RESCAN_TICKS = 30` safety
+net. In a live city that version rises almost every tick (a fresh 3-civ world moved it 1,438 times in 40 ticks), so in
+practice the map is walked for lodges on most refreshes and the setpiece memo is rebuilt each time; the cache only saves
+work in a quiet city. The cost is still small: measured about 0.1 to 0.6 ms per refresh in a full 256x256 city (1 to 2
+percent of an `evaluateCitySystems` pass). Folding the reserve pieces into the structure census would remove the walk;
+that is a later clean-up. Tests that write tiles directly call `invalidateReserveCache(ctx)`.
 
 ## Tests
 

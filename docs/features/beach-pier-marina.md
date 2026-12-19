@@ -30,7 +30,12 @@ the shallows beside the shore fill in. It never touches roads, buildings, bridge
 charges 1 gold per tile that actually changed (it stops when the gold runs out; free with unlimited mana), marks only those
 tiles dirty and recalculates territory afterwards. Refusals in plain words: "Need 1 gold per tile to paint a beach.", "There
 is no shore to paint here: aim the brush where land meets shallow water.", "Buildings, roads and deep water are in the way
-here, and the beach brush leaves them alone." The preview shows "Paint Beach (N gold at most)".
+here, and the beach brush leaves them alone."
+It also leaves two things alone (the engine passes the painting civ's id): tiles another civ owns ("This shore belongs to
+another civilization, so the beach brush leaves it alone.") and shallow tiles whose filling would cut a dock, port or berth
+off from open water, using the same flood-fill rule piers and berths follow ("Filling this water would cut a dock or port
+off from the sea, so the beach brush leaves it open."). Tiles you own or nobody owns are painted as before, including the
+sculpt-brush convention of clearing a resource node under new sand. The preview shows "Paint Beach (N gold at most)".
 
 ## Over-water placement
 
@@ -130,7 +135,7 @@ Vertex-colour merged batches only; fine props are `detail()`; glow only when the
   or abandoned one never gets rubble and weeds floating on its water cell.
 - **Scorched lots:** a burning piece counts as boarded up: neon, lamps and beach props switch off, and the generic ember
   glow is skipped for the pier and berth (it would float over water). The boardwalk and club keep their embers.
-- **Beams:** rails, wheel bars and the gangway drop sides that face down past `BEAM_DOWN_CUTOFF = -0.8` (the camera sits at a
+- **Beams:** rails, wheel bars and the gangway drop sides that face down past `BEAM_DOWN_CUTOFF = -0.9` (the camera sits at a
   fixed 30 degrees, so only faces below about -0.87 are never seen); anything flatter is kept so no see-through slivers show.
 
 ### Summer beach life (`beachLife.ts`)

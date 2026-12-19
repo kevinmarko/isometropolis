@@ -286,8 +286,12 @@ export function waterfrontPlacementVeto(
 export interface PaintBeachResult {
   /** Tiles that changed (the engine marks them dirty and charges gold per tile). */
   touched: Coord[];
-  /** Tiles inside the brush left alone because something is built there or they are deep water. */
+  /** Tiles inside the brush left alone because something is built there, they are deep water, or the rules below. */
   skipped: number;
+  /** Of `skipped`: tiles another civ owns (never repainted). */
+  foreign?: number;
+  /** Of `skipped`: shallow tiles left open because filling them would cut a dock or port off from the sea. */
+  channel?: number;
 }
 
 /** Tiles beyond the brush's own protection (roads, buildings, bridges, lava) the Paint Beach tool must not change. */
@@ -295,26 +299,54 @@ function protectFromBeach(t: Tile): boolean {
   return t.terrain === 'deep_water' || t.structure === 'wonder';
 }
 
+/** Is there land (elevation 1+) right beside `(x, y)`? The shallows the brush fills are the ones that touch land. */
+function touchesLand(tiles: Tile[][], x: number, y: number): boolean {
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const n = tiles[y + dy]?.[x + dx];
+    if (n && n.elevation >= 1) return true;
+  }
+  return false;
+}
+
 /**
  * One Paint Beach stroke centre: land within three tiles of water becomes sand, and shallows beside the shore fill in.
  * Never touches roads, buildings, wonders or deep water. `maxTiles` is how many tiles the player can still pay for.
+ * With `civId` given, tiles another civ owns are left alone (unowned tiles and your own are fair game), and a shallow
+ * tile is left open when filling it would cut a dock, port or berth off from open water (the same rule piers and
+ * marina berths follow). Tiles filled earlier in the same stroke count, so a long stroke cannot seal a channel
+ * one tile at a time.
  */
 export function paintBeach(
   tiles: Tile[][],
   centre: Coord,
   radius: number,
   strength: number,
-  maxTiles = Number.POSITIVE_INFINITY
+  maxTiles = Number.POSITIVE_INFINITY,
+  civId?: number
 ): PaintBeachResult {
-  if (!(maxTiles > 0)) return { touched: [], skipped: 0 };
+  if (!(maxTiles > 0)) return { touched: [], skipped: 0, foreign: 0, channel: 0 };
+  let foreign = 0;
+  let channel = 0;
+  const protect = (t: Tile): boolean => {
+    if (protectFromBeach(t)) return true;
+    if (civId !== undefined && typeof t.ownerCivId === 'number' && t.ownerCivId !== civId) {
+      foreign++;
+      return true;
+    }
+    if (isNavigableWater(t) && touchesLand(tiles, t.x, t.y) && cutsPortChannel(tiles, t.x, t.y, 1, 1)) {
+      channel++;
+      return true;
+    }
+    return false;
+  };
   const res = applySculptBrush({ tiles }, 'beach', [centre], {
     radius,
     strength,
-    protect: protectFromBeach,
+    protect,
     maxChanged: Number.isFinite(maxTiles) ? Math.floor(maxTiles) : undefined,
   });
   const touched: Coord[] = res.dirty.map((p) => ({ x: p % MAP_SIZE, y: Math.floor(p / MAP_SIZE) }));
-  return { touched, skipped: res.skipped };
+  return { touched, skipped: res.skipped, foreign, channel };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -648,9 +680,10 @@ function walkForPieces(tiles: Tile[][]): Tile[] {
 /**
  * Tiles that hold waterfront pieces. Walked again when the map reported a structural change (`markTileDirty`), a
  * different grid was loaded, or `CENSUS_REWALK_TICKS` macro ticks passed; between walks every reader re-checks the
- * live tile, so a demolished or captured piece is never counted. Cost: one row-major read of `structure` per tile (the
- * same walk sim/structureCensus.ts does, ~1 ms), only on those triggers; `structureCensus` indexes a fixed set of
- * other types, so it cannot list these four.
+ * live tile, so a demolished or captured piece is never counted. In a live city `structureDirtyVersion` rises nearly
+ * every tick, so the walk runs on most refreshes rather than only after a rare edit. Cost: one row-major read of
+ * `structure` per tile (the same walk sim/structureCensus.ts does), measured about 0.3 to 0.6 ms per refresh in a full
+ * city; `structureCensus` indexes a fixed set of other types, so it cannot list these four.
  */
 function pieceCensus(ctx: WorldContext): Tile[] {
   const dirtyVersion =

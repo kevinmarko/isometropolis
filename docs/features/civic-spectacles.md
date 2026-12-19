@@ -48,13 +48,16 @@ Parades and harbor fireworks keep the ordinary event payout (see city-events.md)
 small bonus when it ends, well under what it cost (`spectacleBonus`): regatta `30 + attendance / 60`, drone show
 `60 + attendance / 50`, where attendance is `population * 30` (200 to 6,000) for a regatta and `population * 45` (300 to
 9,000) for a drone show. Seasonal and automatic spectacles are `spectacleOnly`: they only write a chronicle line and pay
-nothing, and they do not count towards the big-event cap.
+nothing. They share the event list with the automatic events but have their own, larger cap: a spectacle is refused once
+`MAX_BIG_EVENTS + 2` big events are running, while the automatic events stop at `MAX_BIG_EVENTS`.
 
 ## Regatta
 
 - **Start:** the nearest operating marina berth (see `docs/features/beach-pier-marina.md`; up to the 3 nearest), else a finished
-  dock, ferry terminal, quay, pier, cargo seaport or cruise terminal of the civ (up to 3), else the hinted tile itself. The
-  first start that yields a course is used.
+  dock, ferry terminal, quay, pier, cargo seaport or cruise terminal of the civ (up to 3), else (the seasonal regatta only) the
+  hinted tile itself. A regatta the player hosts with no berth or dock is refused ("Build a Marina Berth or Dock on open water
+  first"); a start with no harbor structure is titled "Harbor regatta on the bay", never "off the Harbor Dock". The first
+  start that yields a course is used.
 - **Course** (`buildRegattaCourse`): the navigable water tile nearest the start (within 8 tiles) is the first mark. Open lines of
   water are probed in 16 directions up to 10 tiles (each at least 3 long); 3 to 5 of their far ends become the other marks,
   chosen so each is a clear sail from the one before. 4 to 6 marks in all, deterministic from the start tile. The first mark

@@ -358,6 +358,10 @@ const FLOAT_TINT = 0xfff3d6;
 const MAX_BUOYS = 24;
 /** Dots on a regatta's racing line, lights on its start line and pennants on the gate bunting. */
 const MAX_COURSE_DOTS = 72;
+/** Buoy lamp colours (linear, over-bright for bloom) and the two sides of the start gate, allocated once. */
+const BUOY_START_COLOUR = { r: 0.5, g: 1.9, b: 0.6 };
+const BUOY_MARK_COLOUR = { r: 1.9, g: 0.75, b: 0.25 };
+const GATE_SIDES: readonly number[] = [-1, 1];
 const GATE_LINE_DOTS = 9;
 const GATE_BUNTING = 9;
 const MAX_DRONES = DRONE_COUNT;
@@ -890,7 +894,7 @@ export class EventFx {
       const start = i === 0;
       const blink = 0.72 + 0.28 * Math.sin(t * 2.4 + i * 1.7);
       const lamp = (0.6 + 0.4 * nf) * blink * weight;
-      const c = start ? { r: 0.5, g: 1.9, b: 0.6 } : { r: 1.9, g: 0.75, b: 0.25 };
+      const c = start ? BUOY_START_COLOUR : BUOY_MARK_COLOUR;
       // the float on the water (this is the marker at the mark's tile centre) and a lamp on top of its mast
       add.add(bx, WATER_Y + 0.05, bz, 0.09, 0.09, lamp, EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
       add.add(bx, WATER_Y + 0.02, bz, 0.016, 0.3, 0.55 * weight, EVENT_FX_KIND.beam, 0, c.r, c.g, c.b);
@@ -907,7 +911,7 @@ export class EventFx {
     const sz = gate.z;
     const half = REGATTA_MAX_OFFSET + 0.3;
     const postLit = (0.75 + 0.25 * Math.sin(t * 3 + ev.id)) * weight;
-    for (const side of [-1, 1]) {
+    for (const side of GATE_SIDES) {
       const px = sx + gate.ax * half * side;
       const pz = sz + gate.az * half * side;
       add.add(px, WATER_Y + 0.02, pz, 0.026, 0.62, 0.8 * weight, EVENT_FX_KIND.beam, 0, 0.9, 1.9, 0.9);
@@ -984,7 +988,8 @@ export class EventFx {
       const d = this.drone;
       const lit = night * fade * smooth(0, 0.3, ascent);
       const n = Math.min(DRONE_COUNT, MAX_DRONES);
-      // the show clock starts when the drones first fly, so a reload mid-show picks it up where it is
+      // the show clock runs from when the renderer first saw this event (the announce phase included), so a reload
+      // restarts the formations from the first shape rather than picking up mid-show
       const showT = t - info.bornAt;
       for (let i = 0; i < n; i++) {
         droneFormationAt(showT, i, n, anchor, d);

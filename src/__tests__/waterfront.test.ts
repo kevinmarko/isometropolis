@@ -17,7 +17,8 @@ import {
   waterfrontPlacementVeto,
 } from '../sim/waterfront.ts';
 import { waterfrontInspectorHtml } from '../ui/waterfrontInspector.ts';
-import type { Civilization, StructureType, Tile } from '../types.ts';
+import { isNavigableWater } from '../sim/maritime.ts';
+import { MAP_SIZE, type Civilization, type Coord, type StructureType, type Tile } from '../types.ts';
 import { OX, OY, build, hasColour, place, resetPatch, resetTile } from './helpers/render3dProbe.ts';
 
 type Kind = 'land' | 'sand' | 'water' | 'deep';
@@ -171,6 +172,86 @@ describe('A3.1 beach paint and boardwalk', () => {
     expect(broke.reason ?? '').toMatch(/gold/i);
     expect(civ.gold).toBe(0);
     expect(w.tiles[23][30].terrain).toBe('grass');
+  });
+
+  /** Land with a one-tile inlet (x = 22, y 24..29) that opens onto the sea (y >= 30); `dock` puts a dock at its head. */
+  function inletWorld(dock: boolean) {
+    const s = baseWorld();
+    region(s.w, s.civ, 10, 10, 40, 44, (x, y) => (y >= 30 || (x === 22 && y >= 24) ? 'water' : 'land'));
+    if (dock) {
+      s.w.tiles[23][22].structure = 'dock';
+      s.w.tiles[23][22].buildProgress = 100;
+    }
+    return s;
+  }
+
+  /** Can a boat get from `from` to `to` through navigable water? */
+  function sailable(w: WorldState, from: Coord, to: Coord): boolean {
+    const seen = new Set<number>([from.y * MAP_SIZE + from.x]);
+    const queue: Coord[] = [from];
+    while (queue.length > 0) {
+      const c = queue.shift()!;
+      if (c.x === to.x && c.y === to.y) return true;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = c.x + dx;
+        const ny = c.y + dy;
+        const k = ny * MAP_SIZE + nx;
+        if (seen.has(k) || !isNavigableWater(w.tiles[ny]?.[nx])) continue;
+        seen.add(k);
+        queue.push({ x: nx, y: ny });
+      }
+    }
+    return false;
+  }
+
+  it('paint_beach leaves the water a dock sails through open, but still sands the rest of the shore', () => {
+    // with no dock the one-tile inlet fills in like any other shallows (so the dock is what protects it)
+    const bare = inletWorld(false);
+    paintBeach(bare.w.tiles, { x: 22, y: 26 }, 5, 1, Number.POSITIVE_INFINITY, bare.civ.id);
+    expect(bare.w.tiles[24][22].terrain).toBe('sand');
+
+    const { w, civ } = inletWorld(true);
+    const res = paintBeach(w.tiles, { x: 22, y: 26 }, 5, 1, Number.POSITIVE_INFINITY, civ.id);
+    expect(res.touched.length).toBeGreaterThan(0); // the banks around the inlet still become beach
+    expect(res.channel ?? 0).toBeGreaterThan(0);
+    expect(w.tiles[25][21].terrain).toBe('sand');
+    for (let y = 24; y <= 29; y++) expect(isNavigableWater(w.tiles[y][22]), `inlet tile y=${y}`).toBe(true);
+    expect(sailable(w, { x: 22, y: 24 }, { x: 22, y: 34 })).toBe(true);
+    expect(w.tiles[23][22].structure).toBe('dock');
+  });
+
+  it('paint_beach never repaints a shore another civ owns, and says why', () => {
+    const { w, civ } = southShore();
+    const other = civ.id + 1;
+    // a rival strip along the shore with a stone node and trees on it, then one of our own beside it
+    for (let y = 18; y <= 23; y++) {
+      for (let x = 24; x <= 32; x++) {
+        const t = w.tiles[y][x];
+        t.ownerCivId = other;
+        t.resourceNode = 'stone';
+        t.resourceAmount = 50;
+        t.terrain = 'forest';
+      }
+    }
+    const foreign: Tile[] = [];
+    for (let y = 18; y <= 23; y++) for (let x = 24; x <= 32; x++) foreign.push(w.tiles[y][x]);
+    const before = foreign.map(sig);
+    const res = paintBeach(w.tiles, { x: 28, y: 23 }, 7, 1, Number.POSITIVE_INFINITY, civ.id);
+    expect(res.foreign ?? 0).toBeGreaterThan(0);
+    expect(foreign.map(sig)).toEqual(before);
+    expect(res.touched.some((p) => w.tiles[p.y][p.x].ownerCivId === other)).toBe(false);
+    expect(res.touched.length).toBeGreaterThan(0); // our own shore at the edge of the stroke is still painted
+
+    // through the engine, a stroke wholly on rival land charges nothing and explains itself
+    const rival = southShore();
+    for (let y = 10; y <= 40; y++) for (let x = 10; x <= 40; x++) rival.w.tiles[y][x].ownerCivId = rival.civ.id + 1;
+    rival.w.infiniteMana = false;
+    rival.civ.gold = 50;
+    const r = rival.w.applyToolToTiles('paint_beach', [{ x: 28, y: 23 }]);
+    expect(r.appliedCount).toBe(0);
+    expect(r.reason ?? '').toMatch(/another civilization/i);
+    expect(rival.civ.gold).toBe(50);
+    expect(rival.w.tiles[23][28].terrain).toBe('grass');
   });
 
   it('shore_boardwalk needs a land tile within 2 tiles of water and is drag-placeable as a line', () => {

@@ -256,6 +256,60 @@ describe('placement', () => {
     expect(w.tiles[40][40].terrain).toBe('grass');
   });
 
+  it('a dome or tower on a flat site can still replace the player\'s own building, with or without a setpiece nearby', () => {
+    for (const [tool, st] of [['civ_biodome', 'botanical_dome'], ['civ_observation_tower', 'observation_tower']] as const) {
+      for (const waterfall of [false, true]) {
+        const w = makeWorld();
+        if (waterfall) w.tiles[30][36].hasWaterfall = true; // 3 tiles from the 2x2 at (33,30)
+        // own house in the footprint, plus a tree and resource node on the neighbouring cell
+        const house = w.tiles[30][33];
+        house.structure = 'house';
+        house.ownerCivId = w.getChosenCiv()!.id;
+        house.buildProgress = 100;
+        w.tiles[31][34].terrain = 'forest';
+        w.tiles[31][34].resourceNode = 'timber';
+        w.tiles[31][34].resourceAmount = 40;
+        expect(reserveRelaxesTerrain(st, 33, 30, w.tiles), `${st} relaxes: ${waterfall}`).toBe(waterfall);
+        const r = w.applyToolToTiles(tool, [{ x: 33, y: 30 }]);
+        expect(r.appliedCount, `${tool} over own house, waterfall ${waterfall}: ${r.reason ?? ''}`).toBe(1);
+        expect(w.tiles[30][33].structure).toBe(st);
+        // flat site: the normal rule applies, so trees and nodes under it are cleared exactly as before
+        if (st === 'botanical_dome') {
+          expect(w.tiles[31][34].terrain).toBe('grass');
+          expect(w.tiles[31][34].resourceNode).toBe('none');
+        }
+      }
+    }
+  });
+
+  it('beside a setpiece a rough site still works by the relaxed rule, never clears a building, and says so plainly', () => {
+    const w = makeWorld();
+    w.tiles[30][30].hasWaterfall = true;
+    for (const [x, y] of [[33, 30], [34, 30], [33, 31], [34, 31]]) {
+      const t = w.tiles[y][x];
+      t.terrain = 'forest';
+      t.resourceNode = 'timber';
+      t.resourceAmount = 40;
+      t.elevation = x === 34 ? 2 : 1;
+    }
+    // a house on the rough site: neither rule lets the dome replace it
+    const house = w.tiles[31][33];
+    house.structure = 'house';
+    house.ownerCivId = w.getChosenCiv()!.id;
+    house.buildProgress = 100;
+    const refused = w.applyToolToTiles('civ_biodome', [{ x: 33, y: 30 }]);
+    expect(refused.appliedCount).toBe(0);
+    expect(refused.reason ?? '').toMatch(/clear of buildings/);
+    expect(refused.reason ?? '').not.toMatch(/requires a flat/);
+    expect(w.tiles[31][33].structure).toBe('house');
+    // clear the house and the same site is built, trees and the setpiece untouched
+    house.structure = 'none';
+    expect(w.applyToolToTiles('civ_biodome', [{ x: 33, y: 30 }]).appliedCount).toBe(1);
+    expect(w.tiles[30][34].terrain).toBe('forest');
+    expect(w.tiles[30][34].resourceNode).toBe('timber');
+    expect(w.tiles[30][30].hasWaterfall).toBe(true);
+  });
+
   it('relaxing never applies against a cliff or water, and tolerates off-map or missing tiles', () => {
     const w = makeWorld();
     w.tiles[30][30].hasWaterfall = true;
