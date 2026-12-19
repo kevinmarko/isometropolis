@@ -27,8 +27,11 @@ import { measureTopY } from '../inspectHighlight.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { packPersonTint } from './peopleLook.ts';
 import type { DynamicEmitter } from './types.ts';
+import { clearRegattaFeed, regattaFeed } from './boats.ts';
 import {
   type Beam,
+  type DronePoint,
+  type RegattaPose,
   type CrowdState,
   type FireworkShow,
   type Burst,
@@ -41,6 +44,8 @@ import {
   type Spark,
   type Walker,
   CONFETTI_PER_FLOAT,
+  DRONE_COUNT,
+  REGATTA_FLEET,
   CROWD_COATS,
   CROWD_LOOKS,
   EVENT_STYLE,
@@ -52,6 +57,14 @@ import {
   MAX_CROWD_PER_EVENT,
   MAX_CROWD_TOTAL,
   crowdBusy,
+  droneAscent,
+  droneFormationAt,
+  droneShowStrength,
+  paradeHeading,
+  regattaBoatPoseOn,
+  regattaLoop,
+  regattaRaceProgress,
+  regattaWinner,
   PARADE_ITEMS,
   advanceProgress,
   announceRing,
@@ -92,6 +105,7 @@ export const EVENT_FX_KIND = { disc: 0, spark: 1, flatDisc: 2, flatRing: 3, beam
 export const EVENT_FX_CFG = {
   /** Instance capacity of the two batches. */
   alphaCap: 700,
+  /** A night drone show is 2 sprites per drone (`DRONE_COUNT`), the busiest frame also holds a firework display and a regatta's buoys. */
   addCap: 1500,
   /** Seconds between height re-measures for a venue whose geometry was not built yet. */
   remeasureSec: 0.8,
@@ -308,6 +322,9 @@ interface EventInfo {
   paths: Polyline[] | null;
   pathsAt: number;
   route: Polyline | null;
+  /** Regatta: the course the loop was built from (rebuilt if the sim swaps it) and the race track. */
+  courseRef: ReadonlyArray<unknown> | null;
+  loop: Polyline | null;
   bunting: Float32Array | null;
   crowd: CrowdState;
   /** Real time this info was created (the first frame an event is seen). */
@@ -328,6 +345,9 @@ const smooth = (a: number, b: number, x: number): number => {
 /** Marching-band coats (red, white, blue, gold) and the floats' tint. */
 const BAND_COATS = [0xc0392b, 0xf4f1ea, 0x2c5aa0, 0xe0b030] as const;
 const FLOAT_TINT = 0xfff3d6;
+/** Marks lit on a regatta course, and the most drones a show flies (the sprite batch is sized for it; see `EVENT_FX_CFG`). */
+const MAX_BUOYS = 24;
+const MAX_DRONES = DRONE_COUNT;
 
 export class EventFx {
   private readonly alpha: ParticleBatch;
@@ -343,6 +363,9 @@ export class EventFx {
   private readonly spark: Spark = { dx: 0, dy: 0, dz: 0, alpha: 0 };
   private readonly beam: Beam = { dx: 0, dz: 0, sway: 0 };
   private readonly piece: ConfettiPiece = { dx: 0, dy: 0, dz: 0, alpha: 0, colour: 0, size: 0.01 };
+  private readonly regattaPose: RegattaPose = { x: 0, z: 0, heading: 0, heel: 0 };
+  private readonly drone: DronePoint = { x: 0, y: 0, z: 0, colour: 0 };
+  private readonly headingOut = { hx: 0, hz: 1 };
   private lastTiles: unknown = null;
   private wasActive = false;
   private crowdLeft = 0;
@@ -350,6 +373,9 @@ export class EventFx {
   public lastEvents = 0;
   public lastParticles = 0;
   public lastPeople = 0;
+  /** Drones drawn last frame, and sprites in the additive batch (for tests / the perf budget). */
+  public lastDrones = 0;
+  public lastAddParticles = 0;
 
   constructor(parent: THREE.Object3D, private readonly sceneRoot: THREE.Object3D) {
     this.alpha = new ParticleBatch(parent, 'dynamic-event-fx-alpha', EVENT_FX_CFG.alphaCap, THREE.NormalBlending, 6, this.uTime);
@@ -374,6 +400,8 @@ export class EventFx {
         paths: null,
         pathsAt: -Infinity,
         route: null,
+        courseRef: null,
+        loop: null,
         bunting: null,
         crowd: newCrowdState(timeSec),
         bornAt: timeSec,
@@ -384,7 +412,7 @@ export class EventFx {
       };
       this.info.set(ev.id, f);
     }
-    if (ev.kind !== 'parade' && !f.measured && f.tries < 6 && timeSec - f.lastMeasureSec >= EVENT_FX_CFG.remeasureSec) {
+    if (ev.kind !== 'parade' && ev.kind !== 'regatta' && !f.measured && f.tries < 6 && timeSec - f.lastMeasureSec >= EVENT_FX_CFG.remeasureSec) {
       f.lastMeasureSec = timeSec;
       f.tries++;
       const m = measureTopY(this.sceneRoot, { x: ev.x, z: ev.y, w: ev.w, d: ev.h });
@@ -405,6 +433,8 @@ export class EventFx {
     this.lastEvents = 0;
     this.lastParticles = 0;
     this.lastPeople = 0;
+    this.lastDrones = 0;
+    this.lastAddParticles = 0;
   }
 
   public update(
@@ -417,6 +447,9 @@ export class EventFx {
     cullR: number,
     emitter: DynamicEmitter
   ): void {
+    // a regatta writes its race boats here each frame for the boat fleet to draw; nothing stale may survive
+    clearRegattaFeed();
+    this.lastDrones = 0;
     const events = state.events;
     if (!events || events.length === 0 || cullR <= 0) {
       if (this.wasActive) {
@@ -468,11 +501,17 @@ export class EventFx {
       v.doneSec = ev.doneSec;
       v.phaseTicksTotal = ev.phaseTicksTotal;
       v.route = ev.route;
-      people += ev.kind === 'parade' ? this.drawParade(state, mesh, v, info, timeSec, nightFactor, tx, tz, cullR, emitter) : this.drawVenue(state, mesh, v, info, timeSec, nightFactor, emitter);
+      v.course = ev.course;
+      v.winner = ev.winner;
+      if (ev.kind === 'parade') people += this.drawParade(state, mesh, v, info, timeSec, nightFactor, tx, tz, cullR, emitter);
+      else if (ev.kind === 'regatta') this.drawRegatta(state, mesh, v, info, timeSec, nightFactor);
+      else if (ev.kind === 'drone_show') this.drawDroneShow(state, mesh, v, info, timeSec, nightFactor);
+      else people += this.drawVenue(state, mesh, v, info, timeSec, nightFactor, emitter);
     }
     this.alpha.commit();
     this.add.commit();
     this.lastPeople = people;
+    this.lastAddParticles = this.add.count;
     this.lastParticles = this.alpha.count + this.add.count;
   }
 
@@ -735,7 +774,9 @@ export class EventFx {
       if ((pose.x - tx) * (pose.x - tx) + (pose.z - tz) * (pose.z - tz) > (cullR + 3) * (cullR + 3)) continue;
       if (item.kind === 'float') {
         const y = terrainSurfaceHeightAt(mesh, tiles, pose.x, pose.z) + 0.014;
-        if (item.weight > 0.04) emitter.emitVehicle('parade_float', pose.x, y, pose.z, pose.hx, 0, pose.hz, FLOAT_TINT, 1.35 * item.weight, 0);
+        // on a plaza the route turns on the spot: ease the heading, the position stays on the route line
+        const head = paradeHeading(poly, item.dist, this.headingOut);
+        if (item.weight > 0.04) emitter.emitVehicle('parade_float', pose.x, y, pose.z, head.hx, 0, head.hz, FLOAT_TINT, 1.35 * item.weight, 0);
         // confetti thrown from the float, and a warm lamp on it at night
         for (let c = 0; c < CONFETTI_PER_FLOAT; c++) {
           const p = confettiPiece(ev.id, floatIdx, c, t, this.piece);
@@ -763,6 +804,128 @@ export class EventFx {
     }
     return drawn;
   }
+
+  // ---- regatta (feat-living-waterfronts) --------------------------------------------------------------------------
+
+  /**
+   * The race: buoys at every mark and a lit start / finish gate as point sprites, the boats' poses handed to the boat
+   * fleet (which draws them on its shared sail mesh), and a firework salute over the finish line. Boats sit on the start
+   * line until the race goes live and are home when it is over.
+   */
+  private drawRegatta(state: WorldState, mesh: TerrainMeshCache, ev: FxEvent, info: EventInfo, t: number, nf: number): void {
+    const course = ev.course;
+    if (!course || course.length < 2) return;
+    if (info.courseRef !== course) {
+      info.courseRef = course;
+      info.loop = regattaLoop(course);
+    }
+    const loop = info.loop;
+    if (!loop) return;
+    const fade = eventFade(ev);
+    // the fleet appears over the announcement and shrinks away with the fade
+    const weight = (ev.phase === 'announced' ? 0.3 + 0.7 * smooth(0, 0.6, ev.phaseProgress) : 1) * fade;
+    const g = EVENT_STYLE.regatta.glow;
+    const add = this.add;
+
+    // -- buoys: a glowing float on the water at each mark (blinking at night) and a faint halo on the surface
+    const marks = Math.min(course.length, MAX_BUOYS);
+    for (let i = 0; i < marks; i++) {
+      const bx = course[i].x + 0.5;
+      const bz = course[i].y + 0.5;
+      const start = i === 0;
+      const blink = 0.72 + 0.28 * Math.sin(t * 2.4 + i * 1.7);
+      const lamp = (0.55 + 0.4 * nf) * blink * weight;
+      const c = start ? { r: 0.5, g: 1.9, b: 0.6 } : { r: 1.9, g: 0.75, b: 0.25 };
+      add.add(bx, WATER_Y + 0.05, bz, start ? 0.07 : 0.05, start ? 0.07 : 0.05, lamp, EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
+      add.add(bx, WATER_Y + 0.03, bz, 0.3, 0.3, (0.1 + 0.2 * nf) * blink * weight, EVENT_FX_KIND.flatDisc, 0, g.r, g.g, g.b);
+    }
+    // -- the start / finish gate: a light column and a ring on the water at course[0]
+    const sx = course[0].x + 0.5;
+    const sz = course[0].y + 0.5;
+    add.add(sx, WATER_Y + 0.02, sz, 0.04, 0.8, (0.3 + 0.3 * nf) * weight, EVENT_FX_KIND.beam, 0.2, 0.5, 1.9, 0.6);
+    add.add(sx, WATER_Y + 0.04, sz, 0.5, 0.5, 0.5 * weight * (0.75 + 0.25 * Math.sin(t * 3 + ev.id)), EVENT_FX_KIND.flatRing, 0, 0.5, 1.9, 0.6);
+
+    // -- the boats: poses for the fleet to draw this frame
+    const raceP = regattaRaceProgress(ev.phase, ev.phaseProgress);
+    const winner = regattaWinner(ev.id, ev.winner);
+    const pose = this.regattaPose;
+    if (regattaFeed.count === 0) {
+      for (let b = 0; b < REGATTA_FLEET; b++) {
+        regattaBoatPoseOn(loop, b, raceP, winner, pose);
+        const fb = regattaFeed.boats[b];
+        fb.x = pose.x;
+        fb.z = pose.z;
+        fb.heading = pose.heading;
+        fb.heel = pose.heel;
+        fb.scale = weight;
+      }
+      regattaFeed.count = REGATTA_FLEET;
+      regattaFeed.t = t;
+    }
+
+    // -- fireworks over the finish line
+    updateFireworkShow(info.show, fireworkLevel(ev, ev.phaseProgress), t, t === info.bornAt);
+    if (showActive(info.show, t)) {
+      const bay = findBayFireworkPoint(state.tiles, course[0].x, course[0].y, 1, 1);
+      this.drawFireworks(ev.id, bay.wx, bay.overWater ? WATER_Y : terrainSurfaceHeightAt(mesh, state.tiles, sx, sz), bay.wz, info.show, fade, t, nf, bay.overWater);
+    }
+  }
+
+  // ---- drone show (feat-living-waterfronts) -----------------------------------------------------------------------
+
+  /**
+   * An illuminated drone show over a landmark: `DRONE_COUNT` lights (a bright core and a halo each) flying ring -> ship
+   * -> heart -> city-name arc, a new shape every 6 s. A night event: by day (`nightFactor` under 0.3) nothing is drawn at
+   * all. The drones lift off the landmark's roof while the show arrives and come down at the end; a firework finale
+   * bursts over the nearest bay (or the roof) in sync with the last formation.
+   */
+  private drawDroneShow(state: WorldState, mesh: TerrainMeshCache, ev: FxEvent, info: EventInfo, t: number, nf: number): void {
+    const night = droneShowStrength(nf);
+    if (night <= 0) return;
+    const add = this.add;
+    const tiles = state.tiles;
+    const fade = eventFade(ev);
+    const cx = ev.x + ev.w / 2;
+    const cz = ev.y + ev.h / 2;
+    const gy = terrainSurfaceHeightAt(mesh, tiles, cx, cz);
+    const roof = Math.max(info.top, gy + 0.25);
+    const g = EVENT_STYLE.drone_show.glow;
+
+    // -- the launch pad: a ring on the ground at the landmark while the show is announced and the drones lift off
+    const ring = (announceRing(ev, t) + (ev.phase === 'arriving' ? 0.4 : 0)) * fade * night;
+    if (ring > 0.02) add.add(cx, gy + 0.036, cz, ev.w * 0.6 + 0.4, ev.h * 0.6 + 0.4, 0.6 * ring, EVENT_FX_KIND.flatRing, 0, g.r * 1.2, g.g * 1.2, g.b * 1.2);
+
+    const ascent = droneAscent(ev.phase, ev.phaseProgress);
+    if (ascent > 0.01) {
+      const anchor = { x: cx, y: cz };
+      const d = this.drone;
+      const lit = night * fade * smooth(0, 0.3, ascent);
+      const n = Math.min(DRONE_COUNT, MAX_DRONES);
+      // the show clock starts when the drones first fly, so a reload mid-show picks it up where it is
+      const showT = t - info.bornAt;
+      for (let i = 0; i < n; i++) {
+        droneFormationAt(showT, i, n, anchor, d);
+        const x = cx + (d.x - cx) * ascent;
+        const z = cz + (d.y - cz) * ascent;
+        const y = roof + 0.05 + (d.z - 0.05) * ascent;
+        const r = ((d.colour >> 16) & 255) / 255;
+        const gg = ((d.colour >> 8) & 255) / 255;
+        const b = (d.colour & 255) / 255;
+        const twinkle = 0.82 + 0.18 * Math.sin(t * 9 + i * 1.7);
+        add.add(x, y, z, 0.034, 0.034, 0.95 * lit * twinkle, EVENT_FX_KIND.spark, (i % 10) / 10, r * 1.7 + 0.2, gg * 1.7 + 0.2, b * 1.7 + 0.2);
+        add.add(x, y, z, 0.1, 0.1, 0.16 * lit, EVENT_FX_KIND.disc, 0, r * 1.2, gg * 1.2, b * 1.2);
+      }
+      this.lastDrones += n;
+    }
+
+    // -- the finale, fired from the bay (or over the landmark) in time with the last formation
+    updateFireworkShow(info.show, fireworkLevel(ev, ev.phaseProgress) * night, t, t === info.bornAt);
+    if (showActive(info.show, t)) {
+      const bay = findBayFireworkPoint(tiles, ev.x, ev.y, ev.w, ev.h);
+      this.drawFireworks(ev.id, bay.wx, bay.overWater ? WATER_Y : roof, bay.wz, info.show, fade, t, nf, bay.overWater);
+    }
+  }
+
 
   public dispose(): void {
     this.alpha.dispose();

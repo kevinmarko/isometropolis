@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { Season, Tile } from '../../types.ts';
 import { WATER_Y, isWaterTile } from '../coords3d.ts';
+import { REGATTA_FLEET } from './eventFxLogic.ts';
 import { MiniGeo, makeLifeMaterial, makeRng } from './lifeGeo.ts';
 import { isNavigableWaterForVessel } from './transit.ts';
 import type { DynamicEmitter } from './types.ts';
@@ -25,8 +26,32 @@ export const BOAT_CFG = {
 };
 
 const SAIL_TINTS = [0xffffff, 0xfff1dc, 0xe6f1ff, 0xffe0dc, 0xfdf6c8];
-const REGATTA_TINTS = [0xef4444, 0x3b82f6, 0xfacc15, 0x10b981, 0xf97316, 0xec4899, 0x38bdf8, 0xa855f7];
+export const REGATTA_TINTS = [0xef4444, 0x3b82f6, 0xfacc15, 0x10b981, 0xf97316, 0xec4899, 0x38bdf8, 0xa855f7];
 const KAYAK_TINTS = [0xf97316, 0xfacc15, 0xef4444, 0x22c55e, 0x38bdf8];
+
+/**
+ * [feat-living-waterfronts] The race boats of a regatta event. `EventFx` (which knows the course, the race progress and the
+ * winner) writes their poses here once a frame, before `BoatFleet.update`, and the fleet draws them on its own
+ * instanced sail mesh: no extra meshes, and the boats share the ambient fleet's geometry, material and wakes. A feed from
+ * an earlier frame (`t` differs) is ignored, so a regatta that ends cannot leave boats behind.
+ */
+export interface RegattaFeed {
+  /** The `timeSec` of the frame that wrote it. */
+  t: number;
+  count: number;
+  boats: Array<{ x: number; z: number; heading: number; heel: number; scale: number }>;
+}
+
+export const regattaFeed: RegattaFeed = {
+  t: -Infinity,
+  count: 0,
+  boats: Array.from({ length: REGATTA_FLEET }, () => ({ x: 0, z: 0, heading: 0, heel: 0, scale: 1 })),
+};
+
+export function clearRegattaFeed(): void {
+  regattaFeed.count = 0;
+  regattaFeed.t = -Infinity;
+}
 
 interface Boat {
   kind: 0 | 1; // 0 sail, 1 kayak
@@ -83,10 +108,13 @@ export class BoatFleet {
   private readonly _s = new THREE.Vector3(BOAT_CFG.scale, BOAT_CFG.scale, BOAT_CFG.scale);
   private readonly _c = new THREE.Color();
   public lastActive = 0;
+  /** Race boats drawn last frame (a regatta event; not counted in `lastActive`). */
+  public lastRegatta = 0;
 
   constructor(parent: THREE.Group) {
     this.geos = [sailGeo(), kayakGeo()];
-    const caps = [BOAT_CFG.regattaSailboats + 2, BOAT_CFG.kayaks + 2];
+    // the sail mesh also carries the regatta event's race boats on top of the ambient (summer) fleet
+    const caps = [BOAT_CFG.regattaSailboats + 2 + REGATTA_FLEET, BOAT_CFG.kayaks + 2];
     this.meshes = this.geos.map((geo, i) => {
       const mesh = new THREE.InstancedMesh(geo, this.mat, caps[i]);
       mesh.name = i === 0 ? 'dynamic-sailboats' : 'dynamic-kayaks';
@@ -234,6 +262,28 @@ export class BoatFleet {
       this.lastActive++;
       if (k === 0) emitter.emitWake(b.x + Math.sin(b.hd) * 0.06, b.z + Math.cos(b.hd) * 0.06, Math.sin(b.hd), Math.cos(b.hd), 0.4, 0.2, 0.45);
       else emitter.emitWake(b.x + Math.sin(b.hd) * 0.07, b.z + Math.cos(b.hd) * 0.07, Math.sin(b.hd), Math.cos(b.hd), 0.28, 0.12, 0.4);
+    }
+    this.lastRegatta = 0;
+    const rg = regattaFeed;
+    if (cullR > 0 && rg.count > 0 && rg.t === timeSec) {
+      const sail = this.meshes[0];
+      for (let i = 0; i < rg.count && i < REGATTA_FLEET; i++) {
+        const rb = rg.boats[i];
+        if (cull2 > 0 && (rb.x - tx) ** 2 + (rb.z - tz) ** 2 > cull2) continue;
+        if (n[0] >= sail.instanceMatrix.count || rb.scale <= 0.02) continue;
+        const bob = Math.sin(timeSec * 1.9 + i * 1.3) * 0.006;
+        this._p.set(rb.x, WATER_Y + 0.004 + bob, rb.z);
+        this._e.set(Math.sin(timeSec * 1.5 + i) * 0.03, rb.heading, rb.heel, 'YXZ');
+        this._q.setFromEuler(this._e);
+        this._s.setScalar(BOAT_CFG.scale * rb.scale);
+        this._m.compose(this._p, this._q, this._s);
+        sail.setMatrixAt(n[0], this._m);
+        sail.setColorAt(n[0], this._c.setHex(REGATTA_TINTS[i % REGATTA_TINTS.length]));
+        n[0]++;
+        this.lastRegatta++;
+        emitter.emitWake(rb.x + Math.sin(rb.heading) * 0.06, rb.z + Math.cos(rb.heading) * 0.06, Math.sin(rb.heading), Math.cos(rb.heading), 0.4, 0.2, 0.45);
+      }
+      this._s.setScalar(BOAT_CFG.scale);
     }
     for (let k = 0; k < 2; k++) {
       const m = this.meshes[k];
