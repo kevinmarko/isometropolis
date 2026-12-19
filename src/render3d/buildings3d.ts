@@ -70,6 +70,8 @@ export type { StructureRenderLayer };
 /** Waterfront / marine structures where land-apron rubble or curb weeds would float over water. */
 const WATERFRONT_NO_DECAY_ACCENTS: ReadonlySet<StructureType> = new Set([
   'dock',
+  'arcade_pier', // [feat-living-waterfronts] over-water pieces: no rubble or weeds floating on the sea cell
+  'marina_berth',
   'ferry_terminal',
   'cargo_seaport',
   'quay',
