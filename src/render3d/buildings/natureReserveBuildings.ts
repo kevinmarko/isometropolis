@@ -50,15 +50,23 @@ const TRAIL_LINKS = new Set<StructureType>([
 /** Reserve pieces a botanical dome snaps to. */
 const RESERVE_PIECES = new Set<StructureType>(['nature_boardwalk', 'reserve_lodge', 'wildlife_enclosure', 'coastal_aquarium']);
 
-const TIMBER = rgb('#8a6a46');
-const TIMBER_DARK = rgb('#5e4430');
-const TIMBER_LIGHT = rgb('#a98457');
-const LOG_WALL = rgb('#a07a52');
-const STONE = rgb('#8f8b82');
-const STONE_DARK = rgb('#6f6c66');
-const MOSS_ROOFS: readonly RGB[] = [rgb('#5f8f4a'), rgb('#6a9a52'), rgb('#547f45')];
-const FOREST_FLOOR = rgb('#6e8a52');
-const SAVANNA = rgb('#c9b26a');
+const TIMBER = rgb('#9a7650');
+const TIMBER_DARK = rgb('#6a4d36');
+const TIMBER_LIGHT = rgb('#bf9660');
+const LOG_WALL = rgb('#b88a5a');
+const STONE = rgb('#a8a396');
+const STONE_DARK = rgb('#7f7b72');
+/** Cedar-shake lodge roofs: warm rust and tan so the hall stands off the green meadow (moss only as a ridge accent). */
+const SHAKE_ROOFS: readonly RGB[] = [rgb('#a2603e'), rgb('#94683e'), rgb('#a8714a')];
+const MOSS = rgb('#6a9a52');
+const COURT = rgb('#d2c299');
+const SAVANNA = rgb('#d0b468');
+const ENC_APRON = rgb('#d8cba6');
+const ENC_WALL = rgb('#bdb195');
+const ENC_WALL_TOP = rgb('#dcd1b6');
+const THATCH = rgb('#d3ad62');
+const SIGN_SAVANNA = rgb('#e08a2c');
+const SIGN_WETLAND = rgb('#2fa3b0');
 const SAVANNA_GRASS = rgb('#b9a35a');
 const WETLAND_GRASS = rgb('#6f9d58');
 const POND = rgb('#5aa9c4');
@@ -132,53 +140,75 @@ function longAxisToWater(lot: Lot): Ctx {
 export function buildReserveLodge(lot: Lot): void {
   const c = longAxis(lot);
   const { f, hu, hv, s, active, wc } = c;
-  const roof = wc(MOSS_ROOFS[Math.floor(lot.r(11) * MOSS_ROOFS.length) % MOSS_ROOFS.length]);
+  const roof = wc(SHAKE_ROOFS[Math.floor(lot.r(11) * SHAKE_ROOFS.length) % SHAKE_ROOFS.length]);
   const wall = wc(mix(LOG_WALL, TIMBER_LIGHT, lot.r(12) * 0.5));
   const lantern = lot.r(13) < 0.5 ? 1 : -1; // which end the chimney stands at
 
-  // Packed-earth forest floor, then the timber veranda deck that wraps the whole hall
-  pad(f, -hu, -hv, hu, hv, wc(FOREST_FLOOR), 0, 0.008);
-  const deckU = hu - 0.06, deckV = hv - 0.06;
+  // Packed gravel court (pale, so the hall and its roof read against the meadow), a stone path to the door, then the
+  // timber veranda deck that wraps the hall and leaves a yard at each end for the pines
+  pad(f, -hu, -hv, hu, hv, wc(COURT), 0, 0.008);
+  const deckU = hu - 0.18, deckV = hv - 0.06;
+  f.flat(s, -0.1, deckV, 0.1, hv - 0.01, 0.0112, wc(STONE));
   f.rbox(s, -deckU, -deckV, deckU, deckV, 0.008, 0.036, wc(TIMBER_DARK), { top: wc(TIMBER) });
 
-  // Stone plinth, log-wall hall and the mossy gabled roof
+  // Stone plinth, log-wall hall and the cedar-shake gabled roof with a mossy ridge cap
   const wu = 0.62, wv = 0.24;
+  const wallTop = 0.22;
   f.rbox(s, -wu - 0.02, -wv - 0.02, wu + 0.02, wv + 0.02, 0.044, 0.026, wc(STONE), { top: wc(STONE_DARK) });
-  f.rbox(s, -wu, -wv, wu, wv, 0.07, 0.12, wall, { top: wall });
-  f.gable(s, 0, 0.19, 0, wu * 2, wv * 2, 0.12, roof, true, 0.05);
+  f.rbox(s, -wu, -wv, wu, wv, 0.07, wallTop - 0.07, wall, { top: wall });
+  f.gable(s, 0, wallTop, 0, wu * 2, wv * 2, 0.15, roof, true, 0.05);
+  f.box(s, 0, wallTop + 0.132, 0, wu * 2 + 0.06, 0.03, 0.05, wc(MOSS));
 
   // Wraparound veranda roof: a low sloped ring from the eaves up onto the hall walls
   const eu = deckU - 0.01, ev = deckV - 0.01;
-  const yE = 0.118, yA = 0.148;
+  const yE = 0.13, yA = 0.17;
   const ring = wc(shade(roof, 0.88));
   f.quad(s, [-eu, yE, ev], [eu, yE, ev], [wu, yA, wv], [-wu, yA, wv], ring); // front
   f.quad(s, [eu, yE, -ev], [-eu, yE, -ev], [-wu, yA, -wv], [wu, yA, -wv], shade(ring, 0.9)); // back
   f.quad(s, [eu, yE, ev], [eu, yE, -ev], [wu, yA, -wv], [wu, yA, wv], shade(ring, 0.94)); // right
   f.quad(s, [-eu, yE, -ev], [-eu, yE, ev], [-wu, yA, wv], [-wu, yA, -wv], shade(ring, 0.94)); // left
-  // Entry gablet over the door
-  f.gable(s, 0, 0.14, wv + 0.1, 0.34, 0.3, 0.085, roof, false, 0.02);
-  // Stone chimney through the roof
-  f.box(s, lantern * 0.4, 0.16, -0.08, 0.07, 0.2, 0.07, wc(STONE_DARK), { top: wc(STONE) });
+  // Entry porch: a steep gablet over the door on two timber posts, the lodge's signature front
+  f.gable(s, 0, 0.17, wv + 0.1, 0.36, 0.3, 0.13, roof, false, 0.02);
+  for (const pu of [-0.15, 0.15]) f.box(s, pu, 0.044, deckV + 0.02, 0.026, 0.126, 0.026, wc(TIMBER_DARK), { top: wc(TIMBER_LIGHT) });
+  // Stone chimney through the roof, with a cap
+  f.box(s, lantern * 0.4, wallTop + 0.02, -0.08, 0.09, 0.28, 0.09, wc(STONE_DARK), { top: wc(STONE) });
+  f.box(s, lantern * 0.4, wallTop + 0.3, -0.08, 0.12, 0.02, 0.12, wc(STONE), { top: wc(STONE_DARK) });
+  // Reserve pennant on a pole at the front corner, in the owner's colour: the hub is findable from a distance
+  const pu = -lantern * 0.8, pv = hv - 0.1;
+  f.box(s, pu, 0.008, pv, 0.014, 0.5, 0.014, wc(TIMBER_LIGHT));
+  f.box(s, pu + 0.05, 0.4, pv, 0.1, 0.07, 0.01, wc(mix(lot.civCol, rgb('#ffffff'), 0.12)));
+  // Two pines in the end yards
+  f.tree(-0.9, 0.0, 0.62, 1, true);
+  f.tree(0.9, 0.0, 0.62, 2, true);
 
-  // Door and clerestory windows on the front wall (above the veranda roof). Lit windows glow warm.
-  f.face(s, 0, wv, 0, 1, -0.06, 0.06, 0.07, 0.145, wc(TIMBER_DARK), 0, 0.003);
+  // Door and clerestory windows on the front wall (above the veranda roof). Lit windows glow warm; an open door shows light.
+  if (active) f.face(c.e, 0, wv, 0, 1, -0.07, 0.07, 0.07, 0.16, WARM_LIGHT, 0.4, 0.003);
+  else f.face(s, 0, wv, 0, 1, -0.07, 0.07, 0.07, 0.16, wc(TIMBER_DARK), 0, 0.003);
   for (const wu0 of [-0.46, -0.2, 0.2, 0.46]) {
-    if (active) f.face(c.e, wu0, wv, 0, 1, -0.04, 0.04, 0.152, 0.186, WARM_LIGHT, 0.22, 0.003);
-    else f.face(s, wu0, wv, 0, 1, -0.04, 0.04, 0.152, 0.186, wc(WINDOW_DAY), 0, 0.003);
+    if (active) f.face(c.e, wu0, wv, 0, 1, -0.045, 0.045, 0.176, 0.212, WARM_LIGHT, 0.22, 0.003);
+    else f.face(s, wu0, wv, 0, 1, -0.045, 0.045, 0.176, 0.212, wc(WINDOW_DAY), 0, 0.003);
+  }
+  // Back wall windows, so the hall is lit from every side
+  for (const wu0 of [-0.4, 0, 0.4]) {
+    if (active) f.face(c.e, wu0, -wv, 0, -1, -0.045, 0.045, 0.176, 0.212, WARM_LIGHT, 0.22, 0.003);
+    else f.face(s, wu0, -wv, 0, -1, -0.045, 0.045, 0.176, 0.212, wc(WINDOW_DAY), 0, 0.003);
   }
   // Hanging lanterns on the veranda corner posts
   if (active) {
-    for (const lu of [-deckU + 0.05, deckU - 0.05]) f.box(c.e, lu, 0.108, deckV - 0.05, 0.026, 0.026, 0.026, WARM_LIGHT, { e: 2.6 });
+    for (const lu of [-deckU + 0.05, deckU - 0.05]) f.box(c.e, lu, 0.116, deckV - 0.05, 0.03, 0.03, 0.03, WARM_LIGHT, { e: 2.6 });
   }
 
   detail(f, () => {
-    // Veranda posts, front and back
-    for (const pu of [-deckU + 0.05, 0, deckU - 0.05]) {
-      for (const pv of [-deckV + 0.05, deckV - 0.05]) f.box(s, pu, 0.044, pv, 0.02, 0.075, 0.02, wc(TIMBER_DARK));
+    // Veranda posts, front and back (they reach the sloping roof ring)
+    for (const pu1 of [-deckU + 0.05, deckU - 0.05]) {
+      for (const pv1 of [-deckV + 0.05, deckV - 0.05]) f.box(s, pu1, 0.044, pv1, 0.02, 0.092, 0.02, wc(TIMBER_DARK));
     }
-    // Stone steps to the door, planters either side
+    // Stone steps to the door, planters either side with a splash of flowers
     f.box(s, 0, 0.044, deckV - 0.02, 0.22, 0.012, 0.06, wc(STONE));
-    for (const pu of [-0.3, 0.3]) f.box(s, pu, 0.044, deckV - 0.1, 0.1, 0.03, 0.05, wc(TIMBER), { top: wc(P.hedge) });
+    for (const pu1 of [-0.3, 0.3]) {
+      f.box(s, pu1, 0.044, deckV - 0.1, 0.1, 0.03, 0.05, wc(TIMBER), { top: wc(P.hedge) });
+      f.box(s, pu1, 0.074, deckV - 0.1, 0.04, 0.012, 0.03, wc(pu1 < 0 ? rgb('#f2d36b') : rgb('#e88aa0')));
+    }
     // Log stack at the back corner and a trail signpost at the front
     f.box(s, -lantern * 0.62, 0.044, -deckV + 0.07, 0.15, 0.04, 0.07, wc(TIMBER_LIGHT), { top: wc(TIMBER_DARK) });
     f.box(s, -lantern * 0.55, 0.008, hv - 0.03, 0.014, 0.1, 0.014, wc(TIMBER_DARK));
@@ -189,17 +219,25 @@ export function buildReserveLodge(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 /* nature_boardwalk                                                                            */
 /* ------------------------------------------------------------------------------------------ */
+/** Shared trail deck geometry: the boardwalk tile and the dome's snap stub use the same width and height so they meet flush. */
+const BW_HALF = 0.15; // hub and arm half-width
+const BW_DECK_Y = 0.02;
+const BW_DECK_H = 0.04;
+const BW_TOP = BW_DECK_Y + BW_DECK_H;
+
 export function buildNatureBoardwalk(lot: Lot): void {
   const c = ctxOf(lot);
   const { f, s, e, active, wc } = c;
   const links = neighborLocalSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, f.rot, (t) => TRAIL_LINKS.has(t.structure));
   // A lone piece is a straight stretch of trail; otherwise an arm reaches each linked neighbour
   const arm = links.some(Boolean) ? links : [false, true, false, true];
-  const deckY = 0.03, deckH = 0.018, topY = deckY + deckH;
-  const half = 0.14; // hub and arm half-width
-  const plank = wc(mix(TIMBER, TIMBER_LIGHT, 0.3 + lot.r(21) * 0.4));
-  const hubTop = wc(shade(plank, 0.92));
-  const railCol = wc(TIMBER_DARK);
+  const deckY = BW_DECK_Y, deckH = BW_DECK_H, topY = BW_TOP;
+  const half = BW_HALF;
+  const plank = wc(mix(TIMBER_LIGHT, TIMBER, 0.1 + lot.r(21) * 0.4));
+  const hubTop = wc(shade(plank, 0.94));
+  const gapCol = wc(shade(plank, 0.7));
+  const railCol = wc(TIMBER);
+  const postCol = wc(TIMBER_DARK);
 
   f.box(s, 0, deckY, 0, half * 2, deckH, half * 2, wc(TIMBER_DARK), { top: hubTop });
   const len = 0.5 - half;
@@ -214,34 +252,58 @@ export function buildNatureBoardwalk(lot: Lot): void {
     } else {
       // open hub side: a rail across it
       const ru = dv !== 0 ? half * 2 - 0.02 : 0.012, rv = du !== 0 ? half * 2 - 0.02 : 0.012;
-      f.box(s, du * (half - 0.006), topY + 0.04, dv * (half - 0.006), ru, 0.012, rv, railCol);
+      f.box(s, du * (half - 0.01), topY + 0.04, dv * (half - 0.01), ru, 0.014, rv, railCol);
     }
   }
 
-  // Lantern on one hub corner; it glows only on a lit lot
+  // Lantern on one hub corner: a taller post with a warm lamp that glows only on a lit lot (one lamp per tile reads as
+  // a string of lights along a long trail)
   const corner = Math.floor(lot.r(22) * 4) % 4;
   const cornerPos: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
   const [lcu, lcv] = cornerPos[corner];
-  if (active) f.box(e, lcu * (half - 0.006), topY + 0.098, lcv * (half - 0.006), 0.026, 0.026, 0.026, WARM_LIGHT, { e: 2.6 });
+  const post = half - 0.01;
+  f.box(s, lcu * post, topY, lcv * post, 0.02, 0.12, 0.02, postCol);
+  if (active) f.box(e, lcu * post, topY + 0.12, lcv * post, 0.046, 0.046, 0.046, WARM_LIGHT, { e: 2.6 });
+  else f.box(s, lcu * post, topY + 0.12, lcv * post, 0.046, 0.046, 0.046, wc(TIMBER_LIGHT), { top: postCol });
 
   detail(f, () => {
     cornerPos.forEach(([pu, pv], i) => {
-      const tall = i === corner;
-      f.box(s, pu * (half - 0.006), topY, pv * (half - 0.006), 0.016, tall ? 0.098 : 0.05, 0.016, railCol);
+      if (i === corner) return;
+      f.box(s, pu * post, topY, pv * post, 0.018, 0.06, 0.018, postCol);
     });
-    // Arm rails: one beam along each outer edge of every arm
+    // Arm rails: one beam along each outer edge of every arm, plus a post at the arm's far end
     for (let k = 0; k < 4; k++) {
       if (!arm[k]) continue;
       const [du, dv] = dirs[k];
       for (const side of [-1, 1]) {
-        const ru = du !== 0 ? du * mid : side * (half - 0.006);
-        const rv = dv !== 0 ? dv * mid : side * (half - 0.006);
-        f.box(s, ru, topY + 0.04, rv, du !== 0 ? len : 0.012, 0.012, dv !== 0 ? len : 0.012, railCol);
+        const ru = du !== 0 ? du * mid : side * (half - 0.01);
+        const rv = dv !== 0 ? dv * mid : side * (half - 0.01);
+        f.box(s, ru, topY + 0.04, rv, du !== 0 ? len : 0.012, 0.014, dv !== 0 ? len : 0.012, railCol);
+        const pu = du !== 0 ? du * (0.5 - 0.012) : ru;
+        const pv = dv !== 0 ? dv * (0.5 - 0.012) : rv;
+        f.box(s, pu, topY, pv, 0.016, 0.056, 0.016, postCol);
+      }
+      // dark plank gaps across the arm, so the deck reads as boards rather than one brown bar
+      for (const g of [0.5 - 0.1, 0.5 - 0.2]) {
+        const gu = du * g, gv = dv * g;
+        f.flat(s, du !== 0 ? gu - 0.006 : -half + 0.012, dv !== 0 ? gv - 0.006 : -half + 0.012, du !== 0 ? gu + 0.006 : half - 0.012, dv !== 0 ? gv + 0.006 : half - 0.012, topY + 0.0025, gapCol);
       }
     }
-    // Pilings showing under the deck on the open corners
-    f.box(s, -lcu * (half - 0.03), 0.008, -lcv * (half - 0.03), 0.026, deckY - 0.008, 0.026, wc(TIMBER_DARK));
-    f.box(s, lcu * (half - 0.03), 0.008, -lcv * (half - 0.03), 0.026, deckY - 0.008, 0.026, wc(TIMBER_DARK));
+    // Trailside furniture, varied tile to tile so a long trail has rhythm: an interpretive sign, or a bench on the ground
+    // beside the first open hub side
+    const pick = lot.r(23);
+    const open = arm.findIndex((a) => !a);
+    if (open >= 0 && pick < 0.5) {
+      const [du, dv] = dirs[open];
+      const off = half + 0.05;
+      if (pick < 0.25) {
+        f.box(s, du * off, 0.008, dv * off, 0.014, 0.1, 0.014, postCol);
+        f.box(s, du * off, 0.07, dv * off, dv !== 0 ? 0.11 : 0.016, 0.05, du !== 0 ? 0.11 : 0.016, wc(rgb('#d8e4c8')), { top: wc(rgb('#3f7f4a')) });
+      } else {
+        f.box(s, du * off, 0.008, dv * off, dv !== 0 ? 0.14 : 0.04, 0.03, du !== 0 ? 0.14 : 0.04, wc(TIMBER_LIGHT), { top: wc(TIMBER) });
+        f.box(s, du * (off + du * 0.014), 0.038, dv * (off + dv * 0.014), dv !== 0 ? 0.14 : 0.01, 0.034, du !== 0 ? 0.14 : 0.01, postCol);
+      }
+    }
   });
 }
 
@@ -253,38 +315,43 @@ interface AnimalPlan {
   at: [number, number, 'giraffe' | 'zebra' | 'antelope' | 'hippo' | 'flamingo'][];
 }
 
+/** Animals are drawn 1.4x life size (relative to the walls) so they read at the zoom a player actually sees. */
+const ANIMAL_K = 1.4;
+
 function emitAnimal(c: Ctx, kind: AnimalPlan['at'][number][2], u: number, v: number, flip: number): void {
   const { f, s, wc } = c;
-  const y = 0.012;
+  const y = 0.014, k = ANIMAL_K;
+  const part = (du: number, dy: number, su: number, sy: number, sv: number, col: RGB, top?: RGB): void =>
+    f.box(s, u + du * k, y + dy * k, v, su * k, sy * k, sv * k, wc(col), top ? { top: wc(top) } : {});
   switch (kind) {
     case 'giraffe': {
-      f.box(s, u, y, v, 0.1, 0.07, 0.03, wc(shade(GIRAFFE, 0.8))); // legs
-      f.box(s, u, y + 0.07, v, 0.12, 0.05, 0.05, wc(GIRAFFE), { top: wc(GIRAFFE_SPOT) });
-      f.box(s, u + flip * 0.05, y + 0.12, v, 0.026, 0.1, 0.026, wc(GIRAFFE)); // neck
-      f.box(s, u + flip * 0.062, y + 0.22, v, 0.05, 0.026, 0.028, wc(GIRAFFE_SPOT)); // head
+      part(0, 0, 0.1, 0.07, 0.03, shade(GIRAFFE, 0.8)); // legs
+      part(0, 0.07, 0.12, 0.05, 0.05, GIRAFFE, GIRAFFE_SPOT);
+      part(flip * 0.05, 0.12, 0.026, 0.1, 0.026, GIRAFFE); // neck
+      part(flip * 0.062, 0.22, 0.05, 0.026, 0.028, GIRAFFE_SPOT); // head
       break;
     }
     case 'zebra': {
-      f.box(s, u, y, v, 0.09, 0.05, 0.026, wc(ZEBRA_DARK));
-      f.box(s, u, y + 0.05, v, 0.12, 0.05, 0.05, wc(ZEBRA), { top: wc(ZEBRA_DARK) });
-      f.box(s, u + flip * 0.075, y + 0.075, v, 0.04, 0.045, 0.03, wc(ZEBRA_DARK));
+      part(0, 0, 0.09, 0.05, 0.026, ZEBRA_DARK);
+      part(0, 0.05, 0.12, 0.05, 0.05, ZEBRA, ZEBRA_DARK);
+      part(flip * 0.075, 0.075, 0.04, 0.045, 0.03, ZEBRA_DARK);
       break;
     }
     case 'antelope': {
-      f.box(s, u, y, v, 0.08, 0.05, 0.022, wc(shade(ANTELOPE, 0.75)));
-      f.box(s, u, y + 0.05, v, 0.1, 0.04, 0.04, wc(ANTELOPE));
-      f.box(s, u + flip * 0.06, y + 0.07, v, 0.03, 0.05, 0.026, wc(shade(ANTELOPE, 0.85)));
+      part(0, 0, 0.08, 0.05, 0.022, shade(ANTELOPE, 0.75));
+      part(0, 0.05, 0.1, 0.04, 0.04, ANTELOPE);
+      part(flip * 0.06, 0.07, 0.03, 0.05, 0.026, shade(ANTELOPE, 0.85));
       break;
     }
     case 'hippo': {
-      f.box(s, u, y, v, 0.16, 0.05, 0.08, wc(HIPPO));
-      f.box(s, u + flip * 0.1, y + 0.01, v, 0.07, 0.045, 0.06, wc(shade(HIPPO, 1.1)));
+      part(0, 0, 0.16, 0.05, 0.08, HIPPO);
+      part(flip * 0.1, 0.01, 0.07, 0.045, 0.06, shade(HIPPO, 1.1));
       break;
     }
     case 'flamingo': {
-      f.box(s, u, y, v, 0.008, 0.07, 0.008, wc(FLAMINGO_LEG));
-      f.box(s, u, y + 0.07, v, 0.05, 0.034, 0.03, wc(FLAMINGO));
-      f.box(s, u + flip * 0.03, y + 0.09, v, 0.012, 0.05, 0.012, wc(FLAMINGO));
+      part(0, 0, 0.008, 0.07, 0.008, FLAMINGO_LEG);
+      part(0, 0.07, 0.05, 0.034, 0.03, FLAMINGO);
+      part(flip * 0.03, 0.09, 0.012, 0.05, 0.012, FLAMINGO);
       break;
     }
   }
@@ -295,53 +362,72 @@ export function buildWildlifeEnclosure(lot: Lot): void {
   const { f, hu, hv, s, e, g, active, wc } = c;
   const wetland = lot.r(31) < 0.5;
   const flip = lot.r(32) < 0.5 ? 1 : -1;
-  const wallH = 0.07;
+  const wallH = 0.1;
   const inU = hu - 0.06, inV = hv - 0.06;
-
-  // Habitat floor: savanna dust or wetland meadow, with a pond cut into it
-  pad(f, -hu, -hv, hu, hv, wc(wetland ? WETLAND_GRASS : SAVANNA), 0, 0.008);
-  f.flat(s, -inU + 0.16, -inV + 0.2, 0.1, 0.34, 0.0105, wc(wetland ? shade(WETLAND_GRASS, 0.88) : SAVANNA_GRASS));
-  const pondU = flip > 0 ? 0.22 : -0.78;
-  f.flat(s, pondU, -0.34, pondU + 0.56, 0.18, 0.0125, wc(POND));
-
-  // Rock-faced stone wall on three sides; a glass viewing wall across the front with a gate gap
   const wt = 0.05;
-  f.rbox(s, -inU, -inV, inU, -inV + wt, 0.008, wallH, wc(STONE), { top: wc(STONE_DARK) });
-  f.rbox(s, -inU, -inV + wt, -inU + wt, inV - 0.02, 0.008, wallH, wc(STONE), { top: wc(STONE_DARK) });
-  f.rbox(s, inU - wt, -inV + wt, inU, inV - 0.02, 0.008, wallH, wc(STONE), { top: wc(STONE_DARK) });
+
+  // A pale dirt apron round the habitat lifts the enclosure off the meadow; inside it the habitat floor (savanna dust or
+  // wetland meadow) with a sandy-rimmed pond cut into it
+  pad(f, -hu, -hv, hu, hv, wc(ENC_APRON), 0, 0.008);
+  const floor = wc(wetland ? WETLAND_GRASS : SAVANNA);
+  f.rbox(s, -inU + wt, -inV + wt, inU - wt, inV - 0.04, 0.008, 0.006, wc(shade(wetland ? WETLAND_GRASS : SAVANNA, 0.9)), { top: floor });
+  f.flat(s, -inU + 0.16, -inV + 0.2, 0.1, 0.34, 0.0165, wc(wetland ? shade(WETLAND_GRASS, 0.86) : SAVANNA_GRASS));
+  const pondU = flip > 0 ? 0.2 : -0.8;
+  f.flat(s, pondU - 0.06, -0.5, pondU + 0.66, 0.16, 0.019, wc(wetland ? rgb('#8a7a52') : rgb('#e6d6a0')));
+  f.flat(s, pondU, -0.44, pondU + 0.6, 0.1, 0.0215, wc(POND));
+
+  // Pale rock-faced wall on three sides; a glass viewing wall across the front with a gate gap
+  f.rbox(s, -inU, -inV, inU, -inV + wt, 0.008, wallH, wc(ENC_WALL), { top: wc(ENC_WALL_TOP) });
+  f.rbox(s, -inU, -inV + wt, -inU + wt, inV - 0.02, 0.008, wallH, wc(ENC_WALL), { top: wc(ENC_WALL_TOP) });
+  f.rbox(s, inU - wt, -inV + wt, inU, inV - 0.02, 0.008, wallH, wc(ENC_WALL), { top: wc(ENC_WALL_TOP) });
   for (const sgn of [-1, 1]) {
     const u0 = sgn < 0 ? -inU + wt : 0.16;
     const u1 = sgn < 0 ? -0.16 : inU - wt;
-    f.rbox(g, u0, inV - 0.04, u1, inV - 0.02, 0.008 + wallH * 0.4, 0.1, ENCLOSURE_GLASS);
+    f.rbox(g, u0, inV - 0.04, u1, inV - 0.02, 0.008, 0.14, ENCLOSURE_GLASS);
   }
 
-  // Timber gate arch with a lantern on each post
-  const gateY = 0.008;
-  f.box(s, 0, gateY + 0.13, inV - 0.03, 0.4, 0.03, 0.05, wc(TIMBER_DARK), { top: wc(TIMBER) });
+  // Safari gate: two tall timber posts, a lintel and a coloured name board above it (the enclosure's signature front)
+  const gateV = inV - 0.03;
+  for (const gu of [-0.19, 0.19]) f.box(s, gu, 0.008, gateV, 0.04, 0.2, 0.05, wc(TIMBER_DARK), { top: wc(TIMBER_LIGHT) });
+  f.box(s, 0, 0.2, gateV, 0.44, 0.03, 0.06, wc(TIMBER_DARK), { top: wc(TIMBER) });
+  const signCol = wetland ? SIGN_WETLAND : SIGN_SAVANNA;
+  if (active) f.box(e, 0, 0.234, gateV, 0.32, 0.07, 0.02, signCol, { e: 2.6 });
+  else f.box(s, 0, 0.234, gateV, 0.32, 0.07, 0.02, wc(signCol));
   if (active) {
-    for (const gu of [-0.16, 0.16]) f.box(e, gu, gateY + 0.095, inV + 0.012, 0.024, 0.024, 0.024, WARM_LIGHT, { e: 2.6 });
+    for (const gu of [-0.255, 0.255]) f.box(e, gu, 0.15, gateV, 0.026, 0.026, 0.026, WARM_LIGHT, { e: 2.6 });
   }
-  // Shade tree in the habitat
-  f.box(s, -flip * 0.45, 0.128, -0.08, 0.22, 0.03, 0.2, wc(wetland ? P.hedge : rgb('#7d9a46')));
+
+  // The habitat's big tree: a flat-topped acacia on the savanna, a drooping willow in the wetland
+  const tu = -flip * 0.5, tv = -0.05;
+  if (wetland) {
+    f.box(s, tu, 0.008, tv, 0.04, 0.12, 0.04, wc(TIMBER_DARK));
+    f.cyl(s, tu, 0.1, tv, 0.2, 0.16, wc(rgb('#4f8a4a')), 6, 0.1, wc(rgb('#6aa65a')));
+  } else {
+    f.box(s, tu, 0.008, tv, 0.04, 0.2, 0.04, wc(TIMBER_DARK));
+    f.box(s, tu, 0.2, tv, 0.46, 0.04, 0.36, wc(rgb('#5f7f32')), { top: wc(rgb('#86a644')) });
+  }
 
   detail(f, () => {
-    f.box(s, -flip * 0.45, 0.008, -0.08, 0.03, 0.12, 0.03, wc(TIMBER_DARK)); // tree trunk
-    for (const gu of [-0.19, 0.19]) f.box(s, gu, gateY, inV - 0.03, 0.034, 0.14, 0.05, wc(TIMBER_DARK), { top: wc(TIMBER_LIGHT) });
-    // Boulders and a drift log
-    f.box(s, flip * 0.6, 0.012, -0.5, 0.18, 0.07, 0.14, wc(STONE), { top: wc(STONE_DARK) });
-    f.box(s, flip * 0.72, 0.012, -0.28, 0.1, 0.05, 0.1, wc(shade(STONE, 1.08)));
-    f.box(s, -flip * 0.3, 0.012, 0.4, 0.2, 0.03, 0.04, wc(TIMBER));
+    // Lookout hut on stilts in the back corner: thatched roof over a timber deck
+    const hx = flip * 0.7, hz = -0.72;
+    for (const [lu, lv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) f.box(s, hx + lu * 0.12, 0.008, hz + lv * 0.12, 0.025, 0.17, 0.025, wc(TIMBER_DARK));
+    f.box(s, hx, 0.178, hz, 0.3, 0.02, 0.3, wc(TIMBER_DARK), { top: wc(TIMBER) });
+    f.hip(s, hx, 0.272, hz, 0.4, 0.4, 0.1, wc(THATCH));
+    // Boulders, a drift log, and tufts of tall grass (or reeds by the pond)
+    f.box(s, -flip * 0.7, 0.014, -0.5, 0.18, 0.07, 0.14, wc(STONE), { top: wc(STONE_DARK) });
+    const tufts: [number, number][] = wetland ? [[flip * 0.2, 0.2], [flip * 0.3, 0.22], [flip * 0.8, 0.2]] : [[-flip * 0.8, 0.3], [flip * 0.7, -0.3]];
+    for (const [tu1, tv1] of tufts) f.box(s, tu1, 0.014, tv1, 0.014, wetland ? 0.14 : 0.07, 0.014, wc(wetland ? rgb('#4d8a3c') : SAVANNA_GRASS));
     const plan: AnimalPlan['at'] = wetland
-      ? [[flip * 0.45, -0.1, 'hippo'], [flip * 0.7, 0.05, 'flamingo'], [flip * 0.3, 0.1, 'flamingo']]
-      : [[-flip * 0.2, -0.45, 'giraffe'], [flip * 0.3, 0.3, 'zebra'], [-flip * 0.2, 0.2, 'antelope']];
+      ? [[flip * 0.45, -0.2, 'hippo'], [flip * 0.7, -0.05, 'flamingo'], [flip * 0.3, -0.35, 'flamingo']]
+      : [[-flip * 0.1, -0.4, 'giraffe'], [flip * 0.3, 0.3, 'zebra'], [-flip * 0.2, 0.2, 'antelope']];
     for (const [au, av, kind] of plan) emitAnimal(c, kind, au, av, flip);
   });
   farOnly(f, () => {
-    // zoomed out: plain dark blobs where the animals stand
-    const spots: [number, number][] = wetland
-      ? [[flip * 0.45, -0.1], [flip * 0.7, 0.05], [flip * 0.3, 0.1]]
-      : [[-flip * 0.2, -0.45], [flip * 0.3, 0.3], [-flip * 0.2, 0.2]];
-    for (const [au, av] of spots) f.box(s, au, 0.012, av, 0.08, 0.06, 0.05, wc(wetland ? HIPPO : ANTELOPE));
+    // zoomed out: plain blobs where the animals stand, in their own colours (the giraffe is tall)
+    const spots: [number, number, RGB, number][] = wetland
+      ? [[flip * 0.45, -0.2, HIPPO, 0.07], [flip * 0.7, -0.05, FLAMINGO, 0.1], [flip * 0.3, -0.35, FLAMINGO, 0.1]]
+      : [[-flip * 0.1, -0.4, GIRAFFE, 0.2], [flip * 0.3, 0.3, ZEBRA, 0.08], [-flip * 0.2, 0.2, ANTELOPE, 0.08]];
+    for (const [au, av, col, hh] of spots) f.box(s, au, 0.014, av, 0.1, hh, 0.07, wc(col));
   });
 }
 
@@ -361,7 +447,7 @@ export function buildCoastalAquarium(lot: Lot): void {
   // Curved glass wave roof: three barrel vaults of different rise, glowing blue inside at night
   const roofCol = active ? AQUA_GLOW : wc(AQUA_ROOF);
   const roofBat = active ? e : s;
-  const rEm = active ? 2.2 : 0;
+  const rEm = active ? 1.7 : 0; // neon band (0.9-2.0), not a steady accent
   const bu = hu - 0.1;
   const spans: [number, number, number][] = [
     [-bu, -bu / 3, 0.1 + lot.r(41) * 0.03],
@@ -376,9 +462,15 @@ export function buildCoastalAquarium(lot: Lot): void {
   // Ocean tank: a tall glass drum at the back corner
   const tankU = hu - 0.34, tankV = hallV0 + 0.28;
   f.cyl(active ? e : s, tankU, 0.078, tankV, 0.24, 0.2, active ? AQUA_GLOW : wc(AQUA_TANK), 10, 0.24, active ? AQUA_GLOW : wc(shade(AQUA_TANK, 1.1)), rEm);
-  // Fin sign by the entrance
-  f.box(s, -hu + 0.2, 0.078, hallV1 + 0.05, 0.05, 0.2, 0.12, wc(rgb('#2f6f93')), { top: wc(rgb('#4f9ac0')) });
-  if (active) f.box(e, -hu + 0.2, 0.2, hallV1 + 0.113, 0.034, 0.1, 0.008, AQUA_GLOW, { e: 2.6 });
+  // Wave-fin tower by the entrance: three stepped, leaning slabs, the aquarium's signature skyline mark
+  const fu = -hu + 0.2, fv = hallV1 + 0.05;
+  const finSteps: [number, number, number, number, RGB][] = [
+    [0.0, 0.078, 0.17, 0.15, rgb('#2f6f93')],
+    [0.03, 0.228, 0.13, 0.14, rgb('#3f86ad')],
+    [0.07, 0.368, 0.08, 0.12, rgb('#e8f4f6')],
+  ];
+  for (const [ou, fy, fw, fh, fc] of finSteps) f.box(s, fu + ou, fy, fv, fw, fh, 0.06, wc(fc), { top: wc(rgb('#bfe6f2')) });
+  if (active) f.box(e, fu, 0.13, fv + 0.034, 0.05, 0.2, 0.008, AQUA_GLOW, { e: 2.6 });
 
   // Outdoor tide-pool deck with three rock-rimmed pools and a rail along the water edge
   const deckV0 = hallV1 + 0.1, deckV1 = hv - 0.04;
@@ -492,10 +584,11 @@ export function reserveDomeVariant(lot: Lot): ((lot: Lot) => void) | null {
   return (l: Lot): void => {
     LANDMARK_BUILDERS.botanical_dome(l);
     const { f, hu, hv, s, wc } = ctxOf(l);
-    const stubLen = 0.22, halfW = 0.1;
-    const deckY = 0.012, deckH = 0.016;
-    const deck = wc(mix(TIMBER, TIMBER_LIGHT, 0.4));
-    const rail = wc(TIMBER_DARK);
+    const stubLen = 0.22, halfW = BW_HALF;
+    const deckY = BW_DECK_Y, deckH = BW_DECK_H;
+    const deck = wc(mix(TIMBER_LIGHT, TIMBER, 0.3));
+    const rail = wc(TIMBER);
+    const post = wc(TIMBER_DARK);
     for (const { du, dv, along } of snapPoints(l)) {
       const edge = du !== 0 ? hu : hv;
       const out = edge - stubLen / 2;
@@ -503,12 +596,12 @@ export function reserveDomeVariant(lot: Lot): ((lot: Lot) => void) | null {
       const cv = dv !== 0 ? dv * out : along;
       f.box(s, cu, deckY, cv, du !== 0 ? stubLen : halfW * 2, deckH, dv !== 0 ? stubLen : halfW * 2, wc(TIMBER_DARK), { top: deck });
       for (const side of [-1, 1]) {
-        const ru = du !== 0 ? cu : cu + side * (halfW - 0.006);
-        const rv = dv !== 0 ? cv : cv + side * (halfW - 0.006);
-        f.box(s, ru, deckY + deckH + 0.03, rv, du !== 0 ? stubLen : 0.012, 0.012, dv !== 0 ? stubLen : 0.012, rail);
+        const ru = du !== 0 ? cu : cu + side * (halfW - 0.01);
+        const rv = dv !== 0 ? cv : cv + side * (halfW - 0.01);
+        f.box(s, ru, deckY + deckH + 0.04, rv, du !== 0 ? stubLen : 0.012, 0.014, dv !== 0 ? stubLen : 0.012, rail);
         const pu = du !== 0 ? cu + du * (stubLen / 2 - 0.01) : ru;
         const pv = dv !== 0 ? cv + dv * (stubLen / 2 - 0.01) : rv;
-        f.box(s, pu, deckY + deckH, pv, 0.014, 0.04, 0.014, rail);
+        f.box(s, pu, deckY + deckH, pv, 0.016, 0.056, 0.016, post);
       }
     }
   };

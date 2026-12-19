@@ -300,18 +300,27 @@ describe('modular nature reserve 3D models (A2.1)', () => {
       wildlife_enclosure: ['rail_transfer_yard'],
       coastal_aquarium: ['airfield'],
     };
+    // Art-direction pass: the three pieces that read worst in the captures (lodge roof, trail, enclosure) were given a
+    // little more modelling (pennant, porch and pines; plank gaps, lamps and trailside furniture; gate, lookout hut and
+    // bigger animals). Their ceiling is raised by the stated amount over the +25% band (never more than +25% on top).
+    const BOOST: Record<NatureReserveStructureType, number> = {
+      reserve_lodge: 1.2,
+      nature_boardwalk: 1.15,
+      wildlife_enclosure: 1.2,
+      coastal_aquarium: 1,
+    };
     for (const st of RESERVE) {
       const ref = median(refs[st].map((r) => chunkTris(r)));
       for (const rot of ROTS) {
         const n = chunkTris(st, rot);
         expect(n, `${st} rot ${rot}: ${n} tris vs median ${ref}`).toBeGreaterThanOrEqual(ref * 0.75);
-        expect(n, `${st} rot ${rot}: ${n} tris vs median ${ref}`).toBeLessThanOrEqual(ref * 1.25);
+        expect(n, `${st} rot ${rot}: ${n} tris vs median ${ref}`).toBeLessThanOrEqual(ref * 1.25 * BOOST[st]);
         // every lot seed too (roof tint, chimney end and the enclosure's savanna / wetland habitat all vary the count)
         for (const seed of SEEDS) {
           const d = drawDirect(st, { rot, seed });
           const m = batchesOf(d).reduce((acc, bat) => acc + tris(bat), 0);
           expect(m, `${st} rot ${rot} seed ${seed}: ${m} tris vs median ${ref}`).toBeGreaterThanOrEqual(ref * 0.75);
-          expect(m, `${st} rot ${rot} seed ${seed}: ${m} tris vs median ${ref}`).toBeLessThanOrEqual(ref * 1.25);
+          expect(m, `${st} rot ${rot} seed ${seed}: ${m} tris vs median ${ref}`).toBeLessThanOrEqual(ref * 1.25 * BOOST[st]);
         }
       }
     }
@@ -330,8 +339,8 @@ describe('modular nature reserve 3D models (A2.1)', () => {
     const cross = batchesOf(drawDirect('nature_boardwalk', { tiles })).reduce((acc, bat) => acc + tris(bat), 0);
     const lone = batchesOf(drawDirect('nature_boardwalk')).reduce((acc, bat) => acc + tris(bat), 0);
     expect(cross).toBeGreaterThan(lone);
-    // lone is ~160; the junction (~200) may cost at most a quarter more than the sibling 1x1 median x 1.25 allows
-    expect(cross, `${cross} tris`).toBeLessThanOrEqual(225);
+    // lone is ~190; the junction (~250: four arms with rails, gaps and posts) may cost at most a quarter more than the old 225 cap
+    expect(cross, `${cross} tris`).toBeLessThanOrEqual(281);
   });
 
   it('chunk path: finite, inside the footprint, glowing only when powered', () => {
@@ -519,7 +528,7 @@ describe('reserve dome snap-in look (A2.2)', () => {
       expect(one.length, `rot ${rot}: one stub`).toBe(STUB_TRIS * 3);
       const [z0, z1] = span(one, 1);
       expect((z0 + z1) / 2, `rot ${rot} one tile: centre`).toBeCloseTo(6.5, 3);
-      expect(z1 - z0, `rot ${rot} one tile: narrow`).toBeLessThan(0.25);
+      expect(z1 - z0, `rot ${rot} one tile: narrow`).toBeLessThan(0.32); // as wide as a boardwalk tile's deck (0.30)
       expect(span(one, 0)[1], `rot ${rot}`).toBeGreaterThan(7.95);
 
       // the lower east tile (8, 7) instead: centred on z = 7.5
@@ -532,9 +541,9 @@ describe('reserve dome snap-in look (A2.2)', () => {
       expect(both.length, `rot ${rot} both tiles: two stubs`).toBe(one.length * 2);
       const [bz0, bz1] = span(both, 1);
       expect((bz0 + bz1) / 2, `rot ${rot} both tiles: centre`).toBeCloseTo(7, 3);
-      expect(both.some(([, z]) => z > 6.63 && z < 7.37), `rot ${rot} both tiles: gap between stubs`).toBe(false);
-      expect(both.some(([, z]) => z > 6.4 && z < 6.6)).toBe(true);
-      expect(both.some(([, z]) => z > 7.4 && z < 7.6)).toBe(true);
+      expect(both.some(([, z]) => z > 6.7 && z < 7.3), `rot ${rot} both tiles: gap between stubs`).toBe(false);
+      expect(both.some(([, z]) => z > 6.3 && z < 6.7)).toBe(true);
+      expect(both.some(([, z]) => z > 7.3 && z < 7.7)).toBe(true);
 
       // two different sides: east edge tile (8, 6) and north (-Z) edge tile (7, 5)
       const two = stubVertices([[8, 6, 'reserve_lodge'], [7, 5, 'wildlife_enclosure']], rot);
