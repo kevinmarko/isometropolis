@@ -13,7 +13,11 @@ export type WaterfrontPieceType = (typeof WATERFRONT_PIECES)[number];
 /**
  * Why a waterfront piece cannot go at `(x, y)` (footprint `w` x `h`, origin first), in plain words for the player,
  * or null when the site is fine (for example, a pier that would cut the only channel to a seaport is refused).
- * Called from the engine's placement path for every structure type, so return null at once for other types.
+ * Called from the engine's placement path for every structure type, so return null at once for other types. Write
+ * the reason WITHOUT a trailing period: the apply message appends " (x, y)." itself.
+ *
+ * `arcade_pier` and `marina_berth` may stand partly over shallow water (the engine allows it); `yacht_club` and the
+ * boardwalks stay on land.
  */
 export function waterfrontPlacementVeto(
   _st: StructureType,

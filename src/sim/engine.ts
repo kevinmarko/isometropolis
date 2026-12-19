@@ -338,7 +338,7 @@ import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from '
 import { AIRPORT_OVERLAP_REASON, airportPieceOverlap } from './aviation.ts'; // [review-fix]
 import { SEAPORT_OVERLAP_REASON, seaportPieceOverlap } from './seaport.ts';
 // [feat-living-waterfronts]
-import { reservePlacementVeto } from './natureReserve.ts';
+import { reservePlacementVeto, reserveRelaxesTerrain } from './natureReserve.ts';
 import { paintBeach, waterfrontPlacementVeto } from './waterfront.ts';
 // [/feat-living-waterfronts]
 import {
@@ -898,6 +898,11 @@ const NON_REDESIGNABLE_STRUCTURES = new Set<string>([
 ]);
 
 export const LOT_DESIGN_COST = 5;
+
+/** [feat-living-waterfronts] The normal-toolbar Paint Beach tool (gold per tile, sim/waterfront.ts `paintBeach`). */
+function isBeachPaintTool(tool: ToolId): boolean {
+  return tool === 'paint_beach';
+}
 
 export class WorldState implements WorldContext {
   public static readonly WARFARE_PACING_DEFS = WARFARE_PACING_DEFS;
@@ -5206,7 +5211,7 @@ export class WorldState implements WorldContext {
     if (!inBounds(end.x, end.y)) return [];
 
     // [feat-worldgen-terraform] Sculpt brushes preview the whole brush footprint and remember the stroke for apply.
-    if (isSculptTool(tool) || tool === 'paint_beach') {
+    if (isSculptTool(tool) || isBeachPaintTool(tool)) {
       const centres = strokeCentres(inBounds(start.x, start.y) ? start : end, end);
       const fp = brushFootprint(centres, this.sculptRadius);
       this.sculptStroke = { key: sculptFootprintKey(fp), centres };
@@ -5802,7 +5807,7 @@ export class WorldState implements WorldContext {
       return emptyDetails('');
     }
     // [feat-living-waterfronts] Paint Beach costs gold per tile painted; the preview shows the brush's upper bound
-    if (tool === 'paint_beach') {
+    if (isBeachPaintTool(tool)) {
       const gold = this.infiniteMana ? 0 : coords.length * def.goldCost;
       return { ...emptyDetails(gold > 0 ? `Paint Beach (${gold} 🪙 at most)` : 'Paint Beach', 0, coords.length), goldCost: gold };
     }
@@ -6732,7 +6737,11 @@ export class WorldState implements WorldContext {
     if (this.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;
     if (st === 'wonder' && chosen.wonderBuilt) return false;
     const base = this.tiles[oy]?.[ox];
-    if (!base || base.elevation <= 0 || base.elevation >= 3) return false;
+    // [feat-living-waterfronts] arcade piers and marina berths may stand partly over shallow water
+    const overWater = st === 'arcade_pier' || st === 'marina_berth';
+    // Domes and towers may sit on gently uneven ground and keep its trees and resources (sim/natureReserve.ts)
+    const relaxed = (st === 'botanical_dome' || st === 'observation_tower') && reserveRelaxesTerrain(st, ox, oy, this.tiles);
+    if (!base || base.elevation >= 3 || (base.elevation <= 0 && !overWater)) return false;
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
@@ -6751,9 +6760,19 @@ export class WorldState implements WorldContext {
         const cell = this.tiles[ny][nx];
         if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
         if (seaportPieceOverlap(st, cell.structure)) return false;
+        if (overWater) {
+          // shallow open water with nothing on it, or flat shore land (never deep water, never a bridge or dock)
+          const shallow = cell.elevation === 0 && cell.terrain === 'water' && cell.structure === 'none';
+          if (!shallow && cell.elevation !== 1) return false;
+        } else if (relaxed) {
+          // up to one step of slope, dry land only, nothing built (trees and resource nodes are fine)
+          if (cell.elevation <= 0 || Math.abs(cell.elevation - base.elevation) > 1) return false;
+          if (cell.structure !== 'none' || cell.terrain === 'water' || cell.terrain === 'deep_water') return false;
+        } else if (cell.elevation !== base.elevation) {
+          return false;
+        }
         if (
           cell.terrain === 'lava' ||
-          cell.elevation !== base.elevation ||
           !this.canOverwriteCellWithDecree(cell, chosen.id) ||
           (!EL_RAIL_INLINE_STOPS.has(st)
             ? isViaductOverhead(cell, this.tiles)
@@ -7203,7 +7222,7 @@ export class WorldState implements WorldContext {
   ): number[] | undefined {
     const def = TOOL_DEFS[tool];
     // [feat-worldgen-terraform] A sculpt brush can only change its footprint and the ring around it: scope the undo to that.
-    if (def && (isSculptTool(tool) || tool === 'paint_beach')) return brushScope(coords.map((c) => c.y * MAP_SIZE + c.x));
+    if (def && (isSculptTool(tool) || isBeachPaintTool(tool))) return brushScope(coords.map((c) => c.y * MAP_SIZE + c.x));
     // [/feat-worldgen-terraform]
     if (
       !def ||
@@ -9227,7 +9246,7 @@ export class WorldState implements WorldContext {
     }
 
     // [feat-living-waterfronts] Paint Beach: sandy shore for gold per painted tile (sim/waterfront.ts `paintBeach`)
-    if (tool === 'paint_beach') {
+    if (isBeachPaintTool(tool)) {
       const perTile = this.infiniteMana ? 0 : def.goldCost;
       if (perTile > 0 && chosen.gold < perTile) {
         return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${perTile} gold per tile to paint a beach.` };
@@ -9946,14 +9965,15 @@ export class WorldState implements WorldContext {
             st === 'cargo_quay' ||
             st === 'cruise_pier' ||
             (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
+          const siteVeto = this.placementVeto(st, ox, oy, mw, mh); // [feat-living-waterfronts] computed once
           return {
             appliedCount: 0,
             faithSpent: 0,
             sound: 'click',
             reason: this.footprintUnderViaduct(ox, oy, dispW, dispH, st)
               ? `${VIADUCT_BLOCK_REASON} at (${ox}, ${oy}).`
-              : this.placementVeto(st, ox, oy, mw, mh) // [feat-living-waterfronts]
-                ? `${this.placementVeto(st, ox, oy, mw, mh)} (${ox}, ${oy}).`
+              : siteVeto // [feat-living-waterfronts]
+                ? `${siteVeto} (${ox}, ${oy}).`
               : needsCoast
                 ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
                 : `${stDef.label} requires a flat ${dispW}×${dispH} buildable site (${ox}, ${oy}).`,
@@ -10021,6 +10041,8 @@ export class WorldState implements WorldContext {
                 : usesAutoAlignmentRot(st)
                   ? undefined
                   : resolveBuildingPlacementRot(this.tiles, st, ox, oy, mw, mh, null);
+        // [feat-living-waterfronts] a relaxed dome / tower keeps the trees and resources it stands among
+        const keepTerrain = (st === 'botanical_dome' || st === 'observation_tower') && reserveRelaxesTerrain(st, ox, oy, this.tiles);
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
             this.clearCellForOverwrite(ox + dx, oy + dy);
@@ -10036,7 +10058,7 @@ export class WorldState implements WorldContext {
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
             const cell = this.tiles[oy + dy][ox + dx];
-            if (cell.terrain === 'forest' && st !== 'lumber_camp') cell.terrain = 'grass';
+            if (cell.terrain === 'forest' && st !== 'lumber_camp' && !keepTerrain) cell.terrain = 'grass';
             cell.ownerCivId = chosen.id;
             cell.structure = st;
             cell.breached = false;
@@ -10064,8 +10086,10 @@ export class WorldState implements WorldContext {
                 roadDir: ((this.activeDecreeRotation * 2) % 8) as CardinalDir8,
               };
             }
-            cell.resourceNode = 'none';
-            cell.resourceAmount = 0;
+            if (!keepTerrain) {
+              cell.resourceNode = 'none';
+              cell.resourceAmount = 0;
+            }
             cell.buildingRot = multiPlacedRot;
             cell.multiTileOrigin = { ...originCoord };
             cell.multiTileSize = { ...sizeObj };
