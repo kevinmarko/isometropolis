@@ -2602,7 +2602,7 @@ export class HudView {
     const seaportCard = seaportInspectorHtml(state.tiles, tile);
     if (seaportCard) tourismCardHtml = seaportCard;
     // [feat-living-waterfronts] nature reserve and waterfront cards
-    const reserveCard = reserveInspectorForTile(state.tiles, tile, state.climate);
+    const reserveCard = reserveInspectorForTile(state.tiles, tile);
     if (reserveCard) tourismCardHtml = reserveCard;
     const waterfrontCard = waterfrontInspectorHtml(state.tiles, tile);
     if (waterfrontCard) tourismCardHtml = waterfrontCard;
