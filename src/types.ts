@@ -333,6 +333,16 @@ export type StructureType =
   | 'cruise_pier'
   | 'steel_mill'
   | 'semiconductor_fab'
+  // [feat-living-waterfronts] nature reserve + waterfront pieces (appended; never reorder PACKED_STRUCTURES)
+  | 'reserve_lodge'
+  | 'nature_boardwalk'
+  | 'wildlife_enclosure'
+  | 'coastal_aquarium'
+  | 'shore_boardwalk'
+  | 'arcade_pier'
+  | 'marina_berth'
+  | 'yacht_club'
+  // [/feat-living-waterfronts]
   ;
 
 export type ToolId =
@@ -546,7 +556,18 @@ export type ToolId =
   | 'civ_roundabout_grand'
   | 'civ_avenue_tram_corridor'
   | 'civ_steel_mill'
-  | 'civ_semiconductor_fab';
+  | 'civ_semiconductor_fab'
+  // [feat-living-waterfronts]
+  | 'civ_reserve_lodge'
+  | 'civ_nature_boardwalk'
+  | 'civ_wildlife_enclosure'
+  | 'civ_coastal_aquarium'
+  | 'civ_shore_boardwalk'
+  | 'civ_arcade_pier'
+  | 'civ_marina_berth'
+  | 'civ_yacht_club'
+  | 'paint_beach';
+  // [/feat-living-waterfronts]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -2156,12 +2177,32 @@ export interface Civilization {
   // [/feat-budget-emergency]
   /** Derived modular seaport complex summary (not saved; rebuilt in evaluateCitySystems). */
   seaport?: CivSeaportSummary;
+  /** Derived nature reserve summary (not saved; rebuilt in evaluateCitySystems). */
+  natureReserve?: CivNatureReserveSummary;
+  /** Derived waterfront (beach / boardwalk / pier / marina) summary (not saved; rebuilt in evaluateCitySystems). */
+  waterfront?: CivWaterfrontSummary;
   /** (saved) Configured seaport raw-material imports (sim/exportContracts.ts). */
   portImports?: PortImportConfig;
   /** (saved) Available, active, and completed regional/maritime export contracts (sim/exportContracts.ts). */
   exportContracts?: ExportContract[];
   /** (saved) Rolling supply-chain delivery profits, import spend, and export earnings (sim/exportContracts.ts). */
   supplyProfits?: SupplyChainProfitLedger;
+}
+
+/** Derived nature-reserve complex summary (sim/natureReserve.ts `refreshCivNatureReserve`); not saved. */
+export interface CivNatureReserveSummary {
+  complexes: number;
+  bestTier: 0 | 1 | 2 | 3;
+  arrivalWeight: number;
+  wellbeing: number;
+}
+
+/** Derived beach / boardwalk / pier / marina summary (sim/waterfront.ts `refreshCivWaterfront`); not saved. */
+export interface CivWaterfrontSummary {
+  leisureScore: number;
+  arcadeIncome: number;
+  berths: number;
+  wellbeing: number;
 }
 
 export interface CivSeaportSummary {
@@ -2417,7 +2458,16 @@ export interface CityIncident {
  * Scheduled city events (sim/events.ts): games, concerts and parades. They draw a crowd, load the streets and
  * transit around the venue, and leave citizens happier (and a little noisier) when they are well run.
  */
-export type CityEventKind = 'football_game' | 'soccer_match' | 'concert' | 'parade' | 'exhibition' | 'harbor_fireworks';
+export type CityEventKind =
+  | 'football_game'
+  | 'soccer_match'
+  | 'concert'
+  | 'parade'
+  | 'exhibition'
+  | 'harbor_fireworks'
+  // [feat-living-waterfronts] player-triggerable / seasonal spectacles (sim/spectacles.ts)
+  | 'regatta'
+  | 'drone_show';
 
 /**
  * - `announced`: scheduled, nobody has arrived yet (banners go up, the venue lights warm up).
@@ -2470,6 +2520,14 @@ export interface CityEvent {
   doneSec?: number;
   /** Purely visual celebration (New Year's / milestone fireworks): skips gold payouts & happiness modifiers. */
   spectacleOnly?: boolean;
+  // [feat-living-waterfronts]
+  /** Regatta only: the water-tile waypoints the sailboats race through, in order (transient, not saved). */
+  course?: Coord[];
+  /** What started the event: the scheduler (`auto`), the player's button (`player`) or the seasonal calendar (`season`). */
+  trigger?: 'auto' | 'player' | 'season';
+  /** Regatta only: index of the winning boat once the race is over. */
+  winner?: number;
+  // [/feat-living-waterfronts]
 }
 
 export interface UnitAgent {

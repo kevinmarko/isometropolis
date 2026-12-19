@@ -28,6 +28,13 @@ const CHUNKS_PER_SIDE = MAP_SIZE / BRUSH_CHUNK_TILES;
 export interface BrushParams {
   radius: number;
   strength: number;
+  /**
+   * Extra tiles the beach brush must leave alone, counted as `skipped` like a building (wonders, deep water ...).
+   * Used by the Paint Beach tool (sim/waterfront.ts `paintBeach`); the other brushes ignore it.
+   */
+  protect?: (t: Tile) => boolean;
+  /** Beach brush only: stop after this many tiles have changed (a gold budget for the Paint Beach tool). */
+  maxChanged?: number;
 }
 
 export interface BrushWorld {
@@ -238,6 +245,8 @@ interface Ctx {
   strength: number;
   touched: Set<number>;
   skipped: Set<number>;
+  protect?: (t: Tile) => boolean;
+  maxChanged?: number;
 }
 
 function e0(ctx: Ctx, x: number, y: number): number {
@@ -331,10 +340,11 @@ function beachBrush(ctx: Ctx): void {
     const t = ctx.tiles[y][x];
     const cur = e0(ctx, x, y);
     if (cur >= 3) continue;
-    if (isBrushProtected(t)) {
+    if (isBrushProtected(t) || ctx.protect?.(t)) {
       ctx.skipped.add(p);
       continue;
     }
+    if (ctx.maxChanged !== undefined && ctx.touched.size >= ctx.maxChanged) break;
     if (cur === 0) {
       if (t.terrain === 'deep_water') {
         if (near(x, y, 2, false)) {
@@ -638,6 +648,8 @@ export function applySculptBrush(
     strength,
     touched: new Set<number>(),
     skipped: new Set<number>(),
+    protect: kind === 'beach' ? params.protect : undefined,
+    maxChanged: kind === 'beach' ? params.maxChanged : undefined,
   };
   if (kind === 'smooth') smoothBrush(ctx);
   else if (kind === 'beach') beachBrush(ctx);

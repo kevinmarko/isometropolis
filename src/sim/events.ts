@@ -82,6 +82,8 @@ export const EVENT_KIND_INFO: Readonly<Record<CityEventKind, EventKindInfo>> = {
   parade: { icon: '🎺', label: 'parade' },
   exhibition: { icon: '🖼️', label: 'exhibition' },
   harbor_fireworks: { icon: '🎆', label: 'harbor fireworks' },
+  regatta: { icon: '⛵', label: 'regatta' },
+  drone_show: { icon: '🛸', label: 'drone show' },
 };
 
 export const EVENT_PHASE_LABEL: Readonly<Record<CityEventPhase, string>> = {
@@ -668,6 +670,10 @@ function venueTitle(kind: CityEventKind, structure: string, tick: number, x: num
       return PARADE_NAMES[eventHash(tick, x, y, 13) % PARADE_NAMES.length];
     case 'harbor_fireworks':
       return `Harbor Fireworks over ${name}`;
+    case 'regatta':
+      return `Harbor regatta off ${name}`; // [feat-living-waterfronts] placeholder until the spectacles agent
+    case 'drone_show':
+      return `Night drone show over ${name}`; // [feat-living-waterfronts] placeholder until the spectacles agent
   }
 }
 

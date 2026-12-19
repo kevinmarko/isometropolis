@@ -337,6 +337,10 @@ import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
 import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
 import { AIRPORT_OVERLAP_REASON, airportPieceOverlap } from './aviation.ts'; // [review-fix]
 import { SEAPORT_OVERLAP_REASON, seaportPieceOverlap } from './seaport.ts';
+// [feat-living-waterfronts]
+import { reservePlacementVeto } from './natureReserve.ts';
+import { paintBeach, waterfrontPlacementVeto } from './waterfront.ts';
+// [/feat-living-waterfronts]
 import {
   applyRoadStamp,
   computeRoadStampCoords,
@@ -737,6 +741,15 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'cruise_pier',
   'steel_mill',
   'semiconductor_fab',
+  // [feat-living-waterfronts] (appended; never reorder)
+  'reserve_lodge',
+  'nature_boardwalk',
+  'wildlife_enclosure',
+  'coastal_aquarium',
+  'shore_boardwalk',
+  'arcade_pier',
+  'marina_berth',
+  'yacht_club',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -5193,7 +5206,7 @@ export class WorldState implements WorldContext {
     if (!inBounds(end.x, end.y)) return [];
 
     // [feat-worldgen-terraform] Sculpt brushes preview the whole brush footprint and remember the stroke for apply.
-    if (isSculptTool(tool)) {
+    if (isSculptTool(tool) || tool === 'paint_beach') {
       const centres = strokeCentres(inBounds(start.x, start.y) ? start : end, end);
       const fp = brushFootprint(centres, this.sculptRadius);
       this.sculptStroke = { key: sculptFootprintKey(fp), centres };
@@ -5718,6 +5731,16 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_rail_transfer_yard') return 'rail_transfer_yard';
     if (tool === 'civ_container_yard') return 'container_yard';
     if (tool === 'civ_cruise_pier') return 'cruise_pier';
+    // [feat-living-waterfronts]
+    if (tool === 'civ_reserve_lodge') return 'reserve_lodge';
+    if (tool === 'civ_nature_boardwalk') return 'nature_boardwalk';
+    if (tool === 'civ_wildlife_enclosure') return 'wildlife_enclosure';
+    if (tool === 'civ_coastal_aquarium') return 'coastal_aquarium';
+    if (tool === 'civ_shore_boardwalk') return 'shore_boardwalk';
+    if (tool === 'civ_arcade_pier') return 'arcade_pier';
+    if (tool === 'civ_marina_berth') return 'marina_berth';
+    if (tool === 'civ_yacht_club') return 'yacht_club';
+    // [/feat-living-waterfronts]
     if (
       tool === 'civ_interchange_diamond' ||
       tool === 'civ_interchange_trumpet' ||
@@ -5778,6 +5801,12 @@ export class WorldState implements WorldContext {
     if (tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
       return emptyDetails('');
     }
+    // [feat-living-waterfronts] Paint Beach costs gold per tile painted; the preview shows the brush's upper bound
+    if (tool === 'paint_beach') {
+      const gold = this.infiniteMana ? 0 : coords.length * def.goldCost;
+      return { ...emptyDetails(gold > 0 ? `Paint Beach (${gold} 🪙 at most)` : 'Paint Beach', 0, coords.length), goldCost: gold };
+    }
+    // [/feat-living-waterfronts]
     if (isRoadStampTool(tool)) {
       return previewRoadStamp(this, tool, coords, this.activeDecreeRotation, opts?.isDrag).details;
     }
@@ -6236,6 +6265,8 @@ export class WorldState implements WorldContext {
               if (ct && seaportPieceOverlap(st, ct.structure)) reasonLabel = SEAPORT_OVERLAP_REASON;
             }
           }
+          // [feat-living-waterfronts] a reserve or waterfront rule says why this site is refused
+          reasonLabel = this.placementVeto(st, ox, oy, mw, mh) ?? reasonLabel;
         }
         if (isMegaWonder(st)) {
           const mwGate = getMegaWonderUnlockStatus(
@@ -6327,6 +6358,7 @@ export class WorldState implements WorldContext {
     let underViaduct = false;
     let airportBlocked = false; // [review-fix]
     let seaportBlocked = false;
+    let waterfrontVeto: string | null = null; // [feat-living-waterfronts]
     const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
 
     for (let i = 0; i < coords.length; i++) {
@@ -6338,6 +6370,7 @@ export class WorldState implements WorldContext {
         underViaduct ||= tool !== 'civ_viaduct_station' && this.viaductInTheWay(t, st);
         airportBlocked ||= airportPieceOverlap(st, t.structure); // [review-fix]
         seaportBlocked ||= seaportPieceOverlap(st, t.structure);
+        waterfrontVeto ??= this.placementVeto(st, t.x, t.y, 1, 1); // [feat-living-waterfronts]
         continue;
       }
       const underExpressway =
@@ -6479,7 +6512,7 @@ export class WorldState implements WorldContext {
               ? AIRPORT_OVERLAP_REASON // [review-fix]
               : seaportBlocked
                 ? SEAPORT_OVERLAP_REASON
-                : 'Blocked';
+                : waterfrontVeto ?? 'Blocked';
 
     return {
       totalFaith: this.infiniteMana ? 0 : def.faithCost,
@@ -6659,6 +6692,16 @@ export class WorldState implements WorldContext {
     return 'wooden_trestle';
   }
 
+  /**
+   * [feat-living-waterfronts] Plain-language refusal from the nature-reserve and waterfront rules (sim/natureReserve.ts,
+   * sim/waterfront.ts), or null when the site is fine. `(x, y)` is the footprint origin and `w` x `h` its size.
+   */
+  private placementVeto(st: StructureType, x: number, y: number, w = 1, h = 1): string | null {
+    return (
+      reservePlacementVeto(st, x, y, this.tiles, w, h) ?? waterfrontPlacementVeto(st, x, y, this.tiles, w, h)
+    );
+  }
+
   private canPlaceMultiTileAt(
     ox: number,
     oy: number,
@@ -6721,6 +6764,7 @@ export class WorldState implements WorldContext {
       }
     }
 
+    if (this.placementVeto(st, ox, oy, mw, mh) !== null) return false; // [feat-living-waterfronts]
     if (needsWaterIntake(st) && !touchesIntakeWater(this.tiles, ox, oy, mw, mh)) return false;
     const needsCoast =
       st === 'cargo_seaport' ||
@@ -6882,6 +6926,7 @@ export class WorldState implements WorldContext {
     if (!this.canOverwriteCellWithDecree(t, chosen.id)) return false;
     if (airportPieceOverlap(st, t.structure)) return false; // [review-fix] never delete a runway for a hangar
     if (seaportPieceOverlap(st, t.structure)) return false;
+    if (this.placementVeto(st, t.x, t.y, 1, 1) !== null) return false; // [feat-living-waterfronts]
     // A road, rail or bridge drag never tears down an expressway interchange it (or an earlier drag) built at a
     // junction. Demolish and clear tools do not go through here.
     if (
@@ -7158,7 +7203,7 @@ export class WorldState implements WorldContext {
   ): number[] | undefined {
     const def = TOOL_DEFS[tool];
     // [feat-worldgen-terraform] A sculpt brush can only change its footprint and the ring around it: scope the undo to that.
-    if (def && isSculptTool(tool)) return brushScope(coords.map((c) => c.y * MAP_SIZE + c.x));
+    if (def && (isSculptTool(tool) || tool === 'paint_beach')) return brushScope(coords.map((c) => c.y * MAP_SIZE + c.x));
     // [/feat-worldgen-terraform]
     if (
       !def ||
@@ -9181,6 +9226,43 @@ export class WorldState implements WorldContext {
       };
     }
 
+    // [feat-living-waterfronts] Paint Beach: sandy shore for gold per painted tile (sim/waterfront.ts `paintBeach`)
+    if (tool === 'paint_beach') {
+      const perTile = this.infiniteMana ? 0 : def.goldCost;
+      if (perTile > 0 && chosen.gold < perTile) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${perTile} gold per tile to paint a beach.` };
+      }
+      const packed = coords.map((c) => c.y * MAP_SIZE + c.x).sort((a, b) => a - b);
+      const centres = this.sculptStroke && this.sculptStroke.key === sculptFootprintKey(packed) ? this.sculptStroke.centres : [center];
+      let budget = perTile > 0 ? Math.floor(chosen.gold / perTile) : Number.POSITIVE_INFINITY;
+      let painted = 0;
+      let skipped = 0;
+      for (const c of centres) {
+        if (budget <= 0) break;
+        const res = paintBeach(this.tiles, c, this.sculptRadius, this.sculptStrength, budget);
+        for (const p of res.touched) this.markTileDirty(p.x, p.y);
+        painted += res.touched.length;
+        skipped += res.skipped;
+        budget -= res.touched.length;
+      }
+      if (painted > 0) {
+        chosen.gold -= painted * perTile;
+        recalculateTerritories(this);
+        this.recalculatePopAndCap();
+        return { appliedCount: painted, faithSpent: 0, sound: 'place' };
+      }
+      return {
+        appliedCount: 0,
+        faithSpent: 0,
+        sound: 'click',
+        reason:
+          skipped > 0
+            ? 'Buildings, roads and deep water are in the way here, and the beach brush leaves them alone.'
+            : 'There is no shore to paint here: aim the brush where land meets shallow water.',
+      };
+    }
+    // [/feat-living-waterfronts]
+
     // [feat-worldgen-terraform] Sculpt brushes: only the tiles they change are marked dirty (no whole-map redraw).
     if (isSculptTool(tool)) {
       if (!this.infiniteMana && this.faith < def.faithCost) {
@@ -9870,6 +9952,8 @@ export class WorldState implements WorldContext {
             sound: 'click',
             reason: this.footprintUnderViaduct(ox, oy, dispW, dispH, st)
               ? `${VIADUCT_BLOCK_REASON} at (${ox}, ${oy}).`
+              : this.placementVeto(st, ox, oy, mw, mh) // [feat-living-waterfronts]
+                ? `${this.placementVeto(st, ox, oy, mw, mh)} (${ox}, ${oy}).`
               : needsCoast
                 ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
                 : `${stDef.label} requires a flat ${dispW}×${dispH} buildable site (${ox}, ${oy}).`,
@@ -10619,6 +10703,14 @@ export class WorldState implements WorldContext {
         const t = this.tiles[c.y]?.[c.x];
         return Boolean(t && this.viaductInTheWay(t, this.resolveDecreeStructure(tool, t)));
       });
+      // [feat-living-waterfronts] the first reserve / waterfront rule that refused a tile of this drag
+      let vetoedReason: string | null = null;
+      for (const c of coords) {
+        const vt = this.tiles[c.y]?.[c.x];
+        if (!vt) continue;
+        vetoedReason = this.placementVeto(this.resolveDecreeStructure(tool, vt), vt.x, vt.y, 1, 1);
+        if (vetoedReason) break;
+      }
       return {
         appliedCount: 0,
         faithSpent: 0,
@@ -10628,6 +10720,8 @@ export class WorldState implements WorldContext {
             ? `Reach ${ERA_DEFS[minEra].name} (or enable Inf. Mana) for ${unlockLabel}.`
             : viaductAt
               ? `${VIADUCT_BLOCK_REASON} at (${viaductAt.x}, ${viaductAt.y}).`
+              : vetoedReason // [feat-living-waterfronts]
+                ? vetoedReason
               : tool === 'civ_quay'
                 ? 'Waterfront Quay must be placed on flat coastal land (elevation 1) bordering water.'
                 : tool === 'civ_ferry_terminal'

@@ -524,6 +524,18 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
       }
     }
   }
+  // [feat-living-waterfronts] nature reserves lift Green space, beaches / boardwalks / marinas lift Entertainment
+  const reserveWellbeing = civ.natureReserve?.wellbeing ?? 0;
+  const waterfrontWellbeing = civ.waterfront?.wellbeing ?? 0;
+  if (reserveWellbeing > 0) {
+    const greenNeed = needs.find((n) => n.id === 'green');
+    if (greenNeed) greenNeed.score = round(clamp(greenNeed.score + Math.min(8, reserveWellbeing), 0, 100));
+  }
+  if (waterfrontWellbeing > 0) {
+    const funNeed = needs.find((n) => n.id === 'fun');
+    if (funNeed) funNeed.score = round(clamp(funNeed.score + Math.min(8, waterfrontWellbeing), 0, 100));
+  }
+  // [/feat-living-waterfronts]
   if (plazaWalkScore > 0) {
     const greenNeed = needs.find((n) => n.id === 'green');
     if (greenNeed) greenNeed.score = round(clamp(greenNeed.score + Math.min(8, plazaWalkScore), 0, 100));

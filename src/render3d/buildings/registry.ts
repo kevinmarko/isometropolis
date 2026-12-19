@@ -21,6 +21,8 @@ import { TOURISM_TRANSPORT_BUILDERS, TourismTransportStructureType } from './tou
 import { AVIATION_BUILDERS, type AviationStructureType } from './aviationBuildings.ts';
 // [/feat-aviation]
 import { SEAPORT_BUILDERS, type SeaportStructureType } from './seaportBuildings.ts';
+import { NATURE_RESERVE_BUILDERS, type NatureReserveStructureType } from './natureReserveBuildings.ts';
+import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -118,7 +120,9 @@ export type M2BuildingStructureType =
   | ParkAttractionStructureType
   | TourismTransportStructureType
   | AviationStructureType // [feat-aviation]
-  | SeaportStructureType;
+  | SeaportStructureType
+  | NatureReserveStructureType // [feat-living-waterfronts]
+  | WaterfrontStructureType; // [feat-living-waterfronts]
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -134,6 +138,8 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...TOURISM_TRANSPORT_BUILDERS,
   ...AVIATION_BUILDERS, // [feat-aviation]
   ...SEAPORT_BUILDERS,
+  ...NATURE_RESERVE_BUILDERS, // [feat-living-waterfronts]
+  ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
 };
 
 /**
@@ -842,6 +848,15 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   // Specialized Industry & Supply Chains (buildings/businesses.ts)
   steel_mill: 'building',
   semiconductor_fab: 'building',
+  // Nature reserve + waterfront pieces (buildings/natureReserveBuildings.ts, buildings/waterfrontBuildings.ts)
+  reserve_lodge: 'building',
+  nature_boardwalk: 'building',
+  wildlife_enclosure: 'building',
+  coastal_aquarium: 'building',
+  shore_boardwalk: 'building',
+  arcade_pier: 'building',
+  marina_berth: 'building',
+  yacht_club: 'building',
 };
 
 export function assertStructureCoverage(): {

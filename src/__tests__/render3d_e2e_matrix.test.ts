@@ -228,6 +228,14 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   cruise_pier: true,
   steel_mill: true,
   semiconductor_fab: true,
+  reserve_lodge: true,
+  nature_boardwalk: true,
+  wildlife_enclosure: true,
+  coastal_aquarium: true,
+  shore_boardwalk: true,
+  arcade_pier: true,
+  marina_berth: true,
+  yacht_club: true,
   // [/feat-city-gameplay-infra]
 };
 
@@ -766,10 +774,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 162 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 162 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(162); // +5 tourism gateways & hospitality landmarks, +5 modular airport pieces [feat-aviation], +11 [feat-city-gameplay-infra]
-    expect(NON_NONE_STRUCTURES).toHaveLength(161); // [feat-city-gameplay-infra] +11
+describe('Tier 1 — StructureType × 170 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 170 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(170); // +5 tourism gateways & hospitality landmarks, +5 modular airport pieces [feat-aviation], +11 [feat-city-gameplay-infra], +8 [feat-living-waterfronts]
+    expect(NON_NONE_STRUCTURES).toHaveLength(169); // [feat-city-gameplay-infra] +11, [feat-living-waterfronts] +8
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

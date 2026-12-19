@@ -71,6 +71,9 @@ export const EVENT_STYLE: Readonly<Record<CityEventKind, EventStyle>> = {
   parade: { glow: { r: 1.6, g: 0.75, b: 0.35 }, crowd: 0, beams: 0, fireworks: true },
   exhibition: { glow: { r: 0.6, g: 1.2, b: 1.5 }, crowd: 0.3, beams: 2, fireworks: false },
   harbor_fireworks: { glow: { r: 0.45, g: 1.25, b: 1.9 }, crowd: 0.45, beams: 4, fireworks: true },
+  // [feat-living-waterfronts] placeholders until the spectacle FX agent tunes them
+  regatta: { glow: { r: 0.5, g: 1.1, b: 1.8 }, crowd: 0.4, beams: 0, fireworks: true },
+  drone_show: { glow: { r: 0.6, g: 0.9, b: 1.9 }, crowd: 0.45, beams: 0, fireworks: false },
 };
 
 /** Festive colours (HDR) for fireworks, confetti and bunting. */
