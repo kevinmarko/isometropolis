@@ -1230,9 +1230,19 @@ export function droneAscent(phase: FxEvent['phase'], progress: number): number {
   }
 }
 
-// formations are drawn in a vertical plane that faces the camera's corner of the map: its axis in the tile plane
-const PLANE_X = Math.SQRT1_2;
-const PLANE_Y = -Math.SQRT1_2;
+// formations are drawn in a vertical plane that faces the camera: its horizontal axis in the tile plane is the camera's
+// right vector (world x, z). The renderer sets it every frame, so the show reads at every camera rotation and mid-turn;
+// the default is the rotation-0 camera.
+let planeX = Math.SQRT1_2;
+let planeY = -Math.SQRT1_2;
+
+/** Point the drone formations' vertical plane at the camera: `(x, z)` is the camera's right vector in world space. */
+export function setDroneViewRight(x: number, z: number): void {
+  const len = Math.hypot(x, z);
+  if (!(len > 1e-6)) return;
+  planeX = x / len;
+  planeY = z / len;
+}
 
 interface Seg {
   h0: number;
@@ -1385,8 +1395,8 @@ function toTilePlane(fp: typeof fpA, ax: number, ay: number): void {
     mapped.y = ay + fp.v;
     mapped.z = 2.2 + (fp.h * fp.h + fp.v * fp.v > 6 ? 0.5 : 0) + 0.12 * Math.sin(fp.ang * 3);
   } else {
-    mapped.x = ax + fp.h * PLANE_X;
-    mapped.y = ay + fp.h * PLANE_Y;
+    mapped.x = ax + fp.h * planeX;
+    mapped.y = ay + fp.h * planeY;
     mapped.z = fp.v;
   }
 }

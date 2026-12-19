@@ -28,6 +28,7 @@ import {
   crowdProfile,
   droneAscent,
   droneFormationAt,
+  setDroneViewRight,
   droneFormationIndex,
   droneRoofHeight,
   regattaGateOn,
@@ -574,6 +575,37 @@ describe('drone formations (pure)', () => {
       }
     }
     expect(DRONE_MAX_RANGE).toBe(6);
+  });
+
+  it('the ship/heart/arch plane follows the camera, so the show reads at every rotation', () => {
+    const p: DronePoint = { x: 0, y: 0, z: 0, colour: 0 };
+    const spread = (): { dx: number; dy: number } => {
+      let dx = 0;
+      let dy = 0;
+      for (let i = 0; i < DRONE_COUNT; i++) {
+        droneFormationAt(9, i, DRONE_COUNT, anchor, p); // t = 9 s: the ship
+        dx = Math.max(dx, Math.abs(p.x - anchor.x));
+        dy = Math.max(dy, Math.abs(p.y - anchor.y));
+      }
+      return { dx, dy };
+    };
+    try {
+      setDroneViewRight(1, 0); // camera right along world x: the ship spreads along x only
+      let s = spread();
+      expect(s.dx).toBeGreaterThan(2);
+      expect(s.dy).toBeLessThan(1e-6);
+      setDroneViewRight(0, -3); // any length is fine; right along -z
+      s = spread();
+      expect(s.dy).toBeGreaterThan(2);
+      expect(s.dx).toBeLessThan(1e-6);
+      setDroneViewRight(0, 0); // a degenerate vector is ignored
+      expect(spread().dy).toBeGreaterThan(2);
+    } finally {
+      setDroneViewRight(Math.SQRT1_2, -Math.SQRT1_2); // the rotation-0 camera, the module default
+    }
+    const s0 = spread();
+    expect(s0.dx).toBeGreaterThan(1.5);
+    expect(s0.dy).toBeGreaterThan(1.5);
   });
 
   it('formation changes every 6 s deterministically, cycling ring -> ship -> heart -> city-name arc', () => {

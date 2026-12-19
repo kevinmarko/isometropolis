@@ -72,6 +72,7 @@ import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
 import { isAbandonedLook } from '../sim/vacancy.ts';
 import { buildVegetationChunk } from './vegetation3d.ts';
 import { DynamicLayer3D } from './dynamic3d.ts';
+import { setDroneViewRight } from './dynamic/eventFxLogic.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { shadowTargetRefreshDue } from '../sim/tickDeferral.ts';
 import { dynShadowMapSize, installDynShadowChunk } from './perf/dynShadow.ts';
@@ -3826,6 +3827,8 @@ void main() {
         this.lampPoolsDirty = false;
       }
     }
+    // Night drone shows draw in a vertical plane facing the camera: hand them the camera's right vector (world x, z)
+    setDroneViewRight(this.camera.matrixWorld.elements[0], this.camera.matrixWorld.elements[2]);
     this.dynamic.update(
       state,
       opts.timeSec,

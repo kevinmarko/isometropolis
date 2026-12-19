@@ -75,7 +75,7 @@ const WINDOW_DAY = rgb('#3d5566');
 const ENCLOSURE_GLASS = rgb('#8fc4d6');
 const AQUA_WALL = rgb('#d9e6e2');
 const AQUA_ROOF = rgb('#8ccfe2');
-const AQUA_GLOW = rgb('#6fd0ee');
+const AQUA_GLOW = rgb('#2c88c4'); // deep blue: a pale cyan saturates to white once it emits
 const AQUA_TANK = rgb('#5fb4d4');
 const PAVING = rgb('#cfc6b4');
 
@@ -447,7 +447,7 @@ export function buildCoastalAquarium(lot: Lot): void {
   // Curved glass wave roof: three barrel vaults of different rise, glowing blue inside at night
   const roofCol = active ? AQUA_GLOW : wc(AQUA_ROOF);
   const roofBat = active ? e : s;
-  const rEm = active ? 1.7 : 0; // neon band (0.9-2.0), not a steady accent
+  const rEm = active ? 0.3 : 0; // low window band (0.12-0.88): a large glass roof glows faintly and steadily, it must never flicker or bloom out like neon
   const bu = hu - 0.1;
   const spans: [number, number, number][] = [
     [-bu, -bu / 3, 0.1 + lot.r(41) * 0.03],
