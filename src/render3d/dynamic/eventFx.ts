@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import type { WorldState } from '../../sim/engine.ts';
 import { isRoadPassable } from '../../sim/maritime.ts';
+import { paradeFloatLineId } from '../../sim/spectacles.ts';
 import type { CityEvent } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { terrainSurfaceHeightAt } from '../terrainField.ts';
@@ -814,6 +815,16 @@ export class EventFx {
     const pose = this.pose;
     let drawn = 0;
     let floatIdx = 0;
+    // The simulation puts real parade floats on this route (they draw through the people layer): then only the confetti and
+    // lamps ride the procedural train, so a float is never drawn twice.
+    const simFloatLine = paradeFloatLineId(ev.id);
+    let simFloats = false;
+    for (const u of state.units) {
+      if (u.role === 'parade_float' && u.hp > 0 && u.lineId === simFloatLine) {
+        simFloats = true;
+        break;
+      }
+    }
     for (let k = 0; k < PARADE_ITEMS; k++) {
       if (!paradeItem(poly.length, prog, k, item)) continue;
       polylineAt(poly, item.dist, pose);
@@ -822,7 +833,7 @@ export class EventFx {
         const y = terrainSurfaceHeightAt(mesh, tiles, pose.x, pose.z) + 0.014;
         // on a plaza the route turns on the spot: ease the heading, the position stays on the route line
         const head = paradeHeading(poly, item.dist, this.headingOut);
-        if (item.weight > 0.04) emitter.emitVehicle('parade_float', pose.x, y, pose.z, head.hx, 0, head.hz, FLOAT_TINT, 1.35 * item.weight, 0);
+        if (item.weight > 0.04 && !simFloats) emitter.emitVehicle('parade_float', pose.x, y, pose.z, head.hx, 0, head.hz, FLOAT_TINT, 1.35 * item.weight, 0);
         // confetti thrown from the float, and a warm lamp on it at night
         for (let c = 0; c < CONFETTI_PER_FLOAT; c++) {
           const p = confettiPiece(ev.id, floatIdx, c, t, this.piece);

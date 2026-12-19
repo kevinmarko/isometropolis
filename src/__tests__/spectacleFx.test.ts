@@ -55,6 +55,7 @@ import {
 import { WATER_Y } from '../render3d/coords3d.ts';
 import type { ArchetypeId, DynamicEmitter } from '../render3d/dynamic/types.ts';
 import { WorldState } from '../sim/engine.ts';
+import { paradeFloatLineId } from '../sim/spectacles.ts';
 import type { CityEvent, Coord } from '../types.ts';
 
 // ---- helpers -------------------------------------------------------------------------------------------------------
@@ -1017,6 +1018,31 @@ describe('parade floats on plazas', () => {
     }
     expect(onLeg).toBeGreaterThan(3);
     expect(nearCorner).toBeGreaterThan(0);
+    fx.dispose();
+    world.events = [];
+  });
+
+  it('draws no second procedural float while the simulation has real floats on the route', () => {
+    const root = new THREE.Group();
+    const parent = new THREE.Group();
+    const fx = new EventFx(parent, root);
+    const { emitter, got } = fakeEmitter();
+    const ev = cityEvent({ id: 72, kind: 'parade', venue: 'road', x: 125, y: 142, w: 1, h: 1, phase: 'live', phaseProgress: 0.5, phaseTicksTotal: 100, route, attendance: 800 });
+    const floatsDrawn = (): number => {
+      got.length = 0;
+      world.events = [ev];
+      fx.update(world, mesh, 30, 0.2, 135, 143, 40, emitter);
+      return got.filter((g) => g.id === 'parade_float').length;
+    };
+    const before = world.units.length;
+    expect(floatsDrawn()).toBeGreaterThan(0); // no simulated floats: the procedural train draws them
+    world.units.push({ role: 'parade_float', hp: 10, lineId: paradeFloatLineId(72), x: 126.5, y: 142.5 } as unknown as (typeof world.units)[number]);
+    try {
+      expect(floatsDrawn()).toBe(0); // a real float is on this parade: no duplicates
+    } finally {
+      world.units.length = before;
+    }
+    expect(floatsDrawn()).toBeGreaterThan(0);
     fx.dispose();
     world.events = [];
   });

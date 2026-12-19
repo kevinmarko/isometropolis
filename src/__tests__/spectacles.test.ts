@@ -524,6 +524,28 @@ describe('parade floats', () => {
   });
 });
 
+describe('parade floats and street festivals', () => {
+  it('a street festival ending does not remove the floats of a hosted parade', () => {
+    const { world, civId } = makeTown();
+    const res = triggerSpectacle(world, civId, 'parade', 50, 58);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    let guard = 0;
+    while (res.event.phase !== 'live' && guard++ < 40) world.stepWorldTick();
+    for (let i = 0; i < 4; i++) world.stepRealtime(0.5);
+    const eventFloats = (): number =>
+      world.units.filter((u) => u.role === 'parade_float' && u.hp > 0 && u.lineId?.startsWith('parade:')).length;
+    const before = eventFloats();
+    expect(before).toBeGreaterThan(0);
+    const civ = world.getCiv(civId)!;
+    civ.festivalTimer = 1; // the festival ends on the next tick
+    world.stepWorldTick();
+    expect(civ.festivalTimer).toBe(0);
+    expect(res.event.phase).not.toBe('done');
+    expect(eventFloats()).toBe(before);
+  });
+});
+
 describe('saving mid-parade', () => {
   it('save/load mid-parade leaves no stale eventSurgeLoad after the next tick', () => {
     const { world } = makeTown();

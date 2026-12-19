@@ -1347,8 +1347,9 @@ export class WorldState implements WorldContext {
         }
       }
     }
+    // Floats of a hosted parade (lineId 'parade:<id>', see spectacles.ts) belong to that event, not to the street festival.
     const existingFloats = this.units.filter(
-      (u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float'
+      (u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')
     ).length;
     const toSpawn = Math.max(0, bonuses.paradeFloatCount - existingFloats);
     for (let i = 0; i < toSpawn && this.units.length < 260; i++) {
@@ -1507,7 +1508,9 @@ export class WorldState implements WorldContext {
         this.syncChosenPantheonState();
         if (
           chosen.capital &&
-          !this.units.some((u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float')
+          !this.units.some(
+            (u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')
+          )
         ) {
           this.spawnUnit({
             role: 'parade_float',
@@ -5023,8 +5026,9 @@ export class WorldState implements WorldContext {
         civ.health = clamp(civ.health + 1, 0, 100);
         civ.festivalTimer = Math.max(0, (civ.festivalTimer ?? 0) - 1);
         if (civ.festivalTimer === 0) {
+          // the festival ends its own floats only: a hosted parade's floats ('parade:<id>') end with that parade
           for (const u of this.units) {
-            if (u.civId === civ.id && u.role === 'parade_float') {
+            if (u.civId === civ.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')) {
               u.hp = 0;
             }
           }

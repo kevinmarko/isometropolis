@@ -170,9 +170,9 @@ free regatta. `d.startCityEvent(kind, x, y)` still starts the older kinds.
   the waterfront census would remove that.
 - A regatta can start from open water near the capital with no dock or berth, although the refusal text says to build one:
   the hinted tile is the last fallback.
-- Festival floats and parade floats can double up: the procedural floats drawn by `eventFx` and the simulated `parade_float`
-  units are separate, and the engine's festival timer (`festivalTimer` reaching 0) removes event floats too (a possible
-  flicker, to check in a playtest). The festival float count also includes event floats.
+- A hosted parade's floats are the simulated `parade_float` units (`lineId` `parade:<event id>`). While any exist, `eventFx`
+  draws only the confetti and lamps of its procedural train, never a second float; the street festival's own float count and
+  its end-of-festival clean-up ignore them (tests: `spectacleFx`, `spectacles`).
 - Boat position is offset by the raw segment normal at the marks, so about 0.3 tile of snap can show at close zoom (the heading
   itself is eased).
 - Drones can sit a little inside a much taller neighbouring tower (the show follows the landmark, not the skyline).

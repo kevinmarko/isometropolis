@@ -97,7 +97,8 @@ The veto never refuses a site the old rule allowed: a dome or tower on uniformly
 `reserveRelaxesTerrain` is true only when all of these hold: the piece is a dome or tower, a setpiece is within 6 tiles,
 and no footprint or surrounding-ring cell is water or at elevation 3 or higher. The engine (`canPlaceMultiTileAt`) then
 lets the footprint differ by **one** elevation step (dry land above sea level only, nothing already built, never water)
-and **keeps the trees and resource nodes** on it instead of clearing them. The function never writes terrain, tolerates
+and, **only where the normal flat-site rule fails**, **keeps the trees and resource nodes** on it instead of clearing them
+(a flat site is tried first and is cleared as usual, so a dome can also replace your own building beside a setpiece). The function never writes terrain, tolerates
 off-map coordinates (false) and a reserve never edits elevation.
 
 ## Inspector card

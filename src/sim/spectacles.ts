@@ -411,6 +411,11 @@ export function stepSpectacleSeasons(ctx: WorldContext, civ: Civilization): void
 // ---------------------------------------------------------------------------------------------------------------------
 
 const FLOAT_TAG = 'parade:';
+
+/** The `lineId` the simulated floats of parade `eventId` carry; the renderer uses it to tell whether real floats are on the route. */
+export function paradeFloatLineId(eventId: number): string {
+  return FLOAT_TAG + eventId;
+}
 const FLOAT_SPEED = 5;
 /** Tiles of route between two floats in the line. */
 const FLOAT_SPACING = 2.5;
