@@ -20,6 +20,7 @@ import { TOURISM_TRANSPORT_BUILDERS, TourismTransportStructureType } from './tou
 // [feat-aviation]
 import { AVIATION_BUILDERS, type AviationStructureType } from './aviationBuildings.ts';
 // [/feat-aviation]
+import { SEAPORT_BUILDERS, type SeaportStructureType } from './seaportBuildings.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -116,7 +117,8 @@ export type M2BuildingStructureType =
   | BusinessStructureType
   | ParkAttractionStructureType
   | TourismTransportStructureType
-  | AviationStructureType; // [feat-aviation]
+  | AviationStructureType // [feat-aviation]
+  | SeaportStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -131,6 +133,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...PARK_ATTRACTION_BUILDERS,
   ...TOURISM_TRANSPORT_BUILDERS,
   ...AVIATION_BUILDERS, // [feat-aviation]
+  ...SEAPORT_BUILDERS,
 };
 
 /**
@@ -825,6 +828,20 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   hangar: 'building',
   jet_bridge: 'building',
   // [/feat-aviation]
+  // Urban canals & flood defense
+  canal_footbridge: 'transport',
+  water_taxi_stop: 'building',
+  seawall: 'building',
+  flood_dam: 'building',
+  // Modular seaport pieces (buildings/seaportBuildings.ts)
+  cargo_quay: 'building',
+  gantry_crane: 'building',
+  rail_transfer_yard: 'building',
+  container_yard: 'building',
+  cruise_pier: 'building',
+  // Specialized Industry & Supply Chains (buildings/businesses.ts)
+  steel_mill: 'building',
+  semiconductor_fab: 'building',
 };
 
 export function assertStructureCoverage(): {

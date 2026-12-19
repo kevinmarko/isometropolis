@@ -1,6 +1,7 @@
 import { getServiceStrength } from './serviceCapacity.ts';
 import { getDepartmentBudgetMult, isMultiTile, isMultiTilePrimary } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { evaluateFloodBarrierShield } from './canalsAndFlood.ts';
 import type {
   Civilization,
   Coord,
@@ -228,7 +229,12 @@ interface LocalFloodProtection {
 function inspectLocalFloodProtection(tiles: Tile[][], x: number, y: number): LocalFloodProtection {
   const h = tiles.length;
 
-  // 1. Quay / Canal seawall & relief channel check (Chebyshev r <= 3)
+  // 1. Quay / Canal / Seawall / Flood Dam barrier check
+  const barrier = evaluateFloodBarrierShield(tiles, x, y);
+  if (barrier.protected) {
+    return { protected: true, byQuayOrCanal: true };
+  }
+
   const minY3 = Math.max(0, y - 3);
   const maxY3 = Math.min(h - 1, y + 3);
   for (let ny = minY3; ny <= maxY3; ny++) {

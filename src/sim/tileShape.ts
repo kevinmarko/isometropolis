@@ -84,6 +84,8 @@ export function withCanonicalTileShape(t: Tile): Tile {
     buildingRot: t.buildingRot,
     roadStyle: t.roadStyle,
     parkStyle: t.parkStyle,
+    plazaStyle: t.plazaStyle,
+    canalStyle: t.canalStyle,
     casinoTheme: t.casinoTheme,
     customCoaster: t.customCoaster,
     level: t.level,

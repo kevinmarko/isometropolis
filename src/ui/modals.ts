@@ -171,6 +171,12 @@ import {
 } from '../sim/transitEconomics.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
+import {
+  acceptExportContract,
+  cancelExportContract,
+  setPortImportEnabled,
+  type PortImportChannel,
+} from '../sim/exportContracts.ts';
 import { renderSupplyChain } from './supplyChainView.ts';
 import { renderEvents } from './eventsView.ts';
 import { renderHappiness } from './happinessView.ts';
@@ -606,6 +612,7 @@ export class ModalsController {
           tour_bus: 2,
           tram: 2,
           ferry: 2,
+          water_taxi: 1,
           rail: 2,
           freight_rail: 2,
           metro: 3,
@@ -1073,6 +1080,40 @@ export class ModalsController {
         if (Number.isFinite(jx) && Number.isFinite(jy)) {
           this.cityDialog.close?.();
           this.deps.focusTile({ x: jx, y: jy });
+        }
+        return;
+      }
+
+      const importBtn = target.closest<HTMLButtonElement>('button[data-port-import]');
+      if (importBtn?.dataset.portImport) {
+        const channel = importBtn.dataset.portImport as PortImportChannel;
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        const curOn = Boolean(chosen.portImports?.[channel]);
+        setPortImportEnabled(chosen, channel, !curOn);
+        this.renderCityHall();
+        this.deps.onStateMutated(`Port Import ${channel} ${!curOn ? 'enabled' : 'disabled'}.`);
+        return;
+      }
+
+      const acceptContractBtn = target.closest<HTMLButtonElement>('button[data-accept-contract]');
+      if (acceptContractBtn?.dataset.acceptContract) {
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        if (acceptExportContract(chosen, acceptContractBtn.dataset.acceptContract, state.totalTicks)) {
+          this.renderCityHall();
+          this.deps.onStateMutated('Accepted new Export Contract.');
+        }
+        return;
+      }
+
+      const cancelContractBtn = target.closest<HTMLButtonElement>('button[data-cancel-contract]');
+      if (cancelContractBtn?.dataset.cancelContract) {
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        if (cancelExportContract(chosen, cancelContractBtn.dataset.cancelContract)) {
+          this.renderCityHall();
+          this.deps.onStateMutated('Cancelled Export Contract.');
         }
         return;
       }
@@ -2751,7 +2792,7 @@ export class ModalsController {
     if (!section) return;
 
     const sp = chosen.supplyChainReport ?? evaluateSpatialSupplyChain(state, chosen);
-    section.innerHTML = renderSupplyChain(sp, chosen.businessEcosystem);
+    section.innerHTML = renderSupplyChain(sp, chosen.businessEcosystem, chosen);
   }
 
   private renderCityCouncilSection(state: WorldState, chosen = state.getChosenCiv()): void {

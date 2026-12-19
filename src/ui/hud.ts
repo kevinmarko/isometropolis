@@ -26,6 +26,7 @@ import {
   OVERLAY_DEFS,
   ROAD_STYLE_DEFS,
   PARK_STYLE_DEFS,
+  PLAZA_STYLE_DEFS,
   STRUCTURE_DEFS,
   THEME_PARK_STRUCTURES,
   TOOL_DEFS,
@@ -120,6 +121,7 @@ import { themeParkSynergyInspectorText } from '../sim/themeParkSynergy.ts';
 import { getTourismInfrastructureUpkeep } from '../sim/tourism.ts';
 // [feat-aviation]
 import { aviationInspectorHtml } from './aviationInspector.ts';
+import { seaportInspectorHtml } from './seaportInspector.ts';
 // [/feat-aviation]
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
@@ -138,6 +140,7 @@ import {
   OverlayMode,
   RoadAutoZoneChoice,
   ParkStyle,
+  PlazaStyle,
   CasinoTheme,
   RoadStyle,
   StructureType,
@@ -175,7 +178,12 @@ export function canRotateTool(tool: ToolId): boolean {
     isRotatableBuildingTool(tool) ||
     tool === 'civ_interchange_t' ||
     tool === 'civ_interchange_clover' ||
-    tool === 'civ_highway_ramp'
+    tool === 'civ_highway_ramp' ||
+    tool === 'civ_roundabout_grand' ||
+    tool === 'civ_interchange_diamond' ||
+    tool === 'civ_interchange_trumpet' ||
+    tool === 'civ_interchange_stack' ||
+    tool === 'civ_avenue_tram_corridor'
   );
 }
 
@@ -254,9 +262,11 @@ export class HudView {
   private roadPickerMeta = document.getElementById('road-picker-meta')!;
   private militaryCommandCard = document.getElementById('military-command-card')!;
   private parkStyleCard = document.getElementById('park-style-card')!;
+  private plazaStyleCard = document.getElementById('plaza-style-card');
   private casinoThemeCard = document.getElementById('casino-theme-card')!;
   private districtBrushCard = document.getElementById('district-brush-card')!;
   private parkPickerMeta = document.getElementById('park-picker-meta')!;
+  private plazaPickerMeta = document.getElementById('plaza-picker-meta');
   private militaryPickerMeta = document.getElementById('military-picker-meta')!;
   private milSquadStatus = document.getElementById('mil-squad-status')!;
   private milRelicsCount = document.getElementById('mil-relics-count')!;
@@ -775,11 +785,13 @@ export class HudView {
     this.roadStyleCard.hidden = false;
     this.militaryCommandCard.hidden = !isMilitaryTool(tool);
     this.parkStyleCard.hidden = tool !== 'civ_park';
+    if (this.plazaStyleCard) this.plazaStyleCard.hidden = tool !== 'civ_plaza';
     this.casinoThemeCard.hidden = tool !== 'civ_neon_casino';
     this.districtBrushCard.hidden = tool !== 'paint_district' && tool !== 'erase_district';
     if (!this.districtBrushCard.hidden && state) this.syncDistrictBrush(state);
     if (tool === 'civ_neon_casino' && state) this.syncCasinoThemeSelection(state.activeCasinoTheme);
     if (tool === 'civ_park' && state) this.syncParkStyleSelection(state.activeParkStyle);
+    if (tool === 'civ_plaza' && state) this.syncPlazaStyleSelection(state.activePlazaStyle, state.activePlazaBrushSize);
     if (state && isMilitaryTool(tool)) {
       this.syncMilitaryCommand(state);
     }
@@ -1114,6 +1126,29 @@ export class HudView {
     const d = PARK_STYLE_DEFS[style];
     const meta = `${d.smog} smog · +${d.landValue} LV · r${d.radius}`;
     if (this.parkPickerMeta.textContent !== meta) this.parkPickerMeta.textContent = meta;
+  }
+
+  /** Car-Free Plaza Style & Brush row (shown with the Plaza tool). */
+  public syncPlazaStyleSelection(style: PlazaStyle, brushSize: 1 | 2 | 3 = 1): void {
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('#plaza-style-toolbar button[data-plaza-style]')) {
+      const id = btn.dataset.plazaStyle as PlazaStyle | undefined;
+      if (!id || !(id in PLAZA_STYLE_DEFS)) continue;
+      const def = PLAZA_STYLE_DEFS[id];
+      const pressed = String(id === style);
+      if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
+      const title = `${def.label}: ${def.summary}`;
+      if (btn.title !== title) btn.title = title;
+    }
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('#plaza-brush-toolbar button[data-plaza-brush]')) {
+      const sz = Number(btn.dataset.plazaBrush);
+      const pressed = String(sz === brushSize);
+      if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
+    }
+    if (this.plazaPickerMeta) {
+      const d = PLAZA_STYLE_DEFS[style];
+      const meta = `+${d.revenueBonusPct}% shop rev · +${d.landValueBonus} LV · ${brushSize}×${brushSize}`;
+      if (this.plazaPickerMeta.textContent !== meta) this.plazaPickerMeta.textContent = meta;
+    }
   }
 
   public syncRoadStyleSelection(style: RoadStyle, state?: WorldState): void {
@@ -2537,6 +2572,8 @@ export class HudView {
     // [feat-aviation] modular airport pieces: tier, what is missing, effects
     const aviationCard = aviationInspectorHtml(state.tiles, tile);
     if (aviationCard) tourismCardHtml = aviationCard;
+    const seaportCard = seaportInspectorHtml(state.tiles, tile);
+    if (seaportCard) tourismCardHtml = seaportCard;
     // [/feat-aviation]
     const surgeVenue =
       isEventVenue(tile.structure) && ownerCiv?.tourism?.activeEventSurges

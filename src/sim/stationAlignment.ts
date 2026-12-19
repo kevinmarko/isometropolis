@@ -333,7 +333,11 @@ export function usesAutoAlignmentRot(st: StructureType): boolean {
     st === 'cargo_seaport' ||
     st === 'cruise_terminal' ||
     st === 'lighthouse' ||
-    st === 'dock'
+    st === 'dock' ||
+    st === 'cargo_quay' ||
+    st === 'gantry_crane' ||
+    st === 'cruise_pier' ||
+    st === 'rail_transfer_yard'
   );
 }
 
@@ -403,9 +407,9 @@ export function resolveBuildingPlacementRot(
     return bestSideOrDefault(roads, 0);
   }
 
-  if (st === 'freight_depot') {
+  if (st === 'freight_depot' || st === 'rail_transfer_yard') {
     const existing = at(tiles, ox, oy);
-    const alreadyStamped = Boolean(existing && existing.structure === 'freight_depot');
+    const alreadyStamped = Boolean(existing && existing.structure === st);
 
     if (alreadyStamped && mw !== mh) {
       if (mw > mh) {
@@ -414,9 +418,9 @@ export function resolveBuildingPlacementRot(
       return roads[3] > roads[1] ? 3 : 1;
     }
 
-    // Pre-placement (or square fallback): compare 2x1 E-W footprint vs 1x2 N-S footprint
-    const ewDims = getFixedMultiTileDims('freight_depot', 0) ?? { w: mw, h: mh };
-    const nsDims = getFixedMultiTileDims('freight_depot', 1) ?? { w: mh, h: mw };
+    // Pre-placement (or square fallback): compare E-W footprint vs N-S footprint along perimeter rail
+    const ewDims = getFixedMultiTileDims(st, 0) ?? { w: mw, h: mh };
+    const nsDims = getFixedMultiTileDims(st, 1) ?? { w: mh, h: mw };
     const ewScan = scanPerimeterRail(tiles, ox, oy, ewDims.w, ewDims.h);
     const nsScan = scanPerimeterRail(tiles, ox, oy, nsDims.w, nsDims.h);
     const ewScore = ewScan.ewApproach * 3 + ewScan.ewPassingSouth + ewScan.ewPassingNorth;
@@ -429,6 +433,13 @@ export function resolveBuildingPlacementRot(
     if (ewScore > 0) {
       const rEw = countSideMatches(tiles, ox, oy, ewDims.w, ewDims.h, isStreetFrontTile);
       return rEw[2] > rEw[0] ? 2 : 0;
+    }
+
+    if (st === 'rail_transfer_yard') {
+      const waters = countSideMatches(tiles, ox, oy, mw, mh, isWaterNeighborTile);
+      if (waters[0] > 0 || waters[1] > 0 || waters[2] > 0 || waters[3] > 0) {
+        return bestSideOrDefault(waters, 0);
+      }
     }
 
     const bestRoad = bestSideOrDefault(roads, 0);
@@ -470,28 +481,29 @@ export function resolveBuildingPlacementRot(
     return bestSideOrDefault(roads, 0);
   }
 
-  if (st === 'cruise_terminal') {
+  if (st === 'cruise_terminal' || st === 'cargo_quay' || st === 'cruise_pier') {
     const existing = at(tiles, ox, oy);
-    const alreadyStamped = Boolean(existing && existing.structure === 'cruise_terminal');
+    const alreadyStamped = Boolean(existing && existing.structure === st);
 
     if (alreadyStamped && mw !== mh) {
       const navWaters = countSideMatches(tiles, ox, oy, mw, mh, isNavigableWater);
       const anyWaters = countSideMatches(tiles, ox, oy, mw, mh, isWaterNeighborTile);
       if (mw > mh) {
-        // 3x2 E-W: +v faces South (0) or North (2)
+        // E-W: +v faces South (0) or North (2)
         const s0 = navWaters[0] * 20 + anyWaters[0] * 3 + roads[2];
         const s2 = navWaters[2] * 20 + anyWaters[2] * 3 + roads[0];
         return s2 > s0 ? 2 : 0;
       }
-      // 2x3 N-S: +v faces East (1) or West (3)
+      // N-S: +v faces East (1) or West (3)
       const s1 = navWaters[1] * 20 + anyWaters[1] * 3 + roads[3];
       const s3 = navWaters[3] * 20 + anyWaters[3] * 3 + roads[1];
       return s3 > s1 ? 3 : 1;
     }
 
-    // Pre-placement: compare long-edge {0,2} (3x2 E-W) vs {1,3} (2x3 N-S) so +v faces adjacent open navigable water
-    const ewDims = getFixedMultiTileDims('cruise_terminal', 0) ?? { w: 3, h: 2 };
-    const nsDims = getFixedMultiTileDims('cruise_terminal', 1) ?? { w: 2, h: 3 };
+    // Pre-placement: compare long-edge {0,2} (E-W) vs {1,3} (N-S) so +v faces adjacent open navigable water
+    const defDims = st === 'cruise_terminal' ? { w: 3, h: 2 } : { w: 2, h: 1 };
+    const ewDims = getFixedMultiTileDims(st, 0) ?? defDims;
+    const nsDims = getFixedMultiTileDims(st, 1) ?? { w: defDims.h, h: defDims.w };
     const ewNav = countSideMatches(tiles, ox, oy, ewDims.w, ewDims.h, isNavigableWater);
     const nsNav = countSideMatches(tiles, ox, oy, nsDims.w, nsDims.h, isNavigableWater);
     const ewAny = countSideMatches(tiles, ox, oy, ewDims.w, ewDims.h, isWaterNeighborTile);
@@ -522,7 +534,13 @@ export function resolveBuildingPlacementRot(
     return best.rot;
   }
 
-  if (st === 'ferry_terminal' || st === 'cargo_seaport' || st === 'lighthouse' || st === 'dock') {
+  if (
+    st === 'ferry_terminal' ||
+    st === 'cargo_seaport' ||
+    st === 'gantry_crane' ||
+    st === 'lighthouse' ||
+    st === 'dock'
+  ) {
     const waters = countSideMatches(tiles, ox, oy, mw, mh, isWaterNeighborTile);
     if (waters[0] > 0 || waters[1] > 0 || waters[2] > 0 || waters[3] > 0) {
       return bestSideOrDefault(waters, 0);

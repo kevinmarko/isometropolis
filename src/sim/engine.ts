@@ -1,5 +1,10 @@
 import { MAX_DESIGN_SEED, isValidDesignSeed } from './designSeed.ts';
 import {
+  inferFootbridgeCrossingRot,
+  isCanalOrWaterEdge,
+  isWaterTaxiNavigable,
+} from './canalsAndFlood.ts';
+import {
   disposalCapacityPerTick,
   finishLandfillClear,
   landfillFootprint,
@@ -8,7 +13,7 @@ import {
 } from './utilities/waste.ts';
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
 import { MILESTONES, stepMilestonesTick } from './milestones.ts';
-import type { MilestoneNotice } from '../types.ts';
+import type { CanalStyle, MilestoneNotice, PlazaStyle } from '../types.ts';
 import {
   SERVICE_MAX_LEVEL,
   type TransitCorridorKind,
@@ -100,6 +105,7 @@ import {
   MUSTER_ROLE_DEFS,
   ROAD_STYLE_DEFS,
   PARK_STYLE_DEFS,
+  PLAZA_STYLE_DEFS,
   STRUCTURE_DEFS,
   THEME_PARK_STRUCTURES,
   TOOL_DEFS,
@@ -330,6 +336,13 @@ interface HistoryEntry {
 import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
 import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
 import { AIRPORT_OVERLAP_REASON, airportPieceOverlap } from './aviation.ts'; // [review-fix]
+import { SEAPORT_OVERLAP_REASON, seaportPieceOverlap } from './seaport.ts';
+import {
+  applyRoadStamp,
+  computeRoadStampCoords,
+  isRoadStampTool,
+  previewRoadStamp,
+} from './roadStamps.ts';
 // [feat-budget-emergency]
 import { standDownCivicHazards } from './incidents.ts';
 import { cloneServiceFunding, createDefaultServiceFunding, normalizeFundingPct, normalizeServiceFunding } from './budget.ts';
@@ -712,6 +725,18 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'hangar',
   'jet_bridge',
   // [/feat-aviation]
+  // [feat-city-gameplay-infra] (appended; never reorder)
+  'canal_footbridge',
+  'water_taxi_stop',
+  'seawall',
+  'flood_dam',
+  'cargo_quay',
+  'gantry_crane',
+  'rail_transfer_yard',
+  'container_yard',
+  'cruise_pier',
+  'steel_mill',
+  'semiconductor_fab',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -905,6 +930,9 @@ export class WorldState implements WorldContext {
   public activeRoadStyle: RoadStyle = 'street';
   /** Style the park tool places (PARK_STYLE_DEFS); 'classic' is the original Civic Park. */
   public activeParkStyle: ParkStyle = 'classic';
+  /** Style & brush size the pedestrian plaza tool places (PLAZA_STYLE_DEFS). */
+  public activePlazaStyle: PlazaStyle = 'cobble_plaza';
+  public activePlazaBrushSize: 1 | 2 | 3 = 1;
   /** Resort design the casino tool places; 'random' lets each casino roll its own (the old behaviour). */
   public activeCasinoTheme: CasinoTheme | 'random' = 'random';
   public activeMusterRole: MusterRoleChoice = 'auto';
@@ -2862,7 +2890,10 @@ export class WorldState implements WorldContext {
     if (t.structure === 'aqueduct') {
       t.waterPipe = false;
     }
-    const restoreCanal = preserveCanal && (t.structure === 'drawbridge' || t.structure === 'rail_bridge') && Boolean(t.underCanal);
+    const restoreCanal =
+      preserveCanal &&
+      (t.structure === 'drawbridge' || t.structure === 'rail_bridge' || t.structure === 'canal_footbridge') &&
+      Boolean(t.underCanal);
     t.historic = false;
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
     t.vacantSince = undefined; // a bulldozed closed building must not board up whatever is built there next
@@ -2880,6 +2911,8 @@ export class WorldState implements WorldContext {
     t.multiTileSize = null;
     t.buildingRot = undefined;
     t.ruinKind = undefined;
+    t.plazaStyle = undefined;
+    t.canalStyle = undefined;
     if (restoreCanal) {
       t.structure = 'canal';
       t.hp = STRUCTURE_DEFS.canal.maxHp;
@@ -2973,6 +3006,14 @@ export class WorldState implements WorldContext {
 
   public setParkStyle(style: ParkStyle): void {
     this.activeParkStyle = style;
+  }
+
+  public setPlazaStyle(style: PlazaStyle): void {
+    this.activePlazaStyle = style;
+  }
+
+  public setPlazaBrushSize(size: 1 | 2 | 3): void {
+    this.activePlazaBrushSize = size;
   }
 
   public setCasinoTheme(theme: CasinoTheme | 'random'): void {
@@ -4223,6 +4264,7 @@ export class WorldState implements WorldContext {
       tour_bus: ['#c42636', '#d97706', '#be185d', '#b45309'],
       freight_rail: ['#ea580c', '#3b5b7a', '#4d7c0f'],
       ferry: ['#38bdf8', '#0ea5e9'],
+      water_taxi: ['#06b6d4', '#0284c7'],
     };
     const existingOfMode = this.transitLines.filter((l) => l.civId === civId && l.mode === opts.mode);
     const usedColors = new Set(existingOfMode.map((l) => (l.color ?? '').toLowerCase()));
@@ -4239,6 +4281,8 @@ export class WorldState implements WorldContext {
               ? 'T'
               : opts.mode === 'ferry'
                 ? 'F'
+                : opts.mode === 'water_taxi'
+                  ? 'WT'
                 : opts.mode === 'freight_rail'
                   ? 'FR'
                   : opts.mode === 'tour_bus'
@@ -4586,6 +4630,9 @@ export class WorldState implements WorldContext {
         u.role === 'train' ||
         u.role === 'ferry' ||
         u.role === 'cargo_ship' ||
+        u.role === 'cruise_ship' ||
+        u.role === 'water_taxi' ||
+        u.role === 'freight_truck' ||
         u.role === 'parade_float' ||
         isMunicipalVehicleRole(u.role)
       ) {
@@ -5148,6 +5195,14 @@ export class WorldState implements WorldContext {
     }
     // [/feat-worldgen-terraform]
 
+    if (isRoadStampTool(tool)) {
+      if (tool === 'civ_avenue_tram_corridor' && (start.x !== end.x || start.y !== end.y)) {
+        // Fall through to L-trace drag corridor below
+      } else {
+        return computeRoadStampCoords(tool, end, this.activeDecreeRotation);
+      }
+    }
+
     if (tool === 'civ_interchange_t' || tool === 'civ_interchange_clover') {
       const sz = tool === 'civ_interchange_clover' ? 4 : 3;
       const footprint: Coord[] = [];
@@ -5256,7 +5311,10 @@ export class WorldState implements WorldContext {
       tool === 'civ_wall' ||
       tool === 'civ_aqueduct' ||
       tool === 'civ_plaza' ||
-      tool === 'civ_canal'
+      tool === 'civ_canal' ||
+      tool === 'civ_seawall' ||
+      tool === 'civ_flood_dam' ||
+      tool === 'civ_avenue_tram_corridor'
     ) {
       // Shift+Drag with Road stamps a clean perimeter city-block rectangle
       if (tool === 'civ_road' && opts?.blockGrid && (start.x !== end.x || start.y !== end.y)) {
@@ -5327,11 +5385,34 @@ export class WorldState implements WorldContext {
         return pts.slice(0, 120);
       };
 
+      const expandPlazaBrush = (pts: Coord[]): Coord[] => {
+        if (tool !== 'civ_plaza' || this.activePlazaBrushSize <= 1) return pts;
+        const b = this.activePlazaBrushSize;
+        const brushed: Coord[] = [];
+        const bSeen = new Set<string>();
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          for (let dy = 0; dy < b; dy++) {
+            for (let dx = 0; dx < b; dx++) {
+              const bx = p.x + dx;
+              const by = p.y + dy;
+              if (!inBounds(bx, by)) continue;
+              const k = `${bx},${by}`;
+              if (!bSeen.has(k)) {
+                bSeen.add(k);
+                brushed.push({ x: bx, y: by });
+              }
+            }
+          }
+        }
+        return brushed.slice(0, 144);
+      };
+
       const pH = traceL(true);
-      if (start.x === effEnd.x || start.y === effEnd.y) return pH;
+      if (start.x === effEnd.x || start.y === effEnd.y) return expandPlazaBrush(pH);
       const pV = traceL(false);
       if (tool !== 'civ_road') {
-        return opts?.flipBend ? pV : pH;
+        return expandPlazaBrush(opts?.flipBend ? pV : pH);
       }
       const scorePath = (pts: Coord[]): number => {
         let s = 0;
@@ -5621,6 +5702,28 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_hangar') return 'hangar';
     if (tool === 'civ_jet_bridge') return 'jet_bridge';
     // [/feat-aviation]
+    // [feat-city-gameplay-infra]
+    if (tool === 'civ_canal_footbridge') return 'canal_footbridge';
+    if (tool === 'civ_water_taxi_stop') return 'water_taxi_stop';
+    if (tool === 'civ_seawall') return 'seawall';
+    if (tool === 'civ_flood_dam') return 'flood_dam';
+    if (tool === 'civ_cargo_quay') return 'cargo_quay';
+    if (tool === 'civ_gantry_crane') return 'gantry_crane';
+    if (tool === 'civ_rail_transfer_yard') return 'rail_transfer_yard';
+    if (tool === 'civ_container_yard') return 'container_yard';
+    if (tool === 'civ_cruise_pier') return 'cruise_pier';
+    if (
+      tool === 'civ_interchange_diamond' ||
+      tool === 'civ_interchange_trumpet' ||
+      tool === 'civ_interchange_stack'
+    ) {
+      return 'highway_interchange';
+    }
+    if (tool === 'civ_roundabout_grand') return 'roundabout';
+    if (tool === 'civ_avenue_tram_corridor') return 'road';
+    if (tool === 'civ_steel_mill') return 'steel_mill';
+    if (tool === 'civ_semiconductor_fab') return 'semiconductor_fab';
+    // [/feat-city-gameplay-infra]
     if (tool === 'civ_lighthouse') return 'lighthouse';
     if (tool === 'civ_cathedral') return 'cathedral';
     if (tool === 'civ_observation_tower') return 'observation_tower';
@@ -5668,6 +5771,9 @@ export class WorldState implements WorldContext {
 
     if (tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
       return emptyDetails('');
+    }
+    if (isRoadStampTool(tool)) {
+      return previewRoadStamp(this, tool, coords, this.activeDecreeRotation).details;
     }
     if (
       def.category === 'terraform' ||
@@ -6121,6 +6227,7 @@ export class WorldState implements WorldContext {
             for (let dx = 0; dx < dispW; dx++) {
               const ct = this.tiles[oy + dy]?.[ox + dx];
               if (ct && airportPieceOverlap(st, ct.structure)) reasonLabel = AIRPORT_OVERLAP_REASON;
+              if (ct && seaportPieceOverlap(st, ct.structure)) reasonLabel = SEAPORT_OVERLAP_REASON;
             }
           }
         }
@@ -6136,7 +6243,13 @@ export class WorldState implements WorldContext {
           } else if (MEGA_WONDER_DEFS[st].coastal && !viaduct) {
             reasonLabel = `Need coastal ${mw}×${mh} site`;
           }
-        } else if ((st === 'cargo_seaport' || st === 'cruise_terminal') && !viaduct) {
+        } else if (
+          (st === 'cargo_seaport' ||
+            st === 'cruise_terminal' ||
+            st === 'cargo_quay' ||
+            st === 'cruise_pier') &&
+          !viaduct
+        ) {
           reasonLabel = !this.eraAllows(st)
             ? `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}`
             : `Need coastal ${mw}×${mh} site`;
@@ -6207,6 +6320,7 @@ export class WorldState implements WorldContext {
     let sidewalkSubwayCount = 0;
     let underViaduct = false;
     let airportBlocked = false; // [review-fix]
+    let seaportBlocked = false;
     const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
 
     for (let i = 0; i < coords.length; i++) {
@@ -6217,6 +6331,7 @@ export class WorldState implements WorldContext {
       if (tool === 'civ_viaduct_station' ? !this.canPlaceViaductStation(t) : !this.canPlaceDecreeAt(t, st)) {
         underViaduct ||= tool !== 'civ_viaduct_station' && this.viaductInTheWay(t, st);
         airportBlocked ||= airportPieceOverlap(st, t.structure); // [review-fix]
+        seaportBlocked ||= seaportPieceOverlap(st, t.structure);
         continue;
       }
       const underExpressway =
@@ -6271,6 +6386,10 @@ export class WorldState implements WorldContext {
             (isBridge ? styleDef.bridgeGoldCost : styleDef.goldCost) +
             (isTunnel ? 3 : makeOverpass ? 2 : 0);
         }
+        continue;
+      }
+
+      if (st === 'pedestrian_street' && t.structure === 'pedestrian_street') {
         continue;
       }
 
@@ -6348,7 +6467,9 @@ export class WorldState implements WorldContext {
             ? VIADUCT_BLOCK_REASON
             : airportBlocked
               ? AIRPORT_OVERLAP_REASON // [review-fix]
-              : 'Blocked';
+              : seaportBlocked
+                ? SEAPORT_OVERLAP_REASON
+                : 'Blocked';
 
     return {
       totalFaith: this.infiniteMana ? 0 : def.faithCost,
@@ -6494,6 +6615,10 @@ export class WorldState implements WorldContext {
     return { preservedPipe, preservedSubway, preservedSubwayStation, preservedElevatedDeck };
   }
 
+  public clearCellForStamp(x: number, y: number): void {
+    this.clearCellForOverwrite(x, y);
+  }
+
   private resolveDefaultBridgeKind(
     roadStyle: RoadStyle,
     era: EraId,
@@ -6555,7 +6680,15 @@ export class WorldState implements WorldContext {
     if (st === 'wonder' && chosen.wonderBuilt) return false;
     const base = this.tiles[oy]?.[ox];
     if (!base || base.elevation <= 0 || base.elevation >= 3) return false;
-    if ((st === 'cargo_seaport' || st === 'cruise_terminal') && base.elevation !== 1) return false;
+    if (
+      (st === 'cargo_seaport' ||
+        st === 'cruise_terminal' ||
+        st === 'cargo_quay' ||
+        st === 'cruise_pier') &&
+      base.elevation !== 1
+    ) {
+      return false;
+    }
 
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
@@ -6564,6 +6697,7 @@ export class WorldState implements WorldContext {
         if (!inBounds(nx, ny)) return false;
         const cell = this.tiles[ny][nx];
         if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
+        if (seaportPieceOverlap(st, cell.structure)) return false;
         if (
           cell.terrain === 'lava' ||
           cell.elevation !== base.elevation ||
@@ -6581,6 +6715,8 @@ export class WorldState implements WorldContext {
     const needsCoast =
       st === 'cargo_seaport' ||
       st === 'cruise_terminal' ||
+      st === 'cargo_quay' ||
+      st === 'cruise_pier' ||
       (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
     if (needsCoast) {
       let touchesNavWater = false;
@@ -6721,6 +6857,7 @@ export class WorldState implements WorldContext {
           if (!inBounds(nx, ny)) return false;
           const cell = this.tiles[ny][nx];
           if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
+          if (seaportPieceOverlap(st, cell.structure)) return false;
           if (
             cell.terrain === 'lava' ||
             cell.elevation !== baseElev ||
@@ -6734,6 +6871,7 @@ export class WorldState implements WorldContext {
     }
     if (!this.canOverwriteCellWithDecree(t, chosen.id)) return false;
     if (airportPieceOverlap(st, t.structure)) return false; // [review-fix] never delete a runway for a hangar
+    if (seaportPieceOverlap(st, t.structure)) return false;
     // A road, rail or bridge drag never tears down an expressway interchange it (or an earlier drag) built at a
     // junction. Demolish and clear tools do not go through here.
     if (
@@ -6789,7 +6927,56 @@ export class WorldState implements WorldContext {
         (t.structure === 'none' || t.structure === 'bridge')
       );
     }
+    if (st === 'canal_footbridge') {
+      if (t.structure === 'canal_footbridge') return false;
+      if (t.structure === 'canal') return true;
+      return t.elevation === 0 && t.terrain === 'water' && t.structure === 'none';
+    }
+    if (st === 'flood_dam') {
+      if (t.structure === 'flood_dam') return false;
+      if (t.structure === 'canal') return true;
+      if (t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water') && t.structure === 'none') {
+        return true;
+      }
+      return (
+        t.elevation === 1 &&
+        [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ].some(([dx, dy]) => {
+          const nt = inBounds(t.x + dx, t.y + dy) ? this.tiles[t.y + dy][t.x + dx] : undefined;
+          return isCanalOrWaterEdge(nt) || nt?.structure === 'flood_dam';
+        })
+      );
+    }
+    if (st === 'seawall') {
+      if (t.structure === 'seawall') return false;
+      const nearWaterOrWall = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => {
+        const nt = inBounds(t.x + dx, t.y + dy) ? this.tiles[t.y + dy][t.x + dx] : undefined;
+        return isCanalOrWaterEdge(nt) || nt?.structure === 'seawall';
+      });
+      if (t.elevation === 0 && t.terrain === 'water' && t.structure === 'none') {
+        return nearWaterOrWall;
+      }
+      return t.elevation >= 1 && t.elevation <= 2 && nearWaterOrWall;
+    }
     if (t.elevation === 0) return false;
+    if (st === 'water_taxi_stop') {
+      if (t.elevation < 1 || t.elevation > 2 || t.structure === 'water_taxi_stop') return false;
+      return [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && isWaterTaxiNavigable(this.tiles[t.y + dy][t.x + dx]));
+    }
     if (needsWaterIntake(st) && !getFixedMultiTileDims(st)) return touchesIntakeWater(this.tiles, t.x, t.y, 1, 1);
     if (st === 'canal') {
       return t.elevation >= 1 && t.elevation <= 2 && t.structure !== 'canal';
@@ -6813,7 +7000,10 @@ export class WorldState implements WorldContext {
       ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && this.tiles[t.y + dy][t.x + dx].elevation === 0);
     }
     if (st === 'pedestrian_street') {
-      return t.structure !== 'pedestrian_street';
+      if (t.structure === 'pedestrian_street') {
+        return (t.plazaStyle ?? 'cobble_plaza') !== this.activePlazaStyle;
+      }
+      return true;
     }
     if (st === 'metro_station') {
       if (t.hasSubwayStation || t.structure === 'metro_station') return false;
@@ -7331,6 +7521,9 @@ export class WorldState implements WorldContext {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     if (coords.length === 0 || tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };
+    }
+    if (isRoadStampTool(tool)) {
+      return applyRoadStamp(this, tool, coords, this.activeDecreeRotation);
     }
     const scopeCoords = this.collectEditScopeCoords(tool, coords);
     const beforeCap = captureForEdit(this, scopeCoords);
@@ -9657,6 +9850,8 @@ export class WorldState implements WorldContext {
           const needsCoast =
             st === 'cargo_seaport' ||
             st === 'cruise_terminal' ||
+            st === 'cargo_quay' ||
+            st === 'cruise_pier' ||
             (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
           return {
             appliedCount: 0,
@@ -9926,6 +10121,16 @@ export class WorldState implements WorldContext {
           continue;
         }
 
+        if (st === 'pedestrian_street' && t.structure === 'pedestrian_street') {
+          if ((t.plazaStyle ?? 'cobble_plaza') !== this.activePlazaStyle) {
+            t.plazaStyle = this.activePlazaStyle;
+            touchedCoords.push({ x: t.x, y: t.y });
+            this.markTileDirty(t.x, t.y);
+            placed++;
+          }
+          continue;
+        }
+
         if (st === 'road' && t.structure === 'road' && getEffectiveRoadStyle(t) === this.activeRoadStyle) {
           if (t.level >= this.roadMaxLevel()) continue;
           const nextLevel = (t.level + 1) as 2 | 3 | 4;
@@ -10172,7 +10377,10 @@ export class WorldState implements WorldContext {
         t.structure = st;
         t.breached = false;
         t.blockaded = false;
-        if (st === 'drawbridge') {
+        if (st === 'canal_footbridge') {
+          if (wasCanal) t.underCanal = true;
+          t.buildingRot = inferFootbridgeCrossingRot(this.tiles, t.x, t.y);
+        } else if (st === 'drawbridge') {
           t.drawbridgeOpen = false;
           t.roadStyle = this.activeRoadStyle || 'cobble';
           t.bridgeKind = 'drawbridge';
@@ -10226,8 +10434,9 @@ export class WorldState implements WorldContext {
         t.zoneDensity = getStructureDensityTier(st);
         t.structureEra = chosen.era;
         t.level = 1;
-        // Park style (classic stays undefined, as parks were before styles existed)
+        // Park & Plaza style (classic parks stay undefined; plazas store activePlazaStyle)
         t.parkStyle = st === 'park' && this.activeParkStyle !== 'classic' ? this.activeParkStyle : undefined;
+        t.plazaStyle = st === 'pedestrian_street' ? this.activePlazaStyle : undefined;
         t.casinoTheme = st === 'neon_casino' && this.activeCasinoTheme !== 'random' ? this.activeCasinoTheme : undefined;
         const fortMult =
           st === 'wall' || st === 'gate' || st === 'watchtower' || st === 'sea_fort'
@@ -10567,6 +10776,12 @@ export class WorldState implements WorldContext {
         // [feat-budget-emergency]
         serviceFunding: cloneServiceFunding(c.serviceFunding),
         // [/feat-budget-emergency]
+        seaport: c.seaport ? { ...c.seaport } : undefined,
+        portImports: c.portImports ? { ...c.portImports } : undefined,
+        exportContracts: Array.isArray(c.exportContracts)
+          ? c.exportContracts.map((ec) => ({ ...ec }))
+          : undefined,
+        supplyProfits: c.supplyProfits ? { ...c.supplyProfits } : undefined,
         reserveFundGold: typeof c.reserveFundGold === 'number' ? c.reserveFundGold : 0,
         envoyPrestigeCount: typeof c.envoyPrestigeCount === 'number' ? c.envoyPrestigeCount : 0,
         colonyCharters: cloneColonyCharters(c.colonyCharters),
@@ -10802,6 +11017,11 @@ export class WorldState implements WorldContext {
             t.buildingRot === 0 || t.buildingRot === 1 || t.buildingRot === 2 || t.buildingRot === 3
               ? t.buildingRot
               : undefined,
+          plazaStyle: t.plazaStyle && t.plazaStyle in PLAZA_STYLE_DEFS ? t.plazaStyle : undefined,
+          canalStyle:
+            t.canalStyle === 'venetian' || t.canalStyle === 'dutch' || t.canalStyle === 'modern'
+              ? t.canalStyle
+              : undefined,
           ruinArtifactSeed:
             typeof t.ruinArtifactSeed === 'number' && Number.isFinite(t.ruinArtifactSeed)
               ? t.ruinArtifactSeed
@@ -10915,9 +11135,16 @@ export class WorldState implements WorldContext {
               .filter((b) => b && typeof b.remainingTicks === 'number' && b.remainingTicks > 0)
               .map((b) => ({ ...b }))
           : undefined,
-        // Saves from before the 'bike' commute mode load with bike = 0
+        // Saves from before the 'bike' / 'water_taxi' commute mode load with 0
         commuteStats: c.commuteStats
-          ? { ...c.commuteStats, modeSplitPct: { ...c.commuteStats.modeSplitPct, bike: c.commuteStats.modeSplitPct?.bike ?? 0 } }
+          ? {
+              ...c.commuteStats,
+              modeSplitPct: {
+                ...c.commuteStats.modeSplitPct,
+                bike: c.commuteStats.modeSplitPct?.bike ?? 0,
+                water_taxi: c.commuteStats.modeSplitPct?.water_taxi ?? 0,
+              },
+            }
           : undefined,
         rushHourSurgeTolls: Boolean(c.rushHourSurgeTolls),
         diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
@@ -10965,6 +11192,25 @@ export class WorldState implements WorldContext {
             }
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
+        seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
+        portImports: c.portImports && typeof c.portImports === 'object' ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) } : undefined,
+        exportContracts: Array.isArray(c.exportContracts)
+          ? c.exportContracts.filter((ec) => ec && typeof ec.id === 'string').map((ec) => ({ ...ec }))
+          : undefined,
+        supplyProfits:
+          c.supplyProfits && typeof c.supplyProfits === 'object'
+            ? {
+                food: Number.isFinite(c.supplyProfits.food) ? c.supplyProfits.food : 0,
+                timber: Number.isFinite(c.supplyProfits.timber) ? c.supplyProfits.timber : 0,
+                steel_auto: Number.isFinite(c.supplyProfits.steel_auto) ? c.supplyProfits.steel_auto : 0,
+                clean_tech: Number.isFinite(c.supplyProfits.clean_tech) ? c.supplyProfits.clean_tech : 0,
+                importSpend: Number.isFinite(c.supplyProfits.importSpend) ? c.supplyProfits.importSpend : 0,
+                exportEarnings: Number.isFinite(c.supplyProfits.exportEarnings) ? c.supplyProfits.exportEarnings : 0,
+                totalDeliveredCount: Number.isFinite(c.supplyProfits.totalDeliveredCount)
+                  ? c.supplyProfits.totalDeliveredCount
+                  : 0,
+              }
+            : undefined,
       };
     });
     for (const civ of this.civs) {
@@ -11310,6 +11556,8 @@ export class WorldState implements WorldContext {
         if (t.vacantSince !== undefined) setExtra('vs', t.vacantSince);
         if (t.crimeRisk !== undefined) setExtra('cr', t.crimeRisk);
         if (t.parkStyle !== undefined) setExtra('pks', t.parkStyle);
+        if (t.plazaStyle !== undefined) setExtra('pls', t.plazaStyle);
+        if (t.canalStyle !== undefined) setExtra('cst', t.canalStyle);
         if (t.casinoTheme !== undefined) setExtra('cas', t.casinoTheme);
         if (t.customCoaster !== undefined) setExtra('cc', t.customCoaster);
         if (t.educationAccess) setExtra('ea', t.educationAccess);
@@ -11553,6 +11801,8 @@ export class WorldState implements WorldContext {
           if (ex.vs !== undefined) t.vacantSince = ex.vs as number;
           if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
           if (typeof ex.pks === 'string' && ex.pks in PARK_STYLE_DEFS) t.parkStyle = ex.pks as ParkStyle;
+          if (typeof ex.pls === 'string' && ex.pls in PLAZA_STYLE_DEFS) t.plazaStyle = ex.pls as PlazaStyle;
+          if (ex.cst === 'venetian' || ex.cst === 'dutch' || ex.cst === 'modern') t.canalStyle = ex.cst as CanalStyle;
           // the Mirage design was replaced by Resorts World (the Mirage closed in 2024): old saves keep their slot
           const savedCas = ex.cas === 'volcano' ? 'resorts_world' : ex.cas;
           if (typeof savedCas === 'string' && (CASINO_THEMES as readonly string[]).includes(savedCas)) t.casinoTheme = savedCas as CasinoTheme;

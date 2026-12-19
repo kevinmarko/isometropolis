@@ -150,7 +150,6 @@ function isSurfaceDriveable(t: Tile | undefined): boolean {
     t.structure === 'drawbridge' ||
     t.structure === 'roundabout' ||
     t.structure === 'toll_booth' ||
-    t.structure === 'pedestrian_street' ||
     t.structure === 'gate'
   );
 }

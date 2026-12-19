@@ -17,6 +17,7 @@ import {
   aviationModularAirportCount,
   refreshCivAviation,
 } from './aviation.ts';
+import { refreshCivSeaport } from './seaport.ts';
 // [/feat-aviation]
 import { computeActiveDealsEffects } from './deals.ts';
 import { getNightModifiers, getSeasonalTourismModifiers } from './seasons.ts';
@@ -1429,6 +1430,7 @@ export function evaluateCivTourism(
   const { ownedTiles, borderConnections, transitLines, ferryLinesCount, avgCrime } = params;
   // [feat-aviation] airport tier + runway noise summary, rebuilt once per civ per city-systems pass
   refreshCivAviation(ctx.tiles, civ, ownedTiles);
+  refreshCivSeaport(civ, ctx.tiles, ownedTiles);
   // [/feat-aviation]
   const tourism = ensureCivTourism(civ);
   const arch = recomputeCurationState(ctx, civ, ownedTiles);
@@ -1461,6 +1463,8 @@ export function evaluateCivTourism(
   let intlAirportUnpoweredCount = 0;
   let cruisePoweredCount = 0;
   let cruiseUnpoweredCount = 0;
+  let cruisePierPoweredCount = 0;
+  let cruisePierUnpoweredCount = 0;
   let airportTilePresent = false;
   let cruiseTilePresent = false;
   let leisureVenuePower = 0;
@@ -1626,6 +1630,11 @@ export function evaluateCivTourism(
           gatewayEntries.push({ tile: t, channel: 'ferry', weight: 12 });
         }
         break;
+      case 'water_taxi_stop':
+        coastalAppealRaw += 0.12;
+        landmarkAppeal += 2;
+        gatewayEntries.push({ tile: t, channel: 'ferry', weight: 6 });
+        break;
       case 'dock':
         if (!isFerryTerminalBlockaded(ctx.tiles, t)) {
           dockCount++;
@@ -1650,6 +1659,19 @@ export function evaluateCivTourism(
             gatewayEntries.push({ tile: t, channel: 'cruise', weight: 44 });
           } else {
             cruiseUnpoweredCount++;
+            gatewayEntries.push({ tile: t, channel: 'cruise', weight: 14 });
+          }
+        }
+        break;
+      case 'cruise_pier':
+        cruiseTilePresent = true;
+        coastalAppealRaw += 0.2;
+        if (!isCruiseTerminalBlockaded(ctx.tiles, t)) {
+          if (t.powered) {
+            cruisePierPoweredCount++;
+            gatewayEntries.push({ tile: t, channel: 'cruise', weight: 44 });
+          } else {
+            cruisePierUnpoweredCount++;
             gatewayEntries.push({ tile: t, channel: 'cruise', weight: 14 });
           }
         }
@@ -2063,13 +2085,17 @@ export function evaluateCivTourism(
       ? Math.max(0, Math.floor(params.activeCruiseShips))
       : ctx.units.filter((u) => u.role === 'cruise_ship' && u.civId === civ.id && u.hp > 0).length;
   const coastalAppeal = clamp(coastalAppealRaw, 0, 1.0);
-  const cruiseTotal = cruisePoweredCount + cruiseUnpoweredCount;
+  const modularCruiseWeight = civ.seaport?.cruiseArrivalWeight ?? 0;
+  const standaloneCruiseWeight =
+    modularCruiseWeight > 0 ? modularCruiseWeight : cruisePierPoweredCount * 36 + cruisePierUnpoweredCount * 12;
+  const cruiseTotal = cruisePoweredCount + cruiseUnpoweredCount + cruisePierPoweredCount + cruisePierUnpoweredCount;
   const cruiseArrivals =
-    cruiseTotal === 0
+    cruiseTotal === 0 && standaloneCruiseWeight === 0
       ? 0
       : Math.round(
           (cruisePoweredCount * (44 + (hasSeaBorder ? 34 : 0) + 18 * coastalAppeal) +
-            (cruisePoweredCount > 0 ? 28 * activeCruiseShips : 0) +
+            standaloneCruiseWeight +
+            (cruiseTotal > 0 ? 28 * activeCruiseShips : 0) +
             cruiseUnpoweredCount * 14) *
             appealMult *
             seasonMods.cruiseMult *

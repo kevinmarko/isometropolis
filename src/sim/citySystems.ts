@@ -25,6 +25,7 @@ import {
   type ThemeParkLotInfo,
 } from './themeParkSynergy.ts';
 import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
+import { ensureCivSupplyEconomy, refreshExportContracts, stepExportContractsTick } from './exportContracts.ts';
 import { stampOrdinanceLooks } from './ordinanceLooks.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels, railStopRefusesStep } from './railRouting.ts';
@@ -1955,6 +1956,8 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'logistics_hub',
   'pharma_lab',
   'auto_plant',
+  'steel_mill',
+  'semiconductor_fab',
   // Parks, resorts, zoo & theme park attractions
   'beach_resort',
   'zoo',
@@ -2233,6 +2236,10 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return 10 + level * 2;
     case 'auto_plant':
       return 12 + level * 2;
+    case 'steel_mill':
+      return 12 + level * 2;
+    case 'semiconductor_fab':
+      return 14 + level * 2;
     case 'campsite':
       return 2;
     case 'beach_resort':
@@ -2373,6 +2380,10 @@ function goodsOutputOf(st: StructureType, level: number): number {
       return 16 + level * 3;
     case 'auto_plant':
       return 19 + level * 3;
+    case 'steel_mill':
+      return 18 + level * 3;
+    case 'semiconductor_fab':
+      return 24 + level * 4;
     case 'logistics_hub':
       return 12 + level * 2;
     case 'warehouse':
@@ -2487,7 +2498,10 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'department_store':
     case 'factory':
     case 'auto_plant':
+    case 'steel_mill':
       return 20 + level * 2;
+    case 'semiconductor_fab':
+      return 14 + level;
     case 'boutique_arcade':
     case 'showroom':
     case 'business_park':
@@ -3177,6 +3191,13 @@ function emitStructureStamps(
     case 'auto_plant':
       stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, 42 * cleanAirMult);
       break;
+    case 'steel_mill':
+      stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, 38 * cleanAirMult);
+      break;
+    case 'semiconductor_fab':
+      // Zero-smog cleanroom wafer fabrication
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
+      break;
     case 'logistics_hub':
       stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 9 * cleanAirMult);
       break;
@@ -3270,9 +3291,12 @@ function emitStructureStamps(
     case 'quay':
       stampField(x, y, 3, lvBonusGrid, 22);
       break;
-    case 'pedestrian_street':
-      stampField(x, y, 2, lvBonusGrid, 14);
+    case 'pedestrian_street': {
+      const lvPlaza =
+        t.plazaStyle === 'night_market_street' ? 22 : t.plazaStyle === 'cafe_promenade' ? 18 : 14;
+      stampField(x, y, 2, lvBonusGrid, lvPlaza);
       break;
+    }
     case 'school': {
       const eduMult = getDepartmentBudgetMult(owner, 'educationHealth', 'education'); // [review-fix]
       eduStations.push({
@@ -6670,6 +6694,18 @@ export function evaluateCitySystems(
       seaportGoldMult,
       seaportsByCiv.get(civ.id) ?? []
     );
+    ensureCivSupplyEconomy(civ);
+    refreshExportContracts(civ, ctx.totalTicks);
+    if (opts?.advanceNeighborhoodTick) {
+      const chainOutput = {
+        food: acc.goodsProduced * 0.25,
+        timber: acc.goodsProduced * 0.2,
+        steel_auto: acc.indJobs * 0.4,
+        clean_tech: (ecoEval.report.distinctCommoditiesProduced ?? 0) * 3,
+      };
+      const hasPort = seaportExport.activeSeaports > 0 || (civ.seaport?.cargoQuays ?? 0) > 0;
+      stepExportContractsTick(ctx, civ, hasPort, chainOutput);
+    }
     const ferryLinesCount = transitLines.filter(
       (l) =>
         isFerryLineOperational(tiles, l, civById) &&

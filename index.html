@@ -413,6 +413,12 @@
                   <button type="button" data-tool="civ_auto_plant" aria-pressed="false" title="Auto &amp; Machinery Assembly Plant (Age II+)">
                     <span class="t-ico" aria-hidden="true">⚙️</span><span class="t-lbl">Auto Plant</span>
                   </button>
+                  <button type="button" data-tool="civ_steel_mill" aria-pressed="false" title="Steel Mill &amp; Rolling Works (Age II+, 2×2) — Smelts ore into Steel Alloys for Auto Plants">
+                    <span class="t-ico" aria-hidden="true">🔩</span><span class="t-lbl">Steel Mill 2×2</span>
+                  </button>
+                  <button type="button" data-tool="civ_semiconductor_fab" aria-pressed="false" title="Clean-Tech Semiconductor Fab (Age III+, 2×2) — Zero-smog advanced chips">
+                    <span class="t-ico" aria-hidden="true">💠</span><span class="t-lbl">Chip Fab 2×2</span>
+                  </button>
                   <button type="button" data-tool="civ_warehouse" aria-pressed="false" title="Supply Warehouse">
                     <span class="t-ico" aria-hidden="true">📦</span><span class="t-lbl">Warehouse</span>
                   </button>
@@ -495,8 +501,23 @@
                 </div>
               </div>
               <details class="smart-subpalette">
-                <summary>🔀 Interchanges, Tolls &amp; Walls (6)</summary>
-                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Interchanges, tolls and walls" aria-controls="city-canvas" class="tool-group">
+                <summary>🔀 Interchanges, Smart Stamps &amp; Walls (11)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Interchanges, smart stamps and walls" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_roundabout_grand" aria-pressed="false" title="3×3 Grand Roundabout Stamp (Age II+) — One-click boulevard traffic circle">
+                    <span class="t-ico" aria-hidden="true">⭕</span><span class="t-lbl">Grand Circle 3×3</span>
+                  </button>
+                  <button type="button" data-tool="civ_interchange_diamond" aria-pressed="false" title="3×3 Diamond Highway Interchange (Age II+) — R rotates">
+                    <span class="t-ico" aria-hidden="true">💠</span><span class="t-lbl">Diamond 3×3</span>
+                  </button>
+                  <button type="button" data-tool="civ_interchange_trumpet" aria-pressed="false" title="4×3 Trumpet Highway Interchange (Age II+) — R rotates">
+                    <span class="t-ico" aria-hidden="true">🎺</span><span class="t-lbl">Trumpet 4×3</span>
+                  </button>
+                  <button type="button" data-tool="civ_interchange_stack" aria-pressed="false" title="5×5 4-Level Stack Interchange (Age III+) — Free-flowing multi-level flyovers">
+                    <span class="t-ico" aria-hidden="true">🛣️</span><span class="t-lbl">Stack 5×5</span>
+                  </button>
+                  <button type="button" data-tool="civ_avenue_tram_corridor" aria-pressed="false" title="6×1 / Drag Avenue + Center Tramway Corridor (Age II+) — R rotates or drag path with auto tram line">
+                    <span class="t-ico" aria-hidden="true">🚊</span><span class="t-lbl">Tram Avenue</span>
+                  </button>
                   <button type="button" data-tool="civ_highway_ramp" aria-pressed="false" title="Highway On/Off Ramp (Age II+) — R rotates">
                     <span class="t-ico" aria-hidden="true">↗️</span><span class="t-lbl">Hwy Ramp</span>
                   </button>
@@ -570,7 +591,7 @@
                 </button>
               </div>
               <details class="smart-subpalette">
-                <summary>⚓ Depots, Canals &amp; Specialist Transit (9)</summary>
+                <summary>⚓ Depots, Canals &amp; Specialist Transit (18)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Depots, canals and specialist transit" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_parking" aria-pressed="false" title="Park-and-Ride Garage (Age II+)">
                     <span class="t-ico" aria-hidden="true">🅿️</span><span class="t-lbl">Park &amp; Ride</span>
@@ -593,11 +614,38 @@
                   <button type="button" data-tool="civ_canal" aria-pressed="false" title="Navigable Canal (Age II+)">
                     <span class="t-ico" aria-hidden="true">🛶</span><span class="t-lbl">Canal</span>
                   </button>
+                  <button type="button" data-tool="civ_canal_footbridge" aria-pressed="false" title="Arched Canal Footbridge — Walk across while gondolas &amp; water taxis pass below">
+                    <span class="t-ico" aria-hidden="true">🪜</span><span class="t-lbl">Footbridge</span>
+                  </button>
+                  <button type="button" data-tool="civ_water_taxi_stop" aria-pressed="false" title="Water Taxi &amp; Gondola Landing — Place 2+ along connected canals to auto-dispatch boats">
+                    <span class="t-ico" aria-hidden="true">🚤</span><span class="t-lbl">Water Taxi</span>
+                  </button>
+                  <button type="button" data-tool="civ_seawall" aria-pressed="false" title="Coastal Seawall (draggable) — Protects low shores &amp; islands from storm surges">
+                    <span class="t-ico" aria-hidden="true">🧱</span><span class="t-lbl">Seawall</span>
+                  </button>
+                  <button type="button" data-tool="civ_flood_dam" aria-pressed="false" title="Delta Flood Dam (Age II+, draggable) — Storm floodgate + clean hydro MW">
+                    <span class="t-ico" aria-hidden="true">🌊</span><span class="t-lbl">Flood Dam</span>
+                  </button>
                   <button type="button" data-tool="civ_drawbridge" aria-pressed="false" title="Lifting Drawbridge (Age II+)">
                     <span class="t-ico" aria-hidden="true">🌉</span><span class="t-lbl">Drawbridge</span>
                   </button>
                   <button type="button" data-tool="civ_quay" aria-pressed="false" title="Waterfront Quay Promenade">
                     <span class="t-ico" aria-hidden="true">⚓</span><span class="t-lbl">Quay</span>
+                  </button>
+                  <button type="button" data-tool="civ_cargo_quay" aria-pressed="false" title="2×1 Modular Cargo Quay (Age II+) — Anchor wharf for modular container terminals">
+                    <span class="t-ico" aria-hidden="true">🚢</span><span class="t-lbl">Cargo Quay 2×1</span>
+                  </button>
+                  <button type="button" data-tool="civ_gantry_crane" aria-pressed="false" title="Port Gantry Crane (Age II+) — Ship-to-shore container crane boosting exports">
+                    <span class="t-ico" aria-hidden="true">🏗️</span><span class="t-lbl">Gantry Crane</span>
+                  </button>
+                  <button type="button" data-tool="civ_rail_transfer_yard" aria-pressed="false" title="2×2 Rail-to-Ship Transfer Yard (Age II+) — Intermodal freight rail &amp; maritime hub">
+                    <span class="t-ico" aria-hidden="true">🚂</span><span class="t-lbl">Rail Yard 2×2</span>
+                  </button>
+                  <button type="button" data-tool="civ_container_yard" aria-pressed="false" title="2×1 Container Storage Yard (Age II+) — Stacked ISO containers expanding port throughput">
+                    <span class="t-ico" aria-hidden="true">📦</span><span class="t-lbl">Container 2×1</span>
+                  </button>
+                  <button type="button" data-tool="civ_cruise_pier" aria-pressed="false" title="2×1 Waterfront Cruise Pier (Age II+) — Welcomes cruise ships &amp; coastal tourism">
+                    <span class="t-ico" aria-hidden="true">🛳️</span><span class="t-lbl">Cruise Pier 2×1</span>
                   </button>
                 </div>
               </details>
@@ -974,6 +1022,22 @@
                   <button type="button" data-park-style="sports" aria-pressed="false">🏀 Courts</button>
                   <button type="button" data-park-style="market_square" aria-pressed="false">🎪 Market</button>
                   <button type="button" data-park-style="beach_boardwalk" aria-pressed="false">🏖️ Beachfront</button>
+                </div>
+              </div>
+              <div id="plaza-style-card" class="road-picker-card picker-float" hidden>
+                <div class="road-picker-head">
+                  <span id="plaza-picker-label" class="density-picker-lbl">Car-Free Plaza &amp; Night Market</span>
+                  <span id="plaza-picker-meta" class="road-picker-meta"></span>
+                </div>
+                <div id="plaza-style-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="plaza-picker-label" aria-controls="city-canvas">
+                  <button type="button" data-plaza-style="cobble_plaza" aria-pressed="true">🏛️ Cobble Plaza</button>
+                  <button type="button" data-plaza-style="night_market_street" aria-pressed="false">🏮 Night Market</button>
+                  <button type="button" data-plaza-style="cafe_promenade" aria-pressed="false">☕ Café Promenade</button>
+                </div>
+                <div id="plaza-brush-toolbar" class="hud-toolbar road-style-btns" role="toolbar" aria-label="Plaza Brush Size" aria-controls="city-canvas">
+                  <button type="button" data-plaza-brush="1" aria-pressed="true">1×1</button>
+                  <button type="button" data-plaza-brush="2" aria-pressed="false">2×2</button>
+                  <button type="button" data-plaza-brush="3" aria-pressed="false">3×3</button>
                 </div>
               </div>
               <div id="casino-theme-card" class="road-picker-card picker-float" hidden>

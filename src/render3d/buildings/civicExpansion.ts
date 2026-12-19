@@ -17,8 +17,10 @@ import {
   detail,
   domeOnDrum,
   flagPole,
+  WATER_Y,
   fountain,
   lampPost,
+  localSides,
   orientedFrame,
   pad,
   waterWorldSides,
@@ -1008,4 +1010,120 @@ export function buildServicePlaza(lot: Lot): void {
     f.box(m, -hu + 0.33, y + 0.014, hv - 0.11, 0.072, 0.056, 0.066, rgb('#b8352b'));
     f.box(s, -hu + 0.355, y + 0.04, hv - 0.11, 0.028, 0.022, 0.068, wc(rgb('#263240')));
   });
+}
+
+/**
+ * Water Taxi Landing (`water_taxi_stop`): canalside stone promenade, timber floating pier projecting toward the
+ * adjacent canal/river, striped shelter awning, destination board, and warm dockside globe lantern.
+ */
+export function buildWaterTaxiStop(lot: Lot): void {
+  const { f, hu, hv, lit } = lot;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const s = f.b.s;
+  const m = f.b.m;
+  const e = f.b.e;
+  const active = lit > 0 && !lot.abandoned && !lot.damaged && !lot.scorched;
+  const waterSides = waterWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h);
+  const wLocal = localSides(waterSides, f.rot);
+  const waterDir = wLocal.findIndex(Boolean);
+  const orientRot = waterDir >= 0 ? (f.rot + waterDir) % 4 : f.rot;
+  const of = waterDir >= 0 ? orientedFrame(lot, orientRot).f : f;
+
+  // Paved canalside plaza apron
+  const y = 0.008;
+  pad(of, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#c8beab')), 0, y);
+  // Timber landing jetty extending slightly toward the water edge (+v)
+  of.rbox(s, -0.34, 0.08, 0.34, hv, y, 0.026, wc(P.timber), { top: wc(P.woodLight) });
+  detail(of, () => {
+    for (const pu of [-0.28, 0.28]) {
+      of.cyl(s, pu, y - 0.06, hv - 0.03, 0.022, 0.11, wc(P.timber), 6);
+    }
+    // Striped Venetian mooring posts
+    const pCol = (lot.tx + lot.ty) % 2 === 0 ? rgb('#b91c1c') : rgb('#1d4ed8');
+    of.cyl(s, -0.38, y - 0.06, hv - 0.02, 0.018, 0.16, pCol, 6);
+    of.cyl(s, 0.38, y - 0.06, hv - 0.02, 0.018, 0.16, pCol, 6);
+  });
+
+  // Passenger shelter canopy & ticket kiosk
+  of.rbox(s, -0.26, -0.22, 0.26, 0.02, y, 0.016, wc(rgb('#b8b09e')));
+  for (const pu of [-0.2, 0.2]) {
+    of.box(m, pu, y + 0.016, -0.1, 0.018, 0.13, 0.018, wc(P.steelDark));
+  }
+  const awningCol = lot.era <= 2 ? rgb('#b8382f') : rgb('#0e7490');
+  of.box(s, 0, y + 0.146, -0.09, 0.48, 0.02, 0.26, wc(awningCol), { top: wc(rgb('#f1f5f9')) });
+  of.box(s, -0.28, y + 0.016, -0.26, 0.1, 0.075, 0.08, wc(rgb('#e6dfd0')), { top: wc(awningCol) });
+
+  // Warm dockside globe lantern
+  of.cyl(m, 0.31, y, 0.24, 0.012, 0.17, P.steelDark, 6);
+  if (active) {
+    of.box(e, 0.31, y + 0.17, 0.24, 0.036, 0.036, 0.036, WARM, { e: 2.55 });
+  } else {
+    of.box(s, 0.31, y + 0.17, 0.24, 0.036, 0.036, 0.036, rgb('#334155'));
+  }
+}
+
+/**
+ * Coastal Seawall (`seawall`): reinforced concrete/granite floodwall with wave-breaker riprap on water sides
+ * and a walkable stone promenade crest.
+ */
+export function buildSeawall(lot: Lot): void {
+  const { f, hu, hv, y0 } = lot;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const s = f.b.s;
+  const m = f.b.m;
+  const waterSides = waterWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h);
+  const wLocal = localSides(waterSides, f.rot);
+  const waterDir = wLocal.findIndex(Boolean);
+  const of = waterDir >= 0 ? orientedFrame(lot, (f.rot + waterDir) % 4).f : f;
+
+  const base = y0 - 0.08;
+  const wallH = 0.22;
+  // Concrete levee footing & angled granite revetment wall
+  of.rbox(s, -hu, -hv, hu, hv, base, 0.1, wc(rgb('#8c9298')));
+  of.rbox(s, -hu, 0.02, hu, hv * 0.72, base + 0.1, wallH - 0.1, wc(rgb('#b8b5ab')), { top: wc(rgb('#dbd6c9')) });
+  // Walkable inner crest coping + safety rail
+  of.rbox(s, -hu, -hv * 0.65, hu, 0.02, base + 0.1, 0.06, wc(rgb('#cfc8b6')));
+  detail(of, () => {
+    of.box(m, 0, base + wallH + 0.025, 0.34, hu * 1.9, 0.01, 0.01, P.steelDark);
+    for (const pu of [-0.36, 0, 0.36]) {
+      of.box(m, pu, base + wallH, 0.34, 0.014, 0.028, 0.014, P.steelDark);
+    }
+    // Wave-breaker riprap boulders on the seaward toe (+v)
+    for (let k = -2; k <= 2; k++) {
+      const rx = k * 0.18;
+      const rh = 0.055 + ((Math.abs(k) * 17 + lot.tx + lot.ty) % 3) * 0.014;
+      of.box(s, rx, base + 0.01, hv - 0.07, 0.12, rh, 0.1, wc(rgb('#78756e')));
+    }
+  });
+}
+
+/**
+ * Delta Flood Dam (`flood_dam`): heavy reinforced spillway piers, hydro turbine intake, control house, and
+ * status beacon (radial storm gates animate in kineticInfra.ts).
+ */
+export function buildFloodDam(lot: Lot): void {
+  const { f, hu, hv, y0, lit } = lot;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const s = f.b.s;
+  const m = f.b.m;
+  const e = f.b.e;
+  const active = lit > 0 && !lot.abandoned && !lot.damaged && !lot.scorched;
+  const base = Math.min(y0, WATER_Y - 0.06);
+  const topH = 0.28;
+
+  // Submerged spillway sill
+  f.rbox(s, -hu, -hv * 0.35, hu, hv * 0.35, base - 0.04, 0.09, wc(rgb('#6b7280')));
+  // Flanking massive concrete abutment piers
+  for (const su of [-hu + 0.11, hu - 0.11]) {
+    f.box(s, su, base, 0, 0.2, topH, 0.56, wc(rgb('#b5b8bc')), { top: wc(rgb('#d6dae0')) });
+  }
+  // Overhead maintenance bridge gantry spanning between the two piers
+  f.box(s, 0, base + topH - 0.055, 0, hu * 1.9, 0.055, 0.22, wc(rgb('#cbd5e1')));
+  f.box(m, 0, base + topH, -0.09, hu * 1.9, 0.025, 0.016, P.steelDark);
+  f.box(m, 0, base + topH, 0.09, hu * 1.9, 0.025, 0.016, P.steelDark);
+  // Gatehouse cabin on left pier + warning beacon
+  f.box(s, -hu + 0.11, base + topH, -0.05, 0.14, 0.085, 0.18, wc(rgb('#e2e8f0')), { top: wc(rgb('#475569')) });
+  if (active) {
+    f.box(e, -hu + 0.11, base + topH + 0.09, -0.05, 0.028, 0.024, 0.028, AQUA_GLOW, { e: 2.6 });
+  }
 }

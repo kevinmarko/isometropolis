@@ -216,6 +216,19 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   hangar: true,
   jet_bridge: true,
   // [/feat-aviation]
+  // [feat-city-gameplay-infra]
+  canal_footbridge: true,
+  water_taxi_stop: true,
+  seawall: true,
+  flood_dam: true,
+  cargo_quay: true,
+  gantry_crane: true,
+  rail_transfer_yard: true,
+  container_yard: true,
+  cruise_pier: true,
+  steel_mill: true,
+  semiconductor_fab: true,
+  // [/feat-city-gameplay-infra]
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -293,7 +306,7 @@ const OVERLAY_MODE_EXHAUSTIVE: Record<OverlayMode, true> = {
 };
 const ALL_OVERLAY_MODES = Object.keys(OVERLAY_MODE_EXHAUSTIVE) as OverlayMode[];
 
-const WATER_STRUCTURES = new Set<StructureType>(['bridge', 'rail_bridge', 'canal', 'drawbridge']);
+const WATER_STRUCTURES = new Set<StructureType>(['bridge', 'rail_bridge', 'canal', 'canal_footbridge', 'drawbridge']);
 
 // ---------------------------------------------------------------------------
 // Deterministic Snapshot Cache, Fixture Builders & Strict Mock Canvas2D
@@ -753,10 +766,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 146 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 146 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(151); // +5 tourism gateways & hospitality landmarks, +5 modular airport pieces [feat-aviation]
-    expect(NON_NONE_STRUCTURES).toHaveLength(150); // [feat-aviation] +5
+describe('Tier 1 — StructureType × 162 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 162 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(162); // +5 tourism gateways & hospitality landmarks, +5 modular airport pieces [feat-aviation], +11 [feat-city-gameplay-infra]
+    expect(NON_NONE_STRUCTURES).toHaveLength(161); // [feat-city-gameplay-infra] +11
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

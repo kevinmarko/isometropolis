@@ -1573,7 +1573,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     perp1Bit: 1 | 2 | 4 | 8
   ): void => {
     if (!tile) return;
-    if (tile.structure === 'canal') {
+    if (tile.structure === 'canal' || tile.structure === 'canal_footbridge') {
       const bY = tileBaseY(tile);
       const topo = computeRoadTileTopology(tiles, tile.x, tile.y);
       const m = topo.canalMask;
@@ -1647,7 +1647,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     edgeCoord: number
   ): void => {
     if (!nt) return;
-    if (nt.structure === 'canal') {
+    if (nt.structure === 'canal' || nt.structure === 'canal_footbridge') {
       const ntBit: 1 | 2 | 4 | 8 =
         edgeAxis === 'X_CONST' ? (nt.x === edgeCoord ? 8 : 2) : nt.y === edgeCoord ? 1 : 4;
       const topo = computeRoadTileTopology(tiles, nt.x, nt.y);

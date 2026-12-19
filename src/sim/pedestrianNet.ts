@@ -27,6 +27,8 @@ export function isWalkableRoad(t: Tile | undefined): boolean {
   if (t.elevatedDeck || t.isTunnel || t.tunnelTube) return false;
   switch (t.structure) {
     case 'pedestrian_street':
+    case 'canal_footbridge':
+    case 'water_taxi_stop':
     case 'roundabout':
       return true;
     case 'road':
@@ -222,6 +224,8 @@ export function pedestrianWalkClass(t: Tile | undefined): number {
   }
   switch (t.structure) {
     case 'pedestrian_street':
+    case 'canal_footbridge':
+    case 'water_taxi_stop':
     case 'roundabout':
     case 'park':
     case 'quay':

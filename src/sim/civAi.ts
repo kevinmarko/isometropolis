@@ -13,6 +13,8 @@ import {
   taxWantsStoneMine, // [review-fix] E3
 } from './budget.ts';
 import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; // [review-fix]
+import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
+import { SUPPLY_CHAINS } from './exportContracts.ts';
 // [/feat-budget-emergency]
 import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
@@ -237,6 +239,8 @@ function isVehicleUnitRole(role: UnitRole): boolean {
     role === 'ferry' ||
     role === 'cargo_ship' ||
     role === 'cruise_ship' ||
+    role === 'water_taxi' ||
+    role === 'freight_truck' ||
     role === 'tour_bus' ||
     role === 'parade_float'
   );
@@ -3866,7 +3870,7 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.regionalAirports++;
   } else if (t.structure === 'international_airport') {
     c.intlAirports++;
-  } else if (t.structure === 'cruise_terminal') {
+  } else if (t.structure === 'cruise_terminal' || t.structure === 'cruise_pier') {
     c.cruiseTerminals++;
   } else if (t.structure === 'tour_bus_depot') {
     c.tourBusDepots++;
@@ -3956,7 +3960,7 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.spaceportYieldDelta += (lotAreaRatio('spaceport', mw, mh) - 1) * 0.65;
   }
   else if (t.structure === 'ferry_terminal') c.ferryTerminals++;
-  else if (t.structure === 'cargo_seaport') c.cargoSeaports++;
+  else if (t.structure === 'cargo_seaport' || t.structure === 'cargo_quay') c.cargoSeaports++;
   else if (t.structure === 'canal') c.canals++;
   else if (t.structure === 'drawbridge') {
     c.drawbridges++;
@@ -7426,9 +7430,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       existingFerries++;
     }
 
-    // R2: Spawn Container Cargo Ships from active non-blockaded 2x2 Cargo Seaports
-    if (stat.cargoSeaports > 0 && ctx.units.length < 260) {
-      const cargoCap = Math.min(4, stat.cargoSeaports * 2);
+    // R2: Spawn Container Cargo Ships from active non-blockaded Cargo Seaports & Modular Cargo Quays
+    if ((stat.cargoSeaports > 0 || (civ.seaport?.cargoQuays ?? 0) > 0) && ctx.units.length < 260) {
+      const modularCargoBoost = (civ.seaport?.tier ?? 0) >= 2 ? 1 : 0;
+      const cargoCap = Math.min(5, stat.cargoSeaports * 2 + modularCargoBoost);
       const existingShips = ctx.units.filter(
         (u) => u.civId === civ.id && u.role === 'cargo_ship'
       ).length;
@@ -7438,7 +7443,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           const pt = civStructTiles[si];
           if (
             pt.ownerCivId === civ.id &&
-            pt.structure === 'cargo_seaport' &&
+            (pt.structure === 'cargo_seaport' || pt.structure === 'cargo_quay') &&
             pt.buildProgress >= 100 &&
             isMultiTilePrimary(pt) &&
             !pt.blockaded
@@ -7494,7 +7499,161 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       }
     }
 
-    // Spawn Ocean Cruise Ships from active non-blockaded 3x2 Coastal Cruise Terminals
+    // Auto-dispatch Water Taxis & Gondolas across connected water_taxi_stop canal/river networks
+    if (ctx.units.length < 260) {
+      const wtNet = findWaterTaxiNetwork(ctx.tiles, civ.id, civStructTiles);
+      if (wtNet.clusters.length > 0) {
+        const wtCap = Math.min(6, wtNet.stops.length);
+        let existingTaxis = ctx.units.filter((u) => u.civId === civ.id && u.role === 'water_taxi').length;
+        for (const cluster of wtNet.clusters) {
+          if (existingTaxis >= wtCap || ctx.units.length >= 260) break;
+          const wantedInCluster = Math.min(3, Math.max(1, Math.floor(cluster.length / 2)));
+          let haveInCluster = 0;
+          for (const st of cluster) {
+            haveInCluster += ctx.units.filter(
+              (u) => u.civId === civ.id && u.role === 'water_taxi' && u.homeX === st.x && u.homeY === st.y
+            ).length;
+          }
+          if (haveInCluster >= wantedInCluster) continue;
+          const origin = cluster[haveInCluster % cluster.length];
+          const dest = cluster[(haveInCluster + 1) % cluster.length];
+          ctx.spawnUnit({
+            role: 'water_taxi',
+            civId: civ.id,
+            x: origin.waterCoord.x + 0.5,
+            y: origin.waterCoord.y + 0.5,
+            tx: dest.waterCoord.x + 0.5,
+            ty: dest.waterCoord.y + 0.5,
+            state: 'move',
+            homeX: origin.x,
+            homeY: origin.y,
+            railDestX: dest.x,
+            railDestY: dest.y,
+            carryType: 'none',
+            carryAmount: 0,
+            hp: 100,
+            maxHp: 100,
+            attack: 0,
+            cooldown: 0,
+            era: civ.era,
+            animPhase: (((origin.x * 31 + origin.y * 17) & 63) / 10),
+            stateTimer: 0.2,
+          });
+          existingTaxis++;
+        }
+      }
+    }
+
+    // Auto-dispatch chain-tagged Freight Semi-Trucks linking farms/mines/ports -> factories -> markets/seaports
+    if (civ.era >= 2 && ctx.units.length < 260) {
+      const existingTrucks = ctx.units.filter((u) => u.civId === civ.id && u.role === 'freight_truck').length;
+      const truckCap = 6;
+      if (existingTrucks < truckCap) {
+        const adjRoadOf = (b: Tile): Tile | null => {
+          const { w: bw, h: bh } = getMultiTileSize(b);
+          for (let dy = -1; dy <= bh; dy++) {
+            for (let dx = -1; dx <= bw; dx++) {
+              if (dx >= 0 && dx < bw && dy >= 0 && dy < bh) continue;
+              const nt = ctx.tiles[b.y + dy]?.[b.x + dx];
+              if (nt && (nt.structure === 'road' || nt.structure === 'bridge' || nt.structure === 'roundabout') && nt.buildProgress >= 80) {
+                return nt;
+              }
+            }
+          }
+          return null;
+        };
+        const sources: Array<{ tile: Tile; road: Tile; chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' }> = [];
+        const sinks: Array<{ tile: Tile; road: Tile; chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' }> = [];
+        for (let si = 0; si < civStructTiles.length; si++) {
+          const pt = civStructTiles[si];
+          if (pt.ownerCivId !== civ.id || pt.buildProgress < 100 || !isMultiTilePrimary(pt)) continue;
+          const st = pt.structure;
+          if (st === 'farm' || st === 'granary' || st === 'lumber_camp' || st === 'mine' || st === 'cargo_seaport' || st === 'cargo_quay') {
+            const road = adjRoadOf(pt);
+            if (road) {
+              const chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' =
+                st === 'lumber_camp'
+                  ? 'timber'
+                  : st === 'mine'
+                    ? 'steel_auto'
+                    : st === 'cargo_seaport' || st === 'cargo_quay'
+                      ? 'clean_tech'
+                      : 'food';
+              sources.push({ tile: pt, road, chain });
+            }
+          } else if (
+            st === 'food_plant' ||
+            st === 'furniture_mill' ||
+            st === 'steel_mill' ||
+            st === 'auto_plant' ||
+            st === 'semiconductor_fab' ||
+            st === 'electronics_plant' ||
+            st === 'market' ||
+            st === 'showroom' ||
+            st === 'department_store'
+          ) {
+            const road = adjRoadOf(pt);
+            if (road) {
+              const chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' =
+                st === 'furniture_mill'
+                  ? 'timber'
+                  : st === 'steel_mill' || st === 'auto_plant' || st === 'showroom'
+                    ? 'steel_auto'
+                    : st === 'semiconductor_fab' || st === 'electronics_plant'
+                      ? 'clean_tech'
+                      : 'food';
+              sinks.push({ tile: pt, road, chain });
+            }
+          }
+        }
+        if (sources.length > 0 && sinks.length > 0) {
+          let spawnedHere = existingTrucks;
+          for (let i = 0; i < sinks.length && spawnedHere < truckCap && ctx.units.length < 260; i++) {
+            const dst = sinks[(existingTrucks + i) % sinks.length];
+            const src = sources.find((s) => s.chain === dst.chain) ?? sources[i % sources.length];
+            if (src.road.x === dst.road.x && src.road.y === dst.road.y) continue;
+            const dup = ctx.units.some(
+              (u) =>
+                u.civId === civ.id &&
+                u.role === 'freight_truck' &&
+                u.homeX === src.road.x &&
+                u.homeY === src.road.y &&
+                u.railDestX === dst.road.x &&
+                u.railDestY === dst.road.y
+            );
+            if (dup) continue;
+            const chain = dst.chain;
+            ctx.spawnUnit({
+              role: 'freight_truck',
+              civId: civ.id,
+              x: src.road.x + 0.5,
+              y: src.road.y + 0.5,
+              tx: dst.road.x + 0.5,
+              ty: dst.road.y + 0.5,
+              state: 'move',
+              homeX: src.road.x,
+              homeY: src.road.y,
+              railDestX: dst.road.x,
+              railDestY: dst.road.y,
+              cargoChain: chain,
+              cargoValue: SUPPLY_CHAINS[chain].unitGoldValue,
+              carryType: 'none',
+              carryAmount: 0,
+              hp: 120,
+              maxHp: 120,
+              attack: 0,
+              cooldown: 0,
+              era: civ.era,
+              animPhase: (((src.road.x * 31 + src.road.y * 17) & 63) / 10),
+              stateTimer: 0.2,
+            });
+            spawnedHere++;
+          }
+        }
+      }
+    }
+
+    // Spawn Ocean Cruise Ships from active non-blockaded Coastal Cruise Terminals & Modular Cruise Piers
     if (stat.cruiseTerminals > 0 && ctx.units.length < 260) {
       const cruiseCap = Math.min(4, stat.cruiseTerminals * 2);
       const existingCruiseShips = ctx.units.filter(
@@ -7506,7 +7665,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           const pt = civStructTiles[si];
           if (
             pt.ownerCivId === civ.id &&
-            pt.structure === 'cruise_terminal' &&
+            (pt.structure === 'cruise_terminal' || pt.structure === 'cruise_pier') &&
             pt.buildProgress >= 100 &&
             isMultiTilePrimary(pt) &&
             !pt.blockaded
@@ -8045,7 +8204,7 @@ function hasOpenHarborWater(
   }
 
   const targets =
-    port.structure === 'cruise_terminal'
+    port.structure === 'cruise_terminal' || port.structure === 'cruise_pier'
       ? findCruiseShipTargets(ctx.tiles, port.x, port.y, civId, ctx.civs)
       : findCargoShipTargets(ctx, civId, { x: port.x, y: port.y });
   for (let i = 0; i < targets.length; i++) {
@@ -8065,7 +8224,9 @@ function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization): Tile 
           t.structure === 'sea_fort' ||
           t.structure === 'ferry_terminal' ||
           t.structure === 'cargo_seaport' ||
-          t.structure === 'cruise_terminal') &&
+          t.structure === 'cargo_quay' ||
+          t.structure === 'cruise_terminal' ||
+          t.structure === 'cruise_pier') &&
         t.buildProgress >= 100
       ) {
         if (isNavigableWater(t)) return t;
