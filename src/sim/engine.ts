@@ -5026,9 +5026,12 @@ export class WorldState implements WorldContext {
         civ.health = clamp(civ.health + 1, 0, 100);
         civ.festivalTimer = Math.max(0, (civ.festivalTimer ?? 0) - 1);
         if (civ.festivalTimer === 0) {
-          // the festival ends its own floats only: a hosted parade's floats ('parade:<id>') end with that parade
+          // the festival ends its own floats, and any float whose parade is already over; the floats of a parade that is
+          // still under way ('parade:<id>') end with that parade
           for (const u of this.units) {
-            if (u.civId === civ.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')) {
+            if (u.civId !== civ.id || u.role !== 'parade_float') continue;
+            const hosted = u.lineId?.startsWith('parade:') ?? false;
+            if (!hosted || !this.events.some((e) => e.kind === 'parade' && e.phase !== 'done' && 'parade:' + e.id === u.lineId)) {
               u.hp = 0;
             }
           }
