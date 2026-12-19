@@ -31,6 +31,12 @@ Hall section, venue inspector), tests in `src/__tests__/cityEvents.test.ts`.
 | `concert` | opera house, amphitheater, arena (and now and then the stadium) | |
 | `parade` | starts on a road beside a town hall / city hall / plaza / museum / cathedral | follows a route of 12-30 connected road tiles (`event.route`), closes them while it marches |
 | `exhibition` | museum class venues (museum, art museum, natural history museum) | small crowd, no road surge |
+| `regatta` | a marina berth, dock or other harbor structure (the start of its water course) | 8 boats race a 4-6 mark course (`event.course`, winner `event.winner`); 5 ticks live. The player hosts one, or one runs free each Summer. No venue schedule, not saved. See [civic-spectacles.md](civic-spectacles.md) |
+| `drone_show` | a wonder, opera house, stadium, Sky Needle or town hall | night only, 240 drones in four formations over the landmark; 5 ticks live. No venue schedule, not saved. See [civic-spectacles.md](civic-spectacles.md) |
+
+Hosting a parade, regatta, harbor fireworks or drone show from City Hall, the Summer regatta, the regatta course and the
+drone show are described in [civic-spectacles.md](civic-spectacles.md); regattas and drone shows are transient and not saved,
+like parades.
 
 Phases (`CityEventPhase`): `announced` (2 ticks) -> `arriving` (2) -> `live` (3; parade 4+ by route length; exhibition 5) ->
 `egress` (2) -> `done`. A finished event stays in `ctx.events` for `EVENT_DONE_LINGER_SEC` (4 s) so the renderer can fade
