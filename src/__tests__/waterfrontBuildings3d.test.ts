@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { BUILDING_BUILDERS, STRUCTURE_COVERAGE, buildBuildingsChunk } from '../render3d/buildings3d.ts';
 import { BEACH_PROP_CAP, beachPropCount, emitBeachLife, planBeachLife, type BeachZone } from '../render3d/buildings/beachLife.ts';
-import { Frame, type Batches, type Lot } from '../render3d/buildings/kit.ts';
+import { Frame, rgb, type Batches, type Lot } from '../render3d/buildings/kit.ts';
 import { BEAM_DOWN_CUTOFF, FERRIS_FAR_COL, FERRIS_WHEEL_COL, WATERFRONT_BUILDERS, beam } from '../render3d/buildings/waterfrontBuildings.ts';
 import type { ChunkBatches } from '../render3d/chunkTypes.ts';
 import { ELEV_UNIT, WATER_Y } from '../render3d/coords3d.ts';
@@ -19,6 +19,8 @@ const OVER_WATER: readonly WaterfrontType[] = ['arcade_pier', 'marina_berth'];
 type WaterMode = 'none' | 'first' | 'second' | 'both';
 const ROTS = [0, 1, 2, 3] as const;
 const LAND_TOP = ELEV_UNIT; // world y of an elevation-1 tile
+/** The iso camera looks down at a fixed 30 degrees, so only faces with ny < -cos(30) = -0.87 are never seen; this keeps a margin. */
+const HIDDEN_LIMIT = -0.8;
 
 const world = new WorldState();
 const mesh = new TerrainMeshCache();
@@ -308,6 +310,19 @@ describe('waterfront 3D builders: night glow', () => {
     }
   });
 
+  it('a burning arcade pier or marina berth draws no ember cubes over its open water (the others do)', () => {
+    // buildings3d adds fireAccents (orange / yellow emissive cubes at lot height) for a burning lot, except for these two
+    const EMBERS = [rgb('#f97316'), rgb('#fde047')];
+    for (const rot of ROTS) {
+      for (const st of TYPES) {
+        setup(st, rot, modeFor(st), true, undefined, BURN);
+        const b = buildSeason('Summer', true);
+        const found = EMBERS.some((c) => [b.emissive, b.emissive.lodNear!, b.emissive.lodFar!].some((bat) => hasColour(bat, c)));
+        expect(found, `${st} rot ${rot} burning`).toBe(!OVER_WATER.includes(st));
+      }
+    }
+  });
+
   it('a dark piece has no glow in the far and near levels of detail either', () => {
     for (const st of TYPES) {
       for (const d of DARK) {
@@ -336,7 +351,7 @@ describe('waterfront 3D builders: level of detail', () => {
     expect(hasColour(b.metal.lodNear!, FERRIS_FAR_COL)).toBe(false);
   });
 
-  it('beam bars: every side looks away from the bar, and none points down', () => {
+  it('beam bars: every side looks away from the bar, and only the hidden underside is dropped', () => {
     const b: Batches = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
     const f = new Frame(b, 0, 0, 0, 0);
     const bars: Array<[[number, number, number], [number, number, number]]> = [
@@ -361,7 +376,8 @@ describe('waterfront 3D builders: level of detail', () => {
         const out = [rel[0] - axis[0] * along, rel[1] - axis[1] * along, rel[2] - axis[2] * along];
         const n = [b.m.nor[i], b.m.nor[i + 1], b.m.nor[i + 2]];
         expect(out[0] * n[0] + out[1] * n[1] + out[2] * n[2], 'faces away from the axis').toBeGreaterThan(0.005);
-        expect(n[1], 'not facing down').toBeGreaterThanOrEqual(BEAM_DOWN_CUTOFF - 1e-6);
+        expect(n[1], 'not facing down').toBeGreaterThanOrEqual(HIDDEN_LIMIT - 1e-6);
+        expect(BEAM_DOWN_CUTOFF).toBe(HIDDEN_LIMIT);
       }
     }
   });
@@ -376,7 +392,7 @@ describe('waterfront 3D builders: level of detail', () => {
     expect(n, 'wheel triangles').toBeGreaterThanOrEqual(20 * 6);
   });
 
-  it('no triangle faces downward in any level of detail (the camera never looks up at a building)', () => {
+  it('no triangle faces down past the camera\'s hidden limit (ny < -0.8) in any level of detail', () => {
     for (const st of TYPES) {
       for (const rot of ROTS) {
         for (const mode of (OVER_WATER.includes(st) ? ['first', 'second', 'both', 'none'] : ['none']) as WaterMode[]) {
@@ -385,7 +401,7 @@ describe('waterfront 3D builders: level of detail', () => {
           for (const root of core(b)) {
             for (const bat of [root, root.lodNear!, root.lodFar!]) {
               for (let i = 0; i < bat.pos.length; i += 9) {
-                if (bat.nor[i + 1] < BEAM_DOWN_CUTOFF) {
+                if (bat.nor[i + 1] < HIDDEN_LIMIT) {
                   expect.fail(`${st} rot ${rot} ${mode}: a triangle at (${bat.pos[i].toFixed(2)}, ${bat.pos[i + 1].toFixed(2)}, ${bat.pos[i + 2].toFixed(2)}) faces down (ny ${bat.nor[i + 1].toFixed(2)})`);
                 }
               }
@@ -396,7 +412,7 @@ describe('waterfront 3D builders: level of detail', () => {
     }
   });
 
-  it('the far level of detail draws at most 60% of the near level\'s triangles', () => {
+  it('the far level of detail draws a fraction of the near level\'s triangles (boardwalk <= 35%, the others <= 55%)', () => {
     for (const st of TYPES) {
       for (const rot of ROTS) {
         for (const mode of (OVER_WATER.includes(st) ? ['first', 'second', 'both', 'none'] : ['none']) as WaterMode[]) {
@@ -407,7 +423,7 @@ describe('waterfront 3D builders: level of detail', () => {
             near += (root.pos.length + root.lodNear!.pos.length) / 9;
             far += (root.pos.length + root.lodFar!.pos.length) / 9;
           }
-          expect(far, `${st} rot ${rot} ${mode}: far ${Math.round(far)} of near ${Math.round(near)}`).toBeLessThanOrEqual(near * 0.6);
+          expect(far, `${st} rot ${rot} ${mode}: far ${Math.round(far)} of near ${Math.round(near)}`).toBeLessThanOrEqual(near * (st === 'shore_boardwalk' ? 0.35 : 0.55));
           expect(far, `${st} keeps a silhouette in the far view`).toBeGreaterThan(50);
         }
       }

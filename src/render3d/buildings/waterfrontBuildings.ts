@@ -91,8 +91,13 @@ function oquad(f: Frame, bat: GeoBatch, a: V3, b: V3, c: V3, d: V3, out: V3, col
   else f.quad(bat, a, d, c, b, col, e);
 }
 
-/** A bar side facing further below the horizon than this is never seen (the camera is always above) and is not drawn. */
-export const BEAM_DOWN_CUTOFF = -0.3;
+/**
+ * A bar side whose outward normal has ny below this is not drawn. The iso camera looks down at a fixed 30 degrees
+ * (isoCamera.ts), so a face is back-facing from every rotation only when ny < -cos(30) = -0.87; anything flatter can
+ * be seen from some angle, and chunk materials are FrontSide, so dropping it would leave a see-through sliver on a
+ * sloping bar. -0.8 keeps a margin under that limit.
+ */
+export const BEAM_DOWN_CUTOFF = -0.8;
 
 /**
  * Square-section bar between two points (open ends): wheel rims, spokes, coaster rail, ropes, braces. Up to 8
@@ -137,8 +142,9 @@ function faceAt(f: Frame, bat: GeoBatch, plane: 'u' | 'v', pos: number, sd: 1 | 
 }
 
 /**
- * Stepped timber gangway from the landing (y0 at v0) down to the pontoon (y1 at v1), with sloped handrails made of
- * `beam` bars (the kit's own gangway has stringers with undersides that point down, which are never seen).
+ * Stepped timber gangway from the landing (y0 at v0) down to the pontoon (y1 at v1). Mirrors the kit's
+ * `waterfrontGangway` (same treads, posts and two rails per side) with chunkier `beam` rails, so the stringers
+ * have no downward-facing underside.
  */
 function gangway(f: Frame, u: number, v0: number, v1: number, y0: number, y1: number, w: number, col: RGB, railCol: RGB): void {
   const s = f.b.s, m = f.b.m;
