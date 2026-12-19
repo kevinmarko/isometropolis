@@ -2421,7 +2421,6 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'reserve_lodge' || st === 'arcade_pier' || st === 'marina_berth' || st === 'yacht_club') dims = { w: 2, h: 1 };
   else if (st === 'wildlife_enclosure') dims = { w: 2, h: 2 };
   else if (st === 'coastal_aquarium') dims = { w: 3, h: 2 };
-  else if (st === 'nature_boardwalk' || st === 'shore_boardwalk') dims = { w: 1, h: 1 };
   // [/feat-living-waterfronts]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];

@@ -4401,6 +4401,7 @@ function computeRawYields(
     industrialAndCivicGold +
     tradeGold +
     seaportReport.goldPerTick * macroSeaportMult * sanctions.exportDragMult +
+    (civ.waterfront?.arcadeIncome ?? 0) + // [feat-living-waterfronts] arcade pier income
     contractGold +
     (labor?.netWageTaxGold ?? 0) +
     regionalCompGold +
