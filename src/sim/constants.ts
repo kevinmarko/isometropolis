@@ -12,6 +12,7 @@ import {
   MilitaryStance,
   MusterRoleChoice,
   OverlayMode,
+  ParkCapStyle,
   ParkStyle,
   PlazaStyle,
   RoadStyle,
@@ -2137,6 +2138,56 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     summary: '2×2 zero-smog high-tech fab (Age III): produces Semiconductors for Electronics Plants, Data Centers & high-value export contracts.',
   },
   // [/feat-city-gameplay-infra]
+  // [feat-transit-engineering]
+  gondola_station: {
+    type: 'gondola_station',
+    label: 'Aerial Gondola Terminal',
+    woodCost: 8,
+    stoneCost: 10,
+    goldCost: 12,
+    maxHp: 190,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Valley or summit aerial cableway terminal (Age II+): strings catenary gondolas & cable cars over mountains, rivers & islands.',
+  },
+  funicular_station: {
+    type: 'funicular_station',
+    label: 'Mountain Funicular Headhouse',
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 12,
+    maxHp: 200,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Steep hillside cable-hoist station (Age II+): hauls commuters & alpine tourists up steep slopes where rail cannot climb.',
+  },
+  grand_central_hall: {
+    type: 'grand_central_hall',
+    label: 'Grand Multi-Modal Central Hall',
+    woodCost: 32,
+    stoneCost: 48,
+    goldCost: 45,
+    maxHp: 520,
+    housing: 6,
+    minEra: 3,
+    territoryRadius: 9,
+    summary: '3×3 or 4×4 Beaux-Arts multi-modal hub (Age III): unifies Bullet Rail, Rail, El-Rail, Subway, Tram & Bus with zero transfer wait.',
+  },
+  bike_share_dock: {
+    type: 'bike_share_dock',
+    label: 'Bike-Share & Micro-Mobility Dock',
+    woodCost: 3,
+    stoneCost: 3,
+    goldCost: 6,
+    maxHp: 110,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: 'Micro-mobility station (Age II+): boosts short-trip cycling & e-scooters within r=6, cutting road congestion and smog.',
+  },
+  // [/feat-transit-engineering]
 
 };
 
@@ -2148,7 +2199,10 @@ export const TOURISM_GATEWAY_STRUCTURES: ReadonlySet<StructureType> = new Set<St
   'spaceport',
   'ferry_terminal',
   'grand_central',
+  'grand_central_hall',
   'train_station',
+  'gondola_station',
+  'funicular_station',
 ]);
 
 export const TOURISM_LODGING_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -2319,6 +2373,9 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'cargo_quay' || st === 'container_yard' || st === 'cruise_pier') dims = { w: 2, h: 1 };
   else if (st === 'rail_transfer_yard' || st === 'steel_mill' || st === 'semiconductor_fab') dims = { w: 2, h: 2 };
   // [/feat-city-gameplay-infra]
+  // [feat-transit-engineering]
+  else if (st === 'grand_central_hall') dims = { w: 3, h: 3 };
+  // [/feat-transit-engineering]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -3021,6 +3078,44 @@ export const CANAL_STYLE_DEFS: Record<'venetian' | 'dutch' | 'modern', CanalStyl
 
 export const CANAL_STYLES: readonly ('venetian' | 'dutch' | 'modern')[] = ['venetian', 'dutch', 'modern'];
 
+export interface ParkCapStyleDef {
+  id: ParkCapStyle;
+  label: string;
+  icon: string;
+  landValueBonus: number;
+  summary: string;
+}
+
+export const PARK_CAP_STYLE_DEFS: Record<ParkCapStyle, ParkCapStyleDef> = {
+  meadow: {
+    id: 'meadow',
+    label: 'Greenway Meadow',
+    icon: '🌿',
+    landValueBonus: 18,
+    summary: 'Rolling grassy park lid with winding footpaths, wildflower beds & shade trees bridging over sunken expressways.',
+  },
+  promenade: {
+    id: 'promenade',
+    label: 'Cycle Promenade',
+    icon: '🚴',
+    landValueBonus: 20,
+    summary: 'Linear park cap with protected green bikeway, jogging path, pergolas & warm pedestrian street lamps.',
+  },
+  plaza_garden: {
+    id: 'plaza_garden',
+    label: 'Civic Terrace',
+    icon: '🏛️',
+    landValueBonus: 24,
+    summary: 'Architectural civic deck with sunken planters, timber pergola pavilion, benches & night floodlights.',
+  },
+};
+
+export const PARK_CAP_STYLES: readonly ParkCapStyle[] = ['meadow', 'promenade', 'plaza_garden'];
+
+export function parkCapStyleOf(t: { parkCapStyle?: ParkCapStyle }): ParkCapStyle {
+  return t.parkCapStyle ?? 'meadow';
+}
+
 /** trafficLoad (0-100) at or above which a road counts as congested. Shared by the city report, overlays and advisors. */
 export const CONGESTED_TRAFFIC_LOAD = 70;
 
@@ -3267,9 +3362,15 @@ export function getEffectiveRoadStyle(t: { roadStyle?: RoadStyle }): RoadStyle {
  * an on-ramp or an interchange. Used by highway services and regional motorway links.
  */
 export function isHighwayTile(
-  t: { structure: StructureType; roadStyle?: RoadStyle; elevatedDeck?: { kind: 'highway' | 'el_rail' } } | undefined
+  t: {
+    structure: StructureType;
+    roadStyle?: RoadStyle;
+    sunkenHighway?: boolean;
+    elevatedDeck?: { kind: 'highway' | 'el_rail' | 'hsr' };
+  } | undefined
 ): boolean {
   if (!t) return false;
+  if (t.sunkenHighway) return true;
   if (t.elevatedDeck?.kind === 'highway') return true;
   if (t.structure === 'highway_ramp' || t.structure === 'highway_interchange') return true;
   if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'drawbridge') {
@@ -3277,6 +3378,13 @@ export function isHighwayTile(
     return st === 'highway' || st === 'highway_elevated';
   }
   return false;
+}
+
+/** True when `t` carries a High-Speed Bullet Rail (Shinkansen / TGV) elevated viaduct deck. */
+export function isHsrDeck(
+  t: { elevatedDeck?: { kind: string; isRamp?: boolean } } | undefined
+): boolean {
+  return Boolean(t?.elevatedDeck && t.elevatedDeck.kind === 'hsr');
 }
 
 /** A plain at-grade expressway tile: a ground road in the highway style, with no deck, tunnel or overpass. */
@@ -6509,6 +6617,218 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     description: 'Age III 2×2 Clean-Tech Semiconductor Fab: zero-smog wafer plant supplying Tech & Export Contracts.',
   },
   // [/feat-city-gameplay-infra]
+  // [feat-transit-engineering]
+  civ_gondola_station: {
+    id: 'civ_gondola_station',
+    label: 'Gondola Terminal',
+    shortLabel: 'Gondola Stn',
+    icon: '🚡',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 10,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Aerial Gondola Terminal: place valley or summit hubs to link with Gondola or Cable Car lines.',
+  },
+  civ_gondola_line: {
+    id: 'civ_gondola_line',
+    label: 'Aerial Gondola Line',
+    shortLabel: 'Gondola Line',
+    icon: '🚠',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 1,
+    stoneCost: 2,
+    goldCost: 3,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Drag across hills, rivers, or islands to string catenary gondola cables (auto-places valley & summit terminals).',
+  },
+  civ_cable_car_line: {
+    id: 'civ_cable_car_line',
+    label: 'Alpine Cable Car',
+    shortLabel: 'Cable Car',
+    icon: '🏔️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 3,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ High-capacity counterbalanced aerial tramway spanning steep cliffs & wide channels (auto-places terminals).',
+  },
+  civ_funicular_station: {
+    id: 'civ_funicular_station',
+    label: 'Funicular Headhouse',
+    shortLabel: 'Funicular Stn',
+    icon: '🚞',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Mountain Funicular Station: valley or summit cable-hoist terminal for steep hillside climbs.',
+  },
+  civ_funicular_line: {
+    id: 'civ_funicular_line',
+    label: 'Mountain Funicular',
+    shortLabel: 'Funicular',
+    icon: '⛰️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 3,
+    goldCost: 3,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Drag straight up/down a hillside to build a rack-rail funicular with passing loop (auto-places stations).',
+  },
+  civ_road_tunnel: {
+    id: 'civ_road_tunnel',
+    label: 'Road Bore Tunnel',
+    shortLabel: 'Road Tunnel',
+    icon: '🚇',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 1,
+    stoneCost: 4,
+    goldCost: 5,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Drag straight through mountains, city blocks, or under rivers/canals without blocking ships overhead.',
+  },
+  civ_rail_tunnel: {
+    id: 'civ_rail_tunnel',
+    label: 'Rail Bore Tunnel',
+    shortLabel: 'Rail Tunnel',
+    icon: '🚅',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 1,
+    stoneCost: 4,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Drag straight rail tunnel under hills, buildings, or navigable rivers without blocking ships.',
+  },
+  civ_sunken_highway: {
+    id: 'civ_sunken_highway',
+    label: 'Sunken Expressway 2×',
+    shortLabel: 'Sunken Hwy',
+    icon: '🛣️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 1,
+    stoneCost: 5,
+    goldCost: 5,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age III Twin recessed highway trench (-35% noise) ready for Big Dig green park caps.',
+  },
+  civ_park_cap: {
+    id: 'civ_park_cap',
+    label: 'Big Dig Park Cap',
+    shortLabel: 'Park Cap',
+    icon: '🌳',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 3,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age III Snap-on green park lid over sunken or surface highways: reconnects neighborhoods & cuts noise -90% and smog -75%.',
+  },
+  civ_hsr: {
+    id: 'civ_hsr',
+    label: 'Bullet Rail (Shinkansen / TGV)',
+    shortLabel: 'Bullet Rail',
+    icon: '🚄',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 1,
+    stoneCost: 3,
+    goldCost: 5,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age III Sleek elevated high-speed box-girder viaduct for 2× faster Bullet Trains linking downtown to map edges & rivals.',
+  },
+  civ_grand_central_3x3: {
+    id: 'civ_grand_central_3x3',
+    label: 'Grand Central Hall (3×3)',
+    shortLabel: 'Grand Hub 3×3',
+    icon: '🏛️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 32,
+    stoneCost: 48,
+    goldCost: 45,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III 3×3 Multi-Modal Central Hall: unifies Bullet Rail, Rail, El-Rail, Subway, Tram & Bus transfers.',
+  },
+  civ_grand_central_4x4: {
+    id: 'civ_grand_central_4x4',
+    label: 'Grand Central Megahub (4×4)',
+    shortLabel: 'Megahub 4×4',
+    icon: '🏰',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 48,
+    stoneCost: 72,
+    goldCost: 68,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III 4×4 Continental Multi-Modal Megahub: twin-aisle glass concourse unifying all 6 transit modes with peak transfer boost.',
+  },
+  civ_bike_lane: {
+    id: 'civ_bike_lane',
+    label: 'Protected Bike Lane',
+    shortLabel: 'Bike Lane',
+    icon: '🚲',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 1,
+    stoneCost: 0,
+    goldCost: 1,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age II+ Paint protected emerald cycleways along existing streets, avenues, bridges & canals to cut traffic & emissions.',
+  },
+  civ_bike_share: {
+    id: 'civ_bike_share',
+    label: 'Bike-Share Dock',
+    shortLabel: 'Bike Dock',
+    icon: '🛴',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 3,
+    stoneCost: 3,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 1×1 Bike-Share & E-Scooter Dock: boosts short-trip cycling & last-mile transit within r=6.',
+  },
+  // [/feat-transit-engineering]
 
   level_terrain: {
     id: 'level_terrain',
@@ -6807,6 +7127,13 @@ export function getStructureServiceRadius(
       return Math.max(6, Math.round(6 * transitDept * transitGrow * rMult));
     case 'grand_central':
       return Math.max(8, Math.round(8 * transitDept * transitGrow * rMult));
+    case 'grand_central_hall':
+      return Math.max(10, Math.round(10 * transitDept * transitGrow * rMult));
+    case 'gondola_station':
+    case 'funicular_station':
+      return Math.max(5, Math.round(5 * transitDept * transitGrow * rMult));
+    case 'bike_share_dock':
+      return Math.max(6, Math.round(6 * transitGrow * rMult));
     case 'transit_depot':
       return Math.max(4, Math.round(4 * transitDept * transitGrow * rMult));
     case 'ferry_terminal':

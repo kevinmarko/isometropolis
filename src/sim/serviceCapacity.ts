@@ -80,6 +80,9 @@ export const SERVICE_MAX_LEVEL = 4;
 export const TRANSIT_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'train_station',
   'grand_central',
+  'grand_central_hall',
+  'gondola_station',
+  'funicular_station',
   'metro_station',
   'transit_depot',
   'ferry_terminal',

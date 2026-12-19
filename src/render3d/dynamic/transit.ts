@@ -602,6 +602,8 @@ export const SPLINE_TILE_FIELDS = [
   'hasSubwayStation',
   'viaductHalt',
   'hasOverpass',
+  'sunkenHighway',
+  'parkCapStyle',
   'buildingRot',
 ] as const satisfies ReadonlyArray<keyof Tile>;
 

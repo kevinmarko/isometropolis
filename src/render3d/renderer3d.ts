@@ -93,6 +93,7 @@ import {
 import { Weather3D } from './fx/weather3d.ts';
 // [feat-district-identity]
 import { DistrictLabels3D } from './districtLabels3d.ts';
+import { AerialLines3D } from './aerialLines3d.ts';
 // [/feat-district-identity]
 
 export type Quality3D = 'low' | 'medium' | 'high';
@@ -215,7 +216,7 @@ export function tileSig(t: Tile): number {
   }
   if (t.elevatedDeck) {
     const ed = t.elevatedDeck;
-    h = (Math.imul(h, 31) + (100 + (ed.kind === 'highway' ? 1 : 2) * 10 + (ed.roadDir ?? 9) + (ed.isRamp ? 50 : 0))) | 0;
+    h = (Math.imul(h, 31) + (100 + (ed.kind === 'highway' ? 1 : ed.kind === 'hsr' ? 3 : 2) * 10 + (ed.roadDir ?? 9) + (ed.isRamp ? 50 : 0))) | 0;
     h = (Math.imul(h, 31) + ((ed.rampConnectDir ?? 9) | 0)) | 0;
     h = (Math.imul(h, 31) + ((ed.partnerOffset?.x ?? 0) | 0)) | 0;
     h = (Math.imul(h, 31) + ((ed.partnerOffset?.y ?? 0) | 0)) | 0;
@@ -249,7 +250,8 @@ export function tileSig(t: Tile): number {
           (tt.isPortal ? 1 : 0) +
           (tt.portalDir ?? 9) * 3 +
           (tt.kind === 'rail' ? 100 : 0) +
-          (tt.axis === 'EW' ? 200 : 0))) |
+          (tt.axis === 'EW' ? 200 : 0) +
+          (tt.boreKind === 'underwater' ? 400 : 0))) |
       0;
     h = (Math.imul(h, 31) + (tt.groupId | 0)) | 0;
     h = (Math.imul(h, 31) + strSigId(tt.roadStyle ?? '')) | 0;
@@ -263,8 +265,11 @@ export function tileSig(t: Tile): number {
     (t.historic ? 16 : 0) +
     (t.hasOverpass ? 32 : 0) +
     (t.isTunnel ? 64 : 0) +
-    (t.viaductHalt ? 128 : 0);
+    (t.viaductHalt ? 128 : 0) +
+    (t.sunkenHighway ? 256 : 0) +
+    (t.hasBikeLane ? 512 : 0);
   h = (Math.imul(h, 31) + flags) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.parkCapStyle ?? '')) | 0;
   h = (Math.imul(h, 31) + ((t.bridgeGroupId ?? -1) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.ownerCivId ?? -1) | 0)) | 0;
   return h;
@@ -2439,6 +2444,7 @@ export class Renderer3D {
   public readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
   // [feat-district-identity] floating district names: one batched quad mesh (+1 draw call), hidden in Photo Mode
   public readonly districtLabels = new DistrictLabels3D(this.scene);
+  public readonly aerialLines = new AerialLines3D(this.scene);
   /** Set by main.ts while Photo Mode is on (and around postcard export): the labels are not drawn. */
   public districtLabelsHidden = false;
   /**
@@ -3075,6 +3081,7 @@ void main() {
   public dispose(): void {
     // [review-fix] X: optional so a headless mock (Object.create(Renderer3D.prototype) in tests) that skips the constructor can still dispose
     this.districtLabels?.dispose(); // [feat-district-identity]
+    this.aerialLines?.dispose();
     this.cancelPendingJob();
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
@@ -3732,6 +3739,7 @@ void main() {
     // [/feat-district-identity]
     const isInteractiveFrame = this.interactiveCommitPending;
     const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, visualTarget);
+    this.aerialLines.update(state.aerialLines, state.tiles, state.aerialLinesVersion ?? 0);
 
     const rot = getCameraRotation(cam);
     visualTowardCameraDirInto(rot, viewYaw, this._camDir);

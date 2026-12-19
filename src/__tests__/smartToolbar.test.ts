@@ -61,7 +61,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(PRIMARY_SMART_TOOLS.length).toBeGreaterThanOrEqual(20);
 
     const allDefIds = Object.keys(TOOL_DEFS) as ToolId[];
-    expect(allDefIds.length).toBe(206); // +16 [feat-city-gameplay-infra]
+    expect(allDefIds.length).toBe(220); // +16 [feat-city-gameplay-infra] +14 transit-engineering
     expect(ALL_SMART_TOOLS.length).toBe(allDefIds.length);
     expect(new Set(ALL_SMART_TOOLS).size).toBe(allDefIds.length);
 
@@ -243,8 +243,8 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     // All data-tool buttons present inside #build-toolbar with no duplicates
     const htmlTools = [...toolbarHtml.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1] as ToolId);
     // Demolish (smite_clear) is listed twice on purpose: in Inspect and in Roads. Every other tool appears once.
-    expect(htmlTools.length).toBe(207); // +16 [feat-city-gameplay-infra]
-    expect(new Set(htmlTools).size).toBe(206);
+    expect(htmlTools.length).toBe(221); // +16 [feat-city-gameplay-infra] +14 transit-engineering
+    expect(new Set(htmlTools).size).toBe(220);
     expect(htmlTools.filter((t) => t === 'smite_clear')).toHaveLength(2);
     for (const tid of Object.keys(TOOL_DEFS) as ToolId[]) {
       expect(htmlTools).toContain(tid);

@@ -82,9 +82,10 @@ describe('Elevated Rail in the toolbar', () => {
     const start = html.indexOf('id="flyout-transit"');
     const flyout = html.slice(start, html.indexOf('id="flyout-utilities"', start));
     const drawerAt = flyout.indexOf('<details class="smart-subpalette">');
+    const drawerEnd = flyout.indexOf('</details>', drawerAt);
     const ids = (s: string): string[] => [...s.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1]);
     const upfront = ids(flyout.slice(0, drawerAt));
-    const drawer = ids(flyout.slice(drawerAt));
+    const drawer = ids(flyout.slice(drawerAt, drawerEnd));
     expect(upfront.slice(0, 2)).toEqual(['civ_rail', 'civ_el_rail']);
     expect(drawer).not.toContain('civ_el_rail');
     expect(flyout).toContain('>Elevated Rail<');

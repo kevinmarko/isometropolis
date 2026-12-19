@@ -35,6 +35,7 @@ function isRailStop(t: Tile): boolean {
   return (
     s === 'train_station' ||
     s === 'grand_central' ||
+    s === 'grand_central_hall' ||
     s === 'freight_depot' ||
     s === 'cargo_seaport' ||
     s === 'rail_transfer_yard' ||
@@ -44,7 +45,13 @@ function isRailStop(t: Tile): boolean {
 
 function isElevatedCapableStop(t: Tile): boolean {
   const s = t.structure;
-  return s === 'train_station' || s === 'grand_central' || s === 'freight_depot' || s === 'transit_portal';
+  return (
+    s === 'train_station' ||
+    s === 'grand_central' ||
+    s === 'grand_central_hall' ||
+    s === 'freight_depot' ||
+    s === 'transit_portal'
+  );
 }
 
 /** Stops with rotated track-mouth sockets (`stationAlignment.ts`): rail joins only through those ends, never a flank. */
@@ -88,7 +95,7 @@ function isRamp(t: Tile): boolean {
 }
 
 function hasDeck(t: Tile): boolean {
-  return t.elevatedDeck?.kind === 'el_rail' && !t.elevatedDeck.isRamp;
+  return (t.elevatedDeck?.kind === 'el_rail' || t.elevatedDeck?.kind === 'hsr') && !t.elevatedDeck.isRamp;
 }
 
 function hasGroundTrack(t: Tile): boolean {
