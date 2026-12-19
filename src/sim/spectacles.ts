@@ -1,9 +1,49 @@
 /**
  * Civic spectacles the player can trigger or the seasons schedule: parades on plazas, harbor regattas and night
- * drone / fireworks shows (stub: Phase 0 contract, bodies land with the spectacles agent). They extend the
- * city-event system in `sim/events.ts`; they are not a separate system.
+ * drone / fireworks shows. They extend the city-event system in `sim/events.ts` (same records in `ctx.events`, same
+ * phases, same payout rules); this file holds what is specific to them: the regatta course, the drone show landmark,
+ * the player's "host a spectacle" trigger with its cost / cooldown / plain-language refusals, the summer regatta, and
+ * the parade floats that follow a parade's route.
+ *
+ * Everything is deterministic (hashes of the tick, the tile and the event id, never `ctx.rng`) and transient: a
+ * spectacle is not saved, like a parade (docs/features/city-events.md).
+ *
+ * Note: `events.ts` and this file import each other, but only inside function bodies (nothing runs at import time).
  */
-import type { CityEvent, CityEventKind, WorldContext } from '../types.ts';
+import {
+  MAP_SIZE,
+  type CityEvent,
+  type CityEventKind,
+  type Civilization,
+  type Coord,
+  type StructureType,
+  type Tile,
+  type UnitAgent,
+  type WorldContext,
+} from '../types.ts';
+import { isMultiTilePrimary } from './constants.ts';
+import {
+  EVENT_KIND_INFO,
+  HARBOR_STRUCTURES,
+  MAX_BIG_EVENTS,
+  PARADE_MAX_ROUTE,
+  PARADE_MIN_ROUTE,
+  activeBigCount,
+  buildParadeRoute,
+  eventHash,
+  findHarborAnchorInfo,
+  isParadePlazaTile,
+  makeDroneShowEvent,
+  makeHarborFireworks,
+  makeParade,
+  makeRegattaEvent,
+  roadBeside,
+  runtimeOf,
+  scanCivic,
+} from './events.ts';
+import { isNavigableWater, isRoadPassable } from './maritime.ts';
+import { getNightModifiers } from './seasons.ts';
+import { listBerthTiles } from './waterfront.ts';
 
 /** The spectacle kinds the player can trigger from a button. */
 export const TRIGGERABLE_SPECTACLES = ['parade', 'harbor_fireworks', 'regatta', 'drone_show'] as const;
@@ -11,17 +51,428 @@ export type SpectacleKind = (typeof TRIGGERABLE_SPECTACLES)[number];
 
 export type SpectacleResult = { ok: true; event: CityEvent } | { ok: false; reason: string };
 
+/** Gold the player pays to host each spectacle. */
+export const SPECTACLE_COST: Readonly<Record<SpectacleKind, number>> = {
+  parade: 150,
+  regatta: 200,
+  harbor_fireworks: 250,
+  drone_show: 400,
+};
+
+/** Ticks before the same kind can be hosted again. */
+export const SPECTACLE_COOLDOWN_TICKS = 12;
+
+/** Boats in a regatta fleet (the winner is one of them). */
+export const REGATTA_BOAT_COUNT = 8;
+
+/** Floats that march in a parade. */
+export const PARADE_FLOAT_COUNT = 3;
+
+/** Landmarks a drone show can fly over, best first. */
+const DRONE_LANDMARKS: ReadonlyArray<StructureType> = ['wonder', 'opera_house', 'stadium', 'observation_tower', 'town_hall'];
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Day / night
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Is it night in the city right now (the sim's own day/night clock)? */
+export function isNight(ctx: Pick<WorldContext, 'dayTime'>): boolean {
+  return getNightModifiers(ctx.dayTime).isNight;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Regatta
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The winning boat of a regatta: a hash of the event id, so a replay or a loaded game picks the same one. */
+export function regattaWinnerIndex(eventId: number): number {
+  return eventHash(eventId | 0, Math.floor(eventId / 4294967296) | 0, 0x7e6a, 0x77) % REGATTA_BOAT_COUNT;
+}
+
+/** How far a regatta looks for its buoys, and the closest water it will start in, in tiles. */
+const COURSE_RADIUS = 10;
+const SEED_SEARCH_RADIUS = 8;
+const MIN_SPOKE = 3;
+const SPOKES = 16;
+
+function waterAt(tiles: Tile[][], x: number, y: number): boolean {
+  return isNavigableWater(tiles[y]?.[x]);
+}
+
+/** The navigable water tile nearest to `start` (itself when it is water), or null with none within a few tiles. */
+function nearestWater(tiles: Tile[][], start: Coord): Coord | null {
+  let best: Coord | null = null;
+  let bestD = Infinity;
+  for (let y = Math.max(0, start.y - SEED_SEARCH_RADIUS); y <= Math.min(MAP_SIZE - 1, start.y + SEED_SEARCH_RADIUS); y++) {
+    for (let x = Math.max(0, start.x - SEED_SEARCH_RADIUS); x <= Math.min(MAP_SIZE - 1, start.x + SEED_SEARCH_RADIUS); x++) {
+      if (!waterAt(tiles, x, y)) continue;
+      const d = Math.hypot(x - start.x, y - start.y);
+      if (d < bestD) {
+        bestD = d;
+        best = { x, y };
+      }
+    }
+  }
+  return best;
+}
+
+/** Is the straight line between two tile centres open water all the way (a boat can sail it)? */
+function clearLine(tiles: Tile[][], a: Coord, b: Coord): boolean {
+  const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2));
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    if (!waterAt(tiles, Math.floor(a.x + 0.5 + (b.x - a.x) * f), Math.floor(a.y + 0.5 + (b.y - a.y) * f))) return false;
+  }
+  return true;
+}
+
+/**
+ * A regatta course: 4 to 6 navigable water waypoints that loop back to the first. The first waypoint is the water
+ * nearest to `start` (a berth, a dock or the shore); the rest are the far ends of open lines of water fanned out
+ * around it, joined in order by open water. The first point is NOT repeated at the end (the renderer closes the loop
+ * back to `course[0]` itself). Returns null when there is no open water near `start`. Deterministic.
+ */
+export function buildRegattaCourse(tiles: Tile[][], start: Coord): Coord[] | null {
+  const seed = nearestWater(tiles, start);
+  if (!seed) return null;
+  // Spokes: from the start, straight lines of open water in 16 directions, each ending at its last water tile.
+  const spokes: Coord[] = [];
+  for (let k = 0; k < SPOKES; k++) {
+    const ang = (k / SPOKES) * Math.PI * 2;
+    const cx = Math.cos(ang);
+    const cy = Math.sin(ang);
+    let end: Coord | null = null;
+    for (let r = 0.5; r <= COURSE_RADIUS; r += 0.5) {
+      const x = Math.floor(seed.x + 0.5 + cx * r);
+      const y = Math.floor(seed.y + 0.5 + cy * r);
+      if (!waterAt(tiles, x, y)) break;
+      end = { x, y };
+    }
+    if (end && Math.hypot(end.x - seed.x, end.y - seed.y) >= MIN_SPOKE) spokes.push(end);
+  }
+  const ends: Coord[] = [];
+  for (const e of spokes) if (!ends.some((o) => o.x === e.x && o.y === e.y)) ends.push(e);
+  if (ends.length < 3) return null;
+  const want = 3 + (eventHash(seed.x, seed.y, 19, 5) % 3);
+  const pick = (candidates: Coord[], count: number, offset: number): Coord[] => {
+    const kept: Coord[] = [];
+    const n = candidates.length;
+    for (let i = 0; i < count; i++) {
+      const c = candidates[(Math.floor((i * n) / count) + offset) % n];
+      if (kept.some((o) => o.x === c.x && o.y === c.y)) continue;
+      if (kept.length > 0 && !clearLine(tiles, kept[kept.length - 1], c)) continue;
+      kept.push(c);
+    }
+    return kept;
+  };
+  for (let offset = 0; offset < ends.length; offset++) {
+    const kept = pick(ends, Math.min(want, ends.length), offset);
+    if (kept.length >= 3 && clearLine(tiles, kept[kept.length - 1], seed)) return [seed, ...kept.slice(0, 5)];
+  }
+  // A tight bay: take any three ends that are each a sail away from the one before.
+  const kept: Coord[] = [];
+  for (const c of ends) {
+    if (kept.length >= 5) break;
+    if (kept.length === 0 || clearLine(tiles, kept[kept.length - 1], c)) kept.push(c);
+  }
+  return kept.length >= 3 ? [seed, ...kept] : null;
+}
+
+interface RegattaStart {
+  x: number;
+  y: number;
+  structure: string;
+  course: Coord[];
+}
+
+/**
+ * Where a regatta leaves from and its course: the nearest marina berth (A3's `listBerthTiles`), else a dock or other
+ * harbor structure of the civ, else the hinted tile itself when it is beside open water. Null with no usable water.
+ */
+function findRegattaStart(ctx: WorldContext, civId: number, hint: Coord): RegattaStart | null {
+  const byDistance = (a: Coord, b: Coord): number => Math.hypot(a.x - hint.x, a.y - hint.y) - Math.hypot(b.x - hint.x, b.y - hint.y);
+  const berths = listBerthTiles(ctx.tiles, civId).slice().sort(byDistance);
+  const harbor: Coord[] = [];
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.ownerCivId === civId && HARBOR_STRUCTURES.has(t.structure) && t.buildProgress >= 80 && isMultiTilePrimary(t)) harbor.push({ x, y });
+    }
+  }
+  harbor.sort(byDistance);
+  const candidates = [...berths.slice(0, 3), ...harbor.slice(0, 3), hint];
+  for (const c of candidates) {
+    const course = buildRegattaCourse(ctx.tiles, c);
+    if (course) return { x: c.x, y: c.y, structure: ctx.tiles[c.y]?.[c.x]?.structure ?? 'none', course };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Drone show
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * The landmark a drone show flies over: a wonder, opera house, stadium, observation tower or town hall of `civId`
+ * (finished). With `near`, the closest one to that tile; otherwise the best kind. Null with none.
+ */
+export function findDroneShowAnchor(
+  ctx: Pick<WorldContext, 'tiles'>,
+  civId: number,
+  near?: Coord
+): { x: number; y: number; venue: StructureType } | null {
+  let best: { x: number; y: number; venue: StructureType } | null = null;
+  let bestScore = Infinity;
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.ownerCivId !== civId || t.buildProgress < 80) continue;
+      const rank = DRONE_LANDMARKS.indexOf(t.structure);
+      if (rank < 0 || !isMultiTilePrimary(t)) continue;
+      const score = near ? Math.hypot(x - near.x, y - near.y) : rank;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x, y, venue: t.structure };
+      }
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Triggering
+// ---------------------------------------------------------------------------------------------------------------------
+
+type Plan = { ok: true; cost: number; launch: (civ: Civilization) => CityEvent } | { ok: false; reason: string };
+
+function isSpectacle(kind: CityEventKind): kind is SpectacleKind {
+  return (TRIGGERABLE_SPECTACLES as ReadonlyArray<string>).includes(kind);
+}
+
+/** The start of a parade near `hint`: a street or plaza tile close to it, else the street beside the nearest civic building. */
+function paradeStarts(ctx: WorldContext, civ: Civilization, hint: Coord): Tile[] {
+  const out: Tile[] = [];
+  const road = (t: Tile | undefined): boolean => Boolean(t) && (isRoadPassable(t!.structure) || isParadePlazaTile(t, civ.id)) && t!.ownerCivId === civ.id && t!.buildProgress >= 50;
+  let near: Tile | null = null;
+  let nearD = Infinity;
+  for (let y = Math.max(0, hint.y - 3); y <= Math.min(MAP_SIZE - 1, hint.y + 3); y++) {
+    for (let x = Math.max(0, hint.x - 3); x <= Math.min(MAP_SIZE - 1, hint.x + 3); x++) {
+      const t = ctx.tiles[y][x];
+      if (!road(t)) continue;
+      const d = Math.hypot(x - hint.x, y - hint.y);
+      if (d < nearD) {
+        nearD = d;
+        near = t;
+      }
+    }
+  }
+  if (near) out.push(near);
+  const anchors = scanCivic(ctx).anchors.sort((a, b) => Math.hypot(a.x - hint.x, a.y - hint.y) - Math.hypot(b.x - hint.x, b.y - hint.y));
+  for (const a of anchors.slice(0, 3)) {
+    const r = roadBeside(ctx.tiles, civ.id, a);
+    if (r && !out.some((o) => o.x === r.x && o.y === r.y)) out.push(ctx.tiles[r.y][r.x]);
+  }
+  return out;
+}
+
+function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hintIn?: Coord): Plan {
+  const civ = ctx.getCiv(civId);
+  if (!civ || !civ.isAlive) return { ok: false, reason: 'There is no city to host it' };
+  if (!isSpectacle(kind)) return { ok: false, reason: 'That is not a spectacle you can host' };
+  const hint: Coord = hintIn ?? civ.capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
+  const cost = SPECTACLE_COST[kind];
+  const label = EVENT_KIND_INFO[kind].label;
+  let launch: (c: Civilization) => CityEvent;
+
+  // What the spectacle needs on the map and the clock comes first: that is what the player has to build or wait for.
+  if (kind === 'regatta') {
+    const start = findRegattaStart(ctx, civId, hint);
+    if (!start) return { ok: false, reason: 'Build a Marina Berth or Dock on open water first' };
+    launch = (c) => makeRegattaEvent(ctx, c, start, start.course, 'player');
+  } else if (kind === 'drone_show') {
+    const anchor = findDroneShowAnchor(ctx, civId, hint);
+    if (!anchor) return { ok: false, reason: 'Build a Town Hall, Opera House, Stadium, Sky Needle or wonder for the drones to fly over first' };
+    if (!isNight(ctx)) return { ok: false, reason: 'Drone shows start after dark' };
+    launch = (c) => makeDroneShowEvent(ctx, c, anchor, 'player');
+  } else if (kind === 'harbor_fireworks') {
+    const info = findHarborAnchorInfo(ctx, civ);
+    if (!info) return { ok: false, reason: 'Build a Town Hall or a Dock first' };
+    launch = (c) => makeHarborFireworks(ctx, c, info.tile, undefined, info.isWaterfront);
+  } else {
+    const seed = eventHash(ctx.totalTicks, hint.x, hint.y, 91);
+    let found: { start: Tile; route: Coord[] } | null = null;
+    const starts = paradeStarts(ctx, civ, hint);
+    // A street tree may be too short for one seed's route length: a few other lengths are tried from each start.
+    for (let k = 0; k < starts.length && !found; k++) {
+      for (let j = 0; j < 6 && !found; j++) {
+        const route = buildParadeRoute(ctx.tiles, civ.id, { x: starts[k].x, y: starts[k].y }, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, seed + k + j * 7);
+        if (route) found = { start: starts[k], route };
+      }
+    }
+    if (!found) {
+      return { ok: false, reason: `Build a street of at least ${PARADE_MIN_ROUTE} connected tiles beside your Town Hall or a plaza first` };
+    }
+    const f = found;
+    launch = (c) => makeParade(ctx, c, f.start, f.route);
+  }
+
+  const events = ctx.events ?? [];
+  const last = runtimeOf(ctx).lastSpectacle?.[kind];
+  if (last !== undefined) {
+    const left = last + SPECTACLE_COOLDOWN_TICKS - ctx.totalTicks;
+    if (left > 0) return { ok: false, reason: `Wait about ${left} more tick${left === 1 ? '' : 's'} before hosting another ${label}` };
+  }
+  if (events.some((e) => e.kind === kind && e.civId === civId && e.phase !== 'done')) {
+    return { ok: false, reason: `A ${label} is already under way` };
+  }
+  if (activeBigCount(ctx) >= MAX_BIG_EVENTS + 2) {
+    return { ok: false, reason: 'Too many big events are on right now. Try again when one has finished' };
+  }
+  if (civ.gold < cost) return { ok: false, reason: `Not enough gold: a ${label} costs ${cost}` };
+  return { ok: true, cost, launch };
+}
+
+/**
+ * Can the civ host `kind` right now? The same checks `triggerSpectacle` makes, without spending anything: for a button's
+ * enabled state and its reason in plain words. `x`, `y` hint where (a bay, a plaza, a landmark); default the capital.
+ */
+export function spectacleAvailability(
+  ctx: WorldContext,
+  civId: number,
+  kind: CityEventKind,
+  x?: number,
+  y?: number
+): { ok: true; cost: number } | { ok: false; reason: string } {
+  const plan = planSpectacle(ctx, civId, kind, x !== undefined && y !== undefined ? { x, y } : undefined);
+  return plan.ok ? { ok: true, cost: plan.cost } : plan;
+}
+
 /**
  * Start a spectacle for `civId` at tile `(x, y)` (a bay, a plaza, a landmark). Refuses with a plain reason and no
- * gold spent when it cannot run (no navigable water for a regatta, daytime or no landmark for a drone show).
- * Stub: always refuses.
+ * gold spent when it cannot run (no navigable water for a regatta, daytime or no landmark for a drone show, a
+ * cooldown, not enough gold). On success the cost is paid and the event starts with `trigger: 'player'`.
  */
-export function triggerSpectacle(
-  _ctx: WorldContext,
-  _civId: number,
-  _kind: CityEventKind,
-  _x: number,
-  _y: number
-): SpectacleResult {
-  return { ok: false, reason: 'Not available yet' };
+export function triggerSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, x: number, y: number): SpectacleResult {
+  const plan = planSpectacle(ctx, civId, kind, { x, y });
+  if (!plan.ok) return plan;
+  const civ = ctx.getCiv(civId)!;
+  const event = plan.launch(civ);
+  event.trigger = 'player';
+  civ.gold -= plan.cost;
+  const rt = runtimeOf(ctx);
+  (rt.lastSpectacle ??= {})[kind as SpectacleKind] = ctx.totalTicks;
+  return { ok: true, event };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Seasons
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Ticks between looks for berths while the summer regatta is due. */
+const BERTH_CHECK_GAP = 4;
+/** A city this small has no regatta. */
+const MIN_POP_FOR_REGATTA = 15;
+
+/**
+ * One auto regatta per pace year in Summer once the city has at least two marina berths (never `ctx.year`). New Year and
+ * milestone fireworks stay with the engine. Cheap while nothing is due: a season and a year compare.
+ */
+export function stepSpectacleSeasons(ctx: WorldContext, civ: Civilization): void {
+  if (ctx.season !== 'Summer') return;
+  const rt = runtimeOf(ctx);
+  if (rt.lastRegattaYear === ctx.paceYear) return;
+  if (ctx.totalTicks < (rt.nextBerthCheckTick ?? 0)) return;
+  rt.nextBerthCheckTick = ctx.totalTicks + BERTH_CHECK_GAP;
+  if (civ.population < MIN_POP_FOR_REGATTA) return;
+  if (activeBigCount(ctx) >= MAX_BIG_EVENTS) return;
+  if ((ctx.events ?? []).some((e) => e.kind === 'regatta' && e.phase !== 'done')) return;
+  if (listBerthTiles(ctx.tiles, civ.id).length < 2) return;
+  const hint = civ.capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
+  const start = findRegattaStart(ctx, civ.id, hint);
+  if (!start) return;
+  makeRegattaEvent(ctx, civ, start, start.course, 'season', 'Summer Harbor Regatta');
+  rt.lastRegattaYear = ctx.paceYear;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Parade floats
+// ---------------------------------------------------------------------------------------------------------------------
+
+const FLOAT_TAG = 'parade:';
+const FLOAT_SPEED = 5;
+/** Tiles of route between two floats in the line. */
+const FLOAT_SPACING = 2.5;
+
+/** Spawns the floats of a parade that is arriving or under way (up to `PARADE_FLOAT_COUNT`, one per slot). */
+export function ensureParadeFloats(ctx: WorldContext, ev: CityEvent): void {
+  if (ev.kind !== 'parade' || !ev.route || ev.route.length < 2) return;
+  if (ev.phase !== 'arriving' && ev.phase !== 'live') return;
+  const tag = FLOAT_TAG + ev.id;
+  const have = new Set<number>();
+  for (const u of ctx.units) if (u.role === 'parade_float' && u.hp > 0 && u.lineId === tag) have.add(u.routeWaypointIdx ?? 0);
+  const civ = ctx.getCiv(ev.civId);
+  const start = ev.route[0];
+  for (let slot = 0; slot < PARADE_FLOAT_COUNT; slot++) {
+    if (have.has(slot) || ctx.units.length >= 260) continue;
+    const float: Omit<UnitAgent, 'id'> = {
+      role: 'parade_float',
+      civId: ev.civId,
+      x: start.x + 0.5,
+      y: start.y + 0.5,
+      tx: start.x + 0.5,
+      ty: start.y + 0.5,
+      state: 'move',
+      homeX: start.x,
+      homeY: start.y,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 95,
+      maxHp: 95,
+      attack: 0,
+      cooldown: 0,
+      era: civ?.era ?? 1,
+      animPhase: slot * 1.7,
+      stateTimer: 0.1,
+      lineId: tag,
+      routeWaypointIdx: slot,
+    };
+    ctx.spawnUnit(float);
+  }
+}
+
+/**
+ * Per-frame steering of a float that belongs to a parade event: it takes its place in the line along the route (head
+ * of the parade at the phase's progress, each float a little behind the one in front) and is removed when the parade
+ * is over. Returns false for any other parade float (the festival floats keep their own wandering).
+ */
+export function stepParadeFloat(ctx: WorldContext, u: UnitAgent, dt: number): boolean {
+  if (!u.lineId || !u.lineId.startsWith(FLOAT_TAG)) return false;
+  const ev = ctx.events?.find((e) => e.kind === 'parade' && e.phase !== 'done' && FLOAT_TAG + e.id === u.lineId);
+  if (!ev || !ev.route || ev.route.length < 2) {
+    u.hp = 0;
+    return true;
+  }
+  const last = ev.route.length - 1;
+  const head = ev.phase === 'live' ? ev.phaseProgress * last : ev.phase === 'egress' ? last : 0;
+  const pos = Math.max(0, Math.min(last, head - (u.routeWaypointIdx ?? 0) * FLOAT_SPACING));
+  const i0 = Math.floor(pos);
+  const i1 = Math.min(last, i0 + 1);
+  const f = pos - i0;
+  u.tx = ev.route[i0].x + 0.5 + (ev.route[i1].x - ev.route[i0].x) * f;
+  u.ty = ev.route[i0].y + 0.5 + (ev.route[i1].y - ev.route[i0].y) * f;
+  const dx = u.tx - u.x;
+  const dy = u.ty - u.y;
+  const d = Math.hypot(dx, dy);
+  if (d > 12) {
+    u.x = u.tx;
+    u.y = u.ty;
+  } else if (d > 0.02) {
+    const step = Math.min(d, FLOAT_SPEED * dt);
+    u.x += (dx / d) * step;
+    u.y += (dy / d) * step;
+  }
+  u.state = d > 0.05 ? 'move' : 'idle';
+  return true;
 }

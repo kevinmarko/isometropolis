@@ -3,10 +3,13 @@
  * dialog and the venue inspector line (live notices appear in the bottom Gazette ticker rather than a floating map
  * banner). Pure string builders, so they are testable without a DOM. Buttons carry:
  *   data-event-jump="x,y"   close the dialog and centre the camera on the venue
+ *   data-spectacle="kind"   host that spectacle (parade, regatta, harbor_fireworks, drone_show); `data-spectacle-at="x,y"`
+ *                           is the tile it is aimed at (the capital). The click handler calls `hostSpectacleFromButton`.
  */
-import type { CityEvent, CityEventIssue, EventSurgeVenue } from '../types.ts';
+import type { CityEvent, CityEventIssue, CityEventKind, EventSurgeVenue, WorldContext } from '../types.ts';
 import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from '../sim/events.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
+import { SPECTACLE_COST, TRIGGERABLE_SPECTACLES, spectacleAvailability, triggerSpectacle, type SpectacleKind } from '../sim/spectacles.ts';
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -45,7 +48,9 @@ function eventCardHtml(ev: CityEvent): string {
   const crowdLine =
     ev.kind === 'parade'
       ? `${fmt(ev.attendance)} people along ${ev.route?.length ?? 0} street tiles`
-      : `${fmt(ev.attendance)} expected · venue ${Math.round(ev.fill * 100)}% full`;
+      : ev.kind === 'regatta' || ev.kind === 'drone_show' || ev.kind === 'harbor_fireworks'
+        ? `${fmt(ev.attendance)} spectators${ev.kind === 'regatta' ? ` · ${ev.course?.length ?? 0} buoys` : ''}`
+        : `${fmt(ev.attendance)} expected · venue ${Math.round(ev.fill * 100)}% full`;
   const issues =
     ev.issues.length > 0
       ? `<ul class="event-issues">${ev.issues.map(issueHtml).join('')}</ul>`
@@ -70,11 +75,68 @@ function nextHtml(v: EventSurgeVenue): string {
     <button type="button" class="mini-btn" data-event-jump="${v.x},${v.y}">Show on map</button></li>`;
 }
 
-/** The "Events" section of the City Hall dialog: current events with their problems and fixes, then what is coming. */
+const SPECTACLE_BLURB: Readonly<Record<SpectacleKind, string>> = {
+  parade: 'Floats march down your streets and squares',
+  regatta: 'Sailboats race round a course from your berths or docks',
+  harbor_fireworks: 'Fireworks burst over the harbor',
+  drone_show: 'Lit-up drones draw shapes over a landmark, after dark',
+};
+
+function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeof spectacleAvailability> | null, at: string): string {
+  const info = EVENT_KIND_INFO[kind];
+  const cost = SPECTACLE_COST[kind];
+  const disabled = availability !== null && !availability.ok;
+  const reason = availability && !availability.ok ? availability.reason : '';
+  const title = disabled ? reason : SPECTACLE_BLURB[kind];
+  return `<div class="spectacle-option">
+      <button type="button" class="mini-btn" data-spectacle="${kind}"${at ? ` data-spectacle-at="${at}"` : ''}${disabled ? ' disabled' : ''} title="${esc(title)}">${info.icon} ${esc(info.label)} · ${cost} gold</button>
+      <div class="insp-k">${disabled ? `Not now: ${esc(reason)}` : esc(SPECTACLE_BLURB[kind])}</div>
+    </div>`;
+}
+
+/**
+ * The "Host a spectacle" row: a parade, regatta, harbor fireworks or drone show for gold. With the world (`ctx`) each
+ * button knows whether it can run and says why not in plain words; without it all four show their cost.
+ */
+export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): string {
+  const civ = ctx?.getCiv(civId);
+  const at = civ?.capital ? `${civ.capital.x},${civ.capital.y}` : '';
+  const buttons = TRIGGERABLE_SPECTACLES.map((k) => spectacleButtonHtml(k, ctx && civ ? spectacleAvailability(ctx, civId, k, civ.capital?.x, civ.capital?.y) : null, at)).join('');
+  return `<div class="spectacle-row">
+    <div class="slider-header"><h3>🎉 Host a spectacle</h3><span class="insp-k">pays you back a little when it ends</span></div>
+    <div class="spectacle-options">${buttons}</div>
+  </div>`;
+}
+
+/**
+ * Click handler body for a `data-spectacle` button: starts the spectacle at the button's tile and returns the line to
+ * show the player (the event's name, or the plain reason it could not run, with no gold spent).
+ */
+export function hostSpectacleFromButton(
+  ctx: WorldContext,
+  civId: number,
+  data: { spectacle?: string; spectacleAt?: string }
+): { ok: boolean; message: string } | null {
+  const kind = data.spectacle as CityEventKind | undefined;
+  if (!kind || !(TRIGGERABLE_SPECTACLES as ReadonlyArray<string>).includes(kind)) return null;
+  const civ = ctx.getCiv(civId);
+  const [ax, ay] = (data.spectacleAt ?? '').split(',').map(Number);
+  const x = Number.isFinite(ax) ? ax : (civ?.capital?.x ?? 0);
+  const y = Number.isFinite(ay) ? ay : (civ?.capital?.y ?? 0);
+  const res = triggerSpectacle(ctx, civId, kind, x, y);
+  if (!res.ok) return { ok: false, message: res.reason };
+  return { ok: true, message: `${EVENT_KIND_INFO[kind].icon} ${res.event.title} is on (${SPECTACLE_COST[kind as SpectacleKind]} gold).` };
+}
+
+/**
+ * The "Events" section of the City Hall dialog: current events with their problems and fixes, then what is coming, then
+ * the "Host a spectacle" row. Pass the world as `ctx` so the row can tell which spectacles can run.
+ */
 export function renderEvents(
   events: ReadonlyArray<CityEvent> | undefined,
   venues: ReadonlyArray<EventSurgeVenue> | undefined,
-  civId: number
+  civId: number,
+  ctx?: WorldContext
 ): string {
   const list = activeEvents(events, civId);
   const upcoming = (venues ?? []).filter((v) => !v.eventPhase).sort((a, b) => a.ticksRemaining - b.ticksRemaining);
@@ -93,6 +155,7 @@ export function renderEvents(
     <p class="event-headline ${ok ? 'event-headline-ok' : 'event-headline-bad'}">${ok ? '✅' : '⚠️'} ${esc(head)}</p>
     ${list.length > 0 ? `<div class="event-list">${list.map(eventCardHtml).join('')}</div>` : ''}
     ${upcoming.length > 0 ? `<ul class="event-upcoming">${upcoming.slice(0, 5).map(nextHtml).join('')}</ul>` : ''}
+    ${spectacleRowHtml(ctx, civId)}
     <p class="city-subhint">A crowd needs streets, a station or garages, police and a hospital. A well-served event pays gold; a badly served one jams the neighbourhood.</p>`;
 }
 

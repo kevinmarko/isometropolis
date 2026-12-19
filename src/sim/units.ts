@@ -36,6 +36,7 @@ import { noteElementsTile } from './elements.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
+import { stepParadeFloat } from './spectacles.ts';
 // [feat-budget-emergency]
 import { responderDriveMult } from './emergencyResponse.ts';
 // [/feat-budget-emergency]
@@ -3596,6 +3597,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.role === 'parade_float') {
+      if (stepParadeFloat(ctx, u, dt)) return true; // a float of a parade event follows its route (sim/spectacles.ts)
       if ((civ.festivalTimer ?? 0) <= 0) {
         u.hp = 0;
         return true;

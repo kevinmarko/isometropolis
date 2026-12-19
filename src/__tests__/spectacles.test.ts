@@ -1,0 +1,504 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { STRUCTURE_DEFS } from '../sim/constants.ts';
+import { WorldState } from '../sim/engine.ts';
+import {
+  PARADE_MAX_ROUTE,
+  PARADE_MIN_ROUTE,
+  buildParadeRoute,
+  paradeRoadLoads,
+  startCityEvent,
+  stepEventsTick,
+  triggerCityCelebration,
+} from '../sim/events.ts';
+import { isNavigableWater } from '../sim/maritime.ts';
+import {
+  REGATTA_BOAT_COUNT,
+  SPECTACLE_COOLDOWN_TICKS,
+  SPECTACLE_COST,
+  buildRegattaCourse,
+  findDroneShowAnchor,
+  isNight,
+  regattaWinnerIndex,
+  spectacleAvailability,
+  triggerSpectacle,
+} from '../sim/spectacles.ts';
+import { renderEvents } from '../ui/eventsView.ts';
+import { MAP_SIZE, type CityEvent, type Coord, type StructureType, type Tile } from '../types.ts';
+
+// A3 fills listBerthTiles concurrently; these tests drive it through a mock so they do not depend on that work.
+const berthMock = vi.hoisted(() => ({ berths: [] as Array<{ x: number; y: number }> }));
+vi.mock('../sim/waterfront.ts', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../sim/waterfront.ts')>();
+  return { ...orig, listBerthTiles: () => berthMock.berths };
+});
+
+beforeEach(() => {
+  berthMock.berths = [];
+});
+
+function setStruct(world: WorldState, ox: number, oy: number, st: StructureType, civId: number): Tile {
+  const def = STRUCTURE_DEFS[st];
+  const is2x2 = st === 'stadium' || st === 'opera_house';
+  const w = is2x2 ? 2 : 1;
+  const h = is2x2 ? 2 : 1;
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const t = world.tiles[oy + dy][ox + dx];
+      t.ownerCivId = civId;
+      t.structure = st;
+      t.structureEra = 3;
+      t.level = 1;
+      t.maxHp = def.maxHp;
+      t.hp = def.maxHp;
+      t.buildProgress = 100;
+      t.powered = true;
+      t.watered = true;
+      t.roadConnected = true;
+      t.missingUtility = 'none';
+      t.multiTileOrigin = w > 1 || h > 1 ? { x: ox, y: oy } : null;
+      t.multiTileSize = w > 1 || h > 1 ? { w, h } : null;
+    }
+  }
+  return world.tiles[oy][ox];
+}
+
+interface Town {
+  world: WorldState;
+  civId: number;
+}
+
+/** A solo city on bare grass with a street grid and a town hall. `lake` adds open water east of the town and a dock. */
+function makeTown(opts: { lake?: boolean; landmark?: boolean } = {}): Town {
+  const world = new WorldState('living_pantheon', 4242);
+  for (const c of world.civs) if (c.id !== world.chosenCivId) c.isAlive = false;
+  for (let y = 0; y < MAP_SIZE; y++) {
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = world.tiles[y][x];
+      t.elevation = 1;
+      t.terrain = 'grass';
+      t.ownerCivId = null;
+      t.zone = 'none';
+      t.structure = 'none';
+      t.multiTileOrigin = null;
+      t.multiTileSize = null;
+      t.buildProgress = 100;
+      t.crimeRisk = 0;
+      t.eventSurgeLoad = undefined;
+      t.hasBusStop = false;
+    }
+  }
+  world.units = [];
+  world.transitLines = [];
+  world.districts = [];
+  const civ = world.getChosenCiv();
+  civ.isAlive = true;
+  civ.era = 3;
+  civ.gold = 2000;
+  civ.food = civ.wood = civ.stone = 1000;
+  civ.residents = 180;
+  civ.capital = { x: 66, y: 59 };
+  civ.cities = [{ x: 66, y: 59 }];
+  civ.tourism = undefined;
+  for (let y = 45; y <= 70; y++) for (let x = 44; x <= 84; x++) world.tiles[y][x].ownerCivId = civ.id;
+  if (opts.landmark !== false) setStruct(world, 66, 59, 'town_hall', civ.id);
+  setStruct(world, 62, 61, 'power_plant', civ.id);
+  setStruct(world, 63, 61, 'aqueduct', civ.id);
+  for (let x = 46; x <= 78; x++) setStruct(world, x, 58, 'road', civ.id);
+  for (let y = 47; y <= 68; y++) {
+    setStruct(world, 58, y, 'road', civ.id);
+    setStruct(world, 64, y, 'road', civ.id);
+  }
+  if (opts.lake) {
+    for (let y = 48; y <= 68; y++) {
+      for (let x = 86; x <= 104; x++) {
+        const t = world.tiles[y][x];
+        t.terrain = 'water';
+        t.elevation = 0;
+      }
+    }
+    setStruct(world, 85, 58, 'dock', civ.id);
+  }
+  world.recalculatePopAndCap();
+  civ.population = 180;
+  world.dayTime = 0.4; // midday unless a test says otherwise
+  return { world, civId: civ.id };
+}
+
+function nightOf(world: WorldState): void {
+  world.dayTime = 0.95;
+}
+
+/** Marks tiles as a town-square plaza (a park style the parade may walk through). */
+function setPlaza(world: WorldState, x: number, y: number, civId: number): void {
+  const t = setStruct(world, x, y, 'park', civId);
+  t.parkStyle = 'town_square';
+}
+
+/** Steps the events tick `n` times, advancing the tick clock as the world would. */
+function stepEvents(world: WorldState, n: number): void {
+  for (let i = 0; i < n; i++) {
+    world.totalTicks++;
+    stepEventsTick(world);
+  }
+}
+
+describe('regatta course', () => {
+  it('regatta course has 4-6 waypoints, all navigable water', () => {
+    const { world } = makeTown({ lake: true });
+    const course = buildRegattaCourse(world.tiles, { x: 85, y: 58 });
+    expect(course).not.toBeNull();
+    expect(course!.length).toBeGreaterThanOrEqual(4);
+    expect(course!.length).toBeLessThanOrEqual(6);
+    for (const c of course!) expect(isNavigableWater(world.tiles[c.y][c.x])).toBe(true);
+    const keys = new Set(course!.map((c) => `${c.x},${c.y}`));
+    expect(keys.size).toBe(course!.length);
+    // The loop is closed by the renderer: the last waypoint is never the first one again.
+    expect(course![course!.length - 1]).not.toEqual(course![0]);
+  });
+
+  it('no water -> buildRegattaCourse returns null', () => {
+    const { world } = makeTown();
+    expect(buildRegattaCourse(world.tiles, { x: 66, y: 58 })).toBeNull();
+  });
+
+  it('the course is deterministic for the same water and start', () => {
+    const { world } = makeTown({ lake: true });
+    const a = buildRegattaCourse(world.tiles, { x: 85, y: 58 });
+    const b = buildRegattaCourse(world.tiles, { x: 85, y: 58 });
+    expect(b).toEqual(a);
+  });
+});
+
+describe('drone show anchor', () => {
+  it('drone show anchors on a landmark and returns null with none', () => {
+    const withHall = makeTown();
+    const anchor = findDroneShowAnchor(withHall.world, withHall.civId);
+    expect(anchor).not.toBeNull();
+    expect(anchor!.venue).toBe('town_hall');
+    expect(anchor!.x).toBe(66);
+    expect(anchor!.y).toBe(59);
+    const bare = makeTown({ landmark: false });
+    expect(findDroneShowAnchor(bare.world, bare.civId)).toBeNull();
+  });
+
+  it('isNight follows the sim day/night clock', () => {
+    const { world } = makeTown();
+    world.dayTime = 0.4;
+    expect(isNight(world)).toBe(false);
+    world.dayTime = 0.95;
+    expect(isNight(world)).toBe(true);
+  });
+});
+
+describe('plaza parades', () => {
+  it('a parade that starts beside a town_square park includes >= 1 plaza tile in route and still has 12..30 tiles', () => {
+    const { world, civId } = makeTown();
+    // Three plaza tiles take the place of street tiles at x = 50..52 on the main street.
+    for (let x = 50; x <= 52; x++) setPlaza(world, x, 58, civId);
+    const route = buildParadeRoute(world.tiles, civId, { x: 49, y: 58 }, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, 3);
+    expect(route).not.toBeNull();
+    expect(route!.length).toBeGreaterThanOrEqual(12);
+    expect(route!.length).toBeLessThanOrEqual(30);
+    const plazaTiles = route!.filter((c) => world.tiles[c.y][c.x].structure === 'park');
+    expect(plazaTiles.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('plaza tiles on a route are not given a street surge', () => {
+    const { world, civId } = makeTown();
+    for (let x = 50; x <= 52; x++) setPlaza(world, x, 58, civId);
+    const ev = startCityEvent(world, 'parade', world.tiles[58][49]);
+    expect(ev).not.toBeNull();
+    world.tiles[58][49].eventSurgeLoad = undefined;
+    ev!.phase = 'live';
+    for (const p of paradeRoadLoads(world)) {
+      const t = world.tiles[p.y][p.x];
+      expect(t.structure === 'road' || t.structure === 'park').toBe(true);
+    }
+  });
+});
+
+describe('regatta event', () => {
+  it('regatta event has a deterministic winner index from the event id hash (no ctx.rng)', () => {
+    const a = makeTown({ lake: true });
+    const b = makeTown({ lake: true });
+    const boom = (): number => {
+      throw new Error('ctx.rng must not be used for the regatta');
+    };
+    (a.world as unknown as { rng: () => number }).rng = boom;
+    (b.world as unknown as { rng: () => number }).rng = boom;
+    a.world.totalTicks = 40;
+    b.world.totalTicks = 40;
+    const ra = triggerSpectacle(a.world, a.civId, 'regatta', 85, 58);
+    const rb = triggerSpectacle(b.world, b.civId, 'regatta', 85, 58);
+    expect(ra.ok && rb.ok).toBe(true);
+    if (!ra.ok || !rb.ok) return;
+    expect(ra.event.kind).toBe('regatta');
+    expect(ra.event.course?.length).toBeGreaterThanOrEqual(4);
+    expect(ra.event.winner).toBe(rb.event.winner);
+    expect(ra.event.winner).toBe(regattaWinnerIndex(ra.event.id));
+    expect(ra.event.winner).toBeGreaterThanOrEqual(0);
+    expect(REGATTA_BOAT_COUNT).toBe(8);
+    expect(ra.event.winner).toBeLessThan(REGATTA_BOAT_COUNT);
+    // Set when the regatta is created, so the finish order never reshuffles on screen.
+    expect(ra.event.phase).toBe('announced');
+    // Different event ids spread over the boats (not one constant winner).
+    const seen = new Set<number>();
+    for (let id = 1; id < 400; id += 7) seen.add(regattaWinnerIndex(id));
+    expect(seen.size).toBeGreaterThan(2);
+  });
+});
+
+describe('payouts', () => {
+  it('spectacleOnly events skip gold payout and happiness (existing rule) but regatta/drone_show from a player trigger pay a small gold bonus', () => {
+    // A purely visual celebration pays nothing.
+    const free = makeTown({ lake: true });
+    const civF = free.world.getChosenCiv();
+    free.world.totalTicks = 60;
+    const made = triggerCityCelebration(free.world, 'Founders Day', { fireworks: true, spectacleOnly: true });
+    expect(made.length).toBe(1);
+    const goldF = civF.gold;
+    stepEvents(free.world, 20);
+    expect(made[0].phase).toBe('done');
+    expect(civF.gold).toBe(goldF);
+
+    // A player-triggered regatta and drone show each pay a bonus on top of what they cost, but it stays small.
+    const paid = makeTown({ lake: true });
+    nightOf(paid.world);
+    const civ = paid.world.getChosenCiv();
+    paid.world.totalTicks = 60;
+    const regatta = triggerSpectacle(paid.world, paid.civId, 'regatta', 85, 58);
+    const drone = triggerSpectacle(paid.world, paid.civId, 'drone_show', 66, 59);
+    expect(regatta.ok && drone.ok).toBe(true);
+    if (!regatta.ok || !drone.ok) return;
+    expect(regatta.event.spectacleOnly).not.toBe(true);
+    const goldP = civ.gold;
+    stepEvents(paid.world, 24);
+    expect(regatta.event.phase).toBe('done');
+    expect(drone.event.phase).toBe('done');
+    const earned = civ.gold - goldP;
+    expect(earned).toBeGreaterThan(0);
+    expect(earned).toBeLessThan(SPECTACLE_COST.regatta + SPECTACLE_COST.drone_show);
+  });
+});
+
+describe('triggering spectacles', () => {
+  it("trigger deducts the cost and starts the event with trigger 'player'", () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    const before = civ.gold;
+    const res = triggerSpectacle(world, civId, 'parade', 50, 58);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(civ.gold).toBe(before - SPECTACLE_COST.parade);
+    expect(res.event.kind).toBe('parade');
+    expect(res.event.trigger).toBe('player');
+    expect(world.events).toContain(res.event);
+    expect(res.event.route!.length).toBeGreaterThanOrEqual(PARADE_MIN_ROUTE);
+    // And the other costs match the published table.
+    expect(SPECTACLE_COST).toEqual({ parade: 150, regatta: 200, harbor_fireworks: 250, drone_show: 400 });
+  });
+
+  it('harbor fireworks and a regatta on a lake charge their own costs', () => {
+    const { world, civId } = makeTown({ lake: true });
+    const civ = world.getChosenCiv();
+    const g0 = civ.gold;
+    const fw = triggerSpectacle(world, civId, 'harbor_fireworks', 85, 58);
+    expect(fw.ok).toBe(true);
+    expect(civ.gold).toBe(g0 - SPECTACLE_COST.harbor_fireworks);
+    const rg = triggerSpectacle(world, civId, 'regatta', 85, 58);
+    expect(rg.ok).toBe(true);
+    expect(civ.gold).toBe(g0 - SPECTACLE_COST.harbor_fireworks - SPECTACLE_COST.regatta);
+    if (rg.ok && fw.ok) expect(rg.event.id).not.toBe(fw.event.id);
+  });
+
+  it('no water -> refused "Build a Marina Berth or Dock on open water first", gold unchanged', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    const before = civ.gold;
+    const res = triggerSpectacle(world, civId, 'regatta', 66, 58);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('Build a Marina Berth or Dock on open water first');
+    expect(civ.gold).toBe(before);
+    expect(world.events ?? []).toEqual([]);
+  });
+
+  it('drone show by day -> refused "Drone shows start after dark", gold unchanged', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    const before = civ.gold;
+    const res = triggerSpectacle(world, civId, 'drone_show', 66, 59);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('Drone shows start after dark');
+    expect(civ.gold).toBe(before);
+    nightOf(world);
+    const night = triggerSpectacle(world, civId, 'drone_show', 66, 59);
+    expect(night.ok).toBe(true);
+    expect(civ.gold).toBe(before - SPECTACLE_COST.drone_show);
+    if (night.ok) {
+      expect(night.event.kind).toBe('drone_show');
+      expect(night.event.venue).toBe('town_hall');
+    }
+  });
+
+  it('drone show with no landmark is refused with a plain reason and no gold spent', () => {
+    const { world, civId } = makeTown({ landmark: false });
+    nightOf(world);
+    const civ = world.getChosenCiv();
+    const before = civ.gold;
+    const res = triggerSpectacle(world, civId, 'drone_show', 66, 59);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toMatch(/Town Hall|landmark/i);
+    expect(civ.gold).toBe(before);
+  });
+
+  it('cooldown refuses a second trigger within 12 ticks', () => {
+    expect(SPECTACLE_COOLDOWN_TICKS).toBe(12);
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    world.totalTicks = 100;
+    const first = triggerSpectacle(world, civId, 'parade', 50, 58);
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const gold = civ.gold;
+    world.totalTicks = 100 + SPECTACLE_COOLDOWN_TICKS - 1;
+    const second = triggerSpectacle(world, civId, 'parade', 50, 58);
+    expect(second.ok).toBe(false);
+    if (!second.ok) expect(second.reason).toMatch(/wait/i);
+    expect(civ.gold).toBe(gold);
+    // After the cooldown (and once the first parade is over) a new one can run.
+    first.event.phase = 'done';
+    world.totalTicks = 100 + SPECTACLE_COOLDOWN_TICKS;
+    expect(triggerSpectacle(world, civId, 'parade', 50, 58).ok).toBe(true);
+  });
+
+  it('insufficient gold -> refused', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    civ.gold = SPECTACLE_COST.parade - 1;
+    const res = triggerSpectacle(world, civId, 'parade', 50, 58);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.reason).toMatch(/not enough gold/i);
+    expect(civ.gold).toBe(SPECTACLE_COST.parade - 1);
+    expect(world.events ?? []).toEqual([]);
+  });
+
+  it('spectacleAvailability reports the same plain reason the trigger would give', () => {
+    const { world, civId } = makeTown();
+    const av = spectacleAvailability(world, civId, 'regatta');
+    expect(av.ok).toBe(false);
+    if (!av.ok) expect(av.reason).toBe('Build a Marina Berth or Dock on open water first');
+    expect(spectacleAvailability(world, civId, 'parade').ok).toBe(true);
+  });
+});
+
+describe('seasonal regatta', () => {
+  it('summer auto regatta starts once per paceYear with 2 berths and not with 1', () => {
+    const one = makeTown({ lake: true });
+    one.world.season = 'Summer';
+    one.world.paceYear = 3;
+    berthMock.berths = [{ x: 85, y: 58 }];
+    stepEvents(one.world, 30);
+    expect((one.world.events ?? []).some((e) => e.kind === 'regatta')).toBe(false);
+
+    const two = makeTown({ lake: true });
+    two.world.season = 'Summer';
+    two.world.paceYear = 3;
+    berthMock.berths = [
+      { x: 85, y: 58 },
+      { x: 85, y: 60 },
+    ];
+    stepEvents(two.world, 30);
+    const regattas = (): CityEvent[] => (two.world.events ?? []).filter((e) => e.kind === 'regatta');
+    expect(regattas().length).toBe(1);
+    expect(regattas()[0].trigger).toBe('season');
+    // More ticks in the same pace year start no second one, even after the first is over.
+    stepEvents(two.world, 80);
+    expect(two.world.events!.filter((e) => e.kind === 'regatta').length).toBe(1);
+    // The next pace year in Summer allows another.
+    two.world.paceYear = 4;
+    stepEvents(two.world, 30);
+    expect(two.world.events!.filter((e) => e.kind === 'regatta').length).toBe(2);
+    // Not in other seasons.
+    const winter = makeTown({ lake: true });
+    winter.world.season = 'Winter';
+    winter.world.paceYear = 3;
+    stepEvents(winter.world, 30);
+    expect((winter.world.events ?? []).some((e) => e.kind === 'regatta')).toBe(false);
+  });
+});
+
+describe('parade floats', () => {
+  it('a parade spawns floats that follow its route and vanish when it ends', () => {
+    const { world, civId } = makeTown();
+    const res = triggerSpectacle(world, civId, 'parade', 50, 58);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const route = res.event.route!;
+    const floats = (): number => world.units.filter((u) => u.role === 'parade_float' && u.hp > 0).length;
+    let guard = 0;
+    while (res.event.phase !== 'live' && guard++ < 40) world.stepWorldTick();
+    expect(res.event.phase).toBe('live');
+    for (let i = 0; i < 8; i++) world.stepRealtime(0.5);
+    expect(floats()).toBeGreaterThan(0);
+    const f = world.units.find((u) => u.role === 'parade_float' && u.hp > 0)!;
+    const near = Math.min(...route.map((c: Coord) => Math.hypot(c.x + 0.5 - f.x, c.y + 0.5 - f.y)));
+    expect(near).toBeLessThan(2.5);
+    guard = 0;
+    while (res.event.phase !== 'done' && guard++ < 80) world.stepWorldTick();
+    for (let i = 0; i < 6; i++) world.stepRealtime(0.5);
+    expect(floats()).toBe(0);
+  });
+});
+
+describe('saving mid-parade', () => {
+  it('save/load mid-parade leaves no stale eventSurgeLoad after the next tick', () => {
+    const { world } = makeTown();
+    const ev = startCityEvent(world, 'parade', world.tiles[58][50]);
+    expect(ev).not.toBeNull();
+    let guard = 0;
+    while (ev!.phase !== 'live' && guard++ < 40) world.stepWorldTick();
+    world.stepWorldTick();
+    const route = ev!.route!;
+    expect(route.some((c) => (world.tiles[c.y][c.x].eventSurgeLoad ?? 0) > 0)).toBe(true);
+
+    const restored = WorldState.deserialize(world.serialize());
+    expect(restored.events ?? []).toEqual([]);
+    restored.stepWorldTick();
+    for (const c of route) {
+      expect(restored.tiles[c.y][c.x].eventSurgeLoad ?? 0).toBe(0);
+    }
+    // And no tile anywhere keeps a stale surge with no venue or parade behind it.
+    let stale = 0;
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) if ((restored.tiles[y][x].eventSurgeLoad ?? 0) > 0) stale++;
+    }
+    expect(stale).toBe(0);
+  });
+});
+
+describe('Host a spectacle row', () => {
+  it('City Hall > Events shows a "Host a spectacle" row with the four buttons, their cost, and a disabled reason in plain words', () => {
+    const { world, civId } = makeTown();
+    const html = renderEvents(world.events, world.getChosenCiv().tourism?.activeEventSurges, civId, world);
+    expect(html).toContain('Host a spectacle');
+    for (const kind of ['parade', 'regatta', 'harbor_fireworks', 'drone_show']) {
+      expect(html).toContain(`data-spectacle="${kind}"`);
+    }
+    for (const cost of [150, 200, 250, 400]) expect(html).toContain(`${cost} gold`);
+    // By day with no water: the regatta and drone show are off, and they say why.
+    expect(html).toContain('Build a Marina Berth or Dock on open water first');
+    expect(html).toContain('Drone shows start after dark');
+    expect(html).toMatch(/data-spectacle="regatta"[^>]*disabled/);
+    expect(html).not.toMatch(/data-spectacle="parade"[^>]*disabled/);
+  });
+
+  it('without a world the row still lists the four buttons with their costs', () => {
+    const html = renderEvents([], [], 0);
+    expect(html).toContain('Host a spectacle');
+    expect(html).toContain('data-spectacle="drone_show"');
+    expect(html).toContain('400 gold');
+  });
+});
