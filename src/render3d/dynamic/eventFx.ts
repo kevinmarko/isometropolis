@@ -45,7 +45,13 @@ import {
   type Walker,
   CONFETTI_PER_FLOAT,
   DRONE_COUNT,
+  DRONE_CORE_SIZE,
+  DRONE_HALO_SIZE,
   REGATTA_FLEET,
+  REGATTA_MAX_OFFSET,
+  type RegattaGate,
+  regattaGateOn,
+  droneRoofHeight,
   CROWD_COATS,
   CROWD_LOOKS,
   EVENT_STYLE,
@@ -317,6 +323,8 @@ interface EventInfo {
   track: ProgressTrack;
   base: number;
   top: number;
+  /** Drone show: the landmark's own roof (`top` is the tallest roof within `DRONE_ROOF_REACH` tiles). */
+  ownTop: number;
   measured: boolean;
   lastMeasureSec: number;
   tries: number;
@@ -348,6 +356,10 @@ const BAND_COATS = [0xc0392b, 0xf4f1ea, 0x2c5aa0, 0xe0b030] as const;
 const FLOAT_TINT = 0xfff3d6;
 /** Marks lit on a regatta course, and the most drones a show flies (the sprite batch is sized for it; see `EVENT_FX_CFG`). */
 const MAX_BUOYS = 24;
+/** Dots on a regatta's racing line, lights on its start line and pennants on the gate bunting. */
+const MAX_COURSE_DOTS = 72;
+const GATE_LINE_DOTS = 9;
+const GATE_BUNTING = 9;
 const MAX_DRONES = DRONE_COUNT;
 /** Tiles around a drone show's landmark whose roofs the lowest drones must clear. */
 const DRONE_ROOF_REACH = 4;
@@ -367,6 +379,8 @@ export class EventFx {
   private readonly beam: Beam = { dx: 0, dz: 0, sway: 0 };
   private readonly piece: ConfettiPiece = { dx: 0, dy: 0, dz: 0, alpha: 0, colour: 0, size: 0.01 };
   private readonly regattaPose: RegattaPose = { x: 0, z: 0, heading: 0, heel: 0 };
+  private readonly gate: RegattaGate = { x: 0, z: 0, ax: 1, az: 0 };
+  private readonly gatePose: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
   private readonly drone: DronePoint = { x: 0, y: 0, z: 0, colour: 0 };
   private readonly headingOut = { hx: 0, hz: 1 };
   /** This instance's hand-off of race boats to the boat fleet (own feed: two layers never clobber each other). */
@@ -399,6 +413,7 @@ export class EventFx {
         track: newProgressTrack(ev, timeSec),
         base: 0,
         top: 0.5,
+        ownTop: 0.5,
         measured: false,
         lastMeasureSec: -Infinity,
         tries: 0,
@@ -427,6 +442,12 @@ export class EventFx {
       if (!(m.top === 0.4 && m.base === 0) || f.tries >= 6) {
         f.base = m.base;
         f.top = Math.max(m.base + 0.25, m.top);
+        f.ownTop = f.top;
+        if (pad > 0) {
+          // the landmark's own roof, apart from its taller neighbours (the show rises only part of the way to those)
+          const own = measureTopY(this.sceneRoot, { x: ev.x, z: ev.y, w: ev.w, d: ev.h });
+          f.ownTop = Math.min(f.top, Math.max(m.base + 0.25, own.top));
+        }
         f.measured = true;
       }
     }
@@ -848,23 +869,63 @@ export class EventFx {
     const g = EVENT_STYLE.regatta.glow;
     const add = this.add;
 
-    // -- buoys: a glowing float on the water at each mark (blinking at night) and a faint halo on the surface
+    const alpha = this.alpha;
+    // -- the racing line: a faint dotted track between the marks with a light running along it in the race direction, so the
+    //    course reads as a route to sail (not just scattered dots) while it is announced and while the boats are out
+    const spacing = Math.max(0.8, loop.length / MAX_COURSE_DOTS);
+    const dots = Math.min(MAX_COURSE_DOTS, Math.floor(loop.length / spacing));
+    const lineA = (0.1 + 0.1 * nf) * weight;
+    for (let i = 0; i < dots; i++) {
+      const d = (i + 0.5) * spacing;
+      polylineAt(loop, d, this.gatePose);
+      const run = 0.55 + 0.45 * Math.sin(d * 1.1 - t * 3);
+      add.add(this.gatePose.x, WATER_Y + 0.025, this.gatePose.z, 0.04, 0.04, lineA * run, EVENT_FX_KIND.flatDisc, 0, g.r, g.g, g.b);
+    }
+    // -- buoys: a lit float with a mast, a pennant and a ring round the mark where boats turn (blinking at night); the
+    //    start mark is green, the others orange so the line of buoys reads as a course
     const marks = Math.min(course.length, MAX_BUOYS);
     for (let i = 0; i < marks; i++) {
       const bx = course[i].x + 0.5;
       const bz = course[i].y + 0.5;
       const start = i === 0;
       const blink = 0.72 + 0.28 * Math.sin(t * 2.4 + i * 1.7);
-      const lamp = (0.55 + 0.4 * nf) * blink * weight;
+      const lamp = (0.6 + 0.4 * nf) * blink * weight;
       const c = start ? { r: 0.5, g: 1.9, b: 0.6 } : { r: 1.9, g: 0.75, b: 0.25 };
-      add.add(bx, WATER_Y + 0.05, bz, start ? 0.07 : 0.05, start ? 0.07 : 0.05, lamp, EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
+      // the float on the water (this is the marker at the mark's tile centre) and a lamp on top of its mast
+      add.add(bx, WATER_Y + 0.05, bz, 0.09, 0.09, lamp, EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
+      add.add(bx, WATER_Y + 0.02, bz, 0.016, 0.3, 0.55 * weight, EVENT_FX_KIND.beam, 0, c.r, c.g, c.b);
+      add.add(bx, WATER_Y + 0.33, bz, 0.05, 0.05, lamp, EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
+      alpha.add(bx, WATER_Y + 0.33, bz, 0.05, 0.1, 0.95 * weight, EVENT_FX_KIND.pennant, (i % 5) * 0.2, c.r * 0.55, c.g * 0.55, c.b * 0.55);
+      // the turning zone on the surface
+      add.add(bx, WATER_Y + 0.03, bz, 0.42, 0.42, (0.16 + 0.2 * nf) * blink * weight, EVENT_FX_KIND.flatRing, 0, g.r, g.g, g.b);
       add.add(bx, WATER_Y + 0.03, bz, 0.3, 0.3, (0.1 + 0.2 * nf) * blink * weight, EVENT_FX_KIND.flatDisc, 0, g.r, g.g, g.b);
     }
-    // -- the start / finish gate: a light column and a ring on the water at course[0]
-    const sx = course[0].x + 0.5;
-    const sz = course[0].y + 0.5;
-    add.add(sx, WATER_Y + 0.02, sz, 0.04, 0.8, (0.3 + 0.3 * nf) * weight, EVENT_FX_KIND.beam, 0.2, 0.5, 1.9, 0.6);
-    add.add(sx, WATER_Y + 0.04, sz, 0.5, 0.5, 0.5 * weight * (0.75 + 0.25 * Math.sin(t * 3 + ev.id)), EVENT_FX_KIND.flatRing, 0, 0.5, 1.9, 0.6);
+    // -- the start / finish gate on course[0]: two lit posts a little wider than the fleet, a line of light on the water
+    //    between them and a string of bunting across the top
+    const gate = regattaGateOn(loop, this.gate);
+    const sx = gate.x;
+    const sz = gate.z;
+    const half = REGATTA_MAX_OFFSET + 0.3;
+    const postLit = (0.75 + 0.25 * Math.sin(t * 3 + ev.id)) * weight;
+    for (const side of [-1, 1]) {
+      const px = sx + gate.ax * half * side;
+      const pz = sz + gate.az * half * side;
+      add.add(px, WATER_Y + 0.02, pz, 0.026, 0.62, 0.8 * weight, EVENT_FX_KIND.beam, 0, 0.9, 1.9, 0.9);
+      add.add(px, WATER_Y + 0.63, pz, 0.075, 0.075, postLit, EVENT_FX_KIND.disc, 0, 0.9, 1.9, 0.9);
+      add.add(px, WATER_Y + 0.03, pz, 0.26, 0.26, (0.25 + 0.2 * nf) * weight, EVENT_FX_KIND.flatDisc, 0, 0.5, 1.9, 0.6);
+    }
+    for (let i = 0; i < GATE_LINE_DOTS; i++) {
+      const l = ((i + 0.5) / GATE_LINE_DOTS - 0.5) * 2 * half;
+      add.add(sx + gate.ax * l, WATER_Y + 0.03, sz + gate.az * l, 0.045, 0.045, (0.3 + 0.3 * nf) * weight, EVENT_FX_KIND.flatDisc, 0, 0.8, 1.9, 0.9);
+    }
+    for (let i = 0; i < GATE_BUNTING; i++) {
+      const u = (i + 0.5) / GATE_BUNTING;
+      const l = (u - 0.5) * 2 * half;
+      const sag = Math.sin(u * Math.PI);
+      const c = FESTIVE[i % FESTIVE.length];
+      const dim = 0.55 + 0.1 * nf;
+      alpha.add(sx + gate.ax * l, WATER_Y + 0.63 - 0.07 * sag, sz + gate.az * l, 0.05, 0.1, 0.95 * weight, EVENT_FX_KIND.pennant, (i % 5) * 0.2, c.r * dim, c.g * dim, c.b * dim);
+    }
 
     // -- the boats: poses for the fleet to draw this frame
     const raceP = regattaRaceProgress(ev.phase, ev.phaseProgress);
@@ -909,7 +970,8 @@ export class EventFx {
     const cx = ev.x + ev.w / 2;
     const cz = ev.y + ev.h / 2;
     const gy = terrainSurfaceHeightAt(mesh, tiles, cx, cz);
-    const roof = Math.max(info.top, gy + 0.25);
+    // the show is flown over the landmark's own roof, lifted part of the way to any taller roof within reach
+    const roof = droneRoofHeight(Math.max(info.ownTop, gy + 0.25), Math.max(info.top, gy + 0.25));
     const g = EVENT_STYLE.drone_show.glow;
 
     // -- the launch pad: a ring on the ground at the landmark while the show is announced and the drones lift off
@@ -933,10 +995,15 @@ export class EventFx {
         const gg = ((d.colour >> 8) & 255) / 255;
         const b = (d.colour & 255) / 255;
         const twinkle = 0.82 + 0.18 * Math.sin(t * 9 + i * 1.7);
-        add.add(x, y, z, 0.034, 0.034, 0.95 * lit * twinkle, EVENT_FX_KIND.spark, (i % 10) / 10, r * 1.7 + 0.2, gg * 1.7 + 0.2, b * 1.7 + 0.2);
-        add.add(x, y, z, 0.1, 0.1, 0.16 * lit, EVENT_FX_KIND.disc, 0, r * 1.2, gg * 1.2, b * 1.2);
+        add.add(x, y, z, DRONE_CORE_SIZE, DRONE_CORE_SIZE, 0.95 * lit * twinkle, EVENT_FX_KIND.spark, (i % 10) / 10, r * 1.7 + 0.2, gg * 1.7 + 0.2, b * 1.7 + 0.2);
+        add.add(x, y, z, DRONE_HALO_SIZE, DRONE_HALO_SIZE, 0.2 * lit, EVENT_FX_KIND.disc, 0, r * 1.2, gg * 1.2, b * 1.2);
       }
       this.lastDrones += n;
+      // tie the show to the landmark: a pale column of light up from its roof and a soft pool on the roof under the
+      // formation (the normal-blend batch, so the 480 additive sprites of the show itself are untouched)
+      const col = this.alpha;
+      col.add(cx, roof + 0.02, cz, 0.12, 0.8 + 1.6 * ascent, 0.22 * lit, EVENT_FX_KIND.beam, 0, g.r * 0.5, g.g * 0.5, g.b * 0.5);
+      col.add(cx, roof + 0.04, cz, 3.0, 3.0, 0.1 * lit, EVENT_FX_KIND.flatDisc, 0, g.r * 0.5, g.g * 0.5, g.b * 0.5);
     }
 
     // -- the finale, fired from the bay (or over the landmark) in time with the last formation

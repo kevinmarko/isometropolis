@@ -50,6 +50,11 @@ export interface RegattaFeed {
 
 /** Races one feed can carry (events drawn at once is 3; two regattas on the water at once is plenty). */
 export const MAX_REGATTA_RACES = 2;
+/**
+ * Race boats are drawn bigger than the ambient fleet (1.5x, a little more or less per boat): at city zoom the ambient size is a
+ * 4 px speck, which made the regatta read as dots on the water rather than a fleet of sails.
+ */
+export const REGATTA_BOAT_SCALE = 1.5;
 /** Fleet updates a feed may go without a new stamp before it is treated as gone. */
 export const REGATTA_FEED_IDLE = 3;
 
@@ -309,13 +314,15 @@ export class BoatFleet {
         this._p.set(rb.x, WATER_Y + 0.004 + bob, rb.z);
         this._e.set(Math.sin(timeSec * 1.5 + i) * 0.03, rb.heading, rb.heel, 'YXZ');
         this._q.setFromEuler(this._e);
-        this._s.setScalar(BOAT_CFG.scale * rb.scale);
+        const boat = i % REGATTA_FLEET;
+        this._s.setScalar(BOAT_CFG.scale * rb.scale * REGATTA_BOAT_SCALE * (0.92 + 0.08 * ((boat * 5) % 3)));
         this._m.compose(this._p, this._q, this._s);
         sail.setMatrixAt(n[0], this._m);
         sail.setColorAt(n[0], this._c.setHex(REGATTA_TINTS[(i % REGATTA_FLEET) % REGATTA_TINTS.length]));
         n[0]++;
         this.lastRegatta++;
-        emitter.emitWake(rb.x + Math.sin(rb.heading) * 0.06, rb.z + Math.cos(rb.heading) * 0.06, Math.sin(rb.heading), Math.cos(rb.heading), 0.4, 0.2, 0.45);
+        // a longer, whiter wake than the ambient boats leave: the race should leave a trail
+        emitter.emitWake(rb.x + Math.sin(rb.heading) * 0.08, rb.z + Math.cos(rb.heading) * 0.08, Math.sin(rb.heading), Math.cos(rb.heading), 0.8, 0.32, 0.7);
       }
     }
     this._s.setScalar(BOAT_CFG.scale);

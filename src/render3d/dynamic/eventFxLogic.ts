@@ -738,7 +738,8 @@ export function fireworkLevel(ev: FxEvent, shown: number): number {
   }
   // [feat-living-waterfronts] regatta: a salute as the leaders cross the line and a long finale at egress; drone show: a finale burst
   if (ev.kind === 'regatta') {
-    if (ev.phase === 'live') return p > 0.9 ? 0.8 : 0;
+    // a starting-gun salute over the line as the fleet sets off, a salute as the leaders cross and a long finale at egress
+    if (ev.phase === 'live') return p > 0.9 ? 0.8 : p < 0.05 ? 0.5 : 0;
     return ev.phase === 'egress' && p < 0.7 ? 1 : 0;
   }
   if (ev.kind === 'drone_show') {
@@ -1021,8 +1022,15 @@ export const REGATTA_MAX_HEEL = 0.35;
 /** Race progress at which the winner crosses the line; the others cross between `REGATTA_RIVAL_FIRST` and 1. */
 const REGATTA_WINNER_FINISH = 0.86;
 const REGATTA_RIVAL_FIRST = 0.9;
-/** Sideways gap between the boats' lanes (tiles). Boats stay within `lane * fleet / 2` + wobble of the course line. */
-const REGATTA_LANE = 0.06;
+/**
+ * Sideways gap between the boats' lanes (tiles). The first cut packed 8 boats 0.06 apart, which is narrower than one hull
+ * (about 0.12 tile at the shared sail mesh's scale), so the whole fleet read as one coloured clump on the line; 0.16 puts the
+ * fleet on a visible start line about 1.1 tiles wide. Boats stay within `REGATTA_MAX_OFFSET` of the course line.
+ */
+const REGATTA_LANE = 0.16;
+const REGATTA_WOBBLE = 0.04;
+/** Farthest a racing boat sits from the course polyline (tiles): half the start line plus the wobble. */
+export const REGATTA_MAX_OFFSET = (REGATTA_LANE * (REGATTA_FLEET - 1)) / 2 + REGATTA_WOBBLE;
 
 export interface RegattaPose {
   x: number;
@@ -1103,11 +1111,13 @@ export function regattaBoatPoseOn(loop: Polyline, boat: number, progress: number
   const lap = regattaLap(b, progress, winner);
   const dist = lap * loop.length;
   polylineAt(loop, dist, hdA);
-  const lane = (b - (n - 1) / 2) * REGATTA_LANE + 0.04 * Math.sin(progress * 20 + b * 2.3);
-  out.x = hdA.x - hdA.hz * lane;
-  out.z = hdA.z + hdA.hx * lane;
+  // (the wobble eases in over the first 5% of the race so the fleet sits in an orderly line at the start)
+  const lane = (b - (n - 1) / 2) * REGATTA_LANE + REGATTA_WOBBLE * Math.sin(progress * 20 + b * 2.3) * clamp01(progress * 20);
   // the bow swings round a mark over a few tiles instead of snapping a quarter turn
   smoothHeading(loop, dist, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, hdD);
+  // the lane offset follows the same eased heading, so a wide fleet does not jump sideways at a buoy
+  out.x = hdA.x - hdD.hz * lane;
+  out.z = hdA.z + hdD.hx * lane;
   out.heading = Math.atan2(hdD.hx, hdD.hz);
   // heel: close-hauled lean, a surge with the gusts, and more when the boat is turning; a boat at rest barely leans
   smoothHeading(loop, dist - 0.6, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, hdB);
@@ -1116,6 +1126,28 @@ export function regattaBoatPoseOn(loop: Polyline, boat: number, progress: number
   const racing = lap > 0.001 && lap < 0.999 ? 1 : 0.25;
   const heel = (0.16 + 0.07 * Math.sin(progress * 37 + b * 1.7) + Math.max(-0.12, Math.min(0.12, turn * 0.25))) * racing;
   out.heel = Math.max(-REGATTA_MAX_HEEL, Math.min(REGATTA_MAX_HEEL, heel));
+  return out;
+}
+
+/** The start / finish gate: the centre of the line (`course[0]`) and the unit axis across it (the way the lanes are spread). */
+export interface RegattaGate {
+  x: number;
+  z: number;
+  /** Unit vector across the line; boat lane `l` sits at `centre + axis * l`. */
+  ax: number;
+  az: number;
+}
+
+const gateHead = { hx: 0, hz: 1 };
+
+/** Where the gate stands for a loop: on `course[0]`, square to the first leg (the same eased heading the boats use at the line). */
+export function regattaGateOn(loop: Polyline, out: RegattaGate): RegattaGate {
+  polylineAt(loop, 0, hdA);
+  smoothHeading(loop, 0, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, gateHead);
+  out.x = hdA.x;
+  out.z = hdA.z;
+  out.ax = -gateHead.hz;
+  out.az = gateHead.hx;
   return out;
 }
 
@@ -1143,6 +1175,24 @@ export const DRONE_MIN_CLEARANCE = 0.9;
 export const DRONE_NIGHT_MIN = 0.3;
 /** Seconds a formation takes to melt into the next at the start of its slot. */
 const DRONE_MORPH_SEC = 1;
+/**
+ * Point sizes (view-space half extent, world units) of one drone: a hot core and a soft halo. The first cut drew 0.034 / 0.1,
+ * which is a 2 px dot at the default zoom, so neighbouring drones ran together into dashes; 0.05 / 0.15 keeps each light
+ * readable (and the formations below are spread wider so neighbours stay a few pixels apart).
+ */
+export const DRONE_CORE_SIZE = 0.05;
+export const DRONE_HALO_SIZE = 0.15;
+/**
+ * How much of a taller neighbour's roof the whole show rises to. A downtown landmark is ringed by towers, and clearing the
+ * tallest one within 4 tiles by its full height hung the show a tower above the landmark, out of the top of the screen at
+ * the zoom a player uses. Half the excess keeps the lowest lights near the neighbouring roofs while the show stays framed.
+ */
+export const DRONE_NEIGHBOUR_ROOF_WEIGHT = 0.5;
+
+/** Roof height the show is flown over: the landmark's own roof, lifted by `DRONE_NEIGHBOUR_ROOF_WEIGHT` of any taller roof nearby. */
+export function droneRoofHeight(ownTop: number, nearbyTop: number): number {
+  return ownTop + DRONE_NEIGHBOUR_ROOF_WEIGHT * Math.max(0, nearbyTop - ownTop);
+}
 
 export interface DronePoint {
   /** Tile-plane position (same space as the anchor). */
@@ -1215,7 +1265,6 @@ for (const s of SHIP) {
   SHIP_CUM.push(shipTotal);
 }
 
-const NAME_GLYPHS = 10;
 /** Angular speed of one turn per full show cycle (4 formations x 6 s): every drone motion is a whole multiple of it, so the show repeats exactly every 24 s. */
 const W24 = (Math.PI * 2) / 24;
 
@@ -1232,7 +1281,8 @@ function lerpColour(a: number, b: number, k: number): number {
 
 const RING_COLOURS = [0x5ee1ff, 0xffffff, 0xb18cff] as const;
 const HEART_COLOURS = [0xff4f8b, 0xff9ac1] as const;
-const ARC_COLOURS = [0xffd166, 0xffffff] as const;
+const ARCH_COLOURS = [0xff5a7a, 0xffb347, 0x5ee1ff, 0xb18cff] as const;
+const ARCH_BANDS = 4;
 
 /** One drone of one formation at time `t`. Writes plane coordinates `(h, v)` and a colour into `out`. */
 function formationPoint(form: number, t: number, index: number, count: number, out: { h: number; v: number; ang: number; ring: boolean; colour: number }): void {
@@ -1243,9 +1293,13 @@ function formationPoint(form: number, t: number, index: number, count: number, o
   switch (form) {
     case 0: {
       // ring: two concentric halos turning slowly
+      // (each ring gets its own evenly spaced half of the fleet: the first cut ran both rings round twice, which put every
+      // drone on top of another one, so only half the lights were ever visible)
       const outer = index % 2 === 0;
-      const a = u * Math.PI * 2 * 2 + t * W24;
-      const r = outer ? 3.0 : 2.2;
+      const per = Math.max(1, Math.ceil(count / 2));
+      const k = Math.floor(index / 2);
+      const a = (k + (outer ? 0.25 : 0.75)) / per * Math.PI * 2 * (outer ? 1 : -1) + t * W24 * (outer ? 1 : 2);
+      const r = outer ? 3.4 : 2.4;
       out.ring = true;
       out.ang = a;
       out.h = Math.cos(a) * r;
@@ -1261,38 +1315,63 @@ function formationPoint(form: number, t: number, index: number, count: number, o
       const s = SHIP[i];
       const segLen = Math.hypot(s.h1 - s.h0, s.v1 - s.v0);
       const k = clamp01(1 - (SHIP_CUM[i] - d) / Math.max(1e-6, segLen));
-      out.h = lerp(s.h0, s.h1, k) + jitter;
+      out.h = lerp(s.h0, s.h1, k) * 1.3 + jitter;
       out.v = 1.0 + lerp(s.v0, s.v1, k) + 0.04 * Math.sin(t * W24 * 5 + 0.9 * (lerp(s.h0, s.h1, k)));
       out.colour = s.colour;
       return;
     }
     case 2: {
       // heart, beating
-      const a = u * Math.PI * 2;
+      // evenly spaced along the outline (the raw curve parameter bunches the drones up at the top notch)
       const pulse = 1 + 0.05 * Math.sin(t * W24 * 12);
-      const hx = 16 * Math.sin(a) ** 3;
-      const hy = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
-      out.h = 0.13 * hx * pulse;
-      out.v = 3.2 + 0.13 * hy * pulse;
+      heartAtArc(index / Math.max(1, count)); // drone 0 sits in the top notch, so no two drones straddle its sharp cusp
+      out.h = 0.16 * heartPt.x * pulse;
+      out.v = 3.2 + 0.13 * heartPt.y * pulse;
       out.colour = HEART_COLOURS[index % HEART_COLOURS.length];
       return;
     }
     default: {
-      // city-name arc: a banner of letter-sized clusters along an arc, three drones deep
-      const g = Math.min(NAME_GLYPHS - 1, Math.floor(u * NAME_GLYPHS));
-      const local = u * NAME_GLYPHS - g; // 0..1 inside the glyph
-      const a0 = Math.PI * 0.85;
-      const a1 = Math.PI * 0.15;
-      const stroke = (g + 0.12 + local * 0.7) / NAME_GLYPHS;
-      const a = lerp(a0, a1, clamp01(stroke));
-      const row = index % 3;
-      const r = 3.4 + (row - 1) * 0.3;
-      out.h = Math.cos(a) * r;
-      out.v = 0.9 + Math.sin(a) * r + 0.05 * Math.sin(t * W24 * 8 + g);
-      out.colour = ARC_COLOURS[(g + row) % ARC_COLOURS.length];
+      // the closing banner: a rainbow-coloured arch of four concentric arcs. (Earlier this was ten letter-sized clusters
+      // along one arc; at city zoom the clusters read as short dashes, not as a name, so it is now a continuous festive arch.)
+      const band = index % ARCH_BANDS;
+      const k = Math.floor(index / ARCH_BANDS);
+      const per = Math.max(1, Math.ceil(count / ARCH_BANDS));
+      const a = lerp(Math.PI * 0.97, Math.PI * 0.03, (k + 0.5) / per);
+      const r = 2.5 + band * 0.4;
+      out.h = Math.cos(a) * r * 1.4;
+      out.v = 0.9 + Math.sin(a) * r + 0.04 * Math.sin(t * W24 * 8 + k * 0.6);
+      out.colour = ARCH_COLOURS[band % ARCH_COLOURS.length];
       return;
     }
   }
+}
+
+const HEART_STEPS = 720;
+const HEART_X = new Float64Array(HEART_STEPS + 1);
+const HEART_Y = new Float64Array(HEART_STEPS + 1);
+const HEART_S = new Float64Array(HEART_STEPS + 1);
+for (let i = 0; i <= HEART_STEPS; i++) {
+  const a = (i / HEART_STEPS) * Math.PI * 2;
+  HEART_X[i] = 16 * Math.sin(a) ** 3;
+  HEART_Y[i] = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+  HEART_S[i] = i === 0 ? 0 : HEART_S[i - 1] + Math.hypot(HEART_X[i] - HEART_X[i - 1], HEART_Y[i] - HEART_Y[i - 1]);
+}
+const heartPt = { x: 0, y: 0 };
+
+/** The heart outline's point at fraction `u` (0..1) of its length. */
+function heartAtArc(u: number): void {
+  const target = clamp01(u) * HEART_S[HEART_STEPS];
+  let lo = 0;
+  let hi = HEART_STEPS;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (HEART_S[mid] < target) lo = mid;
+    else hi = mid;
+  }
+  const span = Math.max(1e-9, HEART_S[hi] - HEART_S[lo]);
+  const k = (target - HEART_S[lo]) / span;
+  heartPt.x = lerp(HEART_X[lo], HEART_X[hi], k);
+  heartPt.y = lerp(HEART_Y[lo], HEART_Y[hi], k);
 }
 
 const fpA = { h: 0, v: 0, ang: 0, ring: false, colour: 0 };

@@ -13,6 +13,7 @@ import { EVENT_FX_CFG, EventFx } from '../render3d/dynamic/eventFx.ts';
 import {
   DONE_FADE_SEC,
   DRONE_COUNT,
+  DRONE_CORE_SIZE,
   DRONE_FORMATIONS,
   DRONE_FORMATION_SEC,
   DRONE_MAX_RANGE,
@@ -22,11 +23,14 @@ import {
   FIREWORK_SLOTS,
   REGATTA_FLEET,
   REGATTA_MAX_HEEL,
+  REGATTA_MAX_OFFSET,
   burstFor,
   crowdProfile,
   droneAscent,
   droneFormationAt,
   droneFormationIndex,
+  droneRoofHeight,
+  regattaGateOn,
   droneShowStrength,
   findBayFireworkPoint,
   fireworkLevel,
@@ -166,10 +170,29 @@ describe('regatta poses (pure)', () => {
       for (let b = 0; b < REGATTA_FLEET; b++) {
         const start = regattaBoatPose(COURSE, b, 0, winner);
         const end = regattaBoatPose(COURSE, b, 1, winner);
-        expect(Math.hypot(start.x - c0.x, start.z - c0.z)).toBeLessThanOrEqual(0.3);
-        expect(Math.hypot(end.x - c0.x, end.z - c0.z)).toBeLessThanOrEqual(0.3);
+        // the fleet is spread across a start line (lanes 0.16 apart, widened from 0.06 so the boats no longer overlap)
+        expect(Math.hypot(start.x - c0.x, start.z - c0.z)).toBeLessThanOrEqual(REGATTA_MAX_OFFSET + 0.01);
+        expect(Math.hypot(end.x - c0.x, end.z - c0.z)).toBeLessThanOrEqual(REGATTA_MAX_OFFSET + 0.01);
       }
     }
+  });
+
+  it('the fleet is spread along a start line that the gate spans: no two hulls overlap and the posts stand outside the boats', () => {
+    const loop = regattaLoop(COURSE);
+    const gate = regattaGateOn(loop, { x: 0, z: 0, ax: 0, az: 0 });
+    expect(Math.hypot(gate.ax, gate.az)).toBeCloseTo(1, 6);
+    expect(gate.x).toBeCloseTo(COURSE[0].x + 0.5, 6);
+    const starts = Array.from({ length: REGATTA_FLEET }, (_, b) => regattaBoatPose(COURSE, b, 0, 3));
+    let closest = Infinity;
+    let widest = 0;
+    for (let i = 0; i < starts.length; i++) {
+      // sits on the line across the course, not along it
+      widest = Math.max(widest, Math.abs((starts[i].x - gate.x) * gate.ax + (starts[i].z - gate.z) * gate.az));
+      expect(Math.abs((starts[i].x - gate.x) * -gate.az + (starts[i].z - gate.z) * gate.ax)).toBeLessThan(0.05);
+      for (let j = i + 1; j < starts.length; j++) closest = Math.min(closest, Math.hypot(starts[i].x - starts[j].x, starts[i].z - starts[j].z));
+    }
+    expect(closest).toBeGreaterThan(0.12); // a hull is about 0.12 tile wide at the sail mesh's scale
+    expect(widest).toBeLessThanOrEqual(REGATTA_MAX_OFFSET + 0.01);
   });
 
   it('the winner is first at progress 1: it crosses the line before everyone else and is home while the rest are still racing', () => {
@@ -205,13 +228,13 @@ describe('regatta poses (pure)', () => {
     }
   });
 
-  it('poses are on the course polyline +- 0.3 tile', () => {
+  it('poses are on the course polyline within the fleet\'s half-width (REGATTA_MAX_OFFSET)', () => {
     const loop = regattaLoop(COURSE);
     for (const winner of [0, 5]) {
       for (let b = 0; b < REGATTA_FLEET; b++) {
         for (const p of PROGRESS_GRID) {
           const pose = regattaBoatPose(COURSE, b, p, winner);
-          expect(distToPolyline(loop, pose.x, pose.z)).toBeLessThanOrEqual(0.3);
+          expect(distToPolyline(loop, pose.x, pose.z)).toBeLessThanOrEqual(REGATTA_MAX_OFFSET + 0.01);
         }
       }
     }
@@ -358,7 +381,7 @@ describe('regatta in the renderer', () => {
     for (let i = 0; i < sail.count; i++) {
       sail.getMatrixAt(i, m);
       p.setFromMatrixPosition(m);
-      if (distToPolyline(loop, p.x, p.z) <= 0.3) onCourse++;
+      if (distToPolyline(loop, p.x, p.z) <= REGATTA_MAX_OFFSET + 0.01) onCourse++;
     }
     expect(onCourse).toBeGreaterThanOrEqual(REGATTA_FLEET);
     fx.dispose();
@@ -416,7 +439,7 @@ describe('regatta in the renderer', () => {
       world.events = [cityEvent({ id: 26, phase, phaseProgress: 1, course: COURSE, winner: 4 })];
       fx.update(world, mesh, 6, 0.5, 106, 104, 40, emitter);
       fleet.update(world.tiles, 6, 106, 104, 40, emitter, 'Winter');
-      const near = sailPositions().filter((p) => Math.hypot(p.x - c0.x, p.z - c0.z) <= 0.3);
+      const near = sailPositions().filter((p) => Math.hypot(p.x - c0.x, p.z - c0.z) <= REGATTA_MAX_OFFSET + 0.01);
       expect(near.length).toBe(REGATTA_FLEET);
     }
     fx.dispose();
@@ -600,6 +623,23 @@ describe('drone formations (pure)', () => {
     expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(0.5);
   });
 
+  it('every formation keeps its lights apart: no two drones coincide and nearly all sit a point sprite apart, so they read as dots, not dashes', () => {
+    const pts: DronePoint[] = Array.from({ length: DRONE_COUNT }, () => ({ x: 0, y: 0, z: 0, colour: 0 }));
+    for (const t of [3, 9, 15, 21]) {
+      for (let i = 0; i < DRONE_COUNT; i++) droneFormationAt(t, i, DRONE_COUNT, anchor, pts[i]);
+      let closest = Infinity;
+      let crowded = 0;
+      for (let i = 0; i < DRONE_COUNT; i++) {
+        let near = Infinity;
+        for (let j = 0; j < DRONE_COUNT; j++) if (j !== i) near = Math.min(near, Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y, pts[i].z - pts[j].z));
+        closest = Math.min(closest, near);
+        if (near < DRONE_CORE_SIZE) crowded++;
+      }
+      expect(closest).toBeGreaterThan(0.01); // (the heart's sharp top notch brings its two neighbouring drones closest)
+      expect(crowded).toBeLessThanOrEqual(DRONE_COUNT * 0.05);
+    }
+  });
+
   it('is deterministic and never touches Math.random', () => {
     const rnd = vi.spyOn(Math, 'random');
     try {
@@ -657,7 +697,7 @@ describe('drone show in the renderer', () => {
     const out: Array<{ x: number; y: number; z: number }> = [];
     for (let i = 0; i < s.n; i++) {
       const q = s.at(i);
-      if (q.kind === 1 && Math.abs(q.sx - 0.034) < 1e-4) out.push(q);
+      if (q.kind === 1 && Math.abs(q.sx - DRONE_CORE_SIZE) < 1e-4) out.push(q);
     }
     return out;
   };
@@ -703,10 +743,15 @@ describe('drone show in the renderer', () => {
     const alone = run();
     expect(alone).toBeGreaterThanOrEqual(3 + DRONE_MIN_CLEARANCE - 1e-3);
     expect(alone).toBeLessThan(5.5);
-    // a taller roof 3.5 tiles away: every drone now clears that one instead (this fails if only the landmark is measured)
+    // a taller roof 3.5 tiles away: the whole show now rises part of the way to it (`droneRoofHeight`: half the excess, so a
+    // downtown landmark's show is not flown a whole tower above it and out of frame). This fails if only the landmark is
+    // measured, or if the neighbour is ignored.
     tower(144.5, 121, 6.5);
     const withNeighbour = run();
-    expect(withNeighbour).toBeGreaterThanOrEqual(6.5 + DRONE_MIN_CLEARANCE - 1e-3);
+    expect(withNeighbour).toBeGreaterThanOrEqual(droneRoofHeight(3, 6.5) + DRONE_MIN_CLEARANCE - 1e-3);
+    expect(withNeighbour).toBeGreaterThan(alone + 1);
+    expect(droneRoofHeight(3, 6.5)).toBeLessThan(6.5);
+    expect(droneRoofHeight(3, 2)).toBe(3);
     world.events = [];
   });
 
