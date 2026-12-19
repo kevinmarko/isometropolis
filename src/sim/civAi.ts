@@ -7616,10 +7616,14 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
               (u) =>
                 u.civId === civ.id &&
                 u.role === 'freight_truck' &&
-                u.homeX === src.road.x &&
-                u.homeY === src.road.y &&
-                u.railDestX === dst.road.x &&
-                u.railDestY === dst.road.y
+                ((u.homeX === src.road.x &&
+                  u.homeY === src.road.y &&
+                  u.railDestX === dst.road.x &&
+                  u.railDestY === dst.road.y) ||
+                  (u.homeX === dst.road.x &&
+                    u.homeY === dst.road.y &&
+                    u.railDestX === src.road.x &&
+                    u.railDestY === src.road.y))
             );
             if (dup) continue;
             const chain = dst.chain;

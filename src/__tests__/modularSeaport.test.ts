@@ -268,4 +268,43 @@ describe('Modular Seaports & Container Terminals', () => {
     expect(getMultiTileSize(w.tiles[23][24])).toEqual({ w: 2, h: 1 });
     expect(getMultiTileSize(w.tiles[21][22])).toEqual({ w: 2, h: 2 });
   });
+
+  it('keeps modular complex active on secondary operating quay and renders Cruise Pier Terminal inspector', () => {
+    const w = makeShoreWorld();
+    const civ = w.getChosenCiv()!;
+    w.activeDecreeRotation = 0;
+    w.applyToolToTiles('civ_cargo_quay', [{ x: 18, y: 23 }]);
+    w.applyToolToTiles('civ_cargo_quay', [{ x: 20, y: 23 }]);
+    for (let dx = 0; dx < 2; dx++) {
+      w.tiles[23][18 + dx].powered = false;
+      w.tiles[23][18 + dx].buildProgress = 100;
+      w.tiles[23][20 + dx].powered = true;
+      w.tiles[23][20 + dx].buildProgress = 100;
+    }
+
+    const complexes = collectSeaportComplexes(w.tiles, civ.id, ownedTilesOf(w, civ.id));
+    expect(complexes).toHaveLength(1);
+    expect(complexes[0].kind).toBe('modular');
+    expect(complexes[0].tier).toBeGreaterThanOrEqual(1);
+    expect(complexes[0].powered).toBe(true);
+    expect(complexes[0].quayOk).toBe(true);
+
+    // Standalone cruise pier inspector
+    const cw = makeShoreWorld();
+    const cciv = cw.getChosenCiv()!;
+    cw.activeDecreeRotation = 0;
+    cw.applyToolToTiles('civ_cruise_pier', [{ x: 24, y: 23 }]);
+    cw.tiles[23][24].powered = true;
+    cw.tiles[23][24].buildProgress = 100;
+    cw.tiles[23][25].powered = true;
+    cw.tiles[23][25].buildProgress = 100;
+    const cruiseComplexes = collectSeaportComplexes(cw.tiles, cciv.id, ownedTilesOf(cw, cciv.id));
+    expect(cruiseComplexes).toHaveLength(1);
+    expect(cruiseComplexes[0].kind).toBe('cruise_pier');
+    const html = seaportInspectorHtml(cw.tiles, cw.tiles[23][24]);
+    expect(html).toContain('Cruise Pier Terminal');
+    expect(html).toContain('Tourism Pier');
+    expect(html).not.toContain('Gantry Cranes');
+    expect(html).not.toContain('Cargo Quays');
+  });
 });

@@ -114,6 +114,9 @@ export function computeFloodDamHydroMw(tiles: Tile[][], t: Tile): number {
   return 8;
 }
 
+let wtNetworkGen = 0;
+let wtNetworkVisited = new Uint32Array(0);
+
 /** Discovers connected `water_taxi_stop` landings (plus nearby waterfront `quay`/`ferry_terminal` piers). */
 export function findWaterTaxiNetwork(
   tiles: Tile[][],
@@ -171,18 +174,26 @@ export function findWaterTaxiNetwork(
 
   const visitedStop = new Set<WaterTaxiLanding>();
   const clusters: WaterTaxiLanding[][] = [];
-  const waterVisited = new Uint8Array(w * h);
+  const total = w * h;
+  if (wtNetworkVisited.length < total) wtNetworkVisited = new Uint32Array(total);
+  const queue: number[] = [];
 
   for (const seed of stops) {
     if (visitedStop.has(seed)) continue;
+    wtNetworkGen++;
+    if (wtNetworkGen === 0xffffffff) {
+      wtNetworkVisited.fill(0);
+      wtNetworkGen = 1;
+    }
+    const gen = wtNetworkGen;
     const cluster: WaterTaxiLanding[] = [];
-    const queue: number[] = [seed.waterCoord.y * w + seed.waterCoord.x];
-    const seenWaterKeys: number[] = [];
-    waterVisited[queue[0]] = 1;
-    seenWaterKeys.push(queue[0]);
+    queue.length = 0;
+    const startIdx = seed.waterCoord.y * w + seed.waterCoord.x;
+    wtNetworkVisited[startIdx] = gen;
+    queue.push(startIdx);
 
     let head = 0;
-    while (head < queue.length && queue.length < 900) {
+    while (head < queue.length && queue.length < 2400) {
       const idx = queue[head++];
       const attached = stopByWaterKey.get(idx);
       if (attached) {
@@ -205,16 +216,14 @@ export function findWaterTaxiNetwork(
         const ny = cy + dy;
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
         const nIdx = ny * w + nx;
-        if (waterVisited[nIdx]) continue;
+        if (wtNetworkVisited[nIdx] === gen) continue;
         if (isWaterTaxiNavigable(tiles[ny]?.[nx])) {
-          waterVisited[nIdx] = 1;
-          seenWaterKeys.push(nIdx);
+          wtNetworkVisited[nIdx] = gen;
           queue.push(nIdx);
         }
       }
     }
 
-    for (const k of seenWaterKeys) waterVisited[k] = 0;
     if (cluster.length >= 2) {
       cluster.sort((a, b) => a.y - b.y || a.x - b.x);
       clusters.push(cluster);

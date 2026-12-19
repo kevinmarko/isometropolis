@@ -178,6 +178,11 @@ export function getPortImportTariffPerTick(civ: Pick<Civilization, 'portImports'
   return Number(total.toFixed(2));
 }
 
+export function canAffordPortImports(civ: Pick<Civilization, 'portImports'> & Partial<Pick<Civilization, 'gold'>>): boolean {
+  const tariff = getPortImportTariffPerTick(civ);
+  return tariff <= 0 || (civ.gold ?? Infinity) >= tariff;
+}
+
 export function setPortImportEnabled(
   civ: Civilization,
   channel: PortImportChannel,

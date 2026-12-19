@@ -1557,7 +1557,9 @@ export class KineticInfra3D {
   private drawbridges: CachedDrawbridgeLeafTile[] = [];
   private fountains: CachedFountain[] = [];
   private floodDams: CachedFloodDam[] = [];
-  private floodGateClosed = 0;
+  private readonly floodGateClosedByKey = new Map<number, number>();
+  private readonly _berthedX = new Float32Array(32);
+  private readonly _berthedY = new Float32Array(32);
 
   /** Smooth persistent rotor angles keyed by `ty * MAP_SIZE + tx` (prevents jumps on wind gusts). */
   private readonly turbineAngle = new Map<number, number>();
@@ -1753,6 +1755,7 @@ export class KineticInfra3D {
 
   public invalidate(): void {
     this.rescanGate.invalidate();
+    this.floodGateClosedByKey.clear();
   }
 
   public getActiveCounts(): KineticActiveCounts {
@@ -2471,84 +2474,87 @@ export class KineticInfra3D {
       }
 
       // 2A-mod. Modular Seaport Ship-to-Shore Gantry Cranes (accelerated loading when cargo_ship berths)
-      const berthedShips: Array<{ x: number; y: number }> = [];
-      for (let ui = 0; ui < state.units.length; ui++) {
-        const u = state.units[ui];
-        if (u.role === 'cargo_ship' && u.hp > 0 && (u.berthTimer ?? 0) > 0) {
-          berthedShips.push({ x: u.x, y: u.y });
-        }
-      }
-      for (let i = 0; i < this.modularGantryCranes.length; i++) {
-        const cr = this.modularGantryCranes[i];
-        const fr = cr.frame;
-        const dx = fr.cx - targetX;
-        const dz = fr.cz - targetZ;
-        if (dx * dx + dz * dz > cull2) continue;
-
-        const t = tiles[cr.ty]?.[cr.tx];
-        if (!t || t.structure !== 'gantry_crane') continue;
-        const inactive = isTileBoarded(t) || Boolean(t.blockaded) || isTileUnpowered(t);
-        let shipBerthedNear = false;
-        for (let bi = 0; bi < berthedShips.length; bi++) {
-          const bs = berthedShips[bi];
-          if (Math.hypot(bs.x - (cr.tx + 0.5), bs.y - (cr.ty + 0.5)) <= 3.5) {
-            shipBerthedNear = true;
-            break;
+      if (this.modularGantryCranes.length > 0) {
+        let berthedCount = 0;
+        for (let ui = 0; ui < state.units.length && berthedCount < this._berthedX.length; ui++) {
+          const u = state.units[ui];
+          if (u.role === 'cargo_ship' && u.hp > 0 && (u.berthTimer ?? 0) > 0) {
+            this._berthedX[berthedCount] = u.x;
+            this._berthedY[berthedCount] = u.y;
+            berthedCount++;
           }
         }
-        const trolleyTopY = 0.62;
-        const trolleyBotY = 0.585;
-        const vBerth = 0.78;
-        const vQuay = -0.32;
-        const periodSec = shipBerthedNear ? 8.5 : 15.0;
-        const cycleTime = safeTime / periodSec + cr.phase0;
-        const cycleIdx = Math.floor(cycleTime);
+        for (let i = 0; i < this.modularGantryCranes.length; i++) {
+          const cr = this.modularGantryCranes[i];
+          const fr = cr.frame;
+          const dx = fr.cx - targetX;
+          const dz = fr.cz - targetZ;
+          if (dx * dx + dz * dz > cull2) continue;
 
-        let vPos: number;
-        let spreaderY: number;
-        let hasContainer: boolean;
-        let sway: number;
-        if (inactive) {
-          vPos = 0.12;
-          spreaderY = 0.42;
-          hasContainer = false;
-          sway = 0;
-        } else {
-          const ev = evaluateGantryCycle(this._gantry, cycleTime, vBerth, vQuay, 0.44, 0.06, 0.085);
-          vPos = ev.v;
-          spreaderY = ev.spreaderY;
-          hasContainer = ev.hasContainer;
-          sway = ev.sway;
-        }
+          const t = tiles[cr.ty]?.[cr.tx];
+          if (!t || t.structure !== 'gantry_crane') continue;
+          const inactive = isTileBoarded(t) || Boolean(t.blockaded) || isTileUnpowered(t);
+          let shipBerthedNear = false;
+          for (let bi = 0; bi < berthedCount; bi++) {
+            if (Math.hypot(this._berthedX[bi] - (cr.tx + 0.5), this._berthedY[bi] - (cr.ty + 0.5)) <= 3.5) {
+              shipBerthedNear = true;
+              break;
+            }
+          }
+          const trolleyTopY = 0.62;
+          const trolleyBotY = 0.585;
+          const vBerth = 0.78;
+          const vQuay = -0.32;
+          const periodSec = shipBerthedNear ? 8.5 : 15.0;
+          const cycleTime = safeTime / periodSec + cr.phase0;
+          const cycleIdx = Math.floor(cycleTime);
 
-        this.toWorld(fr, cr.cu, trolleyTopY, vPos);
-        const txW = this._wx, tyW = this._wy, tzW = this._wz;
-        this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, txW, tyW, tzW, 0.74, 0.85, 0.74);
-        this.emitInstance(this.gantryTrolleyPool, this._mat, !inactive, '#e05b28');
+          let vPos: number;
+          let spreaderY: number;
+          let hasContainer: boolean;
+          let sway: number;
+          if (inactive) {
+            vPos = 0.12;
+            spreaderY = 0.42;
+            hasContainer = false;
+            sway = 0;
+          } else {
+            const ev = evaluateGantryCycle(this._gantry, cycleTime, vBerth, vQuay, 0.44, 0.06, 0.085);
+            vPos = ev.v;
+            spreaderY = ev.spreaderY;
+            hasContainer = ev.hasContainer;
+            sway = ev.sway;
+          }
 
-        if (!inactive && nightFactor > 0.2 && emitter) {
-          emitter.emitLight(txW, tyW - 0.045, tzW, 1.0, 0.84, 0.56, shipBerthedNear ? 0.2 : 0.12);
-        }
+          this.toWorld(fr, cr.cu, trolleyTopY, vPos);
+          const txW = this._wx, tyW = this._wy, tzW = this._wz;
+          this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, txW, tyW, tzW, 0.74, 0.85, 0.74);
+          this.emitInstance(this.gantryTrolleyPool, this._mat, !inactive, '#e05b28');
 
-        const swayV = vPos + sway;
-        const cableTopY = fr.y0 + trolleyBotY;
-        const cableBotY = fr.y0 + spreaderY + 0.018;
-        this.toWorld(fr, cr.cu - 0.02, 0, swayV);
-        const cLx = this._wx, cLz = this._wz;
-        this.toWorld(fr, cr.cu + 0.02, 0, swayV);
-        const cRx = this._wx, cRz = this._wz;
-        this.emitCable(cLx, cableBotY, cableTopY, cLz);
-        this.emitCable(cRx, cableBotY, cableTopY, cRz);
+          if (!inactive && nightFactor > 0.2 && emitter) {
+            emitter.emitLight(txW, tyW - 0.045, tzW, 1.0, 0.84, 0.56, shipBerthedNear ? 0.2 : 0.12);
+          }
 
-        this.toWorld(fr, cr.cu, spreaderY, swayV);
-        const sxW = this._wx, syW = this._wy, szW = this._wz;
-        this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, sxW, syW, szW, 0.58, 0.82, 0.78);
-        this.emitInstance(this.craneSpreaderPool, this._mat, !inactive, '#e8b228');
+          const swayV = vPos + sway;
+          const cableTopY = fr.y0 + trolleyBotY;
+          const cableBotY = fr.y0 + spreaderY + 0.018;
+          this.toWorld(fr, cr.cu - 0.02, 0, swayV);
+          const cLx = this._wx, cLz = this._wz;
+          this.toWorld(fr, cr.cu + 0.02, 0, swayV);
+          const cRx = this._wx, cRz = this._wz;
+          this.emitCable(cLx, cableBotY, cableTopY, cLz);
+          this.emitCable(cRx, cableBotY, cableTopY, cRz);
 
-        if (hasContainer) {
-          const colIdx = Math.abs(cycleIdx * 5 + cr.tx * 7 + cr.ty * 11) % CONTAINER_HEX.length;
-          this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, sxW, syW + 0.002, szW, 0.06, 0.056, 0.16);
-          this.emitInstance(this.containerPool, this._mat, !inactive, CONTAINER_HEX[colIdx]);
+          this.toWorld(fr, cr.cu, spreaderY, swayV);
+          const sxW = this._wx, syW = this._wy, szW = this._wz;
+          this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, sxW, syW, szW, 0.58, 0.82, 0.78);
+          this.emitInstance(this.craneSpreaderPool, this._mat, !inactive, '#e8b228');
+
+          if (hasContainer) {
+            const colIdx = Math.abs(cycleIdx * 5 + cr.tx * 7 + cr.ty * 11) % CONTAINER_HEX.length;
+            this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, sxW, syW + 0.002, szW, 0.06, 0.056, 0.16);
+            this.emitInstance(this.containerPool, this._mat, !inactive, CONTAINER_HEX[colIdx]);
+          }
         }
       }
 
@@ -3040,19 +3046,11 @@ export class KineticInfra3D {
       }
     }
 
-    // Storm-closing radial floodgates on Delta Flood Dams
+    // Storm-closing radial floodgates on Delta Flood Dams (per-dam local storm proximity)
     if (cullR > 0 && this.floodDams.length > 0) {
       const cull2 = (cullR + 4) * (cullR + 4);
       const tiles = state.tiles;
-      const stormActive = Boolean(
-        state.weather?.some((w) => (w.type === 'storm' || w.type === 'tornado') && w.duration > 0)
-      );
-      const goal = stormActive ? 1 : 0;
-      if (effDt > 0) {
-        this.floodGateClosed += (goal - this.floodGateClosed) * Math.min(1, effDt * 2.2);
-      } else {
-        this.floodGateClosed = goal;
-      }
+      const weatherList = state.weather;
       for (let i = 0; i < this.floodDams.length; i++) {
         const fd = this.floodDams[i];
         const fr = fd.frame;
@@ -3061,8 +3059,33 @@ export class KineticInfra3D {
         if (dx * dx + dz * dz > cull2) continue;
         const t = tiles[fd.ty]?.[fd.tx];
         if (!t || t.structure !== 'flood_dam') continue;
+        let stormNear = false;
+        if (weatherList) {
+          for (let wi = 0; wi < weatherList.length; wi++) {
+            const w = weatherList[wi];
+            if ((w.type !== 'storm' && w.type !== 'tornado') || w.duration <= 0) continue;
+            if (!Number.isFinite(w.x) || !Number.isFinite(w.y)) {
+              stormNear = true;
+              break;
+            }
+            const r = (w.radius ?? 8) + 14;
+            if (Math.hypot(w.x - fd.tx, w.y - fd.ty) <= r) {
+              stormNear = true;
+              break;
+            }
+          }
+        }
+        const fdKey = fd.ty * MAP_SIZE + fd.tx;
+        const goal = stormNear ? 1 : 0;
+        let closed = this.floodGateClosedByKey.get(fdKey) ?? goal;
+        if (effDt > 0) {
+          closed += (goal - closed) * Math.min(1, effDt * 2.2);
+        } else {
+          closed = goal;
+        }
+        this.floodGateClosedByKey.set(fdKey, closed);
         const baseY = Math.min(fr.y0, WATER_Y - 0.06);
-        const gateY = baseY + 0.14 - this.floodGateClosed * 0.11;
+        const gateY = baseY + 0.14 - closed * 0.11;
         this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, fr.cx, gateY, fr.cz, 1, 1, 1);
         this.emitInstance(this.floodDamGatePool, this._mat, !isTileBoarded(t), undefined);
       }
@@ -3161,6 +3184,7 @@ export class KineticInfra3D {
     this.turbineAngle.clear();
     this.windmillAngle.clear();
     this.drawbridgePhase.clear();
+    this.floodGateClosedByKey.clear();
     this.rescanGate.invalidate();
     this.activeCounts = {
       windTurbines: 0,

@@ -933,6 +933,8 @@ export class WorldState implements WorldContext {
   /** Style & brush size the pedestrian plaza tool places (PLAZA_STYLE_DEFS). */
   public activePlazaStyle: PlazaStyle = 'cobble_plaza';
   public activePlazaBrushSize: 1 | 2 | 3 = 1;
+  /** Architectural style applied to placed canals and footbridges ('venetian' | 'dutch' | 'modern'). */
+  public activeCanalStyle: CanalStyle = 'venetian';
   /** Resort design the casino tool places; 'random' lets each casino roll its own (the old behaviour). */
   public activeCasinoTheme: CasinoTheme | 'random' = 'random';
   public activeMusterRole: MusterRoleChoice = 'auto';
@@ -3014,6 +3016,10 @@ export class WorldState implements WorldContext {
 
   public setPlazaBrushSize(size: 1 | 2 | 3): void {
     this.activePlazaBrushSize = size;
+  }
+
+  public setCanalStyle(style: CanalStyle): void {
+    this.activeCanalStyle = style;
   }
 
   public setCasinoTheme(theme: CasinoTheme | 'random'): void {
@@ -5773,7 +5779,7 @@ export class WorldState implements WorldContext {
       return emptyDetails('');
     }
     if (isRoadStampTool(tool)) {
-      return previewRoadStamp(this, tool, coords, this.activeDecreeRotation).details;
+      return previewRoadStamp(this, tool, coords, this.activeDecreeRotation, opts?.isDrag).details;
     }
     if (
       def.category === 'terraform' ||
@@ -6393,6 +6399,10 @@ export class WorldState implements WorldContext {
         continue;
       }
 
+      if ((st === 'canal' || st === 'canal_footbridge') && t.structure === st) {
+        continue;
+      }
+
       const stDef = STRUCTURE_DEFS[st];
       const isRailTunnel = st === 'rail_track' && t.elevation >= 3;
       const extraTunnelStone = isRailTunnel ? 4 : 0;
@@ -6928,7 +6938,7 @@ export class WorldState implements WorldContext {
       );
     }
     if (st === 'canal_footbridge') {
-      if (t.structure === 'canal_footbridge') return false;
+      if (t.structure === 'canal_footbridge') return (t.canalStyle ?? 'venetian') !== this.activeCanalStyle;
       if (t.structure === 'canal') return true;
       return t.elevation === 0 && t.terrain === 'water' && t.structure === 'none';
     }
@@ -6979,7 +6989,8 @@ export class WorldState implements WorldContext {
     }
     if (needsWaterIntake(st) && !getFixedMultiTileDims(st)) return touchesIntakeWater(this.tiles, t.x, t.y, 1, 1);
     if (st === 'canal') {
-      return t.elevation >= 1 && t.elevation <= 2 && t.structure !== 'canal';
+      if (t.structure === 'canal') return (t.canalStyle ?? 'venetian') !== this.activeCanalStyle;
+      return t.elevation >= 1 && t.elevation <= 2;
     }
     if (st === 'ferry_terminal') {
       if (t.elevation !== 1 || t.structure === 'ferry_terminal') return false;
@@ -7523,7 +7534,7 @@ export class WorldState implements WorldContext {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };
     }
     if (isRoadStampTool(tool)) {
-      return applyRoadStamp(this, tool, coords, this.activeDecreeRotation);
+      return applyRoadStamp(this, tool, coords, this.activeDecreeRotation, opts?.isDrag);
     }
     const scopeCoords = this.collectEditScopeCoords(tool, coords);
     const beforeCap = captureForEdit(this, scopeCoords);
@@ -10131,6 +10142,16 @@ export class WorldState implements WorldContext {
           continue;
         }
 
+        if ((st === 'canal' || st === 'canal_footbridge') && t.structure === st) {
+          if ((t.canalStyle ?? 'venetian') !== this.activeCanalStyle) {
+            t.canalStyle = this.activeCanalStyle;
+            touchedCoords.push({ x: t.x, y: t.y });
+            this.markTileDirty(t.x, t.y);
+            placed++;
+          }
+          continue;
+        }
+
         if (st === 'road' && t.structure === 'road' && getEffectiveRoadStyle(t) === this.activeRoadStyle) {
           if (t.level >= this.roadMaxLevel()) continue;
           const nextLevel = (t.level + 1) as 2 | 3 | 4;
@@ -10437,6 +10458,7 @@ export class WorldState implements WorldContext {
         // Park & Plaza style (classic parks stay undefined; plazas store activePlazaStyle)
         t.parkStyle = st === 'park' && this.activeParkStyle !== 'classic' ? this.activeParkStyle : undefined;
         t.plazaStyle = st === 'pedestrian_street' ? this.activePlazaStyle : undefined;
+        t.canalStyle = st === 'canal' || st === 'canal_footbridge' ? this.activeCanalStyle : undefined;
         t.casinoTheme = st === 'neon_casino' && this.activeCasinoTheme !== 'random' ? this.activeCasinoTheme : undefined;
         const fortMult =
           st === 'wall' || st === 'gate' || st === 'watchtower' || st === 'sea_fort'

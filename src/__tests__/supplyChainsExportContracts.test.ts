@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { buildBuildingsChunk } from '../render3d/buildings3d.ts';
 import type { ChunkBatches, ChunkBuildContext } from '../render3d/chunkTypes.ts';
-import { CHUNK } from '../render3d/coords3d.ts';
+import { CHUNK, WATER_Y } from '../render3d/coords3d.ts';
 import { FreightVehicles3D, buildFreightTruckGeometry } from '../render3d/dynamic/freightVehicles3d.ts';
 import { GeoBatch } from '../render3d/geoKit.ts';
 import { evaluateBusinessEcosystem } from '../sim/businessEcosystem.ts';
+import { stepCivilizationsTick } from '../sim/civAi.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
@@ -236,5 +237,111 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
     expect(html).toContain('data-accept-contract=');
     expect(html).toContain('Steel &amp; Auto');
     fv.dispose();
+  });
+
+  it('prevents duplicate freight spawns on return trip, lifts bridge trucks, gates contracts by chain, and gates unpaid imports', () => {
+    // 1) Duplicate-route check against returning freight truck + 2) bridge height in FreightVehicles3D
+    const w = makeIndustryWorld();
+    const civ = w.getChosenCiv()!;
+    for (const row of w.tiles) {
+      for (const t of row) {
+        if (t.x < 14 || t.x > 30 || t.y < 14 || t.y > 30) {
+          t.structure = 'none';
+          t.zone = 'none';
+          t.multiTileOrigin = null;
+          t.multiTileSize = null;
+        }
+      }
+    }
+    w.units.length = 0;
+    w.tiles[21][18].structure = 'farm';
+    w.tiles[21][18].buildProgress = 100;
+    w.tiles[21][20].structure = 'food_plant';
+    w.tiles[21][20].buildProgress = 100;
+    for (let x = 18; x <= 20; x++) {
+      w.tiles[22][x].structure = x === 19 ? 'bridge' : 'road';
+      w.tiles[22][x].roadDir = 2;
+      w.tiles[22][x].buildProgress = 100;
+      if (x === 19) {
+        w.tiles[22][x].terrain = 'water';
+        w.tiles[22][x].elevation = 0;
+      }
+    }
+
+    w.spawnUnit({
+      role: 'freight_truck',
+      civId: civ.id,
+      x: 19.5,
+      y: 22.5,
+      tx: 18.5,
+      ty: 22.5,
+      state: 'return',
+      homeX: 20,
+      homeY: 22,
+      railDestX: 18,
+      railDestY: 22,
+      cargoChain: 'food',
+      cargoValue: 2,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 120,
+      maxHp: 120,
+      attack: 0,
+      cooldown: 0,
+      era: civ.era,
+      animPhase: 0,
+      stateTimer: 0,
+    });
+    w.totalTicks = 3;
+    stepCivilizationsTick(w);
+    expect(w.units.filter((u) => u.civId === civ.id && u.role === 'freight_truck')).toHaveLength(1);
+
+    const root = new THREE.Group();
+    const fv = new FreightVehicles3D(root);
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion + 1);
+    fv.update(w, 19.5, 22.5, 40, mesh);
+    const foodMesh = root.children[0].children[0] as THREE.InstancedMesh;
+    expect(foodMesh.count).toBe(1);
+    const m = new THREE.Matrix4();
+    foodMesh.getMatrixAt(0, m);
+    expect(m.elements[13]).toBeGreaterThan(WATER_Y + 0.1);
+    fv.dispose();
+
+    // 3) Export contracts require real matching chain structures rather than pop/other chains
+    const { exportContracts } = ensureCivSupplyEconomy(civ);
+    refreshExportContracts(civ, w.totalTicks);
+    const cleanOffer = exportContracts.find((c) => c.chain === 'clean_tech' && c.status === 'available')!;
+    const steelOffer = exportContracts.find((c) => c.chain === 'steel_auto' && c.status === 'available')!;
+    expect(acceptExportContract(civ, cleanOffer.id, w.totalTicks)).toBe(true);
+    expect(acceptExportContract(civ, steelOffer.id, w.totalTicks)).toBe(true);
+    evaluateCitySystems(w);
+    evaluateCitySystems(w);
+    expect(cleanOffer.deliveredUnits).toBe(0);
+    expect(steelOffer.deliveredUnits).toBe(0);
+
+    // 4) Port imports are not credited when civ cannot afford tariff (gold === 0)
+    const iw = makeIndustryWorld();
+    const iciv = iw.getChosenCiv()!;
+    iw.tiles[23][18].structure = 'road';
+    iw.tiles[24][18].structure = 'road';
+    iw.applyToolToTiles('civ_cargo_quay', [{ x: 18, y: 25 }]);
+    iw.applyToolToTiles('civ_steel_mill', [{ x: 18, y: 21 }]);
+    for (const row of iw.tiles) {
+      for (const t of row) {
+        if (t.structure !== 'none') {
+          t.powered = true;
+          t.buildProgress = 100;
+        }
+      }
+    }
+    setPortImportEnabled(iciv, 'ore', true);
+    iciv.gold = 0;
+    const unpaidEco = evaluateBusinessEcosystem(iw.tiles, iciv);
+    expect(unpaidEco.tileBonuses.get(iw.tiles[21][18])?.note ?? '').not.toContain('B2B Linked:');
+
+    iciv.gold = 500;
+    const paidEco = evaluateBusinessEcosystem(iw.tiles, iciv);
+    expect(paidEco.tileBonuses.get(iw.tiles[21][18])?.note).toContain('B2B Linked:');
   });
 });

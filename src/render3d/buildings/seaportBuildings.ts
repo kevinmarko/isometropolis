@@ -160,7 +160,18 @@ export function buildGantryCrane(lot: Lot): void {
 }
 
 export function buildRailTransferYard(lot: Lot): void {
-  const { f, hu, hv, active, wc } = orientToWaterOrLong(lot, false);
+  const base = orientToWaterOrLong(lot, false);
+  let { f, hu, hv } = base;
+  const { active, wc } = base;
+  const rWorld = railWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h);
+  const rLoc = localSides(rWorld, f.rot);
+  // Rotate 90deg when rail spurs connect along v (N/S) instead of u (E/W)
+  if ((rLoc[0] || rLoc[2]) && !rLoc[1] && !rLoc[3]) {
+    const o = orientedFrame(lot, (f.rot + 1) % 4);
+    f = o.f;
+    hu = o.hu;
+    hv = o.hv;
+  }
   const s = f.b.s;
   const m = f.b.m;
   const e = f.b.e;
@@ -175,8 +186,6 @@ export function buildRailTransferYard(lot: Lot): void {
     f.box(m, 0, y + 0.034, rv - 0.04, hu * 1.9, 0.008, 0.014, RAIL_STEEL);
     f.box(m, 0, y + 0.034, rv + 0.04, hu * 1.9, 0.008, 0.014, RAIL_STEEL);
   }
-  // Check if rail touches lot to orient cleanly (still draws full intermodal spurs)
-  void railWorldSides;
 
   // Wide-span Rail-Mounted Gantry (RMG) bridge straddling both tracks + container lane
   const gCol = wc(CRANE_BLUE);
@@ -216,18 +225,20 @@ export function buildContainerYard(lot: Lot): void {
   pad(f, -hu, -hv, hu, hv, wc(APRON), 0, y);
 
   f.rbox(s, -hu + 0.04, -hv + 0.04, hu - 0.04, hv - 0.04, y, 0.018, wc(APRON_DECK));
-  // Stratified 2-to-3-high ISO shipping container stacks
-  for (let row = 0; row < 2; row++) {
-    const cv = row === 0 ? -0.18 : 0.16;
-    for (let col = 0; col < 3; col++) {
-      const cu = -hu * 0.6 + col * (hu * 0.6);
-      const tiers = 1 + ((lot.tx + lot.ty + row * 3 + col) % 3);
-      for (let t = 0; t < tiers; t++) {
-        const colRGB = stratifiedPick(CONTAINER_COLORS, lot.tx + col, lot.ty + row + t, 31 + t);
-        emitIsoContainer(f, cu, y + 0.018 + t * 0.07, cv, 0.34, 0.12, colRGB, wc);
+  // Stratified 2-to-3-high ISO shipping container stacks (near-LOD only; farOnly draws silhouette block)
+  detail(f, () => {
+    for (let row = 0; row < 2; row++) {
+      const cv = row === 0 ? -0.18 : 0.16;
+      for (let col = 0; col < 3; col++) {
+        const cu = -hu * 0.6 + col * (hu * 0.6);
+        const tiers = 1 + ((lot.tx + lot.ty + row * 3 + col) % 3);
+        for (let t = 0; t < tiers; t++) {
+          const colRGB = stratifiedPick(CONTAINER_COLORS, lot.tx + col, lot.ty + row + t, 31 + t);
+          emitIsoContainer(f, cu, y + 0.018 + t * 0.07, cv, 0.34, 0.12, colRGB, wc);
+        }
       }
     }
-  }
+  });
   farOnly(f, () => {
     f.box(s, 0, y + 0.018, 0, hu * 1.5, 0.12, hv * 1.3, wc(CRANE_BLUE));
   });

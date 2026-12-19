@@ -7,11 +7,18 @@
  *  - `clean_tech`: Aerodynamic cyan/white precision clean-tech semi
  */
 import * as THREE from 'three';
+import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import type { WorldState } from '../../sim/engine.ts';
-import type { SupplyChainId, UnitAgent } from '../../types.ts';
+import { MAP_SIZE, type SupplyChainId, type UnitAgent } from '../../types.ts';
 import { ROAD_LIFT, tileBaseY } from '../coords3d.ts';
 import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
+import {
+  type BridgeSpanInfo,
+  getBridgeDeckHeightWithInfo,
+  getBridgeSpanInfo,
+  surfaceRoadYAt,
+} from '../roads/splines.ts';
 import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.ts';
 import { VehicleGeoBuilder } from './models.ts';
 
@@ -108,6 +115,9 @@ export class FreightVehicles3D {
   private readonly pools: Record<SupplyChainId, FreightPool>;
   private readonly allPools: FreightPool[];
   private readonly tracks = new Map<number, Track>();
+  private readonly spans = new Map<number, BridgeSpanInfo>();
+  private lastTilesRef: WorldState['tiles'] | null = null;
+  private lastDirtyVersion = -1;
   private frameStamp = 0;
   private disposed = false;
 
@@ -148,13 +158,17 @@ export class FreightVehicles3D {
 
   public invalidate(): void {
     this.tracks.clear();
+    this.spans.clear();
+    this.lastTilesRef = null;
+    this.lastDirtyVersion = -1;
   }
 
   public update(
     state: WorldState,
     targetX: number,
     targetZ: number,
-    cullR: number
+    cullR: number,
+    mesh?: TerrainMeshCache
   ): void {
     if (this.disposed) return;
 
@@ -166,6 +180,12 @@ export class FreightVehicles3D {
         p.mesh.visible = false;
       }
       return;
+    }
+
+    if (this.lastTilesRef !== state.tiles || this.lastDirtyVersion !== state.renderDirtyVersion) {
+      this.spans.clear();
+      this.lastTilesRef = state.tiles;
+      this.lastDirtyVersion = state.renderDirtyVersion;
     }
 
     const stamp = ++this.frameStamp;
@@ -208,8 +228,25 @@ export class FreightVehicles3D {
       const pool = this.pools[chain];
       if (pool.count >= pool.cap) continue;
 
-      const curTile = tiles[Math.floor(u.y)]?.[Math.floor(u.x)];
-      const surfaceY = curTile ? tileBaseY(curTile) + ROAD_LIFT + (curTile.structure === 'bridge' ? 0.015 : 0) : ROAD_LIFT;
+      const tx = Math.floor(u.x);
+      const ty = Math.floor(u.y);
+      const curTile = tiles[ty]?.[tx];
+      let surfaceY = ROAD_LIFT;
+      if (mesh && curTile) {
+        if (curTile.structure === 'bridge' || curTile.structure === 'drawbridge') {
+          const spanKey = ty * MAP_SIZE + tx;
+          let info = this.spans.get(spanKey);
+          if (!info) {
+            info = getBridgeSpanInfo(tiles, tx, ty);
+            this.spans.set(spanKey, info);
+          }
+          surfaceY = getBridgeDeckHeightWithInfo(mesh, tiles, tx, ty, u.x - tx, u.y - ty, info) + 0.008;
+        } else {
+          surfaceY = surfaceRoadYAt(mesh, tiles, u.x, u.y);
+        }
+      } else if (curTile) {
+        surfaceY = tileBaseY(curTile) + ROAD_LIFT + (curTile.structure === 'bridge' || curTile.structure === 'drawbridge' ? 0.015 : 0);
+      }
       const yaw = Math.atan2(tr.hx, tr.hz);
       this._pos.set(u.x, surfaceY, u.y);
       this._euler.set(0, yaw, 0, 'YXZ');
@@ -240,6 +277,7 @@ export class FreightVehicles3D {
       p.geo.dispose();
     }
     this.tracks.clear();
+    this.spans.clear();
     this.group.removeFromParent();
     this.group.clear();
   }

@@ -3929,6 +3929,9 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .milestone-banner 
 #casino-theme-toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #casino-theme-toolbar button:last-child:nth-child(odd) { grid-column: auto; }
 body.photo-mode .picker-float { display: none; }
+@media (max-width: 1120px) {
+  .picker-float { top: 56px; }
+}
 
 .district-header-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 

@@ -19,7 +19,8 @@ import {
   PORT_IMPORT_CHANNEL_META,
   SUPPLY_CHAINS,
   SUPPLY_CHAIN_ORDER,
-  ensureCivSupplyEconomy,
+  defaultPortImports,
+  defaultProfitLedger,
   type PortImportChannel,
 } from '../sim/exportContracts.ts';
 
@@ -130,7 +131,9 @@ function ecosystemHtml(eco: BusinessEcosystemReport): string {
 }
 
 function contractsAndImportsHtml(civ: Civilization): string {
-  const { portImports, exportContracts, supplyProfits } = ensureCivSupplyEconomy(civ);
+  const portImports = civ.portImports ?? defaultPortImports();
+  const exportContracts = civ.exportContracts ?? [];
+  const supplyProfits = civ.supplyProfits ?? defaultProfitLedger();
   const channels: PortImportChannel[] = ['grain', 'timber', 'ore', 'silicon'];
   const importBtns = channels
     .map((ch) => {
