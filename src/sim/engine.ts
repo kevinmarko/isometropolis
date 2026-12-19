@@ -153,6 +153,10 @@ import {
 } from './roadPlanner.ts';
 import { isNavigableWater } from './maritime.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
+import { canPlaceCleanTech } from './cleanTech/rules.ts';
+import { removeSkybridgesAt, tickSkybridges } from './cleanTech/skybridge.ts';
+import { tickEcoArcologies } from './cleanTech/ecoArcology.ts';
+import { tickAdaptiveReuse } from './cleanTech/adaptiveReuse.ts';
 import {
   DEITY_SWITCH_COOLDOWN_TICKS,
   DEITY_SWITCH_FAITH_COST,
@@ -737,6 +741,14 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'cruise_pier',
   'steel_mill',
   'semiconductor_fab',
+  // [clean-tech-megaprojects] (appended; never reorder)
+  'offshore_wind',
+  'heliostat_tower',
+  'battery_park',
+  'eco_arcology',
+  'loft_apartments',
+  'gallery_loft',
+  'craft_market',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -2899,6 +2911,9 @@ export class WorldState implements WorldContext {
     t.historic = false;
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
     t.vacantSince = undefined; // a bulldozed closed building must not board up whatever is built there next
+    removeSkybridgesAt(this, x, y); // a demolished high-rise takes its skybridges with it (either endpoint)
+    t.skybridgeTo = undefined;
+    t.adaptedFrom = undefined;
     t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical
     t.breached = false;
     t.breachedGate = undefined;
@@ -4986,6 +5001,10 @@ export class WorldState implements WorldContext {
     stepElementsTick(this);
     const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(this);
     stepIncidentsTick(this);
+    // [clean-tech-megaprojects] cheap per-tick upkeep; each scans only its own structures
+    tickSkybridges(this);
+    tickEcoArcologies(this);
+    tickAdaptiveReuse(this);
     // [feat-budget-emergency]
     stepBudgetTick(this);
     // [/feat-budget-emergency]
@@ -5738,6 +5757,10 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_wind_turbine') return 'wind_turbine';
     if (tool === 'civ_solar_farm') return 'solar_farm';
     if (tool === 'civ_nuclear_plant') return 'nuclear_plant';
+    if (tool === 'civ_offshore_wind') return 'offshore_wind';
+    if (tool === 'civ_heliostat_tower') return 'heliostat_tower';
+    if (tool === 'civ_battery_park') return 'battery_park';
+    if (tool === 'civ_eco_arcology') return 'eco_arcology';
     if (tool === 'civ_water_well') return 'water_well';
     if (tool === 'civ_water_pump') return 'water_pump';
     if (tool === 'civ_water_tower') return 'water_tower';
@@ -6677,6 +6700,7 @@ export class WorldState implements WorldContext {
     const chosen = this.getChosenCiv();
     if (!this.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
     if (!getLandmarkUnlockStatus(this, chosen, st).unlocked) return false;
+    if (!canPlaceCleanTech(this, st, ox, oy).ok) return false;
     if (isMegaWonder(st)) {
       const mwGate = getMegaWonderUnlockStatus(
         this,
@@ -11105,6 +11129,11 @@ export class WorldState implements WorldContext {
         health: typeof c.health === 'number' ? c.health : 80,
         residents: typeof c.residents === 'number' ? c.residents : c.population,
         lastPopGrowth: c.lastPopGrowth ?? 0,
+        // Grid storage (clean-tech): old saves have none; a bad value never becomes free or negative energy.
+        gridStorageMwh:
+          typeof c.gridStorageMwh === 'number' && Number.isFinite(c.gridStorageMwh)
+            ? Math.max(0, c.gridStorageMwh)
+            : undefined,
         taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
         milestones:
           c.milestones && typeof c.milestones === 'object'
@@ -11576,6 +11605,8 @@ export class WorldState implements WorldContext {
         if (t.waterContam !== undefined) setExtra('wct', t.waterContam);
         if (t.falloutUntil !== undefined) setExtra('fou', t.falloutUntil);
         if (t.vacantSince !== undefined) setExtra('vs', t.vacantSince);
+        if (t.skybridgeTo !== undefined) setExtra('sb', [t.skybridgeTo.x, t.skybridgeTo.y]);
+        if (t.adaptedFrom !== undefined) setExtra('ar', t.adaptedFrom);
         if (t.crimeRisk !== undefined) setExtra('cr', t.crimeRisk);
         if (t.parkStyle !== undefined) setExtra('pks', t.parkStyle);
         if (t.plazaStyle !== undefined) setExtra('pls', t.plazaStyle);
@@ -11821,6 +11852,10 @@ export class WorldState implements WorldContext {
           if (ex.wct !== undefined) t.waterContam = ex.wct as number;
           if (ex.fou !== undefined) t.falloutUntil = ex.fou as number;
           if (ex.vs !== undefined) t.vacantSince = ex.vs as number;
+          if (Array.isArray(ex.sb) && typeof ex.sb[0] === 'number' && typeof ex.sb[1] === 'number') {
+            t.skybridgeTo = { x: ex.sb[0], y: ex.sb[1] };
+          }
+          if (typeof ex.ar === 'string' && ex.ar in STRUCTURE_DEFS) t.adaptedFrom = ex.ar as StructureType;
           if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
           if (typeof ex.pks === 'string' && ex.pks in PARK_STYLE_DEFS) t.parkStyle = ex.pks as ParkStyle;
           if (typeof ex.pls === 'string' && ex.pls in PLAZA_STYLE_DEFS) t.plazaStyle = ex.pls as PlazaStyle;

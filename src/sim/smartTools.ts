@@ -198,8 +198,17 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'utilities-power',
-        summary: '⚡ Power Generation & Grid (5)',
-        tools: ['civ_gas_plant', 'civ_wind_turbine', 'civ_solar_farm', 'civ_nuclear_plant', 'civ_substation'],
+        summary: '⚡ Power Generation & Grid (8)',
+        tools: [
+          'civ_gas_plant',
+          'civ_wind_turbine',
+          'civ_solar_farm',
+          'civ_nuclear_plant',
+          'civ_offshore_wind',
+          'civ_heliostat_tower',
+          'civ_battery_park',
+          'civ_substation',
+        ],
       },
       {
         id: 'utilities-water-sewage',
@@ -253,6 +262,11 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_titan_foundry',
           'civ_world_tree_sanctum',
         ],
+      },
+      {
+        id: 'civic-late-game-city',
+        summary: '🌆 Late-Game City (3)',
+        tools: ['civ_eco_arcology', 'civ_skybridge', 'civ_adapt_reuse'],
       },
       {
         id: 'civic-defense-garrison',
@@ -512,6 +526,10 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_wind_turbine: 'wind_turbine',
   civ_solar_farm: 'solar_farm',
   civ_nuclear_plant: 'nuclear_plant',
+  civ_offshore_wind: 'offshore_wind',
+  civ_heliostat_tower: 'heliostat_tower',
+  civ_battery_park: 'battery_park',
+  civ_eco_arcology: 'eco_arcology',
   civ_water_well: 'water_well',
   civ_water_pump: 'water_pump',
   civ_water_tower: 'water_tower',
@@ -596,6 +614,8 @@ const SPECIAL_TOOL_MIN_ERA: Partial<Record<ToolId, EraId>> = {
   civ_tram_stop: 2,
   civ_tour_bus_stop: 2,
   civ_airdock: 3,
+  civ_skybridge: 3,
+  civ_adapt_reuse: 2,
 };
 
 export function getToolMinEra(tool: ToolId): EraId {
@@ -869,6 +889,12 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_wind_turbine: 'wind turbine windmill renewable clean power electricity',
   civ_solar_farm: 'solar panel photovoltaic renewable clean power electricity',
   civ_nuclear_plant: 'nuclear reactor atomic power plant electricity',
+  civ_offshore_wind: 'offshore wind turbine sea ocean renewable clean power electricity',
+  civ_heliostat_tower: 'heliostat solar tower mirrors concentrated molten salt renewable clean power',
+  civ_battery_park: 'battery storage grid night winter surge peak power',
+  civ_eco_arcology: 'eco arcology tower hydroponic farm vertical green housing',
+  civ_skybridge: 'skybridge sky bridge walkway glass link towers pedestrian',
+  civ_adapt_reuse: 'adaptive reuse warehouse loft gallery craft market convert old industrial',
   civ_water_well: 'well groundwater water supply',
   civ_water_pump: 'water pump pumping station intake supply',
   civ_water_tower: 'water tower tank storage pressure',

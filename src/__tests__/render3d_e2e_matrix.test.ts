@@ -228,6 +228,13 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   cruise_pier: true,
   steel_mill: true,
   semiconductor_fab: true,
+  offshore_wind: true,
+  heliostat_tower: true,
+  battery_park: true,
+  eco_arcology: true,
+  loft_apartments: true,
+  gallery_loft: true,
+  craft_market: true,
   // [/feat-city-gameplay-infra]
 };
 
@@ -768,8 +775,8 @@ beforeAll(() => {
 
 describe('Tier 1 — StructureType × 162 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
   it('enforces exact 162 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(162); // +5 tourism gateways & hospitality landmarks, +5 modular airport pieces [feat-aviation], +11 [feat-city-gameplay-infra]
-    expect(NON_NONE_STRUCTURES).toHaveLength(161); // [feat-city-gameplay-infra] +11
+    expect(ALL_STRUCTURES).toHaveLength(169); // +7 [clean-tech-megaprojects], +5 tourism gateways & hospitality landmarks, +5 modular airport pieces [feat-aviation], +11 [feat-city-gameplay-infra]
+    expect(NON_NONE_STRUCTURES).toHaveLength(168); // +7 [clean-tech-megaprojects], [feat-city-gameplay-infra] +11
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

@@ -461,6 +461,28 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
       atLeast('pop', 'Population', m.chosen.population, 80),
     ],
   },
+  canal_venice_zero_car: {
+    id: 'canal_venice_zero_car',
+    title: 'Zero-Car Canal Venice',
+    preset: 'atoll_lagoon',
+    seed: 4417,
+    durationYears: 15,
+    summary: 'In development (Wave 1, agent A6): objectives, setup and metrics land with the clean-tech challenge scenarios.',
+    startingGoldBonus: 380,
+    // Wave 0 placeholder: an unreachable goal, so nothing can be won before agent A6 writes the real objectives.
+    objectives: (m) => [atLeast('placeholder', 'Coming soon', m.chosen.population, 1_000_000)],
+  },
+  delta_renewable_megaport: {
+    id: 'delta_renewable_megaport',
+    title: '100% Renewable Delta Megaport',
+    preset: 'river_delta',
+    seed: 5521,
+    durationYears: 18,
+    summary: 'In development (Wave 1, agent A6): objectives, setup and metrics land with the clean-tech challenge scenarios.',
+    startingGoldBonus: 450,
+    // Wave 0 placeholder: an unreachable goal, so nothing can be won before agent A6 writes the real objectives.
+    objectives: (m) => [atLeast('placeholder', 'Coming soon', m.chosen.population, 1_000_000)],
+  },
 };
 
 export const SCENARIO_ORDER: readonly ScenarioId[] = [
@@ -473,6 +495,8 @@ export const SCENARIO_ORDER: readonly ScenarioId[] = [
   'historic_old_town',
   'megacity_blackout',
   'island_space_race',
+  'canal_venice_zero_car',
+  'delta_renewable_megaport',
 ];
 
 export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): ActiveScenarioState {

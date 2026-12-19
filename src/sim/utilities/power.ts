@@ -25,6 +25,7 @@ import { getNightModifiers } from '../seasons.ts';
 import { isPowerSourceType } from './common.ts';
 import { computeFloodDamHydroMw } from '../canalsAndFlood.ts';
 import { incineratorMw, plasmaGasifierMw } from './waste.ts';
+import { ecoArcologyYield } from '../cleanTech/ecoArcology.ts';
 
 function eraIndex(era: number): 1 | 2 | 3 {
   const e = Math.round(Number.isFinite(era) ? era : 1);
@@ -174,6 +175,8 @@ export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: T
       return Number((WIND_MW[e] * windSeasonFactor(ctx, t) * windGust(ctx, t)).toFixed(2));
     case 'solar_farm':
       return Number((SOLAR_MW * solarFactor(ctx)).toFixed(2));
+    case 'eco_arcology':
+      return ecoArcologyYield(ctx, t).powerMw;
     case 'nuclear_plant':
       return NUCLEAR_MW;
     case 'incinerator':

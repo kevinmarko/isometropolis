@@ -81,6 +81,7 @@ import {
 } from './utilities/common.ts';
 import { sewageLandValuePenalty, waterSourceSeedRadius } from './utilities/water.ts';
 import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
+import { stepGridStorage } from './cleanTech/storage.ts';
 import { FALLOUT_RADIUS, falloutPollution, powerPlantLotUnits, powerWirelessRadius } from './utilities/power.ts';
 import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
@@ -1931,6 +1932,9 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'gas_plant',
   'solar_farm',
   'nuclear_plant',
+  'heliostat_tower',
+  'battery_park',
+  'eco_arcology',
   'water_pump',
   'water_treatment',
   'sewage_plant',
@@ -2127,6 +2131,9 @@ const NON_JOB_STRUCTS: ReadonlySet<StructureType> = new Set([
   'substation',
   'wind_turbine',
   'solar_farm',
+  'offshore_wind',
+  'heliostat_tower',
+  'battery_park',
   'rail_track',
   'rail_bridge',
 ]);
@@ -6691,7 +6698,9 @@ export function evaluateCitySystems(
     });
     civ.utilityPeakReport = peakReport;
     runUtilityHooks(ctx, civ, acc.utilitySites, acc.civOwnedTiles, utilBudgetMult, basePowerCapacity, powerDemand);
-    const powerCapacity = peakReport.effectivePowerCap;
+    // Grid batteries (src/sim/cleanTech/storage.ts): idempotent within one tick, adds MW released from storage.
+    const storageMw = stepGridStorage(ctx, civ, peakReport.effectivePowerCap, powerDemand).servedMw;
+    const powerCapacity = peakReport.effectivePowerCap + storageMw;
     const powerLoadPct = peakReport.powerLoadPct;
 
     const neighborContracts = evaluateNeighborContracts(borderConnections, civ, {

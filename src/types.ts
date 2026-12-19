@@ -257,6 +257,14 @@ export type StructureType =
   | 'incinerator'
   | 'compost_yard'
   | 'plasma_gasifier'
+  // Clean-tech megaprojects (docs/plans/2026-12-19-clean-tech-megaprojects.md)
+  | 'offshore_wind'
+  | 'heliostat_tower'
+  | 'battery_park'
+  | 'eco_arcology'
+  | 'loft_apartments'
+  | 'gallery_loft'
+  | 'craft_market'
   | 'library'
   | 'campus_dorm'
   | 'science_hall'
@@ -462,6 +470,12 @@ export type ToolId =
   | 'civ_incinerator'
   | 'civ_compost'
   | 'civ_plasma_waste'
+  | 'civ_offshore_wind'
+  | 'civ_heliostat_tower'
+  | 'civ_battery_park'
+  | 'civ_skybridge'
+  | 'civ_eco_arcology'
+  | 'civ_adapt_reuse'
   | 'civ_library'
   | 'civ_campus_dorm'
   | 'civ_science_hall'
@@ -861,6 +875,10 @@ export interface Tile {
   districtId?: number | null;
   retailStock?: number;
   historic?: boolean;
+  /** (saved, key 'sb') Skybridge from this high-rise to the one at x,y; held by the lower-index endpoint's primary tile. Undefined = none. */
+  skybridgeTo?: { x: number; y: number };
+  /** (saved, key 'ar') The industrial structure this lot was before adaptive reuse converted it. Undefined = never converted. */
+  adaptedFrom?: StructureType;
   breached?: boolean;
   blockaded?: boolean;
   multiTileOrigin?: Coord | null;
@@ -1870,7 +1888,9 @@ export type ScenarioId =
   | 'zero_car_utopia'
   | 'historic_old_town'
   | 'megacity_blackout'
-  | 'island_space_race';
+  | 'island_space_race'
+  | 'canal_venice_zero_car'
+  | 'delta_renewable_megaport';
 
 export interface ScenarioObjective {
   id: string;
@@ -2099,6 +2119,11 @@ export interface Civilization {
   wasteDisposalRatio?: number;
   /** Power (src/sim/utilities/power.ts): world tick of the last gas-fuel / nuclear-upkeep bill. Saved, so a reload never bills a tick twice. */
   powerBilledTick?: number;
+  /** Grid battery storage (src/sim/cleanTech/storage.ts): stored energy in MWh. Saved with the civ; undefined = 0. */
+  gridStorageMwh?: number;
+  /** (saved) `ctx.totalTicks` of the last storage step, and the stored MWh before it: evaluateCitySystems can run several times a tick, so a repeat in the same tick must redo the step from this base, never charge twice. */
+  gridStorageTick?: number;
+  gridStorageBaseMwh?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;
   /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */

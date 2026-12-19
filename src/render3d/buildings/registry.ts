@@ -21,6 +21,7 @@ import { TOURISM_TRANSPORT_BUILDERS, TourismTransportStructureType } from './tou
 import { AVIATION_BUILDERS, type AviationStructureType } from './aviationBuildings.ts';
 // [/feat-aviation]
 import { SEAPORT_BUILDERS, type SeaportStructureType } from './seaportBuildings.ts';
+import { CLEAN_TECH_BUILDERS, type CleanTechStructureType } from './cleanTech/index.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -118,7 +119,8 @@ export type M2BuildingStructureType =
   | ParkAttractionStructureType
   | TourismTransportStructureType
   | AviationStructureType // [feat-aviation]
-  | SeaportStructureType;
+  | SeaportStructureType
+  | CleanTechStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -127,6 +129,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...LANDMARK_BUILDERS,
   ...WONDER_BUILDERS,
   ...UTILITY_PLANT_BUILDERS,
+  ...CLEAN_TECH_BUILDERS,
   ...NIGHTLIFE_BUILDERS,
   ...VENUE_BUILDERS,
   ...BUSINESS_BUILDERS,
@@ -755,6 +758,13 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   observation_tower: 'building',
   service_plaza: 'building',
   gas_plant: 'building',
+  offshore_wind: 'building',
+  heliostat_tower: 'building',
+  battery_park: 'building',
+  eco_arcology: 'building',
+  loft_apartments: 'building',
+  gallery_loft: 'building',
+  craft_market: 'building',
   wind_turbine: 'building',
   solar_farm: 'building',
   nuclear_plant: 'building',
