@@ -19,6 +19,7 @@ function isRailPassable(t: Tile | undefined): boolean {
         t.structure === 'rail_bridge' ||
         t.structure === 'train_station' ||
         t.structure === 'grand_central' ||
+        t.structure === 'grand_central_hall' ||
         t.structure === 'freight_depot' ||
         t.structure === 'cargo_seaport' ||
         t.tunnelTube?.kind === 'rail' ||
@@ -50,7 +51,7 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
     side: 'N' | 'S' | 'E' | 'W',
     x: number,
     y: number,
-    kind: 'highway' | 'rail' | 'sea',
+    kind: 'highway' | 'rail' | 'sea' | 'hsr',
     civId: number
   ): boolean => {
     const key = `${civId}:${side}:${kind}`;
@@ -74,6 +75,9 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
     // El-Hwy that runs off the map edge opens a regional motorway link just like a surface expressway.
     if (t.elevatedDeck?.kind === 'highway' && !t.elevatedDeck.isRamp) {
       register(side, t.x, t.y, 'highway', civId);
+    }
+    if (t.elevatedDeck?.kind === 'hsr' && !t.elevatedDeck.isRamp) {
+      register(side, t.x, t.y, 'hsr', civId);
     }
     if (t.buildProgress < 100) return;
     if (
@@ -200,11 +204,12 @@ export function evaluateNeighborContracts(
   if (civConns.length === 0) return [];
 
   const hasHighway = civConns.some((c) => c.kind === 'highway');
-  const hasRail = civConns.some((c) => c.kind === 'rail');
+  const hasHsr = civConns.some((c) => c.kind === 'hsr');
+  const hasRail = civConns.some((c) => c.kind === 'rail') || hasHsr;
   const hasSea = civConns.some((c) => c.kind === 'sea');
 
-  const landMode: 'highway' | 'rail' | 'sea' = hasHighway ? 'highway' : hasRail ? 'rail' : 'sea';
-  const tradeMode: 'highway' | 'rail' | 'sea' = hasSea ? 'sea' : hasRail ? 'rail' : 'highway';
+  const landMode: 'highway' | 'rail' | 'sea' | 'hsr' = hasHsr ? 'hsr' : hasHighway ? 'highway' : hasRail ? 'rail' : 'sea';
+  const tradeMode: 'highway' | 'rail' | 'sea' | 'hsr' = hasSea ? 'sea' : hasHsr ? 'hsr' : hasRail ? 'rail' : 'highway';
 
   const goodsProduced = sys?.goodsProduced ?? 0;
   const goodsDemanded = sys?.goodsDemanded ?? 0;

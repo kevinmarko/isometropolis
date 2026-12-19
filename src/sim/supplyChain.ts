@@ -227,6 +227,7 @@ export function isStage3Commercial(st: StructureType): boolean {
     st === 'emporium' ||
     st === 'office_tower' ||
     st === 'grand_central' ||
+    st === 'grand_central_hall' ||
     st === 'stock_exchange' ||
     isNightlifeVenue(st)
   );
@@ -335,12 +336,14 @@ function isFreightRailTile(t: Tile | undefined, civId: number): boolean {
     t.structure === 'rail_bridge' ||
     t.structure === 'train_station' ||
     t.structure === 'grand_central' ||
+    t.structure === 'grand_central_hall' ||
     t.structure === 'freight_depot' ||
     t.structure === 'cargo_seaport' ||
     t.structure === 'cargo_quay' ||
     t.structure === 'rail_transfer_yard' ||
     t.structure === 'transit_portal' ||
     t.elevatedDeck?.kind === 'el_rail' ||
+    t.elevatedDeck?.kind === 'hsr' ||
     t.tunnelTube?.kind === 'rail' ||
     Boolean(t.hasRailCrossing)
   );
@@ -353,6 +356,7 @@ function isRailTerminalStructure(st: StructureType): boolean {
     st === 'rail_transfer_yard' ||
     st === 'train_station' ||
     st === 'grand_central' ||
+    st === 'grand_central_hall' ||
     st === 'transit_portal'
   );
 }

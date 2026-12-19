@@ -87,7 +87,18 @@ export function sampleWorldHeight(
     return res;
   }
 
-  // Interior mountain tunnels: hide vehicles inside cliff bores (never bypass when inside a tunnel without elevatedDeck above it)
+  // Sunken highway ("Big Dig"): hide vehicles under capped park lids, lower by 0.24 inside open trenches
+  if (t.structure === 'road' && t.sunkenHighway) {
+    if (t.parkCapStyle) {
+      res.y = tileBaseY(t) - 0.24;
+      res.hidden = true;
+      return res;
+    }
+    res.y = tileBaseY(t) - 0.24 + 0.004;
+    return res;
+  }
+
+  // Interior mountain / underwater tunnels: hide vehicles inside bores
   if (
     (t.isTunnel || t.tunnelTube) &&
     !(t.elevatedDeck && (layerHint === 'elevated' || (layerHint === 'rail' && t.elevatedDeck.kind === 'el_rail')))
@@ -177,7 +188,7 @@ export function sampleWorldHeight(
     res.y = getRoadDeckHeightAt(mesh, tiles, x, z, 'highway');
     return res;
   }
-  if (layerHint === 'rail' && t.elevatedDeck?.kind === 'el_rail') {
+  if (layerHint === 'rail' && (t.elevatedDeck?.kind === 'el_rail' || t.elevatedDeck?.kind === 'hsr')) {
     res.y = getRoadDeckHeightAt(mesh, tiles, x, z, 'el_rail');
     return res;
   }
@@ -185,6 +196,7 @@ export function sampleWorldHeight(
     layerHint === 'rail' &&
     (t.structure === 'train_station' ||
       t.structure === 'grand_central' ||
+      t.structure === 'grand_central_hall' ||
       t.structure === 'freight_depot' ||
       t.structure === 'transit_portal')
   ) {
@@ -198,7 +210,13 @@ export function sampleWorldHeight(
     }
   }
   if (t.elevatedDeck && !t.elevatedDeck.isRamp && t.structure === 'none') {
-    res.y = getRoadDeckHeightAt(mesh, tiles, x, z, t.elevatedDeck.kind === 'el_rail' ? 'el_rail' : 'highway');
+    res.y = getRoadDeckHeightAt(
+      mesh,
+      tiles,
+      x,
+      z,
+      t.elevatedDeck.kind === 'el_rail' || t.elevatedDeck.kind === 'hsr' ? 'el_rail' : 'highway'
+    );
     return res;
   }
 

@@ -29,6 +29,8 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
         rail: 5,
         ferry: 0,
         water_taxi: 0,
+        hsr: 0,
+        gondola: 0,
       },
       freightRailSharePct: 30,
       parkAndRideTransfers: 18,

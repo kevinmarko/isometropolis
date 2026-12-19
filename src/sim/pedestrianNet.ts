@@ -21,16 +21,22 @@ export interface CrosswalkSite {
   arm: CrosswalkArm;
 }
 
-/** A tile with a sidewalk that pedestrians may walk along: surface streets, bridges, pedestrian streets, roundabouts. */
+/** A tile with a sidewalk that pedestrians may walk along: surface streets, bridges, pedestrian streets, roundabouts, Big Dig park caps, and painted canal bike paths. */
 export function isWalkableRoad(t: Tile | undefined): boolean {
   if (!t) return false;
+  if (t.sunkenHighway) return Boolean(t.parkCapStyle);
   if (t.elevatedDeck || t.isTunnel || t.tunnelTube) return false;
   switch (t.structure) {
     case 'pedestrian_street':
     case 'canal_footbridge':
     case 'water_taxi_stop':
     case 'roundabout':
+    case 'grand_central_hall':
+    case 'bike_share_dock':
       return true;
+    case 'canal':
+    case 'quay':
+      return Boolean(t.hasBikeLane);
     case 'road':
     case 'bridge':
     case 'drawbridge':
@@ -206,6 +212,7 @@ const PED_ORTHO = 4;
 /** Pedestrian walk class of a tile (see the comment above). Pure. */
 export function pedestrianWalkClass(t: Tile | undefined): number {
   if (!t) return PED_BLOCKED;
+  if (t.sunkenHighway) return t.parkCapStyle ? PED_ANY : PED_BLOCKED;
   if (isGradeSeparatedCrossing(t)) {
     if (t.hasRailCrossing) return PED_BLOCKED; // rail track under the overpass: nothing to walk on
     const ax = overpassAxis(t);
@@ -233,9 +240,15 @@ export function pedestrianWalkClass(t: Tile | undefined): number {
     case 'metro_station':
     case 'train_station':
     case 'grand_central':
+    case 'grand_central_hall':
+    case 'gondola_station':
+    case 'funicular_station':
+    case 'bike_share_dock':
     case 'ferry_terminal':
     case 'transit_depot':
       return PED_ANY;
+    case 'canal':
+      return t.hasBikeLane ? PED_ANY : PED_BLOCKED;
     case 'road':
     case 'bridge':
     case 'drawbridge': {
@@ -324,7 +337,12 @@ function pedClassAt(tiles: Tile[][], idx: number): number {
     PED_CLASS_STAMP[idx] = pedNetStamp;
     const t = tiles[(idx / MAP_SIZE) | 0][idx % MAP_SIZE];
     PED_CLASS[idx] = pedestrianWalkClass(t);
-    PED_GREEN[idx] = t.roadStyle === 'bike_green' && (t.structure === 'road' || t.structure === 'bridge') ? 1 : 0;
+    PED_GREEN[idx] =
+      t.hasBikeLane ||
+      (t.roadStyle === 'bike_green' && (t.structure === 'road' || t.structure === 'bridge')) ||
+      (t.sunkenHighway && t.parkCapStyle === 'promenade')
+        ? 1
+        : 0;
   }
   return PED_CLASS[idx];
 }

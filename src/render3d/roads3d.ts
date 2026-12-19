@@ -28,6 +28,10 @@ import { isOverpassTile } from './roads/overpassGeometry.ts';
 // [feat-infra-lighting]
 import { emitInfraLighting } from './roads/infraLighting.ts';
 // [/feat-infra-lighting]
+import { emitSunkenHighwayTile } from './roads/sunkenHighway.ts';
+import { emitHsrViaductTile } from './roads/hsrViaduct.ts';
+import { tileBaseY } from './coords3d.ts';
+import { rgb } from './geoKit.ts';
 
 export {
   buildRoadSpline,
@@ -74,6 +78,10 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
       } else {
         switch (t.structure) {
           case 'road':
+            if (t.sunkenHighway) {
+              emitSunkenHighwayTile(ctx, tx, ty, t);
+              break;
+            }
             if (isOverpassTile(t)) {
               // Expressway overpass: the cross street or rail at grade, the highway on a raised span (never at grade)
               if (t.hasRailCrossing) emitRailTrackTile(ctx, tx, ty, t);
@@ -99,6 +107,12 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
           case 'canal_footbridge':
             emitCanalFootbridgeTile(ctx, tx, ty, t);
             break;
+          case 'quay':
+            if (t.hasBikeLane) {
+              const qy = tileBaseY(t) + 0.065;
+              ctx.batches.ground.box(tx + 0.5, qy, ty + 0.5, 0.88, 0.004, 0.14, rgb('#10b981'), { noBottom: true });
+            }
+            break;
           case 'rail_track':
             // An el-rail ramp on ground track draws its own sloped track (pass 2)
             if (!(t.elevatedDeck?.kind === 'el_rail' && t.elevatedDeck.isRamp)) emitRailTrackTile(ctx, tx, ty, t);
@@ -123,12 +137,13 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
           emitElevatedHighwayTile(ctx, tx, ty, t);
         } else if (t.elevatedDeck?.kind === 'el_rail') {
           emitElRailViaductTile(ctx, tx, ty, t);
+        } else if (t.elevatedDeck?.kind === 'hsr') {
+          emitHsrViaductTile(ctx, tx, ty, t);
         }
       }
 
       // [feat-infra-lighting]
       emitInfraLighting(ctx, tx, ty, t);
-      // [/feat-infra-lighting]
     }
   }
 }

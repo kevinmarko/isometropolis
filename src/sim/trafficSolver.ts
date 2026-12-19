@@ -36,6 +36,7 @@ import {
   walkFieldGreenDist,
 } from './pedestrianNet.ts';
 import { isTransitPriority, roadSpec } from './roadSpec.ts';
+import { computeBikeShareCoverage, isTileInBikeShareCov } from './microMobility.ts';
 import { getNightModifiers } from './seasons.ts';
 import { isNightlifeVenue, nightlifeTripWeight } from './nightlife.ts';
 import {
@@ -211,6 +212,8 @@ function emptyModeSplit(): Record<CommuteMode, number> {
     tram: 0,
     subway: 0,
     rail: 0,
+    hsr: 0,
+    gondola: 0,
     ferry: 0,
     water_taxi: 0,
   };
@@ -833,6 +836,8 @@ const MODE_KEYS: readonly CommuteMode[] = [
   'subway',
   'rail',
   'ferry',
+  'hsr',
+  'gondola',
 ];
 const N_MODES = MODE_KEYS.length;
 const M_WALK = 0;
@@ -845,6 +850,9 @@ const M_TRAM = 6;
 const M_SUBWAY = 7;
 const M_RAIL = 8;
 const M_FERRY = 9;
+const M_HSR = 10;
+const M_GONDOLA = 11;
+const M_LAST_TRANSIT = M_GONDOLA;
 /** Sharp choice: an option 4 minutes slower than the fastest gets ~17% of its weight, 8 minutes ~3%; near-ties split. */
 const LOGIT_THETA = 0.45;
 /** Old utility-scale policy levers (cordon push / drag, fare tier, night owl, express, crowding) -> minutes. */
@@ -869,7 +877,8 @@ const PED_SEARCH_TILES = 25;
 const BIKE_MIN_PER_TILE = 1.4;
 /** Unlocking, parking and locking the bike at each end. */
 const BIKE_FIXED_MIN = 2;
-const BIKE_GREEN_FACTOR = 0.8;
+const BIKE_SHARE_FIXED_MIN = 0.8;
+const BIKE_GREEN_FACTOR = 0.72;
 const BIKE_MAX_TILES = 25;
 /** Trips this short (walking tiles) are walked or biked by nearly everyone, whatever a car or bus would save. */
 const ACTIVE_TRIP_TILES = 10;
@@ -886,8 +895,8 @@ const CROWD_MAX_EXTRA_MIN = 30;
  * traffic, it runs on time and there is no parking to find (transport models use a similar rail-factor constant).
  */
 const RAIL_BONUS_MIN = 6;
-/** Modes that take short trips (within ACTIVE_TRIP_TILES): on foot, by bike, or on grade-separated metro / rail. */
-const ACTIVE_MODES: readonly number[] = [M_WALK, M_BIKE, M_SUBWAY, M_RAIL];
+/** Modes that take short trips (within ACTIVE_TRIP_TILES): on foot, by bike, or on grade-separated metro / rail / hsr / gondola. */
+const ACTIVE_MODES: readonly number[] = [M_WALK, M_BIKE, M_SUBWAY, M_RAIL, M_HSR, M_GONDOLA];
 const ACTIVE_MODE_SET: readonly boolean[] = Array.from({ length: MODE_KEYS.length }, (_, m) => ACTIVE_MODES.includes(m));
 const activeE = new Float64Array(MODE_KEYS.length);
 /** Bicycles appear from the second era on. */
@@ -930,6 +939,11 @@ const PED_CANDIDATE: ReadonlySet<Tile['structure']> = new Set<Tile['structure']>
   'metro_station',
   'train_station',
   'grand_central',
+  'grand_central_hall',
+  'gondola_station',
+  'funicular_station',
+  'bike_share_dock',
+  'canal',
   'ferry_terminal',
   'transit_depot',
 ]);
@@ -1049,6 +1063,10 @@ function lineCommuteMode(mode: TransitLine['mode']): number {
       return M_TRAM;
     case 'metro':
       return M_SUBWAY;
+    case 'hsr':
+      return M_HSR;
+    case 'gondola':
+      return M_GONDOLA;
     case 'rail':
     case 'el_rail':
       return M_RAIL;
@@ -1059,13 +1077,16 @@ function lineCommuteMode(mode: TransitLine['mode']): number {
   }
 }
 
-/** Stop catchment (walking tiles from a building): bus and tram about 5, tour bus and ferry 6, metro and rail about 8. */
+/** Stop catchment (walking tiles from a building): bus and tram about 5, tour bus and ferry 6, metro and rail about 8, HSR 10. */
 function lineCatchment(mode: TransitLine['mode']): number {
   switch (mode) {
+    case 'hsr':
+      return 10;
     case 'metro':
     case 'rail':
     case 'el_rail':
       return 8;
+    case 'gondola':
     case 'ferry':
     case 'tour_bus':
       return 6;
@@ -1095,6 +1116,9 @@ function resolveStopFootprintAndCatchment(
     st === 'metro_station' ||
     st === 'train_station' ||
     st === 'grand_central' ||
+    st === 'grand_central_hall' ||
+    st === 'gondola_station' ||
+    st === 'funicular_station' ||
     st === 'ferry_terminal' ||
     st === 'dock' ||
     st === 'transit_depot' ||
@@ -1382,8 +1406,8 @@ function updateLineDelays(tiles: Tile[][], lines: readonly LineInfo[]): void {
   }
 }
 
-/** Transfer points between every two lines: flat [stopOnA, stopOnB, walkTiles] triples, indexed a * n + b. */
-function buildTransferTable(lines: readonly LineInfo[]): Array<number[] | undefined> {
+/** Transfer points between every two lines: flat [stopOnA, stopOnB, walkTiles, transferPenaltyMin] tuples, indexed a * n + b. */
+function buildTransferTable(lines: readonly LineInfo[], tiles: Tile[][]): Array<number[] | undefined> {
   const n = lines.length;
   const table: Array<number[] | undefined> = new Array(n * n);
   for (let a = 0; a < n; a++) {
@@ -1396,6 +1420,8 @@ function buildTransferTable(lines: readonly LineInfo[]): Array<number[] | undefi
         const ay0 = fpA.oy;
         const ax1 = fpA.ox + fpA.w - 1;
         const ay1 = fpA.oy + fpA.h - 1;
+        const stopTileA = tiles[ay0]?.[ax0];
+        const isGrandHubA = stopTileA?.structure === 'grand_central_hall';
         for (let kb = 0; kb < B.stops.length; kb++) {
           const fpB = B.stopFootprints[kb];
           const bx0 = fpB.ox;
@@ -1408,8 +1434,11 @@ function buildTransferTable(lines: readonly LineInfo[]): Array<number[] | undefi
           if (dy > TRANSFER_RADIUS) continue;
           const d = Math.hypot(dx, dy);
           if (d > TRANSFER_RADIUS) continue;
-          (table[a * n + b] ??= []).push(ka, kb, d);
-          (table[b * n + a] ??= []).push(kb, ka, d);
+          const stopTileB = tiles[by0]?.[bx0];
+          const zeroPenalty = isGrandHubA || stopTileB?.structure === 'grand_central_hall';
+          const pen = zeroPenalty ? 0 : TRANSFER_PENALTY_MIN;
+          (table[a * n + b] ??= []).push(ka, kb, d, pen);
+          (table[b * n + a] ??= []).push(kb, ka, d, pen);
         }
       }
     }
@@ -1650,10 +1679,11 @@ function bestTransitOptions(
         const B = lines[b];
         const kd = dAcc.stop[b];
         const cov = oAcc!.frac[a] * dAcc.frac[b];
-        for (let p = 0; p < pts.length; p += 3) {
+        for (let p = 0; p < pts.length; p += 4) {
           const kxA = pts[p];
           const kxB = pts[p + 1];
           const w = pts[p + 2];
+          const pen = pts[p + 3] ?? TRANSFER_PENALTY_MIN;
           if (kxA === ko || kxB === kd) continue; // a direct ride on one of them is the better option
           const ivtA = ride(A, ko, kxA);
           const ivtB = ride(B, kxB, kd);
@@ -1665,7 +1695,7 @@ function bestTransitOptions(
             B.waitCost +
             ivtA +
             ivtB +
-            TRANSFER_PENALTY_MIN -
+            pen -
             (credit(A) + credit(B)) / 2;
           const m = ivtA >= ivtB ? A.mode : B.mode;
           if (better(m, g, cov)) {
@@ -1802,6 +1832,7 @@ function touristOriginWeight(st: StructureType, level: number): number {
     case 'spaceport':
       return 32;
     case 'grand_central':
+    case 'grand_central_hall':
       return 30;
     case 'grand_hotel':
       return 26 + level * 4;
@@ -2001,6 +2032,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       isViaductStation(t) ||
       t.structure === 'train_station' ||
       t.structure === 'grand_central' ||
+      t.structure === 'grand_central_hall' ||
+      t.structure === 'gondola_station' ||
+      t.structure === 'funicular_station' ||
       t.structure === 'ferry_terminal' ||
       t.structure === 'transit_depot' ||
       t.structure === 'tour_bus_depot' ||
@@ -2029,14 +2063,21 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     }
     if (t.structure === 'none') return;
     // Fingerprint of the pedestrian network (walk class, bike lanes, diagonal links) for the walk cache
-    const pc = PED_CANDIDATE.has(t.structure) ? pedestrianWalkClass(t) : 0;
+    const pc = PED_CANDIDATE.has(t.structure) || (t.sunkenHighway && t.parkCapStyle) ? pedestrianWalkClass(t) : 0;
     if (pc !== 0) {
-      const sig = ((t.y * MAP_SIZE + t.x) << 4) ^ (pc | (t.roadStyle === 'bike_green' ? 8 : 0)) ^ ((t.diagEdges ?? 0) << 28);
+      const sig =
+        ((t.y * MAP_SIZE + t.x) << 7) ^
+        (pc |
+          (t.roadStyle === 'bike_green' ? 8 : 0) |
+          (t.hasBikeLane ? 16 : 0) |
+          (t.sunkenHighway ? 32 : 0) |
+          (t.parkCapStyle ? 64 : 0)) ^
+        ((t.diagEdges ?? 0) << 28);
       pedHash = (Math.imul(pedHash ^ sig, 0x9e3779b1) + 0x7f4a7c15) | 0;
     }
     if (t.structure === 'parking_garage' && isMultiTilePrimary(t)) garageCoords.push(t);
     if (t.structure === 'freight_depot' && isMultiTilePrimary(t)) freightDepots.push(t);
-    if (t.structure === 'cargo_seaport' || t.structure === 'emporium' || t.structure === 'grand_central') {
+    if (t.structure === 'cargo_seaport' || t.structure === 'emporium' || t.structure === 'grand_central' || t.structure === 'grand_central_hall') {
       freightSinks.push(t);
     }
 
@@ -2374,13 +2415,14 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       line.operatingCost = econ.operatingCost;
     };
     const pLines: LineInfo[] = [];
+    const aerialVirtualMap = new Map<string, (typeof state.aerialLines extends Array<infer U> | undefined ? U : never)>();
     let hasRail = false;
     let hasFreightRail = false;
     for (let li = 0; li < civLines.length; li++) {
       const line = civLines[li];
       const econ = evaluateTransitLineEconomics(line, econCtx);
       applyEcon(line, econ);
-      if (line.mode === 'rail' || line.mode === 'el_rail') hasRail = true;
+      if (line.mode === 'rail' || line.mode === 'el_rail' || line.mode === 'hsr') hasRail = true;
       if (line.mode === 'freight_rail' || line.serviceKind === 'freight') {
         hasFreightRail = true;
         line.tripRiders = undefined;
@@ -2389,8 +2431,33 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
       pLines.push(buildLineInfo(line, econ, nightMods.isNight, tiles));
     }
+    if (Array.isArray(state.aerialLines)) {
+      for (const al of state.aerialLines) {
+        if (al.ownerCivId !== civ.id) continue;
+        const tA = tiles[al.from.y]?.[al.from.x];
+        const tB = tiles[al.to.y]?.[al.to.x];
+        if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80) continue;
+        if (tA.powered === false || tB.powered === false) continue;
+        const vLine: TransitLine = {
+          id: al.id,
+          civId: civ.id,
+          name: al.name,
+          color: al.color,
+          from: al.from,
+          to: al.to,
+          mode: 'gondola',
+          fleetSize: al.cabins,
+          riders: al.riders ?? 0,
+          stops: [],
+        };
+        aerialVirtualMap.set(vLine.id, al);
+        const econ = evaluateTransitLineEconomics(vLine, econCtx);
+        pLines.push(buildLineInfo(vLine, econ, nightMods.isNight, tiles));
+      }
+    }
     const nL = pLines.length;
-    const transfers = buildTransferTable(pLines);
+    const transfers = buildTransferTable(pLines, tiles);
+    const bikeShareCov = computeBikeShareCoverage(tiles, civ.id);
     const bikesAvailable = civ.era >= BIKE_MIN_ERA;
 
     // Per trip purpose (TRIP_PURPOSES order; 0 = work, the commute every headline figure still describes)
@@ -2765,11 +2832,14 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             tm[M_WALK] = pr.walkTiles * WALK_MIN_PER_TILE;
             gc[M_WALK] = tm[M_WALK];
           }
+          const hasBikeShare =
+            isTileInBikeShareCov(bikeShareCov, oa.x, oa.y) || isTileInBikeShareCov(bikeShareCov, da.x, da.y);
           if (bikesAvailable && pr.walkTiles <= BIKE_MAX_TILES) {
             const rideMin = BIKE_MIN_PER_TILE * (pr.walkTiles - (1 - BIKE_GREEN_FACTOR) * pr.greenTiles);
-            tm[M_BIKE] = rideMin + BIKE_FIXED_MIN;
+            tm[M_BIKE] = rideMin + (hasBikeShare ? BIKE_SHARE_FIXED_MIN : BIKE_FIXED_MIN);
             gc[M_BIKE] = tm[M_BIKE];
           }
+          const bikeShareLastMileBonus = hasBikeShare ? 1.5 : 0;
           const carMode = odRes?.usedHighway ? M_HIGHWAY : M_CAR;
           if (roadReachable) {
             // Tolls and cordon charges along the route (route impedance beyond travel time), as minutes
@@ -2781,7 +2851,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const tOpt = pr.transit;
           cv.fill(1);
           if (tOpt) {
-            for (let m = M_BUS; m <= M_FERRY; m++) {
+            for (let m = M_BUS; m <= M_LAST_TRANSIT; m++) {
               if (tOpt.gc[m] < Infinity) {
                 // Bus / tram sit in the cars' congestion (except on bus lanes)
                 const L1 = pLines[tOpt.l1[m]];
@@ -2791,7 +2861,15 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
                   delay += Math.abs(L2.delayAtStop[tOpt.a2[m]] - L2.delayAtStop[tOpt.k2[m]]);
                 }
                 const crowd = crowdMin[tOpt.l1[m]] + (tOpt.l2[m] >= 0 ? crowdMin[tOpt.l2[m]] : 0);
-                gc[m] = tOpt.gc[m] + delay + crowd - transitCreditMin - (m === M_SUBWAY || m === M_RAIL ? RAIL_BONUS_MIN : 0);
+                const modeReliabilityCredit =
+                  m === M_HSR
+                    ? RAIL_BONUS_MIN + 4
+                    : m === M_SUBWAY || m === M_RAIL
+                      ? RAIL_BONUS_MIN
+                      : m === M_GONDOLA
+                        ? RAIL_BONUS_MIN - 2
+                        : 0;
+                gc[m] = tOpt.gc[m] + delay + crowd - transitCreditMin - bikeShareLastMileBonus - modeReliabilityCredit;
                 tm[m] = tOpt.time[m] + delay + crowd;
                 cv[m] = tOpt.cov[m];
               }
@@ -2886,7 +2964,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
 
           // Transit trips onto their lines (both iterations, MSA-weighted like the mode split)
           if (tOpt) {
-            for (let m = M_PNR; m <= M_FERRY; m++) {
+            for (let m = M_PNR; m <= M_LAST_TRANSIT; m++) {
               if (sh[m] <= 0) continue;
               const isPnr = m === M_PNR;
               const lineTrips = weightedTrips * sh[m];
@@ -3095,7 +3173,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           }
           const transitCreditMin = (orig.transitScore + dst.transitScore) * 0.005 * 0.5 * POLICY_MIN_PER_UTIL;
           if (tOpt) {
-            for (let m = M_BUS; m <= M_FERRY; m++) {
+            for (let m = M_BUS; m <= M_LAST_TRANSIT; m++) {
               if (tOpt.gc[m] < Infinity) {
                 const L1 = pLines[tOpt.l1[m]];
                 let delay = Math.abs(L1.delayAtStop[tOpt.a1[m]] - L1.delayAtStop[tOpt.k1[m]]);
@@ -3104,7 +3182,15 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
                   delay += Math.abs(L2.delayAtStop[tOpt.a2[m]] - L2.delayAtStop[tOpt.k2[m]]);
                 }
                 const crowd = crowdMin[tOpt.l1[m]] + (tOpt.l2[m] >= 0 ? crowdMin[tOpt.l2[m]] : 0);
-                gc[m] = tOpt.gc[m] + delay + crowd - transitCreditMin - (m === M_SUBWAY || m === M_RAIL ? RAIL_BONUS_MIN : 0);
+                const modeReliabilityCredit =
+                  m === M_HSR
+                    ? RAIL_BONUS_MIN + 4
+                    : m === M_SUBWAY || m === M_RAIL
+                      ? RAIL_BONUS_MIN
+                      : m === M_GONDOLA
+                        ? RAIL_BONUS_MIN - 2
+                        : 0;
+                gc[m] = tOpt.gc[m] + delay + crowd - transitCreditMin - modeReliabilityCredit;
                 tm[m] = tOpt.time[m] + delay + crowd;
                 cv[m] = tOpt.cov[m];
               }
@@ -3141,7 +3227,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             tourVehLoadTotal += tripFlow * PEAK_VEHICLES_PER_TRIP * odRes.nodes.length;
           }
           if (tOpt) {
-            for (let m = M_BUS; m <= M_FERRY; m++) {
+            for (let m = M_BUS; m <= M_LAST_TRANSIT; m++) {
               if (sh[m] <= 0) continue;
               const lineTrips = pairTrips * sh[m];
               const recL1 = tOpt.l1[m];
@@ -3234,7 +3320,13 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
       for (let li = 0; li < nL; li++) {
         const L = pLines[li];
-        L.line.tripRiders = Math.round(riders[li]);
+        const roundRiders = Math.round(riders[li]);
+        L.line.tripRiders = roundRiders;
+        const aerialSrc = aerialVirtualMap.get(L.line.id);
+        if (aerialSrc) {
+          aerialSrc.riders = Math.max(roundRiders, Math.round((aerialSrc.dailyTourists ?? 0) * 1.4));
+          continue;
+        }
         // Demand before the overflow went back to the car: what the fleet auto-sizer should serve
         L.line.tripDemand = Math.round(raw[li]);
         L.line.stopBoardings = L.stops.map((s, k) => ({
@@ -3431,31 +3523,33 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           bottlenecks.push({ x, y, delaySec, vcRatio });
         }
 
+        const sunkenScale = t.sunkenHighway ? (t.parkCapStyle ? 0.1 : 0.65) : 1;
         const roadNoise =
-          (t.trafficLoad ?? 0) * 0.62 +
-          (t.elevatedDeck?.kind === 'highway' ? 22 : 0) +
-          (t.tunnelTube ? -22 : 0);
+          ((t.trafficLoad ?? 0) * 0.62 +
+            (t.elevatedDeck?.kind === 'highway' ? 22 : 0) +
+            (t.tunnelTube ? -22 : 0)) *
+          sunkenScale;
         NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], roadNoise);
       }
 
-      // Acoustic attenuation from neighboring parks/forests/sound-walls
+      // Acoustic attenuation from neighboring parks/forests/sound-walls/Big Dig park caps
       let noise = NOISE_BUF[idx];
       if (noise > 0) {
         if (x + 1 < MAP_SIZE) {
           const nt = tiles[y][x + 1];
-          if (nt.structure === 'park' || nt.terrain === 'forest' || nt.structure === 'wall') noise -= 12;
+          if (nt.structure === 'park' || nt.terrain === 'forest' || nt.structure === 'wall' || (nt.sunkenHighway && nt.parkCapStyle)) noise -= 12;
         }
         if (x > 0) {
           const nt = tiles[y][x - 1];
-          if (nt.structure === 'park' || nt.terrain === 'forest' || nt.structure === 'wall') noise -= 12;
+          if (nt.structure === 'park' || nt.terrain === 'forest' || nt.structure === 'wall' || (nt.sunkenHighway && nt.parkCapStyle)) noise -= 12;
         }
         if (y + 1 < MAP_SIZE) {
           const nt = tiles[y + 1][x];
-          if (nt.structure === 'park' || nt.terrain === 'forest' || nt.structure === 'wall') noise -= 12;
+          if (nt.structure === 'park' || nt.terrain === 'forest' || nt.structure === 'wall' || (nt.sunkenHighway && nt.parkCapStyle)) noise -= 12;
         }
         if (y > 0) {
           const nt = tiles[y - 1][x];
-          if (nt.structure === 'park' || nt.terrain === 'forest' || nt.structure === 'wall') noise -= 12;
+          if (nt.structure === 'park' || nt.terrain === 'forest' || nt.structure === 'wall' || (nt.sunkenHighway && nt.parkCapStyle)) noise -= 12;
         }
         t.noiseLevel = Math.max(0, Math.min(100, Math.round(noise)));
         noiseSum += t.noiseLevel;

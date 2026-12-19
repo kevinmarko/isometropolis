@@ -538,6 +538,23 @@
                   </button>
                 </div>
               </details>
+              <details class="smart-subpalette">
+                <summary>🚇 Tunnels, Big Dig &amp; Bike Lanes (4)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Tunnels, Big Dig and bike lanes" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_road_tunnel" aria-pressed="false" title="Road Tunnel Bore (Age II+) — Drag straight across hills or under rivers &amp; canals while keeping surface vessels navigable">
+                    <span class="t-ico" aria-hidden="true">🚇</span><span class="t-lbl">Road Tunnel</span>
+                  </button>
+                  <button type="button" data-tool="civ_sunken_highway" aria-pressed="false" title="Big Dig Sunken Highway (Age II+) — Drag a depressed 2-wide expressway trench (-35% highway noise)">
+                    <span class="t-ico" aria-hidden="true">🛣️</span><span class="t-lbl">Sunken Hwy</span>
+                  </button>
+                  <button type="button" data-tool="civ_park_cap" aria-pressed="false" title="Big Dig Park Cap Lid (Age II+) — Cap already-sunken OR surface highways into green parks connecting neighborhoods">
+                    <span class="t-ico" aria-hidden="true">🌿</span><span class="t-lbl">Park Cap Lid</span>
+                  </button>
+                  <button type="button" data-tool="civ_bike_lane" aria-pressed="false" title="Protected Bike Lane (Age II+) — Paint emerald cycleways onto existing streets, bridges, canals &amp; quays without changing road type">
+                    <span class="t-ico" aria-hidden="true">🚲</span><span class="t-lbl">Bike Lane</span>
+                  </button>
+                </div>
+              </details>
             </div>
 
             <!-- Flyout 4: Multi-Modal Transit & Maritime -->
@@ -646,6 +663,41 @@
                   </button>
                   <button type="button" data-tool="civ_cruise_pier" aria-pressed="false" title="2×1 Waterfront Cruise Pier (Age II+) — Welcomes cruise ships &amp; coastal tourism">
                     <span class="t-ico" aria-hidden="true">🛳️</span><span class="t-lbl">Cruise Pier 2×1</span>
+                  </button>
+                </div>
+              </details>
+              <details class="smart-subpalette">
+                <summary>🚅 Bullet Rail, Grand Hubs &amp; Aerial Transit (10)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Bullet rail, grand hubs and aerial transit" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_hsr" aria-pressed="false" title="High-Speed Bullet Rail Viaduct (Age III+) — Sleek elevated Shinkansen/TGV track linking Grand Central Hubs to map edges &amp; rivals">
+                    <span class="t-ico" aria-hidden="true">🚅</span><span class="t-lbl">Bullet Rail</span>
+                  </button>
+                  <button type="button" data-tool="civ_grand_central_3x3" aria-pressed="false" title="3×3 Grand Central Hall (Age III+) — Regional multi-modal hub unifying HSR, Rail, El-Rail, Subway, Tram &amp; Bus">
+                    <span class="t-ico" aria-hidden="true">🏛️</span><span class="t-lbl">Grand Hall 3×3</span>
+                  </button>
+                  <button type="button" data-tool="civ_grand_central_4x4" aria-pressed="false" title="4×4 Continental Grand Central Hall (Age III+) — Monumental twin-vault megahub with auto-subway &amp; zero-penalty transfers">
+                    <span class="t-ico" aria-hidden="true">🏟️</span><span class="t-lbl">Megahub 4×4</span>
+                  </button>
+                  <button type="button" data-tool="civ_gondola_line" aria-pressed="false" title="Aerial Gondola Line (Age II+) — Drag across cliffs, rivers or islands; auto-places valley &amp; summit stations or snaps to existing ones">
+                    <span class="t-ico" aria-hidden="true">🚡</span><span class="t-lbl">Gondola Line</span>
+                  </button>
+                  <button type="button" data-tool="civ_cable_car_line" aria-pressed="false" title="Alpine Cable Car Line (Age II+) — Heavy high-capacity panoramic tramway with auto valley/summit terminals">
+                    <span class="t-ico" aria-hidden="true">🚠</span><span class="t-lbl">Cable Car</span>
+                  </button>
+                  <button type="button" data-tool="civ_funicular_line" aria-pressed="false" title="Mountain Funicular Line (Age II+) — Drag straight uphill along N-S or E-W slopes; auto-places valley &amp; summit stations">
+                    <span class="t-ico" aria-hidden="true">🚞</span><span class="t-lbl">Funicular Line</span>
+                  </button>
+                  <button type="button" data-tool="civ_gondola_station" aria-pressed="false" title="Aerial Gondola / Cable Car Station (Age II+) — Place standalone valley or summit terminals">
+                    <span class="t-ico" aria-hidden="true">🏔️</span><span class="t-lbl">Gondola Stn</span>
+                  </button>
+                  <button type="button" data-tool="civ_funicular_station" aria-pressed="false" title="Mountain Funicular Station (Age II+) — Place standalone incline terminals">
+                    <span class="t-ico" aria-hidden="true">⛰️</span><span class="t-lbl">Funicular Stn</span>
+                  </button>
+                  <button type="button" data-tool="civ_rail_tunnel" aria-pressed="false" title="Rail Tunnel Bore (Age II+) — Bore straight subaqueous or mountain rail tunnels underneath rivers &amp; peaks">
+                    <span class="t-ico" aria-hidden="true">🛤️</span><span class="t-lbl">Rail Tunnel</span>
+                  </button>
+                  <button type="button" data-tool="civ_bike_share" aria-pressed="false" title="Bike-Share &amp; E-Scooter Dock — Boosts last-mile transit &amp; shifts short trips onto bikes within 6 tiles">
+                    <span class="t-ico" aria-hidden="true">🚲</span><span class="t-lbl">Bike Share</span>
                   </button>
                 </div>
               </details>
@@ -1051,6 +1103,17 @@
                   <button type="button" data-canal-style="modern" aria-pressed="false">🚤 Modern Waterfront</button>
                 </div>
               </div>
+              <div id="park-cap-picker-card" class="road-picker-card picker-float" hidden>
+                <div class="road-picker-head">
+                  <span id="park-cap-picker-label" class="density-picker-lbl">Big Dig Park Cap Style</span>
+                  <span id="park-cap-picker-meta" class="road-picker-meta"></span>
+                </div>
+                <div id="park-cap-style-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="park-cap-picker-label" aria-controls="city-canvas">
+                  <button type="button" data-park-cap-style="meadow" aria-pressed="true">🌿 Meadow Lid</button>
+                  <button type="button" data-park-cap-style="promenade" aria-pressed="false">🚶 Park Promenade</button>
+                  <button type="button" data-park-cap-style="plaza_garden" aria-pressed="false">⛲ Plaza Garden</button>
+                </div>
+              </div>
               <div id="casino-theme-card" class="road-picker-card picker-float" hidden>
                 <div class="road-picker-head">
                   <span id="casino-picker-label" class="density-picker-lbl">Casino Resort Design</span>
@@ -1095,6 +1158,7 @@
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="metro" aria-pressed="true">🚇 Metro</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="rail" aria-pressed="false">🚆 Rail</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="el_rail" aria-pressed="false">🚝 El-Rail</button>
+                <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="hsr" aria-pressed="false">🚅 HSR</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="tram" aria-pressed="false">🚋 Tram</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="bus" aria-pressed="false">🚌 Bus</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="tour_bus" data-line-mode="tour_bus" aria-pressed="false">🚍 Tour Bus</button>

@@ -36,8 +36,13 @@ export const DIAG_STEPS: ReadonlyArray<{ dx: number; dy: number; bit: 1 | 2 | 4 
 /** `rampConnectDir` of a ramp that goes downhill towards each arm. */
 const ARM_RAMP_DIR = [0, 2, 4, 6] as const;
 
-function isLevelDeck(t: Tile | undefined): boolean {
-  return Boolean(t && t.elevatedDeck?.kind === 'el_rail' && !t.elevatedDeck.isRamp && !t.isTunnel && !t.tunnelTube);
+function isViaductDeckKind(kind: string | undefined): boolean {
+  return kind === 'el_rail' || kind === 'hsr';
+}
+
+function isLevelDeck(t: Tile | undefined, kind?: 'el_rail' | 'hsr'): boolean {
+  if (!t || !t.elevatedDeck || t.elevatedDeck.isRamp || t.isTunnel || t.tunnelTube) return false;
+  return kind ? t.elevatedDeck.kind === kind : isViaductDeckKind(t.elevatedDeck.kind);
 }
 
 /**
@@ -46,15 +51,16 @@ function isLevelDeck(t: Tile | undefined): boolean {
  */
 export function elRailDiagMask(tiles: Tile[][], tx: number, ty: number): number {
   const self = tiles[ty]?.[tx];
-  if (!self || self.elevatedDeck?.kind !== 'el_rail' || self.isTunnel || self.tunnelTube) return 0;
-  const selfDeck = self.elevatedDeck;
+  const selfKind = self?.elevatedDeck?.kind;
+  if (!self || !isViaductDeckKind(selfKind) || self.isTunnel || self.tunnelTube) return 0;
+  const selfDeck = self.elevatedDeck!;
   const selfDiag = selfDeck.diagEdges ?? 0;
   const selfCg = selfDeck.curveGeom;
   let mask = 0;
   for (const { dx, dy, bit, opp } of DIAG_STEPS) {
     const nt = tiles[ty + dy]?.[tx + dx];
-    if (!nt || nt.elevatedDeck?.kind !== 'el_rail' || nt.isTunnel || nt.tunnelTube) continue;
-    const ntDeck = nt.elevatedDeck;
+    const ntDeck = nt?.elevatedDeck;
+    if (!nt || !ntDeck || ntDeck.kind !== selfKind || nt.isTunnel || nt.tunnelTube) continue;
     if ((selfDiag & bit) !== 0 || ((ntDeck.diagEdges ?? 0) & opp) !== 0) {
       mask |= bit;
       continue;
@@ -118,8 +124,10 @@ function hasDeckBeside(tiles: Tile[][], tx: number, ty: number, k: number): bool
       Math.hypot(selfCg.outPt[0] - 0.5, selfCg.outPt[1] - 0.5) < 0.15;
     if (!touchesK) return false;
   }
-  if (isLevelDeck(n)) return true;
-  return Boolean(n.elevatedDeck?.kind === 'el_rail' && n.elevatedDeck.isRamp && n.elevatedDeck.rampConnectDir === ARM_RAMP_DIR[k]);
+  const selfKind = tiles[ty]?.[tx]?.elevatedDeck?.kind;
+  const matchKind = selfKind === 'hsr' ? 'hsr' : 'el_rail';
+  if (isLevelDeck(n, selfKind ? matchKind : undefined)) return true;
+  return Boolean(n.elevatedDeck?.kind === matchKind && n.elevatedDeck.isRamp && n.elevatedDeck.rampConnectDir === ARM_RAMP_DIR[k]);
 }
 
 /**

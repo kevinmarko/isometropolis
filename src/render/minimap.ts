@@ -154,14 +154,19 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
       isViaductStation(t) ||
       t.structure === 'ferry_terminal' ||
       t.structure === 'parking_garage' ||
+      t.structure === 'grand_central_hall' ||
+      t.structure === 'gondola_station' ||
+      t.structure === 'funicular_station' ||
+      t.structure === 'bike_share_dock' ||
       t.structure === 'transit_portal'
     ) {
       return '#22d3ee';
     }
     if (t.structure === 'cargo_seaport') return '#38bdf8';
     if (t.structure === 'canal') return '#0284c7';
+    if (t.elevatedDeck?.kind === 'hsr') return '#0284c7';
     if (t.structure === 'rail_track' || t.structure === 'rail_bridge' || t.elevatedDeck?.kind === 'el_rail') return '#f59e0b';
-    if (t.structure === 'pedestrian_street') return '#4ade80';
+    if (t.structure === 'pedestrian_street' || (t.sunkenHighway && t.parkCapStyle) || t.hasBikeLane) return '#10b981';
     if (t.subwayTunnel && t.structure === 'none') return '#06b6d4';
     if (
       t.structure === 'road' ||
@@ -204,7 +209,8 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
     if (
       t.structure === 'airdock' ||
       t.structure === 'ferry_terminal' ||
-      t.structure === 'grand_central'
+      t.structure === 'grand_central' ||
+      t.structure === 'grand_central_hall'
     ) {
       return '#38bdf8';
     }
@@ -281,7 +287,10 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
   }
 
   if (t.elevatedDeck?.kind === 'highway') return '#334155';
+  if (t.elevatedDeck?.kind === 'hsr') return '#0284c7';
   if (t.elevatedDeck?.kind === 'el_rail') return '#b45309';
+  if (t.sunkenHighway && t.parkCapStyle) return '#34d399';
+  if (t.structure === 'grand_central_hall') return '#fbbf24';
   if (t.structure === 'rail_track' || t.structure === 'rail_bridge') {
     return '#78350f';
   }
@@ -312,7 +321,7 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
     if (rStyle === 'one_way') return '#6366f1';
     if (rStyle === 'street') return '#64748b';
     if (rStyle === 'bus_tram' || rStyle === 'bus_lane') return '#be123c';
-    if (rStyle === 'bike_green') return '#10b981';
+    if (rStyle === 'bike_green' || t.hasBikeLane) return '#10b981';
     if (rStyle === 'tree_avenue') return '#65a30d';
     if (rStyle === 'dirt') return '#a16207';
     return '#cbd5e1';

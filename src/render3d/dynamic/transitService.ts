@@ -42,6 +42,8 @@ export const TRANSIT_MODE_SPECS: Record<TransitMode, TransitModeSpec> = {
   freight_rail: { cruise: 2.1, accel: 0.45, dwell: 0, terminusDwell: 4.5 },
   ferry: { cruise: 1.15, accel: 0.35, dwell: 0, terminusDwell: 3.8 },
   water_taxi: { cruise: 1.25, accel: 0.55, dwell: 1.2, terminusDwell: 2.4 },
+  hsr: { cruise: 5.8, accel: 1.9, dwell: 1.8, terminusDwell: 3.2 },
+  gondola: { cruise: 1.4, accel: 0.7, dwell: 1.5, terminusDwell: 2.0 },
 };
 
 // ------------------------------------------------------------------ colours
@@ -71,6 +73,8 @@ export const TRANSIT_MODE_PALETTE: Record<TransitMode, readonly string[]> = {
   freight_rail: ['#c2410c', '#3b5b7a', '#4d7c0f'],
   ferry: ['#38bdf8', '#0ea5e9'],
   water_taxi: ['#06b6d4', '#0284c7'],
+  hsr: ['#0284c7', '#e0f2fe', '#0ea5e9', '#1d4ed8'],
+  gondola: ['#ef4444', '#f59e0b', '#0ea5e9', '#10b981'],
 };
 
 function hashId(id: string): number {
@@ -100,12 +104,14 @@ export const TRANSIT_MODE_ICON: Record<TransitMode, string> = {
   freight_rail: '🚂',
   ferry: '⛴️',
   water_taxi: '🚤',
+  hsr: '🚅',
+  gondola: '🚡',
 };
 
 // ------------------------------------------------------------------ route planning
 
 export function isRailMode(mode: TransitMode): boolean {
-  return mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail';
+  return mode === 'rail' || mode === 'el_rail' || mode === 'hsr' || mode === 'freight_rail';
 }
 
 /** Tiles a mode's vehicles physically run on (track or carriageway), as opposed to the buildings it serves. */
@@ -128,6 +134,7 @@ export function isRunningSurface(mode: TransitMode, t: Tile | undefined): boolea
       t.structure === 'rail_track' ||
       t.structure === 'rail_bridge' ||
       t.elevatedDeck?.kind === 'el_rail' ||
+      t.elevatedDeck?.kind === 'hsr' ||
       t.tunnelTube?.kind === 'rail' ||
       t.structure === 'transit_portal' ||
       Boolean(t.subwayTunnel) ||
@@ -148,7 +155,13 @@ export function isRunningSurface(mode: TransitMode, t: Tile | undefined): boolea
 }
 
 function isStationTile(t: Tile | undefined): boolean {
-  return Boolean(t && (t.structure === 'train_station' || t.structure === 'grand_central' || isViaductStation(t)));
+  return Boolean(
+    t &&
+      (t.structure === 'train_station' ||
+        t.structure === 'grand_central' ||
+        t.structure === 'grand_central_hall' ||
+        isViaductStation(t))
+  );
 }
 
 /** True when consecutive path points are neighbours, or the straight chord between them stays on running tiles. */
@@ -156,7 +169,7 @@ export function chordIsRunnable(mode: TransitMode, tiles: Tile[][], p: Coord, q:
   const dx = q.x - p.x;
   const dy = q.y - p.y;
   if (Math.abs(dx) + Math.abs(dy) <= 1) return true;
-  if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && (mode === 'metro' || mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail')) {
+  if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && (mode === 'metro' || mode === 'rail' || mode === 'el_rail' || mode === 'hsr' || mode === 'freight_rail')) {
     return true;
   }
   const steps = Math.ceil(Math.hypot(dx, dy) * 3);
