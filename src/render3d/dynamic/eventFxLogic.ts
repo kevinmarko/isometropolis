@@ -976,23 +976,22 @@ export const PARADE_HEADING_LOOK = 0.3;
 const PARADE_HEADING_SAMPLES = 11;
 
 /**
- * Heading of the parade route at `dist`, blended over `PARADE_HEADING_LOOK` tiles either side. A route that crosses a
- * plaza turns on the spot (diagonals, dog-legs) where a street never does; the raw segment heading would flip the float
- * in one frame. The position is untouched: floats still sit exactly on the route polyline (no snapping to a road lane).
+ * Mean heading of a polyline over the window `dist +- look` (`samples` evenly spaced probes), so a mover turns gradually
+ * as it passes a corner instead of flipping a quarter turn in one frame. Only the heading is eased; positions stay on the
+ * polyline.
  */
-export function paradeHeading(poly: Polyline, dist: number, out: { hx: number; hz: number }): { hx: number; hz: number } {
-  // mean heading over a window centred on the item: it turns gradually as the item passes a corner
+export function smoothHeading(poly: Polyline, dist: number, look: number, samples: number, out: { hx: number; hz: number }): { hx: number; hz: number } {
   let hx = 0;
   let hz = 0;
-  for (let i = 0; i < PARADE_HEADING_SAMPLES; i++) {
-    polylineAt(poly, dist - PARADE_HEADING_LOOK + (2 * PARADE_HEADING_LOOK * i) / (PARADE_HEADING_SAMPLES - 1), headA);
+  for (let i = 0; i < samples; i++) {
+    polylineAt(poly, dist - look + (2 * look * i) / (samples - 1), headA);
     hx += headA.hx;
     hz += headA.hz;
   }
   const len = Math.hypot(hx, hz);
   if (len < 1e-3) {
-    // an about-turn: keep the way the item is about to go
-    polylineAt(poly, dist + PARADE_HEADING_LOOK, headB);
+    // an about-turn: keep the way the mover is about to go
+    polylineAt(poly, dist + look, headB);
     hx = headB.hx;
     hz = headB.hz;
   } else {
@@ -1002,6 +1001,15 @@ export function paradeHeading(poly: Polyline, dist: number, out: { hx: number; h
   out.hx = hx;
   out.hz = hz;
   return out;
+}
+
+/**
+ * Heading of the parade route at `dist`, eased round corners. A route that crosses a plaza turns on the spot (dog-legs)
+ * where a street never does; the raw segment heading would flip the float in one frame. The position is untouched:
+ * floats still sit exactly on the route polyline (no snapping to a road lane).
+ */
+export function paradeHeading(poly: Polyline, dist: number, out: { hx: number; hz: number }): { hx: number; hz: number } {
+  return smoothHeading(poly, dist, PARADE_HEADING_LOOK, PARADE_HEADING_SAMPLES, out);
 }
 
 // ---- [feat-living-waterfronts] regatta -------------------------------------------------------------------------------
@@ -1075,8 +1083,12 @@ export function regattaRaceProgress(phase: FxEvent['phase'], shown: number): num
 }
 
 const hdA: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
-const hdB: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
-const hdC: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
+const hdB = { hx: 0, hz: 1 };
+const hdC = { hx: 0, hz: 1 };
+const hdD = { hx: 0, hz: 1 };
+/** Boats turn slowly: their heading is averaged over this many tiles either side of them. */
+const REGATTA_HEADING_LOOK = 1.2;
+const REGATTA_HEADING_SAMPLES = 17;
 
 function wrapPi(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -1094,10 +1106,12 @@ export function regattaBoatPoseOn(loop: Polyline, boat: number, progress: number
   const lane = (b - (n - 1) / 2) * REGATTA_LANE + 0.04 * Math.sin(progress * 20 + b * 2.3);
   out.x = hdA.x - hdA.hz * lane;
   out.z = hdA.z + hdA.hx * lane;
-  out.heading = Math.atan2(hdA.hx, hdA.hz);
+  // the bow swings round a mark over a few tiles instead of snapping a quarter turn
+  smoothHeading(loop, dist, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, hdD);
+  out.heading = Math.atan2(hdD.hx, hdD.hz);
   // heel: close-hauled lean, a surge with the gusts, and more when the boat is turning; a boat at rest barely leans
-  polylineAt(loop, dist - 0.4, hdB);
-  polylineAt(loop, dist + 0.4, hdC);
+  smoothHeading(loop, dist - 0.6, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, hdB);
+  smoothHeading(loop, dist + 0.6, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, hdC);
   const turn = wrapPi(Math.atan2(hdC.hx, hdC.hz) - Math.atan2(hdB.hx, hdB.hz));
   const racing = lap > 0.001 && lap < 0.999 ? 1 : 0.25;
   const heel = (0.16 + 0.07 * Math.sin(progress * 37 + b * 1.7) + Math.max(-0.12, Math.min(0.12, turn * 0.25))) * racing;
@@ -1202,6 +1216,8 @@ for (const s of SHIP) {
 }
 
 const NAME_GLYPHS = 10;
+/** Angular speed of one turn per full show cycle (4 formations x 6 s): every drone motion is a whole multiple of it, so the show repeats exactly every 24 s. */
+const W24 = (Math.PI * 2) / 24;
 
 function lerp(a: number, b: number, k: number): number {
   return a + (b - a) * k;
@@ -1221,14 +1237,14 @@ const ARC_COLOURS = [0xffd166, 0xffffff] as const;
 /** One drone of one formation at time `t`. Writes plane coordinates `(h, v)` and a colour into `out`. */
 function formationPoint(form: number, t: number, index: number, count: number, out: { h: number; v: number; ang: number; ring: boolean; colour: number }): void {
   const u = (index + 0.5) / Math.max(1, count);
-  const jitter = 0.03 * Math.sin(t * 2.1 + index * 1.37);
+  const jitter = 0.03 * Math.sin(t * W24 * 8 + index * 1.37);
   out.ring = false;
   out.ang = 0;
   switch (form) {
     case 0: {
       // ring: two concentric halos turning slowly
       const outer = index % 2 === 0;
-      const a = u * Math.PI * 2 * 2 + t * 0.22;
+      const a = u * Math.PI * 2 * 2 + t * W24;
       const r = outer ? 3.0 : 2.2;
       out.ring = true;
       out.ang = a;
@@ -1246,14 +1262,14 @@ function formationPoint(form: number, t: number, index: number, count: number, o
       const segLen = Math.hypot(s.h1 - s.h0, s.v1 - s.v0);
       const k = clamp01(1 - (SHIP_CUM[i] - d) / Math.max(1e-6, segLen));
       out.h = lerp(s.h0, s.h1, k) + jitter;
-      out.v = 1.0 + lerp(s.v0, s.v1, k) + 0.04 * Math.sin(t * 1.3 + 0.9 * (lerp(s.h0, s.h1, k)));
+      out.v = 1.0 + lerp(s.v0, s.v1, k) + 0.04 * Math.sin(t * W24 * 5 + 0.9 * (lerp(s.h0, s.h1, k)));
       out.colour = s.colour;
       return;
     }
     case 2: {
       // heart, beating
       const a = u * Math.PI * 2;
-      const pulse = 1 + 0.05 * Math.sin(t * 3.2);
+      const pulse = 1 + 0.05 * Math.sin(t * W24 * 12);
       const hx = 16 * Math.sin(a) ** 3;
       const hy = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
       out.h = 0.13 * hx * pulse;
@@ -1272,7 +1288,7 @@ function formationPoint(form: number, t: number, index: number, count: number, o
       const row = index % 3;
       const r = 3.4 + (row - 1) * 0.3;
       out.h = Math.cos(a) * r;
-      out.v = 0.9 + Math.sin(a) * r + 0.05 * Math.sin(t * 2 + g);
+      out.v = 0.9 + Math.sin(a) * r + 0.05 * Math.sin(t * W24 * 8 + g);
       out.colour = ARC_COLOURS[(g + row) % ARC_COLOURS.length];
       return;
     }

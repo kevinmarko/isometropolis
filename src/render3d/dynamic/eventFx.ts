@@ -27,7 +27,7 @@ import { measureTopY } from '../inspectHighlight.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { packPersonTint } from './peopleLook.ts';
 import type { DynamicEmitter } from './types.ts';
-import { clearRegattaFeed, regattaFeed } from './boats.ts';
+import { beginRegattaFeed, createRegattaFeed, releaseRegattaFeed, MAX_REGATTA_RACES, type RegattaFeed } from './boats.ts';
 import {
   type Beam,
   type DronePoint,
@@ -58,6 +58,7 @@ import {
   MAX_CROWD_TOTAL,
   crowdBusy,
   droneAscent,
+  eventDistance2,
   droneFormationAt,
   droneShowStrength,
   paradeHeading,
@@ -348,6 +349,8 @@ const FLOAT_TINT = 0xfff3d6;
 /** Marks lit on a regatta course, and the most drones a show flies (the sprite batch is sized for it; see `EVENT_FX_CFG`). */
 const MAX_BUOYS = 24;
 const MAX_DRONES = DRONE_COUNT;
+/** Tiles around a drone show's landmark whose roofs the lowest drones must clear. */
+const DRONE_ROOF_REACH = 4;
 
 export class EventFx {
   private readonly alpha: ParticleBatch;
@@ -366,6 +369,8 @@ export class EventFx {
   private readonly regattaPose: RegattaPose = { x: 0, z: 0, heading: 0, heel: 0 };
   private readonly drone: DronePoint = { x: 0, y: 0, z: 0, colour: 0 };
   private readonly headingOut = { hx: 0, hz: 1 };
+  /** This instance's hand-off of race boats to the boat fleet (own feed: two layers never clobber each other). */
+  private readonly feed: RegattaFeed = createRegattaFeed();
   private lastTiles: unknown = null;
   private wasActive = false;
   private crowdLeft = 0;
@@ -415,7 +420,9 @@ export class EventFx {
     if (ev.kind !== 'parade' && ev.kind !== 'regatta' && !f.measured && f.tries < 6 && timeSec - f.lastMeasureSec >= EVENT_FX_CFG.remeasureSec) {
       f.lastMeasureSec = timeSec;
       f.tries++;
-      const m = measureTopY(this.sceneRoot, { x: ev.x, z: ev.y, w: ev.w, d: ev.h });
+      // a drone show flies over the roofs around its landmark too: measure the roofs within a few tiles of it
+      const pad = ev.kind === 'drone_show' ? DRONE_ROOF_REACH : 0;
+      const m = measureTopY(this.sceneRoot, { x: ev.x - pad, z: ev.y - pad, w: ev.w + 2 * pad, d: ev.h + 2 * pad });
       // measureTopY falls back to (0.4, 0) when no chunk geometry covers the footprint yet
       if (!(m.top === 0.4 && m.base === 0) || f.tries >= 6) {
         f.base = m.base;
@@ -447,8 +454,8 @@ export class EventFx {
     cullR: number,
     emitter: DynamicEmitter
   ): void {
-    // a regatta writes its race boats here each frame for the boat fleet to draw; nothing stale may survive
-    clearRegattaFeed();
+    // a regatta writes its race boats into this feed each frame for the boat fleet to draw; nothing stale may survive
+    beginRegattaFeed(this.feed);
     this.lastDrones = 0;
     const events = state.events;
     if (!events || events.length === 0 || cullR <= 0) {
@@ -478,6 +485,18 @@ export class EventFx {
       for (const id of this.info.keys()) if (!live.has(id)) this.info.delete(id);
     }
 
+    // Only the nearest drone show is flown: two at once would double the sprite load and fill the same sky
+    let flownShow: CityEvent | null = null;
+    let flownD2 = Infinity;
+    for (const ev of vis) {
+      if (ev.kind !== 'drone_show') continue;
+      const d2 = eventDistance2(ev, tx, tz);
+      if (d2 < flownD2) {
+        flownD2 = d2;
+        flownShow = ev;
+      }
+    }
+
     this.alpha.begin();
     this.add.begin();
     this.crowdLeft = MAX_CROWD_TOTAL;
@@ -505,7 +524,9 @@ export class EventFx {
       v.winner = ev.winner;
       if (ev.kind === 'parade') people += this.drawParade(state, mesh, v, info, timeSec, nightFactor, tx, tz, cullR, emitter);
       else if (ev.kind === 'regatta') this.drawRegatta(state, mesh, v, info, timeSec, nightFactor);
-      else if (ev.kind === 'drone_show') this.drawDroneShow(state, mesh, v, info, timeSec, nightFactor);
+      else if (ev.kind === 'drone_show') {
+        if (ev === flownShow) this.drawDroneShow(state, mesh, v, info, timeSec, nightFactor);
+      }
       else people += this.drawVenue(state, mesh, v, info, timeSec, nightFactor, emitter);
     }
     this.alpha.commit();
@@ -849,18 +870,18 @@ export class EventFx {
     const raceP = regattaRaceProgress(ev.phase, ev.phaseProgress);
     const winner = regattaWinner(ev.id, ev.winner);
     const pose = this.regattaPose;
-    if (regattaFeed.count === 0) {
+    const feed = this.feed;
+    if (feed.count + REGATTA_FLEET <= REGATTA_FLEET * MAX_REGATTA_RACES) {
       for (let b = 0; b < REGATTA_FLEET; b++) {
         regattaBoatPoseOn(loop, b, raceP, winner, pose);
-        const fb = regattaFeed.boats[b];
+        const fb = feed.boats[feed.count + b];
         fb.x = pose.x;
         fb.z = pose.z;
         fb.heading = pose.heading;
         fb.heel = pose.heel;
         fb.scale = weight;
       }
-      regattaFeed.count = REGATTA_FLEET;
-      regattaFeed.t = t;
+      feed.count += REGATTA_FLEET;
     }
 
     // -- fireworks over the finish line
@@ -928,6 +949,7 @@ export class EventFx {
 
 
   public dispose(): void {
+    releaseRegattaFeed(this.feed);
     this.alpha.dispose();
     this.add.dispose();
     this.info.clear();

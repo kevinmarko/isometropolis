@@ -7,7 +7,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { BOAT_CFG, BoatFleet } from '../render3d/dynamic/boats.ts';
+import { BOAT_CFG, BoatFleet, REGATTA_FEED_IDLE } from '../render3d/dynamic/boats.ts';
+import { DynamicLayer3D } from '../render3d/dynamic3d.ts';
 import { EVENT_FX_CFG, EventFx } from '../render3d/dynamic/eventFx.ts';
 import {
   DONE_FADE_SEC,
@@ -17,8 +18,11 @@ import {
   DRONE_MAX_RANGE,
   DRONE_MIN_CLEARANCE,
   EVENT_STYLE,
+  FIREWORK_RISE_SEC,
+  FIREWORK_SLOTS,
   REGATTA_FLEET,
   REGATTA_MAX_HEEL,
+  burstFor,
   crowdProfile,
   droneAscent,
   droneFormationAt,
@@ -37,6 +41,7 @@ import {
   regattaWinner,
   routePolyline,
   venueGlow,
+  type Burst,
   type DronePoint,
   type FxEvent,
   type PolyPose,
@@ -234,6 +239,31 @@ describe('regatta poses (pure)', () => {
     expect(Math.sin(p.heading)).toBeGreaterThan(0.9);
   });
 
+  it('the bow swings round a mark gradually: no quarter-turn snap in one frame, and the heel stays bounded through it', () => {
+    const wrap = (a: number): number => {
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    };
+    for (const b of [0, 3, 7]) {
+      let worst = 0;
+      let turned = 0;
+      let prev = regattaBoatPose(COURSE, b, 0, 3).heading;
+      for (let i = 1; i <= 4000; i++) {
+        const pose = regattaBoatPose(COURSE, b, i / 4000, 3);
+        const step = Math.abs(wrap(pose.heading - prev));
+        worst = Math.max(worst, step);
+        turned += step;
+        prev = pose.heading;
+        expect(Math.abs(pose.heel)).toBeLessThanOrEqual(REGATTA_MAX_HEEL);
+      }
+      // a raw segment heading jumps pi/2 (1.57) at each of the four marks; eased, no single frame moves more than a few degrees
+      expect(worst).toBeLessThan(0.2);
+      // ...and the boat still takes every turn (the four marks add up to about 3/4 of a full circle of heading change)
+      expect(turned).toBeGreaterThan(4);
+    }
+  });
+
   it('is deterministic: the same race looks the same, and nothing draws on Math.random', () => {
     const rnd = vi.spyOn(Math, 'random');
     try {
@@ -395,6 +425,115 @@ describe('regatta in the renderer', () => {
   });
 });
 
+describe('regatta hand-off to the boat fleet', () => {
+  const { world, mesh } = makeWorld();
+  const root = new THREE.Group();
+  const race = (id: number, shift = 0): CityEvent =>
+    cityEvent({ id, course: COURSE.map((c) => ({ x: c.x, y: c.y + shift })), phase: 'live', phaseProgress: 0.5, winner: 2 });
+  const sails = (parent: THREE.Object3D): number => (parent.getObjectByName('dynamic-sailboats') as THREE.InstancedMesh).count;
+  const em = fakeEmitter().emitter;
+
+  it('through the real dynamic layer (the order dynamic3d.ts runs them in), the race boats appear and go with the event', () => {
+    const scene = new THREE.Scene();
+    const layer = new DynamicLayer3D(scene);
+    const state = new WorldState();
+    state.season = 'Winter'; // ambient fleet thinned to one boat, so the count below is the race
+    const target = new THREE.Vector3(106, 0, 104);
+    state.events = [];
+    layer.update(state, 1, 0.5, target, 40);
+    layer.update(state, 1.05, 0.5, target, 40);
+    const before = sails(scene);
+    const childrenBefore = scene.getObjectByName('dynamic-layer-3d')!.children.length;
+    state.events = [race(91)];
+    layer.update(state, 1.1, 0.5, target, 40);
+    layer.update(state, 1.15, 0.5, target, 40);
+    expect(sails(scene)).toBe(before + REGATTA_FLEET);
+    expect(scene.getObjectByName('dynamic-layer-3d')!.children.length).toBe(childrenBefore);
+    state.events = [];
+    layer.update(state, 1.2, 0.5, target, 40);
+    expect(sails(scene)).toBe(before);
+    layer.dispose();
+  });
+
+  it('is order-safe: boats appear whether the fleet updates before or after the event layer, and on a different clock or a frame later', () => {
+    const parent = new THREE.Group();
+    const fx = new EventFx(parent, root);
+    const fleet = new BoatFleet(parent);
+    world.season = 'Winter';
+    const base = (): number => {
+      world.events = [];
+      return 0;
+    };
+    base();
+    fleet.update(world.tiles, 1, 106, 104, 40, em, 'Winter');
+    const ambient = sails(parent);
+    world.events = [race(92)];
+    // fleet first, then the event layer, same clock: the boats show on the next fleet update
+    fleet.update(world.tiles, 1.1, 106, 104, 40, em, 'Winter');
+    fx.update(world, mesh, 1.1, 0.5, 106, 104, 40, em);
+    fleet.update(world.tiles, 1.2, 106, 104, 40, em, 'Winter');
+    expect(sails(parent)).toBe(ambient + REGATTA_FLEET);
+    // a clock that does not match the event layer's at all
+    fx.update(world, mesh, 1.3, 0.5, 106, 104, 40, em);
+    fleet.update(world.tiles, 77.7, 106, 104, 40, em, 'Winter');
+    expect(sails(parent)).toBe(ambient + REGATTA_FLEET);
+    // the fleet runs a whole frame later than the event layer
+    fx.update(world, mesh, 1.4, 0.5, 106, 104, 40, em);
+    fx.update(world, mesh, 1.5, 0.5, 106, 104, 40, em);
+    fleet.update(world.tiles, 1.5, 106, 104, 40, em, 'Winter');
+    expect(sails(parent)).toBe(ambient + REGATTA_FLEET);
+    fx.dispose();
+    fleet.dispose();
+    world.events = [];
+  });
+
+  it('two event layers do not clobber each other, and a layer that goes quiet or is disposed takes its boats with it', () => {
+    const parent = new THREE.Group();
+    const fxA = new EventFx(parent, root);
+    const fxB = new EventFx(new THREE.Group(), root);
+    const fleet = new BoatFleet(parent);
+    fleet.update(world.tiles, 1, 106, 104, 40, em, 'Winter');
+    const ambient = sails(parent);
+    world.events = [race(93)];
+    fxA.update(world, mesh, 2, 0.5, 106, 104, 40, em);
+    world.events = [];
+    fxB.update(world, mesh, 2, 0.5, 106, 104, 40, em); // B has nothing to show: that must not wipe A's race
+    fleet.update(world.tiles, 2, 106, 104, 40, em, 'Winter');
+    expect(sails(parent)).toBe(ambient + REGATTA_FLEET);
+    // A stops updating: after a few fleet frames its boats are gone rather than frozen on the water
+    for (let i = 0; i < REGATTA_FEED_IDLE + 1; i++) fleet.update(world.tiles, 2.1 + i * 0.05, 106, 104, 40, em, 'Winter');
+    expect(sails(parent)).toBe(ambient);
+    // and a disposed layer's boats go at once
+    world.events = [race(93)];
+    fxA.update(world, mesh, 3, 0.5, 106, 104, 40, em);
+    fleet.update(world.tiles, 3, 106, 104, 40, em, 'Winter');
+    expect(sails(parent)).toBe(ambient + REGATTA_FLEET);
+    fxA.dispose();
+    fleet.update(world.tiles, 3.05, 106, 104, 40, em, 'Winter');
+    expect(sails(parent)).toBe(ambient);
+    fxB.dispose();
+    fleet.dispose();
+    world.events = [];
+  });
+
+  it('two regattas in view each get their fleet (a third is not given boats the sail mesh has no room for)', () => {
+    const parent = new THREE.Group();
+    const fx = new EventFx(parent, root);
+    const fleet = new BoatFleet(parent);
+    fleet.update(world.tiles, 1, 106, 104, 40, em, 'Winter');
+    const ambient = sails(parent);
+    world.events = [race(94, 0), race(95, 3), race(96, 6)];
+    fx.update(world, mesh, 2, 0.5, 106, 106, 40, em);
+    fleet.update(world.tiles, 2, 106, 106, 40, em, 'Winter');
+    expect(sails(parent)).toBe(ambient + REGATTA_FLEET * 2);
+    const sail = parent.getObjectByName('dynamic-sailboats') as THREE.InstancedMesh;
+    expect(sail.instanceMatrix.count).toBeGreaterThanOrEqual(BOAT_CFG.regattaSailboats + REGATTA_FLEET * 2);
+    fx.dispose();
+    fleet.dispose();
+    world.events = [];
+  });
+});
+
 // ---- A6.2 drone show and synced harbor fireworks --------------------------------------------------------------------
 
 describe('drone formations (pure)', () => {
@@ -418,19 +557,21 @@ describe('drone formations (pure)', () => {
     expect(DRONE_FORMATION_SEC).toBe(6);
     expect(DRONE_FORMATIONS).toEqual(['ring', 'ship', 'heart', 'name_arc']);
     expect([0, 5.99, 6, 11.99, 12, 18, 23.99, 24, 30].map(droneFormationIndex)).toEqual([0, 0, 1, 1, 2, 3, 3, 0, 1]);
-    // same time, same sky; and the show repeats exactly every 24 s once it is past the first slot
+    // same time, same sky; and the whole show (every formation, all its motion) repeats exactly every 24 s
     const a: DronePoint = { x: 0, y: 0, z: 0, colour: 0 };
     const b: DronePoint = { x: 0, y: 0, z: 0, colour: 0 };
-    for (let i = 0; i < DRONE_COUNT; i += 7) {
-      droneFormationAt(31.3, i, DRONE_COUNT, anchor, a);
-      droneFormationAt(31.3, i, DRONE_COUNT, anchor, b);
-      expect(b).toEqual(a);
-      droneFormationAt(31.3 + 24, i, DRONE_COUNT, anchor, b);
-      // the ring turns with time, so only the non-ring formations repeat exactly; slot 1 (ship) does
-      droneFormationAt(6 + 3.3, i, DRONE_COUNT, anchor, a);
-      droneFormationAt(6 + 3.3 + 24, i, DRONE_COUNT, anchor, b);
-      expect(b.x).toBeCloseTo(a.x, 1);
-      expect(b.z).toBeCloseTo(a.z, 1);
+    for (const t0 of [3.3, 9.3, 15.3, 21.3, 6.4, 12.2]) {
+      for (let i = 0; i < DRONE_COUNT; i += 7) {
+        droneFormationAt(t0, i, DRONE_COUNT, anchor, a);
+        droneFormationAt(t0, i, DRONE_COUNT, anchor, b);
+        expect(b).toEqual(a);
+        // two laps later
+        droneFormationAt(t0 + 24 * 2, i, DRONE_COUNT, anchor, b);
+        expect(b.x).toBeCloseTo(a.x, 6);
+        expect(b.y).toBeCloseTo(a.y, 6);
+        expect(b.z).toBeCloseTo(a.z, 6);
+        expect(b.colour).toBe(a.colour);
+      }
     }
     // each slot's shape is different: height spread and footprint tell them apart
     const shape = (t: number): { zSpread: number; zMean: number } => {
@@ -510,30 +651,87 @@ describe('drone show in the renderer', () => {
     world.events = [];
   });
 
-  it('flies the whole fleet at night, above the roof and within 6 tiles of the landmark, as point sprites only', () => {
+  /** The drone sprites (spark core) in the additive batch. */
+  const droneSprites = (parent: THREE.Object3D): Array<{ x: number; y: number; z: number }> => {
+    const s = spritesOf(parent, ADD);
+    const out: Array<{ x: number; y: number; z: number }> = [];
+    for (let i = 0; i < s.n; i++) {
+      const q = s.at(i);
+      if (q.kind === 1 && Math.abs(q.sx - 0.034) < 1e-4) out.push(q);
+    }
+    return out;
+  };
+
+  it('flies the whole fleet at night within 6 tiles of the landmark, as exactly 2 point sprites per drone and no extra meshes', () => {
     const { parent, fx, emitter } = rig();
     world.events = [droneEvent()];
     fx.update(world, mesh, 8, 1, 141, 121, 40, emitter);
     expect(fx.lastDrones).toBe(DRONE_COUNT);
     expect(fx.lastPeople).toBe(0);
     const s = spritesOf(parent, ADD);
-    const ax = 141;
-    const az = 121;
-    let high = 0;
+    expect(s.n).toBe(480);
+    expect(fx.lastAddParticles).toBe(480);
+    expect(droneSprites(parent).length).toBe(DRONE_COUNT);
     for (let i = 0; i < s.n; i++) {
       const q = s.at(i);
-      if (q.y > 0.9) high++;
-      expect(Math.hypot(q.x - ax, q.z - az)).toBeLessThanOrEqual(DRONE_MAX_RANGE);
+      expect(Math.hypot(q.x - 141, q.z - 121)).toBeLessThanOrEqual(DRONE_MAX_RANGE);
     }
-    expect(high).toBeGreaterThanOrEqual(DRONE_COUNT);
     expect(parent.children.filter((c) => c instanceof THREE.Mesh).length).toBe(2); // the two batches, nothing per drone
     fx.dispose();
     world.events = [];
   });
 
-  it('count never exceeds DRONE_COUNT and point sprites stay within the existing event-fx capacity, even beside other shows', () => {
+  it('drones clear the tallest roof within 4 tiles of the landmark, not just the landmark\'s own', () => {
+    const city = new THREE.Group();
+    const tower = (cx: number, cz: number, h: number): void => {
+      const g = new THREE.BoxGeometry(1.4, h, 1.4);
+      g.translate(cx, h / 2, cz);
+      city.add(new THREE.Mesh(g));
+    };
+    tower(141, 121, 3); // the landmark (140,120, 2x2)
+    const run = (): number => {
+      const parent = new THREE.Group();
+      const fx = new EventFx(parent, city);
+      world.events = [droneEvent({ id: 61 })];
+      fx.update(world, mesh, 8, 1, 141, 121, 40, fakeEmitter().emitter);
+      const lows = droneSprites(parent).map((q) => q.y);
+      expect(lows.length).toBe(DRONE_COUNT);
+      fx.dispose();
+      return Math.min(...lows);
+    };
+    // alone, they clear the landmark
+    const alone = run();
+    expect(alone).toBeGreaterThanOrEqual(3 + DRONE_MIN_CLEARANCE - 1e-3);
+    expect(alone).toBeLessThan(5.5);
+    // a taller roof 3.5 tiles away: every drone now clears that one instead (this fails if only the landmark is measured)
+    tower(144.5, 121, 6.5);
+    const withNeighbour = run();
+    expect(withNeighbour).toBeGreaterThanOrEqual(6.5 + DRONE_MIN_CLEARANCE - 1e-3);
+    world.events = [];
+  });
+
+  it('flies ONE show when several run at once (the nearest) and the sprites stay inside the existing event-fx capacity', () => {
     const { parent, fx, emitter } = rig();
-    // the heaviest frame: a drone show in its fireworks finale, a harbor fireworks display and a regatta finale, all in view
+    world.events = [
+      droneEvent({ id: 71, x: 150, y: 121 }),
+      droneEvent({ id: 72, x: 140, y: 120 }), // nearest the camera at (141,121)
+      droneEvent({ id: 73, x: 130, y: 125 }),
+    ];
+    fx.update(world, mesh, 8, 1, 141, 121, 40, emitter);
+    expect(fx.lastEvents).toBe(3);
+    expect(fx.lastDrones).toBe(DRONE_COUNT);
+    expect(fx.lastAddParticles).toBe(480);
+    for (const q of droneSprites(parent)) expect(Math.hypot(q.x - 141, q.z - 121)).toBeLessThanOrEqual(DRONE_MAX_RANGE);
+    // moving the camera over another show flies that one instead
+    fx.update(world, mesh, 8.1, 1, 151, 122, 40, emitter);
+    expect(fx.lastDrones).toBe(DRONE_COUNT);
+    for (const q of droneSprites(parent)) expect(Math.hypot(q.x - 151, q.z - 122)).toBeLessThanOrEqual(DRONE_MAX_RANGE);
+    fx.dispose();
+    world.events = [];
+  });
+
+  it('the heaviest frame (drone finale beside harbor fireworks and a regatta finale) fits the capacity with room to spare', () => {
+    const { parent, fx, emitter } = rig();
     world.events = [
       droneEvent({ id: 41, phase: 'live', phaseProgress: 0.9 }),
       cityEvent({ id: 42, kind: 'harbor_fireworks', venue: 'dock', x: 142, y: 122, w: 2, h: 2, phase: 'live', phaseProgress: 0.5 }),
@@ -543,15 +741,11 @@ describe('drone show in the renderer', () => {
     let worstAlpha = 0;
     for (let t = 8; t < 14; t += 0.1) {
       fx.update(world, mesh, t, 1, 141, 121, 40, emitter);
-      expect(fx.lastDrones).toBeLessThanOrEqual(DRONE_COUNT);
-      const add = spritesOf(parent, ADD).n;
-      const alpha = spritesOf(parent, 'dynamic-event-fx-alpha').n;
-      worstAdd = Math.max(worstAdd, add);
-      worstAlpha = Math.max(worstAlpha, alpha);
+      worstAdd = Math.max(worstAdd, spritesOf(parent, ADD).n);
+      worstAlpha = Math.max(worstAlpha, spritesOf(parent, 'dynamic-event-fx-alpha').n);
     }
     expect(worstAdd).toBeLessThanOrEqual(EVENT_FX_CFG.addCap);
     expect(worstAlpha).toBeLessThanOrEqual(EVENT_FX_CFG.alphaCap);
-    // with room to spare: nothing was cut off by the cap (the drone show alone is 2 sprites per drone)
     expect(worstAdd).toBeLessThan(EVENT_FX_CFG.addCap);
     expect(worstAdd).toBeGreaterThan(DRONE_COUNT * 2);
     fx.dispose();
@@ -592,42 +786,71 @@ describe('harbor fireworks started by the player', () => {
   mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
   const root = new THREE.Group();
 
-  const capture = (over: Partial<CityEvent>): { centers: number[]; params: number[]; n: number } => {
+  type Frame = { t: number; centers: number[]; params: number[] };
+  /** Every frame's sprites for one harbor_fireworks event. */
+  const capture = (over: Partial<CityEvent>): Frame[] => {
     const parent = new THREE.Group();
     const fx = new EventFx(parent, root);
     const { emitter } = fakeEmitter();
     world.events = [
       cityEvent({ id: 61, kind: 'harbor_fireworks', venue: 'dock', x: 143, y: 120, w: 2, h: 2, phase: 'live', phaseProgress: 0.5, phaseTicksTotal: 4, ...over }),
     ];
-    fx.update(world, mesh, 30, 1, 143, 120, 40, emitter);
-    for (let t = 30.05; t < 31.6; t += 0.05) fx.update(world, mesh, t, 1, 143, 120, 40, emitter);
-    const s = spritesOf(parent, ADD);
-    const r = { centers: Array.from(s.center.slice(0, s.n * 3)), params: Array.from(s.param.slice(0, s.n * 4)), n: s.n };
+    const frames: Frame[] = [];
+    for (let t = 30; t < 31.8; t += 0.05) {
+      fx.update(world, mesh, t, 1, 143, 120, 40, emitter);
+      const s = spritesOf(parent, ADD);
+      frames.push({ t, centers: Array.from(s.center.slice(0, s.n * 3)), params: Array.from(s.param.slice(0, s.n * 4)) });
+    }
     fx.dispose();
-    return r;
+    world.events = [];
+    return frames;
   };
 
-  it('renders the same as the New Year one, and bursts over the bay point findBayFireworkPoint picks', () => {
+  it('renders the same as the New Year one, frame by frame, and the sprites are the bay display findBayFireworkPoint and burstFor describe', () => {
     const newYear = capture({ spectacleOnly: true, trigger: 'season' });
     const player = capture({ trigger: 'player' });
-    expect(player.n).toBeGreaterThan(30);
-    expect(player.centers).toEqual(newYear.centers);
-    expect(player.params).toEqual(newYear.params);
-    // the burst is over the water: sprites cluster around the bay point, not the shore lot
+    expect(player.length).toBe(newYear.length);
+    for (let i = 0; i < player.length; i++) {
+      expect(player[i].centers).toEqual(newYear[i].centers);
+      expect(player[i].params).toEqual(newYear[i].params);
+    }
+
+    // independent expectation: re-derive where the display should be from the pure functions
     const bay = findBayFireworkPoint(world.tiles, 143, 120, 2, 2);
     expect(bay.overWater).toBe(true);
-    let nearBay = 0;
-    let shimmer = 0;
-    for (let i = 0; i < player.n; i++) {
-      const x = player.centers[i * 3];
-      const y = player.centers[i * 3 + 1];
-      const z = player.centers[i * 3 + 2];
-      if (Math.hypot(x - bay.wx, z - bay.wz) < 3.2) nearBay++;
-      if (Math.abs(y - (WATER_Y + 0.025)) < 1e-4) shimmer++;
+    const has = (f: Frame, x: number, y: number, z: number, kind: number): boolean => {
+      for (let i = 0; i * 3 < f.centers.length; i++) {
+        if (Math.abs(f.centers[i * 3] - x) < 1e-3 && Math.abs(f.centers[i * 3 + 1] - y) < 1e-3 && Math.abs(f.centers[i * 3 + 2] - z) < 1e-3 && Math.floor(f.params[i * 4 + 3]) === kind) return true;
+      }
+      return false;
+    };
+    const b: Burst = { dx: 0, dz: 0, top: 0, age: 0, colour: 0, seed: 0 };
+    let rockets = 0;
+    let flashes = 0;
+    let shimmers = 0;
+    for (const f of player) {
+      for (let slot = 0; slot < FIREWORK_SLOTS; slot++) {
+        burstFor(61, slot, f.t, b);
+        if (b.age < FIREWORK_RISE_SEC) {
+          // the climbing rocket's head (a spark) over the bay
+          const u = b.age / FIREWORK_RISE_SEC;
+          const e = 1 - (1 - u) * (1 - u);
+          if (b.age > 0.02) {
+            expect(has(f, bay.wx + b.dx * (0.3 + 0.7 * u), WATER_Y + 0.25 + (b.top - 0.25) * e, bay.wz + b.dz * (0.3 + 0.7 * u), 1)).toBe(true);
+            rockets++;
+          }
+        } else if (b.age < FIREWORK_RISE_SEC + 0.2) {
+          // the burst flash (a soft disc) high over the bay
+          expect(has(f, bay.wx + b.dx, WATER_Y + b.top, bay.wz + b.dz, 0)).toBe(true);
+          flashes++;
+          // and its shimmer on the water below
+          if (has(f, bay.wx + b.dx, WATER_Y + 0.025, bay.wz + b.dz, 2)) shimmers++;
+        }
+      }
     }
-    expect(nearBay).toBeGreaterThan(20);
-    expect(shimmer).toBeGreaterThan(0);
-    world.events = [];
+    expect(rockets).toBeGreaterThan(5);
+    expect(flashes).toBeGreaterThan(2);
+    expect(shimmers).toBe(flashes);
   });
 });
 
