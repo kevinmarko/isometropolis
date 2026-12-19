@@ -2525,7 +2525,7 @@ export interface CityEvent {
   course?: Coord[];
   /** What started the event: the scheduler (`auto`), the player's button (`player`) or the seasonal calendar (`season`). */
   trigger?: 'auto' | 'player' | 'season';
-  /** Regatta only: index of the winning boat once the race is over. */
+  /** Regatta only: index of the winning boat, fixed when the regatta is created (the race is drawn to match). */
   winner?: number;
   // [/feat-living-waterfronts]
 }

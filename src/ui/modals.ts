@@ -178,7 +178,7 @@ import {
   type PortImportChannel,
 } from '../sim/exportContracts.ts';
 import { renderSupplyChain } from './supplyChainView.ts';
-import { renderEvents } from './eventsView.ts';
+import { hostSpectacleFromButton, renderEvents } from './eventsView.ts';
 import { renderHappiness } from './happinessView.ts';
 import { renderMilestonesSection } from './milestonesView.ts';
 import { getMilestoneProgress } from '../sim/milestones.ts';
@@ -1070,6 +1070,19 @@ export class ModalsController {
         if (Number.isFinite(ex) && Number.isFinite(ey)) {
           this.cityDialog.close?.();
           this.deps.focusTile({ x: ex, y: ey });
+        }
+        return;
+      }
+
+      // [feat-living-waterfronts] "Host a spectacle" buttons in City Hall > Events
+      const spectacleBtn = target.closest<HTMLElement>('[data-spectacle]');
+      if (spectacleBtn) {
+        const st = this.deps.getState();
+        const civ = st.getChosenCiv();
+        const res = hostSpectacleFromButton(st, civ.id, spectacleBtn.dataset);
+        if (res) {
+          st.addChronicle(res.message, res.ok ? 'good' : 'warn', civ.capital ?? undefined);
+          this.renderCityEventsSection(st, civ);
         }
         return;
       }
@@ -2769,7 +2782,7 @@ export class ModalsController {
       }
     }
     if (!section) return;
-    section.innerHTML = renderEvents(state.events, chosen.tourism?.activeEventSurges, chosen.id);
+    section.innerHTML = renderEvents(state.events, chosen.tourism?.activeEventSurges, chosen.id, state);
   }
 
   private renderCitySupplyChainSection(state: WorldState, chosen = state.getChosenCiv()): void {
