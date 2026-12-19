@@ -2991,6 +2991,36 @@ export function plazaStyleOf(t: { plazaStyle?: PlazaStyle }): PlazaStyle {
   return t.plazaStyle ?? 'cobble_plaza';
 }
 
+export interface CanalStyleDef {
+  id: 'venetian' | 'dutch' | 'modern';
+  label: string;
+  icon: string;
+  summary: string;
+}
+
+export const CANAL_STYLE_DEFS: Record<'venetian' | 'dutch' | 'modern', CanalStyleDef> = {
+  venetian: {
+    id: 'venetian',
+    label: 'Venetian Stone',
+    icon: '🛶',
+    summary: 'Carved Istrian stone embankments, striped mooring poles & Venetian gondolas.',
+  },
+  dutch: {
+    id: 'dutch',
+    label: 'Dutch Brick',
+    icon: '🌷',
+    summary: 'Warm terracotta canal masonry, cast-iron railings & glass-top canal cruisers.',
+  },
+  modern: {
+    id: 'modern',
+    label: 'Modern Waterfront',
+    icon: '🚤',
+    summary: 'Clean concrete seawall curbing & sleek modern commuter water buses.',
+  },
+};
+
+export const CANAL_STYLES: readonly ('venetian' | 'dutch' | 'modern')[] = ['venetian', 'dutch', 'modern'];
+
 /** trafficLoad (0-100) at or above which a road counts as congested. Shared by the city report, overlays and advisors. */
 export const CONGESTED_TRAFFIC_LOAD = 70;
 

@@ -179,4 +179,40 @@ describe('Smart Road Interchanges & Roundabout Stamps', () => {
     expect(ghostGeo.fillPositions.length).toBeGreaterThan(0);
     expect(new THREE.Group()).toBeDefined();
   });
+
+  it('refuses partial 1-click tram avenue placement when blocked and orients L-drag segments by leg axis', () => {
+    const w = makeFlatStampWorld();
+    const blockCoords = Array.from({ length: 6 }, (_, i) => ({ x: 16 + i, y: 20 }));
+    w.tiles[20][18].terrain = 'water';
+    w.tiles[20][18].elevation = 0;
+
+    // Single-click 6x1 block check should fail cleanly without partial tile mutations
+    const singleRes = w.applyToolToTiles('civ_avenue_tram_corridor', blockCoords, { isDrag: false });
+    expect(singleRes.appliedCount).toBe(0);
+    for (const c of blockCoords) {
+      expect(w.tiles[c.y][c.x].structure).toBe('none');
+      expect(w.tiles[c.y][c.x].tramRouteMask ?? 0).toBe(0);
+    }
+
+    // L-shaped drag sets roadDir = 0 along N-S leg and roadDir = 2 along E-W leg
+    const lDragCoords = [
+      { x: 24, y: 15 },
+      { x: 24, y: 16 },
+      { x: 24, y: 17 },
+      { x: 24, y: 18 },
+      { x: 25, y: 18 },
+      { x: 26, y: 18 },
+      { x: 27, y: 18 },
+    ];
+    const dragRes = w.applyToolToTiles('civ_avenue_tram_corridor', lDragCoords, { isDrag: true });
+    expect(dragRes.appliedCount).toBe(lDragCoords.length);
+    for (const y of [15, 16, 17]) {
+      expect(w.tiles[y][24].roadDir).toBe(0);
+      expect(w.tiles[y][24].tramRouteMask ?? 0).toBeGreaterThan(0);
+    }
+    for (const x of [25, 26, 27]) {
+      expect(w.tiles[18][x].roadDir).toBe(2);
+      expect(w.tiles[18][x].tramRouteMask ?? 0).toBeGreaterThan(0);
+    }
+  });
 });

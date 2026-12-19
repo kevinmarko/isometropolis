@@ -11,6 +11,7 @@ import { isNavigableWater, isRoadPassable } from '../sim/maritime.ts';
 import { pedestrianWalkClass } from '../sim/pedestrianNet.ts';
 import { evaluateHazardResilience, stepCascadingDisastersTick } from '../sim/disasters.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
+import { stepUnitsRealtime } from '../sim/units.ts';
 import { buildGondolaGeometry, buildWaterBusGeometry, WaterTaxis3D } from '../render3d/dynamic/waterTaxis3d.ts';
 
 describe('Urban Canals, Seawalls, Flood Dams & Water Taxis', () => {
@@ -175,5 +176,82 @@ describe('Urban Canals, Seawalls, Flood Dams & Water Taxis', () => {
       expect(inst.visible).toBe(false);
     }
     layer.dispose();
+  });
+
+  it('repaints canal styles without charge and routes water_taxi via A* along a long curved canal', () => {
+    const w = new WorldState('living_pantheon', 505, false, { rivals: false });
+    const civ = w.getChosenCiv()!;
+    civ.era = 2;
+    w.infiniteMana = true;
+
+    // L-shaped / curved canal spanning > 20 tiles
+    const canalCoords: Array<{ x: number; y: number }> = [];
+    for (let x = 10; x <= 24; x++) {
+      w.tiles[20][x].terrain = 'grass';
+      w.tiles[20][x].elevation = 1;
+      w.tiles[20][x].structure = 'none';
+      w.tiles[20][x].ownerCivId = civ.id;
+      canalCoords.push({ x, y: 20 });
+    }
+    for (let y = 21; y <= 30; y++) {
+      w.tiles[y][24].terrain = 'grass';
+      w.tiles[y][24].elevation = 1;
+      w.tiles[y][24].structure = 'none';
+      w.tiles[y][24].ownerCivId = civ.id;
+      canalCoords.push({ x: 24, y });
+    }
+    w.applyToolToTiles('civ_canal', canalCoords);
+    w.applyToolToTiles('civ_canal_footbridge', [{ x: 16, y: 20 }]);
+    expect(w.tiles[20][16].canalStyle).toBe('venetian');
+
+    // Free repaint to Dutch Brick even when broke
+    w.infiniteMana = false;
+    civ.gold = 0;
+    w.setCanalStyle('dutch');
+    const repaint = w.applyToolToTiles('civ_canal_footbridge', [{ x: 16, y: 20 }]);
+    expect(repaint.appliedCount).toBe(1);
+    expect(w.tiles[20][16].canalStyle).toBe('dutch');
+    const repaintCanal = w.applyToolToTiles('civ_canal', [{ x: 17, y: 20 }]);
+    expect(repaintCanal.appliedCount).toBe(1);
+    expect(w.tiles[20][17].canalStyle).toBe('dutch');
+
+    // Stops near opposite ends (> 20 Manhattan distance along the bend)
+    w.infiniteMana = true;
+    w.tiles[19][10].terrain = 'grass';
+    w.tiles[19][10].elevation = 1;
+    w.tiles[19][10].ownerCivId = civ.id;
+    w.tiles[30][23].terrain = 'grass';
+    w.tiles[30][23].elevation = 1;
+    w.tiles[30][23].ownerCivId = civ.id;
+    w.applyToolToTiles('civ_water_taxi_stop', [{ x: 10, y: 19 }]);
+    w.applyToolToTiles('civ_water_taxi_stop', [{ x: 23, y: 30 }]);
+    w.tiles[19][10].buildProgress = 100;
+    w.tiles[30][23].buildProgress = 100;
+
+    const taxi = w.spawnUnit({
+      role: 'water_taxi',
+      civId: civ.id,
+      x: 10.5,
+      y: 20.5,
+      tx: 24.5,
+      ty: 30.5,
+      state: 'move',
+      homeX: 10,
+      homeY: 19,
+      railDestX: 23,
+      railDestY: 30,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 100,
+      maxHp: 100,
+      attack: 0,
+      cooldown: 0,
+      era: civ.era,
+      animPhase: 0,
+      stateTimer: 0,
+    });
+    for (let i = 0; i < 6; i++) stepUnitsRealtime(w, 0.25);
+    expect(taxi.x).toBeGreaterThan(11.0);
+    expect(taxi.cachedPath?.length ?? 0).toBeGreaterThan(15);
   });
 });

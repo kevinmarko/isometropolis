@@ -77,7 +77,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'zones-architect-plop',
-        summary: '🏗️ Architect Direct Plop (25)',
+        summary: '🏗️ Architect Direct Plop (33)',
         tools: [
           'civ_house',
           'civ_townhouse',

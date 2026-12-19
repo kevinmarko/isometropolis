@@ -2646,6 +2646,10 @@ interface CivAccum {
   tourGateways: number;
   tourHotels: number;
   tourAttractions: number;
+  chainFood: number;
+  chainTimber: number;
+  chainSteelAuto: number;
+  chainCleanTech: number;
 }
 
 /**
@@ -2712,6 +2716,10 @@ class CivAccumState implements CivAccum {
   tourGateways: number;
   tourHotels: number;
   tourAttractions: number;
+  chainFood: number;
+  chainTimber: number;
+  chainSteelAuto: number;
+  chainCleanTech: number;
 
   constructor(transitLineCount: number) {
     this.factionScan = createFactionTileScan();
@@ -2773,6 +2781,10 @@ class CivAccumState implements CivAccum {
     this.tourGateways = 0;
     this.tourHotels = 0;
     this.tourAttractions = 0;
+    this.chainFood = 0;
+    this.chainTimber = 0;
+    this.chainSteelAuto = 0;
+    this.chainCleanTech = 0;
   }
 }
 
@@ -6386,6 +6398,15 @@ export function evaluateCitySystems(
       if (!isVacant(t)) {
         acc.goodsProduced += goodsOutputOf(t.structure, t.level) * footprintMult * utilMult * nightIndMult;
         acc.goodsDemanded += goodsDemandOf(t.structure, t.level) * footprintMult;
+        if (t.buildProgress >= 80 && t.powered) {
+          const stc = t.structure;
+          if (stc === 'food_plant' || stc === 'brewery') acc.chainFood += 10;
+          else if (stc === 'farm' || stc === 'granary') acc.chainFood += 4;
+          else if (stc === 'furniture_mill' || stc === 'lumber_camp') acc.chainTimber += 8;
+          else if (stc === 'steel_mill' || stc === 'auto_plant') acc.chainSteelAuto += 10;
+          else if (stc === 'semiconductor_fab') acc.chainCleanTech += 12;
+          else if (stc === 'electronics_plant' || stc === 'pharma_lab') acc.chainCleanTech += 8;
+        }
       }
 
       if (zone === 'residential') {
@@ -6698,10 +6719,10 @@ export function evaluateCitySystems(
     refreshExportContracts(civ, ctx.totalTicks);
     if (opts?.advanceNeighborhoodTick) {
       const chainOutput = {
-        food: acc.goodsProduced * 0.25,
-        timber: acc.goodsProduced * 0.2,
-        steel_auto: acc.indJobs * 0.4,
-        clean_tech: (ecoEval.report.distinctCommoditiesProduced ?? 0) * 3,
+        food: acc.chainFood,
+        timber: acc.chainTimber,
+        steel_auto: acc.chainSteelAuto,
+        clean_tech: acc.chainCleanTech,
       };
       const hasPort = seaportExport.activeSeaports > 0 || (civ.seaport?.cargoQuays ?? 0) > 0;
       stepExportContractsTick(ctx, civ, hasPort, chainOutput);

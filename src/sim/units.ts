@@ -1163,6 +1163,12 @@ function findBestCruiseBerthWater(
   );
 }
 
+let wtPathGen = 0;
+let wtPathSeen = new Uint32Array(0);
+let wtPathClosed = new Uint32Array(0);
+let wtPathG = new Int32Array(0);
+let wtPathParent = new Int32Array(0);
+
 function findWaterTaxiPath(
   tiles: Tile[][],
   startX: number,
@@ -1179,22 +1185,80 @@ function findWaterTaxiPath(
   const gy = Math.max(0, Math.min(h - 1, Math.floor(goalY)));
   if (sx === gx && sy === gy) return [{ x: gx, y: gy }];
 
-  const visited = new Uint8Array(w * h);
-  const parent = new Int32Array(w * h).fill(-1);
-  const queue: number[] = [];
+  const total = w * h;
+  if (wtPathSeen.length < total) {
+    wtPathSeen = new Uint32Array(total);
+    wtPathClosed = new Uint32Array(total);
+    wtPathG = new Int32Array(total);
+    wtPathParent = new Int32Array(total);
+  }
+  wtPathGen++;
+  if (wtPathGen === 0xffffffff) {
+    wtPathSeen.fill(0);
+    wtPathClosed.fill(0);
+    wtPathGen = 1;
+  }
+  const gen = wtPathGen;
+
   const startIdx = sy * w + sx;
   const goalIdx = gy * w + gx;
-  visited[startIdx] = 1;
-  queue.push(startIdx);
+  wtPathSeen[startIdx] = gen;
+  wtPathG[startIdx] = 0;
+  wtPathParent[startIdx] = -1;
 
-  let head = 0;
+  // Compact A* binary min-heap keyed on parallel (f, idx) arrays
+  const heapF: number[] = [Math.abs(gx - sx) + Math.abs(gy - sy)];
+  const heapI: number[] = [startIdx];
+  const pushHeap = (f: number, idx: number): void => {
+    let k = heapI.length;
+    heapF.push(f);
+    heapI.push(idx);
+    while (k > 0) {
+      const p = (k - 1) >> 1;
+      if (heapF[p] <= f) break;
+      heapF[k] = heapF[p];
+      heapI[k] = heapI[p];
+      k = p;
+    }
+    heapF[k] = f;
+    heapI[k] = idx;
+  };
+  const popHeap = (): number => {
+    const top = heapI[0];
+    const lastF = heapF.pop()!;
+    const lastI = heapI.pop()!;
+    if (heapI.length > 0) {
+      let k = 0;
+      const len = heapI.length;
+      while (true) {
+        let best = k;
+        const l = 2 * k + 1;
+        const r = l + 1;
+        if (l < len && heapF[l] < (best === k ? lastF : heapF[best])) best = l;
+        if (r < len && heapF[r] < (best === k ? lastF : heapF[best])) best = r;
+        if (best === k) break;
+        heapF[k] = heapF[best];
+        heapI[k] = heapI[best];
+        k = best;
+      }
+      heapF[k] = lastF;
+      heapI[k] = lastI;
+    }
+    return top;
+  };
+
+  let expanded = 0;
   let found = false;
-  while (head < queue.length && queue.length < 1000) {
-    const idx = queue[head++];
+  while (heapI.length > 0 && expanded < 2400) {
+    const idx = popHeap();
+    if (wtPathClosed[idx] === gen) continue;
+    wtPathClosed[idx] = gen;
     if (idx === goalIdx) {
       found = true;
       break;
     }
+    expanded++;
+    const nextG = wtPathG[idx] + 1;
     const cx = idx % w;
     const cy = Math.floor(idx / w);
     for (const [dx, dy] of [
@@ -1207,11 +1271,13 @@ function findWaterTaxiPath(
       const ny = cy + dy;
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
       const nIdx = ny * w + nx;
-      if (visited[nIdx]) continue;
-      if (isWaterTaxiNavigable(tiles[ny]?.[nx])) {
-        visited[nIdx] = 1;
-        parent[nIdx] = idx;
-        queue.push(nIdx);
+      if (wtPathClosed[nIdx] === gen) continue;
+      if (!isWaterTaxiNavigable(tiles[ny]?.[nx])) continue;
+      if (wtPathSeen[nIdx] !== gen || nextG < wtPathG[nIdx]) {
+        wtPathSeen[nIdx] = gen;
+        wtPathG[nIdx] = nextG;
+        wtPathParent[nIdx] = idx;
+        pushHeap(nextG + Math.abs(gx - nx) + Math.abs(gy - ny), nIdx);
       }
     }
   }
@@ -1220,7 +1286,7 @@ function findWaterTaxiPath(
   let cur = goalIdx;
   while (cur !== -1) {
     out.push({ x: cur % w, y: Math.floor(cur / w) });
-    cur = parent[cur];
+    cur = wtPathParent[cur];
   }
   out.reverse();
   return out;

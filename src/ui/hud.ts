@@ -27,6 +27,7 @@ import {
   ROAD_STYLE_DEFS,
   PARK_STYLE_DEFS,
   PLAZA_STYLE_DEFS,
+  CANAL_STYLE_DEFS,
   STRUCTURE_DEFS,
   THEME_PARK_STRUCTURES,
   TOOL_DEFS,
@@ -141,6 +142,7 @@ import {
   RoadAutoZoneChoice,
   ParkStyle,
   PlazaStyle,
+  CanalStyle,
   CasinoTheme,
   RoadStyle,
   StructureType,
@@ -263,10 +265,12 @@ export class HudView {
   private militaryCommandCard = document.getElementById('military-command-card')!;
   private parkStyleCard = document.getElementById('park-style-card')!;
   private plazaStyleCard = document.getElementById('plaza-style-card');
+  private canalStyleCard = document.getElementById('canal-style-card');
   private casinoThemeCard = document.getElementById('casino-theme-card')!;
   private districtBrushCard = document.getElementById('district-brush-card')!;
   private parkPickerMeta = document.getElementById('park-picker-meta')!;
   private plazaPickerMeta = document.getElementById('plaza-picker-meta');
+  private canalPickerMeta = document.getElementById('canal-picker-meta');
   private militaryPickerMeta = document.getElementById('military-picker-meta')!;
   private milSquadStatus = document.getElementById('mil-squad-status')!;
   private milRelicsCount = document.getElementById('mil-relics-count')!;
@@ -786,12 +790,16 @@ export class HudView {
     this.militaryCommandCard.hidden = !isMilitaryTool(tool);
     this.parkStyleCard.hidden = tool !== 'civ_park';
     if (this.plazaStyleCard) this.plazaStyleCard.hidden = tool !== 'civ_plaza';
+    if (this.canalStyleCard) this.canalStyleCard.hidden = tool !== 'civ_canal' && tool !== 'civ_canal_footbridge';
     this.casinoThemeCard.hidden = tool !== 'civ_neon_casino';
     this.districtBrushCard.hidden = tool !== 'paint_district' && tool !== 'erase_district';
     if (!this.districtBrushCard.hidden && state) this.syncDistrictBrush(state);
     if (tool === 'civ_neon_casino' && state) this.syncCasinoThemeSelection(state.activeCasinoTheme);
     if (tool === 'civ_park' && state) this.syncParkStyleSelection(state.activeParkStyle);
     if (tool === 'civ_plaza' && state) this.syncPlazaStyleSelection(state.activePlazaStyle, state.activePlazaBrushSize);
+    if ((tool === 'civ_canal' || tool === 'civ_canal_footbridge') && state) {
+      this.syncCanalStyleSelection(state.activeCanalStyle);
+    }
     if (state && isMilitaryTool(tool)) {
       this.syncMilitaryCommand(state);
     }
@@ -1148,6 +1156,23 @@ export class HudView {
       const d = PLAZA_STYLE_DEFS[style];
       const meta = `+${d.revenueBonusPct}% shop rev · +${d.landValueBonus} LV · ${brushSize}×${brushSize}`;
       if (this.plazaPickerMeta.textContent !== meta) this.plazaPickerMeta.textContent = meta;
+    }
+  }
+
+  public syncCanalStyleSelection(style: CanalStyle): void {
+    const btns = document.querySelectorAll<HTMLButtonElement>('#canal-style-toolbar button[data-canal-style]');
+    for (const btn of btns) {
+      const id = btn.dataset.canalStyle as CanalStyle | undefined;
+      if (!id || !(id in CANAL_STYLE_DEFS)) continue;
+      const def = CANAL_STYLE_DEFS[id];
+      const pressed = String(id === style);
+      if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
+      const title = `${def.label}: ${def.summary}`;
+      if (btn.title !== title) btn.title = title;
+    }
+    if (this.canalPickerMeta) {
+      const d = CANAL_STYLE_DEFS[style];
+      if (this.canalPickerMeta.textContent !== d.label) this.canalPickerMeta.textContent = d.label;
     }
   }
 

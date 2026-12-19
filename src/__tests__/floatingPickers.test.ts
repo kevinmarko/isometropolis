@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import html from '../../index.html?raw';
 
 describe('floating tool pickers', () => {
-  for (const id of ['park-style-card', 'casino-theme-card', 'district-brush-card']) {
+  for (const id of ['park-style-card', 'plaza-style-card', 'canal-style-card', 'casino-theme-card', 'district-brush-card']) {
     it(`${id} sits in the viewport after the tool banner, not in a flyout popover`, () => {
       const at = html.indexOf(`id="${id}"`);
       expect(at, id).toBeGreaterThan(-1);

@@ -31,7 +31,7 @@ import {
 import { isNightlifeVenue } from './nightlife.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isVacant } from './vacancy.ts';
-import { getEnabledPortImportCommodities } from './exportContracts.ts';
+import { canAffordPortImports, getEnabledPortImportCommodities } from './exportContracts.ts';
 
 export interface CommodityMeta {
   kind: CommodityKind;
@@ -331,7 +331,7 @@ function tileHasDeliveryAccess(tiles: Tile[][], t: Tile): boolean {
  */
 export function evaluateBusinessEcosystem(
   tiles: Tile[][],
-  civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports'>,
+  civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports'> & Partial<Pick<Civilization, 'gold'>>,
   ownedTiles?: readonly Tile[]
 ): BusinessEcosystemEvaluation {
   const civTiles: Tile[] = [];
@@ -450,8 +450,8 @@ export function evaluateBusinessEcosystem(
     }
   }
 
-  // Credit Port Imports through active non-blockaded cargo_seaport / cargo_quay hubs
-  if (activePorts.length > 0) {
+  // Credit Port Imports through active non-blockaded cargo_seaport / cargo_quay hubs when treasury covers tariffs
+  if (activePorts.length > 0 && canAffordPortImports(civ)) {
     const importedKinds = getEnabledPortImportCommodities(civ);
     if (importedKinds.length > 0) {
       for (const imp of importedKinds) {

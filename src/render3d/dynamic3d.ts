@@ -341,7 +341,7 @@ export class DynamicLayer3D {
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy, this.emitTourBusFn);
     this.tourismVehicles.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, rescanBudget);
     this.waterTaxis.update(state, dt, timeSec, target.x, target.z, cullR, this.emitter);
-    this.freightVehicles.update(state, target.x, target.z, cullR);
+    this.freightVehicles.update(state, target.x, target.z, cullR, mesh);
     this.aviation.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod, deferRebuild, rescanBudget); // [feat-aviation]
     // Fires / crimes before the people so the suspect always gets a slot in the shared pedestrian pool
     this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);

@@ -57,7 +57,7 @@ export const SEAPORT_STACK_TAIL = 0.2;
 export const CRUISE_PIER_TOURISM_WEIGHT = 48;
 
 export interface SeaportComplex {
-  kind: 'modular' | 'cargo_seaport';
+  kind: 'modular' | 'cargo_seaport' | 'cruise_pier';
   civId: number;
   anchorX: number;
   anchorY: number;
@@ -272,10 +272,11 @@ export function collectSeaportComplexes(
       }
     }
 
-    const quayOk = isSeaportPieceOperating(anchor.t);
+    const quayOk = cargoQuays >= 1;
+    const powered = pieces.length > 0;
     const tier = modularSeaportTier({
       quayOk,
-      powered: anchor.t.powered === true,
+      powered,
       waterConnected,
       roadOrRailConnected,
       cargoQuays,
@@ -300,7 +301,7 @@ export function collectSeaportComplexes(
       y1: anchor.y1,
       tier,
       quayOk,
-      powered: anchor.t.powered === true,
+      powered,
       waterConnected,
       roadOrRailConnected,
       cargoQuays,
@@ -321,7 +322,7 @@ export function collectSeaportComplexes(
     const ok = isSeaportPieceOperating(pier.t) && lotTouchesWater(tiles, pier);
     if (!ok) continue;
     out.push({
-      kind: 'modular',
+      kind: 'cruise_pier',
       civId,
       anchorX: pier.x0,
       anchorY: pier.y0,
@@ -365,7 +366,7 @@ export function refreshCivSeaport(
   let exportCapacityBonus = 0;
   let cruiseArrivalWeight = 0;
 
-  const modulars = complexes.filter((c) => c.kind === 'modular' && (c.tier > 0 || c.cruisePiers > 0));
+  const modulars = complexes.filter((c) => c.kind !== 'cargo_seaport' && (c.tier > 0 || c.cruisePiers > 0));
   modulars.sort((a, b) => b.exportCapacity - a.exportCapacity);
   for (let i = 0; i < modulars.length; i++) {
     const c = modulars[i];

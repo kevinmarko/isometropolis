@@ -2778,6 +2778,8 @@ export interface UndergroundClearMask {
 export interface ToolApplyOptions {
   /** When set on `smite_clear`, only deletes matching underground layers and never touches surface structures/roads/zones. */
   undergroundOnly?: UndergroundClearMask;
+  /** True when `coords` came from a multi-tile pointer drag rather than a single-click stamp. */
+  isDrag?: boolean;
 }
 
 export interface WorldContext {

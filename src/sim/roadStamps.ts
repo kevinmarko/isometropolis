@@ -19,12 +19,27 @@ import {
   TOOL_DEFS,
   eraWeight,
 } from './constants.ts';
+import { evaluateCitySystems } from './citySystems.ts';
+import { TRAM_E, TRAM_N, TRAM_S, TRAM_W } from '../render3d/roads/railGeom.ts';
 
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
 }
-import { evaluateCitySystems } from './citySystems.ts';
-import { TRAM_E, TRAM_N, TRAM_S, TRAM_W } from '../render3d/roads/railGeom.ts';
+
+function isExactStampBlock(coords: readonly Coord[], spec: { w: number; h: number }): boolean {
+  if (coords.length <= 1) return true;
+  if (coords.length !== spec.w * spec.h) return false;
+  const ox = coords[0].x;
+  const oy = coords[0].y;
+  let i = 0;
+  for (let dy = 0; dy < spec.h; dy++) {
+    for (let dx = 0; dx < spec.w; dx++) {
+      const c = coords[i++];
+      if (!c || c.x !== ox + dx || c.y !== oy + dy) return false;
+    }
+  }
+  return true;
+}
 
 export type RoadStampToolId =
   | 'civ_roundabout_grand'
@@ -131,7 +146,7 @@ export function computeRoadStampCoords(tool: RoadStampToolId, origin: Coord, rot
 
 function canOverwriteForStamp(t: Tile | undefined, civId: number): boolean {
   if (!t) return false;
-  if (t.terrain === 'lava' || t.elevation <= 0 || t.elevation >= 3) return false;
+  if (t.terrain === 'water' || t.terrain === 'lava' || t.elevation <= 0 || t.elevation >= 3) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId && t.structure !== 'none') return false;
   if (t.historic) return false;
   if (t.elevatedDeck) return false;
@@ -151,11 +166,15 @@ export function previewRoadStamp(
   host: RoadStampHost,
   tool: RoadStampToolId,
   coords: Coord[],
-  rot: 0 | 1 | 2 | 3 = host.activeDecreeRotation
+  rot: 0 | 1 | 2 | 3 = host.activeDecreeRotation,
+  isDrag?: boolean
 ): RoadStampPreview {
   const chosen = host.getChosenCiv();
   const spec = getRoadStampSpec(tool, rot);
-  const isTramCorridorDrag = tool === 'civ_avenue_tram_corridor' && coords.length > 1;
+  const isTramCorridorDrag =
+    tool === 'civ_avenue_tram_corridor' &&
+    coords.length > 1 &&
+    (isDrag === true || (isDrag === undefined && !isExactStampBlock(coords, spec)));
   const effCoords =
     coords.length === 0
       ? []
@@ -232,10 +251,11 @@ export function applyRoadStamp(
   host: RoadStampHost,
   tool: RoadStampToolId,
   coords: Coord[],
-  rot: 0 | 1 | 2 | 3 = host.activeDecreeRotation
+  rot: 0 | 1 | 2 | 3 = host.activeDecreeRotation,
+  isDrag?: boolean
 ): ToolApplyOutcome {
   host.finishWorldTick();
-  const prev = previewRoadStamp(host, tool, coords, rot);
+  const prev = previewRoadStamp(host, tool, coords, rot, isDrag);
   if (!prev.valid) {
     return {
       appliedCount: 0,
@@ -356,7 +376,8 @@ export function applyRoadStamp(
           }
           if (mask === 0) mask = rot % 2 === 1 ? TRAM_N | TRAM_S : TRAM_E | TRAM_W;
           t.tramRouteMask = mask;
-          t.roadDir = rot % 2 === 1 ? 0 : 2;
+          const nsOnly = (mask & (TRAM_N | TRAM_S)) !== 0 && (mask & (TRAM_E | TRAM_W)) === 0;
+          t.roadDir = nsOnly ? 0 : 2;
           host.markTileDirty(c.x, c.y, true, 'road');
         }
         if (stopCoords.length >= 2) {
@@ -415,9 +436,7 @@ export function applyRoadStamp(
         }
       }
 
-      if ('tiles' in host) {
-        evaluateCitySystems(host as unknown as Parameters<typeof evaluateCitySystems>[0]);
-      }
+      evaluateCitySystems(host as unknown as Parameters<typeof evaluateCitySystems>[0]);
       host.recalculatePopAndCap();
       return {
         appliedCount: prev.validCoords.length,

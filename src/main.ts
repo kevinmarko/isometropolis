@@ -70,6 +70,7 @@ import {
   ROAD_STYLE_DEFS,
   PARK_STYLE_DEFS,
   PLAZA_STYLE_DEFS,
+  CANAL_STYLE_DEFS,
   ROAD_STYLE_ORDER,
   STRUCTURE_DEFS,
   TOOL_DEFS,
@@ -99,6 +100,7 @@ import {
   RoadAutoZoneChoice,
   ParkStyle,
   PlazaStyle,
+  CanalStyle,
   CasinoTheme,
   DistrictSpecialization,
   DistrictArchTheme,
@@ -2019,14 +2021,18 @@ function updatePreview(): void {
         activeTool === 'civ_subway',
     });
   }
+  const isDragPreview = Boolean(
+    isPlacingDrag && dragStartTile && (dragStartTile.x !== hoverTile.x || dragStartTile.y !== hoverTile.y)
+  );
   const res = state.previewToolDetails(activeTool, previewTiles, {
     undergroundOnly: getActiveUndergroundClearMask(),
+    isDrag: isDragPreview,
   });
   previewDetails = res;
   previewCostFaith = res.totalFaith;
   previewLabel = res.label;
   if (isRoadStampTool(activeTool)) {
-    const sp = previewRoadStamp(state, activeTool, previewTiles, state.activeDecreeRotation);
+    const sp = previewRoadStamp(state, activeTool, previewTiles, state.activeDecreeRotation, isDragPreview);
     const tilesOut: GhostInput['tiles'] = [];
     const validSet = new Set(sp.validCoords.map((c) => `${c.x},${c.y}`));
     let minX = MAP_SIZE;
@@ -2931,6 +2937,19 @@ document.getElementById('plaza-brush-toolbar')?.addEventListener('click', (e) =>
   hud.syncPlazaStyleSelection(state.activePlazaStyle, sz);
   updatePreview();
   hud.announce(`Plaza brush set to ${sz}×${sz}`);
+  sound.playClick();
+});
+
+document.getElementById('canal-style-toolbar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-canal-style]');
+  const style = btn?.dataset.canalStyle as CanalStyle | undefined;
+  if (!style || !(style in CANAL_STYLE_DEFS)) return;
+  state.setCanalStyle(style);
+  if (activeTool !== 'civ_canal' && activeTool !== 'civ_canal_footbridge') selectTool('civ_canal');
+  else hud.syncToolSelection(activeTool, state);
+  hud.syncCanalStyleSelection(style);
+  updatePreview();
+  hud.announce(`Canal style: ${CANAL_STYLE_DEFS[style].label}`);
   sound.playClick();
 });
 
@@ -4271,6 +4290,7 @@ function finishPointerInteraction(e: PointerEvent): void {
       finishCommit(
         state.applyToolToTiles(activeTool, coords, {
           undergroundOnly: getActiveUndergroundClearMask(),
+          isDrag: Boolean(startSnap && endSnap && (startSnap.x !== endSnap.x || startSnap.y !== endSnap.y)),
         })
       );
     }
