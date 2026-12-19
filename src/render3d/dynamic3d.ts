@@ -31,6 +31,7 @@ import { TransitManager } from './dynamic/transit.ts';
 import { PedestrianManager } from './dynamic/pedestrians.ts';
 import { BirdFlocks } from './dynamic/birds.ts';
 import { BoatFleet } from './dynamic/boats.ts';
+import { HotAirBalloons3D } from './dynamic/hotAirBalloons.ts';
 import { LighthouseBeams } from './dynamic/lighthouseBeams.ts';
 import { IncidentFx } from './dynamic/incidentFx.ts';
 import { EventFx } from './dynamic/eventFx.ts';
@@ -63,6 +64,7 @@ export class DynamicLayer3D {
   private readonly pedestrians = new PedestrianManager();
   private readonly birds: BirdFlocks;
   private readonly boats: BoatFleet;
+  public readonly balloons: HotAirBalloons3D;
   private readonly beams: LighthouseBeams;
   private readonly incidentFx: IncidentFx;
   private readonly eventFx: EventFx;
@@ -157,6 +159,7 @@ export class DynamicLayer3D {
     this.headlights = new HeadlightPool(this.root);
     this.birds = new BirdFlocks(this.root);
     this.boats = new BoatFleet(this.root);
+    this.balloons = new HotAirBalloons3D(this.root);
     this.beams = new LighthouseBeams(this.root);
     this.incidentFx = new IncidentFx(this.root, scene);
     this.eventFx = new EventFx(this.root, scene);
@@ -296,6 +299,7 @@ export class DynamicLayer3D {
       this.pedestrians.invalidate();
       this.birds.invalidate();
       this.boats.invalidate();
+      this.balloons.invalidate();
       this.beams.invalidate();
       this.incidentFx.invalidate();
       this.eventFx.invalidate();
@@ -339,6 +343,7 @@ export class DynamicLayer3D {
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
     this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter, state.season);
+    this.balloons.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.beams.update(state, timeSec, nightFactor, target.x, target.z, cullR);
     this.themeParkRides.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.constructionAnim.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
@@ -389,6 +394,7 @@ export class DynamicLayer3D {
     this.pedestrians.dispose();
     this.birds.dispose();
     this.boats.dispose();
+    this.balloons.dispose();
     this.beams.dispose();
     this.incidentFx.dispose();
     this.eventFx.dispose();

@@ -6,6 +6,8 @@ import { getServiceOverlayKind, serviceOverlayTint } from './serviceOverlay.ts';
 import { getUtilityLayer, utilityLayerMinimapHex } from './utilityOverlay.ts';
 import type { StructureType } from '../types.ts';
 import { isAviationPiece } from '../sim/aviation.ts'; // [feat-aviation]
+import { CLIMATE_MINIMAP_COLORS, normalizeWorldClimate } from '../sim/climates.ts';
+import type { WorldClimate } from '../types.ts';
 
 type ScratchCanvas = OffscreenCanvas | HTMLCanvasElement;
 
@@ -62,6 +64,7 @@ let lastMinimapTotalTicks = -1;
 let lastMinimapOverlay: OverlayMode | null = null;
 let lastMinimapServiceKind = '';
 let lastMinimapUtilityLayer = '';
+let lastMinimapClimate: WorldClimate | null = null;
 
 /** Utilities overhaul: the new power / water / sewage / trash buildings read at a glance on the minimap. */
 export const UTILITY_MINIMAP_COLOR: Partial<Record<StructureType, string>> = {
@@ -321,15 +324,16 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
     return state.getCiv(t.ownerCivId)?.color ?? '#cbd5e1';
   }
 
-  if (t.terrain === 'deep_water') return '#124270';
-  if (t.terrain === 'water') return '#1c6aac';
-  if (t.terrain === 'sand') return '#d8bc80';
-  if (t.terrain === 'mountain') return t.elevation >= 4 ? '#edf2f7' : '#7f8690';
-  if (t.terrain === 'hill') return '#7d965a';
-  if (t.terrain === 'forest') return '#346834';
-  if (t.terrain === 'fertile') return '#4a8b40';
-  if (t.terrain === 'scorched') return '#4a433d';
-  return '#5e9444';
+  const mc = CLIMATE_MINIMAP_COLORS[normalizeWorldClimate(state.climate)];
+  if (t.terrain === 'deep_water') return mc.deepWater;
+  if (t.terrain === 'water') return mc.water;
+  if (t.terrain === 'sand') return mc.sand;
+  if (t.terrain === 'mountain') return t.elevation >= 4 ? mc.mountainHigh : mc.mountain;
+  if (t.terrain === 'hill') return mc.hill;
+  if (t.terrain === 'forest') return mc.forest;
+  if (t.terrain === 'fertile') return mc.fertile;
+  if (t.terrain === 'scorched') return mc.scorched;
+  return mc.grass;
 }
 
 /** How a live incident is drawn on the minimap: null once it is over (resolved) so the dot disappears with the fire. */
@@ -386,16 +390,19 @@ export function renderMinimap(
       overlay === 'services' ||
       overlay === 'tourism';
     const simTickKey = isSimOverlay ? state.totalTicks : -1;
+    const climate = normalizeWorldClimate(state.climate);
     if (
       lastMinimapTilesRef !== state.tiles ||
       lastMinimapDirtyVersion !== dirtyVer ||
       lastMinimapOverlay !== overlay ||
       lastMinimapTotalTicks !== simTickKey ||
+      lastMinimapClimate !== climate ||
       (overlay === 'services' && lastMinimapServiceKind !== getServiceOverlayKind()) ||
       (overlay === 'utilities' && lastMinimapUtilityLayer !== getUtilityLayer())
     ) {
       lastMinimapServiceKind = getServiceOverlayKind();
       lastMinimapUtilityLayer = getUtilityLayer();
+      lastMinimapClimate = climate;
       lastMinimapTilesRef = state.tiles;
       lastMinimapDirtyVersion = dirtyVer;
       lastMinimapOverlay = overlay;

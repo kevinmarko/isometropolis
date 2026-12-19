@@ -141,6 +141,12 @@ import { WorldState } from '../sim/engine.ts';
 // [feat-worldgen-terraform]
 import { createWorldMap } from '../sim/mapGen.ts';
 import { MAP_PRESET_INFO, MAP_PRESET_ORDER, previewPixels } from '../sim/mapPresetInfo.ts';
+import {
+  getNewWorldSetup,
+  renderPlayModePickerHtml,
+  toWorldOptions,
+  wirePlayModePicker,
+} from './newWorldSetup.ts';
 // [/feat-worldgen-terraform]
 import {
   DEITY_ASPECT_DEFS,
@@ -331,8 +337,6 @@ export interface ModalsDependencies {
 }
 
 
-/** The World dialog's "Rival civilizations" choice for newly generated maps; kept while the page is open. */
-let newWorldRivals = true;
 // [feat-worldgen-terraform] New-world picker: the thumbnails and the world you start share one seed, so what you see is what you get.
 let pickerSeed = Math.floor(Date.now() % 100000);
 const PREVIEW_PX = 64;
@@ -4081,10 +4085,7 @@ export class ModalsController {
       <!-- [review-fix] new-world picker moved up, right under Saved Games and above the pacing, crisis, calendar and scenario sections, so it is not buried at the bottom -->
       <section class="modal-section">
         <h3>Generate New ${MAP_SIZE}×${MAP_SIZE} World (${(MAP_SIZE * MAP_SIZE).toLocaleString()} Tiles)</h3>
-        <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-bottom:6px;" title="Untick for pure city building: your civilization alone, no computer players. Barbarian raids follow the Raids switch under Crises.">
-          <input type="checkbox" id="chk-new-world-rivals" ${newWorldRivals ? 'checked' : ''} />
-          <span>⚔️ Rival civilizations (computer players) on the maps below</span>
-        </label>
+        ${renderPlayModePickerHtml('world', getNewWorldSetup())}
         <div class="preset-grid">
           <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
           ${renderPresetCards() /* [feat-worldgen-terraform] picker with map thumbnails */}
@@ -4238,9 +4239,8 @@ export class ModalsController {
     // New worlds use the player's calendar pace (not the current world's, which is Classic during a scenario).
     const keepYearLength = CALENDAR_DEFAULTS.playerYearLengthTicks ?? CALENDAR_DEFAULTS.yearLengthTicks;
 
-    const rivalsChk = document.getElementById('chk-new-world-rivals') as HTMLInputElement | null;
-    rivalsChk?.addEventListener('change', () => {
-      newWorldRivals = rivalsChk.checked;
+    wirePlayModePicker(this.worldBody, 'world', () => {
+      this.deps.onUiFeedback?.(undefined, 'click');
     });
 
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
@@ -4265,7 +4265,7 @@ export class ModalsController {
       btn.addEventListener('click', () => {
         const preset = btn.dataset.preset as MapPreset;
         const seed = pickerSeed; // [feat-worldgen-terraform] the seed the thumbnail showed
-        const next = new WorldState(preset, seed, false, { rivals: newWorldRivals });
+        const next = new WorldState(preset, seed, false, toWorldOptions(getNewWorldSetup()));
         next.setYearLengthTicks(keepYearLength);
         rerollPickerSeed(); // [feat-worldgen-terraform] next time the picker opens it shows fresh shapes
         this.deps.replaceState(next, preset);

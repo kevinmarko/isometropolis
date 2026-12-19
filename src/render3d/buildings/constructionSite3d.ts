@@ -1788,6 +1788,41 @@ function buildLargeSite(lot: Lot, layout: ConstructionSiteLayout, pal: SitePalet
     emitCladTowerSection(su0, sv0, su1, sv1, foundTopY, cladTopY, true);
     const cladFlCount = Math.max(1, Math.round(cladTopY / FLOOR_H));
     emitSteelSuperstructure(su0, sv0, su1, sv1, cladTopY, topFrame, cladFlCount + 1, floors);
+    // Active glass curtain-wall frontier floor: ~55% of bays already glazed while adjacent bays expose the steel frame
+    const frontierY0 = cladTopY + 0.008;
+    const frontierY1 = Math.min(topFrame - 0.014, cladTopY + FLOOR_H - 0.006);
+    if (frontierY1 > frontierY0 + 0.025) {
+      const baysU = Math.max(3, Math.round(bw / 0.16));
+      const baysV = Math.max(3, Math.round(bd / 0.16));
+      const bayW = bw / baysU;
+      const bayD = bd / baysV;
+      const panelCol = mix(pal.glass, rgb('#9be2ff'), 0.18);
+      const mulCol = rgb('#c2cbd4');
+      for (let i = 0; i < baysU; i++) {
+        if (hash01(seed + i, cladFlCount, 841) < 0.58) {
+          const pu = su0 + (i + 0.5) * bayW;
+          f.face(g, pu, sv1, 0, 1, -bayW * 0.43, bayW * 0.43, frontierY0, frontierY1, panelCol, 0, 0.0055);
+          f.face(m, pu - bayW * 0.43, sv1, 0, 1, -0.003, 0.003, frontierY0, frontierY1, mulCol, 0, 0.0075);
+        }
+        if (hash01(seed + i, cladFlCount, 842) < 0.58) {
+          const pu = su0 + (i + 0.5) * bayW;
+          f.face(g, pu, sv0, 0, -1, -bayW * 0.43, bayW * 0.43, frontierY0, frontierY1, panelCol, 0, 0.0055);
+          f.face(m, pu + bayW * 0.43, sv0, 0, -1, -0.003, 0.003, frontierY0, frontierY1, mulCol, 0, 0.0075);
+        }
+      }
+      for (let j = 0; j < baysV; j++) {
+        if (hash01(seed, cladFlCount + j, 843) < 0.58) {
+          const pv = sv0 + (j + 0.5) * bayD;
+          f.face(g, su1, pv, 1, 0, -bayD * 0.43, bayD * 0.43, frontierY0, frontierY1, panelCol, 0, 0.0055);
+          f.face(m, su1, pv - bayD * 0.43, 1, 0, -0.003, 0.003, frontierY0, frontierY1, mulCol, 0, 0.0075);
+        }
+        if (hash01(seed, cladFlCount + j, 844) < 0.58) {
+          const pv = sv0 + (j + 0.5) * bayD;
+          f.face(g, su0, pv, -1, 0, -bayD * 0.43, bayD * 0.43, frontierY0, frontierY1, panelCol, 0, 0.0055);
+          f.face(m, su0, pv + bayD * 0.43, -1, 0, -0.003, 0.003, frontierY0, frontierY1, mulCol, 0, 0.0075);
+        }
+      }
+    }
     // Climbing screen wraps the active transition / steel working band
     const scrY0 = Math.max(foundTopY + 0.04, cladTopY - FLOOR_H * 0.4);
     const scrY1 = Math.min(topFrame + 0.02, scrY0 + FLOOR_H * 2.1);

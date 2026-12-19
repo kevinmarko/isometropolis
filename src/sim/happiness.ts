@@ -184,7 +184,7 @@ function eventsSignature(events: readonly CityEvent[] | undefined): string {
   if (!Array.isArray(events) || events.length === 0) return '';
   let sig = '';
   for (const e of events) {
-    if (!e) continue;
+    if (!e || e.spectacleOnly) continue;
     sig += `${e.id}:${e.phase}:${e.issues?.length ?? 0}:${Math.round((e.fill ?? 0) * 10)};`;
   }
   return sig;
@@ -303,7 +303,7 @@ function eventEffects(ctx: WorldContext, civ: Civilization): EventEffects {
   if (!Array.isArray(events) || events.length === 0) return out;
   const totalHousing = Math.max(1, housingAround(ctx, MAP_SIZE >> 1, MAP_SIZE >> 1, MAP_SIZE));
   for (const e of events) {
-    if (!e || (e.civId !== undefined && e.civId !== civ.id)) continue;
+    if (!e || e.spectacleOnly || (e.civId !== undefined && e.civId !== civ.id)) continue;
     const running = e.phase === 'arriving' || e.phase === 'live';
     const egress = e.phase === 'egress';
     if (!running && !egress) continue;

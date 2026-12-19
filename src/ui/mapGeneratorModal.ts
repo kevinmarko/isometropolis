@@ -1,4 +1,10 @@
 import { CALENDAR_DEFAULTS } from '../sim/calendar.ts';
+import {
+  CLIMATE_INFO,
+  WORLD_CLIMATE_ORDER,
+  defaultClimateForPreset,
+  normalizeWorldClimate,
+} from '../sim/climates.ts';
 import { WorldState } from '../sim/engine.ts';
 import { createWorldMap, hashSeedString } from '../sim/mapGen.ts';
 import {
@@ -7,8 +13,15 @@ import {
   computeMapStats,
   previewPixels,
 } from '../sim/mapPresetInfo.ts';
-import type { MapGenOptions, MapPreset } from '../types.ts';
+import type { MapGenOptions, MapPreset, WorldClimate } from '../types.ts';
 import { closeTopLayer } from './a11yFallbacks.ts';
+import {
+  getNewWorldSetup,
+  renderPlayModePickerHtml,
+  syncPlayModePickerDom,
+  toWorldOptions,
+  wirePlayModePicker,
+} from './newWorldSetup.ts';
 
 export interface MapGenStudioValues {
   waterPct: number;
@@ -38,13 +51,14 @@ export function defaultMapGenStudioValues(): MapGenStudioValues {
 }
 
 /** Converts integer UI slider percentages into normalized `MapGenOptions` (-0.5..+0.5 / 0..4). */
-export function buildMapGenOptions(vals: MapGenStudioValues): MapGenOptions {
+export function buildMapGenOptions(vals: MapGenStudioValues, climate?: WorldClimate): MapGenOptions {
   return {
     waterLevel: Math.max(-0.5, Math.min(0.5, vals.waterPct / 100)),
     mountains: Math.max(-0.5, Math.min(0.5, vals.mountainsPct / 100)),
     forests: Math.max(-0.5, Math.min(0.5, vals.forestsPct / 100)),
     rivers: Math.max(0, Math.min(4, Math.round(vals.rivers))),
     resources: Math.max(-0.5, Math.min(0.5, vals.resourcesPct / 100)),
+    ...(climate ? { climate } : {}),
   };
 }
 
@@ -63,15 +77,17 @@ function escHtml(s: string): string {
 
 /**
  * Interactive Map Generator Studio dialog (`#map-gen-dialog`):
- * browse all 10 geological presets, enter numeric or phrase seeds, tweak terrain shapers
- * with live relief previews & biome statistics, and launch directly into the generated map.
+ * browse all 10 geological presets, pick climate/biome palettes, configure play mode & starting age,
+ * enter numeric or phrase seeds, tweak terrain shapers with live relief previews & biome statistics,
+ * and launch directly into the generated map.
  */
 export class MapGeneratorModal {
   private dialog = document.getElementById('map-gen-dialog') as HTMLDialogElement | null;
   private body = document.getElementById('map-gen-dialog-body');
   private preset: MapPreset = 'atoll_lagoon';
+  private climate: WorldClimate = defaultClimateForPreset('atoll_lagoon');
+  private climateUserPinned = false;
   private seedText = '2026';
-  private rivals = true;
   private values: MapGenStudioValues = defaultMapGenStudioValues();
   private thumbCache = new Map<MapPreset, Uint8ClampedArray>();
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
@@ -100,6 +116,9 @@ export class MapGeneratorModal {
     if (!this.dialog) return;
     if (initialPreset && initialPreset in MAP_PRESET_INFO) {
       this.preset = initialPreset;
+      if (!this.climateUserPinned) {
+        this.climate = defaultClimateForPreset(initialPreset);
+      }
     }
     this.prepareOpen();
     if (!this.dialog.open) {
@@ -131,11 +150,25 @@ export class MapGeneratorModal {
       </button>`;
     }).join('');
 
+    const climateChips = WORLD_CLIMATE_ORDER.map((cid) => {
+      const c = CLIMATE_INFO[cid];
+      return `<button type="button" class="climate-chip" data-studio-climate="${cid}" aria-pressed="${cid === this.climate ? 'true' : 'false'}" title="${escHtml(c.blurb)}">
+        <span class="climate-chip-head">
+          <span class="climate-chip-title">${c.icon} ${escHtml(c.label)}</span>
+          <span class="climate-swatches" aria-hidden="true">
+            <i style="background:${c.swatches[0]}"></i>
+            <i style="background:${c.swatches[1]}"></i>
+            <i style="background:${c.swatches[2]}"></i>
+          </span>
+        </span>
+      </button>`;
+    }).join('');
+
     this.body.innerHTML = `<div class="map-gen-studio">
       <div class="map-gen-presets-col" aria-label="Map presets">
         <div class="map-gen-col-head">
           <h3>World Archetypes (${MAP_PRESET_ORDER.length})</h3>
-          <button type="button" id="map-gen-surprise" class="mini-btn" title="Pick a random preset, seed, and terrain twist">🎲 Surprise</button>
+          <button type="button" id="map-gen-surprise" class="mini-btn" title="Pick a random preset, biome, seed, and terrain twist">🎲 Surprise</button>
         </div>
         <div class="map-gen-preset-list" id="map-gen-preset-list">
           ${presetButtons}
@@ -148,9 +181,9 @@ export class MapGeneratorModal {
             <canvas id="map-gen-preview-canvas" width="${STUDIO_PREVIEW_PX}" height="${STUDIO_PREVIEW_PX}" aria-label="Generated map relief preview"></canvas>
             <div class="map-gen-legend" aria-hidden="true">
               <span><i class="swatch swatch-cap"></i>Capitals</span>
-              <span><i class="swatch swatch-water"></i>Water</span>
-              <span><i class="swatch swatch-fertile"></i>Fertile</span>
-              <span><i class="swatch swatch-forest"></i>Forest</span>
+              <span><i class="swatch swatch-water" id="map-gen-swatch-water"></i>Water</span>
+              <span><i class="swatch swatch-fertile" id="map-gen-swatch-fertile"></i>Fertile</span>
+              <span><i class="swatch swatch-forest" id="map-gen-swatch-forest"></i>Forest</span>
               <span><i class="swatch swatch-peak"></i>Peaks</span>
             </div>
           </div>
@@ -158,6 +191,18 @@ export class MapGeneratorModal {
             <div class="map-gen-selected-title" id="map-gen-selected-title"></div>
             <p class="insp-k map-gen-selected-blurb" id="map-gen-selected-blurb"></p>
             <div class="map-gen-stats-grid" id="map-gen-stats-grid" aria-live="polite"></div>
+          </div>
+        </div>
+
+        ${renderPlayModePickerHtml('studio', getNewWorldSetup(), { compact: true })}
+
+        <div class="map-gen-climate-panel">
+          <div class="map-gen-col-head">
+            <h3>Climate / Biome Palette</h3>
+            <span class="insp-k" id="map-gen-climate-blurb">${escHtml(CLIMATE_INFO[this.climate].blurb)}</span>
+          </div>
+          <div class="climate-picker-grid" role="group" aria-label="Map Climate / Biome Palette">
+            ${climateChips}
           </div>
         </div>
 
@@ -169,10 +214,6 @@ export class MapGeneratorModal {
               <button type="button" id="map-gen-roll-seed" class="mini-btn" title="Generate a new random seed">🎲 Roll</button>
             </div>
           </div>
-          <label class="map-gen-rivals-toggle" for="map-gen-rivals-chk">
-            <input id="map-gen-rivals-chk" type="checkbox" ${this.rivals ? 'checked' : ''} />
-            <span>⚔️ Rival Civilizations</span>
-          </label>
         </div>
 
         <div class="map-gen-sliders-panel">
@@ -222,10 +263,29 @@ export class MapGeneratorModal {
         const next = btn.dataset.studioPreset as MapPreset | undefined;
         if (!next || !(next in MAP_PRESET_INFO)) return;
         this.preset = next;
+        if (!this.climateUserPinned) {
+          this.climate = defaultClimateForPreset(next);
+          this.syncClimateSelection();
+        }
         this.syncPresetSelection();
         this.updateLivePreview();
         this.deps.onUiFeedback?.(undefined, 'click');
       });
+    });
+
+    this.body.querySelectorAll<HTMLButtonElement>('[data-studio-climate]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = normalizeWorldClimate(btn.dataset.studioClimate);
+        this.climate = next;
+        this.climateUserPinned = true;
+        this.syncClimateSelection();
+        this.updateLivePreview();
+        this.deps.onUiFeedback?.(undefined, 'click');
+      });
+    });
+
+    wirePlayModePicker(this.body, 'studio', () => {
+      this.deps.onUiFeedback?.(undefined, 'click');
     });
 
     const seedInput = document.getElementById('map-gen-seed-input') as HTMLInputElement | null;
@@ -242,11 +302,6 @@ export class MapGeneratorModal {
       this.updateLivePreview();
       this.paintPresetStripThumbs();
       this.deps.onUiFeedback?.(undefined, 'click');
-    });
-
-    const rivalsChk = document.getElementById('map-gen-rivals-chk') as HTMLInputElement | null;
-    rivalsChk?.addEventListener('change', () => {
-      this.rivals = rivalsChk.checked;
     });
 
     const wireSlider = (
@@ -279,6 +334,8 @@ export class MapGeneratorModal {
 
     document.getElementById('map-gen-reset-sliders')?.addEventListener('click', () => {
       this.values = defaultMapGenStudioValues();
+      this.climateUserPinned = false;
+      this.climate = defaultClimateForPreset(this.preset);
       this.syncControlsFromState();
       this.updateLivePreview();
       this.deps.onUiFeedback?.(undefined, 'click');
@@ -287,6 +344,8 @@ export class MapGeneratorModal {
     document.getElementById('map-gen-surprise')?.addEventListener('click', () => {
       const idx = Math.floor(Math.random() * MAP_PRESET_ORDER.length);
       this.preset = MAP_PRESET_ORDER[idx];
+      this.climate = WORLD_CLIMATE_ORDER[Math.floor(Math.random() * WORLD_CLIMATE_ORDER.length)];
+      this.climateUserPinned = true;
       this.seedText = String(Math.floor(1000 + Math.random() * 98000));
       const snap5 = (): number => (Math.floor(Math.random() * 9) - 4) * 5; // -20..+20
       this.values = {
@@ -325,8 +384,29 @@ export class MapGeneratorModal {
     });
   }
 
+  private syncClimateSelection(): void {
+    if (!this.body) return;
+    this.body.querySelectorAll<HTMLButtonElement>('[data-studio-climate]').forEach((btn) => {
+      const isSelected = btn.dataset.studioClimate === this.climate;
+      btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    });
+    const info = CLIMATE_INFO[this.climate];
+    const blurb = document.getElementById('map-gen-climate-blurb');
+    if (blurb) blurb.textContent = info.blurb;
+    const swWater = document.getElementById('map-gen-swatch-water');
+    const swFertile = document.getElementById('map-gen-swatch-fertile');
+    const swForest = document.getElementById('map-gen-swatch-forest');
+    if (swWater) swWater.style.background = info.swatches[2];
+    if (swFertile) swFertile.style.background = info.swatches[0];
+    if (swForest) swForest.style.background = info.swatches[1];
+  }
+
   private syncControlsFromState(): void {
     this.syncPresetSelection();
+    this.syncClimateSelection();
+    if (this.body) {
+      syncPlayModePickerDom(this.body, 'studio', getNewWorldSetup());
+    }
     const setVal = (id: string, v: string): void => {
       const el = document.getElementById(id) as HTMLInputElement | null;
       if (el) el.value = v;
@@ -337,9 +417,6 @@ export class MapGeneratorModal {
     };
 
     setVal('map-gen-seed-input', this.seedText);
-    const chk = document.getElementById('map-gen-rivals-chk') as HTMLInputElement | null;
-    if (chk) chk.checked = this.rivals;
-
     setVal('map-gen-slider-water', String(this.values.waterPct));
     setOut('map-gen-out-water', formatPctDelta(this.values.waterPct));
     setVal('map-gen-slider-mountains', String(this.values.mountainsPct));
@@ -364,7 +441,7 @@ export class MapGeneratorModal {
       let px = this.thumbCache.get(preset);
       if (!px) {
         const m = createWorldMap(preset, numericSeed);
-        px = previewPixels(m.tiles, m.spawns, THUMB_PX);
+        px = previewPixels(m.tiles, m.spawns, THUMB_PX, defaultClimateForPreset(preset));
         this.thumbCache.set(preset, px);
       }
       const ctx = cv.getContext?.('2d');
@@ -378,14 +455,15 @@ export class MapGeneratorModal {
 
   private updateLivePreview(): void {
     const info = MAP_PRESET_INFO[this.preset];
+    const climateInfo = CLIMATE_INFO[this.climate];
     const titleEl = document.getElementById('map-gen-selected-title');
     const blurbEl = document.getElementById('map-gen-selected-blurb');
     const statsEl = document.getElementById('map-gen-stats-grid');
     const numericSeed = hashSeedString(this.seedText);
-    const genOpts = buildMapGenOptions(this.values);
+    const genOpts = buildMapGenOptions(this.values, this.climate);
 
     if (titleEl) {
-      titleEl.textContent = `${info.icon} ${info.label}  ·  Seed #${numericSeed}`;
+      titleEl.textContent = `${info.icon} ${info.label}  ·  ${climateInfo.icon} ${climateInfo.label}  ·  Seed #${numericSeed}`;
     }
     if (blurbEl) {
       blurbEl.textContent = info.blurb;
@@ -395,7 +473,7 @@ export class MapGeneratorModal {
     const cv = document.getElementById('map-gen-preview-canvas') as HTMLCanvasElement | null;
     const ctx = cv?.getContext?.('2d');
     if (ctx) {
-      const px = previewPixels(generated.tiles, generated.spawns, STUDIO_PREVIEW_PX);
+      const px = previewPixels(generated.tiles, generated.spawns, STUDIO_PREVIEW_PX, this.climate);
       ctx.putImageData(new ImageData(new Uint8ClampedArray(px), STUDIO_PREVIEW_PX, STUDIO_PREVIEW_PX), 0, 0);
     }
 
@@ -414,8 +492,9 @@ export class MapGeneratorModal {
 
   private launchGeneratedWorld(): void {
     const info = MAP_PRESET_INFO[this.preset];
+    const climateInfo = CLIMATE_INFO[this.climate];
     const numericSeed = hashSeedString(this.seedText);
-    const genOpts = buildMapGenOptions(this.values);
+    const genOpts = buildMapGenOptions(this.values, this.climate);
     const hasCustomShaping =
       this.values.waterPct !== 0 ||
       this.values.mountainsPct !== 0 ||
@@ -423,14 +502,19 @@ export class MapGeneratorModal {
       this.values.rivers !== 0 ||
       this.values.resourcesPct !== 0;
 
-    const next = new WorldState(this.preset, numericSeed, false, {
-      rivals: this.rivals,
-      mapGen: hasCustomShaping ? genOpts : undefined,
-    });
+    const next = new WorldState(
+      this.preset,
+      numericSeed,
+      false,
+      toWorldOptions(getNewWorldSetup(), {
+        climate: this.climate,
+        mapGen: hasCustomShaping ? genOpts : undefined,
+      })
+    );
     const keepYearLength = CALENDAR_DEFAULTS.playerYearLengthTicks ?? CALENDAR_DEFAULTS.yearLengthTicks;
     next.setYearLengthTicks(keepYearLength);
 
-    const customLabel = hasCustomShaping ? `${info.label} (Custom #${numericSeed})` : `${info.label} (#${numericSeed})`;
+    const customLabel = `${info.label} · ${climateInfo.label}${hasCustomShaping ? ' (Custom' : ' ('}#${numericSeed})`;
     this.deps.replaceState(next, this.preset, customLabel);
     if (this.dialog) {
       void closeTopLayer(this.dialog);

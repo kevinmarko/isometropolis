@@ -13,7 +13,7 @@ import type { DistrictSpecialization } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
 import { effectiveDesignSeed, seededR } from './buildings/designSeed.ts';
-import { emitSeasonalParkFeature, emitSpringCafeUmbrellas, hasWinterIceRink } from './buildings/seasonProps.ts';
+import { emitSeasonalParkFeature, emitSpringCafeUmbrellas, emitWinterHolidayLights, hasWinterIceRink } from './buildings/seasonProps.ts';
 import { collectLotRailSockets } from './roads/railGeom.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
 import { buildConstructionSite3D } from './buildings/constructionSite3d.ts';
@@ -345,6 +345,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
           setLotOrdLook(0);
         }
         emitSpringCafeUmbrellas(lot);
+        emitWinterHolidayLights(lot);
         if (ordBits !== 0) emitOrdinanceDressing(lot, ordBits);
         // [feat-district-identity]
         if (identityDistricts.size > 0 && t.districtId != null) {

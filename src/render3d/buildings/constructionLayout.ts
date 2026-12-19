@@ -43,12 +43,27 @@ export interface CraneAnchorLayout {
   wz: number;
   jibLen: number;
   counterJibLen: number;
-  craneKind: 'compact' | 'tower' | 'heavy';
+  craneKind: 'compact' | 'tower' | 'heavy' | 'luffing';
+  isLuffing?: boolean;
+  luffMinPitch?: number;
+  luffMaxPitch?: number;
   baseYaw: number;
   phaseOffset: number;
   /** World-space bounds of the site for keeping crane sweeps visually over the lot. */
   sweepArc: number;
 }
+
+const LUFFING_CRANE_STRUCTURES = new Set<StructureType>([
+  'office_tower',
+  'apartment',
+  'stock_exchange',
+  'observation_tower',
+  'grand_hotel',
+  'karaoke_tower',
+  'department_store',
+  'neon_casino',
+  'mayors_manor',
+]);
 
 export interface HoistLayout {
   enabled: boolean;
@@ -396,12 +411,13 @@ export function computeConstructionLayout(
       phaseOffset: seed * Math.PI * 2,
       sweepArc: 1.05,
     });
-  } else if (tier === 'large' && progress >= 14) {
+  } else if (tier === 'large' && progress >= 18) {
     const mast1BaseY = 0.026;
     const mast1H = Math.max(targetH * 0.85, coreTopY + 0.26);
     const c1u = bu0 - 0.03;
     const c1v = bv0 - 0.03;
     const [w1x, w1y, w1z] = constructionLocalToWorld(cx, cz, y0, r, c1u, mast1BaseY + mast1H, c1v);
+    const useLuffing = LUFFING_CRANE_STRUCTURES.has(st);
     cranes.push({
       localU: c1u,
       localV: c1v,
@@ -413,7 +429,10 @@ export function computeConstructionLayout(
       wz: w1z,
       jibLen: Math.min(1.25, Math.max(0.58, Math.max(hu, hv) * 1.25)),
       counterJibLen: 0.24,
-      craneKind: isMega ? 'heavy' : 'tower',
+      craneKind: useLuffing ? 'luffing' : isMega ? 'heavy' : 'tower',
+      isLuffing: useLuffing,
+      luffMinPitch: useLuffing ? 0.45 : undefined,
+      luffMaxPitch: useLuffing ? 1.10 : undefined,
       baseYaw: frontYaw + 0.5 + seed * 1.8,
       phaseOffset: seed * Math.PI * 2,
       sweepArc: 1.25,
@@ -436,7 +455,10 @@ export function computeConstructionLayout(
         wz: w2z,
         jibLen: Math.min(1.15, Math.max(0.65, Math.max(hu, hv) * 1.05)),
         counterJibLen: 0.22,
-        craneKind: 'heavy',
+        craneKind: useLuffing ? 'luffing' : 'heavy',
+        isLuffing: useLuffing,
+        luffMinPitch: useLuffing ? 0.45 : undefined,
+        luffMaxPitch: useLuffing ? 1.10 : undefined,
         baseYaw: frontYaw + Math.PI + 0.4 + seed * 1.2,
         phaseOffset: (seed + 0.47) * Math.PI * 2,
         sweepArc: 1.15,

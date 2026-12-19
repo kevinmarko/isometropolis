@@ -5,6 +5,7 @@
  */
 import { MAP_SIZE, type Season } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
+import { getClimateVegetationPalette } from './climatePalettes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, groundHeightAt, hash01, isWaterTile } from './coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from './geoKit.ts';
 import { perfOn } from './perf/perfFlags.ts';
@@ -15,14 +16,6 @@ import { getParkDrynessBucket } from '../sim/budget.ts';
 import { makeSurfaceHeightSampler } from './perf/surfaceMemo.ts';
 import { emitSummerBeachTile, isSummerBeachTile } from './buildings/seasonProps.ts';
 
-const LEAF: RGB[] = [rgb('#5bb33f'), rgb('#3f9a3a'), rgb('#7bc146'), rgb('#2f7f36'), rgb('#a0cc4d')];
-const PINE: RGB[] = [rgb('#25623a'), rgb('#1f5434'), rgb('#2e7242')];
-const PINE_DARK = rgb('#1d4a2e');
-/** Stand tints (forest-stands, 2026-11-30): broadleaf colour is pulled toward one of these per area. */
-const STAND_DEEP = rgb('#24672f');
-const STAND_YOUNG = rgb('#9cc84a');
-/** Conifer-stand pine tone: bluer and darker than PINE, so conifer stands read as a different species from the air. */
-const PINE_STAND = rgb('#1b4a35');
 const SAKURA: RGB[] = [rgb('#f7b8cc'), rgb('#f29bb8'), rgb('#fbd4e0'), rgb('#eca2be')];
 const AUTUMN_LEAF: RGB[] = [rgb('#e39a2b'), rgb('#d96b27'), rgb('#c43e2b'), rgb('#ecc13d'), rgb('#cf5c2e')];
 const AUTUMN_DEEP = rgb('#b53d24');
@@ -106,6 +99,39 @@ export function emitConifer(g: GeoBatch, x: number, y: number, z: number, s: num
   emitConeSkirt(g, x, y, z, 0.021 * s, 0.021 * s, 0.08 * s, TRUNK, 3);
   g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.82), 5, 0);
   g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 5, 0);
+}
+
+const PALM_TRUNK = rgb('#8a6845');
+
+/** Lightweight tropical/oasis palm tree: gently leaning trunk + 5 arched frond blades. */
+export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, leanAngle = 0): void {
+  const h = 0.34 * s;
+  const leanX = Math.cos(leanAngle) * 0.045 * s;
+  const leanZ = Math.sin(leanAngle) * 0.045 * s;
+  const midX = x + leanX * 0.45;
+  const midZ = z + leanZ * 0.45;
+  const topX = x + leanX;
+  const topZ = z + leanZ;
+  const topY = y + h;
+  emitConeSkirt(g, x, y, z, 0.022 * s, 0.015 * s, h * 0.55, PALM_TRUNK, 4);
+  emitConeSkirt(g, midX, y + h * 0.52, midZ, 0.015 * s, 0.011 * s, h * 0.50, shade(PALM_TRUNK, 1.06), 4);
+  const crown: V3 = [topX, topY, topZ];
+  for (let i = 0; i < 5; i++) {
+    const a = leanAngle + (i / 5) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const px = -sa, pz = ca;
+    const reach = 0.145 * s;
+    const w = 0.028 * s;
+    const mid: V3 = [topX + ca * reach * 0.52, topY + 0.036 * s, topZ + sa * reach * 0.52];
+    const tip: V3 = [topX + ca * reach, topY - 0.022 * s, topZ + sa * reach];
+    const fc = shade(col, i % 2 === 0 ? 1.04 : 0.92);
+    g.tri(crown, [mid[0] + px * w, mid[1], mid[2] + pz * w], [mid[0] - px * w, mid[1], mid[2] - pz * w], fc);
+    g.tri([mid[0] + px * w, mid[1], mid[2] + pz * w], tip, [mid[0] - px * w, mid[1], mid[2] - pz * w], shade(fc, 0.9));
+  }
+}
+
+export function emitFarPalm(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+  emitPyramid(g, x, y + 0.18 * s, z, 0.14 * s, 0.16 * s, col);
 }
 
 /** Pre-perf-round far LODs, kept for the `__perfAB.farTrees = false` A/B switch. */
@@ -207,6 +233,7 @@ const PARK_QUADRANTS: ReadonlyArray<[number, number]> = [
 
 export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
+  const vPal = getClimateVegetationPalette(ctx.state?.climate);
   const snowyWinter = season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
   const g = ctx.batches.solid;
   const gg = ctx.batches.ground;
@@ -245,14 +272,14 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
           const py = groundHeightAt(mesh, tiles, px, pz);
           const s = 0.72 + hash01(tx, ty, 80 + q) * 0.35;
           if (hash01(tx, ty, 90 + q) < 0.18) {
-            let pc = PINE[q % PINE.length];
+            let pc = vPal.pine[q % vPal.pine.length];
             if (dryK > 0) pc = mix(pc, DRY_PINE, dryK);
             if (snowyWinter) pc = mix(pc, WINTER_PINE_FROST, 0.35);
             emitConifer(g, px, py, pz, s * 1.1, pc);
           } else {
-            let lc = LEAF[(tx * 3 + ty + q) % LEAF.length];
-            if (season === 'Spring' && hash01(tx, ty, 95 + q) < 0.52) lc = SAKURA[(tx + ty + q) % SAKURA.length];
-            else if (season === 'Autumn') lc = AUTUMN_LEAF[(tx * 3 + ty + q) % AUTUMN_LEAF.length];
+            let lc = vPal.leaf[(tx * 3 + ty + q) % vPal.leaf.length];
+            if (season === 'Spring' && vPal.blossomWeight >= 0.4 && hash01(tx, ty, 95 + q) < 0.52) lc = SAKURA[(tx + ty + q) % SAKURA.length];
+            else if (season === 'Autumn' && vPal.autumnLeafWeight >= 0.35) lc = AUTUMN_LEAF[(tx * 3 + ty + q) % AUTUMN_LEAF.length];
             else if (season === 'Winter') lc = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.55) : WINTER_LEAF;
             if (dryK > 0 && season !== 'Winter') lc = mix(lc, DRY_LEAF, dryK);
             emitBroadleafTree(g, px, py, pz, s, lc);
@@ -290,7 +317,26 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
       else if (t.terrain === 'grass' || t.terrain === 'fertile') {
         count = core ? (r0 < 0.45 ? 1 + Math.floor(hash01(tx, ty, 4) * 3) : 0) : r0 < 0.03 ? 1 : 0;
       }
+      // Tropical coasts & arid oases sprout palm groves on low sandy/fertile/coastal tiles
+      let coastalOrOasisPalm = false;
+      if (vPal.palmChance > 0 && t.elevation === 1) {
+        const nearWater =
+          isWaterTile(tiles[ty - 1]?.[tx]) ||
+          isWaterTile(tiles[ty + 1]?.[tx]) ||
+          isWaterTile(tiles[ty]?.[tx - 1]) ||
+          isWaterTile(tiles[ty]?.[tx + 1]);
+        if (t.terrain === 'sand' && nearWater && hash01(tx, ty, 191) < vPal.palmChance * 0.55) {
+          count = Math.max(count, 1 + Math.floor(hash01(tx, ty, 192) * 2));
+          coastalOrOasisPalm = true;
+        } else if ((t.terrain === 'fertile' || (t.terrain === 'grass' && nearWater)) && hash01(tx, ty, 193) < vPal.palmChance * 0.65) {
+          coastalOrOasisPalm = true;
+          if (count === 0) count = 1;
+        }
+      }
       if (t.terrain === 'forest' && t.elevation >= 3) pineBias = 0.7;
+      if (vPal.coniferBias !== 0) {
+        pineBias = Math.min(0.95, Math.max(0.03, pineBias + vPal.coniferBias));
+      }
       // Forest stands: species lean and clearings per area (see `forestStand`)
       const st = forestStand(tx, ty);
       if (t.terrain === 'forest' || t.terrain === 'hill') {
@@ -332,29 +378,36 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         const tall = hash01(tx, ty, 50 + i) < 0.1 ? 1.25 : 1;
         const s = (0.9 + hash01(tx, ty, 30 + i) * 0.45) * tall;
         const farKeep = !thin || i % 3 !== 2; // survives far-LOD thinning
-        if (hash01(tx, ty, 40 + i) < pineBias) {
-          let pc = hash01(tx, ty, 55 + i) < 0.2 + st.conifer * 0.3 ? PINE_DARK : PINE[(tx + ty * 2 + i) % PINE.length];
-          if (st.conifer > 0) pc = mix(pc, PINE_STAND, st.conifer * 0.6);
+        if (coastalOrOasisPalm && (t.terrain === 'sand' || hash01(tx, ty, 195 + i) < vPal.palmChance)) {
+          const pCol = vPal.palmFrond[(tx + ty + i) % vPal.palmFrond.length];
+          const lean = hash01(tx, ty, 196 + i) * Math.PI * 2;
+          emitPalmTree(gNear, px, py, pz, s * 1.05, pCol, lean);
+          if (gFar && farKeep) emitFarPalm(gFar, px, py, pz, s * 1.05 * farGrow, pCol);
+          const br = 0.11 * s;
+          if (count < 3 || (i & 1) === 0) emitTreeBlob(gg, px, py + 0.012, pz, br, farKeep, br * farGrow, hash01(tx, ty, 85 + i));
+        } else if (hash01(tx, ty, 40 + i) < pineBias) {
+          let pc = hash01(tx, ty, 55 + i) < 0.2 + st.conifer * 0.3 ? vPal.pineDark : vPal.pine[(tx + ty * 2 + i) % vPal.pine.length];
+          if (st.conifer > 0) pc = mix(pc, vPal.pineStand, st.conifer * 0.6);
           if (snowyWinter) pc = mix(pc, WINTER_PINE_FROST, 0.32);
           emitConifer(gNear, px, py, pz, s * 1.1, pc);
           if (gFar && farKeep) emitFarConifer(gFar, px, py, pz, s * 1.1 * farGrow, pc);
           const br = 0.13 * s * (count >= 3 ? 1.25 : 1);
           if (count < 3 || (i & 1) === 0) emitTreeBlob(gg, px, py + 0.012, pz, br, farKeep, br * farGrow, hash01(tx, ty, 85 + i));
         } else {
-          const pick = Math.floor(hash01(tx, ty, 45 + i) * LEAF.length);
-          let col = LEAF[pick];
-          if (core) col = mix(col, LEAF[3], 0.25);
-          else col = mix(col, LEAF[4], hueN * 0.35);
+          const pick = Math.floor(hash01(tx, ty, 45 + i) * vPal.leaf.length);
+          let col = vPal.leaf[pick];
+          if (core) col = mix(col, vPal.leaf[3], 0.25);
+          else col = mix(col, vPal.leaf[4], hueN * 0.35);
           // Stand tint: most of the colour comes from the area (survives the distance haze at wide zoom), damping the
           // per-tree speckle; 0.5 was measured too subtle in the wide bookmark.
-          if (season === 'Spring' && hash01(tx, ty, 65 + i) < 0.38) {
+          if (season === 'Spring' && vPal.blossomWeight >= 0.4 && hash01(tx, ty, 65 + i) < 0.38) {
             col = SAKURA[(tx + ty * 3 + i) % SAKURA.length];
-          } else if (season === 'Autumn') {
+          } else if (season === 'Autumn' && vPal.autumnLeafWeight >= 0.35) {
             col = mix(AUTUMN_LEAF[pick % AUTUMN_LEAF.length], mix(AUTUMN_DEEP, AUTUMN_GOLD, st.tint), 0.58);
           } else if (season === 'Winter') {
-            col = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.5 + st.tint * 0.25) : mix(WINTER_LEAF, STAND_DEEP, 0.25);
+            col = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.5 + st.tint * 0.25) : mix(WINTER_LEAF, vPal.standDeep, 0.25);
           } else {
-            col = mix(col, mix(STAND_DEEP, STAND_YOUNG, st.tint), 0.65);
+            col = mix(col, mix(vPal.standDeep, vPal.standYoung, st.tint), 0.65);
           }
           emitBroadleafTree(gNear, px, py, pz, s, col, count >= 3 && (i & 1) === 1);
           if (gFar && farKeep) emitFarBroadleaf(gFar, px, py, pz, s * farGrow, col);

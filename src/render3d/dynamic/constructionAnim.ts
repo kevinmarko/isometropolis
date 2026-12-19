@@ -339,6 +339,121 @@ function buildCraneJibGeo(): THREE.BufferGeometry {
   return finalizeGeo(b);
 }
 
+/**
+ * Skyscraper luffing-jib crane slewing turret & tall A-frame gantry (`(0,0,0)` rests on static mast).
+ * Separate from `buildLuffingBoomGeo()` so the lattice boom pitches smoothly up and down.
+ */
+function buildLuffingTurretGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const yellow = rgb('#f2f2f2');
+  const steelDark = rgb('#323842');
+  const cabGlass = rgb('#2b4054');
+  const cabLamp = rgb('#ffd880');
+  const concLight = rgb('#c6c0b2');
+  const concMid = rgb('#ada799');
+  const safetyRed = rgb('#dc3528');
+
+  // Slewing collar & machinery turntable deck
+  pushCylinderY(b, 0, -0.006, 0, 0.030, 0.030, 0.020, steelDark, 8);
+  pushBox(b, 0, 0.010, -0.02, 0.050, 0.014, 0.11, yellow, { t: 1 });
+  // Boom heel hinge lugs at +Z = 0.018, Y = 0.024
+  pushBox(b, -0.018, 0.020, 0.018, 0.010, 0.020, 0.022, steelDark);
+  pushBox(b, 0.018, 0.020, 0.018, 0.010, 0.020, 0.022, steelDark);
+
+  // Side-mounted illuminated operator cab
+  pushBox(b, 0.039, -0.018, 0.022, 0.034, 0.048, 0.048, yellow, { t: 1 });
+  pushBox(b, 0.040, -0.006, 0.032, 0.036, 0.024, 0.032, cabGlass, { e: 0.92, top: cabLamp });
+  pushBox(b, 0.039, 0.030, 0.022, 0.038, 0.006, 0.052, shade(steelDark, 1.15));
+
+  // Tall luffing A-frame gantry mast (apex at (0, 0.155, -0.015))
+  const apex: V3 = [0, 0.155, -0.015];
+  const legs: V3[] = [
+    [-0.020, 0.018, -0.040],
+    [0.020, 0.018, -0.040],
+    [0.020, 0.018, 0.010],
+    [-0.020, 0.018, 0.010],
+  ];
+  for (const l of legs) {
+    pushStrut(b, l, apex, 0.0050, 0.0038, yellow, 4, 0, 1);
+  }
+  pushBox(b, 0, 0.152, -0.015, 0.018, 0.012, 0.018, safetyRed);
+
+  // Rear luffing winch house + heavy counterweight deck
+  pushBox(b, 0, 0.016, -0.115, 0.046, 0.010, 0.135, steelDark);
+  pushBox(b, 0, 0.026, -0.088, 0.040, 0.032, 0.048, shade(steelDark, 1.22));
+  pushBox(b, 0, 0.022, -0.145, 0.062, 0.048, 0.028, concLight);
+  pushBox(b, 0, 0.022, -0.178, 0.062, 0.048, 0.028, concMid);
+
+  // Fixed rear gantry backstay tie-rods
+  pushStrut(b, [0, 0.152, -0.018], [-0.018, 0.030, -0.172], 0.0024, 0.0024, steelDark, 4);
+  pushStrut(b, [0, 0.152, -0.018], [0.018, 0.030, -0.172], 0.0024, 0.0024, steelDark, 4);
+
+  return finalizeGeo(b);
+}
+
+/** Pitching luffing lattice jib pivoted at boom heel `(0, 0, 0)` extending along `+Z` to `JIB_REF_LEN`. */
+function buildLuffingBoomGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const yellow = rgb('#f2f2f2');
+  const yellowDark = rgb('#c8c8c8');
+  const safetyRed = rgb('#dc3528');
+  const halfW = 0.017;
+  const botY = -0.010;
+  const topY = 0.026;
+  const jibZ0 = 0.0;
+  const jibZ1 = JIB_REF_LEN;
+
+  pushStrut(b, [-halfW, botY, jibZ0], [-halfW, botY, jibZ1], 0.0042, 0.0034, yellow, 4, 0, 1);
+  pushStrut(b, [halfW, botY, jibZ0], [halfW, botY, jibZ1], 0.0042, 0.0034, yellow, 4, 0, 1);
+  pushStrut(b, [0, topY, jibZ0 + 0.006], [0, topY - 0.004, jibZ1 - 0.012], 0.0045, 0.0034, yellow, 4, 0, 1);
+
+  const bays = 8;
+  for (let i = 0; i < bays; i++) {
+    const za = jibZ0 + (i / bays) * (jibZ1 - jibZ0);
+    const zb = jibZ0 + ((i + 1) / bays) * (jibZ1 - jibZ0);
+    const ta = topY - (i / bays) * 0.004;
+    const tb = topY - ((i + 1) / bays) * 0.004;
+    pushStrut(b, [-halfW, botY, zb], [halfW, botY, zb], 0.0026, 0.0026, yellowDark, 4, 0, 1);
+    if (i % 2 === 0) {
+      pushStrut(b, [-halfW, botY, za], [0, tb, zb], 0.0026, 0.0026, yellowDark, 4, 0, 1);
+      pushStrut(b, [halfW, botY, za], [0, tb, zb], 0.0026, 0.0026, yellowDark, 4, 0, 1);
+    } else {
+      pushStrut(b, [0, ta, za], [-halfW, botY, zb], 0.0026, 0.0026, yellowDark, 4, 0, 1);
+      pushStrut(b, [0, ta, za], [halfW, botY, zb], 0.0026, 0.0026, yellowDark, 4, 0, 1);
+    }
+  }
+  // Red head sheave tip + bridle anchor crossbar
+  pushBox(b, 0, 0.004, jibZ1, halfW * 2.2, 0.026, 0.022, safetyRed);
+
+  return finalizeGeo(b);
+}
+
+/** Framed tinted glass curtain-wall panel hoisted during skyscraper cladding & finishing stages. */
+function buildGlassPanelGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const yellow = rgb('#f2be1a');
+  const dark = rgb('#262b33');
+  const wire = rgb('#4a535e');
+  const frameCol = rgb('#c2cbd4');
+  const glassCol = rgb('#6bc2e8');
+
+  // Hook block + slings
+  pushBox(b, 0, -0.014, 0, 0.020, 0.014, 0.014, yellow);
+  pushBox(b, 0, -0.010, 0, 0.021, 0.004, 0.015, dark);
+  pushBox(b, 0, -0.026, 0, 0.007, 0.012, 0.007, dark);
+  pushStrut(b, [0, -0.025, 0], [0, -0.056, -0.048], 0.0016, 0.0016, wire, 4);
+  pushStrut(b, [0, -0.025, 0], [0, -0.056, 0.048], 0.0016, 0.0016, wire, 4);
+
+  // Aluminum spreader bar + framed curtain-wall unit (`0.12` wide x `0.11` tall)
+  pushBox(b, 0, -0.058, 0, 0.014, 0.007, 0.118, frameCol);
+  pushBox(b, 0, -0.168, 0, 0.010, 0.110, 0.112, glassCol, { t: 1 });
+  pushBox(b, 0, -0.172, 0, 0.014, 0.006, 0.118, frameCol);
+  pushBox(b, 0, -0.115, -0.056, 0.014, 0.112, 0.007, frameCol);
+  pushBox(b, 0, -0.115, 0.056, 0.014, 0.112, 0.007, frameCol);
+
+  return finalizeGeo(b);
+}
+
 /** Red steel trolley carriage gliding along the underside of the rotating crane jib. */
 function buildTrolleyGeo(): THREE.BufferGeometry {
   const b = makeBuilder();
@@ -978,9 +1093,12 @@ export class ConstructionAnim3D {
   private readonly depthMat = createConstructionDepthMaterial();
 
   private readonly craneJibPool: InstPool;
+  private readonly luffingTurretPool: InstPool;
+  private readonly luffingBoomPool: InstPool;
   private readonly trolleyPool: InstPool;
   private readonly cablePool: InstPool;
   private readonly payloadPool: InstPool;
+  private readonly glassPanelPool: InstPool;
   private readonly hoistCagePool: InstPool;
   private readonly mixerPool: InstPool;
   private readonly excavatorPool: InstPool;
@@ -1001,11 +1119,15 @@ export class ConstructionAnim3D {
   private readonly _euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly _scale = new THREE.Vector3();
   private readonly _col = new THREE.Color();
+  private readonly _down = new THREE.Vector3(0, -1, 0);
+  private readonly _dir = new THREE.Vector3();
   private readonly _workerSiteIdx: number[] = [];
   private readonly _workerSiteDist2: number[] = [];
 
   // Telemetry getters for tests and debugging
   private _lastCraneCount = 0;
+  private _lastLuffingCraneCount = 0;
+  private _lastGlassPayloadCount = 0;
   private _lastHoistCount = 0;
   private _lastMixerCount = 0;
   private _lastExcavatorCount = 0;
@@ -1026,6 +1148,22 @@ export class ConstructionAnim3D {
       this.depthMat,
       CONSTRUCTION_ANIM_CFG.craneCap
     );
+    this.luffingTurretPool = createInstPool(
+      this.group,
+      'dyn-luffing-turrets',
+      buildLuffingTurretGeo(),
+      this.mat,
+      this.depthMat,
+      CONSTRUCTION_ANIM_CFG.craneCap
+    );
+    this.luffingBoomPool = createInstPool(
+      this.group,
+      'dyn-luffing-booms',
+      buildLuffingBoomGeo(),
+      this.mat,
+      this.depthMat,
+      CONSTRUCTION_ANIM_CFG.craneCap
+    );
     this.trolleyPool = createInstPool(
       this.group,
       'dyn-crane-trolleys',
@@ -1040,12 +1178,20 @@ export class ConstructionAnim3D {
       buildCableGeo(),
       this.mat,
       this.depthMat,
-      CONSTRUCTION_ANIM_CFG.craneCap
+      CONSTRUCTION_ANIM_CFG.craneCap * 2
     );
     this.payloadPool = createInstPool(
       this.group,
       'dyn-crane-payloads',
       buildPayloadGeo(),
+      this.mat,
+      this.depthMat,
+      CONSTRUCTION_ANIM_CFG.craneCap
+    );
+    this.glassPanelPool = createInstPool(
+      this.group,
+      'dyn-crane-glass-panels',
+      buildGlassPanelGeo(),
       this.mat,
       this.depthMat,
       CONSTRUCTION_ANIM_CFG.craneCap
@@ -1096,6 +1242,14 @@ export class ConstructionAnim3D {
 
   public get lastCraneCount(): number {
     return this._lastCraneCount;
+  }
+
+  public get lastLuffingCraneCount(): number {
+    return this._lastLuffingCraneCount;
+  }
+
+  public get lastGlassPayloadCount(): number {
+    return this._lastGlassPayloadCount;
   }
 
   public get lastHoistCount(): number {
@@ -1157,30 +1311,27 @@ export class ConstructionAnim3D {
   }
 
   private hideAll(): void {
-    this.craneJibPool.count = 0;
-    this.craneJibPool.mesh.count = 0;
-    this.craneJibPool.mesh.visible = false;
-    this.trolleyPool.count = 0;
-    this.trolleyPool.mesh.count = 0;
-    this.trolleyPool.mesh.visible = false;
-    this.cablePool.count = 0;
-    this.cablePool.mesh.count = 0;
-    this.cablePool.mesh.visible = false;
-    this.payloadPool.count = 0;
-    this.payloadPool.mesh.count = 0;
-    this.payloadPool.mesh.visible = false;
-    this.hoistCagePool.count = 0;
-    this.hoistCagePool.mesh.count = 0;
-    this.hoistCagePool.mesh.visible = false;
-    this.mixerPool.count = 0;
-    this.mixerPool.mesh.count = 0;
-    this.mixerPool.mesh.visible = false;
-    this.excavatorPool.count = 0;
-    this.excavatorPool.mesh.count = 0;
-    this.excavatorPool.mesh.visible = false;
+    for (const pool of [
+      this.craneJibPool,
+      this.luffingTurretPool,
+      this.luffingBoomPool,
+      this.trolleyPool,
+      this.cablePool,
+      this.payloadPool,
+      this.glassPanelPool,
+      this.hoistCagePool,
+      this.mixerPool,
+      this.excavatorPool,
+    ]) {
+      pool.count = 0;
+      pool.mesh.count = 0;
+      pool.mesh.visible = false;
+    }
     this.dustBatch.hide();
     this.sparkBatch.hide();
     this._lastCraneCount = 0;
+    this._lastLuffingCraneCount = 0;
+    this._lastGlassPayloadCount = 0;
     this._lastHoistCount = 0;
     this._lastMixerCount = 0;
     this._lastExcavatorCount = 0;
@@ -1435,6 +1586,149 @@ export class ConstructionAnim3D {
     this._scale.set(payloadScale, payloadScale, payloadScale);
     this._mat.compose(this._pos, this._quat, this._scale);
     this.emitInstance(this.payloadPool, this._mat, payloadHex, site.lit, 0);
+  }
+
+  private updateLuffingCrane(
+    site: CachedSite,
+    cr: CraneAnchorLayout,
+    craneIdx: number,
+    timeSec: number
+  ): void {
+    const layout = site.layout;
+    const period = 16.5;
+    const u = fract(timeSec / period + cr.phaseOffset / (Math.PI * 2));
+
+    const yawPickup = cr.baseYaw - cr.sweepArc * 0.5;
+    const yawDrop = cr.baseYaw + cr.sweepArc * 0.5;
+    const pitchLow = cr.luffMinPitch ?? 0.45;
+    const pitchHigh = cr.luffMaxPitch ?? 1.10;
+    const jibScale = Math.max(0.4, cr.jibLen / JIB_REF_LEN);
+
+    const pickupHookY = layout.y0 + 0.095;
+    const dropHookY = layout.y0 + Math.max(0.095, layout.topFrame + 0.06);
+
+    let yaw = yawPickup;
+    let pitch = pitchLow;
+    let hookY = pickupHookY;
+    let pendTilt = 0;
+
+    if (u < 0.16) {
+      yaw = yawPickup;
+      pitch = pitchLow;
+      const tipY = cr.wy + 0.022 * jibScale + Math.sin(pitch) * cr.jibLen;
+      const travelY = Math.min(tipY - 0.08, Math.max(dropHookY + 0.12, tipY - 0.24 * jibScale));
+      if (u < 0.06) {
+        hookY = travelY + (pickupHookY - travelY) * smoothstep01(u / 0.06);
+      } else if (u < 0.10) {
+        hookY = pickupHookY;
+      } else {
+        hookY = pickupHookY + (travelY - pickupHookY) * smoothstep01((u - 0.10) / 0.06);
+      }
+    } else if (u < 0.52) {
+      const t = (u - 0.16) / 0.36;
+      const k = smoothstep01(t);
+      yaw = yawPickup + (yawDrop - yawPickup) * k;
+      pitch = pitchLow + (pitchHigh - pitchLow) * k;
+      const tipY = cr.wy + 0.022 * jibScale + Math.sin(pitch) * cr.jibLen;
+      hookY = Math.min(tipY - 0.08, Math.max(dropHookY + 0.12, tipY - 0.24 * jibScale));
+      pendTilt = -0.10 * Math.sin(t * Math.PI);
+    } else if (u < 0.68) {
+      yaw = yawDrop;
+      pitch = pitchHigh;
+      const tipY = cr.wy + 0.022 * jibScale + Math.sin(pitch) * cr.jibLen;
+      const travelY = Math.min(tipY - 0.08, Math.max(dropHookY + 0.12, tipY - 0.24 * jibScale));
+      if (u < 0.58) {
+        hookY = travelY + (dropHookY - travelY) * smoothstep01((u - 0.52) / 0.06);
+      } else if (u < 0.62) {
+        hookY = dropHookY;
+      } else {
+        hookY = dropHookY + (travelY - dropHookY) * smoothstep01((u - 0.62) / 0.06);
+      }
+    } else {
+      const t = (u - 0.68) / 0.32;
+      const k = smoothstep01(t);
+      yaw = yawDrop + (yawPickup - yawDrop) * k;
+      pitch = pitchHigh + (pitchLow - pitchHigh) * k;
+      const tipY = cr.wy + 0.022 * jibScale + Math.sin(pitch) * cr.jibLen;
+      hookY = Math.min(tipY - 0.08, Math.max(dropHookY + 0.12, tipY - 0.24 * jibScale));
+      pendTilt = 0.08 * Math.sin(t * Math.PI);
+    }
+
+    const craneHex = craneIdx > 0 ? 0xe87d1a : 0xf0ad14;
+
+    // 1. Slewing turret + tall A-frame gantry
+    this._pos.set(cr.wx, cr.wy, cr.wz);
+    this._euler.set(0, yaw, 0, 'YXZ');
+    this._quat.setFromEuler(this._euler);
+    this._scale.set(jibScale, jibScale, jibScale);
+    this._mat.compose(this._pos, this._quat, this._scale);
+    this.emitInstance(this.luffingTurretPool, this._mat, craneHex, site.lit, 0);
+
+    // 2. Pitching luffing lattice boom anchored at boom heel
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const rx = fz;
+    const rz = -fx;
+    const heelX = cr.wx + fx * (0.018 * jibScale);
+    const heelY = cr.wy + 0.022 * jibScale;
+    const heelZ = cr.wz + fz * (0.018 * jibScale);
+
+    this._pos.set(heelX, heelY, heelZ);
+    this._euler.set(-pitch, yaw, 0, 'YXZ');
+    this._quat.setFromEuler(this._euler);
+    this._scale.set(jibScale, jibScale, jibScale);
+    this._mat.compose(this._pos, this._quat, this._scale);
+    this.emitInstance(this.luffingBoomPool, this._mat, craneHex, site.lit, 0);
+
+    // Exact world-space boom tip & A-frame gantry apex
+    const reachH = Math.cos(pitch) * cr.jibLen;
+    const tipX = heelX + fx * reachH;
+    const tipY = heelY + Math.sin(pitch) * cr.jibLen;
+    const tipZ = heelZ + fz * reachH;
+
+    const apX = cr.wx + fx * (-0.015 * jibScale);
+    const apY = cr.wy + 0.155 * jibScale;
+    const apZ = cr.wz + fz * (-0.015 * jibScale);
+
+    // 3. Live topping-lift bridle cable from A-frame apex to pitching boom tip
+    this._dir.set(tipX - apX, tipY - apY, tipZ - apZ);
+    const bridleLen = this._dir.length();
+    if (bridleLen > 0.01) {
+      this._dir.divideScalar(bridleLen);
+      this._pos.set(apX, apY, apZ);
+      this._quat.setFromUnitVectors(this._down, this._dir);
+      this._scale.set(0.85, bridleLen, 0.85);
+      this._mat.compose(this._pos, this._quat, this._scale);
+      this.emitInstance(this.cablePool, this._mat, 0xffffff, site.lit, 0);
+    }
+
+    // 4. Vertical hoist wire hanging straight from boom tip to hook
+    const cableLen = Math.max(0.04, tipY - hookY);
+    this._pos.set(tipX, tipY, tipZ);
+    this._euler.set(0, yaw, pendTilt, 'YXZ');
+    this._quat.setFromEuler(this._euler);
+    this._scale.set(1, cableLen, 1);
+    this._mat.compose(this._pos, this._quat, this._scale);
+    this.emitInstance(this.cablePool, this._mat, 0xffffff, site.lit, 0);
+
+    // 5. Stage-aware slung payload: curtain-wall glass panel in cladding/finishing, steel I-beam in framing
+    const sinP = Math.sin(pendTilt);
+    const cosP = Math.cos(pendTilt);
+    const hookWx = tipX + rx * (sinP * cableLen);
+    const hookWy = tipY - cosP * cableLen;
+    const hookWz = tipZ + rz * (sinP * cableLen);
+
+    this._pos.set(hookWx, hookWy, hookWz);
+    this._euler.set(0, yaw + 0.35, pendTilt, 'YXZ');
+    this._quat.setFromEuler(this._euler);
+    this._scale.set(1.06, 1.06, 1.06);
+    this._mat.compose(this._pos, this._quat, this._scale);
+
+    if (layout.stage === 'cladding' || layout.stage === 'finishing') {
+      this.emitInstance(this.glassPanelPool, this._mat, 0x7fd4f5, site.lit, 0);
+    } else {
+      this.emitInstance(this.payloadPool, this._mat, 0xb5452e, site.lit, 0);
+    }
   }
 
   private updateHoist(site: CachedSite, timeSec: number): void {
@@ -1770,9 +2064,12 @@ export class ConstructionAnim3D {
 
     // Reset per-frame cursors
     this.craneJibPool.count = 0;
+    this.luffingTurretPool.count = 0;
+    this.luffingBoomPool.count = 0;
     this.trolleyPool.count = 0;
     this.cablePool.count = 0;
     this.payloadPool.count = 0;
+    this.glassPanelPool.count = 0;
     this.hoistCagePool.count = 0;
     this.mixerPool.count = 0;
     this.excavatorPool.count = 0;
@@ -1794,7 +2091,11 @@ export class ConstructionAnim3D {
 
       const cranes = site.layout.cranes;
       for (let c = 0; c < cranes.length; c++) {
-        this.updateCrane(site, cranes[c], c, safeTime);
+        if (cranes[c].isLuffing) {
+          this.updateLuffingCrane(site, cranes[c], c, safeTime);
+        } else {
+          this.updateCrane(site, cranes[c], c, safeTime);
+        }
       }
       this.updateHoist(site, safeTime);
       this.updateMixer(site, safeTime);
@@ -1840,7 +2141,9 @@ export class ConstructionAnim3D {
       this.updateCompletionBursts(dt, safeTime, targetX, targetZ, cull2);
     }
 
-    this._lastCraneCount = this.craneJibPool.count;
+    this._lastCraneCount = this.craneJibPool.count + this.luffingTurretPool.count;
+    this._lastLuffingCraneCount = this.luffingTurretPool.count;
+    this._lastGlassPayloadCount = this.glassPanelPool.count;
     this._lastHoistCount = this.hoistCagePool.count;
     this._lastMixerCount = this.mixerPool.count;
     this._lastExcavatorCount = this.excavatorPool.count;
@@ -1851,9 +2154,12 @@ export class ConstructionAnim3D {
 
     // Commit only active prefixes to GPU
     this.commitPool(this.craneJibPool);
+    this.commitPool(this.luffingTurretPool);
+    this.commitPool(this.luffingBoomPool);
     this.commitPool(this.trolleyPool);
     this.commitPool(this.cablePool);
     this.commitPool(this.payloadPool);
+    this.commitPool(this.glassPanelPool);
     this.commitPool(this.hoistCagePool);
     this.commitPool(this.mixerPool);
     this.commitPool(this.excavatorPool);
@@ -1866,9 +2172,12 @@ export class ConstructionAnim3D {
     this.disposed = true;
     for (const pool of [
       this.craneJibPool,
+      this.luffingTurretPool,
+      this.luffingBoomPool,
       this.trolleyPool,
       this.cablePool,
       this.payloadPool,
+      this.glassPanelPool,
       this.hoistCagePool,
       this.mixerPool,
       this.excavatorPool,

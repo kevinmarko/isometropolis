@@ -20,7 +20,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SharedDepthGTAOPass, makeDepthTarget } from './postfx/sharedDepthGtao';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile } from '../types.ts';
+import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorners } from '../render/terrainMesh.ts';
@@ -58,7 +58,7 @@ import {
   terrainSurfaceHeightAt,
   waterBitsHash,
 } from './terrainField.ts';
-import { buildWaterChunk, getWaterMaterial, setWaterCameraDir } from './water3d.ts';
+import { buildWaterChunk, getWaterMaterial, setWaterCameraDir, setWaterClimate } from './water3d.ts';
 import { REFLECT_RADIUS, tileReflectSpec } from './water/shoreReflect.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfaceRoadYAt } from './roads/splines.ts';
@@ -2482,6 +2482,7 @@ export class Renderer3D {
   private lastSeason: Season | null = null;
   /** Snowy/mild winter flag the chunks were last built with (it bakes into terrain colour; changes only with a season change). */
   private lastSnowy: boolean | null = null;
+  private lastClimate: WorldClimate | null = null;
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
   private vw = 1;
@@ -3077,6 +3078,7 @@ void main() {
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastSeason = null;
+    this.lastClimate = null;
     this.lastSnowy = null;
     if (this.composer) {
       const passes = (this.composer as { passes?: Array<{ dispose?: () => void }> }).passes ?? [];
@@ -3312,7 +3314,8 @@ void main() {
     const prevState = this.lastStateRef;
     const stateOrTilesChanged = prevState !== state || this.lastTilesRef !== state.tiles;
     const snowy = typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter();
-    const seasonChanged = this.lastSeason !== season || this.lastSnowy !== snowy;
+    const climate: WorldClimate = state.climate ?? 'temperate';
+    const seasonChanged = this.lastSeason !== season || this.lastSnowy !== snowy || this.lastClimate !== climate;
     if (stateOrTilesChanged) {
       mesh.invalidate();
       this.lastStateRef = state;
@@ -3329,6 +3332,7 @@ void main() {
     if (stateOrTilesChanged || seasonChanged) {
       this.lastSeason = season;
       this.lastSnowy = snowy;
+      this.lastClimate = climate;
       if (prevState !== null || seasonChanged) {
         this.invalidateAll();
       }
@@ -3728,6 +3732,7 @@ void main() {
     const rot = getCameraRotation(cam);
     visualTowardCameraDirInto(rot, viewYaw, this._camDir);
     setWaterCameraDir(this._camDir.x, this._camDir.y);
+    setWaterClimate(state.climate, state.mapPreset, state.worldSeed);
     const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
@@ -3739,6 +3744,7 @@ void main() {
         nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
         yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
         snowyWinter: opts.seasonOverride || typeof state.getSnowyWinter !== 'function' ? true : state.getSnowyWinter(),
+        climate: state.climate,
       },
       this.grade?.uniforms
     );
