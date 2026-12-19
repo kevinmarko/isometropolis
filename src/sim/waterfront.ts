@@ -355,6 +355,8 @@ export interface WaterfrontComplex extends WaterfrontCounts {
   unpoweredClubs: number;
   /** Operating piers with nothing at their foot (they earn nothing). */
   unlinkedPiers: number;
+  /** Arcade piers still under construction. */
+  unfinishedPiers: number;
   /** Berths standing but not moored for want of an operating club nearby (or not finished). */
   idleBerths: number;
   /** One water-side tile per operating berth. */
@@ -407,9 +409,13 @@ function pierFootRests(tiles: Tile[][], l: Lot): boolean {
   return ring.some((t) => ROAD_LINK.has(t.structure));
 }
 
-/** Counts the civ's own sand within `BEACH_REACH` of any lot, stopping at `BEACH_FULL`. */
-function countBeach(tiles: Tile[][], lots: readonly Lot[], civId: number): number {
-  const seen = new Set<number>();
+/**
+ * Sand this waterfront could claim: the civ's own bare sand (or sand under a Shore Boardwalk) within `BEACH_REACH` of a
+ * piece, keyed by packed tile index with the distance to the nearest piece. Sand covered by anything else is left out:
+ * a `beach_boardwalk` park already earns `beachWellbeing`, so counting it here too would pay twice.
+ */
+function beachCandidates(tiles: Tile[][], lots: readonly Lot[], civId: number): Map<number, number> {
+  const out = new Map<number, number>();
   for (const l of lots) {
     for (let y = l.y0 - BEACH_REACH; y <= l.y1 + BEACH_REACH; y++) {
       const row = tiles[y];
@@ -417,15 +423,44 @@ function countBeach(tiles: Tile[][], lots: readonly Lot[], civId: number): numbe
       for (let x = l.x0 - BEACH_REACH; x <= l.x1 + BEACH_REACH; x++) {
         const t = row[x];
         if (!t || t.terrain !== 'sand' || t.elevation < 1 || t.ownerCivId !== civId) continue;
-        seen.add(y * MAP_SIZE + x);
-        if (seen.size >= BEACH_FULL) return BEACH_FULL;
+        if (t.structure !== 'none' && t.structure !== 'shore_boardwalk') continue;
+        const d = Math.max(0, l.x0 - x, x - l.x1, l.y0 - y, y - l.y1);
+        const key = y * MAP_SIZE + x;
+        const prev = out.get(key);
+        if (prev === undefined || d < prev) out.set(key, d);
       }
     }
   }
-  return seen.size;
+  return out;
 }
 
-function buildComplex(tiles: Tile[][], civId: number, lots: Lot[]): WaterfrontComplex {
+/** Beach tiles per waterfront (capped at `BEACH_FULL`); a sand tile in reach of two waterfronts goes to the nearer one. */
+function assignBeach(tiles: Tile[][], groups: readonly Lot[][], civId: number): number[] {
+  const maps = groups.map((g) => beachCandidates(tiles, g, civId));
+  if (groups.length === 1) return [Math.min(BEACH_FULL, maps[0].size)];
+  const owner = new Map<number, { g: number; d: number }>();
+  maps.forEach((m, g) => {
+    for (const [key, d] of m) {
+      const cur = owner.get(key);
+      if (!cur || d < cur.d) owner.set(key, { g, d });
+    }
+  });
+  const counts = groups.map(() => 0);
+  for (const { g } of owner.values()) counts[g]++;
+  return counts.map((n) => Math.min(BEACH_FULL, n));
+}
+
+/** The first tile of a berth that is open water (the boats' side), or its origin. */
+function waterSideTile(tiles: Tile[][], l: Lot): Coord {
+  for (let y = l.y0; y <= l.y1; y++) {
+    for (let x = l.x0; x <= l.x1; x++) {
+      if (isOverWater(tiles[y]?.[x])) return { x, y };
+    }
+  }
+  return { x: l.x0, y: l.y0 };
+}
+
+function buildComplex(tiles: Tile[][], civId: number, lots: Lot[], sandTiles: number): WaterfrontComplex {
   lots.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
   let boardwalks = 0;
   let piers = 0;
@@ -434,6 +469,7 @@ function buildComplex(tiles: Tile[][], civId: number, lots: Lot[]): WaterfrontCo
   let unpoweredPiers = 0;
   let unpoweredClubs = 0;
   let unlinkedPiers = 0;
+  let unfinishedPiers = 0;
   let idleBerths = 0;
   const berthTiles: Coord[] = [];
   const clubLots: Lot[] = [];
@@ -465,20 +501,13 @@ function buildComplex(tiles: Tile[][], civId: number, lots: Lot[]): WaterfrontCo
         else unlinkedPiers++;
       } else if (isDark(l.t)) {
         unpoweredPiers++;
+      } else if (l.t.buildProgress < 80) {
+        unfinishedPiers++;
       }
     } else if (l.st === 'marina_berth') {
       if (pieceOperating(l.t) && clubLots.some((c) => boxGap(c, l) <= WATERFRONT_LINK_GAP)) {
         berths++;
-        let spot: Coord = { x: l.x0, y: l.y0 };
-        for (let yy = l.y0; yy <= l.y1; yy++) {
-          for (let xx = l.x0; xx <= l.x1; xx++) {
-            if (isOverWater(tiles[yy]?.[xx])) {
-              spot = { x: xx, y: yy };
-              yy = l.y1 + 1;
-              break;
-            }
-          }
-        }
+        const spot = waterSideTile(tiles, l);
         berthTiles.push(spot);
       } else {
         idleBerths++;
@@ -486,7 +515,6 @@ function buildComplex(tiles: Tile[][], civId: number, lots: Lot[]): WaterfrontCo
     }
   }
 
-  const sandTiles = countBeach(tiles, lots, civId);
   const counts: WaterfrontCounts = { sandTiles, boardwalks, piers, berths, clubs };
   return {
     civId,
@@ -502,6 +530,7 @@ function buildComplex(tiles: Tile[][], civId: number, lots: Lot[]): WaterfrontCo
     unpoweredPiers,
     unpoweredClubs,
     unlinkedPiers,
+    unfinishedPiers,
     idleBerths,
     berthTiles,
     linked: lots.map((l) => l.t),
@@ -534,7 +563,7 @@ export function collectWaterfrontComplexes(tiles: Tile[][], civId: number, candi
   seeds.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
 
   const seen = new Set<Tile>();
-  const out: WaterfrontComplex[] = [];
+  const groups: Lot[][] = [];
   for (const seed of seeds) {
     if (seen.has(seed.t)) continue;
     seen.add(seed.t);
@@ -554,9 +583,11 @@ export function collectWaterfrontComplexes(tiles: Tile[][], civId: number, candi
         }
       }
     }
-    out.push(buildComplex(tiles, civId, group));
+    groups.push(group);
   }
-  return out;
+  if (groups.length === 0) return [];
+  const sand = assignBeach(tiles, groups, civId);
+  return groups.map((g, i) => buildComplex(tiles, civId, g, sand[i]));
 }
 
 /** The waterfront that `tile` belongs to, or null (not a piece, nobody's, or gone). Local: no map walk. */
@@ -564,8 +595,21 @@ export function findWaterfrontComplexAt(tiles: Tile[][], tile: Tile | null | und
   if (!tile || tile.ownerCivId === null || tile.ownerCivId === undefined || !isWaterfrontPiece(tile.structure)) return null;
   const lot = lotOf(tiles, tile);
   if (!lot) return null;
-  const found = collectWaterfrontComplexes(tiles, tile.ownerCivId, [lot.t]);
-  return found[0] ?? null;
+  const civId = tile.ownerCivId;
+  const own = collectWaterfrontComplexes(tiles, civId, [lot.t])[0];
+  if (!own) return null;
+  // Neighbouring waterfronts share sand, so look at every piece close enough to compete for it.
+  const margin = 2 * BEACH_REACH + WATERFRONT_LINK_GAP;
+  const near: Tile[] = [];
+  for (let y = Math.max(0, own.y0 - margin); y <= own.y1 + margin; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    for (let x = Math.max(0, own.x0 - margin); x <= own.x1 + margin; x++) {
+      const t = row[x];
+      if (t && t.structure !== 'none' && isWaterfrontPiece(t.structure) && t.ownerCivId === civId && isMultiTilePrimary(t)) near.push(t);
+    }
+  }
+  return collectWaterfrontComplexes(tiles, civId, near).find((c) => c.linked.includes(lot.t)) ?? own;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -604,7 +648,9 @@ function walkForPieces(tiles: Tile[][]): Tile[] {
 /**
  * Tiles that hold waterfront pieces. Walked again when the map reported a structural change (`markTileDirty`), a
  * different grid was loaded, or `CENSUS_REWALK_TICKS` macro ticks passed; between walks every reader re-checks the
- * live tile, so a demolished or captured piece is never counted.
+ * live tile, so a demolished or captured piece is never counted. Cost: one row-major read of `structure` per tile (the
+ * same walk sim/structureCensus.ts does, ~1 ms), only on those triggers; `structureCensus` indexes a fixed set of
+ * other types, so it cannot list these four.
  */
 function pieceCensus(ctx: WorldContext): Tile[] {
   const dirtyVersion =

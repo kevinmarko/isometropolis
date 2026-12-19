@@ -28,6 +28,7 @@ export function waterfrontNextStep(c: WaterfrontComplex): string {
   if (c.unpoweredPiers > 0) return 'Connect power to the Arcade Pier so its games and rides light up.';
   if (c.unpoweredClubs > 0) return 'Connect power to the Yacht Club so it can open the marina berths.';
   if (c.unlinkedPiers > 0) return 'Put a Shore Boardwalk or a road at the shore end of the Arcade Pier so visitors can walk onto it.';
+  if (c.piers === 0 && c.unfinishedPiers > 0) return 'Finish building your Arcade Pier; it earns once it is open and powered.';
   if (c.piers === 0) return 'Build an Arcade Pier out over the water, beside a Shore Boardwalk, to earn leisure income.';
   if (c.boardwalks === 0) return 'Drag a Shore Boardwalk along the beach to bring visitors to the pier.';
   if (c.sandTiles < BEACH_FULL) {

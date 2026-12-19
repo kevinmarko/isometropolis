@@ -6,6 +6,7 @@ import { evaluateCitySystems } from '../sim/citySystems.ts';
 import {
   WATERFRONT_LINK_GAP,
   collectWaterfrontComplexes,
+  findWaterfrontComplexAt,
   invalidateWaterfrontCache,
   isWaterfrontPiece,
   listBerthTiles,
@@ -382,6 +383,14 @@ describe('A3.2 pier, marina berths, club and leisure economy', () => {
     refreshCivWaterfront(far.w, far.civ);
     expect(far.civ.waterfront!.berths).toBe(0);
 
+    // three tiles of daylight is one too many
+    const wide = eastShore();
+    put(wide.w, wide.civ, 'yacht_club', 15, 22); // x 15..16, berth at 19 -> gap 3
+    put(wide.w, wide.civ, 'marina_berth', 19, 22);
+    refreshCivWaterfront(wide.w, wide.civ);
+    expect(wide.civ.waterfront!.berths).toBe(0);
+    expect(listBerthTiles(wide.w.tiles, wide.civ.id)).toEqual([]);
+
     // a club exactly two tiles away still links (one tile between them)
     const edge = eastShore();
     put(edge.w, edge.civ, 'yacht_club', 16, 22); // x 16..17, berth at 19 -> gap 2
@@ -399,7 +408,7 @@ describe('A3.2 pier, marina berths, club and leisure economy', () => {
     const tiles = listBerthTiles(w.tiles, civ.id);
     expect(tiles).toHaveLength(1);
     expect(tiles[0].y).toBe(22);
-    expect([19, 20]).toContain(tiles[0].x);
+    expect(tiles[0].x).toBe(20); // the water-side tile of the berth
     expect(w.tiles[tiles[0].y][tiles[0].x].structure).toBe('marina_berth');
 
     // an unpowered club shuts the berths
@@ -422,6 +431,64 @@ describe('A3.2 pier, marina berths, club and leisure economy', () => {
     invalidateWaterfrontCache(w);
     refreshCivWaterfront(w, civ);
     expect(waterfrontCensusStats.walks).toBe(before + 2);
+  });
+
+  it('sand under a beach_boardwalk park does not raise leisure score, wellbeing or income', () => {
+    const { w, civ } = pierWithSand(0);
+    // twelve sand tiles near the pier, every one of them under a beach_boardwalk park
+    let n = 0;
+    for (let x = 15; x <= 17 && n < 12; x++) {
+      for (let y = 19; y <= 25 && n < 12; y++, n++) {
+        setTile(w, civ, x, y, 'sand');
+        const t = w.tiles[y][x];
+        t.structure = 'park';
+        t.parkStyle = 'beach_boardwalk';
+        t.buildProgress = 100;
+      }
+    }
+    w.markTileDirty(15, 19);
+    const bare = pierWithSand(0);
+    refreshCivWaterfront(bare.w, bare.civ);
+    refreshCivWaterfront(w, civ);
+    expect(civ.waterfront!.arcadeIncome).toBe(0);
+    expect(civ.waterfront!.leisureScore).toBe(bare.civ.waterfront!.leisureScore);
+    expect(civ.waterfront!.wellbeing).toBeCloseTo(bare.civ.waterfront!.wellbeing, 6);
+    // sand under a Shore Boardwalk still counts
+    const walk = pierWithSand(0);
+    setTile(walk.w, walk.civ, 17, 22, 'sand');
+    put(walk.w, walk.civ, 'shore_boardwalk', 17, 22);
+    refreshCivWaterfront(walk.w, walk.civ);
+    expect(collectWaterfrontComplexes(walk.w.tiles, walk.civ.id)[0].sandTiles).toBe(1);
+  });
+
+  it('sand owned by another civ is not counted', () => {
+    const { w, civ } = pierWithSand(6);
+    refreshCivWaterfront(w, civ);
+    expect(civ.waterfront!.arcadeIncome).toBeCloseTo(0.75, 6);
+    for (let y = 19; y <= 22; y++) w.tiles[y][15].ownerCivId = civ.id + 5; // 4 of the 6 sand tiles (x 15, y 19..22) change hands
+    w.markTileDirty(15, 19);
+    refreshCivWaterfront(w, civ);
+    expect(collectWaterfrontComplexes(w.tiles, civ.id)[0].sandTiles).toBe(2);
+    expect(civ.waterfront!.arcadeIncome).toBeCloseTo(1.5 * (2 / 12), 6);
+  });
+
+  it('two waterfronts within reach of the same sand do not both count it', () => {
+    const { w, civ } = eastShore();
+    put(w, civ, 'shore_boardwalk', 18, 20);
+    put(w, civ, 'arcade_pier', 19, 20);
+    put(w, civ, 'shore_boardwalk', 18, 25);
+    put(w, civ, 'arcade_pier', 19, 25);
+    for (const y of [22, 23]) for (const x of [16, 17]) setTile(w, civ, x, y, 'sand'); // within 3 tiles of both
+    w.markTileDirty(16, 22);
+    const cs = collectWaterfrontComplexes(w.tiles, civ.id);
+    expect(cs).toHaveLength(2);
+    expect(cs[0].sandTiles + cs[1].sandTiles).toBe(4);
+    // each tile goes to the nearer waterfront: rows 22 (upper) and 23 (lower)
+    expect(cs.map((c) => c.sandTiles)).toEqual([2, 2]);
+    refreshCivWaterfront(w, civ);
+    expect(civ.waterfront!.arcadeIncome).toBeCloseTo(2 * 1.5 * (2 / 12), 6);
+    // the inspector sees the same split
+    expect(findWaterfrontComplexAt(w.tiles, w.tiles[20][19])!.sandTiles).toBe(2);
   });
 
   it('existing dock->marina auto look still resolves (civic.ts untouched)', () => {
@@ -498,39 +565,63 @@ describe('A3.2 pier, marina berths, club and leisure economy', () => {
 });
 
 describe('A3.3 waterfront inspector', () => {
-  it('inspector lists leisure score, arcade income and what to build next in plain words', () => {
-    const { w, civ } = eastShore();
-    put(w, civ, 'shore_boardwalk', 18, 22);
-    const pier = put(w, civ, 'arcade_pier', 19, 22);
-    for (let y = 20; y <= 24; y++) setTile(w, civ, 17, y, 'sand');
-    w.markTileDirty(17, 20);
+  const hintOf = (html: string): string => /<div class="av-hint">([^<]*)<\/div>/.exec(html)?.[1] ?? '';
 
-    const html = waterfrontInspectorHtml(w.tiles, pier);
+  /** Boardwalk + pier on the shore, `sand` beach tiles, optionally a club and a berth. */
+  function shoreWith(opts: { pier?: boolean; sand?: number; club?: boolean; berth?: boolean; pierProgress?: number; pierPowered?: boolean }) {
+    const s = eastShore();
+    put(s.w, s.civ, 'shore_boardwalk', 18, 22);
+    if (opts.pier !== false) put(s.w, s.civ, 'arcade_pier', 19, 22, { buildProgress: opts.pierProgress ?? 100, powered: opts.pierPowered ?? true });
+    const spots: Array<[number, number]> = [];
+    for (let x = 15; x <= 17; x++) for (let y = 19; y <= 25; y++) spots.push([x, y]);
+    for (let i = 0; i < (opts.sand ?? 12); i++) setTile(s.w, s.civ, spots[i][0], spots[i][1], 'sand');
+    if (opts.club) put(s.w, s.civ, 'yacht_club', 16, 24);
+    if (opts.berth) put(s.w, s.civ, 'marina_berth', 19, 24);
+    s.w.markTileDirty(15, 19);
+    return s;
+  }
+
+  it('inspector lists leisure score, arcade income and what to build next in plain words', () => {
+    const { w } = shoreWith({ sand: 5 });
+    const html = waterfrontInspectorHtml(w.tiles, w.tiles[22][19]);
     expect(html).toContain('Leisure score');
     expect(html).toContain('Arcade income');
     expect(html).toContain('Next:');
     expect(html).not.toMatch(/undefined|NaN|\[object/);
-    // no club yet and little beach: it says what to build
-    expect(html).toMatch(/Yacht Club|beach|Marina Berth/);
-
     // a bare land tile and a missing tile give nothing
     expect(waterfrontInspectorHtml(w.tiles, w.tiles[14][14])).toBe('');
     expect(waterfrontInspectorHtml(w.tiles, null)).toBe('');
-
-    // the hint follows the state: with a club and a berth it stops asking for them
-    put(w, civ, 'yacht_club', 16, 22);
-    put(w, civ, 'marina_berth', 19, 24);
-    const done = waterfrontInspectorHtml(w.tiles, w.tiles[22][19]);
-    expect(done).toContain('Leisure score');
-    expect(done).not.toMatch(/Build a Yacht Club/);
   });
 
-  it('asks for power when the pier is dark', () => {
-    const { w, civ } = eastShore();
-    put(w, civ, 'shore_boardwalk', 18, 22);
-    const pier = put(w, civ, 'arcade_pier', 19, 22, { powered: false });
-    w.tiles[22][20].powered = false;
-    const html = waterfrontInspectorHtml(w.tiles, pier);
-    expect(html).toMatch(/power/i);
+  it('the next-step hint follows the state of the waterfront', () => {
+    // no pier yet
+    const noPier = shoreWith({ pier: false });
+    expect(hintOf(waterfrontInspectorHtml(noPier.w.tiles, noPier.w.tiles[22][18]))).toMatch(/Build an Arcade Pier/);
+
+    // pier still being built
+    const building = shoreWith({ pierProgress: 40 });
+    expect(hintOf(waterfrontInspectorHtml(building.w.tiles, building.w.tiles[22][19]))).toMatch(/Finish building your Arcade Pier/);
+
+    // pier dark
+    const dark = shoreWith({ pierPowered: false });
+    expect(hintOf(waterfrontInspectorHtml(dark.w.tiles, dark.w.tiles[22][19]))).toMatch(/Connect power to the Arcade Pier/);
+
+    // short on beach: the number is exact
+    const sandy = shoreWith({ sand: 5 });
+    expect(hintOf(waterfrontInspectorHtml(sandy.w.tiles, sandy.w.tiles[22][19]))).toMatch(/Paint 7 more beach tiles/);
+
+    // full beach, no club
+    const noClub = shoreWith({ sand: 12 });
+    expect(hintOf(waterfrontInspectorHtml(noClub.w.tiles, noClub.w.tiles[22][19]))).toMatch(/Build a Yacht Club/);
+
+    // club but no berth
+    const noBerth = shoreWith({ sand: 12, club: true });
+    expect(hintOf(waterfrontInspectorHtml(noBerth.w.tiles, noBerth.w.tiles[22][19]))).toMatch(/Marina Berth/);
+
+    // everything in place: nothing left to build
+    const done = shoreWith({ sand: 12, club: true, berth: true });
+    const doneHint = hintOf(waterfrontInspectorHtml(done.w.tiles, done.w.tiles[22][19]));
+    expect(doneHint).toMatch(/thriving/);
+    expect(doneHint).not.toMatch(/Build|Paint|Connect|Finish|Move/);
   });
 });
