@@ -80,19 +80,27 @@ season and a year compare.
   kind first, or the nearest one to the hinted tile. Night is the sim's own day/night clock (`getNightModifiers`).
 - **On screen** (night only; by day, `nightFactor` at or below `DRONE_NIGHT_MIN = 0.3`, nothing at all is drawn):
   - `DRONE_COUNT = 240` drones, two additive sprites each (a bright core and a halo): 480 sprites per show.
-  - Four formations in a loop, `DRONE_FORMATION_SEC = 6` s each: ring, ship, heart, then a city-name arc (an arc of
-    letter-sized drone clusters, not rendered glyphs). One formation melts into the next over the first second of its slot.
-    The whole cycle is exactly 24 s and repeats identically.
+  - Four formations in a loop, `DRONE_FORMATION_SEC = 6` s each: two evenly spaced counter-rotating rings, a ship, a heart,
+    then a four-band rainbow arch (red, amber, cyan, violet; still the fourth slot, formerly called the city-name arc). Each
+    drone is a round bright point (`DRONE_CORE_SIZE`, with a larger faint halo `DRONE_HALO_SIZE`). One formation melts into the
+    next over the first second of its slot. The whole cycle is exactly 24 s and repeats identically.
+  - **The ship, heart and arch are drawn in a vertical plane that faces the camera.** The renderer hands the camera's right
+    vector to `setDroneViewRight` every frame, so the show reads at all four camera rotations and mid-turn. The rings are flat
+    above the landmark and need no facing. A pale light column and a soft pool on the roof tie the show to the landmark.
   - The drones lift off the landmark's roof while the show arrives and settle at the end; a launch-pad ring glows on the ground
     while it is announced, and a firework finale bursts over the nearest bay (or the roof) in the last 18% of the live phase
     and at egress.
   - They stay within `DRONE_MAX_RANGE = 6` tiles of the landmark and fly at least `DRONE_MIN_CLEARANCE = 0.9` above its
-    measured roof. The roof is measured over the landmark's footprint padded by 4 tiles, so a taller neighbour does not poke
-    through the lowest drones; the measure is taken once (at most 6 tries) and caps at height 8.
+    measured roof. The landmark's own roof is measured, and the footprint padded by 4 tiles is measured too: the show is lifted
+    by half of how far a taller neighbour stands above it (`droneRoofHeight`, `DRONE_NEIGHBOUR_ROOF_WEIGHT = 0.5`), so the show
+    stays close to the landmark and the lowest drones may sit a little inside a much taller neighbour. The measure is taken once
+    (at most 6 tries) and caps at height 8.
   - **Only the show nearest to the camera is drawn.** With several at once the others lose their drones, launch ring and
     finale too, and moving the camera flies a different one. There is no hysteresis, so two near-equidistant shows can swap.
-  - Worst measured frame (drone finale, harbor fireworks and a regatta egress all in view): 696 additive sprites of the 1,500
-    cap and none of the 700 alpha sprites.
+  - Sprite budget: a drone show is 480 additive sprites plus 2 alpha sprites (the light column and roof pool). A regatta now
+    adds about 110 to 210 additive sprites (racing-line dots, the gate, 5 per buoy) and up to 33 alpha pennants. The old
+    "worst frame: 696 additive" figure no longer holds; the heaviest-frame test (drone finale, harbor fireworks and a regatta
+    egress in view) still keeps under the 1,500 additive and 700 alpha caps.
 
 ## Regatta on screen
 
@@ -102,11 +110,14 @@ season and a year compare.
   feed, keyed on a global sequence stamp, not on the clock or the call order. A feed that stops updating, or whose `EventFx`
   is disposed, goes quiet after 3 fleet updates, so a finished race never leaves boats behind. One feed carries up to
   `MAX_REGATTA_RACES = 2` races (two visible regattas get 16 boats; a third gets none).
-- Boats leave `course[0]` on lanes 0.06 tile apart (at most about 0.25 off the line), follow the loop, heel with a clamp of
+- Race boats are 1.5x larger than the ambient fleet, with a little size variation, and leave longer, stronger wakes. They leave
+  `course[0]` on lanes 0.16 tile apart (at most `REGATTA_MAX_OFFSET` off the line, so the fleet is a visible line about 1.1
+  tiles wide and no hulls overlap), follow the loop, heel with a clamp of
   `REGATTA_MAX_HEEL = 0.35`, and turn through the marks with an eased heading (no snap at a buoy). The winner crosses the line
   at 0.86 of the race, the rivals between 0.90 and 1.00.
-- Course: a buoy and a water halo at each mark (at most 24 marks), a lit start/finish gate at `course[0]`, and fireworks over the
-  finish line from the bay point.
+- Course: at each mark (at most 24) a buoy (lit float, mast, lamp and pennant) with a turning ring around it; a lit start/finish
+  gate at `course[0]` (two posts, a light line on the water and 9 pennants of bunting); a faint dotted racing line with a
+  light running in the race direction; a starting-gun salute, then fireworks at the finish and at egress.
 
 ## Parades and plazas
 
@@ -161,5 +172,6 @@ free regatta. `d.startCityEvent(kind, x, y)` still starts the older kinds.
   flicker, to check in a playtest). The festival float count also includes event floats.
 - Boat position is offset by the raw segment normal at the marks, so about 0.3 tile of snap can show at close zoom (the heading
   itself is eased).
-- Still to check by eye: the drone plane's orientation and the name-arc formation facing (it assumes a camera looking along the
-  +1,+1 tile diagonal), and roof clearance on tall skylines.
+- Drones can sit a little inside a much taller neighbouring tower (the show follows the landmark, not the skyline).
+- Checked by eye in a night capture (zoom 1.2 to 1.8): the show reads as round lights in clear shapes, and faces the camera at
+  rotations 0, 1 and 3. Roof clearance on a very tall skyline is still unchecked.
