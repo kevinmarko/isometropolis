@@ -783,6 +783,59 @@ export function showActive(show: FireworkShow, t: number): boolean {
   return t <= show.cur.until + FIREWORK_RISE_SEC + FIREWORK_SPARK_LIFE;
 }
 
+export interface BayFireworkPoint {
+  wx: number;
+  wz: number;
+  overWater: boolean;
+}
+
+/**
+ * Finds an open-water bay launch point 2..5 tiles offshore from a waterfront harbor anchor `(ax, ay)`
+ * so harbor fireworks visibly burst out over the bay rather than directly on top of shore roofs.
+ */
+export function findBayFireworkPoint(
+  tiles: ReadonlyArray<ReadonlyArray<{ elevation: number; terrain?: string }>>,
+  ax: number,
+  ay: number,
+  w = 1,
+  h = 1
+): BayFireworkPoint {
+  const cx = ax + w * 0.5;
+  const cz = ay + h * 0.5;
+  const isW = (x: number, y: number): boolean => {
+    const t = tiles[y]?.[x];
+    return Boolean(t && (t.elevation === 0 || t.terrain === 'water' || t.terrain === 'deep_water'));
+  };
+  let bestScore = -1;
+  let bestX = cx;
+  let bestZ = cz;
+  for (let r = 2; r <= 5; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const tx = Math.floor(cx) + dx;
+        const ty = Math.floor(cz) + dy;
+        if (!isW(tx, ty)) continue;
+        let waterNeighbors = 0;
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            if ((ox !== 0 || oy !== 0) && isW(tx + ox, ty + oy)) waterNeighbors++;
+          }
+        }
+        // Prefer open bay water 3-4 tiles out with full water surround
+        const distScore = r === 3 || r === 4 ? 3 : r === 5 ? 2 : 1;
+        const score = waterNeighbors * 4 + distScore;
+        if (score > bestScore) {
+          bestScore = score;
+          bestX = tx + 0.5;
+          bestZ = ty + 0.5;
+        }
+      }
+    }
+  }
+  return bestScore > 0 ? { wx: bestX, wz: bestZ, overWater: true } : { wx: cx, wz: cz, overWater: false };
+}
+
 export interface Burst {
   /** Offset from the anchor in tiles, and the world height of the burst above the anchor ground. */
   dx: number;

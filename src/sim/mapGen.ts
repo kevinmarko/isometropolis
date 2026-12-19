@@ -629,7 +629,8 @@ function placeCompletedStructure(
   y: number,
   civId: number,
   structure: StructureType,
-  era: EraId = 1
+  era: EraId = 1,
+  roadStyle?: Tile['roadStyle']
 ): void {
   if (x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE) return;
   const tile = tiles[y][x];
@@ -640,6 +641,9 @@ function placeCompletedStructure(
   tile.zoneDensity = getStructureDensityTier(structure);
   tile.structure = structure;
   tile.structureEra = era;
+  if (roadStyle !== undefined && structure === 'road') {
+    tile.roadStyle = roadStyle;
+  }
   if (structure === 'aqueduct') {
     tile.waterPipe = true;
   }
@@ -664,8 +668,11 @@ export function populateStarterWorlds(
   spawns.forEach((s, idx) => {
     const civ = ctx.civs[idx];
     if (!civ) return;
+    const starterEra = civ.era;
+    const starterRoadStyle: Tile['roadStyle'] | undefined =
+      starterEra >= 3 ? 'street' : starterEra === 2 ? 'cobble' : undefined;
 
-    placeCompletedStructure(ctx.tiles, s.x, s.y, civ.id, 'town_hall', civ.era);
+    placeCompletedStructure(ctx.tiles, s.x, s.y, civ.id, 'town_hall', starterEra);
 
     if (preset === 'living_pantheon') {
       const landSign = s.x < half ? -1 : 1; // Away from bay water
@@ -674,59 +681,59 @@ export function populateStarterWorlds(
       // Lay a spacious 3x3 / 4x4 gridded village street network around the capitol
       for (let d = -5; d <= 5; d++) {
         if (d !== 0) {
-          placeCompletedStructure(ctx.tiles, s.x, s.y + d, civ.id, 'road', 1);
+          placeCompletedStructure(ctx.tiles, s.x, s.y + d, civ.id, 'road', starterEra, starterRoadStyle);
         }
       }
       for (let d = -5; d <= 5; d++) {
         if (d === 0) continue;
         // Stop before water bay on bayward side (pierX sits at +-4)
         if (landSign * d < 0 && Math.abs(d) >= 4) continue;
-        placeCompletedStructure(ctx.tiles, s.x + d, s.y, civ.id, 'road', 1);
+        placeCompletedStructure(ctx.tiles, s.x + d, s.y, civ.id, 'road', starterEra, starterRoadStyle);
       }
       // North & South neighborhood cross-streets (y = s.y - 3 and s.y + 3) + inner landward street
       for (let dx = -4; dx <= 4; dx++) {
         if (landSign * dx < 0 && Math.abs(dx) >= 4) continue;
-        placeCompletedStructure(ctx.tiles, s.x + dx, s.y - 3, civ.id, 'road', 1);
-        placeCompletedStructure(ctx.tiles, s.x + dx, s.y + 3, civ.id, 'road', 1);
+        placeCompletedStructure(ctx.tiles, s.x + dx, s.y - 3, civ.id, 'road', starterEra, starterRoadStyle);
+        placeCompletedStructure(ctx.tiles, s.x + dx, s.y + 3, civ.id, 'road', starterEra, starterRoadStyle);
       }
       for (let dy = -3; dy <= 3; dy++) {
-        placeCompletedStructure(ctx.tiles, s.x + landSign * 3, s.y + dy, civ.id, 'road', 1);
+        placeCompletedStructure(ctx.tiles, s.x + landSign * 3, s.y + dy, civ.id, 'road', starterEra, starterRoadStyle);
       }
 
       // Preserve exact starter house, hospital, granary, watchtower & market test anchors around plaza
       // while spreading the town across spacious blocks with pocket-park yards between buildings!
-      placeCompletedStructure(ctx.tiles, s.x - 1, s.y - 1, civ.id, 'house', 1);
-      placeCompletedStructure(ctx.tiles, s.x + 1, s.y - 1, civ.id, 'house', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 1, s.y + 1, civ.id, 'farm', 1);
-      placeCompletedStructure(ctx.tiles, s.x + 1, s.y + 1, civ.id, 'shrine', 1);
-      placeCompletedStructure(ctx.tiles, s.x + 2, s.y + 1, civ.id, 'market', 1);
-      placeCompletedStructure(ctx.tiles, s.x + 2, s.y - 1, civ.id, 'watchtower', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 1, s.y + 2, civ.id, 'granary', 1);
-      placeCompletedStructure(ctx.tiles, s.x + 2, s.y - 2, civ.id, 'hospital', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 2, s.y - 2, civ.id, 'house', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 1, s.y - 2, civ.id, 'villa', 1);
-      placeCompletedStructure(ctx.tiles, s.x + 1, s.y - 2, civ.id, 'townhouse', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 2, s.y - 1, civ.id, 'townhouse', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 1, civ.id, 'farm', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 2, civ.id, 'aqueduct', 1);
-      placeCompletedStructure(ctx.tiles, s.x + 1, s.y + 2, civ.id, 'amphitheater', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y - 1, civ.id, 'house', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y - 1, civ.id, 'house', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y + 1, civ.id, 'farm', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y + 1, civ.id, 'shrine', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y + 1, civ.id, 'market', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y - 1, civ.id, 'watchtower', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y + 2, civ.id, 'granary', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y - 2, civ.id, 'hospital', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y - 2, civ.id, 'house', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y - 2, civ.id, 'villa', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y - 2, civ.id, 'townhouse', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y - 1, civ.id, 'townhouse', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 1, civ.id, 'farm', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 2, civ.id, 'aqueduct', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y + 2, civ.id, 'amphitheater', starterEra);
 
       // Spread outer quarters generously across avenues (leaving green yards & parks between lots!)
-      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y - 2, civ.id, 'villa', 1);
-      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y + 1, civ.id, 'tavern', 1);
-      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y + 4, civ.id, 'farm', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 1, s.y - 4, civ.id, 'academy', 1);
-      placeCompletedStructure(ctx.tiles, s.x + 2, s.y - 4, civ.id, 'forge', 1);
-      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y - 4, civ.id, 'mage_tower', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 4, civ.id, 'workshop', 1);
-      placeCompletedStructure(ctx.tiles, s.x + landSign * 3, s.y + 4, civ.id, 'aqueduct', 1);
-      placeCompletedStructure(ctx.tiles, s.x + 2, s.y + 5, civ.id, 'house', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 5, civ.id, 'house', 1);
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y - 2, civ.id, 'villa', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y + 1, civ.id, 'tavern', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y + 4, civ.id, 'farm', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y - 4, civ.id, 'academy', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y - 4, civ.id, 'forge', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y - 4, civ.id, 'mage_tower', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 4, civ.id, 'workshop', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 3, s.y + 4, civ.id, 'aqueduct', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y + 5, civ.id, 'house', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 5, civ.id, 'house', starterEra);
 
       // Outer Defensive Wall & Gate
-      placeCompletedStructure(ctx.tiles, s.x + wallDirX, s.y - 2, civ.id, 'wall', 1);
-      placeCompletedStructure(ctx.tiles, s.x + wallDirX, s.y - 1, civ.id, 'wall', 1);
-      placeCompletedStructure(ctx.tiles, s.x + wallDirX, s.y, civ.id, 'gate', 1);
+      placeCompletedStructure(ctx.tiles, s.x + wallDirX, s.y - 2, civ.id, 'wall', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + wallDirX, s.y - 1, civ.id, 'wall', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x + wallDirX, s.y, civ.id, 'gate', starterEra);
 
       // Pre-zoned airy outer residential parcels ready for organic growth
       for (const zCoord of [
@@ -745,7 +752,7 @@ export function populateStarterWorlds(
       // Harbor Dock at guaranteed shoreline pier
       const bayDirX = s.x < half ? 4 : -4;
       const pierX = clamp(s.x + bayDirX, 2, MAP_SIZE - 3);
-      placeCompletedStructure(ctx.tiles, pierX, s.y, civ.id, 'dock', 1);
+      placeCompletedStructure(ctx.tiles, pierX, s.y, civ.id, 'dock', starterEra);
 
       // Spawn active starting citizens, builders, priests, specialists, and soldiers!
       const roles: Array<{ role: UnitRole; dx: number; dy: number; hp: number; atk: number }> = [
@@ -834,9 +841,9 @@ export function populateStarterWorlds(
       }
     } else {
       // Fresh frontier camps for the other map presets
-      placeCompletedStructure(ctx.tiles, s.x + 1, s.y, civ.id, 'road', 1);
-      placeCompletedStructure(ctx.tiles, s.x - 1, s.y, civ.id, 'house', 1);
-      placeCompletedStructure(ctx.tiles, s.x, s.y + 1, civ.id, 'farm', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y, civ.id, 'road', starterEra, starterRoadStyle);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y, civ.id, 'house', starterEra);
+      placeCompletedStructure(ctx.tiles, s.x, s.y + 1, civ.id, 'farm', starterEra);
       for (let v = 0; v < 4; v++) {
         ctx.spawnUnit({
           role: v === 3 ? 'builder' : 'villager',
@@ -854,7 +861,7 @@ export function populateStarterWorlds(
           maxHp: 70,
           attack: 5,
           cooldown: 0,
-          era: 1,
+          era: starterEra,
           animPhase: ctx.rng() * Math.PI * 2,
           stateTimer: ctx.rng(),
         });

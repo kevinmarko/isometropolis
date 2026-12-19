@@ -22,6 +22,7 @@ import { isRoadPassable } from '../../sim/maritime.ts';
 import type { CityEvent } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { terrainSurfaceHeightAt } from '../terrainField.ts';
+import { WATER_Y } from '../coords3d.ts';
 import { measureTopY } from '../inspectHighlight.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { packPersonTint } from './peopleLook.ts';
@@ -70,6 +71,7 @@ import {
   eventFade,
   fallbackPolylines,
   findApproachPaths,
+  findBayFireworkPoint,
   fireworkLevel,
   fxHash,
   newProgressTrack,
@@ -535,7 +537,14 @@ export class EventFx {
 
     // -- fireworks
     updateFireworkShow(info.show, fireworkLevel(ev, ev.phaseProgress), t, t === info.bornAt);
-    if (showActive(info.show, t)) this.drawFireworks(ev.id, cx, gy, cz, info.show, fade, t, nf);
+    if (showActive(info.show, t)) {
+      if (ev.kind === 'harbor_fireworks') {
+        const bay = findBayFireworkPoint(tiles, ev.x, ev.y, ev.w, ev.h);
+        this.drawFireworks(ev.id, bay.wx, bay.overWater ? WATER_Y : gy, bay.wz, info.show, fade, t, nf, bay.overWater);
+      } else {
+        this.drawFireworks(ev.id, cx, gy, cz, info.show, fade, t, nf, false);
+      }
+    }
 
     // -- the crowd walking along the roads
     return this.drawCrowd(state, mesh, ev, info, t, emitter);
@@ -589,7 +598,17 @@ export class EventFx {
    * A rocket is decided when it launches (`t - age`): if the show was on then it flies its whole climb and burst, even
    * if the show's level has dropped since (sports windows are shorter than one rocket's life).
    */
-  private drawFireworks(id: number, ax: number, ay: number, az: number, show: FireworkShow, fade: number, t: number, nf: number): void {
+  private drawFireworks(
+    id: number,
+    ax: number,
+    ay: number,
+    az: number,
+    show: FireworkShow,
+    fade: number,
+    t: number,
+    nf: number,
+    overWater = false
+  ): void {
     const add = this.add;
     const day = 0.4 + 0.6 * nf;
     for (let slot = 0; slot < FIREWORK_SLOTS; slot++) {
@@ -614,8 +633,13 @@ export class EventFx {
       const ey = ay + b.top;
       const ez = az + b.dz;
       if (a < 0.2) add.add(ex, ey, ez, 0.45 * (1 - a / 0.2) + 0.1, 0.45 * (1 - a / 0.2) + 0.1, 0.7 * level * day * (1 - a / 0.2), EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
-      // a faint wash of coloured light on the roofs below
+      // a faint wash of coloured light on the roofs or bay water below
       add.add(ex, ey - 0.1, ez, 0.8, 0.8, 0.07 * level * day * (1 - a / FIREWORK_SPARK_LIFE), EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
+      if (overWater) {
+        const lifeT = 1 - a / FIREWORK_SPARK_LIFE;
+        const shimAlpha = (0.22 + 0.16 * nf) * level * lifeT;
+        add.add(ex, WATER_Y + 0.025, ez, 1.25, 1.25, shimAlpha, EVENT_FX_KIND.flatDisc, 0, c.r * 1.15, c.g * 1.15, c.b * 1.15);
+      }
       for (let k = 0; k < FIREWORK_SPARKS; k++) {
         const s = sparkAt(b, k, a, this.spark);
         const size = 0.03 + 0.016 * (1 - a / FIREWORK_SPARK_LIFE);

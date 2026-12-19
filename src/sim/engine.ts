@@ -12,7 +12,7 @@ import {
   type LandfillFootprint,
 } from './utilities/waste.ts';
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
-import { stepMilestonesTick } from './milestones.ts';
+import { MILESTONES, stepMilestonesTick } from './milestones.ts';
 import type { CanalStyle, MilestoneNotice, PlazaStyle } from '../types.ts';
 import {
   SERVICE_MAX_LEVEL,
@@ -301,7 +301,8 @@ import {
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 // [feat-worldgen-terraform]
-import { worldNameForPreset } from './mapPresetInfo.ts';
+import { MAP_PRESET_INFO, worldNameForPreset } from './mapPresetInfo.ts';
+import { normalizeWorldClimate } from './climates.ts';
 import {
   DEFAULT_BRUSH_RADIUS,
   DEFAULT_BRUSH_STRENGTH,
@@ -349,7 +350,7 @@ import { type BudgetProjection, computeBudgetProjection, stepBudgetTick } from '
 import { issueMegaprojectBond } from './finance.ts';
 import type { MegaprojectBondProjectId, ServiceFundingId } from '../types.ts';
 // [/feat-budget-emergency]
-import { resetEventsRuntime, stepEventsRealtime, stepEventsTick } from './events.ts';
+import { HOLIDAY_MIN_GAP_TICKS, resetEventsRuntime, stepEventsRealtime, stepEventsTick, triggerCityCelebration } from './events.ts';
 import { stepHappinessTick } from './happiness.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
@@ -485,6 +486,7 @@ import {
   WarRelicState,
   WeatherCell,
   VisualEffect,
+  WorldClimate,
   WorldContext,
   WorldSnapshot,
   WorldTensionReport,
@@ -798,6 +800,14 @@ const LEGACY_CLASSIC_DILEMMA_GOLD_COST: Record<string, number | undefined> = {
 export interface WorldOptions {
   /** false: no computer civilizations (solo city building). Default true. */
   rivals?: boolean;
+  /** true: Peaceful (No Raids) — sets peaceful_builder pacing and disables raids + AI wars on player. */
+  peaceful?: boolean;
+  /** true: Sandbox / Unlimited Funds — enables infiniteMana and a generous starting treasury. */
+  sandbox?: boolean;
+  /** Starting era: 1 (Dawn), 2 (Kingdoms), or 3 (Metropolis). Default 1. */
+  startingAge?: EraId;
+  /** Visual climate/biome palette (saved). Default 'temperate'. */
+  climate?: WorldClimate;
   /** Optional parametric terrain overrides from the Map Generator Studio. */
   mapGen?: MapGenOptions;
 }
@@ -1067,6 +1077,14 @@ export class WorldState implements WorldContext {
   private randFn: () => number;
   /** The seed the world was created with. Feeds the visual-only snowy/mild winter pick (sim/seasons.ts). */
   public worldSeed = 2026;
+  /** (saved) Visual climate/biome palette. Default 'temperate'. */
+  public climate: WorldClimate = 'temperate';
+  /** (saved) Map preset used to generate this world. */
+  public mapPreset: MapPreset = 'living_pantheon';
+  /** Guard preventing duplicate New Year's harbor fireworks on the same pace year (not saved). */
+  private lastNewYearFireworksYear?: number;
+  /** Minimum tick spacing guard for New Year's harbor fireworks across fast 12-tick test years (not saved). */
+  private lastNewYearFireworksTick?: number;
 
   /**
    * @param opts.rivals false starts a solo world: only the player's civilization, no computer civs (pure city
@@ -1074,6 +1092,8 @@ export class WorldState implements WorldContext {
    */
   constructor(preset: MapPreset = 'living_pantheon', seed = 2026, skipInit = false, opts: WorldOptions = {}) {
     this.worldSeed = seed;
+    this.mapPreset = preset;
+    this.climate = normalizeWorldClimate(opts.climate ?? opts.mapGen?.climate);
     this.randFn = mulberry32(seed);
     if (skipInit) {
       this.tiles = [];
@@ -1086,6 +1106,37 @@ export class WorldState implements WorldContext {
     // The player's civ is the first preset (id 1); a solo world keeps only it.
     this.civs = opts.rivals === false ? civs.filter((c) => c.id === this.chosenCivId) : civs;
     if (opts.rivals === false) for (const c of this.civs) c.relations = {};
+
+    const startAge: EraId = opts.startingAge === 3 ? 3 : opts.startingAge === 2 ? 2 : 1;
+    if (startAge > 1) {
+      const reqKnow = ERA_DEFS[startAge].knowledgeReq;
+      for (const c of this.civs) {
+        c.era = startAge;
+        c.knowledge = Math.max(c.knowledge, reqKnow);
+        if (startAge === 2) {
+          c.gold = Math.max(c.gold, 300);
+          c.wood = Math.max(c.wood, 180);
+          c.stone = Math.max(c.stone, 150);
+        } else {
+          c.gold = Math.max(c.gold, 1500);
+          c.wood = Math.max(c.wood, 350);
+          c.stone = Math.max(c.stone, 300);
+        }
+      }
+    }
+
+    if (opts.peaceful) {
+      this.warfarePacingMode = 'peaceful_builder';
+      this.crisisSettings = { ...this.crisisSettings, raids: false, aiWars: false };
+    }
+
+    if (opts.sandbox) {
+      this.infiniteMana = true;
+      const chosen = this.getChosenCiv();
+      if (chosen) {
+        chosen.gold = Math.max(chosen.gold, 50_000);
+      }
+    }
 
     if (preset === 'living_pantheon') {
       this.worldName = 'Pantheon Valley';
@@ -4721,12 +4772,39 @@ export class WorldState implements WorldContext {
     this.applyCalendarTick();
 
     this.paceMonthTick++;
+    let newPaceYear = false;
     if (this.paceMonthTick >= paceMonthTicks(this.paceYearTicks)) {
       this.paceMonthTick = 0;
       this.paceMonth++;
       if (this.paceMonth > 12) {
         this.paceMonth = 1;
         this.paceYear++;
+        newPaceYear = true;
+      }
+    }
+    if (
+      newPaceYear &&
+      this.totalTicks > 0 &&
+      this.lastNewYearFireworksYear !== this.paceYear &&
+      (this.lastNewYearFireworksTick === undefined ||
+        this.totalTicks - this.lastNewYearFireworksTick >= HOLIDAY_MIN_GAP_TICKS)
+    ) {
+      const chosen = this.getChosenCiv();
+      if (
+        chosen &&
+        chosen.isAlive &&
+        chosen.population >= 15 &&
+        !this.events.some((e) => e.kind === 'harbor_fireworks' && e.phase !== 'done')
+      ) {
+        const made = triggerCityCelebration(this, `Year ${this.paceYear} New Year's`, {
+          parade: false,
+          fireworks: true,
+          spectacleOnly: true,
+        });
+        if (made.length > 0) {
+          this.lastNewYearFireworksYear = this.paceYear;
+          this.lastNewYearFireworksTick = this.totalTicks;
+        }
       }
     }
     if (paceTicksIntoYear(this) % HISTORY_SAMPLE_TICKS === 0) this.recordHistorySample();
@@ -5046,7 +5124,21 @@ export class WorldState implements WorldContext {
     const playerCiv = this.getChosenCiv();
     if (playerCiv.isAlive) {
       const notice = stepMilestonesTick(this, playerCiv);
-      if (notice) this.milestoneNotices.push(notice);
+      if (notice) {
+        this.milestoneNotices.push(notice);
+        if (
+          !notice.backfill &&
+          notice.ids.length > 0 &&
+          !this.events.some((e) => e.kind === 'harbor_fireworks' && e.phase !== 'done')
+        ) {
+          const title = MILESTONES.find((m) => m.id === notice.ids[0])?.title ?? 'City Milestone';
+          triggerCityCelebration(this, `${title} Milestone`, {
+            parade: false,
+            fireworks: true,
+            spectacleOnly: true,
+          });
+        }
+      }
     }
 
     return { eraAdvanced };
@@ -10573,6 +10665,8 @@ export class WorldState implements WorldContext {
       version: 6,
       schemaRevision: ERA_SCHEMA_REVISION,
       worldName: this.worldName,
+      climate: this.climate,
+      mapPreset: this.mapPreset,
       year: this.year,
       month: this.month,
       totalTicks: this.totalTicks,
@@ -10790,6 +10884,13 @@ export class WorldState implements WorldContext {
     resetIncidentRuntime(this);
     resetEventsRuntime(this);
     this.worldName = snap.worldName ?? 'Restored World';
+    this.climate = normalizeWorldClimate(snap.climate);
+    this.mapPreset =
+      typeof snap.mapPreset === 'string' && snap.mapPreset in MAP_PRESET_INFO
+        ? (snap.mapPreset as MapPreset)
+        : 'living_pantheon';
+    this.lastNewYearFireworksYear = undefined;
+    this.lastNewYearFireworksTick = undefined;
     this.year = snap.year ?? 1;
     this.month = typeof snap.month === 'number' && Number.isFinite(snap.month) ? snap.month : 1;
     this.totalTicks = snap.totalTicks ?? 0;
@@ -11529,6 +11630,8 @@ export class WorldState implements WorldContext {
       packedTiles: encodeBytesBase64(bytes),
       tileExtras,
       worldName: this.worldName,
+      climate: this.climate,
+      mapPreset: this.mapPreset,
       year: this.year,
       month: this.month,
       totalTicks: this.totalTicks,

@@ -8,6 +8,8 @@ export const ELEVATION_PX = 10;
 /** The three ages: I Dawn, II Kingdoms, III Metropolis (saves before schemaRevision 8 used five; see migrateLegacyEra). */
 export type EraId = 1 | 2 | 3;
 
+export type WorldClimate = 'temperate' | 'mediterranean' | 'tropical' | 'nordic' | 'arid';
+
 export type Season = 'Spring' | 'Summer' | 'Autumn' | 'Winter';
 
 export type TerrainType =
@@ -707,6 +709,8 @@ export interface MapGenOptions {
   rivers?: number;
   /** Natural resource richness (ore, stone, timber, berries): -0.5 (scarce) .. 0 (default) .. +0.5 (abundant). */
   resources?: number;
+  /** Visual climate/biome palette applied when rendering this world. Default 'temperate'. */
+  climate?: WorldClimate;
 }
 
 export interface Coord {
@@ -2464,6 +2468,8 @@ export interface CityEvent {
   issues: CityEventIssue[];
   /** Real seconds since `done`, for the fade-out. */
   doneSec?: number;
+  /** Purely visual celebration (New Year's / milestone fireworks): skips gold payouts & happiness modifiers. */
+  spectacleOnly?: boolean;
 }
 
 export interface UnitAgent {
@@ -2695,6 +2701,10 @@ export interface WorldSnapshot {
   version: number;
   schemaRevision?: number;
   worldName: string;
+  /** (saved) Visual climate/biome palette. Default 'temperate'. */
+  climate?: WorldClimate;
+  /** (saved) Map preset used to generate this world. */
+  mapPreset?: MapPreset;
   year: number;
   month: number;
   totalTicks: number;
@@ -2772,6 +2782,10 @@ export interface ToolApplyOptions {
 
 export interface WorldContext {
   worldName: string;
+  /** (saved) Visual climate/biome palette. Default 'temperate'. */
+  climate?: WorldClimate;
+  /** (saved) Map preset used to generate this world. */
+  mapPreset?: MapPreset;
   /**
    * Season-cycle count: one per `yearLengthTicks` ticks, ~1 h at 1× by default (sim/calendar.ts). **Not the date
    * players see** (that is `paceYear`). Read it only for seasonal plumbing (the snowy-winter pick). A rule written in

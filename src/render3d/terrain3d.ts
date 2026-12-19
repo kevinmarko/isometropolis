@@ -3,6 +3,7 @@
  * dressed seawalls and diorama edge skirts. Water tiles are skipped (water3d draws them).
  */
 import { MAP_SIZE, Season, Tile } from '../types.ts';
+import { getClimateTerrainPalette, type ClimateTerrainPalette } from './climatePalettes.ts';
 import { CAMPUS_STRUCTURES, PARK_STYLE_DEFS } from '../sim/constants.ts';
 // [feat-budget-emergency]
 import { getParkDrynessBucket } from '../sim/budget.ts';
@@ -116,12 +117,14 @@ function isPavedRoadGround(t: Tile): boolean {
 }
 
 /** Winter is only white in a snowy winter (sim/seasons.ts); a mild one is a cold, muted, snowless frost. */
-function seasonGrass(base: RGB, season: Season, h: number, snowy = true): RGB {
-  if (season === 'Winter') return snowy ? mix(base, C.snow, 0.82) : mix(base, C.frost, 0.5);
+function seasonGrass(base: RGB, season: Season, h: number, snowy = true, pal: ClimateTerrainPalette = DEFAULT_PAL): RGB {
+  if (season === 'Winter') return snowy ? mix(base, pal.snow, 0.82) : mix(base, C.frost, 0.5);
   if (season === 'Autumn') return mix(base, C.autumn, 0.45 + h * 0.1);
   if (season === 'Spring') return mix(base, C.springTint, 0.25);
   return base;
 }
+
+const DEFAULT_PAL = getClimateTerrainPalette('temperate');
 
 /** Smoothstep ramp 0..1 between e0 and e1. */
 function smooth01(e0: number, e1: number, v: number): number {
@@ -154,7 +157,14 @@ export function dryParkLawn(lawn: RGB, dry: number, v: number, w: number): RGB {
   return shade(c, 0.93 + v * 0.14);
 }
 
-function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy = true): RGB {
+function groundColor(
+  t: Tile,
+  season: Season,
+  steep: number,
+  avgH: number,
+  snowy = true,
+  pal: ClimateTerrainPalette = DEFAULT_PAL
+): RGB {
   const v = hash01(t.x, t.y, 7);
   if (t.terrain === 'lava') return C.lava;
   if (t.terrain === 'scorched') return C.scorched;
@@ -162,17 +172,17 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
   // vertexColor for the tiles around them)
   if (isCampusPaved(t.structure)) return mix(C.campusLimestone, C.campusBrick, v * 0.5);
   if ((t.structure !== 'none' && URBAN_GROUND.has(t.structure)) || isPavedRoadGround(t)) return mix(C.paving, C.pavingDark, v * 0.5);
-  if (t.structure === 'farm') return seasonGrass(mix(C.farm, C.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy);
-  if (t.structure === 'beach_resort') return mix(C.sand, C.sandWet, v * 0.22);
+  if (t.structure === 'farm') return seasonGrass(mix(C.farm, pal.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy, pal);
+  if (t.structure === 'beach_resort') return mix(pal.sand, pal.sandWet, v * 0.22);
   if (t.structure === 'zoo' || t.structure === 'campsite') {
-    return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
+    return seasonGrass(mix(pal.grassC, pal.grassA, v * 0.4), season, 0, snowy, pal);
   }
   if (t.structure === 'park' || t.structure === 'campus_quad' || t.structure === 'campus_field') {
     if (t.structure === 'campus_quad' || t.structure === 'campus_field') {
-      return seasonGrass(mix(C.grassC, C.grassA, v * 0.35), season, 0, snowy);
+      return seasonGrass(mix(pal.grassC, pal.grassA, v * 0.35), season, 0, snowy, pal);
     }
     // Beachfront boardwalks sit on sunlit golden sand; paved styles on stone; the rest on lawn
-    if (t.parkStyle === 'beach_boardwalk') return mix(C.sand, C.sandWet, v * 0.22);
+    if (t.parkStyle === 'beach_boardwalk') return mix(pal.sand, pal.sandWet, v * 0.22);
     if (t.parkStyle && PARK_STYLE_DEFS[t.parkStyle].paved) {
       // [review-fix] dust gathers on unswept paved squares (town / market square) as funding drops
       const dryP = getParkDrynessBucket(t.ownerCivId);
@@ -184,26 +194,26 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
     // with bare dirt patches, by dryness step 1..4 (vertex colour only; renderer3d.ts tileSig redraws on a step change).
     // [review-fix] the old mix (22% per step, weed tufts darker than the lawn) read as "slightly darker green"
     const dry = getParkDrynessBucket(t.ownerCivId);
-    const lawn0 = mix(C.grassC, C.grassA, v * 0.4);
-    if (dry > 0) return seasonGrass(dryParkLawn(lawn0, dry, v, hash01(t.x, t.y, 31)), season, 0, snowy);
+    const lawn0 = mix(pal.grassC, pal.grassA, v * 0.4);
+    if (dry > 0) return seasonGrass(dryParkLawn(lawn0, dry, v, hash01(t.x, t.y, 31)), season, 0, snowy, pal);
     // [/feat-budget-emergency]
-    return seasonGrass(lawn0, season, 0, snowy);
+    return seasonGrass(lawn0, season, 0, snowy, pal);
   }
   if (steep >= 1.35) {
     const band = Math.floor(avgH / (ELEV_UNIT * 0.5)) % 3;
-    const rock = band === 0 ? C.rock : band === 1 ? C.rockLight : C.rockDark;
-    return season === 'Winter' && snowy && steep < 2 ? mix(rock, C.snow, 0.4) : shade(rock, 0.94 + v * 0.1);
+    const rock = band === 0 ? pal.rock : band === 1 ? pal.rockLight : pal.rockDark;
+    return season === 'Winter' && snowy && steep < 2 ? mix(rock, pal.snow, 0.4) : shade(rock, 0.94 + v * 0.1);
   }
-  if (t.terrain === 'sand') return mix(C.sand, C.sandWet, v * 0.35);
+  if (t.terrain === 'sand') return mix(pal.sand, pal.sandWet, v * 0.35);
   let base: RGB;
-  if (t.terrain === 'forest') base = mix(C.forestFloor, C.grassB, v * 0.5);
-  else if (t.terrain === 'fertile') base = mix(C.fertile, C.grassA, v * 0.5);
-  else if (t.terrain === 'hill' || t.terrain === 'mountain') base = mix(C.hill, C.grassB, v * 0.6);
-  else base = v < 0.33 ? C.grassA : v < 0.66 ? mix(C.grassA, C.grassB, 0.5) : mix(C.grassA, C.grassC, 0.6);
-  if (steep >= 0.8) base = mix(base, C.rock, (steep - 0.8) * 0.9);
+  if (t.terrain === 'forest') base = mix(pal.forestFloor, pal.grassB, v * 0.5);
+  else if (t.terrain === 'fertile') base = mix(pal.fertile, pal.grassA, v * 0.5);
+  else if (t.terrain === 'hill' || t.terrain === 'mountain') base = mix(pal.hill, pal.grassB, v * 0.6);
+  else base = v < 0.33 ? pal.grassA : v < 0.66 ? mix(pal.grassA, pal.grassB, 0.5) : mix(pal.grassA, pal.grassC, 0.6);
+  if (steep >= 0.8) base = mix(base, pal.rock, (steep - 0.8) * 0.9);
   // Subtle altitude brightening for terraced highlands
   base = shade(base, 1 + Math.min(0.04, avgH * 0.03));
-  return seasonGrass(base, season, avgH, snowy);
+  return seasonGrass(base, season, avgH, snowy, pal);
 }
 
 /** Ground that should read as continuous grass/beach (natural land, dirt/bikeways, rails, empty zones). */
@@ -278,14 +288,14 @@ const STRATA_H = ELEV_UNIT * 0.25;
 const STRATA: RGB[] = [rgb('#e6d8b8'), rgb('#cbb38a'), rgb('#ddcca8'), rgb('#a8916c')];
 
 /** Colour of stratum k (global band index), with a faint per-band value drift so the layers don't tile. */
-function strataColor(k: number): RGB {
-  const base = STRATA[((k % 4) + 4) % 4];
+function strataColor(k: number, strata: readonly [RGB, RGB, RGB, RGB] = STRATA as [RGB, RGB, RGB, RGB]): RGB {
+  const base = strata[((k % 4) + 4) % 4];
   return shade(base, 0.97 + hash01(k, 7, 41) * 0.06);
 }
 
-/** Stratified limestone colour at world height y (salt adds a small per-facet value jitter for walls). */
-function limestoneAt(y: number, salt: number): RGB {
-  return shade(strataColor(Math.floor(y / STRATA_H)), 0.98 + salt * 0.04);
+/** Stratified limestone/rock colour at world height y (salt adds a small per-facet value jitter for walls). */
+function limestoneAt(y: number, salt: number, strata: readonly [RGB, RGB, RGB, RGB] = STRATA as [RGB, RGB, RGB, RGB]): RGB {
+  return shade(strataColor(Math.floor(y / STRATA_H), strata), 0.98 + salt * 0.04);
 }
 
 /**
@@ -399,7 +409,7 @@ function colAtInto(out: RGB, c00: RGB, c10: RGB, c11: RGB, c01: RGB, fx: number,
  */
 function triGround(
   g: GeoBatch, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, jit: number,
-  sandy: boolean, terraced: boolean, quadN: V3 | null, farGroup = 1
+  sandy: boolean, terraced: boolean, quadN: V3 | null, farGroup = 1, pal: ClimateTerrainPalette = DEFAULT_PAL
 ): void {
   if (!faceNormalInto(a, b, c, _fn)) return;
   const n = quadN ?? _fn;
@@ -407,14 +417,14 @@ function triGround(
   if (ny < 0.84 && (terraced || sandy || ny < 0.6)) {
     if (farGroup > 1) {
       _farQuad[0] = a; _farQuad[1] = b; _farQuad[2] = c;
-      farStrata(g, _farQuad, 3, n, farGroup); // far LOD only (perf/farTerrainMerge.ts)
+      farStrata(g, _farQuad, 3, n, farGroup, pal.strata); // far LOD only (perf/farTerrainMerge.ts)
       return;
     }
     const minY = Math.min(a[1], b[1], c[1]), maxY = Math.max(a[1], b[1], c[1]);
     const k0 = Math.floor(minY / STRATA_H), k1 = Math.floor(maxY / STRATA_H);
     // Fake AO at the riser toe: the lowest stratum of each riser is a little darker
     for (let k = k0; k <= k1; k++) {
-      const col = shade(strataColor(k), k === k0 && k1 > k0 ? 0.9 : 1);
+      const col = shade(strataColor(k, pal.strata), k === k0 && k1 > k0 ? 0.9 : 1);
       if (k0 === k1) {
         pushTri(g, a, b, c, n, col, col, col);
       } else {
@@ -451,7 +461,7 @@ function triGround(
  * the far mesh can draw fewer, taller bands, each coloured with the mean of the strata it replaces (toe darkening
  * included), so the riser keeps its average tone and still reads as layered rock.
  */
-function farStrata(g: GeoBatch, poly: V3[], polyLen: number, n: V3, G: number): void {
+function farStrata(g: GeoBatch, poly: V3[], polyLen: number, n: V3, G: number, strata: readonly [RGB, RGB, RGB, RGB] = STRATA as [RGB, RGB, RGB, RGB]): void {
   let minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < polyLen; i++) {
     const py = poly[i][1];
@@ -465,7 +475,7 @@ function farStrata(g: GeoBatch, poly: V3[], polyLen: number, n: V3, G: number): 
     const ka = Math.max(k0, m * G), kb = Math.min(k1, m * G + G - 1);
     const inv = kb - ka + 1;
     for (let k = ka; k <= kb; k++) {
-      const c = shade(strataColor(k), k === k0 && k1 > k0 ? 0.9 : 1);
+      const c = shade(strataColor(k, strata), k === k0 && k1 > k0 ? 0.9 : 1);
       _farCol[0] += c[0] / inv; _farCol[1] += c[1] / inv; _farCol[2] += c[2] / inv;
     }
     if (m0 === m1) {
@@ -495,11 +505,11 @@ function isStrataFace(n: V3, sandy: boolean, terraced: boolean): boolean {
  * Far-LOD riser quad (a, b, c, d in winding order): when it is a strata face folded by at most FAR_STRATA_FOLD,
  * slices it as one polygon (about half the triangles of slicing its two halves). Returns false otherwise.
  */
-function farStrataQuad(g: GeoBatch, a: V3, b: V3, c: V3, d: V3, n: V3, sandy: boolean, terraced: boolean, G: number): boolean {
+function farStrataQuad(g: GeoBatch, a: V3, b: V3, c: V3, d: V3, n: V3, sandy: boolean, terraced: boolean, G: number, strata: readonly [RGB, RGB, RGB, RGB] = STRATA as [RGB, RGB, RGB, RGB]): boolean {
   if (!isStrataFace(n, sandy, terraced)) return false;
   _farQuad[0] = a; _farQuad[1] = b; _farQuad[2] = c; _farQuad[3] = d;
   if (!quadFoldOk(_farQuad)) return false;
-  farStrata(g, _farQuad, 4, n, G);
+  farStrata(g, _farQuad, 4, n, G, strata);
   return true;
 }
 
@@ -528,7 +538,8 @@ function emitWall(
   tx: number,
   ty: number,
   lip: RGB | null = null,
-  beach: BeachLip | null = null
+  beach: BeachLip | null = null,
+  pal: ClimateTerrainPalette = DEFAULT_PAL
 ): void {
   // Ensure wall faces `facing` (outward toward the low side)
   const dx = p1[0] - p0[0];
@@ -584,11 +595,11 @@ function emitWall(
       }
       let col: RGB;
       if (kind === 'edge') {
-        col = i === nb - 1 ? C.earth : mix(C.earthDark, C.rockDark, (i % 2) * 0.35);
+        col = i === nb - 1 ? C.earth : mix(C.earthDark, pal.rockDark, (i % 2) * 0.35);
       } else {
         const r = hash01(tx * 3 + i, ty * 5 + i, 11);
         const midY = (y0a + y1a + y0b + y1b) * 0.25;
-        col = limestoneAt(midY, r);
+        col = limestoneAt(midY, r, pal.strata);
         if (i === 0 && total > ELEV_UNIT * 0.8) col = shade(col, 0.78); // shaded toe (fake AO)
         else if (i === 1 && total > ELEV_UNIT * 1.2) col = shade(col, 0.9);
       }
@@ -607,7 +618,7 @@ function emitWall(
       // slot between it and the ground that showed the sky as a thin pale line along grassy banks
       const lya = Math.max(la, ha - lipH), lyb = Math.max(lb, hb - lipH);
       g.quad([a[0] + facing[0] * o, lya, a[1] + facing[1] * o], [b[0] + facing[0] * o, lyb, b[1] + facing[1] * o],
-        [b[0], hb, b[1]], [a[0], ha, a[1]], mix(lip, C.cliffLip, 0.6));
+        [b[0], hb, b[1]], [a[0], ha, a[1]], mix(lip, pal.cliffLip, 0.6));
     }
   } else if (kind === 'bank' && beach) {
     const ca = beach.colorAt(a[0], a[1]), cb = beach.colorAt(b[0], b[1]);
@@ -616,7 +627,7 @@ function emitWall(
     pushTri(beach.batch, A0, B0, B1, UP, ca, cb, cb);
     pushTri(beach.batch, A0, B1, A1, UP, ca, cb, ca);
   } else {
-    const col = kind === 'seawall' ? C.seawall : kind === 'bank' ? C.sandWet : C.pavingDark;
+    const col = kind === 'seawall' ? C.seawall : kind === 'bank' ? pal.sandWet : C.pavingDark;
     emitSegment(g, a[0], a[1], b[0], b[1], la, ha, lb, hb, col);
     if (kind === 'seawall') {
       // Masonry coping line
@@ -647,9 +658,75 @@ function emitWall(
 }
 
 /** Running counters of decorative terrain features (tests / debugging only; never reset by the game). */
-const FEATURE_STATS = { riprapRocks: 0, boulders: 0, waterfalls: 0 };
-export function terrainFeatureStats(): { riprapRocks: number; boulders: number; waterfalls: number } {
+const FEATURE_STATS = { riprapRocks: 0, boulders: 0, waterfalls: 0, geothermalVents: 0 };
+export function terrainFeatureStats(): { riprapRocks: number; boulders: number; waterfalls: number; geothermalVents: number } {
   return { ...FEATURE_STATS };
+}
+
+const SULFUR_CRUST = rgb('#cfb84d');
+const SULFUR_OCHRE = rgb('#8f7a30');
+const SINTER_RIM = rgb('#d9d1b8');
+const HOT_SPRING_AQUA = rgb('#3ec9bc');
+const STEAM_PUFF = rgb('#edece6');
+const MAGMA_FISSURE = rgb('#ff7315');
+
+/** Basalt fumarole cone with sulfur-yellow mineral collar, optional hot-spring basin, and rising GPU steam plume. */
+function emitGeothermalVent(
+  walls: GeoBatch,
+  nearRocks: GeoBatch,
+  glass: GeoBatch,
+  nearEmis: GeoBatch | undefined,
+  vx: number,
+  vy: number,
+  vz: number,
+  seed: number,
+  flatPool: boolean
+): void {
+  const r = 0.14 + hash01(seed, 3, 851) * 0.06;
+  const h = 0.085 + hash01(seed, 5, 852) * 0.055;
+  // Basalt mound + sulfur mineral collar
+  emitRock(walls, vx, vy - 0.008, vz, r, h, C.lavaRim, seed, SULFUR_OCHRE, 1.12);
+  walls.cylinder(vx, vy + h * 0.56, vz, r * 0.54, h * 0.34, SULFUR_OCHRE, 7, r * 0.38, SULFUR_CRUST);
+  for (let k = 0; k < 2; k++) {
+    const a = hash01(seed, k, 853) * Math.PI * 2;
+    const ox = vx + Math.cos(a) * (r * 0.85);
+    const oz = vz + Math.sin(a) * (r * 0.85);
+    emitRock(nearRocks, ox, vy - 0.006, oz, r * 0.42, h * 0.48, C.lavaRim, seed + k * 17, SULFUR_OCHRE);
+  }
+  if (flatPool) {
+    const px = vx + (hash01(seed, 7, 854) - 0.5) * 0.16;
+    const pz = vz + 0.18;
+    walls.cylinder(px, vy - 0.004, pz, 0.135, 0.016, SINTER_RIM, 9, 0.115, shade(SINTER_RIM, 1.06));
+    glass.cylinder(px, vy + 0.002, pz, 0.095, 0.014, HOT_SPRING_AQUA, 9);
+  }
+  if (nearEmis) {
+    // Subtle magma fissure glow deep in the vent throat (night-only own-colour band 3.0..4.0)
+    nearEmis.useEmis = true;
+    const glowR = r * 0.24;
+    const gy = vy + h * 0.88;
+    for (let i = 0; i < 6; i++) {
+      const a0 = (i / 6) * Math.PI * 2;
+      const a1 = ((i + 1) / 6) * Math.PI * 2;
+      nearEmis.pushTriRaw(
+        [vx, gy + 0.004, vz],
+        [vx + Math.cos(a1) * glowR, gy, vz + Math.sin(a1) * glowR],
+        [vx + Math.cos(a0) * glowR, gy, vz + Math.sin(a0) * glowR],
+        0, 1, 0,
+        MAGMA_FISSURE[0], MAGMA_FISSURE[1], MAGMA_FISSURE[2],
+        MAGMA_FISSURE[0], MAGMA_FISSURE[1], MAGMA_FISSURE[2],
+        MAGMA_FISSURE[0], MAGMA_FISSURE[1], MAGMA_FISSURE[2],
+        3.35
+      );
+    }
+    // Tall rising geothermal steam plume animated on GPU via smokeTag
+    for (let m = 0; m < 5; m++) {
+      const ox = (hash01(seed, m, 855) - 0.5) * 0.04;
+      const oz = (hash01(seed, m, 856) - 0.5) * 0.04;
+      const mr = 0.036 + (m % 3) * 0.012;
+      emitMistPuff(nearEmis, vx + ox, vy + h + 0.028, vz + oz, mr, STEAM_PUFF, smokeTag(m, 5, vx + ox, vz + oz, mr));
+    }
+  }
+  FEATURE_STATS.geothermalVents++;
 }
 
 /**
@@ -993,6 +1070,7 @@ function emitStreamPart(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, nearE: GeoBa
       const len = Math.hypot(dx, dz) || 1;
       const px = -dz / len, pz = dx / len;
       // Frothy beveled plunge pool rings + billowing mist tufts + flanking mossy stream boulders
+      gl.cylinder(foot[0], foot[1] - 0.009, foot[2], 0.165, 0.018, C.fallAqua, 10);
       g.cylinder(foot[0], foot[1] - 0.008, foot[2], 0.135, 0.022, shade(C.fallSide, 1.08), 10, 0.11, shade(C.fallSide, 1.16));
       g.cylinder(foot[0], foot[1] - 0.004, foot[2], 0.088, 0.028, C.fallFoam, 8, 0.072, C.fallMist);
       for (const side of [-1, 1]) {
@@ -1004,11 +1082,12 @@ function emitStreamPart(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, nearE: GeoBa
       }
       // GPU-animated rising waterfall spray mist at each steep cascade plunge
       if (nearE) {
-        for (let m = 0; m < 2; m++) {
-          const mx = foot[0] + px * (m === 0 ? -0.045 : 0.045);
-          const mz = foot[2] + pz * (m === 0 ? -0.045 : 0.045);
-          const mr = 0.03 + m * 0.006;
-          emitMistPuff(nearE, mx, foot[1] + 0.025, mz, mr, C.fallMist, smokeTag(m, 2, mx, mz, mr));
+        for (let m = 0; m < 4; m++) {
+          const spread = (m - 1.5) * 0.038;
+          const mx = foot[0] + px * spread;
+          const mz = foot[2] + pz * spread;
+          const mr = 0.028 + (m % 2) * 0.008;
+          emitMistPuff(nearE, mx, foot[1] + 0.024, mz, mr, C.fallMist, smokeTag(m, 4, mx, mz, mr));
         }
       }
     } else {
@@ -1164,7 +1243,8 @@ function emitWaterfall(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, nearE: GeoBat
   const end = pts[pts.length - 1];
   g.cylinder(end[0], end[1] - 0.01, end[2], 0.08, 0.022, C.stream, 8);
 
-  // Frothy multi-ring beveled plunge pool + rising spray mist tufts at the base of the cascade
+  // Frothy multi-ring beveled plunge pool + aqua basin + rising spray mist tufts at the base of the cascade
+  gl.cylinder(cx + fx * 0.14, WATER_Y - 0.008, cz + fz * 0.14, 0.28, 0.016, C.fallAqua, 12);
   g.cylinder(cx + fx * 0.13, WATER_Y - 0.009, cz + fz * 0.13, 0.24, 0.015, shade(C.fallSide, 1.08), 10, 0.19, shade(C.fallSide, 1.18));
   g.cylinder(cx + fx * 0.10, WATER_Y - 0.006, cz + fz * 0.10, 0.16, 0.021, C.fallFoam, 10, 0.135, C.fallMist);
   for (let m = -1; m <= 1; m++) {
@@ -1174,12 +1254,12 @@ function emitWaterfall(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, nearE: GeoBat
   }
   // GPU-animated rising waterfall spray mist puffs (zero extra draw calls via smokeTag shader)
   if (nearE) {
-    for (let m = 0; m < 4; m++) {
-      const spread = (m - 1.5) * 0.055;
-      const mx = cx + fx * (0.12 + (m % 2) * 0.035) + tx * spread;
-      const mz = cz + fz * (0.12 + (m % 2) * 0.035) + tz * spread;
-      const mr = 0.032 + (m % 2) * 0.01;
-      emitMistPuff(nearE, mx, WATER_Y + 0.025, mz, mr, C.fallMist, smokeTag(m, 4, mx, mz, mr));
+    for (let m = 0; m < 7; m++) {
+      const spread = (m - 3) * 0.042;
+      const mx = cx + fx * (0.11 + (m % 3) * 0.032) + tx * spread;
+      const mz = cz + fz * (0.11 + (m % 3) * 0.032) + tz * spread;
+      const mr = 0.030 + (m % 3) * 0.009;
+      emitMistPuff(nearE, mx, WATER_Y + 0.026, mz, mr, C.fallMist, smokeTag(m, 7, mx, mz, mr));
     }
   }
   FEATURE_STATS.waterfalls++;
@@ -1187,6 +1267,7 @@ function emitWaterfall(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, nearE: GeoBat
 
 export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
+  const pal = getClimateTerrainPalette(ctx.state?.climate);
   // Snowy vs mild winter (visual only). Stable between season changes, which already rebuild every chunk.
   const snowy = typeof ctx.state.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter();
   const g = ctx.batches.ground;
@@ -1262,13 +1343,13 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     const seed = hx * 97 + hy * 31;
     const tx = p1[0] - p0[0], tz = p1[1] - p0[1];
     const wallYaw = Math.atan2(tz, tx);
-    const mossCol = seasonGrass(C.cliffLip, season, topH, snowy);
+    const mossCol = seasonGrass(pal.cliffLip, season, topH, snowy, pal);
     // Primary jutting cliff buttress anchored into the escarpment wall, colour-stratified to match limestone bands
     const cragR = 0.085 + hash01(hx, hy, 352) * 0.045;
     const cragH = Math.min(span * 0.72, cragR * (1.7 + hash01(hx, hy, 353) * 0.6));
     const cragY = botH + span * (coastal ? 0.12 : 0.18);
-    const baseRock = hash01(hx, hy, 354) < 0.5 ? C.outcropA : C.outcropB;
-    const strataCol = limestoneAt(cragY + cragH * 0.45, hash01(hx, hy, 361));
+    const baseRock = hash01(hx, hy, 354) < 0.5 ? pal.outcropA : pal.outcropB;
+    const strataCol = limestoneAt(cragY + cragH * 0.45, hash01(hx, hy, 361), pal.strata);
     const colA = mix(baseRock, strataCol, 0.44);
     emitRock(walls, bx + facing[0] * 0.035, cragY, bz + facing[1] * 0.035, cragR, cragH, colA, seed, mix(strataCol, mossCol, 0.24), 1.28, wallYaw);
     FEATURE_STATS.boulders++;
@@ -1277,13 +1358,13 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const capR = cragR * 0.72;
       const capY = Math.min(topH - 0.045, cragY + cragH * 0.54);
       const capH = Math.max(0.035, Math.min(cragH * 0.40, topH - capY - 0.01));
-      const shelfCol = mix(colA, limestoneAt(capY, 0.5), 0.45);
+      const shelfCol = mix(colA, limestoneAt(capY, 0.5, pal.strata), 0.45);
       emitRock(nearRocks, bx + facing[0] * 0.022, capY, bz + facing[1] * 0.022, capR, capH, shelfCol, seed + 7, mix(shelfCol, mossCol, 0.52), 1.32, wallYaw);
       FEATURE_STATS.boulders++;
     }
     // Flanking lower shoulder boulder (near-only detail)
     const side = hash01(hx, hy, 355) < 0.5 ? -1 : 1;
-    const toeCol = coastal ? shade(C.outcropDark, 0.88) : C.outcropDark;
+    const toeCol = coastal ? shade(pal.outcropDark, 0.88) : pal.outcropDark;
     emitRock(
       nearRocks,
       bx + facing[0] * 0.055 + tx * side * 0.11,
@@ -1305,13 +1386,13 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         const sr = 0.075 + hash01(hx, hy, 359) * 0.055;
         const sh = sr * (1.35 + hash01(hx, hy, 360) * 0.82);
         const stackYaw = wallYaw + (hash01(hx, hy, 362) - 0.5) * 0.6;
-        const stackBody = mix(C.outcropDark, C.outcropA, 0.52);
-        const stackCap = mix(C.rock, mossCol, 0.28);
+        const stackBody = mix(pal.outcropDark, pal.outcropA, 0.52);
+        const stackCap = mix(pal.rock, mossCol, 0.28);
         emitRock(walls, sx, WATER_Y - 0.015, sz, sr, sh, stackBody, seed + 23, stackCap, 1.24, stackYaw);
         const kx = sx + tx * side * (sr * 1.05) + facing[0] * 0.035;
         const kz = sz + tz * side * (sr * 1.05) + facing[1] * 0.035;
         if (kx > 0.15 && kz > 0.15 && kx < N - 0.15 && kz < N - 0.15) {
-          emitRock(nearRocks, kx, WATER_Y - 0.012, kz, sr * 0.52, sh * 0.45, shade(C.outcropDark, 0.92), seed + 29, C.boulderB);
+          emitRock(nearRocks, kx, WATER_Y - 0.012, kz, sr * 0.52, sh * 0.45, shade(pal.outcropDark, 0.92), seed + 29, pal.boulderB);
         }
         // Tapered two-tone tidal surf collar (aqua froth skirt tapering up into crisp whitewater hugging the stack)
         nearRocks.cylinder(sx, WATER_Y - 0.006, sz, sr * 1.54, 0.013, shade(C.fallSide, 1.12), 8, sr * 1.16, C.fallFoam);
@@ -1329,7 +1410,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     const z = p0[1] + (p1[1] - p0[1]) * u + facing[1] * off;
     if (x <= 0 || z <= 0 || x >= N || z >= N) return;
     const r = 0.05 + hash01(hx, hy, 313) * 0.035;
-    const col = [C.boulderA, C.boulderB, C.boulderC][Math.floor(hash01(hx, hy, 314) * 3)];
+    const col = [pal.boulderA, pal.boulderB, pal.boulderC][Math.floor(hash01(hx, hy, 314) * 3)];
     emitRock(nearRocks, x, terrainSurfaceHeightAt(mesh, tiles, x, z), z, r, r * 0.8, col, hx * 7 + hy * 13);
     FEATURE_STATS.boulders++;
   };
@@ -1393,15 +1474,15 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       }
     }
     const n = fbm2(vx * 0.06, vy * 0.06, 3);
-    let c = n < 0.5 ? mix(C.grassB, C.grassA, n * 2) : mix(C.grassA, C.grassC, (n - 0.5) * 2);
+    let c = n < 0.5 ? mix(pal.grassB, pal.grassA, n * 2) : mix(pal.grassA, pal.grassC, (n - 0.5) * 2);
     c = shade(c, 0.94 + 0.12 * fbm2(vx * 0.04 + 50, vy * 0.04 - 20, 9));
     if (cnt > 0) {
-      if (forest) c = mix(c, C.forestFloor, 0.45 * (forest / cnt));
-      if (hill) c = mix(c, C.hill, 0.2 * (hill / cnt));
-      if (fertile) c = mix(c, C.fertile, 0.2 * (fertile / cnt));
-      if (dry) c = mix(c, C.dryGrass, 0.3 * (dry / cnt));
+      if (forest) c = mix(c, pal.forestFloor, 0.45 * (forest / cnt));
+      if (hill) c = mix(c, pal.hill, 0.2 * (hill / cnt));
+      if (fertile) c = mix(c, pal.fertile, 0.2 * (fertile / cnt));
+      if (dry) c = mix(c, pal.dryGrass, 0.3 * (dry / cnt));
       if (scorched) {
-        c = mix(c, C.dryGrass, 0.35 * (scorched / cnt));
+        c = mix(c, pal.dryGrass, 0.35 * (scorched / cnt));
         c = mix(c, C.scorched, 0.20 * (scorched / cnt));
       }
     }
@@ -1415,7 +1496,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     if (lap > 0.03) c = shade(c, 0.94);
     else if (lap < -0.03) c = shade(c, 1.04);
     c = shade(c, 1 + Math.min(0.04, hv * ELEV_UNIT * 0.03));
-    c = seasonGrass(c, season, hv * ELEV_UNIT, snowy);
+    c = seasonGrass(c, season, hv * ELEV_UNIT, snowy, pal);
     // [review-fix] High ground: mountain tiles blend from alpine meadow into bare grey rock with height, and an altitude
     // snow line caps the summits in every season (stronger and lower in a snowy Winter). Elevation 3 plateaus get a
     // little scree and the odd snow patch, elevation 4 peaks are mostly rock under snow; ordinary hills (<= 2) are untouched.
@@ -1428,7 +1509,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const rockT = smooth01(2.1, 3.7, alt);
       const rockAmt = mf * (0.12 + 0.62 * rockT) * (winterSnow ? 0.55 : 1);
       if (rockAmt > 0.001) {
-        const rockC = shade(mix(C.alpineRockA, C.alpineRockB, nR), 0.94 + nS * 0.12);
+        const rockC = shade(mix(pal.alpineRockA, pal.alpineRockB, nR), 0.94 + nS * 0.12);
         c = mix(c, rockC, rockAmt);
       }
       // Snow density rises with height and is broken up by noise, so peaks read as snow-capped rock, not a white sheet:
@@ -1436,7 +1517,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const nS2 = fbm2(vx * 0.33 + 40, vy * 0.33 - 13, 73);
       const dens = (hv - 3.7) * 0.45 + (nS2 - 0.5) * 1.5 + (winterSnow ? 0.5 : season === 'Winter' ? 0.15 : 0);
       const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.95 : 0.9);
-      if (snowAmt > 0.001) c = mix(c, mix(C.snow, C.snowShade, nS * 0.5), snowAmt);
+      if (snowAmt > 0.001) c = mix(c, mix(pal.snow, pal.snowShade, nS * 0.5), snowAmt);
     }
     // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeatAt)
     if (lavaChunk) {
@@ -1462,7 +1543,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const streak = valueNoise2(vx * 1.7 + 3, vy * 0.45, 8) - 0.5;
       // wet-sand sheen: a thin cool, glossy-looking strip right at the waterline (works for any sculpted shore)
       const sheen = Math.max(0, 1 - Math.abs(sdf + 0.22) / 0.26);
-      const sandC = shade(mix(mix(C.sand, C.sandWet, wet), C.sandSheen, sheen * 0.4), 1 + nz * 0.08 + streak * 0.04);
+      const sandC = shade(mix(mix(pal.sand, pal.sandWet, wet), pal.sandSheen, sheen * 0.4), 1 + nz * 0.08 + streak * 0.04);
       const taper = Math.min(1, Math.max(0, (sdf + 6.0) / 0.8));
       const lowBeach = Math.max(0, Math.min(1, (1.25 - hv) / 0.25));
       const amt = Math.max(Math.min(1, (beach / cnt) * 1.6), thin);
@@ -1653,7 +1734,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
 
       if (active.length === 0) {
         if (h0 >= l0 - 1e-4 || h1 >= l1 - 1e-4) {
-          emitWall(walls, q0, q1, Math.max(h0, l0), Math.max(h1, l1), l0, l1, facing, kind, hiX, hiY, null, beach);
+          emitWall(walls, q0, q1, Math.max(h0, l0), Math.max(h1, l1), l0, l1, facing, kind, hiX, hiY, null, beach, pal);
         }
         continue;
       }
@@ -1688,14 +1769,15 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             hiX,
             hiY,
             null,
-            beach
+            beach,
+            pal
           );
         }
         curLo0 = Math.max(curLo0, iv.top + 0.002);
         curLo1 = Math.max(curLo1, iv.top + 0.002);
       }
       if (h0 >= curLo0 - 1e-4 && h1 >= curLo1 - 1e-4 && Math.max(h0 - curLo0, h1 - curLo1) > 0.004) {
-        emitWall(walls, q0, q1, Math.max(h0, curLo0), Math.max(h1, curLo1), curLo0, curLo1, facing, kind, hiX, hiY, null, beach);
+        emitWall(walls, q0, q1, Math.max(h0, curLo0), Math.max(h1, curLo1), curLo0, curLo1, facing, kind, hiX, hiY, null, beach, pal);
       }
     }
   };
@@ -1734,7 +1816,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             colAtInto(_ca, c00, c10, c11, c01, a[0] - tx, a[2] - ty);
             colAtInto(_cb, c00, c10, c11, c01, b[0] - tx, b[2] - ty);
             colAtInto(_cc, c00, c10, c11, c01, c[0] - tx, c[2] - ty);
-            triGround(g, a, b, c, _ca, _cb, _cc, jit, sandy, terraced, quadN, farGroup);
+            triGround(g, a, b, c, _ca, _cb, _cc, jit, sandy, terraced, quadN, farGroup, pal);
           };
           const emitQuad = (t0: [V3, V3, V3], t1: [V3, V3, V3], poly: V3[] | null): void => {
             // One shared normal for steep quads (riser faces) so both halves shade identically
@@ -1751,7 +1833,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             }
             // Far grid only (`poly` set): riser strata per whole quad and FAR_STRATA_GROUP strata per band
             // (perf/farTerrainMerge.ts)
-            if (poly && qn && farStrataQuad(g, poly[0], poly[1], poly[2], poly[3], qn, sandy, terraced, farGroup)) return;
+            if (poly && qn && farStrataQuad(g, poly[0], poly[1], poly[2], poly[3], qn, sandy, terraced, farGroup, pal.strata)) return;
             const fg = poly ? farGroup : 1;
             emit(t0[0], t0[1], t0[2], 0, qn, fg);
             emit(t1[0], t1[1], t1[2], 1, qn, fg);
@@ -1807,7 +1889,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
               lava3(p10, p01, p11, k10, k01, k11);
             }
           } else {
-          const col = groundColor(t, season, steep, avg, snowy);
+          const col = groundColor(t, season, steep, avg, snowy, pal);
           // Split along the flatter diagonal for crisp facets
           const v = hash01(tx, ty, 21) * 0.03;
           const c1 = shade(col, 1.0 + v), c2 = shade(col, 0.985 + v);
@@ -1909,8 +1991,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         }
 
         if (!hasMasonry) {
-          const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) && hiTile.terrain !== 'sand' ? seasonGrass(C.fertile, season, 0, snowy) : null;
-          emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip, beach);
+          const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) && hiTile.terrain !== 'sand' ? seasonGrass(pal.fertile, season, 0, snowy, pal) : null;
+          emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip, beach, pal);
           return;
         }
 
@@ -1954,7 +2036,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         const n0Active = Boolean(nt0 && (nt0.structure === 'canal' || isPrimaryDrawbridge(nt0)));
         const n1Active = Boolean(nt1 && (nt1.structure === 'canal' || isPrimaryDrawbridge(nt1)));
         if (!selfActive && !n0Active && !n1Active) {
-          emitWall(walls, p0, p1, hiA, hiB, EDGE_BOTTOM, EDGE_BOTTOM, facing, 'edge', tx, ty);
+          emitWall(walls, p0, p1, hiA, hiB, EDGE_BOTTOM, EDGE_BOTTOM, facing, 'edge', tx, ty, null, null, pal);
           return;
         }
         const blocks: WallBlock[] = [];
@@ -2016,7 +2098,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         const d = i === 0 ? 0 : 0.07 + hash01(tx, ty, 315 + i) * 0.09;
         const x = ocx + Math.cos(a) * d, z = ocz + Math.sin(a) * d;
         const r = i === 0 ? 0.08 + hash01(tx, ty, 325 + i) * 0.05 : 0.035 + hash01(tx, ty, 325 + i) * 0.04;
-        const col = [C.boulderA, C.boulderB, C.boulderC][Math.floor(hash01(tx, ty, 335 + i) * 3)];
+        const col = [pal.boulderA, pal.boulderB, pal.boulderC][Math.floor(hash01(tx, ty, 335 + i) * 3)];
         const target = i === 0 ? walls : nearRocks;
         emitRock(target, x, terrainSurfaceHeightAt(mesh, tiles, x, z), z, r, r * (0.7 + hash01(tx, ty, 345 + i) * 0.4), col, tx * 31 + ty * 7 + i);
         FEATURE_STATS.boulders++;
@@ -2028,9 +2110,28 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   const water = waterFeaturesFor(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
   const glass = ctx.batches.glass;
   const nearEmis = ctx.batches.emissive?.lodNear ?? ctx.batches.emissive;
-  const mossCol = seasonGrass(C.cliffLip, season, 0, snowy);
+  const mossCol = seasonGrass(pal.cliffLip, season, 0, snowy, pal);
   for (const fall of water.falls) {
     if (fall.x >= x0 && fall.x < x1 && fall.y >= y0 && fall.y < y1) emitWaterfall(walls, glass, nearRocks, nearEmis, tiles, mesh, fall, mossCol);
   }
   for (const st of water.streams) emitStreamPart(walls, glass, nearRocks, nearEmis, st, mossCol, x0, y0, x1, y1);
+
+  // Geothermal steam vents & fumaroles on volcanic caldera terrain (zero cost on non-volcanic maps)
+  if (ctx.state?.mapPreset === 'volcanic_caldera' && chunkHasLava(tiles, x0, y0, x1, y1, 5)) {
+    for (let ty = y0; ty < y1; ty++) {
+      for (let tx = x0; tx < x1; tx++) {
+        if ((tx + ty) % 2 !== 0) continue; // checkerboard spacing prevents adjacent vent overlap
+        const t = tiles[ty]?.[tx];
+        if (!t || t.terrain === 'lava' || isWaterTile(t)) continue;
+        if (t.structure !== 'none' || t.zone !== 'none' || t.elevatedDeck || t.isTunnel || t.tunnelTube) continue;
+        if (!isNearLava(tiles, tx, ty, 4) || isNearLava(tiles, tx, ty, 0)) continue;
+        if (hash01(tx, ty, 847) >= 0.24) continue;
+        const vx = tx + 0.35 + hash01(tx, ty, 848) * 0.3;
+        const vz = ty + 0.35 + hash01(tx, ty, 849) * 0.3;
+        const vy = terrainSurfaceHeightAt(mesh, tiles, vx, vz);
+        const flatPool = t.elevation === 1 && hash01(tx, ty, 850) < 0.42;
+        emitGeothermalVent(walls, nearRocks, glass, nearEmis, vx, vy, vz, tx * 41 + ty * 19, flatPool);
+      }
+    }
+  }
 }

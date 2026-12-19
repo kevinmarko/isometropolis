@@ -2,7 +2,8 @@
  * Player-facing facts about every map preset (names, one-line pitch, picker order) and the pure pixel generator behind
  * the new-world picker's thumbnails. No DOM here: `previewPixels` returns an RGBA buffer and the dialog paints it.
  */
-import { MAP_SIZE, MapPreset, Tile } from '../types.ts';
+import { MAP_SIZE, MapPreset, Tile, WorldClimate } from '../types.ts';
+import { CLIMATE_PREVIEW_COLORS, normalizeWorldClimate } from './climates.ts';
 
 export interface MapPresetInfo {
   id: MapPreset;
@@ -159,18 +160,7 @@ export function worldNameForPreset(preset: string): string | undefined {
   return (MAP_PRESET_INFO as Record<string, MapPresetInfo | undefined>)[preset]?.worldName;
 }
 
-const PREVIEW_COLORS: Readonly<Record<string, readonly [number, number, number]>> = {
-  deep_water: [29, 79, 145],
-  water: [59, 130, 196],
-  sand: [226, 211, 160],
-  grass: [124, 184, 90],
-  fertile: [95, 160, 67],
-  forest: [47, 110, 58],
-  hill: [154, 143, 106],
-  mountain: [139, 141, 148],
-  lava: [232, 89, 12],
-  scorched: [74, 63, 58],
-};
+const PREVIEW_COLORS = CLIMATE_PREVIEW_COLORS.temperate;
 const SNOW: readonly [number, number, number] = [241, 245, 249];
 const SPAWN_DOT: readonly [number, number, number] = [253, 224, 71];
 
@@ -178,7 +168,13 @@ const SPAWN_DOT: readonly [number, number, number] = [253, 224, 71];
  * An RGBA buffer of `size` x `size` pixels showing the map at low resolution (one sampled tile per block), with a
  * yellow dot on each capital. `size` must divide MAP_SIZE evenly enough to look right; any size 8..MAP_SIZE works.
  */
-export function previewPixels(tiles: Tile[][], spawns: ReadonlyArray<{ x: number; y: number }>, size: number): Uint8ClampedArray {
+export function previewPixels(
+  tiles: Tile[][],
+  spawns: ReadonlyArray<{ x: number; y: number }>,
+  size: number,
+  climate: WorldClimate = 'temperate'
+): Uint8ClampedArray {
+  const palette = CLIMATE_PREVIEW_COLORS[normalizeWorldClimate(climate)] ?? PREVIEW_COLORS;
   const out = new Uint8ClampedArray(size * size * 4);
   const block = MAP_SIZE / size;
   for (let py = 0; py < size; py++) {
@@ -186,7 +182,7 @@ export function previewPixels(tiles: Tile[][], spawns: ReadonlyArray<{ x: number
       const tx = Math.min(MAP_SIZE - 1, Math.floor((px + 0.5) * block));
       const ty = Math.min(MAP_SIZE - 1, Math.floor((py + 0.5) * block));
       const t = tiles[ty][tx];
-      let c = PREVIEW_COLORS[t.terrain] ?? PREVIEW_COLORS.grass;
+      let c = palette[t.terrain] ?? palette.grass;
       if (t.terrain === 'mountain' && t.elevation >= 4) c = SNOW;
       // NW->SE relief hillshading so ridges, fjords, and valleys pop in miniature.
       const nx = Math.max(0, tx - 1);

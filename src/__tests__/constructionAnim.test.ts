@@ -239,22 +239,31 @@ describe('Real-Time 3D Construction Animations (`ConstructionAnim3D`)', () => {
       expect(anim.lastHoistCount).toBe(2);
       expect(anim.lastSparkCount).toBeGreaterThan(0);
 
-      // Verify the mega project's twin cranes have staggered heights (different Y so jibs never collide)
-      const jibMesh = root.getObjectByName('dyn-crane-jibs') as THREE.InstancedMesh;
+      // Verify the mega project's twin luffing cranes have staggered heights (different Y so booms never collide)
+      expect(anim.lastLuffingCraneCount).toBe(3);
+      expect(anim.lastGlassPayloadCount).toBe(3); // all 3 are in cladding stage (progress = 55)
+      const luffMesh = root.getObjectByName('dyn-luffing-turrets') as THREE.InstancedMesh;
+      const boomMesh = root.getObjectByName('dyn-luffing-booms') as THREE.InstancedMesh;
+      const glassPanelMesh = root.getObjectByName('dyn-crane-glass-panels') as THREE.InstancedMesh;
+      expect(luffMesh.visible).toBe(true);
+      expect(boomMesh.visible).toBe(true);
+      expect(glassPanelMesh.visible).toBe(true);
       const mA = new THREE.Matrix4();
       const mB = new THREE.Matrix4();
-      jibMesh.getMatrixAt(1, mA);
-      jibMesh.getMatrixAt(2, mB);
+      luffMesh.getMatrixAt(1, mA);
+      luffMesh.getMatrixAt(2, mB);
       const yA = new THREE.Vector3().setFromMatrixPosition(mA).y;
       const yB = new THREE.Vector3().setFromMatrixPosition(mB).y;
       expect(Math.abs(yB - yA)).toBeGreaterThan(0.1);
-      assertAllMatricesFinite(jibMesh);
+      assertAllMatricesFinite(luffMesh);
+      assertAllMatricesFinite(boomMesh);
+      assertAllMatricesFinite(glassPanelMesh);
     } finally {
       anim.dispose();
     }
   });
 
-  it('progresses crane yaw, hoist cage height, and mixer drum swing continuously over time (t = 0 vs t = 3.5)', () => {
+  it('progresses luffing crane yaw & boom pitch, hoist cage height, and mixer drum swing continuously over time (t = 0 vs t = 3.5)', () => {
     const w = setupFlatGrassWorld(9205);
     placeUnderConstruction(w, 18, 18, 'office_tower', 55, 2, 2, { level: 3, density: 3 });
     placeUnderConstruction(w, 22, 18, 'house', 35, 1, 1);
@@ -264,29 +273,30 @@ describe('Real-Time 3D Construction Animations (`ConstructionAnim3D`)', () => {
     try {
       anim.update(w, 0.016, 0.0, 0.1, 20, 20, 64);
 
-      const jibMesh = root.getObjectByName('dyn-crane-jibs') as THREE.InstancedMesh;
+      const boomMesh = root.getObjectByName('dyn-luffing-booms') as THREE.InstancedMesh;
       const hoistMesh = root.getObjectByName('dyn-hoist-cages') as THREE.InstancedMesh;
       const mixerMesh = root.getObjectByName('dyn-concrete-mixers') as THREE.InstancedMesh;
       const mixerSwingAttr = mixerMesh.geometry.getAttribute('aSwing') as THREE.InstancedBufferAttribute;
 
-      const mJib0 = new THREE.Matrix4();
+      const mBoom0 = new THREE.Matrix4();
       const mHoist0 = new THREE.Matrix4();
-      jibMesh.getMatrixAt(0, mJib0);
+      boomMesh.getMatrixAt(0, mBoom0);
       hoistMesh.getMatrixAt(0, mHoist0);
       const swing0 = mixerSwingAttr.getX(0);
 
       anim.update(w, 0.016, 3.5, 0.1, 20, 20, 64);
 
-      const mJib1 = new THREE.Matrix4();
+      const mBoom1 = new THREE.Matrix4();
       const mHoist1 = new THREE.Matrix4();
-      jibMesh.getMatrixAt(0, mJib1);
+      boomMesh.getMatrixAt(0, mBoom1);
       hoistMesh.getMatrixAt(0, mHoist1);
       const swing1 = mixerSwingAttr.getX(0);
 
-      // Crane jib forward Z-column rotates smoothly
-      const fwd0 = new THREE.Vector3().setFromMatrixColumn(mJib0, 2).normalize();
-      const fwd1 = new THREE.Vector3().setFromMatrixColumn(mJib1, 2).normalize();
+      // Luffing crane boom forward vector both slews and pitches smoothly
+      const fwd0 = new THREE.Vector3().setFromMatrixColumn(mBoom0, 2).normalize();
+      const fwd1 = new THREE.Vector3().setFromMatrixColumn(mBoom1, 2).normalize();
       expect(fwd0.distanceTo(fwd1)).toBeGreaterThan(0.02);
+      expect(Math.abs(fwd1.y - fwd0.y)).toBeGreaterThan(0.02);
 
       // Hoist cage climbs or descends vertically
       const hY0 = new THREE.Vector3().setFromMatrixPosition(mHoist0).y;
@@ -337,11 +347,14 @@ describe('Real-Time 3D Construction Animations (`ConstructionAnim3D`)', () => {
         anim.update(w, 0.016, t, 1.0, 21, 21, 64, spy.emitter);
         expect(spy.lights.length).toBe(0);
 
-        const jibMesh = root.getObjectByName('dyn-crane-jibs') as THREE.InstancedMesh;
+        const turretMesh = root.getObjectByName('dyn-luffing-turrets') as THREE.InstancedMesh;
+        const boomMesh = root.getObjectByName('dyn-luffing-booms') as THREE.InstancedMesh;
         const hoistMesh = root.getObjectByName('dyn-hoist-cages') as THREE.InstancedMesh;
-        const jibLit = jibMesh.geometry.getAttribute('aInstLit') as THREE.InstancedBufferAttribute;
+        const turretLit = turretMesh.geometry.getAttribute('aInstLit') as THREE.InstancedBufferAttribute;
+        const boomLit = boomMesh.geometry.getAttribute('aInstLit') as THREE.InstancedBufferAttribute;
         const hoistLit = hoistMesh.geometry.getAttribute('aInstLit') as THREE.InstancedBufferAttribute;
-        expect(jibLit.getX(0)).toBe(0);
+        expect(turretLit.getX(0)).toBe(0);
+        expect(boomLit.getX(0)).toBe(0);
         expect(hoistLit.getX(0)).toBe(0);
       }
 
@@ -352,9 +365,12 @@ describe('Real-Time 3D Construction Animations (`ConstructionAnim3D`)', () => {
         spy.reset();
         anim.update(w, 0.016, t, 1.0, 21, 21, 64, spy.emitter);
         if (spy.lights.length > 0) sawLight = true;
-        const jibMesh = root.getObjectByName('dyn-crane-jibs') as THREE.InstancedMesh;
-        const jibLit = jibMesh.geometry.getAttribute('aInstLit') as THREE.InstancedBufferAttribute;
-        expect(jibLit.getX(0)).toBe(1);
+        const turretMesh = root.getObjectByName('dyn-luffing-turrets') as THREE.InstancedMesh;
+        const boomMesh = root.getObjectByName('dyn-luffing-booms') as THREE.InstancedMesh;
+        const turretLit = turretMesh.geometry.getAttribute('aInstLit') as THREE.InstancedBufferAttribute;
+        const boomLit = boomMesh.geometry.getAttribute('aInstLit') as THREE.InstancedBufferAttribute;
+        expect(turretLit.getX(0)).toBe(1);
+        expect(boomLit.getX(0)).toBe(1);
       }
       expect(sawLight).toBe(true);
     } finally {

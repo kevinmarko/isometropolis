@@ -677,6 +677,14 @@ function activeBigCount(ctx: WorldContext): number {
   return n;
 }
 
+function activeNonSpectacleBigCount(ctx: WorldContext): number {
+  let n = 0;
+  for (const ev of ctx.events ?? []) {
+    if (!ev.spectacleOnly && ev.civId === ctx.chosenCivId && ev.phase !== 'done' && ev.kind !== 'exhibition') n++;
+  }
+  return n;
+}
+
 /** Road load a parade puts on its route (closed streets) and the side streets that take the diverted traffic. */
 export function paradeRoadLoads(ctx: Pick<WorldContext, 'events' | 'tiles' | 'crisisSettings'>): Array<{ x: number; y: number; load: number }> {
   const out: Array<{ x: number; y: number; load: number }> = [];
@@ -940,9 +948,17 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
     score = serviceScoreOf(access, protectionAt(ctx, ev.x, ev.y));
   }
   runtimeOf(ctx).celebrationIds?.delete(ev.id);
+  const icon = EVENT_KIND_INFO[ev.kind].icon;
+  if (ev.spectacleOnly) {
+    ctx.addChronicle(
+      `${icon} ${ev.title} lit up the sky: ${fmtFans(ev.attendance)} watched.`,
+      'good',
+      { x: ev.x, y: ev.y }
+    );
+    return;
+  }
   const gold = reliefOn(ctx) ? Math.max(eventPayout(ev.kind, ev.attendance, 1), 1) : eventPayout(ev.kind, ev.attendance, score);
   civ.gold += gold;
-  const icon = EVENT_KIND_INFO[ev.kind].icon;
   if (worst && !reliefOn(ctx) && worst.severity >= 50) {
     ctx.addChronicle(
       `${icon} ${ev.title} is over: +${gold} gold, but ${worst.title.charAt(0).toLowerCase()}${worst.title.slice(1)}.`,
@@ -1171,7 +1187,7 @@ function makeHarborFireworks(ctx: WorldContext, civ: Civilization, anchor: Tile,
 export function triggerCityCelebration(
   ctx: WorldContext,
   title: string,
-  opts: { parade?: boolean; fireworks?: boolean; force?: boolean } = { parade: true, fireworks: true }
+  opts: { parade?: boolean; fireworks?: boolean; force?: boolean; spectacleOnly?: boolean } = { parade: true, fireworks: true }
 ): CityEvent[] {
   const civ = ctx.getCiv(ctx.chosenCivId);
   if (!civ || !civ.isAlive) return [];
@@ -1184,6 +1200,7 @@ export function triggerCityCelebration(
     if (anchorInfo) {
       const fwTitle = title.toLowerCase().includes('firework') ? title : `${title} Harbor Fireworks`;
       const fw = makeHarborFireworks(ctx, civ, anchorInfo.tile, fwTitle, anchorInfo.isWaterfront);
+      if (opts.spectacleOnly) fw.spectacleOnly = true;
       (rt.celebrationIds ??= new Set()).add(fw.id);
       created.push(fw);
     }
@@ -1199,7 +1216,9 @@ export function triggerCityCelebration(
       const route = buildParadeRoute(ctx.tiles, civ.id, startRoad, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, seed + k);
       if (!route) continue;
       const pTitle = title.toLowerCase().includes('parade') ? title : `${title} Parade`;
-      created.push(makeParade(ctx, civ, anchor, route, pTitle));
+      const parade = makeParade(ctx, civ, anchor, route, pTitle);
+      if (opts.spectacleOnly) parade.spectacleOnly = true;
+      created.push(parade);
       break;
     }
   }
@@ -1274,7 +1293,13 @@ export function stepEventsTick(ctx: WorldContext): void {
     rt.lastSeason = curSeason;
     rt.pendingHolidaySeason = curSeason;
   }
-  if (rt.pendingHolidaySeason === curSeason && ctx.totalTicks >= rt.nextHolidayTick && civ.population >= 15 && activeBigCount(ctx) === 0) {
+  if (
+    rt.pendingHolidaySeason === curSeason &&
+    ctx.totalTicks >= rt.nextHolidayTick &&
+    civ.population >= 15 &&
+    activeNonSpectacleBigCount(ctx) === 0 &&
+    activeBigCount(ctx) < MAX_BIG_EVENTS
+  ) {
     const holiday = SEASONAL_HOLIDAYS[curSeason];
     rt.pendingHolidaySeason = undefined;
     if (holiday) {

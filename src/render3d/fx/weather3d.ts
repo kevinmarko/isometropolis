@@ -12,7 +12,8 @@
  * values (rain/snow/fog/cloud 0..1). Delete `window.__wx` to return to the simulation.
  */
 import * as THREE from 'three';
-import type { Season, WeatherCell } from '../../types.ts';
+import type { Season, WeatherCell, WorldClimate } from '../../types.ts';
+import { getClimateVegetationPalette } from '../climatePalettes.ts';
 import { setMaterialsWeather } from '../materials3d.ts';
 
 export interface WeatherDebugOverride {
@@ -23,11 +24,14 @@ export interface WeatherDebugOverride {
   wet?: number;
   winter?: number;
   cloud?: number;
+  blossom?: number;
+  leaves?: number;
 }
 
 export const RAIN_STREAKS = 4200;
 export const SNOW_FLAKES = 3600;
-export const PETAL_FLAKES = 550;
+export const PETAL_FLAKES = 750;
+export const LEAF_FLAKES = 650;
 /** Ambient flurry strength in Winter when no weather cell is overhead. */
 export const WINTER_FLURRY = 0.32;
 /** Ambient drizzle strength in a mild (snowless) Winter when no weather cell is overhead. */
@@ -68,6 +72,8 @@ export interface SeasonLook {
   flurry: number;
   /** 0..1 Spring cherry-blossom drifting petals target. */
   blossom: number;
+  /** 0..1 Autumn drifting leaf fall target. */
+  leaves: number;
 }
 
 /**
@@ -78,14 +84,14 @@ export function seasonLook(season: Season, snowy = true): SeasonLook {
   switch (season) {
     case 'Winter':
       return snowy
-        ? { winter: 1, autumn: 0, frost: 0, flurry: WINTER_FLURRY, blossom: 0 }
-        : { winter: 0, autumn: 0, frost: MILD_WINTER_FROST, flurry: 0, blossom: 0 };
+        ? { winter: 1, autumn: 0, frost: 0, flurry: WINTER_FLURRY, blossom: 0, leaves: 0 }
+        : { winter: 0, autumn: 0, frost: MILD_WINTER_FROST, flurry: 0, blossom: 0, leaves: 0 };
     case 'Autumn':
-      return { winter: 0, autumn: 1, frost: 0, flurry: 0, blossom: 0 };
+      return { winter: 0, autumn: 1, frost: 0, flurry: 0, blossom: 0, leaves: 0.62 };
     case 'Spring':
-      return { winter: 0, autumn: 0, frost: 0, flurry: 0, blossom: 0.42 };
+      return { winter: 0, autumn: 0, frost: 0, flurry: 0, blossom: 0.56, leaves: 0 };
     default:
-      return { winter: 0, autumn: 0, frost: 0, flurry: 0, blossom: 0 };
+      return { winter: 0, autumn: 0, frost: 0, flurry: 0, blossom: 0, leaves: 0 };
   }
 }
 
@@ -117,9 +123,11 @@ export function seasonLookAt(season: Season, yearFrac?: number, snowy = true): S
   const winterCurve = smooth(0.75, 0.8, y) * (1 - smooth(0.95, 1.0, y));
   // The same curve drives the snow cover of a snowy winter or the frosty grade of a mild one: a winter is one or the other.
   // Cherry blossoms drift through Spring [0.0..0.24) and taper cleanly before Summer (y = 0.25).
-  const blossom = (1 - smooth(0.18, 0.245, y)) * (season === 'Spring' ? 0.42 : 0);
-  if (!snowy) return { winter: 0, autumn, frost: winterCurve * MILD_WINTER_FROST, flurry: base.flurry, blossom };
-  return { winter: winterCurve, autumn, frost: 0, flurry: base.flurry, blossom };
+  const blossom = (1 - smooth(0.18, 0.245, y)) * (season === 'Spring' ? 0.56 : 0);
+  // Autumn leaves swirl through Autumn [0.50..0.75) and taper cleanly before Winter snow.
+  const leaves = smooth(0.49, 0.54, y) * (1 - smooth(0.71, 0.755, y)) * (season === 'Autumn' ? 0.62 : 0);
+  if (!snowy) return { winter: 0, autumn, frost: winterCurve * MILD_WINTER_FROST, flurry: base.flurry, blossom, leaves };
+  return { winter: winterCurve, autumn, frost: 0, flurry: base.flurry, blossom, leaves };
 }
 
 /** 0..1 bell centred on dawn (day fraction ~0.2). */
@@ -216,19 +224,67 @@ void main() {
   gl_FragColor = vec4(uColor, a * vA * uAlpha);
 }`;
 
+const PETAL_VERT = `
+${SLAB}
+attribute vec4 aSeed;
+uniform float uFall;
+uniform float uAmount;
+uniform float uPx;
+uniform vec2 uWind;
+varying float vA;
+varying float vSpin;
+varying float vTint;
+void main() {
+  if (aSeed.w > uAmount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vA = 0.0; vSpin = 0.0; vTint = 0.0; return; }
+  float sp = uFall * (0.65 + 0.55 * fract(aSeed.w * 17.3));
+  float ph = aSeed.y - uTime * sp / uHeight;
+  float h = fract(ph) * uHeight;
+  vec3 p = slabPoint(aSeed.xyz, h);
+  float sw = uTime * (1.1 + aSeed.x * 0.9) + aSeed.z * 36.0;
+  p.x += sin(sw) * 0.65 + sin(sw * 0.45 + aSeed.y * 8.0) * 0.3 + uWind.x * (h / uHeight);
+  p.z += cos(sw * 0.78) * 0.55 + uWind.y * (h / uHeight);
+  gl_PointSize = uPx * (0.75 + 0.7 * fract(aSeed.x * 83.1));
+  vA = 0.62 + 0.38 * fract(aSeed.z * 43.7);
+  vSpin = uTime * (1.8 + 1.4 * fract(aSeed.y * 19.7)) + aSeed.x * 12.56;
+  vTint = fract(aSeed.z * 31.1);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`;
+
 const PETAL_FRAG = `
 uniform vec3 uColor;
 uniform float uAlpha;
 varying float vA;
+varying float vSpin;
+varying float vTint;
 void main() {
   vec2 c = gl_PointCoord - 0.5;
-  float ang = fract(vA * 17.3) * 6.28318;
-  float cs = cos(ang), sn = sin(ang);
+  float cs = cos(vSpin), sn = sin(vSpin);
   vec2 r = vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs);
-  float d = length(vec2(r.x * 1.45, r.y * 2.6));
+  float d = length(vec2(r.x * 1.45, r.y * 2.5));
   float a = 1.0 - smoothstep(0.55, 1.0, d);
   if (a < 0.02) discard;
-  gl_FragColor = vec4(mix(uColor, vec3(1.0, 0.92, 0.96), 0.35 * (1.0 - d)), a * vA * uAlpha);
+  vec3 col = mix(uColor, vec3(1.0, 0.93, 0.97), 0.25 + 0.35 * vTint);
+  gl_FragColor = vec4(col, a * vA * uAlpha);
+}`;
+
+const LEAF_FRAG = `
+uniform float uAlpha;
+varying float vA;
+varying float vSpin;
+varying float vTint;
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float cs = cos(vSpin), sn = sin(vSpin);
+  vec2 r = vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs);
+  // Crisp tapered autumn leaf silhouette (lobed diamond-ellipse)
+  float d = abs(r.x) * 1.7 + abs(r.y) * 2.4 + length(r) * 0.65;
+  float a = 1.0 - smoothstep(0.62, 0.98, d);
+  if (a < 0.02) discard;
+  vec3 gold = vec3(0.95, 0.72, 0.16);
+  vec3 orange = vec3(0.89, 0.44, 0.14);
+  vec3 crimson = vec3(0.79, 0.23, 0.16);
+  vec3 col = vTint < 0.45 ? mix(gold, orange, vTint / 0.45) : mix(orange, crimson, (vTint - 0.45) / 0.55);
+  gl_FragColor = vec4(col, a * vA * uAlpha);
 }`;
 
 const FOG_VERT = `
@@ -306,6 +362,8 @@ export interface WeatherFrame {
   yearFrac?: number;
   /** Whether this winter is snowy (WorldState.getSnowyWinter). Omit for snowy. Ignored when `__wx.season` forces a season. */
   snowyWinter?: boolean;
+  /** World climate/biome palette (scales seasonal petals and autumn leaf fall). */
+  climate?: WorldClimate;
   weather: readonly WeatherCell[] | undefined;
 }
 
@@ -319,10 +377,12 @@ export class Weather3D {
   public readonly rainLines: THREE.LineSegments;
   public readonly snowPoints: THREE.Points;
   public readonly petalPoints: THREE.Points;
+  public readonly leafPoints: THREE.Points;
   public readonly fogLayers: THREE.Mesh[] = [];
   private readonly rainMat: THREE.ShaderMaterial;
   private readonly snowMat: THREE.ShaderMaterial;
   private readonly petalMat: THREE.ShaderMaterial;
+  private readonly leafMat: THREE.ShaderMaterial;
   private readonly fogMats: THREE.ShaderMaterial[] = [];
   private lastT = NaN;
   // Smoothed state (exposed for tests / HUD).
@@ -333,6 +393,7 @@ export class Weather3D {
   public frost = 0;
   public autumn = 0;
   public blossom = 0;
+  public leaves = 0;
   public fog = 0;
   public overcast = 0;
   public cloud = 0;
@@ -384,7 +445,7 @@ export class Weather3D {
     this.snowPoints.name = 'wx-snow';
 
     this.petalMat = new THREE.ShaderMaterial({
-      vertexShader: SNOW_VERT,
+      vertexShader: PETAL_VERT,
       fragmentShader: PETAL_FRAG,
       uniforms: { ...slab(), uFall: { value: 0.72 }, uPx: { value: 3.4 }, uWind: { value: new THREE.Vector2(2.4, 0.9) } },
       transparent: true,
@@ -392,12 +453,27 @@ export class Weather3D {
       fog: false,
     });
     this.petalMat.uniforms.uColor.value.set('#ffb7ce');
-    this.petalMat.uniforms.uAlpha.value = 0.62;
+    this.petalMat.uniforms.uAlpha.value = 0.68;
     this.petalPoints = new THREE.Points(makeSeedGeometry(PETAL_FLAKES, 1), this.petalMat);
     this.petalPoints.frustumCulled = false;
     this.petalPoints.visible = false;
     this.petalPoints.renderOrder = 20;
     this.petalPoints.name = 'wx-petals';
+
+    this.leafMat = new THREE.ShaderMaterial({
+      vertexShader: PETAL_VERT,
+      fragmentShader: LEAF_FRAG,
+      uniforms: { ...slab(), uFall: { value: 0.92 }, uPx: { value: 4.2 }, uWind: { value: new THREE.Vector2(2.9, 1.1) } },
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    });
+    this.leafMat.uniforms.uAlpha.value = 0.78;
+    this.leafPoints = new THREE.Points(makeSeedGeometry(LEAF_FLAKES, 1), this.leafMat);
+    this.leafPoints.frustumCulled = false;
+    this.leafPoints.visible = false;
+    this.leafPoints.renderOrder = 20;
+    this.leafPoints.name = 'wx-leaves';
 
     const plane = new THREE.PlaneGeometry(1, 1);
     plane.rotateX(-Math.PI / 2);
@@ -430,6 +506,7 @@ export class Weather3D {
     scene.add(this.rainLines);
     scene.add(this.snowPoints);
     scene.add(this.petalPoints);
+    scene.add(this.leafPoints);
   }
 
   /**
@@ -466,8 +543,13 @@ export class Weather3D {
     const winterT = dbg?.winter ?? look.winter;
     this.winter += (winterT - this.winter) * k(0.6);
     this.autumn += (look.autumn - this.autumn) * k(0.6);
-    const blossomT = this.rain > 0.25 ? 0 : look.blossom;
+    const vPal = getClimateVegetationPalette(f.climate);
+    const blossomT =
+      dbg?.blossom !== undefined ? clamp01(dbg.blossom) : this.rain > 0.25 ? 0 : look.blossom * vPal.blossomWeight;
+    const leavesT =
+      dbg?.leaves !== undefined ? clamp01(dbg.leaves) : this.rain > 0.25 ? 0 : look.leaves * vPal.autumnLeafWeight;
     this.blossom += (blossomT - this.blossom) * k(0.8);
+    this.leaves += (leavesT - this.leaves) * k(0.8);
     this.frost += (look.frost - this.frost) * k(0.6);
     const precip = Math.max(this.rain, this.snow * 0.8);
     this.overcast = clamp01(precip * 0.85);
@@ -489,10 +571,12 @@ export class Weather3D {
     const showRain = this.rain > 0.01;
     const showSnow = this.snow > 0.01;
     const showPetals = this.blossom > 0.01;
+    const showLeaves = this.leaves > 0.01;
     this.rainLines.visible = showRain;
     this.snowPoints.visible = showSnow;
     this.petalPoints.visible = showPetals;
-    if (showRain || showSnow || showPetals) {
+    this.leafPoints.visible = showLeaves;
+    if (showRain || showSnow || showPetals || showLeaves) {
       const heightRange = 14;
       const syncParticleMat = (mat: THREE.ShaderMaterial, amount: number, baseA: number): void => {
         const u = mat.uniforms;
@@ -509,11 +593,13 @@ export class Weather3D {
       };
       if (showRain) syncParticleMat(this.rainMat, this.rain, 0.28);
       if (showSnow) syncParticleMat(this.snowMat, this.snow, 0.76);
-      if (showPetals) syncParticleMat(this.petalMat, this.blossom, 0.62);
+      if (showPetals) syncParticleMat(this.petalMat, this.blossom, 0.68);
+      if (showLeaves) syncParticleMat(this.leafMat, this.leaves, 0.78);
       this.rainMat.uniforms.uWind.value.set(1.2 + this.rain * 1.5, 0.4);
       // Flake size in device pixels, a touch larger when zoomed in.
       this.snowMat.uniforms.uPx.value = Math.max(2, f.dpr * (2.1 + 1.2 * Math.min(2.2, f.zoom)));
-      this.petalMat.uniforms.uPx.value = Math.max(2.2, f.dpr * (2.4 + 1.1 * Math.min(2.0, f.zoom)));
+      this.petalMat.uniforms.uPx.value = Math.max(2.4, f.dpr * (2.6 + 1.2 * Math.min(2.0, f.zoom)));
+      this.leafMat.uniforms.uPx.value = Math.max(2.8, f.dpr * (3.1 + 1.4 * Math.min(2.0, f.zoom)));
     }
 
     // --- fog
@@ -545,9 +631,11 @@ export class Weather3D {
     this.rainLines.geometry.dispose();
     this.snowPoints.geometry.dispose();
     this.petalPoints.geometry.dispose();
+    this.leafPoints.geometry.dispose();
     this.rainMat.dispose();
     this.snowMat.dispose();
     this.petalMat.dispose();
+    this.leafMat.dispose();
     this.fogLayers[0]?.geometry.dispose();
     for (const m of this.fogMats) m.dispose();
   }

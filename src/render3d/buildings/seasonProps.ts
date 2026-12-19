@@ -26,7 +26,80 @@ const RINK_RAIL = rgb('#7c4f2c');
 const RINK_LAMP = rgb('#ffe08a');
 const IRON = rgb('#3c444e');
 const SKATER_COATS: readonly RGB[] = [rgb('#d94b5a'), rgb('#3b82c4'), rgb('#eab308'), rgb('#22a06b'), rgb('#9353d3')];
+const HOLIDAY_BULBS: readonly RGB[] = [rgb('#ffe08a'), rgb('#ff5a6e'), rgb('#4ade80'), rgb('#7dd3fc')];
+const HOLIDAY_UNLIT = rgb('#4a5568');
+const HOLIDAY_TREE_GREEN = rgb('#1f613b');
+const HOLIDAY_STAR = rgb('#fde047');
 
+/** Catenary holiday string-light garland between two local anchors; emissive bulbs ONLY when `lit` is true. */
+export function emitHolidayGarland(
+  f: Frame,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  sag: number,
+  lit: boolean,
+  seed: number,
+  bulbs = 5
+): void {
+  const n = Math.max(3, bulbs);
+  for (let i = 0; i < n; i++) {
+    const t0 = i / n;
+    const t1 = (i + 1) / n;
+    const u0 = ax + (bx - ax) * t0;
+    const v0 = az + (bz - az) * t0;
+    const y0 = ay + (by - ay) * t0 - Math.sin(t0 * Math.PI) * sag;
+    const u1 = ax + (bx - ax) * t1;
+    const v1 = az + (bz - az) * t1;
+    const y1 = ay + (by - ay) * t1 - Math.sin(t1 * Math.PI) * sag;
+    f.box(f.b.m, (u0 + u1) * 0.5, (y0 + y1) * 0.5, (v0 + v1) * 0.5, Math.max(0.004, Math.abs(u1 - u0)), 0.004, Math.max(0.004, Math.abs(v1 - v0)), IRON);
+    if (i > 0) {
+      const col = lit ? HOLIDAY_BULBS[(seed + i) % HOLIDAY_BULBS.length] : HOLIDAY_UNLIT;
+      const bat = lit ? f.b.e : f.b.s;
+      f.box(bat, u0, y0 - 0.007, v0, 0.011, 0.011, 0.011, col, lit ? { e: 2.85 } : {});
+    }
+  }
+}
+
+/** Miniature festive evergreen holiday tree with colorful ornament pips & golden star topper. */
+function emitFestiveEvergreen(f: Frame, u: number, v: number, y0: number, lit: boolean, seed: number): void {
+  f.cyl(f.b.s, u, y0, v, 0.014, 0.04, STALL_WOOD, 5);
+  f.cyl(f.b.s, u, y0 + 0.035, v, 0.068, 0.085, HOLIDAY_TREE_GREEN, 6, 0.012);
+  f.cyl(f.b.s, u, y0 + 0.095, v, 0.048, 0.075, shade(HOLIDAY_TREE_GREEN, 1.08), 6, 0.008);
+  f.cyl(f.b.s, u, y0 + 0.145, v, 0.030, 0.060, shade(HOLIDAY_TREE_GREEN, 1.14), 6, 0.002);
+  const starBat = lit ? f.b.e : f.b.s;
+  f.box(starBat, u, y0 + 0.212, v, 0.018, 0.018, 0.018, HOLIDAY_STAR, lit ? { e: 2.9 } : {});
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + seed * 0.7;
+    const tier = i < 3 ? 0 : 1;
+    const r = tier === 0 ? 0.052 : 0.035;
+    const oy = y0 + (tier === 0 ? 0.065 : 0.118);
+    const col = lit ? HOLIDAY_BULBS[(seed + i) % HOLIDAY_BULBS.length] : HOLIDAY_UNLIT;
+    const bat = lit ? f.b.e : f.b.s;
+    f.box(bat, u + Math.cos(a) * r, oy, v + Math.sin(a) * r, 0.010, 0.010, 0.010, col, lit ? { e: 2.85 } : {});
+  }
+}
+
+/** Winter holiday string-light garland along commercial street frontages (near-only detail, zero emissive when unlit). */
+export function emitWinterHolidayLights(lot: Lot): void {
+  if (lot.season !== 'Winter') return;
+  if (lot.t.zone !== 'commercial' || lot.abandoned || lot.damaged || lot.scorched) return;
+  if (hash01(lot.tx, lot.ty, 7641) > 0.6) return;
+  const f = lot.f;
+  const hu = lot.hu;
+  const hv = lot.hv;
+  if (hu < 0.28 || hv < 0.28) return;
+  const lit = lot.lit > 0;
+  detail(f, () => {
+    const span = Math.min(hu - 0.08, 0.36);
+    const y = 0.22;
+    const v = hv - 0.03;
+    emitHolidayGarland(f, -span, y, v, span, y, v, 0.025, lit, lot.tx * 7 + lot.ty * 13, 6);
+  });
+}
 /** Spring café umbrellas on finished, open commercial buildings (near-only detail, strictly inside lot bounds). */
 export function emitSpringCafeUmbrellas(lot: Lot): void {
   if (lot.season !== 'Spring') return;
@@ -97,8 +170,28 @@ export function emitSeasonalParkFeature(lot: Lot): void {
     return;
   }
 
-  // Winter: ~50% of classic / town_square parks host an ice-skating rink fitting cleanly inside the cleared central plaza
-  if (!hasWinterIceRink(lot)) return;
+  // Winter: ~50% of classic / town_square parks host an ice-skating rink; other Winter plazas get holiday string lights
+  if (!hasWinterIceRink(lot)) {
+    if (
+      (ps === 'classic' || ps === 'town_square' || ps === 'garden' || ps === 'market_square' || ps === 'playground') &&
+      hash01(lot.tx, lot.ty, 7651) < 0.72
+    ) {
+      detail(f, () => {
+        const pu = Math.min(hu - 0.10, 0.34);
+        const pv = Math.min(hv - 0.10, 0.34);
+        const seed = lot.tx * 17 + lot.ty * 31;
+        for (const [sx, sz] of [[-pu, -pv], [pu, -pv], [pu, pv], [-pu, pv]]) {
+          f.cyl(f.b.m, sx, 0.012, sz, 0.007, 0.125, IRON, 4);
+        }
+        emitHolidayGarland(f, -pu, 0.135, -pv, pu, 0.135, pv, 0.032, lit, seed, 6);
+        emitHolidayGarland(f, pu, 0.135, -pv, -pu, 0.135, pv, 0.032, lit, seed + 3, 6);
+        if (hu >= 0.4 && hv >= 0.4) {
+          emitFestiveEvergreen(f, -hu * 0.56, -hv * 0.56, 0.012, lit, seed);
+        }
+      });
+    }
+    return;
+  }
   const ck = Math.min(1.55, Math.max(1, Math.min(hu, hv) / 0.5));
   const rx = Math.min(hu - 0.20, 0.19 * ck);
   const rz = Math.min(hv - 0.20, 0.19 * ck);
@@ -112,25 +205,30 @@ export function emitSeasonalParkFeature(lot: Lot): void {
   f.box(f.b.s, rx + bt * 0.5 + 0.002, 0.017, 0, bt, bh, rz * 2 + bt * 2 + 0.004, RINK_RAIL, { noBottom: true });
   f.box(f.b.s, -(rx + bt * 0.5 + 0.002), 0.017, 0, bt, bh, rz * 2 + bt * 2 + 0.004, RINK_RAIL, { noBottom: true });
   detail(f, () => {
-    // Corner rink posts + warm steady lamps (e = 2.85) + perimeter fairy-light pips when powered
+    // Corner rink posts + warm steady lamps (e = 2.85) + overhead catenary holiday string lights when powered
+    const postU = rx + 0.014;
+    const postV = rz + 0.014;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const px = sx * (rx + 0.014);
-        const pz = sz * (rz + 0.014);
-        f.cyl(f.b.m, px, 0.017, pz, 0.007, 0.115, IRON, 5);
+        const px = sx * postU;
+        const pz = sz * postV;
+        f.cyl(f.b.m, px, 0.017, pz, 0.007, 0.135, IRON, 5);
         if (lit) {
-          f.box(f.b.e, px, 0.132, pz, 0.020, 0.020, 0.020, RINK_LAMP, { e: 2.85 });
+          f.box(f.b.e, px, 0.152, pz, 0.020, 0.020, 0.020, RINK_LAMP, { e: 2.85 });
         } else {
-          f.box(f.b.s, px, 0.132, pz, 0.020, 0.020, 0.020, IRON);
+          f.box(f.b.s, px, 0.152, pz, 0.020, 0.020, 0.020, IRON);
         }
       }
     }
-    if (lit) {
-      // Mid-span warm fairy bulbs along the 4 rink sides
-      for (const s of [-1, 1]) {
-        f.box(f.b.e, 0, 0.122, s * (rz + 0.014), 0.012, 0.012, 0.012, RINK_LAMP, { e: 2.85 });
-        f.box(f.b.e, s * (rx + 0.014), 0.122, 0, 0.012, 0.012, 0.012, RINK_LAMP, { e: 2.85 });
-      }
+    const seed = lot.tx * 19 + lot.ty * 41;
+    // Perimeter & diagonal crisscross holiday string lights spanning overhead above the ice rink
+    emitHolidayGarland(f, -postU, 0.148, -postV, postU, 0.148, -postV, 0.018, lit, seed, 5);
+    emitHolidayGarland(f, -postU, 0.148, postV, postU, 0.148, postV, 0.018, lit, seed + 1, 5);
+    emitHolidayGarland(f, -postU, 0.148, -postV, postU, 0.148, postV, 0.028, lit, seed + 2, 6);
+    emitHolidayGarland(f, postU, 0.148, -postV, -postU, 0.148, postV, 0.028, lit, seed + 3, 6);
+    // Miniature festive holiday tree beside the rink
+    if (hu >= rx + 0.14) {
+      emitFestiveEvergreen(f, -(rx + 0.095), -(rz + 0.045), 0.014, lit, seed);
     }
     // 2–3 tiny skaters on the ice
     const skaters = 2 + Math.floor(hash01(lot.tx, lot.ty, 7622) * 2);
