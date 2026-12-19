@@ -9,7 +9,7 @@ import { stepUnitsRealtime } from '../sim/units.ts';
 import type { StructureType } from '../types.ts';
 
 /** Land for x < 20 (elevation 1), shallow water for x >= 20, a deep-water column at x = 30. */
-function makeWorld(): WorldState {
+function makeWorld(withLinks = false): WorldState {
   const w = new WorldState('living_pantheon', 303, false, { rivals: false });
   w.infiniteMana = true;
   const civ = w.getChosenCiv()!;
@@ -31,6 +31,15 @@ function makeWorld(): WorldState {
   }
   w.tiles[16][12].structure = 'nuclear_plant';
   w.tiles[16][12].buildProgress = 100;
+  // Waterfront link rules: an arcade pier needs a road or boardwalk beside it and a berth needs shore or a boardwalk beside it.
+  // Only the pier/berth cases ask for links (a road beside the shore end would also steer a 2x1 piece into a 1x2).
+  if (withLinks) {
+    for (const [x, y, st] of [[21, 22, 'shore_boardwalk'], [23, 22, 'shore_boardwalk'], [28, 26, 'shore_boardwalk']] as const) {
+      w.tiles[y][x].structure = st;
+      w.tiles[y][x].buildProgress = 100;
+      w.tiles[y][x].ownerCivId = civ.id;
+    }
+  }
   return w;
 }
 
@@ -50,7 +59,7 @@ describe('over-water placement for arcade piers and marina berths', () => {
     const st: StructureType = tool === 'civ_marina_berth' ? 'marina_berth' : 'arcade_pier';
 
     it(`${st} can stand half on shore and half on shallow water, and its chunk builds`, () => {
-      const w = makeWorld();
+      const w = makeWorld(true);
       const r = w.applyToolToTiles(tool, [{ x: 19, y: 22 }]);
       expect(r.appliedCount).toBeGreaterThan(0);
       expect(w.tiles[22][19].structure).toBe(st);
@@ -88,7 +97,7 @@ describe('over-water placement for arcade piers and marina berths', () => {
     });
 
     it(`${st} can stand fully on shallow water but not on deep water`, () => {
-      const w = makeWorld();
+      const w = makeWorld(true);
       expect(w.applyToolToTiles(tool, [{ x: 24, y: 22 }]).appliedCount).toBeGreaterThan(0);
       expect(w.tiles[22][24].structure).toBe(st);
       const deep = w.applyToolToTiles(tool, [{ x: 29, y: 26 }]); // (29,26) shallow + (30,26) deep
