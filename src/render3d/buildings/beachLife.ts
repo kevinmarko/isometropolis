@@ -104,7 +104,7 @@ function defaultZone(f: Frame, lot: Lot): BeachZone {
  * local rectangle to fill; by default the seaward strip of the footprint. Nothing is drawn for an abandoned lot.
  */
 export function emitBeachLife(f: Frame, lot: Lot, sandTiles: number, zone: BeachZone = defaultZone(f, lot), y = 0.004): void {
-  if (lot.abandoned || lot.damaged) return;
+  if (lot.abandoned || lot.damaged || lot.scorched) return;
   const props = planBeachLife(lot.season, sandTiles, zone, lot.tx * 131 + lot.ty * 17);
   if (props.length === 0) return;
   detail(f, () => {

@@ -358,7 +358,8 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       }
 
       if (scorched) {
-        fireAccents(f, hu, hv, 0.14, tx * 173 + ty);
+        // [feat-living-waterfronts] embers would hover over the pier/berth's open-water cell; those pieces show scorch in their own lamps
+        if (t.structure !== 'arcade_pier' && t.structure !== 'marina_berth') fireAccents(f, hu, hv, 0.14, tx * 173 + ty);
       } else if (layer !== 'park' && t.structure !== 'ruins' && !isWaterTile(t) && !WATERFRONT_NO_DECAY_ACCENTS.has(t.structure)) {
         if (damaged) damagedAccents(f, hu, hv, tx * 179 + ty);
         else if (abandoned) abandonedAccents(f, hu, hv, tx * 191 + ty);

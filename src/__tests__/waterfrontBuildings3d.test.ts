@@ -3,13 +3,13 @@ import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { BUILDING_BUILDERS, STRUCTURE_COVERAGE, buildBuildingsChunk } from '../render3d/buildings3d.ts';
 import { BEACH_PROP_CAP, beachPropCount, emitBeachLife, planBeachLife, type BeachZone } from '../render3d/buildings/beachLife.ts';
 import { Frame, type Batches, type Lot } from '../render3d/buildings/kit.ts';
-import { FERRIS_FAR_COL, FERRIS_WHEEL_COL, WATERFRONT_BUILDERS } from '../render3d/buildings/waterfrontBuildings.ts';
+import { BEAM_DOWN_CUTOFF, FERRIS_FAR_COL, FERRIS_WHEEL_COL, WATERFRONT_BUILDERS, beam } from '../render3d/buildings/waterfrontBuildings.ts';
 import type { ChunkBatches } from '../render3d/chunkTypes.ts';
 import { ELEV_UNIT, WATER_Y } from '../render3d/coords3d.ts';
 import { GeoBatch } from '../render3d/geoKit.ts';
 import { WorldState } from '../sim/engine.ts';
 import { STRUCTURE_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
-import type { Season, StructureType } from '../types.ts';
+import type { Season, StructureType, Tile } from '../types.ts';
 import { OX, OY, build, countDegenerate, ctxFor, findCoplanarOverlaps, hasColour, maxEmis, place, resetTile } from './helpers/render3dProbe.ts';
 
 type WaterfrontType = 'shore_boardwalk' | 'arcade_pier' | 'marina_berth' | 'yacht_club';
@@ -36,7 +36,7 @@ interface Cell {
 }
 
 /** Lays out a flat patch, a sea on the chosen side of the footprint, and the piece's tiles (origin at OX, OY). */
-function setup(st: WaterfrontType, rot: 0 | 1 | 2 | 3, mode: WaterMode, powered = true, hp?: number): { cells: Cell[]; w: number; h: number } {
+function setup(st: WaterfrontType, rot: 0 | 1 | 2 | 3, mode: WaterMode, powered = true, hp?: number, patch?: (t: Tile) => void): { cells: Cell[]; w: number; h: number } {
   resetPatch(world);
   const dims = getFixedMultiTileDims(st, rot) ?? { w: 1, h: 1 };
   const alongX = dims.w >= dims.h;
@@ -76,6 +76,10 @@ function setup(st: WaterfrontType, rot: 0 | 1 | 2 | 3, mode: WaterMode, powered 
     t.structureEra = 3;
     t.multiTileOrigin = n > 1 ? { x: OX, y: OY } : null;
     t.multiTileSize = n > 1 ? { ...dims } : null;
+    // resetTile leaves these alone, so a wrecked variant must not leak into the next setup
+    t.vacantSince = undefined;
+    t.onFire = 0;
+    patch?.(t);
   }
   return { cells, ...dims };
 }
@@ -256,24 +260,65 @@ describe('waterfront 3D builders: routing, determinism and geometry hygiene', ()
 });
 
 describe('waterfront 3D builders: night glow', () => {
+  /** Every way a piece can be dark: no power, wrecked (hp 10 still leaves lit 0.2), or vacant. */
+  const DARK: Array<{ name: string; powered: boolean; hp?: number; patch?: (t: Tile) => void }> = [
+    { name: 'unpowered', powered: false },
+    { name: 'damaged', powered: true, hp: 10 },
+    { name: 'damaged and unpowered', powered: false, hp: 10 },
+    { name: 'abandoned', powered: true, patch: (t) => { t.vacantSince = 1; } },
+  ];
+  const BURN = (t: Tile): void => { t.onFire = 5; };
+  /** Emissive triangles over the core and both LOD children. */
+  const emisTris = (b: ChunkBatches): number => [b.emissive, b.emissive.lodNear, b.emissive.lodFar].reduce((n, bat) => n + (bat ? bat.pos.length / 9 : 0), 0);
+  const modeFor = (st: WaterfrontType): WaterMode => (OVER_WATER.includes(st) ? 'second' : 'none');
+
   it('arcade emissive only when lit', () => {
     for (const rot of ROTS) {
       setup('arcade_pier', rot, 'second', true);
       expect(maxEmis(build(world, mesh)), `arcade rot ${rot} powered`).toBeGreaterThan(0.5);
-      setup('arcade_pier', rot, 'second', false);
-      expect(maxEmis(build(world, mesh)), `arcade rot ${rot} unpowered`).toBe(0);
-      // powered but wrecked: boarded up, dark
-      setup('arcade_pier', rot, 'second', true, 10);
-      expect(maxEmis(build(world, mesh)), `arcade rot ${rot} damaged`).toBe(0);
+      for (const d of DARK) {
+        setup('arcade_pier', rot, 'second', d.powered, d.hp, d.patch);
+        expect(maxEmis(build(world, mesh)), `arcade rot ${rot} ${d.name}`).toBe(0);
+      }
     }
   });
 
   it('berth lamps, club mast light and boardwalk lamps glow only when lit', () => {
-    for (const st of ['marina_berth', 'yacht_club', 'shore_boardwalk'] as const) {
-      setup(st, 0, st === 'marina_berth' ? 'second' : 'none', true);
-      expect(maxEmis(build(world, mesh)), `${st} powered`).toBeGreaterThan(0.5);
-      setup(st, 0, st === 'marina_berth' ? 'second' : 'none', false);
-      expect(maxEmis(build(world, mesh)), `${st} unpowered`).toBe(0);
+    for (const st of TYPES) {
+      for (const rot of [0, 1, 2, 3] as const) {
+        setup(st, rot, modeFor(st), true);
+        expect(maxEmis(build(world, mesh)), `${st} rot ${rot} powered`).toBeGreaterThan(0.5);
+        for (const d of DARK) {
+          setup(st, rot, modeFor(st), d.powered, d.hp, d.patch);
+          expect(maxEmis(build(world, mesh)), `${st} rot ${rot} ${d.name}`).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('a burning piece glows no more than the same piece without power (the fire\'s own embers are the game\'s, not the builder\'s)', () => {
+    for (const st of TYPES) {
+      for (const rot of ROTS) {
+        setup(st, rot, modeFor(st), true, undefined, BURN);
+        const withPower = emisTris(buildSeason('Summer', true));
+        setup(st, rot, modeFor(st), false, undefined, BURN);
+        const without = emisTris(buildSeason('Summer', true));
+        expect(withPower, `${st} rot ${rot} burning`).toBe(without);
+      }
+    }
+  });
+
+  it('a dark piece has no glow in the far and near levels of detail either', () => {
+    for (const st of TYPES) {
+      for (const d of DARK) {
+        setup(st, 0, modeFor(st), d.powered, d.hp, d.patch);
+        const b = buildSeason('Summer', true);
+        for (const bat of [b.emissive, b.emissive.lodNear!, b.emissive.lodFar!]) {
+          let m = 0;
+          for (const e of bat.emis) m = Math.max(m, e);
+          expect(m, `${st} ${d.name}`).toBe(0);
+        }
+      }
     }
   });
 });
@@ -291,24 +336,79 @@ describe('waterfront 3D builders: level of detail', () => {
     expect(hasColour(b.metal.lodNear!, FERRIS_FAR_COL)).toBe(false);
   });
 
-  it('Ferris wheel bars are closed prisms whose faces all look outward', () => {
-    for (const rot of ROTS) {
-      setup('arcade_pier', rot, 'second');
-      const m = buildSeason('Summer', true).metal.lodNear!;
-      const idx: number[] = [];
-      for (let i = 0; i < m.pos.length; i += 9) {
-        if (Math.abs(m.col[i] - FERRIS_WHEEL_COL[0]) < 1e-4 && Math.abs(m.col[i + 1] - FERRIS_WHEEL_COL[1]) < 1e-4 && Math.abs(m.col[i + 2] - FERRIS_WHEEL_COL[2]) < 1e-4) idx.push(i);
+  it('beam bars: every side looks away from the bar, and none points down', () => {
+    const b: Batches = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
+    const f = new Frame(b, 0, 0, 0, 0);
+    const bars: Array<[[number, number, number], [number, number, number]]> = [
+      [[-0.3, 0.2, 0.1], [0.3, 0.2, 0.1]], // level, along u
+      [[0.1, 0.2, -0.3], [0.1, 0.2, 0.3]], // level, along v
+      [[0, 0.1, 0], [0, 0.5, 0]], // upright
+      [[0, 0.4, 0], [0.3, 0.1, 0.2]], // sloping down
+      [[0, 0.1, 0], [-0.2, 0.4, 0.3]], // sloping up
+      [[0.1, 0.1, 0.1], [0.4, 0.45, 0.1]], // wheel spoke, 45 degrees
+    ];
+    for (const [a, c] of bars) {
+      const before = b.m.pos.length;
+      beam(f, b.m, a, c, 0.02, [1, 1, 1]);
+      expect(b.m.pos.length - before, 'a bar draws 6 or 8 triangles (a downward side is dropped)').toBeGreaterThanOrEqual(6 * 9);
+      const axis = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const len = Math.hypot(...axis);
+      for (let i = before; i < b.m.pos.length; i += 9) {
+        // from the nearest point on the bar's axis out to the triangle's centroid
+        const ctr = [0, 1, 2].map((k) => (b.m.pos[i + k] + b.m.pos[i + 3 + k] + b.m.pos[i + 6 + k]) / 3);
+        const rel = [ctr[0] - a[0], ctr[1] - a[1], ctr[2] - a[2]];
+        const along = (rel[0] * axis[0] + rel[1] * axis[1] + rel[2] * axis[2]) / (len * len);
+        const out = [rel[0] - axis[0] * along, rel[1] - axis[1] * along, rel[2] - axis[2] * along];
+        const n = [b.m.nor[i], b.m.nor[i + 1], b.m.nor[i + 2]];
+        expect(out[0] * n[0] + out[1] * n[1] + out[2] * n[2], 'faces away from the axis').toBeGreaterThan(0.005);
+        expect(n[1], 'not facing down').toBeGreaterThanOrEqual(BEAM_DOWN_CUTOFF - 1e-6);
       }
-      expect(idx.length % 8, 'eight triangles per bar').toBe(0);
-      expect(idx.length / 8, 'legs, rim and spokes').toBeGreaterThanOrEqual(20);
-      for (let g = 0; g < idx.length; g += 8) {
-        let mx = 0, my = 0, mz = 0;
-        for (let k = 0; k < 8; k++) for (let v = 0; v < 3; v++) { mx += m.pos[idx[g + k] + v * 3]; my += m.pos[idx[g + k] + v * 3 + 1]; mz += m.pos[idx[g + k] + v * 3 + 2]; }
-        mx /= 24; my /= 24; mz /= 24;
-        for (let k = 0; k < 8; k++) {
-          const i = idx[g + k];
-          const d = (mx - m.pos[i]) * m.nor[i] + (my - m.pos[i + 1]) * m.nor[i + 1] + (mz - m.pos[i + 2]) * m.nor[i + 2];
-          expect(d, `bar ${g / 8} tri ${k} rot ${rot}`).toBeLessThan(0);
+    }
+  });
+
+  it('the Ferris wheel is made of bars (rim, spokes and legs) in the near level of detail', () => {
+    setup('arcade_pier', 0, 'second');
+    const m = buildSeason('Summer', true).metal.lodNear!;
+    let n = 0;
+    for (let i = 0; i < m.pos.length; i += 9) {
+      if (Math.abs(m.col[i] - FERRIS_WHEEL_COL[0]) < 1e-4 && Math.abs(m.col[i + 1] - FERRIS_WHEEL_COL[1]) < 1e-4 && Math.abs(m.col[i + 2] - FERRIS_WHEEL_COL[2]) < 1e-4) n++;
+    }
+    expect(n, 'wheel triangles').toBeGreaterThanOrEqual(20 * 6);
+  });
+
+  it('no triangle faces downward in any level of detail (the camera never looks up at a building)', () => {
+    for (const st of TYPES) {
+      for (const rot of ROTS) {
+        for (const mode of (OVER_WATER.includes(st) ? ['first', 'second', 'both', 'none'] : ['none']) as WaterMode[]) {
+          setup(st, rot, mode);
+          const b = buildSeason('Summer', true);
+          for (const root of core(b)) {
+            for (const bat of [root, root.lodNear!, root.lodFar!]) {
+              for (let i = 0; i < bat.pos.length; i += 9) {
+                if (bat.nor[i + 1] < BEAM_DOWN_CUTOFF) {
+                  expect.fail(`${st} rot ${rot} ${mode}: a triangle at (${bat.pos[i].toFixed(2)}, ${bat.pos[i + 1].toFixed(2)}, ${bat.pos[i + 2].toFixed(2)}) faces down (ny ${bat.nor[i + 1].toFixed(2)})`);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('the far level of detail draws at most 60% of the near level\'s triangles', () => {
+    for (const st of TYPES) {
+      for (const rot of ROTS) {
+        for (const mode of (OVER_WATER.includes(st) ? ['first', 'second', 'both', 'none'] : ['none']) as WaterMode[]) {
+          setup(st, rot, mode);
+          const b = buildSeason('Summer', true);
+          let near = 0, far = 0;
+          for (const root of core(b)) {
+            near += (root.pos.length + root.lodNear!.pos.length) / 9;
+            far += (root.pos.length + root.lodFar!.pos.length) / 9;
+          }
+          expect(far, `${st} rot ${rot} ${mode}: far ${Math.round(far)} of near ${Math.round(near)}`).toBeLessThanOrEqual(near * 0.6);
+          expect(far, `${st} keeps a silhouette in the far view`).toBeGreaterThan(50);
         }
       }
     }
@@ -364,7 +464,7 @@ describe('waterfront 3D builders: level of detail', () => {
 describe('beach life', () => {
   const zone: BeachZone = { u0: -0.9, u1: 0.9, v0: 0.1, v1: 0.46 };
   const fakeLot = (season: string): Lot =>
-    ({ season, abandoned: false, damaged: false, tx: 7, ty: 9, w: 2, h: 1, tiles: [] }) as unknown as Lot;
+    ({ season, abandoned: false, damaged: false, scorched: false, tx: 7, ty: 9, w: 2, h: 1, tiles: [] }) as unknown as Lot;
   const frameWithLod = (): { f: Frame; b: Batches } => {
     const b: Batches = { s: new GeoBatch().enableLod(), e: new GeoBatch().enableLod(), g: new GeoBatch().enableLod(), m: new GeoBatch().enableLod() };
     return { f: new Frame(b, 0, 0, 0, 0), b };
@@ -410,6 +510,17 @@ describe('beach life', () => {
     expect(t(16)).toBe(t(500));
   });
 
+  it('a damaged, abandoned or burning lot draws no beach props', () => {
+    for (const bad of ['abandoned', 'damaged', 'scorched'] as const) {
+      const x = frameFlat();
+      emitBeachLife(x.f, { ...fakeLot('Summer'), [bad]: true } as Lot, 40, zone);
+      expect(trisOf(x.b), bad).toBe(0);
+    }
+    const ok = frameFlat();
+    emitBeachLife(ok.f, fakeLot('Summer'), 40, zone);
+    expect(trisOf(ok.b)).toBeGreaterThan(200);
+  });
+
   it('all props are detail()', () => {
     const x = frameWithLod();
     emitBeachLife(x.f, fakeLot('Summer'), 40, zone);
@@ -427,5 +538,15 @@ describe('beach life', () => {
     const summer = triCount(buildSeason('Summer'));
     const autumn = triCount(buildSeason('Autumn'));
     expect(summer).toBeGreaterThan(autumn + 100);
+    // a wrecked, vacant or burning boardwalk looks the same in summer as in autumn: no towels on a closed beach
+    for (const [name, powered, hp, patch] of [
+      ['damaged', true, 10, undefined],
+      ['abandoned', true, undefined, (t: Tile) => { t.vacantSince = 1; }],
+      ['scorched', true, undefined, (t: Tile) => { t.onFire = 5; }],
+    ] as Array<[string, boolean, number | undefined, ((t: Tile) => void) | undefined]>) {
+      setup('shore_boardwalk', 0, 'none', powered, hp, patch);
+      for (let x = OX - 2; x <= OX + 2; x++) for (let y = OY - 2; y <= OY; y++) world.tiles[y][x].terrain = 'sand';
+      expect(triCount(buildSeason('Summer')), name).toBe(triCount(buildSeason('Autumn')));
+    }
   });
 });

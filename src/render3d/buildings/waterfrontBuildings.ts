@@ -11,7 +11,7 @@
  * shore's surface over a land cell. Vertex-colour merged batches only; fine props are `detail()`, the Ferris wheel
  * has a one-box far-LOD stand-in; neon and lamps glow only when lit and not boarded up.
  */
-import { CIV, marinaReach, parasol, smallBoat, type SmallBoatKind } from './civicKit.ts';
+import { CIV, parasol, smallBoat, type SmallBoatKind } from './civicKit.ts';
 import { emitBeachLife, countSandTiles, type BeachZone } from './beachLife.ts';
 import {
   ELEV_UNIT,
@@ -33,7 +33,6 @@ import {
   rgb,
   shade,
   timberPiling,
-  waterfrontGangway,
   weatherCol,
   windowedBlock,
   type Frame,
@@ -92,8 +91,14 @@ function oquad(f: Frame, bat: GeoBatch, a: V3, b: V3, c: V3, d: V3, out: V3, col
   else f.quad(bat, a, d, c, b, col, e);
 }
 
-/** Square-section bar between two points (8 triangles, open ends): wheel rims, spokes, coaster rail, braces. */
-function beam(f: Frame, bat: GeoBatch, a: V3, b: V3, t: number, col: RGB, e = 0, up: V3 = [0, 1, 0]): void {
+/** A bar side facing further below the horizon than this is never seen (the camera is always above) and is not drawn. */
+export const BEAM_DOWN_CUTOFF = -0.3;
+
+/**
+ * Square-section bar between two points (open ends): wheel rims, spokes, coaster rail, ropes, braces. Up to 8
+ * triangles; a side whose outward normal points down past BEAM_DOWN_CUTOFF is left out.
+ */
+export function beam(f: Frame, bat: GeoBatch, a: V3, b: V3, t: number, col: RGB, e = 0, up: V3 = [0, 1, 0]): void {
   const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
   const len = Math.hypot(dx, dy, dz);
   if (len < 1e-4) return;
@@ -120,6 +125,7 @@ function beam(f: Frame, bat: GeoBatch, a: V3, b: V3, t: number, col: RGB, e = 0,
       n1[1] * (sx[i] + sx[j]) + n2[1] * (sy[i] + sy[j]),
       n1[2] * (sx[i] + sx[j]) + n2[2] * (sy[i] + sy[j]),
     ];
+    if (out[1] / Math.hypot(out[0], out[1], out[2]) < BEAM_DOWN_CUTOFF) continue;
     oquad(f, bat, corner(a, i), corner(a, j), corner(b, j), corner(b, i), out, col, e);
   }
 }
@@ -128,6 +134,30 @@ function beam(f: Frame, bat: GeoBatch, a: V3, b: V3, t: number, col: RGB, e = 0,
 function faceAt(f: Frame, bat: GeoBatch, plane: 'u' | 'v', pos: number, sd: 1 | -1, a0: number, a1: number, y0: number, y1: number, col: RGB, e = 0, off = 0): void {
   if (plane === 'v') f.face(bat, 0, pos, 0, sd, sd > 0 ? a0 : -a1, sd > 0 ? a1 : -a0, y0, y1, col, e, off);
   else f.face(bat, pos, 0, sd, 0, sd > 0 ? -a1 : a0, sd > 0 ? -a0 : a1, y0, y1, col, e, off);
+}
+
+/**
+ * Stepped timber gangway from the landing (y0 at v0) down to the pontoon (y1 at v1), with sloped handrails made of
+ * `beam` bars (the kit's own gangway has stringers with undersides that point down, which are never seen).
+ */
+function gangway(f: Frame, u: number, v0: number, v1: number, y0: number, y1: number, w: number, col: RGB, railCol: RGB): void {
+  const s = f.b.s, m = f.b.m;
+  const steps = 5;
+  const hw = w / 2;
+  const dv = (v1 - v0) / steps;
+  const dy = (y1 - y0) / steps;
+  const yFloor = Math.min(y0, y1);
+  for (let i = 0; i < steps; i++) {
+    const va = v0 + i * dv, vb = va + dv;
+    const ya = y0 + i * dy;
+    const base = Math.min(ya, y0 + (i + 1) * dy) - 0.01;
+    f.rbox(s, u - hw, Math.min(va, vb), u + hw, Math.max(va, vb), Math.max(yFloor, base), Math.abs(dy) + 0.012, col, { top: shade(col, 1.08) });
+  }
+  for (const sideU of [u - hw - 0.005, u + hw + 0.005]) {
+    beam(f, m, [sideU, y0 + 0.008, v0], [sideU, y1 + 0.008, v1], 0.014, railCol);
+    for (const frac of [0, 0.5, 1]) f.box(m, sideU, y0 + (y1 - y0) * frac, v0 + (v1 - v0) * frac, 0.007, 0.042, 0.007, railCol);
+    beam(f, m, [sideU, y0 + 0.04, v0], [sideU, y1 + 0.04, v1], 0.006, railCol);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -282,7 +312,7 @@ export function buildArcadePier(lot: Lot): void {
   const site = orientSite(lot, 'u');
   const { f } = site;
   const s = f.b.s, m = f.b.m, e = f.b.e, gl = f.b.g;
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const on = lot.lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const Z = site.deckY;
@@ -371,7 +401,7 @@ export function buildMarinaBerth(lot: Lot): void {
   const site = orientSite(lot, 'v');
   const { f } = site;
   const s = f.b.s, m = f.b.m, e = f.b.e;
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const on = lot.lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const Z = site.deckY;
@@ -396,7 +426,7 @@ export function buildMarinaBerth(lot: Lot): void {
 
   // Berth office and chandlery on the landing
   const topY = windowedBlock(f, -0.27, -0.9, -0.02, -0.6, Z, 1, { wall: wc(rgb('#d8cdb4')), trim: wc(P.white), roof: wc(CIV.clubRoof), lit: lot.lit, boarded, parapet: false, bayW: 0.1 }, seed);
-  pitchedRoof(f, -0.27, -0.9, -0.02, -0.6, topY, 0.07, wc(CIV.clubRoof), { kind: 'gable', overhang: 0.014, trim: wc(P.white), gableWall: wc(rgb('#d8cdb4')) });
+  pitchedRoof(f, -0.27, -0.9, -0.02, -0.6, topY, 0.07, wc(CIV.clubRoof), { kind: 'gable', ridgeU: true, overhang: 0.014, trim: wc(P.white), gableWall: wc(rgb('#d8cdb4')) });
   detail(f, () => {
     // rack of kayaks, a lifebuoy and an ice chest
     for (const dv of [-0.05, 0.05]) f.box(s, 0.14, Z, -0.78 + dv, 0.008, 0.036, 0.008, wc(P.timber));
@@ -408,7 +438,7 @@ export function buildMarinaBerth(lot: Lot): void {
 
   // Gangway from the landing down to the floating pontoon (open water over the second cell)
   const pontTop = wy + 0.03;
-  waterfrontGangway(f, 0, 0.1, 0.5, Z, pontTop, 0.1, wc(P.wood), P.steelDark);
+  gangway(f, 0, 0.1, 0.5, Z, pontTop, 0.1, wc(P.wood), P.steelDark);
 
   // Floating spine pontoon + finger slips (grey floats, warm timber decking), sitting on the water surface
   const floatCol = wc(CIV.float), deck = wc(CIV.pontoon);
@@ -426,8 +456,9 @@ export function buildMarinaBerth(lot: Lot): void {
   }
 
   // One to three moored craft in the slips between the fingers
-  const reach = marinaReach(lot, site.seawardWorld);
-  const count = Math.min(3, 1 + Math.floor(lot.r(61) * 3) + (reach >= 1 ? 1 : 0));
+  // (open water right beyond the sea end earns an extra craft; reads only the 1-tile ring the chunk signature covers)
+  const openSea = lot.waterWorld[site.seawardWorld];
+  const count = Math.min(3, 1 + Math.floor(lot.r(61) * 3) + (openSea ? 1 : 0));
   const kinds: SmallBoatKind[] = ['sail', 'runabout', 'cruiser'];
   const k0 = Math.floor(lot.r(62) * 3);
   const slots: Array<[number, number]> = [[-1, 0], [1, 1], [-1, 1], [1, 0]];
@@ -483,7 +514,7 @@ export function buildYachtClub(lot: Lot): void {
   const rot = cands.reduce((best, r) => ((lot.waterWorld[worldIdx(r)] ? 2 : 0) + (lot.f.rot === r ? 1 : 0) > (lot.waterWorld[worldIdx(best)] ? 2 : 0) + (lot.f.rot === best ? 1 : 0) ? r : best), cands[0]);
   const { f, hu, hv } = orientedFrame(lot, rot);
   const s = f.b.s, m = f.b.m, e = f.b.e;
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const on = lot.lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 131 + lot.ty * 17 + 23;
@@ -529,7 +560,7 @@ export function buildYachtClub(lot: Lot): void {
   const sh0 = u1 + 0.06, sh1 = u1 + 0.34, sv0 = -hv + 0.08, sv1 = sv0 + 0.26;
   const shWall = wc(rgb('#b9573e'));
   const shTop = windowedBlock(f, sh0, sv0, sh1, sv1, 0.008, 1, { wall: shWall, trim: wc(P.white), roof: roof, lit: lot.lit, boarded, parapet: false, bayW: 0.1, entrance: false, clutter: false, blind: [0] }, seed + 1);
-  pitchedRoof(f, sh0, sv0, sh1, sv1, shTop, 0.075, roof, { kind: 'gable', ridgeU: false, overhang: 0.016, trim: wc(P.white), gableWall: shWall });
+  pitchedRoof(f, sh0, sv0, sh1, sv1, shTop, 0.075, roof, { kind: 'gable', ridgeU: true, overhang: 0.016, trim: wc(P.white), gableWall: shWall });
   faceAt(f, s, 'v', sv1, 1, sh0 + 0.04, sh1 - 0.04, 0.008, 0.1, wc(DOOR), 0, 0.004);
   faceAt(f, s, 'v', sv1, 1, (sh0 + sh1) / 2 - 0.004, (sh0 + sh1) / 2 + 0.004, 0.008, 0.1, wc(P.white), 0, 0.006);
   // Signal mast with yard arm, flags and a masthead light; burgee on the terrace corner
@@ -593,7 +624,7 @@ export function buildShoreBoardwalk(lot: Lot): void {
   const sea = nearestSea(lot);
   const { f, hu, hv } = orientedFrame(lot, sea >= 0 ? sea : lot.f.rot);
   const s = f.b.s, m = f.b.m;
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const on = lot.lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const rot = f.rot;
@@ -604,7 +635,6 @@ export function buildShoreBoardwalk(lot: Lot): void {
   };
   const world = [near(0, 1), near(1, 0), near(0, -1), near(-1, 0)];
   const link = (local: number): boolean => world[(local + rot) % 4];
-  void hv;
 
   const PW = 0.17; // half-width of the walk
   const wv = -0.1; // the walk sits a little landward of centre, leaving a sand apron toward the sea
@@ -630,10 +660,7 @@ export function buildShoreBoardwalk(lot: Lot): void {
   const railV = wv + PW - 0.012;
   const ropeCol = wc(rgb('#d8c9a6'));
   const posts = link(0) ? [-0.42, -0.2, 0.2, 0.42] : [-0.42, -0.14, 0.14, 0.42];
-  for (const u of posts) {
-    f.box(s, u, BW_TOP, railV, 0.016, 0.06, 0.016, wc(RAIL));
-    f.box(m, u, BW_TOP + 0.06, railV, 0.022, 0.008, 0.022, wc(P.steelDark));
-  }
+  for (const u of posts) f.box(s, u, BW_TOP, railV, 0.016, 0.06, 0.016, wc(RAIL));
   const rope = (ua: number, ub: number): void => {
     const segs = 3;
     for (let i = 0; i < segs; i++) {
@@ -642,9 +669,13 @@ export function buildShoreBoardwalk(lot: Lot): void {
       beam(f, m, [ua + (ub - ua) * t0, y0, railV], [ua + (ub - ua) * t1, y1, railV], 0.006, ropeCol, 0, [0, 0, 1]);
     }
   };
-  for (let i = 0; i + 1 < posts.length; i++) if (!(link(0) && i === 1)) rope(posts[i], posts[i + 1]);
-  rope(-hu, posts[0]);
-  rope(posts[posts.length - 1], hu);
+  // the sagging rope and the post caps are fine detail; the far view keeps the bare posts
+  detail(f, () => {
+    for (const u of posts) f.box(m, u, BW_TOP + 0.06, railV, 0.022, 0.008, 0.022, wc(P.steelDark));
+    for (let i = 0; i + 1 < posts.length; i++) if (!(link(0) && i === 1)) rope(posts[i], posts[i + 1]);
+    rope(-hu, posts[0]);
+    rope(posts[posts.length - 1], hu);
+  });
   // bollard lamps and street furniture on the landward edge
   for (const u of [-0.44, 0.44]) {
     f.box(s, u, BW_TOP, wv - PW + 0.02, 0.026, 0.02, 0.026, wc(P.steelDark));
@@ -668,7 +699,10 @@ export function buildShoreBoardwalk(lot: Lot): void {
     f.gable(s, kc, 0.1, (kv0 + kv1) / 2, k1 - k0 + 0.03, kv1 - kv0 + 0.03, 0.04, wc(CIV.clubRoof), true, 0.01);
     f.box(s, kc, 0.05, kv1 + 0.012, k1 - k0 - 0.02, 0.012, 0.024, wc(CEDAR));
     faceAt(f, f.b.g, 'v', kv1, 1, k0 + 0.04, k1 - 0.04, 0.062, 0.094, on ? GLOW_WINDOW : WIN_DAY, on ? 1 : 0, 0.003);
-    for (let i = 0; i < 6; i++) f.box(s, k0 + 0.025 + i * 0.05, 0.1, kv1 + 0.032, 0.05, 0.008, 0.06, wc(i % 2 === 0 ? P.red : P.white));
+    f.box(s, kc, 0.1, kv1 + 0.032, k1 - k0, 0.008, 0.06, wc(P.white));
+    detail(f, () => {
+      for (let i = 0; i < 6; i += 2) f.box(s, k0 + 0.025 + i * 0.05, 0.1, kv1 + 0.033, 0.05, 0.009, 0.064, wc(P.red));
+    });
     for (const u of [k0 + 0.005, k1 - 0.005]) f.box(s, u, 0, kv1 + 0.058, 0.008, 0.1, 0.008, wc(P.white));
   }
   // end posts where the walk stops short of a neighbour
