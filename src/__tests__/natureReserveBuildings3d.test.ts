@@ -20,7 +20,7 @@ import { Frame, hash01, localSides, type Lot } from '../render3d/buildings/kit.t
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { isSmokeEmis } from '../render3d/smoke.ts';
 import { WorldState } from '../sim/engine.ts';
-import { STRUCTURE_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
+import { STRUCTURE_DEFS, getFixedMultiTileDims, isMultiTile2x2 } from '../sim/constants.ts';
 import type { StructureType, Tile } from '../types.ts';
 import { COPLANAR_STRICT, coplanarHits } from './helpers/coplanarProbe.ts';
 import { OX, OY, build, resetPatch } from './helpers/render3dProbe.ts';
@@ -57,6 +57,7 @@ interface DirectOpts {
   lit?: number;
   abandoned?: boolean;
   damaged?: boolean;
+  scorched?: boolean;
   lod?: boolean;
   seed?: number;
   tiles?: Tile[][];
@@ -66,17 +67,19 @@ interface DirectOpts {
   water?: boolean[];
 }
 
-function dims(st: StructureType): { w: number; h: number } {
-  return getFixedMultiTileDims(st, 0) ?? { w: 1, h: 1 };
+/** The real footprint the chunk path gives a piece: swapped on odd rotations, and 2x2 for the botanical dome. */
+function dims(st: StructureType, rot = 0): { w: number; h: number } {
+  const r = (rot & 3) as 0 | 1 | 2 | 3;
+  return getFixedMultiTileDims(st, r) ?? (isMultiTile2x2(st) ? { w: 2, h: 2 } : { w: 1, h: 1 });
 }
 
 function directLot(st: StructureType, o: DirectOpts = {}): { lot: Lot; b: Direct } {
   const tiles = o.tiles ?? mkTiles();
   const tx = o.tx ?? 6, ty = o.ty ?? 6;
-  const { w, h } = dims(st);
+  const rot = o.rot ?? 0;
+  const { w, h } = dims(st, rot);
   const mk = (): GeoBatch => (o.lod ? new GeoBatch().enableLod() : new GeoBatch());
   const b: Direct = { s: mk(), e: mk(), g: mk(), m: mk() };
-  const rot = o.rot ?? 0;
   const f = new Frame(b, tx + w / 2, ty + h / 2, 0, rot);
   const none = [false, false, false, false];
   const water = o.water ?? none;
@@ -108,7 +111,7 @@ function directLot(st: StructureType, o: DirectOpts = {}): { lot: Lot; b: Direct
     lit: o.lit ?? 0.7,
     abandoned: !!o.abandoned,
     damaged: !!o.damaged,
-    scorched: false,
+    scorched: !!o.scorched,
     civCol: rgb('#3b82f6'),
     season: 'Summer',
   };
@@ -225,7 +228,7 @@ describe('modular nature reserve 3D models (A2.1)', () => {
     }
   });
 
-  it('emits no degenerate triangles and no coplanar overlaps, inside the footprint, in all rotations', () => {
+  it('emits no downward-facing or coplanar-overlapping triangles and stays inside the real footprint, in all rotations', () => {
     for (const st of RESERVE) {
       for (const rot of ROTS) for (const seed of SEEDS) {
         const { lot, b } = directLot(st, { rot, lod: true, seed });
@@ -237,6 +240,12 @@ describe('modular nature reserve 3D models (A2.1)', () => {
         const farBats: GeoBatch[] = [];
         for (const bat of batchesOf(b)) farBats.push(bat, bat.lodFar!);
         expect(coplanarHits(farBats, COPLANAR_STRICT), `${st} rot ${rot} seed ${seed} far`).toBe(0);
+        // nothing faces down (a reversed quad is invisible from above): catches a flipped winding in any piece
+        for (const bat of bats) {
+          for (let i = 0; i < bat.nor.length; i += 9) {
+            if (bat.nor[i + 1] < -0.5) throw new Error(`${st} rot ${rot} seed ${seed}: down-facing triangle at ${bat.pos[i].toFixed(2)},${bat.pos[i + 1].toFixed(2)},${bat.pos[i + 2].toFixed(2)}`);
+          }
+        }
         const cx = lot.tx + lot.w / 2, cz = lot.ty + lot.h / 2;
         const halfX = lot.w / 2 + 0.02, halfZ = lot.h / 2 + 0.02;
         for (const bat of bats) {
@@ -260,6 +269,7 @@ describe('modular nature reserve 3D models (A2.1)', () => {
         // A lit lot that is abandoned / damaged stays dark too
         expect(realEmis(drawDirect(st, { rot, lit: 0.7, abandoned: true })), `${st} abandoned`).toBe(0);
         expect(realEmis(drawDirect(st, { rot, lit: 0.7, damaged: true })), `${st} damaged`).toBe(0);
+        expect(realEmis(drawDirect(st, { rot, lit: 0.7, scorched: true })), `${st} scorched`).toBe(0);
       }
     }
   });
@@ -296,8 +306,32 @@ describe('modular nature reserve 3D models (A2.1)', () => {
         const n = chunkTris(st, rot);
         expect(n, `${st} rot ${rot}: ${n} tris vs median ${ref}`).toBeGreaterThanOrEqual(ref * 0.75);
         expect(n, `${st} rot ${rot}: ${n} tris vs median ${ref}`).toBeLessThanOrEqual(ref * 1.25);
+        // every lot seed too (roof tint, chimney end and the enclosure's savanna / wetland habitat all vary the count)
+        for (const seed of SEEDS) {
+          const d = drawDirect(st, { rot, seed });
+          const m = batchesOf(d).reduce((acc, bat) => acc + tris(bat), 0);
+          expect(m, `${st} rot ${rot} seed ${seed}: ${m} tris vs median ${ref}`).toBeGreaterThanOrEqual(ref * 0.75);
+          expect(m, `${st} rot ${rot} seed ${seed}: ${m} tris vs median ${ref}`).toBeLessThanOrEqual(ref * 1.25);
+        }
       }
     }
+    // both enclosure habitats are among the seeds checked above
+    const habitats = new Set(SEEDS.map((sd) => directLot('wildlife_enclosure', { seed: sd }).lot.r(31) < 0.5));
+    expect(habitats.size, 'seeds cover savanna and wetland').toBe(2);
+    // an aquarium on a shore adds a seawall but stays inside its budget
+    const shore = batchesOf(drawDirect('coastal_aquarium', { water: [true, false, false, false] })).reduce((acc, bat) => acc + tris(bat), 0);
+    const aquaRef = median(refs.coastal_aquarium.map((r) => chunkTris(r)));
+    expect(shore).toBeLessThanOrEqual(aquaRef * 1.25);
+  });
+
+  it('a four-way trail junction has its own cap (it grows arms and rails but stays light)', () => {
+    const tiles = mkTiles();
+    for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) tiles[6 + dy][6 + dx].structure = 'nature_boardwalk';
+    const cross = batchesOf(drawDirect('nature_boardwalk', { tiles })).reduce((acc, bat) => acc + tris(bat), 0);
+    const lone = batchesOf(drawDirect('nature_boardwalk')).reduce((acc, bat) => acc + tris(bat), 0);
+    expect(cross).toBeGreaterThan(lone);
+    // lone is ~160; the junction (~200) may cost at most a quarter more than the sibling 1x1 median x 1.25 allows
+    expect(cross, `${cross} tris`).toBeLessThanOrEqual(225);
   });
 
   it('chunk path: finite, inside the footprint, glowing only when powered', () => {
@@ -370,6 +404,26 @@ describe('modular nature reserve 3D models (A2.1)', () => {
     expect(aN).toBeGreaterThan(0);
   });
 
+  it('only trail pieces link: houses, roads, libraries and seaport pieces leave a lone trail unchanged', () => {
+    const lone = fingerprint(drawDirect('nature_boardwalk'));
+    const off: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+    const strangers: StructureType[] = ['house', 'road', 'library', 'cargo_quay', 'cargo_seaport', 'zoo', 'park', 'dock'];
+    for (const st of strangers) {
+      const tiles = mkTiles();
+      for (const [dx, dy] of off) tiles[6 + dy][6 + dx].structure = st;
+      expect(fingerprint(drawDirect('nature_boardwalk', { tiles })), `${st} neighbours`).toBe(lone);
+    }
+    // ...and each of the six linkable pieces on one side does change it (arm grows toward it)
+    const linkable: StructureType[] = ['nature_boardwalk', 'reserve_lodge', 'wildlife_enclosure', 'coastal_aquarium', 'botanical_dome', 'observation_tower'];
+    for (const st of linkable) {
+      for (let side = 0; side < 4; side++) {
+        const tiles = mkTiles();
+        tiles[6 + off[side][1]][6 + off[side][0]].structure = st;
+        expect(fingerprint(drawDirect('nature_boardwalk', { tiles })), `${st} on world side ${side}`).not.toBe(lone);
+      }
+    }
+  });
+
   it('the aquarium turns its tide-pool deck to the water when it has a shore', () => {
     const dry = fingerprint(drawDirect('coastal_aquarium', { rot: 0 }));
     const north = fingerprint(drawDirect('coastal_aquarium', { rot: 0, water: [true, false, false, false] }));
@@ -380,12 +434,13 @@ describe('modular nature reserve 3D models (A2.1)', () => {
 
 describe('reserve dome snap-in look (A2.2)', () => {
   const baseDome = LANDMARK_BUILDERS.botanical_dome;
+  /** The dome lot is 2x2 at tiles (6..7, 6..7); neighbours are placed by world tile. */
+  type Nbr = [number, number, StructureType];
 
-  function dome(neighbour: StructureType | null, side = 1): { lot: Lot; b: Direct } {
+  function dome(nbrs: Nbr[], rot = 0): { lot: Lot; b: Direct } {
     const tiles = mkTiles();
-    const off: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-    if (neighbour) tiles[6 + off[side][1]][6 + off[side][0]].structure = neighbour;
-    return directLot('botanical_dome', { tiles, rot: 0 });
+    for (const [x, y, st] of nbrs) tiles[y][x].structure = st;
+    return directLot('botanical_dome', { tiles, rot });
   }
 
   function extent(d: Direct): { x0: number; x1: number; z0: number; z1: number; n: number } {
@@ -402,72 +457,126 @@ describe('reserve dome snap-in look (A2.2)', () => {
     return { x0, x1, z0, z1, n };
   }
 
-  it('a botanical_dome adjacent to a reserve_lodge uses the snap variant (boardwalk stub on the shared edge, still the same footprint)', () => {
-    // alone: no variant
-    const alone = dome(null);
-    expect(reserveDomeVariant(alone.lot)).toBeNull();
-    // next to something that is not part of a reserve: still no variant
-    const hall = dome('library');
-    expect(reserveDomeVariant(hall.lot)).toBeNull();
+  /** World (x, z) of every vertex the snap variant drew after the stock dome (the stub decks, rails and posts). */
+  function stubVertices(nbrs: Nbr[], rot = 0): [number, number][] {
+    const plain = dome([], rot);
+    baseDome(plain.lot);
+    const snapped = dome(nbrs, rot);
+    const variant = reserveDomeVariant(snapped.lot);
+    expect(variant).not.toBeNull();
+    variant!(snapped.lot);
+    // the variant draws the stock dome first, then the stubs, and the stubs only go to the solid batch
+    const from = plain.b.s.pos.length;
+    const out: [number, number][] = [];
+    for (let i = from; i < snapped.b.s.pos.length; i += 3) out.push([snapped.b.s.pos[i], snapped.b.s.pos[i + 2]]);
+    for (const k of ['e', 'g', 'm'] as const) expect(snapped.b[k].pos.length, `stub adds nothing to ${k}`).toBe(plain.b[k].pos.length);
+    return out;
+  }
 
-    // next to a lodge on the +X side
-    const { lot, b } = dome('reserve_lodge', 1);
+  const span = (vs: [number, number][], axis: 0 | 1): [number, number] => [Math.min(...vs.map((v) => v[axis])), Math.max(...vs.map((v) => v[axis]))];
+  const STUB_TRIS = 50; // deck 10 + 2 rails 20 + 2 posts 20
+
+  it('a botanical_dome adjacent to a reserve_lodge uses the snap variant (boardwalk stub on the shared edge, still the same footprint)', () => {
+    expect(dims('botanical_dome')).toEqual({ w: 2, h: 2 }); // the real footprint, not 1x1
+    // alone, or beside something that is not part of a reserve: no variant
+    expect(reserveDomeVariant(dome([]).lot)).toBeNull();
+    expect(reserveDomeVariant(dome([[8, 6, 'library'], [8, 7, 'house'], [6, 8, 'road']]).lot)).toBeNull();
+
+    // a lodge on the +X side touching the dome's upper edge tile (8, 6) only
+    const nbrs: Nbr[] = [[8, 6, 'reserve_lodge'], [9, 6, 'reserve_lodge']];
+    const { lot, b } = dome(nbrs);
     const variant = reserveDomeVariant(lot);
     expect(variant).not.toBeNull();
     variant!(lot);
     const snapped = extent(b);
-
-    // the plain dome on the same lot
-    const plain = dome(null);
+    const plain = dome([]);
     baseDome(plain.lot);
     const base = extent(plain.b);
 
-    // same footprint: the stub never leaves the dome's own tile
-    expect(snapped.x0).toBeGreaterThanOrEqual(6 - 0.02);
-    // (the plain dome itself pokes a hair past its tile, so the stub is held to the dome's own extent as well)
-    expect(snapped.x1).toBeLessThanOrEqual(Math.max(7 + 0.02, base.x1) + 1e-6);
-    expect(snapped.z0).toBeGreaterThanOrEqual(Math.min(6 - 0.02, base.z0) - 1e-6);
-    expect(snapped.z1).toBeLessThanOrEqual(Math.max(7 + 0.02, base.z1) + 1e-6);
+    // same footprint: nothing leaves the dome's own 2x2 (the stock dome itself pokes a hair past it)
     expect(snapped.x0).toBeGreaterThanOrEqual(Math.min(6 - 0.02, base.x0) - 1e-6);
-    expect(snapped.x0).toBeLessThanOrEqual(base.x0 + 1e-6);
-    // extra geometry: the boardwalk stub
-    expect(snapped.n).toBeGreaterThan(base.n);
-    // and it sits on the shared (+X) edge: the stub reaches the east tile edge
-    let stubReach = 0;
-    for (const bat of [b.s]) {
-      for (let i = 0; i < bat.pos.length; i += 3) {
-        if (bat.pos[i + 1] < 0.12 && Math.abs(bat.pos[i + 2] - 6.5) < 0.15) stubReach = Math.max(stubReach, bat.pos[i]);
-      }
-    }
-    expect(stubReach).toBeGreaterThan(6.95);
+    expect(snapped.x1).toBeLessThanOrEqual(Math.max(8 + 0.02, base.x1) + 1e-6);
+    expect(snapped.z0).toBeGreaterThanOrEqual(Math.min(6 - 0.02, base.z0) - 1e-6);
+    expect(snapped.z1).toBeLessThanOrEqual(Math.max(8 + 0.02, base.z1) + 1e-6);
+    // exactly one stub, on the shared edge
+    expect(snapped.n - base.n).toBe(STUB_TRIS);
+    const stub = stubVertices(nbrs);
+    const [x0, x1] = span(stub, 0);
+    expect(x1, 'stub reaches the shared (east) edge').toBeGreaterThan(7.95);
+    expect(x1).toBeLessThanOrEqual(8 + 1e-6);
+    expect(x0, 'stub is short').toBeGreaterThan(7.7);
     // deterministic and finite
-    const again = dome('reserve_lodge', 1);
+    const again = dome(nbrs);
     reserveDomeVariant(again.lot)!(again.lot);
     expect(fingerprint(again.b)).toBe(fingerprint(b));
     for (const bat of batchesOf(b)) for (const x of bat.pos) expect(Number.isFinite(x)).toBe(true);
   });
 
-  it('snaps on whichever side the reserve piece sits, and for every reserve piece type', () => {
-    for (const side of [0, 1, 2, 3]) {
-      for (const st of RESERVE) {
-        const d = dome(st, side);
-        expect(reserveDomeVariant(d.lot), `${st} side ${side}`).not.toBeNull();
-      }
+  it('puts one stub per touching edge tile, centred on that tile, in every rotation', () => {
+    for (const rot of ROTS) {
+      // lodge touching only the upper east edge tile (8, 6): stub centred on z = 6.5
+      const one = stubVertices([[8, 6, 'reserve_lodge']], rot);
+      expect(one.length, `rot ${rot}: one stub`).toBe(STUB_TRIS * 3);
+      const [z0, z1] = span(one, 1);
+      expect((z0 + z1) / 2, `rot ${rot} one tile: centre`).toBeCloseTo(6.5, 3);
+      expect(z1 - z0, `rot ${rot} one tile: narrow`).toBeLessThan(0.25);
+      expect(span(one, 0)[1], `rot ${rot}`).toBeGreaterThan(7.95);
+
+      // the lower east tile (8, 7) instead: centred on z = 7.5
+      const low = stubVertices([[8, 7, 'nature_boardwalk']], rot);
+      const [lz0, lz1] = span(low, 1);
+      expect((lz0 + lz1) / 2, `rot ${rot} lower tile: centre`).toBeCloseTo(7.5, 3);
+
+      // both east edge tiles: two stubs at z = 6.5 and 7.5, nothing in the gap between them
+      const both = stubVertices([[8, 6, 'reserve_lodge'], [8, 7, 'reserve_lodge']], rot);
+      expect(both.length, `rot ${rot} both tiles: two stubs`).toBe(one.length * 2);
+      const [bz0, bz1] = span(both, 1);
+      expect((bz0 + bz1) / 2, `rot ${rot} both tiles: centre`).toBeCloseTo(7, 3);
+      expect(both.some(([, z]) => z > 6.63 && z < 7.37), `rot ${rot} both tiles: gap between stubs`).toBe(false);
+      expect(both.some(([, z]) => z > 6.4 && z < 6.6)).toBe(true);
+      expect(both.some(([, z]) => z > 7.4 && z < 7.6)).toBe(true);
+
+      // two different sides: east edge tile (8, 6) and north (-Z) edge tile (7, 5)
+      const two = stubVertices([[8, 6, 'reserve_lodge'], [7, 5, 'wildlife_enclosure']], rot);
+      expect(two.length, `rot ${rot} two sides`).toBe(one.length * 2);
+      const east = two.filter(([x]) => x > 7.7);
+      const north = two.filter(([, z]) => z < 6.3);
+      expect(east.length, `rot ${rot} east stub`).toBe(one.length);
+      expect(north.length, `rot ${rot} north stub`).toBe(one.length);
+      const [nx0, nx1] = span(north, 0);
+      expect((nx0 + nx1) / 2, `rot ${rot} north stub centred on tile x 7.5`).toBeCloseTo(7.5, 3);
+      expect(span(north, 1)[0], `rot ${rot} north stub reaches the north edge`).toBeLessThan(6.05);
     }
-    // different sides give different stubs
-    const prints = [0, 1, 2, 3].map((side) => {
-      const d = dome('reserve_lodge', side);
+  });
+
+  it('snaps on every side of the real 2x2 and for every reserve piece type, with different stubs per side', () => {
+    const sideTile: [number, number][] = [[6, 8], [8, 6], [6, 5], [5, 6]]; // +Z, +X, -Z, -X world sides
+    for (const [x, y] of sideTile) {
+      for (const st of RESERVE) expect(reserveDomeVariant(dome([[x, y, st]]).lot), `${st} at ${x},${y}`).not.toBeNull();
+    }
+    const prints = sideTile.map(([x, y]) => {
+      const d = dome([[x, y, 'reserve_lodge']]);
       reserveDomeVariant(d.lot)!(d.lot);
       return fingerprint(d.b);
     });
     expect(new Set(prints).size).toBe(4);
   });
 
-  it('the snap variant stays dark when the lot is unpowered', () => {
-    const d = dome('reserve_lodge', 1);
-    d.lot.lit = 0;
-    reserveDomeVariant(d.lot)!(d.lot);
-    expect(realEmis(d.b)).toBe(0);
+  it('the snap variant adds no glow of its own: dark when unpowered or abandoned, and no brighter than the stock dome when scorched', () => {
+    for (const mode of ['unlit', 'abandoned', 'scorched'] as const) {
+      const d = dome([[8, 6, 'reserve_lodge']]);
+      const plain = dome([]);
+      for (const l of [d.lot, plain.lot]) {
+        if (mode === 'unlit') l.lit = 0;
+        if (mode === 'abandoned') l.abandoned = true;
+        if (mode === 'scorched') l.scorched = true;
+      }
+      reserveDomeVariant(d.lot)!(d.lot);
+      baseDome(plain.lot);
+      // (the stock dome shows fire glow on a scorched lot; the stub must not add to it)
+      expect(realEmis(d.b), mode).toBe(realEmis(plain.b));
+      if (mode !== 'scorched') expect(realEmis(d.b), mode).toBe(0);
+    }
   });
 });
 

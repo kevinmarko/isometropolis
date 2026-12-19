@@ -447,14 +447,48 @@ export const NATURE_RESERVE_BUILDERS: Record<NatureReserveStructureType, (lot: L
 /* ------------------------------------------------------------------------------------------ */
 /* botanical_dome snap-in look                                                                 */
 /* ------------------------------------------------------------------------------------------ */
+/** One snap point: a reserve-piece tile touching the dome edge, as a local direction plus the tile centre's position along that edge. */
+interface SnapPoint {
+  /** Local outward direction: du/dv is (0,1)=+v, (1,0)=+u, (0,-1)=-v, (-1,0)=-u. */
+  du: number;
+  dv: number;
+  /** Local coordinate of the touching tile's centre along the edge (v for u-facing edges, u for v-facing edges). */
+  along: number;
+}
+
+/** Every reserve-piece tile that touches the lot's footprint edge (one entry per touching tile). */
+function snapPoints(lot: Lot): SnapPoint[] {
+  const { f, tiles, tx, ty, w, h } = lot;
+  const cx = tx + w / 2, cz = ty + h / 2;
+  const out: SnapPoint[] = [];
+  const consider = (x: number, y: number): void => {
+    const t = tiles[y]?.[x];
+    if (!t || !RESERVE_PIECES.has(t.structure)) return;
+    // the neighbour tile centre in the lot's local frame (u along U, v along V)
+    const dx = x + 0.5 - cx, dz = y + 0.5 - cz;
+    const lu = dx * f.Ux + dz * f.Uz, lv = dx * f.Vx + dz * f.Vz;
+    if (Math.abs(lu) > Math.abs(lv)) out.push({ du: Math.sign(lu), dv: 0, along: lv });
+    else out.push({ du: 0, dv: Math.sign(lv), along: lu });
+  };
+  for (let i = 0; i < w; i++) {
+    consider(tx + i, ty + h);
+    consider(tx + i, ty - 1);
+  }
+  for (let j = 0; j < h; j++) {
+    consider(tx + w, ty + j);
+    consider(tx - 1, ty + j);
+  }
+  return out;
+}
+
 /**
- * The botanical dome beside a reserve piece: the usual dome plus a short timber boardwalk stub on each shared edge,
- * so the trail visibly runs into the dome. Same footprint. Returns null when no reserve piece touches the dome, so
- * the registry keeps its normal dome design. (The lead hooks this into the registry's `botanical_dome` case.)
+ * The botanical dome beside a reserve piece: the usual dome plus a short timber boardwalk stub for every dome-edge
+ * tile a reserve piece touches, centred on that tile so it meets the neighbouring trail arm head-on. Same footprint.
+ * Returns null when no reserve piece touches the dome, so the registry keeps its normal dome design. (The lead hooks
+ * this into the registry's `botanical_dome` case.)
  */
 export function reserveDomeVariant(lot: Lot): ((lot: Lot) => void) | null {
-  const sides = neighborLocalSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, lot.f.rot, (t) => RESERVE_PIECES.has(t.structure));
-  if (!sides.some(Boolean)) return null;
+  if (snapPoints(lot).length === 0) return null;
   return (l: Lot): void => {
     LANDMARK_BUILDERS.botanical_dome(l);
     const { f, hu, hv, s, wc } = ctxOf(l);
@@ -462,17 +496,15 @@ export function reserveDomeVariant(lot: Lot): ((lot: Lot) => void) | null {
     const deckY = 0.012, deckH = 0.016;
     const deck = wc(mix(TIMBER, TIMBER_LIGHT, 0.4));
     const rail = wc(TIMBER_DARK);
-    // local sides: 0=+v, 1=+u, 2=-v, 3=-u
-    const dirs: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-    for (let k = 0; k < 4; k++) {
-      if (!sides[k]) continue;
-      const [du, dv] = dirs[k];
+    for (const { du, dv, along } of snapPoints(l)) {
       const edge = du !== 0 ? hu : hv;
-      const cu = du * (edge - stubLen / 2), cv = dv * (edge - stubLen / 2);
+      const out = edge - stubLen / 2;
+      const cu = du !== 0 ? du * out : along;
+      const cv = dv !== 0 ? dv * out : along;
       f.box(s, cu, deckY, cv, du !== 0 ? stubLen : halfW * 2, deckH, dv !== 0 ? stubLen : halfW * 2, wc(TIMBER_DARK), { top: deck });
       for (const side of [-1, 1]) {
-        const ru = du !== 0 ? cu : side * (halfW - 0.006);
-        const rv = dv !== 0 ? cv : side * (halfW - 0.006);
+        const ru = du !== 0 ? cu : cu + side * (halfW - 0.006);
+        const rv = dv !== 0 ? cv : cv + side * (halfW - 0.006);
         f.box(s, ru, deckY + deckH + 0.03, rv, du !== 0 ? stubLen : 0.012, 0.012, dv !== 0 ? stubLen : 0.012, rail);
         const pu = du !== 0 ? cu + du * (stubLen / 2 - 0.01) : ru;
         const pv = dv !== 0 ? cv + dv * (stubLen / 2 - 0.01) : rv;
