@@ -21,7 +21,7 @@ import { TOURISM_TRANSPORT_BUILDERS, TourismTransportStructureType } from './tou
 import { AVIATION_BUILDERS, type AviationStructureType } from './aviationBuildings.ts';
 // [/feat-aviation]
 import { SEAPORT_BUILDERS, type SeaportStructureType } from './seaportBuildings.ts';
-import { NATURE_RESERVE_BUILDERS, type NatureReserveStructureType } from './natureReserveBuildings.ts';
+import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
@@ -265,7 +265,8 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     case 'opera_house':
       return thin(lot, customRng, v2, 0.5, 803) ? buildBeauxArtsOpera : null;
     case 'botanical_dome':
-      return lot.era >= 4 && thin(lot, customRng, v2, 0.5, 804) ? buildBiomeDomes : null;
+      // [feat-living-waterfronts] a dome touching a reserve trail/lodge/enclosure gets boardwalk stubs that meet the trail
+      return reserveDomeVariant(lot) ?? (lot.era >= 4 && thin(lot, customRng, v2, 0.5, 804) ? buildBiomeDomes : null);
     case 'mayors_manor':
       return thin(lot, customRng, v2, 0.5, 805) ? buildTudorManor : null;
     case 'metro_station':
