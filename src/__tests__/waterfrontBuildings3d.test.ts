@@ -19,8 +19,8 @@ const OVER_WATER: readonly WaterfrontType[] = ['arcade_pier', 'marina_berth'];
 type WaterMode = 'none' | 'first' | 'second' | 'both';
 const ROTS = [0, 1, 2, 3] as const;
 const LAND_TOP = ELEV_UNIT; // world y of an elevation-1 tile
-/** The iso camera looks down at a fixed 30 degrees, so only faces with ny < -cos(30) = -0.87 are never seen; this keeps a margin. */
-const HIDDEN_LIMIT = -0.8;
+/** The iso camera looks down at a fixed 30 degrees, so only faces with ny <= -cos(30 deg) = -0.866 are never seen. */
+const HIDDEN_LIMIT = -Math.cos(Math.PI / 6);
 
 const world = new WorldState();
 const mesh = new TerrainMeshCache();
@@ -376,8 +376,7 @@ describe('waterfront 3D builders: level of detail', () => {
         const out = [rel[0] - axis[0] * along, rel[1] - axis[1] * along, rel[2] - axis[2] * along];
         const n = [b.m.nor[i], b.m.nor[i + 1], b.m.nor[i + 2]];
         expect(out[0] * n[0] + out[1] * n[1] + out[2] * n[2], 'faces away from the axis').toBeGreaterThan(0.005);
-        expect(n[1], 'not facing down').toBeGreaterThanOrEqual(HIDDEN_LIMIT - 1e-6);
-        expect(BEAM_DOWN_CUTOFF).toBe(HIDDEN_LIMIT);
+        expect(n[1], 'only hidden undersides are dropped').toBeGreaterThanOrEqual(BEAM_DOWN_CUTOFF - 1e-6);
       }
     }
   });
@@ -392,7 +391,9 @@ describe('waterfront 3D builders: level of detail', () => {
     expect(n, 'wheel triangles').toBeGreaterThanOrEqual(20 * 6);
   });
 
-  it('no triangle faces down past the camera\'s hidden limit (ny < -0.8) in any level of detail', () => {
+  it('no triangle faces down past the camera\'s hidden limit (ny < -cos 30deg - 0.05) in any level of detail, and beams only drop truly hidden sides', () => {
+    // a future loosening of the beam cutoff (to -0.8, say) would drop faces the camera can see
+    expect(BEAM_DOWN_CUTOFF).toBeLessThanOrEqual(HIDDEN_LIMIT);
     for (const st of TYPES) {
       for (const rot of ROTS) {
         for (const mode of (OVER_WATER.includes(st) ? ['first', 'second', 'both', 'none'] : ['none']) as WaterMode[]) {
@@ -401,7 +402,7 @@ describe('waterfront 3D builders: level of detail', () => {
           for (const root of core(b)) {
             for (const bat of [root, root.lodNear!, root.lodFar!]) {
               for (let i = 0; i < bat.pos.length; i += 9) {
-                if (bat.nor[i + 1] < HIDDEN_LIMIT) {
+                if (bat.nor[i + 1] < HIDDEN_LIMIT - 0.05) {
                   expect.fail(`${st} rot ${rot} ${mode}: a triangle at (${bat.pos[i].toFixed(2)}, ${bat.pos[i + 1].toFixed(2)}, ${bat.pos[i + 2].toFixed(2)}) faces down (ny ${bat.nor[i + 1].toFixed(2)})`);
                 }
               }

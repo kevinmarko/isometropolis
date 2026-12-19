@@ -93,11 +93,11 @@ function oquad(f: Frame, bat: GeoBatch, a: V3, b: V3, c: V3, d: V3, out: V3, col
 
 /**
  * A bar side whose outward normal has ny below this is not drawn. The iso camera looks down at a fixed 30 degrees
- * (isoCamera.ts), so a face is back-facing from every rotation only when ny < -cos(30) = -0.87; anything flatter can
- * be seen from some angle, and chunk materials are FrontSide, so dropping it would leave a see-through sliver on a
- * sloping bar. -0.8 keeps a margin under that limit.
+ * (isoCamera.ts), so a face is back-facing from every rotation only when ny <= -cos(30 deg) = -0.866. Anything flatter
+ * can be seen from some angle, and chunk materials are FrontSide, so dropping it would leave a see-through sliver on
+ * a sloping bar. -0.9 sits below that limit, so only truly hidden faces are dropped.
  */
-export const BEAM_DOWN_CUTOFF = -0.8;
+export const BEAM_DOWN_CUTOFF = -0.9;
 
 /**
  * Square-section bar between two points (open ends): wheel rims, spokes, coaster rail, ropes, braces. Up to 8
