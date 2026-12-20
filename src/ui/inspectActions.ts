@@ -22,9 +22,16 @@ export interface InspectActionsInput {
   upgradeAction?: string;
   /** The inspector's own upgrade button text; emoji are stripped. */
   upgradeLabel?: string;
+  /** Whether the tile has a building. When false, Demolish is left out; when undefined it is shown. */
+  hasStructure?: boolean;
 }
 
 const DEMOLISH_TITLE = 'Pick the Clear tool to remove this building';
+
+/** The inspector's upgrade button text as plain words: coin and stone icons become units, other emoji go. */
+export function upgradeLabelText(raw: string): string {
+  return stripEmoji(raw.replace(/🪙/g, ' gold').replace(/🪨/g, ' stone').replace(/\s+/g, ' '));
+}
 
 export function inspectActionsFor(i: InspectActionsInput): InspectAction[] {
   const fixAttrs: Record<string, string> = {
@@ -33,15 +40,19 @@ export function inspectActionsFor(i: InspectActionsInput): InspectAction[] {
     'data-tile-y': String(i.tile.y),
   };
   if (i.smartRoadStyle) fixAttrs['data-smart-road-style'] = i.smartRoadStyle;
-  const actions: InspectAction[] = [{ kind: 'fix', label: stripEmoji(i.smartLabel) || 'Fix', attrs: fixAttrs }];
+  const actions: InspectAction[] = [];
+  // Nothing to fix when the recommendation is just to look at the tile.
+  if (i.smartTool !== 'inspect') actions.push({ kind: 'fix', label: stripEmoji(i.smartLabel) || 'Fix', attrs: fixAttrs });
   if (i.upgradeAction) {
     actions.push({
       kind: 'upgrade',
-      label: stripEmoji(i.upgradeLabel ?? '') || 'Upgrade',
+      label: upgradeLabelText(i.upgradeLabel ?? '') || 'Upgrade',
       attrs: { 'data-forward-action': i.upgradeAction },
     });
   }
-  actions.push({ kind: 'demolish', label: 'Demolish', attrs: { 'data-smart-tool': 'smite_clear' } });
+  if (i.hasStructure !== false) {
+    actions.push({ kind: 'demolish', label: 'Demolish', attrs: { 'data-smart-tool': 'smite_clear' } });
+  }
   return actions;
 }
 

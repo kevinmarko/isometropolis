@@ -389,12 +389,6 @@
   text-transform: uppercase;
   color: #cbd5e1;
 }
-.layer-says {
-  margin: var(--pn-space-2) 0 0;
-  font-size: var(--pn-text-sm);
-  line-height: 1.4;
-  color: #e2e8f0;
-}
 
 /* The Services layer's one-click fix; the slot is empty (and takes no room) until there is a weakest area. */
 #layers-fix-slot:empty { display: none; }

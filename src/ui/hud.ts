@@ -410,7 +410,6 @@ export class HudView {
   private legendHigh = document.getElementById('legend-high')!;
   private legendTitle = document.getElementById('overlay-legend-title');
   private legendNote = document.getElementById('overlay-legend-note');
-  private layerSays = document.getElementById('layer-says');
   private layersFixSlot = document.getElementById('layers-fix-slot');
   private activeOverlay: OverlayMode = 'none';
   private lastProblemGroups: ProblemGroups | undefined;
@@ -1198,10 +1197,6 @@ export class HudView {
     if (this.utilityLayerPicker) this.utilityLayerPicker.hidden = mode !== 'utilities';
     if (this.trafficLensSlot) this.trafficLensSlot.hidden = !showsTrafficTools(mode);
     const copy = mode === 'none' ? undefined : OVERLAY_COPY[mode];
-    if (this.layerSays) {
-      this.layerSays.textContent = copy ? copy.says : '';
-      this.layerSays.hidden = !copy;
-    }
     if (this.legendTitle) this.legendTitle.textContent = copy ? copy.label : '';
     if (this.legendNote) this.legendNote.textContent = copy ? copy.says : '';
     const def = OVERLAY_DEFS.find((d) => d.id === mode);
@@ -3219,6 +3214,7 @@ export class HudView {
           smartTool: smartRec.tool,
           smartLabel: smartRec.label,
           smartRoadStyle: smartRec.roadStyle,
+          hasStructure: tile.structure !== 'none',
           upgradeAction: upgradeMatch?.[1],
           upgradeLabel: upgradeMatch
             ? upgradeMatch[2]

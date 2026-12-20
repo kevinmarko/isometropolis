@@ -58,7 +58,7 @@ describe('overlay groups', () => {
     expect(tb).toContain('role="group"');
   });
 
-  it('puts the legend on the map with a title and note, and the says line in the Layers pane', () => {
+  it('puts the legend on the map with a title and note, and the says line only there', () => {
     const mapStart = html.indexOf('<main class="viewport-wrap">');
     const mapEnd = html.indexOf('</main>', mapStart);
     const map = html.slice(mapStart, mapEnd);
@@ -66,7 +66,7 @@ describe('overlay groups', () => {
     expect(map).toContain('id="overlay-legend-title"');
     expect(map).toContain('id="overlay-legend-note"');
     expect(html.match(/id="overlay-legend"/g)?.length).toBe(1);
-    expect(html).toContain('id="layer-says"');
+    expect(html).not.toContain('id="layer-says"');
   });
 
   it('stacks the groups with an id-scoped rule that style.css cannot override', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inspectActionsFor, renderInspectActionsHtml } from '../ui/inspectActions.ts';
+import { inspectActionsFor, renderInspectActionsHtml, upgradeLabelText } from '../ui/inspectActions.ts';
 
 const base = { tile: { x: 12, y: 34 }, smartTool: 'zone_res' as const, smartLabel: '🚧 Build a road' };
 
@@ -29,11 +29,11 @@ describe('inspectActionsFor', () => {
       (a) => a.kind === 'upgrade'
     )!;
     expect(up.attrs['data-forward-action']).toBe('upgrade-service');
-    expect(up.label).toBe('Upgrade to Lv 2 · 40');
+    expect(up.label).toBe('Upgrade to Lv 2 · 40 gold');
   });
 
   it('Upgrade falls back to "Upgrade" when the label is empty or missing', () => {
-    const a = inspectActionsFor({ ...base, upgradeAction: 'upgrade-service', upgradeLabel: '⬆ 🪙' }).find((x) => x.kind === 'upgrade')!;
+    const a = inspectActionsFor({ ...base, upgradeAction: 'upgrade-service', upgradeLabel: '⬆ ' }).find((x) => x.kind === 'upgrade')!;
     expect(a.label).toBe('Upgrade');
     const b = inspectActionsFor({ ...base, upgradeAction: 'upgrade-service' }).find((x) => x.kind === 'upgrade')!;
     expect(b.label).toBe('Upgrade');
@@ -74,5 +74,32 @@ describe('renderInspectActionsHtml', () => {
 
   it('renders nothing for no actions', () => {
     expect(renderInspectActionsHtml([])).toBe('');
+  });
+});
+
+describe('healthy and empty tiles', () => {
+  it('has no Fix when the recommendation is just to inspect', () => {
+    const kinds = inspectActionsFor({ ...base, smartTool: 'inspect', smartLabel: 'Lot Healthy' }).map((a) => a.kind);
+    expect(kinds).toEqual(['demolish']);
+  });
+
+  it('keeps the unit on upgrade costs', () => {
+    expect(upgradeLabelText('⬆ Upgrade to Lv 4 · 153🪙')).toBe('Upgrade to Lv 4 · 153 gold');
+    expect(upgradeLabelText('⬆ Road Lv 2 · 40🪙 12🪨')).toBe('Road Lv 2 · 40 gold 12 stone');
+    const up = inspectActionsFor({ ...base, upgradeAction: 'upgrade-service', upgradeLabel: '⬆ Upgrade to Lv 4 · 153🪙' }).find(
+      (a) => a.kind === 'upgrade'
+    )!;
+    expect(up.label).toBe('Upgrade to Lv 4 · 153 gold');
+  });
+
+  it('omits Demolish on bare ground only when told so', () => {
+    expect(inspectActionsFor({ ...base, hasStructure: false }).map((a) => a.kind)).toEqual(['fix']);
+    expect(inspectActionsFor({ ...base, hasStructure: true }).map((a) => a.kind)).toEqual(['fix', 'demolish']);
+  });
+
+  it('renders no group for no actions', () => {
+    const none = inspectActionsFor({ ...base, smartTool: 'inspect', hasStructure: false });
+    expect(none).toEqual([]);
+    expect(renderInspectActionsHtml(none)).toBe('');
   });
 });
