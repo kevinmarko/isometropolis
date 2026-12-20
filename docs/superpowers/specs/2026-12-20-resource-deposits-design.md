@@ -1,0 +1,195 @@
+# Resource deposits: coal first, then oil, fishing and hunting (design)
+
+Status: draft for approval. Date: 2026-12-20. Size: a project, built in three phases. Phase 1 is specified in full here.
+Phases 2 and 3 are outlined and each gets its own short addendum before any code is written.
+
+## Intent and why
+
+Today a city's resources are four numbers (food, wood, stone, gold) and four map deposits (berries, timber, stone, gold ore).
+The Coal Power Plant burns nothing, harbors "launch ships for fish" but no fish exist, and the ambient deer give nothing.
+The player wants a richer resource economy: fuels (coal, oil), mining that depends on real deposits, and living
+resources (fish, animals). Resources should be something the player finds on the map, extracts, stockpiles and has to
+manage, not just numbers that rise.
+
+## Decisions the user made
+
+- **Storage approach A:** deposits live on the tile, as `ResourceNode` values with `resourceAmount`, extending what
+  exists. (Rejected: a separate deposit list, B; and a mix, C. See Approaches.)
+- **Every mine needs a deposit:** the player's mines are restricted to deposits, the same way the AI's already are. This
+  covers the existing Stone & Ore Mine and the new Coal Mine.
+
+## Goals
+
+1. New deposit kinds on the map: coal and oil (finite, land), fish (renewable, water). Coal in Phase 1.
+2. A coal stockpile shown in the top bar with a per-tick rate, like wood.
+3. A Coal Mine that can only be built on a coal seam, and that draws the seam down until it is exhausted.
+4. The Coal Power Plant burns coal. No coal means reduced or no output, shown through the existing power-grid
+   warnings (brownouts), not a new warning system.
+5. Mines (existing and new) can only be placed on a real deposit, with a plain message saying what to build on.
+6. Old saves load and play exactly as before.
+
+## Non-goals
+
+- No per-material freight routing. The supply-chain routing stays blind to which raw material a mine makes. (The
+  business-ecosystem matching layer picks up new commodities cheaply, but coal is not added to it in Phase 1.)
+- No new stockpile for fish or game. They feed food.
+- No retroactive coal in existing saves. Old cities keep their tiles; they get no coal seams.
+- No changes to mines that are already built.
+- No AI dependence on coal in Phase 1.
+
+## Anti-goals (a failure even if it technically works)
+
+- An existing city blacks out or loses its mines on load.
+- The screen gets busier. No new floating or ambient effects. Rendering stays vertex-coloured and merged: no per-object
+  meshes for deposits, mines or animals.
+- Existing preset maps at their existing seeds change terrain, existing deposits or random sequence.
+
+## Constraints (verified in the code)
+
+- **Saves.** Deposit kinds are a 4-bit index in the packed tile record (`PACKED_RESOURCES`, engine.ts ~560): 16 slots,
+  5 used. Append only; never reorder. Structure types likewise append to `PACKED_STRUCTURES` (engine.ts ~596). No
+  `ERA_SCHEMA_REVISION` bump is needed for appended enum values. A new civ field restores through an explicit
+  sanitised default (the `gridStorageMwh` pattern in the restore block). Use the `add-save-field` skill.
+- **Pinned map output.** `mapPresets.test.ts` fingerprints terrain, `resourceNode` and `resourceAmount` for the original
+  presets and seeds. New deposits must be placed in a separate pass keyed on `hash2D(x, y, seed + K)` (mapGen.ts
+  ~514-553 style), never by adding `rng()` calls inside the tile loop (that shifts everything after it). Added coal
+  nodes will change the fingerprint of those presets; the terrain and existing-deposit parts of the pin must stay
+  identical and any re-pin must be deliberate and noted in the PR.
+- **Many deposit clearing sites.** About 40 places set `resourceNode = 'none'` (terraform, roads, bulldoze, water
+  conversion). Several are "stone or gold only" filters: terraformBrushes.ts ~211/226, mapPresetLayouts.ts ~926,
+  `getTileCommodityKinds` (supplyChain.ts ~247, businessEcosystem.ts ~233, and a copy in the test oracle). Each must be
+  checked so coal is neither wrongly kept nor wrongly cleared.
+- **Costs.** Wood, stone and gold costs are read in about 20 files. Do not add a `coalCost` to every structure
+  definition. Phase 1 needs no coal cost at all.
+- **Crisis toggles.** Anything that can hurt the player (a coal shortage) goes through the existing `powerGrid` crisis
+  toggle (`isCrisisEnabled`). With the toggle off, coal is free and never causes a brownout.
+- **Tests.** New structure types require updates to tests that count every structure type
+  (`render3d_e2e_matrix.test.ts`, `graphicsMeshAndCache.test.ts`, others). Bump counts, never loosen. New sim logic
+  gets a test; any file over about 8 s goes in `HEAVY_TESTS`.
+- **Unused code is an error** (`noUnusedLocals`), and `Record<CommodityKind, ...>` style maps make `tsc` the guard.
+
+## Approaches considered
+
+- **A. Deposits on the tile (chosen).** Add kinds to `ResourceNode`. Reuses harvesting, depletion, saving and the 2D
+  resources overlay. Cost: audit the clearing sites; place new deposits in a separate generation pass.
+- **B. A separate deposit list on the world.** Cannot disturb tile code or pinned maps and can carry richer data, but it
+  duplicates the tile concept, needs its own save field, and bulldoze/terraform and both map overlays would need to
+  know about it.
+- **C. A mix: tile deposits for coal and oil, a separate regrowth system for fish and game.** Two systems to maintain.
+  Not needed: fish stock fits a tile's `resourceAmount` (tracked only for fished tiles), and herds can reuse the
+  existing deer units.
+
+## Phase 1: coal (my calls unless marked)
+
+### Data
+- `ResourceNode` gains `'coal'`, appended at packed index 5. `UnitAgent.carryType` is not changed (no villager carries
+  coal; see Extraction).
+- `Civilization` gains `coal?: number`. **Undefined means a legacy city: coal power stays free.** New games start with a
+  small stock (tuning left to the builder). Restore sanitises it (`finite`, `>= 0`) and leaves undefined as undefined.
+- `StructureType` gains `'coal_mine'`, appended to `PACKED_STRUCTURES`.
+
+### Map generation
+- A separate coal pass after the normal tile loop: coal goes on hills, mountain flanks and scorched rock that have no
+  other deposit and are not water. Density scales with the Resource Richness setting (`resourceShift`) so the studio's
+  rich-beats-scarce test keeps holding.
+- Each capital gets at least one coal seam within the same reach as the guaranteed gold, stone and timber (mapGen.ts
+  ~382-398).
+- Presets that build from layout (`getPresetLayout`, `finalizePresetMap`) get the same pass after finalisation, so
+  water conversion cannot wipe it.
+- Map-stat pills and the studio count coal (extend `MapStats` per kind).
+
+### Placement rule (all mines)
+**Fact found while checking this design:** the player already cannot place a Stone & Ore Mine just anywhere. The only
+route is the Mill / Mine decree (`civ_industry`, engine.ts ~5753), which builds a mine on a hill, scorched rock, or a
+stone or gold-ore node, and builds a Lumber Mill everywhere else. Zone growth for AI civs uses the same rule
+(civAi.ts ~1039, ~3166). So "restrict all mines to deposits" is only a real change if the rule gets stricter.
+**Open, waiting on the user (see "Open question"):** whether a bare hill or scorched rock still counts.
+- **Coal Mine:** needs a coal seam under its footprint. This is new, and certain.
+- **Coal seams are protected from the Mill / Mine decree.** On a coal seam the decree refuses with a message pointing to
+  the Coal Mine decree. Otherwise a hill seam would be built over by a Stone & Ore Mine, which erases it.
+- One shared check is used by the player's decrees and by every AI pick site (civAi.ts ~1039, ~3166-3178, ~6045-6069),
+  so the AI never picks a site the player could not, and no AI site lands on a coal seam.
+- Mines already standing are grandfathered: nothing re-validates built tiles.
+- Refusals are plain: say what to build on ("A coal mine needs a coal seam: open the Resources overlay to find one";
+  "That is a coal seam: use the Coal Mine decree").
+- Coal on elevation 3 or higher cannot be built on (`canPlaceDecreeAt`), so the coal pass avoids those tiles.
+
+### Placing the Coal Mine
+- A new decree tool `civ_coal_mine` (tool id, tool definition and toolbar button, smart-toolbar entry, hotkey if free),
+  1x1, era gating through the structure's minimum era. It is the only place the "needs a coal seam" refusal appears.
+- The toolbar button is hidden in legacy cities (coal undefined), which have no seams.
+
+### Extraction
+- The Coal Mine is a normal structure with a definition modelled on `mine` (cost, era, health, territory, summary), era
+  and numbers left to the builder.
+- **The seam stays under the mine.** Placing a Coal Mine does not clear the tile's coal node or amount (the ordinary
+  placement path at engine.ts ~11377 clears it; the Coal Mine is exempt). Demolishing the mine leaves the remaining
+  seam. Flattening or building over the tile with another structure still erases it, as for stone and gold nodes today.
+  Stone and gold mines are unchanged: they do not draw down a seam.
+- **Yield is per mine and read from its own tile.** Today mine yield is a per-civ count (`stat.mines * 2.4`, civAi
+  ~4280), so a seam drain cannot ride on that. Each economy pass, every finished Coal Mine yields coal and subtracts the
+  same amount from its tile's `resourceAmount`. `computeRawYields` has two callers (civAi ~4738 and ~7935); the drain
+  must happen once per tick, on the real income step only, never on the preview that feeds the rate display. Find the
+  mines through the existing structure census, never a full-map scan. At zero the node is removed, the mine idles, and the
+  inspector says the seam is exhausted.
+- Villagers do not walk to or carry coal. The villager target rule (units.ts ~2850) takes any non-`none` node on raised
+  ground, so coal must be excluded there explicitly.
+- The mine reuses the existing mine look at first; its own 3D builder and variants are Phase 2.
+
+### Top bar and inspector
+- A coal chip with rate in the top bar, shown only when the civ has a coal stockpile (new games). It must be added to the
+  top bar's refresh check or the display freezes. The tile inspector names the deposit ("Coal seam (N)").
+- The existing 2D Resources overlay and minimap get a coal colour (unknown kinds currently fall through to green).
+
+### Power
+- The Coal Power Plant burns coal each tick, scaled by its lot size and era. Model it on the gas plant: compute a
+  fueled fraction (0 to 1) in the per-tick power billing step (`tickPowerSources`, guarded by the saved
+  billed-tick marker so repeated city passes in one tick do not charge twice), store it on the civ, and scale only the
+  coal plant's MW by it at citySystems.ts ~6454-6457 and ~6848. The half-plant bonuses from the Solar Colossus and Titan
+  Foundry stay outside the fraction. The power ledger and the capacity helper use the same fraction so the two views
+  agree. The structure count that decides blackout verdicts is unchanged.
+- Legacy city (coal undefined) and the `powerGrid` toggle off: the fraction is 1.
+- **AI civs are exempt in Phase 1:** their coal plants never need fuel, because the AI has no fuel logic and an early
+  AI would otherwise stall at zero power.
+- Existing grid-crisis surfaces carry the news (ticker, City Hall grid card). Add a one-line plain message when coal
+  runs short: what happened and to build or reconnect a coal mine.
+
+### Tests (new)
+- Placement: mine and coal mine accepted on a deposit, refused off one with the message; existing mines unaffected;
+  AI picks obey the same rule.
+- Map generation: pinned terrain and existing deposits unchanged; coal present near each capital; richness scales it.
+- Extraction: coal accrues, seam drains, mine idles at zero.
+- Power: plant output follows the fueled fraction; gas-plant-style billing guard (no double charge); toggle off and
+  legacy city give full output.
+- Save: round-trip of the new node kind, structure and civ field; an old save loads with coal undefined.
+- Count updates for tests that enumerate structure types.
+
+## Phase 2: oil (outline; addendum before building)
+Oil deposits on lowland, an oil derrick, a refinery, an oil use for power or fuel, a coal and oil 3D deposit overlay
+(the 3D view draws no deposits today; the 2D overlay would be replaced in 3D, not stacked), own 3D looks for the coal mine
+and derrick. Whether oil gets its own stockpile is decided in the addendum.
+
+## Phase 3: fishing and hunting (outline; addendum before building)
+- **Fish:** a `'fish'` node on shallow water tiles; `resourceAmount` is the stock, tracked only for fished tiles
+  (untouched water counts as full by hash), regrowing through a small registry rescanned on a slice of ticks. Fishing
+  boats take a catch at sea and bring it home, crediting food at the existing boat-return payout. Overfishing collapses
+  a shoal; gate any collapse event with `isCrisisEnabled`.
+- **Game:** hunters take the existing deer; a spawner regrows herds with a stable cap per area. The deer today are placed
+  once at map creation and never respawn.
+
+## Open question (the user's call)
+"Restrict all mines to deposits" was decided on the belief that the player could place a mine anywhere. The check above
+shows the Mill / Mine decree already limits mines to hills, scorched rock and stone or gold-ore nodes. Two readings:
+- **(a) Keep today's rule** for the Stone & Ore Mine (a bare hill still counts). No change for stone mines; only the new
+  Coal Mine needs a seam.
+- **(b) Real deposits only:** a stone mine needs an actual stone or gold-ore node; a bare hill or scorched rock no longer
+  counts. This changes the decree, AI zone growth and the AI's site picks. Existing mines are grandfathered, and the
+  Lumber Mill fallback stays. Recommended, because it matches "mining depends on real deposits"; the cost is that an AI
+  whose territory has no nodes builds fewer mines.
+
+## Out of scope here
+Removing the floating leaves and petals is a separate change (PR 171).
+
+## Left to the builder
+Amounts, yields, burn rates, costs, eras, colours, exact message wording, test file names, and whether coal gets a
+guaranteed amount per capital beyond one seam.
