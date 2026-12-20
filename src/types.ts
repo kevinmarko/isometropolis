@@ -2218,7 +2218,7 @@ export interface Civilization {
   /** (saved) `ctx.totalTicks` of the last storage step, and the stored MWh before it: evaluateCitySystems can run several times a tick, so a repeat in the same tick must redo the step from this base, never charge twice. */
   gridStorageTick?: number;
   gridStorageBaseMwh?: number;
-  /** Coal stockpile in tons (saved with the civ). New games start at 30. undefined = a legacy city from before coal: coal power is free and no coal UI shows. */
+  /** Coal stockpile in tons (saved with the civ). New games start at 0; Coal Mines add to it and a share sells for gold every tick. undefined = a legacy city from before coal: no coal sales and no coal UI. Power plants never use it. */
   coal?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;

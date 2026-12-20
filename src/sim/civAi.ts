@@ -36,6 +36,7 @@ import {
   MAX_ERA,
   STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
+  coalSale,
   createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
@@ -4712,6 +4713,8 @@ export interface EconomyBreakdown {
   stonePerTick: number;
   /** Tons of coal the Coal Mines dig each tick (0 for a city with no coal stock). */
   coalPerTick: number;
+  /** Gold the coal stockpile sells for this tick, after this tick's digging is added (0 for a city with no coal stock). */
+  coalSalesGoldPerTick: number;
   goldPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
@@ -4787,6 +4790,8 @@ export function computeEconomyBreakdown(
     woodPerTick: round1(raw.wood),
     stonePerTick: round1(raw.stone),
     coalPerTick: round1(raw.coal),
+    // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
+    coalSalesGoldPerTick: civ.coal === undefined ? 0 : round1(coalSale(civ.coal + raw.coal).gold),
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -8008,7 +8013,16 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       }
       civ.coal += dug;
     }
-    civ.gold += yields.gold;
+    // Coal sells for gold: a share of the stockpile, counted after this tick's digging was added, goes to market. This
+    // runs for any city with a stockpile, mine or no mine, so what is left after a seam runs dry still sells down to 0.
+    // A legacy city (no stockpile) sells nothing.
+    let coalSaleGold = 0;
+    if (civ.coal !== undefined) {
+      const sale = coalSale(civ.coal);
+      civ.coal -= sale.tons;
+      coalSaleGold = sale.gold;
+    }
+    civ.gold += yields.gold + coalSaleGold;
     civ.knowledge += yields.lore;
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders

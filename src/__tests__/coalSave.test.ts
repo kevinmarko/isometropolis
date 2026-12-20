@@ -55,12 +55,12 @@ describe('coal in the save format', () => {
     expect(extras?.rn).toBeUndefined();
   });
 
-  it('a new game starts with a small coal stock', () => {
+  it('a new game starts with an empty coal stockpile, not an undefined one', () => {
     const w = new WorldState('living_pantheon', 7);
-    expect(w.getChosenCiv().coal).toBe(30);
-    // The rival civs start with the same stock.
+    expect(w.getChosenCiv().coal).toBe(0);
+    // The rival civs start with the same (empty) stock.
     expect(w.civs.length).toBeGreaterThan(1);
-    for (const civ of w.civs) expect(civ.coal).toBe(30);
+    for (const civ of w.civs) expect(civ.coal).toBe(0);
   });
 
   it('a saved coal stock comes back as saved, including an empty one', () => {

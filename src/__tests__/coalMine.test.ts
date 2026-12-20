@@ -13,6 +13,7 @@ import {
   STRUCTURE_DEFS,
   TOOL_DEFS,
   ZONE_REDEVELOPABLE_STRUCTURES,
+  coalSale,
   getStructureZoneCategory,
   isSizableDecreeTool,
 } from '../sim/constants.ts';
@@ -84,6 +85,20 @@ function mineOnSeam(w: WorldState, x: number, y: number, amount = 150): Tile {
 }
 
 const coalOf = (me: Civilization): number => me.coal ?? Number.NaN;
+
+/**
+ * The stockpile after one macro tick per entry of `dug`, starting from `stock`: each tick adds what its mines dug, then a
+ * share of the stock sells for gold (`coalSale`, pinned in coalSales.test.ts). The seam side is unchanged by selling:
+ * a seam loses exactly what was dug.
+ */
+function stockAfter(stock: number, ...dug: number[]): number {
+  let held = stock;
+  for (const tons of dug) {
+    held += tons;
+    held -= coalSale(held).tons;
+  }
+  return held;
+}
 
 describe('the Coal Mine decree: where it may stand', () => {
   it('is defined like the other mines: era 1, industrial, no coal cost', () => {
@@ -233,7 +248,7 @@ describe('what a working mine digs, once per macro tick', () => {
     const t = mineOnSeam(w, 40, 40, 150);
     const before = coalOf(me);
     w.stepWorldTick();
-    expect(coalOf(me) - before).toBeCloseTo(COAL_MINE_YIELD_PER_TICK, 9);
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, COAL_MINE_YIELD_PER_TICK), 9);
     expect(150 - t.resourceAmount).toBeCloseTo(COAL_MINE_DRAIN_PER_TICK, 9);
     expect(t.structure).toBe('coal_mine');
     expect(t.resourceNode).toBe('coal');
@@ -244,7 +259,7 @@ describe('what a working mine digs, once per macro tick', () => {
     const mines = [mineOnSeam(w, 40, 40, 150), mineOnSeam(w, 42, 40, 100), mineOnSeam(w, 44, 40, 60)];
     const before = coalOf(me);
     w.stepWorldTick();
-    expect(coalOf(me) - before).toBeCloseTo(3 * COAL_MINE_YIELD_PER_TICK, 9);
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, 3 * COAL_MINE_YIELD_PER_TICK), 9);
     expect(mines.map((t) => t.resourceAmount)).toEqual([
       expect.closeTo(150 - 2.4, 9),
       expect.closeTo(100 - 2.4, 9),
@@ -257,7 +272,8 @@ describe('what a working mine digs, once per macro tick', () => {
     const t = mineOnSeam(w, 40, 40, 150);
     const before = coalOf(me);
     for (let i = 0; i < 3; i++) w.stepWorldTick();
-    expect(coalOf(me) - before).toBeCloseTo(3 * COAL_MINE_YIELD_PER_TICK, 9);
+    const load = COAL_MINE_YIELD_PER_TICK;
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, load, load, load), 9);
     expect(150 - t.resourceAmount).toBeCloseTo(3 * COAL_MINE_DRAIN_PER_TICK, 9);
   });
 
@@ -282,11 +298,11 @@ describe('what a working mine digs, once per macro tick', () => {
 
     // One income step digs once; the next tick digs once more.
     stepCivilizationsTick(w);
-    expect(coalOf(me) - before).toBeCloseTo(COAL_MINE_YIELD_PER_TICK, 9);
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, COAL_MINE_YIELD_PER_TICK), 9);
     expect(150 - t.resourceAmount).toBeCloseTo(COAL_MINE_DRAIN_PER_TICK, 9);
     w.totalTicks++;
     stepCivilizationsTick(w);
-    expect(coalOf(me) - before).toBeCloseTo(2 * COAL_MINE_YIELD_PER_TICK, 9);
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, COAL_MINE_YIELD_PER_TICK, COAL_MINE_YIELD_PER_TICK), 9);
     expect(150 - t.resourceAmount).toBeCloseTo(2 * COAL_MINE_DRAIN_PER_TICK, 9);
   });
 
@@ -299,7 +315,7 @@ describe('what a working mine digs, once per macro tick', () => {
     t.buildProgress = 100;
     expect(computeEconomyBreakdown(w, me).coalPerTick).toBeCloseTo(COAL_MINE_YIELD_PER_TICK, 9);
     w.stepWorldTick();
-    expect(coalOf(me) - before).toBeCloseTo(COAL_MINE_YIELD_PER_TICK, 9);
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, COAL_MINE_YIELD_PER_TICK), 9);
   });
 
   it('a Coal Mine is not counted as a stone mine: it adds coal, and next to none of the stone a stone mine adds', () => {
@@ -352,7 +368,7 @@ describe('a seam that runs dry', () => {
     expect(t.resourceAmount).toBeCloseTo(7 - 2 * 2.4, 9);
     expect(computeEconomyBreakdown(w, me).coalPerTick).toBeCloseTo(2.2, 1); // the preview caps at what is left
     w.stepWorldTick();
-    expect(coalOf(me) - before).toBeCloseTo(7, 9);
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, 2.4, 2.4, 2.2), 9); // 7 tons dug in all, each tick's share sold
     expect(t.resourceNode).toBe('none');
     expect(t.resourceAmount).toBe(0);
     expect(t.structure).toBe('coal_mine'); // the mine stands, idle
@@ -360,7 +376,7 @@ describe('a seam that runs dry', () => {
     expect(computeEconomyBreakdown(w, me).coalPerTick).toBe(0);
     const after = coalOf(me);
     expect(() => w.stepWorldTick()).not.toThrow();
-    expect(coalOf(me)).toBe(after);
+    expect(coalOf(me)).toBeCloseTo(stockAfter(after, 0), 9); // nothing dug: the stock only sells down
     expect(t.resourceNode).toBe('none');
   });
 
@@ -371,7 +387,7 @@ describe('a seam that runs dry', () => {
     t.resourceAmount = 0;
     const before = coalOf(me);
     expect(() => w.stepWorldTick()).not.toThrow();
-    expect(coalOf(me)).toBe(before);
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, 0), 9); // nothing dug: the stock only sells down
   });
 });
 
@@ -386,7 +402,7 @@ describe('a seam erased from under a standing mine', () => {
     set(swapped, { resourceNode: 'stone', resourceAmount: 90 }); // the ground now holds something else
     const before = coalOf(me);
     expect(() => w.stepWorldTick()).not.toThrow();
-    expect(coalOf(me) - before).toBeCloseTo(COAL_MINE_YIELD_PER_TICK, 9); // only the mine that still has its seam
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, COAL_MINE_YIELD_PER_TICK), 9); // only the mine that still has its seam
     expect(gone.resourceNode).toBe('none');
     expect(swapped.resourceNode).toBe('stone');
     expect(swapped.resourceAmount).toBe(90); // a stone deposit under a coal mine is never dug
@@ -406,7 +422,7 @@ describe('a seam erased from under a standing mine', () => {
     gone.resourceNode = 'none';
     gone.resourceAmount = 0;
     expect(() => w.finishWorldTick()).not.toThrow();
-    expect(coalOf(me) - before).toBeCloseTo(COAL_MINE_YIELD_PER_TICK, 9);
+    expect(coalOf(me)).toBeCloseTo(stockAfter(before, COAL_MINE_YIELD_PER_TICK), 9);
     expect(150 - kept.resourceAmount).toBeCloseTo(COAL_MINE_DRAIN_PER_TICK, 9);
     expect(gone.resourceNode).toBe('none');
   });
@@ -543,7 +559,7 @@ describe('saving a Coal Mine', () => {
     expect(loaded.getChosenCiv().coal).toBeCloseTo(stockBefore, 9);
 
     loaded.stepWorldTick();
-    expect(coalOf(loaded.getChosenCiv()) - stockBefore).toBeCloseTo(COAL_MINE_YIELD_PER_TICK, 9);
+    expect(coalOf(loaded.getChosenCiv())).toBeCloseTo(stockAfter(stockBefore, COAL_MINE_YIELD_PER_TICK), 9);
     expect(left - back.resourceAmount).toBeCloseTo(COAL_MINE_DRAIN_PER_TICK, 9);
   });
 

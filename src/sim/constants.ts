@@ -187,6 +187,26 @@ export const COAL_MINE_YIELD_PER_TICK = 2.4;
 /** What a working Coal Mine takes out of its own seam every macro tick: the same amount it yields. */
 export const COAL_MINE_DRAIN_PER_TICK = 2.4;
 
+/** The share of the coal stockpile that sells for gold every macro tick. */
+export const COAL_SALE_FRACTION = 0.25;
+/**
+ * Gold paid per ton of coal sold. A Coal Mine at steady state sells what it digs (2.4 tons a tick), so it earns
+ * 2.4 x 0.4 = 0.96 gold a tick: 40% of the 2.4 a tick a stone & gold-ore mine digs, read as gold. coalSales.test.ts pins
+ * "at most half" so a retune cannot make coal outpay a gold-ore mine.
+ */
+export const COAL_PRICE_GOLD = 0.4;
+
+/**
+ * What the coal stockpile sells this macro tick: `COAL_SALE_FRACTION` of what is held, and all of it once under 0.05 tons,
+ * so the stock ends at exactly 0 instead of shrinking by a quarter forever. Pure: never more than is held, never
+ * negative, and nothing for an empty or NaN stock. The caller removes `tons` from the stock and credits `gold`.
+ */
+export function coalSale(stock: number): { tons: number; gold: number } {
+  if (!(stock > 0)) return { tons: 0, gold: 0 };
+  const tons = stock < 0.05 ? stock : stock * COAL_SALE_FRACTION;
+  return { tons, gold: tons * COAL_PRICE_GOLD };
+}
+
 export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
   none: {
     type: 'none',
