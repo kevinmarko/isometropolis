@@ -82,7 +82,22 @@ import {
 import { sewageLandValuePenalty, waterSourceSeedRadius } from './utilities/water.ts';
 import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
 import { stepGridStorage } from './cleanTech/storage.ts';
-import { FALLOUT_RADIUS, falloutPollution, powerPlantLotUnits, powerWirelessRadius } from './utilities/power.ts';
+import {
+  ECO_ARCOLOGY_AIR_PEAK,
+  ECO_ARCOLOGY_AIR_RADIUS,
+  ECO_ARCOLOGY_TRANSIT_PEAK,
+  ECO_ARCOLOGY_TRANSIT_RADIUS,
+  ecoArcologyYield,
+  isEcoArcologyOnline,
+} from './cleanTech/ecoArcology.ts';
+import {
+  FALLOUT_RADIUS,
+  HELIO_GLARE_LAND_VALUE,
+  HELIO_GLARE_RADIUS,
+  falloutPollution,
+  powerPlantLotUnits,
+  powerWirelessRadius,
+} from './utilities/power.ts';
 import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
@@ -2108,6 +2123,7 @@ export function linkDisconnectedRoadIslands(
 
 const NON_JOB_STRUCTS: ReadonlySet<StructureType> = new Set([
   'none',
+  'loft_apartments',
   'ruins',
   'road',
   'bridge',
@@ -2356,6 +2372,13 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'forge':
     case 'mage_tower':
       return 3 + level;
+    case 'craft_market':
+      return 5 + level;
+    case 'gallery_loft':
+      return 4 + level;
+    case 'eco_arcology':
+      // 15 x the 4x4 footprint multiplier (x20) = ECO_ARCOLOGY_JOBS (300); the totals loop uses ecoArcologyYield itself
+      return 15;
     default:
       return 2 + level;
   }
@@ -3184,6 +3207,9 @@ function emitStructureStamps(
     case 'sewage_outfall':
       stampField(cx, cy, 3, lvBonusGrid, -12);
       break;
+    case 'heliostat_tower':
+      stampField(cx, cy, HELIO_GLARE_RADIUS, lvBonusGrid, HELIO_GLARE_LAND_VALUE);
+      break;
     case 'warehouse':
       stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 14 * cleanAirMult);
       break;
@@ -3427,6 +3453,13 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(6, rMult), pollGrid, -45 * pMult);
       stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 24 * pMult);
       stampField(cx, cy, scaleStampRadius(10, rMult), eduGrid, 35 * pMult);
+      break;
+    case 'eco_arcology':
+      // Clean air and a bus-stop-strength transit podium, fixed 6-tile radius (not footprint-scaled). Only while online.
+      if (isEcoArcologyOnline(t)) {
+        stampField(cx, cy, ECO_ARCOLOGY_AIR_RADIUS, pollGrid, ECO_ARCOLOGY_AIR_PEAK);
+        stampField(cx, cy, ECO_ARCOLOGY_TRANSIT_RADIUS, transitGrid, ECO_ARCOLOGY_TRANSIT_PEAK, oid);
+      }
       break;
     case 'mayors_manor':
       stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 26 * pMult);
@@ -6384,7 +6417,11 @@ export function evaluateCitySystems(
           ? 1
           : ratio * (ratio >= 16 ? 1.25 : ratio >= 9 ? 1.18 : 1.1);
 
-      const baseJobs = Math.round(jobsProvidedBy(t.structure, t.level) * footprintMult);
+      // An eco-arcology employs its 300 only once it is finished and powered (ecoArcologyYield), not by the generic rule.
+      const baseJobs =
+        t.structure === 'eco_arcology'
+          ? ecoArcologyYield(ctx, t).jobs
+          : Math.round(jobsProvidedBy(t.structure, t.level) * footprintMult);
       // A closed (vacant) shop, factory or office employs nobody, so jobs and wage tax follow.
       const jobs = isVacant(t) ? 0 : shortage === 'road' ? Math.max(1, Math.round(baseJobs * 0.5)) : baseJobs;
       acc.jobsAvailable += jobs;
@@ -6409,6 +6446,7 @@ export function evaluateCitySystems(
           const stc = t.structure;
           if (stc === 'food_plant' || stc === 'brewery') acc.chainFood += 10;
           else if (stc === 'farm' || stc === 'granary') acc.chainFood += 4;
+          else if (stc === 'eco_arcology') acc.chainFood += ecoArcologyYield(ctx, t).foodUnits;
           else if (stc === 'furniture_mill' || stc === 'lumber_camp') acc.chainTimber += 8;
           else if (stc === 'steel_mill' || stc === 'auto_plant') acc.chainSteelAuto += 10;
           else if (stc === 'semiconductor_fab') acc.chainCleanTech += 12;
@@ -6685,8 +6723,11 @@ export function evaluateCitySystems(
     const basePowerCapacity = Number(
       ((acc.powerPlants * powerPlantCapacityMw(civ.era) + acc.utilSourceMw) * utilBudgetMult).toFixed(1)
     );
+    // Grid batteries (src/sim/cleanTech/storage.ts): idempotent within one tick; MW released from storage rescues the
+    // peak before brownouts are judged.
+    const storageMw = stepGridStorage(ctx, civ, basePowerCapacity, powerDemand).servedMw;
     const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
-      basePowerCapacity,
+      basePowerCapacity: basePowerCapacity + storageMw,
       powerDemand,
       powerPlants: acc.powerSourceCount,
       powerStageActive,
@@ -6698,9 +6739,7 @@ export function evaluateCitySystems(
     });
     civ.utilityPeakReport = peakReport;
     runUtilityHooks(ctx, civ, acc.utilitySites, acc.civOwnedTiles, utilBudgetMult, basePowerCapacity, powerDemand);
-    // Grid batteries (src/sim/cleanTech/storage.ts): idempotent within one tick, adds MW released from storage.
-    const storageMw = stepGridStorage(ctx, civ, peakReport.effectivePowerCap, powerDemand).servedMw;
-    const powerCapacity = peakReport.effectivePowerCap + storageMw;
+    const powerCapacity = peakReport.effectivePowerCap;
     const powerLoadPct = peakReport.powerLoadPct;
 
     const neighborContracts = evaluateNeighborContracts(borderConnections, civ, {

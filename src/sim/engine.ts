@@ -156,7 +156,7 @@ import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
 import { canPlaceCleanTech } from './cleanTech/rules.ts';
 import { removeSkybridgesAt, tickSkybridges } from './cleanTech/skybridge.ts';
 import { tickEcoArcologies } from './cleanTech/ecoArcology.ts';
-import { tickAdaptiveReuse } from './cleanTech/adaptiveReuse.ts';
+import { convertToReuse, playerReuseCheck, reuseLotCoords, tickAdaptiveReuse } from './cleanTech/adaptiveReuse.ts';
 import {
   DEITY_SWITCH_COOLDOWN_TICKS,
   DEITY_SWITCH_FAITH_COST,
@@ -6250,6 +6250,11 @@ export class WorldState implements WorldContext {
         // Same order of reasons as apply: age and wonder gates first, then a viaduct, then the site itself
         const viaduct = this.eraAllows(st) && this.footprintUnderViaduct(ox, oy, dispW, dispH, st);
         let reasonLabel = viaduct ? VIADUCT_BLOCK_REASON : `Need flat ${dispW}×${dispH} dry site`;
+        // [clean-tech] offshore wind / heliostat / battery: say which rule failed (open water, grid link, dry ground)
+        if (!viaduct) {
+          const cleanTechCheck = canPlaceCleanTech(this, st, ox, oy);
+          if (!cleanTechCheck.ok) reasonLabel = cleanTechCheck.reason;
+        }
         // [review-fix] say why a piece cannot go on an existing airfield / terminal
         if (!viaduct) {
           for (let dy = 0; dy < dispH; dy++) {
@@ -6713,7 +6718,8 @@ export class WorldState implements WorldContext {
     if (this.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;
     if (st === 'wonder' && chosen.wonderBuilt) return false;
     const base = this.tiles[oy]?.[ox];
-    if (!base || base.elevation <= 0 || base.elevation >= 3) return false;
+    // [clean-tech] an offshore wind farm stands on open water (elevation 0); canPlaceCleanTech checks the whole footprint
+    if (!base || (st === 'offshore_wind' ? base.elevation !== 0 : base.elevation <= 0 || base.elevation >= 3)) return false;
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
@@ -7560,6 +7566,8 @@ export class WorldState implements WorldContext {
     if (isRoadStampTool(tool)) {
       return applyRoadStamp(this, tool, coords, this.activeDecreeRotation, opts?.isDrag);
     }
+    // [clean-tech] adaptive reuse rewrites a whole lot: undo and the dirty marks below must cover every cell of it
+    if (tool === 'civ_adapt_reuse') coords = reuseLotCoords(this, coords);
     const scopeCoords = this.collectEditScopeCoords(tool, coords);
     const beforeCap = captureForEdit(this, scopeCoords);
     const trackRoadDirty =
@@ -8851,6 +8859,24 @@ export class WorldState implements WorldContext {
       return { appliedCount: 1, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'blessing' };
     }
 
+    // [clean-tech] Adapt Old Building: the rules, the fee and the player-facing messages live in cleanTech/adaptiveReuse.ts
+    if (tool === 'civ_adapt_reuse') {
+      const check = playerReuseCheck(this, chosen, this.tiles[coords[0].y]?.[coords[0].x]);
+      if (!check.ok) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: check.reason };
+      if (!convertToReuse(this, check.origin, check.target)) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'That building cannot be adapted right now.' };
+      }
+      if (!this.infiniteMana) chosen.gold -= check.fee;
+      evaluateCitySystems(this);
+      this.recalculatePopAndCap();
+      return {
+        appliedCount: 1,
+        faithSpent: 0,
+        sound: 'place',
+        reason: `Adapted into ${STRUCTURE_DEFS[check.target].label}${this.infiniteMana ? '' : ` for ${check.fee} gold`}.`,
+      };
+    }
+
     if (tool === 'smite_clear') {
       const ugMask = opts?.undergroundOnly;
       let cleared = 0;
@@ -9888,13 +9914,16 @@ export class WorldState implements WorldContext {
             st === 'cargo_quay' ||
             st === 'cruise_pier' ||
             (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
+          const cleanTechCheck = canPlaceCleanTech(this, st, ox, oy); // [clean-tech] plain reason (open water, grid link, dry ground)
           return {
             appliedCount: 0,
             faithSpent: 0,
             sound: 'click',
             reason: this.footprintUnderViaduct(ox, oy, dispW, dispH, st)
               ? `${VIADUCT_BLOCK_REASON} at (${ox}, ${oy}).`
-              : needsCoast
+              : !cleanTechCheck.ok
+                ? cleanTechCheck.reason
+                : needsCoast
                 ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
                 : `${stDef.label} requires a flat ${dispW}×${dispH} buildable site (${ox}, ${oy}).`,
           };
@@ -10025,8 +10054,8 @@ export class WorldState implements WorldContext {
             label: stDef.label,
           });
         }
-        if (this.autoZoneGridRoads) {
-          connectSiteToRoadNetwork(this, chosen, origin);
+        if (this.autoZoneGridRoads && st !== 'offshore_wind') {
+          connectSiteToRoadNetwork(this, chosen, origin); // an offshore farm is reached by cable, never by road
         }
         const prevCap = chosen.housingCap;
         recalculateTerritories(this);

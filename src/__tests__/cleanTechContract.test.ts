@@ -101,11 +101,9 @@ describe('clean-tech contract (Wave 0)', () => {
     expect(snapLoaded.tiles[52][50].adaptedFrom).toBe('warehouse');
   });
 
-  it('saves grid storage on the civ and clamps bad values', () => {
+  it('clamps a bad saved grid storage value on load (a saved charge with a yard is covered in cleanTechPower.test.ts)', () => {
     const w = new WorldState();
     const civ = w.getChosenCiv();
-    civ.gridStorageMwh = 321;
-    expect(WorldState.deserialize(w.serialize()).getChosenCiv().gridStorageMwh).toBe(321);
     civ.gridStorageMwh = -50;
     expect(WorldState.deserialize(w.serialize()).getChosenCiv().gridStorageMwh ?? 0).toBeGreaterThanOrEqual(0);
   });

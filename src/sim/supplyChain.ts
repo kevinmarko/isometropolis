@@ -20,6 +20,7 @@ import {
   isMultiTilePrimary,
 } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
+import { isEcoArcologyOnline } from './cleanTech/ecoArcology.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { RAIL_DECK, RAIL_GROUND, type RailLevel, canRailStep, hasRailLevel, railStopRefusesStep } from './railRouting.ts';
@@ -744,6 +745,9 @@ class SupplyChainScratch {
       this.allOwnedIndustrials.push(t);
     } else if (isStage3Commercial(st)) {
       this.commercials.push(t);
+    } else if (st === 'eco_arcology' && isEcoArcologyOnline(t)) {
+      // the tower's hydroponic farms are a food source: a stage-1 supplier, but not a freight industrial
+      this.extractors.push(t);
     } else if (st === 'poseidon_harbor' && !t.blockaded) {
       this.maritimeEndpointCount++;
       this.markBargeRing(t);

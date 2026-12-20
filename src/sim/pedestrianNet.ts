@@ -455,11 +455,67 @@ export function walkFieldDistNear(idx: number): number {
 }
 
 /**
+ * Skybridges (sim/cleanTech/skybridge.ts): towers joined by a glass walkway count as walkable-adjacent, so a stop beside
+ * one tower also serves the tower it is linked to. `isWalkableRoad` / `pedestrianWalkClass` are NOT changed: the bridge
+ * is not a street tile, only a short cut between two buildings. The map holds both directions, building (primary) tile
+ * index to linked tile indices; every use is checked against the tiles' own `skybridgeTo`, so a stale entry is harmless.
+ */
+const SKYBRIDGE_ADJ = new WeakMap<Tile[][], Map<number, number[]>>();
+
+/** skybridge.ts: replaces the linked pairs for these tiles. `pairs` is flat [ownerIdx, partnerIdx, ...] (y * MAP_SIZE + x). */
+export function setSkybridgeWalkLinks(tiles: Tile[][], pairs: readonly number[]): void {
+  if (pairs.length < 2) {
+    SKYBRIDGE_ADJ.delete(tiles);
+    return;
+  }
+  const adj = new Map<number, number[]>();
+  const add = (a: number, b: number): void => {
+    const list = adj.get(a);
+    if (list) list.push(b);
+    else adj.set(a, [b]);
+  };
+  for (let i = 0; i + 1 < pairs.length; i += 2) {
+    add(pairs[i], pairs[i + 1]);
+    add(pairs[i + 1], pairs[i]);
+  }
+  SKYBRIDGE_ADJ.set(tiles, adj);
+}
+
+/** True when the buildings whose primary tiles are (ax, ay) and (bx, by) are joined by a skybridge. Read from the tiles. */
+export function isWalkableLink(tiles: Tile[][], ax: number, ay: number, bx: number, by: number): boolean {
+  const a = tiles[ay]?.[ax];
+  const b = tiles[by]?.[bx];
+  return (
+    (a?.skybridgeTo !== undefined && a.skybridgeTo.x === bx && a.skybridgeTo.y === by) ||
+    (b?.skybridgeTo !== undefined && b.skybridgeTo.x === ax && b.skybridgeTo.y === ay)
+  );
+}
+
+/**
  * Walk from a building tile (not itself on the pedestrian graph) to the last field's start: the best walkable tile
- * within `reach` tiles (through yards, courtyards and back lots, straight-line) plus that tile's walk. Infinity when
- * none is reached.
+ * within `reach` tiles (through yards, courtyards and back lots, straight-line) plus that tile's walk, or the same walk
+ * from a tower linked to this one by a skybridge plus one tile for the bridge. Infinity when none is reached.
  */
 export function walkFieldDistFromBuilding(idx: number, reach = 3): number {
+  let best = walkFieldDistFromBuildingDirect(idx, reach);
+  const tiles = pedNetTiles;
+  const adj = tiles ? SKYBRIDGE_ADJ.get(tiles) : undefined;
+  if (!tiles || !adj) return best;
+  const own = tiles[(idx / MAP_SIZE) | 0]?.[idx % MAP_SIZE];
+  const origin = own?.multiTileOrigin;
+  const pi = origin ? origin.y * MAP_SIZE + origin.x : idx;
+  const partners = adj.get(pi);
+  if (!partners) return best;
+  for (let k = 0; k < partners.length; k++) {
+    const p = partners[k];
+    if (!isWalkableLink(tiles, pi % MAP_SIZE, (pi / MAP_SIZE) | 0, p % MAP_SIZE, (p / MAP_SIZE) | 0)) continue;
+    const d = walkFieldDistFromBuildingDirect(p, reach) + 1;
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function walkFieldDistFromBuildingDirect(idx: number, reach: number): number {
   let best = walkFieldDist(idx);
   if (best < Infinity) return best;
   const x = idx % MAP_SIZE;
