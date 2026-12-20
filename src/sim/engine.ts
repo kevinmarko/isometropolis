@@ -563,6 +563,7 @@ const PACKED_RESOURCES: readonly ResourceNode[] = [
   'timber',
   'stone',
   'gold_ore',
+  'coal',
 ];
 
 const PACKED_ZONES: readonly ZoneCategory[] = [
@@ -12005,6 +12006,14 @@ export class WorldState implements WorldContext {
           typeof c.gridStorageMwh === 'number' && Number.isFinite(c.gridStorageMwh)
             ? Math.max(0, c.gridStorageMwh)
             : undefined,
+        // Coal stockpile: absent stays absent (a legacy city burns free coal), but a bad stored value reads as an empty
+        // stockpile, never as free coal.
+        coal:
+          c.coal === undefined
+            ? undefined
+            : typeof c.coal === 'number' && Number.isFinite(c.coal)
+              ? Math.max(0, c.coal)
+              : 0,
         taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
         milestones:
           c.milestones && typeof c.milestones === 'object'

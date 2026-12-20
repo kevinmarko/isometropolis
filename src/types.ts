@@ -26,7 +26,7 @@ export type TerrainType =
 
 export type ElevationLevel = 0 | 1 | 2 | 3 | 4;
 
-export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore';
+export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal';
 
 export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial';
 export type ZoneDensity = 1 | 2 | 3;
@@ -2212,6 +2212,8 @@ export interface Civilization {
   /** (saved) `ctx.totalTicks` of the last storage step, and the stored MWh before it: evaluateCitySystems can run several times a tick, so a repeat in the same tick must redo the step from this base, never charge twice. */
   gridStorageTick?: number;
   gridStorageBaseMwh?: number;
+  /** Coal stockpile in tons (saved with the civ). New games start at 30. undefined = a legacy city from before coal: coal power is free and no coal UI shows. */
+  coal?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;
   /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */

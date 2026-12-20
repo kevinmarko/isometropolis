@@ -588,6 +588,7 @@ export function createInitialCivs(spawns: Coord[]): Civilization[] {
       wood: 85,
       stone: 60,
       gold: 40,
+      coal: 30,
       knowledge: i === 0 ? 32 : 18,
       educationLevel: 25,
       health: 86,
