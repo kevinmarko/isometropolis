@@ -5,7 +5,7 @@ import { bindBudgetPanel, ratingAfterBondTier, ratingAfterText, ratingDrops, ren
 import { TRANSIT_LINE_COLOR_SWATCHES, TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
-import { CitySystemsReport, ORDINANCE_DEFS, findShortestGridPath } from '../sim/citySystems.ts';
+import { CitySystemsReport, ORDINANCE_DEFS, findShortestGridPath, getLatestCitySystemsReport } from '../sim/citySystems.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
 import {
@@ -1589,7 +1589,7 @@ export class ModalsController {
   public renderCityHall(): void {
     const state = this.deps.getState();
     const chosen = state.getChosenCiv();
-    const econ = computeEconomyBreakdown(state, chosen);
+    const econ = computeEconomyBreakdown(state, chosen, getLatestCitySystemsReport(state, chosen.id));
     const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });
     const sys = econ.systems;
 
@@ -3372,7 +3372,7 @@ export class ModalsController {
     const festTimer = chosen.festivalTimer ?? state.activeFestivalTimer ?? 0;
     const festCheck = canTriggerStreetFestival(state, chosen);
     const deityMods = getDeityModifiers(activeAspect, activeTier, festTimer > 0);
-    const econ = computeEconomyBreakdown(state, chosen);
+    const econ = computeEconomyBreakdown(state, chosen, getLatestCitySystemsReport(state, chosen.id));
     const borders = (state.borderConnections ?? []).filter((b) => b.civId === chosen.id);
     const contracts = (econ.systems.neighborContracts ?? chosen.neighborContracts ?? []).filter((c) => c.active);
     const labor = econ.systems.crossCivLabor ?? state.crossCivLabor;
