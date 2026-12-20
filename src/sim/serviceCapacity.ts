@@ -420,7 +420,7 @@ export interface HousingEntry {
    * oldest-first sort in `fillOccupancy` does not re-read a tile object on every comparison. Absent on hand-built
    * entries (tests): the sort then reads it from the tile, as it always did.
    */
-  year?: number;
+  builtAt?: number;
 }
 
 /**
@@ -440,7 +440,7 @@ export function fillOccupancy(
     if (!(left > 0)) continue;
     const tiles = ctx.tiles;
     const yearOf = (e: HousingEntry): number =>
-      e.year !== undefined ? e.year : tiles[(e.idx / MAP_SIZE) | 0][e.idx % MAP_SIZE].builtYear ?? 0;
+      e.builtAt !== undefined ? e.builtAt : tiles[(e.idx / MAP_SIZE) | 0][e.idx % MAP_SIZE].builtYear ?? 0;
     const sorted = entries.slice().sort((a, b) => yearOf(a) - yearOf(b) || a.idx - b.idx);
     for (let i = 0; i < sorted.length && left > 0; i++) {
       const take = sorted[i].cap < left ? sorted[i].cap : left;

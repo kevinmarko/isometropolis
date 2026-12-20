@@ -96,7 +96,7 @@ describe('Service capacity', () => {
     const spots: Array<[number, number | undefined]> = [[50, 7], [51, 2], [52, 1], [53, 2], [54, undefined], [55, 5]];
     for (const [x, year] of spots) world.tiles[50][x].builtYear = year as number;
     const bare = spots.map(([x]) => ({ idx: idx(x, 50), cap: 20 }));
-    const withYear = bare.map((e) => ({ ...e, year: world.tiles[50][e.idx % MAP_SIZE].builtYear ?? 0 }));
+    const withYear = bare.map((e) => ({ ...e, builtAt: world.tiles[50][e.idx % MAP_SIZE].builtYear ?? 0 }));
     const fromTiles = new Float32Array(MAP_SIZE * MAP_SIZE);
     const fromEntries = new Float32Array(MAP_SIZE * MAP_SIZE);
     fillOccupancy(world, new Map([[civId, bare]]), fromTiles);

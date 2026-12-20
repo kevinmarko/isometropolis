@@ -3976,10 +3976,10 @@ export function evaluateCitySystems(
         const cap = tileHousingCapacity(t, wasMissing);
         if (cap > 0) {
           // builtYear rides along so fillOccupancy's oldest-first sort needs no tile read per comparison.
-          const year = t.builtYear ?? 0;
+          const builtAt = t.builtYear ?? 0;
           const list = housingByCiv.get(oid);
-          if (list) list.push({ idx, cap, year });
-          else housingByCiv.set(oid, [{ idx, cap, year }]);
+          if (list) list.push({ idx, cap, builtAt });
+          else housingByCiv.set(oid, [{ idx, cap, builtAt }]);
         }
       }
       const wantBusStop = stopKind === 'bus';
