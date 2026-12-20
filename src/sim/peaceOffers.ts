@@ -13,6 +13,9 @@
  */
 import { AI_RIVALRY_CFG, makeAiPeace } from './aiRivalry.ts';
 import type { WorldContext } from '../types.ts';
+// [feat-war-economy]
+import { WEARINESS_PEACE_OFFER_MULT, WEARINESS_PEACE_PRESSURE_AT } from './war/warEconomyConfig.ts';
+// [/feat-war-economy]
 
 function warRecordOf(ctx: WorldContext, aiId: number) {
   return ctx.getCiv(aiId)?.aiRivalry?.wars[ctx.chosenCivId];
@@ -69,5 +72,15 @@ export function stepPeaceOffer(ctx: WorldContext): void {
     ctx.pendingPeaceOffer = null;
     return;
   }
+  // [feat-war-economy] A war-weary people (weariness >= 60) want this peace: the unanswered offer is taken
+  // WEARINESS_PEACE_OFFER_MULT times sooner. Offers are not rolled by chance, so the "x2 chance" of the design is the
+  // waiting time divided by 2. The cut is measured from the configured window, so it is idempotent across ticks, and it
+  // is written to `expiresTick` so the dialog countdown (ui/peaceOfferStatus.ts) shows the real time left.
+  const weariness = ctx.getCiv(ctx.chosenCivId)?.warEconomy?.weariness ?? 0;
+  if (weariness >= WEARINESS_PEACE_PRESSURE_AT) {
+    const hastened = offer.createdTick + Math.ceil(AI_RIVALRY_CFG.peaceOfferExpiryTicks / WEARINESS_PEACE_OFFER_MULT);
+    if (hastened < offer.expiresTick) offer.expiresTick = hastened;
+  }
+  // [/feat-war-economy]
   if (ctx.totalTicks >= offer.expiresTick) acceptPeaceOffer(ctx, true);
 }

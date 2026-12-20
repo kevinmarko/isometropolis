@@ -118,6 +118,7 @@ import { refreshCivWaterfront } from './waterfront.ts'; // [feat-living-waterfro
 import {
   evaluateCivWorkforceAndDemographics,
   getCivActiveWorkforce,
+  getCivEmployedWorkforce,
   syncCivCohortsToPopulation,
 } from './workforce.ts';
 import {
@@ -3548,6 +3549,9 @@ function emitStructureStamps(
     case 'post_office':
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
       break;
+    case 'war_memorial': // [feat-war-economy]
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 10 * pMult);
+      break;
     case 'museum':
       stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 26 * pMult);
       stampField(cx, cy, scaleStampRadius(8, rMult), eduGrid, 30 * pMult);
@@ -6600,7 +6604,8 @@ export function evaluateCitySystems(
     if (!civ.isAlive) continue;
     syncCivCohortsToPopulation(civ);
     const acc = accumMap.get(civ.id)!;
-    const workforce = getCivActiveWorkforce(civ);
+    // [feat-war-economy] soldiers drawn from the workforce are not at work (sim/war/conscription.ts)
+    const workforce = getCivEmployedWorkforce(civ);
     civInputs.push({ civ, workforce, jobsAvailable: acc.jobsAvailable });
   }
   let hasPotentialCrossLabor = false;
@@ -6732,7 +6737,7 @@ export function evaluateCitySystems(
     const taxRate = clamp(Math.round(Number.isFinite(civ.taxRate) ? civ.taxRate : 9), 4, 16);
     const ordinances = civ.ordinances ?? createDefaultOrdinances();
 
-    const workforce = getCivActiveWorkforce(civ);
+    const workforce = getCivEmployedWorkforce(civ); // [feat-war-economy]
     const labor = crossCivByCiv[civ.id];
     const effectiveWorkers = labor ? labor.sharedLaborPool : workforce;
     const employmentPct =

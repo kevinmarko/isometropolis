@@ -148,6 +148,8 @@ import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts'
 import { diagnoseTraffic } from './sim/trafficDiagnosis.ts';
 import { type TrafficLens, isAllTraffic, phaseOfDayTime } from './sim/trafficLens.ts';
 import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
+import { DefenseOverlay3D } from './render3d/defenseOverlay3d.ts';
+import { chokepointScore } from './sim/war/chokepoints.ts';
 // [feat-blueprints]
 import { BlueprintGhost3D, type GhostInput } from './render3d/blueprintGhost3d.ts';
 import {
@@ -861,6 +863,7 @@ let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
 /** Smart Fix outline in the 3D scene (draped, depth-tested so buildings occlude it). */
 let smartFixMark3d: SmartFixMark3D | null = null;
+let defenseOverlay3d: DefenseOverlay3D | null = null; // [feat-terrain-combat]
 let curvePreview3d: CurvePreview3D | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
 let inspectedBuildingSig = '';
@@ -1589,6 +1592,7 @@ function togglePhotoMode(force?: boolean): void {
     if (transitOverlay) transitOverlay.mesh.visible = false;
     if (buildingHighlight) buildingHighlight.group.visible = false;
     if (smartFixMark3d) smartFixMark3d.group.visible = false;
+    if (defenseOverlay3d) defenseOverlay3d.group.visible = false;
     if (curvePreview3d) curvePreview3d.group.visible = false;
     // [feat-blueprints]
     if (blueprintGhost3d) blueprintGhost3d.group.visible = false;
@@ -1604,6 +1608,7 @@ function togglePhotoMode(force?: boolean): void {
     if (dataOverlays) dataOverlays.group.visible = true;
     if (buildingHighlight) buildingHighlight.group.visible = buildingHighlight.visible;
     if (smartFixMark3d) smartFixMark3d.group.visible = smartFixMark3d.active;
+    if (defenseOverlay3d) defenseOverlay3d.group.visible = defenseOverlay3d.active;
     // [feat-blueprints]
     if (blueprintGhost3d) blueprintGhost3d.group.visible = blueprintGhost3d.active;
     // [/feat-blueprints]
@@ -1643,6 +1648,8 @@ function exportPhotoPostcard(): void {
     const prevBldgVis = buildingHighlight?.group.visible ?? false;
     const prevSmartFixVis = smartFixMark3d?.group.visible ?? false;
     const prevCurveVis = curvePreview3d?.group.visible ?? false;
+    const prevDefenseVis = defenseOverlay3d?.group.visible ?? false;
+    if (defenseOverlay3d) defenseOverlay3d.group.visible = false;
     // [feat-blueprints]
     const prevBlueprintVis = blueprintGhost3d?.group.visible ?? false;
     if (blueprintGhost3d) blueprintGhost3d.group.visible = false;
@@ -1664,6 +1671,7 @@ function exportPhotoPostcard(): void {
       if (transitOverlay) transitOverlay.mesh.visible = prevTransitVis;
       if (buildingHighlight) buildingHighlight.group.visible = prevBldgVis;
       if (smartFixMark3d) smartFixMark3d.group.visible = prevSmartFixVis;
+      if (defenseOverlay3d) defenseOverlay3d.group.visible = prevDefenseVis;
       if (curvePreview3d) curvePreview3d.group.visible = prevCurveVis;
       // [feat-blueprints]
       if (blueprintGhost3d) blueprintGhost3d.group.visible = prevBlueprintVis;
@@ -1805,6 +1813,9 @@ function selectOverlay(mode: OverlayMode): void {
   if (mode === 'network_gaps') {
     const gaps = findNetworkGaps(state.tiles);
     hud.announce(`Gaps overlay: ${gaps.deadEnds.length} dead-end roads (amber), ${gaps.disconnected.length} buildings with no road (red)`);
+  }
+  if (mode === 'defense') {
+    hud.announce('Defense overlay: green is high ground, teal is forest cover, amber is a narrow pass where held units take less damage');
   }
   if (mode === 'tourism') {
     const tour = state.getChosenCiv().tourism;
@@ -5322,6 +5333,7 @@ function tick(now: number): void {
       if (transitOverlay) transitOverlay.mesh.visible = false;
       if (buildingHighlight) buildingHighlight.group.visible = false;
       if (smartFixMark3d) smartFixMark3d.group.visible = false;
+      if (defenseOverlay3d) defenseOverlay3d.group.visible = false;
       if (curvePreview3d) curvePreview3d.group.visible = false;
       // [feat-blueprints]
       if (blueprintGhost3d) blueprintGhost3d.group.visible = false;
@@ -5356,6 +5368,22 @@ function tick(now: number): void {
         smartFixMark3d.set(liveSmartFix, state.tiles, getTerrainMeshCache());
         smartFixMark3d.group.visible = smartFixMark3d.active;
         smartFixMark3d.update(frozenTimeSec ?? now / 1000);
+      }
+      // [feat-terrain-combat] Defense map: only built while its overlay mode is selected, then it costs nothing.
+      if (overlay === 'defense' || defenseOverlay3d) {
+        if (!defenseOverlay3d) defenseOverlay3d = new DefenseOverlay3D(r3.scene);
+        defenseOverlay3d.setVisible(overlay === 'defense');
+        defenseOverlay3d.set(
+          state.tiles,
+          getTerrainMeshCache(),
+          state.chosenCivId,
+          state.renderDirtyVersion,
+          (x, y) => chokepointScore(state, x, y),
+          lookAt.x,
+          lookAt.z,
+          now / 1000
+        );
+        defenseOverlay3d.update(frozenTimeSec ?? now / 1000);
       }
       // [feat-blueprints] stamp ghost / capture selection, draped and depth-tested like the Smart Fix mark
       if (blueprintGhostInput || blueprintGhost3d) {

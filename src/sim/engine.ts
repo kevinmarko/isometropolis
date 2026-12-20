@@ -55,6 +55,10 @@ import {
   unslotArtifactsAtAnchor,
 } from './tourism.ts';
 import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
+// [feat-war-economy]
+import { invalidateChokepoints, invalidateChokepointTile } from './war/chokepoints.ts';
+import { normalizeWarEconomy, stepWarEconomyTick } from './war/warEconomyTick.ts';
+// [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
 import { generateOracleReports } from './advisors.ts';
 import {
@@ -788,11 +792,15 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'arcade_pier',
   'marina_berth',
   'yacht_club',
+  // [feat-war-economy] (appended; never reorder)
+  'war_memorial',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
 const PACKED_RESOURCE_IDX = new Map<string, number>(PACKED_RESOURCES.map((v, i) => [v, i]));
 const PACKED_ZONE_IDX = new Map<string, number>(PACKED_ZONES.map((v, i) => [v, i]));
+/** Live visual effects kept at once; the oldest is dropped first. Big battles spawn arrow volleys, so this is 160. */
+const MAX_VISUAL_EFFECTS = 160;
 const PACKED_ROAD_STYLE_IDX = new Map<string, number>(PACKED_ROAD_STYLES.map((v, i) => [v, i]));
 const PACKED_MISSING_UTIL_IDX = new Map<string, number>(PACKED_MISSING_UTILS.map((v, i) => [v, i]));
 const PACKED_STRUCTURE_IDX = new Map<string, number>(PACKED_STRUCTURES.map((v, i) => [v, i]));
@@ -1113,6 +1121,8 @@ export class WorldState implements WorldContext {
   public serviceCapacityPhaseInStartTick?: number;
   public pendingPetition: AdvisorPetition | null = null;
   public pendingPeaceOffer: import('../types.ts').PeaceOffer | null = null;
+  /** [feat-war-economy] This tick's war events for the news ticker (sim/war/warEconomyTick.ts). Transient, not saved. */
+  public pendingWarNews: import('../types.ts').WarNewsEvents | undefined = undefined;
   public activeScenario: ActiveScenarioState | null = null;
   public activeRegionalBid: import('../types.ts').ActiveRegionalBid | null = null;
   public newsFeed: NewsHeadline[] = [];
@@ -2757,7 +2767,8 @@ export class WorldState implements WorldContext {
   }
 
   public spawnEffect(effect: Omit<VisualEffect, 'id'>): void {
-    if (this.effects.length > 90) this.effects.shift();
+    // 160 matches MAX_BATTLE_FX in render3d/fx/battleFxLogic.ts (sim code never imports the renderer)
+    if (this.effects.length >= MAX_VISUAL_EFFECTS) this.effects.shift();
     this.effects.push({
       ...effect,
       id: this.nextId(),
@@ -2781,6 +2792,9 @@ export class WorldState implements WorldContext {
     if (!inBounds(x, y)) return;
     this.renderDirtyVersion++;
     if (kind !== 'progress') this.structureDirtyVersion++;
+    // [feat-terrain-combat] A changed tile can open or close a narrow pass: drop the cached scores around it. Progress
+    // ticks and utility flags (power, shortage) never change the land or what armies can walk over.
+    if (kind !== 'progress' && topology) invalidateChokepointTile(this, x, y);
     if (topology && kind !== 'progress' && touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
     const packed = y * MAP_SIZE + x;
     const kindCode =
@@ -2813,6 +2827,7 @@ export class WorldState implements WorldContext {
   }
 
   public markAllRenderDirty(): void {
+    invalidateChokepoints(this, 'all'); // [feat-terrain-combat] a bulk terraform or load can reshape any pass
     this.renderDirtyVersion++;
     this.structureDirtyVersion++;
     this.renderFullDirtyVersion++;
@@ -5097,6 +5112,8 @@ export class WorldState implements WorldContext {
     stepBudgetTick(this);
     // [/feat-budget-emergency]
     stepEventsTick(this);
+    // [feat-war-economy] before happiness, so this tick's mood sees this tick's weariness
+    stepWarEconomyTick(this);
     stepHappinessTick(this);
     stepVassalTributeTick(this);
     stepInvasionsTick(this, true);
@@ -5799,6 +5816,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_substation') return 'substation';
     if (tool === 'civ_courthouse') return 'courthouse';
     if (tool === 'civ_post_office') return 'post_office';
+    if (tool === 'civ_war_memorial') return 'war_memorial';
     if (tool === 'civ_museum') return 'museum';
     if (tool === 'civ_arena') return 'arena';
     if (tool === 'civ_art_museum') return 'art_museum';
@@ -11669,6 +11687,7 @@ export class WorldState implements WorldContext {
           ? c.activeCharterBuffs.map((b) => ({ ...b }))
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
+        warEconomy: c.warEconomy ? { ...c.warEconomy } : undefined, // [feat-war-economy]
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -11806,6 +11825,7 @@ export class WorldState implements WorldContext {
     // (Venue events are rebuilt from the saved tourism schedule on the next tick.)
     this.incidents = [];
     this.events = [];
+    this.pendingWarNews = undefined;
     resetIncidentRuntime(this);
     resetEventsRuntime(this);
     this.worldName = snap.worldName ?? 'Restored World';
@@ -12129,6 +12149,7 @@ export class WorldState implements WorldContext {
             }
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
+        warEconomy: normalizeWarEconomy(c.warEconomy), // [feat-war-economy] (saved)
         seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
         portImports: c.portImports && typeof c.portImports === 'object' ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) } : undefined,
         exportContracts: Array.isArray(c.exportContracts)

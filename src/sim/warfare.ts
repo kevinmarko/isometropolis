@@ -13,6 +13,7 @@ import {
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { defensiveApproachCost } from './war/aiTerrainTactics.ts';
 import type { StructureCensus } from './structureCensus.ts';
 import {
   WARFARE_PACING_DEFS,
@@ -1477,6 +1478,10 @@ export function awardWarRelicDrop(
   return uncollected;
 }
 
+/** Score lost per unit of `defensiveApproachCost` when choosing an invasion edge, and the most it can cost. */
+const APPROACH_PENALTY_PER_COST = 0.1;
+const APPROACH_PENALTY_CAP = 3;
+
 export function findEdgeSpawnForInvasion(
   ctx: WorldContext,
   target: Coord,
@@ -1497,7 +1502,10 @@ export function findEdgeSpawnForInvasion(
     }
     const dist = Math.hypot(x - target.x, y - target.y);
     if (dist < 14) return;
-    candidates.push({ x, y, direction, score: -Math.abs(dist - 34) + ctx.rng() * 5 });
+    // Terrain combat: a small nudge toward the approach with the weakest defensive ground (high ground, forest and
+    // narrow passes make an approach costlier). Capped so it never overrides the distance and direction preferences.
+    const approachPenalty = Math.min(APPROACH_PENALTY_CAP, defensiveApproachCost(ctx, { x, y }, target) * APPROACH_PENALTY_PER_COST);
+    candidates.push({ x, y, direction, score: -Math.abs(dist - 34) + ctx.rng() * 5 - approachPenalty });
   };
 
   for (let i = 6; i < MAP_SIZE - 6; i += 3) {
