@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ICONS } from '../ui/icons.ts';
 import type { ProblemEntry, ProblemGroups } from '../ui/problemsModel.ts';
-import { esc, renderPinsHtml, renderProblemsBadge, renderProblemsHtml } from '../ui/problemsView.ts';
+import { esc, renderLayerFixHtml, renderPinsHtml, renderProblemsBadge, renderProblemsHtml } from '../ui/problemsView.ts';
 
 function entry(id: string, severity: ProblemEntry['severity'], extra: Partial<ProblemEntry> = {}): ProblemEntry {
   return {
@@ -240,5 +240,38 @@ describe('ICONS', () => {
       expect(svg).toContain('aria-hidden="true"');
       expect(svg).not.toMatch(/\p{Extended_Pictographic}/u);
     }
+  });
+});
+
+describe('renderLayerFixHtml', () => {
+  const gap = entry('service-police-1', 'urgent', { toolId: 'civ_police', focus: { x: 40, y: 51 }, problem: 'trash' });
+
+  it('is empty without an entry', () => {
+    expect(renderLayerFixHtml(undefined)).toBe('');
+  });
+
+  it('carries the same Fix attributes as the list row, under the Layers button', () => {
+    const html = renderLayerFixHtml(gap);
+    const tag = buttonTag(html, 'id="layers-fix-btn"');
+    const rowTag = buttonTag(renderProblemsHtml(groups({ urgent: [gap] }), new Set()), 'data-suggest-tool');
+    for (const attr of ['data-suggest-tool', 'data-advisor-focus-x', 'data-advisor-focus-y', 'data-advisor-problem']) {
+      const re = new RegExp(`${attr}="[^"]*"`);
+      expect(tag.match(re)?.[0]).toBeDefined();
+      expect(tag.match(re)?.[0]).toBe(rowTag.match(re)?.[0]);
+    }
+    expect(html).toContain('Fix the weakest area');
+    expect(html).toContain('aria-label="Fix the weakest area: Title service-police-1"');
+  });
+
+  it('prints no focus attributes for a broken spot', () => {
+    const html = renderLayerFixHtml({ ...gap, focus: { x: NaN, y: 3 } });
+    expect(html).toContain('data-suggest-tool');
+    expect(html).not.toContain('data-advisor-focus');
+    expect(html).not.toContain('NaN');
+  });
+
+  it('escapes the title in the aria-label', () => {
+    const html = renderLayerFixHtml({ ...gap, title: 'Fire <b> & smoke' });
+    expect(html).toContain('aria-label="Fix the weakest area: Fire &lt;b&gt; &amp; smoke"');
   });
 });

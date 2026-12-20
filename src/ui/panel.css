@@ -396,6 +396,11 @@
   color: #e2e8f0;
 }
 
+/* The Services layer's one-click fix; the slot is empty (and takes no room) until there is a weakest area. */
+#layers-fix-slot:empty { display: none; }
+#layers-fix-slot { margin-top: var(--pn-space-2); }
+#layers-fix-slot .advisor-act-btn { width: 100%; justify-content: center; }
+
 /* ---- Legend card on the map: bottom-left, clear of the zoom toolbar and the ticker below the map ---- */
 .viewport-wrap > .overlay-legend {
   position: absolute;

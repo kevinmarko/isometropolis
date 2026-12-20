@@ -3445,6 +3445,7 @@ function onAdvisorClick(e: Event): void {
 }
 document.getElementById('city-growth-advisor')!.addEventListener('click', onAdvisorClick);
 document.getElementById('minimap-pins')?.addEventListener('click', onAdvisorClick);
+document.getElementById('layers-fix-slot')?.addEventListener('click', onAdvisorClick);
 
 /** Drop stale pointer focus from a HUD switch so Space pauses the sim; keep keyboard (Tab) focus intact. */
 function blurSwitchIfPointerFocused(el: HTMLInputElement | null | undefined): void {

@@ -38,29 +38,47 @@ function spotAttrs(e: ProblemEntry, spot: Coord): string {
   return ` data-advisor-focus-x="${spot.x}" data-advisor-focus-y="${spot.y}"${e.problem ? ` data-advisor-problem="${esc(e.problem)}"` : ''}`;
 }
 
+interface FixButtonOpts {
+  id: string;
+  label: string;
+  ariaLabel: string;
+}
+
 /**
  * Fix. A rebuild row arms its Smart Fix tool at the lot's tile (read by the click plumbing for `button[data-smart-tool]`);
  * it carries no `data-suggest-tool` or focus attributes so the list's own advisor handler leaves it alone. Every other
  * row is built the way `hud.ts` built the advisor rows before: the tool to arm unless the row means "select the
  * building", and the spot to jump to.
  */
-function fixButtonHtml(e: ProblemEntry, spot: Coord | undefined): string {
-  const label = `${ICONS.wrench} ${esc(e.fixLabel)}`;
+function fixButtonHtml(e: ProblemEntry, spot: Coord | undefined, opts?: FixButtonOpts): string {
+  const label = opts ? opts.label : `${ICONS.wrench} ${esc(e.fixLabel)}`;
+  const tag = (attrs: string, title: string): string =>
+    `<button type="button"${opts ? ` id="${opts.id}"` : ''} class="mini-btn advisor-act-btn"${attrs} title="${esc(title)}"${opts ? ` aria-label="${esc(opts.ariaLabel)}"` : ''}>${label}</button>`;
   if (e.smartFixAt && e.toolId) {
     const at = e.smartFixAt;
-    const title = `Jump to (${at.x}, ${at.y}) and select the ${TOOL_DEFS[e.toolId].label} tool`;
-    return `<button type="button" class="mini-btn advisor-act-btn" data-smart-tool="${esc(e.toolId)}" data-tile-x="${at.x}" data-tile-y="${at.y}" title="${esc(title)}">${label}</button>`;
+    return tag(
+      ` data-smart-tool="${esc(e.toolId)}" data-tile-x="${at.x}" data-tile-y="${at.y}"`,
+      `Jump to (${at.x}, ${at.y}) and select the ${TOOL_DEFS[e.toolId].label} tool`,
+    );
   }
   if (e.selectAtFocus) {
     if (!spot) return '';
-    const attrs = `${spotAttrs(e, spot)} data-advisor-select="1"`;
-    const title = `Jump to (${spot.x}, ${spot.y}) and select the building`;
-    return `<button type="button" class="mini-btn advisor-act-btn"${attrs} title="${esc(title)}">${label}</button>`;
+    return tag(`${spotAttrs(e, spot)} data-advisor-select="1"`, `Jump to (${spot.x}, ${spot.y}) and select the building`);
   }
   if (!e.toolId) return '';
   const toolLabel = TOOL_DEFS[e.toolId].label;
   const title = spot ? `Jump to (${spot.x}, ${spot.y}) and select the ${toolLabel} tool` : `Select ${toolLabel} tool`;
-  return `<button type="button" class="mini-btn advisor-act-btn" data-suggest-tool="${esc(e.toolId)}"${spot ? spotAttrs(e, spot) : ''} title="${esc(title)}">${label}</button>`;
+  return tag(` data-suggest-tool="${esc(e.toolId)}"${spot ? spotAttrs(e, spot) : ''}`, title);
+}
+
+/** The Layers tab's one-click "Fix the weakest area" button for the worst-served spot of the shown service; '' when none. */
+export function renderLayerFixHtml(entry: ProblemEntry | undefined): string {
+  if (!entry) return '';
+  return fixButtonHtml(entry, spotOf(entry), {
+    id: 'layers-fix-btn',
+    label: `${ICONS.wrench} Fix the weakest area`,
+    ariaLabel: `Fix the weakest area: ${entry.title}`,
+  });
 }
 
 /** Show: fly there and outline the spot, never pick a tool, so it carries no `data-suggest-tool`. */

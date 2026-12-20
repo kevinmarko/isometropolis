@@ -144,7 +144,9 @@ import { stackInspectorCards } from './inspectorCards.ts';
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
 import { parseSmartToolClick } from './smartToolClick.ts';
-import { buildProblemGroups, createRuinLotCache } from './problemsModel.ts';
+import { buildProblemGroups, createRuinLotCache, weakestServiceGap, type ProblemGroups } from './problemsModel.ts';
+import { renderLayerFixHtml } from './problemsView.ts';
+import { getServiceOverlayKind } from '../render/serviceOverlay.ts';
 import { ProblemsPanel } from './problemsPanel.ts';
 import './reviewFixes.css';
 import './panel.css';
@@ -405,6 +407,10 @@ export class HudView {
   private legendTitle = document.getElementById('overlay-legend-title');
   private legendNote = document.getElementById('overlay-legend-note');
   private layerSays = document.getElementById('layer-says');
+  private layersFixSlot = document.getElementById('layers-fix-slot');
+  private activeOverlay: OverlayMode = 'none';
+  private lastProblemGroups: ProblemGroups | undefined;
+  private lastLayerFixHtml = '';
   private trafficLensSlot = document.getElementById('traffic-lens-slot');
   private serviceKindPicker = document.getElementById('service-kind-picker');
   private utilityLayerPicker = document.getElementById('utility-layer-picker');
@@ -1168,6 +1174,7 @@ export class HudView {
   }
 
   public syncOverlaySelection(mode: OverlayMode): void {
+    this.activeOverlay = mode;
     const buttons = document.querySelectorAll<HTMLButtonElement>('#overlay-toolbar button[data-overlay]');
     for (const btn of buttons) {
       btn.setAttribute('aria-pressed', String(btn.dataset.overlay === mode));
@@ -1192,6 +1199,18 @@ export class HudView {
       this.legendHigh.textContent = def.highLabel;
       if (mode === 'utilities') this.syncUtilityLayerSelection(getUtilityLayer());
     }
+    this.renderLayerFix();
+  }
+
+  /** The Layers tab's "Fix the weakest area" button: only while Services is shown, for the shown kind. Writes on change. */
+  private renderLayerFix(): void {
+    const slot = this.layersFixSlot;
+    if (!slot) return;
+    const gap = this.activeOverlay === 'services' && this.lastProblemGroups ? weakestServiceGap(this.lastProblemGroups, getServiceOverlayKind()) : undefined;
+    const html = renderLayerFixHtml(gap);
+    if (html === this.lastLayerFixHtml) return;
+    this.lastLayerFixHtml = html;
+    slot.innerHTML = html;
   }
 
   /** Marks the Utilities overlay's picked layer and retitles its legend (power / water / contamination / trash). */
@@ -1208,6 +1227,7 @@ export class HudView {
   public syncServiceKindSelection(kind: string): void {
     const buttons = document.querySelectorAll<HTMLButtonElement>('#service-kind-picker button[data-service-kind]');
     for (const btn of buttons) btn.setAttribute('aria-checked', String(btn.dataset.serviceKind === kind));
+    this.renderLayerFix();
   }
 
   public syncCivSelection(state: WorldState): void {
@@ -1851,6 +1871,8 @@ export class HudView {
       smartToolFor: (c) => recommendSmartToolForTile(state.tiles[c.y][c.x], this.currentSearchEra).tool,
     });
     this.problemsPanel.render(groups, MAP_SIZE);
+    this.lastProblemGroups = groups;
+    this.renderLayerFix();
 
     const activeRoutes = state.tradeRoutes.filter(
       (r) => r.active && (r.fromCivId === chosen.id || r.toCivId === chosen.id)
