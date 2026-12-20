@@ -4,7 +4,7 @@
  * Pure / light-weight only (no WorldState), so it runs in the `fast` project.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MIN_PICK_STEP,
   ROTATION_TWEEN_MS,
@@ -979,6 +979,7 @@ describe('UxHud runtime controls land in the dock slots', () => {
     insertAdjacentElement(pos: string, c: FakeEl): FakeEl;
     addEventListener(): void;
     setAttribute(): void;
+    focus(): void;
     querySelector(): FakeEl;
     querySelectorAll(): FakeEl[];
     closest(sel: string): FakeEl | null;
@@ -1004,6 +1005,7 @@ describe('UxHud runtime controls land in the dock slots', () => {
       },
       addEventListener() {},
       setAttribute() {},
+      focus() {},
       querySelector: () => fakeEl(),
       querySelectorAll: () => [],
       closest: (sel) => closestMap[sel] ?? null,
@@ -1053,4 +1055,26 @@ describe('UxHud runtime controls land in the dock slots', () => {
     expect(card.children.map((c) => c.id)).toEqual(['ux-ov-extras']);
     expect(card.after.map((c) => c.id)).toEqual(['ux-traffic-diag']);
   });
+  describe('tour anchor reveal', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const step: TourStep = { id: 's', title: 't', body: 'b', focus: { x: 0, y: 0, zoom: 1 }, anchor: '#x' };
+    function hudWith(found: unknown, log: string[]): UxHud {
+      const doc = fakeDoc({});
+      // `showTourStep` looks the anchor up on the global document, as the real game does.
+      vi.stubGlobal('document', { querySelector: (sel: string) => (sel === '#x' ? found : null) });
+      return new UxHud({ ...deps, onRevealAnchor: (e: Element) => log.push(`reveal:${e === found}`) }, doc);
+    }
+    it('calls onRevealAnchor with the found element, then adds the highlight', () => {
+      const log: string[] = [];
+      const found = { classList: { add: (c: string) => log.push(`add:${c}`), remove: () => {} } };
+      hudWith(found, log).showTourStep(step, 0, 2);
+      expect(log).toEqual(['reveal:true', 'add:ux-tour-anchor']);
+    });
+    it('does not call it when the anchor is missing', () => {
+      const log: string[] = [];
+      hudWith(null, log).showTourStep(step, 0, 2);
+      expect(log).toEqual([]);
+    });
+  });
 });
+

@@ -64,7 +64,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'overlays',
     title: 'World overlays',
-    body: 'Pick a layer from World Overlays (Traffic, Land Val, Services and more) to read the city at a glance. Traffic paints the roads green, amber or red right in the 3D view.',
+    body: 'Pick a layer from the Layers tab (Traffic, Land Val, Services and more) to read the city at a glance. Traffic paints the roads green, amber or red right in the 3D view.',
     focus: { x: 122, y: 122, zoom: 1.0 },
     rot: 0,
     dayTime: null,
@@ -74,7 +74,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'finish',
     title: 'Your turn',
-    body: 'That is the tour. Build roads and zones from the tool palette, watch the numbers up top, and replay this tour from the World Overlays panel.',
+    body: 'That is the tour. Build roads and zones from the tool palette, watch the numbers up top, and replay this tour from the Layers tab.',
     focus: { x: 124, y: 122, zoom: 0.9 },
     rot: 0,
     dayTime: null,

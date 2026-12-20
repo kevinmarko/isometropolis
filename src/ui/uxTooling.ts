@@ -78,6 +78,8 @@ export interface UxDeps {
   onTourBack(): void;
   onTourSkip(): void;
   onCardClose(): void;
+  /** The tour is about to highlight this element: bring forward whatever tab or pane hides it. */
+  onRevealAnchor?(el: Element): void;
   onLotDesign?(action: 'reroll' | 'pick' | 'reset', x: number, y: number): void;
 }
 
@@ -418,6 +420,7 @@ export class UxHud {
     if (step.anchor) {
       const el = document.querySelector(step.anchor);
       if (el) {
+        this.deps.onRevealAnchor?.(el);
         el.classList.add('ux-tour-anchor');
         this.anchored.push(el);
       }

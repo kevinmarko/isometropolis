@@ -193,7 +193,7 @@ import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render
 import { ModalsController, type ModalsDependencies } from './ui/modals.ts';
 import { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
 import { ThemeParkMinigameStudio } from './ui/themeParkMinigameModal.ts';
-import { mountDockTabs } from './ui/dockTabs.ts';
+import { isDockTab, mountDockTabs } from './ui/dockTabs.ts';
 import { OUTLINE_RING_RADIUS, outlineKeys, ringTileKeys } from './ui/problemsModel.ts';
 import {
   compileMiniParkBlueprint,
@@ -4989,6 +4989,13 @@ const ux = new UxHud({
   onTourBack: () => tour.back(),
   onTourSkip: () => tour.skip(),
   onCardClose: () => closeBuildingInspect(),
+  // A tour anchor inside a hidden dock tab (the overlay toolbar lives in Layers) needs its tab brought forward first.
+  // `dockTabs` is declared above this object and only read when a tour step runs, so it is always initialised.
+  onRevealAnchor: (el) => {
+    const pane = el.closest('[role="tabpanel"]');
+    const tab = pane?.id.startsWith('dock-pane-') ? pane.id.slice('dock-pane-'.length) : null;
+    if (isDockTab(tab)) dockTabs?.select(tab);
+  },
   onLotDesign: (action, x, y) => hud.onLotDesign?.(action, x, y),
 });
 

@@ -144,6 +144,8 @@ import { stackInspectorCards } from './inspectorCards.ts';
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
 import { parseSmartToolClick } from './smartToolClick.ts';
+import { buildProblemGroups, createRuinLotCache } from './problemsModel.ts';
+import { ProblemsPanel } from './problemsPanel.ts';
 import './reviewFixes.css';
 import './panel.css';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
@@ -353,6 +355,14 @@ export class HudView {
   private progCityAppeal = document.getElementById('prog-city-appeal') as HTMLProgressElement;
   private growthBalanceStrip = document.getElementById('growth-balance-strip')!;
   private growthBuildList = document.getElementById('growth-build-list')!;
+  // Declared after `growthBuildList`: field initialisers run in declaration order.
+  private problemsPanel = new ProblemsPanel({
+    list: this.growthBuildList,
+    badge: document.getElementById('problems-badge'),
+    empty: document.getElementById('problems-empty'),
+    pins: document.getElementById('minimap-pins'),
+  });
+  private ruinCache = createRuinLotCache();
   private empireTelemetryRow = document.getElementById('empire-telemetry-row')!;
   private censusPanel = document.getElementById('city-census-panel')!;
   private standingsMini = document.getElementById('civ-standings-mini')!;
@@ -462,7 +472,6 @@ export class HudView {
   private lastMetricsKey = '';
   private lastRciHtml = '';
   private lastGrowthStripHtml = '';
-  private lastGrowthListHtml = '';
   private lastEmpireHtml = '';
   private lastCensusHtml = '';
   private lastRegionalHtml = '';
@@ -1821,37 +1830,14 @@ export class HudView {
       this.growthBalanceStrip.innerHTML = nextGrowthStripHtml;
     }
 
-    // Up to 3, most urgent first. A recommendation tied to a place jumps the camera there: an Upgrade selects the
-    // overloaded building (its inspector has the Upgrade button), a build picks the tool over the underserved area.
-    const nextGrowthListHtml = attract.recommendations
-      .slice(0, 3)
-      .map((rec) => {
-        const focusAttrs = rec.focus
-          ? ` data-advisor-focus-x="${rec.focus.x}" data-advisor-focus-y="${rec.focus.y}"${rec.selectAtFocus ? ' data-advisor-select="1"' : ''}${rec.problem ? ` data-advisor-problem="${rec.problem}"` : ''}`
-          : '';
-        const toolAttr = rec.selectAtFocus ? '' : ` data-suggest-tool="${rec.toolId}"`;
-        const title = rec.selectAtFocus
-          ? `Jump to (${rec.focus?.x}, ${rec.focus?.y}) and select the building`
-          : rec.focus
-            ? `Jump to (${rec.focus.x}, ${rec.focus.y}) and select the ${TOOL_DEFS[rec.toolId].label} tool`
-            : `Select ${TOOL_DEFS[rec.toolId].label} tool`;
-        return `<li class="growth-rec-item" data-priority="${rec.priority}">
-          <div class="growth-rec-copy">
-            <span class="growth-rec-title">${rec.icon} ${esc(rec.headline)}</span>
-            <span class="growth-rec-sub">${esc(rec.detail)}</span>
-          </div>
-          <button
-            type="button"
-            class="mini-btn advisor-act-btn"${toolAttr}${focusAttrs}
-            title="${esc(title)}"
-          >${rec.focus ? '📍 ' : ''}${esc(rec.buttonLabel)}</button>
-        </li>`;
-      })
-      .join('');
-    if (nextGrowthListHtml !== this.lastGrowthListHtml) {
-      this.lastGrowthListHtml = nextGrowthListHtml;
-      this.growthBuildList.innerHTML = nextGrowthListHtml;
-    }
+    // Every problem, grouped by urgency, plus burned lots to clear. The list diffs its own HTML and keeps open "Why"s.
+    const groups = buildProblemGroups({
+      recommendations: attract.recommendations,
+      ruinLots: this.ruinCache.get(state.tiles, chosen.id, chosen.capital ?? { x: 0, y: 0 }, state.totalTicks),
+      infiniteMana: state.infiniteMana,
+      smartToolFor: (c) => recommendSmartToolForTile(state.tiles[c.y][c.x], this.currentSearchEra).tool,
+    });
+    this.problemsPanel.render(groups, MAP_SIZE);
 
     const activeRoutes = state.tradeRoutes.filter(
       (r) => r.active && (r.fromCivId === chosen.id || r.toCivId === chosen.id)
