@@ -46,6 +46,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/simulation.test.ts', // ~85 s: full civ simulation runs
   'src/__tests__/render3d_e2e_matrix.test.ts', // ~45 s: every structure through the 3D builders
   'src/__tests__/render3d_tier5_adversarial.test.ts', // ~35 s
+  'src/__tests__/cleanTechScenarios.test.ts', // ~15 s: two challenge scenarios run through setup and idle ticks
   'src/__tests__/r1_r3_r5_regressions.test.ts', // ~14 s
   'src/__tests__/simIndexesHash.test.ts', // ~9 s: showcase city stepped twice (index and census opt-ins on / off)
   'src/__tests__/vacancyTurnover.test.ts', // ~60 s: multi-year seeded vacancy runs

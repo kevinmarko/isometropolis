@@ -54,6 +54,7 @@ import { emitOrdinanceDressing } from './buildings/ordinanceDressing.ts';
 import { emitDistrictDressing } from './buildings/districtDressing.ts';
 import { isIdentitySpec } from '../sim/districtIdentity.ts';
 // [/feat-district-identity]
+import { emitSkybridgeForLot } from './buildings/cleanTech/skybridge3d.ts';
 import {
   BUILDING_BUILDERS,
   M2BuildingStructureType,
@@ -346,6 +347,8 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         }
         emitSpringCafeUmbrellas(lot);
         emitWinterHolidayLights(lot);
+        // a skybridge is drawn by its owner (lower-index) tower, even when the other end is in another chunk
+        if (t.skybridgeTo !== undefined) emitSkybridgeForLot(lot);
         if (ordBits !== 0) emitOrdinanceDressing(lot, ordBits);
         // [feat-district-identity]
         if (identityDistricts.size > 0 && t.districtId != null) {

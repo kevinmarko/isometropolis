@@ -8,10 +8,14 @@ import {
   StructureType,
   TransitLine,
   CommuteStats,
+  Tile,
   WorldContext,
 } from '../types.ts';
 import { SCENARIO_PACE_YEAR_TICKS, formatTicksAsRealTime, ticksUntilPaceYear } from './calendar.ts';
-import { seedTown } from './scenarioSeeds.ts';
+import { isMultiTilePrimary } from './constants.ts';
+import { clearWildRuins, findShoreAlongRow, seedCanalTown, seedFossilPortSite, seedTown } from './scenarioSeeds.ts';
+import { SEAPORT_STACK_FACTORS, SEAPORT_STACK_TAIL, collectSeaportComplexes, isSeaportStructure } from './seaport.ts';
+import { powerSourceCapacityMw } from './utilities/power.ts';
 
 /** Everything an objective, setup or fail rule may read. Computed once per evaluation (see `computeScenarioMetrics`). */
 export interface ScenarioMetrics {
@@ -36,6 +40,29 @@ export interface ScenarioMetrics {
   /** Yearly visitors from the tourism report. */
   visitors: number;
   spaceports: number;
+  /**
+   * Share (0..100) of the city's generation that is renewable: wind, solar, offshore wind, heliostat towers, flood-dam
+   * hydro and eco-arcology glass, against fossil, nuclear and plasma plants. Waste-to-energy incinerators count as
+   * neither. 0 when nothing generates.
+   */
+  renewablePct: number;
+  /** Standing power_plant, gas_plant, nuclear_plant and plasma_gasifier lots (built or still going up). */
+  fossilPlants: number;
+  /** Owned canal tiles. */
+  canalTiles: number;
+  /** Lots converted by adaptive reuse (`Tile.adaptedFrom` set), one per lot. */
+  adaptedBuildings: number;
+  /** Finished battery_park yards. */
+  storageYards: number;
+  /** Finished offshore_wind farms. */
+  offshoreWind: number;
+  /** Finished heliostat_tower plants. */
+  heliostats: number;
+  /**
+   * Port throughput in goods per tick the seaports can move: the operating (powered, water- and road-linked) seaport
+   * complexes' export capacity, stacked the way the economy stacks them (`SEAPORT_STACK_FACTORS`).
+   */
+  portTeu: number;
   baseline: Record<string, number>;
 }
 
@@ -132,6 +159,45 @@ function homeSpot(chosen: Civilization, dx: number, dy: number): { x: number; y:
 }
 
 const MIXED_KINDS: readonly StructureType[] = ['house', 'apartment', 'emporium', 'tavern'];
+
+/** Plants the 100% Renewable challenge forbids. Nuclear and plasma count: the goal is a renewable grid. */
+export const FOSSIL_PLANT_TYPES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'power_plant',
+  'gas_plant',
+  'nuclear_plant',
+  'plasma_gasifier',
+]);
+
+/** Generation that counts as renewable in `ScenarioMetrics.renewablePct`. */
+export const RENEWABLE_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'wind_turbine',
+  'solar_farm',
+  'offshore_wind',
+  'heliostat_tower',
+  'flood_dam',
+  'eco_arcology',
+]);
+
+/** Port throughput (goods per tick) the Delta Megaport must reach: a Container Terminal with 2 quays and 2 cranes, or a Megaport. */
+export const MEGAPORT_THROUGHPUT_TARGET = 80;
+
+/** Goods per tick the civ's operating seaports can move; see `ScenarioMetrics.portTeu`. */
+function portThroughput(tiles: Tile[][], civId: number, ports: readonly Tile[]): number {
+  if (ports.length === 0) return 0;
+  const complexes = collectSeaportComplexes(tiles, civId, ports);
+  let classic = 0;
+  const modular: number[] = [];
+  for (const c of complexes) {
+    if (c.kind === 'cargo_seaport') classic += c.exportCapacity;
+    else if (c.tier > 0) modular.push(c.exportCapacity);
+  }
+  modular.sort((a, b) => b - a);
+  let total = classic;
+  for (let i = 0; i < modular.length; i++) {
+    total += Math.round(modular[i] * (i < SEAPORT_STACK_FACTORS.length ? SEAPORT_STACK_FACTORS[i] : SEAPORT_STACK_TAIL));
+  }
+  return total;
+}
 
 export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
   gridlock_bay: {
@@ -461,6 +527,116 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
       atLeast('pop', 'Population', m.chosen.population, 80),
     ],
   },
+  canal_venice_zero_car: {
+    id: 'canal_venice_zero_car',
+    title: 'Zero-Car Canal Venice',
+    preset: 'atoll_lagoon',
+    seed: 4417,
+    durationYears: 15,
+    summary:
+      'An old canal town with 12 warehouses and 24 Historic buildings. Keep the Historic buildings, dig the canal network out to 60+ tiles, and move 90%+ of trips to transit, foot and bike. Grow to Pop 600+ with Smog 15 or less. Bonus: turn 4 warehouses into lofts, galleries or markets. Tip: the town starts with no power, and Auto-Build answers that with coal plants and smog, so build wind turbines yourself.',
+    startingGoldBonus: 380,
+    setup: (ctx, chosen, sc) => {
+      const cap = chosen.capital ?? { x: MAP_SIZE >> 1, y: MAP_SIZE >> 1 };
+      const half = 7;
+      const cy = Math.max(14 + half, Math.min(MAP_SIZE - 15 - half, cap.y - 10));
+      // Hug the nearest waterway so the canals can be dug out to it; fall back to the capital's side of the map.
+      const shore = findShoreAlongRow(ctx, cy, cap.x, 30);
+      const cx = Math.max(
+        14 + half,
+        Math.min(MAP_SIZE - 15 - half, shore ? shore.x - shore.dir * (2 + half) : cap.x + 6)
+      );
+      const seeded = seedCanalTown(ctx, chosen.id, {
+        cx,
+        cy,
+        half,
+        kinds: ['house', 'house', 'apartment', 'tavern', 'emporium'],
+        canalRows: [-4, 4],
+        warehouses: 12,
+        historicLots: 24,
+        historicWarehouses: 3,
+        outlet: shore ? (shore.dir === 1 ? 1 : -1) : undefined,
+        level: 1,
+        salt: 51,
+      });
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(240, Math.round(seeded.housing * 0.3)));
+      // Digging canals takes stone and timber: a starter stock so the player can reach the canal goal.
+      chosen.stone += 400;
+      chosen.wood += 160;
+      sc.baseline = {
+        ...(sc.baseline ?? {}),
+        historic: Math.max(1, seeded.historicLots),
+        warehouses: seeded.warehouses,
+        canals: seeded.canals,
+        // The Historic goal counts only inside the old town, so stamping Historic on lots elsewhere does not help.
+        oldTownX: cx,
+        oldTownY: cy,
+        oldTownHalf: half,
+      };
+    },
+    objectives: (m) => [
+      // With almost no commuters the shares are meaningless (an empty city is "100% green"), so count them once there are trips.
+      atLeast('green', 'Transit + Walk/Bike Share', m.commuteTrips >= 30 ? m.transitShare + m.activeShare : 0, 90, { suffix: '%' }),
+      atLeast('canals', 'Canal Tiles', m.canalTiles, 60),
+      atLeast('historic', 'Historic Tiles Kept', m.historicTiles, 20),
+      atLeast('pop', 'Population', m.chosen.population, 600),
+      atMost('smog', 'Avg Smog', m.avgSmog, 15),
+      atLeast('adapted', 'Warehouses Converted', m.adaptedBuildings, 4, { bonus: true }),
+    ],
+  },
+  delta_renewable_megaport: {
+    id: 'delta_renewable_megaport',
+    title: '100% Renewable Delta Megaport',
+    preset: 'river_delta',
+    seed: 5521,
+    durationYears: 18,
+    summary:
+      'A river town runs its port on a coal plant. Replace it with clean power and no fossil or nuclear plants, keep 95%+ of buildings powered, build 2+ battery yards for the night and winter, grow the port to 80 goods a tick and reach Pop 1,500. Hold it for 2 years. Bonus: 2 offshore wind farms and a heliostat tower. Tip: Auto-Build rebuilds a coal plant whenever power runs short, so build the clean plants first and switch Auto-Build off before you pull the coal plant down.',
+    startingGoldBonus: 450,
+    sustainYears: 2,
+    setup: (ctx, chosen, sc) => {
+      // Late-game scenario: offshore wind, heliostat towers and battery yards are Age III buildings.
+      chosen.era = Math.max(chosen.era, 3) as typeof chosen.era;
+      const cap = chosen.capital ?? { x: MAP_SIZE >> 1, y: MAP_SIZE >> 1 };
+      const half = 6;
+      const cy = Math.max(14 + half, Math.min(MAP_SIZE - 15 - half, cap.y - 8));
+      const shore = findShoreAlongRow(ctx, cy, cap.x, 40);
+      const cx = Math.max(
+        14 + half + 1,
+        Math.min(MAP_SIZE - 16 - half, shore ? shore.x - shore.dir * (3 + half) : cap.x)
+      );
+      clearWildRuins(ctx, cx, cy, half);
+      const seeded = seedTown(ctx, chosen.id, {
+        cx,
+        cy,
+        half,
+        kinds: ['house', 'apartment', 'apartment', 'emporium', 'tavern'],
+        level: 2,
+        salt: 61,
+      });
+      const site = shore ? seedFossilPortSite(ctx, chosen.id, { cx, cy, half }, shore) : null;
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(700, Math.round(seeded.housing * 0.3)));
+      // Timber and stone for the first clean plants, battery yards and quay extensions.
+      chosen.stone += 400;
+      chosen.wood += 160;
+      sc.baseline = {
+        ...(sc.baseline ?? {}),
+        fossilPlantsAtStart: site?.plant ? 1 : 0,
+        portAtStart: site?.quay ? 1 : 0,
+        townX: cx,
+        townY: cy,
+      };
+    },
+    objectives: (m) => [
+      atMost('fossil', 'Fossil & Nuclear Plants', m.fossilPlants, 0),
+      atLeast('power', 'Buildings Powered', m.poweredPct, 95, { suffix: '%' }),
+      atLeast('port', 'Port Throughput', m.portTeu, MEGAPORT_THROUGHPUT_TARGET, { suffix: ' goods/t' }),
+      atLeast('pop', 'Population', m.chosen.population, 1500),
+      atLeast('storage', 'Battery Yards', m.storageYards, 2),
+      atLeast('offshore', 'Offshore Wind Farms', m.offshoreWind, 2, { bonus: true }),
+      atLeast('heliostat', 'Heliostat Towers', m.heliostats, 1, { bonus: true }),
+    ],
+  },
 };
 
 export const SCENARIO_ORDER: readonly ScenarioId[] = [
@@ -473,6 +649,8 @@ export const SCENARIO_ORDER: readonly ScenarioId[] = [
   'historic_old_town',
   'megacity_blackout',
   'island_space_race',
+  'canal_venice_zero_car',
+  'delta_renewable_megaport',
 ];
 
 export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): ActiveScenarioState {
@@ -530,6 +708,14 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
   let lots = 0;
   let poweredLots = 0;
   let spaceports = 0;
+  let fossilPlants = 0;
+  let canalTiles = 0;
+  let adaptedBuildings = 0;
+  let storageYards = 0;
+  let offshoreWind = 0;
+  let heliostats = 0;
+  const generators: Tile[] = [];
+  const ports: Tile[] = [];
   const otX = sc.baseline?.oldTownX;
   const otY = sc.baseline?.oldTownY;
   const otH = sc.baseline?.oldTownHalf;
@@ -597,10 +783,33 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
           lots++;
           if (t.powered) poweredLots++;
         }
+        // Clean-tech challenge counts (one per lot: only a multi-tile lot's primary tile counts).
+        if (t.structure === 'canal') canalTiles++;
+        if (t.adaptedFrom !== undefined && isMultiTilePrimary(t)) adaptedBuildings++;
+        if (t.structure !== 'none' && isMultiTilePrimary(t)) {
+          const st = t.structure;
+          if (FOSSIL_PLANT_TYPES.has(st)) fossilPlants++;
+          if (st === 'battery_park' && t.buildProgress >= 100) storageYards++;
+          else if (st === 'offshore_wind' && t.buildProgress >= 100) offshoreWind++;
+          else if (st === 'heliostat_tower' && t.buildProgress >= 100) heliostats++;
+          if ((FOSSIL_PLANT_TYPES.has(st) || RENEWABLE_SOURCE_TYPES.has(st)) && t.buildProgress >= 80) generators.push(t);
+          if (isSeaportStructure(st)) ports.push(t);
+        }
       }
     }
   }
   const avgSmog = landCnt > 0 ? Math.round(smogSum / landCnt) : 0;
+
+  // Generation mix: the same per-source output the power ledger uses (gas plants burn in site order, hence the rank).
+  let renewableMw = 0;
+  let firmMw = 0;
+  let gasRank = 0;
+  for (const g of generators) {
+    const mw = powerSourceCapacityMw(ctx, chosen, g, g.structure === 'gas_plant' ? gasRank++ : 0);
+    if (RENEWABLE_SOURCE_TYPES.has(g.structure)) renewableMw += mw;
+    else firmMw += mw;
+  }
+  const generatedMw = renewableMw + firmMw;
 
   const walk = ms ? (ms.walk ?? 0) + (ms.bike ?? 0) : 0;
   return {
@@ -619,6 +828,14 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
     poweredPct: lots > 0 ? Math.round((poweredLots / lots) * 100) : 100,
     visitors: chosen.tourism?.visitorsTotal ?? 0,
     spaceports,
+    renewablePct: generatedMw > 0 ? Math.round((renewableMw / generatedMw) * 100) : 0,
+    fossilPlants,
+    canalTiles,
+    adaptedBuildings,
+    storageYards,
+    offshoreWind,
+    heliostats,
+    portTeu: portThroughput(ctx.tiles, chosen.id, ports),
     baseline: sc.baseline ?? {},
   };
 }

@@ -14,6 +14,7 @@ import { startIncident } from './sim/incidents.ts';
 import { startCityEvent } from './sim/events.ts';
 // [feat-aviation]
 import { stampAirportDemo } from './sim/aviationDemo.ts';
+import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
 import type { CityEventKind, CustomCoasterDesign, ThemeParkMiniGameData } from './types.ts';
@@ -147,6 +148,13 @@ import { type TrafficLens, isAllTraffic, phaseOfDayTime } from './sim/trafficLen
 import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
 // [feat-blueprints]
 import { BlueprintGhost3D, type GhostInput } from './render3d/blueprintGhost3d.ts';
+import {
+  canLinkSkybridge,
+  canStartSkybridge,
+  linkSkybridge,
+  resolveSkybridgeGeometry,
+  skybridgeFootprintAt,
+} from './sim/cleanTech/skybridge.ts';
 import { BlueprintLibrary, BlueprintPanel, browserStorage as blueprintStorage } from './ui/blueprintPanel.ts';
 import {
   IDENTITY_TRANSFORM,
@@ -1866,6 +1874,150 @@ function performRedo(): void {
   sound.playClick();
 }
 
+/**
+ * Skybridge tool (`civ_skybridge`): a two-click tool. The first click (or the press of a press-drag) picks a tower; the
+ * first tower waits in `curvePendingStart` (so Esc, a right click or another tool cancels it like any pending tool); the
+ * second click picks the tower across the street. This draws the ghost: both towers in blue, the street tiles between
+ * them green when the bridge can be built and red when not, with the reason in the tooltip.
+ */
+function updateSkybridgePreview(): void {
+  currentCorridorPlan = null;
+  blueprintGhostInput = null;
+  previewTiles = [];
+  previewCostFaith = 0;
+  previewLabel = '';
+  previewDetails = null;
+  if (!hoverTile) return;
+  const civ = state.getChosenCiv();
+  const dragged = isPlacingDrag && dragStartTile && (dragStartTile.x !== hoverTile.x || dragStartTile.y !== hoverTile.y);
+  const first: Coord | null = curvePendingStart ?? (dragged ? dragStartTile : null);
+  const tilesOut: GhostInput['tiles'] = [];
+  type GState = GhostInput['tiles'][number]['state'];
+  const addFootprint = (at: Coord, st: GState): void => {
+    const fp = skybridgeFootprintAt(state.tiles, at.x, at.y);
+    if (!fp) return;
+    for (let y = fp.y0; y <= fp.y1; y++) for (let x = fp.x0; x <= fp.x1; x++) tilesOut.push({ x, y, state: st });
+  };
+  const finish = (label: string, validTiles: number, goldCost: number): void => {
+    previewLabel = label;
+    previewDetails = {
+      totalFaith: 0,
+      woodCost: 0,
+      stoneCost: 0,
+      goldCost,
+      housingDelta: 0,
+      jobsDelta: 0,
+      validTiles,
+      label,
+    };
+    if (tilesOut.length > 0) {
+      let minX = MAP_SIZE;
+      let minY = MAP_SIZE;
+      let maxX = -1;
+      let maxY = -1;
+      for (const c of tilesOut) {
+        if (c.x < minX) minX = c.x;
+        if (c.y < minY) minY = c.y;
+        if (c.x > maxX) maxX = c.x;
+        if (c.y > maxY) maxY = c.y;
+      }
+      blueprintGhostInput = { tiles: tilesOut, outline: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } };
+    }
+  };
+
+  if (!first) {
+    const fp = skybridgeFootprintAt(state.tiles, hoverTile.x, hoverTile.y);
+    const t = fp ? state.tiles[fp.py]?.[fp.px] : undefined;
+    if (!t || t.structure === 'none' || t.structure === 'road') {
+      finish('🌉 Skybridge: click a high-rise tower to start', 0, 0);
+      return;
+    }
+    const can = canStartSkybridge(state, civ.id, hoverTile);
+    addFootprint(hoverTile, can.ok ? 'select' : 'blocked');
+    finish(can.ok ? '🌉 Click this tower to start a skybridge' : `⚠️ ${can.reason}`, can.ok ? 1 : 0, 0);
+    return;
+  }
+
+  const a = skybridgeFootprintAt(state.tiles, first.x, first.y);
+  const b = skybridgeFootprintAt(state.tiles, hoverTile.x, hoverTile.y);
+  addFootprint(first, 'select');
+  if (a && b && a.px === b.px && a.py === b.py) {
+    finish('🌉 Now click the tower across the street (Esc cancels)', 0, 0);
+    return;
+  }
+  const check = canLinkSkybridge(state, civ.id, first, hoverTile);
+  addFootprint(hoverTile, check.ok ? 'select' : 'blocked');
+  const geo = resolveSkybridgeGeometry(state.tiles, first, hoverTile);
+  let gap = 0;
+  if (geo.ok && geo.span > 0 && geo.span <= 12) {
+    for (let k = geo.from; k <= geo.to; k++) {
+      const gx = geo.axis === 'EW' ? k : geo.line;
+      const gy = geo.axis === 'EW' ? geo.line : k;
+      tilesOut.push({ x: gx, y: gy, state: check.ok ? 'ok' : 'blocked' });
+      previewTiles.push({ x: gx, y: gy });
+      gap++;
+    }
+  }
+  if (check.ok) {
+    const cost = state.infiniteMana ? 0 : check.cost;
+    finish(`🌉 Skybridge (span ${check.span} · ${cost} gold)`, gap, cost);
+  } else {
+    finish(`⚠️ ${check.reason}`, 0, 0);
+  }
+}
+
+/** Skybridge tool: a click (or the release of a press-drag between two towers) picks a tower, then builds the bridge. */
+function commitSkybridgeClick(e: PointerEvent): void {
+  const startSnap = dragStartTile;
+  const endSnap = hoverTile ?? startSnap;
+  dragStartTile = null;
+  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  if (!startSnap || !endSnap) {
+    updatePreview();
+    return;
+  }
+  const civ = state.getChosenCiv();
+  const dragged = startSnap.x !== endSnap.x || startSnap.y !== endSnap.y;
+  const pending = curvePendingStart;
+  if (pending === null && !dragged) {
+    const can = canStartSkybridge(state, civ.id, startSnap);
+    if (!can.ok) {
+      hud.announceFailure(can.reason);
+      sound.playAlert();
+    } else {
+      curvePendingStart = { ...startSnap };
+      hud.announce('First tower set. Now click the tower across the street (Esc cancels).');
+      sound.playClick();
+    }
+    updatePreview();
+    return;
+  }
+  const from: Coord = pending ?? startSnap;
+  const to: Coord = pending !== null && !dragged ? startSnap : endSnap;
+  const check = canLinkSkybridge(state, civ.id, from, to);
+  if (!check.ok) {
+    hud.announceFailure(check.reason);
+    sound.playAlert();
+    updatePreview(); // a pending first tower stays picked, so another second tower can be tried
+    return;
+  }
+  curvePendingStart = null;
+  if (!linkSkybridge(state, civ, from, to)) {
+    hud.announceFailure('The skybridge could not be built.');
+    sound.playAlert();
+    updatePreview();
+    return;
+  }
+  hasUnsavedChanges = true;
+  pendingInteractiveCommit = true;
+  renderer3d?.markInteractiveCommit();
+  sound.playPlace(1);
+  hud.updateMetrics(state, true);
+  refreshInspector();
+  hud.announce(`Skybridge built: ${check.span} tiles${state.infiniteMana ? '' : `, ${check.cost} gold`}.`);
+  updatePreview();
+}
+
 function updatePreview(): void {
   // [feat-blueprints]
   if (blueprintsActive()) {
@@ -1963,6 +2115,10 @@ function updatePreview(): void {
     previewDetails = null;
     currentCorridorPlan = null;
     blueprintGhostInput = null;
+    return;
+  }
+  if (activeTool === 'civ_skybridge') {
+    updateSkybridgePreview();
     return;
   }
   const start = isPlacingDrag && dragStartTile ? dragStartTile : hoverTile;
@@ -4181,6 +4337,10 @@ function finishPointerInteraction(e: PointerEvent): void {
 
   if (isPlacingDrag) {
     isPlacingDrag = false;
+    if (activeTool === 'civ_skybridge') {
+      commitSkybridgeClick(e);
+      return;
+    }
     let planSnap = currentCorridorPlan;
     const startSnap = dragStartTile;
     const endSnap = hoverTile ?? startSnap;
@@ -5408,6 +5568,11 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       return computeAirportTier(state.tiles, state.chosenCivId);
     },
     // [/feat-aviation]
+    /** Stamps finished offshore wind, heliostat, batteries, arcology, a skybridge and reuse lots at (x, y) for captures. */
+    cleanTechDemo: (x: number, y: number) => {
+      settleWorldTick();
+      return stampCleanTechDemo(state, x, y);
+    },
     focusTile: (x: number, y: number, zoom?: number) => {
       centerCameraOnTile(cam, x, y);
       if (typeof zoom === 'number' && Number.isFinite(zoom)) {

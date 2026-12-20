@@ -89,6 +89,7 @@ import {
   ENVOY_MISSION_ORDER,
 } from '../sim/envoysAndCharters.ts';
 import { SCENARIO_DEFS, SCENARIO_ORDER, scenarioDurationLabel } from '../sim/scenarios.ts';
+import { BATTERY_MAX_MW, countBatteryYards, storageCapacityMwh } from '../sim/cleanTech/storage.ts';
 import type { SaveResult, SaveSlotInfo } from '../sim/saveSlots.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
@@ -185,6 +186,7 @@ import { getMilestoneProgress } from '../sim/milestones.ts';
 import { computeHappiness } from '../sim/happiness.ts';
 import { CRISIS_DEFS, CRISIS_KINDS, anyCrisisDisabled, isCrisisEnabled } from '../sim/crisisSettings.ts';
 import type {
+  Civilization,
   ColonyCharterKind,
   EmergencyResponseMode,
   EnvoyMissionKind,
@@ -302,6 +304,30 @@ function esc(str: unknown): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/**
+ * The city power panel's battery bar: how much energy the grid's battery parks hold. Empty text when the city has no
+ * finished battery park, so the panel stays as it was. Pure; the caller puts the markup in the panel.
+ */
+export function gridStorageBarHtml(state: WorldState, chosen: Civilization): string {
+  const cap = storageCapacityMwh(state, chosen);
+  if (!(cap > 0)) return '';
+  const stored = Math.max(0, Math.min(cap, chosen.gridStorageMwh ?? 0));
+  const pct = Math.round((stored / cap) * 100);
+  const yards = countBatteryYards(state, chosen);
+  const moved = chosen.gridStorageTick === state.totalTicks ? stored - (chosen.gridStorageBaseMwh ?? stored) : 0;
+  const flow = moved > 0.5 ? 'Charging from spare power' : moved < -0.5 ? 'Covering a shortfall' : 'Holding steady';
+  const fill = pct >= 50 ? 'linear-gradient(90deg, #22c55e, #4ade80)' : pct >= 20 ? 'linear-gradient(90deg, #38bdf8, #4ade80)' : 'linear-gradient(90deg, #f59e0b, #ef4444)';
+  const fmt = (n: number): string => Math.round(n).toLocaleString('en-US');
+  return `<div class="meter-card" style="margin-top:8px;" data-grid-storage>
+        <div class="meter-head">
+          <label for="grid-storage-bar">🔋 Battery Storage</label>
+          <span class="meter-val">Stored ${fmt(stored)} / ${fmt(cap)} MWh</span>
+        </div>
+        <progress id="grid-storage-bar" class="sys-progress" max="${Math.round(cap)}" value="${Math.round(stored)}" style="--progress-bar-fill: ${fill}"></progress>
+        <p class="city-subhint">${yards} battery park${yards === 1 ? '' : 's'} · ${esc(flow)} · each moves up to ${fmt(BATTERY_MAX_MW)} MW. Spare power fills them; they cover night and winter shortfalls.</p>
+      </div>`;
 }
 
 /** The Saved Games list in the World dialog talks to browser storage only through this (see main.ts). */
@@ -2644,6 +2670,7 @@ export class ModalsController {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${modeBtnsHtml}</div>
       </div>
+      ${gridStorageBarHtml(state, chosen)}
       ${(() => {
         const haz = chosen.hazardReport ?? evaluateHazardResilience(state, chosen);
         const emDef = EMERGENCY_MODE_DEFS[haz.emergencyMode];

@@ -228,6 +228,13 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   cruise_pier: true,
   steel_mill: true,
   semiconductor_fab: true,
+  offshore_wind: true,
+  heliostat_tower: true,
+  battery_park: true,
+  eco_arcology: true,
+  loft_apartments: true,
+  gallery_loft: true,
+  craft_market: true,
   // [/feat-city-gameplay-infra]
   gondola_station: true,
   funicular_station: true,
@@ -770,10 +777,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 166 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 166 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(166); // +5 tourism gateways, +5 modular airport pieces, +11 [feat-city-gameplay-infra], +4 [feat-transit-engineering]
-    expect(NON_NONE_STRUCTURES).toHaveLength(165); // [feat-transit-engineering] +4
+describe('Tier 1 — StructureType × 173 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 173 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(173); // +7 [clean-tech-megaprojects], +5 tourism gateways, +5 modular airport pieces, +11 [feat-city-gameplay-infra], +4 [feat-transit-engineering]
+    expect(NON_NONE_STRUCTURES).toHaveLength(172); // [feat-transit-engineering] +4, [clean-tech-megaprojects] +7
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
