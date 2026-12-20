@@ -2445,4 +2445,14 @@ export function emitBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t
       if (hasDiagNESW) emitRails(sampleCrossBridgeLine(ctx, tx, ty, info, 'NE_SW'));
     }
   }
+  if (t.structure === 'bridge' && t.hasBikeLane) {
+    const info = getBridgeSpanInfo(ctx.tiles, tx, ty);
+    const pts = sampleBridgeTileLine(ctx, tx, ty, info, (info.latMin + info.latMax + 1) * 0.5, 4);
+    const emerald = rgb('#10b981');
+    const laneOff = info.latMax > info.latMin ? 0.78 : 0.34;
+    ctx.batches.ground.ribbon(pts, 0.068, emerald, 0.004, laneOff);
+    ctx.batches.ground.ribbon(pts, 0.068, emerald, 0.004, -laneOff);
+    ctx.batches.ground.ribbon(pts, 0.012, C.white, 0.0044, laneOff - 0.04);
+    ctx.batches.ground.ribbon(pts, 0.012, C.white, 0.0044, -(laneOff - 0.04));
+  }
 }

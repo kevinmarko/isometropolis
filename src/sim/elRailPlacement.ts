@@ -31,6 +31,7 @@ export const PASSES_OVER: ReadonlySet<StructureType> = new Set<StructureType>([
 export const EL_RAIL_INLINE_STOPS: ReadonlySet<StructureType> = new Set<StructureType>([
   'train_station',
   'grand_central',
+  'grand_central_hall',
   'freight_depot',
   'transit_portal',
 ]);

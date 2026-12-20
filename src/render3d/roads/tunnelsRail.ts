@@ -441,15 +441,39 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
       orientedQuad(gSolid, P(lOut, fr, deckY), P(lOut, faceFwd, deckY), P(lOut, faceFwd, springY), P(lOut, fr, springY), shade(C.archRing, 0.9), latHint(s));
     }
 
-    // Keystone at the crown of the arch ring
+    // Keystone at the crown of the arch ring (teal floodgate collar & jet fans on underwater tunnels)
     {
       const kc = P(bc, faceFwd + 0.035, springY + boreR - 0.01);
-      gSolid.box(kc[0], kc[1], kc[2], isOutNS ? 0.085 : 0.07, 0.1, isOutNS ? 0.07 : 0.085, rgb('#ddd6c4'));
+      const isUnderwater = tube.boreKind === 'underwater';
+      gSolid.box(
+        kc[0],
+        kc[1],
+        kc[2],
+        isOutNS ? 0.085 : 0.07,
+        0.1,
+        isOutNS ? 0.07 : 0.085,
+        isUnderwater ? rgb('#06b6d4') : rgb('#ddd6c4')
+      );
+      if (isUnderwater) {
+        const bar = P(bc, faceFwd + 0.044, springY + boreR + 0.065);
+        gSolid.box(
+          bar[0],
+          bar[1],
+          bar[2],
+          isOutNS ? boreR * 1.65 : 0.042,
+          0.032,
+          isOutNS ? 0.042 : boreR * 1.65,
+          rgb('#0e7490')
+        );
+        const fan = P(bc, vf + 0.04, springY + boreR - 0.055);
+        gMetal.box(fan[0], fan[1], fan[2], isOutNS ? 0.095 : 0.075, 0.048, isOutNS ? 0.075 : 0.095, C.railSteel);
+      }
     }
-    // Warm lamp row inside the bore (glows at night)
+    // Warm lamp row (cool cyan LED strip on underwater bores) inside the bore (glows at night)
+    const lampCol = tube.boreKind === 'underwater' ? rgb('#67e8f9') : C.warmLight;
     for (const lo of [-0.17, 0, 0.17]) {
       const lc = P(bc + lo, vf + 0.004, springY + Math.sqrt(Math.max(0, boreR * boreR - lo * lo)) * 0.8);
-      gEmis.box(lc[0], lc[1], lc[2], isOutNS ? 0.05 : 0.012, 0.022, isOutNS ? 0.012 : 0.05, C.warmLight, { e: 2.8 });
+      gEmis.box(lc[0], lc[1], lc[2], isOutNS ? 0.05 : 0.012, 0.022, isOutNS ? 0.012 : 0.05, lampCol, { e: 2.8 });
     }
   }
 

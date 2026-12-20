@@ -12,6 +12,7 @@ import type { Tile } from '../types.ts';
 import type { WorldState } from './engine.ts';
 import { BRIDGE_KIND_DEFS, ERA_DEFS, ROAD_STYLE_DEFS, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
 import { planElRailDrag } from './elRailPlacement.ts';
+import { planHsrDrag } from './hsrPlacement.ts';
 import { canStampElevatedDeckTile, elRailInHighwayPath, partnerOffsetFor } from './highwayBuild.ts';
 
 /** Longest 45-degree drag and largest block ring a single corridor drag lays. Longer drags are trimmed with a notice. */
@@ -826,7 +827,11 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
   const isBlockRing = req.tool === 'civ_road' && Boolean(req.blockRing);
   const isCurveReq =
     req.mode === 'curve' &&
-    (req.tool === 'civ_road' || req.tool === 'civ_rail' || req.tool === 'civ_el_rail' || req.tool === 'civ_subway');
+    (req.tool === 'civ_road' ||
+      req.tool === 'civ_rail' ||
+      req.tool === 'civ_el_rail' ||
+      req.tool === 'civ_hsr' ||
+      req.tool === 'civ_subway');
   if (!req.straightLock && !isBlockRing && !isCurveReq) {
     end = clampStraightAxisDrift(start, end);
   }
@@ -835,7 +840,11 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
   if (req.snap && !req.straightLock && !req.blockRing && !isCurveReq) {
     const preSnapIsDiag45 =
       Boolean(req.allowDiagonal) &&
-      (req.tool === 'civ_road' || req.tool === 'civ_rail' || req.tool === 'civ_el_rail' || req.tool === 'civ_subway') &&
+      (req.tool === 'civ_road' ||
+        req.tool === 'civ_rail' ||
+        req.tool === 'civ_el_rail' ||
+        req.tool === 'civ_hsr' ||
+        req.tool === 'civ_subway') &&
       Math.abs(end.x - start.x) >= 2 &&
       Math.abs(end.y - start.y) >= 2 &&
       Math.abs(Math.abs(end.x - start.x) - Math.abs(end.y - start.y)) <= 1;
@@ -918,7 +927,11 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
         Math.abs(end.x - start.x) >= 2 &&
         Math.abs(end.y - start.y) >= 2 &&
         Math.abs(Math.abs(end.x - start.x) - Math.abs(end.y - start.y)) <= 1)) &&
-    (req.tool === 'civ_road' || req.tool === 'civ_rail' || req.tool === 'civ_el_rail' || req.tool === 'civ_subway') &&
+    (req.tool === 'civ_road' ||
+      req.tool === 'civ_rail' ||
+      req.tool === 'civ_el_rail' ||
+      req.tool === 'civ_hsr' ||
+      req.tool === 'civ_subway') &&
     (req.tool !== 'civ_road' || !diagonalCrossesWater(state, start, end))
   ) {
     mode = 'diagonal_45';
@@ -1159,6 +1172,15 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     if (elPlan.blocked) {
       valid = false;
       invalidReason = `No Elevated Rail built: ${elPlan.blocked.reason} at (${elPlan.blocked.x}, ${elPlan.blocked.y}).`;
+    }
+  } else if (req.tool === 'civ_hsr') {
+    const hsrPlan = planHsrDrag(state.tiles, coords, state.chosenCivId);
+    wood = hsrPlan.cost.wood;
+    stone = hsrPlan.cost.stone;
+    gold = hsrPlan.cost.gold;
+    if (hsrPlan.blocked) {
+      valid = false;
+      invalidReason = `No Bullet Rail built: ${hsrPlan.blocked.reason} at (${hsrPlan.blocked.x}, ${hsrPlan.blocked.y}).`;
     }
   } else if (req.tool === 'civ_subway') {
     const subPlan = planSubwayDrag(state.tiles, coords, state.chosenCivId);

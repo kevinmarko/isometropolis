@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import {
+  type AerialTransitLine,
   type CurveTileGeom,
   MAP_SIZE,
   type Tile,
@@ -19,6 +20,8 @@ import {
 } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { sampleAerialCatenary } from '../sim/aerialTransit.ts';
+import { groundHeightAt } from './coords3d.ts';
 import { terrainSurfaceHeightAt } from './terrainField.ts';
 import { sampleWorldHeight } from './dynamic/paths.ts';
 import { isRailMode, planLineRoute, railUnderDeckTiles, transitLineColor } from './dynamic/transitService.ts';
@@ -94,7 +97,7 @@ function resolveTransitTileCurveGeom(
   const t = tiles[ty]?.[tx];
   if (!t) return undefined;
   if (mode === 'metro') return getSubwayCurveGeom(t);
-  if (mode === 'el_rail') {
+  if (mode === 'el_rail' || mode === 'hsr') {
     if (under?.has(ty * MAP_SIZE + tx)) return getRailCurveGeom(t);
     return getElRailCurveGeom(t) ?? getRailCurveGeom(t);
   }
@@ -208,7 +211,8 @@ export function expandTransitOverlayPoints(
 export function buildTransitOverlayGeometry(
   lines: readonly TransitLine[],
   tiles: Tile[][],
-  mesh: TerrainMeshCache
+  mesh: TerrainMeshCache,
+  aerialLines?: readonly AerialTransitLine[]
 ): TransitOverlayData {
   const pos: number[] = [];
   const col: number[] = [];
@@ -334,6 +338,39 @@ export function buildTransitOverlayGeometry(
     }
   });
 
+  if (aerialLines && aerialLines.length > 0) {
+    const sampler = (wx: number, wz: number): number => groundHeightAt(mesh, tiles, wx, wz);
+    const white: [number, number, number] = [0.97, 0.98, 0.99];
+    for (const al of aerialLines) {
+      const c = hexToRgb(al.kind === 'funicular' ? '#f59e0b' : al.kind === 'cable_car' ? '#ec4899' : '#f43f5e');
+      const steps = 16;
+      const hw = TRANSIT_OVERLAY_WIDTH * 0.45;
+      let prevL = -1;
+      let prevR = -1;
+      lineCount++;
+      for (let k = 0; k <= steps; k++) {
+        const pt = sampleAerialCatenary(tiles, al, k / steps, 0, sampler);
+        const l = Math.hypot(pt.tx, pt.tz) || 1;
+        const nx = -pt.tz / l;
+        const nz = pt.tx / l;
+        const ry = pt.y + 0.06;
+        const L = vert(pt.x + nx * hw, ry, pt.z + nz * hw, c, 0.92);
+        const R = vert(pt.x - nx * hw, ry, pt.z - nz * hw, c, 0.92);
+        if (prevL >= 0) idx.push(prevR, prevL, L, prevR, L, R);
+        prevL = L;
+        prevR = R;
+      }
+      for (const sEnd of [0, 1]) {
+        const pt = sampleAerialCatenary(tiles, al, sEnd, 0, sampler);
+        const ry = pt.y + 0.065;
+        disc(pt.x, ry, pt.z, 0.16, [0.06, 0.09, 0.16], 0.92);
+        disc(pt.x, ry + 0.002, pt.z, 0.12, white, 0.96);
+        disc(pt.x, ry + 0.004, pt.z, 0.07, c, 1);
+        stopCount++;
+      }
+    }
+  }
+
   return {
     positions: new Float32Array(pos),
     colors: new Float32Array(col),
@@ -393,7 +430,7 @@ export class TransitLineOverlay3D {
         this.lastTiles !== state.tiles ||
         (state.renderDirtyVersion !== this.lastVersion && nowSec - this.lastBuildSec >= TRANSIT_OVERLAY_REBUILD_MIN_SEC);
       if (stale) {
-        const data = buildTransitOverlayGeometry(state.transitLines, state.tiles, terrain);
+        const data = buildTransitOverlayGeometry(state.transitLines, state.tiles, terrain, state.aerialLines);
         this.mesh.geometry.dispose();
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));

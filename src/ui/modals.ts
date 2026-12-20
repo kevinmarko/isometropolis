@@ -617,6 +617,8 @@ export class ModalsController {
           freight_rail: 2,
           metro: 3,
           el_rail: 3,
+          hsr: 3,
+          gondola: 2,
         };
         if (!state.infiniteMana && chosen.era < 2) {
           const msg = `Custom transit lines unlock in ${ERA_DEFS[2].name}.`;
@@ -636,6 +638,9 @@ export class ModalsController {
               t.structure === 'tour_bus_depot' ||
               t.structure === 'train_station' ||
               t.structure === 'grand_central' ||
+              t.structure === 'grand_central_hall' ||
+              t.structure === 'gondola_station' ||
+              t.structure === 'funicular_station' ||
               t.structure === 'metro_station' ||
               t.structure === 'transit_portal' ||
               t.structure === 'ferry_terminal' ||
@@ -714,15 +719,17 @@ export class ModalsController {
             const pt = state.tiles[py]?.[px];
             if (!pt) return false;
             if (mode === 'ferry') return isNavigableWater(pt);
-            if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
+            if (mode === 'rail' || mode === 'el_rail' || mode === 'hsr' || mode === 'freight_rail') {
               return Boolean(
                 pt.structure === 'rail_track' ||
                   pt.structure === 'rail_bridge' ||
                   pt.structure === 'train_station' ||
                   pt.structure === 'grand_central' ||
+                  pt.structure === 'grand_central_hall' ||
                   pt.structure === 'freight_depot' ||
                   pt.structure === 'transit_portal' ||
-                  pt.elevatedDeck?.kind === 'el_rail'
+                  pt.elevatedDeck?.kind === 'el_rail' ||
+                  pt.elevatedDeck?.kind === 'hsr'
               );
             }
             if (mode === 'metro') {
@@ -745,7 +752,7 @@ export class ModalsController {
             );
           };
           const path =
-            mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail'
+            mode === 'rail' || mode === 'el_rail' || mode === 'hsr' || mode === 'freight_rail'
               ? findRailRoute(state.tiles, a, b, { maxSteps: 200, passable })?.path
               : findShortestGridPath(
                   a,
@@ -1799,7 +1806,23 @@ export class ModalsController {
               })
               .join('')}</div>`
           : '<p class="city-subhint">No active transit lines for this realm yet.</p>';
-      this.cityTransitBody.innerHTML = `${splitHtml}${linesHtml}`;
+      const civAerial = (state.aerialLines ?? []).filter((a) => a.ownerCivId === chosen.id);
+      const aerialHtml =
+        civAerial.length > 0
+          ? `<div class="regional-card" style="margin-top:8px;">
+              <strong>🚡 Aerial Gondolas, Cable Cars &amp; Funiculars (${civAerial.length})</strong>
+              <div style="display:grid;gap:4px;margin-top:6px;">
+                ${civAerial
+                  .map((al) => {
+                    const icon = al.kind === 'funicular' ? '🚞' : al.kind === 'cable_car' ? '🚠' : '🚡';
+                    const kindLabel = al.kind === 'funicular' ? 'Funicular' : al.kind === 'cable_car' ? 'Cable Car' : 'Gondola';
+                    return `<div class="insp-k">${icon} <strong>${kindLabel}</strong> (${al.from.x},${al.from.y}) → (${al.to.x},${al.to.y}) · ${al.pylons.length} pylons · ${al.riders ?? 0} commuters · ${al.dailyTourists ?? 0} alpine tourists</div>`;
+                  })
+                  .join('')}
+              </div>
+            </div>`
+          : '';
+      this.cityTransitBody.innerHTML = `${splitHtml}${linesHtml}${aerialHtml}`;
     }
 
     // [feat-budget-emergency]

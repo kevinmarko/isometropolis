@@ -739,7 +739,12 @@ export function evaluateCivWorkforceAndDemographics(
     const t = ownedTiles[i];
     if (t.buildProgress >= 80 && (!isMultiTile(t) || isMultiTilePrimary(t))) {
       if (t.structure === 'hospital') hospitals.push(makeCareFootprint(t, 81));
-      else if (t.structure === 'park' || t.structure === 'theme_plaza' || t.structure === 'campus_quad') {
+      else if (
+        t.structure === 'park' ||
+        t.structure === 'theme_plaza' ||
+        t.structure === 'campus_quad' ||
+        (t.sunkenHighway && Boolean(t.parkCapStyle))
+      ) {
         parks.push(makeCareFootprint(t, 25));
       } else if (t.structure === 'campsite') {
         parks.push(makeCareFootprint(t, 36));

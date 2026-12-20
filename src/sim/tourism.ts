@@ -1680,6 +1680,18 @@ export function evaluateCivTourism(
         grandCentralCount++;
         gatewayEntries.push({ tile: t, channel: 'grandCentral', weight: 28 });
         break;
+      case 'grand_central_hall': {
+        grandCentralCount++;
+        const { w: gw } = getMultiTileSize(t);
+        gatewayEntries.push({ tile: t, channel: 'grandCentral', weight: gw >= 4 ? 46 : 36 });
+        break;
+      }
+      case 'gondola_station':
+      case 'funicular_station':
+        if (t.powered !== false) {
+          sightseeingEntries.push({ tile: t, weight: t.elevation >= 3 ? 2.4 : 1.4 });
+        }
+        break;
       case 'train_station':
         trainStationCount++;
         gatewayEntries.push({ tile: t, channel: 'grandCentral', weight: 10 });
@@ -2103,17 +2115,19 @@ export function evaluateCivTourism(
         );
 
   const railLines = transitLines.filter(
-    (l) => l.civId === civ.id && (l.mode === 'rail' || l.mode === 'el_rail' || l.mode === 'metro')
+    (l) => l.civId === civ.id && (l.mode === 'rail' || l.mode === 'el_rail' || l.mode === 'metro' || l.mode === 'hsr')
   );
   const railBorders = borderConnections.filter((c) => c.civId === civ.id && c.kind === 'rail').length;
+  const hsrBorders = borderConnections.filter((c) => c.civId === civ.id && c.kind === 'hsr').length;
   const grandCentralArrivals =
-    grandCentralCount === 0 && trainStationCount === 0
+    grandCentralCount === 0 && trainStationCount === 0 && hsrBorders === 0
       ? 0
       : Math.round(
           (grandCentralCount * 28 +
             trainStationCount * 10 +
             railLines.length * 18 +
-            railBorders * 24) *
+            railBorders * 24 +
+            hsrBorders * 44) *
             appealMult *
             transitReachMult
         );
@@ -2288,7 +2302,16 @@ export function evaluateCivTourism(
         heritageBoostMult *
         macroMult
       : 0;
-  const sightseeingGold = Number((visitorSightseeingGold + curationTourismGold).toFixed(2));
+  let aerialScenicGold = 0;
+  for (const al of ctx.aerialLines ?? []) {
+    if (al.ownerCivId !== civ.id || (al.dailyTourists ?? 0) <= 0) continue;
+    const tA = ctx.tiles[al.from.y]?.[al.from.x];
+    const tB = ctx.tiles[al.to.y]?.[al.to.x];
+    if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80 || tA.powered === false || tB.powered === false) continue;
+    const elevDelta = Math.abs(tA.elevation - tB.elevation);
+    aerialScenicGold += Number((((al.dailyTourists ?? 0) * 0.16) + (elevDelta >= 2 ? 1.4 : 0)).toFixed(2));
+  }
+  const sightseeingGold = Number((visitorSightseeingGold + curationTourismGold + aerialScenicGold).toFixed(2));
 
   // Theme Park & Resort Spending Loop
   const tpAttendanceMult = civ.themeParkSynergy?.attendanceMult ?? 1.0;

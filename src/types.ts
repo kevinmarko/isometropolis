@@ -42,6 +42,8 @@ export type ParkStyle = 'classic' | 'garden' | 'town_square' | 'playground' | 's
 
 export type PlazaStyle = 'cobble_plaza' | 'night_market_street' | 'cafe_promenade';
 export type CanalStyle = 'venetian' | 'dutch' | 'modern';
+export type ParkCapStyle = 'meadow' | 'promenade' | 'plaza_garden';
+export type AerialLineKind = 'gondola' | 'cable_car' | 'funicular';
 export type InterchangeKind = 'cloverleaf' | 't_junction' | 'diamond' | 'trumpet' | 'stack';
 
 /** Resort design of a `neon_casino` tile. Undefined = the lot's own roll (the old random look), so old saves are unchanged. */
@@ -95,8 +97,10 @@ export type TransitMode =
   | 'tram'
   | 'metro'
   | 'el_rail'
+  | 'hsr'
   | 'rail'
   | 'freight_rail'
+  | 'gondola'
   | 'ferry'
   | 'water_taxi';
 
@@ -110,11 +114,13 @@ export type CommuteMode =
   | 'tram'
   | 'subway'
   | 'rail'
+  | 'hsr'
+  | 'gondola'
   | 'ferry'
   | 'water_taxi';
 
 export interface ElevatedDeckState {
-  kind: 'highway' | 'el_rail';
+  kind: 'highway' | 'el_rail' | 'hsr';
   roadDir?: CardinalDir8;
   partnerOffset?: Coord;
   interchangeId?: number;
@@ -147,6 +153,8 @@ export interface MountainTunnelTube {
   groupId: number;
   kind: 'road' | 'rail';
   axis: 'NS' | 'EW';
+  /** Tunnel bore environment: hillside/mountain or immersed-tube underwater bore. Undefined = 'mountain'. */
+  boreKind?: 'mountain' | 'underwater';
   roadStyle?: RoadStyle;
   roadDir?: CardinalDir8;
   ownerCivId: number;
@@ -333,6 +341,11 @@ export type StructureType =
   | 'cruise_pier'
   | 'steel_mill'
   | 'semiconductor_fab'
+  // [feat-transit-engineering] (appended; never reorder PACKED_STRUCTURES)
+  | 'gondola_station'
+  | 'funicular_station'
+  | 'grand_central_hall'
+  | 'bike_share_dock'
   // [feat-living-waterfronts] nature reserve + waterfront pieces (appended; never reorder PACKED_STRUCTURES)
   | 'reserve_lodge'
   | 'nature_boardwalk'
@@ -557,6 +570,21 @@ export type ToolId =
   | 'civ_avenue_tram_corridor'
   | 'civ_steel_mill'
   | 'civ_semiconductor_fab'
+  // [feat-transit-engineering]
+  | 'civ_gondola_station'
+  | 'civ_gondola_line'
+  | 'civ_cable_car_line'
+  | 'civ_funicular_station'
+  | 'civ_funicular_line'
+  | 'civ_road_tunnel'
+  | 'civ_rail_tunnel'
+  | 'civ_sunken_highway'
+  | 'civ_park_cap'
+  | 'civ_hsr'
+  | 'civ_grand_central_3x3'
+  | 'civ_grand_central_4x4'
+  | 'civ_bike_lane'
+  | 'civ_bike_share'
   // [feat-living-waterfronts]
   | 'civ_reserve_lodge'
   | 'civ_nature_boardwalk'
@@ -684,6 +712,23 @@ export interface TransitLine {
   /** True when the line closes back from `to` to `from` as a continuous Circle / Loop route. */
   loop?: boolean;
   isTransferHub?: boolean;
+}
+
+/** (saved) Aerial gondola, cable car, or mountain funicular line definition. */
+export interface AerialTransitLine {
+  id: string;
+  ownerCivId: number;
+  kind: AerialLineKind;
+  name: string;
+  color?: string;
+  from: Coord;
+  to: Coord;
+  pylons: Coord[];
+  cabins: number;
+  /** Derived per citySystems pass (not saved). */
+  riders?: number;
+  /** Derived per citySystems pass (not saved). */
+  dailyTourists?: number;
 }
 
 export type OverlayMode =
@@ -931,6 +976,12 @@ export interface Tile {
   subwayLevel?: 1 | 2 | 3 | 4;
   /** Cardinal facing (0..3) for road-top sidewalk `hasSubwayStation` stairwell entrances. */
   subwayStationRot?: 0 | 1 | 2 | 3;
+  /** (saved) Recessed expressway trench (`roadStyle === 'highway'`). */
+  sunkenHighway?: boolean;
+  /** (saved) Snap-on green park lid ("Big Dig") over a sunken highway. */
+  parkCapStyle?: ParkCapStyle;
+  /** (saved) Paintable protected green cycleway along streets, avenues, bridges, canals, or quays. */
+  hasBikeLane?: boolean;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -1008,7 +1059,7 @@ export interface BorderEdgeConnection {
   side: 'N' | 'S' | 'E' | 'W';
   x: number;
   y: number;
-  kind: 'highway' | 'rail' | 'sea';
+  kind: 'highway' | 'rail' | 'sea' | 'hsr';
   civId: number;
 }
 
@@ -1019,7 +1070,7 @@ export interface NeighborContract {
   active: boolean;
   ratePerTick: number;
   goldDeltaPerTick: number;
-  connectedBy: 'highway' | 'rail' | 'sea';
+  connectedBy: 'highway' | 'rail' | 'sea' | 'hsr';
 }
 
 export type FactionId = 'merchants' | 'commuters' | 'ecologists' | 'clergy';
@@ -1761,6 +1812,13 @@ export interface CommuteStats {
   /** Share (0..100) of all trips, every purpose, that are long (>= LONG_TRIP_TILES) or short (< SHORT_TRIP_TILES). */
   longTripSharePct?: number;
   shortTripSharePct?: number;
+  /** Derived Transit & Engineering telemetry (not saved). */
+  hsrBorderLinks?: number;
+  aerialRiders?: number;
+  emissionsSavedPct?: number;
+  bikeLaneTiles?: number;
+  bikeShareDocks?: number;
+  parkCapTiles?: number;
 }
 
 /** One trip purpose's day: how many trips, how far, how long, by what mode. */
@@ -2187,6 +2245,13 @@ export interface Civilization {
   exportContracts?: ExportContract[];
   /** (saved) Rolling supply-chain delivery profits, import spend, and export earnings (sim/exportContracts.ts). */
   supplyProfits?: SupplyChainProfitLedger;
+  /** Derived Transit & Engineering summary (not saved; rebuilt per evaluateCitySystems pass). */
+  hsrBorderLinks?: number;
+  aerialRiders?: number;
+  emissionsSavedPct?: number;
+  bikeLaneTiles?: number;
+  bikeShareDocks?: number;
+  parkCapTiles?: number;
 }
 
 /** Derived nature-reserve complex summary (sim/natureReserve.ts `refreshCivNatureReserve`); not saved. */
@@ -2793,6 +2858,8 @@ export interface WorldSnapshot {
   tradeRoutes?: TradeRoute[];
   districts?: CityDistrict[];
   transitLines?: TransitLine[];
+  /** (saved) Aerial gondola, cable car, and mountain funicular lines. */
+  aerialLines?: AerialTransitLine[];
   activeDistrictId?: number | null;
   relics?: WarRelicState[];
   invasions?: InvasionEvent[];
@@ -2906,6 +2973,10 @@ export interface WorldContext {
   tradeRoutes: TradeRoute[];
   districts: CityDistrict[];
   transitLines: TransitLine[];
+  /** (saved) Aerial gondola, cable car, and mountain funicular lines. */
+  aerialLines?: AerialTransitLine[];
+  /** Bumped when aerial lines are added or pruned. */
+  aerialLinesVersion?: number;
   /** Bumped when transit lines are created, edited, recoloured, re-routed or deleted (see WorldState). */
   transitLinesVersion?: number;
   activeDistrictId: number | null;

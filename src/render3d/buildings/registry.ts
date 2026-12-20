@@ -21,6 +21,8 @@ import { TOURISM_TRANSPORT_BUILDERS, TourismTransportStructureType } from './tou
 import { AVIATION_BUILDERS, type AviationStructureType } from './aviationBuildings.ts';
 // [/feat-aviation]
 import { SEAPORT_BUILDERS, type SeaportStructureType } from './seaportBuildings.ts';
+import { TRANSIT_ENGINEERING_BUILDERS, type TransitEngineeringStructureType } from './transitEngineering.ts';
+import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from './grandCentralHall.ts';
 import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
@@ -121,6 +123,8 @@ export type M2BuildingStructureType =
   | TourismTransportStructureType
   | AviationStructureType // [feat-aviation]
   | SeaportStructureType
+  | TransitEngineeringStructureType
+  | GrandCentralHallStructureType
   | NatureReserveStructureType // [feat-living-waterfronts]
   | WaterfrontStructureType; // [feat-living-waterfronts]
 
@@ -138,6 +142,8 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...TOURISM_TRANSPORT_BUILDERS,
   ...AVIATION_BUILDERS, // [feat-aviation]
   ...SEAPORT_BUILDERS,
+  ...TRANSIT_ENGINEERING_BUILDERS,
+  ...GRAND_CENTRAL_HALL_BUILDERS,
   ...NATURE_RESERVE_BUILDERS, // [feat-living-waterfronts]
   ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
 };
@@ -849,6 +855,11 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   // Specialized Industry & Supply Chains (buildings/businesses.ts)
   steel_mill: 'building',
   semiconductor_fab: 'building',
+  // Transit & Engineering Expansion
+  gondola_station: 'building',
+  funicular_station: 'building',
+  grand_central_hall: 'building',
+  bike_share_dock: 'building',
   // Nature reserve + waterfront pieces (buildings/natureReserveBuildings.ts, buildings/waterfrontBuildings.ts)
   reserve_lodge: 'building',
   nature_boardwalk: 'building',

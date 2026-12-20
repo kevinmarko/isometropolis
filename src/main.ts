@@ -73,6 +73,7 @@ import {
   PARK_STYLE_DEFS,
   PLAZA_STYLE_DEFS,
   CANAL_STYLE_DEFS,
+  PARK_CAP_STYLE_DEFS,
   ROAD_STYLE_ORDER,
   STRUCTURE_DEFS,
   TOOL_DEFS,
@@ -101,6 +102,7 @@ import {
   OverlayMode,
   RoadAutoZoneChoice,
   ParkStyle,
+  ParkCapStyle,
   PlazaStyle,
   CanalStyle,
   CasinoTheme,
@@ -1973,12 +1975,14 @@ function updatePreview(): void {
     activeTool === 'civ_rail' ||
     activeTool === 'civ_highway' ||
     activeTool === 'civ_el_rail' ||
+    activeTool === 'civ_hsr' ||
     activeTool === 'civ_subway';
   const isCurveActive =
     dragCurveMode &&
     (activeTool === 'civ_road' ||
       activeTool === 'civ_rail' ||
       activeTool === 'civ_el_rail' ||
+      activeTool === 'civ_hsr' ||
       activeTool === 'civ_subway') &&
     !dragStraightLock &&
     !effectiveBlockRing;
@@ -2006,6 +2010,7 @@ function updatePreview(): void {
           activeTool === 'civ_road' ||
           activeTool === 'civ_rail' ||
           activeTool === 'civ_el_rail' ||
+          activeTool === 'civ_hsr' ||
           activeTool === 'civ_subway',
       });
     }
@@ -2020,6 +2025,7 @@ function updatePreview(): void {
         activeTool === 'civ_road' ||
         activeTool === 'civ_rail' ||
         activeTool === 'civ_el_rail' ||
+        activeTool === 'civ_hsr' ||
         activeTool === 'civ_subway',
     });
   }
@@ -2144,7 +2150,7 @@ document.getElementById('btn-road-ring-mode')?.addEventListener('click', (e) => 
 });
 
 function isCurveCapableTool(tool: ToolId): boolean {
-  return tool === 'civ_road' || tool === 'civ_rail' || tool === 'civ_el_rail' || tool === 'civ_subway';
+  return tool === 'civ_road' || tool === 'civ_rail' || tool === 'civ_el_rail' || tool === 'civ_hsr' || tool === 'civ_subway';
 }
 
 function toggleCurveDragMode(fallbackTool: 'civ_road' | 'civ_rail' = 'civ_road'): void {
@@ -2222,7 +2228,9 @@ document.getElementById('btn-flyout-new-line')?.addEventListener('click', (e) =>
       ? 'rail'
       : activeTool === 'civ_el_rail'
         ? 'el_rail'
-        : activeTool === 'civ_tram_stop'
+        : activeTool === 'civ_hsr'
+          ? 'hsr'
+          : activeTool === 'civ_tram_stop'
           ? 'tram'
           : activeTool === 'civ_tour_bus_depot' || activeTool === 'civ_tour_bus_stop'
             ? 'tour_bus'
@@ -2381,19 +2389,37 @@ function isStationForBuilderMode(t: Tile | undefined, mode: TransitMode, civId: 
   if (!t) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
   if (mode === 'metro') {
-    if (t.hasSubwayStation || t.structure === 'metro_station' || t.structure === 'grand_central' || t.structure === 'transit_portal') {
+    if (
+      t.hasSubwayStation ||
+      t.structure === 'metro_station' ||
+      t.structure === 'grand_central' ||
+      t.structure === 'grand_central_hall' ||
+      t.structure === 'transit_portal'
+    ) {
       return true;
     }
     return hasPortal && (t.structure === 'train_station' || isViaductStation(t));
   }
-  if (mode === 'rail' || mode === 'el_rail') {
-    if (t.structure === 'train_station' || t.structure === 'grand_central' || t.structure === 'transit_portal' || isViaductStation(t)) {
+  if (mode === 'rail' || mode === 'el_rail' || mode === 'hsr') {
+    if (
+      t.structure === 'train_station' ||
+      t.structure === 'grand_central' ||
+      t.structure === 'grand_central_hall' ||
+      t.structure === 'transit_portal' ||
+      isViaductStation(t)
+    ) {
       return true;
     }
     return hasPortal && Boolean(t.hasSubwayStation || t.structure === 'metro_station');
   }
   if (mode === 'tram') {
-    return t.manualStopKind === 'tram' || t.structure === 'transit_depot' || t.structure === 'train_station' || t.structure === 'grand_central';
+    return (
+      t.manualStopKind === 'tram' ||
+      t.structure === 'transit_depot' ||
+      t.structure === 'train_station' ||
+      t.structure === 'grand_central' ||
+      t.structure === 'grand_central_hall'
+    );
   }
   if (mode === 'tour_bus') {
     return Boolean(
@@ -2409,6 +2435,7 @@ function isStationForBuilderMode(t: Tile | undefined, mode: TransitMode, civId: 
         t.structure === 'transit_depot' ||
         t.structure === 'train_station' ||
         t.structure === 'grand_central' ||
+        t.structure === 'grand_central_hall' ||
         t.structure === 'metro_station' ||
         t.structure === 'ferry_terminal' ||
         t.structure === 'town_hall'
@@ -2462,7 +2489,9 @@ function suggestLineBuilderNameAndColor(mode: TransitMode): { name: string; colo
         ? 'R'
         : mode === 'el_rail'
           ? 'E'
-          : mode === 'tram'
+          : mode === 'hsr'
+            ? 'H'
+            : mode === 'tram'
             ? 'T'
             : mode === 'tour_bus'
               ? 'TB'
@@ -2952,6 +2981,19 @@ document.getElementById('canal-style-toolbar')?.addEventListener('click', (e) =>
   hud.syncCanalStyleSelection(style);
   updatePreview();
   hud.announce(`Canal style: ${CANAL_STYLE_DEFS[style].label}`);
+  sound.playClick();
+});
+
+document.getElementById('park-cap-style-toolbar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-park-cap-style]');
+  const style = btn?.dataset.parkCapStyle as ParkCapStyle | undefined;
+  if (!style || !(style in PARK_CAP_STYLE_DEFS)) return;
+  state.setParkCapStyle(style);
+  if (activeTool !== 'civ_park_cap') selectTool('civ_park_cap');
+  else hud.syncToolSelection(activeTool, state);
+  hud.syncParkCapStyleSelection(style);
+  updatePreview();
+  hud.announce(`Park Cap style: ${PARK_CAP_STYLE_DEFS[style].label}`);
   sound.playClick();
 });
 
@@ -3867,6 +3909,7 @@ canvas.addEventListener('pointerdown', (e) => {
     activeTool === 'civ_rail' ||
     activeTool === 'civ_highway' ||
     activeTool === 'civ_el_rail' ||
+    activeTool === 'civ_hsr' ||
     activeTool === 'civ_subway' ||
     activeTool === 'civ_canal';
 
@@ -3984,7 +4027,7 @@ canvas.addEventListener('pointermove', (e) => {
     hoverTile = { x: picked.tx, y: picked.ty };
     if (isPlacingDrag) {
       dragStraightLock =
-        (activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail' || activeTool === 'civ_subway' || activeTool === 'civ_canal') &&
+        (activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail' || activeTool === 'civ_hsr' || activeTool === 'civ_subway' || activeTool === 'civ_canal') &&
         e.shiftKey;
       dragBlockGrid = activeTool === 'civ_road' && e.altKey;
     } else if (!selectedTile) {
@@ -5173,7 +5216,7 @@ function tick(now: number): void {
         const previewHalfW =
           activeTool === 'civ_rail'
             ? 0.28
-            : activeTool === 'civ_el_rail'
+            : activeTool === 'civ_el_rail' || activeTool === 'civ_hsr'
               ? 0.29
               : activeTool === 'civ_subway'
                 ? 0.26

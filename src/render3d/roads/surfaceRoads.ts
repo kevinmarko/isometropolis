@@ -2862,6 +2862,39 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   // 4. Shared Overlays (crossings, stops, subway, potholes)
   emitRoadOverlays(ctx, tx, ty, t, hi, topo.orthoMask, spec.kRoad, spec.sidewalkH);
 
+  // 4a. Protected Emerald-Green Cycleway Overlay (when `t.hasBikeLane` is painted onto a street without changing roadStyle)
+  if (t.hasBikeLane && style !== 'bike_green' && style !== 'highway') {
+    const emerald = rgb('#10b981');
+    const laneW = 0.068;
+    const laneOff = Math.max(0.08, spec.kRoad - 0.052);
+    const bufOff = Math.max(0.04, laneOff - laneW * 0.56);
+    if (isCurveRoad) {
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, 0.0038, laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, 0.0038, -laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, 0.0042, bufOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, 0.0042, -bufOff, 0, false, spline.startTan, spline.endTan);
+    } else if (fullStraightPts) {
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, 0.0038, laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, 0.0038, -laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, 0.0042, bufOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, 0.0042, -bufOff);
+      nearOnly(gSolid, () => {
+        for (const along of [0.24, 0.76]) {
+          for (const side of [-1, 1]) {
+            const bx = propNS ? tx + 0.5 + side * bufOff : tx + along;
+            const bz = propNS ? ty + along : ty + 0.5 + side * bufOff;
+            gSolid.cylinder(bx, yAt(bx, bz) + 0.004, bz, 0.008, 0.042, emerald, 6);
+          }
+        }
+      });
+    } else {
+      for (const arm of spline.arms) {
+        emitConformingRibbon(gGround, hi, arm.pts, laneW, emerald, 0.0038, laneOff);
+        emitConformingRibbon(gGround, hi, arm.pts, laneW, emerald, 0.0038, -laneOff);
+      }
+    }
+  }
+
   // 4b. Intersection traffic signal poles (nearOnly metal) & yellow housings (nearOnly solid, zero static emissives)
   emitTrafficSignalPoles(ctx, tx, ty, hi.yAt);
 
@@ -3299,6 +3332,15 @@ export function emitCanalTile(ctx: ChunkBuildContext, tx: number, ty: number, t:
   }
   if ((m & 4) === 0 && (m & 2) === 0) {
     gSolid.cylinder(tx + 0.92, wallTop + 0.004, ty + 0.92, 0.022, 0.045, C.iron, 6);
+  }
+  if (t.hasBikeLane) {
+    const gGround = ctx.batches.ground;
+    const emerald = rgb('#10b981');
+    const stripY = wallTop + 0.0045;
+    if ((m & 1) === 0) gGround.box(tx + 0.5, stripY, ty + 0.065, 0.96, 0.003, 0.065, emerald, { noBottom: true });
+    if ((m & 4) === 0) gGround.box(tx + 0.5, stripY, ty + 0.935, 0.96, 0.003, 0.065, emerald, { noBottom: true });
+    if ((m & 8) === 0) gGround.box(tx + 0.065, stripY, ty + 0.5, 0.065, 0.003, 0.96, emerald, { noBottom: true });
+    if ((m & 2) === 0) gGround.box(tx + 0.935, stripY, ty + 0.5, 0.065, 0.003, 0.96, emerald, { noBottom: true });
   }
   if ((tx + ty) % 2 === 0) {
     const canalLit = t.powered !== false;

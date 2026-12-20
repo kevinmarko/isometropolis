@@ -21,7 +21,7 @@ import {
 } from '../coords3d.ts';
 
 export type Vec3 = [number, number, number];
-export type DeckLayer = 'auto' | 'surface' | 'bridge' | 'highway' | 'el_rail';
+export type DeckLayer = 'auto' | 'surface' | 'bridge' | 'highway' | 'el_rail' | 'hsr';
 export type ArmDirName = 'N' | 'E' | 'S' | 'W' | 'NE' | 'SE' | 'SW' | 'NW';
 
 export interface RoadTileTopology {
@@ -2006,7 +2006,7 @@ export function getRoadDeckHeightAt(
     t.elevatedDeck?.kind === 'highway'
   ) {
     resolved = 'highway';
-  } else if (t.elevatedDeck?.kind === 'el_rail') {
+  } else if (t.elevatedDeck?.kind === 'el_rail' || t.elevatedDeck?.kind === 'hsr') {
     resolved = 'el_rail';
   } else if (isBridgeLike(t)) {
     resolved = 'bridge';
@@ -2025,14 +2025,14 @@ export function getRoadDeckHeightAt(
     return surfaceRoadYAt(mesh, tiles, cx, cz);
   }
 
-  if (resolved === 'highway' || resolved === 'el_rail') {
+  if (resolved === 'highway' || resolved === 'el_rail' || resolved === 'hsr') {
     if (t.structure === 'highway_ramp' || t.elevatedDeck?.isRamp) {
       return getRampHeightAt(mesh, tiles, tx, ty, fx, fz);
     }
     if (t.structure === 'highway_interchange') {
       return tileBaseY(t) + HIGHWAY_DECK_H;
     }
-    if (t.elevatedDeck?.kind === 'el_rail') return elRailDeckHeightAt(mesh, tiles, cx, cz);
+    if (t.elevatedDeck?.kind === 'el_rail' || t.elevatedDeck?.kind === 'hsr') return elRailDeckHeightAt(mesh, tiles, cx, cz);
     return Math.max(tileBaseY(t), groundHeightAt(mesh, tiles, cx, cz)) + HIGHWAY_DECK_H;
   }
 
