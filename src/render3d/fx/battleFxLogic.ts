@@ -52,6 +52,20 @@ export function isBattleFx(fx: VisualEffect): boolean {
 }
 
 /**
+ * Camera zoom below which the 3D layers draw nothing (`farLod`), so the flat 2D overlay keeps drawing the effect.
+ * Must equal `BLDG_LOD_ZOOM` in renderer3d.ts (battleFxLogic.test.ts checks that).
+ */
+export const BATTLE_FX_3D_MIN_ZOOM = 0.65;
+
+/**
+ * True when the 3D layers draw this effect at this camera zoom, so the 2D overlay in render/sprites.ts must skip it:
+ * without the skip every arrow, spark and ring is drawn twice (a flat streak on top of the real arrow).
+ */
+export function drawnBy3D(fx: VisualEffect, zoom: number): boolean {
+  return zoom >= BATTLE_FX_3D_MIN_ZOOM && isBattleFx(fx);
+}
+
+/**
  * The look of a projectile effect, or null for anything else. A projectile with no `projectileKind` is an arrow when
  * it has a target (`x2`), and impact-only (null) when it has none.
  */
@@ -119,6 +133,8 @@ export function selectLiveFx(
 }
 
 const NO_IMPACT: ImpactSpec = { dust: 0, sparks: 0, ring: false, flash: 'none' };
+/** A melee hit's spark burst at the foe (the sim spawns `spark` at the victim's feet with no target). */
+const HIT_SPARK_IMPACT: ImpactSpec = { dust: 0, sparks: 3, ring: false, flash: 'none' };
 const IMPACT_BY_KIND: Record<ProjectileKind, ImpactSpec> = {
   arrow: { dust: 0, sparks: 2, ring: false, flash: 'none' },
   bolt: { dust: 0, sparks: 2, ring: false, flash: 'none' },
@@ -136,5 +152,6 @@ export function impactSpec(fx: VisualEffect): ImpactSpec {
   if (kind) return IMPACT_BY_KIND[kind];
   if (fx.type === 'shockwave') return SHOCKWAVE_IMPACT;
   if (fx.type === 'muzzle_smoke') return MUZZLE_IMPACT;
+  if (fx.type === 'spark' && fx.label === undefined) return HIT_SPARK_IMPACT;
   return NO_IMPACT;
 }

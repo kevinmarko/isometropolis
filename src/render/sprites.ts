@@ -37,6 +37,7 @@ import { WorldState } from '../sim/engine.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
+import { drawnBy3D } from '../render3d/fx/battleFxLogic.ts';
 import {
   CameraRotation,
   CameraState,
@@ -2477,6 +2478,9 @@ export function renderWorld(
 
   // Visual Effects (Lightning, Meteors, Shockwaves, Faith Motes, Steam, Fire Breath)
   if (!pmClean) for (const fx of state.effects) {
+    // Arrows, impacts and combat sparks are real 3D objects now (render3d/fx); the flat versions below are only for
+    // the zoomed-out view, where the 3D layers draw nothing.
+    if (drawnBy3D(fx, z)) continue;
     const alpha = clamp(fx.timer / fx.maxTimer, 0, 1);
     const elev = state.tiles[clamp(Math.floor(fx.y), 0, MAP_SIZE - 1)]?.[clamp(Math.floor(fx.x), 0, MAP_SIZE - 1)]?.elevation ?? 1;
     const p1 = tileToScreenElevated(fx.x - 0.5, fx.y - 0.5, elev, cam, vw, vh);

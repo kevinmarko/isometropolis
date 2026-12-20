@@ -225,3 +225,55 @@ describe('war repairs', () => {
     expect(per).toBeLessThan(50);
   });
 });
+
+describe('repairs reach every tile of a big building', () => {
+  it('a hit on the far footprint tile of a 2x1 building is repaired, not just hits on the origin', async () => {
+    const { stepWarRepairs } = await import('../sim/war/siegeDamage.ts');
+    const { WorldState } = await import('../sim/engine.ts');
+    const w = new WorldState('living_pantheon', 4040);
+    const civ = w.getChosenCiv();
+    const x = 120;
+    const y = 120;
+    for (const u of w.units) u.hp = 0; // nobody around to block repairs
+    const primary = w.tiles[y][x];
+    const far = w.tiles[y][x + 1];
+    for (const t of [primary, far]) {
+      t.structure = 'market';
+      t.ownerCivId = civ.id;
+      t.maxHp = 100;
+      t.hp = 100;
+      t.onFire = 0;
+      t.multiTileOrigin = { x, y };
+    }
+    primary.multiTileSize = { w: 2, h: 1 };
+    far.hp = 20; // a siege engine hit the far tile only
+    stepWarRepairs(w, civ.id);
+    expect(far.hp).toBeGreaterThan(20);
+    expect(primary.hp).toBe(100);
+  });
+
+  it('marks the tile dirty when a repair lifts a building into a lighter damage look, and not otherwise', async () => {
+    const { stepWarRepairs } = await import('../sim/war/siegeDamage.ts');
+    const { WorldState } = await import('../sim/engine.ts');
+    const w = new WorldState('living_pantheon', 4041);
+    const civ = w.getChosenCiv();
+    for (const u of w.units) u.hp = 0;
+    const t = w.tiles[130][130];
+    t.structure = 'market';
+    t.ownerCivId = civ.id;
+    t.maxHp = 100;
+    t.onFire = 0;
+    t.multiTileOrigin = null;
+    const marks: string[] = [];
+    const real = w.markTileDirty.bind(w);
+    w.markTileDirty = (mx: number, my: number, topo?: boolean, kind?: 'road' | 'rail' | 'full' | 'progress') => {
+      if (mx === 130 && my === 130) marks.push('dirty');
+      real(mx, my, topo, kind);
+    };
+    t.hp = 10; // bucket 2
+    for (let i = 0; i < 120; i++) stepWarRepairs(w, civ.id); // 1% a step away from a depot
+    expect(t.hp).toBe(100);
+    // it crossed 2 -> 1 and 1 -> 0 once each; repeated repair steps inside a bucket marked nothing extra
+    expect(marks.length).toBe(2);
+  });
+});

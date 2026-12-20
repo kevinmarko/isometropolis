@@ -43,6 +43,9 @@ import { makeBatches as makeLodBatches } from '../render3d/renderer3d.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { resetTile } from './helpers/render3dProbe.ts';
+import { createBattleLayers, type BattleFxFrame } from '../render3d/fx/battleLayers.ts';
+import { MAX_BATTLE_FX } from '../render3d/fx/battleFxLogic.ts';
+import type { EffectType, ProjectileKind, UnitAgent, UnitRole, VisualEffect } from '../types.ts';
 
 /**
  * Triangle budgets (whole 256x256 showcase map, every chunk). Measured 2026-11-26 after merging main (AD5/AD6
@@ -389,5 +392,410 @@ describe('AD9 transit per-tile triangle caps', () => {
       expect(m.near, `${name} near-only`).toBeLessThanOrEqual(CAPS[name].near);
     }
     console.log(`AD9 per-tile triangles (core / near-only)\n${rows.join('\n')}`);
+  });
+});
+
+/**
+ * Phase 3 battle effects (render3d/fx/battleLayers.ts): arrows and shells in flight, impact dust and sparks, and the
+ * night light pools. Built through the generic `createBattleLayers`, so this scenario needs no
+ * change as each layer lands or is reworked. It measures what the real renderer would submit, without WebGL: every
+ * visible drawable is one draw call, and its triangles are index count / 3 times its instance count (InstancedMesh
+ * `count`, or an InstancedBufferGeometry's `instanceCount`); an InstancedMesh with count 0 draws nothing.
+ *
+ * Scenario: night, 160 live effects (= MAX_BATTLE_FX, the most the layers ever draw) of mixed kinds spread over the
+ * camera's cull circle, with timers running and expired effects replaced, so flashes, landings and puffs all happen
+ * together; plus 60 combat units, which the layers must ignore. The figure that is checked is
+ * the WORST of 120 frames (2 s), because what is on screen depends on the phase of every effect's life.
+ *
+ * How the ceilings were derived (measured 2026-12-20 with all three layers present, worst of 120 frames; the table the
+ * first test logs is the measurement, and the way to tighten or re-derive them):
+ *   draws   projectiles 6 (one batch per kind) + impacts 2 (alpha, additive) + light 1 = 9 measured; ceiling 14
+ *           (one spare batch for a new kind, and room for another layer)
+ *   tris    mixed battle 6.7k (arrows ~34 triangles each, shells ~120, the light 2 per pool); ceiling 10k = +49%,
+ *           the same ~40% headroom the whole-scene budget above gives layers whose content is still landing
+ *   worst   160 effects ALL of the heaviest kind, measured per kind (shells 19.5k, cannonballs 15.2k, stones 14.3k);
+ *           hard ceiling 28k = +44% on the worst. The scene is ~4.65M near-zoom triangles, so even that is 0.6%.
+ * The first, pre-measurement estimate (160 effects x <= 100 triangles + 60 units x <= 60 = ~20k) was too loose in the
+ * wrong place: the projectile batches carry the cost.
+ * Nothing here may grow with time: the memory test fingerprints every drawable's buffers before and after 1000
+ * frames of churning effects and units.
+ */
+describe('battle effect layers stay inside their budget (createBattleLayers)', () => {
+  const BATTLE_BUDGET = { draws: 14, tris: 10_000 };
+  const WORST_CASE = { draws: 14, tris: 28_000 };
+  const CAM = 128;
+  const CULL_R = 60;
+  const UNITS = 60;
+
+  let state: WorldState;
+  let mesh: TerrainMeshCache;
+  let nextFxId = 1;
+
+  type Look = [EffectType, ProjectileKind | undefined, number];
+  const ARROW: Look = ['projectile', 'arrow', 0.26];
+  const STONE: Look = ['projectile', 'stone', 0.9];
+  const SHELL: Look = ['projectile', 'shell', 0.6];
+  const CANNON: Look = ['projectile', 'cannonball', 0.34];
+  const BOLT: Look = ['projectile', 'bolt', 0.3];
+  const SPELL: Look = ['projectile', 'spell', 0.28];
+  const PUFF: Look = ['muzzle_smoke', undefined, 1.2];
+  const WAVE: Look = ['shockwave', undefined, 0.38];
+  const HIT: Look = ['spark', undefined, 0.2];
+  /** [type, projectile kind, life in seconds]: arrows dominate real battles (a volley is 3 at a time). */
+  const MIX: Look[] = [ARROW, ARROW, ARROW, ARROW, ARROW, ARROW, STONE, SHELL, CANNON, BOLT, SPELL, PUFF, WAVE, HIT];
+
+  function rng(seed: number): () => number {
+    let s = seed;
+    return () => (s = (s * 16807) % 2147483647) / 2147483647;
+  }
+
+  /** (Re)places effect `i` of the mix somewhere near the camera, at progress `t01` of its life. */
+  function placeEffect(fx: VisualEffect, look: Look, i: number, rnd: () => number, t01: number): void {
+    const [type, kind, life] = look;
+    fx.id = nextFxId++;
+    fx.type = type;
+    fx.projectileKind = kind;
+    fx.battle = true;
+    fx.x = CAM + (rnd() - 0.5) * 36;
+    fx.y = CAM + (rnd() - 0.5) * 36;
+    if (type === 'projectile') {
+      fx.x2 = fx.x + (rnd() - 0.5) * 16;
+      fx.y2 = fx.y + (rnd() - 0.5) * 16;
+    } else {
+      fx.x2 = undefined;
+      fx.y2 = undefined;
+    }
+    fx.maxTimer = life;
+    fx.timer = life * (1 - t01);
+    fx.color = ['#f97316', '#fb923c', '#c084fc', '#fde047', '#38bdf8'][i % 5];
+  }
+
+  /** `n` effects of the mix, or all of one `look`. Golden-ratio spread: every phase of life is present. */
+  function makeEffects(n: number, rnd: () => number, only?: Look): VisualEffect[] {
+    const out: VisualEffect[] = [];
+    for (let i = 0; i < n; i++) {
+      const fx = { id: 0, type: 'projectile', x: 0, y: 0, timer: 1, maxTimer: 1 } as VisualEffect;
+      placeEffect(fx, only ?? MIX[i % MIX.length], i, rnd, (i * 0.618) % 1);
+      out.push(fx);
+    }
+    return out;
+  }
+
+  /** What the sim does each frame: timers run down and expired effects are replaced by new ones elsewhere. */
+  function churnEffects(effects: VisualEffect[], dt: number, rnd: () => number, only?: Look): void {
+    for (let i = 0; i < effects.length; i++) {
+      effects[i].timer -= dt;
+      if (effects[i].timer <= 0) placeEffect(effects[i], only ?? MIX[i % MIX.length], i, rnd, 0);
+    }
+  }
+
+  const ROLES: UnitRole[] = ['soldier', 'archer', 'siege', 'mage'];
+  function spawnCombatUnit(i: number, rnd: () => number): UnitAgent {
+    const civ = state.civs[i % 2];
+    const x = CAM + (rnd() - 0.5) * 28;
+    const y = CAM + (rnd() - 0.5) * 28;
+    const hurt = i % 3 === 0 ? 0.3 : i % 3 === 1 ? 0.7 : 1;
+    return state.spawnUnit({
+      role: ROLES[i % ROLES.length],
+      civId: civ.id,
+      x,
+      y,
+      tx: x,
+      ty: y,
+      state: 'combat',
+      homeX: Math.floor(x),
+      homeY: Math.floor(y),
+      carryType: 'none',
+      carryAmount: 0,
+      hp: Math.round(100 * hurt),
+      maxHp: 100,
+      attack: 20,
+      cooldown: 0,
+      era: civ.era,
+      animPhase: 0,
+      stateTimer: 0,
+      xp: i * 7,
+    } as Omit<UnitAgent, 'id'>);
+  }
+
+  function makeUnits(rnd: () => number): void {
+    state.units = [];
+    for (let i = 0; i < UNITS; i++) spawnCombatUnit(i, rnd);
+  }
+
+  interface DrawStats {
+    /** Draw calls the renderer would issue: visible drawables with something to draw. */
+    draws: number;
+    tris: number;
+    /** Every drawable in the scene, visible or not. */
+    drawables: number;
+    /** Objects of any kind in the scene. */
+    objects: number;
+    /** Capacity fingerprint: each drawable's buffers (lengths, not contents) and its geometry / material identity. */
+    fingerprint: string;
+    byName: Map<string, { draws: number; tris: number }>;
+  }
+
+  type Drawable = THREE.Object3D & {
+    isMesh?: boolean;
+    isPoints?: boolean;
+    isLine?: boolean;
+    isSprite?: boolean;
+    isInstancedMesh?: boolean;
+    count?: number;
+    geometry: THREE.BufferGeometry;
+    material: THREE.Material | THREE.Material[];
+    instanceMatrix?: THREE.BufferAttribute;
+    instanceColor?: THREE.BufferAttribute | null;
+  };
+  const isDrawable = (o: THREE.Object3D): o is Drawable => {
+    const d = o as Drawable;
+    return d.isMesh === true || d.isPoints === true || d.isLine === true || d.isSprite === true;
+  };
+
+  /** Draw calls and triangles one drawable submits (three skips an instanced draw with 0 instances). */
+  function submit(d: Drawable): { draws: number; tris: number } {
+    if (d.isSprite) return { draws: 1, tris: 2 };
+    const g = d.geometry;
+    let inst = 1;
+    if (d.isInstancedMesh) inst = d.count ?? 0;
+    else if ((g as THREE.InstancedBufferGeometry).isInstancedBufferGeometry) inst = (g as THREE.InstancedBufferGeometry).instanceCount;
+    if (inst <= 0) return { draws: 0, tris: 0 };
+    const base = g.index ? g.index.count : (g.getAttribute('position')?.count ?? 0);
+    const trisOf = (start: number, count: number): number => {
+      const from = Math.max(start, g.drawRange.start);
+      const to = Math.min(start + count, g.drawRange.start + g.drawRange.count, base);
+      return d.isMesh ? (Math.max(0, to - from) / 3) * inst : 0;
+    };
+    if (Array.isArray(d.material) && g.groups.length > 0) {
+      let draws = 0;
+      let tris = 0;
+      for (const grp of g.groups) {
+        const t = trisOf(grp.start, grp.count);
+        if (t > 0 || !d.isMesh) {
+          draws++;
+          tris += t;
+        }
+      }
+      return { draws, tris };
+    }
+    const tris = trisOf(0, base);
+    return { draws: tris > 0 || !d.isMesh ? 1 : 0, tris };
+  }
+
+  function measure(scene: THREE.Object3D): DrawStats {
+    const out: DrawStats = { draws: 0, tris: 0, drawables: 0, objects: 0, fingerprint: '', byName: new Map() };
+    const prints: string[] = [];
+    scene.traverse((o) => {
+      out.objects++;
+      if (!isDrawable(o)) return;
+      out.drawables++;
+      const attrs = Object.entries(o.geometry.attributes)
+        .map(([k, a]) => `${k}=${a.array.length}`)
+        .join(',');
+      const mat = Array.isArray(o.material) ? o.material.map((m) => m.uuid).join('+') : o.material.uuid;
+      prints.push(`${o.type}|${o.name}|${o.geometry.uuid}|${mat}|${attrs}|idx=${o.geometry.index?.array.length ?? 0}|im=${o.instanceMatrix?.array.length ?? 0}|ic=${o.instanceColor?.array.length ?? 0}`);
+    });
+    scene.traverseVisible((o) => {
+      if (!isDrawable(o)) return;
+      const s = submit(o);
+      out.draws += s.draws;
+      out.tris += s.tris;
+      const k = o.name || o.type;
+      const e = out.byName.get(k) ?? { draws: 0, tris: 0 };
+      e.draws += s.draws;
+      e.tris += s.tris;
+      out.byName.set(k, e);
+    });
+    out.fingerprint = prints.join('\n');
+    return out;
+  }
+
+  /** The worst frame of a run, per mesh name and in total. */
+  interface Worst {
+    draws: number;
+    tris: number;
+    byName: Map<string, { draws: number; tris: number }>;
+  }
+
+  /** Total ms each layer's update() took in the last `run`, by class name. */
+  const layerMs = new Map<string, number>();
+
+  /** One scene + the battle layers + a reusable frame. */
+  function rig() {
+    const scene = new THREE.Scene();
+    const root = new THREE.Group();
+    scene.add(root);
+    const layers = createBattleLayers(root, scene);
+    const frame: BattleFxFrame = { state, mesh, timeSec: 0, nightFactor: 1, camX: CAM, camZ: CAM, cullR: CULL_R, farLod: false };
+    /** Runs `frames` frames, calling `before` (the sim) then every layer's update. Returns ms per frame and the worst frame. */
+    const run = (frames: number, night: number, before?: (f: number) => void, measureEach = false): { ms: number; worst: Worst } => {
+      frame.nightFactor = night;
+      const worst: Worst = { draws: 0, tris: 0, byName: new Map() };
+      let spent = 0;
+      layerMs.clear();
+      for (let f = 0; f < frames; f++) {
+        frame.timeSec += 1 / 60;
+        before?.(f);
+        for (const l of layers) {
+          const t0 = performance.now();
+          l.update(frame);
+          const dt = performance.now() - t0;
+          spent += dt;
+          layerMs.set(l.constructor.name, (layerMs.get(l.constructor.name) ?? 0) + dt);
+        }
+        if (measureEach) {
+          const m = measure(scene);
+          worst.draws = Math.max(worst.draws, m.draws);
+          worst.tris = Math.max(worst.tris, m.tris);
+          for (const [k, v] of m.byName) {
+            const w = worst.byName.get(k) ?? { draws: 0, tris: 0 };
+            w.draws = Math.max(w.draws, v.draws);
+            w.tris = Math.max(w.tris, v.tris);
+            worst.byName.set(k, w);
+          }
+        }
+      }
+      return { ms: spent / frames, worst };
+    };
+    return { scene, root, layers, frame, run };
+  }
+
+  const table = (w: Worst): string =>
+    [...w.byName.entries()].map(([k, v]) => `  ${k.padEnd(28)} ${String(v.draws).padStart(3)} draws ${String(v.tris).padStart(7)} tris`).join('\n');
+
+  beforeAll(() => {
+    state = new WorldState('living_pantheon', 31337);
+    mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
+  }, 60_000);
+
+  it('160 effects and 60 units at night stay inside the draw call and triangle ceiling (worst of 120 frames)', () => {
+    const rnd = rng(11);
+    state.effects = makeEffects(MAX_BATTLE_FX, rnd);
+    makeUnits(rnd);
+    const { scene, layers, run } = rig();
+    const { worst } = run(120, 1, () => churnEffects(state.effects, 1 / 60, rnd), true);
+    console.log(
+      `battle layers: ${layers.length} layers, ${state.effects.length} effects, ${state.units.length} units, night, worst of 120 frames\n${table(worst)}\n  ${'TOTAL (per-frame worst)'.padEnd(28)} ${String(worst.draws).padStart(3)} draws ${String(worst.tris).padStart(7)} tris   ceiling ${BATTLE_BUDGET.draws} draws / ${BATTLE_BUDGET.tris} tris`
+    );
+    expect(layers.length).toBe(3); // projectiles, impacts, night light
+    expect(worst.draws).toBeGreaterThan(0); // the scenario really draws a battle
+    expect(worst.draws).toBeLessThanOrEqual(BATTLE_BUDGET.draws);
+    expect(worst.tris).toBeLessThanOrEqual(BATTLE_BUDGET.tris);
+    // The night light is one instanced batch (never a mesh per flash), and it is lit in this scenario.
+    const light = scene.getObjectByName('battle-light-pools') as THREE.InstancedMesh | undefined;
+    expect(light).toBeDefined();
+    expect(light?.visible).toBe(true);
+    expect(light?.count ?? 0).toBeGreaterThan(5);
+    expect(light?.count ?? 0).toBeLessThanOrEqual(64);
+    for (const l of layers) l.dispose();
+  });
+
+  it('a battle of 160 effects all of one kind (the worst case for each kind) stays inside the hard ceiling', () => {
+    const kinds: Array<[string, Look]> = [['arrow', ARROW], ['stone', STONE], ['shell', SHELL], ['cannonball', CANNON], ['bolt', BOLT], ['spell', SPELL], ['muzzle_smoke', PUFF], ['shockwave', WAVE], ['spark', HIT]];
+    const rows: string[] = [];
+    for (const [name, look] of kinds) {
+      const rnd = rng(21);
+      state.effects = makeEffects(MAX_BATTLE_FX, rnd, look);
+      makeUnits(rnd);
+      const { layers, run } = rig();
+      const { worst } = run(60, 1, () => churnEffects(state.effects, 1 / 60, rnd, look), true);
+      rows.push(`  160 x ${name.padEnd(13)} ${String(worst.draws).padStart(3)} draws ${String(worst.tris).padStart(7)} tris`);
+      expect(worst.draws, name).toBeLessThanOrEqual(WORST_CASE.draws);
+      expect(worst.tris, name).toBeLessThanOrEqual(WORST_CASE.tris);
+      for (const l of layers) l.dispose();
+    }
+    console.log(`battle layers, worst case per kind (60 units, night, worst of 60 frames), hard ceiling ${WORST_CASE.draws} draws / ${WORST_CASE.tris} tris\n${rows.join('\n')}`);
+  });
+
+  it('by day the battle light is off and the rest of the battle still draws within the ceiling', () => {
+    const rnd = rng(12);
+    state.effects = makeEffects(MAX_BATTLE_FX, rnd);
+    makeUnits(rnd);
+    const { scene, layers, run } = rig();
+    run(4, 0);
+    const day = measure(scene);
+    expect(scene.getObjectByName('battle-light-pools')?.visible).toBe(false);
+    expect(day.draws).toBeLessThanOrEqual(BATTLE_BUDGET.draws);
+    expect(day.tris).toBeLessThanOrEqual(BATTLE_BUDGET.tris);
+    run(4, 1);
+    const night = measure(scene);
+    expect(scene.getObjectByName('battle-light-pools')?.visible).toBe(true);
+    expect(night.draws - day.draws).toBeLessThanOrEqual(1); // the light is the only thing the night may add
+    for (const l of layers) l.dispose();
+  });
+
+  it('with no effects and no combat units, every battle mesh is hidden: 0 draw calls', () => {
+    const rnd = rng(13);
+    state.effects = makeEffects(MAX_BATTLE_FX, rnd);
+    makeUnits(rnd);
+    const { scene, layers, run } = rig();
+    run(3, 1);
+    expect(measure(scene).draws).toBeGreaterThan(0); // the battle was on...
+    state.effects = [];
+    state.units = [];
+    run(3, 1);
+    const quiet = measure(scene);
+    expect(quiet.draws).toBe(0); // ...and when it ends nothing is left drawing
+    expect(quiet.tris).toBe(0);
+    // an empty world from the start is the same
+    const fresh = rig();
+    fresh.run(3, 1);
+    expect(measure(fresh.scene).draws).toBe(0);
+    for (const l of layers) l.dispose();
+    for (const l of fresh.layers) l.dispose();
+  });
+
+  it('1000 frames of churning effects and units do not grow any buffer, mesh or object count', () => {
+    const rnd = rng(14);
+    state.effects = makeEffects(MAX_BATTLE_FX, rnd);
+    makeUnits(rnd);
+    const { scene, layers, run } = rig();
+    run(30, 1); // warm up: lazily created buffers and pools exist before the baseline
+    const before = measure(scene);
+    expect(before.drawables).toBeGreaterThan(0);
+    const replaced = new Set<number>();
+    const { ms } = run(1000, 1, (f) => {
+      churnEffects(state.effects, 1 / 60, rnd);
+      // every 50 frames a few units die and new ones arrive (new ids, so per-unit caches must be pruned)
+      if (f % 50 === 49) {
+        for (let k = 0; k < 6; k++) {
+          const i = Math.floor(rnd() * state.units.length);
+          replaced.add(state.units[i].id);
+          state.units.splice(i, 1);
+        }
+        for (let k = 0; k < 6; k++) spawnCombatUnit(f + k, rnd);
+      }
+    });
+    const after = measure(scene);
+    const perLayer = [...layerMs.entries()].map(([k, v]) => `${k} ${(v / 1000).toFixed(3)}`).join(', ');
+    console.log(`1000 battle frames: ${ms.toFixed(3)} ms/frame in update() for ${layers.length} layers (${perLayer} ms each; ${replaced.size} units replaced)`);
+    expect(state.effects.length).toBe(MAX_BATTLE_FX);
+    expect(after.drawables).toBe(before.drawables);
+    expect(after.objects).toBe(before.objects);
+    expect(after.fingerprint).toBe(before.fingerprint); // same meshes, same geometries and materials, same buffer lengths
+    expect(after.draws).toBeLessThanOrEqual(BATTLE_BUDGET.draws);
+    expect(after.tris).toBeLessThanOrEqual(BATTLE_BUDGET.tris);
+    // Loose guard, not a benchmark (other processes share the machine; the logged figure is the measurement): the
+    // three layers take about 1 ms for 160 effects + 60 units, and a 60 fps frame has 16.7 ms for the whole game.
+    expect(ms).toBeLessThan(8);
+    for (const l of layers) l.dispose();
+  }, 60_000);
+
+  it('dispose() leaves nothing of the battle layers in the scene', () => {
+    const rnd = rng(15);
+    state.effects = makeEffects(MAX_BATTLE_FX, rnd);
+    makeUnits(rnd);
+    const { scene, layers, run } = rig();
+    run(3, 1);
+    expect(measure(scene).drawables).toBeGreaterThan(0);
+    for (const l of layers) l.dispose();
+    expect(measure(scene).drawables).toBe(0);
+    // and invalidate() / a second dispose() on a disposed layer is harmless
+    for (const l of layers) {
+      expect(() => l.invalidate()).not.toThrow();
+      expect(() => l.dispose()).not.toThrow();
+    }
   });
 });

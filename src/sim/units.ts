@@ -17,6 +17,7 @@ import {
 } from './constants.ts';
 import { isTransitPriority } from './roadSpec.ts';
 import { unitStyleEra } from '../render/styleEra.ts';
+import { bucketCrossed } from './war/damageBucket.ts';
 import {
   collectCruiseBerthCandidates,
   findCargoShipTargets,
@@ -75,6 +76,8 @@ import {
   TransitLine,
   UnitAgent,
   WorldContext,
+  VisualEffect,
+  ProjectileKind,
   type TerrainCombatMods,
   type UnitRole,
 } from '../types.ts';
@@ -273,6 +276,61 @@ export function isUnitGarrisoned(tiles: Tile[][], u: UnitAgent): boolean {
   );
 }
 
+/**
+ * A combat visual effect. The 3D battle layers (`render3d/fx/`) draw only effects flagged `battle`, plus every
+ * projectile, so a tour bus's sparkle or a faith mote is never mistaken for a fight.
+ */
+function spawnBattleEffect(ctx: WorldContext, effect: Omit<VisualEffect, 'id' | 'battle'>): void {
+  ctx.spawnEffect({ ...effect, battle: true });
+}
+
+/** What a unit's shot looks like in 3D: arrows, siege stones (shells once the siege engine is a cannon), cannonballs... */
+function shotKindFor(u: UnitAgent): ProjectileKind {
+  switch (u.role) {
+    case 'warship':
+      return 'cannonball';
+    case 'airship':
+      return 'bolt';
+    case 'mage':
+      return 'spell';
+    case 'siege':
+      return unitStyleEra(u.era, u.id) >= 3 ? 'shell' : 'stone';
+    default:
+      return 'arrow';
+  }
+}
+
+/** A small deterministic 0..1 hash, so volleys look the same on every run without touching the sim's random numbers. */
+function volleyHash(a: number, b: number, c: number): number {
+  let h = (a * 374761393 + b * 668265263 + c * 2246822519) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return ((h >>> 0) % 100000) / 100000;
+}
+
+/** Arrows fly three at a time, spread up to 0.25 tile around the target. Rifle-look shooters add a muzzle puff. */
+function spawnArrowVolley(ctx: WorldContext, u: UnitAgent, tx: number, ty: number, life: number, color: string): void {
+  for (let i = 0; i < 3; i++) {
+    const spreadX = i === 0 ? 0 : (volleyHash(u.id, ctx.totalTicks, i * 2) - 0.5) * 0.5;
+    const spreadY = i === 0 ? 0 : (volleyHash(u.id, ctx.totalTicks, i * 2 + 1) - 0.5) * 0.5;
+    spawnBattleEffect(ctx, {
+      type: 'projectile',
+      projectileKind: shotKindFor(u),
+      x: u.x,
+      y: u.y,
+      x2: tx + spreadX,
+      y2: ty + spreadY,
+      timer: life,
+      maxTimer: life,
+      color,
+    });
+  }
+  // The only guns in the game are the Age IV rail rifles, so only those puff (a pale vapour, not black powder).
+  if (unitStyleEra(u.era, u.id) === 4) {
+    spawnBattleEffect(ctx, { type: 'muzzle_smoke', x: u.x, y: u.y, timer: 1.2, maxTimer: 1.2, color: '#e0f2fe' });
+  }
+}
+
 // [feat-terrain-combat]
 /** The land's effect on one attacker hitting one unit, or null when either stands off the map. */
 function terrainModsBetween(ctx: WorldContext, attacker: UnitAgent, target: UnitAgent): TerrainCombatMods | null {
@@ -323,6 +381,17 @@ function damageUnit(
 function getUnitVetDamageMult(u: UnitAgent): number {
   const rank = getUnitVeterancyRank(u.xp ?? 0);
   return rank === 2 ? 1.4 : rank === 1 ? 1.2 : 1.0;
+}
+
+/**
+ * Takes hit points off a building tile, and tells the renderer only when the building crosses into a different damage
+ * look (above 2/3, a third to 2/3, a third or less). Marking the tile on every hit would churn render caches; marking it
+ * on the three-step edge redraws the building exactly when its look changes.
+ */
+function hurtStructureTile(ctx: WorldContext, tile: Tile, amount: number): void {
+  const before = tile.hp;
+  tile.hp -= amount;
+  if (bucketCrossed(before, tile.hp, tile.maxHp)) ctx.markTileDirty?.(tile.x, tile.y, false);
 }
 
 // [feat-war-economy]
@@ -2596,7 +2665,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         const nearHit = hitTile && Math.hypot(hitTile.x + 0.5 - u.x, hitTile.y + 0.5 - u.y) <= 1.9;
         if ((arrived || nearHit) && hitTile && hitTile.structure !== 'none' && hitTile.structure !== 'ruins' && u.cooldown <= 0) {
           u.cooldown = 1.4;
-          hitTile.hp -= (u.attack * 1.45) / getFortHpMult(ctx, hitTile.ownerCivId);
+          hurtStructureTile(ctx, hitTile, (u.attack * 1.45) / getFortHpMult(ctx, hitTile.ownerCivId));
           afterCombatStructureHit(ctx, hitTile, u); // [feat-war-economy] siege fires
           if (isFly && hitTile.blessedTimer <= 0) {
             hitTile.onFire = Math.max(hitTile.onFire, 5);
@@ -2688,7 +2757,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 : u.role === 'siege'
                   ? 2.4
                   : 1.2;
-            bldg.hp -= (u.attack * structMult) / getFortHpMult(ctx, bldg.ownerCivId);
+            hurtStructureTile(ctx, bldg, (u.attack * structMult) / getFortHpMult(ctx, bldg.ownerCivId));
             afterCombatStructureHit(ctx, bldg, u); // [feat-war-economy] siege fires
             ctx.spawnEffect({
               type: isRanged ? 'projectile' : 'shockwave',
@@ -4263,14 +4332,17 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           const isWallOrGate = targetBldg.structure === 'wall' || targetBldg.structure === 'gate';
           const breachBonus =
             isWallOrGate && u.role === 'sapper' ? 1.6 : isWallOrGate && u.role === 'siege' ? 1.2 : 1.0;
-          targetBldg.hp -=
-            (u.attack * structMult * breachBonus * combatMult) /
-            getFortHpMult(ctx, targetBldg.ownerCivId);
+          hurtStructureTile(
+            ctx,
+            targetBldg,
+            (u.attack * structMult * breachBonus * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId)
+          );
           afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
           const destroyed = targetBldg.hp <= 0;
           grantCombatXp(ctx, u, destroyed ? 32 : 14);
-          ctx.spawnEffect({
+          spawnBattleEffect(ctx, {
             type: ranged ? 'projectile' : u.role === 'sapper' ? 'shockwave' : 'spark',
+            projectileKind: ranged ? shotKindFor(u) : undefined,
             x: ranged ? u.x : targetBldg.x + 0.5,
             y: ranged ? u.y : targetBldg.y + 0.5,
             x2: ranged ? targetBldg.x + 0.5 : undefined,
@@ -4305,8 +4377,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.cooldown = 1.2;
             damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'projectile',
+              projectileKind: shotKindFor(u),
               x: u.x,
               y: u.y,
               x2: foe.x,
@@ -4335,12 +4408,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (dc <= 5.0) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.3;
-            hostileCoast.hp -= (u.attack * 1.5 * combatMult) / getFortHpMult(ctx, hostileCoast.ownerCivId);
+            hurtStructureTile(ctx, hostileCoast, (u.attack * 1.5 * combatMult) / getFortHpMult(ctx, hostileCoast.ownerCivId));
             afterCombatStructureHit(ctx, hostileCoast, u); // [feat-war-economy] siege fires
             const destroyed = hostileCoast.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 32 : 14);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'projectile',
+              projectileKind: shotKindFor(u),
               x: u.x,
               y: u.y,
               x2: hostileCoast.x + 0.5,
@@ -4439,8 +4513,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.cooldown = 1.05;
             damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'projectile',
+              projectileKind: shotKindFor(u),
               x: u.x,
               y: u.y,
               x2: foe.x,
@@ -4449,7 +4524,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               maxTimer: 0.3,
               color: unitStyleEra(u.era, u.id) >= 5 ? '#a78bfa' : '#38bdf8',
             });
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'spark',
               x: foe.x,
               y: foe.y,
@@ -4472,12 +4547,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (db <= 5.5) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.2;
-            targetBldg.hp -= (u.attack * 1.6 * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId);
+            hurtStructureTile(ctx, targetBldg, (u.attack * 1.6 * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId));
             afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
             const destroyed = targetBldg.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 32 : 14);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'projectile',
+              projectileKind: shotKindFor(u),
               x: u.x,
               y: u.y,
               x2: targetBldg.x + 0.5,
@@ -4579,16 +4655,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               u
             );
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-            ctx.spawnEffect({
-              type: 'projectile',
-              x: u.x,
-              y: u.y,
-              x2: foe.x,
-              y2: foe.y,
-              timer: 0.26,
-              maxTimer: 0.26,
-              color: isRanger ? '#34d399' : civ.era >= 3 ? '#38bdf8' : '#fde047',
-            });
+            spawnArrowVolley(ctx, u, foe.x, foe.y, 0.26, isRanger ? '#34d399' : civ.era >= 3 ? '#38bdf8' : '#fde047');
           }
         } else if (!holdingOrder) {
           u.tx = foe.x;
@@ -4680,10 +4747,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (dw <= 1.85) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.25;
-            nearWall.hp -= (u.attack * 3.5 * combatMult) / getFortHpMult(ctx, nearWall.ownerCivId);
+            hurtStructureTile(ctx, nearWall, (u.attack * 3.5 * combatMult) / getFortHpMult(ctx, nearWall.ownerCivId));
             const destroyed = nearWall.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 40 : 18);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'shockwave',
               x: nearWall.x + 0.5,
               y: nearWall.y + 0.5,
@@ -4710,7 +4777,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.cooldown = 1.1;
             damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 5) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 ? 30 : 12);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'spark',
               x: foe.x,
               y: foe.y,
@@ -4789,7 +4856,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.cooldown = 0.95;
             damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'shockwave',
               x: foe.x,
               y: foe.y,
@@ -4816,7 +4883,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.cooldown = 0.95;
           damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult), citadelsByCiv, u);
           grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-          ctx.spawnEffect({
+          spawnBattleEffect(ctx, {
             type: 'spark',
             x: foe.x,
             y: foe.y,
@@ -4843,8 +4910,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.cooldown = 1.85;
             damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 8) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'projectile',
+              projectileKind: shotKindFor(u),
               x: u.x,
               y: u.y,
               x2: foe.x,
@@ -4853,7 +4921,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               maxTimer: 0.42,
               color: '#fb923c',
             });
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'shockwave',
               x: foe.x,
               y: foe.y,
@@ -4877,12 +4945,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           if (u.cooldown <= 0) {
             u.cooldown = 1.85;
             const wallMult = targetBldg.structure === 'wall' || targetBldg.structure === 'gate' ? 2.6 : 2.2;
-            targetBldg.hp -= (u.attack * wallMult * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId);
+            hurtStructureTile(ctx, targetBldg, (u.attack * wallMult * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId));
             afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
             const destroyed = targetBldg.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 35 : 16);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'projectile',
+              projectileKind: shotKindFor(u),
               x: u.x,
               y: u.y,
               x2: targetBldg.x + 0.5,
@@ -4891,7 +4960,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               maxTimer: 0.42,
               color: '#fb923c',
             });
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'shockwave',
               x: targetBldg.x + 0.5,
               y: targetBldg.y + 0.5,
@@ -4944,8 +5013,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               u
             );
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'projectile',
+              projectileKind: shotKindFor(u),
               x: u.x,
               y: u.y,
               x2: foe.x,
@@ -4954,7 +5024,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               maxTimer: 0.3,
               color: '#c084fc',
             });
-            ctx.spawnEffect({
+            spawnBattleEffect(ctx, {
               type: 'spark',
               x: foe.x,
               y: foe.y,
@@ -5018,7 +5088,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.cooldown = 1.1;
           damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult), citadelsByCiv, u);
           grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-          ctx.spawnEffect({
+          spawnBattleEffect(ctx, {
             type: 'spark',
             x: foe.x,
             y: foe.y,

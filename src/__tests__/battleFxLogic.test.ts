@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { VisualEffect } from '../types.ts';
+import { BLDG_LOD_ZOOM } from '../render3d/renderer3d.ts';
 import {
   ARC_APEX,
+  BATTLE_FX_3D_MIN_ZOOM,
   MAX_BATTLE_FX,
+  drawnBy3D,
   effectProgress,
   impactPoint,
   impactSpec,
@@ -107,6 +110,8 @@ describe('impactSpec', () => {
     expect(impactSpec(fx({ type: 'shockwave', battle: true })).ring).toBe(true);
     expect(impactSpec(fx({ type: 'muzzle_smoke', battle: true })).flash).toBe('muzzle');
     expect(impactSpec(fx({ type: 'steam', battle: true }))).toEqual({ dust: 0, sparks: 0, ring: false, flash: 'none' });
+    expect(impactSpec(fx({ type: 'spark', battle: true, x2: undefined, y2: undefined })).sparks).toBe(3);
+    expect(impactSpec(fx({ type: 'spark', battle: true, label: '+3', x2: undefined, y2: undefined })).sparks).toBe(0);
   });
 });
 
@@ -121,5 +126,28 @@ describe('effectProgress and impactPoint', () => {
   it('lands on the target, or on the effect itself when it has none', () => {
     expect(impactPoint(fx({ x: 1, y: 2, x2: 5, y2: 6 }))).toEqual({ x: 5, y: 6 });
     expect(impactPoint(fx({ x: 1, y: 2, x2: undefined, y2: undefined }))).toEqual({ x: 1, y: 2 });
+  });
+});
+
+describe('drawnBy3D (the hand-off from the 2D overlay to the 3D layers)', () => {
+  it('uses the same zoom split as the 3D far-LOD switch', () => {
+    expect(BATTLE_FX_3D_MIN_ZOOM).toBe(BLDG_LOD_ZOOM);
+  });
+
+  it('is true for every projectile and every battle-flagged effect while zoomed in', () => {
+    expect(drawnBy3D(fx({ type: 'projectile' }), 1)).toBe(true);
+    expect(drawnBy3D(fx({ type: 'spark', battle: true }), 1)).toBe(true);
+    expect(drawnBy3D(fx({ type: 'shockwave', battle: true }), BATTLE_FX_3D_MIN_ZOOM)).toBe(true);
+  });
+
+  it('is false for effects that are not combat, so the 2D overlay still draws them', () => {
+    expect(drawnBy3D(fx({ type: 'faith_mote' }), 1)).toBe(false);
+    expect(drawnBy3D(fx({ type: 'spark', label: 'SLAYN!' }), 1)).toBe(false);
+    expect(drawnBy3D(fx({ type: 'fireworks' }), 1)).toBe(false);
+  });
+
+  it('is false when zoomed out, because the 3D layers draw nothing there', () => {
+    expect(drawnBy3D(fx({ type: 'projectile' }), BATTLE_FX_3D_MIN_ZOOM - 0.01)).toBe(false);
+    expect(drawnBy3D(fx({ type: 'spark', battle: true }), 0.4)).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import type { CityIncident, Tile, UnitAgent, UnitRole, WorldContext } from '../../types.ts';
-import { getMultiTileSize, isCombatUnitRole, isMultiTilePrimary } from '../constants.ts';
+import { getMultiTileSize, isCombatUnitRole } from '../constants.ts';
 import { isCrisisEnabled } from '../crisisSettings.ts';
+import { bucketCrossed } from './damageBucket.ts';
 import { isRepairDepot, startIncident } from '../incidents.ts';
 import { isHostileUnit, isMythicBossRole } from '../warfare.ts';
 import {
@@ -66,7 +67,8 @@ export function stepWarRepairs(ctx: WorldContext, civId: number): number {
     for (const t of row) {
       if (t.ownerCivId !== civId || t.structure === 'none') continue;
       if (isRepairDepot(t.structure)) depots.push(t);
-      if (t.hp < t.maxHp && t.structure !== 'ruins' && isMultiTilePrimary(t)) damaged.push(t);
+      // Every footprint tile counts, not only the origin: sieges hit the NEAREST tile of a big building.
+      if (t.hp < t.maxHp && t.structure !== 'ruins') damaged.push(t);
     }
   }
   if (damaged.length === 0) return 0;
@@ -78,10 +80,11 @@ export function stepWarRepairs(ctx: WorldContext, civId: number): number {
   const depotR2 = REPAIR_DEPOT_RADIUS * REPAIR_DEPOT_RADIUS;
   let repaired = 0;
   for (const t of damaged) {
-    if (t.onFire > 0) continue;
-    const { w, h } = getMultiTileSize(t);
-    const cx = t.x + w / 2;
-    const cy = t.y + h / 2;
+    const p = primaryTileOf(ctx, t);
+    if (t.onFire > 0 || p.onFire > 0) continue;
+    const { w, h } = getMultiTileSize(p);
+    const cx = p.x + w / 2;
+    const cy = p.y + h / 2;
     let blocked = false;
     for (const u of hostiles) {
       const dx = u.x - cx;
@@ -94,15 +97,17 @@ export function stepWarRepairs(ctx: WorldContext, civId: number): number {
     if (blocked) continue;
     let nearDepot = false;
     for (const d of depots) {
-      const dx = d.x - t.x;
-      const dy = d.y - t.y;
+      const dx = d.x - p.x;
+      const dy = d.y - p.y;
       if (dx * dx + dy * dy <= depotR2) {
         nearDepot = true;
         break;
       }
     }
     const frac = nearDepot ? REPAIR_NEAR_DEPOT_FRAC : REPAIR_FAR_FRAC;
+    const before = t.hp;
     t.hp = Math.min(t.maxHp, t.hp + t.maxHp * frac);
+    if (bucketCrossed(before, t.hp, t.maxHp)) ctx.markTileDirty?.(t.x, t.y, false);
     repaired++;
   }
   return repaired;

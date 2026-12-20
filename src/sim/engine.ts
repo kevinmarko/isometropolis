@@ -798,6 +798,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
 const PACKED_RESOURCE_IDX = new Map<string, number>(PACKED_RESOURCES.map((v, i) => [v, i]));
 const PACKED_ZONE_IDX = new Map<string, number>(PACKED_ZONES.map((v, i) => [v, i]));
+/** Live visual effects kept at once; the oldest is dropped first. Big battles spawn arrow volleys, so this is 160. */
+const MAX_VISUAL_EFFECTS = 160;
 const PACKED_ROAD_STYLE_IDX = new Map<string, number>(PACKED_ROAD_STYLES.map((v, i) => [v, i]));
 const PACKED_MISSING_UTIL_IDX = new Map<string, number>(PACKED_MISSING_UTILS.map((v, i) => [v, i]));
 const PACKED_STRUCTURE_IDX = new Map<string, number>(PACKED_STRUCTURES.map((v, i) => [v, i]));
@@ -2751,7 +2753,8 @@ export class WorldState implements WorldContext {
   }
 
   public spawnEffect(effect: Omit<VisualEffect, 'id'>): void {
-    if (this.effects.length > 90) this.effects.shift();
+    // 160 matches MAX_BATTLE_FX in render3d/fx/battleFxLogic.ts (sim code never imports the renderer)
+    if (this.effects.length >= MAX_VISUAL_EFFECTS) this.effects.shift();
     this.effects.push({
       ...effect,
       id: this.nextId(),
