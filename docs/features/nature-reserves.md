@@ -124,7 +124,7 @@ lot is lit and intact (unpowered, damaged, abandoned and scorched lots draw none
 | Piece | Look |
 |---|---|
 | Lodge | Log hall with a mossy gabled roof (3 moss tints), wraparound veranda with sloped roof ring, stone chimney, clerestory windows, two hanging lanterns. The long axis always lies along the lot's long side. |
-| Nature Boardwalk | Raised plank hub with one arm per **linked** neighbour (trail, lodge, enclosure, aquarium, dome, tower; roads, houses, docks and the like do not link). A lone piece is a straight stretch. Open hub sides get a rail; one corner post carries a lantern. |
+| Nature Boardwalk | Raised plank hub with one arm per **linked** neighbour (trail, lodge, enclosure, aquarium, dome, tower; roads, houses, docks and the like do not link). A lone piece is a straight stretch. Open hub sides get a rail; one corner post carries a lantern. An arm toward a lodge or enclosure ends its rails and posts one plank (0.06) early so the deck lands on the court or apron, and the lodge moves its end pines and signpost out of the lane an arm arrives in. |
 | Wildlife Enclosure | Savanna (giraffe, zebra, antelope) or wetland (hippo, flamingos) habitat, chosen per lot, behind rock walls and a glass viewing wall with a timber gate. The animals are near-only silhouettes; far away they are three plain blobs. |
 | Coastal Aquarium | Three barrel-vault wave-roof spans, a glazed entrance, an ocean-tank drum and a tide-pool deck. The deck turns to the water when the lot has a shore. Blue glow only when lit. |
 | Dome beside a reserve piece | `reserveDomeVariant`: the stock dome plus a short timber boardwalk **stub** (deck, 2 rails, 2 posts) for every dome-edge tile a reserve piece touches, centred on that tile so it meets the neighbouring trail arm head-on. Same footprint, no new emissive. With no touching reserve piece it returns null and the registry keeps its normal dome (the registry hook in `registry.ts` tries the snap variant before the biome-dome roll). |
@@ -173,7 +173,5 @@ that is a later clean-up. Tests that write tiles directly call `invalidateReserv
 - A dome or tower with no lodge nearby is not a complex and shows no card.
 - Reefs on a world that has just loaded are not recognised by the placement veto until the first city pass has recorded the
   climate.
-- The trail arm is not shortened against a lodge or enclosure wall; the neighbour's wall simply meets it at the tile edge.
-- The stock `botanical_dome` still glows when scorched (outside the reserve builders).
 - The 3D pieces were verified by geometry tests, not yet by eye in the game: a `playtest` / `art-review` pass on the lodge
   veranda roof, the aquarium wave roof and the enclosure animals is still due.

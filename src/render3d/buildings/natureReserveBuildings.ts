@@ -3,7 +3,8 @@
  *  - `reserve_lodge` (2×1): timber-and-stone visitor lodge: mossy gabled hall, wraparound veranda, stone chimney,
  *    lantern posts that glow at night
  *  - `nature_boardwalk` (1×1): raised plank trail that grows an arm toward every linked neighbour (trail, lodge,
- *    enclosure, aquarium, dome, tower) and rails the open sides
+ *    enclosure, aquarium, dome, tower) and rails the open sides; an arm that reaches a lodge or enclosure stops its
+ *    rails one plank short of the wall, and the lodge keeps its pine and signpost out of the lane an arm arrives in
  *  - `wildlife_enclosure` (2×2): rock-and-glass habitat (savanna or wetland) behind a timber gate, with animal
  *    silhouettes as near detail and plain blobs when zoomed out
  *  - `coastal_aquarium` (3×2): curved glass wave-roof hall with a lit blue interior, an ocean tank, and an outdoor
@@ -49,6 +50,13 @@ const TRAIL_LINKS = new Set<StructureType>([
 
 /** Reserve pieces a botanical dome snaps to. */
 const RESERVE_PIECES = new Set<StructureType>(['nature_boardwalk', 'reserve_lodge', 'wildlife_enclosure', 'coastal_aquarium']);
+
+/**
+ * Neighbours whose porch, deck or wall stands a hand's breadth inside their own tile edge (the lodge's veranda deck and
+ * the enclosure's rock and glass wall are both 0.06 in, the gate board 0.07). A trail arm that reaches one of them ends its
+ * rails short of it (`BW_WALL_STOP`) so the deck lands on the court or apron instead of two posts standing against the wall.
+ */
+const WALLED_NEIGHBOURS = new Set<StructureType>(['reserve_lodge', 'wildlife_enclosure']);
 
 const TIMBER = rgb('#9a7650');
 const TIMBER_DARK = rgb('#6a4d36');
@@ -134,6 +142,40 @@ function longAxisToWater(lot: Lot): Ctx {
   return c;
 }
 
+/** One perimeter tile of a lot: a local direction plus the tile centre's position along that edge. */
+interface SnapPoint {
+  /** Local outward direction: du/dv is (0,1)=+v, (1,0)=+u, (0,-1)=-v, (-1,0)=-u. */
+  du: number;
+  dv: number;
+  /** Local coordinate of the touching tile's centre along the edge (v for u-facing edges, u for v-facing edges). */
+  along: number;
+}
+
+/** Every tile touching the lot's footprint edge whose structure passes `match`, seen in frame `f` (one entry per tile). */
+function edgeTiles(lot: Lot, f: Frame, match: (st: StructureType) => boolean): SnapPoint[] {
+  const { tiles, tx, ty, w, h } = lot;
+  const cx = tx + w / 2, cz = ty + h / 2;
+  const out: SnapPoint[] = [];
+  const consider = (x: number, y: number): void => {
+    const t = tiles[y]?.[x];
+    if (!t || !match(t.structure)) return;
+    // the neighbour tile centre in the frame's local axes (u along U, v along V)
+    const dx = x + 0.5 - cx, dz = y + 0.5 - cz;
+    const lu = dx * f.Ux + dz * f.Uz, lv = dx * f.Vx + dz * f.Vz;
+    if (Math.abs(lu) > Math.abs(lv)) out.push({ du: Math.sign(lu), dv: 0, along: lv });
+    else out.push({ du: 0, dv: Math.sign(lv), along: lu });
+  };
+  for (let i = 0; i < w; i++) {
+    consider(tx + i, ty + h);
+    consider(tx + i, ty - 1);
+  }
+  for (let j = 0; j < h; j++) {
+    consider(tx + w, ty + j);
+    consider(tx - 1, ty + j);
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------------------------------ */
 /* reserve_lodge                                                                               */
 /* ------------------------------------------------------------------------------------------ */
@@ -143,6 +185,11 @@ export function buildReserveLodge(lot: Lot): void {
   const roof = wc(SHAKE_ROOFS[Math.floor(lot.r(11) * SHAKE_ROOFS.length) % SHAKE_ROOFS.length]);
   const wall = wc(mix(LOG_WALL, TIMBER_LIGHT, lot.r(12) * 0.5));
   const lantern = lot.r(13) < 0.5 ? 1 : -1; // which end the chimney stands at
+  // A trail arm that reaches the hall arrives in a lane 0.3 wide (|offset| <= 0.15 about the touching tile's centre): the
+  // pine in each end yard and the trailhead signpost by the porch step aside for it, so the walkway lands on open court
+  const trails = edgeTiles(lot, f, (st) => st === 'nature_boardwalk');
+  const trailAtEnd = (sgn: number): boolean => trails.some((t) => t.du === sgn);
+  const trailAtFront = (sgn: number): boolean => trails.some((t) => t.dv === 1 && Math.sign(t.along) === sgn);
 
   // Packed gravel court (pale, so the hall and its roof read against the meadow), a stone path to the door, then the
   // timber veranda deck that wraps the hall and leaves a yard at each end for the pines
@@ -177,9 +224,10 @@ export function buildReserveLodge(lot: Lot): void {
   const pu = -lantern * 0.8, pv = hv - 0.1;
   f.box(s, pu, 0.008, pv, 0.014, 0.5, 0.014, wc(TIMBER_LIGHT));
   f.box(s, pu + 0.05, 0.4, pv, 0.1, 0.07, 0.01, wc(mix(lot.civCol, rgb('#ffffff'), 0.12)));
-  // Two pines in the end yards
-  f.tree(-0.9, 0.0, 0.62, 1, true);
-  f.tree(0.9, 0.0, 0.62, 2, true);
+  // Two pines in the end yards (moved back along the yard, out of the lane, when a trail touches that end: -0.3 clears
+  // the lane by 0.076 and the log stack, pennant, veranda posts and chimney all stay clear of it)
+  f.tree(-0.9, trailAtEnd(-1) ? -0.3 : 0.0, 0.62, 1, true);
+  f.tree(0.9, trailAtEnd(1) ? -0.3 : 0.0, 0.62, 2, true);
 
   // Door and clerestory windows on the front wall (above the veranda roof). Lit windows glow warm; an open door shows light.
   if (active) f.face(c.e, 0, wv, 0, 1, -0.07, 0.07, 0.07, 0.16, WARM_LIGHT, 0.4, 0.003);
@@ -211,8 +259,11 @@ export function buildReserveLodge(lot: Lot): void {
     }
     // Log stack at the back corner and a trail signpost at the front
     f.box(s, -lantern * 0.62, 0.044, -deckV + 0.07, 0.15, 0.04, 0.07, wc(TIMBER_LIGHT), { top: wc(TIMBER_DARK) });
-    f.box(s, -lantern * 0.55, 0.008, hv - 0.03, 0.014, 0.1, 0.014, wc(TIMBER_DARK));
-    f.box(s, -lantern * 0.55, 0.074, hv - 0.03, 0.08, 0.026, 0.01, wc(TIMBER_LIGHT));
+    // (the signpost's usual spot is the middle of a front tile, right where a trail arm lands: it moves to the other
+    // front corner, 0.8 along, which is clear of both front lanes (0.35 to 0.65) and of the pennant pole opposite)
+    const signU = trailAtFront(-lantern) ? lantern * 0.8 : -lantern * 0.55;
+    f.box(s, signU, 0.008, hv - 0.03, 0.014, 0.1, 0.014, wc(TIMBER_DARK));
+    f.box(s, signU, 0.074, hv - 0.03, 0.08, 0.026, 0.01, wc(TIMBER_LIGHT));
   });
 }
 
@@ -224,6 +275,8 @@ const BW_HALF = 0.15; // hub and arm half-width
 const BW_DECK_Y = 0.02;
 const BW_DECK_H = 0.04;
 const BW_TOP = BW_DECK_Y + BW_DECK_H;
+/** One plank (0.06): how far an arm's rails and end posts stop short of a lodge or enclosure, while the deck runs on to the tile edge. */
+const BW_WALL_STOP = 0.06;
 
 export function buildNatureBoardwalk(lot: Lot): void {
   const c = ctxOf(lot);
@@ -231,6 +284,9 @@ export function buildNatureBoardwalk(lot: Lot): void {
   const links = neighborLocalSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, f.rot, (t) => TRAIL_LINKS.has(t.structure));
   // A lone piece is a straight stretch of trail; otherwise an arm reaches each linked neighbour
   const arm = links.some(Boolean) ? links : [false, true, false, true];
+  // Arms that lead to a lodge or enclosure end their rails and posts one plank early (the deck itself still reaches the tile
+  // edge, so the walkway meets the neighbour's court or apron with no gap and no post standing against its wall)
+  const walled = neighborLocalSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, f.rot, (t) => WALLED_NEIGHBOURS.has(t.structure));
   const deckY = BW_DECK_Y, deckH = BW_DECK_H, topY = BW_TOP;
   const half = BW_HALF;
   const plank = wc(mix(TIMBER_LIGHT, TIMBER, 0.1 + lot.r(21) * 0.4));
@@ -275,12 +331,15 @@ export function buildNatureBoardwalk(lot: Lot): void {
     for (let k = 0; k < 4; k++) {
       if (!arm[k]) continue;
       const [du, dv] = dirs[k];
+      const stop = walled[k] ? BW_WALL_STOP : 0;
+      const railLen = len - stop;
+      const railMid = half + railLen / 2;
       for (const side of [-1, 1]) {
-        const ru = du !== 0 ? du * mid : side * (half - 0.01);
-        const rv = dv !== 0 ? dv * mid : side * (half - 0.01);
-        f.box(s, ru, topY + 0.04, rv, du !== 0 ? len : 0.012, 0.014, dv !== 0 ? len : 0.012, railCol);
-        const pu = du !== 0 ? du * (0.5 - 0.012) : ru;
-        const pv = dv !== 0 ? dv * (0.5 - 0.012) : rv;
+        const ru = du !== 0 ? du * railMid : side * (half - 0.01);
+        const rv = dv !== 0 ? dv * railMid : side * (half - 0.01);
+        f.box(s, ru, topY + 0.04, rv, du !== 0 ? railLen : 0.012, 0.014, dv !== 0 ? railLen : 0.012, railCol);
+        const pu = du !== 0 ? du * (0.5 - stop - 0.012) : ru;
+        const pv = dv !== 0 ? dv * (0.5 - stop - 0.012) : rv;
         f.box(s, pu, topY, pv, 0.016, 0.056, 0.016, postCol);
       }
       // dark plank gaps across the arm, so the deck reads as boards rather than one brown bar
@@ -539,38 +598,9 @@ export const NATURE_RESERVE_BUILDERS: Record<NatureReserveStructureType, (lot: L
 /* ------------------------------------------------------------------------------------------ */
 /* botanical_dome snap-in look                                                                 */
 /* ------------------------------------------------------------------------------------------ */
-/** One snap point: a reserve-piece tile touching the dome edge, as a local direction plus the tile centre's position along that edge. */
-interface SnapPoint {
-  /** Local outward direction: du/dv is (0,1)=+v, (1,0)=+u, (0,-1)=-v, (-1,0)=-u. */
-  du: number;
-  dv: number;
-  /** Local coordinate of the touching tile's centre along the edge (v for u-facing edges, u for v-facing edges). */
-  along: number;
-}
-
 /** Every reserve-piece tile that touches the lot's footprint edge (one entry per touching tile). */
 function snapPoints(lot: Lot): SnapPoint[] {
-  const { f, tiles, tx, ty, w, h } = lot;
-  const cx = tx + w / 2, cz = ty + h / 2;
-  const out: SnapPoint[] = [];
-  const consider = (x: number, y: number): void => {
-    const t = tiles[y]?.[x];
-    if (!t || !RESERVE_PIECES.has(t.structure)) return;
-    // the neighbour tile centre in the lot's local frame (u along U, v along V)
-    const dx = x + 0.5 - cx, dz = y + 0.5 - cz;
-    const lu = dx * f.Ux + dz * f.Uz, lv = dx * f.Vx + dz * f.Vz;
-    if (Math.abs(lu) > Math.abs(lv)) out.push({ du: Math.sign(lu), dv: 0, along: lv });
-    else out.push({ du: 0, dv: Math.sign(lv), along: lu });
-  };
-  for (let i = 0; i < w; i++) {
-    consider(tx + i, ty + h);
-    consider(tx + i, ty - 1);
-  }
-  for (let j = 0; j < h; j++) {
-    consider(tx + w, ty + j);
-    consider(tx - 1, ty + j);
-  }
-  return out;
+  return edgeTiles(lot, lot.f, (st) => RESERVE_PIECES.has(st));
 }
 
 /**

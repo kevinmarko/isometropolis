@@ -441,6 +441,221 @@ describe('modular nature reserve 3D models (A2.1)', () => {
   });
 });
 
+/* ------------------------------------------------------------------------------------------ */
+/* Trail arm meets a lodge or an enclosure                                                     */
+/* ------------------------------------------------------------------------------------------ */
+/** World axis-aligned box of one triangle: [x0, x1, y0, y1, z0, z1]. */
+type Box6 = [number, number, number, number, number, number];
+
+function triBoxes(bats: (GeoBatch | null)[]): Box6[] {
+  const out: Box6[] = [];
+  for (const bat of bats) {
+    if (!bat) continue;
+    const p = bat.pos;
+    for (let i = 0; i < p.length; i += 9) {
+      out.push([
+        Math.min(p[i], p[i + 3], p[i + 6]), Math.max(p[i], p[i + 3], p[i + 6]),
+        Math.min(p[i + 1], p[i + 4], p[i + 7]), Math.max(p[i + 1], p[i + 4], p[i + 7]),
+        Math.min(p[i + 2], p[i + 5], p[i + 8]), Math.max(p[i + 2], p[i + 5], p[i + 8]),
+      ]);
+    }
+  }
+  return out;
+}
+
+/** How many triangle boxes of `a` have volume in common with a triangle box of `b` (touching faces do not count). */
+function volumeHits(a: Box6[], b: Box6[], eps = 1e-4): number {
+  let hits = 0;
+  for (const p of a) {
+    for (const q of b) {
+      if (p[1] - eps > q[0] && q[1] - eps > p[0] && p[3] - eps > q[2] && q[3] - eps > p[2] && p[5] - eps > q[4] && q[5] - eps > p[4]) hits++;
+    }
+  }
+  return hits;
+}
+
+/** The solid / emissive / glass / metal batches seen at near detail (core + near props) or far (core + far substitutes). */
+const viewBats = (d: Direct, view: 'near' | 'far'): GeoBatch[] => batchesOf(d).flatMap((bat) => [bat, view === 'near' ? bat.lodNear! : bat.lodFar!]);
+
+type Walled = 'reserve_lodge' | 'wildlife_enclosure';
+
+interface Joint {
+  nbr: Direct;
+  walk: Direct;
+  /** World axis the trail and its neighbour are lined up along, and which way the neighbour lies from the trail tile (+1 / -1). */
+  axis: 'x' | 'z';
+  dir: 1 | -1;
+  /** World coordinate of the shared tile edge on `axis`, and the trail tile centre on both axes. */
+  edge: number;
+  cx: number;
+  cz: number;
+}
+
+/** Every tile beside the 6,6 footprint of `st` (one entry per touching tile), with the side of the footprint it is on. */
+function perimeter(st: Walled, rot: number): { x: number; y: number; axis: 'x' | 'z'; dir: 1 | -1; edge: number }[] {
+  const { w, h } = dims(st, rot);
+  const out: { x: number; y: number; axis: 'x' | 'z'; dir: 1 | -1; edge: number }[] = [];
+  for (let i = 0; i < w; i++) {
+    out.push({ x: 6 + i, y: 6 + h, axis: 'z', dir: -1, edge: 6 + h }); // trail on the +Z side: the neighbour lies toward -Z
+    out.push({ x: 6 + i, y: 5, axis: 'z', dir: 1, edge: 6 });
+  }
+  for (let j = 0; j < h; j++) {
+    out.push({ x: 6 + w, y: 6 + j, axis: 'x', dir: -1, edge: 6 + w });
+    out.push({ x: 5, y: 6 + j, axis: 'x', dir: 1, edge: 6 });
+  }
+  return out;
+}
+
+/** A lodge or enclosure at 6,6 and one boardwalk tile beside it, both drawn (the boardwalk sees its neighbour as a link). */
+function joint(st: Walled, rot: number, seed: number, at: { x: number; y: number; axis: 'x' | 'z'; dir: 1 | -1; edge: number }, walkRot: number): Joint {
+  const tiles = mkTiles();
+  // both lots are stamped into the shared grid before either is drawn, so each builder sees the other as a neighbour
+  const nbr = directLot(st, { tiles, rot, seed, lod: true });
+  const walk = directLot('nature_boardwalk', { tiles, tx: at.x, ty: at.y, rot: walkRot, seed, lod: true });
+  NATURE_RESERVE_BUILDERS[st](nbr.lot);
+  NATURE_RESERVE_BUILDERS.nature_boardwalk(walk.lot);
+  return { nbr: nbr.b, walk: walk.b, axis: at.axis, dir: at.dir, edge: at.edge, cx: at.x + 0.5, cz: at.y + 0.5 };
+}
+
+const PRE_GROUND = 0.02; // a ground-hugging flat (court, apron, floor) tops out below this; anything taller is a prop or a wall
+const ARM_LANE = 0.15; // an arm's half-width: the strip of tile edge a walkway arrives in
+
+describe('a trail arm meets a lodge or enclosure cleanly', () => {
+  const SEEDS_JOINT = [0, 1, 2, 3, 4, 5] as const;
+  const JOINT_ROTS = ROTS.flatMap((rot) => SEEDS_JOINT.map((seed, i) => ({ rot, seed, walkRot: (rot + i) & 3 })));
+
+  it('the joint seeds cover both chimney ends of the lodge and both habitats of the enclosure', () => {
+    expect(new Set(SEEDS_JOINT.map((sd) => directLot('reserve_lodge', { seed: sd }).lot.r(13) < 0.5)).size).toBe(2);
+    expect(new Set(SEEDS_JOINT.map((sd) => directLot('wildlife_enclosure', { seed: sd }).lot.r(31) < 0.5)).size).toBe(2);
+  });
+
+  it('no boardwalk geometry lies inside the neighbour, and the joint has no coplanar overlap, in every rotation and on every side', () => {
+    for (const st of ['reserve_lodge', 'wildlife_enclosure'] as const) {
+      for (const { rot, seed, walkRot } of JOINT_ROTS) {
+        for (const at of perimeter(st, rot)) {
+          const j = joint(st, rot, seed, at, walkRot);
+          for (const view of ['near', 'far'] as const) {
+            const label = `${st} rot ${rot} seed ${seed} trail at ${at.x},${at.y} ${view}`;
+            const walk = viewBats(j.walk, view);
+            const nbr = viewBats(j.nbr, view);
+            expect(volumeHits(triBoxes(walk), triBoxes(nbr)), `${label}: trail geometry inside the neighbour`).toBe(0);
+            expect(coplanarHits([...walk, ...nbr], COPLANAR_STRICT), `${label}: coplanar overlap`).toBe(0);
+          }
+        }
+      }
+    }
+  });
+
+  it('the lane an arm arrives in is open court: nothing taller than the ground comes within 0.05 of the shared edge', () => {
+    // Lodge: the end-yard pines and the signpost used to stand in the lane (0.026 and 0.023 from the edge); the veranda deck
+    // (0.06 in), the log stack (0.095) and the enclosure's wall (0.06), glass front (0.08) and gate board (0.07) were already clear.
+    const CLEAR = 0.05;
+    let nearest = Infinity;
+    for (const st of ['reserve_lodge', 'wildlife_enclosure'] as const) {
+      for (const { rot, seed, walkRot } of JOINT_ROTS) {
+        for (const at of perimeter(st, rot)) {
+          const j = joint(st, rot, seed, at, walkRot);
+          const lat = j.axis === 'x' ? j.cz : j.cx;
+          for (const view of ['near', 'far'] as const) {
+            for (const [x0, x1, y0, y1, z0, z1] of triBoxes(viewBats(j.nbr, view))) {
+              if (y1 <= PRE_GROUND) continue;
+              const [l0, l1] = j.axis === 'x' ? [z0, z1] : [x0, x1];
+              if (l1 <= lat - ARM_LANE || l0 >= lat + ARM_LANE) continue;
+              const [a0, a1] = j.axis === 'x' ? [x0, x1] : [z0, z1];
+              const depth = j.dir > 0 ? a0 - j.edge : j.edge - a1;
+              nearest = Math.min(nearest, depth);
+              expect(depth, `${st} rot ${rot} seed ${seed} trail at ${at.x},${at.y} ${view}: prop at y ${y0.toFixed(3)}..${y1.toFixed(3)} stands ${depth.toFixed(3)} from the edge in the lane`).toBeGreaterThanOrEqual(CLEAR - 1e-6);
+            }
+          }
+        }
+      }
+    }
+    expect(nearest, 'something was measured').toBeLessThan(Infinity);
+  });
+
+  it('rails and end posts stop one plank short of a lodge or enclosure while the deck still runs to the tile edge', () => {
+    for (const st of ['reserve_lodge', 'wildlife_enclosure'] as const) {
+      for (const { rot, seed, walkRot } of JOINT_ROTS) {
+        for (const at of perimeter(st, rot)) {
+          const j = joint(st, rot, seed, at, walkRot);
+          const c = j.axis === 'x' ? j.cx : j.cz;
+          let deckReach = 0, railReach = 0;
+          for (const [x0, x1, y0, y1, z0, z1] of triBoxes(viewBats(j.walk, 'near'))) {
+            const [a0, a1] = j.axis === 'x' ? [x0 - c, x1 - c] : [z0 - c, z1 - c];
+            const reach = j.dir > 0 ? a1 : -a0;
+            if (y0 >= 0.019 && y1 <= 0.0605) deckReach = Math.max(deckReach, reach); // the plank deck (y 0.02 to 0.06)
+            else if (y1 > 0.08 && reach <= 0.5) railReach = Math.max(railReach, reach); // rail beams and posts above it
+          }
+          const label = `${st} rot ${rot} seed ${seed} trail at ${at.x},${at.y}`;
+          expect(deckReach, `${label}: deck meets the tile edge`).toBeGreaterThan(0.499);
+          expect(railReach, `${label}: rails stop short of the wall`).toBeLessThanOrEqual(0.5 - 0.06 + 1e-6);
+          expect(railReach, `${label}: rails still run along most of the arm`).toBeGreaterThan(0.38);
+        }
+      }
+    }
+  });
+
+  it('a trail beside another trail (or a dome or tower) keeps its rails and end posts to the edge', () => {
+    for (const st of ['nature_boardwalk', 'botanical_dome', 'observation_tower'] as const) {
+      const tiles = mkTiles();
+      tiles[6][7].structure = st; // east neighbour
+      const { lot, b } = directLot('nature_boardwalk', { tiles, lod: true });
+      NATURE_RESERVE_BUILDERS.nature_boardwalk(lot);
+      let reach = 0;
+      for (const [, x1, , y1] of triBoxes(viewBats(b, 'near'))) {
+        if (y1 > 0.08 && x1 - 6.5 <= 0.5) reach = Math.max(reach, x1 - 6.5);
+      }
+      expect(reach, `${st} neighbour`).toBeGreaterThan(0.49);
+    }
+  });
+
+  it('chunk path: a real lodge ringed by trail tiles builds finite geometry that stays inside its own tiles', () => {
+    for (const rot of ROTS) {
+      resetPatch(world);
+      const d = placePiece('reserve_lodge', rot, true);
+      const ring: [number, number][] = [];
+      for (let i = 0; i < d.w; i++) ring.push([OX + i, OY - 1], [OX + i, OY + d.h]);
+      for (let j = 0; j < d.h; j++) ring.push([OX - 1, OY + j], [OX + d.w, OY + j]);
+      for (const [x, y] of ring) {
+        const t = world.tiles[y][x];
+        t.structure = 'nature_boardwalk';
+        t.powered = true;
+        t.maxHp = STRUCTURE_DEFS.nature_boardwalk.maxHp;
+        t.hp = t.maxHp;
+        t.buildingRot = 0;
+      }
+      const b = build(world, mesh);
+      let total = 0;
+      for (const bat of [b.solid, b.emissive, b.glass, b.metal]) {
+        for (let i = 0; i < bat.pos.length; i += 3) {
+          expect(Number.isFinite(bat.pos[i]) && Number.isFinite(bat.pos[i + 1]) && Number.isFinite(bat.pos[i + 2])).toBe(true);
+          // the lodge and its ring of trail tiles span one tile further out on every side
+          expect(bat.pos[i], `rot ${rot}`).toBeGreaterThanOrEqual(OX - 1 - 0.02);
+          expect(bat.pos[i], `rot ${rot}`).toBeLessThanOrEqual(OX + d.w + 1 + 0.02);
+          expect(bat.pos[i + 2], `rot ${rot}`).toBeGreaterThanOrEqual(OY - 1 - 0.02);
+          expect(bat.pos[i + 2], `rot ${rot}`).toBeLessThanOrEqual(OY + d.h + 1 + 0.02);
+        }
+        total += bat.pos.length;
+      }
+      expect(total).toBeGreaterThan(0);
+    }
+  });
+
+  it('a lodge with trails at both ends and both front tiles costs no more triangles than a lone lodge', () => {
+    for (const rot of ROTS) for (const seed of SEEDS_JOINT) {
+      const lone = directLot('reserve_lodge', { rot, seed });
+      NATURE_RESERVE_BUILDERS.reserve_lodge(lone.lot);
+      const tiles = mkTiles();
+      const busy = directLot('reserve_lodge', { rot, seed, tiles });
+      for (const at of perimeter('reserve_lodge', rot)) tiles[at.y][at.x].structure = 'nature_boardwalk';
+      NATURE_RESERVE_BUILDERS.reserve_lodge(busy.lot);
+      const n = (d: Direct): number => batchesOf(d).reduce((acc, bat) => acc + tris(bat), 0);
+      expect(n(busy.b), `rot ${rot} seed ${seed}`).toBe(n(lone.b));
+      expect(fingerprint(busy.b), `rot ${rot} seed ${seed}: pines and signpost moved`).not.toBe(fingerprint(lone.b));
+    }
+  });
+});
+
 describe('reserve dome snap-in look (A2.2)', () => {
   const baseDome = LANDMARK_BUILDERS.botanical_dome;
   /** The dome lot is 2x2 at tiles (6..7, 6..7); neighbours are placed by world tile. */
@@ -582,9 +797,9 @@ describe('reserve dome snap-in look (A2.2)', () => {
       }
       reserveDomeVariant(d.lot)!(d.lot);
       baseDome(plain.lot);
-      // (the stock dome shows fire glow on a scorched lot; the stub must not add to it)
+      // (the stock dome is dark on a scorched lot too now; the stub must not add to it)
       expect(realEmis(d.b), mode).toBe(realEmis(plain.b));
-      if (mode !== 'scorched') expect(realEmis(d.b), mode).toBe(0);
+      expect(realEmis(d.b), mode).toBe(0);
     }
   });
 });
