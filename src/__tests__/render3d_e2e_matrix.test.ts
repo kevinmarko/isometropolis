@@ -323,6 +323,7 @@ const OVERLAY_MODE_EXHAUSTIVE: Record<OverlayMode, true> = {
   services: true,
   network_gaps: true,
   tourism: true,
+  defense: true,
 };
 const ALL_OVERLAY_MODES = Object.keys(OVERLAY_MODE_EXHAUSTIVE) as OverlayMode[];
 
@@ -1314,8 +1315,8 @@ describe('Tier 1 — DistrictArchTheme × 18, buildProgress, DynamicLayer3D, ren
     expect(fc.updateCamera(cam, showcase, 0.05)).toBe(false);
   });
 
-  it('renderMinimap handles all 16 OverlayMode values and null canvas context without non-finite args', () => {
-    expect(ALL_OVERLAY_MODES).toHaveLength(16);
+  it('renderMinimap handles all 17 OverlayMode values and null canvas context without non-finite args', () => {
+    expect(ALL_OVERLAY_MODES).toHaveLength(17);
     const showcase = createShowcaseMetropolis();
     const mock = createStrictMockCanvas2D();
     const cam: CameraState = { x: 0, y: 0, zoom: 1.38, rotation: 0 };

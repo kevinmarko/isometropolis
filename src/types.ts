@@ -763,7 +763,8 @@ export type OverlayMode =
   | 'noise'
   | 'services'
   | 'network_gaps'
-  | 'tourism';
+  | 'tourism'
+  | 'defense';
 
 export type MapPreset =
   | 'living_pantheon'

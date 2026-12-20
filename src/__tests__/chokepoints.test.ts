@@ -85,6 +85,31 @@ describe('chokepoint cache and terraforming (Review Focus 4)', () => {
     expect(chokepointScore(w, px, py)).toBe(0);
   });
 
+  it('the engine refreshes cached scores itself when a tile is marked changed (terraforming and building)', () => {
+    const { w, px, py } = passWorld();
+    expect(chokepointScore(w, px, py)).toBeCloseTo(0.75, 5);
+    const result = applySculptBrush(w, 'beach', [{ x: px, y: py - 1 }, { x: px, y: py + 1 }], { radius: 3, strength: 1 });
+    // The engine marks each changed tile dirty after a brush stroke; that alone must drop the stale score.
+    for (const p of result.dirty) w.markTileDirty(p % MAP_SIZE, Math.floor(p / MAP_SIZE));
+    expect(chokepointScore(w, px, py)).toBe(0);
+  });
+
+  it('a bulk terraform (markAllRenderDirty) refreshes every cached score', () => {
+    const { w, px, py } = passWorld();
+    expect(chokepointScore(w, px, py)).toBeCloseTo(0.75, 5);
+    fill(w, 105, 97, 115, 103, 1);
+    w.markAllRenderDirty();
+    expect(chokepointScore(w, px, py)).toBe(0);
+  });
+
+  it('power and bus-stop style marks that cannot change the land keep the cache', () => {
+    const { w, px, py } = passWorld();
+    expect(chokepointScore(w, px, py)).toBeCloseTo(0.75, 5);
+    fill(w, 105, 97, 115, 103, 1);
+    w.markTileDirty(px, py, false, 'progress'); // a build-progress tick never changes the land
+    expect(chokepointScore(w, px, py)).toBeCloseTo(0.75, 5);
+  });
+
   it('invalidating a neighbouring chunk covers a tile on a chunk border', () => {
     const w = new WorldState('living_pantheon', 7);
     fill(w, 20, 20, 60, 60, 0);

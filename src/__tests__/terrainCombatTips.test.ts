@@ -119,7 +119,7 @@ describe('terrainLinesForUnit / terrainEffectsText', () => {
         return { attackMult: 1, damageTakenMult: 0.6, rangeBonus: 0 };
       }
       expect(atkTile).toBe(tile);
-      expect(defTile.elevation).toBe(0);
+      expect(defTile.elevation).toBe(1); // normal ground level, not sea level
       expect(defTile.terrain).toBe('grass');
       expect(defTile.bridgeKind).toBeUndefined();
       return { attackMult: 1.3, damageTakenMult: 1, rangeBonus: 2 };

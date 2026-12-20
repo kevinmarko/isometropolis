@@ -60,7 +60,8 @@ export function isTerrainTipRole(role: UnitRole): boolean {
  * Terrain lines for a military unit standing on `tile`, as the tile inspector shows them. What is compared:
  * - Defence ("In cover", "Exposed on a bridge"): this tile as the defender's ground, hit by a ranged attacker at the
  *   same height (so forest cover counts, and a `hold` order on a narrow pass earns its bonus).
- * - Attack ("On high ground"): the unit standing on this tile as the attacker, against a flat, bare elevation-0 land tile.
+ * - Attack ("On high ground"): the unit standing on this tile as the attacker, against flat, bare land at normal ground level (elevation 1),
+ *   so a hill one level up reads +15% attack, +1 range, exactly what it gets against a foe on level ground.
  * - Speed: a step that starts and ends on this tile (forest, road); the uphill step penalty needs a real step, so it
  *   never shows here.
  * Returns [] for non-military units or when nothing applies.
@@ -70,7 +71,7 @@ export function terrainLinesForUnit(ctx: WorldContext, unit: UnitAgent, tile: Ti
   const holding = unit.orderType === 'hold';
   const choke = chokepointScore(ctx, tile.x, tile.y);
   const defence = terrainCombatMods('archer', tile, tile, holding, choke);
-  const flat: Tile = { ...tile, terrain: 'grass', elevation: 0 as ElevationLevel, bridgeKind: undefined };
+  const flat: Tile = { ...tile, terrain: 'grass', elevation: 1 as ElevationLevel, bridgeKind: undefined };
   const attack = terrainCombatMods(unit.role, tile, flat, false, 0);
   const mods: TerrainCombatMods = {
     attackMult: attack.attackMult,

@@ -372,7 +372,7 @@ function drawOverlayTint(
   h: number,
   overlay: OverlayMode
 ): void {
-  if (overlay === 'none' || overlay === 'tourism') return;
+  if (overlay === 'none' || overlay === 'tourism' || overlay === 'defense') return;
   let fill: string | null = null;
   if (overlay === 'realms' && t.ownerCivId !== null) {
     const c = state.getCiv(t.ownerCivId)?.color ?? '#ffffff';
@@ -1749,7 +1749,7 @@ export function renderWorld(
           sy,
           tileW,
           tileH,
-          interaction.overlay === 'traffic' || interaction.overlay === 'tourism' ? 'none' : interaction.overlay
+          interaction.overlay === 'traffic' || interaction.overlay === 'tourism' || interaction.overlay === 'defense' ? 'none' : interaction.overlay
         );
         drawZonePad(ctx, state, t, sx, sy, tileW, tileH, z, interaction.overlay, interaction.activeTool);
       }

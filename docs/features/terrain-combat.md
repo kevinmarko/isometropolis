@@ -35,8 +35,8 @@ The modifiers multiply: a held archer in a forest on a narrow pass takes 0.75 x 
   What is compared (so the numbers are honest, not made up):
   - *Defence lines* ("In cover", "Exposed on a bridge"): this tile as the defender's ground, hit by a shooter standing
     at the same height. A hold order on the unit counts for the narrow-pass bonus.
-  - *Attack line* ("On high ground"): the unit standing on this tile attacking a bare, flat, sea-level land tile. It
-    never shows "Attacking uphill" here, because that depends on a real target.
+  - *Attack line* ("On high ground"): the unit standing on this tile attacking bare, flat land at normal ground level (elevation 1), so a hill one level up shows
+    +15% attack and +1 range, and a two-level height +30% and +2 range. It never shows "Attacking uphill" here, because that depends on a real target.
   - *Speed line*: a step that starts and ends on this tile, so forest and road show; the uphill step penalty needs a
     real step and does not show.
   - A slow of 60% or worse reads "Slowed by forest"; a milder slow reads "Slowed on steep ground".

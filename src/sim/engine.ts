@@ -56,6 +56,7 @@ import {
 } from './tourism.ts';
 import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
 // [feat-war-economy]
+import { invalidateChokepoints, invalidateChokepointTile } from './war/chokepoints.ts';
 import { normalizeWarEconomy, stepWarEconomyTick } from './war/warEconomyTick.ts';
 // [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
@@ -2774,6 +2775,9 @@ export class WorldState implements WorldContext {
     if (!inBounds(x, y)) return;
     this.renderDirtyVersion++;
     if (kind !== 'progress') this.structureDirtyVersion++;
+    // [feat-terrain-combat] A changed tile can open or close a narrow pass: drop the cached scores around it. Progress
+    // ticks and utility flags (power, shortage) never change the land or what armies can walk over.
+    if (kind !== 'progress' && topology) invalidateChokepointTile(this, x, y);
     if (topology && kind !== 'progress' && touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
     const packed = y * MAP_SIZE + x;
     const kindCode =
@@ -2806,6 +2810,7 @@ export class WorldState implements WorldContext {
   }
 
   public markAllRenderDirty(): void {
+    invalidateChokepoints(this, 'all'); // [feat-terrain-combat] a bulk terraform or load can reshape any pass
     this.renderDirtyVersion++;
     this.structureDirtyVersion++;
     this.renderFullDirtyVersion++;

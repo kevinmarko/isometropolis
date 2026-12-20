@@ -84,6 +84,20 @@ export function invalidateChokepoints(ctx: WorldContext, dirtyChunks: readonly n
   for (const chunk of dirtyChunks) if (chunk >= 0 && chunk < c.valid.length) c.valid[chunk] = 0;
 }
 
+/**
+ * Forget the scores a change at tile (x, y) can affect: its own chunk, plus any neighbouring chunk when the tile sits
+ * on a border (a score reads the 8 tiles around it). Allocation-free, so the engine can call it for every changed tile.
+ */
+export function invalidateChokepointTile(ctx: WorldContext, x: number, y: number): void {
+  const c = caches.get(ctx);
+  if (!c) return;
+  const cx0 = Math.max(0, Math.floor((x - 1) / BRUSH_CHUNK_TILES));
+  const cx1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((x + 1) / BRUSH_CHUNK_TILES));
+  const cy0 = Math.max(0, Math.floor((y - 1) / BRUSH_CHUNK_TILES));
+  const cy1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((y + 1) / BRUSH_CHUNK_TILES));
+  for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) c.valid[cy * CHUNKS_PER_SIDE + cx] = 0;
+}
+
 /** Tiles the civ owns whose score is at least `minScore`. */
 export function findChokepoints(ctx: WorldContext, civId: number, minScore = CHOKEPOINT_MIN_SCORE): Coord[] {
   const c = cacheFor(ctx);

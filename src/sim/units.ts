@@ -45,6 +45,11 @@ import { type StreetGoal, clearStreetRoute, driveAlongStreets, isWaitingForBridg
 import { armoryAttackMult } from './war/armorySupply.ts';
 import { maybeStartSiegeFire, siegeRoll } from './war/siegeDamage.ts';
 import { recordSiegeFire } from './war/warEconomyTick.ts';
+import { terrainCombatMods } from './war/terrainCombat.ts';
+import { terrainSpeedMult } from './war/terrainMovement.ts';
+import { chokepointScore } from './war/chokepoints.ts';
+import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
+import { HIGH_GROUND_MAX_DIFF } from './war/terrainCombatConfig.ts';
 // [/feat-war-economy]
 import {
   awardWarRelicDrop,
@@ -70,6 +75,8 @@ import {
   TransitLine,
   UnitAgent,
   WorldContext,
+  type TerrainCombatMods,
+  type UnitRole,
 } from '../types.ts';
 
 function inBounds(x: number, y: number): boolean {
@@ -266,13 +273,42 @@ export function isUnitGarrisoned(tiles: Tile[][], u: UnitAgent): boolean {
   );
 }
 
+// [feat-terrain-combat]
+/** The land's effect on one attacker hitting one unit, or null when either stands off the map. */
+function terrainModsBetween(ctx: WorldContext, attacker: UnitAgent, target: UnitAgent): TerrainCombatMods | null {
+  const from = tileAt(ctx.tiles, attacker.x, attacker.y);
+  const to = tileAt(ctx.tiles, target.x, target.y);
+  if (!from || !to) return null;
+  const holding = target.orderType === 'hold';
+  // The chokepoint score only matters to a unit that is holding its ground, so skip the lookup otherwise.
+  const choke = holding ? chokepointScore(ctx, to.x, to.y) : 0;
+  return terrainCombatMods(attacker.role, from, to, holding, choke);
+}
+
+/** Extra attack range, in tiles, an attacker gets from standing above its target (ranged roles only). */
+function terrainRangeBonus(ctx: WorldContext, attacker: UnitAgent, target: UnitAgent): number {
+  return terrainModsBetween(ctx, attacker, target)?.rangeBonus ?? 0;
+}
+
+/** Roles that walk on land and feel forest and slopes (vehicles, civilians and water or air units do not). */
+const TERRAIN_SLOWED_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
+  'soldier', 'archer', 'ranger', 'cavalry', 'sapper', 'siege', 'mage', 'paladin',
+]);
+// [/feat-terrain-combat]
+
 function damageUnit(
   ctx: WorldContext,
   target: UnitAgent,
   rawAmount: number,
-  citadelsByCiv?: Map<number, Tile[]>
+  citadelsByCiv?: Map<number, Tile[]>,
+  attacker?: UnitAgent
 ): void {
   let mult = isUnitGarrisoned(ctx.tiles, target) ? 0.55 : 1;
+  // [feat-terrain-combat] High ground, forest cover, bridges and held chokepoints change every hit between two units.
+  if (attacker) {
+    const m = terrainModsBetween(ctx, attacker, target);
+    if (m) mult *= m.attackMult * m.damageTakenMult;
+  }
   if (target.civId !== null && citadelsByCiv) {
     const cits = citadelsByCiv.get(target.civId);
     if (cits && cits.some((c) => Math.hypot(c.x + 0.5 - target.x, c.y + 0.5 - target.y) <= 6.5)) {
@@ -466,6 +502,11 @@ function moveUnit(
       speed *= 1.25;
     }
     if (cur.blessedTimer > 0) speed *= 1.35;
+    // [feat-terrain-combat] Forest, slopes and roads slow or speed up marching troops (look one step ahead).
+    if (TERRAIN_SLOWED_ROLES.has(u.role)) {
+      const ahead = tileAt(tiles, u.x + (dx / d) * 0.6, u.y + (dy / d) * 0.6);
+      if (ahead) speed *= terrainSpeedMult(u.role, cur, ahead);
+    }
   } else if (mode === 'amphibious' && cur) {
     if (cur.elevation > 0) speed *= 0.6;
     if (cur.blessedTimer > 0) speed *= 1.2;
@@ -1822,6 +1863,12 @@ function moveToPatrolOrRally(
     if (guardPost && ctx.rng() < 0.72) {
       u.tx = guardPost.x + 0.5 + (ctx.rng() - 0.5) * 1.4;
       u.ty = guardPost.y + 0.5 + (ctx.rng() - 0.5) * 1.4;
+      // [feat-terrain-combat] Computer defenders hold the best ground near their post (high ground, forest for ranged).
+      if (civ.id !== ctx.chosenCivId && TERRAIN_SLOWED_ROLES.has(u.role)) {
+        const spot = pickDefensivePosition(ctx, { x: guardPost.x, y: guardPost.y }, u.role);
+        u.tx = spot.x + 0.5 + (ctx.rng() - 0.5) * 0.6;
+        u.ty = spot.y + 0.5 + (ctx.rng() - 0.5) * 0.6;
+      }
       u.stateTimer = 3.2;
       moveUnit(ctx, u, dt, patrolSpeed, 'land');
       return;
@@ -2581,10 +2628,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       const moveSpd = isNaval ? 3.2 : u.role === 'sapper' ? 3.3 : u.role === 'siege' ? 1.9 : 2.9;
       const { foe, dist: bestD } = findNearestFoe(ctx, u, 28);
       if (foe && (u.role !== 'sapper' || bestD <= 2.4)) {
-        if (bestD <= atkRange) {
+        if (bestD <= atkRange + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = u.role === 'siege' ? 1.7 : 1.15;
-            damageUnit(ctx, foe, u.attack, citadelsByCiv);
+            damageUnit(ctx, foe, u.attack, citadelsByCiv, u);
             ctx.spawnEffect({
               type: isRanged ? 'projectile' : 'spark',
               x: isRanged ? u.x : foe.x,
@@ -2725,7 +2772,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.ty = foe.y;
         if (bestD <= 2.3 && u.cooldown <= 0) {
           u.cooldown = 0.85;
-          damageUnit(ctx, foe, u.attack, citadelsByCiv);
+          damageUnit(ctx, foe, u.attack, citadelsByCiv, u);
           ctx.spawnEffect({
             type: 'shockwave',
             x: foe.x,
@@ -4251,12 +4298,12 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     };
 
     if (u.role === 'warship') {
-      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 5.2 : Math.max(14, assaultScan));
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 5.2 + HIGH_GROUND_MAX_DIFF : Math.max(14, assaultScan));
       if (foe) {
-        if (bestD <= 5.0) {
+        if (bestD <= 5.0 + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.2;
-            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
             ctx.spawnEffect({
               type: 'projectile',
@@ -4385,12 +4432,12 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.role === 'airship') {
-      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 5.6 : Math.max(13, assaultScan));
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 5.6 + HIGH_GROUND_MAX_DIFF : Math.max(13, assaultScan));
       if (foe) {
-        if (bestD <= 5.5) {
+        if (bestD <= 5.5 + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.05;
-            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
             ctx.spawnEffect({
               type: 'projectile',
@@ -4515,11 +4562,11 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       const garrisoned = isUnitGarrisoned(ctx.tiles, u);
       const baseFire = isRanger ? 4.8 : 4.2;
       const fireRange = garrisoned ? baseFire + 2.4 : baseFire;
-      const searchRange = holdingOrder ? fireRange : Math.max(garrisoned ? 13 : 10.5, assaultScan);
+      const searchRange = holdingOrder ? fireRange + HIGH_GROUND_MAX_DIFF : Math.max(garrisoned ? 13 : 10.5, assaultScan);
       const garrisonMult = garrisoned ? 1.35 : 1.0;
       const { foe, dist: bestD } = findNearestFoe(ctx, u, searchRange);
       if (foe) {
-        if (bestD <= fireRange) {
+        if (bestD <= fireRange + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = isRanger ? 0.92 : 1.05;
             const monsterHunterMult =
@@ -4528,7 +4575,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               ctx,
               foe,
               Math.round((u.attack + (eraWeight(civ.era) - 1) * (isRanger ? 5 : 4)) * combatMult * garrisonMult * monsterHunterMult),
-              citadelsByCiv
+              citadelsByCiv,
+              u
             );
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
             ctx.spawnEffect({
@@ -4660,7 +4708,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 1.65) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.1;
-            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 5) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 5) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 ? 30 : 12);
             ctx.spawnEffect({
               type: 'spark',
@@ -4739,7 +4787,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 1.8) {
           if (u.cooldown <= 0) {
             u.cooldown = 0.95;
-            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
             ctx.spawnEffect({
               type: 'shockwave',
@@ -4766,7 +4814,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       if (foe) {
         if (bestD <= 1.75 && u.cooldown <= 0) {
           u.cooldown = 0.95;
-          damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult), citadelsByCiv);
+          damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult), citadelsByCiv, u);
           grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
           ctx.spawnEffect({
             type: 'spark',
@@ -4788,12 +4836,12 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.role === 'siege') {
-      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 5.6 : Math.max(12, assaultScan));
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 5.6 + HIGH_GROUND_MAX_DIFF : Math.max(12, assaultScan));
       if (foe) {
-        if (bestD <= 5.6) {
+        if (bestD <= 5.6 + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.85;
-            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 8) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 8) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
             ctx.spawnEffect({
               type: 'projectile',
@@ -4881,18 +4929,19 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
       const garrisoned = isUnitGarrisoned(ctx.tiles, u);
       const fireRange = garrisoned ? 6.8 : 4.6;
-      const searchRange = holdingOrder ? fireRange : Math.max(garrisoned ? 12.5 : 10.5, assaultScan);
+      const searchRange = holdingOrder ? fireRange + HIGH_GROUND_MAX_DIFF : Math.max(garrisoned ? 12.5 : 10.5, assaultScan);
       const garrisonMult = garrisoned ? 1.35 : 1.0;
       const { foe, dist: bestD } = findNearestFoe(ctx, u, searchRange);
       if (foe) {
-        if (bestD <= fireRange) {
+        if (bestD <= fireRange + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.15;
             damageUnit(
               ctx,
               foe,
               Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult * garrisonMult),
-              citadelsByCiv
+              citadelsByCiv,
+              u
             );
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
             ctx.spawnEffect({
@@ -4967,7 +5016,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       if (foe) {
         if (bestD <= 1.55 && u.cooldown <= 0) {
           u.cooldown = 1.1;
-          damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult), citadelsByCiv);
+          damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult), citadelsByCiv, u);
           grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
           ctx.spawnEffect({
             type: 'spark',
