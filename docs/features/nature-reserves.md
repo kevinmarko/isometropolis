@@ -88,7 +88,7 @@ The engine appends " (x, y)." to the reason, so the texts have no full stop.
 |---|---|
 | Lodge, trail, enclosure, aquarium on water | "Reserve Lodge needs dry land, not water" (name changes per piece) |
 | Aquarium with no shore beside it | "Coastal Aquarium needs a shore tile: build it right beside the sea, a lake or a river" (sea, lake or river water at sea level against one of the four footprint edges) |
-| Dome or tower on uneven ground away from a setpiece | "Botanical Biodome needs flat dry land (or gently sloping ground beside a waterfall, reef or canyon)" (the tower is called "Sky Needle") |
+| Dome or tower on uneven ground away from a setpiece | "Botanical Biodome needs flat dry land (or gently sloping ground beside a waterfall, reef, canyon or geothermal vents)" (the tower is called "Sky Needle") |
 
 The veto never refuses a site the old rule allowed: a dome or tower on uniformly flat dry land is always fine.
 
@@ -105,12 +105,12 @@ off-map coordinates (false) and a reserve never edits elevation.
 
 Clicking any piece linked to a lodge shows the reserve card (`reserveInspectorForTile`, wired in `hud.ts` beside the
 seaport card): the tier name with a "Tier N" badge (or "Not open yet"), a row per piece (lodge, trails with "Trailhead
-needs 2", enclosure, Biodome, Sky Needle, aquarium), the natural setpieces found (or "No waterfall, reef or canyon within
+needs 2", enclosure, Biodome, Sky Needle, aquarium), the natural setpieces found (or "No waterfall, reef, canyon or geothermal vents within
 6 tiles"), "Draws about N nature visitors", then plain next steps, for example:
 
 - "Add a Reserve Lodge to reach Trailhead" / "Finish building your Reserve Lodge to reach Trailhead"
 - "Add 2 Nature Boardwalk segments to reach Trailhead"
-- "Add a Wildlife Enclosure to reach Nature Reserve", "Build beside a waterfall, reef or canyon (within 6 tiles) to reach Nature Reserve"
+- "Add a Wildlife Enclosure to reach Nature Reserve", "Build beside a waterfall, reef, canyon or geothermal vents (within 6 tiles) to reach Nature Reserve"
 - "Add a Botanical Biodome / a Wildlife Enclosure / a Sky Needle to reach World Heritage Reserve", "Add a Coastal Aquarium on the
   shore, or N more Nature Boardwalk segments, to reach World Heritage Reserve"
 

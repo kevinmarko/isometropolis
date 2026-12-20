@@ -16,6 +16,7 @@ import {
   type CityEventKind,
   type Civilization,
   type Coord,
+  type SpectacleRefund,
   type StructureType,
   type Tile,
   type UnitAgent,
@@ -196,14 +197,20 @@ export function buildRegattaCourse(tiles: Tile[][], start: Coord): Coord[] | nul
   };
   for (let offset = 0; offset < ends.length; offset++) {
     const kept = pick(ends, Math.min(want, ends.length), offset);
-    if (kept.length >= 3 && clearLine(tiles, kept[kept.length - 1], seed)) return [seed, ...kept.slice(0, 5)];
+    // Up to five marks; the loop closes from the last one kept, so that is the one checked against the start.
+    const marks = kept.slice(0, 5);
+    if (marks.length >= 3 && clearLine(tiles, seed, marks[0]) && clearLine(tiles, marks[marks.length - 1], seed)) return [seed, ...marks];
   }
-  // A tight bay: take any three ends that are each a sail away from the one before.
+  // A tight bay: take any three ends that are each a sail away from the one before. Every leg is checked, the first
+  // one out from the start and the closing one back to it included (the renderer sails the loop closed), so no leg
+  // crosses land: a spoke's end is seen from the start along the spoke's own line, which is not quite the straight
+  // line between the two tile centres the boats sail.
   const kept: Coord[] = [];
   for (const c of ends) {
     if (kept.length >= 5) break;
-    if (kept.length === 0 || clearLine(tiles, kept[kept.length - 1], c)) kept.push(c);
+    if (kept.length === 0 ? clearLine(tiles, seed, c) : clearLine(tiles, kept[kept.length - 1], c)) kept.push(c);
   }
+  while (kept.length > 0 && !clearLine(tiles, kept[kept.length - 1], seed)) kept.pop();
   return kept.length >= 3 ? [seed, ...kept] : null;
 }
 
@@ -307,7 +314,8 @@ function paradeStarts(ctx: WorldContext, civ: Civilization, hint: Coord): Tile[]
     }
   }
   if (near) out.push(near);
-  const anchors = scanCivic(ctx).anchors.sort((a, b) => Math.hypot(a.x - hint.x, a.y - hint.y) - Math.hypot(b.x - hint.x, b.y - hint.y));
+  // The host civ's own civic buildings: a parade never starts beside another civ's Town Hall.
+  const anchors = scanCivic(ctx, civ.id).anchors.sort((a, b) => Math.hypot(a.x - hint.x, a.y - hint.y) - Math.hypot(b.x - hint.x, b.y - hint.y));
   for (const a of anchors.slice(0, 3)) {
     const r = roadBeside(ctx.tiles, civ.id, a);
     if (r && !out.some((o) => o.x === r.x && o.y === r.y)) out.push(ctx.tiles[r.y][r.x]);
@@ -390,6 +398,31 @@ export function spectacleAvailability(
   return plan.ok ? { ok: true, cost: plan.cost } : plan;
 }
 
+type Availability = ReturnType<typeof spectacleAvailability>;
+/** Per-world memo for `cachedSpectacleAvailability`: one tick's answers, keyed by civ, kind, tile and gold. */
+const availabilityMemo = new WeakMap<WorldContext, { tick: number; byKey: Map<string, Availability> }>();
+
+/**
+ * `spectacleAvailability` for UI that re-renders often (the City Hall panel): the answer is planned once per tick per
+ * civ, kind, anchor tile and gold balance, then reused, so redrawing the panel does not search for a regatta course,
+ * plaza and landmark on every frame. A new tick or a change in gold plans afresh.
+ */
+export function cachedSpectacleAvailability(ctx: WorldContext, civId: number, kind: CityEventKind, x?: number, y?: number): Availability {
+  let memo = availabilityMemo.get(ctx);
+  if (!memo || memo.tick !== ctx.totalTicks) {
+    memo = { tick: ctx.totalTicks, byKey: new Map() };
+    availabilityMemo.set(ctx, memo);
+  }
+  const gold = ctx.getCiv(civId)?.gold ?? 0;
+  const key = `${civId}|${kind}|${x ?? ''},${y ?? ''}|${gold}`;
+  let hit = memo.byKey.get(key);
+  if (!hit) {
+    hit = spectacleAvailability(ctx, civId, kind, x, y);
+    memo.byKey.set(key, hit);
+  }
+  return hit;
+}
+
 /**
  * Start a spectacle for `civId` at tile `(x, y)` (a bay, a plaza, a landmark). Refuses with a plain reason and no
  * gold spent when it cannot run (no navigable water for a regatta, daytime or no landmark for a drone show, a
@@ -423,7 +456,8 @@ const MIN_POP_FOR_REGATTA = 15;
 export function stepSpectacleSeasons(ctx: WorldContext, civ: Civilization): void {
   if (ctx.season !== 'Summer') return;
   const rt = runtimeOf(ctx);
-  if (rt.lastRegattaYear === ctx.paceYear) return;
+  // The guard lives on the civ (saved), not in the event runtime, so a reload in Summer cannot start a second regatta.
+  if (civ.lastRegattaPaceYear === ctx.paceYear) return;
   if (ctx.totalTicks < (rt.nextBerthCheckTick ?? 0)) return;
   rt.nextBerthCheckTick = ctx.totalTicks + BERTH_CHECK_GAP;
   if (civ.population < MIN_POP_FOR_REGATTA) return;
@@ -437,7 +471,40 @@ export function stepSpectacleSeasons(ctx: WorldContext, civ: Civilization): void
   const start = findRegattaStart(ctx, civ.id, hint);
   if (!start) return;
   makeRegattaEvent(ctx, civ, start, start.course, 'season', 'Summer Harbor Regatta');
-  rt.lastRegattaYear = ctx.paceYear;
+  civ.lastRegattaPaceYear = ctx.paceYear;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Save / load
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * The player-paid spectacles still under way, with what each cost: written into a save, because city events are not
+ * saved and a show that is lost on load must give its gold back.
+ */
+export function pendingSpectacleRefunds(ctx: Pick<WorldContext, 'events'>): SpectacleRefund[] {
+  const out: SpectacleRefund[] = [];
+  for (const ev of ctx.events ?? []) {
+    if (ev.trigger !== 'player' || ev.phase === 'done' || !isSpectacle(ev.kind)) continue;
+    out.push({ civId: ev.civId, gold: SPECTACLE_COST[ev.kind], title: ev.title });
+  }
+  return out;
+}
+
+/**
+ * Gives back the gold of the spectacles a save recorded as still under way (see `pendingSpectacleRefunds`), with one
+ * chronicle line each. Bad entries from an old or hand-edited save are skipped.
+ */
+export function applySpectacleRefunds(ctx: WorldContext, refunds: readonly SpectacleRefund[] | undefined): void {
+  if (!Array.isArray(refunds)) return;
+  for (const r of refunds) {
+    if (!r || typeof r.gold !== 'number' || !Number.isFinite(r.gold) || r.gold <= 0) continue;
+    const civ = ctx.getCiv(r.civId);
+    if (!civ) continue;
+    civ.gold += r.gold;
+    const title = typeof r.title === 'string' && r.title ? r.title : 'A spectacle';
+    ctx.addChronicle(`${title} could not carry on after the save was loaded, so its ${r.gold} gold was refunded.`, 'info');
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

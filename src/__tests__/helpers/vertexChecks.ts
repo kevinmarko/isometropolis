@@ -14,8 +14,6 @@ export interface PosBounds {
   maxX?: number;
   minY?: number;
   maxY?: number;
-  /** Exclusive upper bound on y (a vertex at exactly this height fails), for the old `toBeLessThan` checks. */
-  belowY?: number;
   minZ?: number;
   maxZ?: number;
 }
@@ -26,7 +24,7 @@ export interface PosBounds {
  * `toBeGreaterThanOrEqual` / `toBeLessThanOrEqual` pairs this replaces.
  */
 export function firstBadVertex(pos: ArrayLike<number>, bounds: PosBounds = {}): string | null {
-  const { minX, maxX, minY, maxY, belowY, minZ, maxZ } = bounds;
+  const { minX, maxX, minY, maxY, minZ, maxZ } = bounds;
   for (let i = 0; i + 2 < pos.length; i += 3) {
     const x = pos[i], y = pos[i + 1], z = pos[i + 2];
     const at = `vertex ${i / 3} (${x}, ${y}, ${z})`;
@@ -35,7 +33,6 @@ export function firstBadVertex(pos: ArrayLike<number>, bounds: PosBounds = {}): 
     if (maxX !== undefined && x > maxX) return `${at}: x > ${maxX}`;
     if (minY !== undefined && y < minY) return `${at}: y < ${minY}`;
     if (maxY !== undefined && y > maxY) return `${at}: y > ${maxY}`;
-    if (belowY !== undefined && !(y < belowY)) return `${at}: y is not below ${belowY}`;
     if (minZ !== undefined && z < minZ) return `${at}: z < ${minZ}`;
     if (maxZ !== undefined && z > maxZ) return `${at}: z > ${maxZ}`;
   }
@@ -63,17 +60,4 @@ export function firstDegenerateTriangle(pos: ArrayLike<number>, minCross = 1e-8)
     if (!(cross > minCross)) return `triangle ${i / 9} has cross-product length ${cross}`;
   }
   return null;
-}
-
-/**
- * Index (counted in normals, not numbers) of the first normal in a flat xyz array whose length is not within
- * `tolerance` of 1, or -1 when every normal is unit length. A NaN component fails, as the per-normal
- * `toBeLessThan(1e-3)` check it replaces did.
- */
-export function firstNonUnitNormal(nor: ArrayLike<number>, tolerance = 1e-3): number {
-  for (let i = 0; i + 2 < nor.length; i += 3) {
-    const len = Math.hypot(nor[i], nor[i + 1], nor[i + 2]);
-    if (!(Math.abs(len - 1) < tolerance)) return i / 3;
-  }
-  return -1;
 }

@@ -9,6 +9,7 @@ import {
   RESERVE_TIER_LABELS,
   RESERVE_SETPIECE_RANGE,
   SETPIECE_LABELS,
+  SETPIECE_PHRASE,
   findReserveComplexAt,
   isReservePiece,
   type ReserveComplex,
@@ -24,7 +25,7 @@ function row(ok: boolean, label: string, detail: string): string {
   return `<div class="av-row ${ok ? 'av-ok' : 'av-miss'}"><span>${ok ? '✓' : '○'} ${esc(label)}</span><span>${esc(detail)}</span></div>`;
 }
 
-const SETPIECE_ADVICE = 'Build beside a waterfall, reef or canyon';
+const SETPIECE_ADVICE = `Build beside a ${SETPIECE_PHRASE}`;
 
 /**
  * What the next tier still needs, in plain words ("Add a Wildlife Enclosure to reach Nature Reserve"). Empty at the
@@ -73,7 +74,7 @@ export function reserveInspectorHtml(complex: ReserveComplex): string {
   const found =
     c.setpieces.length > 0
       ? [...new Set(c.setpieces.map((s) => SETPIECE_LABELS[s.kind]))].join(', ')
-      : `No waterfall, reef or canyon within ${RESERVE_SETPIECE_RANGE} tiles`;
+      : `No ${SETPIECE_PHRASE} within ${RESERVE_SETPIECE_RANGE} tiles`;
   const steps = reserveNextSteps(c);
   const hint =
     steps.length > 0

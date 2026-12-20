@@ -13,6 +13,7 @@ import {
   stepCivilizationsTick,
   type AiLeisureBuild,
 } from '../sim/civAi.ts';
+import { ROAD_LINK_MAX_REACH, connectSiteToRoadNetwork } from '../sim/citySystems.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
 import { RESERVE_SETPIECE_RANGE, findReserveComplexAt } from '../sim/natureReserve.ts';
 import { collectWaterfrontComplexes, waterfrontPlacementVeto } from '../sim/waterfront.ts';
@@ -151,6 +152,26 @@ function arenaSignature(w: WorldState): string {
   }
   return parts.join('|');
 }
+
+describe('AI link roads stay inside the guarded box', () => {
+  it('a link road to a capital 20 tiles away runs past the old 18-tile guard, but never past ROAD_LINK_MAX_REACH', () => {
+    const { w, civ } = aiWorld(() => 'land');
+    // no road anywhere: the only way to link the site is the capital fallback, 20 tiles east
+    const site = { x: 6, y: 20 };
+    const before = new Set<Tile>();
+    for (const row of w.tiles) for (const t of row) if (t.structure === 'road') before.add(t);
+    connectSiteToRoadNetwork(w, civ, w.tiles[site.y][site.x]);
+    let far = 0;
+    for (const row of w.tiles) {
+      for (const t of row) {
+        if (t.structure !== 'road' || before.has(t)) continue;
+        far = Math.max(far, Math.abs(t.x - site.x), Math.abs(t.y - site.y));
+      }
+    }
+    expect(far).toBeGreaterThan(AI_LEISURE_CFG.searchRadius + 2); // the old guard box was too small
+    expect(far).toBeLessThanOrEqual(ROAD_LINK_MAX_REACH); // the guard box now covers it
+  });
+});
 
 describe('AI nature reserve beside a waterfall', () => {
   it('a rich civ opens a lodge within range of the waterfall, then grows trails and an enclosure', () => {

@@ -517,8 +517,6 @@ export interface EventsRuntime {
   nextHolidayTick: number;
   /** Last tick a player started each spectacle kind (the per-kind cooldown, sim/spectacles.ts). */
   lastSpectacle?: Partial<Record<CityEventKind, number>>;
-  /** `paceYear` of the last seasonal regatta, so it runs once per year. */
-  lastRegattaYear?: number;
   /** Earliest tick the seasonal regatta looks for berths again (the berth scan is not free). */
   nextBerthCheckTick?: number;
   /** The tile grid whose stale surge loads were swept already (a loaded or restored game has a new grid). */
@@ -605,6 +603,9 @@ export function buildParadeRoute(
     let plazaSteps = isParadePlazaTile(tiles[start.y]?.[start.x], civId) ? 1 : 0;
     const dfs = (dirIdx: number): boolean => {
       if (route.length >= target && (!needPlaza || plazaSteps > 0)) return true;
+      // Steering through a plaza only counts if the plaza falls inside the route's first `maxLen` tiles: past that the
+      // final slice would cut it off again, so back off and try another way (or fall back to a plain route).
+      if (needPlaza && plazaSteps === 0 && route.length >= maxLen) return false;
       if (budget-- <= 0) return false;
       const cur = route[route.length - 1];
       // Straight on first, then the two turns in a seeded order.
@@ -665,14 +666,15 @@ export interface CivicScan {
   museums: Tile[];
 }
 
-export function scanCivic(ctx: WorldContext): CivicScan {
+/** The finished civic buildings (and powered museums) of `civId`, the player's civ unless another host is named. */
+export function scanCivic(ctx: WorldContext, civId: number = ctx.chosenCivId): CivicScan {
   const anchors: Tile[] = [];
   const museums: Tile[] = [];
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = ctx.tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      if (t.ownerCivId !== ctx.chosenCivId || t.buildProgress < 80) continue;
+      if (t.ownerCivId !== civId || t.buildProgress < 80) continue;
       const st = t.structure as string;
       if (st === 'none' || !CIVIC_ANCHORS.has(st)) continue;
       if (!isMultiTilePrimary(t)) continue;
@@ -935,12 +937,14 @@ function newRecord(
   vt: { x: number; y: number; w: number; h: number; structure: StructureType },
   startTick: number,
   attendance: number,
-  fill: number
+  fill: number,
+  /** The host: the player's civ unless a spectacle names another (its gold, chronicle and payout follow it). */
+  civId: number = ctx.chosenCivId
 ): CityEvent {
   return {
     id: eventId(startTick, vt.x, vt.y),
     kind,
-    civId: ctx.chosenCivId,
+    civId,
     x: vt.x,
     y: vt.y,
     w: vt.w,
@@ -1027,7 +1031,8 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
   const icon = EVENT_KIND_INFO[ev.kind].icon;
   if (ev.spectacleOnly) {
     ctx.addChronicle(
-      `${icon} ${ev.title} lit up the sky: ${fmtFans(ev.attendance)} watched.`,
+      // A regatta is a daytime race on the water: only the fireworks and drone shows light up the sky.
+      `${icon} ${ev.title} ${ev.kind === 'regatta' ? 'sailed' : ev.kind === 'parade' ? 'marched through town' : 'lit up the sky'}: ${fmtFans(ev.attendance)} watched.`,
       'good',
       { x: ev.x, y: ev.y }
     );
@@ -1192,7 +1197,8 @@ export function makeParade(
     { x: route[0].x, y: route[0].y, w: 1, h: 1, structure: anchor.structure },
     ctx.totalTicks,
     attendance,
-    clamp(attendance / 8000, 0.05, 1)
+    clamp(attendance / 8000, 0.05, 1),
+    civ.id
   );
   if (customTitle) ev.title = customTitle;
   ev.route = route;
@@ -1245,7 +1251,8 @@ export function makeHarborFireworks(ctx: WorldContext, civ: Civilization, anchor
     { x: anchor.x, y: anchor.y, w, h, structure: anchor.structure === 'none' ? (isWaterfront ? 'dock' : 'town_hall') : anchor.structure },
     ctx.totalTicks,
     attendance,
-    clamp(attendance / 10000, 0.1, 1)
+    clamp(attendance / 10000, 0.1, 1),
+    civ.id
   );
   if (customTitle) {
     ev.title = isWaterfront ? customTitle : customTitle.replace(/\bHarbor Fireworks\b/i, 'Civic Fireworks');
@@ -1289,7 +1296,7 @@ export function makeRegattaEvent(
 ): CityEvent {
   const attendance = Math.max(200, Math.min(6000, Math.round(civ.population * 30)));
   const venue = regattaVenueFor(start.structure);
-  const ev = newRecord(ctx, 'regatta', { x: start.x, y: start.y, w: 1, h: 1, structure: venue }, ctx.totalTicks, attendance, clamp(attendance / 6000, 0.05, 1));
+  const ev = newRecord(ctx, 'regatta', { x: start.x, y: start.y, w: 1, h: 1, structure: venue }, ctx.totalTicks, attendance, clamp(attendance / 6000, 0.05, 1), civ.id);
   ev.id += (SPECTACLE_ID_SALT.regatta ?? 0) * 2 ** 40;
   // (a start with no harbor structure is titled "Harbor regatta on the bay" by `venueTitle`)
   if (customTitle) ev.title = customTitle;
@@ -1312,7 +1319,7 @@ export function makeDroneShowEvent(
   const o = ctx.tiles[anchor.y]?.[anchor.x];
   const { w, h } = o ? getMultiTileSize(o) : { w: 1, h: 1 };
   const attendance = Math.max(300, Math.min(9000, Math.round(civ.population * 45)));
-  const ev = newRecord(ctx, 'drone_show', { x: anchor.x, y: anchor.y, w, h, structure: anchor.venue }, ctx.totalTicks, attendance, clamp(attendance / 9000, 0.05, 1));
+  const ev = newRecord(ctx, 'drone_show', { x: anchor.x, y: anchor.y, w, h, structure: anchor.venue }, ctx.totalTicks, attendance, clamp(attendance / 9000, 0.05, 1), civ.id);
   ev.id += (SPECTACLE_ID_SALT.drone_show ?? 0) * 2 ** 40;
   ev.trigger = trigger;
   if (trigger !== 'player') ev.spectacleOnly = true;

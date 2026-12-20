@@ -12,7 +12,6 @@ import { WorldState } from '../sim/engine.ts';
 import { classifyConstructionTier, type ConstructionTier } from '../sim/construction.ts';
 import type { DistrictArchTheme, StructureType, Tile } from '../types.ts';
 import { COPLANAR_STRICT, coplanarHits } from './helpers/coplanarProbe.ts';
-import { firstNonFiniteIndex, firstNonUnitNormal } from './helpers/vertexChecks.ts';
 import { countDegenerate, findCoplanarOverlaps, maxEmis, OX, OY, resetPatch } from './helpers/render3dProbe.ts';
 
 const LOD_KEYS = ['solid', 'emissive', 'glass', 'metal'] as const;
@@ -144,8 +143,25 @@ function maxWorldY(b: ChunkBatches): number {
 function assertFiniteUnitNormalsAndNonDegenerate(b: ChunkBatches, label: string): void {
   for (const k of LOD_KEYS) {
     const bat = b[k];
-    expect(firstNonFiniteIndex(bat.pos), `${label} ${k} finite pos (first bad coordinate index)`).toBe(-1);
-    expect(firstNonUnitNormal(bat.nor), `${label} ${k} unit normal (first bad normal index)`).toBe(-1);
+    // Plain loops, one assertion each: an expect() per coordinate and per normal cost hundreds of thousands of
+    // assertions across the sweeps and pushed this file past its time limit on CI.
+    const pos = bat.pos;
+    let nonFinite = 0;
+    for (let i = 0; i < pos.length; i++) {
+      if (!Number.isFinite(pos[i])) nonFinite++;
+    }
+    expect(nonFinite, `${label} ${k} non-finite position values`).toBe(0);
+    const nor = bat.nor;
+    let worstNormalError = 0;
+    for (let i = 0; i < nor.length; i += 3) {
+      const err = Math.abs(Math.hypot(nor[i], nor[i + 1], nor[i + 2]) - 1);
+      if (Number.isNaN(err)) {
+        worstNormalError = NaN; // a NaN normal fails the check below
+        break;
+      }
+      if (err > worstNormalError) worstNormalError = err;
+    }
+    expect(worstNormalError, `${label} ${k} unit normal`).toBeLessThan(1e-3);
     expect(countDegenerate(bat), `${label} ${k} zero degenerate tris`).toBe(0);
   }
 }

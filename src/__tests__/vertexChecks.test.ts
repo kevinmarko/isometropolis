@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstBadVertex, firstDegenerateTriangle, firstNonFiniteIndex, firstNonUnitNormal } from './helpers/vertexChecks.ts';
+import { firstBadVertex, firstDegenerateTriangle, firstNonFiniteIndex } from './helpers/vertexChecks.ts';
 
 // The building suites replaced per-vertex `expect()` calls with these helpers, so a helper that quietly
 // passes everything would make those suites vacuous. Each case below is one way a real building goes wrong.
@@ -26,12 +26,6 @@ describe('geometry check helpers used by the building tests', () => {
     expect(firstBadVertex([0, NaN, 0], { minY: -1, maxY: 1 })).toMatch(/not finite/);
   });
 
-  it('firstBadVertex treats belowY as exclusive and the other upper bounds as inclusive', () => {
-    expect(firstBadVertex([0, 2.59, 0], { belowY: 2.6 })).toBeNull();
-    expect(firstBadVertex([0, 2.6, 0], { belowY: 2.6 })).toMatch(/not below 2.6/);
-    expect(firstBadVertex([0, 2.6, 0], { maxY: 2.6 })).toBeNull();
-  });
-
   it('firstNonFiniteIndex returns the first bad coordinate or -1', () => {
     expect(firstNonFiniteIndex([1, 2, 3])).toBe(-1);
     expect(firstNonFiniteIndex([])).toBe(-1);
@@ -48,15 +42,5 @@ describe('geometry check helpers used by the building tests', () => {
     expect(firstDegenerateTriangle([...pinched, ...real])).toMatch(/^triangle 0 /);
     // A NaN corner gives a NaN cross product, which must count as degenerate rather than pass.
     expect(firstDegenerateTriangle([0, 0, 0, 1, 0, 0, 0, NaN, 0])).toMatch(/^triangle 0 /);
-  });
-
-  it('firstNonUnitNormal returns the index of the first normal that is not unit length', () => {
-    expect(firstNonUnitNormal([0, 1, 0, 1, 0, 0, 0, 0, -1])).toBe(-1);
-    expect(firstNonUnitNormal([0, 1, 0, 0, 2, 0])).toBe(1);
-    expect(firstNonUnitNormal([0, 0, 0])).toBe(0);
-    expect(firstNonUnitNormal([0, 1, 0, NaN, 0, 0])).toBe(1);
-    // Within tolerance passes, just outside fails.
-    expect(firstNonUnitNormal([0, 1.0005, 0])).toBe(-1);
-    expect(firstNonUnitNormal([0, 1.002, 0])).toBe(0);
   });
 });

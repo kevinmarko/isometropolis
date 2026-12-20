@@ -380,9 +380,9 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
             const farBats = [b.s, b.e, b.g, b.m, b.s.lodFar!, b.e.lodFar!, b.g.lodFar!, b.m.lodFar!];
 
             let totalVerts = 0;
+            let vertexFailure: string | undefined;
             let maxNearY = 0;
             let maxFarY = 0;
-            let boundsFailure: string | null = null;
             const minX = tx - 0.025;
             const maxX = tx + lotW + 0.025;
             const minZ = ty - 0.025;
@@ -401,25 +401,20 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
               if (degenCount > 0 && litOn) {
                 degenFailures.push(`${entry.name} ${lotW}x${lotH}: ${degenCount} degenerate tris`);
               }
-              // Plain comparisons, one expect() per build below: six expect() calls with an eagerly built message per
-              // vertex made this loop the dominant cost of the file (millions of calls). Same invariants, and a failure
-              // still names the entry, the lot and the first bound that broke.
+              // Plain checks per vertex, one assertion per lot below: an expect() per vertex (six per vertex, each building
+              // its message string) cost millions of assertions per run and pushed this file past its time limit.
               for (let i = 0; i < pos.length; i += 3) {
                 const x = pos[i];
                 const y = pos[i + 1];
                 const z = pos[i + 2];
-                if (boundsFailure === null) {
-                  if (!(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) boundsFailure = `non-finite vertex (${x}, ${y}, ${z})`;
-                  else if (x < minX) boundsFailure = `x ${x} < minX ${minX}`;
-                  else if (x > maxX) boundsFailure = `x ${x} > maxX ${maxX}`;
-                  else if (z < minZ) boundsFailure = `z ${z} < minZ ${minZ}`;
-                  else if (z > maxZ) boundsFailure = `z ${z} > maxZ ${maxZ}`;
-                  else if (y < -1e-5) boundsFailure = `y ${y} < 0`;
+                if (!(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) {
+                  vertexFailure ??= `non-finite vertex (${x}, ${y}, ${z})`;
+                } else if (x < minX || x > maxX || z < minZ || z > maxZ || y < -1e-5) {
+                  vertexFailure ??= `vertex (${x}, ${y}, ${z}) outside lot x ${minX}..${maxX}, z ${minZ}..${maxZ}, y >= 0`;
                 }
                 if (y > maxNearY) maxNearY = y;
               }
             }
-            expect(boundsFailure, `${entry.name} ${lotW}x${lotH} vertices finite and inside the lot`).toBeNull();
             for (const bat of farBats) {
               const pos = bat.pos;
               for (let i = 1; i < pos.length; i += 3) {
@@ -427,6 +422,7 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
               }
             }
 
+            expect(vertexFailure, `${entry.name} ${lotW}x${lotH} finite and inside its lot`).toBeUndefined();
             expect(totalVerts, `${entry.name} ${lotW}x${lotH} emits vertices`).toBeGreaterThan(60);
             expect(totalVerts / 3, `${entry.name} ${lotW}x${lotH} stays within 12k triangle budget`).toBeLessThan(12000);
             expect(maxFarY, `${entry.name} ${lotW}x${lotH} lodFar retains skyline crown`).toBeGreaterThanOrEqual(maxNearY - 0.09);
@@ -465,7 +461,7 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
       expect(overlapFailures, `zero coplanar z-fighting across all ${theme} style buildings`).toEqual([]);
       expect(civ.id).toBeGreaterThanOrEqual(0);
       expect(triCounts.size, `${theme} skyscrapers with distinct triangle counts`).toBe(inThemeBuilders.filter((e) => e.skyscraper).length);
-    }, 420_000);
+    }, 60_000); // ~1-3 s locally since the per-vertex checks became plain loops (was over 420 s); 60 s still catches a hang
   }
 
   it('builds finite, zero-z-fighting geometry and obeys strict lit=0 zero-emissive invariant via chunk pipeline for every theme', () => {
@@ -515,14 +511,15 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
           ctx.batches.glass.vertexCount +
           ctx.batches.metal.vertexCount;
         expect(totalVerts, `${entry.name} (lit=${litOn}) should emit vertices`).toBeGreaterThan(24);
-        let nonFinite = -1;
+        // One assertion per building, not one per coordinate (see the per-theme test above).
+        let nonFinite = 0;
         for (const b of [ctx.batches.solid, ctx.batches.emissive, ctx.batches.glass, ctx.batches.metal]) {
           const pos = b.pos;
-          for (let i = 0; i < pos.length && nonFinite < 0; i++) {
-            if (!Number.isFinite(pos[i])) nonFinite = i;
+          for (let i = 0; i < pos.length; i++) {
+            if (!Number.isFinite(pos[i])) nonFinite++;
           }
         }
-        expect(nonFinite, `${entry.name} (lit=${litOn}) finite pos (first bad coordinate index)`).toBe(-1);
+        expect(nonFinite, `${entry.name} (lit=${litOn}) non-finite position values`).toBe(0);
         if (!litOn) {
           let maxE = 0;
           for (const eb of [ctx.batches.emissive, ctx.batches.glass]) {
@@ -542,5 +539,5 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
         }
       }
     }
-  }, 420_000);
+  }, 60_000); // ~1-3 s locally since the per-vertex checks became plain loops (was over 420 s); 60 s still catches a hang
 });
