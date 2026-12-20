@@ -6,7 +6,7 @@ Plan: `docs/superpowers/plans/2026-12-20-war-economy-terrain-combat-battle-fx.md
 
 ## What the player sees
 
-- **City Hall, under your civ:** a War card. It shows at war or at peace, workers lost to the army (beyond a free garrison), job output %, a weariness bar (0–100) and armory supply %. Up to three plain-language advice lines follow, for example: "Your army takes 40 workers from shops and factories. Disband idle units or build more housing."
+- **Pantheon dialog (top bar "Pantheon"), under your civ:** a War card. It shows at war or at peace, workers lost to the army (beyond a free garrison), job output %, a weariness bar (0–100) and armory supply %. Up to three plain-language advice lines follow, for example: "Your army takes 40 workers from shops and factories. Disband idle units or build more housing." With no advice to give, it says how many mood points weariness is costing, or that the war is not hurting the city.
 - **Happiness:** a "Peace" want appears while weariness costs mood. It can be up to 20 points.
 - **News ticker:**
   - war declared;

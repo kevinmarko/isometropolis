@@ -63,6 +63,21 @@ describe('renderWarEconomyCard', () => {
     expect(html).not.toMatch(/outputMult|armorySupply|lossesThisTick/);
   });
 
+  it('says how much mood weariness costs instead of "not hurting" once it does', () => {
+    const html = renderWarEconomyCard({ weariness: 24, conscripts: 0, outputMult: 1, armorySupply: 1, lossesThisTick: 0 }, true);
+    expect(html).not.toMatch(/not hurting/);
+    expect(html).toMatch(/lowering mood by 5/);
+    const calmHtml = renderWarEconomyCard({ weariness: 1, conscripts: 0, outputMult: 1, armorySupply: 1, lossesThisTick: 0 }, true);
+    expect(calmHtml).toMatch(/not hurting/);
+  });
+
+  it('keeps each stat on one line', () => {
+    const html = renderWarEconomyCard(undefined, true);
+    for (const label of ['At war', 'Workers lost to the army', 'Job output', 'Armory supply']) {
+      expect(html).toMatch(new RegExp(`<span[^>]*white-space:nowrap[^>]*>[^<]*${label}`));
+    }
+  });
+
   it('clamps out-of-range values', () => {
     const html = renderWarEconomyCard({ weariness: 140, conscripts: -3, outputMult: 1.4, armorySupply: 2, lossesThisTick: 0 }, false);
     expect(html).toContain('width:100%');

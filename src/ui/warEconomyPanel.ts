@@ -1,5 +1,6 @@
 import type { Civilization, WarEconomyState } from '../types.ts';
 import { ARMORY_SUPPLY_RADIUS, WEARINESS_MAX, WEARINESS_PEACE_PRESSURE_AT } from '../sim/war/warEconomyConfig.ts';
+import { wearinessHappinessPenalty } from '../sim/war/warWeariness.ts';
 
 /** Job output below this share of normal gets the "your army takes workers" advice. */
 const OUTPUT_ADVICE_BELOW = 0.9;
@@ -65,17 +66,26 @@ export function renderWarEconomyCard(s: WarEconomyState | undefined, atWar: bool
   const supplyPct = Math.round(clamp(st.armorySupply, 0, 1) * 100);
   const wearColor =
     weariness >= WEARINESS_PEACE_PRESSURE_AT ? '#f87171' : weariness >= WEARINESS_PEACE_PRESSURE_AT / 2 ? '#fbbf24' : '#4ade80';
+  const nowrap = 'white-space:nowrap';
   const status = atWar
-    ? '<strong style="color:#f87171">⚔️ At war</strong>'
-    : '<strong style="color:#4ade80">🕊️ At peace</strong>';
+    ? `<span style="${nowrap};color:#f87171;font-weight:700">⚔️ At war</span>`
+    : `<span style="${nowrap};color:#4ade80;font-weight:700">🕊️ At peace</span>`;
   const advice = warEconomyAdvice(st, atWar);
+  const moodCost = wearinessHappinessPenalty(weariness);
   const adviceHtml = advice.length
     ? advice.map((line) => `<div class="insp-k" style="margin-top:2px;">• ${esc(line)}</div>`).join('')
-    : '<div class="insp-k" style="margin-top:2px;">The war effort is not hurting the city.</div>';
+    : moodCost > 0
+      ? `<div class="insp-k" style="margin-top:2px;">War weariness is lowering mood by ${moodCost}. It fades once the war ends.</div>`
+      : '<div class="insp-k" style="margin-top:2px;">The war effort is not hurting the city.</div>';
   return `<div class="war-economy-card" style="margin-top:6px;">
             <div class="advisor-top">
-              <span class="insp-k">War economy · ${status}</span>
-              <span class="insp-k">Workers lost to the army: <strong>${conscripts}</strong> · Job output: <strong>${outputPct}%</strong> · Armory supply: <strong>${supplyPct}%</strong></span>
+              <span class="insp-k">War economy</span>
+              ${status}
+            </div>
+            <div class="insp-k" style="display:flex;flex-wrap:wrap;gap:2px 12px;margin:2px 0 4px;">
+              <span style="${nowrap}">Workers lost to the army: <strong>${conscripts}</strong></span>
+              <span style="${nowrap}">Job output: <strong>${outputPct}%</strong></span>
+              <span style="${nowrap}">Armory supply: <strong>${supplyPct}%</strong></span>
             </div>
             <div class="advisor-top">
               <span class="insp-k">Weariness</span>
