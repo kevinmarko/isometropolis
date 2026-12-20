@@ -65,7 +65,8 @@ import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfac
 import { OVERPASS_INFLUENCE_RADIUS, isOverpassTile, overpassLift } from './roads/overpassGeometry.ts';
 import { EL_RAIL_PROFILE_RADIUS } from './roads/elRailProfile.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
-import { damageBucket } from './buildings/damageTint.ts';
+import { damageBucket, chunkIndexOfTile } from './buildings/damageTint.ts';
+import { ChunkShotHold, pendingBuildingHits } from '../sim/war/hitHold.ts';
 import { STREET_RUN_REACH } from './buildings/kit.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { landfillFillBucket } from './buildings/utilityPlants.ts';
@@ -381,7 +382,24 @@ export function districtSigMap(districts: readonly CityDistrict[] | undefined): 
   return out ?? NO_DISTRICT_SIGS;
 }
 
+/**
+ * Chunks that keep their old picture because a shot is in the air at one of their buildings (`ChunkShotHold`): chunk
+ * index -> the signature they were built with. While a chunk is listed, `computeChunkSignature` reports that signature
+ * instead of reading the tiles, so every "did this chunk change?" check says no and the meshes on screen stay as they
+ * are. The sim has already rewritten the tile (damage, a fire, ruins); only the picture waits for the shell.
+ *
+ * One renderer exists at a time, and it sets this every frame (`stepShotHolds`). Null means nothing is held.
+ */
+let heldChunkSigs: ReadonlyMap<number, number> | null = null;
+export function setHeldChunkSigs(sigs: ReadonlyMap<number, number> | null): void {
+  heldChunkSigs = sigs;
+}
+
 export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, districtSigs?: DistrictSigMap): number {
+  if (heldChunkSigs !== null && heldChunkSigs.size > 0) {
+    const frozen = heldChunkSigs.get(cy * CHUNKS_PER_SIDE + cx);
+    if (frozen !== undefined) return frozen;
+  }
   let h = 7;
   const x0 = cx * CHUNK;
   const x1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK);
@@ -2582,6 +2600,9 @@ export class Renderer3D {
   private readonly urgentChunks = new Set<number>();
   private interactiveCommitPending = false;
   private readonly chunkSigs: number[] = new Array(CHUNKS_PER_SIDE * CHUNKS_PER_SIDE).fill(0);
+  /** Chunks whose buildings have a shot in the air, so their picture waits for it (see `heldChunkSigs`). */
+  private readonly shotHold = new ChunkShotHold();
+  private readonly shotChunks = new Set<number>();
   public lastFrameMs = 0;
   public lastBuildMs = 0;
 
@@ -3024,6 +3045,7 @@ void main() {
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
     this.urgentChunks?.clear();
+    this.shotHold.clear();
     for (let i = 0; i < this.chunks.length; i++) {
       this.chunks[i].sig = 0x7fffffff;
       this.chunks[i].built = false;
@@ -3043,6 +3065,29 @@ void main() {
   }
 
   /**
+   * Keeps a building's picture until the shell that hit it lands. The sim has already rewritten the tile, so without this
+   * the chunk would be rebuilt (darker, burning or in ruins) up to 0.4 s before the shell arrives. A chunk that has a shot in
+   * the air at one of its buildings reports its old signature (`heldChunkSigs`), so nothing rebuilds it; when the shot
+   * lands the chunk goes to the front of the queue. Capped, see `ChunkShotHold`.
+   */
+  private stepShotHolds(state: WorldState, nowSec: number): void {
+    const inAir = pendingBuildingHits(state.effects);
+    if (inAir.size === 0 && this.shotHold.size === 0) {
+      setHeldChunkSigs(null);
+      return;
+    }
+    const chunks = this.shotChunks;
+    chunks.clear();
+    for (const key of inAir) chunks.add(chunkIndexOfTile(key % MAP_SIZE, (key / MAP_SIZE) | 0));
+    const released = this.shotHold.step(chunks, nowSec, (idx) => {
+      const e = this.chunks[idx];
+      return e && e.built ? e.sig : undefined;
+    });
+    setHeldChunkSigs(this.shotHold.sigs);
+    for (const idx of released) this.enqueueChunk(idx, true);
+  }
+
+  /**
    * Rebuilds a chunk even though its tile signature is unchanged (its content depends on something outside the
    * signature halo, e.g. a scenic stream re-traced from an edit in another chunk). The old meshes stay up until
    * the rebuild lands.
@@ -3054,6 +3099,7 @@ void main() {
     const job = this.pendingJob;
     if (job && job.idx === idx && job.stage > 0) job.sig = 0x7fffffff;
     if (!entry.built) return; // unbuilt chunks are queued and built from scratch anyway
+    this.shotHold.release(idx); // a chunk that must be rebuilt anyway does not also wait for a shell
     entry.sig = 0x7fffffff;
     this.chunkSigs[idx] = 0x7fffffff;
     this.enqueueChunk(idx, true);
@@ -3365,6 +3411,7 @@ void main() {
     // Ground rail grading (render/railGrade.ts) moved terrain vertices outside the edited tiles' chunks.
     const gradeDirty = mesh.takeGradeDirtyChunks();
     for (const idx of gradeDirty) this.forceChunkRebuild(idx);
+    this.stepShotHolds(state, now);
 
     const allBuilt = this.chunks.every((c) => c.built);
     let rebuilt = 0;
