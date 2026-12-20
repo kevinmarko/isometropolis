@@ -1798,7 +1798,8 @@ const SCAN_FOE = 0;
 const SCAN_STRUCTURE = 1;
 const SCAN_COAST = 2;
 const SCAN_HAZARD = 3;
-const SCAN_KINDS = 4;
+const SCAN_BLUEPRINT = 4;
+const SCAN_KINDS = 5;
 export const SCAN_HOLD_BASE_S = 0.15;
 const SCAN_SLOTS = 3; // per kind: hold-until time, radius that came up empty, spawn epoch at the miss
 const scanMissByUnit = new WeakMap<UnitAgent, Float64Array>();
@@ -1810,11 +1811,70 @@ export function noteUnitSpawned(): void {
 /** Sim seconds stepped by `stepUnitsRealtime` so far (monotonic; only differences matter). */
 let scanClock = 0;
 
+// Idle builders look for an unfinished blueprint near their capital (SCAN_BLUEPRINT). What ends that miss is not a
+// spawn but a new structure, so its hold has its own epoch: bumped at the start of a step when the world's structure
+// signals moved (`renderDirtyVersion` / `structureDirtyVersion` on every placement or demolition, `totalTicks` on every
+// macro tick, where the AI builds) or the tiles array was replaced. Placing a blueprint therefore wakes held builders
+// on the next frame; a blueprint written straight into a tile with neither signal waits out the hold (<= ~0.24 s).
+let blueprintEpoch = 0;
+let blueprintSignalTiles: Tile[][] | null = null;
+let blueprintSignalDirty: number | undefined;
+let blueprintSignalTicks = -1;
+/**
+ * Per-step, per-civ result of the idle-builder blueprint scan (every builder of a civ scans from the same origin with
+ * the same predicate). Cleared at the start of every `stepUnitsRealtime`; a cached hit is re-checked before use.
+ */
+const blueprintScanByCiv = new Map<number, Tile | null>();
+/** Test hook: how many times the idle-builder blueprint search actually walked the map. */
+let blueprintScanCount = 0;
+export function getBlueprintScanCountForTests(): number {
+  return blueprintScanCount;
+}
+
+function noteBlueprintSignals(ctx: WorldContext): void {
+  const dirty =
+    (ctx as { structureDirtyVersion?: number; renderDirtyVersion?: number }).structureDirtyVersion ??
+    (ctx as { renderDirtyVersion?: number }).renderDirtyVersion;
+  if (ctx.tiles !== blueprintSignalTiles || dirty !== blueprintSignalDirty || ctx.totalTicks !== blueprintSignalTicks) {
+    blueprintSignalTiles = ctx.tiles;
+    blueprintSignalDirty = dirty;
+    blueprintSignalTicks = ctx.totalTicks;
+    blueprintEpoch++;
+  }
+  blueprintScanByCiv.clear();
+}
+
+function isOpenBlueprint(t: Tile, civId: number): boolean {
+  return t.ownerCivId === civId && t.structure !== 'none' && t.buildProgress < 100;
+}
+
+/** Nearest unfinished tile of `civ` within 24 of its capital: one search per civ per step, misses held per builder. */
+function findBuilderBlueprint(ctx: WorldContext, civ: Civilization, u: UnitAgent): Tile | null {
+  return throttledScan(u, SCAN_BLUEPRINT, 24, () => {
+    // Without a capital each builder searches around itself, so there is nothing to share.
+    if (!civ.capital) {
+      blueprintScanCount++;
+      return findNearestTile(ctx.tiles, u.x, u.y, 24, (t) => isOpenBlueprint(t, civ.id));
+    }
+    const cached = blueprintScanByCiv.get(civ.id);
+    // A cached hit can go stale within the step (another builder finished it): search again in that case.
+    if (cached === null || (cached !== undefined && isOpenBlueprint(cached, civ.id))) return cached;
+    blueprintScanCount++;
+    const bp = findNearestTile(ctx.tiles, civ.capital.x, civ.capital.y, 24, (t) => isOpenBlueprint(t, civ.id));
+    blueprintScanByCiv.set(civ.id, bp);
+    return bp;
+  });
+}
+
 function scanHeld(u: UnitAgent, kind: number, radius: number): boolean {
   const rec = scanMissByUnit.get(u);
   if (rec === undefined) return false;
   const i = kind * SCAN_SLOTS;
-  return scanClock < rec[i] && radius <= rec[i + 1] && rec[i + 2] === scanEpoch;
+  return scanClock < rec[i] && radius <= rec[i + 1] && rec[i + 2] === scanEpochFor(kind);
+}
+
+function scanEpochFor(kind: number): number {
+  return kind === SCAN_BLUEPRINT ? blueprintEpoch : scanEpoch;
 }
 
 function noteScanMiss(u: UnitAgent, kind: number, radius: number): void {
@@ -1827,7 +1887,7 @@ function noteScanMiss(u: UnitAgent, kind: number, radius: number): void {
   const i = kind * SCAN_SLOTS;
   rec[i] = scanClock + SCAN_HOLD_BASE_S + (((u.id % 4) + 4) % 4) * 0.03;
   rec[i + 1] = radius;
-  rec[i + 2] = scanEpoch;
+  rec[i + 2] = scanEpochFor(kind);
 }
 
 /** Runs `scan` unless this unit's last identical-or-larger scan came up empty a moment ago. */
@@ -2411,6 +2471,7 @@ function hasWarRelation(relations: Record<number, string>): boolean {
 export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   if (dt <= 0) return;
   scanClock += dt;
+  noteBlueprintSignals(ctx);
 
   // Phase 3: Evaluate real-time Naval Blockades & Logistics Supply Hubs. These, the drawbridges and the aura lookups
   // below read only the structure census (structureCensus.ts), not all MAP_SIZE² tiles every frame.
@@ -2897,13 +2958,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
     if (u.role === 'builder') {
       if (u.state === 'idle') {
-        const bp = findNearestTile(
-          ctx.tiles,
-          civ.capital?.x ?? u.x,
-          civ.capital?.y ?? u.y,
-          24,
-          (t) => t.ownerCivId === civ.id && t.structure !== 'none' && t.buildProgress < 100
-        );
+        const bp = findBuilderBlueprint(ctx, civ, u);
         if (bp) {
           u.tx = bp.x + 0.5;
           u.ty = bp.y + 0.5;
