@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LANDMARK_BUILDERS } from '../render3d/buildings/landmarks.ts';
+import { buildBiomeDomes } from '../render3d/buildings/civicVariants.ts';
 import { Frame, hash01, localSides, type Lot } from '../render3d/buildings/kit.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { isSmokeEmis } from '../render3d/smoke.ts';
@@ -38,6 +39,8 @@ interface Opts {
   scorched?: boolean;
   lod?: boolean;
   seed?: number;
+  /** Draw the era 4+ alternative dome (`buildBiomeDomes`) instead of the stock one. */
+  biome?: boolean;
 }
 
 /** Draw the stock dome on a hand-made 2x2 lot (the dome's real footprint) with the given lighting flags. */
@@ -81,7 +84,8 @@ function drawDome(o: Opts = {}): Batches {
     civCol: rgb('#3b82f6'),
     season: 'Summer',
   };
-  LANDMARK_BUILDERS.botanical_dome(lot);
+  if (o.biome) buildBiomeDomes(lot);
+  else LANDMARK_BUILDERS.botanical_dome(lot);
   return b;
 }
 
@@ -147,5 +151,16 @@ describe('stock botanical_dome emissive follows the dark-lot rule', () => {
     const scorched = drawDome({ lit: 0.7, scorched: true });
     expect(triangles(scorched)).toBeGreaterThan(triangles(lit) * 0.9);
     expect(glowingVertices(scorched)).toBe(0);
+  });
+});
+
+describe('the era 4+ biome dome variant follows the same dark-lot rule', () => {
+  it('a powered biome dome glows, and unpowered, abandoned, damaged or scorched ones do not', () => {
+    for (const rot of ROTS) {
+      expect(maxEmis(drawDome({ rot, lit: 0.7, biome: true })), `lit rot ${rot}`).toBeGreaterThan(0);
+      for (const flags of [{ lit: 0 }, { abandoned: true }, { damaged: true }, { scorched: true }] as Opts[]) {
+        expect(maxEmis(drawDome({ rot, lit: 0.7, biome: true, ...flags })), `rot ${rot} ${JSON.stringify(flags)}`).toBe(0);
+      }
+    }
   });
 });
