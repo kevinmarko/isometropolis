@@ -89,6 +89,13 @@ export function landingProgressAt(fx: TimedShot, t01: number): number {
   return l < 0 ? 0 : l > 1 ? 1 : l;
 }
 
+/** Progress 0..1 through an effect's life (0 = just spawned, 1 = about to expire). */
+export function effectProgress(fx: Pick<VisualEffect, 'timer' | 'maxTimer'>): number {
+  if (fx.maxTimer <= 0) return 1;
+  const t = 1 - fx.timer / fx.maxTimer;
+  return t < 0 ? 0 : t > 1 ? 1 : t;
+}
+
 /** True once the effect has begun. An effect whose timer is still above its `maxTimer` is waiting (see the header). */
 export function hasStarted(fx: Pick<VisualEffect, 'timer' | 'maxTimer'>): boolean {
   return fx.timer <= fx.maxTimer;

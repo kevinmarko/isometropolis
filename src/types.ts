@@ -3065,6 +3065,13 @@ export interface WorldContext {
   tiles: Tile[][];
   civs: Civilization[];
   units: UnitAgent[];
+  /**
+   * Units the sim has already removed because a shot killed them, kept only so the renderers can draw them until that
+   * shot touches down (`stillDying` in sim/war/hitHold.ts). The sim never reads this list back: a casualty is out of
+   * `units` at once, so nothing targets it, it counts for no population and it pays out its rewards when it dies.
+   * Transient, never saved.
+   */
+  dyingUnits?: UnitAgent[];
   weather: WeatherCell[];
   effects: VisualEffect[];
   /** Fires and crimes in progress (sim/incidents.ts). Transient: fires are re-adopted from `tile.onFire` on load. */

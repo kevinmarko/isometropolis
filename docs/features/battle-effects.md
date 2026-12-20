@@ -10,6 +10,7 @@ Plan: `docs/superpowers/plans/2026-12-20-war-economy-terrain-combat-battle-fx.md
 - **Impacts.** A stone, shell or cannonball landing kicks up a puff of dust and a ground ring. A spell ends in a purple flash. A melee hit throws three sparks. A shockwave (a sapper blast, a siege landing) draws a ring on the ground.
 - **Rifle smoke.** Only Age IV rail-rifle troops leave a pale puff of vapour at the muzzle. Earlier armies have no powder, so they have no smoke.
 - **Night glow.** After dark, muzzle flashes and landing shells light a pool of the ground around them. Muzzle flashes last a quarter second. A landing's glow pops up the moment the shot arrives and fades over 0.4 s, so the dust ring is still spreading after the light has gone. Pools that overlap share one brightness budget, so six shells on one spot are as bright as about one and a bit, not a floodlight.
+- **Kills land with the shot.** A unit killed by an arrow, shell or spell stays standing, with its bar at the health it had before the blow, until that shot touches down, and then it is gone. It no longer vanishes while the arrow is still in the air.
 - **Battered buildings.** A building below two thirds health turns browner and darker, and below one third much more so. Repair brings the colour back. A building that is on fire still smokes, as before.
 
 ## How it works
@@ -53,7 +54,7 @@ The sim takes a hit's hit points off the moment a shot is **fired**, and the sho
 
 The fix is display only. A shot at a unit carries what its hit took: `VisualEffect.hit = { unitId, hp }` (type `ShotHit` in `types.ts`). The sim sets it at every ranged site in `sim/units.ts` from what `damageUnit` returns: archer and ranger volleys, mages, siege engines, airships, warships, raiders, and the citadel, sea fort and arcane tower volleys. On the render side:
 
-- `pendingHitHp(effects)` in `battleFxLogic.ts` adds up, per unit, the hits whose shot has not touched down yet. "Touched down" is `flightEnd(fx)` from `shotTiming.ts`, so the bar drops on the same frame `projectileFx` stops drawing the shot and `impactFx` starts its landing.
+- `pendingHitHp(effects)` (in `sim/war/hitHold.ts`, re-exported by `battleFxLogic.ts`) adds up, per unit, the hits whose shot has not touched down yet. "Touched down" is `flightEnd(fx)` from `shotTiming.ts`, so the bar drops on the same frame `projectileFx` stops drawing the shot and `impactFx` starts its landing.
 - `shownHp(hp, maxHp, held)` is the unit's hit points plus what is held back, never above `maxHp`.
 - `drawUnitCombatHud` in `render/sprites.ts` draws `shownHp`, and uses it to decide whether a bar shows at all and where the rank star sits, so a full-health soldier gets its bar the moment the arrow lands.
 
@@ -64,6 +65,24 @@ Things worth knowing before you change it:
 - A melee hit has no flight, so it carries nothing and its bar drops with the spark.
 - The record is the damage dealt, not the change in hit points. Combat units also regenerate 1.4 hp/s, so the two differ by a fraction of a point (`battleEffectsSim.test.ts` rounds for that).
 - If the 160-effect cap drops a shot that is still in the air, its hit shows early. That is the old behaviour, so it only degrades, never breaks.
+
+## A unit killed by a shot stays until the shot lands
+
+The same lead, worse: the sim removes a unit with no hit points left in the same step it fires the lethal shot (`ctx.units = alive` at the end of `stepUnitsRealtime`), so a killed unit vanished up to 0.42 s before the arrow or shell reached it.
+
+The fix keeps the sim exactly as it was and adds a display-only list. `WorldState.dyingUnits` (optional `WorldContext.dyingUnits`, never saved, cleared on load) holds units the sim has already removed:
+
+- In the removal step of `stepUnitsRealtime`, a dead unit joins `dyingUnits` when `stillDying(u, pendingHitHp(effects))` is true: it has no hit points, and the shots still in the air at it would have taken some (`shownHp > 0`). Its `state` is set to `idle` so it does not walk in place while the shot arrives. Each step the list drops units whose shot has landed.
+- It is out of `ctx.units` at once, so nothing targets it, it counts for no population (`recalculatePopAndCap` runs as before), and its pay-out (gold, faith, relic drop, boss bounty) still comes when it dies, not when the shot lands. Combat, XP and balance did not change.
+- A unit a sword blow finished is not dying: with 20 hp, a 10 point arrow in the air and then a 60 point blow, `shownHp` is still below 0, so it goes at once. The unit stays only while the shots in the air are what killed it.
+- The renderers draw `state.units` and then `state.dyingUnits`, asking the same `stillDying` each frame, so a stale entry never shows after touchdown: `render3d/dynamic/pedestrians.ts` for every unit it owns (soldiers, archers, cavalry, mages, siege, warships, monsters, civilians), `render3d/dynamic/transit.ts` for airships and other vehicles, and `render/sprites.ts` for the health bar (`shownHp`, so it shows the health from before the blow).
+
+Things worth knowing before you change it:
+
+- Nothing in the sim reads `dyingUnits` back, which is what keeps this safe. The old idea, keeping the corpse in `ctx.units`, would have meant every scan of `ctx.units` (targeting, pop counts, supply, patrols) learning about a unit that is dead but still there.
+- The end of the hold is the same frame the shot's landing starts, so the body disappears as the dust, sparks or ring appear.
+- The 160-effect cap can drop a shot that is still in the air. Then `stillDying` is false and the unit goes early, which is the old behaviour, so it only degrades.
+- The `minimap`, `followCam` and the other `state.units` readers do not see a dying unit. That is deliberate: it is gone for every purpose except the picture of it falling.
 
 ## Tuning knobs
 
@@ -78,12 +97,11 @@ Things worth knowing before you change it:
 
 ## Tests
 
-`shotTiming` (flight and landing rules), `battleFxLogic` (including `pendingHitHp` and `shownHp`), `projectileFx`, `impactFx`, `battleLight`, `damageTint` (pure maths and batch behaviour), `battleEffectsSim` (what combat spawns and flags, and the hit each ranged shot carries), `warSiegeDamage` (repairs and dirty marks) and the battle section of `perfBudget`.
+`shotTiming` (flight and landing rules), `battleFxLogic` (including `pendingHitHp`, `shownHp` and `stillDying`), `projectileFx`, `impactFx`, `battleLight`, `damageTint` (pure maths and batch behaviour), `battleEffectsSim` (what combat spawns and flags, the hit each ranged shot carries, and a killed unit staying until its shot lands), `dyingUnitsRender` (the people and vehicle layers draw a casualty until touchdown and never a dead unit from `state.units`), `warSiegeDamage` (repairs and dirty marks) and the battle section of `perfBudget`.
 
 ## Still open
 
 - Captures were taken headless (swiftshader), not on a real GPU. Check the look on a real screen.
 - Impacts on a building land at ground level inside its footprint, so the base of a tall building can hide them.
-- A unit killed by a shot still vanishes the moment the shot is fired: the sim removes dead units in the same step (`ctx.units = alive` at the end of `stepUnitsRealtime`), so the arrow lands on an empty spot. The health bar is fixed (see above) but a killing blow has no bar to hold. Keeping the body until the shot lands means keeping a dead unit in `ctx.units` and teaching every renderer and every scan of `ctx.units` about it, so it was left alone.
-- A building hit by a shell has the same lead: it darkens, catches fire or turns to ruins at fire time, because the damage look reads `tile.hp`. Buildings have no health bar, so this was not part of the bar fix.
+- A building hit by a shell has the same lead as a killed unit had: it darkens, catches fire or turns to ruins at fire time, because the damage look reads `tile.hp`. Buildings have no health bar, so this was not part of the bar fix.
 - `CROWD_CAP` and the pool strengths were tuned from headless captures at night only; judge them on a real screen.

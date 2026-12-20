@@ -50,6 +50,7 @@ import { terrainCombatMods } from './war/terrainCombat.ts';
 import { terrainSpeedMult } from './war/terrainMovement.ts';
 import { chokepointScore } from './war/chokepoints.ts';
 import { LANDING_SEC, projectileKindOf } from './war/shotTiming.ts';
+import { pendingHitHp, stillDying } from './war/hitHold.ts';
 import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import { HIGH_GROUND_MAX_DIFF } from './war/terrainCombatConfig.ts';
 // [/feat-war-economy]
@@ -5197,6 +5198,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   for (const u of ctx.units) stepUnit(u);
 
   // 3. Collect Dead Units, Award Boss Bounties & Drop Champion War Relics!
+  // A unit a shot has killed is out of the sim at once (nobody targets it, it counts for no population, it pays out now),
+  // but the shot is still in the air: keep the body in `dyingUnits` for the renderers until that shot touches down, so it
+  // does not vanish before the arrow reaches it. Display only: the sim never reads the list back.
+  const inAir = pendingHitHp(ctx.effects);
+  if (ctx.dyingUnits && ctx.dyingUnits.length > 0) {
+    ctx.dyingUnits = ctx.dyingUnits.filter((d) => stillDying(d, inAir));
+  }
   const alive: UnitAgent[] = [];
   let diedCount = 0;
   for (const u of ctx.units) {
@@ -5204,6 +5212,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       alive.push(u);
     } else {
       diedCount++;
+      if (stillDying(u, inAir)) {
+        u.state = 'idle'; // it stands where it fell hit, it does not keep walking in place while the shot arrives
+        (ctx.dyingUnits ??= []).push(u);
+      }
       if (isMythicBoss(u.role)) {
         const isKraken = u.role === 'kraken';
         const bossTitle =

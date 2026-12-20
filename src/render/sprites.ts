@@ -37,7 +37,7 @@ import { WorldState } from '../sim/engine.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
-import { drawnBy3D, flightEnd, flightProgressAt, hasStarted, pendingHitHp, shownHp } from '../render3d/fx/battleFxLogic.ts';
+import { drawnBy3D, flightEnd, flightProgressAt, hasStarted, pendingHitHp, shownHp, stillDying } from '../render3d/fx/battleFxLogic.ts';
 import {
   CameraRotation,
   CameraState,
@@ -1675,8 +1675,7 @@ export function renderWorld(
 
   // Bucket active units by rotated isometric diagonal sum for clean occlusion behind tall structures
   const unitBuckets = new Map<number, UnitAgent[]>();
-  for (const u of state.units) {
-    if (u.hp <= 0) continue;
+  const bucketUnit = (u: UnitAgent): void => {
     const { rx: urx, ry: ury } = rotateGridCoord(Math.round(u.x - 0.5), Math.round(u.y - 0.5), activeRenderRot);
     const sum = clamp(urx + ury, 0, 2 * (MAP_SIZE - 1));
     let arr = unitBuckets.get(sum);
@@ -1685,6 +1684,13 @@ export function renderWorld(
       unitBuckets.set(sum, arr);
     }
     arr.push(u);
+  };
+  for (const u of state.units) {
+    if (u.hp > 0) bucketUnit(u);
+  }
+  // Casualties of a shot that has not landed keep their bar until it does (sim/war/hitHold.ts)
+  for (const u of state.dyingUnits) {
+    if (stillDying(u, heldHits)) bucketUnit(u);
   }
 
   // Viewport-Culled Painter's Diagonal Loop in Rotated View Space
