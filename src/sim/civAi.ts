@@ -1219,11 +1219,15 @@ export function isArchetypeValidForZoneTier(
     }
     if (st === 'business_park' || st === 'logistics_hub' || st === 'workshop' || st === 'furniture_mill' || st === 'food_plant') return true;
   }
-  if (spec === 'forestry' && tier <= 2) {
+  // Mirrors the picker above, tile for tile: a coal seam is never given a lumber camp, and only a real deposit is given a
+  // mine. Off a deposit the ordinary pool below applies; a mine already standing there stays valid (built mines are
+  // grandfathered, so the upgrade scan never tears one down for the new rule).
+  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && isCoalSeam(t))) {
     return tier === 1 ? st === 'lumber_camp' : st === 'furniture_mill' || st === 'workshop' || (era >= 2 && st === 'logistics_hub');
   }
   if (spec === 'mining' && tier <= 2) {
-    return st === 'mine';
+    if (hasStoneDeposit(t)) return st === 'mine';
+    if (st === 'mine') return true;
   }
   if (spec === 'agri_food' && tier <= 2) {
     return tier === 1 ? st === 'farm' : st === 'granary' || st === 'food_plant' || st === 'brewery' || (era >= 2 && st === 'logistics_hub');

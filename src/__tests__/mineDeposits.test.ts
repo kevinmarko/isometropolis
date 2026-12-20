@@ -6,7 +6,7 @@
  * Small hand-made arenas on a `living_pantheon` world; no whole games.
  */
 import { describe, expect, it } from 'vitest';
-import { findBuildSiteForCiv, pickArchetypeForZone } from '../sim/civAi.ts';
+import { findBuildSiteForCiv, isArchetypeValidForZoneTier, pickArchetypeForZone } from '../sim/civAi.ts';
 import { WorldState } from '../sim/engine.ts';
 import { createWorldMap } from '../sim/mapGen.ts';
 import { MAP_PRESET_ORDER } from '../sim/mapPresetInfo.ts';
@@ -294,6 +294,81 @@ describe('the computer civs follow the same rule', () => {
       expect(pick(hill, tier)).not.toBe('mine');
       expect(['mine', 'lumber_camp']).not.toContain(pick(seam, tier));
     }
+  });
+});
+
+describe('zone growth: what the picker builds is always accepted by the validity check', () => {
+  // `isArchetypeValidForZoneTier` decides whether a standing building still belongs on its lot; if the picker ever
+  // returns something it rejects, the upgrade scan would tear the building down and re-pick it, over and over.
+  const KINDS: Array<{ name: string; prep: (t: Tile) => Tile }> = [
+    { name: 'stone node', prep: stoneNode },
+    { name: 'gold ore node', prep: goldNode },
+    { name: 'bare hill', prep: bareHill },
+    { name: 'scorched rock', prep: (t) => set(t, { terrain: 'scorched', elevation: 1 }) },
+    { name: 'coal seam on a hill', prep: (t) => coalSeam(t, 'hill') },
+    { name: 'coal seam on bare grass', prep: (t) => set(t, { terrain: 'grass', resourceNode: 'coal', resourceAmount: 100 }) },
+    { name: 'coal seam under forest', prep: (t) => coalSeam(t, 'forest') },
+    { name: 'plain grass', prep: (t) => t },
+    { name: 'forest', prep: (t) => set(t, { terrain: 'forest' }) },
+  ];
+  const ROLLS = [0.02, 0.2, 0.4, 0.6, 0.8, 0.98];
+
+  for (const spec of ['mining', 'forestry', 'general'] as const) {
+    it(`${spec} district: every pick, on every kind of ground, at tiers 1 and 2 and in both eras, is valid for its lot`, () => {
+      const { w, civ } = aiArena();
+      const d = w.createDistrict(civ.id, 'Agreement Row');
+      d.specialization = spec;
+      const problems: string[] = [];
+      let n = 0;
+      for (const era of [1, 2] as const) {
+        civ.era = era;
+        for (const tier of [1, 2] as const) {
+          KINDS.forEach((kind, i) => {
+            const t = kind.prep(w.tiles[40][36 + i * 2]);
+            t.districtId = spec === 'general' ? null : d.id;
+            for (const roll of ROLLS) {
+              const picked = pickArchetypeForZone(w, t, 'industrial', tier, undefined, undefined, () => roll);
+              n++;
+              if (!isArchetypeValidForZoneTier(w, t, picked, 'industrial', tier)) {
+                problems.push(`${spec}/era ${era}/tier ${tier}/${kind.name}/roll ${roll}: picked ${picked}, judged invalid`);
+              }
+            }
+          });
+        }
+      }
+      expect(n).toBe(2 * 2 * KINDS.length * ROLLS.length);
+      expect(problems.slice(0, 5)).toEqual([]);
+    });
+  }
+
+  it('a mine already standing on a bare hill in a mining district stays valid, at tiers 1 and 2', () => {
+    const { w, civ } = aiArena();
+    const d = w.createDistrict(civ.id, 'Old Quarry Row');
+    d.specialization = 'mining';
+    const hill = bareHill(w.tiles[40][40]);
+    hill.districtId = d.id;
+    for (const tier of [1, 2] as const) expect(isArchetypeValidForZoneTier(w, hill, 'mine', 'industrial', tier)).toBe(true);
+    // on a real deposit the district still wants nothing but its mine
+    const stone = stoneNode(w.tiles[40][42]);
+    stone.districtId = d.id;
+    for (const tier of [1, 2] as const) {
+      expect(isArchetypeValidForZoneTier(w, stone, 'mine', 'industrial', tier)).toBe(true);
+      expect(isArchetypeValidForZoneTier(w, stone, 'workshop', 'industrial', tier)).toBe(false);
+    }
+  });
+
+  it('a forestry district never counts a lumber camp as the right thing for a coal seam at tier 1', () => {
+    const { w, civ } = aiArena();
+    const d = w.createDistrict(civ.id, 'Timber Row');
+    d.specialization = 'forestry';
+    const seam = coalSeam(w.tiles[40][40], 'forest');
+    seam.districtId = d.id;
+    const open = set(w.tiles[40][42], { terrain: 'forest' });
+    open.districtId = d.id;
+    expect(isArchetypeValidForZoneTier(w, open, 'lumber_camp', 'industrial', 1)).toBe(true);
+    expect(isArchetypeValidForZoneTier(w, open, 'workshop', 'industrial', 1)).toBe(false);
+    // a seam is not a forestry lot at tier 1: the ordinary tier-1 pool applies to it
+    expect(isArchetypeValidForZoneTier(w, seam, 'workshop', 'industrial', 1)).toBe(true);
   });
 });
 
