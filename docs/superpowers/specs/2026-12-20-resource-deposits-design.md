@@ -166,10 +166,46 @@ node the decree still builds a Lumber Mill, so the player is never stuck. Existi
 - Save: round-trip of the new node kind, structure and civ field; an old save loads with coal undefined.
 - Count updates for tests that enumerate structure types.
 
-## Phase 2: oil (outline; addendum before building)
-Oil deposits on lowland, an oil derrick, a refinery, an oil use (the user does not want refuelling chores, so power plants must not need fuel; decide the use in the addendum), a coal and oil 3D deposit overlay
-(the 3D view draws no deposits today; the 2D overlay would be replaced in 3D, not stacked), own 3D looks for the coal mine
-and derrick. Whether oil gets its own stockpile is decided in the addendum.
+## Phase 2: oil (addendum, approved choice: "Sell + Refinery premium")
+**Why:** the player wants oil as a second deposit to find and develop, like coal, with no refuelling chores. Power plants
+and vehicles must never run dry or need oil to keep working.
+
+**Approaches considered.** (1) Sell oil for gold only: smallest, but a refinery would have no reason to exist.
+(2) **Sell + Refinery premium (chosen by the user):** derrick pumps oil, a quarter of the stock sells each tick, a
+Refinery turns stock into fuel that sells for about double, and Gas Turbine plants burn oil before Gold so oil only ever
+lowers their cost. (3) Oil feeds industry with an output boost: more systems touched, and a buff the player cannot see.
+
+**Rules (user choice in bold, everything else is the builder's call, marked as such):**
+- **Oil seams** are a new `ResourceNode` `'oil'` on lowland land tiles, placed by a `hash2D` pass after the tile loop,
+  after `placeCoalSeams`, never from `rng()` (same rule as coal; map generation for existing seeds stays byte-for-byte
+  the same apart from added deposits). Every capital gets one oil field within reach, like the coal guarantee.
+  (Builder's call: a field is 150 to 300 tons; fewer, bigger fields than coal.)
+- **Oil Derrick** (new structure `oil_derrick`, appended last in `PACKED_STRUCTURES`, never reordered; `'oil'` appended
+  at the next free `PACKED_RESOURCES` index): stands only on an oil field, keeps the field, pumps it down (builder's
+  call: 3.0 tons a tick) until dry, then idles ("Field exhausted"). Stock goes to `civ.oil` (`undefined` = legacy save:
+  no chip, no button, no sales). Villagers never harvest oil; AI civs never build derricks; a captured derrick must not
+  pay an AI (the Phase 1 follow-up gate applies).
+- **Selling:** a quarter of the oil stock sells each tick at a low price (builder's call: 0.3 gold a ton), mirroring
+  `coalSale` with its own pure function, named constants and preview field.
+- **Refinery** (new structure `refinery`, appended last in `PACKED_STRUCTURES`): an industrial building, Age III or
+  later (builder's call), needs no deposit. While a finished Refinery exists, the oil sale price becomes the refined price
+  (about double: builder's call, 0.6). A second refinery adds nothing (no stacking, no chores). Never required for
+  anything else to work.
+- **Gas Turbine plants burn oil before Gold:** the fuel bill that `power.ts` charges in gold (`gasFuelGold`) is first
+  paid from `civ.oil` at the same gold value per ton as the sale price, then the rest in gold as today. It can only lower
+  the player's gold cost. It never adds a way to lose power, and a civ with zero oil behaves exactly as before.
+- **UI:** an Oil chip next to Coal (hidden in legacy saves), tile inspector lines ("Oil field (N)", "Field exhausted"),
+  the gold rate includes the oil sale, plain refusals ("An oil derrick needs an oil field: open the Ore/Wood overlay to
+  find one"), and the Stone & Ore Mine / Coal Mine refusals protect oil fields the same way they protect coal seams.
+- **3D:** oil fields are drawn on the Ore/Wood overlay in 3D (dark, slightly blue-black, distinct from coal's charcoal)
+  and on the minimap. Own 3D looks for the Oil Derrick (derrick tower and pump) and the Refinery (tanks and flare stack).
+  Builder's call on the Coal Mine's own 3D look: separate task, only if it fits the perf budget; keep the vertex-colour
+  merged-batch approach and respect the LOD ranges.
+- **Out of scope:** oil in the supply chain or freight, oil spills or fire hazards, AI use of oil, power fuel chores,
+  and music.
+- **Tests:** generation (guarantee on all presets), save round-trip and legacy load, derrick drain and exhaustion,
+  sale and refinery premium, the gas turbine paying from oil first and never worse than before, UI helpers, count
+  updates in the tests that enumerate structure types.
 
 ## Phase 3: fishing and hunting (outline; addendum before building)
 - **Fish:** a `'fish'` node on shallow water tiles; `resourceAmount` is the stock, tracked only for fished tiles
