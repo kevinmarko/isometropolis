@@ -1,6 +1,8 @@
 /**
  * The Problems tab's DOM writer. Everything it shows is built by `problemsView.ts`; this only diffs the strings, writes
  * them when they changed, and remembers which "Why" explanations the player has open so a refresh does not close them.
+ * The list and the minimap pins are not rewritten while the pointer or keyboard focus is inside them (a rewrite would
+ * swallow a click and drop focus); the newest HTML waits and is written when the pointer or focus leaves.
  * Every element is optional and may be a bare stub (tests build the HUD against one), so each use is guarded.
  */
 import type { ProblemGroups } from './problemsModel.ts';
@@ -13,14 +15,70 @@ export interface ProblemsPanelEls {
   pins: HTMLElement | null;
 }
 
+/** One container whose innerHTML is held back while the player is using it. */
+class DeferredHtml {
+  /** What is actually in the DOM. */
+  private shown: string | null = null;
+  private pending: string | null = null;
+  private hovered = false;
+  private focused = false;
+  private readonly canDefer: boolean;
+
+  constructor(private readonly el: HTMLElement | null) {
+    this.canDefer = typeof el?.addEventListener === 'function';
+    if (!el || !this.canDefer) return;
+    el.addEventListener('pointerenter', () => {
+      this.hovered = true;
+    });
+    el.addEventListener('pointerleave', () => {
+      this.hovered = false;
+      this.flush();
+    });
+    el.addEventListener('focusin', () => {
+      this.focused = true;
+    });
+    el.addEventListener('focusout', (e: Event) => {
+      const next = (e as FocusEvent).relatedTarget as Node | null;
+      if (next && el.contains?.(next)) return; // focus moved to another control in the same container
+      this.focused = false;
+      this.flush();
+    });
+  }
+
+  write(html: string): void {
+    if (!this.el) return;
+    if (html === this.shown) {
+      this.pending = null; // what the player sees is already current
+      return;
+    }
+    if (this.canDefer && (this.hovered || this.focused)) {
+      this.pending = html;
+      return;
+    }
+    this.commit(html);
+  }
+
+  private flush(): void {
+    if (this.pending !== null && !this.hovered && !this.focused) this.commit(this.pending);
+  }
+
+  private commit(html: string): void {
+    this.pending = null;
+    this.shown = html;
+    if (this.el) this.el.innerHTML = html;
+  }
+}
+
 export class ProblemsPanel {
   private readonly openWhy = new Set<string>();
-  private lastList: string | null = null;
-  private lastPins: string | null = null;
+  private readonly list: DeferredHtml;
+  private readonly pins: DeferredHtml;
   private lastBadge: string | null = null;
   private lastEmpty: boolean | null = null;
 
   constructor(private readonly els: ProblemsPanelEls) {
+    this.list = new DeferredHtml(els.list);
+    this.pins = new DeferredHtml(els.pins);
     // `toggle` does not bubble, so listen in the capture phase on the list.
     els.list?.addEventListener?.(
       'toggle',
@@ -36,21 +94,12 @@ export class ProblemsPanel {
   }
 
   render(g: ProblemGroups, mapSize: number): void {
-    const { list, badge, empty, pins } = this.els;
-    if (list) {
-      const html = renderProblemsHtml(g, this.openWhy);
-      if (html !== this.lastList) {
-        this.lastList = html;
-        list.innerHTML = html;
-      }
-    }
-    if (pins) {
-      const html = renderPinsHtml([...g.urgent, ...g.soon, ...g.rebuild], mapSize);
-      if (html !== this.lastPins) {
-        this.lastPins = html;
-        pins.innerHTML = html;
-      }
-    }
+    const { badge, empty } = this.els;
+    const rows = [...g.urgent, ...g.soon, ...g.grow, ...g.rebuild];
+    const live = new Set(rows.map((r) => r.id));
+    for (const id of [...this.openWhy]) if (!live.has(id)) this.openWhy.delete(id);
+    if (this.els.list) this.list.write(renderProblemsHtml(g, this.openWhy));
+    if (this.els.pins) this.pins.write(renderPinsHtml([...g.urgent, ...g.soon, ...g.rebuild], mapSize));
     if (badge) {
       const { text, tone } = renderProblemsBadge(g);
       const key = `${text}|${tone}`;

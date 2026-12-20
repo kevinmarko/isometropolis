@@ -143,6 +143,14 @@ export function createRuinLotCache(refreshEveryTicks = 10): {
   };
 }
 
+/** Drop emoji (and their joiners, variation selectors, flags and keycap marks) from advisor text; the UI uses SVG icons. */
+export function stripEmoji(s: string): string {
+  return s
+    .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u200D\uFE0F\u20E3]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function severityOf(priority: BuildRecommendation['priority']): ProblemSeverity {
   return priority === 'critical' ? 'urgent' : priority === 'high' ? 'soon' : 'grow';
 }
@@ -161,9 +169,9 @@ export function buildProblemGroups(i: {
     const entry: ProblemEntry = {
       id: rec.id,
       severity,
-      title: rec.headline,
+      title: stripEmoji(rec.headline),
       cause: rec.detail,
-      fixLabel: rec.buttonLabel,
+      fixLabel: stripEmoji(rec.buttonLabel),
       costText: formatToolCost(TOOL_DEFS[rec.toolId], i.infiniteMana),
       toolId: rec.toolId,
     };

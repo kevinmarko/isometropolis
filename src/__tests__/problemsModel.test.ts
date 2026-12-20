@@ -10,6 +10,7 @@ import {
   formatToolCost,
   outlineKeys,
   ringTileKeys,
+  stripEmoji,
   weakestServiceGap,
 } from '../ui/problemsModel.ts';
 import type { ProblemEntry, ProblemGroups } from '../ui/problemsModel.ts';
@@ -364,5 +365,27 @@ describe('problems model: weakest service gap', () => {
   it('is undefined for "all" when no row is a service gap', () => {
     const g = groupsOf([rec('commerce', 'opportunity'), rec('roads', 'critical')]);
     expect(weakestServiceGap(g, 'all')).toBeUndefined();
+  });
+});
+
+describe('stripEmoji', () => {
+  it('removes pictographs and joiners and tidies the spacing', () => {
+    expect(stripEmoji('🌾 Build Farm')).toBe('Build Farm');
+    expect(stripEmoji('🏭 Add Jobs')).toBe('Add Jobs');
+    expect(stripEmoji('Fire 🚒 Station')).toBe('Fire Station');
+    expect(stripEmoji('👨‍👩‍👧 Families')).toBe('Families');
+    expect(stripEmoji('⚠️ Power')).toBe('Power');
+    expect(stripEmoji('🇬🇧 Flag 1️⃣ Key')).toBe('Flag 1 Key');
+  });
+
+  it('leaves digits, punctuation, # and * alone', () => {
+    expect(stripEmoji('Gold 13,302 (+5.1/t)')).toBe('Gold 13,302 (+5.1/t)');
+    expect(stripEmoji('#1 * Tight Food (-81.2/t)')).toBe('#1 * Tight Food (-81.2/t)');
+  });
+
+  it('gives rows with no emoji in the title or fix label', () => {
+    const g = groupsOf([rec('food', 'critical', { headline: '🌾 Tight Food (-81.2/t)', buttonLabel: '🌾 Build Farm' })]);
+    expect(g.urgent[0].title).toBe('Tight Food (-81.2/t)');
+    expect(g.urgent[0].fixLabel).toBe('Build Farm');
   });
 });

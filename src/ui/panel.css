@@ -121,6 +121,12 @@
   cursor: pointer;
 }
 
+.problem-pin::before {
+  content: '';
+  position: absolute;
+  inset: -6px; /* invisible, larger hit area for the 12px dot */
+}
+
 .problem-pin[data-severity='urgent'] {
   background: var(--pn-urgent);
 }
