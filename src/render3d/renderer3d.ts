@@ -3759,7 +3759,6 @@ void main() {
         nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
         yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
         snowyWinter: opts.seasonOverride || typeof state.getSnowyWinter !== 'function' ? true : state.getSnowyWinter(),
-        climate: state.climate,
       },
       this.grade?.uniforms
     );
