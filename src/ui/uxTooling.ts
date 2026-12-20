@@ -15,6 +15,7 @@ import { DIAG_CSS, renderTrafficDiagnosis } from './trafficDiagnosisView.ts';
 import type { DataOverlayFlags, UxOverlayId } from '../render3d/overlays3d.ts';
 import { transitLegendColor } from '../render3d/transitOverlay3d.ts';
 import type { TourStep } from './tour.ts';
+import { syncTourMenus, type TourMenuLike } from './tourMenus.ts';
 
 export const DAY_SPEED_KEY = 'isometropolis_day_speed_v1';
 export const DAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8] as const;
@@ -78,6 +79,8 @@ export interface UxDeps {
   onTourBack(): void;
   onTourSkip(): void;
   onCardClose(): void;
+  /** The tour is about to highlight this element: bring forward whatever tab or pane hides it. */
+  onRevealAnchor?(el: Element): void;
   onLotDesign?(action: 'reroll' | 'pick' | 'reset', x: number, y: number): void;
 }
 
@@ -123,8 +126,11 @@ export class UxHud {
   private lastSynced = -1;
   public readonly flags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false, transit: false };
   private anchored: Element[] = [];
+  /** Top-bar menus the tour opened to show an anchor; closed again when the step changes or the tour ends. */
+  private tourMenus: TourMenuLike[] = [];
   private readonly toggleBtns = new Map<UxOverlayId, HTMLButtonElement>();
   private lensEl: HTMLElement | null = null;
+  private lensSlotEl: HTMLElement | null = null;
   /** True while World Overlays is on its Traffic view (the heatmap is shown, so the trip chips are too). */
   private trafficShown = false;
   private diagBody: HTMLElement | null = null;
@@ -188,14 +194,18 @@ export class UxHud {
     }
 
     // ---- World Overlays extras. The old "3D Data Overlays" card (traffic / land value / pollution toggles) is gone: the
-    // World Overlays buttons are how those are read now. Two things only that card offered stay reachable, so they sit
-    // at the bottom of the World Overlays card: the Transit lines toggle and Replay tour.
+    // World Overlays buttons are how those are read now. Two things only that card offered stay reachable: the Transit
+    // lines toggle and Replay tour. They go in the Layers tab's `#layers-extras` slot; without it (an older page), at the
+    // bottom of the card that holds the overlay buttons.
+    const extrasSlot = doc.getElementById('layers-extras');
+    const lensSlot = doc.getElementById('traffic-lens-slot');
     const ovCard = doc.getElementById('overlay-toolbar')?.closest('.panel-card');
     const extras = doc.createElement('div');
     extras.id = 'ux-ov-extras';
     extras.innerHTML = `<div class="ux-ov-row"><div class="overlay-grid" style="grid-template-columns:1fr"><button type="button" data-ux-overlay="transit" aria-pressed="false" title="Every bus, tour bus, tram, rail, metro and ferry line in its own colour, with its stops">Transit lines</button></div><div class="ux-ov-grad" style="background:${gradientCss(transitLegendColor)}"></div></div>
       <button type="button" class="secondary-btn ux-tour-replay" id="ux-tour-replay" title="Replay the guided tour">Replay tour</button>`;
-    if (ovCard) ovCard.appendChild(extras);
+    if (extrasSlot) extrasSlot.appendChild(extras);
+    else if (ovCard) ovCard.appendChild(extras);
     else doc.querySelector('.side-panel, aside')?.appendChild(extras);
     extras.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-overlay]');
@@ -208,8 +218,8 @@ export class UxHud {
     });
     extras.querySelectorAll<HTMLButtonElement>('button[data-ux-overlay]').forEach((b) => this.toggleBtns.set(b.dataset.uxOverlay as UxOverlayId, b));
 
-    // ---- traffic card (under World Overlays): which trips the Traffic overlay shows, plus the diagnosis of hard spots,
-    // who is stuck in them and what to build
+    // ---- traffic card (in the Layers tab's `#traffic-lens-slot`, else under World Overlays): which trips the Traffic
+    // overlay shows, plus the diagnosis of hard spots, who is stuck in them and what to build
     const diag = doc.createElement('section');
     diag.className = 'panel-card';
     diag.id = 'ux-traffic-diag';
@@ -226,9 +236,11 @@ export class UxHud {
         <label class="ux-lens-peak" title="Show the chosen trips at their own busiest hour, whatever the time of day is now"><input type="checkbox" id="ux-lens-peak"> at their peak hour</label>
       </div>
       <details><summary class="panel-heading" style="cursor:pointer">Traffic Diagnosis</summary><div id="ux-traffic-diag-body" class="insp-k">Open to see where traffic hurts and why.</div></details>`;
-    if (ovCard) ovCard.insertAdjacentElement('afterend', diag);
+    if (lensSlot) lensSlot.appendChild(diag);
+    else if (ovCard) ovCard.insertAdjacentElement('afterend', diag);
     else extras.insertAdjacentElement('afterend', diag);
     this.lensEl = diag.querySelector('#ux-traffic-lens');
+    this.lensSlotEl = lensSlot;
     this.diagBody = diag.querySelector('#ux-traffic-diag-body');
     this.diagDetails = diag.querySelector('details');
     this.diagDetails!.addEventListener('toggle', () => {
@@ -347,6 +359,9 @@ export class UxHud {
     if (this.lensEl) {
       const hide = !(this.flags.traffic || this.trafficShown);
       if (this.lensEl.hidden !== hide) this.lensEl.hidden = hide;
+      // The Layers tab's slot is hidden unless the Traffic layer is picked; the tour (and Traffic Diagnosis) can turn
+      // the heatmap on without that, so the slot follows the heatmap flag too.
+      if (this.lensSlotEl && this.lensSlotEl.hidden !== hide) this.lensSlotEl.hidden = hide;
     }
     if (!this.diagBody || !this.diagDetails?.open || !this.deps.getTrafficDiagnosis) return;
     if (nowMs - this.lastDiagMs < 1000) return;
@@ -410,12 +425,13 @@ export class UxHud {
     this.tour.hidden = false;
     for (const el of this.anchored) el.classList.remove('ux-tour-anchor');
     this.anchored = [];
-    if (step.anchor) {
-      const el = document.querySelector(step.anchor);
-      if (el) {
-        el.classList.add('ux-tour-anchor');
-        this.anchored.push(el);
-      }
+    const el = step.anchor ? document.querySelector(step.anchor) : null;
+    // An anchor inside a closed City / World / View menu would be invisible: open that menu for this step.
+    this.tourMenus = syncTourMenus(this.tourMenus, el);
+    if (el) {
+      this.deps.onRevealAnchor?.(el);
+      el.classList.add('ux-tour-anchor');
+      this.anchored.push(el);
     }
     this.tour.querySelector<HTMLButtonElement>('[data-tour="next"]')?.focus({ preventScroll: true });
   }
@@ -424,6 +440,7 @@ export class UxHud {
     this.tour.hidden = true;
     for (const el of this.anchored) el.classList.remove('ux-tour-anchor');
     this.anchored = [];
+    this.tourMenus = syncTourMenus(this.tourMenus, null);
   }
 
   public get tourVisible(): boolean {
