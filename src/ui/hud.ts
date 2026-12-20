@@ -107,7 +107,7 @@ import {
 } from '../sim/smartTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible } from '../sim/mineSites.ts';
-import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate } from './coalDisplay.ts';
+import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate, goldLedgerHtml } from './coalDisplay.ts';
 import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
@@ -1641,6 +1641,7 @@ export class HudView {
     this.coalChip.title = coalView.title;
     this.coalLabel.textContent = coalView.value;
     this.coalRateLabel.textContent = formatChipRate(coalView.netPerTick);
+    this.coalRateLabel.dataset.deficit = String(coalView.deficit);
     this.goldLabel.textContent = Math.floor(chosen.gold).toLocaleString();
     // goldPerTick leaves the coal sale out, so add it: a mining city's rate must match what it really gains.
     this.goldRateLabel.textContent = formatChipRate(displayedGoldRate(econ));
@@ -2121,8 +2122,7 @@ export class HudView {
         <span>Food <strong>${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}</strong></span>
         <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
         <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
-        <span>Gold <strong>+${displayedGoldRate(econ).toFixed(1)}</strong></span>
-        ${econ.coalSalesGoldPerTick > 0 ? `<span>Coal sale <strong>+${econ.coalSalesGoldPerTick.toFixed(1)}</strong></span>` : ''}
+        ${goldLedgerHtml(econ)}
         <span>Tax <strong>+${econ.taxGoldPerTick.toFixed(1)}</strong></span>
         <span>Lore <strong>+${econ.lorePerTick.toFixed(1)}</strong></span>
         <span>Faith <strong>+${econ.faithPerTick.toFixed(1)}</strong></span>
@@ -3148,6 +3148,8 @@ export class HudView {
     const coalSeamText = coalInspectorText(tile);
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
+      // First in the list for a bare seam and for a Coal Mine alike, so the player always finds it in the same place.
+      coalSeamText ? row('Resources', esc(coalSeamText)) : '',
       worldArchRow,
       designActionsRow,
       campusInspectorRow,
@@ -3167,7 +3169,6 @@ export class HudView {
       isBuilt
         ? row('Build / HP', `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`)
         : '',
-      coalSeamText ? row('Resources', esc(coalSeamText)) : '',
       row('Status', esc(hazard)),
       isBuilt ? row('Services', esc(serviceSummary)) : '',
     ].join('');

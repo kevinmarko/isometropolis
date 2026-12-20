@@ -9,6 +9,7 @@ import type { EconomyBreakdown } from '../sim/civAi.ts';
 import { COAL_PRICE_GOLD, COAL_SALE_FRACTION, coalSale } from '../sim/constants.ts';
 import { isCoalMineToolVisible } from '../sim/mineSites.ts';
 import type { Civilization, Tile } from '../types.ts';
+import { formatChipRate } from './rateText.ts';
 
 type CoalCiv = Pick<Civilization, 'coal'>;
 type CoalEconomy = Pick<EconomyBreakdown, 'coalPerTick' | 'coalSalesGoldPerTick'>;
@@ -21,6 +22,8 @@ export interface CoalChipView {
   value: string;
   /** Tons the stockpile changes by each tick: what the mines dig minus what sells. */
   netPerTick: number;
+  /** True when the rate the chip shows reads as a loss ("-0.7/t"): the chip then takes the same red style as the other chips. */
+  deficit: boolean;
   /** The tooltip: what coal does, and this tick's tons dug and gold earned. */
   title: string;
 }
@@ -44,15 +47,18 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const title = [
     `Coal: your Coal Mines dig coal, and each tick ${salePct}% of the stockpile sells for gold at ${COAL_PRICE_GOLD} gold a ton.`,
     `This tick: ${dug.toFixed(1)} tons dug, ${soldTons.toFixed(1)} tons sold for +${econ.coalSalesGoldPerTick.toFixed(1)} gold.`,
-    dug > 0 ? '' : 'Build a Coal Mine on a coal seam to dig some: the Ore/Wood overlay shows where the seams are.',
+    dug > 0 ? '' : 'Nothing is being dug yet: open the Ore/Wood overlay, pick a dark seam and build a Coal Mine on it.',
     'Power plants do not need coal.',
   ]
     .filter((s) => s !== '')
     .join(' ');
+  const netPerTick = coalNetPerTick(civ, econ);
   return {
     hidden: !isCoalMineToolVisible(civ),
     value: Math.floor(stock).toLocaleString(),
-    netPerTick: coalNetPerTick(civ, econ),
+    netPerTick,
+    // Judged on the text the player reads, so a tiny loss that rounds to "+0.0/t" is not painted red.
+    deficit: formatChipRate(netPerTick).startsWith('-'),
     title,
   };
 }
@@ -71,6 +77,20 @@ export function coalStockKey(civ: CoalCiv): string {
  */
 export function displayedGoldRate(econ: Pick<EconomyBreakdown, 'goldPerTick' | 'coalSalesGoldPerTick'>): number {
   return econ.goldPerTick + econ.coalSalesGoldPerTick;
+}
+
+/**
+ * The gold and coal-sale entries of the live-yields ledger, as HTML. The coal sale is already inside the gold rate, so
+ * when there is one the two entries say so (gold "incl. coal sale", then "of which coal sale") instead of reading like
+ * two amounts to add. The numbers are unchanged.
+ */
+export function goldLedgerHtml(econ: Pick<EconomyBreakdown, 'goldPerTick' | 'coalSalesGoldPerTick'>): string {
+  const gold = displayedGoldRate(econ).toFixed(1);
+  if (!(econ.coalSalesGoldPerTick > 0)) return `<span>Gold <strong>+${gold}</strong></span>`;
+  return (
+    `<span>Gold (incl. coal sale) <strong>+${gold}</strong></span>` +
+    `<span>of which coal sale <strong>+${econ.coalSalesGoldPerTick.toFixed(1)}</strong></span>`
+  );
 }
 
 /**
