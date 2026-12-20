@@ -28,9 +28,9 @@ import { terrainSurfaceHeightAt } from '../terrainField.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import {
-  IMPACT_LIFE_FRACTION,
   type ImpactSpec,
   effectProgress,
+  flightEnd,
   fxHash,
   impactPoint,
   impactSpec,
@@ -420,12 +420,17 @@ export class ImpactFx implements BattleFxLayer {
   private drawEffect(fx: VisualEffect): void {
     const progress = effectProgress(fx);
     switch (fx.type) {
-      case 'projectile':
-        this.drawImpact(fx, progress, IMPACT_LIFE_FRACTION);
+      case 'projectile': {
+        // the shot flies for the first part of its life and lands after that: the landing plays from the moment it
+        // arrives to the end of the effect (sim/war/shotTiming.ts decides where the two meet)
+        const end = flightEnd(fx);
+        if (progress < end) break;
+        this.drawImpact(fx, end < 1 ? (progress - end) / (1 - end) : 1);
         break;
+      }
       case 'spark':
         // a melee hit has no flight: its sparks live the effect's whole life
-        this.drawImpact(fx, progress, 1);
+        this.drawImpact(fx, progress);
         break;
       case 'shockwave':
         this.drawShockwave(fx, progress);
@@ -458,18 +463,17 @@ export class ImpactFx implements BattleFxLayer {
   // ---- projectile and melee impacts -----------------------------------------------------------------------------
 
   /**
-   * Dust, sparks, ring and flash from `impactSpec`. `span` is the share of the effect's life the impact lasts, at
-   * the END of that life (0.35 for a shot that has to fly first, 1 for a melee hit that is there from the start).
+   * Dust, sparks, ring and flash from `impactSpec`. `p` is how far through the landing it is, 0 (the shot has just
+   * arrived) to 1 (gone); the caller works that out, because a shot's landing is only the end of its life while a melee
+   * hit's is all of it.
    */
-  private drawImpact(fx: VisualEffect, progress: number, span: number): void {
+  private drawImpact(fx: VisualEffect, rawP: number): void {
     const spec: ImpactSpec = impactSpec(fx);
     const arcane = spec.flash === 'arcane';
     const alphaNeed = spec.dust + (spec.ring ? 1 : 0);
     const addNeed = spec.sparks + (arcane ? 3 : 0);
     if (alphaNeed + addNeed === 0) return;
-    const start = 1 - span;
-    if (progress < start) return;
-    const p = clamp01((progress - start) / span);
+    const p = clamp01(rawP);
     if (!this.room(alphaNeed, addNeed)) return;
 
     // a shot lands at its target; a melee hit (no target) bursts where it is

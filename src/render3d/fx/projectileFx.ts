@@ -28,6 +28,8 @@ import {
   ARC_APEX,
   MAX_BATTLE_FX,
   effectProgress,
+  flightEnd,
+  flightProgressAt,
   projectileKindOf,
   projectilePoint,
   selectLiveFx,
@@ -406,7 +408,11 @@ export class ProjectileFx implements BattleFxLayer {
       const n = slot.count;
       if (n >= MAX_BATTLE_FX) continue;
 
-      const t = effectProgress(fx);
+      // The shot flies for the first part of its life; the rest is its landing, drawn by impactFx.ts. Once it has
+      // arrived it is gone (an arrow that stopped in the dust would hang there for a tenth of a second).
+      const life = effectProgress(fx);
+      if (life > flightEnd(fx) + 1e-9) continue; // (the touchdown frame itself still draws the shot at its target)
+      const t = flightProgressAt(fx, life);
       const p = projectilePoint(fx, t, _pt);
       if (!Number.isFinite(p.x + p.y + p.h)) continue;
       // World x = sim x, world z = sim y. The ground is read under the shot, so it follows hills; `h` is the arc.

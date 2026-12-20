@@ -6,8 +6,19 @@
  * (`projectileFx.ts`, `impactFx.ts`, `battleLight.ts`) turn them into world positions.
  */
 import type { ProjectileKind, VisualEffect } from '../../types.ts';
+import { hasStarted, projectileKindOf } from '../../sim/war/shotTiming.ts';
 
 export { fxHash } from '../dynamic/incidentFxLogic.ts';
+// When a shot flies and when it lands is decided once, in the sim (it sets how long an effect lives); the layers read it.
+export {
+  LANDING_SEC,
+  MAX_LANDING_SHARE,
+  flightEnd,
+  flightProgressAt,
+  hasStarted,
+  landingProgressAt,
+  projectileKindOf,
+} from '../../sim/war/shotTiming.ts';
 
 /** Most battle effects drawn at once. The oldest are dropped first. */
 export const MAX_BATTLE_FX = 160;
@@ -21,9 +32,6 @@ export const ARC_APEX: Record<ProjectileKind, number> = {
   bolt: 0,
   spell: 0.1,
 };
-
-/** Impacts (dust, sparks, ground ring) show during this last share of an effect's life. */
-export const IMPACT_LIFE_FRACTION = 0.35;
 
 export interface ProjectilePoint {
   x: number;
@@ -65,16 +73,6 @@ export function drawnBy3D(fx: VisualEffect, zoom: number): boolean {
   return zoom >= BATTLE_FX_3D_MIN_ZOOM && isBattleFx(fx);
 }
 
-/**
- * The look of a projectile effect, or null for anything else. A projectile with no `projectileKind` is an arrow when
- * it has a target (`x2`), and impact-only (null) when it has none.
- */
-export function projectileKindOf(fx: VisualEffect): ProjectileKind | null {
-  if (fx.type !== 'projectile') return null;
-  if (fx.projectileKind) return fx.projectileKind;
-  return fx.x2 !== undefined ? 'arrow' : null;
-}
-
 /** Where the effect's impact lands: its target when it has one, else its own position. */
 export function impactPoint(fx: VisualEffect, out: { x: number; y: number } = { x: 0, y: 0 }): { x: number; y: number } {
   out.x = fx.x2 ?? fx.x;
@@ -84,7 +82,8 @@ export function impactPoint(fx: VisualEffect, out: { x: number; y: number } = { 
 
 /**
  * Position along a shot's arc at `t01` (0 = shooter, 1 = target). The arc is a parabola whose apex is
- * `ARC_APEX[kind] * length`. Pass `out` from a hot loop to avoid allocating.
+ * `ARC_APEX[kind] * length`. `t01` is the share of the FLIGHT, not of the effect's life: use `flightProgressAt` to get
+ * it (the shot lands at `flightEnd` and the rest of the life is its landing). Pass `out` from a hot loop to avoid allocating.
  */
 export function projectilePoint(fx: VisualEffect, t01: number, out: ProjectilePoint = { x: 0, y: 0, h: 0 }): ProjectilePoint {
   const t = t01 < 0 ? 0 : t01 > 1 ? 1 : t01;
@@ -105,7 +104,8 @@ const scratchLive: VisualEffect[] = [];
 
 /**
  * The effects to draw this frame: battle effects within `cullR` tiles of the camera target (either end of a shot
- * counts), newest first, at most `MAX_BATTLE_FX`. Reuses one array, so the result is only valid until the next call.
+ * counts), newest first, at most `MAX_BATTLE_FX`. An effect that has not begun yet (a siege shockwave waiting for its
+ * shell, see `hasStarted`) is left out. Reuses one array, so the result is only valid until the next call.
  */
 export function selectLiveFx(
   effects: readonly VisualEffect[],
@@ -118,7 +118,7 @@ export function selectLiveFx(
   const r2 = cullR * cullR;
   for (let i = effects.length - 1; i >= 0 && out.length < MAX_BATTLE_FX; i--) {
     const fx = effects[i];
-    if (!isBattleFx(fx)) continue;
+    if (!isBattleFx(fx) || !hasStarted(fx)) continue;
     const dx = fx.x - camX;
     const dy = fx.y - camY;
     let near = dx * dx + dy * dy <= r2;

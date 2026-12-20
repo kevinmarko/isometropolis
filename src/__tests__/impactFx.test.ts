@@ -4,7 +4,8 @@ import { WorldState } from '../sim/engine.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { groundHeightAt } from '../render3d/coords3d.ts';
 import { terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
-import { IMPACT_LIFE_FRACTION, MAX_BATTLE_FX } from '../render3d/fx/battleFxLogic.ts';
+import { LANDING_SEC, MAX_BATTLE_FX, flightEnd } from '../render3d/fx/battleFxLogic.ts';
+import { shotLifeSec } from '../sim/war/shotTiming.ts';
 import type { BattleFxFrame } from '../render3d/fx/battleLayers.ts';
 import { IMPACT_FX_CFG, IMPACT_FX_KIND, ImpactFx } from '../render3d/fx/impactFx.ts';
 import type { VisualEffect } from '../types.ts';
@@ -184,10 +185,12 @@ describe('ImpactFx: what a shot leaves where it lands', () => {
     }
   });
 
-  it('draws no impact before the last 35% of a projectile effect life', () => {
-    const outside = [0, 0.2, 1 - IMPACT_LIFE_FRACTION - 0.01];
+  it('draws no impact while the shot is still in the air, and the landing starts the moment it arrives', () => {
     for (const kind of ['stone', 'arrow', 'spell', 'bolt'] as const) {
-      for (const p of outside) {
+      const fx = eff({ type: 'projectile', projectileKind: kind, x2: CX + 2, y2: CZ }, 0);
+      const end = flightEnd(fx);
+      expect(end).toBeLessThan(1); // every shot has a landing after its flight
+      for (const p of [0, 0.2, end - 0.01]) {
         const { layer, inst } = drawOne(eff({ type: 'projectile', projectileKind: kind, x2: CX + 2, y2: CZ }, p));
         expect(inst).toHaveLength(0);
         expect(layer.lastParticles).toBe(0);
@@ -195,9 +198,40 @@ describe('ImpactFx: what a shot leaves where it lands', () => {
         expect(layer.addMesh.visible).toBe(false);
       }
     }
-    // ... and just inside the window it is there
-    const inside = drawOne(stone(1 - IMPACT_LIFE_FRACTION + 0.01));
+    // ... and just after touchdown it is there
+    const inside = drawOne(stone(flightEnd(stone(0)) + 0.01));
     expect(inside.layer.lastDust).toBe(10);
+  });
+
+  it('a heavy shot keeps its landing on screen for its landing time, not a blink: dust is still up 0.4 s after a stone arrives', () => {
+    const flight = 0.42; // what the sim gives a siege shot
+    const life = shotLifeSec('stone', flight);
+    expect(life).toBeCloseTo(flight + LANDING_SEC.stone, 9);
+    const at = (secAfterLanding: number): VisualEffect =>
+      eff({ type: 'projectile', projectileKind: 'stone', x2: CX + 2, y2: CZ }, (flight + secAfterLanding) / life, life);
+    expect(flightEnd(at(0))).toBeCloseTo(flight / life, 9); // the effect really lands where the sim says
+    const early = drawOne(at(0.02));
+    const late = drawOne(at(0.4));
+    expect(early.layer.lastDust).toBe(10);
+    expect(late.layer.lastDust).toBe(10);
+    // the late puffs are fainter and the ring is wider than just after landing: the landing is playing out, not frozen
+    const ringEarly = ofKind(early.inst, IMPACT_FX_KIND.flatRing)[0];
+    const ringLate = ofKind(late.inst, IMPACT_FX_KIND.flatRing)[0];
+    expect(ringLate.sx).toBeGreaterThan(ringEarly.sx);
+    expect(ringLate.alpha).toBeLessThan(ringEarly.alpha);
+    // an arrow's landing is brief: gone well before that
+    const arrowLife = shotLifeSec('arrow', 0.26);
+    const arrow = drawOne(eff({ type: 'projectile', projectileKind: 'arrow', x2: CX + 2, y2: CZ }, 0.9, arrowLife));
+    expect(arrow.layer.lastSparks).toBe(2);
+    expect(LANDING_SEC.arrow).toBeLessThan(LANDING_SEC.stone / 3);
+  });
+
+  it('a shockwave that is still waiting for its shell (timer above maxTimer) draws nothing until it starts', () => {
+    const waiting = eff({ type: 'shockwave', x: CX, y: CZ, color: '#fb923c' }, 0, 0.38);
+    waiting.timer = 0.38 + 0.42; // spawned together with the shell: it begins when the shell lands
+    expect(drawOne(waiting).inst).toHaveLength(0);
+    const begun = eff({ type: 'shockwave', x: CX, y: CZ, color: '#fb923c' }, 0.1, 0.38);
+    expect(drawOne(begun).layer.lastRings).toBe(1);
   });
 
   it('a melee hit (battle spark with no label) throws 3 sparks over its WHOLE life, tinted by fx.color', () => {

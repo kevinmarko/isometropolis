@@ -37,7 +37,7 @@ import { WorldState } from '../sim/engine.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
-import { drawnBy3D } from '../render3d/fx/battleFxLogic.ts';
+import { drawnBy3D, flightEnd, flightProgressAt, hasStarted } from '../render3d/fx/battleFxLogic.ts';
 import {
   CameraRotation,
   CameraState,
@@ -2481,6 +2481,7 @@ export function renderWorld(
     // Arrows, impacts and combat sparks are real 3D objects now (render3d/fx); the flat versions below are only for
     // the zoomed-out view, where the 3D layers draw nothing.
     if (drawnBy3D(fx, z)) continue;
+    if (!hasStarted(fx)) continue; // waiting for its shell (a siege shockwave): not there yet
     const alpha = clamp(fx.timer / fx.maxTimer, 0, 1);
     const elev = state.tiles[clamp(Math.floor(fx.y), 0, MAP_SIZE - 1)]?.[clamp(Math.floor(fx.x), 0, MAP_SIZE - 1)]?.elevation ?? 1;
     const p1 = tileToScreenElevated(fx.x - 0.5, fx.y - 0.5, elev, cam, vw, vh);
@@ -2567,7 +2568,9 @@ export function renderWorld(
         elev;
       const p2 = tileToScreenElevated(fx.x2 - 0.5, fx.y2 - 0.5, elev2, cam, vw, vh);
       const y2 = p2.y + (TILE_H * z) / 2 - 4 * z;
-      const tProg = 1 - alpha;
+      // the last part of a shot's life is its landing, drawn in 3D only: here the streak flies, then is gone
+      if (1 - alpha >= flightEnd(fx)) continue;
+      const tProg = flightProgressAt(fx, 1 - alpha);
       const arc = Math.sin(tProg * Math.PI) * 20 * z;
       const px = p1.x + (p2.x - p1.x) * tProg;
       const py = y1 - 6 * z + (y2 - (y1 - 6 * z)) * tProg - arc;

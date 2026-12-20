@@ -18,7 +18,7 @@ import { WorldState } from '../sim/engine.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { ELEV_UNIT, groundHeightAt } from '../render3d/coords3d.ts';
 import type { ProjectileKind, VisualEffect } from '../types.ts';
-import { ARC_APEX, MAX_BATTLE_FX, effectProgress, projectilePoint } from '../render3d/fx/battleFxLogic.ts';
+import { ARC_APEX, MAX_BATTLE_FX, effectProgress, flightEnd, flightProgressAt, projectilePoint } from '../render3d/fx/battleFxLogic.ts';
 import type { BattleFxFrame } from '../render3d/fx/battleLayers.ts';
 import {
   PROJECTILE_END_LIFT,
@@ -33,21 +33,26 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
 
 let nextId = 1;
-/** A projectile effect `t` of the way through its life (timer counts down, so t = 0 is just spawned). */
+/**
+ * A projectile effect `t` of the way through its FLIGHT (0 = just launched, 1 = touching down). The rest of its life is
+ * the landing, which impactFx.ts draws: this layer draws the shot only while it is in the air.
+ */
 function shot(p: Partial<VisualEffect> & { t?: number } = {}): VisualEffect {
   const { t = 0, ...rest } = p;
   const maxTimer = 0.4;
-  return {
+  const fx: VisualEffect = {
     id: nextId++,
     type: 'projectile',
     x: 100.5,
     y: 100.5,
     x2: 106.5,
     y2: 100.5,
-    timer: maxTimer * (1 - t),
+    timer: maxTimer,
     maxTimer,
     ...rest,
   };
+  fx.timer = fx.maxTimer * (1 - t * flightEnd(fx));
+  return fx;
 }
 
 /** World direction a model's local +Z is turned to by a yaw about +Y. */
@@ -274,7 +279,7 @@ describe('ProjectileFx layer', () => {
     const m = new THREE.Matrix4();
     meshOf('stone').getMatrixAt(0, m);
     const pos = new THREE.Vector3().setFromMatrixPosition(m);
-    const p = projectilePoint(s, effectProgress(s));
+    const p = projectilePoint(s, flightProgressAt(s, effectProgress(s)));
     const ground = groundHeightAt(mesh, state.tiles, p.x, p.y);
     expect(ground).toBeGreaterThan(ELEV_UNIT); // the corridor really is raised land
     const lift = PROJECTILE_START_LIFT + (PROJECTILE_END_LIFT - PROJECTILE_START_LIFT) * 0.5;
@@ -368,6 +373,26 @@ describe('ProjectileFx layer', () => {
       expect(m.visible).toBe(false);
       expect(m.count).toBe(0);
     }
+  });
+
+  it('draws no shot once it has landed: the landing belongs to impactFx, so a stone does not sit in the dust', () => {
+    const flying = shot({ projectileKind: 'stone', t: 0.9 });
+    const landed = shot({ projectileKind: 'stone', t: 1 });
+    landed.timer = landed.maxTimer * (1 - flightEnd(landed) - 0.05); // 5% of the life past touchdown
+    state.effects.push(flying, landed);
+    layer.update(frame());
+    expect(drawn(meshOf('stone'))).toBe(1);
+  });
+
+  it('flies the whole flight in the first part of the life: halfway through the FLIGHT is not halfway through the life', () => {
+    const s = shot({ projectileKind: 'stone', x: 100.5, y: 100.5, x2: 108.5, y2: 100.5, t: 0.5 });
+    expect(effectProgress(s)).toBeCloseTo(0.5 * flightEnd(s), 9);
+    expect(flightEnd(s)).toBeLessThan(1);
+    state.effects.push(s);
+    layer.update(frame());
+    const m = new THREE.Matrix4();
+    meshOf('stone').getMatrixAt(0, m);
+    expect(new THREE.Vector3().setFromMatrixPosition(m).x).toBeCloseTo(104.5, 5);
   });
 
   it('hides the meshes again once the last projectile has landed', () => {

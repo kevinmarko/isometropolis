@@ -23,14 +23,23 @@ import type { ProjectileKind, VisualEffect } from '../../types.ts';
 import { groundHeightAt } from '../coords3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import type { BattleFxFrame, BattleFxLayer } from './battleLayers.ts';
-import { MAX_BATTLE_FX, effectProgress, impactPoint, isBattleFx, projectileKindOf, selectLiveFx } from './battleFxLogic.ts';
+import { MAX_BATTLE_FX, effectProgress, flightEnd, impactPoint, isBattleFx, projectileKindOf, selectLiveFx } from './battleFxLogic.ts';
 
 /** Most pools drawn at once. The brightest win when more flashes than this are live. */
 export const BATTLE_LIGHT_CAPACITY = 64;
 /** Below this `nightFactor` flashes are invisible against the lit ground: no light, no cost. */
 export const MIN_FLASH_NIGHT = 0.05;
-/** Length of the muzzle flash, and of the rise before an impact, in seconds. */
+/** Length of the muzzle flash, in seconds. */
 export const FLASH_WINDOW_SEC = 0.25;
+/** Seconds a landing's glow takes to build to its peak once the shot arrives: a pop, not an instant on. */
+export const IMPACT_RISE_SEC = 0.03;
+/** Seconds after the peak until a landing's glow is gone (quadratic, so most of the light is in the first moments). */
+export const IMPACT_GLOW_SEC = 0.4;
+/**
+ * Pools that overlap share one brightness budget: where several flashes land on the same spot the ground does not get
+ * brighter than this, however many there are (without it six landings in a street merged into a floodlight).
+ */
+export const CROWD_CAP = 1.05;
 /** A pool dimmer than this cannot be seen, so it does not take a slot. */
 const MIN_POOL_INTENSITY = 0.02;
 /** How much of `fx.color` (a hint from the combat code) is mixed into a pool's own colour. */
@@ -54,18 +63,18 @@ interface FlashSpec {
 const spec = (strength: number, radius: number, r: number, g: number, b: number): FlashSpec => ({ strength, radius, r, g, b });
 // Colours are what the additive pool adds to a dark ground: warm white for powder flashes, orange for what a landing
 // stone or ball lights up (fire, dust), violet for magic.
-const MUZZLE_CANNON = spec(1, 1.9, 1, 0.86, 0.58);
-const MUZZLE_SHELL = spec(1, 2.1, 1, 0.86, 0.58);
-const MUZZLE_BOLT = spec(0.5, 1.2, 1, 0.84, 0.6);
-const MUZZLE_SPELL = spec(0.85, 1.7, 0.66, 0.42, 1);
+const MUZZLE_CANNON = spec(0.85, 1.7, 1, 0.86, 0.58);
+const MUZZLE_SHELL = spec(0.85, 1.8, 1, 0.86, 0.58);
+const MUZZLE_BOLT = spec(0.45, 1.1, 1, 0.84, 0.6);
+const MUZZLE_SPELL = spec(0.75, 1.5, 0.66, 0.42, 1);
 /** The Age IV rail rifle's puff (`muzzle_smoke`): a small, pale flash. */
-const MUZZLE_RIFLE = spec(0.55, 1.3, 1, 0.9, 0.7);
-const IMPACT_STONE = spec(0.8, 1.8, 1, 0.55, 0.22);
-const IMPACT_SHELL = spec(1, 2.2, 1, 0.6, 0.26);
-const IMPACT_CANNON = spec(0.9, 2, 1, 0.6, 0.26);
+const MUZZLE_RIFLE = spec(0.5, 1.2, 1, 0.9, 0.7);
+const IMPACT_STONE = spec(0.55, 1.5, 1, 0.55, 0.22);
+const IMPACT_SHELL = spec(0.65, 1.8, 1, 0.6, 0.26);
+const IMPACT_CANNON = spec(0.6, 1.7, 1, 0.6, 0.26);
 // A siege shot's landing also spawns a shockwave at the same spot (sim/units.ts), and the two pools add up, so the
-// shockwave's own light is weaker than a stone's. A lone blast (a sapper, a behemoth's stomp) is still clearly lit.
-const IMPACT_SHOCKWAVE = spec(0.6, 1.6, 1, 0.58, 0.24);
+// shockwave's own light is much weaker than a shell's. A lone blast (a sapper, a behemoth's stomp) is still lit.
+const IMPACT_SHOCKWAVE = spec(0.3, 1.3, 1, 0.58, 0.24);
 
 // Exhaustive over `ProjectileKind` on purpose: a new kind must decide whether it flashes.
 const MUZZLE_BY_KIND: Record<ProjectileKind, FlashSpec | null> = {
@@ -116,16 +125,20 @@ function muzzleShape(fx: VisualEffect, t01: number): number {
 }
 
 /**
- * 0 until `FLASH_WINDOW_SEC` before the effect expires, then a smoothstep to 1 at expiry. An effect shorter than the
- * window ramps over its whole life, so it still starts from 0 instead of jumping in at its first frame.
+ * The glow of a landing, 0..1: nothing while the shot is still in the air, a quick rise (`IMPACT_RISE_SEC`) when it
+ * arrives, then a quadratic fade over `IMPACT_GLOW_SEC`. A shot lands at `flightEnd` of its life (the sim adds the
+ * landing time to the flight, see sim/war/shotTiming.ts); a shockwave is a blast at its target from its first frame.
  */
 function impactShape(fx: VisualEffect, t01: number): number {
   if (!(fx.maxTimer > 0)) return 0;
   const t = t01 > 0 ? (t01 < 1 ? t01 : 1) : 0;
-  const window = fx.maxTimer < FLASH_WINDOW_SEC ? fx.maxTimer : FLASH_WINDOW_SEC;
-  const r = 1 - ((1 - t) * fx.maxTimer) / window;
-  if (r <= 0) return 0;
-  return r >= 1 ? 1 : r * r * (3 - 2 * r);
+  const landedAt = projectileKindOf(fx) ? flightEnd(fx) : 0;
+  const sinceLanding = (t - landedAt) * fx.maxTimer; // seconds
+  if (sinceLanding < 0) return 0;
+  const rise = sinceLanding >= IMPACT_RISE_SEC ? 1 : sinceLanding / IMPACT_RISE_SEC;
+  const fall = 1 - sinceLanding / IMPACT_GLOW_SEC;
+  if (fall <= 0) return 0;
+  return rise * rise * (3 - 2 * rise) * fall * fall;
 }
 
 /** Light at the shooter's end, 0..1: the muzzle flash of a cannon, shell, bolt, spell or rifle puff. */
@@ -134,7 +147,7 @@ export function muzzleFlashIntensity(fx: VisualEffect, nightFactor: number, t01:
   return s ? s.strength * nightScale(nightFactor) * muzzleShape(fx, t01) : 0;
 }
 
-/** Light at the target end, 0..1: where a stone, shell, cannonball or shockwave lands. Rises to its peak at expiry. */
+/** Light at the target end, 0..1: where a stone, shell, cannonball or shockwave lands. Peaks as the shot arrives, then fades. */
 export function impactFlashIntensity(fx: VisualEffect, nightFactor: number, t01: number): number {
   const s = impactSpecOf(fx);
   return s ? s.strength * nightScale(nightFactor) * impactShape(fx, t01) : 0;
@@ -185,6 +198,8 @@ export class BattleLight implements BattleFxLayer {
   private readonly cZ = new Float32Array(MAX_CANDIDATES);
   private readonly cLevel = new Float32Array(MAX_CANDIDATES);
   private readonly cShape = new Float32Array(MAX_CANDIDATES);
+  /** Level after the crowd cap (see `CROWD_CAP`): what is actually drawn. */
+  private readonly cEff = new Float32Array(MAX_CANDIDATES);
   private readonly cHint = new Int32Array(MAX_CANDIDATES);
   private readonly cMuzzle = new Uint8Array(MAX_CANDIDATES);
   private readonly cSpec: (FlashSpec | null)[] = new Array<FlashSpec | null>(MAX_CANDIDATES).fill(null);
@@ -321,6 +336,7 @@ void main() {
       order.sort(byBrightness);
     }
     const count = over ? BATTLE_LIGHT_CAPACITY : n;
+    this.shareBrightness(count, over);
     let muzzle = 0;
     for (let k = 0; k < count; k++) {
       const c = over ? this.order[k] : k;
@@ -335,6 +351,29 @@ void main() {
     mesh.visible = true;
     markUsedRange(mesh.instanceMatrix, count);
     markUsedRange(this.glow, count);
+  }
+
+  /**
+   * Sets `cEff` for the `count` pools about to be drawn: a pool's own level, scaled down so that it plus the pools
+   * lapping over it (each counted by how much of the two discs overlap) stay within `CROWD_CAP`. A lone pool is
+   * untouched. At most 64 pools, so the pairwise pass is a few thousand operations.
+   */
+  private shareBrightness(count: number, over: boolean): void {
+    for (let a = 0; a < count; a++) {
+      const ca = over ? this.order[a] : a;
+      const ra = (this.cSpec[ca] as FlashSpec).radius;
+      let others = 0;
+      for (let b = 0; b < count; b++) {
+        if (b === a) continue;
+        const cb = over ? this.order[b] : b;
+        const reach = ra + (this.cSpec[cb] as FlashSpec).radius;
+        const d = Math.hypot(this.cX[ca] - this.cX[cb], this.cZ[ca] - this.cZ[cb]);
+        if (d < reach) others += this.cLevel[cb] * (1 - d / reach);
+      }
+      const level = this.cLevel[ca];
+      const total = level + others;
+      this.cEff[ca] = total > CROWD_CAP ? level * (CROWD_CAP / total) : level;
+    }
   }
 
   /** Writes candidate `c` as instance `i`: a flat quad lying on the ground (tilted to the slope) with its colour. */
@@ -380,7 +419,7 @@ void main() {
       g += (((hint >> 8) & 255) / 255 - g) * HINT_MIX;
       b += ((hint & 255) / 255 - b) * HINT_MIX;
     }
-    const level = this.cLevel[c];
+    const level = this.cEff[c];
     const q = i * 3;
     this.glowArr[q] = r * level;
     this.glowArr[q + 1] = g * level;

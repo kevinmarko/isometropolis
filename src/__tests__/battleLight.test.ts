@@ -7,12 +7,15 @@ import type { BattleFxFrame } from '../render3d/fx/battleLayers.ts';
 import {
   BATTLE_LIGHT_CAPACITY,
   BattleLight,
-  FLASH_WINDOW_SEC,
+  CROWD_CAP,
+  IMPACT_GLOW_SEC,
+  IMPACT_RISE_SEC,
   MIN_FLASH_NIGHT,
   flashIntensity,
   impactFlashIntensity,
   muzzleFlashIntensity,
 } from '../render3d/fx/battleLight.ts';
+import { LANDING_SEC, shotLifeSec } from '../sim/war/shotTiming.ts';
 import { MAP_SIZE, type EffectType, type ProjectileKind, type VisualEffect } from '../types.ts';
 
 let nextId = 1;
@@ -31,6 +34,19 @@ function shot(kind: ProjectileKind | undefined, t01: number, over: Partial<Visua
     battle: true,
     ...over,
   };
+}
+/**
+ * A shot `sec` seconds AFTER it touched down, with the life the sim gives it (a 0.42 s flight plus its landing time), so
+ * its impact is where the sim puts it. A shot in the air is `shot(kind, t01)`.
+ */
+function landed(kind: ProjectileKind, sec: number, over: Partial<VisualEffect> = {}): VisualEffect {
+  const flight = 0.42;
+  const maxTimer = shotLifeSec(kind, flight);
+  return shot(kind, (flight + sec) / maxTimer, { maxTimer, ...over });
+}
+/** How far through its life an effect is (0..1), the same number the layer reads. */
+function effectAt(fx: VisualEffect): number {
+  return 1 - fx.timer / fx.maxTimer;
 }
 function other(type: EffectType, t01: number, over: Partial<VisualEffect> = {}): VisualEffect {
   const maxTimer = over.maxTimer ?? 0.38;
@@ -63,7 +79,7 @@ describe('flashIntensity (pure)', () => {
 
   it('flashes at the shooter right after a cannonball shot, and the muzzle part is gone after 0.25 s', () => {
     const fx = shot('cannonball', 0.01, { maxTimer: 0.42 });
-    expect(muzzleFlashIntensity(fx, 1, 0.01)).toBeGreaterThan(0.9);
+    expect(muzzleFlashIntensity(fx, 1, 0.01)).toBeGreaterThan(0.8);
     expect(flashIntensity(fx, 1, 0.01)).toBeGreaterThan(0);
     // 0.25 s of a 0.42 s effect is t01 = 0.595
     expect(muzzleFlashIntensity(fx, 1, 0.5)).toBeGreaterThan(0);
@@ -85,20 +101,25 @@ describe('flashIntensity (pure)', () => {
     }
   });
 
-  it('lights the target of a stone, shell, cannonball or shockwave near the end of its life, not early in its flight', () => {
-    for (const fx of [shot('stone', 0, { maxTimer: 0.8 }), shot('shell', 0, { maxTimer: 0.8 }), shot('cannonball', 0, { maxTimer: 0.8 }), other('shockwave', 0, { maxTimer: 0.8 })]) {
-      const label = `${fx.type}/${fx.projectileKind}`;
-      expect(impactFlashIntensity(fx, 1, 0.2), label).toBe(0);
-      expect(impactFlashIntensity(fx, 1, 0.5), label).toBe(0);
-      expect(impactFlashIntensity(fx, 1, 0.98), label).toBeGreaterThan(0);
-      expect(flashIntensity(fx, 1, 0.98), label).toBeGreaterThan(0);
+  it('lights the target of a stone, shell or cannonball only once the shot has landed, never early in its flight', () => {
+    for (const kind of ['stone', 'shell', 'cannonball'] as const) {
+      const inAir = shot(kind, 0, { maxTimer: shotLifeSec(kind, 0.42) });
+      const label = `projectile/${kind}`;
+      expect(impactFlashIntensity(inAir, 1, 0.2), label).toBe(0);
+      expect(impactFlashIntensity(inAir, 1, 0.4), label).toBe(0);
+      expect(impactFlashIntensity(landed(kind, 0.01), 1, effectAt(landed(kind, 0.01))), `${label} just landed`).toBeGreaterThan(0);
+      expect(impactFlashIntensity(landed(kind, 0.1), 1, effectAt(landed(kind, 0.1))), `${label} 0.1 s on`).toBeGreaterThan(0.25);
     }
+    // a shockwave is a blast at its target from its first frames (nothing flies)
+    const wave = other('shockwave', 0, { maxTimer: 0.38 });
+    expect(impactFlashIntensity(wave, 1, 0)).toBe(0); // the very first frame is the start of the rise
+    expect(impactFlashIntensity(wave, 1, 0.1)).toBeGreaterThan(0);
     // stone: nothing at the catapult at all
-    const stone = shot('stone', 0, { maxTimer: 0.8 });
+    const stone = shot('stone', 0, { maxTimer: 0.97 });
     expect(muzzleFlashIntensity(stone, 1, 0.01)).toBe(0);
     expect(flashIntensity(stone, 1, 0.01)).toBe(0);
     expect(flashIntensity(stone, 1, 0.3)).toBe(0);
-    expect(flashIntensity(stone, 1, 0.99)).toBeGreaterThan(0);
+    expect(flashIntensity(stone, 1, 0.5)).toBeGreaterThan(0);
   });
 
   it('gives arrows and non-battle effects no light, ever', () => {
@@ -126,38 +147,50 @@ describe('flashIntensity (pure)', () => {
         }
       }
     }
-    // the strongest shots reach (but do not pass) 1 at full night
-    expect(muzzleFlashIntensity(shot('cannonball', 0), 1, 0)).toBeCloseTo(1, 6);
+    // the strongest muzzle flash is a little under full white even at full night: it is a flash, not a floodlight
+    expect(muzzleFlashIntensity(shot('cannonball', 0), 1, 0)).toBeCloseTo(0.85, 6);
   });
 
-  it('the impact part only ever rises, peaks at the end, and starts 0.25 s before the effect expires', () => {
-    for (const fx of [shot('stone', 0, { maxTimer: 0.9 }), shot('shell', 0, { maxTimer: 0.42 }), shot('cannonball', 0, { maxTimer: 0.34 }), other('shockwave', 0, { maxTimer: 0.38 })]) {
-      const label = `${fx.type}/${fx.projectileKind}`;
-      let prev = -1;
-      let rising = 0;
-      for (let i = 0; i <= 200; i++) {
-        const v = impactFlashIntensity(fx, 1, i / 200);
-        expect(v, `${label} @${i / 200}`).toBeGreaterThanOrEqual(prev - 1e-12);
-        if (v > prev + 1e-9) rising++;
+  it('the impact glow is dark in flight, pops up as the shot lands, then only fades, and is gone after IMPACT_GLOW_SEC', () => {
+    for (const kind of ['stone', 'shell', 'cannonball'] as const) {
+      const label = `projectile/${kind}`;
+      const life = shotLifeSec(kind, 0.42);
+      const fx = shot(kind, 0, { maxTimer: life });
+      const landedAt = 0.42 / life;
+      let peak = 0;
+      let peakAt = 0;
+      let prev = 0;
+      for (let i = 0; i <= 400; i++) {
+        const t = i / 400;
+        const v = impactFlashIntensity(fx, 1, t);
+        if (t < landedAt - 1e-9) expect(v, `${label} in flight @${t}`).toBe(0);
+        if (v > peak) {
+          peak = v;
+          peakAt = t;
+        }
+        // after the peak it never rises again
+        if (t > peakAt + 1e-9) expect(v, `${label} @${t}`).toBeLessThanOrEqual(prev + 1e-12);
         prev = v;
       }
-      expect(prev, label).toBeCloseTo(impactFlashIntensity(fx, 1, 1), 12);
-      expect(impactFlashIntensity(fx, 1, 1), `${label} peak`).toBeGreaterThan(0.5);
-      expect(rising, `${label} strictly rising for a while`).toBeGreaterThan(10);
-      // 0.3 s before expiry: still dark. 0.1 s before expiry: lit.
-      const t0 = 1 - 0.3 / fx.maxTimer;
-      const t1 = 1 - 0.1 / fx.maxTimer;
-      if (t0 > 0) expect(impactFlashIntensity(fx, 1, t0), `${label} 0.3 s early`).toBe(0);
-      expect(impactFlashIntensity(fx, 1, t1), `${label} 0.1 s early`).toBeGreaterThan(0);
-      expect(impactFlashIntensity(fx, 1, 1 - FLASH_WINDOW_SEC / fx.maxTimer + 1e-9)).toBeLessThan(0.01);
+      // the peak is within the rise time of touchdown, and it is the spec's strength (not a floodlight)
+      expect((peakAt - landedAt) * life, `${label} peak time`).toBeLessThanOrEqual(IMPACT_RISE_SEC + 0.01);
+      expect(peak, `${label} peak`).toBeGreaterThan(0.4); // the spec's strength, less a little fade by the time it has risen
+      expect(peak, `${label} peak`).toBeLessThan(0.7);
+      // gone after the glow time, even though the effect (and its dust) lives on
+      const gone = landedAt + (IMPACT_GLOW_SEC + 0.01) / life;
+      expect(gone, `${label} the dust outlives the light`).toBeLessThan(1);
+      expect(impactFlashIntensity(fx, 1, gone), `${label} after the glow`).toBe(0);
+      // and it is already fading while the dust is still thick
+      expect(impactFlashIntensity(fx, 1, landedAt + 0.2 / life)).toBeLessThan(peak * 0.5);
     }
   });
 
-  it('an effect shorter than the window ramps over its whole life, from 0', () => {
+  it('a landing rises from 0 over IMPACT_RISE_SEC instead of switching on, even for an effect with a short life', () => {
     const fx = shot('stone', 0, { maxTimer: 0.2 });
-    expect(impactFlashIntensity(fx, 1, 0)).toBe(0);
-    expect(impactFlashIntensity(fx, 1, 0.5)).toBeGreaterThan(0);
-    expect(impactFlashIntensity(fx, 1, 1)).toBeGreaterThan(impactFlashIntensity(fx, 1, 0.5));
+    const end = 1 - Math.min(0.65, LANDING_SEC.stone / 0.2); // where the sim's rule puts touchdown
+    expect(impactFlashIntensity(fx, 1, end)).toBe(0);
+    expect(impactFlashIntensity(fx, 1, end + 0.005 / 0.2)).toBeGreaterThan(0);
+    expect(impactFlashIntensity(fx, 1, end + 0.005 / 0.2)).toBeLessThan(impactFlashIntensity(fx, 1, end + IMPACT_RISE_SEC / 0.2));
   });
 
   it('the muzzle part only ever falls, and both parts scale with how dark it is', () => {
@@ -170,7 +203,8 @@ describe('flashIntensity (pure)', () => {
     }
     expect(muzzleFlashIntensity(fx, 0.5, 0.05)).toBeLessThan(muzzleFlashIntensity(fx, 1, 0.05));
     expect(muzzleFlashIntensity(fx, 0.5, 0.05)).toBeGreaterThan(0);
-    expect(impactFlashIntensity(fx, 0.5, 0.99)).toBeLessThan(impactFlashIntensity(fx, 1, 0.99));
+    expect(impactFlashIntensity(fx, 0.5, 0.5)).toBeLessThan(impactFlashIntensity(fx, 1, 0.5));
+    expect(impactFlashIntensity(fx, 0.5, 0.5)).toBeGreaterThan(0);
   });
 
   it('flashIntensity is the larger of the muzzle and the impact part (a short shot has both at once)', () => {
@@ -178,7 +212,7 @@ describe('flashIntensity (pure)', () => {
     for (const t of T_GRID) {
       expect(flashIntensity(fx, 1, t)).toBe(Math.max(muzzleFlashIntensity(fx, 1, t), impactFlashIntensity(fx, 1, t)));
     }
-    // 0.34 s: muzzle window ends at t01 0.735, impact window starts at 0.265, so both are on in between
+    // 0.34 s: the muzzle window ends at t01 0.735 and the landing starts at 0.35, so both are on in between
     expect(muzzleFlashIntensity(fx, 1, 0.5)).toBeGreaterThan(0);
     expect(impactFlashIntensity(fx, 1, 0.5)).toBeGreaterThan(0);
   });
@@ -206,9 +240,9 @@ describe('BattleLight (layer)', () => {
   function threeFlashes(): VisualEffect[] {
     return [
       shot('cannonball', 0.04, { x: 98.5, y: 98.5, x2: 120.5, y2: 98.5 }), // muzzle pool at the gun
-      shot('cannonball', 0.97, { x: 90.5, y: 90.5, x2: 104.5, y2: 106.5 }), // impact pool at the target
+      landed('cannonball', 0.04, { x: 90.5, y: 90.5, x2: 104.5, y2: 106.5 }), // impact pool at the target
       shot('spell', 0.02, { x: 106.5, y: 94.5, x2: 110.5, y2: 94.5 }), // violet muzzle pool
-      shot('stone', 0.4, { maxTimer: 0.8 }), // mid flight: nothing
+      shot('stone', 0.2, { maxTimer: 0.8 }), // mid flight: nothing
       shot('arrow', 0.5), // never
     ];
   }
@@ -244,7 +278,7 @@ describe('BattleLight (layer)', () => {
     expect(layer.lastPools).toBe(1);
     expect(layer.lastMuzzlePools).toBe(1);
     expect(layer.lastImpactPools).toBe(0);
-    state.effects = [shot('cannonball', 0.98)];
+    state.effects = [landed('cannonball', 0.03)];
     layer.update(frame(1));
     expect(layer.lastPools).toBe(1);
     expect(layer.lastMuzzlePools).toBe(0);
@@ -265,7 +299,7 @@ describe('BattleLight (layer)', () => {
     expect(m[13] - h).toBeLessThan(0.1); // a small lift, not a floating glow
     expect(m[15]).toBe(1);
 
-    const hit = shot('shell', 0.98, { x: 98.5, y: 99.25, x2: 120.5, y2: 80.5 });
+    const hit = landed('shell', 0.03, { x: 98.5, y: 99.25, x2: 120.5, y2: 80.5 });
     state.effects = [hit];
     layer.update(frame(1));
     expect(layer.lastPools).toBe(1);
@@ -274,14 +308,14 @@ describe('BattleLight (layer)', () => {
     layer.dispose();
   });
 
-  it('sizes pools between 1.2 and 2.2 tiles of radius, with a colour per kind (orange-white, orange, violet)', () => {
+  it('sizes pools between 1.2 and 1.8 tiles of radius, with a colour per kind (orange-white, orange, violet)', () => {
     const { layer } = make();
     const glow = (): THREE.BufferAttribute => layer.mesh.geometry.getAttribute('aGlow') as THREE.BufferAttribute;
     const radiusOf = (i: number): number => layer.mesh.instanceMatrix.array[i * 16] / 2; // the quad is 1 wide, so scale = diameter
     const spell = shot('spell', 0.0);
     const cannon = shot('cannonball', 0.0);
-    const stone = shot('stone', 1, { maxTimer: 0.8 });
-    const shock = other('shockwave', 1);
+    const stone = landed('stone', 0.03);
+    const shock = other('shockwave', 0.08);
     const smoke = other('muzzle_smoke', 0, { maxTimer: 1.2 });
     const cases: [VisualEffect, string][] = [
       [spell, 'violet'],
@@ -296,7 +330,7 @@ describe('BattleLight (layer)', () => {
       expect(layer.lastPools, tone).toBe(1);
       const r = radiusOf(0);
       expect(r, `${fx.type}/${fx.projectileKind} radius`).toBeGreaterThanOrEqual(1.2 - 1e-6);
-      expect(r, `${fx.type}/${fx.projectileKind} radius`).toBeLessThanOrEqual(2.2 + 1e-6);
+      expect(r, `${fx.type}/${fx.projectileKind} radius`).toBeLessThanOrEqual(1.8 + 1e-6);
       const [cr, cg, cb] = [glow().array[0], glow().array[1], glow().array[2]];
       expect(Math.max(cr, cg, cb)).toBeGreaterThan(0.2);
       expect(Math.max(cr, cg, cb)).toBeLessThanOrEqual(1);
@@ -389,7 +423,9 @@ describe('BattleLight (layer)', () => {
     const { layer } = make();
     const effects: VisualEffect[] = [];
     // the 20 brightest are the OLDEST (first in the array), so "newest first" alone would drop them
-    for (let i = 0; i < 20; i++) effects.push(shot('shell', 0.01, { x: 80.5 + i, y: 80.5, x2: 80.5 + i, y2: 90.5, maxTimer: 0.4 }));
+    // (spread out: pools that overlap share a brightness budget, which would dim them)
+    // (pools 3.5 apart overlap by a hair, which dims each by about 4%: still the brightest by far)
+    for (let i = 0; i < 20; i++) effects.push(shot('shell', 0.01, { x: 66 + i * 3.5, y: 88.5, x2: 66 + i * 3.5, y2: 98.5, maxTimer: 0.4 }));
     for (let i = 0; i < 140; i++) effects.push(shot('shell', 0.45, { x: 60.5 + (i % 40), y: 70.5 + Math.floor(i / 40), x2: 60.5, y2: 60.5, maxTimer: 0.4 }));
     state.effects = effects;
     expect(() => layer.update(frame(1))).not.toThrow();
@@ -402,6 +438,55 @@ describe('BattleLight (layer)', () => {
     // the buffers never grow
     expect(layer.mesh.instanceMatrix.array.length).toBe(BATTLE_LIGHT_CAPACITY * 16);
     expect(g.array.length).toBe(BATTLE_LIGHT_CAPACITY * 3);
+    layer.dispose();
+  });
+
+  /** Brightest channel of each drawn pool: its level, because impact colours peak at 1 in red. */
+  function levels(layer: BattleLight): number[] {
+    const g = layer.mesh.geometry.getAttribute('aGlow') as THREE.BufferAttribute;
+    const out: number[] = [];
+    for (let i = 0; i < layer.lastPools; i++) out.push(Math.max(g.array[i * 3], g.array[i * 3 + 1], g.array[i * 3 + 2]));
+    return out;
+  }
+
+  it('shares one brightness budget between pools that overlap: six shells on one spot are not six times as bright', () => {
+    const { layer } = make();
+    const one = landed('shell', 0.03, { x2: 104.5, y2: 104.5 });
+    state.effects = [one];
+    layer.update(frame(1));
+    const alone = levels(layer)[0];
+    expect(alone).toBeCloseTo(impactFlashIntensity(one, 1, effectAt(one)), 5); // a lone pool is not touched
+    expect(alone).toBeLessThanOrEqual(CROWD_CAP);
+
+    state.effects = Array.from({ length: 6 }, () => landed('shell', 0.03, { x2: 104.5, y2: 104.5 }));
+    layer.update(frame(1));
+    expect(layer.lastPools).toBe(6);
+    const total = levels(layer).reduce((a, b) => a + b, 0);
+    expect(total).toBeLessThanOrEqual(CROWD_CAP + 1e-6); // the spot is as bright as the cap, not 6 x 0.6
+    expect(total).toBeGreaterThan(CROWD_CAP * 0.8); // ...and still bright: shared out, not killed
+    for (const lv of levels(layer)) expect(lv).toBeLessThan(alone); // each one gave way a little
+    layer.dispose();
+  });
+
+  it('does not dim pools that are far apart, however many there are', () => {
+    const { layer } = make();
+    state.effects = Array.from({ length: 6 }, (_, i) => landed('shell', 0.03, { x2: 62.5 + i * 12, y2: 104.5 }));
+    layer.update(frame(1));
+    const lv = levels(layer);
+    expect(lv).toHaveLength(6);
+    const lone = impactFlashIntensity(state.effects[0], 1, effectAt(state.effects[0]));
+    for (const v of lv) expect(v).toBeCloseTo(lone, 5);
+    layer.dispose();
+  });
+
+  it('a siege shell and the shockwave it throws, on the same spot, stay within the budget', () => {
+    const { layer } = make();
+    const shell = landed('shell', 0.05, { x2: 104.5, y2: 104.5 });
+    const wave = other('shockwave', 0.05 / 0.38, { x: 104.5, y: 104.5 });
+    state.effects = [shell, wave];
+    layer.update(frame(1));
+    expect(layer.lastPools).toBe(2);
+    expect(levels(layer).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(CROWD_CAP + 1e-6);
     layer.dispose();
   });
 

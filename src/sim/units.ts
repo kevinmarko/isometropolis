@@ -49,6 +49,7 @@ import { recordSiegeFire } from './war/warEconomyTick.ts';
 import { terrainCombatMods } from './war/terrainCombat.ts';
 import { terrainSpeedMult } from './war/terrainMovement.ts';
 import { chokepointScore } from './war/chokepoints.ts';
+import { LANDING_SEC, projectileKindOf } from './war/shotTiming.ts';
 import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import { HIGH_GROUND_MAX_DIFF } from './war/terrainCombatConfig.ts';
 // [/feat-war-economy]
@@ -281,7 +282,20 @@ export function isUnitGarrisoned(tiles: Tile[][], u: UnitAgent): boolean {
  * projectile, so a tour bus's sparkle or a faith mote is never mistaken for a fight.
  */
 function spawnBattleEffect(ctx: WorldContext, effect: Omit<VisualEffect, 'id' | 'battle'>): void {
-  ctx.spawnEffect({ ...effect, battle: true });
+  // A flying shot lives its flight PLUS its landing (dust, ring, ground light), so the landing plays after it arrives
+  // instead of cutting the flight short (see sim/war/shotTiming.ts). Impact-only effects have no kind and are left as is.
+  const kind = projectileKindOf(effect);
+  const tail = kind && effect.x2 !== undefined ? LANDING_SEC[kind] : 0;
+  ctx.spawnEffect({ ...effect, timer: effect.timer + tail, maxTimer: effect.maxTimer + tail, battle: true });
+}
+
+/**
+ * The ring a siege shell throws when it lands. It waits for the shell (`flightSec`): a timer above `maxTimer` means
+ * "not begun yet" (`hasStarted` in sim/war/shotTiming.ts), so the ring no longer plays while the shell is still in the air.
+ */
+function spawnSiegeShockwave(ctx: WorldContext, x: number, y: number, color: string, flightSec: number): void {
+  const life = 0.38;
+  spawnBattleEffect(ctx, { type: 'shockwave', x, y, timer: life + flightSec, maxTimer: life, color });
 }
 
 /** What a unit's shot looks like in 3D: arrows, siege stones (shells once the siege engine is a cannon), cannonballs... */
@@ -4921,14 +4935,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               maxTimer: 0.42,
               color: '#fb923c',
             });
-            spawnBattleEffect(ctx, {
-              type: 'shockwave',
-              x: foe.x,
-              y: foe.y,
-              timer: 0.38,
-              maxTimer: 0.38,
-              color: '#fb923c',
-            });
+            spawnSiegeShockwave(ctx, foe.x, foe.y, '#fb923c', 0.42);
           }
         } else if (!holdingOrder) {
           u.tx = foe.x;
@@ -4960,14 +4967,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               maxTimer: 0.42,
               color: '#fb923c',
             });
-            spawnBattleEffect(ctx, {
-              type: 'shockwave',
-              x: targetBldg.x + 0.5,
-              y: targetBldg.y + 0.5,
-              timer: 0.38,
-              maxTimer: 0.38,
-              color: '#f97316',
-            });
+            spawnSiegeShockwave(ctx, targetBldg.x + 0.5, targetBldg.y + 0.5, '#f97316', 0.42);
             if (destroyed) {
               handleStructureDefeatedInCombat(ctx, targetBldg.x, targetBldg.y, civ.id, true);
             }
