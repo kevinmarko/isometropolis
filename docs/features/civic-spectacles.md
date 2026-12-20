@@ -170,14 +170,14 @@ free regatta. `d.startCityEvent(kind, x, y)` still starts the older kinds.
 
 - **Spectacles are not saved** (like parades). A season regatta's once-a-year flag is not saved either, so **reloading in the
   middle of Summer can start a second free regatta that year**. Cosmetic: it pays nothing.
-- While a Summer regatta is due and the civ has fewer than 2 berths, `listBerthTiles` walks the map every 4 ticks. Gating it on
-  the waterfront census would remove that.
-- A regatta can start from open water near the capital with no dock or berth, although the refusal text says to build one:
-  the hinted tile is the last fallback.
+- A hosted regatta needs a berth or dock; only the free Summer regatta may fall back to the hinted shore. A regatta's `venue`
+  is the dock or other harbor structure it starts at, `marina_berth` for a berth, or `none` for open water (the City Hall card
+  says "Open water"). The berth scan is skipped while the waterfront census shows fewer than 2 berths.
 - A hosted parade's floats are the simulated `parade_float` units (`lineId` `parade:<event id>`). While any exist, `eventFx`
   draws only the confetti and lamps of its procedural train, never a second float; the street festival's own float count and
   its end-of-festival clean-up ignore them (tests: `spectacleFx`, `spectacles`).
-- Boat position is offset by the raw segment normal at the marks, so about 0.3 tile of snap can show at close zoom (the heading
-  itself is eased).
+- Boat lane offsets turn with the same eased, mitred heading as the bow (`regattaBoatPoseOn`), so position is continuous
+  through a mark (`regattaMarks.test.ts`). A residual of about 0.05 tile per sampled step passes a buoy along the bow, under
+  half a frame of travel; replacing the sampling in `smoothHeading` with a chord would remove it.
 - Checked by eye in a night capture (zoom 1.2 to 1.8): the show reads as round lights in clear shapes, and faces the camera at
   rotations 0, 1 and 3. Roof clearance on a very tall skyline is covered by tests (steering, lift cap, no drone inside a tower at four camera rotations) but not yet seen by eye.

@@ -43,7 +43,7 @@ function issueHtml(i: CityEventIssue): string {
 
 function eventCardHtml(ev: CityEvent): string {
   const info = EVENT_KIND_INFO[ev.kind];
-  const venue = STRUCTURE_DEFS[ev.venue]?.label ?? ev.venue.replace(/_/g, ' ');
+  const venue = ev.kind === 'regatta' && ev.venue === 'none' ? 'Open water' : (STRUCTURE_DEFS[ev.venue]?.label ?? ev.venue.replace(/_/g, ' '));
   const pct = Math.round(ev.phaseProgress * 100);
   const crowdLine =
     ev.kind === 'parade'

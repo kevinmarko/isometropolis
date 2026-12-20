@@ -7,6 +7,7 @@ import {
   buildParadeRoute,
   paradeRoadLoads,
   makeRegattaEvent,
+  regattaVenueFor,
   startCityEvent,
   stepEventsTick,
   triggerCityCelebration,
@@ -367,6 +368,73 @@ describe('triggering spectacles', () => {
     expect(course).not.toBeNull();
     const ev = makeRegattaEvent(bay.world, bay.world.getChosenCiv(), { x: 90, y: 58, structure: 'none' }, course!, 'season');
     expect(ev.title).toBe('Harbor regatta on the bay');
+  });
+
+  it('the event records the harbor it really leaves from: the dock, the berth, or none on open water, never a dock that is not there', () => {
+    // a real dock
+    const withDock = makeTown({ lake: true });
+    const a = triggerSpectacle(withDock.world, withDock.civId, 'regatta', 85, 58);
+    expect(a.ok).toBe(true);
+    if (a.ok) expect(a.event.venue).toBe('dock');
+
+    // a marina berth: its water-side tile has no structure of its own, but the event still says berth
+    const berthOnly = makeTown({ lake: true });
+    berthOnly.world.tiles[58][85].structure = 'none';
+    berthMock.berths = [{ x: 87, y: 58 }];
+    const b = triggerSpectacle(berthOnly.world, berthOnly.civId, 'regatta', 87, 58);
+    expect(b.ok).toBe(true);
+    if (b.ok) expect(b.event.venue).toBe('marina_berth');
+
+    // open water: an event built straight onto it (the seasonal hint) has no harbor structure, so it names none
+    const bay = makeTown({ lake: true });
+    bay.world.tiles[58][85].structure = 'none';
+    const course = buildRegattaCourse(bay.world.tiles, { x: 90, y: 58 });
+    expect(course).not.toBeNull();
+    const civ = bay.world.getChosenCiv();
+    const open = makeRegattaEvent(bay.world, civ, { x: 90, y: 58, structure: 'none' }, course!, 'season');
+    expect(open.venue).toBe('none');
+    expect(open.venue).not.toBe('dock');
+    expect(open.title).toBe('Harbor regatta on the bay');
+    // a hinted shore tile with some other building on it, or a structure that does not exist, is an open-water start too
+    bay.world.totalTicks++;
+    expect(makeRegattaEvent(bay.world, civ, { x: 90, y: 58, structure: 'town_hall' }, course!, 'season').venue).toBe('none');
+    bay.world.totalTicks++;
+    expect(makeRegattaEvent(bay.world, civ, { x: 90, y: 58, structure: 'not_a_structure' }, course!, 'season').venue).toBe('none');
+    // a custom title (the Summer regatta) keeps its name, and the truth about the start
+    bay.world.totalTicks++;
+    const summer = makeRegattaEvent(bay.world, civ, { x: 90, y: 58, structure: 'none' }, course!, 'season', 'Summer Harbor Regatta');
+    expect(summer.title).toBe('Summer Harbor Regatta');
+    expect(summer.venue).toBe('none');
+    // the harbor structures a regatta really can leave from are recorded as themselves
+    for (const st of ['dock', 'ferry_terminal', 'quay', 'pier', 'cargo_seaport', 'cruise_terminal', 'marina_berth'] as const) {
+      expect(regattaVenueFor(st)).toBe(st);
+    }
+    for (const st of ['none', 'house', 'town_hall', 'yacht_club', 'bogus']) expect(regattaVenueFor(st)).toBe('none');
+
+    // City Hall > Events lists the open-water regatta without a dock in it
+    const html = renderEvents(bay.world.events, undefined, bay.civId, bay.world);
+    expect(html).toContain('Harbor regatta on the bay');
+    expect(html).not.toContain(STRUCTURE_DEFS.dock.label);
+    // ...and a regatta that does leave from a dock still says so
+    const dockHtml = renderEvents(withDock.world.events, undefined, withDock.civId, withDock.world);
+    expect(dockHtml).toContain(STRUCTURE_DEFS.dock.label);
+  });
+
+  it('the Summer regatta records the berth it leaves from, not a dock', () => {
+    const { world } = makeTown({ lake: true });
+    world.season = 'Summer';
+    world.paceYear = 5;
+    world.tiles[58][85].structure = 'none'; // no dock anywhere: the fleet leaves from berths only
+    berthMock.berths = [
+      { x: 87, y: 58 },
+      { x: 87, y: 60 },
+    ];
+    world.getChosenCiv().waterfront = { leisureScore: 0, arcadeIncome: 0, berths: 2, wellbeing: 0 };
+    stepEvents(world, 30);
+    const regattas = (world.events ?? []).filter((e) => e.kind === 'regatta');
+    expect(regattas.length).toBe(1);
+    expect(regattas[0].title).toBe('Summer Harbor Regatta');
+    expect(regattas[0].venue).toBe('marina_berth');
   });
 
   it('drone show by day -> refused "Drone shows start after dark", gold unchanged', () => {

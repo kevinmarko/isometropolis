@@ -37,6 +37,7 @@ import {
   makeHarborFireworks,
   makeParade,
   makeRegattaEvent,
+  regattaVenueFor,
   roadBeside,
   runtimeOf,
   scanCivic,
@@ -181,6 +182,7 @@ export function buildRegattaCourse(tiles: Tile[][], start: Coord): Coord[] | nul
 interface RegattaStart {
   x: number;
   y: number;
+  /** The harbor structure or `marina_berth` the fleet leaves from, or `none` for open water (see `regattaVenueFor`). */
   structure: string;
   course: Coord[];
 }
@@ -208,9 +210,10 @@ function findRegattaStart(ctx: WorldContext, civId: number, hint: Coord, require
   for (const c of candidates) {
     const course = buildRegattaCourse(ctx.tiles, c);
     if (!course) continue;
-    // A berth's water-side tile has no structure of its own: name the berth, not a dock that may not exist.
+    // A berth's water-side tile has no structure of its own: name the berth, not a dock that may not exist. A hinted shore
+    // tile with some other building on it (or nothing) is an open-water start: `none`, never a harbor it is not.
     const here = ctx.tiles[c.y]?.[c.x]?.structure ?? 'none';
-    const structure = here === 'none' && berthKeys.has(c.y * MAP_SIZE + c.x) ? 'marina_berth' : here;
+    const structure = here === 'none' && berthKeys.has(c.y * MAP_SIZE + c.x) ? 'marina_berth' : regattaVenueFor(here);
     return { x: c.x, y: c.y, structure, course };
   }
   return null;

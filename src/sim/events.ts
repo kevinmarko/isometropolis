@@ -721,7 +721,8 @@ function venueTitle(kind: CityEventKind, structure: string, tick: number, x: num
     case 'harbor_fireworks':
       return `Harbor Fireworks over ${name}`;
     case 'regatta':
-      return `Harbor regatta off the ${name}`;
+      // a start with no harbor structure (open water, a hinted shore) never names one
+      return structure === 'none' ? 'Harbor regatta on the bay' : `Harbor regatta off the ${name}`;
     case 'drone_show':
       return `Night drone show over ${name}`;
   }
@@ -1265,8 +1266,18 @@ export function makeHarborFireworks(ctx: WorldContext, civ: Civilization, anchor
 const SPECTACLE_ID_SALT: Partial<Record<CityEventKind, number>> = { regatta: 1, drone_show: 2 };
 
 /**
+ * What a regatta's `venue` records: the harbor structure or marina berth it really leaves from, and `none` for a start on
+ * open water or a hinted shore tile. Never a dock that is not there: anything reading `venue` (the City Hall list, a lookup
+ * by structure) can trust it.
+ */
+export function regattaVenueFor(structure: string): StructureType {
+  return HARBOR_STRUCTURES.has(structure) || structure === 'marina_berth' ? (structure as StructureType) : 'none';
+}
+
+/**
  * Builds and registers a regatta over `course` (water-tile waypoints). The winning boat is a hash of the event id, never
- * `ctx.rng`, so a replay or a loaded game picks the same one. `start` is the berth / dock / shore the fleet leaves from.
+ * `ctx.rng`, so a replay or a loaded game picks the same one. `start` is the berth / dock / shore the fleet leaves from;
+ * the event's `venue` is that structure, or `none` for open water (see `regattaVenueFor`).
  */
 export function makeRegattaEvent(
   ctx: WorldContext,
@@ -1277,12 +1288,11 @@ export function makeRegattaEvent(
   customTitle?: string
 ): CityEvent {
   const attendance = Math.max(200, Math.min(6000, Math.round(civ.population * 30)));
-  const venue = (start.structure !== 'none' && STRUCTURE_DEFS[start.structure as StructureType] ? start.structure : 'dock') as StructureType;
+  const venue = regattaVenueFor(start.structure);
   const ev = newRecord(ctx, 'regatta', { x: start.x, y: start.y, w: 1, h: 1, structure: venue }, ctx.totalTicks, attendance, clamp(attendance / 6000, 0.05, 1));
   ev.id += (SPECTACLE_ID_SALT.regatta ?? 0) * 2 ** 40;
-  // Never name a dock that is not there: a start with no harbor structure is titled after the bay instead.
+  // (a start with no harbor structure is titled "Harbor regatta on the bay" by `venueTitle`)
   if (customTitle) ev.title = customTitle;
-  else if (start.structure === 'none' || !STRUCTURE_DEFS[start.structure as StructureType]) ev.title = 'Harbor regatta on the bay';
   ev.course = course;
   ev.trigger = trigger;
   ev.winner = regattaWinnerIndex(ev.id);
