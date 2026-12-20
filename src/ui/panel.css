@@ -618,8 +618,8 @@
 }
 
 /* The menus render in the top layer; they stay in the header's DOM only so each one follows its button for keyboard
- * and screen-reader order. They open at a fixed spot under the bar's right end, inside the window, with no CSS anchor
- * positioning (so the popover polyfill path places them the same way). The buttons sit at that right end too. */
+ * and screen-reader order. menuPlacement.ts sets top/right on open so each menu sits under its own button; this inset
+ * is the fallback spot under the bar's right end. No CSS anchor positioning, so the polyfill path places them alike. */
 #app > .top-bar [popover].top-menu {
   position: fixed;
   inset: 52px 8px auto auto;
@@ -675,8 +675,8 @@
   flex: 1 1 0;
 }
 
-/* Sky & Audio sits in the View menu: its panel opens just left of the menu (236 px wide at 8 px from the right edge),
- * also at a fixed spot so it never depends on anchor positioning. `position-area: none` cancels style.css's anchored
+/* Sky & Audio sits in the View menu: menuPlacement.ts opens its panel just left of the open View menu; this inset is the
+ * fallback (left of a 236 px menu at 8 px from the right edge), so it never depends on anchor positioning. `position-area: none` cancels style.css's anchored
  * placement where the browser supports it. */
 #atmosphere-popover[popover] {
   position: fixed;

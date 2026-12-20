@@ -25,6 +25,8 @@ export interface ProblemEntry {
   problem?: ProblemKind;
   /** Rebuild rows only; equals `focus`. The tile whose Smart Fix tool the row arms. */
   smartFixAt?: Coord;
+  /** Service rows only: residents the service does not reach (from the advisor). */
+  underserved?: number;
 }
 
 export interface ProblemGroups {
@@ -192,6 +194,7 @@ export function buildProblemGroups(i: {
     if (rec.focus) entry.focus = { x: rec.focus.x, y: rec.focus.y };
     if (rec.problem) entry.problem = rec.problem;
     if (rec.selectAtFocus) entry.selectAtFocus = true;
+    if (rec.underserved !== undefined) entry.underserved = rec.underserved;
     groups[severity].push(entry);
   }
   for (const lot of i.ruinLots) {
@@ -248,9 +251,19 @@ function isServiceRow(id: string, kind: 'police' | 'fire' | 'education' | 'healt
 }
 
 /**
- * The row the Services layer's fix button should act on: the first Fix now, then Soon, row about that service. A
- * plague or low-health row (`health`) counts as the health service.
+ * The row the Services layer's fix button should act on: a Fix now row before a Soon row, and within those the row
+ * with the most underserved residents (ties keep list order). A plague or low-health row (`health`) counts as the
+ * health service.
  */
 export function weakestServiceGap(g: ProblemGroups, kind: 'police' | 'fire' | 'education' | 'health' | 'all'): ProblemEntry | undefined {
-  return g.urgent.find((e) => isServiceRow(e.id, kind)) ?? g.soon.find((e) => isServiceRow(e.id, kind));
+  return worstOf(g.urgent, kind) ?? worstOf(g.soon, kind);
+}
+
+function worstOf(rows: readonly ProblemEntry[], kind: 'police' | 'fire' | 'education' | 'health' | 'all'): ProblemEntry | undefined {
+  let worst: ProblemEntry | undefined;
+  for (const e of rows) {
+    if (!isServiceRow(e.id, kind)) continue;
+    if (!worst || (e.underserved ?? 0) > (worst.underserved ?? 0)) worst = e;
+  }
+  return worst;
 }

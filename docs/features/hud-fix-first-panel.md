@@ -56,13 +56,17 @@ text above it). Plan: `docs/superpowers/plans/2026-12-20-hud-fix-first-panel.md`
 - The overlay buttons are in four labelled groups (`src/ui/overlayGroups.ts` `OVERLAY_GROUPS`), with Normal first:
   - **Safety and services:** services, threats, utilities, network gaps.
   - **Economy:** traffic, land value, zoning, trade.
-  - **Land:** fertility, resources, noise.
+  - **Land:** fertility, resources, noise, defense (high ground, forest cover, narrow passes).
   - **People and culture:** realms, faith, civic, tourism.
 - The legend is a card on the map, bottom left (`#overlay-legend`, `#overlay-legend-title`, `#overlay-legend-note`).
   It is hidden for Normal and says in one sentence what the layer shows (`OVERLAY_COPY`).
 - The traffic lens chips show only with Traffic (`showsTrafficTools`, `#traffic-lens-slot`).
+- Each layer's legend name is the same as its button text, pinned by `overlayGroups.test.ts` ("Land value",
+  "Ore and wood").
 - On the Services layer, **Fix the weakest area** arms the tool for the worst Fix now or Soon service gap of the
-  chosen kind (`weakestServiceGap`, `#layers-fix-slot`, `renderLayerFixHtml`).
+  chosen kind (`weakestServiceGap`, `#layers-fix-slot`, `renderLayerFixHtml`). A Fix now row always beats a Soon row;
+  within a group the row with the most underserved residents wins (`underserved`, carried from the advisor's
+  `BuildRecommendation`). With every service showing, that picks the worst service, not the first in the list.
 - `UxTooling` injects some controls into the dock at runtime: Transit lines, Replay tour, the trip lens and the
   Traffic Diagnosis card. They land in stable slots (`#layers-extras`, `#traffic-lens-slot`), with the old selectors
   kept as a fallback.
@@ -72,8 +76,10 @@ text above it). Plan: `docs/superpowers/plans/2026-12-20-hud-fix-first-panel.md`
 - An action strip sits above the tile inspector (`src/ui/inspectActions.ts`, `#inspect-actions`). It has three
   buttons:
   - **Fix** uses the Smart Fix pill's own tool and tile. It is hidden when Smart Fix would only pick Inspect.
-  - **Upgrade** shows only when the inspector already renders an `upgrade-*` button, and forwards the click to it.
-    Its cost keeps its units ("gold", "stone").
+  - **Upgrade** shows only when the inspector already renders an `upgrade-*` button, and forwards the click to it
+    (`src/ui/upgradeButton.ts` `findUpgradeButton`, `forwardInspectorAction`). Its cost keeps its units ("gold",
+    "stone"). If that button has gone or is disabled by the time of the click, the player hears "That upgrade is not
+    available right now. Select the building again to see what it can do." instead of nothing.
   - **Demolish** arms the Clear tool (`smite_clear`). It never removes a building on its own, and is hidden on empty
     ground.
 - There is no Rebuild button for a standing building: the game has no such action.
@@ -92,7 +98,9 @@ text above it). Plan: `docs/superpowers/plans/2026-12-20-hud-fix-first-panel.md`
   - **View:** Infinite Mana, Day Cycle and Audio switches; the time-of-day slider; Sky & Audio; X-Ray; Follow;
     Catalog; Blueprints; Photo.
 - When the window is narrow, only the resource chips scroll sideways. Undo/Redo and the menu buttons always stay
-  visible. All three menus open at the same spot under the right end of the bar, 8 px from the window edge.
+  visible. Each menu opens under its own button, right edges lined up, kept 8 px inside the window
+  (`src/ui/menuPlacement.ts`, set on `beforetoggle`, which the popover polyfill fires too). Sky & Audio opens just left
+  of the View menu. The panel.css spot under the bar's right end is only the fallback.
 - Rates of 100 or more show whole numbers (`+1009/t`). Smaller rates keep one decimal (`-31.0/t`)
   (`src/ui/rateText.ts`).
 - Photo mode still hides the bar, and hides any open menu too. Leaving Photo mode does not bring a menu back.
@@ -124,8 +132,14 @@ New test files (test counts from the source):
 - `inspectActions` (14)
 - `topBarLayout` (14)
 - `tourMenus` (9)
+- `menuPlacement` (7)
+- `upgradeButton` (9)
 
-`uxTooling.test.ts` gained tests for the dock slots and the tour opening the View menu. None of these are in
+`uxTooling.test.ts` gained tests for the dock slots and the tour opening the View menu.
+
+Browser test: `node tools/hudMenusE2E.mjs` (dev server on 5190, or `BASE_URL`) clicks the real City, World and View
+menus, a switch, Sky & Audio, City Hall and the tour at 1440x900 and 1280x800, and exits 1 on any failure. 46 checks
+passed on 2026-12-20. None of these are in
 `HEAVY_TESTS`. Most are pure-function or markup-string tests, because vitest here has no jsdom.
 
 ## Playtest
@@ -173,10 +187,10 @@ To capture the panel: `node tools/hudShots.mjs --url http://127.0.0.1:5190 --out
 - **Dim everything else** (spec Task 10) was dropped. One shader uniform (`uDim` in `materials3d.ts`) darkens the
   ground and buildings without a new pass, but roads, water, trees and vehicles would stay bright. Doing it properly
   means patching each of those materials, which is more than the cheap tint the design allowed.
-- All three menus open at one spot under the right end of the bar, not under their own buttons. They do not use CSS
-  anchor positioning, so the popover polyfill places them the same way.
-- The popover and `switch` polyfill paths inside the menus were not checked in a browser that needs them. Only fakes in
-  unit tests cover them.
+- The popover polyfill path was not run in a browser: Chromium cannot switch native popovers off, and deleting the
+  native API leaves Chrome's own popover styles in place, which would give false failures. `menuPlacement.ts` uses
+  only `beforetoggle` (with `newState`), which the polyfill source dispatches. The `switch` polyfill IS covered:
+  Chromium has no native switch, so `hudMenusE2E.mjs` runs the polyfilled Day Cycle switch inside the View menu.
 - 1440 px has about 22 px to spare. Late in a big game, five-digit stockpiles can make the chips scroll at 1440 too.
   The menus stay visible.
 - On the tour's Follow step, clicking the map closes the View menu (normal popover light-dismiss) and hides the

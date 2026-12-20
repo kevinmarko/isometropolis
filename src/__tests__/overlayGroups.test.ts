@@ -32,6 +32,13 @@ describe('overlay groups', () => {
     expect([...grouped, 'none'].sort()).toEqual([...inHtml].sort());
   });
 
+  it('labels every layer with the same words its button shows', () => {
+    for (const mode of grouped) {
+      const m = new RegExp(`data-overlay="${mode}"[^>]*>([^<]*)<`).exec(html);
+      expect(m?.[1], mode).toBe(OVERLAY_COPY[mode].label);
+    }
+  });
+
   it('has a label and a plain sentence for every mode', () => {
     for (const mode of grouped) {
       const c = OVERLAY_COPY[mode];

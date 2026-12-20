@@ -361,6 +361,28 @@ describe('problems model: weakest service gap', () => {
     expect(weakestServiceGap(g, 'education')).toBeUndefined();
   });
 
+  it('with every service showing, picks the row with the most underserved residents', () => {
+    const g = groupsOf([]);
+    g.urgent.push(
+      { ...entry('service-fire'), severity: 'urgent', underserved: 40 },
+      { ...entry('service-police'), severity: 'urgent', underserved: 300 },
+      { ...entry('service-education'), severity: 'urgent', underserved: 120 }
+    );
+    expect(weakestServiceGap(g, 'all')?.id).toBe('service-police');
+  });
+
+  it('still prefers a Fix now row over a worse Soon row', () => {
+    const g = groupsOf([]);
+    g.urgent.push({ ...entry('service-fire'), severity: 'urgent', underserved: 10 });
+    g.soon.push({ ...entry('service-police'), underserved: 900 });
+    expect(weakestServiceGap(g, 'all')?.id).toBe('service-fire');
+  });
+
+  it('carries the underserved count from the advisor into the row', () => {
+    const g = groupsOf([rec('service-fire', 'high', { underserved: 75 })]);
+    expect([...g.urgent, ...g.soon].find((e) => e.id === 'service-fire')?.underserved).toBe(75);
+  });
+
   it('looks in urgent before soon, and ignores growth and rebuild rows', () => {
     const g = groupsOf([]);
     g.grow.push(entry('service-police'));

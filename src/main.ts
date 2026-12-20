@@ -123,6 +123,7 @@ import {
   ZoneDensity,
 } from './types.ts';
 import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
+import { bindTopMenuPlacement } from './ui/menuPlacement.ts';
 import { HudView, canRotateTool } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
 import { TourController, TOUR_STEPS, hasSeenTour, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
@@ -217,6 +218,7 @@ const STORAGE_KEY = 'isometropolis_autosave_v9';
 const PROBLEM_BADGES_KEY = 'isopantheon_problem_badges_v1';
 
 initModernWebFallbacks();
+bindTopMenuPlacement();
 
 const canvas = document.getElementById('city-canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;

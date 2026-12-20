@@ -42,7 +42,7 @@ export const OVERLAY_COPY: Record<LayerMode, { label: string; says: string }> = 
   },
   land_value: {
     label: 'Land value',
-    says: 'How much each neighbourhood is worth. Parks and services raise it; smog and noise lower it.',
+    says: 'How much each neighborhood is worth. Parks and services raise it; smog and noise lower it.',
   },
   zoning: {
     label: 'Zones',
