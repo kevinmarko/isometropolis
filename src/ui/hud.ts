@@ -143,6 +143,7 @@ import { stackInspectorCards } from './inspectorCards.ts';
 // [/feat-aviation]
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
+import { parseSmartToolClick } from './smartToolClick.ts';
 import './reviewFixes.css';
 import './panel.css';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
@@ -540,26 +541,18 @@ export class HudView {
         }
       });
     }
+    // The Living Inspector's lot-design buttons are handled here; Smart Fix buttons are read by `onSmartToolClick`,
+    // registered on this same element below. The two never match one click: a lot-design button has no data-smart-tool.
     this.inspectorEl?.addEventListener?.('click', (e: Event) => {
       const target = e.target as HTMLElement | null;
       const designBtn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-lot-design]') : null;
-      if (designBtn) {
-        const action = designBtn.dataset.lotDesign as 'reroll' | 'pick' | 'reset';
-        this.onLotDesign?.(action, Number(designBtn.dataset.lotX), Number(designBtn.dataset.lotY));
-        return;
-      }
-      const btn =
-        (typeof target?.closest === 'function'
-          ? target.closest<HTMLButtonElement>('button[data-smart-tool]')
-          : null) ?? (target?.dataset?.smartTool ? (target as HTMLButtonElement) : null);
-      const tid = btn?.dataset?.smartTool as ToolId | undefined;
-      if (!tid) return;
-      const roadStyle = btn?.dataset?.smartRoadStyle as RoadStyle | undefined;
-      this.activateSmartToolChoice(tid, roadStyle);
-      const tx = Number(btn?.dataset?.tileX);
-      const ty = Number(btn?.dataset?.tileY);
-      if (Number.isFinite(tx) && Number.isFinite(ty) && btn?.dataset?.tileX !== undefined) this.onSmartFix?.(tx, ty);
+      if (!designBtn) return;
+      const action = designBtn.dataset.lotDesign as 'reroll' | 'pick' | 'reset';
+      this.onLotDesign?.(action, Number(designBtn.dataset.lotX), Number(designBtn.dataset.lotY));
     });
+    // Smart Fix buttons live in the Inspect tab and in the Problems tab's Rebuild rows.
+    this.inspectorEl?.addEventListener?.('click', this.onSmartToolClick);
+    this.growthBuildList?.addEventListener?.('click', this.onSmartToolClick);
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('keydown', (e: KeyboardEvent) => {
         if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -582,6 +575,14 @@ export class HudView {
 
   /** Set by main: after a Smart Fix pill picks its tool, outline where the fix belongs and fly there. */
   public onSmartFix?: (x: number, y: number) => void;
+
+  /** A click on any `button[data-smart-tool]`: arm its tool, then (when it names a tile) jump to and outline that tile. */
+  private onSmartToolClick = (e: Event): void => {
+    const click = parseSmartToolClick(e.target);
+    if (!click) return;
+    this.activateSmartToolChoice(click.tool, click.roadStyle);
+    if (click.tile) this.onSmartFix?.(click.tile.x, click.tile.y);
+  };
 
   public activateSmartToolChoice(tid: ToolId, roadStyle?: RoadStyle): boolean {
     if (roadStyle) {

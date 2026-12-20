@@ -57,7 +57,7 @@ import {
   type StorageLike,
 } from './sim/saveSlots.ts';
 import { locateSmartFixTarget } from './sim/smartFixTarget.ts';
-import { problemTileKeys, type ProblemKind } from './sim/problemSpots.ts';
+import type { ProblemKind } from './sim/problemSpots.ts';
 import {
   SUBWAY_DEPTH_Y,
   TUNNEL_DEPTH_Y,
@@ -194,6 +194,7 @@ import { ModalsController, type ModalsDependencies } from './ui/modals.ts';
 import { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
 import { ThemeParkMinigameStudio } from './ui/themeParkMinigameModal.ts';
 import { mountDockTabs } from './ui/dockTabs.ts';
+import { OUTLINE_RING_RADIUS, outlineKeys, ringTileKeys } from './ui/problemsModel.ts';
 import {
   compileMiniParkBlueprint,
   type CompiledParkBlueprint,
@@ -3392,36 +3393,58 @@ for (const id of ['census-details', 'standings-details', 'regional-details']) {
   });
 }
 
-// The dock's Problems / Layers / Inspect tabs, opened on the tab the player left selected last time. Tasks 5, 6 and 11
-// bind the returned handle when they need `select()`; until then the mount only wires the tabs.
-mountDockTabs(document.querySelector('.right-dock'), browserStorage());
+// The dock's Problems / Layers / Inspect tabs, opened on the tab the player left selected last time. `dockTabs` is null
+// when the dock markup is missing; the Fix handler below uses it to bring the Inspect tab forward.
+const dockTabs = mountDockTabs(document.querySelector('.right-dock'), browserStorage());
 
-document.getElementById('city-growth-advisor')!.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(
-    'button[data-suggest-tool], button[data-advisor-focus-x]'
-  );
+/**
+ * Show, Fix and minimap-pin clicks on the Problems list (`#city-growth-advisor`) and the pins over the minimap
+ * (`#minimap-pins`). Rebuild rows are not handled here: they carry `data-smart-tool`, no focus attributes, and are read
+ * by `HudView.onSmartToolClick`.
+ *
+ * Button                                  | Arms tool          | Flies to focus                   | Outline (`smartFixMark`)
+ * ----------------------------------------|--------------------|----------------------------------|----------------------------------
+ * Fix with `data-suggest-tool` and a focus | `selectTool(tool)` | yes                              | `outlineKeys(...)`, tied to `tool`
+ * Fix with `data-suggest-tool`, no focus   | `selectTool(tool)` | no                               | none
+ * Fix with `data-advisor-select`           | no                 | yes, then selects the tile and   | none
+ *                                          |                    | opens the Inspect tab            |
+ * Show or pin (`data-advisor-mode="show"`) | never              | yes                              | same outline, tied to `activeTool`
+ * Show or pin with no focus                | never              | no                               | none (nothing happens)
+ *
+ * `outlineKeys` falls back to a ring round the spot when it finds no tiles, so a click never outlines nothing. The tool
+ * is armed before the mark is set because `selectTool` clears a mark that belongs to another tool.
+ */
+function onAdvisorClick(e: Event): void {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool], button[data-advisor-focus-x]');
   if (!btn) return;
-  const tool = btn.dataset.suggestTool as ToolId | undefined;
-  if (tool) {
-    selectTool(tool);
-  }
+  const isShow = btn.dataset.advisorMode === 'show';
+  const tool = isShow ? undefined : (btn.dataset.suggestTool as ToolId | undefined);
   // Recommendations tied to a place (an underserved area, an overloaded station) jump the camera there.
   const fx = Number(btn.dataset.advisorFocusX);
   const fy = Number(btn.dataset.advisorFocusY);
-  if (btn.dataset.advisorFocusX !== undefined && Number.isFinite(fx) && Number.isFinite(fy)) {
-    flyTo(fx, fy, Math.max(cam.zoom, 1.1), 700);
-    const problem = btn.dataset.advisorProblem as ProblemKind | undefined;
-    if (problem && tool) {
-      // Outline the problem tiles around the landing spot, so it is clear what the card meant.
-      const area = problemTileKeys(state.tiles, state.getChosenCiv().id, problem, { x: fx, y: fy });
-      smartFixMark = { area, spot: new Set(), tool, until: performance.now() + SMART_FIX_MARK_MS };
-    }
-    if (btn.dataset.advisorSelect) {
-      selectedTile = { x: fx, y: fy };
-      refreshInspector();
-    }
+  const hasFocus = btn.dataset.advisorFocusX !== undefined && Number.isFinite(fx) && Number.isFinite(fy);
+  if (isShow && !hasFocus) return;
+  if (tool) selectTool(tool);
+  if (!hasFocus) return;
+  flyTo(fx, fy, Math.max(cam.zoom, 1.1), 700);
+  if (btn.dataset.advisorSelect) {
+    // "Select the building": the Inspector lives in its own tab now, so bring that tab forward.
+    selectedTile = { x: fx, y: fy };
+    refreshInspector();
+    dockTabs?.select('inspect');
+    return;
   }
-});
+  const markTool = isShow ? activeTool : tool;
+  if (!markTool) return;
+  // Outline the problem tiles around the landing spot, so it is clear what the row meant.
+  const focus = { x: fx, y: fy };
+  const problem = btn.dataset.advisorProblem as ProblemKind | undefined;
+  let area = outlineKeys({ problem, focus, tiles: state.tiles, civId: state.getChosenCiv().id });
+  if (area.size === 0) area = ringTileKeys(focus, OUTLINE_RING_RADIUS);
+  smartFixMark = { area, spot: new Set(), tool: markTool, until: performance.now() + SMART_FIX_MARK_MS };
+}
+document.getElementById('city-growth-advisor')!.addEventListener('click', onAdvisorClick);
+document.getElementById('minimap-pins')?.addEventListener('click', onAdvisorClick);
 
 /** Drop stale pointer focus from a HUD switch so Space pauses the sim; keep keyboard (Tab) focus intact. */
 function blurSwitchIfPointerFocused(el: HTMLInputElement | null | undefined): void {
