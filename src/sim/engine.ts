@@ -12046,8 +12046,8 @@ export class WorldState implements WorldContext {
           typeof c.gridStorageMwh === 'number' && Number.isFinite(c.gridStorageMwh)
             ? Math.max(0, c.gridStorageMwh)
             : undefined,
-        // Coal stockpile: absent stays absent (a legacy city burns free coal), but a bad stored value reads as an empty
-        // stockpile, never as free coal.
+        // Coal stockpile: absent stays absent (a legacy city has no coal stock), but a bad stored value reads as an empty
+        // stockpile, never as a legacy city.
         coal:
           c.coal === undefined
             ? undefined

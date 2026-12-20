@@ -340,7 +340,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 2,
-    summary: 'Quarries stone and smelts gold from a stone or gold-ore deposit.',
+    summary: 'Quarries stone and ore from a stone or gold-ore deposit.',
   },
   coal_mine: {
     type: 'coal_mine',
@@ -7827,7 +7827,7 @@ export const OVERLAY_DEFS: OverlayDef[] = [
     label: 'Resources',
     shortcut: '3',
     lowLabel: 'Timber',
-    highLabel: 'Gold/Stone',
+    highLabel: 'Gold/Stone (coal = dark)',
     gradient: 'linear-gradient(90deg, #15803d, #94a3b8, #facc15)',
   },
   {

@@ -923,7 +923,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_gondola_station: 'gondola valley summit station terminal cable car aerial',
   civ_funicular_station: 'funicular incline station valley summit mountain',
   civ_bike_share: 'bike share dock micro-mobility bicycles scooters station',
-  civ_coal_mine: 'coal seam mine fuel digging ore quarry gold sell',
+  civ_coal_mine: 'coal seam mine digging ore quarry gold sell',
   civ_transit_portal: 'subway rail ramp portal transition',
   civ_transit: 'bus streetcar tram depot garage',
   civ_bus_stop: 'bus shelter curbside transit stop',

@@ -99,12 +99,12 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
 - Balance is thin: a whole seam is worth 36 to 96 gold in total at 0.4 gold a ton, a few ticks of a starting city's
   income. Raise `COAL_PRICE_GOLD` or the seam size if coal should matter; `coalSales.test.ts` pins the price at no more than
   0.5 and a steady mine at under 1 gold a tick, so those tests move with it.
-- The overlay legend (`OVERLAY_DEFS` in `src/sim/constants.ts`, the "Resources" entry) still reads Timber to Gold/Stone with
-  no coal swatch.
+- The overlay legend (`OVERLAY_DEFS`, the "Resources" entry) is a gradient, so it reads "Gold/Stone (coal = dark)" rather than
+  showing a separate coal swatch.
 - The spec and plan still say "Resources overlay" in places; the real button says "Ore/Wood". The plan still carries the old
   "pays less than a gold-ore mine" price wording (the spec and the `COAL_PRICE_GOLD` comment were corrected).
-- The pre-existing summary of the Stone & Ore Mine ("Quarries stone and smelts gold ...", `STRUCTURE_DEFS.mine`) is not
-  backed by the economy: a mine yields stone only and pays no gold. Not changed here.
+- The Stone & Ore Mine summary now says it quarries "stone and ore" (it used to claim it smelted gold, which the economy never did).
+- An AI civ that captures a Coal Mine in war digs and sells coal like the player (under 1 gold a tick); AI civs never build one.
 
 ## Open items (later phases, none started)
 - Phase 2, oil with a refinery and derrick, and Phase 3, fishing and hunting, each need their own short design before any
