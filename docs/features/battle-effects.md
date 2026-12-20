@@ -66,5 +66,5 @@ Before this split the landing was the last 35% of the same life, so it started w
 
 - Captures were taken headless (swiftshader), not on a real GPU. Check the look on a real screen.
 - Impacts on a building land at ground level inside its footprint, so the base of a tall building can hide them.
-- The damage a shot does is still applied when it is fired, so a health bar can drop up to about a second before the shell visibly lands (the heavy landing time made that gap longer by about half a second).
+- The damage a shot does is still applied when it is fired, so a health bar drops at the moment of firing and the shot lands one flight later (0.42 s for a siege shell). The impact now starts when the shot arrives, which is about 0.15 s later than it did when it started mid-flight, so the gap is slightly more noticeable.
 - `CROWD_CAP` and the pool strengths were tuned from headless captures at night only; judge them on a real screen.
