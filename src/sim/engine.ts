@@ -55,6 +55,9 @@ import {
   unslotArtifactsAtAnchor,
 } from './tourism.ts';
 import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
+// [feat-war-economy]
+import { normalizeWarEconomy, stepWarEconomyTick } from './war/warEconomyTick.ts';
+// [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
 import { generateOracleReports } from './advisors.ts';
 import {
@@ -1114,6 +1117,8 @@ export class WorldState implements WorldContext {
   public serviceCapacityPhaseInStartTick?: number;
   public pendingPetition: AdvisorPetition | null = null;
   public pendingPeaceOffer: import('../types.ts').PeaceOffer | null = null;
+  /** [feat-war-economy] This tick's war events for the news ticker (sim/war/warEconomyTick.ts). Transient, not saved. */
+  public pendingWarNews: import('../types.ts').WarNewsEvents | undefined = undefined;
   public activeScenario: ActiveScenarioState | null = null;
   public activeRegionalBid: import('../types.ts').ActiveRegionalBid | null = null;
   public newsFeed: NewsHeadline[] = [];
@@ -5085,6 +5090,8 @@ export class WorldState implements WorldContext {
     stepBudgetTick(this);
     // [/feat-budget-emergency]
     stepEventsTick(this);
+    // [feat-war-economy] before happiness, so this tick's mood sees this tick's weariness
+    stepWarEconomyTick(this);
     stepHappinessTick(this);
     stepVassalTributeTick(this);
     stepInvasionsTick(this, true);
@@ -11656,6 +11663,7 @@ export class WorldState implements WorldContext {
           ? c.activeCharterBuffs.map((b) => ({ ...b }))
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
+        warEconomy: c.warEconomy ? { ...c.warEconomy } : undefined, // [feat-war-economy]
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -11793,6 +11801,7 @@ export class WorldState implements WorldContext {
     // (Venue events are rebuilt from the saved tourism schedule on the next tick.)
     this.incidents = [];
     this.events = [];
+    this.pendingWarNews = undefined;
     resetIncidentRuntime(this);
     resetEventsRuntime(this);
     this.worldName = snap.worldName ?? 'Restored World';
@@ -12114,6 +12123,7 @@ export class WorldState implements WorldContext {
             }
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
+        warEconomy: normalizeWarEconomy(c.warEconomy), // [feat-war-economy] (saved)
         seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
         portImports: c.portImports && typeof c.portImports === 'object' ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) } : undefined,
         exportContracts: Array.isArray(c.exportContracts)

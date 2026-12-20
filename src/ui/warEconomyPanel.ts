@@ -75,7 +75,7 @@ export function renderWarEconomyCard(s: WarEconomyState | undefined, atWar: bool
   return `<div class="war-economy-card" style="margin-top:6px;">
             <div class="advisor-top">
               <span class="insp-k">War economy · ${status}</span>
-              <span class="insp-k">Soldiers drawn from jobs: <strong>${conscripts}</strong> · Job output: <strong>${outputPct}%</strong> · Armory supply: <strong>${supplyPct}%</strong></span>
+              <span class="insp-k">Workers lost to the army: <strong>${conscripts}</strong> · Job output: <strong>${outputPct}%</strong> · Armory supply: <strong>${supplyPct}%</strong></span>
             </div>
             <div class="advisor-top">
               <span class="insp-k">Weariness</span>

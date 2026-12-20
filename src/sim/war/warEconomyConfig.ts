@@ -4,19 +4,25 @@
  */
 import type { UnitRole } from '../../types.ts';
 
-/** Workers each living combat unit draws from its civ's workforce. Roles not listed draw nothing. */
+/**
+ * Workers each living combat unit draws from its civ's workforce. Roles not listed draw nothing. A unit stands for
+ * a squad, and every civ starts with about 17 of them, so these stay small: with the free garrison below, a new
+ * city keeps about 96% of its jobs filled, and doubling the army costs roughly another 10%.
+ */
 export const CONSCRIPT_WEIGHT: Partial<Record<UnitRole, number>> = {
-  soldier: 4,
-  archer: 4,
-  ranger: 4,
-  mage: 4,
-  sapper: 4,
-  cavalry: 6,
-  paladin: 6,
-  siege: 8,
-  warship: 10,
-  airship: 10,
+  soldier: 1,
+  archer: 1,
+  ranger: 1,
+  mage: 1,
+  sapper: 1,
+  cavalry: 1.5,
+  paladin: 1.5,
+  siege: 2,
+  warship: 2.5,
+  airship: 2.5,
 };
+/** A city keeps this share of its active workforce under arms for free; only the draw beyond it leaves jobs. */
+export const CONSCRIPT_FREE_SHARE = 0.05;
 /** Lowest share of normal job-filling conscription can leave. */
 export const MIN_OUTPUT_MULT = 0.5;
 

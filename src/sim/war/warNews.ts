@@ -79,7 +79,7 @@ export function warHeadlines(ctx: WorldContext, events: WarNewsEvents): NewsHead
     seenFallen.add(id);
     out.push({
       id,
-      text: `🎖️ ${veteranName(v.unitId)} fell defending ${cleanPlace(v.place)}.`,
+      text: `🎖️ ${veteranName(v.unitId, v.rank ?? 1)} fell defending ${cleanPlace(v.place)}.`,
       severity: 'warn',
     });
   }

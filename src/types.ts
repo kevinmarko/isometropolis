@@ -1895,20 +1895,21 @@ export interface CorridorDragPlan {
 export interface WarEconomyState {
   /** 0..100. Rises while at war (faster with losses), decays in peace. */
   weariness: number;
-  /** Workers drawn away by living combat units, from the last tick. */
+  /** Workers taken from jobs by living combat units (beyond the free garrison), from the last tick. */
   conscripts: number;
   /** 0.5..1. Share of normal job-filling left after conscription. */
   outputMult: number;
   /** 0..1. Share of barracks / forges / citadels with a working supplier nearby. */
   armorySupply: number;
-  /** Own combat units lost since the last macro tick; the tick reads then resets it. */
+  /** Own combat units lost during the last macro tick (measured by `stepWarEconomyTick`, shown in the UI). */
   lossesThisTick: number;
 }
 
 /** War events gathered during a tick for the news ticker (sim/war/warNews.ts). */
 export interface WarNewsEvents {
   warDeclaredOn?: string;
-  fallenVeterans: Array<{ unitId: number; place: string }>;
+  /** `rank` is the veterancy rank at death (1 Sergeant, 2 Captain); absent reads as 1. */
+  fallenVeterans: Array<{ unitId: number; place: string; rank?: 0 | 1 | 2 }>;
   weariness: number;
   siegeFires: Array<{ place: string }>;
 }

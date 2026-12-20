@@ -7,8 +7,12 @@ function isMilitaryStructure(st: StructureType): boolean {
   return st === 'barracks' || st === 'forge' || st === 'citadel';
 }
 
-/** A working supplier: a processor or logistics buffer (any owner) that is neither in stockout nor blockaded. */
-function isWorkingSupplier(t: Tile): boolean {
+/**
+ * A working supplier for civ `civId`: a processor or logistics buffer that is the civ's own or unowned (an enemy
+ * factory across the front does not arm your barracks) and is neither in stockout nor blockaded.
+ */
+function isWorkingSupplier(t: Tile, civId: number): boolean {
+  if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
   return (isStage2Processor(t.structure) || isStage2LogisticsBuffer(t.structure)) && !t.stockout && !t.blockaded;
 }
 
@@ -42,7 +46,7 @@ export function computeArmorySupply(tiles: Tile[][], civId: number): number {
       const x0 = Math.max(0, m.x - r);
       const x1 = Math.min(row.length - 1, m.x + r);
       for (let x = x0; x <= x1; x++) {
-        if (isWorkingSupplier(row[x])) {
+        if (isWorkingSupplier(row[x], civId)) {
           found = true;
           break;
         }

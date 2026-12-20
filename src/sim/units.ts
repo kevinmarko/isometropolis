@@ -41,6 +41,11 @@ import { stepParadeFloat } from './spectacles.ts';
 import { responderDriveMult } from './emergencyResponse.ts';
 // [/feat-budget-emergency]
 import { type StreetGoal, clearStreetRoute, driveAlongStreets, isWaitingForBridge } from './responderPath.ts'; // [review-fix]
+// [feat-war-economy]
+import { armoryAttackMult } from './war/armorySupply.ts';
+import { maybeStartSiegeFire, siegeRoll } from './war/siegeDamage.ts';
+import { recordSiegeFire } from './war/warEconomyTick.ts';
+// [/feat-war-economy]
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -283,6 +288,15 @@ function getUnitVetDamageMult(u: UnitAgent): number {
   const rank = getUnitVeterancyRank(u.xp ?? 0);
   return rank === 2 ? 1.4 : rank === 1 ? 1.2 : 1.0;
 }
+
+// [feat-war-economy]
+/** After a combat hit on a building that still stands: maybe set it on fire, and note it for the war news. */
+function afterCombatStructureHit(ctx: WorldContext, tile: Tile, u: UnitAgent): void {
+  if (tile.hp <= 0) return;
+  const fire = maybeStartSiegeFire(ctx, tile, u.role, siegeRoll(ctx.totalTicks, tile.x, tile.y, u.id));
+  if (fire) recordSiegeFire(ctx, tile);
+}
+// [/feat-war-economy]
 
 function grantCombatXp(ctx: WorldContext, u: UnitAgent, gained: number): void {
   const xpMult = getActiveRelicModifiers(ctx, u.civId).xpMult;
@@ -2536,6 +2550,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if ((arrived || nearHit) && hitTile && hitTile.structure !== 'none' && hitTile.structure !== 'ruins' && u.cooldown <= 0) {
           u.cooldown = 1.4;
           hitTile.hp -= (u.attack * 1.45) / getFortHpMult(ctx, hitTile.ownerCivId);
+          afterCombatStructureHit(ctx, hitTile, u); // [feat-war-economy] siege fires
           if (isFly && hitTile.blessedTimer <= 0) {
             hitTile.onFire = Math.max(hitTile.onFire, 5);
             noteElementsTile(ctx, hitTile.x, hitTile.y);
@@ -2627,6 +2642,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                   ? 2.4
                   : 1.2;
             bldg.hp -= (u.attack * structMult) / getFortHpMult(ctx, bldg.ownerCivId);
+            afterCombatStructureHit(ctx, bldg, u); // [feat-war-economy] siege fires
             ctx.spawnEffect({
               type: isRanged ? 'projectile' : 'shockwave',
               x: isRanged ? u.x : bldg.x + 0.5,
@@ -4117,7 +4133,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     const valorMult = hasOtherPaladinNear(paladinsByCiv.get(civ.id), u) ? 1.15 : 1.0;
     const supplyMult = u.inSupply === false ? 0.8 : 1.0;
     const relicAtkMult = u.role === 'warship' ? relicMods.navalAtkMult : relicMods.landAtkMult;
+    const armoryMult = armoryAttackMult(civ.warEconomy?.armorySupply ?? 1); // [feat-war-economy]
     const combatMult =
+      armoryMult *
       forgeMult *
       getUnitVetDamageMult(u) *
       valorMult *
@@ -4201,6 +4219,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           targetBldg.hp -=
             (u.attack * structMult * breachBonus * combatMult) /
             getFortHpMult(ctx, targetBldg.ownerCivId);
+          afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
           const destroyed = targetBldg.hp <= 0;
           grantCombatXp(ctx, u, destroyed ? 32 : 14);
           ctx.spawnEffect({
@@ -4270,6 +4289,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           if (u.cooldown <= 0) {
             u.cooldown = 1.3;
             hostileCoast.hp -= (u.attack * 1.5 * combatMult) / getFortHpMult(ctx, hostileCoast.ownerCivId);
+            afterCombatStructureHit(ctx, hostileCoast, u); // [feat-war-economy] siege fires
             const destroyed = hostileCoast.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 32 : 14);
             ctx.spawnEffect({
@@ -4406,6 +4426,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           if (u.cooldown <= 0) {
             u.cooldown = 1.2;
             targetBldg.hp -= (u.attack * 1.6 * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId);
+            afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
             const destroyed = targetBldg.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 32 : 14);
             ctx.spawnEffect({
@@ -4809,6 +4830,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.cooldown = 1.85;
             const wallMult = targetBldg.structure === 'wall' || targetBldg.structure === 'gate' ? 2.6 : 2.2;
             targetBldg.hp -= (u.attack * wallMult * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId);
+            afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
             const destroyed = targetBldg.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 35 : 16);
             ctx.spawnEffect({

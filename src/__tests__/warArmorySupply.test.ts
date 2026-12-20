@@ -74,9 +74,14 @@ describe('computeArmorySupply', () => {
     expect(computeArmorySupply(g, 1)).toBeCloseTo(2 / 3);
   });
 
-  it('a factory or a warehouse counts as a supplier', () => {
-    const g = grid([b('barracks', 10, 10, 1), b('citadel', 30, 30, 1), b('factory', 14, 10, 2), b('warehouse', 33, 27, null)]);
+  it('an own factory or an unowned warehouse counts as a supplier', () => {
+    const g = grid([b('barracks', 10, 10, 1), b('citadel', 30, 30, 1), b('factory', 14, 10, 1), b('warehouse', 33, 27, null)]);
     expect(computeArmorySupply(g, 1)).toBe(1);
+  });
+
+  it("an enemy civ's factory across the front does not arm your barracks", () => {
+    const g = grid([b('barracks', 10, 10, 1), b('factory', 14, 10, 2)]);
+    expect(computeArmorySupply(g, 1)).toBe(0);
   });
 
   it('a processor in stockout does not count', () => {

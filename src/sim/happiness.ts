@@ -38,6 +38,7 @@ import { applyBudgetToNeeds } from './budget.ts';
 // [/feat-budget-emergency]
 // [feat-war-economy]
 import { wearinessHappinessPenalty } from './war/warWeariness.ts';
+import { warMemorialMoodBonus } from './war/warMemorial.ts';
 // [/feat-war-economy]
 
 export type NeedId =
@@ -599,7 +600,8 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   const warPenalty = civ.warEconomy ? wearinessHappinessPenalty(civ.warEconomy.weariness) : 0;
   if (warPenalty > 0) needs.push(peaceNeed(civ.warEconomy!.weariness, warPenalty));
   // [/feat-war-economy]
-  const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty, 0, 100));
+  const memorialBonus = warMemorialMoodBonus(ctx, civ); // 0..WAR_MEMORIAL_HAPPINESS, homes near a War Memorial
+  const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty + memorialBonus, 0, 100));
   const m = moodOf(score);
   const topWants = needs
     .filter((n) => n.score < GOOD_SCORE)
