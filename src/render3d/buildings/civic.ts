@@ -570,16 +570,20 @@ function buildTownHall(lot: Lot): void {
   }
 
   const centerFloors = hu >= 0.85 && hv >= 0.85 ? 4 : 3;
-  const topY = windowedBlock(f, cu0, cv0, cu1, cv1, plazaY, centerFloors, {
-    wall,
-    trim,
-    roof: wc(SLATE_ROOF),
-    bayW: 0.1,
-    piers: true,
-    lit,
-    boarded,
-    shop: false,
-  }, lot.tx * 71 + lot.ty);
+  let topY = 0;
+  // The hall body is the floodlit mass: its solid walls and roof take the wash, its windows keep their own tags.
+  floodWash(lot, FLOOD_WASH_E, () => {
+    topY = windowedBlock(f, cu0, cv0, cu1, cv1, plazaY, centerFloors, {
+      wall,
+      trim,
+      roof: wc(SLATE_ROOF),
+      bayW: 0.1,
+      piers: true,
+      lit,
+      boarded,
+      shop: false,
+    }, lot.tx * 71 + lot.ty);
+  });
 
   // Portico flush against central facade (v - depth === cv1 -> zero air gap, step heights clear 0.041 plinth)
   const portHalf = Math.min(0.2, cuHalf * 0.92);
@@ -593,7 +597,10 @@ function buildTownHall(lot: Lot): void {
   const dCenterV = (cv0 + cv1) / 2 - 0.01;
   const attR = Math.min(0.185, cuHalf * 0.88);
   floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, -attR, dCenterV - attR, attR, dCenterV + attR, topY, 0.044, trim));
-  const dTop = domeOnDrum(f, 0, dCenterV, topY + 0.044, attR * 0.96, 0.12, trim, domeCol, true, boarded ? 0 : lit);
+  let dTop = 0;
+  floodWash(lot, FLOOD_CROWN_E, () => {
+    dTop = domeOnDrum(f, 0, dCenterV, topY + 0.044, attR * 0.96, 0.12, trim, domeCol, true, boarded ? 0 : lit);
+  });
   detail(f, () => {
     // Copper standing-seam dome ribs, gilded portico pediment medallion & civic corner garden parterres
     for (let i = 0; i < 8; i++) {
@@ -3933,18 +3940,21 @@ function townHallBelfry(lot: Lot, plazaY: number): void {
 
   const u0 = -hu + 0.08, u1 = hu - 0.08, v0 = -hv + 0.12, v1 = hv - 0.26;
   const floors = hu >= 0.85 && hv >= 0.85 ? 4 : 3;
-  const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, floors, {
-    wall,
-    trim,
-    roof,
-    bayW: 0.11,
-    piers: true,
-    lit,
-    boarded,
-    shop: false,
-    parapet: false,
-    entrance: false,
-  }, seed);
+  let topY = 0;
+  floodWash(lot, FLOOD_WASH_E, () => {
+    topY = windowedBlock(f, u0, v0, u1, v1, plazaY, floors, {
+      wall,
+      trim,
+      roof,
+      bayW: 0.11,
+      piers: true,
+      lit,
+      boarded,
+      shop: false,
+      parapet: false,
+      entrance: false,
+    }, seed);
+  });
   pitchedRoof(f, u0, v0, u1, v1, topY, 0.12, roof, {
     kind: 'hip',
     overhang: 0.018,

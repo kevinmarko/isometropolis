@@ -331,7 +331,7 @@ describe('floodlit town hall and wonders: night glow', () => {
     expect(failures).toEqual([]);
   }, 120_000);
 
-  it('total triangles are equal with the wash on and off, and the wash moves under 40% of the solid and metal triangles', () => {
+  it('total triangles are equal with the wash on and off, and the wash moves under half of the solid and metal triangles', () => {
     const lines: string[] = [];
     for (const t of targets) {
       for (const lod of [false, true]) {
@@ -351,7 +351,7 @@ describe('floodlit town hall and wonders: night glow', () => {
           const solidOff = tris([off.s, off.m]);
           const moved = washVerts(on) / 3;
           expect(moved, `${t.label} moved triangles`).toBeGreaterThan(0);
-          expect(moved / solidOff, `${t.label} moved share of solid + metal`).toBeLessThanOrEqual(0.4);
+          expect(moved / solidOff, `${t.label} moved share of solid + metal`).toBeLessThanOrEqual(0.5);
           lines.push(`${t.label}: ${moved}/${solidOff} tris moved (${((100 * moved) / solidOff).toFixed(1)}%)`);
         }
       }
