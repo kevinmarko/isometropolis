@@ -435,6 +435,17 @@
   line-height: 1.35;
   color: #cbd5e1;
 }
+/* The milestone pop-up shares the bottom-left corner (left 12px, up to 400px wide): while it shows, the legend moves
+ * to its right so neither covers the other. On windows too narrow for both side by side, the legend rises above it. */
+.viewport-wrap:has(> .milestone-banner:not([hidden])) > .overlay-legend {
+  left: calc(12px + min(400px, 100% - 76px) + var(--pn-space-3));
+}
+@media (max-width: 1150px) {
+  .viewport-wrap:has(> .milestone-banner:not([hidden])) > .overlay-legend {
+    left: var(--pn-space-4);
+    bottom: 180px;
+  }
+}
 .viewport-wrap > .overlay-legend[hidden] {
   display: none !important;
 }

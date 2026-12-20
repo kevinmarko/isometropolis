@@ -76,4 +76,12 @@ describe('overlay groups', () => {
     expect(m![1]).toMatch(/display:\s*flex/);
     expect(panelCss).not.toMatch(/^\.overlay-grid\s*\{/m);
   });
+
+  it('moves the legend beside the milestone pop-up while both are showing', () => {
+    // Both sit in the map's bottom-left corner; without this the pop-up covers the legend.
+    const m = /\.viewport-wrap:has\(>\s*\.milestone-banner:not\(\[hidden\]\)\)\s*>\s*\.overlay-legend\s*\{([^}]*)\}/.exec(panelCss);
+    expect(m).not.toBeNull();
+    expect(m![1]).toMatch(/left:\s*calc\(/);
+    expect(html.indexOf('id="milestone-banner"')).toBeGreaterThan(html.indexOf('<main class="viewport-wrap">'));
+  });
 });
