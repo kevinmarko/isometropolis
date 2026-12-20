@@ -105,6 +105,7 @@ import {
   isRoadPassable,
 } from './maritime.ts';
 import { resolveBuildingPlacementRot } from './stationAlignment.ts';
+import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import {
   computeStreetFestivalBonuses,
   getDeityModifiers,
@@ -6309,6 +6310,19 @@ export function aiUnitBaseStats(role: UnitRole, era: number): { hp: number; atk:
 }
 
 /** Mercenary companies hired in rotation: two soldiers, then an archer, then cavalry. */
+/** Land roles that defend a civ's capital and so muster on good ground instead of in the street. */
+const DEFENDER_MUSTER_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>(['soldier', 'archer', 'ranger', 'cavalry', 'paladin', 'mage']);
+
+/**
+ * Where a freshly raised AI defender walks to first: the best ground within a few tiles of the capital (high ground,
+ * chokepoints, forest for ranged roles). Computer civs only. Falls back to the capital tile itself.
+ */
+function defenderMusterPoint(ctx: WorldContext, civ: Civilization, role: UnitRole): { x: number; y: number } | null {
+  if (civ.id === ctx.chosenCivId || !civ.capital || !DEFENDER_MUSTER_ROLES.has(role)) return null;
+  const pos = pickDefensivePosition(ctx, civ.capital, role);
+  return { x: pos.x + 0.5, y: pos.y + 0.5 };
+}
+
 const MERCENARY_ROLES: readonly UnitRole[] = ['soldier', 'soldier', 'archer', 'cavalry'];
 /** Tick of a civ's last "hired mercenaries" chronicle line (transient; one line per `mercNewsEvery` ticks). */
 const mercNewsTick = new WeakMap<Civilization, number>();
@@ -6347,14 +6361,15 @@ export function hireAiMercenaries(
     const st = aiUnitBaseStats(role, civ.era);
     const x = civ.capital.x + 0.5;
     const y = civ.capital.y + 0.5;
+    const muster = defenderMusterPoint(ctx, civ, role);
     civ.gold -= price;
     ctx.spawnUnit({
       role,
       civId: civ.id,
       x,
       y,
-      tx: x,
-      ty: y,
+      tx: muster?.x ?? x,
+      ty: muster?.y ?? y,
       state: 'idle',
       homeX: civ.capital.x,
       homeY: civ.capital.y,
@@ -8585,14 +8600,15 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       }
 
       const baseStat = aiUnitBaseStats(role, civ.era);
+      const muster = defenderMusterPoint(ctx, civ, role);
 
       ctx.spawnUnit({
         role,
         civId: civ.id,
         x: spawnX,
         y: spawnY,
-        tx: spawnX,
-        ty: spawnY,
+        tx: muster?.x ?? spawnX,
+        ty: muster?.y ?? spawnY,
         state: 'idle',
         homeX: civ.capital.x,
         homeY: civ.capital.y,

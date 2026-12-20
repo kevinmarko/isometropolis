@@ -144,6 +144,7 @@ import { stackInspectorCards } from './inspectorCards.ts';
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
 import './reviewFixes.css';
+import { terrainEffectsText } from './terrainCombatTips.ts';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
@@ -3145,6 +3146,7 @@ export class HudView {
         : '',
       tile.resourceNode !== 'none' ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
       row('Living Nearby', esc(unitSummary)),
+      terrainEffectsText(state, nearbyUnits, tile) ? row('Terrain Effects', esc(terrainEffectsText(state, nearbyUnits, tile))) : '',
     ].join('');
 
     // The inspector re-renders on every refresh: keep the Details fold open if the player opened it.
