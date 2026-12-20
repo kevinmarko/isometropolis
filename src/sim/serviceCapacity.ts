@@ -415,6 +415,12 @@ function stateFor(ctx: WorldContext): ServiceState {
 export interface HousingEntry {
   idx: number;
   cap: number;
+  /**
+   * The tile's `builtYear` (0 when unset), recorded by the seed pass that already has the tile in hand, so the
+   * oldest-first sort in `fillOccupancy` does not re-read a tile object on every comparison. Absent on hand-built
+   * entries (tests): the sort then reads it from the tile, as it always did.
+   */
+  year?: number;
 }
 
 /**
@@ -433,7 +439,8 @@ export function fillOccupancy(
     let left = Number.isFinite(civ.residents) ? civ.residents : civ.population;
     if (!(left > 0)) continue;
     const tiles = ctx.tiles;
-    const yearOf = (e: HousingEntry): number => tiles[(e.idx / MAP_SIZE) | 0][e.idx % MAP_SIZE].builtYear ?? 0;
+    const yearOf = (e: HousingEntry): number =>
+      e.year !== undefined ? e.year : tiles[(e.idx / MAP_SIZE) | 0][e.idx % MAP_SIZE].builtYear ?? 0;
     const sorted = entries.slice().sort((a, b) => yearOf(a) - yearOf(b) || a.idx - b.idx);
     for (let i = 0; i < sorted.length && left > 0; i++) {
       const take = sorted[i].cap < left ? sorted[i].cap : left;

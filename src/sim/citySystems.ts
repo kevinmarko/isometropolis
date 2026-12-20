@@ -3975,9 +3975,11 @@ export function evaluateCitySystems(
         // Housing as recalculatePopAndCap counts it, with the shortage from before this pass reset it.
         const cap = tileHousingCapacity(t, wasMissing);
         if (cap > 0) {
+          // builtYear rides along so fillOccupancy's oldest-first sort needs no tile read per comparison.
+          const year = t.builtYear ?? 0;
           const list = housingByCiv.get(oid);
-          if (list) list.push({ idx, cap });
-          else housingByCiv.set(oid, [{ idx, cap }]);
+          if (list) list.push({ idx, cap, year });
+          else housingByCiv.set(oid, [{ idx, cap, year }]);
         }
       }
       const wantBusStop = stopKind === 'bus';
@@ -4886,14 +4888,10 @@ export function evaluateCitySystems(
       if (cell.roadConnected) compRoad = true;
       if (hasWaterConduit(cell) || cell.watered) compWater = true;
       if ((isPowerSourceType(cell.structure) && cell.buildProgress >= 80) || cell.powered) compPower = true;
-      for (const [dx, dy] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ] as const) {
-        const nx = cell.x + dx;
-        const ny = cell.y + dy;
+      // ORTHO_DIRS (same E, W, S, N order) rather than an array literal: this runs for every tile of every block, twice a tick.
+      for (let d = 0; d < 4; d++) {
+        const nx = cell.x + ORTHO_DIRS[d][0];
+        const ny = cell.y + ORTHO_DIRS[d][1];
         if (!inBounds(nx, ny)) continue;
         const nt = tiles[ny][nx];
         if (comp.ownerCivId !== null && nt.ownerCivId !== null && nt.ownerCivId !== comp.ownerCivId) {

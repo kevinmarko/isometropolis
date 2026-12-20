@@ -89,6 +89,26 @@ describe('Service capacity', () => {
     expect(fresh.builtYear).toBe(9);
   });
 
+  it('fills the same whether entries carry their build year (the seed pass) or the sort reads it from the tile', () => {
+    const world = worldWith(55);
+    const civId = world.chosenCivId;
+    // Mixed ages, a tie (two homes built in year 2 fall back to row-major order) and one with no builtYear at all.
+    const spots: Array<[number, number | undefined]> = [[50, 7], [51, 2], [52, 1], [53, 2], [54, undefined], [55, 5]];
+    for (const [x, year] of spots) world.tiles[50][x].builtYear = year as number;
+    const bare = spots.map(([x]) => ({ idx: idx(x, 50), cap: 20 }));
+    const withYear = bare.map((e) => ({ ...e, year: world.tiles[50][e.idx % MAP_SIZE].builtYear ?? 0 }));
+    const fromTiles = new Float32Array(MAP_SIZE * MAP_SIZE);
+    const fromEntries = new Float32Array(MAP_SIZE * MAP_SIZE);
+    fillOccupancy(world, new Map([[civId, bare]]), fromTiles);
+    fillOccupancy(world, new Map([[civId, withYear]]), fromEntries);
+    expect(Array.from(fromEntries)).toEqual(Array.from(fromTiles));
+    // 55 residents, 20 a home, oldest first: year 0 (x 54) and year 1 (x 52) fill, then year 2 (x 51) takes the last 15.
+    expect(fromEntries[idx(54, 50)]).toBe(20);
+    expect(fromEntries[idx(52, 50)]).toBe(20);
+    expect(fromEntries[idx(51, 50)]).toBe(15);
+    expect(fromEntries[idx(53, 50)]).toBe(0);
+  });
+
   it('strength is capacity / load, and overlapping stations share the load', () => {
     const world = worldWith(2400);
     const civId = world.chosenCivId;
