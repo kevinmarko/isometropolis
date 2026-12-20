@@ -64,6 +64,7 @@ import {
 } from './buildings/registry.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { buildPocketParkCenterpiece, pocketParkStyleIndex } from './buildings/waterfrontParkStyles.ts';
+import { footprintDamageBucket, markTintBatches, tintBatchesSince } from './buildings/damageTint.ts';
 
 export { BUILDING_BUILDERS, STRUCTURE_COVERAGE, assertStructureCoverage };
 export type { StructureRenderLayer };
@@ -273,6 +274,9 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       const abandoned = isAbandonedLook(t);
       const damaged = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
       const scorched = t.onFire > 0;
+      // Battle damage: a three-step soot tint over the whole lot (see buildings/damageTint.ts). Building sites and ruins
+      // are never tinted: a site is bare material and ruins are already as dark as they get.
+      const battleBucket = t.buildProgress < 100 || t.structure === 'ruins' ? 0 : footprintDamageBucket(tiles, t, sz.w, sz.h);
       const lit = unpowered || abandoned ? 0 : damaged ? 0.2 : 0.65 + hash01(tx, ty, 41) * 0.13;
 
       const designSeed = effectiveDesignSeed(t);
@@ -319,6 +323,9 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         continue;
       }
 
+      // Everything the lot emits from here until the decay accents is tinted afterwards (rare path: bucket 0 skips it all)
+      const tintMarks = battleBucket > 0 ? markTintBatches(b) : null;
+
       if (layer === 'park') {
         setLotSeason(season, snowyWinter);
         try {
@@ -359,6 +366,10 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         }
         // [/feat-district-identity]
       }
+
+      // Walls, roofs, props and their near/far LOD copies darken; lit windows and lamps keep their glow. The embers and
+      // boarded-up accents below are added AFTER this on purpose: they already carry their own dark, ember colours.
+      if (tintMarks) tintBatchesSince(b, tintMarks, battleBucket);
 
       if (scorched) {
         // [feat-living-waterfronts] embers would hover over the pier/berth's open-water cell; those pieces show scorch in their own lamps

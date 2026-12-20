@@ -1156,8 +1156,11 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     t.tollFee = 1;
 
     const base = tileSig(t);
-    t.hp = 60; // >= 45% maxHp
+    t.hp = 80; // chip damage: still above two thirds, so the same look and no chunk rebuild
     expect(tileSig(t)).toBe(base);
+    t.hp = 70;
+    expect(tileSig(t)).toBe(base);
+    t.hp = 100;
     t.roadCondition = 75; // >= 60
     expect(tileSig(t)).toBe(base);
     t.missingUtility = 'water'; // ignored by 3D renderer
@@ -1166,6 +1169,8 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     expect(tileSig(t)).toBe(base);
 
     // Visual transitions MUST change tileSig
+    t.hp = 60; // below two thirds -> the battle scorch steps in (damageBucket 1)
+    expect(tileSig(t)).not.toBe(base);
     t.hp = 40; // < 45% -> damaged
     expect(tileSig(t)).not.toBe(base);
     t.hp = 100;

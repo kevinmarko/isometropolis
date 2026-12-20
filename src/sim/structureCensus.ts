@@ -14,6 +14,10 @@
  * and in any case after CENSUS_MAX_AGE_S of sim time, which bounds how late a structure written straight into a tile
  * (tests, code paths that skip markTileDirty) can start to count. Within that window it only delays a newly placed
  * hub / port / drawbridge / aura building from being noticed; it never serves a removed or captured one.
+ *
+ * The same walk also lists the airports / market buildings (`tradeSites`) and holy sites (`holySites`), so the
+ * end-of-tick `rebuildTradeRoutes` and `evaluateVictories` read those lists instead of walking the map again. They
+ * are only ever used from a census walked at that moment (`getFreshStructureCensus`), never from a cached one.
  */
 import { MAP_SIZE, StructureType, Tile, WorldContext } from '../types.ts';
 
@@ -43,7 +47,7 @@ export function setRealtimeCensusMaxAge(seconds: number): void {
  * Every structure some realtime consumer filters for: supply hubs (warfare.collectSupplyHubsByCiv), naval blockade
  * ports and escorts (warfare.evaluateNavalBlockades), aura / healing lookups (units.stepUnitsRealtime) and drawbridges.
  */
-const CENSUS_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+const CENSUS_STRUCTURES: readonly StructureType[] = [
   'town_hall',
   'barracks',
   'citadel',
@@ -58,13 +62,52 @@ const CENSUS_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'dock',
   'cargo_seaport',
   'drawbridge',
-]);
+];
+
+/**
+ * Structures the end-of-tick trade-route rebuild looks for beyond CENSUS_STRUCTURES (it also needs town halls, air
+ * docks, docks and cargo seaports, which are already candidates): airports and the market buildings.
+ */
+const TRADE_SITE_STRUCTURES: readonly StructureType[] = [
+  'regional_airport',
+  'international_airport',
+  'market',
+  'bank',
+  'emporium',
+];
+
+/** Structures `WorldState.evaluateVictories` counts as the chosen civ's holy sites. */
+const HOLY_SITE_STRUCTURES: readonly StructureType[] = ['shrine', 'amphitheater', 'mage_tower', 'wonder'];
+
+const KIND_CENSUS = 1;
+const KIND_TRADE_SITE = 2;
+const KIND_HOLY_SITE = 4;
+
+/**
+ * One lookup per non-empty tile tells the walk which lists it belongs to. (A separate Set per list would hash the
+ * structure name up to three times for every built tile.) No structure is in more than one group.
+ */
+const STRUCTURE_KIND: ReadonlyMap<StructureType, number> = (() => {
+  const m = new Map<StructureType, number>();
+  for (const st of CENSUS_STRUCTURES) m.set(st, (m.get(st) ?? 0) | KIND_CENSUS);
+  for (const st of TRADE_SITE_STRUCTURES) m.set(st, (m.get(st) ?? 0) | KIND_TRADE_SITE);
+  for (const st of HOLY_SITE_STRUCTURES) m.set(st, (m.get(st) ?? 0) | KIND_HOLY_SITE);
+  return m;
+})();
 
 export interface StructureCensus {
   /** Tiles whose structure was in CENSUS_STRUCTURES when walked, in row-major order (as the full-map loops were). */
   candidates: Tile[];
   /** Subset of candidates that were drawbridges when walked. */
   drawbridges: Tile[];
+  /**
+   * Tiles that were airports or market buildings (TRADE_SITE_STRUCTURES) when walked, row-major. Together with the
+   * town hall / air dock / dock / cargo seaport candidates this is everything `rebuildTradeRoutes` reads, so it no
+   * longer walks the map itself. Consumers re-apply their own predicate (owner, buildProgress, ...) to the live tile.
+   */
+  tradeSites: Tile[];
+  /** Tiles that were shrines, amphitheaters, mage towers or wonders when walked, row-major (`evaluateVictories`). */
+  holySites: Tile[];
   /** Non-port tiles with a leftover `blockaded` flag at walk time (cleared by the blockade pass, as before). */
   staleBlockaded: Tile[];
   /** Non-drawbridge tiles with a leftover `drawbridgeOpen` flag at walk time (cleared by the drawbridge pass). */
@@ -89,6 +132,8 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
   structureCensusStats.walks++;
   const candidates: Tile[] = [];
   const drawbridges: Tile[] = [];
+  const tradeSites: Tile[] = [];
+  const holySites: Tile[] = [];
   const staleBlockaded: Tile[] = [];
   const staleOpenBridges: Tile[] = [];
   const h = Math.min(MAP_SIZE, tiles.length);
@@ -101,9 +146,15 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
       // Most tiles are empty: one string compare skips the Set lookup (which hashes the string) for them. This made
       // the whole walk about 2.8x faster (cold cache, late-game map: ~3.0 ms to ~1.1 ms), down to the cost of just
       // reading `structure`, `blockaded` and `drawbridgeOpen` (the flags sit in a second cache line of the tile).
-      if (st !== 'none' && CENSUS_STRUCTURES.has(st)) {
-        candidates.push(t);
-        if (st === 'drawbridge') drawbridges.push(t);
+      if (st !== 'none') {
+        const kind = STRUCTURE_KIND.get(st);
+        if (kind !== undefined) {
+          if (kind & KIND_CENSUS) {
+            candidates.push(t);
+            if (st === 'drawbridge') drawbridges.push(t);
+          } else if (kind & KIND_TRADE_SITE) tradeSites.push(t);
+          else if (kind & KIND_HOLY_SITE) holySites.push(t);
+        }
       }
       if (t.blockaded && st !== 'dock' && st !== 'cargo_seaport' && st !== 'ferry_terminal') {
         staleBlockaded.push(t);
@@ -111,7 +162,7 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
       if (t.drawbridgeOpen && st !== 'drawbridge') staleOpenBridges.push(t);
     }
   }
-  return { candidates, drawbridges, staleBlockaded, staleOpenBridges, fresh: true };
+  return { candidates, drawbridges, tradeSites, holySites, staleBlockaded, staleOpenBridges, fresh: true };
 }
 
 /**

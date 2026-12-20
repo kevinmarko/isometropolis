@@ -265,7 +265,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-landmarks-wonders',
-        summary: '🏛️ Civic Halls, Milestones & Wonders (16)',
+        summary: '🏛️ Civic Halls, Milestones & Wonders (17)',
         tools: [
           'civ_academy',
           'civ_granary',
@@ -274,6 +274,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_arcane',
           'civ_courthouse',
           'civ_post_office',
+          'civ_war_memorial',
           'civ_manor',
           'civ_grand_central',
           'civ_exchange',
@@ -544,6 +545,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_substation: 'substation',
   civ_courthouse: 'courthouse',
   civ_post_office: 'post_office',
+  civ_war_memorial: 'war_memorial',
   civ_museum: 'museum',
   civ_arena: 'arena',
   civ_art_museum: 'art_museum',

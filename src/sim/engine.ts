@@ -55,6 +55,10 @@ import {
   unslotArtifactsAtAnchor,
 } from './tourism.ts';
 import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
+// [feat-war-economy]
+import { invalidateChokepoints, invalidateChokepointTile } from './war/chokepoints.ts';
+import { normalizeWarEconomy, stepWarEconomyTick } from './war/warEconomyTick.ts';
+// [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
 import { generateOracleReports } from './advisors.ts';
 import {
@@ -207,7 +211,7 @@ import {
   triggerTrialInvasion,
   type TrialInvasionResult,
 } from './warfare.ts';
-import { getFreshStructureCensus } from './structureCensus.ts';
+import { getFreshStructureCensus, type StructureCensus } from './structureCensus.ts';
 import {
   WARFARE_PACING_DEFS,
   WARFARE_PACING_ORDER,
@@ -795,6 +799,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'arcade_pier',
   'marina_berth',
   'yacht_club',
+  // [feat-war-economy] (appended; never reorder)
+  'war_memorial',
   // [feat-resource-deposits] (appended; never reorder)
   'coal_mine',
 ];
@@ -802,6 +808,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
 const PACKED_RESOURCE_IDX = new Map<string, number>(PACKED_RESOURCES.map((v, i) => [v, i]));
 const PACKED_ZONE_IDX = new Map<string, number>(PACKED_ZONES.map((v, i) => [v, i]));
+/** Live visual effects kept at once; the oldest is dropped first. Big battles spawn arrow volleys, so this is 160. */
+const MAX_VISUAL_EFFECTS = 160;
 const PACKED_ROAD_STYLE_IDX = new Map<string, number>(PACKED_ROAD_STYLES.map((v, i) => [v, i]));
 const PACKED_MISSING_UTIL_IDX = new Map<string, number>(PACKED_MISSING_UTILS.map((v, i) => [v, i]));
 const PACKED_STRUCTURE_IDX = new Map<string, number>(PACKED_STRUCTURES.map((v, i) => [v, i]));
@@ -1082,6 +1090,8 @@ export class WorldState implements WorldContext {
   public tiles: Tile[][];
   public civs: Civilization[];
   public units: UnitAgent[] = [];
+  /** Casualties of a shot that has not landed yet, drawn until it does (see `WorldContext.dyingUnits`). Never saved. */
+  public dyingUnits: UnitAgent[] = [];
   public weather: WeatherCell[] = [];
   public effects: VisualEffect[] = [];
   public incidents: CityIncident[] = [];
@@ -1122,6 +1132,8 @@ export class WorldState implements WorldContext {
   public serviceCapacityPhaseInStartTick?: number;
   public pendingPetition: AdvisorPetition | null = null;
   public pendingPeaceOffer: import('../types.ts').PeaceOffer | null = null;
+  /** [feat-war-economy] This tick's war events for the news ticker (sim/war/warEconomyTick.ts). Transient, not saved. */
+  public pendingWarNews: import('../types.ts').WarNewsEvents | undefined = undefined;
   public activeScenario: ActiveScenarioState | null = null;
   public activeRegionalBid: import('../types.ts').ActiveRegionalBid | null = null;
   public newsFeed: NewsHeadline[] = [];
@@ -2495,9 +2507,15 @@ export class WorldState implements WorldContext {
   /**
    * `cacheCensus` (end of stepWorldTick only): leave the structure census walked here for the next realtime step to
    * reuse (structureCensus.getFreshStructureCensus).
+   *
+   * Returns the census it walked. That walk also lists the airports, market buildings and holy sites, so this
+   * method needs no tile walk of its own, and a caller that goes on to `evaluateVictories` can pass the census on
+   * instead of walking the map a third time. The census is exact for the tiles as they are on return: the blockade
+   * pass only writes `blockaded`, never a structure, owner or build progress.
    */
-  public rebuildTradeRoutes(cacheCensus = false): void {
-    const { fullyBlockadedCivs } = evaluateNavalBlockades(this, getFreshStructureCensus(this, cacheCensus));
+  public rebuildTradeRoutes(cacheCensus = false): StructureCensus {
+    const census = getFreshStructureCensus(this, cacheCensus);
+    const { fullyBlockadedCivs } = evaluateNavalBlockades(this, census);
     const chosenSeaMult = getActiveRelicModifiers(this, this.chosenCivId).seaTradeMult;
     const hasAirdock = new Set<number>();
     const hasIntlAirport = new Set<number>();
@@ -2507,27 +2525,28 @@ export class WorldState implements WorldContext {
 
     for (const c of this.civs) cityLists.set(c.id, []);
 
-    for (let y = 0; y < MAP_SIZE; y++) {
-      for (let x = 0; x < MAP_SIZE; x++) {
-        const t = this.tiles[y][x];
-        if (t.ownerCivId === null || t.buildProgress < 100) continue;
-        if (t.structure === 'town_hall') cityLists.get(t.ownerCivId)?.push({ x, y });
-        else if (
-          t.structure === 'airdock' ||
-          t.structure === 'regional_airport' ||
-          t.structure === 'international_airport'
-        ) {
-          hasAirdock.add(t.ownerCivId);
-          if (t.structure === 'international_airport') hasIntlAirport.add(t.ownerCivId);
-        }
-        else if (t.structure === 'dock' || (t.structure === 'cargo_seaport' && isMultiTilePrimary(t))) {
-          hasDock.add(t.ownerCivId);
-        }
-        else if (t.structure === 'market' || t.structure === 'bank' || t.structure === 'emporium') {
-          hasMarket.add(t.ownerCivId);
-        }
+    // Town halls, air docks, docks and cargo seaports are census candidates; airports and market buildings are the
+    // census's trade sites. Both lists are row-major, so each civ's town halls keep the order the map walk gave them.
+    const noteTradeTile = (t: Tile): void => {
+      if (t.ownerCivId === null || t.buildProgress < 100) return;
+      if (t.structure === 'town_hall') cityLists.get(t.ownerCivId)?.push({ x: t.x, y: t.y });
+      else if (
+        t.structure === 'airdock' ||
+        t.structure === 'regional_airport' ||
+        t.structure === 'international_airport'
+      ) {
+        hasAirdock.add(t.ownerCivId);
+        if (t.structure === 'international_airport') hasIntlAirport.add(t.ownerCivId);
       }
-    }
+      else if (t.structure === 'dock' || (t.structure === 'cargo_seaport' && isMultiTilePrimary(t))) {
+        hasDock.add(t.ownerCivId);
+      }
+      else if (t.structure === 'market' || t.structure === 'bank' || t.structure === 'emporium') {
+        hasMarket.add(t.ownerCivId);
+      }
+    };
+    for (const t of census.candidates) noteTradeTile(t);
+    for (const t of census.tradeSites) noteTradeTile(t);
 
     const routes: TradeRoute[] = [];
     for (const c of this.civs) {
@@ -2620,24 +2639,30 @@ export class WorldState implements WorldContext {
     }
 
     this.tradeRoutes = routes;
+    return census;
   }
 
-  public evaluateVictories(recordIfWon = false): VictoryProgress[] {
+  /**
+   * `census`: one walked just now over these same tiles (what `rebuildTradeRoutes` returns), when the caller has one,
+   * so the holy sites come from its list instead of another full-map walk. Leave it out and the map is walked here.
+   */
+  public evaluateVictories(recordIfWon = false, census?: StructureCensus): VictoryProgress[] {
     const chosen = this.getChosenCiv();
     let holySites = 0;
-    for (let y = 0; y < MAP_SIZE; y++) {
-      for (let x = 0; x < MAP_SIZE; x++) {
-        const t = this.tiles[y][x];
-        if (
-          t.ownerCivId === chosen.id &&
-          t.buildProgress >= 100 &&
-          (!isMultiTile(t) || isMultiTilePrimary(t)) &&
-          (t.structure === 'shrine' ||
-            t.structure === 'amphitheater' ||
-            t.structure === 'mage_tower' ||
-            t.structure === 'wonder')
-        ) {
-          holySites++;
+    const isChosenHolySite = (t: Tile): boolean =>
+      t.ownerCivId === chosen.id &&
+      t.buildProgress >= 100 &&
+      (!isMultiTile(t) || isMultiTilePrimary(t)) &&
+      (t.structure === 'shrine' ||
+        t.structure === 'amphitheater' ||
+        t.structure === 'mage_tower' ||
+        t.structure === 'wonder');
+    if (census) {
+      for (const t of census.holySites) if (isChosenHolySite(t)) holySites++;
+    } else {
+      for (let y = 0; y < MAP_SIZE; y++) {
+        for (let x = 0; x < MAP_SIZE; x++) {
+          if (isChosenHolySite(this.tiles[y][x])) holySites++;
         }
       }
     }
@@ -2753,7 +2778,8 @@ export class WorldState implements WorldContext {
   }
 
   public spawnEffect(effect: Omit<VisualEffect, 'id'>): void {
-    if (this.effects.length > 90) this.effects.shift();
+    // 160 matches MAX_BATTLE_FX in render3d/fx/battleFxLogic.ts (sim code never imports the renderer)
+    if (this.effects.length >= MAX_VISUAL_EFFECTS) this.effects.shift();
     this.effects.push({
       ...effect,
       id: this.nextId(),
@@ -2777,6 +2803,9 @@ export class WorldState implements WorldContext {
     if (!inBounds(x, y)) return;
     this.renderDirtyVersion++;
     if (kind !== 'progress') this.structureDirtyVersion++;
+    // [feat-terrain-combat] A changed tile can open or close a narrow pass: drop the cached scores around it. Progress
+    // ticks and utility flags (power, shortage) never change the land or what armies can walk over.
+    if (kind !== 'progress' && topology) invalidateChokepointTile(this, x, y);
     if (topology && kind !== 'progress' && touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
     const packed = y * MAP_SIZE + x;
     const kindCode =
@@ -2809,6 +2838,7 @@ export class WorldState implements WorldContext {
   }
 
   public markAllRenderDirty(): void {
+    invalidateChokepoints(this, 'all'); // [feat-terrain-combat] a bulk terraform or load can reshape any pass
     this.renderDirtyVersion++;
     this.structureDirtyVersion++;
     this.renderFullDirtyVersion++;
@@ -5093,6 +5123,8 @@ export class WorldState implements WorldContext {
     stepBudgetTick(this);
     // [/feat-budget-emergency]
     stepEventsTick(this);
+    // [feat-war-economy] before happiness, so this tick's mood sees this tick's weariness
+    stepWarEconomyTick(this);
     stepHappinessTick(this);
     stepVassalTributeTick(this);
     stepInvasionsTick(this, true);
@@ -5231,8 +5263,8 @@ export class WorldState implements WorldContext {
     evaluateScenarioProgress(this);
     stepPeaceOffer(this);
     stepRivalNews(this);
-    this.rebuildTradeRoutes(true);
-    this.evaluateVictories(true);
+    const tickEndCensus = this.rebuildTradeRoutes(true);
+    this.evaluateVictories(true, tickEndCensus);
     this.newsFeed = generateCityHeadlines(this);
     const playerCiv = this.getChosenCiv();
     if (playerCiv.isAlive) {
@@ -5813,6 +5845,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_substation') return 'substation';
     if (tool === 'civ_courthouse') return 'courthouse';
     if (tool === 'civ_post_office') return 'post_office';
+    if (tool === 'civ_war_memorial') return 'war_memorial';
     if (tool === 'civ_museum') return 'museum';
     if (tool === 'civ_arena') return 'arena';
     if (tool === 'civ_art_museum') return 'art_museum';
@@ -11697,6 +11730,7 @@ export class WorldState implements WorldContext {
           ? c.activeCharterBuffs.map((b) => ({ ...b }))
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
+        warEconomy: c.warEconomy ? { ...c.warEconomy } : undefined, // [feat-war-economy]
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -11834,6 +11868,7 @@ export class WorldState implements WorldContext {
     // (Venue events are rebuilt from the saved tourism schedule on the next tick.)
     this.incidents = [];
     this.events = [];
+    this.pendingWarNews = undefined;
     resetIncidentRuntime(this);
     resetEventsRuntime(this);
     this.worldName = snap.worldName ?? 'Restored World';
@@ -12165,6 +12200,7 @@ export class WorldState implements WorldContext {
             }
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
+        warEconomy: normalizeWarEconomy(c.warEconomy), // [feat-war-economy] (saved)
         seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
         portImports: c.portImports && typeof c.portImports === 'object' ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) } : undefined,
         exportContracts: Array.isArray(c.exportContracts)
@@ -12346,6 +12382,7 @@ export class WorldState implements WorldContext {
       .slice(-80)
       .map((e) => ({ ...e }));
     this.effects = [];
+    this.dyingUnits = [];
     this.miracleHighlights = [];
     this.milestoneNotices = [];
     this.markAllRenderDirty();

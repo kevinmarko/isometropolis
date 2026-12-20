@@ -350,6 +350,31 @@ export function getCivActiveWorkforce(civ?: Civilization): number {
   return Math.max(6, Math.round(pop * BASELINE_WORKING_SHARE));
 }
 
+/**
+ * Share of normal job-filling left after conscription (`civ.warEconomy.outputMult`, written by the war-economy tick).
+ * Old saves, AI civs without a war economy and bad values read as 1, so nothing changes for them.
+ */
+export function getCivWarOutputMult(civ?: Civilization): number {
+  const raw = civ?.warEconomy?.outputMult ?? 1;
+  return Number.isFinite(raw) ? clamp(raw, 0, 1) : 1;
+}
+
+/** Workers of `count` still at their jobs once conscripts are away. Exactly `count` at full output. */
+function employedShare(count: number, outputMult: number): number {
+  return outputMult >= 1 ? count : Math.floor(count * outputMult);
+}
+
+/**
+ * Working-age people actually filling jobs: the active workforce less the conscripts drawn by the civ's army. Same as
+ * `getCivActiveWorkforce` in peace. Use this (not the active workforce) where jobs are filled; conscription maths uses
+ * the active workforce as its denominator.
+ */
+export function getCivEmployedWorkforce(civ?: Civilization): number {
+  const active = getCivActiveWorkforce(civ);
+  const mult = getCivWarOutputMult(civ);
+  return mult >= 1 ? active : Math.max(1, Math.floor(active * mult));
+}
+
 export interface CivWorkforceEvalInput {
   schools: number;
   workshops: number;
@@ -665,11 +690,16 @@ export function evaluateCivWorkforceAndDemographics(
   civ.educationLevel = computedEdu;
 
   // 2) High-Era Skilled Staffing Bottlenecks
-  const scholarFulfill = totalReqScholars > 0 ? Math.min(1, scholarsEngineers / totalReqScholars) : 1;
-  const artisanFulfill = totalReqArtisans > 0 ? Math.min(1, artisans / totalReqArtisans) : 1;
+  // Jobs are filled here. Conscripts called up by the civ's army (warEconomy.outputMult) are away from their jobs, so
+  // only the employed share of each tier staffs buildings. The tiers themselves still count everyone who lives here.
+  const warOutputMult = getCivWarOutputMult(civ);
+  const employedScholars = employedShare(scholarsEngineers, warOutputMult);
+  const employedArtisans = employedShare(artisans, warOutputMult);
+  const scholarFulfill = totalReqScholars > 0 ? Math.min(1, employedScholars / totalReqScholars) : 1;
+  const artisanFulfill = totalReqArtisans > 0 ? Math.min(1, employedArtisans / totalReqArtisans) : 1;
   const hasHighEraBuildings = totalReqScholars + totalReqArtisans > 0;
   const anyShortage =
-    hasHighEraBuildings && (scholarsEngineers < totalReqScholars || artisans < totalReqArtisans);
+    hasHighEraBuildings && (employedScholars < totalReqScholars || employedArtisans < totalReqArtisans);
   const relaxedMode = ctx.crisisSettings?.enabled === false;
   const minStaffingFloor = relaxedMode ? 0.85 : 0.25;
   const rawHighMult = hasHighEraBuildings
@@ -689,8 +719,8 @@ export function evaluateCivWorkforceAndDemographics(
   const reqArtisansArr = HIGH_ERA_STAFFING_STRUCTURES.map(
     (s) => structureCounts[s] * HIGH_ERA_STAFFING_REQS[s].artisans
   );
-  const assignedScholarsArr = apportionPool(reqScholarsArr, scholarsEngineers);
-  const assignedArtisansArr = apportionPool(reqArtisansArr, artisans);
+  const assignedScholarsArr = apportionPool(reqScholarsArr, employedScholars);
+  const assignedArtisansArr = apportionPool(reqArtisansArr, employedArtisans);
 
   const staffingBottlenecks: StaffingBottleneckEntry[] = HIGH_ERA_STAFFING_STRUCTURES.map((structure, idx) => {
     const cnt = structureCounts[structure];
@@ -864,7 +894,7 @@ export function evaluateCivWorkforceAndDemographics(
   civ.migration = migration;
 
   return {
-    workforce: scalarWorkforce,
+    workforce: warOutputMult >= 1 ? scalarWorkforce : Math.max(1, Math.floor(scalarWorkforce * warOutputMult)),
     workforceTiers,
     demographics: demo,
     migration,
@@ -1289,16 +1319,20 @@ export function stepWorkforceAndMigrationTick(
       const totalReqS = reqScholarsArr.reduce((s, n) => s + n, 0);
       const totalReqA = reqArtisansArr.reduce((s, n) => s + n, 0);
       const hasHigh = totalReqS + totalReqA > 0;
-      const sFulfill = totalReqS > 0 ? Math.min(1, wf.scholarsEngineers / totalReqS) : 1;
-      const aFulfill = totalReqA > 0 ? Math.min(1, wf.artisans / totalReqA) : 1;
-      const shortage = hasHigh && (wf.scholarsEngineers < totalReqS || wf.artisans < totalReqA);
+      // Same conscription rule as evaluateCivWorkforceAndDemographics: only the employed share staffs jobs.
+      const warMult = getCivWarOutputMult(civ);
+      const empS = employedShare(wf.scholarsEngineers, warMult);
+      const empA = employedShare(wf.artisans, warMult);
+      const sFulfill = totalReqS > 0 ? Math.min(1, empS / totalReqS) : 1;
+      const aFulfill = totalReqA > 0 ? Math.min(1, empA / totalReqA) : 1;
+      const shortage = hasHigh && (empS < totalReqS || empA < totalReqA);
       const minFloor = relaxedMigration ? 0.85 : 0.25;
       const rawMult = hasHigh
         ? Number(clamp(minFloor + (1 - minFloor) * (sFulfill * 0.7 + aFulfill * 0.3), minFloor, 1.0).toFixed(2))
         : 1;
       const globalMult = shortage ? Math.min(0.99, rawMult) : rawMult;
-      const assignedSArr = apportionPool(reqScholarsArr, wf.scholarsEngineers);
-      const assignedAArr = apportionPool(reqArtisansArr, wf.artisans);
+      const assignedSArr = apportionPool(reqScholarsArr, empS);
+      const assignedAArr = apportionPool(reqArtisansArr, empA);
       wf.highEraStaffingMult = globalMult;
       wf.staffingBottlenecks = wf.staffingBottlenecks.map((b, idx) => {
         const ratio = b.buildingCount > 0 ? globalMult : 1;

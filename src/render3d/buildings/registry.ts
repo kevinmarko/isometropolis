@@ -26,6 +26,7 @@ import { TRANSIT_ENGINEERING_BUILDERS, type TransitEngineeringStructureType } fr
 import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from './grandCentralHall.ts';
 import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
+import { WAR_MEMORIAL_BUILDERS, type WarMemorialStructureType } from './warMemorialBuilding.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -128,7 +129,8 @@ export type M2BuildingStructureType =
   | GrandCentralHallStructureType
   | CleanTechStructureType
   | NatureReserveStructureType // [feat-living-waterfronts]
-  | WaterfrontStructureType; // [feat-living-waterfronts]
+  | WaterfrontStructureType // [feat-living-waterfronts]
+  | WarMemorialStructureType; // [feat-war-economy]
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -149,6 +151,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...GRAND_CENTRAL_HALL_BUILDERS,
   ...NATURE_RESERVE_BUILDERS, // [feat-living-waterfronts]
   ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
+  ...WAR_MEMORIAL_BUILDERS, // [feat-war-economy]
 };
 
 /**
@@ -766,6 +769,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   // Civic, landmark and highway-services expansion (7), see docs/features/civic-landmarks-highways.md
   courthouse: 'building',
   post_office: 'building',
+  war_memorial: 'building', // [feat-war-economy]
   museum: 'building',
   lighthouse: 'building',
   cathedral: 'building',

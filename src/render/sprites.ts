@@ -38,6 +38,7 @@ import { hasStoneDeposit, isCoalSeam } from '../sim/mineSites.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
+import { drawnBy3D, flightEnd, flightProgressAt, hasStarted, pendingHitHp, shownHp, stillDying } from '../render3d/fx/battleFxLogic.ts';
 import {
   CameraRotation,
   CameraState,
@@ -373,7 +374,7 @@ export function drawOverlayTint(
   h: number,
   overlay: OverlayMode
 ): void {
-  if (overlay === 'none' || overlay === 'tourism') return;
+  if (overlay === 'none' || overlay === 'tourism' || overlay === 'defense') return;
   let fill: string | null = null;
   if (overlay === 'realms' && t.ownerCivId !== null) {
     const c = state.getCiv(t.ownerCivId)?.color ?? '#ffffff';
@@ -805,19 +806,24 @@ function drawZonePad(
   ctx.restore();
 }
 
+/**
+ * `hp` is the hit points the bar shows, not always `u.hp`: the sim takes a hit off the moment a shot is fired, and the
+ * bar waits until the shot lands (`pendingHitHp`, render3d/fx/battleFxLogic.ts).
+ */
 function drawUnitCombatHud(
   ctx: CanvasRenderingContext2D,
   u: UnitAgent,
+  hp: number,
   cx: number,
   topY: number,
   z: number
 ): void {
   if (z < 0.42) return;
   const rank = getUnitVeterancyRank(u.xp ?? 0);
-  if (u.hp < u.maxHp || u.isInvasionLeader) {
+  if (hp < u.maxHp || u.isInvasionLeader) {
     const bw = (u.isInvasionLeader ? 18 : 13) * z;
     const bh = (u.isInvasionLeader ? 3.0 : 2.4) * z;
-    const pct = clamp(u.hp / Math.max(1, u.maxHp), 0, 1);
+    const pct = clamp(hp / Math.max(1, u.maxHp), 0, 1);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.fillRect(cx - bw * 0.5, topY - bh, bw, bh);
     ctx.fillStyle = u.isRaider
@@ -846,7 +852,7 @@ function drawUnitCombatHud(
     ctx.fill();
     ctx.stroke();
   } else if (rank >= 1) {
-    const starY = u.hp < u.maxHp ? topY - 4.8 * z : topY - 1.8 * z;
+    const starY = hp < u.maxHp ? topY - 4.8 * z : topY - 1.8 * z;
     ctx.fillStyle = '#fde047';
     ctx.strokeStyle = '#78350f';
     ctx.lineWidth = Math.max(0.6, 0.8 * z);
@@ -859,7 +865,7 @@ function drawUnitCombatHud(
     }
   }
   if (u.inSupply === false && !u.isRaider) {
-    const supY = topY - (u.hp < u.maxHp || rank >= 1 ? 8.2 * z : 4.2 * z);
+    const supY = topY - (hp < u.maxHp || rank >= 1 ? 8.2 * z : 4.2 * z);
     ctx.fillStyle = 'rgba(124, 45, 18, 0.92)';
     ctx.strokeStyle = '#fb923c';
     ctx.lineWidth = Math.max(0.8, 1.0 * z);
@@ -1028,6 +1034,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_substation') return 'substation';
   if (tool === 'civ_courthouse') return 'courthouse';
   if (tool === 'civ_post_office') return 'post_office';
+  if (tool === 'civ_war_memorial') return 'war_memorial';
   if (tool === 'civ_museum') return 'museum';
   if (tool === 'civ_arena') return 'arena';
   if (tool === 'civ_art_museum') return 'art_museum';
@@ -1667,10 +1674,12 @@ export function renderWorld(
 
   const gridMode: SurveyGridMode = interaction.gridMode ?? 'build';
 
+  // Hit points that shots still in the air have not taken yet: a health bar waits for the shot to land
+  const heldHits = pendingHitHp(state.effects);
+
   // Bucket active units by rotated isometric diagonal sum for clean occlusion behind tall structures
   const unitBuckets = new Map<number, UnitAgent[]>();
-  for (const u of state.units) {
-    if (u.hp <= 0) continue;
+  const bucketUnit = (u: UnitAgent): void => {
     const { rx: urx, ry: ury } = rotateGridCoord(Math.round(u.x - 0.5), Math.round(u.y - 0.5), activeRenderRot);
     const sum = clamp(urx + ury, 0, 2 * (MAP_SIZE - 1));
     let arr = unitBuckets.get(sum);
@@ -1679,6 +1688,13 @@ export function renderWorld(
       unitBuckets.set(sum, arr);
     }
     arr.push(u);
+  };
+  for (const u of state.units) {
+    if (u.hp > 0) bucketUnit(u);
+  }
+  // Casualties of a shot that has not landed keep their bar until it does (sim/war/hitHold.ts)
+  for (const u of state.dyingUnits) {
+    if (stillDying(u, heldHits)) bucketUnit(u);
   }
 
   // Viewport-Culled Painter's Diagonal Loop in Rotated View Space
@@ -1752,7 +1768,7 @@ export function renderWorld(
           sy,
           tileW,
           tileH,
-          interaction.overlay === 'traffic' || interaction.overlay === 'tourism' ? 'none' : interaction.overlay
+          interaction.overlay === 'traffic' || interaction.overlay === 'tourism' || interaction.overlay === 'defense' ? 'none' : interaction.overlay
         );
         drawZonePad(ctx, state, t, sx, sy, tileW, tileH, z, interaction.overlay, interaction.activeTool);
       }
@@ -1821,6 +1837,7 @@ export function renderWorld(
       );
       for (const u of bucket) {
         if (pmClean) continue;
+        const shownUnitHp = shownHp(u.hp, u.maxHp, heldHits.get(u.id));
         const isSel = Boolean(interaction.selectedUnitIds?.has(u.id));
         const isCombatRole =
           u.role === 'soldier' ||
@@ -1840,7 +1857,7 @@ export function renderWorld(
         const showHud =
           isSel ||
           (isCombatRole &&
-            (u.hp < u.maxHp ||
+            (shownUnitHp < u.maxHp ||
               u.isInvasionLeader ||
               getUnitVeterancyRank(u.xp ?? 0) >= 1 ||
               u.inSupply === false));
@@ -1897,7 +1914,7 @@ export function renderWorld(
                   : u.role === 'cavalry' || u.role === 'paladin'
                     ? 19 * uz
                     : 15 * uz;
-        drawUnitCombatHud(ctx, u, screen.x, cy - hudOffset, uz);
+        drawUnitCombatHud(ctx, u, shownUnitHp, screen.x, cy - hudOffset, uz);
       }
     }
   }
@@ -2480,6 +2497,10 @@ export function renderWorld(
 
   // Visual Effects (Lightning, Meteors, Shockwaves, Faith Motes, Steam, Fire Breath)
   if (!pmClean) for (const fx of state.effects) {
+    // Arrows, impacts and combat sparks are real 3D objects now (render3d/fx); the flat versions below are only for
+    // the zoomed-out view, where the 3D layers draw nothing.
+    if (drawnBy3D(fx, z)) continue;
+    if (!hasStarted(fx)) continue; // waiting for its shell (a siege shockwave): not there yet
     const alpha = clamp(fx.timer / fx.maxTimer, 0, 1);
     const elev = state.tiles[clamp(Math.floor(fx.y), 0, MAP_SIZE - 1)]?.[clamp(Math.floor(fx.x), 0, MAP_SIZE - 1)]?.elevation ?? 1;
     const p1 = tileToScreenElevated(fx.x - 0.5, fx.y - 0.5, elev, cam, vw, vh);
@@ -2566,7 +2587,9 @@ export function renderWorld(
         elev;
       const p2 = tileToScreenElevated(fx.x2 - 0.5, fx.y2 - 0.5, elev2, cam, vw, vh);
       const y2 = p2.y + (TILE_H * z) / 2 - 4 * z;
-      const tProg = 1 - alpha;
+      // the last part of a shot's life is its landing, drawn in 3D only: here the streak flies, then is gone
+      if (1 - alpha >= flightEnd(fx)) continue;
+      const tProg = flightProgressAt(fx, 1 - alpha);
       const arc = Math.sin(tProg * Math.PI) * 20 * z;
       const px = p1.x + (p2.x - p1.x) * tProg;
       const py = y1 - 6 * z + (y2 - (y1 - 6 * z)) * tProg - arc;

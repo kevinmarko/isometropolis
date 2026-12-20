@@ -65,6 +65,7 @@ import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfac
 import { OVERPASS_INFLUENCE_RADIUS, isOverpassTile, overpassLift } from './roads/overpassGeometry.ts';
 import { EL_RAIL_PROFILE_RADIUS } from './roads/elRailProfile.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
+import { damageBucket } from './buildings/damageTint.ts';
 import { STREET_RUN_REACH } from './buildings/kit.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { landfillFillBucket } from './buildings/utilityPlants.ts';
@@ -186,6 +187,7 @@ export function tileSig(t: Tile): number {
   }
   h = (Math.imul(h, 31) + (t.powered === false ? 0 : t.powered === true ? 2 : 1)) | 0;
   h = (Math.imul(h, 31) + (t.maxHp > 0 && t.hp < t.maxHp * 0.45 ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + damageBucket(t.hp, t.maxHp)) | 0; // battle scorch: three steps, never raw hp (no rebuild per hit)
   h = (Math.imul(h, 31) + (t.onFire > 0 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.plagueTimer > 0 ? 1 : 0)) | 0;
   // Vacant (boarded-up) look: only the set/unset flag, never the drifting blightLevel (that would rebuild chunks every tick).
@@ -805,6 +807,7 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'observation_tower',
   'lighthouse',
   'shrine',
+  'war_memorial',
   'transit_portal',
 ]);
 

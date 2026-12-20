@@ -179,7 +179,7 @@ export const TOOL_FOR_STRUCTURE: Readonly<Partial<Record<StructureType, ToolId>>
   citadel: 'civ_citadel', sea_fort: 'civ_sea_fort', ferry_terminal: 'civ_ferry_terminal',
   cargo_seaport: 'civ_cargo_seaport', roundabout: 'civ_roundabout', toll_booth: 'civ_toll_booth',
   parking_garage: 'civ_parking', freight_depot: 'civ_freight_depot', substation: 'civ_substation',
-  courthouse: 'civ_courthouse', post_office: 'civ_post_office', museum: 'civ_museum', arena: 'civ_arena',
+  courthouse: 'civ_courthouse', post_office: 'civ_post_office', war_memorial: 'civ_war_memorial', museum: 'civ_museum', arena: 'civ_arena',
   art_museum: 'civ_art_museum', natural_history_museum: 'civ_natural_history_museum', jazz_club: 'civ_jazz_club',
   izakaya_alley: 'civ_izakaya_alley', rooftop_bar: 'civ_rooftop_bar', karaoke_tower: 'civ_karaoke_tower',
   nightclub: 'civ_nightclub', cabaret_theater: 'civ_cabaret_theater', night_market: 'civ_night_market',

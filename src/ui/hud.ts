@@ -13,7 +13,7 @@ import {
 } from '../sim/civAi.ts';
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
-import { getCachedCitySystems, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
+import { getLatestCitySystemsReport, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
   BRIDGE_KIND_DEFS,
   CAMPUS_STRUCTURES,
@@ -146,6 +146,7 @@ import { stackInspectorCards } from './inspectorCards.ts';
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
 import './reviewFixes.css';
+import { terrainEffectsText } from './terrainCombatTips.ts';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
@@ -1569,7 +1570,7 @@ export class HudView {
     const faithPct = state.infiniteMana ? 100 : Math.min(100, (state.faith / state.maxFaith) * 100);
     this.faithBar.style.width = `${faithPct.toFixed(0)}%`;
 
-    const econ = computeEconomyBreakdown(state, chosen, getCachedCitySystems(state, chosen.id));
+    const econ = computeEconomyBreakdown(state, chosen, getLatestCitySystemsReport(state, chosen.id));
     const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });
     const fmtRate = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(1)}/t`;
 
@@ -1666,6 +1667,7 @@ export class HudView {
     const civicExpansionBtns: Array<[ToolId, StructureType]> = [
       ['civ_courthouse', 'courthouse'],
       ['civ_post_office', 'post_office'],
+      ['civ_war_memorial', 'war_memorial'],
       ['civ_museum', 'museum'],
       ['civ_arena', 'arena'],
       ['civ_art_museum', 'art_museum'],
@@ -2396,7 +2398,7 @@ export class HudView {
     const ownerCiv = tile.ownerCivId !== null ? state.getCiv(tile.ownerCivId) : undefined;
     const seaportSummary =
       tile.structure === 'cargo_seaport' && ownerCiv
-        ? computeEconomyBreakdown(state, ownerCiv, getCachedCitySystems(state, ownerCiv.id)).systems.seaportExport
+        ? computeEconomyBreakdown(state, ownerCiv, getLatestCitySystemsReport(state, ownerCiv.id)).systems.seaportExport
         : null;
     const megaWonderDef = isMegaWonder(tile.structure) ? MEGA_WONDER_DEFS[tile.structure] : null;
 
@@ -3166,6 +3168,7 @@ export class HudView {
       // A coal seam, or a Coal Mine, is named in the main list above ("Coal seam (N)" / "Seam exhausted").
       tile.resourceNode !== 'none' && !coalSeamText ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
       row('Living Nearby', esc(unitSummary)),
+      terrainEffectsText(state, nearbyUnits, tile) ? row('Terrain Effects', esc(terrainEffectsText(state, nearbyUnits, tile))) : '',
     ].join('');
 
     // The inspector re-renders on every refresh: keep the Details fold open if the player opened it.
