@@ -64,6 +64,7 @@ const TOURISM_RETAIL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureT
   'department_store',
   'emporium',
   'showroom',
+  'craft_market',
 ]);
 
 export function isCuratableMuseumOrCathedral(
@@ -82,6 +83,7 @@ export function isSightseeingStructure(st: StructureType): boolean {
     st === 'museum' ||
     st === 'art_museum' ||
     st === 'natural_history_museum' ||
+    st === 'gallery_loft' ||
     st === 'opera_house' ||
     st === 'stadium' ||
     st === 'arena' ||
@@ -1327,6 +1329,7 @@ function sightseeingCategoryFor(st: StructureType): SightseeingCategory | null {
     case 'museum':
     case 'art_museum':
     case 'natural_history_museum':
+    case 'gallery_loft':
       return 'museums';
     case 'opera_house':
     case 'stadium':
@@ -1350,6 +1353,8 @@ function sightseeingWeightFor(st: StructureType): number {
   switch (st) {
     case 'museum':
       return 2.0;
+    case 'gallery_loft':
+      return 1.6;
     case 'art_museum':
     case 'natural_history_museum':
       return 2.4;
@@ -1384,6 +1389,7 @@ function retailTourismBaseWeight(st: StructureType): number {
     case 'cocktail_bar':
     case 'showroom':
       return 1.3;
+    case 'craft_market':
     case 'bistro':
     case 'taproom':
     case 'tavern':

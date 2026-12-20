@@ -215,6 +215,8 @@ export function tileSig(t: Tile): number {
     h = (Math.imul(h, 31) + (t.multiTileSize.w | 0)) | 0;
     h = (Math.imul(h, 31) + (t.multiTileSize.h | 0)) | 0;
   }
+  // a skybridge span is part of its owner tower's mesh: linking or unlinking must redraw that chunk
+  if (t.skybridgeTo) h = (Math.imul(h, 31) + (t.skybridgeTo.y * MAP_SIZE + t.skybridgeTo.x + 1)) | 0;
   if (t.elevatedDeck) {
     const ed = t.elevatedDeck;
     h = (Math.imul(h, 31) + (100 + (ed.kind === 'highway' ? 1 : ed.kind === 'hsr' ? 3 : 2) * 10 + (ed.roadDir ?? 9) + (ed.isRamp ? 50 : 0))) | 0;

@@ -21,6 +21,7 @@ import { TOURISM_TRANSPORT_BUILDERS, TourismTransportStructureType } from './tou
 import { AVIATION_BUILDERS, type AviationStructureType } from './aviationBuildings.ts';
 // [/feat-aviation]
 import { SEAPORT_BUILDERS, type SeaportStructureType } from './seaportBuildings.ts';
+import { CLEAN_TECH_BUILDERS, type CleanTechStructureType } from './cleanTech/index.ts';
 import { TRANSIT_ENGINEERING_BUILDERS, type TransitEngineeringStructureType } from './transitEngineering.ts';
 import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from './grandCentralHall.ts';
 import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
@@ -125,6 +126,7 @@ export type M2BuildingStructureType =
   | SeaportStructureType
   | TransitEngineeringStructureType
   | GrandCentralHallStructureType
+  | CleanTechStructureType
   | NatureReserveStructureType // [feat-living-waterfronts]
   | WaterfrontStructureType; // [feat-living-waterfronts]
 
@@ -135,6 +137,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...LANDMARK_BUILDERS,
   ...WONDER_BUILDERS,
   ...UTILITY_PLANT_BUILDERS,
+  ...CLEAN_TECH_BUILDERS,
   ...NIGHTLIFE_BUILDERS,
   ...VENUE_BUILDERS,
   ...BUSINESS_BUILDERS,
@@ -768,6 +771,13 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   observation_tower: 'building',
   service_plaza: 'building',
   gas_plant: 'building',
+  offshore_wind: 'building',
+  heliostat_tower: 'building',
+  battery_park: 'building',
+  eco_arcology: 'building',
+  loft_apartments: 'building',
+  gallery_loft: 'building',
+  craft_market: 'building',
   wind_turbine: 'building',
   solar_farm: 'building',
   nuclear_plant: 'building',

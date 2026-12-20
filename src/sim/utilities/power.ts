@@ -9,7 +9,7 @@
  * straight from `civ.gold`; meltdown rolls are a pure hash of (tick, tile), so they never advance `ctx.rng`.
  * Fallout is the saved tile field `falloutUntil` (tick the fallout ends) on the primary tile of the ruins.
  */
-import type { Civilization, StructureType, Tile, WorldContext } from '../../types.ts';
+import type { Civilization, StructureType, Tile, WorldClimate, WorldContext } from '../../types.ts';
 import {
   STRUCTURE_DEFS,
   getDepartmentBudgetMult,
@@ -25,6 +25,7 @@ import { getNightModifiers } from '../seasons.ts';
 import { isPowerSourceType } from './common.ts';
 import { computeFloodDamHydroMw } from '../canalsAndFlood.ts';
 import { incineratorMw, plasmaGasifierMw } from './waste.ts';
+import { ecoArcologyYield } from '../cleanTech/ecoArcology.ts';
 
 function eraIndex(era: number): 1 | 2 | 3 {
   const e = Math.round(Number.isFinite(era) ? era : 1);
@@ -45,6 +46,37 @@ export const WIND_NOISE = 0.06;
 /** Solar: integrated battery storage holds a 35% output floor at night; Winter has short, weak days. */
 export const SOLAR_NIGHT_STORAGE_FRAC = 0.35;
 export const SOLAR_WINTER_MULT = 0.65;
+/**
+ * Offshore wind (clean-tech megaprojects): a steadier, stronger wind than the land turbines get. Era III only, so one
+ * rating. Its gust swing is half a land turbine's (`OFFSHORE_GUST_DAMP`), Winter storms feed it (x1.15) and calm
+ * Summers starve it a little (x0.9); there are no hills at sea.
+ */
+export const OFFSHORE_MW = 100;
+export const OFFSHORE_GUST_DAMP = 0.5;
+export const OFFSHORE_WINTER_MULT = 1.15;
+export const OFFSHORE_SUMMER_MULT = 0.9;
+/** With the `disasters` crisis on, a storm over a farm takes this share of its max HP per tick; calm ticks repair a smaller share. */
+export const OFFSHORE_STORM_DAMAGE_FRAC = 0.02;
+export const OFFSHORE_REPAIR_FRAC = 0.01;
+/** Below this share of max HP a building draws as battered (the same line the fire damage pass uses). */
+const BATTERED_FRAC = 0.45;
+/**
+ * Heliostat solar tower (clean-tech megaprojects): 1,400 MW in full sun, scaled by how sunny the world's climate is, cut
+ * in Winter, and held at 55% overnight by molten-salt storage (a solar farm's batteries hold 35%).
+ */
+export const HELIO_MW = 1400;
+export const HELIO_NIGHT_FRAC = 0.55;
+export const HELIO_WINTER_MULT = 0.7;
+export const HELIO_CLIMATE_MULT: Readonly<Record<WorldClimate, number>> = {
+  arid: 1.25,
+  tropical: 1,
+  mediterranean: 1,
+  temperate: 0.8,
+  nordic: 0.55,
+};
+/** The mirror field's glare: land value this much lower within this many tiles of the tower (read by citySystems' stamp pass). */
+export const HELIO_GLARE_RADIUS = 3;
+export const HELIO_GLARE_LAND_VALUE = -4;
 /** Gold burned per gas plant per tick, by era (0 in Age I: it cannot be built). */
 export const GAS_FUEL_GOLD: Record<1 | 2 | 3, number> = { 1: 0, 2: 0.6, 3: 1.2 };
 /** Gold upkeep per nuclear plant per tick. */
@@ -134,6 +166,32 @@ export function solarFactor(ctx: WorldContext): number {
   return (SOLAR_NIGHT_STORAGE_FRAC + (1 - SOLAR_NIGHT_STORAGE_FRAC) * day) * (ctx.season === 'Winter' ? SOLAR_WINTER_MULT : 1);
 }
 
+/** Offshore wind gust: the land turbines' gust with half the swing (same hash, so it is deterministic per tick and tile). */
+export function offshoreGust(ctx: WorldContext, t: Tile): number {
+  return 1 + (windGust(ctx, t) - 1) * OFFSHORE_GUST_DAMP;
+}
+
+/** Offshore wind output factor before the gust: Winter storms feed it, a calm Summer starves it. */
+export function offshoreSeasonFactor(ctx: WorldContext): number {
+  if (ctx.season === 'Winter') return OFFSHORE_WINTER_MULT;
+  if (ctx.season === 'Summer') return OFFSHORE_SUMMER_MULT;
+  return 1;
+}
+
+/** How much sun the world's climate gets: the heliostat's climate multiplier (an unset or unknown climate is temperate). */
+export function heliostatClimateMult(ctx: WorldContext): number {
+  const c = ctx.climate;
+  return c !== undefined && Object.prototype.hasOwnProperty.call(HELIO_CLIMATE_MULT, c)
+    ? HELIO_CLIMATE_MULT[c]
+    : HELIO_CLIMATE_MULT.temperate;
+}
+
+/** Heliostat day / night / season factor (climate is separate): molten salt holds HELIO_NIGHT_FRAC overnight, Winter x0.7. */
+export function heliostatFactor(ctx: WorldContext): number {
+  const day = 1 - getNightModifiers(ctx.dayTime).nightFactor;
+  return (HELIO_NIGHT_FRAC + (1 - HELIO_NIGHT_FRAC) * day) * (ctx.season === 'Winter' ? HELIO_WINTER_MULT : 1);
+}
+
 /** Gold per tick one gas plant burns for this civ's era. */
 export function gasFuelGold(civ: Civilization): number {
   return GAS_FUEL_GOLD[eraIndex(civ.era)];
@@ -174,6 +232,12 @@ export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: T
       return Number((WIND_MW[e] * windSeasonFactor(ctx, t) * windGust(ctx, t)).toFixed(2));
     case 'solar_farm':
       return Number((SOLAR_MW * solarFactor(ctx)).toFixed(2));
+    case 'offshore_wind':
+      return Number((OFFSHORE_MW * offshoreSeasonFactor(ctx) * offshoreGust(ctx, t)).toFixed(2));
+    case 'heliostat_tower':
+      return Number((HELIO_MW * heliostatClimateMult(ctx) * heliostatFactor(ctx)).toFixed(2));
+    case 'eco_arcology':
+      return ecoArcologyYield(ctx, t).powerMw;
     case 'nuclear_plant':
       return NUCLEAR_MW;
     case 'incinerator':
@@ -277,9 +341,77 @@ export function tickPowerSources(ctx: WorldContext, civ: Civilization, sources: 
       if (p > 0 && hashRoll(tick, 104729 + t.y * 4096 + t.x) < p) melt = t;
     }
   }
+  stepOffshoreStorms(ctx, civ, sources, disastersOn);
   civ.powerBilledTick = tick;
   civ.gasPlantsFueled = gasFuel > 0 ? paid : undefined;
   if (melt) triggerMeltdown(ctx, melt);
+}
+
+// ---- Offshore wind vs. storms ----
+
+/** True when a storm or tornado cell covers the centre of the lot (same reach as the flood pass in disasters.ts). */
+function stormOverLot(ctx: WorldContext, t: Tile): boolean {
+  const cells = ctx.weather;
+  if (!cells || cells.length === 0) return false;
+  const sz = getMultiTileSize(t);
+  const cx = t.x + sz.w / 2;
+  const cy = t.y + sz.h / 2;
+  for (let i = 0; i < cells.length; i++) {
+    const w = cells[i];
+    if ((w.type !== 'storm' && w.type !== 'tornado') || !(w.duration > 0)) continue;
+    if (Math.hypot(cx - w.x, cy - w.y) <= w.radius + 0.75) return true;
+  }
+  return false;
+}
+
+/**
+ * With the `disasters` crisis on, a storm cell over an offshore wind farm batters it (OFFSHORE_STORM_DAMAGE_FRAC of its
+ * max HP a tick); a farm that is not under a storm repairs itself (OFFSHORE_REPAIR_FRAC a tick), so one storm is a
+ * setback and only a long one wrecks it. A wrecked farm leaves open water. Deterministic (the storm cell is the dice)
+ * and it only walks the civ's power sites, so it costs nothing in a city without offshore wind. Called once per tick
+ * per civ from `tickPowerSources`.
+ */
+function stepOffshoreStorms(
+  ctx: WorldContext,
+  civ: Civilization,
+  sources: ReadonlyArray<Tile>,
+  disastersOn: boolean
+): void {
+  for (let i = 0; i < sources.length; i++) {
+    const t = sources[i];
+    if (t.structure !== 'offshore_wind' || t.buildProgress < 80 || !(t.maxHp > 0)) continue;
+    const stormy = disastersOn && stormOverLot(ctx, t);
+    const wasUntouched = t.hp >= t.maxHp;
+    const wasBattered = t.hp < t.maxHp * BATTERED_FRAC;
+    if (stormy) {
+      t.hp -= Math.max(1, Math.ceil(t.maxHp * OFFSHORE_STORM_DAMAGE_FRAC));
+      if (t.hp <= 0) {
+        const { x, y } = t;
+        ctx.destroyStructureAt(x, y, true);
+        if (civ.id === ctx.chosenCivId) {
+          ctx.addChronicle(
+            `A storm wrecked the offshore wind farm at (${x}, ${y}). Build a new one once the weather clears.`,
+            'urgent',
+            { x, y }
+          );
+        }
+        continue;
+      }
+      if (wasUntouched && civ.id === ctx.chosenCivId) {
+        ctx.addChronicle(
+          `A storm is battering the offshore wind farm at (${t.x}, ${t.y}). It repairs itself once the weather clears.`,
+          'warn',
+          { x: t.x, y: t.y }
+        );
+      }
+    } else if (t.hp < t.maxHp) {
+      t.hp = Math.min(t.maxHp, t.hp + Math.max(1, Math.ceil(t.maxHp * OFFSHORE_REPAIR_FRAC)));
+    } else {
+      continue;
+    }
+    // The 3D view only changes its look (cracked, rotors frozen) when the farm crosses into or out of "battered".
+    if (wasBattered !== t.hp < t.maxHp * BATTERED_FRAC) ctx.markTileDirty?.(t.x, t.y);
+  }
 }
 
 // ---- AI ----

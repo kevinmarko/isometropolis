@@ -196,6 +196,8 @@ export const TOOL_FOR_STRUCTURE: Readonly<Partial<Record<StructureType, ToolId>>
   lighthouse: 'civ_lighthouse', cathedral: 'civ_cathedral', observation_tower: 'civ_observation_tower',
   service_plaza: 'civ_service_plaza', gas_plant: 'civ_gas_plant', wind_turbine: 'civ_wind_turbine',
   solar_farm: 'civ_solar_farm', nuclear_plant: 'civ_nuclear_plant', water_well: 'civ_water_well',
+  offshore_wind: 'civ_offshore_wind', heliostat_tower: 'civ_heliostat_tower', battery_park: 'civ_battery_park',
+  eco_arcology: 'civ_eco_arcology',
   water_pump: 'civ_water_pump', water_tower: 'civ_water_tower', water_treatment: 'civ_water_treatment',
   sewage_outfall: 'civ_sewage_outfall', sewage_plant: 'civ_sewage_plant', landfill: 'civ_landfill',
   incinerator: 'civ_incinerator', compost_yard: 'civ_compost', plasma_gasifier: 'civ_plasma_waste',

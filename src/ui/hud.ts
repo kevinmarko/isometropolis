@@ -83,6 +83,19 @@ import {
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
 import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
+import { BATTERY_MAX_MW, BATTERY_YARD_MWH, storageCapacityMwh } from '../sim/cleanTech/storage.ts';
+import { ecoArcologyYield } from '../sim/cleanTech/ecoArcology.ts';
+import { skybridgeLinks } from '../sim/cleanTech/skybridge.ts';
+import {
+  HELIO_MW,
+  HELIO_NIGHT_FRAC,
+  HELIO_WINTER_MULT,
+  OFFSHORE_MW,
+  OFFSHORE_SUMMER_MULT,
+  OFFSHORE_WINTER_MULT,
+  heliostatClimateMult,
+  powerSourceCapacityMw,
+} from '../sim/utilities/power.ts';
 import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
 import {
   SMART_CATEGORIES,
@@ -178,6 +191,119 @@ function esc(str: unknown): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/** One line of the tile inspector: a short label and a plain-language value (the caller escapes both). */
+export interface InspectorTextRow {
+  label: string;
+  value: string;
+}
+
+const fmtNum = (n: number): string => Math.round(n).toLocaleString('en-US');
+const signedPct = (mult: number): string => `${mult >= 1 ? '+' : '-'}${Math.abs(Math.round((mult - 1) * 100))}%`;
+
+/**
+ * Inspector lines for the clean-tech buildings: battery parks (what the grid has stored), offshore wind and heliostat
+ * towers (what they make right now and why), eco-arcologies (what they give the city), skybridge ends (where the walkway
+ * goes) and converted warehouses ("Converted from ..."). Returns nothing for any other tile, so the inspector can ask
+ * every tile. Pure: it reads the world and changes nothing.
+ */
+export function cleanTechInspectorRows(state: WorldState, tile: Tile): InspectorTextRow[] {
+  const rows: InspectorTextRow[] = [];
+  const ax = tile.multiTileOrigin?.x ?? tile.x;
+  const ay = tile.multiTileOrigin?.y ?? tile.y;
+  const anchor = state.tiles[ay]?.[ax] ?? tile;
+  const owner = anchor.ownerCivId !== null ? state.getCiv(anchor.ownerCivId) : undefined;
+  const st = tile.structure;
+  const finished = anchor.buildProgress >= 100;
+
+  if (tile.adaptedFrom !== undefined) {
+    rows.push({ label: '🔄 Reuse', value: `Converted from ${STRUCTURE_DEFS[tile.adaptedFrom]?.label ?? 'an older building'}` });
+  }
+
+  if (st === 'battery_park' && owner) {
+    if (anchor.buildProgress < 80) {
+      rows.push({ label: '🔋 Storage', value: 'Starts storing power when it is finished.' });
+    } else {
+      const cap = storageCapacityMwh(state, owner);
+      const stored = Math.max(0, Math.min(cap, owner.gridStorageMwh ?? 0));
+      const moved = owner.gridStorageTick === state.totalTicks ? stored - (owner.gridStorageBaseMwh ?? stored) : 0;
+      const flow = moved > 0.5 ? ' · charging' : moved < -0.5 ? ' · discharging' : '';
+      rows.push({ label: '🔋 Storage', value: `Stored ${fmtNum(stored)} / ${fmtNum(cap)} MWh${flow}` });
+      rows.push({
+        label: 'This Yard',
+        value: `Holds ${fmtNum(BATTERY_YARD_MWH)} MWh and moves up to ${fmtNum(BATTERY_MAX_MW)} MW. Spare power fills it; it covers shortfalls at night and in winter.`,
+      });
+    }
+  }
+
+  if ((st === 'offshore_wind' || st === 'heliostat_tower') && owner) {
+    if (anchor.buildProgress < 80) {
+      rows.push({ label: '⚡ Output', value: 'Starts making power when it is finished.' });
+    } else {
+      const mw = powerSourceCapacityMw(state, owner, anchor);
+      if (st === 'offshore_wind') {
+        const why =
+          state.season === 'Winter'
+            ? `winter storms feed it (${signedPct(OFFSHORE_WINTER_MULT)})`
+            : state.season === 'Summer'
+              ? `calm summer air trims it (${signedPct(OFFSHORE_SUMMER_MULT)})`
+              : 'steady sea wind';
+        rows.push({ label: '🌬️ Output', value: `${fmtNum(mw)} MW now of ${fmtNum(OFFSHORE_MW)} MW rated · ${why}` });
+      } else {
+        const sun = heliostatClimateMult(state);
+        const climate = sun > 1.05 ? `a sunny climate (${signedPct(sun)})` : sun < 0.95 ? `a cloudy climate (${signedPct(sun)})` : 'an average climate';
+        const night = getNightModifiers(state.dayTime).nightFactor;
+        const when =
+          night >= 0.5
+            ? `molten salt keeps ${Math.round(HELIO_NIGHT_FRAC * 100)}% running overnight`
+            : state.season === 'Winter'
+              ? `short winter days (${signedPct(HELIO_WINTER_MULT)})`
+              : 'full daylight';
+        rows.push({ label: '☀️ Output', value: `${fmtNum(mw)} MW now of ${fmtNum(HELIO_MW)} MW in full sun · ${climate}, ${when}` });
+      }
+    }
+  }
+
+  if (st === 'eco_arcology') {
+    const y = ecoArcologyYield(state, anchor);
+    if (y.housing + y.jobs + y.foodUnits + y.powerMw <= 0) {
+      rows.push({
+        label: '🌿 Arcology',
+        value: finished
+          ? 'Not running: it needs power to house, employ and feed people.'
+          : 'Not running yet: it must be finished and powered.',
+      });
+    } else {
+      rows.push({
+        label: '🌿 Arcology',
+        value: `Homes ${fmtNum(y.housing)} people · ${fmtNum(y.jobs)} jobs · ${fmtNum(y.foodUnits)} food · ${fmtNum(y.powerMw)} MW of power`,
+      });
+    }
+  }
+
+  // A bridge is held by one tower's tile, so either end can show it; only high-rises can carry one.
+  if (anchor.ownerCivId === state.chosenCivId && finished && (anchor.skybridgeTo !== undefined || getStructureDensityTier(st) === 3)) {
+    const ends: string[] = [];
+    for (const l of skybridgeLinks(state)) {
+      let ox: number;
+      let oy: number;
+      if (l.ax === ax && l.ay === ay) {
+        ox = l.bx;
+        oy = l.by;
+      } else if (l.bx === ax && l.by === ay) {
+        ox = l.ax;
+        oy = l.ay;
+      } else continue;
+      const other = state.tiles[oy]?.[ox];
+      const label = other && other.structure !== 'none' ? STRUCTURE_DEFS[other.structure].label : 'a tower';
+      ends.push(`${label} at (${ox}, ${oy}), ${l.span} tiles across`);
+    }
+    if (ends.length > 0) {
+      rows.push({ label: ends.length > 1 ? '🌉 Skybridges' : '🌉 Skybridge', value: `Glass walkway to ${ends.join('; ')}` });
+    }
+  }
+  return rows;
 }
 
 export function canRotateTool(tool: ToolId): boolean {
@@ -2969,6 +3095,9 @@ export class HudView {
       isBuilt && tile.buildProgress < 100
         ? row('🏗️ Construction', esc(formatConstructionInspectorSummary(tile, computeConstructionRate(state, ownerCiv, tile))))
         : '';
+    const cleanTechRows = cleanTechInspectorRows(state, tile)
+      .map((r) => row(esc(r.label), esc(r.value)))
+      .join('');
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       worldArchRow,
@@ -2977,6 +3106,7 @@ export class HudView {
       themeParkInspectorRow,
       tourismImpactRow,
       ecoInspectorRow,
+      cleanTechRows,
       cohortInspectorRow,
       ruinsInspectorRow,
       nonRoadSurgeRow,

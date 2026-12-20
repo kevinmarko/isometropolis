@@ -74,6 +74,8 @@ const POWER_SOURCES = new Set<StructureType>([
   'gas_plant',
   'wind_turbine',
   'solar_farm',
+  'offshore_wind',
+  'heliostat_tower',
   'nuclear_plant',
   'incinerator',
   'plasma_gasifier',

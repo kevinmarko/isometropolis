@@ -3,6 +3,9 @@
  *  - Spinning Wind Turbines (`wind_turbine`): sleek 3-blade fiberglass rotors with red safety tips
  *    spinning in the `v-y` plane facing `+u`, speed-scaled by nearby `state.weatherCells` wind/storms;
  *    derelict/damaged/burning turbines freeze with a broken 2-blade rotor.
+ *  - Offshore Wind Farms (`offshore_wind`): the same rotor pool and wind speed as the land turbine, scaled up per
+ *    turbine (`OffshoreSite.k`) and mounted on the hubs the chunk geometry builds (`offshoreTurbineSites`), so a
+ *    farm adds no pool, no draw call and no per-frame allocation. Boarded farms freeze with the broken rotor.
  *  - Era-3 Farm Windmills (`farm`): 4-arm wooden lattice & cream canvas sail wheels spinning around
  *    `+v` (`u-y` plane), scaled by wind speed and frozen when boarded/burning.
  *  - Working Port Gantry Cranes (`cargo_seaport`, `quay`) & `titan_foundry` Overhead Bridge Crane:
@@ -53,11 +56,14 @@ import { stratifiedIndex } from '../buildings/spatialVariety.ts';
 import { selectRealWorldDesign } from '../buildings/realWorld/index.ts';
 import { pickVariant } from '../buildings/registry.ts';
 import { casinoVariantAt } from '../buildings/nightlife.ts';
+import { offshoreTurbineSites, type OffshoreSite } from '../buildings/cleanTech/plants.ts';
+import { effectiveDesignSeed, seededR } from '../buildings/designSeed.ts';
 import type { DynamicEmitter } from './types.ts';
 
 export const KINETIC_INFRA_CFG = {
-  turbine3Cap: 256,
-  turbine2Cap: 64,
+  // Land turbines plus offshore farms (up to two big rotors per 2x2 farm) share these pools
+  turbine3Cap: 384,
+  turbine2Cap: 96,
   windmillCap: 256,
   gantryTrolleyCap: 192,
   craneSpreaderCap: 192,
@@ -311,6 +317,7 @@ const FOUNTAIN_STRUCTURES: ReadonlySet<StructureType> = new Set([
 /** Structures the rescan turns into animations once finished (watched while under construction). */
 const KINETIC_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'wind_turbine',
+  'offshore_wind',
   'farm',
   'cargo_seaport',
   'quay',
@@ -1200,6 +1207,16 @@ interface CachedTurbine {
   phase0: number;
 }
 
+/** An offshore farm: one angle for the whole farm, each turbine offset by its own start phase. */
+interface CachedOffshoreFarm {
+  key: number;
+  tx: number;
+  ty: number;
+  frame: RideLotFrame;
+  sites: readonly OffshoreSite[];
+  baseOmega: number;
+}
+
 interface CachedWindmill {
   key: number;
   tx: number;
@@ -1548,6 +1565,7 @@ export class KineticInfra3D {
   private readonly allPools: KinInstPool[];
 
   private turbines: CachedTurbine[] = [];
+  private offshoreFarms: CachedOffshoreFarm[] = [];
   private windmills: CachedWindmill[] = [];
   private seaportCranes: CachedSeaportCrane[] = [];
   private modularGantryCranes: CachedSeaportCrane[] = [];
@@ -1563,6 +1581,8 @@ export class KineticInfra3D {
 
   /** Smooth persistent rotor angles keyed by `ty * MAP_SIZE + tx` (prevents jumps on wind gusts). */
   private readonly turbineAngle = new Map<number, number>();
+  /** Same for offshore farms (one angle per farm). */
+  private readonly offshoreAngle = new Map<number, number>();
   private readonly windmillAngle = new Map<number, number>();
   /** Smooth persistent drawbridge open progress `∈ [0, 1]` keyed by `ty * MAP_SIZE + tx`. */
   private readonly drawbridgePhase = new Map<number, number>();
@@ -1853,6 +1873,7 @@ export class KineticInfra3D {
     clearDrawbridgeLiftPhases();
 
     const turbines: CachedTurbine[] = [];
+    const offshoreFarms: CachedOffshoreFarm[] = [];
     const windmills: CachedWindmill[] = [];
     const seaportCranes: CachedSeaportCrane[] = [];
     const modularGantryCranes: CachedSeaportCrane[] = [];
@@ -1864,6 +1885,7 @@ export class KineticInfra3D {
     const floodDams: CachedFloodDam[] = [];
 
     const activeTurbineKeys = new Set<number>();
+    const activeOffshoreKeys = new Set<number>();
     const activeWindmillKeys = new Set<number>();
     const activeDrawbridgeKeys = new Set<number>();
 
@@ -1984,6 +2006,18 @@ export class KineticInfra3D {
             baseOmega: 1.6 * (0.86 + hash01(tx, ty, 714) * 0.28),
             phase0,
           });
+          continue;
+        }
+
+        // 1A'. Offshore wind farms: the static towers come from the same sites (buildings/cleanTech/plants.ts)
+        if (st === 'offshore_wind') {
+          const fr = resolveRideLotFrame(tiles, t, tx, ty);
+          const r = seededR(tx, ty, effectiveDesignSeed(t));
+          const sites = offshoreTurbineSites(r);
+          const key = ty * MAP_SIZE + tx;
+          activeOffshoreKeys.add(key);
+          if (!this.offshoreAngle.has(key)) this.offshoreAngle.set(key, sites[0].phase);
+          offshoreFarms.push({ key, tx, ty, frame: fr, sites, baseOmega: 0.8 * (0.86 + r(809) * 0.28) });
           continue;
         }
 
@@ -2238,6 +2272,9 @@ export class KineticInfra3D {
     for (const k of this.turbineAngle.keys()) {
       if (!activeTurbineKeys.has(k)) this.turbineAngle.delete(k);
     }
+    for (const k of this.offshoreAngle.keys()) {
+      if (!activeOffshoreKeys.has(k)) this.offshoreAngle.delete(k);
+    }
     for (const k of this.windmillAngle.keys()) {
       if (!activeWindmillKeys.has(k)) this.windmillAngle.delete(k);
     }
@@ -2246,6 +2283,7 @@ export class KineticInfra3D {
     }
 
     this.turbines = turbines;
+    this.offshoreFarms = offshoreFarms;
     this.windmills = windmills;
     this.seaportCranes = seaportCranes;
     this.modularGantryCranes = modularGantryCranes;
@@ -2343,6 +2381,52 @@ export class KineticInfra3D {
           hz
         );
         this.emitInstance(broken ? this.turbine2Pool : this.turbine3Pool, this._mat, !broken);
+      }
+
+      // 1A'. Offshore wind farms: big rotors on the hubs of the static towers, same pool and wind as the land turbine
+      for (let i = 0; i < this.offshoreFarms.length; i++) {
+        const ow = this.offshoreFarms[i];
+        const fr = ow.frame;
+        const dx = fr.cx - targetX;
+        const dz = fr.cz - targetZ;
+        if (dx * dx + dz * dz > cull2) continue;
+
+        const t = tiles[ow.ty]?.[ow.tx];
+        if (!t || t.structure !== 'offshore_wind') continue;
+        const broken = isTileBoarded(t);
+        const sites = ow.sites;
+        let ang = this.offshoreAngle.get(ow.key) ?? sites[0].phase;
+        if (!broken && effDt > 0) {
+          const wf = windSpeedFactor(state, fr.cx, fr.cz);
+          ang += ow.baseOmega * wf * effDt;
+          this.offshoreAngle.set(ow.key, ang);
+        }
+        for (let j = 0; j < sites.length; j++) {
+          const site = sites[j];
+          const a = ang + (site.phase - sites[0].phase);
+          const ca = Math.cos(a);
+          const sa = Math.sin(a);
+          this.toWorld(fr, site.hubU, site.hubY, site.v);
+          const hx = this._wx, hy = this._wy, hz = this._wz;
+          this.composeBasis(
+            fr.Ux,
+            0,
+            fr.Uz,
+            sa * fr.Vx,
+            ca,
+            sa * fr.Vz,
+            ca * fr.Vx,
+            -sa,
+            ca * fr.Vz,
+            hx,
+            hy,
+            hz,
+            site.k,
+            site.k,
+            site.k
+          );
+          this.emitInstance(broken ? this.turbine2Pool : this.turbine3Pool, this._mat, !broken);
+        }
       }
 
       // 1B. Era-3 Farm Windmills (u-y plane spinning around +v)
@@ -3172,6 +3256,7 @@ export class KineticInfra3D {
     this.metalMat.dispose();
     this.waterMat.dispose();
     this.turbines.length = 0;
+    this.offshoreFarms.length = 0;
     this.windmills.length = 0;
     this.seaportCranes.length = 0;
     this.modularGantryCranes.length = 0;
@@ -3182,6 +3267,7 @@ export class KineticInfra3D {
     this.fountains.length = 0;
     this.floodDams.length = 0;
     this.turbineAngle.clear();
+    this.offshoreAngle.clear();
     this.windmillAngle.clear();
     this.drawbridgePhase.clear();
     this.floodGateClosedByKey.clear();

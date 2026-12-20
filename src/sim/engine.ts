@@ -155,6 +155,10 @@ import {
 } from './roadPlanner.ts';
 import { isNavigableWater } from './maritime.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
+import { canPlaceCleanTech } from './cleanTech/rules.ts';
+import { removeSkybridgesAt, tickSkybridges } from './cleanTech/skybridge.ts';
+import { tickEcoArcologies } from './cleanTech/ecoArcology.ts';
+import { convertToReuse, playerReuseCheck, reuseLotCoords, tickAdaptiveReuse } from './cleanTech/adaptiveReuse.ts';
 import {
   DEITY_SWITCH_COOLDOWN_TICKS,
   DEITY_SWITCH_FAITH_COST,
@@ -766,6 +770,14 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'funicular_station',
   'grand_central_hall',
   'bike_share_dock',
+  // [clean-tech-megaprojects] (appended; never reorder)
+  'offshore_wind',
+  'heliostat_tower',
+  'battery_park',
+  'eco_arcology',
+  'loft_apartments',
+  'gallery_loft',
+  'craft_market',
   // [feat-living-waterfronts] (appended; never reorder)
   'reserve_lodge',
   'nature_boardwalk',
@@ -2951,6 +2963,9 @@ export class WorldState implements WorldContext {
     t.historic = false;
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
     t.vacantSince = undefined; // a bulldozed closed building must not board up whatever is built there next
+    removeSkybridgesAt(this, x, y); // a demolished high-rise takes its skybridges with it (either endpoint)
+    t.skybridgeTo = undefined;
+    t.adaptedFrom = undefined;
     t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical
     t.breached = false;
     t.breachedGate = undefined;
@@ -5060,6 +5075,10 @@ export class WorldState implements WorldContext {
     stepElementsTick(this);
     const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(this);
     stepIncidentsTick(this);
+    // [clean-tech-megaprojects] cheap per-tick upkeep; each scans only its own structures
+    tickSkybridges(this);
+    tickEcoArcologies(this);
+    tickAdaptiveReuse(this);
     // [feat-budget-emergency]
     stepBudgetTick(this);
     // [/feat-budget-emergency]
@@ -5863,6 +5882,10 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_wind_turbine') return 'wind_turbine';
     if (tool === 'civ_solar_farm') return 'solar_farm';
     if (tool === 'civ_nuclear_plant') return 'nuclear_plant';
+    if (tool === 'civ_offshore_wind') return 'offshore_wind';
+    if (tool === 'civ_heliostat_tower') return 'heliostat_tower';
+    if (tool === 'civ_battery_park') return 'battery_park';
+    if (tool === 'civ_eco_arcology') return 'eco_arcology';
     if (tool === 'civ_water_well') return 'water_well';
     if (tool === 'civ_water_pump') return 'water_pump';
     if (tool === 'civ_water_tower') return 'water_tower';
@@ -6531,6 +6554,11 @@ export class WorldState implements WorldContext {
         // Same order of reasons as apply: age and wonder gates first, then a viaduct, then the site itself
         const viaduct = this.eraAllows(st) && this.footprintUnderViaduct(ox, oy, dispW, dispH, st);
         let reasonLabel = viaduct ? VIADUCT_BLOCK_REASON : `Need flat ${dispW}×${dispH} dry site`;
+        // [clean-tech] offshore wind / heliostat / battery: say which rule failed (open water, grid link, dry ground)
+        if (!viaduct) {
+          const cleanTechCheck = canPlaceCleanTech(this, st, ox, oy);
+          if (!cleanTechCheck.ok) reasonLabel = cleanTechCheck.reason;
+        }
         // [review-fix] say why a piece cannot go on an existing airfield / terminal
         if (!viaduct) {
           for (let dy = 0; dy < dispH; dy++) {
@@ -7061,6 +7089,7 @@ export class WorldState implements WorldContext {
     const chosen = this.getChosenCiv();
     if (!this.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
     if (!getLandmarkUnlockStatus(this, chosen, st).unlocked) return false;
+    if (!canPlaceCleanTech(this, st, ox, oy).ok) return false;
     if (isMegaWonder(st)) {
       const mwGate = getMegaWonderUnlockStatus(
         this,
@@ -7075,7 +7104,8 @@ export class WorldState implements WorldContext {
     const base = this.tiles[oy]?.[ox];
     // [feat-living-waterfronts] arcade piers and marina berths may stand partly over shallow water
     const overWater = st === 'arcade_pier' || st === 'marina_berth';
-    if (!base || base.elevation >= 3 || (base.elevation <= 0 && !overWater)) return false;
+    // [clean-tech] an offshore wind farm stands on open water (elevation 0); canPlaceCleanTech checks the whole footprint
+    if (!base || (st === 'offshore_wind' ? base.elevation !== 0 : base.elevation >= 3 || (base.elevation <= 0 && !overWater))) return false;
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
@@ -7911,6 +7941,8 @@ export class WorldState implements WorldContext {
     if (isRoadStampTool(tool)) {
       return applyRoadStamp(this, tool, coords, this.activeDecreeRotation, opts?.isDrag);
     }
+    // [clean-tech] adaptive reuse rewrites a whole lot: undo and the dirty marks below must cover every cell of it
+    if (tool === 'civ_adapt_reuse') coords = reuseLotCoords(this, coords);
     const scopeCoords = this.collectEditScopeCoords(tool, coords);
     const beforeCap = captureForEdit(this, scopeCoords);
     const trackRoadDirty =
@@ -9551,6 +9583,24 @@ export class WorldState implements WorldContext {
       return { appliedCount: 1, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'blessing' };
     }
 
+    // [clean-tech] Adapt Old Building: the rules, the fee and the player-facing messages live in cleanTech/adaptiveReuse.ts
+    if (tool === 'civ_adapt_reuse') {
+      const check = playerReuseCheck(this, chosen, this.tiles[coords[0].y]?.[coords[0].x]);
+      if (!check.ok) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: check.reason };
+      if (!convertToReuse(this, check.origin, check.target)) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'That building cannot be adapted right now.' };
+      }
+      if (!this.infiniteMana) chosen.gold -= check.fee;
+      evaluateCitySystems(this);
+      this.recalculatePopAndCap();
+      return {
+        appliedCount: 1,
+        faithSpent: 0,
+        sound: 'place',
+        reason: `Adapted into ${STRUCTURE_DEFS[check.target].label}${this.infiniteMana ? '' : ` for ${check.fee} gold`}.`,
+      };
+    }
+
     if (tool === 'smite_clear') {
       const ugMask = opts?.undergroundOnly;
       let cleared = 0;
@@ -10670,6 +10720,7 @@ export class WorldState implements WorldContext {
             st === 'cruise_pier' ||
             (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
           const siteVeto = this.placementVeto(st, ox, oy, mw, mh); // [feat-living-waterfronts] computed once
+          const cleanTechCheck = canPlaceCleanTech(this, st, ox, oy); // [clean-tech] plain reason (open water, grid link, dry ground)
           return {
             appliedCount: 0,
             faithSpent: 0,
@@ -10678,7 +10729,9 @@ export class WorldState implements WorldContext {
               ? `${VIADUCT_BLOCK_REASON} at (${ox}, ${oy}).`
               : siteVeto // [feat-living-waterfronts]
                 ? `${siteVeto} (${ox}, ${oy}).`
-              : needsCoast
+                : !cleanTechCheck.ok
+                  ? cleanTechCheck.reason
+                  : needsCoast
                 ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
                 : this.canRelaxFootprint(st, ox, oy)
                   ? `${stDef.label} needs a ${dispW}×${dispH} site that is flat, or gently sloping ground clear of buildings (${ox}, ${oy}).`
@@ -10819,8 +10872,8 @@ export class WorldState implements WorldContext {
             label: stDef.label,
           });
         }
-        if (this.autoZoneGridRoads) {
-          connectSiteToRoadNetwork(this, chosen, origin);
+        if (this.autoZoneGridRoads && st !== 'offshore_wind') {
+          connectSiteToRoadNetwork(this, chosen, origin); // an offshore farm is reached by cable, never by road
         }
         const prevCap = chosen.housingCap;
         recalculateTerritories(this);
@@ -11942,6 +11995,11 @@ export class WorldState implements WorldContext {
         health: typeof c.health === 'number' ? c.health : 80,
         residents: typeof c.residents === 'number' ? c.residents : c.population,
         lastPopGrowth: c.lastPopGrowth ?? 0,
+        // Grid storage (clean-tech): old saves have none; a bad value never becomes free or negative energy.
+        gridStorageMwh:
+          typeof c.gridStorageMwh === 'number' && Number.isFinite(c.gridStorageMwh)
+            ? Math.max(0, c.gridStorageMwh)
+            : undefined,
         taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
         milestones:
           c.milestones && typeof c.milestones === 'object'
@@ -12428,6 +12486,8 @@ export class WorldState implements WorldContext {
         if (t.waterContam !== undefined) setExtra('wct', t.waterContam);
         if (t.falloutUntil !== undefined) setExtra('fou', t.falloutUntil);
         if (t.vacantSince !== undefined) setExtra('vs', t.vacantSince);
+        if (t.skybridgeTo !== undefined) setExtra('sb', [t.skybridgeTo.x, t.skybridgeTo.y]);
+        if (t.adaptedFrom !== undefined) setExtra('ar', t.adaptedFrom);
         if (t.crimeRisk !== undefined) setExtra('cr', t.crimeRisk);
         if (t.parkStyle !== undefined) setExtra('pks', t.parkStyle);
         if (t.plazaStyle !== undefined) setExtra('pls', t.plazaStyle);
@@ -12677,6 +12737,10 @@ export class WorldState implements WorldContext {
           if (ex.wct !== undefined) t.waterContam = ex.wct as number;
           if (ex.fou !== undefined) t.falloutUntil = ex.fou as number;
           if (ex.vs !== undefined) t.vacantSince = ex.vs as number;
+          if (Array.isArray(ex.sb) && typeof ex.sb[0] === 'number' && typeof ex.sb[1] === 'number') {
+            t.skybridgeTo = { x: ex.sb[0], y: ex.sb[1] };
+          }
+          if (typeof ex.ar === 'string' && ex.ar in STRUCTURE_DEFS) t.adaptedFrom = ex.ar as StructureType;
           if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
           if (typeof ex.pks === 'string' && ex.pks in PARK_STYLE_DEFS) t.parkStyle = ex.pks as ParkStyle;
           if (typeof ex.pls === 'string' && ex.pls in PLAZA_STYLE_DEFS) t.plazaStyle = ex.pls as PlazaStyle;
