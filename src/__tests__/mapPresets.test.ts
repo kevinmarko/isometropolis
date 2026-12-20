@@ -1,7 +1,8 @@
 /**
  * The seven map presets: every one is playable, puts all three capitals on buildable land with open water close by,
  * can be reached, and is a pure function of the seed. The two untouched originals still generate byte-for-byte what
- * they did before the world-gen wave; the two deliberately tuned ones are pinned to their new output.
+ * they did before the world-gen wave; the two deliberately tuned ones are pinned to their new output, and the six newer
+ * ones are pinned to what they generated just before coal seams were added.
  */
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
@@ -266,6 +267,31 @@ describe('map presets: the originals did not drift', () => {
       }
     });
   }
+});
+
+describe('map presets: the six newer maps did not drift', () => {
+  // Fingerprints taken at 7c8b355~1, the commit before the coal pass, and checked again after it (the fingerprint reads a
+  // coal seam as bare ground, so this proves terrain, elevation and every other deposit are exactly as they were).
+  // Together with the four above, every one of the ten presets is pinned at both seeds.
+  const NEWER: Record<string, Record<number, string>> = {
+    alpine_fjord: { 2026: 'abb99eef', 7: '32c52339' },
+    river_delta: { 2026: '8915b935', 7: '4b41b35f' },
+    twin_peninsula: { 2026: 'dfdcd1f8', 7: '122a834e' },
+    atoll_lagoon: { 2026: '26df858f', 7: '98df998c' },
+    canyon_gorge: { 2026: 'd6cfc9ca', 7: 'e99ff1c2' },
+    coastal_highlands: { 2026: '2febef8', 7: 'd61e8e1b' },
+  };
+  for (const preset of NEW_PRESETS) {
+    it(`${preset} generates exactly what it did before coal (seeds 2026 and 7)`, () => {
+      expect(fingerprint(createWorldMap(preset, 2026))).toBe(NEWER[preset][2026]);
+      expect(fingerprint(createWorldMap(preset, 7))).toBe(NEWER[preset][7]);
+    });
+  }
+
+  it('all ten presets are pinned, none twice', () => {
+    const pinned = [...NEW_PRESETS, 'living_pantheon', 'twin_continents', 'archipelago_realms', 'volcanic_caldera'];
+    expect([...pinned].sort()).toEqual([...ALL].sort());
+  });
 });
 
 describe('map presets: what the tuning fixed', () => {

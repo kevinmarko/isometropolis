@@ -208,7 +208,9 @@ function settle(t: Tile, elev: ElevationLevel): void {
     } else if (t.terrain === 'hill' || t.terrain === 'mountain') {
       t.terrain = 'grass';
     }
-    // Levelled land loses its rock and ore; a coal seam goes with them (it is only legal on hills and rock).
+    // Levelled land loses its rock and ore, and a coal seam goes with them: the generator puts seams on hills, mountains
+    // and scorched rock, so flattening that ground takes the seam away too. This also removes the rare guaranteed seam
+    // that sits on plain grass beside a capital when no hill is in reach; the player chose to level that tile.
     if (t.resourceNode === 'stone' || t.resourceNode === 'gold_ore' || t.resourceNode === 'coal') {
       t.resourceNode = 'none';
       t.resourceAmount = 0;

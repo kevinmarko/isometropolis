@@ -6,9 +6,9 @@
  * Small hand-made arenas on a `living_pantheon` world; no whole games.
  */
 import { describe, expect, it } from 'vitest';
-import { findBuildSiteForCiv, isArchetypeValidForZoneTier, pickArchetypeForZone } from '../sim/civAi.ts';
+import { computeEconomyBreakdown, findBuildSiteForCiv, isArchetypeValidForZoneTier, pickArchetypeForZone } from '../sim/civAi.ts';
 import { WorldState } from '../sim/engine.ts';
-import { createWorldMap } from '../sim/mapGen.ts';
+import { COAL_CAPITAL_REACH, createWorldMap } from '../sim/mapGen.ts';
 import { MAP_PRESET_ORDER } from '../sim/mapPresetInfo.ts';
 import {
   COAL_SEAM_PROTECTED_MESSAGE,
@@ -357,6 +357,42 @@ describe('zone growth: what the picker builds is always accepted by the validity
     }
   });
 
+  it('a mine already standing on a bare hill (an older save) keeps working and is never re-checked', () => {
+    // Before deposits mattered, any hill could hold a mine. Rebuild that city: a real mine, then the deposit taken away.
+    const { w, me } = playerArena();
+    const hall = w.tiles[50][50];
+    hall.structure = 'town_hall';
+    hall.hp = hall.maxHp = 500;
+    me.capital = { x: 50, y: 50 };
+    me.cities = [{ x: 50, y: 50 }];
+    const hill = stoneNode(w.tiles[40][40]);
+    expect(w.applyToolToTiles('civ_industry', [{ x: 40, y: 40 }]).appliedCount).toBe(1);
+    expect(hill.structure).toBe('mine');
+    hill.buildProgress = 100;
+    hill.resourceNode = 'none';
+    hill.resourceAmount = 0;
+    expect(hasStoneDeposit(hill)).toBe(false);
+    expect(hill.terrain).toBe('hill');
+
+    const stoneRate = (world: WorldState): number => computeEconomyBreakdown(world, world.getChosenCiv()).stonePerTick;
+    expect(stoneRate(w)).toBeGreaterThan(0); // still counted as a working mine
+    const stoneBefore = me.stone;
+    for (let i = 0; i < 3; i++) w.stepWorldTick();
+    expect(hill.structure).toBe('mine'); // not torn down, not swapped for a lumber camp
+    expect(me.stone).toBeGreaterThan(stoneBefore); // and it kept producing
+
+    // The same through a save and load, which is how an older save reaches the game.
+    const loaded = WorldState.deserialize(w.serialize());
+    const back = loaded.tiles[40][40];
+    expect(back.structure).toBe('mine');
+    expect(back.resourceNode).toBe('none');
+    expect(stoneRate(loaded)).toBeGreaterThan(0);
+    const loadedStone = loaded.getChosenCiv().stone;
+    for (let i = 0; i < 3; i++) loaded.stepWorldTick();
+    expect(loaded.tiles[40][40].structure).toBe('mine');
+    expect(loaded.getChosenCiv().stone).toBeGreaterThan(loadedStone);
+  });
+
   it('a forestry district never counts a lumber camp as the right thing for a coal seam at tier 1', () => {
     const { w, civ } = aiArena();
     const d = w.createDistrict(civ.id, 'Timber Row');
@@ -373,7 +409,12 @@ describe('zone growth: what the picker builds is always accepted by the validity
 });
 
 describe('every preset still gives each capital a stone or gold deposit to mine', () => {
-  const REACH = 24;
+  // 14 tiles is the radius the generator promises for coal (`COAL_CAPITAL_REACH`) and the one the capital guarantee test
+  // in coalGeneration.test.ts uses, so stone and coal are held to the same short walk. The worst real distance at this
+  // seed is 12.4 tiles (alpine_fjord); the earlier bound of 24 sat well above every real value, so a deposit pushed
+  // 10 tiles further out would still have passed. Stone is not guaranteed by the generator (seed 7 on archipelago_realms
+  // has none within 56 tiles of one capital), so this checks seed 2026 only and will need a new bound if that map changes.
+  const REACH = COAL_CAPITAL_REACH;
   for (const preset of MAP_PRESET_ORDER) {
     it(`${preset}: a stone or gold-ore node lies within ${REACH} tiles of every capital`, () => {
       const m = createWorldMap(preset, SEED);

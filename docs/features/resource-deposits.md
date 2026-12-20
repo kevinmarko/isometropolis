@@ -22,7 +22,8 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   building) also idles it without error. A new seam holds 90 to 239 tons, so one mine empties it in about 38 to 100 ticks.
 - **Coal sells for gold.** Every tick, after the mines have added their coal, a quarter of the stockpile sells (all of it
   once under 0.05 tons, so the stock ends at exactly 0) at 0.4 gold a ton. A steady mine sells what it digs, about 0.96
-  gold a tick: small next to a starting city's roughly 25 gold a tick, because mines in the economy yield stone only.
+  gold a tick: small next to a starting city's roughly 25 gold a tick, on purpose (coal is a small side income in Phase 1;
+  the ordinary mines still dig stone only).
   Leftover stock still sells after the seam runs dry.
 - **Top bar.** A Coal chip after Stone shows whole tons in store and the net change a tick (tons dug minus tons sold,
   like the other rates). Its tooltip says what coal does, this tick's tons dug and gold earned, and "Power plants do not
@@ -73,14 +74,21 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   `src/render/minimap.ts`). The 3D renderer (`src/render3d/`) holds no deposit code.
 
 ## Tests
-- `coalGeneration.test.ts` (61, heavy): where seams generate, richness scaling, the capital guarantee, pinned presets.
-- `coalSave.test.ts` (7): the packed index, the stock and the sanitiser.
-- `mineDeposits.test.ts` (29, heavy): the stone and gold-ore deposit rule for the player and the AI.
-- `coalMine.test.ts` (31, heavy): the decree, the seam under the mine, digging once per tick, dry and erased seams,
+- `coalGeneration.test.ts` (heavy): where seams generate, richness scaling, and the capital guarantee on all ten presets,
+  both on the bare map and after the starting town is built (each capital keeps a reachable coal seam, and at seed 2026 a
+  reachable stone or gold-ore deposit).
+- `coalSave.test.ts` (heavy): the packed index (read through the exported `PACKED_TILE_BYTES`, `PACKED_RESOURCE_BYTE` and
+  `PACKED_RESOURCE_SHIFT`), the stock and the sanitiser.
+- `mineDeposits.test.ts` (heavy): the stone and gold-ore deposit rule for the player and the AI, the 14-tile deposit reach
+  of every preset, and a mine on a bare hill from an older save that keeps working.
+- `coalMine.test.ts` (heavy): the decree, the seam under the mine, digging once per tick, dry and erased seams,
   villagers, legacy cities.
-- `coalSales.test.ts` (9, heavy): the sale rule, the preview, power plants staying free.
-- `coalHud.test.ts` (14, fast): the Coal chip and its rate, the gold rate with the sale, the refresh key, the inspector
+- `coalSales.test.ts` (heavy): the sale rule, the preview, power plants staying free.
+- `coalPreview.test.ts` (fast): a city holding coal with no Coal Mine previews the sale and zero tons dug.
+- `coalHud.test.ts` (fast): the Coal chip and its rate, the gold rate with the sale, the refresh key, the inspector
   lines, the overlay and minimap colours. It drives the real `HudView` over a stub `document`.
+- `mapPresets.test.ts` (heavy): all ten presets have their terrain pinned at seeds 2026 and 7 (coal seams read as bare
+  ground), which proves the coal pass moved nothing else.
 
 ## Playtest
 - Played on 2026-12-20 in a production build, headless Chromium (software GL, no GPU), no console errors. A real new
@@ -104,6 +112,8 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
 - The spec and plan still say "Resources overlay" in places; the real button says "Ore/Wood". The plan still carries the old
   "pays less than a gold-ore mine" price wording (the spec and the `COAL_PRICE_GOLD` comment were corrected).
 - The Stone & Ore Mine summary now says it quarries "stone and ore" (it used to claim it smelted gold, which the economy never did).
+- Stone and gold ore are not guaranteed near a capital the way coal is. At seed 7 on `archipelago_realms` one capital has none
+  within 56 tiles, so that capital has no stone to mine nearby. The deposit-reach tests check seed 2026 only.
 - An AI civ that captures a Coal Mine in war digs and sells coal like the player (under 1 gold a tick); AI civs never build one.
 
 ## Open items (later phases, none started)

@@ -6,8 +6,10 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { COAL_CAPITAL_REACH, createWorldMap, placeCoalSeams, type MapGenResult } from '../sim/mapGen.ts';
+import { labelRegions } from '../sim/mapPresetLayouts.ts';
 import { MAP_PRESET_ORDER, computeMapStats } from '../sim/mapPresetInfo.ts';
-import type { MapPreset, Tile } from '../types.ts';
+import { hasStoneDeposit } from '../sim/mineSites.ts';
+import { MAP_SIZE, type MapPreset, type Tile } from '../types.ts';
 
 const SEED = 2026;
 
@@ -124,14 +126,42 @@ describe('coal seams: new maps', () => {
     for (const s of bare.spawns) expect(nearestCoal(bare.tiles, s)).toBeLessThanOrEqual(COAL_CAPITAL_REACH);
   });
 
-  it('the starting town does not build over the seams left beside each capital', () => {
-    for (const preset of ['living_pantheon', 'volcanic_caldera', 'coastal_highlands'] as const) {
-      const w = new WorldState(preset, SEED);
-      for (const civ of w.civs) {
-        expect(nearestCoal(w.tiles, civ.capital!), `${preset} ${civ.name}`).toBeLessThanOrEqual(COAL_CAPITAL_REACH);
+  // After the starting town is built (the real `new WorldState`, which clears and builds around every capital) each
+  // capital must still have a coal seam AND a stone or gold-ore deposit it can walk to: a seam or deposit on another
+  // island, or one the town has paved over, is no use. "Walk to" is the same landmass (elevation 1 or more) within a
+  // radius, and the radius is the one the generator promises for coal (`COAL_CAPITAL_REACH`). The worst real distance
+  // today is 13.9 tiles for coal and 12.4 for stone, so a deposit pushed further out fails here instead of passing a
+  // looser bound. Both seeds are checked for coal; the stone check uses the first seed only (see the comment on it).
+  function reachable(w: WorldState, at: { x: number; y: number }, reach: number, wanted: (t: Tile) => boolean): number {
+    const land = labelRegions(w.tiles, (t) => t.elevation >= 1);
+    const home = land.comp[at.y * MAP_SIZE + at.x];
+    let best = Infinity;
+    for (let y = Math.max(0, at.y - reach); y <= Math.min(MAP_SIZE - 1, at.y + reach); y++) {
+      for (let x = Math.max(0, at.x - reach); x <= Math.min(MAP_SIZE - 1, at.x + reach); x++) {
+        if (wanted(w.tiles[y][x]) && land.comp[y * MAP_SIZE + x] === home) best = Math.min(best, Math.hypot(x - at.x, y - at.y));
       }
     }
-  });
+    return best;
+  }
+
+  for (const preset of MAP_PRESET_ORDER) {
+    it(`${preset}: after the starting town is built every capital still has a reachable coal seam and a stone or gold-ore deposit`, () => {
+      for (const seed of [SEED, 7]) {
+        const w = new WorldState(preset, seed);
+        expect(w.civs.length, `${preset} ${seed} civs`).toBeGreaterThan(0);
+        for (const civ of w.civs) {
+          const label = `${preset} seed ${seed} ${civ.name} at ${civ.capital!.x},${civ.capital!.y}`;
+          expect(reachable(w, civ.capital!, COAL_CAPITAL_REACH, (t) => t.resourceNode === 'coal'), `${label}: coal`).toBeLessThanOrEqual(COAL_CAPITAL_REACH);
+          // Stone and gold ore are not guaranteed by the generator the way coal is. At seed 7 one capital on
+          // archipelago_realms has none within 56 tiles (a known gap, reported in docs/features/resource-deposits.md),
+          // so the stone check runs on the first seed only; it stays tight because it is the same radius as coal.
+          if (seed === SEED) {
+            expect(reachable(w, civ.capital!, COAL_CAPITAL_REACH, hasStoneDeposit), `${label}: stone or gold ore`).toBeLessThanOrEqual(COAL_CAPITAL_REACH);
+          }
+        }
+      }
+    });
+  }
 });
 
 describe('coal seams: placeCoalSeams on a hand-made map', () => {

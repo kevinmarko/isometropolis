@@ -150,8 +150,9 @@ node the decree still builds a Lumber Mill, so the player is never stuck. Existi
 - **Power plants are not fuelled.** The Coal Power Plant behaves exactly as it does today. No power code changes.
 - **Coal sells for gold.** Mined coal goes into the civ's stockpile (`civ.coal`). In the same income step that credits the
   mine's coal, a fixed share of the stockpile (a quarter per tick, all of it once under 0.05 tons so the stock settles at
-  0) is sold at a fixed gold price per ton, added to gold like other income. A Coal Mine pays under 1 gold a tick (the
-  price is 0.4 gold a ton), small next to a city's income, because mines in the economy yield stone only. The HUD rate
+  0) is sold at a fixed gold price per ton, added to gold like other income. A steady Coal Mine sells what it digs, so it pays
+  under 1 gold a tick (2.4 tons at 0.4 gold a ton), small next to a city's income. That is deliberate: coal is a small
+  side income in Phase 1, and the ordinary mines still dig stone only. The HUD rate
   preview computes the same sale and never changes the stock. Legacy cities (coal undefined) sell nothing. AI civs never
   mine coal.
 
