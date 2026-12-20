@@ -95,11 +95,15 @@ season and a year compare.
     and at egress.
   - They stay within `DRONE_MAX_RANGE = 6` tiles of the landmark and fly at least `DRONE_MIN_CLEARANCE = 0.9` above its
     measured roof. The landmark's own roof is measured, and the footprint padded by 4 tiles is measured too: the show is lifted
-    by half of how far a taller neighbour stands above it (`droneRoofHeight`, `DRONE_NEIGHBOUR_ROOF_WEIGHT = 0.5`), so the show
-    stays close to the landmark and the lowest drones may sit a little inside a much taller neighbour. The measure is taken once
-    (at most 6 tries) and caps at height 8.
+    by half of how far a taller neighbour stands above it (`droneRoofHeight`, `DRONE_NEIGHBOUR_ROOF_WEIGHT = 0.5`). Roofs are
+    measured up to height 24 by triangle, once per show (at most 6 tries), into a one-tile roof grid (`scanRoofGrid`). Each
+    frame `steerDroneShow` lifts the whole show just enough to clear the roofs under its drones (capped by
+    `DRONE_MAX_LIFT = 3.5`, eased quickly up and slowly down); when the cap is hit it slides the formation up to 1.5 tiles
+    onto open ground (with hysteresis, staying within `DRONE_MAX_RANGE`), and a drone still under a roof steps sideways to the
+    nearest open air or rises onto the roof, so no drone is ever inside a tower.
   - **Only the show nearest to the camera is drawn.** With several at once the others lose their drones, launch ring and
-    finale too, and moving the camera flies a different one. There is no hysteresis, so two near-equidistant shows can swap.
+    finale too. The flown show keeps the sky until another is at least 15% and 1 tile closer (`pickFlownDroneShow`), so two
+    near-equidistant shows do not swap as the camera moves; a finished show never holds the sky against a running one.
   - Sprite budget: a drone show is 480 additive sprites plus 2 alpha sprites (the light column and roof pool). A regatta now
     adds about 110 to 210 additive sprites (racing-line dots, the gate, 5 per buoy) and up to 33 alpha pennants. The old
     "worst frame: 696 additive" figure no longer holds; the heaviest-frame test (drone finale, harbor fireworks and a regatta
@@ -157,7 +161,7 @@ free regatta. `d.startCityEvent(kind, x, y)` still starts the older kinds.
   first), boats waiting on the line before the race and home after it, no new meshes, boats riding the shared sail mesh and
   appearing and leaving in the real `DynamicLayer3D` update order and in either order, two event layers not clobbering each
   other, two regattas versus three, drones within 6 tiles and above the roof (and above a taller neighbour within 4 tiles),
-  the 6 s formation cycle, the show only at night, exactly 2 sprites per drone, the nearest-show-only clamp, the sprite
+  the 6 s formation cycle, the show only at night, exactly 2 sprites per drone, the nearest-show-only clamp and its hysteresis, roof-grid steering and the lift cap, the sprite
   budget in the heaviest frame, determinism, a player-started harbor fireworks drawing exactly like the New Year one, and
   parade floats easing round plaza dog-legs.
 - `eventFx.test.ts`, `seasonalSpectacles.test.ts`, `seasonProps.test.ts`, `cityEvents.test.ts` still pass.
@@ -175,6 +179,5 @@ free regatta. `d.startCityEvent(kind, x, y)` still starts the older kinds.
   its end-of-festival clean-up ignore them (tests: `spectacleFx`, `spectacles`).
 - Boat position is offset by the raw segment normal at the marks, so about 0.3 tile of snap can show at close zoom (the heading
   itself is eased).
-- Drones can sit a little inside a much taller neighbouring tower (the show follows the landmark, not the skyline).
 - Checked by eye in a night capture (zoom 1.2 to 1.8): the show reads as round lights in clear shapes, and faces the camera at
-  rotations 0, 1 and 3. Roof clearance on a very tall skyline is still unchecked.
+  rotations 0, 1 and 3. Roof clearance on a very tall skyline is covered by tests (steering, lift cap, no drone inside a tower at four camera rotations) but not yet seen by eye.

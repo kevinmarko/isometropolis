@@ -1188,10 +1188,289 @@ export const DRONE_HALO_SIZE = 0.15;
  * the zoom a player uses. Half the excess keeps the lowest lights near the neighbouring roofs while the show stays framed.
  */
 export const DRONE_NEIGHBOUR_ROOF_WEIGHT = 0.5;
+/**
+ * The most the whole show ever rises above its landmark's own roof to stay clear of taller neighbours (world units), the
+ * `DRONE_NEIGHBOUR_ROOF_WEIGHT` share and the per-frame clearance in `steerDroneShow` together. A skyscraper next door
+ * must not fling the show out of the top of the screen: past this the show slides over open ground instead.
+ */
+export const DRONE_MAX_LIFT = 3.5;
+/** Roofs are measured up to this height (world units): `measureTopY` stops at 8 by default, which hid very tall towers. */
+export const DRONE_ROOF_SCAN_MAX_Y = 24;
 
-/** Roof height the show is flown over: the landmark's own roof, lifted by `DRONE_NEIGHBOUR_ROOF_WEIGHT` of any taller roof nearby. */
+/**
+ * Roof height the show is flown over: the landmark's own roof, lifted by `DRONE_NEIGHBOUR_ROOF_WEIGHT` of any taller roof
+ * nearby, but never by more than `DRONE_MAX_LIFT`.
+ */
 export function droneRoofHeight(ownTop: number, nearbyTop: number): number {
-  return ownTop + DRONE_NEIGHBOUR_ROOF_WEIGHT * Math.max(0, nearbyTop - ownTop);
+  return ownTop + Math.min(DRONE_MAX_LIFT, DRONE_NEIGHBOUR_ROOF_WEIGHT * Math.max(0, nearbyTop - ownTop));
+}
+
+// ---- drone show: clearing taller neighbours ---------------------------------------------------------------------------------
+
+/** Roof grid around a show: `DRONE_ROOF_CELLS` x `DRONE_ROOF_CELLS` one-tile cells, centred on the landmark (reach: 6 tiles of range, a slide and a margin). */
+export const DRONE_ROOF_CELLS = 16;
+/** Extra tiles around a drone's point that count as "over a roof" (a light's halo, and a building is a little wider than its roof). */
+const DRONE_ROOF_PAD = 0.25;
+/** How far the whole formation may slide sideways to get off a tower it cannot rise over (tiles). */
+export const DRONE_MAX_SLIDE = 1.5;
+/** Drones keep at least this far above any roof beneath them (world units, scaled in while the drones lift off the pad). */
+export const DRONE_ROOF_CLEARANCE = 0.3;
+
+/** Highest roof (world Y) in each one-tile cell around a show: cell `(cx, cz)` holds the top of whatever stands on tile `(x0 + cx, z0 + cz)`. 0 = nothing measured. */
+export interface DroneRoofGrid {
+  x0: number;
+  z0: number;
+  top: Float32Array;
+}
+
+/** An empty roof grid centred on tile-plane point `(cx, cz)`. */
+export function newDroneRoofGrid(cx: number, cz: number): DroneRoofGrid {
+  return { x0: Math.floor(cx) - DRONE_ROOF_CELLS / 2, z0: Math.floor(cz) - DRONE_ROOF_CELLS / 2, top: new Float32Array(DRONE_ROOF_CELLS * DRONE_ROOF_CELLS) };
+}
+
+/** Record a roof at height `y` over the box `[minX, maxX] x [minZ, maxZ]`: every cell the box touches rises to at least `y`. */
+export function markDroneRoof(grid: DroneRoofGrid, minX: number, maxX: number, minZ: number, maxZ: number, y: number): void {
+  const eps = 1e-4; // a roof ending exactly on a tile edge does not spill into the next tile
+  const c0 = Math.max(0, Math.floor(minX - grid.x0));
+  const c1 = Math.min(DRONE_ROOF_CELLS - 1, Math.floor(maxX - grid.x0 - eps));
+  const r0 = Math.max(0, Math.floor(minZ - grid.z0));
+  const r1 = Math.min(DRONE_ROOF_CELLS - 1, Math.floor(maxZ - grid.z0 - eps));
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const k = r * DRONE_ROOF_CELLS + c;
+      if (y > grid.top[k]) grid.top[k] = y;
+    }
+  }
+}
+
+/** Highest roof within `DRONE_ROOF_PAD` of the point `(x, z)` (0 where nothing was measured, or outside the grid). */
+export function droneRoofAt(grid: DroneRoofGrid, x: number, z: number): number {
+  const c0 = Math.floor(x - DRONE_ROOF_PAD - grid.x0);
+  const c1 = Math.floor(x + DRONE_ROOF_PAD - grid.x0);
+  const r0 = Math.floor(z - DRONE_ROOF_PAD - grid.z0);
+  const r1 = Math.floor(z + DRONE_ROOF_PAD - grid.z0);
+  let top = 0;
+  for (let r = r0 < 0 ? 0 : r0; r <= r1 && r < DRONE_ROOF_CELLS; r++) {
+    for (let c = c0 < 0 ? 0 : c0; c <= c1 && c < DRONE_ROOF_CELLS; c++) {
+      const v = grid.top[r * DRONE_ROOF_CELLS + c];
+      if (v > top) top = v;
+    }
+  }
+  return top;
+}
+
+/** What a show remembers between frames while it steers round the roofs: the extra lift, the slide, and which slide it is easing towards. */
+export interface DroneSteer {
+  /** Height (world units) the whole show has risen above its base roof to clear towers beneath the drones. */
+  lift: number;
+  /** Sideways slide of the whole formation, tile-plane x and z. */
+  shiftX: number;
+  shiftZ: number;
+  /** Index into the slide directions (0 = stay put) the show is easing towards. */
+  slide: number;
+  /** Show clock of the last step (a gap or a jump back snaps instead of easing). */
+  at: number;
+}
+
+export function newDroneSteer(): DroneSteer {
+  return { lift: 0, shiftX: 0, shiftZ: 0, slide: 0, at: -Infinity };
+}
+
+const SLIDE_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [Math.SQRT1_2, Math.SQRT1_2],
+  [Math.SQRT1_2, -Math.SQRT1_2],
+  [-Math.SQRT1_2, Math.SQRT1_2],
+  [-Math.SQRT1_2, -Math.SQRT1_2],
+];
+/** Ease rates (1/s): the show rises quickly when a roof comes under it and settles slowly; a slide takes about a second. */
+const STEER_RISE_RATE = 7;
+const STEER_FALL_RATE = 1.6;
+const STEER_SLIDE_RATE = 3;
+/** A slide is only worth starting for this much less lift, and the show returns to its landmark once the lift fits again with this much to spare (no dithering). */
+const STEER_SLIDE_GAIN = 0.25;
+const STEER_RETURN_SLACK = 0.4;
+/** A light still under a roof steps sideways in tile-plane steps of this size, at most this many of them, to the nearest open air. */
+const STEER_PUSH_STEP = 0.4;
+const STEER_PUSH_STEPS = 8;
+
+/** Lift the whole show needs for its drones (at `ph` above `baseRoof`, slid by `(sx, sz)`) to clear every roof beneath them. */
+function droneLiftNeeded(grid: DroneRoofGrid, n: number, px: Float32Array, pz: Float32Array, ph: Float32Array, sx: number, sz: number, baseRoof: number, clearance: number): number {
+  let need = 0;
+  for (let i = 0; i < n; i++) {
+    const r = droneRoofAt(grid, px[i] + sx, pz[i] + sz) + clearance - (baseRoof + ph[i]);
+    if (r > need) need = r;
+  }
+  return need;
+}
+
+/**
+ * Fly a formation over the roofs around its landmark without ever putting a light inside a building. Drone `i` is at
+ * tile-plane `(px[i], pz[i])` and `ph[i]` above `baseRoof`; on return `px`/`pz` hold where it is drawn and `py[i]` its world height.
+ *  1. The whole show rises (`steer.lift`, eased, at most `maxLift`) until every light is `clearance` above the roof under it.
+ *  2. If a tower stands taller than the show can rise over, the formation slides up to `DRONE_MAX_SLIDE` tiles (never past
+ *     `DRONE_MAX_RANGE` of the anchor) to whichever of 8 directions leaves the most room, and holds that slide (hysteresis)
+ *     until the stay-put position fits again.
+ *  3. A light still beneath a roof (a tower the slide could not clear, or the eased lift lagging a frame or two) steps
+ *     sideways to the nearest open air within range, or failing that rises onto the roof: a light is never inside a building.
+ * Deterministic: depends only on the arguments and the previous `steer`. A first call, a gap over half a second or a jump
+ * back in `now` snaps straight to the target. Cheap: a few hundred roof reads, eight times that in the rare frame a slide is searched.
+ */
+export function steerDroneShow(
+  steer: DroneSteer,
+  grid: DroneRoofGrid | null,
+  n: number,
+  px: Float32Array,
+  pz: Float32Array,
+  ph: Float32Array,
+  py: Float32Array,
+  baseRoof: number,
+  maxLift: number,
+  clearance: number,
+  anchorX: number,
+  anchorZ: number,
+  now: number
+): void {
+  const dt = now - steer.at;
+  const snap = !(dt > 0 && dt <= 0.5);
+  steer.at = now;
+  if (!grid) {
+    steer.lift = 0;
+    steer.shiftX = 0;
+    steer.shiftZ = 0;
+    steer.slide = 0;
+    for (let i = 0; i < n; i++) py[i] = baseRoof + ph[i];
+    return;
+  }
+  const cap = Math.max(0, maxLift);
+  // how far the whole formation can slide and still stay within DRONE_MAX_RANGE of the anchor (the farthest light bounds it)
+  let reach2 = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = px[i] - anchorX;
+    const dz = pz[i] - anchorZ;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > reach2) reach2 = d2;
+  }
+  const slack = Math.max(0, DRONE_MAX_RANGE - Math.sqrt(reach2) - 0.02);
+  const step = Math.min(DRONE_MAX_SLIDE, slack);
+
+  // -- pick the slide: stay put unless a tower is taller than the show can rise over
+  let slide = steer.slide;
+  let need = droneLiftNeeded(grid, n, px, pz, ph, SLIDE_DIRS[slide][0] * step, SLIDE_DIRS[slide][1] * step, baseRoof, clearance);
+  if (slide !== 0) {
+    const home = droneLiftNeeded(grid, n, px, pz, ph, 0, 0, baseRoof, clearance);
+    if (home <= Math.max(0, cap - STEER_RETURN_SLACK)) {
+      slide = 0;
+      need = home;
+    }
+  }
+  if (need > cap && step > 0.05) {
+    let best = slide;
+    let bestNeed = need;
+    for (let k = 0; k < SLIDE_DIRS.length; k++) {
+      if (k === slide) continue;
+      const nk = droneLiftNeeded(grid, n, px, pz, ph, SLIDE_DIRS[k][0] * step, SLIDE_DIRS[k][1] * step, baseRoof, clearance);
+      if (nk < bestNeed - 1e-6) {
+        best = k;
+        bestNeed = nk;
+      }
+    }
+    if (bestNeed + STEER_SLIDE_GAIN < need) slide = best;
+  }
+  steer.slide = slide;
+  const k = snap ? 1 : 1 - Math.exp(-STEER_SLIDE_RATE * dt);
+  steer.shiftX += (SLIDE_DIRS[slide][0] * step - steer.shiftX) * k;
+  steer.shiftZ += (SLIDE_DIRS[slide][1] * step - steer.shiftZ) * k;
+  // the formation changes shape while it slides: never let the slide carry a light past the range limit
+  const sm = Math.sqrt(steer.shiftX * steer.shiftX + steer.shiftZ * steer.shiftZ);
+  if (sm > slack) {
+    const s = slack / sm;
+    steer.shiftX *= s;
+    steer.shiftZ *= s;
+  }
+
+  // -- the lift that clears the roofs under the lights where they now are
+  const target = Math.min(cap, droneLiftNeeded(grid, n, px, pz, ph, steer.shiftX, steer.shiftZ, baseRoof, clearance));
+  const kl = snap ? 1 : 1 - Math.exp(-(target > steer.lift ? STEER_RISE_RATE : STEER_FALL_RATE) * dt);
+  steer.lift = Math.min(cap, steer.lift + (target - steer.lift) * kl);
+
+  const range2 = (DRONE_MAX_RANGE - 0.02) * (DRONE_MAX_RANGE - 0.02);
+  for (let i = 0; i < n; i++) {
+    let x = px[i] + steer.shiftX;
+    let z = pz[i] + steer.shiftZ;
+    let y = baseRoof + steer.lift + ph[i];
+    const floor = droneRoofAt(grid, x, z) + clearance;
+    if (floor > y) {
+      // still under a roof. One the show can rise over (the eased lift is only a frame or two behind): rise onto it. A tower
+      // taller than the lift allows: step sideways to the nearest open air at this height, within range of the anchor.
+      let out = floor <= baseRoof + cap + ph[i];
+      if (out) y = floor;
+      for (let s = 1; s <= STEER_PUSH_STEPS && !out; s++) {
+        for (let d = 1; d <= 4; d++) {
+          const nx = x + SLIDE_DIRS[d][0] * s * STEER_PUSH_STEP;
+          const nz = z + SLIDE_DIRS[d][1] * s * STEER_PUSH_STEP;
+          const rx = nx - anchorX;
+          const rz = nz - anchorZ;
+          if (rx * rx + rz * rz > range2 || droneRoofAt(grid, nx, nz) + clearance > y) continue;
+          x = nx;
+          z = nz;
+          out = true;
+          break;
+        }
+      }
+      // nowhere to go within a few tiles: rise onto the roof rather than sit inside it
+      if (!out) y = floor;
+    }
+    px[i] = x;
+    pz[i] = z;
+    py[i] = y;
+  }
+}
+
+// ---- drone show: which show is flown ------------------------------------------------------------------------------------------
+
+/** A rival show takes the sky from the one being flown only if it is at least this much nearer (ratio of distances)... */
+export const DRONE_SWITCH_RATIO = 0.85;
+/** ...and at least this many tiles nearer. Two shows about as far away as each other never trade places as the camera moves. */
+export const DRONE_SWITCH_MARGIN = 1;
+
+/**
+ * The one drone show to fly (two at once would double the sprite load and fill the same sky): the nearest to the camera
+ * target, except that the show already being flown (`currentId`) keeps the sky until another is clearly nearer
+ * (`DRONE_SWITCH_RATIO`, `DRONE_SWITCH_MARGIN`), so two shows at about the same distance do not flicker as the camera moves.
+ * A show that is over (`done`, only fading) has nothing to fly: a running show always outranks it and it never holds the
+ * sky against one. A current show that is no longer in `events` (ended and faded, or culled) is simply forgotten.
+ */
+export function pickFlownDroneShow<T extends FxEvent>(events: ReadonlyArray<T>, tx: number, tz: number, currentId: number): T | null {
+  let best: T | null = null;
+  let bestD2 = Infinity;
+  let bestLive = false;
+  let cur: T | null = null;
+  let curD2 = Infinity;
+  for (const ev of events) {
+    if (ev.kind !== 'drone_show') continue;
+    const d2 = eventDistance2(ev, tx, tz);
+    const live = ev.phase !== 'done';
+    if (ev.id === currentId) {
+      cur = ev;
+      curD2 = d2;
+    }
+    if (best === null || (live && !bestLive) || (live === bestLive && d2 < bestD2)) {
+      best = ev;
+      bestD2 = d2;
+      bestLive = live;
+    }
+  }
+  if (cur !== null && cur !== best && (cur.phase !== 'done') === bestLive) {
+    const dc = Math.sqrt(curD2);
+    const db = Math.sqrt(bestD2);
+    if (!(db < dc * DRONE_SWITCH_RATIO && dc - db >= DRONE_SWITCH_MARGIN)) return cur;
+  }
+  return best;
 }
 
 export interface DronePoint {

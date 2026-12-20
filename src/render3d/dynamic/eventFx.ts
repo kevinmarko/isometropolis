@@ -32,6 +32,8 @@ import { beginRegattaFeed, createRegattaFeed, releaseRegattaFeed, MAX_REGATTA_RA
 import {
   type Beam,
   type DronePoint,
+  type DroneRoofGrid,
+  type DroneSteer,
   type RegattaPose,
   type CrowdState,
   type FireworkShow,
@@ -53,6 +55,15 @@ import {
   type RegattaGate,
   regattaGateOn,
   droneRoofHeight,
+  DRONE_MAX_LIFT,
+  DRONE_ROOF_CELLS,
+  DRONE_ROOF_CLEARANCE,
+  DRONE_ROOF_SCAN_MAX_Y,
+  markDroneRoof,
+  newDroneRoofGrid,
+  newDroneSteer,
+  pickFlownDroneShow,
+  steerDroneShow,
   CROWD_COATS,
   CROWD_LOOKS,
   EVENT_STYLE,
@@ -65,7 +76,6 @@ import {
   MAX_CROWD_TOTAL,
   crowdBusy,
   droneAscent,
-  eventDistance2,
   droneFormationAt,
   droneShowStrength,
   paradeHeading,
@@ -326,6 +336,9 @@ interface EventInfo {
   top: number;
   /** Drone show: the landmark's own roof (`top` is the tallest roof within `DRONE_ROOF_REACH` tiles). */
   ownTop: number;
+  /** Drone show: the roofs around the landmark (one-tile cells, measured once with the heights) and how the show is steering round them. */
+  roofGrid: DroneRoofGrid | null;
+  steer: DroneSteer;
   measured: boolean;
   lastMeasureSec: number;
   tries: number;
@@ -369,6 +382,52 @@ const MAX_DRONES = DRONE_COUNT;
 /** Tiles around a drone show's landmark whose roofs the lowest drones must clear. */
 const DRONE_ROOF_REACH = 4;
 
+/**
+ * Fill `grid` with the roof height over every one-tile cell from the merged chunk geometry in `root`: the same meshes
+ * `measureTopY` reads (no trees, dynamics, overlays or LOD stand-ins), but one pass for the whole grid, and by triangle so
+ * the middle of a wide tower counts too (a vertex-only scan sees only its corners). Walls are skipped (no area seen from
+ * above); a slanted face counts at its highest corner. Triangles with a corner above `maxY` are left out.
+ */
+function scanRoofGrid(root: THREE.Object3D, grid: DroneRoofGrid, maxY: number): void {
+  const gx0 = grid.x0;
+  const gz0 = grid.z0;
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh) return;
+    if (m.userData.lod !== undefined || m.name.startsWith('overlay-') || m.name.startsWith('dynamic')) return;
+    const geo = m.geometry as THREE.BufferGeometry | undefined;
+    const pos = geo?.getAttribute('position');
+    if (!geo || !pos || pos.count < 3) return;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const bb = geo.boundingBox!;
+    if (bb.max.x < gx0 || bb.min.x > gx0 + DRONE_ROOF_CELLS || bb.max.z < gz0 || bb.min.z > gz0 + DRONE_ROOF_CELLS) return;
+    const index = geo.index;
+    const tris = Math.floor((index ? index.count : pos.count) / 3);
+    for (let t = 0; t < tris; t++) {
+      const a = index ? index.getX(t * 3) : t * 3;
+      const b = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+      const c = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+      const ax = pos.getX(a);
+      const bx = pos.getX(b);
+      const cx = pos.getX(c);
+      const minX = Math.min(ax, bx, cx);
+      const maxX = Math.max(ax, bx, cx);
+      if (maxX < gx0 || minX > gx0 + DRONE_ROOF_CELLS) continue;
+      const az = pos.getZ(a);
+      const bz = pos.getZ(b);
+      const cz = pos.getZ(c);
+      const minZ = Math.min(az, bz, cz);
+      const maxZ = Math.max(az, bz, cz);
+      if (maxZ < gz0 || minZ > gz0 + DRONE_ROOF_CELLS) continue;
+      // a wall seen edge-on has no area from above: its roof (or the ground) is another triangle
+      if (Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) < 1e-6) continue;
+      const y = Math.max(pos.getY(a), pos.getY(b), pos.getY(c));
+      if (y > maxY) continue;
+      markDroneRoof(grid, minX, maxX, minZ, maxZ, y);
+    }
+  });
+}
+
 export class EventFx {
   private readonly alpha: ParticleBatch;
   private readonly add: ParticleBatch;
@@ -388,6 +447,14 @@ export class EventFx {
   private readonly gatePose: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
   private readonly drone: DronePoint = { x: 0, y: 0, z: 0, colour: 0 };
   private readonly headingOut = { hx: 0, hz: 1 };
+  /** The drone formation as laid out this frame: tile-plane position, height above the show's roof, final world height and colour, per drone. */
+  private readonly dronePx = new Float32Array(MAX_DRONES);
+  private readonly dronePz = new Float32Array(MAX_DRONES);
+  private readonly dronePh = new Float32Array(MAX_DRONES);
+  private readonly dronePy = new Float32Array(MAX_DRONES);
+  private readonly droneRgb = new Uint32Array(MAX_DRONES);
+  /** Id of the drone show being flown (-1 = none): it keeps the sky until another is clearly nearer (`pickFlownDroneShow`). */
+  private flownShowId = -1;
   /** This instance's hand-off of race boats to the boat fleet (own feed: two layers never clobber each other). */
   private readonly feed: RegattaFeed = createRegattaFeed();
   private lastTiles: unknown = null;
@@ -409,6 +476,7 @@ export class EventFx {
   public invalidate(): void {
     this.info.clear();
     this.lastTiles = null;
+    this.flownShowId = -1;
   }
 
   private infoFor(ev: CityEvent, timeSec: number): EventInfo {
@@ -419,6 +487,8 @@ export class EventFx {
         base: 0,
         top: 0.5,
         ownTop: 0.5,
+        roofGrid: null,
+        steer: newDroneSteer(),
         measured: false,
         lastMeasureSec: -Infinity,
         tries: 0,
@@ -442,7 +512,9 @@ export class EventFx {
       f.tries++;
       // a drone show flies over the roofs around its landmark too: measure the roofs within a few tiles of it
       const pad = ev.kind === 'drone_show' ? DRONE_ROOF_REACH : 0;
-      const m = measureTopY(this.sceneRoot, { x: ev.x - pad, z: ev.y - pad, w: ev.w + 2 * pad, d: ev.h + 2 * pad });
+      // (measureTopY stops at 8 world units unless told otherwise, which left very tall towers unmeasured)
+      const maxY = pad > 0 ? DRONE_ROOF_SCAN_MAX_Y : undefined;
+      const m = measureTopY(this.sceneRoot, { x: ev.x - pad, z: ev.y - pad, w: ev.w + 2 * pad, d: ev.h + 2 * pad }, maxY);
       // measureTopY falls back to (0.4, 0) when no chunk geometry covers the footprint yet
       if (!(m.top === 0.4 && m.base === 0) || f.tries >= 6) {
         f.base = m.base;
@@ -450,8 +522,11 @@ export class EventFx {
         f.ownTop = f.top;
         if (pad > 0) {
           // the landmark's own roof, apart from its taller neighbours (the show rises only part of the way to those)
-          const own = measureTopY(this.sceneRoot, { x: ev.x, z: ev.y, w: ev.w, d: ev.h });
+          const own = measureTopY(this.sceneRoot, { x: ev.x, z: ev.y, w: ev.w, d: ev.h }, maxY);
           f.ownTop = Math.min(f.top, Math.max(m.base + 0.25, own.top));
+          // ...and the roof over every tile the drones can reach, so no light is ever flown into a tower
+          f.roofGrid = newDroneRoofGrid(ev.x + ev.w / 2, ev.y + ev.h / 2);
+          scanRoofGrid(this.sceneRoot, f.roofGrid, DRONE_ROOF_SCAN_MAX_Y);
         }
         f.measured = true;
       }
@@ -468,6 +543,8 @@ export class EventFx {
     this.lastPeople = 0;
     this.lastDrones = 0;
     this.lastAddParticles = 0;
+    // nothing is on screen any more: the next show to appear is chosen afresh
+    this.flownShowId = -1;
   }
 
   public update(
@@ -511,17 +588,11 @@ export class EventFx {
       for (const id of this.info.keys()) if (!live.has(id)) this.info.delete(id);
     }
 
-    // Only the nearest drone show is flown: two at once would double the sprite load and fill the same sky
-    let flownShow: CityEvent | null = null;
-    let flownD2 = Infinity;
-    for (const ev of vis) {
-      if (ev.kind !== 'drone_show') continue;
-      const d2 = eventDistance2(ev, tx, tz);
-      if (d2 < flownD2) {
-        flownD2 = d2;
-        flownShow = ev;
-      }
-    }
+    // Only one drone show is flown: two at once would double the sprite load and fill the same sky. It is the nearest to
+    // the camera, but the one already flown keeps the sky until another is clearly nearer, so two shows at about the same
+    // distance do not flicker as the camera moves. A show that ended or was culled is not in `vis`: the choice starts afresh.
+    const flownShow = pickFlownDroneShow(vis, tx, tz, this.flownShowId);
+    this.flownShowId = flownShow ? flownShow.id : -1;
 
     this.alpha.begin();
     this.add.begin();
@@ -985,8 +1056,10 @@ export class EventFx {
     const cx = ev.x + ev.w / 2;
     const cz = ev.y + ev.h / 2;
     const gy = terrainSurfaceHeightAt(mesh, tiles, cx, cz);
-    // the show is flown over the landmark's own roof, lifted part of the way to any taller roof within reach
-    const roof = droneRoofHeight(Math.max(info.ownTop, gy + 0.25), Math.max(info.top, gy + 0.25));
+    // the show is flown over the landmark's own roof, lifted part of the way to any taller roof within reach (at most
+    // `DRONE_MAX_LIFT` in all); the drones themselves are then steered clear of any roof that still stands under them
+    const own = Math.max(info.ownTop, gy + 0.25);
+    const roof = droneRoofHeight(own, Math.max(info.top, gy + 0.25));
     const g = EVENT_STYLE.drone_show.glow;
 
     // -- the launch pad: a ring on the ground at the landmark while the show is announced and the drones lift off
@@ -1002,14 +1075,40 @@ export class EventFx {
       // the show clock runs from when the renderer first saw this event (the announce phase included), so a reload
       // restarts the formations from the first shape rather than picking up mid-show
       const showT = t - info.bornAt;
+      const px = this.dronePx;
+      const pz = this.dronePz;
+      const ph = this.dronePh;
       for (let i = 0; i < n; i++) {
         droneFormationAt(showT, i, n, anchor, d);
-        const x = cx + (d.x - cx) * ascent;
-        const z = cz + (d.y - cz) * ascent;
-        const y = roof + 0.05 + (d.z - 0.05) * ascent;
-        const r = ((d.colour >> 16) & 255) / 255;
-        const gg = ((d.colour >> 8) & 255) / 255;
-        const b = (d.colour & 255) / 255;
+        px[i] = cx + (d.x - cx) * ascent;
+        pz[i] = cz + (d.y - cz) * ascent;
+        ph[i] = 0.05 + (d.z - 0.05) * ascent;
+        this.droneRgb[i] = d.colour;
+      }
+      // rise, slide or lift individual lights so none sits inside a taller neighbour (the clearance grows as they leave the pad)
+      steerDroneShow(
+        info.steer,
+        info.roofGrid,
+        n,
+        px,
+        pz,
+        ph,
+        this.dronePy,
+        roof,
+        Math.max(0, DRONE_MAX_LIFT - (roof - own)),
+        0.04 + (DRONE_ROOF_CLEARANCE - 0.04) * ascent,
+        cx,
+        cz,
+        t
+      );
+      for (let i = 0; i < n; i++) {
+        const x = px[i];
+        const y = this.dronePy[i];
+        const z = pz[i];
+        const rgb = this.droneRgb[i];
+        const r = ((rgb >> 16) & 255) / 255;
+        const gg = ((rgb >> 8) & 255) / 255;
+        const b = (rgb & 255) / 255;
         const twinkle = 0.82 + 0.18 * Math.sin(t * 9 + i * 1.7);
         add.add(x, y, z, DRONE_CORE_SIZE, DRONE_CORE_SIZE, 0.95 * lit * twinkle, EVENT_FX_KIND.spark, (i % 10) / 10, r * 1.7 + 0.2, gg * 1.7 + 0.2, b * 1.7 + 0.2);
         add.add(x, y, z, DRONE_HALO_SIZE, DRONE_HALO_SIZE, 0.2 * lit, EVENT_FX_KIND.disc, 0, r * 1.2, gg * 1.2, b * 1.2);

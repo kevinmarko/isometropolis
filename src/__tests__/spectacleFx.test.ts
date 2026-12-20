@@ -17,7 +17,12 @@ import {
   DRONE_FORMATIONS,
   DRONE_FORMATION_SEC,
   DRONE_MAX_RANGE,
+  DRONE_MAX_LIFT,
   DRONE_MIN_CLEARANCE,
+  DRONE_ROOF_CELLS,
+  DRONE_ROOF_CLEARANCE,
+  DRONE_SWITCH_MARGIN,
+  DRONE_SWITCH_RATIO,
   EVENT_STYLE,
   FIREWORK_RISE_SEC,
   FIREWORK_SLOTS,
@@ -30,7 +35,13 @@ import {
   droneFormationAt,
   setDroneViewRight,
   droneFormationIndex,
+  droneRoofAt,
   droneRoofHeight,
+  markDroneRoof,
+  newDroneRoofGrid,
+  newDroneSteer,
+  pickFlownDroneShow,
+  steerDroneShow,
   regattaGateOn,
   droneShowStrength,
   findBayFireworkPoint,
@@ -48,6 +59,7 @@ import {
   venueGlow,
   type Burst,
   type DronePoint,
+  type DroneRoofGrid,
   type FxEvent,
   type PolyPose,
   type Polyline,
@@ -698,6 +710,243 @@ describe('drone formations (pure)', () => {
   });
 });
 
+describe('drone show clearing tall neighbours (pure)', () => {
+  const anchor = { x: 141, y: 121 };
+  const N = DRONE_COUNT;
+  const px = new Float32Array(N);
+  const pz = new Float32Array(N);
+  const ph = new Float32Array(N);
+  const py = new Float32Array(N);
+  const BASE = 3; // the landmark's roof
+
+  /** Lay the formation out at show time `t`, with the renderer's own arithmetic. */
+  function layout(t: number, ascent = 1): void {
+    const p: DronePoint = { x: 0, y: 0, z: 0, colour: 0 };
+    for (let i = 0; i < N; i++) {
+      droneFormationAt(t, i, N, anchor, p);
+      px[i] = anchor.x + (p.x - anchor.x) * ascent;
+      pz[i] = anchor.y + (p.y - anchor.y) * ascent;
+      ph[i] = 0.05 + (p.z - 0.05) * ascent;
+    }
+  }
+  /** A building on tiles `[tx, tx + w) x [tz, tz + d)`, with a roof inset a tenth of a tile like the real ones. */
+  const tower = (g: DroneRoofGrid, tx: number, tz: number, w: number, d: number, top: number): void => markDroneRoof(g, tx + 0.1, tx + w - 0.1, tz + 0.1, tz + d - 0.1, top);
+  const newGrid = (): DroneRoofGrid => newDroneRoofGrid(anchor.x, anchor.y);
+  const steer = (g: DroneRoofGrid | null, st = newDroneSteer(), now = 0, maxLift = DRONE_MAX_LIFT, clearance = DRONE_ROOF_CLEARANCE): ReturnType<typeof newDroneSteer> => {
+    steerDroneShow(st, g, N, px, pz, ph, py, BASE, maxLift, clearance, anchor.x, anchor.y, now);
+    return st;
+  };
+
+  it('the roof grid covers every tile a roof touches (the middle of a wide tower too), spills nowhere and reads a little wider than the roof', () => {
+    const g = newGrid();
+    expect(g.top.length).toBe(DRONE_ROOF_CELLS * DRONE_ROOF_CELLS);
+    // a 3x3 tower whose roof is one slab: the centre tile has no vertex of its own, but the slab covers it
+    markDroneRoof(g, 143.1, 145.9, 120.1, 122.9, 9);
+    for (const x of [143.5, 144.5, 145.5]) for (const z of [120.5, 121.5, 122.5]) expect(droneRoofAt(g, x, z)).toBe(9);
+    expect(droneRoofAt(g, 146.6, 121.5)).toBe(0);
+    // a roof that ends exactly on a tile edge does not spill into the next tile
+    markDroneRoof(g, 138, 139, 118, 119, 5);
+    expect(droneRoofAt(g, 138.5, 118.5)).toBe(5);
+    expect(droneRoofAt(g, 139.6, 118.5)).toBe(0);
+    expect(droneRoofAt(g, 138.5, 119.6)).toBe(0);
+    // a light within 0.25 of a roof still counts as over it; anything outside the grid reads as open air
+    expect(droneRoofAt(g, 139.2, 118.5)).toBe(5);
+    expect(droneRoofAt(g, -50, 400)).toBe(0);
+  });
+
+  it('the neighbour lift is capped: a skyscraper does not hang the whole show out of frame', () => {
+    expect(droneRoofHeight(3, 40)).toBe(3 + DRONE_MAX_LIFT);
+    expect(droneRoofHeight(3, 6.5)).toBe(4.75);
+    expect(droneRoofHeight(3, 3)).toBe(3);
+  });
+
+  it('with no roofs measured the formation is flown exactly where it is laid out', () => {
+    layout(4.2);
+    const x0 = px.slice();
+    const st = steer(null);
+    for (let i = 0; i < N; i++) {
+      expect(px[i]).toBe(x0[i]);
+      expect(py[i]).toBeCloseTo(BASE + ph[i], 5);
+    }
+    expect(st.lift).toBe(0);
+  });
+
+  it('rises over a neighbour it can clear, by just enough, and leaves the formation where it is', () => {
+    const g = newGrid();
+    tower(g, 144, 120, 1, 2, 6.5); // beside the ring (radius 3.4 round (141,121))
+    layout(0); // the ring
+    const x0 = px.slice();
+    const st = steer(g);
+    expect(st.lift).toBeGreaterThan(0.5);
+    expect(st.lift).toBeLessThanOrEqual(DRONE_MAX_LIFT);
+    expect(st.slide).toBe(0);
+    for (let i = 0; i < N; i++) {
+      expect(px[i]).toBeCloseTo(x0[i], 5); // not moved sideways
+      expect(py[i]).toBeGreaterThanOrEqual(droneRoofAt(g, px[i], pz[i]) + DRONE_ROOF_CLEARANCE - 1e-4);
+    }
+    // an open sky costs nothing
+    layout(0);
+    expect(steer(newGrid()).lift).toBe(0);
+  });
+
+  it('a tower taller than the show may rise over: the formation slides onto open ground instead of flying through it or spiking up it', () => {
+    const g = newGrid();
+    tower(g, 144, 119, 1, 4, 30); // a 30-storey needle across the ring's east side
+    layout(0);
+    const range0 = Math.max(...Array.from({ length: N }, (_, i) => Math.hypot(px[i] - anchor.x, pz[i] - anchor.y)));
+    const st = steer(g, newDroneSteer(), 0, 0.5);
+    expect(st.shiftX).toBeLessThan(-1); // west, away from it
+    expect(Math.abs(st.shiftZ)).toBeLessThan(1e-6);
+    expect(st.lift).toBe(0);
+    let highest = 0;
+    for (let i = 0; i < N; i++) {
+      expect(droneRoofAt(g, px[i], pz[i])).toBe(0); // every light is over open ground
+      highest = Math.max(highest, py[i]);
+      expect(Math.hypot(px[i] - anchor.x, pz[i] - anchor.y)).toBeLessThanOrEqual(DRONE_MAX_RANGE);
+    }
+    expect(highest).toBeLessThan(BASE + 0.5 + 3.5); // no light was thrown up the tower to its roof
+    expect(range0).toBeLessThanOrEqual(DRONE_MAX_RANGE);
+  });
+
+  it('when sliding cannot help, a light steps sideways out of the tower (or rises onto it): none is ever inside, at every camera rotation and every moment of the show', () => {
+    const run = (): number[] => {
+      const sig: number[] = [];
+      let highest = 0;
+      const g = newGrid();
+      tower(g, 144, 120, 1, 2, 30); // a needle on the plane axis for a camera looking along x
+      tower(g, 138, 123, 2, 1, 9);
+      tower(g, 141, 116, 1, 1, 4.5);
+      tower(g, 139, 120, 1, 1, 14); // one right beside the landmark
+      try {
+        for (const [vx, vz] of [[Math.SQRT1_2, -Math.SQRT1_2], [1, 0], [0, -1], [-1, 0]]) {
+          setDroneViewRight(vx, vz);
+          const st = newDroneSteer();
+          for (let f = 0; f < 800; f++) {
+            const t = f / 30;
+            layout(t, Math.min(1, 0.15 + t / 3));
+            steer(g, st, t, DRONE_MAX_LIFT - 1);
+            expect(st.lift).toBeGreaterThanOrEqual(0);
+            expect(st.lift).toBeLessThanOrEqual(DRONE_MAX_LIFT - 1 + 1e-9);
+            let inside = 0;
+            let far = 0;
+            for (let i = 0; i < N; i++) {
+              highest = Math.max(highest, py[i]);
+              if (py[i] < droneRoofAt(g, px[i], pz[i]) + 0.04 - 1e-4) inside++;
+              if (Math.hypot(px[i] - anchor.x, pz[i] - anchor.y) > DRONE_MAX_RANGE) far++;
+            }
+            if (inside > 0 || far > 0) expect({ f, vx, vz, inside, far }).toEqual({ f, vx, vz, inside: 0, far: 0 });
+            if (f % 100 === 0) sig.push(st.lift, st.shiftX, st.shiftZ, py[0], py[N - 1], px[7]);
+          }
+        }
+      } finally {
+        setDroneViewRight(Math.SQRT1_2, -Math.SQRT1_2);
+      }
+      // the lights went round the needles, not up them: the highest is a light of the show itself, nowhere near a 14 or 30 tall roof
+      expect(highest).toBeLessThan(BASE + DRONE_MAX_LIFT + 6);
+      return sig;
+    };
+    const a = run();
+    expect(a.length).toBeGreaterThan(20);
+    expect(run()).toEqual(a); // deterministic: the same frames give the same sky
+  });
+
+  it('the slide is steady while a tower needs it (at most a change of direction as the shapes change, never a flicker) and the show settles back once the tower is gone', () => {
+    const g = newGrid();
+    tower(g, 144, 119, 1, 4, 30);
+    const st = newDroneSteer();
+    let changes = 0;
+    let last = 0;
+    let slid = 0;
+    for (let f = 0; f < 24 * 30; f++) {
+      layout(f / 30);
+      steer(g, st, f / 30, 0.5);
+      if (st.slide !== last) changes++;
+      if (st.slide !== 0) slid++;
+      last = st.slide;
+    }
+    expect(slid).toBeGreaterThan(60); // it is in the way of some of the shapes (the ring), so the show does slide...
+    expect(slid).toBeLessThan(24 * 30); // ...and is back over its landmark for the others
+    expect(changes).toBeLessThanOrEqual(6); // in and out once per formation at most: 4 formations in 24 s
+    const clear = newGrid();
+    for (let f = 24 * 30; f < 24 * 30 + 120; f++) {
+      layout(f / 30);
+      steer(clear, st, f / 30, 0.5);
+    }
+    expect(st.slide).toBe(0);
+    expect(Math.hypot(st.shiftX, st.shiftZ)).toBeLessThan(0.01);
+  });
+});
+
+describe('which drone show is flown (pure)', () => {
+  const show = (id: number, x: number, over: Partial<FxEvent> = {}): FxEvent => ({
+    id,
+    kind: 'drone_show',
+    x,
+    y: 0,
+    w: 1,
+    h: 1,
+    phase: 'live',
+    phaseProgress: 0.5,
+    fill: 0,
+    attendance: 0,
+    ...over,
+  });
+  // centres at x = 0.5 and 10.5: the midpoint is x = 5.5
+  const A = show(1, 0);
+  const B = show(2, 10);
+
+  it('flies nothing without a drone show, and ignores other event kinds', () => {
+    expect(pickFlownDroneShow([], 0, 0, -1)).toBeNull();
+    expect(pickFlownDroneShow([show(3, 0, { kind: 'concert' })], 0, 0, -1)).toBeNull();
+  });
+
+  it('the nearest show is flown when none is flown yet', () => {
+    expect(pickFlownDroneShow([A, B], 1, 0, -1)).toBe(A);
+    expect(pickFlownDroneShow([A, B], 9, 0, -1)).toBe(B);
+    expect(pickFlownDroneShow([B, A], 1, 0, -1)).toBe(A);
+  });
+
+  it('two shows about equally far away never trade places: the one being flown keeps the sky', () => {
+    for (const cur of [A.id, B.id]) {
+      const keep = cur === A.id ? A : B;
+      for (const tx of [5.5, 5.4, 5.6, 5.2, 5.8, 5.3]) expect(pickFlownDroneShow([A, B], tx, 0, cur)).toBe(keep);
+    }
+  });
+
+  it('a show that is clearly nearer takes over, but only past both the ratio and the margin', () => {
+    expect(DRONE_SWITCH_RATIO).toBeLessThan(1);
+    expect(DRONE_SWITCH_MARGIN).toBeGreaterThan(0);
+    // far from both: 15% closer is many tiles, so B (nearer by 4 tiles and by a lot more than 15%) wins
+    expect(pickFlownDroneShow([A, B], 9, 0, A.id)).toBe(B);
+    // past the ratio but not the margin: Q is a third as far as P, but only 0.8 tiles nearer
+    const P = show(5, 0);
+    const Q = show(6, 1.6);
+    expect(pickFlownDroneShow([P, Q], 1.7, 0, P.id)).toBe(P);
+    expect(pickFlownDroneShow([P, Q], 1.7, 0, -1)).toBe(Q); // (with nothing flown yet, the nearer one simply wins)
+    // past the margin but not the ratio: a long way off, a show barely nearer in proportion
+    const U = show(9, 0);
+    const V = show(10, 200);
+    expect(pickFlownDroneShow([U, V], 105, 0, U.id)).toBe(U); // 104.5 vs 95.5: 9 tiles nearer, but only 8.6% nearer
+    expect(pickFlownDroneShow([U, V], 120, 0, U.id)).toBe(V); // 119.5 vs 80.5: 33% nearer
+  });
+
+  it('forgets a current show that is no longer there (ended and faded, or out of range of the camera)', () => {
+    expect(pickFlownDroneShow([B], 0, 0, A.id)).toBe(B); // A is gone: B is flown though it is far away
+    expect(pickFlownDroneShow([B, A], 5.5, 0, 99)).toBe(B); // an unknown id changes nothing: the first of two equals
+  });
+
+  it('a show that is over holds nothing: a running show outranks it wherever it is, and it never holds the sky against one', () => {
+    const over = show(11, 0, { phase: 'done', doneSec: 1 });
+    const running = show(12, 40);
+    expect(pickFlownDroneShow([over, running], 0, 0, over.id)).toBe(running);
+    expect(pickFlownDroneShow([over, running], 0, 0, -1)).toBe(running);
+    // a running current show is not displaced by a finished one that is nearer
+    expect(pickFlownDroneShow([over, running], 0, 0, running.id)).toBe(running);
+    // with only finished shows left, it is flown through its fade
+    expect(pickFlownDroneShow([over], 0, 0, over.id)).toBe(over);
+  });
+});
+
 describe('drone show in the renderer', () => {
   const { world, mesh } = makeWorld();
   const root = new THREE.Group();
@@ -804,6 +1053,125 @@ describe('drone show in the renderer', () => {
     fx.update(world, mesh, 8.1, 1, 151, 122, 40, emitter);
     expect(fx.lastDrones).toBe(DRONE_COUNT);
     for (const q of droneSprites(parent)) expect(Math.hypot(q.x - 151, q.z - 122)).toBeLessThanOrEqual(DRONE_MAX_RANGE);
+    fx.dispose();
+    world.events = [];
+  });
+
+  it('a formation beside a very tall tower clears it: no light is ever inside the tower, at any camera rotation, and the show stays framed', () => {
+    const city = new THREE.Group();
+    const tower = (cx: number, cz: number, h: number): void => {
+      const g = new THREE.BoxGeometry(1.4, h, 1.4);
+      g.translate(cx, h / 2, cz);
+      city.add(new THREE.Mesh(g));
+    };
+    tower(141, 121, 3); // the landmark (140,120, 2x2)
+    tower(144.5, 121, 14); // far taller than the show may rise over: 14 against a 3 tall landmark (the old scan stopped at 8)
+    const inside = (q: { x: number; y: number; z: number }): boolean => q.x > 143.8 && q.x < 145.2 && q.z > 120.3 && q.z < 121.7 && q.y < 14;
+    const emitter = fakeEmitter().emitter;
+    try {
+      for (const [vx, vz] of [[Math.SQRT1_2, -Math.SQRT1_2], [1, 0], [0, -1], [-1, 0]]) {
+        setDroneViewRight(vx, vz);
+        const parent = new THREE.Group();
+        const fx = new EventFx(parent, city);
+        world.events = [droneEvent({ id: 81 })];
+        let worstInside = 0;
+        let worstRange = 0;
+        let highest = 0;
+        // 26 s in 0.2 s frames: the ring, the ship, the heart and the arch, and the changes between them
+        for (let k = 0; k < 130; k++) {
+          fx.update(world, mesh, 8 + k * 0.2, 1, 141, 121, 40, emitter);
+          const lights = droneSprites(parent);
+          expect(lights.length).toBe(DRONE_COUNT);
+          let inTower = 0;
+          for (const q of lights) {
+            if (inside(q)) inTower++;
+            worstRange = Math.max(worstRange, Math.hypot(q.x - 141, q.z - 121));
+            highest = Math.max(highest, q.y);
+          }
+          worstInside = Math.max(worstInside, inTower);
+        }
+        expect({ view: [vx, vz], lightsInTower: worstInside }).toEqual({ view: [vx, vz], lightsInTower: 0 });
+        expect(worstRange).toBeLessThanOrEqual(DRONE_MAX_RANGE);
+        // the show kept to the landmark's sky (its roof plus the capped lift plus the shapes' own height): it was not thrown up the tower
+        expect(highest).toBeLessThan(3 + DRONE_MAX_LIFT + 6);
+        fx.dispose();
+      }
+    } finally {
+      setDroneViewRight(Math.SQRT1_2, -Math.SQRT1_2);
+      world.events = [];
+    }
+  });
+
+  /** Which of the two test shows (centred at x = 141 and x = 151) is being flown, from the drone sprites. */
+  const flownShow = (parent: THREE.Object3D): 'A' | 'B' | 'none' => {
+    const lights = droneSprites(parent);
+    if (lights.length === 0) return 'none';
+    const meanX = lights.reduce((a, q) => a + q.x, 0) / lights.length;
+    return Math.abs(meanX - 141) < Math.abs(meanX - 151) ? 'A' : 'B';
+  };
+
+  it('two near-equidistant shows do not alternate as the camera moves: the one flown keeps the sky until another is clearly nearer', () => {
+    const { parent, fx, emitter } = rig();
+    world.events = [droneEvent({ id: 91, x: 140, y: 120 }), droneEvent({ id: 92, x: 150, y: 120 })]; // A at x 141, B at x 151 (centres)
+    let t = 8;
+    const at = (tx: number): 'A' | 'B' | 'none' => {
+      fx.update(world, mesh, (t += 0.1), 1, tx, 121, 40, emitter);
+      expect(fx.lastDrones).toBe(DRONE_COUNT); // one show, whole
+      return flownShow(parent);
+    };
+    // dead centre: either may be flown, but one is, and it stays flown as the camera jitters across the midpoint
+    const first = at(146);
+    expect(first).toBe('A');
+    const jitter: string[] = [];
+    for (let k = 0; k < 20; k++) jitter.push(at(k % 2 === 0 ? 146.1 : 145.9));
+    expect(jitter.every((w) => w === first)).toBe(true);
+    // a camera that drifts right across the midpoint keeps A until B is clearly nearer, then hands over once and stays
+    const sweep: string[] = [];
+    for (let tx = 145; tx <= 152; tx += 0.25) sweep.push(at(tx));
+    const handovers = sweep.filter((w, i) => i > 0 && w !== sweep[i - 1]).length;
+    expect(handovers).toBe(1);
+    expect(sweep[0]).toBe('A');
+    expect(sweep[sweep.length - 1]).toBe('B');
+    // and the camera coming back across the midpoint does not flip it back
+    const back: string[] = [];
+    for (let tx = 152; tx >= 146; tx -= 0.25) back.push(at(tx));
+    expect(back.every((w) => w === 'B')).toBe(true);
+    // right over A again, B is the one that is far away: A takes over
+    expect(at(141)).toBe('A');
+    fx.dispose();
+    world.events = [];
+  });
+
+  it('starts afresh when the flown show ends or is culled: nothing of the old choice lingers', () => {
+    const { parent, fx, emitter } = rig();
+    const A = droneEvent({ id: 93, x: 140, y: 120 });
+    const B = droneEvent({ id: 94, x: 150, y: 120 });
+    // the flown show ends (leaves the list): the other is flown at once, though the camera is right over where it was
+    world.events = [A, B];
+    fx.update(world, mesh, 8, 1, 141, 121, 40, emitter);
+    expect(flownShow(parent)).toBe('A');
+    world.events = [B];
+    fx.update(world, mesh, 8.1, 1, 141, 121, 40, emitter);
+    expect(flownShow(parent)).toBe('B');
+    expect(fx.lastDrones).toBe(DRONE_COUNT);
+    // a show that is over (only fading) does not hold the sky against one that is running
+    world.events = [droneEvent({ id: 93, x: 140, y: 120, phase: 'done', doneSec: 1 }), B];
+    fx.update(world, mesh, 8.2, 1, 141, 121, 40, emitter);
+    expect(flownShow(parent)).toBe('B');
+    // culled: with the camera out of range of everything, nothing is flown and the choice is forgotten, so coming back
+    // to the midpoint picks like a fresh start (the first listed at equal distance) rather than the show flown before
+    world.events = [B, A];
+    fx.update(world, mesh, 8.3, 1, 151, 121, 40, emitter);
+    expect(flownShow(parent)).toBe('B');
+    fx.update(world, mesh, 8.4, 1, 900, 900, 40, emitter);
+    expect(fx.lastDrones).toBe(0);
+    expect(fx.lastEvents).toBe(0);
+    fx.update(world, mesh, 8.5, 1, 146, 121, 40, emitter);
+    expect(flownShow(parent)).toBe('B'); // the first of two equals, as on a fresh start
+    world.events = [A, B];
+    fx.update(world, mesh, 8.6, 1, 900, 900, 40, emitter);
+    fx.update(world, mesh, 8.7, 1, 146, 121, 40, emitter);
+    expect(flownShow(parent)).toBe('A');
     fx.dispose();
     world.events = [];
   });
