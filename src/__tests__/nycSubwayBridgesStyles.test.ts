@@ -382,6 +382,7 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
             let totalVerts = 0;
             let maxNearY = 0;
             let maxFarY = 0;
+            let boundsFailure: string | null = null;
             const minX = tx - 0.025;
             const maxX = tx + lotW + 0.025;
             const minZ = ty - 0.025;
@@ -400,19 +401,25 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
               if (degenCount > 0 && litOn) {
                 degenFailures.push(`${entry.name} ${lotW}x${lotH}: ${degenCount} degenerate tris`);
               }
+              // Plain comparisons, one expect() per build below: six expect() calls with an eagerly built message per
+              // vertex made this loop the dominant cost of the file (millions of calls). Same invariants, and a failure
+              // still names the entry, the lot and the first bound that broke.
               for (let i = 0; i < pos.length; i += 3) {
                 const x = pos[i];
                 const y = pos[i + 1];
                 const z = pos[i + 2];
-                expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `${entry.name} ${lotW}x${lotH} finite`).toBe(true);
-                expect(x, `${entry.name} ${lotW}x${lotH} x >= minX`).toBeGreaterThanOrEqual(minX);
-                expect(x, `${entry.name} ${lotW}x${lotH} x <= maxX`).toBeLessThanOrEqual(maxX);
-                expect(z, `${entry.name} ${lotW}x${lotH} z >= minZ`).toBeGreaterThanOrEqual(minZ);
-                expect(z, `${entry.name} ${lotW}x${lotH} z <= maxZ`).toBeLessThanOrEqual(maxZ);
-                expect(y, `${entry.name} ${lotW}x${lotH} y >= 0`).toBeGreaterThanOrEqual(-1e-5);
+                if (boundsFailure === null) {
+                  if (!(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) boundsFailure = `non-finite vertex (${x}, ${y}, ${z})`;
+                  else if (x < minX) boundsFailure = `x ${x} < minX ${minX}`;
+                  else if (x > maxX) boundsFailure = `x ${x} > maxX ${maxX}`;
+                  else if (z < minZ) boundsFailure = `z ${z} < minZ ${minZ}`;
+                  else if (z > maxZ) boundsFailure = `z ${z} > maxZ ${maxZ}`;
+                  else if (y < -1e-5) boundsFailure = `y ${y} < 0`;
+                }
                 if (y > maxNearY) maxNearY = y;
               }
             }
+            expect(boundsFailure, `${entry.name} ${lotW}x${lotH} vertices finite and inside the lot`).toBeNull();
             for (const bat of farBats) {
               const pos = bat.pos;
               for (let i = 1; i < pos.length; i += 3) {
@@ -508,11 +515,14 @@ describe('All 8 Architectural Building Styles (NYC, Paris, Tokyo, Nordic + Class
           ctx.batches.glass.vertexCount +
           ctx.batches.metal.vertexCount;
         expect(totalVerts, `${entry.name} (lit=${litOn}) should emit vertices`).toBeGreaterThan(24);
+        let nonFinite = -1;
         for (const b of [ctx.batches.solid, ctx.batches.emissive, ctx.batches.glass, ctx.batches.metal]) {
-          for (let i = 0; i < b.pos.length; i++) {
-            expect(Number.isFinite(b.pos[i]), `${entry.name} finite pos`).toBe(true);
+          const pos = b.pos;
+          for (let i = 0; i < pos.length && nonFinite < 0; i++) {
+            if (!Number.isFinite(pos[i])) nonFinite = i;
           }
         }
+        expect(nonFinite, `${entry.name} (lit=${litOn}) finite pos (first bad coordinate index)`).toBe(-1);
         if (!litOn) {
           let maxE = 0;
           for (const eb of [ctx.batches.emissive, ctx.batches.glass]) {
