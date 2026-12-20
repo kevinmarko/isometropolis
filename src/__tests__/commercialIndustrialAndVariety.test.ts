@@ -86,6 +86,24 @@ function buildLot(
   return b;
 }
 
+/**
+ * The first vertex whose x is not finite or whose height leaves [-0.01, 2.6), or undefined when all are fine.
+ * Checked with plain loops and asserted once per building: an expect() per vertex ran hundreds of thousands of
+ * assertions and pushed the park sweep past its time limit.
+ */
+function firstBadVertex(bats: GeoBatch[]): string | undefined {
+  for (const bat of bats) {
+    const pos = bat.pos;
+    for (let i = 0; i < pos.length; i += 3) {
+      const x = pos[i];
+      const y = pos[i + 1];
+      if (!Number.isFinite(x)) return `non-finite x at vertex ${i / 3}`;
+      if (!(y >= -0.01 && y < 2.6)) return `height ${y} at vertex ${i / 3} outside [-0.01, 2.6)`;
+    }
+  }
+  return undefined;
+}
+
 describe('Commercial & Industrial Parks, New Companies/Factories/Warehouses & Spatial Anti-Clustering', () => {
   it('wires all 6 new commercial & industrial park structures across zones, supply chain, decrees, and save/load', () => {
     for (const st of NEW_PARK_COMMERCIAL) {
@@ -174,13 +192,7 @@ describe('Commercial & Industrial Parks, New Companies/Factories/Warehouses & Sp
       const bats = [litB.s, litB.e, litB.g, litB.m];
       const totalVerts = bats.reduce((a, bat) => a + bat.pos.length / 3, 0);
       expect(totalVerts, `${st} emits geometry`).toBeGreaterThan(30);
-      for (const bat of bats) {
-        for (let i = 0; i < bat.pos.length; i += 3) {
-          expect(Number.isFinite(bat.pos[i]), `${st} finite`).toBe(true);
-          expect(bat.pos[i + 1], `${st} height in bounds`).toBeGreaterThanOrEqual(-0.01);
-          expect(bat.pos[i + 1], `${st} height in bounds`).toBeLessThan(2.6);
-        }
-      }
+      expect(firstBadVertex(bats), `${st} finite and height in bounds`).toBeUndefined();
       expect(coplanarHits(bats, COPLANAR_STRICT), `${st} z-fighting`).toBe(0);
       expect(batchMaxEmis([darkB.s, darkB.e, darkB.g, darkB.m]), `${st} unpowered dark`).toBe(0);
       expect(batchMaxEmis([abandB.s, abandB.e, abandB.g, abandB.m]), `${st} abandoned dark`).toBe(0);
@@ -195,13 +207,7 @@ describe('Commercial & Industrial Parks, New Companies/Factories/Warehouses & Sp
       const bats = [litB.s, litB.e, litB.g, litB.m];
       const totalVerts = bats.reduce((a, bat) => a + bat.pos.length / 3, 0);
       expect(totalVerts, `${entry.name} emits geometry`).toBeGreaterThan(24);
-      for (const bat of bats) {
-        for (let i = 0; i < bat.pos.length; i += 3) {
-          expect(Number.isFinite(bat.pos[i]), `${entry.name} finite`).toBe(true);
-          expect(bat.pos[i + 1], `${entry.name} height in bounds`).toBeGreaterThanOrEqual(-0.01);
-          expect(bat.pos[i + 1], `${entry.name} height in bounds`).toBeLessThan(2.6);
-        }
-      }
+      expect(firstBadVertex(bats), `${entry.name} finite and height in bounds`).toBeUndefined();
       expect(coplanarHits(bats, COPLANAR_STRICT), `${entry.name} z-fighting`).toBe(0);
       expect(batchMaxEmis([darkB.s, darkB.e, darkB.g, darkB.m]), `${entry.name} unpowered dark`).toBe(0);
     }
