@@ -53,7 +53,7 @@ On top of that `waterfrontPlacementVeto` gives plain refusals (no trailing full 
 | Pier with nothing at its foot | "Link the pier to a boardwalk or road on the shore" (a Shore Boardwalk or any road-like tile touching the footprint, including bridges, roundabouts, pedestrian streets and highway ramps) |
 | Berth with no end over water | "Moor berths so at least one end is over the water" |
 | Berth with nothing to rest on | "Berths need to touch the shore, a boardwalk or a yacht club" |
-| Pier or berth that cuts a port off | "This would block the shipping channel to a port" |
+| Pier or berth that cuts a port or marina berth off | "This would block the shipping channel to a port or marina berth" |
 
 ### Channel-cut rule
 

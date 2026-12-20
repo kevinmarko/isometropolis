@@ -1591,6 +1591,8 @@ export interface TourismReport {
     airdock: number;
     airport?: number;
     cruise?: number;
+    /** Nature tourists drawn by reserve complexes (`sim/natureReserve.ts`); absent before the first reserve opens. */
+    nature?: number;
   };
   culturalAppealScore: number;
   curationSetCount: number;

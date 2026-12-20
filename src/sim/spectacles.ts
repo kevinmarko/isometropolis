@@ -23,6 +23,8 @@ import {
 } from '../types.ts';
 import { isMultiTilePrimary } from './constants.ts';
 import {
+  ANNOUNCE_TICKS,
+  ARRIVE_TICKS,
   EVENT_KIND_INFO,
   HARBOR_STRUCTURES,
   MAX_BIG_EVENTS,
@@ -33,6 +35,7 @@ import {
   eventHash,
   findHarborAnchorInfo,
   isParadePlazaTile,
+  liveTicksFor,
   makeDroneShowEvent,
   makeHarborFireworks,
   makeParade,
@@ -79,6 +82,31 @@ const DRONE_LANDMARKS: ReadonlyArray<StructureType> = ['wonder', 'opera_house', 
 /** Is it night in the city right now (the sim's own day/night clock)? */
 export function isNight(ctx: Pick<WorldContext, 'dayTime'>): boolean {
   return getNightModifiers(ctx.dayTime).isNight;
+}
+
+/**
+ * How far `dayTime` moves in one macro tick: the day clock gains 0.014 per sim second (`stepRealtime`) and a tick is
+ * 1.35 sim seconds at every speed.
+ */
+const DAY_PER_TICK = 1.35 * 0.014;
+/**
+ * The night factor a drone show needs to be seen: a little above the renderer's `DRONE_NIGHT_MIN` (0.3), below which
+ * the drones are not drawn at all.
+ */
+const DRONE_SHOW_MIN_NIGHT = 0.35;
+
+/**
+ * Will a drone show booked now still be in the dark from the moment the drones lift off (end of the announced phase)
+ * until the live phase ends? `isNight` alone is not enough: a show booked just before dawn goes live in daylight, where
+ * the renderer draws nothing. With the day clock stopped (`autoCycleDay` off) the current hour is all that counts.
+ */
+export function droneShowStaysDark(ctx: Pick<WorldContext, 'dayTime' | 'autoCycleDay'>): boolean {
+  const endTick = ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('drone_show');
+  const perTick = ctx.autoCycleDay === false ? 0 : DAY_PER_TICK;
+  for (let t = ANNOUNCE_TICKS; t <= endTick; t++) {
+    if (getNightModifiers(ctx.dayTime + t * perTick).nightFactor < DRONE_SHOW_MIN_NIGHT) return false;
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -305,6 +333,9 @@ function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hi
     const anchor = findDroneShowAnchor(ctx, civId, hint);
     if (!anchor) return { ok: false, reason: 'Build a Town Hall, Opera House, Stadium, Sky Needle or wonder for the drones to fly over first' };
     if (!isNight(ctx)) return { ok: false, reason: 'Drone shows start after dark' };
+    if (!droneShowStaysDark(ctx)) {
+      return { ok: false, reason: 'Too close to dawn: the show would end in daylight. Book it earlier in the night' };
+    }
     launch = (c) => makeDroneShowEvent(ctx, c, anchor, 'player');
   } else if (kind === 'harbor_fireworks') {
     const info = findHarborAnchorInfo(ctx, civ);

@@ -2546,6 +2546,7 @@ export class ModalsController {
             <span>🚉 Rail: <strong>${gw.grandCentral}</strong></span>
             <span>🛣️ Highways: <strong>${gw.highway}</strong></span>
             <span>🎈 Skyport: <strong>${gw.airdock}</strong></span>
+            ${gw.nature ? `<span>🌿 Nature reserves: <strong>${gw.nature}</strong></span>` : ''}
           </div>
           <div class="insp-k">
             🚍 <strong>×${transitReachMult.toFixed(2)} Reach</strong> · <strong>${activeTourBusLines}</strong> Tour Bus Loop${activeTourBusLines === 1 ? '' : 's'} · Spend Quality <strong>×${spendQualityMult.toFixed(2)}</strong> · Season <strong>×${seasonalMult.toFixed(2)}</strong>

@@ -1996,7 +1996,7 @@ export class HudView {
         <div class="standing-line"><span>Cross-Civ Labor</span><span class="insp-k">↗${labor.residentsWorkingAbroad} abroad · ↙${labor.foreignWorkersIn} guest</span></div>
         <div class="standing-line"><span>Commuters (R/T/F)</span><span class="insp-k">🚗${labor.roadCommuters} · 🚆${labor.railCommuters} · ⛴️${labor.ferryCommuters}</span></div>
         <div class="standing-line"><span>Talent Flow</span><span class="insp-k">${esc(talentTxt)}</span></div>
-        <div class="standing-line"><span>Tourism Gateways (${tour?.visitorsTotal ?? 0})</span><span class="insp-k">✈️${gw.airport ?? 0} · 🛳️${gw.cruise ?? 0} · ⛴️${gw.ferry} · 🚉${gw.grandCentral} · 🛣️${gw.highway} · 🎈${gw.airdock}</span></div>
+        <div class="standing-line"><span>Tourism Gateways (${tour?.visitorsTotal ?? 0})</span><span class="insp-k">✈️${gw.airport ?? 0} · 🛳️${gw.cruise ?? 0} · ⛴️${gw.ferry} · 🚉${gw.grandCentral} · 🛣️${gw.highway} · 🎈${gw.airdock}${gw.nature ? ` · 🌿${gw.nature}` : ''}</span></div>
         <div class="standing-line"><span>Tourism Economy</span><span class="insp-k">🚍${tourBusLoops} loop${tourBusLoops === 1 ? '' : 's'} · 🏨${hotelOccPct}% occ · ${tourNetGold >= 0 ? '+' : ''}${tourNetGold.toFixed(1)}🪙/t net</span></div>
       `;
       if (nextRegionalHtml !== this.lastRegionalHtml) {

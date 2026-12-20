@@ -236,6 +236,11 @@ export function cloneCurationState(state?: CurationState): CurationState | undef
   };
 }
 
+/** Spend weight of a nature-reserve visitor in `spendQualityMult` (ferry 1.1, highway 1.0, airports up to 1.55). */
+export const NATURE_SPEND_WEIGHT = 1.1;
+/** Share of nature-reserve visitors who want a hotel bed for the night (ferry 0.15, highway 0.25, airports 0.72). */
+export const NATURE_OVERNIGHT_SHARE = 0.3;
+
 export function createDefaultTourismReport(): TourismReport {
   return {
     visitorsTotal: 0,
@@ -276,6 +281,9 @@ export function cloneTourismReport(report?: TourismReport): TourismReport | unde
         : {}),
       ...(report.arrivalsByGateway?.cruise !== undefined
         ? { cruise: report.arrivalsByGateway.cruise }
+        : {}),
+      ...(report.arrivalsByGateway?.nature !== undefined
+        ? { nature: report.arrivalsByGateway.nature }
         : {}),
     },
     economy: report.economy ? { ...report.economy } : undefined,
@@ -2216,7 +2224,9 @@ export function evaluateCivTourism(
             transitReachMult
         );
 
-  // [feat-living-waterfronts] nature reserve complexes draw nature tourists (sim/natureReserve.ts)
+  // [feat-living-waterfronts] nature reserve complexes draw nature tourists (sim/natureReserve.ts). They carry their
+  // own spend weight and overnight share below, and their own `nature` gateway entry, so they add to the economy
+  // instead of watering down the average spend of the gateways above.
   const natureReserveArrivals = Math.round((civ.natureReserve?.arrivalWeight ?? 0) * appealMult * transitReachMult);
 
   const visitorsTotal =
@@ -2247,6 +2257,9 @@ export function evaluateCivTourism(
               regionalAirportArrivals * 1.25 +
               grandCentralArrivals * 1.15 +
               ferryArrivals * 1.1 +
+              // [review-fix] nature tourists spend like ferry visitors (guided tours, lodge stays); left out, they
+              // only diluted the average and cut lodging/nightlife gold when a reserve opened
+              natureReserveArrivals * NATURE_SPEND_WEIGHT +
               highwayArrivals * 1.0) /
               visitorsTotal,
             1.0,
@@ -2266,7 +2279,8 @@ export function evaluateCivTourism(
       grandCentralArrivals * 0.45 +
       highwayArrivals * 0.25 +
       cruiseArrivals * 0.18 +
-      ferryArrivals * 0.15
+      ferryArrivals * 0.15 +
+      natureReserveArrivals * NATURE_OVERNIGHT_SHARE
   );
   const overnightVisitors = Math.min(targetOvernight, lodgingCapacity);
   const dayTripVisitors = Math.max(0, visitorsTotal - overnightVisitors);
@@ -2739,6 +2753,7 @@ export function evaluateCivTourism(
       airdock: airdockArrivals,
       ...(airportTilePresent || airportArrivals > 0 ? { airport: airportArrivals } : {}),
       ...(cruiseTilePresent || cruiseArrivals > 0 ? { cruise: cruiseArrivals } : {}),
+      ...(natureReserveArrivals > 0 ? { nature: natureReserveArrivals } : {}),
     },
     culturalAppealScore,
     curationSetCount,

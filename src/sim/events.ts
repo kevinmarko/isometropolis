@@ -297,7 +297,7 @@ function protectionAt(ctx: WorldContext, x: number, y: number): VenueProtection 
 // Saved schedule of a venue (called by sim/tourism.ts)
 // ---------------------------------------------------------------------------------------------------------------------
 
-function liveTicksFor(kind: CityEventKind): number {
+export function liveTicksFor(kind: CityEventKind): number {
   return kind === 'exhibition' || kind === 'harbor_fireworks' || kind === 'regatta' || kind === 'drone_show' ? 5 : kind === 'parade' ? 6 : 3;
 }
 

@@ -501,7 +501,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
       unslotted.length > 0
         ? `Archaeology: ${artifacts.length} discovered (${unslotted.length} unslotted) — ${openArchSlot ? 'open City Hall → Artifact Curation or click Auto-Curate' : 'build a Museum or Cathedral to slot relics for themed set bonuses'}.`
         : `Archaeology: ${artifacts.length} relic(s), ${arch?.activeSetCount ?? 0} active set(s) (+${arch?.totalTourismBonus ?? 0} Tour · +${arch?.totalLoreBonus ?? 0} Lore · +${arch?.totalFaithBonus ?? 0} Faith).${firstRuinsSite ? ' Excavate ancient ruins or bore tunnels for more relics.' : ''}`,
-      `Gateways: ⛴️${gw.ferry} Ferry · 🚉${gw.grandCentral} Grand Central · 🛣️${gw.highway} Highway · 🎈${gw.airdock} Airdock | Leisure +${(tourism?.leisureDistrictGold ?? 0).toFixed(1)}🪙/t · Nightlife +${(tourism?.nightlifeGold ?? 0).toFixed(1)}🪙/t.`,
+      `Gateways: ⛴️${gw.ferry} Ferry · 🚉${gw.grandCentral} Grand Central · 🛣️${gw.highway} Highway · 🎈${gw.airdock} Airdock${gw.nature ? ` · 🌿${gw.nature} Nature` : ''} | Leisure +${(tourism?.leisureDistrictGold ?? 0).toFixed(1)}🪙/t · Nightlife +${(tourism?.nightlifeGold ?? 0).toFixed(1)}🪙/t.`,
       damping < 0.98
         ? `Nightlife Damping: -${dampingLossPct}% (×${damping.toFixed(2)}) from neighborhood crime/blight — deploy Precinct Watch 🚓, Courthouse ⚖️, or a Renewal Grant.`
         : activeSurges.length > 0
