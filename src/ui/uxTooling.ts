@@ -188,14 +188,18 @@ export class UxHud {
     }
 
     // ---- World Overlays extras. The old "3D Data Overlays" card (traffic / land value / pollution toggles) is gone: the
-    // World Overlays buttons are how those are read now. Two things only that card offered stay reachable, so they sit
-    // at the bottom of the World Overlays card: the Transit lines toggle and Replay tour.
+    // World Overlays buttons are how those are read now. Two things only that card offered stay reachable: the Transit
+    // lines toggle and Replay tour. They go in the Layers tab's `#layers-extras` slot; without it (an older page), at the
+    // bottom of the card that holds the overlay buttons.
+    const extrasSlot = doc.getElementById('layers-extras');
+    const lensSlot = doc.getElementById('traffic-lens-slot');
     const ovCard = doc.getElementById('overlay-toolbar')?.closest('.panel-card');
     const extras = doc.createElement('div');
     extras.id = 'ux-ov-extras';
     extras.innerHTML = `<div class="ux-ov-row"><div class="overlay-grid" style="grid-template-columns:1fr"><button type="button" data-ux-overlay="transit" aria-pressed="false" title="Every bus, tour bus, tram, rail, metro and ferry line in its own colour, with its stops">Transit lines</button></div><div class="ux-ov-grad" style="background:${gradientCss(transitLegendColor)}"></div></div>
       <button type="button" class="secondary-btn ux-tour-replay" id="ux-tour-replay" title="Replay the guided tour">Replay tour</button>`;
-    if (ovCard) ovCard.appendChild(extras);
+    if (extrasSlot) extrasSlot.appendChild(extras);
+    else if (ovCard) ovCard.appendChild(extras);
     else doc.querySelector('.side-panel, aside')?.appendChild(extras);
     extras.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-overlay]');
@@ -208,8 +212,8 @@ export class UxHud {
     });
     extras.querySelectorAll<HTMLButtonElement>('button[data-ux-overlay]').forEach((b) => this.toggleBtns.set(b.dataset.uxOverlay as UxOverlayId, b));
 
-    // ---- traffic card (under World Overlays): which trips the Traffic overlay shows, plus the diagnosis of hard spots,
-    // who is stuck in them and what to build
+    // ---- traffic card (in the Layers tab's `#traffic-lens-slot`, else under World Overlays): which trips the Traffic
+    // overlay shows, plus the diagnosis of hard spots, who is stuck in them and what to build
     const diag = doc.createElement('section');
     diag.className = 'panel-card';
     diag.id = 'ux-traffic-diag';
@@ -226,7 +230,8 @@ export class UxHud {
         <label class="ux-lens-peak" title="Show the chosen trips at their own busiest hour, whatever the time of day is now"><input type="checkbox" id="ux-lens-peak"> at their peak hour</label>
       </div>
       <details><summary class="panel-heading" style="cursor:pointer">Traffic Diagnosis</summary><div id="ux-traffic-diag-body" class="insp-k">Open to see where traffic hurts and why.</div></details>`;
-    if (ovCard) ovCard.insertAdjacentElement('afterend', diag);
+    if (lensSlot) lensSlot.appendChild(diag);
+    else if (ovCard) ovCard.insertAdjacentElement('afterend', diag);
     else extras.insertAdjacentElement('afterend', diag);
     this.lensEl = diag.querySelector('#ux-traffic-lens');
     this.diagBody = diag.querySelector('#ux-traffic-diag-body');

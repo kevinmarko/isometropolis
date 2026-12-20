@@ -144,6 +144,7 @@ import { stackInspectorCards } from './inspectorCards.ts';
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
 import './reviewFixes.css';
+import './panel.css';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';

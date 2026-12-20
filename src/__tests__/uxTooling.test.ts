@@ -42,7 +42,7 @@ import { isPickablePool, pickDynamicAt, trackDynamic, worldToScreen } from '../r
 import { FollowCamController, groundPointUnder } from '../render/followCam.ts';
 import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import { TOUR_SEEN_KEY, TOUR_STEPS, TourController, hasSeenTour, markTourSeen, tourEscapeAction, tourDayOverrideFor, type StorageLike, type TourStep } from '../ui/tour.ts';
-import { formatDayTime } from '../ui/uxTooling.ts';
+import { UxHud, formatDayTime, type UxDeps } from '../ui/uxTooling.ts';
 import { centerCameraOnTile, screenToTileElevated } from '../render/isoMath.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { CameraState, MAP_SIZE, Tile } from '../types.ts';
@@ -960,5 +960,97 @@ describe('ux-tooling: review fixes', () => {
       expect(fc.procedural!.x - base).toBeCloseTo(5, 6); // still carriage #5
       base += 10 * dt; // the render that follows moves every carriage
     }
+  });
+});
+
+describe('UxHud runtime controls land in the dock slots', () => {
+  /** A tiny fake element: enough of the DOM for UxHud's constructor, recording where things are put. */
+  interface FakeEl {
+    id: string;
+    className: string;
+    hidden: boolean;
+    innerHTML: string;
+    textContent: string;
+    style: Record<string, unknown>;
+    dataset: Record<string, string>;
+    children: FakeEl[];
+    after: FakeEl[];
+    appendChild(c: FakeEl): FakeEl;
+    insertAdjacentElement(pos: string, c: FakeEl): FakeEl;
+    addEventListener(): void;
+    setAttribute(): void;
+    querySelector(): FakeEl;
+    querySelectorAll(): FakeEl[];
+    closest(sel: string): FakeEl | null;
+  }
+  function fakeEl(id = '', closestMap: Record<string, FakeEl> = {}): FakeEl {
+    const el: FakeEl = {
+      id,
+      className: '',
+      hidden: false,
+      innerHTML: '',
+      textContent: '',
+      style: {},
+      dataset: {},
+      children: [],
+      after: [],
+      appendChild(c) {
+        el.children.push(c);
+        return c;
+      },
+      insertAdjacentElement(pos, c) {
+        if (pos === 'afterend') el.after.push(c);
+        return c;
+      },
+      addEventListener() {},
+      setAttribute() {},
+      querySelector: () => fakeEl(),
+      querySelectorAll: () => [],
+      closest: (sel) => closestMap[sel] ?? null,
+    };
+    return el;
+  }
+  function fakeDoc(byId: Record<string, FakeEl>): Document {
+    const body = fakeEl('body');
+    return {
+      head: fakeEl('head'),
+      body,
+      createElement: () => fakeEl(),
+      getElementById: (id: string) => byId[id] ?? null,
+      querySelector: () => null,
+    } as unknown as Document;
+  }
+  const deps = {
+    getDayTime: () => 0.5,
+    setDayTime: () => {},
+    setDaySpeed: () => {},
+    onOverlays: () => {},
+    onReplayTour: () => {},
+    onTourNext: () => {},
+    onTourBack: () => {},
+    onTourSkip: () => {},
+    onCardClose: () => {},
+  } satisfies UxDeps;
+
+  it('puts Transit lines and Replay tour in #layers-extras and the Traffic card in #traffic-lens-slot', () => {
+    const extrasHost = fakeEl('layers-extras');
+    const lensHost = fakeEl('traffic-lens-slot');
+    const card = fakeEl('card');
+    const toolbar = fakeEl('overlay-toolbar', { '.panel-card': card });
+    new UxHud(deps, fakeDoc({ 'layers-extras': extrasHost, 'traffic-lens-slot': lensHost, 'overlay-toolbar': toolbar }));
+    expect(extrasHost.children.map((c) => c.id)).toEqual(['ux-ov-extras']);
+    expect(extrasHost.children[0].innerHTML).toContain('Transit lines');
+    expect(extrasHost.children[0].innerHTML).toContain('Replay tour');
+    expect(lensHost.children.map((c) => c.id)).toEqual(['ux-traffic-diag']);
+    expect(card.children).toEqual([]);
+    expect(card.after).toEqual([]);
+  });
+
+  it('falls back to the overlay card when the slots are missing', () => {
+    const card = fakeEl('card');
+    const toolbar = fakeEl('overlay-toolbar', { '.panel-card': card });
+    new UxHud(deps, fakeDoc({ 'overlay-toolbar': toolbar }));
+    expect(card.children.map((c) => c.id)).toEqual(['ux-ov-extras']);
+    expect(card.after.map((c) => c.id)).toEqual(['ux-traffic-diag']);
   });
 });

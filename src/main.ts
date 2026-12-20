@@ -193,6 +193,7 @@ import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render
 import { ModalsController, type ModalsDependencies } from './ui/modals.ts';
 import { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
 import { ThemeParkMinigameStudio } from './ui/themeParkMinigameModal.ts';
+import { mountDockTabs } from './ui/dockTabs.ts';
 import {
   compileMiniParkBlueprint,
   type CompiledParkBlueprint,
@@ -3390,6 +3391,10 @@ for (const id of ['census-details', 'standings-details', 'regional-details']) {
     }
   });
 }
+
+// The dock's Problems / Layers / Inspect tabs, opened on the tab the player left selected last time. Tasks 5, 6 and 11
+// bind the returned handle when they need `select()`; until then the mount only wires the tabs.
+mountDockTabs(document.querySelector('.right-dock'), browserStorage());
 
 document.getElementById('city-growth-advisor')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(

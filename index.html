@@ -43,9 +43,6 @@
             </button>
           </h1>
           <span class="date-pill" id="hud-date">Yr 1 · Early Spring</span>
-          <span class="date-pill rush-pill" id="hud-rush-phase" title="Daily commuter &amp; freight schedule">🌅 Morning Rush</span>
-          <span class="date-pill env-mod-pill" id="hud-season-mod" title="Active seasonal simulation modifiers">🌸 +14% Grw</span>
-          <span class="date-pill env-mod-pill" id="hud-night-mod" title="Active day/night simulation modifiers">☀️ Day</span>
           <div
             id="civ-selector"
             class="hud-toolbar civ-switcher"
@@ -1262,81 +1259,102 @@
 
         <!-- Right Chosen Civ & Telemetry Dock -->
         <aside class="right-dock" aria-label="Civilization command and world overlays">
-          <section class="panel-card">
-            <div class="card-head-row">
+          <!-- Health strip: always visible above the tabs. Minimap (pins are Show buttons for problems), appeal, demand, era. -->
+          <section class="dock-health" aria-label="City health">
+            <div class="card-head-row dock-health-head">
               <h2 class="panel-heading" id="chosen-card-title">Solaris Patronage</h2>
-              <button type="button" id="btn-focus-capital" class="mini-btn" title="Jump camera to Chosen Capital">Capital</button>
+              <button type="button" id="btn-focus-capital" class="mini-btn icon-btn" title="Jump the camera to your capital" aria-label="Jump the camera to your capital"><svg class="ui-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg></button>
             </div>
-            <!-- What to build next comes first: it is the part of the card the player acts on. -->
+            <div class="dock-health-body">
+              <div class="minimap-wrap">
+                <canvas id="minimap-canvas" width="196" height="196" aria-label="Interactive world minimap"></canvas>
+                <div id="minimap-pins" class="minimap-pins"></div>
+              </div>
+              <div class="dock-health-stats">
+                <span id="growth-appeal-label" class="growth-appeal-lbl">Appeal 75/100 · 🌟 Thriving</span>
+                <progress
+                  id="prog-city-appeal"
+                  class="sys-progress appeal-progress"
+                  max="100"
+                  value="75"
+                  aria-labelledby="growth-appeal-label"
+                ></progress>
+                <div class="era-prog-row">
+                  <span id="era-progress-label" class="era-prog-txt">Age I → II: 32/85 Lore</span>
+                  <div class="era-track"><div id="era-progress-bar" class="era-fill"></div></div>
+                </div>
+              </div>
+            </div>
+            <div id="rci-demand-bar" class="rci-demand-bar" aria-label="Residential, Commercial, and Industrial demand"></div>
+          </section>
+
+          <div class="dock-tabs" role="tablist" aria-label="City panel">
+            <button type="button" role="tab" id="dock-tab-problems" aria-controls="dock-pane-problems" aria-selected="true" tabindex="0">Problems <span id="problems-badge" class="dock-tab-badge" hidden></span></button>
+            <button type="button" role="tab" id="dock-tab-layers" aria-controls="dock-pane-layers" aria-selected="false" tabindex="-1">Layers</button>
+            <button type="button" role="tab" id="dock-tab-inspect" aria-controls="dock-pane-inspect" aria-selected="false" tabindex="-1">Inspect</button>
+          </div>
+
+          <!-- Problems: what is wrong, worst first, then the city's longer stats folded away. -->
+          <section id="dock-pane-problems" class="dock-pane" role="tabpanel" aria-labelledby="dock-tab-problems" tabindex="0">
             <div id="city-growth-advisor" class="city-growth-advisor">
-              <div class="growth-advisor-subhead">What to Build Next</div>
               <ul
                 id="growth-build-list"
                 class="growth-build-list"
                 role="list"
                 aria-label="Recommended next builds to attract citizens"
               ></ul>
-              <div class="growth-appeal-head">
-                <span id="growth-appeal-label" class="growth-appeal-lbl">Appeal 75/100 · 🌟 Thriving</span>
-                <span id="growth-rate-badge" class="growth-rate-badge">+8.0/t</span>
+              <p id="problems-empty" class="problems-empty" hidden>Nothing urgent. Your city has no open problems.</p>
+            </div>
+            <details id="city-details" class="hud-disclosure city-details">
+              <summary>City details</summary>
+              <div class="city-details-body">
+                <div class="city-details-pills">
+                  <span id="growth-rate-badge" class="growth-rate-badge">+8.0/t</span>
+                  <span class="date-pill rush-pill" id="hud-rush-phase" title="Daily commuter &amp; freight schedule">🌅 Morning Rush</span>
+                  <span class="date-pill env-mod-pill" id="hud-season-mod" title="Active seasonal simulation modifiers">🌸 +14% Grw</span>
+                  <span class="date-pill env-mod-pill" id="hud-night-mod" title="Active day/night simulation modifiers">☀️ Day</span>
+                </div>
+                <div id="growth-balance-strip" class="growth-balance-strip"></div>
+                <div class="dock-controls-row">
+                  <div
+                    id="doctrine-toolbar"
+                    class="hud-toolbar doctrine-btns"
+                    role="toolbar"
+                    focusgroup="toolbar wrap"
+                    aria-label="Civilization doctrine"
+                    aria-controls="city-canvas"
+                  >
+                    <button type="button" data-doctrine="peaceful" aria-pressed="false" title="Doctrine: favor trade treaties">Peace</button>
+                    <button type="button" data-doctrine="balanced" aria-pressed="true" title="Doctrine: grow steadily">Balance</button>
+                    <button type="button" data-doctrine="conquest" aria-pressed="false" title="Doctrine: expand &amp; raid rivals">War</button>
+                  </div>
+                  <label for="autobuild-switch" class="switch-pill" title="Auto-Build Assist: let your civ's AI expand automatically around your blueprints">
+                    <span>Auto</span>
+                    <input id="autobuild-switch" type="checkbox" switch checked />
+                  </label>
+                </div>
+                <!-- City vitals: victory, health, civic service coverage, and water/power when short. -->
+                <div id="empire-telemetry-row" class="empire-telemetry-row vitals-row" aria-label="City vitals"></div>
+                <div class="hud-accordion" aria-label="Chosen realm census and diplomacy">
+                  <details class="hud-disclosure" id="census-details">
+                    <summary>District Census &amp; Yields</summary>
+                    <div id="city-census-panel" class="census-panel"></div>
+                  </details>
+                  <details class="hud-disclosure" id="standings-details">
+                    <summary>Rival Realms &amp; Treaties</summary>
+                    <div id="civ-standings-mini" class="standings-mini"></div>
+                  </details>
+                  <details class="hud-disclosure" id="regional-details">
+                    <summary>Regional Borders &amp; Cross-Civ</summary>
+                    <div id="regional-telemetry-mini" class="standings-mini"></div>
+                  </details>
+                </div>
               </div>
-              <progress
-                id="prog-city-appeal"
-                class="sys-progress appeal-progress"
-                max="100"
-                value="75"
-                aria-labelledby="growth-appeal-label"
-              ></progress>
-              <div id="growth-balance-strip" class="growth-balance-strip"></div>
-            </div>
-            <div id="rci-demand-bar" class="rci-demand-bar" aria-label="Residential, Commercial, and Industrial demand"></div>
-            <div class="era-prog-row">
-              <span id="era-progress-label" class="era-prog-txt">Age I → II: 32/85 Lore</span>
-              <div class="era-track"><div id="era-progress-bar" class="era-fill"></div></div>
-            </div>
-            <div class="dock-controls-row">
-              <div
-                id="doctrine-toolbar"
-                class="hud-toolbar doctrine-btns"
-                role="toolbar"
-                focusgroup="toolbar wrap"
-                aria-label="Civilization doctrine"
-                aria-controls="city-canvas"
-              >
-                <button type="button" data-doctrine="peaceful" aria-pressed="false" title="Doctrine: favor trade treaties">Peace</button>
-                <button type="button" data-doctrine="balanced" aria-pressed="true" title="Doctrine: grow steadily">Balance</button>
-                <button type="button" data-doctrine="conquest" aria-pressed="false" title="Doctrine: expand &amp; raid rivals">War</button>
-              </div>
-              <label for="autobuild-switch" class="switch-pill" title="Auto-Build Assist: let your civ's AI expand automatically around your blueprints">
-                <span>Auto</span>
-                <input id="autobuild-switch" type="checkbox" switch checked />
-              </label>
-            </div>
-            <!-- City vitals: victory, health, civic service coverage, and water/power when short. Always visible. -->
-            <div id="empire-telemetry-row" class="empire-telemetry-row vitals-row" aria-label="City vitals"></div>
-            <div class="hud-accordion" aria-label="Chosen realm census and diplomacy">
-              <details class="hud-disclosure" id="census-details">
-                <summary>District Census &amp; Yields</summary>
-                <div id="city-census-panel" class="census-panel"></div>
-              </details>
-              <details class="hud-disclosure" id="standings-details">
-                <summary>Rival Realms &amp; Treaties</summary>
-                <div id="civ-standings-mini" class="standings-mini"></div>
-              </details>
-              <details class="hud-disclosure" id="regional-details">
-                <summary>Regional Borders &amp; Cross-Civ</summary>
-                <div id="regional-telemetry-mini" class="standings-mini"></div>
-              </details>
-            </div>
+            </details>
           </section>
 
-          <section class="panel-card">
-            <h2 class="panel-heading">World Map</h2>
-            <canvas id="minimap-canvas" width="196" height="196" aria-label="Interactive world minimap"></canvas>
-          </section>
-
-          <section class="panel-card">
-            <h2 class="panel-heading">World Overlays</h2>
+          <!-- Layers: one map overlay at a time, its sub-picker and legend, then controls UxTooling adds at runtime. -->
+          <section id="dock-pane-layers" class="dock-pane" role="tabpanel" aria-labelledby="dock-tab-layers" tabindex="0" hidden>
             <div
               id="overlay-toolbar"
               class="overlay-grid"
@@ -1381,16 +1399,21 @@
               <span id="legend-grad" class="legend-grad"></span>
               <span id="legend-high">High</span>
             </div>
+            <!-- Stable slots for controls src/ui/uxTooling.ts builds at runtime (Transit lines, Replay tour; Traffic). -->
+            <div id="layers-extras" class="layers-extras"></div>
+            <div id="traffic-lens-slot" class="traffic-lens-slot"></div>
             <label for="problem-badges-switch" class="switch-pill full-switch compact-switch" title="Show floating shortage icons (⚡ Power, 💧 Water, 🛣️ Road, 💼 Jobs) on map">
               <span>Problem Badges</span>
               <input id="problem-badges-switch" type="checkbox" switch checked />
             </label>
           </section>
 
-          <section class="panel-card inspector-card">
-            <h2 class="panel-heading">Living Inspector</h2>
-            <div id="tile-inspector" class="inspector-body">
-              Hover or click any tile to inspect terrain elevation, realm owner, fertility, structures, and nearby citizens.
+          <!-- Inspect: the tile or building the player clicked. -->
+          <section id="dock-pane-inspect" class="dock-pane" role="tabpanel" aria-labelledby="dock-tab-inspect" tabindex="0" hidden>
+            <div class="inspector-card">
+              <div id="tile-inspector" class="inspector-body">
+                Hover or click any tile to inspect terrain elevation, realm owner, fertility, structures, and nearby citizens.
+              </div>
             </div>
           </section>
         </aside>
