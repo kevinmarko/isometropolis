@@ -8,6 +8,7 @@
 import type { MapPreset, WorldClimate } from '../types.ts';
 import { normalizeWorldClimate } from '../sim/climates.ts';
 import { RGB, rgb } from './geoKit.ts';
+import { perfOn } from './perf/perfFlags.ts';
 
 export interface ClimateTerrainPalette {
   grassA: RGB;
@@ -350,7 +351,77 @@ export function getClimateVegetationPalette(climate?: WorldClimate): ClimateVege
   return getClimatePalette(climate).vegetation;
 }
 
+/**
+ * Ceiling on HSL saturation per depth band. The raw water constants sit at 0.76-0.91 (near-maximum colour) and the
+ * shader then brightens them further, which read as neon; capping keeps each band's hue and lightness, so the
+ * sand -> shallow -> lagoon -> shelf -> mid -> deep -> abyss gradient still falls in luma. Sand is never capped.
+ */
+export const WATER_SAT_CAP = {
+  shallow: 0.58,
+  lagoon: 0.55,
+  shelf: 0.58,
+  mid: 0.6,
+  deep: 0.6,
+  abyss: 0.62,
+} as const;
+/** Added to every band's cap for the tropical climate and the `atoll_lagoon` preset, which keep a little more colour. */
+export const WATER_SAT_CAP_TROPICAL_BONUS = 0.06;
+
+/**
+ * HSL: same hue and lightness, saturation `min(S, cap)`. Colours already at or under the cap (and greys) come back as
+ * a copy of the input. Scaling each channel's distance from the lightness `L` by `cap / S` is exactly the HSL change,
+ * so no trigonometry is needed and the result stays inside 0..1.
+ */
+export function capSaturation(c: readonly [number, number, number], cap: number): [number, number, number] {
+  const [r, g, b] = c;
+  const hi = Math.max(r, g, b);
+  const lo = Math.min(r, g, b);
+  const l = (hi + lo) * 0.5;
+  const chroma = hi - lo;
+  const span = 1 - Math.abs(2 * l - 1);
+  if (chroma <= 1e-12 || span <= 1e-12) return [r, g, b];
+  const s = chroma / span;
+  if (s <= cap) return [r, g, b];
+  const k = Math.max(cap, 0) / s;
+  return [l + (r - l) * k, l + (g - l) * k, l + (b - l) * k];
+}
+
+function capWaterPalette(raw: ClimateWaterPalette, bonus: number): ClimateWaterPalette {
+  return {
+    ...raw,
+    shallow: capSaturation(raw.shallow, WATER_SAT_CAP.shallow + bonus),
+    lagoon: capSaturation(raw.lagoon, WATER_SAT_CAP.lagoon + bonus),
+    shelf: capSaturation(raw.shelf, WATER_SAT_CAP.shelf + bonus),
+    mid: capSaturation(raw.mid, WATER_SAT_CAP.mid + bonus),
+    deep: capSaturation(raw.deep, WATER_SAT_CAP.deep + bonus),
+    abyss: capSaturation(raw.abyss, WATER_SAT_CAP.abyss + bonus),
+  };
+}
+
+/** Capped palettes by `climate|preset`. `setWaterClimate` asks every frame, so build each combination once. */
+const cappedWaterCache = new Map<string, ClimateWaterPalette>();
+
+/**
+ * Water palette for a climate and map preset. The saturation cap (`__perfAB.waterSatCap`, default on) is applied last,
+ * after the preset overrides, so every climate x preset is covered by one rule and the raw constants stay as they are.
+ */
 export function getClimateWaterPalette(
+  climate?: WorldClimate,
+  preset?: MapPreset
+): ClimateWaterPalette {
+  if (!perfOn('waterSatCap')) return rawClimateWaterPalette(climate, preset);
+  const normalized = normalizeWorldClimate(climate);
+  const key = preset ? `${normalized}|${preset}` : normalized;
+  let capped = cappedWaterCache.get(key);
+  if (!capped) {
+    const bonus = normalized === 'tropical' || preset === 'atoll_lagoon' ? WATER_SAT_CAP_TROPICAL_BONUS : 0;
+    capped = capWaterPalette(rawClimateWaterPalette(normalized, preset), bonus);
+    cappedWaterCache.set(key, capped);
+  }
+  return capped;
+}
+
+function rawClimateWaterPalette(
   climate?: WorldClimate,
   preset?: MapPreset
 ): ClimateWaterPalette {

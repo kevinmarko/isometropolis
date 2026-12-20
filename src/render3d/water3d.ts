@@ -235,6 +235,8 @@ const waterUniforms = {
   uWDeep: { value: toLinColor(initWaterPal.deep) },
   uWAbyss: { value: toLinColor(initWaterPal.abyss) },
   uReefBoost: { value: initWaterPal.reefStrength },
+  /** 1 = the trimmed (calmer) reef boosts, 0 = the old ones; follows `__perfAB.waterSatCap` (see setWaterClimate). */
+  uWCalm: { value: perfOn('waterSatCap') ? 1 : 0 },
   uMapSeed: { value: 0.2026 },
 };
 
@@ -257,15 +259,17 @@ export function setWaterClimate(climate: WorldClimate = 'temperate', preset?: Ma
   setLin(waterUniforms.uWDeep.value, pal.deep);
   setLin(waterUniforms.uWAbyss.value, pal.abyss);
   waterUniforms.uReefBoost.value = pal.reefStrength;
+  waterUniforms.uWCalm.value = perfOn('waterSatCap') ? 1 : 0;
   waterUniforms.uMapSeed.value = ((Math.abs(Math.floor(worldSeed)) % 10000) + 1) * 0.0137;
 }
 
-export function getWaterClimateState(): { reefBoost: number; mapSeed: number; lagoon: [number, number, number] } {
+export function getWaterClimateState(): { reefBoost: number; mapSeed: number; lagoon: [number, number, number]; calm: number } {
   const lg = waterUniforms.uWLagoon.value;
   return {
     reefBoost: waterUniforms.uReefBoost.value,
     mapSeed: waterUniforms.uMapSeed.value,
     lagoon: [lg.x, lg.y, lg.z],
+    calm: waterUniforms.uWCalm.value,
   };
 }
 
@@ -285,6 +289,7 @@ export function getWaterMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uWDeep = waterUniforms.uWDeep;
     shader.uniforms.uWAbyss = waterUniforms.uWAbyss;
     shader.uniforms.uReefBoost = waterUniforms.uReefBoost;
+    shader.uniforms.uWCalm = waterUniforms.uWCalm;
     shader.uniforms.uMapSeed = waterUniforms.uMapSeed;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aEmis;\nvarying float vDepth;\nvarying vec3 vWPos;')
@@ -310,6 +315,7 @@ uniform vec3 uWMid;
 uniform vec3 uWDeep;
 uniform vec3 uWAbyss;
 uniform float uReefBoost;
+uniform float uWCalm;
 uniform float uMapSeed;
 varying float vDepth;
 varying vec3 vWPos;
@@ -365,9 +371,9 @@ wc = mix(wc, cAbyss, smoothstep(5.4, 9.4, depW));
 float bedRipple = wNoise(vWPos.xz * 2.8 + vec2(nW * 1.4, -nW2 * 1.1));
 float bedMask = smoothstep(0.02, 0.14, dep) * (1.0 - smoothstep(0.42, 0.92, dep));
 wc = mix(wc, cSand * 1.05, bedRipple * bedMask * 0.24 * (1.0 - uNight * 0.78));
-// Luminous pale-turquoise reef lip along the shelf drop-off
+// Luminous pale-turquoise reef lip along the shelf drop-off (uWCalm = 1: the calmer 1.08 / 0.28 boost)
 float lip = smoothstep(1.26, 1.56, depW) * (1.0 - smoothstep(1.56, 1.92, depW));
-wc = mix(wc, cShallow * 1.18, lip * 0.34 * (1.0 - uNight * 0.65));
+wc = mix(wc, cShallow * mix(1.18, 1.08, uWCalm), lip * mix(0.34, 0.28, uWCalm) * (1.0 - uNight * 0.65));
 // Submerged glowing coral reef patches beneath shallow turquoise lagoons (amplified on Emerald Atoll & Tropical)
 float reefGlowAmt = 0.0;
 vec3 reefGlowCol = vec3(0.0);
@@ -392,9 +398,9 @@ if (uReefBoost > 0.02 && dep > 0.18 && dep < 3.6) {
     : mix(cCoralGold, cCoralRose, (huePick - 0.45) / 0.55);
   float clearT = clamp(1.0 - (dep - 0.35) / max(0.8, reefMaxD - 0.35), 0.0, 1.0);
   vec3 submergedCoral = mix(cLagoon * 0.82, coralCol * (0.72 + 0.45 * headBump), 0.58 + 0.32 * clearT);
-  wc = mix(wc, cShallow * 1.18, haloMask * 0.36 * (1.0 - uNight * 0.55));
-  wc = mix(wc, submergedCoral, reefMask * (0.48 + 0.26 * clearT) * (1.0 - uNight * 0.45));
-  reefGlowAmt = reefMask * (0.28 + 0.42 * clearT);
+  wc = mix(wc, cShallow * mix(1.18, 1.08, uWCalm), haloMask * 0.36 * (1.0 - uNight * 0.55));
+  wc = mix(wc, submergedCoral, reefMask * (mix(0.48, 0.40, uWCalm) + mix(0.26, 0.22, uWCalm) * clearT) * (1.0 - uNight * 0.45));
+  reefGlowAmt = reefMask * (mix(0.28, 0.22, uWCalm) + mix(0.42, 0.34, uWCalm) * clearT);
   reefGlowCol = mix(cShallow * 0.75, coralCol * 0.45 + cLagoon * 0.55, 0.5);
 }
 // Crisp sunlit underwater caustics in clear sand-to-turquoise shallows (daytime, near/mid zoom)
