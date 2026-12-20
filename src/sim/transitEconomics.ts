@@ -239,6 +239,8 @@ export function getTollSurgeMultiplier(
 
 export function getModeVehicleCapacity(mode: TransitMode): number {
   switch (mode) {
+    case 'hsr':
+      return 92;
     case 'metro':
       return 64;
     case 'rail':
@@ -249,7 +251,10 @@ export function getModeVehicleCapacity(mode: TransitMode): number {
     case 'tram':
     case 'tour_bus':
       return 44;
+    case 'gondola':
+      return 36;
     case 'ferry':
+    case 'water_taxi':
       return 34;
     case 'bus':
     default:
@@ -259,6 +264,8 @@ export function getModeVehicleCapacity(mode: TransitMode): number {
 
 function getModeBaseHeadway(mode: TransitMode, pathLen: number): number {
   switch (mode) {
+    case 'hsr':
+      return 6 + pathLen * 0.12;
     case 'metro':
       return 8 + pathLen * 0.2;
     case 'rail':
@@ -266,10 +273,13 @@ function getModeBaseHeadway(mode: TransitMode, pathLen: number): number {
       return 9 + pathLen * 0.22;
     case 'freight_rail':
       return 12 + pathLen * 0.25;
+    case 'gondola':
+      return 5 + pathLen * 0.15;
     case 'tram':
     case 'tour_bus':
       return 10 + pathLen * 0.28;
     case 'ferry':
+    case 'water_taxi':
       return 13 + pathLen * 0.35;
     case 'bus':
     default:
@@ -303,6 +313,9 @@ export function transitLineUpgradeCost(mode: TransitMode, currentLevel: number):
   const lv = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(currentLevel || 1)));
   let base: number;
   switch (mode) {
+    case 'hsr':
+      base = 75;
+      break;
     case 'metro':
       base = 55;
       break;
@@ -310,6 +323,9 @@ export function transitLineUpgradeCost(mode: TransitMode, currentLevel: number):
     case 'el_rail':
     case 'freight_rail':
       base = 48;
+      break;
+    case 'gondola':
+      base = 38;
       break;
     case 'ferry':
       base = 36;
@@ -354,6 +370,9 @@ export function getLineStationTerminalMult(line: TransitLine, tiles?: Tile[][]):
     if (
       st === 'train_station' ||
       st === 'grand_central' ||
+      st === 'grand_central_hall' ||
+      st === 'gondola_station' ||
+      st === 'funicular_station' ||
       st === 'metro_station' ||
       st === 'transit_depot' ||
       st === 'tour_bus_depot' ||
@@ -366,7 +385,8 @@ export function getLineStationTerminalMult(line: TransitLine, tiles?: Tile[][]):
       const sz = getMultiTileSize(t);
       const lotMult = lotCapacityMult(st, sz.w, sz.h);
       const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
-      const gcBonus = st === 'grand_central' ? 0.16 : 0;
+      const gcBonus =
+        st === 'grand_central_hall' ? (sz.w >= 4 ? 0.35 : 0.28) : st === 'grand_central' ? 0.16 : 0;
       scale = 1 + (Math.sqrt(lotMult) - 1) * 0.35 + (lv - 1) * 0.18 + gcBonus;
     } else if (hasSubwayStation(raw)) {
       const lv = Math.max(1, Math.min(4, Math.round(raw.subwayLevel || 1)));
@@ -414,8 +434,10 @@ export function getLineCorridorSpeedMult(line: TransitLine, tiles?: Tile[][]): n
       if (t.subwayTunnel || t.hasSubwayStation || t.structure === 'metro_station') {
         lv = t.subwayLevel ?? (t.structure === 'metro_station' ? t.level : 1);
       }
-    } else if (line.mode === 'el_rail' || line.mode === 'rail' || line.mode === 'freight_rail') {
-      if (t.elevatedDeck?.kind === 'el_rail') {
+    } else if (line.mode === 'el_rail' || line.mode === 'hsr' || line.mode === 'rail' || line.mode === 'freight_rail') {
+      if (t.elevatedDeck?.kind === 'hsr') {
+        lv = Math.max(2, t.elevatedDeck.level ?? 2);
+      } else if (t.elevatedDeck?.kind === 'el_rail') {
         lv = t.elevatedDeck.level ?? 1;
       } else if (t.structure === 'rail_track' || t.structure === 'rail_bridge') {
         lv = t.level || 1;
@@ -494,17 +516,22 @@ export function autoFleetSize(line: TransitLine, tiles?: Tile[][]): number {
  */
 export function getModeMinPerTile(mode: TransitMode): number {
   switch (mode) {
+    case 'hsr':
+      return 0.19;
     case 'metro':
       return 0.4;
     case 'rail':
     case 'el_rail':
     case 'freight_rail':
       return 0.38;
+    case 'gondola':
+      return 0.5;
     case 'tram':
       return 0.65;
     case 'tour_bus':
       return 0.85;
     case 'ferry':
+    case 'water_taxi':
       return 0.6;
     case 'bus':
     default:
@@ -632,6 +659,7 @@ export function evaluateTransitLineEconomics(
         (t.transferHub ||
           Boolean(rawT?.transferHub) ||
           t.structure === 'grand_central' ||
+          t.structure === 'grand_central_hall' ||
           t.structure === 'metro_station' ||
           t.structure === 'regional_airport' ||
           t.structure === 'international_airport' ||

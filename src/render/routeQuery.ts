@@ -382,33 +382,41 @@ export function computeRouteQueryLinks(
       }
       const hubBadge = tl.isTransferHub ? ' ★Hub' : '';
       const modeLabel =
-        tl.mode === 'rail'
-          ? `🚆 Rail Line (${tl.riders})${hubBadge}`
-          : tl.mode === 'el_rail'
-            ? `🚝 El-Rail Line (${tl.riders})${hubBadge}`
-            : tl.mode === 'freight_rail'
-              ? `📦 Freight Rail (${tl.riders})${hubBadge}`
-              : tl.mode === 'tram'
-                ? `🚋 Tram Line (${tl.riders})${hubBadge}`
-                : tl.mode === 'ferry'
-                  ? `${isCrossCiv ? '⛴️ Cross-Civ Ferry' : '⛴️ Ferry Line'} (${tl.riders})${hubBadge}`
-                  : tl.mode === 'bus'
-                    ? `🚌 Bus Route (${tl.riders})${hubBadge}`
-                    : `🚇 Subway Line (${tl.riders})${hubBadge}`;
+        tl.mode === 'hsr'
+          ? `🚅 Bullet Rail (${tl.riders})${hubBadge}`
+          : tl.mode === 'gondola'
+            ? `🚡 Aerial Line (${tl.riders})${hubBadge}`
+            : tl.mode === 'rail'
+              ? `🚆 Rail Line (${tl.riders})${hubBadge}`
+              : tl.mode === 'el_rail'
+                ? `🚝 El-Rail Line (${tl.riders})${hubBadge}`
+                : tl.mode === 'freight_rail'
+                  ? `📦 Freight Rail (${tl.riders})${hubBadge}`
+                  : tl.mode === 'tram'
+                    ? `🚋 Tram Line (${tl.riders})${hubBadge}`
+                    : tl.mode === 'ferry'
+                      ? `${isCrossCiv ? '⛴️ Cross-Civ Ferry' : '⛴️ Ferry Line'} (${tl.riders})${hubBadge}`
+                      : tl.mode === 'bus'
+                        ? `🚌 Bus Route (${tl.riders})${hubBadge}`
+                        : `🚇 Subway Line (${tl.riders})${hubBadge}`;
       const modeColor =
-        tl.mode === 'rail'
-          ? '#f59e0b'
-          : tl.mode === 'el_rail'
-            ? '#a78bfa'
-            : tl.mode === 'freight_rail'
-              ? '#ea580c'
-              : tl.mode === 'tram'
-                ? '#34d399'
-                : tl.mode === 'ferry'
-                  ? '#38bdf8'
-                  : tl.mode === 'bus'
-                    ? '#fb7185'
-                    : '#22d3ee';
+        tl.mode === 'hsr'
+          ? '#0284c7'
+          : tl.mode === 'gondola'
+            ? '#f43f5e'
+            : tl.mode === 'rail'
+              ? '#f59e0b'
+              : tl.mode === 'el_rail'
+                ? '#a78bfa'
+                : tl.mode === 'freight_rail'
+                  ? '#ea580c'
+                  : tl.mode === 'tram'
+                    ? '#34d399'
+                    : tl.mode === 'ferry'
+                      ? '#38bdf8'
+                      : tl.mode === 'bus'
+                        ? '#fb7185'
+                        : '#22d3ee';
       pushLink(target, tl.mode === 'freight_rail' ? 'freight' : 'transit', modeLabel, modeColor, tl.path);
     }
   }
@@ -951,6 +959,9 @@ export function renderRouteViewHtml(state: OdStateLike, tile: Tile): string {
 const STATION_STRUCTS = new Set<StructureType>([
   'train_station',
   'grand_central',
+  'grand_central_hall',
+  'gondola_station',
+  'funicular_station',
   'metro_station',
   'transit_portal',
   'ferry_terminal',
@@ -967,10 +978,21 @@ function isModeStationTile(t: Tile | undefined, mode?: TransitMode): boolean {
   if (!t) return false;
   if (!mode) return isStopCandidateTile(t);
   if (mode === 'metro') {
-    return Boolean(t.hasSubwayStation || t.structure === 'metro_station' || t.structure === 'grand_central' || t.structure === 'transit_portal');
+    return Boolean(
+      t.hasSubwayStation ||
+        t.structure === 'metro_station' ||
+        t.structure === 'grand_central' ||
+        t.structure === 'grand_central_hall' ||
+        t.structure === 'transit_portal'
+    );
   }
-  if (mode === 'rail' || mode === 'el_rail') {
-    return t.structure === 'train_station' || t.structure === 'grand_central' || t.structure === 'transit_portal';
+  if (mode === 'rail' || mode === 'el_rail' || mode === 'hsr') {
+    return (
+      t.structure === 'train_station' ||
+      t.structure === 'grand_central' ||
+      t.structure === 'grand_central_hall' ||
+      t.structure === 'transit_portal'
+    );
   }
   if (mode === 'freight_rail') {
     return t.structure === 'freight_depot' || t.structure === 'cargo_seaport' || t.structure === 'train_station';
@@ -988,6 +1010,10 @@ function stationStopLabel(t: Tile | undefined, c: Coord): string {
   const coord = `(${c.x},${c.y})`;
   if (!t) return coord;
   if (t.structure === 'grand_central') return `Grand Central ${coord}`;
+  if (t.structure === 'grand_central_hall') return `Grand Central Hall ${coord}`;
+  if (t.structure === 'gondola_station') return `Gondola Stn ${coord}`;
+  if (t.structure === 'funicular_station') return `Funicular Stn ${coord}`;
+  if (t.structure === 'bike_share_dock') return `Bike Share ${coord}`;
   if (t.structure === 'metro_station' || t.hasSubwayStation) return `Subway Stn ${coord}`;
   if (t.structure === 'train_station') return `Train Stn ${coord}`;
   if (t.structure === 'transit_portal') return `Rail Portal ${coord}`;
@@ -1012,6 +1038,7 @@ export function candidateStopsForLine(line: LineGeom, tiles: Tile[][]): Coord[] 
     line.mode === 'metro' ||
     line.mode === 'rail' ||
     line.mode === 'el_rail' ||
+    line.mode === 'hsr' ||
     line.mode === 'freight_rail' ||
     line.mode === 'ferry'
   ) {

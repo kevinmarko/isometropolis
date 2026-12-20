@@ -169,6 +169,7 @@ export function incidentCategory(st: StructureType): 'commercial' | 'industrial'
     case 'stock_exchange':
     case 'emporium':
     case 'grand_central':
+    case 'grand_central_hall':
       return 'commercial';
     case 'freight_depot':
     case 'titan_foundry':

@@ -980,6 +980,12 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_biodome') return 'botanical_dome';
   if (tool === 'civ_manor') return 'mayors_manor';
   if (tool === 'civ_grand_central') return 'grand_central';
+  if (tool === 'civ_grand_central_3x3' || tool === 'civ_grand_central_4x4') return 'grand_central_hall';
+  if (tool === 'civ_gondola_station') return 'gondola_station';
+  if (tool === 'civ_funicular_station') return 'funicular_station';
+  if (tool === 'civ_bike_share') return 'bike_share_dock';
+  if (tool === 'civ_road_tunnel' || tool === 'civ_sunken_highway' || tool === 'civ_park_cap' || tool === 'civ_bike_lane') return 'road';
+  if (tool === 'civ_rail_tunnel' || tool === 'civ_hsr') return 'rail_track';
   if (tool === 'civ_exchange') return 'stock_exchange';
   if (tool === 'civ_spaceport') return 'spaceport';
   if (tool === 'civ_industry') {
@@ -1973,16 +1979,38 @@ export function renderWorld(
         const pt = state.tiles[c.y]?.[c.x];
         if (!pt) continue;
         const sp = tileToScreenElevated(pt.x, pt.y, pt.elevation, cam, vw, vh);
-        if (interaction.activeTool === 'civ_highway' || interaction.activeTool === 'civ_el_rail') {
+        if (
+          interaction.activeTool === 'civ_highway' ||
+          interaction.activeTool === 'civ_el_rail' ||
+          interaction.activeTool === 'civ_hsr'
+        ) {
           // The elevated deck, lifted to where the 3D deck will run
+          const isHsrTool = interaction.activeTool === 'civ_hsr';
           drawDiamond(
             ctx,
             sp.x,
             sp.y - ELEVATED_DECK_LIFT * z,
             tileW,
             tileH,
-            isValidGhost ? 'rgba(148, 163, 184, 0.5)' : 'rgba(248, 113, 113, 0.4)',
-            isValidGhost ? '#e2e8f0' : '#f87171',
+            isValidGhost ? (isHsrTool ? 'rgba(14, 165, 233, 0.45)' : 'rgba(148, 163, 184, 0.5)') : 'rgba(248, 113, 113, 0.4)',
+            isValidGhost ? (isHsrTool ? '#38bdf8' : '#e2e8f0') : '#f87171',
+            1.2
+          );
+          continue;
+        }
+        if (
+          interaction.activeTool === 'civ_gondola_line' ||
+          interaction.activeTool === 'civ_cable_car_line' ||
+          interaction.activeTool === 'civ_funicular_line'
+        ) {
+          drawDiamond(
+            ctx,
+            sp.x,
+            sp.y - 6 * z,
+            tileW,
+            tileH,
+            isValidGhost ? 'rgba(244, 63, 94, 0.35)' : 'rgba(248, 113, 113, 0.4)',
+            isValidGhost ? '#fb7185' : '#f87171',
             1.2
           );
           continue;

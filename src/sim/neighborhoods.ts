@@ -67,7 +67,11 @@ function hasParkNearby(tiles: Tile[][] | undefined, t: Tile, civId: number | nul
     const maxX = Math.min(row.length - 1, t.x + PARK_RELIEF_RADIUS);
     for (let x = minX; x <= maxX; x++) {
       const s = row[x];
-      if (s.buildProgress >= 100 && s.ownerCivId === civId && isParkReliefStructure(s.structure)) {
+      if (
+        s.buildProgress >= 100 &&
+        s.ownerCivId === civId &&
+        (isParkReliefStructure(s.structure) || (s.sunkenHighway && Boolean(s.parkCapStyle)))
+      ) {
         return true;
       }
     }
@@ -236,6 +240,7 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'lecture_hall':
     case 'campus_chapel':
     case 'grand_central':
+    case 'grand_central_hall':
     case 'lighthouse':
     case 'observation_tower':
     case 'botanical_dome':

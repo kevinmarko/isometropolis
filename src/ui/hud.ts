@@ -28,6 +28,7 @@ import {
   PARK_STYLE_DEFS,
   PLAZA_STYLE_DEFS,
   CANAL_STYLE_DEFS,
+  PARK_CAP_STYLE_DEFS,
   STRUCTURE_DEFS,
   THEME_PARK_STRUCTURES,
   TOOL_DEFS,
@@ -154,6 +155,7 @@ import {
   OverlayMode,
   RoadAutoZoneChoice,
   ParkStyle,
+  ParkCapStyle,
   PlazaStyle,
   CanalStyle,
   CasinoTheme,
@@ -392,11 +394,13 @@ export class HudView {
   private parkStyleCard = document.getElementById('park-style-card')!;
   private plazaStyleCard = document.getElementById('plaza-style-card');
   private canalStyleCard = document.getElementById('canal-style-card');
+  private parkCapStyleCard = document.getElementById('park-cap-picker-card');
   private casinoThemeCard = document.getElementById('casino-theme-card')!;
   private districtBrushCard = document.getElementById('district-brush-card')!;
   private parkPickerMeta = document.getElementById('park-picker-meta')!;
   private plazaPickerMeta = document.getElementById('plaza-picker-meta');
   private canalPickerMeta = document.getElementById('canal-picker-meta');
+  private parkCapPickerMeta = document.getElementById('park-cap-picker-meta');
   private militaryPickerMeta = document.getElementById('military-picker-meta')!;
   private milSquadStatus = document.getElementById('mil-squad-status')!;
   private milRelicsCount = document.getElementById('mil-relics-count')!;
@@ -855,7 +859,7 @@ export class HudView {
   public syncRoadCurveMode(enabled: boolean, tool: ToolId): void {
     this.roadCurveEnabled = enabled;
     const isCurveTool =
-      tool === 'civ_road' || tool === 'civ_rail' || tool === 'civ_el_rail' || tool === 'civ_subway';
+      tool === 'civ_road' || tool === 'civ_rail' || tool === 'civ_el_rail' || tool === 'civ_subway' || tool === 'civ_hsr';
     const btn = this.roadCurveModeBtn ?? (document.getElementById('btn-road-curve-mode') as HTMLButtonElement | null);
     if (btn) {
       this.roadCurveModeBtn = btn;
@@ -917,6 +921,7 @@ export class HudView {
     this.parkStyleCard.hidden = tool !== 'civ_park';
     if (this.plazaStyleCard) this.plazaStyleCard.hidden = tool !== 'civ_plaza';
     if (this.canalStyleCard) this.canalStyleCard.hidden = tool !== 'civ_canal' && tool !== 'civ_canal_footbridge';
+    if (this.parkCapStyleCard) this.parkCapStyleCard.hidden = tool !== 'civ_park_cap';
     this.casinoThemeCard.hidden = tool !== 'civ_neon_casino';
     this.districtBrushCard.hidden = tool !== 'paint_district' && tool !== 'erase_district';
     if (!this.districtBrushCard.hidden && state) this.syncDistrictBrush(state);
@@ -925,6 +930,9 @@ export class HudView {
     if (tool === 'civ_plaza' && state) this.syncPlazaStyleSelection(state.activePlazaStyle, state.activePlazaBrushSize);
     if ((tool === 'civ_canal' || tool === 'civ_canal_footbridge') && state) {
       this.syncCanalStyleSelection(state.activeCanalStyle);
+    }
+    if (tool === 'civ_park_cap' && state) {
+      this.syncParkCapStyleSelection(state.activeParkCapStyle);
     }
     if (state && isMilitaryTool(tool)) {
       this.syncMilitaryCommand(state);
@@ -968,6 +976,19 @@ export class HudView {
       civ_canal: 2,
       civ_drawbridge: 2,
       civ_cargo_seaport: 3,
+      civ_road_tunnel: 2,
+      civ_rail_tunnel: 2,
+      civ_sunken_highway: 2,
+      civ_park_cap: 2,
+      civ_hsr: 3,
+      civ_grand_central_3x3: 2,
+      civ_grand_central_4x4: 3,
+      civ_gondola_line: 2,
+      civ_cable_car_line: 2,
+      civ_funicular_line: 2,
+      civ_gondola_station: 2,
+      civ_funicular_station: 2,
+      civ_bike_lane: 2,
     };
     const lSt = landmarkMap[tool];
     const mwSt = megaWonderMap[tool];
@@ -1299,6 +1320,23 @@ export class HudView {
     if (this.canalPickerMeta) {
       const d = CANAL_STYLE_DEFS[style];
       if (this.canalPickerMeta.textContent !== d.label) this.canalPickerMeta.textContent = d.label;
+    }
+  }
+
+  public syncParkCapStyleSelection(style: ParkCapStyle): void {
+    const btns = document.querySelectorAll<HTMLButtonElement>('#park-cap-style-toolbar button[data-park-cap-style]');
+    for (const btn of btns) {
+      const id = btn.dataset.parkCapStyle as ParkCapStyle | undefined;
+      if (!id || !(id in PARK_CAP_STYLE_DEFS)) continue;
+      const def = PARK_CAP_STYLE_DEFS[id];
+      const pressed = String(id === style);
+      if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
+      const title = `${def.label}: ${def.summary}`;
+      if (btn.title !== title) btn.title = title;
+    }
+    if (this.parkCapPickerMeta) {
+      const d = PARK_CAP_STYLE_DEFS[style];
+      if (this.parkCapPickerMeta.textContent !== d.label) this.parkCapPickerMeta.textContent = d.label;
     }
   }
 
@@ -2396,7 +2434,7 @@ export class HudView {
     // One upgrade button per corridor kind stacked on this tile (el-rail over road over subway, etc.).
     const corridorOwnerOk = tile.ownerCivId === null || tile.ownerCivId === state.chosenCivId;
     const corridorEntries: Array<{ kind: 'road' | TransitCorridorKind; lv: number }> = [];
-    if (tile.elevatedDeck?.kind === 'el_rail') {
+    if (tile.elevatedDeck?.kind === 'el_rail' || tile.elevatedDeck?.kind === 'hsr') {
       corridorEntries.push({
         kind: 'el_rail',
         lv: Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tile.elevatedDeck.level || 1))),
@@ -2456,6 +2494,10 @@ export class HudView {
       tile.structure === 'rail_bridge' ||
       tile.structure === 'train_station' ||
       tile.structure === 'grand_central' ||
+      tile.structure === 'grand_central_hall' ||
+      tile.structure === 'gondola_station' ||
+      tile.structure === 'funicular_station' ||
+      tile.structure === 'bike_share_dock' ||
       tile.structure === 'ferry_terminal' ||
       tile.structure === 'cargo_seaport' ||
       tile.structure === 'canal' ||
@@ -2483,16 +2525,30 @@ export class HudView {
               ${isTollBooth ? `<span>🪙 Toll ${tile.tollFee ?? 2} (+${tile.tollRevenue ?? 0}/t)</span>` : ''}
               <span>${tile.watered ? '💧 Water Main' : '⚪ Dry'}</span>
               <span>${tile.powered ? '⚡ Conduit' : '⚪ Unpowered'}</span>
+              ${tile.hasBikeLane ? '<span>🚲 Bike Lane</span>' : ''}
+              ${tile.sunkenHighway ? `<span>${tile.parkCapStyle ? `🌿 Big Dig (${PARK_CAP_STYLE_DEFS[tile.parkCapStyle]?.label ?? 'Park Cap'})` : '🛣️ Sunken Trench'}</span>` : ''}
               ${tile.structure === 'drawbridge' ? `<span>${tile.drawbridgeOpen ? '⛵ Raised Open' : '🚗 Road Deck'}</span>` : ''}
             </div>
             <div class="insp-k">${
-              tile.elevatedDeck?.kind === 'highway'
-                ? `🛣️ Elevated Twin-Deck Highway (2-wide) · ${tile.tunnelTube ? 'Portal' : 'Signal-Free Express'}`
-                : tile.elevatedDeck?.kind === 'el_rail'
-                  ? '🚝 Elevated Heavy Rail Viaduct — rapid transit above street congestion'
-                  : tile.tunnelTube
-                    ? `🕳️ Mountain Bore ${tile.tunnelTube.kind === 'rail' ? 'Rail' : 'Road'} Tunnel (${tile.tunnelTube.axis})`
-                    : tile.structure === 'roundabout'
+              tile.elevatedDeck?.kind === 'hsr'
+                ? '🚅 Shinkansen / TGV Bullet Rail Viaduct — high-speed express rail above city congestion'
+                : tile.elevatedDeck?.kind === 'highway'
+                  ? `🛣️ Elevated Twin-Deck Highway (2-wide) · ${tile.tunnelTube ? 'Portal' : 'Signal-Free Express'}`
+                  : tile.elevatedDeck?.kind === 'el_rail'
+                    ? '🚝 Elevated Heavy Rail Viaduct — rapid transit above street congestion'
+                    : tile.tunnelTube
+                      ? `🕳️ ${tile.tunnelTube.boreKind === 'underwater' ? 'Underwater Floodgate' : 'Mountain Bore'} ${tile.tunnelTube.kind === 'rail' ? 'Rail' : 'Road'} Tunnel (${tile.tunnelTube.axis})`
+                      : tile.sunkenHighway
+                        ? tile.parkCapStyle
+                          ? '🌿 Big Dig Park Cap — buries expressway noise (-90%) & reconnects parks and walkways overhead'
+                          : '🛣️ Sunken Highway Trench — depressed below street grade (-35% highway noise; cap with Park Cap Lid)'
+                        : tile.structure === 'grand_central_hall'
+                          ? `🏛️ Grand Central Multi-Modal Hall — unifies HSR, Rail, El-Rail, Subway, Tram & Bus (${state.getCiv(tile.ownerCivId)?.hsrBorderLinks ?? 0} HSR border links)`
+                          : tile.structure === 'gondola_station' || tile.structure === 'funicular_station'
+                            ? `🚡 Aerial Terminal — valley/summit alpine transfer (${state.getCiv(tile.ownerCivId)?.aerialRiders ?? 0} daily aerial riders)`
+                            : tile.structure === 'bike_share_dock'
+                              ? `🚲 Bike-Share Dock — serves cyclists & e-scooters within r=6 (${state.getCiv(tile.ownerCivId)?.emissionsSavedPct ?? 0}% emissions saved citywide)`
+                              : tile.structure === 'roundabout'
                       ? '🔄 Traffic Roundabout — yields smoothly without signal stalls (-75% delay)'
                       : tile.structure === 'toll_booth'
                         ? `🚧 Toll Plaza Gantry (${tile.tollFee ?? 2}🪙 fee) — collects road toll & encourages mass transit`

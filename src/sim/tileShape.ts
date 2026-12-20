@@ -129,6 +129,9 @@ export function withCanonicalTileShape(t: Tile): Tile {
     subwayDiagEdges: t.subwayDiagEdges,
     subwayLevel: t.subwayLevel,
     subwayStationRot: t.subwayStationRot,
+    sunkenHighway: t.sunkenHighway,
+    parkCapStyle: t.parkCapStyle,
+    hasBikeLane: t.hasBikeLane,
   } satisfies Record<keyof Tile, unknown>; // compile error if a new Tile field is missing from this list
   // Keep any field the list above does not know (e.g. from an old save), after the shared ones.
   const src = t as unknown as Record<string, unknown>;

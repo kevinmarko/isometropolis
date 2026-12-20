@@ -212,6 +212,7 @@ export function metroRunFor(line: TransitLine, tiles: Tile[][], version: number)
         (hasSubwayStation(t) ||
           t.structure === 'metro_station' ||
           t.structure === 'grand_central' ||
+          t.structure === 'grand_central_hall' ||
           t.structure === 'train_station' ||
           Boolean(t.viaductHalt))
     );
@@ -525,7 +526,13 @@ export function renderUndergroundView(
     ctx.lineJoin = 'round';
 
     const isStationLike = (nt: Tile | undefined): boolean =>
-      Boolean(nt && (hasSubwayStation(nt) || nt.structure === 'transit_portal' || nt.structure === 'grand_central'));
+      Boolean(
+        nt &&
+          (hasSubwayStation(nt) ||
+            nt.structure === 'transit_portal' ||
+            nt.structure === 'grand_central' ||
+            nt.structure === 'grand_central_hall')
+      );
     const isSubwayNode = (nt: Tile | undefined): boolean => Boolean(nt && (nt.subwayTunnel || isStationLike(nt)));
 
     const worldToSubwayScreen = (wx: number, wz: number): { x: number; y: number } => {
@@ -1194,29 +1201,30 @@ export function renderUndergroundView(
         if (cx < -60 || cx > vw + 60 || cy < -60 || p.y > vh + 80) continue;
 
         const isRail = t.tunnelTube?.kind === 'rail' || t.structure === 'rail_track';
+        const isUnderwater = t.tunnelTube?.boreKind === 'underwater';
         const strokeBore = (ex: number, ey: number) => {
-          ctx.strokeStyle = '#64748b';
+          ctx.strokeStyle = isUnderwater ? '#0891b2' : '#64748b';
           ctx.lineWidth = Math.max(4.8, 12.0 * z);
           ctx.beginPath();
           ctx.moveTo(cx, cy);
           ctx.lineTo(ex, ey);
           ctx.stroke();
 
-          ctx.strokeStyle = '#1e293b';
+          ctx.strokeStyle = isUnderwater ? '#0c4a6e' : '#1e293b';
           ctx.lineWidth = Math.max(2.8, 6.8 * z);
           ctx.beginPath();
           ctx.moveTo(cx, cy + 0.8 * z);
           ctx.lineTo(ex, ey + 0.8 * z);
           ctx.stroke();
 
-          ctx.strokeStyle = '#cbd5e1';
+          ctx.strokeStyle = isUnderwater ? '#67e8f9' : '#cbd5e1';
           ctx.lineWidth = Math.max(0.7, 1.1 * z);
           ctx.beginPath();
           ctx.moveTo(cx, cy - 3.8 * z);
           ctx.lineTo(ex, ey - 3.8 * z);
           ctx.stroke();
 
-          ctx.strokeStyle = isRail ? '#f59e0b' : '#f8fafc';
+          ctx.strokeStyle = isUnderwater ? '#22d3ee' : isRail ? '#f59e0b' : '#f8fafc';
           ctx.lineWidth = Math.max(1.0, 1.8 * z);
           ctx.setLineDash([3.5 * z, 4 * z]);
           ctx.beginPath();

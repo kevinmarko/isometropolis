@@ -47,6 +47,9 @@ import { FreightVehicles3D } from './dynamic/freightVehicles3d.ts';
 // [feat-aviation]
 import { AviationPlanes3D } from './dynamic/aviation.ts';
 // [/feat-aviation]
+import { AerialCabins3D } from './dynamic/aerialCabins3d.ts';
+import { BulletTrains3D } from './dynamic/bulletTrains3d.ts';
+import { Cyclists3D } from './dynamic/cyclists3d.ts';
 import { markUsedRange } from './instanceUpload.ts';
 
 export class DynamicLayer3D {
@@ -82,6 +85,9 @@ export class DynamicLayer3D {
   // [feat-aviation] planes for modular airports (render-only instanced pool)
   public readonly aviation: AviationPlanes3D;
   // [/feat-aviation]
+  public readonly aerialCabins: AerialCabins3D;
+  public readonly bulletTrains: BulletTrains3D;
+  public readonly cyclists: Cyclists3D;
   private readonly emitTourBusFn: (
     x: number,
     y: number,
@@ -177,6 +183,9 @@ export class DynamicLayer3D {
     this.waterTaxis = new WaterTaxis3D(this.root);
     this.freightVehicles = new FreightVehicles3D(this.root);
     this.aviation = new AviationPlanes3D(this.root); // [feat-aviation]
+    this.aerialCabins = new AerialCabins3D(this.root);
+    this.bulletTrains = new BulletTrains3D(this.root);
+    this.cyclists = new Cyclists3D(this.root);
     this.emitTourBusFn = (x, y, z, dx, dy, dz, tintHex) => {
       this.tourismVehicles.emitTourBus(x, y, z, dx, dy, dz, tintHex);
     };
@@ -319,6 +328,9 @@ export class DynamicLayer3D {
       this.waterTaxis.invalidate();
       this.freightVehicles.invalidate();
       this.aviation.invalidate(); // [feat-aviation]
+      this.aerialCabins.invalidate();
+      this.bulletTrains.invalidate();
+      this.cyclists.invalidate();
     }
     mesh.rebuildIfNeeded(
       state.tiles,
@@ -343,6 +355,9 @@ export class DynamicLayer3D {
     this.waterTaxis.update(state, dt, timeSec, target.x, target.z, cullR, this.emitter);
     this.freightVehicles.update(state, target.x, target.z, cullR, mesh);
     this.aviation.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod, deferRebuild, rescanBudget); // [feat-aviation]
+    this.aerialCabins.update(state, timeSec, target.x, target.z, cullR);
+    this.bulletTrains.update(state, timeSec, target.x, target.z, cullR, this.emitter);
+    this.cyclists.update(state, timeSec, target.x, target.z, cullR);
     // Fires / crimes before the people so the suspect always gets a slot in the shared pedestrian pool
     this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     // Blight, broken-down/damaged buildings, abandoned debris, smoldering ruins, and tile fires
@@ -418,6 +433,9 @@ export class DynamicLayer3D {
     this.waterTaxis.dispose();
     this.freightVehicles.dispose();
     this.aviation.dispose(); // [feat-aviation]
+    this.aerialCabins.dispose();
+    this.bulletTrains.dispose();
+    this.cyclists.dispose();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.root.removeFromParent();

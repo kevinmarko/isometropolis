@@ -100,6 +100,9 @@ import {
 } from './utilities/power.ts';
 import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
+import { evaluateAerialTransitNetwork } from './aerialTransit.ts';
+import { computeAutoHsrLines } from './hsrPlacement.ts';
+import { computeAllCivMicroMobilitySavings, computeBikeShareCoverage } from './microMobility.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.ts';
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
@@ -418,10 +421,12 @@ export function isRailTile(t: Tile | undefined): boolean {
         t.structure === 'rail_bridge' ||
         t.structure === 'train_station' ||
         t.structure === 'grand_central' ||
+        t.structure === 'grand_central_hall' ||
         t.structure === 'freight_depot' ||
         t.structure === 'cargo_seaport' ||
         t.structure === 'transit_portal' ||
         t.elevatedDeck?.kind === 'el_rail' ||
+        t.elevatedDeck?.kind === 'hsr' ||
         t.tunnelTube?.kind === 'rail' ||
         Boolean(t.hasRailCrossing))
   );
@@ -1452,6 +1457,10 @@ function isNetworkAnchor(st: StructureType): boolean {
     st === 'metro_station' ||
     st === 'train_station' ||
     st === 'grand_central' ||
+    st === 'grand_central_hall' ||
+    st === 'gondola_station' ||
+    st === 'funicular_station' ||
+    st === 'bike_share_dock' ||
     st === 'freight_depot' ||
     st === 'cargo_seaport' ||
     st === 'parking_garage' ||
@@ -1931,6 +1940,10 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'botanical_dome',
   'mayors_manor',
   'grand_central',
+  'grand_central_hall',
+  'gondola_station',
+  'funicular_station',
+  'bike_share_dock',
   'stock_exchange',
   'spaceport',
   'parking_garage',
@@ -2360,6 +2373,13 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return 6;
     case 'grand_central':
       return 8 + level;
+    case 'grand_central_hall':
+      return 14 + level * 2;
+    case 'gondola_station':
+    case 'funicular_station':
+      return 4 + level;
+    case 'bike_share_dock':
+      return 2;
     case 'granary':
     case 'hospital':
     case 'academy':
@@ -2875,6 +2895,7 @@ function isRootNetworkAnchor(t: Tile): boolean {
     st === 'metro_station' ||
     st === 'train_station' ||
     st === 'grand_central' ||
+    st === 'grand_central_hall' ||
     st === 'cargo_seaport' ||
     st === 'spaceport' ||
     hasSubwayStation(t)
@@ -3143,11 +3164,31 @@ function emitStructureStamps(
   if (st === 'road' || st === 'bridge') {
     const rStyle = getEffectiveRoadStyle(t);
     const sDef = ROAD_STYLE_DEFS[rStyle];
+    const hasBike = Boolean(t.hasBikeLane || rStyle === 'bike_green');
+    if (t.sunkenHighway) {
+      if (t.parkCapStyle) {
+        if (sDef.pollDelta !== 0) {
+          stampField(x, y, 1, pollGrid, sDef.pollDelta * 0.25 * cleanAirMult);
+        }
+        stampField(x, y, 2, pollGrid, -10);
+        stampField(x, y, 3, lvBonusGrid, 18);
+      } else {
+        if (sDef.pollDelta !== 0) {
+          stampField(x, y, 1, pollGrid, sDef.pollDelta * 0.8 * cleanAirMult);
+        }
+      }
+      return;
+    }
     if (sDef.pollDelta !== 0) {
-      stampField(x, y, rStyle === 'highway' ? 1 : 2, pollGrid, sDef.pollDelta * cleanAirMult);
+      const bikePollScale = hasBike && sDef.pollDelta > 0 ? 0.65 : 1;
+      stampField(x, y, rStyle === 'highway' ? 1 : 2, pollGrid, sDef.pollDelta * bikePollScale * cleanAirMult);
     }
     if (sDef.lvBonus !== 0) {
       stampField(x, y, rStyle === 'cobble' || rStyle === 'highway' ? 1 : 2, lvBonusGrid, sDef.lvBonus);
+    }
+    if (t.hasBikeLane && rStyle !== 'bike_green') {
+      stampField(x, y, 2, pollGrid, -2);
+      stampField(x, y, 2, lvBonusGrid, 6);
     }
     if (rStyle === 'bus_tram') {
       stampField(x, y, 2, transitGrid, 38, oid);
@@ -3335,6 +3376,28 @@ function emitStructureStamps(
     }
     case 'quay':
       stampField(x, y, 3, lvBonusGrid, 22);
+      if (t.hasBikeLane) {
+        stampField(x, y, 2, pollGrid, -4);
+        stampField(x, y, 2, lvBonusGrid, 6);
+      }
+      break;
+    case 'grand_central_hall':
+      stampField(cx, cy, scaleStampRadius(sz.w >= 4 ? 9 : 8, svcRadMult), transitGrid, 100 * svcPeakMult, oid);
+      stampField(cx, cy, scaleStampRadius(sz.w >= 4 ? 7 : 6, svcRadMult), lvBonusGrid, (sz.w >= 4 ? 28 : 24) * svcPeakMult);
+      break;
+    case 'gondola_station':
+    case 'funicular_station':
+      if (t.powered !== false) {
+        stampField(cx, cy, scaleStampRadius(5, svcRadMult), transitGrid, 54 * svcPeakMult, oid);
+        stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 14 * svcPeakMult);
+      }
+      break;
+    case 'bike_share_dock':
+      if (t.powered !== false) {
+        stampField(cx, cy, scaleStampRadius(5, svcRadMult), transitGrid, 42 * svcPeakMult, oid);
+        stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 10 * svcPeakMult);
+        stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, -6);
+      }
       break;
     case 'pedestrian_street': {
       const lvPlaza =
@@ -3710,6 +3773,10 @@ export function evaluateCitySystems(
   // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first (only recomputed
   // when the rail / deck topology changed).
   syncElRailRamps(ctx as ElRailRampSyncSource);
+  const aerialResult = evaluateAerialTransitNetwork(ctx);
+  let borderHsrLinksByCiv = new Map<number, number>();
+  const bikeShareMask = computeBikeShareCoverage(tiles);
+  const parkCapCountByCiv = new Map<number, number>();
   const civById = new Map<number, Civilization>();
   const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
   for (const c of ctx.civs) {
@@ -4002,10 +4069,12 @@ export function evaluateCitySystems(
             st === 'rail_bridge' ||
             st === 'train_station' ||
             st === 'grand_central' ||
+            st === 'grand_central_hall' ||
             st === 'freight_depot' ||
             st === 'cargo_seaport' ||
             st === 'transit_portal' ||
             deck?.kind === 'el_rail' ||
+            deck?.kind === 'hsr' ||
             tube?.kind === 'rail' ||
             t.hasRailCrossing) &&
           t.buildProgress >= 80
@@ -4036,6 +4105,9 @@ export function evaluateCitySystems(
 
       if (roadPassable) {
         roadLikeTiles.push(t);
+        if (oid !== null && t.sunkenHighway && t.parkCapStyle) {
+          parkCapCountByCiv.set(oid, (parkCapCountByCiv.get(oid) ?? 0) + 1);
+        }
       }
       if (roadPassable || st === 'pedestrian_street') {
         driveableTiles.push(t);
@@ -4102,6 +4174,9 @@ export function evaluateCitySystems(
         st === 'metro_station' ||
         st === 'train_station' ||
         st === 'grand_central' ||
+        st === 'grand_central_hall' ||
+        st === 'gondola_station' ||
+        st === 'funicular_station' ||
         st === 'cargo_seaport' ||
         st === 'spaceport' ||
         hasSubwayStation(t)
@@ -4114,6 +4189,10 @@ export function evaluateCitySystems(
         t.watered = true;
         stampField(x, y, 2, lvBonusGrid, 10);
         pushWaterSeed(x, y, oid, 3);
+        if (t.hasBikeLane) {
+          stampField(x, y, 2, pollGrid, -4);
+          stampField(x, y, 2, lvBonusGrid, 6);
+        }
       } else if (st === 'drawbridge' && bp >= 80) {
         t.watered = true;
         stampField(x, y, 2, lvBonusGrid, 4);
@@ -4153,7 +4232,7 @@ export function evaluateCitySystems(
           const arr = tourBusDepotsByCiv.get(oid) ?? [];
           arr.push(t);
           tourBusDepotsByCiv.set(oid, arr);
-        } else if (st === 'train_station' || st === 'grand_central') {
+        } else if (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall') {
           const arr = trainStationsByCiv.get(oid) ?? [];
           arr.push(t);
           trainStationsByCiv.set(oid, arr);
@@ -4234,6 +4313,9 @@ export function evaluateCitySystems(
           st === 'regional_airport' ||
           st === 'cruise_terminal' ||
           st === 'grand_central' ||
+          st === 'grand_central_hall' ||
+          st === 'gondola_station' ||
+          st === 'funicular_station' ||
           st === 'ferry_terminal' ||
           st === 'airdock' ||
           st === 'spaceport'
@@ -4964,6 +5046,7 @@ export function evaluateCitySystems(
                 hasSubwayStation(pt) ||
                 pt.structure === 'transit_portal' ||
                 pt.structure === 'grand_central' ||
+                pt.structure === 'grand_central_hall' ||
                 pt.tunnelTube?.kind === 'rail')
           );
         },
@@ -4984,6 +5067,7 @@ export function evaluateCitySystems(
                 hasSubwayStation(pt) ||
                 pt.structure === 'transit_portal' ||
                 pt.structure === 'grand_central' ||
+                pt.structure === 'grand_central_hall' ||
                 pt.structure === 'train_station' ||
                 isViaductStation(pt) ||
                 isRailTile(pt))
@@ -5744,6 +5828,26 @@ export function evaluateCitySystems(
     }
   }
 
+  // Sync automatic Shinkansen/TGV bullet-rail corridors onto transitLines before coverage & transfer hub passes
+  const hsrSync = computeAutoHsrLines(ctx, preservedCustomLines);
+  borderHsrLinksByCiv = hsrSync.borderHsrLinksByCiv;
+  for (const hl of hsrSync.lines) {
+    const prevHsr = prevLinesById.get(hl.id);
+    if (prevHsr) {
+      if (prevHsr.name) hl.name = prevHsr.name;
+      if (prevHsr.color) hl.color = prevHsr.color;
+      if (prevHsr.fleetUserSet && prevHsr.fleetSize) {
+        hl.fleetSize = prevHsr.fleetSize;
+        hl.fleetUserSet = true;
+      }
+      if (prevHsr.fareTier) hl.fareTier = prevHsr.fareTier;
+      if (prevHsr.tripRiders !== undefined) hl.tripRiders = prevHsr.tripRiders;
+      if (prevHsr.tripDemand !== undefined) hl.tripDemand = prevHsr.tripDemand;
+      if (prevHsr.stopBoardings) hl.stopBoardings = prevHsr.stopBoardings;
+    }
+    transitLines.push(hl);
+  }
+
   // Transit coverage (station/depot stamps) only for stations that sit on an operating line of their own mode.
   {
     const servedMetro = new Set<number>();
@@ -5755,7 +5859,7 @@ export function evaluateCitySystems(
       const target =
         line.mode === 'metro'
           ? servedMetro
-          : line.mode === 'rail' || line.mode === 'el_rail'
+          : line.mode === 'rail' || line.mode === 'el_rail' || line.mode === 'hsr'
             ? servedRail
             : servedBus;
       addServedStationCoord(target, tiles, line.from);
@@ -5787,7 +5891,7 @@ export function evaluateCitySystems(
     for (const [civId, stations] of trainStationsByCiv) {
       for (const st of stations) {
         if (!servedRail.has(st.y * MAP_SIZE + st.x)) continue;
-        const gc = st.structure === 'grand_central';
+        const gc = st.structure === 'grand_central' || st.structure === 'grand_central_hall';
         const sg = stationStampGeom(st);
         stampField(
           sg.cx,
@@ -5829,7 +5933,7 @@ export function evaluateCitySystems(
     if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
     if (line.mode === 'ferry' && !isFerryLineOperational(tiles, line, civById)) continue;
     const bit = modeBit(line.mode);
-    const isRapid = line.mode === 'metro' || line.mode === 'rail' || line.mode === 'el_rail';
+    const isRapid = line.mode === 'metro' || line.mode === 'rail' || line.mode === 'el_rail' || line.mode === 'hsr';
     const endpoints = [line.from, line.to, ...(line.stops ?? [])];
     for (const ep of endpoints) {
       if (isRapid && ep.x >= 0 && ep.x < MAP_SIZE && ep.y >= 0 && ep.y < MAP_SIZE) {
@@ -6056,7 +6160,10 @@ export function evaluateCitySystems(
                 st === 'ferry_terminal' ||
                 st === 'cargo_seaport' ||
                 st === 'train_station' ||
-                st === 'grand_central'
+                st === 'grand_central' ||
+                st === 'grand_central_hall' ||
+                st === 'gondola_station' ||
+                st === 'funicular_station'
               ) {
                 const arr = tripDestsByCiv.get(oid) ?? [];
                 arr.push({ road: roadAnchor, weight: tw, transit: t.transitCoverage ?? 0 });
@@ -6166,7 +6273,8 @@ export function evaluateCitySystems(
     const overpassMult = t.hasOverpass ? 1.42 : 1.0;
     // Capacity comes from the shared roadSpec (style + widening level + roundabout), relative to a level-1 street.
     const tierCap = (roadSpec(t).capacity / STREET_CAPACITY) * STREET_LOAD_CAP * rtBudgetMult * overpassMult;
-    const bikeModeShift = rStyle === 'bike_green' ? 0.78 : 1.0;
+    const hasBike = Boolean(t.hasBikeLane || rStyle === 'bike_green');
+    const bikeModeShift = hasBike ? (bikeShareMask[idx] === 1 ? 0.66 : 0.74) : 1.0;
     const transitMult = (owner?.ordinances?.transit_subsidy ? 0.82 : 1.0) * (owner?.ordinances?.congestion_pricing ? 0.8 : 1.0);
     const transitRelief = 1 - Math.min(0.5, (t.transitCoverage ?? 0) * 0.005);
     const subwayOverheadMult = connectedTunnel[idx] ? 0.8 : 1.0;
@@ -6353,6 +6461,9 @@ export function evaluateCitySystems(
           ts === 'airdock' ||
           ts === 'spaceport' ||
           ts === 'grand_central' ||
+          ts === 'grand_central_hall' ||
+          ts === 'gondola_station' ||
+          ts === 'funicular_station' ||
           ts === 'ferry_terminal'
         ) {
           acc.tourGateways++;
@@ -6603,6 +6714,7 @@ export function evaluateCitySystems(
     }
   }
 
+  const microSummaryByCiv = computeAllCivMicroMobilitySavings(tiles);
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
     const acc = accumMap.get(civ.id)!;
@@ -6804,6 +6916,22 @@ export function evaluateCitySystems(
       tileBonuses: ecoEval.tileBonuses,
       activeCruiseShips,
     });
+
+    const microSummary = microSummaryByCiv.get(civ.id) ?? { bikeLaneTiles: 0, bikeShareDocks: 0, emissionsSavedPct: 0 };
+    civ.hsrBorderLinks = borderHsrLinksByCiv.get(civ.id) ?? 0;
+    civ.aerialRiders = aerialResult.ridersByCiv.get(civ.id) ?? 0;
+    civ.emissionsSavedPct = microSummary.emissionsSavedPct;
+    civ.bikeLaneTiles = microSummary.bikeLaneTiles;
+    civ.bikeShareDocks = microSummary.bikeShareDocks;
+    civ.parkCapTiles = parkCapCountByCiv.get(civ.id) ?? 0;
+    if (civ.commuteStats) {
+      civ.commuteStats.hsrBorderLinks = civ.hsrBorderLinks;
+      civ.commuteStats.aerialRiders = civ.aerialRiders;
+      civ.commuteStats.emissionsSavedPct = civ.emissionsSavedPct;
+      civ.commuteStats.bikeLaneTiles = civ.bikeLaneTiles;
+      civ.commuteStats.bikeShareDocks = civ.bikeShareDocks;
+      civ.commuteStats.parkCapTiles = civ.parkCapTiles;
+    }
 
     const foodConsumedPerTick =
       safePop <= 24 ? 0 : Number(((safePop - 24) * 0.045).toFixed(2));

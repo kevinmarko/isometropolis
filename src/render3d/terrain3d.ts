@@ -90,7 +90,7 @@ function isCampusPaved(st: string): boolean {
 
 const URBAN_GROUND = new Set<string>([
   'house', 'townhouse', 'villa', 'apartment', 'market', 'tavern', 'bank', 'emporium', 'office_tower',
-  'town_hall', 'mayors_manor', 'grand_central', 'stock_exchange', 'hospital', 'school', 'university',
+  'town_hall', 'mayors_manor', 'grand_central', 'grand_central_hall', 'gondola_station', 'funicular_station', 'bike_share_dock', 'stock_exchange', 'hospital', 'school', 'university',
   'academy', 'library', 'campus_dorm', 'science_hall', 'student_union', 'lecture_hall', 'campus_chapel', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
   'parking_garage', 'opera_house', 'stadium', 'arena', 'art_museum', 'natural_history_museum', 'pedestrian_street', 'roundabout', 'shrine', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
@@ -111,7 +111,7 @@ const URBAN_GROUND = new Set<string>([
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */
 function isPavedRoadGround(t: Tile): boolean {
-  if (t.structure !== 'road' || t.isTunnel || t.tunnelTube || t.curveGeom) return false;
+  if (t.structure !== 'road' || t.isTunnel || t.tunnelTube || t.curveGeom || t.sunkenHighway) return false;
   const rs = t.roadStyle ?? 'cobble';
   return rs !== 'dirt' && rs !== 'bike_green';
 }
@@ -1789,7 +1789,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const canal0 = t.structure === 'canal' && t.elevation === 0;
       const waterLike = water || canal0;
       const elevCanal = isElevCanalOrDrawbridge(t);
-      const skipGround = waterLike || t.structure === 'canal' || elevCanal;
+      const openSunken = t.structure === 'road' && Boolean(t.sunkenHighway) && !t.parkCapStyle;
+      const skipGround = waterLike || t.structure === 'canal' || elevCanal || openSunken;
       const [h00, h10, h11, h01] = tileCornerHeights(mesh, tiles, tx, ty);
       const baseY = tileBaseY(t);
 

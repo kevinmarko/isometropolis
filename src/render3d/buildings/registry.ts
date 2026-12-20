@@ -22,6 +22,8 @@ import { AVIATION_BUILDERS, type AviationStructureType } from './aviationBuildin
 // [/feat-aviation]
 import { SEAPORT_BUILDERS, type SeaportStructureType } from './seaportBuildings.ts';
 import { CLEAN_TECH_BUILDERS, type CleanTechStructureType } from './cleanTech/index.ts';
+import { TRANSIT_ENGINEERING_BUILDERS, type TransitEngineeringStructureType } from './transitEngineering.ts';
+import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from './grandCentralHall.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -120,6 +122,8 @@ export type M2BuildingStructureType =
   | TourismTransportStructureType
   | AviationStructureType // [feat-aviation]
   | SeaportStructureType
+  | TransitEngineeringStructureType
+  | GrandCentralHallStructureType
   | CleanTechStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
@@ -137,6 +141,8 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...TOURISM_TRANSPORT_BUILDERS,
   ...AVIATION_BUILDERS, // [feat-aviation]
   ...SEAPORT_BUILDERS,
+  ...TRANSIT_ENGINEERING_BUILDERS,
+  ...GRAND_CENTRAL_HALL_BUILDERS,
 };
 
 /**
@@ -852,6 +858,11 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   // Specialized Industry & Supply Chains (buildings/businesses.ts)
   steel_mill: 'building',
   semiconductor_fab: 'building',
+  // Transit & Engineering Expansion
+  gondola_station: 'building',
+  funicular_station: 'building',
+  grand_central_hall: 'building',
+  bike_share_dock: 'building',
 };
 
 export function assertStructureCoverage(): {
