@@ -76,6 +76,11 @@ export class TerrainMeshCache {
    */
   public geoVersion = 0;
   /**
+   * What the last `rebuildIfNeeded` call scanned: nothing (already up to date), only the dirty tiles, or every tile of
+   * the map. A diagnostic for tests: a road commit should never need the whole-map scan (r2RoadLatency).
+   */
+  public lastScan: 'none' | 'dirty-tiles' | 'whole-map' = 'none';
+  /**
    * Per 16x16 block: the `geoVersion` at which a height-field edit last reached the block (the edit's own block
    * plus every block within its influence radius). Caches of derived heights compare their stored stamp with the
    * block's, so an edit only invalidates its neighbourhood instead of the whole map. See `markGeoDirty`.
@@ -240,7 +245,10 @@ export class TerrainMeshCache {
     fullDirtyVersion?: number,
     dirtySeqBase?: number
   ): void {
-    if (this.builtVersion === dirtyVersion && this.builtVersion >= 0) return;
+    if (this.builtVersion === dirtyVersion && this.builtVersion >= 0) {
+      this.lastScan = 'none';
+      return;
+    }
     const isInitial = this.builtVersion < 0;
     this.builtVersion = dirtyVersion;
 
@@ -281,6 +289,7 @@ export class TerrainMeshCache {
       maxY: -1,
     };
 
+    this.lastScan = scanStart >= 0 && dirtyCoords ? 'dirty-tiles' : 'whole-map';
     if (scanStart >= 0 && dirtyCoords) {
       const coords: ReadonlyArray<number> = dirtyCoords;
       for (let i = scanStart; i < coords.length; i++) {
