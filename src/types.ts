@@ -795,6 +795,16 @@ export interface MapGenOptions {
   climate?: WorldClimate;
 }
 
+/**
+ * [feat-terrain-combat] How the land changes one hit: the attacker's damage multiplier, the defender's damage-taken
+ * multiplier and extra attack range in tiles. All neutral is { attackMult: 1, damageTakenMult: 1, rangeBonus: 0 }.
+ */
+export interface TerrainCombatMods {
+  attackMult: number;
+  damageTakenMult: number;
+  rangeBonus: number;
+}
+
 export interface Coord {
   x: number;
   y: number;
