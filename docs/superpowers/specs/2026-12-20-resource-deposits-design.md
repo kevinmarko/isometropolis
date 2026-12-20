@@ -103,7 +103,10 @@ manage, not just numbers that rise.
 route is the Mill / Mine decree (`civ_industry`, engine.ts ~5753), which builds a mine on a hill, scorched rock, or a
 stone or gold-ore node, and builds a Lumber Mill everywhere else. Zone growth for AI civs uses the same rule
 (civAi.ts ~1039, ~3166). So "restrict all mines to deposits" is only a real change if the rule gets stricter.
-**Open, waiting on the user (see "Open question"):** whether a bare hill or scorched rock still counts.
+**Decided by the user: option (b), real deposits only.** A Stone & Ore Mine needs an actual stone or gold-ore node under
+it. A bare hill or scorched rock no longer counts. This changes the Mill / Mine decree (`civ_industry`, engine.ts ~5753),
+the AI's zone growth (civAi.ts ~1039) and the AI's site checks (civAi.ts ~3166-3178, ~6045-6069). Where there is no
+node the decree still builds a Lumber Mill, so the player is never stuck. Existing mines are grandfathered.
 - **Coal Mine:** needs a coal seam under its footprint. This is new, and certain.
 - **Coal seams are protected from the Mill / Mine decree.** On a coal seam the decree refuses with a message pointing to
   the Coal Mine decree. Otherwise a hill seam would be built over by a Stone & Ore Mine, which erases it.
@@ -177,15 +180,12 @@ and derrick. Whether oil gets its own stockpile is decided in the addendum.
 - **Game:** hunters take the existing deer; a spawner regrows herds with a stable cap per area. The deer today are placed
   once at map creation and never respawn.
 
-## Open question (the user's call)
-"Restrict all mines to deposits" was decided on the belief that the player could place a mine anywhere. The check above
-shows the Mill / Mine decree already limits mines to hills, scorched rock and stone or gold-ore nodes. Two readings:
-- **(a) Keep today's rule** for the Stone & Ore Mine (a bare hill still counts). No change for stone mines; only the new
-  Coal Mine needs a seam.
-- **(b) Real deposits only:** a stone mine needs an actual stone or gold-ore node; a bare hill or scorched rock no longer
-  counts. This changes the decree, AI zone growth and the AI's site picks. Existing mines are grandfathered, and the
-  Lumber Mill fallback stays. Recommended, because it matches "mining depends on real deposits"; the cost is that an AI
-  whose territory has no nodes builds fewer mines.
+## Decision on mine placement (settled)
+"Restrict all mines to deposits" was first decided on the belief that the player could place a mine anywhere. The Mill /
+Mine decree already limited mines to hills, scorched rock and stone or gold-ore nodes, so the user was asked again and
+chose **(b), real deposits only** (a bare hill no longer counts). Cost the builder must handle: an AI whose territory has
+no nodes builds fewer mines, and older maps have fewer nodes on bare hills than on deposit tiles; add a test that every
+preset still gives each capital a reachable stone or gold node, and keep the guaranteed capital-adjacent deposits.
 
 ## Out of scope here
 Removing the floating leaves and petals is a separate change (PR 171).
