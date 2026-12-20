@@ -60,6 +60,7 @@ import {
 import {
   CitySystemsReport,
   cleanupRedundantRoadBlobs,
+  ROAD_LINK_MAX_REACH,
   connectSiteToRoadNetwork,
   createDefaultOrdinances,
   evaluateCitySystems,
@@ -7172,7 +7173,9 @@ function placeLeisurePiece(ctx: WorldContext, civ: Civilization, site: AiLeisure
   const origin = ctx.tiles[site.y][site.x];
   placeAiStructure(ctx, civ, origin, kind, { rot: site.rot, link: false });
   if (!AI_LEISURE_ROAD_LINKED.has(kind)) return;
-  const r = AI_LEISURE_CFG.searchRadius + 2;
+  // Guard every waterfall and setpiece the link road could reach: it may run to the capital, up to
+  // ROAD_LINK_MAX_REACH tiles out, so a box sized only by the site search would leave the far end unguarded.
+  const r = Math.max(AI_LEISURE_CFG.searchRadius + 2, ROAD_LINK_MAX_REACH);
   const guarded: Tile[] = [];
   const guard = (t: Tile | undefined): void => {
     if (t && t.structure === 'none' && !guarded.includes(t)) guarded.push(t);

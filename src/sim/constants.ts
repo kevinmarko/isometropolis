@@ -2283,7 +2283,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 3,
-    summary: '2×1 visitor lodge (Age II+). Start a Nature Reserve beside a waterfall, reef or canyon, then snap boardwalks, enclosures and an aquarium onto it.',
+    summary: '2×1 visitor lodge (Age II+). Start a Nature Reserve beside a waterfall, reef, canyon or geothermal vents, then snap boardwalks, enclosures and an aquarium onto it.',
   },
   nature_boardwalk: {
     type: 'nature_boardwalk',
@@ -7134,7 +7134,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: 'Age II+ 2×1 Reserve Lodge: the visitor hub of a Nature Reserve. Build it beside a waterfall, reef or canyon, then snap boardwalks and enclosures onto it.',
+    description: 'Age II+ 2×1 Reserve Lodge: the visitor hub of a Nature Reserve. Build it beside a waterfall, reef, canyon or geothermal vents, then snap boardwalks and enclosures onto it.',
   },
   civ_nature_boardwalk: {
     id: 'civ_nature_boardwalk',

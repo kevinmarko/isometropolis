@@ -68,7 +68,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/realWorldBuildings.test.ts', // ~90 s, 871 tests: every real-world landmark at three lot sizes, lit and dark
   'src/__tests__/catalog700.test.ts', // ~35 s: all 700 catalog designs, strict shared-face check at 1x1, 2x2 and 3x3
   'src/__tests__/nycSubwayBridgesStyles.test.ts', // ~30 s (2026-12-20; was over 420 s before its per-vertex expect() calls became plain loops): all 578 world-style buildings through the 3D builders
-  'src/__tests__/commercialIndustrialAndVariety.test.ts', // ~15 s: commercial and industrial look reachability sweep
+  'src/__tests__/commercialIndustrialAndVariety.test.ts', // ~4 s alone, up to ~15 s on a busy machine (2026-12-20, after its per-vertex expect() calls became plain loops): commercial and industrial look reachability sweep
   'src/__tests__/waterAndCivicVariety.test.ts', // ~11 s: civic look sweep
   'src/__tests__/sc3kZoningAndVariety.test.ts', // ~45-55 s on CI: meshes all 16 SC3K archetypes and checks z-fighting
   'src/__tests__/spatialSupplyChainOracle.test.ts', // ~40 s: showcase + organic sims checked call-by-call vs an oracle

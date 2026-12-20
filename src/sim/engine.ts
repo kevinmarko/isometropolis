@@ -344,7 +344,7 @@ import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from '
 import { AIRPORT_OVERLAP_REASON, airportPieceOverlap } from './aviation.ts'; // [review-fix]
 import { SEAPORT_OVERLAP_REASON, seaportPieceOverlap } from './seaport.ts';
 // [feat-living-waterfronts]
-import { reservePlacementVeto, reserveRelaxesTerrain } from './natureReserve.ts';
+import { reefClimateOf, reservePlacementVeto, reserveRelaxesTerrain } from './natureReserve.ts';
 import { paintBeach, waterfrontPlacementVeto } from './waterfront.ts';
 // [/feat-living-waterfronts]
 import {
@@ -360,6 +360,7 @@ import { type BudgetProjection, computeBudgetProjection, stepBudgetTick } from '
 import { issueMegaprojectBond } from './finance.ts';
 import type { MegaprojectBondProjectId, ServiceFundingId } from '../types.ts';
 // [/feat-budget-emergency]
+import { applySpectacleRefunds, pendingSpectacleRefunds } from './spectacles.ts';
 import { HOLIDAY_MIN_GAP_TICKS, resetEventsRuntime, stepEventsRealtime, stepEventsTick, triggerCityCelebration } from './events.ts';
 import { stepHappinessTick } from './happiness.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
@@ -7001,13 +7002,15 @@ export class WorldState implements WorldContext {
    */
   private placementVeto(st: StructureType, x: number, y: number, w = 1, h = 1): string | null {
     return (
-      reservePlacementVeto(st, x, y, this.tiles, w, h) ?? waterfrontPlacementVeto(st, x, y, this.tiles, w, h)
+      // The climate is passed in, so reefs count from the first click (before any city pass has recorded it).
+      reservePlacementVeto(st, x, y, this.tiles, w, h, reefClimateOf(this.climate, this.mapPreset)) ??
+      waterfrontPlacementVeto(st, x, y, this.tiles, w, h)
     );
   }
 
   /** A dome / tower that may use the relaxed (sloping, tree-keeping) footprint rule: a setpiece is near the site. */
   private canRelaxFootprint(st: StructureType, ox: number, oy: number): boolean {
-    return (st === 'botanical_dome' || st === 'observation_tower') && reserveRelaxesTerrain(st, ox, oy, this.tiles);
+    return (st === 'botanical_dome' || st === 'observation_tower') && reserveRelaxesTerrain(st, ox, oy, this.tiles, reefClimateOf(this.climate, this.mapPreset));
   }
 
   /**
@@ -11991,6 +11994,8 @@ export class WorldState implements WorldContext {
         capital: c.capital ? { ...c.capital } : null,
         cities: Array.isArray(c.cities) ? c.cities.map((ct) => ({ ...ct })) : c.capital ? [{ ...c.capital }] : [],
         rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
+        lastRegattaPaceYear:
+          typeof c.lastRegattaPaceYear === 'number' && Number.isFinite(c.lastRegattaPaceYear) ? c.lastRegattaPaceYear : undefined,
         educationLevel: typeof c.educationLevel === 'number' ? c.educationLevel : 25,
         health: typeof c.health === 'number' ? c.health : 80,
         residents: typeof c.residents === 'number' ? c.residents : c.population,
@@ -12614,6 +12619,9 @@ export class WorldState implements WorldContext {
       resolvedDilemmaIds: this.resolvedDilemmaIds,
       // Rival-news bookkeeping (what was already announced). Plain JSON; older saves lack it and start fresh.
       rivalNews: this.rivalNews,
+      // Paid spectacles still under way: events are not saved, so `deserialize` gives their gold back. Only the browser
+      // save carries this, not `toSnapshot`: undo/redo restore snapshots too and must not pay a refund each time.
+      spectacleRefunds: pendingSpectacleRefunds(this),
       // Service capacity: saves carrying the marker are on the capacity rules (or mid phase-in, from that tick).
       serviceCapacityRules: 1,
       serviceCapacityPhaseInStartTick: this.serviceCapacityPhaseInStartTick,
@@ -13068,6 +13076,8 @@ export class WorldState implements WorldContext {
     } else {
       world.addChronicle(`Restored "${world.worldName}" (Year ${world.paceYear}).`, 'good');
     }
+    // Last, so the refund lines follow the "Restored" line instead of being cleared with the old chronicle.
+    applySpectacleRefunds(world, snap.spectacleRefunds);
     return world;
   }
 }
