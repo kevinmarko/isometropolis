@@ -2964,7 +2964,22 @@ void main() {
     // every composer rebuild, so `__isoAaForce` set in the console applies with the next setQuality3D(). The low tier
     // has no composer, so the composerAa A/B flag cannot switch the canvas' MSAA off. (`capabilities` is missing on
     // the headless stand-in renderers of the tests.)
-    const maxSamples = this.renderer.capabilities?.maxSamples ?? 0;
+    // The scene pass draws into an RGBA16F multisampled renderbuffer, so ask the driver how many samples it really
+    // offers for that format (MAX_SAMPLES alone says nothing about half-float): a driver that cannot do it falls back
+    // to SMAA instead of drawing a black frame. Stand-in renderers without a GL context keep MAX_SAMPLES.
+    let maxSamples = this.renderer.capabilities?.maxSamples ?? 0;
+    try {
+      const gl = this.renderer.getContext?.() as WebGL2RenderingContext | undefined;
+      const fmt = gl && typeof gl.getInternalformatParameter === 'function'
+        ? gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)
+        : null;
+      if (fmt) {
+        const offered = Array.from(fmt as ArrayLike<number>);
+        maxSamples = Math.min(maxSamples, offered.length > 0 ? Math.max(...offered) : 0);
+      }
+    } catch {
+      /* keep MAX_SAMPLES */
+    }
     let aaMode: AaMode =
       perfOn('composerAa') || this.quality === 'low'
         ? composerAaMode(this.quality, maxSamples, (globalThis as { __isoAaForce?: unknown }).__isoAaForce)

@@ -41,6 +41,8 @@ interface WaterTile {
 
 /** World units each merged far open-water rectangle overlaps its neighbours (~0.25 px at zoom 0.75). */
 const FAR_RECT_OVERLAP = 0.01;
+/** World units a 1x1 or 2x2 near water tile grows past its edge so no sky shows between it and a finer neighbour. */
+export const NEAR_WATER_SEAM_OVERLAP = 0.006;
 
 export function buildWaterChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1 } = ctx;
@@ -57,9 +59,15 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
   };
   const emitGrid = (b: GeoBatch, tx: number, ty: number, sub: number, depAt: (i: number, j: number) => number): void => {
     const step = 1 / sub;
+    // A tile subdivided 1x1 or 2x2 meets finer neighbours (depth picks 1, 2 or 4): its long edge passes the vertices the
+    // finer tile puts on that edge (a T-junction), and rasterising the two leaves sub-pixel gaps that let the sky show
+    // through as thin white dashes once the image is multisampled. Growing the coarse tile's outer edge by a hair of
+    // coplanar overlap into the neighbouring water closes them (same trick as the far merged rectangles).
+    const grow = sub < 4 ? NEAR_WATER_SEAM_OVERLAP : 0;
     for (let sz = 0; sz < sub; sz++) {
       for (let sx = 0; sx < sub; sx++) {
-        const ax = tx + sx * step, az = ty + sz * step, bx = ax + step, bz = az + step;
+        const ax = tx + sx * step - (sx === 0 ? grow : 0), az = ty + sz * step - (sz === 0 ? grow : 0);
+        const bx = tx + (sx + 1) * step + (sx === sub - 1 ? grow : 0), bz = ty + (sz + 1) * step + (sz === sub - 1 ? grow : 0);
         const da = depAt(sx, sz), db = depAt(sx + 1, sz), dc = depAt(sx + 1, sz + 1), dd = depAt(sx, sz + 1);
         push(b, ax, az, da); push(b, ax, bz, dd); push(b, bx, bz, dc);
         push(b, ax, az, da); push(b, bx, bz, dc); push(b, bx, az, db);

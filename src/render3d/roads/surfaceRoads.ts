@@ -138,9 +138,9 @@ export function sidewalkTone(tx: number, ty: number, cobble = false): RGB {
 // markings and overlays are emitted outside the tinted range and stay crisp.
 //
 // Type safety: even the worst case (a street at -4.7 % value inside a junction stain) stays clearly lighter than the
-// best avenue (+4.7 %), so a road never reads as another type, and every tinted value stays inside the road detector of
-// the weather shader (materials3d.ts WX_SURFACE: luma < 0.17, saturation < 0.22), so snow ploughing and wet sheen
-// are unchanged.
+// best avenue (+4.7 %), so a road never reads as another type. The weather shader finds roads by colour
+// (materials3d.ts WX_SURFACE), so the wear gives winter snow and wet sheen on carriageways the same soft patchiness
+// (a few percent of road mask); it does not leave the road detector.
 // ---------------------------------------------------------------------------
 
 /** Broad value swing of +-3.5 %, wavelength ~3.6 tiles. */

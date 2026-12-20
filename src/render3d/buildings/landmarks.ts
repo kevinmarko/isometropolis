@@ -130,12 +130,12 @@ function moveTailToEmissive(src: GeoBatch, from: number, dst: GeoBatch, e: numbe
 /**
  * Facade wash: everything `draw` adds to the batch it is handed lights up as a faint steady glow `e`
  * (`FLOOD_WASH_E` for walls, `FLOOD_CROWN_E` for towers and domes) on a powered, undamaged lot, and stays plain solid
- * (or plain metal) on a dark, abandoned, damaged, burning or battle-scorched one (or with `__perfAB.floodWash` off), so
+ * on a dark, abandoned, damaged, burning or battle-scorched one (or with `__perfAB.floodWash` off), so
  * those lots come out exactly as they did before. (The battle soot tint skips glowing vertices, so a lot with any soot
  * keeps its walls solid and sooty rather than showing clean washed pieces.)
  *
  * Wrap primitive calls (`f.box`, `f.rbox`, `f.cyl`, `f.hip`, `f.dome`, `f.ellipsoid`, a tube helper) and pass `bat`
- * instead of `f.b.s`. The pieces are drawn into `from` (the solid batch, or `f.b.m` for bronze statues) first, so the
+ * instead of `f.b.s`. The pieces are drawn into `from` (the solid batch) first, so the
  * city colour grade and the lot's own LOD scope act on them exactly as before, and only then moved (same vertices,
  * same colours, same normals) into the emissive batch (or its near / far LOD child) with the glow tag. That keeps the
  * triangle count, the day colours and the draw calls unchanged. Anything `draw` writes to another batch (glass, its own
@@ -145,6 +145,9 @@ function moveTailToEmissive(src: GeoBatch, from: number, dst: GeoBatch, e: numbe
 export function floodWash(lot: Lot, e: number, draw: (bat: GeoBatch) => void, from: GeoBatch = lot.f.b.s): void {
   if (
     !(lot.lit > 0) || lot.abandoned || lot.damaged || lot.scorched || !perfOn('floodWash') ||
+    // Bronze and gold statues live in the metal batch (roughness 0.4, metalness 0.6, sky reflection). The emissive
+    // batch is a matte material, so washing them would flatten their metal look by day on powered lots only.
+    from === lot.f.b.m ||
     footprintDamageBucket(lot.tiles, lot.t, lot.w, lot.h) > 0
   ) {
     draw(from);
