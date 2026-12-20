@@ -133,7 +133,21 @@ export function createRuinLotCache(refreshEveryTicks = 10): {
         cachedCiv === civId &&
         tick >= cachedTick &&
         tick - cachedTick < refreshEveryTicks;
-      if (fresh && lots) return lots;
+      if (fresh && lots) {
+        // Re-check the cached tiles every call: a lot the player cleared must leave the list now, not at the next scan.
+        let changed = false;
+        const kept: Coord[][] = [];
+        for (const lot of lots) {
+          const live = lot.filter((c) => {
+            const t = tiles[c.y]?.[c.x];
+            return !!t && isCollapsedRuin(t) && t.zone === 'none' && t.ownerCivId === civId;
+          });
+          if (live.length !== lot.length) changed = true;
+          if (live.length > 0) kept.push(live);
+        }
+        if (changed) lots = kept;
+        return lots;
+      }
       lots = findRuinLots(tiles, civId, from);
       cachedTiles = tiles;
       cachedCiv = civId;
@@ -187,7 +201,7 @@ export function buildProblemGroups(i: {
     groups.rebuild.push({
       id: `rebuild-${nearest.x}-${nearest.y}`,
       severity: 'rebuild',
-      title: `Burned lot near (${nearest.x}, ${nearest.y})`,
+      title: `Ruined lot near (${nearest.x}, ${nearest.y})`,
       cause: REBUILD_CAUSE,
       fixLabel: 'Clear ruins',
       costText: formatToolCost(TOOL_DEFS[toolId], i.infiniteMana),

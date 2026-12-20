@@ -1581,6 +1581,16 @@ function togglePhotoMode(force?: boolean): void {
   }
   if (renderer3d) renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
   document.body.classList.toggle('photo-mode', photoMode);
+  if (photoMode) {
+    // An open top menu (View, City, World) would otherwise sit over the clean shot and come back afterwards.
+    document.querySelectorAll<HTMLElement>('.top-menu[popover]').forEach((m) => {
+      try {
+        (m as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+      } catch {
+        // Already closed.
+      }
+    });
+  }
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.hidden = !photoMode;
   const btn = document.getElementById('btn-photo-mode');
@@ -3375,7 +3385,7 @@ document.getElementById('doctrine-toolbar')!.addEventListener('click', (e) => {
 });
 
 // The dock's long stat sections start closed; remember which ones the player opens (per browser, best effort).
-for (const id of ['census-details', 'standings-details', 'regional-details']) {
+for (const id of ['census-details', 'standings-details', 'regional-details', 'city-details']) {
   const el = document.getElementById(id) as HTMLDetailsElement | null;
   if (!el) continue;
   const key = `isometropolis.dock.${id}`;
@@ -4997,7 +5007,7 @@ const ux = new UxHud({
   onRevealAnchor: (el) => {
     const pane = el.closest('[role="tabpanel"]');
     const tab = pane?.id.startsWith('dock-pane-') ? pane.id.slice('dock-pane-'.length) : null;
-    if (isDockTab(tab)) dockTabs?.select(tab);
+    if (isDockTab(tab)) dockTabs?.select(tab, { persist: false });
   },
   onLotDesign: (action, x, y) => hud.onLotDesign?.(action, x, y),
 });

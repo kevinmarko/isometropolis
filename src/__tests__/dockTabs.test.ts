@@ -247,4 +247,16 @@ describe('mountDockTabs', () => {
     expect(tabs?.current()).toBe('layers');
     expectSelected(dock, 'layers');
   });
+
+  it('select with persist:false switches the tab without remembering it', () => {
+    const dock = fakeDock();
+    const storage = memoryStorage();
+    const tabs = mountDockTabs(dock.root, storage);
+    tabs?.select('layers', { persist: false });
+    expectSelected(dock, 'layers');
+    expect(tabs?.current()).toBe('layers');
+    expect(storage.setItem).not.toHaveBeenCalled();
+    tabs?.select('inspect');
+    expect(storage.setItem).toHaveBeenCalledWith(DOCK_TAB_STORAGE_KEY, 'inspect');
+  });
 });

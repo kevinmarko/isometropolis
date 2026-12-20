@@ -84,7 +84,7 @@ export function renderLayerFixHtml(entry: ProblemEntry | undefined): string {
 /** Show: fly there and outline the spot, never pick a tool, so it carries no `data-suggest-tool`. */
 function showButtonHtml(e: ProblemEntry, spot: Coord): string {
   const title = `Jump to (${spot.x}, ${spot.y}) and outline the spot`;
-  return `<button type="button" class="mini-btn problem-show-btn" data-advisor-mode="show"${spotAttrs(e, spot)} title="${esc(title)}">${ICONS.pin} Show</button>`;
+  return `<button type="button" class="mini-btn problem-show-btn" data-advisor-mode="show"${spotAttrs(e, spot)} title="${esc(title)}" aria-label="${esc(`Show: ${e.title}`)}">${ICONS.pin} Show</button>`;
 }
 
 function rowHtml(e: ProblemEntry, openWhyIds: ReadonlySet<string>): string {

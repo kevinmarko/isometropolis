@@ -119,4 +119,15 @@ describe('right dock layout', () => {
     expect(count(styleCss, 'var(--dock-w)')).toBeGreaterThanOrEqual(2);
     expect(panelCss).toMatch(/--dock-w:\s*340px/);
   });
+
+  it('keeps the tab bar pinned at the top of the scrolling dock, and nothing scrolls the dock on its own', async () => {
+    const rule = /\.right-dock \.dock-tabs\s*\{([^}]*)\}/.exec(panelCss)?.[1] ?? '';
+    expect(rule).toMatch(/position:\s*sticky/);
+    expect(rule).toMatch(/top:\s*0/);
+    expect(rule).toMatch(/z-index:\s*\d+/);
+    expect(rule).toMatch(/background:\s*#/);
+    const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
+    const hudTs = fsMod.readFileSync(`${REPO_ROOT}src/ui/hud.ts`, 'utf8');
+    expect(hudTs).not.toContain('scrollInspectorIntoView');
+  });
 });

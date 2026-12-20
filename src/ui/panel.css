@@ -52,7 +52,7 @@
   white-space: nowrap;
 }
 
-.icon-btn {
+.right-dock .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -144,13 +144,16 @@
 }
 
 /* ---- tabs */
-.dock-tabs {
+.right-dock .dock-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
   padding: 2px;
   border-radius: var(--pn-radius);
-  background: rgba(11, 18, 34, 0.78);
+  background: #0b1222;
   border: 1px solid var(--border-subtle);
 }
 
@@ -235,7 +238,7 @@
   margin-top: 0;
 }
 
-.problem-row {
+.right-dock .problem-row {
   align-items: flex-start;
   border-left-width: 3px;
 }
@@ -317,7 +320,7 @@
 }
 
 /* ---- City details */
-.city-details > summary {
+#city-details > summary {
   color: var(--pn-gold-text);
 }
 

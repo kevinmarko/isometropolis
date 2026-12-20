@@ -130,6 +130,7 @@ export class UxHud {
   private tourMenus: TourMenuLike[] = [];
   private readonly toggleBtns = new Map<UxOverlayId, HTMLButtonElement>();
   private lensEl: HTMLElement | null = null;
+  private lensSlotEl: HTMLElement | null = null;
   /** True while World Overlays is on its Traffic view (the heatmap is shown, so the trip chips are too). */
   private trafficShown = false;
   private diagBody: HTMLElement | null = null;
@@ -239,6 +240,7 @@ export class UxHud {
     else if (ovCard) ovCard.insertAdjacentElement('afterend', diag);
     else extras.insertAdjacentElement('afterend', diag);
     this.lensEl = diag.querySelector('#ux-traffic-lens');
+    this.lensSlotEl = lensSlot;
     this.diagBody = diag.querySelector('#ux-traffic-diag-body');
     this.diagDetails = diag.querySelector('details');
     this.diagDetails!.addEventListener('toggle', () => {
@@ -357,6 +359,9 @@ export class UxHud {
     if (this.lensEl) {
       const hide = !(this.flags.traffic || this.trafficShown);
       if (this.lensEl.hidden !== hide) this.lensEl.hidden = hide;
+      // The Layers tab's slot is hidden unless the Traffic layer is picked; the tour (and Traffic Diagnosis) can turn
+      // the heatmap on without that, so the slot follows the heatmap flag too.
+      if (this.lensSlotEl && this.lensSlotEl.hidden !== hide) this.lensSlotEl.hidden = hide;
     }
     if (!this.diagBody || !this.diagDetails?.open || !this.deps.getTrafficDiagnosis) return;
     if (nowMs - this.lastDiagMs < 1000) return;

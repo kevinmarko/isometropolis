@@ -34,7 +34,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     body: 'Select the Inspect tool and click any building to see its details, with a 3D outline on the lot.',
     focus: { x: 120, y: 120, zoom: 1.4 },
     rot: 0,
-    anchor: '#tool-palette, .tool-palette, [data-tool="inspect"]',
+    anchor: '#rail-btn-inspect',
   },
   {
     id: 'life',

@@ -200,6 +200,22 @@ describe('problems model: ruin lots', () => {
     expect(other).toEqual([]);
   });
 
+  it('ruin cache drops a ruin the player cleared without waiting for the next scan', () => {
+    const g = grid(12);
+    ruin(g, 1, 1);
+    ruin(g, 2, 1);
+    ruin(g, 8, 8);
+    const cache = createRuinLotCache();
+    const from = { x: 0, y: 0 };
+    expect(cache.get(g, 1, from, 5)).toHaveLength(2);
+    // Same tick (a paused game): clearing one tile of a lot shrinks it, clearing the other lot's only tile removes it.
+    Object.assign(g[1][2], { structure: 'none', ruinKind: undefined });
+    Object.assign(g[8][8], { structure: 'none', ruinKind: undefined });
+    const after = cache.get(g, 1, from, 5);
+    expect(after).toEqual([[{ x: 1, y: 1 }]]);
+    expect(cache.get(g, 1, from, 5)).toBe(after);
+  });
+
   it('ruin cache honours its own window length', () => {
     const g = grid(8);
     const cache = createRuinLotCache(3);
@@ -234,7 +250,7 @@ describe('problems model: rebuild rows', () => {
     expect(e.smartFixAt).toEqual({ x: 3, y: 3 });
     expect(e.toolId).toBe('civ_fire');
     expect(e.title).toContain('(3, 3)');
-    expect(e.title).toBe('Burned lot near (3, 3)');
+    expect(e.title).toBe('Ruined lot near (3, 3)');
     expect(e.cause).toBe('Rubble on land that is not zoned never clears on its own. Clear it, then build again.');
     expect(e.fixLabel).toBe('Clear ruins');
     expect(g.isEmpty).toBe(false);

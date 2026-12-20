@@ -59,7 +59,7 @@ const NAV_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'Home'
 export function mountDockTabs(
   root: ParentNode | null,
   storage: Pick<Storage, 'getItem' | 'setItem'> | null,
-): { select(tab: DockTab): void; current(): DockTab } | null {
+): { select(tab: DockTab, opts?: { persist?: boolean }): void; current(): DockTab } | null {
   if (!root) return null;
   const tablist = root.querySelector?.('[role="tablist"]');
   if (!tablist) return null;
@@ -87,8 +87,9 @@ export function mountDockTabs(
     }
   };
 
-  const select = (tab: DockTab, focus = false): void => {
+  const select = (tab: DockTab, focus = false, persist = true): void => {
     show(tab, focus);
+    if (!persist) return;
     try {
       storage?.setItem(DOCK_TAB_STORAGE_KEY, tab);
     } catch {
@@ -107,5 +108,5 @@ export function mountDockTabs(
   }
 
   show(current, false);
-  return { select: (tab) => select(tab), current: () => current };
+  return { select: (tab, opts) => select(tab, false, opts?.persist !== false), current: () => current };
 }

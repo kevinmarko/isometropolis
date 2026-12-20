@@ -195,6 +195,15 @@ describe('renderProblemsBadge', () => {
   });
 });
 
+describe('Show buttons', () => {
+  it('say which problem they show to a screen reader, escaped', () => {
+    const row = entry('pump', 'urgent', { title: 'Pump <b>"x"', focus: { x: 5, y: 6 } });
+    const html = renderProblemsHtml(groups({ urgent: [row] }), new Set());
+    const show = buttonTag(html, 'problem-show-btn');
+    expect(show).toContain('aria-label="Show: Pump &lt;b&gt;&quot;x&quot;"');
+  });
+});
+
 describe('renderPinsHtml', () => {
   it('pins', () => {
     const html = renderPinsHtml([entry('pump', 'urgent', { focus: { x: 64, y: 128 }, problem: 'water' })], 256);

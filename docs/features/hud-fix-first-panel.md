@@ -25,8 +25,9 @@ text above it). Plan: `docs/superpowers/plans/2026-12-20-hud-fix-first-panel.md`
   - The model is `src/ui/problemsModel.ts` `buildProblemGroups`, the HTML comes from `src/ui/problemsView.ts`, and
     `src/ui/problemsPanel.ts` writes it to the DOM.
   - The `thriving` filler ("All City Desires Met!") is never shown or counted.
-- The tab badge counts Fix now plus Soon only. It is red while there is anything to fix and green at zero. With nothing
-  to fix the tab reads "Nothing urgent. Your city has no open problems."
+- The tab badge counts Fix now plus Soon only. It is red while there is anything to fix and green at zero. The line
+  "Nothing urgent. Your city has no open problems." shows only when every group is empty: Fix now, Soon, Ways to grow
+  and Rebuild. With only growth ideas or ruins listed, the badge is green but that line stays hidden.
 - Each row shows its cost and up to two buttons:
   - **Show** flies the camera to the spot and outlines it, and never arms a tool. The outline is tied to whichever
     tool is already active, so it stays until the player picks another tool or 45 s pass (`SMART_FIX_MARK_MS` in
@@ -41,12 +42,14 @@ text above it). Plan: `docs/superpowers/plans/2026-12-20-hud-fix-first-panel.md`
 - **Rebuild** rows:
   - A lot is a 4-connected cluster of collapsed ruins on unzoned tiles (`zone === 'none'`), one row per lot, nearest
     first (`findRuinLots`).
-  - The scan is cached and refreshed every 10 ticks, not every frame (`createRuinLotCache`).
+  - The scan is cached and refreshed every 10 ticks, not every frame (`createRuinLotCache`). Each refresh of the list
+    re-checks the cached tiles, so a lot the player just cleared leaves the list at once, even while paused.
   - Their Fix runs Smart Fix on the lot's nearest tile, which offers Clear Ruins.
 - A **Why** toggle opens each row's explanation. An open explanation survives the per-tick refresh.
 - The list does not rewrite itself while the pointer or keyboard focus is inside it.
-- Minimap pins use the same Show behaviour. One click handler (`src/ui/smartToolClick.ts`, `main.ts`
-  `onAdvisorClick`) serves rows, pins, the Layers fix button and the Inspect strip.
+- Minimap pins use the same Show behaviour. `src/ui/smartToolClick.ts` reads
+  a clicked button's `data-advisor-*` attributes into one request, and `main.ts` `onAdvisorClick` runs it. The same pair
+  serves rows, pins, the Layers fix button and the Inspect strip.
 
 ### Layers tab
 
@@ -92,7 +95,7 @@ text above it). Plan: `docs/superpowers/plans/2026-12-20-hud-fix-first-panel.md`
   visible. All three menus open at the same spot under the right end of the bar, 8 px from the window edge.
 - Rates of 100 or more show whole numbers (`+1009/t`). Smaller rates keep one decimal (`-31.0/t`)
   (`src/ui/rateText.ts`).
-- Photo mode still hides the bar, and hides any open menu too.
+- Photo mode still hides the bar, and hides any open menu too. Leaving Photo mode does not bring a menu back.
 - The tour's Follow and Time of day steps point at controls inside the View menu. The tour opens that menu for those
   steps and closes it afterwards, but leaves alone a menu the player had already opened (`src/ui/tourMenus.ts`
   `syncTourMenus`, called from `uxTooling.ts`).

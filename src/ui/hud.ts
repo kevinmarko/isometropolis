@@ -390,8 +390,6 @@ export class HudView {
   private lastHudState: WorldState | null = null;
   private inspectCardEl: HTMLElement | null = null;
   private inspectCardObserver: MutationObserver | null = null;
-  private cardNoteKey = '';
-  private cardNoteSeenAt = 0;
   private tickerBtn = document.getElementById('ticker-msg-btn') as HTMLButtonElement;
   private tickerTrack = document.getElementById('ticker-track');
   private tickerPauseBtn = document.getElementById('ticker-pause') as HTMLButtonElement | null;
@@ -3262,11 +3260,6 @@ export class HudView {
       return;
     }
     const sig = notes.map((n) => n.text).join('|');
-    const key = notes[0].key;
-    const now = Date.now();
-    const fresh = key !== this.cardNoteKey || now - this.cardNoteSeenAt > 4000;
-    this.cardNoteKey = key;
-    this.cardNoteSeenAt = now;
     if (existing?.dataset.sig === sig) return;
     const el = existing ?? document.createElement('div');
     el.className = 'ux-card-note';
@@ -3277,14 +3270,5 @@ export class HudView {
       if (dl?.parentElement === card) dl.insertAdjacentElement('afterend', el);
       else card.appendChild(el);
     }
-    if (fresh) this.scrollInspectorIntoView();
-  }
-
-  /** Bring the dock's Living Inspector card to the top of the right dock (it sits far below the fold). */
-  private scrollInspectorIntoView(): void {
-    const el = (this.inspectorEl.closest?.('.inspector-card') as HTMLElement | null) ?? this.inspectorEl;
-    if (typeof el.scrollIntoView !== 'function') return;
-    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ block: 'start', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   }
 }
