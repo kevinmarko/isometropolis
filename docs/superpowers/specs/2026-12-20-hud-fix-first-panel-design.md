@@ -1,6 +1,7 @@
 # HUD: a fix-first right panel, clearer layers, one-row top bar
 
-Status: draft for the player's approval. Nothing in this document is built yet.
+Status: approved by the player on 2026-12-20, then amended after a builder check (see "Amendment" at the end; where
+the amendment and the text above disagree, the amendment wins). Nothing in this document is built yet.
 Mockup the player signed off on (example data, not the game):
 https://claude.ai/artifact/Cmj5SW33ZD1XECnGQzefCo
 
@@ -53,8 +54,8 @@ HUD became the priority; 3D polish stays as a smaller, parallel track (see below
 |---|---|
 | Problem rows with a tool and a spot | `BuildRecommendation` in `src/sim/civAi.ts` (~4856): `priority: 'critical' \| 'high' \| 'opportunity'`, `headline`, `detail`, `toolId`, `focus {x,y}`, `problem` kind, `selectAtFocus`. The HUD shows only the first 3 (`hud.ts` ~1824). |
 | Show = jump + outline | `main.ts` ~3394: the advisor click handler calls `selectTool`, `flyTo`, and sets `smartFixMark` with `problemTileKeys` (`src/sim/problemSpots.ts`; kinds plague, trash, road, power, water). |
-| Fix = right tool at the right spot | `hud.onSmartFix` (`main.ts` ~4995): `recommendSmartToolForTile` + `locateSmartFixTarget` give a tool, an area and a spot, drawn by `SmartFixMark3D`. This is the "Place here" outline in the mockup. |
-| Tool cost | `WorldState.previewToolCost` (`engine.ts` ~5905); tool labels in `TOOL_DEFS`. |
+| Fix = right tool at the right spot | **Corrected by the Amendment.** `hud.onSmartFix` (`main.ts` ~4995) picks its tool from the *tile* (`recommendSmartToolForTile`), not from a recommendation, and `locateSmartFixTarget` finds a real spot only for road, roundabout, subway, fire, power, aqueduct, police, sanitation and park; every other tool just outlines the one tile. The game does not already know where to put a hospital. |
+| Tool cost | **Corrected by the Amendment.** `ToolDef` (`constants.ts` ~3806) has `woodCost`, `stoneCost`, `goldCost`, `faithCost`. `previewToolCost` returns faith only; `previewToolDetails` returns the wood/stone/gold bundle. |
 | Rebuild group | Tiles with `ruinKind === 'collapsed'` (`types.ts` ~985) are buildings that burned or collapsed. Whether a dedicated "rebuild" tool exists is **not yet checked** (see Left to the builder). |
 | Overlays | 16 `data-overlay` buttons in `#overlay-toolbar`, `#service-kind-picker`, `#utility-layer-picker`, `#overlay-legend` (`index.html` ~1341-1380); data in `src/render3d/overlays3d.ts`. |
 
@@ -196,3 +197,72 @@ the shader cache keys (`iso-water-v8`, `terrain-wx1`) when a shader changes.
 - How to scale the minimap canvas (`src/render/minimap.ts`) without breaking its click-to-jump.
 - Per-recommendation cost pricing details and rounding.
 - Final copy for each row, in the plain-language style the current advisor uses.
+
+## Amendment (after the builder check, 2026-12-20)
+
+A fresh reviewer checked this document against the code. I verified each point below before accepting it.
+
+### Corrections to what the code does
+
+- **Show and Fix.** One click on an advisor card today selects the tool, flies the camera and sets `smartFixMark`
+  together; the mark is tied to its tool and cleared when a different tool is picked (`main.ts` ~1754). The outline
+  only draws when a card carries a `ProblemKind` (plague, trash, road, power, water); service-gap rows (fire, police,
+  hospital, school) carry only a focus point. Many recommendations (food, housing, jobs, goods, commerce, education,
+  parks, `util_*`) have no focus at all.
+- **Smart Fix is tile-driven**, so it can pick a different tool than a card shows. The Problems list must not use it
+  to choose a tool (that would be a second source of truth). It is used only for the Rebuild row and the Inspect tab,
+  where the tile is the subject.
+- **Costs** are wood, stone and gold (plus faith) bundles from `TOOL_DEFS`, not one gold number.
+- **The inspector has no Rebuild or Demolish button.** It has a Smart Fix pill (`hud.ts` ~2998, attributes
+  `data-smart-tool`, `data-tile-x/-y`) and Upgrade buttons only for some buildings (`data-inspector-action="upgrade-*"`,
+  `hud.ts` ~2411-2482). Demolish exists only as the drag tool `smite_clear` ("Clear / Demolish").
+- **`UxTooling` builds part of the dock at runtime** (`src/ui/uxTooling.ts` ~146-232): the time-of-day slider, "Transit
+  lines", "Replay tour", the trip-lens chips and the Traffic Diagnosis card, anchored with
+  `getElementById('overlay-toolbar').closest('.panel-card')`. Moving the overlay buttons into a tab breaks that anchor.
+- **Dock width** lives in `.workspace { grid-template-columns: 64px minmax(0,1fr) 252px }` (`style.css` ~348) and again in
+  `.underground-bar { right: 252px }` (~3201). Both must follow the new width.
+- **Test stubs.** Six test files build `HudView` against a hand-rolled `document` stub (for example
+  `smartToolbar.test.ts` ~396): `getElementById` auto-creates mocks, `querySelector` mostly returns null, no
+  `createElement`. New code in the `HudView` constructor or `updateMetrics` must not assume elements exist.
+- **Filler recommendation.** When nothing else fires, `computeCityAttractiveness` pushes a `thriving` recommendation
+  ("All City Desires Met!"). It is not a problem and must not appear in the list or the badge.
+- **Ruins.** `ruinKind` is per tile (a burned 3x3 building is nine tiles), and ruins on zoned tiles can rebuild
+  themselves when demand allows, while ruins on unzoned tiles (`zone === 'none'`) never do (`civAi.ts` ~1850-1900;
+  the builder re-checks the exact condition).
+
+### Decisions (my calls; the player can overrule)
+
+1. **Fix** arms `rec.toolId`, flies to `focus` when there is one, and outlines the area: `problemTileKeys` for the five
+   problem kinds, otherwise a generic ring of tiles within 6 of the focus, computed in UI code and drawn through the
+   existing `smartFixMark`. **Show** appears only on rows with a focus. No new spot-finding for hospital, school, farm
+   and the rest in this project; that is a later improvement to `locateSmartFixTarget`.
+2. **Cost text** lists the non-zero wood, stone, gold (and faith) costs of `TOOL_DEFS[rec.toolId]`, and nothing when
+   Infinite Mana is on. It is the building's base cost; the row says "from" is not needed because the Fix only arms
+   the tool.
+3. **Rebuild group** = lots (4-connected clusters of collapsed ruins) on unzoned tiles, one row per lot, nearest first.
+   Its Fix is the existing Smart Fix on that lot's nearest tile, which offers "Clear Ruins" so the lot can be zoned
+   and built again. No "Rebuild all" and no total cost. Closed or vacant shops are not included in this project.
+4. **Inspect action strip** = Fix (the Smart Fix pill's own attributes), Upgrade (shown only when the inspector
+   already renders an `upgrade-*` button; forwards the click), Demolish (arms `smite_clear`; it never demolishes
+   instantly). **No Rebuild for a standing building**: the game has no such action and adding one is a new rule.
+5. **"Ways to grow"** = the `opportunity` recommendations as compact rows, `thriving` dropped; the tab badge counts
+   Fix now plus Soon only; the empty state reads "Nothing urgent. Your city has no open problems."
+6. **Controls the mockup did not place:** civ selector and patron chip go in the City menu; Infinite Mana, Day Cycle and
+   Audio switches go in the View menu (same `switch` inputs); the era badge stays beside the date; the rush, season and
+   night pills, the beds/jobs/food chips and the growth-rate badge go in the collapsed "City details" block; Capital
+   becomes an icon button beside the minimap; the Problem Badges switch goes at the foot of the Layers tab.
+7. **`UxTooling`** is edited by the lead: the injected controls get stable slots in `index.html` (`#layers-extras`,
+   `#traffic-lens-slot`) that it looks up by id, with the old selectors kept as a fallback.
+8. **Dock width** becomes a CSS variable `--dock-w: 340px` used by both rules above.
+
+### Differences from the mockup the player signed off
+
+These are the places where the built version will not match the mockup, so they are easy to overrule:
+
+- No Rebuild button on a standing building; Demolish arms the existing Clear tool.
+- The Rebuild group shows burned-down ruins that will not rebuild on their own, one row per lot, with Show and Clear.
+  No "Rebuild all", no closed shops.
+- Show and Fix outline the exact spot only where the game already knows it (road, roundabout, subway, fire, power,
+  aqueduct, police, sanitation, park, and the five problem kinds); elsewhere a ring around the focus.
+- Costs read like "12 wood, 14 stone, 8 gold", not "800 gold" (the mockup's numbers were examples).
+- "Ways to grow" are rows from real recommendations, not two lines of plain text.
