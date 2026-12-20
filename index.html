@@ -43,27 +43,23 @@
             </button>
           </h1>
           <span class="date-pill" id="hud-date">Yr 1 · Early Spring</span>
-          <div
-            id="civ-selector"
-            class="hud-toolbar civ-switcher"
-            role="toolbar"
-            focusgroup="toolbar wrap"
-            aria-label="Choose active civilization"
-            aria-controls="city-canvas"
-          >
-            <button type="button" data-civ="1" aria-pressed="true" class="civ-pill civ-1">Solaris</button>
-            <button type="button" data-civ="2" aria-pressed="false" class="civ-pill civ-2">Azurea</button>
-            <button type="button" data-civ="3" aria-pressed="false" class="civ-pill civ-3">Sylvan</button>
-          </div>
           <span class="era-badge" id="hud-era-badge">I · Dawn</span>
-          <button
-            type="button"
-            id="hud-patron-chip"
-            class="patron-chip"
-            commandfor="pantheon-dialog"
-            command="show-modal"
-            title="Choose Patron Deity Aspect &amp; launch Street Festivals"
-          >✨ No Patron</button>
+        </div>
+
+        <div
+          id="speed-toolbar"
+          class="hud-toolbar"
+          role="toolbar"
+          focusgroup="toolbar wrap"
+          aria-label="Simulation speed"
+          aria-controls="city-canvas"
+        >
+          <div role="group" aria-label="Game speed" class="toolbar-group">
+            <button type="button" data-speed="0" aria-pressed="false" aria-label="Pause simulation" title="Pause (tap Space)">⏸</button>
+            <button type="button" data-speed="1" aria-pressed="true" aria-label="Normal speed 1x" title="Normal Speed">1×</button>
+            <button type="button" data-speed="2" aria-pressed="false" aria-label="Fast speed 2x" title="Fast Speed">2×</button>
+            <button type="button" data-speed="4" aria-pressed="false" aria-label="Ultra speed 4x" title="Ultra Speed">4×</button>
+          </div>
         </div>
 
         <div class="metrics-strip" aria-label="Divine Faith and Chosen Civilization stockpiles">
@@ -104,82 +100,97 @@
         </div>
 
         <div class="controls-cluster">
-          <div
-            id="speed-toolbar"
-            class="hud-toolbar"
-            role="toolbar"
-            focusgroup="toolbar wrap"
-            aria-label="Simulation speed"
-            aria-controls="city-canvas"
-          >
-            <div role="group" aria-label="Game speed" class="toolbar-group">
-              <button type="button" data-speed="0" aria-pressed="false" aria-label="Pause simulation" title="Pause (tap Space)">⏸</button>
-              <button type="button" data-speed="1" aria-pressed="true" aria-label="Normal speed 1x" title="Normal Speed">1×</button>
-              <button type="button" data-speed="2" aria-pressed="false" aria-label="Fast speed 2x" title="Fast Speed">2×</button>
-              <button type="button" data-speed="4" aria-pressed="false" aria-label="Ultra speed 4x" title="Ultra Speed">4×</button>
-            </div>
-          </div>
-
           <div class="hud-toolbar history-toolbar" role="group" aria-label="Undo and Redo">
             <button type="button" id="btn-undo" class="nav-btn history-btn" disabled title="Undo last action (Ctrl/⌘+Z)">↩ Undo</button>
             <button type="button" id="btn-redo" class="nav-btn history-btn" disabled title="Redo action (Ctrl/⌘+Shift+Z)">↪ Redo</button>
           </div>
 
-          <label for="mana-switch" class="switch-pill" title="Free Faith &amp; Resources Sandbox Mode">
-            <span>Inf. Mana</span>
-            <input id="mana-switch" type="checkbox" switch />
-          </label>
+          <!-- City, World and View menus: every control that used to fill the bar's lower rows, grouped. Each button keeps its id and dialog binding. -->
+          <nav class="modal-nav top-menus" aria-label="Divine Pantheon panels">
+            <button type="button" id="btn-menu-city" class="nav-btn top-menu-btn" popovertarget="menu-city" title="Your civilization, patron, City Hall, utilities, pantheon and ages">City <svg class="ui-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div id="menu-city" popover="auto" class="top-menu" role="group" aria-label="City">
+              <div
+                id="civ-selector"
+                class="hud-toolbar civ-switcher"
+                role="toolbar"
+                focusgroup="toolbar wrap"
+                aria-label="Choose active civilization"
+                aria-controls="city-canvas"
+              >
+                <button type="button" data-civ="1" aria-pressed="true" class="civ-pill civ-1">Solaris</button>
+                <button type="button" data-civ="2" aria-pressed="false" class="civ-pill civ-2">Azurea</button>
+                <button type="button" data-civ="3" aria-pressed="false" class="civ-pill civ-3">Sylvan</button>
+              </div>
+              <button
+                type="button"
+                id="hud-patron-chip"
+                class="patron-chip"
+                commandfor="pantheon-dialog"
+                command="show-modal"
+                title="Choose Patron Deity Aspect &amp; launch Street Festivals"
+              >✨ No Patron</button>
+              <button type="button" id="btn-city-hall" class="nav-btn accent-btn" commandfor="city-dialog" command="show-modal">🏛️ City</button>
+              <button type="button" id="btn-utilities" class="nav-btn" commandfor="utilities-dialog" command="show-modal" title="Power, water, sewage and trash: supply, demand and sources">⚡ Utilities</button>
+              <button type="button" id="btn-pantheon" class="nav-btn" commandfor="pantheon-dialog" command="show-modal">Pantheon</button>
+              <button type="button" id="btn-ages" class="nav-btn accent-btn" commandfor="ages-dialog" command="show-modal">Ages</button>
+            </div>
 
-          <label for="cycle-switch" class="switch-pill" title="Toggle automatic Day/Sunset/Night cycle">
-            <span>Day Cycle</span>
-            <input id="cycle-switch" type="checkbox" switch checked />
-          </label>
+            <button type="button" id="btn-menu-world" class="nav-btn top-menu-btn" popovertarget="menu-world" title="Oracles, Wrath, the map generator, and saving or loading your world">World <svg class="ui-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div id="menu-world" popover="auto" class="top-menu" role="group" aria-label="World">
+              <button type="button" id="btn-oracles" class="nav-btn" commandfor="oracles-dialog" command="show-modal">
+                Oracles <span id="oracle-badge" class="badge-count" hidden>0</span>
+              </button>
+              <button type="button" id="btn-miracles" class="nav-btn danger-btn" commandfor="miracles-dialog" command="show-modal">Wrath</button>
+              <button type="button" id="btn-map-generator" class="nav-btn" commandfor="map-gen-dialog" command="show-modal" title="Customize world archetype, seed, sea level, mountains, forests, and rivers">🗺️ Maps</button>
+              <button type="button" id="btn-world" class="nav-btn" commandfor="world-dialog" command="show-modal">World / Save</button>
+            </div>
 
-          <label for="audio-switch" class="switch-pill" title="Toggle Sound Effects">
-            <span>Audio</span>
-            <input id="audio-switch" type="checkbox" switch checked />
-          </label>
+            <button type="button" id="btn-menu-view" class="nav-btn top-menu-btn" popovertarget="menu-view" title="Sandbox, day cycle and sound switches, sky, X-Ray, Follow-Cam, catalog, blueprints and photo mode">View <svg class="ui-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div id="menu-view" popover="auto" class="top-menu" role="group" aria-label="View">
+              <label for="mana-switch" class="switch-pill" title="Free Faith &amp; Resources Sandbox Mode">
+                <span>Inf. Mana</span>
+                <input id="mana-switch" type="checkbox" switch />
+              </label>
 
-          <button
-            type="button"
-            id="btn-atmosphere"
-            class="nav-btn atmosphere-trigger"
-            commandfor="atmosphere-popover"
-            command="toggle-popover"
-            aria-expanded="false"
-            title="Sound Effects, Celestial Time &amp; Season/Night Modifiers"
-          >
-            <span aria-hidden="true">🔊</span> Sky &amp; Audio
-          </button>
-          <button type="button" id="btn-underground-toggle" class="nav-btn" aria-pressed="false" title="Toggle Underground X-Ray Cutaway (\)">
-            <span aria-hidden="true">🕳️</span> X-Ray
-          </button>
-          <button type="button" id="btn-follow-cam" class="nav-btn" aria-pressed="false" title="Follow-Cam Commute Ride (Shift+F)">
-            <span aria-hidden="true">🎥</span> Follow
-          </button>
-          <button type="button" id="btn-arch-catalog" class="nav-btn" title="Architecture Catalog: every building design, and which ones your city shows">
-            <span aria-hidden="true">📚</span> Catalog
-          </button>
-          <!-- [feat-blueprints] -->
-          <button type="button" id="btn-blueprints" class="nav-btn" title="Blueprints: copy a block of your city and stamp copies of it elsewhere">
-            <span aria-hidden="true">📐</span> Blueprints
-          </button>
-          <!-- [/feat-blueprints] -->
-          <button type="button" id="btn-photo-mode" class="nav-btn" aria-pressed="false" title="Isometric Postcard Photo Mode (Shift+C)">
-            <span aria-hidden="true">📷</span> Photo
-          </button>
+              <label for="cycle-switch" class="switch-pill" title="Toggle automatic Day/Sunset/Night cycle">
+                <span>Day Cycle</span>
+                <input id="cycle-switch" type="checkbox" switch checked />
+              </label>
 
-          <nav class="modal-nav" aria-label="Divine Pantheon panels">
-            <button type="button" id="btn-city-hall" class="nav-btn accent-btn" commandfor="city-dialog" command="show-modal">🏛️ City</button>
-            <button type="button" id="btn-utilities" class="nav-btn" commandfor="utilities-dialog" command="show-modal" title="Power, water, sewage and trash: supply, demand and sources">⚡ Utilities</button>
-            <button type="button" id="btn-pantheon" class="nav-btn" commandfor="pantheon-dialog" command="show-modal">Pantheon</button>
-            <button type="button" id="btn-ages" class="nav-btn accent-btn" commandfor="ages-dialog" command="show-modal">Ages</button>
-            <button type="button" id="btn-oracles" class="nav-btn" commandfor="oracles-dialog" command="show-modal">
-              Oracles <span id="oracle-badge" class="badge-count" hidden>0</span>
-            </button>
-            <button type="button" id="btn-miracles" class="nav-btn danger-btn" commandfor="miracles-dialog" command="show-modal">Wrath</button>
-            <button type="button" id="btn-map-generator" class="nav-btn" commandfor="map-gen-dialog" command="show-modal" title="Customize world archetype, seed, sea level, mountains, forests, and rivers">🗺️ Maps</button>
-            <button type="button" id="btn-world" class="nav-btn" commandfor="world-dialog" command="show-modal">World / Save</button>
+              <label for="audio-switch" class="switch-pill" title="Toggle Sound Effects">
+                <span>Audio</span>
+                <input id="audio-switch" type="checkbox" switch checked />
+              </label>
+
+              <button
+                type="button"
+                id="btn-atmosphere"
+                class="nav-btn atmosphere-trigger"
+                commandfor="atmosphere-popover"
+                command="toggle-popover"
+                aria-expanded="false"
+                title="Sound Effects, Celestial Time &amp; Season/Night Modifiers"
+              >
+                <span aria-hidden="true">🔊</span> Sky &amp; Audio
+              </button>
+              <button type="button" id="btn-underground-toggle" class="nav-btn" aria-pressed="false" title="Toggle Underground X-Ray Cutaway (\)">
+                <span aria-hidden="true">🕳️</span> X-Ray
+              </button>
+              <button type="button" id="btn-follow-cam" class="nav-btn" aria-pressed="false" title="Follow-Cam Commute Ride (Shift+F)">
+                <span aria-hidden="true">🎥</span> Follow
+              </button>
+              <button type="button" id="btn-arch-catalog" class="nav-btn" title="Architecture Catalog: every building design, and which ones your city shows">
+                <span aria-hidden="true">📚</span> Catalog
+              </button>
+              <!-- [feat-blueprints] -->
+              <button type="button" id="btn-blueprints" class="nav-btn" title="Blueprints: copy a block of your city and stamp copies of it elsewhere">
+                <span aria-hidden="true">📐</span> Blueprints
+              </button>
+              <!-- [/feat-blueprints] -->
+              <button type="button" id="btn-photo-mode" class="nav-btn" aria-pressed="false" title="Isometric Postcard Photo Mode (Shift+C)">
+                <span aria-hidden="true">📷</span> Photo
+              </button>
+            </div>
           </nav>
         </div>
       </header>

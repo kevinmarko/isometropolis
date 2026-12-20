@@ -452,3 +452,229 @@
   justify-content: center;
   text-align: center;
 }
+
+/* ---- top bar: one 48 px row (name, date and era, speed, resources, undo/redo), then the City / World / View menus.
+ * Scoped under `#app > .top-bar` so these win over style.css, which loads after this file. */
+#app > .top-bar {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 8px;
+  gap: 6px;
+  white-space: nowrap;
+  /* Last resort on narrow windows: the row scrolls sideways; it never wraps and never hides a chip. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+#app > .top-bar > * {
+  flex-shrink: 0;
+}
+
+#app > .top-bar .brand-cluster,
+#app > .top-bar .metrics-strip,
+#app > .top-bar .controls-cluster {
+  flex-wrap: nowrap;
+}
+
+#app > .top-bar .brand-cluster {
+  gap: 5px;
+}
+
+/* The decorative bolt before the city name gives its room to the resource chips on windows under 1600 px. */
+@media (max-width: 1599px) {
+  #app > .top-bar .brand-badge {
+    display: none;
+  }
+}
+
+#app > .top-bar .city-title-btn {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 7px;
+  font-size: 13px;
+}
+
+#app > .top-bar .date-pill,
+#app > .top-bar .era-badge {
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+#app > .top-bar .history-btn {
+  padding-inline: 6px;
+}
+
+/* Undo/redo and the menus sit together at the right end. */
+#app > .top-bar .controls-cluster {
+  margin-inline-start: auto;
+  gap: 6px;
+}
+
+#app > .top-bar .metrics-strip {
+  gap: 3px;
+}
+
+/* Each chip is two short lines (name, then amount and rate) so all seven fit the row with their rates showing. */
+#app > .top-bar .metric-chip {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas:
+    'k k'
+    'v r';
+  align-items: baseline;
+  column-gap: 4px;
+  row-gap: 0;
+  padding: 2px 5px;
+  line-height: 1.2;
+}
+
+#app > .top-bar .metric-k {
+  grid-area: k;
+  font-size: 10px;
+}
+
+#app > .top-bar .metric-v {
+  grid-area: v;
+  font-size: 12px;
+}
+
+#app > .top-bar .metric-rate {
+  grid-area: r;
+}
+
+#app > .top-bar .faith-mini-track {
+  grid-area: r;
+  align-self: center;
+  width: 32px;
+}
+
+#app > .top-bar .top-menu-btn {
+  gap: 2px;
+  padding-inline: 8px 5px;
+}
+
+#app > .top-bar .top-menu-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+#app > .top-bar .top-menu-btn:has(+ .top-menu:is(:popover-open, .\:popover-open)) {
+  border-color: var(--border-accent);
+  background: linear-gradient(180deg, rgba(200, 155, 60, 0.24), var(--bg-elevated));
+}
+
+#app > .top-bar .top-menu-btn:has(+ .top-menu:is(:popover-open, .\:popover-open)) .ui-icon {
+  rotate: 180deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #app > .top-bar .top-menu-btn .ui-icon {
+    transition: rotate 0.15s ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app > .top-bar .top-menu-btn .ui-icon {
+    transition: none;
+  }
+}
+
+/* The menus render in the top layer; they stay in the header's DOM only so each one follows its button for keyboard
+ * and screen-reader order. */
+#btn-menu-city {
+  anchor-name: --top-menu-city;
+}
+#btn-menu-world {
+  anchor-name: --top-menu-world;
+}
+#btn-menu-view {
+  anchor-name: --top-menu-view;
+}
+#menu-city {
+  position-anchor: --top-menu-city;
+}
+#menu-world {
+  position-anchor: --top-menu-world;
+}
+#menu-view {
+  position-anchor: --top-menu-view;
+}
+
+#app > .top-bar .top-menu {
+  min-width: 210px;
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  padding: var(--pn-space-3);
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
+  white-space: normal;
+}
+
+#app > .top-bar .top-menu:is(:popover-open, .\:popover-open) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pn-space-2);
+}
+
+#app > .top-bar .top-menu > .nav-btn,
+#app > .top-bar .top-menu > .patron-chip,
+#app > .top-bar .top-menu > .switch-pill {
+  width: 100%;
+  min-block-size: 2rem;
+  justify-content: flex-start;
+  text-align: start;
+}
+
+#app > .top-bar .top-menu > .patron-chip {
+  display: inline-flex;
+  align-items: center;
+}
+
+#app > .top-bar .top-menu > .switch-pill {
+  justify-content: space-between;
+}
+
+#app > .top-bar .top-menu .civ-switcher > .civ-pill {
+  flex: 1 1 0;
+}
+
+@supports (position-area: block-end) {
+  #app > .top-bar [popover].top-menu {
+    position: fixed;
+    inset: auto;
+    margin: 4px 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-inline;
+  }
+
+  /* Sky & Audio now sits in the View menu: open its panel beside the menu, not over the menu's lower buttons. */
+  #atmosphere-popover[popover] {
+    margin: 0 6px;
+    position-area: inline-start span-block-end;
+    position-try-fallbacks: flip-inline, flip-block;
+  }
+}
+
+@supports not (position-area: block-end) {
+  #app > .top-bar [popover].top-menu {
+    position: fixed;
+    inset: 52px 10px auto auto;
+    margin: 0;
+  }
+
+  #atmosphere-popover[popover] {
+    inset: 52px 236px auto auto;
+  }
+}
+
+/* Photo mode hides the bar; an open menu (top layer) must not float over the postcard. */
+body.photo-mode .top-bar .top-menu {
+  visibility: hidden;
+}
