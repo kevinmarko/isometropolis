@@ -1,6 +1,6 @@
 # Resource deposits: coal first, then oil, fishing and hunting (design)
 
-Status: draft for approval. Date: 2026-12-20. Size: a project, built in three phases. Phase 1 is specified in full here.
+Status: approved, then revised 2026-12-20 (power plants are not fuelled; coal sells for gold). Date: 2026-12-20. Size: a project, built in three phases. Phase 1 is specified in full here.
 Phases 2 and 3 are outlined and each gets its own short addendum before any code is written.
 
 ## Intent and why
@@ -17,14 +17,16 @@ manage, not just numbers that rise.
   exists. (Rejected: a separate deposit list, B; and a mix, C. See Approaches.)
 - **Every mine needs a deposit:** the player's mines are restricted to deposits, the same way the AI's already are. This
   covers the existing Stone & Ore Mine and the new Coal Mine.
+- **No refuelling (revision):** the player does not want to manage fuel for power plants. Power plants stay free, exactly as
+  today. Coal is instead a stockpile that sells automatically for gold (user chose "Sell for gold").
 
 ## Goals
 
 1. New deposit kinds on the map: coal and oil (finite, land), fish (renewable, water). Coal in Phase 1.
 2. A coal stockpile shown in the top bar with a per-tick rate, like wood.
 3. A Coal Mine that can only be built on a coal seam, and that draws the seam down until it is exhausted.
-4. The Coal Power Plant burns coal. No coal means reduced or no output, shown through the existing power-grid
-   warnings (brownouts), not a new warning system.
+4. Mined coal sells automatically for gold, so a Coal Mine has a clear payoff. Power plants are NOT fuelled: no coal means
+   nothing bad happens.
 5. Mines (existing and new) can only be placed on a real deposit, with a plain message saying what to build on.
 6. Old saves load and play exactly as before.
 
@@ -61,8 +63,8 @@ manage, not just numbers that rise.
   checked so coal is neither wrongly kept nor wrongly cleared.
 - **Costs.** Wood, stone and gold costs are read in about 20 files. Do not add a `coalCost` to every structure
   definition. Phase 1 needs no coal cost at all.
-- **Crisis toggles.** Anything that can hurt the player (a coal shortage) goes through the existing `powerGrid` crisis
-  toggle (`isCrisisEnabled`). With the toggle off, coal is free and never causes a brownout.
+- **No power changes.** Nothing in the power system (`power.ts`, `gridCrises.ts`, the power parts of `citySystems.ts`) is
+  touched. Coal never causes a brownout, so no crisis toggle is needed in Phase 1.
 - **Tests.** New structure types require updates to tests that count every structure type
   (`render3d_e2e_matrix.test.ts`, `graphicsMeshAndCache.test.ts`, others). Bump counts, never loosen. New sim logic
   gets a test; any file over about 8 s goes in `HEAVY_TESTS`.
@@ -85,7 +87,7 @@ manage, not just numbers that rise.
 - `ResourceNode` gains `'coal'`, appended at packed index 5. `UnitAgent.carryType` is not changed (no villager carries
   coal; see Extraction).
 - `Civilization` gains `coal?: number`. **Undefined means a legacy city: coal power stays free.** New games start with a
-  small stock (tuning left to the builder). Restore sanitises it (`finite`, `>= 0`) and leaves undefined as undefined.
+  stock of 0. Restore sanitises it (`finite`, `>= 0`) and leaves undefined as undefined.
 - `StructureType` gains `'coal_mine'`, appended to `PACKED_STRUCTURES`.
 
 ### Map generation
@@ -144,31 +146,27 @@ node the decree still builds a Lumber Mill, so the player is never stuck. Existi
   top bar's refresh check or the display freezes. The tile inspector names the deposit ("Coal seam (N)").
 - The existing 2D Resources overlay and minimap get a coal colour (unknown kinds currently fall through to green).
 
-### Power
-- The Coal Power Plant burns coal each tick, scaled by its lot size and era. Model it on the gas plant: compute a
-  fueled fraction (0 to 1) in the per-tick power billing step (`tickPowerSources`, guarded by the saved
-  billed-tick marker so repeated city passes in one tick do not charge twice), store it on the civ, and scale only the
-  coal plant's MW by it at citySystems.ts ~6454-6457 and ~6848. The half-plant bonuses from the Solar Colossus and Titan
-  Foundry stay outside the fraction. The power ledger and the capacity helper use the same fraction so the two views
-  agree. The structure count that decides blackout verdicts is unchanged.
-- Legacy city (coal undefined) and the `powerGrid` toggle off: the fraction is 1.
-- **AI civs are exempt in Phase 1:** their coal plants never need fuel, because the AI has no fuel logic and an early
-  AI would otherwise stall at zero power.
-- Existing grid-crisis surfaces carry the news (ticker, City Hall grid card). Add a one-line plain message when coal
-  runs short: what happened and to build or reconnect a coal mine.
+### Selling coal and power
+- **Power plants are not fuelled.** The Coal Power Plant behaves exactly as it does today. No power code changes.
+- **Coal sells for gold.** Mined coal goes into the civ's stockpile (`civ.coal`). In the same income step that credits the
+  mine's coal, a fixed share of the stockpile (a quarter per tick, all of it once under 0.05 tons so the stock settles at
+  0) is sold at a fixed gold price per ton, added to gold like other income. The price is set so a Coal Mine pays clearly
+  less gold per tick than a gold-ore mine (about half or less). The HUD rate preview computes the same sale and never
+  changes the stock. Legacy cities (coal undefined) sell nothing. AI civs never mine coal.
 
 ### Tests (new)
 - Placement: mine and coal mine accepted on a deposit, refused off one with the message; existing mines unaffected;
   AI picks obey the same rule.
 - Map generation: pinned terrain and existing deposits unchanged; coal present near each capital; richness scales it.
 - Extraction: coal accrues, seam drains, mine idles at zero.
-- Power: plant output follows the fueled fraction; gas-plant-style billing guard (no double charge); toggle off and
-  legacy city give full output.
+- Selling: a share of the stock sells each tick and gold rises by tons times price; the stock never goes negative;
+  legacy city sells nothing; the preview matches the real sale without changing the stock.
+- Power: a civ with a Coal Power Plant and no coal still gets full output and no brownout.
 - Save: round-trip of the new node kind, structure and civ field; an old save loads with coal undefined.
 - Count updates for tests that enumerate structure types.
 
 ## Phase 2: oil (outline; addendum before building)
-Oil deposits on lowland, an oil derrick, a refinery, an oil use for power or fuel, a coal and oil 3D deposit overlay
+Oil deposits on lowland, an oil derrick, a refinery, an oil use (the user does not want refuelling chores, so power plants must not need fuel; decide the use in the addendum), a coal and oil 3D deposit overlay
 (the 3D view draws no deposits today; the 2D overlay would be replaced in 3D, not stacked), own 3D looks for the coal mine
 and derrick. Whether oil gets its own stockpile is decided in the addendum.
 
@@ -191,5 +189,5 @@ preset still gives each capital a reachable stone or gold node, and keep the gua
 Removing the floating leaves and petals is a separate change (PR 171).
 
 ## Left to the builder
-Amounts, yields, burn rates, costs, eras, colours, exact message wording, test file names, and whether coal gets a
+Amounts, yields, the coal price, costs, eras, colours, exact message wording, test file names, and whether coal gets a
 guaranteed amount per capital beyond one seam.

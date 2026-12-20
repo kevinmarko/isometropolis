@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Coal seams on the map, a Coal Mine that can only stand on a seam and drains it, a coal stockpile in the top bar, a Coal Power Plant that burns coal, and stone mines that need a real deposit.
+**Goal:** Coal seams on the map, a Coal Mine that can only stand on a seam and drains it, a coal stockpile in the top bar that sells for gold, and stone mines that need a real deposit. Power plants are NOT fuelled: nothing in the power system changes (decided by the user: no refuelling chores).
 
-**Architecture:** Coal is a new `ResourceNode` value stored on the tile like stone and gold ore (append-only save index). Seams are placed by a separate generation pass keyed on `hash2D`, so existing map output is untouched. The Coal Mine is a normal structure that keeps its seam under it; its yield and drain are read per tile in the economy step. The coal plant's output is scaled by a saved fueled fraction, copying the gas plant's per-tick billing guard.
+**Architecture:** Coal is a new `ResourceNode` value stored on the tile like stone and gold ore (append-only save index). Seams are placed by a separate generation pass keyed on `hash2D`, so existing map output is untouched. The Coal Mine is a normal structure that keeps its seam under it; its yield and drain are read per tile in the economy step. Mined coal goes into the civ's stockpile and a fixed share of the stockpile sells for gold in that same income step.
 
 **Tech Stack:** TypeScript, Vite, three@0.170, vitest. Run `npx tsc --noEmit` and the targeted test after each task.
 
@@ -14,9 +14,9 @@
 
 - Packed save lists are append-only: `PACKED_RESOURCES` (engine.ts ~560, 16 slots, 5 used) and `PACKED_STRUCTURES` (engine.ts ~596). Never reorder. No `ERA_SCHEMA_REVISION` bump.
 - New map deposits use `hash2D(x, y, seed + K)` in a pass after the tile loop; never add `rng()` calls inside the tile loop. Existing presets must keep identical terrain, existing deposits and random sequence.
-- `Civilization.coal` undefined means a legacy city: coal power is free and no coal UI shows.
-- Coal shortage effects go through `isCrisisEnabled(ctx, 'powerGrid')`; toggle off means free coal and no brownout.
-- AI civs are exempt from coal fuel in Phase 1.
+- `Civilization.coal` undefined means a legacy city: no coal chip, no Coal Mine button, no coal sales.
+- Power plants are never fuelled. Do not touch power code (`power.ts`, `gridCrises.ts`, the power parts of `citySystems.ts`) or plant output; no coal shortage ever causes a brownout.
+- AI civs never mine, sell or need coal in Phase 1 (they never pick a coal seam).
 - No per-object meshes. The Coal Mine reuses the existing mine look. No new floating or ambient effects.
 - Do not add a `coalCost` to structure definitions. No coal cost anywhere in Phase 1.
 - `noUnusedLocals` is on. A test file over about 8 s goes in `HEAVY_TESTS` (`vitest.config.ts`). Count-pinning tests are bumped, never loosened.
@@ -27,9 +27,9 @@
 
 1. A seam erased from under a standing Coal Mine (terraform, road, another building): the mine idles without error and yields nothing. Test in Task 4.
 2. Economy or city passes running twice in one tick: a seam drains once per tick, and the rate preview never drains. Test in Task 4.
-3. A legacy save (coal undefined): full coal-plant output, no coal chip, no Coal Mine button. Tests in Tasks 1, 5 and 6.
+3. A legacy save (coal undefined): no coal chip, no Coal Mine button, no coal sales, power unchanged. Tests in Tasks 1, 5 and 6.
 4. Seams wiped or misplaced by terrain work: preset water conversion, elevation 3+ tiles, forest tiles, the brushes that clear stone or gold only. Test in Task 2.
-5. An AI civ or a toggled-off grid with a coal plant and zero coal: full output, no deadlock. Test in Task 5.
+5. A civ that has a Coal Power Plant and zero coal: plant output is unchanged and there is no brownout (no fuel exists). Test in Task 5.
 
 ---
 
@@ -136,39 +136,36 @@
 - [ ] **Step 5: Run** `coalMine.test.ts`, `render3d_e2e_matrix.test.ts`, `graphicsMeshAndCache.test.ts`, `buildingRotation.test.ts`, `smartToolbar.test.ts`, `npx tsc --noEmit`. Expected: PASS.
 - [ ] **Step 6: Commit** `git commit -m "You can now build a Coal Mine on a coal seam, and it digs the seam down"`.
 
-### Task 5: The Coal Power Plant burns coal
+### Task 5: Coal sells for gold
 
 **Files:**
-- Modify: `src/types.ts` (`Civilization.coalFueledFrac?: number`, saved)
-- Modify: `src/sim/utilities/power.ts` (`tickPowerSources` ~318 burns coal and stores the fraction; new `coalPlantsFueledFrac`; `powerSourceCapacityMw` `power_plant` case ~223)
-- Modify: `src/sim/citySystems.ts` (`acc.powerPlants` ~6453-6457 and capacity ~6846-6848: scale only the coal term)
-- Modify: `src/sim/utilities/ledger.ts` (coal burn line), `src/ui/utilityReport.ts` (show it)
-- Modify: `src/sim/engine.ts` (restore default for `coalFueledFrac`)
-- Modify: `src/sim/newsTicker.ts` or the grid card text (one plain line when coal runs short)
-- Test: `src/__tests__/coalPower.test.ts`; update `r3PowerWasteBalance.test.ts` ~329-342 if the coal ledger line moves
+- Modify: `src/sim/constants.ts` (`COAL_PRICE_GOLD`, `COAL_SALE_FRACTION`)
+- Modify: `src/sim/civAi.ts` (the income step, right after Task 4's coal credit; `EconomyBreakdown` gains `coalSalesGoldPerTick`)
+- Modify: `src/sim/mapGen.ts` (`createInitialCivs`: new games start with `coal: 0`, not 30) and `src/__tests__/coalSave.test.ts` (the "small coal stock" test now expects 0)
+- Test: `src/__tests__/coalSales.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1 `coal`; existing `gasPlantsFueled`, `powerBilledTick` guard.
-- Produces: `export const COAL_BURN_PER_PLANT_UNIT: Record<1 | 2 | 3, number>` (builder tunes; era 1 small); `export function coalPlantsFueledFrac(ctx: WorldContext, civ: Civilization): number` returning 0..1, `1` when `civ.coal === undefined`, when the `powerGrid` crisis is off, or when `civ.id !== ctx.chosenCivId` (AI exempt).
+- Consumes: Task 1 `civ.coal`; Task 4's income-step coal credit and `EconomyBreakdown.coalPerTick`.
+- Produces: `COAL_SALE_FRACTION = 0.25` (share of the stockpile sold each tick); `COAL_PRICE_GOLD` (gold per ton; builder tunes so that a Coal Mine at steady state pays clearly less gold per tick than a gold-ore mine, about half or less); `export function coalSale(stock: number): { tons: number; gold: number }` (pure; sells `COAL_SALE_FRACTION` of the stock, all of it when under 0.05 tons so the stock settles at 0, never more than is held); `EconomyBreakdown.coalSalesGoldPerTick: number`.
 
-- [ ] **Step 1: Write the failing tests** in `coalPower.test.ts` (model on the gas tests in `utilPower.test.ts:151-232`):
-  - `with coal in stock the plant runs at full output and the stock goes down by the burn`.
-  - `with no coal the plant makes no power and the grid card says why in plain words`.
-  - `partly fueled output scales by the fraction`; the Solar Colossus and Titan Foundry half-plant bonuses stay at full.
-  - `two city passes in one tick burn once` (the saved billed-tick guard).
-  - `a legacy civ (coal undefined) always gets full output`; `an AI civ gets full output with zero coal`; `with the power-grid crisis off, zero coal still gives full output` (Review Focus 5).
-  - `the saved fraction survives a round trip`.
-  - `the ledger line and the grid capacity agree`.
-- [ ] **Step 2: Run** the file. Expected: FAIL.
-- [ ] **Step 3: Implement** the signatures above. Burn is scaled by `powerPlantLotUnits(t)` per finished plant (`buildProgress >= 80`); compute the fraction as `min(1, civ.coal / totalBurn)`, subtract `min(civ.coal, totalBurn)` once per tick inside the existing `powerBilledTick` guard, store `civ.coalFueledFrac`. Leave `acc.powerPlants` as a structure count; multiply only the `power_plant` MW term. Restore default for the new field via the `add-save-field` skill.
-- [ ] **Step 4: Run** `coalPower.test.ts`, `utilPower.test.ts`, `r3PowerWasteBalance.test.ts`, `gridCrises.test.ts`, `crisisToggles.test.ts` (heavy, run it alone), `cleanTechScenarios.test.ts`, `npx tsc --noEmit`. Expected: PASS. Fix tests that hand-set `powerPlants = 1` only if they assert exact MW with coal defined.
-- [ ] **Step 5: Commit** `git commit -m "The Coal Power Plant now burns coal and browns out when the coal runs out"`.
+- [ ] **Step 1: Write the failing tests** in `coalSales.test.ts`:
+  - `coalSale sells a quarter of the stock, all of a tiny stock, and never more than is held`.
+  - `each tick the mine's coal is added, then a quarter of the stock sells for gold`: civ gold rises by `tons * COAL_PRICE_GOLD`; stock becomes `(stock + mined) - tons`.
+  - `a steady mine settles near four ticks of output and pays gold every tick`.
+  - `a legacy civ (coal undefined) sells nothing and earns nothing from coal` (Review Focus 3).
+  - `the HUD preview matches the real sale and does not change the stock`.
+  - `power plants stay free: a civ with coal 0 and a Coal Power Plant keeps full output and has no brownout` (Review Focus 5).
+  - `a new game starts with coal 0`.
+- [ ] **Step 2: Run** the file. Expected: FAIL (`coalSale` undefined).
+- [ ] **Step 3: Implement** the signatures above. In the income step the order is: Task 4's seam drain and coal credit, then the sale on the new stock, then gold added through the same gold-credit path as other income. The preview computes the same sale on `civ.coal + yields.coal` and mutates nothing. Do not touch any power code.
+- [ ] **Step 4: Run** `coalSales.test.ts`, `coalSave.test.ts`, `coalMine.test.ts`, `utilPower.test.ts`, `gridCrises.test.ts`, `npx tsc --noEmit`. Expected: PASS (the power suites are the proof that nothing in power moved).
+- [ ] **Step 5: Commit** `git commit -m "Coal from a Coal Mine now sells for gold every tick; power plants stay free"`.
 
 ### Task 6: Top bar, inspector and overlay, docs
 
 **Files:**
 - Modify: `index.html` (coal chip `hud-coal` and `hud-coal-rate` after stone, ~78-97)
-- Modify: `src/ui/hud.ts` (cache the labels ~333-340; write them ~1571-1580 via `fmtRate`; add coal to the metrics-change key ~1536; hide the chip when `coal === undefined`; tooltip ~2077; tile inspector line ~3145 names the deposit "Coal seam (N)")
+- Modify: `src/ui/hud.ts` (cache the labels ~333-340; write them ~1571-1580 via `fmtRate`; add coal to the metrics-change key ~1536; hide the chip when `coal === undefined`; tooltip ~2077 says what the coal sells for; tile inspector line ~3145 names the deposit "Coal seam (N)")
 - Modify: `src/render/sprites.ts` (~387, ~992) and `src/render/minimap.ts` (~106): a coal colour instead of the green fallthrough
 - Modify: `docs/HANDOFF.md` (Status log line), create `docs/features/resource-deposits.md`
 - Test: `src/__tests__/coalHud.test.ts`
@@ -180,6 +177,6 @@
 - [ ] **Step 2: Run** the file. Expected: FAIL.
 - [ ] **Step 3: Implement** the edits above. Follow the existing wood chip exactly.
 - [ ] **Step 4: Run** `coalHud.test.ts` and `npx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Write the docs** per the `write-handover` skill: one Status log line, a short feature doc (seams, Coal Mine, fuel, legacy rules, open items: oil and fishing in later phases).
-- [ ] **Step 6: Full check and playtest.** Run `npm run check` in the main session (not a subagent). Use the `playtest` skill on port 5190 to look at a new game: find a seam with the Resources overlay, build a Coal Mine, watch the chip and a coal plant. Report what was not played.
+- [ ] **Step 5: Write the docs** per the `write-handover` skill: one Status log line, a short feature doc (seams, Coal Mine, selling coal for gold, legacy rules, power plants staying free, open items: oil and fishing in later phases).
+- [ ] **Step 6: Full check and playtest.** Run `npm run check` in the main session (not a subagent). Use the `playtest` skill on port 5190 to look at a new game: find a seam with the Resources overlay, build a Coal Mine, watch the coal chip and the gold it earns. Report what was not played.
 - [ ] **Step 7: Commit** `git commit -m "Coal shows in the top bar and on the resource map"`.
