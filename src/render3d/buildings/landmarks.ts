@@ -1132,10 +1132,13 @@ function emitConservatoryRotunda(
 }
 
 function buildBotanicalDome(lot: Lot): void {
-  const { f, hu, hv, r, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, r, lit, abandoned, damaged, scorched } = lot;
   const s = f.b.s, m = f.b.m, e = f.b.e;
   const boarded = abandoned || damaged;
-  const active = lit > 0 && !boarded;
+  // Unpowered, abandoned, damaged or scorched (burning) lots emit nothing: a scorched dome keeps its garden and
+  // glass but goes dark, like every other builder's `boarded` rule (art-review SKILL 3.4).
+  const dark = boarded || scorched;
+  const active = lit > 0 && !dark;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   // 1. Lush botanical parterre lawn, limestone garden curb & non-overlapping gravel promenades
@@ -1153,7 +1156,7 @@ function buildBotanicalDome(lot: Lot): void {
   f.rbox(s, -0.1, pondV1 + 0.004, 0.1, hv - 0.03, 0.008, 0.004, gravel);
 
   // 2. Victorian Crystal Palace conservatory complex (airy sage-teal crystal glass + crisp ivory iron filigree)
-  const glassCol = boarded ? rgb('#465058') : rgb('#9ec9c3');
+  const glassCol = dark ? rgb('#465058') : rgb('#9ec9c3');
   const ironCol = wc(rgb('#f3f1e8'));
   const gold = wc(P.gold);
   const darkIron = wc(TEAL_DARK);
@@ -1217,7 +1220,7 @@ function buildBotanicalDome(lot: Lot): void {
   const pondWater = active ? rgb('#36a4b8') : wc(P.water);
   f.flat(active ? e : s, -0.218, pondV0 + 0.022, 0.218, pondV1 - 0.022, 0.016, pondWater, active ? 3.14 : 0);
   if (!boarded) {
-    fountain(f, 0, (pondV0 + pondV1) / 2, 0.062, 0.016, lit > 0);
+    fountain(f, 0, (pondV0 + pondV1) / 2, 0.062, 0.016, active);
     // Four specimen park trees in the garden corners
     for (const [tu, tv, sd] of [
       [-hu + 0.17, -hv + 0.17, 1],
@@ -1229,8 +1232,8 @@ function buildBotanicalDome(lot: Lot): void {
     }
     bench(f, -0.36, hv - 0.18, false, 0.008);
     bench(f, 0.36, hv - 0.18, false, 0.008);
-    lampPost(f, -0.18, hv - 0.06, 0.012, 0.095, lit > 0);
-    lampPost(f, 0.18, hv - 0.06, 0.012, 0.095, lit > 0);
+    lampPost(f, -0.18, hv - 0.06, 0.012, 0.095, active);
+    lampPost(f, 0.18, hv - 0.06, 0.012, 0.095, active);
 
     detail(f, () => {
       // Floating emerald water-lily pads & pink lotus blossoms in the reflecting koi pond
