@@ -368,3 +368,70 @@
     transform: none;
   }
 }
+
+/* ---- Overlay groups in the Layers tab ---- */
+.overlay-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pn-space-3);
+}
+.overlay-group {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--pn-space-1);
+}
+.overlay-group-title {
+  grid-column: 1 / -1;
+  font-size: var(--pn-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+.layer-says {
+  margin: var(--pn-space-2) 0 0;
+  font-size: var(--pn-text-sm);
+  line-height: 1.4;
+  color: #e2e8f0;
+}
+
+/* ---- Legend card on the map: bottom-left, clear of the zoom toolbar and the ticker below the map ---- */
+.viewport-wrap > .overlay-legend {
+  position: absolute;
+  left: var(--pn-space-4);
+  bottom: var(--pn-space-4);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--pn-space-1);
+  width: min(240px, calc(100% - 2 * var(--pn-space-4)));
+  max-width: calc(100% - 2 * var(--pn-space-4));
+  margin: 0;
+  padding: var(--pn-space-3);
+  border-radius: var(--pn-radius);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(8, 14, 28, 0.9);
+  color: #e2e8f0;
+  font-size: var(--pn-text-sm);
+  /* The card is a thin box; clicks outside it go to the map. */
+  pointer-events: none;
+}
+.viewport-wrap > .overlay-legend .legend-title {
+  font-size: var(--pn-text-md);
+  color: #f8fafc;
+}
+.viewport-wrap > .overlay-legend .legend-scale {
+  display: flex;
+  align-items: center;
+  gap: var(--pn-space-2);
+  color: #cbd5e1;
+}
+.viewport-wrap > .overlay-legend .legend-note {
+  font-size: var(--pn-text-xs);
+  line-height: 1.35;
+  color: #cbd5e1;
+}
+.viewport-wrap > .overlay-legend[hidden] {
+  display: none !important;
+}

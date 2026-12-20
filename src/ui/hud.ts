@@ -148,6 +148,7 @@ import { buildProblemGroups, createRuinLotCache } from './problemsModel.ts';
 import { ProblemsPanel } from './problemsPanel.ts';
 import './reviewFixes.css';
 import './panel.css';
+import { OVERLAY_COPY, showsTrafficTools } from './overlayGroups.ts';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
@@ -401,6 +402,10 @@ export class HudView {
   private legendLow = document.getElementById('legend-low')!;
   private legendGrad = document.getElementById('legend-grad')!;
   private legendHigh = document.getElementById('legend-high')!;
+  private legendTitle = document.getElementById('overlay-legend-title');
+  private legendNote = document.getElementById('overlay-legend-note');
+  private layerSays = document.getElementById('layer-says');
+  private trafficLensSlot = document.getElementById('traffic-lens-slot');
   private serviceKindPicker = document.getElementById('service-kind-picker');
   private utilityLayerPicker = document.getElementById('utility-layer-picker');
   private roadStyleCard = document.getElementById('road-style-card')!;
@@ -1169,6 +1174,14 @@ export class HudView {
     }
     if (this.serviceKindPicker) this.serviceKindPicker.hidden = mode !== 'services';
     if (this.utilityLayerPicker) this.utilityLayerPicker.hidden = mode !== 'utilities';
+    if (this.trafficLensSlot) this.trafficLensSlot.hidden = !showsTrafficTools(mode);
+    const copy = mode === 'none' ? undefined : OVERLAY_COPY[mode];
+    if (this.layerSays) {
+      this.layerSays.textContent = copy ? copy.says : '';
+      this.layerSays.hidden = !copy;
+    }
+    if (this.legendTitle) this.legendTitle.textContent = copy ? copy.label : '';
+    if (this.legendNote) this.legendNote.textContent = copy ? copy.says : '';
     const def = OVERLAY_DEFS.find((d) => d.id === mode);
     if (!def || mode === 'none') {
       this.overlayLegend.hidden = true;

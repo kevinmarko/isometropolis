@@ -1255,6 +1255,15 @@
               <button type="button" id="btn-recenter" aria-label="⌖ Center camera on capital" title="Center camera on Chosen Civ capital">⌖</button>
             </div>
           </div>
+          <div id="overlay-legend" class="overlay-legend" role="group" aria-label="Map legend" hidden>
+            <strong id="overlay-legend-title" class="legend-title"></strong>
+            <div class="legend-scale">
+              <span id="legend-low">Low</span>
+              <span id="legend-grad" class="legend-grad"></span>
+              <span id="legend-high">High</span>
+            </div>
+            <span id="overlay-legend-note" class="legend-note"></span>
+          </div>
         </main>
 
         <!-- Right Chosen Civ & Telemetry Dock -->
@@ -1364,21 +1373,33 @@
               aria-controls="city-canvas"
             >
               <button type="button" data-overlay="none" aria-pressed="true" title="Normal View (0)">Normal</button>
-              <button type="button" data-overlay="realms" aria-pressed="false" title="Realm Borders (1)">Realms</button>
-              <button type="button" data-overlay="zoning" aria-pressed="false" title="RCI Zone &amp; Density Layers">Zones</button>
-              <button type="button" data-overlay="fertility" aria-pressed="false" title="Soil Fertility (2)">Fertility</button>
-              <button type="button" data-overlay="resources" aria-pressed="false" title="Timber &amp; Ore (3)">Ore/Wood</button>
-              <button type="button" data-overlay="faith" aria-pressed="false" title="Blessings &amp; Shrines (4)">Faith</button>
-              <button type="button" data-overlay="threats" aria-pressed="false" title="Lava &amp; Blazes (5)">Threats</button>
-              <button type="button" data-overlay="civic" aria-pressed="false" title="Public Health, Plague &amp; Irrigation (6)">Civic</button>
-              <button type="button" data-overlay="trade" aria-pressed="false" title="Imperial Trade Routes (7)">Trade</button>
-              <button type="button" data-overlay="traffic" aria-pressed="false" title="Traffic congestion: green free, amber busy, red jammed. In 3D, white stripes mark jammed streets with no transit nearby (where a bus or tram line would help)">Traffic</button>
-              <button type="button" data-overlay="land_value" aria-pressed="false" title="Neighborhood Land Value &amp; Smog">Land Val</button>
-              <button type="button" data-overlay="utilities" aria-pressed="false" title="Road Link, Water Mains &amp; Power Grid Coverage">Utilities</button>
-              <button type="button" data-overlay="noise" aria-pressed="false" title="Acoustic Noise &amp; Highway Roar">Noise</button>
-              <button type="button" data-overlay="services" aria-pressed="false" title="Police, Fire, School &amp; Hospital Reach After Capacity (8)">Services</button>
-              <button type="button" data-overlay="network_gaps" aria-pressed="false" title="Dead-End Roads &amp; Buildings With No Road Access">Gaps</button>
-              <button type="button" data-overlay="tourism" aria-pressed="false" title="Tourism Heat &amp; Sightseeing Spend: Airports, Cruise Piers, Hotels, Tour Bus Loops &amp; Landmarks">🧳 Tourism</button>
+              <div class="overlay-group" role="group" aria-label="Safety and services">
+                <span class="overlay-group-title">Safety and services</span>
+                <button type="button" data-overlay="services" aria-pressed="false" title="Police, Fire, School &amp; Hospital Reach After Capacity (8)">Services</button>
+                <button type="button" data-overlay="threats" aria-pressed="false" title="Lava &amp; Blazes (5)">Threats</button>
+                <button type="button" data-overlay="utilities" aria-pressed="false" title="Road Link, Water Mains &amp; Power Grid Coverage">Utilities</button>
+                <button type="button" data-overlay="network_gaps" aria-pressed="false" title="Dead-End Roads &amp; Buildings With No Road Access">Gaps</button>
+              </div>
+              <div class="overlay-group" role="group" aria-label="Economy">
+                <span class="overlay-group-title">Economy</span>
+                <button type="button" data-overlay="traffic" aria-pressed="false" title="Traffic congestion: green free, amber busy, red jammed. In 3D, white stripes mark jammed streets with no transit nearby (where a bus or tram line would help)">Traffic</button>
+                <button type="button" data-overlay="land_value" aria-pressed="false" title="Neighborhood Land Value &amp; Smog">Land Val</button>
+                <button type="button" data-overlay="zoning" aria-pressed="false" title="RCI Zone &amp; Density Layers">Zones</button>
+                <button type="button" data-overlay="trade" aria-pressed="false" title="Imperial Trade Routes (7)">Trade</button>
+              </div>
+              <div class="overlay-group" role="group" aria-label="Land">
+                <span class="overlay-group-title">Land</span>
+                <button type="button" data-overlay="fertility" aria-pressed="false" title="Soil Fertility (2)">Fertility</button>
+                <button type="button" data-overlay="resources" aria-pressed="false" title="Timber &amp; Ore (3)">Ore/Wood</button>
+                <button type="button" data-overlay="noise" aria-pressed="false" title="Acoustic Noise &amp; Highway Roar">Noise</button>
+              </div>
+              <div class="overlay-group" role="group" aria-label="People and culture">
+                <span class="overlay-group-title">People and culture</span>
+                <button type="button" data-overlay="realms" aria-pressed="false" title="Realm Borders (1)">Realms</button>
+                <button type="button" data-overlay="faith" aria-pressed="false" title="Blessings &amp; Shrines (4)">Faith</button>
+                <button type="button" data-overlay="civic" aria-pressed="false" title="Public Health, Plague &amp; Irrigation (6)">Civic</button>
+                <button type="button" data-overlay="tourism" aria-pressed="false" title="Tourism Heat &amp; Sightseeing Spend: Airports, Cruise Piers, Hotels, Tour Bus Loops &amp; Landmarks">Tourism</button>
+              </div>
             </div>
             <div id="service-kind-picker" class="service-kind-picker" role="radiogroup" aria-label="Service shown on the map" hidden>
               <button type="button" role="radio" data-service-kind="police" aria-checked="true" title="Police reach (press 8 again to cycle)">🚓 Police</button>
@@ -1394,14 +1415,10 @@
               <button type="button" role="radio" data-utility-layer="contam" aria-checked="false" title="Raw-sewage contamination of lakes, rivers and the sea">☣️ Dirty</button>
               <button type="button" role="radio" data-utility-layer="trash" aria-checked="false" title="Trash piling up on tiles, and landfills">🗑️ Trash</button>
             </div>
-            <div id="overlay-legend" class="overlay-legend" hidden>
-              <span id="legend-low">Low</span>
-              <span id="legend-grad" class="legend-grad"></span>
-              <span id="legend-high">High</span>
-            </div>
+            <p id="layer-says" class="layer-says" hidden></p>
             <!-- Stable slots for controls src/ui/uxTooling.ts builds at runtime (Transit lines, Replay tour; Traffic). -->
             <div id="layers-extras" class="layers-extras"></div>
-            <div id="traffic-lens-slot" class="traffic-lens-slot"></div>
+            <div id="traffic-lens-slot" class="traffic-lens-slot" hidden></div>
             <label for="problem-badges-switch" class="switch-pill full-switch compact-switch" title="Show floating shortage icons (⚡ Power, 💧 Water, 🛣️ Road, 💼 Jobs) on map">
               <span>Problem Badges</span>
               <input id="problem-badges-switch" type="checkbox" switch checked />
