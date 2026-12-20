@@ -16,6 +16,7 @@ import {
   projectilePoint,
   selectLiveFx,
   shownHp,
+  stillDying,
 } from '../render3d/fx/battleFxLogic.ts';
 
 let nextId = 1;
@@ -216,5 +217,28 @@ describe('shownHp', () => {
 
   it('never shows more than the unit can have', () => {
     expect(shownHp(95, 100, 40)).toBe(100);
+  });
+});
+
+describe('stillDying: a unit the sim has killed but whose shot has not landed', () => {
+  const held = (id: number, hp: number): ReadonlyMap<number, number> => new Map([[id, hp]]);
+
+  it('is true while a shot that hit the unit is still in the air', () => {
+    // 20 hit points left, a 25 point arrow in flight: the sim says -5, the player should still see a unit with 20
+    expect(stillDying({ id: 7, hp: -5, maxHp: 100 }, held(7, 25))).toBe(true);
+  });
+
+  it('is false once nothing is in the air at that unit', () => {
+    expect(stillDying({ id: 7, hp: -5, maxHp: 100 }, new Map())).toBe(false);
+    expect(stillDying({ id: 7, hp: -5, maxHp: 100 }, held(8, 25))).toBe(false); // an arrow at another unit
+  });
+
+  it('is false when something that already landed (a sword blow) killed it, whatever is still flying', () => {
+    // 20 hit points, a 10 point arrow in the air, then a 60 point sword blow: the arrow alone would not have killed it
+    expect(stillDying({ id: 7, hp: -50, maxHp: 100 }, held(7, 10))).toBe(false);
+  });
+
+  it('is false for a unit that is simply alive', () => {
+    expect(stillDying({ id: 7, hp: 40, maxHp: 100 }, held(7, 10))).toBe(false);
   });
 });

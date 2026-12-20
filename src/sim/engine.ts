@@ -1081,6 +1081,8 @@ export class WorldState implements WorldContext {
   public tiles: Tile[][];
   public civs: Civilization[];
   public units: UnitAgent[] = [];
+  /** Casualties of a shot that has not landed yet, drawn until it does (see `WorldContext.dyingUnits`). Never saved. */
+  public dyingUnits: UnitAgent[] = [];
   public weather: WeatherCell[] = [];
   public effects: VisualEffect[] = [];
   public incidents: CityIncident[] = [];
@@ -12331,6 +12333,7 @@ export class WorldState implements WorldContext {
       .slice(-80)
       .map((e) => ({ ...e }));
     this.effects = [];
+    this.dyingUnits = [];
     this.miracleHighlights = [];
     this.milestoneNotices = [];
     this.markAllRenderDirty();

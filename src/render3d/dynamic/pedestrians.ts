@@ -5,6 +5,7 @@
 import { MAP_SIZE, StructureType, Tile, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
+import { pendingHitHp, stillDying } from '../../sim/war/hitHold.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
 import { isNightlifeVenue, nightlifeQueueSize } from '../../sim/nightlife.ts';
@@ -1742,10 +1743,16 @@ export class PedestrianManager {
     const stepDt = clamp(dt, 0, 0.1);
     const stamp = ++this.frameStamp;
 
-    // 1. Live non-vehicle UnitAgents (all 20 humanoid / wildlife / boss / warship / siege roles)
-    for (let i = 0; i < state.units.length; i++) {
-      const u = state.units[i];
-      if (u.hp <= 0) continue;
+    // 1. Live non-vehicle UnitAgents (all 20 humanoid / wildlife / boss / warship / siege roles), then the casualties of
+    //    a shot that has not landed (sim/war/hitHold.ts): the sim removed them when the shot was fired, they are drawn
+    //    until it touches down so nothing vanishes before the arrow reaches it.
+    const dying = state.dyingUnits;
+    const inAir = dying.length > 0 ? pendingHitHp(state.effects) : null;
+    const liveCount = state.units.length;
+    for (let i = 0; i < liveCount + dying.length; i++) {
+      const isDying = i >= liveCount;
+      const u = isDying ? dying[i - liveCount] : state.units[i];
+      if (isDying ? !stillDying(u, inAir!) : u.hp <= 0) continue;
       const arch = resolveUnitArch(u);
       if (!arch) continue;
 
