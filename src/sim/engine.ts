@@ -207,7 +207,7 @@ import {
   triggerTrialInvasion,
   type TrialInvasionResult,
 } from './warfare.ts';
-import { getFreshStructureCensus } from './structureCensus.ts';
+import { getFreshStructureCensus, type StructureCensus } from './structureCensus.ts';
 import {
   WARFARE_PACING_DEFS,
   WARFARE_PACING_ORDER,
@@ -2486,9 +2486,15 @@ export class WorldState implements WorldContext {
   /**
    * `cacheCensus` (end of stepWorldTick only): leave the structure census walked here for the next realtime step to
    * reuse (structureCensus.getFreshStructureCensus).
+   *
+   * Returns the census it walked. That walk also lists the airports, market buildings and holy sites, so this
+   * method needs no tile walk of its own, and a caller that goes on to `evaluateVictories` can pass the census on
+   * instead of walking the map a third time. The census is exact for the tiles as they are on return: the blockade
+   * pass only writes `blockaded`, never a structure, owner or build progress.
    */
-  public rebuildTradeRoutes(cacheCensus = false): void {
-    const { fullyBlockadedCivs } = evaluateNavalBlockades(this, getFreshStructureCensus(this, cacheCensus));
+  public rebuildTradeRoutes(cacheCensus = false): StructureCensus {
+    const census = getFreshStructureCensus(this, cacheCensus);
+    const { fullyBlockadedCivs } = evaluateNavalBlockades(this, census);
     const chosenSeaMult = getActiveRelicModifiers(this, this.chosenCivId).seaTradeMult;
     const hasAirdock = new Set<number>();
     const hasIntlAirport = new Set<number>();
@@ -2498,27 +2504,28 @@ export class WorldState implements WorldContext {
 
     for (const c of this.civs) cityLists.set(c.id, []);
 
-    for (let y = 0; y < MAP_SIZE; y++) {
-      for (let x = 0; x < MAP_SIZE; x++) {
-        const t = this.tiles[y][x];
-        if (t.ownerCivId === null || t.buildProgress < 100) continue;
-        if (t.structure === 'town_hall') cityLists.get(t.ownerCivId)?.push({ x, y });
-        else if (
-          t.structure === 'airdock' ||
-          t.structure === 'regional_airport' ||
-          t.structure === 'international_airport'
-        ) {
-          hasAirdock.add(t.ownerCivId);
-          if (t.structure === 'international_airport') hasIntlAirport.add(t.ownerCivId);
-        }
-        else if (t.structure === 'dock' || (t.structure === 'cargo_seaport' && isMultiTilePrimary(t))) {
-          hasDock.add(t.ownerCivId);
-        }
-        else if (t.structure === 'market' || t.structure === 'bank' || t.structure === 'emporium') {
-          hasMarket.add(t.ownerCivId);
-        }
+    // Town halls, air docks, docks and cargo seaports are census candidates; airports and market buildings are the
+    // census's trade sites. Both lists are row-major, so each civ's town halls keep the order the map walk gave them.
+    const noteTradeTile = (t: Tile): void => {
+      if (t.ownerCivId === null || t.buildProgress < 100) return;
+      if (t.structure === 'town_hall') cityLists.get(t.ownerCivId)?.push({ x: t.x, y: t.y });
+      else if (
+        t.structure === 'airdock' ||
+        t.structure === 'regional_airport' ||
+        t.structure === 'international_airport'
+      ) {
+        hasAirdock.add(t.ownerCivId);
+        if (t.structure === 'international_airport') hasIntlAirport.add(t.ownerCivId);
       }
-    }
+      else if (t.structure === 'dock' || (t.structure === 'cargo_seaport' && isMultiTilePrimary(t))) {
+        hasDock.add(t.ownerCivId);
+      }
+      else if (t.structure === 'market' || t.structure === 'bank' || t.structure === 'emporium') {
+        hasMarket.add(t.ownerCivId);
+      }
+    };
+    for (const t of census.candidates) noteTradeTile(t);
+    for (const t of census.tradeSites) noteTradeTile(t);
 
     const routes: TradeRoute[] = [];
     for (const c of this.civs) {
@@ -2611,24 +2618,30 @@ export class WorldState implements WorldContext {
     }
 
     this.tradeRoutes = routes;
+    return census;
   }
 
-  public evaluateVictories(recordIfWon = false): VictoryProgress[] {
+  /**
+   * `census`: one walked just now over these same tiles (what `rebuildTradeRoutes` returns), when the caller has one,
+   * so the holy sites come from its list instead of another full-map walk. Leave it out and the map is walked here.
+   */
+  public evaluateVictories(recordIfWon = false, census?: StructureCensus): VictoryProgress[] {
     const chosen = this.getChosenCiv();
     let holySites = 0;
-    for (let y = 0; y < MAP_SIZE; y++) {
-      for (let x = 0; x < MAP_SIZE; x++) {
-        const t = this.tiles[y][x];
-        if (
-          t.ownerCivId === chosen.id &&
-          t.buildProgress >= 100 &&
-          (!isMultiTile(t) || isMultiTilePrimary(t)) &&
-          (t.structure === 'shrine' ||
-            t.structure === 'amphitheater' ||
-            t.structure === 'mage_tower' ||
-            t.structure === 'wonder')
-        ) {
-          holySites++;
+    const isChosenHolySite = (t: Tile): boolean =>
+      t.ownerCivId === chosen.id &&
+      t.buildProgress >= 100 &&
+      (!isMultiTile(t) || isMultiTilePrimary(t)) &&
+      (t.structure === 'shrine' ||
+        t.structure === 'amphitheater' ||
+        t.structure === 'mage_tower' ||
+        t.structure === 'wonder');
+    if (census) {
+      for (const t of census.holySites) if (isChosenHolySite(t)) holySites++;
+    } else {
+      for (let y = 0; y < MAP_SIZE; y++) {
+        for (let x = 0; x < MAP_SIZE; x++) {
+          if (isChosenHolySite(this.tiles[y][x])) holySites++;
         }
       }
     }
@@ -5222,8 +5235,8 @@ export class WorldState implements WorldContext {
     evaluateScenarioProgress(this);
     stepPeaceOffer(this);
     stepRivalNews(this);
-    this.rebuildTradeRoutes(true);
-    this.evaluateVictories(true);
+    const tickEndCensus = this.rebuildTradeRoutes(true);
+    this.evaluateVictories(true, tickEndCensus);
     this.newsFeed = generateCityHeadlines(this);
     const playerCiv = this.getChosenCiv();
     if (playerCiv.isAlive) {

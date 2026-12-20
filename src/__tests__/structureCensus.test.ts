@@ -268,4 +268,113 @@ describe('realtime structure census', () => {
     expect(flags(viaCensus)).toEqual(flags(full));
     expect(flags(full)).not.toContain('10,10');
   });
+
+  it('lists every airport, market building and holy site row-major, exactly as a scan of the whole map would', () => {
+    const world = lakeWorld();
+    const kinds: Tile['structure'][] = [
+      'regional_airport', 'international_airport', 'market', 'bank', 'emporium',
+      'shrine', 'amphitheater', 'mage_tower', 'wonder',
+      'town_hall', 'barracks', 'dock', 'house', 'road',
+    ];
+    const civId = world.civs[0].id;
+    // A deterministic scatter over the whole map, including its first and last tiles.
+    for (let i = 0; i < 400; i++) setSt(world, (i * 37 + 11) % MAP_SIZE, (i * 91 + 5) % MAP_SIZE, kinds[i % kinds.length], civId);
+    setSt(world, 0, 0, 'shrine', civId);
+    setSt(world, MAP_SIZE - 1, MAP_SIZE - 1, 'market', civId);
+
+    const scan = (names: readonly string[]) =>
+      world.tiles.flatMap((row) => row.filter((t) => names.includes(t.structure))).map((t) => `${t.x},${t.y}`);
+    const keys = (tiles: Tile[]) => tiles.map((t) => `${t.x},${t.y}`);
+    const census = getFreshStructureCensus(world);
+
+    const trade = scan(['regional_airport', 'international_airport', 'market', 'bank', 'emporium']);
+    const holy = scan(['shrine', 'amphitheater', 'mage_tower', 'wonder']);
+    expect(trade.length).toBeGreaterThan(50);
+    expect(holy.length).toBeGreaterThan(50);
+    expect(keys(census.tradeSites)).toEqual(trade);
+    expect(keys(census.holySites)).toEqual(holy);
+    // The lists the realtime passes use are unchanged by sharing the walk.
+    expect(keys(census.candidates)).toEqual(
+      scan([
+        'town_hall', 'barracks', 'citadel', 'sea_fort', 'forge', 'warehouse', 'granary', 'hospital', 'train_station',
+        'airdock', 'ferry_terminal', 'dock', 'cargo_seaport', 'drawbridge',
+      ])
+    );
+  });
+
+  it('victory progress counts the chosen civ\'s finished holy sites the same from a census as from its own walk', () => {
+    const world = lakeWorld();
+    const chosen = world.getChosenCiv();
+    const other = world.civs.find((c) => c.id !== chosen.id)!;
+    const counted: [number, number][] = [[10, 10], [12, 10], [14, 10], [16, 10]];
+    setSt(world, 10, 10, 'shrine', chosen.id);
+    setSt(world, 12, 10, 'amphitheater', chosen.id);
+    setSt(world, 14, 10, 'mage_tower', chosen.id);
+    setSt(world, 16, 10, 'wonder', chosen.id);
+    // Not counted: another civ's site and one still under construction.
+    setSt(world, 18, 10, 'shrine', other.id);
+    setSt(world, 20, 10, 'shrine', chosen.id).buildProgress = 50;
+
+    const culture = (progress: ReturnType<WorldState['evaluateVictories']>) =>
+      progress.find((p) => p.type === 'faith_culture')!.current;
+    const ownWalk = world.evaluateVictories(false);
+    const viaCensus = world.evaluateVictories(false, getFreshStructureCensus(world));
+    expect(viaCensus).toEqual(ownWalk);
+
+    for (const [x, y] of counted) world.tiles[y][x].structure = 'none';
+    const withoutSites = world.evaluateVictories(false, getFreshStructureCensus(world));
+    expect(culture(ownWalk) - culture(withoutSites)).toBe(counted.length * 45);
+    expect(world.evaluateVictories(false)).toEqual(withoutSites);
+  });
+
+  it('trade routes follow town halls, docks, airports and markets: finished buildings only, halls in map order', () => {
+    const world = lakeWorld();
+    const [a, b] = world.civs;
+    world.setDiplomacy(a.id, b.id, 'trade');
+    expect(a.relations[b.id]).toBe('trade');
+    setSt(world, 40, 10, 'town_hall', a.id);
+    setSt(world, 10, 10, 'town_hall', a.id);
+    setSt(world, 5, 20, 'town_hall', a.id);
+    setSt(world, 70, 70, 'town_hall', b.id);
+    a.capital = { x: 10, y: 10 };
+    b.capital = { x: 70, y: 70 };
+    const rebuild = () => {
+      world.rebuildTradeRoutes();
+      return world.tradeRoutes;
+    };
+    const ext = () => rebuild().find((r) => r.id === `ext-${a.id}-${b.id}`);
+
+    // Capital first, then the other halls row-major; no trade building anywhere yet.
+    let routes = rebuild();
+    expect(a.cities.map((c) => `${c.x},${c.y}`)).toEqual(['10,10', '40,10', '5,20']);
+    expect(routes.filter((r) => r.id.startsWith(`dom-${a.id}-`)).map((r) => `${r.id} ${r.mode} -> ${r.toCity.x},${r.toCity.y}`)).toEqual([
+      `dom-${a.id}-1 land -> 40,10`,
+      `dom-${a.id}-2 land -> 5,20`,
+    ]);
+    expect(ext()).toBeUndefined();
+
+    // A market still being built does not open trade; the finished one does.
+    const market = setSt(world, 80, 80, 'market', b.id);
+    market.buildProgress = 60;
+    expect(ext()).toBeUndefined();
+    market.buildProgress = 100;
+    expect(ext()?.mode).toBe('land');
+
+    setSt(world, 100, 100, 'dock', a.id);
+    expect(ext()?.mode).toBe('land');
+    setSt(world, 101, 100, 'dock', b.id);
+    expect(ext()?.mode).toBe('sea');
+
+    setSt(world, 110, 110, 'airdock', a.id);
+    expect(ext()?.mode).toBe('sea');
+    setSt(world, 111, 110, 'airdock', b.id);
+    const air = ext()!;
+    expect(air.mode).toBe('air');
+    // An international airport on either side lifts the air route's income.
+    setSt(world, 120, 120, 'international_airport', a.id);
+    expect(ext()!.goldPerTick).toBeGreaterThan(air.goldPerTick);
+    // A domestic air route needs an air dock or airport of the civ's own.
+    expect(rebuild().find((r) => r.id === `dom-${a.id}-1`)?.mode).toBe('air');
+    expect(rebuild().find((r) => r.id === `dom-${b.id}-1`)).toBeUndefined();
+  });
 });
