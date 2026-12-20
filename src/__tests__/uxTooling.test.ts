@@ -1075,6 +1075,40 @@ describe('UxHud runtime controls land in the dock slots', () => {
       hudWith(null, log).showTourStep(step, 0, 2);
       expect(log).toEqual([]);
     });
+    it('opens the closed top-bar menu that holds the anchor, and closes it when the step moves on or the tour ends', () => {
+      const log: string[] = [];
+      const menu = {
+        open: false,
+        matches: (sel: string) => sel === ':popover-open' && menu.open,
+        showPopover: () => {
+          menu.open = true;
+          log.push('show');
+        },
+        hidePopover: () => {
+          menu.open = false;
+          log.push('hide');
+        },
+      };
+      const inMenu = { classList: { add: () => {}, remove: () => {} }, closest: (sel: string) => (sel === '.top-menu[popover]' ? menu : null) };
+      const outside = { classList: { add: () => {}, remove: () => {} }, closest: () => null };
+      const doc = fakeDoc({});
+      vi.stubGlobal('document', { querySelector: (sel: string) => (sel === '#in' ? inMenu : sel === '#out' ? outside : null) });
+      const hud = new UxHud(deps, doc);
+      hud.showTourStep({ ...step, anchor: '#in' }, 0, 3);
+      expect(menu.open).toBe(true);
+      hud.showTourStep({ ...step, anchor: '#out' }, 1, 3);
+      expect(menu.open).toBe(false);
+      hud.showTourStep({ ...step, anchor: '#in' }, 2, 3);
+      hud.hideTour();
+      expect(log).toEqual(['show', 'hide', 'show', 'hide']);
+      // A menu the player opened is left open by the tour.
+      menu.open = true;
+      log.length = 0;
+      hud.showTourStep({ ...step, anchor: '#in' }, 0, 3);
+      hud.hideTour();
+      expect(log).toEqual([]);
+      expect(menu.open).toBe(true);
+    });
   });
 });
 

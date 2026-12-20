@@ -39,7 +39,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'life',
     title: 'The city is alive',
-    body: 'Cars, buses and pedestrians go about their day. Click one to ride along with it; press Esc or Follow to let go.',
+    body: 'Cars, buses and pedestrians go about their day. Click one to ride along with it; press Esc, or Follow in the View menu, to let go.',
     focus: { x: 116, y: 126, zoom: 1.3 },
     rot: 0,
     anchor: '#btn-follow-cam',
@@ -55,7 +55,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'time',
     title: 'Time of day',
-    body: 'Drag the time slider to move the sun, and pick a day speed. Night brings lit windows and traffic trails.',
+    body: 'In the View menu, drag the time slider to move the sun, and pick a day speed. Night brings lit windows and traffic trails.',
     focus: { x: 116, y: 124, zoom: 1.4 },
     rot: 0,
     dayTime: 0.78,

@@ -15,6 +15,7 @@ import { DIAG_CSS, renderTrafficDiagnosis } from './trafficDiagnosisView.ts';
 import type { DataOverlayFlags, UxOverlayId } from '../render3d/overlays3d.ts';
 import { transitLegendColor } from '../render3d/transitOverlay3d.ts';
 import type { TourStep } from './tour.ts';
+import { syncTourMenus, type TourMenuLike } from './tourMenus.ts';
 
 export const DAY_SPEED_KEY = 'isometropolis_day_speed_v1';
 export const DAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8] as const;
@@ -125,6 +126,8 @@ export class UxHud {
   private lastSynced = -1;
   public readonly flags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false, transit: false };
   private anchored: Element[] = [];
+  /** Top-bar menus the tour opened to show an anchor; closed again when the step changes or the tour ends. */
+  private tourMenus: TourMenuLike[] = [];
   private readonly toggleBtns = new Map<UxOverlayId, HTMLButtonElement>();
   private lensEl: HTMLElement | null = null;
   /** True while World Overlays is on its Traffic view (the heatmap is shown, so the trip chips are too). */
@@ -417,13 +420,13 @@ export class UxHud {
     this.tour.hidden = false;
     for (const el of this.anchored) el.classList.remove('ux-tour-anchor');
     this.anchored = [];
-    if (step.anchor) {
-      const el = document.querySelector(step.anchor);
-      if (el) {
-        this.deps.onRevealAnchor?.(el);
-        el.classList.add('ux-tour-anchor');
-        this.anchored.push(el);
-      }
+    const el = step.anchor ? document.querySelector(step.anchor) : null;
+    // An anchor inside a closed City / World / View menu would be invisible: open that menu for this step.
+    this.tourMenus = syncTourMenus(this.tourMenus, el);
+    if (el) {
+      this.deps.onRevealAnchor?.(el);
+      el.classList.add('ux-tour-anchor');
+      this.anchored.push(el);
     }
     this.tour.querySelector<HTMLButtonElement>('[data-tour="next"]')?.focus({ preventScroll: true });
   }
@@ -432,6 +435,7 @@ export class UxHud {
     this.tour.hidden = true;
     for (const el of this.anchored) el.classList.remove('ux-tour-anchor');
     this.anchored = [];
+    this.tourMenus = syncTourMenus(this.tourMenus, null);
   }
 
   public get tourVisible(): boolean {
