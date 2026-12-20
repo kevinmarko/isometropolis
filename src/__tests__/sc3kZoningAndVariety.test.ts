@@ -15,6 +15,7 @@ import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/bui
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import type { StructureType, Tile, ZoneCategory, ZoneDensity } from '../types.ts';
 import { ARCHETYPE_SWEEP_TIMEOUT_MS } from './support/timeouts.ts';
+import { firstBadVertex, firstDegenerateTriangle } from './helpers/vertexChecks.ts';
 import { isSmokeEmis } from '../render3d/smoke.ts';
 
 type P2 = [number, number];
@@ -376,14 +377,10 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
       // Bank and emporium are held to COPLANAR_STRICT (2e-5); legacy 2x2 townhouse steppedGable finial vs ridgeCap has pre-existing sub-1e-3 overlap.
       expect(coplanarHits([b.s, b.e, b.g, b.m], st === 'townhouse' ? 1e-3 : 2e-5), `2x2 ${st} coplanar`).toBe(0);
       for (const bat of [b.s, b.e, b.g, b.m]) {
-        for (let i = 0; i < bat.pos.length; i += 3) {
-          expect(Number.isFinite(bat.pos[i])).toBe(true);
-          expect(bat.pos[i]).toBeGreaterThanOrEqual(7 - 0.02);
-          expect(bat.pos[i]).toBeLessThanOrEqual(9 + 0.02);
-          expect(bat.pos[i + 2]).toBeGreaterThanOrEqual(6 - 0.02);
-          expect(bat.pos[i + 2]).toBeLessThanOrEqual(8 + 0.02);
-          expect(bat.pos[i + 1]).toBeGreaterThanOrEqual(-0.005);
-        }
+        expect(
+          firstBadVertex(bat.pos, { minX: 7 - 0.02, maxX: 9 + 0.02, minZ: 6 - 0.02, maxZ: 8 + 0.02, minY: -0.005 }),
+          `2x2 ${st} vertices finite and inside the lot`,
+        ).toBeNull();
       }
     }
   });
@@ -469,20 +466,11 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
           let tris = 0;
           for (const bat of bats) {
             tris += bat.pos.length / 9;
-            for (let i = 0; i < bat.pos.length; i += 3) {
-              expect(Number.isFinite(bat.pos[i]), `${entry.name} finite`).toBe(true);
-              expect(bat.pos[i], `${entry.name} ${w}x${h} minX`).toBeGreaterThanOrEqual(tx - 0.02);
-              expect(bat.pos[i], `${entry.name} ${w}x${h} maxX`).toBeLessThanOrEqual(tx + w + 0.02);
-              expect(bat.pos[i + 2], `${entry.name} ${w}x${h} minZ`).toBeGreaterThanOrEqual(ty - 0.02);
-              expect(bat.pos[i + 2], `${entry.name} ${w}x${h} maxZ`).toBeLessThanOrEqual(ty + h + 0.02);
-              expect(bat.pos[i + 1], `${entry.name} ${w}x${h} minY`).toBeGreaterThanOrEqual(-0.005);
-            }
-            for (let i = 0; i < bat.pos.length; i += 9) {
-              const ax = bat.pos[i + 3] - bat.pos[i], ay = bat.pos[i + 4] - bat.pos[i + 1], az = bat.pos[i + 5] - bat.pos[i + 2];
-              const bx = bat.pos[i + 6] - bat.pos[i], by = bat.pos[i + 7] - bat.pos[i + 1], bz = bat.pos[i + 8] - bat.pos[i + 2];
-              const a2 = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
-              expect(a2, `${entry.name} non-degenerate`).toBeGreaterThan(1e-8);
-            }
+            expect(
+              firstBadVertex(bat.pos, { minX: tx - 0.02, maxX: tx + w + 0.02, minZ: ty - 0.02, maxZ: ty + h + 0.02, minY: -0.005 }),
+              `${entry.name} ${w}x${h} vertices finite and inside the lot`,
+            ).toBeNull();
+            expect(firstDegenerateTriangle(bat.pos), `${entry.name} non-degenerate`).toBeNull();
           }
           expect(tris, `${entry.name} geometry`).toBeGreaterThan(20);
           const hits = coplanarStrict(bats);
@@ -761,14 +749,10 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
             // office_tower is held to COPLANAR_STRICT (2e-5); legacy apartment lShapeBlock/uShapeCourtyardBlock/roofGarden has pre-existing sub-1e-3 overlaps.
             expect(coplanarHits([lb.s, lb.e, lb.g, lb.m], st === 'office_tower' ? 2e-5 : 1e-3), `${st} ${theme} ${w}x${h} seed=${seed} coplanar`).toBe(0);
             for (const bat of allBats) {
-              for (let i = 0; i < bat.pos.length; i += 3) {
-                expect(Number.isFinite(bat.pos[i]), `${st} ${theme} finite`).toBe(true);
-                expect(bat.pos[i], `${st} ${theme} minX`).toBeGreaterThanOrEqual(tx - 0.02);
-                expect(bat.pos[i], `${st} ${theme} maxX`).toBeLessThanOrEqual(tx + w + 0.02);
-                expect(bat.pos[i + 2], `${st} ${theme} minZ`).toBeGreaterThanOrEqual(ty - 0.02);
-                expect(bat.pos[i + 2], `${st} ${theme} maxZ`).toBeLessThanOrEqual(ty + h + 0.02);
-                expect(bat.pos[i + 1], `${st} ${theme} minY`).toBeGreaterThanOrEqual(-0.005);
-              }
+              expect(
+                firstBadVertex(bat.pos, { minX: tx - 0.02, maxX: tx + w + 0.02, minZ: ty - 0.02, maxZ: ty + h + 0.02, minY: -0.005 }),
+                `${st} ${theme} ${w}x${h} vertices finite and inside the lot`,
+              ).toBeNull();
             }
             const nearMaxY = maxYOf(allBats);
             const farMaxY = maxYOf([lb.s, lb.e, lb.g, lb.m, lb.s.lodFar!, lb.e.lodFar!, lb.g.lodFar!, lb.m.lodFar!]);
@@ -822,12 +806,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
         lit: 0.75, abandoned: false, damaged: false, scorched: false, civCol: rgb('#3b82f6'), season: 'Summer', district: 'mixed',
       });
       for (const bat of [b.s, b.e, b.g, b.m]) {
-        for (let i = 0; i < bat.pos.length; i++) {
-          expect(Number.isFinite(bat.pos[i]), `pinned brick_art_deco (${tx},${ty}) finite pos`).toBe(true);
-        }
-        for (let i = 1; i < bat.pos.length; i += 3) {
-          expect(bat.pos[i], `pinned brick_art_deco (${tx},${ty}) grounded`).toBeGreaterThanOrEqual(-0.005);
-        }
+        expect(firstBadVertex(bat.pos, { minY: -0.005 }), `pinned brick_art_deco (${tx},${ty}) finite and grounded`).toBeNull();
       }
       if (tx !== 18 || ty !== 22) {
         expect(coplanarHits([b.s, b.e, b.g, b.m], 2e-5), `pinned brick_art_deco (${tx},${ty})`).toBe(0);

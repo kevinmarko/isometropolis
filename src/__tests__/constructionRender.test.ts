@@ -12,6 +12,7 @@ import { WorldState } from '../sim/engine.ts';
 import { classifyConstructionTier, type ConstructionTier } from '../sim/construction.ts';
 import type { DistrictArchTheme, StructureType, Tile } from '../types.ts';
 import { COPLANAR_STRICT, coplanarHits } from './helpers/coplanarProbe.ts';
+import { firstNonFiniteIndex, firstNonUnitNormal } from './helpers/vertexChecks.ts';
 import { countDegenerate, findCoplanarOverlaps, maxEmis, OX, OY, resetPatch } from './helpers/render3dProbe.ts';
 
 const LOD_KEYS = ['solid', 'emissive', 'glass', 'metal'] as const;
@@ -143,13 +144,8 @@ function maxWorldY(b: ChunkBatches): number {
 function assertFiniteUnitNormalsAndNonDegenerate(b: ChunkBatches, label: string): void {
   for (const k of LOD_KEYS) {
     const bat = b[k];
-    for (let i = 0; i < bat.pos.length; i++) {
-      expect(Number.isFinite(bat.pos[i]), `${label} ${k} finite pos`).toBe(true);
-    }
-    for (let i = 0; i < bat.nor.length; i += 3) {
-      const len = Math.hypot(bat.nor[i], bat.nor[i + 1], bat.nor[i + 2]);
-      expect(Math.abs(len - 1), `${label} ${k} unit normal`).toBeLessThan(1e-3);
-    }
+    expect(firstNonFiniteIndex(bat.pos), `${label} ${k} finite pos (first bad coordinate index)`).toBe(-1);
+    expect(firstNonUnitNormal(bat.nor), `${label} ${k} unit normal (first bad normal index)`).toBe(-1);
     expect(countDegenerate(bat), `${label} ${k} zero degenerate tris`).toBe(0);
   }
 }
