@@ -168,6 +168,16 @@ that is a later clean-up. Tests that write tiles directly call `invalidateReserv
   rotation (one stub per touching edge tile).
 - `src/__tests__/overWaterPlacement.test.ts` covers the placement hooks shared with the waterfront pieces.
 
+## AI civs
+
+Computer civs build small reserves too (`stepAiLeisureBuild` in `src/sim/civAi.ts`): a Reserve Lodge within 4 tiles of a
+waterfall, canyon, reef or vent on their own flat land, then boardwalks, an enclosure, a Biodome, an Aquarium and a Sky Needle.
+One piece per civ every 10 ticks (staggered by civ id), at most 2 unfinished at once, per-kind caps, population and era gates,
+a gold reserve of 300 + 1 per citizen, never at war, never importing to pay. The AI applies the exported `reservePlacementVeto`
+and mirrors the engine's footprint rules (flat sites only, so it never uses the relaxed-slope rule) and shields setpiece
+tiles while linking a piece to the street network. Setpiece scans are cached and nothing draws from the world rng.
+Tests: `civAiNatureWaterfront.test.ts`.
+
 ## Known limits
 
 - A dome or tower with no lodge nearby is not a complex and shows no card.

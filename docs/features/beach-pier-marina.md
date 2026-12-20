@@ -176,6 +176,13 @@ Summer props need the season to be Summer; for the night glow use `d.setDayTime(
 - `overWaterPlacement.test.ts`: the engine's over-water cell rule for the pier and berth.
 - `render3d_e2e_matrix.test.ts` includes all four piece types.
 
+## AI civs
+
+Computer civs build seaside fronts (`stepAiLeisureBuild` in `src/sim/civAi.ts`): Shore Boardwalks first, then an Arcade Pier
+(needs power), then a Yacht Club and a Marina Berth from Age III. Piers and berths must pass `waterfrontPlacementVeto` and keep
+clear of docks and ferry or water taxi landings. They share the reserve rate limits and gold reserve (see nature-reserves.md).
+The AI does not paint beaches yet.
+
 ## Known limits
 
 - **Beach counting cost:** each pass reads about 50 to 60 tiles per piece with no early exit, so hundreds of boardwalk pieces
