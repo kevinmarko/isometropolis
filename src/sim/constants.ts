@@ -191,8 +191,10 @@ export const COAL_MINE_DRAIN_PER_TICK = 2.4;
 export const COAL_SALE_FRACTION = 0.25;
 /**
  * Gold paid per ton of coal sold. A Coal Mine at steady state sells what it digs (2.4 tons a tick), so it earns
- * 2.4 x 0.4 = 0.96 gold a tick: 40% of the 2.4 a tick a stone & gold-ore mine digs, read as gold. coalSales.test.ts pins
- * "at most half" so a retune cannot make coal outpay a gold-ore mine.
+ * 2.4 x 0.4 = 0.96 gold a tick. That is small next to a city's income: a starting city earns roughly 25 gold a tick, and
+ * a Workshop alone adds about 1.2. (A mine in the economy yields stone only and pays no gold, so coal is not priced
+ * against a mine.) coalSales.test.ts pins the price at no more than half a gold a ton and a steady mine at under 1 gold
+ * a tick, so a retune cannot turn coal into a gold engine.
  */
 export const COAL_PRICE_GOLD = 0.4;
 

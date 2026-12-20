@@ -115,15 +115,17 @@ describe('coalSale: the rule for what sells', () => {
     expect(ticks).toBeLessThan(40);
   });
 
-  it('a Coal Mine pays clearly less gold per tick than a gold-ore mine', () => {
-    // The economy has no gold line for a mine: a mine (on any deposit) adds a flat load of 2.4 a tick (`stat.mines * 2.4`
-    // in computeRawYields; COAL_MINE_YIELD_PER_TICK is that same load). This reads a gold-ore mine's load as gold, one
-    // unit of gold per unit dug. A steady Coal Mine sells exactly what it digs, so its gold per tick is load x price.
-    const goldOreMineGoldPerTick = LOAD;
+  it('a steady Coal Mine earns under 1 gold a tick, and the price is at most half a gold a ton', () => {
+    // A steady Coal Mine sells exactly what it digs, so its gold per tick is its load times the price. The load is 2.4
+    // tons: 0.4 gold a ton is 0.96 gold a tick, under one, which is small next to the ~25 gold a tick of a starting city.
+    // `loadAtOneGoldATon` is what that same load would pay at a price of 1 gold a ton, so "at most half of it" is
+    // "a price of at most 0.5 gold a ton".
+    const loadAtOneGoldATon = LOAD;
     const coalMineGoldPerTick = LOAD * COAL_PRICE_GOLD;
     expect(COAL_PRICE_GOLD).toBeGreaterThan(0);
     expect(coalMineGoldPerTick).toBeGreaterThan(0);
-    expect(coalMineGoldPerTick).toBeLessThanOrEqual(0.5 * goldOreMineGoldPerTick);
+    expect(coalMineGoldPerTick).toBeLessThan(1);
+    expect(coalMineGoldPerTick).toBeLessThanOrEqual(0.5 * loadAtOneGoldATon);
 
     // The steady state of the sale rule (run on the bare function): the stock it works on is four loads, a quarter of
     // that (one load) sells, which is exactly what the mine digs, and three loads are left on hand after the sale.

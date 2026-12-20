@@ -363,7 +363,7 @@ function liveLoadLine(l: StationLoad): ServiceLoadLine {
   return { text: `Serving ≈${fmtResidents(l.load)} / cap ${fmtResidents(l.capacity)} → ${pct}%`, color: strengthColor(l.ratio) };
 }
 
-function drawOverlayTint(
+export function drawOverlayTint(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
   t: Tile,
@@ -391,7 +391,9 @@ function drawOverlayTint(
         ? 'rgba(250, 204, 21, 0.65)'
         : t.resourceNode === 'stone'
           ? 'rgba(203, 213, 225, 0.55)'
-          : 'rgba(34, 197, 94, 0.48)';
+          : t.resourceNode === 'coal'
+            ? 'rgba(38, 38, 42, 0.8)' // dark charcoal: nothing like stone grey, gold yellow or the green of timber and berries
+            : 'rgba(34, 197, 94, 0.48)';
   } else if (
     overlay === 'faith' &&
     (t.blessedTimer > 0 || t.structure === 'shrine' || t.structure === 'wonder' || t.structure === 'mage_tower' || t.structure === 'amphitheater')

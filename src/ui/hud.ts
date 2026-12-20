@@ -106,6 +106,7 @@ import {
 } from '../sim/smartTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible } from '../sim/mineSites.ts';
+import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate } from './coalDisplay.ts';
 import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
@@ -337,6 +338,9 @@ export class HudView {
   private woodRateLabel = document.getElementById('hud-wood-rate')!;
   private stoneLabel = document.getElementById('hud-stone')!;
   private stoneRateLabel = document.getElementById('hud-stone-rate')!;
+  private coalChip = document.getElementById('hud-coal-chip')!;
+  private coalLabel = document.getElementById('hud-coal')!;
+  private coalRateLabel = document.getElementById('hud-coal-rate')!;
   private goldLabel = document.getElementById('hud-gold')!;
   private goldRateLabel = document.getElementById('hud-gold-rate')!;
   private knowLabel = document.getElementById('hud-know')!;
@@ -1534,7 +1538,7 @@ export class HudView {
       : '';
     const metricsKey =
       `${state.totalTicks}:${state.renderDirtyVersion}:${chosen.id}:${chosen.era}:${chosen.population}:${chosen.housingCap}:` +
-      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${isCoalMineToolVisible(chosen) ? 1 : 0}:` +
+      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${coalStockKey(chosen)}:` +
       `${state.infiniteMana ? 1 : 0}:${state.autoCycleDay ? 1 : 0}:${state.activeZoneDensity}:${state.activeRoadStyle}:` +
       `${chosen.deityAspect ?? ''}:${chosen.deityPerkTier ?? 0}:${chosen.festivalTimer ?? 0}:${rush.id}:${state.season}:${state.worldName}:${state.victory?.type ?? ''}:` +
       `${chosen.doctrine}:${chosen.militaryStance ?? ''}:${relicBits}:${state.invasions.length}:${activeInvId}:${activeInvUnits}:` +
@@ -1577,8 +1581,17 @@ export class HudView {
     this.woodRateLabel.textContent = fmtRate(econ.woodPerTick);
     this.stoneLabel.textContent = Math.floor(chosen.stone).toLocaleString();
     this.stoneRateLabel.textContent = fmtRate(econ.stonePerTick);
+    // The coal chip: a city from before coal existed has no stock, so no chip.
+    const coalView = coalChipView(chosen, econ);
+    this.coalChip.hidden = coalView.hidden;
+    this.coalChip.title = coalView.title;
+    this.coalLabel.textContent = coalView.value;
+    this.coalRateLabel.textContent = fmtRate(coalView.netPerTick);
     this.goldLabel.textContent = Math.floor(chosen.gold).toLocaleString();
-    this.goldRateLabel.textContent = fmtRate(econ.goldPerTick);
+    // goldPerTick leaves the coal sale out, so add it: a mining city's rate must match what it really gains.
+    this.goldRateLabel.textContent = fmtRate(displayedGoldRate(econ));
+    this.goldRateLabel.title =
+      econ.coalSalesGoldPerTick > 0 ? `Includes +${econ.coalSalesGoldPerTick.toFixed(1)}/t from selling coal` : '';
     this.knowLabel.textContent = Math.floor(chosen.knowledge).toLocaleString();
     this.knowRateLabel.textContent = fmtRate(econ.lorePerTick);
     const liveDelta =
@@ -2081,7 +2094,8 @@ export class HudView {
         <span>Food <strong>${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}</strong></span>
         <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
         <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
-        <span>Gold <strong>+${econ.goldPerTick.toFixed(1)}</strong></span>
+        <span>Gold <strong>+${displayedGoldRate(econ).toFixed(1)}</strong></span>
+        ${econ.coalSalesGoldPerTick > 0 ? `<span>Coal sale <strong>+${econ.coalSalesGoldPerTick.toFixed(1)}</strong></span>` : ''}
         <span>Tax <strong>+${econ.taxGoldPerTick.toFixed(1)}</strong></span>
         <span>Lore <strong>+${econ.lorePerTick.toFixed(1)}</strong></span>
         <span>Faith <strong>+${econ.faithPerTick.toFixed(1)}</strong></span>
@@ -3103,6 +3117,7 @@ export class HudView {
     const cleanTechRows = cleanTechInspectorRows(state, tile)
       .map((r) => row(esc(r.label), esc(r.value)))
       .join('');
+    const coalSeamText = coalInspectorText(tile);
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       worldArchRow,
@@ -3124,6 +3139,7 @@ export class HudView {
       isBuilt
         ? row('Build / HP', `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`)
         : '',
+      coalSeamText ? row('Resources', esc(coalSeamText)) : '',
       row('Status', esc(hazard)),
       isBuilt ? row('Services', esc(serviceSummary)) : '',
     ].join('');
@@ -3147,7 +3163,8 @@ export class HudView {
             `${tile.wasteLoad ?? 0}🗑️ · ${tile.crimeRisk ?? 0}⚖️${isShop ? ` · ${tile.retailStock ?? 0}%📦` : ''}`
           )
         : '',
-      tile.resourceNode !== 'none' ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
+      // A coal seam, or a Coal Mine, is named in the main list above ("Coal seam (N)" / "Seam exhausted").
+      tile.resourceNode !== 'none' && !coalSeamText ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
       row('Living Nearby', esc(unitSummary)),
     ].join('');
 
