@@ -16,20 +16,14 @@ import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { maxEmis, makeBatches, OX, OY, resetPatch } from './helpers/render3dProbe.ts';
 
 describe('Seasonal & Milestone Spectacles', () => {
-  it('activates Spring cherry-blossom petals and Autumn leaf fall cleanly by season', () => {
-    expect(seasonLook('Spring').blossom).toBeGreaterThan(0.4);
-    expect(seasonLook('Spring').leaves).toBe(0);
-    expect(seasonLook('Autumn').leaves).toBeGreaterThan(0.4);
-    expect(seasonLook('Autumn').blossom).toBe(0);
-    expect(seasonLook('Summer').leaves).toBe(0);
-    expect(seasonLook('Winter').leaves).toBe(0);
+  it('never draws drifting petals or falling leaves, in any season or climate', () => {
+    // The seasonal look still tints the world (autumn warmth) but carries no floating-particle targets.
+    for (const season of ['Spring', 'Summer', 'Autumn', 'Winter'] as const) {
+      expect(Object.keys(seasonLook(season)).sort()).toEqual(['autumn', 'flurry', 'frost', 'winter']);
+    }
+    expect(seasonLook('Autumn').autumn).toBe(1);
+    expect(Object.keys(seasonLookAt('Autumn', 0.62, true)).sort()).toEqual(['autumn', 'flurry', 'frost', 'winter']);
 
-    // Mid-Autumn year fraction produces leaves > 0 and blossom = 0
-    const midAutumn = seasonLookAt('Autumn', 0.62, true);
-    expect(midAutumn.leaves).toBeGreaterThan(0.5);
-    expect(midAutumn.blossom).toBe(0);
-
-    // Rain suppresses both petals and falling leaves; arid suppresses leaves
     const scene = new THREE.Scene();
     const wx = new Weather3D(scene);
     const cam = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 100);
@@ -38,25 +32,32 @@ describe('Seasonal & Milestone Spectacles', () => {
     cam.updateMatrixWorld();
 
     try {
-      for (const t of [1.0, 2.0, 3.0]) {
-        wx.update({
-          camera: cam,
-          target: new THREE.Vector3(0, 0, 0),
-          halfW: 10,
-          halfH: 10,
-          zoom: 1,
-          dpr: 1,
-          dayTime: 0.35,
-          nightFactor: 0,
-          timeSec: t,
-          season: 'Autumn',
-          climate: 'temperate',
-          weather: undefined,
-        });
+      for (const season of ['Spring', 'Autumn'] as const) {
+        for (const t of [1.0, 2.0, 3.0]) {
+          wx.update({
+            camera: cam,
+            target: new THREE.Vector3(0, 0, 0),
+            halfW: 10,
+            halfH: 10,
+            zoom: 1,
+            dpr: 1,
+            dayTime: 0.35,
+            nightFactor: 0,
+            timeSec: t,
+            season,
+            weather: undefined,
+          });
+        }
+        // No petal or leaf particle systems exist, and nothing but rain and snow is a visible particle layer.
+        const names = scene.children.map((c) => c.name);
+        expect(names).not.toContain('wx-petals');
+        expect(names).not.toContain('wx-leaves');
+        for (const c of scene.children) {
+          if (c instanceof THREE.Points && c.visible) expect(c.name).toBe('wx-snow');
+        }
       }
-      expect(wx.leaves).toBeGreaterThan(0.4);
-      expect(wx.leafPoints.visible).toBe(true);
-      expect(wx.petalPoints.visible).toBe(false);
+      // The autumn warm grade is untouched by the removal.
+      expect(wx.autumn).toBeGreaterThan(0.1);
     } finally {
       wx.dispose();
     }

@@ -5,7 +5,6 @@ import { isSummerBeachTile } from '../render3d/buildings/seasonProps.ts';
 import { CHUNK } from '../render3d/coords3d.ts';
 import { EVENT_STYLE, fireworkLevel } from '../render3d/dynamic/eventFxLogic.ts';
 import { BOAT_CFG, BoatFleet } from '../render3d/dynamic/boats.ts';
-import { Weather3D, seasonLook, seasonLookAt } from '../render3d/fx/weather3d.ts';
 import { GeoBatch } from '../render3d/geoKit.ts';
 import { buildRoadsChunk } from '../render3d/roads3d.ts';
 import { buildVegetationChunk } from '../render3d/vegetation3d.ts';
@@ -29,38 +28,6 @@ function newBatches(): ChunkBatches {
 
 const tris = (b: ChunkBatches): number =>
   (['solid', 'emissive', 'glass', 'metal'] as const).reduce((s, k) => s + b[k].vertexCount / 3, 0);
-
-describe('Spring cherry blossom petals in Weather3D', () => {
-  it('enables blossom look & visible pink petals only in Spring', () => {
-    expect(seasonLook('Spring').blossom).toBeGreaterThan(0.35);
-    expect(seasonLook('Summer').blossom).toBe(0);
-    expect(seasonLook('Autumn').blossom).toBe(0);
-    expect(seasonLook('Winter').blossom).toBe(0);
-    expect(seasonLookAt('Spring', 0.08).blossom).toBeGreaterThan(0.35);
-    expect(seasonLookAt('Summer', 0.35).blossom).toBe(0);
-
-    const w = new Weather3D(new THREE.Scene());
-    const cam = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 100);
-    cam.updateMatrixWorld();
-    const base = {
-      camera: cam,
-      target: new THREE.Vector3(64, 0, 64),
-      halfW: 12,
-      halfH: 10,
-      zoom: 1.5,
-      dpr: 1,
-      dayTime: 0.45,
-      nightFactor: 0,
-      weather: [],
-    };
-    w.update({ ...base, timeSec: 1, season: 'Summer' });
-    expect(w.petalPoints.visible).toBe(false);
-    for (let i = 0; i < 20; i++) w.update({ ...base, timeSec: 2 + i * 0.25, season: 'Spring' });
-    expect(w.petalPoints.visible).toBe(true);
-    expect(w.blossom).toBeGreaterThan(0.35);
-    w.dispose();
-  });
-});
 
 describe('Seasonal foliage, props, snow roofs, festive lights & regatta', () => {
   const showcase = createShowcaseMetropolis();
