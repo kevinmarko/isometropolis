@@ -451,15 +451,15 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
   it('assertStructureCoverage partitions all 95 StructureTypes and materials3d exposes valid PBR singletons', () => {
     const counts = assertStructureCoverage();
     expect(counts).toEqual({
-      total: 182, // +5 tourism, +5 aviation, +11 city-gameplay-infra, +4 transit-engineering, +7 clean-tech-megaprojects, +8 living-waterfronts, +1 war memorial
-      building: 168,
+      total: 183, // +5 tourism, +5 aviation, +11 city-gameplay-infra, +4 transit-engineering, +7 clean-tech-megaprojects, +8 living-waterfronts, +1 resource-deposits +1 war memorial
+      building: 169,
       park: 1,
       transport: 12,
       empty: 1,
     });
 
     const builderKeys = Object.keys(BUILDING_BUILDERS);
-    expect(builderKeys.length).toBe(168);
+    expect(builderKeys.length).toBe(169);
     for (const [st, layer] of Object.entries(STRUCTURE_COVERAGE)) {
       if (layer === 'building') {
         expect(typeof BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS]).toBe('function');

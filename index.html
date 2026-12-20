@@ -83,6 +83,11 @@
             <span class="metric-v" id="hud-stone">60</span>
             <span class="metric-rate" id="hud-stone-rate">+0.0/t</span>
           </div>
+          <div class="metric-chip" id="hud-coal-chip" hidden title="Coal: your Coal Mines dig coal and it sells for gold. Power plants do not need coal.">
+            <span class="metric-k"><span aria-hidden="true">⚫</span> Coal</span>
+            <span class="metric-v" id="hud-coal">0</span>
+            <span class="metric-rate" id="hud-coal-rate">+0.0/t</span>
+          </div>
           <div class="metric-chip">
             <span class="metric-k"><span aria-hidden="true">🪙</span> Gold</span>
             <span class="metric-v" id="hud-gold">40</span>
@@ -332,7 +337,7 @@
                 </button>
               </div>
               <details class="smart-subpalette">
-                <summary>🏗️ Architect Direct Plop (33)</summary>
+                <summary>🏗️ Architect Direct Plop (34)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Architect direct plop structures" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_house" aria-pressed="false" title="Cottage Dwelling (Z)">
                     <span class="t-ico" aria-hidden="true">🏘️</span><span class="t-lbl">House</span>
@@ -393,6 +398,9 @@
                   </button>
                   <button type="button" data-tool="civ_industry" aria-pressed="false" title="Lumber Mill or Ore Mine">
                     <span class="t-ico" aria-hidden="true">⛏️</span><span class="t-lbl">Mill/Mine</span>
+                  </button>
+                  <button type="button" data-tool="civ_coal_mine" aria-pressed="false" title="Coal Mine: digs a coal seam. Find one on the Ore/Wood overlay.">
+                    <span class="t-ico" aria-hidden="true">⚫</span><span class="t-lbl">Coal Mine</span>
                   </button>
                   <button type="button" data-tool="civ_workshop" aria-pressed="false" title="Artisan Workshop">
                     <span class="t-ico" aria-hidden="true">🪚</span><span class="t-lbl">Workshop</span>

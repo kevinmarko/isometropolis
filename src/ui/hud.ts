@@ -106,6 +106,8 @@ import {
   searchTools,
 } from '../sim/smartTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
+import { isCoalMineToolVisible } from '../sim/mineSites.ts';
+import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate } from './coalDisplay.ts';
 import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
@@ -346,6 +348,9 @@ export class HudView {
   private woodRateLabel = document.getElementById('hud-wood-rate')!;
   private stoneLabel = document.getElementById('hud-stone')!;
   private stoneRateLabel = document.getElementById('hud-stone-rate')!;
+  private coalChip = document.getElementById('hud-coal-chip')!;
+  private coalLabel = document.getElementById('hud-coal')!;
+  private coalRateLabel = document.getElementById('hud-coal-rate')!;
   private goldLabel = document.getElementById('hud-gold')!;
   private goldRateLabel = document.getElementById('hud-gold-rate')!;
   private knowLabel = document.getElementById('hud-know')!;
@@ -1587,7 +1592,7 @@ export class HudView {
       : '';
     const metricsKey =
       `${state.totalTicks}:${state.renderDirtyVersion}:${chosen.id}:${chosen.era}:${chosen.population}:${chosen.housingCap}:` +
-      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:` +
+      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${coalStockKey(chosen)}:` +
       `${state.infiniteMana ? 1 : 0}:${state.autoCycleDay ? 1 : 0}:${state.activeZoneDensity}:${state.activeRoadStyle}:` +
       `${chosen.deityAspect ?? ''}:${chosen.deityPerkTier ?? 0}:${chosen.festivalTimer ?? 0}:${rush.id}:${state.season}:${state.worldName}:${state.victory?.type ?? ''}:` +
       `${chosen.doctrine}:${chosen.militaryStance ?? ''}:${relicBits}:${state.invasions.length}:${activeInvId}:${activeInvUnits}:` +
@@ -1630,8 +1635,17 @@ export class HudView {
     this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick);
     this.stoneLabel.textContent = Math.floor(chosen.stone).toLocaleString();
     this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick);
+    // The coal chip: a city from before coal existed has no stock, so no chip.
+    const coalView = coalChipView(chosen, econ);
+    this.coalChip.hidden = coalView.hidden;
+    this.coalChip.title = coalView.title;
+    this.coalLabel.textContent = coalView.value;
+    this.coalRateLabel.textContent = formatChipRate(coalView.netPerTick);
     this.goldLabel.textContent = Math.floor(chosen.gold).toLocaleString();
-    this.goldRateLabel.textContent = formatChipRate(econ.goldPerTick);
+    // goldPerTick leaves the coal sale out, so add it: a mining city's rate must match what it really gains.
+    this.goldRateLabel.textContent = formatChipRate(displayedGoldRate(econ));
+    this.goldRateLabel.title =
+      econ.coalSalesGoldPerTick > 0 ? `Includes +${econ.coalSalesGoldPerTick.toFixed(1)}/t from selling coal` : '';
     this.knowLabel.textContent = Math.floor(chosen.knowledge).toLocaleString();
     this.knowRateLabel.textContent = formatChipRate(econ.lorePerTick);
     const liveDelta =
@@ -1677,6 +1691,10 @@ export class HudView {
       btn.dataset.eraLocked = String(!status.unlocked);
       btn.title = `${TOOL_DEFS[tid].description} — ${status.reason}`;
     }
+
+    // A city from before coal existed has no seams to dig and no coal to sell: its toolbar has no Coal Mine button.
+    const coalMineBtn = this.getBuildToolbarBtn('civ_coal_mine');
+    if (coalMineBtn) coalMineBtn.hidden = !isCoalMineToolVisible(chosen);
 
     // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
     const maritimeBtns: ToolId[] = ['civ_rail', 'civ_el_rail', 'civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport'];
@@ -2103,7 +2121,8 @@ export class HudView {
         <span>Food <strong>${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}</strong></span>
         <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
         <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
-        <span>Gold <strong>+${econ.goldPerTick.toFixed(1)}</strong></span>
+        <span>Gold <strong>+${displayedGoldRate(econ).toFixed(1)}</strong></span>
+        ${econ.coalSalesGoldPerTick > 0 ? `<span>Coal sale <strong>+${econ.coalSalesGoldPerTick.toFixed(1)}</strong></span>` : ''}
         <span>Tax <strong>+${econ.taxGoldPerTick.toFixed(1)}</strong></span>
         <span>Lore <strong>+${econ.lorePerTick.toFixed(1)}</strong></span>
         <span>Faith <strong>+${econ.faithPerTick.toFixed(1)}</strong></span>
@@ -3126,6 +3145,7 @@ export class HudView {
     const cleanTechRows = cleanTechInspectorRows(state, tile)
       .map((r) => row(esc(r.label), esc(r.value)))
       .join('');
+    const coalSeamText = coalInspectorText(tile);
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       worldArchRow,
@@ -3147,6 +3167,7 @@ export class HudView {
       isBuilt
         ? row('Build / HP', `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`)
         : '',
+      coalSeamText ? row('Resources', esc(coalSeamText)) : '',
       row('Status', esc(hazard)),
       isBuilt ? row('Services', esc(serviceSummary)) : '',
     ].join('');
@@ -3170,7 +3191,8 @@ export class HudView {
             `${tile.wasteLoad ?? 0}🗑️ · ${tile.crimeRisk ?? 0}⚖️${isShop ? ` · ${tile.retailStock ?? 0}%📦` : ''}`
           )
         : '',
-      tile.resourceNode !== 'none' ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
+      // A coal seam, or a Coal Mine, is named in the main list above ("Coal seam (N)" / "Seam exhausted").
+      tile.resourceNode !== 'none' && !coalSeamText ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
       row('Living Nearby', esc(unitSummary)),
       terrainEffectsText(state, nearbyUnits, tile) ? row('Terrain Effects', esc(terrainEffectsText(state, nearbyUnits, tile))) : '',
     ].join('');

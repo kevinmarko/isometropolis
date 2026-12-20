@@ -255,6 +255,39 @@ describe('sculpt brushes: tile consistency', () => {
   }
 });
 
+describe('sculpt brushes: deposits on levelled land', () => {
+  it('smooth: a hill levelled to the plain loses its coal seam, as it loses stone and gold', () => {
+    const tiles = flat(1);
+    // Three lone hills, far apart, each holding a different deposit.
+    const spots: Array<[number, 'coal' | 'stone' | 'gold_ore']> = [[60, 'coal'], [100, 'stone'], [140, 'gold_ore']];
+    for (const [x, node] of spots) {
+      const t = tiles[100][x];
+      setElev(t, 2);
+      t.resourceNode = node;
+      t.resourceAmount = 120;
+    }
+    for (const [x] of spots) run(tiles, 'smooth', [{ x, y: 100 }], 3, 1);
+    for (const [x, node] of spots) {
+      const t = tiles[100][x];
+      expect(t.elevation, node).toBe(1);
+      expect(t.terrain, node).toBe('grass');
+      expect(t.resourceNode, node).toBe('none');
+      expect(t.resourceAmount, node).toBe(0);
+    }
+  });
+
+  it('smooth: a coal seam on a hill that stays a hill keeps its seam', () => {
+    const tiles = flat(2);
+    const t = tiles[100][100];
+    t.resourceNode = 'coal';
+    t.resourceAmount = 120;
+    run(tiles, 'smooth', [{ x: 100, y: 100 }], 3, 1);
+    expect(t.elevation).toBe(2);
+    expect(t.resourceNode).toBe('coal');
+    expect(t.resourceAmount).toBe(120);
+  });
+});
+
 describe('sculpt brushes: strength and width', () => {
   it('cliff: a harder stroke raises the ledge higher (1, 2 or 3 steps), never above elevation 4', () => {
     const rise = (strength: number): number => {

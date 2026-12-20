@@ -124,6 +124,11 @@ export const HEAVY_TESTS = [
   // [review-fix] X: measured by W1 on the worldgen / terraform work
   'src/__tests__/mapPresets.test.ts', // ~25-36 s: builds every map preset
   'src/__tests__/terraformBrushes.test.ts', // ~10 s
+  'src/__tests__/coalGeneration.test.ts', // ~11 s: builds every map preset twice, plus three whole worlds
+  'src/__tests__/mineDeposits.test.ts', // ~10 s: builds every map preset once, plus a 20-tick world run
+  'src/__tests__/coalMine.test.ts', // ~17 s: 27 small worlds, a few macro ticks each
+  'src/__tests__/coalSave.test.ts', // ~7 s: close to the limit under full-suite load
+  'src/__tests__/coalSales.test.ts', // ~9-11 s: a dozen small worlds, about 35 income steps at ~150 ms each
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

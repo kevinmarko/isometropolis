@@ -89,7 +89,7 @@ export const UTILITY_MINIMAP_COLOR: Partial<Record<StructureType, string>> = {
 };
 let lastMinimapTilesRef: WorldState['tiles'] | null = null;
 
-function getMinimapColor(state: WorldState, x: number, y: number, overlay: OverlayMode): string {
+export function getMinimapColor(state: WorldState, x: number, y: number, overlay: OverlayMode): string {
   const t = state.tiles[y][x];
   if (t.terrain === 'lava') return '#ef4444';
   if (t.onFire > 0) return '#f97316';
@@ -104,6 +104,8 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
     return t.fertility > 70 ? '#22c55e' : t.fertility > 40 ? '#eab308' : '#78350f';
   }
   if (overlay === 'resources' && t.resourceNode !== 'none') {
+    // Coal is dark charcoal: nothing like the stone grey, the gold yellow or the green of timber and berries.
+    if (t.resourceNode === 'coal') return '#26262a';
     return t.resourceNode === 'gold_ore' ? '#facc15' : t.resourceNode === 'stone' ? '#cbd5e1' : '#16a34a';
   }
   if (overlay === 'threats') {
