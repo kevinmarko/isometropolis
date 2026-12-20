@@ -370,7 +370,8 @@
 }
 
 /* ---- Overlay groups in the Layers tab ---- */
-.overlay-grid {
+/* Scoped by id: style.css has a same-specificity `.overlay-grid` grid rule and loads after this file. */
+#overlay-toolbar.overlay-grid {
   display: flex;
   flex-direction: column;
   gap: var(--pn-space-3);

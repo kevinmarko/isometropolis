@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { OVERLAY_COPY, OVERLAY_GROUPS, showsTrafficTools } from '../ui/overlayGroups.ts';
 
 // @ts-ignore vite ?raw import (no vite/client types in this tsconfig)
@@ -10,6 +10,14 @@ function toolbarHtml(): string {
   const end = html.indexOf('id="service-kind-picker"', start);
   return html.slice(start, end);
 }
+
+// CSS read from disk: a `?raw` CSS import comes back empty under vitest's CSS handling (see dockLayout.test.ts).
+let panelCss = '';
+beforeAll(async () => {
+  const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
+  const root = decodeURIComponent(new URL('../../', import.meta.url).pathname);
+  panelCss = fsMod.readFileSync(`${root}src/ui/panel.css`, 'utf8');
+});
 
 describe('overlay groups', () => {
   const grouped = OVERLAY_GROUPS.flatMap((g) => [...g.modes]);
@@ -59,5 +67,13 @@ describe('overlay groups', () => {
     expect(map).toContain('id="overlay-legend-note"');
     expect(html.match(/id="overlay-legend"/g)?.length).toBe(1);
     expect(html).toContain('id="layer-says"');
+  });
+
+  it('stacks the groups with an id-scoped rule that style.css cannot override', () => {
+    // style.css has `.overlay-grid { display: grid }` with equal specificity and loads later.
+    const m = /#overlay-toolbar\.overlay-grid\s*\{([^}]*)\}/.exec(panelCss);
+    expect(m).not.toBeNull();
+    expect(m![1]).toMatch(/display:\s*flex/);
+    expect(panelCss).not.toMatch(/^\.overlay-grid\s*\{/m);
   });
 });
