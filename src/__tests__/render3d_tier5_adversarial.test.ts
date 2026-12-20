@@ -2246,34 +2246,93 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
       return hits;
     };
 
+    const levelFor = (st: StructureType, era: number): number => (st === 'stock_exchange' ? 3 : era === 1 ? 1 : 2);
+    const buildBatches = (st: StructureType, theme: DistrictArchTheme, era: number, w: number, h: number, corner: boolean, rot: number): GeoBatch[] => {
+      const tiles = mkGrid(corner);
+      const tx = 5, ty = 7 - h;
+      const level = levelFor(st, era);
+      const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
+      const f = new Frame(b, tx + w / 2, ty + h / 2, 0, rot);
+      allBuilders[st]({
+        t: tiles[ty][tx], st, tx, ty, w, h, y0: 0, f,
+        hu: f.odd ? h / 2 : w / 2, hv: f.odd ? w / 2 : h / 2,
+        style: themeStyle[theme](era), theme, level, density: level, era,
+        r: (salt: number) => hash01(tx + rot * 13, ty + era * 29, salt),
+        tiles, state: undefined as never, waterSides: localSides(none, rot), waterWorld: none,
+        railSides: localSides(none, rot), railWorld: none,
+        lit: 0.75, abandoned: false, damaged: false, scorched: false, civCol: rgb('#3b82f6'), season: 'Summer', district: 'mixed',
+      });
+      return [b.s, b.e, b.g, b.m];
+    };
+
+    // These builders read `lot.theme` in exactly one place: modular.ts keeps the pinned brick_art_deco look at
+    // level 3. Everywhere else a theme acts only through the `style` it resolves to, so 18 themes collapse to
+    // the few distinct (style, pinned) looks per era and building each of those once covers the same geometry.
+    // The premise check below proves that, so a builder that starts reading the theme elsewhere fails it
+    // instead of hiding behind this dedupe.
+    const isPinnedDeco = (theme: DistrictArchTheme, st: StructureType, era: number): boolean => theme === 'brick_art_deco' && levelFor(st, era) === 3;
+    const shapes: [number, number, boolean][] = [[1, 1, false], [1, 1, true], [2, 2, true]];
+
     for (const st of TARGET_TYPES) {
-      const builder = allBuilders[st];
-      expect(builder, `builder exists for ${st}`).toBeTypeOf('function');
+      expect(allBuilders[st], `builder exists for ${st}`).toBeTypeOf('function');
+      const built = new Set<string>();
       for (const theme of themes) {
         for (const era of [1, 3, 5]) {
-          for (const [w, h, corner] of [[1, 1, false], [1, 1, true], [2, 2, true]] as [number, number, boolean][]) {
-            const tiles = mkGrid(corner);
-            const tx = 5, ty = 7 - h;
-            const level = st === 'stock_exchange' ? 3 : era === 1 ? 1 : 2;
+          const look = `${themeStyle[theme](era)}|pinned=${isPinnedDeco(theme, st, era)}|era=${era}`;
+          for (const [w, h, corner] of shapes) {
+            const key = `${look}|${w}x${h}|${corner}`;
+            if (built.has(key)) continue;
+            built.add(key);
             for (const rot of [0, 1, 2, 3]) {
-              const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
-              const f = new Frame(b, tx + w / 2, ty + h / 2, 0, rot);
-              builder({
-                t: tiles[ty][tx], st, tx, ty, w, h, y0: 0, f,
-                hu: f.odd ? h / 2 : w / 2, hv: f.odd ? w / 2 : h / 2,
-                style: themeStyle[theme](era), theme, level, density: level, era,
-                r: (salt: number) => hash01(tx + rot * 13, ty + era * 29, salt),
-                tiles, state: undefined as never, waterSides: localSides(none, rot), waterWorld: none,
-                railSides: localSides(none, rot), railWorld: none,
-                lit: 0.75, abandoned: false, damaged: false, scorched: false, civCol: rgb('#3b82f6'), season: 'Summer', district: 'mixed',
-              });
-              const hits = findStrict([b.s, b.e, b.g, b.m]);
-              if (hits > 0) failures.push(`${st} ${theme} era=${era} ${w}x${h} corner=${corner} rot=${rot}: strict=${hits}`);
+              const hits = findStrict(buildBatches(st, theme, era, w, h, corner, rot));
+              if (hits > 0) failures.push(`${st} ${theme} (${look}) ${w}x${h} corner=${corner} rot=${rot}: strict=${hits}`);
             }
           }
         }
       }
     }
     expect(failures, 'COPLANAR_STRICT = 2e-5 across all 12 M1/M2 builders and all 4 rotations').toEqual([]);
+
+    // Premise of the dedupe above: two themes that resolve to the same style (and are not the pinned
+    // brick_art_deco level-3 case) build bit-identical geometry.
+    const fingerprint = (bats: GeoBatch[]): string => {
+      let hash = 2166136261;
+      for (const bat of bats) {
+        for (const arr of [bat.pos, bat.nor, bat.col]) {
+          const bits = new Uint32Array(arr.buffer, arr.byteOffset, arr.length * 2);
+          for (let i = 0; i < bits.length; i++) hash = Math.imul(hash ^ bits[i], 16777619);
+          hash = Math.imul(hash ^ arr.length, 16777619);
+        }
+      }
+      return String(hash >>> 0);
+    };
+    const sameStylePairs: [DistrictArchTheme, DistrictArchTheme][] = [
+      ['nyc_brownstone', 'london_victorian'],
+      ['nyc_brownstone', 'dutch_canal'],
+      ['tokyo_modern', 'hong_kong_kowloon'],
+      ['classical_mediterranean', 'ottoman_bosphorus'],
+      ['nordic_timber', 'auto_era'], // medieval at era 1
+    ];
+    const notIdentical: string[] = [];
+    for (const st of TARGET_TYPES) {
+      for (const [a, b] of sameStylePairs) {
+        for (const era of [1, 5]) {
+          if (themeStyle[a](era) !== themeStyle[b](era)) continue;
+          for (const [w, h, corner] of [shapes[0], shapes[2]]) {
+            if (fingerprint(buildBatches(st, a, era, w, h, corner, 1)) !== fingerprint(buildBatches(st, b, era, w, h, corner, 1))) {
+              notIdentical.push(`${st} era=${era} ${w}x${h}: ${a} vs ${b}`);
+            }
+          }
+        }
+      }
+      // brick_art_deco is the same look as its style siblings except where it is pinned (level 3).
+      for (const era of [1, 3, 5]) {
+        if (isPinnedDeco('brick_art_deco', st, era)) continue;
+        if (fingerprint(buildBatches(st, 'brick_art_deco', era, 1, 1, false, 1)) !== fingerprint(buildBatches(st, 'nyc_brownstone', era, 1, 1, false, 1))) {
+          notIdentical.push(`${st} era=${era} 1x1: brick_art_deco vs nyc_brownstone`);
+        }
+      }
+    }
+    expect(notIdentical, 'themes with the same style must build identical geometry, or T5-25 cannot skip them').toEqual([]);
   }, 60_000);
 });
