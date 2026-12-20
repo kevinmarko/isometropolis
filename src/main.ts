@@ -4140,8 +4140,10 @@ canvas.addEventListener('pointerdown', (e) => {
     hoverTile = { x: picked.tx, y: picked.ty };
     selectedTile = { x: picked.tx, y: picked.ty };
     refreshInspector();
-    if (activeTool === 'inspect') openBuildingInspect(picked.tx, picked.ty);
-    else closeBuildingInspect();
+    if (activeTool === 'inspect') {
+      openBuildingInspect(picked.tx, picked.ty);
+      dockTabs?.select('inspect');
+    } else closeBuildingInspect();
 
     if (activeTool === 'inspect') {
       const unitNear = state.selectCombatUnitNear(picked.tx + 0.5, picked.ty + 0.5, 1.4);

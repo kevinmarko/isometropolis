@@ -441,3 +441,20 @@
 .viewport-wrap > .overlay-legend[hidden] {
   display: none !important;
 }
+
+/* Inspect tab: Fix / Upgrade / Demolish for the selected tile. */
+#inspect-actions:empty {
+  display: none;
+}
+#inspect-actions [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+#inspect-actions .mini-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  text-align: center;
+}

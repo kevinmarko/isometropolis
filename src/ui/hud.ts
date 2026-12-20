@@ -144,6 +144,7 @@ import { stackInspectorCards } from './inspectorCards.ts';
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
 import { parseSmartToolClick } from './smartToolClick.ts';
+import { inspectActionsFor, renderInspectActionsHtml } from './inspectActions.ts';
 import { buildProblemGroups, createRuinLotCache, weakestServiceGap, type ProblemGroups } from './problemsModel.ts';
 import { renderLayerFixHtml } from './problemsView.ts';
 import { getServiceOverlayKind } from '../render/serviceOverlay.ts';
@@ -381,6 +382,9 @@ export class HudView {
   private flyoutRoadCurveBtn = document.getElementById('btn-flyout-road-curve') as HTMLButtonElement | null;
   private roadCurveEnabled = false;
   private inspectorEl = document.getElementById('tile-inspector')!;
+  /** The Fix / Upgrade / Demolish strip above the inspector; null under the stub documents some tests use. */
+  private inspectActionsEl = document.getElementById('inspect-actions');
+  private lastInspectActionsHtml = '';
   // [review-fix] floating Inspect card note + dock scroll bookkeeping
   private lastHudState: WorldState | null = null;
   private inspectCardEl: HTMLElement | null = null;
@@ -573,6 +577,17 @@ export class HudView {
     // Smart Fix buttons live in the Inspect tab and in the Problems tab's Rebuild rows.
     this.inspectorEl?.addEventListener?.('click', this.onSmartToolClick);
     this.growthBuildList?.addEventListener?.('click', this.onSmartToolClick);
+    this.inspectActionsEl?.addEventListener?.('click', this.onSmartToolClick);
+    // Upgrade re-uses the inspector's own upgrade button, so the cost check and the build stay in one place.
+    this.inspectActionsEl?.addEventListener?.('click', (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      const btn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-forward-action]') : null;
+      const action = btn?.dataset?.forwardAction;
+      if (!action || !/^[a-z0-9-]+$/.test(action)) return;
+      document
+        .querySelector<HTMLElement>(`#tile-inspector [data-inspector-action="${action}"]`)
+        ?.click?.();
+    });
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('keydown', (e: KeyboardEvent) => {
         if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -2142,6 +2157,7 @@ export class HudView {
     if (!tile) {
       this.inspectorEl.textContent =
         'Hover or click any tile to inspect elevation, territory owner, fertility, structures, and nearby agents.';
+      this.writeInspectActions('');
       return;
     }
 
@@ -3171,7 +3187,7 @@ export class HudView {
 
     // The inspector re-renders on every refresh: keep the Details fold open if the player opened it.
     const detailsOpen = Boolean(this.inspectorEl.querySelector?.('details.insp-details')?.hasAttribute('open'));
-    this.inspectorEl.innerHTML = `
+    const inspectorHtml = `
       <div class="insp-head-row">
         <div><strong>${esc(stName)}</strong>${monumentNote} <span class="insp-coord">(${tile.x}, ${tile.y})</span></div>
       </div>
@@ -3193,8 +3209,37 @@ export class HudView {
         <div class="insp-grid">${detailRows}</div>
       </details>
     `;
+    this.inspectorEl.innerHTML = inspectorHtml;
+    // The first upgrade button the inspector just drew becomes the strip's Upgrade.
+    const upgradeMatch = /<button\b[^>]*\bdata-inspector-action="(upgrade-[a-z0-9-]+)"[^>]*>([\s\S]*?)<\/button>/.exec(inspectorHtml);
+    this.writeInspectActions(
+      renderInspectActionsHtml(
+        inspectActionsFor({
+          tile: { x: tile.x, y: tile.y },
+          smartTool: smartRec.tool,
+          smartLabel: smartRec.label,
+          smartRoadStyle: smartRec.roadStyle,
+          upgradeAction: upgradeMatch?.[1],
+          upgradeLabel: upgradeMatch
+            ? upgradeMatch[2]
+                .replace(/<[^>]*>/g, '')
+                .replace(/&lt;/g, '<')
+                .replace(/&gt;/g, '>')
+                .replace(/&quot;/g, '"')
+                .replace(/&amp;/g, '&')
+            : undefined,
+        })
+      )
+    );
     this.lastHudState = state;
     this.syncInspectCardNote();
+  }
+
+  /** Write the action strip only when its HTML changed (the inspector refreshes every tick). */
+  private writeInspectActions(html: string): void {
+    if (!this.inspectActionsEl || html === this.lastInspectActionsHtml) return;
+    this.lastInspectActionsHtml = html;
+    this.inspectActionsEl.innerHTML = html;
   }
 
   // [review-fix] ---- floating Inspect card: one compact line for an airport piece or a live incident ----------------
