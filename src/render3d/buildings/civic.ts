@@ -82,7 +82,7 @@ import {
   uShapeCourtyardBlock,
   waterfrontGangway,
 } from './heroKit.ts';
-import { floodlights } from './landmarks.ts';
+import { FLOOD_CROWN_E, FLOOD_WASH_E, floodWash, floodlights } from './landmarks.ts';
 import {
   buildCourthouse,
   buildFloodDam,
@@ -483,7 +483,7 @@ function buildTownHall(lot: Lot): void {
     const u0 = -hu + 0.09, u1 = hu - 0.09, v0 = -hv + 0.1, v1 = hv - 0.14;
     const baseTop = plinth(f, u0, v0, u1, v1, plazaY, 0.024, wc(P.limestone[3]), 0.008);
     const hallH = FLOOR_H * 1.35;
-    f.rbox(s, u0, v0, u1, v1, baseTop, hallH, wc(HALL_TIMBER), { top: wc(P.wood) });
+    floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, u0, v0, u1, v1, baseTop, hallH, wc(HALL_TIMBER), { top: wc(P.wood) }));
     archFace(f, s, 0, v1, 0, 1, 0, 0.055, baseTop, baseTop + 0.12, wc(P.door), 0, 0.004);
     const rTop = pitchedRoof(f, u0, v0, u1, v1, baseTop + hallH, 0.14, wc(P.thatch), {
       kind: 'gable',
@@ -556,14 +556,14 @@ function buildTownHall(lot: Lot): void {
         const kv0 = wv1 - 0.17, kv1 = wv1 + 0.008; // proud of the wing window plane (wv1+0.004) so faces never coincide
         const kBase = wTop + 0.07;
         const kTop = kBase + 0.2;
-        f.rbox(s, ku0, kv0, ku1, kv1, plazaY, kTop - plazaY, wc(LIME_HI), { top: trim });
+        floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, ku0, kv0, ku1, kv1, plazaY, kTop - plazaY, wc(LIME_HI), { top: trim }));
         band(f, ku0, kv0, ku1, kv1, kBase, 0.022, 0.008, trim);
         band(f, ku0, kv0, ku1, kv1, kTop - 0.04, 0.034, 0.012, trim);
         const kcu = (ku0 + ku1) / 2, kcv = (kv0 + kv1) / 2;
         clockFace(f, kcu, kv1 + 0.002, 0, 1, kBase + 0.1, 0.04, lit > 0 && !boarded);
         clockFace(f, ku1 + 0.002, kcv, 1, 0, kBase + 0.1, 0.04, lit > 0 && !boarded);
         archFace(f, s, kcu, kv1, 0, 1, 0, 0.026, wTop - 0.065, wTop + 0.015, DARK_RECESS, 0, 0.004);
-        f.hip(s, kcu, kTop, kcv, ku1 - ku0 + 0.025, kv1 - kv0 + 0.025, 0.2, wc(TEAL));
+        floodWash(lot, FLOOD_CROWN_E, (bat) => f.hip(bat, kcu, kTop, kcv, ku1 - ku0 + 0.025, kv1 - kv0 + 0.025, 0.2, wc(TEAL)));
         f.cyl(f.b.m, kcu, kTop + 0.2, kcv, 0.005, 0.07, P.gold, 4);
       }
     }
@@ -583,14 +583,16 @@ function buildTownHall(lot: Lot): void {
 
   // Portico flush against central facade (v - depth === cv1 -> zero air gap, step heights clear 0.041 plinth)
   const portHalf = Math.min(0.2, cuHalf * 0.92);
-  f.rbox(s, -portHalf - 0.06, cv1 - 0.002, portHalf + 0.06, cv1 + 0.18, plazaY, 0.012, shade(trim, 0.88));
-  f.rbox(s, -portHalf - 0.04, cv1 - 0.002, portHalf + 0.04, cv1 + 0.15, plazaY + 0.012, 0.012, shade(trim, 0.93));
+  floodWash(lot, FLOOD_WASH_E, (bat) => {
+    f.rbox(bat, -portHalf - 0.06, cv1 - 0.002, portHalf + 0.06, cv1 + 0.18, plazaY, 0.012, shade(trim, 0.88));
+    f.rbox(bat, -portHalf - 0.04, cv1 - 0.002, portHalf + 0.04, cv1 + 0.15, plazaY + 0.012, 0.012, shade(trim, 0.93));
+  });
   portico(f, -portHalf, portHalf, cv1 + 0.115, 0.115, plazaY + 0.024, FLOOR_H * 1.75, 6, trim, true, wc(P.copperDark));
 
   // Raised square limestone attic pedestal clearing the 0.04 parapet before domeOnDrum
   const dCenterV = (cv0 + cv1) / 2 - 0.01;
   const attR = Math.min(0.185, cuHalf * 0.88);
-  f.rbox(s, -attR, dCenterV - attR, attR, dCenterV + attR, topY, 0.044, trim);
+  floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, -attR, dCenterV - attR, attR, dCenterV + attR, topY, 0.044, trim));
   const dTop = domeOnDrum(f, 0, dCenterV, topY + 0.044, attR * 0.96, 0.12, trim, domeCol, true, boarded ? 0 : lit);
   detail(f, () => {
     // Copper standing-seam dome ribs, gilded portico pediment medallion & civic corner garden parterres
@@ -617,7 +619,7 @@ function buildTownHall(lot: Lot): void {
   });
 
   // Clock face proud of cornice on upper facade
-  f.box(s, 0, topY - 0.065, cv1 + 0.014, 0.092, 0.092, 0.024, trim);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.box(bat, 0, topY - 0.065, cv1 + 0.014, 0.092, 0.092, 0.024, trim));
   clockFace(f, 0, cv1 + 0.026, 0, 1, topY - 0.02, 0.036, lit > 0 && !boarded);
 
   if (!boarded) {
@@ -3955,7 +3957,7 @@ function townHallBelfry(lot: Lot, plazaY: number): void {
   const tv0 = v1 - 0.12, tv1 = v1 + 0.07;
   const tcv = (tv0 + tv1) / 2;
   const towerTop = topY + 0.3;
-  f.rbox(s, -tw, tv0, tw, tv1, plazaY, towerTop - plazaY, wall, { top: trim });
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, -tw, tv0, tw, tv1, plazaY, towerTop - plazaY, wall, { top: trim }));
   band(f, -tw, tv0, tw, tv1, plazaY + FLOOR_H * 1.25, 0.018, 0.008, trim);
   band(f, -tw, tv0, tw, tv1, topY + 0.03, 0.02, 0.009, trim);
   band(f, -tw, tv0, tw, tv1, towerTop - 0.036, 0.03, 0.013, trim);
@@ -3971,11 +3973,11 @@ function townHallBelfry(lot: Lot, plazaY: number): void {
     clockFace(f, sg * (tw + 0.002), tcv, sg, 0, topY + 0.11, 0.032, on);
   }
   clockFace(f, 0, tv1 + 0.002, 0, 1, topY + 0.11, 0.034, on);
-  f.hip(s, 0, towerTop, tcv, tw * 2 + 0.03, tv1 - tv0 + 0.03, 0.26, copper);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.hip(bat, 0, towerTop, tcv, tw * 2 + 0.03, tv1 - tv0 + 0.03, 0.26, copper));
   f.cyl(f.b.m, 0, towerTop + 0.26, tcv, 0.005, 0.06, P.gold, 4);
 
   // Arched entrance at the tower foot with a two-step stoop
-  f.rbox(s, -0.07, tv1 - 0.002, 0.07, tv1 + 0.045, plazaY, 0.012, shade(trim, 0.9));
+  floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, -0.07, tv1 - 0.002, 0.07, tv1 + 0.045, plazaY, 0.012, shade(trim, 0.9)));
   archFace(f, s, 0, tv1, 0, 1, 0, 0.042, plazaY + 0.012, plazaY + 0.13, trim, 0, 0.0035);
   archFace(f, on ? f.b.e : s, 0, tv1, 0, 1, 0, 0.032, plazaY + 0.012, plazaY + 0.12, on ? WARM_GLOW : wc(P.door), on ? 0.85 : 0, 0.006);
 
