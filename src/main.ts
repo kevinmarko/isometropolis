@@ -1107,6 +1107,7 @@ let isPlacingDrag = false;
 let isBoxSelecting = false;
 let selectionScreenRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
 const selectedUnitIds = new Set<number>();
+renderer3d?.setSelectedUnits(selectedUnitIds); // the 3D unit badges draw selection rings for these
 let dragStartTile: Coord | null = null;
 let previewTiles: Coord[] = [];
 let previewCostFaith = 0;

@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import type { VisualEffect } from '../types.ts';
+import {
+  ARC_APEX,
+  MAX_BATTLE_FX,
+  effectProgress,
+  impactPoint,
+  impactSpec,
+  isBattleFx,
+  projectileKindOf,
+  projectilePoint,
+  selectLiveFx,
+} from '../render3d/fx/battleFxLogic.ts';
+
+let nextId = 1;
+function fx(p: Partial<VisualEffect> = {}): VisualEffect {
+  return { id: nextId++, type: 'projectile', x: 0, y: 0, x2: 10, y2: 0, timer: 0.3, maxTimer: 0.3, ...p };
+}
+
+describe('projectilePoint', () => {
+  it('starts at the shooter and lands on the target at height 0', () => {
+    const s = fx({ x: 2, y: 3, x2: 8, y2: 11, projectileKind: 'stone' });
+    const a = projectilePoint(s, 0);
+    expect([a.x, a.y, a.h]).toEqual([2, 3, 0]);
+    const b = projectilePoint(s, 1);
+    expect([b.x, b.y, b.h]).toEqual([8, 11, 0]);
+  });
+
+  it('peaks at ARC_APEX * length halfway for a stone', () => {
+    const s = fx({ x: 0, y: 0, x2: 6, y2: 8, projectileKind: 'stone' }); // length 10
+    const mid = projectilePoint(s, 0.5);
+    expect(mid.h).toBeCloseTo(ARC_APEX.stone * 10, 6);
+    expect(mid.x).toBeCloseTo(3, 6);
+    expect(mid.y).toBeCloseTo(4, 6);
+  });
+
+  it('keeps a bolt flat and gives each kind its own apex', () => {
+    const bolt = fx({ projectileKind: 'bolt' });
+    for (const t of [0, 0.25, 0.5, 0.9, 1]) expect(projectilePoint(bolt, t).h).toBe(0);
+    expect(projectilePoint(fx({ projectileKind: 'arrow' }), 0.5).h).toBeCloseTo(ARC_APEX.arrow * 10, 6);
+    expect(projectilePoint(fx({ projectileKind: 'cannonball' }), 0.5).h).toBeCloseTo(ARC_APEX.cannonball * 10, 6);
+  });
+
+  it('clamps t and reuses the out object when given one', () => {
+    const out = { x: 0, y: 0, h: 0 };
+    const r = projectilePoint(fx({ projectileKind: 'arrow' }), 5, out);
+    expect(r).toBe(out);
+    expect(out.x).toBe(10);
+  });
+});
+
+describe('projectileKindOf', () => {
+  it('treats a targeted projectile with no kind as an arrow, and an untargeted one as impact-only', () => {
+    expect(projectileKindOf(fx())).toBe('arrow');
+    expect(projectileKindOf(fx({ x2: undefined, y2: undefined }))).toBeNull();
+    expect(projectileKindOf(fx({ type: 'spark' }))).toBeNull();
+    expect(projectileKindOf(fx({ projectileKind: 'spell' }))).toBe('spell');
+  });
+});
+
+describe('selectLiveFx', () => {
+  it('keeps the newest MAX_BATTLE_FX of 400 effects, newest first', () => {
+    const list: VisualEffect[] = [];
+    for (let i = 0; i < 400; i++) list.push(fx({ x: 1, y: 1, x2: 2, y2: 2 }));
+    const live = selectLiveFx(list, 0, 0, 50);
+    expect(live).toHaveLength(MAX_BATTLE_FX);
+    expect(live[0]).toBe(list[399]);
+    expect(live[MAX_BATTLE_FX - 1]).toBe(list[400 - MAX_BATTLE_FX]);
+  });
+
+  it('allocates no new arrays when called many times (one scratch array is reused)', () => {
+    const list = [fx({ x: 1, y: 1 }), fx({ x: 2, y: 2 })];
+    const first = selectLiveFx(list, 0, 0, 50);
+    for (let i = 0; i < 1000; i++) expect(selectLiveFx(list, 0, 0, 50)).toBe(first);
+    expect(first).toHaveLength(2);
+  });
+
+  it('drops effects beyond the cull radius, but keeps a shot when either end is in range', () => {
+    const far = fx({ x: 500, y: 500, x2: 501, y2: 500 });
+    const endNear = fx({ x: 500, y: 500, x2: 3, y2: 3 });
+    const near = fx({ x: 4, y: 4 });
+    const live = selectLiveFx([far, endNear, near], 0, 0, 20);
+    expect(live).toContain(near);
+    expect(live).toContain(endNear);
+    expect(live).not.toContain(far);
+  });
+
+  it('ignores effects that are not battle effects, and takes flagged ones', () => {
+    const tourSpark = fx({ type: 'spark', x: 1, y: 1, x2: undefined, y2: undefined });
+    const battleSpark = fx({ type: 'spark', battle: true, x: 1, y: 1, x2: undefined, y2: undefined });
+    expect(isBattleFx(tourSpark)).toBe(false);
+    const live = selectLiveFx([tourSpark, battleSpark], 0, 0, 20);
+    expect(live).toEqual([battleSpark]);
+  });
+});
+
+describe('impactSpec', () => {
+  it('gives siege shots dust and a ring, arrows two sparks, spells an arcane flash', () => {
+    for (const k of ['stone', 'shell', 'cannonball'] as const) {
+      expect(impactSpec(fx({ projectileKind: k }))).toEqual({ dust: 10, sparks: 0, ring: true, flash: 'none' });
+    }
+    expect(impactSpec(fx({ projectileKind: 'arrow' }))).toEqual({ dust: 0, sparks: 2, ring: false, flash: 'none' });
+    expect(impactSpec(fx({ projectileKind: 'spell' })).flash).toBe('arcane');
+  });
+
+  it('gives a shockwave a ring, muzzle smoke a muzzle flash and everything else nothing', () => {
+    expect(impactSpec(fx({ type: 'shockwave', battle: true })).ring).toBe(true);
+    expect(impactSpec(fx({ type: 'muzzle_smoke', battle: true })).flash).toBe('muzzle');
+    expect(impactSpec(fx({ type: 'steam', battle: true }))).toEqual({ dust: 0, sparks: 0, ring: false, flash: 'none' });
+  });
+});
+
+describe('effectProgress and impactPoint', () => {
+  it('runs 0 to 1 over an effect life and never leaves that range', () => {
+    expect(effectProgress({ timer: 0.3, maxTimer: 0.3 })).toBe(0);
+    expect(effectProgress({ timer: 0.15, maxTimer: 0.3 })).toBeCloseTo(0.5, 6);
+    expect(effectProgress({ timer: -1, maxTimer: 0.3 })).toBe(1);
+    expect(effectProgress({ timer: 1, maxTimer: 0 })).toBe(1);
+  });
+
+  it('lands on the target, or on the effect itself when it has none', () => {
+    expect(impactPoint(fx({ x: 1, y: 2, x2: 5, y2: 6 }))).toEqual({ x: 5, y: 6 });
+    expect(impactPoint(fx({ x: 1, y: 2, x2: undefined, y2: undefined }))).toEqual({ x: 1, y: 2 });
+  });
+});

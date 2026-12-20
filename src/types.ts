@@ -2738,7 +2738,12 @@ export type EffectType =
   | 'spark'
   | 'banner_pulse'
   | 'projectile'
-  | 'fireworks';
+  | 'fireworks'
+  /** A white puff at a shooter's muzzle (rifle-era archers and rangers). Drawn by the 3D battle layers only. */
+  | 'muzzle_smoke';
+
+/** What a `projectile` effect looks like in 3D. See `render3d/fx/battleFxLogic.ts` for arcs and impacts. */
+export type ProjectileKind = 'arrow' | 'bolt' | 'stone' | 'shell' | 'spell' | 'cannonball';
 
 export interface VisualEffect {
   id: number;
@@ -2751,6 +2756,10 @@ export interface VisualEffect {
   maxTimer: number;
   color?: string;
   label?: string;
+  /** Projectile look. Missing means an arrow when the effect has a target (`x2`), impact-only otherwise. */
+  projectileKind?: ProjectileKind;
+  /** Set by the combat code in `sim/units.ts`. Only battle effects are drawn by the 3D battle layers. */
+  battle?: boolean;
 }
 
 export type MiracleHighlightKind =

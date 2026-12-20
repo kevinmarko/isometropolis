@@ -2503,6 +2503,10 @@ export class Renderer3D {
   private vh = 1;
   private dpr = 1;
   private readonly dynamic: DynamicLayer3D;
+  /** The player's selected squads (main.ts passes its live Set), so unit badges can draw selection rings. */
+  public setSelectedUnits(ids: ReadonlySet<number>): void {
+    this.dynamic.selectedUnitIds = ids;
+  }
   private readonly weather: Weather3D;
   private readonly lampPoolMesh: THREE.InstancedMesh;
   private readonly lampPoolColorArr = new Float32Array(MAX_LAMP_POOLS * 3);

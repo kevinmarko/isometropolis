@@ -34,6 +34,7 @@ import { BoatFleet } from './dynamic/boats.ts';
 import { HotAirBalloons3D } from './dynamic/hotAirBalloons.ts';
 import { LighthouseBeams } from './dynamic/lighthouseBeams.ts';
 import { IncidentFx } from './dynamic/incidentFx.ts';
+import { createBattleLayers, type BattleFxFrame, type BattleFxLayer } from './fx/battleLayers.ts';
 import { EventFx } from './dynamic/eventFx.ts';
 import { DecayFx } from './dynamic/decayFx.ts';
 import { ThemeParkRides3D } from './dynamic/themeParkRides.ts';
@@ -72,6 +73,11 @@ export class DynamicLayer3D {
   public readonly balloons: HotAirBalloons3D;
   private readonly beams: LighthouseBeams;
   private readonly incidentFx: IncidentFx;
+  /** Arrows, impacts, unit badges and night battle light (Phase 3 battle effects). */
+  private readonly battleLayers: BattleFxLayer[];
+  private readonly battleFrame: BattleFxFrame;
+  /** The player's selected squads; main.ts passes its own live Set through `Renderer3D.setSelectedUnits`. */
+  public selectedUnitIds: ReadonlySet<number> = new Set<number>();
   private readonly eventFx: EventFx;
   public readonly decayFx: DecayFx;
   public readonly themeParkRides: ThemeParkRides3D;
@@ -172,6 +178,18 @@ export class DynamicLayer3D {
     this.balloons = new HotAirBalloons3D(this.root);
     this.beams = new LighthouseBeams(this.root);
     this.incidentFx = new IncidentFx(this.root, scene);
+    this.battleLayers = createBattleLayers(this.root, scene);
+    this.battleFrame = {
+      state: undefined as unknown as WorldState,
+      mesh: undefined as unknown as BattleFxFrame['mesh'],
+      timeSec: 0,
+      nightFactor: 0,
+      camX: 0,
+      camZ: 0,
+      cullR: 0,
+      farLod: false,
+      selectedUnitIds: this.selectedUnitIds,
+    };
     this.eventFx = new EventFx(this.root, scene);
     this.decayFx = new DecayFx(this.root, scene);
     this.themeParkRides = new ThemeParkRides3D(this.root);
@@ -317,6 +335,7 @@ export class DynamicLayer3D {
       this.balloons.invalidate();
       this.beams.invalidate();
       this.incidentFx.invalidate();
+      for (const layer of this.battleLayers) layer.invalidate();
       this.eventFx.invalidate();
       this.decayFx.invalidate();
       this.themeParkRides.invalidate();
@@ -364,6 +383,18 @@ export class DynamicLayer3D {
     this.decayFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR);
     // City events (crowds, parade, glow, fireworks) also before the people, for the same reason
     this.eventFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    // Arrows, stones, impacts, unit health bars and night battle light. One frame object is reused (no per-frame allocation).
+    const bf = this.battleFrame;
+    bf.state = state;
+    bf.mesh = mesh;
+    bf.timeSec = timeSec;
+    bf.nightFactor = nightFactor;
+    bf.camX = target.x;
+    bf.camZ = target.z;
+    bf.cullR = cullR;
+    bf.farLod = farLod;
+    bf.selectedUnitIds = this.selectedUnitIds;
+    for (const layer of this.battleLayers) layer.update(bf);
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, this.activeCounts.pedestrian);
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
@@ -422,6 +453,7 @@ export class DynamicLayer3D {
     this.balloons.dispose();
     this.beams.dispose();
     this.incidentFx.dispose();
+    for (const layer of this.battleLayers) layer.dispose();
     this.eventFx.dispose();
     this.decayFx.dispose();
     this.themeParkRides.dispose();
