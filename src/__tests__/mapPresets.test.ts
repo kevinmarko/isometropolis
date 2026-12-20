@@ -41,7 +41,11 @@ function map(preset: MapPreset, seed = SEED): MapGenResult {
   return m;
 }
 
-/** FNV-1a over every tile's terrain, elevation, moisture, fertility, resources, variant and structure, plus the capitals. */
+/**
+ * FNV-1a over every tile's terrain, elevation, moisture, fertility, resources, variant and structure, plus the capitals.
+ * Coal seams are read as bare ground: they are added by their own pass after the pinned maps were taken
+ * (coalGeneration.test.ts), so this still proves terrain, elevation and every other deposit are exactly as pinned.
+ */
 function fingerprint(m: MapGenResult): string {
   let h = 0x811c9dc5;
   const mix = (n: number): void => {
@@ -60,8 +64,9 @@ function fingerprint(m: MapGenResult): string {
       mix(t.elevation);
       mix(t.moisture);
       mix(t.fertility);
-      str(t.resourceNode);
-      mix(t.resourceAmount);
+      const seam = t.resourceNode === 'coal';
+      str(seam ? 'none' : t.resourceNode);
+      mix(seam ? 0 : t.resourceAmount);
       mix(t.variant);
       str(t.structure);
     }

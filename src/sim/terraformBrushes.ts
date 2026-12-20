@@ -208,7 +208,8 @@ function settle(t: Tile, elev: ElevationLevel): void {
     } else if (t.terrain === 'hill' || t.terrain === 'mountain') {
       t.terrain = 'grass';
     }
-    if (t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') {
+    // Levelled land loses its rock and ore; a coal seam goes with them (it is only legal on hills and rock).
+    if (t.resourceNode === 'stone' || t.resourceNode === 'gold_ore' || t.resourceNode === 'coal') {
       t.resourceNode = 'none';
       t.resourceAmount = 0;
     }

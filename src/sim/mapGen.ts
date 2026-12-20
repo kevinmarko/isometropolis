@@ -434,6 +434,11 @@ export function createWorldMap(preset: MapPreset, seed = 2026, opts: MapGenOptio
 
   seedAncientRuins(tiles, spawns, seed);
 
+  // Coal goes in last, in its own pass keyed on hash2D: nothing above (terrain, the other deposits, ruins, the rng
+  // sequence) can change, and nothing that reshapes land can wipe a seam afterwards. Every map is built here, preset
+  // layouts included (`finalizePresetMap` runs above), so this is the one place that seeds coal.
+  placeCoalSeams(tiles, seed, resourceShift, spawns);
+
   return { tiles, spawns };
 }
 
@@ -563,6 +568,107 @@ function seedAncientRuins(tiles: Tile[][], spawns: Coord[], seed: number): void 
     if (!canPlaceRuinAt(c.x, c.y, 12.5, 16)) continue;
     stampRuin(c.x, c.y);
   }
+}
+
+// Coal seams -------------------------------------------------------------------------------------------------------
+
+/** Own hash streams for the coal pass (chance, then amount), apart from every other `hash2D` salt in this file. */
+const COAL_SALT = 6700417;
+const COAL_AMOUNT_SALT = 8191013;
+/** Chance that a bare hill or rock tile holds a seam at the default Resource Richness. */
+const COAL_BASE_CHANCE = 0.03;
+/** Every capital has a coal seam within this many tiles (the test pins it). */
+export const COAL_CAPITAL_REACH = 14;
+/** If nothing fits within `COAL_CAPITAL_REACH`, the guarantee looks this far before giving up. */
+const COAL_GUARANTEE_SEARCH = 24;
+/** A guaranteed seam on plain ground stays this far from the capital, outside the starting town (cleared to 6.2 tiles). */
+const COAL_GUARANTEE_MIN_DIST = 7;
+
+/** Where a seam may go in the normal pass: dry hill, rock or scorched ground at elevation 1 or 2 with nothing on it. */
+function canHoldCoal(t: Tile): boolean {
+  return (
+    (t.elevation === 1 || t.elevation === 2) &&
+    (t.terrain === 'hill' || t.terrain === 'mountain' || t.terrain === 'scorched') &&
+    t.resourceNode === 'none' &&
+    t.structure === 'none'
+  );
+}
+
+/** Bare dry ground of one plain terrain, the fallback home for a guaranteed seam. */
+function isBarePlain(t: Tile, terrain: TerrainType): boolean {
+  return (t.elevation === 1 || t.elevation === 2) && t.terrain === terrain && t.resourceNode === 'none' && t.structure === 'none';
+}
+
+function setCoalSeam(t: Tile, seed: number): void {
+  t.resourceNode = 'coal';
+  t.resourceAmount = 90 + Math.floor(hash2D(t.x, t.y, seed + COAL_AMOUNT_SALT) * 150);
+}
+
+/**
+ * Seed coal seams on a finished map. Uses only `hash2D(x, y, seed + salt)`: no `rng()`, and no terrain, elevation or
+ * other deposit is touched, so a preset at a given seed keeps every tile it had. Only empty ground can take a seam
+ * (`resourceNode === 'none'`), which also makes a second call a no-op. The density scales with Resource Richness
+ * (`resourceShift`, -0.5..0.5: none at the scarcest setting, double at the richest). Then every capital with no seam
+ * within `COAL_CAPITAL_REACH` gets one (see `guaranteeCoalNear`).
+ */
+export function placeCoalSeams(
+  tiles: Tile[][],
+  seed: number,
+  resourceShift: number,
+  capitals: ReadonlyArray<{ x: number; y: number }>
+): void {
+  const chance = Math.max(0, COAL_BASE_CHANCE * (1 + 2 * clamp(resourceShift, -0.5, 0.5)));
+  if (chance > 0) {
+    for (const row of tiles) {
+      for (const t of row) {
+        if (canHoldCoal(t) && hash2D(t.x, t.y, seed + COAL_SALT) < chance) setCoalSeam(t, seed);
+      }
+    }
+  }
+  for (const cap of capitals) guaranteeCoalNear(tiles, cap, seed);
+}
+
+/**
+ * A capital with no seam in reach gets one. Several presets keep no hill within 14 tiles of a capital (the land is
+ * blended flat around it, or it sits on a small island or a delta), so the order is: the nearest hill or rock, else
+ * the nearest bare grass, fertile or sand tile outside the starting town (terrain is never changed to make room); the
+ * same again over `COAL_GUARANTEE_SEARCH` if nothing fits within `COAL_CAPITAL_REACH`.
+ */
+function guaranteeCoalNear(tiles: Tile[][], cap: { x: number; y: number }, seed: number): void {
+  if (nearestTile(tiles, cap, 0, COAL_CAPITAL_REACH, (t) => t.resourceNode === 'coal')) return;
+  for (const reach of [COAL_CAPITAL_REACH, COAL_GUARANTEE_SEARCH]) {
+    const site =
+      nearestTile(tiles, cap, 0, reach, canHoldCoal) ??
+      nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, 'grass')) ??
+      nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, 'fertile')) ??
+      nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, 'sand'));
+    if (site) {
+      setCoalSeam(site, seed);
+      return;
+    }
+  }
+}
+
+/** The tile nearest to `at`, between `minDist` and `maxDist` tiles away, that passes `test` (first in row order on a tie). */
+function nearestTile(
+  tiles: Tile[][],
+  at: { x: number; y: number },
+  minDist: number,
+  maxDist: number,
+  test: (t: Tile) => boolean
+): Tile | null {
+  let best: Tile | null = null;
+  let bestDist = Infinity;
+  for (let y = Math.max(0, Math.floor(at.y - maxDist)); y <= Math.min(tiles.length - 1, Math.ceil(at.y + maxDist)); y++) {
+    const row = tiles[y];
+    for (let x = Math.max(0, Math.floor(at.x - maxDist)); x <= Math.min(row.length - 1, Math.ceil(at.x + maxDist)); x++) {
+      const d = Math.hypot(x - at.x, y - at.y);
+      if (d < minDist || d > maxDist || d >= bestDist || !test(row[x])) continue;
+      best = row[x];
+      bestDist = d;
+    }
+  }
+  return best;
 }
 
 export function createInitialCivs(spawns: Coord[]): Civilization[] {

@@ -122,6 +122,7 @@ export const HEAVY_TESTS = [
   // [review-fix] X: measured by W1 on the worldgen / terraform work
   'src/__tests__/mapPresets.test.ts', // ~25-36 s: builds every map preset
   'src/__tests__/terraformBrushes.test.ts', // ~10 s
+  'src/__tests__/coalGeneration.test.ts', // ~11 s: builds every map preset twice, plus three whole worlds
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];
