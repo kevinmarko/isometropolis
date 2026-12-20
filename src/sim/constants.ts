@@ -310,7 +310,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 2,
-    summary: 'Quarries stone and smelts gold veins from hills and scorched rock.',
+    summary: 'Quarries stone and smelts gold from a stone or gold-ore deposit.',
   },
   workshop: {
     type: 'workshop',
@@ -4059,7 +4059,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Places a Mine on hills/ore/scorched rock, or a Lumber Mill elsewhere.',
+    description: 'Places a Mine on a stone or gold-ore deposit, or a Lumber Mill elsewhere.',
   },
   civ_workshop: {
     id: 'civ_workshop',

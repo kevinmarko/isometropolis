@@ -425,6 +425,7 @@ import {
   stampHsrDeckTile,
 } from './hsrPlacement.ts';
 import { canPaintBikeLane } from './microMobility.ts';
+import { COAL_SEAM_PROTECTED_MESSAGE, hasStoneDeposit, isCoalSeam } from './mineSites.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import { CASINO_THEMES } from './nightlife.ts';
 import {
@@ -5683,6 +5684,19 @@ export class WorldState implements WorldContext {
     return this.activeZoneDensity;
   }
 
+  /**
+   * Why the Mill / Mine decree refuses `coords`: it never builds over a coal seam (that would erase it), alone or
+   * inside a dragged lot. Null for any other tool or when no tile of the drag holds a seam.
+   */
+  private coalSeamRefusal(tool: ToolId, coords: Coord[]): string | null {
+    if (tool !== 'civ_industry') return null;
+    for (const c of coords) {
+      const t = this.tiles[c.y]?.[c.x];
+      if (t && isCoalSeam(t)) return COAL_SEAM_PROTECTED_MESSAGE;
+    }
+    return null;
+  }
+
   private resolveDecreeStructure(tool: ToolId, t: Tile): StructureType {
     const chosen = this.getChosenCiv();
     if (tool === 'civ_road') {
@@ -5752,9 +5766,10 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_exchange') return 'stock_exchange';
     if (tool === 'civ_spaceport') return 'spaceport';
     if (tool === 'civ_industry') {
-      return t.terrain === 'hill' || t.terrain === 'scorched' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore'
-        ? 'mine'
-        : 'lumber_camp';
+      // A mine needs a real stone or gold-ore deposit (a bare hill gets a lumber mill), and a coal seam is kept for the
+      // Coal Mine: 'none' builds nothing, and the caller says why (coalSeamRefusal).
+      if (isCoalSeam(t)) return 'none';
+      return hasStoneDeposit(t) ? 'mine' : 'lumber_camp';
     }
     if (tool === 'civ_market') {
       const hasWaterNeighbor = [
@@ -6543,8 +6558,10 @@ export class WorldState implements WorldContext {
             : isMultiTile2x2(st)
               ? mw >= 2 && mh >= 2 && mw <= 4 && mh <= 4
               : mw >= 1 && mh >= 1 && mw <= maxDim && mh <= maxDim;
+      const lotCoalRefusal = this.coalSeamRefusal(tool, coords); // a Mill / Mine lot never covers a coal seam
       const valid = Boolean(
-        origin &&
+        !lotCoalRefusal &&
+          origin &&
           effectiveCoordsLen === mw * mh &&
           dimsOk &&
           this.canPlaceMultiTileAt(ox, oy, mw, mh, st, sampleEffRot)
@@ -6573,6 +6590,7 @@ export class WorldState implements WorldContext {
           // [feat-living-waterfronts] a reserve or waterfront rule says why this site is refused
           reasonLabel = this.placementVeto(st, ox, oy, mw, mh) ?? reasonLabel;
         }
+        if (lotCoalRefusal) reasonLabel = lotCoalRefusal;
         if (isMegaWonder(st)) {
           const mwGate = getMegaWonderUnlockStatus(
             this,
@@ -6817,7 +6835,7 @@ export class WorldState implements WorldContext {
               ? AIRPORT_OVERLAP_REASON // [review-fix]
               : seaportBlocked
                 ? SEAPORT_OVERLAP_REASON
-                : waterfrontVeto ?? 'Blocked';
+                : this.coalSeamRefusal(tool, coords) ?? waterfrontVeto ?? 'Blocked';
 
     return {
       totalFaith: this.infiniteMana ? 0 : def.faithCost,
@@ -10672,6 +10690,9 @@ export class WorldState implements WorldContext {
         let st = origin ? this.resolveDecreeStructure(tool, origin) : firstResolvedSt;
         if (tool === 'civ_market' && effectiveCoords.length >= 2) st = 'market';
         const stDef = STRUCTURE_DEFS[st];
+        // A lot of the Mill / Mine decree never covers a coal seam, wherever in the lot it lies
+        const lotCoalRefusal = this.coalSeamRefusal(tool, effectiveCoords);
+        if (lotCoalRefusal) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: lotCoalRefusal };
         if (!this.infiniteMana && chosen.era < stDef.minEra) {
           return {
             appliedCount: 0,
@@ -11494,6 +11515,7 @@ export class WorldState implements WorldContext {
         const t = this.tiles[c.y]?.[c.x];
         return Boolean(t && this.viaductInTheWay(t, this.resolveDecreeStructure(tool, t)));
       });
+      const coalRefusal = this.coalSeamRefusal(tool, coords); // the Mill / Mine decree on a coal seam
       // [feat-living-waterfronts] the first reserve / waterfront rule that refused a tile of this drag
       let vetoedReason: string | null = null;
       for (const c of coords) {
@@ -11509,7 +11531,9 @@ export class WorldState implements WorldContext {
         reason:
           !this.infiniteMana && chosen.era < minEra
             ? `Reach ${ERA_DEFS[minEra].name} (or enable Inf. Mana) for ${unlockLabel}.`
-            : viaductAt
+            : coalRefusal
+              ? coalRefusal
+              : viaductAt
               ? `${VIADUCT_BLOCK_REASON} at (${viaductAt.x}, ${viaductAt.y}).`
               : vetoedReason // [feat-living-waterfronts]
                 ? vetoedReason

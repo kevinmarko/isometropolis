@@ -197,6 +197,7 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
+import { hasStoneDeposit, isCoalSeam } from './mineSites.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
@@ -1006,10 +1007,13 @@ export function pickArchetypeForZone(
       ['food_plant', 0.14],
     ]);
   }
-  if (spec === 'forestry' && tier <= 2) {
+  // A coal seam is kept for the Coal Mine (no lumber camp or stone mine on one), and a stone mine needs a real stone or
+  // gold-ore deposit: a bare hill or scorched rock no longer counts, so a mining district only mines its deposits.
+  const onCoalSeam = isCoalSeam(t);
+  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && onCoalSeam)) {
     return tier === 1 ? 'lumber_camp' : pickInd(roll, [['furniture_mill', 0.52], ['workshop', 0.36], ['logistics_hub', era >= 2 ? 0.18 : 0]]);
   }
-  if (spec === 'mining' && tier <= 2) {
+  if (spec === 'mining' && tier <= 2 && hasStoneDeposit(t)) {
     return 'mine';
   }
   if (spec === 'agri_food' && tier <= 2) {
@@ -1036,8 +1040,8 @@ export function pickArchetypeForZone(
   };
 
   if (tier === 1) {
-    if (t.terrain === 'forest' || t.resourceNode === 'timber') return 'lumber_camp';
-    if (t.terrain === 'hill' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') return 'mine';
+    if (!onCoalSeam && (t.terrain === 'forest' || t.resourceNode === 'timber')) return 'lumber_camp';
+    if (hasStoneDeposit(t)) return 'mine';
     const fertile = t.terrain === 'fertile' || t.fertility >= 62 || era === 1;
     const options: Array<readonly [StructureType, number]> = [
       ['farm', fertile ? 0.18 + t.fertility / 400 : 0],
@@ -3163,9 +3167,10 @@ function siteSharedScore(
   if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
   if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
   if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) return -Infinity;
-  if (kind === 'mine' && t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore' && t.terrain !== 'hill' && t.terrain !== 'scorched') {
-    return -Infinity;
-  }
+  // Same rule as the Mill / Mine decree (mineSites.ts): a mine needs a real stone or gold-ore deposit, and neither a
+  // mine nor a lumber camp is ever sited on a coal seam, which is kept for the Coal Mine.
+  if (kind === 'mine' && !hasStoneDeposit(t)) return -Infinity;
+  if ((kind === 'mine' || kind === 'lumber_camp') && isCoalSeam(t)) return -Infinity;
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
   if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
@@ -3175,7 +3180,6 @@ function siteSharedScore(
   if (t.ownerCivId === civ.id) score += 6;
   if (kind === 'farm' && (t.terrain === 'fertile' || t.fertility > 70)) score += 10;
   if (kind === 'lumber_camp' && t.terrain === 'forest') score += 12;
-  if (kind === 'mine' && (t.resourceNode === 'gold_ore' || t.resourceNode === 'stone')) score += 14;
   if (kind === 'house' && t.terrain !== 'forest') score += 4;
   if (kind === 'aqueduct') {
     if (nearWater || hasNearbyTile(ctx.tiles, x, y, 2.5, (n) => n.structure === 'house' || n.structure === 'farm')) {
