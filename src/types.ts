@@ -2774,6 +2774,18 @@ export interface VisualEffect {
   projectileKind?: ProjectileKind;
   /** Set by the combat code in `sim/units.ts`. Only battle effects are drawn by the 3D battle layers. */
   battle?: boolean;
+  /**
+   * On a shot at a unit: who it hits and how many hit points the hit took off when it was fired. The sim takes the
+   * hit points off at once, so this is how the health bar waits for the shot to land (`pendingHitHp` in
+   * `render3d/fx/battleFxLogic.ts`). Display only: nothing in the sim reads it back.
+   */
+  hit?: ShotHit;
+}
+
+/** The hit a shot carries to a unit: see `VisualEffect.hit`. */
+export interface ShotHit {
+  unitId: number;
+  hp: number;
 }
 
 export type MiracleHighlightKind =
