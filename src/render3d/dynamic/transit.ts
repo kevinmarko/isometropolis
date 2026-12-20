@@ -4,6 +4,7 @@
  */
 import { MAP_SIZE, Tile, TransitLine, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
+import { pendingHitHp, stillDying } from '../../sim/war/hitHold.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { hash01, isWaterTile } from '../coords3d.ts';
 import { bridgeTowerLayout, getBridgeSpanInfo, roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
@@ -1092,9 +1093,13 @@ export class TransitManager {
   }
 
   private refreshSignalMask(state: WorldState): void {
-    if (this.signalTilesRef === state.tiles && this.signalDirtyVersion === state.renderDirtyVersion) return;
+    // The mask reads only structure, roadStyle and the tunnel / deck flags (paths.ts buildSignalMask), never
+    // buildProgress, so the construction-progress marks that bump `renderDirtyVersion` several times a second in a
+    // growing city need not rebuild it.
+    const version = state.structureDirtyVersion ?? state.renderDirtyVersion;
+    if (this.signalTilesRef === state.tiles && this.signalDirtyVersion === version) return;
     this.signalTilesRef = state.tiles;
-    this.signalDirtyVersion = state.renderDirtyVersion;
+    this.signalDirtyVersion = version;
     buildSignalMask(state.tiles, this.signalMask);
   }
 
@@ -1256,9 +1261,15 @@ export class TransitManager {
 
     this.lineUnitCounts.clear();
 
-    // 1. Live UnitAgents
-    for (let i = 0; i < state.units.length; i++) {
-      const u = state.units[i];
+    // 1. Live UnitAgents, then the casualties of a shot that has not landed (sim/war/hitHold.ts): the sim removed them when
+    //    the shot was fired, and they are drawn until it touches down (a shot-down airship, for one)
+    const dying = state.dyingUnits;
+    const inAir = dying.length > 0 ? pendingHitHp(state.effects) : null;
+    const liveCount = state.units.length;
+    for (let i = 0; i < liveCount + dying.length; i++) {
+      const isDying = i >= liveCount;
+      const u = isDying ? dying[i - liveCount] : state.units[i];
+      if (isDying && !stillDying(u, inAir!)) continue;
       if (!is3DRenderedUnitRole(u.role)) continue;
 
       // Track line occupancy so TransitLine fleet doesn't duplicate live UnitAgents

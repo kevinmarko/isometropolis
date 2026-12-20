@@ -15,7 +15,7 @@ export interface OverlayGroup {
 export const OVERLAY_GROUPS: readonly OverlayGroup[] = [
   { id: 'safety', title: 'Safety and services', modes: ['services', 'threats', 'utilities', 'network_gaps'] },
   { id: 'economy', title: 'Economy', modes: ['traffic', 'land_value', 'zoning', 'trade'] },
-  { id: 'land', title: 'Land', modes: ['fertility', 'resources', 'noise'] },
+  { id: 'land', title: 'Land', modes: ['fertility', 'resources', 'noise', 'defense'] },
   { id: 'culture', title: 'People and culture', modes: ['realms', 'faith', 'civic', 'tourism'] },
 ];
 
@@ -75,6 +75,10 @@ export const OVERLAY_COPY: Record<LayerMode, { label: string; says: string }> = 
   civic: {
     label: 'Civic',
     says: 'Public health, plague risk and irrigation. Build clinics and wells where it is poor.',
+  },
+  defense: {
+    label: 'Defense',
+    says: 'Where the land helps a defender: high ground, forest cover and narrow passes. Hold troops there to take less damage.',
   },
   tourism: {
     label: 'Tourism',

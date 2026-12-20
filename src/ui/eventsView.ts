@@ -9,7 +9,7 @@
 import type { CityEvent, CityEventIssue, CityEventKind, EventSurgeVenue, WorldContext } from '../types.ts';
 import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from '../sim/events.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
-import { SPECTACLE_COST, TRIGGERABLE_SPECTACLES, spectacleAvailability, triggerSpectacle, type SpectacleKind } from '../sim/spectacles.ts';
+import { SPECTACLE_COST, TRIGGERABLE_SPECTACLES, cachedSpectacleAvailability, triggerSpectacle, type SpectacleKind } from '../sim/spectacles.ts';
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -82,7 +82,7 @@ const SPECTACLE_BLURB: Readonly<Record<SpectacleKind, string>> = {
   drone_show: 'Lit-up drones draw shapes over a landmark, after dark',
 };
 
-function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeof spectacleAvailability> | null, at: string): string {
+function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeof cachedSpectacleAvailability> | null, at: string): string {
   const info = EVENT_KIND_INFO[kind];
   const cost = SPECTACLE_COST[kind];
   const disabled = availability !== null && !availability.ok;
@@ -101,7 +101,7 @@ function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeo
 export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): string {
   const civ = ctx?.getCiv(civId);
   const at = civ?.capital ? `${civ.capital.x},${civ.capital.y}` : '';
-  const buttons = TRIGGERABLE_SPECTACLES.map((k) => spectacleButtonHtml(k, ctx && civ ? spectacleAvailability(ctx, civId, k, civ.capital?.x, civ.capital?.y) : null, at)).join('');
+  const buttons = TRIGGERABLE_SPECTACLES.map((k) => spectacleButtonHtml(k, ctx && civ ? cachedSpectacleAvailability(ctx, civId, k, civ.capital?.x, civ.capital?.y) : null, at)).join('');
   return `<div class="spectacle-row">
     <div class="slider-header"><h3>🎉 Host a spectacle</h3><span class="insp-k">pays you back a little when it ends</span></div>
     <div class="spectacle-options">${buttons}</div>

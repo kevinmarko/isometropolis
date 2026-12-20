@@ -143,13 +143,25 @@ function maxWorldY(b: ChunkBatches): number {
 function assertFiniteUnitNormalsAndNonDegenerate(b: ChunkBatches, label: string): void {
   for (const k of LOD_KEYS) {
     const bat = b[k];
-    for (let i = 0; i < bat.pos.length; i++) {
-      expect(Number.isFinite(bat.pos[i]), `${label} ${k} finite pos`).toBe(true);
+    // Plain loops, one assertion each: an expect() per coordinate and per normal cost hundreds of thousands of
+    // assertions across the sweeps and pushed this file past its time limit on CI.
+    const pos = bat.pos;
+    let nonFinite = 0;
+    for (let i = 0; i < pos.length; i++) {
+      if (!Number.isFinite(pos[i])) nonFinite++;
     }
-    for (let i = 0; i < bat.nor.length; i += 3) {
-      const len = Math.hypot(bat.nor[i], bat.nor[i + 1], bat.nor[i + 2]);
-      expect(Math.abs(len - 1), `${label} ${k} unit normal`).toBeLessThan(1e-3);
+    expect(nonFinite, `${label} ${k} non-finite position values`).toBe(0);
+    const nor = bat.nor;
+    let worstNormalError = 0;
+    for (let i = 0; i < nor.length; i += 3) {
+      const err = Math.abs(Math.hypot(nor[i], nor[i + 1], nor[i + 2]) - 1);
+      if (Number.isNaN(err)) {
+        worstNormalError = NaN; // a NaN normal fails the check below
+        break;
+      }
+      if (err > worstNormalError) worstNormalError = err;
     }
+    expect(worstNormalError, `${label} ${k} unit normal`).toBeLessThan(1e-3);
     expect(countDegenerate(bat), `${label} ${k} zero degenerate tris`).toBe(0);
   }
 }

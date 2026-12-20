@@ -82,7 +82,6 @@ describe('real-world building designs', () => {
               const where = `${d.id} tx ${tx} era ${era} level ${level}`;
               expect(findCoplanarOverlaps(r.batches).slice(0, 3), where).toEqual([]);
               expect(coplanarHits(r.batches, COPLANAR_STRICT), `${where} overlapping faces (run with CPDBG=1)`).toBe(0);
-            expect(coplanarHits(r.batches, COPLANAR_STRICT), `${where} overlapping faces (run with CPDBG=1)`).toBe(0);
               expect(r.batches.reduce((n, x) => n + countDegenerate(x), 0), `${where} zero-size triangles`).toBe(0);
             }
           }

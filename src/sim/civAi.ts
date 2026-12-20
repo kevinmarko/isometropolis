@@ -60,6 +60,7 @@ import {
 import {
   CitySystemsReport,
   cleanupRedundantRoadBlobs,
+  ROAD_LINK_MAX_REACH,
   connectSiteToRoadNetwork,
   createDefaultOrdinances,
   evaluateCitySystems,
@@ -105,6 +106,7 @@ import {
   isRoadPassable,
 } from './maritime.ts';
 import { resolveBuildingPlacementRot } from './stationAlignment.ts';
+import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import {
   computeStreetFestivalBonuses,
   getDeityModifiers,
@@ -6309,6 +6311,19 @@ export function aiUnitBaseStats(role: UnitRole, era: number): { hp: number; atk:
 }
 
 /** Mercenary companies hired in rotation: two soldiers, then an archer, then cavalry. */
+/** Land roles that defend a civ's capital and so muster on good ground instead of in the street. */
+const DEFENDER_MUSTER_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>(['soldier', 'archer', 'ranger', 'cavalry', 'paladin', 'mage']);
+
+/**
+ * Where a freshly raised AI defender walks to first: the best ground within a few tiles of the capital (high ground,
+ * chokepoints, forest for ranged roles). Computer civs only. Falls back to the capital tile itself.
+ */
+function defenderMusterPoint(ctx: WorldContext, civ: Civilization, role: UnitRole): { x: number; y: number } | null {
+  if (civ.id === ctx.chosenCivId || !civ.capital || !DEFENDER_MUSTER_ROLES.has(role)) return null;
+  const pos = pickDefensivePosition(ctx, civ.capital, role);
+  return { x: pos.x + 0.5, y: pos.y + 0.5 };
+}
+
 const MERCENARY_ROLES: readonly UnitRole[] = ['soldier', 'soldier', 'archer', 'cavalry'];
 /** Tick of a civ's last "hired mercenaries" chronicle line (transient; one line per `mercNewsEvery` ticks). */
 const mercNewsTick = new WeakMap<Civilization, number>();
@@ -6347,14 +6362,15 @@ export function hireAiMercenaries(
     const st = aiUnitBaseStats(role, civ.era);
     const x = civ.capital.x + 0.5;
     const y = civ.capital.y + 0.5;
+    const muster = defenderMusterPoint(ctx, civ, role);
     civ.gold -= price;
     ctx.spawnUnit({
       role,
       civId: civ.id,
       x,
       y,
-      tx: x,
-      ty: y,
+      tx: muster?.x ?? x,
+      ty: muster?.y ?? y,
       state: 'idle',
       homeX: civ.capital.x,
       homeY: civ.capital.y,
@@ -7172,7 +7188,9 @@ function placeLeisurePiece(ctx: WorldContext, civ: Civilization, site: AiLeisure
   const origin = ctx.tiles[site.y][site.x];
   placeAiStructure(ctx, civ, origin, kind, { rot: site.rot, link: false });
   if (!AI_LEISURE_ROAD_LINKED.has(kind)) return;
-  const r = AI_LEISURE_CFG.searchRadius + 2;
+  // Guard every waterfall and setpiece the link road could reach: it may run to the capital, up to
+  // ROAD_LINK_MAX_REACH tiles out, so a box sized only by the site search would leave the far end unguarded.
+  const r = Math.max(AI_LEISURE_CFG.searchRadius + 2, ROAD_LINK_MAX_REACH);
   const guarded: Tile[] = [];
   const guard = (t: Tile | undefined): void => {
     if (t && t.structure === 'none' && !guarded.includes(t)) guarded.push(t);
@@ -8585,14 +8603,15 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       }
 
       const baseStat = aiUnitBaseStats(role, civ.era);
+      const muster = defenderMusterPoint(ctx, civ, role);
 
       ctx.spawnUnit({
         role,
         civId: civ.id,
         x: spawnX,
         y: spawnY,
-        tx: spawnX,
-        ty: spawnY,
+        tx: muster?.x ?? spawnX,
+        ty: muster?.y ?? spawnY,
         state: 'idle',
         homeX: civ.capital.x,
         homeY: civ.capital.y,

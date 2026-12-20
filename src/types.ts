@@ -245,6 +245,7 @@ export type StructureType =
   | 'substation'
   | 'courthouse'
   | 'post_office'
+  | 'war_memorial'
   | 'museum'
   | 'lighthouse'
   | 'cathedral'
@@ -474,6 +475,7 @@ export type ToolId =
   | 'civ_substation'
   | 'civ_courthouse'
   | 'civ_post_office'
+  | 'civ_war_memorial'
   | 'civ_museum'
   | 'civ_lighthouse'
   | 'civ_cathedral'
@@ -761,7 +763,8 @@ export type OverlayMode =
   | 'noise'
   | 'services'
   | 'network_gaps'
-  | 'tourism';
+  | 'tourism'
+  | 'defense';
 
 export type MapPreset =
   | 'living_pantheon'
@@ -791,6 +794,16 @@ export interface MapGenOptions {
   resources?: number;
   /** Visual climate/biome palette applied when rendering this world. Default 'temperate'. */
   climate?: WorldClimate;
+}
+
+/**
+ * [feat-terrain-combat] How the land changes one hit: the attacker's damage multiplier, the defender's damage-taken
+ * multiplier and extra attack range in tiles. All neutral is { attackMult: 1, damageTakenMult: 1, rangeBonus: 0 }.
+ */
+export interface TerrainCombatMods {
+  attackMult: number;
+  damageTakenMult: number;
+  rangeBonus: number;
 }
 
 export interface Coord {
@@ -1891,6 +1904,29 @@ export interface CorridorDragPlan {
   notice?: string;
 }
 
+/** What war is costing one civ, refreshed each macro tick by `stepWarEconomyTick` (sim/war/warEconomyTick.ts). */
+export interface WarEconomyState {
+  /** 0..100. Rises while at war (faster with losses), decays in peace. */
+  weariness: number;
+  /** Workers taken from jobs by living combat units (beyond the free garrison), from the last tick. */
+  conscripts: number;
+  /** 0.5..1. Share of normal job-filling left after conscription. */
+  outputMult: number;
+  /** 0..1. Share of barracks / forges / citadels with a working supplier nearby. */
+  armorySupply: number;
+  /** Own combat units lost during the last macro tick (measured by `stepWarEconomyTick`, shown in the UI). */
+  lossesThisTick: number;
+}
+
+/** War events gathered during a tick for the news ticker (sim/war/warNews.ts). */
+export interface WarNewsEvents {
+  warDeclaredOn?: string;
+  /** `rank` is the veterancy rank at death (1 Sergeant, 2 Captain); absent reads as 1. */
+  fallenVeterans: Array<{ unitId: number; place: string; rank?: 0 | 1 | 2 }>;
+  weariness: number;
+  siegeFires: Array<{ place: string }>;
+}
+
 export interface NewsHeadline {
   id: string;
   text: string;
@@ -2137,6 +2173,13 @@ export interface MilestoneNotice {
   backfill: boolean;
 }
 
+/** A paid spectacle cut short by saving and loading: its host and what it cost (see `WorldSnapshot.spectacleRefunds`). */
+export interface SpectacleRefund {
+  civId: number;
+  gold: number;
+  title: string;
+}
+
 export interface Civilization {
   id: number;
   name: string;
@@ -2246,6 +2289,8 @@ export interface Civilization {
   beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
+  /** What war is costing this city (sim/war/warEconomyTick.ts). Saved; absent on old saves, which read as peace and full output. */
+  warEconomy?: WarEconomyState;
   // [feat-aviation]
   /**
    * Airport tier and runway-noise summary (sim/aviation.ts `refreshCivAviation`). Derived: rebuilt on every
@@ -2266,6 +2311,11 @@ export interface Civilization {
   natureReserve?: CivNatureReserveSummary;
   /** Derived waterfront (beach / boardwalk / pier / marina) summary (not saved; rebuilt in evaluateCitySystems). */
   waterfront?: CivWaterfrontSummary;
+  /**
+   * The pace year (`paceYear`) of this civ's last Summer Harbor Regatta (saved), so reloading in Summer does not start a
+   * second one the same year. Undefined: no regatta yet (or an older save), so one may run this Summer.
+   */
+  lastRegattaPaceYear?: number;
   /** (saved) Configured seaport raw-material imports (sim/exportContracts.ts). */
   portImports?: PortImportConfig;
   /** (saved) Available, active, and completed regional/maritime export contracts (sim/exportContracts.ts). */
@@ -2702,7 +2752,12 @@ export type EffectType =
   | 'spark'
   | 'banner_pulse'
   | 'projectile'
-  | 'fireworks';
+  | 'fireworks'
+  /** A white puff at a shooter's muzzle (rifle-era archers and rangers). Drawn by the 3D battle layers only. */
+  | 'muzzle_smoke';
+
+/** What a `projectile` effect looks like in 3D. See `render3d/fx/battleFxLogic.ts` for arcs and impacts. */
+export type ProjectileKind = 'arrow' | 'bolt' | 'stone' | 'shell' | 'spell' | 'cannonball';
 
 export interface VisualEffect {
   id: number;
@@ -2715,6 +2770,22 @@ export interface VisualEffect {
   maxTimer: number;
   color?: string;
   label?: string;
+  /** Projectile look. Missing means an arrow when the effect has a target (`x2`), impact-only otherwise. */
+  projectileKind?: ProjectileKind;
+  /** Set by the combat code in `sim/units.ts`. Only battle effects are drawn by the 3D battle layers. */
+  battle?: boolean;
+  /**
+   * On a shot at a unit: who it hits and how many hit points the hit took off when it was fired. The sim takes the
+   * hit points off at once, so this is how the health bar waits for the shot to land (`pendingHitHp` in
+   * `render3d/fx/battleFxLogic.ts`). Display only: nothing in the sim reads it back.
+   */
+  hit?: ShotHit;
+}
+
+/** The hit a shot carries to a unit: see `VisualEffect.hit`. */
+export interface ShotHit {
+  unitId: number;
+  hp: number;
 }
 
 export type MiracleHighlightKind =
@@ -2895,6 +2966,11 @@ export interface WorldSnapshot {
   activeDilemma?: CivicDilemma | null;
   resolvedDilemmaIds?: string[];
   rivalNews?: import('./sim/rivalNews.ts').RivalNewsState;
+  /**
+   * Spectacles a player paid for (parade, regatta, harbor fireworks, drone show) still under way when the save was made
+   * (saved). City events themselves are not saved, so each of these is refunded when the save loads. Absent = none.
+   */
+  spectacleRefunds?: SpectacleRefund[];
   /** Set (1) by saves made with service capacity; absent = an older save, which phases the rules in on load. */
   serviceCapacityRules?: 1;
   serviceCapacityPhaseInStartTick?: number;
@@ -2989,10 +3065,19 @@ export interface WorldContext {
   tiles: Tile[][];
   civs: Civilization[];
   units: UnitAgent[];
+  /**
+   * Units the sim has already removed because a shot killed them, kept only so the renderers can draw them until that
+   * shot touches down (`stillDying` in sim/war/hitHold.ts). The sim never reads this list back: a casualty is out of
+   * `units` at once, so nothing targets it, it counts for no population and it pays out its rewards when it dies.
+   * Transient, never saved.
+   */
+  dyingUnits?: UnitAgent[];
   weather: WeatherCell[];
   effects: VisualEffect[];
   /** Fires and crimes in progress (sim/incidents.ts). Transient: fires are re-adopted from `tile.onFire` on load. */
   incidents?: CityIncident[];
+  /** War events gathered this tick for the news ticker (sim/war/warNews.ts). Transient, not saved. */
+  pendingWarNews?: WarNewsEvents;
   /** Games, concerts and parades in progress or announced (sim/events.ts). Transient, not saved. */
   events?: CityEvent[];
   miracleHighlights?: MiracleHighlight[];

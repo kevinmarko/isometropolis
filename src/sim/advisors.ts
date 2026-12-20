@@ -1,6 +1,6 @@
 import { getAllStationLoads, isResidentialServiceTarget } from './serviceCapacity.ts';
-import { evaluateCitySystems } from './citySystems.ts';
-import { computeCityAttractiveness } from './civAi.ts';
+import { evaluateCitySystems, getLatestCitySystemsReport } from './citySystems.ts';
+import { computeCityAttractiveness, computeEconomyBreakdown } from './civAi.ts';
 import { ERA_DEFS, MAX_ERA } from './constants.ts';
 import { getActiveInvasion } from './warfare.ts';
 import { computeTreasuryPensionDrag } from './workforce.ts';
@@ -18,6 +18,9 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   const reports: OracleReport[] = [];
   const chosen = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs[0];
   const nextEra = chosen.era < MAX_ERA ? ERA_DEFS[(chosen.era + 1) as EraId] : null;
+  // The HUD reads this twice a second: reuse the latest tick's city-systems evaluation instead of paying for a fresh one.
+  const sys =
+    getLatestCitySystemsReport(ctx, chosen.id) ?? evaluateCitySystems(ctx, { reuseBorders: true }).get(chosen.id);
 
   let chosenShrines = 0;
   let chosenFarms = 0;
@@ -140,7 +143,14 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   });
 
   // 2. Grand Architect (Ages, Desirability, Housing, Health & Food)
-  const attract = computeCityAttractiveness(ctx, chosen, undefined, undefined, undefined, { serviceGaps: true });
+  const attract = computeCityAttractiveness(
+    ctx,
+    chosen,
+    computeEconomyBreakdown(ctx, chosen, sys),
+    undefined,
+    undefined,
+    { serviceGaps: true }
+  );
   const rci = attract.rci;
   const housingTight = attract.vacancy <= 4;
   const growth = chosen.lastPopGrowth ?? attract.projectedGrowthPerTick;
@@ -293,7 +303,6 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   };
 
   // 5. City Steward (Transit, Water Mains, Power Grid, Land Value & Treasury)
-  const sys = evaluateCitySystems(ctx).get(chosen.id);
   const sysStatus: 'good' | 'warn' | 'urgent' = !sys
     ? 'warn'
     : sys.unroadedBuildings > 0 || sys.connectedRoadPct < 55 || sys.avgPollution >= 45 || sys.supplyChainPct < 60

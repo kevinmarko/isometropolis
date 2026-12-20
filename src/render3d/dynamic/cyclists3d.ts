@@ -122,13 +122,17 @@ export class Cyclists3D {
       return;
     }
 
-    const dirtyVer = state.renderDirtyVersion ?? 0;
+    // `structureDirtyVersion` skips the construction-progress marks that bump `renderDirtyVersion` ~7 times a second in
+    // a growing city. Lanes, docks and power all mark non-progress kinds; the one input that moves on progress marks
+    // alone (a dock passing buildProgress 80) is picked up by the 10-tick refresh below.
+    const dirtyVer = state.structureDirtyVersion ?? state.renderDirtyVersion ?? 0;
     if (dirtyVer !== this.lastDirty || Math.abs(state.totalTicks - this.lastScanTick) >= 10) {
       this.lastDirty = dirtyVer;
       this.lastScanTick = state.totalTicks;
       const segs: BikeLaneSegment[] = [];
       const tiles = state.tiles;
-      const bikeShareCov = computeBikeShareCoverage(tiles);
+      // Only needed to flag scooter segments, so a city with no bike lane skips its 65k-tile pass and allocation.
+      let bikeShareCov: Uint8Array | null = null;
       const h = tiles.length;
       const w = tiles[0]?.length ?? 0;
       for (let y = 0; y < h; y++) {
@@ -146,6 +150,7 @@ export class Cyclists3D {
             (nN && (nN.hasBikeLane || nN.structure === 'road' || nN.structure === 'canal')) ||
               (nS && (nS.hasBikeLane || nS.structure === 'road' || nS.structure === 'canal'))
           );
+          bikeShareCov ??= computeBikeShareCoverage(tiles);
           segs.push({
             tx: x,
             ty: y,

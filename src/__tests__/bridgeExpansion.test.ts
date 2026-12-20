@@ -8,6 +8,7 @@ import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { GeoBatch } from '../render3d/geoKit.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
 import type { BridgeKind } from '../types.ts';
+import { firstNonFiniteIndex } from './helpers/vertexChecks.ts';
 
 const NEW_BRIDGES: BridgeKind[] = ['covered_bridge', 'steel_arch', 'cantilever_truss', 'cable_stayed'];
 
@@ -101,9 +102,7 @@ describe('Expanded 3D Bridge Archetypes', () => {
           batches.glass.vertexCount;
         expect(totalVerts, `${kind} (rail=${isRail}) emits 3D geometry`).toBeGreaterThan(200);
         for (const b of [batches.ground, batches.solid, batches.metal, batches.emissive, batches.glass]) {
-          for (let i = 0; i < b.pos.length; i++) {
-            expect(Number.isFinite(b.pos[i]), `${kind} finite pos`).toBe(true);
-          }
+          expect(firstNonFiniteIndex(b.pos), `${kind} finite pos (first bad coordinate index)`).toBe(-1);
         }
         triCounts.set(`${kind}_${isRail ? 'rail' : 'road'}`, totalVerts);
       }

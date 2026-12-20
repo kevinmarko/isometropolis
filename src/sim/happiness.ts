@@ -36,8 +36,23 @@ import { applyDistrictIdentityMood } from './districtIdentity.ts';
 // [feat-budget-emergency]
 import { applyBudgetToNeeds } from './budget.ts';
 // [/feat-budget-emergency]
+// [feat-war-economy]
+import { wearinessHappinessPenalty } from './war/warWeariness.ts';
+import { warMemorialMoodBonus } from './war/warMemorial.ts';
+// [/feat-war-economy]
 
-export type NeedId = 'safety' | 'health' | 'jobs' | 'homes' | 'commute' | 'air' | 'green' | 'culture' | 'fun';
+export type NeedId =
+  | 'safety'
+  | 'health'
+  | 'jobs'
+  | 'homes'
+  | 'commute'
+  | 'air'
+  | 'green'
+  | 'culture'
+  | 'fun'
+  // [feat-war-economy] only present while war weariness costs happiness (sim/war/warWeariness.ts)
+  | 'peace';
 
 export interface HappinessNeed {
   id: NeedId;
@@ -92,6 +107,7 @@ const WEIGHTS: Record<NeedId, number> = {
   green: 0.8,
   culture: 0.7,
   fun: 0.8,
+  peace: 1.2,
 };
 
 const LABELS: Record<NeedId, string> = {
@@ -104,6 +120,7 @@ const LABELS: Record<NeedId, string> = {
   green: 'Green space',
   culture: 'Culture',
   fun: 'Entertainment & sport',
+  peace: 'Peace',
 };
 
 interface VenueKind {
@@ -363,6 +380,19 @@ function need(id: NeedId, score: number, detail: string, fix: string): Happiness
   return { id, label: LABELS[id], score: round(clamp(score, 0, 100)), weight: WEIGHTS[id], detail, fix };
 }
 
+// [feat-war-economy]
+/** The "Peace" need: 100 with no weariness, 0 at the full 20-point penalty. Not part of the weighted blend. */
+function peaceNeed(weariness: number, penalty: number): HappinessNeed {
+  const w = round(clamp(weariness, 0, 100));
+  return need(
+    'peace',
+    100 - penalty * 5,
+    `People are tired of war. War weariness is ${w} of 100, costing ${penalty} mood point${penalty === 1 ? '' : 's'}.`,
+    'Accept the next peace offer, or end the war. Once at peace a War Memorial helps people recover twice as fast.'
+  );
+}
+// [/feat-war-economy]
+
 function baseNeeds(civ: Civilization, sys: CitySystemsReport | undefined, fx: EventEffects): HappinessNeed[] {
   const crime = sys?.avgCrime ?? 15;
   const servicePct = sys?.servicePct ?? 60;
@@ -564,7 +594,14 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
     wsum += n.weight;
     total += n.weight * n.score;
   }
-  const score = round(clamp(wsum > 0 ? total / wsum : 50, 0, 100));
+  // [feat-war-economy] War weariness takes up to 20 points straight off the mood, and shows as a "Peace" want. It is
+  // added after the blend (and kept out of it) so the penalty is exactly round(weariness * 0.2) points. Old saves and
+  // civs with no war economy, or with weariness too low to cost a point, get no Peace need at all.
+  const warPenalty = civ.warEconomy ? wearinessHappinessPenalty(civ.warEconomy.weariness) : 0;
+  if (warPenalty > 0) needs.push(peaceNeed(civ.warEconomy!.weariness, warPenalty));
+  // [/feat-war-economy]
+  const memorialBonus = warMemorialMoodBonus(ctx, civ); // 0..WAR_MEMORIAL_HAPPINESS, homes near a War Memorial
+  const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty + memorialBonus, 0, 100));
   const m = moodOf(score);
   const topWants = needs
     .filter((n) => n.score < GOOD_SCORE)

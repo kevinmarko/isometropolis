@@ -28,6 +28,7 @@ import {
 } from '../types.ts';
 // [feat-budget-emergency]
 import { serviceFundingDeptMult } from './budget.ts';
+import { WAR_MEMORIAL_COST_GOLD, WAR_MEMORIAL_HAPPINESS, WAR_MEMORIAL_RADIUS } from './war/warEconomyConfig.ts';
 import type { ServiceFundingId } from '../types.ts'; // [review-fix]
 // [/feat-budget-emergency]
 
@@ -1096,6 +1097,19 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     minEra: 2,
     territoryRadius: 3,
     summary: 'Post Office (Age II+): mail sorting hall that lifts commercial Gold +2.6 and Lore +0.8, with +12 Land Value around it.',
+  },
+  // [feat-war-economy] Player-placed only; the AI does not grow it (sim/war/warMemorial.ts).
+  war_memorial: {
+    type: 'war_memorial',
+    label: 'War Memorial',
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: WAR_MEMORIAL_COST_GOLD,
+    maxHp: 160,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: `War Memorial (Age II+): a stone obelisk for the fallen. Homes within ${WAR_MEMORIAL_RADIUS} tiles are up to +${WAR_MEMORIAL_HAPPINESS} happier, and after a war your people recover from war weariness twice as fast.`,
   },
   museum: {
     type: 'museum',
@@ -2283,7 +2297,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 3,
-    summary: '2×1 visitor lodge (Age II+). Start a Nature Reserve beside a waterfall, reef or canyon, then snap boardwalks, enclosures and an aquarium onto it.',
+    summary: '2×1 visitor lodge (Age II+). Start a Nature Reserve beside a waterfall, reef, canyon or geothermal vents, then snap boardwalks, enclosures and an aquarium onto it.',
   },
   nature_boardwalk: {
     type: 'nature_boardwalk',
@@ -5432,6 +5446,22 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'Post Office (Age II+): mail sorting hall that lifts commercial Gold +2.6 and Lore +0.8, with +12 Land Value around it.',
   },
+  // [feat-war-economy]
+  civ_war_memorial: {
+    id: 'civ_war_memorial',
+    label: 'Decree: War Memorial',
+    shortLabel: 'War Memorial',
+    icon: '🎖️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: WAR_MEMORIAL_COST_GOLD,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: `War Memorial (Age II+): a stone obelisk for the fallen. Homes within ${WAR_MEMORIAL_RADIUS} tiles are up to +${WAR_MEMORIAL_HAPPINESS} happier, and after a war your people recover from war weariness twice as fast.`,
+  },
   civ_museum: {
     id: 'civ_museum',
     label: 'Decree: City Museum',
@@ -7134,7 +7164,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: 'Age II+ 2×1 Reserve Lodge: the visitor hub of a Nature Reserve. Build it beside a waterfall, reef or canyon, then snap boardwalks and enclosures onto it.',
+    description: 'Age II+ 2×1 Reserve Lodge: the visitor hub of a Nature Reserve. Build it beside a waterfall, reef, canyon or geothermal vents, then snap boardwalks and enclosures onto it.',
   },
   civ_nature_boardwalk: {
     id: 'civ_nature_boardwalk',
@@ -7537,6 +7567,8 @@ export function getStructureServiceRadius(
     case 'shrine':
     case 'post_office':
       return Math.max(4, Math.round(4 * rMult));
+    case 'war_memorial': // [feat-war-economy] reach of its happiness (sim/war/warMemorial.ts); fixed, not funded
+      return WAR_MEMORIAL_RADIUS;
     case 'amphitheater':
       return Math.max(5, Math.round(5 * rMult));
     case 'mage_tower':

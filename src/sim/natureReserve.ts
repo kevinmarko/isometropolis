@@ -85,6 +85,12 @@ export const SETPIECE_LABELS: Record<SetpieceKind, string> = {
   geothermal: 'Geothermal vents',
 };
 
+/**
+ * Every setpiece kind in plain words, for advice and refusals ("Build beside a ..."). Keep in step with
+ * `SETPIECE_LABELS`: a kind missing here is one the player is never told about.
+ */
+export const SETPIECE_PHRASE = 'waterfall, reef, canyon or geothermal vents';
+
 /** Two setpieces of one kind closer than this (box distance) are reported once. */
 const SETPIECE_SPACING: Record<SetpieceKind, number> = { waterfall: 2, canyon: 3, reef: 5, geothermal: 4 };
 const REEF_RADIUS = 3;
@@ -288,7 +294,7 @@ export function reservePlacementVeto(
     // Old rule: flat dry land. Beside a setpiece a gentle slope is fine too (the engine allows one elevation step).
     if (isFlatLand(cells)) return null;
     if (relaxedSite(st, x, y, tiles, climate)) return null;
-    return `${name} needs flat dry land (or gently sloping ground beside a waterfall, reef or canyon)`;
+    return `${name} needs flat dry land (or gently sloping ground beside a ${SETPIECE_PHRASE})`;
   }
 
   if (cells.some(isWaterCell)) return `${name} needs dry land, not water`;

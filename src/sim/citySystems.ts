@@ -118,6 +118,7 @@ import { refreshCivWaterfront } from './waterfront.ts'; // [feat-living-waterfro
 import {
   evaluateCivWorkforceAndDemographics,
   getCivActiveWorkforce,
+  getCivEmployedWorkforce,
   syncCivCohortsToPopulation,
 } from './workforce.ts';
 import {
@@ -1628,6 +1629,16 @@ function linkRoadStyle(source: RoadStyle | undefined): RoadStyle {
   return style === 'highway' || style === 'highway_elevated' ? 'cobble' : style;
 }
 
+/** How far (box distance) `connectSiteToRoadNetwork` looks for a road or anchor to link a new plot into. */
+export const ROAD_LINK_ANCHOR_RADIUS = 15;
+/** With no anchor that close, the link falls back to the capital when it is at most this far (Manhattan distance). */
+export const ROAD_LINK_CAPITAL_REACH = 20;
+/**
+ * How far from the plot a link road can run: the capital fallback's reach plus the curbside tile the road starts from.
+ * A caller that keeps tiles out of the link's way (by marking them as obstacles first) must cover at least this far.
+ */
+export const ROAD_LINK_MAX_REACH = Math.max(ROAD_LINK_ANCHOR_RADIUS, ROAD_LINK_CAPITAL_REACH) + 1;
+
 /**
  * Connects a new city plot cleanly to the nearest street/avenue/anchor of `civ`
  * using short L-shaped branches that avoid creating 2x2 paved road blobs.
@@ -1655,7 +1666,7 @@ export function connectSiteToRoadNetwork(
 
   let anchor: Tile | null = null;
   let bestDist = Infinity;
-  const searchRadius = 15;
+  const searchRadius = ROAD_LINK_ANCHOR_RADIUS;
   for (let dy = -searchRadius; dy <= searchRadius; dy++) {
     for (let dx = -searchRadius; dx <= searchRadius; dx++) {
       const nx = target.x + dx;
@@ -1675,7 +1686,7 @@ export function connectSiteToRoadNetwork(
 
   if (!anchor && civ.capital && inBounds(civ.capital.x, civ.capital.y)) {
     const dCap = Math.abs(civ.capital.x - target.x) + Math.abs(civ.capital.y - target.y);
-    if (dCap <= 20) {
+    if (dCap <= ROAD_LINK_CAPITAL_REACH) {
       anchor = ctx.tiles[civ.capital.y][civ.capital.x];
     }
   }
@@ -3538,6 +3549,9 @@ function emitStructureStamps(
     case 'post_office':
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
       break;
+    case 'war_memorial': // [feat-war-economy]
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 10 * pMult);
+      break;
     case 'museum':
       stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 26 * pMult);
       stampField(cx, cy, scaleStampRadius(8, rMult), eduGrid, 30 * pMult);
@@ -3975,9 +3989,11 @@ export function evaluateCitySystems(
         // Housing as recalculatePopAndCap counts it, with the shortage from before this pass reset it.
         const cap = tileHousingCapacity(t, wasMissing);
         if (cap > 0) {
+          // builtYear rides along so fillOccupancy's oldest-first sort needs no tile read per comparison.
+          const builtAt = t.builtYear ?? 0;
           const list = housingByCiv.get(oid);
-          if (list) list.push({ idx, cap });
-          else housingByCiv.set(oid, [{ idx, cap }]);
+          if (list) list.push({ idx, cap, builtAt });
+          else housingByCiv.set(oid, [{ idx, cap, builtAt }]);
         }
       }
       const wantBusStop = stopKind === 'bus';
@@ -4886,14 +4902,10 @@ export function evaluateCitySystems(
       if (cell.roadConnected) compRoad = true;
       if (hasWaterConduit(cell) || cell.watered) compWater = true;
       if ((isPowerSourceType(cell.structure) && cell.buildProgress >= 80) || cell.powered) compPower = true;
-      for (const [dx, dy] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ] as const) {
-        const nx = cell.x + dx;
-        const ny = cell.y + dy;
+      // ORTHO_DIRS (same E, W, S, N order) rather than an array literal: this runs for every tile of every block, twice a tick.
+      for (let d = 0; d < 4; d++) {
+        const nx = cell.x + ORTHO_DIRS[d][0];
+        const ny = cell.y + ORTHO_DIRS[d][1];
         if (!inBounds(nx, ny)) continue;
         const nt = tiles[ny][nx];
         if (comp.ownerCivId !== null && nt.ownerCivId !== null && nt.ownerCivId !== comp.ownerCivId) {
@@ -6592,7 +6604,8 @@ export function evaluateCitySystems(
     if (!civ.isAlive) continue;
     syncCivCohortsToPopulation(civ);
     const acc = accumMap.get(civ.id)!;
-    const workforce = getCivActiveWorkforce(civ);
+    // [feat-war-economy] soldiers drawn from the workforce are not at work (sim/war/conscription.ts)
+    const workforce = getCivEmployedWorkforce(civ);
     civInputs.push({ civ, workforce, jobsAvailable: acc.jobsAvailable });
   }
   let hasPotentialCrossLabor = false;
@@ -6724,7 +6737,7 @@ export function evaluateCitySystems(
     const taxRate = clamp(Math.round(Number.isFinite(civ.taxRate) ? civ.taxRate : 9), 4, 16);
     const ordinances = civ.ordinances ?? createDefaultOrdinances();
 
-    const workforce = getCivActiveWorkforce(civ);
+    const workforce = getCivEmployedWorkforce(civ); // [feat-war-economy]
     const labor = crossCivByCiv[civ.id];
     const effectiveWorkers = labor ? labor.sharedLaborPool : workforce;
     const employmentPct =

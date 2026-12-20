@@ -179,6 +179,13 @@ describe('natural setpieces', () => {
     refreshCivNatureReserve(temperate, temperate.getChosenCiv()!);
     expect(reserveRelaxesTerrain('botanical_dome', 36, 30, atoll.tiles)).toBe(true);
     expect(reserveRelaxesTerrain('botanical_dome', 36, 30, temperate.tiles)).toBe(false);
+
+    // The engine's own placement check sees the reef from the very first click, before any city pass has run on a
+    // new or just-loaded world (it passes the world's climate instead of waiting for the pass to record it).
+    const fresh = reefWorld('temperate', 'atoll_lagoon');
+    const engine = fresh as unknown as { canRelaxFootprint(st: StructureType, x: number, y: number): boolean };
+    expect(engine.canRelaxFootprint('botanical_dome', 36, 30)).toBe(true);
+    expect(reserveRelaxesTerrain('botanical_dome', 36, 30, fresh.tiles)).toBe(false); // no climate given, none recorded
   });
 
   it('deep water is not a reef', () => {
@@ -728,7 +735,7 @@ describe('inspector', () => {
     trailhead(w);
     put(w, 'wildlife_enclosure', 24, 20);
     const html = reserveInspectorHtml(findReserveComplexAt(w.tiles, w.tiles[20][20])!);
-    expect(html).toContain('waterfall, reef or canyon');
+    expect(html).toContain('waterfall, reef, canyon or geothermal vents');
     expect(html).toContain('Trailhead');
   });
 
