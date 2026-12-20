@@ -1889,6 +1889,28 @@ export interface CorridorDragPlan {
   notice?: string;
 }
 
+/** What war is costing one civ, refreshed each macro tick by `stepWarEconomyTick` (sim/war/warEconomyTick.ts). */
+export interface WarEconomyState {
+  /** 0..100. Rises while at war (faster with losses), decays in peace. */
+  weariness: number;
+  /** Workers drawn away by living combat units, from the last tick. */
+  conscripts: number;
+  /** 0.5..1. Share of normal job-filling left after conscription. */
+  outputMult: number;
+  /** 0..1. Share of barracks / forges / citadels with a working supplier nearby. */
+  armorySupply: number;
+  /** Own combat units lost since the last macro tick; the tick reads then resets it. */
+  lossesThisTick: number;
+}
+
+/** War events gathered during a tick for the news ticker (sim/war/warNews.ts). */
+export interface WarNewsEvents {
+  warDeclaredOn?: string;
+  fallenVeterans: Array<{ unitId: number; place: string }>;
+  weariness: number;
+  siegeFires: Array<{ place: string }>;
+}
+
 export interface NewsHeadline {
   id: string;
   text: string;
@@ -2244,6 +2266,8 @@ export interface Civilization {
   beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
+  /** What war is costing this city (sim/war/warEconomyTick.ts). Saved; absent on old saves, which read as peace and full output. */
+  warEconomy?: WarEconomyState;
   // [feat-aviation]
   /**
    * Airport tier and runway-noise summary (sim/aviation.ts `refreshCivAviation`). Derived: rebuilt on every
@@ -2991,6 +3015,8 @@ export interface WorldContext {
   effects: VisualEffect[];
   /** Fires and crimes in progress (sim/incidents.ts). Transient: fires are re-adopted from `tile.onFire` on load. */
   incidents?: CityIncident[];
+  /** War events gathered this tick for the news ticker (sim/war/warNews.ts). Transient, not saved. */
+  pendingWarNews?: WarNewsEvents;
   /** Games, concerts and parades in progress or announced (sim/events.ts). Transient, not saved. */
   events?: CityEvent[];
   miracleHighlights?: MiracleHighlight[];
