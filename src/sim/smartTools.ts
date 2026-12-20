@@ -338,6 +338,18 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_theme_plaza',
         ],
       },
+      // [feat-living-waterfronts]
+      {
+        id: 'tourism-nature-reserve',
+        summary: '🌿 Nature Reserve: Lodge, Trails, Enclosures & Aquarium (4)',
+        tools: ['civ_reserve_lodge', 'civ_nature_boardwalk', 'civ_wildlife_enclosure', 'civ_coastal_aquarium'],
+      },
+      {
+        id: 'tourism-waterfront',
+        summary: '🏖️ Beaches, Boardwalks, Piers & Marinas (5)',
+        tools: ['paint_beach', 'civ_shore_boardwalk', 'civ_arcade_pier', 'civ_marina_berth', 'civ_yacht_club'],
+      },
+      // [/feat-living-waterfronts]
       {
         id: 'tourism-sightseeing-venues',
         summary: '🏛️ Sightseeing, Museums & Venues (12)',
@@ -616,6 +628,16 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_steel_mill: 'steel_mill',
   civ_semiconductor_fab: 'semiconductor_fab',
   // [/feat-city-gameplay-infra]
+  // [feat-living-waterfronts]
+  civ_reserve_lodge: 'reserve_lodge',
+  civ_nature_boardwalk: 'nature_boardwalk',
+  civ_wildlife_enclosure: 'wildlife_enclosure',
+  civ_coastal_aquarium: 'coastal_aquarium',
+  civ_shore_boardwalk: 'shore_boardwalk',
+  civ_arcade_pier: 'arcade_pier',
+  civ_marina_berth: 'marina_berth',
+  civ_yacht_club: 'yacht_club',
+  // [/feat-living-waterfronts]
 };
 
 const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
@@ -914,6 +936,16 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_rail_transfer_yard: 'rail to ship transfer yard intermodal freight seaport',
   civ_container_yard: 'container storage yard iso stacks modular seaport',
   civ_cruise_pier: 'modular cruise pier passenger ship terminal harbor',
+  // [feat-living-waterfronts]
+  civ_reserve_lodge: 'nature reserve lodge visitor centre waterfall reef canyon wildlife conservation',
+  civ_nature_boardwalk: 'nature boardwalk trail path wetland timber walkway reserve hiking',
+  civ_wildlife_enclosure: 'wildlife enclosure habitat animals savanna reserve conservation zoo',
+  civ_coastal_aquarium: 'coastal aquarium reef marine tank fish shark aquatic reserve',
+  civ_shore_boardwalk: 'shore boardwalk seaside promenade beach wooden planks coast',
+  civ_arcade_pier: 'arcade pier amusement rides funfair seaside boardwalk games',
+  civ_marina_berth: 'marina berth sailboat yacht dock harbour slip leisure boats',
+  civ_yacht_club: 'yacht club sailing marina regatta clubhouse boats',
+  paint_beach: 'paint beach sand shore coast sandy shoreline brush waterfront',
   civ_roundabout_grand: 'grand roundabout traffic circle fountain 3x3 stamp',
   civ_interchange_diamond: 'diamond highway interchange stamp expressway ramps',
   civ_interchange_trumpet: 'trumpet highway interchange stamp 3-way expressway',

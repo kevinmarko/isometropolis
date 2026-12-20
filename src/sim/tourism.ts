@@ -2216,13 +2216,17 @@ export function evaluateCivTourism(
             transitReachMult
         );
 
+  // [feat-living-waterfronts] nature reserve complexes draw nature tourists (sim/natureReserve.ts)
+  const natureReserveArrivals = Math.round((civ.natureReserve?.arrivalWeight ?? 0) * appealMult * transitReachMult);
+
   const visitorsTotal =
     ferryArrivals +
     cruiseArrivals +
     grandCentralArrivals +
     highwayArrivals +
     airdockArrivals +
-    airportArrivals;
+    airportArrivals +
+    natureReserveArrivals;
 
   // Weighted Spend Quality (spendQualityMult ∈ [1.0, 1.55])
   // [review-fix] modular tier-3 airports are international too (they were rated regional: 1.25 instead of 1.55)

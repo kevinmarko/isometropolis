@@ -137,6 +137,9 @@ import { getTourismInfrastructureUpkeep } from '../sim/tourism.ts';
 // [feat-aviation]
 import { aviationInspectorHtml } from './aviationInspector.ts';
 import { seaportInspectorHtml } from './seaportInspector.ts';
+import { reserveInspectorForTile } from './reserveInspector.ts';
+import { waterfrontInspectorHtml } from './waterfrontInspector.ts';
+import { stackInspectorCards } from './inspectorCards.ts';
 // [/feat-aviation]
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
@@ -2781,6 +2784,12 @@ export class HudView {
     if (aviationCard) tourismCardHtml = aviationCard;
     const seaportCard = seaportInspectorHtml(state.tiles, tile);
     if (seaportCard) tourismCardHtml = seaportCard;
+    // [feat-living-waterfronts] nature reserve and waterfront cards sit below any tourism card instead of replacing it
+    tourismCardHtml = stackInspectorCards(
+      tourismCardHtml,
+      reserveInspectorForTile(state.tiles, tile),
+      waterfrontInspectorHtml(state.tiles, tile)
+    );
     // [/feat-aviation]
     const surgeVenue =
       isEventVenue(tile.structure) && ownerCiv?.tourism?.activeEventSurges

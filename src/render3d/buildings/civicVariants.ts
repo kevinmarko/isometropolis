@@ -49,7 +49,8 @@ import { emitElevatedSkybridgeStubs } from './industrial.ts';
 type W = (c: RGB) => RGB;
 const ctx = (lot: Lot): { boarded: boolean; lit: number; wc: W } => {
   const boarded = lot.abandoned || lot.damaged;
-  return { boarded, lit: boarded ? 0 : lot.lit, wc: (c: RGB) => weatherCol(lot, c) };
+  // a burning (scorched) lot is dark too: no variant glows while it burns
+  return { boarded, lit: boarded || lot.scorched ? 0 : lot.lit, wc: (c: RGB) => weatherCol(lot, c) };
 };
 
 const FLOOD_HEAD = rgb('#fff6dc');

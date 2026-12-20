@@ -14,6 +14,8 @@ import { startIncident } from './sim/incidents.ts';
 import { startCityEvent } from './sim/events.ts';
 // [feat-aviation]
 import { stampAirportDemo } from './sim/aviationDemo.ts';
+import { triggerSpectacle } from './sim/spectacles.ts'; // [feat-living-waterfronts]
+import { stampStructure } from './sim/stampStructure.ts'; // [feat-living-waterfronts]
 import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
@@ -5561,6 +5563,20 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
       return o ? startCityEvent(state, kind, o) : null;
     },
+    // [feat-living-waterfronts]
+    /** Starts a regatta, drone show, parade or harbor fireworks around (x, y); returns `{ ok, event | reason }` (sim/spectacles.ts). */
+    triggerSpectacle: (kind: CityEventKind, x: number, y: number) => {
+      settleWorldTick();
+      return triggerSpectacle(state, state.chosenCivId, kind, x, y);
+    },
+    /** Stamps one finished, powered structure (cost and placement rules skipped) so a look can be checked before its sim exists. */
+    setStructure: (type: StructureType, x: number, y: number, rot: 0 | 1 | 2 | 3 = 0) => {
+      settleWorldTick();
+      const r = stampStructure(state, type, x, y, rot);
+      if (r) state.markAllRenderDirty();
+      return r;
+    },
+    // [/feat-living-waterfronts]
     // [feat-aviation] stamp a finished, powered modular airport (tier 1..3) at (x, y) for captures; returns its tier
     aviationDemo: (x: number, y: number, tier: 1 | 2 | 3 = 3) => {
       stampAirportDemo(state, x, y, tier);

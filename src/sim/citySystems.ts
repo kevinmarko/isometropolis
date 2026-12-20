@@ -113,6 +113,8 @@ import { isVacant } from './vacancy.ts';
 import { evaluateHazardResilience } from './disasters.ts';
 import { isNightlifeVenue, NIGHTLIFE_VENUE_DEFS } from './nightlife.ts';
 import { computeFlatTaxGoldPerTick, computeSplitTaxGoldPerTick } from './macroFinance.ts'; // [review-fix] flat path
+import { refreshCivNatureReserve } from './natureReserve.ts'; // [feat-living-waterfronts]
+import { refreshCivWaterfront } from './waterfront.ts'; // [feat-living-waterfronts]
 import {
   evaluateCivWorkforceAndDemographics,
   getCivActiveWorkforce,
@@ -6907,6 +6909,9 @@ export function evaluateCitySystems(
     const activeCruiseShips = ctx.units.filter(
       (u) => u.hp > 0 && u.civId === civ.id && u.role === 'cruise_ship'
     ).length;
+    // [feat-living-waterfronts] derived reserve / waterfront summaries, fresh before tourism and happiness read them
+    refreshCivNatureReserve(ctx, civ);
+    refreshCivWaterfront(ctx, civ);
     const tourismReport = evaluateCivTourism(ctx, civ, {
       ownedTiles: acc.civOwnedTiles,
       borderConnections,

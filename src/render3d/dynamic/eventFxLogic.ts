@@ -17,6 +17,10 @@ export type FxEvent = Pick<CityEvent, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' | 'p
   doneSec?: number;
   phaseTicksTotal?: number;
   route?: ReadonlyArray<Coord>;
+  /** Regatta: water waypoints (tile coords) the boats race through; the race loops back to `course[0]`. */
+  course?: ReadonlyArray<Coord>;
+  /** Regatta: index of the winning boat (the sim may set it late; see `regattaWinner`). */
+  winner?: number;
 };
 
 /** Events drawn at once (nearest first). */
@@ -71,6 +75,10 @@ export const EVENT_STYLE: Readonly<Record<CityEventKind, EventStyle>> = {
   parade: { glow: { r: 1.6, g: 0.75, b: 0.35 }, crowd: 0, beams: 0, fireworks: true },
   exhibition: { glow: { r: 0.6, g: 1.2, b: 1.5 }, crowd: 0.3, beams: 2, fireworks: false },
   harbor_fireworks: { glow: { r: 0.45, g: 1.25, b: 1.9 }, crowd: 0.45, beams: 4, fireworks: true },
+  // [feat-living-waterfronts] Water / sky spectacles: no venue, so no crowd walkers and no searchlights. The regatta
+  // fires its fireworks over the finish line; the drone show only at night, as a finale.
+  regatta: { glow: { r: 0.5, g: 1.1, b: 1.8 }, crowd: 0, beams: 0, fireworks: true },
+  drone_show: { glow: { r: 0.6, g: 0.9, b: 1.9 }, crowd: 0, beams: 0, fireworks: true },
 };
 
 /** Festive colours (HDR) for fireworks, confetti and bunting. */
@@ -101,9 +109,14 @@ export function isParade(ev: Pick<FxEvent, 'kind'>): boolean {
   return ev.kind === 'parade';
 }
 
+/** Regattas and drone shows have no floodlit venue (they are drawn by their own passes in `eventFx.ts`). */
+export function hasVenue(ev: Pick<FxEvent, 'kind'>): boolean {
+  return ev.kind !== 'parade' && ev.kind !== 'regatta' && ev.kind !== 'drone_show';
+}
+
 /** How strongly a venue is lit for the event (0..1): warms up when announced, full while live, eases off at egress. */
 export function venueGlow(ev: FxEvent): number {
-  if (isParade(ev)) return 0;
+  if (!hasVenue(ev)) return 0;
   const p = clamp01(ev.phaseProgress);
   switch (ev.phase) {
     case 'announced':
@@ -723,6 +736,16 @@ export function fireworkLevel(ev: FxEvent, shown: number): number {
     if (ev.phase === 'live') return 0.55 + 0.45 * smooth(0.3, 0.9, p);
     return 0;
   }
+  // [feat-living-waterfronts] regatta: a salute as the leaders cross the line and a long finale at egress; drone show: a finale burst
+  if (ev.kind === 'regatta') {
+    // a starting-gun salute over the line as the fleet sets off, a salute as the leaders cross and a long finale at egress
+    if (ev.phase === 'live') return p > 0.9 ? 0.8 : p < 0.05 ? 0.5 : 0;
+    return ev.phase === 'egress' && p < 0.7 ? 1 : 0;
+  }
+  if (ev.kind === 'drone_show') {
+    if (ev.phase === 'live') return p > 0.82 ? 1 : 0;
+    return ev.phase === 'egress' && p < 0.3 ? 0.7 : 0;
+  }
   if (ev.kind === 'parade') return ev.phase === 'live' && p > 0.85 ? 1 : ev.phase === 'egress' && p < 0.4 ? 0.7 : 0;
   if (ev.phase === 'live') {
     if (p < 0.06) return 0.7;
@@ -914,14 +937,16 @@ export function searchlightBeam(ev: Pick<FxEvent, 'id' | 'w' | 'h'>, i: number, 
 // ---- picking -----------------------------------------------------------------------------------------------------------------
 
 /** Squared distance from a point to the event (a venue's centre; a parade's nearest route tile). */
-export function eventDistance2(ev: Pick<FxEvent, 'x' | 'y' | 'w' | 'h' | 'kind' | 'route'>, tx: number, tz: number): number {
-  if (ev.kind === 'parade' && ev.route && ev.route.length > 0) {
+export function eventDistance2(ev: Pick<FxEvent, 'x' | 'y' | 'w' | 'h' | 'kind' | 'route' | 'course'>, tx: number, tz: number): number {
+  // a parade follows its route, a regatta its course
+  const path = ev.kind === 'parade' ? ev.route : ev.kind === 'regatta' ? ev.course : undefined;
+  if (path && path.length > 0) {
     let best = Infinity;
-    for (let i = 0; i < ev.route.length; i += 3) {
-      const d = (ev.route[i].x + 0.5 - tx) ** 2 + (ev.route[i].y + 0.5 - tz) ** 2;
+    for (let i = 0; i < path.length; i += 3) {
+      const d = (path[i].x + 0.5 - tx) ** 2 + (path[i].y + 0.5 - tz) ** 2;
       if (d < best) best = d;
     }
-    const e = ev.route[ev.route.length - 1];
+    const e = path[path.length - 1];
     return Math.min(best, (e.x + 0.5 - tx) ** 2 + (e.y + 0.5 - tz) ** 2);
   }
   return (ev.x + ev.w / 2 - tx) ** 2 + (ev.y + ev.h / 2 - tz) ** 2;
@@ -939,5 +964,759 @@ export function pickVisibleEvents<T extends FxEvent>(events: ReadonlyArray<T>, t
     out.sort((a, b) => eventDistance2(a, tx, tz) - eventDistance2(b, tx, tz));
     out.length = MAX_EVENT_FX;
   }
+  return out;
+}
+
+// ---- [feat-living-waterfronts] parade heading through plazas ---------------------------------------------------------
+
+const headA: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
+const headB: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
+
+/** How far either side of an item its heading is averaged, so a float eases round a corner instead of snapping. */
+export const PARADE_HEADING_LOOK = 0.3;
+const PARADE_HEADING_SAMPLES = 11;
+
+/**
+ * Mean heading of a polyline over the window `dist +- look` (`samples` evenly spaced probes), so a mover turns gradually
+ * as it passes a corner instead of flipping a quarter turn in one frame. Only the heading is eased; positions stay on the
+ * polyline.
+ */
+export function smoothHeading(poly: Polyline, dist: number, look: number, samples: number, out: { hx: number; hz: number }): { hx: number; hz: number } {
+  let hx = 0;
+  let hz = 0;
+  for (let i = 0; i < samples; i++) {
+    polylineAt(poly, dist - look + (2 * look * i) / (samples - 1), headA);
+    hx += headA.hx;
+    hz += headA.hz;
+  }
+  const len = Math.hypot(hx, hz);
+  if (len < 1e-3) {
+    // an about-turn: keep the way the mover is about to go
+    polylineAt(poly, dist + look, headB);
+    hx = headB.hx;
+    hz = headB.hz;
+  } else {
+    hx /= len;
+    hz /= len;
+  }
+  out.hx = hx;
+  out.hz = hz;
+  return out;
+}
+
+/**
+ * Heading of the parade route at `dist`, eased round corners. A route that crosses a plaza turns on the spot (dog-legs)
+ * where a street never does; the raw segment heading would flip the float in one frame. The position is untouched:
+ * floats still sit exactly on the route polyline (no snapping to a road lane).
+ */
+export function paradeHeading(poly: Polyline, dist: number, out: { hx: number; hz: number }): { hx: number; hz: number } {
+  return smoothHeading(poly, dist, PARADE_HEADING_LOOK, PARADE_HEADING_SAMPLES, out);
+}
+
+// ---- [feat-living-waterfronts] regatta -------------------------------------------------------------------------------
+
+/** Boats in a regatta (the instanced sail mesh in `boats.ts` is sized for this on top of the ambient fleet). */
+export const REGATTA_FLEET = 8;
+/** Largest heel (roll, radians) a racing boat is shown at. */
+export const REGATTA_MAX_HEEL = 0.35;
+/** Race progress at which the winner crosses the line; the others cross between `REGATTA_RIVAL_FIRST` and 1. */
+const REGATTA_WINNER_FINISH = 0.86;
+const REGATTA_RIVAL_FIRST = 0.9;
+/**
+ * Sideways gap between the boats' lanes (tiles). The first cut packed 8 boats 0.06 apart, which is narrower than one hull
+ * (about 0.12 tile at the shared sail mesh's scale), so the whole fleet read as one coloured clump on the line; 0.16 puts the
+ * fleet on a visible start line about 1.1 tiles wide. Boats stay within `REGATTA_MAX_OFFSET` of the course line.
+ */
+const REGATTA_LANE = 0.16;
+const REGATTA_WOBBLE = 0.04;
+/** Farthest a racing boat sits from the course polyline (tiles): half the start line plus the wobble. */
+export const REGATTA_MAX_OFFSET = (REGATTA_LANE * (REGATTA_FLEET - 1)) / 2 + REGATTA_WOBBLE;
+
+export interface RegattaPose {
+  x: number;
+  z: number;
+  /** Yaw in radians, in the same convention as `BoatFleet` (travel direction = sin, cos). */
+  heading: number;
+  /** Roll in radians, within +-`REGATTA_MAX_HEEL`. */
+  heel: number;
+}
+
+const loopCache = new WeakMap<ReadonlyArray<Coord>, Polyline>();
+
+/** The race track in world coordinates: the course waypoints, then back to `course[0]` (the start and the finish line). */
+export function regattaLoop(course: ReadonlyArray<Coord>): Polyline {
+  let poly = loopCache.get(course);
+  if (poly) return poly;
+  const pts: Pt[] = course.map((c) => ({ x: c.x + 0.5, z: c.y + 0.5 }));
+  if (pts.length > 1) {
+    const f = pts[0];
+    const l = pts[pts.length - 1];
+    if (Math.hypot(f.x - l.x, f.z - l.z) > 1e-6) pts.push({ x: f.x, z: f.z });
+  }
+  poly = makePolyline(pts);
+  loopCache.set(course, poly);
+  return poly;
+}
+
+/** The winning boat: the sim's `winner` once it has one, otherwise a fixed pick from the event id (so the race never reshuffles). */
+export function regattaWinner(id: number, winner?: number): number {
+  if (winner !== undefined && Number.isFinite(winner) && winner >= 0) return Math.floor(winner) % REGATTA_FLEET;
+  return Math.floor(fxHash(id, 0, 101) * REGATTA_FLEET) % REGATTA_FLEET;
+}
+
+/** Race progress (0..1) at which `boat` crosses the finish line: the winner first, the last boat exactly at 1. */
+export function regattaFinishProgress(boat: number, winner: number): number {
+  const n = REGATTA_FLEET;
+  const b = ((Math.floor(boat) % n) + n) % n;
+  const w = ((Math.floor(winner) % n) + n) % n;
+  const rank = (b - w + n) % n;
+  if (rank === 0) return REGATTA_WINNER_FINISH;
+  return REGATTA_RIVAL_FIRST + (1 - REGATTA_RIVAL_FIRST) * ((rank - 1) / (n - 2));
+}
+
+/** How far round the loop `boat` is (0 = on the line to start, 1 = across it): everyone starts together, the winner finishes first. */
+export function regattaLap(boat: number, progress: number, winner: number): number {
+  const fin = regattaFinishProgress(boat, winner);
+  const u = clamp01(progress / fin);
+  // small surges so the lead changes hands; the bump is zero at both ends and the slope stays positive
+  const f = u + 0.02 * Math.sin(Math.PI * u) * Math.sin(6 * u + boat * 1.9);
+  return clamp01(f);
+}
+
+/** Race progress the boats are shown at: waiting on the line until the race goes live, home once it is over. */
+export function regattaRaceProgress(phase: FxEvent['phase'], shown: number): number {
+  if (phase === 'live') return clamp01(shown);
+  if (phase === 'egress' || phase === 'done') return 1;
+  return 0;
+}
+
+const hdA: PolyPose = { x: 0, z: 0, hx: 0, hz: 1 };
+const hdB = { hx: 0, hz: 1 };
+const hdC = { hx: 0, hz: 1 };
+const hdD = { hx: 0, hz: 1 };
+/** Boats turn slowly: their heading is averaged over this many tiles either side of them. */
+const REGATTA_HEADING_LOOK = 1.2;
+const REGATTA_HEADING_SAMPLES = 17;
+
+function wrapPi(a: number): number {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+/** Same as `regattaBoatPose` on a prebuilt loop (no allocation: for the per-frame renderer). */
+export function regattaBoatPoseOn(loop: Polyline, boat: number, progress: number, winner: number, out: RegattaPose): RegattaPose {
+  const n = REGATTA_FLEET;
+  const b = ((Math.floor(boat) % n) + n) % n;
+  const lap = regattaLap(b, progress, winner);
+  const dist = lap * loop.length;
+  polylineAt(loop, dist, hdA);
+  // (the wobble eases in over the first 5% of the race so the fleet sits in an orderly line at the start)
+  const lane = (b - (n - 1) / 2) * REGATTA_LANE + REGATTA_WOBBLE * Math.sin(progress * 20 + b * 2.3) * clamp01(progress * 20);
+  // the bow swings round a mark over a few tiles instead of snapping a quarter turn
+  smoothHeading(loop, dist, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, hdD);
+  // the lane offset follows the same eased heading, so a wide fleet does not jump sideways at a buoy
+  out.x = hdA.x - hdD.hz * lane;
+  out.z = hdA.z + hdD.hx * lane;
+  out.heading = Math.atan2(hdD.hx, hdD.hz);
+  // heel: close-hauled lean, a surge with the gusts, and more when the boat is turning; a boat at rest barely leans
+  smoothHeading(loop, dist - 0.6, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, hdB);
+  smoothHeading(loop, dist + 0.6, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, hdC);
+  const turn = wrapPi(Math.atan2(hdC.hx, hdC.hz) - Math.atan2(hdB.hx, hdB.hz));
+  const racing = lap > 0.001 && lap < 0.999 ? 1 : 0.25;
+  const heel = (0.16 + 0.07 * Math.sin(progress * 37 + b * 1.7) + Math.max(-0.12, Math.min(0.12, turn * 0.25))) * racing;
+  out.heel = Math.max(-REGATTA_MAX_HEEL, Math.min(REGATTA_MAX_HEEL, heel));
+  return out;
+}
+
+/** The start / finish gate: the centre of the line (`course[0]`) and the unit axis across it (the way the lanes are spread). */
+export interface RegattaGate {
+  x: number;
+  z: number;
+  /** Unit vector across the line; boat lane `l` sits at `centre + axis * l`. */
+  ax: number;
+  az: number;
+}
+
+const gateHead = { hx: 0, hz: 1 };
+
+/** Where the gate stands for a loop: on `course[0]`, square to the first leg (the same eased heading the boats use at the line). */
+export function regattaGateOn(loop: Polyline, out: RegattaGate): RegattaGate {
+  polylineAt(loop, 0, hdA);
+  smoothHeading(loop, 0, REGATTA_HEADING_LOOK, REGATTA_HEADING_SAMPLES, gateHead);
+  out.x = hdA.x;
+  out.z = hdA.z;
+  out.ax = -gateHead.hz;
+  out.az = gateHead.hx;
+  return out;
+}
+
+/**
+ * Pose of regatta boat `boat` (0..REGATTA_FLEET-1) at race `progress` (0..1) on `course`: everyone starts on
+ * `course[0]` at progress 0, sails the waypoints in order and is back on `course[0]` at progress 1; boat `winner` crosses
+ * the line first. A pure function of its arguments, so the same race looks the same on every reload.
+ */
+export function regattaBoatPose(course: ReadonlyArray<Coord>, boat: number, progress: number, winner: number, out?: RegattaPose): RegattaPose {
+  return regattaBoatPoseOn(regattaLoop(course), boat, progress, winner, out ?? { x: 0, z: 0, heading: 0, heel: 0 });
+}
+
+// ---- [feat-living-waterfronts] drone show ----------------------------------------------------------------------------
+
+/** Drones in a show, and the longest each formation holds (seconds) before the next one. */
+export const DRONE_COUNT = 240;
+export const DRONE_FORMATION_SEC = 6;
+/** The show cycles through these, in order. */
+export const DRONE_FORMATIONS = ['ring', 'ship', 'heart', 'name_arc'] as const;
+/** Drones never stray further than this many tiles from the anchor. */
+export const DRONE_MAX_RANGE = 6;
+/** Lowest a drone flies above the landmark's roof (world units; a tile is 1). */
+export const DRONE_MIN_CLEARANCE = 0.9;
+/** The show is a night event: nothing is drawn below this `nightFactor`. */
+export const DRONE_NIGHT_MIN = 0.3;
+/** Seconds a formation takes to melt into the next at the start of its slot. */
+const DRONE_MORPH_SEC = 1;
+/**
+ * Point sizes (view-space half extent, world units) of one drone: a hot core and a soft halo. The first cut drew 0.034 / 0.1,
+ * which is a 2 px dot at the default zoom, so neighbouring drones ran together into dashes; 0.05 / 0.15 keeps each light
+ * readable (and the formations below are spread wider so neighbours stay a few pixels apart).
+ */
+export const DRONE_CORE_SIZE = 0.05;
+export const DRONE_HALO_SIZE = 0.15;
+/**
+ * How much of a taller neighbour's roof the whole show rises to. A downtown landmark is ringed by towers, and clearing the
+ * tallest one within 4 tiles by its full height hung the show a tower above the landmark, out of the top of the screen at
+ * the zoom a player uses. Half the excess keeps the lowest lights near the neighbouring roofs while the show stays framed.
+ */
+export const DRONE_NEIGHBOUR_ROOF_WEIGHT = 0.5;
+/**
+ * The most the whole show ever rises above its landmark's own roof to stay clear of taller neighbours (world units), the
+ * `DRONE_NEIGHBOUR_ROOF_WEIGHT` share and the per-frame clearance in `steerDroneShow` together. A skyscraper next door
+ * must not fling the show out of the top of the screen: past this the show slides over open ground instead.
+ */
+export const DRONE_MAX_LIFT = 3.5;
+/** Roofs are measured up to this height (world units): `measureTopY` stops at 8 by default, which hid very tall towers. */
+export const DRONE_ROOF_SCAN_MAX_Y = 24;
+
+/**
+ * Roof height the show is flown over: the landmark's own roof, lifted by `DRONE_NEIGHBOUR_ROOF_WEIGHT` of any taller roof
+ * nearby, but never by more than `DRONE_MAX_LIFT`.
+ */
+export function droneRoofHeight(ownTop: number, nearbyTop: number): number {
+  return ownTop + Math.min(DRONE_MAX_LIFT, DRONE_NEIGHBOUR_ROOF_WEIGHT * Math.max(0, nearbyTop - ownTop));
+}
+
+// ---- drone show: clearing taller neighbours ---------------------------------------------------------------------------------
+
+/** Roof grid around a show: `DRONE_ROOF_CELLS` x `DRONE_ROOF_CELLS` one-tile cells, centred on the landmark (reach: 6 tiles of range, a slide and a margin). */
+export const DRONE_ROOF_CELLS = 16;
+/** Extra tiles around a drone's point that count as "over a roof" (a light's halo, and a building is a little wider than its roof). */
+const DRONE_ROOF_PAD = 0.25;
+/** How far the whole formation may slide sideways to get off a tower it cannot rise over (tiles). */
+export const DRONE_MAX_SLIDE = 1.5;
+/** Drones keep at least this far above any roof beneath them (world units, scaled in while the drones lift off the pad). */
+export const DRONE_ROOF_CLEARANCE = 0.3;
+
+/** Highest roof (world Y) in each one-tile cell around a show: cell `(cx, cz)` holds the top of whatever stands on tile `(x0 + cx, z0 + cz)`. 0 = nothing measured. */
+export interface DroneRoofGrid {
+  x0: number;
+  z0: number;
+  top: Float32Array;
+}
+
+/** An empty roof grid centred on tile-plane point `(cx, cz)`. */
+export function newDroneRoofGrid(cx: number, cz: number): DroneRoofGrid {
+  return { x0: Math.floor(cx) - DRONE_ROOF_CELLS / 2, z0: Math.floor(cz) - DRONE_ROOF_CELLS / 2, top: new Float32Array(DRONE_ROOF_CELLS * DRONE_ROOF_CELLS) };
+}
+
+/** Record a roof at height `y` over the box `[minX, maxX] x [minZ, maxZ]`: every cell the box touches rises to at least `y`. */
+export function markDroneRoof(grid: DroneRoofGrid, minX: number, maxX: number, minZ: number, maxZ: number, y: number): void {
+  const eps = 1e-4; // a roof ending exactly on a tile edge does not spill into the next tile
+  const c0 = Math.max(0, Math.floor(minX - grid.x0));
+  const c1 = Math.min(DRONE_ROOF_CELLS - 1, Math.floor(maxX - grid.x0 - eps));
+  const r0 = Math.max(0, Math.floor(minZ - grid.z0));
+  const r1 = Math.min(DRONE_ROOF_CELLS - 1, Math.floor(maxZ - grid.z0 - eps));
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const k = r * DRONE_ROOF_CELLS + c;
+      if (y > grid.top[k]) grid.top[k] = y;
+    }
+  }
+}
+
+/** Highest roof within `DRONE_ROOF_PAD` of the point `(x, z)` (0 where nothing was measured, or outside the grid). */
+export function droneRoofAt(grid: DroneRoofGrid, x: number, z: number): number {
+  const c0 = Math.floor(x - DRONE_ROOF_PAD - grid.x0);
+  const c1 = Math.floor(x + DRONE_ROOF_PAD - grid.x0);
+  const r0 = Math.floor(z - DRONE_ROOF_PAD - grid.z0);
+  const r1 = Math.floor(z + DRONE_ROOF_PAD - grid.z0);
+  let top = 0;
+  for (let r = r0 < 0 ? 0 : r0; r <= r1 && r < DRONE_ROOF_CELLS; r++) {
+    for (let c = c0 < 0 ? 0 : c0; c <= c1 && c < DRONE_ROOF_CELLS; c++) {
+      const v = grid.top[r * DRONE_ROOF_CELLS + c];
+      if (v > top) top = v;
+    }
+  }
+  return top;
+}
+
+/** What a show remembers between frames while it steers round the roofs: the extra lift, the slide, and which slide it is easing towards. */
+export interface DroneSteer {
+  /** Height (world units) the whole show has risen above its base roof to clear towers beneath the drones. */
+  lift: number;
+  /** Sideways slide of the whole formation, tile-plane x and z. */
+  shiftX: number;
+  shiftZ: number;
+  /** Index into the slide directions (0 = stay put) the show is easing towards. */
+  slide: number;
+  /** Show clock of the last step (a gap or a jump back snaps instead of easing). */
+  at: number;
+}
+
+export function newDroneSteer(): DroneSteer {
+  return { lift: 0, shiftX: 0, shiftZ: 0, slide: 0, at: -Infinity };
+}
+
+const SLIDE_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [Math.SQRT1_2, Math.SQRT1_2],
+  [Math.SQRT1_2, -Math.SQRT1_2],
+  [-Math.SQRT1_2, Math.SQRT1_2],
+  [-Math.SQRT1_2, -Math.SQRT1_2],
+];
+/** Ease rates (1/s): the show rises quickly when a roof comes under it and settles slowly; a slide takes about a second. */
+const STEER_RISE_RATE = 7;
+const STEER_FALL_RATE = 1.6;
+const STEER_SLIDE_RATE = 3;
+/** A slide is only worth starting for this much less lift, and the show returns to its landmark once the lift fits again with this much to spare (no dithering). */
+const STEER_SLIDE_GAIN = 0.25;
+const STEER_RETURN_SLACK = 0.4;
+/** A light still under a roof steps sideways in tile-plane steps of this size, at most this many of them, to the nearest open air. */
+const STEER_PUSH_STEP = 0.4;
+const STEER_PUSH_STEPS = 8;
+
+/** Lift the whole show needs for its drones (at `ph` above `baseRoof`, slid by `(sx, sz)`) to clear every roof beneath them. */
+function droneLiftNeeded(grid: DroneRoofGrid, n: number, px: Float32Array, pz: Float32Array, ph: Float32Array, sx: number, sz: number, baseRoof: number, clearance: number): number {
+  let need = 0;
+  for (let i = 0; i < n; i++) {
+    const r = droneRoofAt(grid, px[i] + sx, pz[i] + sz) + clearance - (baseRoof + ph[i]);
+    if (r > need) need = r;
+  }
+  return need;
+}
+
+/**
+ * Fly a formation over the roofs around its landmark without ever putting a light inside a building. Drone `i` is at
+ * tile-plane `(px[i], pz[i])` and `ph[i]` above `baseRoof`; on return `px`/`pz` hold where it is drawn and `py[i]` its world height.
+ *  1. The whole show rises (`steer.lift`, eased, at most `maxLift`) until every light is `clearance` above the roof under it.
+ *  2. If a tower stands taller than the show can rise over, the formation slides up to `DRONE_MAX_SLIDE` tiles (never past
+ *     `DRONE_MAX_RANGE` of the anchor) to whichever of 8 directions leaves the most room, and holds that slide (hysteresis)
+ *     until the stay-put position fits again.
+ *  3. A light still beneath a roof (a tower the slide could not clear, or the eased lift lagging a frame or two) steps
+ *     sideways to the nearest open air within range, or failing that rises onto the roof: a light is never inside a building.
+ * Deterministic: depends only on the arguments and the previous `steer`. A first call, a gap over half a second or a jump
+ * back in `now` snaps straight to the target. Cheap: a few hundred roof reads, eight times that in the rare frame a slide is searched.
+ */
+export function steerDroneShow(
+  steer: DroneSteer,
+  grid: DroneRoofGrid | null,
+  n: number,
+  px: Float32Array,
+  pz: Float32Array,
+  ph: Float32Array,
+  py: Float32Array,
+  baseRoof: number,
+  maxLift: number,
+  clearance: number,
+  anchorX: number,
+  anchorZ: number,
+  now: number
+): void {
+  const dt = now - steer.at;
+  const snap = !(dt > 0 && dt <= 0.5);
+  steer.at = now;
+  if (!grid) {
+    steer.lift = 0;
+    steer.shiftX = 0;
+    steer.shiftZ = 0;
+    steer.slide = 0;
+    for (let i = 0; i < n; i++) py[i] = baseRoof + ph[i];
+    return;
+  }
+  const cap = Math.max(0, maxLift);
+  // how far the whole formation can slide and still stay within DRONE_MAX_RANGE of the anchor (the farthest light bounds it)
+  let reach2 = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = px[i] - anchorX;
+    const dz = pz[i] - anchorZ;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > reach2) reach2 = d2;
+  }
+  const slack = Math.max(0, DRONE_MAX_RANGE - Math.sqrt(reach2) - 0.02);
+  const step = Math.min(DRONE_MAX_SLIDE, slack);
+
+  // -- pick the slide: stay put unless a tower is taller than the show can rise over
+  let slide = steer.slide;
+  let need = droneLiftNeeded(grid, n, px, pz, ph, SLIDE_DIRS[slide][0] * step, SLIDE_DIRS[slide][1] * step, baseRoof, clearance);
+  if (slide !== 0) {
+    const home = droneLiftNeeded(grid, n, px, pz, ph, 0, 0, baseRoof, clearance);
+    if (home <= Math.max(0, cap - STEER_RETURN_SLACK)) {
+      slide = 0;
+      need = home;
+    }
+  }
+  if (need > cap && step > 0.05) {
+    let best = slide;
+    let bestNeed = need;
+    for (let k = 0; k < SLIDE_DIRS.length; k++) {
+      if (k === slide) continue;
+      const nk = droneLiftNeeded(grid, n, px, pz, ph, SLIDE_DIRS[k][0] * step, SLIDE_DIRS[k][1] * step, baseRoof, clearance);
+      if (nk < bestNeed - 1e-6) {
+        best = k;
+        bestNeed = nk;
+      }
+    }
+    if (bestNeed + STEER_SLIDE_GAIN < need) slide = best;
+  }
+  steer.slide = slide;
+  const k = snap ? 1 : 1 - Math.exp(-STEER_SLIDE_RATE * dt);
+  steer.shiftX += (SLIDE_DIRS[slide][0] * step - steer.shiftX) * k;
+  steer.shiftZ += (SLIDE_DIRS[slide][1] * step - steer.shiftZ) * k;
+  // the formation changes shape while it slides: never let the slide carry a light past the range limit
+  const sm = Math.sqrt(steer.shiftX * steer.shiftX + steer.shiftZ * steer.shiftZ);
+  if (sm > slack) {
+    const s = slack / sm;
+    steer.shiftX *= s;
+    steer.shiftZ *= s;
+  }
+
+  // -- the lift that clears the roofs under the lights where they now are
+  const target = Math.min(cap, droneLiftNeeded(grid, n, px, pz, ph, steer.shiftX, steer.shiftZ, baseRoof, clearance));
+  const kl = snap ? 1 : 1 - Math.exp(-(target > steer.lift ? STEER_RISE_RATE : STEER_FALL_RATE) * dt);
+  steer.lift = Math.min(cap, steer.lift + (target - steer.lift) * kl);
+
+  const range2 = (DRONE_MAX_RANGE - 0.02) * (DRONE_MAX_RANGE - 0.02);
+  for (let i = 0; i < n; i++) {
+    let x = px[i] + steer.shiftX;
+    let z = pz[i] + steer.shiftZ;
+    let y = baseRoof + steer.lift + ph[i];
+    const floor = droneRoofAt(grid, x, z) + clearance;
+    if (floor > y) {
+      // still under a roof. One the show can rise over (the eased lift is only a frame or two behind): rise onto it. A tower
+      // taller than the lift allows: step sideways to the nearest open air at this height, within range of the anchor.
+      let out = floor <= baseRoof + cap + ph[i];
+      if (out) y = floor;
+      for (let s = 1; s <= STEER_PUSH_STEPS && !out; s++) {
+        for (let d = 1; d <= 4; d++) {
+          const nx = x + SLIDE_DIRS[d][0] * s * STEER_PUSH_STEP;
+          const nz = z + SLIDE_DIRS[d][1] * s * STEER_PUSH_STEP;
+          const rx = nx - anchorX;
+          const rz = nz - anchorZ;
+          if (rx * rx + rz * rz > range2 || droneRoofAt(grid, nx, nz) + clearance > y) continue;
+          x = nx;
+          z = nz;
+          out = true;
+          break;
+        }
+      }
+      // nowhere to go within a few tiles: rise onto the roof rather than sit inside it
+      if (!out) y = floor;
+    }
+    px[i] = x;
+    pz[i] = z;
+    py[i] = y;
+  }
+}
+
+// ---- drone show: which show is flown ------------------------------------------------------------------------------------------
+
+/** A rival show takes the sky from the one being flown only if it is at least this much nearer (ratio of distances)... */
+export const DRONE_SWITCH_RATIO = 0.85;
+/** ...and at least this many tiles nearer. Two shows about as far away as each other never trade places as the camera moves. */
+export const DRONE_SWITCH_MARGIN = 1;
+
+/**
+ * The one drone show to fly (two at once would double the sprite load and fill the same sky): the nearest to the camera
+ * target, except that the show already being flown (`currentId`) keeps the sky until another is clearly nearer
+ * (`DRONE_SWITCH_RATIO`, `DRONE_SWITCH_MARGIN`), so two shows at about the same distance do not flicker as the camera moves.
+ * A show that is over (`done`, only fading) has nothing to fly: a running show always outranks it and it never holds the
+ * sky against one. A current show that is no longer in `events` (ended and faded, or culled) is simply forgotten.
+ */
+export function pickFlownDroneShow<T extends FxEvent>(events: ReadonlyArray<T>, tx: number, tz: number, currentId: number): T | null {
+  let best: T | null = null;
+  let bestD2 = Infinity;
+  let bestLive = false;
+  let cur: T | null = null;
+  let curD2 = Infinity;
+  for (const ev of events) {
+    if (ev.kind !== 'drone_show') continue;
+    const d2 = eventDistance2(ev, tx, tz);
+    const live = ev.phase !== 'done';
+    if (ev.id === currentId) {
+      cur = ev;
+      curD2 = d2;
+    }
+    if (best === null || (live && !bestLive) || (live === bestLive && d2 < bestD2)) {
+      best = ev;
+      bestD2 = d2;
+      bestLive = live;
+    }
+  }
+  if (cur !== null && cur !== best && (cur.phase !== 'done') === bestLive) {
+    const dc = Math.sqrt(curD2);
+    const db = Math.sqrt(bestD2);
+    if (!(db < dc * DRONE_SWITCH_RATIO && dc - db >= DRONE_SWITCH_MARGIN)) return cur;
+  }
+  return best;
+}
+
+export interface DronePoint {
+  /** Tile-plane position (same space as the anchor). */
+  x: number;
+  y: number;
+  /** Height above the landmark's roof. */
+  z: number;
+  /** 0xRRGGBB. */
+  colour: number;
+}
+
+/** Which formation the show is in at `t` seconds. */
+export function droneFormationIndex(t: number): number {
+  const slot = Math.floor(Math.max(0, t) / DRONE_FORMATION_SEC);
+  return slot % DRONE_FORMATIONS.length;
+}
+
+/** 0..1 visibility of the show for a night factor: 0 by day (`nightFactor <= DRONE_NIGHT_MIN`), full by dark. */
+export function droneShowStrength(nightFactor: number): number {
+  return smooth(DRONE_NIGHT_MIN, 0.55, nightFactor);
+}
+
+/** 0..1 how far the drones have lifted off the pad: climb while arriving, hold while live, come down at egress. */
+export function droneAscent(phase: FxEvent['phase'], progress: number): number {
+  const p = clamp01(progress);
+  switch (phase) {
+    case 'arriving':
+      return smooth(0, 1, p);
+    case 'live':
+      return 1;
+    case 'egress':
+      return 1 - smooth(0, 0.8, p);
+    default:
+      return 0;
+  }
+}
+
+// formations are drawn in a vertical plane that faces the camera: its horizontal axis in the tile plane is the camera's
+// right vector (world x, z). The renderer sets it every frame, so the show reads at every camera rotation and mid-turn;
+// the default is the rotation-0 camera.
+let planeX = Math.SQRT1_2;
+let planeY = -Math.SQRT1_2;
+
+/** Point the drone formations' vertical plane at the camera: `(x, z)` is the camera's right vector in world space. */
+export function setDroneViewRight(x: number, z: number): void {
+  const len = Math.hypot(x, z);
+  if (!(len > 1e-6)) return;
+  planeX = x / len;
+  planeY = z / len;
+}
+
+interface Seg {
+  h0: number;
+  v0: number;
+  h1: number;
+  v1: number;
+  colour: number;
+}
+
+const HULL = 0xffb347;
+const SAIL = 0xffffff;
+const MAST = 0xffe9a8;
+
+/** A sailing ship, outlined in (along-plane, height) coordinates. */
+const SHIP: ReadonlyArray<Seg> = [
+  { h0: -2.3, v0: 0.7, h1: 2.3, v1: 0.7, colour: HULL },
+  { h0: 2.3, v0: 0.7, h1: 1.6, v1: 0, colour: HULL },
+  { h0: 1.6, v0: 0, h1: -1.6, v1: 0, colour: HULL },
+  { h0: -1.6, v0: 0, h1: -2.3, v1: 0.7, colour: HULL },
+  { h0: 0, v0: 0.7, h1: 0, v1: 3.4, colour: MAST },
+  { h0: 0, v0: 3.2, h1: 1.9, v1: 0.95, colour: SAIL },
+  { h0: 1.9, v0: 0.95, h1: 0, v1: 0.95, colour: SAIL },
+  { h0: -0.2, v0: 3.0, h1: -1.8, v1: 0.95, colour: SAIL },
+  { h0: -1.8, v0: 0.95, h1: -0.2, v1: 0.95, colour: SAIL },
+];
+const SHIP_CUM: number[] = [];
+let shipTotal = 0;
+for (const s of SHIP) {
+  shipTotal += Math.hypot(s.h1 - s.h0, s.v1 - s.v0);
+  SHIP_CUM.push(shipTotal);
+}
+
+/** Angular speed of one turn per full show cycle (4 formations x 6 s): every drone motion is a whole multiple of it, so the show repeats exactly every 24 s. */
+const W24 = (Math.PI * 2) / 24;
+
+function lerp(a: number, b: number, k: number): number {
+  return a + (b - a) * k;
+}
+
+function lerpColour(a: number, b: number, k: number): number {
+  const r = Math.round(lerp((a >> 16) & 255, (b >> 16) & 255, k));
+  const g = Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, k));
+  const bl = Math.round(lerp(a & 255, b & 255, k));
+  return (r << 16) | (g << 8) | bl;
+}
+
+const RING_COLOURS = [0x5ee1ff, 0xffffff, 0xb18cff] as const;
+const HEART_COLOURS = [0xff4f8b, 0xff9ac1] as const;
+const ARCH_COLOURS = [0xff5a7a, 0xffb347, 0x5ee1ff, 0xb18cff] as const;
+const ARCH_BANDS = 4;
+
+/** One drone of one formation at time `t`. Writes plane coordinates `(h, v)` and a colour into `out`. */
+function formationPoint(form: number, t: number, index: number, count: number, out: { h: number; v: number; ang: number; ring: boolean; colour: number }): void {
+  const u = (index + 0.5) / Math.max(1, count);
+  const jitter = 0.03 * Math.sin(t * W24 * 8 + index * 1.37);
+  out.ring = false;
+  out.ang = 0;
+  switch (form) {
+    case 0: {
+      // ring: two concentric halos turning slowly
+      // (each ring gets its own evenly spaced half of the fleet: the first cut ran both rings round twice, which put every
+      // drone on top of another one, so only half the lights were ever visible)
+      const outer = index % 2 === 0;
+      const per = Math.max(1, Math.ceil(count / 2));
+      const k = Math.floor(index / 2);
+      const a = (k + (outer ? 0.25 : 0.75)) / per * Math.PI * 2 * (outer ? 1 : -1) + t * W24 * (outer ? 1 : 2);
+      const r = outer ? 3.4 : 2.4;
+      out.ring = true;
+      out.ang = a;
+      out.h = Math.cos(a) * r;
+      out.v = Math.sin(a) * r; // ground-plane y; the caller maps ring points into the horizontal plane
+      out.colour = RING_COLOURS[index % RING_COLOURS.length];
+      return;
+    }
+    case 1: {
+      // ship: drones spread evenly along the outline
+      const d = u * shipTotal;
+      let i = 0;
+      while (i < SHIP.length - 1 && SHIP_CUM[i] < d) i++;
+      const s = SHIP[i];
+      const segLen = Math.hypot(s.h1 - s.h0, s.v1 - s.v0);
+      const k = clamp01(1 - (SHIP_CUM[i] - d) / Math.max(1e-6, segLen));
+      out.h = lerp(s.h0, s.h1, k) * 1.3 + jitter;
+      out.v = 1.0 + lerp(s.v0, s.v1, k) + 0.04 * Math.sin(t * W24 * 5 + 0.9 * (lerp(s.h0, s.h1, k)));
+      out.colour = s.colour;
+      return;
+    }
+    case 2: {
+      // heart, beating
+      // evenly spaced along the outline (the raw curve parameter bunches the drones up at the top notch)
+      const pulse = 1 + 0.05 * Math.sin(t * W24 * 12);
+      heartAtArc(index / Math.max(1, count)); // drone 0 sits in the top notch, so no two drones straddle its sharp cusp
+      out.h = 0.16 * heartPt.x * pulse;
+      out.v = 3.2 + 0.13 * heartPt.y * pulse;
+      out.colour = HEART_COLOURS[index % HEART_COLOURS.length];
+      return;
+    }
+    default: {
+      // the closing banner: a rainbow-coloured arch of four concentric arcs. (Earlier this was ten letter-sized clusters
+      // along one arc; at city zoom the clusters read as short dashes, not as a name, so it is now a continuous festive arch.)
+      const band = index % ARCH_BANDS;
+      const k = Math.floor(index / ARCH_BANDS);
+      const per = Math.max(1, Math.ceil(count / ARCH_BANDS));
+      const a = lerp(Math.PI * 0.97, Math.PI * 0.03, (k + 0.5) / per);
+      const r = 2.5 + band * 0.4;
+      out.h = Math.cos(a) * r * 1.4;
+      out.v = 0.9 + Math.sin(a) * r + 0.04 * Math.sin(t * W24 * 8 + k * 0.6);
+      out.colour = ARCH_COLOURS[band % ARCH_COLOURS.length];
+      return;
+    }
+  }
+}
+
+const HEART_STEPS = 720;
+const HEART_X = new Float64Array(HEART_STEPS + 1);
+const HEART_Y = new Float64Array(HEART_STEPS + 1);
+const HEART_S = new Float64Array(HEART_STEPS + 1);
+for (let i = 0; i <= HEART_STEPS; i++) {
+  const a = (i / HEART_STEPS) * Math.PI * 2;
+  HEART_X[i] = 16 * Math.sin(a) ** 3;
+  HEART_Y[i] = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+  HEART_S[i] = i === 0 ? 0 : HEART_S[i - 1] + Math.hypot(HEART_X[i] - HEART_X[i - 1], HEART_Y[i] - HEART_Y[i - 1]);
+}
+const heartPt = { x: 0, y: 0 };
+
+/** The heart outline's point at fraction `u` (0..1) of its length. */
+function heartAtArc(u: number): void {
+  const target = clamp01(u) * HEART_S[HEART_STEPS];
+  let lo = 0;
+  let hi = HEART_STEPS;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (HEART_S[mid] < target) lo = mid;
+    else hi = mid;
+  }
+  const span = Math.max(1e-9, HEART_S[hi] - HEART_S[lo]);
+  const k = (target - HEART_S[lo]) / span;
+  heartPt.x = lerp(HEART_X[lo], HEART_X[hi], k);
+  heartPt.y = lerp(HEART_Y[lo], HEART_Y[hi], k);
+}
+
+const fpA = { h: 0, v: 0, ang: 0, ring: false, colour: 0 };
+const fpB = { h: 0, v: 0, ang: 0, ring: false, colour: 0 };
+const mapped = { x: 0, y: 0, z: 0 };
+
+function toTilePlane(fp: typeof fpA, ax: number, ay: number): void {
+  if (fp.ring) {
+    // flat ring above the landmark
+    mapped.x = ax + fp.h;
+    mapped.y = ay + fp.v;
+    mapped.z = 2.2 + (fp.h * fp.h + fp.v * fp.v > 6 ? 0.5 : 0) + 0.12 * Math.sin(fp.ang * 3);
+  } else {
+    mapped.x = ax + fp.h * planeX;
+    mapped.y = ay + fp.h * planeY;
+    mapped.z = fp.v;
+  }
+}
+
+/**
+ * Where drone `index` of `count` is at show time `t` (seconds), for a show anchored at tile-plane `anchor`: the show cycles
+ * ring -> ship -> heart -> city-name arc, a new formation every `DRONE_FORMATION_SEC`, melting from the last one over its
+ * first second. `x`/`y` are tile-plane coordinates (world x and z), `z` the height above the landmark's roof. Always within
+ * `DRONE_MAX_RANGE` tiles of the anchor and at least `DRONE_MIN_CLEARANCE` above the roof. Deterministic in `t`.
+ */
+export function droneFormationAt(
+  t: number,
+  index: number,
+  count: number,
+  anchor: { x: number; y: number },
+  out: DronePoint = { x: 0, y: 0, z: 0, colour: 0 }
+): DronePoint {
+  const n = Math.max(1, Math.min(DRONE_COUNT, Math.floor(count)));
+  const i = Math.max(0, Math.min(n - 1, Math.floor(index)));
+  const tt = Math.max(0, t);
+  const slot = Math.floor(tt / DRONE_FORMATION_SEC);
+  const form = slot % DRONE_FORMATIONS.length;
+  formationPoint(form, tt, i, n, fpA);
+  toTilePlane(fpA, anchor.x, anchor.y);
+  let x = mapped.x;
+  let y = mapped.y;
+  let z = mapped.z;
+  let colour = fpA.colour;
+  const local = tt - slot * DRONE_FORMATION_SEC;
+  if (slot > 0 && local < DRONE_MORPH_SEC) {
+    const k = smooth(0, 1, local / DRONE_MORPH_SEC);
+    formationPoint((form + DRONE_FORMATIONS.length - 1) % DRONE_FORMATIONS.length, tt, i, n, fpB);
+    toTilePlane(fpB, anchor.x, anchor.y);
+    x = lerp(mapped.x, x, k);
+    y = lerp(mapped.y, y, k);
+    z = lerp(mapped.z, z, k);
+    colour = lerpColour(fpB.colour, colour, k);
+  }
+  out.x = x;
+  out.y = y;
+  out.z = Math.max(DRONE_MIN_CLEARANCE, z);
+  out.colour = colour;
   return out;
 }

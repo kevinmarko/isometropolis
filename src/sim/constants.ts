@@ -2272,6 +2272,104 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     summary: 'Micro-mobility station (Age II+): boosts short-trip cycling & e-scooters within r=6, cutting road congestion and smog.',
   },
   // [/feat-transit-engineering]
+  // [feat-living-waterfronts] placeholder balance numbers; tuned by the owning agents
+  reserve_lodge: {
+    type: 'reserve_lodge',
+    label: 'Reserve Lodge',
+    woodCost: 6,
+    stoneCost: 8,
+    goldCost: 14,
+    maxHp: 160,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '2×1 visitor lodge (Age II+). Start a Nature Reserve beside a waterfall, reef or canyon, then snap boardwalks, enclosures and an aquarium onto it.',
+  },
+  nature_boardwalk: {
+    type: 'nature_boardwalk',
+    label: 'Nature Boardwalk',
+    woodCost: 2,
+    stoneCost: 1,
+    goldCost: 2,
+    maxHp: 60,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 1,
+    summary: '1×1 raised timber trail (Age II+). Drag it to link a Reserve Lodge to wildlife enclosures and viewpoints without levelling the terrain.',
+  },
+  wildlife_enclosure: {
+    type: 'wildlife_enclosure',
+    label: 'Wildlife Enclosure',
+    woodCost: 8,
+    stoneCost: 10,
+    goldCost: 18,
+    maxHp: 180,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '2×2 habitat (Age II+). Snap it onto a Reserve Lodge or Nature Boardwalk to grow the Nature Reserve.',
+  },
+  coastal_aquarium: {
+    type: 'coastal_aquarium',
+    label: 'Coastal Aquarium',
+    woodCost: 10,
+    stoneCost: 18,
+    goldCost: 30,
+    maxHp: 220,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 3,
+    summary: '3×2 shoreline aquarium (Age III). Snap it onto a Nature Reserve on the coast to reach the top reserve tier.',
+  },
+  shore_boardwalk: {
+    type: 'shore_boardwalk',
+    label: 'Shore Boardwalk',
+    woodCost: 2,
+    stoneCost: 1,
+    goldCost: 3,
+    maxHp: 60,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 1,
+    summary: '1×1 seaside boardwalk (Age II+). Drag it along a beach; link it to arcade piers and marina berths.',
+  },
+  arcade_pier: {
+    type: 'arcade_pier',
+    label: 'Arcade Pier',
+    woodCost: 8,
+    stoneCost: 6,
+    goldCost: 20,
+    maxHp: 170,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '2×1 pier with arcade and rides (Age II+). Place on a shore beside a Shore Boardwalk to earn leisure income.',
+  },
+  marina_berth: {
+    type: 'marina_berth',
+    label: 'Marina Berth',
+    woodCost: 6,
+    stoneCost: 6,
+    goldCost: 16,
+    maxHp: 150,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '2×1 leisure sailboat berth (Age II+). Place on the shore beside a boardwalk or yacht club; never blocks a shipping channel.',
+  },
+  yacht_club: {
+    type: 'yacht_club',
+    label: 'Yacht Club',
+    woodCost: 8,
+    stoneCost: 10,
+    goldCost: 26,
+    maxHp: 190,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 3,
+    summary: '2×1 clubhouse for the marina (Age III). Link it to Marina Berths to host more boats and regattas.',
+  },
+  // [/feat-living-waterfronts]
 
 };
 
@@ -2464,6 +2562,11 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   // [feat-transit-engineering]
   else if (st === 'grand_central_hall') dims = { w: 3, h: 3 };
   // [/feat-transit-engineering]
+  // [feat-living-waterfronts]
+  else if (st === 'reserve_lodge' || st === 'arcade_pier' || st === 'marina_berth' || st === 'yacht_club') dims = { w: 2, h: 1 };
+  else if (st === 'wildlife_enclosure') dims = { w: 2, h: 2 };
+  else if (st === 'coastal_aquarium') dims = { w: 3, h: 2 };
+  // [/feat-living-waterfronts]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -2621,6 +2724,16 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'container_yard' &&
     st !== 'cruise_pier' &&
     // [/feat-city-gameplay-infra]
+    // [feat-living-waterfronts] fixed footprints, no drag-merging
+    st !== 'reserve_lodge' &&
+    st !== 'nature_boardwalk' &&
+    st !== 'wildlife_enclosure' &&
+    st !== 'coastal_aquarium' &&
+    st !== 'shore_boardwalk' &&
+    st !== 'arcade_pier' &&
+    st !== 'marina_berth' &&
+    st !== 'yacht_club' &&
+    // [/feat-living-waterfronts]
     !isMegaWonder(st)
   );
 }
@@ -7007,6 +7120,143 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     description: 'Age II+ 1×1 Bike-Share & E-Scooter Dock: boosts short-trip cycling & last-mile transit within r=6.',
   },
   // [/feat-transit-engineering]
+  // [feat-living-waterfronts]
+  civ_reserve_lodge: {
+    id: 'civ_reserve_lodge',
+    label: 'Decree: Reserve Lodge',
+    shortLabel: 'Reserve Lodge',
+    icon: '🏕️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 8,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 2×1 Reserve Lodge: the visitor hub of a Nature Reserve. Build it beside a waterfall, reef or canyon, then snap boardwalks and enclosures onto it.',
+  },
+  civ_nature_boardwalk: {
+    id: 'civ_nature_boardwalk',
+    label: 'Decree: Nature Boardwalk',
+    shortLabel: 'Trail',
+    icon: '🥾',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 1,
+    goldCost: 2,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag raised timber trails that link the lodge, enclosures and viewpoints of a Nature Reserve without levelling the terrain.',
+  },
+  civ_wildlife_enclosure: {
+    id: 'civ_wildlife_enclosure',
+    label: 'Decree: Wildlife Enclosure',
+    shortLabel: 'Enclosure',
+    icon: '🦌',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 10,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 2×2 Wildlife Enclosure: snap it onto a lodge or trail to grow the Nature Reserve.',
+  },
+  civ_coastal_aquarium: {
+    id: 'civ_coastal_aquarium',
+    label: 'Decree: Coastal Aquarium',
+    shortLabel: 'Aquarium',
+    icon: '🐠',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 18,
+    goldCost: 30,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III 3×2 Coastal Aquarium: the top piece of a coastal Nature Reserve.',
+  },
+  civ_shore_boardwalk: {
+    id: 'civ_shore_boardwalk',
+    label: 'Decree: Shore Boardwalk',
+    shortLabel: 'Boardwalk',
+    icon: '🪵',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 1,
+    goldCost: 3,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag a seaside wooden boardwalk along a beach. Link it to arcade piers and marina berths.',
+  },
+  civ_arcade_pier: {
+    id: 'civ_arcade_pier',
+    label: 'Decree: Arcade Pier',
+    shortLabel: 'Arcade Pier',
+    icon: '🎡',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 6,
+    goldCost: 20,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 2×1 Arcade Pier with games and rides: earns leisure income beside a boardwalk.',
+  },
+  civ_marina_berth: {
+    id: 'civ_marina_berth',
+    label: 'Decree: Marina Berth',
+    shortLabel: 'Marina Berth',
+    icon: '⛵',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 6,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ 2×1 Marina Berth for leisure sailboats. It never blocks the shipping channel to your ports.',
+  },
+  civ_yacht_club: {
+    id: 'civ_yacht_club',
+    label: 'Decree: Yacht Club',
+    shortLabel: 'Yacht Club',
+    icon: '🛥️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 10,
+    goldCost: 26,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III 2×1 Yacht Club: link it to Marina Berths to host more boats and regattas.',
+  },
+  paint_beach: {
+    id: 'paint_beach',
+    label: 'Paint Beach',
+    shortLabel: 'Paint Beach',
+    icon: '🏖️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 1,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Paint sandy beach along the shore for gold per tile. Roads, buildings, wonders and deep water are left alone.',
+  },
+  // [/feat-living-waterfronts]
 
   level_terrain: {
     id: 'level_terrain',

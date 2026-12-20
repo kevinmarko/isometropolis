@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { Season, Tile } from '../../types.ts';
 import { WATER_Y, isWaterTile } from '../coords3d.ts';
+import { REGATTA_FLEET } from './eventFxLogic.ts';
 import { MiniGeo, makeLifeMaterial, makeRng } from './lifeGeo.ts';
 import { isNavigableWaterForVessel } from './transit.ts';
 import type { DynamicEmitter } from './types.ts';
@@ -25,8 +26,62 @@ export const BOAT_CFG = {
 };
 
 const SAIL_TINTS = [0xffffff, 0xfff1dc, 0xe6f1ff, 0xffe0dc, 0xfdf6c8];
-const REGATTA_TINTS = [0xef4444, 0x3b82f6, 0xfacc15, 0x10b981, 0xf97316, 0xec4899, 0x38bdf8, 0xa855f7];
+export const REGATTA_TINTS = [0xef4444, 0x3b82f6, 0xfacc15, 0x10b981, 0xf97316, 0xec4899, 0x38bdf8, 0xa855f7];
 const KAYAK_TINTS = [0xf97316, 0xfacc15, 0xef4444, 0x22c55e, 0x38bdf8];
+
+/**
+ * [feat-living-waterfronts] The race boats of regatta events. Each `EventFx` instance owns one feed (see
+ * `createRegattaFeed`), refills it every frame it updates, and the fleet draws every live feed on its own instanced sail
+ * mesh: no extra meshes, and the race boats share the ambient fleet's geometry, material and wakes.
+ *
+ * The hand-off does not depend on call order or on both sides seeing the same clock: a feed carries a global, increasing
+ * sequence stamp (`seq`) that its owner bumps on every refill (even when it holds no race), and the fleet draws a feed's
+ * current contents for as long as its stamp keeps moving. A feed whose owner stops updating (or is disposed) goes quiet
+ * after `REGATTA_FEED_IDLE` fleet updates, so a finished regatta can never leave boats behind.
+ */
+export interface RegattaFeed {
+  readonly id: number;
+  /** Increasing stamp of the owner's last refill. */
+  seq: number;
+  /** Boats filled this refill (a whole number of races of `REGATTA_FLEET`). */
+  count: number;
+  boats: Array<{ x: number; z: number; heading: number; heel: number; scale: number }>;
+}
+
+/** Races one feed can carry (events drawn at once is 3; two regattas on the water at once is plenty). */
+export const MAX_REGATTA_RACES = 2;
+/**
+ * Race boats are drawn bigger than the ambient fleet (1.5x, a little more or less per boat): at city zoom the ambient size is a
+ * 4 px speck, which made the regatta read as dots on the water rather than a fleet of sails.
+ */
+export const REGATTA_BOAT_SCALE = 1.5;
+/** Fleet updates a feed may go without a new stamp before it is treated as gone. */
+export const REGATTA_FEED_IDLE = 3;
+
+const regattaFeeds = new Map<number, RegattaFeed>();
+let regattaFeedSerial = 0;
+let regattaSeq = 0;
+
+export function createRegattaFeed(): RegattaFeed {
+  const feed: RegattaFeed = {
+    id: ++regattaFeedSerial,
+    seq: 0,
+    count: 0,
+    boats: Array.from({ length: REGATTA_FLEET * MAX_REGATTA_RACES }, () => ({ x: 0, z: 0, heading: 0, heel: 0, scale: 1 })),
+  };
+  regattaFeeds.set(feed.id, feed);
+  return feed;
+}
+
+/** Start a refill: forget last frame's boats and stamp the feed as freshly written. */
+export function beginRegattaFeed(feed: RegattaFeed): void {
+  feed.count = 0;
+  feed.seq = ++regattaSeq;
+}
+
+export function releaseRegattaFeed(feed: RegattaFeed): void {
+  regattaFeeds.delete(feed.id);
+}
 
 interface Boat {
   kind: 0 | 1; // 0 sail, 1 kayak
@@ -82,11 +137,16 @@ export class BoatFleet {
   private readonly _e = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly _s = new THREE.Vector3(BOAT_CFG.scale, BOAT_CFG.scale, BOAT_CFG.scale);
   private readonly _c = new THREE.Color();
+  /** Per feed: the last stamp seen and how many fleet updates it has gone without a new one. */
+  private readonly feedSeen = new Map<number, { seq: number; idle: number }>();
   public lastActive = 0;
+  /** Race boats drawn last frame (a regatta event; not counted in `lastActive`). */
+  public lastRegatta = 0;
 
   constructor(parent: THREE.Group) {
     this.geos = [sailGeo(), kayakGeo()];
-    const caps = [BOAT_CFG.regattaSailboats + 2, BOAT_CFG.kayaks + 2];
+    // the sail mesh also carries the regatta event's race boats on top of the ambient (summer) fleet
+    const caps = [BOAT_CFG.regattaSailboats + 2 + REGATTA_FLEET * MAX_REGATTA_RACES, BOAT_CFG.kayaks + 2];
     this.meshes = this.geos.map((geo, i) => {
       const mesh = new THREE.InstancedMesh(geo, this.mat, caps[i]);
       mesh.name = i === 0 ? 'dynamic-sailboats' : 'dynamic-kayaks';
@@ -235,6 +295,37 @@ export class BoatFleet {
       if (k === 0) emitter.emitWake(b.x + Math.sin(b.hd) * 0.06, b.z + Math.cos(b.hd) * 0.06, Math.sin(b.hd), Math.cos(b.hd), 0.4, 0.2, 0.45);
       else emitter.emitWake(b.x + Math.sin(b.hd) * 0.07, b.z + Math.cos(b.hd) * 0.07, Math.sin(b.hd), Math.cos(b.hd), 0.28, 0.12, 0.4);
     }
+    this.lastRegatta = 0;
+    if (this.feedSeen.size > regattaFeeds.size) for (const id of this.feedSeen.keys()) if (!regattaFeeds.has(id)) this.feedSeen.delete(id);
+    const sail = this.meshes[0];
+    for (const rg of regattaFeeds.values()) {
+      let seen = this.feedSeen.get(rg.id);
+      if (!seen) this.feedSeen.set(rg.id, (seen = { seq: -1, idle: 0 }));
+      if (rg.seq !== seen.seq) {
+        seen.seq = rg.seq;
+        seen.idle = 0;
+      } else seen.idle++;
+      if (cullR <= 0 || rg.count === 0 || seen.idle >= REGATTA_FEED_IDLE) continue;
+      for (let i = 0; i < rg.count && i < rg.boats.length; i++) {
+        const rb = rg.boats[i];
+        if (cull2 > 0 && (rb.x - tx) ** 2 + (rb.z - tz) ** 2 > cull2) continue;
+        if (n[0] >= sail.instanceMatrix.count || rb.scale <= 0.02) continue;
+        const bob = Math.sin(timeSec * 1.9 + i * 1.3) * 0.006;
+        this._p.set(rb.x, WATER_Y + 0.004 + bob, rb.z);
+        this._e.set(Math.sin(timeSec * 1.5 + i) * 0.03, rb.heading, rb.heel, 'YXZ');
+        this._q.setFromEuler(this._e);
+        const boat = i % REGATTA_FLEET;
+        this._s.setScalar(BOAT_CFG.scale * rb.scale * REGATTA_BOAT_SCALE * (0.92 + 0.08 * ((boat * 5) % 3)));
+        this._m.compose(this._p, this._q, this._s);
+        sail.setMatrixAt(n[0], this._m);
+        sail.setColorAt(n[0], this._c.setHex(REGATTA_TINTS[(i % REGATTA_FLEET) % REGATTA_TINTS.length]));
+        n[0]++;
+        this.lastRegatta++;
+        // a longer, whiter wake than the ambient boats leave: the race should leave a trail
+        emitter.emitWake(rb.x + Math.sin(rb.heading) * 0.08, rb.z + Math.cos(rb.heading) * 0.08, Math.sin(rb.heading), Math.cos(rb.heading), 0.8, 0.32, 0.7);
+      }
+    }
+    this._s.setScalar(BOAT_CFG.scale);
     for (let k = 0; k < 2; k++) {
       const m = this.meshes[k];
       m.count = n[k];

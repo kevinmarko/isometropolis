@@ -24,6 +24,8 @@ import { SEAPORT_BUILDERS, type SeaportStructureType } from './seaportBuildings.
 import { CLEAN_TECH_BUILDERS, type CleanTechStructureType } from './cleanTech/index.ts';
 import { TRANSIT_ENGINEERING_BUILDERS, type TransitEngineeringStructureType } from './transitEngineering.ts';
 import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from './grandCentralHall.ts';
+import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
+import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -124,7 +126,9 @@ export type M2BuildingStructureType =
   | SeaportStructureType
   | TransitEngineeringStructureType
   | GrandCentralHallStructureType
-  | CleanTechStructureType;
+  | CleanTechStructureType
+  | NatureReserveStructureType // [feat-living-waterfronts]
+  | WaterfrontStructureType; // [feat-living-waterfronts]
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -143,6 +147,8 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...SEAPORT_BUILDERS,
   ...TRANSIT_ENGINEERING_BUILDERS,
   ...GRAND_CENTRAL_HALL_BUILDERS,
+  ...NATURE_RESERVE_BUILDERS, // [feat-living-waterfronts]
+  ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
 };
 
 /**
@@ -268,7 +274,8 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     case 'opera_house':
       return thin(lot, customRng, v2, 0.5, 803) ? buildBeauxArtsOpera : null;
     case 'botanical_dome':
-      return lot.era >= 4 && thin(lot, customRng, v2, 0.5, 804) ? buildBiomeDomes : null;
+      // [feat-living-waterfronts] a dome touching a reserve trail/lodge/enclosure gets boardwalk stubs that meet the trail
+      return reserveDomeVariant(lot) ?? (lot.era >= 4 && thin(lot, customRng, v2, 0.5, 804) ? buildBiomeDomes : null);
     case 'mayors_manor':
       return thin(lot, customRng, v2, 0.5, 805) ? buildTudorManor : null;
     case 'metro_station':
@@ -863,6 +870,15 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   funicular_station: 'building',
   grand_central_hall: 'building',
   bike_share_dock: 'building',
+  // Nature reserve + waterfront pieces (buildings/natureReserveBuildings.ts, buildings/waterfrontBuildings.ts)
+  reserve_lodge: 'building',
+  nature_boardwalk: 'building',
+  wildlife_enclosure: 'building',
+  coastal_aquarium: 'building',
+  shore_boardwalk: 'building',
+  arcade_pier: 'building',
+  marina_berth: 'building',
+  yacht_club: 'building',
 };
 
 export function assertStructureCoverage(): {
