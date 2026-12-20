@@ -227,18 +227,25 @@ A fresh reviewer checked this document against the code. I verified each point b
 - **Filler recommendation.** When nothing else fires, `computeCityAttractiveness` pushes a `thriving` recommendation
   ("All City Desires Met!"). It is not a problem and must not appear in the list or the badge.
 - **Ruins.** `ruinKind` is per tile (a burned 3x3 building is nine tiles), and ruins on zoned tiles can rebuild
-  themselves when demand allows, while ruins on unzoned tiles (`zone === 'none'`) never do (`civAi.ts` ~1850-1900;
-  the builder re-checks the exact condition).
+  themselves when demand allows, while ruins on unzoned tiles (`zone === 'none'`) never do: the rebuild loop skips
+  them (`civAi.ts` 1843, `if (t.zone === 'none') continue;`). Checked in code when the plan was written.
+- **Click handlers are narrow.** The advisor handler (`main.ts` ~3394) listens on `#city-growth-advisor` only, and the
+  Smart Fix handler (`hud.ts` ~542) on `#tile-inspector` only. Minimap pins, Rebuild rows and an Inspect action strip
+  would do nothing until both are registered on the new elements (plan Task 5).
+- **A Smart Fix outline is always tied to a tool** (`smartFixMark.tool`, cleared when a different tool is selected,
+  `main.ts` ~1754).
 
 ### Decisions (my calls; the player can overrule)
 
 1. **Fix** arms `rec.toolId`, flies to `focus` when there is one, and outlines the area: `problemTileKeys` for the five
    problem kinds, otherwise a generic ring of tiles within 6 of the focus, computed in UI code and drawn through the
    existing `smartFixMark`. **Show** appears only on rows with a focus. No new spot-finding for hospital, school, farm
-   and the rest in this project; that is a later improvement to `locateSmartFixTarget`.
+   and the rest in this project; that is a later improvement to `locateSmartFixTarget`. **Show never arms a tool**: it
+   flies and draws the same outline, tied to whichever tool is already active, so it stays until the player picks
+   another tool or 45 seconds pass. **Fix** arms the row's tool first, then does the same.
 2. **Cost text** lists the non-zero wood, stone, gold (and faith) costs of `TOOL_DEFS[rec.toolId]`, and nothing when
-   Infinite Mana is on. It is the building's base cost; the row says "from" is not needed because the Fix only arms
-   the tool.
+   Infinite Mana is on. It is the building's base cost, shown as it is; Fix only arms the tool, so no total is
+   computed.
 3. **Rebuild group** = lots (4-connected clusters of collapsed ruins) on unzoned tiles, one row per lot, nearest first.
    Its Fix is the existing Smart Fix on that lot's nearest tile, which offers "Clear Ruins" so the lot can be zoned
    and built again. No "Rebuild all" and no total cost. Closed or vacant shops are not included in this project.
