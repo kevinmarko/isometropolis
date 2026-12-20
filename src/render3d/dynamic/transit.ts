@@ -1092,9 +1092,13 @@ export class TransitManager {
   }
 
   private refreshSignalMask(state: WorldState): void {
-    if (this.signalTilesRef === state.tiles && this.signalDirtyVersion === state.renderDirtyVersion) return;
+    // The mask reads only structure, roadStyle and the tunnel / deck flags (paths.ts buildSignalMask), never
+    // buildProgress, so the construction-progress marks that bump `renderDirtyVersion` several times a second in a
+    // growing city need not rebuild it.
+    const version = state.structureDirtyVersion ?? state.renderDirtyVersion;
+    if (this.signalTilesRef === state.tiles && this.signalDirtyVersion === version) return;
     this.signalTilesRef = state.tiles;
-    this.signalDirtyVersion = state.renderDirtyVersion;
+    this.signalDirtyVersion = version;
     buildSignalMask(state.tiles, this.signalMask);
   }
 

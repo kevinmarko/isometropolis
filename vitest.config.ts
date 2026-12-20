@@ -70,7 +70,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/nycSubwayBridgesStyles.test.ts', // ~30 s (2026-12-20; was over 420 s before its per-vertex expect() calls became plain loops): all 578 world-style buildings through the 3D builders
   'src/__tests__/commercialIndustrialAndVariety.test.ts', // ~4 s alone, up to ~15 s on a busy machine (2026-12-20, after its per-vertex expect() calls became plain loops): commercial and industrial look reachability sweep
   'src/__tests__/waterAndCivicVariety.test.ts', // ~11 s: civic look sweep
-  'src/__tests__/sc3kZoningAndVariety.test.ts', // ~45-55 s on CI: meshes all 16 SC3K archetypes and checks z-fighting
+  'src/__tests__/sc3kZoningAndVariety.test.ts', // ~20 s: meshes all 16 SC3K archetypes and checks z-fighting
   'src/__tests__/spatialSupplyChainOracle.test.ts', // ~40 s: showcase + organic sims checked call-by-call vs an oracle
   'src/__tests__/cityEvents.test.ts', // ~13 s: a dozen small towns ticked through whole games, concerts and parades
   'src/__tests__/crisisToggles.test.ts', // ~40 s: 120-tick + 2x 60-tick showcase runs with crisis switches
@@ -118,7 +118,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/transitSplineCache.test.ts', // ~9 s
   'src/__tests__/streamChunkInvalidation.test.ts', // ~8 s
   'src/__tests__/editUndo.test.ts', // ~8 s
-  'src/__tests__/constructionRender.test.ts', // ~9 s: strict coplanar sweeps across 10 structures x 4 stages x 4 rots x 5 themes
+  'src/__tests__/constructionRender.test.ts', // ~4 s: strict coplanar sweeps across 10 structures x 4 stages x 4 rots x 5 themes
   // [review-fix] X: measured by W1 on the worldgen / terraform work
   'src/__tests__/mapPresets.test.ts', // ~25-36 s: builds every map preset
   'src/__tests__/terraformBrushes.test.ts', // ~10 s
