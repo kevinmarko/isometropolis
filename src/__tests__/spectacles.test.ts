@@ -18,6 +18,7 @@ import {
   SPECTACLE_COOLDOWN_TICKS,
   SPECTACLE_COST,
   buildRegattaCourse,
+  cachedSpectacleAvailability,
   findDroneShowAnchor,
   droneShowStaysDark,
   isNight,
@@ -200,6 +201,46 @@ describe('drone show anchor', () => {
   });
 });
 
+describe('regatta course legs', () => {
+  /** Water along the straight line between two tile centres, sampled as the course builder samples it. */
+  function legIsWater(world: WorldState, a: Coord, b: Coord): boolean {
+    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2));
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      if (!isNavigableWater(world.tiles[Math.floor(a.y + 0.5 + (b.y - a.y) * f)]?.[Math.floor(a.x + 0.5 + (b.x - a.x) * f)])) return false;
+    }
+    return true;
+  }
+
+  it('every leg of a course is open water, the first one out and the closing one back to the start included', () => {
+    const { world } = makeTown();
+    let courses = 0;
+    for (let bay = 0; bay < 60; bay++) {
+      // an irregular cove: a ragged disc of water, its radius wobbling with the angle, a different shape each time
+      for (let y = 80; y <= 120; y++) {
+        for (let x = 80; x <= 120; x++) {
+          const t = world.tiles[y][x];
+          const ang = Math.atan2(y - 100, x - 100);
+          const rad = 5 + 4 * Math.abs(Math.sin(ang * (2 + (bay % 4)) + bay)) + 3 * Math.abs(Math.cos(ang * 3 + bay * 0.7));
+          const water = Math.hypot(x - 100, y - 100) <= rad;
+          t.terrain = water ? 'water' : 'grass';
+          t.elevation = water ? 0 : 1;
+          t.structure = 'none';
+        }
+      }
+      const course = buildRegattaCourse(world.tiles, { x: 100, y: 100 });
+      if (!course) continue;
+      courses++;
+      for (let i = 0; i < course.length; i++) {
+        const a = course[i];
+        const b = course[(i + 1) % course.length]; // the last leg closes the loop back to the start
+        expect(legIsWater(world, a, b), `bay ${bay}: leg ${i} (${a.x},${a.y}) -> (${b.x},${b.y})`).toBe(true);
+      }
+    }
+    expect(courses).toBeGreaterThan(30);
+  });
+});
+
 describe('plaza parades', () => {
   it('a parade that starts beside a town_square park includes >= 1 plaza tile in route and still has 12..30 tiles', () => {
     const { world, civId } = makeTown();
@@ -211,6 +252,52 @@ describe('plaza parades', () => {
     expect(route!.length).toBeLessThanOrEqual(30);
     const plazaTiles = route!.filter((c) => world.tiles[c.y][c.x].structure === 'park');
     expect(plazaTiles.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a parade steered towards a plaza keeps the plaza when the nearest-looking way is a long detour', () => {
+    const { world, civId } = makeTown();
+    const road = (x: number, y: number): void => void setStruct(world, x, y, 'road', civId);
+    // Start (70, 47); plaza (70, 53). The short way goes left and round (15 tiles to the plaza), the way that looks
+    // closest goes down and then on a 37-tile detour, past the 30-tile cap, before it reaches the plaza.
+    road(70, 47);
+    for (let x = 66; x <= 69; x++) road(x, 47);
+    for (let y = 48; y <= 53; y++) road(66, y);
+    for (let x = 67; x <= 69; x++) road(x, 53);
+    setPlaza(world, 70, 53, civId);
+    for (let x = 71; x <= 78; x++) road(x, 53); // on past the plaza
+    for (let y = 48; y <= 50; y++) road(70, y);
+    for (let x = 71; x <= 82; x++) road(x, 50);
+    for (let y = 51; y <= 56; y++) road(82, y);
+    for (let x = 71; x <= 81; x++) road(x, 56);
+    for (let y = 54; y <= 56; y++) road(70, y);
+    for (let seed = 0; seed < 8; seed++) {
+      const route = buildParadeRoute(world.tiles, civId, { x: 70, y: 47 }, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, seed);
+      expect(route, `seed ${seed}`).not.toBeNull();
+      expect(route!.length).toBeLessThanOrEqual(PARADE_MAX_ROUTE);
+      expect(route!.some((c) => c.x === 70 && c.y === 53), `seed ${seed} crosses the plaza`).toBe(true);
+    }
+  });
+
+  it("a parade hosted by another civ starts beside that civ's own Town Hall, not the player's", () => {
+    const { world } = makeTown();
+    const host = world.civs.find((c) => c.id !== world.chosenCivId)!;
+    host.isAlive = true;
+    host.gold = 2000;
+    host.capital = { x: 20, y: 14 };
+    host.cities = [{ x: 20, y: 14 }];
+    for (let y = 8; y <= 30; y++) for (let x = 6; x <= 32; x++) world.tiles[y][x].ownerCivId = host.id;
+    setStruct(world, 20, 20, 'town_hall', host.id);
+    for (let x = 8; x <= 30; x++) setStruct(world, x, 22, 'road', host.id);
+    for (let y = 23; y <= 29; y++) {
+      setStruct(world, 8, y, 'road', host.id);
+      setStruct(world, 30, y, 'road', host.id);
+    }
+    // the hint is well away from any street, so the start must come from the host's civic buildings
+    const res = triggerSpectacle(world, host.id, 'parade', 20, 12);
+    expect(res.ok, res.ok ? '' : res.reason).toBe(true);
+    if (!res.ok) return;
+    expect(res.event.civId).toBe(host.id);
+    for (const c of res.event.route ?? []) expect(world.tiles[c.y][c.x].ownerCivId).toBe(host.id);
   });
 
   it('plaza tiles on a route are not given a street surge', () => {
@@ -436,6 +523,11 @@ describe('triggering spectacles', () => {
     expect(regattas.length).toBe(1);
     expect(regattas[0].title).toBe('Summer Harbor Regatta');
     expect(regattas[0].venue).toBe('marina_berth');
+    // when it finishes, the chronicle says it sailed: a daytime race does not "light up the sky"
+    stepEvents(world, 20);
+    const lines = world.chronicle.map((c) => c.text).filter((t) => t.includes('Summer Harbor Regatta'));
+    expect(lines.some((t) => t.includes('Summer Harbor Regatta sailed'))).toBe(true);
+    expect(lines.some((t) => t.includes('lit up the sky'))).toBe(false);
   });
 
   it('drone show by day -> refused "Drone shows start after dark", gold unchanged', () => {
@@ -684,5 +776,21 @@ describe('Host a spectacle row', () => {
     expect(html).toContain('Host a spectacle');
     expect(html).toContain('data-spectacle="drone_show"');
     expect(html).toContain('400 gold');
+  });
+});
+
+describe('City Hall spectacle buttons', () => {
+  it('reuse one tick\'s answer instead of planning again, and plan afresh on a new tick or after spending gold', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getCiv(civId)!;
+    const a = cachedSpectacleAvailability(world, civ.id, 'parade', civ.capital!.x, civ.capital!.y);
+    const b = cachedSpectacleAvailability(world, civ.id, 'parade', civ.capital!.x, civ.capital!.y);
+    expect(b).toBe(a); // same object: nothing was planned the second time
+    expect(a).toEqual(spectacleAvailability(world, civ.id, 'parade', civ.capital!.x, civ.capital!.y));
+    civ.gold = 0;
+    const broke = cachedSpectacleAvailability(world, civ.id, 'parade', civ.capital!.x, civ.capital!.y);
+    expect(broke.ok).toBe(false);
+    world.totalTicks += 1;
+    expect(cachedSpectacleAvailability(world, civ.id, 'parade', civ.capital!.x, civ.capital!.y)).not.toBe(broke);
   });
 });

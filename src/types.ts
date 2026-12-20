@@ -2137,6 +2137,13 @@ export interface MilestoneNotice {
   backfill: boolean;
 }
 
+/** A paid spectacle cut short by saving and loading: its host and what it cost (see `WorldSnapshot.spectacleRefunds`). */
+export interface SpectacleRefund {
+  civId: number;
+  gold: number;
+  title: string;
+}
+
 export interface Civilization {
   id: number;
   name: string;
@@ -2266,6 +2273,11 @@ export interface Civilization {
   natureReserve?: CivNatureReserveSummary;
   /** Derived waterfront (beach / boardwalk / pier / marina) summary (not saved; rebuilt in evaluateCitySystems). */
   waterfront?: CivWaterfrontSummary;
+  /**
+   * The pace year (`paceYear`) of this civ's last Summer Harbor Regatta (saved), so reloading in Summer does not start a
+   * second one the same year. Undefined: no regatta yet (or an older save), so one may run this Summer.
+   */
+  lastRegattaPaceYear?: number;
   /** (saved) Configured seaport raw-material imports (sim/exportContracts.ts). */
   portImports?: PortImportConfig;
   /** (saved) Available, active, and completed regional/maritime export contracts (sim/exportContracts.ts). */
@@ -2895,6 +2907,11 @@ export interface WorldSnapshot {
   activeDilemma?: CivicDilemma | null;
   resolvedDilemmaIds?: string[];
   rivalNews?: import('./sim/rivalNews.ts').RivalNewsState;
+  /**
+   * Spectacles a player paid for (parade, regatta, harbor fireworks, drone show) still under way when the save was made
+   * (saved). City events themselves are not saved, so each of these is refunded when the save loads. Absent = none.
+   */
+  spectacleRefunds?: SpectacleRefund[];
   /** Set (1) by saves made with service capacity; absent = an older save, which phases the rules in on load. */
   serviceCapacityRules?: 1;
   serviceCapacityPhaseInStartTick?: number;

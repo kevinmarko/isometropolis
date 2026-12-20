@@ -1628,6 +1628,16 @@ function linkRoadStyle(source: RoadStyle | undefined): RoadStyle {
   return style === 'highway' || style === 'highway_elevated' ? 'cobble' : style;
 }
 
+/** How far (box distance) `connectSiteToRoadNetwork` looks for a road or anchor to link a new plot into. */
+export const ROAD_LINK_ANCHOR_RADIUS = 15;
+/** With no anchor that close, the link falls back to the capital when it is at most this far (Manhattan distance). */
+export const ROAD_LINK_CAPITAL_REACH = 20;
+/**
+ * How far from the plot a link road can run: the capital fallback's reach plus the curbside tile the road starts from.
+ * A caller that keeps tiles out of the link's way (by marking them as obstacles first) must cover at least this far.
+ */
+export const ROAD_LINK_MAX_REACH = Math.max(ROAD_LINK_ANCHOR_RADIUS, ROAD_LINK_CAPITAL_REACH) + 1;
+
 /**
  * Connects a new city plot cleanly to the nearest street/avenue/anchor of `civ`
  * using short L-shaped branches that avoid creating 2x2 paved road blobs.
@@ -1655,7 +1665,7 @@ export function connectSiteToRoadNetwork(
 
   let anchor: Tile | null = null;
   let bestDist = Infinity;
-  const searchRadius = 15;
+  const searchRadius = ROAD_LINK_ANCHOR_RADIUS;
   for (let dy = -searchRadius; dy <= searchRadius; dy++) {
     for (let dx = -searchRadius; dx <= searchRadius; dx++) {
       const nx = target.x + dx;
@@ -1675,7 +1685,7 @@ export function connectSiteToRoadNetwork(
 
   if (!anchor && civ.capital && inBounds(civ.capital.x, civ.capital.y)) {
     const dCap = Math.abs(civ.capital.x - target.x) + Math.abs(civ.capital.y - target.y);
-    if (dCap <= 20) {
+    if (dCap <= ROAD_LINK_CAPITAL_REACH) {
       anchor = ctx.tiles[civ.capital.y][civ.capital.x];
     }
   }
