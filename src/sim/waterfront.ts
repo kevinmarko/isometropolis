@@ -22,7 +22,7 @@ import { MAP_SIZE } from '../types.ts';
 import type { Civilization, Coord, StructureType, Tile, WorldContext } from '../types.ts';
 import { getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 import { isNavigableWater } from './maritime.ts';
-import { applySculptBrush } from './terraformBrushes.ts';
+import { applySculptBrush, clampBrushRadius, clampBrushStrength } from './terraformBrushes.ts';
 
 /** The pieces the waterfront is built from. */
 export const WATERFRONT_PIECES = ['shore_boardwalk', 'arcade_pier', 'marina_berth', 'yacht_club'] as const;
@@ -79,6 +79,15 @@ const PORT_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'cruise_terminal',
   'cruise_pier',
 ]);
+
+/**
+ * One-tile landings that stand on the shore and only work while a boat can reach the water beside them: the ferry
+ * terminal (shore at elevation 1, navigable water on a side) and the water taxi landing (shore at elevation 1 or 2,
+ * water or canal on a side). Boats dock at the water tile that shares an edge with the landing, so only those four
+ * neighbours count as its way out (a diagonal tile is no use to it). They are checked after the ports above, a few
+ * at a time, so a canal lined with landings cannot crowd a seaport out of the check.
+ */
+const LANDING_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>(['ferry_terminal', 'water_taxi_stop']);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Small tile helpers
@@ -142,14 +151,17 @@ function waterWithin(tiles: Tile[][], x: number, y: number, r: number): boolean 
 
 /**
  * Would filling `(x, y, w, h)` cut a port off from open water? A bounded local flood fill: around the site a window of
- * `CHANNEL_WINDOW` tiles is searched for ports; for each (nearest few) the navigable water reachable from its
- * waterline is flooded, once as it is and once with the site closed. "Open" means the flood reaches the window's edge
- * (or fills `CHANNEL_FILL_CAP` tiles, a big enough sea not to matter). A port that was open and now is not has lost
- * its channel. Never scans the whole map.
+ * `CHANNEL_WINDOW` tiles is searched for ports (`PORT_STRUCTURES`, plus the ferry terminals and water taxi landings in
+ * `LANDING_STRUCTURES`); for each (the nearest few of each kind) the navigable water reachable from its waterline is
+ * flooded, once as it is and once with the site closed. "Open" means the flood reaches the window's edge (or fills
+ * `CHANNEL_FILL_CAP` tiles, a big enough sea not to matter). A port that was open and now is not has lost its channel.
+ * Never scans the whole map.
  */
 const CHANNEL_WINDOW = 18;
 const CHANNEL_FILL_CAP = 900;
 const CHANNEL_MAX_PORTS = 6;
+/** Of the nearest ferry terminals and water taxi landings, how many are checked (on top of `CHANNEL_MAX_PORTS`). */
+const CHANNEL_MAX_LANDINGS = 3;
 
 function cutsPortChannel(tiles: Tile[][], x: number, y: number, w: number, h: number): boolean {
   const blocked = new Set<number>();
@@ -170,17 +182,23 @@ function cutsPortChannel(tiles: Tile[][], x: number, y: number, w: number, h: nu
   const cx = x + (w - 1) / 2;
   const cy = y + (h - 1) / 2;
   const ports: Array<{ t: Tile; d: number }> = [];
+  const landings: Array<{ t: Tile; d: number }> = [];
   for (let yy = wy0; yy <= wy1; yy++) {
     const row = tiles[yy];
     if (!row) continue;
     for (let xx = wx0; xx <= wx1; xx++) {
       const t = row[xx];
-      if (!t || t.structure === 'none' || !PORT_STRUCTURES.has(t.structure) || !isMultiTilePrimary(t)) continue;
-      ports.push({ t, d: Math.hypot(xx - cx, yy - cy) });
+      if (!t || t.structure === 'none' || !isMultiTilePrimary(t)) continue;
+      if (PORT_STRUCTURES.has(t.structure)) ports.push({ t, d: Math.hypot(xx - cx, yy - cy) });
+      else if (LANDING_STRUCTURES.has(t.structure)) landings.push({ t, d: Math.hypot(xx - cx, yy - cy) });
     }
   }
-  if (ports.length === 0) return false;
+  if (ports.length === 0 && landings.length === 0) return false;
   ports.sort((a, b) => a.d - b.d);
+  landings.sort((a, b) => a.d - b.d);
+  const checked: Array<{ t: Tile; landing: boolean }> = [];
+  for (let p = 0; p < ports.length && p < CHANNEL_MAX_PORTS; p++) checked.push({ t: ports[p].t, landing: false });
+  for (let p = 0; p < landings.length && p < CHANNEL_MAX_LANDINGS; p++) checked.push({ t: landings[p].t, landing: true });
 
   const visited = new Uint8Array(ww * wh);
   const queue = new Int32Array(ww * wh);
@@ -217,14 +235,15 @@ function cutsPortChannel(tiles: Tile[][], x: number, y: number, w: number, h: nu
     return false;
   };
 
-  for (let p = 0; p < ports.length && p < CHANNEL_MAX_PORTS; p++) {
-    const pt = ports[p].t;
+  for (const { t: pt, landing } of checked) {
     const ox = pt.multiTileOrigin?.x ?? pt.x;
     const oy = pt.multiTileOrigin?.y ?? pt.y;
     const sz = getMultiTileSize(pt);
     const seeds: Coord[] = [];
     for (let dy = -1; dy <= sz.h; dy++) {
       for (let dx = -1; dx <= sz.w; dx++) {
+        // a landing is reached across an edge, never from a corner
+        if (landing && (dx < 0 || dx >= sz.w) && (dy < 0 || dy >= sz.h)) continue;
         const sx = ox + dx;
         const sy = oy + dy;
         if (sx < wx0 || sx > wx1 || sy < wy0 || sy > wy1) continue;
@@ -286,9 +305,12 @@ export function waterfrontPlacementVeto(
 export interface PaintBeachResult {
   /** Tiles that changed (the engine marks them dirty and charges gold per tile). */
   touched: Coord[];
-  /** Tiles inside the brush left alone because something is built there, they are deep water, or the rules below. */
+  /**
+   * Tiles inside the brush left alone because something is built there, they are deep water, or the rules below. A
+   * tile the rules protect only counts here when the stroke would really have painted it (see `foreign`, `channel`).
+   */
   skipped: number;
-  /** Of `skipped`: tiles another civ owns (never repainted). */
+  /** Of `skipped`: tiles another civ owns that the stroke would have turned to sand (never repainted). */
   foreign?: number;
   /** Of `skipped`: shallow tiles left open because filling them would cut a dock or port off from the sea. */
   channel?: number;
@@ -309,12 +331,69 @@ function touchesLand(tiles: Tile[][], x: number, y: number): boolean {
 }
 
 /**
+ * Builds "would this stroke have turned this tile to sand?", read from the elevations the stroke started with (the
+ * brush judges every tile by the map as it was before the stroke, not by tiles filled a moment ago). It restates the
+ * beach brush's own rules (`beachBrush` in terraformBrushes.ts: shallows with land beside them and enough weight,
+ * land within three tiles of water that is not already bare sand) so a refusal is counted only for tiles the stroke
+ * truly wanted to change; `waterfront.test.ts` pins the two together tile by tile. Only used for counting: what is
+ * protected never depends on it. Take it before the brush runs. Returns a probe that is always false for a stroke off
+ * the map.
+ */
+function beachProbe(tiles: Tile[][], centre: Coord, radius: number, strength: number): (t: Tile) => boolean {
+  const reach = clampBrushRadius(radius) + 0.5;
+  const power = clampBrushStrength(strength);
+  const half = Math.ceil(reach) + 3; // the brush reaches three tiles beyond its own disc
+  const size = half * 2 + 1;
+  const ox = Math.round(centre.x) - half;
+  const oy = Math.round(centre.y) - half;
+  const elev = new Int8Array(size * size).fill(-1);
+  for (let iy = 0; iy < size; iy++) {
+    const row = tiles[oy + iy];
+    if (!row) continue;
+    for (let ix = 0; ix < size; ix++) {
+      const t = row[ox + ix];
+      if (t) elev[iy * size + ix] = t.elevation;
+    }
+  }
+  /** Starting elevation of `(x, y)`, or -1 off the map (and so never water nor land). */
+  const at = (x: number, y: number): number => {
+    const ix = x - ox;
+    const iy = y - oy;
+    return ix < 0 || iy < 0 || ix >= size || iy >= size ? -1 : elev[iy * size + ix];
+  };
+  const waterWithin3 = (x: number, y: number): boolean => {
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        if (Math.hypot(dx, dy) <= 3 && at(x + dx, y + dy) === 0) return true;
+      }
+    }
+    return false;
+  };
+  return (t: Tile): boolean => {
+    const cur = at(t.x, t.y);
+    if (cur < 0 || cur >= 3) return false;
+    if (cur === 0) {
+      if (t.terrain === 'deep_water') return false; // deep water only ever becomes shallows, never sand
+      const weight = Math.max(0.0001, 1 - Math.hypot(t.x - centre.x, t.y - centre.y) / reach);
+      if (weight * power < 0.3) return false;
+      return at(t.x - 1, t.y) >= 1 || at(t.x + 1, t.y) >= 1 || at(t.x, t.y - 1) >= 1 || at(t.x, t.y + 1) >= 1;
+    }
+    if (!waterWithin3(t.x, t.y)) return false;
+    return !(cur === 1 && t.terrain === 'sand' && t.resourceNode === 'none');
+  };
+}
+
+/**
  * One Paint Beach stroke centre: land within three tiles of water becomes sand, and shallows beside the shore fill in.
  * Never touches roads, buildings, wonders or deep water. `maxTiles` is how many tiles the player can still pay for.
  * With `civId` given, tiles another civ owns are left alone (unowned tiles and your own are fair game), and a shallow
  * tile is left open when filling it would cut a dock, port or berth off from open water (the same rule piers and
  * marina berths follow). Tiles filled earlier in the same stroke count, so a long stroke cannot seal a channel
  * one tile at a time.
+ *
+ * `foreign` and `channel` say why a stroke painted nothing, so they count only tiles the stroke would really have
+ * turned to sand: a rival's inland tile, or a shallow tile no land touches, is none of the reason, and does not count
+ * as `skipped` either. The tiles themselves are still never changed.
  */
 export function paintBeach(
   tiles: Tile[][],
@@ -325,16 +404,20 @@ export function paintBeach(
   civId?: number
 ): PaintBeachResult {
   if (!(maxTiles > 0)) return { touched: [], skipped: 0, foreign: 0, channel: 0 };
+  const wouldPaint = beachProbe(tiles, centre, radius, strength);
   let foreign = 0;
   let channel = 0;
+  let idle = 0; // protected tiles the stroke would have left alone anyway
   const protect = (t: Tile): boolean => {
     if (protectFromBeach(t)) return true;
     if (civId !== undefined && typeof t.ownerCivId === 'number' && t.ownerCivId !== civId) {
-      foreign++;
+      if (wouldPaint(t)) foreign++;
+      else idle++;
       return true;
     }
     if (isNavigableWater(t) && touchesLand(tiles, t.x, t.y) && cutsPortChannel(tiles, t.x, t.y, 1, 1)) {
-      channel++;
+      if (wouldPaint(t)) channel++;
+      else idle++;
       return true;
     }
     return false;
@@ -346,7 +429,7 @@ export function paintBeach(
     maxChanged: Number.isFinite(maxTiles) ? Math.floor(maxTiles) : undefined,
   });
   const touched: Coord[] = res.dirty.map((p) => ({ x: p % MAP_SIZE, y: Math.floor(p / MAP_SIZE) }));
-  return { touched, skipped: res.skipped, foreign, channel };
+  return { touched, skipped: Math.max(0, res.skipped - idle), foreign, channel };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -18,6 +18,7 @@ import {
 } from '../sim/waterfront.ts';
 import { waterfrontInspectorHtml } from '../ui/waterfrontInspector.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
+import { applySculptBrush } from '../sim/terraformBrushes.ts';
 import { MAP_SIZE, type Civilization, type Coord, type StructureType, type Tile } from '../types.ts';
 import { OX, OY, build, hasColour, place, resetPatch, resetTile } from './helpers/render3dProbe.ts';
 
@@ -174,12 +175,15 @@ describe('A3.1 beach paint and boardwalk', () => {
     expect(w.tiles[23][30].terrain).toBe('grass');
   });
 
-  /** Land with a one-tile inlet (x = 22, y 24..29) that opens onto the sea (y >= 30); `dock` puts a dock at its head. */
-  function inletWorld(dock: boolean) {
+  /**
+   * Land with a one-tile inlet (x = 22, y 24..29) that opens onto the sea (y >= 30); `port` puts a piece at its head:
+   * `true` is a dock, or name any structure (a ferry terminal, a water taxi landing).
+   */
+  function inletWorld(port: boolean | StructureType) {
     const s = baseWorld();
     region(s.w, s.civ, 10, 10, 40, 44, (x, y) => (y >= 30 || (x === 22 && y >= 24) ? 'water' : 'land'));
-    if (dock) {
-      s.w.tiles[23][22].structure = 'dock';
+    if (port) {
+      s.w.tiles[23][22].structure = port === true ? 'dock' : port;
       s.w.tiles[23][22].buildProgress = 100;
     }
     return s;
@@ -254,6 +258,123 @@ describe('A3.1 beach paint and boardwalk', () => {
     expect(rival.w.tiles[23][28].terrain).toBe('grass');
   });
 
+  it('a stroke on inland land beside a rival\'s shore counts no foreign tile and says there is nothing to paint', () => {
+    const { w, civ } = southShore();
+    const other = civ.id + 1;
+    // the rival owns land eight tiles back from the sea (y = 24), well out of the beach brush's three-tile reach
+    const rivalLand: Tile[] = [];
+    for (let y = 12; y <= 20; y++) {
+      for (let x = 20; x <= 30; x++) {
+        w.tiles[y][x].ownerCivId = other;
+        rivalLand.push(w.tiles[y][x]);
+      }
+    }
+    const before = rivalLand.map(sig);
+    const res = paintBeach(w.tiles, { x: 25, y: 16 }, 3, 1, Number.POSITIVE_INFINITY, civ.id);
+    expect(res.touched).toEqual([]);
+    expect(res.foreign).toBe(0);
+    expect(res.channel).toBe(0);
+    expect(res.skipped).toBe(0);
+    expect(rivalLand.map(sig)).toEqual(before);
+
+    // through the engine the player gets the ordinary "no shore" text, not "another civilization"
+    const rival = southShore();
+    for (let y = 10; y <= 40; y++) for (let x = 10; x <= 40; x++) rival.w.tiles[y][x].ownerCivId = rival.civ.id + 1;
+    rival.w.infiniteMana = false;
+    rival.w.sculptRadius = 3;
+    rival.civ.gold = 50;
+    const r = rival.w.applyToolToTiles('paint_beach', [{ x: 25, y: 16 }]);
+    expect(r.appliedCount).toBe(0);
+    expect(r.reason ?? '').toMatch(/no shore to paint/i);
+    expect(r.reason ?? '').not.toMatch(/another civilization/i);
+    expect(rival.civ.gold).toBe(50);
+  });
+
+  it('foreign and channel refusals count exactly the tiles the plain beach brush would have painted', () => {
+    const { w, civ } = inletWorld(true);
+    const other = civ.id + 1;
+    /** The inlet world again, plus a rival strip over shore, shallows, bare sand, a hill and a sand tile with a resource. */
+    const layout = (): void => {
+      region(w, civ, 10, 10, 40, 44, (x, y) => (y >= 30 || (x === 22 && y >= 24) ? 'water' : 'land'));
+      w.tiles[23][22].structure = 'dock';
+      w.tiles[23][22].buildProgress = 100;
+      for (let y = 14; y <= 33; y++) for (let x = 26; x <= 36; x++) w.tiles[y][x].ownerCivId = other;
+      w.tiles[28][28].terrain = 'sand'; // already bare sand: nothing to paint
+      w.tiles[28][29].terrain = 'sand';
+      w.tiles[28][29].resourceNode = 'stone'; // sand with a node on it is still repainted
+      w.tiles[28][29].resourceAmount = 40;
+      w.tiles[28][30].elevation = 2; // a hill within reach of the sea is levelled to beach
+      w.tiles[28][30].terrain = 'hill';
+    };
+    const centres: Coord[] = [{ x: 30, y: 24 }, { x: 28, y: 28 }, { x: 26, y: 30 }, { x: 22, y: 27 }, { x: 32, y: 22 }, { x: 30, y: 30 }];
+    let sawForeign = 0;
+    let sawChannel = 0;
+    let sawIdleRival = 0;
+    for (const centre of centres) {
+      for (const radius of [3, 5, 8]) {
+        for (const strength of [0.3, 0.6, 1]) {
+          const label = `stroke ${centre.x},${centre.y} r${radius} s${strength}`;
+          layout();
+          const plain = applySculptBrush({ tiles: w.tiles }, 'beach', [centre], { radius, strength });
+          const wouldChange = plain.dirty.map((p) => ({ x: p % MAP_SIZE, y: Math.floor(p / MAP_SIZE) }));
+          const wantForeign = wouldChange.filter((c) => w.tiles[c.y][c.x].ownerCivId === other).length;
+          const wantChannel = wouldChange.filter((c) => c.x === 22 && c.y >= 24 && c.y <= 29).length;
+
+          layout();
+          const rivalTiles: Tile[] = [];
+          for (let y = 14; y <= 33; y++) for (let x = 26; x <= 36; x++) rivalTiles.push(w.tiles[y][x]);
+          const rivalBefore = rivalTiles.map(sig);
+          const res = paintBeach(w.tiles, centre, radius, strength, Number.POSITIVE_INFINITY, civ.id);
+          expect(res.foreign, label).toBe(wantForeign);
+          expect(res.channel, label).toBe(wantChannel);
+          // only tiles the stroke wanted to paint are "skipped" on top of what is built there (the dock)
+          expect(res.skipped, label).toBe(plain.skipped + wantForeign + wantChannel);
+          expect(rivalTiles.map(sig), label).toEqual(rivalBefore);
+          for (let y = 24; y <= 29; y++) expect(isNavigableWater(w.tiles[y][22]), `${label} inlet y=${y}`).toBe(true);
+          sawForeign += wantForeign;
+          sawChannel += wantChannel;
+          const rivalInBrush = rivalTiles.filter((t) => Math.hypot(t.x - centre.x, t.y - centre.y) <= radius + 0.5).length;
+          if (rivalInBrush > wantForeign) sawIdleRival++;
+        }
+      }
+    }
+    // the sweep really covered strokes with painted rival tiles, blocked inlet tiles, and rival tiles left idle
+    expect(sawForeign).toBeGreaterThan(0);
+    expect(sawChannel).toBeGreaterThan(0);
+    expect(sawIdleRival).toBeGreaterThan(0);
+  });
+
+  for (const landing of ['ferry_terminal', 'water_taxi_stop'] as const) {
+    it(`paint_beach leaves the inlet a ${landing} stands on sailable`, () => {
+      // without the landing the one-tile inlet fills in like any other shallows
+      const bare = inletWorld(false);
+      paintBeach(bare.w.tiles, { x: 22, y: 26 }, 5, 1, Number.POSITIVE_INFINITY, bare.civ.id);
+      expect(bare.w.tiles[24][22].terrain).toBe('sand');
+
+      const { w, civ } = inletWorld(landing);
+      const res = paintBeach(w.tiles, { x: 22, y: 26 }, 5, 1, Number.POSITIVE_INFINITY, civ.id);
+      expect(res.touched.length).toBeGreaterThan(0); // the banks around the inlet still become beach
+      expect(res.channel ?? 0).toBeGreaterThan(0);
+      expect(w.tiles[25][21].terrain).toBe('sand');
+      for (let y = 24; y <= 29; y++) expect(isNavigableWater(w.tiles[y][22]), `inlet tile y=${y}`).toBe(true);
+      expect(sailable(w, { x: 22, y: 24 }, { x: 22, y: 34 })).toBe(true);
+      expect(w.tiles[23][22].structure).toBe(landing);
+    });
+  }
+
+  it('a landing is reached across an edge: the one water tile beside it is kept even when a corner tile is open', () => {
+    const { w, civ } = baseWorld();
+    // sea from y = 22 down, plus a two-tile notch (30..31, 21); the terminal at (30, 20) only touches (30, 21)
+    region(w, civ, 10, 10, 40, 40, (x, y) => (y >= 22 || (y === 21 && (x === 30 || x === 31)) ? 'water' : 'land'));
+    w.tiles[20][30].structure = 'ferry_terminal';
+    w.tiles[20][30].buildProgress = 100;
+    const res = paintBeach(w.tiles, { x: 30, y: 21 }, 2, 1, Number.POSITIVE_INFINITY, civ.id);
+    expect(res.channel ?? 0).toBeGreaterThan(0);
+    expect(isNavigableWater(w.tiles[21][30])).toBe(true);
+    expect(sailable(w, { x: 30, y: 21 }, { x: 30, y: 30 })).toBe(true);
+    expect(w.tiles[21][31].terrain).toBe('sand'); // the corner tile is not what the terminal needs, so it is painted
+  });
+
   it('shore_boardwalk needs a land tile within 2 tiles of water and is drag-placeable as a line', () => {
     const { w } = southShore();
     expect(waterfrontPlacementVeto('shore_boardwalk', 20, 23, w.tiles)).toBeNull();
@@ -312,14 +433,14 @@ describe('A3.2 pier, marina berths, club and leisure economy', () => {
   });
 
   /** A dead-end basin around a dock, joined to the open sea by a one-tile channel along y = 20 (land everywhere else). */
-  function channelWorld(widen = false) {
+  function channelWorld(widen = false, port: StructureType = 'dock') {
     const s = baseWorld();
     region(s.w, s.civ, 4, 4, 60, 40, (x, y) => {
       if (x >= 20 && x <= 24 && y >= 19 && y <= 21) return 'water';
       if (x > 24 && (y === 20 || (widen && y === 21))) return 'water';
       return 'land';
     });
-    s.w.tiles[18][22].structure = 'dock';
+    s.w.tiles[18][22].structure = port;
     s.w.tiles[18][22].buildProgress = 100;
     put(s.w, s.civ, 'shore_boardwalk', 30, 19);
     return s;
@@ -343,6 +464,28 @@ describe('A3.2 pier, marina berths, club and leisure economy', () => {
     expect(r.appliedCount).toBe(0);
     expect(w.tiles[20][30].structure).toBe('none');
     expect(civ.gold).toBe(500);
+  });
+
+  for (const landing of ['ferry_terminal', 'water_taxi_stop'] as const) {
+    it(`a pier or berth that would cut the only channel to a ${landing} is refused, and one that leaves a route is allowed`, () => {
+      const { w } = channelWorld(false, landing);
+      expect(waterfrontPlacementVeto('arcade_pier', 30, 20, w.tiles, 2, 1)).toMatch(/shipping channel/i);
+      expect(waterfrontPlacementVeto('marina_berth', 30, 20, w.tiles, 2, 1)).toMatch(/shipping channel/i);
+      const wide = channelWorld(true, landing).w;
+      expect(waterfrontPlacementVeto('arcade_pier', 30, 20, wide.tiles, 2, 1)).toBeNull();
+      expect(waterfrontPlacementVeto('marina_berth', 30, 20, wide.tiles, 2, 1)).toBeNull();
+    });
+  }
+
+  it('a row of landings near the site never hides the dock whose channel it would cut', () => {
+    const { w } = channelWorld();
+    // eight landings on dry ground, nearer the site than the dock is, none touching the water
+    for (let x = 27; x <= 34; x++) {
+      const t = w.tiles[17][x];
+      t.structure = x % 2 === 0 ? 'ferry_terminal' : 'water_taxi_stop';
+      t.buildProgress = 100;
+    }
+    expect(waterfrontPlacementVeto('arcade_pier', 30, 20, w.tiles, 2, 1)).toMatch(/shipping channel/i);
   });
 
   it('a pier or berth that leaves another navigable route is allowed', () => {

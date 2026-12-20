@@ -31,7 +31,7 @@ charges 1 gold per tile that actually changed (it stops when the gold runs out; 
 tiles dirty and recalculates territory afterwards. Refusals in plain words: "Need 1 gold per tile to paint a beach.", "There
 is no shore to paint here: aim the brush where land meets shallow water.", "Buildings, roads and deep water are in the way
 here, and the beach brush leaves them alone."
-It also leaves two things alone (the engine passes the painting civ's id): tiles another civ owns ("This shore belongs to
+It also leaves two things alone (the engine passes the painting civ's id), and counts a refusal only for tiles the stroke would actually have turned to sand (so an inland stroke beside a rival just says there is no shore to paint): tiles another civ owns ("This shore belongs to
 another civilization, so the beach brush leaves it alone.") and shallow tiles whose filling would cut a dock, port or berth
 off from open water, using the same flood-fill rule piers and berths follow ("Filling this water would cut a dock or port
 off from the sea, so the beach brush leaves it open."). Tiles you own or nobody owns are painted as before, including the
@@ -59,7 +59,8 @@ On top of that `waterfrontPlacementVeto` gives plain refusals (no trailing full 
 
 A pier or berth may never close a port's way out to sea. `cutsPortChannel` is a bounded local flood fill, not a map scan:
 a window of 18 tiles around the site is searched for ports (dock, cargo seaport, cargo quay, cruise terminal, cruise pier;
-the nearest 6 are checked). For each, the navigable water reachable from its waterline (4-connected, like the ship
+the nearest 6 are checked; ferry terminals and water taxi landings are checked too, the nearest 3 of them as a separate allowance, and a
+landing only counts as open if water that shares an edge with it stays connected to the sea). For each, the navigable water reachable from its waterline (4-connected, like the ship
 pathfinder) is flooded once as it is and once with the new footprint closed. "Open" means the flood reaches the window
 edge or fills 900 tiles. A port that was open and is closed afterwards counts as cut; a landlocked pond is ignored; a route
 that stays open another way is allowed. Limit: judged by the window only, so it can miss a cut more than about 18 tiles
