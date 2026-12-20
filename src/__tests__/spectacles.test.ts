@@ -19,6 +19,7 @@ import {
   SPECTACLE_COST,
   buildRegattaCourse,
   findDroneShowAnchor,
+  droneShowStaysDark,
   isNight,
   regattaWinnerIndex,
   spectacleAvailability,
@@ -454,6 +455,28 @@ describe('triggering spectacles', () => {
       expect(night.event.kind).toBe('drone_show');
       expect(night.event.venue).toBe('town_hall');
     }
+  });
+
+  it('drone show booked just before dawn is refused: it would go live in daylight where no drones are drawn', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    const before = civ.gold;
+    // 0.10 still counts as night, but the live phase would run past the hour where the renderer stops drawing drones.
+    world.dayTime = 0.1;
+    expect(isNight(world)).toBe(true);
+    expect(droneShowStaysDark(world)).toBe(false);
+    const res = triggerSpectacle(world, civId, 'drone_show', 66, 59);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toMatch(/dawn/);
+    expect(civ.gold).toBe(before);
+    // Early in the night the whole show stays dark.
+    world.dayTime = 0.85;
+    expect(droneShowStaysDark(world)).toBe(true);
+    // With the day clock stopped at night, the hour never moves on, so a late booking is fine.
+    world.dayTime = 0.1;
+    world.autoCycleDay = false;
+    expect(droneShowStaysDark(world)).toBe(true);
   });
 
   it('drone show with no landmark is refused with a plain reason and no gold spent', () => {

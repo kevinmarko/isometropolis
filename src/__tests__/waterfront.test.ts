@@ -224,6 +224,15 @@ describe('A3.1 beach paint and boardwalk', () => {
     expect(w.tiles[23][22].structure).toBe('dock');
   });
 
+  it('paint_beach leaves the water a marina berth moors in open, so its boats can still reach the sea', () => {
+    const { w, civ } = inletWorld(false);
+    put(w, civ, 'marina_berth', 21, 23); // at the head of the one-tile inlet
+    const res = paintBeach(w.tiles, { x: 22, y: 26 }, 5, 1, Number.POSITIVE_INFINITY, civ.id);
+    expect(res.channel ?? 0).toBeGreaterThan(0);
+    for (let y = 24; y <= 29; y++) expect(isNavigableWater(w.tiles[y][22]), `inlet tile y=${y}`).toBe(true);
+    expect(sailable(w, { x: 22, y: 24 }, { x: 22, y: 34 })).toBe(true);
+  });
+
   it('paint_beach never repaints a shore another civ owns, and says why', () => {
     const { w, civ } = southShore();
     const other = civ.id + 1;
@@ -694,6 +703,18 @@ describe('A3.2 pier, marina berths, club and leisure economy', () => {
     refreshCivWaterfront(w, civ);
     expect(collectWaterfrontComplexes(w.tiles, civ.id)[0].sandTiles).toBe(2);
     expect(civ.waterfront!.arcadeIncome).toBeCloseTo(1.5 * (2 / 12), 6);
+  });
+
+  it('unowned sand beside the waterfront counts, so beach painted past the border still pays', () => {
+    const { w, civ } = pierWithSand(6);
+    refreshCivWaterfront(w, civ);
+    expect(collectWaterfrontComplexes(w.tiles, civ.id)[0].sandTiles).toBe(6);
+    // Paint Beach paints (and charges for) shore nobody owns; those tiles must count toward the pier.
+    for (let y = 19; y <= 22; y++) w.tiles[y][15].ownerCivId = null;
+    w.markTileDirty(15, 19);
+    refreshCivWaterfront(w, civ);
+    expect(collectWaterfrontComplexes(w.tiles, civ.id)[0].sandTiles).toBe(6);
+    expect(civ.waterfront!.arcadeIncome).toBeCloseTo(1.5 * (6 / 12), 6);
   });
 
   it('two waterfronts within reach of the same sand do not both count it', () => {

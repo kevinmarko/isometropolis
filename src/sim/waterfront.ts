@@ -8,8 +8,8 @@
  * A *waterfront* is every piece of one civ that links to the next within `WATERFRONT_LINK_GAP = 2` tiles (touching,
  * or one tile between), the same rule the modular seaport uses (`sim/seaport.ts`).
  *   - Leisure score: sand, boardwalks, operating piers, berths and clubs (`waterfrontLeisureScore`).
- *   - Arcade income per tick: `1.5 * piers * min(1, sandTiles / 12)` gold, where sand is the civ's own beach within
- *     `BEACH_REACH` tiles of the waterfront. Piers need power and a boardwalk or road at their foot.
+ *   - Arcade income per tick: `1.5 * piers * min(1, sandTiles / 12)` gold, where sand is beach within `BEACH_REACH` tiles
+ *     of the waterfront that the civ owns or nobody owns (the same tiles Paint Beach will paint). Piers need power and a boardwalk or road at their foot.
  *   - Berths count only when an operating yacht club stands within the link gap; those are the boats' moorings
  *     (`listBerthTiles`, used for the regatta start line).
  *   - Wellbeing: `min(6, leisureScore / 10)`, added to the Entertainment need in happiness.ts. It is separate from
@@ -53,7 +53,7 @@ const PIER_WATER_REASON = 'Build piers so at least one end reaches out over the 
 const PIER_LINK_REASON = 'Link the pier to a boardwalk or road on the shore';
 const BERTH_WATER_REASON = 'Moor berths so at least one end is over the water';
 const BERTH_SHORE_REASON = 'Berths need to touch the shore, a boardwalk or a yacht club';
-export const CHANNEL_REASON = 'This would block the shipping channel to a port';
+export const CHANNEL_REASON = 'This would block the shipping channel to a port or marina berth';
 
 /** Pieces that need power to run (the arcade lights and the clubhouse); boardwalks and berths do not. */
 const NEEDS_POWER: ReadonlySet<StructureType> = new Set<StructureType>(['arcade_pier', 'yacht_club']);
@@ -88,6 +88,13 @@ const PORT_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
  * at a time, so a canal lined with landings cannot crowd a seaport out of the check.
  */
 const LANDING_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>(['ferry_terminal', 'water_taxi_stop']);
+
+/**
+ * Marina Berths: leisure boats moor at the water beside them (across an edge, like a landing), and the regatta starts
+ * from them, so a pier, another berth or the beach brush must not seal one off either. Checked on their own, a few at
+ * a time, so a long row of berths cannot crowd the ports and landings out of the check.
+ */
+const BERTH_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>(['marina_berth']);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Small tile helpers
@@ -152,7 +159,7 @@ function waterWithin(tiles: Tile[][], x: number, y: number, r: number): boolean 
 /**
  * Would filling `(x, y, w, h)` cut a port off from open water? A bounded local flood fill: around the site a window of
  * `CHANNEL_WINDOW` tiles is searched for ports (`PORT_STRUCTURES`, plus the ferry terminals and water taxi landings in
- * `LANDING_STRUCTURES`); for each (the nearest few of each kind) the navigable water reachable from its waterline is
+ * `LANDING_STRUCTURES` and the marina berths in `BERTH_STRUCTURES`); for each (the nearest few of each kind) the navigable water reachable from its waterline is
  * flooded, once as it is and once with the site closed. "Open" means the flood reaches the window's edge (or fills
  * `CHANNEL_FILL_CAP` tiles, a big enough sea not to matter). A port that was open and now is not has lost its channel.
  * Never scans the whole map.
@@ -162,6 +169,8 @@ const CHANNEL_FILL_CAP = 900;
 const CHANNEL_MAX_PORTS = 6;
 /** Of the nearest ferry terminals and water taxi landings, how many are checked (on top of `CHANNEL_MAX_PORTS`). */
 const CHANNEL_MAX_LANDINGS = 3;
+/** Of the nearest marina berths, how many are checked (on top of the ports and landings). */
+const CHANNEL_MAX_BERTHS = 3;
 
 function cutsPortChannel(tiles: Tile[][], x: number, y: number, w: number, h: number): boolean {
   const blocked = new Set<number>();
@@ -183,6 +192,7 @@ function cutsPortChannel(tiles: Tile[][], x: number, y: number, w: number, h: nu
   const cy = y + (h - 1) / 2;
   const ports: Array<{ t: Tile; d: number }> = [];
   const landings: Array<{ t: Tile; d: number }> = [];
+  const berths: Array<{ t: Tile; d: number }> = [];
   for (let yy = wy0; yy <= wy1; yy++) {
     const row = tiles[yy];
     if (!row) continue;
@@ -191,14 +201,17 @@ function cutsPortChannel(tiles: Tile[][], x: number, y: number, w: number, h: nu
       if (!t || t.structure === 'none' || !isMultiTilePrimary(t)) continue;
       if (PORT_STRUCTURES.has(t.structure)) ports.push({ t, d: Math.hypot(xx - cx, yy - cy) });
       else if (LANDING_STRUCTURES.has(t.structure)) landings.push({ t, d: Math.hypot(xx - cx, yy - cy) });
+      else if (BERTH_STRUCTURES.has(t.structure)) berths.push({ t, d: Math.hypot(xx - cx, yy - cy) });
     }
   }
-  if (ports.length === 0 && landings.length === 0) return false;
+  if (ports.length === 0 && landings.length === 0 && berths.length === 0) return false;
   ports.sort((a, b) => a.d - b.d);
   landings.sort((a, b) => a.d - b.d);
+  berths.sort((a, b) => a.d - b.d);
   const checked: Array<{ t: Tile; landing: boolean }> = [];
   for (let p = 0; p < ports.length && p < CHANNEL_MAX_PORTS; p++) checked.push({ t: ports[p].t, landing: false });
   for (let p = 0; p < landings.length && p < CHANNEL_MAX_LANDINGS; p++) checked.push({ t: landings[p].t, landing: true });
+  for (let p = 0; p < berths.length && p < CHANNEL_MAX_BERTHS; p++) checked.push({ t: berths[p].t, landing: true });
 
   const visited = new Uint8Array(ww * wh);
   const queue = new Int32Array(ww * wh);
@@ -312,7 +325,7 @@ export interface PaintBeachResult {
   skipped: number;
   /** Of `skipped`: tiles another civ owns that the stroke would have turned to sand (never repainted). */
   foreign?: number;
-  /** Of `skipped`: shallow tiles left open because filling them would cut a dock or port off from the sea. */
+  /** Of `skipped`: shallow tiles left open because filling them would cut a dock, port or marina berth off from the sea. */
   channel?: number;
 }
 
@@ -525,8 +538,10 @@ function pierFootRests(tiles: Tile[][], l: Lot): boolean {
 }
 
 /**
- * Sand this waterfront could claim: the civ's own bare sand (or sand under a Shore Boardwalk) within `BEACH_REACH` of a
- * piece, keyed by packed tile index with the distance to the nearest piece. Sand covered by anything else is left out:
+ * Sand this waterfront could claim: bare sand (or sand under a Shore Boardwalk) within `BEACH_REACH` of a piece that the
+ * civ owns or that nobody owns, keyed by packed tile index with the distance to the nearest piece. Unowned sand counts
+ * because Paint Beach paints (and charges for) unowned shore: the inspector tells the player to paint more beach, so
+ * every tile the brush will sell has to count. A rival's sand never does. Sand covered by anything else is left out:
  * a `beach_boardwalk` park already earns `beachWellbeing`, so counting it here too would pay twice.
  */
 function beachCandidates(tiles: Tile[][], lots: readonly Lot[], civId: number): Map<number, number> {
@@ -537,7 +552,8 @@ function beachCandidates(tiles: Tile[][], lots: readonly Lot[], civId: number): 
       if (!row) continue;
       for (let x = l.x0 - BEACH_REACH; x <= l.x1 + BEACH_REACH; x++) {
         const t = row[x];
-        if (!t || t.terrain !== 'sand' || t.elevation < 1 || t.ownerCivId !== civId) continue;
+        if (!t || t.terrain !== 'sand' || t.elevation < 1) continue;
+        if (typeof t.ownerCivId === 'number' && t.ownerCivId !== civId) continue;
         if (t.structure !== 'none' && t.structure !== 'shore_boardwalk') continue;
         const d = Math.max(0, l.x0 - x, x - l.x1, l.y0 - y, y - l.y1);
         const key = y * MAP_SIZE + x;

@@ -17,7 +17,7 @@ import {
   type ReserveComplex,
 } from '../sim/natureReserve.ts';
 import { computeHappiness, invalidateHappinessCache } from '../sim/happiness.ts';
-import { evaluateCivTourism } from '../sim/tourism.ts';
+import { NATURE_SPEND_WEIGHT, evaluateCivTourism } from '../sim/tourism.ts';
 import { reserveInspectorHtml, reserveNextSteps } from '../ui/reserveInspector.ts';
 import type { StructureType, Tile } from '../types.ts';
 
@@ -616,6 +616,30 @@ describe('effects', () => {
     expect(civ.natureReserve!.arrivalWeight).toBe(55);
     expect(civ.natureReserve!.wellbeing).toBe(4);
     expect(tourismOf(w)).toBeGreaterThan(before);
+  });
+
+  it('nature visitors get their own gateway line and spend weight instead of diluting the other gateways', () => {
+    const w = makeWorld();
+    const civ = w.getChosenCiv()!;
+    tierTwo(w);
+    refreshCivNatureReserve(w, civ);
+    const owned: Tile[] = [];
+    for (const row of w.tiles) for (const t of row) if (t.ownerCivId === civ.id) owned.push(t);
+    const report = evaluateCivTourism(w, civ, {
+      ownedTiles: owned,
+      borderConnections: [],
+      transitLines: w.transitLines,
+      ferryLinesCount: 0,
+      avgCrime: 5,
+    });
+    const gw = report.arrivalsByGateway;
+    expect(gw.nature ?? 0).toBeGreaterThan(0);
+    // the breakdown adds up to the total again
+    const sum = gw.ferry + gw.grandCentral + gw.highway + gw.airdock + (gw.airport ?? 0) + (gw.cruise ?? 0) + (gw.nature ?? 0);
+    expect(sum).toBe(report.visitorsTotal);
+    // this test city has no other gateway, so the average spend is the nature visitors' own, not the 1.0 floor
+    expect(sum).toBe(gw.nature);
+    expect(report.economy!.spendQualityMult).toBeCloseTo(NATURE_SPEND_WEIGHT, 2);
   });
 
   it('wellbeing raises civ happiness by a bounded amount (<= +6)', () => {

@@ -9997,7 +9997,7 @@ export class WorldState implements WorldContext {
         sound: 'click',
         reason:
           channel > 0
-            ? 'Filling this water would cut a dock or port off from the sea, so the beach brush leaves it open.'
+            ? 'Filling this water would cut a dock, port or marina berth off from the sea, so the beach brush leaves it open.'
             : foreign > 0
               ? 'This shore belongs to another civilization, so the beach brush leaves it alone.'
               : skipped > 0
