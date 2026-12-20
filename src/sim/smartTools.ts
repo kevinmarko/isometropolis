@@ -77,7 +77,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'zones-architect-plop',
-        summary: '🏗️ Architect Direct Plop (33)',
+        summary: '🏗️ Architect Direct Plop (34)',
         tools: [
           'civ_house',
           'civ_townhouse',
@@ -99,6 +99,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_office',
           'civ_farm',
           'civ_industry',
+          'civ_coal_mine',
           'civ_workshop',
           'civ_food_plant',
           'civ_brewery',
@@ -468,6 +469,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_apartment: 'apartment',
   civ_farm: 'farm',
   civ_industry: 'lumber_camp',
+  civ_coal_mine: 'coal_mine',
   civ_workshop: 'workshop',
   civ_warehouse: 'warehouse',
   civ_factory: 'factory',
@@ -848,6 +850,13 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
 
   // 9. Natural resource / fertile / unroaded wild land fallbacks
   if (tile.structure === 'none') {
+    if (tile.resourceNode === 'coal') {
+      return {
+        tool: 'civ_coal_mine',
+        label: '⚫ Build Coal Mine',
+        reason: 'Coal seam — place a Coal Mine to dig coal you can sell for gold.',
+      };
+    }
     if (tile.resourceNode === 'gold_ore' || tile.resourceNode === 'stone') {
       return {
         tool: 'civ_industry',
@@ -914,6 +923,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_gondola_station: 'gondola valley summit station terminal cable car aerial',
   civ_funicular_station: 'funicular incline station valley summit mountain',
   civ_bike_share: 'bike share dock micro-mobility bicycles scooters station',
+  civ_coal_mine: 'coal seam mine fuel digging ore quarry gold sell',
   civ_transit_portal: 'subway rail ramp portal transition',
   civ_transit: 'bus streetcar tram depot garage',
   civ_bus_stop: 'bus shelter curbside transit stop',

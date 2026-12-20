@@ -639,6 +639,46 @@ function moveUnit(
   return false;
 }
 
+/**
+ * Whether an idle villager of `civ` walks to this tile to work: a finished work building of a civ it is not at war
+ * with, or bare ground with a berry, timber, stone or gold-ore node left in it. Coal never counts: a seam is dug only
+ * by a Coal Mine, and villagers cannot carry coal. That also covers the seam under a standing Coal Mine.
+ */
+export function isVillagerWorkSite(ctx: WorldContext, civ: Civilization, t: Tile, needFood: boolean): boolean {
+  return (
+    (t.ownerCivId !== null &&
+      areCivsNonHostile(ctx, civ.id, t.ownerCivId) &&
+      t.buildProgress >= 100 &&
+      ((needFood && t.structure === 'farm') ||
+        t.structure === 'farm' ||
+        t.structure === 'lumber_camp' ||
+        t.structure === 'mine' ||
+        t.structure === 'workshop' ||
+        t.structure === 'factory' ||
+        t.structure === 'office_tower' ||
+        t.structure === 'market' ||
+        t.structure === 'emporium' ||
+        t.structure === 'food_plant' ||
+        t.structure === 'brewery' ||
+        t.structure === 'furniture_mill' ||
+        t.structure === 'textile_plant' ||
+        t.structure === 'electronics_plant' ||
+        t.structure === 'logistics_hub' ||
+        t.structure === 'pharma_lab' ||
+        t.structure === 'auto_plant' ||
+        t.structure === 'department_store' ||
+        t.structure === 'boutique_arcade' ||
+        t.structure === 'business_park' ||
+        t.structure === 'showroom' ||
+        t.structure === 'data_center' ||
+        t.structure === 'grocer' ||
+        t.structure === 'bistro' ||
+        t.structure === 'taproom' ||
+        t.structure === 'cocktail_bar')) ||
+    (t.elevation > 0 && t.resourceNode !== 'none' && t.resourceNode !== 'coal' && t.resourceAmount > 0)
+  );
+}
+
 function findNearestTile(
   tiles: Tile[][],
   ox: number,
@@ -2812,42 +2852,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           (o) => o.isAlive && o.id !== civ.id && areCivsNonHostile(ctx, civ.id, o.id)
         );
         const searchR = hasNonHostilePartner ? 26 : 18;
-        const target = findNearestTile(
-          ctx.tiles,
-          originX,
-          originY,
-          searchR,
-          (t) =>
-            (t.ownerCivId !== null &&
-              areCivsNonHostile(ctx, civ.id, t.ownerCivId) &&
-              t.buildProgress >= 100 &&
-              ((needFood && t.structure === 'farm') ||
-                t.structure === 'farm' ||
-                t.structure === 'lumber_camp' ||
-                t.structure === 'mine' ||
-                t.structure === 'workshop' ||
-                t.structure === 'factory' ||
-                t.structure === 'office_tower' ||
-                t.structure === 'market' ||
-                t.structure === 'emporium' ||
-                t.structure === 'food_plant' ||
-                t.structure === 'brewery' ||
-                t.structure === 'furniture_mill' ||
-                t.structure === 'textile_plant' ||
-                t.structure === 'electronics_plant' ||
-                t.structure === 'logistics_hub' ||
-                t.structure === 'pharma_lab' ||
-                t.structure === 'auto_plant' ||
-                t.structure === 'department_store' ||
-                t.structure === 'boutique_arcade' ||
-                t.structure === 'business_park' ||
-                t.structure === 'showroom' ||
-                t.structure === 'data_center' ||
-                t.structure === 'grocer' ||
-                t.structure === 'bistro' ||
-                t.structure === 'taproom' ||
-                t.structure === 'cocktail_bar')) ||
-            (t.elevation > 0 && t.resourceNode !== 'none' && t.resourceAmount > 0)
+        const target = findNearestTile(ctx.tiles, originX, originY, searchR, (t) =>
+          isVillagerWorkSite(ctx, civ, t, needFood)
         );
         if (target) {
           u.tx = target.x + 0.5;

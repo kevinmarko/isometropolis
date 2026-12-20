@@ -364,6 +364,9 @@ export type StructureType =
   | 'marina_berth'
   | 'yacht_club'
   // [/feat-living-waterfronts]
+  // [feat-resource-deposits] (appended; never reorder PACKED_STRUCTURES)
+  | 'coal_mine'
+  // [/feat-resource-deposits]
   ;
 
 export type ToolId =
@@ -608,8 +611,11 @@ export type ToolId =
   | 'civ_arcade_pier'
   | 'civ_marina_berth'
   | 'civ_yacht_club'
-  | 'paint_beach';
+  | 'paint_beach'
   // [/feat-living-waterfronts]
+  // [feat-resource-deposits]
+  | 'civ_coal_mine';
+  // [/feat-resource-deposits]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {

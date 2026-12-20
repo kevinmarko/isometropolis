@@ -124,6 +124,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/terraformBrushes.test.ts', // ~10 s
   'src/__tests__/coalGeneration.test.ts', // ~11 s: builds every map preset twice, plus three whole worlds
   'src/__tests__/mineDeposits.test.ts', // ~10 s: builds every map preset once, plus a 20-tick world run
+  'src/__tests__/coalMine.test.ts', // ~17 s: 27 small worlds, a few macro ticks each
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

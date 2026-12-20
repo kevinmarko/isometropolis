@@ -105,6 +105,7 @@ import {
   searchTools,
 } from '../sim/smartTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
+import { isCoalMineToolVisible } from '../sim/mineSites.ts';
 import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
@@ -1533,7 +1534,7 @@ export class HudView {
       : '';
     const metricsKey =
       `${state.totalTicks}:${state.renderDirtyVersion}:${chosen.id}:${chosen.era}:${chosen.population}:${chosen.housingCap}:` +
-      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:` +
+      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${isCoalMineToolVisible(chosen) ? 1 : 0}:` +
       `${state.infiniteMana ? 1 : 0}:${state.autoCycleDay ? 1 : 0}:${state.activeZoneDensity}:${state.activeRoadStyle}:` +
       `${chosen.deityAspect ?? ''}:${chosen.deityPerkTier ?? 0}:${chosen.festivalTimer ?? 0}:${rush.id}:${state.season}:${state.worldName}:${state.victory?.type ?? ''}:` +
       `${chosen.doctrine}:${chosen.militaryStance ?? ''}:${relicBits}:${state.invasions.length}:${activeInvId}:${activeInvUnits}:` +
@@ -1630,6 +1631,10 @@ export class HudView {
       btn.dataset.eraLocked = String(!status.unlocked);
       btn.title = `${TOOL_DEFS[tid].description} — ${status.reason}`;
     }
+
+    // A city from before coal existed has no seams to dig and no coal to sell: its toolbar has no Coal Mine button.
+    const coalMineBtn = this.getBuildToolbarBtn('civ_coal_mine');
+    if (coalMineBtn) coalMineBtn.hidden = !isCoalMineToolVisible(chosen);
 
     // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
     const maritimeBtns: ToolId[] = ['civ_rail', 'civ_el_rail', 'civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport'];

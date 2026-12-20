@@ -30,6 +30,8 @@ import {
   type ServiceKind,
 } from './serviceCapacity.ts';
 import {
+  COAL_MINE_DRAIN_PER_TICK,
+  COAL_MINE_YIELD_PER_TICK,
   ERA_DEFS,
   MAX_ERA,
   STRUCTURE_DEFS,
@@ -3342,6 +3344,13 @@ export interface CivStructureCounts {
   farmLevels: number;
   mills: number;
   mines: number;
+  /** Finished Coal Mines (not counted in `mines`: they dig coal, not stone). */
+  coalMines: number;
+  /**
+   * The seam tiles of the Coal Mines that are finished and still have coal under them, so the economy reads the
+   * seams without another map scan. Live tile objects: only the real income step may change them.
+   */
+  coalSeams: Tile[];
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3499,6 +3508,8 @@ export function createEmptyCounts(): CivStructureCounts {
     farmLevels: 0,
     mills: 0,
     mines: 0,
+    coalMines: 0,
+    coalSeams: [],
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -3743,6 +3754,12 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   } else if (t.structure === 'mine') {
     c.mines += yieldWt;
     if (spec === 'mining') c.miningStoneBonus += 0.75 * yieldWt;
+  } else if (t.structure === 'coal_mine') {
+    // The preview censuses also pass half-built structures; only a finished mine digs, so the rate shown is the rate paid.
+    if (t.buildProgress >= 100) {
+      c.coalMines++;
+      if (t.resourceNode === 'coal' && t.resourceAmount > 0) c.coalSeams.push(t);
+    }
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
     if (spec === 'forestry') c.forestryWoodBonus += 0.7 * yieldWt;
@@ -4143,6 +4160,8 @@ function computeRawYields(
   netFood: number;
   wood: number;
   stone: number;
+  /** Tons of coal the Coal Mines dig this tick. A read only: the income step does the digging. */
+  coal: number;
   gold: number;
   tourismGrossGold: number;
   tourismUpkeepGold: number;
@@ -4519,12 +4538,24 @@ function computeRawYields(
     deityMods.faithRateMult *
     factionMods.faithMult *
     charterMods.faithMult;
+  // Coal Mines: a flat load from each seam that still has coal (no staffing or power factor), never more than the seam
+  // holds. A city from before coal existed has no stockpile to add it to, so it digs nothing.
+  let coal = 0;
+  if (civ.coal !== undefined) {
+    for (let i = 0; i < stat.coalSeams.length; i++) {
+      const seam = stat.coalSeams[i];
+      if (seam.resourceNode === 'coal' && seam.resourceAmount > 0) {
+        coal += Math.min(COAL_MINE_YIELD_PER_TICK, seam.resourceAmount);
+      }
+    }
+  }
   return {
     food,
     foodConsumed,
     netFood,
     wood,
     stone,
+    coal,
     gold,
     tourismGrossGold,
     tourismUpkeepGold,
@@ -4679,6 +4710,8 @@ export interface EconomyBreakdown {
   netFoodPerTick: number;
   woodPerTick: number;
   stonePerTick: number;
+  /** Tons of coal the Coal Mines dig each tick (0 for a city with no coal stock). */
+  coalPerTick: number;
   goldPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
@@ -4753,6 +4786,7 @@ export function computeEconomyBreakdown(
     netFoodPerTick: round1(raw.netFood),
     woodPerTick: round1(raw.wood),
     stonePerTick: round1(raw.stone),
+    coalPerTick: round1(raw.coal),
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -4790,6 +4824,7 @@ export function computeEconomyBreakdown(
         Math.round(
           stat.mills +
             stat.mines +
+            stat.coalMines +
             stat.workshops +
             stat.warehouses +
             stat.factories +
@@ -7944,6 +7979,35 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     civ.food = Math.max(stat.farms > 0 ? 8 : 0, civ.food + yields.netFood);
     civ.wood += yields.wood;
     civ.stone += yields.stone;
+    // Coal Mines: dig what each seam gives and take the same tons out of it. This is the only place the seams change
+    // (the HUD rate preview and every other pass only read them), and it runs once per macro tick. The seam is read
+    // again here, so one that was built over or terraformed since the census digs nothing and credits nothing.
+    if (civ.coal !== undefined && stat.coalSeams.length > 0) {
+      let dug = 0;
+      for (let i = 0; i < stat.coalSeams.length; i++) {
+        const seam = stat.coalSeams[i];
+        if (
+          seam.ownerCivId !== civ.id ||
+          seam.structure !== 'coal_mine' ||
+          seam.buildProgress < 100 ||
+          seam.resourceNode !== 'coal' ||
+          seam.resourceAmount <= 0
+        ) {
+          continue;
+        }
+        const take = Math.min(COAL_MINE_DRAIN_PER_TICK, seam.resourceAmount);
+        dug += take;
+        if (take >= seam.resourceAmount) {
+          // Dug out. The mine stays and idles. Only now does the map redraw: a tick's worth of coal changes nothing visible.
+          seam.resourceAmount = 0;
+          seam.resourceNode = 'none';
+          ctx.markTileDirty?.(seam.x, seam.y, false);
+        } else {
+          seam.resourceAmount -= take;
+        }
+      }
+      civ.coal += dug;
+    }
     civ.gold += yields.gold;
     civ.knowledge += yields.lore;
 

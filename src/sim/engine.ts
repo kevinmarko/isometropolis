@@ -425,7 +425,12 @@ import {
   stampHsrDeckTile,
 } from './hsrPlacement.ts';
 import { canPaintBikeLane } from './microMobility.ts';
-import { COAL_SEAM_PROTECTED_MESSAGE, hasStoneDeposit, isCoalSeam } from './mineSites.ts';
+import {
+  COAL_MINE_NEEDS_SEAM_MESSAGE,
+  COAL_SEAM_PROTECTED_MESSAGE,
+  hasStoneDeposit,
+  isCoalSeam,
+} from './mineSites.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import { CASINO_THEMES } from './nightlife.ts';
 import {
@@ -790,6 +795,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'arcade_pier',
   'marina_berth',
   'yacht_club',
+  // [feat-resource-deposits] (appended; never reorder)
+  'coal_mine',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -5685,16 +5692,18 @@ export class WorldState implements WorldContext {
   }
 
   /**
-   * Why the Mill / Mine decree refuses `coords`: it never builds over a coal seam (that would erase it), alone or
-   * inside a dragged lot. Null for any other tool or when no tile of the drag holds a seam.
+   * Why a coal decree refuses `coords`. The Mill / Mine decree never builds over a coal seam (that would erase it),
+   * alone or inside a dragged lot. The Coal Mine decree builds on nothing else, so it is refused when no tile of the
+   * drag holds a seam. Null for any other tool, or when the drag has what the tool needs.
    */
   private coalSeamRefusal(tool: ToolId, coords: Coord[]): string | null {
-    if (tool !== 'civ_industry') return null;
-    for (const c of coords) {
+    if (tool !== 'civ_industry' && tool !== 'civ_coal_mine') return null;
+    const anySeam = coords.some((c) => {
       const t = this.tiles[c.y]?.[c.x];
-      if (t && isCoalSeam(t)) return COAL_SEAM_PROTECTED_MESSAGE;
-    }
-    return null;
+      return Boolean(t && isCoalSeam(t));
+    });
+    if (tool === 'civ_coal_mine') return anySeam ? null : COAL_MINE_NEEDS_SEAM_MESSAGE;
+    return anySeam ? COAL_SEAM_PROTECTED_MESSAGE : null;
   }
 
   private resolveDecreeStructure(tool: ToolId, t: Tile): StructureType {
@@ -5765,6 +5774,8 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_grand_central') return 'grand_central';
     if (tool === 'civ_exchange') return 'stock_exchange';
     if (tool === 'civ_spaceport') return 'spaceport';
+    // The seam itself is checked in canPlaceDecreeAt, so the era gate and refusal text still name the Coal Mine.
+    if (tool === 'civ_coal_mine') return 'coal_mine';
     if (tool === 'civ_industry') {
       // A mine needs a real stone or gold-ore deposit (a bare hill gets a lumber mill), and a coal seam is kept for the
       // Coal Mine: 'none' builds nothing, and the caller says why (coalSeamRefusal).
@@ -7264,6 +7275,7 @@ export class WorldState implements WorldContext {
 
   private canPlaceDecreeAt(t: Tile, st: StructureType): boolean {
     if (st === 'none' || t.terrain === 'lava') return false;
+    if (st === 'coal_mine' && !isCoalSeam(t)) return false; // a Coal Mine stands on a seam and on nothing else
     if (this.viaductInTheWay(t, st)) return false;
     const chosen = this.getChosenCiv();
     // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges!
@@ -11396,8 +11408,12 @@ export class WorldState implements WorldContext {
           t.elevatedDeck = undefined;
           t.viaductHalt = undefined;
         }
-        t.resourceNode = 'none';
-        t.resourceAmount = 0;
+        // A Coal Mine keeps the seam it stands on: the economy step digs it down, and demolishing the mine leaves
+        // what is left. Every other building covers its deposit.
+        if (st !== 'coal_mine') {
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
+        }
         t.buildingRot = isRotatableBuildingTool(tool)
           ? this.activeDecreeRotationManual
             ? this.activeDecreeRotation

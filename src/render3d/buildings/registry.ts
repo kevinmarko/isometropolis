@@ -708,6 +708,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   farm: 'building',
   lumber_camp: 'building',
   mine: 'building',
+  coal_mine: 'building', // reuses the mine's look (buildMine); Phase 2 adds a colliery
   workshop: 'building',
   warehouse: 'building',
   factory: 'building',

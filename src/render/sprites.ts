@@ -989,6 +989,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_rail_tunnel' || tool === 'civ_hsr') return 'rail_track';
   if (tool === 'civ_exchange') return 'stock_exchange';
   if (tool === 'civ_spaceport') return 'spaceport';
+  if (tool === 'civ_coal_mine') return 'coal_mine';
   if (tool === 'civ_industry') {
     // Same rule as WorldState.resolveDecreeStructure: a mine needs a stone or gold-ore deposit, a coal seam is refused.
     if (isCoalSeam(t)) return 'none';
