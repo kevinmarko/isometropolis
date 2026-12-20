@@ -12,6 +12,7 @@ import {
   isProtectedSkyscraper,
 } from '../sim/civAi.ts';
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
+import { formatChipRate, formatPopGrowth } from './rateText.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
 import { getLatestCitySystemsReport, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
@@ -145,7 +146,15 @@ import { stackInspectorCards } from './inspectorCards.ts';
 // [/feat-aviation]
 // [review-fix] one-line incident / airport notes for the dock's Living Inspector and the floating Inspect card
 import { inspectNotes, type InspectNote } from './inspectNotes.ts';
+import { parseSmartToolClick } from './smartToolClick.ts';
+import { inspectActionsFor, renderInspectActionsHtml } from './inspectActions.ts';
+import { buildProblemGroups, createRuinLotCache, weakestServiceGap, type ProblemGroups } from './problemsModel.ts';
+import { renderLayerFixHtml } from './problemsView.ts';
+import { getServiceOverlayKind } from '../render/serviceOverlay.ts';
+import { ProblemsPanel } from './problemsPanel.ts';
 import './reviewFixes.css';
+import './panel.css';
+import { OVERLAY_COPY, showsTrafficTools } from './overlayGroups.ts';
 import { terrainEffectsText } from './terrainCombatTips.ts';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
@@ -357,6 +366,14 @@ export class HudView {
   private progCityAppeal = document.getElementById('prog-city-appeal') as HTMLProgressElement;
   private growthBalanceStrip = document.getElementById('growth-balance-strip')!;
   private growthBuildList = document.getElementById('growth-build-list')!;
+  // Declared after `growthBuildList`: field initialisers run in declaration order.
+  private problemsPanel = new ProblemsPanel({
+    list: this.growthBuildList,
+    badge: document.getElementById('problems-badge'),
+    empty: document.getElementById('problems-empty'),
+    pins: document.getElementById('minimap-pins'),
+  });
+  private ruinCache = createRuinLotCache();
   private empireTelemetryRow = document.getElementById('empire-telemetry-row')!;
   private censusPanel = document.getElementById('city-census-panel')!;
   private standingsMini = document.getElementById('civ-standings-mini')!;
@@ -372,12 +389,13 @@ export class HudView {
   private flyoutRoadCurveBtn = document.getElementById('btn-flyout-road-curve') as HTMLButtonElement | null;
   private roadCurveEnabled = false;
   private inspectorEl = document.getElementById('tile-inspector')!;
+  /** The Fix / Upgrade / Demolish strip above the inspector; null under the stub documents some tests use. */
+  private inspectActionsEl = document.getElementById('inspect-actions');
+  private lastInspectActionsHtml = '';
   // [review-fix] floating Inspect card note + dock scroll bookkeeping
   private lastHudState: WorldState | null = null;
   private inspectCardEl: HTMLElement | null = null;
   private inspectCardObserver: MutationObserver | null = null;
-  private cardNoteKey = '';
-  private cardNoteSeenAt = 0;
   private tickerBtn = document.getElementById('ticker-msg-btn') as HTMLButtonElement;
   private tickerTrack = document.getElementById('ticker-track');
   private tickerPauseBtn = document.getElementById('ticker-pause') as HTMLButtonElement | null;
@@ -395,6 +413,13 @@ export class HudView {
   private legendLow = document.getElementById('legend-low')!;
   private legendGrad = document.getElementById('legend-grad')!;
   private legendHigh = document.getElementById('legend-high')!;
+  private legendTitle = document.getElementById('overlay-legend-title');
+  private legendNote = document.getElementById('overlay-legend-note');
+  private layersFixSlot = document.getElementById('layers-fix-slot');
+  private activeOverlay: OverlayMode = 'none';
+  private lastProblemGroups: ProblemGroups | undefined;
+  private lastLayerFixHtml = '';
+  private trafficLensSlot = document.getElementById('traffic-lens-slot');
   private serviceKindPicker = document.getElementById('service-kind-picker');
   private utilityLayerPicker = document.getElementById('utility-layer-picker');
   private roadStyleCard = document.getElementById('road-style-card')!;
@@ -466,7 +491,6 @@ export class HudView {
   private lastMetricsKey = '';
   private lastRciHtml = '';
   private lastGrowthStripHtml = '';
-  private lastGrowthListHtml = '';
   private lastEmpireHtml = '';
   private lastCensusHtml = '';
   private lastRegionalHtml = '';
@@ -545,25 +569,28 @@ export class HudView {
         }
       });
     }
+    // The Living Inspector's lot-design buttons are handled here; Smart Fix buttons are read by `onSmartToolClick`,
+    // registered on this same element below. The two never match one click: a lot-design button has no data-smart-tool.
     this.inspectorEl?.addEventListener?.('click', (e: Event) => {
       const target = e.target as HTMLElement | null;
       const designBtn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-lot-design]') : null;
-      if (designBtn) {
-        const action = designBtn.dataset.lotDesign as 'reroll' | 'pick' | 'reset';
-        this.onLotDesign?.(action, Number(designBtn.dataset.lotX), Number(designBtn.dataset.lotY));
-        return;
-      }
-      const btn =
-        (typeof target?.closest === 'function'
-          ? target.closest<HTMLButtonElement>('button[data-smart-tool]')
-          : null) ?? (target?.dataset?.smartTool ? (target as HTMLButtonElement) : null);
-      const tid = btn?.dataset?.smartTool as ToolId | undefined;
-      if (!tid) return;
-      const roadStyle = btn?.dataset?.smartRoadStyle as RoadStyle | undefined;
-      this.activateSmartToolChoice(tid, roadStyle);
-      const tx = Number(btn?.dataset?.tileX);
-      const ty = Number(btn?.dataset?.tileY);
-      if (Number.isFinite(tx) && Number.isFinite(ty) && btn?.dataset?.tileX !== undefined) this.onSmartFix?.(tx, ty);
+      if (!designBtn) return;
+      const action = designBtn.dataset.lotDesign as 'reroll' | 'pick' | 'reset';
+      this.onLotDesign?.(action, Number(designBtn.dataset.lotX), Number(designBtn.dataset.lotY));
+    });
+    // Smart Fix buttons live in the Inspect tab and in the Problems tab's Rebuild rows.
+    this.inspectorEl?.addEventListener?.('click', this.onSmartToolClick);
+    this.growthBuildList?.addEventListener?.('click', this.onSmartToolClick);
+    this.inspectActionsEl?.addEventListener?.('click', this.onSmartToolClick);
+    // Upgrade re-uses the inspector's own upgrade button, so the cost check and the build stay in one place.
+    this.inspectActionsEl?.addEventListener?.('click', (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      const btn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-forward-action]') : null;
+      const action = btn?.dataset?.forwardAction;
+      if (!action || !/^[a-z0-9-]+$/.test(action)) return;
+      document
+        .querySelector<HTMLElement>(`#tile-inspector [data-inspector-action="${action}"]`)
+        ?.click?.();
     });
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -587,6 +614,14 @@ export class HudView {
 
   /** Set by main: after a Smart Fix pill picks its tool, outline where the fix belongs and fly there. */
   public onSmartFix?: (x: number, y: number) => void;
+
+  /** A click on any `button[data-smart-tool]`: arm its tool, then (when it names a tile) jump to and outline that tile. */
+  private onSmartToolClick = (e: Event): void => {
+    const click = parseSmartToolClick(e.target);
+    if (!click) return;
+    this.activateSmartToolChoice(click.tool, click.roadStyle);
+    if (click.tile) this.onSmartFix?.(click.tile.x, click.tile.y);
+  };
 
   public activateSmartToolChoice(tid: ToolId, roadStyle?: RoadStyle): boolean {
     if (roadStyle) {
@@ -1158,12 +1193,17 @@ export class HudView {
   }
 
   public syncOverlaySelection(mode: OverlayMode): void {
+    this.activeOverlay = mode;
     const buttons = document.querySelectorAll<HTMLButtonElement>('#overlay-toolbar button[data-overlay]');
     for (const btn of buttons) {
       btn.setAttribute('aria-pressed', String(btn.dataset.overlay === mode));
     }
     if (this.serviceKindPicker) this.serviceKindPicker.hidden = mode !== 'services';
     if (this.utilityLayerPicker) this.utilityLayerPicker.hidden = mode !== 'utilities';
+    if (this.trafficLensSlot) this.trafficLensSlot.hidden = !showsTrafficTools(mode);
+    const copy = mode === 'none' ? undefined : OVERLAY_COPY[mode];
+    if (this.legendTitle) this.legendTitle.textContent = copy ? copy.label : '';
+    if (this.legendNote) this.legendNote.textContent = copy ? copy.says : '';
     const def = OVERLAY_DEFS.find((d) => d.id === mode);
     if (!def || mode === 'none') {
       this.overlayLegend.hidden = true;
@@ -1174,6 +1214,18 @@ export class HudView {
       this.legendHigh.textContent = def.highLabel;
       if (mode === 'utilities') this.syncUtilityLayerSelection(getUtilityLayer());
     }
+    this.renderLayerFix();
+  }
+
+  /** The Layers tab's "Fix the weakest area" button: only while Services is shown, for the shown kind. Writes on change. */
+  private renderLayerFix(): void {
+    const slot = this.layersFixSlot;
+    if (!slot) return;
+    const gap = this.activeOverlay === 'services' && this.lastProblemGroups ? weakestServiceGap(this.lastProblemGroups, getServiceOverlayKind()) : undefined;
+    const html = renderLayerFixHtml(gap);
+    if (html === this.lastLayerFixHtml) return;
+    this.lastLayerFixHtml = html;
+    slot.innerHTML = html;
   }
 
   /** Marks the Utilities overlay's picked layer and retitles its legend (power / water / contamination / trash). */
@@ -1190,6 +1242,7 @@ export class HudView {
   public syncServiceKindSelection(kind: string): void {
     const buttons = document.querySelectorAll<HTMLButtonElement>('#service-kind-picker button[data-service-kind]');
     for (const btn of buttons) btn.setAttribute('aria-checked', String(btn.dataset.serviceKind === kind));
+    this.renderLayerFix();
   }
 
   public syncCivSelection(state: WorldState): void {
@@ -1575,38 +1628,31 @@ export class HudView {
     const fmtRate = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(1)}/t`;
 
     this.foodLabel.textContent = Math.floor(chosen.food).toLocaleString();
-    this.foodRateLabel.textContent = fmtRate(econ.netFoodPerTick);
+    this.foodRateLabel.textContent = formatChipRate(econ.netFoodPerTick);
     this.foodRateLabel.dataset.deficit = String(econ.netFoodPerTick < 0);
     this.foodRateLabel.title = `Net ${fmtRate(econ.netFoodPerTick)} (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t)`;
     this.woodLabel.textContent = Math.floor(chosen.wood).toLocaleString();
-    this.woodRateLabel.textContent = fmtRate(econ.woodPerTick);
+    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick);
     this.stoneLabel.textContent = Math.floor(chosen.stone).toLocaleString();
-    this.stoneRateLabel.textContent = fmtRate(econ.stonePerTick);
+    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick);
     // The coal chip: a city from before coal existed has no stock, so no chip.
     const coalView = coalChipView(chosen, econ);
     this.coalChip.hidden = coalView.hidden;
     this.coalChip.title = coalView.title;
     this.coalLabel.textContent = coalView.value;
-    this.coalRateLabel.textContent = fmtRate(coalView.netPerTick);
+    this.coalRateLabel.textContent = formatChipRate(coalView.netPerTick);
     this.goldLabel.textContent = Math.floor(chosen.gold).toLocaleString();
     // goldPerTick leaves the coal sale out, so add it: a mining city's rate must match what it really gains.
-    this.goldRateLabel.textContent = fmtRate(displayedGoldRate(econ));
+    this.goldRateLabel.textContent = formatChipRate(displayedGoldRate(econ));
     this.goldRateLabel.title =
       econ.coalSalesGoldPerTick > 0 ? `Includes +${econ.coalSalesGoldPerTick.toFixed(1)}/t from selling coal` : '';
     this.knowLabel.textContent = Math.floor(chosen.knowledge).toLocaleString();
-    this.knowRateLabel.textContent = fmtRate(econ.lorePerTick);
+    this.knowRateLabel.textContent = formatChipRate(econ.lorePerTick);
     const liveDelta =
       chosen.lastPopGrowth !== undefined && chosen.lastPopGrowth !== 0
         ? chosen.lastPopGrowth
         : attract.projectedGrowthPerTick;
-    const growthTxt =
-      attract.vacancy <= 0
-        ? ' (Full)'
-        : liveDelta > 0
-          ? ` (+${liveDelta}/t)`
-          : liveDelta < 0
-            ? ` (${liveDelta}/t)`
-            : '';
+    const growthTxt = attract.vacancy <= 0 ? ' (Full)' : formatPopGrowth(liveDelta);
     this.popLabel.textContent = `${chosen.population}/${chosen.housingCap}${growthTxt}`;
 
     this.manaSwitch.checked = state.infiniteMana;
@@ -1839,37 +1885,16 @@ export class HudView {
       this.growthBalanceStrip.innerHTML = nextGrowthStripHtml;
     }
 
-    // Up to 3, most urgent first. A recommendation tied to a place jumps the camera there: an Upgrade selects the
-    // overloaded building (its inspector has the Upgrade button), a build picks the tool over the underserved area.
-    const nextGrowthListHtml = attract.recommendations
-      .slice(0, 3)
-      .map((rec) => {
-        const focusAttrs = rec.focus
-          ? ` data-advisor-focus-x="${rec.focus.x}" data-advisor-focus-y="${rec.focus.y}"${rec.selectAtFocus ? ' data-advisor-select="1"' : ''}${rec.problem ? ` data-advisor-problem="${rec.problem}"` : ''}`
-          : '';
-        const toolAttr = rec.selectAtFocus ? '' : ` data-suggest-tool="${rec.toolId}"`;
-        const title = rec.selectAtFocus
-          ? `Jump to (${rec.focus?.x}, ${rec.focus?.y}) and select the building`
-          : rec.focus
-            ? `Jump to (${rec.focus.x}, ${rec.focus.y}) and select the ${TOOL_DEFS[rec.toolId].label} tool`
-            : `Select ${TOOL_DEFS[rec.toolId].label} tool`;
-        return `<li class="growth-rec-item" data-priority="${rec.priority}">
-          <div class="growth-rec-copy">
-            <span class="growth-rec-title">${rec.icon} ${esc(rec.headline)}</span>
-            <span class="growth-rec-sub">${esc(rec.detail)}</span>
-          </div>
-          <button
-            type="button"
-            class="mini-btn advisor-act-btn"${toolAttr}${focusAttrs}
-            title="${esc(title)}"
-          >${rec.focus ? '📍 ' : ''}${esc(rec.buttonLabel)}</button>
-        </li>`;
-      })
-      .join('');
-    if (nextGrowthListHtml !== this.lastGrowthListHtml) {
-      this.lastGrowthListHtml = nextGrowthListHtml;
-      this.growthBuildList.innerHTML = nextGrowthListHtml;
-    }
+    // Every problem, grouped by urgency, plus burned lots to clear. The list diffs its own HTML and keeps open "Why"s.
+    const groups = buildProblemGroups({
+      recommendations: attract.recommendations,
+      ruinLots: this.ruinCache.get(state.tiles, chosen.id, chosen.capital ?? { x: 0, y: 0 }, state.totalTicks),
+      infiniteMana: state.infiniteMana,
+      smartToolFor: (c) => recommendSmartToolForTile(state.tiles[c.y][c.x], this.currentSearchEra).tool,
+    });
+    this.problemsPanel.render(groups, MAP_SIZE);
+    this.lastProblemGroups = groups;
+    this.renderLayerFix();
 
     const activeRoutes = state.tradeRoutes.filter(
       (r) => r.active && (r.fromCivId === chosen.id || r.toCivId === chosen.id)
@@ -2140,6 +2165,7 @@ export class HudView {
     if (!tile) {
       this.inspectorEl.textContent =
         'Hover or click any tile to inspect elevation, territory owner, fertility, structures, and nearby agents.';
+      this.writeInspectActions('');
       return;
     }
 
@@ -3173,7 +3199,7 @@ export class HudView {
 
     // The inspector re-renders on every refresh: keep the Details fold open if the player opened it.
     const detailsOpen = Boolean(this.inspectorEl.querySelector?.('details.insp-details')?.hasAttribute('open'));
-    this.inspectorEl.innerHTML = `
+    const inspectorHtml = `
       <div class="insp-head-row">
         <div><strong>${esc(stName)}</strong>${monumentNote} <span class="insp-coord">(${tile.x}, ${tile.y})</span></div>
       </div>
@@ -3195,8 +3221,38 @@ export class HudView {
         <div class="insp-grid">${detailRows}</div>
       </details>
     `;
+    this.inspectorEl.innerHTML = inspectorHtml;
+    // The first upgrade button the inspector just drew becomes the strip's Upgrade.
+    const upgradeMatch = /<button\b[^>]*\bdata-inspector-action="(upgrade-[a-z0-9-]+)"[^>]*>([\s\S]*?)<\/button>/.exec(inspectorHtml);
+    this.writeInspectActions(
+      renderInspectActionsHtml(
+        inspectActionsFor({
+          tile: { x: tile.x, y: tile.y },
+          smartTool: smartRec.tool,
+          smartLabel: smartRec.label,
+          smartRoadStyle: smartRec.roadStyle,
+          hasStructure: tile.structure !== 'none',
+          upgradeAction: upgradeMatch?.[1],
+          upgradeLabel: upgradeMatch
+            ? upgradeMatch[2]
+                .replace(/<[^>]*>/g, '')
+                .replace(/&lt;/g, '<')
+                .replace(/&gt;/g, '>')
+                .replace(/&quot;/g, '"')
+                .replace(/&amp;/g, '&')
+            : undefined,
+        })
+      )
+    );
     this.lastHudState = state;
     this.syncInspectCardNote();
+  }
+
+  /** Write the action strip only when its HTML changed (the inspector refreshes every tick). */
+  private writeInspectActions(html: string): void {
+    if (!this.inspectActionsEl || html === this.lastInspectActionsHtml) return;
+    this.lastInspectActionsHtml = html;
+    this.inspectActionsEl.innerHTML = html;
   }
 
   // [review-fix] ---- floating Inspect card: one compact line for an airport piece or a live incident ----------------
@@ -3229,11 +3285,6 @@ export class HudView {
       return;
     }
     const sig = notes.map((n) => n.text).join('|');
-    const key = notes[0].key;
-    const now = Date.now();
-    const fresh = key !== this.cardNoteKey || now - this.cardNoteSeenAt > 4000;
-    this.cardNoteKey = key;
-    this.cardNoteSeenAt = now;
     if (existing?.dataset.sig === sig) return;
     const el = existing ?? document.createElement('div');
     el.className = 'ux-card-note';
@@ -3244,14 +3295,5 @@ export class HudView {
       if (dl?.parentElement === card) dl.insertAdjacentElement('afterend', el);
       else card.appendChild(el);
     }
-    if (fresh) this.scrollInspectorIntoView();
-  }
-
-  /** Bring the dock's Living Inspector card to the top of the right dock (it sits far below the fold). */
-  private scrollInspectorIntoView(): void {
-    const el = (this.inspectorEl.closest?.('.inspector-card') as HTMLElement | null) ?? this.inspectorEl;
-    if (typeof el.scrollIntoView !== 'function') return;
-    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ block: 'start', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   }
 }
