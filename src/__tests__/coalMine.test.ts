@@ -433,6 +433,65 @@ describe('villagers never walk to coal', () => {
   });
 });
 
+describe('villagers never gather from coal, even when they end up standing on it', () => {
+  /** A villager already at (x, y) with its work timer run out, so its next step is the harvest. */
+  function workerAt(w: WorldState, me: Civilization, x: number, y: number): ReturnType<WorldState['spawnUnit']> {
+    return w.spawnUnit({
+      role: 'villager',
+      civId: me.id,
+      x: x + 0.5,
+      y: y + 0.5,
+      tx: x + 0.5,
+      ty: y + 0.5,
+      state: 'work',
+      stateTimer: 0,
+      homeX: HALL,
+      homeY: HALL,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 40,
+      maxHp: 40,
+      attack: 0,
+      cooldown: 0,
+      era: 1,
+      animPhase: 0,
+    });
+  }
+
+  it('a villager working a bare seam takes nothing off it and carries nothing home', () => {
+    const { w, me } = arena();
+    // Control: the same harvest on a bare stone node does take 5 off the node and carries stone home.
+    set(w.tiles[44][44], { terrain: 'hill', elevation: 2, resourceNode: 'stone', resourceAmount: 90 });
+    const stoneWorker = workerAt(w, me, 44, 44);
+    w.stepRealtime(0.1);
+    expect(w.tiles[44][44].resourceAmount).toBe(85);
+    expect(stoneWorker.state).toBe('return');
+    expect(stoneWorker.carryType).toBe('stone');
+
+    const bare = seam(w, 40, 40, 90);
+    const worker = workerAt(w, me, 40, 40);
+    w.stepRealtime(0.1);
+    expect(bare.resourceNode).toBe('coal');
+    expect(bare.resourceAmount).toBe(90);
+    expect(worker.carryType).toBe('none');
+    expect(worker.carryAmount).toBe(0);
+    expect(worker.state).not.toBe('return');
+  });
+
+  it('nor a villager working a standing Coal Mine tile', () => {
+    const { w, me } = arena();
+    const mine = mineOnSeam(w, 42, 40, 120);
+    const worker = workerAt(w, me, 42, 40);
+    w.stepRealtime(0.1);
+    expect(mine.structure).toBe('coal_mine');
+    expect(mine.resourceNode).toBe('coal');
+    expect(mine.resourceAmount).toBe(120);
+    expect(worker.carryType).toBe('none');
+    expect(worker.carryAmount).toBe(0);
+    expect(worker.state).not.toBe('return');
+  });
+});
+
 describe('a city from before coal existed', () => {
   it('has no coal income, keeps its seam, shows no rate and no Coal Mine button', () => {
     const { w, me } = arena();

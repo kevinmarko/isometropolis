@@ -2907,6 +2907,16 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.state = 'idle';
             return true;
           }
+          // Villagers cannot carry coal and never dig a seam (only a Coal Mine does, in the economy step), so a
+          // villager who ends up on coal, bare or under a mine, gathers nothing and takes nothing off it.
+          if (site && site.resourceNode === 'coal') {
+            u.carryType = 'none';
+            u.carryAmount = 0;
+            u.railDestX = undefined;
+            u.state = 'idle';
+            u.stateTimer = 0.8;
+            return true;
+          }
           let kind: UnitAgent['carryType'] = 'food';
           let amt = 8;
           if (site) {
