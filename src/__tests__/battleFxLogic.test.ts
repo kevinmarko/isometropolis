@@ -7,12 +7,15 @@ import {
   MAX_BATTLE_FX,
   drawnBy3D,
   effectProgress,
+  flightEnd,
   impactPoint,
   impactSpec,
   isBattleFx,
+  pendingHitHp,
   projectileKindOf,
   projectilePoint,
   selectLiveFx,
+  shownHp,
 } from '../render3d/fx/battleFxLogic.ts';
 
 let nextId = 1;
@@ -149,5 +152,69 @@ describe('drawnBy3D (the hand-off from the 2D overlay to the 3D layers)', () => 
   it('is false when zoomed out, because the 3D layers draw nothing there', () => {
     expect(drawnBy3D(fx({ type: 'projectile' }), BATTLE_FX_3D_MIN_ZOOM - 0.01)).toBe(false);
     expect(drawnBy3D(fx({ type: 'spark', battle: true }), 0.4)).toBe(false);
+  });
+});
+
+describe('pendingHitHp: the health a shot in the air has not taken yet', () => {
+  /** A shot 0..1 of the way through its FLIGHT (not its life) carrying a hit of `hp` for unit `unitId`. */
+  function shotAt(share: number, hit?: { unitId: number; hp: number }, p: Partial<VisualEffect> = {}): VisualEffect {
+    const base = fx({ projectileKind: 'arrow', timer: 0.4, maxTimer: 0.4, hit, ...p });
+    const life = share * flightEnd(base);
+    return { ...base, timer: base.maxTimer * (1 - life) };
+  }
+
+  it('is empty when nothing carries a hit (the common case costs no allocation)', () => {
+    expect(pendingHitHp([]).size).toBe(0);
+    expect(pendingHitHp([fx(), fx({ type: 'spark' })]).size).toBe(0);
+    expect(pendingHitHp([fx()])).toBe(pendingHitHp([]));
+  });
+
+  it('holds back a hit while its shot is in the air', () => {
+    const held = pendingHitHp([shotAt(0, { unitId: 7, hp: 12 }), shotAt(0.5, { unitId: 8, hp: 5 }), shotAt(0.99, { unitId: 9, hp: 3 })]);
+    expect(held.get(7)).toBe(12);
+    expect(held.get(8)).toBe(5);
+    expect(held.get(9)).toBe(3);
+  });
+
+  it('lets go the moment the shot touches down, and never holds it through the landing', () => {
+    expect(pendingHitHp([shotAt(1, { unitId: 7, hp: 12 })]).get(7)).toBeUndefined();
+    const s = fx({ projectileKind: 'shell', timer: 0.97, maxTimer: 0.97, hit: { unitId: 7, hp: 12 } }); // 0.42 flight + 0.55 landing
+    const touchdown = flightEnd(s);
+    const justBefore = { ...s, timer: s.maxTimer * (1 - (touchdown - 0.01)) };
+    const justAfter = { ...s, timer: s.maxTimer * (1 - (touchdown + 0.01)) };
+    expect(pendingHitHp([justBefore]).get(7)).toBe(12);
+    expect(pendingHitHp([justAfter]).get(7)).toBeUndefined();
+  });
+
+  it('adds up several shots at one unit and keeps different units apart', () => {
+    const held = pendingHitHp([
+      shotAt(0.2, { unitId: 7, hp: 12 }),
+      shotAt(0.6, { unitId: 7, hp: 9 }),
+      shotAt(0.3, { unitId: 8, hp: 4 }),
+    ]);
+    expect(held.get(7)).toBe(21);
+    expect(held.get(8)).toBe(4);
+  });
+
+  it('ignores a hit with no hit points and anything that is not a flying shot', () => {
+    expect(pendingHitHp([shotAt(0.5, { unitId: 7, hp: 0 })]).size).toBe(0);
+    expect(pendingHitHp([fx({ type: 'spark', hit: { unitId: 7, hp: 9 } })]).size).toBe(0);
+  });
+
+  it('still holds a shot that has not begun yet (its timer is above its max)', () => {
+    const waiting = fx({ projectileKind: 'arrow', timer: 0.5, maxTimer: 0.4, hit: { unitId: 7, hp: 6 } });
+    expect(pendingHitHp([waiting]).get(7)).toBe(6);
+  });
+});
+
+describe('shownHp', () => {
+  it('is the unit\'s hit points plus what its shots in the air have not taken yet', () => {
+    expect(shownHp(70, 100, 20)).toBe(90);
+    expect(shownHp(70, 100, undefined)).toBe(70);
+    expect(shownHp(70, 100, 0)).toBe(70);
+  });
+
+  it('never shows more than the unit can have', () => {
+    expect(shownHp(95, 100, 40)).toBe(100);
   });
 });

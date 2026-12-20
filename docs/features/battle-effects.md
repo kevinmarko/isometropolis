@@ -22,7 +22,7 @@ Plan: `docs/superpowers/plans/2026-12-20-war-economy-terrain-combat-battle-fx.md
 | Night light | `render3d/fx/battleLight.ts` | Up to 64 additive ground pools, brightest first. Impact light ramps up in the last 0.25 s because effects are deleted the moment they expire. |
 | Damage tint | `render3d/buildings/damageTint.ts`, `render3d/buildings3d.ts` | The worst damage bucket over a building's footprint tints its vertices. Bucket 1: x0.8 and 25% brown. Bucket 2: x0.6 and 45% brown. Glowing vertices, building sites and ruins are skipped. |
 | Rebuild only when it matters | `sim/war/damageBucket.ts`, `render3d/renderer3d.ts` | A chunk's signature includes the bucket, and the sim calls `markTileDirty` only when a hit or a repair crosses a bucket line (above 2/3, 1/3 to 2/3, at most 1/3). Chip damage inside a bucket costs nothing. |
-| Where effects come from | `sim/units.ts` | `spawnBattleEffect` flags combat effects. `shotKindFor` picks the kind. `spawnArrowVolley` makes the 3-arrow volley. `hurtStructureTile` applies siege damage and marks the tile dirty on a bucket change. |
+| Where effects come from | `sim/units.ts` | `spawnBattleEffect` flags combat effects. `shotKindFor` picks the kind. `spawnArrowVolley` makes the 3-arrow volley. `damageUnit` returns the hit points it took off, and a ranged shot carries them as `hit` (see "The health bar waits for the shot"). `hurtStructureTile` applies siege damage and marks the tile dirty on a bucket change. |
 | Cap | `sim/engine.ts` | `MAX_VISUAL_EFFECTS = 160` live effects; the oldest is dropped first. |
 
 ## Two renderers, one rule
@@ -47,6 +47,24 @@ A projectile is one effect in `state.effects`, and the sim deletes it the moment
 
 Before this split the landing was the last 35% of the same life, so it started while the shot was still flying and was cut off the moment the shot touched down: a heavy impact lasted about 0.12 s.
 
+## The health bar waits for the shot
+
+The sim takes a hit's hit points off the moment a shot is **fired**, and the shot then flies for 0.26 to 0.42 s. A bar that read `u.hp` directly dropped before the arrow or shell arrived, and the hit looked like it came from nowhere.
+
+The fix is display only. A shot at a unit carries what its hit took: `VisualEffect.hit = { unitId, hp }` (type `ShotHit` in `types.ts`). The sim sets it at every ranged site in `sim/units.ts` from what `damageUnit` returns: archer and ranger volleys, mages, siege engines, airships, warships, raiders, and the citadel, sea fort and arcane tower volleys. On the render side:
+
+- `pendingHitHp(effects)` in `battleFxLogic.ts` adds up, per unit, the hits whose shot has not touched down yet. "Touched down" is `flightEnd(fx)` from `shotTiming.ts`, so the bar drops on the same frame `projectileFx` stops drawing the shot and `impactFx` starts its landing.
+- `shownHp(hp, maxHp, held)` is the unit's hit points plus what is held back, never above `maxHp`.
+- `drawUnitCombatHud` in `render/sprites.ts` draws `shownHp`, and uses it to decide whether a bar shows at all and where the rank star sits, so a full-health soldier gets its bar the moment the arrow lands.
+
+Things worth knowing before you change it:
+
+- Nothing in the sim reads `hit`. Damage, kills, XP and balance are exactly what they were; only the bar is late.
+- An arrow volley has three arrows but one hit, so only the first arrow carries it. Otherwise the bar would be held back three times.
+- A melee hit has no flight, so it carries nothing and its bar drops with the spark.
+- The record is the damage dealt, not the change in hit points. Combat units also regenerate 1.4 hp/s, so the two differ by a fraction of a point (`battleEffectsSim.test.ts` rounds for that).
+- If the 160-effect cap drops a shot that is still in the air, its hit shows early. That is the old behaviour, so it only degrades, never breaks.
+
 ## Tuning knobs
 
 - `PROJECTILE_SCALE` in `projectileFx.ts` makes every shot bigger or smaller.
@@ -60,11 +78,12 @@ Before this split the landing was the last 35% of the same life, so it started w
 
 ## Tests
 
-`shotTiming` (flight and landing rules), `battleFxLogic`, `projectileFx`, `impactFx`, `battleLight`, `damageTint` (pure maths and batch behaviour), `battleEffectsSim` (what combat spawns and flags), `warSiegeDamage` (repairs and dirty marks) and the battle section of `perfBudget`.
+`shotTiming` (flight and landing rules), `battleFxLogic` (including `pendingHitHp` and `shownHp`), `projectileFx`, `impactFx`, `battleLight`, `damageTint` (pure maths and batch behaviour), `battleEffectsSim` (what combat spawns and flags, and the hit each ranged shot carries), `warSiegeDamage` (repairs and dirty marks) and the battle section of `perfBudget`.
 
 ## Still open
 
 - Captures were taken headless (swiftshader), not on a real GPU. Check the look on a real screen.
 - Impacts on a building land at ground level inside its footprint, so the base of a tall building can hide them.
-- The damage a shot does is still applied when it is fired, so a health bar drops at the moment of firing and the shot lands one flight later (0.42 s for a siege shell). The impact now starts when the shot arrives, which is about 0.15 s later than it did when it started mid-flight, so the gap is slightly more noticeable.
+- A unit killed by a shot still vanishes the moment the shot is fired: the sim removes dead units in the same step (`ctx.units = alive` at the end of `stepUnitsRealtime`), so the arrow lands on an empty spot. The health bar is fixed (see above) but a killing blow has no bar to hold. Keeping the body until the shot lands means keeping a dead unit in `ctx.units` and teaching every renderer and every scan of `ctx.units` about it, so it was left alone.
+- A building hit by a shell has the same lead: it darkens, catches fire or turns to ruins at fire time, because the damage look reads `tile.hp`. Buildings have no health bar, so this was not part of the bar fix.
 - `CROWD_CAP` and the pool strengths were tuned from headless captures at night only; judge them on a real screen.

@@ -37,7 +37,7 @@ import { WorldState } from '../sim/engine.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
-import { drawnBy3D, flightEnd, flightProgressAt, hasStarted } from '../render3d/fx/battleFxLogic.ts';
+import { drawnBy3D, flightEnd, flightProgressAt, hasStarted, pendingHitHp, shownHp } from '../render3d/fx/battleFxLogic.ts';
 import {
   CameraRotation,
   CameraState,
@@ -803,19 +803,24 @@ function drawZonePad(
   ctx.restore();
 }
 
+/**
+ * `hp` is the hit points the bar shows, not always `u.hp`: the sim takes a hit off the moment a shot is fired, and the
+ * bar waits until the shot lands (`pendingHitHp`, render3d/fx/battleFxLogic.ts).
+ */
 function drawUnitCombatHud(
   ctx: CanvasRenderingContext2D,
   u: UnitAgent,
+  hp: number,
   cx: number,
   topY: number,
   z: number
 ): void {
   if (z < 0.42) return;
   const rank = getUnitVeterancyRank(u.xp ?? 0);
-  if (u.hp < u.maxHp || u.isInvasionLeader) {
+  if (hp < u.maxHp || u.isInvasionLeader) {
     const bw = (u.isInvasionLeader ? 18 : 13) * z;
     const bh = (u.isInvasionLeader ? 3.0 : 2.4) * z;
-    const pct = clamp(u.hp / Math.max(1, u.maxHp), 0, 1);
+    const pct = clamp(hp / Math.max(1, u.maxHp), 0, 1);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.fillRect(cx - bw * 0.5, topY - bh, bw, bh);
     ctx.fillStyle = u.isRaider
@@ -844,7 +849,7 @@ function drawUnitCombatHud(
     ctx.fill();
     ctx.stroke();
   } else if (rank >= 1) {
-    const starY = u.hp < u.maxHp ? topY - 4.8 * z : topY - 1.8 * z;
+    const starY = hp < u.maxHp ? topY - 4.8 * z : topY - 1.8 * z;
     ctx.fillStyle = '#fde047';
     ctx.strokeStyle = '#78350f';
     ctx.lineWidth = Math.max(0.6, 0.8 * z);
@@ -857,7 +862,7 @@ function drawUnitCombatHud(
     }
   }
   if (u.inSupply === false && !u.isRaider) {
-    const supY = topY - (u.hp < u.maxHp || rank >= 1 ? 8.2 * z : 4.2 * z);
+    const supY = topY - (hp < u.maxHp || rank >= 1 ? 8.2 * z : 4.2 * z);
     ctx.fillStyle = 'rgba(124, 45, 18, 0.92)';
     ctx.strokeStyle = '#fb923c';
     ctx.lineWidth = Math.max(0.8, 1.0 * z);
@@ -1665,6 +1670,9 @@ export function renderWorld(
 
   const gridMode: SurveyGridMode = interaction.gridMode ?? 'build';
 
+  // Hit points that shots still in the air have not taken yet: a health bar waits for the shot to land
+  const heldHits = pendingHitHp(state.effects);
+
   // Bucket active units by rotated isometric diagonal sum for clean occlusion behind tall structures
   const unitBuckets = new Map<number, UnitAgent[]>();
   for (const u of state.units) {
@@ -1819,6 +1827,7 @@ export function renderWorld(
       );
       for (const u of bucket) {
         if (pmClean) continue;
+        const shownUnitHp = shownHp(u.hp, u.maxHp, heldHits.get(u.id));
         const isSel = Boolean(interaction.selectedUnitIds?.has(u.id));
         const isCombatRole =
           u.role === 'soldier' ||
@@ -1838,7 +1847,7 @@ export function renderWorld(
         const showHud =
           isSel ||
           (isCombatRole &&
-            (u.hp < u.maxHp ||
+            (shownUnitHp < u.maxHp ||
               u.isInvasionLeader ||
               getUnitVeterancyRank(u.xp ?? 0) >= 1 ||
               u.inSupply === false));
@@ -1895,7 +1904,7 @@ export function renderWorld(
                   : u.role === 'cavalry' || u.role === 'paladin'
                     ? 19 * uz
                     : 15 * uz;
-        drawUnitCombatHud(ctx, u, screen.x, cy - hudOffset, uz);
+        drawUnitCombatHud(ctx, u, shownUnitHp, screen.x, cy - hudOffset, uz);
       }
     }
   }

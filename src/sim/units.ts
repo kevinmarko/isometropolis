@@ -79,6 +79,7 @@ import {
   WorldContext,
   VisualEffect,
   ProjectileKind,
+  ShotHit,
   type TerrainCombatMods,
   type UnitRole,
 } from '../types.ts';
@@ -322,8 +323,19 @@ function volleyHash(a: number, b: number, c: number): number {
   return ((h >>> 0) % 100000) / 100000;
 }
 
-/** Arrows fly three at a time, spread up to 0.25 tile around the target. Rifle-look shooters add a muzzle puff. */
-function spawnArrowVolley(ctx: WorldContext, u: UnitAgent, tx: number, ty: number, life: number, color: string): void {
+/**
+ * Arrows fly three at a time, spread up to 0.25 tile around the target. Rifle-look shooters add a muzzle puff. `hit` is
+ * the hit the volley deals; the first arrow carries it (see `VisualEffect.hit`).
+ */
+function spawnArrowVolley(
+  ctx: WorldContext,
+  u: UnitAgent,
+  tx: number,
+  ty: number,
+  life: number,
+  color: string,
+  hit?: ShotHit
+): void {
   for (let i = 0; i < 3; i++) {
     const spreadX = i === 0 ? 0 : (volleyHash(u.id, ctx.totalTicks, i * 2) - 0.5) * 0.5;
     const spreadY = i === 0 ? 0 : (volleyHash(u.id, ctx.totalTicks, i * 2 + 1) - 0.5) * 0.5;
@@ -337,6 +349,7 @@ function spawnArrowVolley(ctx: WorldContext, u: UnitAgent, tx: number, ty: numbe
       timer: life,
       maxTimer: life,
       color,
+      hit: i === 0 ? hit : undefined, // one record per volley: the three arrows land together
     });
   }
   // The only guns in the game are the Age IV rail rifles, so only those puff (a pale vapour, not black powder).
@@ -368,13 +381,17 @@ const TERRAIN_SLOWED_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
 ]);
 // [/feat-terrain-combat]
 
+/**
+ * Takes hit points off a unit and returns how many it took. A ranged shot carries that number to the health bar
+ * (`VisualEffect.hit`), so the bar waits for the shot to land instead of dropping the moment it is fired.
+ */
 function damageUnit(
   ctx: WorldContext,
   target: UnitAgent,
   rawAmount: number,
   citadelsByCiv?: Map<number, Tile[]>,
   attacker?: UnitAgent
-): void {
+): number {
   let mult = isUnitGarrisoned(ctx.tiles, target) ? 0.55 : 1;
   // [feat-terrain-combat] High ground, forest cover, bridges and held chokepoints change every hit between two units.
   if (attacker) {
@@ -389,7 +406,9 @@ function damageUnit(
   }
   const relicMods = getActiveRelicModifiers(ctx, target.civId);
   mult *= relicMods.damageTakenMult;
-  target.hp -= Math.max(1, Math.round(rawAmount * mult));
+  const dealt = Math.max(1, Math.round(rawAmount * mult));
+  target.hp -= dealt;
+  return dealt;
 }
 
 function getUnitVetDamageMult(u: UnitAgent): number {
@@ -2477,13 +2496,14 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             : isArcane
               ? 22
               : 16;
-        damageUnit(ctx, target, baseDmg, citadelsByCiv);
+        const dealt = damageUnit(ctx, target, baseDmg, citadelsByCiv);
         ctx.spawnEffect({
           type: isCitadel || isSeaFort || isArcane ? 'projectile' : 'lightning',
           x: defender.x + 0.5,
           y: defender.y + 0.25,
           x2: target.x,
           y2: target.y,
+          hit: isCitadel || isSeaFort || isArcane ? { unitId: target.id, hp: dealt } : undefined,
           timer: isCitadel || isSeaFort ? 0.34 : isArcane ? 0.28 : 0.22,
           maxTimer: isCitadel || isSeaFort ? 0.34 : isArcane ? 0.28 : 0.22,
           color: isSeaFort ? '#38bdf8' : isCitadel ? '#f97316' : isArcane ? '#c084fc' : '#fde047',
@@ -2714,13 +2734,14 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= atkRange + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = u.role === 'siege' ? 1.7 : 1.15;
-            damageUnit(ctx, foe, u.attack, citadelsByCiv, u);
+            const dealt = damageUnit(ctx, foe, u.attack, citadelsByCiv, u);
             ctx.spawnEffect({
               type: isRanged ? 'projectile' : 'spark',
               x: isRanged ? u.x : foe.x,
               y: isRanged ? u.y : foe.y,
               x2: isRanged ? foe.x : undefined,
               y2: isRanged ? foe.y : undefined,
+              hit: isRanged ? { unitId: foe.id, hp: dealt } : undefined,
               timer: 0.32,
               maxTimer: 0.32,
               color: '#ef4444',
@@ -4389,7 +4410,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 5.0 + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.2;
-            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
+            const dealt = damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
             spawnBattleEffect(ctx, {
               type: 'projectile',
@@ -4398,6 +4419,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: foe.x,
               y2: foe.y,
+              hit: { unitId: foe.id, hp: dealt },
               timer: 0.34,
               maxTimer: 0.34,
               color: '#f97316',
@@ -4525,7 +4547,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 5.5 + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.05;
-            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
+            const dealt = damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
             spawnBattleEffect(ctx, {
               type: 'projectile',
@@ -4534,6 +4556,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: foe.x,
               y2: foe.y,
+              hit: { unitId: foe.id, hp: dealt },
               timer: 0.3,
               maxTimer: 0.3,
               color: unitStyleEra(u.era, u.id) >= 5 ? '#a78bfa' : '#38bdf8',
@@ -4661,7 +4684,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.cooldown = isRanger ? 0.92 : 1.05;
             const monsterHunterMult =
               isRanger && (isMythicBoss(foe.role) || foe.isRaider) ? 1.35 : 1.0;
-            damageUnit(
+            const dealt = damageUnit(
               ctx,
               foe,
               Math.round((u.attack + (eraWeight(civ.era) - 1) * (isRanger ? 5 : 4)) * combatMult * garrisonMult * monsterHunterMult),
@@ -4669,7 +4692,15 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               u
             );
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-            spawnArrowVolley(ctx, u, foe.x, foe.y, 0.26, isRanger ? '#34d399' : civ.era >= 3 ? '#38bdf8' : '#fde047');
+            spawnArrowVolley(
+              ctx,
+              u,
+              foe.x,
+              foe.y,
+              0.26,
+              isRanger ? '#34d399' : civ.era >= 3 ? '#38bdf8' : '#fde047',
+              { unitId: foe.id, hp: dealt }
+            );
           }
         } else if (!holdingOrder) {
           u.tx = foe.x;
@@ -4922,7 +4953,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 5.6 + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.85;
-            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 8) * combatMult), citadelsByCiv, u);
+            const dealt = damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 8) * combatMult), citadelsByCiv, u);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
             spawnBattleEffect(ctx, {
               type: 'projectile',
@@ -4931,6 +4962,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: foe.x,
               y2: foe.y,
+              hit: { unitId: foe.id, hp: dealt },
               timer: 0.42,
               maxTimer: 0.42,
               color: '#fb923c',
@@ -5005,7 +5037,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= fireRange + terrainRangeBonus(ctx, u, foe)) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.15;
-            damageUnit(
+            const dealt = damageUnit(
               ctx,
               foe,
               Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult * garrisonMult),
@@ -5020,6 +5052,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: foe.x,
               y2: foe.y,
+              hit: { unitId: foe.id, hp: dealt },
               timer: 0.3,
               maxTimer: 0.3,
               color: '#c084fc',

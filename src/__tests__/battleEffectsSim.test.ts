@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import type { Civilization, UnitAgent, UnitRole, VisualEffect } from '../types.ts';
 import { LANDING_SEC, hasStarted } from '../sim/war/shotTiming.ts';
+import { pendingHitHp, shownHp } from '../render3d/fx/battleFxLogic.ts';
 
 function arena(w: WorldState, cx: number, cy: number): void {
   for (let y = cy - 12; y <= cy + 12; y++) {
@@ -135,5 +136,118 @@ describe('battle effects spawned by combat (3D battle layers read these)', () =>
     expect(w.effects).toHaveLength(160);
     expect(w.effects[0].x).toBe(340);
     expect(w.effects[159].x).toBe(499);
+  });
+});
+
+/**
+ * Runs one attacker against a holding soldier `gap` tiles away until the attacker's first hit, and returns the world,
+ * the target, what the hit took off it and the effects that hit spawned.
+ */
+function firstHit(role: UnitRole, gap = 3, shooterExtra: Partial<UnitAgent> = {}, prepare?: (w: WorldState) => void) {
+  const w = new WorldState('living_pantheon', 777);
+  const a = w.getChosenCiv();
+  const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
+  arena(w, 110, 110);
+  prepare?.(w);
+  const shooter = spawn(w, a, role, 110, 110, shooterExtra);
+  const foe = spawn(w, b, 'soldier', 110 + gap, 110);
+  for (let i = 0; i < 12; i++) {
+    declareWar(a, b);
+    shooter.hp = shooter.maxHp;
+    const before = foe.hp;
+    const known = new Set(w.effects.map((e) => e.id));
+    w.stepRealtime(0.1);
+    const spawned = w.effects.filter((e) => !known.has(e.id));
+    if (foe.hp < before) return { w, foe, lost: before - foe.hp, spawned };
+  }
+  throw new Error(`${role} never hit the soldier`);
+}
+
+describe('a shot carries its hit, so the health bar can wait for it to land', () => {
+  // The sim takes hit points off when a shot is FIRED; a bar that reads them directly would drop up to ~0.4 s early.
+  for (const role of ['archer', 'ranger', 'mage', 'siege', 'airship'] as const) {
+    it(`${role}: the shot is tagged with the target and exactly the hit points the hit took off`, () => {
+      const { foe, lost, spawned } = firstHit(role);
+      expect(lost).toBeGreaterThan(0);
+      const carriers = spawned.filter((e) => e.hit);
+      expect(carriers).toHaveLength(1); // one hit, one record, however many arrows the volley has
+      expect(carriers[0].type).toBe('projectile');
+      // `lost` is the net change: a combat unit also regenerates 1.4 hp/s, so the hit (a whole number) is `lost` rounded
+      expect(carriers[0].hit).toEqual({ unitId: foe.id, hp: Math.round(lost) });
+    });
+
+    it(`${role}: the bar stays full while the shot is in the air and catches up when it lands`, () => {
+      const { w, foe, lost } = firstHit(role);
+      expect(lost).toBeGreaterThan(0);
+      // just fired: the sim already took the hit off, the bar has not
+      expect(foe.hp).toBeLessThan(foe.maxHp);
+      expect(shownHp(foe.hp, foe.maxHp, pendingHitHp(w.effects).get(foe.id))).toBe(foe.maxHp);
+      // after the flight (the longest is a siege shell's 0.42 s) the shot has landed and the bar shows the truth
+      for (let i = 0; i < 6; i++) w.stepRealtime(0.1);
+      expect(pendingHitHp(w.effects).get(foe.id)).toBeUndefined();
+      const shown = shownHp(foe.hp, foe.maxHp, pendingHitHp(w.effects).get(foe.id));
+      expect(shown).toBe(foe.hp);
+      expect(shown).toBeLessThan(foe.maxHp);
+    });
+  }
+
+  it('a warship at sea: its cannonball holds the hit back too', () => {
+    const { w, foe, lost, spawned } = firstHit('warship', 3, {}, (world) => {
+      world.tiles[110][110].terrain = 'water'; // the ship floats; its target stands on the grass beside it
+      world.tiles[110][110].elevation = 0;
+    });
+    const carriers = spawned.filter((e) => e.hit);
+    expect(carriers).toHaveLength(1);
+    expect(carriers[0].projectileKind).toBe('cannonball');
+    expect(carriers[0].hit).toEqual({ unitId: foe.id, hp: Math.round(lost) });
+    expect(pendingHitHp(w.effects).get(foe.id)).toBe(Math.round(lost));
+  });
+
+  it('a raider archer (a different branch of the sim) holds its hit back too', () => {
+    const { w, foe, lost, spawned } = firstHit('archer', 3, { isRaider: true });
+    expect(spawned.filter((e) => e.type === 'projectile')).toHaveLength(1); // a raider throws one shot, not a volley of three
+    const carriers = spawned.filter((e) => e.hit);
+    expect(carriers).toHaveLength(1);
+    expect(carriers[0].type).toBe('projectile');
+    expect(carriers[0].hit).toEqual({ unitId: foe.id, hp: Math.round(lost) });
+    expect(pendingHitHp(w.effects).get(foe.id)).toBe(Math.round(lost));
+  });
+
+  it('a citadel volley at an enemy holds its hit back until the shot lands', () => {
+    const w = new WorldState('living_pantheon', 777);
+    const a = w.getChosenCiv();
+    const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
+    arena(w, 110, 110);
+    const fort = w.tiles[110][110];
+    fort.structure = 'citadel';
+    fort.buildProgress = 100;
+    fort.ownerCivId = a.id;
+    const foe = spawn(w, b, 'soldier', 113, 110);
+    let hit: VisualEffect | undefined;
+    let lost = 0;
+    for (let i = 0; i < 200 && !hit; i++) {
+      declareWar(a, b);
+      const before = foe.hp;
+      const known = new Set(w.effects.map((e) => e.id));
+      w.stepRealtime(0.1);
+      hit = w.effects.find((e) => !known.has(e.id) && e.hit);
+      lost = before - foe.hp;
+    }
+    expect(hit).toBeDefined(); // the volley is random (about one step in five), 200 steps is plenty
+    expect(hit!.type).toBe('projectile');
+    expect(hit!.hit).toEqual({ unitId: foe.id, hp: Math.round(lost) });
+    expect(pendingHitHp(w.effects).get(foe.id)).toBe(Math.round(lost));
+  });
+
+  it('an archer volley of three arrows holds its hit back once, not three times', () => {
+    const { w, foe, lost, spawned } = firstHit('archer');
+    expect(spawned.filter((e) => e.type === 'projectile')).toHaveLength(3);
+    expect(pendingHitHp(w.effects).get(foe.id)).toBe(Math.round(lost));
+  });
+
+  it('a melee hit has nothing in the air, so its bar drops with the spark', () => {
+    const { w, foe, spawned } = firstHit('soldier', 1);
+    expect(spawned.some((e) => e.hit)).toBe(false);
+    expect(pendingHitHp(w.effects).get(foe.id)).toBeUndefined();
   });
 });

@@ -6,7 +6,7 @@
  * (`projectileFx.ts`, `impactFx.ts`, `battleLight.ts`) turn them into world positions.
  */
 import type { ProjectileKind, VisualEffect } from '../../types.ts';
-import { hasStarted, projectileKindOf } from '../../sim/war/shotTiming.ts';
+import { flightEnd, hasStarted, projectileKindOf } from '../../sim/war/shotTiming.ts';
 
 export { fxHash } from '../dynamic/incidentFxLogic.ts';
 // When a shot flies and when it lands is decided once, in the sim (it sets how long an effect lives); the layers read it.
@@ -52,6 +52,36 @@ export function effectProgress(fx: Pick<VisualEffect, 'timer' | 'maxTimer'>): nu
   if (fx.maxTimer <= 0) return 1;
   const t = 1 - fx.timer / fx.maxTimer;
   return t < 0 ? 0 : t > 1 ? 1 : t;
+}
+
+const NO_HITS: ReadonlyMap<number, number> = new Map();
+
+/**
+ * Hit points that shots still in the air have not taken yet, by unit id.
+ *
+ * The sim takes a hit's hit points off the moment the shot is FIRED, and the shot then flies for up to ~0.4 s. A health
+ * bar that reads the unit's hit points directly would therefore drop before the arrow or shell arrives. A shot carries
+ * what its hit took (`VisualEffect.hit`); the bar adds it back (`shownHp`) until the shot touches down, which is the
+ * same moment `projectileFx` stops drawing it and `impactFx` starts the landing.
+ *
+ * Returns a shared empty map when nothing is in flight, so a quiet frame allocates nothing.
+ */
+export function pendingHitHp(effects: readonly VisualEffect[]): ReadonlyMap<number, number> {
+  let held: Map<number, number> | null = null;
+  for (const fx of effects) {
+    const hit = fx.hit;
+    if (!hit || !(hit.hp > 0) || projectileKindOf(fx) === null) continue;
+    // 1e-9: a shot exactly at its target counts as landed (the same allowance projectileFx gives the touchdown frame)
+    if (effectProgress(fx) + 1e-9 >= flightEnd(fx)) continue;
+    if (!held) held = new Map();
+    held.set(hit.unitId, (held.get(hit.unitId) ?? 0) + hit.hp);
+  }
+  return held ?? NO_HITS;
+}
+
+/** The hit points a unit's health bar shows: what it has, plus what the shots in the air have not taken yet. */
+export function shownHp(hp: number, maxHp: number, held: number | undefined): number {
+  return held ? Math.min(maxHp, hp + held) : hp;
 }
 
 /** True for effects the battle layers draw: every projectile, and anything the combat code flagged `battle`. */
