@@ -4,6 +4,7 @@
  * control the old four-row bar had. No id is lost or doubled, and the dialog bindings stay on the buttons that moved.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { formatChipRate, formatPopGrowth } from '../ui/rateText';
 
 const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
 let html = '';
@@ -64,10 +65,13 @@ const MENUS = ['menu-city', 'menu-world', 'menu-view'];
 
 const count = (hay: string, needle: string): number => hay.split(needle).length - 1;
 
-/** The whole element (opening tag to its matching close tag) that carries `id="<id>"`, nested same-name tags counted. */
-function elementHtml(id: string): string {
-  const at = html.indexOf(`id="${id}"`);
-  expect(at, `#${id} is in index.html`).toBeGreaterThanOrEqual(0);
+/**
+ * The whole element (opening tag to its matching close tag) that carries `id="<id>"` (or, with `marker`, the first
+ * element whose opening tag contains that exact text), nested same-name tags counted.
+ */
+function elementHtml(id: string, marker = `id="${id}"`): string {
+  const at = html.indexOf(marker);
+  expect(at, `${marker} is in index.html`).toBeGreaterThanOrEqual(0);
   const start = html.lastIndexOf('<', at);
   const tag = /^<([a-z0-9-]+)/i.exec(html.slice(start))![1];
   const re = new RegExp(`<${tag}[\\s>]|</${tag}>`, 'gi');
@@ -96,6 +100,15 @@ function topBarRules(css: string): string[] {
   for (let m = re.exec(css); m; m = re.exec(css)) {
     if (/\.top-bar(?![\w-])/.test(m[1])) out.push(`${m[1].trim()} { ${m[2].trim()} }`);
   }
+  return out;
+}
+
+/** CSS rule bodies whose selector matches `sel` (comments stripped first). */
+function rulesFor(css: string, sel: RegExp): string[] {
+  const out: string[] = [];
+  const re = /([^{}]+)\{([^{}]*)\}/g;
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (let m = re.exec(clean); m; m = re.exec(clean)) if (sel.test(m[1].trim())) out.push(m[2]);
   return out;
 }
 
@@ -157,7 +170,7 @@ describe('top bar: one row and three menus', () => {
   });
 
   it('keeps the row controls out of the menus: name, date, era, speed, resources, undo and redo', () => {
-    const menus = MENUS.map(elementHtml).join('\n');
+    const menus = MENUS.map((id) => elementHtml(id)).join('\n');
     const rowIds = [
       'city-name-btn',
       'hud-date',
@@ -219,5 +232,68 @@ describe('top bar: one row and three menus', () => {
     const row = topBarRules(panelCss).find((r) => /height:\s*48px/.test(r));
     expect(row, 'panel.css gives the bar a 48 px height').toBeTruthy();
     expect(row!).toMatch(/flex-wrap:\s*nowrap/);
+  });
+});
+
+describe('top bar fix round 1: only the chips scroll, the menus open inside the window', () => {
+  it('keeps undo/redo and the menu buttons out of the chips strip, in a group of their own', () => {
+    const chips = elementHtml('', 'class="metrics-strip"');
+    for (const id of ['hud-faith', 'hud-food-rate', 'hud-wood-rate', 'hud-stone-rate', 'hud-gold-rate', 'hud-know-rate', 'hud-pop']) {
+      expect(chips, `#${id} in the chips strip`).toContain(`id="${id}"`);
+    }
+    for (const id of ['btn-undo', 'btn-redo', 'btn-menu-city', 'btn-menu-world', 'btn-menu-view']) {
+      expect(chips, `#${id} not in the chips strip`).not.toContain(`id="${id}"`);
+    }
+    expect(chips).not.toContain('popovertarget=');
+    const controls = elementHtml('', '<div class="controls-cluster">');
+    for (const id of ['btn-undo', 'btn-redo', 'btn-menu-city', 'btn-menu-world', 'btn-menu-view']) {
+      expect(controls, `#${id} in the right-hand group`).toContain(`id="${id}"`);
+    }
+    // The strip and the group are siblings in the row, strip first.
+    const h = header();
+    expect(h.indexOf('class="metrics-strip"')).toBeLessThan(h.indexOf('<div class="controls-cluster">'));
+    expect(h.indexOf('</div>', h.indexOf('id="hud-pop"'))).toBeLessThan(h.indexOf('<div class="controls-cluster">'));
+  });
+
+  it('lets only the chips strip shrink and scroll; the bar itself and the right-hand group never do', () => {
+    const strip = rulesFor(panelCss, /\.top-bar\s*>\s*\.metrics-strip$/).join(';');
+    expect(strip, 'chips strip rule in panel.css').toMatch(/min-width:\s*0/);
+    expect(strip).toMatch(/overflow-x:\s*auto/);
+    expect(strip).toMatch(/flex:\s*0 1 auto/);
+    const group = rulesFor(panelCss, /\.top-bar\s*>\s*\.controls-cluster$/).join(';');
+    expect(group, 'right-hand group rule in panel.css').toMatch(/flex-shrink:\s*0/);
+    const bar = rulesFor(panelCss, /^#app > \.top-bar$/).join(';');
+    expect(bar, 'the bar rule').toMatch(/height:\s*48px/);
+    expect(bar, 'the bar does not scroll').not.toMatch(/overflow(-x)?:\s*(auto|scroll)/);
+    // Photo mode (style.css) hides the bar with opacity; the bar rule must not fight it.
+    expect(bar).not.toMatch(/(^|[;\s])(display|opacity|pointer-events|visibility):/);
+  });
+
+  it('opens every menu at a fixed spot under the bar, right-aligned inside the window, without anchor positioning', () => {
+    const menu = rulesFor(panelCss, /\[popover\]\.top-menu$/).join(';');
+    expect(menu).toMatch(/position:\s*fixed/);
+    expect(menu, 'right-anchored inset').toMatch(/inset:\s*52px 8px auto auto/);
+    expect(menu).toMatch(/max-width:\s*calc\(100vw - 16px\)/);
+    expect(panelCss, 'no anchor positioning for the menus').not.toMatch(/--top-menu-(city|world|view)/);
+    const atmo = rulesFor(panelCss, /^#atmosphere-popover\[popover\]$/).join(';');
+    expect(atmo).toMatch(/position:\s*fixed/);
+    expect(atmo).toMatch(/position-area:\s*none/);
+    expect(atmo).toMatch(/inset:\s*52px 250px auto auto/);
+  });
+
+  it('writes short chip rates: one decimal below 100, whole numbers from 100', () => {
+    expect(formatChipRate(1009.4)).toBe('+1009/t');
+    expect(formatChipRate(-111.0)).toBe('-111/t');
+    expect(formatChipRate(12.34)).toBe('+12.3/t');
+    expect(formatChipRate(-0.4)).toBe('-0.4/t');
+    expect(formatChipRate(99.96)).toBe('+100/t');
+    expect(formatChipRate(0)).toBe('+0.0/t');
+    expect(formatChipRate(-0.04)).toBe('+0.0/t');
+    expect(formatChipRate(Number.NaN)).toBe('+0.0/t');
+    expect(formatPopGrowth(182.3)).toBe(' (+182/t)');
+    expect(formatPopGrowth(3)).toBe(' (+3/t)');
+    expect(formatPopGrowth(-4)).toBe(' (-4/t)');
+    expect(formatPopGrowth(0.5)).toBe(' (+0.5/t)');
+    expect(formatPopGrowth(0)).toBe('');
   });
 });

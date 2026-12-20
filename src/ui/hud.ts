@@ -12,6 +12,7 @@ import {
   isProtectedSkyscraper,
 } from '../sim/civAi.ts';
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
+import { formatChipRate, formatPopGrowth } from './rateText.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
 import { getCachedCitySystems, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
@@ -1623,29 +1624,22 @@ export class HudView {
     const fmtRate = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(1)}/t`;
 
     this.foodLabel.textContent = Math.floor(chosen.food).toLocaleString();
-    this.foodRateLabel.textContent = fmtRate(econ.netFoodPerTick);
+    this.foodRateLabel.textContent = formatChipRate(econ.netFoodPerTick);
     this.foodRateLabel.dataset.deficit = String(econ.netFoodPerTick < 0);
     this.foodRateLabel.title = `Net ${fmtRate(econ.netFoodPerTick)} (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t)`;
     this.woodLabel.textContent = Math.floor(chosen.wood).toLocaleString();
-    this.woodRateLabel.textContent = fmtRate(econ.woodPerTick);
+    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick);
     this.stoneLabel.textContent = Math.floor(chosen.stone).toLocaleString();
-    this.stoneRateLabel.textContent = fmtRate(econ.stonePerTick);
+    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick);
     this.goldLabel.textContent = Math.floor(chosen.gold).toLocaleString();
-    this.goldRateLabel.textContent = fmtRate(econ.goldPerTick);
+    this.goldRateLabel.textContent = formatChipRate(econ.goldPerTick);
     this.knowLabel.textContent = Math.floor(chosen.knowledge).toLocaleString();
-    this.knowRateLabel.textContent = fmtRate(econ.lorePerTick);
+    this.knowRateLabel.textContent = formatChipRate(econ.lorePerTick);
     const liveDelta =
       chosen.lastPopGrowth !== undefined && chosen.lastPopGrowth !== 0
         ? chosen.lastPopGrowth
         : attract.projectedGrowthPerTick;
-    const growthTxt =
-      attract.vacancy <= 0
-        ? ' (Full)'
-        : liveDelta > 0
-          ? ` (+${liveDelta}/t)`
-          : liveDelta < 0
-            ? ` (${liveDelta}/t)`
-            : '';
+    const growthTxt = attract.vacancy <= 0 ? ' (Full)' : formatPopGrowth(liveDelta);
     this.popLabel.textContent = `${chosen.population}/${chosen.housingCap}${growthTxt}`;
 
     this.manaSwitch.checked = state.infiniteMana;

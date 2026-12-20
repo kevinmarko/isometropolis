@@ -454,19 +454,18 @@
 }
 
 /* ---- top bar: one 48 px row (name, date and era, speed, resources, undo/redo), then the City / World / View menus.
- * Scoped under `#app > .top-bar` so these win over style.css, which loads after this file. */
+ * Scoped under `#app > .top-bar` so these win over style.css, which loads after this file. Nothing here sets the bar's
+ * own display, opacity or pointer-events, so photo mode (style.css) still hides it.
+ * Only the resource chips may scroll: name, speed, undo/redo and the menu buttons never shrink and never leave the row. */
 #app > .top-bar {
   flex-wrap: nowrap;
   justify-content: flex-start;
   height: 48px;
   min-height: 48px;
-  padding: 0 8px;
-  gap: 6px;
+  padding: 0 6px;
+  gap: 4px;
   white-space: nowrap;
-  /* Last resort on narrow windows: the row scrolls sideways; it never wraps and never hides a chip. */
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
+  overflow: hidden;
 }
 
 #app > .top-bar > * {
@@ -480,7 +479,7 @@
 }
 
 #app > .top-bar .brand-cluster {
-  gap: 5px;
+  gap: 4px;
 }
 
 /* The decorative bolt before the city name gives its room to the resource chips on windows under 1600 px. */
@@ -491,30 +490,51 @@
 }
 
 #app > .top-bar .city-title-btn {
-  max-width: 150px;
+  max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 4px 7px;
-  font-size: 13px;
+  padding: 4px 6px;
+  font-size: 12.5px;
 }
 
 #app > .top-bar .date-pill,
 #app > .top-bar .era-badge {
-  padding: 3px 6px;
+  padding: 3px 4px;
   font-size: 11px;
 }
 
+#app > .top-bar #speed-toolbar button {
+  min-inline-size: 1.8rem;
+  padding-inline: 4px;
+}
+
 #app > .top-bar .history-btn {
-  padding-inline: 6px;
+  padding-inline: 5px;
+  gap: 3px;
 }
 
-/* Undo/redo and the menus sit together at the right end. */
-#app > .top-bar .controls-cluster {
+/* The chips: the one part of the row that shrinks. On a narrow window they scroll sideways inside their own strip. */
+#app > .top-bar > .metrics-strip {
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+#app > .top-bar .metrics-strip > .metric-chip {
+  flex-shrink: 0;
+}
+
+/* Undo/redo and the menus sit together at the right end and never shrink. */
+#app > .top-bar > .controls-cluster {
+  flex-shrink: 0;
   margin-inline-start: auto;
-  gap: 6px;
+  gap: 4px;
 }
 
-#app > .top-bar .metrics-strip {
+#app > .top-bar .controls-cluster .modal-nav {
   gap: 3px;
 }
 
@@ -526,9 +546,9 @@
     'k k'
     'v r';
   align-items: baseline;
-  column-gap: 4px;
+  column-gap: 3px;
   row-gap: 0;
-  padding: 2px 5px;
+  padding: 2px 4px;
   line-height: 1.2;
 }
 
@@ -549,17 +569,17 @@
 #app > .top-bar .faith-mini-track {
   grid-area: r;
   align-self: center;
-  width: 32px;
+  width: 28px;
 }
 
 #app > .top-bar .top-menu-btn {
-  gap: 2px;
-  padding-inline: 8px 5px;
+  gap: 1px;
+  padding-inline: 6px 3px;
 }
 
 #app > .top-bar .top-menu-btn .ui-icon {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
 }
 
 #app > .top-bar .top-menu-btn:has(+ .top-menu:is(:popover-open, .\:popover-open)) {
@@ -584,28 +604,15 @@
 }
 
 /* The menus render in the top layer; they stay in the header's DOM only so each one follows its button for keyboard
- * and screen-reader order. */
-#btn-menu-city {
-  anchor-name: --top-menu-city;
-}
-#btn-menu-world {
-  anchor-name: --top-menu-world;
-}
-#btn-menu-view {
-  anchor-name: --top-menu-view;
-}
-#menu-city {
-  position-anchor: --top-menu-city;
-}
-#menu-world {
-  position-anchor: --top-menu-world;
-}
-#menu-view {
-  position-anchor: --top-menu-view;
-}
-
-#app > .top-bar .top-menu {
-  min-width: 210px;
+ * and screen-reader order. They open at a fixed spot under the bar's right end, inside the window, with no CSS anchor
+ * positioning (so the popover polyfill path places them the same way). The buttons sit at that right end too. */
+#app > .top-bar [popover].top-menu {
+  position: fixed;
+  inset: 52px 8px auto auto;
+  margin: 0;
+  width: 236px;
+  max-width: calc(100vw - 16px);
+  min-width: 0;
   max-height: calc(100dvh - 64px);
   overflow-y: auto;
   padding: var(--pn-space-3);
@@ -641,40 +648,31 @@
   justify-content: space-between;
 }
 
+#app > .top-bar .top-menu > .ux-time {
+  justify-content: space-between;
+}
+
+#app > .top-bar .top-menu > .ux-time input[type='range'] {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 #app > .top-bar .top-menu .civ-switcher > .civ-pill {
   flex: 1 1 0;
 }
 
-@supports (position-area: block-end) {
-  #app > .top-bar [popover].top-menu {
-    position: fixed;
-    inset: auto;
-    margin: 4px 0 0;
-    position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-inline;
-  }
-
-  /* Sky & Audio now sits in the View menu: open its panel beside the menu, not over the menu's lower buttons. */
-  #atmosphere-popover[popover] {
-    margin: 0 6px;
-    position-area: inline-start span-block-end;
-    position-try-fallbacks: flip-inline, flip-block;
-  }
+/* Sky & Audio sits in the View menu: its panel opens just left of the menu (236 px wide at 8 px from the right edge),
+ * also at a fixed spot so it never depends on anchor positioning. `position-area: none` cancels style.css's anchored
+ * placement where the browser supports it. */
+#atmosphere-popover[popover] {
+  position: fixed;
+  position-area: none;
+  inset: 52px 250px auto auto;
+  margin: 0;
+  max-width: calc(100vw - 258px);
 }
 
-@supports not (position-area: block-end) {
-  #app > .top-bar [popover].top-menu {
-    position: fixed;
-    inset: 52px 10px auto auto;
-    margin: 0;
-  }
-
-  #atmosphere-popover[popover] {
-    inset: 52px 236px auto auto;
-  }
-}
-
-/* Photo mode hides the bar; an open menu (top layer) must not float over the postcard. */
+/* Photo mode hides the bar; an open menu (top layer, unaffected by the bar's opacity) must not float over the postcard. */
 body.photo-mode .top-bar .top-menu {
   visibility: hidden;
 }
