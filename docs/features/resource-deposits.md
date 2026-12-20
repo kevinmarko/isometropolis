@@ -35,7 +35,7 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   not only inside the Details fold. Stone and gold-ore deposits are still named in Details as before.
 - **Stone and gold mines now need a real deposit.** The Mill / Mine decree builds a Stone & Ore Mine only on a stone or
   gold-ore deposit (`hasStoneDeposit`, `src/sim/mineSites.ts`); a bare hill or scorched rock gets a Lumber Mill, so the
-  player is never stuck. The decree refuses a coal seam ("That is a coal seam: use the Coal Mine decree."), because
+  player is never stuck. The decree refuses a coal seam ("That is a coal seam: use the Coal Mine decree to dig it."), because
   building over it would erase it. Mines already standing are never re-checked.
 - **Power plants stay free (user decision).** Nothing in the power system changed. A civ with zero coal keeps full plant
   output and never has a brownout from coal. The player does not want refuelling chores.
@@ -83,9 +83,17 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   lines, the overlay and minimap colours. It drives the real `HudView` over a stub `document`.
 
 ## Playtest
-- Not played in the browser when this was written: everything above is unit tested only. The Step 6 playtest (new game,
-  find a seam on the Ore/Wood overlay, build a Coal Mine, watch the Coal chip and the gold) is still to be done and
-  recorded here.
+- Played on 2026-12-20 in a production build, headless Chromium (software GL, no GPU), no console errors. A real new
+  game from the Map Generator gave a capital at (125,53), 39 seams and a nearest seam 11 tiles away holding 110 tons.
+  The Coal chip showed "Coal 0 +0.0/t" with a plain tooltip that says power plants do not need coal.
+- Built a Coal Mine on that seam (`civ_coal_mine`). Over 6 macro ticks the seam fell 110 to 95.6 (2.4 a tick), the stock
+  went 1.8, 3.15, 4.16, 4.92, 5.49, 5.92 as the quarter sale ate into it, and the gold rate read "+1.7/t" with the sale in it.
+- Hover inspector: a bare seam reads "Coal seam (110)" with the Build Coal Mine hint; a mine on a seam reads the mine plus
+  "Coal seam (110)"; a dry mine reads "Seam exhausted", stands idle, and leftover coal keeps selling.
+- Ore/Wood overlay (the real `button[data-overlay="resources"]`): the 3D view paints the seam tile charcoal beside the
+  green timber, grey stone and yellow gold ore; the minimap shows coal pixels in Ore/Wood mode (a lone seam tile can drop
+  out of the downsampled minimap).
+- Not played: a real GPU, a long run, a saved-and-reloaded game in the browser, and the showcase city (only 2 seams).
 
 ## Known limits
 - Balance is thin: a whole seam is worth 36 to 96 gold in total at 0.4 gold a ton, a few ticks of a starting city's
