@@ -787,6 +787,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'arcade_pier',
   'marina_berth',
   'yacht_club',
+  // [feat-war-economy] (appended; never reorder)
+  'war_memorial',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -5785,6 +5787,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_substation') return 'substation';
     if (tool === 'civ_courthouse') return 'courthouse';
     if (tool === 'civ_post_office') return 'post_office';
+    if (tool === 'civ_war_memorial') return 'war_memorial';
     if (tool === 'civ_museum') return 'museum';
     if (tool === 'civ_arena') return 'arena';
     if (tool === 'civ_art_museum') return 'art_museum';

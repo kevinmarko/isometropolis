@@ -1648,6 +1648,7 @@ export class HudView {
     const civicExpansionBtns: Array<[ToolId, StructureType]> = [
       ['civ_courthouse', 'courthouse'],
       ['civ_post_office', 'post_office'],
+      ['civ_war_memorial', 'war_memorial'],
       ['civ_museum', 'museum'],
       ['civ_arena', 'arena'],
       ['civ_art_museum', 'art_museum'],

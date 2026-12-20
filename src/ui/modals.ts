@@ -224,6 +224,7 @@ import {
 import { closeTopLayer } from './a11yFallbacks.ts';
 import { UtilityReportView } from './utilityReport.ts';
 import { countLineStops, formatAvgCommute } from '../sim/trafficThresholds.ts';
+import { renderCivWarEconomyCard } from './warEconomyPanel.ts';
 
 /** planLineRoute result per line object, valid while the line keeps the same path array (lines are rebuilt as new objects). */
 const lineRoutedCache = new WeakMap<TransitLine, { path: TransitLine['path']; routed: boolean }>();
@@ -3304,6 +3305,7 @@ export class ModalsController {
             🌾 ${Math.floor(civ.food)} · 🪵 ${Math.floor(civ.wood)} · 🪨 ${Math.floor(civ.stone)} · 🪙 ${Math.floor(civ.gold)} ·
             ⚔️ ${soldiers} Forces (${veterans}★ Vet) · 📚 ${scholars} Scholars · ⛵ ${ships} Ships · 🎈 ${skyships} Skyships
           </div>
+          ${isChosen ? renderCivWarEconomyCard(civ) : ''}
           ${standingHtml}
           ${
             !isChosen

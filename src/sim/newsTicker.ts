@@ -6,6 +6,7 @@ import { civicHazardHeadlines } from './emergencyResponse.ts';
 import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from './events.ts';
 import { NewsHeadline, SupplyProblemCause, WorldContext } from '../types.ts';
 import { scenarioTimeLeftLabel } from './scenarios.ts';
+import { warHeadlines } from './war/warNews.ts';
 
 const SUPPLY_CAUSE_LABEL: Record<SupplyProblemCause, string> = {
   no_suppliers: 'Nothing Makes Goods Yet',
@@ -172,6 +173,9 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
       actionKind: 'peace',
     });
   }
+
+  // War economy news gathered by this tick's war step (sim/war/warNews.ts). The tick resets it; do not clear it here.
+  if (ctx.pendingWarNews) headlines.push(...warHeadlines(ctx, ctx.pendingWarNews));
 
   if (ctx.activeScenario && !ctx.activeScenario.completed) {
     const metCount = ctx.activeScenario.objectives.filter((o) => o.met).length;
