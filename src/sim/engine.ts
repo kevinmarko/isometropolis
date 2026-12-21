@@ -7402,9 +7402,9 @@ export class WorldState implements WorldContext {
           const shallow = cell.elevation === 0 && cell.terrain === 'water';
           if (!shallow && cell.elevation !== 1) return false;
         } else if (relaxed) {
-          // up to one step of slope, dry land only
+          // up to one step of slope, dry land only, nothing built (trees and resource nodes are fine)
           if (cell.elevation <= 0 || Math.abs(cell.elevation - base.elevation) > 1) return false;
-          if (cell.terrain === 'water' || cell.terrain === 'deep_water') return false;
+          if (cell.structure !== 'none' || cell.terrain === 'water' || cell.terrain === 'deep_water') return false;
         } else if (cell.elevation !== base.elevation) {
           return false;
         }

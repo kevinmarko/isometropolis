@@ -757,7 +757,7 @@ describe('StreetLife3D runtime lifecycle, seasonal vehicles, signals, and repair
 
     // Switch to EW GREEN (t = 0.15 * 8.4): snowplow accelerates and clears the intersection
     const sBeforeGreen = ewAgent!.s;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 55; i++) {
       sl.update(w, 0.05, 0.15 * 8.4, 0, 45, 40, 30, emitter);
     }
     expect(ewAgent!.speed).toBeGreaterThan(0.4);

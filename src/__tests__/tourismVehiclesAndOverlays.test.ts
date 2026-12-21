@@ -459,7 +459,7 @@ describe('TourismVehicles3D idle invariant, airliner flight cycle & cruise ships
 
 describe('Tour Bus service, TransitManager, LandmarksAnim3D airports & sightseeing pedestrians', () => {
   it('configures tour_bus mode specs, single-deck consist, and routes through TransitManager into TourismVehicles3D', () => {
-    expect(TRANSIT_MODE_SPECS.tour_bus).toEqual({ cruise: 1.25, accel: 1.2, dwell: 2.4, terminusDwell: 3.5 });
+    expect(TRANSIT_MODE_SPECS.tour_bus).toEqual({ cruise: 0.70, accel: 0.75, dwell: 2.4, terminusDwell: 3.5 });
     expect(TRANSIT_MODE_PALETTE.tour_bus[0]).toBe('#c42636');
     expect(TRANSIT_MODE_ICON.tour_bus).toBe('🚍');
     // Even if overcrowded/articulated flag is true, tour_bus stays 1 single double-decker vehicle

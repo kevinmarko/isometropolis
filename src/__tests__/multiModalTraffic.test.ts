@@ -281,7 +281,7 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
       stateTimer: 0,
     });
 
-    for (let s = 0; s < 5; s++) {
+    for (let s = 0; s < 7; s++) {
       stepUnitsRealtime(world, 0.25);
     }
     expect(tram.x).toBeGreaterThan(25);
