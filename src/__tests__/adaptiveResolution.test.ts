@@ -308,15 +308,25 @@ describe('adaptive resolution wiring (Renderer3D)', () => {
     expect(composerRatio(p)).toBe(2);
   });
 
-  it('a governor step calls resize exactly once, and every pass is at the new size', () => {
+  it('a governor step calls resize exactly once, keeps the canvas steady, and resizes MSAA/GTAO once without touching bloom', () => {
     const ratios: number[] = [];
     const p = standIn('high', 2, ratios);
+    const ratioCountBefore = ratios.length;
+    const msaa = p.composer!.passes[0] as MsaaRenderPass;
+    const msaaSpy = vi.spyOn(msaa, 'setSize');
+    const gtaoSpy = vi.spyOn(p.gtao!, 'setSize');
+    const bloom = (p as unknown as { bloom: { setSize: (w: number, h: number) => void } }).bloom;
+    const bloomSpy = vi.spyOn(bloom, 'setSize');
     const calls = frames(p, settleFrames + blockFrames + 1, 25);
     expect(calls).toBe(1);
     expect(composerRatio(p)).toBe(1.75);
     expect(msaaSize(p)).toEqual([1400, 1050]);
     expect(gtaoSize(p)).toEqual([700, 525]);
-    expect(ratios[ratios.length - 1]).toBe(1.75); // the canvas too
+    expect(ratios.length).toBe(ratioCountBefore); // canvas backing buffer stays steady (no black flash)
+    expect(ratios[ratios.length - 1]).toBe(2);
+    expect(msaaSpy).toHaveBeenCalledTimes(1);
+    expect(gtaoSpy).toHaveBeenCalledTimes(1);
+    expect(bloomSpy).not.toHaveBeenCalled();
     // the grade's sharpen follows: 0.4 / 1.75
     p.updateAaSharpen();
     expect((p.grade!.uniforms.uSharp.value as number)).toBeCloseTo(AA_SHARPEN_MSAA / 1.75, 9);

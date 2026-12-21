@@ -1,5 +1,73 @@
 import * as THREE from 'three';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { SAFE_HDR_GLSL } from './antialias.ts';
+import { EDGE_ACCENT_T0, EDGE_ACCENT_T1, edgeAccentGlslFunctions, type EdgeAccentCompositeParams } from './edgeAccent.ts';
+
+function patchGtaoShaders(gtaoMaterial: THREE.ShaderMaterial, pdMaterial: THREE.ShaderMaterial): void {
+  const clampP = 'ivec2 p = clamp(ivec2(uv * size), ivec2(2), max(ivec2(2), ivec2(size) - ivec2(3)));';
+  const safeCross = [
+    'vec3 cr = cross(dpdx, dpdy);',
+    '\t\t\tfloat crLen = length(cr);',
+    '\t\t\treturn crLen > 1e-6 ? cr / crLen : vec3(0.0, 0.0, 1.0);',
+  ].join('\n');
+
+  gtaoMaterial.fragmentShader = gtaoMaterial.fragmentShader
+    .replace('ivec2 p = ivec2(uv * size);', clampP)
+    .replace('return normalize(cross(dpdx, dpdy));', safeCross)
+    .replace(
+      [
+        'vec3 viewDir = normalize(-viewPos.xyz);',
+        '\t\t\t\tvec3 sliceBitangent = normalize(cross(sampleDir.xyz, viewDir));',
+        '\t\t\t\tvec3 sliceTangent = cross(sliceBitangent, viewDir);',
+        '\t\t\t\tvec3 normalInSlice = normalize(viewNormal - sliceBitangent * dot(viewNormal, sliceBitangent));',
+      ].join('\n'),
+      [
+        'float vdViewLen = length(viewPos.xyz);',
+        '\t\t\t\tvec3 viewDir = vdViewLen > 1e-5 ? -viewPos.xyz / vdViewLen : vec3(0.0, 0.0, 1.0);',
+        '\t\t\t\tvec3 sbRaw = cross(sampleDir.xyz, viewDir);',
+        '\t\t\t\tfloat sbLen = length(sbRaw);',
+        '\t\t\t\tvec3 sliceBitangent = sbLen > 1e-6 ? sbRaw / sbLen : vec3(1.0, 0.0, 0.0);',
+        '\t\t\t\tvec3 sliceTangent = cross(sliceBitangent, viewDir);',
+        '\t\t\t\tvec3 nisRaw = viewNormal - sliceBitangent * dot(viewNormal, sliceBitangent);',
+        '\t\t\t\tfloat nisLen = length(nisRaw);',
+        '\t\t\t\tvec3 normalInSlice = nisLen > 1e-6 ? nisRaw / nisLen : viewNormal;',
+      ].join('\n')
+    )
+    .replaceAll(
+      'float sampleCosHorizon = dot(viewDir, normalize(viewDelta));',
+      'float vdLen = length(viewDelta); float sampleCosHorizon = vdLen > 1e-5 ? dot(viewDir, viewDelta / vdLen) : -1.0;'
+    )
+    .replace(
+      'vec2 sinHorizons = sqrt(1. - cosHorizons * cosHorizons);',
+      'cosHorizons = clamp(cosHorizons, -1.0, 1.0);\n\t\t\t\tvec2 sinHorizons = sqrt(max(vec2(0.0), 1.0 - cosHorizons * cosHorizons));'
+    )
+    .replace(
+      'ao = pow(ao, scale);',
+      'ao = (ao >= 0.0 && ao <= 1.0) ? (ao > 1e-5 ? pow(ao, scale) : 0.0) : 1.0;'
+    );
+  gtaoMaterial.needsUpdate = true;
+
+  pdMaterial.fragmentShader = pdMaterial.fragmentShader
+    .replace('ivec2 p = ivec2(uv * size);', clampP)
+    .replace('return normalize(cross(dpdx, dpdy));', safeCross)
+    .replace('float normalSimilarity = pow(max(normalDiff, 0.), normalPhi);', 'float normalSimilarity = pow(max(normalDiff, 1e-5), normalPhi);')
+    .replace(
+      'denoised += w * neighborColor;\n\t\t\ttotalWeight += w;',
+      'if (w >= 0.0 && all(greaterThanEqual(neighborColor, vec3(0.0))) && all(lessThanEqual(neighborColor, vec3(1.0)))) {\n\t\t\t\tdenoised += w * neighborColor;\n\t\t\t\ttotalWeight += w;\n\t\t\t}'
+    )
+    .replace(
+      'gl_FragColor = FRAGMENT_OUTPUT;',
+      [
+        'denoised = vec3(',
+        '\t\t\t\t(denoised.r >= 0.0 && denoised.r <= 1.0) ? denoised.r : 1.0,',
+        '\t\t\t\t(denoised.g >= 0.0 && denoised.g <= 1.0) ? denoised.g : 1.0,',
+        '\t\t\t\t(denoised.b >= 0.0 && denoised.b <= 1.0) ? denoised.b : 1.0',
+        '\t\t\t);',
+        '\t\t\tgl_FragColor = FRAGMENT_OUTPUT;',
+      ].join('\n')
+    );
+  pdMaterial.needsUpdate = true;
+}
 
 /**
  * GTAOPass that reuses the main RenderPass depth instead of re-rendering the scene into its own
@@ -12,10 +80,16 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
  *
  * With the MSAA scene pass (postfx/antialias.ts) the composer's targets carry no depth texture: the scene's depth
  * lives in that pass' own target (resolved from the multisampled depth buffer), supplied through `depthSource`.
+ * When `colorSource` and `edgeAccentSource` are supplied, `SharedDepthGTAOPass` composites the resolved scene colour,
+ * denoised AO, and optional depth edge accent directly into `writeBuffer` in a single full-screen pass instead of
+ * running separate copy, blend, and edge-accent passes.
  */
 export class SharedDepthGTAOPass extends GTAOPass {
   private readonly placeholderDepth: THREE.DepthTexture;
   private readonly depthSource: (() => THREE.DepthTexture | null) | undefined;
+  private readonly colorSource: (() => THREE.Texture | null) | undefined;
+  private readonly edgeAccentSource: (() => EdgeAccentCompositeParams | null) | undefined;
+  readonly compositeMaterial: THREE.ShaderMaterial;
 
   /**
    * @param depthSource where to read the scene's depth each frame; when it is missing or returns null the current
@@ -27,9 +101,13 @@ export class SharedDepthGTAOPass extends GTAOPass {
     width: number,
     height: number,
     depthSource?: () => THREE.DepthTexture | null,
+    colorSource?: () => THREE.Texture | null,
+    edgeAccentSource?: () => EdgeAccentCompositeParams | null,
   ) {
     super(scene, camera, width, height);
     this.depthSource = depthSource;
+    this.colorSource = colorSource;
+    this.edgeAccentSource = edgeAccentSource;
     const initialDepth = this.depthTexture;
     // Switch to "no normal texture": depth supplied per frame, normals derived from depth.
     this.placeholderDepth = new THREE.DepthTexture(1, 1);
@@ -37,6 +115,61 @@ export class SharedDepthGTAOPass extends GTAOPass {
     // The self-owned G-buffer target (and its initial depth texture) is no longer used; free its GPU memory.
     initialDepth?.dispose();
     (this as unknown as { normalRenderTarget: THREE.WebGLRenderTarget }).normalRenderTarget.dispose();
+
+    patchGtaoShaders(this.gtaoMaterial, this.pdMaterial);
+
+    this.compositeMaterial = new THREE.ShaderMaterial({
+      name: 'SharedDepthGTAO.composite',
+      uniforms: {
+        tDiffuse: { value: null as THREE.Texture | null },
+        tAo: { value: null as THREE.Texture | null },
+        tDepth: { value: null as THREE.Texture | null },
+        uIntensity: { value: 1.0 },
+        uEdgeAmount: { value: 0.0 },
+        uEdgeSpan: { value: 999.0 },
+        uEdgeTexel: { value: new THREE.Vector2(1, 1) },
+        uEdgeT0: { value: EDGE_ACCENT_T0 },
+        uEdgeT1: { value: EDGE_ACCENT_T1 },
+      },
+      vertexShader: `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+      fragmentShader: `
+uniform sampler2D tDiffuse;
+uniform sampler2D tAo;
+uniform sampler2D tDepth;
+uniform float uIntensity;
+uniform float uEdgeAmount;
+uniform float uEdgeSpan;
+uniform vec2 uEdgeTexel;
+uniform float uEdgeT0;
+uniform float uEdgeT1;
+varying vec2 vUv;
+${SAFE_HDR_GLSL}
+${edgeAccentGlslFunctions('tDepth', 'uEdgeTexel', 'uEdgeSpan', 'uEdgeT0', 'uEdgeT1')}
+void main() {
+  vec4 src = texture2D(tDiffuse, vUv);
+  vec3 rgb = safeHdr(src.rgb);
+  vec3 aoRaw = texture2D(tAo, vUv).rgb;
+  vec3 aoSafe = vec3(
+    (aoRaw.r >= 0.0 && aoRaw.r <= 1.0) ? aoRaw.r : 1.0,
+    (aoRaw.g >= 0.0 && aoRaw.g <= 1.0) ? aoRaw.g : 1.0,
+    (aoRaw.b >= 0.0 && aoRaw.b <= 1.0) ? aoRaw.b : 1.0
+  );
+  rgb *= mix(vec3(1.0), aoSafe, uIntensity);
+  if (uEdgeAmount > 0.0) {
+    float k = evalEdgeAccent();
+    rgb *= 1.0 - clamp(uEdgeAmount, 0.0, 1.0) * k;
+  }
+  gl_FragColor = vec4(rgb, src.a);
+}`,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.NoBlending,
+    });
   }
 
   override render(
@@ -57,7 +190,40 @@ export class SharedDepthGTAOPass extends GTAOPass {
     this.depthTexture = depth;
     this.gtaoMaterial.uniforms.tDepth.value = depth;
     this.pdMaterial.uniforms.tDepth.value = depth;
-    super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+
+    if (this.output !== GTAOPass.OUTPUT.Default) {
+      super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+      return;
+    }
+
+    const cam = this.camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+    this.gtaoMaterial.uniforms.cameraNear.value = cam.near;
+    this.gtaoMaterial.uniforms.cameraFar.value = cam.far;
+    this.gtaoMaterial.uniforms.cameraProjectionMatrix.value.copy(this.camera.projectionMatrix);
+    this.gtaoMaterial.uniforms.cameraProjectionMatrixInverse.value.copy(this.camera.projectionMatrixInverse);
+    this.gtaoMaterial.uniforms.cameraWorldMatrix.value.copy(this.camera.matrixWorld);
+    this.renderPass(renderer, this.gtaoMaterial, this.gtaoRenderTarget, 0xffffff, 1.0);
+
+    this.pdMaterial.uniforms.cameraProjectionMatrixInverse.value.copy(this.camera.projectionMatrixInverse);
+    this.renderPass(renderer, this.pdMaterial, this.pdRenderTarget, 0xffffff, 1.0);
+
+    const cu = this.compositeMaterial.uniforms;
+    cu.tDiffuse.value = this.colorSource?.() ?? readBuffer.texture;
+    cu.tAo.value = this.pdRenderTarget.texture;
+    cu.uIntensity.value = this.blendIntensity;
+
+    const edge = this.edgeAccentSource?.();
+    if (edge && edge.enabled && edge.amount > 1e-3 && depth !== writeBuffer.depthTexture) {
+      cu.tDepth.value = depth;
+      cu.uEdgeAmount.value = edge.amount;
+      cu.uEdgeSpan.value = edge.span;
+      (cu.uEdgeTexel.value as THREE.Vector2).copy(edge.texel);
+      edge.markConsumed();
+    } else {
+      cu.uEdgeAmount.value = 0;
+    }
+
+    this.renderPass(renderer, this.compositeMaterial, this.renderToScreen ? null : writeBuffer);
   }
 
   override dispose(): void {
@@ -65,6 +231,7 @@ export class SharedDepthGTAOPass extends GTAOPass {
     this.placeholderDepth.dispose();
     this.gtaoMaterial.dispose();
     (this as unknown as { blendMaterial?: THREE.Material }).blendMaterial?.dispose();
+    this.compositeMaterial.dispose();
   }
 }
 

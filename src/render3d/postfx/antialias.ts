@@ -4,6 +4,15 @@ import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
 import type { Quality3D } from '../renderer3d.ts';
 
 /**
+ * Sanitises HDR colour channels before filtering/tonemapping so a stray NaN or +Inf from any shader
+ * cannot poison `UnrealBloomPass` mip chains or turn the screen black.
+ */
+export const SAFE_HDR_GLSL = `
+float safeHdrChannel(float x) { return (x >= 0.0 && x < 65000.0) ? x : 0.0; }
+vec3 safeHdr(vec3 c) { return vec3(safeHdrChannel(c.r), safeHdrChannel(c.g), safeHdrChannel(c.b)); }
+`;
+
+/**
  * Anti-aliasing for the post-processing composer.
  *
  * `WebGLRenderer({ antialias: true })` only multisamples the canvas' own framebuffer. On `medium` and `high` the scene
@@ -72,11 +81,20 @@ export class MsaaRenderPass extends Pass {
   private readonly camera: THREE.Camera;
   private readonly copyMaterial: THREE.ShaderMaterial;
   private readonly fsQuad: FullScreenQuad;
+  private readonly skipCopyWhen: (() => boolean) | undefined;
 
-  constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, samples: number) {
+  constructor(
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    width: number,
+    height: number,
+    samples: number,
+    skipCopyWhen?: () => boolean,
+  ) {
     super();
     this.scene = scene;
     this.camera = camera;
+    this.skipCopyWhen = skipCopyWhen;
     this.clear = true;
     this.needsSwap = false;
 
@@ -90,7 +108,15 @@ export class MsaaRenderPass extends Pass {
       name: 'MsaaRenderPass.copy',
       uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms),
       vertexShader: CopyShader.vertexShader,
-      fragmentShader: CopyShader.fragmentShader,
+      fragmentShader: `
+uniform float opacity;
+uniform sampler2D tDiffuse;
+varying vec2 vUv;
+${SAFE_HDR_GLSL}
+void main() {
+  vec4 texel = texture2D(tDiffuse, vUv);
+  gl_FragColor = vec4(safeHdr(texel.rgb), texel.a) * opacity;
+}`,
       // readBuffer may hold a stale depth buffer from earlier frames; the copy must not be depth tested or write it.
       depthTest: false,
       depthWrite: false,
@@ -112,6 +138,10 @@ export class MsaaRenderPass extends Pass {
     if (this.clear) renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
     renderer.render(this.scene, this.camera);
     renderer.autoClear = oldAutoClear;
+
+    if (!this.renderToScreen && this.skipCopyWhen?.()) {
+      return;
+    }
 
     // renderer.render() has resolved the multisampled buffers into target.texture / target.depthTexture by now.
     this.copyMaterial.uniforms.tDiffuse.value = this.target.texture;

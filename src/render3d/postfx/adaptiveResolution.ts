@@ -32,6 +32,29 @@
 /** Resolution steps on `high`, highest first. */
 export const RESOLUTION_STEPS: readonly number[] = [2, 1.75, 1.5, 1.25, 1];
 
+/**
+ * Maximum scene render-target pixel count (width * height * res^2) for 4x MSAA half-float on `high`.
+ * Allows full 2x Retina up to ~1728x1000 (e.g. 1440x900@2x = 5.18M) while capping 4K/5K screens so
+ * 4x MSAA + depth + ping-pong targets cannot exhaust GPU VRAM and trigger context loss.
+ */
+export const MAX_COMPOSER_PIXELS = 6_000_000;
+
+/**
+ * Effective upper pixel-ratio cap for the composer on `high`, clamped by both `min(dpr, 2)` and
+ * `MAX_COMPOSER_PIXELS` across the current CSS viewport.
+ */
+export function pixelBudgetCap(
+  vw: number,
+  vh: number,
+  dpr: number,
+  maxPixels = MAX_COMPOSER_PIXELS,
+): number {
+  const safeDpr = Number.isFinite(dpr) ? Math.max(1, Math.min(2, dpr)) : 1;
+  const area = Math.max(1, (Number.isFinite(vw) ? vw : 1) * (Number.isFinite(vh) ? vh : 1));
+  const budget = Math.sqrt(Math.max(1, maxPixels) / area);
+  return Math.max(1, Math.min(safeDpr, budget));
+}
+
 export interface ResolutionGovernorOptions {
   /** Highest first; the last is the floor. */
   steps: readonly number[];

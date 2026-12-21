@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
+import { SAFE_HDR_GLSL } from './antialias.ts';
 
 /**
  * Depth edge accent (high quality, MSAA composer only): a faint darkening of the one-pixel band where a surface is much
@@ -103,6 +104,34 @@ export function edgeAccentAmount({ zoom, nightVis, override, enabled = true }: E
   return strength * EDGE_ACCENT_MAX_DARK * zoomFade * nightFade;
 }
 
+/** Shared GLSL 9-tap depth-edge accent evaluator (used by EdgeAccentShader and SharedDepthGTAOPass composite). */
+export function edgeAccentGlslFunctions(depthUniform = 'tDepth', texelUniform = 'uTexel', spanUniform = 'uSpan', t0Uniform = 'uT0', t1Uniform = 'uT1'): string {
+  return `
+const float FAR = ${EDGE_ACCENT_DEPTH_FAR.toFixed(6)};
+float tap(float x, float y) { return texture2D(${depthUniform}, vUv + vec2(x, y) * ${texelUniform}).x; }
+float pairEdge(float c, float a, float b) {
+  if (a >= FAR) return 0.0;
+  float jump = (a - c) * ${spanUniform};
+  float slope = b >= FAR ? 0.0 : max((c - b) * ${spanUniform}, 0.0);
+  return smoothstep(${t0Uniform}, ${t1Uniform}, jump - slope);
+}
+float evalEdgeAccent() {
+  float c = tap(0.0, 0.0);
+  if (c >= FAR) return 0.0;
+  float n = tap(0.0, 1.0);
+  float s = tap(0.0, -1.0);
+  float e = tap(1.0, 0.0);
+  float w = tap(-1.0, 0.0);
+  float ne = tap(1.0, 1.0);
+  float nw = tap(-1.0, 1.0);
+  float se = tap(1.0, -1.0);
+  float sw = tap(-1.0, -1.0);
+  float axis = pairEdge(c, n, s) + pairEdge(c, s, n) + pairEdge(c, e, w) + pairEdge(c, w, e);
+  float diag = pairEdge(c, ne, sw) + pairEdge(c, sw, ne) + pairEdge(c, nw, se) + pairEdge(c, se, nw);
+  return clamp((axis + 0.5 * diag) * 0.5, 0.0, 1.0);
+}`;
+}
+
 /** GLSL of the pass; must match `edgeAccentWeight` / `edgeAccentShade` above. */
 export const EdgeAccentShader = {
   uniforms: {
@@ -129,32 +158,25 @@ uniform float uT0;
 uniform float uT1;
 uniform float uAmount;
 varying vec2 vUv;
-const float FAR = ${EDGE_ACCENT_DEPTH_FAR.toFixed(6)};
-float tap(float x, float y) { return texture2D(tDepth, vUv + vec2(x, y) * uTexel).x; }
-float pairEdge(float c, float a, float b) {
-  if (a >= FAR) return 0.0;
-  float jump = (a - c) * uSpan;
-  float slope = b >= FAR ? 0.0 : max((c - b) * uSpan, 0.0);
-  return smoothstep(uT0, uT1, jump - slope);
-}
+${SAFE_HDR_GLSL}
+${edgeAccentGlslFunctions()}
 void main() {
   vec4 col = texture2D(tDiffuse, vUv);
+  vec3 rgb = safeHdr(col.rgb);
   float c = tap(0.0, 0.0);
-  if (c >= FAR) { gl_FragColor = col; return; }
-  float n = tap(0.0, 1.0);
-  float s = tap(0.0, -1.0);
-  float e = tap(1.0, 0.0);
-  float w = tap(-1.0, 0.0);
-  float ne = tap(1.0, 1.0);
-  float nw = tap(-1.0, 1.0);
-  float se = tap(1.0, -1.0);
-  float sw = tap(-1.0, -1.0);
-  float axis = pairEdge(c, n, s) + pairEdge(c, s, n) + pairEdge(c, e, w) + pairEdge(c, w, e);
-  float diag = pairEdge(c, ne, sw) + pairEdge(c, sw, ne) + pairEdge(c, nw, se) + pairEdge(c, se, nw);
-  float k = clamp((axis + 0.5 * diag) * 0.5, 0.0, 1.0);
-  gl_FragColor = vec4(col.rgb * (1.0 - clamp(uAmount, 0.0, 1.0) * k), col.a);
+  if (c >= FAR) { gl_FragColor = vec4(rgb, col.a); return; }
+  float k = evalEdgeAccent();
+  gl_FragColor = vec4(rgb * (1.0 - clamp(uAmount, 0.0, 1.0) * k), col.a);
 }`,
 };
+
+export interface EdgeAccentCompositeParams {
+  enabled: boolean;
+  amount: number;
+  span: number;
+  texel: THREE.Vector2;
+  markConsumed: () => void;
+}
 
 /**
  * The full-screen pass. `depthSource` supplies the scene depth each frame (MsaaRenderPass.target.depthTexture). With
@@ -165,10 +187,14 @@ export class EdgeAccentPass extends Pass {
   readonly material: THREE.ShaderMaterial;
   private readonly fsQuad: FullScreenQuad;
   private readonly depthSource: () => THREE.DepthTexture | null;
+  private readonly colorSource: (() => THREE.Texture | null) | undefined;
+  private consumedByGtao = false;
+  private readonly compositeParams: EdgeAccentCompositeParams;
 
-  constructor(depthSource: () => THREE.DepthTexture | null) {
+  constructor(depthSource: () => THREE.DepthTexture | null, colorSource?: () => THREE.Texture | null) {
     super();
     this.depthSource = depthSource;
+    this.colorSource = colorSource;
     this.material = new THREE.ShaderMaterial({
       name: 'EdgeAccent',
       uniforms: THREE.UniformsUtils.clone(EdgeAccentShader.uniforms),
@@ -179,10 +205,20 @@ export class EdgeAccentPass extends Pass {
     });
     this.fsQuad = new FullScreenQuad(this.material);
     this.enabled = false; // until the first update() gives it a strength
+    this.compositeParams = {
+      enabled: false,
+      amount: 0,
+      span: 999,
+      texel: new THREE.Vector2(1, 1),
+      markConsumed: () => {
+        this.consumedByGtao = true;
+      },
+    };
   }
 
   /** Per-frame uniforms: darkening (0 disables the pass), camera depth span, one texel of the input. */
   update(amount: number, camera: THREE.OrthographicCamera, width: number, height: number): void {
+    this.consumedByGtao = false;
     const u = this.material.uniforms;
     u.uAmount.value = clamp01(amount);
     u.uSpan.value = Math.max(1e-3, camera.far - camera.near);
@@ -190,18 +226,33 @@ export class EdgeAccentPass extends Pass {
     this.enabled = amount > 1e-3;
   }
 
+  /** Snapshot of per-frame uniforms for SharedDepthGTAOPass to fold edge accent into its composite pass. */
+  getCompositeParams(): EdgeAccentCompositeParams {
+    const u = this.material.uniforms;
+    this.compositeParams.enabled = this.enabled;
+    this.compositeParams.amount = u.uAmount.value as number;
+    this.compositeParams.span = u.uSpan.value as number;
+    this.compositeParams.texel.copy(u.uTexel.value as THREE.Vector2);
+    return this.compositeParams;
+  }
+
   render(
     renderer: THREE.WebGLRenderer,
     writeBuffer: THREE.WebGLRenderTarget,
     readBuffer: THREE.WebGLRenderTarget,
   ): void {
+    if (this.consumedByGtao) {
+      this.consumedByGtao = false;
+      this.needsSwap = false;
+      return;
+    }
     const depth = this.depthSource();
     if (!depth || depth === writeBuffer.depthTexture) {
       this.needsSwap = false;
       return;
     }
     this.needsSwap = true;
-    this.material.uniforms.tDiffuse.value = readBuffer.texture;
+    this.material.uniforms.tDiffuse.value = this.colorSource?.() ?? readBuffer.texture;
     this.material.uniforms.tDepth.value = depth;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     if (this.clear) renderer.clear();
