@@ -134,6 +134,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/oilDerrick.test.ts', // ~30 s: a dozen small worlds, a seeded rival run and a 120-tick zoning run
   'src/__tests__/oilGeneration.test.ts', // ~20 s: builds every map preset, plus twenty whole worlds (same shape as coalGeneration) [feat-resource-deposits-oil]
   'src/__tests__/coalSales.test.ts', // ~9-11 s: a dozen small worlds, about 35 income steps at ~150 ms each
+  'src/__tests__/oilSales.test.ts', // ~11 s: a dozen small worlds, about 50 income steps at ~150 ms each [feat-resource-deposits-oil]
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

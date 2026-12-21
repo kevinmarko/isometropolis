@@ -213,6 +213,41 @@ export function coalSale(stock: number): { tons: number; gold: number } {
   return { tons, gold: tons * COAL_PRICE_GOLD };
 }
 
+// [feat-resource-deposits-oil] Oil: a derrick pumps its field down and the stockpile sells for gold every macro tick.
+/** A working Oil Derrick pumps this many tons of oil out of its field every macro tick (capped by what is left). */
+export const OIL_DERRICK_YIELD_PER_TICK = 3.0;
+/** What a working Oil Derrick takes out of its own field every macro tick: the same amount it yields. */
+export const OIL_DERRICK_DRAIN_PER_TICK = 3.0;
+
+/** The share of the oil stockpile that sells for gold every macro tick. */
+export const OIL_SALE_FRACTION = 0.25;
+/**
+ * Gold paid per ton of oil sold. A derrick at steady state sells what it pumps (3 tons a tick), so it earns
+ * 3 x 0.3 = 0.9 gold a tick: small next to a starting city's ~25 gold a tick. A Refinery doubles this price.
+ */
+export const OIL_PRICE_GOLD = 0.3;
+/** The price per ton while a finished Refinery stands. A second refinery adds nothing. */
+export const OIL_REFINED_PRICE_GOLD = 0.6;
+
+/** An oil stockpile under this many tons is sold off whole, so the stock ends at exactly 0. */
+export const OIL_SALE_CLEARANCE_TONS = 0.05;
+
+/** Gold per ton of oil right now: the refined price while a finished Refinery stands, the crude price otherwise. */
+export function oilPriceGold(refined: boolean): number {
+  return refined ? OIL_REFINED_PRICE_GOLD : OIL_PRICE_GOLD;
+}
+
+/**
+ * What the oil stockpile sells this macro tick: `OIL_SALE_FRACTION` of what is held, and all of it once under
+ * `OIL_SALE_CLEARANCE_TONS`, so the stock ends at exactly 0. Pure, same rule as `coalSale`: never more than is held,
+ * never negative, nothing for an empty or NaN stock. The caller removes `tons` from the stock and credits `gold`.
+ */
+export function oilSale(stock: number, refined: boolean): { tons: number; gold: number } {
+  if (!(stock > 0)) return { tons: 0, gold: 0 };
+  const tons = stock < OIL_SALE_CLEARANCE_TONS ? stock : stock * OIL_SALE_FRACTION;
+  return { tons, gold: tons * oilPriceGold(refined) };
+}
+
 export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
   none: {
     type: 'none',

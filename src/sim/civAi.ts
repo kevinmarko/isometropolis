@@ -33,10 +33,13 @@ import {
   COAL_MINE_DRAIN_PER_TICK,
   COAL_MINE_YIELD_PER_TICK,
   ERA_DEFS,
+  OIL_DERRICK_DRAIN_PER_TICK,
+  OIL_DERRICK_YIELD_PER_TICK,
   MAX_ERA,
   STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
   coalSale,
+  oilSale,
   createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
@@ -3362,6 +3365,10 @@ export interface CivStructureCounts {
    * seams without another map scan. Live tile objects: only the real income step may change them.
    */
   coalSeams: Tile[];
+  /** Finished Oil Derricks (a derrick pumps oil, not stone). [feat-resource-deposits-oil] */
+  oilDerricks: number;
+  /** The field tiles of the finished Oil Derricks that still have oil under them. Live tile objects: only the real income step may change them. */
+  oilFields: Tile[];
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3521,6 +3528,8 @@ export function createEmptyCounts(): CivStructureCounts {
     mines: 0,
     coalMines: 0,
     coalSeams: [],
+    oilDerricks: 0,
+    oilFields: [],
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -3770,6 +3779,12 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     if (t.buildProgress >= 100) {
       c.coalMines++;
       if (t.resourceNode === 'coal' && t.resourceAmount > 0) c.coalSeams.push(t);
+    }
+  } else if (t.structure === 'oil_derrick') {
+    // Same rule as the coal mine: only a finished derrick pumps, so the preview shows the rate that is paid.
+    if (t.buildProgress >= 100) {
+      c.oilDerricks++;
+      if (t.resourceNode === 'oil' && t.resourceAmount > 0) c.oilFields.push(t);
     }
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
@@ -4168,6 +4183,15 @@ function civMinesCoal(ctx: WorldContext, civ: Civilization): boolean {
   return civ.coal !== undefined && civ.id === ctx.chosenCivId;
 }
 
+/**
+ * Whether this civ pumps and sells oil. Same gate as coal: a player feature. The computer civs keep an `oil` field (saves
+ * round-trip it as 0) but never pump, hold or sell any, so a derrick taken in war leaves its field as it was. A city from
+ * before oil existed (no stockpile) is out too. [feat-resource-deposits-oil]
+ */
+function civPumpsOil(ctx: WorldContext, civ: Civilization): boolean {
+  return civ.oil !== undefined && civ.id === ctx.chosenCivId;
+}
+
 function computeRawYields(
   ctx: WorldContext,
   civ: Civilization,
@@ -4182,6 +4206,8 @@ function computeRawYields(
   stone: number;
   /** Tons of coal the Coal Mines dig this tick. A read only: the income step does the digging. */
   coal: number;
+  /** Tons of oil the derricks add to the stockpile this tick. [feat-resource-deposits-oil] */
+  oil: number;
   gold: number;
   tourismGrossGold: number;
   tourismUpkeepGold: number;
@@ -4570,6 +4596,16 @@ function computeRawYields(
       }
     }
   }
+  // Oil Derricks: the same flat load per field that still has oil, never more than the field holds. Reads only.
+  let oil = 0;
+  if (civPumpsOil(ctx, civ)) {
+    for (let i = 0; i < stat.oilFields.length; i++) {
+      const field = stat.oilFields[i];
+      if (field.resourceNode === 'oil' && field.resourceAmount > 0) {
+        oil += Math.min(OIL_DERRICK_YIELD_PER_TICK, field.resourceAmount);
+      }
+    }
+  }
   return {
     food,
     foodConsumed,
@@ -4577,6 +4613,7 @@ function computeRawYields(
     wood,
     stone,
     coal,
+    oil,
     gold,
     tourismGrossGold,
     tourismUpkeepGold,
@@ -4735,6 +4772,10 @@ export interface EconomyBreakdown {
   coalPerTick: number;
   /** Gold the coal stockpile sells for this tick, after this tick's digging is added (0 for a city with no coal stock). */
   coalSalesGoldPerTick: number;
+  /** Tons of oil the Oil Derricks pump each tick (0 for a city with no oil stock). */
+  oilPerTick: number;
+  /** Gold the oil stockpile sells for this tick, after this tick's pumping is added (0 for a city with no oil stock). */
+  oilSalesGoldPerTick: number;
   goldPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
@@ -4812,6 +4853,9 @@ export function computeEconomyBreakdown(
     coalPerTick: round1(raw.coal),
     // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
     coalSalesGoldPerTick: civMinesCoal(ctx, civ) ? round1(coalSale((civ.coal ?? 0) + raw.coal).gold) : 0,
+    oilPerTick: round1(raw.oil),
+    // The same sale the income step makes (at the crude price until the Refinery lands), on the stock after pumping.
+    oilSalesGoldPerTick: civPumpsOil(ctx, civ) ? round1(oilSale((civ.oil ?? 0) + raw.oil, false).gold) : 0,
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -4850,6 +4894,7 @@ export function computeEconomyBreakdown(
           stat.mills +
             stat.mines +
             stat.coalMines +
+            stat.oilDerricks +
             stat.workshops +
             stat.warehouses +
             stat.factories +
@@ -8057,7 +8102,43 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       civ.coal = (civ.coal ?? 0) - sale.tons;
       coalSaleGold = sale.gold;
     }
-    civ.gold += yields.gold + coalSaleGold;
+    // Oil Derricks: pump what each field gives and take the same tons out of it (the only place a field changes), then
+    // sell a share of the stockpile with the coal. The field is read again here, so one that was built over or
+    // terraformed since the census pumps nothing and credits nothing. [feat-resource-deposits-oil]
+    const pumpsOil = civPumpsOil(ctx, civ);
+    if (pumpsOil && stat.oilFields.length > 0) {
+      let pumped = 0;
+      for (let i = 0; i < stat.oilFields.length; i++) {
+        const field = stat.oilFields[i];
+        if (
+          field.ownerCivId !== civ.id ||
+          field.structure !== 'oil_derrick' ||
+          field.buildProgress < 100 ||
+          field.resourceNode !== 'oil' ||
+          field.resourceAmount <= 0
+        ) {
+          continue;
+        }
+        const take = Math.min(OIL_DERRICK_DRAIN_PER_TICK, field.resourceAmount);
+        pumped += take;
+        if (take >= field.resourceAmount) {
+          // Pumped dry. The derrick stays and idles; only now does the map redraw.
+          field.resourceAmount = 0;
+          field.resourceNode = 'none';
+          ctx.markTileDirty?.(field.x, field.y, false);
+        } else {
+          field.resourceAmount -= take;
+        }
+      }
+      civ.oil = (civ.oil ?? 0) + pumped;
+    }
+    let oilSaleGold = 0;
+    if (pumpsOil) {
+      const sale = oilSale(civ.oil ?? 0, false); // Task 5 replaces `false` with the Refinery census
+      civ.oil = (civ.oil ?? 0) - sale.tons;
+      oilSaleGold = sale.gold;
+    }
+    civ.gold += yields.gold + coalSaleGold + oilSaleGold;
     civ.knowledge += yields.lore;
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders
