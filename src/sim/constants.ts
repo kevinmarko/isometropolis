@@ -428,7 +428,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 3,
-    summary: 'Sends a hunter after deer nearby and keeps a small herd around it. Best beside woods and meadow.',
+    summary: 'Sends a hunter after deer nearby and keeps a small herd around it. The more open woods and meadow around it, the more game.',
   },
   // [/feat-resource-deposits-fish-game]
   workshop: {
@@ -4256,7 +4256,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false, // one lodge per click: it stands on open ground, never on a coal seam or oil field
     shortcut: '',
-    description: 'Sends a hunter after deer nearby and keeps a small herd around it. Best beside woods and meadow.',
+    description: 'Sends a hunter after deer nearby and keeps a small herd around it. The more open woods and meadow around it, the more game.',
   },
   // [/feat-resource-deposits-fish-game]
   civ_workshop: {

@@ -1,8 +1,9 @@
 /**
  * [feat-resource-deposits-fish-game] The Hunting Lodge can be placed. It is a normal 1x1 Age I structure (14 wood, 4 stone,
- * no gold) with its own toolbar button, jobs and census count. It does nothing else yet (no deer, no hunter), and it is
- * never allowed to erase a coal seam or an oil field: `isReservedDeposit` does not guard every building, so the lodge is
- * refused on a seam or a field by every path that can place a structure.
+ * no gold) with its own toolbar button, jobs and census count. This file covers placement only (the herd is in
+ * huntingHerd.test.ts, the hunter in hunterUnit.test.ts). It is never allowed to erase a coal seam or an oil field:
+ * `isReservedDeposit` does not guard every building, so the lodge is refused on a seam or a field by every path that
+ * can place a structure.
  *
  * The lot paths (a dragged lot, and its preview) are covered by huntingLodgeLotPaths.test.ts, which forces the tool into
  * them. Small hand-made arenas on a `living_pantheon` world, as in oilRefinery.test.ts.
@@ -82,7 +83,7 @@ describe('the Hunting Lodge building', () => {
     expect([def.woodCost, def.stoneCost, def.goldCost, def.maxHp, def.housing]).toEqual([14, 4, 0, 120, 0]);
     expect(def.minEra).toBe(1);
     expect(def.territoryRadius).toBe(3);
-    expect(def.summary).toBe('Sends a hunter after deer nearby and keeps a small herd around it. Best beside woods and meadow.');
+    expect(def.summary).toBe('Sends a hunter after deer nearby and keeps a small herd around it. The more open woods and meadow around it, the more game.');
     // 1x1: not a lot tool, no fixed footprint
     expect(getFixedMultiTileDims('hunting_lodge')).toBeNull();
     expect(isMultiTile2x2('hunting_lodge')).toBe(false);
