@@ -625,7 +625,8 @@ export function handleStructureDefeatedInCombat(
   x: number,
   y: number,
   attackerCivId: number | null,
-  isBreacher = false
+  isBreacher = false,
+  landIn = 0
 ): void {
   if (!inBounds(x, y)) return;
   const t = ctx.tiles[y][x];
@@ -648,7 +649,9 @@ export function handleStructureDefeatedInCombat(
       type: 'shockwave',
       x: x + 0.5,
       y: y + 0.5,
-      timer: 0.75,
+      // A shot at the wall is already in the air when the wall falls in the sim, so the ring waits for it: a timer above
+      // `maxTimer` means "not begun yet" (`hasStarted`, sim/war/shotTiming.ts). `landIn` is 0 for a blow that hits at once.
+      timer: 0.75 + landIn,
       maxTimer: 0.75,
       color: isBreacher ? '#f97316' : '#ef4444',
       label: 'BREACH!',

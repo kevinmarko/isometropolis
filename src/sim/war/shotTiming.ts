@@ -73,6 +73,16 @@ export function flightEnd(fx: TimedShot): number {
   return 1 - share;
 }
 
+/**
+ * Seconds from now until a shot at a target touches down, for an effect that has just been spawned. 0 for anything that
+ * is not a flying shot (a melee blow, a sapper's blast): those hit at once. A sim rule that should look like it happens
+ * when the shell lands (the BREACH! ring) waits this long.
+ */
+export function flightSecOf(fx: TimedShot): number {
+  if (projectileKindOf(fx) === null || fx.x2 === undefined) return 0;
+  return flightEnd(fx) * fx.maxTimer;
+}
+
 /** 0..1 along the flight (1 once it has landed), for a shot at progress `t01` of its life. */
 export function flightProgressAt(fx: TimedShot, t01: number): number {
   const end = flightEnd(fx);
