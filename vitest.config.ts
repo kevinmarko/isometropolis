@@ -135,6 +135,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/oilGeneration.test.ts', // ~20 s: builds every map preset, plus twenty whole worlds (same shape as coalGeneration) [feat-resource-deposits-oil]
   'src/__tests__/coalSales.test.ts', // ~9-11 s: a dozen small worlds, about 35 income steps at ~150 ms each
   'src/__tests__/oilSales.test.ts', // ~11 s: a dozen small worlds, about 50 income steps at ~150 ms each [feat-resource-deposits-oil]
+  'src/__tests__/oilHud.test.ts', // ~8 s: drives the real HudView over several worlds, as coalHud does [feat-resource-deposits-oil]
   'src/__tests__/oilRefinery.test.ts', // ~14 s: a dozen small worlds, income steps at ~150 ms each and a 12-tick rival run [feat-resource-deposits-oil]
 ];
 

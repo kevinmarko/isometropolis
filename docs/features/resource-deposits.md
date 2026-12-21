@@ -1,4 +1,6 @@
-# Resource deposits, phase 1: coal (seams, the Coal Mine, selling coal)
+# Resource deposits: phase 1 coal (seams, the Coal Mine, selling coal) and phase 2 oil (fields, the Oil Derrick, the Refinery)
+
+Phase 1 (coal) is the first half of this file. **Phase 2 (oil) is the section "Phase 2: oil" near the end.**
 
 Why: the player wanted resources to be something found on the map, dug out, stockpiled and managed, not only numbers that
 rise. Phase 1 is coal. The player then ruled that power plants are not fuelled (no refuelling chores), so coal sells for
@@ -117,8 +119,86 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   fertile or sand) outside the starting town. Before it, seed 7 on `archipelago_realms` left a capital with none within 56 tiles.
 - An AI civ that captures a Coal Mine in war digs and sells coal like the player (under 1 gold a tick); AI civs never build one.
 
+## Phase 2: oil (fields, the Oil Derrick, the Refinery, oil-burning gas plants)
+
+Why: Phase 1 left oil and a refinery open. The player asked for them but not for refuelling chores, and picked
+"Sell + Refinery premium" for what oil is good for. Spec: the Phase 2 addendum in
+`docs/superpowers/specs/2026-12-20-resource-deposits-design.md`. Plan: `docs/superpowers/plans/2026-12-21-resource-deposits-phase2-oil.md`.
+
+### What the player sees
+- **Oil fields on the map.** New maps have a few oil fields on lowland (grass, fertile land, sand), far fewer and bigger
+  than coal seams: 7 to 19 a map against 20 to 258 coal seams (archipelago maps get more, 10 to 15, because they have more
+  bare lowland). Each holds 150 to 300 tons. Every capital has one within `OIL_CAPITAL_REACH` = 14 tiles (up to 24).
+  They show on the **Ore/Wood overlay** (key 3) and the minimap as dark blue-black, apart from coal's charcoal; the legend
+  now reads "Gold/Stone (coal, oil = dark)".
+- **The Oil Derrick.** Decree "Oil Derrick" (`civ_oil_derrick`), Direct Plop group beside the Coal Mine, Age II, 16 wood,
+  8 stone and 20 gold. It needs an oil field under it and refuses anywhere else with "An Oil Derrick needs an oil field:
+  open the Ore/Wood overlay to find one." Like the Coal Mine it keeps the field under it. A Mill / Mine drag onto a field is
+  refused ("That is an oil field: use the Oil Derrick decree to pump it."), and AI zoning, AI sites, villagers and terraform
+  all leave a field (and a coal seam) alone (`isReservedDeposit`, `src/sim/mineSites.ts`).
+- **It pumps and sells.** A finished derrick pumps 3.0 tons a tick out of its field (`OIL_DERRICK_YIELD_PER_TICK` and
+  `OIL_DERRICK_DRAIN_PER_TICK`) until the field is dry. Every tick a quarter of the stock sells (all of it under 0.05 tons)
+  at 0.3 gold a ton, so a steady derrick earns about 0.9 gold a tick.
+- **The Oil Refinery.** Decree "Oil Refinery" (`civ_refinery`), Age III, 20 wood, 40 stone, 80 gold, needs no deposit. While
+  **one finished** refinery stands, oil sells for 0.6 gold a ton instead of 0.3. A second does nothing extra, a half-built or
+  ruined one does nothing, and losing the last one drops the price back the same tick.
+- **Gas plants burn oil first (no chore).** A gas power plant spends your oil before it spends gold (`payGasFuel`,
+  `src/sim/utilities/power.ts`), at the crude price, or the refined price with a refinery. Oil only ever lowers the fuel
+  bill: it never costs power, never fuels fewer plants than gold alone would, and nothing needs oil to run. A city with no
+  oil bills exactly as before. A rich player still burns oil each tick, which shrinks the sale base.
+- **Top bar and inspector.** An Oil chip after Coal shows whole tons in store and the net change a tick (pumped minus burned
+  minus sold). Its tooltip says what oil does and this tick's tons pumped, burned and sold, and that nothing needs oil. The
+  Gold chip's rate and tooltip, and the Chronicle's Gold ledger, include the oil sale ("Gold (incl. oil sale)" or "incl.
+  coal and oil sales", with an "of which" row each). The tile inspector names an oil field with its tons ("Oil field (N)"),
+  a derrick whose field is gone reads "Field exhausted", and a refinery has its own row.
+- **Looks.** The derrick is a tapering lattice tower with a pumpjack and a beacon, the refinery is storage tanks, two
+  columns, a pipe rack and a flare stack (`src/render3d/buildings/oilBuildings.ts`). Beacon, flare and shed windows glow
+  only when powered and intact, never in the neon band.
+- **Never in Phase 2:** AI civs never pump, sell or refine (`civPumpsOil`: the civ must be the chosen civ and have
+  `civ.oil !== undefined`), and a captured derrick never pumps for its new owner. A legacy save (`civ.oil === undefined`)
+  shows no chip and no button, and sells nothing.
+
+### Rates and limits
+| Rule | Value |
+|---|---|
+| Oil a finished derrick pumps per tick | `OIL_DERRICK_YIELD_PER_TICK` = 3.0 tons (field drain is the same) |
+| Share of the stock sold per tick | `OIL_SALE_FRACTION` = 0.25 (all of it under `OIL_SALE_CLEARANCE_TONS` = 0.05) |
+| Gold per ton | `OIL_PRICE_GOLD` = 0.3; with a finished refinery `OIL_REFINED_PRICE_GOLD` = 0.6 |
+| Field size | 150 to 300 tons |
+| Field chance | `OIL_BASE_CHANCE` = 0.0005 per bare lowland tile, scaled by Resource Richness |
+| Derrick | 16 wood, 8 stone, 20 gold, 150 HP, Age II |
+| Refinery | 20 wood, 40 stone, 80 gold, 220 HP, Age III |
+
+### Determinism and saves
+- `placeOilFields` and `guaranteeOilNear` use only `hash2D`, no `rng()`, and run **last** in `createWorldMap`, after
+  `placeCoalSeams` and `guaranteeStoneNear`, so a preset at a seed keeps its terrain, ore and random sequence. The
+  `mapPresets.test.ts` fingerprint masks oil, so its pins did not move. `guaranteeStoneNear` (a separate fix found while testing
+  oil) changed seed 7 on `archipelago_realms` and one deposit each on `archipelago` seeds 99 and 12345 and `volcanic_caldera` seed 1.
+- Append-only packed lists: `oil` is packed resource index 6, `oil_derrick` then `refinery` are appended last in
+  `PACKED_STRUCTURES` (after `war_memorial` and `coal_mine`), no `ERA_SCHEMA_REVISION` bump. `Civilization.oil` restores
+  through a sanitiser (absent stays absent, a bad value becomes 0). `Civilization.gasOilBurnedTons` rides along with the civ.
+- The economy pumps and sells in the income step of `stepCivilizationsTick` (`civAi.ts`); the preview in
+  `computeEconomyBreakdown` (`oilPerTick`, `oilBurnedPerTick`, `oilSalesGoldPerTick`, `oilRefined`) reads the same numbers.
+  The refinery count is one census inside the existing per-tile loops, no new map scan.
+
+### Tests
+`oilSave`, `oilGeneration`, `stoneGuarantee`, `oilDerrick`, `oilSales`, `oilRefinery`, `oilHud` (all in `HEAVY_TESTS`), `oilGasPlants`,
+`oilToolbar`, `oilBuildings`, plus `coalSeamProtection` (heavy) for the shared deposit protection and the
+extended `mapPresets`, `coalGeneration`, `mineDeposits`, `coalPreview` for all ten presets. Count pins in
+`smartToolbar`, `toolDeselect`, `graphicsMeshAndCache` and `render3d_e2e_matrix` went up by one per new structure, each
+noted `[feat-resource-deposits-oil]`.
+
+### Known limits (Phase 2)
+- Balance is thin on purpose: a whole field is worth 45 to 90 gold at the crude price, double with a refinery.
+- The Coal Mine still uses the generic mine look (the Phase 2 plan did not include a colliery).
+- Smoothing an elevation-2 tile with the terraform brush clears an oil field on it.
+- Highway ramps (`src/sim/highwayBuild.ts`) still erase a coal seam or oil field in their path.
+- A refinery built on an oil field erases the field (like any building on a deposit).
+- The oil chip's burn figure uses the last bill's burn, so it can be one tick stale.
+- Not seen in a real GPU or on a screenshot of the 3D looks until the playtest below.
+
 ## Open items (later phases, none started)
-- Phase 2, oil with a refinery and derrick, and Phase 3, fishing and hunting, each need their own short design before any
-  code. Oil must not bring back fuel chores: no shortage may cause a brownout or an upkeep the player has to babysit.
-- A coal-specific 3D model for the Coal Mine (colliery) is deferred to Phase 2.
-- Coal is not in the supply-chain or business-ecosystem commodity layers, and no structure has a coal cost.
+- Phase 3, fishing and hunting, needs its own short design before any code. No shortage may cause a brownout or an
+  upkeep the player has to babysit.
+- A coal-specific 3D model for the Coal Mine (colliery).
+- Coal and oil are not in the supply-chain or business-ecosystem commodity layers, and no structure has a coal or oil cost.
