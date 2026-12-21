@@ -4,7 +4,7 @@
  * Pure / light-weight only (no WorldState), so it runs in the `fast` project.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MIN_PICK_STEP,
   ROTATION_TWEEN_MS,
@@ -42,7 +42,7 @@ import { isPickablePool, pickDynamicAt, trackDynamic, worldToScreen } from '../r
 import { FollowCamController, groundPointUnder } from '../render/followCam.ts';
 import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import { TOUR_SEEN_KEY, TOUR_STEPS, TourController, hasSeenTour, markTourSeen, tourEscapeAction, tourDayOverrideFor, type StorageLike, type TourStep } from '../ui/tour.ts';
-import { formatDayTime } from '../ui/uxTooling.ts';
+import { UxHud, formatDayTime, type UxDeps } from '../ui/uxTooling.ts';
 import { centerCameraOnTile, screenToTileElevated } from '../render/isoMath.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { CameraState, MAP_SIZE, Tile } from '../types.ts';
@@ -962,3 +962,153 @@ describe('ux-tooling: review fixes', () => {
     }
   });
 });
+
+describe('UxHud runtime controls land in the dock slots', () => {
+  /** A tiny fake element: enough of the DOM for UxHud's constructor, recording where things are put. */
+  interface FakeEl {
+    id: string;
+    className: string;
+    hidden: boolean;
+    innerHTML: string;
+    textContent: string;
+    style: Record<string, unknown>;
+    dataset: Record<string, string>;
+    children: FakeEl[];
+    after: FakeEl[];
+    appendChild(c: FakeEl): FakeEl;
+    insertAdjacentElement(pos: string, c: FakeEl): FakeEl;
+    addEventListener(): void;
+    setAttribute(): void;
+    focus(): void;
+    querySelector(): FakeEl;
+    querySelectorAll(): FakeEl[];
+    closest(sel: string): FakeEl | null;
+  }
+  function fakeEl(id = '', closestMap: Record<string, FakeEl> = {}): FakeEl {
+    const el: FakeEl = {
+      id,
+      className: '',
+      hidden: false,
+      innerHTML: '',
+      textContent: '',
+      style: {},
+      dataset: {},
+      children: [],
+      after: [],
+      appendChild(c) {
+        el.children.push(c);
+        return c;
+      },
+      insertAdjacentElement(pos, c) {
+        if (pos === 'afterend') el.after.push(c);
+        return c;
+      },
+      addEventListener() {},
+      setAttribute() {},
+      focus() {},
+      querySelector: () => fakeEl(),
+      querySelectorAll: () => [],
+      closest: (sel) => closestMap[sel] ?? null,
+    };
+    return el;
+  }
+  function fakeDoc(byId: Record<string, FakeEl>): Document {
+    const body = fakeEl('body');
+    return {
+      head: fakeEl('head'),
+      body,
+      createElement: () => fakeEl(),
+      getElementById: (id: string) => byId[id] ?? null,
+      querySelector: () => null,
+    } as unknown as Document;
+  }
+  const deps = {
+    getDayTime: () => 0.5,
+    setDayTime: () => {},
+    setDaySpeed: () => {},
+    onOverlays: () => {},
+    onReplayTour: () => {},
+    onTourNext: () => {},
+    onTourBack: () => {},
+    onTourSkip: () => {},
+    onCardClose: () => {},
+  } satisfies UxDeps;
+
+  it('puts Transit lines and Replay tour in #layers-extras and the Traffic card in #traffic-lens-slot', () => {
+    const extrasHost = fakeEl('layers-extras');
+    const lensHost = fakeEl('traffic-lens-slot');
+    const card = fakeEl('card');
+    const toolbar = fakeEl('overlay-toolbar', { '.panel-card': card });
+    new UxHud(deps, fakeDoc({ 'layers-extras': extrasHost, 'traffic-lens-slot': lensHost, 'overlay-toolbar': toolbar }));
+    expect(extrasHost.children.map((c) => c.id)).toEqual(['ux-ov-extras']);
+    expect(extrasHost.children[0].innerHTML).toContain('Transit lines');
+    expect(extrasHost.children[0].innerHTML).toContain('Replay tour');
+    expect(lensHost.children.map((c) => c.id)).toEqual(['ux-traffic-diag']);
+    expect(card.children).toEqual([]);
+    expect(card.after).toEqual([]);
+  });
+
+  it('falls back to the overlay card when the slots are missing', () => {
+    const card = fakeEl('card');
+    const toolbar = fakeEl('overlay-toolbar', { '.panel-card': card });
+    new UxHud(deps, fakeDoc({ 'overlay-toolbar': toolbar }));
+    expect(card.children.map((c) => c.id)).toEqual(['ux-ov-extras']);
+    expect(card.after.map((c) => c.id)).toEqual(['ux-traffic-diag']);
+  });
+  describe('tour anchor reveal', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const step: TourStep = { id: 's', title: 't', body: 'b', focus: { x: 0, y: 0, zoom: 1 }, anchor: '#x' };
+    function hudWith(found: unknown, log: string[]): UxHud {
+      const doc = fakeDoc({});
+      // `showTourStep` looks the anchor up on the global document, as the real game does.
+      vi.stubGlobal('document', { querySelector: (sel: string) => (sel === '#x' ? found : null) });
+      return new UxHud({ ...deps, onRevealAnchor: (e: Element) => log.push(`reveal:${e === found}`) }, doc);
+    }
+    it('calls onRevealAnchor with the found element, then adds the highlight', () => {
+      const log: string[] = [];
+      const found = { classList: { add: (c: string) => log.push(`add:${c}`), remove: () => {} } };
+      hudWith(found, log).showTourStep(step, 0, 2);
+      expect(log).toEqual(['reveal:true', 'add:ux-tour-anchor']);
+    });
+    it('does not call it when the anchor is missing', () => {
+      const log: string[] = [];
+      hudWith(null, log).showTourStep(step, 0, 2);
+      expect(log).toEqual([]);
+    });
+    it('opens the closed top-bar menu that holds the anchor, and closes it when the step moves on or the tour ends', () => {
+      const log: string[] = [];
+      const menu = {
+        open: false,
+        matches: (sel: string) => sel === ':popover-open' && menu.open,
+        showPopover: () => {
+          menu.open = true;
+          log.push('show');
+        },
+        hidePopover: () => {
+          menu.open = false;
+          log.push('hide');
+        },
+      };
+      const inMenu = { classList: { add: () => {}, remove: () => {} }, closest: (sel: string) => (sel === '.top-menu[popover]' ? menu : null) };
+      const outside = { classList: { add: () => {}, remove: () => {} }, closest: () => null };
+      const doc = fakeDoc({});
+      vi.stubGlobal('document', { querySelector: (sel: string) => (sel === '#in' ? inMenu : sel === '#out' ? outside : null) });
+      const hud = new UxHud(deps, doc);
+      hud.showTourStep({ ...step, anchor: '#in' }, 0, 3);
+      expect(menu.open).toBe(true);
+      hud.showTourStep({ ...step, anchor: '#out' }, 1, 3);
+      expect(menu.open).toBe(false);
+      hud.showTourStep({ ...step, anchor: '#in' }, 2, 3);
+      hud.hideTour();
+      expect(log).toEqual(['show', 'hide', 'show', 'hide']);
+      // A menu the player opened is left open by the tour.
+      menu.open = true;
+      log.length = 0;
+      hud.showTourStep({ ...step, anchor: '#in' }, 0, 3);
+      hud.hideTour();
+      expect(log).toEqual([]);
+      expect(menu.open).toBe(true);
+    });
+  });
+});
+

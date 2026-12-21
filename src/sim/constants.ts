@@ -180,6 +180,36 @@ export interface StructureDef {
   summary: string;
 }
 
+/**
+ * A working Coal Mine digs this many tons of coal out of its seam every macro tick (capped by what is left in the
+ * seam). The economy step adds it to the civ's coal stock and takes the same amount out of the seam.
+ */
+export const COAL_MINE_YIELD_PER_TICK = 2.4;
+/** What a working Coal Mine takes out of its own seam every macro tick: the same amount it yields. */
+export const COAL_MINE_DRAIN_PER_TICK = 2.4;
+
+/** The share of the coal stockpile that sells for gold every macro tick. */
+export const COAL_SALE_FRACTION = 0.25;
+/**
+ * Gold paid per ton of coal sold. A Coal Mine at steady state sells what it digs (2.4 tons a tick), so it earns
+ * 2.4 x 0.4 = 0.96 gold a tick. That is small next to a city's income: a starting city earns roughly 25 gold a tick, and
+ * a Workshop alone adds about 1.2. (A mine in the economy yields stone only and pays no gold, so coal is not priced
+ * against a mine.) coalSales.test.ts pins the price at no more than half a gold a ton and a steady mine at under 1 gold
+ * a tick, so a retune cannot turn coal into a gold engine.
+ */
+export const COAL_PRICE_GOLD = 0.4;
+
+/**
+ * What the coal stockpile sells this macro tick: `COAL_SALE_FRACTION` of what is held, and all of it once under 0.05 tons,
+ * so the stock ends at exactly 0 instead of shrinking by a quarter forever. Pure: never more than is held, never
+ * negative, and nothing for an empty or NaN stock. The caller removes `tons` from the stock and credits `gold`.
+ */
+export function coalSale(stock: number): { tons: number; gold: number } {
+  if (!(stock > 0)) return { tons: 0, gold: 0 };
+  const tons = stock < 0.05 ? stock : stock * COAL_SALE_FRACTION;
+  return { tons, gold: tons * COAL_PRICE_GOLD };
+}
+
 export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
   none: {
     type: 'none',
@@ -311,7 +341,19 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 2,
-    summary: 'Quarries stone and smelts gold veins from hills and scorched rock.',
+    summary: 'Quarries stone and ore from a stone or gold-ore deposit.',
+  },
+  coal_mine: {
+    type: 'coal_mine',
+    label: 'Coal Mine',
+    woodCost: 12,
+    stoneCost: 4,
+    goldCost: 0,
+    maxHp: 150,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Digs coal out of a coal seam, one load a tick, until the seam runs dry. Coal sells for gold.',
   },
   workshop: {
     type: 'workshop',
@@ -3715,6 +3757,7 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
   if (
     st === 'lumber_camp' ||
     st === 'mine' ||
+    st === 'coal_mine' ||
     st === 'forge' ||
     st === 'workshop' ||
     st === 'warehouse' ||
@@ -4073,7 +4116,22 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Places a Mine on hills/ore/scorched rock, or a Lumber Mill elsewhere.',
+    description: 'Places a Mine on a stone or gold-ore deposit, or a Lumber Mill elsewhere.',
+  },
+  civ_coal_mine: {
+    id: 'civ_coal_mine',
+    label: 'Decree: Coal Mine',
+    shortLabel: 'Coal Mine',
+    icon: '⚫',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 4,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true, // drag across a patch: every seam in it gets a mine, other tiles are skipped
+    shortcut: '',
+    description: 'Digs a coal seam (find one on the Ore/Wood overlay). The mine drains its seam as it works, and coal sells for gold.',
   },
   civ_workshop: {
     id: 'civ_workshop',
@@ -7801,7 +7859,7 @@ export const OVERLAY_DEFS: OverlayDef[] = [
     label: 'Resources',
     shortcut: '3',
     lowLabel: 'Timber',
-    highLabel: 'Gold/Stone',
+    highLabel: 'Gold/Stone (coal = dark)',
     gradient: 'linear-gradient(90deg, #15803d, #94a3b8, #facc15)',
   },
   {

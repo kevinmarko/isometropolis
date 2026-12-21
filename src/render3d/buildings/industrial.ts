@@ -80,6 +80,7 @@ export type IndustrialStructureType =
   | 'farm'
   | 'lumber_camp'
   | 'mine'
+  | 'coal_mine'
   | 'workshop'
   | 'warehouse'
   | 'factory'
@@ -3793,6 +3794,7 @@ export const INDUSTRIAL_BUILDERS: Record<IndustrialStructureType, (lot: Lot) => 
   farm: buildFarm,
   lumber_camp: buildLumberCamp,
   mine: buildMine,
+  coal_mine: buildMine,
   workshop: buildWorkshop,
   warehouse: buildWarehouse,
   factory: buildFactory,

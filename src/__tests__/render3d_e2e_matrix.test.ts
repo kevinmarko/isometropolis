@@ -244,6 +244,7 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   arcade_pier: true,
   marina_berth: true,
   yacht_club: true,
+  coal_mine: true, // [feat-resource-deposits]
   // [/feat-city-gameplay-infra]
   gondola_station: true,
   funicular_station: true,
@@ -787,10 +788,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 182 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 182 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(182); // +7 [clean-tech-megaprojects], +5 tourism gateways, +5 modular airport pieces, +11 [feat-city-gameplay-infra], +4 [feat-transit-engineering], +8 [feat-living-waterfronts], +1 war memorial
-    expect(NON_NONE_STRUCTURES).toHaveLength(181); // [feat-transit-engineering] +4, [clean-tech-megaprojects] +7, [feat-living-waterfronts] +8, +1 war memorial
+describe('Tier 1 — StructureType × 183 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 183 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(183); // +7 [clean-tech-megaprojects], +5 tourism gateways, +5 modular airport pieces, +11 [feat-city-gameplay-infra], +4 [feat-transit-engineering], +8 [feat-living-waterfronts], +1 war memorial, +1 [feat-resource-deposits]
+    expect(NON_NONE_STRUCTURES).toHaveLength(182); // [feat-transit-engineering] +4, [clean-tech-megaprojects] +7, [feat-living-waterfronts] +8, +1 war memorial, +1 [feat-resource-deposits]
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
