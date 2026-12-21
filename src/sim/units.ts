@@ -50,7 +50,7 @@ import { recordSiegeFire } from './war/warEconomyTick.ts';
 import { terrainCombatMods } from './war/terrainCombat.ts';
 import { terrainSpeedMult } from './war/terrainMovement.ts';
 import { chokepointScore } from './war/chokepoints.ts';
-import { LANDING_SEC, projectileKindOf } from './war/shotTiming.ts';
+import { LANDING_SEC, flightSecOf, projectileKindOf } from './war/shotTiming.ts';
 import { pendingHitHp, stillDying } from './war/hitHold.ts';
 import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import { HIGH_GROUND_MAX_DIFF } from './war/terrainCombatConfig.ts';
@@ -285,12 +285,15 @@ export function isUnitGarrisoned(tiles: Tile[][], u: UnitAgent): boolean {
  * A combat visual effect. The 3D battle layers (`render3d/fx/`) draw only effects flagged `battle`, plus every
  * projectile, so a tour bus's sparkle or a faith mote is never mistaken for a fight.
  */
-function spawnBattleEffect(ctx: WorldContext, effect: Omit<VisualEffect, 'id' | 'battle'>): void {
+function spawnBattleEffect(ctx: WorldContext, effect: Omit<VisualEffect, 'id' | 'battle'>): number {
   // A flying shot lives its flight PLUS its landing (dust, ring, ground light), so the landing plays after it arrives
   // instead of cutting the flight short (see sim/war/shotTiming.ts). Impact-only effects have no kind and are left as is.
   const kind = projectileKindOf(effect);
   const tail = kind && effect.x2 !== undefined ? LANDING_SEC[kind] : 0;
-  ctx.spawnEffect({ ...effect, timer: effect.timer + tail, maxTimer: effect.maxTimer + tail, battle: true });
+  const spawned = { ...effect, timer: effect.timer + tail, maxTimer: effect.maxTimer + tail, battle: true };
+  ctx.spawnEffect(spawned);
+  // Seconds until a shot lands (0 for a blow that hits at once): a defeat the shot causes waits this long to show.
+  return flightSecOf(spawned);
 }
 
 /**
@@ -2908,7 +2911,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                   : 1.2;
             hurtStructureTile(ctx, bldg, (u.attack * structMult) / getFortHpMult(ctx, bldg.ownerCivId));
             afterCombatStructureHit(ctx, bldg, u); // [feat-war-economy] siege fires
-            ctx.spawnEffect({
+            const raidShot: Omit<VisualEffect, 'id'> = {
               type: isRanged ? 'projectile' : 'shockwave',
               x: isRanged ? u.x : bldg.x + 0.5,
               y: isRanged ? u.y : bldg.y + 0.5,
@@ -2918,14 +2921,16 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               timer: 0.35,
               maxTimer: 0.35,
               color: '#f97316',
-            });
+            };
+            ctx.spawnEffect(raidShot);
             if (bldg.hp <= 0) {
               handleStructureDefeatedInCombat(
                 ctx,
                 bldg.x,
                 bldg.y,
                 null,
-                u.role === 'sapper' || u.role === 'siege'
+                u.role === 'sapper' || u.role === 'siege',
+                flightSecOf(raidShot)
               );
             }
           }
@@ -4461,7 +4466,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
           const destroyed = targetBldg.hp <= 0;
           grantCombatXp(ctx, u, destroyed ? 32 : 14);
-          spawnBattleEffect(ctx, {
+          const landIn = spawnBattleEffect(ctx, {
             type: ranged ? 'projectile' : u.role === 'sapper' ? 'shockwave' : 'spark',
             projectileKind: ranged ? shotKindFor(u) : undefined,
             x: ranged ? u.x : targetBldg.x + 0.5,
@@ -4479,7 +4484,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               targetBldg.x,
               targetBldg.y,
               civ.id,
-              u.role === 'sapper' || u.role === 'siege'
+              u.role === 'sapper' || u.role === 'siege',
+              landIn
             );
           }
         }
@@ -4535,7 +4541,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             afterCombatStructureHit(ctx, hostileCoast, u); // [feat-war-economy] siege fires
             const destroyed = hostileCoast.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 32 : 14);
-            spawnBattleEffect(ctx, {
+            const landIn = spawnBattleEffect(ctx, {
               type: 'projectile',
               projectileKind: shotKindFor(u),
               x: u.x,
@@ -4548,7 +4554,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               color: '#f97316',
             });
             if (destroyed) {
-              handleStructureDefeatedInCombat(ctx, hostileCoast.x, hostileCoast.y, civ.id, false);
+              handleStructureDefeatedInCombat(ctx, hostileCoast.x, hostileCoast.y, civ.id, false, landIn);
             }
           }
           return;
@@ -4676,7 +4682,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
             const destroyed = targetBldg.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 32 : 14);
-            spawnBattleEffect(ctx, {
+            const landIn = spawnBattleEffect(ctx, {
               type: 'projectile',
               projectileKind: shotKindFor(u),
               x: u.x,
@@ -4689,7 +4695,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               color: '#38bdf8',
             });
             if (destroyed) {
-              handleStructureDefeatedInCombat(ctx, targetBldg.x, targetBldg.y, civ.id, false);
+              handleStructureDefeatedInCombat(ctx, targetBldg.x, targetBldg.y, civ.id, false, landIn);
             }
           }
         } else if (!holdingOrder) {
@@ -5077,7 +5083,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
             const destroyed = targetBldg.hp <= 0;
             grantCombatXp(ctx, u, destroyed ? 35 : 16);
-            spawnBattleEffect(ctx, {
+            const landIn = spawnBattleEffect(ctx, {
               type: 'projectile',
               projectileKind: shotKindFor(u),
               x: u.x,
@@ -5091,7 +5097,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             });
             spawnSiegeShockwave(ctx, targetBldg.x + 0.5, targetBldg.y + 0.5, '#f97316', 0.42);
             if (destroyed) {
-              handleStructureDefeatedInCombat(ctx, targetBldg.x, targetBldg.y, civ.id, true);
+              handleStructureDefeatedInCombat(ctx, targetBldg.x, targetBldg.y, civ.id, true, landIn);
             }
           }
         } else if (!holdingOrder) {

@@ -9,6 +9,10 @@
  * stand-in renderer, and `render()` runs against a recording stand-in so the order of GL-facing calls is checked.
  * What only a real GPU can show (resolve of the multisampled depth, frame time, memory) is the job of
  * tools/aaEdgeProbe.mjs and `npm run perf:bench`.
+ *
+ * The runtime guard against a silent black frame (the first-frames health check of an MSAA composer and the sticky
+ * fallback to SMAA) is tested at the bottom against a stub GL context: the pure verdict helpers, the probe's GL calls,
+ * and `Renderer3D.drawFrame` with a recording stand-in for the composer.
  */
 import * as THREE from 'three';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -17,8 +21,20 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import type { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { COMPOSER_MSAA_SAMPLES, MsaaRenderPass, composerAaMode, type AaMode } from '../render3d/postfx/antialias.ts';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import {
+  COMPOSER_MSAA_SAMPLES,
+  GL_FRAMEBUFFER_COMPLETE,
+  MSAA_HEALTH_FRAMES,
+  MsaaRenderPass,
+  composerAaMode,
+  drainGlErrors,
+  framebufferLooksBlack,
+  msaaHealthVerdict,
+  probeGrid,
+  probeMsaaHealth,
+  type AaMode,
+} from '../render3d/postfx/antialias.ts';
 import { SharedDepthGTAOPass, makeDepthTarget } from '../render3d/postfx/sharedDepthGtao.ts';
 import { Renderer3D, type Quality3D } from '../render3d/renderer3d.ts';
 
@@ -66,6 +82,30 @@ describe('composerAaMode', () => {
 
   it('asks the scene pass for 4 samples', () => {
     expect(COMPOSER_MSAA_SAMPLES).toBe(4);
+  });
+
+  // The runtime health check sets a sticky flag on the renderer; from then on 'msaa' is never chosen, forced or not,
+  // while the other explicit forces keep working.
+  const disabled: Array<[Quality3D, number, Force, AaMode]> = [
+    ['high', 8, undefined, 'smaa'],
+    ['high', 4, undefined, 'smaa'],
+    ['medium', 8, undefined, 'smaa'],
+    ['high', 8, 'msaa', 'smaa'], // the force cannot revive a path the driver rejected (it would loop the fallback)
+    ['medium', 8, 'msaa', 'smaa'],
+    ['high', 8, 'smaa', 'smaa'],
+    ['high', 8, 'off', 'off'],
+    ['medium', 8, 'off', 'off'],
+    ['low', 8, undefined, 'canvas'],
+    ['low', 8, 'msaa', 'canvas'],
+  ];
+  it.each(disabled)('msaaDisabled: %s, maxSamples %s, force %j -> %s', (quality, maxSamples, force, want) => {
+    expect(composerAaMode(quality, maxSamples, force, true)).toBe(want);
+  });
+
+  it('msaaDisabled false or omitted changes nothing', () => {
+    for (const [quality, maxSamples, force, want] of table) {
+      expect(composerAaMode(quality, maxSamples, force, false)).toBe(want);
+    }
   });
 });
 
@@ -259,7 +299,12 @@ type Probe = {
   renderer: { capabilities?: { maxSamples: number } };
   setupComposer(): void;
   resize(vw: number, vh: number, dpr: number): void;
-  getStats(): { aa: { mode: AaMode; samples: number; maxSamples: number }; calls: number };
+  getStats(): { aa: { mode: AaMode; samples: number; maxSamples: number; fallback?: string }; calls: number };
+  // first-frames MSAA health check (renderer3d.ts)
+  msaaDisabled?: boolean;
+  msaaGuard: { framesLeft: number } | null | undefined;
+  lastFrameMs: number;
+  drawFrame(t0: number): void;
 };
 
 function standIn(quality: Quality3D, maxSamples: number | undefined): Probe {
@@ -455,5 +500,588 @@ describe('setupComposer anti-aliasing', () => {
     p.setupComposer();
     expect(freed).toEqual(expect.arrayContaining(['target', 'depth']));
     expect(kinds(p)).toEqual(['scene', 'bloom', 'output', 'smaa', 'grade']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Runtime guard against a silent black frame (first-frames health check of an MSAA composer).
+//
+// If a driver rejects the multisampled RGBA16F colour or the depth blit, three@0.170 draws a black or garbage frame
+// with no JS error. These tests drive the guard against a stub GL context: nothing is drawn, but every call the guard
+// makes (getError, framebuffer binds, checkFramebufferStatus, readPixels, render-target restore) is recorded in order.
+
+const HEALTHY: [number, number, number] = [96, 140, 188];
+const FB_COMPLETE = GL_FRAMEBUFFER_COMPLETE; // 0x8cd5
+const FB_INCOMPLETE_MULTISAMPLE = 0x8d56;
+const GL_INVALID_OPERATION = 0x0502;
+const GL_INVALID_ENUM = 0x0500;
+
+/** A pixel buffer of `n` identical RGBA points. */
+const pixels = (rgb: [number, number, number], a = 255, n = 16) => {
+  const out = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) out.set([rgb[0], rgb[1], rgb[2], a], i * 4);
+  return out;
+};
+
+describe('framebufferLooksBlack', () => {
+  it('is true only when every sampled red, green and blue byte is exactly zero', () => {
+    expect(framebufferLooksBlack(pixels([0, 0, 0]))).toBe(true);
+    expect(framebufferLooksBlack(pixels(HEALTHY))).toBe(false);
+  });
+
+  it('one non-zero channel anywhere in the grid is a live frame', () => {
+    for (const channel of [0, 1, 2]) {
+      for (const point of [0, 7, 15]) {
+        const px = pixels([0, 0, 0]);
+        px[point * 4 + channel] = 1; // a single dither-sized byte is enough
+        expect(framebufferLooksBlack(px)).toBe(false);
+      }
+    }
+  });
+
+  it('ignores alpha: the canvas is opaque, a black frame can still read back with alpha 255 (or 0)', () => {
+    expect(framebufferLooksBlack(pixels([0, 0, 0], 255))).toBe(true);
+    expect(framebufferLooksBlack(pixels([0, 0, 0], 0))).toBe(true);
+    expect(framebufferLooksBlack(pixels([0, 1, 0], 0))).toBe(false);
+  });
+
+  it('nothing read is not evidence of a black frame', () => {
+    expect(framebufferLooksBlack(new Uint8Array(0))).toBe(false);
+    expect(framebufferLooksBlack(new Uint8Array(3))).toBe(false); // less than one RGBA point
+    expect(framebufferLooksBlack(null as unknown as Uint8Array)).toBe(false);
+  });
+});
+
+describe('msaaHealthVerdict', () => {
+  const ok = { status: FB_COMPLETE, glError: [] as number[], pixels: pixels(HEALTHY) };
+
+  it('passes a complete framebuffer, no GL error and a live frame', () => {
+    expect(msaaHealthVerdict(ok)).toEqual({ ok: true });
+    expect(msaaHealthVerdict({ ...ok, glError: 0 })).toEqual({ ok: true });
+  });
+
+  it('what could not be checked does not fail the guard (no framebuffer yet, nothing read)', () => {
+    expect(msaaHealthVerdict({ status: null, glError: [], pixels: null })).toEqual({ ok: true });
+    expect(msaaHealthVerdict({ status: null, glError: null, pixels: new Uint8Array(0) })).toEqual({ ok: true });
+  });
+
+  it('an incomplete multisampled framebuffer fails and names the status', () => {
+    const v = msaaHealthVerdict({ ...ok, status: FB_INCOMPLETE_MULTISAMPLE });
+    expect(v.ok).toBe(false);
+    if (!v.ok) {
+      expect(v.reason).toContain('FRAMEBUFFER_INCOMPLETE_MULTISAMPLE');
+      expect(v.reason).toContain('multisampled framebuffer');
+    }
+  });
+
+  it('an unknown status is reported in hex, and the framebuffer that failed is named', () => {
+    const v = msaaHealthVerdict({ ...ok, status: 0x1234, framebuffer: 'resolve' });
+    expect(v.ok).toBe(false);
+    if (!v.ok) {
+      expect(v.reason).toContain('0x1234');
+      expect(v.reason).toContain('resolve framebuffer');
+    }
+  });
+
+  it('any WebGL error fails, whichever way it is given, and is named once', () => {
+    for (const glError of [GL_INVALID_OPERATION, [GL_INVALID_OPERATION], [GL_INVALID_OPERATION, GL_INVALID_OPERATION]]) {
+      const v = msaaHealthVerdict({ ...ok, glError });
+      expect(v.ok).toBe(false);
+      if (!v.ok) expect(v.reason.match(/INVALID_OPERATION/g)).toHaveLength(1);
+    }
+    const v = msaaHealthVerdict({ ...ok, glError: [GL_INVALID_ENUM, GL_INVALID_OPERATION] });
+    if (!v.ok) expect(v.reason).toMatch(/INVALID_ENUM.*INVALID_OPERATION/);
+  });
+
+  it('a solid black readback fails', () => {
+    const v = msaaHealthVerdict({ ...ok, pixels: pixels([0, 0, 0]) });
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toMatch(/black/);
+  });
+
+  it('reports every failing check, not just the first', () => {
+    const v = msaaHealthVerdict({ status: FB_INCOMPLETE_MULTISAMPLE, glError: [GL_INVALID_OPERATION], pixels: pixels([0, 0, 0]) });
+    expect(v.ok).toBe(false);
+    if (!v.ok) {
+      expect(v.reason).toContain('FRAMEBUFFER_INCOMPLETE_MULTISAMPLE');
+      expect(v.reason).toContain('INVALID_OPERATION');
+      expect(v.reason).toMatch(/black/);
+    }
+  });
+});
+
+describe('probeGrid', () => {
+  it('is a 4x4 grid of distinct in-bounds points spread over the whole buffer', () => {
+    const pts = probeGrid(1600, 900);
+    expect(pts).toHaveLength(16);
+    expect(new Set(pts.map(([x, y]) => `${x},${y}`)).size).toBe(16);
+    for (const [x, y] of pts) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThan(1600);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThan(900);
+    }
+    expect(Math.min(...pts.map((p) => p[0]))).toBeLessThan(1600 / 4);
+    expect(Math.max(...pts.map((p) => p[0]))).toBeGreaterThan((1600 * 3) / 4);
+    expect(Math.min(...pts.map((p) => p[1]))).toBeLessThan(900 / 4);
+    expect(Math.max(...pts.map((p) => p[1]))).toBeGreaterThan((900 * 3) / 4);
+  });
+
+  it('collapses to the distinct points of a tiny buffer and is empty for an empty one', () => {
+    expect(probeGrid(1, 1)).toEqual([[0, 0]]);
+    expect(probeGrid(2, 2)).toHaveLength(4);
+    expect(probeGrid(0, 900)).toEqual([]);
+    expect(probeGrid(900, 0)).toEqual([]);
+    expect(probeGrid(Number.NaN, 10)).toEqual([]);
+  });
+});
+
+describe('drainGlErrors', () => {
+  it('reads until NO_ERROR, in order, and is bounded', () => {
+    const queue = [GL_INVALID_ENUM, GL_INVALID_OPERATION];
+    expect(drainGlErrors({ getError: () => queue.shift() ?? 0 })).toEqual([GL_INVALID_ENUM, GL_INVALID_OPERATION]);
+    expect(drainGlErrors({ getError: () => 0 })).toEqual([]);
+    let calls = 0;
+    const stuck = drainGlErrors({ getError: () => (calls++, GL_INVALID_OPERATION) }, 5); // a lost context may never say NO_ERROR
+    expect(stuck).toHaveLength(5);
+    expect(calls).toBe(5);
+  });
+});
+
+/**
+ * A stub WebGL2 context and the slice of WebGLRenderer the guard touches, sharing one ordered call log.
+ * `renderTarget` is whatever the renderer 'was drawing into' before the guard ran.
+ */
+function glRig(opts: { width?: number; height?: number; statusOf?: Partial<Record<'ms' | 'resolve', number>>; paint?: (x: number, y: number) => [number, number, number] } = {}) {
+  const log: string[] = [];
+  const errors: number[] = [];
+  const ms = { name: 'ms' };
+  const resolve = { name: 'resolve' };
+  const names = new Map<unknown, string>([[null, 'default'], [ms, 'ms'], [resolve, 'resolve']]);
+  const rig = {
+    log,
+    errors,
+    lost: false,
+    bound: null as unknown,
+    renderTarget: null as THREE.WebGLRenderTarget | null,
+    paint: opts.paint ?? (() => HEALTHY),
+    statusOf: { ms: FB_COMPLETE, resolve: FB_COMPLETE, ...opts.statusOf },
+    /** extra work the stub does on every readPixels (e.g. raise a GL error of its own) */
+    onRead: undefined as undefined | (() => void),
+    readsAtDefault: 0,
+    reads: 0,
+  };
+  const gl = {
+    FRAMEBUFFER: 0x8d40,
+    READ_FRAMEBUFFER: 0x8ca8,
+    DRAW_FRAMEBUFFER: 0x8ca9,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    drawingBufferWidth: opts.width ?? 1600,
+    drawingBufferHeight: opts.height ?? 900,
+    getError: () => {
+      log.push('getError');
+      return errors.shift() ?? 0;
+    },
+    isContextLost: () => rig.lost,
+    checkFramebufferStatus: () => {
+      const n = names.get(rig.bound) ?? 'other';
+      log.push(`status:${n}`);
+      return n === 'ms' ? rig.statusOf.ms : n === 'resolve' ? rig.statusOf.resolve : FB_COMPLETE;
+    },
+    readPixels: (x: number, y: number, w: number, h: number, _format: number, _type: number, dst: Uint8Array) => {
+      expect([w, h]).toEqual([1, 1]);
+      rig.reads++;
+      if (rig.bound === null) rig.readsAtDefault++;
+      log.push(`read@${names.get(rig.bound) ?? 'other'}`);
+      const [r, g, b] = rig.paint(x, y);
+      dst.set([r, g, b, 255]);
+      rig.onRead?.();
+    },
+  };
+  const renderer = {
+    getContext: () => gl,
+    properties: { get: () => ({ __webglMultisampledFramebuffer: ms, __webglFramebuffer: resolve }) },
+    state: {
+      bindFramebuffer: (_target: number, fb: unknown) => {
+        rig.bound = fb;
+        log.push(`bind:${names.get(fb) ?? 'other'}`);
+      },
+    },
+    getRenderTarget: () => rig.renderTarget,
+    setRenderTarget: (t: THREE.WebGLRenderTarget | null) => {
+      rig.renderTarget = t;
+      rig.bound = t === null ? null : { name: 'target' };
+      log.push(`target:${t === null ? 'screen' : 'rt'}`);
+    },
+  };
+  return { gl, renderer, rig, log, errors };
+}
+
+describe('probeMsaaHealth (stub GL)', () => {
+  const target = () => new THREE.WebGLRenderTarget(8, 8);
+
+  it('reads a healthy frame: both framebuffers complete, no error, 16 live pixels', () => {
+    const h = glRig();
+    const r = probeMsaaHealth(h.renderer as unknown as THREE.WebGLRenderer, target());
+    expect(r.status).toBe(FB_COMPLETE);
+    expect(r.glError).toEqual([]);
+    expect(r.pixels).toBeInstanceOf(Uint8Array);
+    expect(r.pixels!.length).toBe(16 * 4);
+    expect(framebufferLooksBlack(r.pixels)).toBe(false);
+    expect(msaaHealthVerdict(r)).toEqual({ ok: true });
+  });
+
+  it('checks the multisampled framebuffer (and the resolve one) after binding it through three\'s state cache', () => {
+    const h = glRig();
+    probeMsaaHealth(h.renderer as unknown as THREE.WebGLRenderer, target());
+    const bindMs = h.log.indexOf('bind:ms');
+    expect(bindMs).toBeGreaterThanOrEqual(0);
+    expect(h.log[bindMs + 1]).toBe('status:ms');
+    expect(h.log.indexOf('status:resolve')).toBeGreaterThan(h.log.indexOf('status:ms'));
+  });
+
+  it('reports the first incomplete framebuffer and which one it was', () => {
+    const ms = probeMsaaHealth(glRig({ statusOf: { ms: FB_INCOMPLETE_MULTISAMPLE } }).renderer as unknown as THREE.WebGLRenderer, target());
+    expect(ms.status).toBe(FB_INCOMPLETE_MULTISAMPLE);
+    expect(ms.framebuffer).toBe('multisampled');
+    const rs = probeMsaaHealth(glRig({ statusOf: { resolve: 0x8cdd } }).renderer as unknown as THREE.WebGLRenderer, target());
+    expect(rs.status).toBe(0x8cdd);
+    expect(rs.framebuffer).toBe('resolve');
+  });
+
+  it('reads 16 single pixels from the default framebuffer, never from a render target', () => {
+    const h = glRig();
+    probeMsaaHealth(h.renderer as unknown as THREE.WebGLRenderer, target());
+    expect(h.rig.reads).toBe(16);
+    expect(h.rig.readsAtDefault).toBe(16);
+  });
+
+  it('puts the previous render target back, even when it was a texture target', () => {
+    const h = glRig();
+    const before = target();
+    h.rig.renderTarget = before;
+    probeMsaaHealth(h.renderer as unknown as THREE.WebGLRenderer, target());
+    expect(h.rig.renderTarget).toBe(before);
+    const g = glRig();
+    probeMsaaHealth(g.renderer as unknown as THREE.WebGLRenderer, target());
+    expect(g.rig.renderTarget).toBeNull(); // the screen, as before
+    expect(g.log[g.log.length - 1]).toBe('target:screen');
+  });
+
+  it('restores the render target even if a GL call throws', () => {
+    const h = glRig();
+    const before = target();
+    h.rig.renderTarget = before;
+    h.gl.readPixels = () => {
+      throw new Error('boom');
+    };
+    expect(() => probeMsaaHealth(h.renderer as unknown as THREE.WebGLRenderer, target())).toThrow('boom');
+    expect(h.rig.renderTarget).toBe(before);
+  });
+
+  it('returns the errors raised before it started and drains the ones its own calls raise', () => {
+    const h = glRig();
+    h.errors.push(GL_INVALID_OPERATION);
+    h.rig.onRead = () => {
+      if (h.rig.reads === 3) h.errors.push(GL_INVALID_ENUM); // the probe's own mistake must not blame the MSAA path
+    };
+    const r = probeMsaaHealth(h.renderer as unknown as THREE.WebGLRenderer, target());
+    expect(r.glError).toEqual([GL_INVALID_OPERATION]);
+    expect(h.errors).toEqual([]); // nothing is left behind for the next frame
+  });
+
+  it('a black default framebuffer reads back as black', () => {
+    const r = probeMsaaHealth(glRig({ paint: () => [0, 0, 0] }).renderer as unknown as THREE.WebGLRenderer, target());
+    expect(framebufferLooksBlack(r.pixels)).toBe(true);
+    const v = msaaHealthVerdict(r);
+    expect(v.ok).toBe(false);
+  });
+
+  it('is unknown, not failed, when the context is lost or the buffer is empty', () => {
+    const lost = glRig();
+    lost.rig.lost = true;
+    const r = probeMsaaHealth(lost.renderer as unknown as THREE.WebGLRenderer, target());
+    expect(r.contextLost).toBe(true);
+    expect(lost.log).toEqual([]); // not a single GL call on a lost context
+
+    const empty = glRig({ width: 0, height: 0 });
+    const e = probeMsaaHealth(empty.renderer as unknown as THREE.WebGLRenderer, target());
+    expect(e.pixels).toBeNull();
+    expect(msaaHealthVerdict(e)).toEqual({ ok: true });
+  });
+
+  it('has no status to report when three has not made the framebuffers yet', () => {
+    const h = glRig();
+    (h.renderer as { properties: unknown }).properties = { get: () => ({}) };
+    const r = probeMsaaHealth(h.renderer as unknown as THREE.WebGLRenderer, target());
+    expect(r.status).toBeNull();
+    expect(h.log.some((l) => l.startsWith('status'))).toBe(false);
+  });
+});
+
+describe('Renderer3D first-frames MSAA guard', () => {
+  class FakeImage {
+    src = '';
+    onload: (() => void) | null = null;
+  }
+  let warn: ReturnType<typeof vi.spyOn>;
+  let composerRender: ReturnType<typeof vi.spyOn>;
+  let h: ReturnType<typeof glRig>;
+  /** run by the stubbed composer.render(): what the "driver" does while the frame is drawn */
+  let duringRender: (() => void) | undefined;
+
+  beforeAll(() => {
+    vi.stubGlobal('Image', FakeImage);
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const arm = (quality: Quality3D, maxSamples = 8, rig = glRig()) => {
+    h = rig;
+    const p = standIn(quality, maxSamples);
+    Object.assign(p.renderer, h.renderer, {
+      info: { render: { calls: 0, triangles: 0 }, reset: () => undefined },
+      render: () => h.log.push('renderer.render'),
+    });
+    p.lastFrameMs = 0;
+    p.setupComposer();
+    h.log.length = 0; // construction is not part of what the guard does per frame
+    return p;
+  };
+
+  const renders = () => composerRender.mock.calls.length;
+
+  afterEach(() => {
+    warn?.mockRestore();
+    composerRender?.mockRestore();
+    duringRender = undefined;
+    delete (globalThis as { __isoAaForce?: unknown }).__isoAaForce;
+    delete (globalThis as { __perfAB?: unknown }).__perfAB;
+  });
+  const spy = () => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    composerRender = vi.spyOn(EffectComposer.prototype, 'render').mockImplementation(() => {
+      h.log.push('composer.render');
+      duringRender?.();
+    });
+  };
+
+  describe('when it is armed', () => {
+    it('only for a high-tier composer that really is MSAA', () => {
+      expect(arm('high', 8).msaaGuard).toEqual({ pass: expect.any(MsaaRenderPass), framesLeft: MSAA_HEALTH_FRAMES });
+      expect(arm('medium', 8).msaaGuard ?? null).toBeNull();
+      expect(arm('low', 8).msaaGuard ?? null).toBeNull();
+      expect(arm('high', 3).msaaGuard ?? null).toBeNull(); // SMAA instead: nothing multisampled to check
+    });
+
+    it('not when __isoAaForce picks another mode or the composerAa flag is off', () => {
+      (globalThis as { __isoAaForce?: unknown }).__isoAaForce = 'smaa';
+      expect(arm('high').msaaGuard ?? null).toBeNull();
+      (globalThis as { __isoAaForce?: unknown }).__isoAaForce = 'off';
+      expect(arm('high').msaaGuard ?? null).toBeNull();
+      delete (globalThis as { __isoAaForce?: unknown }).__isoAaForce;
+      (globalThis as { __perfAB?: unknown }).__perfAB = { composerAa: false };
+      expect(arm('high').msaaGuard ?? null).toBeNull();
+    });
+
+    it('an explicit force to msaa on high keeps working and is still guarded; on medium it is not', () => {
+      (globalThis as { __isoAaForce?: unknown }).__isoAaForce = 'msaa';
+      const hi = arm('high');
+      expect(hi.getStats().aa.mode).toBe('msaa');
+      expect(hi.msaaGuard).not.toBeNull();
+      const med = arm('medium');
+      expect(med.getStats().aa.mode).toBe('msaa');
+      expect(med.msaaGuard ?? null).toBeNull();
+    });
+  });
+
+  describe('a healthy driver', () => {
+    it('is probed for the first frames only, then the guard costs nothing', () => {
+      spy();
+      const p = arm('high');
+      for (let i = 0; i < MSAA_HEALTH_FRAMES; i++) {
+        expect(p.msaaGuard).not.toBeNull();
+        p.drawFrame(performance.now());
+      }
+      expect(p.msaaGuard).toBeNull();
+      expect(renders()).toBe(MSAA_HEALTH_FRAMES);
+      expect(h.rig.reads).toBe(16 * MSAA_HEALTH_FRAMES);
+
+      h.log.length = 0;
+      p.drawFrame(performance.now());
+      p.drawFrame(performance.now());
+      expect(h.log).toEqual(['composer.render', 'composer.render']); // no getError, no status, no readPixels
+      expect(warn).not.toHaveBeenCalled();
+      expect(p.msaaDisabled ?? false).toBe(false);
+      expect(p.getStats().aa).toEqual({ mode: 'msaa', samples: 4, maxSamples: 8 });
+      expect('fallback' in p.getStats().aa).toBe(false);
+    });
+
+    it('drains stale errors before the composer renders, and probes only after it', () => {
+      spy();
+      const p = arm('high');
+      h.errors.push(GL_INVALID_ENUM); // raised by something else earlier in the frame
+      p.drawFrame(performance.now());
+      const render = h.log.indexOf('composer.render');
+      expect(h.log.slice(0, render)).toEqual(['getError', 'getError']); // the stale one, then NO_ERROR
+      expect(h.log.slice(render + 1).some((l) => l.startsWith('status:ms'))).toBe(true);
+      expect(h.log.slice(render + 1).filter((l) => l.startsWith('read@')).length).toBe(16);
+      expect(p.msaaDisabled ?? false).toBe(false); // the stale error was not blamed on MSAA
+      expect(p.msaaGuard).not.toBeNull();
+    });
+
+    it('leaves the render target where the frame ended and keeps the frame time free of the probe', () => {
+      spy();
+      const p = arm('high');
+      p.drawFrame(performance.now() - 5);
+      expect(h.rig.renderTarget).toBeNull();
+      expect(h.log[h.log.length - 1]).toBe('target:screen');
+      expect(p.lastFrameMs).toBeGreaterThanOrEqual(5);
+    });
+
+    it('one live pixel among black ones is a live frame (the grade dither never leaves a whole frame at zero)', () => {
+      spy();
+      // (1400, 112) is one point of the 4x4 grid over the stub's 1600x900 buffer
+      const p = arm('high', 8, glRig({ paint: (x, y) => (x === 1400 && y === 112 ? [1, 0, 0] : [0, 0, 0]) }));
+      p.drawFrame(performance.now());
+      expect(p.msaaDisabled ?? false).toBe(false);
+    });
+  });
+
+  describe('a driver that rejects the multisampled path', () => {
+    const expectFellBack = (p: Probe, reason: RegExp) => {
+      expect(p.msaaDisabled).toBe(true);
+      expect(kinds(p)).toEqual(['scene', 'gtao', 'bloom', 'output', 'smaa', 'grade']); // same chain, SMAA instead of MSAA
+      const aa = p.getStats().aa;
+      expect(aa.mode).toBe('smaa');
+      expect(aa.samples).toBe(0);
+      expect(aa.fallback).toMatch(reason);
+      expect(p.msaaGuard ?? null).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toMatch(reason);
+      expect(String(warn.mock.calls[0][0])).toMatch(/SMAA/);
+    };
+
+    it('an incomplete multisampled framebuffer falls back to SMAA and says why', () => {
+      spy();
+      const p = arm('high', 8, glRig({ statusOf: { ms: FB_INCOMPLETE_MULTISAMPLE } }));
+      p.drawFrame(performance.now());
+      expectFellBack(p, /FRAMEBUFFER_INCOMPLETE_MULTISAMPLE/);
+    });
+
+    it('a WebGL error while drawing falls back', () => {
+      spy();
+      const p = arm('high');
+      duringRender = () => h.errors.push(GL_INVALID_OPERATION); // e.g. the depth blit was rejected
+      p.drawFrame(performance.now());
+      expectFellBack(p, /INVALID_OPERATION/);
+    });
+
+    it('a solid black frame falls back', () => {
+      spy();
+      const p = arm('high', 8, glRig({ paint: () => [0, 0, 0] }));
+      p.drawFrame(performance.now());
+      expectFellBack(p, /black/);
+    });
+
+    it('replaces the bad frame in the same task: the composer draws again, with SMAA', () => {
+      spy();
+      const p = arm('high', 8, glRig({ paint: () => [0, 0, 0] }));
+      p.drawFrame(performance.now());
+      expect(renders()).toBe(2); // the garbage frame, then the SMAA one before the browser presents anything
+      const lastDrawn = composerRender.mock.contexts[1] as EffectComposer;
+      expect(lastDrawn).toBe(p.composer);
+      expect(lastDrawn.passes.some((x) => x instanceof SMAAPass)).toBe(true);
+      expect(lastDrawn.passes.some((x) => x instanceof MsaaRenderPass)).toBe(false);
+    });
+
+    it('frees the multisampled target when it rebuilds', () => {
+      spy();
+      const p = arm('high', 8, glRig({ paint: () => [0, 0, 0] }));
+      const freed: string[] = [];
+      (p.composer!.passes[0] as MsaaRenderPass).target.addEventListener('dispose', () => freed.push('target'));
+      p.drawFrame(performance.now());
+      expect(freed).toEqual(['target']);
+    });
+
+    it('is sticky: later composer rebuilds, even a forced msaa, stay on SMAA and never warn again', () => {
+      spy();
+      const p = arm('high', 8, glRig({ paint: () => [0, 0, 0] }));
+      p.drawFrame(performance.now());
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      (globalThis as { __isoAaForce?: unknown }).__isoAaForce = 'msaa';
+      p.setupComposer(); // what setQuality('high') does
+      expect(p.getStats().aa.mode).toBe('smaa');
+      expect(p.getStats().aa.fallback).toBeDefined(); // the reason stays visible
+      expect(p.msaaGuard ?? null).toBeNull();
+      for (let i = 0; i < 5; i++) p.drawFrame(performance.now());
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('the explicit smaa and off forces still work after a fallback', () => {
+      spy();
+      const p = arm('high', 8, glRig({ paint: () => [0, 0, 0] }));
+      p.drawFrame(performance.now());
+      (globalThis as { __isoAaForce?: unknown }).__isoAaForce = 'off';
+      p.setupComposer();
+      expect(p.getStats().aa.mode).toBe('off');
+      (globalThis as { __isoAaForce?: unknown }).__isoAaForce = 'smaa';
+      p.setupComposer();
+      expect(p.getStats().aa.mode).toBe('smaa');
+    });
+
+    it('a failure on the second or third checked frame counts too', () => {
+      spy();
+      const p = arm('high');
+      p.drawFrame(performance.now());
+      p.drawFrame(performance.now());
+      expect(p.msaaDisabled ?? false).toBe(false);
+      duringRender = () => h.errors.push(GL_INVALID_OPERATION);
+      p.drawFrame(performance.now());
+      expect(p.msaaDisabled).toBe(true);
+      expect(renders()).toBe(4);
+    });
+  });
+
+  describe('what it must not mistake for a failure', () => {
+    it('a lost context does not count as a checked frame and does not fall back', () => {
+      spy();
+      const p = arm('high', 8, glRig({ paint: () => [0, 0, 0] }));
+      h.rig.lost = true;
+      p.drawFrame(performance.now());
+      expect(p.msaaDisabled ?? false).toBe(false);
+      expect(p.msaaGuard).toEqual(expect.objectContaining({ framesLeft: MSAA_HEALTH_FRAMES }));
+      expect(warn).not.toHaveBeenCalled();
+      h.rig.lost = false; // restored: now the black frame is judged
+      p.drawFrame(performance.now());
+      expect(p.msaaDisabled).toBe(true);
+    });
+
+    it('a probe that throws retires the guard without falling back or breaking the frame', () => {
+      spy();
+      const p = arm('high');
+      h.gl.checkFramebufferStatus = () => {
+        throw new Error('no such thing');
+      };
+      expect(() => p.drawFrame(performance.now())).not.toThrow();
+      expect(p.msaaGuard ?? null).toBeNull();
+      expect(p.msaaDisabled ?? false).toBe(false);
+      expect(p.getStats().aa.mode).toBe('msaa');
+      expect(warn).not.toHaveBeenCalled();
+      expect(renders()).toBe(1);
+    });
+
+    it('a renderer without a GL context (the headless stand-ins) is simply not probed', () => {
+      spy();
+      const p = standIn('high', 8) as Probe & { renderer: Record<string, unknown> };
+      Object.assign(p.renderer, { info: { render: { calls: 0, triangles: 0 }, reset: () => undefined } });
+      p.setupComposer();
+      expect(() => p.drawFrame(performance.now())).not.toThrow();
+      expect(p.msaaDisabled ?? false).toBe(false);
+      expect(p.getStats().aa.mode).toBe('msaa');
+    });
   });
 });
