@@ -180,6 +180,14 @@ describe('grade pass sharpening wiring', () => {
     expect(u(built('high', 2)).uSharp.value).toBe(0);
   });
 
+  it('when the MSAA health check has fallen back to SMAA, the sharpen is off too', () => {
+    const p = standIn('high', 4);
+    (p as unknown as { msaaDisabled: boolean }).msaaDisabled = true;
+    p.setupComposer();
+    p.updateAaSharpen();
+    expect(u(p).uSharp.value).toBe(0);
+  });
+
   it('__perfAB.aaSharpen = false turns it off; composerAa off turns it off too', () => {
     (globalThis as { __perfAB?: unknown }).__perfAB = { aaSharpen: false };
     expect(u(built('high', 4)).uSharp.value).toBe(0);

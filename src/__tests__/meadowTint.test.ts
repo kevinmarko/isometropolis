@@ -75,9 +75,9 @@ describe('applyMeadowTint (pure colour function)', () => {
     }
   });
 
-  it('is visible: the green-minus-red spread over the map grows by at least 0.02 and it reads as patches', () => {
-    // The design asked for 0.03; with its constants (0.24 / 0.14 / 0.08) the temperate palette measures 0.0232 and the
-    // nordic one 0.0213 (the other three climates reach 0.04-0.07), so 0.02 is the floor that guards the shipped values.
+  it('is visible: the green-minus-red spread over the map grows by at least 0.03 and it reads as patches', () => {
+    // The design asked for 0.03. Its first constants (0.24 / 0.14 / 0.08) measured 0.0232 (temperate) and 0.0213
+    // (nordic), so the weights were raised 1.5x (0.36 / 0.21 / 0.12) and the floor is the design's 0.03.
     // The untinted colour has a spread of exactly 0 here (one constant base).
     for (const climate of CLIMATES) {
       const p = getClimateTerrainPalette(climate);
@@ -93,7 +93,7 @@ describe('applyMeadowTint (pure colour function)', () => {
           if (d < 0.005) weak++;
         }
       }
-      expect(hi - lo, climate).toBeGreaterThanOrEqual(0.02);
+      expect(hi - lo, climate).toBeGreaterThanOrEqual(0.03);
       // a patchwork, not a wash and not a rare blotch: clearly tinted areas and near-plain areas both exist
       expect(strong, climate).toBeGreaterThan(LATTICE * LATTICE * 0.1);
       expect(weak, climate).toBeGreaterThan(LATTICE * LATTICE * 0.03);

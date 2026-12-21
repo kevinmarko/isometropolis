@@ -20,7 +20,16 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { SharedDepthGTAOPass, makeDepthTarget } from './postfx/sharedDepthGtao';
-import { COMPOSER_MSAA_SAMPLES, MsaaRenderPass, composerAaMode, type AaMode } from './postfx/antialias.ts';
+import {
+  COMPOSER_MSAA_SAMPLES,
+  MSAA_HEALTH_FRAMES,
+  MsaaRenderPass,
+  composerAaMode,
+  drainGlErrors,
+  msaaHealthVerdict,
+  probeMsaaHealth,
+  type AaMode,
+} from './postfx/antialias.ts';
 import { CAS_GLSL, aaSharpenAmount } from './postfx/sharpen.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
@@ -2513,6 +2522,18 @@ export class Renderer3D {
   private aaMode: AaMode = 'off';
   /** MSAA samples of the composer's scene target (0 unless aaMode is 'msaa'). */
   private aaSamples = 0;
+  /**
+   * Sticky for the life of this renderer: the first-frames health check found the multisampled composer broken on this
+   * driver (see checkMsaaHealth), so `composerAaMode` never picks 'msaa' again, forced or not. Reload the page to retry.
+   */
+  private msaaDisabled = false;
+  /** Why the guard fell back to SMAA (also in getStats().aa.fallback); undefined while MSAA was never rejected. */
+  private aaFallback: string | undefined;
+  /**
+   * Armed by setupComposer for a high-tier MSAA composer: the frames still to probe. null once they passed (so the
+   * check costs one null test per frame after that), and when MSAA is not in use (low, medium, SMAA, off, forced).
+   */
+  private msaaGuard: { pass: MsaaRenderPass; framesLeft: number } | null = null;
   private readonly nightAmbient = new THREE.AmbientLight(0x2c4a80, 0);
   private readonly fog = new THREE.Fog(0xb9d8ee, 400, 2000);
   private readonly skyTex: THREE.DataTexture;
@@ -2989,6 +3010,7 @@ void main() {
     this.gtao = null;
     this.bloom = null;
     this.grade = null;
+    this.msaaGuard = null;
     // Anti-aliasing (postfx/antialias.ts): MSAA scene pass on high, SMAA on medium, canvas MSAA on low. Chosen on
     // every composer rebuild, so `__isoAaForce` set in the console applies with the next setQuality3D(). The low tier
     // has no composer, so the composerAa A/B flag cannot switch the canvas' MSAA off. (`capabilities` is missing on
@@ -3011,7 +3033,7 @@ void main() {
     }
     let aaMode: AaMode =
       perfOn('composerAa') || this.quality === 'low'
-        ? composerAaMode(this.quality, maxSamples, (globalThis as { __isoAaForce?: unknown }).__isoAaForce)
+        ? composerAaMode(this.quality, maxSamples, (globalThis as { __isoAaForce?: unknown }).__isoAaForce, this.msaaDisabled === true)
         : 'off';
     this.aaMode = aaMode;
     this.aaSamples = 0;
@@ -3078,6 +3100,9 @@ void main() {
     this.grade = grade;
     this.aaMode = aaMode;
     this.aaSamples = msaaPass ? msaaPass.target.samples : 0;
+    // A high-tier MSAA composer is health-checked for its first frames (drawFrame). Medium (only reachable through an
+    // explicit `__isoAaForce = 'msaa'`) is not: the guard exists for the tier that ships MSAA.
+    this.msaaGuard = msaaPass && this.quality === 'high' ? { pass: msaaPass, framesLeft: MSAA_HEALTH_FRAMES } : null;
     this.composer = composer;
     this.composer.setPixelRatio(this.getTierComposerDpr());
     this.composer.setSize(Math.max(1, this.vw), Math.max(1, this.vh));
@@ -4089,10 +4114,70 @@ void main() {
       const auto = cam.zoom >= GTAO_MIN_ZOOM && nf < GTAO_MAX_NIGHT;
       this.gtao.enabled = this.gtaoForce === 'on' ? true : this.gtaoForce === 'off' ? false : auto;
     }
+    this.drawFrame(t0);
+  }
+
+  /**
+   * Draws the post-processing chain (the plain scene on low) and stamps `lastFrameMs`. For the first frames of a
+   * high-tier MSAA composer (`msaaGuard`) it also runs the health check below, after the frame time is taken.
+   */
+  private drawFrame(t0: number): void {
+    const guarded = this.msaaGuard != null;
+    if (guarded) this.discardStaleGlErrors();
     this.renderer.info.reset();
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
     this.lastFrameMs = performance.now() - t0;
+    // The composer just drew into the default framebuffer in this very task, so reading it back is still valid. When
+    // the check rebuilt the composer, the frame it judged may be black: draw it again with the new one before the
+    // browser presents anything.
+    if (guarded && this.checkMsaaHealth()) this.composer?.render();
+  }
+
+  /** Drains WebGL errors raised before this frame's composer render, so only errors from the render itself count. */
+  private discardStaleGlErrors(): void {
+    try {
+      const gl = this.renderer.getContext();
+      if (typeof gl.isContextLost === 'function' && gl.isContextLost()) return;
+      drainGlErrors(gl);
+    } catch {
+      /* the probe after the render will find out whether anything is wrong */
+    }
+  }
+
+  /**
+   * One frame of the MSAA health check (postfx/antialias.ts: framebuffer status, WebGL errors, read-back pixels).
+   * Returns true when it failed and rebuilt the composer with SMAA. After MSAA_HEALTH_FRAMES healthy frames the guard
+   * disarms itself. A probe that cannot run (lost context, an exception) is not a verdict: it never forces a fallback.
+   */
+  private checkMsaaHealth(): boolean {
+    const guard = this.msaaGuard;
+    if (!guard) return false;
+    let verdict;
+    try {
+      const probe = probeMsaaHealth(this.renderer, guard.pass.target);
+      if (probe.contextLost) return false; // not a checked frame: wait for the restored context
+      verdict = msaaHealthVerdict(probe);
+    } catch {
+      this.msaaGuard = null;
+      return false;
+    }
+    if (!verdict.ok) return this.fallBackFromMsaa(verdict.reason);
+    if (--guard.framesLeft <= 0) this.msaaGuard = null;
+    return false;
+  }
+
+  /** Sticky switch to SMAA after the multisampled composer failed its health check; warns once. */
+  private fallBackFromMsaa(reason: string): boolean {
+    if (this.msaaDisabled) return false;
+    this.msaaDisabled = true;
+    this.aaFallback = reason;
+    console.warn(
+      `Multisampled anti-aliasing (MSAA) failed its first-frames check on this GPU: ${reason}. ` +
+        `Switched to SMAA for this session (stats3D().aa.fallback keeps the reason). Reload the page to try MSAA again.`,
+    );
+    this.setupComposer(); // composerAaMode now answers 'smaa' (or the explicit off/smaa force); disposes the MSAA target
+    return this.composer !== null;
   }
 
   /**
@@ -4245,8 +4330,10 @@ void main() {
     /**
      * Anti-aliasing of the current composer (postfx/antialias.ts). `samples` is the MSAA sample count of the scene
      * target ('msaa' only, else 0; the canvas' own MSAA is up to the browser); `maxSamples` is the GPU's MAX_SAMPLES.
+     * `fallback` is present only when the first-frames health check rejected MSAA on this GPU: the reason, with
+     * `mode` then 'smaa' (or whatever the explicit `__isoAaForce` asks for).
      */
-    aa: { mode: AaMode; samples: number; maxSamples: number };
+    aa: { mode: AaMode; samples: number; maxSamples: number; fallback?: string };
   } {
     const info = this.renderer.info.render;
     return {
@@ -4266,6 +4353,7 @@ void main() {
         mode: this.aaMode ?? 'off',
         samples: this.aaSamples ?? 0,
         maxSamples: this.renderer.capabilities?.maxSamples ?? 0,
+        ...(this.aaFallback ? { fallback: this.aaFallback } : {}),
       },
     };
   }

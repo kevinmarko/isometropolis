@@ -3020,12 +3020,19 @@ export function emitRoundaboutTile(ctx: ChunkBuildContext, tx: number, ty: numbe
     emitSeasonalRoadTree(ctx, gSolid, txTree, baseY + 0.016, tzTree, 0.54, C.leaf);
   }
 
+  // Road wear: the asphalt approach stubs and rotary ring are carriageway; the apron, islands, zebras and lane dashes
+  // are emitted outside the tinted ranges and stay crisp. The ring is always drawn as plain asphalt, whatever road style
+  // the tile remembers, so it wears like asphalt. No junction stain: nothing here is within 0.2 tile of the centre.
+  const wearAmp = roadWearAmpFor('street');
+
   // Approach stubs & zebra crosswalks on N/E/S/W
   const approachStub = 0.24;
+  const stubWearFrom = gGround.vertexCount;
   gGround.box(cx, baseY + 0.001, ty + approachStub * 0.5, 0.44, 0.002, approachStub, C.asphaltDark, { noBottom: true });
   gGround.box(cx, baseY + 0.001, ty + 1 - approachStub * 0.5, 0.44, 0.002, approachStub, C.asphaltDark, { noBottom: true });
   gGround.box(tx + approachStub * 0.5, baseY + 0.001, cz, approachStub, 0.002, 0.44, C.asphaltDark, { noBottom: true });
   gGround.box(tx + 1 - approachStub * 0.5, baseY + 0.001, cz, approachStub, 0.002, 0.44, C.asphaltDark, { noBottom: true });
+  applyRoadWear(gGround, stubWearFrom, wearAmp, null);
 
   const hi = makeTileHeightInfo(ctx.mesh, ctx.tiles, tx, ty);
   for (const site of crosswalkSitesAtTile(ctx.tiles, tx, ty)) {
@@ -3036,7 +3043,9 @@ export function emitRoundaboutTile(ctx: ChunkBuildContext, tx: number, ty: numbe
   }
 
   // Circular asphalt rotary ring + dashed lane circle
+  const ringWearFrom = gGround.vertexCount;
   emitRing(gGround, cx, baseY + 0.002, cz, 0.205, 0.425, 20, C.asphaltDark);
+  applyRoadWear(gGround, ringWearFrom, wearAmp, null);
   const dashSegs = 16;
   for (let i = 0; i < dashSegs; i += 2) {
     const a0 = (i / dashSegs) * Math.PI * 2;
@@ -3096,8 +3105,11 @@ export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number
   const cx = tx + 0.5;
   const cz = ty + 0.5;
 
-  // Full concrete toll plaza apron + asphalt lanes
+  // Full concrete toll plaza apron + asphalt lanes. Road wear tints the asphalt apron only (always drawn as plain
+  // asphalt, whatever road style the tile remembers); the island, booths, barriers and canopy are emitted after it.
+  const wearFrom = gGround.vertexCount;
   gGround.quad([tx, baseY, ty], [tx, baseY, ty + 1], [tx + 1, baseY, ty + 1], [tx + 1, baseY, ty], C.asphaltDark);
+  applyRoadWear(gGround, wearFrom, roadWearAmpFor('street'), null);
   gGround.box(cx, baseY + 0.002, cz, isNS ? 0.94 : 0.24, 0.004, isNS ? 0.24 : 0.94, sidewalkTone(tx, ty), { noBottom: true });
 
   // Toll booths (2 booths flanking center/outer islands)
@@ -3157,6 +3169,7 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
         ? [rgb('#cdb695'), rgb('#dac8aa'), rgb('#b89577')]
         : [C.paverA, C.paverB, C.paverC];
   const N = 4;
+  const wearFrom = gGround.vertexCount;
   for (let pz = 0; pz < N; pz++) {
     for (let px = 0; px < N; px++) {
       const x0 = tx + px / N;
@@ -3167,6 +3180,8 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
       emitConformingQuad(gGround, hi, x0, z0, x1, z1, 0, col);
     }
   }
+  // Road wear on the pavers only (bollards, stalls and overlays come after): paved stone wears like cobble, half strength
+  applyRoadWear(gGround, wearFrom, roadWearAmpFor('cobble'), null);
 
   // Car-free cast-iron bollards along edges bordering driveable roads (never blocking adjacent pedestrian plazas)
   const isDriveableAdj = (nx: number, ny: number): boolean => {
