@@ -1176,6 +1176,12 @@ export class WorldState implements WorldContext {
 
   private entityIdCounter = 1;
   private chronicleIdCounter = 1;
+  /**
+   * Chronicle lines waiting for a shot to land (`addChronicleLater`). Counted down on the same clock as visual effects
+   * (`stepRealtime` while running, `stepVisualEffectsRealtime` while paused), so a line posts the moment the ring it
+   * belongs to begins. Transient: the chronicle itself is not saved either.
+   */
+  private deferredChronicle: Array<{ delay: number; text: string; severity: 'info' | 'good' | 'warn' | 'urgent'; focusTile?: Coord }> = [];
   private randFn: () => number;
   /** The seed the world was created with. Feeds the visual-only snowy/mild winter pick (sim/seasons.ts). */
   public worldSeed = 2026;
@@ -2779,6 +2785,36 @@ export class WorldState implements WorldContext {
     });
     if (this.chronicle.length > 28) {
       this.chronicle.length = 28;
+    }
+  }
+
+  /**
+   * Writes a chronicle line `delaySec` seconds from now, in order with any other waiting line. For a result the sim has
+   * already decided but that the player should read when the shot that caused it lands (a wall breached by a shell).
+   * `delaySec` of 0 or less writes it at once.
+   */
+  public addChronicleLater(
+    delaySec: number,
+    text: string,
+    severity: 'info' | 'good' | 'warn' | 'urgent' = 'info',
+    focusTile?: Coord
+  ): void {
+    if (!(delaySec > 0)) {
+      this.addChronicle(text, severity, focusTile);
+      return;
+    }
+    this.deferredChronicle.push({ delay: delaySec, text, severity, focusTile });
+  }
+
+  /** Counts the waiting chronicle lines down by `dt` seconds and writes the ones that are due, oldest first. */
+  public stepDeferredChronicle(dt: number): void {
+    const q = this.deferredChronicle;
+    if (q.length === 0) return;
+    for (const e of q) e.delay -= dt;
+    // Due lines go out in the order they were queued, even if a later one has a shorter wait left.
+    while (q.length > 0 && q[0].delay <= 0) {
+      const e = q.shift()!;
+      this.addChronicle(e.text, e.severity, e.focusTile);
     }
   }
 
@@ -5014,6 +5050,7 @@ export class WorldState implements WorldContext {
         this.dayTime = (this.dayTime + step * 0.014) % 1;
       }
       stepWeatherRealtime(this, step, step * visualScale);
+      this.stepDeferredChronicle(step);
       stepUnitsRealtime(this, step);
       stepIncidentsRealtime(this, step);
       stepEventsRealtime(this, step);
@@ -5027,6 +5064,7 @@ export class WorldState implements WorldContext {
       const step = Math.min(rem, 0.25);
       rem -= step;
       stepMiracleHighlightsRealtime(this, step);
+      this.stepDeferredChronicle(step);
       if (this.effects.length > 0) {
         const liveEffects: VisualEffect[] = [];
         for (const fx of this.effects) {
@@ -13213,6 +13251,7 @@ export class WorldState implements WorldContext {
     }
     world.rebuildTradeRoutes();
     world.chronicle = [];
+    world.deferredChronicle = [];
     if (expandedFrom !== null) {
       world.addChronicle(
         expandedFrom > MAP_SIZE

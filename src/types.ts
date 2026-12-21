@@ -3184,6 +3184,13 @@ export interface WorldContext {
     severity: 'info' | 'good' | 'warn' | 'urgent',
     focusTile?: Coord
   ): void;
+  /** Like `addChronicle`, written `delaySec` seconds from now (a result the player should read when the shot lands). */
+  addChronicleLater?(
+    delaySec: number,
+    text: string,
+    severity: 'info' | 'good' | 'warn' | 'urgent',
+    focusTile?: Coord
+  ): void;
   addFaith(amount: number): void;
   spendFaith(amount: number): boolean;
   spawnEffect(effect: Omit<VisualEffect, 'id'>): void;
