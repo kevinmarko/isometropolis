@@ -8,14 +8,14 @@
  * small helpers in ui/coalDisplay.ts. Small hand-made arenas on a `living_pantheon` world with no rivals; no macro tick
  * is ever stepped.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getMinimapColor } from '../render/minimap.ts';
 import { drawOverlayTint } from '../render/sprites.ts';
 import { computeEconomyBreakdown } from '../sim/civAi.ts';
 import { getCachedCitySystems } from '../sim/citySystems.ts';
 import { COAL_MINE_YIELD_PER_TICK, COAL_PRICE_GOLD, coalSale } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
-import { coalInspectorText, coalNetPerTick, coalStockKey, displayedGoldRate } from '../ui/coalDisplay.ts';
+import { coalChipView, coalInspectorText, coalNetPerTick, coalStockKey, displayedGoldRate, goldLedgerHtml } from '../ui/coalDisplay.ts';
 import { HudView } from '../ui/hud.ts';
 import type { Civilization, ResourceNode, Tile } from '../types.ts';
 
@@ -153,12 +153,9 @@ function minerWorld(coal: number | undefined, seamTons = 150): { w: WorldState; 
   return { w, me, mine };
 }
 
-// One arena and one mining city are built once and shared by the tests that only read them (or set `me.coal` before each
-// use): a world costs ~0.4 s, and the tests that change tiles on purpose build their own.
-let sharedArenaWorld: ReturnType<typeof arena> | null = null;
-let sharedMinerWorld: ReturnType<typeof minerWorld> | null = null;
-const sharedArena = (): ReturnType<typeof arena> => (sharedArenaWorld ??= arena());
-const sharedMiner = (): ReturnType<typeof minerWorld> => (sharedMinerWorld ??= minerWorld(10));
+// Every test builds its own world (a world costs ~0.4 s), so no test depends on what another left behind or on run order.
+const freshArena = (): ReturnType<typeof arena> => arena();
+const freshMiner = (coal: number | undefined = 10): ReturnType<typeof minerWorld> => minerWorld(coal);
 
 /** What the HUD formats a per-tick rate as. */
 const fmtRate = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(1)}/t`;
@@ -179,7 +176,7 @@ function inspect(w: WorldState, t: Tile): { html: string; text: string } {
 
 describe('the coal chip', () => {
   it('the coal chip shows only when the civ has a coal stock', () => {
-    const { w, me } = sharedMiner();
+    const { w, me } = freshMiner();
     const { hud, el } = newHud();
 
     // A stock of nothing is still a stock: the chip shows, at 0.
@@ -224,7 +221,7 @@ describe('the coal chip', () => {
   it('the coal chip rate is the net tons per tick', () => {
     // One finished mine digs 2.4 tons a tick. With 10 tons held, 12.4 are on hand when the sale runs and a quarter of
     // that, 3.1 tons, goes to market: the stock changes by 2.4 - 3.1 = -0.7 a tick.
-    const rich = sharedMiner();
+    const rich = freshMiner();
     const { hud, el } = newHud();
     rich.me.coal = 10;
     hud.updateMetrics(rich.w, true);
@@ -238,7 +235,7 @@ describe('the coal chip', () => {
     expect(el('hud-coal-rate').textContent).toBe('+1.8/t');
 
     // A stock and no mine: nothing dug, a quarter sold.
-    const idle = sharedArena();
+    const idle = freshArena();
     idle.me.coal = 8;
     hud.updateMetrics(idle.w, true);
     expect(el('hud-coal-rate').textContent).toBe('-2.0/t');
@@ -260,7 +257,7 @@ describe('the coal chip', () => {
   });
 
   it('the chip tooltip says what coal does, in plain words, with this tick\'s tons and gold', () => {
-    const { w, me } = sharedMiner();
+    const { w, me } = freshMiner();
     me.coal = 10;
     const { hud, el } = newHud();
     hud.updateMetrics(w, true);
@@ -279,7 +276,7 @@ describe('the coal chip', () => {
 
 describe('the gold rate', () => {
   it('the gold rate includes the coal sale', () => {
-    const { w, me } = sharedMiner();
+    const { w, me } = freshMiner();
     me.coal = 10;
     const { hud, el } = newHud();
     const econ = hudEconomy(w, me);
@@ -292,16 +289,16 @@ describe('the gold rate', () => {
     expect(shown).not.toBe(fmtRate(econ.goldPerTick));
     expect(displayedGoldRate(econ)).toBeCloseTo(econ.goldPerTick + econ.coalSalesGoldPerTick, 12);
 
-    // The ledger's Gold row says the same number, and the sale is its own entry beside it.
+    // The ledger's Gold row says the same number, and the sale is named as part of it, not as a second amount.
     const ledger = el('chronicle-ledger-summary').innerHTML;
-    const goldRow = /Gold <strong>([^<]*)<\/strong>/.exec(ledger);
+    const goldRow = /Gold \(incl\. coal sale\) <strong>([^<]*)<\/strong>/.exec(ledger);
     expect(goldRow?.[1]).toBe(`+${(econ.goldPerTick + econ.coalSalesGoldPerTick).toFixed(1)}`);
-    expect(ledger).toContain(`Coal sale <strong>+${econ.coalSalesGoldPerTick.toFixed(1)}</strong>`);
+    expect(ledger).toContain(`of which coal sale <strong>+${econ.coalSalesGoldPerTick.toFixed(1)}</strong>`);
   });
 
   it('a city that sells no coal shows its plain gold rate and no coal line', () => {
     // Same world, same buildings: a legacy city (no stock) and a city with an empty stockpile and no mine.
-    const { w, me } = sharedArena();
+    const { w, me } = freshArena();
     const { hud, el } = newHud();
     for (const coal of [undefined, 0]) {
       me.coal = coal;
@@ -311,7 +308,7 @@ describe('the gold rate', () => {
       expect(el('hud-gold-rate').textContent).toBe(fmtRate(econ.goldPerTick));
       const ledger = el('chronicle-ledger-summary').innerHTML;
       expect(ledger).toContain(`Gold <strong>+${econ.goldPerTick.toFixed(1)}</strong>`);
-      expect(ledger).not.toContain('Coal sale');
+      expect(ledger).not.toMatch(/coal sale/i);
     }
   });
 });
@@ -320,7 +317,7 @@ describe('the gold rate', () => {
 
 describe('the HUD refresh', () => {
   it('the HUD refresh key changes when coal changes', () => {
-    const { w, me } = sharedMiner();
+    const { w, me } = freshMiner();
     me.coal = 10;
     const { hud, el } = newHud();
     hud.updateMetrics(w);
@@ -357,7 +354,7 @@ describe('the HUD refresh', () => {
 
 describe('the tile inspector', () => {
   it('the tile inspector names a coal seam with its amount', () => {
-    const { w } = sharedArena();
+    const { w } = freshArena();
     const bare = Object.assign(w.tiles[45][45], { terrain: 'hill', elevation: 2, resourceNode: 'coal', resourceAmount: 150 });
     const card = inspect(w, bare);
     expect(card.text).toContain('Coal seam (150)');
@@ -411,21 +408,96 @@ describe('the tile inspector', () => {
     expect(coalInspectorText(mine)).toBe('Seam exhausted');
 
     // A different building on bare ground never claims a seam, live or dry.
-    const { w: w2 } = sharedArena();
+    const { w: w2 } = freshArena();
     const mill = w2.tiles[55][55];
     Object.assign(mill, { structure: 'lumber_camp', resourceNode: 'none', resourceAmount: 0 });
     expect(inspect(w2, mill).text).not.toMatch(/Seam exhausted|Coal seam/);
     expect(coalInspectorText(mill)).toBeNull();
-    mill.structure = 'none'; // the arena is shared
+  });
+});
+
+// ---- follow-ups: loss colour, inspector placement, ledger wording, empty-chip tooltip ------------------------------------
+
+describe('the coal UI follow-ups', () => {
+  const econ = (coalPerTick: number, coalSalesGoldPerTick = 0) => ({ coalPerTick, coalSalesGoldPerTick });
+
+  it('a falling coal stock takes the red loss style, a rising or steady one does not', () => {
+    // 10 tons held, one mine: 2.4 dug, 3.1 sold -> -0.7 a tick.
+    expect(coalChipView({ coal: 10 }, econ(LOAD)).deficit).toBe(true);
+    // Empty stock, one mine: +1.8.
+    expect(coalChipView({ coal: 0 }, econ(LOAD)).deficit).toBe(false);
+    // Nothing held, nothing dug: a steady "+0.0/t", not red.
+    expect(coalChipView({ coal: 0 }, econ(0)).deficit).toBe(false);
+    // A loss so small it reads "+0.0/t" must not be painted red.
+    expect(coalChipView({ coal: 0.1 }, econ(0)).deficit).toBe(false);
+    // A city with no coal stock has no chip and no loss.
+    expect(coalChipView({ coal: undefined }, econ(0)).deficit).toBe(false);
+  });
+
+  it('the real chip carries the same deficit flag the food chip uses, and follows the stock', () => {
+    const { w, me } = freshMiner(10);
+    const { hud, el } = newHud();
+    hud.updateMetrics(w, true);
+    expect(el('hud-coal-rate').textContent).toBe('-0.7/t');
+    expect(el('hud-coal-rate').dataset.deficit).toBe('true');
+
+    me.coal = 0;
+    hud.updateMetrics(w, true);
+    expect(el('hud-coal-rate').textContent).toBe('+1.8/t');
+    expect(el('hud-coal-rate').dataset.deficit).toBe('false');
+  });
+
+  it('the coal line is the first row of the inspector for a bare seam and for a Coal Mine on a seam', () => {
+    const { w, mine } = minerWorld(0, 150);
+    const bare = Object.assign(w.tiles[45][45], { terrain: 'hill', elevation: 2, resourceNode: 'coal', resourceAmount: 150 });
+    const firstRow = (t: Tile): string => {
+      const html = inspect(w, t).html;
+      const grid = html.slice(html.indexOf('<div class="insp-grid">'));
+      return /<span class="insp-k">([^<]*)<\/span><span class="insp-v">([^<]*)<\/span>/.exec(grid)?.slice(1, 3).join(' = ') ?? '';
+    };
+    expect(firstRow(bare)).toBe('Resources = Coal seam (150)');
+    expect(firstRow(mine)).toBe('Resources = Coal seam (150)');
+    // A dug-out mine keeps the same place.
+    mine.resourceNode = 'none';
+    mine.resourceAmount = 0;
+    expect(firstRow(mine)).toBe('Resources = Seam exhausted');
+  });
+
+  it('the gold ledger names the coal sale as part of the gold rate, with the same numbers', () => {
+    const html = goldLedgerHtml({ goldPerTick: 5, coalSalesGoldPerTick: 1.5 });
+    expect(html).toContain('Gold (incl. coal sale) <strong>+6.5</strong>'); // 5 + 1.5: the sum is already in this row
+    expect(html).toContain('of which coal sale <strong>+1.5</strong>');
+    expect(html).not.toMatch(/>Coal sale</); // no longer a free-standing entry that reads as an extra amount
+
+    // No sale: a plain Gold row, nothing about coal.
+    const plain = goldLedgerHtml({ goldPerTick: 5, coalSalesGoldPerTick: 0 });
+    expect(plain).toContain('Gold <strong>+5.0</strong>');
+    expect(plain).not.toMatch(/coal/i);
+  });
+
+  it('with nothing dug yet the chip tooltip says what to do, and does not once a mine is digging', () => {
+    const idle = coalChipView({ coal: 0 }, econ(0)).title;
+    expect(idle).toContain('the Ore and wood map layer shows where the seams are');
+    expect(idle).toContain('Build a Coal Mine on a coal seam');
+    expect(idle).not.toMatch(/undefined|NaN|_/);
+
+    const digging = coalChipView({ coal: 0 }, econ(LOAD)).title;
+    expect(digging).not.toContain('Ore and wood map layer');
+    expect(digging).toContain(`${LOAD.toFixed(1)} tons dug`);
   });
 });
 
 // ---- the colour ---------------------------------------------------------------------------------------------------------
 
 describe('the Ore/Wood overlay colours', () => {
+  // A new world for every test; the helpers below repaint one tile of it as often as the test needs.
+  let w: WorldState;
+  beforeEach(() => {
+    w = freshArena().w;
+  });
+
   /** A real tile of a real world with the given deposit (and nothing else that would change its colour). */
   function tileWith(node: ResourceNode): { w: WorldState; t: Tile } {
-    const w = sharedArena().w;
     const t = Object.assign(w.tiles[45][45], { terrain: 'grass', elevation: 1, onFire: 0, resourceNode: node, resourceAmount: node === 'none' ? 0 : 100 });
     return { w, t };
   }

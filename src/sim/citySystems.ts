@@ -55,6 +55,7 @@ import {
   withinFootprintRadius,
   CONGESTED_TRAFFIC_LOAD,
   PARK_STYLE_DEFS,
+  oilPriceGold,
 } from './constants.ts';
 import { roadSpec, STREET_CAPACITY, STREET_LOAD_CAP } from './roadSpec.ts';
 import { computeActiveDealsEffects } from './deals.ts';
@@ -81,6 +82,7 @@ import {
 } from './utilities/common.ts';
 import { sewageLandValuePenalty, waterSourceSeedRadius } from './utilities/water.ts';
 import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
+import { isWorkingRefinery } from './mineSites.ts';
 import { stepGridStorage } from './cleanTech/storage.ts';
 import {
   ECO_ARCOLOGY_AIR_PEAK,
@@ -2247,12 +2249,14 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'lumber_camp':
     case 'mine':
     case 'coal_mine':
+    case 'oil_derrick':
       return 3 + level;
     case 'workshop':
       return 4 + level;
     case 'warehouse':
       return 5 + level;
     case 'factory':
+    case 'refinery': // [feat-resource-deposits-oil] jobs like a factory
       return 9 + level * 2;
     case 'office_tower':
       return 10 + level * 2;
@@ -2561,6 +2565,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'emporium':
     case 'department_store':
     case 'factory':
+    case 'refinery':
     case 'auto_plant':
     case 'steel_mill':
       return 20 + level * 2;
@@ -2640,6 +2645,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'lumber_camp':
     case 'mine':
     case 'coal_mine':
+    case 'oil_derrick':
     case 'power_plant':
     case 'school':
     case 'recycling_center':
@@ -2685,6 +2691,8 @@ interface CivAccum {
   unpoweredBuildings: number;
   joblessBuildings: number;
   powerPlants: number;
+  /** Finished Oil Refineries (the oil price premium; [feat-resource-deposits-oil]). */
+  refineries: number;
   powerSourceCount: number;
   rawPowerDemandUnits: number;
   hasPoseidonHarbor: boolean;
@@ -2755,6 +2763,8 @@ class CivAccumState implements CivAccum {
   unpoweredBuildings: number;
   joblessBuildings: number;
   powerPlants: number;
+  /** Finished Oil Refineries (the oil price premium; [feat-resource-deposits-oil]). */
+  refineries: number;
   powerSourceCount: number;
   rawPowerDemandUnits: number;
   hasPoseidonHarbor: boolean;
@@ -2818,6 +2828,7 @@ class CivAccumState implements CivAccum {
     this.unpoweredBuildings = 0;
     this.joblessBuildings = 0;
     this.powerPlants = 0;
+    this.refineries = 0;
     this.powerSourceCount = 0;
     this.utilSourceMw = 0;
     this.utilitySites.length = 0;
@@ -3224,6 +3235,12 @@ function emitStructureStamps(
     case 'mine':
     case 'coal_mine':
       stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 26 * cleanAirMult);
+      break;
+    case 'oil_derrick':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 18 * cleanAirMult);
+      break;
+    case 'refinery':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 30 * cleanAirMult);
       break;
     case 'forge':
       stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 28 * cleanAirMult);
@@ -6435,6 +6452,8 @@ export function evaluateCitySystems(
         continue;
       }
 
+      if (isWorkingRefinery(t)) acc.refineries++;
+
       if (t.structure !== 'wall') {
         acc.buildingsTotal++;
         if (t.powered) acc.poweredBuildings++;
@@ -6868,7 +6887,16 @@ export function evaluateCitySystems(
       ownedTiles: acc.civOwnedTiles,
     });
     civ.utilityPeakReport = peakReport;
-    runUtilityHooks(ctx, civ, acc.utilitySites, acc.civOwnedTiles, utilBudgetMult, basePowerCapacity, powerDemand);
+    runUtilityHooks(
+      ctx,
+      civ,
+      acc.utilitySites,
+      acc.civOwnedTiles,
+      utilBudgetMult,
+      basePowerCapacity,
+      powerDemand,
+      oilPriceGold(acc.refineries > 0)
+    );
     const powerCapacity = peakReport.effectivePowerCap;
     const powerLoadPct = peakReport.powerLoadPct;
 

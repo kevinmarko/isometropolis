@@ -123,6 +123,8 @@ export interface MapStats {
   resourceNodes: number;
   /** Coal seams, counted on their own (they are also part of `resourceNodes`). */
   coalSeams: number;
+  /** Oil fields, counted on their own (they are also part of `resourceNodes`). */
+  oilFields: number;
 }
 
 export function computeMapStats(tiles: Tile[][]): MapStats {
@@ -134,6 +136,7 @@ export function computeMapStats(tiles: Tile[][]): MapStats {
   let fertile = 0;
   let resourceNodes = 0;
   let coalSeams = 0;
+  let oilFields = 0;
   for (let y = 0; y < tiles.length; y++) {
     const row = tiles[y];
     for (let x = 0; x < row.length; x++) {
@@ -146,6 +149,7 @@ export function computeMapStats(tiles: Tile[][]): MapStats {
       if (t.terrain === 'fertile') fertile++;
       if (t.resourceNode !== 'none') resourceNodes++;
       if (t.resourceNode === 'coal') coalSeams++;
+      if (t.resourceNode === 'oil') oilFields++;
     }
   }
   const denom = Math.max(1, total);
@@ -157,6 +161,7 @@ export function computeMapStats(tiles: Tile[][]): MapStats {
     fertilePct: Math.round((fertile / denom) * 100),
     resourceNodes,
     coalSeams,
+    oilFields,
   };
 }
 

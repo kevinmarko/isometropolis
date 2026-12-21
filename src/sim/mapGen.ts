@@ -23,7 +23,7 @@ import {
 } from '../types.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
 // [feat-worldgen-terraform]
-import { finalizePresetMap, getPresetLayout } from './mapPresetLayouts.ts';
+import { finalizePresetMap, getPresetLayout, labelRegions } from './mapPresetLayouts.ts';
 // [/feat-worldgen-terraform]
 import {
   createDefaultDemographics,
@@ -439,6 +439,15 @@ export function createWorldMap(preset: MapPreset, seed = 2026, opts: MapGenOptio
   // layouts included (`finalizePresetMap` runs above), so this is the one place that seeds coal.
   placeCoalSeams(tiles, seed, resourceShift, spawns);
 
+  // Last of all, the same kind of guarantee for stone and gold ore (a Stone & Ore Mine needs one under it). It only
+  // acts on a capital that has none in reach, so every map that already had one is untouched.
+  guaranteeStoneNear(tiles, seed, spawns);
+
+  // [feat-resource-deposits-oil] Oil is the very last pass, after the coal seams and the stone guarantee, so it only ever
+  // turns empty lowland into a field: terrain, elevation, every older deposit (coal and the stone guarantee included) and
+  // the rng sequence are exactly as they were.
+  placeOilFields(tiles, seed, resourceShift, spawns);
+
   return { tiles, spawns };
 }
 
@@ -599,6 +608,9 @@ function isBarePlain(t: Tile, terrain: TerrainType): boolean {
   return (t.elevation === 1 || t.elevation === 2) && t.terrain === terrain && t.resourceNode === 'none' && t.structure === 'none';
 }
 
+/** The plain terrains a guaranteed seam falls back to, in order, when there is no hill or rock in reach. */
+const COAL_FALLBACK_TERRAINS: readonly TerrainType[] = ['grass', 'fertile', 'sand'];
+
 function setCoalSeam(t: Tile, seed: number): void {
   t.resourceNode = 'coal';
   t.resourceAmount = 90 + Math.floor(hash2D(t.x, t.y, seed + COAL_AMOUNT_SALT) * 150);
@@ -637,11 +649,11 @@ export function placeCoalSeams(
 function guaranteeCoalNear(tiles: Tile[][], cap: { x: number; y: number }, seed: number): void {
   if (nearestTile(tiles, cap, 0, COAL_CAPITAL_REACH, (t) => t.resourceNode === 'coal')) return;
   for (const reach of [COAL_CAPITAL_REACH, COAL_GUARANTEE_SEARCH]) {
-    const site =
-      nearestTile(tiles, cap, 0, reach, canHoldCoal) ??
-      nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, 'grass')) ??
-      nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, 'fertile')) ??
-      nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, 'sand'));
+    let site = nearestTile(tiles, cap, 0, reach, canHoldCoal);
+    for (const terrain of COAL_FALLBACK_TERRAINS) {
+      if (site) break;
+      site = nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, terrain));
+    }
     if (site) {
       setCoalSeam(site, seed);
       return;
@@ -671,6 +683,128 @@ function nearestTile(
   return best;
 }
 
+// Stone and gold-ore guarantee -------------------------------------------------------------------------------------
+
+/** Own hash streams for the stone guarantee (which ore, then how much), apart from every other salt in this file. */
+const STONE_KIND_SALT = 15485863;
+const STONE_AMOUNT_SALT = 32452843;
+/** A guaranteed deposit stays this far from the capital, outside the starting town (cleared to 6.2 tiles). */
+const STONE_GUARANTEE_MIN_DIST = 7;
+
+/** Dry, bare ground where a guaranteed deposit may go: land at elevation 1 or more, nothing on it, no other deposit. */
+function canHoldStone(t: Tile, terrains: readonly TerrainType[]): boolean {
+  return t.elevation >= 1 && t.resourceNode === 'none' && t.structure === 'none' && terrains.includes(t.terrain);
+}
+
+const STONE_ROCK_TERRAINS: readonly TerrainType[] = ['hill', 'mountain', 'scorched'];
+const STONE_PLAIN_TERRAINS: readonly TerrainType[] = ['grass', 'fertile', 'sand'];
+
+/**
+ * Every capital must have a stone or gold-ore deposit within `COAL_CAPITAL_REACH` tiles on its own landmass, or a
+ * player there could never build a Stone & Ore Mine (some archipelago maps leave a capital on an island with none).
+ * A capital that already has one is left alone. Otherwise the nearest bare hill, rock or mountain tile on the same
+ * landmass and outside the starting town takes one, else the nearest bare grass, fertile or sand tile. Uses only
+ * `hash2D` (no `rng()`), writes only empty tiles and changes no terrain or elevation.
+ */
+export function guaranteeStoneNear(tiles: Tile[][], seed: number, capitals: ReadonlyArray<{ x: number; y: number }>): void {
+  if (capitals.length === 0) return;
+  const land = labelRegions(tiles, (t) => t.elevation >= 1);
+  const sameLand = (cap: { x: number; y: number }, t: Tile) => land.comp[t.y * MAP_SIZE + t.x] === land.comp[cap.y * MAP_SIZE + cap.x];
+  for (const cap of capitals) {
+    const hasOre = (t: Tile) => (t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') && sameLand(cap, t);
+    if (nearestTile(tiles, cap, 0, COAL_CAPITAL_REACH, hasOre)) continue;
+    let site: Tile | null = null;
+    for (const terrains of [STONE_ROCK_TERRAINS, STONE_PLAIN_TERRAINS]) {
+      site = nearestTile(tiles, cap, STONE_GUARANTEE_MIN_DIST, COAL_CAPITAL_REACH, (t) => canHoldStone(t, terrains) && sameLand(cap, t));
+      if (site) break;
+    }
+    if (!site) continue;
+    site.resourceNode = hash2D(site.x, site.y, seed + STONE_KIND_SALT) < 0.28 ? 'gold_ore' : 'stone';
+    site.resourceAmount = 100 + Math.floor(hash2D(site.x, site.y, seed + STONE_AMOUNT_SALT) * 70);
+  }
+}
+
+// Oil fields --------------------------------------------------------------------------------------------------------
+
+/** Own hash streams for the oil pass (chance, then amount), apart from every other `hash2D` salt in this file. */
+const OIL_SALT = 49979687;
+const OIL_AMOUNT_SALT = 67867967;
+/** Chance that a bare lowland tile holds a field at the default Resource Richness (fewer, bigger fields than coal). */
+const OIL_BASE_CHANCE = 0.0005;
+/** Every capital has an oil field within this many tiles (the test pins it). */
+export const OIL_CAPITAL_REACH = 14;
+/** If nothing fits within `OIL_CAPITAL_REACH`, the guarantee looks this far before giving up. */
+const OIL_GUARANTEE_SEARCH = 24;
+/** A guaranteed field stays this far from the capital, outside the starting town (cleared to 6.2 tiles). */
+const OIL_GUARANTEE_MIN_DIST = 7;
+/** A field holds 150 to 300 tons. */
+const OIL_MIN_TONS = 150;
+const OIL_TONS_SPAN = 151;
+
+const OIL_TERRAINS: readonly TerrainType[] = ['grass', 'fertile', 'sand', 'scorched'];
+
+/** Where a field may go: bare lowland (elevation 1) of grass, fertile land, sand or scorched ground with nothing on it. */
+function canHoldOil(t: Tile): boolean {
+  return t.elevation === 1 && OIL_TERRAINS.includes(t.terrain) && t.resourceNode === 'none' && t.structure === 'none';
+}
+
+/** The last resort for a capital with no lowland at all: bare grass one step up. */
+function canHoldOilUphill(t: Tile): boolean {
+  return t.elevation === 2 && t.terrain === 'grass' && t.resourceNode === 'none' && t.structure === 'none';
+}
+
+function setOilField(t: Tile, seed: number): void {
+  t.resourceNode = 'oil';
+  t.resourceAmount = OIL_MIN_TONS + Math.floor(hash2D(t.x, t.y, seed + OIL_AMOUNT_SALT) * OIL_TONS_SPAN);
+}
+
+/**
+ * Seed oil fields on a finished map. Uses only `hash2D(x, y, seed + salt)`: no `rng()`, and no terrain, elevation or
+ * other deposit is touched, so a map at a given seed keeps every tile it had and only gains fields. Only empty land can
+ * take one (`resourceNode === 'none'`), which also makes a second call a no-op. The density scales with Resource Richness
+ * (`resourceShift`, -0.5..0.5: none at the scarcest setting, double at the richest). Then every capital with no field
+ * within `OIL_CAPITAL_REACH` of its own landmass gets one. Call it after the coal pass and the stone guarantee: it never
+ * moves either, because it only fills what they left empty.
+ */
+export function placeOilFields(
+  tiles: Tile[][],
+  seed: number,
+  resourceShift: number,
+  capitals: ReadonlyArray<{ x: number; y: number }>
+): void {
+  const chance = Math.max(0, OIL_BASE_CHANCE * (1 + 2 * clamp(resourceShift, -0.5, 0.5)));
+  if (chance > 0) {
+    for (const row of tiles) {
+      for (const t of row) {
+        if (canHoldOil(t) && hash2D(t.x, t.y, seed + OIL_SALT) < chance) setOilField(t, seed);
+      }
+    }
+  }
+  if (capitals.length === 0) return;
+  const land = labelRegions(tiles, (t) => t.elevation >= 1);
+  for (const cap of capitals) guaranteeOilNear(tiles, cap, seed, land.comp);
+}
+
+/**
+ * A capital with no field in reach gets one: the nearest bare lowland tile on its own landmass outside the starting
+ * town, within `OIL_CAPITAL_REACH`, else within `OIL_GUARANTEE_SEARCH`; with no lowland at all, bare grass one step up.
+ * A field inside the starting town does not count (the town clears it), so the check starts at the town's edge.
+ */
+function guaranteeOilNear(tiles: Tile[][], cap: { x: number; y: number }, seed: number, comp: ArrayLike<number>): void {
+  const home = comp[cap.y * MAP_SIZE + cap.x];
+  const sameLand = (t: Tile) => comp[t.y * MAP_SIZE + t.x] === home;
+  if (nearestTile(tiles, cap, OIL_GUARANTEE_MIN_DIST, OIL_CAPITAL_REACH, (t) => t.resourceNode === 'oil' && sameLand(t))) return;
+  for (const reach of [OIL_CAPITAL_REACH, OIL_GUARANTEE_SEARCH]) {
+    for (const fits of [canHoldOil, canHoldOilUphill]) {
+      const site = nearestTile(tiles, cap, OIL_GUARANTEE_MIN_DIST, reach, (t) => fits(t) && sameLand(t));
+      if (site) {
+        setOilField(site, seed);
+        return;
+      }
+    }
+  }
+}
+
 export function createInitialCivs(spawns: Coord[]): Civilization[] {
   return CIV_PRESETS.map((p, i) => {
     const relations: Record<number, RelationState> = {};
@@ -695,6 +829,8 @@ export function createInitialCivs(spawns: Coord[]): Civilization[] {
       stone: 60,
       gold: 40,
       coal: 0,
+      // [feat-resource-deposits-oil] every new civ starts with an empty oil stockpile (undefined stays a legacy city).
+      oil: 0,
       knowledge: i === 0 ? 32 : 18,
       educationLevel: 25,
       health: 86,

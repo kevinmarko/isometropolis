@@ -88,6 +88,11 @@
             <span class="metric-v" id="hud-coal">0</span>
             <span class="metric-rate" id="hud-coal-rate">+0.0/t</span>
           </div>
+          <div class="metric-chip" id="hud-oil-chip" hidden title="Oil: your Oil Derricks pump oil and it sells for gold. Power plants and vehicles never need oil.">
+            <span class="metric-k"><span aria-hidden="true">🛢️</span> Oil</span>
+            <span class="metric-v" id="hud-oil">0</span>
+            <span class="metric-rate" id="hud-oil-rate">+0.0/t</span>
+          </div>
           <div class="metric-chip">
             <span class="metric-k"><span aria-hidden="true">🪙</span> Gold</span>
             <span class="metric-v" id="hud-gold">40</span>
@@ -401,6 +406,12 @@
                   </button>
                   <button type="button" data-tool="civ_coal_mine" aria-pressed="false" title="Coal Mine: digs a coal seam. Find one on the Ore and wood map layer (seams show dark).">
                     <span class="t-ico" aria-hidden="true">⚫</span><span class="t-lbl">Coal Mine</span>
+                  </button>
+                  <button type="button" data-tool="civ_oil_derrick" aria-pressed="false" title="Oil Derrick: pumps an oil field. Find one on the Ore and wood map layer (fields show dark blue).">
+                    <span class="t-ico" aria-hidden="true">🛢️</span><span class="t-lbl">Oil Derrick</span>
+                  </button>
+                  <button type="button" data-tool="civ_refinery" aria-pressed="false" title="Oil Refinery: oil sells for twice the price while one stands. One is enough.">
+                    <span class="t-ico" aria-hidden="true">🏭</span><span class="t-lbl">Refinery</span>
                   </button>
                   <button type="button" data-tool="civ_workshop" aria-pressed="false" title="Artisan Workshop">
                     <span class="t-ico" aria-hidden="true">🪚</span><span class="t-lbl">Workshop</span>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WorldState } from '../sim/engine.ts';
+import { PACKED_RESOURCE_BYTE, PACKED_RESOURCE_SHIFT, PACKED_TILE_BYTES, WorldState } from '../sim/engine.ts';
 import type { Tile } from '../types.ts';
 
 function findLandTile(w: WorldState): Tile {
@@ -46,8 +46,9 @@ describe('coal in the save format', () => {
       tileExtras: Array<[number, Record<string, unknown>]>;
     };
     const raw = atob(payload.packedTiles);
-    const slots = picked.map((t) => raw.charCodeAt((t.y * payload.mapSize + t.x) * 11 + 4) >> 4);
-    // Byte 4 of each 11-byte tile: low nibble is the look variant, high nibble the packed deposit slot.
+    const slots = picked.map((t) => raw.charCodeAt((t.y * payload.mapSize + t.x) * PACKED_TILE_BYTES + PACKED_RESOURCE_BYTE) >> PACKED_RESOURCE_SHIFT);
+    // The resource byte of each packed tile: low nibble is the look variant, high nibble the packed deposit slot.
+    // The slot numbers below are the on-disk format, so they stay as literals: a reorder of the list must fail here.
     expect(slots).toEqual([0, 1, 2, 3, 4, 5]);
     // Coal uses its packed slot, not the spelled-out fallback in the tile extras.
     const coalTile = picked[5];

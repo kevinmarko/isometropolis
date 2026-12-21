@@ -432,8 +432,14 @@ import { canPaintBikeLane } from './microMobility.ts';
 import {
   COAL_MINE_NEEDS_SEAM_MESSAGE,
   COAL_SEAM_PROTECTED_MESSAGE,
+  OIL_DERRICK_NEEDS_FIELD_MESSAGE,
+  OIL_FIELD_PROTECTED_MESSAGE,
+  REFINERY_ON_COAL_SEAM_MESSAGE,
+  REFINERY_ON_OIL_FIELD_MESSAGE,
   hasStoneDeposit,
   isCoalSeam,
+  isOilField,
+  isReservedDeposit,
 } from './mineSites.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import { CASINO_THEMES } from './nightlife.ts';
@@ -574,7 +580,15 @@ const PACKED_RESOURCES: readonly ResourceNode[] = [
   'stone',
   'gold_ore',
   'coal',
+  'oil', // [feat-resource-deposits-oil] (appended; never reorder)
 ];
+
+/** Bytes per tile in the compact save (`packedTiles`). */
+export const PACKED_TILE_BYTES = 11;
+/** Byte of a packed tile that holds the look variant (low nibble) and the deposit slot of `PACKED_RESOURCES` (high nibble). */
+export const PACKED_RESOURCE_BYTE = 4;
+/** Shift that brings the deposit slot down from the high nibble of `PACKED_RESOURCE_BYTE`. */
+export const PACKED_RESOURCE_SHIFT = 4;
 
 const PACKED_ZONES: readonly ZoneCategory[] = [
   'none',
@@ -803,6 +817,9 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'war_memorial',
   // [feat-resource-deposits] (appended; never reorder)
   'coal_mine',
+  // [feat-resource-deposits-oil] (appended; never reorder)
+  'oil_derrick',
+  'refinery',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -5775,18 +5792,34 @@ export class WorldState implements WorldContext {
   }
 
   /**
-   * Why a coal decree refuses `coords`. The Mill / Mine decree never builds over a coal seam (that would erase it),
-   * alone or inside a dragged lot. The Coal Mine decree builds on nothing else, so it is refused when no tile of the
-   * drag holds a seam. Null for any other tool, or when the drag has what the tool needs.
+   * Why a deposit decree refuses `coords`. The Mill / Mine decree never builds over a coal seam or an oil field (that
+   * would erase it), alone or inside a dragged lot, and names the deposit it met first. The Coal Mine decree builds on
+   * nothing but a seam, so it is refused when no tile of the drag holds one (with the oil message if the drag holds a
+   * field); the Oil Derrick decree likewise needs a field. The Refinery decree never builds over a seam or a field
+   * either (it names them and says to build beside). Null for any other tool, or when the drag has what the tool needs.
    */
-  private coalSeamRefusal(tool: ToolId, coords: Coord[]): string | null {
-    if (tool !== 'civ_industry' && tool !== 'civ_coal_mine') return null;
-    const anySeam = coords.some((c) => {
+  private depositRefusal(tool: ToolId, coords: Coord[]): string | null {
+    if (tool !== 'civ_industry' && tool !== 'civ_coal_mine' && tool !== 'civ_oil_derrick' && tool !== 'civ_refinery') return null;
+    let anySeam = false;
+    let anyField = false;
+    let firstReserved: Tile | null = null;
+    for (const c of coords) {
       const t = this.tiles[c.y]?.[c.x];
-      return Boolean(t && isCoalSeam(t));
-    });
-    if (tool === 'civ_coal_mine') return anySeam ? null : COAL_MINE_NEEDS_SEAM_MESSAGE;
-    return anySeam ? COAL_SEAM_PROTECTED_MESSAGE : null;
+      if (!t) continue;
+      if (isCoalSeam(t)) anySeam = true;
+      else if (isOilField(t)) anyField = true;
+      if (!firstReserved && isReservedDeposit(t)) firstReserved = t;
+    }
+    if (tool === 'civ_coal_mine') {
+      if (anySeam) return null;
+      return anyField ? OIL_FIELD_PROTECTED_MESSAGE : COAL_MINE_NEEDS_SEAM_MESSAGE;
+    }
+    if (tool === 'civ_oil_derrick') return anyField ? null : OIL_DERRICK_NEEDS_FIELD_MESSAGE;
+    if (!firstReserved) return null;
+    if (tool === 'civ_refinery') {
+      return isOilField(firstReserved) ? REFINERY_ON_OIL_FIELD_MESSAGE : REFINERY_ON_COAL_SEAM_MESSAGE;
+    }
+    return isOilField(firstReserved) ? OIL_FIELD_PROTECTED_MESSAGE : COAL_SEAM_PROTECTED_MESSAGE;
   }
 
   private resolveDecreeStructure(tool: ToolId, t: Tile): StructureType {
@@ -5859,10 +5892,13 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_spaceport') return 'spaceport';
     // The seam itself is checked in canPlaceDecreeAt, so the era gate and refusal text still name the Coal Mine.
     if (tool === 'civ_coal_mine') return 'coal_mine';
+    if (tool === 'civ_oil_derrick') return 'oil_derrick';
+    // A coal seam or oil field is never built over: 'none' builds nothing, and the caller says why (depositRefusal).
+    if (tool === 'civ_refinery') return isReservedDeposit(t) ? 'none' : 'refinery';
     if (tool === 'civ_industry') {
-      // A mine needs a real stone or gold-ore deposit (a bare hill gets a lumber mill), and a coal seam is kept for the
-      // Coal Mine: 'none' builds nothing, and the caller says why (coalSeamRefusal).
-      if (isCoalSeam(t)) return 'none';
+      // A mine needs a real stone or gold-ore deposit (a bare hill gets a lumber mill), and a coal seam or oil field is
+      // kept for its own decree: 'none' builds nothing, and the caller says why (depositRefusal).
+      if (isReservedDeposit(t)) return 'none';
       return hasStoneDeposit(t) ? 'mine' : 'lumber_camp';
     }
     if (tool === 'civ_market') {
@@ -6653,9 +6689,10 @@ export class WorldState implements WorldContext {
             : isMultiTile2x2(st)
               ? mw >= 2 && mh >= 2 && mw <= 4 && mh <= 4
               : mw >= 1 && mh >= 1 && mw <= maxDim && mh <= maxDim;
-      const lotCoalRefusal = this.coalSeamRefusal(tool, coords); // a Mill / Mine lot never covers a coal seam
+      // a Mill / Mine lot never covers a coal seam or oil field
+      const lotDepositRefusal = this.depositRefusal(tool, coords);
       const valid = Boolean(
-        !lotCoalRefusal &&
+        !lotDepositRefusal &&
           origin &&
           effectiveCoordsLen === mw * mh &&
           dimsOk &&
@@ -6685,7 +6722,7 @@ export class WorldState implements WorldContext {
           // [feat-living-waterfronts] a reserve or waterfront rule says why this site is refused
           reasonLabel = this.placementVeto(st, ox, oy, mw, mh) ?? reasonLabel;
         }
-        if (lotCoalRefusal) reasonLabel = lotCoalRefusal;
+        if (lotDepositRefusal) reasonLabel = lotDepositRefusal;
         if (isMegaWonder(st)) {
           const mwGate = getMegaWonderUnlockStatus(
             this,
@@ -6930,7 +6967,7 @@ export class WorldState implements WorldContext {
               ? AIRPORT_OVERLAP_REASON // [review-fix]
               : seaportBlocked
                 ? SEAPORT_OVERLAP_REASON
-                : this.coalSeamRefusal(tool, coords) ?? waterfrontVeto ?? 'Blocked';
+                : this.depositRefusal(tool, coords) ?? waterfrontVeto ?? 'Blocked';
 
     return {
       totalFaith: this.infiniteMana ? 0 : def.faithCost,
@@ -7360,6 +7397,7 @@ export class WorldState implements WorldContext {
   private canPlaceDecreeAt(t: Tile, st: StructureType): boolean {
     if (st === 'none' || t.terrain === 'lava') return false;
     if (st === 'coal_mine' && !isCoalSeam(t)) return false; // a Coal Mine stands on a seam and on nothing else
+    if (st === 'oil_derrick' && !isOilField(t)) return false; // an Oil Derrick stands on an oil field and on nothing else
     if (this.viaductInTheWay(t, st)) return false;
     const chosen = this.getChosenCiv();
     // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges!
@@ -10787,8 +10825,8 @@ export class WorldState implements WorldContext {
         if (tool === 'civ_market' && effectiveCoords.length >= 2) st = 'market';
         const stDef = STRUCTURE_DEFS[st];
         // A lot of the Mill / Mine decree never covers a coal seam, wherever in the lot it lies
-        const lotCoalRefusal = this.coalSeamRefusal(tool, effectiveCoords);
-        if (lotCoalRefusal) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: lotCoalRefusal };
+        const lotDepositRefusal = this.depositRefusal(tool, effectiveCoords);
+        if (lotDepositRefusal) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: lotDepositRefusal };
         if (!this.infiniteMana && chosen.era < stDef.minEra) {
           return {
             appliedCount: 0,
@@ -11024,6 +11062,14 @@ export class WorldState implements WorldContext {
         return { appliedCount: 1, faithSpent: faithNeed, sound: 'place' };
       }
 
+      if (tool === 'civ_refinery') {
+        // The Refinery never covers a coal seam or oil field: a drag that crosses one builds nothing at all, rather
+        // than quietly building on the bare tiles. (Below its age this block is skipped; a refinery aimed at a deposit then gets the deposit message, and nothing is built or spent either way.)
+        const refineryRefusal = this.depositRefusal(tool, coords);
+        if (refineryRefusal && (this.infiniteMana || chosen.era >= STRUCTURE_DEFS.refinery.minEra)) {
+          return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: refineryRefusal };
+        }
+      }
       if (tool === 'civ_highway_ramp') coords = this.withTwinRamps(coords);
       let placed = 0;
       let activeBridgeGroupId: number | null = null;
@@ -11492,9 +11538,9 @@ export class WorldState implements WorldContext {
           t.elevatedDeck = undefined;
           t.viaductHalt = undefined;
         }
-        // A Coal Mine keeps the seam it stands on: the economy step digs it down, and demolishing the mine leaves
-        // what is left. Every other building covers its deposit.
-        if (st !== 'coal_mine') {
+        // A Coal Mine keeps the seam it stands on and an Oil Derrick its field: the economy step digs them down, and
+        // demolishing the building leaves what is left. Every other building covers its deposit.
+        if (st !== 'coal_mine' && st !== 'oil_derrick') {
           t.resourceNode = 'none';
           t.resourceAmount = 0;
         }
@@ -11615,7 +11661,7 @@ export class WorldState implements WorldContext {
         const t = this.tiles[c.y]?.[c.x];
         return Boolean(t && this.viaductInTheWay(t, this.resolveDecreeStructure(tool, t)));
       });
-      const coalRefusal = this.coalSeamRefusal(tool, coords); // the Mill / Mine decree on a coal seam
+      const depositRefusal = this.depositRefusal(tool, coords); // the Mill / Mine decree on a coal seam or oil field
       // [feat-living-waterfronts] the first reserve / waterfront rule that refused a tile of this drag
       let vetoedReason: string | null = null;
       for (const c of coords) {
@@ -11631,8 +11677,8 @@ export class WorldState implements WorldContext {
         reason:
           !this.infiniteMana && chosen.era < minEra
             ? `Reach ${ERA_DEFS[minEra].name} (or enable Inf. Mana) for ${unlockLabel}.`
-            : coalRefusal
-              ? coalRefusal
+            : depositRefusal
+              ? depositRefusal
               : viaductAt
               ? `${VIADUCT_BLOCK_REASON} at (${viaductAt.x}, ${viaductAt.y}).`
               : vetoedReason // [feat-living-waterfronts]
@@ -12140,6 +12186,21 @@ export class WorldState implements WorldContext {
             : typeof c.coal === 'number' && Number.isFinite(c.coal)
               ? Math.max(0, c.coal)
               : 0,
+        // Oil stockpile: same rule as coal (absent stays absent; a bad stored value is an empty stockpile).
+        oil:
+          c.oil === undefined
+            ? undefined
+            : typeof c.oil === 'number' && Number.isFinite(c.oil)
+              ? Math.max(0, c.oil)
+              : 0,
+        // Oil the gas plants burned at the last bill: absent stays absent; a bad stored value reads as none burned, never
+        // as NaN on the oil chip.
+        gasOilBurnedTons:
+          c.gasOilBurnedTons === undefined
+            ? undefined
+            : typeof c.gasOilBurnedTons === 'number' && Number.isFinite(c.gasOilBurnedTons)
+              ? Math.max(0, c.gasOilBurnedTons)
+              : 0,
         taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
         milestones:
           c.milestones && typeof c.milestones === 'object'
@@ -12489,7 +12550,7 @@ export class WorldState implements WorldContext {
     this.flushDeferredResults(); // a capture's faith still waiting for its shell is paid, not lost
     const mapSize = this.tiles.length;
     const totalTiles = mapSize * mapSize;
-    const bytes = new Uint8Array(totalTiles * 11);
+    const bytes = new Uint8Array(totalTiles * PACKED_TILE_BYTES);
     const tileExtras: Array<[number, Record<string, unknown>]> = [];
 
     for (let y = 0; y < mapSize; y++) {
@@ -12497,7 +12558,7 @@ export class WorldState implements WorldContext {
       for (let x = 0; x < mapSize; x++) {
         const t = row[x];
         const tileIdx = y * mapSize + x;
-        const base = tileIdx * 11;
+        const base = tileIdx * PACKED_TILE_BYTES;
         let extra: Record<string, unknown> | null = null;
         const setExtra = (k: string, v: unknown) => {
           if (!extra) extra = {};
@@ -12537,7 +12598,7 @@ export class WorldState implements WorldContext {
         if (!varValid) setExtra('va', t.variant);
         const rIdx = PACKED_RESOURCE_IDX.get(t.resourceNode);
         if (rIdx === undefined) setExtra('rn', t.resourceNode);
-        bytes[base + 4] = ((varValid ? t.variant : 0) & 0x0f) | (((rIdx ?? 15) & 0x0f) << 4);
+        bytes[base + PACKED_RESOURCE_BYTE] = ((varValid ? t.variant : 0) & 0x0f) | (((rIdx ?? 15) & 0x0f) << PACKED_RESOURCE_SHIFT);
 
         if (t.ownerCivId === null) {
           bytes[base + 5] = 0;
@@ -12782,7 +12843,7 @@ export class WorldState implements WorldContext {
       throw new Error('Invalid IsoPantheon world snapshot');
     }
     const bytes = decodeBase64Bytes(raw.packedTiles ?? '');
-    if (bytes.length !== mapSize * mapSize * 11) {
+    if (bytes.length !== mapSize * mapSize * PACKED_TILE_BYTES) {
       throw new Error('Invalid IsoPantheon packed tile buffer');
     }
     const extraMap = new Map<number, Record<string, unknown>>();
@@ -12799,12 +12860,12 @@ export class WorldState implements WorldContext {
       const row: Tile[] = new Array(mapSize);
       for (let x = 0; x < mapSize; x++) {
         const tileIdx = y * mapSize + x;
-        const base = tileIdx * 11;
+        const base = tileIdx * PACKED_TILE_BYTES;
         const b0 = bytes[base];
         const b1 = bytes[base + 1];
         const b2 = bytes[base + 2];
         const b3 = bytes[base + 3];
-        const b4 = bytes[base + 4];
+        const b4 = bytes[base + PACKED_RESOURCE_BYTE];
         const b5 = bytes[base + 5];
         const b6 = bytes[base + 6];
         const b7 = bytes[base + 7];
@@ -12824,7 +12885,7 @@ export class WorldState implements WorldContext {
           elevation: (ex?.el as ElevationLevel) ?? (((b0 >> 4) & 0x07) as ElevationLevel),
           moisture: b1 === 255 ? ((ex?.mo as number) ?? 0) : b1,
           fertility: b2 === 255 ? ((ex?.fe as number) ?? 0) : b2,
-          resourceNode: (ex?.rn as ResourceNode) ?? PACKED_RESOURCES[(b4 >> 4) & 0x0f] ?? 'none',
+          resourceNode: (ex?.rn as ResourceNode) ?? PACKED_RESOURCES[(b4 >> PACKED_RESOURCE_SHIFT) & 0x0f] ?? 'none',
           resourceAmount: (ex?.ra as number) ?? 0,
           ownerCivId: b5 === 0 ? null : b5 === 255 ? ((ex?.oc as number | null) ?? null) : b5,
           zone: (ex?.zo as ZoneCategory) ?? PACKED_ZONES[b7 & 0x03] ?? 'none',
