@@ -1,7 +1,7 @@
 # Handover - 3D graphics polish pass
 
 **Date:** 2026-12-21
-**State:** on branch `claude/graphics-polish-3d-pass`, draft PR #179. Not merged: the user has not given an OK to merge.
+**State:** the first round merged to `main` as PR #179 (`7c6262b`, 2026-12-21 00:43 UTC, merged by kevinmarko while the follow-up round was in progress). The follow-up round (roundabout wear, stronger meadow, metal statue glow, MSAA health check, bench `--ab`, docs) is in draft PR #181 on a branch cut from `main` after #180. Not merged: waiting for the user's OK.
 
 Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file only covers this pass. Feature doc:
 `docs/features/3d-polish-pass.md`.
@@ -59,7 +59,7 @@ Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file
 5. Other real-world town hall looks and wonder variants outside `civic.ts`, `globalCivic.ts`, `wonders.ts` have no
    wash. Look at the toll apron wear on a real map (one quad, gradient only).
 6. A hand-built city has not been looked at (the grown one was made by the auto-builder).
-- Do not touch `callingallships/*` branches. The HUD redesign (PR #168) already merged to main and is merged in here.
+- Do not touch `callingallships/*` branches. The HUD redesign (PR #168) is already on main.
 
 ## 5. How to see it
 - `node tools/artReview.mjs --shots wide,coast,downtown,night --base <hash> --freeze` (production builds, labelled
