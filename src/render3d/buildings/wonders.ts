@@ -492,7 +492,7 @@ function buildSolarColossus(lot: Lot): void {
       }
     }
   });
-  f.cyl(m, 0, podTop, cz, 0.28, 0.22, bronze, 12, 0.24);
+  floodWash(lot, FLOOD_WASH_E, (bat) => f.cyl(bat, 0, podTop, cz, 0.28, 0.22, bronze, 12, 0.24), m);
   const standY = podTop + 0.22;
 
   // Stone foot plinths + sculpted bronze legs, tapered cuirass torso, pauldrons, draped cloak, sun-crown & raised arms
@@ -508,12 +508,14 @@ function buildSolarColossus(lot: Lot): void {
     f.cyl(bat, 0, waistY + 0.15, cz, 0.14, 0.15, gold, 8, 0.175);
   }, m);
   detail(f, () => {
-    for (const su of [-1, 1]) {
-      f.ellipsoid(m, su * 0.18, waistY + 0.29, cz, 0.068, 0.052, 0.072, bronzeHi, 8, 4);
-    }
-    // Draped bronze chlamys cloak flowing behind shoulders (offset >= 0.02 clear of torso)
-    f.quad(m, [-0.17, waistY + 0.30, cz - 0.11], [0.17, waistY + 0.30, cz - 0.11], [0.22, standY + 0.12, cz - 0.21], [-0.22, standY + 0.12, cz - 0.21], shade(bronze, 0.88));
-    f.quad(m, [-0.22, standY + 0.12, cz - 0.21], [0.22, standY + 0.12, cz - 0.21], [0.17, waistY + 0.30, cz - 0.11], [-0.17, waistY + 0.30, cz - 0.11], shade(bronze, 0.78));
+    floodWash(lot, FLOOD_CROWN_E, (bat) => {
+      for (const su of [-1, 1]) {
+        f.ellipsoid(bat, su * 0.18, waistY + 0.29, cz, 0.068, 0.052, 0.072, bronzeHi, 8, 4);
+      }
+      // Draped bronze chlamys cloak flowing behind shoulders (offset >= 0.02 clear of torso)
+      f.quad(bat, [-0.17, waistY + 0.30, cz - 0.11], [0.17, waistY + 0.30, cz - 0.11], [0.22, standY + 0.12, cz - 0.21], [-0.22, standY + 0.12, cz - 0.21], shade(bronze, 0.88));
+      f.quad(bat, [-0.22, standY + 0.12, cz - 0.21], [0.22, standY + 0.12, cz - 0.21], [0.17, waistY + 0.30, cz - 0.11], [-0.17, waistY + 0.30, cz - 0.11], shade(bronze, 0.78));
+    }, m);
   });
   const headY = waistY + 0.33;
   floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, 0, headY, cz, 0.068, 0.11, bronzeHi, 10, 0.056), m);
@@ -537,20 +539,22 @@ function buildSolarColossus(lot: Lot): void {
   // Outer bronze armillary ring (12 chord tubes, zero Z-fighting)
   const ringSegs = 12;
   const ringR = 0.20;
-  for (let i = 0; i < ringSegs; i++) {
-    const a0 = (i / ringSegs) * Math.PI * 2;
-    const a1 = ((i + 1) / ringSegs) * Math.PI * 2;
-    emitTube(
-      f,
-      m,
-      [Math.cos(a0) * ringR, discY + Math.sin(a0) * ringR, cz],
-      [Math.cos(a1) * ringR, discY + Math.sin(a1) * ringR, cz],
-      0.016,
-      0.016,
-      bronzeHi,
-      5
-    );
-  }
+  floodWash(lot, FLOOD_CROWN_E, (bat) => {
+    for (let i = 0; i < ringSegs; i++) {
+      const a0 = (i / ringSegs) * Math.PI * 2;
+      const a1 = ((i + 1) / ringSegs) * Math.PI * 2;
+      emitTube(
+        f,
+        bat,
+        [Math.cos(a0) * ringR, discY + Math.sin(a0) * ringR, cz],
+        [Math.cos(a1) * ringR, discY + Math.sin(a1) * ringR, cz],
+        0.016,
+        0.016,
+        bronzeHi,
+        5
+      );
+    }
+  }, m);
   // Single non-overlapping vertical sun-disc ellipsoid (steady warm 2.88, never sleeps at 1 AM!)
   f.ellipsoid(active ? e : m, 0, discY, cz, 0.13, 0.13, 0.034, active ? LANTERN_WARM : gold, 12, 6, active ? 2.88 : 0);
 }
@@ -638,16 +642,18 @@ function buildPoseidonHarbor(lot: Lot): void {
     const lv = hv - 0.2;
     f.cyl(s, lu, 0.09, lv, 0.15, 0.06, limeHi, 8);
     floodWash(lot, FLOOD_WASH_E, (bat) => f.cyl(bat, lu, 0.15, lv, 0.13, 0.41, marble, 10, 0.1));
-    f.cyl(m, lu, 0.56, lv, 0.125, 0.022, wc(P.copperDark), 10);
-    // Permanent 4-corner structural lantern cage
-    for (const [du, dv] of [[-0.054, -0.054], [0.054, -0.054], [-0.054, 0.054], [0.054, 0.054]]) {
-      f.box(m, lu + du, 0.582, lv + dv, 0.016, 0.08, 0.016, P.steelDark);
-    }
+    floodWash(lot, FLOOD_WASH_E, (bat) => {
+      f.cyl(bat, lu, 0.56, lv, 0.125, 0.022, wc(P.copperDark), 10);
+      // Permanent 4-corner structural lantern cage
+      for (const [du, dv] of [[-0.054, -0.054], [0.054, -0.054], [-0.054, 0.054], [0.054, 0.054]]) {
+        f.box(bat, lu + du, 0.582, lv + dv, 0.016, 0.08, 0.016, P.steelDark);
+      }
+    }, m);
     const lanternCol = active ? (lot.t.blockaded ? P.red : LANTERN_WARM) : P.winDay;
     const lanternE = active ? (lot.t.blockaded ? 3.75 : 2.92) : 0;
     f.box(active ? e : s, lu, 0.582, lv, 0.096, 0.076, 0.096, lanternCol, active ? { e: lanternE } : {});
     f.dome(s, lu, 0.662, lv, 0.11, aqua, 10, 4, 1.15);
-    f.cyl(m, lu, 0.662 + 0.125, lv, 0.006, 0.05, gold, 6, 0);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, lu, 0.662 + 0.125, lv, 0.006, 0.05, gold, 6, 0), m);
   }
 
   // 3. Central island marble sea-rotunda grounded at y = 0 + landing stairs + arched causeway + barbed trident
@@ -673,9 +679,11 @@ function buildPoseidonHarbor(lot: Lot): void {
     f.cyl(bat, 0.068, rTop + 0.195, iz, 0.01, 0.11, gold, 6, 0.002);
   }, m);
   detail(f, () => {
-    for (const [pu, py] of [[0, rTop + 0.27], [-0.068, rTop + 0.295], [0.068, rTop + 0.295]] as Array<[number, number]>) {
-      f.cyl(m, pu, py, iz, 0.018, 0.032, gold, 4, 0.002);
-    }
+    floodWash(lot, FLOOD_CROWN_E, (bat) => {
+      for (const [pu, py] of [[0, rTop + 0.27], [-0.068, rTop + 0.295], [0.068, rTop + 0.295]] as Array<[number, number]>) {
+        f.cyl(bat, pu, py, iz, 0.018, 0.032, gold, 4, 0.002);
+      }
+    }, m);
   });
 }
 

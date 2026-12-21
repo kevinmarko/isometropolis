@@ -110,16 +110,13 @@ pixel-identical. Not seen on a real GPU, and not in a hand-built city (the grown
 `npm run build && npm run perf:bench -- --ab aa --tier high` (then `--tier medium`, and `--ab polish`); see
 `docs/perf/perfbench.md` for the acceptance checklist and the escape hatch.
 
+Measured on Apple M4 (`ANGLE Metal`, `1440x900 @2x`, 300 frames + 60 warm-up):
+- **`high` (`msaa/4`, `MAX_SAMPLES=4`, ~203.6 MB est.):** 0 MSAA fallbacks, 0 warnings/errors, ~52–90 fps (`11.00–19.10 ms` rAF medians). AA-on vs AA-off deltas exceeded the advisory `<= 1.5 ms` threshold at 2x Retina (`+4.70` to `+6.75 ms` rAF, `+8.57` to `+14.13 ms` GPU; see `docs/perf/crispness.md`).
+- **`medium` (`smaa/0`):** 0 warnings/errors (`5.55–8.40 ms` rAF medians). AA-on vs AA-off deltas exceeded `<= 0.6 ms` on `closeup` (`+1.75 ms` rAF) and `wide` (`+4.07 ms` GPU).
+
 ## Known limits
-- **Not verified on a real GPU:** MSAA and SMAA frame cost, memory (the design estimates +0.6 to 1.2 ms and about
-  124 MB on high at 1080p; not measured), the Apple/ANGLE-Metal multisampled depth resolve, and the compile and
-  fragment cost of the metal material, which now carries the full night-glow patch. The runtime guard catches an
-  incomplete framebuffer, a GL error or an exactly black frame in the first 3 frames; it cannot catch garbled
-  non-black output or a silently wrong depth resolve (GTAO artefacts), and any unrelated GL error in those frames
-  also trips the SMAA fallback. Manual escape hatch: `window.__isoAaForce = 'smaa'` then `setQuality3D('high')`.
-- Metal pieces still not washed: the Colossus's bronze drum, pauldrons, cloak and armillary ring, and Poseidon's pylon
-  ring, lantern cage, finials and detail caps (one `floodWash(..., m)` wrap each). They sit slightly darker than the
-  washed statue at night. The other real-world town hall looks (Stockholm crown tower aside) have no wash.
+- **Real-GPU AA delta vs 1x target:** MSAA/4 and SMAA were verified on Apple M4 (`1440x900 @2x`) with 0 MSAA fallbacks, 0 GL warnings/errors, and clean non-black frames, though 2x Retina fillrate puts the AA-on delta above `perfbench.md`'s 1080p-derived `1.5 ms` / `0.6 ms` gates. The runtime guard still only detects incomplete framebuffers, GL errors, or black frames in the first 3 frames. Manual escape hatch: `window.__isoAaForce = 'smaa'` then `setQuality3D('high')`.
+- Remaining unlit wonder/town-hall metal has now been wired through `floodWash` (Solar Colossus bronze drum/pauldrons/chlamys/armillary ring, Poseidon's Harbor collar/cage/finials/trident tips, Paris Hotel de Ville, Vienna Rathaus, Siena Palazzo Pubblico, and Stockholm City Hall `buildCrownTowerHall` with tower `floodlights`).
 - The toll apron is one quad, so its wear is a corner-to-corner gradient, subtler than on street ribbons.
 - Absolute triangle counts moved by main's own content after the merge (wide 408,012 -> 428,794 at the merge point, no
   change from this branch); the per-change deltas above were taken before the merge, and the 1.5x meadow was measured

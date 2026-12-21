@@ -21,6 +21,7 @@ import {
 } from '../roads/splines.ts';
 import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.ts';
 import { VehicleGeoBuilder } from './models.ts';
+import type { DynamicEmitter } from './types.ts';
 
 export const FREIGHT_VEHICLE_CAPS: Record<SupplyChainId, number> = {
   food: 32,
@@ -168,7 +169,8 @@ export class FreightVehicles3D {
     targetX: number,
     targetZ: number,
     cullR: number,
-    mesh?: TerrainMeshCache
+    mesh?: TerrainMeshCache,
+    emitter?: DynamicEmitter
   ): void {
     if (this.disposed) return;
 
@@ -253,6 +255,7 @@ export class FreightVehicles3D {
       this._quat.setFromEuler(this._euler);
       this._mat.compose(this._pos, this._quat, this._scale);
       pool.mesh.setMatrixAt(pool.count++, this._mat);
+      emitter?.emitContactShadow?.(u.x, surfaceY + 0.009, u.y, tr.hx, 0, tr.hz, 0.21, 0.44, 0.45);
     }
 
     if (stamp % 120 === 0 || this.tracks.size > 96) {

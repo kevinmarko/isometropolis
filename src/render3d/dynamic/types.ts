@@ -486,4 +486,6 @@ export interface DynamicEmitter {
   emitLight(x: number, y: number, z: number, r: number, g: number, b: number, size: number): void;
   /** Submit the light a road vehicle throws on the street at night; `nose` = extra length ahead of a sedan's. */
   emitHeadlightPool?(x: number, y: number, z: number, dx: number, dy: number, dz: number, nose: number): void;
+  /** Submit a grounded soft contact shadow ellipse under a moving unit. */
+  emitContactShadow?(x: number, y: number, z: number, dx: number, dy: number, dz: number, w: number, l: number, alpha?: number): void;
 }

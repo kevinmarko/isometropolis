@@ -10,9 +10,11 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import {
   DEFAULT_RESOLUTION_OPTIONS,
+  MAX_COMPOSER_PIXELS,
   RESOLUTION_STEPS,
   ResolutionGovernor,
   forcedResolution,
+  pixelBudgetCap,
   sharpenAtResolution,
 } from '../render3d/postfx/adaptiveResolution.ts';
 import { MsaaRenderPass } from '../render3d/postfx/antialias.ts';
@@ -393,5 +395,17 @@ describe('adaptive resolution wiring (Renderer3D)', () => {
     delete (globalThis as { __perfAB?: unknown }).__perfAB;
     expect(frames(p, 1, 16)).toBe(1);
     expect(composerRatio(p)).toBe(2);
+  });
+
+  it('pixelBudgetCap preserves 1440x900@2x and caps 4K/5K viewports within MAX_COMPOSER_PIXELS', () => {
+    expect(pixelBudgetCap(1440, 900, 2)).toBe(2);
+    const capQhd = pixelBudgetCap(2560, 1440, 2);
+    expect(capQhd).toBeLessThan(1.3);
+    expect(2560 * 1440 * capQhd * capQhd).toBeLessThanOrEqual(MAX_COMPOSER_PIXELS + 1);
+    expect(pixelBudgetCap(5120, 2880, 1)).toBe(1);
+    expect(pixelBudgetCap(3840, 2160, 2)).toBe(1);
+    const p = standIn('high', 2, []);
+    p.resize(3840, 2160, 2);
+    expect(p.getStats().resolution).toMatchObject({ current: 1, cap: 1, maxComposerPixels: MAX_COMPOSER_PIXELS });
   });
 });

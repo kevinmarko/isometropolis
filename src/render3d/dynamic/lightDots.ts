@@ -8,6 +8,16 @@ import { getLightDotMaterial } from './materials.ts';
 
 export const MAX_LIGHT_DOTS = 2048;
 
+/**
+ * Logical CSS pixel width for beacon minimum pixel sizing. Using the CSS viewport width rather than the
+ * physical render-target width keeps `LIGHT_BEACON_CORE_PX` / `LIGHT_BEACON_HALO_PX` uniform in screen points
+ * across 1× and 2× Retina compositors. Falls back to `rtWidth` or `drawingWidth` if `cssWidth` is unavailable.
+ */
+export function lightDotViewWidth(cssWidth: number, rtWidth: number | undefined, drawingWidth: number): number {
+  if (Number.isFinite(cssWidth) && cssWidth > 0) return cssWidth;
+  return rtWidth && Number.isFinite(rtWidth) && rtWidth > 0 ? rtWidth : drawingWidth;
+}
+
 export class LightDotPool {
   public readonly mesh: THREE.InstancedMesh;
   private readonly geometry: THREE.BufferGeometry;
@@ -33,12 +43,21 @@ export class LightDotPool {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
-    // Pixel-size floor for beacons needs the render-target width (the camera is orthographic).
+    // Pixel-size floor for beacons needs the logical CSS viewport width so 2× Retina stays the same point size.
     const mat = this.mesh.material as THREE.ShaderMaterial;
     this.mesh.onBeforeRender = (renderer: THREE.WebGLRenderer): void => {
-      const rt = renderer.getRenderTarget();
-      renderer.getDrawingBufferSize(this.sizeScratch);
-      mat.uniforms.uViewW.value = rt ? rt.width : this.sizeScratch.x;
+      renderer.getSize(this.sizeScratch);
+      let drawingW = 0;
+      if (!(this.sizeScratch.x > 0)) {
+        const rt = renderer.getRenderTarget();
+        if (!rt) {
+          renderer.getDrawingBufferSize(this.sizeScratch);
+          drawingW = this.sizeScratch.x;
+        }
+        mat.uniforms.uViewW.value = lightDotViewWidth(0, rt?.width, drawingW);
+      } else {
+        mat.uniforms.uViewW.value = lightDotViewWidth(this.sizeScratch.x, undefined, 0);
+      }
     };
     parent.add(this.mesh);
   }

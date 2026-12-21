@@ -294,6 +294,17 @@ export class BoatFleet {
       this.lastActive++;
       if (k === 0) emitter.emitWake(b.x + Math.sin(b.hd) * 0.06, b.z + Math.cos(b.hd) * 0.06, Math.sin(b.hd), Math.cos(b.hd), 0.4, 0.2, 0.45);
       else emitter.emitWake(b.x + Math.sin(b.hd) * 0.07, b.z + Math.cos(b.hd) * 0.07, Math.sin(b.hd), Math.cos(b.hd), 0.28, 0.12, 0.4);
+      emitter.emitContactShadow?.(
+        b.x,
+        WATER_Y + 0.005,
+        b.z,
+        Math.sin(b.hd),
+        0,
+        Math.cos(b.hd),
+        k === 0 ? 0.24 : 0.16,
+        k === 0 ? 0.48 : 0.34,
+        k === 0 ? 0.30 : 0.26
+      );
     }
     this.lastRegatta = 0;
     if (this.feedSeen.size > regattaFeeds.size) for (const id of this.feedSeen.keys()) if (!regattaFeeds.has(id)) this.feedSeen.delete(id);
@@ -323,6 +334,18 @@ export class BoatFleet {
         this.lastRegatta++;
         // a longer, whiter wake than the ambient boats leave: the race should leave a trail
         emitter.emitWake(rb.x + Math.sin(rb.heading) * 0.08, rb.z + Math.cos(rb.heading) * 0.08, Math.sin(rb.heading), Math.cos(rb.heading), 0.8, 0.32, 0.7);
+        const rs = rb.scale * REGATTA_BOAT_SCALE;
+        emitter.emitContactShadow?.(
+          rb.x,
+          WATER_Y + 0.005,
+          rb.z,
+          Math.sin(rb.heading),
+          0,
+          Math.cos(rb.heading),
+          0.24 * rs,
+          0.48 * rs,
+          0.30
+        );
       }
     }
     this._s.setScalar(BOAT_CFG.scale);

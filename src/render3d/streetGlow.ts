@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import type { Tile } from '../types.ts';
+import { getDimUniform } from './materials3d.ts';
 
 export const MAX_STREET_GLOW = 32768;
 
@@ -163,7 +164,7 @@ export class StreetGlowLayer {
     geo.setAttribute('aColor', this.colorAttr);
     geo.setAttribute('aOpen', this.openAttr);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uNight: nightUniform },
+      uniforms: { uNight: nightUniform, uDim: getDimUniform() },
       vertexShader: `
 attribute vec3 aColor;
 attribute vec4 aOpen;
@@ -178,6 +179,7 @@ void main() {
 }`,
       fragmentShader: `
 uniform float uNight;
+uniform float uDim;
 varying vec2 vLocal;
 varying vec3 vColor;
 varying vec4 vOpen;
@@ -187,7 +189,7 @@ void main() {
   vec4 f = mix(smoothstep(vec4(0.0), vec4(0.24), edge), vec4(1.0), vOpen);
   float fade = f.x * f.y * f.z * f.w;
   float night = uNight * smoothstep(0.3, 0.8, uNight);
-  gl_FragColor = vec4(vColor * (fade * night), 1.0);
+  gl_FragColor = vec4(vColor * (fade * night * mix(1.0, 0.35, uDim)), 1.0);
 }`,
       transparent: true,
       depthWrite: false,

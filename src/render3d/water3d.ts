@@ -13,7 +13,7 @@ import { getClimateWaterPalette } from './climatePalettes.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { CHUNK, WATER_Y, isWaterTile } from './coords3d.ts';
 import { waterDepthAt } from './terrainField.ts';
-import { getHourUniform, getNightUniform, getTimeUniform } from './materials3d.ts';
+import { getHourUniform, getNightUniform, getTimeUniform, patchFocusDim } from './materials3d.ts';
 import { buildReflectionSampler } from './water/shoreReflect.ts';
 
 /**
@@ -54,7 +54,7 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
   const refl = buildReflectionSampler(tiles, x0, y0, x1, y1);
   const tint: [number, number, number] = [0, 0, 0];
   const push = (b: GeoBatch, x: number, z: number, dep: number): void => {
-    if (refl && dep < 4.2 && refl(x, z, tint)) b.pushVertex(x, WATER_Y, z, 0, 1, 0, tint[0], tint[1], tint[2], dep);
+    if (refl && refl(x, z, tint)) b.pushVertex(x, WATER_Y, z, 0, 1, 0, tint[0], tint[1], tint[2], dep);
     else b.pushVertex(x, WATER_Y, z, 0, 1, 0, 0, 0, 0, dep);
   };
   const emitGrid = (b: GeoBatch, tx: number, ty: number, sub: number, depAt: (i: number, j: number) => number): void => {
@@ -83,7 +83,8 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
       if (!isWaterTile(t) && !(t.structure === 'canal' && t.elevation === 0)) continue;
       // Smooth (blurred signed-distance) depth so shelves follow rounded iso-contours instead of tile steps.
       const dC = waterDepthAt(tiles, mesh, tx + 0.5, ty + 0.5);
-      const SUB = dC > 6.6 ? 1 : dC > 3.9 ? 2 : 4;
+      const hasRefl = refl ? refl(tx + 0.5, ty + 0.5, tint) : false;
+      const SUB = dC > 6.6 ? (hasRefl ? 2 : 1) : dC > 3.9 ? 2 : 4;
       const step = 1 / SUB;
       const dep: number[] = [];
       let mn = Infinity;
@@ -94,7 +95,7 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
           if (d < mn) mn = d;
         }
       }
-      list.push({ tx, ty, sub: SUB, dep, kind: !lod || mn < FAR_SHORE_DEPTH ? 0 : mn < FAR_OPEN_DEPTH ? 1 : 2 });
+      list.push({ tx, ty, sub: SUB, dep, kind: !lod || mn < FAR_SHORE_DEPTH ? 0 : mn < FAR_OPEN_DEPTH || hasRefl ? 1 : 2 });
     }
   }
   const merged = lod ? mergeOpenWater(tiles, mesh, list, x0, y0) : null;
@@ -246,7 +247,13 @@ const waterUniforms = {
   /** 1 = the trimmed (calmer) reef boosts, 0 = the old ones; follows `__perfAB.waterSatCap` (see setWaterClimate). */
   uWCalm: { value: perfOn('waterSatCap') ? 1 : 0 },
   uMapSeed: { value: 0.2026 },
+  /** 1 = vivid nighttime harbor light reflections on bridges/piers/towers (`__perfAB.nightWaterReflect`). */
+  uNightRefl: { value: perfOn('nightWaterReflect') ? 1 : 0 },
 };
+
+export function setWaterNightReflect(on: boolean): void {
+  waterUniforms.uNightRefl.value = on ? 1 : 0;
+}
 
 export function setWaterCameraDir(dx: number, dz: number): void {
   const len = Math.hypot(dx, dz) || 1;
@@ -306,6 +313,7 @@ export function getWaterMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uReefBoost = waterUniforms.uReefBoost;
     shader.uniforms.uWCalm = waterUniforms.uWCalm;
     shader.uniforms.uMapSeed = waterUniforms.uMapSeed;
+    shader.uniforms.uNightRefl = waterUniforms.uNightRefl;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aEmis;\nvarying float vDepth;\nvarying vec3 vWPos;')
       .replace(
@@ -332,6 +340,7 @@ uniform vec3 uWAbyss;
 uniform float uReefBoost;
 uniform float uWCalm;
 uniform float uMapSeed;
+uniform float uNightRefl;
 varying float vDepth;
 varying vec3 vWPos;
 float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -441,7 +450,10 @@ float reflStrength = max(max(vColor.r, vColor.g), vColor.b);
     float st2 = wNoise(vec2(rx * 5.0, ry * 0.35) + vec2(-uTime * 0.09, uTime * 0.04));
     float streak = 0.45 + 0.4 * st + 0.25 * st2;
     float rfade = 1.0 - smoothstep(2.0, 4.15, dep);
-    wc = mix(wc, wc * 0.56 + rc * 0.60, clamp(reflStrength * streak * rfade * 0.78, 0.0, 0.60));
+    float offshore = smoothstep(0.9, 2.4, dep);
+    vec3 rcDay = mix(rc, wc * 0.78, offshore * 0.75);
+    wc = mix(wc, wc * 0.56 + rcDay * 0.60, clamp(reflStrength * streak * rfade * 0.78, 0.0, 0.60));
+    wc *= 1.0 - smoothstep(0.18, 0.65, reflStrength) * smoothstep(1.4, 2.8, dep) * 0.14 * (1.0 - uNight);
   }
 }
 // Animated coastal surf foam: sculpted breathing swash edge, crisp lacy foam webbing, and curling incoming surf crests
@@ -528,25 +540,29 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
     float mg          = clamp(wNoise(vec2(rx * 5.4 + latWarp, ry * 3.8 + depWarp) + vec2(-tt * 0.28, tt * 0.24)) * d2, 0.0, 1.0);
     float microGlint  = mg * mg * mg;
     // Soft perpendicular envelope: clean waterline separation + graceful offshore decay into broken ripples
-    float shoreIn     = smoothstep(0.08, 0.34, dn);
+    float shoreIn     = smoothstep(0.02, mix(0.32, 0.16, uNightRefl), dn);
     float shoreOutLin = 1.0 - smoothstep(0.25, 4.05, dn);
-    float shoreOut    = shoreOutLin * sqrt(max(shoreOutLin, 0.0));
+    float shoreOutOld = shoreOutLin * sqrt(max(shoreOutLin, 0.0));
+    float reflFalloff = smoothstep(0.02, 0.42, reflStrength);
+    float shoreOut    = mix(shoreOutOld, max(shoreOutOld, reflFalloff * 0.94), uNightRefl);
     float rfade       = shoreIn * shoreOut;
-    float distBreak = smoothstep(0.4, 2.6, dn);
+    float distBreak   = mix(smoothstep(0.4, 2.6, dn), smoothstep(0.72, 0.12, reflStrength), uNightRefl);
     float waveMod  = mix(0.32 + 0.68 * rippleBody, rippleBody * (0.25 + 0.75 * rippleSpark), distBreak * 0.65);
-    // Authentic city-light palette: warm sodium amber + cool downtown ice-white + subtle building facade/neon hue
+    // Authentic city-light palette: warm sodium amber + cool downtown ice-white + vivid waterfront/neon hues
     float colHue = wNoise(vec2(rx * 1.45 + latWarp * 0.30, ry * 0.10) + vec2(2.3, -1.7));
     float coolMix = clamp(smoothstep(0.46, 0.76, rc.b) * 0.72 + smoothstep(0.45, 0.82, colHue) * 0.35, 0.0, 1.0);
     vec3 warmAmber = vec3(1.00, 0.68, 0.28);
     vec3 coolIce   = vec3(0.76, 0.90, 1.00);
     vec3 nightPalette = mix(warmAmber, coolIce, coolMix);
     float rcMax = max(max(rc.r, rc.g), max(rc.b, 1e-3));
-    vec3 shimCol = mix(nightPalette, (rc / rcMax) * mix(warmAmber, vec3(1.0), 0.55), 0.34);
-    vec3 glintCol = mix(shimCol, vec3(1.0, 0.92, 0.76), 0.45);
-    float softShaft  = (0.20 + 0.80 * colEnv) * waveMod;
+    vec3 rcHue = rc / rcMax;
+    vec3 shimCol = mix(nightPalette, rcHue * mix(warmAmber, vec3(1.12), 0.62), mix(0.34, 0.62, uNightRefl));
+    vec3 glintCol = mix(shimCol, vec3(1.0, 0.94, 0.80), 0.45);
+    float colCore = colEnv * sqrt(max(colEnv, 0.0));
+    float softShaft  = mix(0.20 + 0.80 * colEnv, 0.14 + 0.86 * colCore, uNightRefl * 0.65) * waveMod;
     float crispGlint = (0.35 + 0.65 * colEnv) * (rippleSpark * 0.42 + microGlint * 0.85) * zoomFade;
-    float shimScale  = pow(max(reflStrength, 1e-5), 1.15) * rfade * (1.0 - foamVis * 0.72);
-    skylineShimmer = (shimCol * softShaft * 0.42 + glintCol * crispGlint * 0.34) * shimScale;
+    float shimScale  = pow(max(reflStrength, 1e-5), mix(1.15, 0.96, uNightRefl)) * rfade * (1.0 - foamVis * 0.72);
+    skylineShimmer = (shimCol * softShaft * mix(0.42, 0.58, uNightRefl) + glintCol * crispGlint * mix(0.34, 0.48, uNightRefl)) * shimScale;
   }
   // Gentle shoreline ambient lamp dots & organic moonlit wave ripples (two 45°-offset octaves -> zero grid/L-shape artifacts)
   float shoreDev = 0.16 + 0.84 * clamp(reflStrength * 1.45, 0.0, 1.0);
@@ -574,8 +590,9 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
   normal = normalize(normal + (viewMatrix * vec4(pert, 0.0)).xyz);
 }`
       );
+    patchFocusDim(shader);
   };
-  mat.customProgramCacheKey = () => 'iso-water-v8';
+  mat.customProgramCacheKey = () => 'iso-water-v9';
   waterMat = mat;
   return mat;
 }

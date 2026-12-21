@@ -14,6 +14,7 @@ import { MAP_SIZE, type StructureType, type WeatherCell } from '../../types.ts';
 import { WATER_Y, groundHeightAt } from '../coords3d.ts';
 import { precipitationAt } from '../fx/weather3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
+import { computeAirShadow } from './contactShadows.ts';
 import { getDynamicVehicleMaterial } from './materials.ts';
 import type { DynamicEmitter } from './types.ts';
 
@@ -427,6 +428,10 @@ export class HotAirBalloons3D {
         this.mesh.setMatrixAt(count, this._m);
         this.mesh.setColorAt(count, this._c.setHex(b.colorHex));
         count++;
+
+        const groundY = Math.max(WATER_Y, groundHeightAt(meshCache, state.tiles, pose.x, pose.z));
+        const sh = computeAirShadow(pose.y - groundY, 0.34, 0.34, 0.28);
+        emitter.emitContactShadow?.(pose.x, groundY + 0.012, pose.z, 0, 0, 1, sh.w, sh.l, sh.alpha);
 
         // Warm burner glow pulse inside envelope throat (especially vivid at dusk/golden hour)
         const glow = pose.burnerIntensity * (0.45 + 0.55 * Math.min(1, nightFactor * 1.4));

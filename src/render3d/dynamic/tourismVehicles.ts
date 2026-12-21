@@ -32,6 +32,7 @@ import { clamp } from './paths.ts';
 import { isNavigableWaterForVessel } from './transit.ts';
 import type { DynamicEmitter } from './types.ts';
 import { LIVING_WORLD_RESCAN, RescanGate, type RescanFrameBudget } from './kineticInfra.ts';
+import { computeAirShadow } from './contactShadows.ts';
 
 /* ========================================================================================== */
 /* Constants & Shared Palette                                                                 */
@@ -1066,6 +1067,8 @@ export class TourismVehicles3D {
     airborne: false,
   };
 
+  private emitterRef: DynamicEmitter | null = null;
+
   constructor(root: THREE.Group) {
     this.group.name = 'tourism-vehicles-3d';
     root.add(this.group);
@@ -1122,7 +1125,8 @@ export class TourismVehicles3D {
   }
 
   /** Reset per-frame instance write cursors before `TransitManager.update` submits tour buses. */
-  public beginFrame(): void {
+  public beginFrame(emitter?: DynamicEmitter): void {
+    this.emitterRef = emitter ?? null;
     this.regionalJetPool.count = 0;
     this.widebodyPool.count = 0;
     this.cruiseShipPool.count = 0;
@@ -1156,6 +1160,7 @@ export class TourismVehicles3D {
 
     pool.mesh.setMatrixAt(idx, this._mat);
     pool.mesh.setColorAt(idx, this._col.setHex(Number.isFinite(tintHex) ? tintHex : TOUR_BUS_DEFAULT_HEX));
+    this.emitterRef?.emitContactShadow?.(x, y + 0.009, z, dx, dy, dz, 0.22, 0.54, 0.46);
   }
 
   public getActiveCounts(): TourismVehiclesActiveCounts {
@@ -1285,6 +1290,8 @@ export class TourismVehicles3D {
         pool.mesh.setMatrixAt(idx, this._mat);
         const livery = AIRLINE_LIVERIES[(i * 3 + s) % AIRLINE_LIVERIES.length];
         pool.mesh.setColorAt(idx, this._col.setHex(livery));
+        const sh = computeAirShadow(wy - fr.y0, ap.isIntl ? 0.56 : 0.36, ap.isIntl ? 0.72 : 0.48, 0.34);
+        emitter.emitContactShadow?.(wx, fr.y0 + 0.014, wz, this._fwd.x, 0, this._fwd.z, sh.w, sh.l, sh.alpha);
 
         // Emit landing light & strobe dots into LightDotPool when near runway / approach
         if (fl.landingLightsOn) {
@@ -1479,6 +1486,7 @@ export class TourismVehicles3D {
       pool.mesh.setMatrixAt(idx, this._mat);
       const livery = CRUISE_LIVERIES[u.id % CRUISE_LIVERIES.length];
       pool.mesh.setColorAt(idx, this._col.setHex(livery));
+      emitter.emitContactShadow?.(renderX, WATER_Y + 0.006, renderZ, renderHx, 0, renderHz, 0.46, 1.15, 0.35);
 
       // Grand Kelvin V-wake strictly while moving in navigable water; completely suppressed when berthed!
       if (track.speed > 0.08) {

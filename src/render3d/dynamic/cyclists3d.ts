@@ -14,6 +14,7 @@ import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.ts';
 import { VehicleGeoBuilder } from './models.ts';
+import type { DynamicEmitter } from './types.ts';
 
 const CAPS = {
   cyclist: 96,
@@ -109,7 +110,7 @@ export class Cyclists3D {
     this.lastDirty = -1;
   }
 
-  public update(state: WorldState, timeSec: number, targetX: number, targetZ: number, cullR: number): void {
+  public update(state: WorldState, timeSec: number, targetX: number, targetZ: number, cullR: number, emitter?: DynamicEmitter): void {
     if (this.disposed) return;
     this.cyclistPool.count = 0;
     this.scooterPool.count = 0;
@@ -208,6 +209,7 @@ export class Cyclists3D {
       this._quat.setFromEuler(this._euler);
       this._mat.compose(this._pos, this._quat, this._scale);
       pool.mesh.setMatrixAt(pool.count++, this._mat);
+      emitter?.emitContactShadow?.(wx, y + 0.006, wz, dx, 0, dz, 0.11, 0.18, 0.36);
     }
 
     for (const p of [this.cyclistPool, this.scooterPool]) {

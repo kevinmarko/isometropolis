@@ -6,6 +6,9 @@ import * as THREE from 'three';
 import type { WorldState } from '../sim/engine.ts';
 import { computeLightingRig } from '../render/lighting.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
+import type { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { WATER_Y, groundHeightAt } from './coords3d.ts';
+import { perfOn } from './perf/perfFlags.ts';
 import {
   ARCHETYPE_ANIMATED,
   ARCHETYPE_IDS,
@@ -25,6 +28,7 @@ import { WakePool } from './dynamic/wakes.ts';
 import { NightTrailPool } from './dynamic/trails.ts';
 import { LightDotPool } from './dynamic/lightDots.ts';
 import { HeadlightPool } from './dynamic/headlightPools.ts';
+import { CONTACT_SHADOW_SPEC, ContactShadowPool, computeAirShadow } from './dynamic/contactShadows.ts';
 import { nightLightLevel } from './dynamic/vehicleLights.ts';
 import { TrafficManager } from './dynamic/traffic.ts';
 import { TransitManager } from './dynamic/transit.ts';
@@ -65,6 +69,7 @@ export class DynamicLayer3D {
   private readonly trails: NightTrailPool;
   private readonly lightDots: LightDotPool;
   private readonly headlights: HeadlightPool;
+  private readonly contactShadows: ContactShadowPool;
   private readonly traffic = new TrafficManager();
   private readonly transit = new TransitManager();
   private readonly pedestrians = new PedestrianManager();
@@ -107,6 +112,9 @@ export class DynamicLayer3D {
   private readonly rescanBudget: RescanFrameBudget = { nowSec: 0, used: false };
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
+  private currentMesh: TerrainMeshCache | null = null;
+  private currentFarLod = false;
+  private currentOvercast = 0;
   private disposed = false;
 
   // Pre-allocated math scratch (zero per-frame heap allocations)
@@ -171,6 +179,7 @@ export class DynamicLayer3D {
     this.trails = new NightTrailPool(this.root);
     this.lightDots = new LightDotPool(this.root);
     this.headlights = new HeadlightPool(this.root);
+    this.contactShadows = new ContactShadowPool(this.root);
     this.birds = new BirdFlocks(this.root);
     this.boats = new BoatFleet(this.root);
     this.balloons = new HotAirBalloons3D(this.root);
@@ -228,6 +237,18 @@ export class DynamicLayer3D {
           this._col.setHex(tintHex);
           mesh.setColorAt(idx, this._col);
         }
+        if (!this.currentFarLod && perfOn('contactShadows')) {
+          const spec = CONTACT_SHADOW_SPEC[id];
+          if (spec) {
+            if (spec.air && this.lastStateRef && this.currentMesh) {
+              const groundY = Math.max(WATER_Y, groundHeightAt(this.currentMesh, this.lastStateRef.tiles, x, z));
+              const sh = computeAirShadow(y - groundY, spec.w * scale, spec.l * scale, spec.alpha);
+              this.contactShadows.add(x, groundY + spec.lift, z, dx, 0, dz, sh.w, sh.l, sh.alpha);
+            } else if (!spec.air) {
+              this.contactShadows.add(x, y + spec.lift, z, dx, dy, dz, spec.w * scale, spec.l * scale, spec.alpha);
+            }
+          }
+        }
       },
       emitWake: (x, z, dx, dz, length, width, intensity = 1) => {
         this.wakes.add(x, z, dx, dz, length, width, intensity);
@@ -241,7 +262,17 @@ export class DynamicLayer3D {
       emitHeadlightPool: (x, y, z, dx, dy, dz, nose) => {
         this.headlights.add(x, y, z, dx, dy, dz, nose);
       },
+      emitContactShadow: (x, y, z, dx, dy, dz, w, l, alpha = 0.42) => {
+        if (!this.currentFarLod && perfOn('contactShadows')) {
+          this.contactShadows.add(x, y, z, dx, dy, dz, w, l, alpha);
+        }
+      },
     };
+  }
+
+  /** Feeds weather overcast `[0..1]` so contact shadows soften naturally under heavy cloud/rain. */
+  public setOvercast(overcast: number): void {
+    this.currentOvercast = Number.isFinite(overcast) ? overcast : 0;
   }
 
   /** Legacy 5/6/7-arg call from current Renderer3D (`renderer3d.ts:3673`). */
@@ -308,6 +339,7 @@ export class DynamicLayer3D {
       farLod = Boolean(arg8);
     }
     this.lastTimeSec = timeSec;
+    this.currentFarLod = farLod;
     cullR = Math.max(0, Number.isFinite(cullR) ? cullR : 0);
 
     // Reset write cursors
@@ -318,6 +350,7 @@ export class DynamicLayer3D {
     this.trails.reset();
     this.lightDots.reset();
     this.headlights.reset();
+    this.contactShadows.reset();
 
     const mesh = getTerrainMeshCache();
     if (this.lastStateRef !== state || this.lastTilesRef !== state.tiles) {
@@ -356,6 +389,7 @@ export class DynamicLayer3D {
       state.renderFullDirtyVersion,
       state.dirtyTileSeqBase
     );
+    this.currentMesh = mesh;
 
     // Living-world systems (tourism, kinetic infra, landmarks, street life) share one full-map rescan per frame,
     // throttled on a wall clock that keeps running when the animation clock is frozen (see kineticInfra.ts).
@@ -364,16 +398,16 @@ export class DynamicLayer3D {
     rescanBudget.used = false;
 
     // Cars see last frame's buses (transit updates after traffic, reading this frame's cars)
-    this.tourismVehicles.beginFrame();
+    this.tourismVehicles.beginFrame(this.emitter);
     this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy, deferRebuild);
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy, this.emitTourBusFn);
     this.tourismVehicles.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, rescanBudget);
     this.waterTaxis.update(state, dt, timeSec, target.x, target.z, cullR, this.emitter);
-    this.freightVehicles.update(state, target.x, target.z, cullR, mesh);
+    this.freightVehicles.update(state, target.x, target.z, cullR, mesh, this.emitter);
     this.aviation.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod, deferRebuild, rescanBudget); // [feat-aviation]
-    this.aerialCabins.update(state, timeSec, target.x, target.z, cullR);
+    this.aerialCabins.update(state, timeSec, target.x, target.z, cullR, this.emitter);
     this.bulletTrains.update(state, timeSec, target.x, target.z, cullR, this.emitter);
-    this.cyclists.update(state, timeSec, target.x, target.z, cullR);
+    this.cyclists.update(state, timeSec, target.x, target.z, cullR, this.emitter);
     // Fires / crimes before the people so the suspect always gets a slot in the shared pedestrian pool
     this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     // Blight, broken-down/damaged buildings, abandoned debris, smoldering ruins, and tile fires
@@ -426,6 +460,7 @@ export class DynamicLayer3D {
     this.trails.commit(nightFactor);
     this.lightDots.commit();
     this.headlights.commit(nightLightLevel(nightFactor));
+    this.contactShadows.commit(nightFactor, this.currentOvercast, !farLod && perfOn('contactShadows'));
   }
 
   public dispose(): void {
@@ -440,6 +475,7 @@ export class DynamicLayer3D {
     this.trails.dispose();
     this.lightDots.dispose();
     this.headlights.dispose();
+    this.contactShadows.dispose();
     releaseDynamicMaterials();
     this.traffic.dispose();
     this.transit.dispose();

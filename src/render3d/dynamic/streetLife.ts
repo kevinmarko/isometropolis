@@ -1683,6 +1683,7 @@ export class StreetLife3D {
       const pitch = -Math.atan2(dy, hLen);
       this.pushPoolInstance(pool, px, py, pz, yaw, pitch, 1, a.seed * 6.283185);
       active++;
+      emitter?.emitContactShadow?.(px, py + 0.009, pz, fx, dy, fz, isSnowplow ? 0.24 : 0.21, isSnowplow ? 0.44 : 0.38, 0.44);
 
       // Alternating wig-wag amber roof strobe (never drops dark) + night headlamps/taillamps
       if (emitter) {
@@ -1997,6 +1998,7 @@ export class StreetLife3D {
         const trz = cz + fz * -0.18 + rz * (lat + 0.015);
         const tryY = surfaceRoadYAt(mesh, tiles, trx, trz);
         this.pushPoolInstance(this.repairTruckPool, trx, tryY, trz, yaw, 0, 1, z.seed * 6.28);
+        emitter?.emitContactShadow?.(trx, tryY + 0.009, trz, fx, 0, fz, 0.22, 0.44, 0.44);
 
         let bx = 0;
         let bz = 0;
@@ -2023,11 +2025,13 @@ export class StreetLife3D {
           const w0z = cz + fz * 0.1 + rz * (lat + 0.012);
           const w0y = surfaceRoadYAt(mesh, tiles, w0x, w0z);
           this.pushPoolInstance(this.repairWorkerPool, w0x, w0y, w0z, yaw + 0.18, 0, 1, z.seed * 6.28);
+          emitter?.emitContactShadow?.(w0x, w0y + 0.007, w0z, fx, 0, fz, 0.11, 0.11, 0.36);
 
           const w1x = cx + fx * 0.26 + rx * (lat + 0.012);
           const w1z = cz + fz * 0.26 + rz * (lat + 0.012);
           const w1y = surfaceRoadYAt(mesh, tiles, w1x, w1z);
           this.pushPoolInstance(this.repairWorkerPool, w1x, w1y, w1z, yaw + Math.PI - 0.18, 0, 1, z.seed * 6.28 + 3.14);
+          emitter?.emitContactShadow?.(w1x, w1y + 0.007, w1z, fx, 0, fz, 0.11, 0.11, 0.36);
 
           // Boosted stone-chip / asphalt dust puffs rising between the two active jackhammers
           const patchX = cx + fx * 0.18 + rx * (lat + 0.01);

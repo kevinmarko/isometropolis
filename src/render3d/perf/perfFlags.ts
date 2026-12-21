@@ -71,6 +71,18 @@ export interface PerfAB {
   /** rebuild: wide-zoom calm (zoom < 0.75): far-LOD window bands grouped into 2-floor x ~0.2-wide cells, far trees pulled
    *  toward their stand colour, lane-marking dashes near-only. Damps sub-pixel alternation at the source; off = today. */
   wideCalm?: boolean;
+  /** per-frame: dim background world (ground, buildings, roads, water, trees, dynamic units) while 3D data overlays
+   *  or Smart Fix focus marks are shown (`uDim` uniform); off = full un-dimmed background. */
+  focusDim?: boolean;
+  /** per-frame: richer nighttime harbor light reflections (vivid neon/amber columns under bridges, piers, waterfront
+   *  towers) in the water shader; off = softer baseline shimmer. */
+  nightWaterReflect?: boolean;
+  /** per-frame: storm lightning flashes (sun/hemi/sky glint boost) and coastal/river mist proximity mask. */
+  stormLightning?: boolean;
+  /** per-frame: grounded soft contact shadow ellipses beneath moving vehicles, boats, people, and aircraft. */
+  contactShadows?: boolean;
+  /** per-frame: seasonal ambient particles (Spring blossoms, Autumn leaves, Winter hearth woodsmoke). */
+  seasonalParticles?: boolean;
 }
 
 export function perfOn(key: keyof PerfAB): boolean {

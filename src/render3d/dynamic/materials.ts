@@ -2,7 +2,7 @@
  * Custom materials for dynamic 3D vehicles, V-shaped water wakes, and curved night light trails.
  */
 import * as THREE from 'three';
-import { getNightUniform, getTimeUniform } from '../materials3d.ts';
+import { getNightUniform, getTimeUniform, patchFocusDim } from '../materials3d.ts';
 import { peopleGlslHeader } from './peopleLook.ts';
 
 let vehicleMat: THREE.MeshStandardMaterial | null = null;
@@ -156,6 +156,7 @@ if (vEmis > 0.01 && vEmis <= 1.05) {
 }
 vec3 totalEmissiveRadiance = emissive + dynEmisOut;`
       );
+    patchFocusDim(shader);
   };
 
   mat.customProgramCacheKey = () => 'iso-dyn-veh-v3';

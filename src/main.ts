@@ -1677,6 +1677,7 @@ function exportPhotoPostcard(): void {
     renderer3d.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? performance.now() / 1000,
       dayTimeOverride: photoDayTimeOverride,
+      focusDimTarget: 0,
     });
     renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
     octx.drawImage(canvas3d, pad, pad, canvas.width, canvas.height);
@@ -5471,6 +5472,16 @@ function tick(now: number): void {
         curvePreview3d.update(frozenTimeSec ?? now / 1000);
       }
     }
+    const overlayFocusActive =
+      !isPhotoMode &&
+      (dataOverlayFlags.traffic ||
+        dataOverlayFlags.landValue ||
+        dataOverlayFlags.pollution ||
+        dataOverlayFlags.network_gaps ||
+        dataOverlayFlags.tourism ||
+        Boolean(ux.flags.transit) ||
+        overlay === 'defense');
+    const focusDimTarget = isPhotoMode ? 0 : overlayFocusActive ? 0.72 : smartFixMark3d?.active ? 0.58 : 0;
     r3.districtLabelsHidden = isPhotoMode; // [feat-district-identity]
     r3.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? now / 1000,
@@ -5480,6 +5491,7 @@ function tick(now: number): void {
       viewYaw,
       viewOffset,
       interactiveCamera: manualPanning || swinging || nowPerf - lastWheelAt < ZOOM_INTERACTIVE_MS,
+      focusDimTarget,
     });
     if (!isPhotoMode && buildingHighlight?.visible && ux.cardVisible) {
       const sp = worldToScreen(r3.camera, buildingHighlight.anchor, viewportW, viewportH);

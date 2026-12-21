@@ -18,6 +18,38 @@ const timeUniform = { value: 0 };
 const hourUniform = { value: 12 };
 /** Sky colour reflected by glass/metal (linear), updated by the renderer with the day cycle. */
 const skyReflectUniform = { value: new THREE.Color('#8fc3ea') };
+/** Focus-mode background dim factor (0 = normal, 1 = full focus dim for 3D overlays & Smart Fix marks). */
+const dimUniform = { value: 0 };
+
+/** Shared `uDim` uniform for tests and world materials. */
+export function getDimUniform(): { value: number } {
+  return dimUniform;
+}
+
+/** Sets the global focus-dimming factor `[0..1]` across all world materials without rebuilding chunks. */
+export function setMaterialsDim(v: number): void {
+  dimUniform.value = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+}
+
+/**
+ * Desaturates and darkens world surfaces slightly right before tone mapping when `uDim > 0`,
+ * so 3D data overlays and Smart Fix highlights read cleanly on top.
+ */
+export function patchFocusDim(shader: { uniforms: Record<string, { value: unknown }>; fragmentShader: string }): void {
+  shader.uniforms.uDim = dimUniform;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uDim;')
+    .replace(
+      '#include <tonemapping_fragment>',
+      [
+        'if (uDim > 0.001) {',
+        '  float fdLum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));',
+        '  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(fdLum), uDim * 0.38) * mix(1.0, 0.56, uDim);',
+        '}',
+        '#include <tonemapping_fragment>',
+      ].join('\n')
+    );
+}
 
 /** Additive: lets the renderer feed the current sky colour into glass/metal reflections. */
 export function setMaterialsSkyColor(c: THREE.Color): void {
@@ -32,6 +64,7 @@ const wxUniforms = {
   uWinter: { value: 0 }, // 0..1 snow cover on up-facing surfaces
   uWet: { value: 0 }, // 0..1 rain wetness (darker + sheen on roads, puddles on flat ground)
   uCloud: { value: 0 }, // 0..1 strength of drifting cloud shadows
+  uLightning: { value: 0 }, // 0..1 transient storm lightning flash glints on wet asphalt/puddles
   uWxTime: timeUniform,
   uWxSky: skyReflectUniform,
 };
@@ -46,10 +79,16 @@ export function setMaterialsWeather(winter: number, wet: number, cloud: number):
   wxUniforms.uCloud.value = cloud;
 }
 
+/** Feeds transient storm lightning flash intensity `[0..1]` for wet-road & puddle specular glints. */
+export function setMaterialsLightning(v: number): void {
+  wxUniforms.uLightning.value = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+}
+
 const WX_VERT_DECL = 'varying vec3 vWxPos;';
 const WX_FRAG_DECL = `uniform float uWinter;
 uniform float uWet;
 uniform float uCloud;
+uniform float uLightning;
 uniform float uWxTime;
 uniform vec3 uWxSky;
 varying vec3 vWxPos;
@@ -99,6 +138,10 @@ const WX_SURFACE = `
     float fresBase = max(1.0 - clamp(abs(dot(normal, wxV)), 0.0, 1.0), 0.0);
     float fres = fresBase * fresBase;
     totalEmissiveRadiance += uWxSky * ((wetM * (0.04 + 0.34 * road) + puddle * 0.45) * (0.25 + 0.75 * fres));
+    if (uLightning > 0.001) {
+      float glintMask = (wetM * (0.12 + 0.88 * road) + puddle * 1.15) * (0.35 + 0.65 * fres);
+      totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uLightning * glintMask * 0.72);
+    }
   }
 }`;
 
@@ -355,6 +398,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
         ].join('\n')
       );
     patchSideShade(shader);
+    patchFocusDim(shader);
   };
   mat.customProgramCacheKey = () => `emis7-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}-side`;
 }
@@ -421,6 +465,7 @@ export function getStdMaterial(): THREE.MeshStandardMaterial {
     stdMat.onBeforeCompile = (shader) => {
       patchWeather(shader);
       patchSideShade(shader);
+      patchFocusDim(shader);
     };
     stdMat.customProgramCacheKey = () => 'std-wx1-side';
   }
@@ -457,9 +502,10 @@ export function getBeamMaterial(): THREE.MeshBasicMaterial {
     beamMat.forceSinglePass = true;
     beamMat.onBeforeCompile = (shader) => {
       shader.uniforms.uNight = nightUniform;
+      shader.uniforms.uDim = dimUniform;
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uNight;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= smoothstep(0.08, 0.55, uNight);');
+        .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uDim;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= smoothstep(0.08, 0.55, uNight) * mix(1.0, 0.35, uDim);');
     };
     beamMat.customProgramCacheKey = () => 'beam1';
   }
@@ -505,6 +551,7 @@ export function getFlagMaterial(): THREE.MeshStandardMaterial {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vFlagWave;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= (1.0 + vFlagWave * 0.24);');
+      patchFocusDim(shader);
     };
     flagMat.customProgramCacheKey = () => 'flag1';
   }
@@ -560,6 +607,7 @@ export function getTerrainMaterial(): THREE.MeshStandardMaterial {
             '}',
           ].join('\n')
         );
+      patchFocusDim(shader);
     };
     terrainMat.customProgramCacheKey = () => 'terrain-wx1';
   }
