@@ -12,6 +12,7 @@ import { WorldState } from '../sim/engine.ts';
 import { stepUnitsRealtime } from '../sim/units.ts';
 import { aiMaxAgentsPerCiv, findBuildSiteNearDockWater } from '../sim/civAi.ts';
 import { eraWeight, isMunicipalVehicleRole } from '../sim/constants.ts';
+import { isNavigableWater } from '../sim/maritime.ts';
 import { invalidateRealtimeStructureCensus } from '../sim/structureCensus.ts';
 import {
   DOCK_ORIGIN_RANGE,
@@ -34,7 +35,7 @@ import {
   takeCatch,
 } from '../sim/fishing.ts';
 import { foldFoodRates, makeRoomForSpecialist, noteFoodLanded, stepFishAndGameTick } from '../sim/foodSources.ts';
-import type { Civilization, Tile, UnitAgent } from '../types.ts';
+import { MAP_SIZE, type Civilization, type Tile, type UnitAgent } from '../types.ts';
 
 // The test harbor, carved over open country far from every capital (seed 2026: capitals at (49,137), (189,61),
 // (189,195)). Land everywhere in the box, one sea basin, a closed pond south of the docks.
@@ -45,6 +46,7 @@ const DOCK_A = { x: 80, y: 46 }; // its water is (80, 45)
 const DOCK_B = { x: 100, y: 46 }; // its water is (100, 45)
 const WATER_A = { x: 80, y: 45 };
 const WATER_B = { x: 100, y: 45 };
+const WATER_FERRY = { x: 70, y: 45 };
 /** 8 tiles, 7-8 tiles out from dock A's water; more than 16 from dock B's. */
 const SHOAL_A: Array<[number, number]> = [79, 80, 81, 82].flatMap((x) => [37, 38].map((y) => [x, y] as [number, number]));
 /** 4 tiles, 8-9 tiles out from dock B's water; more than 16 from dock A's. */
@@ -105,6 +107,54 @@ function placeDock(w: WorldState, at: { x: number; y: number }, ownerCivId: numb
   t.hp = 180;
   t.maxHp = 180;
   return t;
+}
+
+/** The harbour buildings a new boat or warship has always launched beside (the list in civAi.ts `findBuildSiteNearDockWater`). */
+const HARBOUR_KINDS: ReadonlySet<string> = new Set([
+  'dock',
+  'sea_fort',
+  'ferry_terminal',
+  'cargo_seaport',
+  'cargo_quay',
+  'cruise_terminal',
+  'cruise_pier',
+]);
+
+/** A finished harbour building of `ownerCivId` on a single tile (what the spawner reads: owner, kind and progress). */
+function placeHarbourBuilding(w: WorldState, structure: 'ferry_terminal' | 'sea_fort', at: { x: number; y: number }, ownerCivId: number): Tile {
+  const t = w.tiles[at.y][at.x];
+  t.structure = structure;
+  t.ownerCivId = ownerCivId;
+  t.buildProgress = 100;
+  t.level = 1;
+  t.hp = 180;
+  t.maxHp = 180;
+  return t;
+}
+
+/**
+ * Where a new boat launched before fish shoals existed: `findBuildSiteNearDockWater` as it was at 3345ad0, copied. The water
+ * beside the first finished harbour building of the civ in map-scan order (rows first), that building's own tile when it is
+ * open water, else its east, west, south, north neighbour. The golden the spawner is held to when no dock has a shoal in reach.
+ */
+function legacyBoatSite(w: WorldState, civId: number): Tile | null {
+  for (let y = 0; y < MAP_SIZE; y++) {
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = w.tiles[y][x];
+      if (t.ownerCivId !== civId || !HARBOUR_KINDS.has(t.structure) || t.buildProgress < 100) continue;
+      if (isNavigableWater(t)) return t;
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const n = w.tiles[y + dy]?.[x + dx];
+        if (n && isNavigableWater(n)) return n;
+      }
+    }
+  }
+  return null;
 }
 
 function placeShoal(w: WorldState, cells: Array<[number, number]>, stock: number): Tile[] {
@@ -332,17 +382,38 @@ describe('player boats fish from their dock', () => {
     expect(boat.lastPayoutY).toBeCloseTo(WATER_B.y + 0.5, 6);
   });
 
-  it('the spawner puts the next player boat at the dock with the fewest boats within 8 tiles, and a rival\'s boat at the first dock as today', () => {
+  it('the spawner spreads new player boats only over the docks with a shoal in reach (fewest boats within 8 tiles first, ties by scan order), and puts a rival\'s boat and a warship at the first harbour as today', () => {
     carveHarbor(w, { dockB: civ.id });
     placeShoal(w, SHOAL_A, 60);
-    // No boats yet: a tie, so scan order (dock A, row 46 column 80, comes before dock B at column 100).
+    // Only dock A has a shoal in reach, so a new player boat launches there, however many boats it already has. (Dock B has
+    // none to fish: sending the boat there would put it somewhere it never went before this feature.)
+    expect(docksNearShoals(w, civ)).toBe(1);
     expect(findBuildSiteNearDockWater(w, civ, true)).toBe(w.tiles[WATER_A.y][WATER_A.x]);
     spawnBoat(w, civ.id, WATER_A, civ.capital!);
     spawnBoat(w, civ.id, { x: WATER_A.x + 2, y: WATER_A.y - 1 }, civ.capital!);
+    expect(findBuildSiteNearDockWater(w, civ, true)).toBe(w.tiles[WATER_A.y][WATER_A.x]);
+
+    // With a shoal in reach of dock B too, the two are spread: dock A holds two boats, so the next boat goes to dock B.
+    placeShoal(w, SHOAL_B, 60);
+    invalidateRealtimeStructureCensus(w);
+    expect(docksNearShoals(w, civ)).toBe(2);
     expect(findBuildSiteNearDockWater(w, civ, true)).toBe(w.tiles[WATER_B.y][WATER_B.x]);
-    // Only the docks in reach of a shoal, when the spawner is making room for a fishing boat.
-    expect(findBuildSiteNearDockWater(w, civ, true, true)).toBe(w.tiles[WATER_A.y][WATER_A.x]);
+    // One boat at dock B leaves it with fewer (1 against 2), so it is still the choice; a second makes it 2 against 2, a tie, and scan order wins.
+    spawnBoat(w, civ.id, WATER_B, civ.capital!);
+    expect(findBuildSiteNearDockWater(w, civ, true)).toBe(w.tiles[WATER_B.y][WATER_B.x]);
+    spawnBoat(w, civ.id, WATER_B, civ.capital!);
+    expect(findBuildSiteNearDockWater(w, civ, true)).toBe(w.tiles[WATER_A.y][WATER_A.x]);
     // Warships (and every non-boat) keep today's first-dock choice.
+    expect(findBuildSiteNearDockWater(w, civ)).toBe(w.tiles[WATER_A.y][WATER_A.x]);
+
+    // A shoal in reach of dock B only: that dock is the one chosen, though dock A comes first in scan order and is empty.
+    carveHarbor(w, { dockB: civ.id });
+    placeShoal(w, SHOAL_B, 60);
+    invalidateRealtimeStructureCensus(w);
+    expect(docksNearShoals(w, civ)).toBe(1);
+    expect(shoalsInReach(w, WATER_B.x, WATER_B.y)).toBe(true);
+    expect(shoalsInReach(w, WATER_A.x, WATER_A.y)).toBe(false);
+    expect(findBuildSiteNearDockWater(w, civ, true)).toBe(w.tiles[WATER_B.y][WATER_B.x]);
     expect(findBuildSiteNearDockWater(w, civ)).toBe(w.tiles[WATER_A.y][WATER_A.x]);
 
     const rival = w.civs.find((c) => c.id !== civ.id)!;
@@ -354,6 +425,53 @@ describe('player boats fish from their dock', () => {
     expect(docksNearShoals(w, rival)).toBe(1);
   });
 
+  it('with no shoal in reach of any dock, a new boat launches exactly where it did before this feature (beside the first finished harbour building in map-scan order), for the player and for a rival', () => {
+    const rival = w.civs.find((c) => c.id !== civ.id)!;
+    const FERRY = { x: 70, y: 46 }; // shore land, the basin's water to its north at (70, 45): ahead of both docks in scan order
+    const FORT = { x: 75, y: 30 }; // out in the basin, a row of water ahead of every other harbour building; its neighbour (76, 30) is the water
+    for (const owner of [civ, rival]) {
+      const who = owner === civ ? 'player' : 'rival';
+      const site = (forBoat: boolean): Tile | null => findBuildSiteNearDockWater(w, owner, forBoat);
+      const tile = (at: { x: number; y: number }): Tile => w.tiles[at.y][at.x];
+      const boatsAtDockA = (): void => {
+        // Two boats beside dock A and none beside dock B: the spread, if it applied, would send the next boat to dock B.
+        spawnBoat(w, owner.id, WATER_A, DOCK_A);
+        spawnBoat(w, owner.id, { x: WATER_A.x + 2, y: WATER_A.y - 1 }, DOCK_A);
+      };
+
+      // 1. Two docks, boats at the first: the first dock, not the emptier second one.
+      carveHarbor(w, { dockA: owner.id, dockB: owner.id });
+      boatsAtDockA();
+      expect(docksNearShoals(w, owner), who).toBe(0);
+      expect(site(true), `${who} two docks`).toBe(tile(WATER_A));
+      expect(site(true), `${who} two docks`).toBe(legacyBoatSite(w, owner.id));
+      expect(site(false), `${who} warship`).toBe(tile(WATER_A));
+
+      // 2. A ferry terminal comes before both docks in scan order: the boat launches beside it, as it always did.
+      placeHarbourBuilding(w, 'ferry_terminal', FERRY, owner.id);
+      invalidateRealtimeStructureCensus(w);
+      expect(site(true), `${who} ferry first`).toBe(tile(WATER_FERRY));
+      expect(site(true), `${who} ferry first`).toBe(legacyBoatSite(w, owner.id));
+      expect(site(false), `${who} warship, ferry first`).toBe(tile(WATER_FERRY));
+
+      // 3. A sea fort out on the water comes before everything: the water beside it.
+      placeHarbourBuilding(w, 'sea_fort', FORT, owner.id);
+      invalidateRealtimeStructureCensus(w);
+      expect(site(true), `${who} fort first`).toBe(tile({ x: FORT.x + 1, y: FORT.y }));
+      expect(site(true), `${who} fort first`).toBe(legacyBoatSite(w, owner.id));
+
+      // 4. Shoals on the map, but none a boat can reach (a closed pond, and one past FISH_REACH): still today's choice.
+      carveHarbor(w, { dockA: owner.id, dockB: owner.id });
+      placeShoal(w, [POND_SHOAL], FISH_TILE_FULL);
+      placeShoal(w, [FAR_SHOAL], FISH_TILE_FULL);
+      placeHarbourBuilding(w, 'ferry_terminal', FERRY, owner.id);
+      invalidateRealtimeStructureCensus(w);
+      boatsAtDockA();
+      expect(docksNearShoals(w, owner), who).toBe(0);
+      expect(site(true), `${who} unreachable shoals`).toBe(tile(WATER_FERRY));
+      expect(site(true), `${who} unreachable shoals`).toBe(legacyBoatSite(w, owner.id));
+    }
+  });
   it('a dock whose shoals are all below the minimum catch makes the flat trip, returns to the dock\'s water and stays anchored there', () => {
     carveHarbor(w);
     placeShoal(w, SHOAL_A, FISH_MIN_CATCH - 1);
@@ -659,6 +777,54 @@ describe('shoal regrowth', () => {
     expect(stocks(reloaded)).toEqual(after);
     // Regrowth really ran: every shoal gained 4 or 5 stock in the 25 ticks.
     for (const s of after) expect(Number(s.split(':')[1])).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('a new boat from the real spawner', () => {
+  it('in a city with no shoal near any dock (an old save), the boat the civ tick spawns launches at the first harbour building in map-scan order, as before this feature', () => {
+    const w = new WorldState('living_pantheon', 2026);
+    const civ = w.getChosenCiv();
+    civ.era = 1;
+    carveHarbor(w, { dockB: civ.id });
+    // A ferry terminal on the shore comes before both docks in scan order; a spread over the docks would pick a dock instead.
+    placeHarbourBuilding(w, 'ferry_terminal', { x: 70, y: 46 }, civ.id);
+    invalidateRealtimeStructureCensus(w);
+    expect(docksNearShoals(w, civ)).toBe(0);
+    const expected = legacyBoatSite(w, civ.id)!;
+    expect(expected).toBe(w.tiles[WATER_FERRY.y][WATER_FERRY.x]);
+    // The spawner fills builders, then a priest, before it gets to boats: give it those, so the next place is a boat's.
+    for (const role of ['builder', 'builder', 'priest'] as const) {
+      w.spawnUnit({
+        role,
+        civId: civ.id,
+        x: civ.capital!.x + 0.5,
+        y: civ.capital!.y + 0.5,
+        tx: civ.capital!.x + 0.5,
+        ty: civ.capital!.y + 0.5,
+        state: 'idle',
+        homeX: civ.capital!.x,
+        homeY: civ.capital!.y,
+        carryType: 'none',
+        carryAmount: 0,
+        hp: 40,
+        maxHp: 40,
+        attack: 0,
+        cooldown: 0,
+        era: civ.era,
+        animPhase: 0,
+        stateTimer: 5,
+      });
+    }
+    let launched: UnitAgent | undefined; // the world has no other boat: carveHarbor removed every unit
+    for (let i = 0; i < 200 && !launched; i++) {
+      civ.food = Math.max(civ.food, 400);
+      w.stepWorldTick();
+      launched = w.units.find((u) => u.role === 'boat' && u.civId === civ.id);
+    }
+    expect(launched, 'the civ spawned a boat within 200 ticks').toBeDefined();
+    expect(Math.floor(launched!.x)).toBe(expected.x);
+    expect(Math.floor(launched!.y)).toBe(expected.y);
+    expect(civ.roomMadeTick).toBeUndefined(); // no villager was retired for it: no shoal, no special treatment
   });
 });
 

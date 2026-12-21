@@ -11,9 +11,11 @@
  * follows its habitat and not just the hunter's legs. Deer already near the lodge count toward the cap, so a lodge never
  * piles on deer, and the world's wildlife ceiling and unit list stop it before any other system runs short of room.
  *
- * Nothing here draws from the world's random generator: the tile and the deer's animation phase come from `hash2D` of
- * the lodge's coordinates and the tick, so a lodge never shifts the random sequence every other system shares. And the
- * step reads only the lodge list it is given and one box of tiles around a lodge that is due, never the whole map.
+ * The herd step itself draws no random number: the tile and the deer's animation phase come from `hash2D` of the lodge's
+ * coordinates and the tick. (The deer it adds then wander with `ctx.rng()` like every ambient deer, and a deer a hunter
+ * takes stops drawing, so a world with a lodge does not follow the random sequence of one without; a world with no
+ * lodge is not touched at all.) And the step reads only the lodge list it is given and one box of tiles around a lodge
+ * that is due, never the whole map.
  */
 import { MAP_SIZE, type Civilization, type Tile, type UnitAgent, type WorldContext } from '../types.ts';
 import { eraWeight } from './constants.ts';
@@ -163,7 +165,8 @@ function growHerd(ctx: WorldContext, lodge: Tile): void {
  * Once per macro tick, for the player's civ only: each finished lodge of `civ` that is due (on its own beat, and on a
  * beat its country gives it) adds a deer if its herd is under its cap. `lodges` is the civ's finished lodge tiles from
  * the census, so nothing here scans the map. A lodge that is half built, has since been pulled down or has changed
- * hands (a captured lodge) keeps no herd, and neither does any rival's.
+ * hands (a captured lodge) keeps no herd, and neither does any rival's. The step itself draws no random number (a deer it
+ * adds wanders with `ctx.rng()` from then on, as every ambient deer does), and a world with no lodge never gets here.
  */
 export function stepHerds(ctx: WorldContext, civ: Civilization, lodges: ReadonlyArray<Tile>): void {
   if (civ.id !== ctx.chosenCivId) return;

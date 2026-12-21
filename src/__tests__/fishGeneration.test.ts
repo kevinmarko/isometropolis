@@ -4,7 +4,7 @@
  * shallow water, in patches rather than speckle, with a shoal within reach of every coastal capital, and more of them on
  * a map set to rich resources. [feat-resource-deposits-fish-game]
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { FISH_REACH, FISH_TILE_FULL, SHOAL_MIN_DIST } from '../sim/fishing.ts';
 import { FISH_CAPITAL_REACH, createWorldMap, placeFishShoals, type MapGenResult } from '../sim/mapGen.ts';
 import { MAP_PRESET_ORDER, computeMapStats } from '../sim/mapPresetInfo.ts';
@@ -151,20 +151,20 @@ describe('fish shoals: new maps', () => {
 
     // Terrain and the older deposits are pinned by mapPresets.test.ts (its fingerprint reads fish as bare water).
 
-    it(`${preset}: shoal generation is deterministic and uses no rng()`, () => {
+    it(`${preset}: shoal generation is deterministic and the pass takes no random generator`, () => {
       const m = map(preset);
+      // The whole map twice from the same seed: the same shoals.
       expect(fishTiles(createWorldMap(preset, SEED).tiles)).toEqual(fishTiles(m.tiles));
-      // The pass is hash-only: with Math.random unusable it still lays the very same shoals on the stripped map.
-      const bare = withoutFish(m.tiles);
-      const spy = vi.spyOn(Math, 'random').mockImplementation(() => {
-        throw new Error('Math.random called by the shoal pass');
-      });
-      try {
-        placeFishShoals(bare, SEED, 0, m.spawns);
-      } finally {
-        spy.mockRestore();
-      }
-      expect(fishTiles(bare)).toEqual(fishTiles(m.tiles));
+      // The pass is a function of its four arguments (tiles, seed, resource shift, capitals) and nothing else: it has no
+      // rng parameter to draw from (map generation is seeded and never reads Math.random, so a Math.random spy would prove
+      // nothing). Two runs on two equal stripped copies give field-for-field equal shoals, and the very ones in the map.
+      expect(placeFishShoals.length).toBe(4);
+      const first = withoutFish(m.tiles);
+      const second = withoutFish(m.tiles);
+      placeFishShoals(first, SEED, 0, m.spawns);
+      placeFishShoals(second, SEED, 0, m.spawns);
+      expect(fishTiles(second)).toEqual(fishTiles(first));
+      expect(fishTiles(first)).toEqual(fishTiles(m.tiles));
     });
 
     it(`${preset}: MapStats.fishShoals equals a direct count`, () => {
@@ -228,8 +228,6 @@ describe('fish shoals: placeFishShoals on a hand-made map', () => {
   /** Grass everywhere except a sea of shallow water from `x >= edge`. */
   const coast = (edge: number) => grid((x) => (x >= edge ? shallow : land));
   const cap = { x: C, y: C };
-
-  afterEach(() => vi.restoreAllMocks());
 
   it('a coastal capital with no shoal near gets one 6-tile blob, 4 or more tiles out from its nearest shallow water', () => {
     const tiles = coast(C + 10); // the nearest shallow water is (C+10, C), 10 tiles from the capital

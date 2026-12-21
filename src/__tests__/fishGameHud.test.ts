@@ -320,21 +320,26 @@ describe('the Food chip', () => {
     expect(el('hud-food-rate').dataset.deficit).toBe(String(total < 0));
 
     const tip = el('hud-food-rate').title;
-    expect(tip).toContain(`Net ${total >= 0 ? '+' : ''}${total.toFixed(1)}/t (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t)`);
+    // The net on the first line contains the catch, so the line says so (harvest minus eaten alone would not add up).
+    expect(tip.split('\n')[0]).toBe(
+      `Net ${total >= 0 ? '+' : ''}${total.toFixed(1)}/t (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t, plus fishing and hunting below)`
+    );
     expect(tip).toContain('Fishing +0.8/t (2 docks near shoals)');
     expect(tip).toContain('Hunting +0.4/t (2 lodges)');
     expect(tip).not.toMatch(/undefined|NaN|_/);
 
-    // Fishing alone, hunting alone: only the line with something to say.
+    // Fishing alone, hunting alone: only the line with something to say, and the first line names only that source.
     me.huntingRate = 0;
     hud.updateMetrics(w, true);
     expect(el('hud-food-rate').title).toContain('Fishing +0.8/t (2 docks near shoals)');
     expect(el('hud-food-rate').title).not.toContain('Hunting');
+    expect(el('hud-food-rate').title.split('\n')[0]).toMatch(/Eaten -\d+\.\d\/t, plus fishing below\)$/);
     me.fishingRate = 0;
     me.huntingRate = 0.41;
     hud.updateMetrics(w, true);
     expect(el('hud-food-rate').title).toContain('Hunting +0.4/t (2 lodges)');
     expect(el('hud-food-rate').title).not.toContain('Fishing');
+    expect(el('hud-food-rate').title.split('\n')[0]).toMatch(/Eaten -\d+\.\d\/t, plus hunting below\)$/);
     me.fishingRate = undefined;
     me.huntingRate = undefined;
   });
@@ -438,6 +443,33 @@ describe('the Food chip', () => {
     expect(foodNetWithSources({ netFoodPerTick: -0.3, fishingPerTick: 0.1, huntingPerTick: 0.2 })).toBe(0);
     // A tooltip for a deficit city still reads as one.
     expect(foodChipTitle({ ...econ, fishingPerTick: 0, huntingPerTick: 0 }, 0, 0)).toBe('Net -1.0/t (Harvest +2.0/t · Eaten -3.0/t)');
+  });
+
+  it('the first line of the tooltip says what its net contains, naming only the sources that really landed food', () => {
+    const base = { netFoodPerTick: 1.9, foodPerTick: 5, foodConsumedPerTick: 4.3 };
+    // Nothing landed (or an unusable rate): byte-identical to the old line, with no extra words and no extra lines.
+    const old = 'Net +1.9/t (Harvest +5.0/t · Eaten -4.3/t)';
+    for (const rate of [0, undefined, Number.NaN, -2, Number.POSITIVE_INFINITY]) {
+      expect(foodChipTitle({ ...base, fishingPerTick: rate as number, huntingPerTick: rate as number }, 3, 3), String(rate)).toBe(old);
+    }
+    expect(foodChipTitle({ ...base, fishingPerTick: 0, huntingPerTick: 0 }, 3, 3)).toBe(oldFoodTitle(base));
+    // Fishing landed: the net is now 1.9 + 0.8 = 2.7, and the first line says it counts fishing.
+    expect(foodChipTitle({ ...base, fishingPerTick: 0.8, huntingPerTick: 0 }, 2, 0)).toBe(
+      'Net +2.7/t (Harvest +5.0/t · Eaten -4.3/t, plus fishing below)\nFishing +0.8/t (2 docks near shoals)'
+    );
+    // Hunting landed.
+    expect(foodChipTitle({ ...base, fishingPerTick: 0, huntingPerTick: 0.4 }, 0, 1)).toBe(
+      'Net +2.3/t (Harvest +5.0/t · Eaten -4.3/t, plus hunting below)\nHunting +0.4/t (1 lodge)'
+    );
+    // Both.
+    expect(foodChipTitle({ ...base, fishingPerTick: 0.8, huntingPerTick: 0.4 }, 2, 1)).toBe(
+      'Net +3.1/t (Harvest +5.0/t · Eaten -4.3/t, plus fishing and hunting below)\nFishing +0.8/t (2 docks near shoals)\nHunting +0.4/t (1 lodge)'
+    );
+    // The words are shown exactly when a source line is shown under them.
+    for (const [fishing, hunting] of [[0.8, 0], [0, 0.4], [0.8, 0.4], [0, 0]] as const) {
+      const lines = foodChipTitle({ ...base, fishingPerTick: fishing, huntingPerTick: hunting }, 2, 2).split('\n');
+      expect(lines[0].includes('below'), `${fishing}/${hunting}`).toBe(lines.length > 1);
+    }
   });
 
   it('with both rates at 0 the chip and the tooltip read exactly as before', () => {

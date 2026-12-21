@@ -6949,7 +6949,9 @@ function leisureShoreFit(ctx: WorldContext, civ: Civilization, x: number, y: num
       if (leisureShallow(c)) water++;
       else if (c.elevation === 1 && !leisureWater(c)) land++;
       else return null;
-      if (c.resourceNode !== 'none' || !leisureFree(ctx, civ, c, false)) return null;
+      // A fish shoal is no reason to refuse a pier or a berth (the game's own placement rule allows it); coal, oil and every
+      // other deposit still are. [feat-resource-deposits-fish-game]
+      if ((c.resourceNode !== 'none' && c.resourceNode !== 'fish') || !leisureFree(ctx, civ, c, false)) return null;
     }
   }
   return { water, land };
@@ -8882,7 +8884,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           role = 'villager';
         }
       } else if (role === 'boat' || role === 'warship') {
-        const dock = findBuildSiteNearDockWater(ctx, civ, role === 'boat', role === makeRoomFor && spawnIdx === 0);
+        const dock = findBuildSiteNearDockWater(ctx, civ, role === 'boat');
         if (dock) {
           spawnX = dock.x + 0.5;
           spawnY = dock.y + 0.5;
@@ -9308,18 +9310,14 @@ function hasOpenHarborWater(
 
 /**
  * The water a new boat or warship launches from: beside the first finished harbor building in map-scan order. For the
- * player's boats (`forBoat`) it is instead the finished Harbor Dock with the fewest of their boats within
- * DOCK_SPREAD_RANGE, and with `onlyNearShoals` only a dock with a shoal in reach ([feat-resource-deposits-fish-game]);
- * when no dock qualifies, and for rivals and warships, today's first-found choice stands.
+ * player's boats (`forBoat`) it is instead the finished Harbor Dock with a shoal in reach that has the fewest of their
+ * boats within DOCK_SPREAD_RANGE ([feat-resource-deposits-fish-game]). When no dock has a shoal in reach (an old save, a
+ * city whose docks have no shoal near them), and for rivals and warships, today's first-found choice stands, so those
+ * launch exactly where they always did.
  */
-export function findBuildSiteNearDockWater(
-  ctx: WorldContext,
-  civ: Civilization,
-  forBoat = false,
-  onlyNearShoals = false
-): Tile | null {
+export function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization, forBoat = false): Tile | null {
   if (forBoat && civFishesShoals(ctx, civ)) {
-    const spread = pickBoatDockWater(ctx, civ, onlyNearShoals);
+    const spread = pickBoatDockWater(ctx, civ, true);
     if (spread) return spread;
   }
   for (let y = 0; y < MAP_SIZE; y++) {

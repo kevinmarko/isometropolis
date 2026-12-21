@@ -471,7 +471,7 @@ describe('the hunting trip', () => {
     }
   });
 
-  it('a deer that cannot be reached ends the trip by timeout (about 25 s) with no payout', () => {
+  it('a deer that cannot be reached ends the trip with no payout: the hunter gives up as soon as it is blocked, and in any case within the 25 s limit', () => {
     expect(HUNT_TRIP_LIMIT_S).toBe(25);
     // Water closes round the deer once the hunter is under way: it is blocked at the shore and cannot get there.
     const { w, me } = woodsWorld();

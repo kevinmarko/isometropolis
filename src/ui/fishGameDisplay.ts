@@ -64,12 +64,28 @@ export function foodSourceLines(
 }
 
 /**
+ * What the first line of the tooltip adds to say what its net contains: nothing when no boat or hunter has landed food
+ * (the line then reads exactly as it always did), else ", plus fishing below", ", plus hunting below" or ", plus fishing
+ * and hunting below", naming only the sources that really have a line under it. Without it the net would not add up from
+ * the harvest and the food eaten shown beside it.
+ */
+function foodNetNote(econ: Pick<EconomyBreakdown, 'fishingPerTick' | 'huntingPerTick'>): string {
+  const fishing = landed(econ.fishingPerTick) > 0;
+  const hunting = landed(econ.huntingPerTick) > 0;
+  if (fishing && hunting) return ', plus fishing and hunting below';
+  if (fishing) return ', plus fishing below';
+  if (hunting) return ', plus hunting below';
+  return '';
+}
+
+/**
  * The Food chip's tooltip. The first line is what it always said (net, harvest, eaten), with the net now counting what
- * boats and hunters land; each source that is landing food adds a line under it.
+ * boats and hunters land, and, only when something has landed, a few words saying so; each source that is landing food
+ * adds a line under it.
  */
 export function foodChipTitle(econ: FoodTitleEconomy, docksNearShoals: number, lodges: number): string {
   const net = foodNetWithSources(econ);
-  const first = `Net ${net >= 0 ? '+' : ''}${net.toFixed(1)}/t (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t)`;
+  const first = `Net ${net >= 0 ? '+' : ''}${net.toFixed(1)}/t (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t${foodNetNote(econ)})`;
   return [first, ...foodSourceLines(econ, docksNearShoals, lodges)].join('\n');
 }
 
