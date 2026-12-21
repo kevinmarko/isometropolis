@@ -129,6 +129,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/coalMine.test.ts', // ~17 s: 27 small worlds, a few macro ticks each
   'src/__tests__/coalSeamProtection.test.ts', // ~20 s: AI zoning and site picks over seeded worlds
   'src/__tests__/coalSave.test.ts', // ~7 s: close to the limit under full-suite load
+  'src/__tests__/oilSave.test.ts', // ~6 s alone (same shape as coalSave): close to the limit under full-suite load
   'src/__tests__/coalSales.test.ts', // ~9-11 s: a dozen small worlds, about 35 income steps at ~150 ms each
 ];
 

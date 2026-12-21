@@ -574,6 +574,7 @@ const PACKED_RESOURCES: readonly ResourceNode[] = [
   'stone',
   'gold_ore',
   'coal',
+  'oil', // [feat-resource-deposits-oil] (appended; never reorder)
 ];
 
 /** Bytes per tile in the compact save (`packedTiles`). */
@@ -1195,6 +1196,8 @@ export class WorldState implements WorldContext {
     const { tiles, spawns } = createWorldMap(preset, seed, opts.mapGen);
     this.tiles = tiles;
     const civs = createInitialCivs(spawns);
+    // [feat-resource-deposits-oil] every new civ starts with an empty oil stockpile (undefined stays a legacy city).
+    for (const c of civs) c.oil = 0;
     // The player's civ is the first preset (id 1); a solo world keeps only it.
     this.civs = opts.rivals === false ? civs.filter((c) => c.id === this.chosenCivId) : civs;
     if (opts.rivals === false) for (const c of this.civs) c.relations = {};
@@ -12095,6 +12098,13 @@ export class WorldState implements WorldContext {
             ? undefined
             : typeof c.coal === 'number' && Number.isFinite(c.coal)
               ? Math.max(0, c.coal)
+              : 0,
+        // Oil stockpile: same rule as coal (absent stays absent; a bad stored value is an empty stockpile).
+        oil:
+          c.oil === undefined
+            ? undefined
+            : typeof c.oil === 'number' && Number.isFinite(c.oil)
+              ? Math.max(0, c.oil)
               : 0,
         taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
         milestones:

@@ -26,7 +26,7 @@ export type TerrainType =
 
 export type ElevationLevel = 0 | 1 | 2 | 3 | 4;
 
-export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal';
+export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal' | 'oil';
 
 export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial';
 export type ZoneDensity = 1 | 2 | 3;
@@ -2256,6 +2256,8 @@ export interface Civilization {
   gridStorageBaseMwh?: number;
   /** Coal stockpile in tons (saved with the civ). New games start at 0; Coal Mines add to it and a share sells for gold every tick. undefined = a legacy city from before coal: no coal sales and no coal UI. Power plants never use it. */
   coal?: number;
+  /** Oil stockpile in tons (saved with the civ). New games start at 0; Oil Derricks add to it and a share sells for gold every tick. undefined = a legacy city from before oil: no oil sales and no oil UI. Power plants and vehicles never need it; at most it pays part of a gas plant's fuel bill. */
+  oil?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;
   /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */
