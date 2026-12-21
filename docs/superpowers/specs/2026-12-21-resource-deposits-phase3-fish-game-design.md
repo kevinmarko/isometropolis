@@ -1,6 +1,6 @@
 # Resource deposits, Phase 3: fish shoals and the Hunting Lodge (design)
 
-Status: draft for approval. Date: 2026-12-21. Size: a project (one new deposit kind, one new building, one new unit role).
+Status: approved by the user on 2026-12-21, then amended the same day after a builder check (see "Amendments after the builder check" at the end). Date: 2026-12-21. Size: a project (one new deposit kind, one new building, one new unit role).
 This is the Phase 3 addendum to `2026-12-20-resource-deposits-design.md`. It replaces the six-line Phase 3 outline there.
 Phases 1 (coal) and 2 (oil) are built and merged (PRs 172 and 184).
 
@@ -64,6 +64,15 @@ fish and game.
   to its civ. `eraWeight` is 1 / 3 / 4 for Age I / II / III (`constants.ts` ~123), so the flat food is 8 / 12 / 14 a trip.
   Boats are spawned by the civ spawner (`civAi.ts` ~8758: one per dock, 70% chance per spawn roll, 14 food each) for every civ.
   Docks also add a flat `2.2` gold each to the modelled income (`civAi.ts` ~4450) and nothing to the modelled food.
+- **A boat has no dock of its own today.** Every boat the spawner makes appears on the water beside the *first* finished dock in
+  map-scan order (`findBuildSiteNearDockWater`, `civAi.ts` ~9211), but its `homeX/homeY` is the civ's capital (~8823), and it
+  returns toward water within 3 tiles of that home, paying nothing if there is none (`units.ts` ~4318). So a second or farther dock
+  changes nothing today, and a capital with no water near it gets no boat income at all. "Fishing near a dock" therefore needs a
+  real dock origin (see "The fishing trip").
+- **The roster cap binds the player too.** For the player, `aiMaxAgentsPerCiv` (`civAi.ts` ~5981) is only the base
+  `34 + 8*eraWeight` (42 / 58 / 66). The spawn chain falls back to `villager`, and spawning stops when the civ's units reach that
+  cap or its `housingCap` (~8733). A mature city is usually full of villagers, so a new boat or a new hunter would never spawn
+  (see "Making room").
 - **The Food chip rate is modelled, not measured.** `computeEconomyBreakdown` (`civAi.ts` ~4814) builds `foodPerTick`
   from buildings, and `hud.ts` ~1632 shows it. Boat payouts are lump sums outside it. Fish and game income must be added to the
   breakdown (or to the tooltip) or the chip will not show it.
@@ -74,12 +83,15 @@ fish and game.
   no new civ field are needed** (see "What is deliberately not saved").
 - **Pinned map output.** `mapPresets.test.ts` pins terrain, `resourceNode` and `resourceAmount` for the original presets and
   seeds. Shoals are placed by a **hash-only pass** (`hash2D(x, y, seed + K)`, no `rng()` calls), after `placeOilFields`
-  (`mapGen.ts` ~449). Terrain and existing deposits stay byte-identical. The `resourceNode` fingerprint changes by the shoals
-  only; re-pin it deliberately and say so in the PR. Presets built from a layout (`getPresetLayout` / `finalizePresetMap`) get the
+  (`mapGen.ts` ~449). Terrain and existing deposits stay byte-identical. The pin's `fingerprint` already reads coal and oil
+  as bare ground (`mapPresets.test.ts` ~51-71); read fish the same way, so **nothing is re-pinned**. Presets built from a layout (`getPresetLayout` / `finalizePresetMap`) get the
   pass after finalisation, as coal and oil did, so water conversion cannot wipe it.
-- **Water-to-land changes.** About 40 places set `resourceNode = 'none'` (terraform, roads, bulldoze, conversion). Any change that
-  turns a `'fish'` water tile into land must clear the node, and a tile that is no longer shallow `water` must never keep one.
-  Audit them as the coal and oil phases did.
+- **Water-to-land changes.** About 55 places already set `resourceNode = 'none'`, so those are not the risk. The risk is code that
+  turns water into land, or raises it, **without** touching the node: for example the `settle` brush at elevation 1
+  (`terraformBrushes.ts` ~196-209) turns water into sand and clears only stone, gold ore and coal, so a fish node would survive on
+  land. Audit every place that changes `terrain` or `elevation` of a water tile. As a safety net, `isFishShoal` is false for any
+  `fish` node that is not on shallow `water` at elevation 0 (it is inert), the regrowth step drops such a node, and the load
+  sanitiser clears it.
 - **Unit counts.** The 240 `civUnitCap` counts only civ-owned, non-vehicle units (`civAi.ts` ~5883). Ambient `wildlife` has no
   civ, but the ambient cap of 260 on `ctx.units.length` counts everything, and `incidents.ts` ~381 retires wildlife to make room
   for responders. Herd regrowth must stay well inside that.
@@ -107,17 +119,25 @@ fish and game.
 - Placement is a separate hash-only pass `placeFishShoals(tiles, seed, resourceShift, spawns)` after `placeOilFields`. Shoals are
   **patches of about 5 to 15 tiles, not speckle** (a coarse-cell hash picks patch centres, a fine hash shapes the edge).
   About one shallow tile in 25 ends up in a shoal. Density scales with Resource Richness (`resourceShift`) like coal and oil.
-- **Capital guarantee.** Each capital that has shallow water within **20 tiles** gets a shoal reachable from that shore (within
-  16 tiles of some shore tile a dock could stand on). A capital with no sea gets nothing; that is fine.
+- **Capital guarantee.** Each capital that has shallow water within **20 tiles** gets a shoal within 16 tiles of the nearest shallow
+  water, so a Harbor Dock built on that shore reaches it. A capital with no sea gets nothing; that is fine.
 - A shoal **never clears itself**. At stock 0 the node stays ("recovering") so it can refill. Coal and oil clear at zero because
   they are finite; fish are renewable.
 
 ### The fishing trip (player's boats only)
 - Gate, copying `civPumpsOil`: `civFishesShoals = civ.id === ctx.chosenCivId`. Rival boats and captured docks' boats keep
   today's behaviour exactly, so rival economies do not move.
-- In the `boat` branch, when choosing where to sail, the player's boat first looks for the best shoal tile **3.2 to 16 tiles**
-  from its dock water: stock at least the minimum catch, preferring higher stock then nearer. If none, it picks a random water tile
-  as today. **A dock with no shoal in reach behaves identically to today.**
+- **Dock origin.** A player boat that is within 10 tiles of a finished dock of its civ treats the nearest such dock as its origin
+  for this trip. This is stateless (no new unit field), so boats from old saves and the first boats from map creation work too.
+  A dock is **in reach of a shoal** when any shoal tile, at any stock, lies 3.2 to 16 tiles from the water beside it.
+- **A dock in reach of a shoal.** Its boats look for the best shoal tile in that range (stock at least the minimum catch,
+  higher stock first, then nearer) and sail to it. They return to **that dock's water**, not the capital's, and the flat pay and
+  the catch are paid there. If every shoal in reach is below the minimum catch, the boat makes today's random flat trip but also
+  returns to the dock's water, so it stays anchored while the shoal recovers.
+- **A dock not in reach of any shoal behaves identically to today**, in sailing, returning and paying. A boat with no finished dock
+  within 10 tiles also behaves as today.
+- The player's spawner puts each new boat at the finished dock with the fewest boats within 8 tiles (ties go to scan order)
+  instead of always the first dock. This applies to the chosen civ only, so rivals spawn exactly as today.
 - On arrival at a shoal tile the boat pauses about 1.5 s (using the existing bobbing animation), takes
   `catch = min(stock, FISH_CATCH)` from the tile, and sails home as today.
 - On return, the flat payout is paid as today **plus** `catch` food. The bonus is on top, never instead (so overfishing can only
@@ -125,10 +145,18 @@ fish and game.
 - A shoal tile with a structure on it (a bridge, a canal piece) is not fished. Whether it keeps its node under the structure or
   is cleared is the builder's call, but it must survive a save and reload consistently.
 
+### Making room (the roster cap)
+A lodge with no hunter, or a dock in reach of a shoal with no boat, must not wait forever behind a full roster. For the player's
+civ only, when the roster is full and the spawner wants a hunter or such a boat, it retires **one idle villager** with no
+carry and no order (the `roomForResponder` pattern in `incidents.ts` ~381), at most once per 30 ticks, and the freed place is
+filled by the hunter or boat on the next spawn pass. The civ never exceeds its cap, and a dock not in reach of any shoal never
+triggers this (so it behaves as today). The cost is one idle villager per lodge or fishing dock.
+
 ### Regrowth
 Every shoal tile below `FISH_TILE_FULL` regains stock over time, whether or not it was fished. No per-tick scan of all 65k tiles:
 use a registry of shoal tiles (rebuilt from one scan on load and on map creation) stepped on a slice of ticks, or a sliced scan of
-rows. Either way the cost is a small constant per tick and nothing about it is saved except the tiles' own `resourceAmount`.
+rows. Either way the cost is a small constant per tick and nothing about it is saved except the tiles' own `resourceAmount`. The
+regrowth step drops a `fish` node whose tile is no longer shallow water at elevation 0 (see "Water-to-land changes").
 
 ### Proposed numbers (the builder tunes inside the behaviours below)
 | Name | Value | Meaning |
@@ -148,8 +176,11 @@ never below today's flat pay.
 ### The building
 - `StructureType` gains `hunting_lodge`, appended. **1×1, Age I** (`minEra: 1`), **14 wood, 4 stone, 0 gold**, 120 hp, territory
   radius 3. Plain summary text: "Sends a hunter after deer nearby and keeps a small herd around it. Best beside woods and
-  meadow." Placeable wherever a farm could stand, **not on a coal seam or oil field** (`isReservedDeposit` guards it like every
-  other building) and not restricted to a deposit.
+  meadow." Placeable wherever a farm could stand, **not on a coal seam or oil field** and not restricted to a deposit.
+  `isReservedDeposit` does **not** guard every building: `depositRefusal` (`engine.ts` ~5788) covers only the industry, coal mine,
+  oil derrick and refinery decrees, `engine.ts` ~11531 says "every other building covers its deposit", and the lot paths
+  (~6680, ~10815) place structures separately. Add `civ_hunting_lodge` to `depositRefusal` and to those lot paths, or a lodge
+  would erase a seam or field.
 - The AI never builds one (add it to nothing in the AI pick lists, and the AI backstop). A captured lodge works for nobody.
 
 ### The herd (what keeps hunting going)
@@ -163,7 +194,7 @@ never below today's flat pay.
 
 ### The hunter
 - A new `UnitRole`: `hunter`. **One per finished lodge**, spawned by the civ spawner like a boat, so it costs the same 14 food and
-  obeys the per-civ cap and `housingCap`. Player only (the rival spawner never has a lodge to count). Its 3D look is the existing
+  obeys the per-civ cap and `housingCap` (made room for as described under "Making room"). Player only (the rival spawner never has a lodge to count). Its 3D look is the existing
   `hunter` model already used for the Age I archer (`pedestrians.ts` ~88); the builder checks it reads as a hunter, not a soldier.
 - Loop: idle at the lodge; every few seconds look for the nearest deer within `HUNT_RANGE = 12` of the lodge; walk to it on land;
   pause about 1.5 s; the deer is removed (killed, no corpse); carry the meat back; on arrival at the lodge add `HUNT_FOOD =
@@ -177,15 +208,15 @@ One lodge in good country (cap 5) should earn about **half of what a level-1 far
 says so. This keeps the Lodge a supplement, never a replacement for farms.
 
 ## UI (plain language, no internals)
-- **Food chip tooltip** gains two lines when they apply: "Fishing +x.x/t (N boats on shoals)" and "Hunting +x.x/t (N lodges)".
+- **Food chip tooltip** gains two lines when they apply: "Fishing +x.x/t (N docks near shoals)" and "Hunting +x.x/t (N lodges)".
   The numbers are what actually landed over a short rolling window (a smoothed rate kept as transient state, rebuilt in a few
   ticks after a load), so the chip never overstates. Whether the net `+x/t` figure folds them in is the builder's call; the tooltip
   must show them either way.
-- **Tile inspector:** a bare shoal reads "Fish shoal (42 of 60)", and "Fish shoal (recovering)" at 0; a dock reads "Boat fishing a
-  shoal 9 tiles out" or, with none in reach, "No fish shoal in reach: open the Resources map layer to find one"; a lodge reads
+- **Tile inspector:** a bare shoal reads "Fish shoal (42 of 60)", and "Fish shoal (recovering)" at 0; a dock reads "Fish shoal 9 tiles out:
+  your boats fish it." or, with none in reach, "No fish shoal in reach: open the Resources map layer to find one."; a lodge reads
   "Herd: 3 deer in range (up to 4). Good wild country." or "Little wild country around this lodge: build it near woods or meadow."
-- **Resource layer:** shoals draw on the layer on the water, pale teal, with a dimmer shade for a depleted tile (2D sprites,
-  minimap, and the 3D layer that already shows ore and oil). **Rename the layer from "Ore and wood" to "Resources"**: it no longer
+- **Resource layer:** shoals draw on the layer on the water, pale teal, with a dimmer shade for a depleted tile (the layer's tint in
+  `sprites.ts` ~389 and the minimap in `minimap.ts` ~106; there is no separate 3D resource layer, so there are two painters). **Rename the layer from "Ore and wood" to "Resources"**: it no longer
   holds only ore and wood. This touches the strings and tests named in `coalHud`, `oilHud`, `oilDerrick`, `mineSites.ts`,
   `coalDisplay.ts`, `oilDisplay.ts`, `overlayGroups.ts` and `constants.ts`; update them together.
 - Toolbar: the Hunting Lodge appears with the other food buildings, from Age I, with the usual decree-style hint.
@@ -218,7 +249,13 @@ says so. This keeps the Lodge a supplement, never a replacement for farms.
   a deer and pays `HUNT_FOOD` once; the wildlife ceiling stops regrowth; the AI never builds a lodge; a captured lodge pays nobody.
 - **Save:** round-trip of a fished shoal at partial stock, a lodge with a hunter mid-trip, and a legacy load with no shoals.
 - **UI:** tooltip lines, inspector lines, the layer rename, plain messages.
-- **Clearing sites:** water-to-land conversions clear a shoal.
+- **Dock origin:** a boat beside a dock in reach of a shoal fishes it and returns to that dock's water (not the capital's); with two
+  docks, a boat at the second dock fishes the second dock's shoal; a dock whose shoals are all below the minimum catch makes the
+  flat trip and stays anchored; a spawner puts the next boat at the dock with the fewest boats near it.
+- **Making room:** a civ at its roster cap, all villagers, gets its hunter and its fishing boat by retiring one idle villager and
+  never exceeds the cap; a dock not in reach of any shoal and a rival never trigger it.
+- **Clearing sites:** water-to-land conversions, including the `settle` brush, clear a shoal; a stray node on land is inert and is
+  dropped by the regrowth step; a lodge is refused on a coal seam or oil field by every placement path.
 - **3D:** Lodge geometry bounds and LOD near and far, determinism, and the structure-count bumps.
 - **Perf:** the regrowth step stays inside the perf budget test.
 
@@ -247,3 +284,20 @@ tile under a structure is treated.
 7. **Rename the resource layer to "Resources".**
 8. **A new `hunter` role** rather than villagers detouring, because it reuses the existing hunter model and keeps the
    villager food path untouched.
+9. **A fishing trip starts from, and returns to, the nearest finished dock** (a boat has no dock of its own today), decided
+   statelessly so old boats work. Docks with no shoal in reach behave exactly as today. This follows from choosing "fish with
+   the existing Harbor Dock": without it a second dock changes nothing.
+10. **The player's next boat spawns at the dock with the fewest boats near it**, for the chosen civ only.
+11. **Making room:** a lodge without a hunter, or a dock in reach of a shoal without a boat, retires one idle villager (at most one
+    per 30 ticks, player only) so a mature, full city still gets them. The cost: a villager. The alternative, "wait until a place
+    frees up", would mean the Lodge and new docks silently never work in a mature city.
+12. **Fish are masked as bare ground in the map pin**, like coal and oil, so nothing is re-pinned.
+
+## Amendments after the builder check
+A fresh reviewer read this design against the code. It confirmed the line numbers, the boat payout formulas, the pack slots, the
+per-tile save of `resourceAmount`, the unit caps, the 79 deer and the farm yield, and found five things that changed the design:
+boats have no dock anchor (see "A boat has no dock of its own", "The fishing trip", calls 9 and 10); the player's roster cap blocks
+new boats and hunters in a full city ("Making room", call 11); there is no 3D resource layer (two painters, not three);
+`isReservedDeposit` does not guard every building (the lodge goes into `depositRefusal` and the lot paths); and the water-to-land
+risk is code that changes terrain without touching the node, not the ~55 sites that already clear it. Fish are also masked in the
+map pin, so no re-pin.
