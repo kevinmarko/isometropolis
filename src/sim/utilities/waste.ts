@@ -447,7 +447,11 @@ export function retireFullLandfills(ctx: WorldContext): number {
  * an incinerator from Age II (with a landfill already standing), and a plasma_gasifier in Age III when
  * clean-air / zero-waste policy or high metropolitan waste demand warrants it.
  */
-export function aiWasteBuildWanted(civ: Civilization, pending: (st: StructureType) => number): StructureType | null {
+export function aiWasteBuildWanted(
+  civ: Civilization,
+  pending: (st: StructureType) => number,
+  noFossil = false
+): StructureType | null {
   const L = civ.utilityLedger?.waste;
   if (!L || civ.population < 24) return null;
   const pendLandfill = pending('landfill');
@@ -482,6 +486,7 @@ export function aiWasteBuildWanted(civ: Civilization, pending: (st: StructureTyp
   const cleanPref = Boolean(civ.ordinances?.clean_air || civ.ordinances?.zero_waste);
 
   if (
+    !noFossil &&
     civ.era >= 3 &&
     plasmaGasifiers < maxPlasma &&
     (short || replace) &&

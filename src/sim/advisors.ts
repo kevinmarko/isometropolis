@@ -13,6 +13,7 @@ import { worstBottleneck } from './trafficThresholds.ts';
 import { protectionStatus } from './incidents.ts';
 import { isMultiTilePrimary } from './constants.ts';
 import { DISASTER_DEFS } from './telegraphedDisasters.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import { CommuteStats, EraId, MAP_SIZE, OracleReport, WorldContext } from '../types.ts';
 
 export function generateOracleReports(ctx: WorldContext): OracleReport[] {
@@ -255,7 +256,10 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   });
 
   // 4. Elemental Warden (Volcanoes, Weather, Telegraphed Disasters & World Ecology)
-  const dis = ctx.activeDisaster && ctx.activeDisaster.targetCivId === chosen.id ? ctx.activeDisaster : null;
+  const dis =
+    isCrisisEnabled(ctx, 'disasters') && ctx.activeDisaster && ctx.activeDisaster.targetCivId === chosen.id
+      ? ctx.activeDisaster
+      : null;
   const disDef = dis ? DISASTER_DEFS[dis.kind] : null;
   const disNeedsDecision = Boolean(dis && dis.stage === 'warning' && dis.chosenResponse === 'none');
   reports.push({

@@ -9,8 +9,12 @@
 import {
   MAP_SIZE,
   type BridgeKind,
+  type CardinalDir8,
   type CasinoTheme,
   type Coord,
+  type CorridorDragPlan,
+  type CurveTileGeom,
+  type DraftCorridorSpec,
   type DraftPlan,
   type DraftPlanItem,
   type ParkStyle,
@@ -19,9 +23,97 @@ import {
   type ZoneDensity,
 } from '../types.ts';
 import type { GhostState, GhostTile } from '../render3d/blueprintGhost3d.ts';
-import { TOOL_DEFS } from './constants.ts';
+import { getFixedMultiTileDims, TOOL_DEFS } from './constants.ts';
 import { TOOL_FOR_STRUCTURE, type Blueprint, type StampCost } from './blueprints.ts';
+import { isRoadStampTool } from './roadStamps.ts';
 import type { WorldState } from './engine.ts';
+
+export function toDraftCorridorSpec(plan: CorridorDragPlan): DraftCorridorSpec {
+  return {
+    mode: plan.mode,
+    coords: plan.coords.map((c) => ({ x: c.x, y: c.y })),
+    diagEdges: [...plan.diagEdgesByKey.entries()],
+    dirs: [...plan.dirByKey.entries()],
+    ...(plan.curve
+      ? {
+          curve: {
+            start: { ...plan.curve.start },
+            control: { ...plan.curve.control },
+            end: { ...plan.curve.end },
+          },
+        }
+      : {}),
+    ...(plan.curveGeomByKey ? { curveGeom: [...plan.curveGeomByKey.entries()] } : {}),
+    bridgeSpans: plan.bridgeSpans.map((b) => ({
+      coords: b.coords.map((c) => ({ x: c.x, y: c.y })),
+      waterDepth: b.waterDepth,
+      spanLen: b.spanLen,
+    })),
+    tunnelBores: plan.tunnelBores.map((tb) => ({
+      entry: { ...tb.entry },
+      exit: { ...tb.exit },
+      interior: tb.interior.map((c) => ({ x: c.x, y: c.y })),
+      axis: tb.axis,
+    })),
+    slopeTiles: plan.slopeTiles.map((c) => ({ x: c.x, y: c.y })),
+    ...(plan.snapTarget ? { snapTarget: { ...plan.snapTarget } } : {}),
+    cost: { ...plan.cost },
+    valid: plan.valid,
+  };
+}
+
+export function fromDraftCorridorSpec(spec: DraftCorridorSpec): CorridorDragPlan {
+  return {
+    mode: spec.mode,
+    coords: spec.coords.map((c) => ({ x: c.x, y: c.y })),
+    diagEdgesByKey: new Map<string, number>(spec.diagEdges ?? []),
+    dirByKey: new Map<string, CardinalDir8>(spec.dirs ?? []),
+    ...(spec.curve ? { curve: { ...spec.curve } } : {}),
+    ...(spec.curveGeom ? { curveGeomByKey: new Map<string, CurveTileGeom>(spec.curveGeom) } : {}),
+    bridgeSpans: (spec.bridgeSpans ?? []).map((b) => ({
+      coords: b.coords.map((c) => ({ x: c.x, y: c.y })),
+      waterDepth: b.waterDepth,
+      spanLen: b.spanLen,
+    })),
+    tunnelBores: (spec.tunnelBores ?? []).map((tb) => ({
+      entry: { ...tb.entry },
+      exit: { ...tb.exit },
+      interior: tb.interior.map((c) => ({ x: c.x, y: c.y })),
+      axis: tb.axis,
+    })),
+    slopeTiles: (spec.slopeTiles ?? []).map((c) => ({ x: c.x, y: c.y })),
+    ...(spec.snapTarget ? { snapTarget: { ...spec.snapTarget } } : {}),
+    cost: { ...spec.cost },
+    valid: spec.valid,
+  };
+}
+
+function cloneCorridorSpec(spec: DraftCorridorSpec | undefined): DraftCorridorSpec | undefined {
+  if (!spec) return undefined;
+  return {
+    ...spec,
+    coords: spec.coords.map((c) => ({ x: c.x, y: c.y })),
+    diagEdges: (spec.diagEdges ?? []).map(([k, v]) => [k, v]),
+    dirs: (spec.dirs ?? []).map(([k, v]) => [k, v]),
+    ...(spec.curve
+      ? { curve: { start: { ...spec.curve.start }, control: { ...spec.curve.control }, end: { ...spec.curve.end } } }
+      : {}),
+    ...(spec.curveGeom ? { curveGeom: spec.curveGeom.map(([k, v]) => [k, { ...v }]) } : {}),
+    bridgeSpans: (spec.bridgeSpans ?? []).map((b) => ({
+      ...b,
+      coords: b.coords.map((c) => ({ x: c.x, y: c.y })),
+    })),
+    tunnelBores: (spec.tunnelBores ?? []).map((tb) => ({
+      ...tb,
+      entry: { ...tb.entry },
+      exit: { ...tb.exit },
+      interior: tb.interior.map((c) => ({ x: c.x, y: c.y })),
+    })),
+    slopeTiles: (spec.slopeTiles ?? []).map((c) => ({ x: c.x, y: c.y })),
+    ...(spec.snapTarget ? { snapTarget: { ...spec.snapTarget } } : {}),
+    cost: { ...spec.cost },
+  };
+}
 
 export function createEmptyDraftPlan(): DraftPlan {
   return { active: false, items: [] };
@@ -34,6 +126,7 @@ export function cloneDraftPlan(plan: DraftPlan | undefined | null): DraftPlan {
     items: (plan.items ?? []).map((it) => ({
       ...it,
       tiles: it.tiles.map((c) => ({ x: c.x, y: c.y })),
+      ...(it.corridorPlan ? { corridorPlan: cloneCorridorSpec(it.corridorPlan) } : {}),
     })),
   };
 }
@@ -77,6 +170,7 @@ const NON_DRAFTABLE_TOOLS: ReadonlySet<ToolId> = new Set([
   'civ_gondola_line',
   'civ_cable_car_line',
   'civ_funicular_line',
+  'civ_muster',
 ]);
 
 export function isDraftableTool(tool: ToolId): boolean {
@@ -135,6 +229,9 @@ export function sanitizeDraftPlan(raw: unknown): DraftPlan {
         ...(typeof it.casinoTheme === 'string' ? { casinoTheme: it.casinoTheme as CasinoTheme } : {}),
         ...(typeof it.brushSize === 'number' && Number.isInteger(it.brushSize)
           ? { brushSize: it.brushSize }
+          : {}),
+        ...(it.corridorPlan && typeof it.corridorPlan === 'object'
+          ? { corridorPlan: cloneCorridorSpec(it.corridorPlan) }
           : {}),
       });
     }
@@ -227,20 +324,31 @@ export function addDraftItem(plan: DraftPlan, item: Omit<DraftPlanItem, 'id'>): 
   }
   if (dedupCoords.length === 0) return null;
 
-  // Avoid adding identical tool+tile duplicates
-  if (dedupCoords.length === 1) {
-    const c0 = dedupCoords[0];
-    const dup = plan.items.some(
-      (existing) =>
-        existing.tool === item.tool &&
-        existing.roadStyle === item.roadStyle &&
-        existing.zoneDensity === item.zoneDensity &&
-        existing.tiles.some((t) => t.x === c0.x && t.y === c0.y)
-    );
-    if (dup) return null;
-  }
+  // Deduplicate identical single-tile or multi-tile staged pieces
+  const tileSig = dedupCoords
+    .map((c) => `${c.x},${c.y}`)
+    .sort()
+    .join(';');
+  const dup = plan.items.some(
+    (existing) =>
+      existing.tool === item.tool &&
+      existing.roadStyle === item.roadStyle &&
+      existing.zoneDensity === item.zoneDensity &&
+      existing.buildingRot === item.buildingRot &&
+      existing.tiles.length === dedupCoords.length &&
+      existing.tiles
+        .map((t) => `${t.x},${t.y}`)
+        .sort()
+        .join(';') === tileSig
+  );
+  if (dup) return null;
 
-  const nextId = `dp-${plan.items.length + 1}-${dedupCoords[0].x}-${dedupCoords[0].y}`;
+  let maxSeq = plan.items.length;
+  for (const it of plan.items) {
+    const m = /^dp-(\d+)/.exec(it.id);
+    if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
+  }
+  const nextId = `dp-${maxSeq + 1}-${dedupCoords[0].x}-${dedupCoords[0].y}`;
   const created: DraftPlanItem = {
     ...item,
     id: nextId,
@@ -250,18 +358,40 @@ export function addDraftItem(plan: DraftPlan, item: Omit<DraftPlanItem, 'id'>): 
   return created;
 }
 
+function shouldRemoveWholeItem(it: DraftPlanItem): boolean {
+  if (it.tiles.length <= 1) return true;
+  if (it.corridorPlan) return true;
+  if (isRoadStampTool(it.tool)) return true;
+  const cat = categorizeDraftTool(it.tool);
+  if (cat === 'buildings') return true;
+  return (
+    it.tool === 'civ_train_station' ||
+    it.tool === 'civ_viaduct_station' ||
+    it.tool === 'civ_grand_central' ||
+    it.tool === 'civ_grand_central_3x3' ||
+    it.tool === 'civ_grand_central_4x4' ||
+    it.tool === 'civ_metro' ||
+    it.tool === 'civ_ferry_terminal'
+  );
+}
+
 export function removeDraftAt(plan: DraftPlan, coord: Coord): number {
   let removed = 0;
   const kept: DraftPlanItem[] = [];
   for (const it of plan.items) {
-    const remaining = it.tiles.filter((c) => c.x !== coord.x || c.y !== coord.y);
-    if (remaining.length === it.tiles.length) {
+    const hits = it.tiles.some((c) => c.x === coord.x && c.y === coord.y);
+    if (!hits) {
       kept.push(it);
-    } else {
-      removed += it.tiles.length - remaining.length;
-      if (remaining.length > 0) {
-        kept.push({ ...it, tiles: remaining });
-      }
+      continue;
+    }
+    if (shouldRemoveWholeItem(it)) {
+      removed += it.tiles.length;
+      continue;
+    }
+    const remaining = it.tiles.filter((c) => c.x !== coord.x || c.y !== coord.y);
+    removed += it.tiles.length - remaining.length;
+    if (remaining.length > 0) {
+      kept.push({ ...it, tiles: remaining });
     }
   }
   plan.items = kept;
@@ -275,6 +405,7 @@ export function undoLastDraftItem(plan: DraftPlan): DraftPlanItem | null {
 /** Stages a saved Blueprint into the unpaid Draft / Master-Plan without charging treasury yet. */
 export function stageBlueprintIntoDraft(plan: DraftPlan, bp: Blueprint, origin: Coord): number {
   let staged = 0;
+  const zoneGroups = new Map<string, { tool: ToolId; density: ZoneDensity; tiles: Coord[] }>();
   for (const cell of bp.cells) {
     const x = origin.x + cell.dx;
     const y = origin.y + cell.dy;
@@ -305,32 +436,36 @@ export function stageBlueprintIntoDraft(plan: DraftPlan, bp: Blueprint, origin: 
           : cell.zone.category === 'commercial'
             ? 'zone_com'
             : 'zone_ind';
-      if (
-        addDraftItem(plan, {
-          tool: zTool,
-          tiles: [{ x, y }],
-          label: TOOL_DEFS[zTool].label,
-          zoneDensity: cell.zone.density,
-        })
-      ) {
-        staged++;
+      const gk = `${zTool}:${cell.zone.density}`;
+      let grp = zoneGroups.get(gk);
+      if (!grp) {
+        grp = { tool: zTool, density: cell.zone.density, tiles: [] };
+        zoneGroups.set(gk, grp);
       }
+      grp.tiles.push({ x, y });
     }
     if (cell.building) {
       const tool = TOOL_FOR_STRUCTURE[cell.building.id];
       if (tool && isDraftableTool(tool)) {
+        if (x + cell.building.w > MAP_SIZE || y + cell.building.h > MAP_SIZE) continue;
         const tiles: Coord[] = [];
         for (let dy = 0; dy < cell.building.h; dy++) {
           for (let dx = 0; dx < cell.building.w; dx++) {
             tiles.push({ x: x + dx, y: y + dy });
           }
         }
+        let rot = cell.building.rot;
+        const fixed = getFixedMultiTileDims(cell.building.id);
+        if (fixed && fixed.w !== fixed.h) {
+          const wantOdd = !(cell.building.w === fixed.w && cell.building.h === fixed.h);
+          if (rot === undefined || (rot & 1) !== (wantOdd ? 1 : 0)) rot = wantOdd ? 1 : 0;
+        }
         if (
           addDraftItem(plan, {
             tool,
             tiles,
             label: TOOL_DEFS[tool].label,
-            buildingRot: cell.building.rot,
+            buildingRot: rot,
             parkStyle: cell.building.parkStyle,
             casinoTheme: cell.building.casinoTheme,
           })
@@ -338,6 +473,18 @@ export function stageBlueprintIntoDraft(plan: DraftPlan, bp: Blueprint, origin: 
           staged++;
         }
       }
+    }
+  }
+  for (const grp of zoneGroups.values()) {
+    if (
+      addDraftItem(plan, {
+        tool: grp.tool,
+        tiles: grp.tiles,
+        label: TOOL_DEFS[grp.tool].label,
+        zoneDensity: grp.density,
+      })
+    ) {
+      staged++;
     }
   }
   return staged;
@@ -414,6 +561,14 @@ export interface DraftPlanEvaluation {
   ghostTiles: GhostTile[];
 }
 
+const ROAD_STOP_TOOLS: ReadonlySet<ToolId> = new Set([
+  'civ_bus_stop',
+  'civ_tram_stop',
+  'civ_tour_bus_stop',
+  'civ_toll_booth',
+  'civ_bike_share',
+]);
+
 /**
  * Evaluates all staged ghost items in `plan` without modifying the world.
  */
@@ -428,19 +583,85 @@ export function evaluateDraftPlan(world: WorldState, plan: DraftPlan): DraftPlan
   };
   const tileMap = new Map<string, GhostTile>();
   const uniqueTiles = new Set<string>();
+  const stagedRoadTiles = new Set<string>();
+  const stagedSunkenTiles = new Set<string>();
+  let validItemCount = 0;
 
-  for (const item of plan.items) {
+  // Evaluate in COMMIT_ORDER so roads register before dependent stops/caps.
+  const ordered = [...plan.items].sort(
+    (a, b) => COMMIT_ORDER[categorizeDraftTool(a.tool)] - COMMIT_ORDER[categorizeDraftTool(b.tool)]
+  );
+
+  for (const item of ordered) {
     const cat = categorizeDraftTool(item.tool);
     categoryCounts[cat]++;
-    const preview = withDraftItemOpts(world, item, () => world.previewToolDetails(item.tool, item.tiles));
-    if (preview.validTiles > 0) {
-      totalCost.wood += Math.max(0, preview.woodCost);
-      totalCost.stone += Math.max(0, preview.stoneCost);
-      totalCost.gold += Math.max(0, preview.goldCost);
-      totalCost.faith += Math.max(0, preview.totalFaith);
+
+    let itemValid = false;
+    if (item.corridorPlan) {
+      itemValid = item.corridorPlan.valid && item.corridorPlan.cost !== undefined;
+      if (itemValid && !world.infiniteMana) {
+        totalCost.wood += Math.max(0, item.corridorPlan.cost.wood);
+        totalCost.stone += Math.max(0, item.corridorPlan.cost.stone);
+        totalCost.gold += Math.max(0, item.corridorPlan.cost.gold);
+        totalCost.faith += Math.max(0, item.corridorPlan.cost.faith);
+      }
+      if (itemValid && (item.tool === 'civ_road' || item.tool === 'civ_highway')) {
+        for (const c of item.tiles) stagedRoadTiles.add(`${c.x},${c.y}`);
+      }
+    } else {
+      let evalTiles = item.tiles;
+      if (item.tool === 'civ_road') {
+        evalTiles = item.tiles.filter((c) => !stagedRoadTiles.has(`${c.x},${c.y}`));
+      }
+      if (evalTiles.length > 0) {
+        const preview = withDraftItemOpts(world, item, () =>
+          world.previewToolDetails(item.tool, evalTiles, { ignoreAffordability: true })
+        );
+        if (preview.validTiles > 0) {
+          itemValid = true;
+          totalCost.wood += Math.max(0, preview.woodCost);
+          totalCost.stone += Math.max(0, preview.stoneCost);
+          totalCost.gold += Math.max(0, preview.goldCost);
+          totalCost.faith += Math.max(0, preview.totalFaith);
+          if (item.tool === 'civ_road' || item.tool === 'civ_highway') {
+            for (const c of evalTiles) stagedRoadTiles.add(`${c.x},${c.y}`);
+          } else if (item.tool === 'civ_sunken_highway') {
+            for (const c of evalTiles) stagedSunkenTiles.add(`${c.x},${c.y}`);
+          }
+        } else if (ROAD_STOP_TOOLS.has(item.tool)) {
+          const onStagedRoad = item.tiles.some((c) => stagedRoadTiles.has(`${c.x},${c.y}`));
+          if (onStagedRoad) {
+            itemValid = true;
+            if (!world.infiniteMana) {
+              const def = TOOL_DEFS[item.tool];
+              totalCost.wood += Math.max(0, def.woodCost);
+              totalCost.stone += Math.max(0, def.stoneCost);
+              totalCost.gold += Math.max(0, def.goldCost);
+              totalCost.faith += Math.max(0, def.faithCost);
+            }
+          }
+        } else if (item.tool === 'civ_park_cap') {
+          const hits = item.tiles.filter(
+            (c) => stagedSunkenTiles.has(`${c.x},${c.y}`) || stagedRoadTiles.has(`${c.x},${c.y}`)
+          );
+          if (hits.length > 0) {
+            itemValid = true;
+            if (!world.infiniteMana) {
+              const def = TOOL_DEFS.civ_park_cap;
+              totalCost.wood += Math.max(0, def.woodCost) * hits.length;
+              totalCost.stone += Math.max(0, def.stoneCost) * hits.length;
+              totalCost.gold += Math.max(0, def.goldCost) * hits.length;
+            }
+          }
+        }
+      } else if (item.tool === 'civ_road') {
+        // Every tile overlaps another drafted road; no extra cost needed
+        itemValid = true;
+      }
     }
-    const gState: GhostState =
-      preview.validTiles > 0 ? ghostStateForCategory(cat) : 'blocked';
+
+    if (itemValid) validItemCount++;
+    const gState: GhostState = itemValid ? ghostStateForCategory(cat) : 'blocked';
     for (const c of item.tiles) {
       const k = `${c.x},${c.y}`;
       uniqueTiles.add(k);
@@ -457,15 +678,22 @@ export function evaluateDraftPlan(world: WorldState, plan: DraftPlan): DraftPlan
         gold: Math.max(0, totalCost.gold - Math.floor(civ.gold)),
         faith: Math.max(0, totalCost.faith - Math.floor(world.faith)),
       };
-  const affordable =
+  const hasAnyValid = plan.items.length === 0 || validItemCount > 0;
+  const fundsOk =
     world.infiniteMana ||
     (shortfall.wood === 0 && shortfall.stone === 0 && shortfall.gold === 0 && shortfall.faith === 0);
+  const affordable = hasAnyValid && fundsOk;
 
   const lacks: string[] = [];
   if (shortfall.gold > 0) lacks.push(`${shortfall.gold} gold`);
   if (shortfall.wood > 0) lacks.push(`${shortfall.wood} wood`);
   if (shortfall.stone > 0) lacks.push(`${shortfall.stone} stone`);
   if (shortfall.faith > 0) lacks.push(`${shortfall.faith} faith`);
+  const shortfallText = !hasAnyValid
+    ? 'No valid placement tiles — remove blocked ghosts'
+    : lacks.length > 0
+      ? `Need ${lacks.join(', ')} more to commit`
+      : undefined;
 
   return {
     itemCount: plan.items.length,
@@ -473,7 +701,7 @@ export function evaluateDraftPlan(world: WorldState, plan: DraftPlan): DraftPlan
     totalCost,
     affordable,
     shortfall,
-    ...(lacks.length > 0 ? { shortfallText: `Need ${lacks.join(', ')} more to commit` } : {}),
+    ...(shortfallText ? { shortfallText } : {}),
     categoryCounts,
     ghostTiles: [...tileMap.values()],
   };
@@ -525,18 +753,52 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
     gold: beforeCiv.gold,
     faith: world.faith,
   };
+  const draftBefore = cloneDraftPlan(plan);
 
   const ordered = [...plan.items].sort(
     (a, b) => COMMIT_ORDER[categorizeDraftTool(a.tool)] - COMMIT_ORDER[categorizeDraftTool(b.tool)]
   );
+  const failedItems: DraftPlanItem[] = [];
+  const committedRoadTiles = new Set<string>();
 
   const { result, kept } = world.runAsOneEdit(
     `Master Plan (${plan.items.length} pieces)`,
     () => {
       let applied = 0;
       for (const item of ordered) {
-        const res = withDraftItemOpts(world, item, () => world.applyToolToTiles(item.tool, item.tiles));
-        applied += res.appliedCount;
+        if (item.corridorPlan) {
+          const res = withDraftItemOpts(world, item, () =>
+            world.applyCorridorPlan(fromDraftCorridorSpec(item.corridorPlan!), {
+              bridgeKind: item.bridgeKind,
+              approveTunnel: true,
+              tool: item.tool,
+              roadStyle: item.roadStyle,
+            })
+          );
+          if (res.appliedCount > 0) {
+            applied += res.appliedCount;
+            if (item.tool === 'civ_road' || item.tool === 'civ_highway') {
+              for (const c of item.tiles) committedRoadTiles.add(`${c.x},${c.y}`);
+            }
+          } else {
+            failedItems.push(item);
+          }
+          continue;
+        }
+        let applyTiles = item.tiles;
+        if (item.tool === 'civ_road') {
+          applyTiles = item.tiles.filter((c) => !committedRoadTiles.has(`${c.x},${c.y}`));
+          if (applyTiles.length === 0) continue; // overlap already laid in this commit
+        }
+        const res = withDraftItemOpts(world, item, () => world.applyToolToTiles(item.tool, applyTiles));
+        if (res.appliedCount > 0) {
+          applied += res.appliedCount;
+          if (item.tool === 'civ_road' || item.tool === 'civ_highway') {
+            for (const c of applyTiles) committedRoadTiles.add(`${c.x},${c.y}`);
+          }
+        } else {
+          failedItems.push(item);
+        }
       }
       return applied;
     },
@@ -560,11 +822,19 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
     faith: Math.max(0, before.faith - world.faith),
   };
 
-  plan.items = [];
-  plan.active = false;
+  if (failedItems.length > 0 && failedItems.length < plan.items.length) {
+    plan.items = failedItems;
+  } else {
+    plan.items = [];
+    plan.active = false;
+  }
+  world.attachLastUndoDraftPlan(draftBefore, cloneDraftPlan(plan));
+
+  const partialSuffix =
+    plan.items.length > 0 ? ` (${plan.items.length} blocked item(s) kept staged)` : '';
   return {
     ok: true,
-    message: `Committed Master Plan (${result} tile updates). One Undo reverses the entire plan.`,
+    message: `Committed Master Plan (${result} tile updates)${partialSuffix}. One Undo reverses the entire plan.`,
     appliedCount: result,
     spent,
   };

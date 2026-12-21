@@ -95,11 +95,112 @@ describe('Draft / Master-Plan Ghost Blueprints', () => {
     expect(civ.gold).toBeLessThan(goldBefore);
     expect(w.draftPlan.items.length).toBe(0);
 
-    // Single Undo reverses the entire commit and refunds treasury
+    // Single Undo reverses the entire commit and refunds treasury + restores staged ghosts
     const undone = w.undo();
     expect(undone.restored).toBe(true);
     expect(w.tiles[ry0][rx0].structure).toBe('none');
     expect(w.tiles[ry0 + 1][rx0].zone).toBe('none');
     expect(civ.gold).toBe(goldBefore);
+    expect(w.draftPlan.items.length).toBeGreaterThan(0);
+
+    // Redo re-commits and clears draftPlan cleanly
+    expect(w.redo().restored).toBe(true);
+    expect(w.tiles[ry0][rx0].structure).toBe('road');
+    expect(w.draftPlan.items.length).toBe(0);
+  });
+
+  it('handles unaffordable transit costs, blocked plans, intersecting roads, and whole multi-tile ghost deletion', () => {
+    const w = new WorldState('living_pantheon', 8102);
+    const civ = w.getChosenCiv();
+    const cap = civ.capital!;
+    civ.era = 3;
+    const x0 = cap.x + 2;
+    const y0 = cap.y + 4;
+    for (let dy = 0; dy < 5; dy++) {
+      for (let dx = 0; dx < 5; dx++) {
+        const t = w.tiles[y0 + dy][x0 + dx];
+        t.terrain = 'grass';
+        t.elevation = 1;
+        t.structure = 'none';
+        t.zone = 'none';
+        t.ownerCivId = civ.id;
+      }
+    }
+
+    // 1. Unaffordable civ_el_rail still computes real cost and stays unaffordable
+    civ.gold = 0;
+    civ.wood = 0;
+    civ.stone = 0;
+    addDraftItem(w.draftPlan, {
+      tool: 'civ_el_rail',
+      tiles: [
+        { x: x0, y: y0 },
+        { x: x0 + 1, y: y0 },
+      ],
+      label: 'Elevated Rail',
+    });
+    const elEval = evaluateDraftPlan(w, w.draftPlan);
+    expect(elEval.totalCost.gold).toBeGreaterThan(0);
+    expect(elEval.affordable).toBe(false);
+    w.draftPlan.items = [];
+
+    // 2. All-blocked plan stays unaffordable (e.g., water_pump far inland / house on deep water)
+    w.tiles[y0][x0].terrain = 'water';
+    w.tiles[y0][x0].elevation = 0;
+    addDraftItem(w.draftPlan, {
+      tool: 'civ_house',
+      tiles: [{ x: x0, y: y0 }],
+      label: 'House',
+    });
+    const blkEval = evaluateDraftPlan(w, w.draftPlan);
+    expect(blkEval.affordable).toBe(false);
+    expect(blkEval.shortfallText).toContain('blocked');
+    w.draftPlan.items = [];
+    w.tiles[y0][x0].terrain = 'grass';
+    w.tiles[y0][x0].elevation = 1;
+
+    // 3. Whole 2x2 building ghost is deleted when right-clicking any single tile of it
+    addDraftItem(w.draftPlan, {
+      tool: 'civ_university',
+      tiles: [
+        { x: x0, y: y0 },
+        { x: x0 + 1, y: y0 },
+        { x: x0, y: y0 + 1 },
+        { x: x0 + 1, y: y0 + 1 },
+      ],
+      label: 'University',
+    });
+    expect(removeDraftAt(w.draftPlan, { x: x0 + 1, y: y0 + 1 })).toBe(4);
+    expect(w.draftPlan.items.length).toBe(0);
+
+    // 4. Intersecting E-W and N-S roads commit at Lv.1 without Lv.2 widening drift
+    addDraftItem(w.draftPlan, {
+      tool: 'civ_road',
+      tiles: [
+        { x: x0, y: y0 + 1 },
+        { x: x0 + 1, y: y0 + 1 },
+        { x: x0 + 2, y: y0 + 1 },
+      ],
+      label: 'Road',
+      roadStyle: 'street',
+    });
+    addDraftItem(w.draftPlan, {
+      tool: 'civ_road',
+      tiles: [
+        { x: x0 + 1, y: y0 },
+        { x: x0 + 1, y: y0 + 1 },
+        { x: x0 + 1, y: y0 + 2 },
+      ],
+      label: 'Road',
+      roadStyle: 'street',
+    });
+    const crossEval = evaluateDraftPlan(w, w.draftPlan);
+    civ.wood = crossEval.totalCost.wood;
+    civ.stone = crossEval.totalCost.stone;
+    civ.gold = crossEval.totalCost.gold;
+    expect(w.commitDraftPlan().ok).toBe(true);
+    expect(w.tiles[y0 + 1][x0 + 1].structure).toBe('road');
+    expect(w.tiles[y0 + 1][x0 + 1].level).toBe(1);
+    expect(w.tiles[y0 + 2][x0 + 1].structure).toBe('road');
   });
 });

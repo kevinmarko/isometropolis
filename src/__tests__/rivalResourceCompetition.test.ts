@@ -3,7 +3,7 @@ import { WorldState } from '../sim/engine.ts';
 import { civMinesCoal, civPumpsOil } from '../sim/civAi.ts';
 import { civFishesShoals } from '../sim/fishing.ts';
 import { stepDiplomacyAndCompetitionTick, getStandingWith } from '../sim/diplomacy.ts';
-import { getActiveSanctionEffects, toggleTradeSanction } from '../sim/envoysAndCharters.ts';
+import { getActiveSanctionEffects, getIncomingLeveragedSanctionDrag, toggleTradeSanction } from '../sim/envoysAndCharters.ts';
 import { getTileCommodityKinds } from '../sim/supplyChain.ts';
 
 describe('AI rivals compete for Coal, Oil, Fish & Game', () => {
@@ -70,11 +70,13 @@ describe('AI rivals compete for Coal, Oil, Fish & Game', () => {
     expect(st!.resourceFriction ?? 0).toBeGreaterThan(0);
     expect(st!.driverSummary).toContain('Contested');
 
-    // Resource leverage deepens trade sanction bite when set
+    // Resource leverage deepens sanction bite on the sanctioned TARGET without double-penalizing the sanctioner
     st!.resourceLeverage = 'Refined Fuel Leverage';
     expect(toggleTradeSanction(w, rival.id).sanctionActive).toBe(true);
     const eff = getActiveSanctionEffects(player);
     expect(eff.leveragedSanctionCount).toBe(1);
-    expect(eff.exportDragMult).toBeLessThan(0.93);
+    expect(eff.exportDragMult).toBe(0.93);
+    expect(getIncomingLeveragedSanctionDrag(w, rival)).toBeLessThan(1);
+    expect(getIncomingLeveragedSanctionDrag(w, player)).toBe(1);
   });
 });

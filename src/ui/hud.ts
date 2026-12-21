@@ -419,12 +419,15 @@ export class HudView {
   private lastQuickCardHtml = '';
   private draftPlanBtn = document.getElementById('btn-draft-plan') as HTMLButtonElement | null;
   private draftPlanBar = document.getElementById('draft-plan-bar');
+  private draftPlanTitle = document.getElementById('draft-plan-title');
   private draftPlanSummary = document.getElementById('draft-plan-summary');
   private draftCommitBtn = document.getElementById('btn-draft-commit') as HTMLButtonElement | null;
   private draftUndoBtn = document.getElementById('btn-draft-undo') as HTMLButtonElement | null;
   private draftClearBtn = document.getElementById('btn-draft-clear') as HTMLButtonElement | null;
+  private draftExitBtn = document.getElementById('btn-draft-exit') as HTMLButtonElement | null;
   private followCamTitle = document.getElementById('follow-cam-title');
   private followCamBody = document.getElementById('follow-cam-body');
+  private lastFollowBodyHtml = '';
   private activeHeadlineIdx = 0;
   private tickerPaused = false;
   private chronicleCount = document.getElementById('chronicle-count')!;
@@ -1221,6 +1224,13 @@ export class HudView {
     if (this.disasterQuickCard) this.disasterQuickCard.hidden = true;
   }
 
+  public resetDisasterCardState(): void {
+    this.disasterQuickDismissedId = null;
+    this.disasterQuickPinnedOpen = false;
+    this.lastQuickCardHtml = '';
+    if (this.disasterQuickCard) this.disasterQuickCard.hidden = true;
+  }
+
   public updateDisasterPill(state: WorldState): void {
     if (!this.disasterPill) return;
     const dis = state.activeDisaster;
@@ -1248,12 +1258,14 @@ export class HudView {
       this.disasterQuickCard.hidden = !shouldShow;
       if (shouldShow) {
         const chosen = state.getChosenCiv();
+        const priorCost = dis.responseCostGold ?? 0;
         const choicesHtml = def.choices
           .map((ch) => {
             const selected = dis.chosenResponse === ch.id;
+            const netCost = Math.max(0, ch.costGold - priorCost);
             const disabled =
               dis.stage !== 'warning' ||
-              (!state.infiniteMana && ch.costGold > chosen.gold && !selected);
+              (!state.infiniteMana && netCost > chosen.gold && !selected);
             return `<button type="button" class="disaster-quick-choice" data-disaster-quick-choice="${ch.id}" aria-pressed="${selected ? 'true' : 'false'}" ${disabled ? 'disabled' : ''}>
               <div style="display:flex;justify-content:space-between;width:100%;gap:8px;">
                 <strong>${esc(ch.label)}</strong>
@@ -1297,7 +1309,6 @@ export class HudView {
         ? Math.min(mp.targetProgress, Math.round(Object.values(mp.progressByCiv).reduce((s, v) => s + v, 0)))
         : myProg;
     this.megaprojectPill.hidden = false;
-    this.megaprojectPill.style.top = this.disasterPill && !this.disasterPill.hidden ? '90px' : '56px';
     this.megaprojectPill.textContent = `${def.icon} ${mp.title} · ${total}/${mp.targetProgress} (${mp.remainingTicks}t)`;
   }
 
@@ -1309,6 +1320,13 @@ export class HudView {
     const visible = state.draftPlan.active || evalRes.itemCount > 0;
     this.draftPlanBar.hidden = !visible;
     if (!visible) return;
+
+    if (this.draftPlanTitle) {
+      this.draftPlanTitle.textContent = state.draftPlan.active ? '📝 Master Plan' : '📝 Master Plan (Paused)';
+    }
+    if (this.draftExitBtn) {
+      this.draftExitBtn.textContent = state.draftPlan.active ? '✕ Pause (⇧P)' : '✏️ Resume (⇧P)';
+    }
 
     const c = evalRes.totalCost;
     const cat = evalRes.categoryCounts;
@@ -1339,8 +1357,13 @@ export class HudView {
   }
 
   public updateFollowCamCard(title: string, bodyHtml: string): void {
-    if (this.followCamTitle) this.followCamTitle.textContent = title;
-    if (this.followCamBody) this.followCamBody.innerHTML = bodyHtml;
+    if (this.followCamTitle && this.followCamTitle.textContent !== title) {
+      this.followCamTitle.textContent = title;
+    }
+    if (this.followCamBody && bodyHtml !== this.lastFollowBodyHtml) {
+      this.lastFollowBodyHtml = bodyHtml;
+      this.followCamBody.innerHTML = bodyHtml;
+    }
   }
 
   public syncSpeedSelection(speed: 0 | 1 | 2 | 4): void {
@@ -1763,7 +1786,7 @@ export class HudView {
       `${tmKey?.visitorsTotal ?? 0}:${gwKey?.airport ?? 0}:${gwKey?.cruise ?? 0}:${gwKey?.ferry ?? 0}:${gwKey?.grandCentral ?? 0}:${gwKey?.highway ?? 0}:${gwKey?.airdock ?? 0}:${tmKey?.economy?.activeTourBusLines ?? 0}:${Math.round(tmKey?.economy?.hotelOccupancyPct ?? 0)}:${Math.round((tmKey?.economy?.netTourismGold ?? tmKey?.totalTourismGold ?? 0) * 10)}:${tmKey?.isNightlifeActive ? 1 : 0}:${tmKey?.nightlifeVenueCount ?? 0}:${tmKey?.neonDistricts ?? 0}:${Math.round((tmKey?.crimeNightlifeDamping ?? 1) * 100)}:${tmKey?.eventTransitRidershipBoost ?? 0}:${surgeKey}:` +
       `${rcKey?.rank ?? 0}:${rcKey?.tourismSharePct ?? 0}:${Math.round((rcKey?.competitionGoldPerTick ?? 0) * 10)}:` +
       `${state.activeDisaster?.id ?? ''}:${state.activeDisaster?.stage ?? ''}:${state.activeDisaster?.ticksRemainingInStage ?? 0}:${state.activeDisaster?.chosenResponse ?? ''}:` +
-      `${state.activeRegionalMegaproject?.id ?? ''}:${state.activeRegionalMegaproject?.remainingTicks ?? 0}:${Math.round(state.activeRegionalMegaproject?.progressByCiv[chosen.id] ?? 0)}:${state.activeRegionalMegaproject?.leaderCivId ?? ''}`;
+      `${state.activeRegionalMegaproject?.id ?? ''}:${state.activeRegionalMegaproject?.remainingTicks ?? 0}:${Math.round(state.activeRegionalMegaproject?.progressByCiv[chosen.id] ?? 0)}:${Math.round(Object.values(state.activeRegionalMegaproject?.progressByCiv ?? {}).reduce((s, v) => s + v, 0))}:${state.activeRegionalMegaproject?.leaderCivId ?? ''}`;
     if (!force && metricsKey === this.lastMetricsKey) {
       this.syncEnvironmentReadouts(state);
       return;

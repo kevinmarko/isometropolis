@@ -53,6 +53,10 @@ export interface ProceduralFollowTarget {
   /** Seconds since the instance was last found. */
   lostSec: number;
   ageSec: number;
+  /** Fixed seed & origin captured when follow begins so citizen identity never shifts mid-drive. */
+  storySeed: number;
+  originX: number;
+  originZ: number;
 }
 export type ProceduralTracker = (kind: string, x: number, z: number) => { x: number; y: number; z: number } | null;
 
@@ -101,7 +105,24 @@ export class FollowCamController {
   /** Lock onto a picked 3D car/pedestrian. */
   public followProcedural(hit: { kind: string; x: number; y: number; z: number }): void {
     this.target = null;
-    this.procedural = { kind: hit.kind, x: hit.x, y: hit.y, z: hit.z, speed: 0, vx: 0, vz: 0, prevDt: 0, lostSec: 0, ageSec: 0 };
+    const ox = Math.floor(hit.x);
+    const oz = Math.floor(hit.z);
+    const storySeed = ox * 257 + oz * 17 + hit.kind.length * 41;
+    this.procedural = {
+      kind: hit.kind,
+      x: hit.x,
+      y: hit.y,
+      z: hit.z,
+      speed: 0,
+      vx: 0,
+      vz: 0,
+      prevDt: 0,
+      lostSec: 0,
+      ageSec: 0,
+      storySeed,
+      originX: hit.x,
+      originZ: hit.z,
+    };
   }
 
   /** Lock onto a specific sim unit (e.g., hunter, fishing boat, freight truck, bus). */
@@ -271,11 +292,15 @@ export class FollowCamController {
         : story.topFeedbackKind === 'praise'
           ? '#34d399'
           : '#93c5fd';
+    const homeSuffix =
+      story.homeCoord && !story.homeLabel.includes(`(${story.homeCoord.x},`) ? ` (${story.homeCoord.x}, ${story.homeCoord.y})` : '';
+    const workSuffix =
+      story.workCoord && !story.workLabel.includes(`(${story.workCoord.x},`) ? ` (${story.workCoord.x}, ${story.workCoord.y})` : '';
     const homeBtn = story.homeCoord
-      ? `<button type="button" class="mini-btn" data-story-jump="${story.homeCoord.x},${story.homeCoord.y}" title="Jump to Home">🏠 ${esc(story.homeLabel)} (${story.homeCoord.x},${story.homeCoord.y})</button>`
+      ? `<button type="button" class="mini-btn" data-story-jump="${story.homeCoord.x},${story.homeCoord.y}" title="Jump to Home">🏠 ${esc(story.homeLabel)}${homeSuffix}</button>`
       : `<span>🏠 <strong>${esc(story.homeLabel)}</strong></span>`;
     const workBtn = story.workCoord
-      ? `<button type="button" class="mini-btn" data-story-jump="${story.workCoord.x},${story.workCoord.y}" title="Jump to Workplace/Target">💼 ${esc(story.workLabel)} (${story.workCoord.x},${story.workCoord.y})</button>`
+      ? `<button type="button" class="mini-btn" data-story-jump="${story.workCoord.x},${story.workCoord.y}" title="Jump to Workplace/Target">💼 ${esc(story.workLabel)}${workSuffix}</button>`
       : `<span>💼 <strong>${esc(story.workLabel)}</strong></span>`;
     return `
       <div class="story-header">
@@ -304,10 +329,13 @@ export class FollowCamController {
         z: p.z,
         speed: p.speed,
         ageSec: p.ageSec,
+        storySeed: p.storySeed,
+        originX: p.originX,
+        originZ: p.originZ,
       });
       return {
-        title: `${story.roleIcon} ${story.name} · ${story.roleLabel}`,
-        html: this.renderLifeStoryHtml(story, `<div>Following for <strong>${Math.floor(p.ageSec)}s</strong></div>`),
+        title: `${story.roleIcon} ${story.name} · ${story.roleLabel} (${Math.floor(p.ageSec)}s)`,
+        html: this.renderLifeStoryHtml(story),
       };
     }
     if (!this.target) {

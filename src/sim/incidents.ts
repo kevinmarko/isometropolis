@@ -36,6 +36,7 @@ import {
 import { STRUCTURE_DEFS, getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { isRoadPassable } from './maritime.ts';
+import { countNonWildlifeUnits } from './hunting.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { clearStreetRoute } from './responderPath.ts'; // [review-fix]
 import { getServiceStrength } from './serviceCapacity.ts';
@@ -379,7 +380,7 @@ export function advanceResponse(ctx: WorldContext, inc: CityIncident, dt: number
 // spawning in a busy city). They may use MUNICIPAL_UNIT_RESERVE extra slots; if even those are taken (other spawners do
 // not all honour the cap) one idle villager or wildlife of the same civ is retired to make room.
 function roomForResponder(ctx: WorldContext, civId: number | null): boolean {
-  if (ctx.units.length < MUNICIPAL_UNIT_CAP) return true;
+  if (countNonWildlifeUnits(ctx) < MUNICIPAL_UNIT_CAP) return true;
   for (const pass of ['villager', 'wildlife'] as const) {
     for (let i = ctx.units.length - 1; i >= 0; i--) {
       const u = ctx.units[i];

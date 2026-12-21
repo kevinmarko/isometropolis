@@ -26,6 +26,7 @@ import {
   isDraftableTool,
   removeDraftAt,
   stageBlueprintIntoDraft,
+  toDraftCorridorSpec,
   undoLastDraftItem,
 } from './sim/draftPlan.ts';
 import { CoasterDesignerModal } from './ui/coasterDesignerModal.ts';
@@ -403,13 +404,19 @@ const blueprintPanel = new BlueprintPanel({
   onStartCapture: () => armBlueprintCapture(),
   onStartStamp: (bp, symmetry) => armBlueprintStamp(bp, symmetry),
   onStageToDraft: (bp) => {
+    if (blueprintsActive()) cancelBlueprintModes(true);
     state.draftPlan.active = true;
     const look = renderer3d ? cameraLookTarget(cam) : null;
-    const origin = hoverTile ?? selectedTile ?? {
-      x: Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(look?.x ?? MAP_SIZE / 2) - Math.floor(bp.width / 2))),
-      y: Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(look?.z ?? MAP_SIZE / 2) - Math.floor(bp.height / 2))),
+    const rawX = Math.floor(look?.x ?? MAP_SIZE / 2) - Math.floor(bp.width / 2);
+    const rawY = Math.floor(look?.z ?? MAP_SIZE / 2) - Math.floor(bp.height / 2);
+    const maxX = Math.max(0, MAP_SIZE - bp.width);
+    const maxY = Math.max(0, MAP_SIZE - bp.height);
+    const origin = {
+      x: Math.max(0, Math.min(maxX, rawX)),
+      y: Math.max(0, Math.min(maxY, rawY)),
     };
     const staged = stageBlueprintIntoDraft(state.draftPlan, bp, origin);
+    hasUnsavedChanges = true;
     syncDraftPlanUI();
     hud.announce(`Staged ${staged} ghost piece(s) from "${bp.name}" into Master Plan at (${origin.x}, ${origin.y}).`);
     sound.playClick();
@@ -452,6 +459,15 @@ function syncDraftPlanUI(): void {
 function toggleDraftPlanMode(force?: boolean): void {
   const next = force !== undefined ? force : !state.draftPlan.active;
   if (next && blueprintsActive()) cancelBlueprintModes(true);
+  if (next) {
+    document.querySelectorAll<HTMLElement>('.top-menu[popover]').forEach((m) => {
+      try {
+        (m as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+      } catch {
+        // Already closed.
+      }
+    });
+  }
   state.draftPlan.active = next;
   syncDraftPlanUI();
   hud.announce(
@@ -1412,6 +1428,8 @@ function resetUiForNewWorld(): void {
   followCam.stop();
   syncFollowCamUI();
   hud.resetInvasionDismissal();
+  hud.resetDisasterCardState();
+  lastDraftAffordable = false;
   hud.setSelectedSquadCount(0, state);
   hud.syncBrushSizeSelection(state.getBrushSize());
   hud.syncToolSelection(activeTool, state);
@@ -3084,6 +3102,10 @@ document.getElementById('follow-cam-body')?.addEventListener('click', (e) => {
 document.getElementById('disaster-alert-pill')?.addEventListener('click', () => {
   const dis = state.activeDisaster;
   if (dis) {
+    followCam.stop();
+    syncFollowCamUI();
+    rotTween.cancel();
+    flight = null;
     centerCameraOnTile(cam, dis.center.x, dis.center.y);
     selectedTile = { ...dis.center };
     refreshInspector();
@@ -3097,6 +3119,7 @@ document.getElementById('disaster-quick-card')?.addEventListener('click', (e) =>
   if (choiceBtn?.dataset.disasterQuickChoice) {
     const choice = choiceBtn.dataset.disasterQuickChoice as DisasterResponseChoice;
     const res = state.chooseDisasterResponse(choice);
+    if (res.ok) hasUnsavedChanges = true;
     hud.updateMetrics(state, true);
     modals.renderCityHall();
     hud.announce(res.message);
@@ -3107,6 +3130,10 @@ document.getElementById('disaster-quick-card')?.addEventListener('click', (e) =>
   if (target.closest('button[data-disaster-jump]')) {
     const dis = state.activeDisaster;
     if (dis) {
+      followCam.stop();
+      syncFollowCamUI();
+      rotTween.cancel();
+      flight = null;
       centerCameraOnTile(cam, dis.center.x, dis.center.y);
       selectedTile = { ...dis.center };
       refreshInspector();
@@ -3120,11 +3147,11 @@ document.getElementById('disaster-quick-card')?.addEventListener('click', (e) =>
   }
 });
 document.getElementById('megaproject-pill')?.addEventListener('click', () => {
-  modals.openPantheon();
+  modals.openPantheon('pantheon-megaprojects-section');
   sound.playClick();
 });
 document.getElementById('btn-draft-plan')?.addEventListener('click', () => toggleDraftPlanMode());
-document.getElementById('btn-draft-exit')?.addEventListener('click', () => toggleDraftPlanMode(false));
+document.getElementById('btn-draft-exit')?.addEventListener('click', () => toggleDraftPlanMode());
 document.getElementById('btn-draft-undo')?.addEventListener('click', () => {
   const popped = undoLastDraftItem(state.draftPlan);
   if (!popped) return;
@@ -4279,7 +4306,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  if (e.button === 0 && activeTool === 'inspect' && (tryFollowSimUnitAt(sx, sy) || tryFollowDynamicAt(sx, sy))) return;
+  if (e.button === 0 && activeTool === 'inspect' && !lineBuilderSession && (tryFollowDynamicAt(sx, sy) || tryFollowSimUnitAt(sx, sy))) return;
 
   if (e.button === 0 && onMap && lineBuilderSession) {
     const s = lineBuilderSession;
@@ -4438,7 +4465,7 @@ function finishPointerInteraction(e: PointerEvent): void {
       const ry1 = Math.max(y0, y1);
       const use3DRenderer = renderer3d !== null && viewLayer === 'surface';
       const mesh3d = use3DRenderer ? getTerrainMeshCache() : null;
-      if (use3DRenderer && renderer3d && mesh3d) {
+      if (renderer3d && mesh3d) {
         mesh3d.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
         const drawnMs = rotTween.drawnMs;
         const swinging = rotTween.active(drawnMs);
@@ -4458,7 +4485,7 @@ function finishPointerInteraction(e: PointerEvent): void {
         const tile = state.tiles[ty]?.[tx];
         let uScreenX: number;
         let uScreenY: number;
-        if (use3DRenderer && renderer3d && mesh3d) {
+        if (renderer3d && mesh3d) {
           let unitY: number;
           if (u.role === 'warship') {
             unitY = WATER_Y;
@@ -4591,6 +4618,7 @@ function finishPointerInteraction(e: PointerEvent): void {
           hud.updateMetrics(state, true);
           refreshInspector();
         }
+        if (state.draftPlan.items.length > 0) syncDraftPlanUI();
         if (res.reason) hud.announce(res.reason);
       } else if (res.reason) {
         state.addChronicle(res.reason, 'warn');
@@ -4642,6 +4670,19 @@ function finishPointerInteraction(e: PointerEvent): void {
     }
 
     if (state.draftPlan.active && isDraftableTool(activeTool) && !isOneWayReverseClick) {
+      const hasCorridor = Boolean(
+        planSnap &&
+          (activeTool === 'civ_road' ||
+            activeTool === 'civ_rail' ||
+            activeTool === 'civ_highway' ||
+            activeTool === 'civ_el_rail' ||
+            activeTool === 'civ_subway') &&
+          (planSnap.bridgeSpans.length > 0 ||
+            planSnap.tunnelBores.length > 0 ||
+            planSnap.mode === 'diagonal_45' ||
+            planSnap.mode === 'highway_2wide' ||
+            planSnap.mode === 'curve')
+      );
       const targetTiles = planSnap?.coords && planSnap.coords.length > 0 ? planSnap.coords : coords;
       const added = addDraftItem(state.draftPlan, {
         tool: activeTool,
@@ -4651,9 +4692,10 @@ function finishPointerInteraction(e: PointerEvent): void {
         bridgeKind: state.activeBridgeKind,
         zoneDensity: state.activeZoneDensity,
         districtId: state.activeDistrictId ?? undefined,
-        buildingRot: state.activeDecreeRotation,
+        buildingRot: state.activeDecreeRotationManual ? state.activeDecreeRotation : undefined,
         parkStyle: state.activeParkStyle,
         casinoTheme: state.activeCasinoTheme === 'random' ? undefined : state.activeCasinoTheme,
+        ...(hasCorridor && planSnap ? { corridorPlan: toDraftCorridorSpec(planSnap) } : {}),
       });
       if (added) {
         hasUnsavedChanges = true;
@@ -4968,7 +5010,7 @@ window.addEventListener('keydown', (e) => {
     togglePhotoMode();
     return;
   }
-  if (e.shiftKey && keyUpper === 'P') {
+  if (e.shiftKey && keyUpper === 'P' && !photoMode) {
     e.preventDefault();
     toggleDraftPlanMode();
     return;
@@ -5018,6 +5060,10 @@ window.addEventListener('keydown', (e) => {
         refreshInspector();
         return;
       case 'none':
+        if (state.draftPlan.active) {
+          toggleDraftPlanMode(false);
+          return;
+        }
         break;
     }
   }
@@ -5148,6 +5194,7 @@ hud.syncSpeedSelection(simSpeed);
 hud.syncOverlaySelection(overlay);
 syncHudPlannerToggles();
 hud.syncAudioControls(sound, state);
+syncDraftPlanUI();
 hud.updateMetrics(state, true);
 maybeOpenPendingDilemma();
 
@@ -5431,17 +5478,41 @@ const CLICKABLE_LIFE_ROLES: ReadonlySet<UnitAgent['role']> = new Set([
 /** Click a live sim citizen/hunter/boat/freight/transit unit in Inspect mode to open its Follow & Life Story. */
 function tryFollowSimUnitAt(sx: number, sy: number): boolean {
   if (viewLayer !== 'surface') return false;
-  const picked = pickTileAtScreen(sx, sy);
-  if (!inBounds(picked.tx, picked.ty)) return false;
-  const gx = picked.tx + 0.5;
-  const gy = picked.ty + 0.5;
+  const mesh3d = renderer3d ? getTerrainMeshCache() : null;
   let best: UnitAgent | null = null;
-  let bestDist = 1.4;
+  let bestPx = 18;
   for (const u of state.units) {
     if (u.hp <= 0 || !CLICKABLE_LIFE_ROLES.has(u.role)) continue;
-    const d = Math.hypot(u.x - gx, u.y - gy);
-    if (d < bestDist) {
-      bestDist = d;
+    const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
+    const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
+    const tile = state.tiles[ty]?.[tx];
+    let uScreenX: number;
+    let uScreenY: number;
+    if (renderer3d && mesh3d) {
+      const unitY =
+        u.role === 'boat' || u.role === 'ferry' || u.role === 'water_taxi' || u.role === 'cargo_ship'
+          ? WATER_Y
+          : tile &&
+              (tile.structure === 'bridge' ||
+                tile.structure === 'drawbridge' ||
+                tile.structure === 'highway_ramp' ||
+                tile.structure === 'highway_interchange' ||
+                tile.elevatedDeck)
+            ? getRoadDeckHeightAt(mesh3d, state.tiles, u.x, u.y, 'auto') + 0.05
+            : terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y) + 0.1;
+      unitProjVec.set(u.x, unitY, u.y);
+      const sp = worldToScreen(renderer3d.camera, unitProjVec, viewportW, viewportH);
+      uScreenX = sp.x;
+      uScreenY = sp.y;
+    } else {
+      const elev = tile?.elevation ?? 0;
+      const sp = tileToScreenElevated(u.x - 0.5, u.y - 0.5, elev, cam, viewportW, viewportH);
+      uScreenX = sp.x;
+      uScreenY = sp.y + (TILE_H * cam.zoom) / 2 - 4 * cam.zoom;
+    }
+    const px = Math.hypot(uScreenX - sx, uScreenY - sy);
+    if (px < bestPx) {
+      bestPx = px;
       best = u;
     }
   }
@@ -5678,7 +5749,7 @@ function tick(now: number): void {
       }
       // [/feat-blueprints]
       if (draftPlanGhostInput || draftPlanGhost3d) {
-        if (!draftPlanGhost3d) draftPlanGhost3d = new BlueprintGhost3D(r3.scene);
+        if (!draftPlanGhost3d) draftPlanGhost3d = new BlueprintGhost3D(r3.scene, -4);
         draftPlanGhost3d.set(draftPlanGhostInput, state.tiles, getTerrainMeshCache());
         draftPlanGhost3d.group.visible = draftPlanGhost3d.active;
         draftPlanGhost3d.update(frozenTimeSec ?? now / 1000);
@@ -5948,7 +6019,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
         coasterDesigner.open(x !== undefined && y !== undefined ? { x, y } : null),
       applyCustomCoaster: (x: number, y: number, design: Partial<CustomCoasterDesign>) =>
         state.applyCustomCoasterDesign(x, y, design),
-      followAtScreen: (sx: number, sy: number) => tryFollowSimUnitAt(sx, sy) || tryFollowDynamicAt(sx, sy),
+      followAtScreen: (sx: number, sy: number) => tryFollowDynamicAt(sx, sy) || tryFollowSimUnitAt(sx, sy),
       followState: () => (followCam.procedural ? { ...followCam.procedural } : followCam.target ? { ...followCam.target } : null),
       startTelegraphedDisaster: (kind: TelegraphedDisasterKind) => state.startTelegraphedDisaster(kind),
       draftPlanState: () => ({ ...state.draftPlan, itemsCount: state.draftPlan.items.length }),

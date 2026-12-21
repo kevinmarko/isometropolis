@@ -317,9 +317,10 @@ export function getActiveDisasterModifiers(
       out.healthDelta = 1;
       break;
     case 'district_heating_boost':
-      out.powerDemandMult = 1.05;
+      out.powerDemandMult = 1.0;
       out.trafficLoadBonus = 10;
-      out.healthDelta = 3;
+      out.blockSubstationCascade = true;
+      out.healthDelta = 4;
       break;
     case 'keep_commerce_moving':
       out.powerDemandMult = 1.15;
@@ -412,6 +413,9 @@ export function chooseDisasterResponse(
   ctx: WorldContext,
   choice: DisasterResponseChoice
 ): { ok: boolean; message: string } {
+  if (!isCrisisEnabled(ctx, 'disasters')) {
+    return { ok: false, message: 'Disasters are disabled in Crisis Settings.' };
+  }
   const d = ctx.activeDisaster;
   if (!d) return { ok: false, message: 'No incoming disaster forecast is active.' };
   if (d.stage !== 'warning') {

@@ -342,6 +342,8 @@ interface HistoryEntry {
   label: string;
   patch?: EditPatch;
   snapshot?: WorldSnapshot;
+  draftBefore?: DraftPlan;
+  draftAfter?: DraftPlan;
 }
 import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
 import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
@@ -444,6 +446,7 @@ import {
   isReservedDeposit,
 } from './mineSites.ts';
 import { FISH_TILE_FULL } from './fishing.ts';
+import { countNonWildlifeUnits } from './hunting.ts';
 import { stepFishAndGameTick } from './foodSources.ts';
 import { hasRefinedFuelSupply } from './businessEcosystem.ts';
 import {
@@ -456,6 +459,7 @@ import {
   cloneRegionalMegaproject,
   contributeToRegionalMegaproject as fundRegionalMegaproject,
   launchRegionalMegaproject as startRegionalMegaproject,
+  pruneInvalidJointPacts,
   sanitizeCompletedMegaprojects,
   sanitizeRegionalMegaproject,
   toggleJointMegaprojectPact as switchJointMegaprojectPact,
@@ -1495,7 +1499,7 @@ export class WorldState implements WorldContext {
       (u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')
     ).length;
     const toSpawn = Math.max(0, bonuses.paradeFloatCount - existingFloats);
-    for (let i = 0; i < toSpawn && this.units.length < 260; i++) {
+    for (let i = 0; i < toSpawn && countNonWildlifeUnits(this) < 260; i++) {
       const spot =
         roadCandidates[Math.floor((i * roadCandidates.length) / Math.max(1, toSpawn))] ??
         (chosen.capital ? this.tiles[chosen.capital.y]?.[chosen.capital.x] : undefined);
@@ -2367,6 +2371,9 @@ export class WorldState implements WorldContext {
             : 'signed neutrality with';
     this.addChronicle(`${a.name} ${label} ${b.name}.`, relation === 'war' ? 'warn' : 'good');
     if (relation === 'war') {
+      if (this.activeRegionalMegaproject) {
+        pruneInvalidJointPacts(this, this.activeRegionalMegaproject);
+      }
       this.transitLines = this.transitLines.filter((l) => {
         const fromOwner = this.tiles[l.from.y]?.[l.from.x]?.ownerCivId ?? l.civId;
         const toOwner = this.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId;
@@ -4790,6 +4797,14 @@ export class WorldState implements WorldContext {
     this.pushEditHistory(label, cap);
     return { result, kept: true };
   }
+
+  /** Attaches draft-plan before/after snapshots to the most recent undo entry (used by `commitDraftPlan`). */
+  public attachLastUndoDraftPlan(before: DraftPlan, after: DraftPlan): void {
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (!top) return;
+    top.draftBefore = cloneDraftPlan(before);
+    top.draftAfter = cloneDraftPlan(after);
+  }
   // [/feat-blueprints]
 
   /** Write one side of an edit diff and bring the derived city state, render caches and trade routes up to date. */
@@ -4875,6 +4890,7 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'before');
+      if (entry.draftBefore) this.draftPlan = cloneDraftPlan(entry.draftBefore);
       this.redoStack.push(entry);
     } else if (entry.snapshot) {
       this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -4890,6 +4906,7 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'after');
+      if (entry.draftAfter) this.draftPlan = cloneDraftPlan(entry.draftAfter);
       this.undoStack.push(entry);
     } else if (entry.snapshot) {
       this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -6484,6 +6501,7 @@ export class WorldState implements WorldContext {
       const n = plan.build.length;
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: cost.wood,
@@ -6491,7 +6509,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? n : 0,
+        validTiles: okValid ? n : 0,
         label: n === 0 ? 'Nothing to build' : afford ? `${n} Elevated Rail` : `Can't afford ${n} Elevated Rail`,
       };
     }
@@ -6580,6 +6598,7 @@ export class WorldState implements WorldContext {
       const n = plan.build.length;
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: cost.wood,
@@ -6587,7 +6606,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? n : 0,
+        validTiles: okValid ? n : 0,
         label: n === 0 ? 'Nothing to build' : afford ? `${n} Bullet Rail` : `Can't afford ${n} Bullet Rail`,
       };
     }
@@ -6603,6 +6622,7 @@ export class WorldState implements WorldContext {
       if (!plan.valid) return emptyDetails(plan.reason ?? 'Invalid aerial line');
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: cost.wood,
@@ -6610,7 +6630,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: (plan.placeStartStation ? 2 : 0) + (plan.placeEndStation ? 2 : 0),
-        validTiles: afford ? plan.spanTiles : 0,
+        validTiles: okValid ? plan.spanTiles : 0,
         label: afford
           ? `${kind === 'funicular' ? 'Funicular' : kind === 'cable_car' ? 'Cable Car' : 'Gondola'} (${plan.spanTiles} tiles)`
           : `Can't afford (${cost.wood}🪵 ${cost.stone}🪨 ${cost.gold}🪙)`,
@@ -6625,6 +6645,7 @@ export class WorldState implements WorldContext {
       if (!plan.valid) return emptyDetails(plan.reason ?? 'Invalid tunnel bore');
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       const len = plan.interior.length + 2;
       const kindLabel = plan.boreKind === 'underwater' ? 'Underwater' : 'Mountain';
       return {
@@ -6634,7 +6655,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? len : 0,
+        validTiles: okValid ? len : 0,
         label: afford
           ? `${kindLabel} ${kind === 'rail' ? 'Rail' : 'Road'} Tunnel (${len})`
           : `Can't afford tunnel`,
@@ -6648,6 +6669,7 @@ export class WorldState implements WorldContext {
       if (!plan.valid) return emptyDetails(plan.reason ?? 'Blocked');
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: cost.wood,
@@ -6655,7 +6677,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? plan.tiles.length : 0,
+        validTiles: okValid ? plan.tiles.length : 0,
         label: afford ? `${plan.tiles.length} Sunken Hwy` : `Can't afford Sunken Hwy`,
       };
     }
@@ -6678,6 +6700,7 @@ export class WorldState implements WorldContext {
       const sCost = this.infiniteMana ? 0 : capCount * capDef.stoneCost + excCount * sunkenDef.stoneCost;
       const gCost = this.infiniteMana ? 0 : capCount * capDef.goldCost + excCount * sunkenDef.goldCost;
       const afford = chosen.wood >= wCost && chosen.stone >= sCost && chosen.gold >= gCost;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: wCost,
@@ -6685,7 +6708,7 @@ export class WorldState implements WorldContext {
         goldCost: gCost,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? capCount : 0,
+        validTiles: okValid ? capCount : 0,
         label:
           capCount === 0
             ? 'Snap onto Sunken or Surface Highway'
@@ -6706,6 +6729,7 @@ export class WorldState implements WorldContext {
       const wCost = this.infiniteMana ? 0 : validCount * def.woodCost;
       const gCost = this.infiniteMana ? 0 : validCount * def.goldCost;
       const afford = chosen.wood >= wCost && chosen.gold >= gCost;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: wCost,
@@ -6713,7 +6737,7 @@ export class WorldState implements WorldContext {
         goldCost: gCost,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? validCount : 0,
+        validTiles: okValid ? validCount : 0,
         label: validCount === 0 ? 'Paint over Streets, Bridges or Canals' : `${validCount} Bike Lane`,
       };
     }
@@ -12647,7 +12671,7 @@ export class WorldState implements WorldContext {
           boostedByCiv: { ...snap.activeRegionalBid.boostedByCiv },
         }
       : null;
-    this.activeDisaster = sanitizeTelegraphedDisaster(snap.activeDisaster);
+    this.activeDisaster = isCrisisEnabled(this, 'disasters') ? sanitizeTelegraphedDisaster(snap.activeDisaster) : null;
     this.lastDisasterEndTick =
       typeof snap.lastDisasterEndTick === 'number' && Number.isFinite(snap.lastDisasterEndTick)
         ? Math.max(0, Math.round(snap.lastDisasterEndTick))

@@ -441,13 +441,17 @@ export function evaluateBusinessEcosystem(
     const t = civTiles[i];
     if (t.structure === 'none' || t.buildProgress < 80 || !isMultiTilePrimary(t)) continue;
     const st = t.structure;
+    const requiresFullBuild =
+      st === 'coal_mine' || st === 'oil_derrick' || st === 'refinery' || st === 'hunting_lodge';
+    if (requiresFullBuild && t.buildProgress < 100) continue;
     const vac = isVacant(t);
 
     if (!vac) {
       if ((st === 'cargo_seaport' || st === 'cargo_quay') && !t.blockaded) {
         activePorts.push(t);
       }
-      const em = getBusinessTileCommodities(t);
+      // Refineries only emit `refined_fuel` after matching an upstream `crude_oil` source in Stage 2.
+      const em = st === 'refinery' ? [] : getBusinessTileCommodities(t);
       if (st === 'dock' && !t.blockaded && ((civ.fishingRate ?? 0) > 0 || dockHasFishNearby(tiles, t))) {
         em.push('fresh_seafood_game');
       }
@@ -538,12 +542,16 @@ export function evaluateBusinessEcosystem(
   const hasSupplyBlockage = (civ.supplyChainReport?.stockoutBuildingCount ?? 0) > commercials.length * 0.5;
   const maxFreightDist = hasLogisticsHub ? 36 : 24;
 
-  // Evaluate Stage 2 B2B upstream input matching
+  // Evaluate Stage 2 B2B upstream input matching (run refineries first so downstream freight/industry sees refined_fuel)
+  const orderedProcessors = [
+    ...processors.filter((p) => p.structure === 'refinery'),
+    ...processors.filter((p) => p.structure !== 'refinery'),
+  ];
   const commodityBuyerCounts = new Map<CommodityKind, number>();
   const commodityLinkedBuyers = new Map<CommodityKind, number>();
   let b2bMatchedProcessors = 0;
-  for (let i = 0; i < processors.length; i++) {
-    const p = processors[i];
+  for (let i = 0; i < orderedProcessors.length; i++) {
+    const p = orderedProcessors[i];
     const needed = UPSTREAM_INPUT_NEEDED[p.structure] ?? [];
     const connected = tileHasDeliveryAccess(tiles, p);
     const matchedKinds: string[] = [];
@@ -567,6 +575,15 @@ export function evaluateBusinessEcosystem(
           commodityLinkedBuyers.set(rawKind, (commodityLinkedBuyers.get(rawKind) ?? 0) + 1);
         }
       }
+    }
+    if (p.structure === 'refinery' && matchedKinds.length > 0 && !isVacant(p)) {
+      commoditySupplierCounts.set('refined_fuel', (commoditySupplierCounts.get('refined_fuel') ?? 0) + 1);
+      let refArr = commoditySuppliersList.get('refined_fuel');
+      if (!refArr) {
+        refArr = [];
+        commoditySuppliersList.set('refined_fuel', refArr);
+      }
+      refArr.push(p);
     }
     const produced = getBusinessTileCommodities(p).map((c) => COMMODITY_META[c].shortLabel);
     const waterBrewBonus = p.structure === 'brewery' && p.watered ? 0.08 : 0;

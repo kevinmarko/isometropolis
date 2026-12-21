@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
+import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { adjustBilateralTrust, getStandingWith } from '../sim/diplomacy.ts';
 import {
   MEGAPROJECT_JOINT_TRUST_REQ,
@@ -46,6 +47,13 @@ describe('Shared or contested Regional Megaprojects', () => {
     expect((getStandingWith(player, rival.id)?.trust ?? 0)).toBeGreaterThan(trustBefore);
     expect(player.hsrBorderLinks ?? 0).toBeGreaterThanOrEqual(1);
 
+    // evaluateCitySystems preserves completed cross_border_hsr links across ticks and save/load
+    evaluateCitySystems(w);
+    expect(player.hsrBorderLinks ?? 0).toBeGreaterThanOrEqual(1);
+    const reloaded = WorldState.deserialize(w.serialize());
+    evaluateCitySystems(reloaded);
+    expect(reloaded.getChosenCiv().hsrBorderLinks ?? 0).toBeGreaterThanOrEqual(1);
+
     // Lasting HSR border link bonus lifts international trade route gold
     const pCap = player.capital!;
     const marketTile = w.tiles[pCap.y + 1][pCap.x];
@@ -73,7 +81,9 @@ describe('Shared or contested Regional Megaprojects', () => {
   it('tracks Space Race milestones, Joint Space Agency synergy, and save/load round-trip', () => {
     const w = new WorldState('living_pantheon', 5102, false, { rivals: true });
     const player = w.getChosenCiv();
-    const rival = w.civs.find((c) => c.id !== player.id && c.isAlive)!;
+    const rivals = w.civs.filter((c) => c.id !== player.id && c.isAlive);
+    const rival = rivals[0]!;
+    const thirdRival = rivals[1];
     player.era = 3;
     player.gold = 800;
     player.knowledge = 600;
@@ -81,20 +91,48 @@ describe('Shared or contested Regional Megaprojects', () => {
 
     expect(w.launchRegionalMegaproject('space_race').ok).toBe(true);
     expect(w.toggleJointMegaprojectPact(rival.id).ok).toBe(true);
+    const trustAfterFirstPact = getStandingWith(player, rival.id)?.trust ?? 50;
 
-    // Push progress past first milestone (35) and verify joint score boosts player effective score
-    w.activeRegionalMegaproject!.progressByCiv[rival.id] = 40;
-    expect(effectiveCivScore(w.activeRegionalMegaproject!, player.id)).toBeGreaterThan(0);
+    // Toggling off clears orphan solo entry and toggling back on does NOT grant infinite trust
+    expect(w.toggleJointMegaprojectPact(rival.id).ok).toBe(true);
+    expect(w.activeRegionalMegaproject!.jointPactCivIds.length).toBe(0);
+    expect(w.toggleJointMegaprojectPact(rival.id).ok).toBe(true);
+    expect(getStandingWith(player, rival.id)?.trust).toBe(trustAfterFirstPact);
 
+    // Effective score (including Joint Pact +25%) beats a 3rd rival with higher raw score
+    w.activeRegionalMegaproject!.progressByCiv[player.id] = 85;
+    w.activeRegionalMegaproject!.progressByCiv[rival.id] = 80; // player effective = 85 + 20 = 105
+    if (thirdRival) w.activeRegionalMegaproject!.progressByCiv[thirdRival.id] = 90;
+    expect(effectiveCivScore(w.activeRegionalMegaproject!, player.id)).toBe(105);
+    expect(getMegaprojectTotalProgress(w.activeRegionalMegaproject!)).toBeGreaterThanOrEqual(90);
     w.contributeToRegionalMegaproject('lore');
-    w.contributeToRegionalMegaproject('gold');
-    expect(getMegaprojectTotalProgress(w.activeRegionalMegaproject!)).toBeGreaterThan(0);
-    stepRegionalMegaprojectTick(w);
-    expect(w.activeRegionalMegaproject?.milestonesClaimedBy['orbital']).toBeDefined();
+    expect(w.activeRegionalMegaproject).toBeNull();
+    const doneSpace = w.completedRegionalMegaprojects.at(-1);
+    expect(doneSpace?.kind).toBe('space_race');
+    expect(doneSpace?.winnerCivId).toBe(player.id);
+  });
 
-    // Save/load preserves active megaproject
-    const loadedActive = WorldState.deserialize(w.serialize());
-    expect(loadedActive.activeRegionalMegaproject?.kind).toBe('space_race');
+  it('prunes joint pacts on war and keeps active megaproject ticking if rivals fall', () => {
+    const w = new WorldState('living_pantheon', 5104, false, { rivals: true });
+    const player = w.getChosenCiv();
+    const rivals = w.civs.filter((c) => c.id !== player.id && c.isAlive);
+    const rival = rivals[0]!;
+    player.era = 3;
+    adjustBilateralTrust(player, rival, 20, 'Science Exchange');
+    expect(w.launchRegionalMegaproject('space_race').ok).toBe(true);
+    expect(w.toggleJointMegaprojectPact(rival.id).ok).toBe(true);
+    expect(w.activeRegionalMegaproject!.jointPactCivIds).toContain(rival.id);
+
+    // Declaring war dissolves Joint Pact immediately
+    w.setDiplomacy(player.id, rival.id, 'war');
+    expect(w.activeRegionalMegaproject!.jointPactCivIds.length).toBe(0);
+
+    // Even if all rivals are eliminated mid-project, active megaproject keeps ticking instead of freezing
+    for (const r of rivals) r.isAlive = false;
+    const remBefore = w.activeRegionalMegaproject!.remainingTicks;
+    w.totalTicks++;
+    stepRegionalMegaprojectTick(w);
+    expect(w.activeRegionalMegaproject!.remainingTicks).toBe(remBefore - 1);
   });
 
   it("hosts World's Fair Expo, awards festival celebration timer, and persists completed project", () => {

@@ -5,6 +5,7 @@ import { chooseAiBuild, createEmptyCounts } from '../sim/civAi.ts';
 import { getLatestCitySystemsReport } from '../sim/citySystems.ts';
 import { initScenarioOnWorld, isNoFossilAutoBuildActive } from '../sim/scenarios.ts';
 import { pickAiPowerSource } from '../sim/utilities/power.ts';
+import { aiWasteBuildWanted } from '../sim/utilities/waste.ts';
 import type { StructureType } from '../types.ts';
 
 describe('Decoupled late-game wildlife cap & clean-tech Auto-Build', () => {
@@ -118,5 +119,30 @@ describe('Decoupled late-game wildlife cap & clean-tech Auto-Build', () => {
     const chosen2 = w2.getChosenCiv();
     chosen2.autoBuild = true;
     expect(isNoFossilAutoBuildActive(w2, chosen2, w2.chosenCivId)).toBe(true);
+
+    // No-fossil guard blocks plasma_gasifier in waste selection even in Age III with clean_air + deficit
+    chosen.era = 3;
+    chosen.ordinances = { ...(chosen.ordinances ?? {}), clean_air: true };
+    chosen.wasteDemandPerTick = 500;
+    chosen.utilityLedger = {
+      ...(chosen.utilityLedger ?? ({} as NonNullable<typeof chosen.utilityLedger>)),
+      waste: {
+        sources: [{ structure: 'landfill', count: 1, capacityPerTick: 100 }],
+        landfills: [{ x: 10, y: 10, fillPct: 40 }],
+        generatedPerTick: 500,
+        disposalCapPerTick: 100,
+        backlog: 90,
+      } as unknown as NonNullable<typeof chosen.utilityLedger>['waste'],
+    };
+    expect(aiWasteBuildWanted(chosen, () => 0, true)).not.toBe('plasma_gasifier');
+
+    // In-flight renewable plant prevents spamming duplicate solar_farms while first is building
+    const pickedInFlight = chooseAiBuild(w, chosen, stat, sys, 300, {
+      computer: false,
+      tick: w.totalTicks + 1,
+      pending: { solar_farm: 1 },
+    });
+    expect(pickedInFlight).not.toBe('solar_farm');
+    expect(pickedInFlight).not.toBe('battery_park');
   });
 });

@@ -97,6 +97,7 @@ export function cloneRegionalMegaproject(
     progressByCiv: { ...mp.progressByCiv },
     contributionsByCiv: { ...mp.contributionsByCiv },
     jointPactCivIds: [...mp.jointPactCivIds],
+    pactTrustAwardedPairs: mp.pactTrustAwardedPairs ? [...mp.pactTrustAwardedPairs] : undefined,
     milestonesClaimedBy: { ...mp.milestonesClaimedBy },
   };
 }
@@ -140,6 +141,9 @@ export function sanitizeRegionalMegaproject(raw: unknown): RegionalMegaproject |
     jointPactCivIds: Array.isArray(r.jointPactCivIds)
       ? r.jointPactCivIds.filter((n): n is number => typeof n === 'number' && Number.isInteger(n))
       : [],
+    pactTrustAwardedPairs: Array.isArray(r.pactTrustAwardedPairs)
+      ? r.pactTrustAwardedPairs.filter((s): s is string => typeof s === 'string')
+      : [],
     milestonesClaimedBy: milestones,
     leaderCivId: typeof r.leaderCivId === 'number' && Number.isFinite(r.leaderCivId) ? r.leaderCivId : null,
   };
@@ -174,20 +178,51 @@ export function getMegaprojectTotalProgress(mp: RegionalMegaproject): number {
     return Math.round(sum * 10) / 10;
   }
   if (mp.leaderCivId !== null) {
-    return Math.round((mp.progressByCiv[mp.leaderCivId] ?? 0) * 10) / 10;
+    return Math.round(effectiveCivScore(mp, mp.leaderCivId) * 10) / 10;
   }
   let best = 0;
-  for (const v of Object.values(mp.progressByCiv)) best = Math.max(best, v);
+  for (const cidStr of Object.keys(mp.progressByCiv)) {
+    best = Math.max(best, effectiveCivScore(mp, Number(cidStr)));
+  }
   return Math.round(best * 10) / 10;
 }
 
-function recomputeLeader(mp: RegionalMegaproject): void {
+/** Removes dead or warring civilizations from active joint pacts so war dissolves shared boosts cleanly. */
+export function pruneInvalidJointPacts(ctx: WorldContext, mp: RegionalMegaproject): void {
+  if (!mp.jointPactCivIds || mp.jointPactCivIds.length === 0) return;
+  const kept: number[] = [];
+  for (const cid of mp.jointPactCivIds) {
+    const c = ctx.getCiv(cid);
+    if (!c || !c.isAlive || kept.includes(cid)) continue;
+    kept.push(cid);
+  }
+  // If any remaining pair is at war, drop non-chosen war partners (or the later entry if neither is chosen)
+  const filtered: number[] = [];
+  for (const cid of kept) {
+    const c = ctx.getCiv(cid)!;
+    const atWarWithChosen =
+      cid !== ctx.chosenCivId &&
+      kept.includes(ctx.chosenCivId) &&
+      (c.relations[ctx.chosenCivId] === 'war' || ctx.getCiv(ctx.chosenCivId)?.relations[cid] === 'war');
+    if (atWarWithChosen) continue;
+    const conflicts = filtered.some(
+      (prevId) => c.relations[prevId] === 'war' || ctx.getCiv(prevId)?.relations[cid] === 'war'
+    );
+    if (!conflicts) filtered.push(cid);
+  }
+  mp.jointPactCivIds = filtered.length >= 2 ? filtered : [];
+}
+
+function recomputeLeader(ctx: WorldContext, mp: RegionalMegaproject): void {
   let leaderId: number | null = null;
   let best = -1;
-  for (const [cidStr, val] of Object.entries(mp.progressByCiv)) {
+  for (const cidStr of Object.keys(mp.progressByCiv)) {
     const cid = Number(cidStr);
-    if (val > best) {
-      best = val;
+    const civ = ctx.getCiv(cid);
+    if (!civ || !civ.isAlive) continue;
+    const score = effectiveCivScore(mp, cid);
+    if (score > best) {
+      best = score;
       leaderId = cid;
     }
   }
@@ -300,7 +335,7 @@ function finalizeRegionalMegaproject(
       );
     }
   } else {
-    recomputeLeader(mp);
+    recomputeLeader(ctx, mp);
     const winner = mp.leaderCivId !== null ? ctx.getCiv(mp.leaderCivId) : undefined;
     if (winner && winner.isAlive) {
       const winnerPact = mp.jointPactCivIds.includes(winner.id)
@@ -374,7 +409,7 @@ export function launchRegionalMegaproject(
   if (!initiator || !initiator.isAlive) {
     return { ok: false, message: 'Initiating civilization is inactive.' };
   }
-  if (initiator.era < def.minEra) {
+  if (initiator.era < def.minEra && !ctx.infiniteMana) {
     return { ok: false, message: `${def.title} requires Age ${def.minEra === 3 ? 'III' : 'II'} or later.` };
   }
 
@@ -460,7 +495,7 @@ export function contributeToRegionalMegaproject(
 
   mp.progressByCiv[civ.id] = Number(((mp.progressByCiv[civ.id] ?? 0) + gain).toFixed(1));
   mp.contributionsByCiv[civ.id] = (mp.contributionsByCiv[civ.id] ?? 0) + 1;
-  recomputeLeader(mp);
+  recomputeLeader(ctx, mp);
 
   if (mp.kind === 'space_race') {
     checkSpaceRaceMilestones(ctx, mp, civ);
@@ -504,7 +539,11 @@ export function toggleJointMegaprojectPact(
     return { ok: false, message: `Cannot form a joint megaproject pact while at war with ${b.name}.` };
   }
   const standing = getStandingWith(a, b.id);
-  if (standing.trust < MEGAPROJECT_JOINT_TRUST_REQ && a.relations[b.id] !== 'alliance') {
+  if (
+    standing.trust < MEGAPROJECT_JOINT_TRUST_REQ &&
+    a.relations[b.id] !== 'alliance' &&
+    !ctx.infiniteMana
+  ) {
     return {
       ok: false,
       message: `Need at least ${MEGAPROJECT_JOINT_TRUST_REQ} diplomatic trust (or an Alliance) with ${b.name}.`,
@@ -513,12 +552,20 @@ export function toggleJointMegaprojectPact(
 
   const already = mp.jointPactCivIds.includes(a.id) && mp.jointPactCivIds.includes(b.id);
   if (already) {
-    mp.jointPactCivIds = mp.jointPactCivIds.filter((id) => id !== b.id);
+    const remaining = mp.jointPactCivIds.filter((id) => id !== b.id);
+    mp.jointPactCivIds = remaining.length >= 2 ? remaining : [];
+    recomputeLeader(ctx, mp);
     return { ok: true, message: `Ended joint megaproject pact with ${b.name}.` };
   }
   if (!mp.jointPactCivIds.includes(a.id)) mp.jointPactCivIds.push(a.id);
   if (!mp.jointPactCivIds.includes(b.id)) mp.jointPactCivIds.push(b.id);
-  adjustBilateralTrust(a, b, 6, `Joint ${mp.title} Pact`);
+  const pairKey = `${Math.min(a.id, b.id)}:${Math.max(a.id, b.id)}`;
+  if (!mp.pactTrustAwardedPairs) mp.pactTrustAwardedPairs = [];
+  if (!mp.pactTrustAwardedPairs.includes(pairKey)) {
+    mp.pactTrustAwardedPairs.push(pairKey);
+    adjustBilateralTrust(a, b, 6, `Joint ${mp.title} Pact`);
+  }
+  recomputeLeader(ctx, mp);
   ctx.addChronicle(
     `🤝 ${a.name} & ${b.name} signed a Joint Pact for "${mp.title}" (+25% shared progress & mutual rewards)!`,
     'good',
@@ -535,10 +582,10 @@ export function stepRegionalMegaprojectTick(
   systemsByCiv?: Map<number, CitySystemsReport>
 ): void {
   const aliveCivs = ctx.civs.filter((c) => c.isAlive);
-  if (aliveCivs.length < 2) return;
 
   const mp = ctx.activeRegionalMegaproject;
   if (mp) {
+    pruneInvalidJointPacts(ctx, mp);
     for (const civ of aliveCivs) {
       const passive = passiveProgressForCiv(ctx, civ, mp.kind, systemsByCiv?.get(civ.id));
       mp.progressByCiv[civ.id] = Number(((mp.progressByCiv[civ.id] ?? 0) + passive).toFixed(1));
@@ -568,7 +615,7 @@ export function stepRegionalMegaprojectTick(
       }
     }
 
-    recomputeLeader(mp);
+    recomputeLeader(ctx, mp);
     mp.remainingTicks = Math.max(0, mp.remainingTicks - 1);
 
     const coopDone = mp.mode === 'cooperative' && getMegaprojectTotalProgress(mp) >= mp.targetProgress;
@@ -581,6 +628,8 @@ export function stepRegionalMegaprojectTick(
     }
     return;
   }
+
+  if (aliveCivs.length < 2) return;
 
   // Periodically open an international megaproject in Age II+ when idle
   const maxEra = aliveCivs.reduce((m, c) => Math.max(m, c.era), 1);

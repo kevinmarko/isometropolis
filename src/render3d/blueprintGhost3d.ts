@@ -179,10 +179,10 @@ export class BlueprintGhost3D {
   private current: GhostInput | null = null;
   private hasTiles = false;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, renderOrderOffset = 0) {
     this.group.name = 'blueprint-ghost-3d';
     this.group.visible = false;
-    this.passes = [makePass(true, 40), makePass(false, 42)];
+    this.passes = [makePass(true, 40 + renderOrderOffset), makePass(false, 42 + renderOrderOffset)];
     for (const p of this.passes) this.group.add(p.fill, p.line);
     scene.add(this.group);
   }

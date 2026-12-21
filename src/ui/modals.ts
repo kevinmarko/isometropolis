@@ -1591,9 +1591,12 @@ export class ModalsController {
     this.dilemmaDialog.showModal();
   }
 
-  public openPantheon(): void {
+  public openPantheon(focusSectionId?: string): void {
     this.renderPantheon();
     if (!this.pantheonDialog.open) this.pantheonDialog.showModal();
+    if (focusSectionId) {
+      document.getElementById(focusSectionId)?.scrollIntoView({ block: 'start' });
+    }
   }
 
   /** Close City Hall and arm the District+ brush so the player can paint the active district on the map. */
@@ -2755,10 +2758,12 @@ export class ModalsController {
               : dis.stage === 'impact'
                 ? `🚨 Active Impact (${dis.ticksRemainingInStage}t left)`
                 : `🛠️ Recovery (${dis.ticksRemainingInStage}t left)`;
+          const priorCost = dis.responseCostGold ?? 0;
           const choiceBtns = dDef.choices
             .map((ch) => {
               const selected = dis.chosenResponse === ch.id;
-              const disabled = dis.stage !== 'warning' || (ch.costGold > chosen.gold && !state.infiniteMana && !selected);
+              const netCost = Math.max(0, ch.costGold - priorCost);
+              const disabled = dis.stage !== 'warning' || (netCost > chosen.gold && !state.infiniteMana && !selected);
               return `<button type="button" class="${selected ? 'primary-btn' : 'mini-btn'}" data-disaster-choice="${ch.id}" ${disabled ? 'disabled' : ''} title="${esc(ch.proSummary)} | ${esc(ch.conSummary)}">${esc(ch.label)}${ch.costGold > 0 ? ` (${ch.costGold}🪙)` : ' (Free)'}</button>`;
             })
             .join('');
@@ -3644,15 +3649,20 @@ export class ModalsController {
                     </div>`
                   : '';
                 const pactBtnsHtml =
-                  livingRivals.length > 0
+                  activeMp.mode === 'contested' && livingRivals.length > 0
                     ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center;">
-                        <span class="insp-k">Joint Pact (${MEGAPROJECT_JOINT_TRUST_REQ}+♥):</span>
+                        <span class="insp-k">Joint Pact (${MEGAPROJECT_JOINT_TRUST_REQ}+♥ or Alliance):</span>
                         ${livingRivals
                           .map((r) => {
                             const hasPact = pactSet.has(r.id);
                             const st = getStandingWith(chosen, r.id);
-                            const okTrust = (st?.trust ?? 50) >= MEGAPROJECT_JOINT_TRUST_REQ || state.infiniteMana;
-                            return `<button type="button" class="${hasPact ? 'primary-btn' : 'mini-btn'}" data-mp-pact="${r.id}" ${!hasPact && !okTrust ? 'disabled' : ''}>🤝 ${esc(r.name)}${hasPact ? ' (Joined)' : ''}</button>`;
+                            const rel = chosen.relations[r.id] ?? 'neutral';
+                            const okTrust =
+                              rel !== 'war' &&
+                              ((st?.trust ?? 50) >= MEGAPROJECT_JOINT_TRUST_REQ ||
+                                rel === 'alliance' ||
+                                state.infiniteMana);
+                            return `<button type="button" class="${hasPact ? 'primary-btn' : 'mini-btn'}" data-mp-pact="${r.id}" ${!hasPact && !okTrust ? 'disabled' : ''}>🤝 ${esc(r.name)}${hasPact ? ' (Joined)' : rel === 'war' ? ' (War)' : ''}</button>`;
                           })
                           .join('')}
                       </div>`
@@ -3669,6 +3679,11 @@ export class ModalsController {
                     </div>`;
                   })
                   .join('');
+                const canFundGold = state.infiniteMana || chosen.gold >= MEGAPROJECT_CONTRIB_GOLD_COST;
+                const canFundMat =
+                  state.infiniteMana ||
+                  (chosen.wood >= MEGAPROJECT_CONTRIB_WOOD_COST && chosen.stone >= MEGAPROJECT_CONTRIB_STONE_COST);
+                const canFundLore = state.infiniteMana || chosen.knowledge >= MEGAPROJECT_CONTRIB_LORE_COST;
                 return `<div class="regional-card" style="margin-top:6px;border-color:#38bdf8;">
                   <div class="advisor-top">
                     <strong>${mpDef.icon} ${esc(activeMp.title)} · ${activeMp.mode === 'cooperative' ? 'Cooperative Build' : 'International Race'}</strong>
@@ -3679,9 +3694,9 @@ export class ModalsController {
                   ${activeMp.mode === 'cooperative' ? `<div class="insp-k" style="margin-top:4px;">Joint Combined Total: <strong>${Math.min(activeMp.targetProgress, Math.round(totalProg))}/${activeMp.targetProgress}</strong></div>` : ''}
                   ${milestonesHtml}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
-                    <button type="button" class="primary-btn" data-mp-contrib="gold">🪙 Fund Engineering (${MEGAPROJECT_CONTRIB_GOLD_COST}🪙 · +18 prog)</button>
-                    <button type="button" class="secondary-btn" data-mp-contrib="materials">🧱 Ship Materials (${MEGAPROJECT_CONTRIB_WOOD_COST}🪵/${MEGAPROJECT_CONTRIB_STONE_COST}🪨 · +22 prog)</button>
-                    <button type="button" class="secondary-btn" data-mp-contrib="lore">🔬 Commit Research (${MEGAPROJECT_CONTRIB_LORE_COST}📚 · +20 prog)</button>
+                    <button type="button" class="primary-btn" data-mp-contrib="gold" ${canFundGold ? '' : 'disabled'}>🪙 Fund Engineering (${MEGAPROJECT_CONTRIB_GOLD_COST}🪙 · +18 prog)</button>
+                    <button type="button" class="secondary-btn" data-mp-contrib="materials" ${canFundMat ? '' : 'disabled'}>🧱 Ship Materials (${MEGAPROJECT_CONTRIB_WOOD_COST}🪵/${MEGAPROJECT_CONTRIB_STONE_COST}🪨 · +22 prog)</button>
+                    <button type="button" class="secondary-btn" data-mp-contrib="lore" ${canFundLore ? '' : 'disabled'}>🔬 Commit Research (${MEGAPROJECT_CONTRIB_LORE_COST}📚 · +20 prog)</button>
                   </div>
                   ${pactBtnsHtml}
                 </div>`;
@@ -3690,6 +3705,7 @@ export class ModalsController {
                 ${REGIONAL_MEGAPROJECT_ORDER.map((kind) => {
                   const def = REGIONAL_MEGAPROJECT_DEFS[kind];
                   const eraOk = chosen.era >= def.minEra || state.infiniteMana;
+                  const canLaunch = eraOk && livingRivals.length > 0;
                   const rewardHint =
                     kind === 'worlds_fair_expo'
                       ? 'Reward: +140🪙, +55📚, +25⚡, +8t Street Festival & +16% Expo Charter'
@@ -3700,8 +3716,8 @@ export class ModalsController {
                     <strong>${def.icon} ${esc(def.title)}</strong>
                     <div class="insp-k">${esc(def.summary)}</div>
                     <div class="insp-k" style="margin-top:3px;color:#93c5fd;">${esc(rewardHint)}</div>
-                    <div class="insp-k" style="margin-top:4px;">Mode: <strong>${def.mode === 'cooperative' ? 'Cooperative' : 'Contested'}</strong> · Min Era: Age ${def.minEra} · ${def.totalTicks}t</div>
-                    <button type="button" class="primary-btn" style="margin-top:6px;" data-mp-launch="${kind}" ${eraOk ? '' : 'disabled'}>Launch Initiative</button>
+                    <div class="insp-k" style="margin-top:4px;">Mode: <strong>${def.mode === 'cooperative' ? 'Cooperative' : 'Contested'}</strong> · Min Era: Age ${def.minEra} · ${def.totalTicks}t${livingRivals.length === 0 ? ' · Requires ≥1 living rival' : ''}</div>
+                    <button type="button" class="primary-btn" style="margin-top:6px;" data-mp-launch="${kind}" ${canLaunch ? '' : 'disabled'}>Launch Initiative</button>
                   </div>`;
                 }).join('')}
               </div>`

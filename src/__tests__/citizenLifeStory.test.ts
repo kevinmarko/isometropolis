@@ -125,6 +125,18 @@ describe('Citizen Follow & Life Story inspector', () => {
       ageSec: 5,
     });
     expect(pedStory.name.length).toBeGreaterThan(3);
+    expect(pedStory.name).not.toContain('undefined');
+    for (let s = -20; s < 120; s++) {
+      const n = buildProceduralCitizenLifeStory(w, {
+        kind: 'sedan',
+        x: walkTile.x + 0.5,
+        z: walkTile.y + 0.5,
+        speed: 2,
+        ageSec: 1,
+        storySeed: s,
+      }).name;
+      expect(n).not.toContain('undefined');
+    }
     expect(pedStory.routeSummary).toContain('Walking');
 
     // Citizens react to active telegraphed disasters and refined fuel boosts
@@ -173,5 +185,72 @@ describe('Citizen Follow & Life Story inspector', () => {
       stateTimer: 4,
     });
     expect(buildUnitLifeStory(w, truck).activityLine).toContain('Refined Fuel');
+
+    // Age I unpowered building (no missingUtility) must NOT trigger a fake Power Outage
+    w.activeDisaster = null;
+    walkTile.powered = false;
+    walkTile.missingUtility = undefined;
+    const age1Story = buildProceduralCitizenLifeStory(w, {
+      kind: 'pedestrian',
+      x: walkTile.x + 0.5,
+      z: walkTile.y + 0.5,
+      speed: 1.4,
+      ageSec: 5,
+      storySeed: 12345,
+      originX: walkTile.x + 0.5,
+      originZ: walkTile.y + 0.5,
+    });
+    expect(age1Story.topFeedbackTitle).not.toContain('Power Outage');
+
+    // Passing fixed storySeed/origin keeps procedural citizen name & home stable across moving coords
+    const movedStory = buildProceduralCitizenLifeStory(w, {
+      kind: 'pedestrian',
+      x: walkTile.x + 4.5,
+      z: walkTile.y + 3.5,
+      speed: 1.4,
+      ageSec: 12,
+      storySeed: 12345,
+      originX: walkTile.x + 0.5,
+      originZ: walkTile.y + 0.5,
+    });
+    expect(movedStory.name).toBe(age1Story.name);
+    expect(movedStory.homeCoord).toEqual(age1Story.homeCoord);
+
+    // emergency_drainage during hurricane impact counts as mitigated praise
+    w.startTelegraphedDisaster('hurricane');
+    expect(w.chooseDisasterResponse('emergency_drainage').ok).toBe(true);
+    w.activeDisaster!.stage = 'impact';
+    const sheltered = buildProceduralCitizenLifeStory(w, {
+      kind: 'pedestrian',
+      x: walkTile.x + 0.5,
+      z: walkTile.y + 0.5,
+      speed: 1.4,
+      ageSec: 5,
+    });
+    expect(sheltered.topFeedbackKind).toBe('praise');
+    expect(sheltered.topFeedbackTitle).toContain('Sheltered Through');
+
+    // Wildlife unit receives wild-fauna story instead of fake city Home/Work
+    const deer = w.spawnUnit({
+      role: 'wildlife',
+      civId: null,
+      x: walkTile.x + 1.5,
+      y: walkTile.y + 1.5,
+      tx: walkTile.x + 2.5,
+      ty: walkTile.y + 2.5,
+      state: 'idle',
+      homeX: walkTile.x + 1,
+      homeY: walkTile.y + 1,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 20,
+      maxHp: 20,
+      attack: 0,
+      cooldown: 0,
+      era: 1,
+      animPhase: 0,
+      stateTimer: 2,
+    });
+    expect(buildUnitLifeStory(w, deer).roleLabel).toBe('Wild Fauna');
   });
 });

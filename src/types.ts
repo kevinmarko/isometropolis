@@ -2528,6 +2528,7 @@ export interface RegionalMegaproject {
   progressByCiv: Record<number, number>;
   contributionsByCiv: Record<number, number>;
   jointPactCivIds: number[];
+  pactTrustAwardedPairs?: string[];
   milestonesClaimedBy: Record<string, number>;
   leaderCivId: number | null;
 }
@@ -2563,6 +2564,22 @@ export interface CitizenLifeStory {
   actionTip?: string;
 }
 
+/** Plain-JSON serializable corridor drag plan stored on a {@link DraftPlanItem}. */
+export interface DraftCorridorSpec {
+  mode: CorridorDragPlan['mode'];
+  coords: Coord[];
+  diagEdges: Array<[string, number]>;
+  dirs: Array<[string, CardinalDir8]>;
+  curve?: { start: Coord; control: Coord; end: Coord };
+  curveGeom?: Array<[string, CurveTileGeom]>;
+  bridgeSpans: CorridorDragPlan['bridgeSpans'];
+  tunnelBores: CorridorDragPlan['tunnelBores'];
+  slopeTiles: Coord[];
+  snapTarget?: Coord;
+  cost: CorridorDragPlan['cost'];
+  valid: boolean;
+}
+
 /** (saved) One unpaid ghost piece inside the player's Draft / Master-Plan Blueprint. */
 export interface DraftPlanItem {
   id: string;
@@ -2577,6 +2594,7 @@ export interface DraftPlanItem {
   parkStyle?: ParkStyle;
   casinoTheme?: CasinoTheme;
   brushSize?: number;
+  corridorPlan?: DraftCorridorSpec;
 }
 
 /** (saved) Unpaid ghost master-plan that players sketch and commit in one click once funds are ready. */
@@ -3217,6 +3235,8 @@ export interface ToolApplyOptions {
   undergroundOnly?: UndergroundClearMask;
   /** True when `coords` came from a multi-tile pointer drag rather than a single-click stamp. */
   isDrag?: boolean;
+  /** When true on `previewToolDetails`, evaluates placement & cost even when treasury cannot afford it yet. */
+  ignoreAffordability?: boolean;
 }
 
 export interface WorldContext {

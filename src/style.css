@@ -3264,7 +3264,7 @@ dialog[popover='manual'].underground-bar:is(:popover-open, .\:popover-open) {
 dialog[popover='manual'].follow-cam-card {
   position: fixed;
   top: 122px;
-  right: 264px;
+  right: calc(var(--dock-w, 320px) + 12px);
   left: auto;
   margin: 0;
   width: min(300px, 86vw);
@@ -3284,10 +3284,22 @@ dialog[popover='manual'].follow-cam-card:is(:popover-open, .\:popover-open) {
   gap: 6px;
 }
 
-.scenario-objectives-pill {
+.hud-top-left-stack {
   position: absolute;
   top: 48px;
   left: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.scenario-objectives-pill {
+  position: relative;
+  top: auto;
+  left: auto;
   pointer-events: none;
   max-width: 310px;
   padding: 8px 10px;
@@ -3334,6 +3346,9 @@ body.photo-mode .scenario-objectives-pill {
 
 body.photo-mode #follow-cam-card,
 body.photo-mode #underground-bar,
+body.photo-mode #draft-plan-bar,
+body.photo-mode #disaster-quick-card,
+body.photo-mode .hud-top-left-stack,
 body.photo-mode .invasion-alert-bar {
   display: none !important;
   opacity: 0;
@@ -5281,7 +5296,7 @@ dialog.map-gen-dialog {
 }
 
 .disaster-alert-pill {
-  top: 56px;
+  pointer-events: auto;
   border-color: rgba(251, 191, 36, 0.72);
   background: rgba(69, 26, 3, 0.9);
   color: #fde68a;
@@ -5294,8 +5309,17 @@ dialog.map-gen-dialog {
 }
 
 .draft-plan-bar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
   border-color: rgba(56, 189, 248, 0.65);
   background: rgba(15, 23, 42, 0.92);
+}
+
+.draft-plan-bar[hidden] {
+  display: none !important;
 }
 
 .draft-plan-summary {
@@ -5305,7 +5329,7 @@ dialog.map-gen-dialog {
 
 .disaster-quick-card {
   position: absolute;
-  top: 90px;
+  top: 56px;
   right: 12px;
   z-index: 26;
   width: min(360px, calc(100% - 24px));
@@ -5356,7 +5380,7 @@ dialog.map-gen-dialog {
 }
 
 .megaproject-pill {
-  top: 90px;
+  pointer-events: auto;
   border-color: rgba(56, 189, 248, 0.7);
   background: rgba(12, 27, 46, 0.9);
   color: #bae6fd;

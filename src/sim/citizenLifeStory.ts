@@ -22,6 +22,7 @@ import { boatOriginDock, FISH_TILE_FULL, fishStock, isFishShoal, shoalsInReach }
 import { habitatCount, herdCap, HUNT_RANGE } from './hunting.ts';
 import { hasRefinedFuelSupply } from './businessEcosystem.ts';
 import { DISASTER_DEFS } from './telegraphedDisasters.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import { prettyKind } from '../render3d/dynamicPicker.ts';
 
 const FIRST_NAMES = [
@@ -37,7 +38,7 @@ const LAST_NAMES = [
 
 function hashIndex(seed: number, mod: number): number {
   let h = Math.imul(seed | 0, 2654435761) >>> 0;
-  h ^= h >>> 15;
+  h = (h ^ (h >>> 15)) >>> 0;
   return h % mod;
 }
 
@@ -48,6 +49,7 @@ function citizenNameFor(seed: number): string {
 }
 
 function clampCoord(v: number): number {
+  if (!Number.isFinite(v)) return 0;
   return Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(v)));
 }
 
@@ -181,8 +183,7 @@ function evaluateLocalFeedback(
 
   const checkTiles = [homeTile, workTile, curTile].filter((t): t is Tile => Boolean(t));
   for (const t of checkTiles) {
-    const isRoadTile = t.structure === 'road' || t.structure === 'bridge' || t.structure === 'rail_track' || t.structure === 'canal';
-    if (t.missingUtility === 'power' || (!isRoadTile && t.structure !== 'none' && t.powered === false && t.ownerCivId !== null)) {
+    if (t.missingUtility === 'power') {
       return {
         kind: 'complaint',
         title: 'Power Outage at Home or Work',
@@ -202,7 +203,7 @@ function evaluateLocalFeedback(
 
   const homeDistRep = districtReportForTile(state, civId, homeTile ?? curTile);
   const dis = state.activeDisaster;
-  if (dis && dis.targetCivId === civId) {
+  if (dis && isCrisisEnabled(state, 'disasters') && dis.targetCivId === civId) {
     const dDef = DISASTER_DEFS[dis.kind];
     if (dis.stage === 'warning' && dis.chosenResponse === 'none') {
       return {
@@ -215,6 +216,7 @@ function evaluateLocalFeedback(
     if (dis.stage === 'impact') {
       const mitigated =
         dis.chosenResponse === 'fortify_evacuate' ||
+        dis.chosenResponse === 'emergency_drainage' ||
         dis.chosenResponse === 'rolling_conservation' ||
         dis.chosenResponse === 'water_rationing' ||
         dis.chosenResponse === 'plow_and_shelter' ||
@@ -321,6 +323,31 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
   const homeRaw = state.tiles[clampCoord(u.homeY)]?.[clampCoord(u.homeX)];
   const destRaw = state.tiles[clampCoord(u.ty)]?.[clampCoord(u.tx)];
 
+  if (u.role === 'wildlife' || u.civId === null) {
+    const habCount = habitatCount(state, gx, gy);
+    const healthyWild = habCount >= 6;
+    return {
+      name: `Wild Herd #${u.id}`,
+      roleLabel: 'Wild Fauna',
+      roleIcon: '🦌',
+      realmName: 'Wilderness',
+      moodEmoji: healthyWild ? '🌲' : '⚠️',
+      moodLabel: healthyWild ? 'Roaming Free' : 'Habitat Shrinking',
+      homeLabel: `Forest & Meadow Range (${clampCoord(u.homeX)}, ${clampCoord(u.homeY)})`,
+      homeCoord: { x: clampCoord(u.homeX), y: clampCoord(u.homeY) },
+      workLabel: `Foraging Clearing (${clampCoord(u.tx)}, ${clampCoord(u.ty)})`,
+      workCoord: { x: clampCoord(u.tx), y: clampCoord(u.ty) },
+      routeSummary: `Grazing across (${gx}, ${gy})`,
+      activityLine: `Local open wilderness: ${habCount} forested/meadow tiles`,
+      topFeedbackKind: healthyWild ? 'praise' : 'complaint',
+      topFeedbackTitle: healthyWild ? 'Thriving Wild Habitat' : 'Encroaching Urban Sprawl',
+      topFeedbackDetail: healthyWild
+        ? 'Ample untouched woods and meadows keep this herd healthy.'
+        : 'Few wild forest or meadow tiles remain nearby for deer to graze.',
+      actionTip: healthyWild ? undefined : 'Preserve greenbelt forest tiles near Hunting Lodges.',
+    };
+  }
+
   const name = citizenNameFor(u.id * 97 + (u.civId ?? 0) * 13);
   const distToTarget = Math.hypot(u.tx - u.x, u.ty - u.y);
 
@@ -370,13 +397,21 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
 
   if (u.role === 'boat') {
     const originDock = civ ? boatOriginDock(state, civ, u) : null;
-    const dockTile = originDock
-      ? state.tiles[originDock.y]?.[originDock.x]
-      : homeRaw;
+    let dockTile = homeRaw?.structure === 'dock' ? homeRaw : originDock ? state.tiles[originDock.y]?.[originDock.x] : homeRaw;
+    if (dockTile && dockTile.structure !== 'dock') {
+      const baseCoord = { x: dockTile.x, y: dockTile.y };
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const adj = state.tiles[baseCoord.y + dy]?.[baseCoord.x + dx];
+        if (adj && adj.structure === 'dock' && adj.ownerCivId === u.civId) {
+          dockTile = adj;
+          break;
+        }
+      }
+    }
     const home = describePlace(
       state,
       dockTile,
-      originDock ?? { x: clampCoord(u.homeX), y: clampCoord(u.homeY) },
+      dockTile ? { x: dockTile.x, y: dockTile.y } : originDock ?? { x: clampCoord(u.homeX), y: clampCoord(u.homeY) },
       'Harbor Dock'
     );
     const shoalAtDest = destRaw && isFishShoal(destRaw) ? destRaw : undefined;
@@ -491,19 +526,22 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
  */
 export function buildProceduralCitizenLifeStory(
   state: WorldContext,
-  proc: { kind: string; x: number; z: number; speed: number; ageSec: number }
+  proc: { kind: string; x: number; z: number; speed: number; ageSec: number; storySeed?: number; originX?: number; originZ?: number }
 ): CitizenLifeStory {
   const gx = clampCoord(proc.x);
   const gy = clampCoord(proc.z);
+  const ox = clampCoord(proc.originX ?? proc.x);
+  const oy = clampCoord(proc.originZ ?? proc.z);
   const curTile = state.tiles[gy]?.[gx];
-  const civId = curTile?.ownerCivId ?? state.chosenCivId;
+  const originTile = state.tiles[oy]?.[ox] ?? curTile;
+  const civId = originTile?.ownerCivId ?? curTile?.ownerCivId ?? state.chosenCivId;
   const civ = state.getCiv(civId);
   const realmName = civ?.name ?? 'City';
-  const seed = gx * 257 + gy * 17 + proc.kind.length * 41;
+  const seed = proc.storySeed ?? ox * 257 + oy * 17 + proc.kind.length * 41;
   const name = citizenNameFor(seed);
 
-  const homeTile = findNearestMatchingTile(state.tiles, gx, gy, civId, 18, (t) => isResidentialBuilding(t.structure));
-  const workTile = findNearestMatchingTile(state.tiles, gx, gy, civId, 22, (t) => isWorkplaceBuilding(t.structure));
+  const homeTile = findNearestMatchingTile(state.tiles, ox, oy, civId, 18, (t) => isResidentialBuilding(t.structure));
+  const workTile = findNearestMatchingTile(state.tiles, ox, oy, civId, 22, (t) => isWorkplaceBuilding(t.structure));
 
   const home = describePlace(state, homeTile ?? undefined, curTile ? { x: curTile.x, y: curTile.y } : null, 'Residential Block');
   const work = describePlace(state, workTile ?? undefined, curTile ? { x: curTile.x, y: curTile.y } : null, 'Downtown Workplace');

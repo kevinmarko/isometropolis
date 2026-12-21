@@ -1241,17 +1241,19 @@
               <span id="lb-status" class="lb-status">Click stations on the map in order (1 → 2 → 3...). Click Stop 1 again with 3+ stops to close a Circle Loop.</span>
             </div>
           </div>
-          <div id="scenario-objectives-pill" class="scenario-objectives-pill" hidden></div>
-          <button type="button" id="disaster-alert-pill" class="scenario-objectives-pill disaster-alert-pill" hidden title="Click to toggle Quick Emergency Preparation"></button>
+          <div class="hud-top-left-stack">
+            <div id="scenario-objectives-pill" class="scenario-objectives-pill" hidden></div>
+            <button type="button" id="disaster-alert-pill" class="scenario-objectives-pill disaster-alert-pill" hidden title="Click to toggle Quick Emergency Preparation"></button>
+            <button type="button" id="megaproject-pill" class="scenario-objectives-pill megaproject-pill" hidden title="Click to open Diplomacy &amp; Regional Megaprojects"></button>
+          </div>
           <div id="disaster-quick-card" class="disaster-quick-card" role="region" aria-label="Incoming disaster preparations" hidden></div>
-          <button type="button" id="megaproject-pill" class="scenario-objectives-pill megaproject-pill" hidden title="Click to open Diplomacy &amp; Regional Megaprojects"></button>
           <div id="draft-plan-bar" class="photo-mode-bar draft-plan-bar" hidden>
             <strong id="draft-plan-title">📝 Master Plan</strong>
             <span id="draft-plan-summary" class="draft-plan-summary">0 items</span>
             <button type="button" id="btn-draft-commit" class="mini-btn" disabled title="Build all staged ghost plans in one transaction (1 Undo reverses)">✓ Commit All</button>
             <button type="button" id="btn-draft-undo" class="mini-btn" disabled title="Remove last staged ghost item">↩ Undo</button>
             <button type="button" id="btn-draft-clear" class="mini-btn" disabled title="Discard all staged ghost items">🗑️ Clear</button>
-            <button type="button" id="btn-draft-exit" class="mini-btn" title="Exit Master Plan sketch mode (keeps staged ghosts until cleared or committed) (⇧P)">✕ Done (⇧P)</button>
+            <button type="button" id="btn-draft-exit" class="mini-btn" title="Pause/resume Master Plan sketch mode (keeps staged ghosts until cleared or committed) (⇧P)">✕ Pause (⇧P)</button>
           </div>
           <div id="photo-mode-bar" class="photo-mode-bar" hidden>
             <strong>📷 Postcard Photo Mode</strong>

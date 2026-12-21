@@ -126,4 +126,24 @@ describe('Coal, Oil, Fish & Game Supply Chain integration', () => {
     expect(roundTrip.getChosenCiv().portImports?.coal).toBe(true);
     expect(roundTrip.getChosenCiv().portImports?.oil).toBe(true);
   });
+
+  it('requires upstream crude_oil and buildProgress === 100 before activating refined_fuel or coal_fuel', () => {
+    const w = new WorldState('living_pantheon', 1205);
+    const civ = w.getChosenCiv();
+    const cap = civ.capital!;
+    seedTile(w, cap.x + 2, cap.y + 2, civ.id, { structure: 'road', roadStyle: 'street' });
+    // Standalone refinery with zero crude_oil supplier or oil import does not activate refined_fuel
+    seedTile(w, cap.x + 2, cap.y + 1, civ.id, { structure: 'refinery', buildProgress: 100 });
+    // Half-built coal_mine (85%) does not activate coal_fuel
+    seedTile(w, cap.x + 3, cap.y + 1, civ.id, {
+      structure: 'coal_mine',
+      resourceNode: 'coal',
+      resourceAmount: 100,
+      buildProgress: 85,
+    });
+    const { report } = evaluateBusinessEcosystem(w.tiles, civ);
+    civ.businessEcosystem = report;
+    expect(hasRefinedFuelSupply(civ)).toBe(false);
+    expect(hasDomesticCoalFeed(civ)).toBe(false);
+  });
 });

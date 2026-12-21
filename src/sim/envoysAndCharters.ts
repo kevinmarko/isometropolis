@@ -486,11 +486,10 @@ export function getActiveSanctionEffects(
   }
 
   const domesticIndustryMult = Number(clamp(1 + industrySanctionCount * 0.06, 1.0, 1.18).toFixed(3));
-  const baseDrag = Math.pow(0.93, activeSanctionCount) - leveragedSanctionCount * 0.05;
   const exportDragMult =
     activeSanctionCount === 0
       ? 1
-      : Number(Math.max(0.7, baseDrag).toFixed(3));
+      : Number(Math.max(0.78, Math.pow(0.93, activeSanctionCount)).toFixed(3));
   const diplomaticFrictionBonus = activeSanctionCount * 5;
 
   return {
@@ -500,6 +499,25 @@ export function getActiveSanctionEffects(
     exportDragMult,
     diplomaticFrictionBonus,
   };
+}
+
+/**
+ * Extra export-route drag suffered by a civilization targeted by another realm's
+ * Trade Sanctions backed by strategic resource leverage (Coal / Oil / Refined Fuel / Fish & Game).
+ */
+export function getIncomingLeveragedSanctionDrag(
+  ctx: Pick<WorldContext, 'civs'>,
+  targetCiv: Pick<Civilization, 'id'>
+): number {
+  let count = 0;
+  for (const other of ctx.civs) {
+    if (!other.isAlive || other.id === targetCiv.id) continue;
+    const st = other.diplomacyStandings?.[targetCiv.id];
+    if (st?.sanctionActive && st.resourceLeverage) {
+      count++;
+    }
+  }
+  return count === 0 ? 1 : Number(Math.max(0.64, 1 - count * 0.12).toFixed(3));
 }
 
 // ============================================================================

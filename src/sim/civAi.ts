@@ -129,7 +129,7 @@ import { MAX_TRANSIT_FLEET, getNightOwlCommercialMultiplier } from './transitEco
 import { canRedevelopTile } from './neighborhoods.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
 import { WATER_CFG, sewageHealthPenalty, sewagePlagueMult } from './utilities/water.ts';
-import { getActiveSanctionEffects } from './envoysAndCharters.ts';
+import { getActiveSanctionEffects, getIncomingLeveragedSanctionDrag } from './envoysAndCharters.ts';
 import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
 import { isThroughRoad, isWideRoad, wideRoadRoom } from './roadWidening.ts';
 import {
@@ -4562,7 +4562,12 @@ function computeRawYields(
     commercialGold +
     industrialAndCivicGold +
     tradeGold +
-    seaportReport.goldPerTick * macroSeaportMult * sanctions.exportDragMult * traitPortMult * disasterMods.coastalIncomeMult +
+    seaportReport.goldPerTick *
+      macroSeaportMult *
+      sanctions.exportDragMult *
+      getIncomingLeveragedSanctionDrag(ctx, civ) *
+      traitPortMult *
+      disasterMods.coastalIncomeMult +
     (civ.waterfront?.arcadeIncome ?? 0) + // [feat-living-waterfronts] arcade pier income
     contractGold +
     (labor?.netWageTaxGold ?? 0) +
@@ -6124,9 +6129,10 @@ export function aiUpgradeOverloadedService(ctx: WorldContext, civ: Civilization,
 function pickAiWasteBuild(
   civ: Civilization,
   pick: (t: StructureType, cond: boolean) => void,
-  queued: (st: StructureType) => number
+  queued: (st: StructureType) => number,
+  noFossil = false
 ): void {
-  const want = aiWasteBuildWanted(civ, queued);
+  const want = aiWasteBuildWanted(civ, queued, noFossil);
   if (want) pick(want, true);
 }
 
@@ -6248,9 +6254,22 @@ export function chooseAiBuild(
   // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first.
   // In no-fossil clean-tech scenarios, Auto-Build uses renewables and batteries instead of coal plants!
   if (!cpu && noFossil && powerShort) {
-    pick('battery_park', () => era >= 3 && own('battery_park', stat.batteryParks) < 2 && !!siteFor('battery_park'));
-    pick('solar_farm', () => era >= 3 && !!siteFor('solar_farm'));
-    pick('wind_turbine', () => !!siteFor('wind_turbine'));
+    const powerBuildingInFlight =
+      (pend.solar_farm ?? 0) +
+      (stat.unfinished.solar_farm ?? 0) +
+      (pend.wind_turbine ?? 0) +
+      (stat.unfinished.wind_turbine ?? 0) +
+      (pend.battery_park ?? 0) +
+      (stat.unfinished.battery_park ?? 0) >
+      0;
+    if (!powerBuildingInFlight) {
+      const hasGen = (civ.utilityLedger?.power?.sources ?? []).some(
+        (s) => s.count > 0 && s.structure !== 'battery_park'
+      );
+      pick('solar_farm', () => era >= 3 && !!siteFor('solar_farm'));
+      pick('wind_turbine', () => !!siteFor('wind_turbine'));
+      pick('battery_park', () => era >= 3 && hasGen && own('battery_park', stat.batteryParks) < 2 && !!siteFor('battery_park'));
+    }
   } else {
     pick('power_plant', !cpu && !noFossil && powerShort);
   }
@@ -6379,7 +6398,7 @@ export function chooseAiBuild(
     'recycling_center',
     have('recycling_center', stat.recyclingCenters) < tgt('recyclingCenter') && era >= 2 && pop >= 30
   );
-  pickAiWasteBuild(civ, pick, (st) => (pend[st] ?? 0) + (stat.unfinished[st] ?? 0));
+  pickAiWasteBuild(civ, pick, (st) => (pend[st] ?? 0) + (stat.unfinished[st] ?? 0), noFossil);
   pick('university', have('university', stat.universities) < universityTarget && era >= 2 && pop >= 36);
   pick(
     'metro_station',
@@ -8331,7 +8350,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     for (const line of civRoutedLines) {
       // [review-fix] Line vehicles (and the express bus / tram the Transit slider bills for) may use the municipal
       // reserve above the 260 ambient cap; before, a busy city (260+ units) never got its express vehicles but paid.
-      if (ctx.units.length >= MUNICIPAL_UNIT_CAP) break;
+      if (countNonWildlifeUnits(ctx) >= MUNICIPAL_UNIT_CAP) break;
       const role = lineRoleForMode(line.mode);
       if (!role) continue;
       // [feat-budget-emergency]
@@ -8344,7 +8363,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       ).length;
       if (boundCount >= targetFleet) continue;
       const path = line.path!;
-      for (let k = boundCount; k < targetFleet && ctx.units.length < MUNICIPAL_UNIT_CAP; k++) {
+      for (let k = boundCount; k < targetFleet && countNonWildlifeUnits(ctx) < MUNICIPAL_UNIT_CAP; k++) {
         // [review-fix] Lines that share a route used to spawn their vehicles on the very same waypoint (ids 325/326 at
         // one point). Start from the even slot and walk along the path; take the first spot at least 2.5 tiles from any
         // same-kind vehicle, else (short routes) the spot farthest from all of them.

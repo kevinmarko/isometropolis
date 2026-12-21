@@ -7003,7 +7003,10 @@ export function evaluateCitySystems(
     });
 
     const microSummary = microSummaryByCiv.get(civ.id) ?? { bikeLaneTiles: 0, bikeShareDocks: 0, emissionsSavedPct: 0 };
-    civ.hsrBorderLinks = borderHsrLinksByCiv.get(civ.id) ?? 0;
+    const mpHsrLinks = (ctx.completedRegionalMegaprojects ?? []).filter(
+      (r) => r.kind === 'cross_border_hsr' && r.succeeded && r.participantCivIds.includes(civ.id)
+    ).length;
+    civ.hsrBorderLinks = (borderHsrLinksByCiv.get(civ.id) ?? 0) + mpHsrLinks;
     civ.aerialRiders = aerialResult.ridersByCiv.get(civ.id) ?? 0;
     civ.emissionsSavedPct = microSummary.emissionsSavedPct;
     civ.bikeLaneTiles = microSummary.bikeLaneTiles;

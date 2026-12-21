@@ -101,5 +101,35 @@ describe('Telegraphed multi-stage disasters with player trade-offs', () => {
     const blizzMods = getActiveDisasterModifiers(w, civ.id);
     expect(blizzMods.trafficLoadBonus).toBeGreaterThanOrEqual(12);
     expect(blizzMods.healthDelta).toBeLessThan(0);
+
+    // district_heating_boost blocks substation cascades, keeps 1.0x power demand, and adds +4 health
+    w.startTelegraphedDisaster('blizzard');
+    expect(w.chooseDisasterResponse('district_heating_boost').ok).toBe(true);
+    for (let i = 0; i < DISASTER_WARNING_TICKS; i++) {
+      w.totalTicks++;
+      stepTelegraphedDisasterTick(w);
+    }
+    const heatBoostMods = getActiveDisasterModifiers(w, civ.id);
+    expect(heatBoostMods.blockSubstationCascade).toBe(true);
+    expect(heatBoostMods.powerDemandMult).toBe(1);
+    expect(heatBoostMods.healthDelta).toBe(4);
+
+    // Restoring with disasters disabled clears activeDisaster and blocks response choices
+    const snap = w.toSnapshot();
+    snap.crisisSettings = {
+      ...(snap.crisisSettings ?? {
+        enabled: true,
+        disasters: true,
+        powerGrid: true,
+        waterPressure: true,
+        supplyChain: true,
+        raids: true,
+        aiWars: true,
+      }),
+      disasters: false,
+    };
+    w.restoreFromSnapshot(snap);
+    expect(w.activeDisaster).toBeNull();
+    expect(w.chooseDisasterResponse('plow_and_shelter').ok).toBe(false);
   });
 });

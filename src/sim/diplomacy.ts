@@ -351,7 +351,12 @@ export function getBilateralTradeMultiplier(a: Civilization, b: Civilization): n
 
   let mult = 1.0;
   if (embargo) mult *= 0.55;
-  if (sanction) mult *= SANCTION_TRADE_ROUTE_MULT;
+  if (sanction) {
+    const leveraged = Boolean(
+      (stAB?.sanctionActive && stAB.resourceLeverage) || (stBA?.sanctionActive && stBA.resourceLeverage)
+    );
+    mult *= leveraged ? 0.22 : SANCTION_TRADE_ROUTE_MULT;
+  }
   if (compact) mult *= 1.25;
   if (avgTrust >= 75) mult *= 1.1;
   else if (avgTrust < 32) mult *= 0.82;
