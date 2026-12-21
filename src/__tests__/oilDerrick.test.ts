@@ -471,17 +471,21 @@ describe('zoning, merged lots and the computer civs leave oil fields alone', () 
       }
     }
     expect(built).toBeGreaterThan(10);
-    // Transport (a street, a highway ramp) may still cross a field: that is not a building site. Everything else may not.
-    const transport = new Set<StructureType>(['road', 'highway_ramp']);
+    // Transport and oil derricks may sit on oil fields; non-derrick buildings may never erase one.
+    const allowedOnField = new Set<StructureType>(['road', 'highway_ramp', 'oil_derrick']);
     for (const t of fields) {
-      if (transport.has(t.structure)) continue;
+      if (allowedOnField.has(t.structure)) {
+        if (t.structure === 'oil_derrick') {
+          expect(t.resourceNode === 'oil' || t.resourceAmount === 0, `field at ${t.x},${t.y}`).toBe(true);
+        } else {
+          expect(t.resourceNode, `field at ${t.x},${t.y}`).toBe('oil');
+        }
+        continue;
+      }
       expect(t.structure, `structure at ${t.x},${t.y}`).toBe('none');
       expect(t.resourceNode, `field at ${t.x},${t.y}`).toBe('oil');
       expect(t.resourceAmount).toBe(FIELD_TONS);
     }
-    let derricks = 0;
-    for (const row of world.tiles) for (const t of row) if (t.structure === 'oil_derrick') derricks++;
-    expect(derricks).toBe(0);
   }, 120_000);
 });
 

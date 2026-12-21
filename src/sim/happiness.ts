@@ -32,6 +32,7 @@ import { aviationNoisePenalty } from './aviation.ts';
 // [/feat-aviation]
 // [feat-district-identity]
 import { applyDistrictIdentityMood } from './districtIdentity.ts';
+import { emergentTraitEffects } from './emergentTraits.ts';
 // [/feat-district-identity]
 // [feat-budget-emergency]
 import { applyBudgetToNeeds } from './budget.ts';
@@ -539,6 +540,25 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   needs.push(venueNeed('culture', civ, culture, 0, cultureSpot, undefined));
   needs.push(venueNeed('fun', civ, fun, fx.funBonus, funSpot, fx.at));
   applyDistrictIdentityMood(ctx, civ, needs); // [feat-district-identity]
+  const distReps = civ.neighborhoodReport?.districtReports;
+  if (distReps && distReps.length > 0) {
+    let cultureBoost = 0;
+    let funBoost = 0;
+    let airShift = 0;
+    for (const dr of distReps) {
+      const fxTrait = emergentTraitEffects(dr.emergentTraits);
+      cultureBoost += fxTrait.cultureMood;
+      funBoost += fxTrait.funMood;
+      airShift += fxTrait.airMood;
+    }
+    if (cultureBoost !== 0 || funBoost !== 0 || airShift !== 0) {
+      for (const n of needs) {
+        const delta =
+          n.id === 'culture' ? cultureBoost : n.id === 'fun' ? funBoost : n.id === 'air' ? airShift : 0;
+        if (delta !== 0) n.score = Math.round(Math.max(0, Math.min(100, n.score + delta)));
+      }
+    }
+  }
 
   // Car-free pedestrian plazas & night market streets boost walkability (green) & lively street fun
   let plazaWalkScore = 0;

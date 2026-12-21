@@ -1,0 +1,516 @@
+/**
+ * Telegraphed multi-stage disasters with player trade-off decisions.
+ *
+ * Instead of sudden unannounced shocks, incoming Hurricanes, Heatwaves, and Blizzards
+ * warn the player 3 ticks ahead (`warning` -> `impact` -> `recovery`) so they can make
+ * concrete trade-off decisions before impact (e.g., pre-deploying flood barriers and shutting
+ * coastal plants vs keeping port revenue flowing).
+ *
+ * Gated strictly by `isCrisisEnabled(ctx, 'disasters')` and uses a deterministic tick hash
+ * (never `ctx.rng()`), keeping existing seeded runs identical until a disaster hits.
+ */
+import type {
+  Civilization,
+  Coord,
+  DisasterResponseChoice,
+  TelegraphedDisaster,
+  TelegraphedDisasterKind,
+  TelegraphedDisasterStage,
+  WorldContext,
+} from '../types.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
+
+export const DISASTER_GRACE_TICKS = 36;
+export const DISASTER_COOLDOWN_TICKS = 32;
+export const DISASTER_CHANCE_PER_TICK = 1 / 55;
+export const DISASTER_WARNING_TICKS = 3;
+export const DISASTER_IMPACT_TICKS = 4;
+export const DISASTER_RECOVERY_TICKS = 2;
+const SECONDS_PER_TICK = 1.35;
+
+export interface DisasterResponseOptionDef {
+  id: DisasterResponseChoice;
+  label: string;
+  costGold: number;
+  proSummary: string;
+  conSummary: string;
+}
+
+export interface TelegraphedDisasterDef {
+  kind: TelegraphedDisasterKind;
+  title: string;
+  icon: string;
+  warningHeadline: string;
+  impactHeadline: string;
+  recoveryHeadline: string;
+  choices: readonly [DisasterResponseOptionDef, DisasterResponseOptionDef, DisasterResponseOptionDef];
+}
+
+export const DISASTER_DEFS: Record<TelegraphedDisasterKind, TelegraphedDisasterDef> = {
+  hurricane: {
+    kind: 'hurricane',
+    title: 'Coastal Hurricane',
+    icon: '🌀',
+    warningHeadline: 'A severe coastal hurricane is tracking toward your shoreline.',
+    impactHeadline: 'Hurricane landfall! High winds and storm surge are hitting the coast.',
+    recoveryHeadline: 'The hurricane has passed; floodwaters are receding and crews are clearing debris.',
+    choices: [
+      {
+        id: 'fortify_evacuate',
+        label: 'Pre-deploy Flood Barriers & Shut Coastal Plants',
+        costGold: 25,
+        proSummary: '-75% flood & storm damage; blocks substation outage cascade',
+        conSummary: 'Costs 25🪙 and cuts coastal/port revenue by 40% during impact',
+      },
+      {
+        id: 'emergency_drainage',
+        label: 'Divert Canals & Mobilize Pump Crews',
+        costGold: 15,
+        proSummary: '-45% flood & storm damage',
+        conSummary: 'Costs 15🪙 and trims coastal revenue by 20% during impact',
+      },
+      {
+        id: 'keep_ports_open',
+        label: 'Keep Ports & Plants Running',
+        costGold: 0,
+        proSummary: '0🪙 upfront and +10% emergency harbor/freight revenue',
+        conSummary: 'Full storm surge and building damage on unshielded shore',
+      },
+    ],
+  },
+  heatwave: {
+    kind: 'heatwave',
+    title: 'Extreme Heatwave',
+    icon: '🔥',
+    warningHeadline: 'A dangerous heat dome is building over the region.',
+    impactHeadline: 'Extreme heatwave! Air conditioning demand and water drawdown are spiking.',
+    recoveryHeadline: 'Temperatures are cooling back toward seasonal norms.',
+    choices: [
+      {
+        id: 'rolling_conservation',
+        label: 'Cooling Centers & Industrial Conservation',
+        costGold: 15,
+        proSummary: '-25% peak power load and +6 resident health buffer',
+        conSummary: 'Costs 15🪙 and trims industrial output by 20% during impact',
+      },
+      {
+        id: 'water_rationing',
+        label: 'Water Conservation & Park Shade',
+        costGold: 10,
+        proSummary: 'Halves summer water drawdown penalty and eases grid stress (-10% load)',
+        conSummary: 'Costs 10🪙 and slows commercial footfall slightly (-8%)',
+      },
+      {
+        id: 'full_grid_burn',
+        label: 'Push Grid at Full Output',
+        costGold: 0,
+        proSummary: '0🪙 upfront; keeps 100% factory & commercial output',
+        conSummary: '+25% peak power demand and -4 resident health during impact',
+      },
+    ],
+  },
+  blizzard: {
+    kind: 'blizzard',
+    title: 'Arctic Blizzard',
+    icon: '❄️',
+    warningHeadline: 'A deep polar front and heavy blizzard are approaching.',
+    impactHeadline: 'Severe blizzard! Snowdrifts are slowing roads and straining heating grids.',
+    recoveryHeadline: 'Skies are clearing; snowplows are reopening main corridors.',
+    choices: [
+      {
+        id: 'plow_and_shelter',
+        label: 'Snowplow Surge & Transit Priority',
+        costGold: 20,
+        proSummary: 'Halves blizzard road slowdown and protects resident health',
+        conSummary: 'Costs 20🪙 and slows retail commerce by 15% during impact',
+      },
+      {
+        id: 'district_heating_boost',
+        label: 'Protect Utilities & District Heating',
+        costGold: 15,
+        proSummary: 'Shields power/water lines and boosts health (+4) during freeze',
+        conSummary: 'Costs 15🪙 and leaves outer roads moderately slowed',
+      },
+      {
+        id: 'keep_commerce_moving',
+        label: 'Keep Arterials & Freight Open',
+        costGold: 0,
+        proSummary: '0🪙 upfront; preserves full commercial & freight trade',
+        conSummary: 'Heavier road wear and -5% health / +15% power load during freeze',
+      },
+    ],
+  },
+};
+
+const VALID_KINDS = new Set<TelegraphedDisasterKind>(['hurricane', 'heatwave', 'blizzard']);
+const VALID_STAGES = new Set<TelegraphedDisasterStage>(['warning', 'impact', 'recovery']);
+const VALID_CHOICES = new Set<DisasterResponseChoice>([
+  'none',
+  'fortify_evacuate',
+  'keep_ports_open',
+  'emergency_drainage',
+  'rolling_conservation',
+  'full_grid_burn',
+  'water_rationing',
+  'plow_and_shelter',
+  'keep_commerce_moving',
+  'district_heating_boost',
+]);
+
+function disasterHashRoll(tick: number, salt: number): number {
+  let h = (Math.imul(tick | 0, 374761393) + Math.imul(salt | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  h = Math.imul(h ^ (h >>> 15), 2246822519);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+export function cloneTelegraphedDisaster(d: TelegraphedDisaster | null | undefined): TelegraphedDisaster | null {
+  if (!d) return null;
+  return {
+    ...d,
+    center: { x: d.center.x, y: d.center.y },
+  };
+}
+
+export function sanitizeTelegraphedDisaster(raw: unknown): TelegraphedDisaster | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<TelegraphedDisaster>;
+  if (!r.kind || !VALID_KINDS.has(r.kind)) return null;
+  if (!r.stage || !VALID_STAGES.has(r.stage)) return null;
+  if (!r.center || !Number.isFinite(r.center.x) || !Number.isFinite(r.center.y)) return null;
+  const choice = r.chosenResponse && VALID_CHOICES.has(r.chosenResponse) ? r.chosenResponse : 'none';
+  return {
+    id: typeof r.id === 'string' && r.id ? r.id : `dis-${r.kind}-0`,
+    kind: r.kind,
+    stage: r.stage,
+    targetCivId: typeof r.targetCivId === 'number' && Number.isFinite(r.targetCivId) ? r.targetCivId : 1,
+    center: { x: Math.round(r.center.x), y: Math.round(r.center.y) },
+    ticksRemainingInStage: Math.max(0, Math.round(Number(r.ticksRemainingInStage ?? 1))),
+    warningTicksTotal: Math.max(1, Math.round(Number(r.warningTicksTotal ?? DISASTER_WARNING_TICKS))),
+    impactTicksTotal: Math.max(1, Math.round(Number(r.impactTicksTotal ?? DISASTER_IMPACT_TICKS))),
+    recoveryTicksTotal: Math.max(1, Math.round(Number(r.recoveryTicksTotal ?? DISASTER_RECOVERY_TICKS))),
+    chosenResponse: choice,
+    responseCostGold: Math.max(0, Number(r.responseCostGold ?? 0) || 0),
+    startedTick: Math.max(0, Math.round(Number(r.startedTick ?? 0))),
+    summary: typeof r.summary === 'string' ? r.summary : undefined,
+  };
+}
+
+export interface ActiveDisasterModifiers {
+  active: boolean;
+  kind?: TelegraphedDisasterKind;
+  stage?: TelegraphedDisasterStage;
+  floodDamageMult: number;
+  blockSubstationCascade: boolean;
+  coastalIncomeMult: number;
+  industrialOutputMult: number;
+  commercialIncomeMult: number;
+  powerDemandMult: number;
+  waterDemandMult: number;
+  healthDelta: number;
+  trafficLoadBonus: number;
+}
+
+const NEUTRAL_MODS: ActiveDisasterModifiers = {
+  active: false,
+  floodDamageMult: 1,
+  blockSubstationCascade: false,
+  coastalIncomeMult: 1,
+  industrialOutputMult: 1,
+  commercialIncomeMult: 1,
+  powerDemandMult: 1,
+  waterDemandMult: 1,
+  healthDelta: 0,
+  trafficLoadBonus: 0,
+};
+
+/**
+ * Returns active disaster modifiers for `civId`. Zero effect outside `impact` / `recovery`
+ * or when `disasters` crisis toggle is off.
+ */
+export function getActiveDisasterModifiers(
+  ctx: Pick<WorldContext, 'activeDisaster' | 'crisisSettings'>,
+  civId: number
+): ActiveDisasterModifiers {
+  if (!isCrisisEnabled(ctx, 'disasters')) return NEUTRAL_MODS;
+  const d = ctx.activeDisaster;
+  if (!d || d.targetCivId !== civId) return NEUTRAL_MODS;
+  if (d.stage === 'warning') return NEUTRAL_MODS;
+
+  const isRecovery = d.stage === 'recovery';
+  const out: ActiveDisasterModifiers = {
+    ...NEUTRAL_MODS,
+    active: true,
+    kind: d.kind,
+    stage: d.stage,
+  };
+
+  if (d.kind === 'hurricane') {
+    if (isRecovery) {
+      out.floodDamageMult = 0.25;
+      out.coastalIncomeMult = 0.92;
+      return out;
+    }
+    switch (d.chosenResponse) {
+      case 'fortify_evacuate':
+        out.floodDamageMult = 0.25;
+        out.blockSubstationCascade = true;
+        out.coastalIncomeMult = 0.6;
+        break;
+      case 'emergency_drainage':
+        out.floodDamageMult = 0.55;
+        out.coastalIncomeMult = 0.8;
+        break;
+      case 'keep_ports_open':
+        out.floodDamageMult = 1.15;
+        out.coastalIncomeMult = 1.1;
+        break;
+      default:
+        out.floodDamageMult = 1.0;
+        out.coastalIncomeMult = 0.9;
+        break;
+    }
+    return out;
+  }
+
+  if (d.kind === 'heatwave') {
+    if (isRecovery) {
+      out.powerDemandMult = 1.05;
+      return out;
+    }
+    switch (d.chosenResponse) {
+      case 'rolling_conservation':
+        out.powerDemandMult = 0.75;
+        out.industrialOutputMult = 0.8;
+        out.healthDelta = 2;
+        break;
+      case 'water_rationing':
+        out.powerDemandMult = 0.9;
+        out.waterDemandMult = 0.75;
+        out.commercialIncomeMult = 0.92;
+        break;
+      case 'full_grid_burn':
+        out.powerDemandMult = 1.25;
+        out.waterDemandMult = 1.2;
+        out.healthDelta = -4;
+        break;
+      default:
+        out.powerDemandMult = 1.18;
+        out.waterDemandMult = 1.15;
+        out.healthDelta = -2;
+        break;
+    }
+    return out;
+  }
+
+  // blizzard
+  if (isRecovery) {
+    out.trafficLoadBonus = 4;
+    return out;
+  }
+  switch (d.chosenResponse) {
+    case 'plow_and_shelter':
+      out.commercialIncomeMult = 0.85;
+      out.trafficLoadBonus = 5;
+      out.healthDelta = 1;
+      break;
+    case 'district_heating_boost':
+      out.powerDemandMult = 1.05;
+      out.trafficLoadBonus = 10;
+      out.healthDelta = 3;
+      break;
+    case 'keep_commerce_moving':
+      out.powerDemandMult = 1.15;
+      out.trafficLoadBonus = 16;
+      out.healthDelta = -5;
+      break;
+    default:
+      out.powerDemandMult = 1.1;
+      out.trafficLoadBonus = 12;
+      out.healthDelta = -3;
+      break;
+  }
+  return out;
+}
+
+function pickSeasonDisasterKind(ctx: WorldContext, tick: number): TelegraphedDisasterKind {
+  const season = ctx.season;
+  const climate = ctx.climate ?? 'temperate';
+  const r = disasterHashRoll(tick, 907);
+  if (season === 'Winter' || climate === 'nordic') {
+    return r < 0.7 ? 'blizzard' : 'hurricane';
+  }
+  if (season === 'Summer' || climate === 'arid') {
+    return r < 0.65 ? 'heatwave' : 'hurricane';
+  }
+  if (r < 0.48) return 'hurricane';
+  return r < 0.78 ? 'heatwave' : 'blizzard';
+}
+
+function spawnHurricaneStormCell(ctx: WorldContext, d: TelegraphedDisaster): void {
+  const tick = ctx.totalTicks ?? 0;
+  const duration = d.impactTicksTotal * SECONDS_PER_TICK;
+  ctx.weather.push({
+    id: ctx.nextId(),
+    type: 'storm',
+    x: d.center.x + 0.5,
+    y: d.center.y + 0.5,
+    vx: 0,
+    vy: 0,
+    radius: 5.5,
+    duration,
+    maxDuration: duration,
+    expiresAtTick: tick + d.impactTicksTotal,
+  });
+}
+
+/**
+ * Starts a telegraphed disaster immediately in the `warning` stage (used by natural triggers,
+ * tests, and `window.__isoDebug.startTelegraphedDisaster`).
+ */
+export function startTelegraphedDisaster(
+  ctx: WorldContext,
+  kind: TelegraphedDisasterKind,
+  centerOpt?: Coord
+): TelegraphedDisaster | null {
+  if (!isCrisisEnabled(ctx, 'disasters')) return null;
+  const civ = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs.find((c) => c.isAlive);
+  if (!civ || !civ.isAlive) return null;
+  const center = centerOpt ?? civ.capital ?? civ.cities[0] ?? { x: 128, y: 128 };
+  const tick = ctx.totalTicks ?? 0;
+  const def = DISASTER_DEFS[kind];
+  const created: TelegraphedDisaster = {
+    id: `disaster-${kind}-${tick}`,
+    kind,
+    stage: 'warning',
+    targetCivId: civ.id,
+    center: { x: center.x, y: center.y },
+    ticksRemainingInStage: DISASTER_WARNING_TICKS,
+    warningTicksTotal: DISASTER_WARNING_TICKS,
+    impactTicksTotal: DISASTER_IMPACT_TICKS,
+    recoveryTicksTotal: DISASTER_RECOVERY_TICKS,
+    chosenResponse: 'none',
+    responseCostGold: 0,
+    startedTick: tick,
+    summary: def.warningHeadline,
+  };
+  ctx.activeDisaster = created;
+  ctx.addChronicle(
+    `${def.icon} EARLY WARNING (${DISASTER_WARNING_TICKS} ticks): ${def.title} approaching ${civ.name}! Open Emergency Dispatch to choose a response.`,
+    'warn',
+    created.center
+  );
+  return created;
+}
+
+/**
+ * Records the player's pre-impact decision during the `warning` stage.
+ */
+export function chooseDisasterResponse(
+  ctx: WorldContext,
+  choice: DisasterResponseChoice
+): { ok: boolean; message: string } {
+  const d = ctx.activeDisaster;
+  if (!d) return { ok: false, message: 'No incoming disaster forecast is active.' };
+  if (d.stage !== 'warning') {
+    return { ok: false, message: 'Preparations can only be changed during the early warning stage.' };
+  }
+  const def = DISASTER_DEFS[d.kind];
+  const opt = def.choices.find((c) => c.id === choice);
+  if (!opt) return { ok: false, message: 'Invalid response choice for this disaster.' };
+
+  const civ = ctx.getCiv(d.targetCivId);
+  if (!civ || !civ.isAlive) return { ok: false, message: 'Target city is inactive.' };
+
+  if (d.chosenResponse === choice) {
+    return { ok: true, message: `${opt.label} is already active.` };
+  }
+
+  // Refund any prior warning-stage pick if the player revises their plan before impact.
+  const priorCost = d.responseCostGold ?? 0;
+  const netGold = opt.costGold - priorCost;
+  if (!ctx.infiniteMana && netGold > 0 && civ.gold < netGold) {
+    return { ok: false, message: `Need ${netGold}🪙 Gold for "${opt.label}".` };
+  }
+  if (!ctx.infiniteMana) {
+    civ.gold = Math.max(0, civ.gold - netGold);
+  }
+
+  d.chosenResponse = opt.id;
+  d.responseCostGold = ctx.infiniteMana ? 0 : opt.costGold;
+  ctx.addChronicle(
+    `${def.icon} Emergency Plan Set: ${opt.label} (${opt.proSummary}).`,
+    'info',
+    d.center
+  );
+  return { ok: true, message: `Prepared: ${opt.label}.` };
+}
+
+/**
+ * Advances active telegraphed disasters (`warning` -> `impact` -> `recovery` -> cleared)
+ * and periodically spawns new forecasts when `disasters` is enabled.
+ */
+export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
+  if (!isCrisisEnabled(ctx, 'disasters')) {
+    ctx.activeDisaster = null;
+    return;
+  }
+
+  const tick = ctx.totalTicks ?? 0;
+  const active = ctx.activeDisaster;
+  if (active) {
+    const def = DISASTER_DEFS[active.kind];
+    active.ticksRemainingInStage = Math.max(0, active.ticksRemainingInStage - 1);
+    if (active.ticksRemainingInStage > 0) return;
+
+    if (active.stage === 'warning') {
+      active.stage = 'impact';
+      active.ticksRemainingInStage = active.impactTicksTotal;
+      active.summary = def.impactHeadline;
+      if (active.kind === 'hurricane') {
+        spawnHurricaneStormCell(ctx, active);
+      }
+      ctx.addChronicle(
+        `${def.icon} ${def.title.toUpperCase()} IMPACT: ${def.impactHeadline}`,
+        'urgent',
+        active.center
+      );
+      return;
+    }
+
+    if (active.stage === 'impact') {
+      active.stage = 'recovery';
+      active.ticksRemainingInStage = active.recoveryTicksTotal;
+      active.summary = def.recoveryHeadline;
+      ctx.addChronicle(
+        `${def.icon} ${def.title} weakening — ${def.recoveryHeadline}`,
+        'info',
+        active.center
+      );
+      return;
+    }
+
+    // Recovery complete
+    ctx.activeDisaster = null;
+    ctx.lastDisasterEndTick = tick;
+    ctx.addChronicle(
+      `🌤️ ${def.title} recovery complete: city operations are back to normal.`,
+      'good',
+      active.center
+    );
+    return;
+  }
+
+  if (tick < DISASTER_GRACE_TICKS) return;
+  if (ctx.lastDisasterEndTick !== undefined && tick - ctx.lastDisasterEndTick < DISASTER_COOLDOWN_TICKS) {
+    return;
+  }
+  const chosen: Civilization | undefined = ctx.getCiv(ctx.chosenCivId);
+  if (!chosen || !chosen.isAlive || chosen.population < 40) return;
+  if (disasterHashRoll(tick, 419) >= DISASTER_CHANCE_PER_TICK) return;
+
+  const kind = pickSeasonDisasterKind(ctx, tick);
+  startTelegraphedDisaster(ctx, kind);
+}

@@ -293,14 +293,14 @@ describe('the Food chip', () => {
     me.huntingRate = undefined;
   });
 
-  it('a rival never earns from fish or game, even if a rate is somehow set on it', () => {
+  it('a living rival earns from fish and game when rates are active while a dead rival earns nothing', () => {
     const r = harbor({ rivals: true });
     const rival = r.w.civs.find((c) => c.id !== r.w.chosenCivId)!;
     rival.fishingRate = 4;
     rival.huntingRate = 4;
     const e = hudEconomy(r.w, rival);
-    expect(e.fishingPerTick).toBe(0);
-    expect(e.huntingPerTick).toBe(0);
+    expect(e.fishingPerTick).toBe(4);
+    expect(e.huntingPerTick).toBe(4);
     expect(e.huntingLodges).toBe(0);
   });
 

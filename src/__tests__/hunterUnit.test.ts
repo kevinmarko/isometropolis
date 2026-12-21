@@ -180,37 +180,38 @@ describe('what a hunter pays', () => {
   });
 });
 
-describe('the spawner makes one hunter for each finished lodge of the player', () => {
-  it('a finished lodge gets exactly one hunter from the spawner, the player\'s civ only; a rival never gets one', () => {
+describe('the spawner makes one hunter for each finished lodge of any living civ', () => {
+  it('each finished lodge gets one hunter for its own civ (both player and rival)', () => {
     const { w, me } = woodsWorld(true);
     const rival = w.civs.find((c) => c.id !== me.id)!;
     lodgeAt(w, LX, LY, me.id);
-    const theirs = lodgeAt(w, RX, RY, rival.id); // a rival's lodge, placed by hand (no AI ever builds one)
+    const theirs = lodgeAt(w, RX, RY, rival.id);
     expect(theirs.buildProgress).toBe(100);
     tickWorld(w, me, 14);
-    const mine = hunters(w);
-    expect(mine.length).toBe(1);
-    const [h] = mine;
+    const playerHunters = hunters(w).filter((u) => u.civId === me.id);
+    const rivalHunters = hunters(w).filter((u) => u.civId === rival.id);
+    expect(playerHunters.length).toBe(1);
+    expect(rivalHunters.length).toBe(1);
+    const [h] = playerHunters;
     expect(h.civId).toBe(me.id);
-    expect([h.homeX, h.homeY]).toEqual([LX, LY]); // a lodge's tile is its hunter's home
-    expect([Math.floor(h.x), Math.floor(h.y)]).toEqual([LX, LY]); // and it starts there
+    expect([h.homeX, h.homeY]).toEqual([LX, LY]);
+    expect([Math.floor(h.x), Math.floor(h.y)]).toEqual([LX, LY]);
     expect(h.carryAmount).toBe(0);
     expect(isFinite(h.hp) && h.hp > 0).toBe(true);
-    // nobody of the rival's is a hunter, and the rival's lodge did not call for a second one for the player
-    expect(w.units.filter((u) => u.role === 'hunter' && u.civId !== me.id).length).toBe(0);
     tickWorld(w, me, 10);
-    expect(hunters(w).length).toBe(1);
+    expect(hunters(w).length).toBe(2);
   }, 60000);
 
-  it('a rival\'s lodge alone, and a lodge that changed hands, get no hunter', () => {
+  it('a lodge owned by a living rival spawns hunters for that rival, never the player', () => {
     const { w, me } = woodsWorld(true);
     const rival = w.civs.find((c) => c.id !== me.id)!;
     lodgeAt(w, RX, RY, rival.id);
     const captured = lodgeAt(w, LX, LY, me.id);
-    captured.ownerCivId = rival.id; // taken in war: it is now the rival's
+    captured.ownerCivId = rival.id;
     invalidateRealtimeStructureCensus(w);
     tickWorld(w, me, 14);
-    expect(hunters(w).length).toBe(0);
+    expect(hunters(w).filter((u) => u.civId === me.id).length).toBe(0);
+    expect(hunters(w).filter((u) => u.civId === rival.id).length).toBe(2);
   }, 60000);
 
   it('two finished lodges get two hunters, one at each, never a third', () => {
@@ -578,18 +579,18 @@ describe('the hunting trip', () => {
     }
   });
 
-  it('a hunter whose civ is not the player\'s never hunts: it becomes a villager and takes nothing', () => {
+  it('a rival hunter actively hunts deer for its own civ and credits gameTakenFood', () => {
     const { w, me } = woodsWorld(true);
     const rival = w.civs.find((c) => c.id !== me.id)!;
     const lodge = lodgeAt(w, LX, LY, rival.id);
     const deer = addDeer(w, LX + 5, LY, 40);
     const h = spawnHunter(w, rival, lodge);
     const food0 = rival.food;
-    run(w, 15);
-    expect(alive(w, deer)).toBe(true);
-    expect(h.role).toBe('villager');
-    expect(rival.food).toBe(food0);
-    expect(rival.gameTakenFood ?? 0).toBe(0);
+    run(w, 25);
+    expect(h.role).toBe('hunter');
+    expect(alive(w, deer)).toBe(false);
+    expect(rival.food).toBeGreaterThan(food0);
+    expect(rival.gameTakenFood ?? 0).toBeGreaterThan(0);
     expect(me.gameTakenFood ?? 0).toBe(0);
   });
 

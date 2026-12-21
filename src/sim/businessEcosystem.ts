@@ -45,6 +45,15 @@ export const COMMODITY_META: Record<CommodityKind, CommodityMeta> = {
   raw_timber: { kind: 'raw_timber', icon: '🪵', label: 'Raw Timber', shortLabel: 'Timber' },
   raw_stone: { kind: 'raw_stone', icon: '🪨', label: 'Quarry Stone', shortLabel: 'Stone' },
   raw_ore: { kind: 'raw_ore', icon: '⛏️', label: 'Iron & Gold Ore', shortLabel: 'Ore' },
+  coal_fuel: { kind: 'coal_fuel', icon: '🪨', label: 'Coal & Coke', shortLabel: 'Coal' },
+  crude_oil: { kind: 'crude_oil', icon: '🛢️', label: 'Crude Oil', shortLabel: 'Crude Oil' },
+  refined_fuel: { kind: 'refined_fuel', icon: '⛽', label: 'Refined Fuel', shortLabel: 'Refined Fuel' },
+  fresh_seafood_game: {
+    kind: 'fresh_seafood_game',
+    icon: '🐟',
+    label: 'Fresh Catch & Venison',
+    shortLabel: 'Fish & Game',
+  },
   manufactured_goods: {
     kind: 'manufactured_goods',
     icon: '📦',
@@ -106,6 +115,10 @@ const ALL_COMMODITIES: readonly CommodityKind[] = [
   'raw_timber',
   'raw_stone',
   'raw_ore',
+  'coal_fuel',
+  'crude_oil',
+  'refined_fuel',
+  'fresh_seafood_game',
   'manufactured_goods',
   'processed_food',
   'brewed_goods',
@@ -118,6 +131,7 @@ const ALL_COMMODITIES: readonly CommodityKind[] = [
 ];
 
 const SPECIALTY_COMMODITIES: readonly CommodityKind[] = [
+  'refined_fuel',
   'processed_food',
   'brewed_goods',
   'furniture_goods',
@@ -130,29 +144,30 @@ const SPECIALTY_COMMODITIES: readonly CommodityKind[] = [
 
 /** What raw commodity an upstream producer needs to earn a B2B processing bonus. */
 const UPSTREAM_INPUT_NEEDED: Partial<Record<StructureType, readonly CommodityKind[]>> = {
-  food_plant: ['grain_food'],
+  refinery: ['crude_oil'],
+  food_plant: ['grain_food', 'fresh_seafood_game'],
   brewery: ['grain_food'],
   textile_plant: ['grain_food'],
   furniture_mill: ['raw_timber'],
   workshop: ['raw_timber', 'raw_stone'],
-  forge: ['raw_ore', 'raw_stone'],
-  factory: ['raw_ore', 'raw_timber', 'raw_stone'],
+  forge: ['raw_ore', 'raw_stone', 'coal_fuel'],
+  factory: ['raw_ore', 'raw_timber', 'raw_stone', 'coal_fuel', 'refined_fuel'],
   electronics_plant: ['raw_ore', 'manufactured_goods'],
   pharma_lab: ['grain_food', 'raw_ore'],
-  steel_mill: ['raw_ore'],
-  auto_plant: ['steel_alloys', 'raw_ore', 'raw_timber', 'manufactured_goods'],
+  steel_mill: ['raw_ore', 'coal_fuel'],
+  auto_plant: ['steel_alloys', 'raw_ore', 'raw_timber', 'manufactured_goods', 'refined_fuel'],
   semiconductor_fab: ['tech_goods', 'raw_ore'],
-  logistics_hub: ['manufactured_goods', 'processed_food'],
+  logistics_hub: ['manufactured_goods', 'processed_food', 'refined_fuel'],
 };
 
 /** What commodities a commercial business buys/stocks to maximize retail margins. */
 export const COMMERCIAL_SOUGHT_COMMODITIES: Partial<Record<StructureType, readonly CommodityKind[]>> = {
-  market: ['grain_food', 'processed_food', 'manufactured_goods'],
-  grocer: ['grain_food', 'processed_food'],
-  bistro: ['grain_food', 'processed_food', 'brewed_goods'],
-  tavern: ['brewed_goods', 'grain_food', 'processed_food'],
-  taproom: ['brewed_goods', 'processed_food'],
-  cocktail_bar: ['brewed_goods', 'apparel_goods'],
+  market: ['grain_food', 'processed_food', 'fresh_seafood_game', 'manufactured_goods'],
+  grocer: ['grain_food', 'processed_food', 'fresh_seafood_game'],
+  bistro: ['grain_food', 'processed_food', 'fresh_seafood_game', 'brewed_goods'],
+  tavern: ['brewed_goods', 'grain_food', 'processed_food', 'fresh_seafood_game'],
+  taproom: ['brewed_goods', 'processed_food', 'fresh_seafood_game'],
+  cocktail_bar: ['brewed_goods', 'apparel_goods', 'fresh_seafood_game'],
   boutique_arcade: ['apparel_goods', 'furniture_goods', 'tech_goods'],
   showroom: ['automobiles', 'furniture_goods', 'tech_goods', 'manufactured_goods'],
   business_park: ['semiconductors', 'tech_goods', 'processed_food', 'manufactured_goods'],
@@ -225,13 +240,36 @@ export function isSpecialtyBusiness(st: StructureType): boolean {
 
 export function getCommercialSoughtCommodities(st: StructureType): readonly CommodityKind[] {
   if (COMMERCIAL_SOUGHT_COMMODITIES[st]) return COMMERCIAL_SOUGHT_COMMODITIES[st]!;
-  if (isNightlifeVenue(st)) return ['brewed_goods', 'processed_food'];
+  if (isNightlifeVenue(st)) return ['brewed_goods', 'processed_food', 'fresh_seafood_game'];
   return [];
+}
+
+/** True when a civilization has an active domestic Coal Mine supplying coal into the supply chain (never bare stock). */
+export function hasDomesticCoalFeed(
+  civ: Pick<Civilization, 'businessEcosystem'> | undefined
+): boolean {
+  return Boolean(
+    civ?.businessEcosystem?.commodityFlows.some(
+      (f) => f.commodity === 'coal_fuel' && f.supplierCount > 0
+    )
+  );
+}
+
+/** True when a civilization produces or imports refined fuel for aviation and heavy freight. */
+export function hasRefinedFuelSupply(
+  civ: Pick<Civilization, 'businessEcosystem' | 'oil'> | undefined
+): boolean {
+  if (!civ) return false;
+  return Boolean(
+    civ.businessEcosystem?.commodityFlows.some(
+      (f) => f.commodity === 'refined_fuel' && f.supplierCount > 0
+    )
+  );
 }
 
 /** Tile commodity emissions shared across `supplyChain.ts`, `businessEcosystem.ts`, and `units.ts`. */
 export function getBusinessTileCommodities(
-  t: Pick<Tile, 'structure' | 'resourceNode' | 'blockaded'>
+  t: Pick<Tile, 'structure' | 'resourceNode' | 'blockaded'> & { resourceAmount?: number }
 ): CommodityKind[] {
   switch (t.structure) {
     case 'farm':
@@ -245,6 +283,14 @@ export function getBusinessTileCommodities(
         : t.resourceNode === 'stone'
           ? ['raw_stone']
           : ['raw_stone', 'raw_ore'];
+    case 'coal_mine':
+      return t.resourceNode === 'coal' && (t.resourceAmount ?? 1) > 0 ? ['coal_fuel'] : [];
+    case 'oil_derrick':
+      return t.resourceNode === 'oil' && (t.resourceAmount ?? 1) > 0 ? ['crude_oil'] : [];
+    case 'refinery':
+      return ['refined_fuel'];
+    case 'hunting_lodge':
+      return ['fresh_seafood_game'];
     case 'dock':
     case 'cargo_seaport':
     case 'cargo_quay':
@@ -325,13 +371,33 @@ function tileHasDeliveryAccess(tiles: Tile[][], t: Tile): boolean {
   return false;
 }
 
+function dockHasFishNearby(tiles: Tile[][], dock: Tile): boolean {
+  const h = tiles.length;
+  const w = tiles[0]?.length ?? 0;
+  const minY = Math.max(0, dock.y - 16);
+  const maxY = Math.min(h - 1, dock.y + 16);
+  const minX = Math.max(0, dock.x - 16);
+  const maxX = Math.min(w - 1, dock.x + 16);
+  for (let y = minY; y <= maxY; y++) {
+    const row = tiles[y];
+    for (let x = minX; x <= maxX; x++) {
+      const n = row[x];
+      if (n.resourceNode === 'fish' && n.terrain === 'water' && n.elevation === 0 && n.structure === 'none') {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Evaluates B2B upstream input matching, B2C commodity variety, anchor-store halos, and park/office
  * footfall synergies for one civilization. Safe to call both from `citySystems.ts` and standalone tests.
  */
 export function evaluateBusinessEcosystem(
   tiles: Tile[][],
-  civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports'> & Partial<Pick<Civilization, 'gold'>>,
+  civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports' | 'fishingRate'> &
+    Partial<Pick<Civilization, 'gold'>>,
   ownedTiles?: readonly Tile[]
 ): BusinessEcosystemEvaluation {
   const civTiles: Tile[] = [];
@@ -382,6 +448,9 @@ export function evaluateBusinessEcosystem(
         activePorts.push(t);
       }
       const em = getBusinessTileCommodities(t);
+      if (st === 'dock' && !t.blockaded && ((civ.fishingRate ?? 0) > 0 || dockHasFishNearby(tiles, t))) {
+        em.push('fresh_seafood_game');
+      }
       if (em.length > 0) {
         for (let k = 0; k < em.length; k++) {
           const c = em[k];
@@ -470,26 +539,33 @@ export function evaluateBusinessEcosystem(
   const maxFreightDist = hasLogisticsHub ? 36 : 24;
 
   // Evaluate Stage 2 B2B upstream input matching
+  const commodityBuyerCounts = new Map<CommodityKind, number>();
+  const commodityLinkedBuyers = new Map<CommodityKind, number>();
   let b2bMatchedProcessors = 0;
   for (let i = 0; i < processors.length; i++) {
     const p = processors[i];
     const needed = UPSTREAM_INPUT_NEEDED[p.structure] ?? [];
     const connected = tileHasDeliveryAccess(tiles, p);
     const matchedKinds: string[] = [];
-    if (connected) {
-      for (const rawKind of needed) {
-        const srcs = commoditySuppliersList.get(rawKind);
-        if (!srcs) continue;
-        let withinReach = false;
-        for (let si = 0; si < srcs.length; si++) {
-          const s = srcs[si];
-          const dist = Math.abs(s.x - p.x) + Math.abs(s.y - p.y);
-          if (dist <= maxFreightDist || hasLogisticsHub) {
-            withinReach = true;
-            break;
-          }
+    for (const rawKind of needed) {
+      commodityBuyerCounts.set(rawKind, (commodityBuyerCounts.get(rawKind) ?? 0) + 1);
+      if (!connected) continue;
+      const srcs = commoditySuppliersList.get(rawKind);
+      if (!srcs) continue;
+      let withinReach = false;
+      for (let si = 0; si < srcs.length; si++) {
+        const s = srcs[si];
+        const dist = Math.abs(s.x - p.x) + Math.abs(s.y - p.y);
+        if (dist <= maxFreightDist || hasLogisticsHub) {
+          withinReach = true;
+          break;
         }
-        if (withinReach) matchedKinds.push(COMMODITY_META[rawKind].shortLabel);
+      }
+      if (withinReach) {
+        matchedKinds.push(COMMODITY_META[rawKind].shortLabel);
+        if (!hasSupplyBlockage) {
+          commodityLinkedBuyers.set(rawKind, (commodityLinkedBuyers.get(rawKind) ?? 0) + 1);
+        }
       }
     }
     const produced = getBusinessTileCommodities(p).map((c) => COMMODITY_META[c].shortLabel);
@@ -518,8 +594,6 @@ export function evaluateBusinessEcosystem(
   let hospitalityEvaluated = 0;
   let commercialMultWeightSum = 0;
   let commercialWeightTotal = 0;
-  const commodityBuyerCounts = new Map<CommodityKind, number>();
-  const commodityLinkedBuyers = new Map<CommodityKind, number>();
 
   for (let i = 0; i < commercials.length; i++) {
     const c = commercials[i];

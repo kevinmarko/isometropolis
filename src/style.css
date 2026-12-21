@@ -5279,3 +5279,58 @@ dialog.map-gen-dialog {
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.22);
 }
+
+.disaster-alert-pill {
+  top: 56px;
+  border-color: rgba(251, 191, 36, 0.72);
+  background: rgba(69, 26, 3, 0.9);
+  color: #fde68a;
+  cursor: pointer;
+}
+
+.disaster-alert-pill:hover {
+  border-color: #fbbf24;
+  background: rgba(120, 53, 15, 0.94);
+}
+
+.draft-plan-bar {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.draft-plan-summary {
+  font-size: 11.5px;
+  color: #e2e8f0;
+}
+
+.story-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.story-role {
+  opacity: 0.8;
+  font-size: 11px;
+}
+
+.story-mood {
+  margin-left: auto;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.story-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.story-feedback {
+  background: rgba(15, 23, 42, 0.55);
+  border-radius: 4px;
+  padding: 4px 6px;
+}

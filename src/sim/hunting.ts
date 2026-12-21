@@ -38,13 +38,24 @@ export const HERD_REGROW_TICKS = 8;
 /** A new deer appears at least this far (tiles) from the lodge, in the wild rather than at its door. */
 export const HERD_MIN_FROM_LODGE = 5;
 /** No lodge adds a deer while this many live wildlife (the map's ambient deer included) are on the map. */
-export const WILDLIFE_CEILING = 120;
+export const WILDLIFE_CEILING = 160;
 /** How far from its lodge (tiles) a hunter looks for a deer, and how far a deer still counts toward the herd. */
 export const HUNT_RANGE = 12;
-/** The ambient unit cap other spawners respect (vehicles, ferries, trucks stop at `ctx.units.length >= 260`). */
-const AMBIENT_UNIT_CAP = 260;
-/** A lodge adds no deer once the unit list holds this many: well under the ambient cap, so deer never crowd out a ferry. */
-export const HERD_UNIT_LIMIT = AMBIENT_UNIT_CAP - 20;
+/** The ambient unit cap other spawners respect (non-wildlife vehicles/ferries/trucks stop at 260). */
+export const AMBIENT_NON_WILDLIFE_CAP = 260;
+/** Safety upper bound on total units so herds keep growing in 240+ unit cities without unbounded growth. */
+export const HERD_TOTAL_SAFETY_CAP = 600;
+/** Separate wildlife-safe unit limit (replaces the old 240 combined cap that froze late-game lodges). */
+export const HERD_UNIT_LIMIT = HERD_TOTAL_SAFETY_CAP;
+
+/** Counts non-wildlife units so wildlife herds never crowd out ferries, freight trucks, or buses. */
+export function countNonWildlifeUnits(ctx: Pick<WorldContext, 'units'>): number {
+  let n = 0;
+  for (let i = 0; i < ctx.units.length; i++) {
+    if (ctx.units[i].role !== 'wildlife') n++;
+  }
+  return n;
+}
 
 // Separate hash streams for the tile and the two animation numbers, so they do not move together.
 const TILE_STREAM = 1;
@@ -169,7 +180,7 @@ function growHerd(ctx: WorldContext, lodge: Tile): void {
  * adds wanders with `ctx.rng()` from then on, as every ambient deer does), and a world with no lodge never gets here.
  */
 export function stepHerds(ctx: WorldContext, civ: Civilization, lodges: ReadonlyArray<Tile>): void {
-  if (civ.id !== ctx.chosenCivId) return;
+  if (!civ.isAlive) return;
   for (let i = 0; i < lodges.length; i++) {
     const lodge = lodges[i];
     if (lodge.structure !== 'hunting_lodge' || lodge.buildProgress < 100 || lodge.ownerCivId !== civ.id) continue;

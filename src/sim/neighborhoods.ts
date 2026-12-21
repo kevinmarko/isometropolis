@@ -21,6 +21,13 @@ import { isClosableBusiness, isVacant } from './vacancy.ts';
 // [feat-district-identity]
 import { DISTRICT_IDENTITY_DEFS, identityActive, isCultureVenue, isIdentitySpec, isNightMarketVenue } from './districtIdentity.ts';
 // [/feat-district-identity]
+import {
+  emergentTraitEffects,
+  evaluateEmergentDistrictTraits,
+  isPortDistrictStructure,
+  isResortStripStructure,
+  isTechHubStructure,
+} from './emergentTraits.ts';
 
 export const DISTRICT_RENEWAL_GRANT_GOLD_COST = 55;
 /** Ticks an Urban Renewal Grant shields its district from new blight (and speeds recovery). */
@@ -154,6 +161,9 @@ interface NeighborhoodBucketAccum {
   cultureVenues: number;
   nightVenues: number;
   // [/feat-district-identity]
+  techBuildings: number;
+  portBuildings: number;
+  resortBuildings: number;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -182,6 +192,9 @@ function createBucketAccum(district?: CityDistrict): NeighborhoodBucketAccum {
     cultureVenues: 0,
     nightVenues: 0,
     // [/feat-district-identity]
+    techBuildings: 0,
+    portBuildings: 0,
+    resortBuildings: 0,
   };
 }
 
@@ -341,6 +354,9 @@ interface ComputedBucketMetrics {
   affordabilityPct: number;
   tourismHeritageMult: number;
   laborStaffingMult: number;
+  emergentTraits: import('../types.ts').EmergentDistrictTrait[];
+  housingPressurePct: number;
+  commuterDemandMult: number;
 }
 
 function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric = false, era = 1): ComputedBucketMetrics {
@@ -369,6 +385,9 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
       affordabilityPct: inclusionaryPolicy ? 92 : 75,
       tourismHeritageMult: idleTourismMult,
       laborStaffingMult: 1.0,
+      emergentTraits: [],
+      housingPressurePct: 0,
+      commuterDemandMult: 1,
     };
   }
 
@@ -407,13 +426,30 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
   const multiFamilyBonus = multiFamilyShare * 18;
   const inclusionaryBonus = inclusionaryPolicy ? 28 : 0;
 
+  const emergent = evaluateEmergentDistrictTraits({
+    buildingCount: n,
+    heritageScore,
+    historicLotCount: accum.historicLotCount,
+    blightPct,
+    avgLandValue,
+    avgTransit,
+    multiFamilyShare,
+    inclusionaryZoning: inclusionaryPolicy,
+    techCount: accum.techBuildings,
+    portCount: accum.portBuildings,
+    resortCount: accum.resortBuildings,
+  });
+  const traitFx = emergentTraitEffects(emergent.traits);
+  const traitAffordabilityDrag = emergent.housingPressurePct >= 70 ? Math.min(8, Math.round((emergent.housingPressurePct - 65) * 0.25)) : 0;
+
   const affordabilityPct = clamp(
     Math.round(
       baseAffordability +
         transitBonus +
         freeTransitBonus +
         multiFamilyBonus +
-        inclusionaryBonus
+        inclusionaryBonus -
+        traitAffordabilityDrag
     ),
     0,
     100
@@ -435,11 +471,11 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
   let tourismHeritageMult = 1.0;
   if (status === 'blighted') {
     tourismHeritageMult = 0.9;
-  } else if (heritageScore >= 35 || preservePolicy || idTourism > 0) {
+  } else if (heritageScore >= 35 || preservePolicy || idTourism > 0 || traitFx.tourismMultBonus > 0) {
     const scoreBoost = clamp((heritageScore - 25) / 75, 0, 1) * 0.22;
     const policyBoost = preservePolicy ? 0.06 : 0;
     const leisureBoost = district?.specialization === 'tourism_leisure' ? 0.07 : 0;
-    const rawTourism = Math.max(1.04, 1.0 + scoreBoost + policyBoost + leisureBoost + idTourism); // [feat-district-identity] + idTourism
+    const rawTourism = Math.max(1.04, 1.0 + scoreBoost + policyBoost + leisureBoost + idTourism + traitFx.tourismMultBonus); // [feat-district-identity] + idTourism
     tourismHeritageMult = Number(clamp(rawTourism, 1.0, 1.35).toFixed(2));
   }
 
@@ -459,6 +495,9 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
   }
   // [feat-district-identity]
   if (idStaffing > 0 && status !== 'blighted') laborStaffingMult = Number((laborStaffingMult + idStaffing).toFixed(2));
+  if (traitFx.staffingBonus > 0 && status !== 'blighted') {
+    laborStaffingMult = Number((laborStaffingMult + traitFx.staffingBonus).toFixed(2));
+  }
   // [/feat-district-identity]
 
   return {
@@ -470,6 +509,9 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
     affordabilityPct,
     tourismHeritageMult,
     laborStaffingMult,
+    emergentTraits: emergent.traits,
+    housingPressurePct: emergent.housingPressurePct,
+    commuterDemandMult: emergent.commuterDemandMult,
   };
 }
 
@@ -577,6 +619,9 @@ export function evaluateNeighborhoods(
       if (isNightMarketVenue(t.structure)) bucket.nightVenues++;
     }
     // [/feat-district-identity]
+    if (isTechHubStructure(t.structure)) bucket.techBuildings++;
+    if (isPortDistrictStructure(t.structure)) bucket.portBuildings++;
+    if (isResortStripStructure(t.structure)) bucket.resortBuildings++;
 
     if (t.historic) {
       bucket.historicLotCount++;
@@ -665,6 +710,9 @@ export function evaluateNeighborhoods(
       identityCultureVenues: accum.cultureVenues,
       identityNightVenues: accum.nightVenues,
       // [/feat-district-identity]
+      emergentTraits: m.emergentTraits,
+      housingPressurePct: m.housingPressurePct,
+      commuterDemandMult: m.commuterDemandMult,
     });
     closedShopsAll += accum.closedShops;
     closedFactoriesAll += accum.closedFactories;

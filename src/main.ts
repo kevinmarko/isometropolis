@@ -19,7 +19,15 @@ import { stampStructure } from './sim/stampStructure.ts'; // [feat-living-waterf
 import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
-import type { CityEventKind, CustomCoasterDesign, ThemeParkMiniGameData } from './types.ts';
+import type { CityEventKind, CustomCoasterDesign, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
+import {
+  addDraftItem,
+  evaluateDraftPlan,
+  isDraftableTool,
+  removeDraftAt,
+  stageBlueprintIntoDraft,
+  undoLastDraftItem,
+} from './sim/draftPlan.ts';
 import { CoasterDesignerModal } from './ui/coasterDesignerModal.ts';
 import { SoundEngine } from './audio.ts';
 import { CASINO_THEME_DEFS } from './sim/nightlife.ts';
@@ -286,6 +294,7 @@ function armCustomCoasterStamp(design: CustomCoasterDesign): void {
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
+  syncDraftPlanUI();
   activeCustomCoasterStamp = { design: { ...design }, rot: 0 };
   syncCustomCoasterStampBanner();
   canvas.style.cursor = 'crosshair';
@@ -342,6 +351,7 @@ function armThemeParkStamp(design: ThemeParkMiniGameData, grid: MiniParkCellKind
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
+  syncDraftPlanUI();
   const plan = compileMiniParkBlueprint(grid, 0);
   activeThemeParkStamp = { design, grid, rot: 0, plan };
   syncThemeParkStampBanner();
@@ -392,6 +402,18 @@ const blueprintPanel = new BlueprintPanel({
   library: blueprintLibrary,
   onStartCapture: () => armBlueprintCapture(),
   onStartStamp: (bp, symmetry) => armBlueprintStamp(bp, symmetry),
+  onStageToDraft: (bp) => {
+    state.draftPlan.active = true;
+    const look = renderer3d ? cameraLookTarget(cam) : null;
+    const origin = hoverTile ?? selectedTile ?? {
+      x: Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(look?.x ?? MAP_SIZE / 2) - Math.floor(bp.width / 2))),
+      y: Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(look?.z ?? MAP_SIZE / 2) - Math.floor(bp.height / 2))),
+    };
+    const staged = stageBlueprintIntoDraft(state.draftPlan, bp, origin);
+    syncDraftPlanUI();
+    hud.announce(`Staged ${staged} ghost piece(s) from "${bp.name}" into Master Plan at (${origin.x}, ${origin.y}).`);
+    sound.playClick();
+  },
   announce: (m) => hud.announce(m),
   playClick: () => sound.playClick(),
 });
@@ -412,6 +434,27 @@ let blueprintCapture: { anchor: Coord | null; end: Coord | null; dragging: boole
 let blueprintGhostInput: GhostInput | null = null;
 let blueprintGhost3d: BlueprintGhost3D | null = null;
 let blueprintCaptureKey = '';
+let draftPlanGhostInput: GhostInput | null = null;
+let draftPlanGhost3d: BlueprintGhost3D | null = null;
+
+function syncDraftPlanUI(): void {
+  const evalRes = evaluateDraftPlan(state, state.draftPlan);
+  hud.syncDraftPlanBar(state, evalRes);
+  draftPlanGhostInput = evalRes.ghostTiles.length > 0 ? { tiles: evalRes.ghostTiles, outline: null } : null;
+}
+
+function toggleDraftPlanMode(force?: boolean): void {
+  const next = force !== undefined ? force : !state.draftPlan.active;
+  if (next && blueprintsActive()) cancelBlueprintModes(true);
+  state.draftPlan.active = next;
+  syncDraftPlanUI();
+  hud.announce(
+    next
+      ? 'Master Plan Ghost Mode ON — sketch roads, transit, zones & buildings without spending funds yet.'
+      : 'Master Plan Ghost Mode paused (staged ghosts remain until committed or cleared).'
+  );
+  sound.playClick();
+}
 
 function blueprintsActive(): boolean {
   return activeBlueprintStamp !== null || blueprintCapture !== null;
@@ -1339,6 +1382,7 @@ function resetUiForNewWorld(): void {
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
+  syncDraftPlanUI();
   cancelPointerGestures(true);
   hoverTile = null;
   selectedTile = null;
@@ -1611,6 +1655,7 @@ function togglePhotoMode(force?: boolean): void {
     // [feat-blueprints]
     if (blueprintGhost3d) blueprintGhost3d.group.visible = false;
     // [/feat-blueprints]
+    if (draftPlanGhost3d) draftPlanGhost3d.group.visible = false;
     try {
       ugBar?.hidePopover?.();
     } catch {
@@ -1626,6 +1671,7 @@ function togglePhotoMode(force?: boolean): void {
     // [feat-blueprints]
     if (blueprintGhost3d) blueprintGhost3d.group.visible = blueprintGhost3d.active;
     // [/feat-blueprints]
+    if (draftPlanGhost3d) draftPlanGhost3d.group.visible = draftPlanGhost3d.active;
     if (curvePreview3d) curvePreview3d.group.visible = curvePreview3d.active && viewLayer === 'surface';
     if (viewLayer === 'underground') {
       try {
@@ -1668,6 +1714,8 @@ function exportPhotoPostcard(): void {
     const prevBlueprintVis = blueprintGhost3d?.group.visible ?? false;
     if (blueprintGhost3d) blueprintGhost3d.group.visible = false;
     // [/feat-blueprints]
+    const prevDraftPlanVis = draftPlanGhost3d?.group.visible ?? false;
+    if (draftPlanGhost3d) draftPlanGhost3d.group.visible = false;
     if (dataOverlays) dataOverlays.group.visible = false;
     if (transitOverlay) transitOverlay.mesh.visible = false;
     if (buildingHighlight) buildingHighlight.group.visible = false;
@@ -1690,6 +1738,7 @@ function exportPhotoPostcard(): void {
       // [feat-blueprints]
       if (blueprintGhost3d) blueprintGhost3d.group.visible = prevBlueprintVis;
       // [/feat-blueprints]
+      if (draftPlanGhost3d) draftPlanGhost3d.group.visible = prevDraftPlanVis;
     }
   }
   renderWorld(ctx, state, cam, viewportW, viewportH, {
@@ -1773,6 +1822,7 @@ function selectTool(tool: ToolId): void {
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
+  syncDraftPlanUI();
   if (smartFixMark && tool !== smartFixMark.tool) smartFixMark = null;
   // [review-fix] U1: the floating building card covered the map once a build tool was armed
   if (tool !== 'inspect' && tool !== 'pan' && inspectedBuilding) closeBuildingInspect();
@@ -1876,6 +1926,7 @@ function performUndo(): void {
   hud.syncRoadStyleSelection(state.activeRoadStyle, state);
   syncBridgeKindToolbar();
   syncHudPlannerToggles();
+  syncDraftPlanUI();
   hud.updateMetrics(state, true);
   refreshInspector();
   updatePreview();
@@ -1894,6 +1945,7 @@ function performRedo(): void {
   hud.syncRoadStyleSelection(state.activeRoadStyle, state);
   syncBridgeKindToolbar();
   syncHudPlannerToggles();
+  syncDraftPlanUI();
   hud.updateMetrics(state, true);
   refreshInspector();
   updatePreview();
@@ -3006,6 +3058,64 @@ document.getElementById('btn-follow-exit')?.addEventListener('click', () => {
   followCam.stop();
   syncFollowCamUI();
   sound.playClick();
+});
+document.getElementById('follow-cam-body')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-story-jump]');
+  if (!btn?.dataset.storyJump) return;
+  const parts = btn.dataset.storyJump.split(',').map(Number);
+  if (parts.length !== 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return;
+  const [jx, jy] = parts;
+  followCam.stop();
+  syncFollowCamUI();
+  centerCameraOnTile(cam, jx, jy);
+  selectedTile = { x: jx, y: jy };
+  refreshInspector();
+  sound.playClick();
+});
+document.getElementById('disaster-alert-pill')?.addEventListener('click', () => {
+  const dis = state.activeDisaster;
+  if (dis) {
+    centerCameraOnTile(cam, dis.center.x, dis.center.y);
+    selectedTile = { ...dis.center };
+    refreshInspector();
+  }
+  modals.openCityHall();
+  sound.playClick();
+});
+document.getElementById('btn-draft-plan')?.addEventListener('click', () => toggleDraftPlanMode());
+document.getElementById('btn-draft-exit')?.addEventListener('click', () => toggleDraftPlanMode(false));
+document.getElementById('btn-draft-undo')?.addEventListener('click', () => {
+  const popped = undoLastDraftItem(state.draftPlan);
+  if (!popped) return;
+  hasUnsavedChanges = true;
+  syncDraftPlanUI();
+  hud.announce(`Removed staged ghost "${popped.label}".`);
+  sound.playClick();
+});
+document.getElementById('btn-draft-clear')?.addEventListener('click', () => {
+  if (state.draftPlan.items.length === 0) return;
+  state.draftPlan.items = [];
+  hasUnsavedChanges = true;
+  syncDraftPlanUI();
+  hud.announce('Cleared all staged Master Plan ghosts.');
+  sound.playClick();
+});
+document.getElementById('btn-draft-commit')?.addEventListener('click', () => {
+  const res = state.commitDraftPlan();
+  syncDraftPlanUI();
+  if (res.ok) {
+    hasUnsavedChanges = true;
+    pendingInteractiveCommit = true;
+    renderer3d?.markInteractiveCommit();
+    hud.updateMetrics(state, true);
+    hud.syncHistoryButtons(state);
+    refreshInspector();
+    modals.renderCityHall();
+    sound.playBlessing();
+  } else {
+    sound.playAlert();
+  }
+  hud.announce(res.message);
 });
 
 document.getElementById('btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
@@ -4128,7 +4238,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  if (e.button === 0 && activeTool === 'inspect' && tryFollowDynamicAt(sx, sy)) return;
+  if (e.button === 0 && activeTool === 'inspect' && (tryFollowSimUnitAt(sx, sy) || tryFollowDynamicAt(sx, sy))) return;
 
   if (e.button === 0 && onMap && lineBuilderSession) {
     const s = lineBuilderSession;
@@ -4368,6 +4478,21 @@ function finishPointerInteraction(e: PointerEvent): void {
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
 
     if (e.type === 'pointerup' && panButton === 2 && dragDist <= 6) {
+      if (state.draftPlan.active) {
+        const { sx, sy } = getCanvasCoords(e);
+        const picked = pickTileAtScreen(sx, sy);
+        if (inBounds(picked.tx, picked.ty)) {
+          const removed = removeDraftAt(state.draftPlan, { x: picked.tx, y: picked.ty });
+          if (removed > 0) {
+            hasUnsavedChanges = true;
+            syncDraftPlanUI();
+            hud.announce(`Removed ${removed} staged ghost tile(s) at (${picked.tx}, ${picked.ty}).`);
+            sound.playClick();
+            panButton = 0;
+            return;
+          }
+        }
+      }
       pruneSelectedUnits();
       if (selectedUnitIds.size > 0) {
         const { sx, sy } = getCanvasCoords(e);
@@ -4475,8 +4600,29 @@ function finishPointerInteraction(e: PointerEvent): void {
       }
     }
 
-    // Single-click existing One-Way road with One-Way active flips direction for free
-    if (isOneWayReverseClick) {
+    if (state.draftPlan.active && isDraftableTool(activeTool) && !isOneWayReverseClick) {
+      const targetTiles = planSnap?.coords && planSnap.coords.length > 0 ? planSnap.coords : coords;
+      const added = addDraftItem(state.draftPlan, {
+        tool: activeTool,
+        tiles: targetTiles,
+        label: TOOL_DEFS[activeTool].label,
+        roadStyle: state.activeRoadStyle,
+        bridgeKind: state.activeBridgeKind,
+        zoneDensity: state.activeZoneDensity,
+        districtId: state.activeDistrictId ?? undefined,
+        buildingRot: state.activeDecreeRotation,
+        parkStyle: state.activeParkStyle,
+        casinoTheme: state.activeCasinoTheme === 'random' ? undefined : state.activeCasinoTheme,
+      });
+      if (added) {
+        hasUnsavedChanges = true;
+        syncDraftPlanUI();
+        hud.announce(`Staged "${added.label}" (${added.tiles.length}t) into Master Plan.`);
+        sound.playClick();
+      } else {
+        sound.playClick();
+      }
+    } else if (isOneWayReverseClick) {
       if (state.reverseOneWayAt(coords[0].x, coords[0].y)) {
         hasUnsavedChanges = true;
         pendingInteractiveCommit = true;
@@ -4779,6 +4925,11 @@ window.addEventListener('keydown', (e) => {
   if (e.shiftKey && keyUpper === 'C') {
     e.preventDefault();
     togglePhotoMode();
+    return;
+  }
+  if (e.shiftKey && keyUpper === 'P') {
+    e.preventDefault();
+    toggleDraftPlanMode();
     return;
   }
   if (e.key === 'Escape' && lineBuilderSession && !photoMode) {
@@ -5221,6 +5372,47 @@ function syncBuildingInspectCard(): void {
   }
 }
 
+const CLICKABLE_LIFE_ROLES: ReadonlySet<UnitAgent['role']> = new Set([
+  'hunter',
+  'boat',
+  'villager',
+  'freight_truck',
+  'bus',
+  'tram',
+  'train',
+  'freight_train',
+  'ferry',
+  'water_taxi',
+  'cargo_ship',
+  'trader',
+]);
+
+/** Click a live sim citizen/hunter/boat/freight/transit unit in Inspect mode to open its Follow & Life Story. */
+function tryFollowSimUnitAt(sx: number, sy: number): boolean {
+  if (viewLayer !== 'surface') return false;
+  const picked = pickTileAtScreen(sx, sy);
+  if (!inBounds(picked.tx, picked.ty)) return false;
+  const gx = picked.tx + 0.5;
+  const gy = picked.ty + 0.5;
+  let best: UnitAgent | null = null;
+  let bestDist = 1.4;
+  for (const u of state.units) {
+    if (u.hp <= 0 || !CLICKABLE_LIFE_ROLES.has(u.role)) continue;
+    const d = Math.hypot(u.x - gx, u.y - gy);
+    if (d < bestDist) {
+      bestDist = d;
+      best = u;
+    }
+  }
+  if (!best) return false;
+  closeBuildingInspect();
+  followCam.followUnit(best.id);
+  syncFollowCamUI();
+  hud.announce(`Following ${best.role.replace(/_/g, ' ')} #${best.id} — Esc to stop`);
+  sound.playClick();
+  return true;
+}
+
 /** Click a 3D car / pedestrian (inspect tool): lock the follow camera onto it. Returns true when one was hit. */
 function tryFollowDynamicAt(sx: number, sy: number): boolean {
   if (!(renderer3d && viewLayer === 'surface')) return false;
@@ -5388,6 +5580,7 @@ function tick(now: number): void {
       // [feat-blueprints]
       if (blueprintGhost3d) blueprintGhost3d.group.visible = false;
       // [/feat-blueprints]
+      if (draftPlanGhost3d) draftPlanGhost3d.group.visible = false;
     } else {
       if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
       dataOverlays.group.visible = true;
@@ -5443,6 +5636,12 @@ function tick(now: number): void {
         blueprintGhost3d.update(frozenTimeSec ?? now / 1000);
       }
       // [/feat-blueprints]
+      if (draftPlanGhostInput || draftPlanGhost3d) {
+        if (!draftPlanGhost3d) draftPlanGhost3d = new BlueprintGhost3D(r3.scene);
+        draftPlanGhost3d.set(draftPlanGhostInput, state.tiles, getTerrainMeshCache());
+        draftPlanGhost3d.group.visible = draftPlanGhost3d.active;
+        draftPlanGhost3d.update(frozenTimeSec ?? now / 1000);
+      }
       // 3D curve preview ribbon (depth-tested so buildings occlude it, hidden in photo/underground modes)
       const activeCurvePlan =
         (isPlacingDrag || (dragCurveMode && curvePendingStart !== null)) && currentCorridorPlan?.mode === 'curve'
@@ -5708,8 +5907,10 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
         coasterDesigner.open(x !== undefined && y !== undefined ? { x, y } : null),
       applyCustomCoaster: (x: number, y: number, design: Partial<CustomCoasterDesign>) =>
         state.applyCustomCoasterDesign(x, y, design),
-      followAtScreen: (sx: number, sy: number) => tryFollowDynamicAt(sx, sy),
-      followState: () => (followCam.procedural ? { ...followCam.procedural } : null),
+      followAtScreen: (sx: number, sy: number) => tryFollowSimUnitAt(sx, sy) || tryFollowDynamicAt(sx, sy),
+      followState: () => (followCam.procedural ? { ...followCam.procedural } : followCam.target ? { ...followCam.target } : null),
+      startTelegraphedDisaster: (kind: TelegraphedDisasterKind) => state.startTelegraphedDisaster(kind),
+      draftPlanState: () => ({ ...state.draftPlan, itemsCount: state.draftPlan.items.length }),
       overlayTris: () => (dataOverlays ? { traffic: dataOverlays.triangleCount('traffic'), landValue: dataOverlays.triangleCount('landValue'), pollution: dataOverlays.triangleCount('pollution'), buildMs: dataOverlays.lastBuildMs } : null),
       tourSteps: TOUR_STEPS.length,
       /** Screen -> tile exactly as a click would resolve it (honours the rotation tween). */

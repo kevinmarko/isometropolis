@@ -82,6 +82,7 @@ import {
 } from './utilities/common.ts';
 import { sewageLandValuePenalty, waterSourceSeedRadius } from './utilities/water.ts';
 import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
+import { coalPowerBonusMult } from './utilities/power.ts';
 import { isWorkingRefinery } from './mineSites.ts';
 import { stepGridStorage } from './cleanTech/storage.ts';
 import {
@@ -110,6 +111,8 @@ import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.t
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
 // [feat-district-identity]
 import { districtIdentityLandValue, isIdentitySpec } from './districtIdentity.ts';
+import { emergentTraitEffects } from './emergentTraits.ts';
+import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
 // [/feat-district-identity]
 import { isVacant } from './vacancy.ts';
 import { evaluateHazardResilience } from './disasters.ts';
@@ -6122,12 +6125,19 @@ export function evaluateCitySystems(
       t.educationAccess = rawEdu < 0 ? 0 : rawEdu > 100 ? 100 : rawEdu;
 
       const cleanAirBonus = (owner?.ordinances?.clean_air ? 8 : 0) + (owner?.ordinances?.green_roof_mandate ? 4 : 0);
+      const emergentLv =
+        district && owner?.neighborhoodReport
+          ? emergentTraitEffects(
+              owner.neighborhoodReport.districtReports.find((r) => r.districtId === district.id)?.emergentTraits
+            ).landValueDelta
+          : 0;
       const districtLvBonus =
         (district?.policies.ecoDistrict ? 6 : 0) +
         (district?.policies.highRiseBan ? 10 : 0) +
         (district?.policies.taxRelief ? 8 : 0) +
         (district?.specialization === 'agri_food' ? 5 : 0) +
         (district !== undefined && isIdentitySpec(district.specialization) ? districtIdentityLandValue(district, t, tiles, owner ? owner.era : 1) : 0) + // [feat-district-identity]
+        emergentLv +
         (isDistrictRenewalActive(ctx, district) ? 8 : 0);
       const historicBonus = t.historic ? 6 + (owner?.ordinances?.historic_zone ? 5 : 0) : 0;
       const baseLv = t.elevation === 0 ? 45 : 34 + t.fertility * 0.14;
@@ -6864,14 +6874,20 @@ export function evaluateCitySystems(
     );
     const computedEdu = wfEval.educationLevel;
 
+    const disasterMods = getActiveDisasterModifiers(ctx, civ.id);
     const waterStageActive = civ.era >= 2 && safePop >= 24;
     const powerStageActive = civ.era >= 2 && safePop >= 40;
     const utilBudgetMult = getDepartmentBudgetMult(civ, 'utilities');
     const powerDemand = Number(
-      (Math.max(1, acc.rawPowerDemandUnits) * seasonMods.powerDemandMult * nightMods.powerDemandMult).toFixed(1)
+      (
+        Math.max(1, acc.rawPowerDemandUnits) *
+        seasonMods.powerDemandMult *
+        nightMods.powerDemandMult *
+        disasterMods.powerDemandMult
+      ).toFixed(1)
     );
     const basePowerCapacity = Number(
-      ((acc.powerPlants * powerPlantCapacityMw(civ.era) + acc.utilSourceMw) * utilBudgetMult).toFixed(1)
+      ((acc.powerPlants * powerPlantCapacityMw(civ.era) * coalPowerBonusMult(civ) + acc.utilSourceMw) * utilBudgetMult).toFixed(1)
     );
     // Grid batteries (src/sim/cleanTech/storage.ts): idempotent within one tick; MW released from storage rescues the
     // peak before brownouts are judged.

@@ -84,6 +84,8 @@ import {
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
 import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
+import { DISASTER_DEFS } from '../sim/telegraphedDisasters.ts';
+import type { DraftPlanEvaluation } from '../sim/draftPlan.ts';
 import { BATTERY_MAX_MW, BATTERY_YARD_MWH, storageCapacityMwh } from '../sim/cleanTech/storage.ts';
 import { ecoArcologyYield } from '../sim/cleanTech/ecoArcology.ts';
 import { skybridgeLinks } from '../sim/cleanTech/skybridge.ts';
@@ -408,6 +410,13 @@ export class HudView {
   private tickerTrack = document.getElementById('ticker-track');
   private tickerPauseBtn = document.getElementById('ticker-pause') as HTMLButtonElement | null;
   private scenarioPill = document.getElementById('scenario-objectives-pill');
+  private disasterPill = document.getElementById('disaster-alert-pill') as HTMLButtonElement | null;
+  private draftPlanBtn = document.getElementById('btn-draft-plan') as HTMLButtonElement | null;
+  private draftPlanBar = document.getElementById('draft-plan-bar');
+  private draftPlanSummary = document.getElementById('draft-plan-summary');
+  private draftCommitBtn = document.getElementById('btn-draft-commit') as HTMLButtonElement | null;
+  private draftUndoBtn = document.getElementById('btn-draft-undo') as HTMLButtonElement | null;
+  private draftClearBtn = document.getElementById('btn-draft-clear') as HTMLButtonElement | null;
   private followCamTitle = document.getElementById('follow-cam-title');
   private followCamBody = document.getElementById('follow-cam-body');
   private activeHeadlineIdx = 0;
@@ -1184,6 +1193,53 @@ export class HudView {
     }
   }
 
+  public updateDisasterPill(state: WorldState): void {
+    if (!this.disasterPill) return;
+    const dis = state.activeDisaster;
+    if (!dis || dis.targetCivId !== state.chosenCivId) {
+      this.disasterPill.hidden = true;
+      return;
+    }
+    const def = DISASTER_DEFS[dis.kind];
+    const stageTxt =
+      dis.stage === 'warning'
+        ? `⚠️ Incoming in ${dis.ticksRemainingInStage}t`
+        : dis.stage === 'impact'
+          ? `🚨 Impact (${dis.ticksRemainingInStage}t)`
+          : `🛠️ Recovery (${dis.ticksRemainingInStage}t)`;
+    const promptTxt = dis.stage === 'warning' && dis.chosenResponse === 'none' ? ' · Choose response!' : '';
+    this.disasterPill.hidden = false;
+    this.disasterPill.textContent = `${def.icon} ${def.title} · ${stageTxt}${promptTxt}`;
+  }
+
+  public syncDraftPlanBar(state: WorldState, evalRes: DraftPlanEvaluation): void {
+    if (this.draftPlanBtn) {
+      this.draftPlanBtn.setAttribute('aria-pressed', state.draftPlan.active ? 'true' : 'false');
+    }
+    if (!this.draftPlanBar) return;
+    const visible = state.draftPlan.active || evalRes.itemCount > 0;
+    this.draftPlanBar.hidden = !visible;
+    if (!visible) return;
+
+    const c = evalRes.totalCost;
+    const costBits = [
+      c.gold > 0 ? `${c.gold}🪙` : '',
+      c.wood > 0 ? `${c.wood}🪵` : '',
+      c.stone > 0 ? `${c.stone}🪨` : '',
+      c.faith > 0 ? `${c.faith}⚡` : '',
+    ].filter(Boolean);
+    const costStr = costBits.length > 0 ? costBits.join(' ') : 'Free';
+    const statusStr = evalRes.itemCount === 0
+      ? 'Sketch roads, zones & buildings as ghosts (0🪙)'
+      : evalRes.affordable
+        ? `✅ Ready · ${evalRes.itemCount} items (${evalRes.tileCount}t) · ${costStr}`
+        : `⚠️ ${evalRes.itemCount} items (${evalRes.tileCount}t) · ${costStr} · ${evalRes.shortfallText ?? 'Need more funds'}`;
+    if (this.draftPlanSummary) this.draftPlanSummary.textContent = statusStr;
+    if (this.draftCommitBtn) this.draftCommitBtn.disabled = evalRes.itemCount === 0 || !evalRes.affordable;
+    if (this.draftUndoBtn) this.draftUndoBtn.disabled = evalRes.itemCount === 0;
+    if (this.draftClearBtn) this.draftClearBtn.disabled = evalRes.itemCount === 0;
+  }
+
   public updateFollowCamCard(title: string, bodyHtml: string): void {
     if (this.followCamTitle) this.followCamTitle.textContent = title;
     if (this.followCamBody) this.followCamBody.innerHTML = bodyHtml;
@@ -1607,7 +1663,8 @@ export class HudView {
       `${mgKey?.brainDrainOut ?? 0}:${mgKey?.talentInflow ?? 0}:${mgKey?.pushScore ?? 0}:${mgKey?.pullScore ?? 0}:` +
       `${arKey?.artifacts.length ?? 0}:${slottedArtCount}:${arKey?.activeSetCount ?? 0}:` +
       `${tmKey?.visitorsTotal ?? 0}:${gwKey?.airport ?? 0}:${gwKey?.cruise ?? 0}:${gwKey?.ferry ?? 0}:${gwKey?.grandCentral ?? 0}:${gwKey?.highway ?? 0}:${gwKey?.airdock ?? 0}:${tmKey?.economy?.activeTourBusLines ?? 0}:${Math.round(tmKey?.economy?.hotelOccupancyPct ?? 0)}:${Math.round((tmKey?.economy?.netTourismGold ?? tmKey?.totalTourismGold ?? 0) * 10)}:${tmKey?.isNightlifeActive ? 1 : 0}:${tmKey?.nightlifeVenueCount ?? 0}:${tmKey?.neonDistricts ?? 0}:${Math.round((tmKey?.crimeNightlifeDamping ?? 1) * 100)}:${tmKey?.eventTransitRidershipBoost ?? 0}:${surgeKey}:` +
-      `${rcKey?.rank ?? 0}:${rcKey?.tourismSharePct ?? 0}:${Math.round((rcKey?.competitionGoldPerTick ?? 0) * 10)}`;
+      `${rcKey?.rank ?? 0}:${rcKey?.tourismSharePct ?? 0}:${Math.round((rcKey?.competitionGoldPerTick ?? 0) * 10)}:` +
+      `${state.activeDisaster?.id ?? ''}:${state.activeDisaster?.stage ?? ''}:${state.activeDisaster?.ticksRemainingInStage ?? 0}:${state.activeDisaster?.chosenResponse ?? ''}`;
     if (!force && metricsKey === this.lastMetricsKey) {
       this.syncEnvironmentReadouts(state);
       return;
@@ -2129,6 +2186,7 @@ export class HudView {
 
     this.renderTickerTrack(state);
     this.updateScenarioPill(state);
+    this.updateDisasterPill(state);
 
     const nextChronCount = String(state.chronicle.length);
     if (this.lastChronicleCountText !== nextChronCount) {
@@ -3216,6 +3274,14 @@ export class HudView {
       row('Status', esc(hazard)),
       isBuilt ? row('Services', esc(serviceSummary)) : '',
     ].join('');
+    const distNeighReport =
+      district && ownerCiv?.neighborhoodReport?.districtReports
+        ? ownerCiv.neighborhoodReport.districtReports.find((r) => r.districtId === district.id)
+        : undefined;
+    const districtTraitText =
+      distNeighReport && ((distNeighReport.emergentTraits?.length ?? 0) > 0 || (distNeighReport.housingPressurePct ?? 0) > 0)
+        ? `${(distNeighReport.emergentTraits ?? []).map((tr) => `${tr.icon}${tr.label}`).join(' · ')}${(distNeighReport.emergentTraits?.length ?? 0) > 0 ? ' · ' : ''}Housing Pressure ${distNeighReport.housingPressurePct ?? 0}% (Commute ×${(distNeighReport.commuterDemandMult ?? 1).toFixed(2)})`
+        : '';
     const detailRows = [
       row('Terrain / Elev', `${esc(tile.terrain)} · Lv ${tile.elevation}`),
       tile.ownerCivId === state.chosenCivId ? row('Realm', esc(owner)) : '',
@@ -3226,6 +3292,7 @@ export class HudView {
             ? ` <button type="button" class="mini-btn" data-inspector-action="district-manage" data-district-id="${district.id}" title="Make this the active district, arm the District+ brush and show its settings">Manage</button>`
             : '')
       ),
+      districtTraitText ? row('Ward Identity', esc(districtTraitText)) : '',
       row('Zone Layer', esc(zoneText)),
       tile.buildingRot !== undefined ? row('Orientation', `${tile.buildingRot * 90}°`) : '',
       row('Fertility / Moist', `${tile.fertility}% / ${tile.moisture}%`),

@@ -313,14 +313,18 @@ describe('who pumps and sells oil', () => {
       maxHp: 150,
       ownerCivId: civ.id,
     });
-    expect(computeEconomyBreakdown(w, civ).oilPerTick).toBe(0);
-    expect(computeEconomyBreakdown(w, civ).oilSalesGoldPerTick).toBe(0);
+    expect(computeEconomyBreakdown(w, civ).oilPerTick).toBe(OIL_DERRICK_YIELD_PER_TICK);
+    expect(computeEconomyBreakdown(w, civ).oilSalesGoldPerTick).toBeGreaterThan(0);
     for (let i = 0; i < 3; i++) w.stepWorldTick();
-    expect(f.structure).toBe('oil_derrick'); // still standing
+    expect(f.structure).toBe('oil_derrick');
     expect(f.resourceNode).toBe('oil');
-    expect(f.resourceAmount).toBe(150);
-    expect(civ.oil).toBe(0);
-    // The player's own stock is not fed by a derrick it does not own either.
+    expect(f.resourceAmount).toBeLessThan(150);
+    expect(civ.oil).toBeGreaterThan(0);
+    // The player's own stock is not fed by a derrick owned by a rival.
     expect(oilOf(w.getChosenCiv())).toBe(0);
+
+    // Dead rivals stop pumping immediately.
+    civ.isAlive = false;
+    expect(computeEconomyBreakdown(w, civ).oilPerTick).toBe(0);
   });
 });

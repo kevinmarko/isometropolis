@@ -467,7 +467,11 @@ export function evaluateTension(ctx: WorldContext, civ: Civilization): Map<numbe
           : 0,
     };
     out.set(other.id, f);
-    const gain = (f.rival + f.border + f.proximity + f.lead + f.opportunity) * gainMult * cfg.relationGainMult[rel];
+    const resourceTension = (civ.diplomacyStandings?.[other.id]?.resourceFriction ?? 0) * 0.12;
+    const gain =
+      (f.rival + f.border + f.proximity + f.lead + f.opportunity + resourceTension) *
+      gainMult *
+      cfg.relationGainMult[rel];
     const prev = state.tension[other.id] ?? 0;
     state.tension[other.id] = Math.round(clamp(prev + gain - cfg.decay[rel], 0, 100) * 100) / 100;
   }

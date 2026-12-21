@@ -224,10 +224,17 @@ describe('a seeded rival run keeps the seams', () => {
       }
     }
     expect(built).toBeGreaterThan(10);
-    // Transport (a street, a highway ramp) may still cross a seam: that is not a building site. Everything else may not.
-    const transport = new Set<StructureType>(['road', 'highway_ramp']);
+    // Transport and coal mines may sit on a coal seam; everything else may not overwrite it.
+    const allowedOnSeam = new Set<StructureType>(['road', 'highway_ramp', 'coal_mine']);
     for (const t of seams) {
-      if (transport.has(t.structure)) continue;
+      if (allowedOnSeam.has(t.structure)) {
+        if (t.structure === 'coal_mine') {
+          expect(t.resourceNode === 'coal' || t.resourceAmount === 0, `seam at ${t.x},${t.y}`).toBe(true);
+        } else {
+          expect(t.resourceNode, `seam at ${t.x},${t.y}`).toBe('coal');
+        }
+        continue;
+      }
       expect(t.structure, `structure at ${t.x},${t.y}`).toBe('none');
       expect(t.resourceNode, `seam at ${t.x},${t.y}`).toBe('coal');
       expect(t.resourceAmount).toBe(SEAM_TONS);
@@ -235,17 +242,16 @@ describe('a seeded rival run keeps the seams', () => {
   }, 120_000);
 });
 
-describe('a Coal Mine captured by a computer civ', () => {
-  it('digs and sells nothing: the seam, the stockpile and the preview stay as they were', () => {
+describe('a Coal Mine operated by a computer civ', () => {
+  it('actively extracts coal and builds domestic stockpile', () => {
     const world = new WorldState('living_pantheon', 9202);
     const player = world.getChosenCiv();
     const rival = world.civs.find((c) => c.id !== player.id && c.isAlive)!;
     expect(rival).toBeDefined();
-    expect(rival.coal).toBe(0); // computer civs still carry the field: saves round-trip it
+    expect(rival.coal).toBe(0);
     expect(rival.capital).not.toBeNull();
     const cap = rival.capital!;
 
-    // The rival's finished Coal Mine on a seam beside its capital (as if taken in war), and a player's mine as the control.
     const rivalSeam = put(world, rival, cap.x + 3, cap.y + 3, 'coal_mine', {
       terrain: 'hill',
       elevation: 2,
@@ -259,19 +265,16 @@ describe('a Coal Mine captured by a computer civ', () => {
       resourceNode: 'coal',
       resourceAmount: SEAM_TONS,
     });
-    rival.coal = 40; // a stockpile that would otherwise start selling
+    rival.coal = 40;
 
     const econ = computeEconomyBreakdown(world, rival);
-    expect(econ.coalPerTick).toBe(0);
-    expect(econ.coalSalesGoldPerTick).toBe(0);
+    expect(econ.coalPerTick).toBeGreaterThan(0);
 
     stepCivilizationsTick(world);
 
     expect(rivalSeam.structure).toBe('coal_mine');
     expect(rivalSeam.resourceNode).toBe('coal');
-    expect(rivalSeam.resourceAmount).toBe(SEAM_TONS);
-    expect(rival.coal).toBe(40); // nothing dug, nothing sold: no coal gold reached the rival's treasury
-    // Control: the same tick did dig the player's seam.
+    expect(SEAM_TONS - rivalSeam.resourceAmount).toBeCloseTo(COAL_MINE_YIELD_PER_TICK, 9);
     expect(SEAM_TONS - ownSeam.resourceAmount).toBeCloseTo(COAL_MINE_YIELD_PER_TICK, 9);
   });
 });

@@ -230,6 +230,8 @@ export interface BlueprintPanelDeps {
   onStartCapture: () => void;
   /** The player picked a blueprint to stamp (optionally as a mirrored pair across `symmetry`). */
   onStartStamp: (bp: Blueprint, symmetry: BlueprintAxis | null) => void;
+  /** Add a blueprint as unpaid ghost tiles in the Master Plan. */
+  onStageToDraft?: (bp: Blueprint) => void;
   announce: (message: string) => void;
   playClick?: () => void;
 }
@@ -310,6 +312,7 @@ export class BlueprintPanel {
           <span>${bp.width} x ${bp.height} tiles, ${bp.cells.length} filled. About ${bits.length ? bits.join(', ') : 'nothing'} on open land.</span>
           <div class="bp-row">
             <button type="button" class="mini-btn" data-bp-action="stamp" data-bp-id="${id}">Stamp</button>
+            <button type="button" class="mini-btn" data-bp-action="stage-draft" data-bp-id="${id}" title="Add as unpaid ghost tiles to the Master Plan">Stage in Master Plan</button>
             <button type="button" class="mini-btn" data-bp-action="stamp-x" data-bp-id="${id}" title="Stamp it together with its mirror image on the right">Mirrored pair (left-right)</button>
             <button type="button" class="mini-btn" data-bp-action="stamp-y" data-bp-id="${id}" title="Stamp it together with its mirror image below">Mirrored pair (top-bottom)</button>
             <button type="button" class="mini-btn" data-bp-action="rename" data-bp-id="${id}">Rename</button>
@@ -423,6 +426,13 @@ export class BlueprintPanel {
         if (!bp) break;
         this.close();
         this.deps.onStartStamp(bp, action === 'stamp-x' ? 'x' : action === 'stamp-y' ? 'y' : null);
+        break;
+      }
+      case 'stage-draft': {
+        const bp = lib.get(id);
+        if (!bp) break;
+        this.close();
+        this.deps.onStageToDraft?.(bp);
         break;
       }
       case 'rename': {

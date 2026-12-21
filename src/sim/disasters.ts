@@ -2,6 +2,7 @@ import { getServiceStrength } from './serviceCapacity.ts';
 import { getDepartmentBudgetMult, isMultiTile, isMultiTilePrimary } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { evaluateFloodBarrierShield } from './canalsAndFlood.ts';
+import { getActiveDisasterModifiers, stepTelegraphedDisasterTick } from './telegraphedDisasters.ts';
 import type {
   Civilization,
   Coord,
@@ -580,6 +581,7 @@ export function stepCascadingDisastersTick(
   opts?: StepCascadingDisastersOpts
 ): void {
   stepNaturalStormsTick(ctx);
+  stepTelegraphedDisasterTick(ctx);
   if (!isCrisisEnabled(ctx, 'disasters')) {
     if (!opts?.tilesFloodCleared) {
       const rows = ctx.tiles;
@@ -656,10 +658,11 @@ export function stepCascadingDisastersTick(
 
         const owner = t.ownerCivId !== null ? ctx.getCiv(t.ownerCivId) : undefined;
         const mobilized = owner?.emergencyMode === 'flood_mobilization';
+        const dMods = owner ? getActiveDisasterModifiers(ctx, owner.id) : undefined;
         const isTornadoCore =
           w.type === 'tornado' && dist <= Math.max(1.5, w.radius * 0.75);
         const baseChance = isTornadoCore ? 1.0 : w.type === 'tornado' ? 0.6 : 0.45;
-        const chance = mobilized ? baseChance * 0.5 : baseChance;
+        const chance = (mobilized ? baseChance * 0.5 : baseChance) * (dMods ? Math.min(1.2, dMods.floodDamageMult) : 1);
         const shouldFlood =
           chance >= 1.0
             ? true
@@ -680,7 +683,8 @@ export function stepCascadingDisastersTick(
           t.blessedTimer <= 0
         ) {
           inundatedThisTick.add(key);
-          t.hp -= 6;
+          const dmg = Math.max(1, Math.round(6 * (dMods?.floodDamageMult ?? 1)));
+          t.hp -= dmg;
           if (t.hp <= 0) {
             ctx.destroyStructureAt(x, y, true);
             structureDestroyed = true;
@@ -799,6 +803,7 @@ export function stepCascadingDisastersTick(
     const civ = ctx.getCiv(t.ownerCivId);
     if (!civ || !civ.isAlive) return;
     if (civ.emergencyMode === 'fire_brigade_surge') return;
+    if (getActiveDisasterModifiers(ctx, civ.id).blockSubstationCascade) return;
 
     triggeredCivs.add(civ.id);
     civ.substationOutageTicks = Math.max(civ.substationOutageTicks ?? 0, 3);

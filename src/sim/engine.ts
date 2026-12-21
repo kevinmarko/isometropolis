@@ -445,12 +445,41 @@ import {
 } from './mineSites.ts';
 import { FISH_TILE_FULL } from './fishing.ts';
 import { stepFishAndGameTick } from './foodSources.ts';
+import { hasRefinedFuelSupply } from './businessEcosystem.ts';
+import {
+  chooseDisasterResponse as chooseTelegraphedDisasterResponse,
+  cloneTelegraphedDisaster,
+  sanitizeTelegraphedDisaster,
+  startTelegraphedDisaster as triggerTelegraphedDisaster,
+} from './telegraphedDisasters.ts';
+import {
+  cloneRegionalMegaproject,
+  contributeToRegionalMegaproject as fundRegionalMegaproject,
+  launchRegionalMegaproject as startRegionalMegaproject,
+  sanitizeCompletedMegaprojects,
+  sanitizeRegionalMegaproject,
+  toggleJointMegaprojectPact as switchJointMegaprojectPact,
+} from './regionalMegaprojects.ts';
+import {
+  cloneDraftPlan,
+  commitDraftPlan as executeDraftPlanCommit,
+  createEmptyDraftPlan,
+  sanitizeDraftPlan,
+  type DraftCommitResult,
+} from './draftPlan.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import { CASINO_THEMES } from './nightlife.ts';
 import {
   type CityIncident,
   type CityEvent,
   ActiveScenarioState,
+  CompletedMegaprojectRecord,
+  DisasterResponseChoice,
+  DraftPlan,
+  RegionalMegaproject,
+  RegionalMegaprojectKind,
+  TelegraphedDisaster,
+  TelegraphedDisasterKind,
   AdvisorPetition,
   AerialLineKind,
   AerialTransitLine,
@@ -1173,6 +1202,11 @@ export class WorldState implements WorldContext {
   public pendingWarNews: import('../types.ts').WarNewsEvents | undefined = undefined;
   public activeScenario: ActiveScenarioState | null = null;
   public activeRegionalBid: import('../types.ts').ActiveRegionalBid | null = null;
+  public activeDisaster: TelegraphedDisaster | null = null;
+  public lastDisasterEndTick: number | undefined = undefined;
+  public activeRegionalMegaproject: RegionalMegaproject | null = null;
+  public completedRegionalMegaprojects: CompletedMegaprojectRecord[] = [];
+  public draftPlan: DraftPlan = createEmptyDraftPlan();
   public newsFeed: NewsHeadline[] = [];
   public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
   public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
@@ -1829,6 +1863,7 @@ export class WorldState implements WorldContext {
       endAiWarsOnPlayer(this);
     }
     if (turnedOff.includes('disasters')) {
+      this.activeDisaster = null;
       for (let y = 0; y < this.tiles.length; y++) {
         const row = this.tiles[y];
         for (let x = 0; x < row.length; x++) {
@@ -2348,6 +2383,35 @@ export class WorldState implements WorldContext {
     return boostActiveRegionalBid(this, this.chosenCivId, mode);
   }
 
+  public chooseDisasterResponse(choice: DisasterResponseChoice): { ok: boolean; message: string } {
+    return chooseTelegraphedDisasterResponse(this, choice);
+  }
+
+  public startTelegraphedDisaster(
+    kind: TelegraphedDisasterKind,
+    center?: Coord
+  ): TelegraphedDisaster | null {
+    return triggerTelegraphedDisaster(this, kind, center);
+  }
+
+  public launchRegionalMegaproject(kind: RegionalMegaprojectKind): { ok: boolean; message: string } {
+    return startRegionalMegaproject(this, kind, this.chosenCivId);
+  }
+
+  public contributeToRegionalMegaproject(
+    mode: 'gold' | 'materials' | 'lore' = 'gold'
+  ): { ok: boolean; message: string } {
+    return fundRegionalMegaproject(this, this.chosenCivId, mode);
+  }
+
+  public toggleJointMegaprojectPact(partnerCivId: number): { ok: boolean; message: string } {
+    return switchJointMegaprojectPact(this, this.chosenCivId, partnerCivId);
+  }
+
+  public commitDraftPlan(): DraftCommitResult {
+    return executeDraftPlanCommit(this, this.draftPlan);
+  }
+
   public executeDiplomacyAction(
     targetCivId: number,
     action: 'alliance' | 'gift' | 'tribute' | 'vassalize' | 'annex_vassal' | 'envoy' | 'compact'
@@ -2613,6 +2677,7 @@ export class WorldState implements WorldContext {
       for (let i = 1; i < c.cities.length; i++) {
         const mode = hasAirdock.has(c.id) ? 'air' : 'land';
         const intlAirMult = mode === 'air' && hasIntlAirport.has(c.id) ? 1.35 : 1.0;
+        const fuelAirMult = mode === 'air' && hasRefinedFuelSupply(c) ? 1.12 : 1.0;
         routes.push({
           id: `dom-${c.id}-${i}`,
           fromCivId: c.id,
@@ -2621,7 +2686,7 @@ export class WorldState implements WorldContext {
           toCity: { ...c.cities[i] },
           mode,
           goldPerTick: Number(
-            (mode === 'air' ? (4 + eraWeight(c.era) * 0.7) * intlAirMult : 2.5 + eraWeight(c.era) * 0.5).toFixed(1)
+            (mode === 'air' ? (4 + eraWeight(c.era) * 0.7) * intlAirMult * fuelAirMult : 2.5 + eraWeight(c.era) * 0.5).toFixed(1)
           ),
           active: true,
         });
@@ -2647,14 +2712,22 @@ export class WorldState implements WorldContext {
         if (!anyMarketOrPort) continue;
         const mode = bothAir ? 'air' : bothSea ? 'sea' : 'land';
         const intlAirMult = mode === 'air' && (hasIntlAirport.has(a.id) || hasIntlAirport.has(b.id)) ? 1.35 : 1.0;
+        const fuelAirMult =
+          mode === 'air' && (hasRefinedFuelSupply(a) || hasRefinedFuelSupply(b)) ? 1.12 : 1.0;
+        const hasResource = (civ: Civilization, kind: 'coal_fuel' | 'crude_oil' | 'refined_fuel' | 'fresh_seafood_game'): boolean =>
+          Boolean(civ.businessEcosystem?.commodityFlows.some((f) => f.commodity === kind && f.supplierCount > 0));
+        const complementaryResource = (['coal_fuel', 'crude_oil', 'refined_fuel', 'fresh_seafood_game'] as const).some(
+          (k) => hasResource(a, k) !== hasResource(b, k)
+        );
+        const resourceTradeMult = complementaryResource ? 1.15 : 1.0;
         const base =
           mode === 'air'
-            ? (6 + (eraWeight(a.era) + eraWeight(b.era)) * 0.8) * intlAirMult
+            ? (6 + (eraWeight(a.era) + eraWeight(b.era)) * 0.8) * intlAirMult * fuelAirMult
             : mode === 'sea'
               ? 4.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.6
               : 3.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.5;
         const allianceMult = rel === 'alliance' ? 1.25 : 1.0;
-        const diploTradeMult = getBilateralTradeMultiplier(a, b);
+        const diploTradeMult = getBilateralTradeMultiplier(a, b) * resourceTradeMult;
         const sanctionBaked = isSanctionActiveBetween(a, b);
         const relicMult =
           mode === 'sea' && (a.id === this.chosenCivId || b.id === this.chosenCivId)
@@ -4779,12 +4852,14 @@ export class WorldState implements WorldContext {
     const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
     const preservedCrisis = { ...this.crisisSettings };
     const preservedYearLength = this.yearLengthTicks;
+    const preservedDraftPlan = cloneDraftPlan(this.draftPlan);
     const undoStack = this.undoStack;
     const redoStack = this.redoStack;
     this.restoreFromSnapshot(snapshot);
     this.undoStack = undoStack;
     this.redoStack = redoStack;
     this.crisisSettings = preservedCrisis;
+    this.draftPlan = preservedDraftPlan;
     this.setYearLengthTicks(preservedYearLength); // a player setting, like the crisis switches: undo keeps it
     for (const c of this.civs) {
       const saved = preservedAutoBuild.get(c.id);
@@ -12009,6 +12084,14 @@ export class WorldState implements WorldContext {
             boostedByCiv: { ...this.activeRegionalBid.boostedByCiv },
           }
         : null,
+      activeDisaster: cloneTelegraphedDisaster(this.activeDisaster),
+      lastDisasterEndTick: this.lastDisasterEndTick,
+      activeRegionalMegaproject: cloneRegionalMegaproject(this.activeRegionalMegaproject),
+      completedRegionalMegaprojects: this.completedRegionalMegaprojects.map((r) => ({
+        ...r,
+        participantCivIds: [...r.participantCivIds],
+      })),
+      draftPlan: cloneDraftPlan(this.draftPlan),
       deityAspect: this.deityAspect,
       festivalTimer: this.festivalTimer,
       festivalCooldown: this.festivalCooldown,
@@ -12563,6 +12646,14 @@ export class WorldState implements WorldContext {
           boostedByCiv: { ...snap.activeRegionalBid.boostedByCiv },
         }
       : null;
+    this.activeDisaster = sanitizeTelegraphedDisaster(snap.activeDisaster);
+    this.lastDisasterEndTick =
+      typeof snap.lastDisasterEndTick === 'number' && Number.isFinite(snap.lastDisasterEndTick)
+        ? Math.max(0, Math.round(snap.lastDisasterEndTick))
+        : undefined;
+    this.activeRegionalMegaproject = sanitizeRegionalMegaproject(snap.activeRegionalMegaproject);
+    this.completedRegionalMegaprojects = sanitizeCompletedMegaprojects(snap.completedRegionalMegaprojects);
+    this.draftPlan = sanitizeDraftPlan(snap.draftPlan);
     this.history = (snap.history ?? []).map((h) => ({ ...h }));
     this.yearLedger = (Array.isArray(snap.yearLedger) ? snap.yearLedger : [])
       .filter((r) => r && Number.isFinite(r.paceYear) && Number.isFinite(r.pop))
@@ -12908,6 +12999,11 @@ export class WorldState implements WorldContext {
       pendingPeaceOffer: this.pendingPeaceOffer,
       activeScenario: this.activeScenario,
       activeRegionalBid: this.activeRegionalBid,
+      activeDisaster: this.activeDisaster,
+      lastDisasterEndTick: this.lastDisasterEndTick,
+      activeRegionalMegaproject: this.activeRegionalMegaproject,
+      completedRegionalMegaprojects: this.completedRegionalMegaprojects,
+      draftPlan: this.draftPlan,
       deityAspect: this.deityAspect,
       festivalTimer: this.festivalTimer,
       festivalCooldown: this.festivalCooldown,
