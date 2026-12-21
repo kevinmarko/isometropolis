@@ -18,7 +18,7 @@ import {
 } from '../render3d/roads/surfaceRoads.ts';
 import { buildRoadsChunk } from '../render3d/roads3d.ts';
 import { WorldState } from '../sim/engine.ts';
-import type { RoadStyle, Tile } from '../types.ts';
+import type { PlazaStyle, RoadStyle, StructureType, Tile } from '../types.ts';
 import { ctxFor, resetTile } from './helpers/render3dProbe.ts';
 
 type Road = [x: number, y: number, style: RoadStyle];
@@ -69,6 +69,79 @@ function snapshot(world: WorldState, mesh: TerrainMeshCache, chunks: ReadonlyArr
     col.push(...ctx.batches.ground.col);
   }
   return { n: pos.length / 3, pos: Float64Array.from(pos), col: Float64Array.from(col) };
+}
+
+const BATCH_NAMES = ['solid', 'emissive', 'glass', 'metal', 'beam', 'ground', 'water'] as const;
+type AllSnap = Record<(typeof BATCH_NAMES)[number], Snap>;
+
+/** Like `snapshot`, but keeps every batch (booths, props, kerbs live outside `ground`), concatenated over `chunks`. */
+function snapshotAll(world: WorldState, mesh: TerrainMeshCache, chunks: ReadonlyArray<readonly [number, number]>, wearOn: boolean): AllSnap {
+  world.districts = [];
+  world.markAllRenderDirty();
+  mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+  setAB(wearOn ? undefined : { roadWear: false });
+  const acc = Object.fromEntries(BATCH_NAMES.map((k) => [k, { pos: [] as number[], col: [] as number[] }])) as Record<(typeof BATCH_NAMES)[number], { pos: number[]; col: number[] }>;
+  for (const [cx, cy] of chunks) {
+    const ctx = ctxFor(world, mesh, cx, cy);
+    buildRoadsChunk(ctx);
+    for (const k of BATCH_NAMES) {
+      const b = ctx.batches[k]; // `beam` and `water` are optional on a chunk
+      if (!b) continue;
+      for (let i = 0; i < b.pos.length; i++) acc[k].pos.push(b.pos[i]);
+      for (let i = 0; i < b.col.length; i++) acc[k].col.push(b.col[i]);
+    }
+  }
+  const out = {} as AllSnap;
+  for (const k of BATCH_NAMES) out[k] = { n: acc[k].pos.length / 3, pos: Float64Array.from(acc[k].pos), col: Float64Array.from(acc[k].col) };
+  return out;
+}
+
+/** Vertex indices of `snap` whose colour is exactly one of `cs`. */
+function withAnyColour(snap: Snap, cs: readonly RGB[]): number[] {
+  const out = new Set<number>();
+  for (const c of cs) for (const i of withColour(snap, c)) out.add(i);
+  return [...out].sort((a, b) => a - b);
+}
+
+const distinctG = (snap: Snap, idx: number[]): number => new Set(idx.map((i) => snap.col[i * 3 + 1].toFixed(7))).size;
+
+/**
+ * Wear is geometry-free and confined to `carriageway` (indices into the ground batch): every batch has the same vertex
+ * count and positions on versus off, every other batch is bit-identical, and so is every ground vertex outside the set.
+ */
+function expectWearConfinedTo(off: AllSnap, on: AllSnap, carriageway: number[]): void {
+  for (const k of BATCH_NAMES) {
+    expect(on[k].n, `${k} vertex count`).toBe(off[k].n);
+    expect(Array.from(on[k].pos), `${k} positions`).toEqual(Array.from(off[k].pos));
+    if (k !== 'ground') expect(Array.from(on[k].col), `${k} colours`).toEqual(Array.from(off[k].col));
+  }
+  const worn = new Set(carriageway);
+  let outside = 0;
+  for (let i = 0; i < off.ground.n; i++) {
+    if (worn.has(i)) continue;
+    outside++;
+    expect(on.ground.col[i * 3]).toBe(off.ground.col[i * 3]);
+    expect(on.ground.col[i * 3 + 1]).toBe(off.ground.col[i * 3 + 1]);
+    expect(on.ground.col[i * 3 + 2]).toBe(off.ground.col[i * 3 + 2]);
+  }
+  expect(outside, 'ground vertices outside the carriageway (markings, aprons, islands)').toBeGreaterThan(0);
+}
+
+/**
+ * Each worn vertex is its un-worn colour times the field at its own position, scaled by `amp` (1 asphalt, 0.5 paving):
+ * value factor 1 + (roadWearFactor - 1) * amp, and a warm shift of at most ROAD_WEAR_WARM * amp that is red-up, blue-down.
+ */
+function expectFollowsFieldAmp(off: Snap, on: Snap, idx: number[], amp: number): void {
+  for (const i of idx) {
+    const f = 1 + (roadWearFactor(on.pos[i * 3], on.pos[i * 3 + 2]) - 1) * amp;
+    const gr = on.col[i * 3 + 1] / off.col[i * 3 + 1];
+    expect(gr).toBeCloseTo(f, 9);
+    const warmR = on.col[i * 3] / off.col[i * 3] / gr - 1;
+    const warmB = 1 - on.col[i * 3 + 2] / off.col[i * 3 + 2] / gr;
+    expect(warmR).toBeGreaterThanOrEqual(-EPS);
+    expect(warmR).toBeLessThanOrEqual(ROAD_WEAR_WARM * amp + EPS);
+    expect(warmB).toBeCloseTo(warmR, 9);
+  }
 }
 
 /** Every street-coloured vertex of a plain (armCount < 3) road follows the field exactly: value factor, warm shift. */
@@ -409,6 +482,220 @@ describe('road wear (vertex colour only)', () => {
       for (const i of idx) worst = Math.max(worst, Math.abs(on.col[i * 3 + 1] / BASE_COBBLE[1] - 1));
       expect(worst).toBeGreaterThan(0.002);
       expect(worst).toBeLessThanOrEqual(0.5 * (ROAD_WEAR_AMP + ROAD_WEAR_FINE_AMP) + EPS);
+    });
+  });
+
+  describe('roundabouts, toll plazas and pedestrian streets', () => {
+    const WHITE = rgb('#f1f5f9');
+    const PAVER_PALETTES: Record<PlazaStyle, readonly RGB[]> = {
+      cobble_plaza: [rgb('#e0d6c3'), rgb('#d2c5ae'), rgb('#c2b298')],
+      night_market_street: [rgb('#6c615a'), rgb('#837062'), rgb('#9a644e')],
+      cafe_promenade: [rgb('#cdb695'), rgb('#dac8aa'), rgb('#b89577')],
+    };
+    const ALL_PAVERS = Object.values(PAVER_PALETTES).flat();
+
+    /** A civic structure on the patch (the surface builders read nothing else from it). */
+    function put(x: number, y: number, structure: StructureType, extra: Partial<Tile> = {}): void {
+      const t = world.tiles[y][x];
+      t.structure = structure;
+      t.level = 2;
+      Object.assign(t, extra);
+    }
+    function build(layout: () => void, wearOn: boolean): AllSnap {
+      clearPatch();
+      layout();
+      return snapshotAll(world, mesh, [[CX, CY]], wearOn);
+    }
+    const streets = (...at: ReadonlyArray<readonly [number, number]>): void => {
+      for (const [x, y] of at) put(x, y, 'road', { roadStyle: 'street' });
+    };
+    /** The street arms next to a civic tile are worn by the road builder that already exists, so they count as worn too. */
+    const withStreetArms = (snap: AllSnap, carriageway: number[]): number[] => [...carriageway, ...withColour(snap.ground, BASE_STREET)];
+
+    describe('roundabout', () => {
+      /** One roundabout on (20, 20) with a street on each side, so its four zebras are emitted. */
+      const layout = (): void => {
+        put(20, 20, 'roundabout');
+        streets([19, 20], [21, 20], [20, 19], [20, 21]);
+      };
+      let off: AllSnap;
+      let on: AllSnap;
+      let carriageway: number[];
+
+      beforeAll(() => {
+        off = build(layout, false);
+        on = build(layout, true);
+        carriageway = withColour(off.ground, BASE_AVENUE); // the rotary ring and the four approach stubs
+      });
+
+      it('has a carriageway to wear: the ring and four approach stubs, and its zebras and lane dashes beside them', () => {
+        expect(carriageway.length).toBeGreaterThanOrEqual(240); // 20 ring quads + 4 stub boxes (5 faces each), 6 vertices a face
+        expect(withColour(off.ground, WHITE).length).toBeGreaterThan(48 + 60); // 8 lane dashes, plus the zebra stripes
+      });
+
+      it('is one flat colour with the flag off and worn with it on', () => {
+        expect(distinctG(off.ground, carriageway)).toBe(1);
+        expect(distinctG(on.ground, carriageway)).toBeGreaterThan(20);
+      });
+
+      it('adds no geometry and leaves zebras, dashes, apron, islands, fountain and trees bit-identical', () => {
+        expectWearConfinedTo(off, on, withStreetArms(off, carriageway));
+      });
+
+      it('follows the asphalt field exactly (full amplitude, no junction stain on the ring)', () => {
+        expectFollowsFieldAmp(off.ground, on.ground, carriageway, 1);
+      });
+
+      it('stays darker than the street arms it joins, like an avenue', () => {
+        const streetIdx = withColour(off.ground, BASE_STREET);
+        expect(streetIdx.length).toBeGreaterThan(20);
+        let ringMax = -Infinity;
+        for (const i of carriageway) ringMax = Math.max(ringMax, luma(on.ground.col[i * 3], on.ground.col[i * 3 + 1], on.ground.col[i * 3 + 2]));
+        let streetMin = Infinity;
+        for (const i of streetIdx) streetMin = Math.min(streetMin, luma(on.ground.col[i * 3], on.ground.col[i * 3 + 1], on.ground.col[i * 3 + 2]));
+        expect(ringMax).toBeLessThan(streetMin);
+      });
+
+      it('is deterministic: a second build gives identical colours', () => {
+        const again = build(layout, true);
+        expect(Array.from(again.ground.col)).toEqual(Array.from(on.ground.col));
+      });
+    });
+
+    describe('toll booth', () => {
+      /** A north-south plaza on (24, 22) and an east-west one on (26, 26), each between two streets. */
+      const layout = (): void => {
+        put(24, 22, 'toll_booth', { roadDir: 0 });
+        streets([24, 21], [24, 23]);
+        put(26, 26, 'toll_booth', { roadDir: 2 });
+        streets([25, 26], [27, 26]);
+      };
+      let off: AllSnap;
+      let on: AllSnap;
+      let carriageway: number[];
+
+      beforeAll(() => {
+        off = build(layout, false);
+        on = build(layout, true);
+        carriageway = withColour(off.ground, BASE_AVENUE); // the asphalt apron quad of each plaza
+      });
+
+      const apronOf = (snap: Snap, idx: number[], tx: number, ty: number): number[] =>
+        idx.filter((i) => snap.pos[i * 3] >= tx - EPS && snap.pos[i * 3] <= tx + 1 + EPS && snap.pos[i * 3 + 2] >= ty - EPS && snap.pos[i * 3 + 2] <= ty + 1 + EPS);
+
+      it('has one two-triangle asphalt apron per plaza', () => {
+        expect(carriageway.length).toBe(12);
+        expect(apronOf(off.ground, carriageway, 24, 22).length).toBe(6);
+        expect(apronOf(off.ground, carriageway, 26, 26).length).toBe(6);
+      });
+
+      it('is one flat colour with the flag off and worn with it on, on each plaza', () => {
+        for (const [tx, ty] of [[24, 22], [26, 26]] as const) {
+          const apron = apronOf(off.ground, carriageway, tx, ty);
+          expect(distinctG(off.ground, apron)).toBe(1);
+          expect(distinctG(on.ground, apron)).toBeGreaterThanOrEqual(3); // its four corners sit at four field values
+        }
+      });
+
+      it('adds no geometry and leaves the island, booths, barriers, canopy, beacons and poles bit-identical', () => {
+        expectWearConfinedTo(off, on, withStreetArms(off, carriageway));
+        // the booths and canopy are really there to be left alone
+        expect(on.solid.n).toBeGreaterThan(0);
+        expect(on.metal.n).toBeGreaterThan(0);
+        expect(on.glass.n).toBeGreaterThan(0);
+        expect(on.emissive.n).toBeGreaterThan(0);
+      });
+
+      it('follows the asphalt field exactly (full amplitude)', () => {
+        expectFollowsFieldAmp(off.ground, on.ground, carriageway, 1);
+      });
+    });
+
+    describe('pedestrian street', () => {
+      const ROWS: ReadonlyArray<readonly [number, PlazaStyle]> = [
+        [20, 'cobble_plaza'],
+        [24, 'night_market_street'],
+        [28, 'cafe_promenade'],
+      ];
+      /** Five paved tiles in each of the three plaza styles, one with a street at its end (so it gets bollards). */
+      const layout = (): void => {
+        for (const [y, plazaStyle] of ROWS) for (let x = 19; x <= 23; x++) put(x, y, 'pedestrian_street', { plazaStyle });
+        streets([18, 20]);
+      };
+      /** The same, with two plaza tiles lifted so the pavers follow a slope (the conforming-polygon path). */
+      const slopedLayout = (): void => {
+        layout();
+        world.tiles[20][21].elevation = 2;
+        world.tiles[20][22].elevation = 3;
+      };
+      let off: AllSnap;
+      let on: AllSnap;
+      let pavers: number[];
+
+      beforeAll(() => {
+        off = build(layout, false);
+        on = build(layout, true);
+        pavers = withAnyColour(off.ground, ALL_PAVERS);
+      });
+
+      it('has 16 paver quads on each of the fifteen tiles', () => {
+        expect(pavers.length).toBe(15 * 16 * 6);
+      });
+
+      it('is a flat mosaic with the flag off and worn with it on (more than the three paver tones)', () => {
+        expect(distinctG(off.ground, pavers)).toBeLessThanOrEqual(9);
+        expect(distinctG(on.ground, pavers)).toBeGreaterThan(40);
+        for (const [y, style] of ROWS) {
+          const row = pavers.filter((i) => Math.abs(off.ground.pos[i * 3 + 2] - (y + 0.5)) < 0.5 + EPS && off.ground.pos[i * 3] >= 19 && off.ground.pos[i * 3] <= 24);
+          expect(distinctG(off.ground, row), style).toBeLessThanOrEqual(3);
+          expect(distinctG(on.ground, row), style).toBeGreaterThan(12);
+        }
+      });
+
+      it('adds no geometry and leaves bollards, stalls, umbrellas, benches, lamps and overlays bit-identical', () => {
+        expectWearConfinedTo(off, on, withStreetArms(off, pavers));
+        expect(on.solid.n).toBeGreaterThan(0);
+        expect(on.metal.n).toBeGreaterThan(0);
+      });
+
+      it('wears at half amplitude, like cobble (paved stone, not asphalt strength)', () => {
+        expectFollowsFieldAmp(off.ground, on.ground, pavers, 0.5);
+        let worst = 0;
+        for (const i of pavers) worst = Math.max(worst, Math.abs(on.ground.col[i * 3 + 1] / off.ground.col[i * 3 + 1] - 1));
+        expect(worst).toBeGreaterThan(0.002);
+        expect(worst).toBeLessThanOrEqual(0.5 * (ROAD_WEAR_AMP + ROAD_WEAR_FINE_AMP) + EPS);
+      });
+
+      it('has no seam between neighbouring pavers or tiles (equal positions, equal factors)', () => {
+        const seen = new Map<string, number>();
+        let shared = 0;
+        for (const i of pavers) {
+          const key = `${on.ground.pos[i * 3].toFixed(6)},${on.ground.pos[i * 3 + 2].toFixed(6)}`;
+          const f = on.ground.col[i * 3 + 1] / off.ground.col[i * 3 + 1];
+          const prev = seen.get(key);
+          if (prev === undefined) seen.set(key, f);
+          else {
+            shared++;
+            expect(f).toBeCloseTo(prev, 12);
+          }
+        }
+        expect(shared).toBeGreaterThan(100);
+      });
+
+      it('slopes: the same rules hold on tiles whose pavers follow a slope', () => {
+        const offS = build(slopedLayout, false);
+        const onS = build(slopedLayout, true);
+        const idx = withAnyColour(offS.ground, ALL_PAVERS);
+        expect(idx.length).toBeGreaterThanOrEqual(pavers.length); // a paver the diagonal crease crosses is split in two
+        expect(new Set(idx.map((i) => offS.ground.pos[i * 3 + 1].toFixed(5))).size).toBeGreaterThan(2); // the pavers really climb
+        expectWearConfinedTo(offS, onS, withStreetArms(offS, idx));
+        expectFollowsFieldAmp(offS.ground, onS.ground, idx, 0.5);
+      });
+
+      it('is deterministic: a second build gives identical colours', () => {
+        const again = build(layout, true);
+        expect(Array.from(again.ground.col)).toEqual(Array.from(on.ground.col));
+      });
     });
   });
 });

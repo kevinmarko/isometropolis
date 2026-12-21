@@ -127,6 +127,15 @@ function moveTailToEmissive(src: GeoBatch, from: number, dst: GeoBatch, e: numbe
   dst.useEmis = true;
 }
 
+/** Tags the vertices `src` gained since `from` (a vertex count) with one steady glow `e`, in place (nothing moves). */
+function tagTailInPlace(src: GeoBatch, from: number, e: number): void {
+  const n = src.vertexCount;
+  if (n <= from) return;
+  const em = src.emis; // a live view onto the batch's own buffer: written at once, never kept (see the GeoBatch class comment)
+  for (let i = from; i < n; i++) em[i] = e;
+  src.useEmis = true; // the mesh builder uploads `aEmis` only for a batch that says so
+}
+
 /**
  * Facade wash: everything `draw` adds to the batch it is handed lights up as a faint steady glow `e`
  * (`FLOOD_WASH_E` for walls, `FLOOD_CROWN_E` for towers and domes) on a powered, undamaged lot, and stays plain solid
@@ -135,28 +144,38 @@ function moveTailToEmissive(src: GeoBatch, from: number, dst: GeoBatch, e: numbe
  * keeps its walls solid and sooty rather than showing clean washed pieces.)
  *
  * Wrap primitive calls (`f.box`, `f.rbox`, `f.cyl`, `f.hip`, `f.dome`, `f.ellipsoid`, a tube helper) and pass `bat`
- * instead of `f.b.s`. The pieces are drawn into `from` (the solid batch) first, so the
- * city colour grade and the lot's own LOD scope act on them exactly as before, and only then moved (same vertices,
- * same colours, same normals) into the emissive batch (or its near / far LOD child) with the glow tag. That keeps the
- * triangle count, the day colours and the draw calls unchanged. Anything `draw` writes to another batch (glass, its own
- * emissive lamps) is left alone, so do not wrap windowed blocks, drums or arched faces: they carry their own window
- * and lantern tags.
+ * instead of `f.b.s`. Anything `draw` writes to another batch (glass, its own emissive lamps) is left alone, so do not
+ * wrap windowed blocks, drums or arched faces: they carry their own window and lantern tags.
+ *
+ * Two ways to light the pieces, so the daytime look never changes:
+ * - Solid pieces (`from` is the solid batch, the default) are drawn into `from` first, so the city colour grade and the
+ *   lot's own LOD scope act on them exactly as before, and only then moved (same vertices, same colours, same normals)
+ *   into the emissive batch (or its near / far LOD child) with the glow tag.
+ * - Metal pieces (`from` is `lot.f.b.m`: bronze and gold statues, tridents) are NOT moved: the emissive batch is matte
+ *   (roughness 0.55, metalness 0.05) and would flatten their metal look (0.4 / 0.6, sky reflection) by day. They stay in
+ *   the metal batch and the same vertices are tagged in place, in the core and in its near / far children. The metal
+ *   material reads the tag with the emissive material's night glow (`patchMetal` in `materials3d.ts`), which is zero by
+ *   day, so the material, colours, normals and triangles are all untouched.
+ * Either way the triangle count and the draw calls are unchanged.
  */
 export function floodWash(lot: Lot, e: number, draw: (bat: GeoBatch) => void, from: GeoBatch = lot.f.b.s): void {
   if (
     !(lot.lit > 0) || lot.abandoned || lot.damaged || lot.scorched || !perfOn('floodWash') ||
-    // Bronze and gold statues live in the metal batch (roughness 0.4, metalness 0.6, sky reflection). The emissive
-    // batch is a matte material, so washing them would flatten their metal look by day on powered lots only.
-    from === lot.f.b.m ||
     footprintDamageBucket(lot.tiles, lot.t, lot.w, lot.h) > 0
   ) {
     draw(from);
     return;
   }
-  const em = lot.f.b.e;
   const near = from.lodNear, far = from.lodFar;
   const start = from.vertexCount, startNear = near ? near.vertexCount : 0, startFar = far ? far.vertexCount : 0;
   draw(from);
+  if (from === lot.f.b.m) {
+    tagTailInPlace(from, start, e);
+    if (near) tagTailInPlace(near, startNear, e);
+    if (far) tagTailInPlace(far, startFar, e);
+    return;
+  }
+  const em = lot.f.b.e;
   moveTailToEmissive(from, start, em, e);
   if (near && em.lodNear) moveTailToEmissive(near, startNear, em.lodNear, e);
   if (far && em.lodFar) moveTailToEmissive(far, startFar, em.lodFar, e);
