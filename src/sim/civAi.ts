@@ -30,10 +30,13 @@ import {
   type ServiceKind,
 } from './serviceCapacity.ts';
 import {
+  COAL_MINE_DRAIN_PER_TICK,
+  COAL_MINE_YIELD_PER_TICK,
   ERA_DEFS,
   MAX_ERA,
   STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
+  coalSale,
   createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
@@ -198,6 +201,7 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
+import { hasStoneDeposit, isCoalSeam } from './mineSites.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
@@ -1007,10 +1011,13 @@ export function pickArchetypeForZone(
       ['food_plant', 0.14],
     ]);
   }
-  if (spec === 'forestry' && tier <= 2) {
+  // A coal seam is kept for the Coal Mine (no lumber camp or stone mine on one), and a stone mine needs a real stone or
+  // gold-ore deposit: a bare hill or scorched rock no longer counts, so a mining district only mines its deposits.
+  const onCoalSeam = isCoalSeam(t);
+  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && onCoalSeam)) {
     return tier === 1 ? 'lumber_camp' : pickInd(roll, [['furniture_mill', 0.52], ['workshop', 0.36], ['logistics_hub', era >= 2 ? 0.18 : 0]]);
   }
-  if (spec === 'mining' && tier <= 2) {
+  if (spec === 'mining' && tier <= 2 && hasStoneDeposit(t)) {
     return 'mine';
   }
   if (spec === 'agri_food' && tier <= 2) {
@@ -1037,8 +1044,8 @@ export function pickArchetypeForZone(
   };
 
   if (tier === 1) {
-    if (t.terrain === 'forest' || t.resourceNode === 'timber') return 'lumber_camp';
-    if (t.terrain === 'hill' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') return 'mine';
+    if (!onCoalSeam && (t.terrain === 'forest' || t.resourceNode === 'timber')) return 'lumber_camp';
+    if (hasStoneDeposit(t)) return 'mine';
     const fertile = t.terrain === 'fertile' || t.fertility >= 62 || era === 1;
     const options: Array<readonly [StructureType, number]> = [
       ['farm', fertile ? 0.18 + t.fertility / 400 : 0],
@@ -1216,11 +1223,15 @@ export function isArchetypeValidForZoneTier(
     }
     if (st === 'business_park' || st === 'logistics_hub' || st === 'workshop' || st === 'furniture_mill' || st === 'food_plant') return true;
   }
-  if (spec === 'forestry' && tier <= 2) {
+  // Mirrors the picker above, tile for tile: a coal seam is never given a lumber camp, and only a real deposit is given a
+  // mine. Off a deposit the ordinary pool below applies; a mine already standing there stays valid (built mines are
+  // grandfathered, so the upgrade scan never tears one down for the new rule).
+  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && isCoalSeam(t))) {
     return tier === 1 ? st === 'lumber_camp' : st === 'furniture_mill' || st === 'workshop' || (era >= 2 && st === 'logistics_hub');
   }
   if (spec === 'mining' && tier <= 2) {
-    return st === 'mine';
+    if (hasStoneDeposit(t)) return st === 'mine';
+    if (st === 'mine') return true;
   }
   if (spec === 'agri_food' && tier <= 2) {
     return tier === 1 ? st === 'farm' : st === 'granary' || st === 'food_plant' || st === 'brewery' || (era >= 2 && st === 'logistics_hub');
@@ -3164,9 +3175,10 @@ function siteSharedScore(
   if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
   if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
   if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) return -Infinity;
-  if (kind === 'mine' && t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore' && t.terrain !== 'hill' && t.terrain !== 'scorched') {
-    return -Infinity;
-  }
+  // Same rule as the Mill / Mine decree (mineSites.ts): a mine needs a real stone or gold-ore deposit, and neither a
+  // mine nor a lumber camp is ever sited on a coal seam, which is kept for the Coal Mine.
+  if (kind === 'mine' && !hasStoneDeposit(t)) return -Infinity;
+  if ((kind === 'mine' || kind === 'lumber_camp') && isCoalSeam(t)) return -Infinity;
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
   if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
@@ -3176,7 +3188,6 @@ function siteSharedScore(
   if (t.ownerCivId === civ.id) score += 6;
   if (kind === 'farm' && (t.terrain === 'fertile' || t.fertility > 70)) score += 10;
   if (kind === 'lumber_camp' && t.terrain === 'forest') score += 12;
-  if (kind === 'mine' && (t.resourceNode === 'gold_ore' || t.resourceNode === 'stone')) score += 14;
   if (kind === 'house' && t.terrain !== 'forest') score += 4;
   if (kind === 'aqueduct') {
     if (nearWater || hasNearbyTile(ctx.tiles, x, y, 2.5, (n) => n.structure === 'house' || n.structure === 'farm')) {
@@ -3335,6 +3346,13 @@ export interface CivStructureCounts {
   farmLevels: number;
   mills: number;
   mines: number;
+  /** Finished Coal Mines (not counted in `mines`: they dig coal, not stone). */
+  coalMines: number;
+  /**
+   * The seam tiles of the Coal Mines that are finished and still have coal under them, so the economy reads the
+   * seams without another map scan. Live tile objects: only the real income step may change them.
+   */
+  coalSeams: Tile[];
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3492,6 +3510,8 @@ export function createEmptyCounts(): CivStructureCounts {
     farmLevels: 0,
     mills: 0,
     mines: 0,
+    coalMines: 0,
+    coalSeams: [],
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -3736,6 +3756,12 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   } else if (t.structure === 'mine') {
     c.mines += yieldWt;
     if (spec === 'mining') c.miningStoneBonus += 0.75 * yieldWt;
+  } else if (t.structure === 'coal_mine') {
+    // The preview censuses also pass half-built structures; only a finished mine digs, so the rate shown is the rate paid.
+    if (t.buildProgress >= 100) {
+      c.coalMines++;
+      if (t.resourceNode === 'coal' && t.resourceAmount > 0) c.coalSeams.push(t);
+    }
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
     if (spec === 'forestry') c.forestryWoodBonus += 0.7 * yieldWt;
@@ -4136,6 +4162,8 @@ function computeRawYields(
   netFood: number;
   wood: number;
   stone: number;
+  /** Tons of coal the Coal Mines dig this tick. A read only: the income step does the digging. */
+  coal: number;
   gold: number;
   tourismGrossGold: number;
   tourismUpkeepGold: number;
@@ -4512,12 +4540,24 @@ function computeRawYields(
     deityMods.faithRateMult *
     factionMods.faithMult *
     charterMods.faithMult;
+  // Coal Mines: a flat load from each seam that still has coal (no staffing or power factor), never more than the seam
+  // holds. A city from before coal existed has no stockpile to add it to, so it digs nothing.
+  let coal = 0;
+  if (civ.coal !== undefined) {
+    for (let i = 0; i < stat.coalSeams.length; i++) {
+      const seam = stat.coalSeams[i];
+      if (seam.resourceNode === 'coal' && seam.resourceAmount > 0) {
+        coal += Math.min(COAL_MINE_YIELD_PER_TICK, seam.resourceAmount);
+      }
+    }
+  }
   return {
     food,
     foodConsumed,
     netFood,
     wood,
     stone,
+    coal,
     gold,
     tourismGrossGold,
     tourismUpkeepGold,
@@ -4672,6 +4712,10 @@ export interface EconomyBreakdown {
   netFoodPerTick: number;
   woodPerTick: number;
   stonePerTick: number;
+  /** Tons of coal the Coal Mines dig each tick (0 for a city with no coal stock). */
+  coalPerTick: number;
+  /** Gold the coal stockpile sells for this tick, after this tick's digging is added (0 for a city with no coal stock). */
+  coalSalesGoldPerTick: number;
   goldPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
@@ -4746,6 +4790,9 @@ export function computeEconomyBreakdown(
     netFoodPerTick: round1(raw.netFood),
     woodPerTick: round1(raw.wood),
     stonePerTick: round1(raw.stone),
+    coalPerTick: round1(raw.coal),
+    // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
+    coalSalesGoldPerTick: civ.coal === undefined ? 0 : round1(coalSale(civ.coal + raw.coal).gold),
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -4783,6 +4830,7 @@ export function computeEconomyBreakdown(
         Math.round(
           stat.mills +
             stat.mines +
+            stat.coalMines +
             stat.workshops +
             stat.warehouses +
             stat.factories +
@@ -7956,7 +8004,45 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     civ.food = Math.max(stat.farms > 0 ? 8 : 0, civ.food + yields.netFood);
     civ.wood += yields.wood;
     civ.stone += yields.stone;
-    civ.gold += yields.gold;
+    // Coal Mines: dig what each seam gives and take the same tons out of it. This is the only place the seams change
+    // (the HUD rate preview and every other pass only read them), and it runs once per macro tick. The seam is read
+    // again here, so one that was built over or terraformed since the census digs nothing and credits nothing.
+    if (civ.coal !== undefined && stat.coalSeams.length > 0) {
+      let dug = 0;
+      for (let i = 0; i < stat.coalSeams.length; i++) {
+        const seam = stat.coalSeams[i];
+        if (
+          seam.ownerCivId !== civ.id ||
+          seam.structure !== 'coal_mine' ||
+          seam.buildProgress < 100 ||
+          seam.resourceNode !== 'coal' ||
+          seam.resourceAmount <= 0
+        ) {
+          continue;
+        }
+        const take = Math.min(COAL_MINE_DRAIN_PER_TICK, seam.resourceAmount);
+        dug += take;
+        if (take >= seam.resourceAmount) {
+          // Dug out. The mine stays and idles. Only now does the map redraw: a tick's worth of coal changes nothing visible.
+          seam.resourceAmount = 0;
+          seam.resourceNode = 'none';
+          ctx.markTileDirty?.(seam.x, seam.y, false);
+        } else {
+          seam.resourceAmount -= take;
+        }
+      }
+      civ.coal += dug;
+    }
+    // Coal sells for gold: a share of the stockpile, counted after this tick's digging was added, goes to market. This
+    // runs for any city with a stockpile, mine or no mine, so what is left after a seam runs dry still sells down to 0.
+    // A legacy city (no stockpile) sells nothing.
+    let coalSaleGold = 0;
+    if (civ.coal !== undefined) {
+      const sale = coalSale(civ.coal);
+      civ.coal -= sale.tons;
+      coalSaleGold = sale.gold;
+    }
+    civ.gold += yields.gold + coalSaleGold;
     civ.knowledge += yields.lore;
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders

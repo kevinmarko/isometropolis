@@ -58,7 +58,7 @@ export const OVERLAY_COPY: Record<LayerMode, { label: string; says: string }> = 
   },
   resources: {
     label: 'Ore and wood',
-    says: 'Where timber and ore can be gathered. Build camps and mines on the bright spots.',
+    says: 'Where timber, ore and coal can be gathered. Coal seams show dark; build camps and mines on them.',
   },
   noise: {
     label: 'Noise',

@@ -26,7 +26,7 @@ export type TerrainType =
 
 export type ElevationLevel = 0 | 1 | 2 | 3 | 4;
 
-export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore';
+export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal';
 
 export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial';
 export type ZoneDensity = 1 | 2 | 3;
@@ -365,6 +365,9 @@ export type StructureType =
   | 'marina_berth'
   | 'yacht_club'
   // [/feat-living-waterfronts]
+  // [feat-resource-deposits] (appended; never reorder PACKED_STRUCTURES)
+  | 'coal_mine'
+  // [/feat-resource-deposits]
   ;
 
 export type ToolId =
@@ -610,8 +613,11 @@ export type ToolId =
   | 'civ_arcade_pier'
   | 'civ_marina_berth'
   | 'civ_yacht_club'
-  | 'paint_beach';
+  | 'paint_beach'
   // [/feat-living-waterfronts]
+  // [feat-resource-deposits]
+  | 'civ_coal_mine';
+  // [/feat-resource-deposits]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -2248,6 +2254,8 @@ export interface Civilization {
   /** (saved) `ctx.totalTicks` of the last storage step, and the stored MWh before it: evaluateCitySystems can run several times a tick, so a repeat in the same tick must redo the step from this base, never charge twice. */
   gridStorageTick?: number;
   gridStorageBaseMwh?: number;
+  /** Coal stockpile in tons (saved with the civ). New games start at 0; Coal Mines add to it and a share sells for gold every tick. undefined = a legacy city from before coal: no coal sales and no coal UI. Power plants never use it. */
+  coal?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;
   /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */

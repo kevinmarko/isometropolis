@@ -121,6 +121,8 @@ export interface MapStats {
   highlandPct: number;
   fertilePct: number;
   resourceNodes: number;
+  /** Coal seams, counted on their own (they are also part of `resourceNodes`). */
+  coalSeams: number;
 }
 
 export function computeMapStats(tiles: Tile[][]): MapStats {
@@ -131,6 +133,7 @@ export function computeMapStats(tiles: Tile[][]): MapStats {
   let highland = 0;
   let fertile = 0;
   let resourceNodes = 0;
+  let coalSeams = 0;
   for (let y = 0; y < tiles.length; y++) {
     const row = tiles[y];
     for (let x = 0; x < row.length; x++) {
@@ -142,6 +145,7 @@ export function computeMapStats(tiles: Tile[][]): MapStats {
       if (t.terrain === 'hill' || t.terrain === 'mountain') highland++;
       if (t.terrain === 'fertile') fertile++;
       if (t.resourceNode !== 'none') resourceNodes++;
+      if (t.resourceNode === 'coal') coalSeams++;
     }
   }
   const denom = Math.max(1, total);
@@ -152,6 +156,7 @@ export function computeMapStats(tiles: Tile[][]): MapStats {
     highlandPct: Math.round((highland / denom) * 100),
     fertilePct: Math.round((fertile / denom) * 100),
     resourceNodes,
+    coalSeams,
   };
 }
 
