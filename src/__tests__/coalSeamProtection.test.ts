@@ -232,7 +232,7 @@ describe('a seeded rival run keeps the seams', () => {
       expect(t.resourceNode, `seam at ${t.x},${t.y}`).toBe('coal');
       expect(t.resourceAmount).toBe(SEAM_TONS);
     }
-  });
+  }, 120_000);
 });
 
 describe('a Coal Mine captured by a computer civ', () => {

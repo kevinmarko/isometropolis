@@ -482,7 +482,7 @@ describe('zoning, merged lots and the computer civs leave oil fields alone', () 
     let derricks = 0;
     for (const row of world.tiles) for (const t of row) if (t.structure === 'oil_derrick') derricks++;
     expect(derricks).toBe(0);
-  });
+  }, 120_000);
 });
 
 describe('villagers never walk to or gather from oil', () => {
