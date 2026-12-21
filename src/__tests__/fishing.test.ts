@@ -682,6 +682,16 @@ describe('making room for a fishing boat', () => {
     civ.fishLandedFood = 3;
     civ.huntingRate = 2;
     civ.gameTakenFood = 1;
+    civ.roomMadeTick = 7;
+    // The save file (serialize, the game's save path) carries none of them, and the live civ keeps its values.
+    const saved = JSON.parse(w.serialize()) as { civs: Array<Record<string, unknown>> };
+    const TRANSIENT = ['fishLandedFood', 'fishingRate', 'gameTakenFood', 'huntingRate', 'roomMadeTick'];
+    for (const c of saved.civs) for (const k of TRANSIENT) expect(Object.keys(c)).not.toContain(k);
+    expect(civ.fishingRate).toBe(5);
+    expect(civ.fishLandedFood).toBe(3);
+    expect(civ.huntingRate).toBe(2);
+    expect(civ.gameTakenFood).toBe(1);
+    expect(civ.roomMadeTick).toBe(7);
     const snap = w.toSnapshot();
     w.restoreFromSnapshot(snap, true);
     const loaded = w.getChosenCiv();

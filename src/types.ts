@@ -2274,7 +2274,9 @@ export interface Civilization {
   /** Oil stockpile in tons (saved with the civ). New games start at 0; Oil Derricks add to it and a share sells for gold every tick. undefined = a legacy city from before oil: no oil sales and no oil UI. Power plants and vehicles never need it; at most it pays part of a gas plant's fuel bill. */
   oil?: number;
   // [feat-resource-deposits-fish-game] Fish and game (sim/foodSources.ts). All five are transient and NEVER saved:
-  // toSnapshot and restoreFromSnapshot drop them, so a loaded game shows 0 until boats and hunters land something.
+  // serialize (the save file), toSnapshot and restoreFromSnapshot each copy the civ with these set to undefined
+  // (TRANSIENT_FISH_AND_GAME_FIELDS in engine.ts), so they are absent from the save JSON, and a load restarts them,
+  // so a loaded game shows 0 until boats and hunters land something.
   /** Food the player's boats landed from shoals this tick (folded into `fishingRate` at the end of the tick). */
   fishLandedFood?: number;
   /** Smoothed food per tick the player's boats land from shoals (the Food chip's tooltip). */

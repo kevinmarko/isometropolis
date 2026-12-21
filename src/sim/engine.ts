@@ -546,8 +546,9 @@ import {
 } from '../types.ts';
 
 /**
- * [feat-resource-deposits-fish-game] The fish-and-game civ fields are transient (sim/foodSources.ts): the civ spread in
- * toSnapshot and restoreFromSnapshot would otherwise carry them, so both overwrite them with undefined.
+ * [feat-resource-deposits-fish-game] The fish-and-game civ fields are transient (sim/foodSources.ts). serialize (the save
+ * file), toSnapshot (undo) and restoreFromSnapshot (every load) all copy civs with a spread, which would carry them, so
+ * all three overwrite them with undefined: JSON.stringify then leaves them out of the save, and a load restarts them.
  */
 const TRANSIENT_FISH_AND_GAME_FIELDS = {
   fishLandedFood: undefined,
@@ -12846,7 +12847,8 @@ export class WorldState implements WorldContext {
       roadAutoZone: this.roadAutoZone,
       activeBridgeKind: this.activeBridgeKind,
       autoApproveTunnels: this.autoApproveTunnels,
-      civs: this.civs,
+      // [feat-resource-deposits-fish-game] a shallow copy per civ, so the live civ keeps its transient rates
+      civs: this.civs.map((c) => ({ ...c, ...TRANSIENT_FISH_AND_GAME_FIELDS })),
       units: this.units,
       weather: this.weather,
       tradeRoutes: this.tradeRoutes,
