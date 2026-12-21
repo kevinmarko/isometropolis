@@ -121,15 +121,8 @@ function canEndpointHostStation(
   if (t.historic) {
     return { ok: false, existing: false, reason: 'Cannot overwrite a historic landmark at terminal.' };
   }
-  if (t.multiTileOrigin || isMegaWonder(t.structure) || t.structure === 'town_hall' || t.structure === 'wonder') {
-    return { ok: false, existing: false, reason: 'Cannot overwrite a multi-tile landmark at terminal.' };
-  }
-  if (t.structure !== 'none' && t.structure !== 'ruins' && t.structure !== 'park') {
-    return {
-      ok: false,
-      existing: false,
-      reason: `${STRUCTURE_DEFS[t.structure].label} blocks terminal placement (demolish it or pick an adjacent tile).`,
-    };
+  if (isMegaWonder(t.structure) || t.structure === 'town_hall' || t.structure === 'wonder') {
+    return { ok: false, existing: false, reason: 'Cannot overwrite a protected landmark at terminal.' };
   }
   if (t.elevatedDeck || t.tunnelTube || t.isTunnel) {
     return { ok: false, existing: false, reason: 'Clear elevated decks or tunnel mouths at the station site first.' };

@@ -83,6 +83,14 @@ export interface PerfAB {
   contactShadows?: boolean;
   /** per-frame: seasonal ambient particles (Spring blossoms, Autumn leaves, Winter hearth woodsmoke). */
   seasonalParticles?: boolean;
+  /** per-frame: GPU wind sway and backlit foliage translucency on near wild trees & grass tufts. */
+  treeWind?: boolean;
+  /** per-frame: sky-to-horizon reflection gradient and sun specular glints on glass curtain walls. */
+  glassSheen?: boolean;
+  /** per-frame: derivative-antialiased procedural micro-grain on asphalt, masonry, and terrain at close zoom. */
+  surfaceGrain?: boolean;
+  /** per-frame: directional dawn/golden-hour sun scatter and subtle night horizon city glow. */
+  atmoGlow?: boolean;
 }
 
 export function perfOn(key: keyof PerfAB): boolean {

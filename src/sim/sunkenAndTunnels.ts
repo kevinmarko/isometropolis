@@ -4,7 +4,7 @@ import {
   type ParkCapStyle,
   type Tile,
 } from '../types.ts';
-import { STRUCTURE_DEFS, TOOL_DEFS, getEffectiveRoadStyle, isMegaWonder } from './constants.ts';
+import { TOOL_DEFS, getEffectiveRoadStyle, isMegaWonder } from './constants.ts';
 import { partnerOffsetFor } from './highwayBuild.ts';
 import { isNavigableWater } from './maritime.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
@@ -39,16 +39,11 @@ function isDryPortalSite(t: Tile | undefined, civId: number): { ok: boolean; rea
   if (t.tunnelTube || t.isTunnel) {
     return { ok: false, reason: 'Another tunnel mouth already occupies this tile.' };
   }
-  if (t.historic || t.multiTileOrigin || isMegaWonder(t.structure)) {
+  if (t.historic || t.structure === 'town_hall' || t.structure === 'wonder' || isMegaWonder(t.structure)) {
     return { ok: false, reason: 'Cannot place a tunnel mouth on a landmark.' };
   }
-  if (
-    t.structure !== 'none' &&
-    t.structure !== 'road' &&
-    t.structure !== 'rail_track' &&
-    t.structure !== 'ruins'
-  ) {
-    return { ok: false, reason: `${STRUCTURE_DEFS[t.structure].label} blocks the tunnel portal.` };
+  if (t.elevatedDeck) {
+    return { ok: false, reason: 'Elevated deck blocks the tunnel portal.' };
   }
   return { ok: true };
 }
@@ -144,9 +139,9 @@ export function planExplicitTunnelBore(
 function canSunkenTileBePlaced(t: Tile | undefined, civId: number): boolean {
   if (!t || t.terrain === 'lava' || t.elevation <= 0 || t.elevation >= 3) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId && t.structure !== 'none') return false;
-  if (t.historic || t.multiTileOrigin || isMegaWonder(t.structure)) return false;
+  if (t.historic || t.structure === 'town_hall' || t.structure === 'wonder' || isMegaWonder(t.structure)) return false;
   if (t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
-  return t.structure === 'none' || t.structure === 'road' || t.structure === 'ruins' || t.structure === 'park';
+  return true;
 }
 
 /**

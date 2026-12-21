@@ -133,7 +133,7 @@ export class BulletTrains3D {
       if (totalPts <= 0) continue;
 
       const trains = Math.max(1, Math.min(3, line.fleetSize ?? 1));
-      const speedTilesPerSec = 5.8;
+      const speedTilesPerSec = 3.1;
       const roundTripLen = Math.max(2, totalPts * 2);
 
       for (let ti = 0; ti < trains; ti++) {

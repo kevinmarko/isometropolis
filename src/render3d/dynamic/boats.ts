@@ -15,8 +15,8 @@ export const BOAT_CFG = {
   sailboats: 6,
   regattaSailboats: 14,
   kayaks: 5,
-  sailSpeed: 0.34,
-  kayakSpeed: 0.2,
+  sailSpeed: 0.22,
+  kayakSpeed: 0.13,
   /** Candidate spots are sampled within this many tiles of the map centre. */
   nearCentre: 38,
   /** World-scale of the models (they read small at city zoom). */

@@ -1520,8 +1520,8 @@ export class StreetLife3D {
           routeKey: route.key,
           s: clamp((0.15 + seed * 0.7) * route.spline.totalLen, 0.2, Math.max(0.2, route.spline.totalLen - 0.2)),
           dir,
-          speed: 0.72,
-          maxSpeed: 0.68 + seed * 0.18,
+          speed: 0.42,
+          maxSpeed: 0.38 + seed * 0.12,
           seed,
         });
       }
@@ -1542,8 +1542,8 @@ export class StreetLife3D {
           routeKey: route.key,
           s: clamp((0.2 + seed * 0.6) * route.spline.totalLen, 0.2, Math.max(0.2, route.spline.totalLen - 0.2)),
           dir,
-          speed: 0.52,
-          maxSpeed: 0.48 + seed * 0.14,
+          speed: 0.32,
+          maxSpeed: 0.28 + seed * 0.10,
           seed,
         });
       }
@@ -1612,8 +1612,8 @@ export class StreetLife3D {
       const ddx = wx - targetX;
       const ddz = wz - targetZ;
       if (ddx * ddx + ddz * ddz > cullR2) {
-        if (a.speed < a.maxSpeed) a.speed = Math.min(a.maxSpeed, a.speed + stepDt * 1.9);
-        else a.speed = Math.max(a.maxSpeed, a.speed - stepDt * 3.0);
+        if (a.speed < a.maxSpeed) a.speed = Math.min(a.maxSpeed, a.speed + stepDt * 1.2);
+        else a.speed = Math.max(a.maxSpeed, a.speed - stepDt * 2.2);
         this.advanceAlongRoute(a, route, stepDt);
         continue;
       }
@@ -1647,8 +1647,8 @@ export class StreetLife3D {
       }
 
       const targetSpeed = shouldStop ? 0 : a.maxSpeed;
-      if (a.speed > targetSpeed) a.speed = Math.max(targetSpeed, a.speed - stepDt * 3.0);
-      else a.speed = Math.min(targetSpeed, a.speed + stepDt * 1.9);
+      if (a.speed > targetSpeed) a.speed = Math.max(targetSpeed, a.speed - stepDt * 2.2);
+      else a.speed = Math.min(targetSpeed, a.speed + stepDt * 1.2);
 
       // A vehicle that cannot brake in time still never rolls onto a raised deck
       if (a.speed > 0) {
@@ -1747,7 +1747,7 @@ export class StreetLife3D {
       // Dynamic spray particles while moving
       if (isSnowplow && a.speed > 0.1) {
         // Dramatic 8-puff billowing snow rooster-tail arcing high & wide off the curb edge of the plow blade
-        const speedFrac = clamp(a.speed / 0.55, 0.25, 1.0);
+        const speedFrac = clamp(a.speed / 0.34, 0.25, 1.0);
         const bladeTipX = px + fx * (0.14 * SNOWPLOW_SCALE) + rx * (0.062 * SNOWPLOW_SCALE);
         const bladeTipZ = pz + fz * (0.14 * SNOWPLOW_SCALE) + rz * (0.062 * SNOWPLOW_SCALE);
         for (let k = 0; k < 8; k++) {
@@ -1771,7 +1771,7 @@ export class StreetLife3D {
         }
       } else if (!farLod && !isSnowplow && a.speed > 0.08) {
         // Visible 5-puff cool pale-aqua water-mist trail behind the outboard curb-side rotary gutter brush
-        const speedFrac = clamp(a.speed / 0.45, 0.25, 1.0);
+        const speedFrac = clamp(a.speed / 0.28, 0.25, 1.0);
         const brushX = px + fx * (0.106 * SWEEPER_SCALE) + rx * (0.048 * SWEEPER_SCALE);
         const brushZ = pz + fz * (0.106 * SWEEPER_SCALE) + rz * (0.048 * SWEEPER_SCALE);
         for (let k = 0; k < 5; k++) {

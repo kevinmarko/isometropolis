@@ -228,8 +228,9 @@ function stepUnitAlongTransitLine(
   const dx = u.tx - u.x;
   const dy = u.ty - u.y;
   const d = Math.hypot(dx, dy);
-  const step = speed * dt;
-  u.animPhase += dt * 8;
+  const effectiveSpeed = CALM_SIM_ROLES.has(u.role) ? speed * CALM_SIM_PACE : speed;
+  const step = effectiveSpeed * dt;
+  u.animPhase += dt * (CALM_SIM_ROLES.has(u.role) ? 5.2 : 8);
   if (d <= step + 0.05) {
     u.x = u.tx;
     u.y = u.ty;
@@ -559,6 +560,23 @@ function stepEscapeUnpassableLand(
   return false;
 }
 
+const CALM_SIM_PACE = 0.58;
+const CALM_SIM_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
+  'villager',
+  'builder',
+  'trader',
+  'scholar',
+  'priest',
+  'bus',
+  'tram',
+  'tour_bus',
+  'sanitation_truck',
+  'delivery_van',
+  'water_taxi',
+  'ferry',
+  'freight_truck',
+]);
+
 function moveUnit(
   ctx: WorldContext,
   u: UnitAgent,
@@ -580,7 +598,7 @@ function moveUnit(
   unitsWaitingAtBridge.delete(u);
 
   const cur = tileAt(tiles, u.x, u.y);
-  let speed = baseSpeed;
+  let speed = CALM_SIM_ROLES.has(u.role) ? baseSpeed * CALM_SIM_PACE : baseSpeed;
   if (mode === 'land' && cur) {
     if (isRoadPassable(cur)) {
       const owner = u.civId !== null ? ctx.getCiv(u.civId) : undefined;
@@ -617,7 +635,10 @@ function moveUnit(
       if (rStyle === 'bus_tram' && isBusOrEmergency) {
         tierMult = 2.25;
       } else if (rStyle === 'bike_green' && isActiveWalker) {
-        tierMult = 1.8;
+        tierMult = 1.35;
+      }
+      if (isActiveWalker) {
+        tierMult = Math.min(tierMult, rStyle === 'bike_green' ? 1.35 : 1.25);
       }
       if (isEmergencySiren) {
         tierMult *= 1.25;

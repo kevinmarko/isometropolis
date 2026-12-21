@@ -186,7 +186,7 @@ export class Cyclists3D {
       if (!t || t.sunkenHighway) continue;
 
       const dir = (i & 1) === 0 ? 1 : -1;
-      const progress = ((timeSec * 0.55 + i * 0.37) % 1);
+      const progress = ((timeSec * 0.32 + i * 0.37) % 1);
       const u = dir > 0 ? progress : 1 - progress;
       const laneOff = seg.isCanal ? 0.42 * dir : 0.24 * dir;
       const wx = seg.axisNS ? seg.tx + 0.5 + laneOff : seg.tx + u;

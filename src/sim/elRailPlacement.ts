@@ -8,7 +8,7 @@
  * the reason. Tiles that already carry the viaduct are free, and rail stations along the drag are left standing (the
  * line joins them from the side; sim/elRailRamps.ts brings it down to them).
  */
-import { STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
+import { TOOL_DEFS, isMegaWonder } from './constants.ts';
 import { isPlayerElRail } from './elRailRamps.ts';
 import type { CardinalDir8, Coord, CurveTileGeom, ElevatedDeckState, StructureType, Tile } from '../types.ts';
 
@@ -72,7 +72,9 @@ export function elRailBlockReason(t: Tile | undefined, civId: number): string | 
   }
   if (t.elevatedDeck?.kind === 'highway') return 'an elevated highway (Rail Track can pass under its deck)';
   if (t.hasOverpass && t.roadStyle === 'highway') return 'an expressway overpass';
-  if (!PASSES_OVER.has(t.structure)) return `${STRUCTURE_DEFS[t.structure].label} in the way (demolish it or go around)`;
+  if (t.structure === 'town_hall' || t.structure === 'wonder' || isMegaWonder(t.structure)) {
+    return 'a protected landmark';
+  }
   return null;
 }
 

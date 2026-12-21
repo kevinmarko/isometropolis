@@ -554,24 +554,30 @@ describe('cars behind buses', () => {
     const cars: { x: number; dx: number }[] = [];
     const rec: DynamicEmitter = { ...NOOP, emitVehicle: (_id, x, _y, _z, dx) => void cars.push({ x, dx }) };
     let overlaps = 0;
-    let queuedEast = 0;
-    // Under the 10 s bus patience
-    for (let i = 0; i < 180; i++) {
+    let queuedFrames = 0;
+    let maxQueuedEast = 0;
+    // Allow calm-paced cars time to reach the stopped bus while holding well under BUS_PATIENCE_SEC (10s queuing)
+    for (let i = 0; i < 360; i++) {
       buses.reset();
       buses.add(60, zEast, 1, 0, 0);
       buses.add(61, zWest, -1, 0, 0);
       cars.length = 0;
       tm.update(w, m, 0.05, 0.05 * (i + 1), 0, 55, 60, 200, rec, buses);
       if (i < 60) continue; // cars seeded inside the bus drive off
-      queuedEast = 0;
+      let queuedEast = 0;
       for (const c of cars) {
         // Car front inside the bus (bus is ~0.33 long ahead of its rear end)
         if (c.dx > 0.9 && c.x + 0.08 > 60.02 && c.x < 60.3) overlaps++;
         if (c.dx < -0.9 && c.x - 0.08 < 60.98 && c.x > 60.7) overlaps++;
         if (c.dx > 0.9 && c.x > 59.4 && c.x < 60) queuedEast++;
       }
+      if (queuedEast > 0) {
+        queuedFrames++;
+        if (queuedEast > maxQueuedEast) maxQueuedEast = queuedEast;
+        if (queuedFrames >= 40) break;
+      }
     }
     expect(overlaps).toBe(0);
-    expect(queuedEast).toBeGreaterThanOrEqual(1);
+    expect(maxQueuedEast).toBeGreaterThanOrEqual(1);
   });
 });

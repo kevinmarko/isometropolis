@@ -407,12 +407,57 @@ import {
 import { type RailLevel, findRailRoute, isBranchUnderElRail } from './railRouting.ts';
 import {
   EL_RAIL_INLINE_STOPS,
+  PASSES_OVER as EL_RAIL_PASSES_OVER,
   VIADUCT_BLOCK_REASON,
   isViaductOverhead,
   planElRailDrag,
   stampElRailDeckTile,
   viaductBlocks,
 } from './elRailPlacement.ts';
+
+/** Infrastructure and key transport/extractor structures that drag-zoning leaves standing rather than paving over. */
+const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<StructureType>([
+  'road',
+  'bridge',
+  'rail_track',
+  'rail_bridge',
+  'drawbridge',
+  'canal',
+  'canal_footbridge',
+  'roundabout',
+  'toll_booth',
+  'highway_ramp',
+  'highway_interchange',
+  'pedestrian_street',
+  'aqueduct',
+  'quay',
+  'seawall',
+  'flood_dam',
+  'metro_station',
+  'train_station',
+  'grand_central',
+  'grand_central_hall',
+  'freight_depot',
+  'transit_portal',
+  'gondola_station',
+  'funicular_station',
+  'airfield',
+  'control_tower',
+  'air_terminal',
+  'hangar',
+  'jet_bridge',
+  'regional_airport',
+  'international_airport',
+  'ferry_terminal',
+  'water_taxi_stop',
+  'dock',
+  'cargo_seaport',
+  'cruise_terminal',
+  'cargo_quay',
+  'cruise_pier',
+  'coal_mine',
+  'oil_derrick',
+]);
 import {
   AERIAL_COLORS,
   stampAerialStationTile,
@@ -5792,24 +5837,20 @@ export class WorldState implements WorldContext {
     return 'none';
   }
 
-  private canZoneTile(t: Tile): boolean {
+  private canZoneTile(t: Tile, allowSingleReplace = false): boolean {
     if (t.terrain === 'lava' || t.elevation <= 0 || t.elevation > 3) return false;
     const chosen = this.getChosenCiv();
-    if (t.ownerCivId !== null && t.ownerCivId !== chosen.id && t.structure !== 'none') return false;
-    // Growth would pierce a viaduct: no zoning bare ground, ruins or an old aqueduct underneath one
-    if (
-      (t.structure === 'none' || t.structure === 'ruins' || t.structure === 'aqueduct') &&
-      isViaductOverhead(t, this.tiles)
-    ) {
-      return false;
-    }
+    if (!this.canOverwriteCellWithDecree(t, chosen.id)) return false;
+    if (isViaductOverhead(t, this.tiles)) return false;
     if (t.structure === 'none' || t.structure === 'ruins') return true;
     if (t.structure === 'aqueduct' && isWaterPipeEra(chosen.era)) return true;
-    if (!ZONE_REDEVELOPABLE_STRUCTURES.has(t.structure)) return false;
-    // Farms and granaries have no intrinsic RCI category, so hand-placed ones (player decree, AI civic build,
-    // map gen) sit on unzoned land. Only zone-grown ones (already on a zoned lot) may be rezoned/upzoned;
-    // otherwise painting a zone would quietly hand a civic food building to the AI redevelopment pass.
-    if (t.zone === 'none' && getStructureZoneCategory(t.structure) === 'none') return false;
+    if (ZONE_PROTECTED_INFRASTRUCTURE.has(t.structure)) return false;
+    if (ZONE_REDEVELOPABLE_STRUCTURES.has(t.structure)) {
+      // Farms and granaries have no intrinsic RCI category, so hand-placed ones (player decree, AI civic build,
+      // map gen) sit on unzoned land. Drag-zoning leaves unzoned farms/granaries alone unless clicked directly.
+      if (!allowSingleReplace && t.zone === 'none' && getStructureZoneCategory(t.structure) === 'none') return false;
+      return true;
+    }
     return true;
   }
 
@@ -6299,7 +6340,7 @@ export class WorldState implements WorldContext {
       let expectedJobs = 0;
       for (const c of coords) {
         const t = this.tiles[c.y]?.[c.x];
-        if (!t || !this.canZoneTile(t)) continue;
+        if (!t || !this.canZoneTile(t, single)) continue;
         const nextDensity = this.resolveNextZoneDensity(t, targetZone, single);
         if (t.zone === targetZone && t.zoneDensity === nextDensity) continue;
         zoneable++;
@@ -7257,13 +7298,13 @@ export class WorldState implements WorldContext {
         if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
         if (seaportPieceOverlap(st, cell.structure)) return false;
         if (overWater) {
-          // shallow open water with nothing on it, or flat shore land (never deep water, never a bridge or dock)
-          const shallow = cell.elevation === 0 && cell.terrain === 'water' && cell.structure === 'none';
+          // shallow open water (own replaceable structures allowed by canOverwriteCellWithDecree) or flat shore land
+          const shallow = cell.elevation === 0 && cell.terrain === 'water';
           if (!shallow && cell.elevation !== 1) return false;
         } else if (relaxed) {
-          // up to one step of slope, dry land only, nothing built (trees and resource nodes are fine)
+          // up to one step of slope, dry land only
           if (cell.elevation <= 0 || Math.abs(cell.elevation - base.elevation) > 1) return false;
-          if (cell.structure !== 'none' || cell.terrain === 'water' || cell.terrain === 'deep_water') return false;
+          if (cell.terrain === 'water' || cell.terrain === 'deep_water') return false;
         } else if (cell.elevation !== base.elevation) {
           return false;
         }
@@ -7509,7 +7550,8 @@ export class WorldState implements WorldContext {
       return false;
     }
     if (st === 'sea_fort') {
-      if (t.elevation === 0 && t.terrain === 'water' && t.structure === 'none') {
+      if (t.structure === 'sea_fort') return false;
+      if (t.elevation === 0 && t.terrain === 'water') {
         for (let dy = -2; dy <= 2; dy++) {
           for (let dx = -2; dx <= 2; dx++) {
             if (inBounds(t.x + dx, t.y + dy) && this.tiles[t.y + dy][t.x + dx].elevation >= 1) {
@@ -7531,39 +7573,34 @@ export class WorldState implements WorldContext {
     }
     if (st === 'bridge') {
       if (t.elevation !== 0) return false;
-      if (t.structure === 'none' || t.structure === 'rail_bridge' || t.structure === 'dock') return true;
       if (t.structure === 'bridge') {
         return getEffectiveRoadStyle(t) !== this.activeRoadStyle;
       }
-      return false;
+      return true;
     }
     if (st === 'rail_bridge') {
       if (t.elevation === 0) {
-        return t.structure === 'none' || t.structure === 'ruins' || (t.structure === 'bridge' && !t.hasRailCrossing);
+        return t.structure !== 'rail_bridge' && !(t.structure === 'bridge' && t.hasRailCrossing);
       }
       if (t.elevation >= 1 && t.elevation <= 2) {
-        return t.structure === 'canal' || t.structure === 'none' || t.structure === 'ruins';
+        return t.structure !== 'rail_bridge';
       }
       return false;
     }
     if (st === 'drawbridge') {
       if (t.structure === 'drawbridge') return false;
       if (t.structure === 'canal') return true;
-      return (
-        t.elevation === 0 &&
-        (t.terrain === 'water' || t.terrain === 'deep_water') &&
-        (t.structure === 'none' || t.structure === 'bridge')
-      );
+      return t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water');
     }
     if (st === 'canal_footbridge') {
       if (t.structure === 'canal_footbridge') return (t.canalStyle ?? 'venetian') !== this.activeCanalStyle;
       if (t.structure === 'canal') return true;
-      return t.elevation === 0 && t.terrain === 'water' && t.structure === 'none';
+      return t.elevation === 0 && t.terrain === 'water';
     }
     if (st === 'flood_dam') {
       if (t.structure === 'flood_dam') return false;
       if (t.structure === 'canal') return true;
-      if (t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water') && t.structure === 'none') {
+      if (t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water')) {
         return true;
       }
       return (
@@ -7590,7 +7627,7 @@ export class WorldState implements WorldContext {
         const nt = inBounds(t.x + dx, t.y + dy) ? this.tiles[t.y + dy][t.x + dx] : undefined;
         return isCanalOrWaterEdge(nt) || nt?.structure === 'seawall';
       });
-      if (t.elevation === 0 && t.terrain === 'water' && t.structure === 'none') {
+      if (t.elevation === 0 && t.terrain === 'water') {
         return nearWaterOrWall;
       }
       return t.elevation >= 1 && t.elevation <= 2 && nearWaterOrWall;
@@ -7670,15 +7707,15 @@ export class WorldState implements WorldContext {
       }
       return true;
     }
-    if (st === 'roundabout' && (t.structure === 'none' || t.structure === 'road' || t.structure === 'ruins')) {
-      return t.elevation > 0 && t.elevation < 3;
+    if (st === 'roundabout') {
+      return t.structure !== 'roundabout' && t.elevation > 0 && t.elevation < 3;
     }
-    if (st === 'toll_booth' && (t.structure === 'none' || t.structure === 'road' || t.structure === 'bridge' || t.structure === 'ruins')) {
-      return t.elevation > 0 || t.structure === 'bridge';
+    if (st === 'toll_booth') {
+      return t.structure !== 'toll_booth' && (t.elevation > 0 || t.structure === 'bridge');
     }
     if (st === 'highway_ramp') {
       // Never under a deck: the ramp's own deck record would replace the lane above it
-      return t.elevation > 0 && t.elevation < 3 && !t.elevatedDeck && (t.structure === 'none' || t.structure === 'road');
+      return t.structure !== 'highway_ramp' && t.elevation > 0 && t.elevation < 3 && !t.elevatedDeck;
     }
     if (st === 'lighthouse') {
       // Shore tiles only: the beacon has to see open water
@@ -7707,11 +7744,7 @@ export class WorldState implements WorldContext {
       return true;
     }
     if (st === 'transit_portal') {
-      return (
-        t.elevation > 0 &&
-        t.elevation < 3 &&
-        (t.structure === 'none' || t.structure === 'rail_track' || t.structure === 'road' || t.elevatedDeck?.kind === 'el_rail')
-      );
+      return t.structure !== 'transit_portal' && t.elevation > 0 && t.elevation < 3;
     }
     return true;
   }
@@ -8048,7 +8081,7 @@ export class WorldState implements WorldContext {
       return aborted ? undefined : scope;
     }
 
-    if (tool === 'civ_highway') {
+    if (tool === 'civ_highway' || tool === 'civ_sunken_highway') {
       for (let i = 0; i < coords.length; i++) {
         const c = coords[i];
         const next = coords[i + 1];
@@ -8663,6 +8696,12 @@ export class WorldState implements WorldContext {
       for (const i of elPlan.build) {
         const c = plan.coords[i];
         const t = this.tiles[c.y][c.x];
+        if (t.structure !== 'none' && !EL_RAIL_PASSES_OVER.has(t.structure)) {
+          const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y, chosen);
+          t.waterPipe = preservedPipe || undefined;
+          t.subwayTunnel = preservedSubway || undefined;
+          if (preservedSubwayStation) t.hasSubwayStation = true;
+        }
         const k = `${c.x},${c.y}`;
         const next = plan.coords[i + 1];
         const prev = plan.coords[i - 1];
@@ -9380,6 +9419,12 @@ export class WorldState implements WorldContext {
     for (const i of plan.build) {
       const c = coords[i];
       const t = this.tiles[c.y][c.x];
+      if (t.structure !== 'none' && !EL_RAIL_PASSES_OVER.has(t.structure)) {
+        const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y, chosen);
+        t.waterPipe = preservedPipe || undefined;
+        t.subwayTunnel = preservedSubway || undefined;
+        if (preservedSubwayStation) t.hasSubwayStation = true;
+      }
       const next = coords[i + 1];
       const prev = coords[i - 1];
       const dir = next
@@ -9447,6 +9492,12 @@ export class WorldState implements WorldContext {
     for (const i of plan.build) {
       const c = coords[i];
       const t = this.tiles[c.y][c.x];
+      if (t.structure !== 'none' && !EL_RAIL_PASSES_OVER.has(t.structure)) {
+        const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y, chosen);
+        t.waterPipe = preservedPipe || undefined;
+        t.subwayTunnel = preservedSubway || undefined;
+        if (preservedSubwayStation) t.hasSubwayStation = true;
+      }
       const k = `${c.x},${c.y}`;
       const next = coords[i + 1];
       const prev = coords[i - 1];
@@ -9522,10 +9573,22 @@ export class WorldState implements WorldContext {
     const tA = this.tiles[plan.from.y][plan.from.x];
     const tB = this.tiles[plan.to.y][plan.to.x];
     if (plan.placeStartStation) {
+      if (tA.structure !== 'none') {
+        const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(plan.from.x, plan.from.y, chosen);
+        tA.waterPipe = preservedPipe || undefined;
+        tA.subwayTunnel = preservedSubway || undefined;
+        if (preservedSubwayStation) tA.hasSubwayStation = true;
+      }
       stampAerialStationTile(tA, chosen.id, chosen.era, stationSt, 100, builtYear);
       tA.buildingRot = axisRot;
     }
     if (plan.placeEndStation) {
+      if (tB.structure !== 'none') {
+        const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(plan.to.x, plan.to.y, chosen);
+        tB.waterPipe = preservedPipe || undefined;
+        tB.subwayTunnel = preservedSubway || undefined;
+        if (preservedSubwayStation) tB.hasSubwayStation = true;
+      }
       stampAerialStationTile(tB, chosen.id, chosen.era, stationSt, 100, builtYear);
       tB.buildingRot = axisRot;
     }
@@ -9594,6 +9657,11 @@ export class WorldState implements WorldContext {
       const t = this.tiles[c.y][c.x];
       const isPortal = i === 0 || i === allPts.length - 1;
       const portalDir = i === 0 ? entryPortalDir : i === allPts.length - 1 ? exitPortalDir : undefined;
+      if (isPortal && t.structure !== 'none' && t.structure !== 'ruins' && t.structure !== 'road' && t.structure !== 'rail_track') {
+        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
+        t.waterPipe = preservedPipe || undefined;
+        t.subwayTunnel = preservedSubway || undefined;
+      }
       t.tunnelTube = {
         groupId,
         kind,
@@ -9653,6 +9721,11 @@ export class WorldState implements WorldContext {
     let built = 0;
     for (const item of plan.tiles) {
       const t = this.tiles[item.coord.y][item.coord.x];
+      if (t.structure !== 'none') {
+        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
+        t.waterPipe = preservedPipe || undefined;
+        t.subwayTunnel = preservedSubway || undefined;
+      }
       if (t.terrain === 'forest') t.terrain = 'grass';
       t.ownerCivId = chosen.id;
       t.structure = 'road';
@@ -10120,7 +10193,7 @@ export class WorldState implements WorldContext {
             continue;
           }
         }
-        if (!this.canZoneTile(t)) continue;
+        if (!this.canZoneTile(t, single)) continue;
         const nextDensity = this.resolveNextZoneDensity(t, targetZone, single);
         if (t.zone === targetZone && t.zoneDensity === nextDensity) continue;
         if (t.structure !== 'none' && t.structure !== 'ruins') {
@@ -10131,15 +10204,22 @@ export class WorldState implements WorldContext {
           t.structure = 'none';
           t.hp = 0;
           t.maxHp = 0;
-        }
-        if (t.structure === 'ruins' && !t.excavated) {
-          excavateRuinsTile(this, chosen, t);
+        } else if (t.structure === 'ruins') {
+          if (!t.excavated) excavateRuinsTile(this, chosen, t);
+        } else if (
+          t.structure !== 'none' &&
+          (!ZONE_REDEVELOPABLE_STRUCTURES.has(t.structure) ||
+            (single && t.zone === 'none' && getStructureZoneCategory(t.structure) === 'none'))
+        ) {
+          this.clearCellForOverwrite(t.x, t.y, chosen);
+          if (t.terrain === 'forest') t.terrain = 'grass';
         }
         t.zone = targetZone;
         t.zoneDensity = nextDensity;
         if (t.ownerCivId === null || t.structure === 'none') {
           t.ownerCivId = chosen.id;
         }
+        this.markTileDirty(t.x, t.y);
         touchedCoords.push({ x: t.x, y: t.y });
         zoned++;
       }

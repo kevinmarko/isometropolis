@@ -16,6 +16,7 @@ import {
   getNightUniform,
   getStdMaterial,
   getTerrainMaterial,
+  getTreeMaterial,
   setMaterialsDim,
 } from '../render3d/materials3d.ts';
 import { StreetGlowLayer } from '../render3d/streetGlow.ts';
@@ -55,6 +56,7 @@ describe('focus dimming (uDim across all world materials)', () => {
   it('patches all 8 world materials with one uDim declaration and the guarded dim block before tonemapping', () => {
     const mats: Array<[string, THREE.Material]> = [
       ['std', getStdMaterial()],
+      ['tree', getTreeMaterial()],
       ['emissive', getEmissiveMaterial()],
       ['glass', getGlassMaterial()],
       ['metal', getMetalMaterial()],

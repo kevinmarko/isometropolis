@@ -193,8 +193,8 @@ const SCHOLAR_PALETTE = [0x1d4ed8, 0x7a1f2b, 0x1f5131, 0x2b2b33, 0x5b2d7a];
 const PEOPLE_SCALE = 1.18;
 const CHILD_SCALE = 0.64;
 /** Pavement walking cadence (rad/s of the swing sine) at REF_SPEED; scaled with speed so feet don't skate. */
-const BASE_CADENCE = 8.2;
-const REF_SPEED = 0.4;
+const BASE_CADENCE = 5.2;
+const REF_SPEED = 0.22;
 /**
  * The renderer's cullR is the view half-diagonal plus a CHUNK × 1.5 shadow-caster margin (renderer3d.ts).
  * Ambient people need almost none of that margin (tiny shadows, harmless pop-in at the edge), so they
@@ -585,7 +585,7 @@ export class PedestrianManager {
       const arch = pickSidewalkArch(tx, ty, salt);
       let spec = makePerson(arch, R);
       if (arch === 'pedestrian' && R(9) < 0.07) spec = makeHandsBusy(R, LOOK_STROLLER);
-      const speed = 0.3 + R(10) * 0.16;
+      const speed = 0.16 + R(10) * 0.08;
       const phase = R(11);
       const base = { ...seg, speed, phase, isRoadSurface: true };
       candidates.push(walkerFrom(spec, 'sidewalk', { ...base, cadence: cadenceFor(speed, 1) }));
@@ -709,7 +709,7 @@ export class PedestrianManager {
           const pStyle = t.plazaStyle ?? 'cobble_plaza';
           for (let k = 0; k < 2; k++) {
             const off = k === 0 ? -0.09 : 0.09;
-            const speed = 0.26 + R(10 + k) * 0.14;
+            const speed = 0.14 + R(10 + k) * 0.08;
             candidates.push(
               walkerFrom(makePerson(k === 0 ? 'pedestrian' : 'commuter', (s) => R(20 + k * 10 + s)), 'plaza_line', {
                 ax: x + 0.18,
@@ -727,7 +727,7 @@ export class PedestrianManager {
           if (pStyle === 'night_market_street' || pStyle === 'cafe_promenade') {
             const extraEvening = pStyle === 'night_market_street' ? 3 : 2;
             for (let k = 0; k < extraEvening; k++) {
-              const speed = 0.22 + R(60 + k) * 0.12;
+              const speed = 0.12 + R(60 + k) * 0.07;
               queue.push(
                 walkerFrom(
                   makePerson('pedestrian', (s) => R(120 + k * 14 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BAG], R(135 + k))),
@@ -756,7 +756,7 @@ export class PedestrianManager {
                 ax: pxCenter,
                 az: pzCenter,
                 radius: 0.045,
-                speed: 0.22,
+                speed: 0.12,
                 phase: R(185),
                 isRoadSurface: true,
                 cadence: 1.5,
@@ -809,7 +809,7 @@ export class PedestrianManager {
           this.addSightseeingTourists(tiles, t, x, y, visitorsTotal, R, candidates);
         } else if (st === 'quay' || st === 'ferry_terminal' || st === 'grand_central' || st === 'train_station') {
           const isQuay = st === 'quay' || st === 'ferry_terminal';
-          const speed = 0.26 + R(1) * 0.12;
+          const speed = 0.14 + R(1) * 0.07;
           let spec = makePerson(isQuay ? 'pedestrian' : 'commuter', R);
           if (isQuay && R(5) < 0.2) spec = makeHandsBusy(R, LOOK_DOG);
           candidates.push(
@@ -995,7 +995,7 @@ export class PedestrianManager {
 
     // Plaza orbit (existing life), now with a dog walker now and then
     {
-      const speed = 0.24 + R(1) * 0.1;
+      const speed = 0.13 + R(1) * 0.06;
       const spec = R(5) < 0.15 ? makeHandsBusy(R, LOOK_DOG) : makePerson('pedestrian', R);
       out.push(walkerFrom(spec, 'park_orbit', { ax: cx, az: cz, radius: 0.172, yOffset: 0.012, speed, phase: R(2), cadence: cadenceFor(speed, 1) }));
     }
@@ -1045,7 +1045,7 @@ export class PedestrianManager {
       const r = R(30);
       const jog = r >= 0.6;
       const loopSpec = jog ? makePerson('pedestrian', (s) => R(560 + s), LOOK_CASUAL) : makeHandsBusy((s) => R(560 + s), r < 0.35 ? LOOK_DOG : LOOK_STROLLER);
-      const speed = jog ? 0.5 + R(31) * 0.1 : 0.2 + R(31) * 0.06;
+      const speed = jog ? 0.28 + R(31) * 0.06 : 0.11 + R(31) * 0.04;
       out.push(
         walkerFrom(loopSpec, 'park_loop', {
           ax: cx,
@@ -1064,7 +1064,7 @@ export class PedestrianManager {
     // Playground kids circling near the swings / slide (local 0.25k, -0.23k)
     const kids = R(40) < 0.6 ? (R(41) < 0.4 ? 2 : 1) : 0;
     for (let i = 0; i < kids; i++) {
-      const speed = 0.34 + R(42 + i) * 0.12;
+      const speed = 0.19 + R(42 + i) * 0.07;
       const pu = 0.25 * k - 0.025;
       const pv = -0.23 * k + 0.035;
       out.push(
@@ -1110,7 +1110,7 @@ export class PedestrianManager {
     // Boardwalk strollers: one or two, a dog walker now and then (deck top is 0.042 above the sand base)
     const deckWalkers = hu >= 0.9 ? 2 : 1;
     for (let i = 0; i < deckWalkers; i++) {
-      const speed = 0.2 + R(100 + i) * 0.08;
+      const speed = 0.11 + R(100 + i) * 0.05;
       const dv = (i === 0 ? -1 : 1) * 0.04;
       const spec = R(104 + i) < 0.25 ? makeHandsBusy((s) => R(110 + i * 7 + s), LOOK_DOG) : makePerson('pedestrian', (s) => R(110 + i * 7 + s));
       out.push(
@@ -1130,7 +1130,7 @@ export class PedestrianManager {
     // Beachcombers pacing the waterline strip at the front edge of the sand
     const shoreCount = hu >= 0.9 ? 2 : 1;
     for (let i = 0; i < shoreCount; i++) {
-      const speed = 0.18 + R(120 + i) * 0.07;
+      const speed = 0.10 + R(120 + i) * 0.04;
       const v = hv - 0.075 - i * 0.03;
       out.push(
         walkerFrom(makePerson('pedestrian', (s) => R(130 + i * 7 + s), pickFrom([LOOK_CASUAL, LOOK_HAT], R(124 + i))), 'plaza_line', {
@@ -1151,7 +1151,7 @@ export class PedestrianManager {
       const vcW = Math.min(0.46, hu * 0.44);
       const vcD = Math.min(0.28, (sandV1 - sandV0) * 0.62);
       const rad = Math.hypot(vcW * 0.5, vcD * 0.5) + 0.04;
-      const speed = 0.22 + R(140) * 0.06;
+      const speed = 0.12 + R(140) * 0.04;
       out.push(
         walkerFrom(makePerson('pedestrian', (s) => R(150 + s)), 'promenade_loop', {
           ax: wx(-hu * 0.28, sandCenterV),
@@ -1175,7 +1175,7 @@ export class PedestrianManager {
     // Kids running around on the sand
     const kids = R(180) < 0.65 ? (R(181) < 0.4 ? 2 : 1) : 0;
     for (let i = 0; i < kids; i++) {
-      const speed = 0.34 + R(182 + i) * 0.12;
+      const speed = 0.19 + R(182 + i) * 0.07;
       const ku = hu * 0.35 + i * 0.1;
       out.push(
         walkerFrom(makePerson('pedestrian', (s) => R(190 + i * 20 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BACKPACK], R(186 + i))), 'play', {
@@ -1239,7 +1239,7 @@ export class PedestrianManager {
       }
       // Front midway strolling guests + spectators watching the 360° vertical loop
       for (let i = 0; i < 3; i++) {
-        const speed = 0.24 + R(50 + i) * 0.08;
+        const speed = 0.13 + R(50 + i) * 0.05;
         const vLine = (1.62 + i * 0.10) * sc;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(60 + i * 17 + s)), 'plaza_line', {
@@ -1283,7 +1283,7 @@ export class PedestrianManager {
       }
       // Promenade walkers strolling across the front apron between reflecting pools
       for (let i = 0; i < 2; i++) {
-        const speed = 0.22 + R(220 + i) * 0.08;
+        const speed = 0.12 + R(220 + i) * 0.05;
         const vLine = (0.42 + i * 0.72) * sc;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(230 + i * 17 + s)), 'plaza_line', {
@@ -1319,7 +1319,7 @@ export class PedestrianManager {
     if (t.structure === 'theme_park_gate') {
       // Main Street crowd parading toward the Fairytale Castle gate
       for (let i = 0; i < 4; i++) {
-        const speed = 0.24 + R(300 + i) * 0.08;
+        const speed = 0.13 + R(300 + i) * 0.05;
         const uLine = (-0.16 + i * 0.11) * hu;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(310 + i * 19 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BACKPACK], R(315 + i))), 'plaza_line', {
@@ -1342,7 +1342,7 @@ export class PedestrianManager {
       const sc = Math.min(hu, hv) / 1.5;
       // Spectators circling outer carousel ring (beyond cR = 0.62*sc) & visiting booths
       for (let i = 0; i < 2; i++) {
-        const speed = 0.22 + R(400 + i) * 0.08;
+        const speed = 0.12 + R(400 + i) * 0.05;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(410 + i * 17 + s)), 'park_orbit', {
             ax: cx,
@@ -1363,7 +1363,7 @@ export class PedestrianManager {
     if (t.structure === 'water_park') {
       const sc = Math.min(hu, hv) / 2.0;
       for (let i = 0; i < 3; i++) {
-        const speed = 0.22 + R(500 + i) * 0.07;
+        const speed = 0.12 + R(500 + i) * 0.04;
         const vLine = (1.56 + i * 0.12) * sc;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(510 + i * 17 + s), pickFrom([LOOK_CASUAL, LOOK_HAT], R(515 + i))), 'plaza_line', {
@@ -1384,7 +1384,7 @@ export class PedestrianManager {
     if (t.structure === 'zoo') {
       const sc = Math.min(hu, hv) / 2.0;
       for (let i = 0; i < 3; i++) {
-        const speed = 0.22 + R(600 + i) * 0.08;
+        const speed = 0.12 + R(600 + i) * 0.05;
         const vLine = (0.35 + i * 0.52) * sc;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(610 + i * 17 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_STROLLER], R(615 + i))), 'plaza_line', {
@@ -1405,7 +1405,7 @@ export class PedestrianManager {
     if (t.structure === 'beach_resort') {
       // Strollers along inland cedar boardwalk (-v) and sand shore (+v)
       for (let i = 0; i < 2; i++) {
-        const speed = 0.20 + R(700 + i) * 0.07;
+        const speed = 0.11 + R(700 + i) * 0.04;
         const pv = i === 0 ? -hv * 0.72 : hv * 0.54;
         const yOff = i === 0 ? 0.044 : 0.008;
         out.push(
@@ -1425,7 +1425,7 @@ export class PedestrianManager {
     }
 
     // Campsite fallback: perimeter hikers staying clear of the central campfire
-    const speed = 0.22 + R(800) * 0.08;
+    const speed = 0.12 + R(800) * 0.05;
     out.push(
       walkerFrom(makePerson('pedestrian', (s) => R(810 + s), LOOK_BACKPACK), 'park_orbit', {
         ax: cx,
@@ -1485,7 +1485,7 @@ export class PedestrianManager {
     for (let i = 0; i < strollerCount; i++) {
       const laneOff = (i - (strollerCount - 1) * 0.5) * 0.055;
       const pv = isCruise ? -hv + 0.14 + laneOff * 0.5 : hv - 0.13 - Math.abs(laneOff);
-      const speed = 0.21 + R(900 + i) * 0.09;
+      const speed = 0.12 + R(900 + i) * 0.05;
       const arch: CivilianArch =
         (isGateway || t.structure === 'grand_hotel') && R(910 + i) < 0.35 ? 'commuter' : 'pedestrian';
       const look =
@@ -1826,9 +1826,9 @@ export class PedestrianManager {
       if (sampled.skip) continue;
 
       const isWinged = u.role === 'dragon' || u.role === 'avatar';
-      const swing = track.moving || isWinged ? Math.sin(timeSec * (isWinged ? 7.0 : 8.5) + u.id * 1.7) : 0;
+      const swing = track.moving || isWinged ? Math.sin(timeSec * (isWinged ? 7.0 : 5.4) + u.id * 1.7) : 0;
       const bounce = track.moving && u.role !== 'warship' && u.role !== 'siege' && u.role !== 'parade_float' && !isWinged
-        ? Math.abs(Math.cos(timeSec * 8.5 + u.id * 1.7)) * 0.0025
+        ? Math.abs(Math.cos(timeSec * 5.4 + u.id * 1.7)) * 0.0025
         : 0;
       const tint = this.getUnitTint(state, u, raining);
       emitter.emitVehicle(arch, px, sampled.y + bounce, pz, track.hx, 0, track.hz, tint, 1, swing);
