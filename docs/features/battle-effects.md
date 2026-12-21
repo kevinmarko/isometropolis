@@ -12,6 +12,7 @@ Plan: `docs/superpowers/plans/2026-12-20-war-economy-terrain-combat-battle-fx.md
 - **Night glow.** After dark, muzzle flashes and landing shells light a pool of the ground around them. Muzzle flashes last a quarter second. A landing's glow pops up the moment the shot arrives and fades over 0.4 s, so the dust ring is still spreading after the light has gone. Pools that overlap share one brightness budget, so six shells on one spot are as bright as about one and a bit, not a floodlight.
 - **Kills land with the shot.** A unit killed by an arrow, shell or spell stays standing, with its bar at the health it had before the blow, until that shot touches down, and then it is gone. It no longer vanishes while the arrow is still in the air.
 - **Battered buildings.** A building below two thirds health turns browner and darker, and below one third much more so. Repair brings the colour back. A building that is on fire still smokes, as before.
+- **Buildings change when the shell lands.** A building hit by a shell, stone or cannonball keeps looking as it did while the shot is in the air. It darkens, catches fire or falls to rubble as the shot touches down, not up to 0.4 s before it. During a long barrage the look is never more than half a second behind.
 
 ## How it works
 
@@ -23,7 +24,7 @@ Plan: `docs/superpowers/plans/2026-12-20-war-economy-terrain-combat-battle-fx.md
 | Night light | `render3d/fx/battleLight.ts` | Up to 64 additive ground pools, brightest first. Impact light ramps up in the last 0.25 s because effects are deleted the moment they expire. |
 | Damage tint | `render3d/buildings/damageTint.ts`, `render3d/buildings3d.ts` | The worst damage bucket over a building's footprint tints its vertices. Bucket 1: x0.8 and 25% brown. Bucket 2: x0.6 and 45% brown. Glowing vertices, building sites and ruins are skipped. |
 | Rebuild only when it matters | `sim/war/damageBucket.ts`, `render3d/renderer3d.ts` | A chunk's signature includes the bucket, and the sim calls `markTileDirty` only when a hit or a repair crosses a bucket line (above 2/3, 1/3 to 2/3, at most 1/3). Chip damage inside a bucket costs nothing. |
-| Where effects come from | `sim/units.ts` | `spawnBattleEffect` flags combat effects. `shotKindFor` picks the kind. `spawnArrowVolley` makes the 3-arrow volley. `damageUnit` returns the hit points it took off, and a ranged shot carries them as `hit` (see "The health bar waits for the shot"). `hurtStructureTile` applies siege damage and marks the tile dirty on a bucket change. |
+| Where effects come from | `sim/units.ts` | `spawnBattleEffect` flags combat effects. `shotKindFor` picks the kind. `spawnArrowVolley` makes the 3-arrow volley. `damageUnit` returns the hit points it took off, and a ranged shot carries them as `hit` (see "The health bar waits for the shot"). `hurtStructureTile` applies siege damage and marks the tile dirty on a bucket change. A ranged shot at a building carries `structHit` (see "A building changes when the shell lands"). |
 | Cap | `sim/engine.ts` | `MAX_VISUAL_EFFECTS = 160` live effects; the oldest is dropped first. |
 
 ## Two renderers, one rule
@@ -84,6 +85,26 @@ Things worth knowing before you change it:
 - The 160-effect cap can drop a shot that is still in the air. Then `stillDying` is false and the unit goes early, which is the old behaviour, so it only degrades.
 - The `minimap`, `followCam` and the other `state.units` readers do not see a dying unit. That is deliberate: it is gone for every purpose except the picture of it falling.
 
+## A building changes when the shell lands
+
+The same lead for buildings, with more to show for it. When a shell is fired the sim rewrites the tile at once: hit points (and so the damage tint), maybe a fire (`maybeStartSiegeFire` starts a `CityIncident`), and for a lethal hit the tile becomes ruins and a chronicle line is written. A building is not drawn per frame like a unit. It is baked into a merged chunk mesh that is rebuilt when a tile is marked dirty, so the old "show the hp from before" trick does not work (a ruined tile has no hp to show). The fix keeps the picture that is already on screen instead.
+
+- **The shot says what it hits.** Every ranged shot at a building carries `VisualEffect.structHit = { x, y, ox, oy }` (type `ShotAtBuilding`): the tile hit and the origin tile the building is drawn from, because a siege engine hits the nearest footprint tile and a big building can span chunks. It is set at the five ranged sites in `sim/units.ts` (`shotAtBuilding`). A sapper blast or a melee hit has no flight, so it carries nothing and the building changes with the blast.
+- **`pendingBuildingHits(effects)`** (in `sim/war/hitHold.ts`) lists the tiles that have a shot in the air, both the tile hit and the origin. "Landed" is the same `flightEnd` test the unit bars use, so the building changes on the frame the impact starts.
+- **The chunk keeps its old picture.** `ChunkShotHold` (same file, pure bookkeeping) freezes the signature a chunk was built with while a shot is in the air at one of its buildings. `computeChunkSignature` in `render3d/renderer3d.ts` returns that frozen signature for a held chunk (`setHeldChunkSigs`), so the dirty-tile scan, the round-robin scan and the rebuild queue all see "no change" and leave the meshes alone. `Renderer3D.stepShotHolds` runs once a frame at the start of `syncChunks`; when a shot lands the chunk goes to the front of the rebuild queue, so the new look appears a frame or two after the impact starts, under the dust.
+- **A barrage is never frozen.** A hold lasts at most `MAX_BUILDING_HOLD_SEC` (0.5 s) even with more shots still flying, and the chunk cannot be held again for `BUILDING_REHOLD_GAP_SEC` (0.5 s). A siege train firing every few tenths of a second would otherwise keep a building looking untouched until the guns stopped, which would be worse than the bug. In a barrage the look is at most half a second behind and still moves.
+- **Flames wait too.** `FreshFireHold` (same file) is used by `IncidentFx`: a fire incident first seen while a shot is in the air at its building is hidden until the shot lands (or 0.5 s). A fire that was already burning is not hidden when another shell arrives.
+- **Rubble smoke and the collapse burst wait.** `DecayFx` skips a ruin whose building has a shot in the air, and leaves a burning building's "just collapsed" record for after the landing.
+
+Things worth knowing before you change it:
+
+- Nothing in the sim reads `structHit`. Damage, fires, repairs, XP and the chronicle are exactly what they were, and the news line "Fire at ..." still appears at fire time.
+- A chunk that is rebuilt for another reason (a forced rebuild, a new world) is released first, so a hold never swallows that rebuild.
+- The hold keeps whatever else was waiting in that chunk for the same fraction of a second. That is the price of holding by chunk, and the 0.5 s cap bounds it.
+- If the 160-effect cap drops a shot that is still in the air, its building changes early. That is the old behaviour, so it only degrades.
+- The wall "BREACH!" shockwave (`handleStructureDefeatedInCombat`) is still spawned at fire time, so it can start before the shell lands.
+- The hold timer uses the render clock (`opts.timeSec`), so a paused sim with a shell frozen in the air releases the chunk after 0.5 s.
+
 ## Tuning knobs
 
 - `PROJECTILE_SCALE` in `projectileFx.ts` makes every shot bigger or smaller.
@@ -97,11 +118,11 @@ Things worth knowing before you change it:
 
 ## Tests
 
-`shotTiming` (flight and landing rules), `battleFxLogic` (including `pendingHitHp`, `shownHp` and `stillDying`), `projectileFx`, `impactFx`, `battleLight`, `damageTint` (pure maths and batch behaviour), `battleEffectsSim` (what combat spawns and flags, the hit each ranged shot carries, and a killed unit staying until its shot lands), `dyingUnitsRender` (the people and vehicle layers draw a casualty until touchdown and never a dead unit from `state.units`), `warSiegeDamage` (repairs and dirty marks) and the battle section of `perfBudget`.
+`shotTiming` (flight and landing rules), `battleFxLogic` (including `pendingHitHp`, `shownHp` and `stillDying`), `projectileFx`, `impactFx`, `battleLight`, `damageTint` (pure maths and batch behaviour), `battleEffectsSim` (what combat spawns and flags, the hit each ranged shot carries, and a killed unit staying until its shot lands), `dyingUnitsRender` (the people and vehicle layers draw a casualty until touchdown and never a dead unit from `state.units`), `buildingShotHold` (a ranged shot names its building and the origin of a big one, a sapper blast names none, `pendingBuildingHits`, `ChunkShotHold` including the cap and the gap, `FreshFireHold`, and `computeChunkSignature` showing the old picture while held and the damage or ruins once released), `warSiegeDamage` (repairs and dirty marks) and the battle section of `perfBudget`.
 
 ## Still open
 
 - Captures were taken headless (swiftshader), not on a real GPU. Check the look on a real screen.
 - Impacts on a building land at ground level inside its footprint, so the base of a tall building can hide them.
-- A building hit by a shell has the same lead as a killed unit had: it darkens, catches fire or turns to ruins at fire time, because the damage look reads `tile.hp`. Buildings have no health bar, so this was not part of the bar fix.
+- The hold is by chunk, so every building in a held chunk waits with the one that was hit, for at most half a second. Holding by building would need a per-tile override in the chunk builder.
 - `CROWD_CAP` and the pool strengths were tuned from headless captures at night only; judge them on a real screen.

@@ -20,6 +20,7 @@ import type { CityIncident, UnitAgent } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { terrainSurfaceHeightAt } from '../terrainField.ts';
 import { INCIDENT_RESOLVED_LINGER_SEC } from '../../sim/incidents.ts';
+import { FreshFireHold, pendingBuildingHits } from '../../sim/war/hitHold.ts';
 import { measureTopY } from '../inspectHighlight.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { LOOK_BACKPACK, packPersonTint } from './peopleLook.ts';
@@ -291,6 +292,8 @@ export class IncidentFx {
   private readonly add: ParticleBatch;
   private readonly uTime = { value: 0 };
   private readonly info = new Map<number, IncidentInfo>();
+  /** Fires a shell started stay out of the picture until the shell lands (the sim starts them when it is fired). */
+  private readonly fireHold = new FreshFireHold();
   private readonly responders = new Map<number, { x: number; z: number }>();
   private readonly visible: CityIncident[] = [];
   private readonly _a: Vec3 = { x: 0, y: 0, z: 0 };
@@ -365,22 +368,32 @@ export class IncidentFx {
         this.lastIncidents = 0;
         this.lastParticles = 0;
       }
+      this.fireHold.clear();
       return;
     }
     if (this.lastTiles !== state.tiles) {
       this.lastTiles = state.tiles;
       this.info.clear();
+      this.fireHold.clear();
     }
 
     // Visible incidents (within the cull radius), nearest first when over the cap
     const vis = this.visible;
     vis.length = 0;
     const cull2 = (cullR + 4) * (cullR + 4);
+    const inAir = pendingBuildingHits(state.effects);
     for (let i = 0; i < incidents.length; i++) {
       const inc = incidents[i];
       const dx = inc.x + inc.w / 2 - tx;
       const dz = inc.y + inc.h / 2 - tz;
-      if (dx * dx + dz * dz <= cull2) vis.push(inc);
+      if (dx * dx + dz * dz > cull2) continue;
+      if (inc.kind === 'fire' && this.fireHold.hidden(inc.id, inc.x, inc.y, inAir, timeSec)) continue;
+      vis.push(inc);
+    }
+    if (this.fireHold.size > incidents.length + 8) {
+      const live = new Set<number>();
+      for (const inc of incidents) live.add(inc.id);
+      this.fireHold.prune(live);
     }
     if (vis.length > MAX_INCIDENT_FX) {
       vis.sort((a, b) => (a.x - tx) ** 2 + (a.y - tz) ** 2 - ((b.x - tx) ** 2 + (b.y - tz) ** 2));
