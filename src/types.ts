@@ -3192,6 +3192,8 @@ export interface WorldContext {
     focusTile?: Coord
   ): void;
   addFaith(amount: number): void;
+  /** Runs `run` `delaySec` seconds from now (a result the sim should apply when the shot that earned it lands). */
+  runLater?(delaySec: number, run: () => void): void;
   /** Like `addFaith`, paid `delaySec` seconds from now (a capture's reward arrives when the shell lands). */
   addFaithLater?(delaySec: number, amount: number): void;
   spendFaith(amount: number): boolean;
