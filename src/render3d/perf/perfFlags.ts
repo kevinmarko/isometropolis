@@ -39,8 +39,18 @@ export interface PerfAB {
   /** composer rebuild: scene-pass MSAA on high, SMAA on medium (off = the old unsmoothed composer targets). Applies at the
    *  next setQuality3D() / composer rebuild, not at invalidateAll(). */
   composerAa?: boolean;
+  /** per-frame: adaptive resolution on high (postfx/adaptiveResolution.ts): render at min(dpr, 2), stepping down
+   *  through 1.75 / 1.5 / 1.25 / 1 when frames are slow; GTAO follows, the MSAA sharpen scales by 1 / resolution.
+   *  Off = high at renderer dpr min(dpr, 1.25), composer 1, exactly as before. Console pin: `__isoResForce = 1.5`. */
+  adaptiveRes?: boolean;
   /** per-frame: light contrast-adaptive sharpen in the grade pass after MSAA (postfx/sharpen.ts); off = unsharpened. */
   aaSharpen?: boolean;
+  /** per-frame: tighter PCF radius on the sun shadow (high 1.8, medium 1.2 instead of 3.2 / 1.8): crisper shadow
+   *  edges (perf/shadowFit.ts `shadowBaseRadiusFor`); off = today's softer radii exactly. */
+  crispShadow?: boolean;
+  /** composer rebuild/resize: GTAO at the composer's full resolution (composer dpr <= 1.25, half above) with a stricter,
+   *  edge-preserving denoise and 8 samples; off = half viewport size and the old 12-sample / loose-denoise numbers. */
+  gtaoCrisp?: boolean;
   /** rebuild: low-frequency wear and junction staining on road carriageways (colour only). */
   roadWear?: boolean;
   /** rebuild: low-frequency meadow hue variation on open grass (colour only). */
@@ -49,8 +59,18 @@ export interface PerfAB {
   grassTufts?: boolean;
   /** rebuild: facade wash and steady lamps on the town hall and wonders at night. */
   floodWash?: boolean;
+  /** per-frame: canvas text (district name atlas) is painted at the renderer's pixel ratio, 1:1 with device pixels (off = the old fixed 2x atlas). */
+  crispText?: boolean;
   /** per-frame: per-depth saturation cap on the water palette and trimmed reef boosts (read every frame, no rebuild). */
   waterSatCap?: boolean;
+  /** per-frame: cleaner grade on high/medium (contrast 0.12, lighter vignette, haze starting further out, tighter bloom
+   *  radius 0.25-0.35); off = the previous grade, fog and bloom numbers exactly. Read by computeEnvironmentLighting. */
+  cleanGrade?: boolean;
+  /** per-frame: faint depth edge accent on silhouettes on high with MSAA (postfx/edgeAccent.ts); off = no accent. */
+  edgeAccent?: boolean;
+  /** rebuild: wide-zoom calm (zoom < 0.75): far-LOD window bands grouped into 2-floor x ~0.2-wide cells, far trees pulled
+   *  toward their stand colour, lane-marking dashes near-only. Damps sub-pixel alternation at the source; off = today. */
+  wideCalm?: boolean;
 }
 
 export function perfOn(key: keyof PerfAB): boolean {

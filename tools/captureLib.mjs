@@ -52,13 +52,19 @@ export function loadPlaywright() {
 /**
  * Open the game and return `shoot(shot, file)` that frames a bookmark and writes a PNG.
  * `freezeTime` pins the animation clock (cars, people, water) so repeated captures match; capture.mjs leaves it
- * off to keep its art-review output identical to before. `clipToView` crops shots to the 3D canvas. `url` overrides
+ * off to keep its art-review output identical to before. `clipToView` crops shots to the 3D canvas. `dpr` is the page's deviceScaleFactor (the game caps its
+ * own pixel ratio at 2; PNGs come out VIEWPORT x dpr). `url` overrides
  * BASE_URL (tools/artReview.mjs serves base and head builds on their own ports).
  */
-export async function openCapture({ settleMs = 3500, freezeTime = null, clipToView = false, url = BASE_URL } = {}) {
+export async function openCapture({ settleMs = 3500, freezeTime = null, clipToView = false, url = BASE_URL, dpr = 1 } = {}) {
   const { chromium, launchOptions } = loadPlaywright();
   const browser = await chromium.launch(launchOptions);
-  const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: dpr });
+  // Software-rendered frames are slow, so the adaptive-resolution governor (postfx/adaptiveResolution.ts) would step
+  // down mid-capture: pin the 3D resolution to the page's density (capped at 2 like the game). Older builds ignore it.
+  await page.addInitScript((r) => {
+    globalThis.__isoResForce = r;
+  }, Math.min(2, Math.max(1, dpr)));
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => {

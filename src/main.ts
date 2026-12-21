@@ -5725,6 +5725,8 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       if (on && tour.active) tour.skip();
       debugNoDilemmas = on;
       simSpeed = on ? 0 : 1;
+      // hold the adaptive 3D resolution steady while capturing (slow capture frames would otherwise step it down)
+      if (renderer3d) renderer3d.resolutionHold = on;
       if (on) document.querySelector<HTMLButtonElement>('#milestone-banner [aria-label^="Dismiss"]')?.click();
       document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((dlg) => dlg.close());
     },

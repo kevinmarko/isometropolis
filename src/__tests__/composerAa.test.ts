@@ -36,6 +36,7 @@ import {
   type AaMode,
 } from '../render3d/postfx/antialias.ts';
 import { SharedDepthGTAOPass, makeDepthTarget } from '../render3d/postfx/sharedDepthGtao.ts';
+import { EdgeAccentPass } from '../render3d/postfx/edgeAccent.ts';
 import { Renderer3D, type Quality3D } from '../render3d/renderer3d.ts';
 
 type Force = unknown;
@@ -287,7 +288,7 @@ describe('SharedDepthGTAOPass depth source', () => {
 // ---------------------------------------------------------------------------------------------------------------
 // setupComposer wiring, run for real against a stand-in renderer.
 
-type Kind = 'scene' | 'msaa' | 'gtao' | 'bloom' | 'output' | 'smaa' | 'grade' | '?';
+type Kind = 'scene' | 'msaa' | 'gtao' | 'edge' | 'bloom' | 'output' | 'smaa' | 'grade' | '?';
 type Probe = {
   quality: Quality3D;
   composer: EffectComposer | null;
@@ -337,6 +338,7 @@ function kinds(p: Probe): Kind[] {
     if (pass instanceof MsaaRenderPass) return 'msaa';
     if (pass instanceof RenderPass) return 'scene';
     if (pass instanceof SharedDepthGTAOPass) return 'gtao';
+    if (pass instanceof EdgeAccentPass) return 'edge';
     if (pass instanceof UnrealBloomPass) return 'bloom';
     if (pass instanceof OutputPass) return 'output';
     if (pass instanceof SMAAPass) return 'smaa';
@@ -370,7 +372,7 @@ describe('setupComposer anti-aliasing', () => {
 
   it('high with 4+ samples: the scene pass is MSAA and feeds its depth to GTAO', () => {
     const p = built('high', 4);
-    expect(kinds(p)).toEqual(['msaa', 'gtao', 'bloom', 'output', 'grade']);
+    expect(kinds(p)).toEqual(['msaa', 'gtao', 'edge', 'bloom', 'output', 'grade']);
     expect(p.getStats().aa).toEqual({ mode: 'msaa', samples: 4, maxSamples: 4 });
 
     const msaa = p.composer!.passes[0] as MsaaRenderPass;
@@ -482,7 +484,11 @@ describe('setupComposer anti-aliasing', () => {
     const hi = built('high', 4);
     hi.resize(1200, 700, 2);
     const msaa = hi.composer!.passes[0] as MsaaRenderPass;
-    expect([msaa.target.width, msaa.target.height]).toEqual([1200, 700]); // high composes at 1x
+    expect([msaa.target.width, msaa.target.height]).toEqual([2400, 1400]); // high composes at min(dpr, 2) (adaptiveRes)
+    (globalThis as { __perfAB?: unknown }).__perfAB = { adaptiveRes: false };
+    hi.resize(1200, 700, 2);
+    expect([msaa.target.width, msaa.target.height]).toEqual([1200, 700]); // flag off: high composes at 1x, as before
+    delete (globalThis as { __perfAB?: unknown }).__perfAB;
 
     const med = built('medium', 4);
     med.resize(1200, 700, 2);
