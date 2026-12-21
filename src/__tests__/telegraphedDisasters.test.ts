@@ -75,4 +75,31 @@ describe('Telegraphed multi-stage disasters with player trade-offs', () => {
     expect(w.activeDisaster).toBeNull();
     expect(getActiveDisasterModifiers(w, w.chosenCivId).active).toBe(false);
   });
+
+  it('triggers heatwave water/health modifiers, blizzard traffic load modifiers, and visual impact effects', () => {
+    const w = new WorldState('living_pantheon', 4103);
+    const civ = w.getChosenCiv();
+    civ.gold = 300;
+    const fxBefore = w.effects.length;
+
+    w.startTelegraphedDisaster('heatwave');
+    expect(w.chooseDisasterResponse('water_rationing').ok).toBe(true);
+    for (let i = 0; i < DISASTER_WARNING_TICKS; i++) {
+      w.totalTicks++;
+      stepTelegraphedDisasterTick(w);
+    }
+    expect(w.effects.length).toBeGreaterThan(fxBefore);
+    const heatMods = getActiveDisasterModifiers(w, civ.id);
+    expect(heatMods.waterDemandMult).toBeLessThan(1);
+
+    w.startTelegraphedDisaster('blizzard');
+    expect(w.chooseDisasterResponse('keep_commerce_moving').ok).toBe(true);
+    for (let i = 0; i < DISASTER_WARNING_TICKS; i++) {
+      w.totalTicks++;
+      stepTelegraphedDisasterTick(w);
+    }
+    const blizzMods = getActiveDisasterModifiers(w, civ.id);
+    expect(blizzMods.trafficLoadBonus).toBeGreaterThanOrEqual(12);
+    expect(blizzMods.healthDelta).toBeLessThan(0);
+  });
 });

@@ -20,6 +20,8 @@ import { getStructureZoneCategory, STRUCTURE_DEFS } from './constants.ts';
 import { getDistrictForTile } from './districts.ts';
 import { boatOriginDock, FISH_TILE_FULL, fishStock, isFishShoal, shoalsInReach } from './fishing.ts';
 import { habitatCount, herdCap, HUNT_RANGE } from './hunting.ts';
+import { hasRefinedFuelSupply } from './businessEcosystem.ts';
+import { DISASTER_DEFS } from './telegraphedDisasters.ts';
 import { prettyKind } from '../render3d/dynamicPicker.ts';
 
 const FIRST_NAMES = [
@@ -199,6 +201,39 @@ function evaluateLocalFeedback(
   }
 
   const homeDistRep = districtReportForTile(state, civId, homeTile ?? curTile);
+  const dis = state.activeDisaster;
+  if (dis && dis.targetCivId === civId) {
+    const dDef = DISASTER_DEFS[dis.kind];
+    if (dis.stage === 'warning' && dis.chosenResponse === 'none') {
+      return {
+        kind: 'complaint',
+        title: `${dDef.icon} Bracing for ${dDef.title} (No Plan Set)`,
+        detail: `${dDef.warningHeadline} Impact in ${dis.ticksRemainingInStage} tick(s).`,
+        tip: 'Click the Disaster Warning pill or open Emergency Dispatch to choose preparations before landfall.',
+      };
+    }
+    if (dis.stage === 'impact') {
+      const mitigated =
+        dis.chosenResponse === 'fortify_evacuate' ||
+        dis.chosenResponse === 'rolling_conservation' ||
+        dis.chosenResponse === 'water_rationing' ||
+        dis.chosenResponse === 'plow_and_shelter' ||
+        dis.chosenResponse === 'district_heating_boost';
+      if (mitigated) {
+        return {
+          kind: 'praise',
+          title: `${dDef.icon} Sheltered Through ${dDef.title}`,
+          detail: 'Emergency preparations are shielding our neighborhood during peak impact.',
+        };
+      }
+      return {
+        kind: 'complaint',
+        title: `${dDef.icon} Exposed to ${dDef.title} Impact`,
+        detail: `${dDef.impactHeadline}`,
+        tip: 'Next forecast, pre-deploy flood barriers, conservation, or plow crews during the warning window.',
+      };
+    }
+  }
   if (homeDistRep && ((homeDistRep.housingPressurePct ?? 0) >= 62 || homeDistRep.status === 'affordability_squeeze')) {
     return {
       kind: 'complaint',
@@ -423,6 +458,14 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
       ? `Hauling ${u.cargoChain.replace(/_/g, ' ')} (+${(u.cargoValue ?? 0).toFixed(1)}🪙 leg)`
       : `Traveling (${distToTarget.toFixed(1)} tiles remaining)`;
 
+  const baseActivity = curTile
+    ? `Road load ${curTile.trafficLoad ?? 0}% · Noise ${curTile.noiseLevel ?? 0} dB`
+    : 'En route';
+  const fuelSuffix =
+    (u.role === 'freight_truck' || u.role === 'cargo_ship') && hasRefinedFuelSupply(civ)
+      ? ' · ⛽ Refined Fuel (+10% speed, +15% payout)'
+      : '';
+
   return {
     name,
     roleLabel: rolePretty,
@@ -435,9 +478,7 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
     workLabel: work.label,
     workCoord: work.coord,
     routeSummary,
-    activityLine: curTile
-      ? `Road load ${curTile.trafficLoad ?? 0}% · Noise ${curTile.noiseLevel ?? 0} dB`
-      : 'En route',
+    activityLine: `${baseActivity}${fuelSuffix}`,
     topFeedbackKind: fb.kind,
     topFeedbackTitle: fb.title,
     topFeedbackDetail: fb.detail,

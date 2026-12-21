@@ -67,6 +67,8 @@ describe('Citizen Follow & Life Story inspector', () => {
     dockTile.terrain = 'sand';
     dockTile.structure = 'dock';
     dockTile.buildProgress = 100;
+    dockTile.powered = true;
+    dockTile.watered = true;
 
     const shoalTile = w.tiles[cap.y][cap.x + 4];
     shoalTile.terrain = 'water';
@@ -100,7 +102,19 @@ describe('Citizen Follow & Life Story inspector', () => {
     expect(boatStory.workCoord).toEqual({ x: shoalTile.x, y: shoalTile.y });
 
     const walkTile = w.tiles[cap.y][cap.x];
+    for (let y = 0; y < w.tiles.length; y++) {
+      for (let x = 0; x < w.tiles[y].length; x++) {
+        const t = w.tiles[y][x];
+        if (t.ownerCivId === civ.id) {
+          t.powered = true;
+          t.watered = true;
+          t.missingUtility = undefined;
+        }
+      }
+    }
     walkTile.ownerCivId = civ.id;
+    walkTile.powered = true;
+    walkTile.watered = true;
     walkTile.trafficLoad = 5;
     walkTile.pollution = 0;
     const pedStory = buildProceduralCitizenLifeStory(w, {
@@ -112,5 +126,52 @@ describe('Citizen Follow & Life Story inspector', () => {
     });
     expect(pedStory.name.length).toBeGreaterThan(3);
     expect(pedStory.routeSummary).toContain('Walking');
+
+    // Citizens react to active telegraphed disasters and refined fuel boosts
+    w.startTelegraphedDisaster('hurricane');
+    const warnStory = buildProceduralCitizenLifeStory(w, {
+      kind: 'pedestrian',
+      x: walkTile.x + 0.5,
+      z: walkTile.y + 0.5,
+      speed: 1.4,
+      ageSec: 5,
+    });
+    expect(warnStory.topFeedbackKind).toBe('complaint');
+    expect(warnStory.topFeedbackTitle).toContain('No Plan Set');
+
+    civ.businessEcosystem = {
+      civId: civ.id,
+      diversityScore: 40,
+      distinctCommoditiesProduced: 2,
+      commodityVarietyMult: 1,
+      b2bMatchedProcessors: 1,
+      b2bProcessorCount: 1,
+      anchorStoreHalos: 0,
+      hospitalityFootfallBonusPct: 0,
+      sectors: { hospitalityCount: 0, retailCount: 0, financeCount: 0, specialtyIndustryCount: 0 },
+      commodityFlows: [{ commodity: 'refined_fuel', supplierCount: 1, buyerCount: 1, linkedBuyers: 1, b2bSynergyActive: true }],
+      buildingNotes: {},
+    };
+    const truck = w.spawnUnit({
+      role: 'freight_truck',
+      civId: civ.id,
+      x: walkTile.x + 0.5,
+      y: walkTile.y + 0.5,
+      tx: walkTile.x + 0.5,
+      ty: walkTile.y + 0.5,
+      state: 'move',
+      homeX: walkTile.x,
+      homeY: walkTile.y,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 40,
+      maxHp: 40,
+      attack: 0,
+      cooldown: 0,
+      era: civ.era,
+      animPhase: 0,
+      stateTimer: 4,
+    });
+    expect(buildUnitLifeStory(w, truck).activityLine).toContain('Refined Fuel');
   });
 });

@@ -12,6 +12,7 @@ import {
 import { worstBottleneck } from './trafficThresholds.ts';
 import { protectionStatus } from './incidents.ts';
 import { isMultiTilePrimary } from './constants.ts';
+import { DISASTER_DEFS } from './telegraphedDisasters.ts';
 import { CommuteStats, EraId, MAP_SIZE, OracleReport, WorldContext } from '../types.ts';
 
 export function generateOracleReports(ctx: WorldContext): OracleReport[] {
@@ -163,6 +164,9 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
       busiest = { x: idx % MAP_SIZE, y: Math.floor(idx / MAP_SIZE), kind: st.kind, ratio: st.ratio, load: st.load, capacity: st.capacity };
     }
   }
+  const highPressureDist = chosen.neighborhoodReport?.districtReports?.find(
+    (d) => (d.housingPressurePct ?? 0) >= 68
+  );
   const SERVICE_NAMES: Record<string, string> = { police: 'Police', fire: 'Fire', education: 'School', health: 'Hospital' };
   reports.push({
     id: 'architect',
@@ -171,7 +175,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
     status:
       plagueCount > 0 || chosen.health < 55
         ? 'urgent'
-        : housingTight || chosen.food < 30 || busiest
+        : housingTight || chosen.food < 30 || busiest || highPressureDist
           ? 'warn'
           : 'good',
     summary: nextEra
@@ -182,6 +186,11 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
       topRec
         ? `Next Priority — ${topRec.icon} ${topRec.headline}: ${topRec.detail}`
         : 'City supply lines, zoning districts, and public health are thriving cleanly.',
+      ...(highPressureDist
+        ? [
+            `Rising Housing Pressure (${highPressureDist.housingPressurePct}%) in ${highPressureDist.districtName} — enable Inclusionary Zoning, zone Multi-Family Housing, or improve Transit.`,
+          ]
+        : []),
       ...(busiest
         ? [
             `Overloaded ${SERVICE_NAMES[busiest.kind] ?? busiest.kind} — serving ${Math.round(busiest.load)} residents with room for ${Math.round(busiest.capacity)} (${Math.round(busiest.ratio * 100)}%). Upgrade it or build another nearby.`,
@@ -245,23 +254,33 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
     focusTile: marshalFocus,
   });
 
-  // 4. Elemental Warden (Volcanoes, Weather & World Ecology)
+  // 4. Elemental Warden (Volcanoes, Weather, Telegraphed Disasters & World Ecology)
+  const dis = ctx.activeDisaster && ctx.activeDisaster.targetCivId === chosen.id ? ctx.activeDisaster : null;
+  const disDef = dis ? DISASTER_DEFS[dis.kind] : null;
+  const disNeedsDecision = Boolean(dis && dis.stage === 'warning' && dis.chosenResponse === 'none');
   reports.push({
     id: 'elements',
     name: 'Warden Lyra',
     role: 'Elemental Watcher',
-    status: fireCount > 3 || lavaCount > 4 ? 'urgent' : fireCount > 0 ? 'warn' : 'good',
-    summary:
-      lavaCount > 0 || fireCount > 0
+    status:
+      fireCount > 3 || lavaCount > 4 || dis?.stage === 'impact' || disNeedsDecision
+        ? 'urgent'
+        : fireCount > 0 || dis
+          ? 'warn'
+          : 'good',
+    summary: dis && disDef
+      ? `${disDef.icon} ${disDef.title} (${dis.stage.toUpperCase()}, ${dis.ticksRemainingInStage}t)${disNeedsDecision ? ' — pick a pre-impact Emergency Plan now!' : ` · Plan: ${disDef.choices.find((c) => c.id === dis.chosenResponse)?.label ?? 'Prepared'}`}`
+      : lavaCount > 0 || fireCount > 0
         ? `Active elemental surge: ${lavaCount} lava tiles and ${fireCount} burning blazes detected.`
         : `Weather balanced: ${ctx.weather.length} active cloud(s) across ${ctx.season} skies.`,
     details: [
+      ...(dis && disDef ? [`Forecast: ${dis.summary ?? disDef.warningHeadline}`] : []),
       lavaCount > 0
         ? 'Cast Rain Cloud over flowing lava to quench blazes and crystallize gold-rich basalt!'
         : 'Use Raise/Lower Land to sculpt harbors, peaks, and defensive straits.',
       'Scorched earth recovers faster when watered with Rain Cloud or Bless Soil.',
     ],
-    focusTile: firstHazard,
+    focusTile: dis ? dis.center : firstHazard,
   });
 
   // 4b. Safety Chief (fires, crime and the shops and factories that no station protects)

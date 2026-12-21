@@ -386,6 +386,7 @@ export function tickEnvoyCooldowns(target: Civilization | Pick<WorldContext, 'ci
 
 export interface ActiveSanctionEffects {
   activeSanctionCount: number;
+  leveragedSanctionCount: number;
   domesticIndustryMult: number;
   exportDragMult: number;
   diplomaticFrictionBonus: number;
@@ -470,10 +471,12 @@ export function getActiveSanctionEffects(
   civ: Pick<Civilization, 'diplomacyStandings'> & Partial<Pick<Civilization, 'relations'>>
 ): ActiveSanctionEffects {
   let activeSanctionCount = 0;
+  let leveragedSanctionCount = 0;
   let industrySanctionCount = 0;
   for (const [k, st] of Object.entries(civ.diplomacyStandings ?? {})) {
     if (st?.sanctionActive) {
       activeSanctionCount++;
+      if (st.resourceLeverage) leveragedSanctionCount++;
       const otherId = Number(k);
       const rel = civ.relations?.[otherId] ?? 'neutral';
       if (rel !== 'war') {
@@ -483,14 +486,16 @@ export function getActiveSanctionEffects(
   }
 
   const domesticIndustryMult = Number(clamp(1 + industrySanctionCount * 0.06, 1.0, 1.18).toFixed(3));
+  const baseDrag = Math.pow(0.93, activeSanctionCount) - leveragedSanctionCount * 0.05;
   const exportDragMult =
     activeSanctionCount === 0
       ? 1
-      : Number(Math.max(0.78, Math.pow(0.93, activeSanctionCount)).toFixed(3));
+      : Number(Math.max(0.7, baseDrag).toFixed(3));
   const diplomaticFrictionBonus = activeSanctionCount * 5;
 
   return {
     activeSanctionCount,
+    leveragedSanctionCount,
     domesticIndustryMult,
     exportDragMult,
     diplomaticFrictionBonus,

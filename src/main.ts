@@ -19,7 +19,7 @@ import { stampStructure } from './sim/stampStructure.ts'; // [feat-living-waterf
 import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
-import type { CityEventKind, CustomCoasterDesign, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
+import type { CityEventKind, CustomCoasterDesign, DisasterResponseChoice, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
 import {
   addDraftItem,
   evaluateDraftPlan,
@@ -436,9 +436,15 @@ let blueprintGhost3d: BlueprintGhost3D | null = null;
 let blueprintCaptureKey = '';
 let draftPlanGhostInput: GhostInput | null = null;
 let draftPlanGhost3d: BlueprintGhost3D | null = null;
+let lastDraftAffordable = false;
 
 function syncDraftPlanUI(): void {
   const evalRes = evaluateDraftPlan(state, state.draftPlan);
+  const nowReady = evalRes.itemCount > 0 && evalRes.affordable;
+  if (nowReady && !lastDraftAffordable && state.draftPlan.items.length > 0) {
+    hud.announce('✅ Funds ready! Your Master Plan can now be committed in one click.');
+  }
+  lastDraftAffordable = nowReady;
   hud.syncDraftPlanBar(state, evalRes);
   draftPlanGhostInput = evalRes.ghostTiles.length > 0 ? { tiles: evalRes.ghostTiles, outline: null } : null;
 }
@@ -850,6 +856,9 @@ function followUpWorldTick(): void {
   }
   if (state.totalTicks % 45 === 0) {
     scheduleBackgroundAutosave();
+  }
+  if (state.draftPlan.items.length > 0) {
+    syncDraftPlanUI();
   }
 }
 
@@ -3079,7 +3088,39 @@ document.getElementById('disaster-alert-pill')?.addEventListener('click', () => 
     selectedTile = { ...dis.center };
     refreshInspector();
   }
-  modals.openCityHall();
+  hud.toggleDisasterQuickCard(state);
+  sound.playClick();
+});
+document.getElementById('disaster-quick-card')?.addEventListener('click', (e) => {
+  const target = e.target as HTMLElement;
+  const choiceBtn = target.closest<HTMLButtonElement>('button[data-disaster-quick-choice]');
+  if (choiceBtn?.dataset.disasterQuickChoice) {
+    const choice = choiceBtn.dataset.disasterQuickChoice as DisasterResponseChoice;
+    const res = state.chooseDisasterResponse(choice);
+    hud.updateMetrics(state, true);
+    modals.renderCityHall();
+    hud.announce(res.message);
+    if (res.ok) sound.playThunder();
+    else sound.playAlert();
+    return;
+  }
+  if (target.closest('button[data-disaster-jump]')) {
+    const dis = state.activeDisaster;
+    if (dis) {
+      centerCameraOnTile(cam, dis.center.x, dis.center.y);
+      selectedTile = { ...dis.center };
+      refreshInspector();
+      sound.playClick();
+    }
+    return;
+  }
+  if (target.closest('button[data-disaster-dismiss]')) {
+    hud.dismissDisasterQuickCard(state);
+    sound.playClick();
+  }
+});
+document.getElementById('megaproject-pill')?.addEventListener('click', () => {
+  modals.openPantheon();
   sound.playClick();
 });
 document.getElementById('btn-draft-plan')?.addEventListener('click', () => toggleDraftPlanMode());

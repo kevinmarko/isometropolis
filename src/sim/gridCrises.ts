@@ -5,6 +5,7 @@ import {
 } from './constants.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
 import { isWaterSourceType } from './utilities/common.ts';
 import { substationLotUnits } from './utilities/power.ts';
 import { towersCoverCity, waterSourceResidents, waterTowerBufferPct } from './utilities/water.ts';
@@ -422,7 +423,10 @@ export function evaluateUtilityPeakCrises(
       towerBuffer *
       utilBudgetMult;
     const towersHoldDrawdown = towersCoverCity(waterTowerCount, civ.population);
-    const waterDemand = civ.population * seasonMods.waterDemandMult;
+    const waterDemand =
+      civ.population *
+      seasonMods.waterDemandMult *
+      getActiveDisasterModifiers(ctx, civ.id).waterDemandMult;
     const waterLoadRatio = waterDemand / Math.max(1, waterSupplyCap);
     waterSupplyResidents = Math.round(waterSupplyCap);
     waterDemandResidents = Math.round(waterDemand);

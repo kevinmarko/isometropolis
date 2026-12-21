@@ -471,6 +471,35 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
       active.summary = def.impactHeadline;
       if (active.kind === 'hurricane') {
         spawnHurricaneStormCell(ctx, active);
+        ctx.spawnEffect({
+          type: 'shockwave',
+          x: active.center.x + 0.5,
+          y: active.center.y + 0.5,
+          timer: 1.8,
+          maxTimer: 1.8,
+          color: '#38bdf8',
+          label: '🌀 Hurricane Landfall',
+        });
+      } else if (active.kind === 'heatwave') {
+        ctx.spawnEffect({
+          type: 'steam',
+          x: active.center.x + 0.5,
+          y: active.center.y + 0.5,
+          timer: 1.8,
+          maxTimer: 1.8,
+          color: '#fb923c',
+          label: '🔥 Heat Dome',
+        });
+      } else {
+        ctx.spawnEffect({
+          type: 'spark',
+          x: active.center.x + 0.5,
+          y: active.center.y + 0.5,
+          timer: 1.8,
+          maxTimer: 1.8,
+          color: '#bae6fd',
+          label: '❄️ Blizzard Front',
+        });
       }
       ctx.addChronicle(
         `${def.icon} ${def.title.toUpperCase()} IMPACT: ${def.impactHeadline}`,

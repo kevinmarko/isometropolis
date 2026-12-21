@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { emergentTraitEffects, evaluateEmergentDistrictTraits } from '../sim/emergentTraits.ts';
 import { evaluateNeighborhoods } from '../sim/neighborhoods.ts';
+import { computeEconomyBreakdown } from '../sim/civAi.ts';
+import { evaluateCitySystems } from '../sim/citySystems.ts';
 
 describe('Emergent Neighborhood Traits & Housing Pressure', () => {
   it('assigns up to 2 organic traits from local district cluster metrics with explicit pros and cons', () => {
@@ -61,6 +63,8 @@ describe('Emergent Neighborhood Traits & Housing Pressure', () => {
       t.districtId = dist.id;
       t.structure = techStructs[i];
       t.buildProgress = 100;
+      t.powered = true;
+      t.watered = true;
       t.landValue = 75;
     }
 
@@ -70,5 +74,23 @@ describe('Emergent Neighborhood Traits & Housing Pressure', () => {
     expect(dRep!.emergentTraits?.some((t) => t.id === 'tech_hub')).toBe(true);
     expect(dRep!.housingPressurePct ?? 0).toBeGreaterThan(0);
     expect(dRep!.commuterDemandMult ?? 1).toBeGreaterThan(1);
+
+    // Compare civ economy with Tech Hub trait active vs no traits (reuse sys so evaluateCitySystems doesn't overwrite neighborhoodReport)
+    const sys = evaluateCitySystems(w).get(civ.id);
+    civ.neighborhoodReport = rep;
+    const baseEcon = computeEconomyBreakdown(w, civ, sys);
+    civ.neighborhoodReport = {
+      civId: civ.id,
+      avgBuildingAgeYears: 1,
+      heritageScore: 0,
+      historicLotCount: 0,
+      blightPct: 0,
+      affordabilityPct: 75,
+      tourismHeritageMult: 1,
+      laborStaffingMult: 1,
+      districtReports: [],
+    };
+    const noTraitEcon = computeEconomyBreakdown(w, civ, sys);
+    expect(baseEcon.goldPerTick).toBeGreaterThan(noTraitEcon.goldPerTick);
   });
 });

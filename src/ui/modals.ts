@@ -3657,23 +3657,30 @@ export class ModalsController {
                           .join('')}
                       </div>`
                     : '';
+                const progressBarsHtml = state.civs
+                  .filter((c) => c.isAlive)
+                  .map((c) => {
+                    const raw = Math.round(activeMp.progressByCiv[c.id] ?? 0);
+                    const pct = Math.min(100, Math.round((raw / Math.max(1, activeMp.targetProgress)) * 100));
+                    return `<div class="mp-bar-row">
+                      <span style="min-width:96px;color:${c.color};font-weight:700;">${esc(c.name)}${pactSet.has(c.id) ? ' 🤝' : ''}</span>
+                      <div class="mp-bar-track"><div class="mp-bar-fill" style="width:${pct}%;background:${c.color};"></div></div>
+                      <strong>${raw}/${activeMp.targetProgress}</strong>
+                    </div>`;
+                  })
+                  .join('');
                 return `<div class="regional-card" style="margin-top:6px;border-color:#38bdf8;">
                   <div class="advisor-top">
                     <strong>${mpDef.icon} ${esc(activeMp.title)} · ${activeMp.mode === 'cooperative' ? 'Cooperative Build' : 'International Race'}</strong>
                     <span class="insp-v">${activeMp.remainingTicks}t remaining · Target ${activeMp.targetProgress}</span>
                   </div>
                   <div class="insp-k">${esc(activeMp.summary)}${pactNames ? ` · Joint Pact: <strong>${esc(pactNames)}</strong>` : ''}</div>
-                  <div class="insp-k" style="margin-top:4px;">
-                    Progress: ${state.civs
-                      .filter((c) => c.isAlive)
-                      .map((c) => `${esc(c.name)}: <strong>${Math.round(activeMp.progressByCiv[c.id] ?? 0)}</strong>`)
-                      .join(' · ')}
-                    ${activeMp.mode === 'cooperative' ? ` (Joint Total: <strong>${Math.min(activeMp.targetProgress, Math.round(totalProg))}/${activeMp.targetProgress}</strong>)` : ''}
-                  </div>
+                  ${progressBarsHtml}
+                  ${activeMp.mode === 'cooperative' ? `<div class="insp-k" style="margin-top:4px;">Joint Combined Total: <strong>${Math.min(activeMp.targetProgress, Math.round(totalProg))}/${activeMp.targetProgress}</strong></div>` : ''}
                   ${milestonesHtml}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
                     <button type="button" class="primary-btn" data-mp-contrib="gold">🪙 Fund Engineering (${MEGAPROJECT_CONTRIB_GOLD_COST}🪙 · +18 prog)</button>
-                    <button type="button" class="secondary-btn" data-mp-contrib="materials">🧱 Ship Materials (${MEGAPROJECT_CONTRIB_WOOD_COST}🪵/${MEGAPROJECT_CONTRIB_STONE_COST}🪨 · +18 prog)</button>
+                    <button type="button" class="secondary-btn" data-mp-contrib="materials">🧱 Ship Materials (${MEGAPROJECT_CONTRIB_WOOD_COST}🪵/${MEGAPROJECT_CONTRIB_STONE_COST}🪨 · +22 prog)</button>
                     <button type="button" class="secondary-btn" data-mp-contrib="lore">🔬 Commit Research (${MEGAPROJECT_CONTRIB_LORE_COST}📚 · +20 prog)</button>
                   </div>
                   ${pactBtnsHtml}
@@ -3683,9 +3690,16 @@ export class ModalsController {
                 ${REGIONAL_MEGAPROJECT_ORDER.map((kind) => {
                   const def = REGIONAL_MEGAPROJECT_DEFS[kind];
                   const eraOk = chosen.era >= def.minEra || state.infiniteMana;
+                  const rewardHint =
+                    kind === 'worlds_fair_expo'
+                      ? 'Reward: +140🪙, +55📚, +25⚡, +8t Street Festival & +16% Expo Charter'
+                      : kind === 'cross_border_hsr'
+                        ? 'Reward: +85🪙, +30📚, +10♥ Trust, +12% Transit Charter & lasting Corridor Trade boost'
+                        : 'Milestones: Orbital (+45🪙/+25📚) · Lunar (+70🪙/+40📚) · Station (+130🪙/+65📚)';
                   return `<div class="regional-card">
                     <strong>${def.icon} ${esc(def.title)}</strong>
                     <div class="insp-k">${esc(def.summary)}</div>
+                    <div class="insp-k" style="margin-top:3px;color:#93c5fd;">${esc(rewardHint)}</div>
                     <div class="insp-k" style="margin-top:4px;">Mode: <strong>${def.mode === 'cooperative' ? 'Cooperative' : 'Contested'}</strong> · Min Era: Age ${def.minEra} · ${def.totalTicks}t</div>
                     <button type="button" class="primary-btn" style="margin-top:6px;" data-mp-launch="${kind}" ${eraOk ? '' : 'disabled'}>Launch Initiative</button>
                   </div>`;

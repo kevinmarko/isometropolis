@@ -2727,7 +2727,8 @@ export class WorldState implements WorldContext {
               ? 4.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.6
               : 3.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.5;
         const allianceMult = rel === 'alliance' ? 1.25 : 1.0;
-        const diploTradeMult = getBilateralTradeMultiplier(a, b) * resourceTradeMult;
+        const hsrBonus = 1 + Math.min(0.25, ((a.hsrBorderLinks ?? 0) + (b.hsrBorderLinks ?? 0)) * 0.05);
+        const diploTradeMult = getBilateralTradeMultiplier(a, b) * resourceTradeMult * hsrBonus;
         const sanctionBaked = isSanctionActiveBetween(a, b);
         const relicMult =
           mode === 'sea' && (a.id === this.chosenCivId || b.id === this.chosenCivId)

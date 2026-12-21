@@ -321,6 +321,9 @@ function finalizeRegionalMegaproject(
           transitBoost: 10,
           healthBonus: 3,
         });
+        if (mp.kind === 'worlds_fair_expo') {
+          partner.festivalTimer = Math.max(partner.festivalTimer ?? 0, 8);
+        }
         if (partner.id === ctx.chosenCivId) ctx.addFaith(25);
       }
       ctx.addChronicle(

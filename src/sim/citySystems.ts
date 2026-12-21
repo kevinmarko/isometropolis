@@ -6409,6 +6409,18 @@ export function evaluateCitySystems(
     accumMap.set(civ.id, createCivAccum(transitLineCount));
   }
 
+  const districtCommuteMultById = new Map<number, number>();
+  const disasterTrafficByCiv = new Map<number, number>();
+  for (const civ of ctx.civs) {
+    if (!civ.isAlive) continue;
+    const dMods = getActiveDisasterModifiers(ctx, civ.id);
+    if (dMods.trafficLoadBonus > 0) disasterTrafficByCiv.set(civ.id, dMods.trafficLoadBonus);
+    for (const dr of civ.neighborhoodReport?.districtReports ?? []) {
+      if ((dr.commuterDemandMult ?? 1) > 1) {
+        districtCommuteMultById.set(dr.districtId, dr.commuterDemandMult!);
+      }
+    }
+  }
   for (let oi = 0; oi < ownedTiles.length; oi++) {
     const t = ownedTiles[oi];
     const acc = accumMap.get(t.ownerCivId!);
@@ -6453,7 +6465,14 @@ export function evaluateCitySystems(
       if (isRoadLike(t.structure)) {
         acc.roadTiles++;
         if (t.roadConnected) acc.connectedRoads++;
-        const tl = t.trafficLoad ?? 0;
+        let tl = t.trafficLoad ?? 0;
+        if (t.roadConnected) {
+          const dComm = t.districtId ? (districtCommuteMultById.get(t.districtId) ?? 1) : 1;
+          const dDis = t.ownerCivId !== null ? (disasterTrafficByCiv.get(t.ownerCivId) ?? 0) : 0;
+          if (dComm > 1 || dDis > 0) {
+            tl = clamp(Math.round(tl * dComm + dDis), 0, 100);
+          }
+        }
         acc.trafficSum += tl;
         if (tl >= CONGESTED_TRAFFIC_LOAD) acc.congestedRoads++;
         continue;

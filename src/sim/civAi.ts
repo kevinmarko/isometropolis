@@ -16,6 +16,7 @@ import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; //
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
 import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
+import { emergentTraitEffects } from './emergentTraits.ts';
 // [/feat-budget-emergency]
 import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
@@ -4444,21 +4445,30 @@ function computeRawYields(
     : stat.tourismGoldBonus * heritageTourismMult;
   const bankTradeMult = 1 + Math.min(0.12, stat.banks * 0.04);
   const disasterMods = getActiveDisasterModifiers(ctx, civ.id);
+  let maxTraitOfficeBonus = 0;
+  let maxTraitFreightBonus = 0;
+  for (const dr of civ.neighborhoodReport?.districtReports ?? []) {
+    const fx = emergentTraitEffects(dr.emergentTraits);
+    if (fx.officeGoldBonus > maxTraitOfficeBonus) maxTraitOfficeBonus = fx.officeGoldBonus;
+    if (fx.freightBonus > maxTraitFreightBonus) maxTraitFreightBonus = fx.freightBonus;
+  }
+  const traitOfficeMult = 1 + Math.min(0.12, maxTraitOfficeBonus);
+  const traitPortMult = 1 + Math.min(0.14, maxTraitFreightBonus);
   const commercialGold =
     ((stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
       stat.banks * 4.5 +
       stat.emporiums * 6.5 +
       stat.specialtyComGoldBonus +
-      stat.businessParkGoldBonus * officeMult +
-      stat.dataCenterGoldBonus * dataCenterMult +
+      stat.businessParkGoldBonus * officeMult * traitOfficeMult +
+      stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult +
       ecoBonusGold) *
       ecoShopMult *
       tpSpilloverMult *
       bankTradeMult +
       stat.themeParkGoldBonus * tpAttendanceMult +
       stat.leisureGoldBonus +
-      stat.offices * 5.8 * macroOfficeMult * officeMult +
+      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
       trainStationWt * 3.4 +
       grandCentralWt * 7.5 +
       airportWt * 4.2 +
@@ -4466,7 +4476,7 @@ function computeRawYields(
       spaceportWt * 12.0 * spaceMult +
       stat.plazaComGoldBonus +
       stat.cobbleMarketBonus +
-      stat.techBonus * officeMult +
+      stat.techBonus * officeMult * traitOfficeMult +
       stat.dataCenterTechBonus * dataCenterMult +
       districtTourismBonus +
       postOfficeWt * 2.6 +
@@ -4497,7 +4507,7 @@ function computeRawYields(
         stat.electronicsGoldBonus * electronicsMult) *
         indOutputMult *
         disasterMods.industrialOutputMult +
-      stat.docks * 2.2 * disasterMods.coastalIncomeMult +
+      stat.docks * 2.2 * traitPortMult * disasterMods.coastalIncomeMult +
       theaterWt * 2.4 +
       stat.universities * 1.5 +
       stadiumWt * 5.5 +
@@ -4552,7 +4562,7 @@ function computeRawYields(
     commercialGold +
     industrialAndCivicGold +
     tradeGold +
-    seaportReport.goldPerTick * macroSeaportMult * sanctions.exportDragMult * disasterMods.coastalIncomeMult +
+    seaportReport.goldPerTick * macroSeaportMult * sanctions.exportDragMult * traitPortMult * disasterMods.coastalIncomeMult +
     (civ.waterfront?.arcadeIncome ?? 0) + // [feat-living-waterfronts] arcade pier income
     contractGold +
     (labor?.netWageTaxGold ?? 0) +
@@ -8146,7 +8156,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         seniorCareHealthDelta = Math.min(4, Math.round((avgCare - 65) * 0.1));
       }
     }
-    const peakHealthDelta = civ.utilityPeakReport?.residentialHealthDelta ?? 0;
+    const peakHealthDelta = (civ.utilityPeakReport?.residentialHealthDelta ?? 0) + getActiveDisasterModifiers(ctx, civ.id).healthDelta;
     // [review-fix] a persistent drain (unanswered medical calls, sickness; see emergencyResponse.ts addHealthDrain)
     // lowers the target so the 50/50 smoothing below cannot wash it out in two ticks.
     const clampedHealth = Math.max(

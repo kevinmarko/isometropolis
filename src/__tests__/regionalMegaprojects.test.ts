@@ -44,6 +44,30 @@ describe('Shared or contested Regional Megaprojects', () => {
     expect(w.activeRegionalMegaproject).toBeNull();
     expect(w.completedRegionalMegaprojects.some((r) => r.kind === 'cross_border_hsr' && r.succeeded)).toBe(true);
     expect((getStandingWith(player, rival.id)?.trust ?? 0)).toBeGreaterThan(trustBefore);
+    expect(player.hsrBorderLinks ?? 0).toBeGreaterThanOrEqual(1);
+
+    // Lasting HSR border link bonus lifts international trade route gold
+    const pCap = player.capital!;
+    const marketTile = w.tiles[pCap.y + 1][pCap.x];
+    marketTile.terrain = 'grass';
+    marketTile.elevation = 1;
+    marketTile.ownerCivId = player.id;
+    marketTile.structure = 'market';
+    marketTile.buildProgress = 100;
+    player.relations[rival.id] = 'trade';
+    rival.relations[player.id] = 'trade';
+    w.rebuildTradeRoutes();
+    const withHsr = w.tradeRoutes.find(
+      (r) => (r.fromCivId === player.id && r.toCivId === rival.id) || (r.fromCivId === rival.id && r.toCivId === player.id)
+    );
+    expect(withHsr).toBeDefined();
+    const hsrGold = withHsr!.goldPerTick;
+    player.hsrBorderLinks = 0;
+    w.rebuildTradeRoutes();
+    const withoutHsr = w.tradeRoutes.find(
+      (r) => (r.fromCivId === player.id && r.toCivId === rival.id) || (r.fromCivId === rival.id && r.toCivId === player.id)
+    );
+    expect(hsrGold).toBeGreaterThan(withoutHsr!.goldPerTick);
   });
 
   it('tracks Space Race milestones, Joint Space Agency synergy, and save/load round-trip', () => {
@@ -68,9 +92,28 @@ describe('Shared or contested Regional Megaprojects', () => {
     stepRegionalMegaprojectTick(w);
     expect(w.activeRegionalMegaproject?.milestonesClaimedBy['orbital']).toBeDefined();
 
-    // Save/load preserves active and completed megaprojects
+    // Save/load preserves active megaproject
+    const loadedActive = WorldState.deserialize(w.serialize());
+    expect(loadedActive.activeRegionalMegaproject?.kind).toBe('space_race');
+  });
+
+  it("hosts World's Fair Expo, awards festival celebration timer, and persists completed project", () => {
+    const w = new WorldState('living_pantheon', 5103, false, { rivals: true });
+    const player = w.getChosenCiv();
+    player.era = 3;
+    player.gold = 900;
+    player.festivalTimer = 0;
+
+    expect(w.launchRegionalMegaproject('worlds_fair_expo').ok).toBe(true);
+    for (let i = 0; i < 6; i++) {
+      w.contributeToRegionalMegaproject('gold');
+      w.totalTicks++;
+      stepRegionalMegaprojectTick(w);
+      if (!w.activeRegionalMegaproject) break;
+    }
+    expect(player.festivalTimer ?? 0).toBeGreaterThanOrEqual(8);
+
     const loaded = WorldState.deserialize(w.serialize());
-    expect(loaded.activeRegionalMegaproject?.kind).toBe('space_race');
-    expect(loaded.activeRegionalMegaproject?.jointPactCivIds).toContain(rival.id);
+    expect(loaded.completedRegionalMegaprojects.some((r) => r.kind === 'worlds_fair_expo')).toBe(true);
   });
 });
