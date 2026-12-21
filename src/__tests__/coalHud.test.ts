@@ -1,6 +1,6 @@
 /**
  * What the player sees of coal: the top-bar chip (stock and net tons a tick), the gold rate that now includes the coal
- * sale, the tile inspector line for a seam and for a Coal Mine, and the colour a seam gets on the Ore/Wood overlay and
+ * sale, the tile inspector line for a seam and for a Coal Mine, and the colour a seam gets on the Resources overlay and
  * the minimap.
  *
  * The HUD is the real `HudView` driven through its real update methods over a stub `document` (the same approach as
@@ -477,19 +477,19 @@ describe('the coal UI follow-ups', () => {
 
   it('with nothing dug yet the chip tooltip says what to do, and does not once a mine is digging', () => {
     const idle = coalChipView({ coal: 0 }, econ(0)).title;
-    expect(idle).toContain('the Ore and wood map layer shows where the seams are');
+    expect(idle).toContain('the Resources map layer shows where the seams are');
     expect(idle).toContain('Build a Coal Mine on a coal seam');
     expect(idle).not.toMatch(/undefined|NaN|_/);
 
     const digging = coalChipView({ coal: 0 }, econ(LOAD)).title;
-    expect(digging).not.toContain('Ore and wood map layer');
+    expect(digging).not.toContain('Resources map layer');
     expect(digging).toContain(`${LOAD.toFixed(1)} tons dug`);
   });
 });
 
 // ---- the colour ---------------------------------------------------------------------------------------------------------
 
-describe('the Ore/Wood overlay colours', () => {
+describe('the Resources overlay colours', () => {
   // A new world for every test; the helpers below repaint one tile of it as often as the test needs.
   let w: WorldState;
   beforeEach(() => {

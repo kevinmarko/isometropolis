@@ -4210,7 +4210,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true, // drag across a patch: every seam in it gets a mine, other tiles are skipped
     shortcut: '',
-    description: 'Digs a coal seam (find one on the Ore and wood map layer). The mine drains its seam as it works, and coal sells for gold.',
+    description: 'Digs a coal seam (find one on the Resources map layer). The mine drains its seam as it works, and coal sells for gold.',
   },
   civ_oil_derrick: {
     id: 'civ_oil_derrick',
@@ -4225,7 +4225,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true, // drag across a patch: every oil field in it gets a derrick, other tiles are skipped
     shortcut: '',
-    description: 'Pumps an oil field (find one on the Ore and wood map layer). The derrick drains its field as it works, and oil sells for gold.',
+    description: 'Pumps an oil field (find one on the Resources map layer). The derrick drains its field as it works, and oil sells for gold.',
   },
   civ_refinery: {
     id: 'civ_refinery',
@@ -7984,7 +7984,7 @@ export const OVERLAY_DEFS: OverlayDef[] = [
     id: 'resources',
     label: 'Resources',
     shortcut: '3',
-    lowLabel: 'Timber',
+    lowLabel: 'Timber (fish = teal)',
     highLabel: 'Gold/Stone (coal, oil = dark)',
     gradient: 'linear-gradient(90deg, #15803d, #94a3b8, #facc15)',
   },

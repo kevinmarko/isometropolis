@@ -57,8 +57,8 @@ export const OVERLAY_COPY: Record<LayerMode, { label: string; says: string }> = 
     says: 'How good the soil is for farming. Place farms on the brightest land.',
   },
   resources: {
-    label: 'Ore and wood',
-    says: 'Where timber, ore, coal and oil can be gathered. Coal seams and oil fields show dark: put a Coal Mine or an Oil Derrick on one.',
+    label: 'Resources',
+    says: 'Where timber, ore, coal, oil and fish can be gathered. Coal seams and oil fields show dark: put a Coal Mine or an Oil Derrick on one. Pale teal on the water is a fish shoal: your Harbor Docks send boats to the ones in reach.',
   },
   noise: {
     label: 'Noise',

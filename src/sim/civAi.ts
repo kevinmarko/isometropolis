@@ -4807,6 +4807,16 @@ export interface EconomyBreakdown {
   oilRefined: boolean;
   /** Tons of oil the gas power plants burned in place of gold on the last bill (0 for a city with no oil stock). */
   oilBurnedPerTick: number;
+  /**
+   * Food a tick the player's fishing boats have been landing from shoals, smoothed and to one decimal. 0 for a rival, and 0
+   * right after a load (the rate is never saved). It is on top of `netFoodPerTick`, which stays a pure function of buildings.
+   * [feat-resource-deposits-fish-game]
+   */
+  fishingPerTick: number;
+  /** The same for the player's hunters: food a tick brought home from deer. 0 for a rival and right after a load. */
+  huntingPerTick: number;
+  /** The player's finished Hunting Lodges (0 for a rival), for the Food chip's tooltip. */
+  huntingLodges: number;
   goldPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
@@ -4874,6 +4884,7 @@ export function computeEconomyBreakdown(
   const raw = computeRawYields(ctx, effectiveCiv, stat, tradeGold, sys);
   const exchangeGoldMult = stat.stockExchanges > 0 ? 1.18 : 1.0;
   const round1 = (v: number): number => Math.round(v * 10) / 10;
+  const landedRate = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? round1(v) : 0);
 
   return {
     foodPerTick: round1(raw.food),
@@ -4892,6 +4903,11 @@ export function computeEconomyBreakdown(
       : 0,
     oilRefined: civPumpsOil(ctx, civ) && stat.refineries > 0,
     oilBurnedPerTick: civPumpsOil(ctx, civ) ? round1(Math.min(civ.gasOilBurnedTons ?? 0, civ.oil ?? 0)) : 0,
+    // [feat-resource-deposits-fish-game] Only the player's boats and hunters land food; an unset, damaged or negative rolling
+    // rate (a fresh load has none) counts as 0.
+    fishingPerTick: civFishesShoals(ctx, civ) ? landedRate(civ.fishingRate) : 0,
+    huntingPerTick: civFishesShoals(ctx, civ) ? landedRate(civ.huntingRate) : 0,
+    huntingLodges: civFishesShoals(ctx, civ) ? stat.huntingLodges : 0,
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
