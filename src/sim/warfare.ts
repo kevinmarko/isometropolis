@@ -469,7 +469,7 @@ export function subjugateVassal(
   }
 
   if (suzerainId === ctx.chosenCivId) {
-    ctx.addFaith(20);
+    faithWhenShotLands(ctx, landIn, 20);
   }
   if (vassal.capital) {
     ctx.spawnEffect({
@@ -622,6 +622,51 @@ export function stepVassalTributeTick(ctx: WorldContext): void {
   }
 }
 
+/** Tiles whose capture is waiting for a shell to land, per world, so a second shot cannot capture the same tile twice. */
+const pendingCaptures = new WeakMap<object, Set<number>>();
+
+/**
+ * Holds a city or wonder capture until the shell that took it lands. The sim has already decided the tile falls, but the
+ * border, the owner colours and the neighbourhood must not change hands while the shell is still flying, so the whole
+ * capture runs `landIn` seconds later, as if the shot had just landed. Returns false (nothing held) when the world cannot
+ * run things later or the shot has no flight: the capture then happens at once, as before.
+ *
+ * While it waits the tile is not left at 0 hit points, a second shot at it is ignored, and at landing the tile must still
+ * be the same building owned by the same civ, or there is nothing left to capture.
+ */
+function holdCaptureUntilLanding(
+  ctx: WorldContext,
+  t: Tile,
+  attackerCivId: number | null,
+  isBreacher: boolean,
+  landIn: number,
+  restoreHp: number
+): boolean {
+  if (!(landIn > 0) || !ctx.runLater) return false;
+  const key = t.y * MAP_SIZE + t.x;
+  let waiting = pendingCaptures.get(ctx);
+  if (!waiting) pendingCaptures.set(ctx, (waiting = new Set<number>()));
+  if (t.hp <= 0) t.hp = restoreHp;
+  if (waiting.has(key)) return true; // already on its way: this shot adds nothing
+  waiting.add(key);
+  const structure = t.structure;
+  const owner = t.ownerCivId;
+  const { x, y } = t;
+  ctx.runLater(landIn, () => {
+    waiting.delete(key);
+    const now = ctx.tiles[y][x];
+    if (now.structure !== structure || now.ownerCivId !== owner) return; // changed hands or fell in the meantime
+    handleStructureDefeatedInCombat(ctx, x, y, attackerCivId, isBreacher, 0);
+  });
+  return true;
+}
+
+/** Pays faith when the shot that earned it lands, or at once when there is no flight (or the world cannot defer it). */
+function faithWhenShotLands(ctx: WorldContext, landIn: number, amount: number): void {
+  if (landIn > 0 && ctx.addFaithLater) ctx.addFaithLater(landIn, amount);
+  else ctx.addFaith(amount);
+}
+
 /**
  * Writes a chronicle line when the shot that caused it lands. `landIn` is the seconds the shot still has to fly (0 for a
  * blow that hits at once, or when the world cannot defer a line): the line then reads at the same moment as the ring.
@@ -695,6 +740,7 @@ export function handleStructureDefeatedInCombat(
     const attacker = ctx.getCiv(attackerCivId);
     const defender = ctx.getCiv(t.ownerCivId);
     if (attacker && defender && attacker.isAlive) {
+      if (holdCaptureUntilLanding(ctx, t, attackerCivId, isBreacher, landIn, Math.max(120, Math.round(t.maxHp * 0.6)))) return;
       const otherDefenderHalls: Coord[] = [];
       for (let yy = 0; yy < MAP_SIZE; yy++) {
         for (let xx = 0; xx < MAP_SIZE; xx++) {
@@ -877,7 +923,7 @@ export function handleStructureDefeatedInCombat(
       recalculateTerritories(ctx);
       ctx.recalculatePopAndCap();
       if (attacker.id === ctx.chosenCivId) {
-        ctx.addFaith(25);
+        faithWhenShotLands(ctx, landIn, 25);
       }
       ctx.spawnEffect({
         type: 'banner_pulse',
@@ -909,6 +955,7 @@ export function handleStructureDefeatedInCombat(
     const attacker = ctx.getCiv(attackerCivId);
     const defender = ctx.getCiv(t.ownerCivId);
     if (attacker && attacker.isAlive) {
+      if (holdCaptureUntilLanding(ctx, t, attackerCivId, isBreacher, landIn, Math.max(220, Math.round(t.maxHp * 0.6)))) return;
       const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
       const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
       const { w: mw, h: mh } = getMultiTileSize(t);
@@ -928,7 +975,7 @@ export function handleStructureDefeatedInCombat(
       recalculateTerritories(ctx);
       ctx.recalculatePopAndCap();
       if (attacker.id === ctx.chosenCivId) {
-        ctx.addFaith(20);
+        faithWhenShotLands(ctx, landIn, 20);
       }
       ctx.spawnEffect({
         type: 'banner_pulse',

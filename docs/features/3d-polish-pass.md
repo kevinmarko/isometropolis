@@ -16,6 +16,12 @@ design (written by Opus): `docs/superpowers/plans/2026-12-20-3d-polish-design.md
   reads the multisampled framebuffer status, drains GL errors and reads 16 pixels back; a bad status, any GL error or
   an all-black frame logs one `console.warn`, switches to SMAA for the rest of the page, redraws the frame and reports
   the reason in `stats3D().aa.fallback`.
+- **Fine detail stays crisp on high.** At 1x a lit window or a lane dash is one or two pixels, and every detail is its
+  own small triangle, so MSAA averaged that detail along with the long diagonals (edge-gradient measure -14% to -19%
+  against no AA). The grade pass now runs a light contrast-adaptive sharpen (after AMD FidelityFX CAS, 5-tap cross,
+  `src/render3d/postfx/sharpen.ts`) when the composer is multisampled: window grids and road markings come back,
+  MSAA's smooth outlines stay, flat areas and lamp cores are left alone. SMAA (medium) keeps its detail and is not
+  sharpened.
 - **Roads look used.** Carriageways get a broad, smooth shade variation (about 3.5%), a finer one (1.2%), a faint warm
   shift and up to 5% darker junction centres (`roadWearFactor`, `applyRoadWear` in `roads/surfaceRoads.ts`).
   Roundabouts (ring and approach stubs), toll plazas (apron) and pedestrian streets (pavers, half strength) are worn
@@ -39,6 +45,7 @@ design (written by Opus): `docs/superpowers/plans/2026-12-20-3d-polish-design.md
 ## Rates and limits
 | Rule | Value |
 |---|---|
+| Sharpen after MSAA | `AA_SHARPEN_MSAA` 0.4 (0..1; 1 = CAS's strongest -1/5 neighbour weight); 4 extra texture reads per pixel, no extra pass |
 | MSAA samples (high) | `COMPOSER_MSAA_SAMPLES` 4, only if the driver offers >= 4 for RGBA16F (`getInternalformatParameter`), else SMAA |
 | Road wear | `ROAD_WEAR_AMP` 0.035, `ROAD_WEAR_FINE_AMP` 0.012, `ROAD_WEAR_WARM` 0.012, `ROAD_JUNCTION_STAIN` 0.05 |
 | Meadow weights | `MEADOW_WARM_MAX` 0.36, `MEADOW_LUSH_MAX` 0.21, `MEADOW_CLUMP_MAX` 0.12 (1.5x the first values; green-to-red spread over the map is at least 0.03 in all five climates, asserted in `meadowTint.test.ts`) |
@@ -50,6 +57,8 @@ design (written by Opus): `docs/superpowers/plans/2026-12-20-3d-polish-design.md
 `composerAa` (applies at the next `setQuality3D()`), `roadWear`, `meadowTint`, `grassTufts`, `floodWash` (these four
 need `__isoDebug.r3d().invalidateAll()`), `waterSatCap` (read every frame). `window.__isoAaForce = 'off' | 'smaa' |
 'msaa'` forces an AA mode at the next quality change; `stats3D().aa` reports `{ mode, samples, maxSamples }`.
+`aaSharpen` (read every frame) turns the post-MSAA sharpen off; `window.__isoAaSharpen = 0..1` sets its strength live
+(any mode), for tuning.
 
 ## Rendering
 - `floodWash` for solid pieces is a move, not a recolour: it draws into the solid batch first and then moves those
@@ -75,11 +84,16 @@ need `__isoDebug.r3d().invalidateAll()`), `waterSatCap` (read every frame). `win
 Whole showcase map (`perfBudget` log): trees near 2,400,467 -> 2,495,603 (tufts, +95,136 = 31,712 x 3; limit 3.13M),
 trees far unchanged at 397,312, far ground +1,242, meshes 1043 -> 1046. Vegetation build about +0.45 ms per chunk.
 
+Sharpen tuning (one page, frozen clock, 1440x900, `closeup` / `night` / `coast`): with no AA the edge-gradient measure
+was 12.72 / 8.13 / 11.13; MSAA alone 10.94 / 7.66 / 8.98; MSAA + sharpen 0.4 13.21 / 8.78 / 10.91 (0.6: 15.05 / 9.67 /
+12.47, grainy window grids; 1.0: 21.86, crunchy). Mean brightness unchanged at every strength. A one-switch-at-a-time
+run showed the road wear, meadow, tufts, floodwash and water cap do not change sharpness; MSAA alone did.
+
 AA edge probe on the live game (`tools/aaEdgeProbe.mjs`, `downtown`, SwiftShader): intermediate-edge ratio
 high 0.633 vs 0.385 with AA off (1.6x), medium 0.584 vs 0.317 (1.8x), ambient-occlusion strength 6.27 vs 5.96.
 
 ## Tests
-`composerAa.test.ts` (106), `roadWear.test.ts` (34), `meadowTint.test.ts` (8), `grassTufts.test.ts` (9),
+`composerAa.test.ts` (106), `aaSharpen.test.ts` (18), `roadWear.test.ts` (34), `meadowTint.test.ts` (8), `grassTufts.test.ts` (9),
 `floodlitLandmarks.test.ts` (18), `metalNightGlow.test.ts` (whole-map build, about 6 s; move it to `HEAVY_TESTS` if it
 creeps past 8 s), `waterPalette.test.ts` (56). All run in the fast set.
 

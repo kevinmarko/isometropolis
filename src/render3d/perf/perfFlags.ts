@@ -39,6 +39,8 @@ export interface PerfAB {
   /** composer rebuild: scene-pass MSAA on high, SMAA on medium (off = the old unsmoothed composer targets). Applies at the
    *  next setQuality3D() / composer rebuild, not at invalidateAll(). */
   composerAa?: boolean;
+  /** per-frame: light contrast-adaptive sharpen in the grade pass after MSAA (postfx/sharpen.ts); off = unsharpened. */
+  aaSharpen?: boolean;
   /** rebuild: low-frequency wear and junction staining on road carriageways (colour only). */
   roadWear?: boolean;
   /** rebuild: low-frequency meadow hue variation on open grass (colour only). */

@@ -1197,11 +1197,12 @@ export class WorldState implements WorldContext {
   private entityIdCounter = 1;
   private chronicleIdCounter = 1;
   /**
-   * Chronicle lines waiting for a shot to land (`addChronicleLater`). Counted down on the same clock as visual effects
-   * (`stepRealtime` while running, `stepVisualEffectsRealtime` while paused), so a line posts the moment the ring it
-   * belongs to begins. Transient: the chronicle itself is not saved either.
+   * Results the sim has already decided but the player should see when the shot that caused them lands: a chronicle line
+   * (`addChronicleLater`) or a faith award (`addFaithLater`). Counted down on the same clock as visual effects
+   * (`stepRealtime` while running, `stepVisualEffectsRealtime` while paused), so a result arrives the moment the ring it
+   * belongs to begins. Never saved: `serialize` flushes it first, so a save cannot lose an award.
    */
-  private deferredChronicle: Array<{ delay: number; text: string; severity: 'info' | 'good' | 'warn' | 'urgent'; focusTile?: Coord }> = [];
+  private deferredResults: Array<{ delay: number; run: () => void }> = [];
   private randFn: () => number;
   /** The seed the world was created with. Feeds the visual-only snowy/mild winter pick (sim/seasons.ts). */
   public worldSeed = 2026;
@@ -2809,7 +2810,7 @@ export class WorldState implements WorldContext {
   }
 
   /**
-   * Writes a chronicle line `delaySec` seconds from now, in order with any other waiting line. For a result the sim has
+   * Writes a chronicle line `delaySec` seconds from now, in order with any other waiting result. For a result the sim has
    * already decided but that the player should read when the shot that caused it lands (a wall breached by a shell).
    * `delaySec` of 0 or less writes it at once.
    */
@@ -2823,19 +2824,44 @@ export class WorldState implements WorldContext {
       this.addChronicle(text, severity, focusTile);
       return;
     }
-    this.deferredChronicle.push({ delay: delaySec, text, severity, focusTile });
+    this.deferredResults.push({ delay: delaySec, run: () => this.addChronicle(text, severity, focusTile) });
   }
 
-  /** Counts the waiting chronicle lines down by `dt` seconds and writes the ones that are due, oldest first. */
-  public stepDeferredChronicle(dt: number): void {
-    const q = this.deferredChronicle;
+  /**
+   * Runs `run` `delaySec` seconds from now, in order with the other waiting results. For a result of a shot that the sim
+   * should only apply once the shot lands (a city taken by a shell). `delaySec` of 0 or less runs it at once. A save runs
+   * whatever is still waiting first (`flushDeferredResults`), so nothing is ever lost.
+   */
+  public runLater(delaySec: number, run: () => void): void {
+    if (!(delaySec > 0)) {
+      run();
+      return;
+    }
+    this.deferredResults.push({ delay: delaySec, run });
+  }
+
+  /** Like `addFaith`, paid `delaySec` seconds from now (a capture's reward arrives when the shell lands). 0 or less pays at once. */
+  public addFaithLater(delaySec: number, amount: number): void {
+    if (!(delaySec > 0)) {
+      this.addFaith(amount);
+      return;
+    }
+    this.deferredResults.push({ delay: delaySec, run: () => this.addFaith(amount) });
+  }
+
+  /** Counts the waiting results down by `dt` seconds and delivers the ones that are due, oldest first. */
+  public stepDeferredResults(dt: number): void {
+    const q = this.deferredResults;
     if (q.length === 0) return;
     for (const e of q) e.delay -= dt;
-    // Due lines go out in the order they were queued, even if a later one has a shorter wait left.
-    while (q.length > 0 && q[0].delay <= 0) {
-      const e = q.shift()!;
-      this.addChronicle(e.text, e.severity, e.focusTile);
-    }
+    // Due results go out in the order they were queued, even if a later one has a shorter wait left.
+    while (q.length > 0 && q[0].delay <= 0) q.shift()!.run();
+  }
+
+  /** Delivers every waiting result now. A save does this first, so the faith a capture has earned is never lost. */
+  public flushDeferredResults(): void {
+    const q = this.deferredResults;
+    while (q.length > 0) q.shift()!.run();
   }
 
   public addFaith(amount: number): void {
@@ -5070,7 +5096,7 @@ export class WorldState implements WorldContext {
         this.dayTime = (this.dayTime + step * 0.014) % 1;
       }
       stepWeatherRealtime(this, step, step * visualScale);
-      this.stepDeferredChronicle(step);
+      this.stepDeferredResults(step);
       stepUnitsRealtime(this, step);
       stepIncidentsRealtime(this, step);
       stepEventsRealtime(this, step);
@@ -5084,7 +5110,7 @@ export class WorldState implements WorldContext {
       const step = Math.min(rem, 0.25);
       rem -= step;
       stepMiracleHighlightsRealtime(this, step);
-      this.stepDeferredChronicle(step);
+      this.stepDeferredResults(step);
       if (this.effects.length > 0) {
         const liveEffects: VisualEffect[] = [];
         for (const fx of this.effects) {
@@ -12600,6 +12626,7 @@ export class WorldState implements WorldContext {
 
   public serialize(): string {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
+    this.flushDeferredResults(); // a capture's faith still waiting for its shell is paid, not lost
     const mapSize = this.tiles.length;
     const totalTiles = mapSize * mapSize;
     const bytes = new Uint8Array(totalTiles * PACKED_TILE_BYTES);
@@ -13320,7 +13347,7 @@ export class WorldState implements WorldContext {
     }
     world.rebuildTradeRoutes();
     world.chronicle = [];
-    world.deferredChronicle = [];
+    world.deferredResults = [];
     if (expandedFrom !== null) {
       world.addChronicle(
         expandedFrom > MAP_SIZE
