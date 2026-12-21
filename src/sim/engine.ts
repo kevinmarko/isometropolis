@@ -434,6 +434,8 @@ import {
   COAL_SEAM_PROTECTED_MESSAGE,
   OIL_DERRICK_NEEDS_FIELD_MESSAGE,
   OIL_FIELD_PROTECTED_MESSAGE,
+  REFINERY_ON_COAL_SEAM_MESSAGE,
+  REFINERY_ON_OIL_FIELD_MESSAGE,
   hasStoneDeposit,
   isCoalSeam,
   isOilField,
@@ -5742,11 +5744,11 @@ export class WorldState implements WorldContext {
    * Why a deposit decree refuses `coords`. The Mill / Mine decree never builds over a coal seam or an oil field (that
    * would erase it), alone or inside a dragged lot, and names the deposit it met first. The Coal Mine decree builds on
    * nothing but a seam, so it is refused when no tile of the drag holds one (with the oil message if the drag holds a
-   * field); the Oil Derrick decree likewise needs a field. Null for any other tool, or when the drag has what the tool
-   * needs.
+   * field); the Oil Derrick decree likewise needs a field. The Refinery decree never builds over a seam or a field
+   * either (it names them and says to build beside). Null for any other tool, or when the drag has what the tool needs.
    */
   private depositRefusal(tool: ToolId, coords: Coord[]): string | null {
-    if (tool !== 'civ_industry' && tool !== 'civ_coal_mine' && tool !== 'civ_oil_derrick') return null;
+    if (tool !== 'civ_industry' && tool !== 'civ_coal_mine' && tool !== 'civ_oil_derrick' && tool !== 'civ_refinery') return null;
     let anySeam = false;
     let anyField = false;
     let firstReserved: Tile | null = null;
@@ -5763,6 +5765,9 @@ export class WorldState implements WorldContext {
     }
     if (tool === 'civ_oil_derrick') return anyField ? null : OIL_DERRICK_NEEDS_FIELD_MESSAGE;
     if (!firstReserved) return null;
+    if (tool === 'civ_refinery') {
+      return isOilField(firstReserved) ? REFINERY_ON_OIL_FIELD_MESSAGE : REFINERY_ON_COAL_SEAM_MESSAGE;
+    }
     return isOilField(firstReserved) ? OIL_FIELD_PROTECTED_MESSAGE : COAL_SEAM_PROTECTED_MESSAGE;
   }
 
@@ -5837,7 +5842,8 @@ export class WorldState implements WorldContext {
     // The seam itself is checked in canPlaceDecreeAt, so the era gate and refusal text still name the Coal Mine.
     if (tool === 'civ_coal_mine') return 'coal_mine';
     if (tool === 'civ_oil_derrick') return 'oil_derrick';
-    if (tool === 'civ_refinery') return 'refinery';
+    // A coal seam or oil field is never built over: 'none' builds nothing, and the caller says why (depositRefusal).
+    if (tool === 'civ_refinery') return isReservedDeposit(t) ? 'none' : 'refinery';
     if (tool === 'civ_industry') {
       // A mine needs a real stone or gold-ore deposit (a bare hill gets a lumber mill), and a coal seam or oil field is
       // kept for its own decree: 'none' builds nothing, and the caller says why (depositRefusal).
@@ -11005,6 +11011,14 @@ export class WorldState implements WorldContext {
         return { appliedCount: 1, faithSpent: faithNeed, sound: 'place' };
       }
 
+      if (tool === 'civ_refinery') {
+        // The Refinery never covers a coal seam or oil field: a drag that crosses one builds nothing at all, rather
+        // than quietly building on the bare tiles. (Below its age, the era message below speaks first.)
+        const refineryRefusal = this.depositRefusal(tool, coords);
+        if (refineryRefusal && (this.infiniteMana || chosen.era >= STRUCTURE_DEFS.refinery.minEra)) {
+          return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: refineryRefusal };
+        }
+      }
       if (tool === 'civ_highway_ramp') coords = this.withTwinRamps(coords);
       let placed = 0;
       let activeBridgeGroupId: number | null = null;
@@ -12127,6 +12141,14 @@ export class WorldState implements WorldContext {
             ? undefined
             : typeof c.oil === 'number' && Number.isFinite(c.oil)
               ? Math.max(0, c.oil)
+              : 0,
+        // Oil the gas plants burned at the last bill: absent stays absent; a bad stored value reads as none burned, never
+        // as NaN on the oil chip.
+        gasOilBurnedTons:
+          c.gasOilBurnedTons === undefined
+            ? undefined
+            : typeof c.gasOilBurnedTons === 'number' && Number.isFinite(c.gasOilBurnedTons)
+              ? Math.max(0, c.gasOilBurnedTons)
               : 0,
         taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
         milestones:

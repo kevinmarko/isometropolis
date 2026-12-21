@@ -10,11 +10,11 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
 ## What the player sees
 - **Coal seams on the map.** New maps have coal seams on hills, mountains and scorched rock. Every capital has one
   nearby, and on a map with no hill or rock near the capital the seam may sit on plain ground (grass, fertile land or
-  sand, outside the starting town). Find them with the **Ore/Wood overlay** (the button is labelled "Ore/Wood", key 3);
+  sand, outside the starting town). Find them with the **Ore and wood map layer** (key 3);
   coal shows dark charcoal, next to stone grey, gold yellow and the green of timber and berries. The same colours are on
   the minimap.
 - **The Coal Mine.** A new decree, "Coal Mine" (`civ_coal_mine`), in the Direct Plop group beside Mill / Mine. It needs a
-  coal seam under it and refuses anywhere else with "A Coal Mine needs a coal seam: open the Ore/Wood overlay to find
+  coal seam under it and refuses anywhere else with "A Coal Mine needs a coal seam: open the Ore and wood map layer to find
   one." It costs 12 wood and 4 stone, from Age I, and no coal. Dragging across a patch builds a mine on every seam in it.
   The mine **keeps its seam under it** (the Coal Mine is the one building that does not clear the deposit), and
   demolishing it leaves the rest of the seam. It reuses the ordinary mine look; there is no separate model yet.
@@ -72,7 +72,7 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
 
 ## Rendering
 - No new meshes or effects. The Coal Mine uses the mine's 3D builder (`buildMine`). The only drawing change is the coal
-  colour on the 2D Ore/Wood overlay (`drawOverlayTint`, `src/render/sprites.ts`) and the minimap (`getMinimapColor`,
+  colour on the 2D Ore and wood map layer (`drawOverlayTint`, `src/render/sprites.ts`) and the minimap (`getMinimapColor`,
   `src/render/minimap.ts`). The 3D renderer (`src/render3d/`) holds no deposit code.
 
 ## Tests
@@ -100,8 +100,8 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   went 1.8, 3.15, 4.16, 4.92, 5.49, 5.92 as the quarter sale ate into it, and the gold rate read "+1.7/t" with the sale in it.
 - Hover inspector: a bare seam reads "Coal seam (110)" with the Build Coal Mine hint; a mine on a seam reads the mine plus
   "Coal seam (110)"; a dry mine reads "Seam exhausted", stands idle, and leftover coal keeps selling.
-- Ore/Wood overlay (the real `button[data-overlay="resources"]`): the 3D view paints the seam tile charcoal beside the
-  green timber, grey stone and yellow gold ore; the minimap shows coal pixels in Ore/Wood mode (a lone seam tile can drop
+- Ore and wood map layer (the layer was called Ore/Wood then; the real `button[data-overlay="resources"]`): the 3D view paints the seam tile charcoal beside the
+  green timber, grey stone and yellow gold ore; the minimap shows coal pixels in that mode (a lone seam tile can drop
   out of the downsampled minimap).
 - Not played: a real GPU, a long run, a saved-and-reloaded game in the browser, and the showcase city (only 2 seams).
 
@@ -111,7 +111,7 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   0.5 and a steady mine at under 1 gold a tick, so those tests move with it.
 - The overlay legend (`OVERLAY_DEFS`, the "Resources" entry) is a gradient, so it reads "Gold/Stone (coal = dark)" rather than
   showing a separate coal swatch.
-- The spec and plan still say "Resources overlay" in places; the real button says "Ore/Wood". The plan still carries the old
+- The spec and plan still say "Resources overlay" in places; the real button said "Ore/Wood" at the time and the layer is now called "Ore and wood map layer". The plan still carries the old
   "pays less than a gold-ore mine" price wording (the spec and the `COAL_PRICE_GOLD` comment were corrected).
 - The Stone & Ore Mine summary now says it quarries "stone and ore" (it used to claim it smelted gold, which the economy never did).
 - Stone and gold ore are guaranteed near every capital like coal: `guaranteeStoneNear` (mapGen.ts) runs last and, only for a
@@ -141,10 +141,13 @@ Why: Phase 1 left oil and a refinery open. The player asked for them but not for
   at 0.3 gold a ton, so a steady derrick earns about 0.9 gold a tick.
 - **The Oil Refinery.** Decree "Oil Refinery" (`civ_refinery`), Age III, 20 wood, 40 stone, 80 gold, needs no deposit. While
   **one finished** refinery stands, oil sells for 0.6 gold a ton instead of 0.3. A second does nothing extra, a half-built or
-  ruined one does nothing, and losing the last one drops the price back the same tick.
+  ruined one does nothing, and losing the last one drops the price back the same tick. The decree is **refused on an oil
+  field or a coal seam** ("That is an oil field: build the Refinery beside it and put an Oil Derrick on the field." / "That is a
+  coal seam: build the Refinery beside it and put a Coal Mine on the seam."); a drag that crosses one builds nothing.
 - **Gas plants burn oil first (no chore).** A gas power plant spends your oil before it spends gold (`payGasFuel`,
-  `src/sim/utilities/power.ts`), at the crude price, or the refined price with a refinery. Oil only ever lowers the fuel
-  bill: it never costs power, never fuels fewer plants than gold alone would, and nothing needs oil to run. A city with no
+  `src/sim/utilities/power.ts`), at the crude price, or the refined price with a refinery. Oil never lowers
+  power, and the gold spent per fuelled plant never rises. But oil can run an extra plant that gold alone could not afford,
+  and that extra plant then costs some gold. Nothing needs oil to run. A city with no
   oil bills exactly as before. A rich player still burns oil each tick, which shrinks the sale base.
 - **Top bar and inspector.** An Oil chip after Coal shows whole tons in store and the net change a tick (pumped minus burned
   minus sold). Its tooltip says what oil does and this tick's tons pumped, burned and sold, and that nothing needs oil. The
@@ -208,7 +211,11 @@ noted `[feat-resource-deposits-oil]`.
 - The Coal Mine still uses the generic mine look (the Phase 2 plan did not include a colliery).
 - Smoothing an elevation-2 tile with the terraform brush clears an oil field on it.
 - Highway ramps (`src/sim/highwayBuild.ts`) still erase a coal seam or oil field in their path.
-- A refinery built on an oil field erases the field (like any building on a deposit).
+- The default fresh-page showcase start (Age III) has no oil (and no coal) near the player's capital, only near the AI
+  capitals, so the player finds oil on generated maps.
+- The `spawn_ore` miracle and the beach brush / `terra_beach` can still erase a coal seam or oil field. The auto-link road,
+  spark_settlers' town hall and the AI backstop can stand on a field without erasing it (the inspector then shows the field
+  under a road).
 - The oil chip's burn figure uses the last bill's burn, so it can be one tick stale.
 - Not seen in a real GPU or on a screenshot of the 3D looks until the playtest below.
 

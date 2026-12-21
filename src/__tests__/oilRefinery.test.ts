@@ -24,7 +24,12 @@ import {
   oilSale,
 } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
-import { isOilToolVisible, isWorkingRefinery } from '../sim/mineSites.ts';
+import {
+  REFINERY_ON_COAL_SEAM_MESSAGE,
+  REFINERY_ON_OIL_FIELD_MESSAGE,
+  isOilToolVisible,
+  isWorkingRefinery,
+} from '../sim/mineSites.ts';
 import { ALL_SMART_TOOLS, getToolMinEra } from '../sim/smartTools.ts';
 import type { Civilization, Tile } from '../types.ts';
 
@@ -320,5 +325,70 @@ describe('who sees and builds a refinery', () => {
     expect(p.oilSalesGoldPerTick).toBe(0);
     stepCivilizationsTick(w);
     expect(rival.oil).toBe(25);
+  });
+});
+
+describe('the refinery never erases a deposit', () => {
+  const FIELD_TONS = 500;
+
+  /** Lay a deposit on the bare arena tile at (x, y). */
+  function deposit(w: WorldState, x: number, y: number, node: 'oil' | 'coal'): Tile {
+    const t = w.tiles[y][x];
+    t.resourceNode = node;
+    t.resourceAmount = FIELD_TONS;
+    return t;
+  }
+
+  it('is refused on an oil field: the message names what to do, the field stays and nothing is spent', () => {
+    const { w, me } = arena();
+    const f = deposit(w, 40, 40, 'oil');
+    const before = { gold: me.gold, wood: me.wood, stone: me.stone };
+    const out = w.applyToolToTiles('civ_refinery', [{ x: 40, y: 40 }]);
+    expect(out.appliedCount).toBe(0);
+    expect(out.reason).toBe(REFINERY_ON_OIL_FIELD_MESSAGE);
+    expect(out.reason).toContain('beside it');
+    expect(f.structure).toBe('none');
+    expect(f.resourceNode).toBe('oil');
+    expect(f.resourceAmount).toBe(FIELD_TONS);
+    expect({ gold: me.gold, wood: me.wood, stone: me.stone }).toEqual(before);
+    // The preview says the same, so the player is told before clicking
+    const preview = w.previewToolDetails('civ_refinery', [{ x: 40, y: 40 }]);
+    expect(preview.validTiles).toBe(0);
+    expect(preview.label).toBe(REFINERY_ON_OIL_FIELD_MESSAGE);
+  });
+
+  it('is refused on a coal seam, with the seam left as it was', () => {
+    const { w, me } = arena();
+    const seam = deposit(w, 40, 40, 'coal');
+    const before = { gold: me.gold, wood: me.wood, stone: me.stone };
+    const out = w.applyToolToTiles('civ_refinery', [{ x: 40, y: 40 }]);
+    expect(out.appliedCount).toBe(0);
+    expect(out.reason).toBe(REFINERY_ON_COAL_SEAM_MESSAGE);
+    expect(seam.structure).toBe('none');
+    expect(seam.resourceNode).toBe('coal');
+    expect(seam.resourceAmount).toBe(FIELD_TONS);
+    expect({ gold: me.gold, wood: me.wood, stone: me.stone }).toEqual(before);
+  });
+
+  it('a drag over a field builds nothing at all, not even on the bare tiles of the drag', () => {
+    const { w } = arena();
+    const f = deposit(w, 40, 40, 'oil');
+    const out = w.applyToolToTiles('civ_refinery', [{ x: 41, y: 40 }, { x: 40, y: 40 }]);
+    expect(out.appliedCount).toBe(0);
+    expect(out.reason).toBe(REFINERY_ON_OIL_FIELD_MESSAGE);
+    expect(w.tiles[40][41].structure).toBe('none');
+    expect(f.resourceNode).toBe('oil');
+  });
+
+  it('still builds on bare ground beside the field in Age III, and the field stays', () => {
+    const { w } = arena();
+    const f = deposit(w, 40, 40, 'oil');
+    const t = refinery(w, 41, 40);
+    expect(t.resourceNode).toBe('none');
+    expect(f.structure).toBe('none');
+    expect(f.resourceNode).toBe('oil');
+    expect(f.resourceAmount).toBe(FIELD_TONS);
+    // the field can still be pumped afterwards
+    expect(w.applyToolToTiles('civ_oil_derrick', [{ x: 40, y: 40 }]).appliedCount).toBe(1);
   });
 });

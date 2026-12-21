@@ -98,6 +98,33 @@ describe('oil in the save format', () => {
     expect(loaded.getCiv(rivals[1].id)?.oil).toBe(0);
   });
 
+  it('a bad gas-plant oil figure is cleaned on load, and an absent one stays absent', () => {
+    const w = new WorldState('living_pantheon', 7);
+    const chosenId = w.getChosenCiv().id;
+    const rivals = w.civs.filter((c) => c.id !== chosenId);
+    expect(rivals.length).toBeGreaterThan(1);
+    const snap = JSON.parse(w.serialize());
+    const civ = (id: number) => snap.civs.find((c: { id: number }) => c.id === id);
+    civ(chosenId).gasOilBurnedTons = 3.5;
+    civ(rivals[0].id).gasOilBurnedTons = null; // what JSON makes of a NaN
+    civ(rivals[1].id).gasOilBurnedTons = 'lots';
+    const absent = w.civs.length > 3 ? rivals[2] : null;
+    if (absent) delete civ(absent.id).gasOilBurnedTons;
+    const loaded = WorldState.deserialize(JSON.stringify(snap));
+    expect(loaded.getChosenCiv().gasOilBurnedTons).toBe(3.5);
+    expect(loaded.getCiv(rivals[0].id)?.gasOilBurnedTons).toBe(0);
+    expect(loaded.getCiv(rivals[1].id)?.gasOilBurnedTons).toBe(0);
+    if (absent) expect(loaded.getCiv(absent.id)?.gasOilBurnedTons).toBeUndefined();
+    // a negative figure is clamped, and an explicitly absent one stays absent
+    const snap2 = JSON.parse(w.serialize());
+    const c2 = (id: number) => snap2.civs.find((c: { id: number }) => c.id === id);
+    c2(chosenId).gasOilBurnedTons = -2;
+    delete c2(rivals[0].id).gasOilBurnedTons;
+    const loaded2 = WorldState.deserialize(JSON.stringify(snap2));
+    expect(loaded2.getChosenCiv().gasOilBurnedTons).toBe(0);
+    expect(loaded2.getCiv(rivals[0].id)?.gasOilBurnedTons).toBeUndefined();
+  });
+
   it('the snapshot path used by undo keeps oil tiles and stock, and cleans a NaN stock', () => {
     const w = new WorldState('living_pantheon', 7);
     const t = findLandTile(w);

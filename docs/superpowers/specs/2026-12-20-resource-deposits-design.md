@@ -193,8 +193,9 @@ lowers their cost. (3) Oil feeds industry with an output boost: more systems tou
   (about double: builder's call, 0.6). A second refinery adds nothing (no stacking, no chores). Never required for
   anything else to work.
 - **Gas Turbine plants burn oil before Gold:** the fuel bill that `power.ts` charges in gold (`gasFuelGold`) is first
-  paid from `civ.oil` at the same gold value per ton as the sale price, then the rest in gold as today. It can only lower
-  the player's gold cost. It never adds a way to lose power, and a civ with zero oil behaves exactly as before.
+  paid from `civ.oil` at the same gold value per ton as the sale price, then the rest in gold as today. Gold per fuelled
+  plant never rises and power never drops, but oil can run an extra plant that gold alone could not afford. It never adds a
+  way to lose power, and a civ with zero oil behaves exactly as before.
 - **UI:** an Oil chip next to Coal (hidden in legacy saves), tile inspector lines ("Oil field (N)", "Field exhausted"),
   the gold rate includes the oil sale, plain refusals ("An oil derrick needs an oil field: open the Ore/Wood overlay to
   find one"), and the Stone & Ore Mine / Coal Mine refusals protect oil fields the same way they protect coal seams.
