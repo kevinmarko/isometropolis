@@ -147,3 +147,146 @@ describe('flightSecOf: how long until a shot touches down', () => {
     expect(flightSecOf({ type: 'projectile', maxTimer: 0.3 })).toBe(0); // impact-only: no target to fly to
   });
 });
+
+/* ------------------------------------------------------------------------------------------------------------- */
+/* The chronicle line: it reads when the shell lands, together with the ring                                      */
+/* ------------------------------------------------------------------------------------------------------------- */
+
+const breachLines = (w: WorldState) => w.chronicle.filter((c) => c.text.includes('were breached'));
+
+describe('the chronicle line for a breach waits for the shell', () => {
+  it('a siege shell breaks the wall in the sim, but the line is written only when the shell lands, with the ring', () => {
+    const { w, a, b } = wallSiege('siege', 'wall', 113);
+    let firstRing = -1;
+    let firstLine = -1;
+    let linesWhileShellFlew = 0;
+    for (let i = 0; i < 120 && firstLine < 0; i++) {
+      declareWar(a, b);
+      w.stepRealtime(0.02);
+      const ring = w.effects.find((e) => e.label === 'BREACH!');
+      if (ring && hasStarted(ring) && firstRing < 0) firstRing = i;
+      if (breachLines(w).length > 0) firstLine = i;
+      else if (ring && pendingBuildingHits(w.effects).size > 0) linesWhileShellFlew += breachLines(w).length;
+    }
+    expect(firstLine).toBeGreaterThan(0); // not in the same step the shot was fired
+    expect(linesWhileShellFlew).toBe(0);
+    expect(firstRing).toBeGreaterThan(0);
+    expect(Math.abs(firstLine - firstRing)).toBeLessThanOrEqual(1); // line and ring begin together
+    expect(breachLines(w)).toHaveLength(1);
+    expect(breachLines(w)[0].focusTile).toEqual({ x: 113, y: 110 });
+  });
+
+  it('a sapper blast has no flight, so its line is written at once, in the step the wall falls', () => {
+    const { w, a, b } = wallSiege('sapper', 'wall', 111);
+    let firstLine = -1;
+    let ringAt = -1;
+    for (let i = 0; i < 120 && firstLine < 0; i++) {
+      declareWar(a, b);
+      w.stepRealtime(0.05);
+      if (ringAt < 0 && w.effects.some((e) => e.label === 'BREACH!')) ringAt = i;
+      if (breachLines(w).length > 0) firstLine = i;
+    }
+    expect(firstLine).toBeGreaterThanOrEqual(0);
+    expect(firstLine).toBe(ringAt);
+  });
+
+  it('a world that cannot defer a line still writes it at once, so nothing is ever lost', () => {
+    const { w, a, b } = wallSiege('siege', 'wall', 113);
+    (w as unknown as { addChronicleLater?: unknown }).addChronicleLater = undefined;
+    let ringAt = -1;
+    let firstLine = -1;
+    for (let i = 0; i < 120 && firstLine < 0; i++) {
+      declareWar(a, b);
+      w.stepRealtime(0.05);
+      if (ringAt < 0 && w.effects.some((e) => e.label === 'BREACH!')) ringAt = i;
+      if (breachLines(w).length > 0) firstLine = i;
+    }
+    expect(firstLine).toBe(ringAt);
+  });
+});
+
+describe('WorldState.addChronicleLater', () => {
+  const lines = (w: WorldState) => w.chronicle.map((c) => c.text);
+
+  it('writes after the delay, and not before', () => {
+    const w = new WorldState('living_pantheon', 5);
+    w.addChronicleLater(0.4, 'late line', 'warn', { x: 3, y: 4 });
+    expect(lines(w)).not.toContain('late line');
+    w.stepDeferredChronicle(0.39);
+    expect(lines(w)).not.toContain('late line');
+    w.stepDeferredChronicle(0.02);
+    expect(lines(w)).toContain('late line');
+    expect(w.chronicle.find((c) => c.text === 'late line')).toMatchObject({ severity: 'warn', focusTile: { x: 3, y: 4 } });
+  });
+
+  it('a delay of 0 or less writes at once', () => {
+    const w = new WorldState('living_pantheon', 5);
+    w.addChronicleLater(0, 'now', 'info');
+    w.addChronicleLater(-1, 'also now', 'info');
+    expect(lines(w)).toEqual(expect.arrayContaining(['now', 'also now']));
+  });
+
+  it('lines come out in the order they were queued, even if a later one is due first', () => {
+    const w = new WorldState('living_pantheon', 5);
+    w.addChronicleLater(0.5, 'first', 'info');
+    w.addChronicleLater(0.1, 'second', 'info');
+    w.stepDeferredChronicle(0.2); // second is due, first is not: second waits so the news stays in order
+    expect(lines(w)).not.toContain('second');
+    w.stepDeferredChronicle(0.35);
+    const order = lines(w).filter((t) => t === 'first' || t === 'second');
+    expect(order).toEqual(['second', 'first']); // the chronicle lists newest first, so first was written first
+  });
+
+  it('counts down while the sim is paused too (the visual-effects clock), so a paused city never sits on a line', () => {
+    const w = new WorldState('living_pantheon', 5);
+    w.addChronicleLater(0.3, 'paused line', 'info');
+    w.stepVisualEffectsRealtime(0.2);
+    expect(lines(w)).not.toContain('paused line');
+    w.stepVisualEffectsRealtime(0.2);
+    expect(lines(w)).toContain('paused line');
+  });
+});
+
+describe('a city or wonder taken by a shell reads when the shell lands', () => {
+  function capture() {
+    const w = new WorldState('living_pantheon', 777);
+    const a = w.getChosenCiv();
+    const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
+    arena(w, 110, 110);
+    const t = w.tiles[110][113];
+    t.structure = 'town_hall';
+    t.ownerCivId = b.id;
+    t.buildProgress = 100;
+    t.hp = 10;
+    t.maxHp = 100;
+    // a second hall far away, so this is a capture and not a capitulation
+    const other = w.tiles[130][130];
+    other.structure = 'town_hall';
+    other.ownerCivId = b.id;
+    other.buildProgress = 100;
+    return { w, a, b };
+  }
+
+  it('the capture line and its ANNEXED! label both wait for the shell', async () => {
+    const { w, a } = capture();
+    const { handleStructureDefeatedInCombat } = await import('../sim/warfare.ts');
+    const before = w.chronicle.length;
+    handleStructureDefeatedInCombat(w, 113, 110, a.id, true, 0.4);
+    const banner = w.effects.find((e) => e.label === 'ANNEXED!');
+    expect(banner).toBeDefined();
+    expect(hasStarted(banner!)).toBe(false);
+    expect(banner!.timer - banner!.maxTimer).toBeCloseTo(0.4, 6);
+    expect(w.chronicle.slice(0, w.chronicle.length - before).some((c) => c.text.includes('captured'))).toBe(false);
+    w.stepDeferredChronicle(0.41);
+    expect(w.chronicle.some((c) => c.text.includes('annexing its neighborhood intact'))).toBe(true);
+  });
+
+  it('a capture with no flight (landIn 0) writes its line and starts its label at once', async () => {
+    const { w, a } = capture();
+    const { handleStructureDefeatedInCombat } = await import('../sim/warfare.ts');
+    handleStructureDefeatedInCombat(w, 113, 110, a.id, true);
+    const banner = w.effects.find((e) => e.label === 'ANNEXED!');
+    expect(banner && hasStarted(banner)).toBe(true);
+    expect(w.chronicle.some((c) => c.text.includes('annexing its neighborhood intact'))).toBe(true);
+  });
+});
