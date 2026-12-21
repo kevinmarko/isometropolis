@@ -55,6 +55,7 @@ import {
   withinFootprintRadius,
   CONGESTED_TRAFFIC_LOAD,
   PARK_STYLE_DEFS,
+  oilPriceGold,
 } from './constants.ts';
 import { roadSpec, STREET_CAPACITY, STREET_LOAD_CAP } from './roadSpec.ts';
 import { computeActiveDealsEffects } from './deals.ts';
@@ -81,6 +82,7 @@ import {
 } from './utilities/common.ts';
 import { sewageLandValuePenalty, waterSourceSeedRadius } from './utilities/water.ts';
 import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
+import { isWorkingRefinery } from './mineSites.ts';
 import { stepGridStorage } from './cleanTech/storage.ts';
 import {
   ECO_ARCOLOGY_AIR_PEAK,
@@ -2689,6 +2691,8 @@ interface CivAccum {
   unpoweredBuildings: number;
   joblessBuildings: number;
   powerPlants: number;
+  /** Finished Oil Refineries (the oil price premium; [feat-resource-deposits-oil]). */
+  refineries: number;
   powerSourceCount: number;
   rawPowerDemandUnits: number;
   hasPoseidonHarbor: boolean;
@@ -2759,6 +2763,8 @@ class CivAccumState implements CivAccum {
   unpoweredBuildings: number;
   joblessBuildings: number;
   powerPlants: number;
+  /** Finished Oil Refineries (the oil price premium; [feat-resource-deposits-oil]). */
+  refineries: number;
   powerSourceCount: number;
   rawPowerDemandUnits: number;
   hasPoseidonHarbor: boolean;
@@ -2822,6 +2828,7 @@ class CivAccumState implements CivAccum {
     this.unpoweredBuildings = 0;
     this.joblessBuildings = 0;
     this.powerPlants = 0;
+    this.refineries = 0;
     this.powerSourceCount = 0;
     this.utilSourceMw = 0;
     this.utilitySites.length = 0;
@@ -6445,6 +6452,8 @@ export function evaluateCitySystems(
         continue;
       }
 
+      if (isWorkingRefinery(t)) acc.refineries++;
+
       if (t.structure !== 'wall') {
         acc.buildingsTotal++;
         if (t.powered) acc.poweredBuildings++;
@@ -6878,7 +6887,16 @@ export function evaluateCitySystems(
       ownedTiles: acc.civOwnedTiles,
     });
     civ.utilityPeakReport = peakReport;
-    runUtilityHooks(ctx, civ, acc.utilitySites, acc.civOwnedTiles, utilBudgetMult, basePowerCapacity, powerDemand);
+    runUtilityHooks(
+      ctx,
+      civ,
+      acc.utilitySites,
+      acc.civOwnedTiles,
+      utilBudgetMult,
+      basePowerCapacity,
+      powerDemand,
+      oilPriceGold(acc.refineries > 0)
+    );
     const powerCapacity = peakReport.effectivePowerCap;
     const powerLoadPct = peakReport.powerLoadPct;
 

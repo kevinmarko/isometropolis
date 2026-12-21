@@ -2268,6 +2268,8 @@ export interface Civilization {
   oil?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;
+  /** Tons of oil the gas plants burned at the last bill (transient, like `gasPlantsFueled`). Undefined for a legacy city with no oil stock. */
+  gasOilBurnedTons?: number;
   /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */
   wasteGeneratedPerTick?: number;
   /** Tons last tick that covered tiles handed to collection (what disposal has to absorb). */
