@@ -26,7 +26,8 @@ export type TerrainType =
 
 export type ElevationLevel = 0 | 1 | 2 | 3 | 4;
 
-export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal' | 'oil';
+/** `'fish'` is a shoal on shallow water at elevation 0 (`isFishShoal` in `sim/fishing.ts`); `resourceAmount` is its stock. */
+export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal' | 'oil' | 'fish';
 
 export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial';
 export type ZoneDensity = 1 | 2 | 3;

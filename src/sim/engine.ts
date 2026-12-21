@@ -441,6 +441,7 @@ import {
   isOilField,
   isReservedDeposit,
 } from './mineSites.ts';
+import { FISH_TILE_FULL } from './fishing.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import { CASINO_THEMES } from './nightlife.ts';
 import {
@@ -581,6 +582,7 @@ const PACKED_RESOURCES: readonly ResourceNode[] = [
   'gold_ore',
   'coal',
   'oil', // [feat-resource-deposits-oil] (appended; never reorder)
+  'fish', // [feat-resource-deposits-fish-game] (appended; never reorder)
 ];
 
 /** Bytes per tile in the compact save (`packedTiles`). */
@@ -12025,11 +12027,25 @@ export class WorldState implements WorldContext {
             : structure === 'drawbridge'
               ? 'drawbridge'
               : undefined);
+        // [feat-resource-deposits-fish-game] A fish node is only real on shallow water at sea level: a stray one (on land,
+        // deep water or raised ground) loads as no deposit. On a real shoal a stock that is not a number from 0 to full
+        // (NaN, negative, over-full) loads as a full shoal; a stored 0 stays 0, because a fished-out shoal refills.
+        let resourceNode = t.resourceNode ?? 'none';
+        let resourceAmount = t.resourceAmount ?? 0;
+        if (resourceNode === 'fish') {
+          const stock: unknown = t.resourceAmount; // raw: null (what JSON makes of a NaN) is not a stock
+          if (t.terrain !== 'water' || t.elevation !== 0) {
+            resourceNode = 'none';
+            resourceAmount = 0;
+          } else if (stock !== undefined && !(typeof stock === 'number' && stock >= 0 && stock <= FISH_TILE_FULL)) {
+            resourceAmount = FISH_TILE_FULL;
+          }
+        }
         return withCanonicalTileShape({
           ...t,
           structure,
-          resourceNode: t.resourceNode ?? 'none',
-          resourceAmount: t.resourceAmount ?? 0,
+          resourceNode,
+          resourceAmount,
           ownerCivId: t.ownerCivId ?? null,
           zone: t.zone ?? getStructureZoneCategory(structure),
           zoneDensity: t.zoneDensity ?? getStructureDensityTier(structure),
@@ -12872,7 +12888,9 @@ export class WorldState implements WorldContext {
           moisture: b1 === 255 ? ((ex?.mo as number) ?? 0) : b1,
           fertility: b2 === 255 ? ((ex?.fe as number) ?? 0) : b2,
           resourceNode: (ex?.rn as ResourceNode) ?? PACKED_RESOURCES[(b4 >> PACKED_RESOURCE_SHIFT) & 0x0f] ?? 'none',
-          resourceAmount: (ex?.ra as number) ?? 0,
+          // A stored stock that is present but unreadable (JSON turns a NaN into null) stays visible here, so the
+          // restore can tell it from a stock of 0 (an absent key) when it cleans a fish shoal.
+          resourceAmount: ex?.ra === undefined ? 0 : (ex.ra as number),
           ownerCivId: b5 === 0 ? null : b5 === 255 ? ((ex?.oc as number | null) ?? null) : b5,
           zone: (ex?.zo as ZoneCategory) ?? PACKED_ZONES[b7 & 0x03] ?? 'none',
           zoneDensity: (ex?.zd as 1 | 2 | 3) ?? ((((b7 >> 2) & 0x03) + 1) as 1 | 2 | 3),
