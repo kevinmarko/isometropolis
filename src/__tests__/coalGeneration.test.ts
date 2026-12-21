@@ -130,8 +130,8 @@ describe('coal seams: new maps', () => {
   // capital must still have a coal seam AND a stone or gold-ore deposit it can walk to: a seam or deposit on another
   // island, or one the town has paved over, is no use. "Walk to" is the same landmass (elevation 1 or more) within a
   // radius, and the radius is the one the generator promises for coal (`COAL_CAPITAL_REACH`). The worst real distance
-  // today is 13.9 tiles for coal and 12.4 for stone, so a deposit pushed further out fails here instead of passing a
-  // looser bound. Both seeds are checked for coal; the stone check uses the first seed only (see the comment on it).
+  // today is 13.9 tiles for coal, so a deposit pushed further out fails here instead of passing a looser bound. Stone
+  // and gold ore have their own guarantee (`guaranteeStoneNear`, see stoneGuarantee.test.ts).
   function reachable(w: WorldState, at: { x: number; y: number }, reach: number, wanted: (t: Tile) => boolean): number {
     const land = labelRegions(w.tiles, (t) => t.elevation >= 1);
     const home = land.comp[at.y * MAP_SIZE + at.x];
@@ -152,12 +152,7 @@ describe('coal seams: new maps', () => {
         for (const civ of w.civs) {
           const label = `${preset} seed ${seed} ${civ.name} at ${civ.capital!.x},${civ.capital!.y}`;
           expect(reachable(w, civ.capital!, COAL_CAPITAL_REACH, (t) => t.resourceNode === 'coal'), `${label}: coal`).toBeLessThanOrEqual(COAL_CAPITAL_REACH);
-          // Stone and gold ore are not guaranteed by the generator the way coal is. At seed 7 one capital on
-          // archipelago_realms has none within 56 tiles (a known gap, reported in docs/features/resource-deposits.md),
-          // so the stone check runs on the first seed only; it stays tight because it is the same radius as coal.
-          if (seed === SEED) {
-            expect(reachable(w, civ.capital!, COAL_CAPITAL_REACH, hasStoneDeposit), `${label}: stone or gold ore`).toBeLessThanOrEqual(COAL_CAPITAL_REACH);
-          }
+          expect(reachable(w, civ.capital!, COAL_CAPITAL_REACH, hasStoneDeposit), `${label}: stone or gold ore`).toBeLessThanOrEqual(COAL_CAPITAL_REACH);
         }
       }
     });

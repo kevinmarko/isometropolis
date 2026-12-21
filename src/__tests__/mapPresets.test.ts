@@ -257,7 +257,8 @@ describe('map presets: the originals did not drift', () => {
       const tuned: Record<string, Record<number, string>> = {
         // [review-fix] re-pinned after islands were separated, harbours reshaped and the caldera rim rebuilt
         // [review-fix] fu3/S: re-pinned again after gradeShore grew a thin patchy beach and a longer bank climb
-        archipelago_realms: { 2026: '48222b71', 7: 'fd2d7cfe' },
+        // Task S: seed 7 re-pinned once, a stone deposit now guaranteed beside the one capital that had none (seed 2026 unchanged)
+        archipelago_realms: { 2026: '48222b71', 7: 'e542979a' },
         volcanic_caldera: { 2026: 'b54bd968', 7: '1ae17b5' },
       };
       for (const seed of [2026, 7]) {

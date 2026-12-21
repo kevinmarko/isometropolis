@@ -112,8 +112,9 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
 - The spec and plan still say "Resources overlay" in places; the real button says "Ore/Wood". The plan still carries the old
   "pays less than a gold-ore mine" price wording (the spec and the `COAL_PRICE_GOLD` comment were corrected).
 - The Stone & Ore Mine summary now says it quarries "stone and ore" (it used to claim it smelted gold, which the economy never did).
-- Stone and gold ore are not guaranteed near a capital the way coal is. At seed 7 on `archipelago_realms` one capital has none
-  within 56 tiles, so that capital has no stone to mine nearby. The deposit-reach tests check seed 2026 only.
+- Stone and gold ore are guaranteed near every capital like coal: `guaranteeStoneNear` (mapGen.ts) runs last and, only for a
+  capital with none within `COAL_CAPITAL_REACH` on its landmass, puts one on the nearest bare hill or rock (else bare grass,
+  fertile or sand) outside the starting town. Before it, seed 7 on `archipelago_realms` left a capital with none within 56 tiles.
 - An AI civ that captures a Coal Mine in war digs and sells coal like the player (under 1 gold a tick); AI civs never build one.
 
 ## Open items (later phases, none started)

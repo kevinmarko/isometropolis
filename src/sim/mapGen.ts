@@ -23,7 +23,7 @@ import {
 } from '../types.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
 // [feat-worldgen-terraform]
-import { finalizePresetMap, getPresetLayout } from './mapPresetLayouts.ts';
+import { finalizePresetMap, getPresetLayout, labelRegions } from './mapPresetLayouts.ts';
 // [/feat-worldgen-terraform]
 import {
   createDefaultDemographics,
@@ -439,6 +439,10 @@ export function createWorldMap(preset: MapPreset, seed = 2026, opts: MapGenOptio
   // layouts included (`finalizePresetMap` runs above), so this is the one place that seeds coal.
   placeCoalSeams(tiles, seed, resourceShift, spawns);
 
+  // Last of all, the same kind of guarantee for stone and gold ore (a Stone & Ore Mine needs one under it). It only
+  // acts on a capital that has none in reach, so every map that already had one is untouched.
+  guaranteeStoneNear(tiles, seed, spawns);
+
   return { tiles, spawns };
 }
 
@@ -672,6 +676,47 @@ function nearestTile(
     }
   }
   return best;
+}
+
+// Stone and gold-ore guarantee -------------------------------------------------------------------------------------
+
+/** Own hash streams for the stone guarantee (which ore, then how much), apart from every other salt in this file. */
+const STONE_KIND_SALT = 15485863;
+const STONE_AMOUNT_SALT = 32452843;
+/** A guaranteed deposit stays this far from the capital, outside the starting town (cleared to 6.2 tiles). */
+const STONE_GUARANTEE_MIN_DIST = 7;
+
+/** Dry, bare ground where a guaranteed deposit may go: land at elevation 1 or more, nothing on it, no other deposit. */
+function canHoldStone(t: Tile, terrains: readonly TerrainType[]): boolean {
+  return t.elevation >= 1 && t.resourceNode === 'none' && t.structure === 'none' && terrains.includes(t.terrain);
+}
+
+const STONE_ROCK_TERRAINS: readonly TerrainType[] = ['hill', 'mountain', 'scorched'];
+const STONE_PLAIN_TERRAINS: readonly TerrainType[] = ['grass', 'fertile', 'sand'];
+
+/**
+ * Every capital must have a stone or gold-ore deposit within `COAL_CAPITAL_REACH` tiles on its own landmass, or a
+ * player there could never build a Stone & Ore Mine (some archipelago maps leave a capital on an island with none).
+ * A capital that already has one is left alone. Otherwise the nearest bare hill, rock or mountain tile on the same
+ * landmass and outside the starting town takes one, else the nearest bare grass, fertile or sand tile. Uses only
+ * `hash2D` (no `rng()`), writes only empty tiles and changes no terrain or elevation.
+ */
+export function guaranteeStoneNear(tiles: Tile[][], seed: number, capitals: ReadonlyArray<{ x: number; y: number }>): void {
+  if (capitals.length === 0) return;
+  const land = labelRegions(tiles, (t) => t.elevation >= 1);
+  const sameLand = (cap: { x: number; y: number }, t: Tile) => land.comp[t.y * MAP_SIZE + t.x] === land.comp[cap.y * MAP_SIZE + cap.x];
+  for (const cap of capitals) {
+    const hasOre = (t: Tile) => (t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') && sameLand(cap, t);
+    if (nearestTile(tiles, cap, 0, COAL_CAPITAL_REACH, hasOre)) continue;
+    let site: Tile | null = null;
+    for (const terrains of [STONE_ROCK_TERRAINS, STONE_PLAIN_TERRAINS]) {
+      site = nearestTile(tiles, cap, STONE_GUARANTEE_MIN_DIST, COAL_CAPITAL_REACH, (t) => canHoldStone(t, terrains) && sameLand(cap, t));
+      if (site) break;
+    }
+    if (!site) continue;
+    site.resourceNode = hash2D(site.x, site.y, seed + STONE_KIND_SALT) < 0.28 ? 'gold_ore' : 'stone';
+    site.resourceAmount = 100 + Math.floor(hash2D(site.x, site.y, seed + STONE_AMOUNT_SALT) * 70);
+  }
 }
 
 export function createInitialCivs(spawns: Coord[]): Civilization[] {
