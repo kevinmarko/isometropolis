@@ -1,7 +1,7 @@
 # Handover - 3D graphics polish pass
 
 **Date:** 2026-12-21
-**State:** on branch `claude/graphics-polish-3d-pass`, draft PR #PRNUM. Not merged: the user has not given an OK to merge.
+**State:** on branch `claude/graphics-polish-3d-pass`, draft PR #179. Not merged: the user has not given an OK to merge.
 
 Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file only covers this pass. Feature doc:
 `docs/features/3d-polish-pass.md`.
