@@ -134,9 +134,9 @@ function smooth01(e0: number, e1: number, v: number): number {
 }
 
 /** Meadow tint (3D polish pass, design section 3a): peak mix weights of the three tint layers at full field strength. */
-export const MEADOW_WARM_MAX = 0.24; // sun-bleached hay patches (toward `dryGrass`)
-export const MEADOW_LUSH_MAX = 0.14; // deep, damp grass (toward `forestFloor`)
-export const MEADOW_CLUMP_MAX = 0.08; // ~9-tile seed-head patches (toward `dryGrass`)
+export const MEADOW_WARM_MAX = 0.36; // sun-bleached hay patches (toward `dryGrass`)
+export const MEADOW_LUSH_MAX = 0.21; // deep, damp grass (toward `forestFloor`)
+export const MEADOW_CLUMP_MAX = 0.12; // ~9-tile seed-head patches (toward `dryGrass`)
 
 /**
  * Low-frequency hue variation for open meadow vertices: hay patches (~36-tile features), damp deep-green patches and
