@@ -97,11 +97,18 @@ export function dockInspectorText(distance: number | null): string {
 }
 
 /**
+ * A lodge's country holds at least this many deer before the inspector calls it good: a built-up block holds none or one,
+ * and a lodge with room for one deer earns only a few percent of a farm, so neither is "good wild country".
+ */
+export const GOOD_COUNTRY_MIN_HERD = 2;
+
+/**
  * What a Hunting Lodge of the player says about its herd: the deer in range now, and how many its country can hold
- * (`cap`). A lodge whose country holds none (a built-up block) says to build it near woods or meadow instead.
+ * (`cap`). A lodge whose country holds fewer than GOOD_COUNTRY_MIN_HERD (none or one: a built-up block, or a scrap of
+ * meadow) says to build it near woods or meadow instead.
  */
 export function lodgeInspectorText(deer: number, cap: number): string {
-  if (!(cap > 0)) return 'Little wild country around this lodge: build it near woods or meadow.';
+  if (!(cap >= GOOD_COUNTRY_MIN_HERD)) return 'Little wild country around this lodge: build it near woods or meadow.';
   return `Herd: ${whole(deer)} deer in range (up to ${whole(cap)}). Good wild country.`;
 }
 

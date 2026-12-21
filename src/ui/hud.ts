@@ -2138,7 +2138,7 @@ export class HudView {
     const nextLedgerHtml = `
       <div class="ledger-title">${esc(chosen.name)} Live Yields (Per Tick)</div>
       <div class="ledger-rates">
-        <span>Food <strong>${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}</strong></span>
+        <span>Food <strong>${foodNet >= 0 ? '+' : ''}${foodNet.toFixed(1)}</strong></span>
         <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
         <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
         ${goldLedgerHtml(econ)}

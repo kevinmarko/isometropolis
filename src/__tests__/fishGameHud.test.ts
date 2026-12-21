@@ -16,7 +16,7 @@ import { OVERLAY_DEFS, TOOL_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import { FISH_MIN_CATCH, FISH_TILE_FULL, nearestShoalDistance, resetShoalRegistry } from '../sim/fishing.ts';
 import { foldFoodRates, noteFoodLanded } from '../sim/foodSources.ts';
-import { HUNT_RANGE, deerNear, habitatCount, herdCap } from '../sim/hunting.ts';
+import { HABITAT_PER_DEER, HABITAT_RADIUS, HUNT_RANGE, deerNear, habitatCount, herdCap } from '../sim/hunting.ts';
 import {
   COAL_MINE_NEEDS_SEAM_MESSAGE,
   OIL_DERRICK_NEEDS_FIELD_MESSAGE,
@@ -375,6 +375,60 @@ describe('the Food chip', () => {
     }
   });
 
+  it('the chip, the next-growth strip and the Chronicle ledger show the same Food number', () => {
+    /** What each of the three says about food right now, as the number in its own text. */
+    const readFood = (el: (id: string) => StubEl): { chip: string; strip: string; ledger: string } => {
+      const chip = /^([+-]\d+\.\d)\/t$/.exec(el('hud-food-rate').textContent);
+      const strip = /🌾 ([+-]\d+\.\d)\/t Food/.exec(el('growth-balance-strip').innerHTML);
+      const ledger = /Food <strong>([+-]\d+\.\d)<\/strong>/.exec(el('chronicle-ledger-summary').innerHTML);
+      expect(chip, el('hud-food-rate').textContent).not.toBeNull();
+      expect(strip, el('growth-balance-strip').innerHTML).not.toBeNull();
+      expect(ledger, el('chronicle-ledger-summary').innerHTML).not.toBeNull();
+      return { chip: chip![1], strip: strip![1], ledger: ledger![1] };
+    };
+    const signed = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
+
+    // A city that eats more than it grows, so the sum can cross zero.
+    const report = evaluateCitySystems(w).get(me.id)!;
+    const eaten = report.foodConsumedPerTick;
+    const { hud, el } = newHud();
+    try {
+      // Nothing landed: all three say the plain building net.
+      me.fishingRate = undefined;
+      me.huntingRate = undefined;
+      const net = hudEconomy(w, me).netFoodPerTick;
+      hud.updateMetrics(w, true);
+      expect(readFood(el)).toEqual({ chip: signed(net), strip: signed(net), ledger: signed(net) });
+
+      // Boats and hunters landing food: all three say the same sum, which is not the plain net any more.
+      me.fishingRate = 0.83;
+      me.huntingRate = 0.41;
+      hud.updateMetrics(w, true);
+      const sum = foodNetWithSources(hudEconomy(w, me));
+      expect(sum).not.toBe(net);
+      expect(readFood(el)).toEqual({ chip: signed(sum), strip: signed(sum), ledger: signed(sum) });
+
+      // A loss that the catch turns into a gain, and one it does not: still the same number on all three.
+      report.foodConsumedPerTick = 20;
+      me.fishingRate = undefined;
+      me.huntingRate = undefined;
+      const loss = hudEconomy(w, me).netFoodPerTick;
+      expect(loss).toBeLessThan(-2);
+      hud.updateMetrics(w, true);
+      expect(readFood(el)).toEqual({ chip: signed(loss), strip: signed(loss), ledger: signed(loss) });
+      me.fishingRate = -loss + 1;
+      hud.updateMetrics(w, true);
+      expect(readFood(el)).toEqual({ chip: '+1.0', strip: '+1.0', ledger: '+1.0' });
+      me.fishingRate = -loss - 1;
+      hud.updateMetrics(w, true);
+      expect(readFood(el)).toEqual({ chip: '-1.0', strip: '-1.0', ledger: '-1.0' });
+    } finally {
+      report.foodConsumedPerTick = eaten;
+      me.fishingRate = undefined;
+      me.huntingRate = undefined;
+    }
+  });
+
   it('the sum is held to one decimal, so a sum that is really zero is never a loss', () => {
     const econ = { netFoodPerTick: -1, foodPerTick: 2, foodConsumedPerTick: 3 };
     expect(foodNetWithSources({ ...econ, fishingPerTick: 0, huntingPerTick: 0 })).toBe(-1);
@@ -550,6 +604,62 @@ describe('the inspector', () => {
     expect(lodgeInspectorText(0, 0)).toBe(text);
     expect(inspect(w, w.tiles[LODGE_A.y][LODGE_A.x]).text).toContain(text);
     expect(inspect(w, w.tiles[LODGE_A.y][LODGE_A.x]).text).not.toContain('Herd:');
+  });
+
+  /**
+   * A lodge in a block that is built over everywhere except `open` habitat tiles (the ones nearest the lodge, in scan
+   * order of distance). Works from the real `habitatCount`, so the open country is exactly what the sim will count.
+   */
+  function lodgeWithOpenCountry(open: number): { w: WorldState; lodge: Tile; habitat: number; cap: number } {
+    const { w } = harbor({ lodges: [LODGE_A] });
+    const ring: Tile[] = [];
+    for (let dy = -HABITAT_RADIUS; dy <= HABITAT_RADIUS; dy++) {
+      for (let dx = -HABITAT_RADIUS; dx <= HABITAT_RADIUS; dx++) {
+        if ((dx === 0 && dy === 0) || dx * dx + dy * dy > HABITAT_RADIUS * HABITAT_RADIUS) continue;
+        ring.push(w.tiles[LODGE_A.y + dy][LODGE_A.x + dx]);
+      }
+    }
+    ring.sort((a, b) => Math.hypot(a.x - LODGE_A.x, a.y - LODGE_A.y) - Math.hypot(b.x - LODGE_A.x, b.y - LODGE_A.y));
+    for (const t of ring) {
+      t.structure = 'house';
+      t.ownerCivId = w.chosenCivId;
+    }
+    for (const t of ring) {
+      if (habitatCount(w, LODGE_A.x, LODGE_A.y) >= open) break;
+      setLand(t);
+    }
+    const habitat = habitatCount(w, LODGE_A.x, LODGE_A.y);
+    return { w, lodge: w.tiles[LODGE_A.y][LODGE_A.x], habitat, cap: herdCap(habitat) };
+  }
+
+  it('a lodge with room for only one deer also says it has little wild country', () => {
+    const little = 'Little wild country around this lodge: build it near woods or meadow.';
+    // Room for one deer (a handful more than one deer's worth of open tiles): poor country, as the economy treats it.
+    const one = lodgeWithOpenCountry(Math.ceil(HABITAT_PER_DEER * 1.25));
+    expect(one.cap).toBe(1);
+    expect(one.habitat).toBeGreaterThanOrEqual(HABITAT_PER_DEER);
+    expect(one.habitat).toBeLessThan(2 * HABITAT_PER_DEER);
+    expect(lodgeInspectorText(0, one.cap)).toBe(little);
+    expect(lodgeInspectorText(1, one.cap)).toBe(little);
+    const oneCard = inspect(one.w, one.lodge).text;
+    expect(oneCard).toContain(little);
+    expect(oneCard).not.toMatch(/Herd:|Good wild country/);
+    addDeer(one.w, LODGE_A.x + 2, LODGE_A.y + 2);
+    expect(inspect(one.w, one.lodge).text).toContain(little); // one deer standing there does not make it good country
+
+    // Room for two deer (the next step up): the herd line, with the real cap in it.
+    const two = lodgeWithOpenCountry(Math.ceil(HABITAT_PER_DEER * 2.5));
+    expect(two.cap).toBe(2);
+    expect(two.habitat).toBeGreaterThanOrEqual(2 * HABITAT_PER_DEER);
+    expect(two.habitat).toBeLessThan(3 * HABITAT_PER_DEER);
+    addDeer(two.w, LODGE_A.x + 2, LODGE_A.y + 2);
+    const twoCard = inspect(two.w, two.lodge).text;
+    expect(twoCard).toContain(`Herd: 1 deer in range (up to ${two.cap}). Good wild country.`);
+    expect(twoCard).not.toContain('Little wild country');
+    expect(lodgeInspectorText(0, 2)).toBe('Herd: 0 deer in range (up to 2). Good wild country.');
+    expect(lodgeInspectorText(3, 3)).toBe('Herd: 3 deer in range (up to 3). Good wild country.');
+    // The break is exactly between a cap of 1 and a cap of 2, whatever the country: the same words for every cap below 2.
+    for (const cap of [Number.NaN, -1, 0, 1]) expect(lodgeInspectorText(0, cap), String(cap)).toBe(little);
   });
 
   it('every line is plain words', () => {
