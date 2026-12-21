@@ -140,6 +140,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/fishSave.test.ts', // ~9 s: six saves and loads (~1 s each) plus a shared terraform world [feat-resource-deposits-fish-game]
   'src/__tests__/fishGeneration.test.ts', // ~22 s: builds every map preset at two seeds, plus a rerun of each and a few hand-made maps [feat-resource-deposits-fish-game]
   'src/__tests__/huntingLodge.test.ts', // ~17 s: a dozen small worlds, saves and a 60-tick rival run (~10 s of it) [feat-resource-deposits-fish-game]
+  'src/__tests__/fishing.test.ts', // ~13 s: three worlds, ~6000 boat realtime steps and a short world-tick run [feat-resource-deposits-fish-game]
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

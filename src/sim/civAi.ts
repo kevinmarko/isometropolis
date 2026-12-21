@@ -205,6 +205,8 @@ import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpot
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
 import { hasStoneDeposit, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
+import { civFishesShoals, docksNearShoals, pickBoatDockWater } from './fishing.ts';
+import { makeRoomForSpecialist } from './foodSources.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
@@ -8726,7 +8728,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
 
     // Spawn citizens / boats / specialists when food & housing allow
     const maxAgentsPerCiv = aiMaxAgentsPerCiv(civ.era, civ.population, stat.barracks, civ.id !== ctx.chosenCivId);
-    const civUnits = ctx.units.filter(
+    let civUnits = ctx.units.filter(
       (u) => u.civId === civ.id && u.role !== 'avatar' && !isVehicleUnitRole(u.role)
     );
     // Civ-owned people/army units across all civs (wildlife and traffic vehicles are not part of the roster cap)
@@ -8734,6 +8736,26 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     for (let ui = 0; ui < ctx.units.length; ui++) {
       const u = ctx.units[ui];
       if (u.civId !== null && u.role !== 'avatar' && !isVehicleUnitRole(u.role)) civOwnedUnitCount++;
+    }
+    // [feat-resource-deposits-fish-game] A full roster (usually all villagers) still gets the boat a dock in reach of a
+    // shoal needs: when the player's roster is exactly at its cap and this pass could spawn, one idle villager is
+    // retired and the boat spawns in its place right now, so the civ never goes over its cap. Rivals never get here.
+    let makeRoomFor: UnitRole | null = null;
+    if (
+      civFishesShoals(ctx, civ) &&
+      stat.docks > 0 &&
+      civ.capital &&
+      civ.food >= 22 &&
+      civOwnedUnitCount < AI_GROWTH_CFG.civUnitCap &&
+      civUnits.length === Math.min(maxAgentsPerCiv, civ.housingCap)
+    ) {
+      let boats = 0;
+      for (const u of civUnits) if (u.role === 'boat') boats++;
+      if (boats < docksNearShoals(ctx, civ) && makeRoomForSpecialist(ctx, civ)) {
+        civUnits = ctx.units.filter((u) => u.civId === civ.id && u.role !== 'avatar' && !isVehicleUnitRole(u.role));
+        civOwnedUnitCount--;
+        makeRoomFor = 'boat';
+      }
     }
     const spawnBudget =
       civ.residents - civUnits.length >= 6 && civ.food >= 42 && civUnits.length + 1 < maxAgentsPerCiv ? 2 : 1;
@@ -8756,7 +8778,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       const rc = (r: UnitRole): number => roleCounts[r] ?? 0;
 
       let role: UnitRole = 'villager';
-      if (rc('builder') < 2 + Math.min(civ.id === ctx.chosenCivId ? 2 : 4, stat.municipalBlueprints)) {
+      if (makeRoomFor && spawnIdx === 0) {
+        role = makeRoomFor; // the place a villager was just retired for
+      } else if (rc('builder') < 2 + Math.min(civ.id === ctx.chosenCivId ? 2 : 4, stat.municipalBlueprints)) {
         role = 'builder';
       } else if (rc('priest') < Math.max(1, stat.shrines)) {
         role = 'priest';
@@ -8794,7 +8818,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       let spawnX = civ.capital.x + 0.5;
       let spawnY = civ.capital.y + 0.5;
       if (role === 'boat' || role === 'warship') {
-        const dock = findBuildSiteNearDockWater(ctx, civ);
+        const dock = findBuildSiteNearDockWater(ctx, civ, role === 'boat', role === makeRoomFor && spawnIdx === 0);
         if (dock) {
           spawnX = dock.x + 0.5;
           spawnY = dock.y + 0.5;
@@ -9217,7 +9241,22 @@ function hasOpenHarborWater(
   return false;
 }
 
-function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization): Tile | null {
+/**
+ * The water a new boat or warship launches from: beside the first finished harbor building in map-scan order. For the
+ * player's boats (`forBoat`) it is instead the finished Harbor Dock with the fewest of their boats within
+ * DOCK_SPREAD_RANGE, and with `onlyNearShoals` only a dock with a shoal in reach ([feat-resource-deposits-fish-game]);
+ * when no dock qualifies, and for rivals and warships, today's first-found choice stands.
+ */
+export function findBuildSiteNearDockWater(
+  ctx: WorldContext,
+  civ: Civilization,
+  forBoat = false,
+  onlyNearShoals = false
+): Tile | null {
+  if (forBoat && civFishesShoals(ctx, civ)) {
+    const spread = pickBoatDockWater(ctx, civ, onlyNearShoals);
+    if (spread) return spread;
+  }
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = ctx.tiles[y][x];

@@ -37,6 +37,16 @@ import { noteElementsTile } from './elements.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { isReservedDeposit } from './mineSites.ts';
+import {
+  FISH_MIN_CATCH,
+  boatOriginDock,
+  findShoalFor,
+  fishStock,
+  isFishShoal,
+  takeCatch,
+  waterLineClear,
+} from './fishing.ts';
+import { noteFoodLanded } from './foodSources.ts';
 import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
 import { stepParadeFloat } from './spectacles.ts';
 // [feat-budget-emergency]
@@ -956,6 +966,127 @@ function canAwardTripPayout(u: UnitAgent, stance?: MilitaryStance): boolean {
   }
   u.lastPayoutX = u.x;
   u.lastPayoutY = u.y;
+  return true;
+}
+
+/**
+ * [feat-resource-deposits-fish-game] One frame of a player boat whose trip starts from a dock with a shoal in reach
+ * (`boatOriginDock`). Every trip starts and ends at that dock's water `dock`: out to the best shoal (or, when every
+ * shoal there is below the minimum catch, today's nearest random water), a short pause to fish, and back. The flat
+ * trip pay is paid on the way home exactly as today, plus the catch. A boat idle away from the dock's water first
+ * sails back to it; if it has no straight water line to it, this returns false and today's idle code runs for the
+ * frame. Kept out of `stepServiceVehicles` so that closure stays under V8's optimizable bytecode size.
+ */
+function stepFishingBoat(
+  ctx: WorldContext,
+  u: UnitAgent,
+  civ: Civilization,
+  dock: { x: number; y: number },
+  dt: number
+): boolean {
+  const wx = dock.x + 0.5;
+  const wy = dock.y + 0.5;
+  if (u.state === 'idle') {
+    if (u.stateTimer > 0) return true;
+    if (Math.hypot(u.x - wx, u.y - wy) > 0.35) {
+      if (!waterLineClear(ctx.tiles, Math.floor(u.x), Math.floor(u.y), dock.x, dock.y)) return false;
+      u.tx = wx;
+      u.ty = wy;
+      u.state = 'move';
+      return true;
+    }
+    const shoal = findShoalFor(ctx, dock.x, dock.y);
+    const spot =
+      shoal ??
+      findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        18,
+        (t) =>
+          isPassableWater(t) &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) >= 3.2 &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) < 14 &&
+          waterLineClear(ctx.tiles, dock.x, dock.y, t.x, t.y)
+      );
+    if (spot) {
+      u.tx = spot.x + 0.5;
+      u.ty = spot.y + 0.5;
+      u.state = 'move';
+    } else {
+      u.stateTimer = 1.8;
+    }
+    return true;
+  }
+  if (u.state === 'work') {
+    // Fishing: bob in place for the pause, then take the catch and head home to the dock's water.
+    u.animPhase += dt * 2.5;
+    if (u.stateTimer > 0) return true;
+    const here = tileAt(ctx.tiles, u.x, u.y);
+    const caught = here && isFishShoal(here) && here.structure === 'none' ? takeCatch(here, civ.era) : 0;
+    if (caught > 0) {
+      u.carryType = 'food';
+      u.carryAmount = caught;
+    }
+    u.lastPayoutX = u.x;
+    u.lastPayoutY = u.y;
+    u.tx = wx;
+    u.ty = wy;
+    u.state = 'return';
+    return true;
+  }
+  if (!moveUnit(ctx, u, dt, 2.2 + eraWeight(civ.era) * 0.45, 'water')) return true;
+  if (u.state === 'move') {
+    if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 0.35) {
+      if (Math.hypot(u.x - wx, u.y - wy) <= 0.35) {
+        // Back at the dock's water without a trip (an old boat moving to its dock): no pay.
+        u.lastPayoutX = u.x;
+        u.lastPayoutY = u.y;
+        u.state = 'idle';
+        u.stateTimer = 1.0;
+        return true;
+      }
+      const here = tileAt(ctx.tiles, u.x, u.y);
+      if (here && isFishShoal(here) && here.structure === 'none' && fishStock(here) >= FISH_MIN_CATCH) {
+        u.state = 'work';
+        u.stateTimer = 1.5;
+        return true;
+      }
+      u.lastPayoutX = u.x;
+      u.lastPayoutY = u.y;
+      if (waterLineClear(ctx.tiles, Math.floor(u.x), Math.floor(u.y), dock.x, dock.y)) {
+        u.tx = wx;
+        u.ty = wy;
+        u.state = 'return';
+        return true;
+      }
+      // No straight water home to the dock (a trip today's code started): today's way home.
+      const homeWater = findNearestTile(ctx.tiles, u.homeX, u.homeY, 3, (t) => isPassableWater(t));
+      if (homeWater && Math.hypot(homeWater.x + 0.5 - u.x, homeWater.y + 0.5 - u.y) >= 3.0) {
+        u.tx = homeWater.x + 0.5;
+        u.ty = homeWater.y + 0.5;
+        u.state = 'return';
+        return true;
+      }
+    }
+    u.state = 'idle';
+    u.stateTimer = 1.0;
+    return true;
+  }
+  if (u.state === 'return' && canAwardTripPayout(u)) {
+    civ.food += 6 + eraWeight(civ.era) * 2;
+    civ.gold += 7 + eraWeight(civ.era) * 3;
+    civ.knowledge += 1.5;
+    if (u.carryType === 'food' && u.carryAmount > 0) {
+      // The catch, on top of the flat pay.
+      civ.food += u.carryAmount;
+      noteFoodLanded(civ, 'fish', u.carryAmount);
+      u.carryType = 'none';
+      u.carryAmount = 0;
+    }
+  }
+  u.state = 'idle';
+  u.stateTimer = 1.0;
   return true;
 }
 
@@ -4317,6 +4448,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
     if (u.role === 'boat') {
       initTripOrigin(u);
+      // [feat-resource-deposits-fish-game] A player boat at a dock with a shoal in reach fishes; every other boat
+      // (no shoal in reach, a rival, a captured dock, no dock nearby) runs the code below, unchanged.
+      const fishDock = boatOriginDock(ctx, civ, u);
+      if (fishDock && stepFishingBoat(ctx, u, civ, fishDock, dt)) return true;
       if (u.state === 'idle') {
         if (u.stateTimer > 0) return true;
         const waterSpot = findNearestTile(

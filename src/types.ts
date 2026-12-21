@@ -2273,6 +2273,18 @@ export interface Civilization {
   coal?: number;
   /** Oil stockpile in tons (saved with the civ). New games start at 0; Oil Derricks add to it and a share sells for gold every tick. undefined = a legacy city from before oil: no oil sales and no oil UI. Power plants and vehicles never need it; at most it pays part of a gas plant's fuel bill. */
   oil?: number;
+  // [feat-resource-deposits-fish-game] Fish and game (sim/foodSources.ts). All five are transient and NEVER saved:
+  // toSnapshot and restoreFromSnapshot drop them, so a loaded game shows 0 until boats and hunters land something.
+  /** Food the player's boats landed from shoals this tick (folded into `fishingRate` at the end of the tick). */
+  fishLandedFood?: number;
+  /** Smoothed food per tick the player's boats land from shoals (the Food chip's tooltip). */
+  fishingRate?: number;
+  /** Food the player's hunters brought home this tick (folded into `huntingRate`). */
+  gameTakenFood?: number;
+  /** Smoothed food per tick the player's hunters bring home. */
+  huntingRate?: number;
+  /** `totalTicks` when an idle villager was last retired to make room for a fishing boat or a hunter. */
+  roomMadeTick?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;
   /** Tons of oil the gas plants burned at the last bill (saved with the civ through the civ spread, like `gasPlantsFueled`; refreshed at every bill). Undefined for a legacy city with no oil stock. */

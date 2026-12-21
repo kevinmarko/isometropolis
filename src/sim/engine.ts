@@ -444,6 +444,7 @@ import {
   isReservedDeposit,
 } from './mineSites.ts';
 import { FISH_TILE_FULL } from './fishing.ts';
+import { stepFishAndGameTick } from './foodSources.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import { CASINO_THEMES } from './nightlife.ts';
 import {
@@ -543,6 +544,18 @@ import {
   ZoneDensity,
   getRailCurveGeom,
 } from '../types.ts';
+
+/**
+ * [feat-resource-deposits-fish-game] The fish-and-game civ fields are transient (sim/foodSources.ts): the civ spread in
+ * toSnapshot and restoreFromSnapshot would otherwise carry them, so both overwrite them with undefined.
+ */
+const TRANSIENT_FISH_AND_GAME_FIELDS = {
+  fishLandedFood: undefined,
+  fishingRate: undefined,
+  gameTakenFood: undefined,
+  huntingRate: undefined,
+  roomMadeTick: undefined,
+} as const;
 
 function cloneCurveTileGeom(g: CurveTileGeom): CurveTileGeom {
   const num = (v: unknown, fb: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
@@ -5174,6 +5187,7 @@ export class WorldState implements WorldContext {
 
     this.macroCycle = stepMacroEconomyTick(this);
     stepElementsTick(this);
+    stepFishAndGameTick(this); // [feat-resource-deposits-fish-game] shoals regrow; the fishing / hunting rates fold
     const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(this);
     stepIncidentsTick(this);
     // [clean-tech-megaprojects] cheap per-tick upkeep; each scans only its own structures
@@ -11824,6 +11838,7 @@ export class WorldState implements WorldContext {
       })(),
       civs: this.civs.map((c) => ({
         ...c,
+        ...TRANSIENT_FISH_AND_GAME_FIELDS, // [feat-resource-deposits-fish-game] never saved
         capital: c.capital ? { ...c.capital } : null,
         cities: (c.cities ?? []).map((ct) => ({ ...ct })),
         rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
@@ -12197,6 +12212,7 @@ export class WorldState implements WorldContext {
             : 0;
       return {
         ...c,
+        ...TRANSIENT_FISH_AND_GAME_FIELDS, // [feat-resource-deposits-fish-game] a load starts the rates from 0
         era: eraOf(c.era),
         autoBuild: c.autoBuild ?? true,
         vassalOf: c.vassalOf ?? null,
