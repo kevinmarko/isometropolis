@@ -41,6 +41,7 @@ Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file
 - `npx tsc --noEmit`: clean. Targeted tests listed in the feature doc pass; the reviewer also ran `perfBudget`,
   `render3d_e2e_matrix`, `render3d_tier5_adversarial`, `realWorldBuildings`, `buildingVariety` and others.
 - First `npm run check` (before the follow-up round below): build passed, 5,847 of 5,848 tests passed. The one failure, `expansionFeatures.test.ts` 'launches every curated Scenario' (a whole-sim scenario test, not rendering), timed out at 15 s under suite load (15,825 ms); it passes alone with `--testTimeout=60000` (8 of 8).
+- Final `npm run check` on the finished branch (after merging main and the follow-up round: roundabout wear, stronger meadow, metal statue glow, MSAA guard): build passed, 6,313 of 6,314 tests passed. The same scenario test timed out again under suite load (17,685 ms); alone it takes 7.5 s on main and 7.1 s on this branch (`npx vitest run src/__tests__/expansionFeatures.test.ts -t 'launches every curated Scenario'`), so the branch does not slow it. AA edge probe re-run on the final code: high 0.636 vs 0.386 with AA off (1.6x), medium 0.587 vs 0.317 (1.8x), guard did not trip.
 - AA edge probe, floodlight on/off and base-vs-head captures: numbers in the feature doc.
 - **Not checked:** any real GPU (frame time, memory, Metal depth resolve, metal shader cost); a hand-built city; the
   Solar Colossus and wonders in a normal save (only stamped with `setStructure`); wear seams on a real roundabout or toll.
