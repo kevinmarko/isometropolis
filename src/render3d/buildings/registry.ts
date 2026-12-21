@@ -28,6 +28,7 @@ import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructur
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { WAR_MEMORIAL_BUILDERS, type WarMemorialStructureType } from './warMemorialBuilding.ts';
 import { OIL_BUILDERS, type OilStructureType } from './oilBuildings.ts'; // [feat-resource-deposits-oil]
+import { COAL_BUILDERS, type CoalStructureType } from './coalBuildings.ts';
 import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
@@ -134,6 +135,7 @@ export type M2BuildingStructureType =
   | WaterfrontStructureType // [feat-living-waterfronts]
   | WarMemorialStructureType // [feat-war-economy]
   | OilStructureType // [feat-resource-deposits-oil]
+  | CoalStructureType
   | HuntingStructureType; // [feat-resource-deposits-fish-game]
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
@@ -157,6 +159,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
   ...WAR_MEMORIAL_BUILDERS, // [feat-war-economy]
   ...OIL_BUILDERS, // [feat-resource-deposits-oil]
+  ...COAL_BUILDERS,
   ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
 };
 
@@ -717,7 +720,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   farm: 'building',
   lumber_camp: 'building',
   mine: 'building',
-  coal_mine: 'building', // reuses the mine's look (buildMine); Phase 2 adds a colliery
+  coal_mine: 'building', // dedicated colliery builder (coalBuildings.ts)
   workshop: 'building',
   warehouse: 'building',
   factory: 'building',

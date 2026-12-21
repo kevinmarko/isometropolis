@@ -33,7 +33,7 @@ import {
 } from './postfx/antialias.ts';
 import { CAS_GLSL, aaSharpenAmount } from './postfx/sharpen.ts';
 import { EdgeAccentPass, edgeAccentAmount } from './postfx/edgeAccent.ts';
-import { ResolutionGovernor, forcedResolution, pixelBudgetCap, sharpenAtResolution } from './postfx/adaptiveResolution.ts';
+import { MAX_COMPOSER_PIXELS, ResolutionGovernor, forcedResolution, pixelBudgetCap, sharpenAtResolution } from './postfx/adaptiveResolution.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
@@ -52,6 +52,7 @@ import {
   getEmissiveMaterial,
   getGlassMaterial,
   getMetalMaterial, getBeamMaterial, getFlagMaterial,
+  getDimUniform,
   getNightUniform,
   getStdMaterial,
   getTerrainMaterial,
@@ -59,6 +60,8 @@ import {
   setMaterialsSideShade,
   sideShadeStrength,
   setMaterialsDayTime,
+  setMaterialsDim,
+  setMaterialsLightning,
   setMaterialsSkyColor,
   setMaterialsTime,
 } from './materials3d.ts';
@@ -73,7 +76,7 @@ import {
   terrainSurfaceHeightAt,
   waterBitsHash,
 } from './terrainField.ts';
-import { buildWaterChunk, getWaterMaterial, setWaterCameraDir, setWaterClimate } from './water3d.ts';
+import { buildWaterChunk, getWaterMaterial, setWaterCameraDir, setWaterClimate, setWaterNightReflect } from './water3d.ts';
 import { REFLECT_RADIUS, tileReflectSpec } from './water/shoreReflect.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfaceRoadYAt } from './roads/splines.ts';
@@ -110,6 +113,7 @@ import {
   viewReceiverRect,
 } from './perf/shadowFit.ts';
 import { Weather3D } from './fx/weather3d.ts';
+import { SeasonalParticles3D } from './fx/seasonalParticles3d.ts';
 // [feat-district-identity]
 import { DistrictLabels3D } from './districtLabels3d.ts';
 import { AerialLines3D } from './aerialLines3d.ts';
@@ -131,6 +135,8 @@ export interface Render3DOptions {
   viewOffset?: { x: number; z: number };
   /** The player is driving the camera (drag/key pan, wheel zoom): target-movement shadow refreshes are throttled. */
   interactiveCamera?: boolean;
+  /** Target [0..1] background dim factor while 3D data overlays or Smart Fix focus marks are active. */
+  focusDimTarget?: number;
 }
 
 export const BUILDERS: ChunkBuilder[] = [buildTerrainChunk, buildWaterChunk, buildRoadsChunk, buildBuildingsChunk, buildVegetationChunk];
@@ -1320,6 +1326,7 @@ const LAYERS_SHADOW_ONLY = 1 << SHADOW_ONLY_LAYER;
 /** Far zoom refreshes the shadow map for moving casters (traffic, boats) this many frames apart instead of 24. */
 const SHADOW_DYN_FRAMES_FAR = 96;
 const _UP = new THREE.Vector3(0, 1, 0);
+const _lightningCol = new THREE.Color('#cfe4ff');
 
 /**
  * Rotation-0 corner heights (elevation levels: h00, h10, h11, h01) of natural tiles, kept between calls of
@@ -2554,6 +2561,8 @@ export class Renderer3D {
   private lastBloomH = 0;
   private lastRenderAt: number | undefined;
   public resolutionHold = false;
+  private currentDim = 0;
+  private lastDimAt: number | undefined;
   private contextLost = false;
   /**
    * Armed by setupComposer for a high-tier MSAA composer: the frames still to probe. null once they passed (so the
@@ -2585,6 +2594,7 @@ export class Renderer3D {
   private dpr = 1;
   private readonly dynamic: DynamicLayer3D;
   private readonly weather: Weather3D;
+  private readonly seasonalParticles: SeasonalParticles3D;
   private readonly lampPoolMesh: THREE.InstancedMesh;
   private readonly lampPoolColorArr = new Float32Array(MAX_LAMP_POOLS * 3);
   private lampPoolColorAttr: THREE.InstancedBufferAttribute | null = null;
@@ -2613,6 +2623,7 @@ export class Renderer3D {
   private readonly _snappedTarget = new THREE.Vector3();
   private readonly _visualTarget = new THREE.Vector3();
   private readonly _camDir = new THREE.Vector2();
+  private readonly _lightningSky = new THREE.Color();
   private readonly _tmpMat = new THREE.Matrix4();
   private readonly _tmpPos = new THREE.Vector3();
   private readonly _tmpQuat = new THREE.Quaternion();
@@ -2834,6 +2845,7 @@ export class Renderer3D {
     this.dynamic = new DynamicLayer3D(this.scene);
     this.dynRoot = this.scene.getObjectByName('dynamic-layer-3d') ?? null;
     this.weather = new Weather3D(this.scene);
+    this.seasonalParticles = new SeasonalParticles3D(this.scene);
     this.setupComposer();
   }
 
@@ -2939,7 +2951,7 @@ void main() {
     this.lampPoolColorAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aColor', this.lampPoolColorAttr);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uNight: getNightUniform() },
+      uniforms: { uNight: getNightUniform(), uDim: getDimUniform() },
       vertexShader: `
 attribute vec3 aColor;
 varying vec2 vUv;
@@ -2951,6 +2963,7 @@ void main() {
 }`,
       fragmentShader: `
 uniform float uNight;
+uniform float uDim;
 varying vec2 vUv;
 varying vec3 vColor;
 void main() {
@@ -2963,7 +2976,7 @@ void main() {
   float tail = r * r;
   float falloff = (core * 0.3 + tail * 0.07) * smoothstep(1.0, 0.7, d);
   float visFade = smoothstep(0.05, 0.15, uNight);
-  vec3 col = vColor * (falloff * uNight * visFade);
+  vec3 col = vColor * (falloff * uNight * visFade * mix(1.0, 0.35, uDim));
   gl_FragColor = vec4(col, 1.0);
 }`,
       transparent: true,
@@ -3473,6 +3486,7 @@ void main() {
     }
     this.dynamic.dispose();
     this.weather.dispose();
+    this.seasonalParticles?.dispose();
     this.streetGlow?.dispose();
     this.lampPoolMesh.geometry.dispose();
     (this.lampPoolMesh.material as THREE.Material).dispose();
@@ -4108,24 +4122,64 @@ void main() {
     visualTowardCameraDirInto(rot, viewYaw, this._camDir);
     setWaterCameraDir(this._camDir.x, this._camDir.y);
     setWaterClimate(state.climate, state.mapPreset, state.worldSeed);
+    setWaterNightReflect(perfOn('nightWaterReflect'));
+    const forcedDimRaw = (globalThis as { __isoDimForce?: unknown }).__isoDimForce;
+    const forcedDim = typeof forcedDimRaw === 'number' && Number.isFinite(forcedDimRaw) ? Math.min(1, Math.max(0, forcedDimRaw)) : null;
+    const wantDim = forcedDim ?? (perfOn('focusDim') ? Math.min(1, Math.max(0, opts.focusDimTarget ?? 0)) : 0);
+    if (this.lastDimAt === undefined || this.resolutionHold || forcedDim !== null) {
+      this.currentDim = wantDim;
+    } else {
+      const dimDt = Math.min(0.1, Math.max(0, (t0 - this.lastDimAt) / 1000));
+      this.currentDim += (wantDim - this.currentDim) * (1 - Math.exp(-8 * dimDt));
+      if (Math.abs(wantDim - this.currentDim) < 0.002) this.currentDim = wantDim;
+    }
+    this.lastDimAt = t0;
+    setMaterialsDim(this.currentDim);
     const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
     const nf = this.updateLighting(dayTime, 'Summer', visualTarget, rot, halfH, viewYaw);
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
+    const weatherDpr = this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio();
     const overcast = this.weather.update(
       {
         camera: this.camera, target: visualTarget, halfW, halfH, zoom: cam.zoom,
-        dpr: this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio(),
+        dpr: weatherDpr,
         dayTime,
         nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
         yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
         snowyWinter: opts.seasonOverride || typeof state.getSnowyWinter !== 'function' ? true : state.getSnowyWinter(),
+        tiles: state.tiles,
+        mapVersion: (state.renderFullDirtyVersion ?? 0) * 1000003 + (state.structureDirtyVersion ?? 0),
+        shotMode: this.resolutionHold,
       },
       this.grade?.uniforms
     );
+    this.seasonalParticles.update(
+      state,
+      opts.seasonOverride,
+      opts.timeSec,
+      cam.zoom,
+      weatherDpr,
+      nf,
+      visualTarget.x,
+      visualTarget.z
+    );
+    this.dynamic.setOvercast(overcast);
     this.sun.intensity *= 1 - 0.5 * overcast;
     this.hemi.intensity *= 1 + 0.25 * overcast;
+    const flash = perfOn('stormLightning') ? this.weather.lightning : 0;
+    setMaterialsLightning(flash);
+    if (flash > 0.001) {
+      this.sun.intensity += flash * 1.45;
+      this.hemi.intensity += flash * 0.95;
+      this.sun.color.lerp(_lightningCol, flash * 0.65);
+      this.hemi.color.lerp(_lightningCol, flash * 0.65);
+      if (this.lastLighting) {
+        this._lightningSky.copy(this.lastLighting.reflectColor).lerp(_lightningCol, flash * 0.75).multiplyScalar(1 + flash * 1.2);
+        setMaterialsSkyColor(this._lightningSky);
+      }
+    }
     // Walls facing away from the sun take less fill light (materials3d.ts); overcast and night fade it out.
     if (this.lastLighting) {
       const sunDir = this.lastLighting.sunDirection;
@@ -4550,7 +4604,7 @@ void main() {
      * `__isoResForce`), whether the governor is in charge (`adaptive`), pinned (`forced`), the average frame
      * interval of its last block (`blockMs`) and how many steps it has taken (`changes`).
      */
-    resolution: { current: number; adaptive: boolean; forced: boolean; blockMs: number; changes: number };
+    resolution: { current: number; cap: number; maxComposerPixels: number; adaptive: boolean; forced: boolean; blockMs: number; changes: number };
   } {
     const info = this.renderer.info.render;
     return {
@@ -4574,6 +4628,8 @@ void main() {
       },
       resolution: {
         current: this.getTierComposerDpr(),
+        cap: pixelBudgetCap(this.vw, this.vh, this.dpr),
+        maxComposerPixels: MAX_COMPOSER_PIXELS,
         adaptive: this.quality === 'high' && perfOn('adaptiveRes'),
         forced: forcedResolution((globalThis as { __isoResForce?: unknown }).__isoResForce, 2) !== null,
         blockMs: this.resGov?.lastBlockMs ?? 0,

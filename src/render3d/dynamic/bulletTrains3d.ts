@@ -175,6 +175,7 @@ export class BulletTrains3D {
           this._quat.setFromEuler(this._euler);
           this._mat.compose(this._pos, this._quat, this._scale);
           pool.mesh.setMatrixAt(pool.count++, this._mat);
+          emitter.emitContactShadow?.(wx, y + 0.008, wz, dx, 0, dz, 0.22, 0.56, 0.45);
 
           if (ci === 0) {
             emitter.emitHeadlightPool?.(wx + dx * 0.28, y + 0.04, wz + dz * 0.28, dx, 0, dz, 0.28);

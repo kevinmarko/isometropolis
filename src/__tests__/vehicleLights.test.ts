@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { LightDotPool, MAX_LIGHT_DOTS } from '../render3d/dynamic/lightDots.ts';
+import { LightDotPool, MAX_LIGHT_DOTS, lightDotViewWidth } from '../render3d/dynamic/lightDots.ts';
 import { disposeDynamicMaterials } from '../render3d/dynamic/materials.ts';
 import { emitVehicleLights } from '../render3d/dynamic/traffic.ts';
 import type { DynamicEmitter } from '../render3d/dynamic/types.ts';
@@ -135,6 +135,13 @@ describe('LightDotPool', () => {
     expect(pool.mesh.visible).toBe(false);
     pool.dispose();
     expect(root.children.length).toBe(0);
+  });
+
+  it('lightDotViewWidth uses logical CSS width on 2x Retina and falls back when cssWidth is 0', () => {
+    expect(lightDotViewWidth(1440, 2880, 2880)).toBe(1440);
+    expect(lightDotViewWidth(1440, 1440, 1440)).toBe(1440);
+    expect(lightDotViewWidth(0, 2880, 1440)).toBe(2880);
+    expect(lightDotViewWidth(0, undefined, 1440)).toBe(1440);
   });
 });
 

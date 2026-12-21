@@ -9,11 +9,13 @@ import * as THREE from 'three';
 import type { WorldState } from '../../sim/engine.ts';
 import { sampleAerialCatenary } from '../../sim/aerialTransit.ts';
 import { getTerrainMeshCache } from '../../render/sprites.ts';
-import { groundHeightAt } from '../coords3d.ts';
+import { WATER_Y, groundHeightAt } from '../coords3d.ts';
 import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
+import { computeAirShadow } from './contactShadows.ts';
 import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.ts';
 import { VehicleGeoBuilder } from './models.ts';
+import type { DynamicEmitter } from './types.ts';
 
 const CAPS = {
   gondola: 96,
@@ -114,7 +116,7 @@ export class AerialCabins3D {
     // Re-reads live state.aerialLines every frame
   }
 
-  public update(state: WorldState, timeSec: number, targetX: number, targetZ: number, cullR: number): void {
+  public update(state: WorldState, timeSec: number, targetX: number, targetZ: number, cullR: number, emitter?: DynamicEmitter): void {
     if (this.disposed) return;
     this.gondolaPool.count = 0;
     this.cableCarPool.count = 0;
@@ -160,6 +162,9 @@ export class AerialCabins3D {
             this._quat.setFromEuler(this._euler);
             this._mat.compose(this._pos, this._quat, this._scale);
             this.gondolaPool.mesh.setMatrixAt(this.gondolaPool.count++, this._mat);
+            const gy = Math.max(WATER_Y, sampler(pt.x, pt.z));
+            const sh = computeAirShadow(pt.y - gy, 0.16, 0.20, 0.28);
+            emitter?.emitContactShadow?.(pt.x, gy + 0.012, pt.z, pt.tx, 0, pt.tz, sh.w, sh.l, sh.alpha);
           }
         }
       } else if (line.kind === 'cable_car') {
@@ -174,6 +179,9 @@ export class AerialCabins3D {
           this._quat.setFromEuler(this._euler);
           this._mat.compose(this._pos, this._quat, this._scale);
           this.cableCarPool.mesh.setMatrixAt(this.cableCarPool.count++, this._mat);
+          const gy = Math.max(WATER_Y, sampler(pt.x, pt.z));
+          const sh = computeAirShadow(pt.y - gy, 0.22, 0.34, 0.30);
+          emitter?.emitContactShadow?.(pt.x, gy + 0.012, pt.z, pt.tx, 0, pt.tz, sh.w, sh.l, sh.alpha);
         }
       } else {
         // Funicular: counterbalanced twin cars pitching with hillside rack rail slope
@@ -190,6 +198,7 @@ export class AerialCabins3D {
           this._quat.setFromEuler(this._euler);
           this._mat.compose(this._pos, this._quat, this._scale);
           this.funicularPool.mesh.setMatrixAt(this.funicularPool.count++, this._mat);
+          emitter?.emitContactShadow?.(pt.x, pt.y - 0.032, pt.z, pt.tx, pt.ty, pt.tz, 0.20, 0.38, 0.42);
         }
       }
     }

@@ -750,6 +750,7 @@ const VEHICLE_AND_WAKE_MESH_NAMES = new Set<string>([
   'dynamic-boat',
   'dynamic-airship',
   'dynamic-wakes',
+  'dynamic-contact-shadows',
 ]);
 
 function collectDynamicStats(scene: THREE.Scene): {

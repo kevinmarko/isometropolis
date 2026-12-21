@@ -26,6 +26,9 @@ const STONE: [number, number, number] = [0.72, 0.70, 0.66];
 const GOLD: [number, number, number] = [0.96, 0.82, 0.52];
 const NEON_WARM: [number, number, number] = [0.96, 0.62, 0.48];
 const NEON_COOL: [number, number, number] = [0.58, 0.84, 0.96];
+const BRIDGE_AMBER: [number, number, number] = [1.0, 0.74, 0.34];
+const PIER_NEON: [number, number, number] = [1.0, 0.48, 0.72];
+const MARINA_CYAN: [number, number, number] = [0.42, 0.88, 0.98];
 
 const SPECS: Partial<Record<Tile['structure'], Spec>> = {
   office_tower: { h: 3.4, c: GLASS },
@@ -101,17 +104,54 @@ const SPECS: Partial<Record<Tile['structure'], Spec>> = {
   quay: { h: 0.16, c: STONE },
   dock: { h: 0.30, c: CREAM },
   wall: { h: 0.22, c: STONE },
+  arcade_pier: { h: 1.85, c: PIER_NEON },
+  marina_berth: { h: 1.15, c: MARINA_CYAN },
+  cruise_pier: { h: 1.55, c: GOLD },
+  shore_boardwalk: { h: 0.95, c: GOLD },
+  spaceport: { h: 2.5, c: NEON_COOL },
 };
 
-/** Reflection spec of one tile, or null if it is water / does not reflect. Height scales mildly with level. */
+/** Over-water structures (bridges, piers, marinas, offshore turbines, rail/highway spans) that reflect onto surrounding water. */
+const WATER_SPECS: Partial<Record<Tile['structure'], Spec>> = {
+  bridge: { h: 1.45, c: BRIDGE_AMBER },
+  drawbridge: { h: 1.75, c: BRIDGE_AMBER },
+  rail_bridge: { h: 1.25, c: BRIDGE_AMBER },
+  canal_footbridge: { h: 0.75, c: GOLD },
+  arcade_pier: { h: 2.0, c: PIER_NEON },
+  marina_berth: { h: 1.15, c: MARINA_CYAN },
+  cruise_pier: { h: 1.65, c: GOLD },
+  shore_boardwalk: { h: 0.95, c: GOLD },
+  offshore_wind: { h: 1.1, c: NEON_COOL },
+  sea_fort: { h: 1.2, c: GOLD },
+  dock: { h: 0.75, c: BRIDGE_AMBER },
+  ferry_terminal: { h: 1.25, c: GOLD },
+  cruise_terminal: { h: 1.65, c: GOLD },
+  cargo_seaport: { h: 1.35, c: BRIDGE_AMBER },
+  lighthouse: { h: 2.3, c: GOLD },
+};
+
+/** Reflection spec of one tile, or null if it is plain open water / does not reflect. Height scales mildly with level. */
 export function tileReflectSpec(t: Tile | undefined | null): { h: number; c: [number, number, number] } | null {
-  if (!t || isWaterTile(t)) return null;
-  const s = SPECS[t.structure];
+  if (!t) return null;
+  const water = isWaterTile(t);
+  const s = water ? WATER_SPECS[t.structure] : SPECS[t.structure];
   if (!s) return null;
+  let baseH = s.h;
+  let col = s.c;
+  if (water && t.structure === 'bridge') {
+    if (t.bridgeKind === 'suspension' || t.bridgeKind === 'cable_stayed') {
+      baseH = 2.35;
+    } else if (t.bridgeKind === 'stone_arch' || t.bridgeKind === 'steel_arch' || t.bridgeKind === 'tied_arch') {
+      baseH = 1.95;
+    } else if (t.bridgeKind === 'covered_bridge') {
+      baseH = 1.15;
+      col = GOLD;
+    }
+  }
   const lv = t.level && t.level > 1 ? 1 + (t.level - 1) * 0.18 : 1;
   // Unpowered buildings still cast a faint daytime facade silhouette, but stay subdued for night shimmer
   const pwr = t.powered === false ? 0.35 : 1;
-  return { h: s.h * lv * pwr, c: s.c };
+  return { h: baseH * lv * pwr, c: col };
 }
 
 /**

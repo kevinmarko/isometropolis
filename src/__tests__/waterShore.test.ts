@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Tile } from '../types.ts';
+import { TerrainMeshCache } from '../render/terrainMesh.ts';
+import type { ChunkBatches } from '../render3d/chunkTypes.ts';
+import { GeoBatch } from '../render3d/geoKit.ts';
+import { buildWaterChunk } from '../render3d/water3d.ts';
 import { buildReflectionSampler, tileReflectSpec, REFLECT_RADIUS } from '../render3d/water/shoreReflect.ts';
 import { getWaterMaterial } from '../render3d/water3d.ts';
+import { WorldState } from '../sim/engine.ts';
 
 function tile(over: Partial<Tile>): Tile {
   return { x: 0, y: 0, terrain: 'grass', elevation: 1, structure: 'none', level: 1, ...over } as unknown as Tile;
@@ -44,5 +49,77 @@ describe('water shore reflections', () => {
     const m = getWaterMaterial();
     expect(m.vertexColors).toBe(true);
     expect(m.customProgramCacheKey()).toContain('water');
+  });
+
+  it('over-water bridges, piers, and marinas reflect onto surrounding water while plain open water returns null', () => {
+    expect(tileReflectSpec(tile({ terrain: 'water', elevation: 0, structure: 'none' }))).toBeNull();
+    for (const st of ['bridge', 'drawbridge', 'arcade_pier', 'marina_berth', 'cruise_pier', 'offshore_wind'] as const) {
+      const spec = tileReflectSpec(tile({ terrain: 'water', elevation: 0, structure: st }));
+      expect(spec, st).not.toBeNull();
+      expect(spec!.h).toBeGreaterThan(0.9);
+    }
+    const litBridge = tileReflectSpec(tile({ terrain: 'water', elevation: 0, structure: 'bridge', powered: true }))!;
+    const darkBridge = tileReflectSpec(tile({ terrain: 'water', elevation: 0, structure: 'bridge', powered: false }))!;
+    expect(darkBridge.h).toBeLessThan(litBridge.h * 0.5);
+
+    const archBridge = tileReflectSpec(tile({ terrain: 'water', elevation: 0, structure: 'bridge', bridgeKind: 'steel_arch' }))!;
+    const suspBridge = tileReflectSpec(tile({ terrain: 'water', elevation: 0, structure: 'bridge', bridgeKind: 'suspension' }))!;
+    const coveredBridge = tileReflectSpec(tile({ terrain: 'water', elevation: 0, structure: 'bridge', bridgeKind: 'covered_bridge' }))!;
+    expect(archBridge.h).toBeGreaterThan(litBridge.h);
+    expect(suspBridge.h).toBeGreaterThan(archBridge.h);
+    expect(coveredBridge.h).toBeGreaterThan(0.9);
+  });
+
+  it('bakes reflection tint into deep-water vertices adjacent to over-water bridges while keeping distant open water at 0', () => {
+    const state = new WorldState();
+    for (let y = 0; y < state.tiles.length; y++) {
+      for (let x = 0; x < state.tiles[y].length; x++) {
+        state.tiles[y][x] = tile({ x, y, terrain: 'water', elevation: 0, structure: 'none' });
+      }
+    }
+    state.tiles[32][32] = tile({ x: 32, y: 32, terrain: 'water', elevation: 0, structure: 'bridge', bridgeKind: 'suspension', powered: true });
+    const mesh = new TerrainMeshCache();
+    mesh.invalidate();
+    mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
+
+    const mkBatches = (): ChunkBatches => ({
+      solid: new GeoBatch(),
+      emissive: new GeoBatch(),
+      glass: new GeoBatch(),
+      metal: new GeoBatch(),
+      ground: new GeoBatch().enableLod(),
+      water: new GeoBatch(),
+    });
+
+    const nearBatches = mkBatches();
+    buildWaterChunk({
+      state,
+      tiles: state.tiles,
+      mesh,
+      x0: 32,
+      y0: 32,
+      x1: 48,
+      y1: 48,
+      season: 'Summer',
+      batches: nearBatches,
+    });
+    const nearMaxCol = nearBatches.water.col.reduce((m, v) => Math.max(m, v), 0);
+    const farColMax = nearBatches.water.lodFar ? nearBatches.water.lodFar.col.reduce((m, v) => Math.max(m, v), 0) : nearMaxCol;
+    expect(Math.max(nearMaxCol, farColMax)).toBeGreaterThan(0.05);
+
+    const openBatches = mkBatches();
+    buildWaterChunk({
+      state,
+      tiles: state.tiles,
+      mesh,
+      x0: 96,
+      y0: 96,
+      x1: 112,
+      y1: 112,
+      season: 'Summer',
+      batches: openBatches,
+    });
+    const openMaxCol = openBatches.water.col.reduce((m, v) => Math.max(m, v), 0);
+    expect(openMaxCol).toBe(0);
   });
 });

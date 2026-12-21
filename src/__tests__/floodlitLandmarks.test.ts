@@ -235,11 +235,11 @@ for (const [variant, eras] of [[0, [1, 2, 3, 4, 5]], [1, [2, 3, 4, 5]]] as Array
     }
   }
 }
-for (const id of ['paris_renaissance_hall', 'vienna_gothic_rathaus', 'siena_curved_palazzo']) {
+for (const id of ['paris_renaissance_hall', 'vienna_gothic_rathaus', 'siena_curved_palazzo', 'crown_tower_city_hall']) {
   const d = REAL_WORLD_DESIGNS.find((x) => x.id === id)!;
-  const sizes: Array<[number, number]> = (d.minArea ?? 1) > 1 ? [[2, 2], [3, 3]] : [[1, 1], [2, 2]];
+  const sizes: Array<[number, number]> = (d.minArea ?? 1) > 1 ? [[2, 2], [3, 3]] : (d.maxArea ?? 9) < 2 ? [[1, 1]] : [[1, 1], [2, 2]];
   for (const [w, h] of sizes) {
-    const newFixtures = id === 'siena_curved_palazzo' && w < 2 ? 2 : 4;
+    const newFixtures = id === 'crown_tower_city_hall' ? 3 : id === 'siena_curved_palazzo' && w < 2 ? 2 : 4;
     targets.push({ label: `${id} ${w}x${h}`, st: 'town_hall', builder: d.build, w, h, era: Math.max(4, d.minEra), hadFixtures: false, newFixtures });
   }
 }

@@ -35,7 +35,7 @@ import type { BlockStyle } from '../kit.ts';
 import { COOL_LIT, dayGlassTint, emitCurtainRingStack, emitLoft, emitStrut, rectRing, regularRing } from '../world/shared.ts';
 import type { Pt2 } from '../world/shared.ts';
 import { perfOn } from '../../perf/perfFlags.ts';
-import { FLOOD_CROWN_E, floodWash, floodlights } from '../landmarks.ts';
+import { FLOOD_CROWN_E, FLOOD_WASH_E, floodWash, floodlights } from '../landmarks.ts';
 import type { RealWorldDesign } from './types.ts';
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1474,7 +1474,10 @@ function buildHotelDeVille(lot: Lot): void {
   const u0 = -hu + 0.05, u1 = hu - 0.05, v1 = hv - 0.2, v0 = v1 - Math.max(0.32, hv * 0.62);
   const fh = 0.1 * ys;
   const pw = Math.min(0.2, (u1 - u0) * 0.2);
-  const top = block(c, u0 + pw - 0.02, v0, u1 - pw + 0.02, v1, deck, 3, stone, trim, slate, { floorH: fh, wFrac: 0.42 });
+  let top = deck;
+  floodWash(lot, FLOOD_WASH_E, () => {
+    top = block(c, u0 + pw - 0.02, v0, u1 - pw + 0.02, v1, deck, 3, stone, trim, slate, { floorH: fh, wFrac: 0.42 });
+  });
   mansard(f, u0 + pw - 0.02, v0, u1 - pw + 0.02, v1, top, 0.07, wc(slate), c.lit, c.seed);
   for (const k of [-1, 1]) {
     const a = k < 0 ? u0 - 0.01 : u1 - pw + 0.01, b = k < 0 ? u0 + pw - 0.01 : u1 + 0.01;
@@ -1484,7 +1487,10 @@ function buildHotelDeVille(lot: Lot): void {
     cone(c, (a + b) / 2, pt + 0.18, v1 + 0.0, 0.036, 0.05, wc(slate), 6);
   }
   const cw = 0.2;
-  const ct = block(c, -cw, v0 + 0.03, cw, v1 + 0.03, deck, 4, stone, trim, slate, { floorH: fh * 0.92, wFrac: 0.42 });
+  let ct = deck;
+  floodWash(lot, FLOOD_WASH_E, () => {
+    ct = block(c, -cw, v0 + 0.03, cw, v1 + 0.03, deck, 4, stone, trim, slate, { floorH: fh * 0.92, wFrac: 0.42 });
+  });
   archFace(f, s, 0, v1 + 0.03, 0, 1, 0, 0.05, deck, deck + 0.16, wc(rgb('#473f3b')), 0, 0.017, 6);
   clockFace(f, 0, v1 + 0.03, 0, 1, deck + fh * 3.1, 0.032, c.lit > 0);
   const bw = 0.1;
@@ -1520,10 +1526,17 @@ function buildViennaRathaus(lot: Lot): void {
   const fh = 0.1 * ys;
   const t = 0.18;
   const rings: [number, number, number, number][] = [[u0, v1 - t, u1, v1], [u0, v0, u1, v0 + t], [u0, v0 + t, u0 + t, v1 - t], [u1 - t, v0 + t, u1, v1 - t]];
-  for (const [a, b, d, e] of rings) {
-    const top = block(c, a, b, d, e, deck, 3, stone, trim, slate, { floorH: fh, wFrac: 0.4, cornice: false });
+  rings.forEach(([a, b, d, e], idx) => {
+    let top = deck;
+    if (idx === 0) {
+      floodWash(lot, FLOOD_WASH_E, () => {
+        top = block(c, a, b, d, e, deck, 3, stone, trim, slate, { floorH: fh, wFrac: 0.4, cornice: false });
+      });
+    } else {
+      top = block(c, a, b, d, e, deck, 3, stone, trim, slate, { floorH: fh, wFrac: 0.4, cornice: false });
+    }
     pitchedRoof(f, a, b, d, e, top, 0.08 * ys, wc(slate), { kind: 'hip', overhang: 0.008, seed: c.seed });
-  }
+  });
   f.rbox(s, u0 + t + 0.004, v0 + t + 0.004, u1 - t - 0.004, v1 - t - 0.004, deck, 0.004, wc(rgb('#7ea15c')));
   // central tower and its four companions
   const ct = deck + fh * 3 + 0.025;
@@ -1539,7 +1552,7 @@ function buildViennaRathaus(lot: Lot): void {
   for (const k of [-1, 1]) {
     for (const [du, h] of [[0.2, 0.2], [0.34, 0.14]] as const) {
       const u = k * du * Math.min(1.4, hu / 0.5);
-      f.rbox(s, u - 0.035, v1 - 0.1, u + 0.035, v1 - 0.03, ct - 0.01, h * ys + 0.01, wc(stone), { top: wc(trim) });
+      floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, u - 0.035, v1 - 0.1, u + 0.035, v1 - 0.03, ct - 0.01, h * ys + 0.01, wc(stone), { top: wc(trim) }));
       cone(c, u, ct + h * ys, v1 - 0.065, 0.045, 0.12 * ys, wc(slate), 4);
     }
   }
@@ -1581,8 +1594,10 @@ function buildSiena(lot: Lot): void {
   }
   const ringPts: Pt2[] = [...front, [u1, vB], [u0, vB]];
   const gH = 0.12 * ys, uH = 0.2 * ys;
-  emitLoft(f, s, ringPts, ringPts, deck, deck + gH, wc(stone), wc(rgb('#cfc4ac')), 0, false);
-  emitLoft(f, s, ringPts, ringPts, deck + gH, deck + gH + uH, wc(brick), wc(rgb('#8a8070')), 0, true);
+  floodWash(lot, FLOOD_WASH_E, (bat) => {
+    emitLoft(f, bat, ringPts, ringPts, deck, deck + gH, wc(stone), wc(rgb('#cfc4ac')), 0, false);
+    emitLoft(f, bat, ringPts, ringPts, deck + gH, deck + gH + uH, wc(brick), wc(rgb('#8a8070')), 0, true);
+  });
   for (let i = 0; i < N; i++) {
     const a = front[i], b = front[i + 1];
     const la = a[0] + (b[0] - a[0]) * 0.25, lb = a[0] + (b[0] - a[0]) * 0.75;

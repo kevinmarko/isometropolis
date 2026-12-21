@@ -12,7 +12,8 @@
  * values (rain/snow/fog/cloud 0..1). Delete `window.__wx` to return to the simulation.
  */
 import * as THREE from 'three';
-import type { Season, WeatherCell } from '../../types.ts';
+import type { Season, Tile, WeatherCell } from '../../types.ts';
+import { isWaterTile } from '../coords3d.ts';
 import { setMaterialsWeather } from '../materials3d.ts';
 
 export interface WeatherDebugOverride {
@@ -23,6 +24,7 @@ export interface WeatherDebugOverride {
   wet?: number;
   winter?: number;
   cloud?: number;
+  lightning?: number;
 }
 
 export const RAIN_STREAKS = 4200;
@@ -120,6 +122,139 @@ export function dawnFactor(dayTime: number): number {
   const m = ((dayTime % 1) + 1) % 1;
   if (m <= 0.07 || m >= 0.36) return 0;
   return smooth(0.07, 0.17, m) * (1 - smooth(0.24, 0.36, m));
+}
+
+/**
+ * Storm-only intensity (0..1) at a world point from the sim's weather cells (`c.type === 'storm'`).
+ * Rain cells without thunder return 0.
+ */
+export function stormIntensityAt(cells: readonly WeatherCell[] | undefined, x: number, z: number, reach: number): number {
+  if (!cells) return 0;
+  let best = 0;
+  for (const c of cells) {
+    if (c.type !== 'storm') continue;
+    const fadeOut = clamp01(c.duration / 3);
+    const fadeIn = clamp01((c.maxDuration - c.duration) / 2);
+    const d = Math.hypot(c.x - x, c.y - z);
+    const cover = 1 - smooth(c.radius * 0.6, c.radius + reach, d);
+    const k = cover * fadeIn * fadeOut;
+    if (k > best) best = k;
+  }
+  return best;
+}
+
+/**
+ * Deterministic double-pulse lightning flash envelope (0..1) driven by `timeSec` and `stormIntensity`.
+ * Returns 0 when `stormIntensity < 0.15`. Produces occasional primary + afterflash bolts without per-frame RNG state.
+ */
+export function lightningFlashEnvelope(timeSec: number, stormIntensity: number): number {
+  if (!Number.isFinite(timeSec) || !Number.isFinite(stormIntensity) || stormIntensity < 0.15) return 0;
+  const s = clamp01(stormIntensity);
+  const period = 9.0 - 3.5 * s;
+  const slot = Math.floor(timeSec / period);
+  const u = timeSec - slot * period;
+  const hRaw = Math.sin(slot * 127.1 + 311.7) * 43758.5453;
+  const h = hRaw - Math.floor(hRaw);
+  if (h > 0.35 + 0.65 * s) return 0;
+  const t0 = 0.8 + h * (period - 1.6);
+  const dt = u - t0;
+  if (dt < 0 || dt > 0.32) return 0;
+  const primary = dt <= 0.16 ? Math.exp(-dt * 24) * smooth(0, 0.015, dt) : 0;
+  const secondary = dt >= 0.18 && dt <= 0.3 ? 0.68 * Math.exp(-(dt - 0.18) * 30) * smooth(0.18, 0.195, dt) : 0;
+  return clamp01(Math.max(primary, secondary) * (0.55 + 0.45 * s));
+}
+
+/**
+ * Deterministic topology hash over water and canal tiles so ordinary inland edits do not
+ * force a rebuild of the GPU coastal mist proximity texture.
+ */
+export function hashWaterAndCanals(tiles: Tile[][]): number {
+  const h = tiles.length;
+  const w = tiles[0]?.length ?? 0;
+  let hash = 0x811c9dc5;
+  hash = Math.imul(hash ^ h, 0x01000193);
+  hash = Math.imul(hash ^ w, 0x01000193);
+  for (let y = 0; y < h; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    let word = 0;
+    let bit = 0;
+    for (let x = 0; x < w; x++) {
+      const t = row[x];
+      if (t && (isWaterTile(t) || t.structure === 'canal' || t.structure === 'canal_footbridge')) {
+        word |= 1 << bit;
+      }
+      if (++bit === 31) {
+        hash = Math.imul(hash ^ word, 0x01000193);
+        word = 0;
+        bit = 0;
+      }
+    }
+    if (bit > 0) hash = Math.imul(hash ^ word, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Builds an 8-bit proximity field (`0..255`) marking water tiles and canals (`255`) with a soft 2-pass blur
+ * tapering to `0` ~6–8 tiles inland, so dawn coastal/river mist hugs harbors, bays, and waterways.
+ */
+export function buildWaterProximityField(tiles: Tile[][]): { data: Uint8Array<ArrayBuffer>; width: number; height: number } {
+  const height = tiles.length;
+  const width = tiles[0]?.length ?? 0;
+  if (width <= 0 || height <= 0) return { data: new Uint8Array(new ArrayBuffer(1)), width: 1, height: 1 };
+  const n = width * height;
+  const raw = new Float32Array(n);
+  const tmp = new Float32Array(n);
+  const blurred = new Float32Array(n);
+  for (let y = 0; y < height; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    for (let x = 0; x < width; x++) {
+      const t = row[x];
+      if (t && (isWaterTile(t) || t.structure === 'canal' || t.structure === 'canal_footbridge')) {
+        raw[y * width + x] = 1;
+      }
+    }
+  }
+  const R = 3;
+  const blurPass = (src: Float32Array, dst: Float32Array): void => {
+    for (let y = 0; y < height; y++) {
+      const rowOff = y * width;
+      for (let x = 0; x < width; x++) {
+        let sum = 0;
+        let cnt = 0;
+        const x0 = Math.max(0, x - R);
+        const x1 = Math.min(width - 1, x + R);
+        for (let ix = x0; ix <= x1; ix++) {
+          sum += src[rowOff + ix];
+          cnt++;
+        }
+        tmp[rowOff + x] = sum / cnt;
+      }
+    }
+    for (let y = 0; y < height; y++) {
+      const y0 = Math.max(0, y - R);
+      const y1 = Math.min(height - 1, y + R);
+      for (let x = 0; x < width; x++) {
+        let sum = 0;
+        let cnt = 0;
+        for (let iy = y0; iy <= y1; iy++) {
+          sum += tmp[iy * width + x];
+          cnt++;
+        }
+        dst[y * width + x] = sum / cnt;
+      }
+    }
+  };
+  blurPass(raw, blurred);
+  blurPass(blurred, tmp);
+  const data = new Uint8Array(new ArrayBuffer(n));
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(raw[i], Math.min(1, tmp[i] * 1.45));
+    data[i] = Math.round(clamp01(v) * 255);
+  }
+  return { data, width, height };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -224,6 +359,9 @@ uniform vec3 uColor;
 uniform vec3 uCenter;
 uniform float uRadius;
 uniform float uSeed;
+uniform sampler2D uWaterMask;
+uniform vec2 uMapSize;
+uniform float uMistCoast;
 varying vec3 vP;
 float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
@@ -233,7 +371,9 @@ void main() {
   float n = n2(q) * 0.55 + n2(q * 2.7 + 4.1) * 0.3 + n2(q * 6.1 - 2.3) * 0.15;
   float bank = smoothstep(0.42, 0.72, n);
   float edge = 1.0 - smoothstep(uRadius * 0.55, uRadius, length(vP.xz - uCenter.xz));
-  float a = bank * edge * uAmount * 0.55;
+  float waterM = texture2D(uWaterMask, clamp(vP.xz / max(uMapSize, vec2(1.0)), 0.0, 1.0)).r;
+  float coastEnv = mix(1.0, 0.14 + 0.86 * smoothstep(0.05, 0.65, waterM), uMistCoast);
+  float a = bank * edge * coastEnv * uAmount * 0.55;
   if (a < 0.003) discard;
   gl_FragColor = vec4(uColor, a);
 }`;
@@ -285,6 +425,12 @@ export interface WeatherFrame {
   /** Whether this winter is snowy (WorldState.getSnowyWinter). Omit for snowy. Ignored when `__wx.season` forces a season. */
   snowyWinter?: boolean;
   weather: readonly WeatherCell[] | undefined;
+  /** World tile grid for coastal/river mist masking (optional). */
+  tiles?: Tile[][];
+  /** Dirty version paired with `tiles` so the water-proximity mask only rebuilds on map edits. */
+  mapVersion?: number;
+  /** Suppress spontaneous lightning flashes during deterministic screenshot captures. */
+  shotMode?: boolean;
 }
 
 export interface GradeSeasonUniforms {
@@ -311,6 +457,13 @@ export class Weather3D {
   public fog = 0;
   public overcast = 0;
   public cloud = 0;
+  public lightning = 0;
+  private readonly fallbackWaterMask: THREE.DataTexture;
+  private waterMaskTex: THREE.DataTexture | null = null;
+  private waterMaskTiles: Tile[][] | null = null;
+  private waterMaskVersion = -1;
+  private waterMaskHash = -1;
+  private waterMaskSize = new THREE.Vector2(128, 128);
 
   constructor(scene: THREE.Scene) {
     const slab = (): Record<string, THREE.IUniform> => ({
@@ -358,6 +511,11 @@ export class Weather3D {
     this.snowPoints.renderOrder = 20;
     this.snowPoints.name = 'wx-snow';
 
+    this.fallbackWaterMask = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+    this.fallbackWaterMask.magFilter = THREE.LinearFilter;
+    this.fallbackWaterMask.minFilter = THREE.LinearFilter;
+    this.fallbackWaterMask.needsUpdate = true;
+
     const plane = new THREE.PlaneGeometry(1, 1);
     plane.rotateX(-Math.PI / 2);
     [0.1, 0.34].forEach((y, i) => {
@@ -371,6 +529,9 @@ export class Weather3D {
           uCenter: { value: new THREE.Vector3() },
           uRadius: { value: 60 },
           uSeed: { value: i * 0.37 },
+          uWaterMask: { value: this.fallbackWaterMask },
+          uMapSize: { value: this.waterMaskSize },
+          uMistCoast: { value: 0 },
         },
         transparent: true,
         depthWrite: false,
@@ -404,6 +565,13 @@ export class Weather3D {
     const look = seasonLookAt(season, dbg?.season ? undefined : f.yearFrac, snowy);
     const reach = 0.55 * Math.max(f.halfW, f.halfH) + 4;
     const cellP = precipitationAt(f.weather, f.target.x, f.target.z, reach);
+    const stormP = stormIntensityAt(f.weather, f.target.x, f.target.z, reach);
+    this.lightning =
+      dbg?.lightning !== undefined
+        ? clamp01(dbg.lightning)
+        : f.shotMode
+          ? 0
+          : lightningFlashEnvelope(f.timeSec, stormP);
     const isWinter = season === 'Winter';
     const targets = precipitationTargets(season, snowy, cellP);
     let rainT = targets.rain;
@@ -461,7 +629,11 @@ export class Weather3D {
         u.uAmount.value = clamp01(amount);
         u.uAlpha.value = baseA * (0.35 + 0.65 * day);
       };
-      if (showRain) syncParticleMat(this.rainMat, this.rain, 0.28);
+      if (showRain) {
+        syncParticleMat(this.rainMat, this.rain, 0.28);
+        (this.rainMat.uniforms.uColor.value as THREE.Color).set('#c7d9ec').lerp(_rainFlashCol, this.lightning * 0.75);
+        this.rainMat.uniforms.uAlpha.value *= 1 + this.lightning * 0.85;
+      }
       if (showSnow) syncParticleMat(this.snowMat, this.snow, 0.76);
       this.rainMat.uniforms.uWind.value.set(1.2 + this.rain * 1.5, 0.4);
       // Flake size in device pixels, a touch larger when zoomed in.
@@ -470,6 +642,26 @@ export class Weather3D {
 
     // --- fog
     const fogOn = this.fog > 0.01;
+    if (fogOn && f.tiles && (f.tiles !== this.waterMaskTiles || (f.mapVersion ?? -1) !== this.waterMaskVersion)) {
+      this.waterMaskTiles = f.tiles;
+      this.waterMaskVersion = f.mapVersion ?? -1;
+      const wh = hashWaterAndCanals(f.tiles);
+      if (!this.waterMaskTex || wh !== this.waterMaskHash) {
+        this.waterMaskHash = wh;
+        const field = buildWaterProximityField(f.tiles);
+        this.waterMaskSize.set(field.width, field.height);
+        this.waterMaskTex?.dispose();
+        const tex = new THREE.DataTexture(field.data, field.width, field.height, THREE.RedFormat, THREE.UnsignedByteType);
+        tex.magFilter = THREE.LinearFilter;
+        tex.minFilter = THREE.LinearFilter;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.needsUpdate = true;
+        this.waterMaskTex = tex;
+      }
+    }
+    const maskTex = this.waterMaskTex ?? this.fallbackWaterMask;
+    const mistCoast = f.tiles ? clamp01(1 - stormP * 0.6) : 0;
     for (let i = 0; i < this.fogLayers.length; i++) {
       const m = this.fogLayers[i];
       m.visible = fogOn;
@@ -482,13 +674,16 @@ export class Weather3D {
       u.uTime.value = f.timeSec;
       u.uAmount.value = this.fog * (i === 0 ? 1 : 0.7);
       u.uRadius.value = radius;
+      u.uWaterMask.value = maskTex;
+      u.uMistCoast.value = mistCoast;
       (u.uCenter.value as THREE.Vector3).copy(f.target);
-      // Dawn: peach-warm banks; rain mist: cool grey; night: dark.
+      // Dawn: peach-warm banks; rain mist: cool grey; night: dark; storm lightning briefly illuminates mist.
       const warm = dawnFactor(f.dayTime);
       (u.uColor.value as THREE.Color)
         .set('#cfd9e4')
         .lerp(_peach, warm)
-        .multiplyScalar(0.25 + 0.75 * day);
+        .multiplyScalar(0.25 + 0.75 * day)
+        .lerp(_lightningTint, this.lightning * 0.55);
     }
     return this.overcast;
   }
@@ -500,7 +695,11 @@ export class Weather3D {
     this.snowMat.dispose();
     this.fogLayers[0]?.geometry.dispose();
     for (const m of this.fogMats) m.dispose();
+    this.waterMaskTex?.dispose();
+    this.fallbackWaterMask.dispose();
   }
 }
 
 const _peach = new THREE.Color('#f6d3c0');
+const _lightningTint = new THREE.Color('#d8e8ff');
+const _rainFlashCol = new THREE.Color('#eef6ff');

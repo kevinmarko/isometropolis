@@ -46,6 +46,8 @@ import {
   shade,
   weatherCol,
 } from '../kit.ts';
+import { perfOn } from '../../perf/perfFlags.ts';
+import { FLOOD_CROWN_E, FLOOD_WASH_E, floodWash, floodlights } from '../landmarks.ts';
 import { floodlight } from './offices.ts';
 import type { RealWorldDesign } from './types.ts';
 
@@ -1074,6 +1076,7 @@ function buildCrownTowerHall(lot: Lot): void {
   const c = ctx(lot, 151);
   const { f, s, m, hu, hv, wc } = c;
   const deck = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, { col: wc(rgb('#b6ac9a')), curb: wc(P.limestone[3]) });
+  if (c.lit > 0 && perfOn('floodWash')) floodlights(lot, f, hu, hv - 0.032, deck, 3);
   const brick = wc(rgb('#96402f'));
   const brickHi = wc(rgb('#a44a35'));
   const stone = wc(rgb('#ded0b0'));
@@ -1087,7 +1090,7 @@ function buildCrownTowerHall(lot: Lot): void {
   const H = 0.27 * ys;
 
   const range = (a0: number, b0: number, a1: number, b1: number, h: number, alongU: boolean, key: number, sides: number[]): void => {
-    f.rbox(s, a0, b0, a1, b1, deck, h, brick, { top: copperDk });
+    floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, a0, b0, a1, b1, deck, h, brick, { top: copperDk }));
     windowRow(c, a0, b0, a1, b1, deck + h * 0.36, deck + h * 0.58, { key, pitch: 0.075, wFrac: 0.42, frame: stone, sides });
     windowRow(c, a0, b0, a1, b1, deck + h * 0.68, deck + h * 0.88, { key: key + 100, pitch: 0.075, wFrac: 0.42, arched: true, sides });
     windowRow(c, a0, b0, a1, b1, deck + 0.012, deck + h * 0.24, { key: key + 200, pitch: 0.095, wFrac: 0.62, arched: true, sides, day: rgb('#3a2a28') });
@@ -1101,7 +1104,7 @@ function buildCrownTowerHall(lot: Lot): void {
   // arcade along the water front, closing the courtyard
   const av = v1 - d * 0.12;
   const ax0 = u0 + w * 0.26 + 0.012, ax1 = u1 - w * 0.3;
-  f.rbox(s, ax0, av, ax1, v1 - 0.01, deck, H * 0.48, brickHi, { top: copperDk });
+  floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, ax0, av, ax1, v1 - 0.01, deck, H * 0.48, brickHi, { top: copperDk }));
   const arches = Math.max(3, Math.min(10, Math.round((ax1 - ax0) / 0.07)));
   for (let i = 0; i < arches; i++) {
     const t = -(ax1 - ax0) / 2 + ((i + 0.5) / arches) * (ax1 - ax0);
@@ -1123,7 +1126,7 @@ function buildCrownTowerHall(lot: Lot): void {
   for (let q = 0; q < 4; q++) {
     const quad: [V3, V3, V3, V3] = [lo[q], lo[(q + 1) % 4], hi[(q + 1) % 4], hi[q]];
     const col = q % 2 ? brick : brickHi;
-    floodlight(f, c.lit > 0, 0.06, (bat) => quadN(c, bat, ...quad, norms[q], col));
+    floodWash(lot, FLOOD_WASH_E, (bat) => quadN(c, bat, ...quad, norms[q], col));
     const n = unitNormal(quad[0], quad[1], quad[2], norms[q]);
     const at = (a: number, b: number): V3 => lerp3(lerp3(quad[0], quad[1], a), lerp3(quad[3], quad[2], a), b);
     // slit windows climbing the shaft and the tall belfry openings
@@ -1134,7 +1137,7 @@ function buildCrownTowerHall(lot: Lot): void {
     });
   }
   const balcony = deck + TH;
-  floodlight(f, c.lit > 0, 0.095, (bat) => f.rbox(bat, tu - taper - 0.012, tv - taper - 0.012, tu + taper + 0.012, tv + taper + 0.012, balcony, 0.022, stone));
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, tu - taper - 0.012, tv - taper - 0.012, tu + taper + 0.012, tv + taper + 0.012, balcony, 0.022, stone));
   detail(f, () => parapet(f, tu - taper - 0.01, tv - taper - 0.01, tu + taper + 0.01, tv + taper + 0.01, balcony + 0.022, 0.02, 0.006, stone));
   // open copper lantern, cap and the three gilded crowns
   const ly = balcony + 0.022;
@@ -1144,20 +1147,20 @@ function buildCrownTowerHall(lot: Lot): void {
     pane(c, fc.cu, fc.cv, fc.nu, fc.nv, -fc.w * 0.2, fc.w * 0.2, ly + 0.012, ly + 0.056 * ys, 300 + i, 0.004, rgb('#33231f'));
   }
   const cy = ly + 0.075 * ys;
-  floodlight(f, c.lit > 0, 0.08, (bat) => {
+  floodWash(lot, FLOOD_CROWN_E, (bat) => {
     f.cyl(bat, tu, cy, tv, taper * 0.86, 0.016, copperDk, 8);
     f.dome(bat, tu, cy + 0.016, tv, taper * 0.68, copper, 8, 4, 1);
   });
   const sy = cy + 0.016 + taper * 0.66;
   f.cyl(m, tu, sy - 0.006, tv, 0.016, 0.11 * ys, copperDk, 6, 0.004);
   const crownY = sy + 0.11 * ys;
-  floodlight(f, c.lit > 0, 0.115, (bat) => {
+  floodWash(lot, FLOOD_CROWN_E, (bat) => {
     f.box(bat, tu, crownY - 0.006, tv, 0.062, 0.007, 0.007, gold);
     f.box(bat, tu, crownY + 0.0015, tv, 0.006, 0.026, 0.006, gold);
   }, m);
   for (const [du, dy] of [[-0.028, 0.001], [0.028, 0.001], [0, 0.028]]) {
-    floodlight(f, c.lit > 0, 0.115, (bat) => f.cyl(bat, tu + du, crownY + dy, tv, 0.012, 0.014, gold, 6, 0.017), m);
-    detail(f, () => floodlight(f, c.lit > 0, 0.115, (bat) => {
+    floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, tu + du, crownY + dy, tv, 0.012, 0.014, gold, 6, 0.017), m);
+    detail(f, () => floodWash(lot, FLOOD_CROWN_E, (bat) => {
       for (let i = 0; i < 4; i++) f.box(bat, tu + du + Math.cos((i * Math.PI) / 2) * 0.013, crownY + dy + 0.014, tv + Math.sin((i * Math.PI) / 2) * 0.013, 0.005, 0.009, 0.005, gold);
     }, m));
   }

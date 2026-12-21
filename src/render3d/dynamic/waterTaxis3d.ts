@@ -230,6 +230,7 @@ export class WaterTaxis3D {
       this._scale.set(sc, sc, sc);
       this._mat.compose(this._pos, this._quat, this._scale);
       pool.mesh.setMatrixAt(pool.count++, this._mat);
+      emitter.emitContactShadow?.(u.x, waterY + 0.006, u.y, tr.hx, 0, tr.hz, isGondola ? 0.16 : 0.24, isGondola ? 0.36 : 0.48, 0.32);
 
       if (tr.speed > 0.1 && curTile && isWaterTaxiNavigable(curTile)) {
         emitter.emitWake(u.x + tr.hx * 0.14, u.y + tr.hz * 0.14, tr.hx, tr.hz, 0.36, 0.18, 0.42);
