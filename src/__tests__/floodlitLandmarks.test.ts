@@ -8,10 +8,16 @@
  * Rules held here: nothing is lost or duplicated (same triangles, same colours, just moved from the solid batch to the
  * emissive one), no tag lands in the window bands or the neon band on its own, and unpowered, abandoned and damaged
  * lots stay at exactly zero emissive. `__perfAB.floodWash = false` is the old look (neon-tagged fixtures, no wash).
+ *
+ * Bronze and gold hero pieces (the Solar Colossus statue, Poseidon's trident) live in the metal batch. They are not
+ * moved: the same vertices stay in the metal batch (same material by day) and are tagged in place with the same
+ * steady wash, which the metal material now shades like the emissive one (`materials3d.ts` `patchMetal`). The
+ * "metal batch" tests below hold that: identical positions, normals, colours and triangle counts, tags only in the wash
+ * band, and exactly zero (and no `aEmis` upload) on every dark lot.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { Frame, Lot, hash01, localSides } from '../render3d/buildings/kit.ts';
+import { Frame, Lot, detail, farOnly, hash01, localSides } from '../render3d/buildings/kit.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { CIVIC_BUILDERS } from '../render3d/buildings/civic.ts';
 import { setCivicVariantOverride } from '../render3d/buildings/civicKit.ts';
@@ -22,6 +28,7 @@ import {
   FLOOD_LAMP_E,
   FLOOD_SPILL_E,
   FLOOD_WASH_E,
+  floodWash,
 } from '../render3d/buildings/landmarks.ts';
 import type { PerfAB } from '../render3d/perf/perfFlags.ts';
 import { isSmokeEmis } from '../render3d/smoke.ts';
@@ -118,6 +125,13 @@ function tags(b: Built): number[] {
 }
 
 const inWash = (e: number): boolean => e >= 0.02 && e < 0.12;
+
+/** The metal batch and its near / far LOD children. */
+const metalParts = (b: Built): GeoBatch[] => [b.m, b.m.lodNear, b.m.lodFar].filter((x): x is GeoBatch => x !== null);
+const metalTags = (b: Built): number[] => metalParts(b).flatMap((x) => [...x.emis]);
+const metalWash = (b: Built): number => metalTags(b).filter(inWash).length;
+/** The targets that draw hero pieces into the metal batch (bronze statue, gold trident). */
+const METAL_HERO = new Set<StructureType>(['solar_colossus', 'poseidon_harbor']);
 
 const FIXTURE_COLOURS = [rgb('#fff1c9'), rgb('#ffe9b0')];
 /** Vertices of the floodlight lens / spill strip (their colours are unique to `floodlights()`) carrying the old tag 1.0. */
@@ -392,6 +406,107 @@ describe('floodlit town hall and wonders: night glow', () => {
   }, 60_000);
 });
 
+describe('floodlit town hall and wonders: metal-batch hero pieces (bronze statue, gold trident)', () => {
+  const heroes = targets.filter((t) => METAL_HERO.has(t.st));
+
+  it('covers the Solar Colossus and Poseidon\'s harbour', () => {
+    expect(heroes.map((t) => t.st).sort()).toEqual(['poseidon_harbor', 'solar_colossus']);
+  });
+
+  it('a powered lot tags its bronze and gold pieces with the steady wash in place, in the metal batch', () => {
+    const failures: string[] = [];
+    for (const t of heroes) {
+      for (const lod of [false, true]) {
+        setFlood(true);
+        const on = make(t, { lod });
+        const wash = metalWash(on);
+        if (wash < 24) failures.push(`${t.label} lod=${lod}: only ${wash} washed metal vertices`);
+        // nothing in the metal batch may sit outside the wash band, and the wash is one of the two documented values
+        const bad = [...new Set(metalTags(on).filter((e) => e !== 0 && !inWash(e)))];
+        if (bad.length) failures.push(`${t.label} lod=${lod}: metal tags outside the wash band: ${bad.join(', ')}`);
+        for (const e of new Set(metalTags(on).filter(inWash))) {
+          if (Math.abs(e - FLOOD_CROWN_E) > 1e-12 && Math.abs(e - FLOOD_WASH_E) > 1e-12) failures.push(`${t.label} lod=${lod}: metal wash value ${e}`);
+        }
+        // a part with any tag must make the mesh builder upload aEmis; a part without one must not (no wasted attribute)
+        for (const x of metalParts(on)) {
+          const tagged = [...x.emis].some((e) => e > 0);
+          if (tagged !== x.useEmis) failures.push(`${t.label} lod=${lod}: useEmis ${x.useEmis} but tagged ${tagged}`);
+        }
+        // the bronze and gold are still in the metal batch, not moved
+        if (on.m.vertexCount === 0) failures.push(`${t.label} lod=${lod}: metal batch is empty`);
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 60_000);
+
+  it('the old look (floodWash off) has no tag and no aEmis upload in the metal batch', () => {
+    for (const t of heroes) {
+      setFlood(false);
+      const off = make(t, { lod: true });
+      expect(metalTags(off).every((e) => e === 0), `${t.label} metal tags`).toBe(true);
+      for (const x of metalParts(off)) expect(x.useEmis, `${t.label} useEmis`).toBe(false);
+    }
+  });
+
+  it('by day nothing changes: every metal vertex keeps its position, normal and colour, and the triangle counts are equal', () => {
+    const failures: string[] = [];
+    for (const t of heroes) {
+      for (const lod of [false, true]) {
+        setFlood(false);
+        const off = make(t, { lod });
+        setFlood(true);
+        const on = make(t, { lod });
+        const a = metalParts(off), b = metalParts(on);
+        if (a.length !== b.length) failures.push(`${t.label} lod=${lod}: metal parts ${a.length} -> ${b.length}`);
+        a.forEach((x, i) => {
+          const y = b[i];
+          if (!y) return;
+          if (x.vertexCount !== y.vertexCount) failures.push(`${t.label} lod=${lod} part ${i}: metal vertices ${x.vertexCount} -> ${y.vertexCount}`);
+          // same bytes, in the same order: only the emissive tag may differ
+          for (const k of ['pos', 'nor', 'col'] as const) {
+            if (JSON.stringify([...x[k]]) !== JSON.stringify([...y[k]])) failures.push(`${t.label} lod=${lod} part ${i}: metal ${k} changed`);
+          }
+        });
+        // the pieces never move between batches, so the glass batch and the metal triangle count are untouched too
+        if (tris(a) !== tris(b)) failures.push(`${t.label} lod=${lod}: metal triangles ${tris(a)} -> ${tris(b)}`);
+        const glass = (x: Built): string => JSON.stringify([x.g, x.g.lodNear, x.g.lodFar].map((y) => (y ? [y.vertexCount, [...y.pos], [...y.col], [...y.emis]] : null)));
+        if (glass(off) !== glass(on)) failures.push(`${t.label} lod=${lod}: glass changed`);
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 60_000);
+
+  it('washes what a draw writes into the metal batch\'s core, near-only and far-only scopes alike', () => {
+    const col = rgb('#b08040');
+    const build = (o: Opts): Built =>
+      buildLot('wonder', (lot) => {
+        const { f } = lot;
+        floodWash(lot, FLOOD_CROWN_E, (bat) => {
+          f.box(bat, 0, 0, 0, 0.2, 0.2, 0.2, col);
+          detail(f, () => f.box(bat, 0.3, 0, 0, 0.1, 0.1, 0.1, col));
+          farOnly(f, () => f.box(bat, -0.3, 0, 0, 0.1, 0.1, 0.1, col));
+        }, f.b.m);
+      }, 1, 1, { lod: true, ...o });
+    setFlood(true);
+    const on = build({});
+    for (const [name, part] of [['core', on.m], ['near', on.m.lodNear!], ['far', on.m.lodFar!]] as Array<[string, GeoBatch]>) {
+      expect(part.vertexCount, `${name} has its box`).toBeGreaterThan(0);
+      expect([...part.emis].every((e) => e === FLOOD_CROWN_E), `${name} fully washed`).toBe(true);
+      expect(part.useEmis, `${name} useEmis`).toBe(true);
+    }
+    // nothing leaked into the emissive batch: the pieces stayed in metal
+    expect(tris([on.e, on.e.lodNear!, on.e.lodFar!]), 'emissive batch untouched').toBe(0);
+    // the same lot dark, or with the switch off, is plain metal
+    for (const [label, o, flood] of [['unpowered', { lit: 0 }, true], ['abandoned', { abandoned: true }, true], ['damaged', { damaged: true }, true], ['scorched', { scorched: true }, true], ['switch off', {}, false]] as Array<[string, Opts, boolean]>) {
+      setFlood(flood);
+      const dark = build(o);
+      expect(metalTags(dark).every((e) => e === 0), `${label} metal tags`).toBe(true);
+      for (const x of metalParts(dark)) expect(x.useEmis, `${label} useEmis`).toBe(false);
+      expect(tris(metalParts(dark)), `${label} metal triangles`).toBe(tris(metalParts(on)));
+    }
+  });
+});
+
 describe('floodlit town hall and wonders: dark lots stay dark', () => {
   const states: Array<[string, Opts]> = [
     ['unpowered', { lit: 0 }],
@@ -411,6 +526,22 @@ describe('floodlit town hall and wonders: dark lots stay dark', () => {
         const worst = Math.max(0, ...tags(b));
         if (worst !== 0) failures.push(`${t.label} ${name}: max emissive ${worst}`);
         if (washVerts(b) !== 0) failures.push(`${t.label} ${name}: wash vertices`);
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 120_000);
+
+  it('the metal batch of a dark statue or trident has zero tags and no aEmis upload, in every dark state', () => {
+    const failures: string[] = [];
+    for (const t of targets.filter((x) => METAL_HERO.has(x.st))) {
+      for (const [name, o] of states) {
+        for (const lod of [false, true]) {
+          setFlood(true);
+          const b = make(t, { ...o, lod });
+          if (b.m.vertexCount === 0) failures.push(`${t.label} ${name}: no metal drawn, nothing to check`);
+          if (metalTags(b).some((e) => e !== 0)) failures.push(`${t.label} ${name} lod=${lod}: metal tag above zero`);
+          for (const x of metalParts(b)) if (x.useEmis) failures.push(`${t.label} ${name} lod=${lod}: metal batch would upload aEmis`);
+        }
       }
     }
     expect(failures).toEqual([]);
@@ -494,6 +625,13 @@ describe('floodlit town hall and wonders: real chunk build', () => {
         const all = [b.solid, b.emissive, b.glass, b.metal];
         const wash = b.emissive.emis.filter((e) => inWash(e)).length;
         if (powered && wash < 24) failures.push(`${label}: only ${wash} wash vertices`);
+        if (METAL_HERO.has(st)) {
+          // the bronze statue and gold trident stay in the metal batch and are tagged there
+          const washedMetal = [...b.metal.emis].filter((e) => inWash(e)).length;
+          if (powered && washedMetal < 24) failures.push(`${label}: only ${washedMetal} washed metal vertices`);
+          if (powered && !b.metal.useEmis) failures.push(`${label}: washed metal batch would not upload aEmis`);
+          if (!powered && (b.metal.useEmis || [...b.metal.emis].some((e) => e !== 0))) failures.push(`${label}: dark metal batch carries a tag`);
+        }
         if (!powered) {
           const worst = Math.max(0, ...all.flatMap((x) => [...x.emis].filter((e) => !isSmokeEmis(e))));
           if (worst !== 0) failures.push(`${label}: dark lot emits ${worst}`);
