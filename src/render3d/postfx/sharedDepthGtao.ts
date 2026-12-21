@@ -105,9 +105,11 @@ export function gtaoParams(crisp: boolean, full: boolean) {
     };
   }
   if (crisp) {
-    // half resolution (composer dpr above 1.25): each pixel is two, so a smaller radius and the stricter edge terms
+    // half resolution (composer dpr above 1.25): each pixel is two, so a smaller radius and the stricter edge terms.
+    // Same 8 samples as full resolution: `samples` is a shader define, so a value that flipped at the 1.25 / 1.5
+    // boundary would recompile the GTAO shader exactly when the resolution governor steps (a visible hitch).
     return {
-      ao: { radius: 0.9, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 12 },
+      ao: { radius: 0.9, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 8 },
       pd: { lumaPhi: 6, depthPhi: 1.5, normalPhi: 4, radius: 3, rings: 2, samples: 6 },
     };
   }

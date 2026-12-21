@@ -3010,15 +3010,12 @@ void main() {
     if (this.getTierComposerDpr() !== this.appliedRes) this.resize(this.vw, this.vh, this.dpr);
   }
 
-  /** GTAO and bloom sizes: GTAO at half the composer's pixels (adaptiveRes; half the CSS viewport when off), bloom
-   *  at half the CSS viewport always, so the glow keeps its on-screen size at every resolution step. */
-  private postfxSizes(): { aoW: number; aoH: number; bloomW: number; bloomH: number } {
-    const bloomW = Math.max(1, Math.floor(this.vw * 0.5));
-    const bloomH = Math.max(1, Math.floor(this.vh * 0.5));
-    if (!perfOn('adaptiveRes')) return { aoW: bloomW, aoH: bloomH, bloomW, bloomH };
-    const r = this.getTierComposerDpr() * 0.5;
-    return { aoW: Math.max(1, Math.floor(this.vw * r)), aoH: Math.max(1, Math.floor(this.vh * r)), bloomW, bloomH };
+  /** Bloom size: half the CSS viewport at every resolution step, so the glow keeps its on-screen size. GTAO is
+   *  sized by `sizeGtao()` (postfx/sharedDepthGtao.ts `gtaoSizeFor`). */
+  private postfxSizes(): { bloomW: number; bloomH: number } {
+    return { bloomW: Math.max(1, Math.floor(this.vw * 0.5)), bloomH: Math.max(1, Math.floor(this.vh * 0.5)) };
   }
+
 
   /** Shadow softness/bias per tier: 4096 PCF r2 on high, 2048 r1.5 on medium (low has no shadows). */
   private applyShadowTierParams(): void {

@@ -41,7 +41,8 @@ describe('gtaoParams', () => {
       expect(on.pd.radius).toBeLessThan(off.pd.radius);
     }
     expect(gtaoParams(true, true).ao.samples).toBeLessThan(off.ao.samples);
-    expect(gtaoParams(true, false).ao.samples).toBe(off.ao.samples);
+    // full and half resolution share one sample count, so a governor step never recompiles the shader
+    expect(gtaoParams(true, false).ao.samples).toBe(gtaoParams(true, true).ao.samples);
   });
   it('applies to a real pass and can be switched back', () => {
     const gtao = new SharedDepthGTAOPass(new THREE.Scene(), new THREE.PerspectiveCamera(), 64, 64);
