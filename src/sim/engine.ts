@@ -576,6 +576,13 @@ const PACKED_RESOURCES: readonly ResourceNode[] = [
   'coal',
 ];
 
+/** Bytes per tile in the compact save (`packedTiles`). */
+export const PACKED_TILE_BYTES = 11;
+/** Byte of a packed tile that holds the look variant (low nibble) and the deposit slot of `PACKED_RESOURCES` (high nibble). */
+export const PACKED_RESOURCE_BYTE = 4;
+/** Shift that brings the deposit slot down from the high nibble of `PACKED_RESOURCE_BYTE`. */
+export const PACKED_RESOURCE_SHIFT = 4;
+
 const PACKED_ZONES: readonly ZoneCategory[] = [
   'none',
   'residential',
@@ -12437,7 +12444,7 @@ export class WorldState implements WorldContext {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const mapSize = this.tiles.length;
     const totalTiles = mapSize * mapSize;
-    const bytes = new Uint8Array(totalTiles * 11);
+    const bytes = new Uint8Array(totalTiles * PACKED_TILE_BYTES);
     const tileExtras: Array<[number, Record<string, unknown>]> = [];
 
     for (let y = 0; y < mapSize; y++) {
@@ -12445,7 +12452,7 @@ export class WorldState implements WorldContext {
       for (let x = 0; x < mapSize; x++) {
         const t = row[x];
         const tileIdx = y * mapSize + x;
-        const base = tileIdx * 11;
+        const base = tileIdx * PACKED_TILE_BYTES;
         let extra: Record<string, unknown> | null = null;
         const setExtra = (k: string, v: unknown) => {
           if (!extra) extra = {};
@@ -12485,7 +12492,7 @@ export class WorldState implements WorldContext {
         if (!varValid) setExtra('va', t.variant);
         const rIdx = PACKED_RESOURCE_IDX.get(t.resourceNode);
         if (rIdx === undefined) setExtra('rn', t.resourceNode);
-        bytes[base + 4] = ((varValid ? t.variant : 0) & 0x0f) | (((rIdx ?? 15) & 0x0f) << 4);
+        bytes[base + PACKED_RESOURCE_BYTE] = ((varValid ? t.variant : 0) & 0x0f) | (((rIdx ?? 15) & 0x0f) << PACKED_RESOURCE_SHIFT);
 
         if (t.ownerCivId === null) {
           bytes[base + 5] = 0;
@@ -12730,7 +12737,7 @@ export class WorldState implements WorldContext {
       throw new Error('Invalid IsoPantheon world snapshot');
     }
     const bytes = decodeBase64Bytes(raw.packedTiles ?? '');
-    if (bytes.length !== mapSize * mapSize * 11) {
+    if (bytes.length !== mapSize * mapSize * PACKED_TILE_BYTES) {
       throw new Error('Invalid IsoPantheon packed tile buffer');
     }
     const extraMap = new Map<number, Record<string, unknown>>();
@@ -12747,12 +12754,12 @@ export class WorldState implements WorldContext {
       const row: Tile[] = new Array(mapSize);
       for (let x = 0; x < mapSize; x++) {
         const tileIdx = y * mapSize + x;
-        const base = tileIdx * 11;
+        const base = tileIdx * PACKED_TILE_BYTES;
         const b0 = bytes[base];
         const b1 = bytes[base + 1];
         const b2 = bytes[base + 2];
         const b3 = bytes[base + 3];
-        const b4 = bytes[base + 4];
+        const b4 = bytes[base + PACKED_RESOURCE_BYTE];
         const b5 = bytes[base + 5];
         const b6 = bytes[base + 6];
         const b7 = bytes[base + 7];
@@ -12772,7 +12779,7 @@ export class WorldState implements WorldContext {
           elevation: (ex?.el as ElevationLevel) ?? (((b0 >> 4) & 0x07) as ElevationLevel),
           moisture: b1 === 255 ? ((ex?.mo as number) ?? 0) : b1,
           fertility: b2 === 255 ? ((ex?.fe as number) ?? 0) : b2,
-          resourceNode: (ex?.rn as ResourceNode) ?? PACKED_RESOURCES[(b4 >> 4) & 0x0f] ?? 'none',
+          resourceNode: (ex?.rn as ResourceNode) ?? PACKED_RESOURCES[(b4 >> PACKED_RESOURCE_SHIFT) & 0x0f] ?? 'none',
           resourceAmount: (ex?.ra as number) ?? 0,
           ownerCivId: b5 === 0 ? null : b5 === 255 ? ((ex?.oc as number | null) ?? null) : b5,
           zone: (ex?.zo as ZoneCategory) ?? PACKED_ZONES[b7 & 0x03] ?? 'none',

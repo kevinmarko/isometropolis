@@ -199,14 +199,17 @@ export const COAL_SALE_FRACTION = 0.25;
  */
 export const COAL_PRICE_GOLD = 0.4;
 
+/** A coal stockpile under this many tons is sold off whole, so the stock ends at exactly 0. */
+export const COAL_SALE_CLEARANCE_TONS = 0.05;
+
 /**
- * What the coal stockpile sells this macro tick: `COAL_SALE_FRACTION` of what is held, and all of it once under 0.05 tons,
+ * What the coal stockpile sells this macro tick: `COAL_SALE_FRACTION` of what is held, and all of it once under `COAL_SALE_CLEARANCE_TONS`,
  * so the stock ends at exactly 0 instead of shrinking by a quarter forever. Pure: never more than is held, never
  * negative, and nothing for an empty or NaN stock. The caller removes `tons` from the stock and credits `gold`.
  */
 export function coalSale(stock: number): { tons: number; gold: number } {
   if (!(stock > 0)) return { tons: 0, gold: 0 };
-  const tons = stock < 0.05 ? stock : stock * COAL_SALE_FRACTION;
+  const tons = stock < COAL_SALE_CLEARANCE_TONS ? stock : stock * COAL_SALE_FRACTION;
   return { tons, gold: tons * COAL_PRICE_GOLD };
 }
 

@@ -2009,6 +2009,8 @@ export function processZonesForCiv(
     if (built >= maxNewZoneBuilds) break;
     const t = item.tile;
     if (t.zone === 'none' || (t.structure !== 'none' && t.structure !== 'ruins') || isMultiTile(t)) continue;
+    // A coal seam is kept for the Coal Mine: zoned growth never builds over one (and so never erases it).
+    if (isCoalSeam(t)) continue;
     // Empty commercial lots in a Nightlife & Neon Quarter are filled by growNightlifeQuarters (one varied venue at a
     // time, big ones included) instead of by ordinary shopfront growth.
     if (t.zone === 'commercial' && getDistrictForTile(ctx, t)?.specialization === 'nightlife_quarter') continue;
@@ -2068,6 +2070,7 @@ export function processZonesForCiv(
               (cell.structure !== 'none' && cell.structure !== 'ruins') ||
               isViaductOverhead(cell, ctx.tiles) ||
               isMultiTile(cell) ||
+              isCoalSeam(cell) || // a merged lot never swallows a neighbouring seam either
               cell.onFire > 0 ||
               cell.plagueTimer > 0
             ) {
@@ -3003,13 +3006,14 @@ function touchesHighway(ctx: WorldContext, x: number, y: number): boolean {
   return false;
 }
 
-/** Every cell of a w x h footprint (origin top-left) is empty, level, buildable and this civ's or unclaimed. */
+/** Every cell of a w x h footprint (origin top-left) is empty, level, buildable, off any coal seam and this civ's or unclaimed. */
 function footprintFree(ctx: WorldContext, civ: Civilization, x: number, y: number, w: number, h: number, elevation: number): boolean {
   for (let dy = 0; dy < h; dy++) {
     for (let dx = 0; dx < w; dx++) {
       if (!inBounds(x + dx, y + dy)) return false;
       const c = ctx.tiles[y + dy][x + dx];
       if (c.structure !== 'none' || c.elevatedDeck || c.elevation !== elevation || c.terrain === 'lava') return false;
+      if (isCoalSeam(c)) return false;
       if (c.ownerCivId !== null && c.ownerCivId !== civ.id) return false;
     }
   }
@@ -3055,8 +3059,11 @@ export function placeAiStructure(
         cell.subwayTunnel = true;
         maybeDiscoverTunnelArtifact(ctx, civ, cell, 'subway');
       }
-      cell.resourceNode = 'none';
-      cell.resourceAmount = 0;
+      // Site pickers keep clear of coal seams; this is the backstop for the few that do not: a seam is never erased.
+      if (!isCoalSeam(cell)) {
+        cell.resourceNode = 'none';
+        cell.resourceAmount = 0;
+      }
       cell.multiTileOrigin = multi ? { x: site.x, y: site.y } : null;
       cell.multiTileSize = multi ? { ...dims } : null;
       cell.buildingRot = placedRot;
@@ -3175,10 +3182,10 @@ function siteSharedScore(
   if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
   if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
   if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) return -Infinity;
-  // Same rule as the Mill / Mine decree (mineSites.ts): a mine needs a real stone or gold-ore deposit, and neither a
-  // mine nor a lumber camp is ever sited on a coal seam, which is kept for the Coal Mine.
+  // Same rules as the Mill / Mine decree (mineSites.ts): a mine needs a real stone or gold-ore deposit, and no AI site
+  // of any kind lands on a coal seam, which is kept for the Coal Mine (building there would erase it).
   if (kind === 'mine' && !hasStoneDeposit(t)) return -Infinity;
-  if ((kind === 'mine' || kind === 'lumber_camp') && isCoalSeam(t)) return -Infinity;
+  if (isCoalSeam(t)) return -Infinity;
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
   if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
@@ -4150,6 +4157,15 @@ function createEmptyReport(ctx: WorldContext, civ: Civilization): CitySystemsRep
   };
 }
 
+/**
+ * Whether this civ digs and sells coal. Coal is a player feature: the computer civs keep a `coal` field (saves round-trip
+ * it as 0) but never dig, hold or sell any, so a mine taken in
+ * war leaves its seam as it was. A city from before coal existed (no stockpile) is out too.
+ */
+function civMinesCoal(ctx: WorldContext, civ: Civilization): boolean {
+  return civ.coal !== undefined && civ.id === ctx.chosenCivId;
+}
+
 function computeRawYields(
   ctx: WorldContext,
   civ: Civilization,
@@ -4541,9 +4557,10 @@ function computeRawYields(
     factionMods.faithMult *
     charterMods.faithMult;
   // Coal Mines: a flat load from each seam that still has coal (no staffing or power factor), never more than the seam
-  // holds. A city from before coal existed has no stockpile to add it to, so it digs nothing.
+  // holds. A city from before coal existed has no stockpile to add it to, so it digs nothing, and only the player's
+  // city digs at all (see civMinesCoal).
   let coal = 0;
-  if (civ.coal !== undefined) {
+  if (civMinesCoal(ctx, civ)) {
     for (let i = 0; i < stat.coalSeams.length; i++) {
       const seam = stat.coalSeams[i];
       if (seam.resourceNode === 'coal' && seam.resourceAmount > 0) {
@@ -4792,7 +4809,7 @@ export function computeEconomyBreakdown(
     stonePerTick: round1(raw.stone),
     coalPerTick: round1(raw.coal),
     // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
-    coalSalesGoldPerTick: civ.coal === undefined ? 0 : round1(coalSale(civ.coal + raw.coal).gold),
+    coalSalesGoldPerTick: civMinesCoal(ctx, civ) ? round1(coalSale((civ.coal ?? 0) + raw.coal).gold) : 0,
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -8002,7 +8019,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     // Coal Mines: dig what each seam gives and take the same tons out of it. This is the only place the seams change
     // (the HUD rate preview and every other pass only read them), and it runs once per macro tick. The seam is read
     // again here, so one that was built over or terraformed since the census digs nothing and credits nothing.
-    if (civ.coal !== undefined && stat.coalSeams.length > 0) {
+    const minesCoal = civMinesCoal(ctx, civ);
+    if (minesCoal && stat.coalSeams.length > 0) {
       let dug = 0;
       for (let i = 0; i < stat.coalSeams.length; i++) {
         const seam = stat.coalSeams[i];
@@ -8026,15 +8044,15 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           seam.resourceAmount -= take;
         }
       }
-      civ.coal += dug;
+      civ.coal = (civ.coal ?? 0) + dug;
     }
     // Coal sells for gold: a share of the stockpile, counted after this tick's digging was added, goes to market. This
     // runs for any city with a stockpile, mine or no mine, so what is left after a seam runs dry still sells down to 0.
-    // A legacy city (no stockpile) sells nothing.
+    // A legacy city (no stockpile) and every computer civ (even one holding a captured Coal Mine) sells nothing.
     let coalSaleGold = 0;
-    if (civ.coal !== undefined) {
-      const sale = coalSale(civ.coal);
-      civ.coal -= sale.tons;
+    if (minesCoal) {
+      const sale = coalSale(civ.coal ?? 0);
+      civ.coal = (civ.coal ?? 0) - sale.tons;
       coalSaleGold = sale.gold;
     }
     civ.gold += yields.gold + coalSaleGold;

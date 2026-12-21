@@ -599,6 +599,9 @@ function isBarePlain(t: Tile, terrain: TerrainType): boolean {
   return (t.elevation === 1 || t.elevation === 2) && t.terrain === terrain && t.resourceNode === 'none' && t.structure === 'none';
 }
 
+/** The plain terrains a guaranteed seam falls back to, in order, when there is no hill or rock in reach. */
+const COAL_FALLBACK_TERRAINS: readonly TerrainType[] = ['grass', 'fertile', 'sand'];
+
 function setCoalSeam(t: Tile, seed: number): void {
   t.resourceNode = 'coal';
   t.resourceAmount = 90 + Math.floor(hash2D(t.x, t.y, seed + COAL_AMOUNT_SALT) * 150);
@@ -637,11 +640,11 @@ export function placeCoalSeams(
 function guaranteeCoalNear(tiles: Tile[][], cap: { x: number; y: number }, seed: number): void {
   if (nearestTile(tiles, cap, 0, COAL_CAPITAL_REACH, (t) => t.resourceNode === 'coal')) return;
   for (const reach of [COAL_CAPITAL_REACH, COAL_GUARANTEE_SEARCH]) {
-    const site =
-      nearestTile(tiles, cap, 0, reach, canHoldCoal) ??
-      nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, 'grass')) ??
-      nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, 'fertile')) ??
-      nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, 'sand'));
+    let site = nearestTile(tiles, cap, 0, reach, canHoldCoal);
+    for (const terrain of COAL_FALLBACK_TERRAINS) {
+      if (site) break;
+      site = nearestTile(tiles, cap, COAL_GUARANTEE_MIN_DIST, reach, (t) => isBarePlain(t, terrain));
+    }
     if (site) {
       setCoalSeam(site, seed);
       return;
