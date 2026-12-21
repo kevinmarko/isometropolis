@@ -287,4 +287,17 @@ describe('setupComposer: edge accent pass', () => {
     p.updateEdgeAccent(1.5, 0);
     expect(e.enabled).toBe(false);
   });
+
+  it('the band stays one screen point wide: at a 2x composer the neighbours are two render pixels away', () => {
+    const p = standIn('high', 4);
+    p.setupComposer();
+    const e = p.edgeAccent!;
+    const rb = p.composer!.readBuffer;
+    (p as unknown as { getTierComposerDpr: () => number }).getTierComposerDpr = () => 2;
+    p.updateEdgeAccent(1.5, 0);
+    expect((e.material.uniforms.uTexel.value as THREE.Vector2).x).toBeCloseTo(2 / rb.width, 12);
+    (p as unknown as { getTierComposerDpr: () => number }).getTierComposerDpr = () => 1.25;
+    p.updateEdgeAccent(1.5, 0);
+    expect((e.material.uniforms.uTexel.value as THREE.Vector2).x).toBeCloseTo(1 / rb.width, 12);
+  });
 });

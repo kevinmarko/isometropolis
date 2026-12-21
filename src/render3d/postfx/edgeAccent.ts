@@ -35,7 +35,7 @@ import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 /** Darkening at strength 1, full edge, full zoom, daylight. */
 export const EDGE_ACCENT_MAX_DARK = 0.12;
 /** Default strength (0..1, scales EDGE_ACCENT_MAX_DARK): ~9% at a full edge. Console override: `__isoEdgeAccent`. */
-export const EDGE_ACCENT_STRENGTH = 0.75;
+export const EDGE_ACCENT_STRENGTH = 1;
 /** World-unit depth step (after the planar slope is removed) where the accent starts, and where it is full. */
 export const EDGE_ACCENT_T0 = 0.3;
 export const EDGE_ACCENT_T1 = 1.2;

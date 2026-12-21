@@ -3203,7 +3203,10 @@ void main() {
       enabled: perfOn('edgeAccent'),
     });
     const rb = this.composer?.readBuffer;
-    this.edgeAccent.update(amount, this.camera, rb?.width ?? 1, rb?.height ?? 1);
+    // The band is one screen point wide at every resolution step: neighbours are read `step` render pixels away
+    // (2 at Retina 2x), so the accent neither vanishes at 2x nor changes width when the governor steps.
+    const step = Math.max(1, Math.round(this.getTierComposerDpr()));
+    this.edgeAccent.update(amount, this.camera, (rb?.width ?? 1) / step, (rb?.height ?? 1) / step);
   }
 
   public resize(vw: number, vh: number, dpr: number): void {
