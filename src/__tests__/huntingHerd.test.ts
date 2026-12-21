@@ -2,8 +2,9 @@
  * [feat-resource-deposits-fish-game] Each finished Hunting Lodge of the player keeps a small herd of deer alive around it.
  *
  * The herd is as big as the wild country around the lodge can hold (one deer per 40 habitat tiles within 10 tiles, at
- * most 5), counts the deer already near it, grows one deer every 30 ticks, and stops at the world's wildlife ceiling and
- * well before the 260-unit ambient cap. It is the player's only: a rival's (hand-placed or captured) lodge, a lodge
+ * most 5), counts the deer already near it, grows one deer every HERD_REGROW_TICKS ticks at the full herd of 5 and
+ * proportionally more slowly in poorer country (cap c: one deer every 40 / c ticks on average), and stops at the world's
+ * wildlife ceiling and well before the 260-unit ambient cap. It is the player's only: a rival's (hand-placed or captured) lodge, a lodge
  * still being built and a world with no lodge get nothing. The herd never draws from the world's rng.
  *
  * Most tests call `stepHerds` directly on a carved woodland (cheap); the wiring tests run real world ticks.
@@ -34,9 +35,10 @@ const BOX = { x0: 50, x1: 112, y0: 10, y1: 72 };
 const LX = 82;
 const LY = 40;
 // A second lodge's place: more than 22 tiles from the first, so neither one's deer can be in range of the other, and on
-// the same beat ((7x + 13y) mod 30 is 14 for both), so the two always get their turn on the same tick.
+// the same beat ((7x + 13y) mod HERD_REGROW_TICKS is the same for both; the rival test below asserts it), so the two
+// always get their turn on the same tick.
 const RX = 62;
-const RY = 30;
+const RY = 28;
 
 function setWoods(t: Tile): void {
   t.terrain = 'forest';
@@ -152,6 +154,28 @@ function beatOnNextTick(w: WorldState, lodge: Tile): void {
 /** Whether a lattice offset is within `r` tiles of the centre (what the brute-force expectations below count). */
 function inRadius(dx: number, dy: number, r: number): boolean {
   return dx * dx + dy * dy <= r * r;
+}
+
+/** A lodge with its whole radius built over, then `habitat` bare tiles left at least 5 from the lodge. */
+function blockWith(habitat: number): { w: WorldState; me: Civilization; lodge: Tile } {
+  const { w, me } = woodsWorld();
+  const lodge = lodgeAt(w, LX, LY, me.id);
+  let left = habitat;
+  for (let dy = -HABITAT_RADIUS; dy <= HABITAT_RADIUS; dy++) {
+    for (let dx = -HABITAT_RADIUS; dx <= HABITAT_RADIUS; dx++) {
+      if (!inRadius(dx, dy, HABITAT_RADIUS) || (dx === 0 && dy === 0)) continue;
+      const t = w.tiles[LY + dy][LX + dx];
+      if (left > 0 && Math.hypot(dx, dy) >= HERD_MIN_FROM_LODGE) {
+        left--;
+      } else {
+        t.structure = 'house';
+        t.terrain = 'grass';
+        t.ownerCivId = me.id;
+      }
+    }
+  }
+  expect(left).toBe(0);
+  return { w, me, lodge };
 }
 
 describe('the herd numbers', () => {
@@ -270,12 +294,13 @@ describe('a lodge keeps a herd', () => {
     expect(peak).toBe(HERD_MAX);
     expect(herd(w).length).toBe(HERD_MAX);
     expect(wildlife(w).length).toBe(HERD_MAX);
-    // one deer every 30 ticks: the fifth is the fifth firing, 121 to 150 ticks in
+    // a lodge with room for the full 5 fires on every beat, one deer each HERD_REGROW_TICKS ticks: the fifth deer is the
+    // fifth firing, between 4 and 5 beats in
     expect(fullAt).toBeGreaterThan(4 * HERD_REGROW_TICKS);
     expect(fullAt).toBeLessThanOrEqual(5 * HERD_REGROW_TICKS);
   });
 
-  it('adds a deer only on the lodge\'s own beat, (tick + 7x + 13y) mod 30', () => {
+  it('adds a deer only on the lodge\'s own beat, (tick + 7x + 13y) mod HERD_REGROW_TICKS', () => {
     const { w, me } = woodsWorld();
     const lodge = lodgeAt(w, LX, LY, me.id);
     const beats: number[] = [];
@@ -289,28 +314,33 @@ describe('a lodge keeps a herd', () => {
     for (const tick of beats) expect((tick + LX * 7 + LY * 13) % HERD_REGROW_TICKS).toBe(0);
   });
 
-  it('a lodge in a built-up block holds at most 1 deer', () => {
-    /** Build over the lodge's whole radius, then leave `habitat` bare tiles at least 5 from the lodge. */
-    const blockWith = (habitat: number): { w: WorldState; me: Civilization; lodge: Tile } => {
-      const { w, me } = woodsWorld();
-      const lodge = lodgeAt(w, LX, LY, me.id);
-      let left = habitat;
-      for (let dy = -HABITAT_RADIUS; dy <= HABITAT_RADIUS; dy++) {
-        for (let dx = -HABITAT_RADIUS; dx <= HABITAT_RADIUS; dx++) {
-          if (!inRadius(dx, dy, HABITAT_RADIUS) || (dx === 0 && dy === 0)) continue;
-          const t = w.tiles[LY + dy][LX + dx];
-          if (left > 0 && Math.hypot(dx, dy) >= HERD_MIN_FROM_LODGE) {
-            left--;
-          } else {
-            t.structure = 'house';
-            t.terrain = 'grass';
-            t.ownerCivId = me.id;
-          }
-        }
-      }
-      expect(left).toBe(0);
-      return { w, me, lodge };
+  it('the poorer the country, the slower the herd grows: a lodge with room for c deer adds c deer in every 5 of its beats, one every 40 / c ticks on average', () => {
+    // Each deer is taken as soon as it appears (a hunter keeping up), so the herd never fills and the beat alone decides.
+    const spawnsOver = (ticks: number, w: WorldState, me: Civilization, lodge: Tile): number[] => {
+      const at: number[] = [];
+      run(w, me, [lodge], ticks, (tick) => {
+        if (wildlife(w).length > 0) at.push(tick);
+        w.units = w.units.filter((u) => u.role !== 'wildlife');
+      });
+      return at;
     };
+    const stagger = LX * 7 + LY * 13;
+    // habitat tiles left bare -> the herd that country holds
+    for (const [habitat, cap] of [[50, 1], [100, 2], [130, 3], [170, 4], [240, 5]] as const) {
+      const { w, me, lodge } = blockWith(habitat);
+      expect(herdCap(habitatCount(w, LX, LY)), `habitat ${habitat}`).toBe(cap);
+      const at = spawnsOver(400, w, me, lodge); // 400 ticks = 50 beats = exactly 10 runs of 5 beats
+      expect(at.length, `cap ${cap}`).toBe(10 * cap);
+      for (const tick of at) expect((tick + stagger) % HERD_REGROW_TICKS, `cap ${cap}`).toBe(0); // only on its own beat
+      // the pattern repeats every 5 beats: any `cap` deer later is exactly 5 beats later
+      for (let i = cap; i < at.length; i++) expect(at[i] - at[i - cap], `cap ${cap}`).toBe(HERD_MAX * HERD_REGROW_TICKS);
+    }
+    // no room at all: never a deer
+    const bare = blockWith(0);
+    expect(spawnsOver(400, bare.w, bare.me, bare.lodge).length).toBe(0);
+  });
+
+  it('a lodge in a built-up block holds at most 1 deer', () => {
     for (const [habitat, expectedHerd] of [[0, 0], [39, 0], [40, 1], [60, 1], [79, 1], [80, 2]] as const) {
       const { w, me, lodge } = blockWith(habitat);
       expect(habitatCount(w, LX, LY), `habitat ${habitat}`).toBe(habitat);
@@ -523,6 +553,8 @@ describe('only the player\'s finished lodge keeps a herd', () => {
     const mine = lodgeAt(w, LX, LY, me.id);
     const theirs = lodgeAt(w, RX, RY, rival.id);
     const rivalHerd = (): number => deerNear(w, RX, RY, HUNT_RANGE).length;
+    // the two lodges really do share a beat, so the rival's zero below is the rule at work and not a missed turn
+    expect((RX * 7 + RY * 13) % HERD_REGROW_TICKS).toBe((LX * 7 + LY * 13) % HERD_REGROW_TICKS);
     for (let i = 0; i < 3; i++) {
       beatOnNextTick(w, mine); // the two lodges share a beat: both get their turn on all three ticks
       w.stepWorldTick();
@@ -581,7 +613,7 @@ describe('the herd and the world\'s random numbers', () => {
       growing.stepWorldTick();
       full.stepWorldTick();
     }
-    expect(herd(growing).length).toBeGreaterThanOrEqual(3); // it grew: beats at 3 ticks of 100
+    expect(herd(growing).length).toBeGreaterThanOrEqual(3); // it grew: the lodge fires every HERD_REGROW_TICKS ticks
     expect(herd(growing).length).toBeLessThanOrEqual(HERD_MAX);
     expect(herd(full).length).toBe(HERD_MAX);
     expect(growing.rng()).toBe(full.rng());
@@ -615,7 +647,7 @@ describe('the herd step is cheap', () => {
       },
     });
     const side = 2 * HABITAT_RADIUS + 1;
-    // 90 ticks = 3 beats of each lodge (a lodge's beat comes round once in 30 ticks)
+    // 3 x HERD_REGROW_TICKS ticks = 3 beats of each lodge (a lodge's beat comes round once every HERD_REGROW_TICKS ticks)
     for (let i = 0; i < 3 * HERD_REGROW_TICKS; i++) {
       ctx.totalTicks++;
       stepHerds(ctx, me, lodges);

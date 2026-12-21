@@ -15,7 +15,18 @@ import { stepUnitsRealtime } from '../sim/units.ts';
 import { aiMaxAgentsPerCiv, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { isCombatUnitRole, isMunicipalVehicleRole } from '../sim/constants.ts';
 import { invalidateRealtimeStructureCensus } from '../sim/structureCensus.ts';
-import { HUNT_RANGE, HUNT_TRIP_LIMIT_S, HUNT_WORK_S, huntFoodFor, stepHerds } from '../sim/hunting.ts';
+import {
+  HABITAT_RADIUS,
+  HERD_MAX,
+  HERD_MIN_FROM_LODGE,
+  HUNT_RANGE,
+  HUNT_TRIP_LIMIT_S,
+  HUNT_WORK_S,
+  habitatCount,
+  herdCap,
+  huntFoodFor,
+  stepHerds,
+} from '../sim/hunting.ts';
 import { foldFoodRates, makeRoomForSpecialist } from '../sim/foodSources.ts';
 import { resolveUnitArchForStyle } from '../render3d/dynamic/pedestrians.ts';
 import type { Civilization, Tile, UnitAgent } from '../types.ts';
@@ -662,11 +673,40 @@ describe('what a lodge is worth', () => {
     return computeEconomyBreakdown(w, me).foodPerTick - before;
   }
 
-  it('hunting rate: a lodge in good country earns between 25% and 75% of a level-1 farm\'s food per tick over 400 ticks', () => {
-    const farm = farmFoodPerTick(1);
-    expect(farm).toBeGreaterThan(2.5); // 1 x (2.6 + 0.5 x 1) food a tick, less nothing: the farm is the yardstick
+  /**
+   * Food a tick one hunter earns for the player over 400 ticks from a lodge in this age. `open` is how many bare
+   * habitat tiles the lodge's radius-10 country keeps, each at least 5 tiles from the lodge and the nearest ones first
+   * (everything else in the radius is built over); null leaves the whole woodland alone.
+   */
+  function lodgeRate(era: 1 | 2 | 3, open: number | null): { perTick: number; cap: number; landed: number } {
     const { w, me } = woodsWorld();
+    me.era = era;
     const lodge = lodgeAt(w, LX, LY, me.id);
+    if (open !== null) {
+      const disc: Array<{ dx: number; dy: number; d: number }> = [];
+      for (let dy = -HABITAT_RADIUS; dy <= HABITAT_RADIUS; dy++) {
+        for (let dx = -HABITAT_RADIUS; dx <= HABITAT_RADIUS; dx++) {
+          if ((dx === 0 && dy === 0) || dx * dx + dy * dy > HABITAT_RADIUS * HABITAT_RADIUS) continue;
+          disc.push({ dx, dy, d: Math.hypot(dx, dy) });
+        }
+      }
+      disc.sort((a, b) => a.d - b.d || a.dy - b.dy || a.dx - b.dx);
+      let left = open;
+      for (const { dx, dy, d } of disc) {
+        if (left > 0 && d >= HERD_MIN_FROM_LODGE) {
+          left--;
+          continue;
+        }
+        const t = w.tiles[LY + dy][LX + dx];
+        t.structure = 'house';
+        t.terrain = 'grass';
+        t.ownerCivId = me.id;
+      }
+      expect(left).toBe(0);
+    }
+    invalidateRealtimeStructureCensus(w);
+    const habitat = habitatCount(w, LX, LY);
+    if (open !== null) expect(habitat).toBe(open);
     spawnHunter(w, me, lodge);
     const food0 = me.food;
     let landed = 0;
@@ -677,31 +717,34 @@ describe('what a lodge is worth', () => {
       landed += me.gameTakenFood ?? 0;
       foldFoodRates(me);
     }
-    const perTick = (me.food - food0) / 400;
-    expect(perTick).toBeGreaterThanOrEqual(0.25 * farm);
-    expect(perTick).toBeLessThanOrEqual(0.75 * farm);
-    expect(landed).toBe(me.food - food0); // every bit of it was counted as game
+    return { perTick: (me.food - food0) / 400, cap: herdCap(habitat), landed: landed };
+  }
+
+  it('hunting rate: a lodge in good country earns between 25% and 75% of a level-1 farm\'s food per tick over 400 ticks, in Ages I, II and III', () => {
+    for (const era of [1, 2, 3] as const) {
+      const farm = farmFoodPerTick(era);
+      expect(farm, `Age ${era}`).toBeGreaterThan(2.5); // 1 x (2.6 + 0.5 x eraWeight) food a tick: the farm is the yardstick
+      const { perTick, cap, landed } = lodgeRate(era, null);
+      expect(cap).toBe(HERD_MAX);
+      expect(perTick, `Age ${era}: ${perTick} of farm ${farm}`).toBeGreaterThanOrEqual(0.25 * farm);
+      expect(perTick, `Age ${era}: ${perTick} of farm ${farm}`).toBeLessThanOrEqual(0.75 * farm);
+      expect(landed, `Age ${era}`).toBeCloseTo(perTick * 400, 6); // every bit of it was counted as game
+    }
   }, 120000);
 
-  it('a lodge in a built-up block earns almost nothing', () => {
-    const { w, me } = woodsWorld();
-    const lodge = lodgeAt(w, LX, LY, me.id);
-    for (let dy = -10; dy <= 10; dy++) {
-      for (let dx = -10; dx <= 10; dx++) {
-        if ((dx === 0 && dy === 0) || dx * dx + dy * dy > 100) continue;
-        const t = w.tiles[LY + dy][LX + dx];
-        t.structure = 'house';
-        t.ownerCivId = me.id;
-      }
-    }
-    spawnHunter(w, me, lodge);
-    const food0 = me.food;
-    for (let tick = 0; tick < 400; tick++) {
-      w.totalTicks++;
-      stepHerds(w, me, [lodge]);
-      for (let k = 0; k < 6; k++) stepUnitsRealtime(w, 1.35 / 6);
-    }
-    expect((me.food - food0) / 400).toBeLessThan(0.1);
+  it('a lodge earns by its country: built over it earns nothing, poor country (room for 1 deer) under 15% of a farm, and 3 deer of room falls strictly between that and good country', () => {
+    const farm = farmFoodPerTick(1);
+    const none = lodgeRate(1, 0); // the whole radius built over: no habitat, no herd
+    const poor = lodgeRate(1, 50); // 50 bare tiles: room for 1 deer
+    const middling = lodgeRate(1, 130); // 130 bare tiles: room for 3 deer
+    const good = lodgeRate(1, null); // all woodland: room for 5
+    expect([none.cap, poor.cap, middling.cap, good.cap]).toEqual([0, 1, 3, 5]);
+    expect(none.perTick).toBe(0);
+    expect(poor.perTick, `cap 1: ${poor.perTick} of farm ${farm}`).toBeGreaterThan(0); // it does hunt what it has
+    expect(poor.perTick, `cap 1: ${poor.perTick} of farm ${farm}`).toBeLessThan(0.15 * farm);
+    expect(middling.perTick, `cap 3: ${middling.perTick}`).toBeGreaterThan(poor.perTick);
+    expect(middling.perTick, `cap 3: ${middling.perTick}`).toBeLessThan(good.perTick);
+    expect(good.perTick, `cap 5: ${good.perTick} of farm ${farm}`).toBeGreaterThanOrEqual(0.25 * farm);
   }, 120000);
 });
 

@@ -4,10 +4,12 @@
  *
  * Wild country ("habitat") is open grass, forest or fertile land at ground level with nothing built on it, counted
  * within HABITAT_RADIUS tiles of the lodge. One deer lives on every HABITAT_PER_DEER habitat tiles, up to HERD_MAX: a
- * lodge in woods holds 5, one in a built-up block holds 0 or 1. Every HERD_REGROW_TICKS ticks a lodge below its cap
- * adds one ordinary ambient `wildlife` deer (the same unit the map starts with) on a habitat tile at least
- * HERD_MIN_FROM_LODGE tiles away. Deer already near the lodge count toward the cap, so a lodge never piles on deer, and
- * the world's wildlife ceiling and unit list stop it before any other system runs short of room.
+ * lodge in woods holds 5, one in a built-up block holds 0 or 1. A lodge below its cap adds one ordinary ambient
+ * `wildlife` deer (the same unit the map starts with) on a habitat tile at least HERD_MIN_FROM_LODGE tiles away: every
+ * HERD_REGROW_TICKS ticks when its country holds the full 5, and proportionally more slowly in poorer country (room for
+ * c deer: c deer in every 5 beats, one every HERD_REGROW_TICKS x 5 / c ticks on average), so a hunted lodge's food
+ * follows its habitat and not just the hunter's legs. Deer already near the lodge count toward the cap, so a lodge never
+ * piles on deer, and the world's wildlife ceiling and unit list stop it before any other system runs short of room.
  *
  * Nothing here draws from the world's random generator: the tile and the deer's animation phase come from `hash2D` of
  * the lodge's coordinates and the tick, so a lodge never shifts the random sequence every other system shares. And the
@@ -24,9 +26,11 @@ export const HABITAT_PER_DEER = 40;
 /** The most deer one lodge keeps. */
 export const HERD_MAX = 5;
 /**
- * A lodge below its cap adds one deer this often (ticks). Was 30 in the herd design; with one hunter at 11 food a deer
- * that paid about a tenth of a farm, so it is 8: one lodge in good country now earns about 40% of a level-1 farm in
- * Age I (hunterUnit.test.ts holds it between 25% and 75%).
+ * The beat of a lodge whose country holds the full herd of HERD_MAX (ticks): such a lodge below its cap adds one deer
+ * this often. Poorer country beats more slowly (a lodge with room for c deer takes c of every HERD_MAX beats), see
+ * `takesThisBeat`. Was 30 in the herd design; with one hunter at 11 food a deer that paid about a tenth of a farm, so it
+ * is 8: one lodge in good country earns about 40% of a level-1 farm in Age I, one with room for a single deer about
+ * 8% (hunterUnit.test.ts holds good country between 25% and 75% in every age and poor country under 15%).
  */
 export const HERD_REGROW_TICKS = 8;
 /** A new deer appears at least this far (tiles) from the lodge, in the wild rather than at its door. */
@@ -109,13 +113,26 @@ function lodgeIsDue(ctx: WorldContext, lodge: Tile): boolean {
   return (ctx.totalTicks + lodge.x * 7 + lodge.y * 13) % HERD_REGROW_TICKS === 0;
 }
 
-/** Add one deer to this lodge's herd if its country, the wildlife ceiling and the unit list allow it. */
+/**
+ * Whether a lodge with room for `cap` deer takes this beat (call it only on the lodge's own beat, see `lodgeIsDue`): it
+ * takes `cap` of every HERD_MAX beats, spread as evenly as whole beats allow (cap 5 every beat, 4 four of five, 3 on
+ * beats 0, 2 and 4 of five, 2 on 0 and 3, 1 on 0 only). The beat's number is read from the tick and the lodge's place,
+ * so it needs no saved state, is the same in a loaded game as in a running one, draws no random number, and costs nothing
+ * on a tick that is not the lodge's own beat. The country is only read (by the caller) on its own beat as before.
+ */
+function takesThisBeat(ctx: WorldContext, lodge: Tile, cap: number): boolean {
+  const beat = Math.floor((ctx.totalTicks + lodge.x * 7 + lodge.y * 13) / HERD_REGROW_TICKS);
+  return Math.floor((beat * cap) / HERD_MAX) !== Math.floor(((beat - 1) * cap) / HERD_MAX);
+}
+
+/** Add one deer to this lodge's herd if its country, the wildlife ceiling, the unit list and its share of beats allow it. */
 function growHerd(ctx: WorldContext, lodge: Tile): void {
   // The cheap checks first: a full herd or a full world reads no tiles at all.
   const here = deerNear(ctx, lodge.x, lodge.y, HUNT_RANGE).length;
   if (here >= HERD_MAX || liveWildlife(ctx) >= WILDLIFE_CEILING) return;
   const habitat = habitatTiles(ctx, lodge.x, lodge.y);
-  if (here >= herdCap(habitat.length)) return;
+  const cap = herdCap(habitat.length);
+  if (here >= cap || !takesThisBeat(ctx, lodge, cap)) return;
   const spots = habitat.filter((t) => Math.hypot(t.x - lodge.x, t.y - lodge.y) >= HERD_MIN_FROM_LODGE);
   if (spots.length === 0) return;
   const tick = ctx.totalTicks * 4;
@@ -143,10 +160,10 @@ function growHerd(ctx: WorldContext, lodge: Tile): void {
 }
 
 /**
- * Once per macro tick, for the player's civ only: each finished lodge of `civ` that is due adds a deer if its herd is
- * under its cap. `lodges` is the civ's finished lodge tiles from the census, so nothing here scans the map. A lodge that
- * is half built, has since been pulled down or has changed hands (a captured lodge) keeps no herd, and neither does
- * any rival's.
+ * Once per macro tick, for the player's civ only: each finished lodge of `civ` that is due (on its own beat, and on a
+ * beat its country gives it) adds a deer if its herd is under its cap. `lodges` is the civ's finished lodge tiles from
+ * the census, so nothing here scans the map. A lodge that is half built, has since been pulled down or has changed
+ * hands (a captured lodge) keeps no herd, and neither does any rival's.
  */
 export function stepHerds(ctx: WorldContext, civ: Civilization, lodges: ReadonlyArray<Tile>): void {
   if (civ.id !== ctx.chosenCivId) return;
