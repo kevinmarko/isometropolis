@@ -21,6 +21,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { SharedDepthGTAOPass, makeDepthTarget } from './postfx/sharedDepthGtao';
 import { COMPOSER_MSAA_SAMPLES, MsaaRenderPass, composerAaMode, type AaMode } from './postfx/antialias.ts';
+import { CAS_GLSL, aaSharpenAmount } from './postfx/sharpen.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
@@ -1994,7 +1995,8 @@ const GTAO_MAX_NIGHT = 2;
 
 /**
  * Final colour grade (runs after OutputPass, on display-referred sRGB values):
- * midtone saturation, gentle contrast, cool shadows / warm highlights split-tone, vignette.
+ * midtone saturation, gentle contrast, cool shadows / warm highlights split-tone, vignette. When the scene was
+ * multisampled it first runs a light contrast-adaptive sharpen (postfx/sharpen.ts; uSharp 0 = skipped).
  */
 const GradeShader = {
   uniforms: {
@@ -2012,6 +2014,8 @@ const GradeShader = {
     uAutumn: { value: 0.0 }, // weather-sky: seasonal grade (fx/weather3d.ts)
     uWinterG: { value: 0.0 },
     uWetG: { value: 0.0 },
+    uSharp: { value: 0.0 }, // postfx/sharpen.ts, set by updateAaSharpen()
+    uTexel: { value: new THREE.Vector2(1, 1) },
   },
   vertexShader: `
 varying vec2 vUv;
@@ -2034,11 +2038,15 @@ uniform float uGold;
 uniform float uAutumn;
 uniform float uWinterG;
 uniform float uWetG;
+uniform float uSharp;
+uniform vec2 uTexel;
 varying vec2 vUv;
+${CAS_GLSL}
 const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 void main() {
   vec4 src = texture2D(tDiffuse, vUv);
   vec3 col = src.rgb;
+  if (uSharp > 0.0) col = casSharpen(tDiffuse, vUv, uTexel, uSharp);
   float l = dot(col, LW);
   float mid = 1.0 - abs(l * 2.0 - 1.0);
   col = mix(vec3(l), col, 1.0 + uSat * (0.35 + 0.65 * mid));
@@ -3077,6 +3085,21 @@ void main() {
     this.bloom?.setSize(halfW, halfH);
   }
 
+  /**
+   * Light sharpening in the grade pass after MSAA (postfx/sharpen.ts): strength from the composer's AA mode (or the
+   * `__isoAaSharpen` console override), and one texel of the grade's input. Per frame, so the override and the
+   * `aaSharpen` A/B flag apply at once.
+   */
+  public updateAaSharpen(): void {
+    if (!this.grade) return;
+    const u = this.grade.uniforms;
+    u.uSharp.value = perfOn('aaSharpen')
+      ? aaSharpenAmount(this.aaMode, (globalThis as { __isoAaSharpen?: unknown }).__isoAaSharpen)
+      : 0;
+    const rb = this.composer?.readBuffer;
+    if (rb) (u.uTexel.value as THREE.Vector2).set(1 / Math.max(1, rb.width), 1 / Math.max(1, rb.height));
+  }
+
   public resize(vw: number, vh: number, dpr: number): void {
     this.vw = Math.max(1, vw);
     this.vh = Math.max(1, vh);
@@ -3793,6 +3816,7 @@ void main() {
       u.uLift.value = env.grade.uLift;
       u.uNight.value = env.grade.uNight;
       u.uGold.value = env.grade.uGold;
+      this.updateAaSharpen();
     }
 
     if (this.bloom) {
