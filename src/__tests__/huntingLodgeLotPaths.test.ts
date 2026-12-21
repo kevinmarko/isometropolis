@@ -26,33 +26,58 @@ import type { Tile } from '../types.ts';
 const TOOL = 'civ_hunting_lodge' as const;
 const TONS = 500;
 
+/** The arena is a 40x40 patch of owned bare grass. */
+const A0 = 30;
+const A1 = 70;
+
+/** The one shared world: built the first time `arena()` is called (a `WorldState` is the slow part of every case here). */
+let shared: WorldState | null = null;
+/** The live arena tiles, and a copy of each exactly as the arena was first laid, so every case can start from it again. */
+let liveTiles: Tile[] = [];
+let cleanTiles: Array<Record<string, unknown>> = [];
+
+/** A flat, empty, owned arena for the player in Age I with 500 wood and stone: the same world every call, put back as it was laid. */
 function arena(): WorldState {
-  const w = new WorldState('living_pantheon', 2026, false, { rivals: false });
-  w.infiniteMana = false;
-  for (const c of w.civs) c.autoBuild = false;
+  let w = shared;
+  if (!w) {
+    w = new WorldState('living_pantheon', 2026, false, { rivals: false });
+    w.infiniteMana = false;
+    for (const c of w.civs) c.autoBuild = false;
+    const meId = w.getChosenCiv().id;
+    for (let y = A0; y < A1; y++) {
+      for (let x = A0; x < A1; x++) {
+        const t = w.tiles[y][x];
+        t.terrain = 'grass';
+        t.elevation = 1;
+        t.structure = 'none';
+        t.zone = 'none';
+        t.resourceNode = 'none';
+        t.resourceAmount = 0;
+        t.ownerCivId = meId;
+        t.buildProgress = 100;
+        t.multiTileOrigin = null;
+        t.multiTileSize = null;
+        t.elevatedDeck = undefined;
+        t.roadStyle = undefined;
+        t.districtId = null;
+        liveTiles.push(t);
+      }
+    }
+    cleanTiles = liveTiles.map((t) => ({ ...t }));
+    shared = w;
+  } else {
+    // Put every arena tile back: the fields as laid, and none of the fields a placement or a deposit added since.
+    liveTiles.forEach((t, i) => {
+      const bag = t as unknown as Record<string, unknown>;
+      for (const k of Object.keys(bag)) if (!(k in cleanTiles[i])) delete bag[k];
+      Object.assign(bag, cleanTiles[i]);
+    });
+  }
   const me = w.getChosenCiv();
   me.era = 1;
   me.wood = 500;
   me.stone = 500;
   me.gold = 50;
-  for (let y = 30; y < 70; y++) {
-    for (let x = 30; x < 70; x++) {
-      const t = w.tiles[y][x];
-      t.terrain = 'grass';
-      t.elevation = 1;
-      t.structure = 'none';
-      t.zone = 'none';
-      t.resourceNode = 'none';
-      t.resourceAmount = 0;
-      t.ownerCivId = me.id;
-      t.buildProgress = 100;
-      t.multiTileOrigin = null;
-      t.multiTileSize = null;
-      t.elevatedDeck = undefined;
-      t.roadStyle = undefined;
-      t.districtId = null;
-    }
-  }
   return w;
 }
 
@@ -118,5 +143,17 @@ describe('the lot paths with the lodge forced into them', () => {
     expect(d.structure).toBe('none');
     expect(d.resourceNode).toBe('coal');
     expect(d.resourceAmount).toBe(TONS);
+  });
+
+  it('the shared arena is put back exactly between cases, so reusing one world hides nothing', () => {
+    const w = arena();
+    expect(w.applyToolToTiles(TOOL, block(40, 40, 2)).appliedCount).toBe(1);
+    w.tiles[50][50].resourceNode = 'oil';
+    w.tiles[50][50].resourceAmount = TONS;
+    expect(w.getChosenCiv().wood).toBeLessThan(500); // the lot was paid for
+    expect(arena()).toBe(w);
+    expect(liveTiles).toHaveLength((A1 - A0) * (A1 - A0));
+    expect(liveTiles).toEqual(cleanTiles);
+    expect(w.getChosenCiv().wood).toBe(500);
   });
 });

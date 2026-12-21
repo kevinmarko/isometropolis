@@ -8,7 +8,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { HUNTING_BUILDERS } from '../render3d/buildings/huntingBuildings.ts';
+import { HUNTING_BUILDERS, LODGE_DOOR } from '../render3d/buildings/huntingBuildings.ts';
 import { Frame, hash01, localSides, type Lot } from '../render3d/buildings/kit.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { BUILDING_BUILDERS } from '../render3d/buildings/registry.ts';
@@ -26,12 +26,10 @@ const FACINGS: Array<[number, number]> = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 /** The steady glow band starts here; anything between 0 and this is the flickering neon / window band. */
 const STEADY_GLOW = 2.5;
 
-/** Local frame vectors for a rotation, the same table `Frame` uses: V points at the street, U across the lot. */
+/** Local frame vectors for a rotation, read off `Frame` itself: V points at the street, U across the lot. */
 function frameVecs(rot: number): { ux: number; uz: number; vx: number; vz: number } {
-  const r = ((rot % 4) + 4) % 4;
-  const V = [[0, 1], [1, 0], [0, -1], [-1, 0]][r];
-  const U = [[1, 0], [0, -1], [-1, 0], [0, 1]][r];
-  return { ux: U[0], uz: U[1], vx: V[0], vz: V[1] };
+  const f = new Frame({ s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() }, 0, 0, 0, rot);
+  return { ux: f.Ux, uz: f.Uz, vx: f.Vx, vz: f.Vz };
 }
 
 interface LocalVert {
@@ -186,9 +184,12 @@ describe('Hunting Lodge 3D look', () => {
         const span = (k: 'u' | 'v' | 'y'): number => Math.max(...glow.map((p) => p[k])) - Math.min(...glow.map((p) => p[k]));
         const mid = (k: 'u' | 'v' | 'y'): number => (Math.max(...glow.map((p) => p[k])) + Math.min(...glow.map((p) => p[k]))) / 2;
         if (span('u') > 0.05 || span('v') > 0.05 || span('y') > 0.05) failures.push(`${label}: glow is bigger than a lamp (${span('u').toFixed(3)} x ${span('y').toFixed(3)} x ${span('v').toFixed(3)})`);
-        if (!(mid('v') > -0.12 && mid('v') < 0.05)) failures.push(`${label}: glow is not on the street wall (v ${mid('v').toFixed(3)})`);
+        // On the street wall itself, and beside the door on its +u side (away from the window): clear of the door frame
+        // (a hand's width from its centre along the wall) but no further, so a lamp moved to the other side fails.
+        if (Math.abs(mid('v') - LODGE_DOOR.v) > 0.03) failures.push(`${label}: glow is not on the street wall (v ${mid('v').toFixed(3)}, the wall is at ${LODGE_DOOR.v})`);
         if (!(mid('y') > 0.05 && mid('y') < 0.2)) failures.push(`${label}: glow is not at doorway height (y ${mid('y').toFixed(3)})`);
-        if (!(mid('u') > -0.35 && mid('u') < 0.1)) failures.push(`${label}: glow is not beside the door (u ${mid('u').toFixed(3)})`);
+        const beside = mid('u') - LODGE_DOOR.u;
+        if (!(beside > 0.05 && beside < 0.1)) failures.push(`${label}: glow is not just beside the door on its +u side (${beside.toFixed(3)} from the door centre along the wall)`);
       }
     }
     expect(failures).toEqual([]);
@@ -247,20 +248,21 @@ describe('Hunting Lodge 3D look', () => {
     const TX = 5, TY = 5;
     type Views = { near: GeoBatch[]; far: GeoBatch[]; standIn: GeoBatch[]; core: GeoBatch[] };
 
-    function buildLod(era: number, powered: boolean, rot: number, mood: Mood | 'scorched' = 'ok'): Views {
+    /** `at` stands the lot on another tile; `flatTint` holds the per-lot tint still, so only the tile can change a colour. */
+    function buildLod(era: number, powered: boolean, rot: number, mood: Mood | 'scorched' = 'ok', at: { tx: number; ty: number; flatTint?: boolean } = { tx: TX, ty: TY }): Views {
       const tiles = Array.from({ length: N }, (_, y) =>
         Array.from({ length: N }, (_, x) => ({ x, y, structure: 'none', zone: 'none', level: 1, multiTileOrigin: null }) as unknown as Tile)
       );
       const mk = (): GeoBatch => new GeoBatch().enableLod();
       const b = { s: mk(), e: mk(), g: mk(), m: mk() };
-      const f = new Frame(b, TX + 0.5, TY + 0.5, 0, rot);
+      const f = new Frame(b, at.tx + 0.5, at.ty + 0.5, 0, rot);
       const damaged = mood === 'damaged';
       const abandoned = mood === 'abandoned';
       const scorched = mood === 'scorched';
       const lot: Lot = {
-        t: tiles[TY][TX], st: ST, tx: TX, ty: TY, w: 1, h: 1, y0: 0, f, hu: 0.5, hv: 0.5,
+        t: tiles[at.ty][at.tx], st: ST, tx: at.tx, ty: at.ty, w: 1, h: 1, y0: 0, f, hu: 0.5, hv: 0.5,
         style: 'brick', theme: 'auto_era', level: 1, density: 1, era,
-        r: (salt: number) => hash01(TX, TY, salt),
+        r: (salt: number) => (at.flatTint ? 0.5 : hash01(at.tx, at.ty, salt)),
         tiles, state: undefined as never,
         waterSides: localSides(NONE, rot), waterWorld: NONE, railSides: localSides(NONE, rot), railWorld: NONE,
         lit: powered && mood === 'ok' ? 0.7 : 0, abandoned, damaged, scorched,
@@ -387,6 +389,48 @@ describe('Hunting Lodge 3D look', () => {
       }
       // Every era has its own palette.
       expect(seen.size).toBe(5 - MIN_ERA + 1);
+    });
+
+    /** The bone-coloured trophy bar, the only thing drawn in the far view alone: authored in this exact colour. */
+    const BONE = rgb('#d9cfb8');
+    const SPOTS: Array<[number, number]> = [];
+    for (let ty = 2; ty < 12; ty++) for (let tx = 2; tx < 12; tx++) SPOTS.push([tx, ty]);
+    const hex = (c: number[]): string => c.map((x) => x.toFixed(3)).join(',');
+
+    it('control: the city colour grade does recolour a pale wall by tile, so the test below has something to catch', () => {
+      const seen = new Set<string>();
+      for (const [tx, ty] of SPOTS) {
+        const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
+        new Frame(b, tx + 0.5, ty + 0.5, 0, 0).box(b.s, 0, 0, 0, 0.1, 0.1, 0.1, BONE);
+        seen.add(hex(Array.from(b.s.col).slice(0, 3)));
+      }
+      expect(seen.size, 'one pale colour, drawn through a plain Frame on 100 tiles').toBeGreaterThan(3);
+    });
+
+    it('keeps its authored colours wherever it stands: the city colour grade never recolours the lodge', () => {
+      // Without the keepColours wrapper the pale trophy bar takes a hue picked from its tile. The per-lot tint is held
+      // flat so that the tile is the only thing that could move a colour, and every colour is compared, near and far.
+      const colours = (v: Views): number[] => [...v.near, ...v.far].flatMap((bat) => Array.from(bat.col));
+      const ref = colours(buildLod(3, true, 0, 'ok', { tx: SPOTS[0][0], ty: SPOTS[0][1], flatTint: true }));
+      expect(ref.length).toBeGreaterThan(1000);
+      const recoloured: string[] = [];
+      const offPalette: string[] = [];
+      for (const [tx, ty] of SPOTS) {
+        const v = buildLod(3, true, 0, 'ok', { tx, ty, flatTint: true });
+        const got = colours(v);
+        if (got.length !== ref.length || got.some((c, i) => c !== ref[i])) recoloured.push(`${tx},${ty}`);
+        // And the far-only bar is the authored bone colour on every face, not just the same colour as at the first tile.
+        for (const bat of v.standIn) {
+          for (let i = 0; i < bat.col.length; i += 3) {
+            if (Math.abs(bat.col[i] - BONE[0]) + Math.abs(bat.col[i + 1] - BONE[1]) + Math.abs(bat.col[i + 2] - BONE[2]) > 1e-3) {
+              offPalette.push(`${tx},${ty}`);
+              break;
+            }
+          }
+        }
+      }
+      expect(recoloured, 'tiles where the lodge came out in other colours than at the first tile').toEqual([]);
+      expect(offPalette, 'tiles where the far trophy bar is not its authored bone colour').toEqual([]);
     });
   });
 });

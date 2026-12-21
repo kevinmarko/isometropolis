@@ -8,12 +8,10 @@
  * them. Small hand-made arenas on a `living_pantheon` world, as in oilRefinery.test.ts.
  */
 // @ts-ignore vite ?raw imports (no vite/client types in this tsconfig)
-import civAiSrc from '../sim/civAi.ts?raw';
-// @ts-ignore vite ?raw imports
 import hudSrc from '../ui/hud.ts?raw';
 // @ts-ignore vite ?raw imports
 import indexHtml from '../../index.html?raw';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { resolvePreviewStructure } from '../render/sprites.ts';
 import { accumulateStructureCount, createEmptyCounts, stepCivilizationsTick } from '../sim/civAi.ts';
 import { jobsProvidedBy } from '../sim/citySystems.ts';
@@ -275,9 +273,10 @@ describe('the lodge never erases a deposit, by any path that can place a structu
     expect(res.skipped.some((n) => /resource camps/.test(n.reason))).toBe(true);
   });
 
-  it('every path that can place a structure for the player goes through the decree guard', () => {
-    // The lot paths of applyToolToTiles and previewToolDetails read depositRefusal, which now names the lodge tool; the
-    // single-tile path reads it before building. (The forced lot run is in huntingLodgeLotPaths.test.ts.)
+  it('the two deposit helpers the placement code reads (depositRefusal, resolveDecreeStructure) refuse a lodge on a coal seam and allow bare ground', () => {
+    // Only what those two helpers answer is pinned here. That the single-tile decree, the drag and the preview paths act
+    // on the answer is the tests above; the lot paths, which a real drag of this 1x1 tool never takes, are in
+    // huntingLodgeLotPaths.test.ts.
     const { w } = arena();
     const d = deposit(w, 40, 40, 'coal');
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -323,15 +322,154 @@ describe('the census', () => {
   });
 });
 
+/* ------------------------------------------------------------------------------------------ */
+/* Who builds a lodge: the source scan                                                          */
+/* ------------------------------------------------------------------------------------------ */
+const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
+interface FsLike {
+  readFileSync(p: string, enc: string): string;
+  readdirSync(p: string, opts: { recursive: boolean }): string[];
+}
+
+/** The lodge as it is written in source: its structure id, and its decree tool id (which contains the first). */
+const LODGE_IDS = /civ_hunting_lodge|hunting_lodge/;
+const LODGE_TOOL_ID = /civ_hunting_lodge/;
+/** A wider net for the AI's own pick tables, which may also key a lodge by a camel-case name such as `huntingLodge`. */
+const LODGE_ANY_SPELLING = /hunting[_ ]?lodge/i;
+
+/**
+ * Where a lodge may be named in the sim, and why. The computer civs never build one, so the question for every file is
+ * whether it could make one *happen* for them. A file that picks or weights what an AI civ builds (a weighted list, a
+ * wishlist, a target table, a site scorer) must never be here. A file that only defines the lodge, counts it, refuses to
+ * place it or draws on it may be. Judged one by one against today's mentions:
+ */
+const MAY_NAME_THE_LODGE: Readonly<Record<string, string>> = {
+  'src/sim/constants.ts': 'defines it: the structure and tool definitions, and its zone category',
+  'src/sim/engine.ts': "the player's placement (decree, drag, preview, deposit refusal, lot paths) and its slot in the save format",
+  'src/sim/citySystems.ts': 'counts the jobs it gives',
+  'src/sim/smartTools.ts': "the player's toolbar: its category, age gate and search words",
+  'src/sim/blueprints.ts': 'refuses to copy it into a blueprint',
+  'src/sim/civAi.ts': 'the census only (it counts finished lodges and hands them to the herd step); the pick lists in the same file are checked on their own below',
+  'src/sim/hunting.ts': "the deer kept around a finished lodge, for the player's civ only: it reads lodges and never chooses what to build",
+  'src/sim/units.ts': "the lodge's hunter, for the player's civ only: it walks to a deer and home again, and retires when its lodge is gone",
+};
+/** Of those, only these three may spell out the decree tool id: a tool is something the player presses. */
+const MAY_NAME_THE_LODGE_TOOL: readonly string[] = ['src/sim/constants.ts', 'src/sim/engine.ts', 'src/sim/smartTools.ts'];
+// A new file goes in the table above with a one-line reason, and only if it walks, spawns, counts or draws. Anything that
+// chooses what a civ builds stays out; a hunter spawner added to civAi.ts is covered by that file's entry, and still must
+// not name the lodge inside any of the pick lists below.
+
+/**
+ * What an AI civ builds is chosen in civAi.ts by these functions and tables: the zone-growth lists, the wishlist and its
+ * waste / water sub-lists, the site finders and scorers, the leisure picks and the upgrade / target tables. The census
+ * (`accumulateStructureCount`) is deliberately not here.
+ */
+const AI_PICK_CODE = [
+  'pickArchetypeForZone', 'isArchetypeValidForZoneTier', 'diversifyZoneOptions', 'weightedPick', 'processZonesForCiv',
+  'runBusinessTurnover', 'rebuildClosedLot', 'chooseAiBuild', 'pickAiWasteBuild', 'pickAiWaterBuild',
+  'findBuildSiteForCiv', 'siteSharedScore', 'placeAiStructure', 'stepAiLeisureBuild', 'chooseReservePiece',
+  'chooseWaterfrontPiece', 'AI_GROWTH_CFG', 'AI_HOME_KINDS', 'AI_LEISURE_KINDS', 'AI_LEISURE_SET', 'UPGRADABLE_STRUCTURES',
+] as const;
+
+/** The paths (`src/sim/...`) of the files in `files` whose text matches `re`. */
+function filesMatching(files: ReadonlyMap<string, string>, re: RegExp): string[] {
+  return [...files].filter(([, src]) => re.test(src)).map(([rel]) => rel).sort();
+}
+
+/** The text of the top-level function or const `name` in `src` (to its closing brace or bracket in column 0), or null. */
+function topLevelDeclaration(src: string, name: string): string | null {
+  const lines = src.split('\n');
+  const head = new RegExp(`^(?:export )?(?:async )?(?:function\\*? |const |let )${name}\\b`);
+  const start = lines.findIndex((l) => head.test(l));
+  if (start < 0) return null;
+  const isFunction = /\bfunction\b/.test(lines[start]);
+  if (!isFunction && lines[start].trimEnd().endsWith(';')) return lines[start];
+  const close = isFunction ? /^}/ : /^[\]}]/;
+  const end = lines.findIndex((l, i) => i > start && close.test(l));
+  return lines.slice(start, end < 0 ? lines.length : end + 1).join('\n');
+}
+
+/** Which of the named AI pick declarations in `civAiSrc` are missing, and which of the rest name a lodge. */
+function scanPickCode(civAiSrc: string, names: readonly string[]): { missing: string[]; naming: string[] } {
+  const missing: string[] = [];
+  const naming: string[] = [];
+  for (const name of names) {
+    const body = topLevelDeclaration(civAiSrc, name);
+    if (body === null) missing.push(name);
+    else if (LODGE_ANY_SPELLING.test(body)) naming.push(name);
+  }
+  return { missing, naming };
+}
+
 describe('who builds a lodge', () => {
   const RIVAL_TICKS = 60;
+  let sim = new Map<string, string>();
 
-  it('no computer civ ever builds one: no AI list holds it', () => {
-    expect(civAiSrc).not.toMatch(/civ_hunting_lodge/);
-    // The only mentions in the AI file are the census (finished lodges): nothing picks, wishes for or places one.
-    const mentions = (civAiSrc as string).split('\n').filter((l) => /hunting_lodge|huntingLodges/.test(l));
-    expect(mentions.length).toBeGreaterThan(0);
-    for (const l of mentions) expect(l).not.toMatch(/push\(|ToolId|placeAiStructure|wishlist|pick\(|tgt\(|have\(/i);
+  beforeAll(async () => {
+    const fs = (await import('node:fs' as string)) as FsLike;
+    const dir = `${REPO_ROOT}src/sim`;
+    sim = new Map(
+      fs
+        .readdirSync(dir, { recursive: true })
+        .map((f) => String(f))
+        .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.d.ts'))
+        .map((f): [string, string] => [`src/sim/${f}`, fs.readFileSync(`${dir}/${f}`, 'utf8')])
+    );
+  });
+
+  it('the scan reads the whole sim and sees the lodge where it is defined and placed', () => {
+    expect(sim.size).toBeGreaterThan(80);
+    const named = filesMatching(sim, LODGE_IDS);
+    expect(named).toEqual(expect.arrayContaining(['src/sim/constants.ts', 'src/sim/engine.ts', 'src/sim/civAi.ts']));
+  });
+
+  it('no computer civ ever builds one: no sim file outside the allowed set names the lodge, and only the toolbar files name its tool', () => {
+    const allowed = Object.keys(MAY_NAME_THE_LODGE);
+    const strayFiles = filesMatching(sim, LODGE_IDS).filter((f) => !allowed.includes(f));
+    expect(strayFiles, 'a new file names hunting_lodge: add it to MAY_NAME_THE_LODGE only if it defines, counts, refuses or draws it, never if it picks or weights what a civ builds').toEqual([]);
+    const strayTools = filesMatching(sim, LODGE_TOOL_ID).filter((f) => !MAY_NAME_THE_LODGE_TOOL.includes(f));
+    expect(strayTools, 'a new file names civ_hunting_lodge, the tool the player presses').toEqual([]);
+  });
+
+  it('no computer civ ever builds one: none of the AI pick lists, tables and site finders in civAi.ts names a lodge', () => {
+    const civAi = sim.get('src/sim/civAi.ts') ?? '';
+    const { missing, naming } = scanPickCode(civAi, AI_PICK_CODE);
+    expect(missing, 'AI_PICK_CODE names something civAi.ts no longer declares: update the list').toEqual([]);
+    expect(naming).toEqual([]);
+    // The player's tool id is not used anywhere in the AI file, census and spawner included.
+    expect(civAi).not.toMatch(LODGE_TOOL_ID);
+  });
+
+  it('the scan catches what it is meant to catch (self-check on made-up sources)', () => {
+    const files = new Map([
+      ['src/sim/constants.ts', "hunting_lodge: { type: 'hunting_lodge' }, civ_hunting_lodge: {}"],
+      ['src/sim/aiNaval.ts', "const roll = pickInd(r, [['dock', 0.4], ['hunting_lodge', 0.1]]);"],
+      ['src/sim/units.ts', 'for (const u of units) step(u);'],
+    ]);
+    expect(filesMatching(files, LODGE_IDS)).toEqual(['src/sim/aiNaval.ts', 'src/sim/constants.ts']);
+    expect(filesMatching(files, LODGE_TOOL_ID)).toEqual(['src/sim/constants.ts']);
+
+    const civAi = [
+      'const AI_TARGETS = {',
+      '  huntingLodge: { popPer: 600, max: 2 },',
+      '};',
+      "const AI_HOME_KINDS: readonly StructureType[] = ['house', 'townhouse'];",
+      'export function chooseAiBuild(',
+      '  ctx: WorldContext',
+      '): StructureType | null {',
+      "  pick('lumber_camp', have('lumber_camp', stat.mills) < 3);",
+      '  return null;',
+      '}',
+      'export function weightedPick(roll: number): StructureType {',
+      "  return roll < 0.5 ? 'farm' : 'hunting_lodge';",
+      '}',
+      'export function accumulateStructureCount(c: CivStructureCounts, t: Tile): void {',
+      "  if (t.structure === 'hunting_lodge') c.huntingLodges++;",
+      '}',
+    ].join('\n');
+    const names = ['AI_TARGETS', 'AI_HOME_KINDS', 'chooseAiBuild', 'weightedPick', 'noSuchThing'];
+    // A lodge in a pick function or table is caught (also by its camel-case name); the census line below it is not; a renamed function is reported.
+    expect(scanPickCode(civAi, names)).toEqual({ missing: ['noSuchThing'], naming: ['AI_TARGETS', 'weightedPick'] });
   });
 
   it('no computer civ ever builds one: a run of a world with rivals leaves none', () => {

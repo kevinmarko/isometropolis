@@ -48,6 +48,8 @@ const WALL_TOP = WALL_Y + WALL_H;
 const ROOF_H = 0.25;
 const COURSES = 5;
 const DOOR_U = -0.13;
+/** Where the street door stands: local u along the street wall, and the v of that wall. The tests measure what hangs beside it from here. */
+export const LODGE_DOOR = { u: DOOR_U, v: CV1 } as const;
 
 /** Slanted square-section prism from `a` to `b` (local u, y, v), half-width `w`. Open ended: the ends sit inside other parts. */
 function strut(f: Frame, bat: GeoBatch, a: V3, b: V3, w: number, col: RGB): void {
@@ -215,11 +217,7 @@ function drawLodge(lot: Lot): void {
 }
 
 /** The Hunting Lodge: a log cabin with a steep roof, antlers over the door, a drying rack, a woodpile and a small chimney. */
-export function buildHuntingLodge(lot: Lot): void {
-  keepNaturalColours(lot);
-}
-
-const keepNaturalColours = keepColours(drawLodge);
+export const buildHuntingLodge = keepColours(drawLodge);
 
 export const HUNTING_BUILDERS: Record<HuntingStructureType, (lot: Lot) => void> = {
   hunting_lodge: buildHuntingLodge,

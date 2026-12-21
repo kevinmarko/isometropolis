@@ -778,7 +778,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   war_memorial: 'building', // [feat-war-economy]
   oil_derrick: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
   refinery: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
-  hunting_lodge: 'building', // [feat-resource-deposits-fish-game] the Lumber Mill's look until it gets its own (huntingBuildings.ts)
+  hunting_lodge: 'building', // [feat-resource-deposits-fish-game] its own look (huntingBuildings.ts)
   museum: 'building',
   lighthouse: 'building',
   cathedral: 'building',
