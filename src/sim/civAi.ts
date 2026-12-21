@@ -33,10 +33,13 @@ import {
   COAL_MINE_DRAIN_PER_TICK,
   COAL_MINE_YIELD_PER_TICK,
   ERA_DEFS,
+  OIL_DERRICK_DRAIN_PER_TICK,
+  OIL_DERRICK_YIELD_PER_TICK,
   MAX_ERA,
   STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
   coalSale,
+  oilSale,
   createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
@@ -201,7 +204,7 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
-import { hasStoneDeposit, isCoalSeam } from './mineSites.ts';
+import { hasStoneDeposit, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
@@ -1011,10 +1014,11 @@ export function pickArchetypeForZone(
       ['food_plant', 0.14],
     ]);
   }
-  // A coal seam is kept for the Coal Mine (no lumber camp or stone mine on one), and a stone mine needs a real stone or
-  // gold-ore deposit: a bare hill or scorched rock no longer counts, so a mining district only mines its deposits.
-  const onCoalSeam = isCoalSeam(t);
-  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && onCoalSeam)) {
+  // A coal seam or oil field is kept for its own decree (no lumber camp or stone mine on one), and a stone mine needs a
+  // real stone or gold-ore deposit: a bare hill or scorched rock no longer counts, so a mining district only mines its
+  // deposits.
+  const onReservedDeposit = isReservedDeposit(t);
+  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && onReservedDeposit)) {
     return tier === 1 ? 'lumber_camp' : pickInd(roll, [['furniture_mill', 0.52], ['workshop', 0.36], ['logistics_hub', era >= 2 ? 0.18 : 0]]);
   }
   if (spec === 'mining' && tier <= 2 && hasStoneDeposit(t)) {
@@ -1044,7 +1048,7 @@ export function pickArchetypeForZone(
   };
 
   if (tier === 1) {
-    if (!onCoalSeam && (t.terrain === 'forest' || t.resourceNode === 'timber')) return 'lumber_camp';
+    if (!onReservedDeposit && (t.terrain === 'forest' || t.resourceNode === 'timber')) return 'lumber_camp';
     if (hasStoneDeposit(t)) return 'mine';
     const fertile = t.terrain === 'fertile' || t.fertility >= 62 || era === 1;
     const options: Array<readonly [StructureType, number]> = [
@@ -1223,10 +1227,10 @@ export function isArchetypeValidForZoneTier(
     }
     if (st === 'business_park' || st === 'logistics_hub' || st === 'workshop' || st === 'furniture_mill' || st === 'food_plant') return true;
   }
-  // Mirrors the picker above, tile for tile: a coal seam is never given a lumber camp, and only a real deposit is given a
+  // Mirrors the picker above, tile for tile: a coal seam or oil field is never given a lumber camp, and only a real deposit is given a
   // mine. Off a deposit the ordinary pool below applies; a mine already standing there stays valid (built mines are
   // grandfathered, so the upgrade scan never tears one down for the new rule).
-  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && isCoalSeam(t))) {
+  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && isReservedDeposit(t))) {
     return tier === 1 ? st === 'lumber_camp' : st === 'furniture_mill' || st === 'workshop' || (era >= 2 && st === 'logistics_hub');
   }
   if (spec === 'mining' && tier <= 2) {
@@ -2009,6 +2013,8 @@ export function processZonesForCiv(
     if (built >= maxNewZoneBuilds) break;
     const t = item.tile;
     if (t.zone === 'none' || (t.structure !== 'none' && t.structure !== 'ruins') || isMultiTile(t)) continue;
+    // A coal seam or oil field is kept for its own decree: zoned growth never builds over one (and so never erases it).
+    if (isReservedDeposit(t)) continue;
     // Empty commercial lots in a Nightlife & Neon Quarter are filled by growNightlifeQuarters (one varied venue at a
     // time, big ones included) instead of by ordinary shopfront growth.
     if (t.zone === 'commercial' && getDistrictForTile(ctx, t)?.specialization === 'nightlife_quarter') continue;
@@ -2068,6 +2074,7 @@ export function processZonesForCiv(
               (cell.structure !== 'none' && cell.structure !== 'ruins') ||
               isViaductOverhead(cell, ctx.tiles) ||
               isMultiTile(cell) ||
+              isReservedDeposit(cell) || // a merged lot never swallows a neighbouring seam or oil field either
               cell.onFire > 0 ||
               cell.plagueTimer > 0
             ) {
@@ -3003,13 +3010,14 @@ function touchesHighway(ctx: WorldContext, x: number, y: number): boolean {
   return false;
 }
 
-/** Every cell of a w x h footprint (origin top-left) is empty, level, buildable and this civ's or unclaimed. */
+/** Every cell of a w x h footprint (origin top-left) is empty, level, buildable, off any coal seam or oil field and this civ's or unclaimed. */
 function footprintFree(ctx: WorldContext, civ: Civilization, x: number, y: number, w: number, h: number, elevation: number): boolean {
   for (let dy = 0; dy < h; dy++) {
     for (let dx = 0; dx < w; dx++) {
       if (!inBounds(x + dx, y + dy)) return false;
       const c = ctx.tiles[y + dy][x + dx];
       if (c.structure !== 'none' || c.elevatedDeck || c.elevation !== elevation || c.terrain === 'lava') return false;
+      if (isReservedDeposit(c)) return false;
       if (c.ownerCivId !== null && c.ownerCivId !== civ.id) return false;
     }
   }
@@ -3055,8 +3063,12 @@ export function placeAiStructure(
         cell.subwayTunnel = true;
         maybeDiscoverTunnelArtifact(ctx, civ, cell, 'subway');
       }
-      cell.resourceNode = 'none';
-      cell.resourceAmount = 0;
+      // Site pickers keep clear of coal seams and oil fields; this is the backstop for the few that do not: a deposit is
+      // never erased.
+      if (!isReservedDeposit(cell)) {
+        cell.resourceNode = 'none';
+        cell.resourceAmount = 0;
+      }
       cell.multiTileOrigin = multi ? { x: site.x, y: site.y } : null;
       cell.multiTileSize = multi ? { ...dims } : null;
       cell.buildingRot = placedRot;
@@ -3175,10 +3187,10 @@ function siteSharedScore(
   if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
   if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
   if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) return -Infinity;
-  // Same rule as the Mill / Mine decree (mineSites.ts): a mine needs a real stone or gold-ore deposit, and neither a
-  // mine nor a lumber camp is ever sited on a coal seam, which is kept for the Coal Mine.
+  // Same rules as the Mill / Mine decree (mineSites.ts): a mine needs a real stone or gold-ore deposit, and no AI site
+  // of any kind lands on a coal seam or oil field, which are kept for their own decrees (building there would erase it).
   if (kind === 'mine' && !hasStoneDeposit(t)) return -Infinity;
-  if ((kind === 'mine' || kind === 'lumber_camp') && isCoalSeam(t)) return -Infinity;
+  if (isReservedDeposit(t)) return -Infinity;
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
   if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
@@ -3353,6 +3365,12 @@ export interface CivStructureCounts {
    * seams without another map scan. Live tile objects: only the real income step may change them.
    */
   coalSeams: Tile[];
+  /** Finished Oil Derricks (a derrick pumps oil, not stone). [feat-resource-deposits-oil] */
+  oilDerricks: number;
+  /** The field tiles of the finished Oil Derricks that still have oil under them. Live tile objects: only the real income step may change them. */
+  oilFields: Tile[];
+  /** Finished Oil Refineries. One is enough for the better oil price; a second adds nothing. [feat-resource-deposits-oil] */
+  refineries: number;
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3512,6 +3530,9 @@ export function createEmptyCounts(): CivStructureCounts {
     mines: 0,
     coalMines: 0,
     coalSeams: [],
+    oilDerricks: 0,
+    oilFields: [],
+    refineries: 0,
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -3762,6 +3783,15 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
       c.coalMines++;
       if (t.resourceNode === 'coal' && t.resourceAmount > 0) c.coalSeams.push(t);
     }
+  } else if (t.structure === 'oil_derrick') {
+    // Same rule as the coal mine: only a finished derrick pumps, so the preview shows the rate that is paid.
+    if (t.buildProgress >= 100) {
+      c.oilDerricks++;
+      if (t.resourceNode === 'oil' && t.resourceAmount > 0) c.oilFields.push(t);
+    }
+  } else if (t.structure === 'refinery') {
+    // Counted only when finished, so the price shown in the preview is the price paid.
+    if (isWorkingRefinery(t)) c.refineries++;
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
     if (spec === 'forestry') c.forestryWoodBonus += 0.7 * yieldWt;
@@ -4150,6 +4180,24 @@ function createEmptyReport(ctx: WorldContext, civ: Civilization): CitySystemsRep
   };
 }
 
+/**
+ * Whether this civ digs and sells coal. Coal is a player feature: the computer civs keep a `coal` field (saves round-trip
+ * it as 0) but never dig, hold or sell any, so a mine taken in
+ * war leaves its seam as it was. A city from before coal existed (no stockpile) is out too.
+ */
+function civMinesCoal(ctx: WorldContext, civ: Civilization): boolean {
+  return civ.coal !== undefined && civ.id === ctx.chosenCivId;
+}
+
+/**
+ * Whether this civ pumps and sells oil. Same gate as coal: a player feature. The computer civs keep an `oil` field (saves
+ * round-trip it as 0) but never pump, hold or sell any, so a derrick taken in war leaves its field as it was. A city from
+ * before oil existed (no stockpile) is out too. [feat-resource-deposits-oil]
+ */
+function civPumpsOil(ctx: WorldContext, civ: Civilization): boolean {
+  return civ.oil !== undefined && civ.id === ctx.chosenCivId;
+}
+
 function computeRawYields(
   ctx: WorldContext,
   civ: Civilization,
@@ -4164,6 +4212,8 @@ function computeRawYields(
   stone: number;
   /** Tons of coal the Coal Mines dig this tick. A read only: the income step does the digging. */
   coal: number;
+  /** Tons of oil the derricks add to the stockpile this tick. [feat-resource-deposits-oil] */
+  oil: number;
   gold: number;
   tourismGrossGold: number;
   tourismUpkeepGold: number;
@@ -4541,13 +4591,24 @@ function computeRawYields(
     factionMods.faithMult *
     charterMods.faithMult;
   // Coal Mines: a flat load from each seam that still has coal (no staffing or power factor), never more than the seam
-  // holds. A city from before coal existed has no stockpile to add it to, so it digs nothing.
+  // holds. A city from before coal existed has no stockpile to add it to, so it digs nothing, and only the player's
+  // city digs at all (see civMinesCoal).
   let coal = 0;
-  if (civ.coal !== undefined) {
+  if (civMinesCoal(ctx, civ)) {
     for (let i = 0; i < stat.coalSeams.length; i++) {
       const seam = stat.coalSeams[i];
       if (seam.resourceNode === 'coal' && seam.resourceAmount > 0) {
         coal += Math.min(COAL_MINE_YIELD_PER_TICK, seam.resourceAmount);
+      }
+    }
+  }
+  // Oil Derricks: the same flat load per field that still has oil, never more than the field holds. Reads only.
+  let oil = 0;
+  if (civPumpsOil(ctx, civ)) {
+    for (let i = 0; i < stat.oilFields.length; i++) {
+      const field = stat.oilFields[i];
+      if (field.resourceNode === 'oil' && field.resourceAmount > 0) {
+        oil += Math.min(OIL_DERRICK_YIELD_PER_TICK, field.resourceAmount);
       }
     }
   }
@@ -4558,6 +4619,7 @@ function computeRawYields(
     wood,
     stone,
     coal,
+    oil,
     gold,
     tourismGrossGold,
     tourismUpkeepGold,
@@ -4716,6 +4778,14 @@ export interface EconomyBreakdown {
   coalPerTick: number;
   /** Gold the coal stockpile sells for this tick, after this tick's digging is added (0 for a city with no coal stock). */
   coalSalesGoldPerTick: number;
+  /** Tons of oil the Oil Derricks pump each tick (0 for a city with no oil stock). */
+  oilPerTick: number;
+  /** Gold the oil stockpile sells for this tick, after this tick's pumping is added (0 for a city with no oil stock). */
+  oilSalesGoldPerTick: number;
+  /** True while a finished Oil Refinery stands: oil sells at the refined price. [feat-resource-deposits-oil] */
+  oilRefined: boolean;
+  /** Tons of oil the gas power plants burned in place of gold on the last bill (0 for a city with no oil stock). */
+  oilBurnedPerTick: number;
   goldPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
@@ -4792,7 +4862,15 @@ export function computeEconomyBreakdown(
     stonePerTick: round1(raw.stone),
     coalPerTick: round1(raw.coal),
     // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
-    coalSalesGoldPerTick: civ.coal === undefined ? 0 : round1(coalSale(civ.coal + raw.coal).gold),
+    coalSalesGoldPerTick: civMinesCoal(ctx, civ) ? round1(coalSale((civ.coal ?? 0) + raw.coal).gold) : 0,
+    oilPerTick: round1(raw.oil),
+    // The same sale the income step makes, at the refined price while a finished Refinery stands, on what is left after the
+    // gas plants burn their oil and the derricks pump.
+    oilSalesGoldPerTick: civPumpsOil(ctx, civ)
+      ? round1(oilSale(Math.max(0, (civ.oil ?? 0) - (civ.gasOilBurnedTons ?? 0)) + raw.oil, stat.refineries > 0).gold)
+      : 0,
+    oilRefined: civPumpsOil(ctx, civ) && stat.refineries > 0,
+    oilBurnedPerTick: civPumpsOil(ctx, civ) ? round1(Math.min(civ.gasOilBurnedTons ?? 0, civ.oil ?? 0)) : 0,
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -4831,6 +4909,7 @@ export function computeEconomyBreakdown(
           stat.mills +
             stat.mines +
             stat.coalMines +
+            stat.oilDerricks +
             stat.workshops +
             stat.warehouses +
             stat.factories +
@@ -8007,7 +8086,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     // Coal Mines: dig what each seam gives and take the same tons out of it. This is the only place the seams change
     // (the HUD rate preview and every other pass only read them), and it runs once per macro tick. The seam is read
     // again here, so one that was built over or terraformed since the census digs nothing and credits nothing.
-    if (civ.coal !== undefined && stat.coalSeams.length > 0) {
+    const minesCoal = civMinesCoal(ctx, civ);
+    if (minesCoal && stat.coalSeams.length > 0) {
       let dug = 0;
       for (let i = 0; i < stat.coalSeams.length; i++) {
         const seam = stat.coalSeams[i];
@@ -8031,18 +8111,54 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           seam.resourceAmount -= take;
         }
       }
-      civ.coal += dug;
+      civ.coal = (civ.coal ?? 0) + dug;
     }
     // Coal sells for gold: a share of the stockpile, counted after this tick's digging was added, goes to market. This
     // runs for any city with a stockpile, mine or no mine, so what is left after a seam runs dry still sells down to 0.
-    // A legacy city (no stockpile) sells nothing.
+    // A legacy city (no stockpile) and every computer civ (even one holding a captured Coal Mine) sells nothing.
     let coalSaleGold = 0;
-    if (civ.coal !== undefined) {
-      const sale = coalSale(civ.coal);
-      civ.coal -= sale.tons;
+    if (minesCoal) {
+      const sale = coalSale(civ.coal ?? 0);
+      civ.coal = (civ.coal ?? 0) - sale.tons;
       coalSaleGold = sale.gold;
     }
-    civ.gold += yields.gold + coalSaleGold;
+    // Oil Derricks: pump what each field gives and take the same tons out of it (the only place a field changes), then
+    // sell a share of the stockpile with the coal. The field is read again here, so one that was built over or
+    // terraformed since the census pumps nothing and credits nothing. [feat-resource-deposits-oil]
+    const pumpsOil = civPumpsOil(ctx, civ);
+    if (pumpsOil && stat.oilFields.length > 0) {
+      let pumped = 0;
+      for (let i = 0; i < stat.oilFields.length; i++) {
+        const field = stat.oilFields[i];
+        if (
+          field.ownerCivId !== civ.id ||
+          field.structure !== 'oil_derrick' ||
+          field.buildProgress < 100 ||
+          field.resourceNode !== 'oil' ||
+          field.resourceAmount <= 0
+        ) {
+          continue;
+        }
+        const take = Math.min(OIL_DERRICK_DRAIN_PER_TICK, field.resourceAmount);
+        pumped += take;
+        if (take >= field.resourceAmount) {
+          // Pumped dry. The derrick stays and idles; only now does the map redraw.
+          field.resourceAmount = 0;
+          field.resourceNode = 'none';
+          ctx.markTileDirty?.(field.x, field.y, false);
+        } else {
+          field.resourceAmount -= take;
+        }
+      }
+      civ.oil = (civ.oil ?? 0) + pumped;
+    }
+    let oilSaleGold = 0;
+    if (pumpsOil) {
+      const sale = oilSale(civ.oil ?? 0, stat.refineries > 0); // one finished refinery is enough; a second adds nothing
+      civ.oil = (civ.oil ?? 0) - sale.tons;
+      oilSaleGold = sale.gold;
+    }
+    civ.gold += yields.gold + coalSaleGold + oilSaleGold;
     civ.knowledge += yields.lore;
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders

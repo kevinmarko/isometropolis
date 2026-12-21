@@ -61,7 +61,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/expansionFeatures.test.ts', // ~10 s
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/utilPowerAiSim.test.ts', // ~15 s: long computer-civ sim (utilities overhaul, workstream A)
-  'src/__tests__/aiGrowth.test.ts', // ~30 s: 150-tick whole-world AI sim
+  'src/__tests__/aiGrowth.test.ts', // ~40 s: 150-tick whole-world AI sim (the town-count check waits 50 more ticks)
   'src/__tests__/densityDemand.test.ts', // ~28 s: eight 25-30 tick zoned-strip sims
   'src/__tests__/utilWaste.test.ts', // ~35 s: ~100 stepCivilizationsTick calls on whole worlds
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
@@ -124,11 +124,19 @@ export const HEAVY_TESTS = [
   // [review-fix] X: measured by W1 on the worldgen / terraform work
   'src/__tests__/mapPresets.test.ts', // ~25-36 s: builds every map preset
   'src/__tests__/terraformBrushes.test.ts', // ~10 s
-  'src/__tests__/coalGeneration.test.ts', // ~11 s: builds every map preset twice, plus three whole worlds
-  'src/__tests__/mineDeposits.test.ts', // ~10 s: builds every map preset once, plus a 20-tick world run
+  'src/__tests__/stoneGuarantee.test.ts', // ~12 s: thirty whole worlds (ten presets at three seeds)
+  'src/__tests__/coalGeneration.test.ts', // ~15 s: builds every map preset twice, plus twenty whole worlds (ten presets at two seeds)
+  'src/__tests__/mineDeposits.test.ts', // ~11-14 s: builds every map preset once, plus small worlds and a few macro ticks
   'src/__tests__/coalMine.test.ts', // ~17 s: 27 small worlds, a few macro ticks each
+  'src/__tests__/coalSeamProtection.test.ts', // ~20 s: AI zoning and site picks over seeded worlds
   'src/__tests__/coalSave.test.ts', // ~7 s: close to the limit under full-suite load
+  'src/__tests__/oilSave.test.ts', // ~6 s alone (same shape as coalSave): close to the limit under full-suite load
+  'src/__tests__/oilDerrick.test.ts', // ~30 s: a dozen small worlds, a seeded rival run and a 120-tick zoning run
+  'src/__tests__/oilGeneration.test.ts', // ~20 s: builds every map preset, plus twenty whole worlds (same shape as coalGeneration) [feat-resource-deposits-oil]
   'src/__tests__/coalSales.test.ts', // ~9-11 s: a dozen small worlds, about 35 income steps at ~150 ms each
+  'src/__tests__/oilSales.test.ts', // ~11 s: a dozen small worlds, about 50 income steps at ~150 ms each [feat-resource-deposits-oil]
+  'src/__tests__/oilHud.test.ts', // ~8 s: drives the real HudView over several worlds, as coalHud does [feat-resource-deposits-oil]
+  'src/__tests__/oilRefinery.test.ts', // ~14 s: a dozen small worlds, income steps at ~150 ms each and a 12-tick rival run [feat-resource-deposits-oil]
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

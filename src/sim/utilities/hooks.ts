@@ -9,6 +9,7 @@
  * Colossus / Titan Foundry half-plant bonuses keep working.
  */
 import type { Civilization, Tile, WorldContext } from '../../types.ts';
+import { OIL_PRICE_GOLD } from '../constants.ts';
 import { isPowerSourceType } from './common.ts';
 import { buildUtilityLedger } from './ledger.ts';
 import { powerSourceCapacityMw, tickPowerSources } from './power.ts';
@@ -46,9 +47,10 @@ export function runUtilityHooks(
   ownedTiles: ReadonlyArray<Tile>,
   utilBudgetMult: number,
   powerSupplyMw: number,
-  powerDemandMw: number
+  powerDemandMw: number,
+  oilGoldPerTon: number = OIL_PRICE_GOLD
 ): void {
-  tickPowerSources(ctx, civ, sites);
+  tickPowerSources(ctx, civ, sites, oilGoldPerTon);
   tickWaterAndSewage(ctx, civ, sites);
   tickWaste(ctx, civ, sites);
   buildUtilityLedger(ctx, civ, { sites, ownedTiles, utilBudgetMult, powerSupplyMw, powerDemandMw });

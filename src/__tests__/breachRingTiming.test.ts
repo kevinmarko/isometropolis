@@ -212,9 +212,9 @@ describe('WorldState.addChronicleLater', () => {
     const w = new WorldState('living_pantheon', 5);
     w.addChronicleLater(0.4, 'late line', 'warn', { x: 3, y: 4 });
     expect(lines(w)).not.toContain('late line');
-    w.stepDeferredChronicle(0.39);
+    w.stepDeferredResults(0.39);
     expect(lines(w)).not.toContain('late line');
-    w.stepDeferredChronicle(0.02);
+    w.stepDeferredResults(0.02);
     expect(lines(w)).toContain('late line');
     expect(w.chronicle.find((c) => c.text === 'late line')).toMatchObject({ severity: 'warn', focusTile: { x: 3, y: 4 } });
   });
@@ -230,9 +230,9 @@ describe('WorldState.addChronicleLater', () => {
     const w = new WorldState('living_pantheon', 5);
     w.addChronicleLater(0.5, 'first', 'info');
     w.addChronicleLater(0.1, 'second', 'info');
-    w.stepDeferredChronicle(0.2); // second is due, first is not: second waits so the news stays in order
+    w.stepDeferredResults(0.2); // second is due, first is not: second waits so the news stays in order
     expect(lines(w)).not.toContain('second');
-    w.stepDeferredChronicle(0.35);
+    w.stepDeferredResults(0.35);
     const order = lines(w).filter((t) => t === 'first' || t === 'second');
     expect(order).toEqual(['second', 'first']); // the chronicle lists newest first, so first was written first
   });
@@ -277,7 +277,7 @@ describe('a city or wonder taken by a shell reads when the shell lands', () => {
     expect(hasStarted(banner!)).toBe(false);
     expect(banner!.timer - banner!.maxTimer).toBeCloseTo(0.4, 6);
     expect(w.chronicle.slice(0, w.chronicle.length - before).some((c) => c.text.includes('captured'))).toBe(false);
-    w.stepDeferredChronicle(0.41);
+    w.stepDeferredResults(0.41);
     expect(w.chronicle.some((c) => c.text.includes('annexing its neighborhood intact'))).toBe(true);
   });
 
@@ -288,5 +288,137 @@ describe('a city or wonder taken by a shell reads when the shell lands', () => {
     const banner = w.effects.find((e) => e.label === 'ANNEXED!');
     expect(banner && hasStarted(banner)).toBe(true);
     expect(w.chronicle.some((c) => c.text.includes('annexing its neighborhood intact'))).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------------------- */
+/* The faith a capture earns: paid when the shell lands, never lost                                               */
+/* ------------------------------------------------------------------------------------------------------------- */
+
+describe('WorldState.addFaithLater', () => {
+  it('pays after the delay, and not before', () => {
+    const w = new WorldState('living_pantheon', 5);
+    w.faith = 100;
+    w.addFaithLater(0.4, 25);
+    expect(w.faith).toBe(100);
+    w.stepDeferredResults(0.39);
+    expect(w.faith).toBe(100);
+    w.stepDeferredResults(0.02);
+    expect(w.faith).toBe(125);
+  });
+
+  it('a delay of 0 or less pays at once, and the faith cap still applies', () => {
+    const w = new WorldState('living_pantheon', 5);
+    w.faith = w.maxFaith - 10;
+    w.addFaithLater(0, 25);
+    expect(w.faith).toBe(w.maxFaith);
+  });
+
+  it('counts down while the sim is paused too', () => {
+    const w = new WorldState('living_pantheon', 5);
+    w.faith = 100;
+    w.addFaithLater(0.3, 20);
+    w.stepVisualEffectsRealtime(0.2);
+    expect(w.faith).toBe(100);
+    w.stepVisualEffectsRealtime(0.2);
+    expect(w.faith).toBe(120);
+  });
+
+  it('a save while the award is waiting pays it first, so saving never loses faith or a line', () => {
+    const w = new WorldState('living_pantheon', 5);
+    w.faith = 100;
+    w.addFaithLater(0.4, 25);
+    w.addChronicleLater(0.4, 'a waiting line', 'info');
+    const saved = w.serialize();
+    expect(w.faith).toBe(125); // paid at the moment of the save
+    expect(w.chronicle.some((c) => c.text === 'a waiting line')).toBe(true);
+    const loaded = WorldState.deserialize(saved);
+    expect(loaded.faith).toBe(125); // and it is in the file
+    loaded.stepDeferredResults(5); // nothing is left waiting that could pay it twice
+    expect(loaded.faith).toBe(125);
+  });
+
+  it('results are delivered once each: a flush does not pay a result that was already due', () => {
+    const w = new WorldState('living_pantheon', 5);
+    w.faith = 100;
+    w.addFaithLater(0.2, 10);
+    w.stepDeferredResults(0.3);
+    w.flushDeferredResults();
+    expect(w.faith).toBe(110);
+  });
+});
+
+describe('the faith for a capture waits for the shell, with the label and the line', () => {
+  function takeCity() {
+    const w = new WorldState('living_pantheon', 777);
+    const a = w.getChosenCiv();
+    const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
+    arena(w, 110, 110);
+    const t = w.tiles[110][113];
+    t.structure = 'town_hall';
+    t.ownerCivId = b.id;
+    t.buildProgress = 100;
+    t.hp = 10;
+    t.maxHp = 100;
+    const other = w.tiles[130][130]; // a second hall, so this is a capture and not a capitulation
+    other.structure = 'town_hall';
+    other.ownerCivId = b.id;
+    other.buildProgress = 100;
+    w.faith = 100;
+    return { w, a, b };
+  }
+
+  it('a city taken by a shell pays its +25 faith on the frame the label and the line arrive', async () => {
+    const { w, a } = takeCity();
+    const { handleStructureDefeatedInCombat } = await import('../sim/warfare.ts');
+    handleStructureDefeatedInCombat(w, 113, 110, a.id, true, 0.4);
+    expect(w.faith).toBe(100); // the shell is still flying
+    w.stepDeferredResults(0.39);
+    expect(w.faith).toBe(100);
+    expect(w.chronicle.some((c) => c.text.includes('annexing its neighborhood intact'))).toBe(false);
+    w.stepDeferredResults(0.02);
+    expect(w.faith).toBe(125); // faith and line together
+    expect(w.chronicle.some((c) => c.text.includes('annexing its neighborhood intact'))).toBe(true);
+  });
+
+  it('a capture with no flight pays at once', async () => {
+    const { w, a } = takeCity();
+    const { handleStructureDefeatedInCombat } = await import('../sim/warfare.ts');
+    handleStructureDefeatedInCombat(w, 113, 110, a.id, true);
+    expect(w.faith).toBe(125);
+  });
+
+  it('faith goes only to the player: a rival taking a city earns the player nothing, now or later', async () => {
+    const { w, b } = takeCity();
+    const a = w.getChosenCiv();
+    const { handleStructureDefeatedInCombat } = await import('../sim/warfare.ts');
+    const t = w.tiles[110][113];
+    t.ownerCivId = a.id; // the player owns it; a rival takes it
+    handleStructureDefeatedInCombat(w, 113, 110, b.id, true, 0.4);
+    w.stepDeferredResults(1);
+    expect(w.faith).toBe(100);
+  });
+
+  it('a world that cannot defer faith still pays it at once, so an award is never lost', async () => {
+    const { w, a } = takeCity();
+    (w as unknown as { addFaithLater?: unknown }).addFaithLater = undefined;
+    const { handleStructureDefeatedInCombat } = await import('../sim/warfare.ts');
+    handleStructureDefeatedInCombat(w, 113, 110, a.id, true, 0.4);
+    expect(w.faith).toBe(125);
+  });
+
+  it('a forced vassalage pays its +20 faith, and its VASSAL! label, when the shell lands', async () => {
+    const w = new WorldState('living_pantheon', 777);
+    const a = w.getChosenCiv();
+    const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
+    w.faith = 100;
+    const { subjugateVassal } = await import('../sim/warfare.ts');
+    const res = subjugateVassal(w, a.id, b.id, 0.4);
+    expect(res.ok).toBe(true);
+    expect(w.faith).toBe(100);
+    const label = w.effects.find((e) => e.label === 'VASSAL!');
+    if (label) expect(hasStarted(label)).toBe(false);
+    w.stepDeferredResults(0.41);
+    expect(w.faith).toBe(120);
   });
 });

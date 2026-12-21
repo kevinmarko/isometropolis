@@ -27,6 +27,7 @@ import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from 
 import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { WAR_MEMORIAL_BUILDERS, type WarMemorialStructureType } from './warMemorialBuilding.ts';
+import { OIL_BUILDERS, type OilStructureType } from './oilBuildings.ts'; // [feat-resource-deposits-oil]
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -130,7 +131,8 @@ export type M2BuildingStructureType =
   | CleanTechStructureType
   | NatureReserveStructureType // [feat-living-waterfronts]
   | WaterfrontStructureType // [feat-living-waterfronts]
-  | WarMemorialStructureType; // [feat-war-economy]
+  | WarMemorialStructureType // [feat-war-economy]
+  | OilStructureType; // [feat-resource-deposits-oil]
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -152,6 +154,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...NATURE_RESERVE_BUILDERS, // [feat-living-waterfronts]
   ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
   ...WAR_MEMORIAL_BUILDERS, // [feat-war-economy]
+  ...OIL_BUILDERS, // [feat-resource-deposits-oil]
 };
 
 /**
@@ -770,6 +773,8 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   courthouse: 'building',
   post_office: 'building',
   war_memorial: 'building', // [feat-war-economy]
+  oil_derrick: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
+  refinery: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
   museum: 'building',
   lighthouse: 'building',
   cathedral: 'building',

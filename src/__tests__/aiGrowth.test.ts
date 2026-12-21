@@ -574,6 +574,13 @@ describe('AI growth in a whole world', () => {
     for (const c of ais) {
       expect(structures(c.id) - (start.get(c.id) ?? 0), `civ ${c.id}`).toBeGreaterThan(oldMax * 1.3);
     }
+    // Spreading to more towns is path-dependent (which site the AI picks second shifts everything after it). Oil fields are
+    // kept clear of AI building [feat-resource-deposits-oil], which moved the default map's third town hall from tick ~100
+    // to ~200, so the town count gets 50 more ticks; the build-pace check above still runs at tick 150.
+    for (let i = 0; i < 50; i++) {
+      w.stepWorldTick();
+      await yieldToEventLoop();
+    }
     expect(Math.max(...ais.map((c) => c.cities.length))).toBeGreaterThanOrEqual(3);
     const civUnits = w.units.filter((u) => u.civId !== null).length;
     expect(civUnits).toBeLessThan(AI_GROWTH_CFG.civUnitCap + 120); // vehicles etc. on top, but bounded

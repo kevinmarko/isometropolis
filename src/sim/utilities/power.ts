@@ -17,6 +17,7 @@ import {
   getMultiTileSize,
   lotCapacityMult,
   lotRadiusMult,
+  OIL_PRICE_GOLD,
   withinFootprintRadius,
 } from '../constants.ts';
 import { isCrisisEnabled } from '../crisisSettings.ts';
@@ -198,15 +199,47 @@ export function gasFuelGold(civ: Civilization): number {
 }
 
 /**
+ * Tons of oil this civ's gas plants may burn: only the player's own city, and only one that has an oil stock at all
+ * (`oil === undefined` is a legacy save, a computer civ never holds any). Same gate as the derrick's pump.
+ * [feat-resource-deposits-oil]
+ */
+function burnableOilTons(ctx: WorldContext, civ: Civilization): number {
+  if (civ.oil === undefined || civ.id !== ctx.chosenCivId) return 0;
+  return Number.isFinite(civ.oil) && civ.oil > 0 ? civ.oil : 0;
+}
+
+/**
+ * What one gas plant spends this tick: its fuel is paid from the oil stock first (at `oilGoldPerTon` gold a ton), then
+ * from gold. Returns `null` when oil and gold together cannot cover it (nothing is spent). With no oil it is the old
+ * all-gold bill. Oil can only lower the gold a plant costs; it is never needed. [feat-resource-deposits-oil]
+ */
+export function payGasFuel(
+  fuelGold: number,
+  gold: number,
+  oilTons: number,
+  oilGoldPerTon: number
+): { gold: number; oilTons: number } | null {
+  const oilAvail = oilGoldPerTon > 0 && oilTons > 0 ? oilTons : 0;
+  if (gold + oilAvail * oilGoldPerTon < fuelGold - 1e-9) return null;
+  const burn = oilAvail > 0 ? Math.min(oilAvail, Math.max(0, fuelGold) / oilGoldPerTon) : 0;
+  const rest = fuelGold - burn * oilGoldPerTon;
+  return { gold: rest < 1e-12 ? 0 : rest, oilTons: burn };
+}
+
+/**
  * How many of the civ's gas plants get fuel this tick. Before this tick's bill it is what the treasury can pay
- * (`floor(gold / fuel)`); once billed it is the number actually paid (stored on the civ), so later citySystems
- * passes in the same tick, which see the lower post-bill gold, still agree with what was charged.
+ * (`floor(gold / fuel)`, with the civ's oil counted at the crude price: the refinery count is not known yet while
+ * MW is tallied, and the refined price can only fund at least as many); once billed it is the number actually paid
+ * (stored on the civ), so later citySystems passes in the same tick, which see the lower post-bill gold, still agree
+ * with what was charged.
  */
 export function gasPlantsFueled(ctx: WorldContext, civ: Civilization): number {
   const fuel = gasFuelGold(civ);
   if (fuel <= 0) return Number.POSITIVE_INFINITY;
   if (civ.powerBilledTick === (ctx.totalTicks ?? 0) && civ.gasPlantsFueled !== undefined) return civ.gasPlantsFueled;
-  return Math.max(0, Math.floor(civ.gold / fuel));
+  const oil = burnableOilTons(ctx, civ);
+  if (oil <= 0) return Math.max(0, Math.floor(civ.gold / fuel));
+  return Math.max(0, Math.floor((civ.gold + oil * OIL_PRICE_GOLD) / fuel + 1e-12));
 }
 
 /**
@@ -315,19 +348,37 @@ export function falloutPollution(t: Tile, tick: number): number {
  * Bills gas fuel for the first `gasPlantsFueled` gas plants (the same ones `powerSourceCapacityMw` lets burn),
  * bills nuclear upkeep (never below 0 gold), and rolls meltdowns.
  */
-export function tickPowerSources(ctx: WorldContext, civ: Civilization, sources: ReadonlyArray<Tile>): void {
+export function tickPowerSources(
+  ctx: WorldContext,
+  civ: Civilization,
+  sources: ReadonlyArray<Tile>,
+  oilGoldPerTon: number = OIL_PRICE_GOLD
+): void {
   const tick = ctx.totalTicks ?? 0;
   if (tick <= 0 || civ.powerBilledTick === tick) return;
   const fueledCap = gasPlantsFueled(ctx, civ);
   const disastersOn = isCrisisEnabled(ctx, 'disasters');
   const gasFuel = gasFuelGold(civ);
   let paid = 0;
+  let oilBurned = 0;
   let melt: Tile | null = null;
+  // Oil pays first (a civ with none, a legacy save or a computer civ bills in gold exactly as before). Read once: it is
+  // burned here, once per tick, because the powerBilledTick guard above returns before a second bill.
+  const canBurnOil = gasFuel > 0 && burnableOilTons(ctx, civ) > 0;
   // Bill gas fuel before nuclear upkeep so Pass-1 gasPlantsFueled() and post-bill ledger/Pass-2 agree deterministically.
   for (let i = 0; i < sources.length; i++) {
     const t = sources[i];
     if (t.buildProgress < 80 || t.structure !== 'gas_plant') continue;
-    if (paid < fueledCap && civ.gold >= gasFuel - 1e-9) {
+    if (paid >= fueledCap) continue;
+    if (canBurnOil) {
+      const stock = civ.oil ?? 0;
+      const bill = payGasFuel(gasFuel, civ.gold, stock, oilGoldPerTon);
+      if (!bill) continue;
+      civ.gold = Math.max(0, civ.gold - bill.gold);
+      civ.oil = Math.max(0, stock - bill.oilTons);
+      oilBurned += bill.oilTons;
+      paid++;
+    } else if (civ.gold >= gasFuel - 1e-9) {
       civ.gold = Math.max(0, civ.gold - gasFuel);
       paid++;
     }
@@ -344,6 +395,7 @@ export function tickPowerSources(ctx: WorldContext, civ: Civilization, sources: 
   stepOffshoreStorms(ctx, civ, sources, disastersOn);
   civ.powerBilledTick = tick;
   civ.gasPlantsFueled = gasFuel > 0 ? paid : undefined;
+  civ.gasOilBurnedTons = civ.oil === undefined ? undefined : oilBurned;
   if (melt) triggerMeltdown(ctx, melt);
 }
 

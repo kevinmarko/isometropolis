@@ -26,7 +26,7 @@ export type TerrainType =
 
 export type ElevationLevel = 0 | 1 | 2 | 3 | 4;
 
-export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal';
+export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal' | 'oil';
 
 export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial';
 export type ZoneDensity = 1 | 2 | 3;
@@ -368,6 +368,10 @@ export type StructureType =
   // [feat-resource-deposits] (appended; never reorder PACKED_STRUCTURES)
   | 'coal_mine'
   // [/feat-resource-deposits]
+  // [feat-resource-deposits-oil] (appended; never reorder PACKED_STRUCTURES)
+  | 'oil_derrick'
+  | 'refinery'
+  // [/feat-resource-deposits-oil]
   ;
 
 export type ToolId =
@@ -616,8 +620,12 @@ export type ToolId =
   | 'paint_beach'
   // [/feat-living-waterfronts]
   // [feat-resource-deposits]
-  | 'civ_coal_mine';
+  | 'civ_coal_mine'
   // [/feat-resource-deposits]
+  // [feat-resource-deposits-oil]
+  | 'civ_oil_derrick'
+  | 'civ_refinery';
+  // [/feat-resource-deposits-oil]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -2256,8 +2264,12 @@ export interface Civilization {
   gridStorageBaseMwh?: number;
   /** Coal stockpile in tons (saved with the civ). New games start at 0; Coal Mines add to it and a share sells for gold every tick. undefined = a legacy city from before coal: no coal sales and no coal UI. Power plants never use it. */
   coal?: number;
+  /** Oil stockpile in tons (saved with the civ). New games start at 0; Oil Derricks add to it and a share sells for gold every tick. undefined = a legacy city from before oil: no oil sales and no oil UI. Power plants and vehicles never need it; at most it pays part of a gas plant's fuel bill. */
+  oil?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;
+  /** Tons of oil the gas plants burned at the last bill (saved with the civ through the civ spread, like `gasPlantsFueled`; refreshed at every bill). Undefined for a legacy city with no oil stock. */
+  gasOilBurnedTons?: number;
   /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */
   wasteGeneratedPerTick?: number;
   /** Tons last tick that covered tiles handed to collection (what disposal has to absorb). */
@@ -3180,6 +3192,8 @@ export interface WorldContext {
     focusTile?: Coord
   ): void;
   addFaith(amount: number): void;
+  /** Like `addFaith`, paid `delaySec` seconds from now (a capture's reward arrives when the shell lands). */
+  addFaithLater?(delaySec: number, amount: number): void;
   spendFaith(amount: number): boolean;
   spawnEffect(effect: Omit<VisualEffect, 'id'>): void;
   spawnUnit(unit: Omit<UnitAgent, 'id'>): UnitAgent;
