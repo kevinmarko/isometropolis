@@ -64,7 +64,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'overlays',
     title: 'World overlays',
-    body: 'Pick a layer from the Layers tab (Traffic, Land Val, Services and more) to read the city at a glance. Traffic paints the roads green, amber or red right in the 3D view.',
+    body: 'Pick a layer from the Layers tab (Traffic, Land value, Services and more) to read the city at a glance. Traffic paints the roads green, amber or red right in the 3D view.',
     focus: { x: 122, y: 122, zoom: 1.0 },
     rot: 0,
     dayTime: null,

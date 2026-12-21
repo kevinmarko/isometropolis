@@ -4131,7 +4131,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true, // drag across a patch: every seam in it gets a mine, other tiles are skipped
     shortcut: '',
-    description: 'Digs a coal seam (find one on the Ore/Wood overlay). The mine drains its seam as it works, and coal sells for gold.',
+    description: 'Digs a coal seam (find one on the Ore and wood map layer). The mine drains its seam as it works, and coal sells for gold.',
   },
   civ_workshop: {
     id: 'civ_workshop',

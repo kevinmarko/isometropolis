@@ -4,6 +4,7 @@
  *
  * Small hand-made arenas on a `living_pantheon` world with no rivals; a few macro ticks at most.
  */
+import { OVERLAY_COPY } from '../ui/overlayGroups.ts';
 import { describe, expect, it } from 'vitest';
 import { computeEconomyBreakdown, createEmptyCounts, stepCivilizationsTick } from '../sim/civAi.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
@@ -123,7 +124,8 @@ describe('the Coal Mine decree: where it may stand', () => {
       expect(w.tiles[40][x].structure).toBe('none');
     }
     expect(COAL_MINE_NEEDS_SEAM_MESSAGE).toMatch(/needs a coal seam/);
-    expect(COAL_MINE_NEEDS_SEAM_MESSAGE).toMatch(/Ore\/Wood overlay/); // the real label of the overlay button
+    // It names the layer by the words on its button, so a player can find it.
+    expect(COAL_MINE_NEEDS_SEAM_MESSAGE).toContain(`${OVERLAY_COPY.resources.label} map layer`); // the real label of the overlay button
     expect(COAL_MINE_NEEDS_SEAM_MESSAGE).not.toMatch(/resourceNode|isCoalSeam|undefined/);
   });
 

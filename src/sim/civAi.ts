@@ -4917,6 +4917,8 @@ export interface BuildRecommendation {
   problem?: ProblemKind;
   /** True when the action is on the building at `focus` (an Upgrade), so the HUD selects it instead of a build tool. */
   selectAtFocus?: boolean;
+  /** Service rows only: residents this service does not reach. The Services layer fixes the row with the most first. */
+  underserved?: number;
 }
 
 export interface CityAttractivenessReport {
@@ -5498,6 +5500,7 @@ export function computeCityAttractiveness(
       toolId: 'civ_hospital',
       buttonLabel: '🏥 Hospital',
       focus: healthGap?.focus,
+      ...(healthGap ? { underserved: healthGap.underserved } : {}),
       // Sick tiles on the map beat the coverage gap: that is where the player needs to look.
       ...sickSpot,
     });
@@ -5538,6 +5541,7 @@ export function computeCityAttractiveness(
         buttonLabel: '⬆ Upgrade',
         focus: { x: up.x, y: up.y },
         selectAtFocus: true,
+        underserved: gap.underserved,
       });
     } else {
       recommendations.push({
@@ -5549,6 +5553,7 @@ export function computeCityAttractiveness(
         toolId: adv.toolId,
         buttonLabel: adv.buttonLabel,
         focus: gap.focus,
+        underserved: gap.underserved,
       });
     }
   }

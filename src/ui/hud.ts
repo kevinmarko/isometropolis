@@ -152,6 +152,7 @@ import { buildProblemGroups, createRuinLotCache, weakestServiceGap, type Problem
 import { renderLayerFixHtml } from './problemsView.ts';
 import { getServiceOverlayKind } from '../render/serviceOverlay.ts';
 import { ProblemsPanel } from './problemsPanel.ts';
+import { findUpgradeButton, forwardInspectorAction } from './upgradeButton.ts';
 import './reviewFixes.css';
 import './panel.css';
 import { OVERLAY_COPY, showsTrafficTools } from './overlayGroups.ts';
@@ -586,11 +587,7 @@ export class HudView {
     this.inspectActionsEl?.addEventListener?.('click', (e: Event) => {
       const target = e.target as HTMLElement | null;
       const btn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-forward-action]') : null;
-      const action = btn?.dataset?.forwardAction;
-      if (!action || !/^[a-z0-9-]+$/.test(action)) return;
-      document
-        .querySelector<HTMLElement>(`#tile-inspector [data-inspector-action="${action}"]`)
-        ?.click?.();
+      forwardInspectorAction(btn?.dataset?.forwardAction, document, (m) => this.announce(m));
     });
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -3223,7 +3220,7 @@ export class HudView {
     `;
     this.inspectorEl.innerHTML = inspectorHtml;
     // The first upgrade button the inspector just drew becomes the strip's Upgrade.
-    const upgradeMatch = /<button\b[^>]*\bdata-inspector-action="(upgrade-[a-z0-9-]+)"[^>]*>([\s\S]*?)<\/button>/.exec(inspectorHtml);
+    const upgrade = findUpgradeButton(inspectorHtml);
     this.writeInspectActions(
       renderInspectActionsHtml(
         inspectActionsFor({
@@ -3232,15 +3229,8 @@ export class HudView {
           smartLabel: smartRec.label,
           smartRoadStyle: smartRec.roadStyle,
           hasStructure: tile.structure !== 'none',
-          upgradeAction: upgradeMatch?.[1],
-          upgradeLabel: upgradeMatch
-            ? upgradeMatch[2]
-                .replace(/<[^>]*>/g, '')
-                .replace(/&lt;/g, '<')
-                .replace(/&gt;/g, '>')
-                .replace(/&quot;/g, '"')
-                .replace(/&amp;/g, '&')
-            : undefined,
+          upgradeAction: upgrade?.action,
+          upgradeLabel: upgrade?.label,
         })
       )
     );
