@@ -24,6 +24,7 @@ import {
   COMPOSER_MSAA_SAMPLES,
   MSAA_HEALTH_FRAMES,
   MsaaRenderPass,
+  SAFE_HDR_GLSL,
   composerAaMode,
   drainGlErrors,
   msaaHealthVerdict,
@@ -32,7 +33,7 @@ import {
 } from './postfx/antialias.ts';
 import { CAS_GLSL, aaSharpenAmount } from './postfx/sharpen.ts';
 import { EdgeAccentPass, edgeAccentAmount } from './postfx/edgeAccent.ts';
-import { ResolutionGovernor, forcedResolution, sharpenAtResolution } from './postfx/adaptiveResolution.ts';
+import { ResolutionGovernor, forcedResolution, pixelBudgetCap, sharpenAtResolution } from './postfx/adaptiveResolution.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
@@ -2054,11 +2055,12 @@ uniform float uSharp;
 uniform vec2 uTexel;
 varying vec2 vUv;
 ${CAS_GLSL}
+${SAFE_HDR_GLSL}
 const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 void main() {
   vec4 src = texture2D(tDiffuse, vUv);
-  vec3 col = src.rgb;
-  if (uSharp > 0.0) col = casSharpen(tDiffuse, vUv, uTexel, uSharp);
+  vec3 col = safeHdr(src.rgb);
+  if (uSharp > 0.0) col = safeHdr(casSharpen(tDiffuse, vUv, uTexel, uSharp));
   float l = dot(col, LW);
   float mid = 1.0 - abs(l * 2.0 - 1.0);
   col = mix(vec3(l), col, 1.0 + uSat * (0.35 + 0.65 * mid));
@@ -2089,7 +2091,7 @@ void main() {
   col *= 1.0 - uVignette * v;
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   col += n / 255.0;
-  gl_FragColor = vec4(clamp(col, 0.0, 1.0), src.a);
+  gl_FragColor = vec4(clamp(safeHdr(col), 0.0, 1.0), src.a);
 }`,
 };
 
@@ -2545,8 +2547,14 @@ export class Renderer3D {
    */
   private resGov: ResolutionGovernor | undefined;
   private appliedRes = 0;
+  private appliedRendererW = 0;
+  private appliedRendererH = 0;
+  private appliedRendererDpr = 0;
+  private lastBloomW = 0;
+  private lastBloomH = 0;
   private lastRenderAt: number | undefined;
   public resolutionHold = false;
+  private contextLost = false;
   /**
    * Armed by setupComposer for a high-tier MSAA composer: the frames still to probe. null once they passed (so the
    * check costs one null test per frame after that), and when MSAA is not in use (low, medium, SMAA, off, forced).
@@ -2671,8 +2679,51 @@ export class Renderer3D {
     return (this.urgentChunks?.size ?? 0) > 0;
   }
 
+  private readonly onContextLost = (e: Event): void => this.handleContextLost(e);
+  private readonly onContextRestored = (): void => this.handleContextRestored();
+
+  private handleContextLost(e: Event): void {
+    e.preventDefault();
+    this.contextLost = true;
+    console.warn('[3D] WebGL context lost; pausing 3D rendering until restored.');
+  }
+
+  private handleContextRestored(): void {
+    this.contextLost = false;
+    this.lastRenderAt = undefined;
+    this.resGov?.reset();
+    this.appliedRes = 0;
+    this.appliedRendererW = 0;
+    this.appliedRendererH = 0;
+    this.appliedRendererDpr = 0;
+    const oldEnv = this.scene.environment;
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const roomEnv = new RoomEnvironment();
+      this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+      roomEnv.dispose();
+      pmrem.dispose();
+      oldEnv?.dispose();
+    } catch {
+      /* ignore PMREM failures during context restore */
+    }
+    this.lastSkyKey = '';
+    this.skyTex.needsUpdate = true;
+    this.sun.shadow.map?.dispose();
+    (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
+    this.sunDyn.shadow.map?.dispose();
+    (this.sunDyn.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
+    this.forceShadowNext = true;
+    this.dynClearPending = true;
+    this.setupComposer();
+    this.resize(this.vw, this.vh, this.dpr);
+    this.invalidateAll();
+  }
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2974,7 +3025,9 @@ void main() {
   }
 
   private getTierRendererDpr(): number {
-    if (this.quality === 'high') return perfOn('adaptiveRes') ? this.highResolution() : Math.min(this.dpr, 1.25);
+    if (this.quality === 'high') {
+      return perfOn('adaptiveRes') ? Math.min(Math.max(1, this.dpr), 2) : Math.min(this.dpr, 1.25);
+    }
     return Math.min(this.dpr, 1.5);
   }
 
@@ -2987,11 +3040,11 @@ void main() {
     return (this.resGov ??= new ResolutionGovernor());
   }
 
-  /** High tier's pixel ratio (adaptiveRes): `__isoResForce` if set, else the governor's step, capped at min(dpr, 2). */
+  /** High tier's pixel ratio (adaptiveRes): `__isoResForce` if set, else the governor's step, capped by dpr & pixel budget. */
   private highResolution(): number {
+    const cap = pixelBudgetCap(this.vw, this.vh, this.dpr);
     const gov = this.governor();
-    gov.cap(this.dpr);
-    const cap = Math.min(Math.max(1, this.dpr), 2);
+    gov.cap(cap);
     return forcedResolution((globalThis as { __isoResForce?: unknown }).__isoResForce, cap) ?? gov.current();
   }
 
@@ -3064,6 +3117,8 @@ void main() {
     this.grade = null;
     this.edgeAccent = null;
     this.msaaGuard = null;
+    this.lastBloomW = 0;
+    this.lastBloomH = 0;
     // Anti-aliasing (postfx/antialias.ts): MSAA scene pass on high, SMAA on medium, canvas MSAA on low. Chosen on
     // every composer rebuild, so `__isoAaForce` set in the console applies with the next setQuality3D(). The low tier
     // has no composer, so the composerAa A/B flag cannot switch the canvas' MSAA off. (`capabilities` is missing on
@@ -3099,7 +3154,14 @@ void main() {
     // into the composer targets, which carry the depth texture on high.
     const msaaPass =
       aaMode === 'msaa'
-        ? new MsaaRenderPass(this.scene, this.camera, sceneW, sceneH, Math.min(COMPOSER_MSAA_SAMPLES, maxSamples))
+        ? new MsaaRenderPass(
+            this.scene,
+            this.camera,
+            sceneW,
+            sceneH,
+            Math.min(COMPOSER_MSAA_SAMPLES, maxSamples),
+            () => Boolean(this.gtao?.enabled || this.edgeAccent?.enabled),
+          )
         : null;
     const composer =
       useGtao && !msaaPass
@@ -3117,6 +3179,8 @@ void main() {
           gtaoSz.w,
           gtaoSz.h,
           msaaPass ? () => msaaPass.target.depthTexture : undefined,
+          msaaPass ? () => msaaPass.target.texture : undefined,
+          msaaPass ? () => this.edgeAccent?.getCompositeParams() ?? null : undefined,
         );
         gtao.output = GTAOPass.OUTPUT.Default;
         gtao.blendIntensity = 1.0;
@@ -3127,8 +3191,16 @@ void main() {
         this.gtao = null;
       }
     }
-    // Depth edge accent after GTAO, before bloom; only where the scene depth is the MSAA target's (see edgeAccent.ts).
-    if (this.quality === 'high' && msaaPass) composer.addPass((this.edgeAccent = new EdgeAccentPass(() => msaaPass.target.depthTexture)));
+    // Depth edge accent after GTAO, before bloom; folded into SharedDepthGTAOPass's composite pass when GTAO is
+    // enabled, or runs standalone reading the MSAA target directly when GTAO is disabled.
+    if (this.quality === 'high' && msaaPass) {
+      composer.addPass(
+        (this.edgeAccent = new EdgeAccentPass(
+          () => msaaPass.target.depthTexture,
+          () => msaaPass.target.texture,
+        )),
+      );
+    }
     const bloom = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.35, 0.55, 0.92);
     // [review-fix] Round, soft halos: the stock blur kernels are near-boxes (see bloomBlurCoefficients), which drew a
     // hard square around every tiny bright light at night.
@@ -3159,11 +3231,41 @@ void main() {
     // explicit `__isoAaForce = 'msaa'`) is not: the guard exists for the tier that ships MSAA.
     this.msaaGuard = msaaPass && this.quality === 'high' ? { pass: msaaPass, framesLeft: MSAA_HEALTH_FRAMES } : null;
     this.composer = composer;
-    this.composer.setPixelRatio(this.getTierComposerDpr());
-    this.composer.setSize(Math.max(1, this.vw), Math.max(1, this.vh));
+    this.resizeComposer(Math.max(1, this.vw), Math.max(1, this.vh), this.getTierComposerDpr());
+  }
+
+  /**
+   * Resizes the composer and its passes to exact integer pixels in a single pass, avoiding redundant target
+   * reallocations (Bloom keeps half the CSS viewport and does not reallocate when adaptive resolution steps).
+   */
+  private resizeComposer(vw: number, vh: number, res: number): void {
+    if (!this.composer) return;
+    const sceneW = Math.max(1, Math.floor(vw * res));
+    const sceneH = Math.max(1, Math.floor(vh * res));
+    const comp = this.composer as unknown as {
+      _width: number;
+      _height: number;
+      _pixelRatio: number;
+      renderTarget1: THREE.WebGLRenderTarget;
+      renderTarget2: THREE.WebGLRenderTarget;
+      passes: Array<{ setSize?: (w: number, h: number) => void }>;
+    };
+    comp._width = vw;
+    comp._height = vh;
+    comp._pixelRatio = res;
+    comp.renderTarget1.setSize(sceneW, sceneH);
+    comp.renderTarget2.setSize(sceneW, sceneH);
+    for (const pass of comp.passes) {
+      if (pass === this.gtao || pass === this.bloom) continue;
+      pass.setSize?.(sceneW, sceneH);
+    }
     this.sizeGtao();
     const ps = this.postfxSizes();
-    this.bloom?.setSize(ps.bloomW, ps.bloomH);
+    if (this.bloom && (ps.bloomW !== this.lastBloomW || ps.bloomH !== this.lastBloomH)) {
+      this.bloom.setSize(ps.bloomW, ps.bloomH);
+      this.lastBloomW = ps.bloomW;
+      this.lastBloomH = ps.bloomH;
+    }
   }
 
   /** GTAO targets + denoise follow the composer pixel ratio (full resolution up to 1.25, half above; `gtaoCrisp`). */
@@ -3171,7 +3273,10 @@ void main() {
     if (!this.gtao) return;
     const crisp = perfOn('gtaoCrisp');
     const sz = gtaoSizeFor(this.vw, this.vh, this.getTierComposerDpr(), crisp);
-    this.gtao.setSize(sz.w, sz.h);
+    const g = this.gtao as unknown as { width?: number; height?: number };
+    if (g.width !== sz.w || g.height !== sz.h) {
+      this.gtao.setSize(sz.w, sz.h);
+    }
     applyGtaoParams(this.gtao, crisp, sz.full);
   }
 
@@ -3210,20 +3315,31 @@ void main() {
   }
 
   public resize(vw: number, vh: number, dpr: number): void {
-    this.vw = Math.max(1, vw);
-    this.vh = Math.max(1, vh);
-    this.dpr = Math.max(1, dpr);
-    this.renderer.setPixelRatio(this.getTierRendererDpr());
-    this.renderer.setSize(this.vw, this.vh, false);
-    this.forceShadowNext = true; // the fitted shadow window follows the view frustum
-    this.appliedRes = this.getTierComposerDpr();
-    if (this.composer) {
-      this.composer.setPixelRatio(this.appliedRes);
-      this.composer.setSize(this.vw, this.vh);
-      this.sizeGtao();
-      const ps = this.postfxSizes();
-      this.bloom?.setSize(ps.bloomW, ps.bloomH);
+    const nextVw = Math.max(1, vw);
+    const nextVh = Math.max(1, vh);
+    const nextDpr = Math.max(1, dpr);
+    const sizeChanged = nextVw !== this.vw || nextVh !== this.vh;
+    this.vw = nextVw;
+    this.vh = nextVh;
+    this.dpr = nextDpr;
+    const rendererDpr = this.getTierRendererDpr();
+    // Keep the <canvas> backing store steady across adaptive-resolution steps so setSize never clears the canvas mid-play.
+    if (
+      this.vw !== this.appliedRendererW ||
+      this.vh !== this.appliedRendererH ||
+      rendererDpr !== this.appliedRendererDpr
+    ) {
+      this.renderer.setPixelRatio(rendererDpr);
+      this.renderer.setSize(this.vw, this.vh, false);
+      this.appliedRendererW = this.vw;
+      this.appliedRendererH = this.vh;
+      this.appliedRendererDpr = rendererDpr;
     }
+    if (sizeChanged || !this.appliedRes) {
+      this.forceShadowNext = true; // the fitted shadow window follows the view frustum
+    }
+    this.appliedRes = this.getTierComposerDpr();
+    this.resizeComposer(this.vw, this.vh, this.appliedRes);
   }
 
   /** Forces every chunk to rebuild on the next frame (e.g. after loading a new world). */
@@ -3319,6 +3435,8 @@ void main() {
 
   public dispose(): void {
     // [review-fix] X: optional so a headless mock (Object.create(Renderer3D.prototype) in tests) that skips the constructor can still dispose
+    this.canvas?.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas?.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.districtLabels?.dispose(); // [feat-district-identity]
     this.aerialLines?.dispose();
     this.cancelPendingJob();
@@ -3601,6 +3719,7 @@ void main() {
     this.stepShotHolds(state, now);
 
     const allBuilt = this.chunks.every((c) => c.built);
+    const dSigs = districtSigMap(state.districts);
     let rebuilt = 0;
 
     if (!allBuilt) {
@@ -3613,7 +3732,7 @@ void main() {
         this._padBox.min.set(cx * CHUNK - 4, -2, cy * CHUNK - 4);
         this._padBox.max.set((cx + 1) * CHUNK + 4, 14, (cy + 1) * CHUNK + 4);
         if (this._frustum.intersectsBox(this._padBox)) {
-          entry.sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
+          entry.sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
           this.chunkSigs[i] = entry.sig;
           this.buildChunk(state, i, season);
           this._rebuiltIdx.push(i);
@@ -3675,7 +3794,7 @@ void main() {
         const entry = this.chunks[idx];
         const cx = idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(idx / CHUNKS_PER_SIDE);
-        const sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
+        const sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
         if (entry.built && this.pendingJob?.idx !== idx && entry.sig === sig) continue;
         changedChunks.push(idx);
       }
@@ -3718,7 +3837,7 @@ void main() {
         this.scanCursor = (this.scanCursor + 1) % this.chunks.length;
         const cx = i % CHUNKS_PER_SIDE;
         const cy = Math.floor(i / CHUNKS_PER_SIDE);
-        const sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
+        const sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
         if (this.chunks[i].sig !== sig) {
           this.enqueueChunk(i);
         }
@@ -3759,7 +3878,7 @@ void main() {
         const entry = this.chunks[idx];
         const cx = idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(idx / CHUNKS_PER_SIDE);
-        const sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
+        const sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
         if (entry.built && entry.sig === sig) continue;
         entry.sig = sig;
         this.chunkSigs[idx] = sig;
@@ -3788,7 +3907,7 @@ void main() {
           this.dirtyQueueSet.delete(cand);
           const cx = cand % CHUNKS_PER_SIDE;
           const cy = Math.floor(cand / CHUNKS_PER_SIDE);
-          const sig = computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */;
+          const sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
           if (!this.chunks[cand].built || this.chunks[cand].sig !== sig) {
             nextIdx = cand;
             nextSig = sig;
@@ -3839,7 +3958,7 @@ void main() {
         // Re-check if tiles changed while slicing this chunk
         const cx = job.idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(job.idx / CHUNKS_PER_SIDE);
-        if (computeChunkSignature(state.tiles, cx, cy, districtSigMap(state.districts)) /* [review-fix] L1 */ !== entry.sig) {
+        if (computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */ !== entry.sig) {
           this.enqueueChunk(job.idx);
         }
         if (allBuilt && performance.now() - t0 >= budgetMs) break;
@@ -3940,6 +4059,7 @@ void main() {
   }
 
   public render(state: WorldState, cam: CameraState, vw: number, vh: number, opts: Render3DOptions): void {
+    if (this.contextLost) return;
     const t0 = performance.now();
     if (Math.abs(vw - this.vw) > 0.5 || Math.abs(vh - this.vh) > 0.5) {
       this.resize(vw, vh, this.dpr || Math.min(window.devicePixelRatio || 1, 2));
@@ -3995,7 +4115,9 @@ void main() {
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const overcast = this.weather.update(
       {
-        camera: this.camera, target: visualTarget, halfW, halfH, zoom: cam.zoom, dpr: this.renderer.getPixelRatio(), dayTime,
+        camera: this.camera, target: visualTarget, halfW, halfH, zoom: cam.zoom,
+        dpr: this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio(),
+        dayTime,
         nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
         yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
         snowyWinter: opts.seasonOverride || typeof state.getSnowyWinter !== 'function' ? true : state.getSnowyWinter(),

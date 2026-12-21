@@ -108,8 +108,10 @@ describe('metal material: night glow support (shader text)', () => {
 
   it('keeps the original metal sky reflection, unchanged and ahead of the glow', () => {
     const reflect = [
-      'vec3 vN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));',
-      'float fres = pow(1.0 - clamp(abs(dot(vN, normalize(vViewPosition))), 0.0, 1.0), 3.0);',
+      'vec3 vCross = cross(dFdx(vViewPosition), dFdy(vViewPosition));',
+      'float vCLen = length(vCross);',
+      'vec3 vN = vCLen > 1e-6 ? vCross / vCLen : vec3(0.0, 0.0, 1.0);',
+      'float fres = fresBase * fresBase * fresBase;',
       'totalEmissiveRadiance += uSkyReflect * (uMetalReflect * (0.25 + 0.75 * fres));',
     ];
     let at = -1;
@@ -124,8 +126,8 @@ describe('metal material: night glow support (shader text)', () => {
     // emissive + reflection (+ exactly zero), the same order as before the glow existed
     const decl = metal.fragment.indexOf('vec3 totalEmissiveRadiance = emissive;');
     expect(decl).toBeGreaterThan(-1);
-    expect(metal.fragment.indexOf(reflect[2])).toBeGreaterThan(decl);
-    expect(metal.fragment.indexOf(reflect[2])).toBeLessThan(metal.fragment.indexOf('float e = vE * uNight * uGlowStrength;'));
+    expect(metal.fragment.indexOf(reflect[reflect.length - 1])).toBeGreaterThan(decl);
+    expect(metal.fragment.indexOf(reflect[reflect.length - 1])).toBeLessThan(metal.fragment.indexOf('float e = vE * uNight * uGlowStrength;'));
     // and the glass-style reflection of the emissive patch is the only other one, behind `uReflect > 0` (zero here)
     expect(count(metal.fragment, 'totalEmissiveRadiance += uSkyReflect * ')).toBe(2);
     expect(metal.fragment).toContain('if (uReflect > 0.0) {');

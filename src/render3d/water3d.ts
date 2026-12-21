@@ -253,8 +253,15 @@ export function setWaterCameraDir(dx: number, dz: number): void {
   camTowardUniform.value.set(dx / len, dz / len);
 }
 
+let lastWaterClimateKey = '';
+
 /** Shifts water bathymetry hues and coral-reef vibrancy to match the active world climate & map preset. */
 export function setWaterClimate(climate: WorldClimate = 'temperate', preset?: MapPreset, worldSeed = 2026): void {
+  const calm = perfOn('waterSatCap') ? 1 : 0;
+  const seedKey = Number.isFinite(worldSeed) ? Math.abs(Math.floor(worldSeed)) % 10000 : 2026;
+  const key = `${climate}|${preset ?? ''}|${seedKey}|${calm}`;
+  if (key === lastWaterClimateKey) return;
+  lastWaterClimateKey = key;
   const pal = getClimateWaterPalette(climate, preset);
   const setLin = (u: THREE.Vector3, c: readonly [number, number, number]): void => {
     u.set(Math.pow(c[0], 2.2), Math.pow(c[1], 2.2), Math.pow(c[2], 2.2));
@@ -267,8 +274,8 @@ export function setWaterClimate(climate: WorldClimate = 'temperate', preset?: Ma
   setLin(waterUniforms.uWDeep.value, pal.deep);
   setLin(waterUniforms.uWAbyss.value, pal.abyss);
   waterUniforms.uReefBoost.value = pal.reefStrength;
-  waterUniforms.uWCalm.value = perfOn('waterSatCap') ? 1 : 0;
-  waterUniforms.uMapSeed.value = ((Math.abs(Math.floor(worldSeed)) % 10000) + 1) * 0.0137;
+  waterUniforms.uWCalm.value = calm;
+  waterUniforms.uMapSeed.value = (seedKey + 1) * 0.0137;
 }
 
 export function getWaterClimateState(): { reefBoost: number; mapSeed: number; lagoon: [number, number, number]; calm: number } {
@@ -342,7 +349,7 @@ float goldW = smoothstep(0.56, 0.67, dayMod) * (1.0 - smoothstep(0.695, 0.785, d
 float dawnW = smoothstep(0.08, 0.17, dayMod) * (1.0 - smoothstep(0.20, 0.29, dayMod)) * (1.0 - uNight);
 float warmSun = clamp(goldW + dawnW * 0.55, 0.0, 1.0);
 // Screen-aligned horizontal camera basis (tracks 90° turns & rotation tween continuously)
-vec2 camFwd = normalize(uCamToward);
+vec2 camFwd = length(uCamToward) > 1e-6 ? normalize(uCamToward) : vec2(0.7071, 0.7071);
 vec2 camRight = vec2(camFwd.y, -camFwd.x);
 float rx = dot(vWPos.xz, camRight);
 float ry = dot(vWPos.xz, camFwd);
@@ -429,7 +436,7 @@ wc *= mix(1.0, 0.93 + 0.11 * swell, smoothstep(1.6, 3.0, depW));
 float reflStrength = max(max(vColor.r, vColor.g), vColor.b);
 {
   if (reflStrength > 0.002) {
-    vec3 rc = pow(vColor / reflStrength, vec3(2.2));
+    vec3 rc = pow(max(vColor / reflStrength, vec3(1e-5)), vec3(2.2));
     float st = wNoise(vec2(rx * 2.2, ry * 0.22) + vec2(uTime * 0.05, -uTime * 0.07));
     float st2 = wNoise(vec2(rx * 5.0, ry * 0.35) + vec2(-uTime * 0.09, uTime * 0.04));
     float streak = 0.45 + 0.4 * st + 0.25 * st2;
@@ -487,16 +494,16 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
   float tt = uTime;
   float dn = max(vDepth, 0.0);
   // Daylight sparkle: rare, soft sun glints in the shallows + tiny foam-crest glints + subtle aerated foam scatter
-  float sp = pow(wNoise(vWPos.xz * 7.0 + vec2(tt * 0.6, -tt * 0.4)), 28.0) * (0.085 + 0.03 * warmSun)
+  float sp = pow(max(wNoise(vWPos.xz * 7.0 + vec2(tt * 0.6, -tt * 0.4)), 1e-5), 28.0) * (0.085 + 0.03 * warmSun)
     * (1.0 - smoothstep(1.5, 4.0, dn)) * zoomFade * (1.0 - foamAmt * 0.65);
-  float crestGlint = pow(wNoise(vWPos.xz * 9.5 + vec2(-tt * 0.55, tt * 0.48)), 16.0) * surfCrests * 0.075 * zoomFade;
+  float crestGlint = pow(max(wNoise(vWPos.xz * 9.5 + vec2(-tt * 0.55, tt * 0.48)), 1e-5), 16.0) * surfCrests * 0.075 * zoomFade;
   vec3 sunGlintCol = mix(vec3(1.0), vec3(1.08, 0.88, 0.62), warmSun);
   // Tiny sunlit scatter keeps aerated surf foam crisp in golden-hour seawall shadows (zero muddy grey edge)
   vec3 foamScatter = mix(vec3(0.028, 0.034, 0.038), vec3(0.052, 0.042, 0.026), warmSun) * foamAmt;
   // Night-skyline shimmer: domain-warped organic rippling light shafts & broken horizontal dashes (zero zebra striping)
   vec3 skylineShimmer = vec3(0.0);
   if (uNight > 0.01 && reflStrength > 0.005) {
-    vec3 rc = pow(vColor / reflStrength, vec3(2.2));
+    vec3 rc = pow(max(vColor / reflStrength, vec3(1e-5)), vec3(2.2));
     // 38°-rotated coordinate frame breaks axis alignment so neither grid artifacts nor diagonal wave gratings form
     vec2 rRot = vec2(rx * 0.788 - ry * 0.616, rx * 0.616 + ry * 0.788);
     // Low-frequency two-octave swell warp organically bends both lateral columns and horizontal ripple dashes
@@ -538,15 +545,15 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
     vec3 glintCol = mix(shimCol, vec3(1.0, 0.92, 0.76), 0.45);
     float softShaft  = (0.20 + 0.80 * colEnv) * waveMod;
     float crispGlint = (0.35 + 0.65 * colEnv) * (rippleSpark * 0.42 + microGlint * 0.85) * zoomFade;
-    float shimScale  = pow(reflStrength, 1.15) * rfade * (1.0 - foamVis * 0.72);
+    float shimScale  = pow(max(reflStrength, 1e-5), 1.15) * rfade * (1.0 - foamVis * 0.72);
     skylineShimmer = (shimCol * softShaft * 0.42 + glintCol * crispGlint * 0.34) * shimScale;
   }
   // Gentle shoreline ambient lamp dots & organic moonlit wave ripples (two 45°-offset octaves -> zero grid/L-shape artifacts)
   float shoreDev = 0.16 + 0.84 * clamp(reflStrength * 1.45, 0.0, 1.0);
   float lampN = wNoise(vec2(rx * 4.2, ry * 1.8) + vec2(tt * 0.22, 0.0)) * wNoise(vWPos.xz * 3.1 + vec2(-tt * 0.14, tt * 0.18));
-  float lamp = pow(lampN, 6.0) * (1.0 - smoothstep(0.5, 4.0, dn)) * shoreDev;
+  float lamp = pow(max(lampN, 1e-5), 6.0) * (1.0 - smoothstep(0.5, 4.0, dn)) * shoreDev;
   float moonN = wNoise(vec2(rx * 2.3, ry * 1.15) + vec2(-tt * 0.14, tt * 0.09)) * wNoise(vWPos.xz * 2.6 + vec2(tt * 0.08, -tt * 0.11));
-  float moon = pow(moonN, 8.0) * zoomFade;
+  float moon = pow(max(moonN, 1e-5), 8.0) * zoomFade;
   totalEmissiveRadiance += (1.0 - uNight) * ((sp + crestGlint) * sunGlintCol + foamScatter + reefGlowCol * reefGlowAmt * 0.16)
     + uNight * (skylineShimmer + lamp * vec3(0.56, 0.30, 0.09) * 0.36 + moon * vec3(0.14, 0.22, 0.36) + reefGlowCol * reefGlowAmt * 0.24);
 }`

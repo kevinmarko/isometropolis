@@ -273,7 +273,7 @@ void main() {
   // Crisp bow collar foam near v = 0..0.14
   float bowFoam = smoothstep(0.16, 0.0, v) * smoothstep(0.24, 0.02, ax);
 
-  float fade = pow(max(0.0, 1.0 - v), 1.35) * smoothstep(0.0, 0.04, v + 0.03);
+  float fade = pow(max(1e-5, 1.0 - v), 1.35) * smoothstep(0.0, 0.04, v + 0.03);
   float alpha = clamp((vArm * 1.0 + innerFoam * 1.4 + bowFoam * 1.0) * fade * vIntensity * 1.25, 0.0, 0.85);
   if (alpha < 0.02) discard;
 

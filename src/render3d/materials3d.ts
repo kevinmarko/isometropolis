@@ -94,7 +94,10 @@ const WX_SURFACE = `
     diffuseColor.rgb *= 1.0 - wetM * (0.14 + 0.24 * road) - puddle * 0.22;
     roughnessFactor = mix(roughnessFactor, mix(0.5, 0.15, road), wetM);
     roughnessFactor = mix(roughnessFactor, 0.04, puddle);
-    float fres = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.0);
+    float wxVLen = length(vViewPosition);
+    vec3 wxV = wxVLen > 1e-6 ? vViewPosition / wxVLen : vec3(0.0, 0.0, 1.0);
+    float fresBase = max(1.0 - clamp(abs(dot(normal, wxV)), 0.0, 1.0), 0.0);
+    float fres = fresBase * fresBase;
     totalEmissiveRadiance += uWxSky * ((wetM * (0.04 + 0.34 * road) + puddle * 0.45) * (0.25 + 0.75 * fres));
   }
 }`;
@@ -338,8 +341,13 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  totalEmissiveRadiance += glowCol * e;',
           '  diffuseColor.rgb *= 1.0 - clamp(vE * uNight, 0.0, 1.0) * 0.55;',
           '  if (uReflect > 0.0) {',
-          '    vec3 vN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));',
-          '    float fres = pow(1.0 - clamp(abs(dot(vN, normalize(vViewPosition))), 0.0, 1.0), 2.0);',
+          '    vec3 vCross = cross(dFdx(vViewPosition), dFdy(vViewPosition));',
+          '    float vCLen = length(vCross);',
+          '    vec3 vN = vCLen > 1e-6 ? vCross / vCLen : vec3(0.0, 0.0, 1.0);',
+          '    float vVLen = length(vViewPosition);',
+          '    vec3 vV = vVLen > 1e-6 ? vViewPosition / vVLen : vec3(0.0, 0.0, 1.0);',
+          '    float fresBase = max(1.0 - clamp(abs(dot(vN, vV)), 0.0, 1.0), 0.0);',
+          '    float fres = fresBase * fresBase;',
           '    float skyAmt = uReflect * (0.35 + 0.65 * fres) * (1.0 - clamp(vE * uNight * 1.5, 0.0, 1.0));',
           '    totalEmissiveRadiance += uSkyReflect * skyAmt;',
           '  }',
@@ -362,8 +370,13 @@ const NIGHT_GLOW_STRENGTH = 1.7;
 function metalReflectGlsl(uniformName: string): string {
   return [
     '{',
-    '  vec3 vN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));',
-    '  float fres = pow(1.0 - clamp(abs(dot(vN, normalize(vViewPosition))), 0.0, 1.0), 3.0);',
+    '  vec3 vCross = cross(dFdx(vViewPosition), dFdy(vViewPosition));',
+    '  float vCLen = length(vCross);',
+    '  vec3 vN = vCLen > 1e-6 ? vCross / vCLen : vec3(0.0, 0.0, 1.0);',
+    '  float vVLen = length(vViewPosition);',
+    '  vec3 vV = vVLen > 1e-6 ? vViewPosition / vVLen : vec3(0.0, 0.0, 1.0);',
+    '  float fresBase = max(1.0 - clamp(abs(dot(vN, vV)), 0.0, 1.0), 0.0);',
+    '  float fres = fresBase * fresBase * fresBase;',
     `  totalEmissiveRadiance += uSkyReflect * (${uniformName} * (0.25 + 0.75 * fres));`,
     '}',
   ].join('\n');
