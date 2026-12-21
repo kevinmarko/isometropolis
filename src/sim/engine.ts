@@ -11013,7 +11013,7 @@ export class WorldState implements WorldContext {
 
       if (tool === 'civ_refinery') {
         // The Refinery never covers a coal seam or oil field: a drag that crosses one builds nothing at all, rather
-        // than quietly building on the bare tiles. (Below its age, the era message below speaks first.)
+        // than quietly building on the bare tiles. (Below its age this block is skipped; a refinery aimed at a deposit then gets the deposit message, and nothing is built or spent either way.)
         const refineryRefusal = this.depositRefusal(tool, coords);
         if (refineryRefusal && (this.infiniteMana || chosen.era >= STRUCTURE_DEFS.refinery.minEra)) {
           return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: refineryRefusal };
