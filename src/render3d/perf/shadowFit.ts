@@ -214,3 +214,14 @@ export function sunShadowShift(a: THREE.Vector3, b: THREE.Vector3): number {
 export function sunMovedNoticeably(shift: number, heightRange: number, pxPerUnit: number, dayDelta: number): boolean {
   return dayDelta > SUN_MIN_DAY_STEP && shift * Math.max(heightRange, 1) * pxPerUnit >= SUN_SHIFT_PX;
 }
+
+/**
+ * Base PCF radius (in shadow-map texels at the tier's own texel size) of the sun shadow. `crisp` (the `crispShadow`
+ * A/B flag) tightens the penumbra: high 3.2 -> 1.8, medium 1.8 -> 1.2. The bias values stay as they are: a narrower
+ * kernel samples a smaller patch of the receiver, so slope-induced acne can only fall, and normalBias is a world-space
+ * offset that does not depend on the radius. Low has no shadows.
+ */
+export function shadowBaseRadiusFor(high: boolean, crisp: boolean): number {
+  if (crisp) return high ? 1.8 : 1.2;
+  return high ? 3.2 : 1.8;
+}

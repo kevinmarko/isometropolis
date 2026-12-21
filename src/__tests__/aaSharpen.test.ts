@@ -141,6 +141,7 @@ describe('grade pass sharpening wiring', () => {
     delete (globalThis as { __isoAaForce?: unknown }).__isoAaForce;
     delete (globalThis as { __isoAaSharpen?: unknown }).__isoAaSharpen;
     delete (globalThis as { __perfAB?: unknown }).__perfAB;
+    delete (globalThis as { __isoResForce?: unknown }).__isoResForce;
   });
 
   const built = (quality: Quality3D, maxSamples: number) => {
@@ -158,7 +159,8 @@ describe('grade pass sharpening wiring', () => {
     expect(u(p).uSharp.value).toBe(0);
   });
 
-  it('high with MSAA: light sharpening, one texel of the 1x composer', () => {
+  it('high with MSAA at 1x (adaptive resolution pinned to 1): light sharpening, one texel of the 1x composer', () => {
+    (globalThis as { __isoResForce?: unknown }).__isoResForce = 1;
     const p = built('high', 4);
     expect(u(p).uSharp.value).toBe(AA_SHARPEN_MSAA);
     const t = u(p).uTexel.value as THREE.Vector2;
@@ -166,13 +168,28 @@ describe('grade pass sharpening wiring', () => {
     expect(t.y).toBeCloseTo(1 / 600, 9);
   });
 
+  it('high with MSAA at dpr 2 (adaptive resolution): the sharpen halves, one texel of the 2x composer', () => {
+    const p = built('high', 4);
+    expect(u(p).uSharp.value).toBeCloseTo(AA_SHARPEN_MSAA / 2, 9);
+    const t = u(p).uTexel.value as THREE.Vector2;
+    expect(t.x).toBeCloseTo(1 / 1600, 9);
+    expect(t.y).toBeCloseTo(1 / 1200, 9);
+  });
+
+  it('with adaptiveRes off, high stays at 1x and full strength', () => {
+    (globalThis as { __perfAB?: unknown }).__perfAB = { adaptiveRes: false };
+    const p = built('high', 4);
+    expect(u(p).uSharp.value).toBe(AA_SHARPEN_MSAA);
+    expect((u(p).uTexel.value as THREE.Vector2).x).toBeCloseTo(1 / 800, 9);
+  });
+
   it('the texel follows a resize', () => {
     const p = built('high', 4);
     p.resize(1200, 700, 2);
     p.updateAaSharpen();
     const t = u(p).uTexel.value as THREE.Vector2;
-    expect(t.x).toBeCloseTo(1 / 1200, 9);
-    expect(t.y).toBeCloseTo(1 / 700, 9);
+    expect(t.x).toBeCloseTo(1 / 2400, 9);
+    expect(t.y).toBeCloseTo(1 / 1400, 9);
   });
 
   it('medium (SMAA), and high on a GPU without 4x MSAA (SMAA), are not sharpened', () => {

@@ -19,7 +19,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
-import { SharedDepthGTAOPass, makeDepthTarget } from './postfx/sharedDepthGtao';
+import { SharedDepthGTAOPass, applyGtaoParams, gtaoSizeFor, makeDepthTarget } from './postfx/sharedDepthGtao';
 import {
   COMPOSER_MSAA_SAMPLES,
   MSAA_HEALTH_FRAMES,
@@ -31,6 +31,8 @@ import {
   type AaMode,
 } from './postfx/antialias.ts';
 import { CAS_GLSL, aaSharpenAmount } from './postfx/sharpen.ts';
+import { EdgeAccentPass, edgeAccentAmount } from './postfx/edgeAccent.ts';
+import { ResolutionGovernor, forcedResolution, sharpenAtResolution } from './postfx/adaptiveResolution.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
@@ -102,6 +104,7 @@ import {
   rectsOverlap,
   unionRect,
   sunMovedNoticeably,
+  shadowBaseRadiusFor,
   sunShadowShift,
   viewReceiverRect,
 } from './perf/shadowFit.ts';
@@ -2369,8 +2372,11 @@ export function computeEnvironmentLightingInto(
     .lerp(C_REFL_NIGHT, nightVis);
 
   const span = 1.732 * Math.max(halfH, 14);
-  out.fogNear = 400 - span * THREE.MathUtils.lerp(0.35, 0.10, nightVis);
-  out.fogFar = 400 + span * THREE.MathUtils.lerp(3.0, 5.0, nightVis);
+  // `cleanGrade` (PerfAB, high/medium only): haze starts further out, lighter vignette, a touch more contrast, tighter
+  // bloom. Off (or low quality) = the previous numbers exactly. Read at call time; the function stays pure per flag state.
+  const clean = quality !== 'low' && perfOn('cleanGrade');
+  out.fogNear = 400 - span * THREE.MathUtils.lerp(clean ? 0.12 : 0.35, 0.10, nightVis);
+  out.fogFar = 400 + span * THREE.MathUtils.lerp(clean ? 3.4 : 3.0, 5.0, nightVis);
 
   const g = out.grade;
   g.uShadowTint
@@ -2386,10 +2392,10 @@ export function computeEnvironmentLightingInto(
     .lerp(C_GRADE_HI_TWILIGHT, twilightW)
     .lerp(C_GRADE_HI_NIGHT, nightVis);
   g.uSat = THREE.MathUtils.lerp(0.10, 0.05, nightVis);
-  g.uContrast = 0.08;
+  g.uContrast = clean ? 0.12 : 0.08;
   g.uShadowAmt = THREE.MathUtils.lerp(0.09, 0.12, nightVis) + goldenW * 0.02;
   g.uHighAmt = THREE.MathUtils.lerp(0.04, 0.06, nightVis) + goldenW * 0.085 + dawnW * 0.05;
-  g.uVignette = THREE.MathUtils.lerp(0.16, 0.20, nightVis);
+  g.uVignette = THREE.MathUtils.lerp(clean ? 0.09 : 0.16, clean ? 0.17 : 0.20, nightVis);
   g.uLift = 0.025 * nightVis;
   g.uNight = nightVis;
   g.uGold = goldenW;
@@ -2399,7 +2405,7 @@ export function computeEnvironmentLightingInto(
   out.bloom.enabled = bloomActive && bloomStrength > 0.002;
   out.bloom.strength = bloomStrength;
   out.bloom.threshold = THREE.MathUtils.lerp(1.05, 0.84, nf);
-  out.bloom.radius = THREE.MathUtils.lerp(0.38, 0.50, nf);
+  out.bloom.radius = clean ? THREE.MathUtils.lerp(0.25, 0.35, nf) : THREE.MathUtils.lerp(0.38, 0.50, nf);
 
   out.lampPoolVisFade = nf > 0.05 ? THREE.MathUtils.smoothstep(nf, 0.05, 0.15) : 0;
 
@@ -2518,6 +2524,8 @@ export class Renderer3D {
   public gtaoForce: 'on' | 'off' | undefined;
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass | null = null;
+  /** Depth edge accent (postfx/edgeAccent.ts): high + MSAA only. */
+  private edgeAccent: EdgeAccentPass | null = null;
   /** Anti-aliasing the composer was last built with (postfx/antialias.ts); read back through getStats().aa. */
   private aaMode: AaMode = 'off';
   /** MSAA samples of the composer's scene target (0 unless aaMode is 'msaa'). */
@@ -2529,6 +2537,16 @@ export class Renderer3D {
   private msaaDisabled = false;
   /** Why the guard fell back to SMAA (also in getStats().aa.fallback); undefined while MSAA was never rejected. */
   private aaFallback: string | undefined;
+  /**
+   * Adaptive resolution on high (postfx/adaptiveResolution.ts, `adaptiveRes` A/B flag). Created lazily (`governor()`)
+   * so headless stand-ins built with Object.create get one too. `appliedRes` is the composer dpr the last resize used,
+   * so a governor step, `__isoResForce` or a flag flip resizes once; `lastRenderAt` feeds the frame-interval samples.
+   * `resolutionHold` freezes the governor (screenshots, shot mode) without pinning a number.
+   */
+  private resGov: ResolutionGovernor | undefined;
+  private appliedRes = 0;
+  private lastRenderAt: number | undefined;
+  public resolutionHold = false;
   /**
    * Armed by setupComposer for a high-tier MSAA composer: the frames still to probe. null once they passed (so the
    * check costs one null test per frame after that), and when MSAA is not in use (low, medium, SMAA, off, forced).
@@ -2956,21 +2974,55 @@ void main() {
   }
 
   private getTierRendererDpr(): number {
-    if (this.quality === 'high') return Math.min(this.dpr, 1.25);
+    if (this.quality === 'high') return perfOn('adaptiveRes') ? this.highResolution() : Math.min(this.dpr, 1.25);
     return Math.min(this.dpr, 1.5);
   }
 
   private getTierComposerDpr(): number {
-    if (this.quality === 'high') return 1;
+    if (this.quality === 'high') return perfOn('adaptiveRes') ? this.highResolution() : 1;
     return Math.min(this.dpr, 1.25);
   }
+
+  private governor(): ResolutionGovernor {
+    return (this.resGov ??= new ResolutionGovernor());
+  }
+
+  /** High tier's pixel ratio (adaptiveRes): `__isoResForce` if set, else the governor's step, capped at min(dpr, 2). */
+  private highResolution(): number {
+    const gov = this.governor();
+    gov.cap(this.dpr);
+    const cap = Math.min(Math.max(1, this.dpr), 2);
+    return forcedResolution((globalThis as { __isoResForce?: unknown }).__isoResForce, cap) ?? gov.current();
+  }
+
+  /**
+   * Once per render(): feeds the frame interval to the governor (high, adaptiveRes on, not forced or held) and
+   * resizes once when the resolution to use changed (a governor step, `__isoResForce`, the flag flipped).
+   */
+  private updateAdaptiveResolution(now: number): void {
+    const last = this.lastRenderAt;
+    this.lastRenderAt = now;
+    const adaptive = this.quality === 'high' && perfOn('adaptiveRes');
+    const forced = (globalThis as { __isoResForce?: unknown }).__isoResForce;
+    if (adaptive && last !== undefined && !this.resolutionHold && forcedResolution(forced, 2) === null) {
+      this.governor().sample(now - last);
+    }
+    if (this.getTierComposerDpr() !== this.appliedRes) this.resize(this.vw, this.vh, this.dpr);
+  }
+
+  /** Bloom size: half the CSS viewport at every resolution step, so the glow keeps its on-screen size. GTAO is
+   *  sized by `sizeGtao()` (postfx/sharedDepthGtao.ts `gtaoSizeFor`). */
+  private postfxSizes(): { bloomW: number; bloomH: number } {
+    return { bloomW: Math.max(1, Math.floor(this.vw * 0.5)), bloomH: Math.max(1, Math.floor(this.vh * 0.5)) };
+  }
+
 
   /** Shadow softness/bias per tier: 4096 PCF r2 on high, 2048 r1.5 on medium (low has no shadows). */
   private applyShadowTierParams(): void {
     const hi = this.quality === 'high';
     this.sun.shadow.bias = hi ? -0.0003 : -0.0004;
     this.sun.shadow.normalBias = hi ? 0.015 : 0.022;
-    this.shadowBaseRadius = hi ? 3.2 : 1.8;
+    this.shadowBaseRadius = shadowBaseRadiusFor(hi, perfOn('crispShadow'));
     this.sun.shadow.radius = this.shadowBaseRadius;
     this.sunDyn.shadow.bias = this.sun.shadow.bias;
     this.sunDyn.shadow.normalBias = this.sun.shadow.normalBias;
@@ -3010,6 +3062,7 @@ void main() {
     this.gtao = null;
     this.bloom = null;
     this.grade = null;
+    this.edgeAccent = null;
     this.msaaGuard = null;
     // Anti-aliasing (postfx/antialias.ts): MSAA scene pass on high, SMAA on medium, canvas MSAA on low. Chosen on
     // every composer rebuild, so `__isoAaForce` set in the console applies with the next setQuality3D(). The low tier
@@ -3055,25 +3108,27 @@ void main() {
     composer.addPass(msaaPass ?? new RenderPass(this.scene, this.camera));
     const halfW = Math.max(1, Math.floor(this.vw * 0.5));
     const halfH = Math.max(1, Math.floor(this.vh * 0.5));
+    const gtaoSz = gtaoSizeFor(this.vw, this.vh, this.getTierComposerDpr(), perfOn('gtaoCrisp'));
     if (this.quality === 'high') {
       try {
         const gtao = new SharedDepthGTAOPass(
           this.scene,
           this.camera,
-          halfW,
-          halfH,
+          gtaoSz.w,
+          gtaoSz.h,
           msaaPass ? () => msaaPass.target.depthTexture : undefined,
         );
         gtao.output = GTAOPass.OUTPUT.Default;
         gtao.blendIntensity = 1.0;
-        gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 12 });
-        gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 6 });
+        applyGtaoParams(gtao, perfOn('gtaoCrisp'), gtaoSz.full);
         composer.addPass(gtao);
         this.gtao = gtao;
       } catch {
         this.gtao = null;
       }
     }
+    // Depth edge accent after GTAO, before bloom; only where the scene depth is the MSAA target's (see edgeAccent.ts).
+    if (this.quality === 'high' && msaaPass) composer.addPass((this.edgeAccent = new EdgeAccentPass(() => msaaPass.target.depthTexture)));
     const bloom = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.35, 0.55, 0.92);
     // [review-fix] Round, soft halos: the stock blur kernels are near-boxes (see bloomBlurCoefficients), which drew a
     // hard square around every tiny bright light at night.
@@ -3106,8 +3161,18 @@ void main() {
     this.composer = composer;
     this.composer.setPixelRatio(this.getTierComposerDpr());
     this.composer.setSize(Math.max(1, this.vw), Math.max(1, this.vh));
-    this.gtao?.setSize(halfW, halfH);
-    this.bloom?.setSize(halfW, halfH);
+    this.sizeGtao();
+    const ps = this.postfxSizes();
+    this.bloom?.setSize(ps.bloomW, ps.bloomH);
+  }
+
+  /** GTAO targets + denoise follow the composer pixel ratio (full resolution up to 1.25, half above; `gtaoCrisp`). */
+  private sizeGtao(): void {
+    if (!this.gtao) return;
+    const crisp = perfOn('gtaoCrisp');
+    const sz = gtaoSizeFor(this.vw, this.vh, this.getTierComposerDpr(), crisp);
+    this.gtao.setSize(sz.w, sz.h);
+    applyGtaoParams(this.gtao, crisp, sz.full);
   }
 
   /**
@@ -3118,11 +3183,30 @@ void main() {
   public updateAaSharpen(): void {
     if (!this.grade) return;
     const u = this.grade.uniforms;
-    u.uSharp.value = perfOn('aaSharpen')
-      ? aaSharpenAmount(this.aaMode, (globalThis as { __isoAaSharpen?: unknown }).__isoAaSharpen)
-      : 0;
+    // Tuned at 1x: scaled by 1 / resolution on high with adaptiveRes (0.4 at 1x, 0.2 at 2x); an explicit
+    // `__isoAaSharpen` is used as given.
+    const override = (globalThis as { __isoAaSharpen?: unknown }).__isoAaSharpen;
+    const amount = perfOn('aaSharpen') ? aaSharpenAmount(this.aaMode, override) : 0;
+    const scaled = typeof override !== 'number' && this.quality === 'high' && perfOn('adaptiveRes');
+    u.uSharp.value = scaled ? sharpenAtResolution(amount, this.getTierComposerDpr()) : amount;
     const rb = this.composer?.readBuffer;
     if (rb) (u.uTexel.value as THREE.Vector2).set(1 / Math.max(1, rb.width), 1 / Math.max(1, rb.height));
+  }
+
+  /** Per-frame edge accent uniforms (postfx/edgeAccent.ts): zoom and night fades, `edgeAccent` flag, `__isoEdgeAccent`. */
+  public updateEdgeAccent(zoom: number, nightVis: number): void {
+    if (!this.edgeAccent) return;
+    const amount = edgeAccentAmount({
+      zoom,
+      nightVis,
+      override: (globalThis as { __isoEdgeAccent?: unknown }).__isoEdgeAccent,
+      enabled: perfOn('edgeAccent'),
+    });
+    const rb = this.composer?.readBuffer;
+    // The band is one screen point wide at every resolution step: neighbours are read `step` render pixels away
+    // (2 at Retina 2x), so the accent neither vanishes at 2x nor changes width when the governor steps.
+    const step = Math.max(1, Math.round(this.getTierComposerDpr()));
+    this.edgeAccent.update(amount, this.camera, (rb?.width ?? 1) / step, (rb?.height ?? 1) / step);
   }
 
   public resize(vw: number, vh: number, dpr: number): void {
@@ -3132,13 +3216,13 @@ void main() {
     this.renderer.setPixelRatio(this.getTierRendererDpr());
     this.renderer.setSize(this.vw, this.vh, false);
     this.forceShadowNext = true; // the fitted shadow window follows the view frustum
+    this.appliedRes = this.getTierComposerDpr();
     if (this.composer) {
-      this.composer.setPixelRatio(this.getTierComposerDpr());
+      this.composer.setPixelRatio(this.appliedRes);
       this.composer.setSize(this.vw, this.vh);
-      const halfW = Math.max(1, Math.floor(this.vw * 0.5));
-      const halfH = Math.max(1, Math.floor(this.vh * 0.5));
-      this.gtao?.setSize(halfW, halfH);
-      this.bloom?.setSize(halfW, halfH);
+      this.sizeGtao();
+      const ps = this.postfxSizes();
+      this.bloom?.setSize(ps.bloomW, ps.bloomH);
     }
   }
 
@@ -3860,6 +3944,7 @@ void main() {
     if (Math.abs(vw - this.vw) > 0.5 || Math.abs(vh - this.vh) > 0.5) {
       this.resize(vw, vh, this.dpr || Math.min(window.devicePixelRatio || 1, 2));
     }
+    this.updateAdaptiveResolution(t0);
     // Seasonal Living World: thread the live or overridden season into chunk builds (foliage, cafés, beaches, markets, rinks, festive lights).
     const season: Season = opts.seasonOverride ?? state.season;
     const rawDayTime = opts.dayTimeOverride ?? state.dayTime;
@@ -3878,6 +3963,7 @@ void main() {
     this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
     // [feat-district-identity] labels read the final camera (after the swing yaw), so they never trail a pan or zoom
+    this.districtLabels.setPixelRatio(this.renderer.getPixelRatio()); // [crisp-text] atlas follows the device pixel ratio
     this.districtLabels.update({
       districts: state.districts,
       tiles: state.tiles,
@@ -4114,6 +4200,7 @@ void main() {
       const auto = cam.zoom >= GTAO_MIN_ZOOM && nf < GTAO_MAX_NIGHT;
       this.gtao.enabled = this.gtaoForce === 'on' ? true : this.gtaoForce === 'off' ? false : auto;
     }
+    this.updateEdgeAccent(cam.zoom, this.lastLighting?.weights.nightVis ?? 0);
     this.drawFrame(t0);
   }
 
@@ -4190,6 +4277,8 @@ void main() {
    */
   private fitShadowCamera(target: THREE.Vector3, zoom: number, halfExtent: number, yMin: number, yMax: number, far: boolean): void {
     const sm = this.sun.shadow;
+    // `crispShadow` is a per-frame A/B flag: re-read it here (this runs on every shadow refresh).
+    this.shadowBaseRadius = shadowBaseRadiusFor(this.quality === 'high', perfOn('crispShadow'));
     const ext = computeShadowHalfExtent(halfExtent);
     const tier = this.shadowTierSize;
     // three clamps mapSize to the GPU limit on render; plan within it so the fit does not fight that clamp.
@@ -4334,6 +4423,12 @@ void main() {
      * `mode` then 'smaa' (or whatever the explicit `__isoAaForce` asks for).
      */
     aa: { mode: AaMode; samples: number; maxSamples: number; fallback?: string };
+    /**
+     * Pixel ratio the composer renders at (`current`; on high with adaptiveRes the governor's step or the pinned
+     * `__isoResForce`), whether the governor is in charge (`adaptive`), pinned (`forced`), the average frame
+     * interval of its last block (`blockMs`) and how many steps it has taken (`changes`).
+     */
+    resolution: { current: number; adaptive: boolean; forced: boolean; blockMs: number; changes: number };
   } {
     const info = this.renderer.info.render;
     return {
@@ -4354,6 +4449,13 @@ void main() {
         samples: this.aaSamples ?? 0,
         maxSamples: this.renderer.capabilities?.maxSamples ?? 0,
         ...(this.aaFallback ? { fallback: this.aaFallback } : {}),
+      },
+      resolution: {
+        current: this.getTierComposerDpr(),
+        adaptive: this.quality === 'high' && perfOn('adaptiveRes'),
+        forced: forcedResolution((globalThis as { __isoResForce?: unknown }).__isoResForce, 2) !== null,
+        blockMs: this.resGov?.lastBlockMs ?? 0,
+        changes: this.resGov?.changes ?? 0,
       },
     };
   }

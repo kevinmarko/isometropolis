@@ -60,6 +60,15 @@ export function forestStand(tx: number, ty: number): { conifer: number; broad: n
     clearing: smooth(0.6, 0.68, fbm2(tx * 0.11 + 71, ty * 0.11 - 19, 313)),
   };
 }
+/**
+ * `wideCalm`: share of a far-LOD tree's colour that comes from its stand (area) colour instead of its own pick. Trees are
+ * ~5 px wide below TREE_LOD_ZOOM, so the per-tree palette pick / dark-pine roll reads as speckle; near trees keep it.
+ */
+export const FAR_TREE_AREA_MIX = 0.7;
+/** Far-LOD colour of a tree: its own colour pulled `FAR_TREE_AREA_MIX` of the way to the colour of its stand. */
+export function farTreeColour(col: RGB, area: RGB): RGB {
+  return mix(col, area, FAR_TREE_AREA_MIX);
+}
 const BLOB = rgb('#4f7f2f');
 const TRUNK = rgb('#6b4a2e');
 
@@ -461,6 +470,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
       // still reads as closed at ~5 px per tree (see `__perfAB.farThin`).
       const thin = gFar !== null && count >= 4 && perfOn('farThin');
       const farGrow = thin ? FAR_THIN_GROW : 1;
+      const calmFar = gFar !== null && perfOn('wideCalm');
       for (let i = 0; i < count; i++) {
         const px = tx + 0.12 + hash01(tx, ty, 10 + i) * 0.76;
         const pz = ty + 0.12 + hash01(tx, ty, 20 + i) * 0.76;
@@ -486,9 +496,11 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         } else if (hash01(tx, ty, 40 + i) < pineBias) {
           let pc = hash01(tx, ty, 55 + i) < 0.2 + st.conifer * 0.3 ? vPal.pineDark : vPal.pine[(tx + ty * 2 + i) % vPal.pine.length];
           if (st.conifer > 0) pc = mix(pc, vPal.pineStand, st.conifer * 0.6);
-          if (snowyWinter) pc = mix(pc, WINTER_PINE_FROST, 0.32);
+          let pcFar = pc;
+          if (gFar && calmFar) pcFar = farTreeColour(pc, mix(vPal.pine[1 % vPal.pine.length], vPal.pineStand, st.conifer * 0.6));
+          if (snowyWinter) { pc = mix(pc, WINTER_PINE_FROST, 0.32); pcFar = mix(pcFar, WINTER_PINE_FROST, 0.32); }
           emitConifer(gNear, px, py, pz, s * 1.1, pc);
-          if (gFar && farKeep) emitFarConifer(gFar, px, py, pz, s * 1.1 * farGrow, pc);
+          if (gFar && farKeep) emitFarConifer(gFar, px, py, pz, s * 1.1 * farGrow, pcFar);
           const br = 0.13 * s * (count >= 3 ? 1.25 : 1);
           if (count < 3 || (i & 1) === 0) emitTreeBlob(gg, px, py + 0.012, pz, br, farKeep, br * farGrow, hash01(tx, ty, 85 + i));
         } else {
@@ -498,17 +510,20 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
           else col = mix(col, vPal.leaf[4], hueN * 0.35);
           // Stand tint: most of the colour comes from the area (survives the distance haze at wide zoom), damping the
           // per-tree speckle; 0.5 was measured too subtle in the wide bookmark.
+          let area = mix(vPal.standDeep, vPal.standYoung, st.tint);
           if (season === 'Spring' && vPal.blossomWeight >= 0.4 && hash01(tx, ty, 65 + i) < 0.38) {
             col = SAKURA[(tx + ty * 3 + i) % SAKURA.length];
           } else if (season === 'Autumn' && vPal.autumnLeafWeight >= 0.35) {
-            col = mix(AUTUMN_LEAF[pick % AUTUMN_LEAF.length], mix(AUTUMN_DEEP, AUTUMN_GOLD, st.tint), 0.58);
+            area = mix(AUTUMN_DEEP, AUTUMN_GOLD, st.tint);
+            col = mix(AUTUMN_LEAF[pick % AUTUMN_LEAF.length], area, 0.58);
           } else if (season === 'Winter') {
-            col = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.5 + st.tint * 0.25) : mix(WINTER_LEAF, vPal.standDeep, 0.25);
+            area = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.5 + st.tint * 0.25) : mix(WINTER_LEAF, vPal.standDeep, 0.25);
+            col = area;
           } else {
-            col = mix(col, mix(vPal.standDeep, vPal.standYoung, st.tint), 0.65);
+            col = mix(col, area, 0.65);
           }
           emitBroadleafTree(gNear, px, py, pz, s, col, count >= 3 && (i & 1) === 1);
-          if (gFar && farKeep) emitFarBroadleaf(gFar, px, py, pz, s * farGrow, col);
+          if (gFar && farKeep) emitFarBroadleaf(gFar, px, py, pz, s * farGrow, calmFar ? farTreeColour(col, area) : col);
           const br = 0.15 * s * (count >= 3 ? 1.25 : 1);
           if (count < 3 || (i & 1) === 0) emitTreeBlob(gg, px, py + 0.012, pz, br, farKeep, br * farGrow, hash01(tx, ty, 85 + i));
         }

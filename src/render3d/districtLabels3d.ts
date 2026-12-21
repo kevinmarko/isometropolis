@@ -14,6 +14,8 @@ import * as THREE from 'three';
 import type { CityDistrict, CityIncident, Tile } from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { PX_PER_UNIT } from './coords3d.ts';
+import { atlasPixelSize, textAtlasScale } from './crispText.ts';
+import { perfOn } from './perf/perfFlags.ts';
 import { terrainSurfaceHeightAt } from './terrainField.ts';
 import {
   LABEL_MIN_ALPHA,
@@ -33,20 +35,26 @@ import {
 
 /** Most labels drawn at once (the biggest districts win). */
 export const MAX_DISTRICT_LABELS = 46;
-const ATLAS_W = 512;
-const ATLAS_H = 2048;
-/** Atlas pixels per CSS pixel: labels are painted at 2x so they stay sharp on retina screens. */
-const ATLAS_SCALE = 2;
-const ROW_H = 44;
-const PILL_H = 40;
-const FONT_PX = 26;
+/**
+ * The atlas is laid out in CSS pixels and painted at `scale` atlas pixels per CSS pixel (1, 1.5 or 2: the renderer's
+ * pixel ratio, see setPixelRatio), so a texel maps to one device pixel. Every size below is a whole number of device
+ * pixels at each of those scales. 2x is 512 x 2208 x 4 B = 4.5 MB (the old fixed size); 1x is 1.1 MB.
+ */
+const ATLAS_W = 256;
+const ATLAS_H = 1104; // 46 rows of 24
+const ROW_H = 24;
+const ROW_PAD = 2;
+const PILL_H = 20;
+const FONT_PX = 13;
+/** Without `crispText` (PerfAB) the atlas stays at the old fixed 2x. */
+const LEGACY_SCALE = 2;
 const SITE_REBUILD_SECONDS = 1;
 const RENDER_ORDER = 60;
 
 interface Slot {
   slot: number;
   key: string;
-  /** Pill width in atlas px. */
+  /** Pill width in CSS px (atlas px / scale). */
   wPx: number;
 }
 
@@ -76,6 +84,9 @@ export class DistrictLabels3D {
   private readonly uv = new Float32Array(MAX_DISTRICT_LABELS * 4 * 2);
   private readonly col = new Float32Array(MAX_DISTRICT_LABELS * 4 * 4);
   private readonly canvas: HTMLCanvasElement;
+  /** Atlas pixels per CSS pixel the canvas is currently painted at. */
+  private scale = LEGACY_SCALE;
+  private lastPixelRatio = -1;
   private readonly g2d: CanvasRenderingContext2D | null;
   private readonly texture: THREE.CanvasTexture;
   private readonly material: THREE.MeshBasicMaterial;
@@ -95,8 +106,7 @@ export class DistrictLabels3D {
 
   constructor(scene: THREE.Scene) {
     this.canvas = document.createElement('canvas');
-    this.canvas.width = ATLAS_W;
-    this.canvas.height = ATLAS_H;
+    this.applyCanvasSize();
     // No 2D canvas (a headless tool): the labels simply stay off instead of breaking the renderer.
     this.g2d = this.canvas.getContext('2d');
     for (let i = Math.floor(ATLAS_H / ROW_H) - 1; i >= 0; i--) this.freeSlots.push(i);
@@ -136,6 +146,36 @@ export class DistrictLabels3D {
     this.group.add(this.mesh);
     this.group.visible = false;
     scene.add(this.group);
+  }
+
+  /**
+   * Repaints the name atlas at the renderer's pixel ratio so the text is one texel per device pixel. Cheap and
+   * idempotent: call it every frame (or on resize / quality change) with `renderer.getPixelRatio()`; nothing happens
+   * unless the rounded scale changes. Returns true when the atlas was resized.
+   */
+  public setPixelRatio(pr: number): boolean {
+    if (pr === this.lastPixelRatio) return false;
+    this.lastPixelRatio = pr;
+    const next = perfOn('crispText') ? textAtlasScale(pr) : LEGACY_SCALE;
+    if (next === this.scale) return false;
+    this.scale = next;
+    this.applyCanvasSize();
+    // New storage: the old GPU texture was allocated at the old size, so drop it and let three re-upload.
+    this.texture.dispose();
+    this.texture.needsUpdate = true;
+    for (const s of this.slots.values()) s.key = ''; // repaint every row at the new scale
+    return true;
+  }
+
+  /** Atlas pixels per CSS pixel (debug / tests). */
+  public get atlasScale(): number {
+    return this.scale;
+  }
+
+  private applyCanvasSize(): void {
+    const { w, h } = atlasPixelSize(ATLAS_W, ATLAS_H, this.scale);
+    this.canvas.width = w; // resizing clears the canvas
+    this.canvas.height = h;
   }
 
   /** The district whose label is under the screen point (CSS px in the canvas), or null. */
@@ -190,8 +230,8 @@ export class DistrictLabels3D {
         id: site.id,
         sx: inp.vw / 2 + this.tmp.x * s,
         sy: inp.vh / 2 - this.tmp.y * s,
-        w: slot.wPx / ATLAS_SCALE,
-        h: PILL_H / ATLAS_SCALE,
+        w: slot.wPx,
+        h: PILL_H,
         priority: site.tiles,
       });
     }
@@ -246,8 +286,8 @@ export class DistrictLabels3D {
       }
       const u0 = 0;
       const u1 = slot.wPx / ATLAS_W;
-      const vTop = 1 - (slot.slot * ROW_H + 2) / ATLAS_H;
-      const vBot = 1 - (slot.slot * ROW_H + 2 + PILL_H) / ATLAS_H;
+      const vTop = 1 - (slot.slot * ROW_H + ROW_PAD) / ATLAS_H;
+      const vBot = 1 - (slot.slot * ROW_H + ROW_PAD + PILL_H) / ATLAS_H;
       const q = (v) * 2;
       this.uv[q] = u0; this.uv[q + 1] = vBot;
       this.uv[q + 2] = u1; this.uv[q + 3] = vBot;
@@ -344,17 +384,20 @@ export class DistrictLabels3D {
     if (dirty) this.texture.needsUpdate = true;
   }
 
-  /** Paints one soft pill (dark glass, a dot in the district colour, the name) and returns its width in atlas px. */
+  /** Paints one soft pill (dark glass, a dot in the district colour, the name) and returns its width in CSS px. */
   private paint(slot: number, name: string, color: string): number {
     const g = this.g2d!;
-    const y = slot * ROW_H + 2;
-    g.clearRect(0, slot * ROW_H, ATLAS_W, ROW_H);
+    const k = this.scale;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, slot * ROW_H * k, ATLAS_W * k, ROW_H * k);
+    g.setTransform(k, 0, 0, k, 0, 0); // draw in CSS px; the canvas has k device pixels per CSS pixel
+    const y = slot * ROW_H + ROW_PAD;
     g.font = `600 ${FONT_PX}px Inter, system-ui, -apple-system, sans-serif`;
     g.textBaseline = 'middle';
-    const dot = 9;
-    const pad = 16;
-    const textW = Math.min(ATLAS_W - pad * 2 - dot * 2 - 14, g.measureText(name).width);
-    const w = Math.ceil(pad + dot * 2 + 10 + textW + pad);
+    const dot = 4.5;
+    const pad = 8;
+    const textW = Math.min(ATLAS_W - pad * 2 - dot * 2 - 7, g.measureText(name).width);
+    const w = Math.ceil(pad + dot * 2 + 5 + textW + pad);
     const r = PILL_H / 2;
     g.beginPath();
     g.moveTo(r, y);
@@ -365,7 +408,7 @@ export class DistrictLabels3D {
     g.closePath();
     g.fillStyle = 'rgba(14, 20, 30, 0.62)';
     g.fill();
-    g.lineWidth = 2;
+    g.lineWidth = 1;
     g.strokeStyle = 'rgba(255, 255, 255, 0.22)';
     g.stroke();
     g.beginPath();
@@ -373,9 +416,10 @@ export class DistrictLabels3D {
     g.fillStyle = color;
     g.fill();
     g.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    g.fillText(name, pad + dot * 2 + 10 + 1, y + r + 2, textW);
+    g.fillText(name, pad + dot * 2 + 5 + 0.5, y + r + 1, textW);
     g.fillStyle = '#f8fafc';
-    g.fillText(name, pad + dot * 2 + 10, y + r + 1, textW);
+    g.fillText(name, pad + dot * 2 + 5, y + r + 0.5, textW);
+    g.setTransform(1, 0, 0, 1, 0, 0);
     return w;
   }
 

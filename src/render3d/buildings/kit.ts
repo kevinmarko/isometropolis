@@ -14,6 +14,7 @@ import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer, seaso
 import type { WorldState } from '../../sim/engine.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { smokeTag } from '../smoke.ts';
+import { perfOn } from '../perf/perfFlags.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 
 export { rgb, shade, mix, FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile };
@@ -807,6 +808,58 @@ function litColor(h: number, office = false): RGB {
 }
 
 /**
+ * `wideCalm` far-LOD window cell (world units along the facade). At zoom 0.55 a bay (~0.1) is ~1.3 px wide and a floor
+ * (FLOOR_H 0.105) is ~1.7 px tall, so the per-pane / per-floor far bands alternate lit-unlit-lit at the pixel pitch and
+ * crawl when the camera pans. The calm far LOD groups `WIDE_CELL_ROWS` floors and ~`WIDE_CELL_W` (0.4, ~5 px) of facade into one cell,
+ * which draws one coverage-matched band (a pitch of >= 3 px that MSAA can resolve) instead.
+ */
+export const WIDE_CELL_W = 0.4;
+export const WIDE_CELL_ROWS = 3;
+
+/** One window pane as the far LOD sees it: lit state, colour and emissive tag. */
+export interface FarPane {
+  lit: boolean;
+  col: RGB;
+  e: number;
+}
+
+/**
+ * Pure grouping of a facade's panes (`panes[row][bay]`) into far-LOD cells. Each cell reports its pane rectangle,
+ * the lit share (drives the stacked lit / unlit bands, so the day colour and night glow averages are kept) and the mean
+ * lit colour / emissive tag (the mean of values inside one emissive band stays inside that band).
+ */
+export interface FarCell {
+  r0: number; r1: number; i0: number; i1: number;
+  litShare: number;
+  litCol: RGB;
+  litE: number;
+}
+export function groupFarCells(panes: readonly (readonly FarPane[])[], cellBays: number, cellRows = WIDE_CELL_ROWS): FarCell[] {
+  const out: FarCell[] = [];
+  const rows = panes.length;
+  for (let r0 = 0; r0 < rows; r0 += cellRows) {
+    const r1 = Math.min(rows - 1, r0 + cellRows - 1);
+    const bays = panes[r0].length;
+    for (let i0 = 0; i0 < bays; i0 += cellBays) {
+      const i1 = Math.min(bays - 1, i0 + cellBays - 1);
+      let n = 0, L = 0, cr = 0, cg = 0, cb = 0, ce = 0;
+      for (let r = r0; r <= r1; r++) {
+        for (let i = i0; i <= i1; i++) {
+          n++;
+          const p = panes[r][i];
+          if (!p.lit) continue;
+          L++;
+          cr += p.col[0]; cg += p.col[1]; cb += p.col[2];
+          ce += p.e;
+        }
+      }
+      out.push({ r0, r1, i0, i1, litShare: n ? L / n : 0, litCol: L ? [cr / L, cg / L, cb / L] : [0, 0, 0], litE: L ? ce / L : 0 });
+    }
+  }
+  return out;
+}
+
+/**
  * Grid of windows on a rectangular face of a box spanning local rect, at the given row bottoms.
  * side: 0 front(+v), 1 right(+u), 2 back(-v), 3 left(-u).
  * Daytime: uniform reflective panes separated by wall piers (no speckle), optional sill line.
@@ -843,6 +896,10 @@ export function windowRows(
   const trimBat = lod ? f.b.s.lodNear! : f.b.s;
   const eFar = lod ? f.b.e.lodFar! : null;
   const sFar = lod ? (o.glass ? f.b.e.lodFar! : f.b.s.lodFar!) : null;
+  // wideCalm: far bands are built per cell after the row loop instead of per run (see WIDE_CELL_W)
+  const calm = !!sFar && perfOn('wideCalm');
+  const farPanes: FarPane[][] = [];
+  const farDay: RGB[] = [];
   for (let r = 0; r < rows; r++) {
     const y = rowYs[r];
     // Floor-level lighting mode (side independent so a whole floor lights up around the tower).
@@ -867,6 +924,8 @@ export function windowRows(
     if (o.lintel) {
       f.face(trimBat, cu, cv, nu, nv, -width / 2 + 0.004, width / 2 - 0.004, y + wh + 0.0005, y + wh + 0.0085, o.lintel, 0, 0.0055);
     }
+    const rowPanes: FarPane[] = [];
+    if (calm) { farPanes.push(rowPanes); farDay.push(dayRow); }
     // far-LOD run state
     let runLit = false, runN = 0, runC0 = 0, runE = 0;
     let runCol: RGB = dayRow;
@@ -898,8 +957,9 @@ export function windowRows(
       } else {
         f.face(sBat, cu, cv, nu, nv, c - hw, c + hw, y, y + wh, day, 0, 0.004);
       }
+      if (calm) rowPanes.push({ lit: isLit, col, e });
       if (o.mullion && hw > 0.065) f.face(trimBat, cu, cv, nu, nv, c - 0.0022, c + 0.0022, y, y + wh, o.mullion, 0, 0.0052);
-      if (sFar) {
+      if (sFar && !calm) {
         if (runN > 0 && runLit !== isLit) flush();
         if (runN === 0) {
           runLit = isLit;
@@ -911,7 +971,30 @@ export function windowRows(
         runE += e;
       }
     }
-    flush();
+    if (!calm) flush();
+  }
+  if (calm && eFar && sFar) {
+    const cellBays = Math.max(1, Math.round(WIDE_CELL_W / bw));
+    for (const c of groupFarCells(farPanes, cellBays)) {
+      const nR = c.r1 - c.r0 + 1;
+      const nB = c.i1 - c.i0 + 1;
+      const t0 = -width / 2 + (c.i0 + 0.5) * bw - hw;
+      const t1 = -width / 2 + (c.i1 + 0.5) * bw + hw;
+      // coverage-matched band: the glass area of the cell's panes, centred on the cell
+      const fill = (nB * 2 * hw) / (t1 - t0);
+      const yLo = rowYs[c.r0], yHi = rowYs[c.r1] + wh;
+      const hb = Math.min(yHi - yLo, nR * wh * fill);
+      const ym = (yLo + yHi) / 2;
+      let dr = 0, dg = 0, db = 0;
+      for (let r = c.r0; r <= c.r1; r++) { dr += farDay[r][0]; dg += farDay[r][1]; db += farDay[r][2]; }
+      const dayC: RGB = [dr / nR, dg / nR, db / nR];
+      // lit share in quarters: whole cells are one face, only genuinely mixed cells stack a lit and an unlit band
+      const share = Math.round(c.litShare * 4) / 4;
+      const litH = hb * share;
+      const base = ym - hb / 2;
+      if (hb - litH > 1e-5) f.face(sFar, cu, cv, nu, nv, t0, t1, base, base + hb - litH, dayC, 0, 0.004);
+      if (litH > 1e-5) f.face(eFar, cu, cv, nu, nv, t0, t1, base + hb - litH, base + hb, c.litCol, c.litE, 0.004);
+    }
   }
 }
 
