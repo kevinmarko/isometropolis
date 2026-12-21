@@ -33,17 +33,17 @@ export interface TransitModeSpec {
 }
 
 export const TRANSIT_MODE_SPECS: Record<TransitMode, TransitModeSpec> = {
-  bus: { cruise: 1.5, accel: 1.4, dwell: 1.5, terminusDwell: 2.6 },
-  tour_bus: { cruise: 1.25, accel: 1.2, dwell: 2.4, terminusDwell: 3.5 },
-  tram: { cruise: 1.7, accel: 1.1, dwell: 1.6, terminusDwell: 3.0 },
-  metro: { cruise: 2.6, accel: 1.3, dwell: 1.5, terminusDwell: 3.0 },
-  el_rail: { cruise: 2.6, accel: 1.2, dwell: 1.8, terminusDwell: 3.0 },
-  rail: { cruise: 2.9, accel: 0.85, dwell: 2.2, terminusDwell: 3.6 },
-  freight_rail: { cruise: 2.1, accel: 0.45, dwell: 0, terminusDwell: 4.5 },
-  ferry: { cruise: 1.15, accel: 0.35, dwell: 0, terminusDwell: 3.8 },
-  water_taxi: { cruise: 1.25, accel: 0.55, dwell: 1.2, terminusDwell: 2.4 },
-  hsr: { cruise: 5.8, accel: 1.9, dwell: 1.8, terminusDwell: 3.2 },
-  gondola: { cruise: 1.4, accel: 0.7, dwell: 1.5, terminusDwell: 2.0 },
+  bus: { cruise: 0.82, accel: 0.85, dwell: 1.5, terminusDwell: 2.6 },
+  tour_bus: { cruise: 0.70, accel: 0.75, dwell: 2.4, terminusDwell: 3.5 },
+  tram: { cruise: 0.92, accel: 0.90, dwell: 1.6, terminusDwell: 3.0 },
+  metro: { cruise: 1.45, accel: 1.15, dwell: 1.5, terminusDwell: 3.0 },
+  el_rail: { cruise: 1.45, accel: 1.15, dwell: 1.8, terminusDwell: 3.0 },
+  rail: { cruise: 1.65, accel: 0.90, dwell: 2.2, terminusDwell: 3.6 },
+  freight_rail: { cruise: 1.15, accel: 0.55, dwell: 0, terminusDwell: 4.5 },
+  ferry: { cruise: 0.65, accel: 0.40, dwell: 0, terminusDwell: 3.8 },
+  water_taxi: { cruise: 0.72, accel: 0.60, dwell: 1.2, terminusDwell: 2.4 },
+  hsr: { cruise: 3.1, accel: 1.4, dwell: 1.8, terminusDwell: 3.2 },
+  gondola: { cruise: 0.75, accel: 0.50, dwell: 1.5, terminusDwell: 2.0 },
 };
 
 // ------------------------------------------------------------------ colours

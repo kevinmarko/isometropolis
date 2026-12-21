@@ -8,8 +8,8 @@ import {
   type TransitLine,
   type WorldContext,
 } from '../types.ts';
-import { STRUCTURE_DEFS, TOOL_DEFS, isHsrDeck, isMegaWonder } from './constants.ts';
-import { cloneElRailCurveGeom, PASSES_OVER } from './elRailPlacement.ts';
+import { TOOL_DEFS, isHsrDeck, isMegaWonder } from './constants.ts';
+import { cloneElRailCurveGeom } from './elRailPlacement.ts';
 
 /** Rail stations & hubs that HSR viaduct drags can pass through / connect to directly. */
 export const HSR_INLINE_STOPS: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -32,8 +32,8 @@ export function hsrBlockReason(t: Tile | undefined, civId: number): string | nul
     return `an existing ${t.elevatedDeck.kind === 'highway' ? 'elevated highway' : 'elevated rail'} deck`;
   }
   if (t.hasOverpass && t.roadStyle === 'highway') return 'an expressway overpass';
-  if (!PASSES_OVER.has(t.structure) && !HSR_INLINE_STOPS.has(t.structure)) {
-    return `${STRUCTURE_DEFS[t.structure].label} in the way (demolish it or go around)`;
+  if (t.structure === 'town_hall' || t.structure === 'wonder' || isMegaWonder(t.structure)) {
+    return 'a protected landmark';
   }
   return null;
 }

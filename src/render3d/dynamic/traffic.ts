@@ -426,7 +426,7 @@ export class TrafficManager {
                 ),
                 layerHint: upper ? 'elevated' : 'surface',
                 laneSlot: 1,
-                baseSpeed: upper ? 2.3 : 1.9,
+                baseSpeed: upper ? 1.32 : 1.12,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -461,7 +461,7 @@ export class TrafficManager {
                 spline: new SplinePath([fcx - halfSep, fcx - halfSep], [yUpper, yUpper], [oy - 0.1, oy + cp.h + 0.1], false),
                 layerHint: 'elevated',
                 laneSlot: 0,
-                baseSpeed: 2.3,
+                baseSpeed: 1.32,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -473,7 +473,7 @@ export class TrafficManager {
                 spline: new SplinePath([fcx + halfSep, fcx + halfSep], [yUpper, yUpper], [oy + cp.h + 0.1, oy - 0.1], false),
                 layerHint: 'elevated',
                 laneSlot: 1,
-                baseSpeed: 2.3,
+                baseSpeed: 1.32,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -487,7 +487,7 @@ export class TrafficManager {
                 spline: new SplinePath([ox - 0.1, ox + cp.w + 0.1], [yUpper, yUpper], [fcz + halfSep, fcz + halfSep], false),
                 layerHint: 'elevated',
                 laneSlot: 1,
-                baseSpeed: 2.3,
+                baseSpeed: 1.32,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -499,7 +499,7 @@ export class TrafficManager {
                 spline: new SplinePath([ox + cp.w + 0.1, ox - 0.1], [yUpper, yUpper], [fcz - halfSep, fcz - halfSep], false),
                 layerHint: 'elevated',
                 laneSlot: 0,
-                baseSpeed: 2.3,
+                baseSpeed: 1.32,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -531,7 +531,7 @@ export class TrafficManager {
                 spline: new SplinePath([sPt[0], ePt[0]], [sPt[1], ePt[1]], [sPt[2], ePt[2]], false),
                 layerHint: 'surface',
                 laneSlot: 1,
-                baseSpeed: 1.9,
+                baseSpeed: 1.12,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -554,7 +554,7 @@ export class TrafficManager {
             spline: new SplinePath(xs, ys, zs, false),
             layerHint: 'elevated',
             laneSlot: 1,
-            baseSpeed: 1.55,
+            baseSpeed: 0.86,
             isHighway: true,
             isDirt: false,
             isBusTram: false,
@@ -813,7 +813,7 @@ export class TrafficManager {
               spline: spl,
               layerHint: hint,
               laneSlot: lane,
-              baseSpeed: lane === 0 ? 2.45 : 2.05,
+              baseSpeed: lane === 0 ? 1.38 : 1.18,
               isHighway: true,
               isDirt: false,
               isBusTram: false,
@@ -867,7 +867,7 @@ export class TrafficManager {
             spline: new SplinePath(xs, ys, zs, false),
             layerHint: 'elevated',
             laneSlot: 1,
-            baseSpeed: 1.55,
+            baseSpeed: 0.86,
             isHighway: true,
             isDirt: false,
             isBusTram: false,
@@ -893,7 +893,7 @@ export class TrafficManager {
           spline: buildFilletedSpline(pts, mesh, tiles, 'elevated', false, 0.2),
           layerHint: 'elevated',
           laneSlot: 1,
-          baseSpeed: 1.5,
+          baseSpeed: 0.84,
           isHighway: true,
           isDirt: false,
           isBusTram: false,
@@ -916,7 +916,7 @@ export class TrafficManager {
         ),
         layerHint: 'elevated',
         laneSlot: 1,
-        baseSpeed: 1.5,
+        baseSpeed: 0.84,
         isHighway: true,
         isDirt: false,
         isBusTram: false,
@@ -999,7 +999,7 @@ export class TrafficManager {
                       spline: spl,
                       layerHint: 'surface',
                       laneSlot: 1,
-                      baseSpeed: 1.05,
+                      baseSpeed: 0.58,
                       isHighway: false,
                       isDirt: false,
                       isBusTram: false,
@@ -1070,7 +1070,7 @@ export class TrafficManager {
               spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25, undefined, true),
               layerHint: 'surface',
               laneSlot: 1,
-              baseSpeed: 1.05,
+              baseSpeed: 0.58,
               isHighway: false,
               isDirt: false,
               isBusTram: busTramCount > pts.length * 0.4,
@@ -1133,7 +1133,7 @@ export class TrafficManager {
               spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25, undefined, true),
               layerHint: 'surface',
               laneSlot: 1,
-              baseSpeed: 1.05,
+              baseSpeed: 0.58,
               isHighway: false,
               isDirt: false,
               isBusTram: busTramCount > pts.length * 0.4,
@@ -1273,7 +1273,7 @@ export class TrafficManager {
           spline: spl,
           layerHint: 'surface',
           laneSlot: 1,
-          baseSpeed: 1.05,
+          baseSpeed: 0.58,
           isHighway: false,
           isDirt: false,
           isBusTram: busTramCount > chain.length * 0.4,
@@ -1327,7 +1327,7 @@ export class TrafficManager {
             spline: buildFilletedSpline(chain, mesh, tiles, 'surface', false, 0.3),
             layerHint: 'surface',
             laneSlot: 1,
-            baseSpeed: 0.6,
+            baseSpeed: 0.36,
             isHighway: false,
             isDirt: true,
             isBusTram: false,
@@ -1807,7 +1807,7 @@ export class TrafficManager {
         else cap = Math.sqrt(lead.speed * lead.speed + 2 * FOLLOW_BRAKE * (raw - stopGap));
         if (cap < target) {
           target = cap;
-          brake = 6;
+          brake = 4.5;
         }
       }
       // Queue behind a bus in this lane (buses are not on the car streams, so they are found by position)
@@ -1839,7 +1839,7 @@ export class TrafficManager {
           if (raw < gapAhead) gapAhead = raw;
           if (cap < target) {
             target = cap;
-            brake = 6;
+            brake = 4.5;
             byBus = true;
           }
         }
@@ -1856,7 +1856,7 @@ export class TrafficManager {
 
       const speedBefore = a.speed;
       if (a.speed > target) a.speed = Math.max(target, a.speed - stepDt * brake);
-      else a.speed = Math.min(target, a.speed + stepDt * 2.4);
+      else a.speed = Math.min(target, a.speed + stepDt * 1.45);
 
       a.brakeHold = nextBrakeHold(
         a.brakeHold,

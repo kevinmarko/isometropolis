@@ -186,7 +186,7 @@ describe('buses in traffic', () => {
     let prevFront = -Infinity;
     let redEntries = 0;
     let redSince = -Infinity;
-    for (let t = 0; t < 90; t += 1 / 30) {
+    for (let t = 0; t < 180; t += 1 / 30) {
       calls.length = 0;
       tm.update(world, mesh, 1 / 30, t, 0, 67, 45, 200, emitter, new CarOccupancy(1));
       const green = isTrafficAxisGreen(t, true);

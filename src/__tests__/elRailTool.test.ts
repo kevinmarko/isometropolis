@@ -312,10 +312,26 @@ describe('Elevated Rail refusals, cost and undo', () => {
       expect(w.canUndo()).toBe(false);
     });
   };
-  const building = (st: StructureType) => (w: WorldState) => set(w, 35, Y, { structure: st });
-  refused('a house', building('house'), /Cottage Dwelling in the way/);
-  refused('a park', building('park'), /in the way/);
-  refused('a city wall', building('wall'), /in the way/);
+  const overBuildings: ReadonlyArray<readonly [string, StructureType]> = [
+    ['house', 'house'],
+    ['park', 'park'],
+    ['city wall', 'wall'],
+  ];
+  for (const [label, st] of overBuildings) {
+    it(`builds directly over an existing own ${label} without requiring demolish (and undo restores it)`, () => {
+      const w = flatWorld();
+      set(w, 35, Y, { structure: st });
+      const res = dragRow(w, 30, 39);
+      expect(res.appliedCount).toBe(10);
+      expect(w.tiles[Y][35].structure).toBe('none');
+      expect(w.tiles[Y][35].elevatedDeck?.kind).toBe('el_rail');
+      expect(w.undo().restored).toBe(true);
+      expect(w.tiles[Y][35].structure).toBe(st);
+      expect(w.tiles[Y][35].elevatedDeck).toBeUndefined();
+    });
+  }
+  refused('a town hall', (w) => set(w, 35, Y, { structure: 'town_hall' }), /protected landmark/);
+  refused('a historic building', (w) => set(w, 35, Y, { structure: 'house', historic: true }), /historic landmark/);
   refused('deep water', (w) => water(w, 35, Y, 'deep_water'), /deep water/);
   refused('an elevated highway', (w) => set(w, 35, Y, { elevatedDeck: { kind: 'highway', roadDir: 4 } }), /elevated highway/);
   refused('a highway ramp', (w) => set(w, 35, Y, { structure: 'highway_ramp' }), /highway ramp/);

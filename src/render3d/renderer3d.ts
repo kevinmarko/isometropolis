@@ -56,14 +56,18 @@ import {
   getNightUniform,
   getStdMaterial,
   getTerrainMaterial,
+  getTreeMaterial,
   setMaterialsNightFactor,
   setMaterialsSideShade,
   sideShadeStrength,
   setMaterialsDayTime,
   setMaterialsDim,
+  setMaterialsGlassSheen,
   setMaterialsLightning,
   setMaterialsSkyColor,
+  setMaterialsSurfaceGrain,
   setMaterialsTime,
+  setMaterialsWind,
 } from './materials3d.ts';
 import { buildTerrainChunk, takeStreamDirtyChunks } from './terrain3d.ts';
 import {
@@ -1327,6 +1331,7 @@ const LAYERS_SHADOW_ONLY = 1 << SHADOW_ONLY_LAYER;
 const SHADOW_DYN_FRAMES_FAR = 96;
 const _UP = new THREE.Vector3(0, 1, 0);
 const _lightningCol = new THREE.Color('#cfe4ff');
+const _nightHorizonGlow = new THREE.Color('#3d3556');
 
 /**
  * Rotation-0 corner heights (elevation levels: h00, h10, h11, h01) of natural tiles, kept between calls of
@@ -2031,6 +2036,9 @@ const GradeShader = {
     uLift: { value: 0.0 },
     uNight: { value: 0.0 },
     uGold: { value: 0.0 },
+    uDawn: { value: 0.0 },
+    uAtmoGlow: { value: 1.0 },
+    uSunDir2D: { value: new THREE.Vector2(0.7, 0.7) },
     uAutumn: { value: 0.0 }, // weather-sky: seasonal grade (fx/weather3d.ts)
     uWinterG: { value: 0.0 },
     uWetG: { value: 0.0 },
@@ -2055,6 +2063,9 @@ uniform float uVignette;
 uniform float uLift;
 uniform float uNight;
 uniform float uGold;
+uniform float uDawn;
+uniform float uAtmoGlow;
+uniform vec2 uSunDir2D;
 uniform float uAutumn;
 uniform float uWinterG;
 uniform float uWetG;
@@ -2081,6 +2092,17 @@ void main() {
   // Golden hour: warm amber wash, slightly deeper/cooler shadows for long-light contrast.
   col *= mix(vec3(1.0), vec3(1.10, 0.92, 0.72), uGold);
   col *= 1.0 - 0.12 * uGold * (1.0 - smoothstep(0.0, 0.5, l));
+  // Dawn rose-gold freshness + directional atmospheric airlight scatter along the solar edge
+  col *= mix(vec3(1.0), vec3(1.04, 0.97, 0.96), uDawn * 0.65 * uAtmoGlow);
+  float atmoW = (uGold * 0.068 + uDawn * 0.042) * uAtmoGlow * (1.0 - uWetG * 0.8);
+  if (atmoW > 0.0005) {
+    vec2 sOff = vUv - 0.5;
+    float sLen = length(sOff);
+    float sunAlign = smoothstep(-0.25, 1.0, dot(sLen > 1e-4 ? sOff / sLen : vec2(0.0), uSunDir2D));
+    float edgeLift = smoothstep(0.12, 0.85, sLen * 1.4142);
+    vec3 scatterCol = mix(vec3(1.0, 0.80, 0.66), vec3(1.0, 0.74, 0.44), clamp(uGold / max(uGold + uDawn, 1e-3), 0.0, 1.0));
+    col += scatterCol * (atmoW * sunAlign * (0.35 + 0.65 * edgeLift));
+  }
   // Seasons: autumn amber, winter cool/desaturated; rain overcast greys and dims the scene.
   col *= mix(vec3(1.0), vec3(1.07, 0.97, 0.83), uAutumn);
   float aFol = clamp((col.g - col.r) * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.85, 1.05, col.b / max(col.g, 1e-3))) * uAutumn;
@@ -2185,6 +2207,7 @@ export interface EnvironmentLightingState {
     uLift: number;
     uNight: number;
     uGold: number;
+    uDawn: number;
   };
   bloom: {
     enabled: boolean;
@@ -2236,6 +2259,7 @@ export interface EnvironmentLightingRaw {
     uLift: number;
     uNight: number;
     uGold: number;
+    uDawn: number;
   };
   bloom: {
     enabled: boolean;
@@ -2284,6 +2308,7 @@ export function createEnvironmentLightingRaw(): EnvironmentLightingRaw {
       uLift: 0,
       uNight: 0,
       uGold: 0,
+      uDawn: 0,
     },
     bloom: { enabled: false, strength: 0, threshold: 1, radius: 0 },
     lampPoolVisFade: 0,
@@ -2408,6 +2433,7 @@ export function computeEnvironmentLightingInto(
   g.uLift = 0.025 * nightVis;
   g.uNight = nightVis;
   g.uGold = goldenW;
+  g.uDawn = dawnW;
 
   const bloomActive = quality !== 'low';
   const bloomStrength = bloomActive ? 0.55 * THREE.MathUtils.smoothstep(nf, 0.02, 0.95) : 0;
@@ -2468,6 +2494,7 @@ export function environmentLightingToState(raw: EnvironmentLightingRaw): Environ
       uLift: g.uLift,
       uNight: g.uNight,
       uGold: g.uGold,
+      uDawn: g.uDawn,
     },
     bloom: { ...raw.bloom },
     lampPoolVisFade: raw.lampPoolVisFade,
@@ -3543,7 +3570,7 @@ void main() {
     add(beamMesh(batches));
     add(flagMesh(batches));
     add(tagTerrain(batches.water.toMesh(getWaterMaterial(), false, true, true)));
-    add(tagLod(batches.treeNear?.toMesh(getStdMaterial(), true, true) ?? null, 'near'));
+    add(tagLod(batches.treeNear?.toMesh(getTreeMaterial(), true, true, true) ?? null, 'near'));
     add(tagLod(batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far'));
     releaseBatches(batches);
     entry.built = true;
@@ -3661,7 +3688,7 @@ void main() {
     else if (meshStage === 3) m = job.batches.glass.toMesh(getGlassMaterial(), true, true, true, true);
     else if (meshStage === 4) m = job.batches.metal.toMesh(getMetalMaterial(), true, true);
     else if (meshStage === 5) m = tagTerrain(job.batches.water.toMesh(getWaterMaterial(), false, true, true));
-    else if (meshStage === 6) m = tagLod(job.batches.treeNear?.toMesh(getStdMaterial(), true, true) ?? null, 'near');
+    else if (meshStage === 6) m = tagLod(job.batches.treeNear?.toMesh(getTreeMaterial(), true, true, true) ?? null, 'near');
     else if (meshStage === 7) m = tagLod(job.batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far');
 
     if (m) {
@@ -3984,20 +4011,27 @@ void main() {
   }
 
   /** Rewrites the 1×N sky gradient texture only when the (quantised) colours change. */
-  private updateSkyTexture(top: THREE.Color, horizon: THREE.Color): void {
+  private updateSkyTexture(top: THREE.Color, horizon: THREE.Color, nightVis = 0): void {
     const tr = top.r, tg = top.g, tb = top.b;
-    const key = `${Math.round(tr * 255)},${Math.round(tg * 255)},${Math.round(tb * 255)}|${Math.round(horizon.r * 255)},${Math.round(horizon.g * 255)},${Math.round(horizon.b * 255)}`;
+    const atmo = perfOn('atmoGlow') ? nightVis : 0;
+    const glowBucket = atmo > 0.3 ? Math.round(atmo * 20) : 0;
+    const key = `${Math.round(tr * 255)},${Math.round(tg * 255)},${Math.round(tb * 255)}|${Math.round(horizon.r * 255)},${Math.round(horizon.g * 255)},${Math.round(horizon.b * 255)}|${glowBucket}`;
     if (key === this.lastSkyKey) return;
     this.lastSkyKey = key;
     // THREE.Color holds linear values; the texture is tagged sRGB, so encode per texel.
     const c = this._cC;
     for (let i = 0; i < SKY_TEX_H; i++) {
-      const t = Math.pow(i / (SKY_TEX_H - 1), 0.8); // 0 = bottom (horizon) .. 1 = top
+      const f = i / (SKY_TEX_H - 1);
+      const t = Math.pow(f, 0.8); // 0 = bottom (horizon) .. 1 = top
       c.setRGB(
         horizon.r + (tr - horizon.r) * t,
         horizon.g + (tg - horizon.g) * t,
         horizon.b + (tb - horizon.b) * t
       );
+      if (atmo > 0.3 && f < 0.25) {
+        const glow = Math.pow(1 - f, 4) * atmo * 0.14;
+        c.lerp(_nightHorizonGlow, glow);
+      }
       const o = i * 4;
       this.skyData[o] = Math.round(THREE.MathUtils.clamp(linToSrgb(c.r), 0, 1) * 255);
       this.skyData[o + 1] = Math.round(THREE.MathUtils.clamp(linToSrgb(c.g), 0, 1) * 255);
@@ -4040,7 +4074,7 @@ void main() {
     this.scene.environmentIntensity = env.environmentIntensity;
     this.renderer.toneMappingExposure = env.exposure;
 
-    this.updateSkyTexture(env.skyTopColor, env.skyHorizonColor);
+    this.updateSkyTexture(env.skyTopColor, env.skyHorizonColor, env.weights.nightVis);
     this.fog.color.copy(env.fogColor);
     this.fog.near = env.fogNear;
     this.fog.far = env.fogFar;
@@ -4058,6 +4092,13 @@ void main() {
       u.uLift.value = env.grade.uLift;
       u.uNight.value = env.grade.uNight;
       u.uGold.value = env.grade.uGold;
+      u.uDawn.value = env.grade.uDawn;
+      u.uAtmoGlow.value = perfOn('atmoGlow') ? 1 : 0;
+      const cE = this.camera.matrixWorld.elements;
+      const sx = this._sunFwd.x * cE[0] + this._sunFwd.y * cE[1] + this._sunFwd.z * cE[2];
+      const sy = this._sunFwd.x * cE[4] + this._sunFwd.y * cE[5] + this._sunFwd.z * cE[6];
+      const sLen = Math.hypot(sx, sy) || 1;
+      (u.uSunDir2D.value as THREE.Vector2).set(sx / sLen, sy / sLen);
       this.updateAaSharpen();
     }
 
@@ -4165,6 +4206,9 @@ void main() {
       visualTarget.x,
       visualTarget.z
     );
+    setMaterialsWind(perfOn('treeWind') ? Math.min(1, 0.24 + overcast * 0.55 + this.weather.rain * 0.45) : 0);
+    setMaterialsGlassSheen(perfOn('glassSheen'));
+    setMaterialsSurfaceGrain(perfOn('surfaceGrain'));
     this.dynamic.setOvercast(overcast);
     this.sun.intensity *= 1 - 0.5 * overcast;
     this.hemi.intensity *= 1 + 0.25 * overcast;

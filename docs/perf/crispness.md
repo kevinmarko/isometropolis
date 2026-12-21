@@ -48,6 +48,12 @@ Doubling dpr lowers `sharp` per pixel because edges spread over more pixels, so 
   - `closeup`: sharp **10.62 -> 10.62** (-0.0%), mean **97.74 -> 97.73** (-0.0%), bright 3.2% -> 3.2%, tris 614,870 -> 618,670, calls 123 -> 124.
   - `wide`: sharp **8.05 -> 8.05** (+0.0%), mean **105.68 -> 105.54** (-0.1%), bright 4.1% -> 4.2%, tris 416,136 -> 417,994, calls 182 -> 182.
   - `night`: sharp **6.63 -> 6.62** (-0.2%), mean **47.48 -> 49.15** (+3.5% from waterfront harbor & bridge light reflections), bright 2.4% -> 2.5%, tris 708,113 -> 711,957, calls 154 -> 155.
+- `render3d/graphics-pass-2` (`--dpr 2 --metrics --freeze` on Apple M4 Metal vs `main` `38369c4`):
+  - `closeup`: sharp **10.62 -> 10.62** (-0.0%), mean **97.73 -> 97.84** (+0.1%), bright 3.2% -> 3.2%, tris 614,744 -> 615,542, calls 124 -> 124.
+  - `coast`: sharp **10.43 -> 10.46** (+0.3%), mean **103.82 -> 103.92** (+0.1%), bright 4.3% -> 4.3%, tris 691,786 -> 692,584, calls 147 -> 147.
+  - `golden`: sharp **9.82 -> 9.85** (+0.3%), mean **80.77 -> 82.38** (+2.0%), bright 0.3% -> 0.4%, tris 696,105 -> 696,903, calls 158 -> 158.
+  - `night`: sharp **6.61 -> 6.62** (+0.1%), mean **48.95 -> 48.59** (-0.7%), bright 2.5% -> 2.5%, tris 707,977 -> 708,777, calls 155 -> 155.
+  - `wide`: sharp **8.05 -> 8.07** (+0.3%), mean **105.54 -> 105.56** (+0.0%), bright 4.2% -> 4.2%, tris 416,038 -> 416,442, calls 182 -> 182.
 
 ## Real-GPU Mac benchmark (`perf:bench -- --ab aa`, Apple M4 Metal, `1440x900 @2x`)
 

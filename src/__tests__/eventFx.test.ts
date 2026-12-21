@@ -547,7 +547,7 @@ describe('review fixes: fireworks, crowd and parade continuity', () => {
     ]);
     const cs = newCrowdState(0);
     const w: Walker = { x: 0, z: 0, hx: 0, hz: 0, swing: 0, scale: 1 };
-    const target = (t: number): { n: number; dir: 1 | -1 } => (t < 10 ? { n: 60, dir: 1 } : t < 25 ? { n: 7, dir: 1 } : { n: 60, dir: -1 });
+    const target = (t: number): { n: number; dir: 1 | -1 } => (t < 10 ? { n: 60, dir: 1 } : t < 40 ? { n: 7, dir: 1 } : { n: 60, dir: -1 });
     let prevVisible = -1;
     let prevSlots = new Set<number>();
     let maxDrop = 0;
@@ -555,14 +555,14 @@ describe('review fixes: fireworks, crowd and parade continuity', () => {
     let minLive = Infinity;
     let spawned = 0;
     let spawnedAtDoors = 0;
-    for (let t = 0; t < 45; t += 1 / 30) {
+    for (let t = 0; t < 65; t += 1 / 30) {
       const tg = target(t);
       const count = easeCrowdCount(cs, tg.n, t);
       const now = new Set<number>();
       for (let i = 0; i < MAX_CROWD_PER_EVENT; i++) {
         if (crowdSlotWalker(cs, 5, i, 2, count, tg.dir, t, poly, w) === null || w.scale < 0.03) continue;
         now.add(i);
-        if (t > 25 && !prevSlots.has(i) && prevVisible >= 0) {
+        if (t > 40 && !prevSlots.has(i) && prevVisible >= 0) {
           spawned++;
           if (w.x > 12 - 1.2) spawnedAtDoors++;
         }
@@ -571,7 +571,7 @@ describe('review fixes: fireworks, crowd and parade continuity', () => {
         maxDrop = Math.max(maxDrop, prevVisible - now.size);
         maxRise = Math.max(maxRise, now.size - prevVisible);
       }
-      if (t > 20 && t < 25) minLive = Math.min(minLive, now.size);
+      if (t > 32 && t < 40) minLive = Math.min(minLive, now.size);
       prevVisible = now.size;
       prevSlots = now;
     }

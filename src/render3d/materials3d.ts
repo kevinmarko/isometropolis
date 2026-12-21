@@ -20,10 +20,40 @@ const hourUniform = { value: 12 };
 const skyReflectUniform = { value: new THREE.Color('#8fc3ea') };
 /** Focus-mode background dim factor (0 = normal, 1 = full focus dim for 3D overlays & Smart Fix marks). */
 const dimUniform = { value: 0 };
+/** Breeze intensity `[0..1]` for near wild foliage & meadow tufts (`getTreeMaterial`). */
+const windUniform = { value: 0.24 };
+/** Toggle (`0` or `1`) for architectural sky-gradient & sun-glint glass reflections (`getGlassMaterial`). */
+const glassSheenUniform = { value: 1 };
+/** Toggle (`0` or `1`) for derivative-antialiased close-zoom surface micro-grain. */
+const surfaceGrainUniform = { value: 1 };
 
 /** Shared `uDim` uniform for tests and world materials. */
 export function getDimUniform(): { value: number } {
   return dimUniform;
+}
+
+export function getWindUniform(): { value: number } {
+  return windUniform;
+}
+
+export function setMaterialsWind(v: number): void {
+  windUniform.value = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+}
+
+export function getGlassSheenUniform(): { value: number } {
+  return glassSheenUniform;
+}
+
+export function setMaterialsGlassSheen(on: boolean): void {
+  glassSheenUniform.value = on ? 1 : 0;
+}
+
+export function getSurfaceGrainUniform(): { value: number } {
+  return surfaceGrainUniform;
+}
+
+export function setMaterialsSurfaceGrain(on: boolean): void {
+  surfaceGrainUniform.value = on ? 1 : 0;
 }
 
 /** Sets the global focus-dimming factor `[0..1]` across all world materials without rebuilding chunks. */
@@ -65,6 +95,8 @@ const wxUniforms = {
   uWet: { value: 0 }, // 0..1 rain wetness (darker + sheen on roads, puddles on flat ground)
   uCloud: { value: 0 }, // 0..1 strength of drifting cloud shadows
   uLightning: { value: 0 }, // 0..1 transient storm lightning flash glints on wet asphalt/puddles
+  uSurfaceGrain: surfaceGrainUniform, // 0..1 close-zoom procedural asphalt/masonry/terrain micro-grain
+  uWxNight: nightUniform,
   uWxTime: timeUniform,
   uWxSky: skyReflectUniform,
 };
@@ -89,6 +121,8 @@ const WX_FRAG_DECL = `uniform float uWinter;
 uniform float uWet;
 uniform float uCloud;
 uniform float uLightning;
+uniform float uSurfaceGrain;
+uniform float uWxNight;
 uniform float uWxTime;
 uniform vec3 uWxSky;
 varying vec3 vWxPos;
@@ -141,6 +175,18 @@ const WX_SURFACE = `
     if (uLightning > 0.001) {
       float glintMask = (wetM * (0.12 + 0.88 * road) + puddle * 1.15) * (0.35 + 0.65 * fres);
       totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uLightning * glintMask * 0.72);
+    }
+  }
+  if (uSurfaceGrain > 0.001) {
+    float fw = length(fwidth(vWxPos.xz));
+    float grainFade = uSurfaceGrain * (1.0 - smoothstep(0.035, 0.13, fw)) * (1.0 - uWxNight * 0.45);
+    if (grainFade > 0.001) {
+      float gLo = wxN(vWxPos.xz * 16.0 + vWxPos.y * 14.0);
+      float gHi = wxN(vWxPos.xz * 44.0 - vWxPos.y * 20.0);
+      float grain = (gLo * 0.55 + gHi * 0.45) - 0.5;
+      float amp = mix(0.06, 0.088, road);
+      diffuseColor.rgb *= 1.0 + grain * amp * grainFade;
+      roughnessFactor = clamp(roughnessFactor + grain * 0.08 * road * grainFade, 0.04, 1.0);
     }
   }
 }`;
@@ -303,15 +349,16 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.uniforms.uGlowStrength = { value: strength };
     shader.uniforms.uSkyReflect = skyReflectUniform;
     shader.uniforms.uReflect = { value: reflect };
+    shader.uniforms.uGlassSheen = glassSheenUniform;
     shader.uniforms.uHour = hourUniform;
     shader.uniforms.uLcdTime = timeUniform;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;\nuniform float uLcdTime;\n' + SMOKE_GLSL_VERT_DECL)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;\n' + SMOKE_GLSL_VERT);
+      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying vec3 vGlassPos;\nuniform float uLcdTime;\n' + SMOKE_GLSL_VERT_DECL)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;\nvGlassPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n' + SMOKE_GLSL_VERT);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\n' + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource() + '\n' + infraLightGlslFunctions() // [feat-infra-lighting]
+        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uGlassSheen;\nuniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying vec3 vGlassPos;\n' + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource() + '\n' + infraLightGlslFunctions() // [feat-infra-lighting]
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -391,8 +438,20 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '    vec3 vV = vVLen > 1e-6 ? vViewPosition / vVLen : vec3(0.0, 0.0, 1.0);',
           '    float fresBase = max(1.0 - clamp(abs(dot(vN, vV)), 0.0, 1.0), 0.0);',
           '    float fres = fresBase * fresBase;',
-          '    float skyAmt = uReflect * (0.35 + 0.65 * fres) * (1.0 - clamp(vE * uNight * 1.5, 0.0, 1.0));',
-          '    totalEmissiveRadiance += uSkyReflect * skyAmt;',
+          '    float litFade = 1.0 - clamp(vE * uNight * 1.5, 0.0, 1.0);',
+          '    float skyAmt = uReflect * (0.35 + 0.65 * fres) * litFade;',
+          '    if (uGlassSheen > 0.5) {',
+          '      vec3 wN = inverseTransformDirection(vN, viewMatrix);',
+          '      vec3 horizonCol = mix(uSkyReflect * 1.35, vec3(1.0, 0.90, 0.76), 0.18);',
+          '      vec3 zenithCol = uSkyReflect * 0.72;',
+          '      float hBand = clamp(fract(vGlassPos.y * 0.65) * 0.45 + smoothstep(0.0, 3.2, vGlassPos.y) * 0.55, 0.0, 1.0);',
+          '      float paneTilt = fract(sin(floor(vGlassPos.y * 5.0) * 91.7 + floor(vGlassPos.x * 3.0 + vGlassPos.z * 3.0) * 17.3) * 43758.5453);',
+          '      vec3 envRefl = mix(horizonCol, zenithCol, hBand) * (0.88 + 0.24 * paneTilt);',
+          '      float sunGlint = pow(max(dot(normalize(wN.xz + 1e-4), uSideShade.xy), 0.0), 6.0) * (1.0 - smoothstep(0.45, 0.85, abs(wN.y))) * (0.45 + 0.55 * paneTilt) * (1.0 - uNight);',
+          '      totalEmissiveRadiance += envRefl * skyAmt + vec3(1.0, 0.95, 0.84) * (sunGlint * 0.22 * uReflect);',
+          '    } else {',
+          '      totalEmissiveRadiance += uSkyReflect * skyAmt;',
+          '    }',
           '  }',
           '}',
         ].join('\n')
@@ -452,6 +511,7 @@ function patchMetal(mat: THREE.MeshStandardMaterial, reflect: number): void {
 }
 
 let stdMat: THREE.MeshStandardMaterial | null = null;
+let treeMat: THREE.MeshStandardMaterial | null = null;
 let stdEmisMat: THREE.MeshStandardMaterial | null = null;
 let glassMat: THREE.MeshStandardMaterial | null = null;
 let metalMat: THREE.MeshStandardMaterial | null = null;
@@ -470,6 +530,57 @@ export function getStdMaterial(): THREE.MeshStandardMaterial {
     stdMat.customProgramCacheKey = () => 'std-wx1-side';
   }
   return stdMat;
+}
+
+/**
+ * Near wild trees & meadow tufts (`treeNear`): GPU wind sway anchored at trunks (`aEmis = 0`) and tapering out to
+ * crowns (`aEmis = 1`), plus warm sunlit daytime canopy translucency (`sss`).
+ */
+export function getTreeMaterial(): THREE.MeshStandardMaterial {
+  if (!treeMat) {
+    treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.0, flatShading: true });
+    treeMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWind = windUniform;
+      shader.uniforms.uTreeTime = timeUniform;
+      shader.uniforms.uTreeNight = nightUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aEmis;\nuniform float uWind;\nuniform float uTreeTime;\nvarying float vCanopy;')
+        .replace(
+          '#include <begin_vertex>',
+          [
+            '#include <begin_vertex>',
+            'vCanopy = clamp(aEmis, 0.0, 1.0);',
+            'if (uWind > 0.001 && vCanopy > 0.01) {',
+            '  vec3 wP = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+            '  float g1 = sin(uTreeTime * 1.45 + dot(wP.xz, vec2(0.45, 0.31)));',
+            '  float g2 = sin(uTreeTime * 2.90 + dot(wP.xz, vec2(1.30, -0.95)));',
+            '  float amp = vCanopy * vCanopy * (0.014 + 0.032 * uWind);',
+            '  transformed.x += (g1 * 0.72 + g2 * 0.28) * amp;',
+            '  transformed.z += (g1 * 0.42 - g2 * 0.36) * amp;',
+            '}',
+          ].join('\n')
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uTreeNight;\nvarying float vCanopy;')
+        .replace(
+          '#include <lights_fragment_end>',
+          [
+            '#include <lights_fragment_end>',
+            'if (vCanopy > 0.25 && uTreeNight < 0.98) {',
+            '  vec3 trUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);',
+            '  float upF = clamp(dot(normal, trUp), 0.0, 1.0);',
+            '  float sss = vCanopy * smoothstep(0.25, 0.85, upF) * (1.0 - uTreeNight) * (1.0 - uCloud * 0.55) * 0.13;',
+            '  reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.14, 1.18, 0.68) * sss;',
+            '}',
+          ].join('\n')
+        );
+      patchWeather(shader);
+      patchSideShade(shader);
+      patchFocusDim(shader);
+    };
+    treeMat.customProgramCacheKey = () => 'tree-wind1-wx1-side';
+  }
+  return treeMat;
 }
 
 /** Matte vertex-coloured surfaces that may glow at night (windows, lamps, signage) via `aEmis`. */

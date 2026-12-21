@@ -34,7 +34,7 @@ export const PARADE_SPACING = 0.46;
 /** Real seconds a finished event's lights and crowds take to fade (matches `EVENT_DONE_LINGER_SEC` in sim/events.ts). */
 export const DONE_FADE_SEC = 4;
 /** Walking speed of the crowd in tiles per second. */
-export const CROWD_SPEED = 0.95;
+export const CROWD_SPEED = 0.48;
 export const FIREWORK_PERIOD = 2.5;
 export const FIREWORK_SLOTS = 3;
 export const FIREWORK_SPARKS = 14;

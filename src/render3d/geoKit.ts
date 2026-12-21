@@ -643,7 +643,7 @@ export class GeoBatch {
   }
 
   /** Vertical cylinder / prism with `seg` sides. */
-  cylinder(cx: number, y0: number, cz: number, r: number, h: number, color: RGB, seg = 8, topR = r, capColor?: RGB): void {
+  cylinder(cx: number, y0: number, cz: number, r: number, h: number, color: RGB, seg = 8, topR = r, capColor?: RGB, e = 0): void {
     const y1 = y0 + h;
     const ring = seg + 1;
     ensureScratchV(3 * (2 * ring + 1));
@@ -659,8 +659,8 @@ export class GeoBatch {
     }
     V[cc] = cx; V[cc + 1] = y1; V[cc + 2] = cz;
     const capC = capColor ?? color;
-    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = 0;
-    K[4] = capC[0]; K[5] = capC[1]; K[6] = capC[2]; K[7] = 0;
+    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = e;
+    K[4] = capC[0]; K[5] = capC[1]; K[6] = capC[2]; K[7] = e;
     for (let i = 0; i < seg; i++) {
       const b0 = 3 * i, b1 = b0 + 3, t0 = tb + b0, t1 = t0 + 3;
       if (topR <= 0.0001) {
@@ -673,7 +673,7 @@ export class GeoBatch {
   }
 
   /** Hemisphere / dome. */
-  dome(cx: number, y0: number, cz: number, r: number, color: RGB, seg = 10, rings = 4, hScale = 1): void {
+  dome(cx: number, y0: number, cz: number, r: number, color: RGB, seg = 10, rings = 4, hScale = 1, e = 0): void {
     if (seg + 1 > _domeTrigCap) {
       _domeTrigCap = Math.max(seg + 1, 32);
       _domeCos = new Float64Array(_domeTrigCap);
@@ -698,7 +698,7 @@ export class GeoBatch {
         V[o + 2] = cz + sinA[i] * cp * r;
       }
     }
-    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = 0;
+    K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = e;
     for (let j = 0; j < rings; j++) {
       const r0 = j * (seg + 1), r1 = r0 + seg + 1;
       for (let i = 0; i < seg; i++) {

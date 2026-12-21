@@ -73,7 +73,7 @@ const BLOB = rgb('#4f7f2f');
 const TRUNK = rgb('#6b4a2e');
 
 /** Tapered open frustum (side quads only): the top cap would sit inside the canopy dome and is never seen. */
-function emitConeSkirt(g: GeoBatch, x: number, y0: number, z: number, r0: number, r1: number, h: number, col: RGB, seg: number): void {
+function emitConeSkirt(g: GeoBatch, x: number, y0: number, z: number, r0: number, r1: number, h: number, col: RGB, seg: number, e = 0): void {
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
     g.quad(
@@ -81,7 +81,8 @@ function emitConeSkirt(g: GeoBatch, x: number, y0: number, z: number, r0: number
       [x + Math.cos(a0) * r1, y0 + h, z + Math.sin(a0) * r1],
       [x + Math.cos(a1) * r1, y0 + h, z + Math.sin(a1) * r1],
       [x + Math.cos(a1) * r0, y0, z + Math.sin(a1) * r0],
-      col
+      col,
+      e
     );
   }
 }
@@ -91,29 +92,29 @@ function emitConeSkirt(g: GeoBatch, x: number, y0: number, z: number, r0: number
  * `lite` drops the secondary dome: used on alternate trees of dense stands, where neighbouring canopies
  * overlap so heavily the lumpy second dome never reads (saves ~30% of the tree).
  */
-export function emitBroadleafTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, lite = false): void {
+export function emitBroadleafTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, lite = false, sway = 0): void {
   g.cylinder(x, y, z, 0.032 * s, 0.17 * s, TRUNK, 4, 0);
   const r = 0.135 * s;
   const cy = y + 0.12 * s;
   // Closed lumpy canopy: shaded under-cone + main dome + offset secondary dome
-  emitConeSkirt(g, x, cy, z, r * 0.35, r, r * 0.62, shade(col, 0.8), 5);
-  g.dome(x, cy + r * 0.62, z, r, col, 6, 2, 1.1);
+  emitConeSkirt(g, x, cy, z, r * 0.35, r, r * 0.62, shade(col, 0.8), 5, 0.45 * sway);
+  g.dome(x, cy + r * 0.62, z, r, col, 6, 2, 1.1, 0.85 * sway);
   if (lite) return;
   const a = (x * 7.3 + z * 3.1) % (Math.PI * 2);
   const ox = Math.cos(a) * r * 0.45, oz = Math.sin(a) * r * 0.45;
-  g.dome(x + ox, cy + r * 0.85, z + oz, r * 0.62, shade(col, 1.07), 5, 2, 1.15);
+  g.dome(x + ox, cy + r * 0.85, z + oz, r * 0.62, shade(col, 1.07), 5, 2, 1.15, sway);
 }
 
-export function emitConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+export function emitConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, sway = 0): void {
   emitConeSkirt(g, x, y, z, 0.021 * s, 0.021 * s, 0.08 * s, TRUNK, 3);
-  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.82), 5, 0);
-  g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 5, 0);
+  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.82), 5, 0, undefined, 0.55 * sway);
+  g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 5, 0, undefined, sway);
 }
 
 const PALM_TRUNK = rgb('#8a6845');
 
 /** Lightweight tropical/oasis palm tree: gently leaning trunk + 5 arched frond blades. */
-export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, leanAngle = 0): void {
+export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, leanAngle = 0, sway = 0): void {
   const h = 0.34 * s;
   const leanX = Math.cos(leanAngle) * 0.045 * s;
   const leanZ = Math.sin(leanAngle) * 0.045 * s;
@@ -123,8 +124,9 @@ export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: nu
   const topZ = z + leanZ;
   const topY = y + h;
   emitConeSkirt(g, x, y, z, 0.022 * s, 0.015 * s, h * 0.55, PALM_TRUNK, 4);
-  emitConeSkirt(g, midX, y + h * 0.52, midZ, 0.015 * s, 0.011 * s, h * 0.50, shade(PALM_TRUNK, 1.06), 4);
+  emitConeSkirt(g, midX, y + h * 0.52, midZ, 0.015 * s, 0.011 * s, h * 0.50, shade(PALM_TRUNK, 1.06), 4, 0.35 * sway);
   const crown: V3 = [topX, topY, topZ];
+  const frondSway = 0.95 * sway;
   for (let i = 0; i < 5; i++) {
     const a = leanAngle + (i / 5) * Math.PI * 2;
     const ca = Math.cos(a), sa = Math.sin(a);
@@ -134,8 +136,8 @@ export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: nu
     const mid: V3 = [topX + ca * reach * 0.52, topY + 0.036 * s, topZ + sa * reach * 0.52];
     const tip: V3 = [topX + ca * reach, topY - 0.022 * s, topZ + sa * reach];
     const fc = shade(col, i % 2 === 0 ? 1.04 : 0.92);
-    g.tri(crown, [mid[0] + px * w, mid[1], mid[2] + pz * w], [mid[0] - px * w, mid[1], mid[2] - pz * w], fc);
-    g.tri([mid[0] + px * w, mid[1], mid[2] + pz * w], tip, [mid[0] - px * w, mid[1], mid[2] - pz * w], shade(fc, 0.9));
+    g.tri(crown, [mid[0] + px * w, mid[1], mid[2] + pz * w], [mid[0] - px * w, mid[1], mid[2] - pz * w], fc, frondSway);
+    g.tri([mid[0] + px * w, mid[1], mid[2] + pz * w], tip, [mid[0] - px * w, mid[1], mid[2] - pz * w], shade(fc, 0.9), frondSway);
   }
 }
 
@@ -330,11 +332,18 @@ export function thinEvenly<T>(items: readonly T[], cap: number): T[] {
  * One tuft: a three-sided tent (3 triangles, no base). The apex leans a quarter of the radius toward `rot`; the base
  * corners sit on a circle of radius `r` at angles `rot + k * 2pi / 3` (same winding as `emitPyramid`: faces point out and up).
  */
-export function emitGrassTuft(g: GeoBatch, p: TuftPlan): void {
+export function emitGrassTuft(g: GeoBatch, p: TuftPlan, sway = 0): void {
   const apex: V3 = [p.x + 0.25 * p.r * Math.cos(p.rot), p.y + p.h, p.z + 0.25 * p.r * Math.sin(p.rot)];
+  const dst = g.sink ?? g;
+  const vStart = dst.vertexCount;
   for (let k = 0; k < 3; k++) {
     const a0 = p.rot + (k * Math.PI * 2) / 3, a1 = p.rot + ((k + 1) * Math.PI * 2) / 3;
     g.tri([p.x + Math.cos(a0) * p.r, p.y, p.z + Math.sin(a0) * p.r], apex, [p.x + Math.cos(a1) * p.r, p.y, p.z + Math.sin(a1) * p.r], p.col);
+  }
+  if (sway > 0) {
+    const em = dst.emis;
+    for (let k = 0; k < 3; k++) em[vStart + k * 3 + 1] = sway;
+    dst.useEmis = true;
   }
 }
 
@@ -347,6 +356,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   // Wild trees use a near/far LOD pair when the renderer provides one (park trees always stay full detail in `solid`)
   const gNear = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeNear : g;
   const gFar = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeFar : null;
+  const nearSway = gFar !== null ? 1 : 0;
   // terrainSurfaceHeightAt with each tile's surface built once per chunk (perf/surfaceMemo.ts; identical results)
   const surfH = makeSurfaceHeightSampler(mesh, tiles);
   // Scenic stream tiles and their bed stay tree-free (shared by the near and far LOD emits below)
@@ -489,7 +499,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         if (coastalOrOasisPalm && (t.terrain === 'sand' || hash01(tx, ty, 195 + i) < vPal.palmChance)) {
           const pCol = vPal.palmFrond[(tx + ty + i) % vPal.palmFrond.length];
           const lean = hash01(tx, ty, 196 + i) * Math.PI * 2;
-          emitPalmTree(gNear, px, py, pz, s * 1.05, pCol, lean);
+          emitPalmTree(gNear, px, py, pz, s * 1.05, pCol, lean, nearSway);
           if (gFar && farKeep) emitFarPalm(gFar, px, py, pz, s * 1.05 * farGrow, pCol);
           const br = 0.11 * s;
           if (count < 3 || (i & 1) === 0) emitTreeBlob(gg, px, py + 0.012, pz, br, farKeep, br * farGrow, hash01(tx, ty, 85 + i));
@@ -499,7 +509,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
           let pcFar = pc;
           if (gFar && calmFar) pcFar = farTreeColour(pc, mix(vPal.pine[1 % vPal.pine.length], vPal.pineStand, st.conifer * 0.6));
           if (snowyWinter) { pc = mix(pc, WINTER_PINE_FROST, 0.32); pcFar = mix(pcFar, WINTER_PINE_FROST, 0.32); }
-          emitConifer(gNear, px, py, pz, s * 1.1, pc);
+          emitConifer(gNear, px, py, pz, s * 1.1, pc, nearSway);
           if (gFar && farKeep) emitFarConifer(gFar, px, py, pz, s * 1.1 * farGrow, pcFar);
           const br = 0.13 * s * (count >= 3 ? 1.25 : 1);
           if (count < 3 || (i & 1) === 0) emitTreeBlob(gg, px, py + 0.012, pz, br, farKeep, br * farGrow, hash01(tx, ty, 85 + i));
@@ -522,7 +532,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
           } else {
             col = mix(col, area, 0.65);
           }
-          emitBroadleafTree(gNear, px, py, pz, s, col, count >= 3 && (i & 1) === 1);
+          emitBroadleafTree(gNear, px, py, pz, s, col, count >= 3 && (i & 1) === 1, nearSway);
           if (gFar && farKeep) emitFarBroadleaf(gFar, px, py, pz, s * farGrow, calmFar ? farTreeColour(col, area) : col);
           const br = 0.15 * s * (count >= 3 ? 1.25 : 1);
           if (count < 3 || (i & 1) === 0) emitTreeBlob(gg, px, py + 0.012, pz, br, farKeep, br * farGrow, hash01(tx, ty, 85 + i));
@@ -533,6 +543,6 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   // Grass tufts: near LOD only. They share the tree LOD gate (`gFar` exists only on renderer chunks), so the far
   // batch never changes and builds without the near/far tree pair (tests, tools) are untouched.
   if (gFar !== null && perfOn('grassTufts')) {
-    for (const p of planGrassTufts(ctx, { surfH, onStream, lavaChunk })) emitGrassTuft(gNear, p);
+    for (const p of planGrassTufts(ctx, { surfH, onStream, lavaChunk })) emitGrassTuft(gNear, p, 0.55);
   }
 }

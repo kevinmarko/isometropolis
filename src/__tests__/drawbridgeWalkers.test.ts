@@ -131,7 +131,7 @@ describe('walk-trip walkers at a raised drawbridge', () => {
     }
     expect(new Set(poses().map((x) => x.toFixed(2))).size).toBeGreaterThan(2); // not one exact point
     setBridge(w, false);
-    run(12);
+    run(22);
     for (const x of poses()) expect(x).toBeGreaterThan(13);
   });
 
