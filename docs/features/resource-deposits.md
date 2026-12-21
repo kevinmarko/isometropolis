@@ -129,11 +129,11 @@ Why: Phase 1 left oil and a refinery open. The player asked for them but not for
 - **Oil fields on the map.** New maps have a few oil fields on lowland (grass, fertile land, sand), far fewer and bigger
   than coal seams: 7 to 19 a map against 20 to 258 coal seams (archipelago maps get more, 10 to 15, because they have more
   bare lowland). Each holds 150 to 300 tons. Every capital has one within `OIL_CAPITAL_REACH` = 14 tiles (up to 24).
-  They show on the **Ore/Wood overlay** (key 3) and the minimap as dark blue-black, apart from coal's charcoal; the legend
+  They show on the **Ore and wood map layer** (key 3; it was called Ore/Wood before) and the minimap as dark blue-black, apart from coal's charcoal; the legend
   now reads "Gold/Stone (coal, oil = dark)".
 - **The Oil Derrick.** Decree "Oil Derrick" (`civ_oil_derrick`), Direct Plop group beside the Coal Mine, Age II, 16 wood,
   8 stone and 20 gold. It needs an oil field under it and refuses anywhere else with "An Oil Derrick needs an oil field:
-  open the Ore/Wood overlay to find one." Like the Coal Mine it keeps the field under it. A Mill / Mine drag onto a field is
+  open the Ore and wood map layer to find one." Like the Coal Mine it keeps the field under it. A Mill / Mine drag onto a field is
   refused ("That is an oil field: use the Oil Derrick decree to pump it."), and AI zoning, AI sites, villagers and terraform
   all leave a field (and a coal seam) alone (`isReservedDeposit`, `src/sim/mineSites.ts`).
 - **It pumps and sells.** A finished derrick pumps 3.0 tons a tick out of its field (`OIL_DERRICK_YIELD_PER_TICK` and
