@@ -2807,6 +2807,19 @@ export class WorldState implements WorldContext {
     this.deferredResults.push({ delay: delaySec, run: () => this.addChronicle(text, severity, focusTile) });
   }
 
+  /**
+   * Runs `run` `delaySec` seconds from now, in order with the other waiting results. For a result of a shot that the sim
+   * should only apply once the shot lands (a city taken by a shell). `delaySec` of 0 or less runs it at once. A save runs
+   * whatever is still waiting first (`flushDeferredResults`), so nothing is ever lost.
+   */
+  public runLater(delaySec: number, run: () => void): void {
+    if (!(delaySec > 0)) {
+      run();
+      return;
+    }
+    this.deferredResults.push({ delay: delaySec, run });
+  }
+
   /** Like `addFaith`, paid `delaySec` seconds from now (a capture's reward arrives when the shell lands). 0 or less pays at once. */
   public addFaithLater(delaySec: number, amount: number): void {
     if (!(delaySec > 0)) {
