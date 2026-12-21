@@ -68,6 +68,7 @@ const UNIT_ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   paladin: 'paladin',
   avatar: 'avatar',
   wildlife: 'wildlife',
+  hunter: 'hunter', // [feat-resource-deposits-fish-game] the Hunting Lodge's hunter: the tribal archer model in every style
   warship: 'warship',
   siege: 'siege',
   parade_float: 'parade_float',

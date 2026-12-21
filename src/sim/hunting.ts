@@ -14,6 +14,7 @@
  * step reads only the lodge list it is given and one box of tiles around a lodge that is due, never the whole map.
  */
 import { MAP_SIZE, type Civilization, type Tile, type UnitAgent, type WorldContext } from '../types.ts';
+import { eraWeight } from './constants.ts';
 import { hash2D } from './mapGen.ts';
 
 /** Tiles around a lodge that count as its wild country. */
@@ -22,8 +23,12 @@ export const HABITAT_RADIUS = 10;
 export const HABITAT_PER_DEER = 40;
 /** The most deer one lodge keeps. */
 export const HERD_MAX = 5;
-/** A lodge below its cap adds one deer this often (ticks). */
-export const HERD_REGROW_TICKS = 30;
+/**
+ * A lodge below its cap adds one deer this often (ticks). Was 30 in the herd design; with one hunter at 11 food a deer
+ * that paid about a tenth of a farm, so it is 8: one lodge in good country now earns about 40% of a level-1 farm in
+ * Age I (hunterUnit.test.ts holds it between 25% and 75%).
+ */
+export const HERD_REGROW_TICKS = 8;
 /** A new deer appears at least this far (tiles) from the lodge, in the wild rather than at its door. */
 export const HERD_MIN_FROM_LODGE = 5;
 /** No lodge adds a deer while this many live wildlife (the map's ambient deer included) are on the map. */
@@ -152,4 +157,83 @@ export function stepHerds(ctx: WorldContext, civ: Civilization, lodges: Readonly
     if (ctx.units.length >= HERD_UNIT_LIMIT) return;
     growHerd(ctx, lodge);
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The hunter (the worker a finished lodge of the player gets). The per-frame trip is `stepHunter` in units.ts, which owns
+// the walking; the numbers and the pure choices live here. [feat-resource-deposits-fish-game]
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** How fast a hunter walks on land (tiles a second): a villager's pace. */
+export const HUNTER_SPEED = 2.7;
+/** An idle hunter looks for a deer this often (seconds). */
+export const HUNT_LOOK_EVERY_S = 4;
+/** A hunter that has just brought meat home rests this long (seconds) before it looks again. */
+export const HUNT_REST_S = 2;
+/** How long a hunter works over a deer before it takes it (seconds). */
+export const HUNT_WORK_S = 1.5;
+/** A trip that has not paid by now (seconds of game time) is dropped: no payout, the hunter walks home empty. */
+export const HUNT_TRIP_LIMIT_S = 25;
+/** A hunter this close (tiles) to its deer is at it. */
+export const HUNT_STRIKE_RANGE = 0.9;
+/** A deer that has wandered further than this (tiles) from the working hunter has got away. */
+export const HUNT_GET_AWAY_RANGE = 2.5;
+/** A hunter this close (tiles) to its lodge's centre is home. */
+export const HUNT_HOME_RANGE = 0.5;
+
+/** Food a hunter brings home for one deer: 11 / 17 / 20 in Ages I / II / III. */
+export function huntFoodFor(era: number): number {
+  return 8 + 3 * eraWeight(era);
+}
+
+/**
+ * The nearest live deer within HUNT_RANGE of the lodge at (lodgeX, lodgeY) that `canWalkTo` accepts, measured from the
+ * hunter at (fromX, fromY). Ties go to the deer that comes first in the unit list. Null when there is none.
+ */
+export function nearestDeer(
+  ctx: WorldContext,
+  lodgeX: number,
+  lodgeY: number,
+  fromX: number,
+  fromY: number,
+  canWalkTo: (deer: UnitAgent) => boolean
+): UnitAgent | null {
+  let best: UnitAgent | null = null;
+  let bestD = Infinity;
+  const deer = deerNear(ctx, lodgeX, lodgeY, HUNT_RANGE);
+  for (let i = 0; i < deer.length; i++) {
+    const d = Math.hypot(deer[i].x - fromX, deer[i].y - fromY);
+    if (d >= bestD || !canWalkTo(deer[i])) continue;
+    best = deer[i];
+    bestD = d;
+  }
+  return best;
+}
+
+/**
+ * The first of the civ's finished lodges (the census list, in scan order) that has no hunter calling it home, skipping
+ * the first `skip` such lodges (the ones the spawner has already handed a hunter in this same pass). Null when every
+ * lodge has its hunter.
+ */
+export function lodgeNeedingHunter(
+  lodges: ReadonlyArray<Tile>,
+  civUnits: ReadonlyArray<UnitAgent>,
+  skip = 0
+): Tile | null {
+  let seen = 0;
+  for (let i = 0; i < lodges.length; i++) {
+    const lodge = lodges[i];
+    let staffed = false;
+    for (let j = 0; j < civUnits.length; j++) {
+      const u = civUnits[j];
+      if (u.role === 'hunter' && u.hp > 0 && u.homeX === lodge.x && u.homeY === lodge.y) {
+        staffed = true;
+        break;
+      }
+    }
+    if (staffed) continue;
+    if (seen === skip) return lodge;
+    seen++;
+  }
+  return null;
 }

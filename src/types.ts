@@ -2573,6 +2573,8 @@ export type UnitRole =
   // [/feat-budget-emergency]
   | 'water_taxi'
   | 'freight_truck'
+  // [feat-resource-deposits-fish-game] The Hunting Lodge's hunter: a citizen-like worker (never a combat unit or a vehicle).
+  | 'hunter'
   ;
 
 /** A fire or crime in progress at a commercial / industrial building (sim/incidents.ts). */
@@ -2765,6 +2767,10 @@ export interface UnitAgent {
   cargoChain?: SupplyChainId;
   /** Gold value credited when this `freight_truck` completes its delivery leg. */
   cargoValue?: number;
+  /** [feat-resource-deposits-fish-game] The deer a `hunter` is after (the id of a `wildlife` unit). Saved with the unit. */
+  huntTargetId?: number;
+  /** [feat-resource-deposits-fish-game] Seconds a `hunter` has been out on its trip; the trip is dropped at HUNT_TRIP_LIMIT_S. */
+  huntClock?: number;
 }
 
 export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';

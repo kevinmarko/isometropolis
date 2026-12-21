@@ -142,6 +142,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/huntingLodge.test.ts', // ~17 s: a dozen small worlds, saves and a 60-tick rival run (~10 s of it) [feat-resource-deposits-fish-game]
   'src/__tests__/fishing.test.ts', // ~13 s: three worlds, ~6000 boat realtime steps and a short world-tick run [feat-resource-deposits-fish-game]
   'src/__tests__/huntingHerd.test.ts', // ~30 s: ~23 s of it is two worlds stepped 100 world ticks (the rng twin), the rest small woodlands [feat-resource-deposits-fish-game]
+  'src/__tests__/hunterUnit.test.ts', // ~22 s: four spawner runs over real world ticks, plus a 400-tick hunting rate run and small woodlands [feat-resource-deposits-fish-game]
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

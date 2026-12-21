@@ -206,7 +206,7 @@ import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
 import { hasStoneDeposit, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
 import { civFishesShoals, docksNearShoals, pickBoatDockWater } from './fishing.ts';
-import { stepHerds } from './hunting.ts';
+import { lodgeNeedingHunter, stepHerds } from './hunting.ts';
 import { makeRoomForSpecialist } from './foodSources.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
@@ -8771,6 +8771,25 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         makeRoomFor = 'boat';
       }
     }
+    // [feat-resource-deposits-fish-game] The same for the Hunting Lodge's hunter: a finished lodge with no hunter at its
+    // door gets one even when the roster is full of villagers (one idle villager is retired in its place, as for the
+    // boat above). Only the player's lodges count; a rival never gets here.
+    if (
+      makeRoomFor === null &&
+      civ.id === ctx.chosenCivId &&
+      stat.huntingLodges > 0 &&
+      civ.capital &&
+      civ.food >= 22 &&
+      civOwnedUnitCount < AI_GROWTH_CFG.civUnitCap &&
+      civUnits.length === Math.min(maxAgentsPerCiv, civ.housingCap) &&
+      lodgeNeedingHunter(stat.huntingLodgeTiles, civUnits) !== null &&
+      makeRoomForSpecialist(ctx, civ)
+    ) {
+      civUnits = ctx.units.filter((u) => u.civId === civ.id && u.role !== 'avatar' && !isVehicleUnitRole(u.role));
+      civOwnedUnitCount--;
+      makeRoomFor = 'hunter';
+    }
+    let huntersAdded = 0; // hunters spawned in this pass (the role counts below are taken before the spawns)
     const spawnBudget =
       civ.residents - civUnits.length >= 6 && civ.food >= 42 && civUnits.length + 1 < maxAgentsPerCiv ? 2 : 1;
     let spawned = 0;
@@ -8804,6 +8823,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         role = 'airship';
       } else if (rc('boat') < stat.docks && ctx.rng() < 0.7) {
         role = 'boat';
+      } else if (civ.id === ctx.chosenCivId && rc('hunter') + huntersAdded < stat.huntingLodges) {
+        role = 'hunter'; // [feat-resource-deposits-fish-game] one hunter per finished Hunting Lodge, the player's only
       } else if (rc('warship') < stat.docks + stat.seaForts) {
         role = 'warship';
       } else if (rc('trader') < stat.markets + stat.banks + stat.emporiums + stat.taverns + Math.max(0, stat.halls - 1)) {
@@ -8831,7 +8852,20 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
 
       let spawnX = civ.capital.x + 0.5;
       let spawnY = civ.capital.y + 0.5;
-      if (role === 'boat' || role === 'warship') {
+      let homeX = civ.capital.x;
+      let homeY = civ.capital.y;
+      if (role === 'hunter') {
+        // [feat-resource-deposits-fish-game] The hunter starts at, and calls home, a lodge that has none yet.
+        const lodge = lodgeNeedingHunter(stat.huntingLodgeTiles, civUnits, huntersAdded);
+        if (lodge) {
+          spawnX = lodge.x + 0.5;
+          spawnY = lodge.y + 0.5;
+          homeX = lodge.x;
+          homeY = lodge.y;
+        } else {
+          role = 'villager';
+        }
+      } else if (role === 'boat' || role === 'warship') {
         const dock = findBuildSiteNearDockWater(ctx, civ, role === 'boat', role === makeRoomFor && spawnIdx === 0);
         if (dock) {
           spawnX = dock.x + 0.5;
@@ -8867,8 +8901,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         tx: muster?.x ?? spawnX,
         ty: muster?.y ?? spawnY,
         state: 'idle',
-        homeX: civ.capital.x,
-        homeY: civ.capital.y,
+        homeX,
+        homeY,
         carryType: 'none',
         carryAmount: 0,
         hp: baseStat.hp,
@@ -8880,6 +8914,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         stateTimer: 0.2,
       });
       roleCounts[role] = (roleCounts[role] ?? 0) + 1;
+      if (role === 'hunter') huntersAdded++;
       civOwnedUnitCount++;
       spawned++;
     }

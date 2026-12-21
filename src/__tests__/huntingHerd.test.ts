@@ -157,7 +157,7 @@ function inRadius(dx: number, dy: number, r: number): boolean {
 describe('the herd numbers', () => {
   it('uses the numbers of the design, and stays well under the 260 ambient unit cap', () => {
     expect([HABITAT_RADIUS, HABITAT_PER_DEER, HERD_MAX, HERD_REGROW_TICKS, HERD_MIN_FROM_LODGE, WILDLIFE_CEILING, HUNT_RANGE]).toEqual([
-      10, 40, 5, 30, 5, 120, 12,
+      10, 40, 5, 8, 5, 120, 12, // HERD_REGROW_TICKS 30 -> 8: the hunter's pay rate [feat-resource-deposits-fish-game task 6]
     ]);
     expect(HERD_UNIT_LIMIT).toBeLessThanOrEqual(240);
     expect(HERD_UNIT_LIMIT).toBeGreaterThan(150);

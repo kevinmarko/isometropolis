@@ -507,6 +507,11 @@ export function renderMinimap(
       ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
     }
     // [/feat-budget-emergency]
+    // [feat-resource-deposits-fish-game] The Hunting Lodge's hunter out after deer (villagers and boats have no dot).
+    else if (u.role === 'hunter') {
+      ctx.fillStyle = '#84cc16';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
+    }
   }
 
   // Fires (orange) and crimes (red / blue) in progress: a pulsing dot per live incident, nothing when there are none.
