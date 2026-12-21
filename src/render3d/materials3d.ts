@@ -351,27 +351,47 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
   mat.customProgramCacheKey = () => `emis7-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}-side`;
 }
 
-/** Sky-reflection only (no aEmis attribute required), for painted metal. */
-function patchReflect(mat: THREE.MeshStandardMaterial, reflect: number): void {
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uSkyReflect = skyReflectUniform;
-    shader.uniforms.uReflect = { value: reflect };
+/** Warm incandescent base colour of the night glow, and its strength: shared by the emissive and the metal material. */
+const NIGHT_GLOW_COLOR = '#ffb35c';
+const NIGHT_GLOW_STRENGTH = 1.7;
+
+/**
+ * Sky reflection of painted metal: a view-dependent (fresnel power 3) share of the sky colour, `uniformName` being the
+ * uniform that holds its strength. This is the term painted metal has always had, written exactly as before.
+ */
+function metalReflectGlsl(uniformName: string): string {
+  return [
+    '{',
+    '  vec3 vN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));',
+    '  float fres = pow(1.0 - clamp(abs(dot(vN, normalize(vViewPosition))), 0.0, 1.0), 3.0);',
+    `  totalEmissiveRadiance += uSkyReflect * (${uniformName} * (0.25 + 0.75 * fres));`,
+    '}',
+  ].join('\n');
+}
+
+/**
+ * Painted metal that can also take the steady night wash (floodlit bronze and gold statues). It is `patchEmissive`
+ * (the same `aEmis` night glow as the emissive material, same colour and strength) plus the metal sky reflection.
+ *
+ * By day it looks exactly as it did with the reflection alone: every glow term is multiplied by `uNight` (zero by day)
+ * and by the vertex tag, which is zero on every metal vertex except the ones `floodWash` tags on purpose (and an
+ * unbound `aEmis` attribute reads zero too), so the glow adds exactly zero and scales the albedo by exactly 1. The
+ * reflection is inserted right after `totalEmissiveRadiance = emissive;`, ahead of the glow, so the day sum keeps its
+ * order. The glass-style reflection inside `patchEmissive` stays off (`reflect` 0): metal keeps its own, under its own
+ * uniform name (`uMetalReflect`) because `patchEmissive` already declares `uReflect` and `patchSideShade` is applied once.
+ */
+function patchMetal(mat: THREE.MeshStandardMaterial, reflect: number): void {
+  patchEmissive(mat, new THREE.Color(NIGHT_GLOW_COLOR), NIGHT_GLOW_STRENGTH, 0);
+  const emissivePatch = mat.onBeforeCompile;
+  const emissiveKey = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, renderer) => {
+    emissivePatch.call(mat, shader, renderer);
+    shader.uniforms.uMetalReflect = { value: reflect };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSkyReflect;\nuniform float uReflect;')
-      .replace(
-        'vec3 totalEmissiveRadiance = emissive;',
-        [
-          'vec3 totalEmissiveRadiance = emissive;',
-          '{',
-          '  vec3 vN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));',
-          '  float fres = pow(1.0 - clamp(abs(dot(vN, normalize(vViewPosition))), 0.0, 1.0), 3.0);',
-          '  totalEmissiveRadiance += uSkyReflect * (uReflect * (0.25 + 0.75 * fres));',
-          '}',
-        ].join('\n')
-      );
-    patchSideShade(shader);
+      .replace('#include <common>', '#include <common>\nuniform float uMetalReflect;')
+      .replace('vec3 totalEmissiveRadiance = emissive;', `vec3 totalEmissiveRadiance = emissive;\n${metalReflectGlsl('uMetalReflect')}`);
   };
-  mat.customProgramCacheKey = () => `refl-${reflect.toFixed(2)}-side`;
+  mat.customProgramCacheKey = () => `${emissiveKey}-metal-${reflect.toFixed(2)}`;
 }
 
 let stdMat: THREE.MeshStandardMaterial | null = null;
@@ -398,7 +418,7 @@ export function getStdMaterial(): THREE.MeshStandardMaterial {
 export function getEmissiveMaterial(): THREE.MeshStandardMaterial {
   if (!stdEmisMat) {
     stdEmisMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05, flatShading: true });
-    patchEmissive(stdEmisMat, new THREE.Color('#ffb35c'), 1.7);
+    patchEmissive(stdEmisMat, new THREE.Color(NIGHT_GLOW_COLOR), NIGHT_GLOW_STRENGTH);
     // Floodlit walls and roofs live in this material, so they take snow, rain and cloud shadow like the matte ones.
     // Tags from 4 up are light, screens and smoke rather than surfaces: nothing settles on them.
     const emissivePatch = stdEmisMat.onBeforeCompile;
@@ -487,11 +507,15 @@ export function getGlassMaterial(): THREE.MeshStandardMaterial {
   return glassMat;
 }
 
-/** Painted steel (bridges, cranes, rails, catenary). */
+/**
+ * Painted steel and bronze (bridges, cranes, rails, catenary, the Helios statue). Shiny (roughness 0.4, metalness 0.6)
+ * with a sky reflection by day, and it reads `aEmis` like the emissive material, so a floodlit metal statue can take the
+ * same steady night wash without moving into the matte emissive batch (see `patchMetal`, `floodWash`).
+ */
 export function getMetalMaterial(): THREE.MeshStandardMaterial {
   if (!metalMat) {
     metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.6, flatShading: true });
-    patchReflect(metalMat, 0.05);
+    patchMetal(metalMat, 0.05);
   }
   return metalMat;
 }
