@@ -414,7 +414,9 @@ function collectConnectedRampartTiles(
 export function subjugateVassal(
   ctx: WorldContext,
   suzerainId: number,
-  vassalId: number
+  vassalId: number,
+  /** Seconds until the shot that forced it lands: the VASSAL! label and the chronicle line wait that long. 0 when none. */
+  landIn = 0
 ): { ok: boolean; message: string } {
   const suzerain = ctx.getCiv(suzerainId);
   const vassal = ctx.getCiv(vassalId);
@@ -474,14 +476,14 @@ export function subjugateVassal(
       type: 'banner_pulse',
       x: vassal.capital.x + 0.5,
       y: vassal.capital.y + 0.5,
-      timer: 1.2,
+      timer: 1.2 + landIn,
       maxTimer: 1.2,
       color: suzerain.color,
       label: 'VASSAL!',
     });
   }
   const msg = `${vassal.name} knelt as a Tribute-Paying Vassal of ${suzerain.name}!`;
-  ctx.addChronicle(msg, 'good', vassal.capital ?? undefined);
+  chronicleWhenShotLands(ctx, landIn, msg, 'good', vassal.capital ?? undefined);
   return { ok: true, message: msg };
 }
 
@@ -620,6 +622,21 @@ export function stepVassalTributeTick(ctx: WorldContext): void {
   }
 }
 
+/**
+ * Writes a chronicle line when the shot that caused it lands. `landIn` is the seconds the shot still has to fly (0 for a
+ * blow that hits at once, or when the world cannot defer a line): the line then reads at the same moment as the ring.
+ */
+function chronicleWhenShotLands(
+  ctx: WorldContext,
+  landIn: number,
+  text: string,
+  severity: 'info' | 'good' | 'warn' | 'urgent',
+  focusTile?: Coord
+): void {
+  if (landIn > 0 && ctx.addChronicleLater) ctx.addChronicleLater(landIn, text, severity, focusTile);
+  else ctx.addChronicle(text, severity, focusTile);
+}
+
 export function handleStructureDefeatedInCombat(
   ctx: WorldContext,
   x: number,
@@ -657,7 +674,9 @@ export function handleStructureDefeatedInCombat(
       label: 'BREACH!',
     });
     const owner = ctx.getCiv(t.ownerCivId);
-    ctx.addChronicle(
+    chronicleWhenShotLands(
+      ctx,
+      landIn,
       `Rampart walls at (${x}, ${y})${owner ? ` (${owner.name})` : ''} were breached!`,
       t.ownerCivId === ctx.chosenCivId ? 'urgent' : 'warn',
       { x, y }
@@ -690,7 +709,7 @@ export function handleStructureDefeatedInCombat(
       // Last Capitol of a non-conquest campaign -> Capitulates as Tribute-Paying Vassal!
       if (otherDefenderHalls.length === 0 && attacker.doctrine !== 'conquest') {
         t.hp = Math.max(120, Math.round(t.maxHp * 0.65));
-        subjugateVassal(ctx, attacker.id, defender.id);
+        subjugateVassal(ctx, attacker.id, defender.id, landIn);
         return;
       }
 
@@ -864,12 +883,14 @@ export function handleStructureDefeatedInCombat(
         type: 'banner_pulse',
         x: x + 0.5,
         y: y + 0.5,
-        timer: 1.2,
+        timer: 1.2 + landIn, // waits for the shot (see the breach ring above)
         maxTimer: 1.2,
         color: attacker.color,
         label: 'ANNEXED!',
       });
-      ctx.addChronicle(
+      chronicleWhenShotLands(
+        ctx,
+        landIn,
         `${attacker.name} captured ${defender.name}'s city at (${x}, ${y}), annexing its neighborhood intact!`,
         attacker.id === ctx.chosenCivId ? 'good' : 'warn',
         { x, y }
@@ -913,12 +934,14 @@ export function handleStructureDefeatedInCombat(
         type: 'banner_pulse',
         x: ox + mw * 0.5,
         y: oy + mh * 0.5,
-        timer: 1.2,
+        timer: 1.2 + landIn, // waits for the shot (see the breach ring above)
         maxTimer: 1.2,
         color: attacker.color,
         label: 'WONDER CAPTURED!',
       });
-      ctx.addChronicle(
+      chronicleWhenShotLands(
+        ctx,
+        landIn,
         `${attacker.name} captured ${defender ? `${defender.name}'s ` : ''}${STRUCTURE_DEFS[t.structure].label} intact!`,
         attacker.id === ctx.chosenCivId ? 'good' : 'warn',
         { x: ox, y: oy }
