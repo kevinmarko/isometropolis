@@ -102,8 +102,12 @@ Things worth knowing before you change it:
 - A chunk that is rebuilt for another reason (a forced rebuild, a new world) is released first, so a hold never swallows that rebuild.
 - The hold keeps whatever else was waiting in that chunk for the same fraction of a second. That is the price of holding by chunk, and the 0.5 s cap bounds it.
 - If the 160-effect cap drops a shot that is still in the air, its building changes early. That is the old behaviour, so it only degrades.
-- The wall "BREACH!" shockwave (`handleStructureDefeatedInCombat`) is still spawned at fire time, so it can start before the shell lands.
 - The hold timer uses the render clock (`opts.timeSec`), so a paused sim with a shell frozen in the air releases the chunk after 0.5 s.
+
+
+### The BREACH! ring waits for the shell too
+
+A wall or gate hit by a ranged shot falls in the sim at the moment the shot is fired, so the "BREACH!" ring and label used to start while the shell was still flying. `handleStructureDefeatedInCombat` now takes `landIn`, the seconds until the shot touches down (`flightSecOf` in `sim/war/shotTiming.ts`; `spawnBattleEffect` returns it), and spawns the ring with a timer that many seconds above its `maxTimer`, the same "not begun yet" trick the siege shockwave uses (`hasStarted`). A sapper's blast or a monster's blow has no flight (0), so its ring starts at once. The chronicle line ("Rampart walls at ... were breached!") is still written when the wall falls. Test: `breachRingTiming`.
 
 ## Tuning knobs
 
