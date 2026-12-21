@@ -1,0 +1,155 @@
+/**
+ * [feat-resource-deposits-fish-game] The Hunting Lodge's herd: each finished lodge of the player's civ keeps a few deer
+ * alive around it, as many as the wild country there can hold.
+ *
+ * Wild country ("habitat") is open grass, forest or fertile land at ground level with nothing built on it, counted
+ * within HABITAT_RADIUS tiles of the lodge. One deer lives on every HABITAT_PER_DEER habitat tiles, up to HERD_MAX: a
+ * lodge in woods holds 5, one in a built-up block holds 0 or 1. Every HERD_REGROW_TICKS ticks a lodge below its cap
+ * adds one ordinary ambient `wildlife` deer (the same unit the map starts with) on a habitat tile at least
+ * HERD_MIN_FROM_LODGE tiles away. Deer already near the lodge count toward the cap, so a lodge never piles on deer, and
+ * the world's wildlife ceiling and unit list stop it before any other system runs short of room.
+ *
+ * Nothing here draws from the world's random generator: the tile and the deer's animation phase come from `hash2D` of
+ * the lodge's coordinates and the tick, so a lodge never shifts the random sequence every other system shares. And the
+ * step reads only the lodge list it is given and one box of tiles around a lodge that is due, never the whole map.
+ */
+import { MAP_SIZE, type Civilization, type Tile, type UnitAgent, type WorldContext } from '../types.ts';
+import { hash2D } from './mapGen.ts';
+
+/** Tiles around a lodge that count as its wild country. */
+export const HABITAT_RADIUS = 10;
+/** Habitat tiles that keep one deer alive. */
+export const HABITAT_PER_DEER = 40;
+/** The most deer one lodge keeps. */
+export const HERD_MAX = 5;
+/** A lodge below its cap adds one deer this often (ticks). */
+export const HERD_REGROW_TICKS = 30;
+/** A new deer appears at least this far (tiles) from the lodge, in the wild rather than at its door. */
+export const HERD_MIN_FROM_LODGE = 5;
+/** No lodge adds a deer while this many live wildlife (the map's ambient deer included) are on the map. */
+export const WILDLIFE_CEILING = 120;
+/** How far from its lodge (tiles) a hunter looks for a deer, and how far a deer still counts toward the herd. */
+export const HUNT_RANGE = 12;
+/** The ambient unit cap other spawners respect (vehicles, ferries, trucks stop at `ctx.units.length >= 260`). */
+const AMBIENT_UNIT_CAP = 260;
+/** A lodge adds no deer once the unit list holds this many: well under the ambient cap, so deer never crowd out a ferry. */
+export const HERD_UNIT_LIMIT = AMBIENT_UNIT_CAP - 20;
+
+// Separate hash streams for the tile and the two animation numbers, so they do not move together.
+const TILE_STREAM = 1;
+const PHASE_STREAM = 2;
+const TIMER_STREAM = 3;
+
+/** Wild country: grass, forest or fertile land at ground level with no building and no road on it. */
+export function isHabitat(t: Tile): boolean {
+  return (
+    t.elevation === 1 &&
+    t.structure === 'none' &&
+    (t.terrain === 'grass' || t.terrain === 'forest' || t.terrain === 'fertile')
+  );
+}
+
+/** The habitat tiles within HABITAT_RADIUS of (lx, ly): only that circle of tiles is read. */
+function habitatTiles(ctx: WorldContext, lx: number, ly: number): Tile[] {
+  const out: Tile[] = [];
+  const r = HABITAT_RADIUS;
+  for (let y = Math.max(0, ly - r); y <= Math.min(MAP_SIZE - 1, ly + r); y++) {
+    const row = ctx.tiles[y];
+    for (let x = Math.max(0, lx - r); x <= Math.min(MAP_SIZE - 1, lx + r); x++) {
+      const dx = x - lx;
+      const dy = y - ly;
+      if (dx * dx + dy * dy > r * r) continue;
+      const t = row[x];
+      if (isHabitat(t)) out.push(t);
+    }
+  }
+  return out;
+}
+
+/** How many habitat tiles lie within HABITAT_RADIUS of the lodge at (lx, ly). The lodge's own tile has a building on it. */
+export function habitatCount(ctx: WorldContext, lx: number, ly: number): number {
+  return habitatTiles(ctx, lx, ly).length;
+}
+
+/** The herd a lodge's country can hold: one deer per HABITAT_PER_DEER habitat tiles, at most HERD_MAX. */
+export function herdCap(habitat: number): number {
+  if (!(habitat > 0)) return 0;
+  return Math.min(HERD_MAX, Math.floor(habitat / HABITAT_PER_DEER));
+}
+
+/** The live wildlife within `range` tiles of the centre of tile (lx, ly). */
+export function deerNear(ctx: WorldContext, lx: number, ly: number, range: number): UnitAgent[] {
+  const cx = lx + 0.5;
+  const cy = ly + 0.5;
+  const out: UnitAgent[] = [];
+  for (let i = 0; i < ctx.units.length; i++) {
+    const u = ctx.units[i];
+    if (u.role !== 'wildlife' || !(u.hp > 0)) continue;
+    if (Math.hypot(u.x - cx, u.y - cy) <= range) out.push(u);
+  }
+  return out;
+}
+
+function liveWildlife(ctx: WorldContext): number {
+  let n = 0;
+  for (let i = 0; i < ctx.units.length; i++) {
+    const u = ctx.units[i];
+    if (u.role === 'wildlife' && u.hp > 0) n++;
+  }
+  return n;
+}
+
+/** A lodge's own beat: it is due on the ticks where this is 0, staggered by its position so lodges do not all fire together. */
+function lodgeIsDue(ctx: WorldContext, lodge: Tile): boolean {
+  return (ctx.totalTicks + lodge.x * 7 + lodge.y * 13) % HERD_REGROW_TICKS === 0;
+}
+
+/** Add one deer to this lodge's herd if its country, the wildlife ceiling and the unit list allow it. */
+function growHerd(ctx: WorldContext, lodge: Tile): void {
+  // The cheap checks first: a full herd or a full world reads no tiles at all.
+  const here = deerNear(ctx, lodge.x, lodge.y, HUNT_RANGE).length;
+  if (here >= HERD_MAX || liveWildlife(ctx) >= WILDLIFE_CEILING) return;
+  const habitat = habitatTiles(ctx, lodge.x, lodge.y);
+  if (here >= herdCap(habitat.length)) return;
+  const spots = habitat.filter((t) => Math.hypot(t.x - lodge.x, t.y - lodge.y) >= HERD_MIN_FROM_LODGE);
+  if (spots.length === 0) return;
+  const tick = ctx.totalTicks * 4;
+  const spot = spots[Math.min(spots.length - 1, Math.floor(hash2D(lodge.x, lodge.y, tick + TILE_STREAM) * spots.length))];
+  ctx.spawnUnit({
+    role: 'wildlife',
+    civId: null,
+    x: spot.x + 0.5,
+    y: spot.y + 0.5,
+    tx: spot.x + 0.5,
+    ty: spot.y + 0.5,
+    state: 'idle',
+    homeX: spot.x,
+    homeY: spot.y,
+    carryType: 'none',
+    carryAmount: 0,
+    hp: 30,
+    maxHp: 30,
+    attack: 0,
+    cooldown: 0,
+    era: 1,
+    animPhase: hash2D(lodge.x, lodge.y, tick + PHASE_STREAM) * Math.PI * 2,
+    stateTimer: 1 + hash2D(lodge.x, lodge.y, tick + TIMER_STREAM) * 3,
+  });
+}
+
+/**
+ * Once per macro tick, for the player's civ only: each finished lodge of `civ` that is due adds a deer if its herd is
+ * under its cap. `lodges` is the civ's finished lodge tiles from the census, so nothing here scans the map. A lodge that
+ * is half built, has since been pulled down or has changed hands (a captured lodge) keeps no herd, and neither does
+ * any rival's.
+ */
+export function stepHerds(ctx: WorldContext, civ: Civilization, lodges: ReadonlyArray<Tile>): void {
+  if (civ.id !== ctx.chosenCivId) return;
+  for (let i = 0; i < lodges.length; i++) {
+    const lodge = lodges[i];
+    if (lodge.structure !== 'hunting_lodge' || lodge.buildProgress < 100 || lodge.ownerCivId !== civ.id) continue;
+    if (!lodgeIsDue(ctx, lodge)) continue;
+    if (ctx.units.length >= HERD_UNIT_LIMIT) return;
+    growHerd(ctx, lodge);
+  }
+}

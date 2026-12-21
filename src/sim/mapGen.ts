@@ -49,7 +49,7 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-function hash2D(ix: number, iy: number, seed: number): number {
+export function hash2D(ix: number, iy: number, seed: number): number {
   let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
   n = (n ^ (n >>> 13)) | 0;
   n = Math.imul(n, 1274126177);

@@ -206,6 +206,7 @@ import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
 import { hasStoneDeposit, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
 import { civFishesShoals, docksNearShoals, pickBoatDockWater } from './fishing.ts';
+import { stepHerds } from './hunting.ts';
 import { makeRoomForSpecialist } from './foodSources.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
@@ -3375,9 +3376,14 @@ export interface CivStructureCounts {
   refineries: number;
   /**
    * Finished Hunting Lodges. Counted at 100% only, like a derrick, so a lodge still going up does nothing yet.
-   * Nothing but this tally reads it so far: the lodge's hunter and herd come later. [feat-resource-deposits-fish-game]
+   * [feat-resource-deposits-fish-game]
    */
   huntingLodges: number;
+  /**
+   * The tiles of those finished lodges. Live tile objects: the herd step (hunting.ts) reads this list instead of the map,
+   * and checks each lodge again before it acts. [feat-resource-deposits-fish-game]
+   */
+  huntingLodgeTiles: Tile[];
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3541,6 +3547,7 @@ export function createEmptyCounts(): CivStructureCounts {
     oilFields: [],
     refineries: 0,
     huntingLodges: 0,
+    huntingLodgeTiles: [],
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -3802,7 +3809,10 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     if (isWorkingRefinery(t)) c.refineries++;
   } else if (t.structure === 'hunting_lodge') {
     // Finished lodges only: the preview censuses also pass half-built tiles, and a lodge in the ground does nothing.
-    if (t.buildProgress >= 100) c.huntingLodges++;
+    if (t.buildProgress >= 100) {
+      c.huntingLodges++;
+      c.huntingLodgeTiles.push(t);
+    }
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
     if (spec === 'forestry') c.forestryWoodBonus += 0.7 * yieldWt;
@@ -8725,6 +8735,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         festBonuses.paradeFloatCount
       );
     }
+
+    // [feat-resource-deposits-fish-game] The player's finished lodges keep a small herd of deer alive around them. The
+    // list is the census's, so nothing here scans the map; rivals (and captured lodges) never get a herd.
+    if (civ.id === ctx.chosenCivId && stat.huntingLodgeTiles.length > 0) stepHerds(ctx, civ, stat.huntingLodgeTiles);
 
     // Spawn citizens / boats / specialists when food & housing allow
     const maxAgentsPerCiv = aiMaxAgentsPerCiv(civ.era, civ.population, stat.barracks, civ.id !== ctx.chosenCivId);
