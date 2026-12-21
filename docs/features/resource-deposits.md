@@ -1,6 +1,6 @@
-# Resource deposits: phase 1 coal (seams, the Coal Mine, selling coal) and phase 2 oil (fields, the Oil Derrick, the Refinery)
+# Resource deposits: phase 1 coal (seams, the Coal Mine, selling coal), phase 2 oil (fields, the Oil Derrick, the Refinery) and phase 3 fishing and hunting (fish shoals, boats that fish, the Hunting Lodge)
 
-Phase 1 (coal) is the first half of this file. **Phase 2 (oil) is the section "Phase 2: oil" near the end.**
+Phase 1 (coal) is the first half of this file. **Phase 2 (oil) is the section "Phase 2: oil" and Phase 3 (fishing and hunting) is the section "Phase 3: fishing and hunting", both near the end.**
 
 Why: the player wanted resources to be something found on the map, dug out, stockpiled and managed, not only numbers that
 rise. Phase 1 is coal. The player then ruled that power plants are not fuelled (no refuelling chores), so coal sells for
@@ -10,11 +10,11 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
 ## What the player sees
 - **Coal seams on the map.** New maps have coal seams on hills, mountains and scorched rock. Every capital has one
   nearby, and on a map with no hill or rock near the capital the seam may sit on plain ground (grass, fertile land or
-  sand, outside the starting town). Find them with the **Ore and wood map layer** (key 3);
+  sand, outside the starting town). Find them with the **Resources map layer** (key 3);
   coal shows dark charcoal, next to stone grey, gold yellow and the green of timber and berries. The same colours are on
   the minimap.
 - **The Coal Mine.** A new decree, "Coal Mine" (`civ_coal_mine`), in the Direct Plop group beside Mill / Mine. It needs a
-  coal seam under it and refuses anywhere else with "A Coal Mine needs a coal seam: open the Ore and wood map layer to find
+  coal seam under it and refuses anywhere else with "A Coal Mine needs a coal seam: open the Resources map layer to find
   one." It costs 12 wood and 4 stone, from Age I, and no coal. Dragging across a patch builds a mine on every seam in it.
   The mine **keeps its seam under it** (the Coal Mine is the one building that does not clear the deposit), and
   demolishing it leaves the rest of the seam. It reuses the ordinary mine look; there is no separate model yet.
@@ -72,7 +72,7 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
 
 ## Rendering
 - No new meshes or effects. The Coal Mine uses the mine's 3D builder (`buildMine`). The only drawing change is the coal
-  colour on the 2D Ore and wood map layer (`drawOverlayTint`, `src/render/sprites.ts`) and the minimap (`getMinimapColor`,
+  colour on the 2D Resources map layer (`drawOverlayTint`, `src/render/sprites.ts`) and the minimap (`getMinimapColor`,
   `src/render/minimap.ts`). The 3D renderer (`src/render3d/`) holds no deposit code.
 
 ## Tests
@@ -100,7 +100,7 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   went 1.8, 3.15, 4.16, 4.92, 5.49, 5.92 as the quarter sale ate into it, and the gold rate read "+1.7/t" with the sale in it.
 - Hover inspector: a bare seam reads "Coal seam (110)" with the Build Coal Mine hint; a mine on a seam reads the mine plus
   "Coal seam (110)"; a dry mine reads "Seam exhausted", stands idle, and leftover coal keeps selling.
-- Ore and wood map layer (the layer was called Ore/Wood then; the real `button[data-overlay="resources"]`): the 3D view paints the seam tile charcoal beside the
+- Resources map layer (called Ore/Wood at the time of this playtest; the real `button[data-overlay="resources"]`): the 3D view paints the seam tile charcoal beside the
   green timber, grey stone and yellow gold ore; the minimap shows coal pixels in that mode (a lone seam tile can drop
   out of the downsampled minimap).
 - Not played: a real GPU, a long run, a saved-and-reloaded game in the browser, and the showcase city (only 2 seams).
@@ -111,7 +111,7 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   0.5 and a steady mine at under 1 gold a tick, so those tests move with it.
 - The overlay legend (`OVERLAY_DEFS`, the "Resources" entry) is a gradient, so it reads "Gold/Stone (coal = dark)" rather than
   showing a separate coal swatch.
-- The spec and plan still say "Resources overlay" in places; the real button said "Ore/Wood" at the time and the layer is now called "Ore and wood map layer". The plan still carries the old
+- The spec and plan still say "Resources overlay" in places; the real button said "Ore/Wood" at the time, then "Ore and wood" through Phase 2, and since Phase 3 the layer is called "Resources" (the internal id `resources` never changed). The plan still carries the old
   "pays less than a gold-ore mine" price wording (the spec and the `COAL_PRICE_GOLD` comment were corrected).
 - The Stone & Ore Mine summary now says it quarries "stone and ore" (it used to claim it smelted gold, which the economy never did).
 - Stone and gold ore are guaranteed near every capital like coal: `guaranteeStoneNear` (mapGen.ts) runs last and, only for a
@@ -129,11 +129,11 @@ Why: Phase 1 left oil and a refinery open. The player asked for them but not for
 - **Oil fields on the map.** New maps have a few oil fields on lowland (grass, fertile land, sand), far fewer and bigger
   than coal seams: 7 to 19 a map against 20 to 258 coal seams (archipelago maps get more, 10 to 15, because they have more
   bare lowland). Each holds 150 to 300 tons. Every capital has one within `OIL_CAPITAL_REACH` = 14 tiles (up to 24).
-  They show on the **Ore and wood map layer** (key 3; it was called Ore/Wood before) and the minimap as dark blue-black, apart from coal's charcoal; the legend
+  They show on the **Resources map layer** (key 3; it was called Ore/Wood, then Ore and wood, before Phase 3) and the minimap as dark blue-black, apart from coal's charcoal; the legend
   now reads "Gold/Stone (coal, oil = dark)".
 - **The Oil Derrick.** Decree "Oil Derrick" (`civ_oil_derrick`), Direct Plop group beside the Coal Mine, Age II, 16 wood,
   8 stone and 20 gold. It needs an oil field under it and refuses anywhere else with "An Oil Derrick needs an oil field:
-  open the Ore and wood map layer to find one." Like the Coal Mine it keeps the field under it. A Mill / Mine drag onto a field is
+  open the Resources map layer to find one." Like the Coal Mine it keeps the field under it. A Mill / Mine drag onto a field is
   refused ("That is an oil field: use the Oil Derrick decree to pump it."), and AI zoning, AI sites, villagers and terraform
   all leave a field (and a coal seam) alone (`isReservedDeposit`, `src/sim/mineSites.ts`).
 - **It pumps and sells.** A finished derrick pumps 3.0 tons a tick out of its field (`OIL_DERRICK_YIELD_PER_TICK` and
@@ -195,12 +195,12 @@ noted `[feat-resource-deposits-oil]`.
 - Played on 2026-12-21 in a production build, headless Chromium (software GL, no GPU), no console errors. A real new game
   from the Map Generator (`atoll_lagoon`) had 12 oil fields, the nearest 7 tiles from the capital holding 279 tons. The Oil chip
   read "Oil 0 +0.0/t" with the plain tooltip. In Age I the derrick is refused ("Reach Age II"), on bare ground it is refused
-  ("An Oil Derrick needs an oil field: open the Ore and wood map layer to find one.").
+  ("An Oil Derrick needs an oil field: open the Resources map layer to find one.").
 - In Age II a derrick on the field pumped 2.25, 3.94, 5.2, 6.86, 7.4, 7.8 tons into the stock over 6 ticks while the field fell
   279 to 258 (3.0 a tick) and the chip read "+0.5/t" with "3.0 tons pumped, 2.5 sold for +0.7 gold". With a finished
   refinery the tooltip adds "Your Refinery is working" and the same tick sold 2.9 tons for +1.7 gold (0.6 a ton). 40 tons
   held sold exactly a quarter (10 tons).
-- Hover inspector: a bare field reads "Oil field (279)", the derrick shows the field line under its own. On the Ore and wood
+- Hover inspector: a bare field reads "Oil field (279)", the derrick shows the field line under its own. On the Resources map
   layer the field draws dark. The 3D derrick (lattice tower on the field tile) and refinery (tanks, columns, stack) both draw.
 - Not played: a real GPU, a long run, a saved-and-reloaded game in the browser, a gas plant burning oil in the browser (the
   `oilGasPlants` tests cover it), a narrow window for the top bar. The default fresh-page showcase city (Age III) has no
@@ -219,8 +219,199 @@ noted `[feat-resource-deposits-oil]`.
 - The oil chip's burn figure uses the last bill's burn, so it can be one tick stale.
 - Not seen in a real GPU or on a screenshot of the 3D looks until the playtest below.
 
-## Open items (later phases, none started)
-- Phase 3, fishing and hunting, needs its own short design before any code. No shortage may cause a brownout or an
-  upkeep the player has to babysit.
+## Phase 3: fishing and hunting (fish shoals, boats that fish, the Hunting Lodge)
+
+Why: after coal and oil the player asked for fishing and hunting, with the same rule as before: they want it to feel
+alive, but no shortage may cause a brownout or a chore. They picked "Option C": fish through the existing Harbor Dock and
+its boats (new fish shoals to find), and a new Hunting Lodge for game. There is no separate Fishing Wharf. Spec:
+`docs/superpowers/specs/2026-12-21-resource-deposits-phase3-fish-game-design.md`. Plan:
+`docs/superpowers/plans/2026-12-21-resource-deposits-phase3-fish-game.md` (the spec and plan still say the herd beat is
+30 ticks; it is 8 and depends on the lodge's country, see Rates and limits). The Hunting Lodge look is in
+`src/render3d/buildings/huntingBuildings.ts`.
+
+### What the player sees
+- **Fish shoals on the map.** New maps have fish shoals on shallow water (elevation 0), in patches. They show **pale teal**
+  on the **Resources map layer** (key 3) and the minimap, apart from timber and berries (green), stone (grey), gold ore
+  (yellow), coal (charcoal) and oil (blue-black). A shoal with less than one worthwhile catch left draws a dimmer teal
+  and the inspector reads "Fish shoal (recovering)"; a full one reads "Fish shoal (60 of 60)". Every capital with shallow
+  water near it has a patch of at least six shoals within boat reach (`guaranteeFishNear`, `src/sim/mapGen.ts`).
+- **The layer is now called "Resources"** (it was "Ore and wood"; the internal id `resources` did not change). Messages
+  that send the player to it say "the Resources map layer".
+- **Boats fish.** A Harbor Dock builds exactly as before. When a shoal lies within `FISH_REACH` (16 tiles) of a finished
+  dock's water along a clear line of water, that dock's boats sail out to the best shoal, pause 1.5 s to fish, and sail home.
+  The catch (Food) is paid when the boat gets home, **on top of** the flat gold trip pay boats always had. A dock with no
+  shoal in reach, and any boat whose shoals are all below one worthwhile catch, behaves exactly as before (the old
+  random-water trip). The dock's inspector row says "Fish shoal N tiles out: your boats fish it." or "No fish shoal in reach:
+  open the Resources map layer to find one."
+- **Shoals refill.** A shoal gains 1 stock every 6 ticks up to 60 and never disappears; catches only ever take what is
+  there. Nothing runs out for good, so there is no chore and no failure state.
+- **Boats spread over docks that have a shoal in reach.** A new player boat launches from the finished Harbor Dock that has
+  a shoal in reach and the fewest of the player's boats within 8 tiles, and a boat within 10 tiles of a finished dock plans
+  from the nearest one (`boatOriginDock`). With no such dock (an old save, a city whose docks have no shoal near them) every
+  new boat launches exactly where it always did, beside the first finished harbour building in map-scan order, for the
+  player and for rivals (`findBuildSiteNearDockWater`, `civAi.ts`; the final whole-branch review found the first version
+  spread boats over docks even without a shoal and changed old saves, now pinned by `fishRivalSafety.test.ts` and `fishing.test.ts`).
+- **A full city still gets its specialists.** When the unit roster is full and a boat or hunter is wanted, the spawner
+  retires **one idle villager**, at most once every 30 ticks (`makeRoomForSpecialist`, `src/sim/foodSources.ts`), so a
+  busy city is not locked out of fishing or hunting. Player only.
+- **The Hunting Lodge.** Decree "Hunting Lodge" (`civ_hunting_lodge`), Direct Plop group, Age I, 14 wood and 4 stone, one
+  tile. It is refused on a coal seam or an oil field with the same messages as the Refinery. A finished lodge keeps a small
+  herd of deer in the wild country around it and sends **one hunter** out from its door (the tribal-archer model); the
+  hunter walks to the nearest deer in range, takes it, and carries the food home. Wild country is grass, forest or fertile
+  land at ground level with no building or road on it, within 10 tiles. The more of it, the more game: one deer per 40
+  such tiles, at most 5. A lodge squeezed into a built-up block has none and earns nothing; the inspector then reads
+  "Little wild country around this lodge: build it near woods or meadow." (any lodge whose country holds fewer than 2
+  deer). Good country reads "Herd: 3 deer in range (up to 5). Good wild country."
+- **Food chip, strip and ledger.** The top-bar Food chip, the next-growth strip and the Chronicle's "Live Yields" Food row
+  all show the building net plus what boats and hunters land (`foodNetWithSources`, `src/ui/fishGameDisplay.ts`). The chip
+  tooltip adds "Fishing +x/t (N docks near shoals)" and "Hunting +x/t (N lodges)" when those are landing food, and its
+  first line then ends ", plus fishing below" (or "hunting", or "fishing and hunting") so Net = Harvest - Eaten plus the
+  lines under it. With no
+  dock near a shoal and no lodge the chip, strip and ledger read exactly as before.
+- **Never in Phase 3:** AI civs never build a Hunting Lodge (every build pick-list was checked), never fish shoals, and a
+  captured lodge never hunts for its new owner. Rivals' economies and a city with no dock near a shoal and no lodge are
+  unchanged.
+
+### Rates and limits
+| Rule | Value |
+|---|---|
+| Shoal stock (full) | `FISH_TILE_FULL` = 60, in `Tile.resourceAmount` of a `'fish'` node |
+| Smallest catch worth the trip | `FISH_MIN_CATCH` = 3 |
+| Boat reach from its dock's water | `FISH_REACH` = 16 tiles, along clear water |
+| Catch per trip (Food, on top of the flat gold pay) | `fishCatchFor` = 5 + 2 x `eraWeight`: 7 / 11 / 13 in Ages I / II / III, capped by the stock |
+| Regrowth | `FISH_REGROW_TICKS` = 6 ticks per 1 stock per shoal tile |
+| Dock a boat plans from / dock spread | `DOCK_ORIGIN_RANGE` = 10 / `DOCK_SPREAD_RANGE` = 8 tiles |
+| Shoal chance | patches on a 5-tile grid, 7% per cell scaled by Resource Richness, 60% of the cell filled |
+| Capital guarantee | 6 shoals within `FISH_CAPITAL_REACH` = 20 of the capital's nearest shore, at least 4 tiles out |
+| Lodge | 14 wood, 4 stone, 120 HP, Age I, territory radius 3 |
+| Wild country around a lodge | `HABITAT_RADIUS` = 10, one deer per `HABITAT_PER_DEER` = 40 tiles, `HERD_MAX` = 5 |
+| Herd growth | a lodge with room for `cap` deer takes `cap` of every 5 of its own beats; a beat is `HERD_REGROW_TICKS` = 8 ticks; new deer appear at least `HERD_MIN_FROM_LODGE` = 5 tiles from the lodge |
+| Deer caps | `WILDLIFE_CEILING` = 120 wildlife, `HERD_UNIT_LIMIT` = 240 units (the ambient cap is 260) |
+| Hunter | `HUNTER_SPEED` = 2.7, looks every 4 s, range `HUNT_RANGE` = 12, gives up a trip after 25 s |
+| Food per deer | `huntFoodFor` = 8 + 3 x `eraWeight`: 11 / 17 / 20 in Ages I / II / III, paid once per deer |
+| Make room | one idle villager, at most every `ROOM_MADE_EVERY_TICKS` = 30 |
+
+Measured (`hunterUnit.test.ts`, a lodge's food over a 400-tick run, as a share of a level-1 farm's 3.4 food a tick): in Age I
+a lodge with room for 1 deer earns 8.1%, for 3 deer 24.3%, for 5 deer 38.8%; good country (5 deer) earns 45.3% in Age II and
+48.0% in Age III. A lodge with room for none earns nothing. The test holds good country between 25% and 75% and poor
+country under 15% in every age. A fishing trip's catch is a few food on top of gold. A fishing rate is not a fixed number
+(it depends on the shoal's distance and the boat count), but its ceiling is the regrowth: boats can only keep taking what
+the sea puts back, which is 1 food a tick for every 6 shoal tiles (a 15-tile patch about 2.5 a tick). A full, close shoal
+gives a short burst far above that (see "Playtest (Phase 3)" below), then the rate settles at the regrowth.
+
+### Determinism and saves
+- `placeFishShoals` and `guaranteeFishNear` use only `hash2D` (now exported from `mapGen.ts`), no `rng()`, and run last
+  in `createWorldMap`, right after `placeOilFields` (they only fill bare shallow water, which no earlier pass touches), so a preset at a seed keeps its terrain, ore, oil and random
+  sequence. The `mapPresets.test.ts` fingerprint masks fish, so its pins did not move. Hunting (`hunting.ts`) also uses
+  only `hash2D`, keyed on tile and tick, never `ctx.rng()`.
+- Append-only packed lists: `fish` is packed resource index 7 (`PACKED_RESOURCES`), `hunting_lodge` is appended after
+  `refinery` in `PACKED_STRUCTURES`; no `ERA_SCHEMA_REVISION` bump. A damaged fish stock (NaN, negative, huge) loads
+  full; a live NaN means "nothing to catch".
+- **No saved civ field.** The five per-civ numbers behind the Food chip (`fishLandedFood`, `fishingRate`, `gameTakenFood`,
+  `huntingRate`, `roomMadeTick`) are transient: `TRANSIENT_FISH_AND_GAME_FIELDS` strips them in `serialize()`,
+  `toSnapshot()` and `restoreFromSnapshot()`, so a loaded game starts them at 0 and save JSON never carries them. Units
+  gained the optional `huntTargetId` and `huntClock`, saved with the unit.
+- Shoal regrowth sorts shoals into 6 buckets by `(y * MAP_SIZE + x) % 6`, so a restored game refills on the same ticks as
+  the original.
+- The Food-chip numbers are updated by `stepFishAndGameTick` in the world tick (`engine.ts`); the economy preview reads
+  `fishingPerTick`, `huntingPerTick` and `huntingLodges` from `EconomyBreakdown` (`civAi.ts`). Only the chosen civ fishes and
+  hunts; the structure census counts lodges for every owner, so every gate checks `civ.id === ctx.chosenCivId`. The sim-side
+  advisor text ("Tight Food", `civAi.ts`) still reads the pure building net on purpose: boats and hunters are a bonus, not
+  something the advisor should count on.
+
+### Rendering
+- The Hunting Lodge is a log cabin with a steep roof, antlers over the door, a drying rack with a hide, a woodpile and a
+  small static chimney and lamp (`drawLodge`, `src/render3d/buildings/huntingBuildings.ts`), vertex colours in the merged
+  batch like every other building, era shifting only the colour, nothing animated, no `Math.random`. `keepColours` stops a
+  lot tint from recolouring the cabin. The hunter uses the tribal-archer model (`UNIT_ARCH_MAP.hunter`,
+  `pedestrians.ts`); a lime dot on the minimap. Shoals are painted by the existing 2D layer painter and the minimap
+  (`FISH_SHOAL_COLORS`).
+
+### Tests
+`fishSave` (21), `fishGeneration` (106), `fishing` (22), `huntingLodge` (29), `huntingLodgeLotPaths` (7),
+`huntingBuildings` (15), `huntingHerd` (31), `hunterUnit` (21), `fishGameHud` (23), `fishRivalSafety` (5: a rival's
+build sites, boats and economy are what they were without shoals; `fishing.test.ts` also pins the player's old dock
+choice against a copy of the old loop). In `HEAVY_TESTS`: `fishGeneration`, `fishing`, `huntingLodge`, `huntingHerd`,
+`hunterUnit`. Count pins in `render3d_e2e_matrix`, `graphicsMeshAndCache`, `toolDeselect`
+and `smartToolbar` went up by one for the new structure, each noted `[feat-resource-deposits-fish-game]`.
+`huntingLodge.test.ts` also scans every non-test `src/sim` file for a path that could let the AI build a lodge, and checks
+16 `civAi.ts` build-choice functions and 5 tables.
+
+### Playtest (Phase 3)
+Looked at in a headless Chromium (software GL, no real GPU) against the dev server, using the Age III showcase
+(`living_pantheon`, seed 3000) through `window.__isoDebug`, with the sim driven by `stepRealtime(0.1)` x 13 and
+`stepWorldTick()` per tick under `freezeTime`. The browser console showed no errors, only software-GL "GPU stall" warnings.
+
+Seen working:
+- **Boats fish.** The showcase has just 10 shoals (all at x = 180, by the rival capitals), 3 player docks and no boats, so
+  I stamped 6 shoal tiles (stock 60) four tiles up the canal from a dock. The spawner added boats; one sailed from the
+  dock's water to a shoal, worked, came back carrying 13 food (the Age III catch) and went idle at the dock. Rival boats
+  stayed at 0 food: rivals do not fish.
+- **Burst, then regrowth.** `fishingRate` jumped to about 9 food a tick while boats burned the stamped shoal down from 60
+  to 8-34 a tile in about 30 ticks (trips of 4 tiles), then fell to about 0.1 as the stock ran low. The sustained rate is
+  the regrowth (1 food a tick per 6 shoal tiles); real shoals sit 4 to 16 tiles out, so trips are slower than this test.
+- **Food chip.** Chip "-24.4/t", tooltip first line "Net -24.4/t (Harvest +145.4/t · Eaten -169.9/t, plus fishing
+  below)" and a second line "Fishing +0.1/t (2 docks near shoals)".
+- **Resources layer and cards.** Shoals draw as pale teal patches on the water; a drained shoal (stock 0) drew fainter. The
+  layer legend reads "Timber (fish = teal)" / "Gold/Stone (coal, oil = dark)" (the low label wraps to two lines in the
+  legend box: cosmetic). Clicking a shoal tile gave "Resources: Fish shoal (60 of 60)"; the Harbor Dock card gave
+  "Fishing: Fish shoal 4 tiles out: your boats fish it."
+- **Minimap.** With the Resources layer on, the canvas had pale-teal pixels at the rival-capital shoals' places
+  (tile x 180 maps to minimap x 138, y 45-48 and 148-151). The stamped canal shoals sit under the city's own markers, so
+  I could not pick them out there.
+- **Hunting Lodge.** Stamped one in woods (153, 111: 110 habitat tiles, room for 2 deer) and one in town (130, 115: 23
+  tiles, room for none). Cards: "Herd: 0 deer in range (up to 2). Good wild country." and "Little wild country around this
+  lodge: build it near woods or meadow." Each lodge got one hunter standing at its door. With the world under 240 units
+  the woods lodge grew a deer; its hunter went out, worked it, and walked home carrying 20 food (8 + 3 x 4 in Age III). The
+  smoothed `huntingRate` averaged about 0.95 food a tick over 200 ticks, which is what the numbers predict (2 deer per 40
+  ticks x 20 food).
+- **Look.** At zoom 5, 2.2 and 0.9 the lodge reads as a log cabin with a steep grey roof, a chimney, antlers over the
+  door, a woodpile, a stump and a drying frame, with the hunter at the door; at far zoom it is a small dark-roofed
+  cabin among the trees. At night it is a dark, still readable silhouette (no lit window).
+
+Not seen, so not claimed: a real GPU; a new game on a coastal map (the capital's guaranteed shoals are covered by
+`fishGeneration` only); loading an older save in the browser (covered by `fishSave` and `fishRivalSafety` only); Age I and
+II catches; the war-capture flow; the hunter at far zoom; whether the minimap and layer repaint the moment a stock
+crosses `FISH_MIN_CATCH` (the drained shoal did draw fainter, but I did not watch the crossing).
+
+Found while playing:
+- In the showcase (337 units, over `HERD_UNIT_LIMIT` = 240) a lodge grows no deer at all, and the unit list refills within
+  about 20 ticks if it is thinned. I held it under 240 by removing units every tick in the test harness to see a herd.
+  This is the documented 240-unit rule, but it means a very busy late-game world may show lodges with no game; the number
+  to move if that is ever a complaint is `HERD_UNIT_LIMIT` (and the shared ambient cap of 260).
+- In the first run the town lodge's hunter vanished between ticks 20 and 40 (the world had 8 food and live war units). I
+  did not isolate the cause: two re-runs (food held at 8, and at 300) kept both hunters for 60 to 120 ticks, and a
+  replacement hunter spawned as soon as the food stock was above 22.
+
+### Known limits (Phase 3)
+- Only the player's boats fish and only the player hunts. Rivals fishing or hunting is not built.
+- The catch is a bonus on top of the flat trip pay and the hunt is small by design (a lodge in the best country earns
+  about 40 to 50% of a level-1 farm). No shortage of fish or game can hurt the city.
+- A hunter that cannot reach its nearest deer (a river between them) does not remember the failed deer and tries it again
+  after the next trip; it gives up each trip after 25 s.
+- The inspector's herd line shows for an unfinished lodge too.
+- The war-capture flow (a rival capturing a lodge flips `ownerCivId`) was read through in the code, not played: the captured
+  lodge's hunter turns into a villager, the lodge keeps no herd, and rivals never spawn hunters or make room for one.
+- `roomMadeTick` (the 30-tick rate limit of make-room) is not saved, so within 30 ticks of a make-room a reloaded game may
+  retire a second idle villager sooner than the running game would, and the forced spawn skips one `ctx.rng()` draw, so the
+  two games' random sequences part from then on. Bounded, player only, and accepted on purpose; save it as an optional civ
+  field if exact reloads are ever needed.
+- A full roster compares the player's total boats with the number of docks near shoals (not boats per shoal dock), so a
+  boat parked at a no-shoal dock can keep a shoal dock from getting a fishing boat until a slot frees.
+- Herd deer count against the 260-unit ambient cap that ferries, taxis, cargo ships and freight trucks also respect (lodges
+  stop adding deer at 240 units, but a full herd stays, up to 5 slots a lodge in a world near the cap).
+- A rival's Arcade Pier or Marina Berth can now be built over a shoal (the AI no longer avoids fish; the engine's own rule never did)
+  and then erases the shoal tiles under it (`placeAiStructure` clears any node except coal and oil). The AI picks the same sites it
+  picked before this feature, so on a map with few shoals the player can lose a few.
+- The shoal registry rescans the map every 240 ticks (about 0.3 ms, a burst, not per frame); an undone fill waits up to 240
+  ticks before it regrows. A guaranteed capital patch checks the same body of water and distance, not the boats' straight
+  water line, so a patch behind a headland can be in range yet unreachable (the dock inspector then says so).
+- Whether the minimap and layer repaint the instant a shoal's stock crosses `FISH_MIN_CATCH` (the dim shade) is not
+  verified; it only affects when the dimmer teal appears.
+
+## Open items (none started)
+- A Fishing Wharf (a building that fishes on its own) was left out on purpose: fishing goes through the Harbor Dock and its
+  boats. Add one only if the player asks.
+- Rivals fishing or hunting, seasons for game or fish, and a hunter that remembers a deer it could not reach.
 - A coal-specific 3D model for the Coal Mine (colliery).
 - Coal and oil are not in the supply-chain or business-ecosystem commodity layers, and no structure has a coal or oil cost.

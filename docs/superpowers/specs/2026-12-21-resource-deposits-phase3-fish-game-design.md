@@ -136,7 +136,7 @@ fish and game.
   returns to the dock's water, so it stays anchored while the shoal recovers.
 - **A dock not in reach of any shoal behaves identically to today**, in sailing, returning and paying. A boat with no finished dock
   within 10 tiles also behaves as today.
-- The player's spawner puts each new boat at the finished dock with the fewest boats within 8 tiles (ties go to scan order)
+- The player's spawner puts each new boat at the finished dock with the fewest boats within 8 tiles (ties go to scan order) (amended in the final review: only docks with a shoal in reach take part; with none, the boat launches where it always did, beside the first finished harbour building in map-scan order, so old saves and cities with no shoal near a dock are unchanged)
   instead of always the first dock. This applies to the chosen civ only, so rivals spawn exactly as today.
 - On arrival at a shoal tile the boat pauses about 1.5 s (using the existing bobbing animation), takes
   `catch = min(stock, FISH_CATCH)` from the tile, and sails home as today.
@@ -187,7 +187,7 @@ never below today's flat pay.
 - **Habitat score:** count the tiles within `HABITAT_RADIUS = 10` of the lodge that are grass, forest or fertile land at
   elevation 1 with no structure and no road. **Herd cap = clamp(floor(habitat / 40), 0, 5).** A lodge in woods holds 5; a lodge
   in a built-up block holds 0 or 1. This is what makes placement a decision.
-- Every `HERD_REGROW_TICKS` (30) ticks a lodge under its cap adds one `wildlife` deer on a habitat tile in range, at least 5 tiles from
+- Every `HERD_REGROW_TICKS` (8, amended while building: 30 ticks measured at about a tenth of a farm; and a lodge with room for `cap` deer takes `cap` of every 5 of its own 8-tick beats, so a lodge with room for one deer earns about 8% of a farm and good country about 40%, see `docs/features/resource-deposits.md`) ticks a lodge under its cap adds one `wildlife` deer on a habitat tile in range, at least 5 tiles from
   the lodge, if the world's total wildlife is below `WILDLIFE_CEILING` (120; ambient wildlife is about 79). Deer already in range
   count toward the cap, so a lodge never piles on deer.
 - Deer are the existing `wildlife` units, drawn as today. Nothing new is drawn for the herd.
@@ -251,7 +251,7 @@ says so. This keeps the Lodge a supplement, never a replacement for farms.
 - **UI:** tooltip lines, inspector lines, the layer rename, plain messages.
 - **Dock origin:** a boat beside a dock in reach of a shoal fishes it and returns to that dock's water (not the capital's); with two
   docks, a boat at the second dock fishes the second dock's shoal; a dock whose shoals are all below the minimum catch makes the
-  flat trip and stays anchored; a spawner puts the next boat at the dock with the fewest boats near it.
+  flat trip and stays anchored; a spawner puts the next boat at the dock with the fewest boats near it (amended in the final review: only docks with a shoal in reach take part; with none, the boat launches where it always did, beside the first finished harbour building in map-scan order, so old saves and cities with no shoal near a dock are unchanged).
 - **Making room:** a civ at its roster cap, all villagers, gets its hunter and its fishing boat by retiring one idle villager and
   never exceeds the cap; a dock not in reach of any shoal and a rival never trigger it.
 - **Clearing sites:** water-to-land conversions, including the `settle` brush, clear a shoal; a stray node on land is inert and is
@@ -287,7 +287,7 @@ tile under a structure is treated.
 9. **A fishing trip starts from, and returns to, the nearest finished dock** (a boat has no dock of its own today), decided
    statelessly so old boats work. Docks with no shoal in reach behave exactly as today. This follows from choosing "fish with
    the existing Harbor Dock": without it a second dock changes nothing.
-10. **The player's next boat spawns at the dock with the fewest boats near it**, for the chosen civ only.
+10. **The player's next boat spawns at the dock with the fewest boats near it**, for the chosen civ only. (amended in the final review: only docks with a shoal in reach take part; with none, the boat launches where it always did, beside the first finished harbour building in map-scan order, so old saves and cities with no shoal near a dock are unchanged)
 11. **Making room:** a lodge without a hunter, or a dock in reach of a shoal without a boat, retires one idle villager (at most one
     per 30 ticks, player only) so a mature, full city still gets them. The cost: a villager. The alternative, "wait until a place
     frees up", would mean the Lodge and new docks silently never work in a mature city.
