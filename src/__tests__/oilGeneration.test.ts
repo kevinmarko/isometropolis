@@ -157,6 +157,8 @@ describe('oil fields: new maps', () => {
         const { oilFields, coalSeams } = computeMapStats(m.tiles);
         expect(oilFields, `${preset} ${seed}`).toBeGreaterThan(0);
         if (coalSeams >= 20) expect(oilFields, `${preset} ${seed}: oil ${oilFields} vs coal ${coalSeams}`).toBeLessThanOrEqual(Math.ceil(coalSeams * 0.6));
+        // Archipelago sits at the edge of this branch by the coordinator's ruling: coal 3 there (the guaranteed seams), oil
+        // 10-15 because it has far more bare lowland than hills.
         else expect(oilFields, `${preset} ${seed}: oil ${oilFields} vs coal ${coalSeams}`).toBeLessThanOrEqual(Math.max(coalSeams, m.spawns.length) + 12);
       }
     });
@@ -175,3 +177,74 @@ describe('oil fields: new maps', () => {
     expect(fields.length).toBeLessThanOrEqual(bare.spawns.length);
   });
 });
+
+describe('oil fields: placeOilFields on a hand-made map', () => {
+  const template = map('living_pantheon').tiles[0][0];
+  // The landmass labelling the guarantee uses indexes a full MAP_SIZE grid, so the fixtures are full size.
+  const SIZE = MAP_SIZE;
+  const C = SIZE / 2;
+  function plain(ground: Partial<Tile> = { elevation: 1, terrain: 'grass' }): Tile[][] {
+    const rows: Tile[][] = [];
+    for (let y = 0; y < SIZE; y++) {
+      const row: Tile[] = [];
+      for (let x = 0; x < SIZE; x++) row.push({ ...template, x, y, resourceNode: 'none', resourceAmount: 0, structure: 'none', ...ground });
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  it('never overwrites another deposit, and puts oil only on empty tiles', () => {
+    // Every other lowland tile holds a marker deposit. At the richest setting the chance is 0.001 per empty tile, so a
+    // few seeds put dozens of fields on the empty half; none may land on a marker, which stays exactly as it was.
+    let oil = 0;
+    for (let seed = 1; seed <= 3; seed++) {
+      const tiles = plain();
+      for (const row of tiles) for (const t of row) if ((t.x + t.y) % 2 === 0) Object.assign(t, { resourceNode: 'coal', resourceAmount: 77 });
+      placeOilFields(tiles, seed, 0.5, []);
+      for (const row of tiles) {
+        for (const t of row) {
+          if ((t.x + t.y) % 2 === 0) {
+            expect(t.resourceNode, `${t.x},${t.y} seed ${seed}`).toBe('coal');
+            expect(t.resourceAmount).toBe(77);
+          } else if (t.resourceNode === 'oil') oil++;
+          else expect(t.resourceNode).toBe('none');
+        }
+      }
+    }
+    expect(oil).toBeGreaterThan(30);
+  });
+
+  it('a map full of other deposits gains no oil at all', () => {
+    for (let seed = 1; seed <= 3; seed++) {
+      const tiles = plain();
+      for (const row of tiles) for (const t of row) Object.assign(t, { resourceNode: 'stone', resourceAmount: 120 });
+      placeOilFields(tiles, seed, 0.5, [{ x: C, y: C }]);
+      expect(oilTiles(tiles)).toHaveLength(0);
+    }
+  });
+
+  it('falls back to bare elevation-2 grass when a capital has no lowland, and changes no terrain', () => {
+    const tiles = plain({ elevation: 2, terrain: 'grass' });
+    placeOilFields(tiles, SEED, -0.5, [{ x: C, y: C }]); // chance 0: only the guarantee places oil
+    const fields = oilTiles(tiles);
+    expect(fields).toHaveLength(1);
+    const d = Math.hypot(fields[0].x - C, fields[0].y - C);
+    expect(d).toBeGreaterThanOrEqual(7);
+    expect(d).toBeLessThan(7.5);
+    expect(tiles[fields[0].y][fields[0].x].elevation).toBe(2);
+    expect(tiles[fields[0].y][fields[0].x].terrain).toBe('grass');
+    expect(fields[0].amount).toBeGreaterThanOrEqual(150);
+    expect(fields[0].amount).toBeLessThanOrEqual(300);
+  });
+
+  it('prefers bare lowland to nearer elevation-2 grass, and gives up on a map of water', () => {
+    const tiles = plain({ elevation: 2, terrain: 'grass' });
+    tiles[C][C + 13].elevation = 1; // 13 tiles away, farther than the 7-tile ring of elevation-2 grass
+    placeOilFields(tiles, SEED, -0.5, [{ x: C, y: C }]);
+    expect(oilTiles(tiles).map((o) => [o.x, o.y])).toEqual([[C + 13, C]]);
+    const sea = plain({ elevation: 0, terrain: 'water' });
+    placeOilFields(sea, SEED, -0.5, [{ x: C, y: C }]);
+    expect(oilTiles(sea)).toHaveLength(0);
+  });
+});
+
