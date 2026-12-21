@@ -82,6 +82,16 @@ import {
   EMERGENCY_MODE_ORDER,
   evaluateHazardResilience,
 } from '../sim/disasters.ts';
+import { DISASTER_DEFS } from '../sim/telegraphedDisasters.ts';
+import {
+  MEGAPROJECT_CONTRIB_GOLD_COST,
+  MEGAPROJECT_CONTRIB_LORE_COST,
+  MEGAPROJECT_CONTRIB_STONE_COST,
+  MEGAPROJECT_CONTRIB_WOOD_COST,
+  MEGAPROJECT_JOINT_TRUST_REQ,
+  REGIONAL_MEGAPROJECT_DEFS,
+  REGIONAL_MEGAPROJECT_ORDER,
+} from '../sim/regionalMegaprojects.ts';
 import {
   COLONY_CHARTER_DEFS,
   COLONY_CHARTER_ORDER,
@@ -220,6 +230,8 @@ import {
   Tile,
   TransitMode,
   WarRelicId,
+  DisasterResponseChoice,
+  RegionalMegaprojectKind,
 } from '../types.ts';
 import { closeTopLayer } from './a11yFallbacks.ts';
 import { UtilityReportView } from './utilityReport.ts';
@@ -1180,6 +1192,15 @@ export class ModalsController {
         return;
       }
 
+      const disChoiceBtn = target.closest<HTMLButtonElement>('button[data-disaster-choice]');
+      if (disChoiceBtn?.dataset.disasterChoice) {
+        const choice = disChoiceBtn.dataset.disasterChoice as DisasterResponseChoice;
+        const res = this.deps.getState().chooseDisasterResponse(choice);
+        this.renderCityHall();
+        this.deps.onStateMutated(res.message, res.ok ? 'thunder' : 'click');
+        return;
+      }
+
       const gridBtn = target.closest<HTMLButtonElement>('button[data-grid-priority]');
       if (gridBtn?.dataset.gridPriority) {
         const mode = gridBtn.dataset.gridPriority as GridPriorityMode;
@@ -1570,9 +1591,12 @@ export class ModalsController {
     this.dilemmaDialog.showModal();
   }
 
-  public openPantheon(): void {
+  public openPantheon(focusSectionId?: string): void {
     this.renderPantheon();
     if (!this.pantheonDialog.open) this.pantheonDialog.showModal();
+    if (focusSectionId) {
+      document.getElementById(focusSectionId)?.scrollIntoView({ block: 'start' });
+    }
   }
 
   /** Close City Hall and arm the District+ brush so the player can paint the active district on the map. */
@@ -2116,6 +2140,19 @@ export class ModalsController {
         const cohortBoxHtml = distCohort
           ? `<div class="insp-k" style="margin-top:3px;">Cohorts: <strong>Avg ${distCohort.avgCohortAgeYears}y</strong> · ${distCohort.seniorSharePct}% Seniors (Care ×${distCohort.seniorCareDemandFactor.toFixed(2)} · School ×${distCohort.schoolDemandFactor.toFixed(2)}) · 🏥${distCohort.hospitalAccessPct}% 🌳${distCohort.parkAccessPct}% 🚌${distCohort.transitAccessPct}%</div>`
           : '';
+        const traitPillsHtml =
+          (distNeigh?.emergentTraits?.length ?? 0) > 0
+            ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;">
+                ${distNeigh!.emergentTraits!
+                  .map(
+                    (tr) =>
+                      `<span class="growth-chip" data-tone="good" title="${esc(tr.proSummary)} | Trade-off: ${esc(tr.conSummary)}" style="padding:2px 7px;font-size:11px;">${esc(tr.icon)} <strong>${esc(tr.label)}</strong> (${tr.strength}) — <span style="opacity:0.88">${esc(tr.proSummary)} · <em>${esc(tr.conSummary)}</em></span></span>`
+                  )
+                  .join('')}
+              </div>`
+            : `<div class="insp-k" style="margin-top:4px;">Emergent Traits: None yet (grow historic clusters, tech campuses, port quays, or waterfront resorts).</div>`;
+        const housingPressure = distNeigh?.housingPressurePct ?? 0;
+        const commuterDemand = distNeigh?.commuterDemandMult ?? 1;
         neighBox.innerHTML = `
           <div class="regional-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2125,6 +2162,11 @@ export class ModalsController {
             <div class="insp-k" style="margin-top:4px;">
               Heritage: <strong>${distNeigh?.heritageScore ?? 0}/100</strong> (${distNeigh?.historicLotCount ?? 0} historic · ×${(distNeigh?.tourismHeritageMult ?? 1).toFixed(2)} tourism) · Affordability: <strong>${distNeigh?.affordabilityPct ?? 75}%</strong> (×${(distNeigh?.laborStaffingMult ?? 1).toFixed(2)} labor) · Blight: <strong>${distNeigh?.blightPct ?? 0}%</strong>
             </div>
+            <div class="insp-k" style="margin-top:3px;">
+              Housing Pressure: <strong style="color:${housingPressure >= 65 ? '#f87171' : housingPressure >= 40 ? '#fbbf24' : '#4ade80'}">${housingPressure}%</strong> · Commuter Demand: <strong>×${commuterDemand.toFixed(2)}</strong>
+              ${housingPressure >= 60 ? ' · Tip: enable Inclusionary Zoning, add Multi-Family Housing, or improve Transit.' : ''}
+            </div>
+            ${traitPillsHtml}
             ${cohortBoxHtml}
             <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;">
               <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
@@ -2703,7 +2745,43 @@ export class ModalsController {
             Active Dispatch: <strong>${esc(emDef.label)}</strong> (${haz.mobilizationUpkeepGold > 0 ? `-${haz.mobilizationUpkeepGold}🪙/t` : '0🪙/t'}) — ${esc(emDef.summary)}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${emBtns}</div>
-        </div>`;
+        </div>
+        ${(() => {
+          const dis = state.activeDisaster;
+          if (!dis || dis.targetCivId !== chosen.id) {
+            return `<div class="insp-k" style="margin-top:6px;">🌦️ Weather &amp; Hazard Forecast: Clear — major storms and extremes telegraph 3 ticks ahead with response options.</div>`;
+          }
+          const dDef = DISASTER_DEFS[dis.kind];
+          const stageLabel =
+            dis.stage === 'warning'
+              ? `⚠️ Early Warning (${dis.ticksRemainingInStage}t until impact)`
+              : dis.stage === 'impact'
+                ? `🚨 Active Impact (${dis.ticksRemainingInStage}t left)`
+                : `🛠️ Recovery (${dis.ticksRemainingInStage}t left)`;
+          const priorCost = dis.responseCostGold ?? 0;
+          const choiceBtns = dDef.choices
+            .map((ch) => {
+              const selected = dis.chosenResponse === ch.id;
+              const netCost = Math.max(0, ch.costGold - priorCost);
+              const disabled = dis.stage !== 'warning' || (netCost > chosen.gold && !state.infiniteMana && !selected);
+              return `<button type="button" class="${selected ? 'primary-btn' : 'mini-btn'}" data-disaster-choice="${ch.id}" ${disabled ? 'disabled' : ''} title="${esc(ch.proSummary)} | ${esc(ch.conSummary)}">${esc(ch.label)}${ch.costGold > 0 ? ` (${ch.costGold}🪙)` : ' (Free)'}</button>`;
+            })
+            .join('');
+          const chosenOpt = dDef.choices.find((c) => c.id === dis.chosenResponse);
+          return `<div class="regional-card" style="margin-top:8px;border-color:${dis.stage === 'impact' ? '#f87171' : '#fbbf24'};">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>${dDef.icon} ${esc(dDef.title)} · ${esc(stageLabel)}</strong>
+              <span class="insp-k">Center: (${dis.center.x}, ${dis.center.y})</span>
+            </div>
+            <div class="insp-k" style="margin-top:4px;">${esc(dis.summary ?? dDef.warningHeadline)}</div>
+            ${
+              chosenOpt
+                ? `<div class="insp-k" style="margin-top:4px;">Active Plan: <strong>${esc(chosenOpt.label)}</strong> · ✅ ${esc(chosenOpt.proSummary)} · ⚠️ ${esc(chosenOpt.conSummary)}</div>`
+                : `<div class="insp-k" style="margin-top:4px;">Select a pre-impact response before landfall (${dis.ticksRemainingInStage}t):</div>`
+            }
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${choiceBtns}</div>
+          </div>`;
+        })()}`;
       })()}
     `;
   }
@@ -3266,6 +3344,8 @@ export class ModalsController {
               ${standing.embargoActive ? ' · <strong style="color:#f87171">🚫 Tariff Embargo (-45% trade)</strong>' : ''}
               ${standing.sisterCityCompact ? ' · <strong style="color:#4ade80">📜 Sister-City Compact (+25% trade &amp; commuters)</strong>' : ''}
               ${standing.borderSmogSpillover > 0 ? ` · 💨 Smog Spillover: ${standing.borderSmogSpillover}` : ''}
+              ${(standing.resourceFriction ?? 0) > 0 ? ` · <span style="color:#fbbf24">⛏️ Contested Resources: -${standing.resourceFriction}</span>` : ''}
+              ${standing.resourceLeverage ? ` · <span style="color:#38bdf8">🔗 ${esc(standing.resourceLeverage)}</span>` : ''}
             </div>`
           : '';
         const compBadge = civComp
@@ -3534,8 +3614,154 @@ export class ModalsController {
       </section>
     `;
 
+    const activeMp = state.activeRegionalMegaproject;
+    const completedMps = state.completedRegionalMegaprojects ?? [];
+    const livingRivals = state.civs.filter((c) => c.isAlive && c.id !== chosen.id);
+    const megaprojectSectionHtml = `
+      <section class="modal-section" id="pantheon-megaprojects-section">
+        <div class="advisor-top">
+          <strong>🌍 Regional Megaprojects &amp; International Initiatives</strong>
+          <span class="insp-v">Completed: ${completedMps.length}</span>
+        </div>
+        ${
+          activeMp
+            ? (() => {
+                const mpDef = REGIONAL_MEGAPROJECT_DEFS[activeMp.kind];
+                const myProg = activeMp.progressByCiv[chosen.id] ?? 0;
+                const totalProg =
+                  activeMp.mode === 'cooperative'
+                    ? Object.values(activeMp.progressByCiv).reduce((s, v) => s + v, 0)
+                    : myProg;
+                const pactSet = new Set(activeMp.jointPactCivIds ?? []);
+                const pactNames = activeMp.jointPactCivIds
+                  .map((id) => state.getCiv(id)?.name)
+                  .filter(Boolean)
+                  .join(', ');
+                const milestonesHtml = mpDef.milestones
+                  ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                      ${mpDef.milestones
+                        .map((m) => {
+                          const claimantId = activeMp.milestonesClaimedBy[m.key];
+                          const claimant = claimantId !== undefined ? state.getCiv(claimantId)?.name : null;
+                          return `<span class="growth-chip" data-tone="${claimant ? 'good' : 'neutral'}" style="padding:2px 7px;font-size:11px;">${claimant ? '✅' : '🎯'} ${esc(m.label)} (${m.threshold}): ${claimant ? esc(claimant) : 'Unclaimed'}</span>`;
+                        })
+                        .join('')}
+                    </div>`
+                  : '';
+                const pactBtnsHtml =
+                  activeMp.mode === 'contested' && livingRivals.length > 0
+                    ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center;">
+                        <span class="insp-k">Joint Pact (${MEGAPROJECT_JOINT_TRUST_REQ}+♥ or Alliance):</span>
+                        ${livingRivals
+                          .map((r) => {
+                            const hasPact = pactSet.has(r.id);
+                            const st = getStandingWith(chosen, r.id);
+                            const rel = chosen.relations[r.id] ?? 'neutral';
+                            const okTrust =
+                              rel !== 'war' &&
+                              ((st?.trust ?? 50) >= MEGAPROJECT_JOINT_TRUST_REQ ||
+                                rel === 'alliance' ||
+                                state.infiniteMana);
+                            return `<button type="button" class="${hasPact ? 'primary-btn' : 'mini-btn'}" data-mp-pact="${r.id}" ${!hasPact && !okTrust ? 'disabled' : ''}>🤝 ${esc(r.name)}${hasPact ? ' (Joined)' : rel === 'war' ? ' (War)' : ''}</button>`;
+                          })
+                          .join('')}
+                      </div>`
+                    : '';
+                const progressBarsHtml = state.civs
+                  .filter((c) => c.isAlive)
+                  .map((c) => {
+                    const raw = Math.round(activeMp.progressByCiv[c.id] ?? 0);
+                    const pct = Math.min(100, Math.round((raw / Math.max(1, activeMp.targetProgress)) * 100));
+                    return `<div class="mp-bar-row">
+                      <span style="min-width:96px;color:${c.color};font-weight:700;">${esc(c.name)}${pactSet.has(c.id) ? ' 🤝' : ''}</span>
+                      <div class="mp-bar-track"><div class="mp-bar-fill" style="width:${pct}%;background:${c.color};"></div></div>
+                      <strong>${raw}/${activeMp.targetProgress}</strong>
+                    </div>`;
+                  })
+                  .join('');
+                const canFundGold = state.infiniteMana || chosen.gold >= MEGAPROJECT_CONTRIB_GOLD_COST;
+                const canFundMat =
+                  state.infiniteMana ||
+                  (chosen.wood >= MEGAPROJECT_CONTRIB_WOOD_COST && chosen.stone >= MEGAPROJECT_CONTRIB_STONE_COST);
+                const canFundLore = state.infiniteMana || chosen.knowledge >= MEGAPROJECT_CONTRIB_LORE_COST;
+                return `<div class="regional-card" style="margin-top:6px;border-color:#38bdf8;">
+                  <div class="advisor-top">
+                    <strong>${mpDef.icon} ${esc(activeMp.title)} · ${activeMp.mode === 'cooperative' ? 'Cooperative Build' : 'International Race'}</strong>
+                    <span class="insp-v">${activeMp.remainingTicks}t remaining · Target ${activeMp.targetProgress}</span>
+                  </div>
+                  <div class="insp-k">${esc(activeMp.summary)}${pactNames ? ` · Joint Pact: <strong>${esc(pactNames)}</strong>` : ''}</div>
+                  ${progressBarsHtml}
+                  ${activeMp.mode === 'cooperative' ? `<div class="insp-k" style="margin-top:4px;">Joint Combined Total: <strong>${Math.min(activeMp.targetProgress, Math.round(totalProg))}/${activeMp.targetProgress}</strong></div>` : ''}
+                  ${milestonesHtml}
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                    <button type="button" class="primary-btn" data-mp-contrib="gold" ${canFundGold ? '' : 'disabled'}>🪙 Fund Engineering (${MEGAPROJECT_CONTRIB_GOLD_COST}🪙 · +18 prog)</button>
+                    <button type="button" class="secondary-btn" data-mp-contrib="materials" ${canFundMat ? '' : 'disabled'}>🧱 Ship Materials (${MEGAPROJECT_CONTRIB_WOOD_COST}🪵/${MEGAPROJECT_CONTRIB_STONE_COST}🪨 · +22 prog)</button>
+                    <button type="button" class="secondary-btn" data-mp-contrib="lore" ${canFundLore ? '' : 'disabled'}>🔬 Commit Research (${MEGAPROJECT_CONTRIB_LORE_COST}📚 · +20 prog)</button>
+                  </div>
+                  ${pactBtnsHtml}
+                </div>`;
+              })()
+            : `<div class="regional-grid" style="margin-top:6px;">
+                ${REGIONAL_MEGAPROJECT_ORDER.map((kind) => {
+                  const def = REGIONAL_MEGAPROJECT_DEFS[kind];
+                  const eraOk = chosen.era >= def.minEra || state.infiniteMana;
+                  const canLaunch = eraOk && livingRivals.length > 0;
+                  const rewardHint =
+                    kind === 'worlds_fair_expo'
+                      ? 'Reward: +140🪙, +55📚, +25⚡, +8t Street Festival & +16% Expo Charter'
+                      : kind === 'cross_border_hsr'
+                        ? 'Reward: +85🪙, +30📚, +10♥ Trust, +12% Transit Charter & lasting Corridor Trade boost'
+                        : 'Milestones: Orbital (+45🪙/+25📚) · Lunar (+70🪙/+40📚) · Station (+130🪙/+65📚)';
+                  return `<div class="regional-card">
+                    <strong>${def.icon} ${esc(def.title)}</strong>
+                    <div class="insp-k">${esc(def.summary)}</div>
+                    <div class="insp-k" style="margin-top:3px;color:#93c5fd;">${esc(rewardHint)}</div>
+                    <div class="insp-k" style="margin-top:4px;">Mode: <strong>${def.mode === 'cooperative' ? 'Cooperative' : 'Contested'}</strong> · Min Era: Age ${def.minEra} · ${def.totalTicks}t${livingRivals.length === 0 ? ' · Requires ≥1 living rival' : ''}</div>
+                    <button type="button" class="primary-btn" style="margin-top:6px;" data-mp-launch="${kind}" ${canLaunch ? '' : 'disabled'}>Launch Initiative</button>
+                  </div>`;
+                }).join('')}
+              </div>`
+        }
+        ${
+          completedMps.length > 0
+            ? `<div class="insp-k" style="margin-top:6px;">Archive: ${completedMps
+                .slice(-3)
+                .map((c) => `${REGIONAL_MEGAPROJECT_DEFS[c.kind].icon} ${esc(c.title)} (${c.succeeded ? (c.winnerCivId ? esc(state.getCiv(c.winnerCivId)?.name ?? 'Complete') : 'Completed') : 'Expired'}, Yr ${c.completedYear})`)
+                .join(' · ')}</div>`
+            : ''
+        }
+      </section>
+    `;
+
     this.pantheonBody.innerHTML =
-      patronSection + victorySection + competitionBannerHtml + regionalSection + relicSection + civSections;
+      patronSection + victorySection + megaprojectSectionHtml + competitionBannerHtml + regionalSection + relicSection + civSections;
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-mp-launch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.mpLaunch as RegionalMegaprojectKind;
+        const res = state.launchRegionalMegaproject(kind);
+        this.deps.onStateMutated(res.message, res.ok ? 'era' : 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-mp-contrib]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = (btn.dataset.mpContrib as 'gold' | 'materials' | 'lore') || 'gold';
+        const res = state.contributeToRegionalMegaproject(mode);
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-mp-pact]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = Number(btn.dataset.mpPact);
+        const res = state.toggleJointMegaprojectPact(pid);
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
 
     this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-boost-bid]').forEach((btn) => {
       btn.addEventListener('click', () => {

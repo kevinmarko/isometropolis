@@ -611,25 +611,23 @@ describe('player boats fish from their dock', () => {
     expect(stockOf(w, SHOAL_A)).toBe(8 * FISH_TILE_FULL);
   });
 
-  it('a rival\'s boat and a captured dock\'s boat never take from a shoal', () => {
+  it('living rival boats fish nearby shoals too while dead civs do not', () => {
     const rival = w.civs.find((c) => c.id !== civ.id)!;
-    expect(civFishesShoals(w, rival)).toBe(false);
-    // A rival boat beside the rival's own dock, shoal in reach.
+    expect(civFishesShoals(w, rival)).toBe(true);
+    // A rival boat beside the rival's own dock, shoal in reach, draws down the shoal.
     carveHarbor(w, { dockA: rival.id });
     placeShoal(w, SHOAL_A, FISH_TILE_FULL);
     const rb = spawnBoat(w, rival.id, WATER_A, DOCK_A);
-    expect(boatOriginDock(w, rival, rb)).toBeNull();
+    expect(boatOriginDock(w, rival, rb)).not.toBeNull();
     const rivalPays = runAndRecordPays(w, rival, 300);
     expect(rivalPays.length).toBeGreaterThan(0);
-    for (const p of rivalPays) expect(p.food).toBe(flatFood(rival.era));
-    expect(stockOf(w, SHOAL_A)).toBe(8 * FISH_TILE_FULL);
-    // A player boat beside a dock a rival has captured.
-    carveHarbor(w, { dockA: rival.id });
-    placeShoal(w, SHOAL_A, FISH_TILE_FULL);
-    const pb = spawnBoat(w, civ.id, WATER_A, DOCK_A);
-    expect(boatOriginDock(w, civ, pb)).toBeNull();
-    runAndRecordPays(w, civ, 300);
-    expect(stockOf(w, SHOAL_A)).toBe(8 * FISH_TILE_FULL);
+    expect(rivalPays.some((p) => p.food > flatFood(rival.era))).toBe(true);
+    expect(stockOf(w, SHOAL_A)).toBeLessThan(8 * FISH_TILE_FULL);
+
+    // A dead civ no longer fishes shoals.
+    rival.isAlive = false;
+    expect(civFishesShoals(w, rival)).toBe(false);
+    rival.isAlive = true;
   });
 
   it('four boats on one 4-tile patch pull it down and the bonus shrinks toward 0 while the flat pay stays', () => {
@@ -894,7 +892,7 @@ describe('making room for a fishing boat', () => {
     expect(civ.roomMadeTick).toBeUndefined();
     expect(rosterOf(civ).some((u) => u.role === 'boat')).toBe(false);
 
-    // A rival never makes room.
+    // A living rival with a shoal-adjacent dock can also make room when needed.
     expect(makeRoomForSpecialist(w, rival)).toBe(false);
     expect(rival.roomMadeTick).toBeUndefined();
 

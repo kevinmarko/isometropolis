@@ -1,4 +1,3 @@
-import { getDistrictForTile } from '../sim/districts.ts';
 import {
   CameraState,
   Coord,
@@ -11,6 +10,8 @@ import {
 } from '../types.ts';
 import { getCameraRotation, rotateGridCoord } from './isoMath.ts';
 import { towardCameraDir, worldToViewGrid } from '../render3d/isoCamera.ts';
+import { buildProceduralCitizenLifeStory, buildUnitLifeStory } from '../sim/citizenLifeStory.ts';
+import type { CitizenLifeStory } from '../types.ts';
 
 /** cot(30 deg): horizontal run of the iso view ray per unit of height. */
 const VIEW_RAY_RUN = Math.sqrt(3);
@@ -24,8 +25,6 @@ export function groundPointUnder(x: number, y: number, z: number, rot: number): 
   const k = (Math.max(0, y) * VIEW_RAY_RUN) / Math.SQRT2;
   return [x - dx * k, z - dz * k];
 }
-import { prettyKind, isPedestrianKind } from '../render3d/dynamicPicker.ts';
-
 export function esc(s: string): string {
   return String(s)
     .replace(/&/g, '&amp;')
@@ -54,6 +53,10 @@ export interface ProceduralFollowTarget {
   /** Seconds since the instance was last found. */
   lostSec: number;
   ageSec: number;
+  /** Fixed seed & origin captured when follow begins so citizen identity never shifts mid-drive. */
+  storySeed: number;
+  originX: number;
+  originZ: number;
 }
 export type ProceduralTracker = (kind: string, x: number, z: number) => { x: number; y: number; z: number } | null;
 
@@ -74,6 +77,9 @@ const PRIORITY_ROLES: ReadonlyArray<UnitAgent['role']> = [
   'cargo_ship',
   'airship',
   'trader',
+  'hunter',
+  'boat',
+  'villager',
 ];
 
 export class FollowCamController {
@@ -99,7 +105,30 @@ export class FollowCamController {
   /** Lock onto a picked 3D car/pedestrian. */
   public followProcedural(hit: { kind: string; x: number; y: number; z: number }): void {
     this.target = null;
-    this.procedural = { kind: hit.kind, x: hit.x, y: hit.y, z: hit.z, speed: 0, vx: 0, vz: 0, prevDt: 0, lostSec: 0, ageSec: 0 };
+    const ox = Math.floor(hit.x);
+    const oz = Math.floor(hit.z);
+    const storySeed = ox * 257 + oz * 17 + hit.kind.length * 41;
+    this.procedural = {
+      kind: hit.kind,
+      x: hit.x,
+      y: hit.y,
+      z: hit.z,
+      speed: 0,
+      vx: 0,
+      vz: 0,
+      prevDt: 0,
+      lostSec: 0,
+      ageSec: 0,
+      storySeed,
+      originX: hit.x,
+      originZ: hit.z,
+    };
+  }
+
+  /** Lock onto a specific sim unit (e.g., hunter, fishing boat, freight truck, bus). */
+  public followUnit(unitId: number): void {
+    this.procedural = null;
+    this.target = { kind: 'unit', unitId };
   }
 
   private stepProcedural(dt: number): boolean {
@@ -256,48 +285,75 @@ export class FollowCamController {
     return true;
   }
 
+  private renderLifeStoryHtml(story: CitizenLifeStory, extraHtml = ''): string {
+    const toneColor =
+      story.topFeedbackKind === 'complaint'
+        ? '#f87171'
+        : story.topFeedbackKind === 'praise'
+          ? '#34d399'
+          : '#93c5fd';
+    const homeSuffix =
+      story.homeCoord && !story.homeLabel.includes(`(${story.homeCoord.x},`) ? ` (${story.homeCoord.x}, ${story.homeCoord.y})` : '';
+    const workSuffix =
+      story.workCoord && !story.workLabel.includes(`(${story.workCoord.x},`) ? ` (${story.workCoord.x}, ${story.workCoord.y})` : '';
+    const homeBtn = story.homeCoord
+      ? `<button type="button" class="mini-btn" data-story-jump="${story.homeCoord.x},${story.homeCoord.y}" title="Jump to Home">🏠 ${esc(story.homeLabel)}${homeSuffix}</button>`
+      : `<span>🏠 <strong>${esc(story.homeLabel)}</strong></span>`;
+    const workBtn = story.workCoord
+      ? `<button type="button" class="mini-btn" data-story-jump="${story.workCoord.x},${story.workCoord.y}" title="Jump to Workplace/Target">💼 ${esc(story.workLabel)}${workSuffix}</button>`
+      : `<span>💼 <strong>${esc(story.workLabel)}</strong></span>`;
+    return `
+      <div class="story-header">
+        <strong>${esc(story.roleIcon)} ${esc(story.name)}</strong>
+        <span class="story-role">${esc(story.roleLabel)} · ${esc(story.realmName)}</span>
+        <span class="story-mood">${esc(story.moodEmoji)} ${esc(story.moodLabel)}</span>
+      </div>
+      <div class="story-places">${homeBtn} ${workBtn}</div>
+      <div>${esc(story.routeSummary)}</div>
+      <div>${esc(story.activityLine)}</div>
+      ${extraHtml}
+      <div class="story-feedback" style="border-left:3px solid ${toneColor};padding-left:6px;margin-top:4px;">
+        <div><strong>${story.topFeedbackKind === 'complaint' ? '🗯️ Top Complaint' : story.topFeedbackKind === 'praise' ? '💚 Civic Praise' : '📝 Field Note'}: ${esc(story.topFeedbackTitle)}</strong></div>
+        <div>${esc(story.topFeedbackDetail)}</div>
+        ${story.actionTip ? `<div style="opacity:0.85;"><em>Tip: ${esc(story.actionTip)}</em></div>` : ''}
+      </div>
+    `;
+  }
+
   public describeCommuteDiary(state: WorldContext): { title: string; html: string } {
     if (this.procedural) {
       const p = this.procedural;
-      const gx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(p.x)));
-      const gy = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(p.z)));
-      const t = state.tiles[gy]?.[gx];
-      const district = t ? getDistrictForTile(state, t) : undefined;
-      const walker = isPedestrianKind(p.kind);
+      const story = buildProceduralCitizenLifeStory(state, {
+        kind: p.kind,
+        x: p.x,
+        z: p.z,
+        speed: p.speed,
+        ageSec: p.ageSec,
+        storySeed: p.storySeed,
+        originX: p.originX,
+        originZ: p.originZ,
+      });
       return {
-        title: `${walker ? '🚶' : '🚗'} ${prettyKind(p.kind)}`,
-        html: `
-          <div>Grid: <strong>(${gx}, ${gy})</strong>${district ? ` · Ward: <strong>${esc(district.name)}</strong>` : ''}</div>
-          <div>Speed: <strong>${p.speed.toFixed(1)} tiles/s</strong> · Following for <strong>${Math.floor(p.ageSec)}s</strong></div>
-          ${t ? `<div>Traffic: <strong>${t.trafficLoad ?? 0}%</strong> · Noise: <strong>${t.noiseLevel ?? 0} dB</strong></div>` : ''}
-        `,
+        title: `${story.roleIcon} ${story.name} · ${story.roleLabel} (${Math.floor(p.ageSec)}s)`,
+        html: this.renderLifeStoryHtml(story),
       };
     }
     if (!this.target) {
-      return { title: '🎥 Follow-Cam Inactive', html: '<div>Select a moving vehicle or unit and press Shift+F.</div>' };
+      return { title: '🎥 Follow-Cam Inactive', html: '<div>Click any commuter, hunter, fishing boat, or press Shift+F to follow.</div>' };
     }
     if (this.target.kind === 'unit') {
       const u = this.resolveTargetUnit(state);
       if (!u) {
         return { title: '🎥 Reacquiring Target…', html: '<div>Target finished its route. Click Next to jump.</div>' };
       }
-      const civ = state.getCiv(u.civId);
-      const gx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
-      const gy = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
-      const t = state.tiles[gy]?.[gx];
-      const district = t ? getDistrictForTile(state, t) : undefined;
+      const story = buildUnitLifeStory(state, u);
       const line = u.lineId ? state.transitLines.find((l) => l.id === u.lineId) : undefined;
-      const label = u.role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-      const dist = Math.hypot(u.tx - u.x, u.ty - u.y).toFixed(1);
       return {
-        title: `🎥 ${label} #${u.id}`,
-        html: `
-          <div>Realm: <strong>${esc(civ?.name ?? 'Wild')}</strong> · State: <strong>${esc(u.state)}</strong></div>
-          <div>Grid: <strong>(${gx}, ${gy})</strong>${district ? ` · Ward: <strong>${esc(district.name)}</strong>` : ''}</div>
-          <div>Dest: <strong>(${Math.floor(u.tx)}, ${Math.floor(u.ty)})</strong> · Rem: <strong>${dist} tiles</strong></div>
-          ${t ? `<div>Traffic: <strong>${t.trafficLoad ?? 0}%</strong> · Cond: <strong>${t.roadCondition ?? 100}%</strong> · Noise: <strong>${t.noiseLevel ?? 0} dB</strong></div>` : ''}
-          ${line ? `<div>Route: <strong>${esc(line.name ?? line.mode.toUpperCase())}</strong> (${line.riders} riders)</div>` : ''}
-        `,
+        title: `${story.roleIcon} ${story.name} · ${story.roleLabel} #${u.id}`,
+        html: this.renderLifeStoryHtml(
+          story,
+          line ? `<div>Transit Line: <strong>${esc(line.name ?? line.mode.toUpperCase())}</strong> (${line.riders} riders)</div>` : ''
+        ),
       };
     }
     const line = state.transitLines.find(

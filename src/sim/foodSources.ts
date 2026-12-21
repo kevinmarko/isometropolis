@@ -31,21 +31,21 @@ export function foldFoodRates(civ: Civilization): void {
   civ.gameTakenFood = 0;
 }
 
-/** Once per macro tick: shoals regrow, and the player's fishing and hunting rates are folded. */
+/** Once per macro tick: shoals regrow, and every living civ's fishing and hunting rates are folded. */
 export function stepFishAndGameTick(ctx: WorldContext): void {
   stepShoalRegrowth(ctx);
-  const civ = ctx.civs.find((c) => c.id === ctx.chosenCivId);
-  if (civ) foldFoodRates(civ);
+  for (let i = 0; i < ctx.civs.length; i++) {
+    const civ = ctx.civs[i];
+    if (civ.isAlive) foldFoodRates(civ);
+  }
 }
 
 /**
  * Frees one place on a full roster for a specialist (a fishing boat or a hunter) by retiring one idle villager of the
- * player's civ: no carry, no order (the `roomForResponder` pattern in incidents.ts). Player only, and at most once per
- * ROOM_MADE_EVERY_TICKS ticks. The caller asks only when the roster is exactly full and it will spawn the specialist
- * in the freed place this pass, so the civ never goes over its cap. True when a villager was retired.
+ * civ: no carry, no order (the `roomForResponder` pattern in incidents.ts). At most once per ROOM_MADE_EVERY_TICKS ticks.
  */
 export function makeRoomForSpecialist(ctx: WorldContext, civ: Civilization): boolean {
-  if (civ.id !== ctx.chosenCivId) return false;
+  if (!civ.isAlive) return false;
   const last = civ.roomMadeTick;
   if (
     last !== undefined &&

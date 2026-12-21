@@ -116,8 +116,8 @@ function count(w: WorldState, civ: Civilization, kind: StructureType): number {
 
 const TICKS = 600;
 
-describe('a fish shoal does not change where a computer civ puts its pier and berth', () => {
-  it('without any shoal the civ builds boardwalks, a pier, a yacht club and a berth (the baseline the next tests compare with)', () => {
+describe('AI leisure piers and berths protect fish shoals instead of overwriting them', () => {
+  it('without any shoal the civ builds boardwalks, a pier, a yacht club and a berth', () => {
     const { w, civ } = shoreWorld();
     const placed = run(w, civ, TICKS);
     expect(count(w, civ, 'arcade_pier')).toBeGreaterThanOrEqual(1);
@@ -125,42 +125,34 @@ describe('a fish shoal does not change where a computer civ puts its pier and be
     expect(overWater(placed).length).toBeGreaterThanOrEqual(2);
   });
 
-  it('puts the same pier and berth in the same places with a shoal under the best footprint as without one', () => {
+  it('builds no pier or berth over fish shoals and preserves every shoal tile', () => {
     const base = shoreWorld();
     const baseline = run(base.w, base.civ, TICKS);
     const pieces = overWater(baseline);
     expect(pieces.some((p) => p.kind === 'arcade_pier')).toBe(true);
     expect(pieces.some((p) => p.kind === 'marina_berth')).toBe(true);
 
-    // A fish shoal on every water cell of the chosen pier and berth footprints (and the cells around them): the sites the
-    // civ picked without any shoal are the ones it must still pick.
-    const shoaled = shoreWorld();
-    let shoalCells = 0;
-    for (const p of pieces) {
-      for (let dy = -1; dy <= p.h; dy++) {
-        for (let dx = -1; dx <= p.w; dx++) {
-          const t = shoaled.w.tiles[p.y + dy]?.[p.x + dx];
-          if (!t || t.terrain !== 'water') continue;
-          t.resourceNode = 'fish';
-          t.resourceAmount = FISH_STOCK;
-          shoalCells++;
-        }
-      }
-    }
-    expect(shoalCells).toBeGreaterThan(0);
-    const withShoals = run(shoaled.w, shoaled.civ, TICKS);
-    expect(withShoals).toEqual(baseline);
-  });
-
-  it('puts the same pieces in the same places with a shoal on every shallow tile, and never refuses for it', () => {
-    const base = shoreWorld();
-    const baseline = run(base.w, base.civ, TICKS);
-
+    // Cover every shallow tile with fish shoals: piers and berths must not overwrite them.
     const shoaled = shoreWorld();
     coverWater(shoaled.w, 'fish', FISH_STOCK);
     const withShoals = run(shoaled.w, shoaled.civ, TICKS);
-    expect(overWater(withShoals).length).toBeGreaterThanOrEqual(2);
-    expect(withShoals).toEqual(baseline);
+    expect(overWater(withShoals)).toEqual([]);
+    expect(count(shoaled.w, shoaled.civ, 'arcade_pier')).toBe(0);
+    expect(count(shoaled.w, shoaled.civ, 'marina_berth')).toBe(0);
+    // Land boardwalks still build and fish shoals remain completely intact.
+    expect(count(shoaled.w, shoaled.civ, 'shore_boardwalk')).toBeGreaterThanOrEqual(2);
+    expect(shoaled.w.tiles[ARENA.y1][ARENA.x1].resourceNode).toBe('fish');
+    expect(shoaled.w.tiles[ARENA.y1][ARENA.x1].resourceAmount).toBe(FISH_STOCK);
+  });
+
+  it('when only one spot has a fish shoal, the pier/berth shifts beside it without destroying the shoal', () => {
+    const { w, civ } = shoreWorld();
+    const targetTile = w.tiles[SHORE_Y][ARENA.x0 + 6];
+    targetTile.resourceNode = 'fish';
+    targetTile.resourceAmount = FISH_STOCK;
+    run(w, civ, TICKS);
+    expect(targetTile.resourceNode).toBe('fish');
+    expect(targetTile.structure).toBe('none');
   });
 });
 

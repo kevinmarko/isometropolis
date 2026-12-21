@@ -58,9 +58,9 @@ export const DOCK_SPREAD_RANGE = 8;
 /** A shoal nearer than this to the dock's water is too close to be a trip (the same floor as a boat's random trip). */
 export const SHOAL_MIN_DIST = 3.2;
 
-/** Only the player's boats fish (same gate as `civPumpsOil`): rival economies stay exactly as they were. */
-export function civFishesShoals(ctx: WorldContext, civ: Civilization): boolean {
-  return civ.id === ctx.chosenCivId;
+/** Every living civ's Harbor Dock boats can fish shoals (creating territorial competition over coastal shoals). */
+export function civFishesShoals(_ctx: WorldContext, civ: Civilization): boolean {
+  return Boolean(civ.isAlive);
 }
 
 /** Food one boat takes from a shoal tile in a trip: 7 / 11 / 13 in Ages I / II / III (before the tile's stock caps it). */

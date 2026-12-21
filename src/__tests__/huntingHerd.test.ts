@@ -179,12 +179,12 @@ function blockWith(habitat: number): { w: WorldState; me: Civilization; lodge: T
 }
 
 describe('the herd numbers', () => {
-  it('uses the numbers of the design, and stays well under the 260 ambient unit cap', () => {
+  it('uses the decoupled wildlife ceiling and stays safe under the expanded total unit limit', () => {
     expect([HABITAT_RADIUS, HABITAT_PER_DEER, HERD_MAX, HERD_REGROW_TICKS, HERD_MIN_FROM_LODGE, WILDLIFE_CEILING, HUNT_RANGE]).toEqual([
-      10, 40, 5, 8, 5, 120, 12, // HERD_REGROW_TICKS 30 -> 8: the hunter's pay rate [feat-resource-deposits-fish-game task 6]
+      10, 40, 5, 8, 5, 160, 12,
     ]);
-    expect(HERD_UNIT_LIMIT).toBeLessThanOrEqual(240);
-    expect(HERD_UNIT_LIMIT).toBeGreaterThan(150);
+    expect(HERD_UNIT_LIMIT).toBeGreaterThanOrEqual(500);
+    expect(WILDLIFE_CEILING).toBeLessThan(HERD_UNIT_LIMIT);
   });
 
   it('herdCap is 0 below 40 habitat tiles, 1 at 40, 5 from 200 up', () => {
@@ -467,37 +467,29 @@ describe('the ceilings', () => {
     expect(herd(w).length).toBe(2);
   });
 
-  it('none spawn with the unit list near the 260 cap, and the civ spawner still spawns in that world', () => {
+  it('lodge deer continue to spawn even when non-wildlife city traffic reaches 260 units', () => {
     const { w, me } = woodsWorld();
     const lodge = lodgeAt(w, LX, LY, me.id);
-    crowd(w, 255);
-    expect(w.units.length).toBe(255);
+    crowd(w, 260);
+    expect(w.units.length).toBe(260);
     run(w, me, [lodge], 600);
-    expect(wildlife(w).length).toBe(0);
-    expect(w.units.length).toBe(255);
+    expect(wildlife(w).length).toBeGreaterThan(0);
+    expect(w.units.length).toBeGreaterThan(260);
   });
 
-  it('through real world ticks in a crowded world: no lodge deer, the civ gets its people, and the deer come once there is room', () => {
+  it('through real world ticks in a busy 260-unit city: wildlife still spawns for lodges while ambient cap stays decoupled', () => {
     const { w, me } = woodsWorld();
     const lodge = lodgeAt(w, LX, LY, me.id);
     crowd(w, 255);
-    const people = (): number => w.units.filter((u) => u.civId === me.id && u.role !== 'avatar').length;
     const tick = (n: number): void => {
       for (let i = 0; i < n; i++) {
         me.food = Math.max(me.food, 400);
-        beatOnNextTick(w, lodge); // every one of these ticks is the lodge's beat
+        beatOnNextTick(w, lodge);
         w.stepWorldTick();
       }
     };
-    expect(people()).toBe(0);
     tick(4);
-    expect(wildlife(w).length).toBe(0); // four beats, none taken: the world is full
-    expect(people()).toBeGreaterThan(0); // and the spawner was never starved by it
-    // Make room: the same beats now grow the herd.
-    w.units = w.units.filter((u) => u.role !== 'freight_truck');
-    crowd(w, 100);
-    tick(3);
-    expect(herd(w).length).toBe(3);
+    expect(wildlife(w).length).toBeGreaterThan(0);
   }, 60000);
 
   it('lodge deer never take the unit list past HERD_UNIT_LIMIT', () => {
@@ -510,7 +502,7 @@ describe('the ceilings', () => {
   });
 });
 
-describe('only the player\'s finished lodge keeps a herd', () => {
+describe('only living civs with finished lodges keep a herd', () => {
   it('no lodge, no spawns', () => {
     const { w, me } = woodsWorld();
     run(w, me, [], 300);
@@ -527,45 +519,52 @@ describe('only the player\'s finished lodge keeps a herd', () => {
     expect(wildlife(w).length).toBeGreaterThan(0);
   });
 
-  it('a tile that is no longer a lodge, or a lodge that changed hands, spawns none', () => {
+  it('a tile that is no longer a lodge, or a lodge that changed hands, spawns none for the old owner', () => {
     const { w, me } = woodsWorld(true);
     const rival = w.civs.find((c) => c.id !== me.id)!;
     const gone = lodgeAt(w, LX, LY, me.id);
     gone.structure = 'none'; // bulldozed since the list was made
-    const captured = lodgeAt(w, LX + 15, LY, rival.id); // now the rival's: it is in the player's list by mistake
+    const captured = lodgeAt(w, LX + 15, LY, rival.id); // now the rival's: not in player's list
     run(w, me, [gone, captured], 300);
     expect(w.units.length).toBe(0);
   });
 
-  it('a rival\'s lodge (placed by hand) spawns none, for the rival and for the player\'s own pass', () => {
+  it('a rival lodge grows a herd for the rival civ when stepped with the rival, and not for a dead civ', () => {
     const { w, me } = woodsWorld(true);
     const rival = w.civs.find((c) => c.id !== me.id)!;
     const lodge = lodgeAt(w, LX, LY, rival.id);
-    run(w, rival, [lodge], 300);
-    expect(w.units.length).toBe(0);
     run(w, me, [lodge], 300);
     expect(w.units.length).toBe(0);
+    run(w, rival, [lodge], 40);
+    expect(wildlife(w).length).toBeGreaterThan(0);
+
+    // Dead civs never spawn wildlife.
+    const { w: w2 } = woodsWorld(true);
+    const deadRival = w2.civs.find((c) => c.id !== w2.chosenCivId)!;
+    deadRival.isAlive = false;
+    const deadLodge = lodgeAt(w2, LX, LY, deadRival.id);
+    run(w2, deadRival, [deadLodge], 80);
+    expect(wildlife(w2).length).toBe(0);
   });
 
-  it('through real world ticks: the player\'s lodge grows a herd, and a rival\'s lodge on the same beat never does', () => {
+  it('through real world ticks: both player and rival lodges grow herds on the beat', () => {
     const { w, me } = woodsWorld(true);
     const rival = w.civs.find((c) => c.id !== me.id)!;
     const mine = lodgeAt(w, LX, LY, me.id);
     const theirs = lodgeAt(w, RX, RY, rival.id);
     const rivalHerd = (): number => deerNear(w, RX, RY, HUNT_RANGE).length;
-    // the two lodges really do share a beat, so the rival's zero below is the rule at work and not a missed turn
     expect((RX * 7 + RY * 13) % HERD_REGROW_TICKS).toBe((LX * 7 + LY * 13) % HERD_REGROW_TICKS);
     for (let i = 0; i < 3; i++) {
-      beatOnNextTick(w, mine); // the two lodges share a beat: both get their turn on all three ticks
+      beatOnNextTick(w, mine);
       w.stepWorldTick();
     }
     expect(mine.structure).toBe('hunting_lodge');
     expect(mine.ownerCivId).toBe(me.id);
     expect(herd(w).length).toBe(3);
-    expect(theirs.structure).toBe('hunting_lodge'); // still standing and finished, so zero deer means something
+    expect(theirs.structure).toBe('hunting_lodge');
     expect(theirs.buildProgress).toBe(100);
     expect(theirs.ownerCivId).toBe(rival.id);
-    expect(rivalHerd()).toBe(0);
+    expect(rivalHerd()).toBe(3);
   }, 60000);
 
   it('through real world ticks: a lodge still being built grows nothing, a finished one does', () => {

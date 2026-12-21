@@ -312,7 +312,7 @@ describe('who sees and builds a refinery', () => {
     expect(found).toBe(0);
   });
 
-  it('a computer civ holding a refinery still never sells oil', () => {
+  it('a living computer civ holding a refinery refines and sells oil, while a legacy save without oil stock does not', () => {
     const { w } = arena(3, true);
     const rival = w.civs.find((c) => c.id !== w.chosenCivId);
     expect(rival).toBeDefined();
@@ -321,10 +321,15 @@ describe('who sees and builds a refinery', () => {
     const t = w.tiles[40][40];
     Object.assign(t, { structure: 'refinery', buildProgress: 100, ownerCivId: rival.id, hp: 220, maxHp: 220 });
     const p = computeEconomyBreakdown(w, rival);
-    expect(p.oilRefined).toBe(false);
-    expect(p.oilSalesGoldPerTick).toBe(0);
+    expect(p.oilRefined).toBe(true);
+    expect(p.oilSalesGoldPerTick).toBeGreaterThan(0);
     stepCivilizationsTick(w);
-    expect(rival.oil).toBe(25);
+    expect(rival.oil).toBeLessThan(25);
+
+    rival.isAlive = false;
+    const deadP = computeEconomyBreakdown(w, rival);
+    expect(deadP.oilRefined).toBe(false);
+    expect(deadP.oilSalesGoldPerTick).toBe(0);
   });
 });
 

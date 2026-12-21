@@ -653,6 +653,27 @@ export const SCENARIO_ORDER: readonly ScenarioId[] = [
   'delta_renewable_megaport',
 ];
 
+const NO_FOSSIL_SCENARIOS: ReadonlySet<ScenarioId> = new Set([
+  'delta_renewable_megaport',
+  'canal_venice_zero_car',
+]);
+
+/**
+ * True when Auto-Build must stay fossil-free for this civ (e.g. clean-tech challenges like
+ * `delta_renewable_megaport` and `canal_venice_zero_car`, or when the scenario explicitly forbids fossil plants).
+ */
+export function isNoFossilAutoBuildActive(
+  ctx: Pick<WorldContext, 'activeScenario'>,
+  civ: Pick<Civilization, 'id'>,
+  chosenCivId?: number
+): boolean {
+  if (chosenCivId !== undefined && civ.id !== chosenCivId) return false;
+  const sc = ctx.activeScenario;
+  if (!sc) return false;
+  if (NO_FOSSIL_SCENARIOS.has(sc.id)) return true;
+  return sc.objectives.some((o) => o.id === 'fossil');
+}
+
 export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): ActiveScenarioState {
   const def = SCENARIO_DEFS[scenarioId];
   const chosen = ctx.getCiv(ctx.chosenCivId);
