@@ -106,6 +106,8 @@ export function getMinimapColor(state: WorldState, x: number, y: number, overlay
   if (overlay === 'resources' && t.resourceNode !== 'none') {
     // Coal is dark charcoal: nothing like the stone grey, the gold yellow or the green of timber and berries.
     if (t.resourceNode === 'coal') return '#26262a';
+    // Oil is blue-black, a shade bluer than coal's charcoal.
+    if (t.resourceNode === 'oil') return '#141c30';
     return t.resourceNode === 'gold_ore' ? '#facc15' : t.resourceNode === 'stone' ? '#cbd5e1' : '#16a34a';
   }
   if (overlay === 'threats') {

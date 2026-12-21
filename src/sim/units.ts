@@ -36,6 +36,7 @@ import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.t
 import { noteElementsTile } from './elements.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
+import { isReservedDeposit } from './mineSites.ts';
 import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
 import { stepParadeFloat } from './spectacles.ts';
 // [feat-budget-emergency]
@@ -812,8 +813,9 @@ function moveUnit(
 
 /**
  * Whether an idle villager of `civ` walks to this tile to work: a finished work building of a civ it is not at war
- * with, or bare ground with a berry, timber, stone or gold-ore node left in it. Coal never counts: a seam is dug only
- * by a Coal Mine, and villagers cannot carry coal. That also covers the seam under a standing Coal Mine.
+ * with, or bare ground with a berry, timber, stone or gold-ore node left in it. Coal and oil never count: a seam is
+ * dug only by a Coal Mine, a field pumped only by an Oil Derrick, and villagers carry neither. That also covers the
+ * deposit under a standing mine or derrick.
  */
 export function isVillagerWorkSite(ctx: WorldContext, civ: Civilization, t: Tile, needFood: boolean): boolean {
   return (
@@ -846,7 +848,7 @@ export function isVillagerWorkSite(ctx: WorldContext, civ: Civilization, t: Tile
         t.structure === 'bistro' ||
         t.structure === 'taproom' ||
         t.structure === 'cocktail_bar')) ||
-    (t.elevation > 0 && t.resourceNode !== 'none' && t.resourceNode !== 'coal' && t.resourceAmount > 0)
+    (t.elevation > 0 && t.resourceNode !== 'none' && !isReservedDeposit(t) && t.resourceAmount > 0)
   );
 }
 
@@ -3146,9 +3148,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.state = 'idle';
             return true;
           }
-          // Villagers cannot carry coal and never dig a seam (only a Coal Mine does, in the economy step), so a
-          // villager who ends up on coal, bare or under a mine, gathers nothing and takes nothing off it.
-          if (site && site.resourceNode === 'coal') {
+          // Villagers cannot carry coal or oil and never dig a seam or pump a field (only a Coal Mine or Oil Derrick
+          // does, in the economy step), so a villager who ends up on one, bare or under a mine, gathers nothing and
+          // takes nothing off it.
+          if (site && isReservedDeposit(site)) {
             u.carryType = 'none';
             u.carryAmount = 0;
             u.railDestX = undefined;

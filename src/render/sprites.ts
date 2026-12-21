@@ -34,7 +34,7 @@ import {
 import { resolveBuildingPlacementRot } from '../sim/stationAlignment.ts';
 import { DISTRICT_SPEC_DEFS, computeDistrictSummaries, getDistrictForTile } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
-import { hasStoneDeposit, isCoalSeam } from '../sim/mineSites.ts';
+import { hasStoneDeposit, isReservedDeposit } from '../sim/mineSites.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
@@ -394,7 +394,9 @@ export function drawOverlayTint(
           ? 'rgba(203, 213, 225, 0.55)'
           : t.resourceNode === 'coal'
             ? 'rgba(38, 38, 42, 0.8)' // dark charcoal: nothing like stone grey, gold yellow or the green of timber and berries
-            : 'rgba(34, 197, 94, 0.48)';
+            : t.resourceNode === 'oil'
+              ? 'rgba(20, 28, 48, 0.82)' // blue-black: darker and bluer than coal's charcoal
+              : 'rgba(34, 197, 94, 0.48)';
   } else if (
     overlay === 'faith' &&
     (t.blessedTimer > 0 || t.structure === 'shrine' || t.structure === 'wonder' || t.structure === 'mage_tower' || t.structure === 'amphitheater')
@@ -998,9 +1000,12 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_exchange') return 'stock_exchange';
   if (tool === 'civ_spaceport') return 'spaceport';
   if (tool === 'civ_coal_mine') return 'coal_mine';
+  if (tool === 'civ_oil_derrick') return 'oil_derrick';
+  if (tool === 'civ_refinery') return 'refinery';
   if (tool === 'civ_industry') {
-    // Same rule as WorldState.resolveDecreeStructure: a mine needs a stone or gold-ore deposit, a coal seam is refused.
-    if (isCoalSeam(t)) return 'none';
+    // Same rule as WorldState.resolveDecreeStructure: a mine needs a stone or gold-ore deposit, a coal seam or oil field
+    // is refused.
+    if (isReservedDeposit(t)) return 'none';
     return hasStoneDeposit(t) ? 'mine' : 'lumber_camp';
   }
   if (tool === 'civ_market') {
