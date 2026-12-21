@@ -11,10 +11,15 @@ design (written by Opus): `docs/superpowers/plans/2026-12-20-3d-polish-design.md
   chain drew into single-sample render targets, so only the low tier was smoothed. High now renders the scene into a
   4x multisampled target (`MsaaRenderPass`, `src/render3d/postfx/antialias.ts`); medium adds SMAA after tone mapping
   and before the grade. High still draws its composer at 1x and stretches to the 1.25x canvas, so MSAA does not remove
-  that softness.
+  that softness. MSAA is only chosen when the driver reports 4 samples for RGBA16F (`getInternalformatParameter`).
+  On the first 3 frames of an MSAA composer a health check (`probeMsaaHealth`, `msaaHealthVerdict` in `antialias.ts`)
+  reads the multisampled framebuffer status, drains GL errors and reads 16 pixels back; a bad status, any GL error or
+  an all-black frame logs one `console.warn`, switches to SMAA for the rest of the page, redraws the frame and reports
+  the reason in `stats3D().aa.fallback`.
 - **Roads look used.** Carriageways get a broad, smooth shade variation (about 3.5%), a finer one (1.2%), a faint warm
-  shift and up to 5% darker junction centres (`roadWearFactor`, `applyRoadWear` in `roads/surfaceRoads.ts`). Dirt and
-  bike-green lanes are untouched, cobble gets half. An avenue stays darker than a street at every wear value.
+  shift and up to 5% darker junction centres (`roadWearFactor`, `applyRoadWear` in `roads/surfaceRoads.ts`).
+  Roundabouts (ring and approach stubs), toll plazas (apron) and pedestrian streets (pavers, half strength) are worn
+  too. Dirt and bike-green lanes are untouched, cobble gets half. An avenue stays darker than a street at every wear value.
 - **Open grass varies.** A slow hue tint (sun-bleached hay, damp deep green, seed-head patches) from `meadowField` /
   `meadowClump` (`terrainField.ts`) applied in `terrain3d.ts` `applyMeadowTint`; autumn strengthens it, mild winter
   halves it, snow gets none. Near zoom also shows small grass tufts (`planGrassTufts`, `emitGrassTuft` in
@@ -22,7 +27,8 @@ design (written by Opus): `docs/superpowers/plans/2026-12-20-3d-polish-design.md
 - **Town hall and wonders glow at night.** Floodlight lamps moved off the flickering neon band to steady 2.75 and 2.55
   (`FLOOD_LAMP_E`, `FLOOD_SPILL_E` in `buildings/landmarks.ts`). `floodWash` adds a faint steady wash (0.06 walls,
   0.10 towers and domes) to the hall body, dome, clock tower and portico of both civic town hall designs, the three
-  real-world halls (`realWorld/globalCivic.ts`), and the five wonders (`buildings/wonders.ts`).
+  real-world halls (`realWorld/globalCivic.ts`), and the five wonders (`buildings/wonders.ts`). The Solar Colossus
+  statue and Poseidon's trident (metal batch) glow too.
 - **Calmer water.** Each depth band's HSL saturation is capped (`WATER_SAT_CAP` in `climatePalettes.ts`) and the reef
   lip, halo and coral boosts in `water3d.ts` are trimmed. Foam, the sand-to-shallow ramp and the night tint are
   unchanged.
@@ -35,7 +41,7 @@ design (written by Opus): `docs/superpowers/plans/2026-12-20-3d-polish-design.md
 |---|---|
 | MSAA samples (high) | `COMPOSER_MSAA_SAMPLES` 4, only if the driver offers >= 4 for RGBA16F (`getInternalformatParameter`), else SMAA |
 | Road wear | `ROAD_WEAR_AMP` 0.035, `ROAD_WEAR_FINE_AMP` 0.012, `ROAD_WEAR_WARM` 0.012, `ROAD_JUNCTION_STAIN` 0.05 |
-| Meadow weights | `MEADOW_WARM_MAX` 0.24, `MEADOW_LUSH_MAX` 0.14, `MEADOW_CLUMP_MAX` 0.08 |
+| Meadow weights | `MEADOW_WARM_MAX` 0.36, `MEADOW_LUSH_MAX` 0.21, `MEADOW_CLUMP_MAX` 0.12 (1.5x the first values; green-to-red spread over the map is at least 0.03 in all five climates, asserted in `meadowTint.test.ts`) |
 | Tufts | `TUFT_MAX_PER_TILE` 4, `TUFT_TRIS` 3, `TUFT_CHUNK_TRI_CAP` 600, `TUFT_MAP_TRI_CAP` 150,000 |
 | Wash bands | `FLOOD_WASH_E` 0.06, `FLOOD_CROWN_E` 0.10 (below the 0.12 window bands) |
 | Water saturation caps | shallow 0.58, lagoon 0.55, shelf 0.58, mid 0.60, deep 0.60, abyss 0.62 (+0.06 tropical / atoll) |
@@ -46,11 +52,15 @@ need `__isoDebug.r3d().invalidateAll()`), `waterSatCap` (read every frame). `win
 'msaa'` forces an AA mode at the next quality change; `stats3D().aa` reports `{ mode, samples, maxSamples }`.
 
 ## Rendering
-- Floodwash is a move, not a recolour: `floodWash` draws into the solid batch first and then moves those vertices into
-  the emissive batch with the glow tag, so the city colour grade, triangle counts and daytime colours are unchanged and
-  dark, abandoned, damaged or battle-scorched lots stay byte-identical. Pieces in the metal batch (Helios bronze,
-  Poseidon trident) are deliberately not washed: the emissive material is matte (roughness 0.55) and would flatten
-  their metal look by day on powered lots only.
+- `floodWash` for solid pieces is a move, not a recolour: it draws into the solid batch first and then moves those
+  vertices into the emissive batch with the glow tag, so the city colour grade and triangle counts are unchanged and
+  dark, abandoned, damaged or battle-scorched lots stay byte-identical.
+- Metal-batch pieces (Helios bronze, Poseidon trident) are tagged in place instead, because the emissive material is
+  matte (roughness 0.55) and would flatten their metal look. For that the metal material gained the night-glow
+  patch (`patchMetal` in `materials3d.ts`, replacing `patchReflect` for it; reflection unchanged under its own uniform
+  `uMetalReflect`). A metal vertex with any tag above 0 now glows at night, so `metalNightGlow.test.ts` fails if a
+  showcase metal vertex carries a tag of 0.12 or more. Probed before the change: 0 tagged metal vertices over the
+  whole showcase map, 1,639 designs and 182 structure types.
 - Tufts go into `treeNear` only when a far tree batch exists, so far zoom and builds without the tree LOD pair are
   unchanged.
 
@@ -69,22 +79,37 @@ AA edge probe on the live game (`tools/aaEdgeProbe.mjs`, `downtown`, SwiftShader
 high 0.633 vs 0.385 with AA off (1.6x), medium 0.584 vs 0.317 (1.8x), ambient-occlusion strength 6.27 vs 5.96.
 
 ## Tests
-`composerAa.test.ts` (53), `roadWear.test.ts` (17), `meadowTint.test.ts` (8), `grassTufts.test.ts` (9),
-`floodlitLandmarks.test.ts` (12), `waterPalette.test.ts` (56). All run in the fast set; none is in `HEAVY_TESTS`.
+`composerAa.test.ts` (106), `roadWear.test.ts` (34), `meadowTint.test.ts` (8), `grassTufts.test.ts` (9),
+`floodlitLandmarks.test.ts` (18), `metalNightGlow.test.ts` (whole-map build, about 6 s; move it to `HEAVY_TESTS` if it
+creeps past 8 s), `waterPalette.test.ts` (56). All run in the fast set.
 
 ## Playtest
-Headless captures only (SwiftShader): the four art-review bookmarks, a coast crop used to find the water seams, and
+Headless captures only (SwiftShader): the four art-review bookmarks, a coast crop used to find the water seams,
 floodlight on/off pairs at night and by day for both town hall designs, the Solar Colossus, Poseidon's harbour and the
-wonder (stamped with `__isoDebug.setStructure`). Not seen on a real GPU or in a player-built city.
+wonder (stamped with `__isoDebug.setStructure`), and an auto-built River Delta grown 400 ticks from a fresh
+"Generate & Play Map" world (3,236 people, 215 structures; day, night and wide; 0 console errors, MSAA stayed on).
+By day the wash-on and wash-off pairs differ by at most 6/255 on about 2,100 pixels of the 3D view, from the washed
+solid walls using the slightly glossier emissive material; the metal parts were compared in a shader test and were
+pixel-identical. Not seen on a real GPU, and not in a hand-built city (the grown one was built by the auto-builder).
+
+## GPU check for the Mac
+`npm run build && npm run perf:bench -- --ab aa --tier high` (then `--tier medium`, and `--ab polish`); see
+`docs/perf/perfbench.md` for the acceptance checklist and the escape hatch.
 
 ## Known limits
 - **Not verified on a real GPU:** MSAA and SMAA frame cost, memory (the design estimates +0.6 to 1.2 ms and about
-  124 MB on high at 1080p; not measured), and the Apple/ANGLE-Metal multisampled depth resolve. A driver that rejects it
-  would show a black frame; `window.__isoAaForce = 'smaa'` then `setQuality3D('high')` is the escape hatch.
-- The meadow tint is subtle on temperate and nordic climates (green-to-red spread 0.0232 and 0.0213; the test floor is
-  0.02, the design wanted 0.03). Raise the three `MEADOW_*_MAX` constants if art review wants more.
-- Roundabouts, toll booths and pedestrian streets are not worn; the Helios statue and Poseidon trident get no night
-  wash; the other town hall looks of the real-world catalog (Stockholm crown tower aside) have no wash.
+  124 MB on high at 1080p; not measured), the Apple/ANGLE-Metal multisampled depth resolve, and the compile and
+  fragment cost of the metal material, which now carries the full night-glow patch. The runtime guard catches an
+  incomplete framebuffer, a GL error or an exactly black frame in the first 3 frames; it cannot catch garbled
+  non-black output or a silently wrong depth resolve (GTAO artefacts), and any unrelated GL error in those frames
+  also trips the SMAA fallback. Manual escape hatch: `window.__isoAaForce = 'smaa'` then `setQuality3D('high')`.
+- Metal pieces still not washed: the Colossus's bronze drum, pauldrons, cloak and armillary ring, and Poseidon's pylon
+  ring, lantern cage, finials and detail caps (one `floodWash(..., m)` wrap each). They sit slightly darker than the
+  washed statue at night. The other real-world town hall looks (Stockholm crown tower aside) have no wash.
+- The toll apron is one quad, so its wear is a corner-to-corner gradient, subtler than on street ribbons.
+- Absolute triangle counts moved by main's own content after the merge (wide 408,012 -> 428,794 at the merge point, no
+  change from this branch); the per-change deltas above were taken before the merge, and the 1.5x meadow was measured
+  against the merged base: +54 triangles on wide, 0 on coast.
 - In a tuft-capped chunk (118 of 256 on the showcase) an edit can reshuffle which tufts survive (`thinEvenly`).
 - The wash changes washed walls from roughness 0.86 to 0.55 on powered lots, so a powered hall has a tighter sun
   highlight by day than an unpowered one. Captures showed no visible difference.
