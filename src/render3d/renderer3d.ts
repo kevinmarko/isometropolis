@@ -18,7 +18,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { SharedDepthGTAOPass, makeDepthTarget } from './postfx/sharedDepthGtao';
+import { COMPOSER_MSAA_SAMPLES, MsaaRenderPass, composerAaMode, type AaMode } from './postfx/antialias.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
@@ -2499,6 +2501,10 @@ export class Renderer3D {
   public gtaoForce: 'on' | 'off' | undefined;
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass | null = null;
+  /** Anti-aliasing the composer was last built with (postfx/antialias.ts); read back through getStats().aa. */
+  private aaMode: AaMode = 'off';
+  /** MSAA samples of the composer's scene target (0 unless aaMode is 'msaa'). */
+  private aaSamples = 0;
   private readonly nightAmbient = new THREE.AmbientLight(0x2c4a80, 0);
   private readonly fog = new THREE.Fog(0xb9d8ee, 400, 2000);
   private readonly skyTex: THREE.DataTexture;
@@ -2975,23 +2981,59 @@ void main() {
     this.gtao = null;
     this.bloom = null;
     this.grade = null;
+    // Anti-aliasing (postfx/antialias.ts): MSAA scene pass on high, SMAA on medium, canvas MSAA on low. Chosen on
+    // every composer rebuild, so `__isoAaForce` set in the console applies with the next setQuality3D(). The low tier
+    // has no composer, so the composerAa A/B flag cannot switch the canvas' MSAA off. (`capabilities` is missing on
+    // the headless stand-in renderers of the tests.)
+    // The scene pass draws into an RGBA16F multisampled renderbuffer, so ask the driver how many samples it really
+    // offers for that format (MAX_SAMPLES alone says nothing about half-float): a driver that cannot do it falls back
+    // to SMAA instead of drawing a black frame. Stand-in renderers without a GL context keep MAX_SAMPLES.
+    let maxSamples = this.renderer.capabilities?.maxSamples ?? 0;
+    try {
+      const gl = this.renderer.getContext?.() as WebGL2RenderingContext | undefined;
+      const fmt = gl && typeof gl.getInternalformatParameter === 'function'
+        ? gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)
+        : null;
+      if (fmt) {
+        const offered = Array.from(fmt as ArrayLike<number>);
+        maxSamples = Math.min(maxSamples, offered.length > 0 ? Math.max(...offered) : 0);
+      }
+    } catch {
+      /* keep MAX_SAMPLES */
+    }
+    let aaMode: AaMode =
+      perfOn('composerAa') || this.quality === 'low'
+        ? composerAaMode(this.quality, maxSamples, (globalThis as { __isoAaForce?: unknown }).__isoAaForce)
+        : 'off';
+    this.aaMode = aaMode;
+    this.aaSamples = 0;
     if (this.quality === 'low') return;
     const useGtao = this.quality === 'high';
-    const composer = useGtao
-      ? new EffectComposer(
-          this.renderer,
-          makeDepthTarget(
-            Math.max(1, Math.floor(this.vw * this.getTierComposerDpr())),
-            Math.max(1, Math.floor(this.vh * this.getTierComposerDpr())),
-          ),
-        )
-      : new EffectComposer(this.renderer);
-    composer.addPass(new RenderPass(this.scene, this.camera));
+    const sceneW = Math.max(1, Math.floor(this.vw * this.getTierComposerDpr()));
+    const sceneH = Math.max(1, Math.floor(this.vh * this.getTierComposerDpr()));
+    // 'msaa': the scene is drawn into the pass' own multisampled target and GTAO reads that target's resolved depth, so
+    // the composer's ping-pong targets stay plain (single-sample, no depth texture). Otherwise today's path: RenderPass
+    // into the composer targets, which carry the depth texture on high.
+    const msaaPass =
+      aaMode === 'msaa'
+        ? new MsaaRenderPass(this.scene, this.camera, sceneW, sceneH, Math.min(COMPOSER_MSAA_SAMPLES, maxSamples))
+        : null;
+    const composer =
+      useGtao && !msaaPass
+        ? new EffectComposer(this.renderer, makeDepthTarget(sceneW, sceneH))
+        : new EffectComposer(this.renderer);
+    composer.addPass(msaaPass ?? new RenderPass(this.scene, this.camera));
     const halfW = Math.max(1, Math.floor(this.vw * 0.5));
     const halfH = Math.max(1, Math.floor(this.vh * 0.5));
     if (this.quality === 'high') {
       try {
-        const gtao = new SharedDepthGTAOPass(this.scene, this.camera, halfW, halfH);
+        const gtao = new SharedDepthGTAOPass(
+          this.scene,
+          this.camera,
+          halfW,
+          halfH,
+          msaaPass ? () => msaaPass.target.depthTexture : undefined,
+        );
         gtao.output = GTAOPass.OUTPUT.Default;
         gtao.blendIntensity = 1.0;
         gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 12 });
@@ -3012,9 +3054,22 @@ void main() {
     composer.addPass(bloom);
     this.bloom = bloom;
     composer.addPass(new OutputPass());
+    if (aaMode === 'smaa') {
+      // After OutputPass, because SMAA must see the tone-mapped sRGB image, and before the grade, so the grade's
+      // dither noise is not smoothed away.
+      try {
+        composer.addPass(new SMAAPass(sceneW, sceneH));
+      } catch {
+        // SMAAPass loads its lookup tables through `new Image()`; where that is unavailable (headless) the frame is
+        // simply not smoothed, and the stats say so.
+        aaMode = 'off';
+      }
+    }
     const grade = new ShaderPass(GradeShader);
     composer.addPass(grade);
     this.grade = grade;
+    this.aaMode = aaMode;
+    this.aaSamples = msaaPass ? msaaPass.target.samples : 0;
     this.composer = composer;
     this.composer.setPixelRatio(this.getTierComposerDpr());
     this.composer.setSize(Math.max(1, this.vw), Math.max(1, this.vh));
@@ -4163,6 +4218,11 @@ void main() {
     pendingChunks: number;
     lighting: EnvironmentLightingState | null;
     lampPools: { count: number; cap: number; visible: boolean; truncated: boolean };
+    /**
+     * Anti-aliasing of the current composer (postfx/antialias.ts). `samples` is the MSAA sample count of the scene
+     * target ('msaa' only, else 0; the canvas' own MSAA is up to the browser); `maxSamples` is the GPU's MAX_SAMPLES.
+     */
+    aa: { mode: AaMode; samples: number; maxSamples: number };
   } {
     const info = this.renderer.info.render;
     return {
@@ -4177,6 +4237,11 @@ void main() {
         cap: MAX_LAMP_POOLS,
         visible: this.lampPoolMesh?.visible ?? false,
         truncated: this.lastLampPoolsTruncated ?? false,
+      },
+      aa: {
+        mode: this.aaMode ?? 'off',
+        samples: this.aaSamples ?? 0,
+        maxSamples: this.renderer.capabilities?.maxSamples ?? 0,
       },
     };
   }

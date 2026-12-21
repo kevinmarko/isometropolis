@@ -36,6 +36,19 @@ export interface PerfAB {
    *  (perf/dynShadow.ts), so their shadows follow them and the static map needs no timer refresh (off = moving
    *  casters in the static map, refreshed every 24 frames near / 96 far). */
   dynShadow?: boolean;
+  /** composer rebuild: scene-pass MSAA on high, SMAA on medium (off = the old unsmoothed composer targets). Applies at the
+   *  next setQuality3D() / composer rebuild, not at invalidateAll(). */
+  composerAa?: boolean;
+  /** rebuild: low-frequency wear and junction staining on road carriageways (colour only). */
+  roadWear?: boolean;
+  /** rebuild: low-frequency meadow hue variation on open grass (colour only). */
+  meadowTint?: boolean;
+  /** rebuild: near-only grass tufts in the tree-near batch. */
+  grassTufts?: boolean;
+  /** rebuild: facade wash and steady lamps on the town hall and wonders at night. */
+  floodWash?: boolean;
+  /** per-frame: per-depth saturation cap on the water palette and trimmed reef boosts (read every frame, no rebuild). */
+  waterSatCap?: boolean;
 }
 
 export function perfOn(key: keyof PerfAB): boolean {

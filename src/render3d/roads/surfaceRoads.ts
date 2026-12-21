@@ -11,6 +11,8 @@ import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { RAIL_GAUGE_HALF, RAIL_HEAD_CROSSING_Y, RAIL_TRACK_OFFSET, nearOnly } from './railGeom.ts';
 import { ROAD_LIFT, WATER_Y, hash01, tileBaseY, tileCornerHeights } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from '../geoKit.ts';
+import { perfOn } from '../perf/perfFlags.ts';
+import { valueNoise2 } from '../terrainField.ts';
 import { emitBroadleafTree, seasonalLeafCol } from '../vegetation3d.ts';
 import { hasNearbyOverpass, isRailOverRoadOverpassTile, overpassLift, overpassSpanAt } from './overpassGeometry.ts';
 import { emitRailOverpassSpan } from './overpassDeck.ts';
@@ -127,6 +129,73 @@ const COBBLE_SIDEWALK_TONES: readonly RGB[] = [rgb('#c6b99b'), rgb('#bdb294'), r
 export function sidewalkTone(tx: number, ty: number, cobble = false): RGB {
   const tones = cobble ? COBBLE_SIDEWALK_TONES : SIDEWALK_TONES;
   return tones[Math.floor(hash01(tx >> 2, ty >> 2, 41) * tones.length) % tones.length];
+}
+
+// ---------------------------------------------------------------------------
+// Road wear (3D polish pass, design section 2): colour only, no geometry, no new faces. The carriageway vertices a
+// tile has just emitted are tinted from a continuous world-space field, so neighbouring tiles share their edge values
+// (no seams) and a street reads as one long worn strip rather than a row of identical slabs. Sidewalks, kerbs,
+// markings and overlays are emitted outside the tinted range and stay crisp.
+//
+// Type safety: even the worst case (a street at -4.7 % value inside a junction stain) stays clearly lighter than the
+// best avenue (+4.7 %), so a road never reads as another type. The weather shader finds roads by colour
+// (materials3d.ts WX_SURFACE), so the wear gives winter snow and wet sheen on carriageways the same soft patchiness
+// (a few percent of road mask); it does not leave the road detector.
+// ---------------------------------------------------------------------------
+
+/** Broad value swing of +-3.5 %, wavelength ~3.6 tiles. */
+export const ROAD_WEAR_AMP = 0.035;
+/** Fine value swing of +-1.2 %, wavelength ~1.1 tiles. */
+export const ROAD_WEAR_FINE_AMP = 0.012;
+/** Aged asphalt bleaches warm grey: r * (1 + w), b * (1 - w) with w in 0..ROAD_WEAR_WARM. */
+export const ROAD_WEAR_WARM = 0.012;
+/** Up to 5 % darker at a junction centre (oil, tyre scrub), fading out over ROAD_JUNCTION_RADIUS. */
+export const ROAD_JUNCTION_STAIN = 0.05;
+/** Tiles from a junction centre over which the stain fades to nothing. */
+const ROAD_JUNCTION_RADIUS = 0.2;
+
+/** Value multiplier for a carriageway vertex at world (x, z): 1 +- (AMP + FINE_AMP), continuous in x and z. */
+export function roadWearFactor(x: number, z: number): number {
+  return (
+    1 +
+    ROAD_WEAR_AMP * (2 * valueNoise2(x * 0.28, z * 0.28, 4101) - 1) +
+    ROAD_WEAR_FINE_AMP * (2 * valueNoise2(x * 0.9 + 7, z * 0.9 - 3, 4102) - 1)
+  );
+}
+
+/** Wear strength of a road style: 1 asphalt, 0.5 cobble, 0 (skipped) for dirt (already hashed per tile) and bike_green. */
+function roadWearAmpFor(style: RoadStyle): number {
+  if (!perfOn('roadWear') || style === 'dirt' || style === 'bike_green') return 0;
+  return style === 'cobble' ? 0.5 : 1;
+}
+
+/**
+ * Tints the `g` vertices [from, g.vertexCount): the value factor (`roadWearFactor`), a warm shift
+ * (`valueNoise2(x * 0.16, z * 0.16, 4103)`) and, when `junction` is given, the junction stain, a radial gradient that
+ * peaks at the centre vertex of the hub. `amp` scales every amplitude (1 asphalt, 0.5 cobble); 0 does nothing.
+ * Reads positions only, so the result depends on where a vertex is, never on which tile or triangle emitted it.
+ */
+function applyRoadWear(g: GeoBatch, from: number, amp: number, junction: { cx: number; cz: number } | null): void {
+  const to = g.vertexCount;
+  if (amp <= 0 || to <= from) return;
+  const pos = g.pos;
+  const col = g.col;
+  for (let i = from; i < to; i++) {
+    const x = pos[i * 3];
+    const z = pos[i * 3 + 2];
+    let f = 1 + (roadWearFactor(x, z) - 1) * amp;
+    if (junction) {
+      const d = Math.hypot(x - junction.cx, z - junction.cz);
+      if (d < ROAD_JUNCTION_RADIUS) {
+        const k = 1 - d / ROAD_JUNCTION_RADIUS;
+        f *= 1 - ROAD_JUNCTION_STAIN * amp * k * k * (3 - 2 * k);
+      }
+    }
+    const w = ROAD_WEAR_WARM * amp * valueNoise2(x * 0.16, z * 0.16, 4103);
+    col[i * 3] *= f * (1 + w);
+    col[i * 3 + 1] *= f;
+    col[i * 3 + 2] *= f * (1 - w);
+  }
 }
 
 /**
@@ -2012,6 +2081,9 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   else if (style === 'bike_green') surfaceCol = C.bikeTrack;
   else if (style === 'avenue_4lane') surfaceCol = C.asphaltDark;
   else if (style === 'highway') surfaceCol = C.asphaltHwy;
+  // Road wear: every carriageway emit below is followed by applyRoadWear over exactly the vertices it added
+  const wearAmp = roadWearAmpFor(style);
+  const wearJunction = wearAmp > 0 && topo.armCount >= 3 ? { cx: tx + 0.5, cz: ty + 0.5 } : null;
 
   const curvePtsForSidewalk = isCurveRoad && spline.startTan && spline.endTan ? spline.centerline : undefined;
 
@@ -2071,10 +2143,12 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     const seq = cg.seq ?? (tx + ty);
     const sTan = spline.startTan;
     const eTan = spline.endTan;
+    const wearFrom = gGround.vertexCount;
     emitConformingRibbon(gGround, hi, spline.centerline, spec.kRoad * 2, surfaceCol, 0, 0, 0, false, sTan, eTan);
     for (const arm of spline.arms) {
       emitConformingRibbon(gGround, hi, arm.pts, spec.kRoad * 2, surfaceCol, 0);
     }
+    applyRoadWear(gGround, wearFrom, wearAmp, wearJunction);
 
     const midPt = spline.centerline[Math.floor(spline.centerline.length / 2)] ?? [tx + 0.5, yMid, ty + 0.5];
     const mTx = cg.tangent[0];
@@ -2208,6 +2282,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       }
     }
   } else if (topo.isBend) {
+    const wearFrom = gGround.vertexCount;
     if (isOrthoBend) {
       const bc = computeBendCurves(tx, ty, topo.orthoMask, spec.kRoad, 6);
       for (let i = 0; i < bc.innerArc.length - 1; i++) {
@@ -2222,6 +2297,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     } else {
       emitConformingRibbon(gGround, hi, spline.centerline, spec.kRoad * 2, surfaceCol, 0);
     }
+    applyRoadWear(gGround, wearFrom, wearAmp, wearJunction);
 
     if (style === 'street') {
       emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.024, C.white, 0.0025);
@@ -2269,6 +2345,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     const x1 = propNS ? tx + 0.5 + spec.kRoad : tx + 1;
     const z0 = propNS ? ty : ty + 0.5 - spec.kRoad;
     const z1 = propNS ? ty + 1 : ty + 0.5 + spec.kRoad;
+    const wearFrom = gGround.vertexCount;
     if (style === 'cobble') {
       emitConformingQuad(gGround, hi, x0, z0, tx + 0.5, ty + 0.5, 0, surfaceCol);
       emitConformingQuad(gGround, hi, tx + 0.5, z0, x1, ty + 0.5, 0, surfaceCol);
@@ -2277,12 +2354,17 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     } else {
       emitConformingQuad(gGround, hi, x0, z0, x1, z1, 0, surfaceCol);
     }
+    applyRoadWear(gGround, wearFrom, wearAmp, wearJunction);
   } else {
     // Central hub octagon so ortho + diag arms join seamlessly
+    const hubWearFrom = gGround.vertexCount;
     emitConformingDisc(gGround, hi, tx + 0.5, ty + 0.5, spec.kRoad * 1.06, 8, 0, surfaceCol);
-    if (topo.isCulDeSac && style !== 'highway') {
-      const bulbR = Math.min(0.38, Math.max(spec.kRoad * 1.25, 0.32));
-      emitConformingDisc(gGround, hi, tx + 0.5, ty + 0.5, bulbR, 12, 0.0005, surfaceCol);
+    const hasBulb = topo.isCulDeSac && style !== 'highway';
+    const bulbR = Math.min(0.38, Math.max(spec.kRoad * 1.25, 0.32));
+    if (hasBulb) emitConformingDisc(gGround, hi, tx + 0.5, ty + 0.5, bulbR, 12, 0.0005, surfaceCol);
+    // Wear the hub and bulb now, before the rut / median discs go on top of them
+    applyRoadWear(gGround, hubWearFrom, wearAmp, wearJunction);
+    if (hasBulb) {
       if (style === 'dirt') {
         emitConformingDisc(gGround, hi, tx + 0.5, ty + 0.5, bulbR * 0.45, 8, 0.0018, C.dirtRut);
       } else if (style === 'tree_avenue' || style === 'bike_green') {
@@ -2294,12 +2376,14 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         }
       }
     }
+    const armWearFrom = gGround.vertexCount;
     for (const arm of spline.arms) {
       emitConformingRibbon(gGround, hi, arm.pts, spec.kRoad * 2, surfaceCol, 0);
     }
     if (spline.arms.length === 0) {
       emitConformingRibbon(gGround, hi, spline.centerline, spec.kRoad * 2, surfaceCol, 0);
     }
+    applyRoadWear(gGround, armWearFrom, wearAmp, wearJunction);
   }
 
   // 3. Style-Specific Details
@@ -3489,13 +3573,17 @@ export function emitOverpassUnderpass(ctx: ChunkBuildContext, tx: number, ty: nu
   }
 
   const gGround = ctx.batches.ground;
+  // Road wear on the carriageway only (the stripes below are emitted after, outside the tinted range)
+  const wearAmp = roadWearAmpFor(style);
   if (mask === 5 || mask === 10) {
     const isNS = mask === 5;
+    const wearFrom = gGround.vertexCount;
     if (isNS) {
       emitConformingQuad(gGround, hi, tx + 0.5 - spec.kRoad, ty, tx + 0.5 + spec.kRoad, ty + 1, 0, col);
     } else {
       emitConformingQuad(gGround, hi, tx, ty + 0.5 - spec.kRoad, tx + 1, ty + 0.5 + spec.kRoad, 0, col);
     }
+    applyRoadWear(gGround, wearFrom, wearAmp, null);
     const linePts: V3[] = isNS
       ? [[tx + 0.5, hi.flatY, ty], [tx + 0.5, hi.flatY, ty + 1]]
       : [[tx, hi.flatY, ty + 0.5], [tx + 1, hi.flatY, ty + 0.5]];
@@ -3508,14 +3596,20 @@ export function emitOverpassUnderpass(ctx: ChunkBuildContext, tx: number, ty: nu
     return;
   }
 
+  const armCount = (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1) + ((mask >> 3) & 1);
+  const wearJunction = wearAmp > 0 && armCount >= 3 ? { cx: tx + 0.5, cz: ty + 0.5 } : null;
+  let wearFrom = gGround.vertexCount;
   emitConformingDisc(gGround, hi, tx + 0.5, ty + 0.5, spec.kRoad * 1.06, 8, 0, col);
+  applyRoadWear(gGround, wearFrom, wearAmp, wearJunction);
   for (const a of arms) {
     if ((mask & a.bit) === 0) continue;
     const pts: V3[] = [
       [tx + 0.5, hi.flatY, ty + 0.5],
       [tx + 0.5 + a.dx * 0.5, hi.flatY, ty + 0.5 + a.dy * 0.5],
     ];
+    wearFrom = gGround.vertexCount;
     emitConformingRibbon(gGround, hi, pts, spec.kRoad * 2, col, 0);
+    applyRoadWear(gGround, wearFrom, wearAmp, wearJunction);
     if (style === 'highway') {
       emitConformingDashedRibbon(gGround, hi, pts, 0.02, C.white, 0.0025, 0.2);
       emitConformingDashedRibbon(gGround, hi, pts, 0.02, C.white, 0.0025, -0.2);

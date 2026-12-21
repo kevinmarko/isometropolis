@@ -13,7 +13,8 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, hypot3, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { smokeTag } from './smoke.ts';
-import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
+import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, meadowClump, meadowField, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
+import { perfOn } from './perf/perfFlags.ts';
 import { computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo } from './roads/splines.ts';
 import { emitTerraceGrid } from './perf/terrainLod.ts';
 import { farStrataGroup, farTerrainMergeOn, mergePlainTiles, quadFoldOk } from './perf/farTerrainMerge.ts';
@@ -130,6 +131,33 @@ const DEFAULT_PAL = getClimateTerrainPalette('temperate');
 function smooth01(e0: number, e1: number, v: number): number {
   const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
+}
+
+/** Meadow tint (3D polish pass, design section 3a): peak mix weights of the three tint layers at full field strength. */
+export const MEADOW_WARM_MAX = 0.24; // sun-bleached hay patches (toward `dryGrass`)
+export const MEADOW_LUSH_MAX = 0.14; // deep, damp grass (toward `forestFloor`)
+export const MEADOW_CLUMP_MAX = 0.08; // ~9-tile seed-head patches (toward `dryGrass`)
+
+/**
+ * Low-frequency hue variation for open meadow vertices: hay patches (~36-tile features), damp deep-green patches and
+ * smaller seed-head clumps. Colour only; position-static, so the near and far terrain agree and seasons / climates (which
+ * already rebuild chunks) need no new signature input. Autumn pushes it x1.3, a mild Winter halves it and a snowy Winter
+ * gets none (snow covers the grass). The caller skips beach, mountain, forest-dominated and all-water vertices.
+ * Applied before crease shading and `seasonGrass`, so the seasons still win.
+ */
+export function applyMeadowTint(c: RGB, vx: number, vy: number, pal: ClimateTerrainPalette, season: Season, snowy: boolean): RGB {
+  if (!perfOn('meadowTint')) return c;
+  const k = season === 'Winter' ? (snowy ? 0 : 0.5) : season === 'Autumn' ? 1.3 : 1;
+  if (k === 0) return c;
+  const field = meadowField(vx, vy);
+  const warm = smooth01(0.5, 0.72, field) * MEADOW_WARM_MAX * k;
+  const lush = smooth01(0.46, 0.26, field) * MEADOW_LUSH_MAX * k;
+  const clump = smooth01(0.62, 0.8, meadowClump(vx, vy)) * MEADOW_CLUMP_MAX * k;
+  let out = c;
+  if (warm > 0) out = mix(out, pal.dryGrass, warm);
+  if (lush > 0) out = mix(out, pal.forestFloor, lush);
+  if (clump > 0) out = mix(out, pal.dryGrass, clump);
+  return out;
 }
 
 // [feat-budget-emergency]
@@ -1485,6 +1513,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         c = mix(c, pal.dryGrass, 0.35 * (scorched / cnt));
         c = mix(c, C.scorched, 0.20 * (scorched / cnt));
       }
+      // Meadow hue patches on open grass only: not beaches, mountains or forest-dominated vertices
+      if (beach === 0 && mountain === 0 && forest / cnt < 0.5) c = applyMeadowTint(c, vx, vy, pal, season, snowy);
     }
     // Concave creases slightly darker, convex ridges slightly lighter
     const hv = mesh.vertexH[key];
