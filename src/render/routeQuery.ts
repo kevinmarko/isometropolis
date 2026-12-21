@@ -82,6 +82,7 @@ const WORK_STRUCTS = new Set<StructureType>([
   'coal_mine',
   'oil_derrick',
   'refinery',
+  'hunting_lodge', // [feat-resource-deposits-fish-game]
   'academy',
   'library',
   'campus_dorm',

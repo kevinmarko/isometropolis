@@ -373,6 +373,9 @@ export type StructureType =
   | 'oil_derrick'
   | 'refinery'
   // [/feat-resource-deposits-oil]
+  // [feat-resource-deposits-fish-game] (appended; never reorder PACKED_STRUCTURES)
+  | 'hunting_lodge'
+  // [/feat-resource-deposits-fish-game]
   ;
 
 export type ToolId =
@@ -625,8 +628,11 @@ export type ToolId =
   // [/feat-resource-deposits]
   // [feat-resource-deposits-oil]
   | 'civ_oil_derrick'
-  | 'civ_refinery';
+  | 'civ_refinery'
   // [/feat-resource-deposits-oil]
+  // [feat-resource-deposits-fish-game]
+  | 'civ_hunting_lodge';
+  // [/feat-resource-deposits-fish-game]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {

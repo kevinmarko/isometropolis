@@ -66,6 +66,14 @@ export const REFINERY_ON_OIL_FIELD_MESSAGE =
 export const REFINERY_ON_COAL_SEAM_MESSAGE =
   'That is a coal seam: build the Refinery beside it and put a Coal Mine on the seam.';
 
+/** Why the Hunting Lodge decree will not build on an oil field (the field would be erased). */
+export const HUNTING_LODGE_ON_OIL_FIELD_MESSAGE =
+  'That is an oil field: build the Hunting Lodge on open ground beside it and keep the field for an Oil Derrick.';
+
+/** Why the Hunting Lodge decree will not build on a coal seam (the seam would be erased). */
+export const HUNTING_LODGE_ON_COAL_SEAM_MESSAGE =
+  'That is a coal seam: build the Hunting Lodge on open ground beside it and keep the seam for a Coal Mine.';
+
 /** What a player is told when the Oil Derrick decree is aimed at ground with no oil field. */
 export const OIL_DERRICK_NEEDS_FIELD_MESSAGE = 'An Oil Derrick needs an oil field: open the Ore and wood map layer to find one.';
 

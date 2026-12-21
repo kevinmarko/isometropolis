@@ -3371,6 +3371,11 @@ export interface CivStructureCounts {
   oilFields: Tile[];
   /** Finished Oil Refineries. One is enough for the better oil price; a second adds nothing. [feat-resource-deposits-oil] */
   refineries: number;
+  /**
+   * Finished Hunting Lodges. Counted at 100% only, like a derrick, so a lodge still going up does nothing yet.
+   * Nothing but this tally reads it so far: the lodge's hunter and herd come later. [feat-resource-deposits-fish-game]
+   */
+  huntingLodges: number;
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3533,6 +3538,7 @@ export function createEmptyCounts(): CivStructureCounts {
     oilDerricks: 0,
     oilFields: [],
     refineries: 0,
+    huntingLodges: 0,
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -3738,7 +3744,7 @@ export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): numbe
   return Math.min(6, 1 / crowd + load / 60);
 }
 
-function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
+export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
   if (isMultiTile(t) && !isMultiTilePrimary(t)) {
     return;
   }
@@ -3792,6 +3798,9 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   } else if (t.structure === 'refinery') {
     // Counted only when finished, so the price shown in the preview is the price paid.
     if (isWorkingRefinery(t)) c.refineries++;
+  } else if (t.structure === 'hunting_lodge') {
+    // Finished lodges only: the preview censuses also pass half-built tiles, and a lodge in the ground does nothing.
+    if (t.buildProgress >= 100) c.huntingLodges++;
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
     if (spec === 'forestry') c.forestryWoodBonus += 0.7 * yieldWt;

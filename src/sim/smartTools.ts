@@ -98,6 +98,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_emporium',
           'civ_office',
           'civ_farm',
+          'civ_hunting_lodge', // [feat-resource-deposits-fish-game]
           'civ_industry',
           'civ_coal_mine',
           'civ_oil_derrick',
@@ -475,6 +476,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_coal_mine: 'coal_mine',
   civ_oil_derrick: 'oil_derrick',
   civ_refinery: 'refinery',
+  civ_hunting_lodge: 'hunting_lodge', // [feat-resource-deposits-fish-game]
   civ_workshop: 'workshop',
   civ_warehouse: 'warehouse',
   civ_factory: 'factory',
@@ -940,6 +942,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_coal_mine: 'coal seam mine digging ore quarry gold sell',
   civ_oil_derrick: 'oil field derrick pumping petroleum crude sell gold',
   civ_refinery: 'oil refinery refine petroleum double price sell gold',
+  civ_hunting_lodge: 'hunt hunting deer game meat lodge cabin hunter herd venison', // [feat-resource-deposits-fish-game]
   civ_transit_portal: 'subway rail ramp portal transition',
   civ_transit: 'bus streetcar tram depot garage',
   civ_bus_stop: 'bus shelter curbside transit stop',

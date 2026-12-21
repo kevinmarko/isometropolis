@@ -417,6 +417,20 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 2,
     summary: `Refines your oil: while one stands, oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}. One is enough.`,
   },
+  // [feat-resource-deposits-fish-game]
+  hunting_lodge: {
+    type: 'hunting_lodge',
+    label: 'Hunting Lodge',
+    woodCost: 14,
+    stoneCost: 4,
+    goldCost: 0,
+    maxHp: 120,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Sends a hunter after deer nearby and keeps a small herd around it. Best beside woods and meadow.',
+  },
+  // [/feat-resource-deposits-fish-game]
   workshop: {
     type: 'workshop',
     label: 'Artisan Workshop',
@@ -3822,6 +3836,7 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
     st === 'coal_mine' ||
     st === 'oil_derrick' ||
     st === 'refinery' ||
+    st === 'hunting_lodge' || // [feat-resource-deposits-fish-game] a resource camp, like the Lumber Mill
     st === 'forge' ||
     st === 'workshop' ||
     st === 'warehouse' ||
@@ -4227,6 +4242,23 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: `Refines your oil: while one stands, oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}. One is enough.`,
   },
+  // [feat-resource-deposits-fish-game]
+  civ_hunting_lodge: {
+    id: 'civ_hunting_lodge',
+    label: 'Decree: Hunting Lodge',
+    shortLabel: 'Hunting Lodge',
+    icon: '🦌',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 4,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false, // one lodge per click: it stands on open ground, never on a coal seam or oil field
+    shortcut: '',
+    description: 'Sends a hunter after deer nearby and keeps a small herd around it. Best beside woods and meadow.',
+  },
+  // [/feat-resource-deposits-fish-game]
   civ_workshop: {
     id: 'civ_workshop',
     label: 'Decree: Workshop',

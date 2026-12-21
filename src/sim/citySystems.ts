@@ -2250,6 +2250,7 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'mine':
     case 'coal_mine':
     case 'oil_derrick':
+    case 'hunting_lodge': // [feat-resource-deposits-fish-game] a small camp, staffed like the Lumber Mill
       return 3 + level;
     case 'workshop':
       return 4 + level;

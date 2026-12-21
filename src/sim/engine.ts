@@ -436,6 +436,8 @@ import {
   OIL_FIELD_PROTECTED_MESSAGE,
   REFINERY_ON_COAL_SEAM_MESSAGE,
   REFINERY_ON_OIL_FIELD_MESSAGE,
+  HUNTING_LODGE_ON_COAL_SEAM_MESSAGE, // [feat-resource-deposits-fish-game]
+  HUNTING_LODGE_ON_OIL_FIELD_MESSAGE,
   hasStoneDeposit,
   isCoalSeam,
   isOilField,
@@ -822,6 +824,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   // [feat-resource-deposits-oil] (appended; never reorder)
   'oil_derrick',
   'refinery',
+  // [feat-resource-deposits-fish-game] (appended; never reorder)
+  'hunting_lodge',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -5784,11 +5788,22 @@ export class WorldState implements WorldContext {
    * Why a deposit decree refuses `coords`. The Mill / Mine decree never builds over a coal seam or an oil field (that
    * would erase it), alone or inside a dragged lot, and names the deposit it met first. The Coal Mine decree builds on
    * nothing but a seam, so it is refused when no tile of the drag holds one (with the oil message if the drag holds a
-   * field); the Oil Derrick decree likewise needs a field. The Refinery decree never builds over a seam or a field
-   * either (it names them and says to build beside). Null for any other tool, or when the drag has what the tool needs.
+   * field); the Oil Derrick decree likewise needs a field. The Refinery and Hunting Lodge decrees never build over a
+   * seam or a field either (they name them and say to build beside). Null for any other tool, or when the drag has
+   * what the tool needs. Every placement path of a structure that must not erase a deposit asks this one question:
+   * the single-tile decree loop, the dragged lot branches of `applyToolToTiles` and of `previewToolDetails`, and the
+   * preview of one tile.
    */
   private depositRefusal(tool: ToolId, coords: Coord[]): string | null {
-    if (tool !== 'civ_industry' && tool !== 'civ_coal_mine' && tool !== 'civ_oil_derrick' && tool !== 'civ_refinery') return null;
+    if (
+      tool !== 'civ_industry' &&
+      tool !== 'civ_coal_mine' &&
+      tool !== 'civ_oil_derrick' &&
+      tool !== 'civ_refinery' &&
+      tool !== 'civ_hunting_lodge' // [feat-resource-deposits-fish-game]
+    ) {
+      return null;
+    }
     let anySeam = false;
     let anyField = false;
     let firstReserved: Tile | null = null;
@@ -5807,6 +5822,9 @@ export class WorldState implements WorldContext {
     if (!firstReserved) return null;
     if (tool === 'civ_refinery') {
       return isOilField(firstReserved) ? REFINERY_ON_OIL_FIELD_MESSAGE : REFINERY_ON_COAL_SEAM_MESSAGE;
+    }
+    if (tool === 'civ_hunting_lodge') {
+      return isOilField(firstReserved) ? HUNTING_LODGE_ON_OIL_FIELD_MESSAGE : HUNTING_LODGE_ON_COAL_SEAM_MESSAGE;
     }
     return isOilField(firstReserved) ? OIL_FIELD_PROTECTED_MESSAGE : COAL_SEAM_PROTECTED_MESSAGE;
   }
@@ -5884,6 +5902,8 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_oil_derrick') return 'oil_derrick';
     // A coal seam or oil field is never built over: 'none' builds nothing, and the caller says why (depositRefusal).
     if (tool === 'civ_refinery') return isReservedDeposit(t) ? 'none' : 'refinery';
+    // Same for the Hunting Lodge: it stands on open ground, never on a deposit. [feat-resource-deposits-fish-game]
+    if (tool === 'civ_hunting_lodge') return isReservedDeposit(t) ? 'none' : 'hunting_lodge';
     if (tool === 'civ_industry') {
       // A mine needs a real stone or gold-ore deposit (a bare hill gets a lumber mill), and a coal seam or oil field is
       // kept for its own decree: 'none' builds nothing, and the caller says why (depositRefusal).
@@ -6788,6 +6808,13 @@ export class WorldState implements WorldContext {
         validTiles: area,
         label: `${mw}×${mh} ${stDef.label}${this.lotScaleSuffix(st, mw, mh)}`,
       };
+    }
+
+    // [feat-resource-deposits-fish-game] A Hunting Lodge drag that crosses a coal seam or oil field builds nothing at
+    // all (applyToolToTiles refuses the whole drag), so the preview says so instead of counting the bare tiles.
+    if (tool === 'civ_hunting_lodge') {
+      const lodgeRefusal = this.depositRefusal(tool, coords);
+      if (lodgeRefusal) return emptyDetails(lodgeRefusal);
     }
 
     let valid = 0;
@@ -11058,6 +11085,12 @@ export class WorldState implements WorldContext {
         if (refineryRefusal && (this.infiniteMana || chosen.era >= STRUCTURE_DEFS.refinery.minEra)) {
           return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: refineryRefusal };
         }
+      }
+      if (tool === 'civ_hunting_lodge') {
+        // [feat-resource-deposits-fish-game] The Hunting Lodge never covers a coal seam or oil field either: a drag
+        // that crosses one builds nothing at all (it is Age I, so there is no era gate to skip this block).
+        const lodgeRefusal = this.depositRefusal(tool, coords);
+        if (lodgeRefusal) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: lodgeRefusal };
       }
       if (tool === 'civ_highway_ramp') coords = this.withTwinRamps(coords);
       let placed = 0;

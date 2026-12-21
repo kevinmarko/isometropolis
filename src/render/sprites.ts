@@ -1002,6 +1002,8 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_coal_mine') return 'coal_mine';
   if (tool === 'civ_oil_derrick') return 'oil_derrick';
   if (tool === 'civ_refinery') return 'refinery';
+  // The Hunting Lodge, like the Refinery, is refused on a coal seam or oil field. [feat-resource-deposits-fish-game]
+  if (tool === 'civ_hunting_lodge') return isReservedDeposit(t) ? 'none' : 'hunting_lodge';
   if (tool === 'civ_industry') {
     // Same rule as WorldState.resolveDecreeStructure: a mine needs a stone or gold-ore deposit, a coal seam or oil field
     // is refused.
