@@ -44,9 +44,10 @@ function map(preset: MapPreset, seed = SEED): MapGenResult {
 
 /**
  * FNV-1a over every tile's terrain, elevation, moisture, fertility, resources, variant and structure, plus the capitals.
- * Coal seams and oil fields are read as bare ground: each is added by its own pass after the pinned maps were taken
- * (coalGeneration.test.ts, oilGeneration.test.ts), so this still proves terrain, elevation and every other deposit are
- * exactly as pinned. [feat-resource-deposits-oil] oil masked like coal: the pins below needed no change.
+ * Coal seams, oil fields and fish shoals are read as bare ground: each is added by its own pass after the pinned maps
+ * were taken (coalGeneration.test.ts, oilGeneration.test.ts, fishGeneration.test.ts), so this still proves terrain,
+ * elevation and every other deposit are exactly as pinned. [feat-resource-deposits-oil] oil masked like coal: the pins
+ * below needed no change. [feat-resource-deposits-fish-game] fish masked the same way: nothing was re-pinned.
  */
 function fingerprint(m: MapGenResult): string {
   let h = 0x811c9dc5;
@@ -66,7 +67,7 @@ function fingerprint(m: MapGenResult): string {
       mix(t.elevation);
       mix(t.moisture);
       mix(t.fertility);
-      const seam = t.resourceNode === 'coal' || t.resourceNode === 'oil';
+      const seam = t.resourceNode === 'coal' || t.resourceNode === 'oil' || t.resourceNode === 'fish';
       str(seam ? 'none' : t.resourceNode);
       mix(seam ? 0 : t.resourceAmount);
       mix(t.variant);
