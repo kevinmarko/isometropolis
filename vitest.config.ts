@@ -131,6 +131,8 @@ export const HEAVY_TESTS = [
   'src/__tests__/coalSeamProtection.test.ts', // ~20 s: AI zoning and site picks over seeded worlds
   'src/__tests__/coalSave.test.ts', // ~7 s: close to the limit under full-suite load
   'src/__tests__/oilSave.test.ts', // ~6 s alone (same shape as coalSave): close to the limit under full-suite load
+  'src/__tests__/oilDerrick.test.ts', // ~30 s: a dozen small worlds, a seeded rival run and a 120-tick zoning run
+  'src/__tests__/oilGeneration.test.ts', // ~20 s: builds every map preset, plus twenty whole worlds (same shape as coalGeneration) [feat-resource-deposits-oil]
   'src/__tests__/coalSales.test.ts', // ~9-11 s: a dozen small worlds, about 35 income steps at ~150 ms each
 ];
 

@@ -368,6 +368,9 @@ export type StructureType =
   // [feat-resource-deposits] (appended; never reorder PACKED_STRUCTURES)
   | 'coal_mine'
   // [/feat-resource-deposits]
+  // [feat-resource-deposits-oil] (appended; never reorder PACKED_STRUCTURES)
+  | 'oil_derrick'
+  // [/feat-resource-deposits-oil]
   ;
 
 export type ToolId =
@@ -616,8 +619,11 @@ export type ToolId =
   | 'paint_beach'
   // [/feat-living-waterfronts]
   // [feat-resource-deposits]
-  | 'civ_coal_mine';
+  | 'civ_coal_mine'
   // [/feat-resource-deposits]
+  // [feat-resource-deposits-oil]
+  | 'civ_oil_derrick';
+  // [/feat-resource-deposits-oil]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {

@@ -34,7 +34,7 @@ import {
 import { resolveBuildingPlacementRot } from '../sim/stationAlignment.ts';
 import { DISTRICT_SPEC_DEFS, computeDistrictSummaries, getDistrictForTile } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
-import { hasStoneDeposit, isCoalSeam } from '../sim/mineSites.ts';
+import { hasStoneDeposit, isReservedDeposit } from '../sim/mineSites.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
@@ -998,9 +998,11 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_exchange') return 'stock_exchange';
   if (tool === 'civ_spaceport') return 'spaceport';
   if (tool === 'civ_coal_mine') return 'coal_mine';
+  if (tool === 'civ_oil_derrick') return 'oil_derrick';
   if (tool === 'civ_industry') {
-    // Same rule as WorldState.resolveDecreeStructure: a mine needs a stone or gold-ore deposit, a coal seam is refused.
-    if (isCoalSeam(t)) return 'none';
+    // Same rule as WorldState.resolveDecreeStructure: a mine needs a stone or gold-ore deposit, a coal seam or oil field
+    // is refused.
+    if (isReservedDeposit(t)) return 'none';
     return hasStoneDeposit(t) ? 'mine' : 'lumber_camp';
   }
   if (tool === 'civ_market') {

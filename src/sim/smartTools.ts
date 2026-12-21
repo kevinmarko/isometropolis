@@ -100,6 +100,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_farm',
           'civ_industry',
           'civ_coal_mine',
+          'civ_oil_derrick',
           'civ_workshop',
           'civ_food_plant',
           'civ_brewery',
@@ -471,6 +472,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_farm: 'farm',
   civ_industry: 'lumber_camp',
   civ_coal_mine: 'coal_mine',
+  civ_oil_derrick: 'oil_derrick',
   civ_workshop: 'workshop',
   civ_warehouse: 'warehouse',
   civ_factory: 'factory',
@@ -859,6 +861,13 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
         reason: 'Coal seam — place a Coal Mine to dig coal you can sell for gold.',
       };
     }
+    if (tile.resourceNode === 'oil') {
+      return {
+        tool: 'civ_oil_derrick',
+        label: '🛢️ Build Oil Derrick',
+        reason: 'Oil field — place an Oil Derrick to pump oil you can sell for gold.',
+      };
+    }
     if (tile.resourceNode === 'gold_ore' || tile.resourceNode === 'stone') {
       return {
         tool: 'civ_industry',
@@ -926,6 +935,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_funicular_station: 'funicular incline station valley summit mountain',
   civ_bike_share: 'bike share dock micro-mobility bicycles scooters station',
   civ_coal_mine: 'coal seam mine digging ore quarry gold sell',
+  civ_oil_derrick: 'oil field derrick pumping petroleum crude sell gold',
   civ_transit_portal: 'subway rail ramp portal transition',
   civ_transit: 'bus streetcar tram depot garage',
   civ_bus_stop: 'bus shelter curbside transit stop',

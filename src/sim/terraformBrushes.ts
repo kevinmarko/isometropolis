@@ -215,10 +215,16 @@ function settle(t: Tile, elev: ElevationLevel): void {
       t.resourceNode = 'none';
       t.resourceAmount = 0;
     }
+    // An oil field sits on lowland, so levelling lowland keeps it (it is not rock or ore).
     return;
   }
   if (elev === 2) {
     if (t.terrain !== 'lava') t.terrain = 'hill';
+    // Raising lowland to a hill buries the oil field: the generator puts fields on lowland only.
+    if (t.resourceNode === 'oil') {
+      t.resourceNode = 'none';
+      t.resourceAmount = 0;
+    }
     if (t.resourceNode === 'none' && prev !== 2 && hash01(t.x, t.y) < 0.5) {
       t.resourceNode = hash01(t.y, t.x) < 0.3 ? 'gold_ore' : 'stone';
       t.resourceAmount = 110;

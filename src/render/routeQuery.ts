@@ -80,6 +80,7 @@ const WORK_STRUCTS = new Set<StructureType>([
   'lumber_camp',
   'mine',
   'coal_mine',
+  'oil_derrick',
   'academy',
   'library',
   'campus_dorm',

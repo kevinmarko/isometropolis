@@ -201,7 +201,7 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
-import { hasStoneDeposit, isCoalSeam } from './mineSites.ts';
+import { hasStoneDeposit, isReservedDeposit } from './mineSites.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
@@ -1011,10 +1011,11 @@ export function pickArchetypeForZone(
       ['food_plant', 0.14],
     ]);
   }
-  // A coal seam is kept for the Coal Mine (no lumber camp or stone mine on one), and a stone mine needs a real stone or
-  // gold-ore deposit: a bare hill or scorched rock no longer counts, so a mining district only mines its deposits.
-  const onCoalSeam = isCoalSeam(t);
-  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && onCoalSeam)) {
+  // A coal seam or oil field is kept for its own decree (no lumber camp or stone mine on one), and a stone mine needs a
+  // real stone or gold-ore deposit: a bare hill or scorched rock no longer counts, so a mining district only mines its
+  // deposits.
+  const onReservedDeposit = isReservedDeposit(t);
+  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && onReservedDeposit)) {
     return tier === 1 ? 'lumber_camp' : pickInd(roll, [['furniture_mill', 0.52], ['workshop', 0.36], ['logistics_hub', era >= 2 ? 0.18 : 0]]);
   }
   if (spec === 'mining' && tier <= 2 && hasStoneDeposit(t)) {
@@ -1044,7 +1045,7 @@ export function pickArchetypeForZone(
   };
 
   if (tier === 1) {
-    if (!onCoalSeam && (t.terrain === 'forest' || t.resourceNode === 'timber')) return 'lumber_camp';
+    if (!onReservedDeposit && (t.terrain === 'forest' || t.resourceNode === 'timber')) return 'lumber_camp';
     if (hasStoneDeposit(t)) return 'mine';
     const fertile = t.terrain === 'fertile' || t.fertility >= 62 || era === 1;
     const options: Array<readonly [StructureType, number]> = [
@@ -1223,10 +1224,10 @@ export function isArchetypeValidForZoneTier(
     }
     if (st === 'business_park' || st === 'logistics_hub' || st === 'workshop' || st === 'furniture_mill' || st === 'food_plant') return true;
   }
-  // Mirrors the picker above, tile for tile: a coal seam is never given a lumber camp, and only a real deposit is given a
+  // Mirrors the picker above, tile for tile: a coal seam or oil field is never given a lumber camp, and only a real deposit is given a
   // mine. Off a deposit the ordinary pool below applies; a mine already standing there stays valid (built mines are
   // grandfathered, so the upgrade scan never tears one down for the new rule).
-  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && isCoalSeam(t))) {
+  if (spec === 'forestry' && tier <= 2 && !(tier === 1 && isReservedDeposit(t))) {
     return tier === 1 ? st === 'lumber_camp' : st === 'furniture_mill' || st === 'workshop' || (era >= 2 && st === 'logistics_hub');
   }
   if (spec === 'mining' && tier <= 2) {
@@ -2009,8 +2010,8 @@ export function processZonesForCiv(
     if (built >= maxNewZoneBuilds) break;
     const t = item.tile;
     if (t.zone === 'none' || (t.structure !== 'none' && t.structure !== 'ruins') || isMultiTile(t)) continue;
-    // A coal seam is kept for the Coal Mine: zoned growth never builds over one (and so never erases it).
-    if (isCoalSeam(t)) continue;
+    // A coal seam or oil field is kept for its own decree: zoned growth never builds over one (and so never erases it).
+    if (isReservedDeposit(t)) continue;
     // Empty commercial lots in a Nightlife & Neon Quarter are filled by growNightlifeQuarters (one varied venue at a
     // time, big ones included) instead of by ordinary shopfront growth.
     if (t.zone === 'commercial' && getDistrictForTile(ctx, t)?.specialization === 'nightlife_quarter') continue;
@@ -2070,7 +2071,7 @@ export function processZonesForCiv(
               (cell.structure !== 'none' && cell.structure !== 'ruins') ||
               isViaductOverhead(cell, ctx.tiles) ||
               isMultiTile(cell) ||
-              isCoalSeam(cell) || // a merged lot never swallows a neighbouring seam either
+              isReservedDeposit(cell) || // a merged lot never swallows a neighbouring seam or oil field either
               cell.onFire > 0 ||
               cell.plagueTimer > 0
             ) {
@@ -3006,14 +3007,14 @@ function touchesHighway(ctx: WorldContext, x: number, y: number): boolean {
   return false;
 }
 
-/** Every cell of a w x h footprint (origin top-left) is empty, level, buildable, off any coal seam and this civ's or unclaimed. */
+/** Every cell of a w x h footprint (origin top-left) is empty, level, buildable, off any coal seam or oil field and this civ's or unclaimed. */
 function footprintFree(ctx: WorldContext, civ: Civilization, x: number, y: number, w: number, h: number, elevation: number): boolean {
   for (let dy = 0; dy < h; dy++) {
     for (let dx = 0; dx < w; dx++) {
       if (!inBounds(x + dx, y + dy)) return false;
       const c = ctx.tiles[y + dy][x + dx];
       if (c.structure !== 'none' || c.elevatedDeck || c.elevation !== elevation || c.terrain === 'lava') return false;
-      if (isCoalSeam(c)) return false;
+      if (isReservedDeposit(c)) return false;
       if (c.ownerCivId !== null && c.ownerCivId !== civ.id) return false;
     }
   }
@@ -3059,8 +3060,9 @@ export function placeAiStructure(
         cell.subwayTunnel = true;
         maybeDiscoverTunnelArtifact(ctx, civ, cell, 'subway');
       }
-      // Site pickers keep clear of coal seams; this is the backstop for the few that do not: a seam is never erased.
-      if (!isCoalSeam(cell)) {
+      // Site pickers keep clear of coal seams and oil fields; this is the backstop for the few that do not: a deposit is
+      // never erased.
+      if (!isReservedDeposit(cell)) {
         cell.resourceNode = 'none';
         cell.resourceAmount = 0;
       }
@@ -3183,9 +3185,9 @@ function siteSharedScore(
   if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
   if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) return -Infinity;
   // Same rules as the Mill / Mine decree (mineSites.ts): a mine needs a real stone or gold-ore deposit, and no AI site
-  // of any kind lands on a coal seam, which is kept for the Coal Mine (building there would erase it).
+  // of any kind lands on a coal seam or oil field, which are kept for their own decrees (building there would erase it).
   if (kind === 'mine' && !hasStoneDeposit(t)) return -Infinity;
-  if (isCoalSeam(t)) return -Infinity;
+  if (isReservedDeposit(t)) return -Infinity;
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
   if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist

@@ -358,6 +358,18 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 2,
     summary: 'Digs coal out of a coal seam, one load a tick, until the seam runs dry. Coal sells for gold.',
   },
+  oil_derrick: {
+    type: 'oil_derrick',
+    label: 'Oil Derrick',
+    woodCost: 16,
+    stoneCost: 8,
+    goldCost: 20,
+    maxHp: 150,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: 'Pumps oil from an oil field, 3 tons a tick, until the field runs dry. Oil sells for gold.',
+  },
   workshop: {
     type: 'workshop',
     label: 'Artisan Workshop',
@@ -3761,6 +3773,7 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
     st === 'lumber_camp' ||
     st === 'mine' ||
     st === 'coal_mine' ||
+    st === 'oil_derrick' ||
     st === 'forge' ||
     st === 'workshop' ||
     st === 'warehouse' ||
@@ -4135,6 +4148,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: true, // drag across a patch: every seam in it gets a mine, other tiles are skipped
     shortcut: '',
     description: 'Digs a coal seam (find one on the Ore/Wood overlay). The mine drains its seam as it works, and coal sells for gold.',
+  },
+  civ_oil_derrick: {
+    id: 'civ_oil_derrick',
+    label: 'Decree: Oil Derrick',
+    shortLabel: 'Oil Derrick',
+    icon: '🛢️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 8,
+    goldCost: 20,
+    brushRadius: 0,
+    dragLine: true, // drag across a patch: every oil field in it gets a derrick, other tiles are skipped
+    shortcut: '',
+    description: 'Pumps an oil field (find one on the Ore/Wood overlay). The derrick drains its field as it works, and oil sells for gold.',
   },
   civ_workshop: {
     id: 'civ_workshop',

@@ -19,6 +19,16 @@ export function isCoalSeam(t: Tile): boolean {
   return t.resourceNode === 'coal';
 }
 
+/** True when the tile holds an oil field. Looks only at the deposit: fields sit on lowland, where cities grow. */
+export function isOilField(t: Tile): boolean {
+  return t.resourceNode === 'oil';
+}
+
+/** True for a deposit kept for its own decree (coal seam or oil field): nothing else may build over it. */
+export function isReservedDeposit(t: Pick<Tile, 'resourceNode'>): boolean {
+  return t.resourceNode === 'coal' || t.resourceNode === 'oil';
+}
+
 /** What a player is told about where a Stone & Ore Mine goes. */
 export const MINE_NEEDS_DEPOSIT_MESSAGE =
   'A Stone & Ore Mine needs a stone or gold-ore deposit under it: open the Ore/Wood overlay to find one.';
@@ -35,4 +45,18 @@ export const COAL_MINE_NEEDS_SEAM_MESSAGE = 'A Coal Mine needs a coal seam: open
  */
 export function isCoalMineToolVisible(civ: Pick<Civilization, 'coal'>): boolean {
   return civ.coal !== undefined;
+}
+
+/** Why the Mill / Mine and Coal Mine decrees will not build on an oil field. */
+export const OIL_FIELD_PROTECTED_MESSAGE = 'That is an oil field: use the Oil Derrick decree to pump it.';
+
+/** What a player is told when the Oil Derrick decree is aimed at ground with no oil field. */
+export const OIL_DERRICK_NEEDS_FIELD_MESSAGE = 'An Oil Derrick needs an oil field: open the Ore/Wood overlay to find one.';
+
+/**
+ * Whether the Oil Derrick button shows for this civ. A city from before oil existed (no oil stock at all) has no fields
+ * to pump and no oil to sell, so its toolbar stays as it was.
+ */
+export function isOilToolVisible(civ: Pick<Civilization, 'oil'>): boolean {
+  return civ.oil !== undefined;
 }

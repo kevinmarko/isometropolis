@@ -106,7 +106,7 @@ import {
   searchTools,
 } from '../sim/smartTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
-import { isCoalMineToolVisible } from '../sim/mineSites.ts';
+import { isCoalMineToolVisible, isOilToolVisible } from '../sim/mineSites.ts';
 import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate, goldLedgerHtml } from './coalDisplay.ts';
 import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
@@ -1696,6 +1696,9 @@ export class HudView {
     // A city from before coal existed has no seams to dig and no coal to sell: its toolbar has no Coal Mine button.
     const coalMineBtn = this.getBuildToolbarBtn('civ_coal_mine');
     if (coalMineBtn) coalMineBtn.hidden = !isCoalMineToolVisible(chosen);
+    // Same for oil: a city from before oil existed has no fields to pump and no oil to sell.
+    const oilDerrickBtn = this.getBuildToolbarBtn('civ_oil_derrick');
+    if (oilDerrickBtn) oilDerrickBtn.hidden = !isOilToolVisible(chosen);
 
     // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
     const maritimeBtns: ToolId[] = ['civ_rail', 'civ_el_rail', 'civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport'];

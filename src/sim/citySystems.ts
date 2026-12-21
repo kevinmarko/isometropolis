@@ -2247,6 +2247,7 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'lumber_camp':
     case 'mine':
     case 'coal_mine':
+    case 'oil_derrick':
       return 3 + level;
     case 'workshop':
       return 4 + level;
@@ -2640,6 +2641,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'lumber_camp':
     case 'mine':
     case 'coal_mine':
+    case 'oil_derrick':
     case 'power_plant':
     case 'school':
     case 'recycling_center':
@@ -3224,6 +3226,9 @@ function emitStructureStamps(
     case 'mine':
     case 'coal_mine':
       stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 26 * cleanAirMult);
+      break;
+    case 'oil_derrick':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 18 * cleanAirMult);
       break;
     case 'forge':
       stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 28 * cleanAirMult);
