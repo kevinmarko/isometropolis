@@ -21,6 +21,7 @@ import {
   FISH_TILE_FULL,
   boatOriginDock,
   civFishesShoals,
+  clearFishNode,
   docksNearShoals,
   findShoalFor,
   fishCatchFor,
@@ -159,6 +160,17 @@ function spawnBoat(w: WorldState, civId: number, at: { x: number; y: number }, h
     animPhase: 0,
     stateTimer: 0.2,
   });
+}
+
+/** True when any water tile (shallow or deep, at sea level) lies within `r` tiles of `at`, as a boat's home check reads it. */
+function waterWithin(w: WorldState, at: { x: number; y: number }, r: number): boolean {
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      const t = w.tiles[at.y + dy]?.[at.x + dx];
+      if (t && (t.terrain === 'water' || t.terrain === 'deep_water') && t.elevation === 0) return true;
+    }
+  }
+  return false;
 }
 
 function stockOf(w: WorldState, cells: Array<[number, number]>): number {
@@ -427,6 +439,36 @@ describe('player boats fish from their dock', () => {
     expect(w.tiles[FAR_SHOAL[1]][FAR_SHOAL[0]].resourceAmount).toBe(FISH_TILE_FULL);
   });
 
+  it('a boat whose home has no water within 3 tiles is paid nothing at a finished dock with no shoal in reach, as today', () => {
+    // Today's trip pays only when the boat can sail back to water within 3 tiles of its home. The capital is inland, so
+    // today's boat is never paid, and a dock with no shoal in reach must not change that: the fishing path pays only
+    // when it has a shoal to fish, never the flat trip on its own.
+    carveHarbor(w);
+    placeShoal(w, [POND_SHOAL], FISH_TILE_FULL); // in a closed pond: no boat can sail there
+    placeShoal(w, [FAR_SHOAL], FISH_TILE_FULL); // 32 tiles out: past FISH_REACH
+    const home = civ.capital!;
+    expect(waterWithin(w, home, 3)).toBe(false);
+    civ.food = 1000;
+    civ.gold = 1000;
+    civ.knowledge = 100;
+    const boat = spawnBoat(w, civ.id, WATER_A, home);
+    // A finished dock of its civ is right beside it, so the shoal rule alone keeps this boat on today's trip.
+    expect(nearestFinishedDock(w, civ, boat.x, boat.y, DOCK_ORIGIN_RANGE)).toEqual(WATER_A);
+    expect(shoalsInReach(w, WATER_A.x, WATER_A.y)).toBe(false);
+    expect(boatOriginDock(w, civ, boat)).toBeNull();
+
+    const trace: Array<[number, number, string]> = [];
+    const pays = runAndRecordPays(w, civ, 300, { trace, boats: [boat] });
+    // The boat did sail out on today's trips (it left the dock's water), and none of them paid.
+    expect(Math.max(...trace.map(([x, y]) => Math.hypot(x - (WATER_A.x + 0.5), y - (WATER_A.y + 0.5))))).toBeGreaterThanOrEqual(3.2);
+    expect(pays).toEqual([]);
+    expect(civ.food - 1000).toBe(0);
+    expect(civ.gold - 1000).toBe(0);
+    expect(civ.knowledge - 100).toBe(0);
+    expect(w.tiles[POND_SHOAL[1]][POND_SHOAL[0]].resourceAmount).toBe(FISH_TILE_FULL);
+    expect(w.tiles[FAR_SHOAL[1]][FAR_SHOAL[0]].resourceAmount).toBe(FISH_TILE_FULL);
+  });
+
   it('a boat with no finished dock within 10 tiles runs today\'s code even when its civ\'s dock has a shoal in reach', () => {
     const start = { x: 100, y: 30 };
     const runOnce = (withShoals: boolean): { pays: Pay[]; trace: Array<[number, number, string]> } => {
@@ -581,6 +623,42 @@ describe('shoal regrowth', () => {
     }
     expect(maxVisited).toBeLessThanOrEqual(Math.ceil(cells.length / FISH_REGROW_TICKS));
     expect(shoalRegrowthStats.rebuilds - rebuilds).toBeLessThanOrEqual(1);
+  });
+
+  it('a world saved and loaded midway regrows its shoals tick for tick like one that never was', () => {
+    // Two identical worlds, every shoal fished down to nothing so each tick of regrowth shows in the stock.
+    const build = (): WorldState => {
+      const world = new WorldState('living_pantheon', 2026);
+      for (const row of world.tiles) for (const t of row) if (t.resourceNode === 'fish') t.resourceAmount = 0;
+      return world;
+    };
+    const stocks = (world: WorldState): string[] =>
+      world.tiles.flat().filter((t) => t.resourceNode === 'fish').map((t) => `${t.x},${t.y}:${t.resourceAmount}`);
+    const step = (world: WorldState, ticks: number): void => {
+      for (let i = 0; i < ticks; i++) {
+        world.totalTicks++;
+        stepShoalRegrowth(world);
+      }
+    };
+    const live = build();
+    let reloaded = build();
+    step(live, 5);
+    step(reloaded, 5);
+    // The first shoal on the map is filled in, as a Raise Land brush would do. The running game keeps the list of shoals it
+    // scanned a few ticks ago (up to date within 240 ticks), a loaded game scans afresh and so lists one shoal fewer.
+    const first = live.tiles.flat().find((t) => t.resourceNode === 'fish')!;
+    clearFishNode(first);
+    clearFishNode(reloaded.tiles[first.y][first.x]);
+    reloaded = WorldState.deserialize(reloaded.serialize());
+    expect(reloaded.totalTicks).toBe(live.totalTicks);
+    // 20 is not a multiple of FISH_REGROW_TICKS, so a shoal whose turn came a tick earlier or later would show.
+    step(live, 20);
+    step(reloaded, 20);
+    const after = stocks(live);
+    expect(after.length).toBeGreaterThan(50);
+    expect(stocks(reloaded)).toEqual(after);
+    // Regrowth really ran: every shoal gained 4 or 5 stock in the 25 ticks.
+    for (const s of after) expect(Number(s.split(':')[1])).toBeGreaterThanOrEqual(4);
   });
 });
 

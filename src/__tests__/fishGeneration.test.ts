@@ -5,9 +5,10 @@
  * a map set to rich resources. [feat-resource-deposits-fish-game]
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FISH_REACH, FISH_TILE_FULL } from '../sim/fishing.ts';
+import { FISH_REACH, FISH_TILE_FULL, SHOAL_MIN_DIST } from '../sim/fishing.ts';
 import { FISH_CAPITAL_REACH, createWorldMap, placeFishShoals, type MapGenResult } from '../sim/mapGen.ts';
 import { MAP_PRESET_ORDER, computeMapStats } from '../sim/mapPresetInfo.ts';
+import { isWaterTile, labelRegions } from '../sim/mapPresetLayouts.ts';
 import { MAP_SIZE, type MapPreset, type Tile } from '../types.ts';
 
 const SEED = 2026;
@@ -27,12 +28,6 @@ function map(preset: MapPreset, seed = SEED): MapGenResult {
 function fishTiles(tiles: Tile[][]): Array<{ x: number; y: number; amount: number }> {
   const out: Array<{ x: number; y: number; amount: number }> = [];
   for (const row of tiles) for (const t of row) if (t.resourceNode === 'fish') out.push({ x: t.x, y: t.y, amount: t.resourceAmount });
-  return out;
-}
-
-function nodeList(tiles: Tile[][], kind: string): string[] {
-  const out: string[] = [];
-  for (const row of tiles) for (const t of row) if (t.resourceNode === kind) out.push(`${t.x},${t.y},${t.resourceAmount}`);
   return out;
 }
 
@@ -65,38 +60,6 @@ function nearestShallow(tiles: Tile[][], at: { x: number; y: number }, reach: nu
   return best;
 }
 
-/**
- * The preset pin's fingerprint (mapPresets.test.ts), with fish read as bare water alongside coal and oil. The pins
- * themselves live there; this proves the mask is exact: a map and the same map with its shoals stripped agree.
- */
-function fingerprint(tiles: Tile[][]): string {
-  let h = 0x811c9dc5;
-  const mix = (n: number): void => {
-    for (let b = 0; b < 3; b++) {
-      h ^= (n >>> (8 * b)) & 0xff;
-      h = Math.imul(h, 0x01000193);
-    }
-  };
-  const str = (s: string): void => {
-    for (let i = 0; i < s.length; i++) mix(s.charCodeAt(i));
-  };
-  for (let y = 0; y < MAP_SIZE; y++) {
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = tiles[y][x];
-      str(t.terrain);
-      mix(t.elevation);
-      mix(t.moisture);
-      mix(t.fertility);
-      const seam = t.resourceNode === 'coal' || t.resourceNode === 'oil' || t.resourceNode === 'fish';
-      str(seam ? 'none' : t.resourceNode);
-      mix(seam ? 0 : t.resourceAmount);
-      mix(t.variant);
-      str(t.structure);
-    }
-  }
-  return (h >>> 0).toString(16);
-}
-
 describe('fish shoals: new maps', () => {
   for (const preset of MAP_PRESET_ORDER) {
     for (const seed of SEEDS) {
@@ -112,16 +75,23 @@ describe('fish shoals: new maps', () => {
         }
       });
 
-      it(`${preset} (seed ${seed}): every capital with shallow water within ${FISH_CAPITAL_REACH} tiles has a shoal within ${FISH_REACH} tiles of the nearest such water`, () => {
+      it(`${preset} (seed ${seed}): every capital with shallow water within ${FISH_CAPITAL_REACH} tiles has a shoal in reach of the nearest such water, one a boat can work (${SHOAL_MIN_DIST} to ${FISH_REACH} tiles out) unless that water is a pond`, () => {
         const m = map(preset, seed);
+        const sea = labelRegions(m.tiles, isWaterTile); // the generator's own bodies of water
         const shoals = fishTiles(m.tiles);
         let checked = 0;
         for (const cap of m.spawns) {
           const shore = nearestShallow(m.tiles, cap, FISH_CAPITAL_REACH);
           if (!shore) continue; // no shallow water near the capital: it is allowed none
           checked++;
-          const best = Math.min(...shoals.map((s) => Math.hypot(s.x - shore.x, s.y - shore.y)));
-          expect(best, `${preset} ${seed} capital ${cap.x},${cap.y} shore ${shore.x},${shore.y}`).toBeLessThanOrEqual(FISH_REACH);
+          const dist = (p: { x: number; y: number }): number => Math.hypot(p.x - shore.x, p.y - shore.y);
+          const sameSea = (p: { x: number; y: number }): boolean => sea.comp[p.y * MAP_SIZE + p.x] === sea.comp[shore.y * MAP_SIZE + shore.x];
+          // A pond has no shallow tile SHOAL_MIN_DIST to FISH_REACH out in its own water, so it cannot hold a shoal a boat
+          // can work: the pond rule puts its shoals as near the shore as they fit, and there any shoal in reach will do.
+          const roomForATrip = m.tiles.some((row) => row.some((t) => isShallow(t) && sameSea(t) && dist(t) >= SHOAL_MIN_DIST && dist(t) <= FISH_REACH));
+          const counted = roomForATrip ? shoals.filter((s) => sameSea(s) && dist(s) >= SHOAL_MIN_DIST) : shoals;
+          const best = Math.min(...counted.map(dist)); // Infinity when none counts
+          expect(best, `${preset} ${seed} capital ${cap.x},${cap.y} shore ${shore.x},${shore.y} (room for a trip: ${roomForATrip})`).toBeLessThanOrEqual(FISH_REACH);
         }
         expect(checked, `${preset} ${seed}: at least one capital has shallow water near it`).toBeGreaterThan(0);
       });
@@ -179,22 +149,7 @@ describe('fish shoals: new maps', () => {
       expect(turned).toBe(fishTiles(m.tiles).length);
     });
 
-    it(`${preset}: coal seams, oil fields, stone and gold ore are exactly where they were`, () => {
-      const m = map(preset);
-      const bare = withoutFish(m.tiles);
-      // Everything but fish is the same map, so no older deposit can have been moved or wiped by the shoal pass.
-      for (const kind of ['coal', 'oil', 'stone', 'gold_ore']) {
-        expect(nodeList(bare, kind), kind).toEqual(nodeList(m.tiles, kind));
-      }
-      let changed = 0;
-      for (let y = 0; y < MAP_SIZE; y++) {
-        for (let x = 0; x < MAP_SIZE; x++) {
-          const a = m.tiles[y][x];
-          if (a.resourceNode !== 'fish' && (a.resourceNode !== bare[y][x].resourceNode || a.resourceAmount !== bare[y][x].resourceAmount)) changed++;
-        }
-      }
-      expect(changed).toBe(0);
-    });
+    // Terrain and the older deposits are pinned by mapPresets.test.ts (its fingerprint reads fish as bare water).
 
     it(`${preset}: shoal generation is deterministic and uses no rng()`, () => {
       const m = map(preset);
@@ -210,14 +165,6 @@ describe('fish shoals: new maps', () => {
         spy.mockRestore();
       }
       expect(fishTiles(bare)).toEqual(fishTiles(m.tiles));
-    });
-
-    it(`${preset}: the preset pin's terrain and older-deposit fingerprint are unchanged (the pin reads fish as none)`, () => {
-      for (const seed of SEEDS) {
-        const m = map(preset, seed);
-        expect(fishTiles(m.tiles).length).toBeGreaterThan(0);
-        expect(fingerprint(m.tiles), `${preset} ${seed}`).toBe(fingerprint(withoutFish(m.tiles)));
-      }
     });
 
     it(`${preset}: MapStats.fishShoals equals a direct count`, () => {
@@ -327,6 +274,9 @@ describe('fish shoals: placeFishShoals on a hand-made map', () => {
     for (const s of shoals) {
       expect(s.x, `${s.x},${s.y}`).toBeGreaterThanOrEqual(C + 15);
       expect(s.x, `${s.x},${s.y}`).toBeLessThanOrEqual(C + 17);
+      expect(Math.hypot(s.x - cap.x, s.y - cap.y), `${s.x},${s.y} from the capital`).toBeLessThanOrEqual(FISH_CAPITAL_REACH);
+      expect(tiles[s.y][s.x].terrain, `${s.x},${s.y}`).toBe('water');
+      expect(tiles[s.y][s.x].elevation, `${s.x},${s.y}`).toBe(0);
     }
   });
 

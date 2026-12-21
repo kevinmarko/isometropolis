@@ -29,7 +29,10 @@ export function isFishShoal(t: Tile): boolean {
   return t.resourceNode === 'fish' && t.terrain === 'water' && t.elevation === 0;
 }
 
-/** The shoal's stock held to `0..FISH_TILE_FULL` (an unreadable stock counts as empty, so a shoal refills from 0). */
+/**
+ * The shoal's stock held to `0..FISH_TILE_FULL` (an unreadable stock counts as empty, so a shoal refills from 0).
+ * On purpose unlike the load sanitiser (engine.ts): a live NaN means "nothing to catch", a damaged saved stock loads full.
+ */
 export function fishStock(t: Tile): number {
   const n = t.resourceAmount;
   if (!Number.isFinite(n)) return 0;
@@ -53,7 +56,7 @@ export const DOCK_ORIGIN_RANGE = 10;
 /** The player's spawner counts the boats this close (tiles) to each dock's water and launches at the emptiest dock. */
 export const DOCK_SPREAD_RANGE = 8;
 /** A shoal nearer than this to the dock's water is too close to be a trip (the same floor as a boat's random trip). */
-const SHOAL_MIN_DIST = 3.2;
+export const SHOAL_MIN_DIST = 3.2;
 
 /** Only the player's boats fish (same gate as `civPumpsOil`): rival economies stay exactly as they were. */
 export function civFishesShoals(ctx: WorldContext, civ: Civilization): boolean {
@@ -313,13 +316,16 @@ export function pickBoatDockWater(ctx: WorldContext, civ: Civilization, onlyNear
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Every `fish` tile on the map, found by one full scan. Rebuilt when absent, for a new tile array (new game, load) and
- * every SHOAL_REGISTRY_REFRESH_TICKS ticks; nothing about it is saved. Each tick steps a sixth of it, so each shoal
- * gains one stock every FISH_REGROW_TICKS ticks at a cost of a few dozen tiles per tick.
+ * Every `fish` tile on the map, found by one full scan and sorted into FISH_REGROW_TICKS buckets by the tile's own
+ * coordinates (`(y * MAP_SIZE + x) % FISH_REGROW_TICKS`). Rebuilt when absent, for a new tile array (new game, load) and
+ * every SHOAL_REGISTRY_REFRESH_TICKS ticks; nothing about it is saved. Each tick steps one bucket, a sixth of the shoals,
+ * so each shoal gains one stock every FISH_REGROW_TICKS ticks at a cost of a few dozen tiles per tick. A shoal's turn
+ * depends only on where it is and the tick, never on how many shoals the scan found before it, so a game that has been
+ * running and one just loaded from its save regrow every shoal on the same ticks.
  */
 interface ShoalRegistry {
   tiles: Tile[][];
-  list: Tile[];
+  buckets: Tile[][];
   builtTick: number;
 }
 const SHOAL_REGISTRY_REFRESH_TICKS = 240;
@@ -335,11 +341,11 @@ export function resetShoalRegistry(ctx: WorldContext): void {
 
 function buildShoalRegistry(ctx: WorldContext): ShoalRegistry {
   shoalRegrowthStats.rebuilds++;
-  const list: Tile[] = [];
+  const buckets: Tile[][] = Array.from({ length: FISH_REGROW_TICKS }, () => []);
   for (const row of ctx.tiles) {
-    for (const t of row) if (t.resourceNode === 'fish') list.push(t);
+    for (const t of row) if (t.resourceNode === 'fish') buckets[(t.y * MAP_SIZE + t.x) % FISH_REGROW_TICKS].push(t);
   }
-  const reg = { tiles: ctx.tiles, list, builtTick: ctx.totalTicks };
+  const reg = { tiles: ctx.tiles, buckets, builtTick: ctx.totalTicks };
   shoalRegistries.set(ctx, reg);
   return reg;
 }
@@ -359,10 +365,8 @@ export function stepShoalRegrowth(ctx: WorldContext): void {
     reg = buildShoalRegistry(ctx);
   }
   const phase = ((ctx.totalTicks % FISH_REGROW_TICKS) + FISH_REGROW_TICKS) % FISH_REGROW_TICKS;
-  const list = reg.list;
-  for (let i = phase; i < list.length; i += FISH_REGROW_TICKS) {
+  for (const t of reg.buckets[phase]) {
     shoalRegrowthStats.visited++;
-    const t = list[i];
     if (t.resourceNode !== 'fish') continue;
     if (!isFishShoal(t)) {
       clearFishNode(t);

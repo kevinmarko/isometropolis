@@ -145,6 +145,39 @@ describe('fish in the save format', () => {
     expect(at(fine).resourceAmount).toBe(12);
   });
 
+  it('a coal or oil tile whose saved stock is unreadable loads as 0, where a fish shoal loads full', () => {
+    const w = new WorldState('living_pantheon', 7);
+    const coal = findLandTile(w);
+    coal.resourceNode = 'coal';
+    coal.resourceAmount = Number.NaN;
+    const oil = findLandTile(w); // the first land tile now holds coal, so this is another one
+    oil.resourceNode = 'oil';
+    oil.resourceAmount = Number.NaN;
+    const goodCoal = findLandTile(w);
+    goodCoal.resourceNode = 'coal';
+    goodCoal.resourceAmount = 55;
+    const shoal = makeShoal(findShallow(w), Number.NaN);
+
+    const text = w.serialize();
+    // JSON turns a NaN into null, and the packed decode now keeps that null (it used to turn it into 0 on the spot)...
+    const payload = JSON.parse(text) as { mapSize: number; tileExtras: Array<[number, Record<string, unknown>]> };
+    const savedStock = (t: Tile): unknown => payload.tileExtras.find(([i]) => i === t.y * payload.mapSize + t.x)?.[1].ra;
+    for (const t of [coal, oil, shoal]) expect(savedStock(t)).toBeNull();
+
+    // ...so the restore decides what a null stock means. For a coal or oil deposit it is "nothing left": 0, and the
+    // deposit stays. For a fish shoal it is a damaged value, and the deliberate difference is a healthy full shoal.
+    const loaded = WorldState.deserialize(text);
+    const at = (t: Tile): Tile => loaded.tiles[t.y][t.x];
+    expect(at(coal).resourceNode).toBe('coal');
+    expect(at(coal).resourceAmount).toBe(0);
+    expect(at(oil).resourceNode).toBe('oil');
+    expect(at(oil).resourceAmount).toBe(0);
+    expect(at(goodCoal).resourceNode).toBe('coal');
+    expect(at(goodCoal).resourceAmount).toBe(55);
+    expect(at(shoal).resourceNode).toBe('fish');
+    expect(at(shoal).resourceAmount).toBe(FISH_TILE_FULL);
+  });
+
   it('a fish node on land or deep water loads as none', () => {
     const w = new WorldState('living_pantheon', 7);
     const land = findLandTile(w);
@@ -253,6 +286,9 @@ describe('a shoal never outlives its shallow water', () => {
   let shared: WorldState;
   let band = 0;
   beforeAll(() => {
+    // Seed 7 on purpose: the bands (x = 12 + 24 n, y = 20 to about 35) were laid out against this seed's map. Its capitals
+    // are at (49,137), (189,61) and (189,195), and the brushes read the terrain around each patch, so another seed or a
+    // map generator change can put a capital, city or hazard beside a band and break this group for a reason that is not fish.
     shared = new WorldState('living_pantheon', 7);
     shared.infiniteMana = true; // the terraform tools then run without costing faith
   });
@@ -330,6 +366,17 @@ describe('a shoal never outlives its shallow water', () => {
     expect(cliffShoal.elevation).toBeGreaterThan(0);
     expectGone(cliffShoal);
     expect(cliffShoal.resourceAmount).toBe(0);
+  });
+
+  it('the Beach tool (terra_beach) turns a shoal into sand and clears the node and the amount', () => {
+    const { w, CX, CY } = nextBand();
+    const t = makeShoal(w.tiles[CY][CX], 40);
+    // A different code path from the sculpt brushes above: the terraform tool reclaims shallow water as a level-1 beach.
+    expect(w.applyToolToTiles('terra_beach', [{ x: CX, y: CY }]).appliedCount).toBe(1);
+    expect(t.elevation).toBe(1);
+    expect(t.terrain).toBe('sand');
+    expectGone(t);
+    expect(t.resourceAmount).toBe(0);
   });
 
   it('a river carved through a shoal into deep water takes the shoal away', () => {
