@@ -7,6 +7,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { OIL_BUILDERS } from '../render3d/buildings/oilBuildings.ts';
+import { Frame, hash01, localSides, type Lot } from '../render3d/buildings/kit.ts';
+import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { BUILDING_BUILDERS } from '../render3d/buildings/registry.ts';
 import { INDUSTRIAL_BUILDERS } from '../render3d/buildings/industrial.ts';
 import type { ChunkBatches } from '../render3d/chunkTypes.ts';
@@ -154,6 +156,107 @@ describe('oil structure 3D looks', () => {
       setup(old, era, true);
       const other = triCount(build(world, mesh));
       expect(mine).not.toBe(other);
+    }
+  });
+
+  /**
+   * LOD views, built the way the renderer does (`enableLod()` batches): near = core + lodNear (detail props), far =
+   * core + lodFar (the stand-ins). Nothing above builds with LOD, so `detail()` / `farOnly()` are only exercised here.
+   */
+  describe('near and far LOD views', () => {
+    const N = 14;
+    const NONE = [false, false, false, false];
+    type Views = { near: GeoBatch[]; far: GeoBatch[]; standIn: GeoBatch[] };
+
+    function buildLod(st: OilType, era: number, powered: boolean, rot: number, hpFrac = 1): Views {
+      const tiles = Array.from({ length: N }, (_, y) =>
+        Array.from({ length: N }, (_, x) => ({ x, y, structure: 'none', zone: 'none', level: 1, multiTileOrigin: null }) as unknown as Tile)
+      );
+      const tx = 5, ty = 5;
+      const mk = (): GeoBatch => new GeoBatch().enableLod();
+      const b = { s: mk(), e: mk(), g: mk(), m: mk() };
+      const f = new Frame(b, tx + 0.5, ty + 0.5, 0, rot);
+      const damaged = hpFrac < 0.45;
+      const lot: Lot = {
+        t: tiles[ty][tx], st, tx, ty, w: 1, h: 1, y0: 0, f, hu: 0.5, hv: 0.5,
+        style: 'brick', theme: 'auto_era', level: 1, density: 1, era,
+        r: (salt: number) => hash01(tx, ty, salt),
+        tiles, state: undefined as never,
+        waterSides: localSides(NONE, rot), waterWorld: NONE, railSides: localSides(NONE, rot), railWorld: NONE,
+        lit: powered ? (damaged ? 0.2 : 0.7) : 0, abandoned: false, damaged, scorched: false,
+        civCol: rgb('#3b82f6'), season: 'Summer',
+      };
+      OIL_BUILDERS[st](lot);
+      const view = (kind: 'lodNear' | 'lodFar'): GeoBatch[] => {
+        const out: GeoBatch[] = [];
+        for (const bat of [b.s, b.e, b.g, b.m]) {
+          out.push(bat);
+          const child = bat[kind];
+          if (child) out.push(child);
+        }
+        return out;
+      };
+      return { near: view('lodNear'), far: view('lodFar'), standIn: [b.s.lodFar!, b.e.lodFar!, b.g.lodFar!, b.m.lodFar!] };
+    }
+
+    const triOf = (bats: GeoBatch[]): number => bats.reduce((n, x) => n + x.pos.length / 9, 0);
+    const emisOf = (bats: GeoBatch[]): number => {
+      let m = 0;
+      for (const bat of bats) for (const e of bat.emis) m = Math.max(m, e);
+      return m;
+    };
+
+    for (const { st, minEra } of cases) {
+      it(`${st}: the far view is cheaper than the near view, and both views are clean, inside the lot and glow only when powered`, () => {
+        const failures: string[] = [];
+        for (let era = minEra; era <= 5; era++) {
+          for (const powered of [true, false]) {
+            for (let rot = 0; rot < 4; rot++) {
+              const label = `${st} era=${era} powered=${powered} rot=${rot}`;
+              const v = buildLod(st, era, powered, rot);
+              const near = triOf(v.near), far = triOf(v.far);
+              if (!(far < near)) failures.push(`${label}: far ${far} triangles is not below near ${near}`);
+              if (far < 12) failures.push(`${label}: far view has only ${far} triangles`);
+              // The far-only stand-ins themselves (derrick tower box, refinery tank and column cylinders) must exist and be tall.
+              const standTris = triOf(v.standIn);
+              if (standTris < 10) failures.push(`${label}: only ${standTris} far-only stand-in triangles`);
+              let standTop = -Infinity;
+              for (const bat of v.standIn) for (let i = 1; i < bat.pos.length; i += 3) standTop = Math.max(standTop, bat.pos[i]);
+              if (!(standTop > (st === 'oil_derrick' ? 0.45 : 0.3))) failures.push(`${label}: stand-in top y ${standTop.toFixed(3)} is too low`);
+              // The far view is a substitute for the tower / tanks, not a copy of the near view: keep it well under it.
+              if (far > near * 0.7) failures.push(`${label}: far ${far} is over 70% of near ${near}`);
+              for (const [name, bats] of [['near', v.near], ['far', v.far]] as Array<[string, GeoBatch[]]>) {
+                const hits = findCoplanarOverlaps(bats);
+                if (hits.length) failures.push(`${label} ${name}: ${hits.length} coplanar overlaps`);
+                let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+                for (const bat of bats) {
+                  if (countDegenerate(bat) > 0) failures.push(`${label} ${name}: degenerate triangles`);
+                  for (let i = 0; i < bat.pos.length; i += 3) {
+                    const x = bat.pos[i], y = bat.pos[i + 1], z = bat.pos[i + 2];
+                    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) failures.push(`${label} ${name}: non-finite`);
+                    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+                  }
+                }
+                if (minX < 5 - 0.03 || maxX > 6 + 0.03 || minZ < 5 - 0.03 || maxZ > 6 + 0.03) {
+                  failures.push(`${label} ${name}: outside lot x ${minX.toFixed(3)}..${maxX.toFixed(3)} z ${minZ.toFixed(3)}..${maxZ.toFixed(3)}`);
+                }
+                const glow = emisOf(bats);
+                if (powered && glow < 2.5) failures.push(`${label} ${name}: powered glow ${glow} missing from this view`);
+                if (!powered && glow > 0) failures.push(`${label} ${name}: emissive ${glow} on a dark lot`);
+              }
+            }
+          }
+        }
+        expect(failures).toEqual([]);
+      });
+
+      it(`${st}: a damaged lot is dark in both LOD views`, () => {
+        for (let era = minEra; era <= 5; era++) {
+          const v = buildLod(st, era, true, 0, 0.2);
+          expect(emisOf(v.near)).toBe(0);
+          expect(emisOf(v.far)).toBe(0);
+        }
+      });
     }
   });
 });
