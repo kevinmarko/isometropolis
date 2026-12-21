@@ -638,7 +638,28 @@ export function emitConformingTrackRibbon(
   emitConformingRibbon(g, hi, pts, width, col, lift, offset, 0, false, startTan, endTan);
 }
 
+/**
+ * Lane-marking dashes are 0.016-0.024 wide (~0.3 px at zoom 0.55) and 0.14 long on a 0.26 pitch (~3 px): sub-pixel
+ * paint that flickers on a slow pan. With `wideCalm` they live in the ground's near-only LOD child (drawn above the
+ * terrain LOD zoom, 0.75) and the far view is plain asphalt.
+ */
 function emitConformingDashedRibbon(
+  g: GeoBatch,
+  hi: TileHeightInfo,
+  pts: ReadonlyArray<V3>,
+  width: number,
+  col: RGB,
+  lift: number,
+  offset = 0,
+  dashLen = 0.14,
+  gapLen = 0.12,
+  initialPhase = 0
+): void {
+  if (perfOn('wideCalm')) nearOnly(g, () => emitDashedRibbonInto(g, hi, pts, width, col, lift, offset, dashLen, gapLen, initialPhase));
+  else emitDashedRibbonInto(g, hi, pts, width, col, lift, offset, dashLen, gapLen, initialPhase);
+}
+
+function emitDashedRibbonInto(
   g: GeoBatch,
   hi: TileHeightInfo,
   pts: ReadonlyArray<V3>,

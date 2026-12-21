@@ -1,13 +1,17 @@
 // Art review captures: the working tree (and optionally a base ref) built and served as production bundles,
 // captured at the bookmarks, plus side-by-side base | head comparison images.
 //
-//   node tools/artReview.mjs [--shots wide,night] [--base origin/main] [--crop x,y,w,h] [--out dir] [--freeze]
+//   node tools/artReview.mjs [--shots wide,night] [--base origin/main] [--crop x,y,w,h] [--out dir] [--freeze] [--dpr 2] [--metrics]
 //
 //   --shots   names from the default bookmarks (tools/captureLib.mjs DEFAULT_SHOTS), or a full spec
 //             "name:x,y,zoom,day,rot;..." (SHOTS env works too). Default: all seven.
 //   --base    also capture this git ref (temporary worktree, removed afterwards) and write <shot>_compare.png.
 //   --crop    crop the compare images to this region of the 1440x900 page (e.g. 330,300,800,460).
 //   --out     output dir (default captures/art-review/<timestamp>, git-ignored).
+//   --dpr     deviceScaleFactor of the capture page (default 1; use 2 for what a Retina player sees, the game caps its
+//             own pixel ratio at 2). PNGs are 1440x900 x dpr; --crop stays in 1440x900 page pixels and is scaled.
+//   --metrics measure each captured PNG (edge gradient "sharp", luma mean, sd, bright share) and write metrics.json;
+//             with --base also prints head-vs-base deltas. See docs/perf/crispness.md.
 //   --freeze  freeze the animation clock (cars, water, people) so base and head differ only by the change.
 //
 // Why build + preview instead of the dev server: Vite's dev server hot-reloads when a source file changes, and a
@@ -21,6 +25,7 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SHOTS, openCapture, parseShots } from './captureLib.mjs';
+import { edgeMetrics } from './imageMetrics.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -31,6 +36,9 @@ const opt = (n, d) => {
 const BASE = opt('base', null);
 const CROP = opt('crop', null)?.split(',').map(Number) ?? null;
 const FREEZE = args.includes('--freeze');
+const DPR = Number(opt('dpr', '1'));
+if (!(DPR > 0 && DPR <= 4)) throw new Error(`--dpr must be a number in (0, 4], got ${opt('dpr', '1')}`);
+const METRICS = args.includes('--metrics');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const OUT = path.resolve(ROOT, opt('out', `captures/art-review/${stamp}`));
 
@@ -80,7 +88,7 @@ async function serveBuild(cwd, outDir, label) {
 }
 
 async function captureAll(url, label, shots) {
-  const cap = await openCapture({ url, freezeTime: FREEZE ? 0 : null });
+  const cap = await openCapture({ url, freezeTime: FREEZE ? 0 : null, dpr: DPR });
   const stats = {};
   try {
     // Throwaway warm-up of the first bookmark: the initial whole-map build is then done before any real shot, also
@@ -113,10 +121,10 @@ async function compose(shots) {
     if (!fs.existsSync(a) || !fs.existsSync(b)) continue;
     const uri = (f) => `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`;
     const data = await page.evaluate(
-      async ({ a, b, crop, base }) => {
+      async ({ a, b, crop, base, dpr }) => {
         const load = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.src = src; });
         const [ia, ib] = await Promise.all([load(a), load(b)]);
-        const [x, y, w, h] = crop ?? [0, 0, ia.width, ia.height];
+        const [x, y, w, h] = crop ? crop.map((v) => Math.round(v * dpr)) : [0, 0, ia.width, ia.height];
         const gap = 12, bar = 26;
         const c = document.createElement('canvas');
         c.width = w * 2 + gap; c.height = h + bar;
@@ -128,13 +136,74 @@ async function compose(shots) {
         g.fillText(`before (${base})`, 8, 18); g.fillText('after (working tree)', w + gap + 8, 18);
         return c.toDataURL('image/png').split(',')[1];
       },
-      { a: uri(a), b: uri(b), crop: CROP, base: BASE }
+      { a: uri(a), b: uri(b), crop: CROP, base: BASE, dpr: DPR }
     );
     const f = path.join(OUT, `${s.name}_compare.png`);
     fs.writeFileSync(f, Buffer.from(data, 'base64'));
     console.log(`compare: ${path.relative(ROOT, f)}`);
   }
   await browser.close();
+}
+
+/** Default measuring region: the middle of the page, away from the HUD (shotMode hides dialogs, not the HUD bars). */
+const DEFAULT_CROP_FRACTION = [0.2, 0.18, 0.6, 0.7]; // x, y, w, h as fractions of the image
+
+/** edgeMetrics (tools/imageMetrics.mjs) per PNG, run in a headless page on canvas pixels: no image library. */
+async function measure(shots, labels) {
+  const { loadPlaywright } = await import('./captureLib.mjs');
+  const { chromium, launchOptions } = loadPlaywright();
+  const browser = await chromium.launch(launchOptions);
+  const page = await browser.newPage();
+  const out = {};
+  try {
+    for (const s of shots) {
+      for (const label of labels) {
+        const f = path.join(OUT, `${label}_${s.name}.png`);
+        if (!fs.existsSync(f)) continue;
+        const src = `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`;
+        const m = await page.evaluate(
+          async ({ src, fn, crop, dpr, frac }) => {
+            const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+            const c = document.createElement('canvas');
+            c.width = img.width; c.height = img.height;
+            const g = c.getContext('2d', { willReadFrequently: true });
+            g.drawImage(img, 0, 0);
+            const data = g.getImageData(0, 0, img.width, img.height).data;
+            // eslint-disable-next-line no-new-func
+            const edgeMetrics = new Function(`return (${fn})`)();
+            const box = crop ? crop.map((v) => v * dpr) : [img.width * frac[0], img.height * frac[1], img.width * frac[2], img.height * frac[3]].map(Math.round);
+            return { ...edgeMetrics(data, img.width, img.height, box), width: img.width, height: img.height, crop: box };
+          },
+          { src, fn: edgeMetrics.toString(), crop: CROP, dpr: DPR, frac: DEFAULT_CROP_FRACTION }
+        ).catch((e) => { console.error(`metrics failed for ${f}: ${e.message}`); return null; });
+        (out[s.name] ??= {})[label] = m;
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  return out;
+}
+
+async function reportMetrics(labels) {
+  const m = await measure(shots, labels);
+  fs.writeFileSync(path.join(OUT, 'metrics.json'), JSON.stringify({ dpr: DPR, base: BASE, shots: m }, null, 2));
+  const f = (v, d = 2) => (v == null ? '-' : v.toFixed(d));
+  console.log('\nshot          side     sharp     mean       sd   bright');
+  for (const s of shots) {
+    for (const l of labels) {
+      const r = m[s.name]?.[l];
+      if (r) console.log(`${s.name.padEnd(14)}${l.padEnd(6)}${f(r.sharp).padStart(9)}${f(r.mean).padStart(9)}${f(r.sd).padStart(9)}${f(r.bright * 100, 1).padStart(8)}%`);
+    }
+  }
+  if (labels.length === 2) {
+    const pct = (a, b) => (b ? `${(((a - b) / b) * 100 >= 0 ? '+' : '')}${(((a - b) / b) * 100).toFixed(1)}%` : '-');
+    console.log('\nhead vs base    sharp     mean       sd   bright');
+    for (const s of shots) {
+      const b = m[s.name]?.base, h = m[s.name]?.head;
+      if (b && h) console.log(`${s.name.padEnd(14)}${pct(h.sharp, b.sharp).padStart(9)}${pct(h.mean, b.mean).padStart(9)}${pct(h.sd, b.sd).padStart(9)}${pct(h.bright, b.bright).padStart(9)}`);
+    }
+  }
 }
 
 const shots = pickShots();
@@ -161,6 +230,7 @@ try {
       base.stop();
     }
     await compose(shots);
+    if (METRICS) await reportMetrics(['base', 'head']);
     console.log('\nshot          base tris   head tris    change');
     for (const s of shots) {
       const b = report.baseStats[s.name], h = report.head[s.name];
@@ -179,5 +249,6 @@ try {
   }
   fs.rmSync(tmp, { recursive: true, force: true });
 }
+if (METRICS && !BASE) await reportMetrics(['head']);
 fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2));
 console.log(`\nimages in ${path.relative(ROOT, OUT)}/`);
