@@ -774,6 +774,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   post_office: 'building',
   war_memorial: 'building', // [feat-war-economy]
   oil_derrick: 'building', // [feat-resource-deposits-oil] reuses the mine's look for now
+  refinery: 'building', // [feat-resource-deposits-oil] reuses the factory's look for now
   museum: 'building',
   lighthouse: 'building',
   cathedral: 'building',

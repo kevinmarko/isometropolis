@@ -370,6 +370,7 @@ export type StructureType =
   // [/feat-resource-deposits]
   // [feat-resource-deposits-oil] (appended; never reorder PACKED_STRUCTURES)
   | 'oil_derrick'
+  | 'refinery'
   // [/feat-resource-deposits-oil]
   ;
 
@@ -622,7 +623,8 @@ export type ToolId =
   | 'civ_coal_mine'
   // [/feat-resource-deposits]
   // [feat-resource-deposits-oil]
-  | 'civ_oil_derrick';
+  | 'civ_oil_derrick'
+  | 'civ_refinery';
   // [/feat-resource-deposits-oil]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */

@@ -1699,9 +1699,11 @@ export class HudView {
     // Same for oil: a city from before oil existed has no fields to pump and no oil to sell.
     const oilDerrickBtn = this.getBuildToolbarBtn('civ_oil_derrick');
     if (oilDerrickBtn) oilDerrickBtn.hidden = !isOilToolVisible(chosen);
+    const refineryBtn = this.getBuildToolbarBtn('civ_refinery');
+    if (refineryBtn) refineryBtn.hidden = !isOilToolVisible(chosen);
 
     // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
-    const maritimeBtns: ToolId[] = ['civ_rail', 'civ_el_rail', 'civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport'];
+    const maritimeBtns: ToolId[] = ['civ_rail', 'civ_el_rail', 'civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport', 'civ_oil_derrick', 'civ_refinery'];
     for (const tid of maritimeBtns) {
       const minEra = getToolMinEra(tid);
       const btn = this.getBuildToolbarBtn(tid);

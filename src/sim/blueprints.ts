@@ -202,6 +202,7 @@ export const TOOL_FOR_STRUCTURE: Readonly<Partial<Record<StructureType, ToolId>>
   sewage_outfall: 'civ_sewage_outfall', sewage_plant: 'civ_sewage_plant', landfill: 'civ_landfill',
   incinerator: 'civ_incinerator', compost_yard: 'civ_compost', plasma_gasifier: 'civ_plasma_waste',
   wall: 'civ_wall',
+  refinery: 'civ_refinery', // [feat-resource-deposits-oil]
   // The market tool builds a dock beside water, so a market is only stampable on dry ground (checked in validate).
   market: 'civ_market',
 };

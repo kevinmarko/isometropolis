@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest';
 import { processZonesForCiv, stepCivilizationsTick } from '../sim/civAi.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import {
+  OIL_DERRICK_DRAIN_PER_TICK,
+  OIL_DERRICK_YIELD_PER_TICK,
   STRUCTURE_DEFS,
   TOOL_DEFS,
   ZONE_REDEVELOPABLE_STRUCTURES,
@@ -27,7 +29,7 @@ import {
   isOilToolVisible,
   isReservedDeposit,
 } from '../sim/mineSites.ts';
-import { ALL_SMART_TOOLS } from '../sim/smartTools.ts';
+import { ALL_SMART_TOOLS, getToolMinEra, recommendSmartToolForTile } from '../sim/smartTools.ts';
 import { applySculptBrush } from '../sim/terraformBrushes.ts';
 import { isVillagerWorkSite } from '../sim/units.ts';
 import type { Civilization, StructureType, Tile } from '../types.ts';
@@ -134,6 +136,23 @@ describe('the Oil Derrick decree: where it may stand', () => {
     expect(isSizableDecreeTool('civ_oil_derrick')).toBe(false);
     expect(ZONE_REDEVELOPABLE_STRUCTURES.has('oil_derrick')).toBe(false); // zoning must never replace it and erase the field
     expect(ALL_SMART_TOOLS).toContain('civ_oil_derrick');
+  });
+
+  it('the summary quotes the real pumping rate, which is also what the field loses', () => {
+    expect(STRUCTURE_DEFS.oil_derrick.summary).toContain(`${OIL_DERRICK_YIELD_PER_TICK} tons a tick`);
+    expect(OIL_DERRICK_YIELD_PER_TICK).toBe(OIL_DERRICK_DRAIN_PER_TICK);
+    expect(STRUCTURE_DEFS.oil_derrick.summary).toMatch(/^Pumps oil from an oil field, 3 tons a tick, until the field runs dry\. Oil sells for gold\.$/);
+  });
+
+  it('the tile suggestion offers the Oil Derrick only from Age II, and the toolbar locks it until then', () => {
+    const oil = { structure: 'none', resourceNode: 'oil', terrain: 'grass', fertility: 30 } as Tile;
+    expect(getToolMinEra('civ_oil_derrick')).toBe(2);
+    const early = recommendSmartToolForTile(oil, 1);
+    expect(early.tool).not.toBe('civ_oil_derrick');
+    const later = recommendSmartToolForTile(oil, 2);
+    expect(later.tool).toBe('civ_oil_derrick');
+    expect(later.label).toBe('🛢️ Build Oil Derrick');
+    expect(later.reason).toBe('Oil field — place an Oil Derrick to pump oil you can sell for gold.');
   });
 
   it('needs Age II, and costs wood, stone and gold but never any oil', () => {
@@ -333,6 +352,87 @@ describe('zoning, merged lots and the computer civs leave oil fields alone', () 
     expect(built).toBeGreaterThan(20);
     for (const t of fields) {
       expect(t.structure, `structure at ${t.x},${t.y}`).toBe('none');
+      expect(t.resourceNode).toBe('oil');
+      expect(t.resourceAmount).toBe(FIELD_TONS);
+    }
+  });
+
+  it('a merged lot never swallows an oil field: dense lots grow around fields without covering one', () => {
+    const world = new WorldState('living_pantheon', 9302);
+    world.infiniteMana = true;
+    world.paceYear = 40;
+    const civ = world.getChosenCiv();
+    civ.autoBuild = false;
+    civ.era = 3;
+    civ.population = 6000;
+    civ.residents = 6000;
+    civ.gold = 200_000;
+    civ.food = 100_000;
+    for (let y = 30; y < 80; y++) {
+      for (let x = 30; x < 80; x++) {
+        Object.assign(world.tiles[y][x], {
+          elevation: 1,
+          terrain: 'grass',
+          moisture: 75,
+          fertility: 50,
+          structure: 'none',
+          zone: 'none',
+          zoneDensity: 1,
+          multiTileOrigin: null,
+          multiTileSize: null,
+          ownerCivId: civ.id,
+          historic: false,
+          buildProgress: 0,
+          blightLevel: 0,
+          vacantSince: undefined,
+          resourceNode: 'none',
+          resourceAmount: 0,
+        });
+      }
+    }
+    put(world, civ, 40, 36, 'town_hall');
+    put(world, civ, 42, 36, 'power_plant');
+    put(world, civ, 43, 36, 'market');
+    put(world, civ, 44, 36, 'hospital');
+    put(world, civ, 46, 36, 'police_station');
+    put(world, civ, 48, 36, 'fire_station');
+    put(world, civ, 50, 36, 'university');
+    for (let dx = -1; dx <= 24; dx++) {
+      put(world, civ, 40 + dx, 37, 'road', { roadStyle: 'street', waterPipe: true });
+      put(world, civ, 40 + dx, 46, 'road', { roadStyle: 'street', waterPipe: true });
+    }
+    // Eight rows of high-density zoned lots between two streets: room for 2x1, 2x2 and slab parcels. A field sits on
+    // every fifth column of every other row, so a merged parcel has plenty of fields to swallow if nothing stops it.
+    const fields: Tile[] = [];
+    for (let y = 38; y <= 45; y++) {
+      for (let x = 40; x <= 63; x++) {
+        Object.assign(world.tiles[y][x], { zone: y < 42 ? 'residential' : 'commercial', zoneDensity: 3 });
+        if (x % 5 === 2 && y % 2 === 0) {
+          world.tiles[y][x].resourceNode = 'oil';
+          world.tiles[y][x].resourceAmount = FIELD_TONS;
+          fields.push(world.tiles[y][x]);
+        }
+      }
+    }
+    evaluateCitySystems(world);
+    for (let tick = 0; tick < 200; tick++) {
+      world.totalTicks = tick;
+      invalidateDesirabilityCache();
+      processZonesForCiv(world, civ, { residential: 95, commercial: 95, industrial: 95 });
+    }
+
+    // Not vacuous: parcels of more than one tile really were merged in this block.
+    let merged = 0;
+    for (let y = 38; y <= 45; y++) {
+      for (let x = 40; x <= 63; x++) {
+        const t = world.tiles[y][x];
+        if (t.multiTileOrigin !== null && t.structure !== 'none') merged++;
+      }
+    }
+    expect(merged).toBeGreaterThan(10);
+    for (const t of fields) {
+      expect(t.structure, `structure at ${t.x},${t.y}`).toBe('none');
+      expect(t.multiTileOrigin, `lot over ${t.x},${t.y}`).toBeNull();
       expect(t.resourceNode).toBe('oil');
       expect(t.resourceAmount).toBe(FIELD_TONS);
     }

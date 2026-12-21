@@ -204,7 +204,7 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
-import { hasStoneDeposit, isReservedDeposit } from './mineSites.ts';
+import { hasStoneDeposit, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
@@ -3369,6 +3369,8 @@ export interface CivStructureCounts {
   oilDerricks: number;
   /** The field tiles of the finished Oil Derricks that still have oil under them. Live tile objects: only the real income step may change them. */
   oilFields: Tile[];
+  /** Finished Oil Refineries. One is enough for the better oil price; a second adds nothing. [feat-resource-deposits-oil] */
+  refineries: number;
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3530,6 +3532,7 @@ export function createEmptyCounts(): CivStructureCounts {
     coalSeams: [],
     oilDerricks: 0,
     oilFields: [],
+    refineries: 0,
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -3786,6 +3789,9 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
       c.oilDerricks++;
       if (t.resourceNode === 'oil' && t.resourceAmount > 0) c.oilFields.push(t);
     }
+  } else if (t.structure === 'refinery') {
+    // Counted only when finished, so the price shown in the preview is the price paid.
+    if (isWorkingRefinery(t)) c.refineries++;
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
     if (spec === 'forestry') c.forestryWoodBonus += 0.7 * yieldWt;
@@ -4776,6 +4782,8 @@ export interface EconomyBreakdown {
   oilPerTick: number;
   /** Gold the oil stockpile sells for this tick, after this tick's pumping is added (0 for a city with no oil stock). */
   oilSalesGoldPerTick: number;
+  /** True while a finished Oil Refinery stands: oil sells at the refined price. [feat-resource-deposits-oil] */
+  oilRefined: boolean;
   goldPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
@@ -4854,8 +4862,9 @@ export function computeEconomyBreakdown(
     // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
     coalSalesGoldPerTick: civMinesCoal(ctx, civ) ? round1(coalSale((civ.coal ?? 0) + raw.coal).gold) : 0,
     oilPerTick: round1(raw.oil),
-    // The same sale the income step makes (at the crude price until the Refinery lands), on the stock after pumping.
-    oilSalesGoldPerTick: civPumpsOil(ctx, civ) ? round1(oilSale((civ.oil ?? 0) + raw.oil, false).gold) : 0,
+    // The same sale the income step makes, at the refined price while a finished Refinery stands, on the stock after pumping.
+    oilSalesGoldPerTick: civPumpsOil(ctx, civ) ? round1(oilSale((civ.oil ?? 0) + raw.oil, stat.refineries > 0).gold) : 0,
+    oilRefined: civPumpsOil(ctx, civ) && stat.refineries > 0,
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -8134,7 +8143,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
     let oilSaleGold = 0;
     if (pumpsOil) {
-      const sale = oilSale(civ.oil ?? 0, false); // Task 5 replaces `false` with the Refinery census
+      const sale = oilSale(civ.oil ?? 0, stat.refineries > 0); // one finished refinery is enough; a second adds nothing
       civ.oil = (civ.oil ?? 0) - sale.tons;
       oilSaleGold = sale.gold;
     }

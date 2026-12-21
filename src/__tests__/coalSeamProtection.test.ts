@@ -107,6 +107,89 @@ describe('zone growth keeps the coal seams', () => {
   });
 });
 
+describe('zone growth keeps coal seams out of merged lots', () => {
+  it('a merged lot never swallows a coal seam: dense lots grow around seams without covering one', () => {
+    const world = new WorldState('living_pantheon', 9203);
+    world.infiniteMana = true;
+    world.paceYear = 40;
+    const civ = world.getChosenCiv();
+    civ.autoBuild = false;
+    civ.era = 3;
+    civ.population = 6000;
+    civ.residents = 6000;
+    civ.gold = 200_000;
+    civ.food = 100_000;
+    for (let y = 30; y < 80; y++) {
+      for (let x = 30; x < 80; x++) {
+        Object.assign(world.tiles[y][x], {
+          elevation: 1,
+          terrain: 'grass',
+          moisture: 75,
+          fertility: 50,
+          structure: 'none',
+          zone: 'none',
+          zoneDensity: 1,
+          multiTileOrigin: null,
+          multiTileSize: null,
+          ownerCivId: civ.id,
+          historic: false,
+          buildProgress: 0,
+          blightLevel: 0,
+          vacantSince: undefined,
+          resourceNode: 'none',
+          resourceAmount: 0,
+        });
+      }
+    }
+    put(world, civ, 40, 36, 'town_hall');
+    put(world, civ, 42, 36, 'power_plant');
+    put(world, civ, 43, 36, 'market');
+    put(world, civ, 44, 36, 'hospital');
+    put(world, civ, 46, 36, 'police_station');
+    put(world, civ, 48, 36, 'fire_station');
+    put(world, civ, 50, 36, 'university');
+    for (let dx = -1; dx <= 24; dx++) {
+      put(world, civ, 40 + dx, 37, 'road', { roadStyle: 'street', waterPipe: true });
+      put(world, civ, 40 + dx, 46, 'road', { roadStyle: 'street', waterPipe: true });
+    }
+    // Eight rows of high-density zoned lots between two streets: room for 2x1, 2x2 and slab parcels. A seam sits on
+    // every fifth column of every other row, so a merged parcel has plenty of seams to swallow if nothing stops it.
+    const seams: Tile[] = [];
+    for (let y = 38; y <= 45; y++) {
+      for (let x = 40; x <= 63; x++) {
+        Object.assign(world.tiles[y][x], { zone: y < 42 ? 'residential' : 'commercial', zoneDensity: 3 });
+        if (x % 5 === 2 && y % 2 === 0) {
+          world.tiles[y][x].resourceNode = 'coal';
+          world.tiles[y][x].resourceAmount = SEAM_TONS;
+          seams.push(world.tiles[y][x]);
+        }
+      }
+    }
+    evaluateCitySystems(world);
+    for (let tick = 0; tick < 200; tick++) {
+      world.totalTicks = tick;
+      invalidateDesirabilityCache();
+      processZonesForCiv(world, civ, { residential: 95, commercial: 95, industrial: 95 });
+    }
+
+    // Not vacuous: parcels of more than one tile really were merged in this block.
+    let merged = 0;
+    for (let y = 38; y <= 45; y++) {
+      for (let x = 40; x <= 63; x++) {
+        const t = world.tiles[y][x];
+        if (t.multiTileOrigin !== null && t.structure !== 'none') merged++;
+      }
+    }
+    expect(merged).toBeGreaterThan(10);
+    for (const t of seams) {
+      expect(t.structure, `structure at ${t.x},${t.y}`).toBe('none');
+      expect(t.multiTileOrigin, `lot over ${t.x},${t.y}`).toBeNull();
+      expect(t.resourceNode).toBe('coal');
+      expect(t.resourceAmount).toBe(SEAM_TONS);
+    }
+  });
+});
+
 describe('a seeded rival run keeps the seams', () => {
   it('a rival building out a city strewn with seams builds around them and erases none', () => {
     const world = new WorldState('living_pantheon', 4242);

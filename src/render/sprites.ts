@@ -999,6 +999,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_spaceport') return 'spaceport';
   if (tool === 'civ_coal_mine') return 'coal_mine';
   if (tool === 'civ_oil_derrick') return 'oil_derrick';
+  if (tool === 'civ_refinery') return 'refinery';
   if (tool === 'civ_industry') {
     // Same rule as WorldState.resolveDecreeStructure: a mine needs a stone or gold-ore deposit, a coal seam or oil field
     // is refused.

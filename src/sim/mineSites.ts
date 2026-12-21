@@ -47,6 +47,14 @@ export function isCoalMineToolVisible(civ: Pick<Civilization, 'coal'>): boolean 
   return civ.coal !== undefined;
 }
 
+/**
+ * True for a finished Oil Refinery. A half-built one, or ruins, gives no premium: the census counts only these, so the
+ * price goes up the tick one is finished and drops back the tick the last one is gone. [feat-resource-deposits-oil]
+ */
+export function isWorkingRefinery(t: Pick<Tile, 'structure' | 'buildProgress'>): boolean {
+  return t.structure === 'refinery' && t.buildProgress >= 100;
+}
+
 /** Why the Mill / Mine and Coal Mine decrees will not build on an oil field. */
 export const OIL_FIELD_PROTECTED_MESSAGE = 'That is an oil field: use the Oil Derrick decree to pump it.';
 

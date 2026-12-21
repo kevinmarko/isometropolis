@@ -817,6 +817,7 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'coal_mine',
   // [feat-resource-deposits-oil] (appended; never reorder)
   'oil_derrick',
+  'refinery',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -5836,6 +5837,7 @@ export class WorldState implements WorldContext {
     // The seam itself is checked in canPlaceDecreeAt, so the era gate and refusal text still name the Coal Mine.
     if (tool === 'civ_coal_mine') return 'coal_mine';
     if (tool === 'civ_oil_derrick') return 'oil_derrick';
+    if (tool === 'civ_refinery') return 'refinery';
     if (tool === 'civ_industry') {
       // A mine needs a real stone or gold-ore deposit (a bare hill gets a lumber mill), and a coal seam or oil field is
       // kept for its own decree: 'none' builds nothing, and the caller says why (depositRefusal).

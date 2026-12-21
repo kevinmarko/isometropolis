@@ -403,7 +403,19 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 2,
-    summary: 'Pumps oil from an oil field, 3 tons a tick, until the field runs dry. Oil sells for gold.',
+    summary: `Pumps oil from an oil field, ${OIL_DERRICK_YIELD_PER_TICK} tons a tick, until the field runs dry. Oil sells for gold.`,
+  },
+  refinery: {
+    type: 'refinery',
+    label: 'Oil Refinery',
+    woodCost: 20,
+    stoneCost: 40,
+    goldCost: 80,
+    maxHp: 220,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 2,
+    summary: `Refines your oil: while one stands, oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}. One is enough.`,
   },
   workshop: {
     type: 'workshop',
@@ -3809,6 +3821,7 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
     st === 'mine' ||
     st === 'coal_mine' ||
     st === 'oil_derrick' ||
+    st === 'refinery' ||
     st === 'forge' ||
     st === 'workshop' ||
     st === 'warehouse' ||
@@ -4198,6 +4211,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: true, // drag across a patch: every oil field in it gets a derrick, other tiles are skipped
     shortcut: '',
     description: 'Pumps an oil field (find one on the Ore/Wood overlay). The derrick drains its field as it works, and oil sells for gold.',
+  },
+  civ_refinery: {
+    id: 'civ_refinery',
+    label: 'Decree: Oil Refinery',
+    shortLabel: 'Refinery',
+    icon: '🏭',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 20,
+    stoneCost: 40,
+    goldCost: 80,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: `Refines your oil: while one stands, oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}. One is enough.`,
   },
   civ_workshop: {
     id: 'civ_workshop',

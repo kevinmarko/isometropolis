@@ -2254,6 +2254,7 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'warehouse':
       return 5 + level;
     case 'factory':
+    case 'refinery': // [feat-resource-deposits-oil] jobs like a factory
       return 9 + level * 2;
     case 'office_tower':
       return 10 + level * 2;
@@ -2562,6 +2563,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'emporium':
     case 'department_store':
     case 'factory':
+    case 'refinery':
     case 'auto_plant':
     case 'steel_mill':
       return 20 + level * 2;
@@ -3229,6 +3231,9 @@ function emitStructureStamps(
       break;
     case 'oil_derrick':
       stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 18 * cleanAirMult);
+      break;
+    case 'refinery':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 30 * cleanAirMult);
       break;
     case 'forge':
       stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 28 * cleanAirMult);
