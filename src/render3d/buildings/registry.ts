@@ -28,6 +28,7 @@ import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructur
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { WAR_MEMORIAL_BUILDERS, type WarMemorialStructureType } from './warMemorialBuilding.ts';
 import { OIL_BUILDERS, type OilStructureType } from './oilBuildings.ts'; // [feat-resource-deposits-oil]
+import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -132,7 +133,8 @@ export type M2BuildingStructureType =
   | NatureReserveStructureType // [feat-living-waterfronts]
   | WaterfrontStructureType // [feat-living-waterfronts]
   | WarMemorialStructureType // [feat-war-economy]
-  | OilStructureType; // [feat-resource-deposits-oil]
+  | OilStructureType // [feat-resource-deposits-oil]
+  | HuntingStructureType; // [feat-resource-deposits-fish-game]
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -155,6 +157,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
   ...WAR_MEMORIAL_BUILDERS, // [feat-war-economy]
   ...OIL_BUILDERS, // [feat-resource-deposits-oil]
+  ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
 };
 
 /**
@@ -775,6 +778,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   war_memorial: 'building', // [feat-war-economy]
   oil_derrick: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
   refinery: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
+  hunting_lodge: 'building', // [feat-resource-deposits-fish-game] its own look (huntingBuildings.ts)
   museum: 'building',
   lighthouse: 'building',
   cathedral: 'building',

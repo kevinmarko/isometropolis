@@ -35,6 +35,8 @@ import { resolveBuildingPlacementRot } from '../sim/stationAlignment.ts';
 import { DISTRICT_SPEC_DEFS, computeDistrictSummaries, getDistrictForTile } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
 import { hasStoneDeposit, isReservedDeposit } from '../sim/mineSites.ts';
+import { isFishShoal } from '../sim/fishing.ts';
+import { fishShoalColors } from '../ui/fishGameDisplay.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
@@ -386,7 +388,7 @@ export function drawOverlayTint(
         : t.fertility > 45
           ? 'rgba(234, 179, 8, 0.35)'
           : 'rgba(120, 53, 15, 0.45)';
-  } else if (overlay === 'resources' && t.resourceNode !== 'none') {
+  } else if (overlay === 'resources' && t.resourceNode !== 'none' && (t.resourceNode !== 'fish' || isFishShoal(t))) {
     fill =
       t.resourceNode === 'gold_ore'
         ? 'rgba(250, 204, 21, 0.65)'
@@ -396,7 +398,9 @@ export function drawOverlayTint(
             ? 'rgba(38, 38, 42, 0.8)' // dark charcoal: nothing like stone grey, gold yellow or the green of timber and berries
             : t.resourceNode === 'oil'
               ? 'rgba(20, 28, 48, 0.82)' // blue-black: darker and bluer than coal's charcoal
-              : 'rgba(34, 197, 94, 0.48)';
+              : t.resourceNode === 'fish'
+                ? fishShoalColors(t).overlay // pale teal on the water; a dimmer shade while the shoal is below one worthwhile catch
+                : 'rgba(34, 197, 94, 0.48)';
   } else if (
     overlay === 'faith' &&
     (t.blessedTimer > 0 || t.structure === 'shrine' || t.structure === 'wonder' || t.structure === 'mage_tower' || t.structure === 'amphitheater')
@@ -1002,6 +1006,8 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_coal_mine') return 'coal_mine';
   if (tool === 'civ_oil_derrick') return 'oil_derrick';
   if (tool === 'civ_refinery') return 'refinery';
+  // The Hunting Lodge, like the Refinery, is refused on a coal seam or oil field. [feat-resource-deposits-fish-game]
+  if (tool === 'civ_hunting_lodge') return isReservedDeposit(t) ? 'none' : 'hunting_lodge';
   if (tool === 'civ_industry') {
     // Same rule as WorldState.resolveDecreeStructure: a mine needs a stone or gold-ore deposit, a coal seam or oil field
     // is refused.

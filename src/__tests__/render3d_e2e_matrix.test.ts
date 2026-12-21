@@ -247,6 +247,7 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   coal_mine: true, // [feat-resource-deposits]
   oil_derrick: true, // [feat-resource-deposits-oil]
   refinery: true, // +1 [feat-resource-deposits-oil]
+  hunting_lodge: true, // +1 [feat-resource-deposits-fish-game]
   // [/feat-city-gameplay-infra]
   gondola_station: true,
   funicular_station: true,
@@ -790,10 +791,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 185 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 185 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(185); // +1 [feat-resource-deposits-oil] (Oil Refinery), +7 [clean-tech-megaprojects], +5 tourism gateways, +5 modular airport pieces, +11 [feat-city-gameplay-infra], +4 [feat-transit-engineering], +8 [feat-living-waterfronts], +1 war memorial, +1 [feat-resource-deposits], +1 [feat-resource-deposits-oil]
-    expect(NON_NONE_STRUCTURES).toHaveLength(184); // +1 [feat-resource-deposits-oil] (Oil Refinery), [feat-transit-engineering] +4, [clean-tech-megaprojects] +7, [feat-living-waterfronts] +8, +1 war memorial, +1 [feat-resource-deposits], +1 [feat-resource-deposits-oil]
+describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 186 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(186); // +1 [feat-resource-deposits-fish-game] (Hunting Lodge), +1 [feat-resource-deposits-oil] (Oil Refinery), +7 [clean-tech-megaprojects], +5 tourism gateways, +5 modular airport pieces, +11 [feat-city-gameplay-infra], +4 [feat-transit-engineering], +8 [feat-living-waterfronts], +1 war memorial, +1 [feat-resource-deposits], +1 [feat-resource-deposits-oil]
+    expect(NON_NONE_STRUCTURES).toHaveLength(185); // +1 [feat-resource-deposits-fish-game] (Hunting Lodge), +1 [feat-resource-deposits-oil] (Oil Refinery), [feat-transit-engineering] +4, [clean-tech-megaprojects] +7, [feat-living-waterfronts] +8, +1 war memorial, +1 [feat-resource-deposits], +1 [feat-resource-deposits-oil]
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

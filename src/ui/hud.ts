@@ -109,6 +109,9 @@ import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible, isOilToolVisible, isWorkingRefinery } from '../sim/mineSites.ts';
 import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate, goldLedgerHtml, goldRateTooltip } from './coalDisplay.ts';
 import { oilChipView, oilInspectorText, oilStockKey, refineryInspectorText } from './oilDisplay.ts';
+import { dockInspectorText, foodChipTitle, foodNetWithSources, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
+import { docksNearShoals, nearestFinishedDock, nearestShoalDistance } from '../sim/fishing.ts';
+import { HUNT_RANGE, deerNear, habitatCount, herdCap } from '../sim/hunting.ts';
 import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
@@ -1629,9 +1632,13 @@ export class HudView {
     const fmtRate = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(1)}/t`;
 
     this.foodLabel.textContent = Math.floor(chosen.food).toLocaleString();
-    this.foodRateLabel.textContent = formatChipRate(econ.netFoodPerTick);
-    this.foodRateLabel.dataset.deficit = String(econ.netFoodPerTick < 0);
-    this.foodRateLabel.title = `Net ${fmtRate(econ.netFoodPerTick)} (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t)`;
+    // [feat-resource-deposits-fish-game] The Food chip counts what boats and hunters land on top of the buildings' net rate. With
+    // nothing landed (a fresh load, or no shoal or lodge) it reads exactly as before. The dock count is worked out only when
+    // fishing is landing food, so the common case adds nothing.
+    const foodNet = foodNetWithSources(econ);
+    this.foodRateLabel.textContent = formatChipRate(foodNet);
+    this.foodRateLabel.dataset.deficit = String(foodNet < 0);
+    this.foodRateLabel.title = foodChipTitle(econ, econ.fishingPerTick > 0 ? docksNearShoals(state, chosen) : 0, econ.huntingLodges);
     this.woodLabel.textContent = Math.floor(chosen.wood).toLocaleString();
     this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick);
     this.stoneLabel.textContent = Math.floor(chosen.stone).toLocaleString();
@@ -1885,8 +1892,8 @@ export class HudView {
       attract.openJobs >= 0
         ? `💼 ${econ.systems.jobsAvailable} Jobs (+${attract.openJobs} Open)`
         : `💼 ${econ.systems.jobsAvailable} Jobs (${attract.unemployed} Need)`;
-    const foodChipTone = econ.netFoodPerTick < 0.8 || chosen.food < 18 ? 'warn' : 'good';
-    const foodChipText = `🌾 ${fmtRate(econ.netFoodPerTick)} Food`;
+    const foodChipTone = foodNet < 0.8 || chosen.food < 18 ? 'warn' : 'good';
+    const foodChipText = `🌾 ${fmtRate(foodNet)} Food`;
 
     const nextGrowthStripHtml = `
       <span class="growth-chip" data-tone="${bedsChipTone}">${esc(bedsChipText)}</span>
@@ -2131,7 +2138,7 @@ export class HudView {
     const nextLedgerHtml = `
       <div class="ledger-title">${esc(chosen.name)} Live Yields (Per Tick)</div>
       <div class="ledger-rates">
-        <span>Food <strong>${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}</strong></span>
+        <span>Food <strong>${foodNet >= 0 ? '+' : ''}${foodNet.toFixed(1)}</strong></span>
         <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
         <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
         ${goldLedgerHtml(econ)}
@@ -3159,11 +3166,33 @@ export class HudView {
       .join('');
     const coalSeamText = coalInspectorText(tile);
     const oilFieldText = oilInspectorText(tile);
+    // [feat-resource-deposits-fish-game] A fish shoal, and the fishing and hunting lines of the player's own docks and lodges. The
+    // dock's reach and the lodge's herd are looked up here, when the card is built for that one tile, never for the map.
+    const shoalText = shoalInspectorText(tile);
+    const mineFinished = tile.ownerCivId === state.chosenCivId && tile.buildProgress >= 100;
+    const dockWater =
+      tile.structure === 'dock' && mineFinished
+        ? nearestFinishedDock(state, state.getChosenCiv(), tile.x + 0.5, tile.y + 0.5, 0.01)
+        : null;
+    const fishingText =
+      tile.structure === 'dock' && mineFinished
+        ? dockInspectorText(dockWater ? nearestShoalDistance(state, dockWater.x, dockWater.y) : null)
+        : '';
+    const huntingText =
+      tile.structure === 'hunting_lodge' && tile.ownerCivId === state.chosenCivId
+        ? lodgeInspectorText(
+            deerNear(state, tile.x, tile.y, HUNT_RANGE).length,
+            herdCap(habitatCount(state, tile.x, tile.y))
+          )
+        : '';
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       // First in the list for a bare seam and for a Coal Mine alike, so the player always finds it in the same place.
       coalSeamText ? row('Resources', esc(coalSeamText)) : '',
       oilFieldText ? row('Resources', esc(oilFieldText)) : '',
+      shoalText ? row('Resources', esc(shoalText)) : '',
+      fishingText ? row('Fishing', esc(fishingText)) : '',
+      huntingText ? row('Hunting', esc(huntingText)) : '',
       tile.structure === 'refinery' ? row('Refinery', esc(refineryInspectorText(isWorkingRefinery(tile)))) : '',
       worldArchRow,
       designActionsRow,
@@ -3208,7 +3237,8 @@ export class HudView {
           )
         : '',
       // A coal seam or oil field, or the mine or derrick on one, is named in the main list above ("Coal seam (N)" / "Seam exhausted" / "Oil field (N)" / "Field exhausted").
-      tile.resourceNode !== 'none' && !coalSeamText && !oilFieldText ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
+      // (A fish shoal is named in the main list too, and a stray fish node on land is inert, so neither shows a raw "fish (60)" here.)
+      tile.resourceNode !== 'none' && tile.resourceNode !== 'fish' && !coalSeamText && !oilFieldText ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
       row('Living Nearby', esc(unitSummary)),
       terrainEffectsText(state, nearbyUnits, tile) ? row('Terrain Effects', esc(terrainEffectsText(state, nearbyUnits, tile))) : '',
     ].join('');

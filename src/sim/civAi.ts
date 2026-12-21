@@ -205,6 +205,9 @@ import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpot
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
 import { hasStoneDeposit, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
+import { civFishesShoals, docksNearShoals, pickBoatDockWater } from './fishing.ts';
+import { lodgeNeedingHunter, stepHerds } from './hunting.ts';
+import { makeRoomForSpecialist } from './foodSources.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
@@ -3371,6 +3374,16 @@ export interface CivStructureCounts {
   oilFields: Tile[];
   /** Finished Oil Refineries. One is enough for the better oil price; a second adds nothing. [feat-resource-deposits-oil] */
   refineries: number;
+  /**
+   * Finished Hunting Lodges. Counted at 100% only, like a derrick, so a lodge still going up does nothing yet.
+   * [feat-resource-deposits-fish-game]
+   */
+  huntingLodges: number;
+  /**
+   * The tiles of those finished lodges. Live tile objects: the herd step (hunting.ts) reads this list instead of the map,
+   * and checks each lodge again before it acts. [feat-resource-deposits-fish-game]
+   */
+  huntingLodgeTiles: Tile[];
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3533,6 +3546,8 @@ export function createEmptyCounts(): CivStructureCounts {
     oilDerricks: 0,
     oilFields: [],
     refineries: 0,
+    huntingLodges: 0,
+    huntingLodgeTiles: [],
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -3738,7 +3753,7 @@ export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): numbe
   return Math.min(6, 1 / crowd + load / 60);
 }
 
-function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
+export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
   if (isMultiTile(t) && !isMultiTilePrimary(t)) {
     return;
   }
@@ -3792,6 +3807,12 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   } else if (t.structure === 'refinery') {
     // Counted only when finished, so the price shown in the preview is the price paid.
     if (isWorkingRefinery(t)) c.refineries++;
+  } else if (t.structure === 'hunting_lodge') {
+    // Finished lodges only: the preview censuses also pass half-built tiles, and a lodge in the ground does nothing.
+    if (t.buildProgress >= 100) {
+      c.huntingLodges++;
+      c.huntingLodgeTiles.push(t);
+    }
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
     if (spec === 'forestry') c.forestryWoodBonus += 0.7 * yieldWt;
@@ -4786,6 +4807,16 @@ export interface EconomyBreakdown {
   oilRefined: boolean;
   /** Tons of oil the gas power plants burned in place of gold on the last bill (0 for a city with no oil stock). */
   oilBurnedPerTick: number;
+  /**
+   * Food a tick the player's fishing boats have been landing from shoals, smoothed and to one decimal. 0 for a rival, and 0
+   * right after a load (the rate is never saved). It is on top of `netFoodPerTick`, which stays a pure function of buildings.
+   * [feat-resource-deposits-fish-game]
+   */
+  fishingPerTick: number;
+  /** The same for the player's hunters: food a tick brought home from deer. 0 for a rival and right after a load. */
+  huntingPerTick: number;
+  /** The player's finished Hunting Lodges (0 for a rival), for the Food chip's tooltip. */
+  huntingLodges: number;
   goldPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
@@ -4853,6 +4884,7 @@ export function computeEconomyBreakdown(
   const raw = computeRawYields(ctx, effectiveCiv, stat, tradeGold, sys);
   const exchangeGoldMult = stat.stockExchanges > 0 ? 1.18 : 1.0;
   const round1 = (v: number): number => Math.round(v * 10) / 10;
+  const landedRate = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? round1(v) : 0);
 
   return {
     foodPerTick: round1(raw.food),
@@ -4871,6 +4903,11 @@ export function computeEconomyBreakdown(
       : 0,
     oilRefined: civPumpsOil(ctx, civ) && stat.refineries > 0,
     oilBurnedPerTick: civPumpsOil(ctx, civ) ? round1(Math.min(civ.gasOilBurnedTons ?? 0, civ.oil ?? 0)) : 0,
+    // [feat-resource-deposits-fish-game] Only the player's boats and hunters land food; an unset, damaged or negative rolling
+    // rate (a fresh load has none) counts as 0.
+    fishingPerTick: civFishesShoals(ctx, civ) ? landedRate(civ.fishingRate) : 0,
+    huntingPerTick: civFishesShoals(ctx, civ) ? landedRate(civ.huntingRate) : 0,
+    huntingLodges: civFishesShoals(ctx, civ) ? stat.huntingLodges : 0,
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -6912,7 +6949,9 @@ function leisureShoreFit(ctx: WorldContext, civ: Civilization, x: number, y: num
       if (leisureShallow(c)) water++;
       else if (c.elevation === 1 && !leisureWater(c)) land++;
       else return null;
-      if (c.resourceNode !== 'none' || !leisureFree(ctx, civ, c, false)) return null;
+      // A fish shoal is no reason to refuse a pier or a berth (the game's own placement rule allows it); coal, oil and every
+      // other deposit still are. [feat-resource-deposits-fish-game]
+      if ((c.resourceNode !== 'none' && c.resourceNode !== 'fish') || !leisureFree(ctx, civ, c, false)) return null;
     }
   }
   return { water, land };
@@ -8715,9 +8754,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       );
     }
 
+    // [feat-resource-deposits-fish-game] The player's finished lodges keep a small herd of deer alive around them. The
+    // list is the census's, so nothing here scans the map; rivals (and captured lodges) never get a herd.
+    if (civ.id === ctx.chosenCivId && stat.huntingLodgeTiles.length > 0) stepHerds(ctx, civ, stat.huntingLodgeTiles);
+
     // Spawn citizens / boats / specialists when food & housing allow
     const maxAgentsPerCiv = aiMaxAgentsPerCiv(civ.era, civ.population, stat.barracks, civ.id !== ctx.chosenCivId);
-    const civUnits = ctx.units.filter(
+    let civUnits = ctx.units.filter(
       (u) => u.civId === civ.id && u.role !== 'avatar' && !isVehicleUnitRole(u.role)
     );
     // Civ-owned people/army units across all civs (wildlife and traffic vehicles are not part of the roster cap)
@@ -8726,6 +8769,45 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       const u = ctx.units[ui];
       if (u.civId !== null && u.role !== 'avatar' && !isVehicleUnitRole(u.role)) civOwnedUnitCount++;
     }
+    // [feat-resource-deposits-fish-game] A full roster (usually all villagers) still gets the boat a dock in reach of a
+    // shoal needs: when the player's roster is exactly at its cap and this pass could spawn, one idle villager is
+    // retired and the boat spawns in its place right now, so the civ never goes over its cap. Rivals never get here.
+    let makeRoomFor: UnitRole | null = null;
+    if (
+      civFishesShoals(ctx, civ) &&
+      stat.docks > 0 &&
+      civ.capital &&
+      civ.food >= 22 &&
+      civOwnedUnitCount < AI_GROWTH_CFG.civUnitCap &&
+      civUnits.length === Math.min(maxAgentsPerCiv, civ.housingCap)
+    ) {
+      let boats = 0;
+      for (const u of civUnits) if (u.role === 'boat') boats++;
+      if (boats < docksNearShoals(ctx, civ) && makeRoomForSpecialist(ctx, civ)) {
+        civUnits = ctx.units.filter((u) => u.civId === civ.id && u.role !== 'avatar' && !isVehicleUnitRole(u.role));
+        civOwnedUnitCount--;
+        makeRoomFor = 'boat';
+      }
+    }
+    // [feat-resource-deposits-fish-game] The same for the Hunting Lodge's hunter: a finished lodge with no hunter at its
+    // door gets one even when the roster is full of villagers (one idle villager is retired in its place, as for the
+    // boat above). Only the player's lodges count; a rival never gets here.
+    if (
+      makeRoomFor === null &&
+      civ.id === ctx.chosenCivId &&
+      stat.huntingLodges > 0 &&
+      civ.capital &&
+      civ.food >= 22 &&
+      civOwnedUnitCount < AI_GROWTH_CFG.civUnitCap &&
+      civUnits.length === Math.min(maxAgentsPerCiv, civ.housingCap) &&
+      lodgeNeedingHunter(stat.huntingLodgeTiles, civUnits) !== null &&
+      makeRoomForSpecialist(ctx, civ)
+    ) {
+      civUnits = ctx.units.filter((u) => u.civId === civ.id && u.role !== 'avatar' && !isVehicleUnitRole(u.role));
+      civOwnedUnitCount--;
+      makeRoomFor = 'hunter';
+    }
+    let huntersAdded = 0; // hunters spawned in this pass (the role counts below are taken before the spawns)
     const spawnBudget =
       civ.residents - civUnits.length >= 6 && civ.food >= 42 && civUnits.length + 1 < maxAgentsPerCiv ? 2 : 1;
     let spawned = 0;
@@ -8747,7 +8829,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       const rc = (r: UnitRole): number => roleCounts[r] ?? 0;
 
       let role: UnitRole = 'villager';
-      if (rc('builder') < 2 + Math.min(civ.id === ctx.chosenCivId ? 2 : 4, stat.municipalBlueprints)) {
+      if (makeRoomFor && spawnIdx === 0) {
+        role = makeRoomFor; // the place a villager was just retired for
+      } else if (rc('builder') < 2 + Math.min(civ.id === ctx.chosenCivId ? 2 : 4, stat.municipalBlueprints)) {
         role = 'builder';
       } else if (rc('priest') < Math.max(1, stat.shrines)) {
         role = 'priest';
@@ -8757,6 +8841,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         role = 'airship';
       } else if (rc('boat') < stat.docks && ctx.rng() < 0.7) {
         role = 'boat';
+      } else if (civ.id === ctx.chosenCivId && rc('hunter') + huntersAdded < stat.huntingLodges) {
+        role = 'hunter'; // [feat-resource-deposits-fish-game] one hunter per finished Hunting Lodge, the player's only
       } else if (rc('warship') < stat.docks + stat.seaForts) {
         role = 'warship';
       } else if (rc('trader') < stat.markets + stat.banks + stat.emporiums + stat.taverns + Math.max(0, stat.halls - 1)) {
@@ -8784,8 +8870,21 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
 
       let spawnX = civ.capital.x + 0.5;
       let spawnY = civ.capital.y + 0.5;
-      if (role === 'boat' || role === 'warship') {
-        const dock = findBuildSiteNearDockWater(ctx, civ);
+      let homeX = civ.capital.x;
+      let homeY = civ.capital.y;
+      if (role === 'hunter') {
+        // [feat-resource-deposits-fish-game] The hunter starts at, and calls home, a lodge that has none yet.
+        const lodge = lodgeNeedingHunter(stat.huntingLodgeTiles, civUnits, huntersAdded);
+        if (lodge) {
+          spawnX = lodge.x + 0.5;
+          spawnY = lodge.y + 0.5;
+          homeX = lodge.x;
+          homeY = lodge.y;
+        } else {
+          role = 'villager';
+        }
+      } else if (role === 'boat' || role === 'warship') {
+        const dock = findBuildSiteNearDockWater(ctx, civ, role === 'boat');
         if (dock) {
           spawnX = dock.x + 0.5;
           spawnY = dock.y + 0.5;
@@ -8820,8 +8919,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         tx: muster?.x ?? spawnX,
         ty: muster?.y ?? spawnY,
         state: 'idle',
-        homeX: civ.capital.x,
-        homeY: civ.capital.y,
+        homeX,
+        homeY,
         carryType: 'none',
         carryAmount: 0,
         hp: baseStat.hp,
@@ -8833,6 +8932,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         stateTimer: 0.2,
       });
       roleCounts[role] = (roleCounts[role] ?? 0) + 1;
+      if (role === 'hunter') huntersAdded++;
       civOwnedUnitCount++;
       spawned++;
     }
@@ -9208,7 +9308,18 @@ function hasOpenHarborWater(
   return false;
 }
 
-function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization): Tile | null {
+/**
+ * The water a new boat or warship launches from: beside the first finished harbor building in map-scan order. For the
+ * player's boats (`forBoat`) it is instead the finished Harbor Dock with a shoal in reach that has the fewest of their
+ * boats within DOCK_SPREAD_RANGE ([feat-resource-deposits-fish-game]). When no dock has a shoal in reach (an old save, a
+ * city whose docks have no shoal near them), and for rivals and warships, today's first-found choice stands, so those
+ * launch exactly where they always did.
+ */
+export function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization, forBoat = false): Tile | null {
+  if (forBoat && civFishesShoals(ctx, civ)) {
+    const spread = pickBoatDockWater(ctx, civ, true);
+    if (spread) return spread;
+  }
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = ctx.tiles[y][x];

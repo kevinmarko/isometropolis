@@ -137,6 +137,12 @@ export const HEAVY_TESTS = [
   'src/__tests__/oilSales.test.ts', // ~11 s: a dozen small worlds, about 50 income steps at ~150 ms each [feat-resource-deposits-oil]
   'src/__tests__/oilHud.test.ts', // ~8 s: drives the real HudView over several worlds, as coalHud does [feat-resource-deposits-oil]
   'src/__tests__/oilRefinery.test.ts', // ~14 s: a dozen small worlds, income steps at ~150 ms each and a 12-tick rival run [feat-resource-deposits-oil]
+  'src/__tests__/fishSave.test.ts', // ~9 s: six saves and loads (~1 s each) plus a shared terraform world [feat-resource-deposits-fish-game]
+  'src/__tests__/fishGeneration.test.ts', // ~22 s: builds every map preset at two seeds, plus a rerun of each and a few hand-made maps [feat-resource-deposits-fish-game]
+  'src/__tests__/huntingLodge.test.ts', // ~17 s: a dozen small worlds, saves and a 60-tick rival run (~10 s of it) [feat-resource-deposits-fish-game]
+  'src/__tests__/fishing.test.ts', // ~13 s: three worlds, ~6000 boat realtime steps and a short world-tick run [feat-resource-deposits-fish-game]
+  'src/__tests__/huntingHerd.test.ts', // ~30 s: ~23 s of it is two worlds stepped 100 world ticks (the rng twin), the rest small woodlands [feat-resource-deposits-fish-game]
+  'src/__tests__/hunterUnit.test.ts', // ~22 s: four spawner runs over real world ticks, plus a 400-tick hunting rate run and small woodlands [feat-resource-deposits-fish-game]
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

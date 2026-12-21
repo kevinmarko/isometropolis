@@ -209,7 +209,10 @@ lowers their cost. (3) Oil feeds industry with an output boost: more systems tou
   sale and refinery premium, the gas turbine paying from oil first and never worse than before, UI helpers, count
   updates in the tests that enumerate structure types.
 
-## Phase 3: fishing and hunting (outline; addendum before building)
+## Phase 3: fishing and hunting (outline; superseded)
+**The full Phase 3 design is `2026-12-21-resource-deposits-phase3-fish-game-design.md`** (fish shoals worked by the existing Harbor
+Dock, plus a new Hunting Lodge; the user chose option C). The outline below is kept as history and differs from it: shoals hold a
+stock directly like coal and oil, boats add the catch on top of the flat trip pay, and there is no collapse event.
 - **Fish:** a `'fish'` node on shallow water tiles; `resourceAmount` is the stock, tracked only for fished tiles
   (untouched water counts as full by hash), regrowing through a small registry rescanned on a slice of ticks. Fishing
   boats take a catch at sea and bring it home, crediting food at the existing boat-return payout. Overfishing collapses

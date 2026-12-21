@@ -246,6 +246,8 @@ const NOT_COPIED: Readonly<Partial<Record<StructureType, string>>> = {
   coal_mine: 'docks and resource camps (they depend on the shoreline and the ground)',
   oil_derrick: 'docks and resource camps (they depend on the shoreline and the ground)',
   lumber_camp: 'docks and resource camps (they depend on the shoreline and the ground)',
+  // [feat-resource-deposits-fish-game] a lodge hunts the deer around it, so it belongs to its ground like the other camps
+  hunting_lodge: 'docks and resource camps (they depend on the shoreline and the ground)',
 };
 for (const st of THEME_PARK_STRUCTURES) (NOT_COPIED as Partial<Record<StructureType, string>>)[st] = PARK_NOTE;
 

@@ -31,13 +31,13 @@ export function isReservedDeposit(t: Pick<Tile, 'resourceNode'>): boolean {
 
 /** What a player is told about where a Stone & Ore Mine goes. */
 export const MINE_NEEDS_DEPOSIT_MESSAGE =
-  'A Stone & Ore Mine needs a stone or gold-ore deposit under it: open the Ore and wood map layer to find one.';
+  'A Stone & Ore Mine needs a stone or gold-ore deposit under it: open the Resources map layer to find one.';
 
 /** Why the Mill / Mine decree will not build on a coal seam. */
 export const COAL_SEAM_PROTECTED_MESSAGE = 'That is a coal seam: use the Coal Mine decree to dig it.';
 
 /** What a player is told when the Coal Mine decree is aimed at ground with no coal seam. */
-export const COAL_MINE_NEEDS_SEAM_MESSAGE = 'A Coal Mine needs a coal seam: open the Ore and wood map layer to find one.';
+export const COAL_MINE_NEEDS_SEAM_MESSAGE = 'A Coal Mine needs a coal seam: open the Resources map layer to find one.';
 
 /**
  * Whether the Coal Mine button shows for this civ. A city from before coal existed (no coal stock at all) has no seams
@@ -66,8 +66,16 @@ export const REFINERY_ON_OIL_FIELD_MESSAGE =
 export const REFINERY_ON_COAL_SEAM_MESSAGE =
   'That is a coal seam: build the Refinery beside it and put a Coal Mine on the seam.';
 
+/** Why the Hunting Lodge decree will not build on an oil field (the field would be erased). */
+export const HUNTING_LODGE_ON_OIL_FIELD_MESSAGE =
+  'That is an oil field: build the Hunting Lodge on open ground beside it and keep the field for an Oil Derrick.';
+
+/** Why the Hunting Lodge decree will not build on a coal seam (the seam would be erased). */
+export const HUNTING_LODGE_ON_COAL_SEAM_MESSAGE =
+  'That is a coal seam: build the Hunting Lodge on open ground beside it and keep the seam for a Coal Mine.';
+
 /** What a player is told when the Oil Derrick decree is aimed at ground with no oil field. */
-export const OIL_DERRICK_NEEDS_FIELD_MESSAGE = 'An Oil Derrick needs an oil field: open the Ore and wood map layer to find one.';
+export const OIL_DERRICK_NEEDS_FIELD_MESSAGE = 'An Oil Derrick needs an oil field: open the Resources map layer to find one.';
 
 /**
  * Whether the Oil Derrick button shows for this civ. A city from before oil existed (no oil stock at all) has no fields

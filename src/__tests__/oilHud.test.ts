@@ -1,7 +1,7 @@
 /**
  * What the player sees of oil: the top-bar chip (stock and net tons a tick), the gold rate and ledger that now include the
  * oil sale, the tile inspector lines for an oil field, an Oil Derrick and a Refinery, the refusal messages, and the colour
- * a field gets on the Ore/Wood overlay and the minimap.
+ * a field gets on the Resources overlay and the minimap.
  *
  * The HUD is the real `HudView` driven through its real update methods over a stub `document` (the same approach as
  * coalHud.test.ts). Small hand-made arenas on a `living_pantheon` world with no rivals; no macro tick is ever stepped.
@@ -315,13 +315,13 @@ describe('the oil chip', () => {
     expect(tip).toContain('Power plants and vehicles never need oil');
     expect(tip).toContain('3.0 tons pumped'); // this tick's pumping, from the economy breakdown
     expect(tip).toContain(`+${oilSale(10 + LOAD, false).gold.toFixed(1)} gold`); // this tick's sale
-    expect(tip).not.toContain('Ore and wood map layer'); // something is being pumped
+    expect(tip).not.toContain('Resources map layer'); // something is being pumped
     expect(tip).not.toContain('Your Refinery is working');
     expect(tip).not.toMatch(/undefined|NaN|_/);
 
     // With nothing pumped it says what to do.
     const idle = chipTitle({ oil: 0 }, { oilPerTick: 0, oilSalesGoldPerTick: 0, oilRefined: false, oilBurnedPerTick: 0 });
-    expect(idle).toContain('the Ore and wood map layer shows where the fields are');
+    expect(idle).toContain('the Resources map layer shows where the fields are');
     expect(idle).toContain('dark blue');
     expect(idle).toContain('Build an Oil Derrick on an oil field');
     expect(idle).not.toMatch(/undefined|NaN|_/);
@@ -550,7 +550,7 @@ describe('the tile inspector', () => {
 
 describe('the refusal messages', () => {
   it('say what to build on, and where to look', () => {
-    expect(OIL_DERRICK_NEEDS_FIELD_MESSAGE).toContain('Ore and wood map layer');
+    expect(OIL_DERRICK_NEEDS_FIELD_MESSAGE).toContain('Resources map layer');
     expect(OIL_DERRICK_NEEDS_FIELD_MESSAGE).toContain('oil field');
     expect(OIL_FIELD_PROTECTED_MESSAGE).toContain('Oil Derrick decree');
     expect(OIL_FIELD_PROTECTED_MESSAGE).toContain('oil field');
@@ -567,7 +567,7 @@ describe('the refusal messages', () => {
 
 // ---- the colour ---------------------------------------------------------------------------------------------------------
 
-describe('the Ore/Wood overlay colours', () => {
+describe('the Resources overlay colours', () => {
   let w: WorldState;
   beforeEach(() => {
     w = freshArena().w;

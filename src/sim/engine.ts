@@ -436,11 +436,15 @@ import {
   OIL_FIELD_PROTECTED_MESSAGE,
   REFINERY_ON_COAL_SEAM_MESSAGE,
   REFINERY_ON_OIL_FIELD_MESSAGE,
+  HUNTING_LODGE_ON_COAL_SEAM_MESSAGE, // [feat-resource-deposits-fish-game]
+  HUNTING_LODGE_ON_OIL_FIELD_MESSAGE,
   hasStoneDeposit,
   isCoalSeam,
   isOilField,
   isReservedDeposit,
 } from './mineSites.ts';
+import { FISH_TILE_FULL } from './fishing.ts';
+import { stepFishAndGameTick } from './foodSources.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import { CASINO_THEMES } from './nightlife.ts';
 import {
@@ -541,6 +545,19 @@ import {
   getRailCurveGeom,
 } from '../types.ts';
 
+/**
+ * [feat-resource-deposits-fish-game] The fish-and-game civ fields are transient (sim/foodSources.ts). serialize (the save
+ * file), toSnapshot (undo) and restoreFromSnapshot (every load) all copy civs with a spread, which would carry them, so
+ * all three overwrite them with undefined: JSON.stringify then leaves them out of the save, and a load restarts them.
+ */
+const TRANSIENT_FISH_AND_GAME_FIELDS = {
+  fishLandedFood: undefined,
+  fishingRate: undefined,
+  gameTakenFood: undefined,
+  huntingRate: undefined,
+  roomMadeTick: undefined,
+} as const;
+
 function cloneCurveTileGeom(g: CurveTileGeom): CurveTileGeom {
   const num = (v: unknown, fb: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
   const pair = (p: unknown, fx: number, fz: number): [number, number] =>
@@ -581,6 +598,7 @@ const PACKED_RESOURCES: readonly ResourceNode[] = [
   'gold_ore',
   'coal',
   'oil', // [feat-resource-deposits-oil] (appended; never reorder)
+  'fish', // [feat-resource-deposits-fish-game] (appended; never reorder)
 ];
 
 /** Bytes per tile in the compact save (`packedTiles`). */
@@ -820,6 +838,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   // [feat-resource-deposits-oil] (appended; never reorder)
   'oil_derrick',
   'refinery',
+  // [feat-resource-deposits-fish-game] (appended; never reorder)
+  'hunting_lodge',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -5194,6 +5214,7 @@ export class WorldState implements WorldContext {
 
     this.macroCycle = stepMacroEconomyTick(this);
     stepElementsTick(this);
+    stepFishAndGameTick(this); // [feat-resource-deposits-fish-game] shoals regrow; the fishing / hunting rates fold
     const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(this);
     stepIncidentsTick(this);
     // [clean-tech-megaprojects] cheap per-tick upkeep; each scans only its own structures
@@ -5808,11 +5829,22 @@ export class WorldState implements WorldContext {
    * Why a deposit decree refuses `coords`. The Mill / Mine decree never builds over a coal seam or an oil field (that
    * would erase it), alone or inside a dragged lot, and names the deposit it met first. The Coal Mine decree builds on
    * nothing but a seam, so it is refused when no tile of the drag holds one (with the oil message if the drag holds a
-   * field); the Oil Derrick decree likewise needs a field. The Refinery decree never builds over a seam or a field
-   * either (it names them and says to build beside). Null for any other tool, or when the drag has what the tool needs.
+   * field); the Oil Derrick decree likewise needs a field. The Refinery and Hunting Lodge decrees never build over a
+   * seam or a field either (they name them and say to build beside). Null for any other tool, or when the drag has
+   * what the tool needs. Every placement path of a structure that must not erase a deposit asks this one question:
+   * the single-tile decree loop, the dragged lot branches of `applyToolToTiles` and of `previewToolDetails`, and the
+   * preview of one tile.
    */
   private depositRefusal(tool: ToolId, coords: Coord[]): string | null {
-    if (tool !== 'civ_industry' && tool !== 'civ_coal_mine' && tool !== 'civ_oil_derrick' && tool !== 'civ_refinery') return null;
+    if (
+      tool !== 'civ_industry' &&
+      tool !== 'civ_coal_mine' &&
+      tool !== 'civ_oil_derrick' &&
+      tool !== 'civ_refinery' &&
+      tool !== 'civ_hunting_lodge' // [feat-resource-deposits-fish-game]
+    ) {
+      return null;
+    }
     let anySeam = false;
     let anyField = false;
     let firstReserved: Tile | null = null;
@@ -5831,6 +5863,9 @@ export class WorldState implements WorldContext {
     if (!firstReserved) return null;
     if (tool === 'civ_refinery') {
       return isOilField(firstReserved) ? REFINERY_ON_OIL_FIELD_MESSAGE : REFINERY_ON_COAL_SEAM_MESSAGE;
+    }
+    if (tool === 'civ_hunting_lodge') {
+      return isOilField(firstReserved) ? HUNTING_LODGE_ON_OIL_FIELD_MESSAGE : HUNTING_LODGE_ON_COAL_SEAM_MESSAGE;
     }
     return isOilField(firstReserved) ? OIL_FIELD_PROTECTED_MESSAGE : COAL_SEAM_PROTECTED_MESSAGE;
   }
@@ -5908,6 +5943,8 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_oil_derrick') return 'oil_derrick';
     // A coal seam or oil field is never built over: 'none' builds nothing, and the caller says why (depositRefusal).
     if (tool === 'civ_refinery') return isReservedDeposit(t) ? 'none' : 'refinery';
+    // Same for the Hunting Lodge: it stands on open ground, never on a deposit. [feat-resource-deposits-fish-game]
+    if (tool === 'civ_hunting_lodge') return isReservedDeposit(t) ? 'none' : 'hunting_lodge';
     if (tool === 'civ_industry') {
       // A mine needs a real stone or gold-ore deposit (a bare hill gets a lumber mill), and a coal seam or oil field is
       // kept for its own decree: 'none' builds nothing, and the caller says why (depositRefusal).
@@ -6812,6 +6849,13 @@ export class WorldState implements WorldContext {
         validTiles: area,
         label: `${mw}×${mh} ${stDef.label}${this.lotScaleSuffix(st, mw, mh)}`,
       };
+    }
+
+    // [feat-resource-deposits-fish-game] A Hunting Lodge drag that crosses a coal seam or oil field builds nothing at
+    // all (applyToolToTiles refuses the whole drag), so the preview says so instead of counting the bare tiles.
+    if (tool === 'civ_hunting_lodge') {
+      const lodgeRefusal = this.depositRefusal(tool, coords);
+      if (lodgeRefusal) return emptyDetails(lodgeRefusal);
     }
 
     let valid = 0;
@@ -11083,6 +11127,12 @@ export class WorldState implements WorldContext {
           return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: refineryRefusal };
         }
       }
+      if (tool === 'civ_hunting_lodge') {
+        // [feat-resource-deposits-fish-game] The Hunting Lodge never covers a coal seam or oil field either: a drag
+        // that crosses one builds nothing at all (it is Age I, so there is no era gate to skip this block).
+        const lodgeRefusal = this.depositRefusal(tool, coords);
+        if (lodgeRefusal) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: lodgeRefusal };
+      }
       if (tool === 'civ_highway_ramp') coords = this.withTwinRamps(coords);
       let placed = 0;
       let activeBridgeGroupId: number | null = null;
@@ -11815,6 +11865,7 @@ export class WorldState implements WorldContext {
       })(),
       civs: this.civs.map((c) => ({
         ...c,
+        ...TRANSIENT_FISH_AND_GAME_FIELDS, // [feat-resource-deposits-fish-game] never saved
         capital: c.capital ? { ...c.capital } : null,
         cities: (c.cities ?? []).map((ct) => ({ ...ct })),
         rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
@@ -12051,11 +12102,25 @@ export class WorldState implements WorldContext {
             : structure === 'drawbridge'
               ? 'drawbridge'
               : undefined);
+        // [feat-resource-deposits-fish-game] A fish node is only real on shallow water at sea level: a stray one (on land,
+        // deep water or raised ground) loads as no deposit. On a real shoal a stock that is not a number from 0 to full
+        // (NaN, negative, over-full) loads as a full shoal; a stored 0 stays 0, because a fished-out shoal refills.
+        let resourceNode = t.resourceNode ?? 'none';
+        let resourceAmount = t.resourceAmount ?? 0;
+        if (resourceNode === 'fish') {
+          const stock: unknown = t.resourceAmount; // raw: null (what JSON makes of a NaN) is not a stock
+          if (t.terrain !== 'water' || t.elevation !== 0) {
+            resourceNode = 'none';
+            resourceAmount = 0;
+          } else if (stock !== undefined && !(typeof stock === 'number' && stock >= 0 && stock <= FISH_TILE_FULL)) {
+            resourceAmount = FISH_TILE_FULL;
+          }
+        }
         return withCanonicalTileShape({
           ...t,
           structure,
-          resourceNode: t.resourceNode ?? 'none',
-          resourceAmount: t.resourceAmount ?? 0,
+          resourceNode,
+          resourceAmount,
           ownerCivId: t.ownerCivId ?? null,
           zone: t.zone ?? getStructureZoneCategory(structure),
           zoneDensity: t.zoneDensity ?? getStructureDensityTier(structure),
@@ -12174,6 +12239,7 @@ export class WorldState implements WorldContext {
             : 0;
       return {
         ...c,
+        ...TRANSIENT_FISH_AND_GAME_FIELDS, // [feat-resource-deposits-fish-game] a load starts the rates from 0
         era: eraOf(c.era),
         autoBuild: c.autoBuild ?? true,
         vassalOf: c.vassalOf ?? null,
@@ -12808,7 +12874,8 @@ export class WorldState implements WorldContext {
       roadAutoZone: this.roadAutoZone,
       activeBridgeKind: this.activeBridgeKind,
       autoApproveTunnels: this.autoApproveTunnels,
-      civs: this.civs,
+      // [feat-resource-deposits-fish-game] a shallow copy per civ, so the live civ keeps its transient rates
+      civs: this.civs.map((c) => ({ ...c, ...TRANSIENT_FISH_AND_GAME_FIELDS })),
       units: this.units,
       weather: this.weather,
       tradeRoutes: this.tradeRoutes,
@@ -12899,7 +12966,9 @@ export class WorldState implements WorldContext {
           moisture: b1 === 255 ? ((ex?.mo as number) ?? 0) : b1,
           fertility: b2 === 255 ? ((ex?.fe as number) ?? 0) : b2,
           resourceNode: (ex?.rn as ResourceNode) ?? PACKED_RESOURCES[(b4 >> PACKED_RESOURCE_SHIFT) & 0x0f] ?? 'none',
-          resourceAmount: (ex?.ra as number) ?? 0,
+          // A stored stock that is present but unreadable (JSON turns a NaN into null) stays visible here, so the
+          // restore can tell it from a stock of 0 (an absent key) when it cleans a fish shoal.
+          resourceAmount: ex?.ra === undefined ? 0 : (ex.ra as number),
           ownerCivId: b5 === 0 ? null : b5 === 255 ? ((ex?.oc as number | null) ?? null) : b5,
           zone: (ex?.zo as ZoneCategory) ?? PACKED_ZONES[b7 & 0x03] ?? 'none',
           zoneDensity: (ex?.zd as 1 | 2 | 3) ?? ((((b7 >> 2) & 0x03) + 1) as 1 | 2 | 3),

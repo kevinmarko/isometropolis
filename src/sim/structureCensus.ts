@@ -213,6 +213,19 @@ export function getFreshStructureCensus(ctx: WorldContext, cache = false): Struc
   return next;
 }
 
+/**
+ * The census already cached for `ctx` (walked only when there is none for these tiles), without ageing it or checking
+ * it for staleness. For readers that re-apply their full predicate to the live tile anyway and may call mid-frame,
+ * after something has marked a tile dirty: `getRealtimeStructureCensus` would walk the map again there. A structure
+ * placed since the last walk is missed until the next one (at most a macro tick or the age bound).
+ * [feat-resource-deposits-fish-game] (the fishing boats' dock lookups)
+ */
+export function peekRealtimeStructureCensus(ctx: WorldContext): StructureCensus {
+  const entry = CENSUS.get(ctx);
+  if (entry && entry.tiles === ctx.tiles) return entry;
+  return getRealtimeStructureCensus(ctx, 0);
+}
+
 /** Drops the cached census for `ctx` (tests, or callers that rewrite tiles wholesale without markAllRenderDirty). */
 export function invalidateRealtimeStructureCensus(ctx: WorldContext): void {
   CENSUS.delete(ctx);

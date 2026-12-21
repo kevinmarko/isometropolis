@@ -22,6 +22,9 @@ import {
   WorldContext,
 } from '../types.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
+// [feat-resource-deposits-fish-game]
+import { FISH_REACH, FISH_TILE_FULL, isFishShoal } from './fishing.ts';
+// [/feat-resource-deposits-fish-game]
 // [feat-worldgen-terraform]
 import { finalizePresetMap, getPresetLayout, labelRegions } from './mapPresetLayouts.ts';
 // [/feat-worldgen-terraform]
@@ -46,7 +49,7 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-function hash2D(ix: number, iy: number, seed: number): number {
+export function hash2D(ix: number, iy: number, seed: number): number {
   let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
   n = (n ^ (n >>> 13)) | 0;
   n = Math.imul(n, 1274126177);
@@ -448,6 +451,11 @@ export function createWorldMap(preset: MapPreset, seed = 2026, opts: MapGenOptio
   // the rng sequence are exactly as they were.
   placeOilFields(tiles, seed, resourceShift, spawns);
 
+  // [feat-resource-deposits-fish-game] Fish shoals come after the oil pass and, like it, only fill what is still empty:
+  // here that is bare shallow water, which none of the passes above ever touch. No terrain, elevation or older deposit
+  // moves, and no `rng()` call is added (the pass is hash-only), so every map at a seed keeps every tile it had.
+  placeFishShoals(tiles, seed, resourceShift, spawns);
+
   return { tiles, spawns };
 }
 
@@ -802,6 +810,88 @@ function guaranteeOilNear(tiles: Tile[][], cap: { x: number; y: number }, seed: 
         return;
       }
     }
+  }
+}
+
+// Fish shoals -------------------------------------------------------------------------------------------------------
+
+/** Own hash streams for the shoal pass (which cells are patches, then which tiles of a patch hold fish). */
+const FISH_PATCH_SALT = 86028121;
+const FISH_TILE_SALT = 104395301;
+/** Shoals come in patches: the map is cut into square cells this many tiles across, and a patch cell is mostly shoal. */
+const FISH_CELL = 5;
+/** Chance that a cell is a patch at the default Resource Richness. */
+const FISH_PATCH_CHANCE = 0.07;
+/** Inside a patch cell, the share of its empty shallow tiles that hold fish. */
+const FISH_PATCH_FILL = 0.6;
+/** A coastal capital has a shoal within `FISH_REACH` of its nearest shallow water, looked for within this many tiles of it. */
+export const FISH_CAPITAL_REACH = 20;
+/** A guaranteed patch is this many tiles, none nearer than `FISH_GUARANTEE_MIN_DIST` to the shore tile (a boat ignores a shoal nearer than 3.2 tiles to the water beside its dock). */
+const FISH_GUARANTEE_TILES = 6;
+const FISH_GUARANTEE_MIN_DIST = 4;
+
+/** Where a shoal may go: shallow water at sea level with no structure and no deposit on it (deep water never holds one). */
+function canHoldFish(t: Tile): boolean {
+  return t.terrain === 'water' && t.elevation === 0 && t.structure === 'none' && t.resourceNode === 'none';
+}
+
+function setFishShoal(t: Tile): void {
+  t.resourceNode = 'fish';
+  t.resourceAmount = FISH_TILE_FULL;
+}
+
+/**
+ * Seed fish shoals on a finished map. Uses only `hash2D(x, y, seed + salt)`: no `rng()`, and no terrain, elevation or
+ * other deposit is touched, so a map at a given seed keeps every tile it had and only gains shoals. Only empty shallow
+ * water can take one, which also makes a second call a no-op. The map is cut into 5x5 cells; a cell is a patch with a
+ * chance that scales with Resource Richness (`resourceShift`, -0.5..0.5: none at the scarcest setting, double at the
+ * richest), and inside a patch 60% of the empty shallow tiles hold a full shoal, so fish lie in clumps a boat can work
+ * rather than in single tiles. Then every capital with shallow water within `FISH_CAPITAL_REACH` and no shoal in reach
+ * of it gets a small patch of its own.
+ */
+export function placeFishShoals(
+  tiles: Tile[][],
+  seed: number,
+  resourceShift: number,
+  capitals: ReadonlyArray<{ x: number; y: number }>
+): void {
+  const chance = FISH_PATCH_CHANCE * (1 + 2 * clamp(resourceShift, -0.5, 0.5));
+  if (chance > 0) {
+    for (const row of tiles) {
+      for (const t of row) {
+        if (!canHoldFish(t)) continue;
+        const patch = hash2D(Math.floor(t.x / FISH_CELL), Math.floor(t.y / FISH_CELL), seed + FISH_PATCH_SALT);
+        if (patch < chance && hash2D(t.x, t.y, seed + FISH_TILE_SALT) < FISH_PATCH_FILL) setFishShoal(t);
+      }
+    }
+  }
+  if (capitals.length === 0) return;
+  const sea = labelRegions(tiles, (t) => t.elevation === 0);
+  for (const cap of capitals) guaranteeFishNear(tiles, cap, sea.comp);
+}
+
+/**
+ * A capital whose nearest shallow water (within `FISH_CAPITAL_REACH`) has no shoal in reach of it gets one: the six
+ * nearest empty shallow tiles to the closest spot at least `FISH_GUARANTEE_MIN_DIST` out from that shore tile, all in the
+ * same body of water and within `FISH_REACH` of it. If that body is too small to have such a spot (a pond), the patch goes
+ * as near the shore as it fits. A capital with no shallow water that near is allowed none.
+ */
+function guaranteeFishNear(tiles: Tile[][], cap: { x: number; y: number }, comp: ArrayLike<number>): void {
+  const shore = nearestTile(tiles, cap, 0, FISH_CAPITAL_REACH, (t) => t.terrain === 'water' && t.elevation === 0);
+  if (!shore) return;
+  const sea = comp[shore.y * MAP_SIZE + shore.x];
+  const sameSea = (t: Tile) => comp[t.y * MAP_SIZE + t.x] === sea;
+  for (const minDist of [FISH_GUARANTEE_MIN_DIST, 0]) {
+    if (nearestTile(tiles, shore, minDist, FISH_REACH, (t) => isFishShoal(t) && sameSea(t))) return;
+    const fits = (t: Tile) => canHoldFish(t) && sameSea(t) && Math.hypot(t.x - shore.x, t.y - shore.y) >= minDist;
+    const anchor = nearestTile(tiles, shore, minDist, FISH_REACH, fits);
+    if (!anchor) continue;
+    for (let i = 0; i < FISH_GUARANTEE_TILES; i++) {
+      const site = nearestTile(tiles, anchor, 0, FISH_REACH, (t) => fits(t) && Math.hypot(t.x - shore.x, t.y - shore.y) <= FISH_REACH);
+      if (!site) break;
+      setFishShoal(site);
+    }
+    return;
   }
 }
 

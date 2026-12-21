@@ -14,6 +14,7 @@
  *   - Elevation stays 0..4 and each tile's terrain is settled to match its new elevation, like the other tools.
  */
 import { Coord, ElevationLevel, MAP_SIZE, Tile, ToolId } from '../types.ts';
+import { clearFishNode } from './fishing.ts';
 
 export type BrushKind = 'river' | 'cliff' | 'beach' | 'smooth';
 
@@ -199,6 +200,8 @@ function settle(t: Tile, elev: ElevationLevel): void {
     }
     return;
   }
+  // A fish shoal is shallow water: land of any height, even one tile of sand, takes it away.
+  clearFishNode(t);
   if (elev === 1) {
     if (t.terrain === 'water' || t.terrain === 'deep_water') {
       t.terrain = 'sand';
@@ -495,7 +498,10 @@ function riverBrush(ctx: Ctx): void {
     const cur = e0(ctx, x, y);
     if (dEff <= limit) {
       if (cur !== 0) settle(t, 0);
-      if (deepCore && dEff <= Math.max(0.6, (limit - 0.5) * 0.55)) t.terrain = 'deep_water';
+      if (deepCore && dEff <= Math.max(0.6, (limit - 0.5) * 0.55)) {
+        t.terrain = 'deep_water';
+        clearFishNode(t); // a shoal needs shallow water; the deep channel has none
+      }
       ctx.touched.add(p);
       carved.push(p);
     } else if (cur >= 2) {

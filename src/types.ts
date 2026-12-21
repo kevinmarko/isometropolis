@@ -26,7 +26,8 @@ export type TerrainType =
 
 export type ElevationLevel = 0 | 1 | 2 | 3 | 4;
 
-export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal' | 'oil';
+/** `'fish'` is a shoal on shallow water at elevation 0 (`isFishShoal` in `sim/fishing.ts`); `resourceAmount` is its stock. */
+export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal' | 'oil' | 'fish';
 
 export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial';
 export type ZoneDensity = 1 | 2 | 3;
@@ -372,6 +373,9 @@ export type StructureType =
   | 'oil_derrick'
   | 'refinery'
   // [/feat-resource-deposits-oil]
+  // [feat-resource-deposits-fish-game] (appended; never reorder PACKED_STRUCTURES)
+  | 'hunting_lodge'
+  // [/feat-resource-deposits-fish-game]
   ;
 
 export type ToolId =
@@ -624,8 +628,11 @@ export type ToolId =
   // [/feat-resource-deposits]
   // [feat-resource-deposits-oil]
   | 'civ_oil_derrick'
-  | 'civ_refinery';
+  | 'civ_refinery'
   // [/feat-resource-deposits-oil]
+  // [feat-resource-deposits-fish-game]
+  | 'civ_hunting_lodge';
+  // [/feat-resource-deposits-fish-game]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -2266,6 +2273,20 @@ export interface Civilization {
   coal?: number;
   /** Oil stockpile in tons (saved with the civ). New games start at 0; Oil Derricks add to it and a share sells for gold every tick. undefined = a legacy city from before oil: no oil sales and no oil UI. Power plants and vehicles never need it; at most it pays part of a gas plant's fuel bill. */
   oil?: number;
+  // [feat-resource-deposits-fish-game] Fish and game (sim/foodSources.ts). All five are transient and NEVER saved:
+  // serialize (the save file), toSnapshot and restoreFromSnapshot each copy the civ with these set to undefined
+  // (TRANSIENT_FISH_AND_GAME_FIELDS in engine.ts), so they are absent from the save JSON, and a load restarts them,
+  // so a loaded game shows 0 until boats and hunters land something.
+  /** Food the player's boats landed from shoals this tick (folded into `fishingRate` at the end of the tick). */
+  fishLandedFood?: number;
+  /** Smoothed food per tick the player's boats land from shoals (the Food chip's tooltip). */
+  fishingRate?: number;
+  /** Food the player's hunters brought home this tick (folded into `huntingRate`). */
+  gameTakenFood?: number;
+  /** Smoothed food per tick the player's hunters bring home. */
+  huntingRate?: number;
+  /** `totalTicks` when an idle villager was last retired to make room for a fishing boat or a hunter. */
+  roomMadeTick?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;
   /** Tons of oil the gas plants burned at the last bill (saved with the civ through the civ spread, like `gasPlantsFueled`; refreshed at every bill). Undefined for a legacy city with no oil stock. */
@@ -2552,6 +2573,8 @@ export type UnitRole =
   // [/feat-budget-emergency]
   | 'water_taxi'
   | 'freight_truck'
+  // [feat-resource-deposits-fish-game] The Hunting Lodge's hunter: a citizen-like worker (never a combat unit or a vehicle).
+  | 'hunter'
   ;
 
 /** A fire or crime in progress at a commercial / industrial building (sim/incidents.ts). */
@@ -2744,6 +2767,10 @@ export interface UnitAgent {
   cargoChain?: SupplyChainId;
   /** Gold value credited when this `freight_truck` completes its delivery leg. */
   cargoValue?: number;
+  /** [feat-resource-deposits-fish-game] The deer a `hunter` is after (the id of a `wildlife` unit). Saved with the unit. */
+  huntTargetId?: number;
+  /** [feat-resource-deposits-fish-game] Seconds a `hunter` has been out on its trip; the trip is dropped at HUNT_TRIP_LIMIT_S. */
+  huntClock?: number;
 }
 
 export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';

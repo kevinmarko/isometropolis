@@ -1,5 +1,6 @@
 import { ERA_DEFS, STRUCTURE_DEFS, getMultiTileSize, isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { clearFishNode } from './fishing.ts';
 import { isViaductOverhead } from './elRailPlacement.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
 import { markUnitHazardKilled } from './warfare.ts';
@@ -58,6 +59,8 @@ function isBossRole(role: string): boolean {
 }
 
 function coolLavaTile(ctx: WorldContext, tile: Tile, makeOreChance = 0.45): void {
+  // Lava that meets the sea cools into rock where the shallows were: a shoal there is gone.
+  clearFishNode(tile);
   tile.terrain = tile.elevation >= 2 ? 'hill' : 'scorched';
   if (tile.elevation === 0) tile.elevation = 1;
   tile.lavaAge = 0;
@@ -127,6 +130,7 @@ export function applyTerraformTool(
             t.terrain = 'mountain';
           }
           t.hasWaterfall = undefined;
+          clearFishNode(t); // a shoal graded up to land
         }
         changed++;
       }
@@ -147,6 +151,7 @@ export function applyTerraformTool(
       const avg = Math.round(sum / cnt) as ElevationLevel;
       if (avg !== t.elevation && avg >= 0 && avg <= 4) {
         t.elevation = avg;
+        if (avg > 0) clearFishNode(t); // a shoal smoothed up to land
         if (avg === 0) {
           t.terrain = 'water';
           t.moisture = 100;
@@ -195,6 +200,7 @@ export function applyTerraformTool(
           t.terrain = 'sand';
           t.moisture = 55;
           t.fertility = 45;
+          clearFishNode(t); // the shoal is now a beach
           if (t.structure === 'bridge') {
             t.structure = 'road';
           }
@@ -214,6 +220,7 @@ export function applyTerraformTool(
       } else if (t.terrain === 'water' || t.terrain === 'deep_water') {
         t.elevation = 1;
         t.terrain = 'sand';
+        clearFishNode(t);
         changed++;
       }
     } else if (tool === 'lower_land') {
@@ -240,6 +247,7 @@ export function applyTerraformTool(
         changed++;
       } else if (t.terrain === 'water') {
         t.terrain = 'deep_water';
+        clearFishNode(t); // a shoal needs shallow water
         changed++;
       }
     } else if (tool === 'plant_forest') {
@@ -817,6 +825,7 @@ export function castDivinePower(
         if (!inBounds(tx, ty)) continue;
         const t = ctx.tiles[ty][tx];
         if (t.structure !== 'none') ctx.destroyStructureAt(tx, ty, false);
+        clearFishNode(t); // every tile in the blast becomes lava or scorched land, so a shoal here is gone
         if (d <= 0.6) {
           t.elevation = 4;
           t.terrain = 'lava';

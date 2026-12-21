@@ -62,7 +62,7 @@ text above it). Plan: `docs/superpowers/plans/2026-12-20-hud-fix-first-panel.md`
   It is hidden for Normal and says in one sentence what the layer shows (`OVERLAY_COPY`).
 - The traffic lens chips show only with Traffic (`showsTrafficTools`, `#traffic-lens-slot`).
 - Each layer's legend name is the same as its button text, pinned by `overlayGroups.test.ts` ("Land value",
-  "Ore and wood").
+  "Resources").
 - On the Services layer, **Fix the weakest area** arms the tool for the worst Fix now or Soon service gap of the
   chosen kind (`weakestServiceGap`, `#layers-fix-slot`, `renderLayerFixHtml`). A Fix now row always beats a Soon row;
   within a group the row with the most underserved residents wins (`underserved`, carried from the advisor's

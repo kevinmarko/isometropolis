@@ -186,7 +186,7 @@ describe('the Oil Derrick decree: where it may stand', () => {
       expect(out.reason).toBe(OIL_DERRICK_NEEDS_FIELD_MESSAGE);
       expect(w.tiles[40][x].structure).toBe('none');
     }
-    expect(OIL_DERRICK_NEEDS_FIELD_MESSAGE).toBe('An Oil Derrick needs an oil field: open the Ore and wood map layer to find one.');
+    expect(OIL_DERRICK_NEEDS_FIELD_MESSAGE).toBe('An Oil Derrick needs an oil field: open the Resources map layer to find one.');
     expect(OIL_DERRICK_NEEDS_FIELD_MESSAGE).not.toMatch(/resourceNode|isOilField|undefined/);
 
     // The same refusal reaches the placement preview.

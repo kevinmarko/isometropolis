@@ -6,6 +6,8 @@ import { getServiceOverlayKind, serviceOverlayTint } from './serviceOverlay.ts';
 import { getUtilityLayer, utilityLayerMinimapHex } from './utilityOverlay.ts';
 import type { StructureType } from '../types.ts';
 import { isAviationPiece } from '../sim/aviation.ts'; // [feat-aviation]
+import { isFishShoal } from '../sim/fishing.ts';
+import { fishShoalColors } from '../ui/fishGameDisplay.ts';
 import { CLIMATE_MINIMAP_COLORS, normalizeWorldClimate } from '../sim/climates.ts';
 import type { WorldClimate } from '../types.ts';
 
@@ -103,7 +105,9 @@ export function getMinimapColor(state: WorldState, x: number, y: number, overlay
   if (overlay === 'fertility' && t.elevation > 0) {
     return t.fertility > 70 ? '#22c55e' : t.fertility > 40 ? '#eab308' : '#78350f';
   }
-  if (overlay === 'resources' && t.resourceNode !== 'none') {
+  if (overlay === 'resources' && t.resourceNode !== 'none' && (t.resourceNode !== 'fish' || isFishShoal(t))) {
+    // A fish shoal is pale teal (a dimmer shade while it is below one worthwhile catch): nothing like the greens, greys and darks below.
+    if (t.resourceNode === 'fish') return fishShoalColors(t).minimap;
     // Coal is dark charcoal: nothing like the stone grey, the gold yellow or the green of timber and berries.
     if (t.resourceNode === 'coal') return '#26262a';
     // Oil is blue-black, a shade bluer than coal's charcoal.
@@ -507,6 +511,11 @@ export function renderMinimap(
       ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
     }
     // [/feat-budget-emergency]
+    // [feat-resource-deposits-fish-game] The Hunting Lodge's hunter out after deer (villagers and boats have no dot).
+    else if (u.role === 'hunter') {
+      ctx.fillStyle = '#84cc16';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
+    }
   }
 
   // Fires (orange) and crimes (red / blue) in progress: a pulsing dot per live incident, nothing when there are none.

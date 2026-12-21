@@ -62,7 +62,7 @@ describe('Tool deselect: every toolbar tool can be turned off', () => {
 
   it('reads the full toolbar (Smart Road included)', () => {
     // Demolish (smite_clear) has a button in both Inspect and Roads, so count unique tools.
-    expect(new Set(tools).size).toBe(239); // +1 [feat-resource-deposits-oil] (civ_refinery), +16 [feat-city-gameplay-infra], +14 [feat-transit-engineering], +6 [clean-tech-megaprojects], +9 [feat-living-waterfronts], +1 War Memorial +1 [feat-resource-deposits] +1 [feat-resource-deposits-oil]
+    expect(new Set(tools).size).toBe(240); // +1 [feat-resource-deposits-fish-game] (civ_hunting_lodge), +1 [feat-resource-deposits-oil] (civ_refinery), +16 [feat-city-gameplay-infra], +14 [feat-transit-engineering], +6 [clean-tech-megaprojects], +9 [feat-living-waterfronts], +1 War Memorial +1 [feat-resource-deposits] +1 [feat-resource-deposits-oil]
     expect(tools).toContain('civ_road');
     expect(tools).toContain(DEFAULT_TOOL);
   });

@@ -120,11 +120,14 @@ export interface MapStats {
   forestPct: number;
   highlandPct: number;
   fertilePct: number;
+  /** Land deposits (a shoal is counted on its own as `fishShoals`, so this number is what it was before fish). */
   resourceNodes: number;
   /** Coal seams, counted on their own (they are also part of `resourceNodes`). */
   coalSeams: number;
   /** Oil fields, counted on their own (they are also part of `resourceNodes`). */
   oilFields: number;
+  /** Fish shoal tiles, counted on their own: `resourceNodes` counts land deposits only. */
+  fishShoals: number;
 }
 
 export function computeMapStats(tiles: Tile[][]): MapStats {
@@ -137,6 +140,7 @@ export function computeMapStats(tiles: Tile[][]): MapStats {
   let resourceNodes = 0;
   let coalSeams = 0;
   let oilFields = 0;
+  let fishShoals = 0;
   for (let y = 0; y < tiles.length; y++) {
     const row = tiles[y];
     for (let x = 0; x < row.length; x++) {
@@ -147,7 +151,8 @@ export function computeMapStats(tiles: Tile[][]): MapStats {
       if (t.terrain === 'forest') forest++;
       if (t.terrain === 'hill' || t.terrain === 'mountain') highland++;
       if (t.terrain === 'fertile') fertile++;
-      if (t.resourceNode !== 'none') resourceNodes++;
+      if (t.resourceNode === 'fish') fishShoals++;
+      else if (t.resourceNode !== 'none') resourceNodes++;
       if (t.resourceNode === 'coal') coalSeams++;
       if (t.resourceNode === 'oil') oilFields++;
     }
@@ -162,6 +167,7 @@ export function computeMapStats(tiles: Tile[][]): MapStats {
     resourceNodes,
     coalSeams,
     oilFields,
+    fishShoals,
   };
 }
 
